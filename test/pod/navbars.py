@@ -4,7 +4,7 @@ at x 311, 21 px right of Now Playing's glyph column 290; a lone Now Playing is a
 (ui, styles, images, strings) and the code-built navbars of the stock pages (their builders' bytes in demo) are byte-identical to main's build V2.1oC, pinned by the
 digests in test/navbars-stock.sha256. What this work adds or changes is named in EXEMPT (our pages, our images, the plain stock album page's ui file, the About
 page's release tag)."""
-import glob, hashlib, os
+import glob, hashlib, json, os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import awtk_strings, awtk_ui, mod_icons, mod_overlays, pod_i18n, pod_ui
 
@@ -36,8 +36,12 @@ def stock_digests(assets):
 
 
 def builder_digest(demo):
+    """The builders' bytes, without the row constructors' calls into the payload (patch/rows.json row_layout_calls: a jal whose target moves whenever the payload before
+    patch/rows.c grows; tools/pod.py pins and writes them), hashed as zero words."""
+    calls = {int(s[0], 16) for s in json.load(open(pod.ROWS_JSON))['row_layout_calls']['sites']}
     h = hashlib.sha256()
-    for a, b in BUILDERS: h.update(demo[pod.fileoff(demo, a):pod.fileoff(demo, b - 4) + 4])
+    for a, b in BUILDERS:
+        for ad in range(a, b, 4): h.update(bytes(4) if ad in calls else demo[pod.fileoff(demo, ad):pod.fileoff(demo, ad) + 4])
     return h.hexdigest()
 
 
