@@ -1,6 +1,6 @@
 # Lyrics page
 
-**Sources:** `patch/lyrics.c`, `patch/lyrics.h`, `patch/nowplaying.c`, `tools/mod_nowplaying.py`,
+**Sources:** `patch/lyrics.c`, `patch/lyrics.h`, `patch/lyrtag.c`, `patch/lyrtag.h`, `patch/nowplaying.c`, `tools/mod_nowplaying.py`,
 `tools/mod_font.py`, `tools/font_inter.py`, `tools/pod_pages.py`. `LYRICS_PINS` in `tools/pod.py`.
 
 Now Playing shows synchronized lyrics with a highlighted current line, staggered spring scrolling,
@@ -188,7 +188,7 @@ Stock's `.lrc` reader (`0x5d3598`, tail-called by `mclLoadExLyric`) keeps only l
 tag: a line without `[` is skipped (`0x5d3dec`). Plain lyrics (LRCLIB's `plainLyrics`, which
 [Cover & Lyrics](onlineart.md) saves as given, or a text file of the user's) gave no rows.
 
-- **The reader's `fopen`** (hook 43, `ly_lrc_open`): a file of at most 64 KB with no time tag
+- **The reader's `fopen`** (hook 43, `ly_lrc_open`): a file of at most 64 KB (a BOM not counted) with no time tag
   (`[`, one to three digits, `:`, a digit; `[ar:…]`, `[Chorus]` are not tags) and some text is
   handed over as a copy in `/tmp/m1plus-plain.lrc`, opened, then unlinked (the reader's `fclose`
   frees it). Each line gets `[mm:ss.00]` with its index in whole seconds, the unit of `lrc_time`,
@@ -213,14 +213,56 @@ tag: a line without `[` is skipped (`0x5d3dec`). Plain lyrics (LRCLIB's `plainLy
   (`ly_plain_floor`); lines shorter than the view stay at the top. The idle page reads them the
   same way.
 
+## Embedded lyrics
+
+Stock never reads lyrics from a track's tags. The reader builds `<track>.lrc` in its 0x400-byte
+path buffer, tries `access`, then `<track>.LRC`, and returns with no lyrics when neither exists.
+
+- **The reader's `.LRC` access** (hook 49, `ly_lrc_access`): stock's `access` first, so a file
+  beside the track always wins. When it fails, the playing track (`cc_playing`, the record the
+  reader itself used) is read with `lt_track`; its lyrics are written to
+  `/tmp/m1plus-embedded.lrc` and that path is copied into the buffer, so the reader opens it as a
+  `.lrc`, then hook 43 runs, so timed text shows synced and text without time tags unsynced.
+  UTF-8 text is written after a BOM: without one the reader guesses (`mclIsUtf8WithoutBOM`), and
+  the guess sends some valid UTF-8 through its GB18030 `iconv`. GBK bytes are written without a
+  BOM, so that check and `iconv` convert them. The file is unlinked once the reader's `fopen` (hook 43) has
+  run, or at the next call. Nothing embedded, a CUE track (`REC_CUE_START` or `REC_CUE_END` set:
+  the tags are the image's), a path not starting with `/`, a failed write or the kill switch
+  (read only after stock's `access` failed): stock's result.
+- **The tag reader** (`patch/lyrtag.c`, `lt_read`, own code from the public specifications, no
+  libtag): open / read / lseek of headers only, every length checked against its parent and the
+  file, at most 512 headers a file, a text read of at most 128 KB, never the cover art.
+  - ID3v2.2 / 2.3 / 2.4 at the file start: the first `USLT` (`ULT`) with text. Syncsafe sizes (a
+    v2.4 size with a high bit set is read as v2.3's), the extended header, v2.4 frame
+    unsynchronisation and data length, group bytes. A v2.2 / 2.3 tag unsynchronised as a whole is
+    read through (at most 256 KB). Compressed and encrypted frames are passed. Encodings 1 and 2
+    (UTF-16) become UTF-8, 3 is kept. Encoding 0 is Latin-1 by the specification but often holds
+    something else, so it is judged (`lt_enc0`): valid UTF-8 is kept; bytes that all form GB18030
+    characters, most with a second byte over 0x7f, are handed over as they are (the reader
+    converts them as it does a GBK `.lrc`); anything else is decoded as Latin-1. The judgement is
+    a guess: short Latin-1 text made only of accented pairs can read as GBK.
+  - FLAC (also behind an ID3v2 tag without lyrics): the Vorbis comment `LYRICS` or
+    `UNSYNCEDLYRICS`, any case; each comment's key is read, the rest passed.
+  - MP4: `moov.udta.meta.ilst.©lyr.data`, type 1 (UTF-8) or 2 (UTF-16BE); 64-bit sizes; `meta`
+    with or without version and flags.
+  - CR and CR LF become `\n`, a UTF-8 BOM and blank lines at the end go, a text over 64 KB
+    (`LT_CAP`), or one the 128 KB read cut short, ends at its last whole line.
+- **Pod lyrics view** (`ip_lyr_load`, [iPod](ipod.md)): with no `.lrc` / `.LRC`, the same
+  `lt_track` text; encoding-0 text kept as GBK bytes is not shown there.
+
+Not read: Ogg / Opus, DSF, APE, WMA, ID3 `SYLT`, ID3 tags at the end of a file, online and
+streamed tracks.
+
 ## Pins and safety
 
 `LYRICS_PINS` checks the row properties, stock timer reads, row-click flag accesses, font fallback,
 label pitch instructions and style resolution. `LRCOPEN_PINS` checks hook 43's site and the
-reader's steps the copy relies on. Called functions are checked against `FUNCTIONS`.
+reader's steps the copy relies on. `LRCACCESS_PINS` checks hook 49's site, its delay slot, the
+path buffer (frame, `memset` of 0x400), the record the reader names it from and the branch to the
+`fopen`. Called functions are checked against `FUNCTIONS`.
 
-All work runs on the UI thread from page timers and listeners (hook 43 in the reader, which
-`mclLoadExLyric` runs there). No stock code word is written but hook 43's site; the
+All work runs on the UI thread from page timers and listeners (hooks 43 and 49 in the reader, which
+`mclLoadExLyric` runs there). No stock code word is written but hook 43's and 49's sites; the
 one stock data word written is Now Playing's idle countdown, with the value stock's own handlers
 store. No stock widget is renamed or removed, and no thread or lock is added. Startup failures keep
 the stock list; animation failures snap. Destroy removes timers and ignores stray events.

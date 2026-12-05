@@ -162,7 +162,7 @@ Open **Extras → Pod** for a virtual iPod.
   - **Scrubber:** turn the wheel to move through the song; the song jumps there when you lift your finger.
   - **Shuffle:** turn the wheel to choose Off, Songs or Albums. Albums plays each album in order,
     the albums in random order.
-  - **Lyrics:** shown when the song has a `.lrc` file beside it. Turn the wheel to scroll.
+  - **Lyrics:** shown when the song has a `.lrc` file beside it or lyrics saved in its own tags (MP3, FLAC and M4A files). Turn the wheel to scroll.
   The scrubber and shuffle screens go back to the progress bar after 3 seconds without a turn.
 
 ## Podcasts

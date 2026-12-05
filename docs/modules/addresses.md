@@ -55,6 +55,7 @@ Other hook sites (call-site words and two-word stubs):
 | 28 play-history call | `0x4cec38` | `jalr add_playrecord` `0x4f01d0` |
 | 48 Power-off picture | `0x540cf4` | `jalr widget_lookup(win, "img_shutdown", 1)` in `poweroff_page_init` `0x540c9c` (the hook returns the same widget) |
 | 43 Local .lrc open | `0x5d3adc` | `jalr fopen(path, "r")` in the .lrc reader `0x5d3598` (`mclLoadExLyric` `0x5d4b54` tail-calls it) |
+| 49 Local .LRC access | `0x5d38b8` | `jalr access(s0, 4)` of `<track>.LRC` in the same reader; s0 = its 0x400-byte path buffer (`sp + 0x1240`); 0 branches to the `fopen(s0, "r")` at `0x5d38fc` |
 | 44 Touch power (`disable_fb` / `enable_fb`) | `0x4e7620`, `0x4e7254` | `bal tp_power` (`0x4d70cc`) in `disable_fb` `0x4e7514` and `enable_fb` `0x4e7138` (Double Tap to Wake) |
 | 45 Touch dispatch (`tslib_run`) | `0x63b84c` | `jalr t9` (`input_dispatch_to_main_loop` `0x63b270`) in `tslib_run` `0x63b5c0` (`/dev/input/event3` thread) |
 | 33 Volume page open | `0x4cdc04` | `bal navigator_to_with_context("dialog/volume_dialog", 2)` in `on_wm_tsup_fun` `0x4cdb7c` |

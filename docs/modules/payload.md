@@ -105,6 +105,7 @@ stock's own behaviour.
 | 46 | `on_wm_keyup_fun` volume keys' open of the volume dialog, call site `0x4cdee0` (`0x4cdebc`, `0x4cded4`, `0x4cdee4` nopped) | [volume](volume.md) | stock `navigator_to_with_context("dialog/volume_dialog", 1)` (a key press, not boot); steps the volume and shows the Key HUD only over the top main window, otherwise stock's strip |
 | 47 | `set_devicevolume` `0x4d75f0` | [btsync](btsync.md) | stock function (boot); the keys, slider and DLNA write the headset's own volume only while Sync Volume is on, the output is Bluetooth way 1 with its Volume readable and the kill switch is absent (one word compare on other outputs) |
 | 48 | `poweroff_page_init`'s `widget_lookup(win, "img_shutdown", 1)`, call site `0x540cf4` | [boot](boot.md) | stock lookup; one `access` and one 320x480 decode of the imported card logo, set on the widget only when it decodes at that size |
+| 49 | stock local .lrc reader's `access` of `<track>.LRC`, call site `0x5d38b8` (reader `0x5d3598`) | [lyrics](lyrics.md#embedded-lyrics) | stock `access` (boot, as 43); after stock's `access` fails: one bounded tag read of the playing track (a few small reads, at most 128 KB of text), a file in `/tmp` only when it has lyrics |
 
 Sites without a number:
 
@@ -135,7 +136,7 @@ Rules for the table:
   then the same checks only when a marker exists.
 - Kill switch `/mnt/mmc/m1plus-off`: scope in [safety](safety.md#kill-switch). Hooks 5, 6, 22 and 33
   never read it (bounded work or tap-only, stock fallback); 43 reads `/mnt/mmc/m1plus-off` on every
-  call, before the file; 13 and 14 use stock's own switch; 16, 36
+  call, before the file; 49 reads it only after stock's `access` failed, before the track; 13 and 14 use stock's own switch; 16, 36
   and 37 read both switch files (`home_off`) only while the radio owns the player; 30, 38 and 39 read
   them once (cached) at the first stale word or USB state.
 - `tools/reach.py` decides boot reachability; hooks not marked "boot" are reached only through the navigator's page-init dispatcher, a tap or the status bar, never from `main` / `platform_init`.

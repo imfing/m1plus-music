@@ -45,6 +45,7 @@ VOLUME_SITE = (pod.VOLUME_SITE, 4)  # on_wm_tsup_fun's `bal navigator_to_with_co
 VOLKEY_SITE = (pod.VOLKEY_SITE, 4)  # on_wm_keyup_fun's `bal navigator_to_with_context("dialog/volume_dialog", 1)`, now jal vol_key_open; its three loads of a0 (VOLKEY_NOPS) are nops (patch/volume.c, docs/modules/payload.md hook 46)
 SHUTDOWN_SITE = (pod.SHUTDOWN_SITE, 4)  # poweroff_page_init's `jalr widget_lookup(win, "img_shutdown", 1)`, now jal pwr_shutdown_image (patch/power.c, docs/modules/payload.md hook 48)
 LRCOPEN_SITE = (pod.LRCOPEN_SITE, 4)  # the stock local .lrc reader's `jalr fopen`, now jal ly_lrc_open (patch/lyrics.c, docs/modules/payload.md hook 43)
+LRCACCESS_SITE = (pod.LRCACCESS_SITE, 4)  # the same reader's `jalr access` of "<track>.LRC", now jal ly_lrc_access (patch/lyrics.c, docs/modules/payload.md hook 49)
 LIBUPDATE_BATCH_SITE = pod.LIBUPDATE_BATCH_SITE  # toolsInsertDbTable's batch COMMIT call, now jal lu_batch_exec (hook 34)
 LIBUPDATE_COMMIT_SITES = pod.LIBUPDATE_COMMIT_SITES  # both scan functions' jalr toolsDatabaseCommit, now jal lu_commit (hook 34)
 LIBUPDATE_SITE = (pod.LIBUPDATE_SITE, 4)  # the scan dialog timer's finish refresh: its bal 0x47bc14, now jal lu_scan_finish (patch/libupdate.c, docs/modules/payload.md hook 34)
@@ -130,6 +131,7 @@ def main():
     allow(va_to_off(s, MEMTYPE_SITE[0]), MEMTYPE_SITE[1], 'saved play type hook (Memory Playback record)')
     allow(va_to_off(s, LRCOPEN_SITE[0]), LRCOPEN_SITE[1], 'lyric file open hook (the local .lrc reader)')
     allow(va_to_off(s, SHUTDOWN_SITE[0]), SHUTDOWN_SITE[1], 'shutdown logo hook (the power-off page)')
+    allow(va_to_off(s, LRCACCESS_SITE[0]), LRCACCESS_SITE[1], 'embedded lyrics hook (the local .lrc reader\'s .LRC access)')
     allow(va_to_off(s, AUTOCHANGE_SITE[0]), AUTOCHANGE_SITE[1], 'radio auto change hook (the idle pass)')
     allow(va_to_off(s, USBPOLL_SITE[0]), USBPOLL_SITE[1], 'USB poll hook (the idle pass)')
     for a, n in NOTICE_SITES: allow(va_to_off(s, a), n, 'radio notice hook (hciplayer failure markers)')
@@ -274,6 +276,10 @@ def main():
     o = va_to_off(s, SHUTDOWN_SITE[0]); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
     good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
     print(f'shutdown logo hook {SHUTDOWN_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
+    ok = ok and good
+    o = va_to_off(s, LRCACCESS_SITE[0]); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
+    good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
+    print(f'embedded lyrics hook {LRCACCESS_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
     ok = ok and good
     o = va_to_off(s, MEMTYPE_SITE[0]); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
     good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))

@@ -39,6 +39,7 @@
 #include "podcasts.h"
 #include "radio.h"
 #include "lyrics.h"
+#include "lyrtag.h"
 #include "peqout.h"
 #include "scrobble.h"
 #include "plmeta.h"
@@ -2043,7 +2044,26 @@ static int ip_lyr_parse(struct ip_lyr *L, int n) {
     return any;
 }
 
-/* Reads the playing track's .lrc (or .LRC): 1 when it has a line of text. */
+/* The lyrics in the track's own tags (patch/lyrtag.c) when it has no .lrc: 1 when they have a line of text. UTF-8 only: ID3 text in encoding 0 kept as GBK bytes (which the stock reader
+ * converts for Now Playing) is not shown here. */
+static int ip_lyr_embedded(void *t) {
+    unsigned n = 0;
+    int raw = 0;
+    char *s = lt_track(t, &n, &raw);
+    if (!s) return 0;
+    if (raw || (!ip.lyr && !(ip.lyr = (struct ip_lyr *)calloc(1, sizeof *ip.lyr)))) {
+        free(s);
+        return 0;
+    }
+    if (n > IP_LY_BUF - 1) /* cut as a long file is: the last, partial line goes */
+        for (n = IP_LY_BUF - 1; n > 0 && s[n - 1] != '\n';) --n;
+    memcpy(ip.lyr->text, s, n);
+    ip.lyr->text[n] = 0;
+    free(s);
+    return ip_lyr_parse(ip.lyr, (int)n);
+}
+
+/* Reads the playing track's .lrc (or .LRC), else its embedded lyrics: 1 when they have a line of text. */
 static int ip_lyr_load(void) {
     void *t = cc_playing(), *f;
     const char *path = t ? cc_str(t, REC_PATH) : "";
@@ -2060,7 +2080,7 @@ static int ip_lyr_load(void) {
     memcpy(p + dot, ".lrc", 5);
     f = fopen(p, "rb");
     if (!f) memcpy(p + dot, ".LRC", 5), f = fopen(p, "rb");
-    if (!f) return 0;
+    if (!f) return ip_lyr_embedded(t);
     if (!ip.lyr) ip.lyr = (struct ip_lyr *)calloc(1, sizeof *ip.lyr);
     if (!ip.lyr) {
         fclose(f);

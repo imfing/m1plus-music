@@ -322,7 +322,9 @@ The page timer runs at 33 ms during a slide; cover work pauses.
 ## Playback limits
 
 The centre has no rating view (the library has no ratings). The lyrics view reads UTF-8 `.lrc`
-files only (no embedded tags, no other encodings) and does not follow the playing line.
+files and, when the track has none, its embedded lyrics ([lyrics](lyrics.md#embedded-lyrics));
+no other encodings (ID3 encoding-0 text in GBK is not shown), and it does not follow
+the playing line.
 
 - **The wheel is silent:** `hciplayer` owns the PCM (no dmix); a second opener can race a track change, give EBUSY or power the DAC/amp.
 

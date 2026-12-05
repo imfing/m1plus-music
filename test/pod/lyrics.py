@@ -483,7 +483,7 @@ def asset_tests(ctx):
     expect(all(word(stock, a) == w for a, w, _ in pod.LYRICS_PINS) and all(word(built, a) == w for a, w, _ in pod.LYRICS_PINS), 'the stock words patch/lyrics.c relies on are pinned and untouched (get_playtime, the rows\' "lrc_time", the timer)')
     expect(pod.FUNCTIONS['get_playtime'][2] == 0x4e0b50, 'get_playtime is the stock position call the lyric timer compares "lrc_time" with')
     expect(not any(a for a in (MANIFEST.get('hook_lyrics'),)), 'no new hook: the manifest has none for the lyrics')
-    expect(set(k for k in MANIFEST if k.startswith('hook')) == {'hook', 'hook_init', 'hook_playing', 'hook_bigcover', 'hook_lockscreen', 'hook_check_cpumem', 'hook_playmore', 'hook_pulldown', 'hook_pulldown_open', 'hook_pulldown_dialog', 'hook_tsdown', 'hook_usbpoll', 'hook_usbtake', 'hook_format_lamp', 'hook_id3', 'hook_query', 'hook_sorted_query', 'hook_scan', 'hook_battery', 'hook_light_on', 'hook_light_off', 'hook_lineout', 'hook_synclink', 'hook_wifihub', 'hook_bthub', 'hook_volume', 'hook_volume_key', 'hook_lrc_open', 'hook_shutdown_logo', 'hook_memtype', 'hook_idle', 'hook_tidalkb', 'hook_playrecord', 'hook_eq_row', 'hook_next_album', 'hook_lock_row', 'hook_keys', 'hook_tp_power', 'hook_ts_dispatch', 'hook_style_color', 'hook_style_gradient', 'hook_image_add', 'hook_setmode', 'hook_loadplaylist', 'hook_file_created', 'hook_devicevolume', 'hook_loadclass', 'hook_loadclass_assign', 'hook_clear_queue', 'hook_display_mode', 'hook_timezone', 'hook_start_player', 'hook_autochange', 'hook_notice', 'hook_save_stop', 'hook_save_start', 'hook_backtoplayer', 'hook_libupdate', 'hook_libupdate_commit', 'hook_libupdate_commit_spec', 'hook_libupdate_batch'}, 'the hook set is the one the project documents')
+    expect(set(k for k in MANIFEST if k.startswith('hook')) == {'hook', 'hook_init', 'hook_playing', 'hook_bigcover', 'hook_lockscreen', 'hook_check_cpumem', 'hook_playmore', 'hook_pulldown', 'hook_pulldown_open', 'hook_pulldown_dialog', 'hook_tsdown', 'hook_usbpoll', 'hook_usbtake', 'hook_format_lamp', 'hook_id3', 'hook_query', 'hook_sorted_query', 'hook_scan', 'hook_battery', 'hook_light_on', 'hook_light_off', 'hook_lineout', 'hook_synclink', 'hook_wifihub', 'hook_bthub', 'hook_volume', 'hook_volume_key', 'hook_lrc_open', 'hook_lrc_access', 'hook_shutdown_logo', 'hook_memtype', 'hook_idle', 'hook_tidalkb', 'hook_playrecord', 'hook_eq_row', 'hook_next_album', 'hook_lock_row', 'hook_keys', 'hook_tp_power', 'hook_ts_dispatch', 'hook_style_color', 'hook_style_gradient', 'hook_image_add', 'hook_setmode', 'hook_loadplaylist', 'hook_file_created', 'hook_devicevolume', 'hook_loadclass', 'hook_loadclass_assign', 'hook_clear_queue', 'hook_display_mode', 'hook_timezone', 'hook_start_player', 'hook_autochange', 'hook_notice', 'hook_save_stop', 'hook_save_start', 'hook_backtoplayer', 'hook_libupdate', 'hook_libupdate_commit', 'hook_libupdate_commit_spec', 'hook_libupdate_batch'}, 'the hook set is the one the project documents')
 
 
 def start_tests(ctx):
@@ -1902,10 +1902,17 @@ def plain_tests(ctx):
     for name, data, why in (('synced', b'[ar:Someone]\nintro text\n[00:12.34]la\n', 'a time tag anywhere (an untagged line before it too)'),
                             ('short tag', b'words\n[1:02]x\n', 'a one-digit-minute tag'),
                             ('blank', b'\n \r\n\t\n', 'only blank lines'),
-                            ('big', b'x' * 65537, 'a file over 64 KB')):
+                            ('big', b'x' * 65537, 'a file over 64 KB'),
+                            ('big BOM', b'\xef\xbb\xbf' + b'x' * 65537, 'a text over 64 KB after a BOM')):
         m = PlainMachine(); m.init(); m.setword(PSYMS['ly_plain_n'], 7)
         f = m.lrc_open('/mnt/mmc/c.lrc', data)
         expect(f and m.opens() == [('/mnt/mmc/c.lrc', 'r')] and LRC_TMP not in m.written and m.plain_n() == 0, f'{name}: {why} is stock\'s fopen of the file as it is ({m.opens()})')
+    # the cap is the text's: a BOM before 64 KB of text (embedded lyrics at LT_CAP are written so) is still copied
+    for name, data in (('64 KB', b'line\n' * 13107 + b'x'), ('a BOM and 64 KB', b'\xef\xbb\xbf' + b'line\n' * 13107 + b'x')):
+        assert len(data.lstrip(b'\xef\xbb\xbf')) == 65536
+        m = PlainMachine(); m.init()
+        f = m.lrc_open('/mnt/mmc/c.lrc', data)
+        expect(f and m.written.get(LRC_TMP, b'').startswith(b'[00:00.00]line\n') and m.plain_n() > 0, f'{name} of plain text: copied ({m.plain_n()} lines)')
     m = PlainMachine(); m.present.add('/mnt/mmc/m1plus-off'); m.init(); m.setword(PSYMS['ly_plain_n'], 7)
     f = m.lrc_open('/mnt/mmc/k.lrc', b'one\ntwo\n')
     expect(f and m.opens() == [('/mnt/mmc/k.lrc', 'r')] and LRC_TMP not in m.written and m.plain_n() == 0 and not any(c[0] == 'read' for c in m.calls),
@@ -1961,4 +1968,201 @@ def plain_tests(ctx):
     expect(m.shown()['Online'][0] == ANCHOR and is_cur(m.shown(), 'Online'), f'online lyrics of the same shape after it are synced: the deque is not the copy\'s ({m.shown()["Online"][0]})')
 
 
-SECTIONS = [plain_tests, reload_tests, asset_tests, size_tests, retarget_tests, size_setting_tests, start_tests, follow_tests, dots_tests, face_tests, touch_tests, wrap_tests, tall_tests, overflow_tests, cost_tests, font_tests, slide_view_tests, standdown_tests, fullscreen_tests]
+EMB_TMP = '/tmp/m1plus-embedded.lrc'
+
+
+def syncsafe(n): return bytes([(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f])
+def unsync(b): return b.replace(b'\xff', b'\xff\x00')   # (a 0 after every 0xff: what a reader drops, so it reads the bytes back)
+
+
+def id3_frame(ver, fid, body, flags=0):
+    if ver == 2: return fid + len(body).to_bytes(3, 'big') + body
+    return fid + (syncsafe(len(body)) if ver == 4 else len(body).to_bytes(4, 'big')) + b'\0' + bytes([flags]) + body
+
+
+def id3_tag(ver, frames, flags=0, pad=64, raw_body=None):
+    body = raw_body if raw_body is not None else b''.join(frames) + b'\0' * pad
+    return b'ID3' + bytes([ver, 0, flags]) + syncsafe(len(body)) + body
+
+
+def uslt(enc, text, desc='', lang=b'eng'):
+    codec = {0: 'latin-1', 1: 'utf-16', 2: 'utf-16-be', 3: 'utf-8'}[enc]
+    data = text if isinstance(text, bytes) else text.encode(codec)
+    return bytes([enc]) + lang + desc.encode(codec) + (b'\0\0' if enc in (1, 2) else b'\0') + data
+
+
+def flac_file(blocks):
+    out = b'fLaC'
+    for i, (t, d) in enumerate(blocks): out += bytes([t | (0x80 if i == len(blocks) - 1 else 0)]) + len(d).to_bytes(3, 'big') + d
+    return out + b'\xff\xf8' + bytes(200)
+
+
+def vorbis(comments, vendor=b'reference libFLAC'):
+    d = len(vendor).to_bytes(4, 'little') + vendor + len(comments).to_bytes(4, 'little')
+    for c in comments: d += len(c).to_bytes(4, 'little') + c
+    return d
+
+
+def atom(t, d): return (8 + len(d)).to_bytes(4, 'big') + t + d
+
+
+def m4a_file(text, kind=1, qt_meta=False):
+    ilst = atom(b'ilst', atom(b'\xa9nam', atom(b'data', b'\0\0\0\1\0\0\0\0Title')) + atom(b'\xa9lyr', atom(b'data', b'\0' + kind.to_bytes(3, 'big') + b'\0\0\0\0' + text)))
+    meta = atom(b'meta', (b'' if qt_meta else b'\0\0\0\0') + atom(b'hdlr', bytes(25)) + ilst)
+    return atom(b'ftyp', b'M4A \0\0\0\0M4A mp42isom') + atom(b'mdat', bytes(300000)) + atom(b'moov', atom(b'mvhd', bytes(100)) + atom(b'trak', atom(b'tkhd', bytes(80))) + atom(b'udta', meta))
+
+
+EMB_SONG = '[00:01.00]七色の黄昏\n[00:03.50]Down townへ\n'
+APIC = b'\0image/jpeg\0\3\0' + bytes(range(256)) * 1200   # 300 KB of cover with 0xff bytes in it
+
+
+def emb_read(m, path, data):
+    """lt_read of a file holding data: (text bytes or None, raw flag, read calls)."""
+    m.fs[path] = data
+    np_, rp = m.alloc(4), m.alloc(4)
+    p = m.call(PSYMS['lt_read'], a0=m.cstr(path), a1=np_, a2=rp, count=200000000)
+    reads = sum(1 for c in m.calls if c[0] == 'read')
+    if not p: return None, 0, reads
+    return bytes(m.u.mem_read(p, m.word(np_))), m.word(rp), reads
+
+
+def embedded_tests(ctx):
+    expect = ctx.expect
+    pins = {a: w for a, w, _ in pod.LRCACCESS_PINS}
+    expect(pins.get(pod.LRCACCESS_SITE) == 0x0320f809 and pod.LRCACCESS_SITE == 0x5d38b8 and pins.get(0x5d38bc) == 0x02002025 and pins.get(0x5d35b4) == 0x27b01240,
+           'hook 49 replaces the reader\'s `jalr access` of "<track>.LRC" (0x5d38b8; delay slot a0 = s0, the 0x400 path buffer at sp + 0x1240, pinned in LRCACCESS_PINS)')
+    m = PlainMachine(); m.init()
+    want = EMB_SONG.rstrip('\n').encode()
+    # ID3v2.3 USLT in each encoding; encoding 0 is handed over as its bytes (GBK here)
+    for enc in (1, 2, 3):
+        got, raw, _ = emb_read(m, f'/mnt/mmc/e{enc}.mp3', id3_tag(3, [id3_frame(3, b'TIT2', b'\3Title'), id3_frame(3, b'USLT', uslt(enc, EMB_SONG, desc='desc'))]) + bytes(500))
+        expect(got == want and raw == 0, f'ID3v2.3 USLT encoding {enc}: the text in UTF-8 ({got!r})')
+    gbk = '[00:01.00]七色\n[00:02.00]黄昏'.encode('gbk')
+    got, raw, _ = emb_read(m, '/mnt/mmc/e0.mp3', id3_tag(3, [id3_frame(3, b'USLT', uslt(0, gbk))]))
+    expect(got == gbk and raw == 1, f'encoding 0 that reads as GBK: the bytes as the tag has them, marked raw (the reader\'s GB18030 check converts them) ({got!r})')
+    # encoding 0 is Latin-1 by the specification: decoded unless its bytes read as UTF-8 or GBK
+    for text in ('café', 'naïve\ncafé au lait', 'Señor, ¿dónde está?\nÀ bientôt', 'ÿ'):
+        got, raw, _ = emb_read(m, '/mnt/mmc/l1.mp3', id3_tag(3, [id3_frame(3, b'USLT', uslt(0, text))]))
+        expect(got == text.encode() and raw == 0, f'encoding 0 Latin-1 {text!r}: decoded to UTF-8 ({got!r}, raw {raw})')
+    got, raw, _ = emb_read(m, '/mnt/mmc/u0.mp3', id3_tag(3, [id3_frame(3, b'USLT', uslt(0, EMB_SONG.encode()))]))
+    expect(got == want and raw == 0, f'encoding 0 holding valid UTF-8: kept, not raw ({got!r}, raw {raw})')
+    # the read limit cuts a frame (a long descriptor before a long text): the partial last line goes, though the decoded text is under the cap
+    for enc, desc in ((1, 'd' * 100), (3, 'd' * 70000), (0, 'd' * 70000)):
+        lines = [f'[00:{i % 60:02d}.00]{"x" if enc == 1 else "行"} {i:05d}' for i in range(8000)]
+        text = '\n'.join(lines) if enc else '\n'.join(lines).encode('gbk')
+        full = '\n'.join(lines).encode('utf-8' if enc else 'gbk')
+        assert len(uslt(enc, text, desc=desc)) > 2 * 65536 + 64
+        got, raw, _ = emb_read(m, '/mnt/mmc/cut.mp3', id3_tag(3, [id3_frame(3, b'USLT', uslt(enc, text, desc=desc))]))
+        expect(got and len(got) < 65536 and full.startswith(got + b'\n') and raw == (enc == 0), f'encoding {enc} frame cut by the read limit: whole lines only ({len(got or b"")} bytes, ends {(got or b"")[-12:]!r})')
+    got, raw, _ = emb_read(m, '/mnt/mmc/emoji.mp3', id3_tag(3, [id3_frame(3, b'USLT', uslt(1, 'a \U0001f3b5 b\r\nc\rd\r\n\r\n'))]))
+    expect(got == 'a \U0001f3b5 b\nc\nd'.encode(), f'UTF-16 pairs become one character; CR LF and CR are \\n; blank lines at the end go ({got!r})')
+    # v2.4: syncsafe sizes (a frame over 127 bytes), frame unsynchronisation with a data length indicator; tag-level flag; an extended header
+    long = '\n'.join(f'[00:{i:02d}.00]ÿ line {i}' for i in range(20))
+    body = uslt(1, long)
+    fr = b'USLT' + syncsafe(len(unsync(body)) + 4) + b'\0\x03' + syncsafe(len(body)) + unsync(body)
+    got, _, _ = emb_read(m, '/mnt/mmc/v4.mp3', id3_tag(4, [id3_frame(4, b'TIT2', b'\3T'), fr], flags=0))
+    expect(got == long.encode(), f'ID3v2.4: syncsafe frame size, unsynchronised frame (0xff 0x00 read as 0xff) after its data length ({got[:40]!r})')
+    ext = syncsafe(6) + b'\x01\x00'
+    got, _, _ = emb_read(m, '/mnt/mmc/v4x.mp3', id3_tag(4, None, flags=0x40, raw_body=ext + id3_frame(4, b'USLT', uslt(3, EMB_SONG)) + bytes(20)))
+    expect(got == want, f'ID3v2.4 extended header skipped ({got!r})')
+    # v2.3 unsynchronised as a whole, a cover before the lyrics; v2.3 extended header
+    frames = id3_frame(3, b'APIC', APIC[:20000]) + id3_frame(3, b'USLT', uslt(1, 'ÿÿ ' + EMB_SONG))
+    got, _, _ = emb_read(m, '/mnt/mmc/v3u.mp3', id3_tag(3, None, flags=0x80, raw_body=unsync(frames)))
+    expect(got == ('ÿÿ ' + EMB_SONG).rstrip('\n').encode(), f'ID3v2.3 unsynchronised tag: frames read through the unsynchronisation ({got[:30]!r})')
+    got, _, _ = emb_read(m, '/mnt/mmc/v3x.mp3', id3_tag(3, None, flags=0x40, raw_body=(6).to_bytes(4, 'big') + bytes(6) + id3_frame(3, b'USLT', uslt(3, EMB_SONG))))
+    expect(got == want, f'ID3v2.3 extended header skipped ({got!r})')
+    # v2.2 ULT
+    got, _, _ = emb_read(m, '/mnt/mmc/v2.mp3', id3_tag(2, [id3_frame(2, b'TT2', b'\0T'), id3_frame(2, b'ULT', uslt(0, b'plain words\nmore'))]))
+    expect(got == b'plain words\nmore', f'ID3v2.2 ULT ({got!r})')
+    # a large cover before the lyrics: seeked over, a few reads
+    got, _, reads = emb_read(m, '/mnt/mmc/apic.mp3', id3_tag(3, [id3_frame(3, b'APIC', APIC), id3_frame(3, b'USLT', uslt(3, EMB_SONG))]) + bytes(1000))
+    expect(got == want and reads <= 6, f'a 300 KB cover before USLT is passed with lseek ({reads} reads)')
+    # skipped frames: compressed / encrypted, an empty text, then a good one
+    got, _, _ = emb_read(m, '/mnt/mmc/skip.mp3', id3_tag(3, [id3_frame(3, b'USLT', uslt(3, 'zipped'), flags=0x80), id3_frame(3, b'USLT', uslt(3, ' \n ')), id3_frame(3, b'USLT', uslt(3, EMB_SONG))]))
+    expect(got == want, f'compressed and blank USLT frames are passed, the next one is read ({got!r})')
+    # FLAC: a cover (PICTURE) before the comment; key case; a FLAC file that starts with an ID3v2 tag
+    pic = b'\0\0\0\3' + bytes(200000)
+    for name, keys in (('LYRICS', b'lyrics='), ('UNSYNCEDLYRICS', b'UnsyncedLyrics=')):
+        got, _, reads = emb_read(m, f'/mnt/mmc/{name}.flac', flac_file([(0, bytes(34)), (6, pic), (4, vorbis([b'TITLE=x', b'ARTIST=y', keys + want]))]))
+        expect(got == want and reads <= 16, f'FLAC {name} (any case) after a PICTURE block ({got!r}, {reads} reads)')
+    got, _, _ = emb_read(m, '/mnt/mmc/id3.flac', id3_tag(3, [id3_frame(3, b'TIT2', b'\3T')]) + flac_file([(0, bytes(34)), (4, vorbis([b'LYRICS=' + want]))]))
+    expect(got == want, f'FLAC behind an ID3v2 tag with no lyrics: the Vorbis comment ({got!r})')
+    got, _, _ = emb_read(m, '/mnt/mmc/none.flac', flac_file([(0, bytes(34)), (4, vorbis([b'TITLE=x', b'LYRICIST=z']))]))
+    expect(got is None, 'FLAC without a lyrics comment: none (LYRICIST is not LYRICS)')
+    # MP4: moov at the end after a large mdat; QuickTime meta without version; UTF-16 data
+    got, _, reads = emb_read(m, '/mnt/mmc/a.m4a', m4a_file(want))
+    expect(got == want and reads <= 16, f'M4A (c)lyr with moov after mdat ({got!r}, {reads} reads)')
+    got, _, _ = emb_read(m, '/mnt/mmc/q.m4a', m4a_file(want, qt_meta=True))
+    expect(got == want, 'M4A meta without version and flags')
+    got, _, _ = emb_read(m, '/mnt/mmc/u.m4a', m4a_file(EMB_SONG.encode('utf-16-be'), kind=2))
+    expect(got == want, 'M4A data of type 2 (UTF-16BE)')
+    # over the cap: cut at the last line break inside 64 KB
+    big = ''.join(f'[{i // 6000:02d}:{i // 100 % 60:02d}.{i % 100:02d}]line {i}\n' for i in range(4000))
+    assert len(big) > 70000
+    got, _, _ = emb_read(m, '/mnt/mmc/big.mp3', id3_tag(3, [id3_frame(3, b'USLT', uslt(3, big))]))
+    expect(got and len(got) <= 65536 and big.encode().startswith(got + b'\n') and len(got) > 65000, f'over 64 KB: cut at the last line break inside ({len(got or b"")} bytes)')
+    # hostile: lengths past the tag / block / atom / file, a truncated file, a huge comment count, no tag at all
+    for name, data in (('frame past tag', id3_tag(3, None, raw_body=b'USLT' + (10 ** 6).to_bytes(4, 'big') + b'\0\0' + uslt(3, EMB_SONG))),
+                       ('truncated', id3_tag(3, [id3_frame(3, b'USLT', uslt(3, EMB_SONG))])[:30]),
+                       ('bad frame id', id3_tag(3, None, raw_body=b'us\x01T' + (20).to_bytes(4, 'big') + bytes(30))),
+                       ('flac block past file', b'fLaC' + bytes([4]) + (10 ** 6).to_bytes(3, 'big') + vorbis([b'LYRICS=x'])),
+                       ('vorbis count', flac_file([(4, (3).to_bytes(4, 'little') + b'abc' + (0xffffffff).to_bytes(4, 'little') + (0xfffffff0).to_bytes(4, 'little') + b'LYRICS=x')])),
+                       ('atom past parent', atom(b'ftyp', b'M4A ') + (0x7fffffff).to_bytes(4, 'big') + b'moov' + bytes(40)),
+                       ('atom size 4', atom(b'ftyp', b'M4A ') + (4).to_bytes(4, 'big') + b'moov' + bytes(40)),
+                       ('plain mp3', b'\xff\xfb\x90\x00' + bytes(4000))):
+        got, _, _ = emb_read(m, '/mnt/mmc/bad.bin', data)
+        expect(got is None, f'{name}: none, nothing read past the data ({got!r})')
+
+    # the hook: a file beside the track is stock's (untouched)
+    def hook(m, buf_path):
+        buf = m.alloc(0x400); m.u.mem_write(buf, buf_path.encode() + b'\0')
+        r = m.call(PSYMS['ly_lrc_access'], a0=buf, a1=4, count=200000000)
+        return r if r < 0x80000000 else r - (1 << 32), m.read_cstr(buf)
+    mp3 = id3_tag(3, [id3_frame(3, b'USLT', uslt(1, EMB_SONG))])
+    m = PlainMachine(); m.init()
+    rec = m.record(path='/mnt/mmc/a/1.mp3'); m.setword(pod.DATA['PLAY_QUEUE'][0], m.new_deque([rec])); m.play_pos = 0
+    m.fs['/mnt/mmc/a/1.mp3'] = mp3; m.fs['/mnt/mmc/a/1.LRC'] = b'[00:01.00]side\n'
+    r, b = hook(m, '/mnt/mmc/a/1.LRC')
+    expect(r == 0 and b == '/mnt/mmc/a/1.LRC' and not any(c[0] == 'open' for c in m.calls) and not m.opens(), f'a .LRC beside the track: stock\'s answer, the buffer as it was, the track not read ({r}, {b})')
+    # no file beside it: the embedded lyrics in /tmp, the buffer names them
+    del m.fs['/mnt/mmc/a/1.LRC']
+    r, b = hook(m, '/mnt/mmc/a/1.LRC')
+    expect(r == 0 and b == EMB_TMP and m.written.get(EMB_TMP) == b'\xef\xbb\xbf' + want and m.opens() == [(EMB_TMP, 'w')], f'no .LRC: the track\'s USLT written as UTF-8 after a BOM to {EMB_TMP}, the path buffer names it ({r}, {b}, {m.written.get(EMB_TMP)!r})')
+    gbk = '[00:01.00]七色\n[00:02.00]黄昏'.encode('gbk')
+    m.fs['/mnt/mmc/a/1.mp3'] = id3_tag(3, [id3_frame(3, b'USLT', uslt(0, gbk))])
+    m.written.clear(); r, b = hook(m, '/mnt/mmc/a/1.LRC')
+    expect(r == 0 and m.written.get(EMB_TMP) == gbk, f'GBK bytes are written without a BOM (the reader\'s GB18030 check converts them) ({m.written.get(EMB_TMP)!r})')
+    m.fs['/mnt/mmc/a/1.mp3'] = mp3
+    m.written.clear(); r, b = hook(m, '/mnt/mmc/a/1.LRC')
+    # ... hook 43 opens it and the file goes
+    m.fs[EMB_TMP] = m.written[EMB_TMP]
+    f = m.lrc_open(EMB_TMP)
+    expect(f and ('unlink', EMB_TMP) in m.calls and m.plain_n() == 0, f'the reader\'s fopen (hook 43) of the synced text: stock\'s fopen, then the file is unlinked ({m.calls[-3:]})')
+    # plain embedded text: hook 43's unsynced copy
+    m.fs['/mnt/mmc/a/1.mp3'] = id3_tag(3, [id3_frame(3, b'USLT', uslt(3, 'one\ntwo\n\nthree'))])
+    m.written.clear(); r, b = hook(m, '/mnt/mmc/a/1.LRC')
+    m.fs[EMB_TMP] = m.written.get(EMB_TMP, b'')
+    f = m.lrc_open(EMB_TMP)
+    expect(r == 0 and f and m.plain_n() == 4 and m.written.get(LRC_TMP, b'').startswith(b'[00:00.00]one\n') and ('unlink', EMB_TMP) in m.calls, f'plain embedded lyrics: hook 43 hands the reader its timed copy (unsynced, 4 lines: {m.plain_n()})')
+    # a leftover (the reader stopped before its fopen) goes at the next call
+    r, b = hook(m, '/mnt/mmc/a/1.LRC')
+    m.fs['/mnt/mmc/a/1.LRC'] = b'[00:01.00]side\n'
+    r, b = hook(m, '/mnt/mmc/a/1.LRC')
+    expect(r == 0 and b == '/mnt/mmc/a/1.LRC' and ('unlink', EMB_TMP) in m.calls, 'a file left from an earlier call is unlinked at the next one')
+    del m.fs['/mnt/mmc/a/1.LRC']
+    # nothing embedded, a CUE track, no track, the kill switch, a failed write: stock's answer
+    for name, setup in (('nothing embedded', lambda m, rec: m.fs.__setitem__('/mnt/mmc/a/1.mp3', b'\xff\xfb' + bytes(3000))),
+                        ('a CUE track', lambda m, rec: m.setword(rec + O['REC_CUE_END'], 180000)),
+                        ('no track', lambda m, rec: setattr(m, 'play_pos', -1)),
+                        ('the kill switch', lambda m, rec: m.present.add('/mnt/mmc/m1plus-off')),
+                        ('the write fails', lambda m, rec: m.fail.add(('fopen', EMB_TMP)))):
+        m = PlainMachine(); m.init()
+        rec = m.record(path='/mnt/mmc/a/1.mp3'); m.setword(pod.DATA['PLAY_QUEUE'][0], m.new_deque([rec])); m.play_pos = 0; m.fs['/mnt/mmc/a/1.mp3'] = mp3
+        setup(m, rec)
+        r, b = hook(m, '/mnt/mmc/a/1.LRC')
+        expect(r == -1 and b == '/mnt/mmc/a/1.LRC' and EMB_TMP not in m.written, f'{name}: stock\'s answer (-1), the buffer as it was ({r}, {b})')
+        if name in ('a CUE track', 'the kill switch', 'no track'):
+            expect(not any(c[0] == 'open' for c in m.calls), f'{name}: the audio file is not opened')
+
+
+SECTIONS = [embedded_tests, plain_tests,reload_tests, asset_tests, size_tests, retarget_tests, size_setting_tests, start_tests, follow_tests, dots_tests, face_tests, touch_tests, wrap_tests, tall_tests, overflow_tests, cost_tests, font_tests, slide_view_tests, standdown_tests, fullscreen_tests]

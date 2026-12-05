@@ -735,6 +735,23 @@ LRCOPEN_PINS = (   # (address, stock word, what it proves)
     (0x5d3af0, 0x8f948054, 'the reader: lw s4, GOT page 0x750000'), (0x5d3afc, 0x2694c38c, 'the reader: s4 += 0x7700 (" ")'),
     (0x5d4c38, 0x27393598, 'mclLoadExLyric: addiu t9 = 0x5d3598 (the reader) ...'), (0x5d4c3c, 0x1000fa56, '... b 0x5d3598: the tail call; the reader is entered only here'),
 )
+# The same reader's access of "<track>.LRC", its last try for a file beside the track (payload hook 49, patch/lyrics.c ly_lrc_access, docs/modules/lyrics.md "Embedded lyrics"): ours answers
+# stock's access first and, when it fails, writes the playing track's embedded lyrics in /tmp and copies that path into the reader's 0x400-byte path buffer (s0), which the reader opens next.
+LRCACCESS_SITE = 0x5d38b8
+LRCACCESS_PINS = (   # (address, stock word, what it proves)
+    (0x5d35a4, 0x27bde950, 'the .lrc reader: addiu sp, sp, -0x16b0 (its frame)'), (0x5d35ac, 0x24060400, 'the reader: a2 = 0x400 ...'), (0x5d35b4, 0x27b01240, '... s0 = sp + 0x1240: the path buffer, 0x400 bytes inside the frame'),
+    (0x5d35e4, 0x0320f809, 'the reader: jalr memset(s0, 0, 0x400)'), (0x5d35e8, 0x02002025, '... a0 = s0'),
+    (0x5d383c, 0x0320f809, 'the reader: jalr access("<track>.lrc", 4) ...'), (0x5d3844, 0x1040002a, '... found: beqz to the fopen at 0x5d38f0 (a .lrc beside the track wins before the hook runs)'),
+    (0x5d384c, 0x8f99f5dc, 'the reader: lw t9, GOT deque_at'), (0x5d3850, 0x8e65f34c, '... a1 = the play position word (the one mclGetPlayPos reads: 0x5d6048 lw v0, -0xcb4(v0))'), (0x5d3854, 0x0320f809, '... jalr deque_at(queue, pos)'), (0x5d3858, 0x8e440000, '... a0 = *PLAY_QUEUE (0xa08058): the record cc_playing returns'),
+    (0x5d6048, 0x8c42f34c, 'mclGetPlayPos: lw v0, -0xcb4(v0) (the same word)'),
+    (0x5d3864, 0x24050400, 'the reader: a1 = 0x400 ...'), (0x5d3868, 0x8c47000c, '... a3 = the record\'s fileurl (+0xc, REC_PATH) ...'), (0x5d3870, 0x0320f809, '... jalr snprintf(s0, 0x400, "%s", fileurl)'), (0x5d3874, 0x02002025, '... a0 = s0'),
+    (0x5d38a8, 0x24a5ac00, 'the reader: a1 = ".LRC" (0x75ac00) for strcat(s0, ".LRC")'),
+    (0x5d38ac, 0x24050004, 'the reader: a1 = 4 (R_OK)'), (0x5d38b4, 0x8f99f84c, 'the reader: lw t9, GOT access'),
+    (LRCACCESS_SITE, 0x0320f809, 'the reader: jalr access("<track>.LRC", 4) (the hook replaces it with jal ly_lrc_access)'), (LRCACCESS_SITE + 4, 0x02002025, 'its delay slot: a0 = the path buffer (s0)'),
+    (0x5d38c0, 0x1040000b, 'the reader: 0 is found: beqz to the fopen at 0x5d38f0'), (0x5d38c4, 0x8fbc0038, '... lw gp (delay slot)'),
+    (0x5d38c8, 0x1000011d, 'the reader: otherwise b 0x5d3d40 (return) ...'), (0x5d38cc, 0x2403ffff, '... with -1'),
+    (0x5d38f4, 0x02002025, 'the reader: a0 = s0 ...'), (0x5d38f8, 0x8f99f2b8, '... lw t9, GOT fopen ...'), (0x5d38fc, 0x0320f809, '... jalr fopen(s0, "r"): the path the hook may have rewritten is the one read'),
+)
 QUERY_PINS = (   # (address, stock word, what it proves): the first word after the prologue the trampolines resume at (the frame), and the sqlite3_exec calls that run the SQL
     (0x5f29b0, 0x27bdff28, 'toolsQueryDbTable: addiu sp, sp, -0xd8 (the trampoline resumes here)'), (0x5f2a24, 0x0320f809, 'toolsQueryDbTable: jalr sqlite3_exec(db, sql=a1, cb=a2)'),
     (0x5f2be0, 0x27bdfe80, 'toolsQueryDbTableAndSort: addiu sp, sp, -0x180 (the trampoline resumes here)'), (0x5f2c54, 0x0320f809, 'toolsQueryDbTableAndSort: jalr sqlite3_exec(db, sql=a1, cb=a2)'),

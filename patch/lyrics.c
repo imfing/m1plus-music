@@ -45,6 +45,8 @@
 #include "common.h"
 #include "textgamma.h"
 #include "fnv.h"
+#include "covercache.h"
+#include "lyrtag.h"
 
 /* The text size (Settings > Now Playing > Lyrics Text Size, the file LYRSIZE_FILE: "0" Small, "1" Medium, "2" Large, also for a missing or invalid file): the font px, the text row pitch LYH (the font plus the
  * style's `spacer`: 3 for Small and Medium, 4 for Large, tools/mod_nowplaying.py LYR_SIZES) and the gap LYG between lines (about 0.4 of the font); the intro dots push the lines down by LYH + LYG. Large is the
@@ -189,21 +191,21 @@ static unsigned ly_lrc_copy(void *f, const char *p, const char *end) {
     return k;
 }
 
-void *ly_lrc_open(const char *path, const char *mode) {
+static void *ly_lrc_file(const char *path, const char *mode) {
     unsigned n = 0, i, b = 0, k = 0, text = 0;
     char *src;
     void *f;
     ly_plain_n = 0;
     if (!access(KILL_SD, F_OK)) return fopen(path, mode); /* the kill switch: stock's reader as it is */
-    src = m1_read_file(path, LY_LRC_CAP + 1, &n);
+    src = m1_read_file(path, LY_LRC_CAP + 3 + 1, &n); /* (the cap is the text's: a BOM is not counted) */
     if (!src) return fopen(path, mode);
     if (n >= 3 && (unsigned char)src[0] == 0xef && (unsigned char)src[1] == 0xbb && (unsigned char)src[2] == 0xbf)
         b = 3;
-    for (i = b; i < n && n <= LY_LRC_CAP; ++i) {
+    for (i = b; i < n && n - b <= LY_LRC_CAP; ++i) {
         if (src[i] == '[' && ly_lrc_tag(src + i, src + n)) break;
         text |= src[i] != ' ' && src[i] != '\t' && src[i] != '\r' && src[i] != '\n';
     }
-    if (n > LY_LRC_CAP || i < n || !text || !(f = fopen(LY_LRC_TMP, "w"))) {
+    if (n - b > LY_LRC_CAP || i < n || !text || !(f = fopen(LY_LRC_TMP, "w"))) {
         free(src);
         return fopen(path, mode);
     }
@@ -215,6 +217,50 @@ void *ly_lrc_open(const char *path, const char *mode) {
     }
     unlink(LY_LRC_TMP); /* (open: the reader reads it to its fclose) */
     ly_plain_n = (unsigned short)k;
+    return f;
+}
+
+/* ---- Embedded lyrics: the reader's access of "<track>.LRC" (payload hook, LRCACCESS_SITE in the reader 0x5d3598; the UI thread). Stock tries "<track>.lrc", then
+ * "<track>.LRC" in the reader's 0x400-byte path buffer and returns without lyrics when neither is there. Ours answers stock's access first, so a file beside the track always
+ * wins; when it fails, the lyrics in the playing track's own tags (patch/lyrtag.c) are written as a file in /tmp and the buffer names it: the reader then reads it as it reads
+ * a .lrc (hook 43, so text without time tags shows unsynced). UTF-8 text is written after a BOM, so the reader takes it as it is; GBK bytes (raw) go without one, through
+ * the reader's GB18030 check and iconv. The file goes once the reader has opened it (ly_lrc_open) or at the next
+ * call. Nothing embedded, a CUE track, any failure or the kill switch: stock's answer. */
+#define LY_EMB_TMP "/tmp/m1plus-embedded.lrc"
+static unsigned char ly_emb_live __attribute__((section(".scratch"))); /* LY_EMB_TMP is there */
+
+static void ly_emb_drop(void) {
+    if (ly_emb_live) unlink(LY_EMB_TMP), ly_emb_live = 0;
+}
+
+int ly_lrc_access(char *path, int mode) {
+    int r = access(path, mode), raw = 0, ok;
+    unsigned n = 0;
+    char *t;
+    void *f;
+    ly_emb_drop();
+    if (!r || !access(KILL_SD, F_OK)) return r;
+    t = lt_track(cc_playing(), &n, &raw);
+    if (!t) return r;
+    f = fopen(LY_EMB_TMP, "w");
+    ok = f &&
+         (raw ||
+          fwrite("\xef\xbb\xbf", 1, 3, f) == 3) && /* UTF-8 is marked: the reader's own guess takes some for GB18030 */
+         fwrite(t, 1, n, f) == n;
+    if (f && fclose(f)) ok = 0;
+    free(t);
+    if (!ok) {
+        if (f) unlink(LY_EMB_TMP);
+        return r;
+    }
+    ly_emb_live = 1;
+    memcpy(path, LY_EMB_TMP, sizeof LY_EMB_TMP); /* (25 bytes in the reader's 0x400) */
+    return 0;
+}
+
+void *ly_lrc_open(const char *path, const char *mode) {
+    void *f = ly_lrc_file(path, mode);
+    ly_emb_drop(); /* (the reader has its FILE, of this file or of its own copy in /tmp/templyric) */
     return f;
 }
 

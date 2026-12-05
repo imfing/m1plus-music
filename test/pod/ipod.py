@@ -2648,6 +2648,16 @@ def np_lyrics_tests(ctx):
     m.tap(CX, CY); tick(m, SL + 50)
     names = [t for t, _ in m.paint()[0]]
     expect('1:40' in names and m.tr('Now Playing') in names, f'the centre again: the progress bar, the title Now Playing ({names})')
+    # no .lrc: the lyrics in the track's own tags (a FLAC Vorbis comment); ID3 encoding 0 text that is not UTF-8 is not shown here
+    def flac(comment): return b'fLaC' + bytes([0x84]) + (4 + 3 + 4 + 4 + len(comment)).to_bytes(3, 'big') + b'\3\0\0\0ref\1\0\0\0' + len(comment).to_bytes(4, 'little') + comment + bytes(64)
+    m = machine(songs=['Alpha', 'Beta']); m.fs['/mnt/mmc/m/0.flac'] = flac(b'LYRICS=[00:01.00]Tagged line\n[00:02.00]Second tagged\n')
+    m.open(); m.timers = []
+    songs = m.class_lists[O['CLASS_ALL_SONGS']]
+    m.status = 2; m.pt = (100, 300); m.play([songs[0], songs[1]], 0)
+    m.turn(0, STEP_DEG * 5 + 5); m.tap(CX, CY); tick(m, 500); tick(m, O['IP_BAR_WAIT_MS'] + O['IP_BAR_DROP_MS'])
+    for _ in range(3): m.tap(CX, CY); tick(m, SL + 50)
+    rows = [t for t, r in m.paint()[0] if r[0] == LX]
+    expect(rows[:2] == ['Tagged line', 'Second tagged'], f'no .lrc: the embedded lyrics, without their time tags ({rows})')
     # tags only: no lyrics view
     m = now(b'[ar:Someone]\n[ti:Alpha]\n')
     names = [t for t, _ in m.paint()[0]]
