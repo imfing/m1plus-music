@@ -1,6 +1,6 @@
 # Boot logo, quotes, settings slides
 
-**Sources:** `tools/mod_boot.py`, `tools/boot_logo.py`, `assets/boot-logo.svg`,
+**Sources:** `tools/mod_boot.py`, `tools/boot_logo.py`, `assets/boot-logo.svg`, `patch/power.c`,
 `assets/S11logo_display_shell`.
 
 ## Logo
@@ -49,7 +49,12 @@ mode and mtime). It works like q2-pod's card logo, but in shell only, with no pa
   - ffmpeg's mjpeg output is an 8-bit, three-component baseline JPEG, as `display_logo` needs. A
     JPEG's EXIF orientation is not applied.
 - A new file shows from the second power-on: the first imports it.
-- The power-off splash stays the M1+ logo ([overlays](overlays.md)).
+- The power-off page shows the imported logo too (payload hook 48, `patch/power.c`
+  `pwr_shutdown_image`): poweroff_page_init's lookup of `img_shutdown` (`0x540cf4`) decodes
+  `boot-logo.jpg` once and sets it on the widget when it is 320x480. No file, a failed decode or
+  another size keeps the built-in picture ([overlays](overlays.md)). Under `ROTATEMODE=1` AWTK
+  turns the page, so the upright copy serves both. Every power-off (the key, the pull-down, idle
+  and low battery) opens this page.
 
 ## Quotes
 

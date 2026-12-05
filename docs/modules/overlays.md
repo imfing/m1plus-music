@@ -39,7 +39,8 @@ horizontal divider at y 130.
 - The Software Update page clears its block around stock's install confirmation, because the page's
   pills stood out behind the translucent card ([update](update.md)).
 - **Power-off splash** (`ui/poweroff_page.bin` `img_shutdown`, 320 x 480; the page is stock): the
-  boot splash raster (`assets/boot-logo.svg`, [boot](boot.md)).
+  boot splash raster (`assets/boot-logo.svg`, [boot](boot.md)); an imported card logo replaces it
+  at run time ([boot](boot.md) "Card logo").
 
 ## Confirm dialog
 

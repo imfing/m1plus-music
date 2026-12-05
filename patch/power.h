@@ -16,3 +16,8 @@
 
 /* Read every source: 1 external power, 0 battery, -1 unknown; any source saying external wins. */
 int pwr_external(void);
+
+#define PWR_SHUTDOWN_LOGO \
+    "/mnt/data/m1plus/boot-logo.jpg" /* the splash script's import of the card's /boot-logo.jpg (assets/S11logo_display_shell CUSTOM) */
+#define PWR_SHUTDOWN_W 320 /* poweroff_page's img_shutdown */
+#define PWR_SHUTDOWN_H 480

@@ -69,3 +69,20 @@ void *m1plus_check_cpumem(void *arg) {
     if (access(KILL_SD, F_OK) == 0) return stock_check_cpumem_trampoline(arg);
     return (void *)0;
 }
+
+/* Payload hook 48 (tools/pod.py SHUTDOWN_SITE, 0x540cf4): poweroff_page_init's widget_lookup(win, "img_shutdown", 1). Every power-off (the key's long press, the
+ * pull-down's Power Off, the confirm, the auto power-off and the low battery) opens poweroff_page, so the card boot logo (docs/modules/boot.md "Card logo") shows there
+ * too: the image the splash script imported, decoded once here (AWTK keeps the bitmap, so the paint does not decode it again) and set only when it gives the
+ * 320 x 480 the page draws. No file, a failed decode or another size keeps stock's picture. ROTATEMODE needs nothing: AWTK turns the page, so the upright copy is it. */
+void *pwr_shutdown_image(void *win, const char *name, int recursive) {
+    unsigned bitmap[32]; /* bitmap_t is 0x48 bytes */
+    void *w = widget_lookup(win, name, recursive);
+    if (!w || access(PWR_SHUTDOWN_LOGO, F_OK)) return w;
+    memset(bitmap, 0, sizeof bitmap);
+    if (widget_load_image(w, "file://" PWR_SHUTDOWN_LOGO, bitmap)) return w;
+    if (bitmap[0] == PWR_SHUTDOWN_W && bitmap[1] == PWR_SHUTDOWN_H)
+        image_base_set_image(w, "file://" PWR_SHUTDOWN_LOGO);
+    else
+        widget_unload_image(w, bitmap);
+    return w;
+}

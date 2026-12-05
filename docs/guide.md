@@ -178,7 +178,7 @@ Open **Extras → Settings** to change the player. A few places to start:
 - **Appearance:** choose an accent colour (it also colours the lock screen's clock and date) and customize Control Center, which also has Wi-Fi Transfer and Screenshot tiles.
 - **Boot logo:** put a JPG named `boot-logo.jpg` at the top of the card: under 2 MB, at most 4096
   pixels a side and 8 megapixels. It is stretched to fill the screen, so use a 2:3 portrait picture
-  such as 320 × 480. The first power-on imports it, and it shows from the second power-on. Delete the file to get the M1+ logo back.
+  such as 320 × 480. The first power-on imports it, and it shows from the second power-on, at start-up and on the power-off screen. Delete the file to get the M1+ logo back.
 
 To return to Shanling Home, open **Settings → Developer → Startup → Open Shanling Home**. Tap the
 M1+ Music icon on Shanling Home to return.

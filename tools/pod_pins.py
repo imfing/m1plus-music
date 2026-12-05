@@ -1701,6 +1701,20 @@ BTSYNC_PINS = (   # (address, stock word, what it proves)
     (0x50f5d4, 0xae230000, 'responseSetVolume (DLNA): sw v1, (s1): the requested volume into `volume`'), (0x50f5dc, 0x0320f809, 'responseSetVolume: jalr set_devicevolume'), (0x50f5e0, 0x8e240000, 'responseSetVolume: lw a0, (s1) in the delay slot (the requested volume)'),
     (0x4e6f4c, 0x0411c1a8, 'config_init: bal set_devicevolume (boot: left to stock)'), (0x4e6f50, 0x8c440000, 'config_init: lw a0, (v0) in the delay slot'),
 )
+# Shutdown logo (patch/power.c pwr_shutdown_image, payload hook 48, docs/modules/boot.md "Card logo"): poweroff_page_init's lookup of img_shutdown, the one place its picture is
+# reached; the hook returns the same widget, so the code after the call (img_charge, the visibility, poweroff_timer_start) runs as stock's.
+SHUTDOWN_SITE = 0x540cf4
+SHUTDOWN_PINS = (   # (address, stock word, what it proves)
+    (0x540c9c, 0x3c1c004c, 'poweroff_page_init prologue (1/3)'), (0x540ca0, 0x279c78b4, 'poweroff_page_init prologue (2/3)'), (0x540ca4, 0x0399e021, 'poweroff_page_init prologue (3/3)'),
+    (0x540ce8, 0x02002025, 'poweroff_page_init: a0 = the window (s0)'), (0x540ce0, 0x24060001, 'poweroff_page_init: a2 = 1 (recursive)'),
+    (0x540cec, 0x8f858020, 'poweroff_page_init: lw a1, GOT page 0x750000'), (0x540cf0, 0x8f99a858, 'poweroff_page_init: lw t9, GOT widget_lookup'),
+    (SHUTDOWN_SITE, 0x0320f809, 'poweroff_page_init: jalr widget_lookup (the hook replaces it with jal pwr_shutdown_image)'), (SHUTDOWN_SITE + 4, 0x24a569bc, 'its delay slot: a1 = "img_shutdown" (0x7569bc)'),
+    (0x540d00, 0x8fbc0010, 'poweroff_page_init: lw gp after the call'), (0x540d08, 0x00409025, 'poweroff_page_init: s2 = the widget (the hook returns it)'),
+    (0x66ac74, 0x3c1c003a, 'widget_lookup prologue (1/3)'), (0x66ac78, 0x279cd8dc, 'widget_lookup prologue (2/3)'), (0x66ac7c, 0x0399e021, 'widget_lookup prologue (3/3)'),
+    (0x66f2d8, 0x3c1c003a, 'widget_load_image prologue (1/3)'), (0x66f2dc, 0x279c9278, 'widget_load_image prologue (2/3)'), (0x66f2e0, 0x0399e021, 'widget_load_image prologue (3/3)'),
+    (0x658b10, 0x3c1c003b, 'image_base_set_image prologue (1/3)'), (0x658b14, 0x279cfa40, 'image_base_set_image prologue (2/3)'), (0x658b18, 0x0399e021, 'image_base_set_image prologue (3/3)'),
+    (0x66fa88, 0x3c1c003a, 'widget_unload_image prologue (1/3)'), (0x66fa8c, 0x279c8ac8, 'widget_unload_image prologue (2/3)'), (0x66fa90, 0x0399e021, 'widget_unload_image prologue (3/3)'),
+)
 # Sample Rate (patch/tracklamp.c, payload hook 31): the hook replaces only the player status query in the existing idle callback. It returns stock's status unchanged and, with the
 # setting on, keeps the lamp's timer alive; nothing else runs on that path.
 FORMAT_LAMP_SITE = 0x4cec70

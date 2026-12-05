@@ -322,6 +322,42 @@ def cpumem_tests(ctx):
            f'kill switch appears while SD mounts during sleep(15): delegates to stock check_cpumem ({r:#x}, {m.gp_seen}, {m.calls})')
 
 
+def shutdown_tests(ctx):
+    """Hook 48 (poweroff_page_init's widget_lookup of img_shutdown @ 0x540cf4): the card boot logo on the power-off page, stock's picture otherwise."""
+    expect = ctx.expect
+    stock = stock_demo_bytes(); built = built_demo_bytes()
+    word = lambda b, a: struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
+    S, fn = pod.SHUTDOWN_SITE, PSYMS['pwr_shutdown_image']
+    expect(word(built, S) == pod.jal(fn, S), 'built demo calls pwr_shutdown_image at the lookup')
+    expect(all(word(stock, a) == w for a, w, _ in pod.SHUTDOWN_PINS) and all(word(built, a) == w for a, w, _ in pod.SHUTDOWN_PINS if a != S),
+           'SHUTDOWN_PINS match stock and stay untouched (the site apart)')
+    expect(MANIFEST['hook_shutdown_logo'] == {'addr': S, 'target': fn}, 'manifest records hook_shutdown_logo')
+    path, W = DEFS['PWR_SHUTDOWN_LOGO'], 0x7000
+    url = 'file://' + path
+
+    def run(present=True, size=(320, 480), decodes=True, widget=W):
+        m = CM()
+        if widget: m.widgets['img_shutdown'] = widget
+        if present: m.present.add(path)
+        if decodes:
+            m.load_image = 0
+            m.images[url] = (size[0], size[1], bytes(4 * size[0] * size[1]))
+        r = m.call(fn, a0=0x6000, a1=m.cstr('img_shutdown'), a2=1, count=200000) & 0xffffffff
+        return r, [c for c in m.calls if c[0] in ('widget_lookup', 'access', 'widget_load_image', 'image_base_set_image', 'widget_unload_image')]
+
+    r, calls = run()
+    expect(r == W and calls == [('widget_lookup', 'img_shutdown'), ('access', path), ('widget_load_image', url), ('image_base_set_image', W, url)],
+           f'an imported logo: decoded once, set on img_shutdown, the widget returned ({r:#x}, {calls})')
+    r, calls = run(present=False)
+    expect(r == W and calls == [('widget_lookup', 'img_shutdown'), ('access', path)], f'no imported logo: stock picture, no decode ({calls})')
+    r, calls = run(decodes=False)
+    expect(r == W and ('image_base_set_image', W, url) not in calls, f'a failed decode keeps stock picture ({calls})')
+    r, calls = run(size=(160, 240))
+    expect(r == W and calls[-1] == ('widget_unload_image',) and not any(c[0] == 'image_base_set_image' for c in calls), f'another size: unloaded, stock picture ({calls})')
+    r, calls = run(widget=0)
+    expect(r == 0 and calls == [('widget_lookup', 'img_shutdown')], f'no widget: returns NULL as stock does ({calls})')
+
+
 def watchdog_tests(ctx):
     """Lightweight /usr/bin/checkappprocess.sh (tools/mod_watchdog.py): SHA pin, syntax, fallback and built rootfs."""
     import subprocess
@@ -340,4 +376,4 @@ def watchdog_tests(ctx):
     expect(refused, 'mod_watchdog.patch refuses unpinned stock bytes')
 
 
-SECTIONS = [pwr_tests, pins_tests, worker_tests, start_tests, history_tests, cpumem_tests, watchdog_tests]
+SECTIONS = [pwr_tests, pins_tests, worker_tests, start_tests, history_tests, cpumem_tests, shutdown_tests, watchdog_tests]

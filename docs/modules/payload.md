@@ -104,6 +104,7 @@ stock's own behaviour.
 | 45 | `tslib_run` (`0x63b84c`) `input_dispatch_to_main_loop` call (`kp_ts_dispatch`) | [keyspower](keyspower.md) | stock `input_dispatch_to_main_loop` (boot); fast-paths every touch while the screen is lit, swallows dark touches and wakes on a double tap only when hook 44 kept the panel active |
 | 46 | `on_wm_keyup_fun` volume keys' open of the volume dialog, call site `0x4cdee0` (`0x4cdebc`, `0x4cded4`, `0x4cdee4` nopped) | [volume](volume.md) | stock `navigator_to_with_context("dialog/volume_dialog", 1)` (a key press, not boot); steps the volume and shows the Key HUD only over the top main window, otherwise stock's strip |
 | 47 | `set_devicevolume` `0x4d75f0` | [btsync](btsync.md) | stock function (boot); the keys, slider and DLNA write the headset's own volume only while Sync Volume is on, the output is Bluetooth way 1 with its Volume readable and the kill switch is absent (one word compare on other outputs) |
+| 48 | `poweroff_page_init`'s `widget_lookup(win, "img_shutdown", 1)`, call site `0x540cf4` | [boot](boot.md) | stock lookup; one `access` and one 320x480 decode of the imported card logo, set on the widget only when it decodes at that size |
 
 Sites without a number:
 

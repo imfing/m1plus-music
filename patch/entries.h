@@ -259,6 +259,10 @@ int vol_tap_toggle(void); /* flip it; the new state, or -1 when it could not be 
 /* patch/btsync.c */
 int btsync_devicevolume(int vol); /* payload hook 47: set_devicevolume's prologue */
 
+/* patch/power.c */
+void *pwr_shutdown_image(void *win, const char *name,
+                         int recursive); /* payload hook 48: poweroff_page_init's widget_lookup of img_shutdown */
+
 /* patch/lineout.c */
 int lo_link_show(
     void *w, int on,

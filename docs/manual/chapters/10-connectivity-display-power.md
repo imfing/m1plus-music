@@ -59,7 +59,7 @@ Open **Settings → Appearance**:
 
 ### Custom boot logo
 
-Place a JPG named `boot-logo.jpg` at the root of the microSD card (JPG only; under 2 MB, at most 4096 px per side and 8 megapixels; use a 2:3 portrait image such as 320 × 480). The first power-on imports the image, and it appears from the second power-on onward. To go back, delete `boot-logo.jpg` and power on once to remove the custom logo; the M1+ logo returns on the power-on after that.
+Place a JPG named `boot-logo.jpg` at the root of the microSD card (JPG only; under 2 MB, at most 4096 px per side and 8 megapixels; use a 2:3 portrait image such as 320 × 480). The first power-on imports the image, and it appears from the second power-on onward, at start-up and on the power-off screen. To go back, delete `boot-logo.jpg` and power on once to remove the custom logo; the M1+ logo returns on the power-on after that.
 
 ## Buttons and power
 

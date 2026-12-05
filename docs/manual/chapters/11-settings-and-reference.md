@@ -55,7 +55,7 @@ Every special file or folder M1+ Music reads or writes on your microSD card:
 |---|---|
 | `update.bin` | Firmware package installed via **TF card update** or **Software Update**. |
 | `m1plus-off` | Empty file that disables M1+ Music and boots stock firmware until deleted. |
-| `boot-logo.jpg` | Custom 2:3 portrait boot logo, JPG only (under 2 MB; imported on first boot, shown from second boot). After you delete it, the next power-on removes the custom logo and the M1+ logo returns on the power-on after that. |
+| `boot-logo.jpg` | Custom 2:3 portrait boot logo, JPG only (under 2 MB; imported on first boot, shown from second boot, at start-up and power-off). After you delete it, the next power-on removes the custom logo and the M1+ logo returns on the power-on after that. |
 | `EQ/` | Equalizer APO / AutoEq parametric `.txt` presets (up to 64 files, 64 bands each). |
 | `Podcasts/<Show>/` | Local podcast episodes and downloaded subscription episodes. |
 | `Audiobooks/<Book>/` | Local audiobooks (`cover.jpg` / `folder.jpg` optional) and LibriVox downloads. |
