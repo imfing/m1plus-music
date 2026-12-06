@@ -776,14 +776,15 @@ static void ly_kick(void) {
 }
 
 /* The anchored line becomes nb: every line stays where it is on the screen (the distance D between the two anchors, the manual scroll included, is
- * added to its offset) and its spring, delayed by its place, brings it to its new one. A move over LY_SNAP_LINES lines jumps. */
+ * added to its offset) and its spring, delayed by its place, brings it to its new one. A move over LY_SNAP_LINES lines jumps, and so does the first move of new lyrics (ly.fresh:
+ * no line is on the screen yet to keep its place; the layout after it would give the new lines the move's offset with no frame timer running). */
 static void ly_move(int nb) {
     int d = ly.man + ly.pad - ly_want_pad(), i, s;
     unsigned now = time_now_ms();
     if (nb < 0) nb = 0;
     if (ly.n > 0 && nb > ly.n - 1) nb = ly.n - 1;
     d += ly_anchor(ly.base) - ly_anchor(nb);
-    if (nb - ly.base > LY_SNAP_LINES || ly.base - nb > LY_SNAP_LINES) {
+    if (ly.fresh || nb - ly.base > LY_SNAP_LINES || ly.base - nb > LY_SNAP_LINES) {
         for (s = 0; s < LY_POOL; ++s) ly.o0[s] = 0;
         ly.gd = 0;
     } else {

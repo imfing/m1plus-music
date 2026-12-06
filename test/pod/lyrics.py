@@ -1697,6 +1697,16 @@ def retarget_tests(ctx):
     expect(m.call(PSYMS['ly_target']) == 0 and m.call(PSYMS['ly_lines']) == 0, 'ly_stop while the page has the engine: stopped')
     m.calls = []; m.call(PSYMS['ly_release'], count=2000000)
     expect(m.calls == [] and m.call(PSYMS['ly_target']) == 0, 'a release after that does nothing: Now Playing\'s parked widgets are gone with the engine')
+    # the first layout after a take-over or a release is the final one: a current line a few lines in (under LY_SNAP_LINES from the first) is not laid out a move's distance low with no frame timer to bring it up
+    m = LyMachine(SONG); m.init(); m.at(20); m.frame(10000)
+    np_box = m.box
+    retarget(m); m.timers = []; m.play = 20; m.call(PSYMS['ly_tick'], count=8000000)
+    s = m.shown()
+    expect(s['Line four'][0] == ANC2 and s['Line three'][0] == ANC2 - PITCH and not m.ly_timers(), f'the page\'s first tick mid-song: the current line at {ANC2} at once, the one before a pitch higher, no spring ({s}, {m.ly_timers()})')
+    m.call(PSYMS['ly_release'], count=2000000); m.box = np_box
+    m.timers = []; m.at(20)
+    s = m.shown()
+    expect(s['Line four'][0] == ANCHOR and s['Line three'][0] == ANCHOR - PITCH and not m.ly_timers(), f'Now Playing\'s first tick after the release: the current line at {ANCHOR} at once ({s}, {m.ly_timers()})')
     # failures leave Now Playing's engine as it was: a refused label, a box too small, no engine at all
     m = LyMachine(SONG); m.init(); m.at(10); m.frame(10000); before = m.shown(); np_box = m.box
     m.create_fail = {'label_create'}

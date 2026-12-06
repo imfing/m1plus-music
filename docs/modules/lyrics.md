@@ -153,8 +153,9 @@ integer arithmetic without blur.
 
 - A 640 ms damped spring (zeta 0.72, wn 12/s, 65-entry table), 6 px overshoot cap.
 - Lines start in sequence with delays of 50, 97, 141, 182 ms and so on.
-- One 40 ms timer moves visible labels while needed. Moves of more than four lines, and refused
-  timers, snap into place.
+- One 40 ms timer moves visible labels while needed. Moves of more than four lines, the first move
+  of new lyrics (a track, a reload, the engine handed to or back from the full-screen page) and
+  refused timers snap into place.
 - Pointer listeners on `np_lyrics` return `RET_OK`, leaving sideways swipes to the slide view. Labels
   are insensitive. A vertical move over 10 px starts browsing, and after 3 s without touches the
   lines return. The highlight keeps following playback.
