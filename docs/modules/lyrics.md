@@ -37,6 +37,15 @@ calls `ly_start`, the 500 ms `np_work` tick calls `ly_tick`, `np_stop` calls `ly
 
 `np_lyrics_full` is a child of `view_lyrics` right after `np_lyrics` (`np_n_scroll` stays last), in the 44 x 44 box where the cover page's "..." sits, drawn as that button: a 14 px Lucide `maximize-2` glyph on the same 32 px translucent disc (`np_lyrfull`, `np_lyrfull_down`). In the asset it is hidden and insensitive. `ly_start` looks it up and binds `EVT_CLICK` (`ly_on_full`: `idlelyrics_open_idle()`, [idlelyrics](idlelyrics.md); -1 does nothing). `ly_tick` shows it (visible and sensitive) only while Now Playing has the engine, the track has lyric rows (`ly_has_rows()`) and the page is not standing down for notes, and sets it only on a change. Otherwise it is hidden and insensitive.
 
+## Find Lyrics link
+
+`np_lyrics_find` is a transparent `button` in `view_lyrics` right after `np_lyrics_full`, in the row under stock's "No lyrics" message (`LY_FIND_*`, `FIND_*`). It holds the label `np_lyrics_find_text` ("Find Lyrics", 16 px, the message's grey `#AAAAAA`) and the 1 px view `np_lyrics_find_line`, its underline. In the asset it is hidden and insensitive.
+
+- **Shown** by `ly_tick` (`ly_find_update`, set only on a change) while Now Playing has the engine, the page does not stand down, the track has no lyric rows (`ly_has_rows()`: stock shows its message in the call that leaves the rows empty), the Wi-Fi is connected (`get_wifisignal() > 0`, as the More sheet's row) and `onlineart_can()` takes the track (not a server track). The Wi-Fi and the track are asked only while there are no rows.
+- **Placed** once per page (`ly_find_place`): the text is measured in the label's resolved style (not before the window opens; the link waits), the button becomes the text plus `LY_FIND_PAD` (16) each side, centred in the row, and the underline gets the text's width, 2 px under it.
+- **A tap** (`ly_on_find`) asks the same conditions again and calls `onlineart_open_lyrics()`: [Cover & Lyrics](onlineart.md) on its Lyrics tab. Saved lyrics come back through `ly_reload`, the rows appear and the link hides.
+- A missing part, a refused text or listener: the link stays hidden.
+
 ## Layout and appearance
 
 - The current line's top is anchored at 118 px of the 308 px view (window y 146). A label has up to six

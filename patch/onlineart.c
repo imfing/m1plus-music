@@ -1081,17 +1081,35 @@ static int oa_on_destroy(void *ctx, void *e) {
 }
 
 /* The playing track's fields: artist, album, title, the folder (for the folder picture) and the .lrc path (the file name with its extension replaced). */
-static int oa_track(void) {
+static void *oa_rec(unsigned *len) {
     void *rec = cc_playing();
-    const char *path, *slash, *dot;
-    unsigned n = 0, k;
-    if (!rec) return 0;
+    const char *path;
+    unsigned n = 0;
+    if (!rec) return (void *)0;
     if (sba_rec_track(I(rec, REC_ID))[0])
-        return 0; /* a server track: its path is a stream address (with the login) or a download, and its album key is the library's, which a picked cover would overwrite */
+        return (
+            void
+                *)0; /* a server track: its path is a stream address (with the login) or a download, and its album key is the library's, which a picked cover would overwrite */
     path = cc_str(rec, REC_PATH);
-    if (!*path) return 0;
+    if (!*path) return (void *)0;
     while (path[n] && n + 5 < OA_PATH) ++n;
-    if (path[n]) return 0; /* a path that does not fit */
+    if (path[n]) return (void *)0; /* a path that does not fit */
+    *len = n;
+    return rec;
+}
+
+/* Whether the page takes the playing track (onlineart_open would not refuse it): the lyrics page's Find Lyrics link asks before it shows. */
+int onlineart_can(void) {
+    unsigned n;
+    return oa_rec(&n) != (void *)0;
+}
+
+static int oa_track(void) {
+    unsigned n = 0, k;
+    void *rec = oa_rec(&n);
+    const char *path, *slash, *dot;
+    if (!rec) return 0;
+    path = cc_str(rec, REC_PATH);
     slash = path;
     for (k = 0; path[k]; ++k)
         if (path[k] == '/') slash = path + k;
@@ -1218,16 +1236,22 @@ static int oa_open(void) {
     return 0;
 }
 
-/* Open: the More sheet's Find Cover & Lyrics row. 0 once the page is up (or already open); -1 when it could not open. */
-int onlineart_open(void) {
+static int oa_open_track(int chip) {
     if (oa.win) return 0;
     memset(&oa, 0, sizeof oa);
     if (!oa_track()) {
         memset(&oa, 0, sizeof oa);
         return -1;
     }
+    oa.chip = chip;
     return oa_open();
 }
+
+/* Open: the More sheet's Find Cover & Lyrics row. 0 once the page is up (or already open); -1 when it could not open. */
+int onlineart_open(void) { return oa_open_track(0); }
+
+/* The same page opened on its Lyrics tab: the lyrics page's Find Lyrics link (patch/lyrics.c). Both lookups start as ever. */
+int onlineart_open_lyrics(void) { return oa_open_track(1); }
 
 /* Open for an artist of the library (the artist page's "..." card, Find Artist Photo): the photos Deezer has under that name; the one picked becomes the artist's photo (patch/artistphoto.c ap_pick). 0 once the
  * page is up (or already open); -1 when it could not open or the name has no key (blank). */

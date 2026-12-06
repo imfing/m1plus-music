@@ -710,6 +710,14 @@
 #define LY_ANCHOR_MIN 20
 #define LY_ANCHOR_ROOM 8
 #define LY_MARK "\xe2\x80\xa6"
+/* The Find Lyrics link (np_lyrics_find, tools/mod_nowplaying.py FIND_*): a text button under stock's "No lyrics" message, in the row LY_FIND_X .. + LY_FIND_W at LY_FIND_Y, LY_FIND_H high. The payload
+ * centres it there LY_FIND_PAD wider than its text each side (the touch box) and draws the 1 px underline LY_FIND_LINE_Y down it, as wide as the text. */
+#define LY_FIND_X 28
+#define LY_FIND_Y 196
+#define LY_FIND_W 264
+#define LY_FIND_H 36
+#define LY_FIND_PAD 16
+#define LY_FIND_LINE_Y 28
 #define LY_POOL 20
 #define LY_MAX 400
 #define LY_BUF 256

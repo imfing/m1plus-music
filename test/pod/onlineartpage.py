@@ -333,6 +333,24 @@ def open_tests(ctx):
 
 def tabs_tests(ctx):
     expect = ctx.expect
+    # onlineart_open_lyrics (the lyrics page's Find Lyrics link): the same page and lookups, the Lyrics tab selected
+    m = AM(OA.Site()); m.calls = []; m.thread = None
+    r = m.call(PSYMS['onlineart_open_lyrics'], count=200000000) & 0xffffffff
+    names = [c[0] for c in m.calls]
+    expect(r == 0 and ('window_open', 'm1plus_onlineart') in m.calls and names.count('pthread_create') == 1 and names.count('timer_add') == 1, f'opened on the Lyrics tab: the page, one worker thread, one timer ({r})')
+    moves = [c for c in m.calls if c[0] == 'widget_move' and c[1] == m.widgets['oa_chip_hl']]
+    texts = m.paint_chips()
+    expect(dict(zip([t for t, _ in texts], m.text_styles)) == {'Covers': 'label_chip', 'Lyrics': 'label_chip_on'} and moves[-1:] == [('widget_move', m.widgets['oa_chip_hl'], dict(texts)['Lyrics'][0], PS.SE_CHIP_Y)],
+           f'the Lyrics chip is the selected one, the pill under it ({texts}, {moves})')
+    m.ready()
+    expect(not m.shown('oa_status') and not m.shown('oa_es_text'), 'and its candidates show without a tap on the chip')
+    titles = [t for t, r in m.paint()[2] if r[1] % ROW_H == 7]
+    expect(titles == ['I Want to Break Free', 'Both', 'Plain Only'], f'the candidate rows ({titles})')
+    m.chip(0)
+    expect(m.paint()[0], 'a tap on Covers shows the thumbnails as ever')
+    ms = AM(OA.Site()); ms.sbtrack[-5] = 't5'; ms.play([ms.record(album='OK Computer', artist='Radiohead', path='/mnt/mmc/Subsonic/Karma Police.flac', title='Karma Police', rid=-5)], 0)
+    expect(ms.call(PSYMS['onlineart_can'], count=1000000) == 0 and ms.call(PSYMS['onlineart_open_lyrics'], count=1000000) & 0xffffffff == 0xffffffff and m.call(PSYMS['onlineart_can'], count=1000000) == 1,
+           'onlineart_can: 1 for a local track, 0 for a server track, which the Lyrics-tab open refuses too')
     m = AM(OA.Site()); m.open(); m.ready()
     m.chip(1)
     expect(not m.shown('oa_status') and not m.shown('oa_es_text') and not m.shown('oa_es_retry'), 'the Lyrics tab: no state block, the candidates')

@@ -1,5 +1,5 @@
 # SHA-256 over the sorted (path, file sha256) list of each area of release/assets in main's build V2.1oC (b7719e8), re-pinned on stock V2.3 (ui: playlist_sort_dialog, tidalcollection_class; strings: playlist_sort_time; builders: the V2.3 addresses), without our string keys (the tables are hashed without tools/pod_i18n.py TEXT and every feature adds to them; the line was f8ccc34d... as file bytes), our pages (ui/m1plus_*), the plain stock album page's ui file (its navbar's y), the About page and our images (test/pod/navbars.py NEW_IMAGES); 'demo-builders': the bytes of the stock pages' navbar builders in demo (test/pod/navbars.py BUILDERS), the row constructors' calls into the payload as zero words
-2baed8611c19ec64e493bc98d9bb6724b5e015ffaca55c55bdd1918b99f56067 default/raw/ui
+ae02f822da8bd0af04cbffe2fc979b25b850f8517ba8002750a5673de34b4388 default/raw/ui
 26f384c23f3d52d75e74916ff4bbcf65659ccef66022bf126c3ae72d2451dc1f default/raw/styles
 5ff8de944feb42ad0b1e29f973cba2a456ac42d1965a6296632eda44dd58039d default/raw/images
 8dc1181a265bfc2864683d8b7856c7843e4f8bce8911f0ea7f79c10a97bc2993 default/raw/strings

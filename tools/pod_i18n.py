@@ -1530,6 +1530,8 @@ TEXT = dict([
     # Now Playing's More sheet (page 2): the row that opens Find Cover & Lyrics (patch/onlineart.c, docs/modules/onlineart.md); the page's own title is the same text
     _t('Cover & Lyrics', '封面和歌词', '封面和歌詞', 'ジャケットと歌詞', '커버 및 가사', 'Pochette et paroles', 'Cover & Songtext',
        'Portada y letra', 'Copertina e testo', 'ปกและเนื้อเพลง', 'Okładka i tekst', 'Обложка и текст', 'Обкладинка і текст'),
+    # the lyrics page's link under "No lyrics" (patch/lyrics.c): opens Cover & Lyrics on its Lyrics tab
+    _t('Find Lyrics', '查找歌词', '尋找歌詞', '歌詞を検索', '가사 찾기', 'Chercher les paroles', 'Songtext suchen', 'Buscar letra', 'Cerca testo', 'ค้นหาเนื้อเพลง', 'Znajdź tekst', 'Найти текст', 'Знайти текст'),
     _t('Covers', '封面', '封面', 'ジャケット', '커버', 'Pochettes', 'Cover', 'Portadas', 'Copertine', 'ปก', 'Okładki', 'Обложки', 'Обкладинки'),
     _t('Lyrics', '歌词', '歌詞', '歌詞', '가사', 'Paroles', 'Songtext', 'Letra', 'Testo', 'เนื้อเพลง', 'Tekst', 'Текст', 'Текст'),
     _t('Saving…', '正在保存…', '正在儲存…', '保存中…', '저장 중…', 'Enregistrement…', 'Wird gespeichert…', 'Guardando…', 'Salvataggio…', 'กำลังบันทึก…', 'Zapisywanie…', 'Сохранение…', 'Збереження…'),

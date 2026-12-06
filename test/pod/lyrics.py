@@ -62,6 +62,7 @@ class LyMachine(nowplaying.NowMachine):
 
     no_dtimer = False
     open_ret = 0
+    find_can = 1             # what the stubbed onlineart_can answers (findlink_tests)
 
     def __init__(self, lines=(), measure=None):
         super().__init__()
@@ -109,6 +110,8 @@ class LyMachine(nowplaying.NowMachine):
             self.calls.append(('timer_add', a0, u.reg_read(UC_MIPS_REG_A2))); ret = 0   # the dots' timer refused, the others not
         elif name == 'idlelyrics_open_idle':   # opt-in stub (fullscreen_tests): the idle page's own tests run the real function
             self.calls.append((name,)); ret = self.open_ret
+        elif name in ('onlineart_can', 'onlineart_open_lyrics'):   # opt-in stubs (findlink_tests): the page's own tests run the real functions
+            self.calls.append((name,)); ret = self.find_can if name == 'onlineart_can' else self.open_ret
         elif name == 'seek_time':
             self.seeks.append(a0); ret = 1
             if self.seek_moves: self.play = a0
@@ -1812,6 +1815,68 @@ def fullscreen_tests(ctx):
     expect(vis() == (0, 0), 'while the idle page has the engine Now Playing never shows it')
 
 
+def findlink_tests(ctx):
+    """np_lyrics_find, the Find Lyrics link under stock's "No lyrics": shown while Now Playing has the engine, the track has no lyric rows, the Wi-Fi is connected, Find Cover & Lyrics takes the
+    track and the page does not stand down; placed around its measured text; a tap opens Cover & Lyrics on the Lyrics tab."""
+    expect = ctx.expect
+    def machine(lines=(), stage=True):
+        m = LyMachine(lines)
+        for n in ('onlineart_can', 'onlineart_open_lyrics'): m.handlers[PSYMS[n]] = n
+        m.link, m.ltext, m.lline = m.widget('np_lyrics_find'), m.widget('np_lyrics_find_text'), m.widget('np_lyrics_find_line')
+        m.init(open_after=stage)
+        return m
+    vis = lambda m: (m.props.get((m.link, 'visible')), m.props.get((m.link, 'sensitive')))
+    opened = lambda m: [c[0] for c in m.calls].count('onlineart_open_lyrics')
+    m = machine()
+    expect(m.bound.get((m.link, O['EVT_CLICK']), (0,))[0] == PSYMS['ly_on_find'] and ('widget_set_tr_text', m.ltext, 'Find Lyrics') in m.calls, 'the link gets the click listener and its translated text')
+    m.calls = []; m.tick()
+    tw = 66; bw = tw + 2 * O['LY_FIND_PAD']   # 'Find Lyrics' in the machine's measure: 11 x 10 x 0.6
+    expect(vis(m) == (1, 1), f'no lyric rows, the Wi-Fi on, a track the page takes: the link is visible and sensitive ({vis(m)})')
+    expect(('widget_move', m.link, O['LY_FIND_X'] + (O['LY_FIND_W'] - bw) // 2, O['LY_FIND_Y']) in m.calls and ('widget_resize', m.link, bw, O['LY_FIND_H']) in m.calls and ('widget_resize', m.ltext, bw, O['LY_FIND_H']) in m.calls,
+           f'the button is centred in its row, LY_FIND_PAD wider than the text each side, and the label fills it ({[c for c in m.calls if c[0] in ("widget_move", "widget_resize") and c[1] in (m.link, m.ltext, m.lline)]})')
+    expect(('widget_move', m.lline, O['LY_FIND_PAD'], O['LY_FIND_LINE_Y']) in m.calls and ('widget_resize', m.lline, tw, 1) in m.calls, 'the underline is 1 px, as wide as the text, under it')
+    m.calls = []; m.tick()
+    expect(not any(c[0] in ('widget_set_visible', 'widget_set_sensitive', 'widget_move', 'widget_resize', 'widget_measure_text') and c[1] in (m.link, m.ltext, m.lline) for c in m.calls), 'an unchanged tick does not touch it: placed and measured once')
+    m.calls = []; m.click('np_lyrics_find')
+    expect(opened(m) == 1, 'a tap opens Cover & Lyrics on its Lyrics tab')
+    m.open_ret = 0xffffffff; m.calls = []; m.click('np_lyrics_find')
+    expect(opened(m) == 1 and not any(c[0] == 'window_open' for c in m.calls), 'a refusal (-1) does nothing more')
+    m.open_ret = 0
+    m.wifi = -1; m.calls = []; m.click('np_lyrics_find')
+    expect(opened(m) == 0, 'a tap after the Wi-Fi went (before the tick saw it) opens nothing')
+    m.tick()
+    expect(vis(m) == (0, 0), 'the Wi-Fi off: hidden and insensitive')
+    m.calls = []; m.click('np_lyrics_find')
+    expect(opened(m) == 0 and not any(c[0] == 'get_wifisignal' for c in m.calls), 'a click handler that still runs while it is hidden does nothing')
+    m.wifi = 0; m.tick()
+    expect(vis(m) == (0, 0), 'get_wifisignal 0: not connected either')
+    m.wifi = 4; m.tick()
+    expect(vis(m) == (1, 1), 'the Wi-Fi back: shown again')
+    m.find_can = 0; m.tick()
+    expect(vis(m) == (0, 0), 'a track Find Cover & Lyrics refuses (a server track, nothing playing): hidden')
+    m.find_can = 1; m.tick()
+    m.call(PSYMS['ly_standdown'], a0=1); m.tick()
+    expect(vis(m) == (0, 0), 'standing down for episode notes hides it')
+    m.call(PSYMS['ly_standdown'], a0=0); m.tick(); m.tick()
+    expect(vis(m) == (1, 1), 'and it comes back with the page')
+    m.set_lines(SONG); m.calls = []; m.tick()
+    expect(vis(m) == (0, 0) and not any(c[0] in ('get_wifisignal', 'onlineart_can') for c in m.calls), 'lyric rows (a saved text, the next track): hidden, and nothing is asked')
+    m.calls = []; m.click('np_lyrics_find')
+    expect(opened(m) == 0, 'and a tap opens nothing')
+    m.set_lines([]); m.tick()
+    box = m.alloc(0x80); m.call(PSYMS['ly_retarget'], a0=WIN + 0x100, a1=box, a2=300, count=3000000)
+    m.call(PSYMS['ly_tick'], count=3000000)
+    expect(vis(m) == (0, 0), 'while the idle page has the engine Now Playing never shows it')
+    # the styles are resolved when the window is about to open: nothing is measured before, the link waits
+    m = machine(stage=False); m.calls = []; m.tick()
+    expect(vis(m) == (None, None) and not any(c[0] == 'widget_measure_text' and c[1] == m.ltext for c in m.calls), 'before the window opens nothing is measured and the link stays as the asset has it')
+    m.stage(2); m.tick()
+    expect(vis(m) == (1, 1), 'the first tick of the open window places and shows it')
+    # a missing part or a refused listener: never shown
+    m = LyMachine([]); m.widget('np_lyrics_find'); m.widget('np_lyrics_find_text'); m.init(); m.calls = []; m.tick()
+    expect(not any(c[0] in ('get_wifisignal', 'widget_set_visible') and (len(c) < 2 or c[1] == m.widgets['np_lyrics_find']) for c in m.calls), 'without the underline widget the link is left alone')
+
+
 def slide_view_tests(ctx):
     """The page swipe and a vertical drag on the lyrics or the info page, with demo's own slide view: the drag's MOVEs answer RET_STOP, so a sideways drift
     turns no page."""
@@ -2175,4 +2240,4 @@ def embedded_tests(ctx):
             expect(not any(c[0] == 'open' for c in m.calls), f'{name}: the audio file is not opened')
 
 
-SECTIONS = [embedded_tests, plain_tests,reload_tests, asset_tests, size_tests, retarget_tests, size_setting_tests, start_tests, follow_tests, dots_tests, face_tests, touch_tests, wrap_tests, tall_tests, overflow_tests, cost_tests, font_tests, slide_view_tests, standdown_tests, fullscreen_tests]
+SECTIONS = [embedded_tests, plain_tests,reload_tests, asset_tests, size_tests, retarget_tests, size_setting_tests, start_tests, follow_tests, dots_tests, face_tests, touch_tests, wrap_tests, tall_tests, overflow_tests, cost_tests, font_tests, slide_view_tests, standdown_tests, fullscreen_tests, findlink_tests]

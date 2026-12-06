@@ -292,6 +292,7 @@ LYR_GAPS = {'': 12, '_m': 10, '_s': 9}   # the gap between lines (patch/lyrics.c
 LYR_BOLD_SIZES = ('', '_m')      # the sizes whose Latin lines use the bold face; Small (22 px) draws them in the default font like every other line
 LYRIC_SIZE_STYLES = {n + suf: (face if suf in LYR_BOLD_SIZES else None, *LYR_SIZES[suf]) for suf in LYR_SIZES for n, face in (('np_lyric_style', LYR_FACE), ('np_lyric_cjk_style', None))}
 LYR_Y, LYR_H = 28, 308           # our lyrics box (np_lyrics, from just under the grabber's pill; its top LY_FADE rows fade the lines out)
+FIND_Y, FIND_H, FIND_PX, FIND_PAD, FIND_LINE_Y = 196, 36, 16, 16, 28   # the Find Lyrics link under "No lyrics" (patch/offsets.inc LY_FIND_*): the row, its text, the touch padding beside the text, the underline (2 px under the 16 px text)
 STOCK_LRC = (44, W - 2 * M, 292)  # y, w, h of stock's list (view_lrc); the info lines end at 336 too, just above the progress bar
 
 # The A-B repeat markers: demo moves img_repeata/b to x = 12 + (pos - cue) * 296 / len, y = 364 (getx_by_playtime
@@ -580,6 +581,15 @@ def apply_ui(root):
     full = awtk_ui.Widget('button', MORE_X, BTN_Y, BTN, BTN, [('name', 'np_lyrics_full'), ('visible', 'false'), ('sensitive', 'false')]); img_button(full, 'np_lyrfull', 'np_lyrfull_down')
     lyr.children.insert(lyr.children.index(root.find('np_lyrics')) + 1, full)
     msg = find(root, 'label_lyricmsg'); move(msg, 0, LYR_Y + (LYR_H - 28) // 2, W, 28); text_style(msg, META_PX, GREY, 'center')
+    # the Find Lyrics link (patch/lyrics.c): an underlined text button right under the message, in its grey; over np_lyrics for touch (after the full-screen button). Hidden and insensitive in the asset:
+    # the payload shows it while the track has no lyric rows and the Wi-Fi is on, shrinks the button to its text plus FIND_PAD each side and sets the underline to the text's width
+    assert msg.y + msg.h == FIND_Y and root.find('np_lyrics_find') is None
+    link = awtk_ui.Widget('button', M, FIND_Y, W - 2 * M, FIND_H, [('name', 'np_lyrics_find'), ('enable', 'true'), ('visible', 'false'), ('sensitive', 'false')], [
+        awtk_ui.Widget('label', 0, 0, W - 2 * M, FIND_H, [('name', 'np_lyrics_find_text'), ('sensitive', 'false')]),
+        awtk_ui.Widget('view', FIND_PAD, FIND_LINE_Y, W - 2 * M - 2 * FIND_PAD, 1, [('name', 'np_lyrics_find_line'), ('sensitive', 'false')])])
+    for k, v in (('bg_color', '#00000000'), ('border_width', '0'), ('border_color', '#00000000')): each(link, ('normal', 'pressed', 'over', 'focused', 'disable', 'selected'), k, v)
+    text_style(link.children[0], FIND_PX, GREY, 'center'); each(link.children[0], STATES, 'text_align_v', 'middle'); each(link.children[1], STATES, 'bg_color', GREY)
+    lyr.children.insert(lyr.children.index(full) + 1, link)
     mqa = find(root, 'img_mqa'); move(mqa, mqa.x, 22, mqa.w, mqa.h)
     # ---- the info page (patch/nowplaying.c np_header / np_quality / np_row): stock's six labels stay as the data source, at the place their line has, 16 / 17 px, left aligned, so the page
     # without the payload still reads; the payload hides them (hidden and insensitive) and shows its own labels, moved by measured text. Text and hairlines only, no card.
@@ -669,7 +679,7 @@ def apply_ui(root):
     for n in ('img_repeata', 'img_repeatb'): w = find(root, n); move(w, SLIDER[0], SLIDER[1] + SLIDER[3] // 2 + 7, w.w, w.h)
 
     after = [w.name for w in root.walk() if w.name]
-    assert sorted(set(names)) == sorted(set(after) - {'img_np_tint', 'np_remaining', 'np_elapsed', 'img_np_scrim_lyrics', 'img_np_scrim_info', 'img_np_shadow', 'np_lyrics', 'np_lyrics_full', 'np_i_scroll', 'np_tip', 'img_np_tip', 'np_tip_text', 'np_center', 'label_qcodec'} - set(N_NAMES) - {w.name for w in own}), 'a widget name was lost'
+    assert sorted(set(names)) == sorted(set(after) - {'img_np_tint', 'np_remaining', 'np_elapsed', 'img_np_scrim_lyrics', 'img_np_scrim_info', 'img_np_shadow', 'np_lyrics', 'np_lyrics_full', 'np_lyrics_find', 'np_lyrics_find_text', 'np_lyrics_find_line', 'np_i_scroll', 'np_tip', 'img_np_tip', 'np_tip_text', 'np_center', 'label_qcodec'} - set(N_NAMES) - {w.name for w in own}), 'a widget name was lost'
     assert album in find(root, 'np_i_scroll').children
     return root
 

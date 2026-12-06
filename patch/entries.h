@@ -408,6 +408,8 @@ int ps_bootmem_toggle(void);
 
 /* patch/onlineart.c */
 int onlineart_open(void);
+int onlineart_open_lyrics(void);
+int onlineart_can(void);
 int onlineart_open_artist(const char *name);
 
 /* patch/language.c: Settings > General > Language, stock's language word */

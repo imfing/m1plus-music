@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Approximate PIL mock-up of the Now Playing page (ui/playing_page.bin + its page theme); not pixel-exact AWTK.
 
-  preview_nowplaying.py OUT.png LABEL=RAW_DIR[,page=N][,info=cd|hires|dsd|mp3|long][,out=HZ][,key1=LABEL][,scroll=PX][,full][,cover=FILE][,tint=RRGGBB][,playing][,paused|,art=PX][,skip][,scrub][,tip[,lang=ge_DE]] ...
+  preview_nowplaying.py OUT.png LABEL=RAW_DIR[,page=N][,info=cd|hires|dsd|mp3|long][,out=HZ][,key1=LABEL][,scroll=PX][,full][,cover=FILE][,tint=RRGGBB][,playing][,paused|,art=PX][,skip][,scrub][,tip[,lang=ge_DE]][,find[,lang=ge_DE]] ...
 
 RAW_DIR is a tree's rootfs/release/assets/default/raw. Each panel draws a 30 px status bar and the 450 px
 window under it. Styles resolve as on the device: inline style:<state>:<prop>, then the window theme
@@ -11,7 +11,7 @@ hscroll_label text from margin_left 2 and clipped to its margins); the glyphs th
 values (title, times, cover...) are sample data. The cover is a synthetic gradient, or cover=FILE (drawn at the
 widget's size, and its box average gives the window colour through mod_nowplaying.tone, as patch/nowplaying.c
 does); tint=RRGGBB is a cover's average colour given directly. page=N shows slide page N (0 cover, 1 lyrics,
-2 info; paused draws the cover and its shadow at the paused size, art=PX at any side of the spring; scroll=PX shows the info page's content scrolled by that many px, full draws the whole content as a taller panel; skip draws an episode's page: speed, back 15 s, forward 30 s, the plain queue glyph, no page dots; scrub draws the progress bar as thick as under a finger). The remaining time label is shown in place of the total, as with the hook running. tip shows the close tip (np_tip of the built tree, lang=LOCALE its translation, the status bar dimmed). Not drawn: the Center Info row and the lyrics full-screen button.
+2 info; paused draws the cover and its shadow at the paused size, art=PX at any side of the spring; scroll=PX shows the info page's content scrolled by that many px, full draws the whole content as a taller panel; skip draws an episode's page: speed, back 15 s, forward 30 s, the plain queue glyph, no page dots; scrub draws the progress bar as thick as under a finger). The remaining time label is shown in place of the total, as with the hook running. tip shows the close tip (np_tip of the built tree, lang=LOCALE its translation, the status bar dimmed). find shows the lyrics page's Find Lyrics link under "No lyrics" (page=1), placed as the payload does it. Not drawn: the Center Info row and the lyrics full-screen button.
 """
 import argparse, os, sys
 from PIL import Image, ImageDraw, ImageFont
@@ -300,6 +300,8 @@ class Painter:
             ec = self.prop(wd, 'border_color')
             if ec: ImageDraw.Draw(layer).rectangle([r[0], r[1], r[0] + r[2] - 1, r[1] + r[3] - 1], outline=ec)
             self.text(layer, r, self.sample.get(name, wd.get('text', '')), wd)
+        elif name == 'np_lyrics_find_line':   # the link's underline: a view filled with its bg_color
+            ImageDraw.Draw(layer).rectangle([r[0], r[1], r[0] + r[2] - 1, r[1] + r[3] - 1], fill=self.prop(wd, 'bg_color'))
         elif t == 'slider':
             bs = int(wd.get('bar_size', '4')); cy = r[1] + r[3] // 2; d = ImageDraw.Draw(layer)
             fill = r[0] + r[2] * PROGRESS // 100
@@ -351,6 +353,11 @@ def main():
                 p.tip = True; tip = root.find('np_tip'); tip.set('visible', 'true'); txt = root.find('np_tip_text')
                 txt.set('line_wrap', 'true'); txt.set('word_wrap', 'true')
                 p.sample = dict(p.sample, np_tip_text=pod_i18n.tr(next((o[5:] for o in opts if o.startswith('lang=')), 'en_US'), 'Tap the bar to go back'))
+            if o == 'find':   # the Find Lyrics link as the payload places it (patch/lyrics.c ly_find_place): shown, the button around its measured text, the underline as wide as the text
+                link, txt, line = (root.find(n) for n in ('np_lyrics_find', 'np_lyrics_find_text', 'np_lyrics_find_line'))
+                s = pod_i18n.tr(next((o[5:] for o in opts if o.startswith('lang=')), 'en_US'), 'Find Lyrics'); tw = p.stb(MN.FIND_PX).layout(s)[1]; bw = tw + 2 * MN.FIND_PAD
+                link.set('visible', 'true'); link.x, link.w, txt.w, line.x, line.w = MN.M + (W - 2 * MN.M - bw) // 2, bw, bw, MN.FIND_PAD, tw
+                p.sample = dict(p.sample, np_lyrics_find_text=s)
         shot = p.render(root, page)
         shots.append((label, shot))
     top, pad = 18, 10

@@ -1875,6 +1875,14 @@ def run(ctx):
     expect(rect('np_lyrics_full') == (mn.MORE_X, mn.BTN_Y, mn.BTN, mn.BTN) and f('np_lyrics_full').get('visible') == 'false' and f('np_lyrics_full').get('sensitive') == 'false'
            and lyr_kids.index('np_lyrics_full') == lyr_kids.index('np_lyrics') + 1 and lyr_kids[-1] == 'np_n_scroll' and asset_image('np_lyrfull').size == asset_image('np_lyrfull_down').size == (44, 44),
            f'np_lyrics_full: More\'s box on the lyrics page, hidden and insensitive in the asset, right after np_lyrics (np_n_scroll stays last), 44x44 images ({lyr_kids})')
+    link, ltext, lline, msg = f('np_lyrics_find'), f('np_lyrics_find_text'), f('np_lyrics_find_line'), f('label_lyricmsg')
+    expect(rect('np_lyrics_find') == (O['LY_FIND_X'], O['LY_FIND_Y'], O['LY_FIND_W'], O['LY_FIND_H']) and link.get('visible') == 'false' and link.get('sensitive') == 'false' and lyr_kids.index('np_lyrics_find') == lyr_kids.index('np_lyrics_full') + 1
+           and O['LY_FIND_Y'] == msg.y + msg.h and (mn.FIND_Y, mn.FIND_H, mn.FIND_PAD, mn.FIND_LINE_Y) == (O['LY_FIND_Y'], O['LY_FIND_H'], O['LY_FIND_PAD'], O['LY_FIND_LINE_Y']),
+           f'np_lyrics_find: the row right under the No lyrics message, hidden and insensitive in the asset, over np_lyrics for touch ({rect("np_lyrics_find")}, {lyr_kids})')
+    expect(link.children == [ltext, lline] and ltext.get('sensitive') == lline.get('sensitive') == 'false' and (ltext.x, ltext.y, ltext.w, ltext.h) == (0, 0, O['LY_FIND_W'], O['LY_FIND_H']) and (lline.y, lline.h) == (O['LY_FIND_LINE_Y'], 1)
+           and all(ltext.get(f'style:{st}:text_color') == msg.get(f'style:{st}:text_color') == lline.get(f'style:{st}:bg_color') == mn.GREY and ltext.get(f'style:{st}:font_size') == str(mn.FIND_PX) for st in mn.STATES)
+           and mn.FIND_LINE_Y == mn.FIND_H // 2 + mn.FIND_PX // 2 + 2 and link.get('style:normal:bg_color') == link.get('style:pressed:bg_color') == '#00000000',
+           'its label and 1 px underline: the message\'s grey, smaller text, the line 2 px under the text, a transparent button')
     sizes = {n: asset_image(n).size for n in ('np_grabber', 'np_play', 'np_pause', 'np_next', 'np_prev', 'np_fav', 'np_unfav', 'np_more', 'np_random', 'np_playqueue')}
     expect(sizes['np_grabber'] == (120, 44) and sizes['np_fav'] == sizes['np_unfav'] == sizes['np_more'] == (44, 44) and sizes['np_play'] == sizes['np_pause'] == (44, 44) and sizes['np_next'] == sizes['np_prev'] == (44, 44),
            f'glyph canvases: grabber 120x44, disc glyphs 44x44, transport 44x44 ({sizes})')

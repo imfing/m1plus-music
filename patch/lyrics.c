@@ -47,6 +47,7 @@
 #include "fnv.h"
 #include "covercache.h"
 #include "lyrtag.h"
+#include "i18n.h"
 
 /* The text size (Settings > Now Playing > Lyrics Text Size, the file LYRSIZE_FILE: "0" Small, "1" Medium, "2" Large, also for a missing or invalid file): the font px, the text row pitch LYH (the font plus the
  * style's `spacer`: 3 for Small and Medium, 4 for Large, tools/mod_nowplaying.py LYR_SIZES) and the gap LYG between lines (about 0.4 of the font); the intro dots push the lines down by LYH + LYG. Large is the
@@ -1129,9 +1130,55 @@ void ly_reload(void) {
 /* Now Playing's notes page replaces the lyrics page while spoken audio plays (ly_standdown). want: the page's wish; parked: the lyrics widgets are hidden; msg and scrim: label_lyricmsg and img_np_scrim_lyrics.
  * The message is hidden by its opacity, never its visible flag: that flag stays stock's (set as each track loads), so standing up shows the message exactly when stock has it for the track playing then. */
 static struct {
-    void *msg, *scrim, *full;
-    int want, parked, full_on;
+    void *msg, *scrim, *full, *find, *find_text, *find_line;
+    int want, parked, full_on, find_on, find_w;
 } ly_sd __attribute__((section(".scratch")));
+
+/* The Find Lyrics link (np_lyrics_find: a button holding the label np_lyrics_find_text and the 1 px underline np_lyrics_find_line, under stock's "No lyrics"): shown while Now Playing has the
+ * engine, the page does not stand down, the track has no lyric rows (stock shows its message in the same call that leaves the rows empty), the Wi-Fi is connected (stock's get_wifisignal, as the
+ * More sheet's row) and Find Cover & Lyrics takes the track (onlineart_can). A tap opens that page on its Lyrics tab; a saved text comes back through ly_reload. find_w: the text's measured width
+ * (0: not placed yet). */
+static int ly_find_can(void) { return get_wifisignal() > 0 && onlineart_can(); }
+
+static int ly_on_find(void *ctx, void *e) {
+    (void)ctx, (void)e;
+    if (!ly_sd.find_on || ly_has_rows() || !ly_find_can()) return RET_OK;
+    onlineart_open_lyrics(); /* -1: nothing opens */
+    return RET_OK;
+}
+
+/* The button around its text and the underline under it, from the text's width in the label's font (the language's). 0 while that cannot be measured (the window's styles are not resolved before it
+ * opens): the link stays hidden and the next tick tries again. */
+static int ly_find_place(void) {
+    const char *s = TR("Find Lyrics");
+    unsigned n = 0;
+    int tw, bw;
+    if (widget_get_prop_int(ly.win, "stage", 0) < WINDOW_STAGE_CREATED) return 0;
+    widget_update_style(ly_sd.find_text); /* (as the lines' probe: a measure is in the resolved style) */
+    while (s[n]) n++;
+    tw = m1_text_wn(ly_sd.find_text, 0, s, n);
+    if (tw <= 0) return 0;
+    if (tw > LY_FIND_W - 2 * LY_FIND_PAD) tw = LY_FIND_W - 2 * LY_FIND_PAD;
+    bw = tw + 2 * LY_FIND_PAD;
+    widget_move(ly_sd.find, LY_FIND_X + (LY_FIND_W - bw) / 2, LY_FIND_Y);
+    widget_resize(ly_sd.find, bw, LY_FIND_H);
+    widget_resize(ly_sd.find_text, bw, LY_FIND_H);
+    widget_move(ly_sd.find_line, LY_FIND_PAD, LY_FIND_LINE_Y);
+    widget_resize(ly_sd.find_line, tw, 1);
+    ly_sd.find_w = tw;
+    return 1;
+}
+
+static void ly_find_update(int stood) {
+    int on;
+    if (!ly_sd.find) return;
+    on = !stood && !lyp.box && !ly_has_rows() && ly_find_can();
+    if (on && !ly_sd.find_w && !ly_find_place()) on = 0;
+    if (ly_sd.find_on == on) return;
+    ly_sd.find_on = on;
+    widget_set_visible(ly_sd.find, on, 0);
+    widget_set_sensitive(ly_sd.find, on);
+}
 
 /* The full-screen button (np_lyrics_full, bottom-right of the lyrics page): shown while Now Playing has the engine, the track has lyric rows and the page does not stand down; the tick sets it only on a change. */
 static int ly_on_full(void *ctx, void *e) {
@@ -1170,7 +1217,10 @@ static int ly_stand(void) {
     return ly_sd.parked;
 }
 
-static void ly_full_update(int stood) { ly_full_show(!stood && !lyp.box && ly_has_rows()); }
+static void ly_full_update(int stood) {
+    ly_full_show(!stood && !lyp.box && ly_has_rows());
+    ly_find_update(stood);
+}
 
 void ly_stop(void) {
     memset(&ly_sd, 0, sizeof ly_sd);
@@ -1192,6 +1242,13 @@ void ly_start(void *win) {
     ly_sd.full = widget_lookup(win, "np_lyrics_full", 1);
     if (ly_sd.full && !widget_on(ly_sd.full, EVT_CLICK, ly_on_full, ly_sd.full))
         ly_sd.full = 0; /* a refusal leaves the button hidden */
+    ly_sd.find = widget_lookup(win, "np_lyrics_find", 1);
+    ly_sd.find_text = widget_lookup(win, "np_lyrics_find_text", 1);
+    ly_sd.find_line = widget_lookup(win, "np_lyrics_find_line", 1);
+    if (!ly_sd.find || !ly_sd.find_text || !ly_sd.find_line ||
+        widget_set_tr_text(ly_sd.find_text, "Find Lyrics") != RET_OK ||
+        !widget_on(ly_sd.find, EVT_CLICK, ly_on_find, ly_sd.find))
+        ly_sd.find = 0; /* a missing part or a refusal leaves the link hidden */
     ly.sz = 2 - ly_size();
     ly.vh = LY_VIEW_H, ly.anc = LY_ANCHOR;
     ly.src = widget_lookup(win, "scroll_lrc", 1);
