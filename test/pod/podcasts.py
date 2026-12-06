@@ -529,6 +529,82 @@ def resume_tests(ctx):
     expect(m.seeks == [500], 'then the jump')
 
 
+def autodel_tests(ctx):
+    """Auto-Delete Played (patch/pcmodel.c pc_autodel): at a track change, the episode the player has left after hearing it to the end loses its file when the switch is on, it is a podcast
+    episode with an enclosure URL, not Saved, and the card is there; the played mark stays. Nothing else deletes."""
+    expect = ctx.expect
+    DEL = '/mnt/data/m1plus/podcast-delete-played'
+    B1, B2, D1 = f'{ROOT}/bravo/b1.mp3', f'{ROOT}/bravo/b2.mp3', f'{ROOT}/The Daily/d1.mp3'
+    BOOK = '/mnt/mmc/Audiobooks/Dune/01.mp3'
+    MUSIC = '/mnt/mmc/Music/a.flac'
+    gen = lambda m: m.call(PSYMS['pn_gen'], count=200000)
+
+    def run(path=B2, setting=b'1\n', at=(1190, 1200), nxt=B1, before=None, between=None):
+        """An episode heard at `at` (position, length), then the player on the track `nxt` (None: no track). Returns the machine and pn_gen before the change."""
+        m = card_machine()
+        m.put(BOOK, b'', 5)
+        if setting is not None: m.fs[DEL] = setting
+        if before: before(m)
+        rec = m.track(path); m.pt = (at[0], at[1], 1); m.note(rec)
+        if between: between(m, rec)
+        g = gen(m); m.calls = []
+        if nxt is None: m.note(0)
+        else: n = m.track(nxt); m.pt = (1, 300, 1); m.note(n)
+        return m, g
+
+    m, g = run()
+    expect(B2 not in m.fs and ('unlink', B2) in m.calls and m.state(pc_hash(B2))[0] == 2 and gen(m) != g,
+           'on: an episode heard to its end is removed when the player moves on to the next episode; it stays played; pn_gen moves (the open lists read the card again)')
+    expect(m.ring()[1][0][0] == pc_hash(B2) and m.ring()[1][0][3] == 1 and not [c for c in m.calls if c[0] == 'unlink' and c[1] != B2],
+           f'the played slot is written and kept; nothing else is removed ({m.ring()})')
+    m, _ = run(nxt=MUSIC)
+    expect(B2 not in m.fs and m.state(pc_hash(B2))[0] == 2, 'the same when the next track is music')
+    m, _ = run(at=(1140, 1200))
+    expect(B2 not in m.fs, 'past 95 % (not yet in the last 30 s) counts as heard to the end')
+    m, g = run(setting=None)
+    expect(B2 in m.fs and m.state(pc_hash(B2))[0] == 2 and not [c for c in m.calls if c[0] == 'unlink'] and gen(m) == g, 'off (no file, the default): played, the file kept')
+    for s in (b'0\n', b'yes', b''):
+        m, _ = run(setting=s)
+        expect(B2 in m.fs, f'a setting file holding {s!r} is off')
+    m, _ = run(at=(600, 1200))
+    expect(B2 in m.fs and m.state(pc_hash(B2)) == (1, 600, 1200), 'an episode left in the middle keeps its file (and its place)')
+    m, _ = run(path=B1)
+    expect(B1 in m.fs and m.state(pc_hash(B1))[0] == 2, 'an episode whose entry has no enclosure URL is kept (it could not be fetched again)')
+    m, _ = run(path=f'{ROOT}/bravo/extra.mp3')
+    expect(f'{ROOT}/bravo/extra.mp3' in m.fs, 'a file with no metadata entry (copied by hand) is kept')
+    m, _ = run(path=D1, before=lambda m: m.put(f'{ROOT}/The Daily/.archive', (EPS_HEAD + 'g=d\tp=7\tf=d1.mp3\tt=Daily One\tu=https://daily.example/d1.mp3\n').encode()))
+    expect(D1 not in m.fs, 'the enclosure URL of the .archive entry counts when .episodes has none')
+    m, _ = run(path=BOOK)
+    expect(BOOK in m.fs and m.state(pc_hash(BOOK))[0] == 2, 'an audiobook part heard to its end is kept')
+    m, _ = run(before=lambda m: m.fav_rows.append(('b2.mp3', B2, 'Bravo Two')))
+    expect(B2 in m.fs and ('checkFavExist', 'b2.mp3', B2) in m.calls, 'a Saved episode is kept (stock\'s favourites check on its file name and path)')
+    m, _ = run(between=lambda m, rec: setattr(m, 'card_mounted', False))
+    expect(B2 in m.fs and not [c for c in m.calls if c[0] == 'unlink'], 'no card mounted: nothing is removed')
+    m, _ = run(nxt=None)
+    expect(B2 in m.fs, 'no track (the queue gone): kept, the player did not move on to another track')
+    m, _ = run(nxt=B2)
+    expect(B2 in m.fs, 'the same episode again: no track change, kept')
+    # the same episode started again (pc_restart): its place is left, nothing is removed
+    def restart(m, rec):
+        m.call(PSYMS['pc_restart'], a0=pc_hash(B2), count=30000000)
+        m.clock += 100; m.pt = (0, 1200, 1); m.note(rec)
+    m, _ = run(nxt=B1, between=restart)
+    expect(B2 in m.fs, 'the playing episode started again at its end (pc_restart), then the next one: kept')
+    # a mark from a page is no listen: an episode marked played, played a few seconds, then left
+    m = card_machine(); m.fs[DEL] = b'1\n'
+    m.call(PSYMS['pc_mark'], a0=pc_hash(B2), a1=1, count=30000000)
+    rec = m.track(B2); m.pt = (10, 1200, 1); m.note(rec)
+    n = m.track(B1); m.pt = (1, 300, 1); m.note(n)
+    expect(B2 in m.fs and m.state(pc_hash(B2))[0] == 2, 'marked played, heard 10 s and left: still played, the file kept')
+    m = card_machine(); m.fs[DEL] = b'1\n'
+    rec = m.track(B2); m.pt = (600, 1200, 1); m.note(rec)
+    m.call(PSYMS['pc_mark'], a0=pc_hash(B2), a1=1, count=30000000)
+    expect(B2 in m.fs and not [c for c in m.calls if c[0] == 'unlink'], 'Mark as Played on the playing episode removes nothing')
+    m.pt = (1190, 1200, 1); m.note(rec)
+    m.fail.add(('unlink', B2)); g = gen(m); n = m.track(B1); m.pt = (1, 300, 1); m.note(n)
+    expect(B2 in m.fs and ('unlink', B2) in m.calls and gen(m) == g and m.state(pc_hash(B2))[0] == 2, 'heard to the end, but the unlink fails: the file stays, the lists are not told')
+
+
 def order_tests(ctx):
     """The episode order per show: the table file (PCO1), the order of the list in both values, a show of copied files by natural file name, a feed show by date."""
     expect = ctx.expect
@@ -1875,4 +1951,4 @@ def memtype_tests(ctx):
     expect(save_type(0xf001) == 0xf001, 'an empty queue: 0xf001')
 
 
-SECTIONS = [when_tests, width_tests, tag_tests, text_tests, scan_tests, ring_tests, resume_tests, speed_tests, order_tests, strip_tests, book_tests, memtype_tests, cover_tests, open_tests, level_tests, touch_tests, lifecycle_tests, asset_tests, integration_tests]
+SECTIONS = [when_tests, width_tests, tag_tests, text_tests, scan_tests, ring_tests, resume_tests, autodel_tests, speed_tests, order_tests, strip_tests, book_tests, memtype_tests, cover_tests, open_tests, level_tests, touch_tests, lifecycle_tests, asset_tests, integration_tests]

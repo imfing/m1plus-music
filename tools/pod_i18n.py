@@ -731,6 +731,11 @@ TEXT = dict([
     # the Discover line under the title (the storefront's name stays English in every language: no localised table of country names exists)
     _t('Podcast Discover', '播客发现', '播客探索', 'ポッドキャスト探索', '팟캐스트 탐색', 'Découvrir', 'Entdecken',
        'Descubrir', 'Scopri', 'ค้นพบพอดแคสต์', 'Odkrywaj', 'Обзор', 'Огляд'),   # (the switch: Discover and the search level; the short word under the Podcasts header, as Podcast Region)
+    _t('Auto-Delete Played', '自动删除已播放', '自動刪除已播放', '再生済みを自動削除', '재생 후 자동 삭제', 'Effacer les écoutés', 'Gehörte löschen',
+       'Borrar escuchados', 'Elimina ascoltati', 'ลบที่ฟังแล้วอัตโนมัติ', 'Usuwaj odsłuchane', 'Удалять прослуш.', 'Видаляти прослуш.'),   # (the switch: patch/pcmodel.c pc_autodel; not the Downloads sheet's Delete Played Episodes, and short: the row has a glyph and a switch)
+    _t('Removes a downloaded episode after it has finished.', '下载的单集播放完毕后会被删除。', '下載的單集播放完畢後會被刪除。', 'ダウンロードしたエピソードを最後まで再生すると削除します。', '다운로드한 에피소드를 끝까지 들으면 삭제합니다.',
+       'Supprime un épisode téléchargé une fois écouté.', 'Entfernt eine geladene Folge, wenn sie zu Ende ist.', 'Elimina un episodio descargado al terminarlo.', 'Rimuove un episodio scaricato quando è finito.',
+       'ลบตอนที่ดาวน์โหลดไว้เมื่อฟังจบ', 'Usuwa pobrany odcinek po jego wysłuchaniu.', 'Удаляет загруженный выпуск после прослушивания.', 'Видаляє завантажений випуск після прослуховування.'),
     _t('Podcast Region', '播客地区', '播客地區', '地域', '지역', 'Région', 'Region',
        'Región', 'Regione', 'ภูมิภาค', 'Region', 'Регион', 'Регіон'),   # (the row has no glyph and its value needs the room: the short word under the Podcasts header)
     _t('Automatic', '自动', '自動', '自動', '자동', 'Automatique', 'Automatisch',

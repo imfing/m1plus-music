@@ -15,7 +15,7 @@ Open **Extras → Settings**, then follow the path below. Grey text on the right
 | Main menu, Extras, Daily Mix or Recent Albums | **Home Screen** |
 | Pull-down tiles and labels | **Appearance → Control Center** |
 | Library scan, covers, artist photos, Split Artists/Genres, Index Rail, Cover Flow | **Library** |
-| Listening Stats, Podcast discovery or Scrobbling | **Library → Listening Stats / Podcasts / Scrobbling** |
+| Listening Stats, Podcast discovery, Auto-Delete Played or Scrobbling | **Library → Listening Stats / Podcasts / Scrobbling** |
 | Display modes, Idle Display, Lyrics size, Cover Shrink or Center Info | **Now Playing** |
 | Equalizer, 10-Band EQ or AutoEq presets | **Playback → EQ** |
 | Play Mode, Crossfade, Gapless, Continue Playing, Volume & Sound or Output | **Playback → Playback Settings** |

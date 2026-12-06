@@ -848,8 +848,22 @@ static int pm_same(const char *a, const char *b, unsigned n) {
     return 1;
 }
 
-/* The entry of the file `name` in an .episodes text: the line whose f= field is exactly name, parsed into out (one pc_parse_eps record, through a copy of the line under the header). 1 when found. */
-static int pm_find_file(const char *buf, unsigned n, const char *name, pc_ep_t *out) {
+/* Whether one .episodes line (len bytes) has an enclosure URL: a u= field with a value. */
+static int pm_line_url(const char *p, unsigned len) {
+    unsigned at = 0;
+    while (at < len) {
+        const char *f = p + at;
+        unsigned flen = 0;
+        while (at + flen < len && f[flen] != '\t') ++flen;
+        if (flen > 2 && f[0] == 'u' && f[1] == '=') return 1;
+        at += flen + 1;
+    }
+    return 0;
+}
+
+/* The entry of the file `name` in an .episodes text: the line whose f= field is exactly name, parsed into out (one pc_parse_eps record, through a copy of the line under the header). 1 when found;
+ * *url (when not NULL) then says whether the entry has an enclosure URL. */
+static int pm_find_file(const char *buf, unsigned n, const char *name, pc_ep_t *out, int *url) {
     static const char head[] = "M1PLUS-EPISODES 1\n";
     const char *p = buf, *stop = buf + n, *next;
     unsigned nl = strlen(name);
@@ -862,6 +876,7 @@ static int pm_find_file(const char *buf, unsigned n, const char *name, pc_ep_t *
             if (flen == nl + 2 && f[0] == 'f' && f[1] == '=' && pm_same(f + 2, name, nl)) {
                 char *one = calloc(1, sizeof head + len + 1);
                 int ok = 0;
+                if (url) *url = pm_line_url(p, len);
                 if (one) {
                     memcpy(one, head, sizeof head - 1);
                     memcpy(one + sizeof head - 1, p, len);
@@ -878,11 +893,13 @@ static int pm_find_file(const char *buf, unsigned n, const char *name, pc_ep_t *
     return 0;
 }
 
-int pc_ep_of(const char *path, pc_ep_t *out) {
+/* pc_ep_of, and with url (not NULL) whether the entry found has an enclosure URL (0 without an entry). */
+static int pm_ep_of(const char *path, pc_ep_t *out, int *url) {
     static const char *const files[] = {".episodes", ".archive"};
     const char *name = path, *q;
     char meta[PC_FILE * 2 + 40];
     unsigned dl, i, mtime = 0, kb = 0;
+    if (url) *url = 0;
     memset(out, 0, sizeof *out);
     out->state = PC_LOCAL;
     if (!pc_is_path(path)) return 0;
@@ -899,7 +916,7 @@ int pc_ep_of(const char *path, pc_ep_t *out) {
         pm_cpy(meta + dl, sizeof meta - dl, files[i]);
         buf = m1_read_file(meta, i ? PC_ARCH_BYTES : PM_META_MAX, &got);
         if (!buf) continue;
-        hit = pm_find_file(buf, got, name, out);
+        hit = pm_find_file(buf, got, name, out, url);
         free(buf);
         if (hit) {
             pm_cpy(out->file, PC_FILE, name);
@@ -908,6 +925,7 @@ int pc_ep_of(const char *path, pc_ep_t *out) {
         }
         memset(out, 0, sizeof *out);
         out->state = PC_LOCAL;
+        if (url) *url = 0;
     }
     pm_cpy(out->file, PC_FILE, name);
     pm_cpy(out->title, PC_TITLE, name);
@@ -919,6 +937,8 @@ int pc_ep_of(const char *path, pc_ep_t *out) {
     if (pc_stat(meta, meta + i + 1, name, &mtime, &kb)) out->pub = mtime;
     return 0;
 }
+
+int pc_ep_of(const char *path, pc_ep_t *out) { return pm_ep_of(path, out, (int *)0); }
 
 /* One line of an .episodes text read for the archive merge: whether it is an entry (as pc_parse_eps reads it), its guid hash (0: none), its file name's hash (0: none) and its date. */
 static int pm_line_keys(const char *p, unsigned len, unsigned *guid, unsigned *file, unsigned *pub) {
@@ -1154,6 +1174,8 @@ static struct {
 
 static struct {
     unsigned cur; /* ring key of the episode the player is on (0: not a podcast) */
+    char path[PC_FILE * 2 +
+              40]; /* its path ("" when it does not fit): the file pc_autodel may remove once the player has left it */
     int pos, len; /* what the last look saw */
     int pend; /* a jump to pend_pos is due */
     unsigned pend_pos, pend_ms, hold_ms;
@@ -1227,15 +1249,17 @@ int pc_state(unsigned hash, unsigned *pos, unsigned *len) {
 
 unsigned pc_rev(void) { return pm.rev; }
 
+/* Whether pos of len seconds is the end of an episode (played): within 30 s of the end or past 95 %; a book part only within 30 s of its end (5 % of a 10 h file is 30 min). */
+static int pm_at_end(unsigned pos, unsigned len, int book) {
+    return len && (pos + PC_EDGE_S >= len || (!book && pos * 100u >= len * 95u));
+}
+
 /* The place of an episode seen at pos of len seconds: near its end it is played, near its start nothing is kept, else the place. */
 static void pm_set(unsigned hash, unsigned pos, unsigned len, int book) {
     slot_t *s;
     pm_ring_load();
     if (!pm.s) return;
-    if (len && (pos + PC_EDGE_S >= len ||
-                (!book &&
-                 pos * 100u >=
-                     len * 95u))) { /* played (a book part only within 30 s of its end: 5 % of a 10 h file is 30 min) */
+    if (pm_at_end(pos, len, book)) {
         s = pm_front(hash, 1);
         if (s->flags == 1 && !s->pos && s->len == len) return;
         s->pos = 0, s->flags = 1, s->len = len;
@@ -1505,6 +1529,27 @@ static void pm_leave(void) {
     pc_flush();
 }
 
+/* Auto-Delete Played (docs/modules/podcasts.md "Playback, resume and speed"): the player has moved on from the episode at old, heard to its end, to the track at now. Its file is removed when the
+ * switch is on and it is a podcast episode (not a book part) marked played, the card is there, the player is not on it, its show's metadata has its enclosure URL (it can be fetched again: a file copied by
+ * hand is kept) and it is not Saved (stock's favourites, as the star sees it). Only the file goes: the played mark stays, so the show lists it as played and downloadable. One metadata lookup and one
+ * favourites query at most, at a track change. */
+static void pc_autodel(const char *old, const char *now) {
+    unsigned rec[REC_SIZE / 4], pos, len;
+    pc_ep_t ep;
+    int url;
+    if (!old[0] || !pc_is_path(old) || bk_is_path(old) || !strcmp(old, now)) return;
+    if (pc_state(pc_hash(old), &pos, &len) != PC_DONE || !pcdel_setting() || !m1_card_mounted()) return;
+    pm_ep_of(old, &ep, &url);
+    if (!url) return;
+    memset(rec, 0, sizeof rec);
+    *(const char **)((char *)rec + REC_NAME) =
+        ep.file; /* (the record an episode plays as: its file name and path, what the Save star stores) */
+    *(const char **)((char *)rec + REC_PATH) = old;
+    if (checkFavExist(rec)) return;
+    if (unlink(old) == 0)
+        pn_files_changed(); /* (the open lists read the card again: the row is a played, remote one) */
+}
+
 void pc_note(void *t) {
     const char *path = t ? cc_str(t, REC_PATH) : "";
     unsigned h = pc_spoken_path(path) ? pc_hash(path) : 0, now;
@@ -1512,7 +1557,16 @@ void pc_note(void *t) {
     if (!h && !pcs.cur && !pcs.speed_on) return; /* music, as before: nothing to look at */
     now = time_now_ms();
     if (h != pcs.cur) {
-        if (pcs.cur) pm_leave();
+        if (pcs.cur) {
+            /* heard to its end in this play (the last look was at the end), not only marked played from a page */
+            int end = pcs.len > 0 && !pcs.pend && pm_at_end((unsigned)pcs.pos, (unsigned)pcs.len, pcs.book);
+            pm_leave();
+            if (end && t && !pcs.book) pc_autodel(pcs.path, path);
+        }
+        if (strlen(path) < sizeof pcs.path)
+            pm_cpy(pcs.path, sizeof pcs.path, path);
+        else
+            pcs.path[0] = 0;
         pcs.cur = h, pcs.pos = pcs.len = 0, pcs.pend = 0, pcs.book = bk_is_path(path);
         if (h) {
             unsigned p, l;

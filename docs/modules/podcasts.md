@@ -165,7 +165,8 @@ Exactly one directory is asked, never both.
 ## Settings rows
 
 **Library > Podcasts** (`PCSET_PAGE`, opened by the Podcasts row in the Library page's last card)
-has two cards: card 1 holds **Podcast Discover**, card 2 holds
+has two cards: card 1 holds **Podcast Discover** and **Auto-Delete Played** and the note "Removes a
+downloaded episode after it has finished.", card 2 holds
 the Directory and Region rows and the note "Search words go to the chosen directory."
 
 - **Podcast Discover** (`ACT_PCSEARCH` 34, file `/mnt/data/m1plus/podcast-online-search`, `0` is off,
@@ -173,6 +174,10 @@ the Directory and Region rows and the note "Search words go to the chosen direct
   and Discover and the search level cannot be opened (a page in front with the switch off is sent
   back to the Shows level). The Shows "..." has no Search row. A tap saves first and only then
   changes the switch.
+- **Auto-Delete Played** (`ACT_PCDEL` 229, file `/mnt/data/m1plus/podcast-delete-played`, `1` is on,
+  a missing file or anything else is **off**; `pcdel_setting` / `pcdel_toggle`): see "Playback, resume
+  and speed". The label is short because the row has a glyph and a switch; the Downloads sheet's manual
+  **Delete Played Episodes** is a different action. A tap saves first and only then changes the switch.
 - **Podcast Directory** (above) and **Podcast Region** (`ACT_REGION` 55, picker `m1plus_podcastregion`:
   **Automatic**, shown as "Automatic (United States)", then the 34 storefronts) are dimmed and inert
   while Discover is off. The directory never dims the Region, since Region also decides Discover's
@@ -364,6 +369,18 @@ first).
   (`pc_restart`) saves its current position first and resumes there, unless it was marked
   played or new since: then it starts at zero. For 2 s the player's old second is neither
   recorded nor taken as the new start.
+- **Auto-Delete Played** (`pc_autodel`): `pc_note` keeps the playing episode's path beside its ring
+  key. At a track change to another track (a record whose path differs; not a missing record), once
+  `pm_leave` has recorded the place last seen, the file of the episode left is unlinked when all hold:
+  the last look was at the played threshold (`pm_at_end`: heard to the end in this play, so a mark
+  from a page never deletes), the switch is on, the path is a podcast episode (not a book part) and
+  `PC_DONE`, the card is mounted, its `.episodes` (else `.archive`) entry has a `u=` enclosure URL
+  (`pm_ep_of`; a copied file without one is kept), and stock's `checkFavExist` on a record of its file
+  name and path says it is not Saved. Only the file goes: the played mark stays, so the show lists it
+  as a played remote episode. A successful unlink calls `pn_files_changed` (moves `pn_gen`), so an
+  open Shows, Show or Downloaded level reads the card again at its next tick. `pc_restart` clears the
+  ring key, so restarting the same episode never deletes it. The work is one metadata lookup and one
+  favourites query per track change.
 - **Speeds** are 1x, 1.25x, 1.5x and 2x per show. They change RAM and player state without writing
   stock's PLAYSPEED configuration, and music restores the previous mode. A speed change is applied
   at the next track open.
@@ -461,6 +478,11 @@ behaviour outside its matching podcast path or query.
 - A recent list is cut at 300 entries, so a show with an archive and more than 300 downloaded old
   episodes shows the newest 300 of them (the Downloaded page's cap is 300 rows).
 - A feed of more than 2000 items keeps the newest 2000.
+- Auto-Delete Played acts only on what `pc_note` saw: it runs while Now Playing, the mini player or
+  the Podcasts page ticks, so an episode that ends with the screen off may keep a last place before
+  the played threshold and is then neither marked played nor deleted. A deleted episode's row stays
+  in the play queue; going back to it is the missing-file skip ([queue](queue.md) "A missing file
+  while playing"). An open Show level in select mode reloads only after select mode ends.
 - A refresh that adds an item whose file name equals an older archive item's (two items of one day
   with one title) does not number it "(2)" as the full fetch does.
 - A subscribed show's chart row opens the show's page only; an episode beyond the 20 kept items

@@ -640,6 +640,7 @@ def settings_tests(ctx):
     keyboards_tests(ctx, on_row, rows_s)
     region_row_tests(ctx, on_row, rows_s)
     pcsearch_row_tests(ctx, on_row, rows_s)
+    pcdel_row_tests(ctx, on_row, rows_s)
     pcdir_row_tests(ctx, on_row, rows_s)
     azswitch_row_tests(ctx, on_row, rows_s)
     assplit_tests(ctx, on_row)
@@ -992,11 +993,12 @@ def region_row_tests(ctx, on_row, rows_s):
     rg_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_REGION)
     layout = [type(x).__name__ + (':' + x.label if isinstance(x, P.Row) else ':' + x.text if hasattr(x, 'text') else '') for x in C.layout]
     expect(C.rows[rg_i].label == 'Podcast Region' and C.rows[rg_i].arg == P.REGION_PAGE_INDEX and P.row_kind(C.rows[rg_i]) == 'value' and P.ACT_REGION in P.VALUE_ACTIONS and P.ACT_REGIONSET in P.CHECK_ACTIONS
-           and layout == ['Row:Podcast Discover', 'str', 'Row:Directory', 'Row:Podcast Region', 'Note:Search words go to the chosen directory.'], f'the Podcasts page has the Podcast Discover switch in a card of its own, then the Directory and Podcast Region value rows and the note ({layout})')
+           and layout == ['Row:Podcast Discover', 'Row:Auto-Delete Played', 'Note:Removes a downloaded episode after it has finished.', 'str', 'Row:Directory', 'Row:Podcast Region', 'Note:Search words go to the chosen directory.'],
+           f'the Podcasts page has the Podcast Discover and Auto-Delete Played switches and their note in the first card, then the Directory and Podcast Region value rows and the note ({layout})')
     ds_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_PCSEARCH)
-    expect(ds_i == rg_i - 2 and C.rows[ds_i].label == 'Podcast Discover' and P.ACT_PCSEARCH == 34 and P.ACT_PCSEARCH in P.SWITCH_ACTIONS and P.row_kind(C.rows[ds_i]) == 'switch' and (P.ACT_REGION, P.ACT_REGIONSET) == (55, 56)
+    expect(ds_i == rg_i - 3 and C.rows[ds_i].label == 'Podcast Discover' and P.ACT_PCSEARCH == 34 and P.ACT_PCSEARCH in P.SWITCH_ACTIONS and P.row_kind(C.rows[ds_i]) == 'switch' and (P.ACT_REGION, P.ACT_REGIONSET) == (55, 56)
            and P.SETTING_FILES.index('podcast-online-search') + 1 == P.SETTING_FILES.index('podcast-region') and 'podcast-online-search' not in ' '.join(P.RETIRED_FILES)
-           and not [r for p in P.PAGES for r in p.rows if r.label == 'Podcast Search'], 'Podcast Discover (ACT_PCSEARCH 34, file podcast-online-search) is a switch row two above Podcast Region (Podcast Directory between); its file is a setting file, not a retired one')
+           and not [r for p in P.PAGES for r in p.rows if r.label == 'Podcast Search'], 'Podcast Discover (ACT_PCSEARCH 34, file podcast-online-search) is a switch row three above Podcast Region (Auto-Delete Played and Podcast Directory between); its file is a setting file, not a retired one')
     expect(R.title == 'Podcast Region' and R.key == 'm1plus_podcastregion' and P.PAGES[P.REGION_PAGE_INDEX] is R and len(R.rows) == 35 and all(P.row_kind(r) == 'check' for r in R.rows),
            'the picker page is in the page table: 35 check rows')
 
@@ -1099,6 +1101,44 @@ def pcsearch_row_tests(ctx, on_row, rows_s):
         expect(all(pod_i18n.TEXT[k][pod_i18n.table_for(loc)] for k in ('Podcast Discover', 'Podcasts', 'Search words go to the chosen directory.')), f'the row, its header and its note have a text in {loc}')
 
 
+def pcdel_row_tests(ctx, on_row, rows_s):
+    """Settings > Library > Podcasts > Auto-Delete Played (docs/modules/podcasts.md "Settings rows"): a switch row under Podcast Discover, off by default; the file /mnt/data/m1plus/podcast-delete-played holds "1" when
+    it is on (anything else, an empty file or no file is off); a tap writes "1" or "0" atomically; a failed save changes neither the file nor the switch; pc_autodel reads it with pcdel_setting."""
+    expect, P = ctx.expect, pod_pages
+    C = P.PCSET_PAGE
+    FILE = '/mnt/data/m1plus/podcast-delete-played'
+    ds_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_PCSEARCH)
+    dl_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_PCDEL)
+    expect(dl_i == ds_i + 1 and C.rows[dl_i].label == 'Auto-Delete Played' and P.ACT_PCDEL == 229 and P.ACT_PCDEL in P.SWITCH_ACTIONS and P.row_kind(C.rows[dl_i]) == 'switch'
+           and P.SETTING_FILES.index('podcast-delete-played') == P.SETTING_FILES.index('podcast-region') + 1 and 'podcast-delete-played' not in ' '.join(P.RETIRED_FILES),
+           'Auto-Delete Played (ACT_PCDEL 229, file podcast-delete-played) is a switch row under Podcast Discover; its file is a setting file after podcast-region')
+
+    def open_lib(saved=None):
+        m = Machine()
+        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(len(P.SETTINGS_PAGE.rows))] + [f'pod_switch{dl_i}'])}
+        if saved is not None: m.fs[FILE] = saved
+        open_podcasts(m, on_row)
+        return m
+
+    def images(m): return [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_switch{dl_i}']]
+    setting = lambda m: m.call(PSYMS['pcdel_setting'], count=2000000)
+
+    m = open_lib()
+    expect(images(m) == ['sset_off'] and FILE not in m.fs and setting(m) == 0, 'opened with nothing saved: the switch is off, nothing is written, the setting reads 0 (the default)')
+    for data, on in ((b'1\n', 1), (b'1', 1), (b'0\n', 0), (b'', 0), (b'x', 0), (b'11', 0)):
+        expect(images(open_lib(data)) == [('sset_on' if on else 'sset_off')], f'saved {data!r}: the switch opens {"on" if on else "off"}')
+    m = open_lib()
+    m.click(f'pod_row{dl_i}')
+    expect(m.fs.get(FILE) == b'1\n' and FILE + '.tmp' not in m.fs and ('rename', FILE + '.tmp', FILE) in m.calls and images(m)[-1] == 'sset_on' and setting(m) == 1, 'a tap turns it on: "1" written atomically, the switch on')
+    m.click(f'pod_row{dl_i}')
+    expect(m.fs.get(FILE) == b'0\n' and images(m)[-1] == 'sset_off' and setting(m) == 0, 'and off again: "0"')
+    m = open_lib(b'0\n'); m.fail.add(('write', FILE + '.tmp'))
+    m.click(f'pod_row{dl_i}')
+    expect(m.fs.get(FILE) == b'0\n' and images(m) == [] and setting(m) == 0, 'a failed save changes neither the file nor the switch')
+    for loc in pod_i18n.LOCALES:
+        expect(all(pod_i18n.TEXT[k][pod_i18n.table_for(loc)] for k in ('Auto-Delete Played', 'Removes a downloaded episode after it has finished.')), f'the row and its note have a text in {loc}')
+
+
 def pcdir_row_tests(ctx, on_row, rows_s):
     """Settings > Library > Podcasts > Podcast Directory (docs/modules/podcasts.md "Podcast Directory"): a value row with no glyph under Podcast Discover, opening the picker m1plus_podcastdirectory (Apple Podcasts first,
     Podcast Index second, a check on the chosen one); the file /mnt/data/m1plus/podcast-directory holds "1" for Podcast Index (anything else, an empty file or no file is Apple Podcasts, the default); a tap saves "0" or "1"
@@ -1108,7 +1148,7 @@ def pcdir_row_tests(ctx, on_row, rows_s):
     FILE, DISC = '/mnt/data/m1plus/podcast-directory', '/mnt/data/m1plus/podcast-online-search'
     ds_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_PCSEARCH)
     dr_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_PCDIR)
-    expect(P.ACT_PCDIR == 137 and P.ACT_PCDIRSET == 138 and dr_i == ds_i + 1 and C.rows[dr_i].label == 'Directory' and C.rows[dr_i].arg == P.PCDIR_PAGE_INDEX and P.row_kind(C.rows[dr_i]) == 'value'
+    expect(P.ACT_PCDIR == 137 and P.ACT_PCDIRSET == 138 and dr_i == ds_i + 2 and C.rows[dr_i].label == 'Directory' and C.rows[dr_i].arg == P.PCDIR_PAGE_INDEX and P.row_kind(C.rows[dr_i]) == 'value'
            and P.ACT_PCDIR in P.VALUE_ACTIONS and P.ACT_PCDIRSET in P.CHECK_ACTIONS and P.PAGES[P.PCDIR_PAGE_INDEX] is D
            and [getattr(P, n) for n in dir(P) if n.startswith('ACT_') and isinstance(getattr(P, n), int)].count(137) == 1 and [getattr(P, n) for n in dir(P) if n.startswith('ACT_') and isinstance(getattr(P, n), int)].count(138) == 1
            and 'podcast-directory' in P.SETTING_FILES and 'podcast-directory' not in ' '.join(P.RETIRED_FILES) and 'podcast-index' not in P.SETTING_FILES,
@@ -1291,7 +1331,7 @@ def library_tests(ctx, on_row):
            'the Podcasts row is a plain page link just above Scrobbling')
     mp = open_lib(); mp.click(f'pod_row{pc_i}')
     expect(('window_open', P.PCSET_PAGE.key) in mp.calls, 'a tap on the Podcasts row opens the Podcasts page')
-    expect([x for x in P.PCSET_PAGE.layout if isinstance(x, P.Row)] == P.PCSET_PAGE.rows and [r.action for r in P.PCSET_PAGE.rows] == [P.ACT_PCSEARCH, P.ACT_PCDIR, P.ACT_REGION], 'the Podcasts page holds Podcast Discover, Directory and Podcast Region')
+    expect([x for x in P.PCSET_PAGE.layout if isinstance(x, P.Row)] == P.PCSET_PAGE.rows and [r.action for r in P.PCSET_PAGE.rows] == [P.ACT_PCSEARCH, P.ACT_PCDEL, P.ACT_PCDIR, P.ACT_REGION], 'the Podcasts page holds Podcast Discover, Auto-Delete Played, Directory and Podcast Region')
     # Landscape: the switch writes the setting Cover Flow reads, atomically, the image follows
     expect(('image_base_set_image', m.widgets[sw], 'sset_off') in m.calls, 'Landscape is off with nothing saved')
     m = open_lib(b'1\n')

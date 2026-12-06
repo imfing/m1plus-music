@@ -605,6 +605,7 @@ static const struct pod_switch {
     {ACT_KB_FR, kb_fr_setting, kb_fr_toggle},
     {ACT_KB_ZH, kb_zh_setting, kb_zh_toggle},
     {ACT_PCSEARCH, pcsearch_setting, pcsearch_toggle},
+    {ACT_PCDEL, pcdel_setting, pcdel_toggle},
     {ACT_BATTPCT, battpct_setting, battpct_toggle},
     {ACT_BATTHIST, bh_setting, bh_toggle},
     {ACT_NPSHRINK, np_shrink_setting, np_shrink_toggle},

@@ -393,6 +393,15 @@ int pcsearch_toggle(void) {
     return next;
 }
 
+/* Settings > Library > Podcasts > Auto-Delete Played: "1" = on, anything else or no file = off (the default). Read by pc_autodel (patch/pcmodel.c) at a track change. */
+int pcdel_setting(void) { return set_read(PCDEL_FILE, '0') == '1'; }
+
+int pcdel_toggle(void) {
+    int next = !pcdel_setting();
+    if (home_write_atomic(PCDEL_FILE, next ? "1\n" : "0\n") != 0) return -1;
+    return next;
+}
+
 static int pg_off(void) { return grid_sv_off(pg.sv); }
 static void pg_redraw(void) { grid_sv_redraw(pg.sv); }
 static int pg_arch_tap(void);

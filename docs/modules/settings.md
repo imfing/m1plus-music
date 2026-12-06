@@ -110,7 +110,8 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
     [scrobble](scrobble.md#settings)).
   - The album order is set on the Albums and Cover Flow "..." cards ([albums](albums.md)), not here.
 - **Library > Podcasts** (`m1plus_podcastsettings`): Podcast Discover switch (on by default; off hides the
-  Discover row and the search level), Podcast Directory (Apple Podcasts or Podcast Index) and Podcast
+  Discover row and the search level) and Auto-Delete Played switch (off by default; note "Removes a
+  downloaded episode after it has finished.") in the first card, Podcast Directory (Apple Podcasts or Podcast Index) and Podcast
   Region (Automatic and 34 storefronts; serves Discover's charts, which are always Apple's, and the Apple
   search, not Podcast Index) with the note
   "Search words go to the chosen directory." Directory and Region are dimmed and take no tap while Discover
@@ -216,6 +217,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `playlists-view` | Playlists view | `0` list; missing/other grid |
 | `pod-appearance` | Pod Appearance | `1` Dark; missing/other Light |
 | `podcast-online-search` | Podcast Discover | `0` off; missing/other on (the default); gates Discover and the search level ([podcasts](podcasts.md)) |
+| `podcast-delete-played` | Auto-Delete Played | `1` on; missing/other off (the default); removes a downloaded episode heard to its end at the next track change ([podcasts](podcasts.md) "Playback, resume and speed") |
 | `podcast-directory` | Podcast Directory | `1` Podcast Index; missing/other Apple Podcasts (the default); where the search and the id lookup go ([podcasts](podcasts.md) "Podcast Directory") |
 | `podcast-region` | Podcast Region | the storefront's two capital letters and a line feed (one of the 34 in `tools/pcregion.py`); missing/other Automatic ([podcasts](podcasts.md) "Region") |
 | `pulldown-labels` | Control Labels | `0` hides the Control Center tile captions; missing/other shown (the default) ([pulldown](pulldown.md)) |

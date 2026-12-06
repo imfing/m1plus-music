@@ -125,6 +125,8 @@ void pc_mark_hold(
     int played); /* the same with nothing written: the caller's pc_flush does (one write for a loop of marks) */
 void pc_flush(void); /* write the ring if it changed (the page's own actions) */
 unsigned pc_rev(void); /* grows with every change a list shows (a place, a mark) */
+void pn_files_changed(
+    void); /* patch/pcnet.c: a show's file was removed outside the worker (pc_autodel): pn_gen moves, so the open lists read the card again */
 typedef struct { /* an episode partly played, for Continue Listening */
     int show; /* the index in the shows array given to pc_continue */
     unsigned hash, pos,

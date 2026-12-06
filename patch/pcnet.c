@@ -199,6 +199,7 @@ void pn_summary(unsigned *ok, unsigned *failed, int *cancelled) {
     *ok = pn.ok, *failed = pn.fail, *cancelled = pn.stopped;
 }
 unsigned pn_gen(void) { return pn.gen; }
+void pn_files_changed(void) { pn_bump(); }
 unsigned pn_current(void) { return pn.cur; }
 
 void pn_progress(int *done, int *total) {

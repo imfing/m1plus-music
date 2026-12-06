@@ -233,6 +233,9 @@ present, downloads appear first under **In Progress**.
   every downloaded episode you have finished is deleted, except the one playing. The episodes stay
   in their shows and can be downloaded again. This option appears once the list has loaded and at
   least one downloaded episode is played.
+- To do this automatically, turn on **Auto-Delete Played** under **Settings → Library → Podcasts**.
+  A downloaded episode you listen to the end is deleted when the next track starts; it stays marked
+  played and can be downloaded again. Saved episodes and files you copied to the card yourself are kept.
 
 Downloads continue while you search, refresh, browse Discover, look up covers or check for an update.
 

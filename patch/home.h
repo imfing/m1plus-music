@@ -120,6 +120,8 @@
     "/mnt/data/m1plus/keyboard-last" /* the layer the language key last chose: "0" English, "1" Chinese, "2" French; missing = the first one on (patch/keyboard.c) */
 #define PCSEARCH_FILE \
     "/mnt/data/m1plus/podcast-online-search" /* Podcast Discover: "0" = off, anything else or missing = on (Settings > Library > Podcasts; patch/podcasts.c) */
+#define PCDEL_FILE \
+    "/mnt/data/m1plus/podcast-delete-played" /* Auto-Delete Played: "1" = on, anything else or missing = off (Settings > Library > Podcasts; patch/podcasts.c, patch/pcmodel.c pc_autodel) */
 #define PCDIR_FILE \
     "/mnt/data/m1plus/podcast-directory" /* Podcast Directory: "1" = Podcast Index, anything else or missing = Apple Podcasts (Settings > Library > Podcasts; patch/podcasts.c) */
 #define WIFINET_FILE \
@@ -333,6 +335,9 @@ extern int kb_zh_toggle(void); /* flip it, saved atomically; the new state, or -
 extern int pcsearch_setting(
     void); /* patch/podcasts.c: Settings > Library > Podcasts > Podcast Discover: 1 on (the default), 0 off */
 extern int pcsearch_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
+extern int pcdel_setting(
+    void); /* patch/podcasts.c: Settings > Library > Podcasts > Auto-Delete Played: 1 on, 0 off (the default) */
+extern int pcdel_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
 extern int pcdir_setting(
     void); /* patch/podcasts.c: Settings > Library > Podcasts > Podcast Directory: PCDIR_APPLE (the default) or PCDIR_INDEX */
 extern int
