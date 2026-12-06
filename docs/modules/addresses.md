@@ -52,6 +52,7 @@ Other hook sites (call-site words and two-word stubs):
 | 22 pull-down page opens | `0x4cdb34`, `0x4cdb5c`; pull-down open `0x4cdb04` | `bal navigator_to` in `on_wm_tsmove_fun` |
 | 26 `mclNextSong` end branch | `0x5d7fc8` | resumes `0x5d7fd0` or re-enters `0x5d7f90` |
 | 27 Tidal search focus | `0x4c2618` (callback `0x4c24cc`) | `jalr edit_set_focus` |
+| 50 Tidal Genres parse | `0x4b92e8` (Genres timer `0x4b9224`) | `jalr parseTidalGenresJson` `0x51bb64` |
 | 28 play-history call | `0x4cec38` | `jalr add_playrecord` `0x4f01d0` |
 | 48 Power-off picture | `0x540cf4` | `jalr widget_lookup(win, "img_shutdown", 1)` in `poweroff_page_init` `0x540c9c` (the hook returns the same widget) |
 | 43 Local .lrc open | `0x5d3adc` | `jalr fopen(path, "r")` in the .lrc reader `0x5d3598` (`mclLoadExLyric` `0x5d4b54` tail-calls it) |

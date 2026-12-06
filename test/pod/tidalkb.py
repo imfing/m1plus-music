@@ -441,4 +441,78 @@ def destroy_tests(ctx):
     expect(not busy(m), 'and the first one\'s destroy lets the keyboard go')
 
 
-SECTIONS = [hook_tests, asset_tests, life_tests, history_tests, research_tests, navbtn_tests, order_tests, fallback_tests, destroy_tests]
+# The Genres guard (patch/tidalgen.c, payload hook 50). Stock's parser and its cJSON run for real; mocked at their libc boundary: the file (fopen .. fclose of the downloaded answer), malloc / free
+# (the GOT slots and cJSON's two hook pointers, which the dynamic loader fills on the device), strcpy, strncmp, tolower's table and the deque (the harness's model of libcstl).
+GENRES_PLT = {0x747b30: 'fopen', 0x747fe0: 'fseek', 0x746840: 'ftell', 0x747230: 'fread', 0x7468a0: 'fclose', 0x747030: 'memset', 0x746a40: 'strlen', 0x746370: 'memcpy', 0x746740: 'pow',
+              0x747820: 'g_strcpy', 0x747e40: 'g_strncmp', 0x746970: 'g_tolower_loc', 0x747260: 'deque_clear', 0x747290: '_deque_push_back', 0x747840: 'deque_size', 0x746f00: 'deque_at'}
+GENRES_FILE = '/tmp/tidal_1234'
+GENRES_OK = b'[{"name":"Pop","path":"Pop","image":"a1"},{"name":"Jazz","path":"Jazz","image":"b2","hasPlaylists":true}]'
+GENRES_401 = b'{"status":401,"subStatus":11003,"userMessage":"The token has expired. (Expired on time)"}'
+
+
+class GM(Machine):
+    """demo's parseTidalGenresJson and cJSON over a downloaded answer, the payload's guard around it."""
+
+    def __init__(self, answer):
+        super().__init__()
+        self.handlers.pop(pod.FUNCTIONS['parseTidalGenresJson'][2])   # stock's own parser, run for real
+        for a, n in GENRES_PLT.items(): self.handlers[a] = n
+        traps = self.alloc(8)
+        for slot, (trap, n) in ((pod.GP - 0xcec, (traps, 'g_malloc')), (pod.GP - 0xb74, (traps + 4, 'g_free')), (0x981224, (traps, 'g_malloc')), (0x981220, (traps + 4, 'g_free'))):
+            self.setword(slot, trap); self.handlers[trap] = n
+        low = self.alloc(384 * 4)
+        self.u.mem_write(low, b''.join(struct.pack('<i', ord(chr(c).lower()) if 65 <= c <= 90 else c) for c in range(-128, 256)))
+        self.lower_loc = self.alloc(4); self.setword(self.lower_loc, low + 128 * 4)
+        self.dq = self.new_deque(); self.setword(pod.DATA['DEQ_TIDAL_GENRE'][0], self.dq)
+        if answer is not None: self.fs[GENRES_FILE] = answer; self.contents = {GENRES_FILE: answer}
+
+    def _hook(self, u, address, size, _):
+        name = self.handlers.get(address, '')
+        if name not in ('g_malloc', 'g_free', 'g_strcpy', 'g_strncmp', 'g_tolower_loc'): return super()._hook(u, address, size, _)
+        a0, a1, a2 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2))
+        ret = 0
+        if name == 'g_malloc': ret = self.malloc(a0)
+        elif name == 'g_strcpy': self.u.mem_write(a0, bytes(self.u.mem_read(a1, len(self.read_cstr(a1).encode('latin-1')) + 1))); ret = a0
+        elif name == 'g_strncmp':
+            x, y = bytes(self.u.mem_read(a0, a2)), bytes(self.u.mem_read(a1, a2))
+            x, y = x.split(b'\0')[0], y.split(b'\0')[0]; ret = (x > y) - (x < y)
+        elif name == 'g_tolower_loc': ret = self.lower_loc
+        u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+
+    def records(self):
+        """The records on *deqTidalGenre: (name, path), None for a NULL field."""
+        return [tuple(self.read_cstr(self.word(r + 4 * i)) if self.word(r + 4 * i) else None for i in range(2)) for r in self.deques.get(self.dq, [])]
+
+
+def genres_tests(ctx):
+    """Hook 50 (the Tidal Genres timer's parseTidalGenresJson @ 0x4b92e8): an answer that is not a genre list fails as an unreadable one does, instead of a NULL name in the list build."""
+    expect = ctx.expect
+    stock, built = stock_demo_bytes(), built_demo_bytes()
+    w = lambda b, a: struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
+    S, fn, parse = pod.GENRES_SITE, PSYMS['tidal_genres_parse'], pod.FUNCTIONS['parseTidalGenresJson'][2]
+    expect(w(built, S) == pod.jal(fn, S), 'built demo calls tidal_genres_parse at the Genres timer\'s parse')
+    expect(all(w(stock, a) == v for a, v, _ in pod.GENRES_PINS) and all(w(built, a) == v for a, v, _ in pod.GENRES_PINS if a != S), 'GENRES_PINS match stock and stay untouched (the site apart)')
+    expect(MANIFEST['hook_tidal_genres'] == {'addr': S, 'target': fn} and 'tidalgen.c' in pod.SOURCES, 'the manifest records hook_tidal_genres; the source is built')
+    # the reproducer: stock's parser takes the error object as three records with no name and no path (the list build then runs strlen(NULL) at 0x4b95f8)
+    m = GM(GENRES_401)
+    r = m.call(parse, a0=m.cstr(GENRES_FILE), count=3000000)
+    expect(r == 1 and m.records() == [(None, None)] * 3, f'stock: a 401 answer parses as 3 records with NULL name and path ({r}, {m.records()})')
+    m = GM(GENRES_401)
+    r = m.call(fn, a0=m.cstr(GENRES_FILE), count=3000000) & 0xffffffff
+    expect(r == 0xffffffff and m.records() == [], f'guard: the same answer is -1 and leaves no record (the timer\'s "Load Failure" path) ({r:#x}, {m.records()})')
+    m = GM(GENRES_OK)
+    r = m.call(fn, a0=m.cstr(GENRES_FILE), count=3000000)
+    expect(r == 1 and m.records() == [('Pop', 'Pop'), ('Jazz', 'Jazz')], f'a genre list goes through as stock parsed it ({r}, {m.records()})')
+    m = GM(b'[{"name":"Pop","path":"Pop"},{"name":"Jazz"}]')
+    r = m.call(fn, a0=m.cstr(GENRES_FILE), count=3000000) & 0xffffffff
+    expect(r == 0xffffffff and m.records() == [], f'a record without its path (the row tap\'s strcpy at 0x4b98e8) fails the list ({r:#x})')
+    m = GM(b'[]')
+    r = m.call(fn, a0=m.cstr(GENRES_FILE), count=3000000)
+    expect(r == 1 and m.records() == [], f'an empty list stays stock\'s (an empty page) ({r})')
+    for answer, what in ((b'<html>502 Bad Gateway</html>', 'an answer that does not parse'), (None, 'no file')):
+        m = GM(answer)
+        r = m.call(fn, a0=m.cstr(GENRES_FILE), count=3000000) & 0xffffffff
+        expect(r == 0xffffffff and ('deque_clear', m.dq) not in m.calls, f'{what}: stock\'s own -1, nothing cleared by the guard ({r:#x})')
+
+
+SECTIONS = [hook_tests, asset_tests, life_tests, history_tests, research_tests, navbtn_tests, order_tests, fallback_tests, destroy_tests, genres_tests]

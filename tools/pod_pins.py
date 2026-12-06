@@ -1732,6 +1732,19 @@ SHUTDOWN_PINS = (   # (address, stock word, what it proves)
     (0x658b10, 0x3c1c003b, 'image_base_set_image prologue (1/3)'), (0x658b14, 0x279cfa40, 'image_base_set_image prologue (2/3)'), (0x658b18, 0x0399e021, 'image_base_set_image prologue (3/3)'),
     (0x66fa88, 0x3c1c003a, 'widget_unload_image prologue (1/3)'), (0x66fa8c, 0x279c8ac8, 'widget_unload_image prologue (2/3)'), (0x66fa90, 0x0399e021, 'widget_unload_image prologue (3/3)'),
 )
+# Tidal Genres guard (patch/tidalgen.c tidal_genres_parse, payload hook 50, docs/modules/tidalkb.md "Genres guard"): the Genres page's timer (0x4b9224) parses the downloaded answer at 0x4b92e8;
+# that jalr becomes jal tidal_genres_parse. Pinned: the call and what a -1 does (s5 = 0, blez to the "Load Failure" path that goes back), the parser's records ({ name, path, image } on
+# *deqTidalGenre, a field stored only for a string) and its results, and the two NULL dereferences the guard keeps away (the list build's strlen of name, the row tap's strcpy of path).
+GENRES_SITE = 0x4b92e8
+GENRES_PINS = (   # (address, stock word, what it proves)
+    (0x4b929c, 0x0000a825, 'Genres timer: move s5, zero (0: the failure path shows the dialog and goes back)'), (0x4b92e4, 0x8f99b1d4, 'Genres timer: lw t9, GOT parseTidalGenresJson'),
+    (GENRES_SITE, 0x0320f809, 'Genres timer: jalr parseTidalGenresJson'), (0x4b92ec, 0x8fa40468, 'its delay slot: lw a0 (the /tmp/tidal_<thread> path)'),
+    (0x4b92f0, 0x1840004d, 'Genres timer: blez v0 (no list: the failure path 0x4b9428)'), (0x4b94e4, 0x16a00022, 'failure path: bnez s5 (0: navigator_back and "Load Failure")'),
+    (0x4b95fc, 0x8ea40000, 'list build: lw a0, (s5): strlen(record->name), no NULL check'), (0x4b98ec, 0x8e050004, 'row tap: lw a1, 4(s0): strcpy(.., record->path), no NULL check'),
+    (0x51bb64, 0x3c1c004f, 'parseTidalGenresJson prologue (1/3)'), (0x51bb68, 0x279cc9ec, 'parseTidalGenresJson prologue (2/3)'), (0x51bb6c, 0x0399e021, 'parseTidalGenresJson prologue (3/3)'),
+    (0x51bc88, 0x2402ffff, 'parser: -1 when the file or the JSON fails'), (0x51bcbc, 0x8f95b1d8, 'parser: s5 = GOT deqTidalGenre'), (0x51bcd0, 0x8ea40000, 'parser: deque_clear(*deqTidalGenre) first'),
+    (0x51bd34, 0x24020001, 'parser: 1 after the walk'), (0x51bdd4, 0xae020000, 'parser: record->name stored only for a string "name"'), (0x51be64, 0xae020004, 'parser: record->path stored only for a string "path"'),
+)
 # Sample Rate (patch/tracklamp.c, payload hook 31): the hook replaces only the player status query in the existing idle callback. It returns stock's status unchanged and, with the
 # setting on, keeps the lamp's timer alive; nothing else runs on that path.
 FORMAT_LAMP_SITE = 0x4cec70

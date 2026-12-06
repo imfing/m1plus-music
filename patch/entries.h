@@ -266,6 +266,9 @@ int btsync_devicevolume(int vol); /* payload hook 47: set_devicevolume's prologu
 void *pwr_shutdown_image(void *win, const char *name,
                          int recursive); /* payload hook 48: poweroff_page_init's widget_lookup of img_shutdown */
 
+/* patch/tidalgen.c */
+int tidal_genres_parse(const char *path); /* payload hook 50: the Tidal Genres timer's parse; -1 for a bad record */
+
 /* patch/lineout.c */
 int lo_link_show(
     void *w, int on,

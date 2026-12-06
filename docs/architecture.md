@@ -35,7 +35,7 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | [Languages](modules/i18n.md) | Translation tables, keys, width checks |
 | [List gestures](modules/gestures.md) | Drag cancellation, stopping coasting lists |
 | [Keyboard](modules/keyboard.md) | Own QWERTY page, Pinyin layer |
-| [Tidal keyboard](modules/tidalkb.md) | Keyboard in stock Tidal search |
+| [Tidal keyboard](modules/tidalkb.md) | Keyboard in stock Tidal search; Genres error guard |
 
 ### Library and browsing
 

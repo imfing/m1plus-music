@@ -1,7 +1,8 @@
-# Keyboard in the stock Tidal > Search page
+# Keyboard in the stock Tidal > Search page (and the Genres guard)
 
 **Sources:** `patch/tidalkb.c` (`tidal_kb_focus`), `patch/tidalkb.h`; `add_tidal_keyboard` in
-`tools/pod_ui.py` (the asset edit); `TIDALKB_SITE`, `TIDALKB_SEARCH`, `TIDALKB_PINS` in `tools/pod.py`.
+`tools/pod_ui.py` (the asset edit); `TIDALKB_SITE`, `TIDALKB_SEARCH`, `TIDALKB_PINS` in `tools/pod.py`. Genres guard:
+`patch/tidalgen.c` (`tidal_genres_parse`), `GENRES_SITE`, `GENRES_PINS` in `tools/pod_pins.py`.
 Stock's Tidal > Search page has one edit, `search_edit`, and used to pop stock's T9 for it. We embed
 our pad **inside the stock page** with `keyboard_attach` ([keyboard](keyboard.md)): Tidal's toolbar
 and search bar stay, the pad sits at the bottom over the history and results, and the typed text
@@ -79,3 +80,20 @@ Symptom: search "a", tap the bar, type "b", Search: the results did not refresh.
 scroll 0, for all three result structs (tracks, artists, albums; the current tab is unchanged).
 `total` is left to the parse. All deque work runs on the UI thread, so clearing is safe even with a
 download in flight (its answer is parsed later into the cleared deque).
+
+## Genres guard
+
+Stock's Tidal > Genres page downloads `https://api.tidal.com/v1/genres` in a thread
+(`tidalGenresThd`). The page's timer (`0x4b9224`) then calls `parseTidalGenresJson`. The parser
+walks the root as an array whatever its type and pushes a `{ name, path, image }` record onto
+`*deqTidalGenre` for each child. It stores a field only when that child holds a string of that name.
+An error answer is a JSON object (`{"status":401,"subStatus":11003,"userMessage":…}` for an expired
+token), so each member becomes a record with every field NULL. The list build then calls
+`strlen(name)` (`0x4b95f8`) with no check, demo dies and the watchdog reboots the player. The row tap
+has the same flaw: `strcpy(.., path)` at `0x4b98e8`.
+
+Hook 50 turns the timer's `jalr parseTidalGenresJson` into `jal tidal_genres_parse`. Stock's parser
+runs first. If any record lacks its name or path, the hook clears the deque and returns -1, so the
+timer takes its own failure path: back to the Tidal page and the "Load Failure / Please check the
+network" dialog, the same as for an answer that does not parse. A good or empty list passes through
+untouched. The hook is tap-only and has no kill-switch check.
