@@ -188,7 +188,7 @@ def content(s, covers_on=True, select=None, title=None, head=False, edit=False, 
         if edit: im.alpha_composite(handle, (O['SG_HANDLE_CX'] - O['SG_HANDLE_PX'] // 2, y + (ROW_H - 1 - O['SG_HANDLE_PX']) // 2))   # Edit: the reorder handle (the baked sg_handle, #8E8E93)
         if select is not None:
             mk = on if title in select else off
-            im.alpha_composite(mk, (ART_X + (SEL_COL - 6 - mk.width) // 2, y + (ROW_H - mk.height) // 2))
+            im.alpha_composite(mk, (O['SG_MARK_X'], y + (ROW_H - mk.height) // 2))
         rgb = PI.ALBUMS[ci][2] if ci is not None else None
         im.alpha_composite(PI.rounded(PI.sample_cover(rgb, ART), O['LIST_R']), (ART_X + shift, y + ART_Y))
         shown = s.clip(title, 20, room - O['FS_STAR_ROOM'] if fav else room)

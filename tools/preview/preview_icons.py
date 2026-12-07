@@ -175,21 +175,24 @@ def home_pad():
     """HOME_PAD of patch/offsets.inc: the Home instance's air above the first and below the last row."""
     return cdefs.defines(os.path.join(M.ROOT, 'patch', 'offsets.inc'), ['HOME_PAD'])['HOME_PAD']
 
-def pod_page(s, key, tree_rows=8, home=False, first=0, title=None, icon=None, order=None, switches=None, arrows=None, values=None, root=None):
+def pod_page(s, key, tree_rows=8, home=False, first=0, title=None, icon=None, order=None, switches=None, arrows=None, values=None, root=None, marks=None, show=(), hide=(), fill=None):
     """A mock of an M1+ Music rows page from the tree's ui asset: navbar title, then each list_item row
     (icon image, label, chevron) on black with the 1 px #222222 hairline. home=True: the Home instance of the
     menu, no navbar at all (the payload hides it) and the list from y HOME_PAD to HOME_PAD above the 450 px window's bottom.
     title / icon: what the payload sets at run time (the Artists page's title and toggle glyph); the toggle button, if the
-    asset has one (btn_more, btn_settings), is drawn centred in its place.
+    asset has one (btn_more, btn_settings, btn_restore), is drawn centred in its place.
     order: the row names top to bottom as patch/menu.c arranged them (hidden rows are left out; default: the asset's order);
     switches: {switch image name: on} (the Settings and Main Menu pages set them at run time); arrows: the up-arrow buttons shown;
     values: {value label name: text} (the Cover Flow settings page's Sort value, as the payload sets it).
+    marks: {mark image name: on} (the Main Menu and Settings > Extras pages' select marks, tools/pod_ui.py edit_rows); show: the names of hidden children the payload shows (a row's veil pod_dim, drawn as its black bg_color
+    over the glyph and the label); hide: names of children the payload hides (the handle of a row that is not shown); fill: the rows' background (the lifted row's SG_FLOAT_BG).
     root: a widget tree to draw instead of the tree's own file (a design preview of a page the build does not have yet)."""
     import awtk_ui
     root = root or awtk_ui.parse(open(os.path.join(s.tree, RAW, 'ui', key + '.bin'), 'rb').read())
     pad = home_pad()
     top = pad if home else 50
     im = Image.new('RGBA', (W, 450 if home else 50 + tree_rows * 52), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
+    if fill: d.rectangle((0, top, W - 1, im.height - 1), fill=tuple(fill))
     if not home:
         lt = next(w for w in root.walk() if w.name == 'label_title')
         title = title or s.shown(lt)
@@ -200,10 +203,13 @@ def pod_page(s, key, tree_rows=8, home=False, first=0, title=None, icon=None, or
         else:   # the stock navbar: the small arrow at the left edge
             s.text(im, 36, 25, s.clip(title, title_px(s.tree), lt.w), title_px(s.tree))
             im.alpha_composite(s.img('return'), (14, 14))
-        tog = next((w for w in root.walk() if w.name in ('btn_more', 'btn_settings')), None)
-        if tog and icon != '':   # a capsule piece on the 214 slot: Now Playing is its right cap (ah_nav_play, the whole 60 x 50 button), else the stock glyph
+        tog = next((w for w in root.walk() if w.name in ('btn_more', 'btn_settings', 'btn_restore')), None)
+        btp = next((w for w in root.walk() if w.name == 'btn_backtoplayer'), None)
+        if tog and icon != '':   # a capsule piece on the 214 slot: Now Playing is its right cap (ah_nav_play, the whole 60 x 50 button)
             np_ = s.img('ah_nav_play'); im.alpha_composite(np_, (260 + (60 - np_.width) // 2, (50 - np_.height) // 2))
-        else: im.alpha_composite(s.img('back_to_player'), (278, 13))
+        elif btp is not None and btp.get('style') == 'img_btn_style':   # our pages: the button's own art (the disc ah_nav_np, or the cap when the payload hides the toggle), centred in the button
+            np_ = s.img('ah_nav_np' if tog else btp.get('style:normal:icon')); im.alpha_composite(np_, (btp.x + (btp.w - np_.width) // 2, (50 - np_.height) // 2))
+        else: im.alpha_composite(s.img('back_to_player'), (278, 13))   # the stock navbar: the bare glyph
         if tog and icon != '':   # icon '': the payload hides the toggle (Genres, Composers)
             ic = s.img(icon or tog.get('style:normal:icon'))
             im.alpha_composite(ic, (tog.x + (tog.w - ic.width) // 2, (tog.h - ic.height) // 2))
@@ -216,9 +222,9 @@ def pod_page(s, key, tree_rows=8, home=False, first=0, title=None, icon=None, or
     for k, r in enumerate(items):
         y = yy if order is not None else top + r.y - (items[0].y if first else 0)
         if y >= im.height: break
-        if r.type != 'list_item':   # a section header: its caption (a small grey label) on the strip, r.h high
+        if r.type != 'list_item':   # a section header: its caption (a small grey label, drawn 3 px in: the hscroll_label's inset and the side bearing, as the caption role measures) on the strip, r.h high
             cap = r.children[0]
-            s.text(im, cap.x, y + cap.y + cap.h / 2, s.clip(s.shown(cap), int(cap.get('style:normal:font_size')), cap.w), int(cap.get('style:normal:font_size')),
+            s.text(im, cap.x + 3, y + cap.y + cap.h / 2, s.clip(s.shown(cap), int(cap.get('style:normal:font_size')), cap.w - 3), int(cap.get('style:normal:font_size')),
                    tuple(int(cap.get('style:normal:text_color')[i:i + 2], 16) for i in (1, 3, 5)))
             yy += r.h
             continue
@@ -226,7 +232,13 @@ def pod_page(s, key, tree_rows=8, home=False, first=0, title=None, icon=None, or
         hair = next((c for c in r.children if c.name == 'pod_hair'), None)     # the rows' own inset hairline, else the theme's full-width one
         d.rectangle(((hair.x if hair else 0), y + 51, W - 1, y + 51), fill=(0x22, 0x22, 0x22))
         for c in r.children:
+            if c.name in hide or (c.get('visible') == 'false' and c.name not in show): continue
             if c.type == 'hscroll_label': s.text(im, c.x, y + 26, s.clip(s.shown(c), 21, c.w), 21)
+            elif c.type == 'view' and c.name.startswith('pod_dim'):   # the veil: its bg_color (black, alpha) over what is drawn under it
+                v = c.get('style:normal:bg_color'); a = int(v[7:9], 16)
+                im.alpha_composite(Image.new('RGBA', (c.w, c.h), (int(v[1:3], 16), int(v[3:5], 16), int(v[5:7], 16), a)), (c.x, y + c.y))
+            elif c.type == 'image' and c.name.startswith('pod_mark') and marks and c.name in marks:
+                im.alpha_composite(s.img('selected' if marks[c.name] else 'unselect'), (c.x, y + c.y))
             elif c.type == 'image' and c.name.startswith('pod_switch'):
                 on = (switches or {}).get(c.name, c.get('image') == 'sset_on')
                 im.alpha_composite(s.img('sset_on' if on else 'sset_off'), (c.x, y + c.y))
@@ -497,7 +509,7 @@ def playlists_grid(s, menu=False, pressed=3, list_mode=False, row_pressed=1, sel
             s.text(im, o['LIST_TEXT_X'] + shift, y + o['LIST_TITLE_Y'] + o['LIST_TITLE_H'] / 2, lcut(name, 20, tw), 20)
             count = s.strings.get('%d track' if tracks == 1 else '%d tracks', '%d tracks').replace('%d', str(tracks))
             if tracks is not None: s.text(im, o['LIST_TEXT_X'] + shift, y + o['LIST_SUB_Y'] + o['LIST_SUB_H'] / 2, lcut(count, 18, tw), 18, (0xAA, 0xAA, 0xAA))
-            if select is not None: mark(o['LIST_ART_X'] + (shift - 6 - o['SG_MARK']) // 2, y + (rh - o['SG_MARK']) // 2, r)
+            if select is not None: mark(o['SG_MARK_X'], y + (rh - o['SG_MARK']) // 2, r)
         if menu: card()
         if select is not None: bar()
         return im

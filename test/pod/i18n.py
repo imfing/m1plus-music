@@ -8,6 +8,8 @@ from awtk_text import Ttf, StbText
 RAW = os.path.join('rootfs', 'release', 'assets', 'default', 'raw')
 SAME_AS_ENGLISH = {'Cover Flow', 'Playlists', 'Playlist', 'Genres', 'Gain', 'Extras', 'Albums', 'Artists', 'Local', 'Name', '%s, %s', 'Band %d', 'Cassette', 'Vinyl', 'Audio', 'Transitions', '1 s', '12 s'}   # translations that are the English word by design
 SAME_AS_ENGLISH |= {'USB DAC', 'Max'}    # the Volume page's grey line: the product term USB DAC in every table, Max in French, German and Italian
+SAME_AS_ENGLISH |= {'Sections'}    # the Home Screen page's link row (French: the same word)
+SAME_AS_ENGLISH |= {'In Extras'}    # the Main Menu page's caption: Extras is the product term (German too, as the Extras row)
 SAME_AS_ENGLISH |= {'m1plus-run.sh'}    # the file name, the View Script page's title
 SAME_AS_ENGLISH |= {'Crossfeed', 'Crossfade', '2 s', '3 s', '8 s'}    # audio terms and second labels kept as English in Latin-script tables
 SAME_AS_ENGLISH |= {'Station'}    # French writes Station as English does (the Control Center's radio Station card)
@@ -271,7 +273,7 @@ def run(ctx):
         tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
         lt = tree.find('label_title')
         labels = [(i, r.label) for i, r in enumerate(page.rows) if pod_pages.row_kind(r) not in ('value', 'info')]   # a value row's label shares its room with the value: checked below
-        if page.kind == 'pdcfg': labels = list(enumerate(pod_pages.PULLDOWN_TILES))   # the Control Center page's rows are the tiles, beside the up arrow
+        if page.kind == 'pdcfg': labels = list(enumerate(pod_pages.PULLDOWN_TILES))   # the Control Center page's rows are the tiles, between the mark and the handle
         keys = [(english, [c for c in tree.find(f'pod_row{i}').children if c.type == 'hscroll_label'][0].w) for i, english in labels]
         for loc in LOC:
             if pod_i18n.key_for(page.title) and page.kind not in ('songs', 'grid'):   # the Songs page's small title is hidden by the payload where it does not fit (test/pod/songs.py); the Albums page's is cut with an ellipsis (below)
@@ -283,7 +285,10 @@ def run(ctx):
     # the accepted overflows (the user's choice): the Control Center page's Playback row in Russian (Воспроизведение, the Settings header's word), and its Sleep Timer row (the stock text) in the languages where it is too long (the user's choice, 2026-11-13) and its Screenshot row in ja, fr and es (2026-11-19): each ends in an ellipsis and scrolls when focused
     cut = [o for o in over if o[:3] == (pod_pages.PULLDOWN_PAGE.key, 'Playback', 'ru_RU') or o[:2] in ((pod_pages.PULLDOWN_PAGE.key, 'Sleep Timer'), (pod_pages.PULLDOWN_PAGE.key, 'Screenshot'))]
     over = [o for o in over if o not in cut]
-    expect(sorted(o[1:3] for o in cut) == sorted([('Playback', 'ru_RU'), ('Sleep Timer', 'ja_JP'), ('Sleep Timer', 'fr_FR'), ('Sleep Timer', 'po_PL'), ('Sleep Timer', 'ru_RU'), ('Screenshot', 'ja_JP'), ('Screenshot', 'fr_FR'), ('Screenshot', 'sp_ES')]), f'the Russian Playback row, the Sleep Timer row in ja, fr, pl and ru and the Screenshot row in ja, fr and es of Control Center are the labels cut with an ellipsis (Spanish Sleep Timer fits since STOCK_FIX shortened powerm_sleep for the Sleep Timer page title) ({cut})')
+    ttl = [o for o in over if o[1] == 'title' and o[0] in (pod_pages.MENUCFG_PAGE.key, pod_pages.EXTRASCFG_PAGE.key, pod_pages.PULLDOWN_PAGE.key)]   # the restore pages' title ends at the restore button (156 px): an ellipsis label cuts a long one
+    over = [o for o in over if o not in ttl]
+    expect(sorted(o[1:3] for o in ttl) == [('title', 'ja_JP'), ('title', 'po_PL')] and {o[0] for o in ttl} == {pod_pages.PULLDOWN_PAGE.key}, f'only the Control Center title in Japanese and Polish outgrows the 156 px before the restore button; it ends in an ellipsis ({ttl})')
+    expect(sorted(o[1:3] for o in cut) == sorted([('Sleep Timer', 'ru_RU')]), f'the Sleep Timer row (the stock text) of Control Center in Russian is the label cut with an ellipsis: with the arrow gone every other row fits ({cut})')
     expect(not over, f'every menu, Extras, Shuffle, Settings and Main Menu row and every page title fits its label in all 13 languages ({over[:40]})')
     hdr_over = []   # the section headers of the Extras and Settings > Extras pages: 16 px grey captions in labels of 274 px
     for page in (pod_pages.EXTRAS_PAGE, pod_pages.EXTRASCFG_PAGE):
@@ -294,6 +299,15 @@ def run(ctx):
                 w = width(tr_text(loc, pod_i18n.key_for(title)), pod_ui.HDR_PX)
                 if w > cap.w - 4: hdr_over.append((page.key, title, loc, w, cap.w))
     expect(not hdr_over, f'every Extras section header (Play, Library, Collections, Streaming, Tools) fits its label in all 13 languages at {pod_ui.HDR_PX} px ({hdr_over[:4]})')
+    cap_over = []   # the Main Menu and Control Center page captions
+    for page, titles in ((pod_pages.MENUCFG_PAGE, pod_pages.MENUCFG_TITLES), (pod_pages.PULLDOWN_PAGE, pod_pages.PULLDOWN_TITLES)):
+        tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
+        for g, title in enumerate(titles):
+            cap = tree.find(f'pod_hdr{g}').children[0]
+            for loc in LOC:
+                w = width(tr_text(loc, pod_i18n.key_for(title)), pod_ui.HDR_PX)
+                if w > cap.w - 4: cap_over.append((page.key, title, loc, w, cap.w))
+    expect(not cap_over, f'the captions of the Main Menu and Control Center pages fit their labels in all 13 languages ({cap_over[:4]})')
     # Now Playing's close tip (patch/nowplaying.c np_tip_poll): a wrapped 18 px label TIP_TEXT[2] px wide, words break at spaces (a text with none, or a word longer than the line, breaks anywhere), at most TIP_LINES lines
     def wrap_count(text, px, room):
         lines, cur = 1, ''

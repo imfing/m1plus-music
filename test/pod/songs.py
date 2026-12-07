@@ -1126,8 +1126,8 @@ def collapse_and_select_tests(ctx):
     blits, texts, styles, fills = settle(m)
     marks = [b for b in blits if b[2][2] == O['SG_MARK']]
     covers = [b for b in blits if b[2][2] == O['LIST_ART']]
-    expect(len(marks) == len(covers) and all(b[2][0] == 9 and b[2][1] == c[2][1] - O['LIST_ART_Y'] + 19 for b, c in zip(marks, covers)) and all(c[2][0] == 40 for c in covers),
-           'a 26 px mark at x 9 on each row, the cover at x 40 (30 px right)')
+    expect(len(marks) == len(covers) and all(b[2][0] == O['SG_MARK_X'] and b[2][1] == c[2][1] - O['LIST_ART_Y'] + 19 for b, c in zip(marks, covers)) and all(c[2][0] == 40 for c in covers),
+           'a 26 px mark at SG_MARK_X (8: ink at x 10) on each row, the cover at x 40 (30 px right)')
     ttl = [(t, r) for t, r in texts if t in TITLES]
     expect(ttl and all(r[0] == 104 and r[2] == TEXT_END - 104 == 180 for t, r in ttl), 'and the text from x 104 to 284 (180 px)')
     bits = [b[0] for b in marks]

@@ -585,7 +585,7 @@ static void sg_paint_float(void *canvas, int tx, int room) {
     t = sg_tile(r);
     fw = sg_star_w(r, (const ls_row_t *)0);
     az_fill(canvas, 0, y, y + ROW - 1, SG_W, SG_FLOAT_BG);
-    m1_sel_paint(&sg.sel, canvas, r, y, ROW, SG_W, LIST_ART_X + (SG_SEL_COL - 6 - SG_MARK) / 2, GRID_VIEW_H);
+    m1_sel_paint(&sg.sel, canvas, r, y, ROW, SG_W, SG_MARK_X, GRID_VIEW_H);
     grid_blit(canvas, &sg.g, t, sg_art_x(), y + LIST_ART_Y, GRID_VIEW_H);
     sg_title_room(t, r, fw);
     for (pass = 0; pass < 2; ++pass) {
@@ -635,7 +635,7 @@ static void sg_paint_rows(void *canvas) {
             if (sg.st_dim && sg.st_subdim && xr[r - r0].offline) dim |= 1u << (r - r0);
         }
         if (sg.press == r + 1 && !sg.select) az_fill(canvas, 0, y, y + ROW - 1, SG_W, LIST_PRESS);
-        m1_sel_paint(&sg.sel, canvas, r, y, ROW, SG_W, LIST_ART_X + (SG_SEL_COL - 6 - SG_MARK) / 2, GRID_VIEW_H);
+        m1_sel_paint(&sg.sel, canvas, r, y, ROW, SG_W, SG_MARK_X, GRID_VIEW_H);
         grid_blit(canvas, &sg.g, t, sg_art_x(), y + LIST_ART_Y, GRID_VIEW_H);
         az_fill(canvas, tx, y + ROW - 1, y + ROW, hair, LIST_HAIR);
         if (sg_more())

@@ -330,7 +330,7 @@ static void ab_paint(void *canvas) {
             if (ab.st_dim && xr[r - r0].offline) dim |= 1u << (r - r0);
         }
         if (ab.press == r + 1 && !ab.select) az_fill_h(canvas, 0, y, y + ROW, AB_ROW_W, AB_PRESS, AH_WIN_H);
-        m1_sel_paint(&ab.sel, canvas, r, y, ROW, AB_ROW_W, LIST_ART_X + (SG_SEL_COL - 6 - SG_MARK) / 2, AH_WIN_H);
+        m1_sel_paint(&ab.sel, canvas, r, y, ROW, AB_ROW_W, SG_MARK_X, AH_WIN_H);
         az_fill_h(canvas, 0, y + ROW - 1, y + ROW, AB_ROW_W, AB_HAIR, AH_WIN_H);
         if (ab_more()) rowmenu_paint(canvas, &ab.rm, RM_MORE_RIGHT, 0, y, ROW, AH_WIN_H);
     }

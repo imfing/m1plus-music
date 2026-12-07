@@ -270,28 +270,37 @@ def extras_names(shown):
     return [f'pod_hdr{key}' if kind == 'hdr' else f'pod_row{key}' for kind, key in shown]
 
 def extrascfg_page(s, data):
-    """Settings > Extras: the items the menu does not show, in the Extras order, a switch on when Extras lists the item."""
+    """Settings > Extras: the items the menu does not show, in the Extras order, a mark on (and no veil) when Extras lists the item."""
     ids, off = P.parse_menu_full(data)
     shown = P.extras_display(ids, off, cfg=True)[0]
-    return PI.pod_page(s, 'm1plus_extrascfg', 9, order=extras_names(shown),
-                       switches={f'pod_switch{key}': key not in off for kind, key in shown if kind == 'row'}).convert('RGB')
+    rows = [key for kind, key in shown if kind == 'row']
+    return PI.pod_page(s, 'm1plus_extrascfg', 9, order=extras_names(shown), marks={f'pod_mark{key}': key not in off for key in rows},
+                       show={f'pod_dim{key}' for key in rows if key in off}).convert('RGB')
 
-def mainmenu_page(s, data, first=0):
-    """The Main Menu page: the shown items in order (an arrow on each but the first), then the hidden ones, switches as saved;
-    first: the row the list is scrolled to (10: the last nine rows)."""
+def mainmenu_rows(ids):
+    """(the widget names top to bottom as patch/menu.c cm_layout stacks them, the names of the hidden rows): On Home, the shown items, In Extras, the others."""
+    rest = [i for i in range(len(P.ITEMS)) if i not in ids]
+    return ['pod_hdr0'] + [f'pod_row{i}' for i in ids] + ['pod_hdr1'] + [f'pod_row{i}' for i in rest], rest
+
+def mainmenu_page(s, data, first=0, **kw):
+    """The Main Menu page: the shown items in order (mark on, a handle) under On Home, then the hidden ones (mark off, a veil, no handle) under In Extras, as saved;
+    first: the item the list is scrolled to (the page draws its children from that one)."""
     ids, _ = P.parse_menu_full(data)
-    order = ids + [i for i in range(len(P.ITEMS)) if i not in ids]
-    return PI.pod_page(s, 'm1plus_mainmenu', 9, first=first, order=[f'pod_row{i}' for i in order],
-                       switches={f'pod_switch{i}': i in ids for i in range(len(P.ITEMS))},
-                       arrows={f'pod_up{i}' for i in ids[1:]}).convert('RGB')
+    order, rest = mainmenu_rows(ids)
+    return PI.pod_page(s, 'm1plus_mainmenu', 9, first=first, order=order, marks={f'pod_mark{i}': i in ids for i in range(len(P.ITEMS))},
+                       show={f'pod_dim{i}' for i in rest}, hide={f'pod_handle{i}' for i in rest}, **kw).convert('RGB')
+
+def sections_page(s, first=(0, 1), on=(0, 1)):
+    """Settings > Home Screen > Sections: the two rows in order (`first`: the ids, 0 Daily Mix, 1 Recent Albums), every one with its handle, the mark on for the ids in `on`, the others under a veil."""
+    return PI.pod_page(s, 'm1plus_sections', 9, order=['pod_hdr0'] + [f'pod_row{i}' for i in first], marks={f'pod_mark{i}': i in on for i in (0, 1)},
+                       show={f'pod_dim{i}' for i in (0, 1) if i not in on}).convert('RGB')
 
 def pulldown_page(s, data):
-    """Settings > Appearance > Control Center: the shown tiles in order (an arrow on each but the first), then the hidden ones, switches as saved."""
+    """Settings > Appearance > Control Center: the shown tiles in order (mark on, a handle) under Included Controls, then the hidden ones (mark off, a veil, no handle) under More Controls, as saved."""
     ids = P.parse_pulldown(data)
-    order = ids + [i for i in range(len(P.PULLDOWN_TILES)) if i not in ids]
-    return PI.pod_page(s, 'm1plus_pulldown', 8, order=[f'pod_row{i}' for i in order],
-                       switches={f'pod_switch{i}': i in ids for i in range(len(P.PULLDOWN_TILES))},
-                       arrows={f'pod_up{i}' for i in ids[1:]}).convert('RGB')
+    rest = [i for i in range(len(P.PULLDOWN_TILES)) if i not in ids]
+    return PI.pod_page(s, 'm1plus_pulldown', 8, order=['pod_hdr0'] + [f'pod_row{i}' for i in ids] + ['pod_hdr1'] + [f'pod_row{i}' for i in rest],
+                       marks={f'pod_mark{i}': i in ids for i in range(len(P.PULLDOWN_TILES))}, show={f'pod_dim{i}' for i in rest}, hide={f'pod_handle{i}' for i in rest}).convert('RGB')
 
 def shot_bars(work):
     """The status bar while a Screenshot is pending (the camera shown, Wi-Fi and a connected Bluetooth lit), with the 12 h and the 24 h

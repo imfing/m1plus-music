@@ -463,8 +463,7 @@ static int pl_on_paint(void *ctx, void *e) {
     pl_span(&r0, &r1);
     if (r1 >= r0 && pl.list) {
         for (a = r0; pl.select && a <= r1; ++a) /* (the fill and the mark, under the cover and text) */
-            m1_sel_paint(&pl.sel, canvas, a, a * LIST_ROW_H - co, LIST_ROW_H, 320,
-                         LIST_ART_X + (SG_SEL_COL - 6 - SG_MARK) / 2, GRID_VIEW_H);
+            m1_sel_paint(&pl.sel, canvas, a, a * LIST_ROW_H - co, LIST_ROW_H, 320, SG_MARK_X, GRID_VIEW_H);
         grid_list_paint(canvas, &pl.g, pl.st_ltitle, pl.st_lsub, r0, r1, co, GRID_VIEW_H, pl.select ? 0 : pl.press,
                         pl.select ? SG_SEL_COL : 0, !pl.select && !pl_v(), pl_tile_of, (void *)0);
         if (pl_v() && r0 == 0) pl_plus(canvas, LIST_ART_Y - co);

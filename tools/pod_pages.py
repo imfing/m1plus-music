@@ -46,10 +46,8 @@ ACT_STARTUP = 10 # switch row: the persistent "Boot to M1+ Music" setting (patch
 ACT_LANDSCAPE = 12  # switch row: Cover Flow opens in landscape (patch/coverflow.c)
 ACT_SHOT = 14    # the Screenshot row (Settings): a 5 s countdown, then the screen is written to /mnt/mmc/screenshots (patch/shot.c)
 ACT_REBUILD = 15 # the Rebuild Covers row (Settings > Cover Flow): a confirm dialog, then a request that Home's cover build acts on (patch/m1plus.c, patch/homecover.c)
-ACT_SHELF = 16    # switch row: the Recently Played shelf on the Home menu (patch/recent.c)
 ACT_PLAYLISTS = 17  # open the Playlists page: a grid of mosaics of each playlist's album covers (patch/playlists.c)
 ACT_SONGS = 18      # open the Songs page: the library as one list with a large title, sections and a jump rail (patch/songs.c)
-ACT_DAILY = 19   # switch row: the Daily Mix card on the Home menu (patch/dailymix.c)
 ACT_REGEN = 20   # action row (no chevron, like the Shuffle rows): make today's Daily Mix again with a new seed (patch/dailymix.c)
 ACT_LIST = 21    # open a stock song list on the Songs page (patch/songs.c songs_open_list; arg = its HOME_* tile, where a window that will not open falls back)
 ACT_IPOD = 22    # open the Pod, the virtual iPod Classic page: a fullscreen window with a touch click wheel (patch/ipod.c ipod_open)
@@ -228,7 +226,7 @@ ACT_LUAUTO = 195      # switch row (Update Library): Auto Update, stock's switch
 ACT_PDLABELS = 209    # switch row (Settings > Appearance): Control Labels, on by default; off hides the Control Center tile captions (patch/pulldown.c pd_labels_toggle, /mnt/data/m1plus/pulldown-labels)
 _ACTS = [v for k, v in globals().items() if k.startswith('ACT_')]
 assert len(set(_ACTS)) == len(_ACTS), 'two ACT_* share an id (patch/m1plus.c mirrors them)'
-SWITCH_ACTIONS = (ACT_ASPLIT, ACT_GSPLIT) + ASSEP_ACTIONS + GSSEP_ACTIONS + (ACT_STANDBY, ACT_STARTUP, ACT_LANDSCAPE, ACT_SHELF, ACT_DAILY, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH, ACT_PCSEARCH, ACT_PCDEL, ACT_BATTPCT, ACT_PEQ_SWITCH, ACT_AZRAIL, ACT_AZHEAD, ACT_LOCKON, ACT_LOCKTIME, ACT_VOLKEYS, ACT_LEDFOLLOW, ACT_SCROBBLE, ACT_LBAUTO, ACT_GAPLESS, ACT_FOLDERSKIP, ACT_DIGITAL, ACT_FOLDERCOVER, ACT_BOOTMEM, ACT_MONO, ACT_BATTHIST, ACT_NPSHRINK, ACT_NPAWAKE)
+SWITCH_ACTIONS = (ACT_ASPLIT, ACT_GSPLIT) + ASSEP_ACTIONS + GSSEP_ACTIONS + (ACT_STANDBY, ACT_STARTUP, ACT_LANDSCAPE, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH, ACT_PCSEARCH, ACT_PCDEL, ACT_BATTPCT, ACT_PEQ_SWITCH, ACT_AZRAIL, ACT_AZHEAD, ACT_LOCKON, ACT_LOCKTIME, ACT_VOLKEYS, ACT_LEDFOLLOW, ACT_SCROBBLE, ACT_LBAUTO, ACT_GAPLESS, ACT_FOLDERSKIP, ACT_DIGITAL, ACT_FOLDERCOVER, ACT_BOOTMEM, ACT_MONO, ACT_BATTHIST, ACT_NPSHRINK, ACT_NPAWAKE)
 SWITCH_ACTIONS += (ACT_ROTATE, ACT_CARMODE, ACT_NETAIR, ACT_NETDLNA, ACT_LUAUTO, ACT_SWAPKEYS, ACT_SEEKKEYS, ACT_VOLTAP, ACT_LISTENS, ACT_PDLABELS, ACT_XFADEAUTO, ACT_XFADESET, ACT_CFBAR)
 NO_CHEVRON_ACTIONS = (ACT_PLAYER, ACT_SHUFFLE, ACT_REGEN)   # rows that play or act in place (a switch or a value row has none either)
 VALUE_ACTIONS = (ACT_ASPAGE, ACT_GSPAGE, ACT_PCDIR, ACT_CTHEME, ACT_VREC, ACT_VTHEME, ACT_CCLIST, ACT_SFOLD, ACT_BG, ACT_ACCENT, ACT_REGION, ACT_PEQ, ACT_PEQ_PRESETS, ACT_PEQ_TENBAND, ACT_CHGLIM, ACT_BHPAGE, ACT_LOCKSTYLE, ACT_IDLE, ACT_LYRSIZE, ACT_CFSTART, ACT_NEXTALBUM, ACT_NDVALUE, ACT_LIGHT, ACT_LED, ACT_KEYLOCK, ACT_TAPWAKE, ACT_SHUTDOWN, ACT_LB, ACT_LF, ACT_SCROBPAGE, ACT_PLAYMODE, ACT_MEMPLAY, ACT_GAIN, ACT_REPLAYGAIN, ACT_DSD, ACT_USBVOL, ACT_MAXVOL, ACT_BOOTVOL, ACT_BALANCE, ACT_RGBROW, ACT_XFEED, ACT_XFADE, ACT_NPPOS)    # rows with a grey value at the right, left of the chevron (the widget pod_value<row>); they open a picker page (arg = its page index)
@@ -523,6 +521,7 @@ PAGE_ORDER = [   # every page, in the order of its number: this table alone deci
     'm1plus_tapwake',
     'm1plus_dispmode',
     'm1plus_npcentre',
+    'm1plus_sections',
 ]
 _PAGE_NUMBER = {k: i for i, k in enumerate(PAGE_ORDER)}
 assert len(_PAGE_NUMBER) == len(PAGE_ORDER), 'PAGE_ORDER lists a page key twice: ' + ', '.join(sorted({k for k in PAGE_ORDER if PAGE_ORDER.count(k) > 1}))
@@ -574,6 +573,7 @@ DISPMODE_PAGE_INDEX = page_index('m1plus_dispmode')
 KEYBOARDS_PAGE_INDEX = page_index('m1plus_keyboards')
 HOMESET_PAGE_INDEX = page_index('m1plus_homeset')
 EXTRASCFG_PAGE_INDEX = page_index('m1plus_extrascfg')
+SECTIONS_PAGE_INDEX = page_index('m1plus_sections')
 DEVELOPER_PAGE_INDEX = page_index('m1plus_developer')
 THEME_PAGE_INDEX = page_index('m1plus_tapetheme')
 ABOUT_PAGE_INDEX = page_index('m1plus_about')
@@ -816,7 +816,7 @@ ABOUT_PAGE = Page('m1plus_about', 'm1plus_about_page', 'About', layout=[
 # Settings > Developer > Cache (patch/homecover.c, docs/modules/homecover.md "Cache page"): the Covers card holds the cache folder's counts (INFO_CC_*: homecover_stat reads each, an ellipsis until counted), the build's Status and Clear Cover Cache;
 # the Track Durations card holds Measured Tracks (INFO_DUR: dur_stat, patch/durations.c) and Clear Track Durations.
 INFO_CC_ALBUMS, INFO_CC_COVERS, INFO_CC_NOART, INFO_CC_MISSING, INFO_CC_OLD, INFO_CC_SIZE, INFO_CC_STATUS = range(8, 15)   # (acts.h also names INFO_CC = INFO_CC_ALBUMS: 8 + the index homecover_stat takes)
-INFO_DUR = INFO_CC_STATUS + 78  # patch/m1plus.c INFO_DUR = INFO_SFOLD + 1 (asserted below the Settings Files kinds)
+INFO_DUR = INFO_CC_STATUS + 79  # patch/m1plus.c INFO_DUR = INFO_SFOLD + 1 (asserted below the Settings Files kinds)
 INFO_APHOTOS, INFO_ANONE = INFO_DUR + 1, INFO_DUR + 2   # patch/m1plus.c: the Artist Photos card's counts (homecover_stat 7, 8)
 INFO_LBACCT = INFO_DUR + 3   # patch/m1plus.c: the ListenBrainz page's Account row (patch/scrobpage.c lb_account_text)
 INFO_LFACCT = INFO_DUR + 4   # ... and the Last.fm page's
@@ -849,7 +849,7 @@ COVLIST = Page('m1plus_covlist', 'm1plus_covlist_page', 'Missing Covers', kind='
 # Settings > Developer > Tools > Settings Files (patch/setfiles.c, docs/modules/settings.md "Settings Files"): the payload's own files as read when the page opens. The labels are the file names (identifiers, not translated).
 # Only the setting files (ACT_SFDEL) are tappable, while present: a tap deletes the file after a confirm. The guard files and the folder stay ACT_INFO (never deleted).
 SETTING_FILES = ('albums-view', 'albums-cols', 'albums-sort', 'artists-sort', 'genres-sort', 'composers-sort', 'songs-sort-rev', 'folders-sort', 'playlists-sort', 'playlists-meta', 'playlists-view', 'recently-added-view', 'coverflow-landscape', 'coverflow-volume-keys', 'cassette-theme', 'vinyl-record', 'vinyl-base', 'nowplaying-idle', 'nowplaying-lyrics-size', 'coverflow-start', 'coverflow-slider', 'nowplaying-position', 'nowplaying-shrink', 'nowplaying-awake', 'pod-appearance',
-                 'appearance-accent', 'appearance-background', 'lockscreen-layout', 'appearance-index-rail', 'appearance-headers', 'home-recent-albums', 'home-daily-mix', 'home-menu', 'pulldown-tiles', 'keyboard-pinyin', 'keyboard-french', 'keyboard-english', 'keyboard-last', 'podcast-online-search', 'podcast-region', 'podcast-delete-played',
+                 'appearance-accent', 'appearance-background', 'lockscreen-layout', 'appearance-index-rail', 'appearance-headers', 'home-recent-albums', 'home-daily-mix', 'home-sections', 'home-menu', 'pulldown-tiles', 'keyboard-pinyin', 'keyboard-french', 'keyboard-english', 'keyboard-last', 'podcast-online-search', 'podcast-region', 'podcast-delete-played',
                  'battery-percentage', 'battery-charge-limit', 'battery-history', 'playback-shuffle', 'playback-eq', 'playback-next-album', 'scrobbling', 'scrobble-auto', 'search-history', 'radio-view', 'radio-recent', 'covers-rebuild', 'artists-rebuild', 'wifi-networks', 'podcast-directory', 'led-dynamic', 'playback-mono', 'playback-crossfeed', 'library-artist-split', 'buttons-swap', 'volume-tap', 'listening-history', 'library-genre-split', 'pulldown-labels', 'playback-crossfade', 'playback-crossfade-auto', 'double-tap-wake', 'buttons-seek', 'bluetooth-sync-volume', 'nowplaying-tip')
 GUARD_FILES = ('m1plus-start', 'm1plus-run', 'm1plus-bad', 'm1plus-off')
 # The files older builds left behind (patch/setfiles.c sf_retired, the same order; each with its .tmp sibling). Unsupported Files counts and lists them and
@@ -860,7 +860,7 @@ RETIRED_FILES = ('/mnt/data/m1plus-albums', '/mnt/data/m1plus-playlists', '/mnt/
                  '/mnt/data/m1plus-battpct', '/mnt/data/m1plus-pod-theme', '/mnt/data/m1plus-mix', '/mnt/data/m1plus-mix.art', '/mnt/data/m1plus/recently-played')
 FOLDER_LABEL = 'm1plus/'
 INFO_SF = INFO_CC_STATUS + 1   # patch/m1plus.c INFO_SF = INFO_CC + 7; row k reads setfiles_stat(k): 4 guard files, the folder, the settings
-INFO_SFOLD = INFO_SF + 76    # patch/m1plus.c: the Unsupported Files count (setfiles_old_count), above the setting rows
+INFO_SFOLD = INFO_SF + 77    # patch/m1plus.c: the Unsupported Files count (setfiles_old_count), above the setting rows
 assert len(GUARD_FILES) + 1 + len(SETTING_FILES) <= INFO_SFOLD - INFO_SF, 'the Settings Files rows reach INFO_SFOLD: raise it here'
 assert INFO_DUR == INFO_SFOLD + 1, 'INFO_DUR must follow INFO_SFOLD'
 FILES_PAGE_INDEX = page_index('m1plus_files')
@@ -886,34 +886,43 @@ DEVELOPER_PAGE = Page('m1plus_developer', 'm1plus_developer_page', 'Developer', 
     Row('Reset All Settings', ACT_RESETALL),
 ])
 
-# Settings > Home Screen: the Recent Albums and Daily Mix switches (the shelf and the card of the Home menu), . Then the two pages that arrange the menu (patch/menu.c), and last
+# Settings > Home Screen: the three pages that arrange Home (patch/menu.c): the Main Menu, the Sections below it (Daily Mix and Recent Albums) and Extras, and last
 # Regenerate Daily Mix in a card of its own, which (with its note, pod_note3)
 # is hidden while Daily Mix is off (patch/m1plus.c regen_show: the row and the note).
 HOMESET_PAGE = Page('m1plus_homeset', 'm1plus_homeset_page', 'Home Screen', layout=[
-    Row('Recent Albums', ACT_SHELF),
-    Row('Daily Mix', ACT_DAILY),
-    Note('Shown on Home below the menu'),
     Row('Main Menu', ACT_PAGE, MENUCFG_PAGE_INDEX),
     Note('Show, hide and reorder the menu'),
+    Row('Sections', ACT_PAGE, SECTIONS_PAGE_INDEX),
+    Note('Shown on Home below the menu'),
     Row('Extras', ACT_PAGE, EXTRASCFG_PAGE_INDEX),
     Note('Items the menu does not show'),
     Row('Regenerate Daily Mix', ACT_REGEN),
     Note('A new mix the next time Home opens'),
 ])
 
-# Main Menu: the customise page (patch/menu.c builds its behaviour at run time): one row per item with a
-# show / hide switch (the row's own tap too) and, on the shown ones, an up arrow that moves it one place up.
+# Settings > Home Screen > Sections (patch/menu.c menu_sections_opened): the Main Menu page's look with one caption and two rows, Daily Mix (id 0) and Recent Albums (id 1), whose marks are
+# their on/off settings (a tap toggles; off = veil, the row stays in place with its handle) and whose order, drag to swap, is the order of the two sections on Home (SECTIONS_FILE, 'r' = Recent Albums first).
+SECTIONS_TITLES = ['Below the Menu']
+SECTIONS_ROWS = ['Daily Mix', 'Recent Albums']
+SECTIONS_PAGE = Page('m1plus_sections', 'm1plus_sections_page', 'Sections', kind='sections')
+
+# Main Menu: the customise page (patch/menu.c builds its behaviour at run time), in the look of an Edit mode (docs/modules/menu.md): a row per item with the select mark at the left
+# (shown on Home or not; a tap on the row toggles it) and, on the shown rows, the reorder handle at the right (a press on it lifts the row, patch/lift.c). Two captions: the shown
+# rows under MENUCFG_TITLES[0], the hidden ones (the Extras page lists them) under MENUCFG_TITLES[1].
+MENUCFG_TITLES = ['On Home', 'In Extras']
 MENUCFG_PAGE = Page('m1plus_mainmenu', 'm1plus_mainmenu_page', 'Main Menu', kind='menucfg')
 
 # Pull-down (patch/pulldown.c, docs/modules/pulldown.md): the eight tiles of the stock pull-down (ui/dialog/dropdown_dialog.bin, view_switchs) in the stock slot order, which is the
 # id of a tile ('0'..'7'), then the three tiles of ours: Sleep ('8', the Sleep Timer), Settings ('9') and Equalizer ('a') Power Off ('b', with a confirmation) the two switches AirPlay ('c') and DLNA ('d') Wi-Fi Transfer ('e') and Screenshot ('f', both actions). The pull-down shows at most eight
-# (PULLDOWN_SLOTS); ours are hidden by default. The page is the Main Menu page's twin (a row per tile with a switch and, on the shown rows but the first, an up arrow). The row labels are
-# short texts of ours, not the tiles' stock captions: those ("Playback Setting", "Output Options"; far longer in Russian or Italian) do not fit the row's label beside the arrow.
+# (PULLDOWN_SLOTS); ours are hidden by default. The page is the Main Menu page's twin (a row per tile with a select mark and, on the shown rows, a reorder handle). The row labels are
+# short texts of ours, not the tiles' stock captions: those ("Playback Setting", "Output Options"; far longer in Russian or Italian) do not fit the row's label.
 PULLDOWN_TILES = ('Wi-Fi', 'Bluetooth', 'Button Lock', 'Gain', 'USB Mode', 'Output', 'Playback', 'System', 'Sleep Timer', 'Settings', 'Equalizer', 'Power Off', 'AirPlay', 'DLNA', 'Transfer', 'Screenshot')
 PULLDOWN_STOCK = 8       # the first eight ids are the stock tiles: the default file shows them in this order
 PULLDOWN_SLOTS = 8       # the pull-down has room for eight tiles: a file that shows more is invalid
 PULLDOWN_CHARS = '0123456789abcdef'
 PULLDOWN_FILE_MAX = 20   # patch/pulldown.c reads at most this many bytes (16 ids, the '-' and a newline are 18); longer is invalid
+# The Control Center page's two captions (the page is the Main Menu page's twin: shown tiles under the first, hidden ones under the second).
+PULLDOWN_TITLES = ['Included Controls', 'More Controls']
 PULLDOWN_PAGE = Page('m1plus_pulldown', 'm1plus_pulldown_page', 'Control Center', kind='pdcfg')
 
 
@@ -988,7 +997,7 @@ def extras_layout(shown, row_h):
 EXTRAS_PAGE = Page('m1plus_extras', 'm1plus_extras_page', 'Extras', rows=[Row(r.label, r.action, r.arg) for r in ITEMS])
 
 # Settings > Extras: which of the items the menu does not show the Extras page lists (patch/menu.c builds its behaviour at run time).
-# A switch row (the whole row toggles) per item but Settings, in id order like the Extras page's asset; the payload shows only the
+# A row (the whole row toggles; the mark at its left, dimmed when off) per item but Settings, in id order like the Extras page's asset; the payload shows only the
 # items the menu does not show, stacked in EXTRAS_ORDER. Off = left out of Extras (the saved list's part after OFF_CHAR); showing
 # an item in the menu (Main Menu) turns it on again, so an item hidden from the menu later is back on Extras.
 EXTRASCFG_PAGE = Page('m1plus_extrascfg', 'm1plus_extrascfg_page', 'Extras', kind='extrascfg')

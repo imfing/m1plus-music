@@ -151,7 +151,7 @@ CARD_GLYPHS = {'Wi-Fi': 'wifi', 'Bluetooth': 'bluetooth', 'Home Screen': 'house'
                'EQ': 'sliders-vertical', 'Playback Settings': 'headphones', 'Play Mode': 'repeat', 'Gapless': 'infinity', 'Crossfade': 'audio-lines', 'Resume': 'history', 'Folder Skip': 'folder', 'Gain': '+gain-high', 'ReplayGain': 'scale', 'Digital Filter': 'waves', 'DSD Output Mode': 'audio-lines', 'USB Volume': 'monitor-speaker', 'Digital Output': 'cable', 'Folder Album Cover': 'image', 'Max Volume': 'gauge', 'Default Volume': 'volume-1', 'Channel Balance': 'sliders-horizontal', 'Mono Audio': 'volume', 'Crossfeed': 'headphones', 'Volume Memory': 'memory-stick', 'Volume & Sound': 'volume-2', 'Output': 'monitor-speaker', 'Display': 'sun', 'Buttons & Power': 'power', 'Button Lock': 'lock-keyhole', 'Tap to Wake': 'pointer', 'Auto-Standby': 'moon', 'Auto-Shutdown': 'power', 'Screen Timeout': 'timer', 'LED Light': 'lightbulb', 'Appearance': 'palette', 'General': 'settings', 'Accent': 'palette', 'Background': '+contrast',
                'Control Center': 'layout-grid', 'Control Labels': 'a-large-small', 'Lock Screen': 'lock', 'Wallpaper': 'image', 'Enable': 'lock', 'Show Time': 'clock', 'Player Style': 'square-play', 'Custom Wallpaper': 'info',
                'Keyboards': '+keyboard', 'About': 'info', 'All System Settings': 'settings', 'Developer': 'code', 'Main Menu': 'list-checks', 'Extras': 'ellipsis',
-               'Recent Albums': 'history', 'Daily Mix': 'shuffle', 'Regenerate Daily Mix': 'refresh-cw', 'Update Library': 'refresh-cw',
+               'Sections': 'layout-panel-top', 'Regenerate Daily Mix': 'refresh-cw', 'Update Library': 'refresh-cw',
                'Landscape': 'rotate-cw-square', 'Volume Buttons': 'volume-2', 'Start At': 'list-start', 'Slider': 'move-horizontal', 'Rebuild Covers': 'image-up', 'Rebuild Artist Photos': 'mic-vocal', 'Display Mode': 'smartphone', 'Idle Display': 'timer', 'Lyrics Text Size': 'a-large-small', 'Center Info': 'info', 'Cover Shrink': 'fullscreen', 'Keep Screen On': 'sun', 'Swap Prev / Next': 'skip-forward', 'Hold to Seek': 'move-horizontal', 'Tap for Volume': 'volume-2', 'Theme': '+cassette-tape', 'Record': '+turntable', 'Base': 'palette', 'Boot to M1+ Music': 'power', 'Open Shanling Home': '@shanling', 'Equalizer': 'sliders-vertical',
                'Screenshot': 'camera', 'Clear Cover Cache': 'trash', 'Clear Track Durations': 'trash', 'Delete Unsupported Files': 'trash', 'Reset All Settings': 'rotate-ccw', 'Cache': 'hard-drive','Settings Files': 'file-cog', 'Card Script': 'memory-stick', 'Download from AutoEq': 'download', 'Podcast Discover': 'compass', 'Auto-Delete Played': 'trash', 'Podcasts': 'podcast', 'Scrobbling': 'list-music', 'ListenBrainz': '+musicbrainz:filled', 'Upload Scrobbles': 'upload', 'Last.fm': '+lastdotfm:filled', 'Auto Upload': 'clock', 'English': 'languages', 'French (AZERTY)': 'languages', 'Chinese (Pinyin)': 'languages', 'Battery Percentage': 'battery-charging', 'Battery': 'battery-full', 'Charge Limit': 'battery-medium', 'Battery History': 'history', 'Listening Stats': 'history',
                'Split Artists': 'mic-vocal', 'Split Genres': 'guitar', 'Index Rail': 'list', 'Section Headers': 'list-start', 'Continue Playing': 'skip-forward', 'Screen Rotation': 'rotate-ccw-square', 'Car Mode': 'car'}
@@ -277,6 +277,7 @@ POD_ROWS = {'Now Playing': ('pod_ic_nowplaying', 'audio-lines'), 'Cover Flow': (
             'Playlists': ('pod_ic_playlists', 'list-music'), 'Subsonic': ('pod_ic_navidrome', 'server'), 'Settings': ('pod_ic_prefs', 'sliders-horizontal'), 'Extras': ('pod_ic_extras', 'ellipsis'),
             'Shuffle Songs': ('pod_ic_songs', 'music'), 'Shuffle Albums': ('pod_ic_albums', 'disc-3'),   # the library rows' own images: one file per glyph
             'Shuffle Folders': ('pod_ic_folders', 'folder'),
+            'Daily Mix': ('pod_ic_shuffle', 'shuffle'), 'Recent Albums': ('pod_ic_recent', 'history'),   # the Sections page's rows
             # the Extras page (the stock Home tiles the menu does not repeat; glyphs as the Home grid's)
             'Favorites': ('pod_ic_fav', 'star'), 'Recently Added': ('pod_ic_recentadd', 'clock-plus'),
             'Recently Played': ('pod_ic_recent', 'history'), 'Most Played': ('pod_ic_most', 'flame'),
@@ -308,7 +309,7 @@ RADIO_ART, RADIO_ART_PX = ('pod_ic_rd_art', '+radio-set'), 96   # custom radio-s
 # (white Lucide smartphone glyph on the #777777 disc, #555555 pressed), style home_m1plus_style in home_page.bin.
 POD_HOME = ('m1plus', 'm1plus_down')
 POD_HOME_GLYPH, POD_HOME_STYLE = 'smartphone', 'home_m1plus_style'
-POD_UI = ['m1plus_menu', 'm1plus_shuffle', 'm1plus_extras', 'm1plus_mainmenu', 'm1plus_extrascfg', 'm1plus_pulldown']   # the pages whose rows get the 24 px row glyphs of POD_ROWS (the Settings pages' cards have their own, CARD_GLYPHS)
+POD_UI = ['m1plus_menu', 'm1plus_shuffle', 'm1plus_extras', 'm1plus_mainmenu', 'm1plus_extrascfg', 'm1plus_pulldown', 'm1plus_sections']   # the pages whose rows get the 24 px row glyphs of POD_ROWS (the Settings pages' cards have their own, CARD_GLYPHS)
 # The navbar toggles (tools/pod_ui.py NAV_VIEW_ICON, patch/albums.c, patch/artists.c): the glyph of the view a tap switches to, a plain
 # 24 px white glyph like the navbar's others (pressed #777777), added to the images.
 NAV_VIEW = {'pod_nav_grid': 'layout-grid', 'pod_nav_list': 'list',
@@ -323,11 +324,12 @@ NAV_VIEW = {'pod_nav_grid': 'layout-grid', 'pod_nav_list': 'list',
             'pod_nav_select': 'list-checks',   # the Songs page's Select button as the middle piece after Search / Cover Flow (the lists whose "..." card would hold Select alone)
             'pod_nav_selectl': 'list-checks',   # Select as the left cap of [Select | Now Playing] (the album page, the Folders page)
             'pod_nav_settings': 'sliders-horizontal',   # the Extras page's Settings button: the left cap of [Settings | Now Playing]
+            'pod_nav_restore': 'rotate-ccw',   # the restore-defaults button of the Main Menu, Settings > Extras and Control Center pages: the left cap of [Restore | Now Playing]
             'pod_nav_bprev': 'chevron-left', 'pod_nav_bnext': 'chevron-right'}   # the band page's Previous / Next band: the capsule [Previous | Next | Now Playing] (patch/peqband.c)
 # the glass piece each Pod page button is (docs/modules/navbar.md): the Albums and Playlists pages' capsule is Cover Flow / "..." (left cap), the grid / list
 # toggle (middle), Now Playing (right cap); the Artists page's is "..." (left cap) and Now Playing; the Cover Flow artist page's is Songs (left cap) and Now Playing
 NAV_VIEW_POS = {'pod_nav_grid': 'middle', 'pod_nav_list': 'middle', 'pod_nav_gridl': 'left', 'pod_nav_listl': 'left', 'pod_nav_coverflow': 'left',
-                'pod_nav_more': 'left', 'pod_nav_moremid': 'middle', 'pod_nav_globe': 'left', 'pod_nav_search': 'left', 'pod_nav_listplus': 'left', 'pod_nav_select': 'middle', 'pod_nav_selectl': 'left', 'pod_nav_settings': 'left',
+                'pod_nav_more': 'left', 'pod_nav_moremid': 'middle', 'pod_nav_globe': 'left', 'pod_nav_search': 'left', 'pod_nav_listplus': 'left', 'pod_nav_select': 'middle', 'pod_nav_selectl': 'left', 'pod_nav_settings': 'left', 'pod_nav_restore': 'left',
                 'pod_nav_bprev': 'left', 'pod_nav_bnext': 'middle'}
 NAV_PX = 24
 # The Playlists page's "..." card's action rows (tools/pod_ui.py build_playlists_page: the shared view-sort card's slots 6..9, in row order): a bare white glyph left of the label, as on Now
@@ -351,6 +353,8 @@ RM_DOTS_PX = 24
 BARE_PX, BARE_SW = 24, 2.0
 POD_ICON_X, POD_ICON = 16, BARE_PX
 POD_TEXT_X = 56
+_O = __import__('cdefs').defines(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'patch', 'offsets.inc'))
+EDIT_SHIFT, HANDLE_ZONE_X = _O['SG_SEL_COL'], _O['SG_HANDLE_X']   # an Edit look's rows (tools/pod_ui.py edit_rows): the column of the select mark, and where the handle's zone starts
 HAIR_X, HAIR_COLOUR = POD_TEXT_X, '#222222'
 ROW_STATES = ('normal', 'over', 'pressed', 'focused', 'disable')
 CHEVRON, CHEVRON_DOWN = (0x8A,) * 3, (0x6E,) * 3     # every list chevron (stock right_arrow, the Main Menu's arrows): grey, darker pressed
@@ -999,6 +1003,7 @@ VS_GRID_PX = 21   # the "..." card glyphs' grid: 24 units = 21 px (1.5 px stroke
 # A stock playlist's Edit mode: the reorder handle at the right of every row (patch/songs.c sg_handle_paint): three rounded bars, 20 px wide and 6 px apart (ink 14 px tall), white on
 # transparent in a 20 px square; the payload makes it a bitmap whose alpha is the coverage and whose colour is SG_HANDLE_RGB (#8E8E93), as the rows' "..." (rm_dots).
 SG_HANDLE = ('sg_handle', 20)
+SG_CFGHANDLE = 'sg_cfghandle'   # the same handle in #8E8E93 (SG_HANDLE_RGB), a picture in the Main Menu page's rows (tools/pod_ui.py edit_rows); the payload's own is a tinted bitmap
 # An empty stock playlist's Add Songs row (patch/songs.c sg_paint_add): the payload fills a LIST_ART px tile (SG_ADD_TILE_RGB, LIST_R corners) and paints two masks of that size over it, white on
 # transparent: the notes (Lucide music, tinted SG_HANDLE_RGB grey) with a hole round the badge, and the badge (a white disc, its plus cut out so the tile shows through), top right of the notes.
 SG_ADD = ('sg_addnote', 'sg_addbadge')
@@ -1007,7 +1012,7 @@ SG_CBADGE = ('sg_cbadge', 28, (0x2C, 0x2C, 0x2E))
 # A favourite song's star (patch/favset.c, docs/modules/favset.md): Lucide star filled solid, white on transparent, the ink fitted to a SG_STAR px square (1.25 px stroke); the payload makes it a bitmap whose alpha is the coverage and whose
 # colour is FS_STAR_RGB (#8E8E93), as the handle: always grey, so the name has no accent prefix (tools/palette.py ACCENT_GLYPH).
 SG_STAR = ('sg_star', 10, 1.25)
-ALBUM += sorted(SONGS_IMAGES) + [SG_HANDLE[0]] + list(SG_ADD) + [SG_CBADGE[0], SG_STAR[0]]
+ALBUM += sorted(SONGS_IMAGES) + [SG_HANDLE[0], SG_CFGHANDLE] + list(SG_ADD) + [SG_CBADGE[0], SG_STAR[0]]
 
 # The keyboard page's glyphs (patch/keyboard.c, docs/modules/keyboard.md): shift (outline, white) and shift on (filled, dark on the light key), delete, the field's magnifier (grey) and its clear
 # disc (a dark x on a grey disc), exact canvases; the custom SVGs are Lucide's arrow-big-up and delete. White and grey only.
@@ -1055,6 +1060,7 @@ def songs_images():
         c.alpha_composite(gi, ((canvas - gi.width) // 2, (canvas - gi.height) // 2)); f[n] = c
     q = f['wt_qr']; f['wt_qr'] = Image.new('RGBA', (q.width, q.height + 2 * WT_QR_DROP), (0, 0, 0, 0)); f['wt_qr'].alpha_composite(q)   # clear rows under the glyph: the pill's label drops by its margins, the glyph stays
     f[SG_HANDLE[0]] = handle_image()
+    g = Image.new('RGBA', (SG_HANDLE[1],) * 2, (0x8E, 0x8E, 0x93, 0)); g.putalpha(handle_image().getchannel('A')); f[SG_CFGHANDLE] = g
     f[SG_STAR[0]] = glyph_fit('star:filled', SG_STAR[1], SG_STAR[1], WHITE, 0, SG_STAR[2])
     f[SG_CBADGE[0]] = on_disc(glyph_fit('pencil', 14, 14, WHITE, 0, 1.5), SG_CBADGE[1], SG_CBADGE[2])
     f.update(zip(SG_ADD, add_tile_images()))
@@ -2114,13 +2120,15 @@ def apply_pod_rows(out, rows):
             assert not any(c.name == 'pod_icon' for c in row.children), 'already has icons'
             text = pod_i18n.shown_english(lab); text = ROW_ALIAS.get((page_key, text), text); assert text in rows, f'no icon for the row {text!r}'
             img = rows[text][0]; used[img] = 1
-            right = min([c.x - 7 if c.get('image') == 'right_arrow' else c.x for c in row.children if c.type in ('image', 'button') or c.name.startswith('pod_value')] or [row.w - 12])   # the chevron, switch, up arrow or value
-            lab.x, lab.w = POD_TEXT_X, right - POD_TEXT_X
-            ic = Widget('image', POD_ICON_X, (row.h - POD_ICON) // 2, POD_ICON, POD_ICON,
+            shift = EDIT_SHIFT if any(c.name.startswith('pod_mark') for c in row.children) else 0   # an Edit look (tools/pod_ui.py edit_rows): the glyph and the text SG_SEL_COL right of the mark
+            right = min([c.x - 7 if c.get('image') == 'right_arrow' else c.x for c in row.children if (c.type in ('image', 'button') or c.name.startswith('pod_value')) and not c.name.startswith(('pod_mark', 'pod_handle'))] or [row.w - 12])   # the chevron, switch, up arrow or value
+            if any(c.name.startswith('pod_handle') for c in row.children): right = HANDLE_ZONE_X   # the text ends where the handle's zone starts
+            lab.x, lab.w = POD_TEXT_X + shift, right - POD_TEXT_X - shift
+            ic = Widget('image', POD_ICON_X + shift, (row.h - POD_ICON) // 2, POD_ICON, POD_ICON,
                         [('name', 'pod_icon'), ('image', img), ('draw_type', 'icon'), ('sensitive', 'false')])
             row.children.insert(0, ic)
             for st in ROW_STATES: row.set(f'style:{st}:border_width', '0')
-            hair = Widget('view', HAIR_X, row.h - 1, min(row.w, 310) - HAIR_X, 1, [('name', 'pod_hair'), ('sensitive', 'false')])
+            hair = Widget('view', HAIR_X + shift, row.h - 1, min(row.w, 310) - HAIR_X - shift, 1, [('name', 'pod_hair'), ('sensitive', 'false')])
             for st in ROW_STATES: hair.set(f'style:{st}:bg_color', HAIR_COLOUR)
             row.children.append(hair)
     for k in POD_UI:

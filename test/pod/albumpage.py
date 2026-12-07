@@ -760,7 +760,7 @@ def select_tests(ctx):
     marks = [b for b in blits if b[2][2] == O['SG_MARK']]
     num = [(t, r) for (t, r), s in texts if s == 'label_row_num']
     ttl = [(t, r) for (t, r), s in texts if s == 'label_row_title']
-    expect(len(marks) == 6 and all(b[2][0] == 9 for b in marks) and [b[2][1] for b in marks] == [row_y(i) + MK - OFF for i in range(6)]
+    expect(len(marks) == 6 and all(b[2][0] == O['SG_MARK_X'] for b in marks) and [b[2][1] for b in marks] == [row_y(i) + MK - OFF for i in range(6)]
            and num[0][1][0] == 12 + O['SG_SEL_COL'] and ttl[0][1][0] == 40 + O['SG_SEL_COL'] and ttl[0][1][2] == 258 - O['SG_SEL_COL'],
            f'a 26 px mark on each row, the number and the title 30 px right (the title 30 px narrower): {len(marks)} marks')
     off_mark = marks[0][0]

@@ -43,6 +43,7 @@
 #include "peqlib.h"
 #include "podcasts.h"
 #include "favset.h"
+#include "lift.h"
 
 #define PD_N 16 /* every tile: the eight stock ones, then ours (ids '8', '9', 'a' ... 'f') */
 #define PD_STOCK 8 /* ids 0-7 are the stock tiles: the default shows them in this order */
@@ -1549,14 +1550,9 @@ int pd_usb_take(void) {
 
 /* ---- the Control Center page */
 
-static struct { /* the page while it is open */
-    void *row[PD_N], *sw[PD_N], *up[PD_N], *win, *sv;
-    unsigned char order[PD_N]; /* every tile: the shown ones in order, then the hidden ones in stock order */
-    unsigned n; /* how many are shown */
-    unsigned down,
-        pressed; /* tile id + 1 of the row a touch went down on / of the arrow showing its pressed look (0: none) */
-    int zone; /* that touch went down inside the row's arrow rectangle */
-} pg __attribute__((section(".scratch")));
+static m1_wl_t pg __attribute__((section(
+    ".scratch"))); /* the page while it is open: order = every tile, the shown ones in order, then the hidden ones in stock order; n = how many are shown */
+_Static_assert(PD_N <= M1_WL_MAX, "the Control Center page holds at most M1_WL_MAX rows");
 
 static int pg_shown(unsigned id) {
     unsigned i;
@@ -1586,65 +1582,17 @@ static int pg_save(void) {
     return home_write_atomic(PULLDOWN_FILE, buf);
 }
 
-/* Arrange the rows from pg.order: y, switch image, arrow; then keep the row of tile `focus` (255: none) inside the scroll view's window and repaint (as patch/menu.c cm_layout). */
-static void pg_layout(unsigned focus) {
-    unsigned pos;
-    for (pos = 0; pos < PD_N; pos++) {
-        unsigned id = pg.order[pos];
-        int on = pos < pg.n;
-        widget_move(pg.row[id], 0, (int)pos * POD_ROW_H);
-        image_base_set_image(pg.sw[id], on ? "sset_on" : "sset_off");
-        widget_set_visible(pg.up[id], on && pos > 0, 0); /* a picture only: never a touch target */
-        widget_set_sensitive(pg.up[id], 0);
-    }
-    for (pos = 0; pos < PD_N; pos++)
-        widget_restack(pg.row[pg.order[pos]], pos); /* the children in page order: a relayout keeps it */
-    if (pg.sv && focus < PD_N) {
-        int vh = widget_get_prop_int(pg.sv, "h", 0), off = widget_get_prop_int(pg.sv, "yoffset", 0), top = 0,
-            max = (int)PD_N * POD_ROW_H - vh;
-        for (pos = 0; pos < PD_N; pos++)
-            if (pg.order[pos] == focus) top = (int)pos * POD_ROW_H;
-        if (vh > 0) {
-            if (top < off) off = top;
-            if (top + POD_ROW_H > off + vh) off = top + POD_ROW_H - vh;
-            if (off > max) off = max;
-            if (off < 0) off = 0;
-            widget_set_prop_int(pg.sv, "yoffset", off);
-        }
-    }
-    if (pg.win) widget_invalidate_force(pg.win, (void *)0);
-}
-
-/* Keep the change if it saved, else put the list back (and leave the page as it is). */
-static void pg_commit(const unsigned char *old, unsigned old_n, unsigned id) {
+/* Keep the change if it saved (1), else put the list back (and leave the page as it is). */
+static int pg_commit(const unsigned char *old, unsigned old_n, unsigned id) {
     unsigned i;
     if (pg_save() != 0) {
         for (i = 0; i < old_n; i++) pg.order[i] = old[i];
         pg.n = old_n;
         pg_rebuild();
-        return;
+        return 0;
     }
-    pg_layout(id);
-}
-
-static int pg_has_arrow(unsigned id) { return pg.n > 1 && pg.order[0] != id && pg_shown(id); }
-
-static int
-pg_in_zone(unsigned id,
-           void *e) { /* the pointer event is in the arrow's x range of the row (screen coordinates: widget_to_local) */
-    int pt[2], x, w;
-    if (!e || !pg_has_arrow(id)) return 0;
-    pt[0] = *(int *)((char *)e + PE_X);
-    pt[1] = *(int *)((char *)e + PE_Y);
-    widget_to_local(pg.row[id], pt);
-    x = widget_get_prop_int(pg.up[id], "x", 0);
-    w = widget_get_prop_int(pg.up[id], "w", 0);
-    return pt[0] >= x && pt[0] < x + w;
-}
-
-static void pg_release(void) { /* the arrow that shows its pressed look goes back to normal */
-    if (pg.pressed) widget_set_state(pg.up[pg.pressed - 1], "normal");
-    pg.pressed = 0;
+    m1_wl_layout(&pg, id);
+    return 1;
 }
 
 static void pg_toggle(unsigned id) {
@@ -1665,85 +1613,41 @@ static void pg_toggle(unsigned id) {
     pg_commit(old, old_n, id);
 }
 
-static void pg_up(unsigned id) {
-    unsigned i, k, old_n = pg.n;
+/* The shown tile at position from goes to position to (the others close up); saved at once. 1 when it saved. */
+static int pg_reorder(int from, int to) {
+    unsigned char old[PD_N], id = pg.order[from];
+    unsigned old_n = pg.n;
+    int i;
+    for (i = 0; i < (int)pg.n; i++) old[i] = pg.order[i];
+    for (i = 0; i < (int)old_n; i++) pg.order[m1_moved(i, from, to)] = old[i];
+    return pg_commit(old, old_n, id);
+}
+
+/* The navbar's restore button, after the confirm: the default tiles in the default order (pd_load with no file). Saved like any change (a failed save puts the list back); the page
+ * lays out again and scrolls to the top. */
+static int pg_restore(void *ctx, void *e) {
+    unsigned i, old_n = pg.n;
     unsigned char old[PD_N];
-    for (i = 0; i < pg.n; i++) old[i] = pg.order[i];
-    for (k = 1; k < pg.n; k++) {
-        if (pg.order[k] != id) continue;
-        pg.order[k] = pg.order[k - 1];
-        pg.order[k - 1] = (unsigned char)id;
-        pg_commit(old, old_n, id);
-        break;
-    }
-}
-
-/* The row's pointer DOWN, UP and ABORT: remember where this touch began and show the arrow pressed while it is down inside its rectangle. */
-static int pg_on_touch(void *ctx, void *e) {
-    unsigned id = (unsigned)(long)ctx;
-    int type = e ? *(int *)e : 0;
-    if (type == EVT_POINTER_DOWN) {
-        pg_release();
-        pg.down = id + 1;
-        pg.zone = pg_in_zone(id, e);
-        if (pg.zone) {
-            widget_set_state(pg.up[id], "pressed");
-            pg.pressed = id + 1;
-        }
-    } else {
-        pg_release();
-    }
-    return RET_OK;
-}
-
-static int pg_on_row(void *ctx, void *e) {
-    unsigned id = (unsigned)(long)ctx;
-    int zone = pg.down == id + 1 ? pg.zone : pg_in_zone(id, e);
-    pg_release();
-    pg.down = 0;
-    if (zone && pg_has_arrow(id))
-        pg_up(id);
-    else
-        pg_toggle(id);
-    return RET_OK;
-}
-
-static int pg_on_destroy(void *ctx, void *e) {
     (void)ctx;
     (void)e;
-    memset(&pg, 0, sizeof pg);
+    if (!pg.win || !pod_confirm(TR("Restore the default controls?"))) return RET_OK;
+    for (i = 0; i < PD_N; i++) old[i] = pg.order[i];
+    for (i = 0; i < PD_N; i++) pg.order[i] = (unsigned char)i;
+    pg.n = PD_STOCK;
+    if (pg_commit(old, old_n, 255)) widget_set_prop_int(pg.sv, "yoffset", 0);
     return RET_OK;
 }
 
-static void *pg_find(void *win, const char *base, unsigned i) {
-    char name[24];
-    snprintf(name, sizeof name, "%s%u", base, i);
-    return widget_lookup(win, name, 1);
-}
-
-/* The Control Center page is up (patch/m1plus.c open_page): lay it out from the saved file and bind its rows. */
+/* The Control Center page is up (patch/m1plus.c open_page): lay it out from the saved file and bind its rows (the layout and the lift are patch/lift.c m1_wl_*). */
 void pulldown_page_opened(void *win) {
-    unsigned i;
-    for (i = 0; i < PD_N; i++) {
-        pg.row[i] = pg_find(win, "pod_row", i);
-        pg.sw[i] = pg_find(win, "pod_switch", i);
-        pg.up[i] = pg_find(win, "pod_up", i);
-        if (!pg.row[i] || !pg.sw[i] || !pg.up[i]) { /* not our asset: leave it as it is */
-            memset(&pg, 0, sizeof pg);
-            return;
-        }
-    }
-    pg.win = win;
-    pg.sv = widget_lookup(win, "pod_scrollview", 1);
-    if (pg.sv) menu_plain_paint(pg.sv);
+    if (!m1_wl_open(&pg, win, PD_N)) return;
+    menu_plain_paint(pg.sv);
+    pg.reorder = pg_reorder;
+    pg.toggle = pg_toggle;
     pg.n = pd_load(pg.order);
     pg_rebuild();
-    pg_layout(255);
-    for (i = 0; i < PD_N; i++) {
-        widget_on(pg.row[i], EVT_CLICK, pg_on_row, (void *)(long)i);
-        widget_on(pg.row[i], EVT_POINTER_DOWN, pg_on_touch, (void *)(long)i);
-        widget_on(pg.row[i], EVT_POINTER_UP, pg_on_touch, (void *)(long)i);
-        widget_on(pg.row[i], EVT_POINTER_ABORT, pg_on_touch, (void *)(long)i);
-    }
-    widget_on(win, EVT_DESTROY, pg_on_destroy, (void *)0);
+    m1_wl_layout(&pg, 255);
+    m1_wl_bind(&pg);
+    m1_bind(win, "btn_restore", pg_restore,
+            (void *)0); /* the navbar's restore button (a missing one: nothing happens) */
 }

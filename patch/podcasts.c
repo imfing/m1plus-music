@@ -1842,9 +1842,7 @@ static void pg_paint_dls(void *canvas) {
         grid_tile_t *t = pg_tile(r);
         int y = pg_dy(r) - off;
         if (!pg.select && pg.press == pg.ord[r] + 1) az_fill(canvas, 0, y, y + PC_ROW_H - 1, PG_W, LIST_PRESS);
-        if (pg.select)
-            m1_sel_paint(&pg.msel, canvas, r, y, PC_ROW_H, PG_W, LIST_ART_X + (SG_SEL_COL - 6 - SG_MARK) / 2,
-                         GRID_VIEW_H);
+        if (pg.select) m1_sel_paint(&pg.msel, canvas, r, y, PC_ROW_H, PG_W, SG_MARK_X, GRID_VIEW_H);
         grid_blit(canvas, &pg.g, t, LIST_ART_X + shift, y + LIST_ART_Y, GRID_VIEW_H);
         az_fill(canvas, 0, y + PC_ROW_H - 1, y + PC_ROW_H, PG_W, LIST_HAIR);
     }

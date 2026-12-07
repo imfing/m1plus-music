@@ -254,10 +254,10 @@ def hook_tests(ctx):
 def page_tests(ctx):
     expect, P = ctx.expect, pod_pages
     n, S = NT, N   # fourteen tiles, eight slots
-    DEF_ON, DEF_UP = [True] * S + [False] * (n - S), [False] + [True] * (S - 1) + [False] * (n - S)
+    DEF_ON = [True] * S + [False] * (n - S)   # the marks and the handles of the default page; the veils are the opposite
+    HDR_H = P.HDR_H
     ROW_H = pod_ui.ROW_H
     items = list(P.PULLDOWN_TILES)
-    ZX, ZW = 191, 50
     rows_s = PSYMS[f'pod_rows_{P.APPEARANCE_PAGE_INDEX}']
     s_i = next(i for i, r in enumerate(P.APPEARANCE_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.PULLDOWN_PAGE_INDEX)
     sysrows = [r.label for r in P.SETTINGS_PAGE.rows]
@@ -266,16 +266,14 @@ def page_tests(ctx):
            and P.PAGES[P.APPEARANCE_PAGE_INDEX] is P.APPEARANCE_PAGE and P.APPEARANCE_PAGE.title == 'Appearance' and [r.label for r in P.APPEARANCE_PAGE.rows] == ['Background', 'Accent', 'Control Center', 'Control Labels']
            and P.PAGES[P.PULLDOWN_PAGE_INDEX] is P.PULLDOWN_PAGE and P.PULLDOWN_PAGE.title == 'Control Center' and P.PULLDOWN_PAGE.rows == [] and P.PULLDOWN_PAGE.kind == 'pdcfg',
            'Settings has an Appearance link row after Display; its page has Background and Accent, then Control Center and Control Labels in the second card (Lock Screen is on Display)')
-    arrow = lambda m, i: m.click(f'pod_row{i}', x=ZX + ZW // 2)
 
     def open_page(data=None):
         m = Machine()
-        names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview'] + [f'pod_{k}{i}' for k in ('row', 'switch', 'up') for i in range(n)]
+        names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview', 'pod_hdr0', 'pod_hdr1'] + [f'pod_{k}{i}' for k in ('row', 'mark', 'handle', 'dim') for i in range(n)]
         m.widgets = {x: 0x30000000 + 0x100 * i for i, x in enumerate(names)}
         m.widgets['pod_scrollview'] = m.alloc(0x180)
-        for i in range(n):
-            m.widgets[f'pod_row{i}'] = m.alloc(0x180); m.u.mem_write(m.widgets[f'pod_row{i}'], bytes(0x180))
-            m.props[(m.widgets[f'pod_up{i}'], 'x')], m.props[(m.widgets[f'pod_up{i}'], 'w')] = ZX, ZW
+        for nm in ['pod_hdr0', 'pod_hdr1'] + [f'pod_row{i}' for i in range(n)]:   # real memory: a zeroed widget_t, widget_to_local is the identity
+            m.widgets[nm] = m.alloc(0x180); m.u.mem_write(m.widgets[nm], bytes(0x180))
         m.props[(m.widgets['pod_scrollview'], 'h')] = 398
         if data is not None: m.fs[FILE] = data
         m.call(PSYMS['on_row'], a0=rows_s + 12 * s_i, count=3000000)
@@ -283,10 +281,11 @@ def page_tests(ctx):
         return m
 
     def state(m):
+        """(labels top to bottom, mark flags, handle flags, veil flags) as the page was left."""
         pos = sorted((m.props.get((m.widgets[f'pod_row{i}'], 'y'), i * ROW_H), i) for i in range(n))
-        sw = lambda i: [c[2] for c in m.log if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_switch{i}']]
-        up = lambda i: bool(m.props.get((m.widgets[f'pod_up{i}'], 'visible'), 1))
-        return ([items[i] for _, i in pos], [sw(i)[-1] == 'sset_on' if sw(i) else None for _, i in pos], [up(i) for _, i in pos])
+        mk = lambda i: [c[2] for c in m.log if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_mark{i}']]
+        vis = lambda k, i: bool(m.props.get((m.widgets[f'pod_{k}{i}'], 'visible'), 0))
+        return ([items[i] for _, i in pos], [mk(i)[-1] == 'selected' if mk(i) else None for _, i in pos], [vis('handle', i) for _, i in pos], [vis('dim', i) for _, i in pos])
 
     def run(m, fn):
         log = getattr(m, 'log', [])
@@ -295,39 +294,45 @@ def page_tests(ctx):
 
     m = open_page()
     expect(('window_open', P.PULLDOWN_PAGE.key) in m.calls, 'the Control Center row opens m1plus_pulldown')
-    labels, on, up = state(m)
-    expect(labels == items and on == DEF_ON and up == DEF_UP, f'default: the eight stock tiles in stock order on, ours after them off, an arrow on each shown row but the first ({labels}, {on}, {up})')
-    expect(all(('widget_on', m.widgets['pod_row3'], O[e]) in [c[:3] for c in m.calls] for e in ('EVT_CLICK', 'EVT_POINTER_DOWN', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT'))
-           and not any(c[0] == 'widget_on' and c[1] == m.widgets['pod_up3'] for c in m.calls) and m.names().count('widget_on') == 2 + 4 * n + 1,
-           'each row is bound (click, pointer down, up, abort), no arrow is (and the window destroy)')
-    expect([c[2] for c in m.calls if c[0] == 'widget_restack'] == list(range(n)), 'the children are restacked in page order')
+    labels, on, hd, dim = state(m)
+    expect(labels == items and on == DEF_ON and hd == DEF_ON and dim == [not x for x in DEF_ON], f'default: the eight stock tiles in stock order on (mark, handle), ours after them off (veil, no handle) ({labels}, {on})')
+    y = {items[i]: m.props.get((m.widgets[f'pod_row{i}'], 'y')) for i in range(n)}
+    expect([y[l] for l in items[:S]] == [HDR_H + k * ROW_H for k in range(S)] and y[items[S]] == HDR_H + S * ROW_H + HDR_H and m.props[(m.widgets['pod_hdr0'], 'y')] == 0 and m.props[(m.widgets['pod_hdr1'], 'y')] == HDR_H + S * ROW_H,
+           'Included Controls at y 0, the shown rows under it, More Controls after them, the hidden rows under that')
+    expect(all(m.props[(m.widgets[f'pod_hdr{k}'], 'visible')] == 1 and m.props[(m.widgets[f'pod_hdr{k}'], 'sensitive')] == 0 for k in (0, 1))
+           and all(m.props[(m.widgets[f'pod_{k}{i}'], 'sensitive')] == 0 for k in ('handle', 'dim') for i in range(n)),
+           'both captions shown and never touch targets; the handles and the veils are pictures (insensitive)')
+    expect(all(('widget_on', m.widgets['pod_row3'], O[e]) in [c[:3] for c in m.calls] for e in ('EVT_CLICK', 'EVT_POINTER_DOWN'))
+           and all(('widget_on', m.widgets['pod_scrollview'], O[e]) in [c[:3] for c in m.calls] for e in ('EVT_POINTER_MOVE', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT'))
+           and m.names().count('widget_on') == 2 + 2 * n + 3 + 1, 'each row is bound (click, pointer down); the list takes the lift\'s moves, release and abort (test/pod/menutap.py); the window destroy')
+    expect([c[2] for c in m.calls if c[0] == 'widget_restack'] == list(range(n + 2)), 'the children are restacked in page order (the captions in their places)')
     m = open_page(b'6502-1347\n')
-    labels, on, up = state(m)
-    expect(labels == [items[i] for i in (6, 5, 0, 2, 1, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15)] and on == [True] * 4 + [False] * 12 and up == [False, True, True, True] + [False] * 12,
+    labels, on, hd, dim = state(m)
+    expect(labels == [items[i] for i in (6, 5, 0, 2, 1, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15)] and on == [True] * 4 + [False] * 12 and hd == on,
            f'a saved file is laid out as saved: the shown tiles first, the hidden after them ({labels}, {on})')
     for bad in (b'xx', b'0120\n', b'012345678\n', b''):
         m = open_page(bad)
         expect(state(m)[0] == items and state(m)[1] == DEF_ON, f'an invalid file ({bad!r}): the default')
     m = open_page(b'8a\n')
-    expect(state(m)[0][:2] == [items[8], items[10]] and state(m)[1][:3] == [True, True, False] and state(m)[2][:3] == [False, True, False], 'a file with ours: Sleep Timer and Equalizer shown first, an arrow on the second')
+    expect(state(m)[0][:2] == [items[8], items[10]] and state(m)[1][:3] == [True, True, False] and state(m)[2][:3] == [True, True, False], 'a file with ours: Sleep Timer and Equalizer shown first, a handle on both')
     m = open_page(b'\n')
-    expect(state(m)[1] == [False] * n and not any(state(m)[2]) and state(m)[0] == items, 'a bare newline: every tile off, no arrow')
+    expect(state(m)[1] == [False] * n and not any(state(m)[2]) and all(state(m)[3]) and state(m)[0] == items and m.props[(m.widgets['pod_hdr1'], 'y')] == HDR_H, 'a bare newline: every tile off, no handle, both captions stay')
 
     # a row's tap shows or hides; saved atomically; shown joins the end
     m = open_page()
     run(m, lambda: m.click('pod_row1'))
     expect(m.fs.get(FILE) == b'0234567-189abcdef\n' and ('rename', TMP, FILE) in m.calls and TMP not in m.fs, f'hide Bluetooth: saved atomically ({m.fs.get(FILE)!r})')
-    labels, on, up = state(m)
-    expect(labels == [items[i] for i in (0, 2, 3, 4, 5, 6, 7, 1, 8, 9, 10, 11, 12, 13, 14, 15)] and on == [True] * 7 + [False] * 9 and up == [False] + [True] * 6 + [False] * 9, f'it moves to the hidden group, its switch off ({labels}, {on})')
+    labels, on, hd, dim = state(m)
+    expect(labels == [items[i] for i in (0, 2, 3, 4, 5, 6, 7, 1, 8, 9, 10, 11, 12, 13, 14, 15)] and on == [True] * 7 + [False] * 9 and hd == on and dim == [not x for x in on], f'it moves to the hidden group: mark off, veil, no handle ({labels}, {on})')
     run(m, lambda: m.click('pod_row1'))
     expect(m.fs.get(FILE) == b'02345671-89abcdef\n' and state(m)[0][7] == 'Bluetooth' and state(m)[1][7] is True, 'and shown again it joins the end')
     for i in range(n): run(m, lambda i=i: m.click(f'pod_row{i}') if P.PULLDOWN_CHARS[i].encode() in m.fs[FILE].split(b'-')[0] else None)
-    expect(m.fs.get(FILE) == b'-0123456789abcdef\n' and state(m)[1] == [False] * n and not any(state(m)[2]), 'every tile can be hidden: "-0123456789abcdef", no arrow shows')
+    expect(m.fs.get(FILE) == b'-0123456789abcdef\n' and state(m)[1] == [False] * n and not any(state(m)[2]), 'every tile can be hidden: "-0123456789abcdef", no handle shows')
     for i in (7, 3, 0): run(m, lambda i=i: m.click(f'pod_row{i}'))
     expect(m.fs.get(FILE) == b'730-1245689abcdef\n' and state(m)[0][:3] == [items[7], items[3], items[0]], f'shown again in the order tapped ({m.fs.get(FILE)!r})')
     m = open_page(); m.fail.add(('write', TMP))
     run(m, lambda: m.click('pod_row1'))
-    expect(FILE not in m.fs and state(m)[0] == items and state(m)[1] == DEF_ON and TMP not in m.fs, 'a failed save is undone: the file, the order and the switches are as they were')
+    expect(FILE not in m.fs and state(m)[0] == items and state(m)[1] == DEF_ON and TMP not in m.fs, 'a failed save is undone: the file, the order and the marks are as they were')
     m = open_page(); m.fail.add(('rename', FILE))
     run(m, lambda: m.click('pod_row1'))
     expect(FILE not in m.fs and state(m)[0] == items and state(m)[1] == DEF_ON, 'a failed rename is undone too')
@@ -339,7 +344,7 @@ def page_tests(ctx):
     for i in (8, 9): run(m, lambda i=i: m.click(f'pod_row{i}'))
     toasts = [c[1] for c in m.log if c[0] == 'toast']
     expect(toasts == ['Up to 8 controls'] * 2 and m.fs.get(FILE) == b'0123456a-789bcdef\n' and state(m)[1] == [True] * 8 + [False] * 8,
-           f'turning on a ninth tile (Sleep Timer, then Settings) is refused with the toast "Up to 8 controls": the file, the order and the switches stay ({toasts})')
+           f'turning on a ninth tile (Sleep Timer, then Settings) is refused with the toast "Up to 8 controls": the file, the order and the marks stay ({toasts})')
     nine = P.format_pulldown([8, 9, 10, 0, 1, 2, 3, 4]).encode()
     m = open_page(nine)
     run(m, lambda: m.click('pod_row5'))
@@ -354,38 +359,22 @@ def page_tests(ctx):
     run(m, lambda: m.click('pod_row9'))
     expect(m.fs.get(FILE) == nine, 'a failed save of a tile of ours is undone like any other')
 
-    # the arrow: one place up among the shown; saved at once; the first has none and its zone toggles
-    m = open_page()
-    run(m, lambda: arrow(m, 3))
-    expect(m.fs.get(FILE) == b'01324567-89abcdef\n' and state(m)[0][:4] == [items[i] for i in (0, 1, 3, 2)], f'Gain up: swaps with Buttons lock ({m.fs.get(FILE)!r})')
-    run(m, lambda: arrow(m, 3)); run(m, lambda: arrow(m, 3))
-    expect(m.fs.get(FILE) == b'30124567-89abcdef\n' and state(m)[2][:2] == [False, True], 'up to the top: the arrow goes away and the next row gets one')
-    run(m, lambda: arrow(m, 3))
-    expect(m.fs.get(FILE) == b'0124567-389abcdef\n', 'the top row has no arrow: a tap on that spot is a toggle')
-    m = open_page(b'2-01\n')
-    run(m, lambda: arrow(m, 5))
-    expect(m.fs.get(FILE) == b'25-01346789abcdef\n', f'a hidden row has no arrow: a tap on that spot shows it at the end ({m.fs.get(FILE)!r})')
-    m = open_page(); m.fail.add(('write', TMP))
-    run(m, lambda: arrow(m, 5))
-    expect(FILE not in m.fs and state(m)[0] == items and state(m)[2] == DEF_UP, 'a failed save of a move is undone')
-    m = open_page(); m.fail.add(('write', TMP)); arrow(m, 3)
+    # a failed save: the page is not touched
+    m = open_page(); m.fail.add(('write', TMP)); m.click('pod_row3')
     expect(m.names().count('widget_move') == 0 and 'image_base_set_image' not in m.names() and 'widget_invalidate_force' not in m.names(), 'a failed save: the page is not touched')
-    m = open_page()
-    expect(all((m.widgets[f'pod_up{i}'], 0) in [c[1:3] for c in m.calls if c[0] == 'widget_set_visible'] for i in (0,)) and
-           all(m.props[(m.widgets[f'pod_up{i}'], 'sensitive')] == 0 for i in range(n)), 'the first arrow is hidden and every arrow insensitive (a picture; the row decides)')
 
     # what the page saved is what the hook shows
     m = open_page()
-    run(m, lambda: m.click('pod_row2')); run(m, lambda: arrow(m, 6)); run(m, lambda: arrow(m, 6)); saved = m.fs[FILE]
+    run(m, lambda: m.click('pod_row2')); run(m, lambda: m.click('pod_row8')); run(m, lambda: m.click('pod_row6')); saved = m.fs[FILE]
     pm = PD(fs=saved); pm.open()
-    expect(saved == b'0136457-289abcdef\n' and check_layout(pm, [0, 1, 3, 6, 4, 5, 7]) is None, f'the pull-down after the page ({saved!r}): the saved tiles in the saved order, Buttons lock hidden')
+    expect(P.parse_pulldown(saved) == [0, 1, 3, 4, 5, 7, 8] and check_layout(pm, [0, 1, 3, 4, 5, 7, 8]) is None, f'the pull-down after the page ({saved!r}): the saved tiles in the saved order, Buttons lock hidden')
     again = open_page(saved)
     expect(state(again)[0][:7] == [items[i] for i in P.parse_pulldown(saved)], 'and the page opens with it again')
 
     # a page that is not ours is left as it is
-    for gone in ('pod_scrollview', 'pod_row3', 'pod_up10', 'pod_switch0'):
+    for gone in ('pod_scrollview', 'pod_row3', 'pod_handle10', 'pod_mark0', 'pod_dim5', 'pod_hdr1'):
         m = Machine()
-        names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview'] + [f'pod_{k}{i}' for k in ('row', 'switch', 'up') for i in range(n)]
+        names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview', 'pod_hdr0', 'pod_hdr1'] + [f'pod_{k}{i}' for k in ('row', 'mark', 'handle', 'dim') for i in range(n)]
         m.widgets = {x: 0x30000000 + 0x100 * i for i, x in enumerate(names) if x != gone}
         m.call(PSYMS['on_row'], a0=rows_s + 12 * s_i, count=3000000)
         expect(('window_open', P.PULLDOWN_PAGE.key) in m.calls and (gone == 'pod_scrollview' or not any(c[0] in ('widget_move', 'widget_set_visible', 'image_base_set_image') for c in m.calls)),
@@ -397,12 +386,17 @@ def page_tests(ctx):
     rows = [w for w in tree.walk() if w.type == 'list_item']
     expect([r.name for r in rows] == [f'pod_row{i}' for i in range(n)] and [pod_i18n.shown_english(next(c for c in r.children if c.type == 'hscroll_label')) for r in rows] == items,
            'fourteen rows pod_row0..13: the tiles in id order (the stock ones in stock order, then ours), captioned with their short texts')
+    HX, CX = O['SG_HANDLE_X'], O['SG_HANDLE_CX']
     for i, r in enumerate(rows):
-        swi, upb = r.find(f'pod_switch{i}'), r.find(f'pod_up{i}')
+        mk, hd, dim = r.find(f'pod_mark{i}'), r.find(f'pod_handle{i}'), r.find(f'pod_dim{i}')
         lab = next(c for c in r.children if c.type == 'hscroll_label')
-        expect(swi.get('image') == ('sset_on' if i < S else 'sset_off') and (swi.w, swi.h) == (57, 28) and swi.get('sensitive') == 'false' and swi.x + swi.w == r.w - 12
-               and upb.type == 'button' and upb.get('sensitive') == 'false' and (upb.x, upb.w, upb.h) == (ZX, ZW, ROW_H) and upb.x + upb.w == swi.x and lab.x + lab.w <= upb.x,
-               f'row {i}: the switch (on for the stock tiles, off for ours), insensitive, 12 px from the right; the arrow zone left of it; the label clear of both')
+        expect(mk.get('image') == ('selected' if i < S else 'unselect') and hd.get('image') == 'sg_cfghandle' and hd.x + hd.w // 2 == CX and dim.get('visible') == 'false'
+               and all(w.get('sensitive') == 'false' for w in (mk, hd, dim)) and lab.x + lab.w == HX and not [w for w in r.walk() if w.name.startswith(('pod_switch', 'pod_up'))],
+               f'row {i}: the mark (on for the stock tiles), the handle centred at x {CX} and the hidden veil, all insensitive; no switch, no arrow; the label ends where the handle zone starts')
+    hdrs = [tree.find(f'pod_hdr{k}') for k in (0, 1)]
+    expect([pod_i18n.shown_english(h.children[0]) for h in hdrs] == P.PULLDOWN_TITLES == ['Included Controls', 'More Controls']
+           and all(h.h == HDR_H and h.get('visible') == 'false' and h.get('sensitive') == 'false' for h in hdrs),
+           'two captions Included Controls and More Controls: hidden and insensitive in the asset (the payload shows them), HDR_H high')
     keys = {pod_i18n.key_for(t) or t for t in items}   # (AirPlay and DLNA are brands: no key, the same text in every language)
     expect(keys == {'Wi-Fi', 'Bluetooth', 'Button Lock', 'Gain', 'USB Mode', 'Output', 'Playback', 'System', 'powerm_sleep', 'Settings', 'Equalizer', 'Power Off', 'AirPlay', 'DLNA', 'Transfer', 'Screenshot'} and len(keys) == n,
            f'the row labels are our own short texts (Sleep Timer: the stock powerm_sleep), one per tile: {sorted(keys)}')

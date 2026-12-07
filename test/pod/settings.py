@@ -352,7 +352,7 @@ def general_tests(ctx):
     expect(lay[gi - 1] is P.GAP and lay[gi + 1:gi + 5] == ['Display', 'Appearance', 'Buttons & Power', 'Battery'] and lay[gi + 5] is P.GAP and lay[-2:] == ['All System Settings', 'Developer'] and lay[-3] is P.GAP and not any(isinstance(x, P.Hdr) and x.text == 'System' for x in S.layout),
            'Settings: a card of General, Display, Appearance, Buttons & Power, Battery (no System header), then a card of All System Settings and Developer')
     r = S.rows[[x.label for x in S.rows].index('General')]
-    expect((r.action, r.arg, P.row_kind(r)) == (P.ACT_PAGE, P.GENERAL_PAGE_INDEX, 'link') and P.PAGES[P.GENERAL_PAGE_INDEX] is G and P.PAGE_ORDER.index('m1plus_general') == len(P.PAGE_ORDER) - 21
+    expect((r.action, r.arg, P.row_kind(r)) == (P.ACT_PAGE, P.GENERAL_PAGE_INDEX, 'link') and P.PAGES[P.GENERAL_PAGE_INDEX] is G and P.PAGE_ORDER.index('m1plus_general') == len(P.PAGE_ORDER) - 22
            and (G.key, G.title) == ('m1plus_general', 'General'), 'the General row is a link to m1plus_general, its place in the page order')
     expect([(x.label, x.action, x.arg) for x in G.rows] == [('About', P.ACT_PAGE, P.ABOUT_PAGE_INDEX), ('Software Update', P.ACT_UPDATE, 0), ('Date & Time', P.ACT_PAGE, P.DATETIME_PAGE_INDEX),
                                                               ('Keyboards', P.ACT_PAGE, P.KEYBOARDS_PAGE_INDEX), ('Language', P.ACT_LANG, P.LANGUAGE_PAGE_INDEX)]

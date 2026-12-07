@@ -101,6 +101,8 @@
     "/mnt/data/m1plus/home-recent-albums" /* the Recently Played shelf: "0" = off, anything else or missing = on (Settings > Home Screen) */
 #define DAILY_SET_FILE \
     "/mnt/data/m1plus/home-daily-mix" /* the Daily Mix card: "0" = off, anything else or missing = on (Settings > Home Screen) */
+#define SECTIONS_FILE \
+    "/mnt/data/m1plus/home-sections" /* the order of the Home sections below the menu (patch/menu.c): "r" = Recent Albums first, anything else or missing = Daily Mix first (Settings > Home Screen > Sections) */
 #define SHUFFLE_FILE \
     "/mnt/data/m1plus/playback-shuffle" /* Shuffle (patch/shuffle.c): "1" = songs, "2" = albums, anything else or missing = off; stock's play mode is never 2 */
 #define REBUILD_FILE \

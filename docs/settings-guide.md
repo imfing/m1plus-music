@@ -10,7 +10,7 @@ Open **Extras → Settings**, then follow the path below. Paths start at Setting
 |---|---|
 | Wi-Fi or Bluetooth | **Wi-Fi** or **Bluetooth** |
 | AirPlay, DLNA or Wi-Fi Transfer | **Network Services** |
-| Main menu or Extras | **Home Screen → Main Menu** or **Home Screen → Extras** |
+| Main menu, Sections or Extras | **Home Screen → Main Menu**, **Sections** or **Extras** |
 | Pull-down tiles | **Appearance → Control Center** |
 | Library, covers, list navigation or Cover Flow | **Library** |
 | Podcast discovery or scrobbling | **Library → Podcasts** or **Library → Scrobbling** |
@@ -69,7 +69,7 @@ a browser, open **Wi-Fi Transfer**; see [Wi-Fi Transfer](features-guide.md#wi-fi
 
 ### Home Screen and Control Center
 
-Recent Albums and Daily Mix are under **Home Screen**. Settings remains accessible when Extras items are hidden. **Regenerate Daily Mix** takes effect
+Daily Mix and Recent Albums are under **Home Screen → Sections**, where they can also be reordered. Settings remains accessible when Extras items are hidden. **Regenerate Daily Mix** takes effect
 on the next Home visit.
 
 Control Center holds up to eight tiles. Sleep Timer, Settings, Equalizer, Power Off, AirPlay,

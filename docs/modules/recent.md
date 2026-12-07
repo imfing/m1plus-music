@@ -3,7 +3,7 @@
 **Sources:** `patch/recent.c` (recording, file, shelf), `patch/grid.c` / `grid.h` (cells),
 `patch/menu.c` (`menu_shelf`), `tools/pod_ui.py` (`shelf()`), constants `SH_*`, `RC_*`, `GRID_*` in
 `offsets.inc`, file model `tools/pod_recent.py`.
-The Home menu shows up to six recent albums in a two-column shelf below Daily Mix. The covers use
+The Home menu shows up to six recent albums in a two-column shelf below Daily Mix by default (the Sections page can swap them). The covers use
 the shared Albums grid, with album and artist labels. The shelf scrolls with the menu and is absent
 from the normal menu instance. No stock hook or address: it uses its own window, widgets, events
 and one page timer.
@@ -137,11 +137,11 @@ test, so the menu is exactly the plain one. If the asset is not ours it puts the
 
 ## Setting
 
-**Settings > Home Screen > Recent Albums** is a switch row (`ACT_SHELF` 16, `HOMESET_PAGE` row 1),
+**Settings > Home Screen > Sections > Recent Albums** is a row of the Sections page ([menu](menu.md) "Sections page"; its mark is the switch),
 on by default, saved in `/mnt/data/m1plus/home-recent-albums` (`0` off, `1` on; no file or
 anything but `0` is on). The menu reads it at start and at every to-foreground. The label is its
-own key "Recent Albums", because "Recently Played" is too wide for the switch row in Spanish and
-Ukrainian.
+own key "Recent Albums", because "Recently Played" is too wide for the row in Spanish and
+Ukrainian. The shelf sits below the Daily Mix section unless the Sections page put it first.
 
 ## Failure behaviour
 

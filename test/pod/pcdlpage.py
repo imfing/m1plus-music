@@ -485,7 +485,7 @@ def select_tests(ctx):
     L = lay(4, 7, True)
     expect(m.props.get((m.sv, 'virtual_h')) == L['h'], 'the content is the bar\'s height longer')
     mk = marks_of(m, 4, 7)
-    expect(sorted(mk) == [1, 2, 3] + list(range(4, 11)) and len({b for _, b in mk.values()}) == 1 and all(x == O['LIST_ART_X'] + (O['SG_SEL_COL'] - 6 - SG_MARK) // 2 for x, _ in mk.values()),
+    expect(sorted(mk) == [1, 2, 3] + list(range(4, 11)) and len({b for _, b in mk.values()}) == 1 and all(x == O['SG_MARK_X'] for x, _ in mk.values()),
            f'a mark on every row but the running one, in the mark column ({sorted(mk)})')
     # taps mark; the running one cannot be marked; a drag marks nothing
     m.calls = []

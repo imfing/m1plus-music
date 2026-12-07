@@ -28,7 +28,7 @@ def rows(s, im, marked, scroll, playing=2):
         if y + ROW < 0 or y > im.height: continue
         d.rectangle((0, y + ROW - 1, 309, y + ROW - 1), fill=(0x55, 0x3A, 0x40))
         mk = on if i in marked else off
-        im.alpha_composite(mk, (O['LIST_ART_X'] + (sh - 6 - mk.width) // 2, y + (ROW - mk.height) // 2))
+        im.alpha_composite(mk, (O['SG_MARK_X'], y + (ROW - mk.height) // 2))
         if i == playing: im.alpha_composite(s.img('ah_wave'), (O['AB_NUM_X'] + sh + O['ROW_NUM_W'] - O['AB_WAVE'], y + O['AB_WAVE_Y']))
         else: s.text(im, O['AB_NUM_X'] + sh + O['ROW_NUM_W'], y + O['AB_NUM_Y'] + O['AB_TEXT_H'] / 2, str(i + 1), O['AB_NUM_PX'], (0xAA, 0xAA, 0xAA), 'r')
         s.text(im, tx, y + O['AB_TEXT_Y'] + O['AB_TEXT_H'] / 2, s.clip(TRACKS[i], 20, O['AB_ROW_W'] - tx - 10), 20)

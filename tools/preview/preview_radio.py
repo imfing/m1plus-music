@@ -150,7 +150,7 @@ def list_page(s, title, top=TOP, search=False, edit=None):
         s.text(im, O['LIST_TEXT_X'] + shift, y + O['LIST_SUB_Y'] + O['LIST_SUB_H'] / 2, s.clip(sub, 18, room), 18, (0xAA,) * 3)
         if edit is not None:
             mk = s.img('selected' if name in edit else 'unselect')
-            im.alpha_composite(mk, (O['LIST_ART_X'] + (PS.SEL_COL - 6 - mk.width) // 2, y + (R - mk.height) // 2))
+            im.alpha_composite(mk, (O['SG_MARK_X'], y + (R - mk.height) // 2))
             im.alpha_composite(handle, (O['SG_HANDLE_CX'] - O['SG_HANDLE_PX'] // 2, y + (R - 1 - O['SG_HANDLE_PX']) // 2))
         d.rectangle((0, y + R - 1, W - 1, y + R - 1), fill=HAIR)
     if search:

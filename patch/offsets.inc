@@ -1161,6 +1161,7 @@
 #define SG_HDR_BG 0xff000000u
 #define SG_SEL_COL 30
 #define SG_MARK 26
+#define SG_MARK_X 8           /* a select mark's left edge in the page (the image is SG_MARK px, its ink starts 2 px in): the ink is at x 10, the left edge of the Settings cards (pod_settings.CM) and of the captions of the Edit-mode settings pages */
 #define SG_RAIL_X 284        /* the touch column: x 284..320, 36 wide; the drawn letters and dots stay centred on x SG_RAIL_CX */
 #define SG_RAIL_W 36
 #define SG_RAIL_CX 310

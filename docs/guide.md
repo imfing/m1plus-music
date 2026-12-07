@@ -172,10 +172,10 @@ Open **Extras → Settings** to change the player. A few places to start:
 
 <!-- shots: settings, settings-library | From left: Settings, and Settings → Library. -->
 
-- **Home Screen:** choose which items appear on Home and in Extras.
+- **Home Screen:** choose which items appear on Home and in Extras. In **Main Menu**, tap a row to show or hide it and drag its handle (the three bars at the right) to reorder the shown items; **Sections** lists Daily Mix and Recent Albums, the two sections below the menu: tap a row to turn it on or off and drag its handle to swap them. **Extras** has the same marks to turn Extras items off. The round arrow at the top of Main Menu, Sections, Extras and Control Center asks before it restores the defaults (the default Main Menu, both sections on with Daily Mix first, every item shown in Extras, the default controls).
 - **Playback → EQ:** adjust the sound or choose a preset.
 - **Now Playing:** change the idle display, cassette theme or lyrics size.
-- **Appearance:** choose an accent colour (it also colours the lock screen's clock and date) and customize Control Center, which also has Wi-Fi Transfer and Screenshot tiles.
+- **Appearance:** choose an accent colour (it also colours the lock screen's clock and date) and customize Control Center (tap a tile to include or leave it out, drag its handle to reorder; at most eight), which also has Wi-Fi Transfer and Screenshot tiles.
 - **Boot logo:** put a JPG named `boot-logo.jpg` at the top of the card: under 2 MB, at most 4096
   pixels a side and 8 megapixels. It is stretched to fill the screen, so use a 2:3 portrait picture
   such as 320 × 480. The first power-on imports it, and it shows from the second power-on, at start-up and on the power-off screen. Delete the file to get the M1+ logo back.

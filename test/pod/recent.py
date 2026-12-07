@@ -16,6 +16,7 @@ pulldown, minibar, nowplaying = sibling('pulldown'), sibling('minibar'), sibling
 CARD = '/mnt/mmc/.m1plus'
 RECENT, RECENT_TMP = '/mnt/mmc/.m1plus/recently-played', '/mnt/mmc/.m1plus/recently-played.tmp'
 SHELF_SET, SHELF_TMP = '/mnt/data/m1plus/home-recent-albums', '/mnt/data/m1plus/home-recent-albums.tmp'
+DAILY_SET = '/mnt/data/m1plus/home-daily-mix'
 WIN = 0x24000000
 EVT_DESTROY, EVT_AFTER_PAINT, EVT_CLICK = O['EVT_DESTROY'], O['EVT_AFTER_PAINT'], O['EVT_CLICK']
 EVT_BG, EVT_FG = O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG']
@@ -975,7 +976,6 @@ def grid_and_tap_tests(ctx):
 def refresh_and_fallback_tests(ctx):
     """The menu in front again, the Settings switch, every failure's fallback, the Home instance only, recording, the album's identity and cover key."""
     expect = ctx.expect
-    raw = os.path.join(WORK, 'rootfs', 'release/assets/default/raw')
     row_of = {i: k for k, i in enumerate(LIB)}
     # ------------------------------------------------------------------ the menu in front again: the list and the switch are read again, only the changed tiles are redone
     def rgb_cover(m, i, rgb): m.cover(*ALBUMS[i][:2], rgb=rgb)
@@ -1040,42 +1040,34 @@ def refresh_and_fallback_tests(ctx):
     m.fire(EVT_BG); m.calls = []; m.call(PSYMS['recent_refresh'], count=8000000)
     expect(m.names() == [], 'a menu that is not in front is left alone by the refresh (it reads the file when it comes back)')
 
-    # ------------------------------------------------------------------ the Settings > Home Screen switch
+    # ------------------------------------------------------------------ the Settings > Home Screen setting (its switch is a row of the Sections page, patch/menu.c; tests: menutap)
     homeset = pod_pages.HOMESET_PAGE
-    shelf_i = next(i for i, r in enumerate(homeset.rows) if r.action == pod_pages.ACT_SHELF)
     homeset_i = next(i for i, r in enumerate(pod_pages.SETTINGS_PAGE.rows) if r.action == pod_pages.ACT_PAGE and r.arg == pod_pages.HOMESET_PAGE_INDEX)
-    expect([(r.label, r.action) for r in homeset.rows][0] == ('Recent Albums', pod_pages.ACT_SHELF) and pod_pages.ACT_SHELF in pod_pages.SWITCH_ACTIONS and pod_pages.ACT_SHELF == 16,
-           'the Home Screen page has a switch row "Recent Albums", the first one')
+    expect([(r.label, r.action) for r in homeset.rows] == [('Main Menu', pod_pages.ACT_PAGE), ('Sections', pod_pages.ACT_PAGE), ('Extras', pod_pages.ACT_PAGE), ('Regenerate Daily Mix', pod_pages.ACT_REGEN)]
+           and not [r for r in homeset.rows if r.action in pod_pages.SWITCH_ACTIONS] and homeset.rows[1].arg == pod_pages.SECTIONS_PAGE_INDEX and pod_pages.SECTIONS_ROWS == ['Daily Mix', 'Recent Albums'],
+           'the Home Screen page has the link row Sections instead of the Recent Albums and Daily Mix switches; the page\'s rows are those two')
     expect('Recent Albums' in pod_i18n.TEXT and all(pod_i18n.TEXT['Recent Albums'][l] for l in pod_i18n.LOCALES) and len(pod_i18n.TEXT['Recent Albums']) == 13,
            'with a text in all 13 languages (the shorter wording the Spanish and Ukrainian rows need)')
-    hs = awtk_ui.parse(open(os.path.join(raw, 'ui', homeset.key + '.bin'), 'rb').read())
-    row = next(w for w in hs.walk() if w.name == f'pod_row{shelf_i}')
-    expect(row.find(f'pod_switch{shelf_i}') is not None and any(c.get('tr_text') == 'Recent Albums' for c in row.walk()), 'its asset row is a switch row with the label')
+    sm = Machine(); sm.dirs.add('/mnt/data')
+    expect(sm.call(PSYMS['recent_setting'], count=100000) == 1 and SHELF_SET not in sm.fs, 'no file: the shelf is on (the default)')
+    for content, on in ((b'0\n', 0), (b'0', 0), (b'1\n', 1), (b'x', 1), (b'', 1), (b'0x', 1)):
+        sm.fs[SHELF_SET] = content
+        expect(sm.call(PSYMS['recent_setting'], count=100000) == on, f'file {content!r}: the setting is {"on" if on else "off"}')
+    sm.fs[SHELF_SET] = b'1\n'; sm.calls = []
+    expect(sm.call(PSYMS['recent_toggle'], count=400000) == 0 and sm.fs.get(SHELF_SET) == b'0\n' and ('rename', SHELF_TMP, SHELF_SET) in sm.calls and ('fsync', SHELF_TMP) in sm.calls,
+           'a toggle switches it off: saved atomically')
+    expect(sm.call(PSYMS['recent_toggle'], count=400000) == 1 and sm.fs.get(SHELF_SET) == b'1\n', 'and on again')
+    sm.fail.add(('write', SHELF_TMP))
+    expect(sm.call(PSYMS['recent_toggle'], count=400000) == 0xffffffff and sm.fs.get(SHELF_SET) == b'1\n' and SHELF_TMP not in sm.fs, 'a failed save changes nothing and answers -1')
     def settings_machine(content=None, daily=None):
         sm = Machine()
-        for n in ['btn_return', 'btn_backtoplayer'] + [f'pod_note{i}' for i in range(4)] + [f'pod_row{i}' for i in range(len(homeset.rows))] + [f'pod_switch{i}' for i in range(len(homeset.rows))]: sm.widget(n)
+        for n in ['btn_return', 'btn_backtoplayer'] + [f'pod_note{i}' for i in range(4)] + [f'pod_row{i}' for i in range(len(homeset.rows))]: sm.widget(n)
         if content is not None: sm.fs[SHELF_SET] = content
-        if daily is not None: sm.fs['/mnt/data/m1plus/home-daily-mix'] = daily   # (patch/home.h DAILY_SET_FILE)
+        if daily is not None: sm.fs[DAILY_SET] = daily   # (patch/home.h DAILY_SET_FILE)
         sm.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{pod_pages.SETTINGS_PAGE_INDEX}'] + 12 * homeset_i, count=3000000)
         return sm
-    def image_of(sm, i):
-        got = [c[2] for c in sm.calls if c[0] == 'image_base_set_image' and c[1] == sm.widgets[f'pod_switch{i}']]
-        return got[-1] if got else None
-    sm = settings_machine()
-    expect(image_of(sm, shelf_i) == 'sset_on' and SHELF_SET not in sm.fs, 'no file: the page opens with the switch on (the default)')
-    sm.click(f'pod_row{shelf_i}')
-    expect(sm.fs.get(SHELF_SET) == b'0\n' and image_of(sm, shelf_i) == 'sset_off' and ('rename', SHELF_TMP, SHELF_SET) in sm.calls and ('fsync', SHELF_TMP) in sm.calls,
-           'a tap switches it off: saved atomically, the image follows')
-    sm.click(f'pod_row{shelf_i}')
-    expect(sm.fs.get(SHELF_SET) == b'1\n' and image_of(sm, shelf_i) == 'sset_on', 'and on again')
-    sm.fail.add(('write', SHELF_TMP)); sm.click(f'pod_row{shelf_i}')
-    expect(sm.fs.get(SHELF_SET) == b'1\n' and image_of(sm, shelf_i) is None and SHELF_TMP not in sm.fs, 'a failed save changes neither the file nor the image')
-    for content, on in ((b'0\n', 0), (b'0', 0), (b'1\n', 1), (b'x', 1), (b'', 1), (b'0x', 1)):
-        sm = settings_machine(content)
-        expect(image_of(sm, shelf_i) == ('sset_on' if on else 'sset_off'), f'file {content!r}: the page opens with the switch {"on" if on else "off"}')
-    # Regenerate Daily Mix (patch/m1plus.c regen_show): hidden (card, note and row) and insensitive while no mix can be made; the Daily Mix switch updates it in place
+    # Regenerate Daily Mix (patch/m1plus.c regen_show): hidden (card, note and row) and insensitive while no mix can be made; it follows the Daily Mix setting each time the page is back in front
     regen_i = next(i for i, r in enumerate(homeset.rows) if r.action == pod_pages.ACT_REGEN)
-    daily_i = next(i for i, r in enumerate(homeset.rows) if r.action == pod_pages.ACT_DAILY)
     regen_state = lambda sm: tuple(sm.props.get((sm.widgets[n], k)) for n, k in ((f'pod_row{regen_i}', 'visible'), (f'pod_row{regen_i}', 'sensitive'), ('pod_note3', 'visible'), ('pod_note3', 'sensitive')))
     sm = settings_machine()
     sm.click(f'pod_row{regen_i}')
@@ -1084,13 +1076,13 @@ def refresh_and_fallback_tests(ctx):
     sm.click(f'pod_row{regen_i}')
     expect(toasts(sm) == [], 'a tap while the row is refused (Daily Mix off): no toast')
     sm = settings_machine()
-    expect(regen_state(sm) == (1, 1, 1, 0), 'the Daily Mix switch on: Regenerate Daily Mix and its note are shown (the note never takes a touch) and the row tappable')
-    sm.click(f'pod_row{daily_i}')
-    expect(regen_state(sm) == (0, 0, 0, 0), 'the switch tapped off: the row and its note are hidden and the row insensitive at once')
-    sm.click(f'pod_row{daily_i}')
+    expect(regen_state(sm) == (1, 1, 1, 0), 'Daily Mix on: Regenerate Daily Mix and its note are shown (the note never takes a touch) and the row tappable')
+    sm.fs[DAILY_SET] = b'0\n'; sm.fire(EVT_FG)
+    expect(regen_state(sm) == (0, 0, 0, 0), 'Daily Mix turned off on the Sections page, the page back in front: the row and its note are hidden and the row insensitive')
+    sm.fs[DAILY_SET] = b'1\n'; sm.fire(EVT_FG)
     expect(regen_state(sm) == (1, 1, 1, 0), '... and back when it is on again')
     sm = settings_machine(daily=b'0\n')
-    expect(regen_state(sm) == (0, 0, 0, 0), 'the page opened with the switch off: Regenerate and its note are hidden')
+    expect(regen_state(sm) == (0, 0, 0, 0), 'the page opened with Daily Mix off: Regenerate and its note are hidden')
 
     # ------------------------------------------------------------------ every failure falls back to the plain menu
     plain_ys = ST(None).row_ys()

@@ -541,7 +541,7 @@ static void switch_show(void *img, int on) {
 }
 
 /* Settings > Home Screen > Regenerate Daily Mix: its row and its note are hidden (not visible, not sensitive: the list_view layouter skips them and the rows below close up, though
- * there are none) while no mix can be made (the Daily Mix switch off, or a library under MIX_MIN_LIB songs); the Daily Mix switch updates them in place. The row is a card of its own
+ * there are none) while no mix can be made (Daily Mix off on the Sections page, or a library under MIX_MIN_LIB songs); the page follows when it is back in front (page_refresh). The row is a card of its own
  * (a single piece) at the end of the page, so nothing else changes with it. They are the page's last row and fourth note (pod_note3; tools/pod_pages.py HOMESET_PAGE, pinned by test). */
 static void *regen_row __attribute__((section(".scratch"))), *regen_note __attribute__((section(".scratch")));
 #define KB_EN_DIM \
@@ -599,8 +599,6 @@ static const struct pod_switch {
 } sw_tab[] = {
     {ACT_STARTUP, home_start, home_toggle},
     {ACT_LANDSCAPE, coverflow_landscape, coverflow_landscape_toggle},
-    {ACT_SHELF, recent_setting, recent_toggle},
-    {ACT_DAILY, dailymix_setting, dailymix_toggle},
     {ACT_KB_EN, kb_en_setting, kb_en_toggle},
     {ACT_KB_FR, kb_fr_setting, kb_fr_toggle},
     {ACT_KB_ZH, kb_zh_setting, kb_zh_toggle},
@@ -684,7 +682,6 @@ static int on_switch(void *ctx, void *e) {
     if (!s || !s->sw) return RET_OK;
     on = s->sw->toggle();
     if (on >= 0) switch_show(s->img, on);
-    if (s->sw->action == ACT_DAILY) regen_show();
     if (s->sw->action == ACT_PCSEARCH) pcdir_show();
     if (s->sw->action == ACT_BATTHIST)
         pod_page_refresh(POD_BATTHIST_PAGE); /* the charts show and hide with the switch */
@@ -978,6 +975,7 @@ static void page_refresh(void *win, const struct pod_page *page) {
         const struct pod_row *row = &page->rows[i];
         void *w;
         int kind = row_value(row);
+        if (row->action == ACT_REGEN) regen_show();
         if (row->action == ACT_PCDIR)
             pcdir_show(); /* Podcast Discover's state, each time the Podcasts page is back in front */
         if (row->action >= ACT_ASSEP0 &&
@@ -1213,6 +1211,7 @@ static int open_page(int index, int as_home) {
             regen_row = widget_lookup(win, row->name, 1);
             regen_note = widget_lookup(win, "pod_note3", 1);
             regen_show();
+            refresh = 1; /* back in front from the Sections page: the row follows Daily Mix */
         }
     }
     if (pcrows) pcdir_show(); /* once both rows are this window's: never through a row of the page's last window */
@@ -1253,6 +1252,8 @@ static int open_page(int index, int as_home) {
         pulldown_page_opened(win);
     else if (index == POD_EXTRASCFG_PAGE)
         menu_extras_opened(win);
+    else if (index == POD_SECTIONS_PAGE)
+        menu_sections_opened(win);
     else if (index == POD_PEQ_PAGE)
         peq_opened(win);
     else if (index == POD_PEQP_PAGE)

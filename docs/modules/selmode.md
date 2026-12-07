@@ -41,7 +41,7 @@ two marks, the chrome widgets.
 | `m1_sel_enter(s, on, off_end)` | clears, back icon x / back, Select All and the bar shown, the title's end `SG_SELALL_X` (off: `off_end`), then `m1_sel_head` |
 | `m1_selall_fit(btn)` | the Select All pill as wide as its label plus the padding, right edge at 311 |
 | `m1_sel_head(s)` | title text, Select All label (then `m1_selall_fit`), pill sensitivity (only in the mode; the page sets its own title otherwise) |
-| `m1_sel_paint(s, canvas, i, y, rh, w, mark_x, view_h)` | the fill and the mark of row i, before the row's cover and text |
+| `m1_sel_paint(s, canvas, i, y, rh, w, mark_x, view_h)` | the fill and the mark of row i, before the row's cover and text; list pages pass `SG_MARK_X` 8 (the mark's ink at x 10, the Settings cards' left edge) |
 | `m1_sel_move(s, from, to)` | the marks follow a row moved from `from` to `to` (the rows between shift by one) |
 
 The page keeps its own `select` flag (or reads `s->on`), hides its nav buttons, retexts, resizes,
@@ -70,7 +70,8 @@ The page fills `m1_lift_t`: `row` (pitch), `top` (row 0's content y), `count`, `
 offset). It paints through `m1_lift_vrow` (the position of row r, the lifted row's own being the empty slot)
 and `m1_lift_row_at`, draws the lifted row last at `m1_lift_y` on `SG_FLOAT_BG`, and writes the new order at
 the drop, then calls `m1_sel_move` so the marks follow. Users: a playlist's Edit ([songs](songs.md)
-"Reorder", patch/songs.c) and My Stations' Edit ([radio](radio.md), patch/radiopage.c).
+"Reorder", patch/songs.c) and My Stations' Edit ([radio](radio.md), patch/radiopage.c) paint their rows; the Main Menu page ([menu](menu.md)
+"Main Menu page", patch/menu.c) and the Control Center page ([pulldown](pulldown.md), patch/pulldown.c) lift widget rows through the shared `m1_wl_*` code in `patch/lift.c`, which places them itself (`m1_lift_t.moved` is its hook for the edge timer).
 
 ## Notes
 

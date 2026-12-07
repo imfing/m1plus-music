@@ -23,21 +23,18 @@ dialog's init and one on touch down ([payload](payload.md)).
   handlers are stock's), laid out by `pod_ui.bright_control`, the same code that builds the
   [Display](display.md) page's brightness card: suns at x 14 and 266 in the card, slider x 48 .. 248
   (200 wide), 6 px `drop_bg` / `drop_fg` track and fill, the white capsule thumb `pod_sl_thumb`.
-  The slider keeps stock's screen y 266 .. 316 (the card is one px taller at the top and 1 at the
-  bottom); the card sits 17 px under a two-row caption's last row and 11 px over the grabber (y 328).
+  The slider keeps stock's screen y 266 .. 316; the card sits 17 px under a two-row caption's last row and 11 px over the grabber (y 328).
   `mod_pulldown.restyle_backlight` pins the stock geometry and refuses anything else.
 - **Tile layout:** the tile images are 56 x 56 (stock 50) round the stock centres, columns x 21 / 95
   / 169 / 243, rows y 11 and 111 in view_switchs (screen 51 and 151; 100 apart as stock). The discs sit
   directly on the panel, no card under them. The hook reads positions from the widgets, so it did not change.
 - **Captions:** the stock keys and texts, 16 px `#B0B0B0` (disabled `#555555`; stock 18 / 16 px
   white), 71 x 36 boxes centred on the tile, top aligned, 5 px under the disc, word-wrapped (two
-  lines fit). AWTK wraps a label to its box less the left and right margins and drops a row that
-  ends below the bottom margin; rows are the font + spacer 2 apart and every margin defaults to 2.
-  The captions set the left, right and bottom margins to 0 (`mod_pulldown.CAP_MARGINS`), so the
-  text is 71 px wide and two 16 px rows need 2 + 16 + 2 + 16 = 36 px. `Bluetooth` is 60 px at 16, which AWTK broke mid-word in a 57 px box; the 71 px box
-  stays. The tool refuses a Latin word wider than the box, or a caption that does not fit two
-  lines, in English or Chinese. A few long captions in other languages still overflow, clipped as
-  in stock.
+  lines fit). AWTK wraps a label to its box less the margins (default 2) and drops a row that
+  ends below the bottom margin; rows are the font + spacer 2 apart. The captions set the left,
+  right and bottom margins to 0 (`mod_pulldown.CAP_MARGINS`): the text is 71 px wide and two 16 px
+  rows need 36 px (`Bluetooth` is 60 px at 16, broken mid-word in a 57 px box). The tool refuses a Latin word wider than the box, or a caption that needs more than two
+  lines, in English or Chinese; a few long captions in other languages overflow, clipped as in stock.
 - **Tile art:** every tile image is one flat 56 x 56 disc, 26 px glyph, no ring. Off is a `#3A3A3C`
   disc with a white glyph, on a white disc with a `#141414` glyph, disabled a `#2C2C2E` disc with a
   `#636366` glyph (lighter than the `#1C1C1E` cards for the panel). Gain has custom 2- and 5-bar glyphs, Output the text "PO" / "LO" in Inter Medium
@@ -48,28 +45,28 @@ dialog's init and one on touch down ([payload](payload.md)).
 ## Tiles: hide, show and reorder
 
 Settings > Appearance > **Control Center** (`m1plus_pulldown`) edits the eight stock tiles and the
-eight of ours (sixteen rows, at most eight shown). It is the Main Menu page's twin ([menu](menu.md)):
-one row per tile with a switch and, on every shown row but the first, an up arrow. The row takes
-every tap: the arrow moves the tile one place up, elsewhere shows or hides it, and a tile shown joins
-the end. Each change is saved at once and atomically; a failed save is undone. The code is a copy of
-`menu.c`'s (`pg_*`).
+eight of ours (sixteen rows, at most eight shown). It is the Main Menu page's twin ([menu](menu.md)
+"Main Menu page"): Edit-mode rows (`edit_rows`) with a select mark and, on shown rows, a reorder handle,
+under the captions "Included Controls" and "More Controls" (`PULLDOWN_TITLES`); a hidden row has the
+`pod_dim` veil and no handle. Layout and lift: shared `m1_wl_*` (`patch/lift.c`). A tap on a row shows or hides the tile (`pg_toggle`; shown
+joins the end); a drag by the handle moves a shown tile among the shown ones (`pg_reorder`). Each change
+is saved at once, atomically; a failed save is undone.
 
 - Row labels are short texts of ours: Wi-Fi, Bluetooth, Button Lock, Gain, USB Mode, Output,
-  Playback, System. Stock captions did not fit beside the arrow, and Gain and USB Mode show state in
-  stock. Each row has its tile's 24 px glyph. The one label that does not fit (Russian Playback)
+  Playback, System (stock captions did not fit). Each row has its tile's 24 px glyph. The one label that does not fit (Russian Sleep Timer)
   ends in an ellipsis and scrolls while focused.
 - Turning on a ninth tile is refused with the toast "Up to 8 controls".
+- The navbar's restore button ([menu](menu.md)) asks "Restore the default controls?"; Yes (`pg_restore`) saves the default tiles.
 
 **File** `/mnt/data/m1plus/pulldown-tiles`: `<shown ids in order>[-<hidden ids>]`, optional newline.
 Ids `0`-`7` are the stock slots in order (Wi-Fi, Bluetooth, button lock, gain, USB mode, output,
-playback settings, system settings); ours are `8` Sleep Timer, `9` Settings, `a` Equalizer,
-`b` Power Off, `c` AirPlay, `d` DLNA, `e` Wi-Fi Transfer. A tile not in the shown part is hidden.
+playback, system); ours are `8` Sleep Timer, `9` Settings, `a` Equalizer,
+`b` Power Off, `c` AirPlay, `d` DLNA, `e` Wi-Fi Transfer.
 
-- Invalid or missing means the default: the eight stock tiles in stock order, ours hidden. Invalid
-  is an unknown character, an id twice, a second `-`, an empty file, 20 bytes or more
+- Invalid or missing means the default (the eight stock tiles in stock order, ours hidden): an unknown character, an id twice, a second `-`, an empty file, 20 bytes or more
   (`PULLDOWN_FILE_MAX`) or more than eight shown. A bare newline or `-` hides every tile.
-- The page writes `<shown>-<hidden in id order>`. Model: `pod_pages.parse_pulldown` /
-  `format_pulldown`. The Settings Files page lists the file (first 12 characters, like `home-menu`).
+- The page writes `<shown>-<hidden in id order>` (model: `pod_pages.parse_pulldown` / `format_pulldown`).
+  The Settings Files page lists it.
 
 ## The hook
 

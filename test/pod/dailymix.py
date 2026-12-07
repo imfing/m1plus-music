@@ -335,20 +335,23 @@ def text_tests(ctx):
     expect(not missing, f'every character of the texts has ink in the font ({missing})')
     homeset, rows = homeset_rows(raw)
     lab_w = lambda r: next(w for w in r.children if w.type == 'hscroll_label').w
-    expect([r.name for r in rows] == [f'pod_row{i}' for i in range(5)] and lab_w(rows[1]) == lab_w(rows[0]), 'Settings > Home Screen has five rows (Regenerate Daily Mix the last); the Daily Mix switch row has the Recent Albums row\'s label box')
-    sw_room, act_room = lab_w(rows[1]), lab_w(rows[4])
+    secs = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_sections.bin'), 'rb').read())
+    sec_rows = [w for w in secs.find('pod_scrollview').children if w.type == 'list_item']
+    expect([r.name for r in rows] == [f'pod_row{i}' for i in range(4)] and [r.name for r in sec_rows] == ['pod_row0', 'pod_row1'] and lab_w(sec_rows[1]) == lab_w(sec_rows[0]),
+           'Settings > Home Screen has four rows (Regenerate Daily Mix the last); the Sections page has the rows Daily Mix and Recent Albums with one label box')
+    sw_room, act_room = lab_w(sec_rows[0]), lab_w(rows[3])
     over = []
     for l in D.LOCALES:
         if width(D.tr(l, 'Made for You'), D.DM_HEAD_PX) > D.DM_HEAD_W - 4: over.append((l, 'header'))
         if any(width(t, D.DM_TITLE_PX) > D.DM_TITLE_W for t in D.title_lines(D.tr(l, 'Daily Mix'))): over.append((l, 'title'))
-        if width(D.tr(l, 'Daily Mix'), 21) > sw_room: over.append((l, 'switch row'))
+        if width(D.tr(l, 'Daily Mix'), 21) > sw_room: over.append((l, 'sections row'))
         if width(D.tr(l, 'Regenerate Daily Mix'), 21) > act_room: over.append((l, 'action row'))
         lines = D.artist_lines(lambda t: width(t, D.DM_SUB_PX), ['Radiohead', 'Björk', 'Air', 'Portishead'], l)
         if not (1 <= len(lines) <= D.DM_SUB_LINES and all(width(t, D.DM_SUB_PX) <= D.DM_SUB_W for t in lines)): over.append((l, 'artists'))
         long_names = ['Rimsky-Korsakov Philharmonic Orchestra of Saint Petersburg', 'Beethoven', 'Bach']
         lines = D.artist_lines(lambda t: width(t, D.DM_SUB_PX), long_names, l)
         if not (1 <= len(lines) <= D.DM_SUB_LINES and all(width(t, D.DM_SUB_PX) <= D.DM_SUB_W for t in lines)): over.append((l, 'long artists'))
-    expect(not over, f'header, title lines, both Home Screen rows ({sw_room} / {act_room} px) and the artist lines fit in all 13 languages ({over})')
+    expect(not over, f'header, title lines, the Sections row and the Home Screen\'s action row ({sw_room} / {act_room} px) and the artist lines fit in all 13 languages ({over})')
     expect(D.title_lines('Daily Mix') == ['Daily', 'Mix'] and D.title_lines('Tagesmix') == ['Tagesmix'], 'the title splits at its first space')
     expect(D.artist_lines(lambda t: len(t) * 6, ['Radiohead', 'Björk', 'Air', 'Portishead'], 'en_US') == ['Radiohead, Björk, Air and more'], 'at most three names, as "A, B, C and more"')
     expect(D.join_names('zh_CN', ['甲', '乙', '丙']) == '甲、乙、丙' and D.join_names('en_US', ['a', 'b']) == 'a, b' and D.join_names('en_US', ['a']) == 'a', 'the names are joined by the locale\'s template')
@@ -391,11 +394,11 @@ def asset_tests(ctx):
                f'{n}.png: the 48 px glass disc (pressed={pressed}) with the white play glyph in the middle, the committed file')
     expect(set(n for n in ('dm_disc', 'dm_disc_down') if os.path.exists(os.path.join(mod_icons.PNG, n + '.png'))) == {'dm_disc', 'dm_disc_down'}
            and {'dm_disc', 'dm_disc_down'} <= set(mod_icons.pod_names()), 'the disc images are committed and added by the build')
-    regen_row, daily_row = rows[4], rows[1]
-    expect(not [w for w in regen_row.children if w.type == 'image' and w.name != 'pod_icon'] and any(w.name == 'pod_switch1' for w in daily_row.children) and not any(w.name.startswith('pod_switch') for w in regen_row.children)
-           and homeset.find('pod_note3') is not None and homeset.find('pod_note3').get('sensitive') == 'false' and homeset.find('pod_row4').get('style:normal:bg_image') == 'pod_cd_single',
-           'Regenerate Daily Mix is an action row without a chevron or a switch, in a card of its own (a single piece) and note (pod_note3) at the end of the page, the payload hides with it; Daily Mix has the switch pod_switch1')
-    expect(pod_pages.ACT_DAILY in pod_pages.SWITCH_ACTIONS and pod_pages.ACT_REGEN in pod_pages.NO_CHEVRON_ACTIONS and pod_pages.ACT_REGEN not in pod_pages.SWITCH_ACTIONS,
+    regen_row = rows[3]
+    expect(not [w for w in regen_row.children if w.type == 'image' and w.name != 'pod_icon'] and not any(w.name.startswith('pod_switch') for r in rows for w in r.walk())
+           and homeset.find('pod_note3') is not None and homeset.find('pod_note3').get('sensitive') == 'false' and homeset.find('pod_row3').get('style:normal:bg_image') == 'pod_cd_single',
+           'Regenerate Daily Mix is an action row without a chevron or a switch, in a card of its own (a single piece) and note (pod_note3) at the end of the page, the payload hides with it; the page has no switch')
+    expect(pod_pages.ACT_REGEN in pod_pages.NO_CHEVRON_ACTIONS and pod_pages.ACT_REGEN not in pod_pages.SWITCH_ACTIONS,
            'the rows\' kinds in tools/pod_pages.py')
 
 
@@ -919,6 +922,14 @@ def menu_tests(ctx):
     expect(not mw.up() and mw.y_of(mw.shelf) == rows_h and mw.yoff() == min(300, mw.vh() - 430), 'the switch off (the menu in front again): the section is hidden, the shelf moves up, the list keeps its place (clamped)')
     mw.fs[SET] = b'1\n'; mw.fire(EVT_FG)
     expect(mw.up() and mw.y_of(mw.shelf) == rows_h + D.DM_SEC_H, 'the switch on again: the section is back')
+    # Settings > Home Screen > Sections: the order file puts the shelf first (the first row of the page is the first section)
+    mw.fs['/mnt/data/m1plus/home-sections'] = b'r\n'; mw.arrange(); mw.relayout()
+    st = mw.stack()
+    expect(st.index('shelf') + 1 == st.index('daily') and st[-1] == 'pad' and mw.y_of(mw.shelf) == rows_h and sy(mw) == rows_h + recent.SH_H1 and mw.y_of(mw.pad) == rows_h + recent.SH_H1 + D.DM_SEC_H
+           and mw.vh() == rows_h + recent.SH_H1 + D.DM_SEC_H + O['MB_PAD'], 'Recent Albums first: the shelf under the rows, the Daily Mix section under it, the spacer last')
+    mw.fs['/mnt/data/m1plus/home-sections'] = b'x\n'; mw.arrange(); mw.relayout()
+    expect(mw.stack().index('daily') + 1 == mw.stack().index('shelf') and mw.y_of(mw.shelf) == rows_h + D.DM_SEC_H, 'any other content of the order file is the default: Daily Mix first')
+    del mw.fs['/mnt/data/m1plus/home-sections']
     # hit tests: a touch on the section's header or the gap falls to the section; a row above stays reachable
     mw.scroll_to(300); mw.relayout()
     hx, hy = mw.abs_pos(mw.daily)

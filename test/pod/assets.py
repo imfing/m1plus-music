@@ -112,11 +112,12 @@ def run(ctx):
                    f'{key}:{row.name} has one insensitive icon image from the added set')
             used.update(c.get('image') for c in ic)
             lab = next(c for c in row.children if c.type == 'hscroll_label'); hair = [c for c in row.children if c.name == 'pod_hair']
-            expect((ic[0].x, ic[0].w, ic[0].h) == (16, 24, 24) and ic[0].y == (row.h - 24) // 2 and lab.x == 56
-                   and len(hair) == 1 and (hair[0].x, hair[0].y, hair[0].w, hair[0].h) == (56, row.h - 1, min(row.w, 310) - 56, 1) and hair[0].get('sensitive') == 'false'
+            sh = mod_icons.EDIT_SHIFT if row.find(f'pod_mark{row.name[7:]}') is not None else 0   # the Main Menu and Settings > Extras rows: an Edit look, the glyph and the text after the mark (tools/pod_ui.py edit_rows)
+            expect((ic[0].x, ic[0].w, ic[0].h) == (16 + sh, 24, 24) and ic[0].y == (row.h - 24) // 2 and lab.x == 56 + sh
+                   and len(hair) == 1 and (hair[0].x, hair[0].y, hair[0].w, hair[0].h) == (56 + sh, row.h - 1, min(row.w, 310) - 56 - sh, 1) and hair[0].get('sensitive') == 'false'
                    and all(hair[0].get(f'style:{st}:bg_color') == '#222222' for st in mod_icons.ROW_STATES)
                    and all(row.get(f'style:{st}:border_width') == '0' for st in mod_icons.ROW_STATES) and row.get('style') == 'list_item_style',
-                   f'{key}:{row.name}: bare 24 px glyph at x 16, title at x 56, the #222222 hairline inset to x 56 (the theme\'s full-width one off), pressed band is the stock style\'s')
+                   f'{key}:{row.name}: bare 24 px glyph at x 16, title at x 56, the #222222 hairline inset to the title (the theme\'s full-width one off), pressed band is the stock style\'s')
     expect(used | {'pod_ic_tape', 'pod_ic_vinyl', 'pod_ic_vu', 'pod_ic_art', 'pod_ic_sleep', 'pod_ic_mode', 'pod_ic_lyrics'} == set(mod_icons.pod_row_names()), 'every added row icon is used by a row (pod_ic_tape, pod_ic_vinyl, pod_ic_vu, pod_ic_art, pod_ic_sleep, pod_ic_mode: the Tape, Vinyl, Find Cover & Lyrics, Sleep Timer and Display Mode rows of Now Playing\'s More dialog, tests/pod/playmore.py)')
     # the Home grid icon (patch/home.c builds the widget): its two 66x66 images and the style that names them
     import awtk_style

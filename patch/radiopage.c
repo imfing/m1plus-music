@@ -279,7 +279,7 @@ static void rp_paint_float(void *canvas) {
     if (r < 0 || r >= rp.nrows) return;
     t = rp_tile(r);
     az_fill(canvas, 0, y, y + LIST_ROW_H - 1, RP_W, SG_FLOAT_BG);
-    m1_sel_paint(&rp.ms, canvas, r, y, LIST_ROW_H, RP_W, LIST_ART_X + (SG_SEL_COL - 6 - SG_MARK) / 2, GRID_VIEW_H);
+    m1_sel_paint(&rp.ms, canvas, r, y, LIST_ROW_H, RP_W, SG_MARK_X, GRID_VIEW_H);
     grid_blit(canvas, &rp.g, t, LIST_ART_X + SG_SEL_COL, y + LIST_ART_Y, GRID_VIEW_H);
     for (pass = 0; pass < 2; ++pass) {
         int x = LIST_TEXT_X + SG_SEL_COL + (pass ? t->subx : 0);
@@ -302,9 +302,7 @@ static void rp_paint_list(void *canvas) {
     if (r1 < r0) return;
     for (p = r0; rp.select && p <= r1; ++p) { /* the select look under the cover and text (the Playlists list's) */
         int r = m1_lift_row_at(&rp.lift, p);
-        if (r >= 0)
-            m1_sel_paint(&rp.ms, canvas, r, p * LIST_ROW_H - co, LIST_ROW_H, RP_W,
-                         LIST_ART_X + (SG_SEL_COL - 6 - SG_MARK) / 2, GRID_VIEW_H);
+        if (r >= 0) m1_sel_paint(&rp.ms, canvas, r, p * LIST_ROW_H - co, LIST_ROW_H, RP_W, SG_MARK_X, GRID_VIEW_H);
     }
     if (s < r0 || s > r1) s = r1 + 1; /* no empty slot in view: one run */
     if (s > r0)

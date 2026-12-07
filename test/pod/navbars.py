@@ -71,7 +71,7 @@ def run(ctx):
         if nav is None: continue
         k = {c.name: c for c in nav.children}
         back, play, lbl = k['btn_return'], k['btn_backtoplayer'], k['label_title']
-        group = sorted([k[n] for n in ('btn_coverflow', 'btn_more', 'btn_albumview', 'btn_artisttype', 'btn_settings', 'btn_search', 'btn_sort', 'btn_select', 'btn_globe', 'btn_plactions', 'btn_bprev', 'btn_bnext') if n in k and not (n == 'btn_coverflow' and name == 'm1plus_songs') and k[n].get('visible') != 'false'], key=lambda c: c.x) + [play]   # (a hidden button shares a slot with one that shows)
+        group = sorted([k[n] for n in ('btn_coverflow', 'btn_more', 'btn_albumview', 'btn_artisttype', 'btn_settings', 'btn_restore', 'btn_search', 'btn_sort', 'btn_select', 'btn_globe', 'btn_plactions', 'btn_bprev', 'btn_bnext') if n in k and not (n == 'btn_coverflow' and name == 'm1plus_songs') and k[n].get('visible') != 'false'], key=lambda c: c.x) + [play]   # (a hidden button shares a slot with one that shows)
         capsule = len(group) > 1
         ok = (back.x, back.y, back.w, back.h) == (7, 0, 44, 50) and back.get('style:normal:icon') == 'ah_nav_back' and back.get('style:pressed:icon') == 'ah_nav_back_down'
         if capsule:
@@ -105,6 +105,15 @@ def run(ctx):
     expect(with_btn == ['m1plus_extras'] and (cb.x, cb.y, cb.w, cb.h) == (214, 0, 46, 50) and cb.get('style') == 'img_btn_style' and cb.get('enable') == 'true'
            and cb.get('style:normal:icon') == cb.get('style:over:icon') == 'pod_nav_settings' and cb.get('style:pressed:icon') == 'pod_nav_settings_down'
            and lb.x + lb.w == 214, 'only the Extras page has btn_settings: a 46 px button on the 214 slot with the pod_nav_settings pieces, the title ends at 214')
+    # the Main Menu, Settings > Extras, Control Center and Sections pages have the restore button on the same slot (own name: the Settings button's tap opens Settings), the title ends at 214 and ends in an ellipsis where it is long
+    with_rb = sorted(name for name, root in pods.items() if any(c.name == 'btn_restore' for c in root.walk()))
+    ok = with_rb == ['m1plus_extrascfg', 'm1plus_mainmenu', 'm1plus_pulldown', 'm1plus_sections']
+    for name in with_rb:
+        nav = next(c for c in pods[name].children if c.name == 'navigationbar_view')
+        rb, lb = next(c for c in nav.children if c.name == 'btn_restore'), next(c for c in nav.children if c.name == 'label_title')
+        ok = ok and (rb.x, rb.y, rb.w, rb.h) == (214, 0, 46, 50) and rb.get('style') == 'img_btn_style' and rb.get('enable') == 'true' and not any(c.name == 'btn_settings' for c in nav.children) \
+            and rb.get('style:normal:icon') == rb.get('style:over:icon') == 'pod_nav_restore' and rb.get('style:pressed:icon') == 'pod_nav_restore_down' and lb.x + lb.w == 214 and lb.type == 'hscroll_label' and lb.get('style') is None and all(lb.get(f'style:{st}:text_color') == '#FFFFFF' and lb.get(f'style:{st}:font_size') == '20' for st in ('normal', 'disable', 'focused')) and lb.get('ellipses') == 'true'
+    expect(ok, f'the Main Menu, Settings > Extras, Control Center and Sections pages have btn_restore: a 46 px button on the 214 slot with the pod_nav_restore pieces, no btn_settings, the title ends at 214 ({with_rb})')
     vol = awtk_ui.parse(open(os.path.join(stock_ui, 'dialog', 'volume_dialog.bin'), 'rb').read())
     expect(all(vol.get(f'style:{st}:border_color') == '#00000000' for st in ('normal', 'disable', 'focused')) and (vol.x, vol.y, vol.w, vol.h) == (0, 0, 320, 42),
            'volume_dialog: the 42 px strip\'s border is transparent (it was black at y 41, through the full-page screen\'s Back disc)')

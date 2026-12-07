@@ -16,7 +16,7 @@ settings-file table and the stock pages we open; a page with its own doc is a po
 | top | Wi-Fi | our Wi-Fi page | [wifi](wifi.md) |
 | | Bluetooth | our Bluetooth page | [bluetooth](bluetooth.md) |
 | | Network Services | AirPlay and DLNA switches, SyncLink, Wi-Fi Transfer; stock's page stays under All System Settings | [wifi-transfer](wifi-transfer.md) |
-| | Home Screen | Recent Albums, Daily Mix, Main Menu / Extras, Regenerate Daily Mix | [dailymix](dailymix.md), [menu](menu.md) |
+| | Home Screen | Main Menu / Sections / Extras, Regenerate Daily Mix | [dailymix](dailymix.md), [menu](menu.md) |
 | | Library | [Update Library](libupdate.md), Rebuild rows, Split Artists, Split Genres, List Navigation, Folders, Cover Flow, Podcasts, Scrobbling | [albums](albums.md), [podcasts](podcasts.md), [scrobble](scrobble.md) |
 | | Now Playing | Display Mode (Keep Screen On, Cassette Theme, Vinyl Record / Base), Idle Display, Lyrics Text Size, Cover Shrink, Center Info | [tape](tape.md), [bigcover](bigcover.md) |
 | **Playback** | EQ | our Equalizer page | [peq](peq.md) |
@@ -83,11 +83,10 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 
 ## Page notes
 
-- **Home Screen.** The Recent Albums and Daily Mix switches (note "Shown on Home below the menu"), then
-  Main Menu and Extras links, then **Regenerate Daily Mix** in a card of its own. It requests a new seed
+- **Home Screen.** Main Menu, Sections (note "Shown on Home below the menu": Daily Mix and Recent Albums, on or off, in order) and Extras links (own Edit-mode pages, Main Menu and Sections with reorder handles, [menu](menu.md)), then **Regenerate Daily Mix** in a card of its own. It requests a new seed
   (toast "New mix when Home opens"; Home rebuilds when next foregrounded). The row and its note are hidden
   (`regen_show`) while no mix can be made: Daily Mix off, or a library under `MIX_MIN_LIB`. Shelf and mix
-  visibility are reread when returning to Home.
+  visibility are reread when returning to Home; follows Daily Mix after Sections (`page_refresh`).
 - **Battery.** First row **Battery Percentage** (switch, off by default, `battpct_toggle`), note "The exact
   charge beside the battery icon". The status bar reads the payload's cached flag ([battery](battery.md)).
   Then Charge Limit ([charging](charging.md)).
@@ -185,6 +184,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `coverflow-slider` | Cover Flow Slider | `0` no row of ticks on the main page; missing/other shown (the default) ([coverflow](coverflow.md) "Scrubber") |
 | `folders-sort` | Folders order | `0` Name, `1` Date Modified, `2` Type, or `a` `b` `c` for the same order reversed; missing/other Name A-Z; one order for every level ([folders](folders.md)) |
 | `home-daily-mix` | Daily Mix | `0` off; missing/other on ([dailymix](dailymix.md)) |
+| `home-sections` | Home sections order | `r` Recent Albums first; missing/other Daily Mix first ([menu](menu.md) "Sections page") |
 | `home-menu` | Main Menu / Extras | item ids in order, optional `-` then the hidden ids; invalid = defaults ([menu](menu.md)) |
 | `buttons-swap` | Swap Prev / Next | `1` on; missing/other off (the default) ([keyspower](keyspower.md) "Swap Prev / Next") |
 | `buttons-seek` | Hold to Seek | `0` off; missing/other on (the default) ([keyspower](keyspower.md) "Hold to Seek") |

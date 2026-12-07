@@ -72,7 +72,7 @@ rrggbb rrggbb [rrggbb [rrggbb]]\n                 (2..4 tones)
 must all agree, else the art is made again from the mix's own tones and seed. It is stored without
 corners; the bitmap gets them when expanded.
 
-**`/mnt/data/m1plus/home-daily-mix`** (`DAILY_SET_FILE`): the Settings switch. `0` or `0\n` is off,
+**`/mnt/data/m1plus/home-daily-mix`** (`DAILY_SET_FILE`): the Daily Mix setting. `0` or `0\n` is off,
 anything else or no file is on. It stays on `/mnt/data` as a device preference.
 
 ## The art
@@ -193,10 +193,11 @@ and never at boot:
 
 ## Settings > Home Screen
 
-Rows: **Recent Albums** and **Daily Mix** (switch, `ACT_DAILY`) in one card, then **Regenerate
-Daily Mix** (action row without a chevron, `ACT_REGEN`) in a card of its own, last on the page.
+Rows: **Main Menu**, **Sections**, **Extras**, then **Regenerate
+Daily Mix** (action row without a chevron, `ACT_REGEN`) in a card of its own, last on the page. The Daily Mix on/off setting is the mark of the Daily Mix row on the **Sections** page
+([menu](menu.md) "Sections page"), which also sets whether the section is above or below the Recently Played shelf.
 
-- The switch shows or hides the section and stops or starts the job. With it off nothing is made,
+- The setting shows or hides the section and stops or starts the job. With it off nothing is made,
   not even for Regenerate.
 - **Regenerate** only asks (`dailymix_regen`, a counter that outlives the Home window). The Home
   menu makes the mix the next time it is in front, in about three seconds. An accepted tap shows

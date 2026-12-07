@@ -231,6 +231,7 @@ int nd_signin_open(void); /* the Sign In page on the Server URL row */
 /* patch/menu.c */
 void menu_custom_opened(void *win); /* the Main Menu page's switches and arrows */
 void menu_extras_opened(void *win); /* the Settings > Extras page's switches */
+void menu_sections_opened(void *win); /* the Settings > Home Screen > Sections page's rows */
 void menu_plain_paint(void *sv);
 
 /* patch/pulldown.c */

@@ -78,8 +78,8 @@ class SM(StockEventMachine):
 
     def build(self, rows=MENU_ROWS, lvy=10, lvh=430, main=False, pad=False, hdrs=False):
         """window > list_view > scroll_view > rows as m1plus_menu.bin lays them out in the Home instance (lvy 10, lvh 430); main: the
-        Main Menu page's 19 rows, each with its switch image and up arrow, under a navbar (list_view at 50, 400 px)."""
-        if main: rows, lvy, lvh = ITEMS, 50, 400
+        Main Menu page's rows, each with its mark, handle and veil, and its two captions, under a navbar (list_view at 50, 400 px)."""
+        if main: rows, lvy, lvh, hdrs = ITEMS, 50, 400, True
         self.root = self.win = self.widget(LI_VT, 0, 0, 320, 450)
         self.lv = self.widget(LV_VT, 0, lvy, 320, lvh, self.root)
         self.sv = sv = self.widget(SV_VT, 0, 0, 310, lvh, self.lv)
@@ -90,7 +90,7 @@ class SM(StockEventMachine):
             self.pad = self.widget(LI_VT, 0, rows * ROW_H, 310, O['MB_PAD'], sv); self.u.mem_write(self.pad + 0x24, struct.pack('<H', 0x1))   # enabled, not visible, not sensitive
         self.hdrs = []
         if hdrs:   # the Extras page's section headers pod_hdr0..4 (tools/pod_ui.py extras_headers): hidden views HDR_H high after the rows, which the list_view layouter sums with their own heights
-            self.hdrs = [self.widget(LI_VT, 0, 0, 310, pod_pages.HDR_H, sv) for _ in pod_pages.EXTRAS_GROUPS]
+            self.hdrs = [self.widget(LI_VT, 0, 0, 310, pod_pages.HDR_H, sv) for _ in (pod_pages.MENUCFG_TITLES if main else pod_pages.EXTRAS_GROUPS)]
             for h in self.hdrs: self.u.mem_write(h + 0x24, struct.pack('<H', 0x1))
         self.kids(sv, self.rows + self.hdrs + ([self.pad] if pad else []))
         for off, v in ((0x78, 310), (0x7c, rows * ROW_H), (0xec, 0x615650), (0xf0, LV_HOOK), (0xf4, PAINT_HOOK)): self.setword(sv + off, v)   # what list_view_on_add_child leaves
@@ -101,14 +101,11 @@ class SM(StockEventMachine):
         self.setword(sv + 0x64, lay)                                                   # "list_view(m=0,s=0)", as the layout hook installs it
         self.widgets = {'pod_scrollview': sv, **{f'pod_row{i}': r for i, r in enumerate(self.rows)}, **({'pod_pad': self.pad} if pad else {}), **{f'pod_hdr{g}': h for g, h in enumerate(self.hdrs)}}
         if main:
-            self.switch, self.up = [], []
             for i, r in enumerate(self.rows):
-                s = self.widget(IMG_VT, 240, 12, 40, 40, r)
-                self.switch.append(s); self.widgets[f'pod_switch{i}'] = s
-                u_ = self.widget(BTN_VT, 191, 0, 50, ROW_H, r, emitter=True)
-                self.props[(u_, 'x')], self.props[(u_, 'w')] = 191, 50   # the arrow's rectangle in the row (widget_get_prop_int)
-                self.kids(r, [s, u_]); self.up.append(u_)
-                self.widgets[f'pod_up{i}'] = u_
+                kids = []
+                for k in ('mark', 'handle', 'dim'):
+                    w = self.widget(IMG_VT, 240, 12, 40, 40, r); kids.append(w); self.widgets[f'pod_{k}{i}'] = w
+                self.kids(r, kids)
             self.props[(sv, 'h')] = lvh
         self.wm = self.widget(LI_VT, 0, 0, 320, 480); self.kids(self.wm, [self.root])
 
@@ -326,12 +323,12 @@ def run(ctx):
         m.relayout()
         expect(ys() == (cm_order if fixed else list(range(ITEMS))), f'{tag} Main Menu: a relayout ' + ('keeps the order' if fixed else f'puts the asset order back ({ys()})'))
         m.relayout()
-        m.click('pod_row2', x=216); order = ys()      # Albums up one place: the first row loses its arrow, the second gets one: the window is marked
-        expect(order[:7] == [2, 3, 1, 0, 4, 5, 6] and m.fs[SAVED] == b'2310456j\n', f'{tag} Main Menu: an arrow moves Albums up and saves ({order}, {m.fs.get(SAVED)})')
-        expect(m.marked(), f'{tag} Main Menu: the change marks the window for a relayout (the arrows are shown or hidden)')
+        m.click('pod_row2'); order = ys()      # Albums hidden: it joins the hidden rows, its handle goes and its veil shows: the window is marked
+        expect(order[:7] == [3, 1, 0, 4, 5, 6, 18] and order[7] == 2 and m.fs[SAVED] == b'310456j\n', f'{tag} Main Menu: a tap hides Albums and saves ({order}, {m.fs.get(SAVED)})')
+        expect(m.marked(), f'{tag} Main Menu: the change marks the window for a relayout (the handles and veils are shown or hidden)')
         m.relayout()
         expect(ys() == order if fixed else ys() == list(range(ITEMS)), f'{tag} Main Menu: and the next frame ' + ('is the page as left' if fixed else 'is the asset order'))
-        if fixed: expect(m.stack() == order and m.word(m.sv + 0xf4) == 0, 'fixed Main Menu: the children are in page order and the paint hook is gone')
+        if fixed: expect([x for x in m.stack() if not str(x).startswith('hdr')] == order and m.stack()[0] == 'hdr0' and m.word(m.sv + 0xf4) == 0, 'fixed Main Menu: the children are in page order (the captions in their places) and the paint hook is gone')
 
     # -- 6. the mini player bar's list padding: a trailing spacer row (patch/minibar.c shows it with the bar) that the stock layout keeps ------------
     # list_view's layouter (0x60f32c..) puts every visible child at the running y and sums the children's own heights into virtual_h, so a visible

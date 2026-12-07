@@ -419,7 +419,7 @@ def select_tests(expect, lists):
     m.click('btn_plactions'); m.click('vs_item9')
     blits, texts, styles = settle(m)
     mk = marks_of(blits)
-    expect([(x, y) for x, y, _ in mk] == [(O['LIST_ART_X'] + (SEL_COL - 6 - MARK) // 2, TOP + r * O['LIST_ROW_H'] + (O['LIST_ROW_H'] - MARK) // 2) for r in range(5)],
+    expect([(x, y) for x, y, _ in mk] == [(O['SG_MARK_X'], TOP + r * O['LIST_ROW_H'] + (O['LIST_ROW_H'] - MARK) // 2) for r in range(5)],
            f'list mode: a mark in a column left of every row ({mk})')
     covers = sorted(b[2][:4] for b in blits if b[2][2] == O['LIST_ART'])
     expect(all(c[0] == O['LIST_ART_X'] + SEL_COL for c in covers) and len(covers) == 6, 'the covers move right by the mark column')

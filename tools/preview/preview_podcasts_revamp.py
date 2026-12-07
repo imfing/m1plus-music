@@ -730,7 +730,7 @@ def subs_page(s, shows, marked=None, empty=False):
         s.text(win, o['LIST_TEXT_X'] + shift, y + o['LIST_SUB_Y'] + o['LIST_SUB_H'] / 2, PS.fit(s, sh.sub, 18, room), 18, GREY)
         hline(win, o['LIST_TEXT_X'] + shift, W, y + o['PC_ROW_H'] - 1)
         if marked is not None:
-            _paste(win, s.img('selected' if sh.title in marked else 'unselect'), o['LIST_ART_X'] + (shift - 6 - o['SG_MARK']) // 2, y + (o['PC_ROW_H'] - o['SG_MARK']) // 2)
+            _paste(win, s.img('selected' if sh.title in marked else 'unselect'), o['SG_MARK_X'], y + (o['PC_ROW_H'] - o['SG_MARK']) // 2)
     if marked is None: s.text(win, o['SG_TITLE_X'], NAV + o['PP_TITLE_H'] / 2, 'Subscriptions', o['PP_TITLE_PX'], WHITE)   # (the large heading)
     if empty: s.text(win, W // 2, 180 + 45, 'No subscriptions', 18, WHITE, 'm')
     d = ImageDraw.Draw(win); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0, 255))
@@ -784,7 +784,7 @@ def downloads_page(s, ip, dl, scroll=0, marked=None, line='7 episodes · 217 MB 
         s.text(im, o['LIST_TEXT_X'] + shift + bx, y + o['LIST_SUB_Y'] + o['LIST_SUB_H'] / 2, PS.fit(s, sub, 18, o['LIST_TEXT_W'] - shift - bx), 18, GREY)
         hline(im, 0, W, y + o['PC_ROW_H'] - 1, (0x22, 0x22, 0x22, 255))
         if marked is not None and not (i == 0 and ip and ip[0][2].startswith('Downloading')):
-            _paste(im, s.img('selected' if i in marked else 'unselect'), o['LIST_ART_X'] + (shift - 6 - o['SG_MARK']) // 2, y + (o['PC_ROW_H'] - o['SG_MARK']) // 2)
+            _paste(im, s.img('selected' if i in marked else 'unselect'), o['SG_MARK_X'], y + (o['PC_ROW_H'] - o['SG_MARK']) // 2)
     win = Image.new('RGBA', (W, WIN), (0, 0, 0, 255))
     win.alpha_composite(im.crop((0, scroll, W, scroll + WIN - NAV)), (0, NAV))
     if scroll:
