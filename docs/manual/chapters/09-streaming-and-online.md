@@ -49,7 +49,16 @@ Open **Extras → Subsonic** to browse, stream and cache music from any Subsonic
 
 ### Listening Stats
 
-By default, M1+ Music records every local song you listen to (half its length or four minutes heard, plus actual listening time) in `.m1plus/listens` on the card. Podcasts, audiobooks, radio and Subsonic streams are excluded. Toggle this in **Settings → Library → Listening Stats** (turning it off preserves existing history). To see your stats, tap the **This Week** card on Home or open **Settings → Library → View Stats**.
+By default, M1+ Music records every local song you listen to (half its length or four minutes heard, plus actual listening time) in `.m1plus/listens` on the card. Podcasts, audiobooks, radio and Subsonic streams are excluded. Toggle this in **Settings → Library → Listening Stats** (turning it off stops recording but keeps the history, which can still be viewed).
+
+To see your stats, tap the **Last 7 Days** card on Home or open **Settings → Library → View Stats**. The page opens on the current week:
+
+<!-- shots: stats-week, stats-top | From left: the Listening Stats page (Week) and its Most Played page. -->
+
+- **Week or Month:** Choose at the top, and step to an earlier period with the arrows beside its name.
+- **Totals:** How long you listened, the number of plays, songs and artists, and how much more or less than the period before.
+- **Daily chart:** One bar a day; the most heard day takes your accent colour. On a week, touch and hold a day's bar (or slide along the bars) to see that day's date and time heard; let go to see the daily average again.
+- **Most Played:** Your top song (by plays), artist and album (by time heard). Tap one for the 25 most played songs, artists or albums of that week or month. Tap a song to play the list from it, or an artist or album to open it in the library ("Not in Library" appears when it is gone).
 
 ### Scrobbling (ListenBrainz & Last.fm)
 

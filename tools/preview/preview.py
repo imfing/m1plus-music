@@ -290,10 +290,10 @@ def mainmenu_page(s, data, first=0, **kw):
     return PI.pod_page(s, 'm1plus_mainmenu', 9, first=first, order=order, marks={f'pod_mark{i}': i in ids for i in range(len(P.ITEMS))},
                        show={f'pod_dim{i}' for i in rest}, hide={f'pod_handle{i}' for i in rest}, **kw).convert('RGB')
 
-def sections_page(s, first=(0, 1), on=(0, 1)):
-    """Settings > Home Screen > Sections: the two rows in order (`first`: the ids, 0 Daily Mix, 1 Recent Albums), every one with its handle, the mark on for the ids in `on`, the others under a veil."""
-    return PI.pod_page(s, 'm1plus_sections', 9, order=['pod_hdr0'] + [f'pod_row{i}' for i in first], marks={f'pod_mark{i}': i in on for i in (0, 1)},
-                       show={f'pod_dim{i}' for i in (0, 1) if i not in on}).convert('RGB')
+def sections_page(s, first=(0, 1, 2), on=(0, 1, 2)):
+    """Settings > Home Screen > Sections: the three rows in order (`first`: the ids, 0 Daily Mix, 1 Recent Albums, 2 Listening Stats), every one with its handle, the mark on for the ids in `on`, the others under a veil."""
+    return PI.pod_page(s, 'm1plus_sections', 9, order=['pod_hdr0'] + [f'pod_row{i}' for i in first], marks={f'pod_mark{i}': i in on for i in (0, 1, 2)},
+                       show={f'pod_dim{i}' for i in (0, 1, 2) if i not in on}).convert('RGB')
 
 def pulldown_page(s, data):
     """Settings > Appearance > Control Center: the shown tiles in order (mark on, a handle) under Included Controls, then the hidden ones (mark off, a veil, no handle) under More Controls, as saved."""

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""out/preview/listens/*.png: concept mocks of a Listening Stats page (docs/modules/listens.md: the ledger is recorded, there is no page yet). Sample data; drawn with the built
-tree's font and images and the shared text model, the colours tools/pod_roles.py's. Approximate (PIL, not AWTK); no page of the payload stands behind these.
+"""out/preview/listens/*.png: concept mocks from before the Listening Stats page (the built page is drawn by preview_settings.py: docs/modules/listens.md "Page"). Sample data; drawn with the built
+tree's font and images and the shared text model, the colours tools/pod_roles.py's. Approximate (PIL, not AWTK); the variants here are not the shipped page.
 
 Usage: uv run python -I tools/preview/preview_listens.py WORKDIR [OUTDIR]     (WORKDIR: a built release tree; default OUTDIR out/preview/listens)
 """

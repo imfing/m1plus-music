@@ -70,6 +70,6 @@ Open **Extras → Pod** for a faithful virtual click-wheel interface, modelled o
 - **Volume & Now Playing modes:** Turn the wheel on Now Playing to adjust volume (the level bar stays visible for 2 seconds). Tap the centre button to cycle through extra screens before returning to the progress bar:
   - **Scrubber:** Turn the wheel to move through the song; playback jumps when you lift your finger.
   - **Shuffle:** Turn the wheel to choose **Off**, **Songs** or **Albums** (plays albums in random order, tracks within each album in order).
-  - **Lyrics:** Shown when a `.lrc` file sits beside the track; turn the wheel to scroll.
+  - **Lyrics:** Shown when a `.lrc` file sits beside the track or the song has lyrics in its own tags (MP3, FLAC and M4A); turn the wheel to scroll.
 
 > **Note:** The Scrubber and Shuffle overlays return automatically to the progress bar after 3 seconds without wheel movement.

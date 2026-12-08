@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Settings > Home Screen (the page, and Sections: Daily Mix and Recent Albums as two rows), > Main Menu and > Extras, drawn from the built tree's own pages (ui/m1plus_mainmenu.bin, ui/m1plus_extrascfg.bin): the Edit-mode look (docs/modules/menu.md) with the select mark
+"""Settings > Home Screen (the page, and Sections: Daily Mix, Recent Albums and Listening Stats as three rows), > Main Menu and > Extras, drawn from the built tree's own pages (ui/m1plus_mainmenu.bin, ui/m1plus_extrascfg.bin): the Edit-mode look (docs/modules/menu.md) with the select mark
 at the left, the reorder handle on the shown rows and the captions On Home / In Extras; a row being dragged (the lifted row on SG_FLOAT_BG, the others closed up around the empty slot); Settings > Extras
 (the same rows, no handle, off rows dimmed); Settings > Appearance > Control Center (ui/m1plus_pulldown.bin: the same rows under Included Controls / More Controls). Approximate (PIL, not AWTK).
 
@@ -44,7 +44,7 @@ def main():
                 ('Dragging Songs up', dragging(s, ids, 4, 1)),
                 ('Home Screen', crop(PSET.draw_page(s, 'm1plus_homeset'))),
                 ('Sections', crop(preview.sections_page(s))),
-                ('Sections, swapped, Daily Mix off', crop(preview.sections_page(s, (1, 0), (1,)))),
+                ('Sections, swapped, Daily Mix off', crop(preview.sections_page(s, (1, 0, 2), (1, 2)))),
                 ('Settings > Extras', crop(preview.extrascfg_page(s, EXTRAS))),
                 ('Control Center', crop(preview.pulldown_page(s, b'2063-1457\n')))], out)
     print(out)

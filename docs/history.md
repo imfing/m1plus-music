@@ -39,6 +39,8 @@ and [UI reference](ui.md).
 - **1.11.1:** fixes for Shuffle, Search, Queue Clear, missing files and Bluetooth skips.
 - **1.12.0:** built on official V2.3 instead of V2.1 (re-pinned with `tools/stockmap.py`); the
   update check accepts any `V<n>.<n>` package prefix.
+- **1.13.0:** Listening Stats pages and a Home card, Edit-style Main Menu, Extras and Control Center
+  settings with Home Sections, a weighted Daily Mix, tag lyrics and podcast Auto-Delete Played.
 
 ## Device findings
 

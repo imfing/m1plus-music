@@ -4,7 +4,7 @@ Home is your hub for music, playlists, podcasts and extras. Pull down from the t
 
 ## Home screen at a glance
 
-Home opens with your main library rows—**Cover Flow**, **Albums**, **Artists**, **Songs**, **Playlists** and **Extras**—followed by **Daily Mix** and **Recently Played** as you scroll down. Anything you pin sits above Cover Flow. While music is queued, a floating **mini player** appears at the bottom so you can see the playing track, pause, skip or jump straight to Now Playing without leaving Home.
+Home opens with your main library rows—**Cover Flow**, **Albums**, **Artists**, **Songs**, **Playlists** and **Extras**—followed, as you scroll down, by the sections **Daily Mix**, **Recently Played** and **Stats** (the **Last 7 Days** card; see [Listening Stats](09-streaming-and-online.md#listening-stats)). Anything you pin sits above Cover Flow. While music is queued, a floating **mini player** appears at the bottom so you can see the playing track, pause, skip or jump straight to Now Playing without leaving Home.
 
 Click any blue label below to jump straight to that chapter:
 
@@ -28,7 +28,7 @@ By default Home shows Cover Flow, Albums, Artists, Songs and Playlists, so those
 
 ## Daily Mix
 
-**Daily Mix** is a playlist the player makes for you from your own library: up to 25 songs you play often, favourites and a few you have not heard in a while, with a mix of artists and albums. It appears as a **Made for You** card on Home, between the menu rows and **Recently Played**, once your library holds at least 50 songs. The card's colours are drawn from the covers of the albums in the mix.
+**Daily Mix** is a playlist the player makes for you from your own library: 25 songs drawn from four groups: 10 favourites, 8 you have not heard for a while, 5 you have never played and 2 from anywhere in your library. Songs you play more often are likelier to be drawn, songs added in the last 30 days that you have never played count three times, and no song of the previous mix comes back. Artists and albums are mixed. It appears as a **Made for You** card on Home, between the menu rows and **Recently Played**, once your library holds at least 50 songs. The card's colours are drawn from the covers of the albums in the mix.
 
 <!-- shots: daily-mix-home, daily-mix | From left: the Made for You card on Home, scrolled down, and the Daily Mix page with its songs. -->
 
@@ -36,7 +36,7 @@ By default Home shows Cover Flow, Albums, Artists, Songs and Playlists, so those
 - **Open it:** Tap anywhere else on the card to open the Daily Mix page. **Play** starts the mix in order, **Shuffle** plays it in random order, and tapping a song starts the mix from that song. The line under the title shows when the mix was made.
 - **Save it:** Tap the **+** button on the page to save the mix as a normal playlist named **Daily Mix** plus its date. The button turns into a check once saved, so it is saved only once per mix.
 - **When it refreshes:** A new mix is made once a day while Home is open (a few seconds after you arrive), using your listening history and favourites. A small mark at the card's header shows while a new one is being made, and yesterday's mix stays until the new one is ready. The mix is kept on the card, so it follows the card.
-- **Turn off or regenerate:** Open **Settings → Home Screen**. Switch **Daily Mix** off to hide the card, or tap **Regenerate Daily Mix** to make a different mix the next time Home opens (a short message confirms). **Regenerate Daily Mix** is hidden while Daily Mix is off or the library is too small.
+- **Turn off or regenerate:** Open **Settings → Home Screen → Sections** and switch **Daily Mix** off to hide the card. Open **Settings → Home Screen** and tap **Regenerate Daily Mix** to make a different mix the next time Home opens (a short message confirms). **Regenerate Daily Mix** is hidden while Daily Mix is off or the library is too small.
 
 ## Pin to Home
 
@@ -61,9 +61,19 @@ Pin up to **six** favourites—albums, playlists, songs, artists, folders or pod
 
 Open **Settings → Home Screen** to decide which pages sit directly on Home and which live under **Extras**:
 
-- **Main Menu:** Show or hide items directly on Home (such as **Radio**, **Subsonic**, **Podcasts**, **Audiobooks**, **Folders**, **Search** or **Pod**).
-- **Extras:** Choose which items appear inside the Extras menu. **Settings** always stays accessible even if other Extras items are hidden.
-- **Recent Albums & Daily Mix:** Toggle these sections on Home, or tap **Regenerate Daily Mix** (takes effect on the next visit to Home).
+- **Main Menu:** Tap a row to show or hide it on Home (such as **Radio**, **Subsonic**, **Podcasts**, **Audiobooks**, **Folders**, **Search** or **Pod**). Drag a shown row's handle (the three bars at the right) to reorder the shown items; the captions **On Home** and **In Extras** tell the groups apart.
+- **Sections:** Lists **Daily Mix**, **Recent Albums** and **Listening Stats**, the sections below the menu rows. Tap a row to turn that section on or off and drag its handle to change their order on Home.
+- **Extras:** Choose which items appear inside the Extras menu with the same marks. **Settings** always stays accessible even if other Extras items are hidden.
+- **Regenerate Daily Mix:** Tap it on the **Home Screen** page to make a different mix on the next visit to Home.
+- **Restore defaults:** The round arrow at the top of **Main Menu**, **Sections**, **Extras** and **Control Center** asks first, then restores the defaults (the default menu, all three sections on in the default order, every Extras item shown, the default Control Center tiles).
+
+<!-- shots: mainmenu-drag:Home Screen > Main Menu, sections-settings:Home Screen > Sections | From left: Main Menu while a row is dragged to a new place, and the Sections page. A mark shows or hides an item; the handle at the right reorders. -->
+
+## Listening Stats card
+
+The **Stats** section on Home holds the **Last 7 Days** card: your listening time over the last seven days and a small bar chart with one bar a day, today at the right. Tap it to open the Listening Stats page. Turn it off or move it in **Settings → Home Screen → Sections**.
+
+<!-- shots: stats-home | The Last 7 Days card at the end of Home. -->
 
 ## Control Center — Page 1 (quick settings)
 
@@ -71,7 +81,7 @@ Pull down from the top edge of any screen to open Control Center. Page 1 holds u
 
 <!-- callouts: control-center | Wi-Fi (hold for Settings) -> 10-connectivity-display-power.md#wi-fi @ 21,79 | Bluetooth (hold for Settings) -> 10-connectivity-display-power.md#bluetooth @ 123,51,t | Button Lock -> 10-connectivity-display-power.md#buttons-and-power @ 197,51,t | Gain -> 07-equalizer-and-audio.md#sound-and-output-settings @ 299,79 | USB Audio -> 07-equalizer-and-audio.md#sound-and-output-settings @ 21,179 | System Settings -> 11-settings-and-reference.md @ 299,179 | Screen Brightness -> 10-connectivity-display-power.md#display-and-led-light @ 12,291 | Swipe left for Page 2 -> #control-center-page-2-now-playing @ 160,322,b -->
 
-Customize which tiles appear under **Settings → Appearance → Control Center**, and toggle tile text with **Control Labels**. The default **System Settings** tile is separate from the optional ones you can enable, which include **Sleep Timer**, **Settings** (opens the Settings page), **Equalizer**, **Power Off** (asks to confirm), **AirPlay**, **DLNA**, **Wi-Fi Transfer** and **Screenshot** (starts a 5 s or 10 s countdown).
+Customize which tiles appear under **Settings → Appearance → Control Center**: tap a tile to include it or leave it out, and drag its handle to reorder (at most eight tiles). Toggle tile text with **Control Labels**. The default **System Settings** tile is separate from the optional ones you can enable, which include **Sleep Timer**, **Settings** (opens the Settings page), **Equalizer**, **Power Off** (asks to confirm), **AirPlay**, **DLNA**, **Wi-Fi Transfer** and **Screenshot** (starts a 5 s or 10 s countdown).
 
 > **Note:** AirPlay and DLNA require Wi-Fi; the pull-down stays open after tapping them, and those tiles are unavailable during an active AirPlay session.
 

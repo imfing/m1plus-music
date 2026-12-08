@@ -144,7 +144,46 @@ def settings_library(c):
     return _page(c, 'm1plus_library')
 
 
-SHOTS = {'radio': radio, 'radio-np': radio_np, 'subsonic-root': subsonic_root, 'subsonic-folders': subsonic_folders,
+# ---- Listening Stats and Home Screen > Sections (preview_settings.py's painters of the built pages) --------------------------
+def stats_week(c):
+    import preview_settings as PS
+    return _page(c, 'm1plus_listens', state=PS.ls_page_state(0))
+
+
+def stats_top(c):
+    """Most Played (Songs) with songs of the manual's library, so the rows carry the albums' real covers."""
+    import preview_settings as PS
+    picks = ((1, 0, 23, 6120), (3, 1, 19, 5040), (0, 2, 17, 4380), (2, 0, 14, 3960), (4, 3, 12, 3300), (5, 1, 9, 2040))   # (album, track, plays, seconds)
+    songs = [(M.ALBUMS[a][5][t][0], M.ALBUMS[a][1], M.ALBUMS[a][4], plays, secs) for a, t, plays, secs in picks]
+    return c.bar(PS.lsk_page(c.s, 0, sample=songs).crop((0, 0, 320, 450)))
+
+
+def stats_home(c):
+    """The end of Home: the Recently Played shelf and the Last 7 Days card under it, the mini player over the page."""
+    import preview as P, preview_settings as PS
+    title, artist, _album, rgb = M.NOW[:4]
+    shelf = [(a[0], a[1], a[4]) for a in M.ALBUMS[:2]]
+    return c.bar(P.minibar_page(c.s, title, artist, rgb, shelf=(shelf,), week=PS.ls_home(c.s), scroll=None))
+
+
+def mainmenu_settings(c):
+    """Settings > Home Screen > Main Menu (the default menu): select marks, the shown rows' handles."""
+    import preview as P, preview_menucfg as MC
+    return c.bar(P.mainmenu_page(c.s, MC.DEFAULT).crop((0, 0, 320, 450)))
+
+
+def mainmenu_drag(c):
+    """Main Menu while Songs is dragged up (the lifted row, the others closed up around the slot)."""
+    import preview_menucfg as MC, pod_pages as PP
+    return c.bar(MC.dragging(c.s, PP.parse_menu_full(MC.DEFAULT)[0], 4, 1))
+
+
+def sections_settings(c):
+    import preview as P
+    return c.bar(P.sections_page(c.s).crop((0, 0, 320, 450)))
+
+
+SHOTS = {'stats-week': stats_week, 'stats-top': stats_top, 'stats-home': stats_home, 'sections-settings': sections_settings, 'mainmenu-settings': mainmenu_settings, 'mainmenu-drag': mainmenu_drag, 'radio': radio, 'radio-np': radio_np, 'subsonic-root': subsonic_root, 'subsonic-folders': subsonic_folders,
          'subsonic-signin': subsonic_signin, 'scrobble-settings': scrobble_settings, 'wifi-transfer': wifi_transfer,
          'wifi-settings': wifi_settings, 'bluetooth-settings': bluetooth_settings, 'appearance': appearance,
          'accent-picker': accent_picker, 'led-settings': led_settings, 'battery-history': battery_history, 'battery-activity': battery_activity,

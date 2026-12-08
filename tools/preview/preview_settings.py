@@ -469,12 +469,14 @@ LK_SAMPLE = (
      ('Post', 'Björk', (70, 110, 190), 30, 8340), ('Dummy', 'Portishead', (150, 120, 70), 26, 6540)])
 
 
-def lsk_page(s, kind=0, empty=False):
-    """The ranking page (patch/lspage.c lsk_render) of the week Nov 23 .. 29 on kind 0 Songs, 1 Artists, 2 Albums; empty: no entry ("No listening this week" in place of the rows). The rows' view is as high as its rows."""
+def lsk_page(s, kind=0, empty=False, sample=None):
+    """The ranking page (patch/lspage.c lsk_render) of the week Nov 23 .. 29 on kind 0 Songs, 1 Artists, 2 Albums; empty: no entry ("No listening this week" in place of the rows). The rows' view is as high as its rows.
+    sample: the kind's entries in LK_SAMPLE's form (the manual passes its own library's songs)."""
     import datetime, pod_i18n, lspage_model as M
     tr = lambda k: pod_i18n.TEXT[k]['en_US'] if k in pod_i18n.TEXT else k
     first = (datetime.date(2026, 11, 23) - datetime.date(1970, 1, 1)).days
-    top = [] if empty else sorted(LK_SAMPLE[kind], key=lambda e: -e[3]) if kind == 0 else LK_SAMPLE[kind]   # the songs by plays
+    entries = LK_SAMPLE[kind] if sample is None else sample
+    top = [] if empty else sorted(entries, key=lambda e: -e[3]) if kind == 0 else entries   # the songs by plays
     rows = M.rank_rows(tr, [(secs, plays, name, sub) for name, sub, _, plays, secs in top], song=kind == 0)
     root = awtk_ui.parse(open(os.path.join(s.tree, RAW, 'ui', 'm1plus_lsrank.bin'), 'rb').read())
     next(w for w in root.walk() if w.name == 'pod_lklist').h = max(1, len(rows)) * M.OFF['LKR_H']

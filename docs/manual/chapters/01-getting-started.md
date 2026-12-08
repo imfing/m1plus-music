@@ -4,7 +4,7 @@ M1+ Music replaces the Shanling M1 Plus interface with a fast, modern music play
 
 ## At a glance
 
-Home lists your library—Cover Flow, Albums, Artists, Songs, Playlists and Extras—with **Recently Played** below. While music plays, the floating mini player at the bottom shows the track and its controls.
+Home lists your library—Cover Flow, Albums, Artists, Songs, Playlists and Extras—with **Daily Mix**, **Recently Played** and your **Last 7 Days** listening card below. While music plays, the floating mini player at the bottom shows the track and its controls.
 
 <!-- shots: home-shelf | M1+ Music Home: the library rows, Recently Played and the mini player. -->
 

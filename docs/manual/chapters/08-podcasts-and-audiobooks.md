@@ -40,7 +40,7 @@ Open **Downloaded** on the Podcasts page to see finished episodes and active dow
 - A progress ring and percentage show the active download (a square inside the ring indicates running).
 - Tap a download row to pause it (keeping the partial file) and tap again to resume; open its **…** menu for **Pause**, **Resume**, **Retry** or **Cancel Download** (cancelling deletes the partial file immediately without asking).
 - Tap **… → Delete Played Episodes** at the top right of Downloaded to clear all finished downloaded episodes (except one currently playing) and reclaim card space.
-- To do this automatically, turn on **Settings → Library → Podcasts → Auto-Delete Played**: an episode you listened to the end is deleted when the next track starts. Saved episodes are kept.
+- To do this automatically, turn on **Settings → Library → Podcasts → Auto-Delete Played**: a downloaded episode you listened to the end is deleted when the next track starts. It stays marked played and can be downloaded again. Saved episodes and files you copied to the card yourself are kept.
 
 Downloads continue in the background while you search, refresh feeds, browse Discover, look up covers or check for updates.
 
