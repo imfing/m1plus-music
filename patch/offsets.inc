@@ -1345,9 +1345,12 @@
 /* The mix (tools/pod_mix.py is the model, test/pod/dailymix.py compares it with the compiled code): MIX_SONGS songs from a library of at least MIX_MIN_LIB
  * playable songs (else no mix), at most MIX_PER_ARTIST of one artist and MIX_PER_ALBUM of one album; when that leaves the mix short, MIX_PER_ARTIST2 and
  * MIX_PER_ALBUM2, then no limit (a library of few artists or albums still gets a full mix); an untagged artist or album is the song's folder; fewer than
- * MIX_MIN_SONGS whose files exist: no mix. Score = MIX_W_PLAYS * lg(plays, capped at MIX_PLAYS_CAP) + MIX_W_ARTIST * lg(the artist's
- * plays over the library, capped at MIX_ARTIST_CAP) + novelty (MIX_NOVEL0 never played, MIX_NOVEL1 once) + MIX_W_FAV if a favourite - MIX_W_RECENT * (100 - position)
- * / 100 for a song among the last 100 played (position 0 = the last one) + a day-seeded jitter of 0 .. MIX_JITTER - 1; lg(n) = 16 * log2(1 + n) in fixed point. */
+ * MIX_MIN_SONGS whose files exist: no mix. Four slots filled in order: MIX_SLOT_FAV favourites (played or a favourite; weight plays, capped at
+ * MIX_PLAYS_CAP, + MIX_W_BASE, MIX_FAV_X times for a favourite, cut to MIX_REC_MIN % for the last song played and rising to 100 % over the last 100 played),
+ * MIX_SLOT_BACK songs to hear again (played, not among the last 100 played; weight its plays, capped), MIX_SLOT_NEW never played (weight MIX_W_BASE + lg(the
+ * artist's plays over the library, capped at MIX_ARTIST_CAP), MIX_NEW_X times when added in the last MIX_NEW_DAYS days) and the rest any song (weight 1). A
+ * slot takes the song with the smallest day-seeded exponential variate / weight, so the chance is in proportion to the weight. The songs of the mix before
+ * are left out until the last step of the limits. lg(n) = 16 * log2(1 + n) in fixed point. Every weight stays under 65536 (the variate is 8192 at most). */
 #define MIX_SONGS 25
 #define MIX_MIN_SONGS 10
 #define MIX_PER_ARTIST 2
@@ -1355,14 +1358,15 @@
 #define MIX_PER_ARTIST2 4
 #define MIX_PER_ALBUM2 3
 #define MIX_MIN_LIB 50
-#define MIX_W_PLAYS 4
-#define MIX_W_ARTIST 2
-#define MIX_NOVEL0 60
-#define MIX_NOVEL1 30
-#define MIX_W_FAV 50
-#define MIX_W_RECENT 160
-#define MIX_JITTER 128
-#define MIX_PLAYS_CAP 200
+#define MIX_SLOT_FAV 10
+#define MIX_SLOT_BACK 8
+#define MIX_SLOT_NEW 5
+#define MIX_W_BASE 16
+#define MIX_FAV_X 4
+#define MIX_REC_MIN 50
+#define MIX_NEW_X 3
+#define MIX_NEW_DAYS 30
+#define MIX_PLAYS_CAP 120
 #define MIX_ARTIST_CAP 4000
 #define MIX_ALBUMS 3
 

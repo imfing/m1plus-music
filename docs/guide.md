@@ -18,7 +18,8 @@ Library shows how many songs you have and when the library was last updated; **A
 
 Home is where you choose what to listen to. It opens with Cover Flow, Albums, Artists, Songs,
 Playlists and Extras. Scroll down for Daily Mix and Recently Played. Anything you pin appears above
-Cover Flow.
+Cover Flow. Daily Mix is 25 songs drawn each day: songs you play often, songs you have not heard for a
+while and songs you never played. A new mix has no song of the one before.
 
 <!-- shots: home-menu, minibar, home | From left: Home, the mini player at the bottom of Home, and the M1+ Music icon on Shanling Home. -->
 

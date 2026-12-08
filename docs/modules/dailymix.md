@@ -105,18 +105,39 @@ Inputs come through the Songs page's `loadLocalClassList`: the library (`0xf001`
 (`0xf008`), Recently Played (`0xf007`, last 100) and Favourites (`0xf00a`). Songs match by path
 hash. Caps: `DM_LIB_MAX` 12,288 library songs, `DM_OFT_MAX` 8,192, `DM_FAV_MAX` 4,096.
 
-`score = MIX_W_PLAYS (4) x lg(plays, cap 200) + MIX_W_ARTIST (2) x lg(artist's plays, cap 4000) +
-novelty (60 never played, 30 played once) + 50 if a favourite - 160 x (100 - position) / 100 for
-a song among the last 100 played + a seeded jitter of 0..127`, with `lg(n) = 16 log2(1 + n)` in
-fixed point.
+The mix is **25 songs** (`MIX_SONGS`) in four slots, filled in this order. A song has a weight in
+each slot it can be in (`dm_weigh`, model `weights`); `p` is its plays, capped at `MIX_PLAYS_CAP`
+(120):
 
-- Selection is **25 songs** (`MIX_SONGS`), best score first, at most 2 songs of one artist and 2
-  of one album (names compared with ASCII case folded). Then a seeded Fisher-Yates shuffle and one
-  pass that pulls apart two songs of one artist side by side.
+| slot | songs | who | weight |
+|---|---|---|---|
+| favourites | `MIX_SLOT_FAV` 10 | played or a favourite | `p + MIX_W_BASE` (16), `MIX_FAV_X` (4) times for a favourite; among the last 100 played it keeps `MIX_REC_MIN` (50) % for the last song played, rising to 100 % |
+| hear again | `MIX_SLOT_BACK` 8 | played, not among the last 100 played | `p` |
+| new | `MIX_SLOT_NEW` 5 | never played | `MIX_W_BASE + lg(artist's plays, cap 4000)`, `MIX_NEW_X` (3) times when `time_create` is in the last `MIX_NEW_DAYS` (30) days |
+| any | the rest (2) | every song | 1 |
+
+`lg(n) = 16 log2(1 + n)` in fixed point.
+
+- **A weighted draw, not a ranking.** Every song gets one exponential variate for the day from
+  (seed, path hash) (`dm_expo`, 1..8192; the word is mixed with multiplies, `dm_mix`, because a
+  word linear in path xor seed ties two paths together on every day), and a slot takes the song with the smallest
+  variate / weight (compared as products, no division; the first of equal ones). A song's chance
+  is in proportion to its weight, so another day or another Regenerate draws another mix, and the
+  same seed and library always give the same one.
+- **No song of the mix before.** The path hashes of the mix on the card when the job starts
+  (yesterday's, or today's for Regenerate) are left out.
+- **Limits:** at most 2 songs of one artist and 2 of one album (names compared with ASCII case
+  folded), over all slots together.
+- A slot that runs out of songs leaves its places to the slots after it. Then a seeded
+  Fisher-Yates shuffle and one pass that pulls apart two songs of one artist side by side.
+- The play counts are the stock Most Played list's, which counts starts (a skipped song counts
+  too) and has no dates. "Hear again" therefore means "outside the last 100 played", not "not
+  heard for some weeks".
 - **Threshold:** a library under `MIX_MIN_LIB` (50) playable songs gets no mix and no card.
-- **Thin libraries loosen:** when the limits leave the mix under 25, they go to 4 per artist and
-  3 per album (`MIX_PER_ARTIST2`, `MIX_PER_ALBUM2`), then to no limit, so 300 songs by 3 artists
-  still make 25. The side-by-side pass is best effort.
+- **Thin libraries loosen:** when the limits leave the mix under 25, the slots are filled again
+  with 4 per artist and 3 per album (`MIX_PER_ARTIST2`, `MIX_PER_ALBUM2`), then with no limit and
+  the songs of the mix before allowed, so 300 songs by 3 artists still make 25. The side-by-side
+  pass is best effort.
 - An untagged artist or album is the song's folder (`dm_tag`), so an untagged library is not one
   capped "artist".
 - Under `MIX_MIN_SONGS` (10) left after the files are checked on the card means no mix, and the
@@ -130,9 +151,9 @@ and never at boot:
 | phase | one tick does |
 |---|---|
 | `OFT`, `REC`, `FAV` | load the list (the stock query), then `DM_SLICE` 1,536 records a tick hashed into our tables |
-| `LIB` | library hashes, plays, recent position, favourite, the artist's play total, `DM_SLICE` songs a tick |
-| `SCORE` | `2 x DM_SLICE` songs a tick |
-| `PICK` | one pick a tick, then the shuffle |
+| `LIB` | library hashes, plays, recent position, favourite, in the mix before, added lately, the artist's play total, `DM_SLICE` songs a tick |
+| `SCORE` | weights and the day's variate, `2 x DM_SLICE` songs a tick |
+| `PICK` | one search a tick: a pick, or the next slot or step of the limits; then the shuffle |
 | `COPY` | the picks copied with their strings from the library list, which is still the show list (read again only when another query came between, [libload](libload.md)); files not on the card dropped; names and top albums |
 | `ALBUM` | cover keys from the stock album list once, then one tone a tick |
 | `FIELD`, `BRIGHT`, `RENDER` | blob field, brightest pixel of the text zone, render passes of `DM_ROWS` 20 rows a tick |

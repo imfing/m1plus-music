@@ -4,12 +4,15 @@ patch/dailymix.c mirrors line by line (integers only; test/pod/dailymix.py runs 
 reader / writer of the two files the card is made from, as tools/pod_recent.py models patch/recent.c. Every number is in patch/offsets.inc (MIX_*, DM_*).
 
 A song is a dict: path, artist, album (str), plays (the Most Played count, 0 if none), recpos (its place in Recently Played, 0 = the last one played, None
-when it is not among the last 100), fav (a favourite).
+when it is not among the last 100), fav (a favourite), added (songtable.time_create, seconds since 1970; 0 or missing = unknown).
 
-  score    MIX_W_PLAYS * lg(plays) + MIX_W_ARTIST * lg(the artist's plays over the whole library) + novelty + favourite - recent + jitter(seed, path)
-  select   nothing under MIX_MIN_LIB songs; else MIX_SONGS songs, best score first, at most MIX_PER_ARTIST of one artist and MIX_PER_ALBUM of one album
-           (loosened to MIX_PER_ARTIST2 / MIX_PER_ALBUM2, then no limit, while the mix is short; an untagged artist or album is the song's folder); then a
-           seeded shuffle and a pass that pulls apart two songs of one artist side by side
+  slots    the mix is four slots filled in order: MIX_SLOT_FAV favourites, MIX_SLOT_BACK songs to hear again, MIX_SLOT_NEW never played, the rest any song
+  weights  a song's weight in each slot it can be in (weights); 0 = not in that slot
+  sample   every song gets one exponential variate from (seed, path) (expo); a slot takes the song with the smallest variate / weight, so a song's chance
+           is in proportion to its weight and every day draws another mix
+  select   nothing under MIX_MIN_LIB songs; else MIX_SONGS songs, at most MIX_PER_ARTIST of one artist and MIX_PER_ALBUM of one album, none of the mix before
+           (loosened to MIX_PER_ARTIST2 / MIX_PER_ALBUM2, then no limit and the mix before allowed, while the mix is short; an untagged artist or album is
+           the song's folder); then a seeded shuffle and a pass that pulls apart two songs of one artist side by side
 """
 import os, re, struct
 import cdefs
@@ -23,8 +26,10 @@ O = cdefs.defines(os.path.join(ROOT, 'patch', 'offsets.inc'))
 SONGS, MIN_SONGS, PER_ARTIST, PER_ALBUM = O['MIX_SONGS'], O['MIX_MIN_SONGS'], O['MIX_PER_ARTIST'], O['MIX_PER_ALBUM']
 MIN_LIB = O['MIX_MIN_LIB']
 CAPS = ((PER_ARTIST, PER_ALBUM), (O['MIX_PER_ARTIST2'], O['MIX_PER_ALBUM2']), (255, 255))   # the limits, loosened a step while the mix is short
-W_PLAYS, W_ARTIST, NOVEL0, NOVEL1, W_FAV, W_RECENT = (O[k] for k in ('MIX_W_PLAYS', 'MIX_W_ARTIST', 'MIX_NOVEL0', 'MIX_NOVEL1', 'MIX_W_FAV', 'MIX_W_RECENT'))
-JITTER, PLAYS_CAP, ARTIST_CAP, ALBUMS = O['MIX_JITTER'], O['MIX_PLAYS_CAP'], O['MIX_ARTIST_CAP'], O['MIX_ALBUMS']
+SLOTS = (O['MIX_SLOT_FAV'], O['MIX_SLOT_BACK'], O['MIX_SLOT_NEW'])      # the songs of the first three slots; the last slot is the rest
+TARGETS = tuple(sum(SLOTS[:k + 1]) for k in range(3)) + (SONGS,)       # the mix's length when each slot is full
+W_BASE, FAV_X, REC_MIN, NEW_X, NEW_DAYS = (O[k] for k in ('MIX_W_BASE', 'MIX_FAV_X', 'MIX_REC_MIN', 'MIX_NEW_X', 'MIX_NEW_DAYS'))
+PLAYS_CAP, ARTIST_CAP, ALBUMS = O['MIX_PLAYS_CAP'], O['MIX_ARTIST_CAP'], O['MIX_ALBUMS']
 MAX_NAMES, NAME, FILE_MAX, ART_HEAD, PATH = O['DM_MAX_NAMES'], O['DM_NAME'], O['DM_FILE_MAX'], O['DM_ART_HEAD'], O['DM_PATH']
 W, H = O['DM_W'], O['DM_H']
 PALETTE = ((70, 110, 190), (190, 90, 120), (60, 140, 150), (150, 120, 70))     # the tones a mix without covers gets (patch/dailymix.c dm_palette)
@@ -77,44 +82,68 @@ def art_seed(seed, first_path):
     return (seed ^ cc_fnv(first_path)) & M
 
 
-def jitter(seed, path_hash):
-    return xorshift32(xorshift32((path_hash ^ seed) | 1)) & (JITTER - 1)
+def mix32(x):
+    """A 32 bit finalizer (two multiplies between xor-shifts). Not linear over the bits, unlike xorshift32: words of two inputs that differ by a fixed
+    xor are unrelated, so the variates of two paths are independent from seed to seed."""
+    x ^= x >> 16; x = x * 0x85EBCA6B & M
+    x ^= x >> 13; x = x * 0xC2B2AE35 & M
+    return x ^ x >> 16
+
+
+def expo(seed, path_hash):
+    """The song's exponential variate for the day, 1..8192: 256 * -log2 of a 32 bit word from (seed, path), the octave and eight bits of the mantissa."""
+    u = mix32(mix32(path_hash) ^ seed) | 1
+    e = u.bit_length() - 1
+    return 8192 - (256 * e + (((u << (31 - e)) & M) >> 23 & 255))
 
 
 # ---- the mix ---------------------------------------------------------------------------------------------------------------------------------
-def score(s, artist_total, seed):
-    plays = min(s['plays'], 65535)
-    v = W_PLAYS * lg16(min(plays, PLAYS_CAP)) + W_ARTIST * lg16(min(artist_total, ARTIST_CAP))
-    if plays == 0: v += NOVEL0
-    elif plays == 1: v += NOVEL1
-    if s['fav']: v += W_FAV
-    if s['recpos'] is not None: v -= W_RECENT * (100 - s['recpos']) // 100
-    return v + jitter(seed, cc_fnv(s['path']))
+def weights(s, artist_total, now):
+    """The song's weight in the four slots, 0 = not in it (each under 65536).
+      favourites   played or a favourite: plays (capped at PLAYS_CAP) + W_BASE, FAV_X times for a favourite; a song among the last 100 played
+                   keeps REC_MIN % (the last one played) to 100 %
+      again        played and not among the last 100 played: its plays (capped)
+      new          never played: W_BASE + lg(the artist's plays over the library), NEW_X times when added in the last NEW_DAYS days
+      any          1"""
+    p = min(s['plays'], PLAYS_CAP)
+    wf = wb = wn = 0
+    if p or s['fav']:
+        wf = (p + W_BASE) * (FAV_X if s['fav'] else 1)
+        if s['recpos'] is not None: wf = wf * (REC_MIN + (100 - REC_MIN) * s['recpos'] // 100) // 100
+    if p and s['recpos'] is None: wb = p
+    if not p:
+        wn = W_BASE + lg16(min(artist_total, ARTIST_CAP))
+        added = s.get('added', 0)
+        if added and added <= now and now - added < NEW_DAYS * 86400: wn *= NEW_X
+    return wf, wb, wn, 1
 
 
-def select(songs, seed):
-    """The indices of the mix's songs in play order: none for a library under MIN_LIB songs, else SONGS (the limits loosen while the mix is short)."""
+def select(songs, seed, prev=(), now=0):
+    """The indices of the mix's songs in play order: none for a library under MIN_LIB songs, else SONGS (the limits loosen while the mix is short).
+    prev: the path hashes (cc_fnv) of the mix before; now: the time the mix is made, seconds since 1970."""
     n = len(songs)
     if n < MIN_LIB: return []
     art = [tag_hash(s['artist'], s['path']) for s in songs]
     alb = [tag_hash(s['album'], s['path']) for s in songs]
+    ph = [cc_fnv(s['path']) for s in songs]
     total = {}
     for s, a in zip(songs, art): total[a] = min(65535, total.get(a, 0) + min(s['plays'], 65535))
-    sc = [score(s, total[a], seed) for s, a in zip(songs, art)]
-    ca, cb, used, picks, lvl = [0] * n, [0] * n, [False] * n, [], 0
-    while len(picks) < SONGS:
-        best = -1
-        for i in range(n):
-            if used[i] or ca[i] >= CAPS[lvl][0] or cb[i] >= CAPS[lvl][1]: continue
-            if best < 0 or sc[i] > sc[best]: best = i
-        if best < 0:
-            if lvl == len(CAPS) - 1: break
-            lvl += 1
-            continue
-        used[best] = True; picks.append(best)
-        for i in range(n):
-            if art[i] == art[best]: ca[i] += 1
-            if alb[i] == alb[best]: cb[i] += 1
+    w = [weights(s, total[a], now) for s, a in zip(songs, art)]
+    e = [expo(seed, h) for h in ph]
+    old = [h in prev for h in ph]
+    ca, cb, used, picks = [0] * n, [0] * n, [False] * n, []
+    for lvl in range(len(CAPS)):
+        for slot in range(4):
+            while len(picks) < TARGETS[slot]:
+                best = -1
+                for i in range(n):
+                    if used[i] or not w[i][slot] or (old[i] and lvl < len(CAPS) - 1) or ca[i] >= CAPS[lvl][0] or cb[i] >= CAPS[lvl][1]: continue
+                    if best < 0 or e[i] * w[best][slot] < e[best] * w[i][slot]: best = i
+                if best < 0: break
+                used[best] = True; picks.append(best)
+                for i in range(n):
+                    if art[i] == art[best]: ca[i] += 1
+                    if alb[i] == alb[best]: cb[i] += 1
     k = len(picks)
     r = xorshift32(seed | 1)
     for i in range(k - 1, 0, -1):
