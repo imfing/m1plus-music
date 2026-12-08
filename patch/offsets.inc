@@ -945,6 +945,17 @@
 #define LS_PATH 1024         /* the listening history's path field (the id3 struct's path is 0x400 bytes); a longer path is written as "" (patch/listens.c) */
 #define LS_LINE 2200         /* one history line: six numbers (11 bytes each at most), the three tags and the path (2048 bytes at most), ten separators, bounded above */
 #define LS_RETRY 10          /* seconds after a history line that could not be written before the next try */
+/* Listening Stats' reader (patch/lsstats.c, docs/modules/listens.md "Reader"): every table has a fixed cap; past it the totals stay exact and a new key is left out */
+#define LSS_TOP 25            /* the entries of each ranking (songs, artists, albums) a load returns */
+#define LSS_SONGS 4096        /* distinct songs of one period (a power of two: the hash slots are twice it) */
+#define LSS_ARTISTS 1024      /* distinct artists of one period (a power of two) */
+#define LSS_ALBUMS 1024       /* distinct albums of one period (a power of two) */
+#define LSS_NAME 128          /* a ranking entry's name and its second line, bytes with the NUL (cut on a UTF-8 boundary) */
+#define LSS_RECENT 64         /* the latest listens of a file a "+" line can still be added to (the writer puts it within one or two lines) */
+#define LSS_CHUNK 4096        /* bytes a read */
+#define LSS_FILE_MAX 4194304  /* bytes read of one month file at most (some 20000 listens); the rest is left out */
+#define LSS_DIR_MAX 1200      /* directory entries looked at for an earlier or later month file (100 years of months) */
+#define LSS_WEEK_FIRST 1      /* the weekday a week starts on, 0 Sunday, 1 Monday */
 /* Queue History (patch/qhist.c, docs/modules/qhist.md) */
 #define QH_MIN_S 3           /* seconds heard (sc.heard) before a local song is written to the History, skipped or not */
 #define QH_MAX 100           /* entries the History keeps and loads: one a (path, CUE start), the newest */
@@ -1698,10 +1709,10 @@
 #define PDL_LINE_PITCH 80
 
 /* The segmented control (patch/common.c m1_segmented, docs/modules/ui-rules.md "Segmented control"; the Discover level's Shows | Episodes is the first): a fully rounded track (SEG_TRACK, #1C1C1E, as the cards) holding equal segments, the selected one a
- * fully rounded thumb (SEG_THUMB, #D1D1D6, black label) SEG_PAD inside the track on every side, the other labels white; a SEG_SEP (#3A3A3C) hairline half the track high between two unselected segments. Colours are color_t words (r, g, b, a bytes). */
+ * fully rounded thumb (SEG_THUMB, #636366, muted: its label is white as the others) SEG_PAD inside the track on every side; a SEG_SEP (#3A3A3C) hairline half the track high between two unselected segments. Colours are color_t words (r, g, b, a bytes). */
 #define SEG_PAD 3
 #define SEG_TRACK 0xff1e1c1cu /* the surface #1C1C1E */
-#define SEG_THUMB 0xffd6d1d1u
+#define SEG_THUMB 0xff666363u
 #define SEG_SEP 0xff3c3a3au
 #define SEG_LABEL_H 20 /* the label's rect: 18 px text */
 /* A chip row (the Search and Find Cover & Lyrics pages; geometry SE_CHIP_* of patch/search.h): the pill of a chip that is not selected, painted with m1_capsule; the selected one's is the page's own view. */
@@ -2116,6 +2127,94 @@
 #define BHS_MARK_CY 20
 #define BHS_SUB_CY 42
 #define BHS_PCT_CY 30
+
+/* The Listening Stats page (patch/lspage.c, tools/pod_ui.py cards_lshead / cards_lschart / cards_lsrow, tools/lspage_model.py, docs/modules/listens.md "Page"). Item coordinates (x 0 is the list's left, the card is x BHC_X .. + BHC_W).
+ * The head (pod_lshead, LSH_H): the Week | Month control (m1_segmented, LSH_SEG_H high at y 0 across the card), the stepper's chevrons (POD_CHEV_W x POD_CHEV_H, the left one mirrored) at x LSH_CHEV_L and LSH_CHEV_R centred on LSH_STEP_CY, the
+ * period's name on it, then the total from x LSH_X on one baseline, LSH_BASE, painted by the head: the numbers (LSH_NUM_PX, bold), each followed LSH_NUM_GAP later by its unit (LSH_UNIT_PX, grey), the next number LSH_UNIT_GAP after a unit;
+ * a run's line box (its px high) starts LSH_NUM_ASC / LSH_UNIT_ASC above the baseline (the font's trunc(ascender * px / (ascender - descender)), the same in default.ttf and lyrics.ttf; test/pod/lspage.py pins them); the counts line on
+ * LSH_SUB_CY and the difference on LSH_DELTA_CY. The chart (pod_lschart, LSC_H): a BHC_W x LSC_H card bitmap (BHC_R corners) blitted at x BHC_X; "Daily average" and its value centred on LSC_TOP_CY, one bar a day from LSC_PY0 down to
+ * LSC_PY0 + LSC_PH (a week LSC_WBAR wide LSC_WPITCH apart, radius LSC_WR; a month LSC_MBAR, LSC_MPITCH, LSC_MR; the bars centred in the card), the tallest the period's most heard day, a day without a listen a LSC_STUB px stub; the day labels
+ * centred under their bars on LSC_LAB_CY. A held touch on a week's card picks a bar by x alone (the nearest: each owns its pitch, the gap split round it). A Most Played row (pod_lsrow<k>, LSR_H): its BHC_W x LSR_H slice of the card (corners where it is the first or last row shown), the LSR_ART px art at LSR_ART_X, LSR_ART_Y in the card (radius
+ * LSR_ART_R; the artist's a circle), a hairline from LSR_HAIR_X in the card on its last px row unless it is the last row shown; the kind and the name from x LSR_TEXT_X centred on LSR_KIND_CY and LSR_NAME_CY, the time ending at LSR_TIME_R. */
+#define LSH_H 208
+#define LSH_SEG_H 36
+#define LSH_STEP_Y 40
+#define LSH_STEP_H 44
+#define LSH_STEP_CY 62
+#define LSH_CHEV_L 22
+#define LSH_CHEV_R 288
+#define LSH_X 24
+#define LSH_NUM_PX 46
+#define LSH_BASE 134
+#define LSH_NUM_ASC 35
+#define LSH_UNIT_PX 20
+#define LSH_UNIT_ASC 15
+#define LSH_NUM_GAP 5
+#define LSH_UNIT_GAP 10
+#define LSH_SUB_CY 164
+#define LSH_DELTA_CY 188
+#define LSC_H 150
+#define LSC_TOP_CY 22
+#define LSC_PY0 42
+#define LSC_PH 76
+#define LSC_LAB_CY 134
+#define LSP_HOLD_MS 150 /* a press held this long on a week's chart selects the bar under it (a scroll that starts on the chart passes SC_DRAG_PX first) */
+#define LSC_WBAR 22
+#define LSC_WPITCH 38
+#define LSC_WR 4
+#define LSC_MBAR 6
+#define LSC_MPITCH 9
+#define LSC_MR 2
+#define LSC_STUB 2
+#define LSC_BAR_RGB 0x8a /* a bar's grey; the tallest (or the selected day) is white, a stub #3A3A3C */
+#define LSR_H 64
+#define LSR_ART 44
+#define LSR_ART_X 14
+#define LSR_ART_Y 10
+#define LSR_ART_R 4
+#define LSR_HAIR_X 70
+#define LSR_TEXT_X 80
+#define LSR_KIND_CY 21
+#define LSR_NAME_CY 43
+#define LSR_TIME_R 278
+/* The Listening Stats card on Home (patch/lspage.c lhc_*, tools/pod_ui.py lsweek, tools/lspage_model.py home_card, docs/modules/listens.md "Home card"). The section pod_lsweek (SH_W x LHC_SEC_H, by default after the
+ * Recently Played shelf in the list's scroll view; Settings > Home Screen > Sections orders it): the heading in the first LHC_TOP px, then a BHC_W x LHC_H card bitmap (BHC_R corners) blitted at x BHC_X, y LHC_TOP. In it seven bars of LHC_BAR px, LHC_PITCH apart from x LHC_BX, from
+ * LHC_PY0 down to LHC_PY0 + LHC_PH (radius LHC_R; the most heard day in the accent fill, white under Neutral, the others LSC_BAR_RGB grey, a day without a listen a LSC_STUB px #3A3A3C stub); the shared chevron at
+ * LIST_CHEV_X centred on the card. "Last 7 Days" (LHC_CAP_PX, grey) and the total (LHC_TOT_PX, bold) from x LHC_TEXT_X, LHC_TEXT_W wide, centred on LHC_CAP_CY and LHC_TOT_CY of the card. */
+#define LHC_TOP 44 /* SH_TOP: the heading "Stats" (pod_lw_head) is the shelf's, at SH_HEAD_X, SH_HEAD_TOP */
+#define LHC_H 72
+#define LHC_SEC_H 124 /* LHC_TOP + LHC_H + 8 px of air under the card (the Daily Mix section's DM_BOTTOM) */
+#define LHC_TEXT_X 24
+#define LHC_TEXT_W 146
+#define LHC_CAP_CY 24
+#define LHC_CAP_PX 15
+#define LHC_TOT_CY 48
+#define LHC_TOT_PX 22
+#define LHC_BX 168
+#define LHC_BAR 8
+#define LHC_PITCH 14
+#define LHC_R 2
+#define LHC_PY0 16
+#define LHC_PH 40
+#define LHC_MS 100 /* the timer that starts the load and looks for its end */
+/* The ranking page behind a Most Played row (patch/lspage.c lk_*, tools/pod_ui.py cards_lkhead / cards_lklist). The head (pod_lkhead, LKH_H): the period's name (grey, a group caption's size) centred on LKH_CAP_CY,
+ * under it Songs | Artists | Albums (m1_segmented, LKH_SEG_H high at y LKH_SEG_Y across the card). The list (pod_lklist): LKR_H a row, the payload paints the rows in view: the rank centred in x LKR_RANK_X .. + LKR_RANK_W, the LSR_ART px art at LKR_ART_X,
+ * LKR_ART_Y (radius LSR_ART_R, an artist's a circle; both cut in the alpha), the name and its sub line from x LKR_TEXT_X centred on LKR_NAME_CY and LKR_SUB_CY (an artist's name alone on LKR_H / 2), the row's two figures (the one its kind ranks by, a song's plays or else the time heard, over the other) ending
+ * at LKR_R on the same lines; a hairline from LKR_TEXT_X to the list's edge on a row's last px row unless it is the last row. */
+#define LKH_H 78
+#define LKH_SEG_H 36
+#define LKH_SEG_Y 30
+#define LKH_CAP_CY 14
+#define LKR_H 64
+#define LKR_RANK_X 4
+#define LKR_RANK_W 32
+#define LKR_ART_X 40
+#define LKR_ART_Y 10
+#define LKR_TEXT_X 96
+#define LKR_NAME_CY 22
+#define LKR_SUB_CY 44
+#define LKR_R 296
+#define LKR_GAP 12 /* between the name and the time heard */
 
 /* The Volume page's bar (patch/volume.c vp_paint, docs/modules/volume.md; test/pod/volume.py checks them against tools/mod_icons.py VOLBAR_* and tools/pod_ui.py): pod_volbar is VB_W x VB_H, painted from the images pod_vol_track and pod_vol_fill (capsules of that size) and the glyph pod_ci_volume / pod_vol_ink (VB_ICON px) centred VB_ICON_CX from the left end; the fill is cut straight at the value. The Max tick is VB_TICK_W wide, VB_TICK_INSET short of the top and bottom, colour #6A6A6E. */
 #define VB_W 276

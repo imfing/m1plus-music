@@ -62,15 +62,17 @@ class DM(recent.ST):
         self.dlab = [self.widget(self.zv, 0, 0, 10, 10, self.daily) for _ in range(2)]
         for lab in self.dlab: self.u.mem_write(lab + 0x24, struct.pack('<H', 0x1))
         self.kids(self.daily, [self.dhead, self.busy, self.card, self.disc] + self.dlab)
-        self.kids(sv, self.rows + [self.daily, self.shelf, self.pad])
-        self.widgets.update({'pod_daily': self.daily, 'pod_dm_head': self.dhead, 'pod_dm_busy': self.busy, 'pod_dm_card': self.card, 'pod_dm_play': self.disc,
+        self.week = self.widget(self.zv, 0, 0, U.SH_W, O['LHC_SEC_H'], sv)       # the Listening Stats card's section (patch/lspage.c): hidden and insensitive, the asset's
+        self.u.mem_write(self.week + 0x24, struct.pack('<H', 0x1))
+        self.kids(sv, self.rows + [self.daily, self.shelf, self.week, self.pad])
+        self.widgets.update({'pod_lsweek': self.week, 'pod_daily': self.daily, 'pod_dm_head': self.dhead, 'pod_dm_busy': self.busy, 'pod_dm_card': self.card, 'pod_dm_play': self.disc,
                              'pod_dm_title': self.dlab[0], 'pod_dm_sub': self.dlab[1]})
         self.arrange(); self.relayout()
         self.stock_songlist = True
 
     def stack(self):
         arr = self.word(self.sv + 0x58); elms = self.word(arr + 8)
-        names = {self.daily: 'daily', self.shelf: 'shelf', self.pad: 'pad'}
+        names = {self.daily: 'daily', self.shelf: 'shelf', self.week: 'week', self.pad: 'pad'}
         return [names.get(c, self.rows.index(c) if c in self.rows else hex(c)) for c in (self.word(elms + 4 * i) for i in range(self.word(arr)))]
 
     def up(self): return self.is_shown(self.daily)
@@ -344,8 +346,8 @@ def text_tests(ctx):
     lab_w = lambda r: next(w for w in r.children if w.type == 'hscroll_label').w
     secs = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_sections.bin'), 'rb').read())
     sec_rows = [w for w in secs.find('pod_scrollview').children if w.type == 'list_item']
-    expect([r.name for r in rows] == [f'pod_row{i}' for i in range(4)] and [r.name for r in sec_rows] == ['pod_row0', 'pod_row1'] and lab_w(sec_rows[1]) == lab_w(sec_rows[0]),
-           'Settings > Home Screen has four rows (Regenerate Daily Mix the last); the Sections page has the rows Daily Mix and Recent Albums with one label box')
+    expect([r.name for r in rows] == [f'pod_row{i}' for i in range(4)] and [r.name for r in sec_rows] == ['pod_row0', 'pod_row1', 'pod_row2'] and lab_w(sec_rows[1]) == lab_w(sec_rows[0]) == lab_w(sec_rows[2]),
+           'Settings > Home Screen has four rows (Regenerate Daily Mix the last); the Sections page has the rows Daily Mix, Recent Albums and Listening Stats with one label box')
     sw_room, act_room = lab_w(sec_rows[0]), lab_w(rows[3])
     over = []
     for l in D.LOCALES:
@@ -373,7 +375,7 @@ def asset_tests(ctx):
     sv_n = menu.find('pod_scrollview')
     sec = sv_n.find('pod_daily')
     kids = [c.name for c in sv_n.children]
-    expect(kids[-3:] == ['pod_daily', 'pod_shelf', 'pod_pad'], f'the section sits after the rows and before the shelf ({kids[-4:]})')
+    expect(kids[-4:] == ['pod_daily', 'pod_shelf', 'pod_lsweek', 'pod_pad'], f'the section sits after the rows and before the shelf ({kids[-4:]})')
     expect(sec.type == 'view' and (sec.x, sec.y, sec.w, sec.h) == (0, 0, U.SH_W, D.DM_SEC_H) and sec.get('visible') == 'false' and sec.get('sensitive') == 'false',
            'pod_daily is a 310 x 272 view, hidden and insensitive in the asset')
     expect([c.name for c in sec.children] == ['pod_dm_head', 'pod_dm_busy', 'pod_dm_card', 'pod_dm_play', 'pod_dm_title', 'pod_dm_sub'], 'its children: the header, the busy mark, the card, the disc, the two style labels')
@@ -993,7 +995,22 @@ def menu_tests(ctx):
            and mw.vh() == rows_h + recent.SH_H1 + D.DM_SEC_H + O['MB_PAD'], 'Recent Albums first: the shelf under the rows, the Daily Mix section under it, the spacer last')
     mw.fs['/mnt/data/m1plus/home-sections'] = b'x\n'; mw.arrange(); mw.relayout()
     expect(mw.stack().index('daily') + 1 == mw.stack().index('shelf') and mw.y_of(mw.shelf) == rows_h + D.DM_SEC_H, 'any other content of the order file is the default: Daily Mix first')
-    del mw.fs['/mnt/data/m1plus/home-sections']
+    # the Listening Stats card is the third section: shown, it follows the shelf by default and the order file places it
+    WK, SEC = O['LHC_SEC_H'], '/mnt/data/m1plus/home-sections'
+    mw.u.mem_write(mw.week + 0x24, struct.pack('<H', 0xd))
+    cases = ((None, ['daily', 'shelf', 'week']), (b'l\n', ['week', 'daily', 'shelf']), (b'rld\n', ['shelf', 'week', 'daily']), (b'r\n', ['shelf', 'daily', 'week']), (b'ldr\n', ['week', 'daily', 'shelf']), (b'x\n', ['daily', 'shelf', 'week']))
+    for content, want in cases:
+        if content is None: mw.fs.pop(SEC, None)
+        else: mw.fs[SEC] = content
+        mw.arrange(); mw.relayout()
+        st, hs = mw.stack(), {'daily': D.DM_SEC_H, 'shelf': recent.SH_H1, 'week': WK}
+        ys, y = {}, rows_h
+        for n in want: ys[n] = y; y += hs[n]
+        secs = [n for n in st if isinstance(n, str)]
+        expect(secs == want + ['pad'] and all(mw.y_of(getattr(mw, n)) == ys[n] for n in want) and mw.y_of(mw.pad) == y and mw.vh() == y + O['MB_PAD'],
+               f'order file {content!r}: the sections {want} under the rows, each at the sum of the heights before it, the spacer last and the virtual height the sum ({secs})')
+    mw.fs.pop(SEC, None); mw.u.mem_write(mw.week + 0x24, struct.pack('<H', 0x1)); mw.arrange(); mw.relayout()
+    expect(mw.stack()[-1] == 'pad' and mw.y_of(mw.pad) == rows_h + D.DM_SEC_H + recent.SH_H1 and mw.vh() == rows_h + D.DM_SEC_H + recent.SH_H1 + O['MB_PAD'], 'the card off: it adds no height')
     # hit tests: a touch on the section's header or the gap falls to the section; a row above stays reachable
     mw.scroll_to(300); mw.relayout()
     hx, hy = mw.abs_pos(mw.daily)

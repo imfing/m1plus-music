@@ -141,11 +141,16 @@ def draw_page(s, key, full=False, state=None, lit=False, pal=None, pressed=None,
         elif c.name.startswith('pod_big'): draw_bigcard(s, im, c, y, ink, img, values)
         elif c.name == 'pod_qr': draw_qr(im, c, y, ink, values)
         elif c.name == 'pod_qrpill': draw_qrpill(s, im, c, y, ink, img, st.get('pill'))
+        elif c.name.startswith(('pod_lshead', 'pod_lschart', 'pod_lsrow')): draw_ls(s, im, c, y, img, st.get('ls'))
+        elif c.name == 'pod_title':   # a large title (pod_pages.BigTitle): the Songs page's heading, scrolling with the cards
+            t = c.children[0]; px = int(style(t, 'font_size'))
+            s.text(im, t.x, y + t.y + t.h / 2, s.clip(s.shown(t), px, t.w), px, ink(rgb(style(t, 'text_color'))))
+        elif c.name in ('pod_lkhead', 'pod_lklist'): draw_lk(s, im, c, y, st.get('lk'))
         else: draw_text_item(s, im, c, y, ink, st.get('texts'))
         y += c.h
     d.rectangle((0, 0, W - 1, NAV - 1), fill=base)   # the list is under the navbar: it clips at its top
     lt = next(w for w in root.walk() if w.name == 'label_title'); tpx = PI.title_px(s.tree)
-    s.text(im, lt.x, NAV / 2, s.clip(s.shown(lt), tpx, lt.w), tpx, ink((255, 255, 255)))
+    if lt.get('visible') != 'false': s.text(im, lt.x, NAV / 2, s.clip(s.shown(lt), tpx, lt.w), tpx, ink((255, 255, 255)))   # (hidden at rest under a large title)
     for name, bx, bw in (('ah_nav_back', 7, 44), ('ah_nav_np', 260, 60)):   # the glass navbar: Back (7, 0, 44, 50), Now Playing's round glass (260, 0, 60, 50)
         g = img(name); im.alpha_composite(g, (bx + (bw - g.width) // 2, (NAV - g.height) // 2))
     if full and im.height > SCREEN:
@@ -354,6 +359,159 @@ def draw_qrpill(s, im, c, y, ink, img, text=None):
     im.alpha_composite(big.resize((w, h), Image.LANCZOS), (x0, top))
     g = img('wt_qr'); im.alpha_composite(g, (x0 + ST.PILL_PAD, top + ST.PILL_DROP + (h - g.height) // 2))   # the margins move the icon square down PILL_DROP, the PNG's clear rows lift the glyph back
     s.text(im, x0 + ST.PILL_PAD + ST.PILL_GLYPH + ST.PILL_GAP, top + h / 2 + ST.PILL_DROP, text, px, ink(rgb(style(b, 'text_color'))))
+
+
+def ls_state(kind=0, loading=False, empty=False, sel=-1, accent='neutral', down=-1):
+    """A Listening Stats page state (patch/lspage.c lsp_render) from sample listens: kind 0 a week (Nov 23 .. 29), 1 a month (November 2026); loading: no numbers; empty: no listen;
+    sel >= 0: that day held on the chart (lsp_chart_show: its date and time heard in the header line, its bar white, the others grey); accent: the highlighted bar's fill (tools/palette.py ACCENTS); down >= 0: that Most Played row pressed."""
+    import datetime, pod_i18n, lspage_model as M
+    tr = lambda k: pod_i18n.TEXT[k]['en_US'] if k in pod_i18n.TEXT else k
+    week = [42, 95, 20, 0, 61, 130, 185]
+    month = [42, 95, 20, 0, 61, 130, 185, 77, 48, 12, 66, 90, 150, 176, 30, 55, 71, 0, 18, 84, 122, 160, 64, 40, 88, 51, 97, 143, 110, 38]
+    days, first = (7, (datetime.date(2026, 11, 23) - datetime.date(1970, 1, 1)).days) if kind == 0 else (30, (datetime.date(2026, 11, 1) - datetime.date(1970, 1, 1)).days)
+    secs = [0] * days if empty else [m * 60 for m in (week if kind == 0 else month)]
+    st = {'kind': kind, 'first': first, 'days': days, 'period': M.name(tr, kind, first, days), 'tr': tr, 'loading': loading, 'empty': empty and not loading, 'accent': accent, 'down': down}
+    if not loading and not empty:
+        total = sum(secs)
+        st.update(day_secs=secs, total=M.total(tr, total), avg=M.dur(tr, (total + days // 2) // days),
+                  sub=f'{96 if kind == 0 else 412} plays · {41 if kind == 0 else 96} songs · {17 if kind == 0 else 31} artists',
+                  delta=M.delta(tr, kind, total, total - (80 if kind == 0 else 370) * 60, 1),
+                  rows=[('Teardrop', M.fill(tr('%d plays'), 6 if kind == 0 else 23), (60, 140, 150)), ('Radiohead', M.dur(tr, 3780 if kind == 0 else 15720), (110, 130, 150)), ('Mezzanine', M.dur(tr, 3240 if kind == 0 else 13440), (60, 140, 150))])
+        if sel >= 0: st.update(sel=sel, cap=M.day_name(tr, first + sel), avg=M.dur(tr, secs[sel]))
+    elif empty and not loading:
+        st.update(total=M.total(tr, 0))
+    return st
+
+
+def ls_page_state(kind=0, loading=False, empty=False, sel=-1, accent='neutral', down=-1):
+    """draw_page's state for a Listening Stats state: the items lspage.c shows."""
+    st = ls_state(kind, loading, empty, sel, accent, down)
+    items = {'pod_note0' if kind == 0 else 'pod_note1'} if st['empty'] else set() if loading else {'pod_sec0', 'pod_lsrow0', 'pod_lsrow1', 'pod_lsrow2'}
+    return {'ls': st, 'items': items, 'hidden': {'pod_lschart'} if st['empty'] else set()}
+
+
+STATE['m1plus_listens'] = ls_page_state(0)   # Listening Stats (the Listening Stats card): a week with listens
+
+
+def draw_ls(s, im, c, y, img, st):
+    """Listening Stats' head, chart and rows as patch/lspage.c draws them (tools/lspage_model.py for the bitmaps; the texts the payload writes at the labels' places)."""
+    import lspage_model as M
+    if not st: return
+    def lab(name): return next(t for t in c.children if t.name == name)
+    def put(name, text, x=None, face=None, w=None):
+        t = lab(name); px = int(style(t, 'font_size')); a = style(t, 'text_align_h')
+        xx = t.x if x is None else x
+        anchor = {'left': 'l', 'right': 'r', 'center': 'm'}[a]
+        xa = xx if anchor == 'l' else xx + t.w if anchor == 'r' else xx + t.w / 2
+        s.text(im, xa, y + t.y + t.h / 2, text, px, rgb(style(t, 'text_color')), anchor, face)
+    def paste(px, x0, y0):
+        h, w = len(px), len(px[0]); b = Image.new('RGBA', (w, h)); b.putdata([(r, g, bl, a) for line in px for (a, r, g, bl) in line]); im.alpha_composite(b, (x0, y0))
+    if c.name == 'pod_lshead':
+        d = ImageDraw.Draw(im); h = M.OFF['LSH_SEG_H']; x0, w = ST.CM, ST.CARD_W
+        d.rounded_rectangle((x0, y, x0 + w - 1, y + h - 1), radius=h // 2, fill=rgb(ST.CARD_RGB))
+        seg = (w - 6) // 2; sx = x0 + 3 + st['kind'] * seg
+        d.rounded_rectangle((sx, y + 3, sx + seg - 1, y + h - 4), radius=(h - 6) // 2, fill=(0x63, 0x63, 0x66))
+        for k, word in enumerate(('Week', 'Month')):
+            s.text(im, x0 + 3 + k * seg + seg / 2, y + h / 2, st['tr'](word), 16, (255, 255, 255), 'm')
+        chev = img('pod_chev'); dim = not st.get('total') or st['loading']
+        for k, x in enumerate((M.OFF['LSH_CHEV_L'], M.OFF['LSH_CHEV_R'])):
+            g = chev.transpose(Image.FLIP_LEFT_RIGHT) if k == 0 else chev
+            if dim or k == 1: g = Image.composite(Image.new('RGBA', g.size, (0x3A, 0x3A, 0x3C, 255)), Image.new('RGBA', g.size, (0, 0, 0, 0)), g.getchannel('A'))
+            im.alpha_composite(g, (x, y + M.OFF['LSH_STEP_CY'] - g.height // 2))
+        put('pod_ls_period', st['period'])
+        x, base = M.OFF['LSH_X'], y + M.OFF['LSH_BASE']   # the total as lsp_on_head_paint draws it: each run's line box its ascent above the one baseline
+        for num, unit in st.get('total') or []:
+            for text, face, px, col, gap in ((num, s.title_face(num) or s.font, M.OFF['LSH_NUM_PX'], rgb(style(lab('pod_ls_n0'), 'text_color')), M.OFF['LSH_NUM_GAP']),
+                                             (unit, s.font, M.OFF['LSH_UNIT_PX'], rgb(style(lab('pod_ls_u0'), 'text_color')), M.OFF['LSH_UNIT_GAP'])):
+                face.draw(im, x, base - face.baseline(px), text, px, col + (255,)); x += face.width(text, px) + 2 + gap
+        put('pod_ls_sub', st.get('sub', '')); put('pod_ls_delta', st.get('delta', ''))
+    elif c.name == 'pod_lschart':
+        paste(M.chart(st.get('day_secs'), st['days'], st.get('sel', -1), M.hot_rgb(st['accent'])), ST.CM, y)
+        put('pod_lc_cap', st.get('cap') or s.shown(lab('pod_lc_cap'))); put('pod_lc_avg', st.get('avg', ''))
+        for text, cx in M.days_labels(st['tr'], st['first'], st['days']): put('pod_lc_d0', text, cx - 18)
+    else:
+        k = int(c.name[-1]); rows = st.get('rows') or [('', '', None)] * 3
+        paste(M.row(k == 0, k == 2, st.get('down') == k), ST.CM, y)
+        name, time, col = rows[k]
+        if col:
+            art = PI.sample_cover(col, M.ART); art = PI.rounded(art, M.ART // 2 if k == 1 else M.ART_R)
+            im.alpha_composite(art, (ST.CM + M.ART_X, y + M.ART_Y))
+        put(f'pod_ls_k{k}', s.shown(lab(f'pod_ls_k{k}'))); put(f'pod_ls_m{k}', name); put(f'pod_ls_t{k}', time)
+        ch = lab(f'pod_ls_c{k}'); g = img('pod_chev'); im.alpha_composite(g, (ch.x, y + ch.y))
+
+
+def ls_home(s, accent='neutral', down=False):
+    """The Listening Stats card's section of ui/m1plus_menu.bin (patch/lspage.c lhc_*, docs/modules/listens.md "Home card") for the sample week: the heading, the model's card bitmap at BHC_X, LHC_TOP, the chevron at LIST_CHEV_X centred on
+    the card, "Last 7 Days" and the total (the bold face) at their labels' places; accent: the most heard day's fill; down: pressed (the pressed card fill)."""
+    import lspage_model as M
+    st = ls_state(0, accent=accent); O = M.OFF
+    root = awtk_ui.parse(open(os.path.join(s.tree, RAW, 'ui', 'm1plus_menu.bin'), 'rb').read())
+    sec = next(w for w in root.walk() if w.name == 'pod_lsweek')
+    im = Image.new('RGBA', (320, sec.h), (0, 0, 0, 255))   # (the screen's width: the section ends 10 px short of it)
+    px = M.home_card(st['day_secs'], M.hot_rgb(accent), down)
+    b = Image.new('RGBA', (len(px[0]), len(px))); b.putdata([(r, g, bl, a) for line in px for (a, r, g, bl) in line]); im.alpha_composite(b, (O['BHC_X'], O['LHC_TOP']))
+    chev = s.img('pod_chev'); im.alpha_composite(chev, (O['LIST_CHEV_X'], O['LHC_TOP'] + (O['LHC_H'] - chev.height) // 2))
+    total = M.dur(st['tr'], sum(st['day_secs']))
+    for name, text, face in (('pod_lw_head', s.shown(next(w for w in sec.children if w.name == 'pod_lw_head')), None), ('pod_lw_cap', s.shown(next(w for w in sec.children if w.name == 'pod_lw_cap')), None), ('pod_lw_total', total, s.title_face(total))):
+        t = next(w for w in sec.children if w.name == name)
+        s.text(im, t.x + 2 * (name == 'pod_lw_head'), t.y + t.h / 2, text, int(style(t, 'font_size')), rgb(style(t, 'text_color')), 'l', face)
+    return im
+
+
+# The ranking page's sample rankings (the artists and albums by time heard; lsk_page sorts the songs by plays): (name, sub line, art colour, plays, seconds heard); an artist has no sub line.
+LK_SAMPLE = (
+    [('Teardrop', 'Massive Attack', (60, 140, 150), 23, 7560), ('Hyperballad', 'Björk', (70, 110, 190), 17, 5520), ('Everything In Its Right Place', 'Radiohead', (190, 90, 120), 19, 4740),
+     ('So What', 'Miles Davis', (70, 110, 190), 8, 4440), ('Windowlicker', 'Aphex Twin', (110, 90, 130), 11, 4020), ('Sour Times', 'Portishead', (150, 120, 70), 14, 3540),
+     ('Alone in Kyoto', 'Air', (90, 90, 96), 12, 3480), ('ルージュの伝言', 'ユーミン', (150, 80, 140), 9, 1620), ('Angel', 'Massive Attack', (60, 140, 150), 1, 380)],
+    [('Radiohead', '', (110, 130, 150), 61, 15720), ('Massive Attack', '', (60, 140, 150), 44, 13860), ('Miles Davis', '', (190, 140, 60), 21, 11400), ('Björk', '', (70, 110, 190), 38, 10260),
+     ('Portishead', '', (150, 120, 70), 29, 7440)],
+    [('Mezzanine', 'Massive Attack', (60, 140, 150), 41, 13440), ('Kid A', 'Radiohead', (190, 90, 120), 37, 10080), ('Kind of Blue', 'Miles Davis', (70, 110, 190), 17, 9060),
+     ('Post', 'Björk', (70, 110, 190), 30, 8340), ('Dummy', 'Portishead', (150, 120, 70), 26, 6540)])
+
+
+def lsk_page(s, kind=0, empty=False):
+    """The ranking page (patch/lspage.c lsk_render) of the week Nov 23 .. 29 on kind 0 Songs, 1 Artists, 2 Albums; empty: no entry ("No listening this week" in place of the rows). The rows' view is as high as its rows."""
+    import datetime, pod_i18n, lspage_model as M
+    tr = lambda k: pod_i18n.TEXT[k]['en_US'] if k in pod_i18n.TEXT else k
+    first = (datetime.date(2026, 11, 23) - datetime.date(1970, 1, 1)).days
+    top = [] if empty else sorted(LK_SAMPLE[kind], key=lambda e: -e[3]) if kind == 0 else LK_SAMPLE[kind]   # the songs by plays
+    rows = M.rank_rows(tr, [(secs, plays, name, sub) for name, sub, _, plays, secs in top], song=kind == 0)
+    root = awtk_ui.parse(open(os.path.join(s.tree, RAW, 'ui', 'm1plus_lsrank.bin'), 'rb').read())
+    next(w for w in root.walk() if w.name == 'pod_lklist').h = max(1, len(rows)) * M.OFF['LKR_H']
+    st = {'lk': {'kind': kind, 'tr': tr, 'period': M.name(tr, 0, first, 7), 'rows': rows, 'cols': [c for _, _, c, _, _ in top]},
+          'items': {'pod_note0'} if empty else set(), 'hidden': {'pod_lklist'} if empty else set()}
+    return draw_page(s, 'm1plus_lsrank', full=True, state=st, root=root)
+
+
+def draw_lk(s, im, c, y, st):
+    """The ranking page's head (Songs | Artists | Albums, the period's name) and its rows as patch/lspage.c paints them: the rank (the first three in ink), the art (an artist's round), the name and sub line cut to their room,
+    the time heard over the plays at the right, a hairline under each row but the last."""
+    import lspage_model as M
+    from pod_roles import INK_RGB, SUB_RGB, LINE_RGB
+    if not st: return
+    O, ink, sub, line = M.OFF, rgb(INK_RGB), rgb(SUB_RGB), rgb(LINE_RGB)
+    lab = lambda name: next(t for t in c.children if t.name == name)
+    if c.name == 'pod_lkhead':
+        t = lab('pod_lk_period'); s.text(im, t.x, y + t.y + t.h / 2, st['period'], int(style(t, 'font_size')), rgb(style(t, 'text_color')))
+        d = ImageDraw.Draw(im); h = O['LKH_SEG_H']; x0, w = ST.CM, ST.CARD_W; seg = (w - 6) / 3; y += O['LKH_SEG_Y']
+        d.rounded_rectangle((x0, y, x0 + w - 1, y + h - 1), radius=h // 2, fill=rgb(ST.CARD_RGB))
+        sx = x0 + 3 + st['kind'] * seg
+        d.rounded_rectangle((sx, y + 3, sx + seg - 1, y + h - 4), radius=(h - 6) // 2, fill=(0x63, 0x63, 0x66))
+        for k, word in enumerate(('Songs', 'Artists', 'Albums')):
+            if k and k - 1 != st['kind'] and k != st['kind']: d.line((x0 + 3 + k * seg, y + h // 4, x0 + 3 + k * seg, y + h - h // 4), fill=(0x3A, 0x3A, 0x3C))
+            s.text(im, x0 + 3 + k * seg + seg / 2, y + h / 2, st['tr'](word), 16, (255, 255, 255), 'm')
+        return
+    d = ImageDraw.Draw(im); H, artist = O['LKR_H'], st['kind'] == 1
+    for i, (rank, name, sb, time, plays) in enumerate(st['rows']):
+        ry = y + i * H
+        s.text(im, O['LKR_RANK_X'] + O['LKR_RANK_W'] / 2, ry + H / 2, rank, 18, ink if i < 3 else sub, 'm')
+        art = PI.rounded(PI.sample_cover(st['cols'][i], M.ART), M.ART // 2 if artist else M.ART_R)
+        im.alpha_composite(art, (O['LKR_ART_X'], ry + O['LKR_ART_Y']))
+        rooms = [O['LKR_R'] - s.font.width(v, px) - O['LKR_GAP'] - O['LKR_TEXT_X'] for v, px in ((time, 16), (plays, 14))]
+        s.text(im, O['LKR_TEXT_X'], ry + (H / 2 if artist else O['LKR_NAME_CY']), s.clip(name, 19, rooms[0]), 19, ink)
+        if sb: s.text(im, O['LKR_TEXT_X'], ry + O['LKR_SUB_CY'], s.clip(sb, 16, rooms[1]), 16, sub)
+        s.text(im, O['LKR_R'], ry + O['LKR_NAME_CY'], time, 16, ink, 'r'); s.text(im, O['LKR_R'], ry + O['LKR_SUB_CY'], plays, 14, sub, 'r')
+        if i < len(st['rows']) - 1: d.line((O['LKR_TEXT_X'], ry + H - 1, ST.LIST_W - 1, ry + H - 1), fill=line)
 
 
 def draw_text_item(s, im, c, y, ink=lambda c: c, texts=None):
@@ -645,6 +803,7 @@ def main():
            ('Settings > Home Screen', draw_page(s, 'm1plus_homeset')),
            ('Settings > Library', draw_page(s, 'm1plus_library')),
            ('Settings > Library, whole list', draw_page(s, 'm1plus_library', full=True)),
+           ('Home > Stats > Listening Stats', draw_page(s, 'm1plus_listens', full=True)),
            ('Settings > Now Playing', draw_page(s, 'm1plus_npset')),
            ('Settings > Now Playing > Display Mode', draw_page(s, 'm1plus_dispmode')),
            ('Settings > Now Playing > Theme', draw_page(s, 'm1plus_tapetheme')),
@@ -769,6 +928,17 @@ def main():
            ('Settings > General > Keyboards', draw_page(s, 'm1plus_keyboards', lit=True)),
            ('Settings > General > About (first screen)', draw_page(s, 'm1plus_about', lit=True)),
            ], lit)
+    # Listening Stats (docs/modules/listens.md "Page"): the page's states
+    ls = os.path.join(os.path.dirname(out), 'listens', 'page.png'); os.makedirs(os.path.dirname(ls), exist_ok=True)
+    import preview_accent as PA   # (the accent frame: the switch too, as the hooks tint it)
+    sheet([('Week', draw_page(s, 'm1plus_listens', full=True, state=ls_page_state(0))), ('Month', draw_page(s, 'm1plus_listens', full=True, state=ls_page_state(1))),
+           ('Week, Wednesday held', draw_page(s, 'm1plus_listens', state=ls_page_state(0, sel=2))), ('Week, the artist row pressed', draw_page(s, 'm1plus_listens', full=True, state=ls_page_state(0, down=1))), ('Loading', draw_page(s, 'm1plus_listens', state=ls_page_state(0, loading=True))), ('No listening this week', draw_page(s, 'm1plus_listens', state=ls_page_state(0, empty=True))),
+           ('Week, Teal accent', draw_page(s, 'm1plus_listens', state=ls_page_state(0, accent='teal'), pal=PA.Palette('black', 'teal')))], ls)
+    import preview as PV   # the Listening Stats card on Home, by default after the Recently Played shelf (Settings > Home Screen > Sections orders it; docs/modules/listens.md "Home card")
+    sheet([(f'Home, the end: {cap}', PV.minibar_page(s, 'Teardrop', 'Massive Attack', (60, 140, 150), shelf=(PV.SHELF_ALBUMS[:2],), week=ls_home(s, ac), scroll=None)) for cap, ac in (('Neutral', 'neutral'), ('Teal', 'teal'))]
+          + [('The card, Teal', ls_home(s, 'teal').convert('RGB')), ('The card, pressed', ls_home(s, down=True).convert('RGB'))], os.path.join(os.path.dirname(ls), 'home.png'))
+    rk = os.path.join(os.path.dirname(ls), 'rank.png')   # its ranking page (a Most Played row's tap)
+    sheet([('Most Played: Songs', lsk_page(s, 0)), ('Artists', lsk_page(s, 1)), ('Albums', lsk_page(s, 2)), ('No artist this week', lsk_page(s, 1, empty=True))], rk)
 
 
 if __name__ == '__main__':

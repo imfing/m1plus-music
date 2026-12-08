@@ -624,10 +624,10 @@ def settings_tests(ctx):
     sec_rows = [c for c in sec.find('pod_scrollview').children if c.name.startswith('pod_row')]
     expect(P.PAGES[P.SECTIONS_PAGE_INDEX] is SC and (sec_row.action, sec_row.arg) == (P.ACT_PAGE, P.SECTIONS_PAGE_INDEX) and P.PAGE_ORDER[-1] == SC.key and SC.kind == 'sections' and SC.rows == [] and SC.title == 'Sections',
            'the Home Screen page\'s Sections row opens the page, the last in PAGE_ORDER')
-    expect([r.name for r in sec_rows] == ['pod_row0', 'pod_row1'] and [pod_i18n.shown_english(next(c for c in r.children if c.type == 'hscroll_label')) for r in sec_rows] == P.SECTIONS_ROWS == ['Daily Mix', 'Recent Albums']
-           and [next(c for c in r.children if c.name == 'pod_icon').get('image') for r in sec_rows] == ['pod_ic_shuffle', 'pod_ic_recent']
+    expect([r.name for r in sec_rows] == ['pod_row0', 'pod_row1', 'pod_row2'] and [pod_i18n.shown_english(next(c for c in r.children if c.type == 'hscroll_label')) for r in sec_rows] == P.SECTIONS_ROWS == ['Daily Mix', 'Recent Albums', 'Listening Stats']
+           and [next(c for c in r.children if c.name == 'pod_icon').get('image') for r in sec_rows] == ['pod_ic_shuffle', 'pod_ic_recent', 'pod_ic_lsstats']
            and all(r.find(f'pod_mark{i}').get('image') == 'selected' and r.find(f'pod_handle{i}').get('image') == 'sg_cfghandle' and r.find(f'pod_dim{i}') is not None for i, r in enumerate(sec_rows)),
-           'the page has the rows Daily Mix and Recent Albums with the glyphs of the two switch rows, each with its mark, handle and veil')
+           'the page has the rows Daily Mix, Recent Albums and Listening Stats with their glyphs, each with its mark, handle and veil')
     hdrs = [c for c in sec.find('pod_scrollview').children if c.name.startswith('pod_hdr')]
     expect([h.name for h in hdrs] == ['pod_hdr0'] and [pod_i18n.shown_english(h.children[0]) for h in hdrs] == P.SECTIONS_TITLES == ['Below the Menu'] and hdrs[0].children[0].x == pod_ui.EDIT_HDR_X,
            'one caption, Below the Menu, at the x the other Edit-mode pages use')
@@ -1347,9 +1347,9 @@ def library_tests(ctx, on_row):
     vk_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_VOLKEYS)
     vsw, VK = f'pod_switch{vk_i}', '/mnt/data/m1plus/coverflow-volume-keys'
     sw = f'pod_switch{land_i}'
-    expect([(r.label, r.action) for r in C.rows] == [('Update Library', P.ACT_PAGE), ('Rebuild Covers', P.ACT_REBUILD), ('Rebuild Artist Photos', P.ACT_AREBUILD), ('Split Artists', P.ACT_ASPAGE), ('Split Genres', P.ACT_GSPAGE), ('Index Rail', P.ACT_AZRAIL), ('Section Headers', P.ACT_AZHEAD), ('Folder Album Cover', P.ACT_FOLDERCOVER), ('Landscape', P.ACT_LANDSCAPE), ('Start At', P.ACT_CFSTART), ('Slider', P.ACT_CFBAR), ('Volume Buttons', P.ACT_VOLKEYS), ('Listening Stats', P.ACT_LISTENS), ('Podcasts', P.ACT_PAGE), ('Scrobbling', P.ACT_SCROBPAGE)]
+    expect([(r.label, r.action) for r in C.rows] == [('Update Library', P.ACT_PAGE), ('Rebuild Covers', P.ACT_REBUILD), ('Rebuild Artist Photos', P.ACT_AREBUILD), ('Split Artists', P.ACT_ASPAGE), ('Split Genres', P.ACT_GSPAGE), ('Index Rail', P.ACT_AZRAIL), ('Section Headers', P.ACT_AZHEAD), ('Folder Album Cover', P.ACT_FOLDERCOVER), ('Landscape', P.ACT_LANDSCAPE), ('Start At', P.ACT_CFSTART), ('Slider', P.ACT_CFBAR), ('Volume Buttons', P.ACT_VOLKEYS), ('Listening Stats', P.ACT_LISTENS), ('View Stats', P.ACT_PAGE), ('Podcasts', P.ACT_PAGE), ('Scrobbling', P.ACT_SCROBPAGE)]
            and C.title == 'Library' and C.rows[0].arg == P.LIBUPDATE_PAGE_INDEX and P.row_kind(C.rows[0]) == 'link',
-           'the Library page: one card of Update Library (our page, a chevron), Rebuild Covers, Rebuild Artist Photos, then the List Navigation switches (Index Rail, Section Headers), Folder Album Cover (a switch) under Folders, Landscape and Volume Buttons (switches, the second with its note) under Cover Flow, the Listening Stats switch with its note, and the last card of two rows: Podcasts (a plain page link, no value) and Scrobbling (a value, On or Off)')
+           'the Library page: one card of Update Library (our page, a chevron), Rebuild Covers, Rebuild Artist Photos, then the List Navigation switches (Index Rail, Section Headers), Folder Album Cover (a switch) under Folders, Landscape and Volume Buttons (switches, the second with its note) under Cover Flow, the Listening Stats switch and the View Stats link with their note, and the last card of two rows: Podcasts (a plain page link, no value) and Scrobbling (a value, On or Off)')
 
     def open_lib(land=None, language=None, vk=None):
         m = Machine()

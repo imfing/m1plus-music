@@ -125,8 +125,8 @@ Connecting line).
 ## Segmented control
 
 One painter, `m1_segmented` (`patch/common.c`; constants `SEG_*`, model `tools/pod_show.py
-segmented`): fully rounded `#1C1C1E` track; selected segment a fully rounded `#D1D1D6` thumb (black
-label) floating 3 px inside; other labels white; short `#3A3A3C` hairline (half track high) between
+segmented`): fully rounded `#1C1C1E` track; selected segment a fully rounded muted `#636366` thumb
+floating 3 px inside; every label white; short `#3A3A3C` hairline (half track high) between
 two unselected segments, none beside the thumb. Neutral (no accent). First user: Podcasts Discover
 level's Shows | Episodes ([podcasts](podcasts.md)).
 

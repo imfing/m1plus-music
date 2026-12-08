@@ -101,7 +101,7 @@ def constants_and_asset_tests(ctx):
 
     sv = ui.find('pod_scrollview')
     kids = [c.name for c in sv.children]
-    expect(kids[-4:] == ['pod_pins', 'pod_daily', 'pod_shelf', 'pod_pad'], f'the pins are a child of the list\'s scroll view (the payload stacks them first) ({kids[-4:]})')
+    expect(kids[-5:] == ['pod_pins', 'pod_daily', 'pod_shelf', 'pod_lsweek', 'pod_pad'], f'the pins are a child of the list\'s scroll view (the payload stacks them first) ({kids[-5:]})')
     sec = sv.find('pod_pins')
     expect(sec.type == 'view' and (sec.x, sec.y, sec.w, sec.h) == (0, 0, 310, 256) and sec.get('visible') == 'false' and sec.get('sensitive') == 'false' and sec.get('style:normal:bg_color') == '#000000',
            'pod_pins is a 310 x 256 black view, hidden and insensitive in the asset')

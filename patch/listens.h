@@ -14,3 +14,7 @@ int listens_add(unsigned start, unsigned heard, int len, const char *artist, con
                 const char *path, int track, int cue, int *month);
 /* More of that play heard after its line (a pause, a stop, the track left, or a play again): "+<start>\t<seconds>" into the same month's file; 0 when written. */
 int listens_more(unsigned start, unsigned extra, int month);
+/* A count of the appends that wrote something since the start (it only grows): a reader keeping totals compares it to know the ledger moved. */
+unsigned listens_writes(void);
+/* Days since 1970-01-01 of a Gregorian date (y >= 1970); patch/lsstats.c counts local days with it. */
+long ls_days(int y, int m, int d);

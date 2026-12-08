@@ -236,11 +236,41 @@ TEXT = dict([
        'Vinilo', 'Vinile', 'แผ่นเสียง', 'Winyl', 'Винил', 'Вініл'),
     _t('Shown after 10 seconds on Now Playing.', '在正在播放界面停留10秒后显示。', '在正在播放畫面停留10秒後顯示。', '再生画面で10秒後に表示されます。', '지금 재생 화면에서 10초 후 표시됩니다.', "Affichée après 10 s sur Lecture en cours.", 'Nach 10 Sekunden auf „Jetzt läuft“.',
        'Se muestra tras 10 s en Reproduciendo.', 'Mostrata dopo 10 secondi in Riproduzione.', 'แสดงหลัง 10 วินาทีในหน้ากำลังเล่น', 'Pokazywane po 10 s na ekranie odtwarzania.', 'Через 10 с на экране «Сейчас играет».', 'Через 10 секунд на екрані «Зараз грає».'),
-    # Settings > Library > Listening Stats (patch/listens.c, docs/modules/listens.md); machine translations, unreviewed
+    # Settings > Library > Listening Stats (patch/listens.c, docs/modules/listens.md), also the page's title; machine translations, unreviewed
     _t('Listening Stats', '听歌统计', '聽歌統計', '再生統計', '감상 통계', 'Stats d\'écoute', 'Hörstatistik',
        'Estadísticas', 'Statistiche di ascolto', 'สถิติการฟัง', 'Statystyki słuchania', 'Статистика', 'Статистика'),
+    _t('Stats', '统计', '統計', '統計', '통계', 'Statistiques', 'Statistik',   # the Home card's heading
+       'Estadísticas', 'Statistiche', 'สถิติ', 'Statystyki', 'Статистика', 'Статистика'),
+    _t('View Stats', '查看统计', '查看統計', '統計を表示', '통계 보기', 'Voir les stats', 'Statistik anzeigen',
+       'Ver estadísticas', 'Mostra statistiche', 'ดูสถิติ', 'Pokaż statystyki', 'Показать статистику', 'Показати статистику'),
     _t('Keeps the songs you play on the card, for listening stats', '在存储卡上记录你播放的歌曲，用于听歌统计', '在記憶卡上記錄你播放的歌曲，用於聽歌統計', '再生した曲をカードに記録し、再生統計に使います', '재생한 곡을 카드에 기록해 감상 통계에 사용합니다', 'Garde sur la carte les morceaux écoutés, pour les statistiques', 'Speichert gespielte Titel auf der Karte für Hörstatistiken',
        'Guarda en la tarjeta las canciones que escuchas, para estadísticas', 'Salva sulla scheda i brani ascoltati, per le statistiche', 'เก็บเพลงที่คุณเล่นไว้ในการ์ด สำหรับสถิติการฟัง', 'Zapisuje odtwarzane utwory na karcie do statystyk słuchania', 'Сохраняет прослушанные песни на карте для статистики', 'Зберігає прослухані пісні на картці для статистики'),
+    # the Listening Stats page (patch/lspage.c, docs/modules/listens.md "Page"); machine translations, unreviewed. The period's names are the Podcasts dates' month keys
+    # ('Nov %d') and LS_MONTH_KEYS below; the durations '%d h %d min', '%d h', '%d min'; the counts '%d play(s)', '%d song(s)' and the two artist keys here.
+    _t('Week', '周', '週', '週', '주', 'Semaine', 'Woche', 'Semana', 'Settimana', 'สัปดาห์', 'Tydzień', 'Неделя', 'Тиждень'),
+    _t('Daily average', '日均', '日均', '1日平均', '일 평균', 'Moyenne par jour', 'Tagesdurchschnitt', 'Media diaria', 'Media giornaliera', 'เฉลี่ยต่อวัน', 'Średnio dziennie', 'В среднем за день', 'У середньому за день'),
+    _t('Top Song', '最常听的歌曲', '最常聽的歌曲', 'トップソング', '최다 재생 곡', 'Titre favori', 'Top-Titel', 'Canción top', 'Brano top', 'เพลงยอดนิยม', 'Top utwór', 'Топ песня', 'Топ пісня'),
+    _t('Top Artist', '最常听的艺人', '最常聽的藝人', 'トップアーティスト', '최다 재생 아티스트', 'Artiste favori', 'Top-Künstler', 'Artista top', 'Artista top', 'ศิลปินยอดนิยม', 'Top wykonawca', 'Топ исполнитель', 'Топ виконавець'),
+    _t('Top Album', '最常听的专辑', '最常聽的專輯', 'トップアルバム', '최다 재생 앨범', 'Album favori', 'Top-Album', 'Álbum top', 'Album top', 'อัลบั้มยอดนิยม', 'Top album', 'Топ альбом', 'Топ альбом'),
+    _t('No listening this week', '本周没有听歌记录', '本週沒有聽歌記錄', '今週の再生はありません', '이번 주 감상 기록 없음', 'Aucune écoute cette semaine', 'Diese Woche nichts gehört', 'Sin escuchas esta semana', 'Nessun ascolto questa settimana',
+       'ไม่มีการฟังในสัปดาห์นี้', 'Brak odsłuchań w tym tygodniu', 'На этой неделе ничего не слушали', 'Цього тижня нічого не слухали'),
+    _t('Last 7 Days', '最近 7 天', '最近 7 天', '過去7日間', '최근 7일', '7 derniers jours', 'Letzte 7 Tage', 'Últimos 7 días', 'Ultimi 7 giorni', '7 วันที่ผ่านมา', 'Ostatnie 7 dni', 'Последние 7 дней', 'Останні 7 днів'),   # the Home card (patch/lspage.c lhc_*)
+    _t('No listening this month', '本月没有听歌记录', '本月沒有聽歌記錄', '今月の再生はありません', '이번 달 감상 기록 없음', 'Aucune écoute ce mois-ci', 'Diesen Monat nichts gehört', 'Sin escuchas este mes', 'Nessun ascolto questo mese',
+       'ไม่มีการฟังในเดือนนี้', 'Brak odsłuchań w tym miesiącu', 'В этом месяце ничего не слушали', 'Цього місяця нічого не слухали'),
+    _t('%d artist', '%d 位艺人', '%d 位藝人', '%d 人のアーティスト', '아티스트 %d명', '%d artiste', '%d Künstler', '%d artista', '%d artista', '%d ศิลปิน', 'Wykonawcy: %d', 'Исполнители: %d', 'Виконавці: %d'),
+    _t('%d artists', '%d 位艺人', '%d 位藝人', '%d 人のアーティスト', '아티스트 %d명', '%d artistes', '%d Künstler', '%d artistas', '%d artisti', '%d ศิลปิน', 'Wykonawcy: %d', 'Исполнители: %d', 'Виконавці: %d'),
+    _t('%s more than the week before', '比上周多 %s', '比上週多 %s', '先週より %s 多い', '지난주보다 %s 더', '%s de plus que la semaine précédente', '%s mehr als in der Vorwoche', '%s más que la semana anterior', '%s in più della settimana prima',
+       'มากกว่าสัปดาห์ก่อน %s', 'O %s więcej niż tydzień wcześniej', 'На %s больше, чем неделей ранее', 'На %s більше, ніж тижнем раніше'),
+    _t('%s less than the week before', '比上周少 %s', '比上週少 %s', '先週より %s 少ない', '지난주보다 %s 덜', '%s de moins que la semaine précédente', '%s weniger als in der Vorwoche', '%s menos que la semana anterior', '%s in meno della settimana prima',
+       'น้อยกว่าสัปดาห์ก่อน %s', 'O %s mniej niż tydzień wcześniej', 'На %s меньше, чем неделей ранее', 'На %s менше, ніж тижнем раніше'),
+    _t('%s more than the month before', '比上月多 %s', '比上月多 %s', '先月より %s 多い', '지난달보다 %s 더', '%s de plus que le mois précédent', '%s mehr als im Vormonat', '%s más que el mes anterior', '%s in più del mese prima',
+       'มากกว่าเดือนก่อน %s', 'O %s więcej niż miesiąc wcześniej', 'На %s больше, чем месяцем ранее', 'На %s більше, ніж місяцем раніше'),
+    _t('%s less than the month before', '比上月少 %s', '比上月少 %s', '先月より %s 少ない', '지난달보다 %s 덜', '%s de moins que le mois précédent', '%s weniger als im Vormonat', '%s menos que el mes anterior', '%s in meno del mese prima',
+       'น้อยกว่าเดือนก่อน %s', 'O %s mniej niż miesiąc wcześniej', 'На %s меньше, чем месяцем ранее', 'На %s менше, ніж місяцем раніше'),
+    _t('The same as the week before', '与上周相同', '與上週相同', '先週と同じ', '지난주와 같음', 'Autant que la semaine précédente', 'So viel wie in der Vorwoche', 'Igual que la semana anterior', 'Come la settimana prima',
+       'เท่ากับสัปดาห์ก่อน', 'Tyle samo co tydzień wcześniej', 'Столько же, сколько неделей ранее', 'Стільки ж, скільки тижнем раніше'),
+    _t('The same as the month before', '与上月相同', '與上月相同', '先月と同じ', '지난달과 같음', 'Autant que le mois précédent', 'So viel wie im Vormonat', 'Igual que el mes anterior', 'Come il mese prima',
+       'เท่ากับเดือนก่อน', 'Tyle samo co miesiąc wcześniej', 'Столько же, сколько месяцем ранее', 'Стільки ж, скільки місяцем раніше'),
     # Settings > Buttons & Power > Tap for Volume (patch/volume.c, docs/modules/volume.md); machine translations, unreviewed
     _t('Tap for Volume', '点按调音量', '點按調音量', 'タップで音量', '탭하여 볼륨', 'Toucher: volume', 'Tippen: Lautstärke',
        'Tocar: volumen', 'Tocca: volume', 'แตะเพื่อเสียง', 'Dotyk: głośność', 'Касание: звук', 'Дотик: гучність'),
@@ -1216,6 +1246,7 @@ TEXT = dict([
     _t('Waiting', '等待中', '等待中', '待機中', '대기 중', 'En attente', 'Wartet', 'En espera', 'In attesa', 'รอคิว', 'Oczekuje', 'Ожидание', 'Очікування'),
     _t('Paused', '已暂停', '已暫停', '一時停止中', '일시 중지됨', 'En pause', 'Pausiert', 'En pausa', 'In pausa', 'หยุดชั่วคราว', 'Wstrzymano', 'Приостановлено', 'Призупинено'),
     _t('Failed', '失败', '失敗', '失敗', '실패', 'Échec', 'Fehler', 'Error', 'Errore', 'ล้มเหลว', 'Błąd', 'Сбой', 'Збій'),
+    _t('Not in Library', '不在资料库中', '不在資料庫中', 'ライブラリにありません', '보관함에 없음', 'Pas dans la bibliothèque', 'Nicht in der Mediathek', 'No está en la biblioteca', 'Non presente nella libreria', 'ไม่อยู่ในคลัง', 'Brak w bibliotece', 'Нет в медиатеке', 'Немає в медіатеці'),
     _t('Not found', '未找到', '找不到', '見つかりません', '찾을 수 없음', 'Introuvable', 'Nicht gefunden', 'No encontrado', 'Non trovato', 'ไม่พบ', 'Nie znaleziono', 'Не найдено', 'Не знайдено'),
     _t('Not audio', '不是音频', '不是音訊', '音声ではありません', '오디오가 아님', "Pas de l'audio", 'Kein Audio', 'No es audio', 'Non è audio', 'ไม่ใช่เสียง', 'To nie audio', 'Не аудио', 'Не аудіо'),
     _t('Card is full', '存储卡已满', '記憶卡已滿', 'カードがいっぱいです', '카드가 가득 참', 'Carte pleine', 'Karte voll', 'Tarjeta llena', 'Scheda piena', 'การ์ดเต็ม', 'Karta pełna', 'Карта заполнена', 'Картка заповнена'),
@@ -2144,6 +2175,20 @@ _MONTHS = {   # locale -> the twelve month texts
     'uk_UK': [f'%d {x}' for x in ('січ.', 'лют.', 'бер.', 'квіт.', 'трав.', 'черв.', 'лип.', 'серп.', 'вер.', 'жовт.', 'лист.', 'груд.')],
 }
 TEXT.update(_t(k, *[_MONTHS[loc][i] for loc in _L]) for i, k in enumerate(_MONTH_KEYS))
+# The Listening Stats page's month (patch/lspage.c): the month's full name and its year (the %d), as a calendar's title says it ("November 2026", "2026年11月").
+LS_MONTH_KEYS = tuple(f'{m} %d' for m in ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'))
+_LS_MONTHS = {
+    'zh_CN': [f'%d年{m}月' for m in range(1, 13)], 'zh_HK': [f'%d年{m}月' for m in range(1, 13)], 'ja_JP': [f'%d年{m}月' for m in range(1, 13)], 'ko_KR': [f'%d년 {m}월' for m in range(1, 13)],
+    'fr_FR': [f'{x} %d' for x in ('janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre')],
+    'ge_DE': [f'{x} %d' for x in ('Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember')],
+    'sp_ES': [f'{x} de %d' for x in ('enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre')],
+    'it_IT': [f'{x} %d' for x in ('gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre')],
+    'th_TH': [f'{x} %d' for x in ('มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม')],
+    'po_PL': [f'{x} %d' for x in ('Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień')],
+    'ru_RU': [f'{x} %d' for x in ('Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь')],
+    'uk_UK': [f'{x} %d' for x in ('Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень')],
+}
+TEXT.update(_t(k, *[_LS_MONTHS[loc][i] for loc in _L]) for i, k in enumerate(LS_MONTH_KEYS))
 # The lock screen's date (docs/modules/lockscreen.md "The date"): the short date of each language, e.g. "Wed, Nov 11", "11月11日 周三", "Mi., 11. Nov.". Three kinds of key:
 # the digit_clock format (LOCK_DATE_KEY, the asset's own format; the payload sets its translation at the page's init: M / D numbers, MMM and W the names below, the rest copied),
 # and the weekday and month names, which demo's formatter itself looks up (wstr_format_date_time; tools/mod_lockscreen.py patch_date_names). A format's own letters must not be
@@ -2187,7 +2232,7 @@ TEXT.update([
     _t('%dh ago', '%d小时前', '%d小時前', '%d時間前', '%d시간 전', 'il y a %d h', 'vor %d Std.', 'hace %d h', '%d h fa', '%d ชั่วโมงที่แล้ว', '%d godz. temu', '%d ч назад', '%d год тому'),
     _t('%dd ago', '%d天前', '%d天前', '%d日前', '%d일 전', 'il y a %d j', 'vor %d T.', 'hace %d d', '%d g fa', '%d วันที่แล้ว', '%d dn. temu', '%d дн. назад', '%d дн. тому'),
 ])
-DATE_KEYS = _MONTH_KEYS + (', %d', '%dm ago', '%dh ago', '%dd ago', 'Refreshing %d/%d…', 'Part %d of %d', 'Exported %d show', 'Exported %d shows', 'Band %d', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Scrobbles sent: %d', 'Card error, %d sent', 'Upload failed, %d sent')   # keys with a %d that do not start with it (the tables test, test/pod/i18n.py)
+DATE_KEYS = _MONTH_KEYS + LS_MONTH_KEYS + (', %d', '%dm ago', '%dh ago', '%dd ago', 'Refreshing %d/%d…', 'Part %d of %d', 'Exported %d show', 'Exported %d shows', 'Band %d', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Scrobbles sent: %d', 'Card error, %d sent', 'Upload failed, %d sent')   # keys with a %d that do not start with it (the tables test, test/pod/i18n.py)
 # The Navidrome Server page (patch/ndserver.c, tools/pod_ndserver.py): the row labels (the keyboard's titles and placeholders too), the two confirmations and the toasts. "Navidrome" stays as it is.
 TEXT.update([
     _t('Server', '服务器', '伺服器', 'サーバー', '서버', 'Serveur', 'Server', 'Servidor', 'Server', 'เซิร์ฟเวอร์', 'Serwer', 'Сервер', 'Сервер'),

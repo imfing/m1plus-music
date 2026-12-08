@@ -313,8 +313,8 @@ def file_and_layout_tests(ctx):
     ui = awtk_ui.parse(open(menu_asset, 'rb').read())
     sv_n = ui.find('pod_scrollview')
     kids = [c.name for c in sv_n.children]
-    expect(kids[-4:] == ['pod_pins', 'pod_daily', 'pod_shelf', 'pod_pad'] and kids[:-4] == [f'pod_row{i}' for i in range(len(pod_pages.MENU.rows))],
-           f'the rows, then the Home pins (the payload puts them first), the Daily Mix section, the shelf (below the last row), the spacer is last ({kids[:3]}..{kids[-4:]})')
+    expect(kids[-5:] == ['pod_pins', 'pod_daily', 'pod_shelf', 'pod_lsweek', 'pod_pad'] and kids[:-5] == [f'pod_row{i}' for i in range(len(pod_pages.MENU.rows))],
+           f'the rows, then the Home pins (the payload puts them first), the Daily Mix section, the shelf (below the last row), the Listening Stats card, the spacer is last ({kids[:3]}..{kids[-5:]})')
     sh = sv_n.find('pod_shelf')
     expect(sh.type == 'view' and (sh.x, sh.y, sh.w, sh.h) == (0, 0, O['SH_W'], SH_H3) and sh.get('visible') == 'false' and sh.get('sensitive') == 'false'
            and sh.get('style:normal:bg_color') == '#000000', 'pod_shelf is a 310 x 182 view after the rows, hidden and insensitive in the asset, black')
@@ -1044,7 +1044,7 @@ def refresh_and_fallback_tests(ctx):
     homeset = pod_pages.HOMESET_PAGE
     homeset_i = next(i for i, r in enumerate(pod_pages.SETTINGS_PAGE.rows) if r.action == pod_pages.ACT_PAGE and r.arg == pod_pages.HOMESET_PAGE_INDEX)
     expect([(r.label, r.action) for r in homeset.rows] == [('Main Menu', pod_pages.ACT_PAGE), ('Sections', pod_pages.ACT_PAGE), ('Extras', pod_pages.ACT_PAGE), ('Regenerate Daily Mix', pod_pages.ACT_REGEN)]
-           and not [r for r in homeset.rows if r.action in pod_pages.SWITCH_ACTIONS] and homeset.rows[1].arg == pod_pages.SECTIONS_PAGE_INDEX and pod_pages.SECTIONS_ROWS == ['Daily Mix', 'Recent Albums'],
+           and not [r for r in homeset.rows if r.action in pod_pages.SWITCH_ACTIONS] and homeset.rows[1].arg == pod_pages.SECTIONS_PAGE_INDEX and pod_pages.SECTIONS_ROWS == ['Daily Mix', 'Recent Albums', 'Listening Stats'],
            'the Home Screen page has the link row Sections instead of the Recent Albums and Daily Mix switches; the page\'s rows are those two')
     expect('Recent Albums' in pod_i18n.TEXT and all(pod_i18n.TEXT['Recent Albums'][l] for l in pod_i18n.LOCALES) and len(pod_i18n.TEXT['Recent Albums']) == 13,
            'with a text in all 13 languages (the shorter wording the Spanish and Ukrainian rows need)')

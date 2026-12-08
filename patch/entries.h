@@ -434,3 +434,7 @@ void dt_field_text(int field, char *buf, int n);
 int dt_chosen(int arg);
 int dt_set(int arg);
 int dt_apply(int which); /* Set Date (0) / Set Time (1) */
+/* patch/lspage.c: the Listening Stats page loads the period it shows (page_refresh: as it opens and each time it is back in front) */
+void lspage_show(void *win);
+/* ... and its ranking page (a Most Played row's tap) shows the rankings that row's load held (open_page, once a window) */
+void lsrank_show(void *win);

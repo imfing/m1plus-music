@@ -210,7 +210,7 @@ void *m1_make_chevron(void);
 void m1_capsule(void *canvas, int view_h, int x, int y, int w, int h, int r, unsigned c);
 /* The segmented control (docs/modules/ui-rules.md "Segmented control"): a SEG_TRACK capsule w x h at (x, y) holding n equal segments, the selected one a SEG_THUMB capsule floating SEG_PAD inside the track; a SEG_SEP
  * hairline half the track high between two segments that are both unselected (none beside the thumb); each label (label[k], len[k] wide chars) centred in its segment, in the style label st_on on the thumb and st_off elsewhere.
- * Nothing is painted outside view_h's rows; the caller makes the label styles (their ink is dark on the thumb, light on the track). */
+ * Nothing is painted outside view_h's rows; the caller makes the label styles (white ink both: the thumb is a muted grey). */
 void m1_segmented(void *canvas, int view_h, int x, int y, int w, int h, int n, int sel, void *st_on, void *st_off,
                   const unsigned *const *label, const int *len);
 /* A POD_CROSS px square bitmap of a grey x (the Search page's recent searches remove it), made as the chevron; NULL when it cannot be made. */

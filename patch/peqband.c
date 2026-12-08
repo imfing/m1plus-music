@@ -107,8 +107,9 @@ static int bd_set(int r, double v) {
  * Bitmaps: the control's container and pill, the card with its tracks, the fill, the thumb, the ring
  */
 static unsigned bd_seg_px(int x, int y, int w, int h) { return tb_cpx(TB_CARD_GREY, tb_cover(x, y, w, h, BD_SEG_R)); }
+#define BD_PILL_GREY 100 /* the muted thumb of the segmented control (SEG_THUMB, #636366) as a neutral grey */
 static unsigned bd_pill_px(int x, int y, int w, int h) {
-    return tb_px(229, tb_cover(x, y, w, h, BD_SEG_R - BD_SEG_PAD + 1));
+    return tb_px(BD_PILL_GREY, tb_cover(x, y, w, h, BD_SEG_R - BD_SEG_PAD + 1));
 }
 
 /* The card: #1C1C1E with BD_HSL_R corners, a hairline under the first two rows and a track (a capsule, grey 62) in each row. */
@@ -191,7 +192,6 @@ static int bd_on_hpaint(void *ctx, void *e) {
 static void bd_texts(void) {
     peq_preset *p = peqpage_work();
     char text[48];
-    int k;
     if (!p || bd.band >= p->count) return;
     pp_freq(text, sizeof text, p->bands[bd.band].frequency);
     widget_set_text_utf8(bd.hs_v[0], text);
@@ -199,7 +199,6 @@ static void bd_texts(void) {
     widget_set_text_utf8(bd.hs_v[1], text);
     pp_qtext(text, sizeof text, p->bands[bd.band].q);
     widget_set_text_utf8(bd.hs_v[2], text);
-    for (k = 0; k < 3; ++k) peq_label_colors(bd.seg_l[k], k == p->bands[bd.band].type ? "#000000" : "#FFFFFF");
 }
 
 /* The ring's place on the curve at the band's frequency (the curve of the whole preset at that column, clamped to the plot). */

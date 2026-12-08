@@ -49,7 +49,7 @@ Open **Extras → Subsonic** to browse, stream and cache music from any Subsonic
 
 ### Listening Stats
 
-By default, M1+ Music records every local song you listen to (half its length or four minutes heard, plus actual listening time) in `.m1plus/listens` on the card. Podcasts, audiobooks, radio and Subsonic streams are excluded. Toggle this in **Settings → Library → Listening Stats** (turning it off preserves existing history).
+By default, M1+ Music records every local song you listen to (half its length or four minutes heard, plus actual listening time) in `.m1plus/listens` on the card. Podcasts, audiobooks, radio and Subsonic streams are excluded. Toggle this in **Settings → Library → Listening Stats** (turning it off preserves existing history). To see your stats, tap the **This Week** card on Home or open **Settings → Library → View Stats**.
 
 ### Scrobbling (ListenBrainz & Last.fm)
 

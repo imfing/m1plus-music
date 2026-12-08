@@ -341,9 +341,16 @@ for its action menu (song, album, playlist or artist). It is hidden from the mai
 The player keeps a record of the songs you play from the card, in `.m1plus/listens` on the card,
 for listening stats. A song counts by the same rule as scrobbling (half of it or four minutes
 heard), and the record also keeps how long you actually listened. Podcasts, audiobooks, radio and
-Subsonic songs are not included. It is on by default; turn it off in **Settings → Library →
-Listening Stats**. Turning it off stops recording but keeps what is already on the card.
-See [details](modules/listens.md).
+Subsonic songs are not included.
+
+To see them, tap the **Last 7 Days** card on Home (it is on by default; **Settings → Home Screen →
+Sections** turns it off or moves it), or open **Settings → Library → View Stats**. Choose **Week** or **Month** at the top
+and step to an earlier period with the arrows. The page shows how long you listened, the number of
+plays, songs and artists, the difference from the period before, a bar for each day, and your most
+played song (by plays), artist and album (by time heard).
+
+Recording is on by default. **Settings → Library → Listening Stats** turns it off: recording stops,
+and what is already on the card stays and can still be viewed. See [details](modules/listens.md).
 
 ## Scrobbling
 

@@ -69,7 +69,7 @@ a browser, open **Wi-Fi Transfer**; see [Wi-Fi Transfer](features-guide.md#wi-fi
 
 ### Home Screen and Control Center
 
-Daily Mix and Recent Albums are under **Home Screen → Sections**, where they can also be reordered. Settings remains accessible when Extras items are hidden. **Regenerate Daily Mix** takes effect
+Daily Mix, Recent Albums and the Listening Stats card are under **Home Screen → Sections**, where they can also be reordered. Settings remains accessible when Extras items are hidden. **Regenerate Daily Mix** takes effect
 on the next Home visit.
 
 Control Center holds up to eight tiles. Sleep Timer, Settings, Equalizer, Power Off, AirPlay,
@@ -90,8 +90,8 @@ Settings tile opens its hub and is dimmed on the hub and its Volume & Sound and 
 | Index Rail / Section Headers | Show the rail and section letters on supported lists; both are on by default. Albums in Year order use a decades rail in the list. |
 | Folder Album Cover | Show available covers in Folders; on by default. |
 | Cover Flow / Volume Buttons / Start At / Slider | Choose landscape orientation, use the volume buttons to browse albums, choose where Cover Flow opens (the playing album, the last position or the first album), or turn off the row of ticks under the covers. |
-| Listening Stats | Keep a record on the card of the songs you play, for listening stats; on by default. See [Listening stats](features-guide.md#listening-stats). |
 | Podcasts | Choose discovery, directory and region. Directory and region are unavailable when discovery is off. **Auto-Delete Played** (off by default) deletes a downloaded episode you have listened to the end once the next track starts; see [Manage episode downloads](features-guide.md#manage-episode-downloads). |
+| Listening Stats | Keep a record on the card of the songs you play, for listening stats; on by default. **View Stats** under it opens the stats, as the Listening Stats card on Home does. See [Listening stats](features-guide.md#listening-stats). |
 | Scrobbling | Configure listening history uploads; see [Scrobbling](features-guide.md#scrobbling). |
 
 Podcast searches use the chosen directory, Apple Podcasts or Podcast Index; Discover charts

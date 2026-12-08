@@ -18,7 +18,7 @@
 #include "listens.h"
 
 /* Days since 1970-01-01 of a proleptic Gregorian date (y >= 1970): H. Hinnant's days_from_civil. */
-static long ls_days(int y, int m, int d) {
+long ls_days(int y, int m, int d) {
     unsigned yoe, doy;
     y -= m <= 2;
     yoe = (unsigned)(y % 400);
@@ -35,6 +35,11 @@ static int ls_month(unsigned t, int *off) {
     *off = (int)((days * 86400 + (long)tm[2] * 3600 + tm[1] * 60 + tm[0] - (long)(t % 86400)) / 60);
     return (tm[5] + 1900) * 100 + tm[4] + 1;
 }
+
+/* Bumped by every append that wrote something (any thread): the Home card loads the week again only when it moved (patch/lspage.c lhc_*). */
+static volatile unsigned ls_writes __attribute__((section(".scratch")));
+
+unsigned listens_writes(void) { return ls_writes; }
 
 /* Appends n bytes of text (the magic line first into a new file) to month's file; 0 when written. */
 static int ls_append(int month, const char *text, unsigned n) {
@@ -59,6 +64,7 @@ static int ls_append(int month, const char *text, unsigned n) {
     w = write(fd, buf, head + n);
     fsync(fd);
     close(fd);
+    if (w > 0) __sync_add_and_fetch(&ls_writes, 1);
     return w > 0 ? 0 : -1; /* a short write is not repeated: it would leave the half line twice */
 }
 

@@ -38,26 +38,26 @@ place when a page returns to the foreground. The scroll bar and hit tests follow
 
 ## Home content
 
-Child order is the Home pins, shown rows, the two sections, hidden rows, spacer. The sections are the Daily Mix section and the Recently Played shelf, Daily Mix first unless the
-Sections page ([below](#sections-page)) saved the other order; `mn_arrange` reads `SECTIONS_FILE` each time and stacks and places them in that order. The pins are first, so the rows sit below their height (`PIN_H`, 130 or 256 px; [pins](pins.md)).
-`menu_pins`, `menu_daily` and `menu_shelf` share `mn_section` to show/resize/hide their section and
-arrange again without losing scroll position. A hidden section contributes no height.
+Child order is the Home pins, shown rows, the three sections, hidden rows, spacer. The sections are the Daily Mix section, the Recently Played shelf and the Listening Stats card (ids `SC_DAILY` 0, `SC_SHELF` 1, `SC_WEEK` 2; letters `SC_CHARS` d, r, l), in that order unless the
+Sections page ([below](#sections-page)) saved another; `mn_arrange` reads `SECTIONS_FILE` each time and stacks and places them in that order. The pins are first, so the rows sit below their height (`PIN_H`, 130 or 256 px; [pins](pins.md)).
+`menu_pins`, `menu_daily`, `menu_shelf` and `menu_lsweek` share `mn_section` to show/resize/hide their section and
+arrange again without losing scroll position. A hidden section contributes no height; each shown one adds its own (the card's is `LHC_SEC_H`), and the spacer follows the last.
 
 The mini player is hidden/insensitive `pod_minibar`, at (8, 384), 304 × 56, followed only by the
 Home pins' long press sheet (`rm_scrim`, `rm_card`, [pins](pins.md)); it is the last child apart from those. A queued track shows it and the 64 px `pod_pad` spacer, letting the final list item
 scroll above the floating pill. Details: [mini player](minibar.md), [Home pins](pins.md), [Daily Mix](dailymix.md),
-[Recently Played](recent.md) and the [cover build line](homecover.md).
+[Recently Played](recent.md), the [Listening Stats card](listens.md#home-card) and the [cover build line](homecover.md).
 
 ## Sections page
 
-Settings → Home Screen → **Sections** (`m1plus_sections`, kind `sections`, `menu_sections_opened`; the last page in `PAGE_ORDER`) replaces the Recent Albums and Daily Mix switches. It is the Main Menu page's
-look with one caption, `pod_hdr0` "Below the Menu" (`SECTIONS_TITLES`), and two `edit_rows` (ids 0 Daily Mix, 1 Recent Albums, the glyphs the two switch rows had), both with a handle. The code is the single-list mode of `m1_wl_*` in
+Settings → Home Screen → **Sections** (`m1plus_sections`, kind `sections`, `menu_sections_opened`; the last page in `PAGE_ORDER`) replaces the Recent Albums, Daily Mix and Listening Stats switches. It is the Main Menu page's
+look with one caption, `pod_hdr0` "Below the Menu" (`SECTIONS_TITLES`), and three `edit_rows` (ids 0 Daily Mix, 1 Recent Albums, 2 Listening Stats, glyph `pod_ic_lsstats`), each with a handle. The code is the single-list mode of `m1_wl_*` in
 `patch/lift.c` (`m1_wl_open_list`: one caption, `n == total`, marks and veils by the `on_bits` of each id, so an off row stays in place and keeps its handle). A tap toggles the row's own
-setting (`dailymix_toggle`, `recent_toggle`; their files `home-daily-mix`, `home-recent-albums` are unchanged: [dailymix](dailymix.md), [recent](recent.md)); a lift by the handle swaps the two and
-saves the order. The restore button asks "Restore the default sections?" and, on Yes, turns both on and saves Daily Mix first. Home applies the changes when it is next laid out (to-foreground),
+setting (`dailymix_toggle`, `recent_toggle`, `lshome_toggle`; their files `home-daily-mix`, `home-recent-albums`, `home-listening-stats`: [dailymix](dailymix.md), [recent](recent.md), [listens](listens.md#home-card)); a lift by the handle moves the row (`sc_reorder`, `m1_moved`) and
+saves the order. The restore button asks "Restore the default sections?" and, on Yes, turns all three on and saves the default order `drl`. Home applies the changes when it is next laid out (to-foreground),
 as the switches did. Back on the Home Screen page, **Regenerate Daily Mix** follows the Daily Mix setting (`page_refresh`, [settings](settings.md)).
 
-`/mnt/data/m1plus/home-sections` (`SECTIONS_FILE`) is one character: `r` puts Recent Albums first; anything else or no file is Daily Mix first. A failed save leaves the file and the rows as they were.
+`/mnt/data/m1plus/home-sections` (`SECTIONS_FILE`) holds the section letters in order (`sc_save` always writes all three and a newline, e.g. `rdl`, default `drl`). `mn_sections` reads the file's letters in turn, skips unknown or repeated ones, then adds the sections it does not name in the default order (Daily Mix, Recent Albums, This Week): no file is `drl`, `r` is `rdl`, `l` is `ldr`, `x` is `drl`. A failed save leaves the file and the rows as they were.
 
 ## Saved menu
 

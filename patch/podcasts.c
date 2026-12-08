@@ -1898,7 +1898,7 @@ static void pg_paint_disc(void *canvas) {
     if (n) pg_paint_text_at(canvas, pg.st[ST_META], w, n, PP_LINE_X, PDL_LINE_Y - off, PG_W - 2 * PP_LINE_X, PP_LINE_H);
     len[0] = pg_wide(lw[0], 48, TR("Shows")), len[1] = pg_wide(lw[1], 48, TR("Episodes"));
     label[0] = lw[0], label[1] = lw[1];
-    m1_segmented(canvas, GRID_VIEW_H, DC_SEG_X, DC_SEG_Y - off, DC_SEG_W, DC_SEG_H, 2, pg.dtab, pg.st[ST_LATEST],
+    m1_segmented(canvas, GRID_VIEW_H, DC_SEG_X, DC_SEG_Y - off, DC_SEG_W, DC_SEG_H, 2, pg.dtab, pg.st[ST_LATESTW],
                  pg.st[ST_LATESTW], label, len);
     pg_span(&r0, &r1);
     if (r1 < r0) return;

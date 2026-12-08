@@ -11,6 +11,7 @@ SAME_AS_ENGLISH |= {'USB DAC', 'Max'}    # the Volume page's grey line: the prod
 SAME_AS_ENGLISH |= {'Sections'}    # the Home Screen page's link row (French: the same word)
 SAME_AS_ENGLISH |= {'In Extras'}    # the Main Menu page's caption: Extras is the product term (German too, as the Extras row)
 SAME_AS_ENGLISH |= {'m1plus-run.sh'}    # the file name, the View Script page's title
+SAME_AS_ENGLISH |= {'April %d', 'August %d', 'November %d', 'September %d'}   # the Listening Stats page's months: these four are the German names too
 SAME_AS_ENGLISH |= {'Crossfeed', 'Crossfade', '2 s', '3 s', '8 s'}    # audio terms and second labels kept as English in Latin-script tables
 SAME_AS_ENGLISH |= {'Station'}    # French writes Station as English does (the Control Center's radio Station card)
 SAME_AS_ENGLISH |= {'Standby'}    # German and Italian write Standby as English does (the Battery History page's Since Last Charge card)

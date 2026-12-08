@@ -60,7 +60,7 @@ def band_page(s, bands, k):
         elif c.name == 'pod_seg':
             im.alpha_composite(rounded(BD['BD_SEG_W'], BD['BD_SEG_H'], 10, (28, 28, 30)), (ST.CM, y + BD['BD_SEG_Y']))
             seg = BD['BD_SEG_W'] // 3
-            im.alpha_composite(rounded(94, 34, 8, 229), (ST.CM + b[1] * seg + 3, y + BD['BD_SEG_Y'] + 3))
+            im.alpha_composite(rounded(94, 34, 8, 100), (ST.CM + b[1] * seg + 3, y + BD['BD_SEG_Y'] + 3))
             for t in c.children:
                 kk = int(t.name[-1])
                 s.text(im, t.x + t.w / 2, y + t.y + t.h / 2, s.shown(t), pod_ui.BD_SEG_PX, (0, 0, 0) if kk == b[1] else (255, 255, 255), 'm')

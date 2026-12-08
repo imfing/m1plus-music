@@ -102,8 +102,8 @@ Episodes** segmented control selects. The level has the large title, a grey line
 United States"), the control, then ranked rows (rank, cover, title, author or show). The navbar is
 Back, the magnifier and Now Playing.
 
-- **Segmented control** (`m1_segmented`): a rounded track with a light thumb for the selected
-  segment (dark label), white labels on the rest. Neutral, no accent colour; the font has one
+- **Segmented control** (`m1_segmented`): a rounded track with a muted grey thumb for the
+  selected segment, white labels on all. Neutral, no accent colour; the font has one
   weight.
 - **Fetch:** a chart is fetched on its first view and kept in memory for the session (no card
   cache). A chart held for another region is asked again. The worker makes up to three requests

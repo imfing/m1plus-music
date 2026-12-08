@@ -413,12 +413,12 @@ def layout_tests(ctx):
     expect(S0['track'] == (12, 80, 296, 36, 18) and S0['thumb'] == (15, 83, 145, 30, 15) and S1['thumb'] == (160, 83, 145, 30, 15) and S0['seps'] == [] and S1['seps'] == [],
            f'the control: a capsule track 296 x 36 (radius 18) at x 12, the thumb a capsule 145 x 30 (radius 15) floating 3 px inside, no separator between two segments ({S0})')
     track, thumb = pod_show.capsule(*S0['track'][:4], S0['track'][4], O_['SEG_TRACK']), pod_show.capsule(*S0['thumb'][:4], S0['thumb'][4], O_['SEG_THUMB'])
-    expect(all(f in fset for f in track) and all(f in fset for f in thumb) and len(track) > 40, f'the track (#1C1C1E) and the thumb (#D1D1D6) are painted as the model says: every corner row inset by the circle, smoothed ends ({len(track)} + {len(thumb)} fills)')
+    expect(all(f in fset for f in track) and all(f in fset for f in thumb) and len(track) > 40, f'the track (#1C1C1E) and the thumb (#636366) are painted as the model says: every corner row inset by the circle, smoothed ends ({len(track)} + {len(thumb)} fills)')
     expect(not [f for f in fills if f[0] == O_['SEG_THUMB'] and f[1] >= 160], 'the thumb is on the Shows half only')
     edge = [f for f in track if (f[0] >> 24) not in (0, 0xff)]
     expect(edge and all(f[3] == 1 and f[4] == 1 for f in edge), 'the corners\' ends are single pixels of partial cover (alpha), the rest full')
     lab = {PCS.fixed(t): (r, s) for (t, r), s in zip(texts, styles) if s in ('label_ps_latest', 'label_ps_latestw')}
-    expect(lab['Shows'][1] == 'label_ps_latest' and lab['Episodes'][1] == 'label_ps_latestw' and lab['Shows'][0][1] == sy + (sh - O_['SEG_LABEL_H']) // 2, 'the selected label is dark (label_ps_latest), the other white (label_ps_latestw), centred vertically')
+    expect(lab['Shows'][1] == lab['Episodes'][1] == 'label_ps_latestw' and lab['Shows'][0][1] == sy + (sh - O_['SEG_LABEL_H']) // 2, 'both labels are white (label_ps_latestw: the thumb is a muted grey), centred vertically')
     sw_ = PCS.sw().font()
     for k, name in enumerate(('Shows', 'Episodes')):
         w = sw_.width(name, 18)

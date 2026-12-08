@@ -964,6 +964,7 @@ static void page_refresh(void *win, const struct pod_page *page) {
         xfade_show(win); /* the duration card and Keep Albums Gapless follow the switch */
     if (page == &POD_PAGES[POD_BATTHIST_PAGE])
         bhpage_show(win); /* Battery History's charts: shown while the switch is on */
+    if (page == &POD_PAGES[POD_LISTENS_PAGE]) lspage_show(win); /* Listening Stats: the period shown loaded again */
     if (page == &POD_PAGES[POD_CARDRUN_PAGE]) cardrun_watch(); /* the status and rows follow a run in progress */
     if (page == &POD_PAGES[POD_SCROBBLING_PAGE]) lb_note(win); /* the note under Upload Scrobbles: the last upload */
     if (page == &POD_PAGES[POD_PSMAXVOL_PAGE])
@@ -1222,6 +1223,8 @@ static int open_page(int index, int as_home) {
     if (index == POD_WIFITRANSFER_PAGE)
         refresh =
             1; /* back in front: the address and the file server again (on_page_fg, patch/netservice.c wt_front) */
+    if (index == POD_LISTENS_PAGE)
+        refresh = 1; /* a page without rows: its period is loaded as it opens and again back in front (lspage_show) */
     if (refresh) { /* the state the page shows, now and each time it is back in front */
         pod_fg_prev[index] = pod_fg[index] == win ? pod_fg_prev[index] : pod_fg[index];
         pod_fg[index] = win;
@@ -1229,6 +1232,8 @@ static int open_page(int index, int as_home) {
         widget_on(win, EVT_WINDOW_TO_FG, on_page_fg, (void *)(long)index);
         widget_on(win, EVT_DESTROY, on_page_gone, win);
     }
+    if (index == POD_LSRANK_PAGE)
+        lsrank_show(win); /* Listening Stats' ranking: the tapped row's rankings (patch/lspage.c) */
     if (index == POD_WIFITRANSFER_PAGE)
         wt_opened(win); /* stock's page init: the player stops, the file server starts (patch/netservice.c) */
     if (index == POD_SLEEPTIMER_PAGE && refresh)
@@ -1300,6 +1305,12 @@ int m1plus_open_entry(void) { return open_page(POD_ENTRY_PAGE, 1); }
 
 /* The Lock Screen page, for stock's Display page Lock Screen row (patch/lockscreen.c lk_redirect): the normal instance, with Back. */
 int pod_open_lock(void) { return open_page(POD_LOCK_PAGE, 0); }
+
+/* Listening Stats' ranking, for a Most Played row (patch/lspage.c lsp_open_rank): the normal instance, with Back. */
+int pod_open_lsrank(void) { return open_page(POD_LSRANK_PAGE, 0); }
+
+/* Listening Stats, for the Home card (patch/lspage.c lhc_*): the normal instance, with Back; it opens on Week, this week. */
+int pod_open_listens(void) { return open_page(POD_LISTENS_PAGE, 0); }
 
 /* The preset page, for the Presets page's rows (patch/peqpage.c): the normal instance, with Back. */
 int pod_open_peqpage(void) { return open_page(POD_PEQP_PAGE, 0); }

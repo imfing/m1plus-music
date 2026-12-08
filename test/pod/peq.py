@@ -1745,7 +1745,7 @@ def edit_band_tests(ctx):
     expect(band_win_open(m) and btext(m, 'label_title') == ['Band 2'] and btext(m, 'pod_hs_v0') == ['2 kHz'] and btext(m, 'pod_hs_v1') == ['−3.1 dB'] and btext(m, 'pod_hs_v2') == ['1.41'],
            f'the band page of band 2 (2 kHz, -3.1 dB, Q 1.41): title "Band 2" and the three values ({btext(m, "label_title")}, {btext(m, "pod_hs_v0")}, {btext(m, "pod_hs_v1")}, {btext(m, "pod_hs_v2")})')
     cols = [m.props.get((m.bw[f'pod_seg_l{k}'], 'style:normal:text_color')) for k in range(3)]
-    expect(cols == ['#000000', '#FFFFFF', '#FFFFFF'], f'the Peak segment is black on its pill, the others white ({cols})')
+    expect(cols == [None] * 3, f'the labels keep the asset\'s white, the Peak one too on its muted pill ({cols})')
     bms = [(w, h) for _, (d, w, h) in m.bitmaps.items()]
     expect(sorted(bms) == sorted([(300, 170), (300, 170), (300, 40), (94, 34), (300, 150), (272, 4), (22, 22), (16, 16)]) and not [c for c in m.hist if c[0] == 'bitmap_create_ex' and (c[1], c[2]) == (300, 170)][2:], f'the page makes the Preset page\'s graph, its own graph and the control, card, fill, thumb and ring bitmaps ({bms})')
     expect(m.fs.get(STATE) is None and rec_mode.__name__ and not [c for c in m.hist if c[0] == 'set_equalizer_value'], 'opening the page saves and sends nothing')
@@ -1924,8 +1924,8 @@ def edit_band_tests(ctx):
     # the type control
     m.hist.clear()
     pev(m, m.bw['pod_seg'], 'EVT_POINTER_DOWN', 10 + 250, 30, 5000); pev(m, m.bw['pod_seg'], 'EVT_POINTER_UP', 10 + 250, 30, 5040)
-    expect(rec_preset(m)['bands'][1][1] == 2 and m.props.get((m.bw['pod_seg_l2'], 'style:normal:text_color')) == '#000000' and m.props.get((m.bw['pod_seg_l0'], 'style:normal:text_color')) == '#FFFFFF',
-           'a tap on High shelf: the band is a high shelf, plays, and the label colours follow')
+    expect(rec_preset(m)['bands'][1][1] == 2,
+           'a tap on High shelf: the band is a high shelf and plays')
     pev(m, m.bw['pod_seg'], 'EVT_POINTER_DOWN', 10 + 150, 30, 5100); pev(m, m.bw['pod_seg'], 'EVT_POINTER_UP', 10 + 150, 30, 5140)
     expect(rec_preset(m)['bands'][1][1] == 1, 'Low shelf')
     n = hsaves(m)

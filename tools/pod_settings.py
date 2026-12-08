@@ -49,6 +49,9 @@ GRAPH_H = 170                # the preset page's graph card (patch/offsets.inc P
 SEG_H, HSL_H = 58, 150       # the band page's Peak / Low shelf / High shelf control (a 40 px control with 10 px above it and 8 below: patch/offsets.inc BD_SEG_*) and its card of three 50 px slider rows (BD_HSL_*)
 SLIDERS_H = 170              # the 10-Band editor's slider card (patch/offsets.inc TB_H): a view the width of the list, its card (x CM, CARD_W wide, rounded) baked into the bitmap the payload paints
 HIST_LEVEL_H, HIST_ACT_H, HIST_SUMMARY_H, HIST_SUMMARY_CARD = 150, 150, 302, 292   # Battery History's items (patch/offsets.inc BHL_H, BHA_H, BHS_H, BHS_CARD): the level chart, the activity chart with its legend, the Since Last Charge card (its bitmap 292 px and 10 px under it)
+LS_HEAD_H, LS_CHART_H, LS_ROW_H = 208, 150, 64   # Listening Stats' items (patch/offsets.inc LSH_H, LSC_H, LSR_H): the head (Week | Month, the stepper, the total), the chart card, a Most Played row
+TITLE_ITEM_H = 60                                 # a cards page's large title (pod_pages.BigTitle): the Songs page's heading (SG_TITLE_H 52 at SG_TITLE_X) and 8 px of air above the first card (the Navidrome Server page's BIG_H)
+LK_HEAD_H, LK_ROW_H = 78, 64                     # its ranking page's (LKH_H, LKR_H): the head (the period's name, the control), a row; the list is a row high in the asset (the payload sizes it)
 LIB_ROW_H = 60               # a Presets page row (a preset file: two lines and a chevron, the mockup's 60 px); its card pieces are the tall pod_cdl_* images
 PREAMP_W = 150               # the preset page's preamp row: the value's box (the longest text, "Auto - 6.0 dB", in 18 px), right aligned at RIGHT
 BAND_TITLE_PX, BAND_SUB_PX = 20, 16   # a two-line row's text sizes: the Podcasts cells' title and grey line (label_ps_ctitle 20, label_ps_cdesc 16); the library rows' 21 / 18 are for 64 px rows
@@ -105,13 +108,13 @@ def item_h(item):
     """The height of a layout item: Hdr, Note, GAP, Row or TOP / END."""
     return (HDR_H if isinstance(item, pod_pages.Hdr) else cnote_h(item) if isinstance(item, pod_pages.Note) and item.center else NOTE_H + (item.lines - 1) * WRAP_LINE if isinstance(item, pod_pages.Note)
             else hero_h(item) if isinstance(item, pod_pages.Hero) else hero_h(item.hero) if isinstance(item, pod_pages.QrCard) else PILL_ITEM_H if isinstance(item, pod_pages.QrPill) else BIG_H if isinstance(item, pod_pages.BigCard) else GAP_H if item is pod_pages.GAP
-            else REGION_H if item is pod_pages.REGION else GRAPH_H if isinstance(item, pod_pages.Graph) else (HIST_LEVEL_H if item.kind == 'level' else HIST_ACT_H) if isinstance(item, pod_pages.HistChart) else HIST_SUMMARY_H if isinstance(item, pod_pages.HistSummary) else VOLUME_ITEM_H if isinstance(item, pod_pages.VolumeCard) else COVER_ITEM_H if isinstance(item, pod_pages.CoverCard) else SLIDERS_H if isinstance(item, pod_pages.Sliders) else SEG_H if isinstance(item, pod_pages.Segment) else ROW_H if isinstance(item, (pod_pages.Brightness, pod_pages.VolCard)) else XFADE_H if isinstance(item, pod_pages.XfadeCard) else HSL_H if isinstance(item, pod_pages.HSliders) else CM if item == TOP else END_H if item == END else row_h(item))
+            else REGION_H if item is pod_pages.REGION else GRAPH_H if isinstance(item, pod_pages.Graph) else (HIST_LEVEL_H if item.kind == 'level' else HIST_ACT_H) if isinstance(item, pod_pages.HistChart) else HIST_SUMMARY_H if isinstance(item, pod_pages.HistSummary) else TITLE_ITEM_H if isinstance(item, pod_pages.BigTitle) else LS_HEAD_H if isinstance(item, pod_pages.LsHead) else LS_CHART_H if isinstance(item, pod_pages.LsChart) else LS_ROW_H if isinstance(item, pod_pages.LsRow) else LK_HEAD_H if isinstance(item, pod_pages.LkHead) else LK_ROW_H if isinstance(item, pod_pages.LkList) else VOLUME_ITEM_H if isinstance(item, pod_pages.VolumeCard) else COVER_ITEM_H if isinstance(item, pod_pages.CoverCard) else SLIDERS_H if isinstance(item, pod_pages.Sliders) else SEG_H if isinstance(item, pod_pages.Segment) else ROW_H if isinstance(item, (pod_pages.Brightness, pod_pages.VolCard)) else XFADE_H if isinstance(item, pod_pages.XfadeCard) else HSL_H if isinstance(item, pod_pages.HSliders) else CM if item == TOP else END_H if item == END else row_h(item))
 
 
 def layout(items):
     """(placed, end): placed = [(item, y)] for [TOP] + items + [END], the stacked column the list_view layouter makes; end = virtual_h."""
     y, placed = 0, []
-    for it in [TOP] + list(items) + [END]:
+    for it in ([] if items and isinstance(items[0], pod_pages.BigTitle) else [TOP]) + list(items) + [END]:   # (a large title stands in for the top spacer)
         if isinstance(it, pod_pages.QrCard):   # in its Hero's place: the payload shows one of the two, and the layouter stacks only the visible one
             placed.append((it, placed[-1][1])); continue
         placed.append((it, y))

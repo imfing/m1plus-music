@@ -342,6 +342,36 @@ class HistSummary:
     over it: the caption (when the charger was removed), the total on battery, the percent left and three rows' names and durations."""
 
 
+class BigTitle:
+    """A cards page's large title (tools/pod_settings.py TITLE_ITEM_H; the first layout item, in place of the top spacer): the page's title as the Songs page's large heading (tools/pod_ui.py large_title, pod_title_t in the
+    view pod_title), scrolling with the cards; the navbar's small title is hidden in the asset and the page's payload shows it once the large one has scrolled away (m1_title_gone)."""
+
+
+class LsHead:
+    """The Listening Stats page's head (patch/lspage.c; patch/offsets.inc LSH_*): a view whose before-paint draws the Week | Month segmented control and the period stepper's two chevrons, with the touch buttons over them
+    (pod_ls_seg0/1, pod_ls_prev/next), the period's name, the total as two number + unit label pairs, the counts line and the difference line (labels the payload writes and places)."""
+
+
+class LsChart:
+    """The Listening Stats page's chart card (patch/lspage.c; LSC_*): a view the payload paints a bitmap into (the card, one bar a day of the period), with labels over it: "Daily average", its value and the day labels."""
+
+
+class LsRow:
+    """One Most Played row of the Listening Stats page (patch/lspage.c; LSR_*), kind 0 song, 1 artist, 2 album: a sensitive view the payload paints a bitmap into (its slice of the card, the hairline, the art), with the kind,
+    the name, the time heard and a chevron over it. The payload hides a kind with no entry and shapes the card's corners round the rows shown."""
+    def __init__(self, kind): self.kind = kind
+
+
+class LkHead:
+    """The ranking page's head (patch/lspage.c lsk_*; patch/offsets.inc LKH_*): a sensitive view whose before-paint draws Songs | Artists | Albums (m1_segmented) and takes the touch, the control's two style labels and the period's name
+    (pod_lk_period, written by the payload)."""
+
+
+class LkList:
+    """The ranking page's rows (patch/lspage.c; LKR_*): an insensitive view the payload sizes to its rows and paints (the rank, the art, the name and sub line, the time heard and the plays, the hairlines), with the hidden labels
+    whose text styles it paints them in."""
+
+
 class Segment:
     """The band page's Peak / Low shelf / High shelf control (a view the payload paints: patch/peqband.c; tools/pod_settings.py SEG_H high)."""
 
@@ -521,6 +551,8 @@ PAGE_ORDER = [   # every page, in the order of its number: this table alone deci
     'm1plus_tapwake',
     'm1plus_dispmode',
     'm1plus_npcentre',
+    'm1plus_listens',
+    'm1plus_lsrank',
     'm1plus_sections',
 ]
 _PAGE_NUMBER = {k: i for i, k in enumerate(PAGE_ORDER)}
@@ -644,7 +676,9 @@ PSXFADE_PAGE_INDEX = page_index('m1plus_psxfade')   # the Crossfade page (last i
 PLCOVER_PAGE_INDEX = page_index('m1plus_plcover')   # a playlist's Cover page (patch/plcpage.c; last in PAGE_ORDER: no other page's number moved)
 LYRSIZE_PAGE_INDEX = page_index('m1plus_lyrsize')   # the Lyrics Text Size picker
 CFSTART_PAGE_INDEX = page_index('m1plus_cfstart')   # the Cover Flow Start At picker
-NPPOS_PAGE_INDEX = page_index('m1plus_npcentre')   # the Center Info picker (last in PAGE_ORDER: no other page's number moved)
+NPPOS_PAGE_INDEX = page_index('m1plus_npcentre')   # the Center Info picker
+LISTENS_PAGE_INDEX = page_index('m1plus_listens')   # Listening Stats: the Home Listening Stats card and Settings > Library > View Stats open it
+LSRANK_PAGE_INDEX = page_index('m1plus_lsrank')     # its Most Played ranking (a Most Played row's tap; last in PAGE_ORDER: no other page's number moved)
 PCSET_PAGE_INDEX = page_index('m1plus_podcastsettings')   # Settings > Library > Podcasts
 PCDIR_PAGE_INDEX = page_index('m1plus_podcastdirectory')   # Settings > Library > Podcasts > Podcast Directory picker
 LANGUAGE_PAGE_INDEX = page_index('m1plus_language')   # Settings > General > Language picker
@@ -816,7 +850,7 @@ ABOUT_PAGE = Page('m1plus_about', 'm1plus_about_page', 'About', layout=[
 # Settings > Developer > Cache (patch/homecover.c, docs/modules/homecover.md "Cache page"): the Covers card holds the cache folder's counts (INFO_CC_*: homecover_stat reads each, an ellipsis until counted), the build's Status and Clear Cover Cache;
 # the Track Durations card holds Measured Tracks (INFO_DUR: dur_stat, patch/durations.c) and Clear Track Durations.
 INFO_CC_ALBUMS, INFO_CC_COVERS, INFO_CC_NOART, INFO_CC_MISSING, INFO_CC_OLD, INFO_CC_SIZE, INFO_CC_STATUS = range(8, 15)   # (acts.h also names INFO_CC = INFO_CC_ALBUMS: 8 + the index homecover_stat takes)
-INFO_DUR = INFO_CC_STATUS + 79  # patch/m1plus.c INFO_DUR = INFO_SFOLD + 1 (asserted below the Settings Files kinds)
+INFO_DUR = INFO_CC_STATUS + 80  # patch/m1plus.c INFO_DUR = INFO_SFOLD + 1 (asserted below the Settings Files kinds)
 INFO_APHOTOS, INFO_ANONE = INFO_DUR + 1, INFO_DUR + 2   # patch/m1plus.c: the Artist Photos card's counts (homecover_stat 7, 8)
 INFO_LBACCT = INFO_DUR + 3   # patch/m1plus.c: the ListenBrainz page's Account row (patch/scrobpage.c lb_account_text)
 INFO_LFACCT = INFO_DUR + 4   # ... and the Last.fm page's
@@ -850,7 +884,7 @@ COVLIST = Page('m1plus_covlist', 'm1plus_covlist_page', 'Missing Covers', kind='
 # Only the setting files (ACT_SFDEL) are tappable, while present: a tap deletes the file after a confirm. The guard files and the folder stay ACT_INFO (never deleted).
 SETTING_FILES = ('albums-view', 'albums-cols', 'albums-sort', 'artists-sort', 'genres-sort', 'composers-sort', 'songs-sort-rev', 'folders-sort', 'playlists-sort', 'playlists-meta', 'playlists-view', 'recently-added-view', 'coverflow-landscape', 'coverflow-volume-keys', 'cassette-theme', 'vinyl-record', 'vinyl-base', 'nowplaying-idle', 'nowplaying-lyrics-size', 'coverflow-start', 'coverflow-slider', 'nowplaying-position', 'nowplaying-shrink', 'nowplaying-awake', 'pod-appearance',
                  'appearance-accent', 'appearance-background', 'lockscreen-layout', 'appearance-index-rail', 'appearance-headers', 'home-recent-albums', 'home-daily-mix', 'home-sections', 'home-menu', 'pulldown-tiles', 'keyboard-pinyin', 'keyboard-french', 'keyboard-english', 'keyboard-last', 'podcast-online-search', 'podcast-region', 'podcast-delete-played',
-                 'battery-percentage', 'battery-charge-limit', 'battery-history', 'playback-shuffle', 'playback-eq', 'playback-next-album', 'scrobbling', 'scrobble-auto', 'search-history', 'radio-view', 'radio-recent', 'covers-rebuild', 'artists-rebuild', 'wifi-networks', 'podcast-directory', 'led-dynamic', 'playback-mono', 'playback-crossfeed', 'library-artist-split', 'buttons-swap', 'volume-tap', 'listening-history', 'library-genre-split', 'pulldown-labels', 'playback-crossfade', 'playback-crossfade-auto', 'double-tap-wake', 'buttons-seek', 'bluetooth-sync-volume', 'nowplaying-tip')
+                 'battery-percentage', 'battery-charge-limit', 'battery-history', 'playback-shuffle', 'playback-eq', 'playback-next-album', 'scrobbling', 'scrobble-auto', 'search-history', 'radio-view', 'radio-recent', 'covers-rebuild', 'artists-rebuild', 'wifi-networks', 'podcast-directory', 'led-dynamic', 'playback-mono', 'playback-crossfeed', 'library-artist-split', 'buttons-swap', 'volume-tap', 'listening-history', 'library-genre-split', 'pulldown-labels', 'playback-crossfade', 'playback-crossfade-auto', 'double-tap-wake', 'buttons-seek', 'bluetooth-sync-volume', 'nowplaying-tip', 'home-listening-stats')
 GUARD_FILES = ('m1plus-start', 'm1plus-run', 'm1plus-bad', 'm1plus-off')
 # The files older builds left behind (patch/setfiles.c sf_retired, the same order; each with its .tmp sibling). Unsupported Files counts and lists them and
 # Delete Unsupported Files removes them. A renamed setting's old name goes here, never a guard file or a setting above (tests: unsupported_tests).
@@ -860,7 +894,7 @@ RETIRED_FILES = ('/mnt/data/m1plus-albums', '/mnt/data/m1plus-playlists', '/mnt/
                  '/mnt/data/m1plus-battpct', '/mnt/data/m1plus-pod-theme', '/mnt/data/m1plus-mix', '/mnt/data/m1plus-mix.art', '/mnt/data/m1plus/recently-played')
 FOLDER_LABEL = 'm1plus/'
 INFO_SF = INFO_CC_STATUS + 1   # patch/m1plus.c INFO_SF = INFO_CC + 7; row k reads setfiles_stat(k): 4 guard files, the folder, the settings
-INFO_SFOLD = INFO_SF + 77    # patch/m1plus.c: the Unsupported Files count (setfiles_old_count), above the setting rows
+INFO_SFOLD = INFO_SF + 78    # patch/m1plus.c: the Unsupported Files count (setfiles_old_count), above the setting rows
 assert len(GUARD_FILES) + 1 + len(SETTING_FILES) <= INFO_SFOLD - INFO_SF, 'the Settings Files rows reach INFO_SFOLD: raise it here'
 assert INFO_DUR == INFO_SFOLD + 1, 'INFO_DUR must follow INFO_SFOLD'
 FILES_PAGE_INDEX = page_index('m1plus_files')
@@ -886,7 +920,7 @@ DEVELOPER_PAGE = Page('m1plus_developer', 'm1plus_developer_page', 'Developer', 
     Row('Reset All Settings', ACT_RESETALL),
 ])
 
-# Settings > Home Screen: the three pages that arrange Home (patch/menu.c): the Main Menu, the Sections below it (Daily Mix and Recent Albums) and Extras, and last
+# Settings > Home Screen: the three pages that arrange Home (patch/menu.c): the Main Menu, the Sections below it (Daily Mix, Recent Albums and the Listening Stats card) and Extras, and last
 # Regenerate Daily Mix in a card of its own, which (with its note, pod_note3)
 # is hidden while Daily Mix is off (patch/m1plus.c regen_show: the row and the note).
 HOMESET_PAGE = Page('m1plus_homeset', 'm1plus_homeset_page', 'Home Screen', layout=[
@@ -900,10 +934,10 @@ HOMESET_PAGE = Page('m1plus_homeset', 'm1plus_homeset_page', 'Home Screen', layo
     Note('A new mix the next time Home opens'),
 ])
 
-# Settings > Home Screen > Sections (patch/menu.c menu_sections_opened): the Main Menu page's look with one caption and two rows, Daily Mix (id 0) and Recent Albums (id 1), whose marks are
-# their on/off settings (a tap toggles; off = veil, the row stays in place with its handle) and whose order, drag to swap, is the order of the two sections on Home (SECTIONS_FILE, 'r' = Recent Albums first).
+# Settings > Home Screen > Sections (patch/menu.c menu_sections_opened): the Main Menu page's look with one caption and three rows, Daily Mix (id 0), Recent Albums (id 1) and Listening Stats (id 2, the Listening Stats card), whose marks are
+# their on/off settings (a tap toggles; off = veil, the row stays in place with its handle) and whose order, drag to move, is the order of the sections on Home (SECTIONS_FILE, the sections' letters 'd', 'r', 'l' first to last).
 SECTIONS_TITLES = ['Below the Menu']
-SECTIONS_ROWS = ['Daily Mix', 'Recent Albums']
+SECTIONS_ROWS = ['Daily Mix', 'Recent Albums', 'Listening Stats']
 SECTIONS_PAGE = Page('m1plus_sections', 'm1plus_sections_page', 'Sections', kind='sections')
 
 # Main Menu: the customise page (patch/menu.c builds its behaviour at run time), in the look of an Edit mode (docs/modules/menu.md): a row per item with the select mark at the left
@@ -1025,6 +1059,7 @@ LIBRARY_PAGE = Page('m1plus_library', 'm1plus_library_page', 'Library', layout=[
     Row('Volume Buttons', ACT_VOLKEYS),
     Note('In Cover Flow, the volume buttons move between albums.', lines=2),
     Row('Listening Stats', ACT_LISTENS),
+    Row('View Stats', ACT_PAGE, LISTENS_PAGE_INDEX),   # the stats page, also reached from the Home Listening Stats card (which can be turned off)
     Note('Keeps the songs you play on the card, for listening stats', lines=2),
     Row('Podcasts', ACT_PAGE, PCSET_PAGE_INDEX),   # the last card (after a note): a plain page link (ACT_PAGE), no value
     Row('Scrobbling', ACT_SCROBPAGE, SCROBBLING_PAGE_INDEX),   # On or Off; opens the Scrobbling page
@@ -1232,6 +1267,28 @@ BATTHIST_PAGE = Page('m1plus_batthist', 'm1plus_batthist_page', 'Battery History
     Note('Battery history appears after the first 15 minutes.', lines=2),
 ])
 for _it in BATTHIST_PAGE.layout[2:]: _it.start_hidden = True   # from the on-state note on: hidden in the asset, shown by the payload while the switch is on
+# Listening Stats (patch/lspage.c, docs/modules/listens.md "Page"; the Home Listening Stats card opens it): the head (Week | Month, the period stepper, the total), the chart card, the empty period's two notes
+# (one shows in place of the chart and Most Played), Most Played and its three rows. Stats only: the recording switch is on Settings > Library. The notes, the header and the rows start hidden; the payload shows them
+# for the state. Under the large title (BigTitle; the navbar's small title once it has scrolled away). Names: pod_title, pod_lshead, pod_lschart, pod_note0 (week) / pod_note1 (month), pod_sec0, pod_lsrow0..2.
+LISTENS_PAGE = Page('m1plus_listens', 'm1plus_listens_page', 'Listening Stats', layout=[
+    BigTitle(),
+    LsHead(),
+    LsChart(),
+    Note('No listening this week'),
+    Note('No listening this month'),
+    Hdr('Most Played'),
+    LsRow(0), LsRow(1), LsRow(2),
+])
+for _it in LISTENS_PAGE.layout[3:]: _it.start_hidden = True   # the empty notes, Most Played and its rows: shown by the payload
+# Its ranking (patch/lspage.c lsk_*, docs/modules/listens.md "Page"): a Most Played row's tap. Songs | Artists | Albums and the period's name, the empty kind's two notes (pod_note0 a week, pod_note1 a month; hidden in the asset), then
+# the rows, one view the payload sizes and paints (pod_lklist).
+LSRANK_PAGE = Page('m1plus_lsrank', 'm1plus_lsrank_page', 'Most Played', layout=[
+    LkHead(),
+    Note('No listening this week'),
+    Note('No listening this month'),
+    LkList(),
+])
+for _it in LSRANK_PAGE.layout[1:3]: _it.start_hidden = True
 CHGLIMIT_PAGE = Page('m1plus_chargelimit', 'm1plus_chargelimit_page', 'Charge Limit', layout=[Row(f'{p}%', ACT_CHGLIMSET, p) for p in CHGLIMIT_VALUES] + [Note('Resumes a little below the limit')])
 
 # Settings > Playback > Continue Playing (patch/nextalbum.c, docs/modules/nextalbum.md): Off or Next Albums, a check on the chosen one; Auto Mix is planned as a third (file value '2').

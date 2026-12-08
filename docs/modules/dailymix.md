@@ -216,7 +216,7 @@ and never at boot:
 
 Rows: **Main Menu**, **Sections**, **Extras**, then **Regenerate
 Daily Mix** (action row without a chevron, `ACT_REGEN`) in a card of its own, last on the page. The Daily Mix on/off setting is the mark of the Daily Mix row on the **Sections** page
-([menu](menu.md) "Sections page"), which also sets whether the section is above or below the Recently Played shelf.
+([menu](menu.md) "Sections page"), which also orders the section among the Recently Played shelf and the Listening Stats card.
 
 - The setting shows or hides the section and stops or starts the job. With it off nothing is made,
   not even for Regenerate.

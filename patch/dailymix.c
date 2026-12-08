@@ -1619,8 +1619,8 @@ static void dm_open(void) {
  * starts a song (patch/shuffle.c shuffle_play): the library as the Songs page loads it, loadSongList(queue, name, cue, 0xf001) from the song (this also leaves stock's memory
  * playback record: after a restart the player resumes in library order), the first file checked with access, pod_open_player. The queue Now Playing gets is the mix's songs in
  * the mix's order, made of the records loadSongList made (they carry the class). paths: the mix's paths in order. A song that is not in the library or not on the card is left
- * out; none left, or the wanted one gone: the usual message and nothing starts. */
-static void dm_play_at(const char *const *paths, unsigned np, const char *want, int want_cue, int shuffle) {
+ * out; none left, or the wanted one gone: -1 and nothing starts (0 otherwise; the callers say so). */
+static int dm_queue_at(const char *const *paths, unsigned np, const char *want, int want_cue, int shuffle) {
     const char *sel[MIX_SONGS];
     unsigned at[MIX_SONGS], m = 0, k = 0, i, n, start;
     void *lib, *queue = (void *)0, *small = (void *)0, *saved, *pick;
@@ -1635,8 +1635,7 @@ static void dm_play_at(const char *const *paths, unsigned np, const char *want, 
         k = pod_rand(m);
     if (k >= m) {
         dm_rows_done();
-        pod_toast(TR("Storage unavailable"));
-        return;
+        return -1;
     }
     small = _create_deque("stSongInfo");
     if (small) queue = _create_deque("stSongInfo");
@@ -1667,6 +1666,16 @@ static void dm_play_at(const char *const *paths, unsigned np, const char *want, 
     if (queue) deque_destroy(queue);
     if (small) deque_destroy(small);
     dm_rows_done();
+    return 0;
+}
+
+static void dm_play_at(const char *const *paths, unsigned np, const char *want, int want_cue, int shuffle) {
+    if (dm_queue_at(paths, np, want, want_cue, shuffle)) pod_toast(TR("Storage unavailable"));
+}
+
+/* The Listening Stats ranking's song tap (patch/lspage.c): the np (at most MIX_SONGS) paths as the queue in order, from the song `want` (a path and a CUE start); -1 when it is not there to play (nothing started). */
+int dailymix_play_paths(const char *const *paths, unsigned np, const char *want, int want_cue) {
+    return dm_queue_at(paths, np < MIX_SONGS ? np : MIX_SONGS, want, want_cue, 0);
 }
 
 /* From the first song (the card's disc). */

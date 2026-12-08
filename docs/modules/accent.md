@@ -160,6 +160,8 @@ the Show page's Latest Episode pill, Now Playing's and Radio's transport buttons
 | Cover Flow Slider swell (dragged) | the ticks turn from the ink to `pal_fill()` by the swell's Gaussian (the peak tick is the accent); the needle stays the ink, the far ticks, the dot and the resting ticks grey |
 | Per-row select mark (Songs, album page, Folders, Playlists, Podcasts) | tinted when baked: white becomes the accent, the black tick stays; follows at the next open |
 | EQ value parts (10-Band thumbs, band slider fill, graph curve and fill) | baked with the accent (`tb_acc()`); tracks, grid, cards, value pill stay; not followed under an open page |
+| Listening Stats chart's highlighted bar (the most heard or the selected day) | `pal_fill()` under an accent (`tb_acc()`, `lsp_hot`), white under Neutral, baked with each chart bake (the next load, a tap); grey bars, stubs, the segmented thumb, text and chevrons stay ([listens](listens.md#page)) |
+| Home's Listening Stats card, the most heard day's bar | the same rule, baked when the card's week lands or Home returns to the front with it ([listens](listens.md#home-card)) |
 | Lock screen clock and date | `pal_fill()` as their own text colour at the page's init (`lk_tint`); Neutral keeps the asset's white; a change shows at the next lock |
 | Podcasts progress ring and Navidrome download ring | the arc is tinted in our own RGBA copy, not by name; the marks inside it stay |
 

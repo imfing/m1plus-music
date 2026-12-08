@@ -3,6 +3,7 @@ play's start, the zone's offset, the seconds heard, the length, the tags, the pa
 repeat one); local songs only; what writes nothing and is tried again; the switch; the boot hook. Read back through tools/listens_model.py. The compiled payload runs
 under Unicorn with the stock calls mocked (scrobble.py's machines)."""
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
+import calendar
 import listens_model as LM
 
 SC = sibling('scrobble')
@@ -250,4 +251,179 @@ def model_tests(ctx):
     expect(p.local().hour == (WALL // 3600 + 1) % 24 and LM.month_name(WALL, 60) == '2027-01', 'the start on the zone\'s wall clock')
 
 
-SECTIONS = [line_tests, zone_tests, skip_tests, setting_tests, model_tests]
+RANK = 16 + 2 * O['LSS_NAME']   # struct ls_rank: secs, plays, month, off, name, sub
+HEAD = 44 + 4 * 31 + 12         # struct ls_stats up to top[][]
+STATS = HEAD + 3 * O['LSS_TOP'] * RANK
+DAY = 86400
+
+
+def utc(y, mo, d, h=0, mi=0): return calendar.timegm((y, mo, d, h, mi, 0))
+def dayno(y, mo, d): return utc(y, mo, d) // DAY
+def ln(start, off, heard, artist, album, title, path, length=300, track=0, cue=0):
+    return f'{start}\t{off}\t{heard}\t{length}\t{artist}\t{album}\t{title}\t{path}\t{track}\t{cue}\n'
+
+
+def reader(fs, card=True, kill=False):
+    """A machine with the month files in fs ({"2026-11": text}) on the card, and files in the folder that are not month files."""
+    m = podcasts.PM(); m.wall, m.clock = WALL, 1000
+    for k, v in fs.items(): m.fs[f'{DIR}/{k}'] = v.encode() if isinstance(v, str) else v
+    m.dirs.update(('/mnt/mmc/.m1plus', DIR)); m.fs[f'{DIR}/2031-01.tmp'] = m.fs[f'{DIR}/2031-1'] = m.fs[f'{DIR}/1999-x1'] = b'M1L1\n'
+    m.card_mounted = card
+    if kill: m.present.add('/mnt/mmc/m1plus-off')
+    return m
+
+
+def load(m, kind, day):
+    """ls_stats_load's return and its struct as the model's dict."""
+    out = m.alloc(STATS); m.u.mem_write(out, b'\xff' * STATS)
+    ret = m.call(PSYMS['ls_stats_load'], a0=kind, a1=day, a2=out, count=400000000)
+    w = lambda i: m.word(out + 4 * i)
+    s32 = lambda v: v - (1 << 32) if v >> 31 else v
+    d = dict(kind=w(0), first=s32(w(1)), days=w(2), flags=w(3), secs=w(4), plays=w(5), songs=w(6), artists=w(7), albums=w(8), prev_secs=w(9), prev_plays=w(10))
+    d['day_secs'] = [w(11 + i) for i in range(31)]
+    n = [w(42 + k) for k in range(3)]
+    name = lambda a: bytes(m.u.mem_read(a, O['LSS_NAME'])).split(b'\0')[0].decode()
+    d['top'], d['refs'] = [], []
+    for k in range(3):
+        rows = [out + HEAD + (k * O['LSS_TOP'] + j) * RANK for j in range(min(n[k], O['LSS_TOP']))]
+        d['top'].append([(m.word(a), m.word(a + 4), name(a + 16), name(a + 16 + O['LSS_NAME'])) for a in rows])
+        d['refs'].append(rows)
+    return ret, d
+
+
+def same(expect, m, fs, kind, day, what):
+    """The payload's load against the model's on the same files; the result."""
+    ret, got = load(m, kind, day)
+    want = LM.stats({k: v.encode() if isinstance(v, str) else v for k, v in fs.items()}, kind, day)
+    want['day_secs'] += [0] * (31 - want['days'])
+    diff = [k for k in want if got[k] != want[k]]
+    expect(ret == 0 and got['kind'] == kind and not diff, f'{what}: the payload as the model (differs: {[(k, got[k], want[k]) for k in diff]})')
+    return got
+
+
+def week_fixture():
+    """The week of Monday 2026-11-30 to Sunday 2026-12-06 across two month files, the week before, a month of ranking cases."""
+    a, b = '/mnt/mmc/Music/Kind of Blue/01 So What.flac', '/mnt/mmc/Music/Kind of Blue/02 Freddie.flac'
+    cue = '/mnt/mmc/Music/Live/live.flac'
+    t = utc(2026, 11, 30, 10)
+    nov = ('M1L1\n'
+           + ln(utc(2026, 11, 20, 9), 0, 200, 'Miles Davis', 'Kind of Blue', 'So What', a)                        # two weeks before: earlier data
+           + ln(utc(2026, 11, 24, 9), 60, 180, 'Miles Davis', 'Kind of Blue', 'So What', a) + f'+{utc(2026, 11, 24, 9)}\t40\n'   # the week before
+           + ln(utc(2026, 11, 29, 23, 30), 60, 150, 'Bill Evans', 'Waltz', 'Waltz for Debby', '/mnt/mmc/Music/Waltz/01.flac')   # Sunday UTC, Monday 00:30 at UTC+1
+           + ln(utc(2026, 11, 29, 22), -60, 170, 'Bill Evans', 'Waltz', 'My Foolish Heart', '/mnt/mmc/Music/Waltz/02.flac')     # Sunday at UTC-1: the week before
+           + ln(t, 0, 150, 'Miles Davis', 'Kind of Blue', 'So What', a) + ln(t + 400, 0, 160, 'Miles Davis', 'Kind of Blue', 'Freddie Freeloader', b)
+           + f'+{t}\t150\n' + f'+{t + 400}\t1\n' + f'+{t + 400}\t-5\n' + f'+{t + 999}\t50\n'                        # "+" lines: to their listen, none without one, nothing negative
+           + ln(t + 900, 0, 150, 'Miles Davis', 'Kind of Blue', 'So What', a)[:-9] + '\x18\n'                       # closed after a cut write
+           + ln(t + 1000, 0, 120, 'Miles Davis', 'Live', 'Track 1', cue, cue=0) + ln(t + 1200, 0, 120, 'Miles Davis', 'Live', 'Track 2', cue, cue=44100 * 300)
+           + ln(t + 1400, 0, 120, 'Miles Davis', 'Live', 'Track 1', cue, cue=0)                                     # a CUE image's tracks: path and CUE start
+           + ln(t + 1600, 0, 200, '', '', 'no tags', '')                                                            # no artist, no album, no path
+           + ln(t + 1800, 0, 100, 'Unknown', 'Unknown', 'Long path', '') + ln(t + 2000, 0, 100, 'Unknown', 'Unknown', 'Long path', '')   # the empty path: artist and title
+           + ln(t + 2200, 0, 90, 'Various', 'Hits', 'Song A', '/mnt/mmc/Music/Hits/a.flac') + ln(t + 2400, 0, 90, 'Other', 'Hits', 'Song B', '/mnt/mmc/Music/Hits/b.flac')   # one folder: one album
+           + ln(t + 2600, 0, 90, 'Third', 'Hits', 'Song C', '/mnt/mmc/Music/Other Hits/c.flac'))                   # the same name in another folder: another album
+    cjk = '很长的歌名' * 20
+    dec = ('M1L1\n'
+           + ln(utc(2026, 12, 2, 8), 480, 310, '周杰伦', '范特西', cjk, '/mnt/mmc/Music/周杰伦/范特西/01.flac', track=1)
+           + ln(utc(2026, 12, 6, 23), -300, 200, 'Tie', 'T', 'Tie A', '/mnt/mmc/Music/T/a.flac')                       # Monday UTC, Sunday 18:00 at UTC-5
+           + ln(utc(2026, 12, 6, 10), 0, 200, 'Tie', 'T', 'Tie B', '/mnt/mmc/Music/T/b.flac')                          # same seconds, same plays: first added first
+           + ln(utc(2026, 12, 6, 11), 0, 100, 'Tie', 'T', 'Tie C', '/mnt/mmc/Music/T/c.flac') + ln(utc(2026, 12, 6, 12), 0, 100, 'Tie', 'T', 'Tie C', '/mnt/mmc/Music/T/c.flac')   # same seconds, more plays: ahead
+           + ln(utc(2026, 12, 7, 9), 0, 200, 'Next', 'N', 'Next week', '/mnt/mmc/Music/N/n.flac')                      # later data
+           + ln(utc(2026, 12, 9, 9), 0, 200, 'Next', 'N', 'Cut', '/mnt/mmc/Music/N/c.flac')[:-20])                    # a cut last line
+    return {'2026-11': nov, '2026-12': dec}
+
+
+def stats_tests(ctx):
+    """Listening Stats' reader (patch/lsstats.c) against tools/listens_model.py stats: a week across two month files, the week and month before, "+" lines, a cut
+    line, zone offsets that move a listen to another local day, the empty path, CUE tracks, albums by folder, ties, long names, never a write."""
+    expect = ctx.expect
+    fs = week_fixture()
+    m = reader(fs)
+    for d in range(7):
+        got = same(expect, m, fs, LM.WEEK, dayno(2026, 11, 30) + d, f'the week of Monday 2026-11-30, from day {d}')
+    expect(got['first'] == dayno(2026, 11, 30) and got['days'] == 7 and got['flags'] == LM.EARLIER | LM.LATER, f'Monday to Sunday, data before and after ({got["first"]}, {got["flags"]})')
+    secs = 150 + 150 + 150 + 161 + 120 * 3 + 200 + 100 * 2 + 90 * 3 + 310 + 200 + 200 + 200
+    expect(got['secs'] == secs and got['plays'] == 17 and got['prev_secs'] == 180 + 40 + 170 and got['prev_plays'] == 2,
+           f'the totals: "+" lines added, the cut line left out; the week before ({got["secs"]} of {secs}, {got["plays"]}, {got["prev_secs"]})')
+    expect(got['day_secs'][0] == 150 + 150 + 150 + 161 + 360 + 200 + 200 + 270 and got['day_secs'][6] == 600 and got['day_secs'][2] == 310,
+           f'per day: the UTC+1 listen on Monday, the UTC-5 one on Sunday ({got["day_secs"][:7]})')
+    songs = [(s, p, n) for s, p, n, _ in got['top'][LM.SONG]]
+    expect(songs[:3] == [(240, 2, 'Track 1'), (200, 2, 'Long path'), (200, 2, 'Tie C')] and songs[3] == (310, 1, LM.cut('很长的歌名' * 20)) and len(songs[3][2].encode()) <= O['LSS_NAME'] - 1 and songs[4] == (300, 1, 'So What'),
+           f'songs by plays: two short plays ahead of one long one; a tie on plays: more seconds first; a long name cut on a character; a listen and its "+" line in one song ({songs[:5]})')
+    expect([n for _, _, n in songs].index('Tie A') < [n for _, _, n in songs].index('Tie B'), f'a tie on plays and seconds: the first heard first ({songs})')
+    artists = [(s, p, n) for s, p, n, _ in got['top'][LM.ARTIST]]
+    expect(artists == sorted(artists, key=lambda a: (-a[0], -a[1])), f'artists by seconds heard ({artists})')
+    expect(('Long path' in [n for _, _, n in songs]) and [(s, p) for s, p, n in songs if n == 'Long path'] == [(200, 2)] and [(s, p) for s, p, n in songs if n == 'Track 1'] == [(240, 2)],
+           'the empty path: one song by artist and title; a CUE track by path and CUE start')
+    albums = [(n, sub, s) for s, _, n, sub in got['top'][LM.ALBUM]]
+    expect(got['albums'] == 7 and [s for n, _, s in albums if n == 'Hits'] == [180, 90] and not [a for a in albums if a[0] in ('', 'Unknown')],
+           f'albums by tag and folder; empty and "Unknown" not one ({albums})')
+    expect(got['artists'] == 7 and got['songs'] == 14, f'distinct artists and songs ({got["artists"]}, {got["songs"]})')
+    for d in (dayno(2026, 11, 1), dayno(2026, 11, 30), dayno(2026, 12, 15), dayno(2026, 12, 31), dayno(2026, 10, 9)):
+        same(expect, m, fs, LM.MONTH, d, f'the month of day {d}')
+    for d in (dayno(2026, 11, 23), dayno(2026, 12, 7), dayno(2026, 11, 16), dayno(2026, 12, 14)):
+        same(expect, m, fs, LM.WEEK, d, f'the week of day {d}')
+    expect(not [c for c in m.calls if c[0] in ('write', 'rename', 'unlink', 'mkdir') or (c[0] == 'open' and c[2] & 3)] and all(m.fs[f'{DIR}/{k}'] == v.encode() for k, v in fs.items()),
+           'read only: no file opened for writing, none changed')
+    # the path of a ranking entry (its cover)
+    ret, got = load(m, LM.WEEK, dayno(2026, 11, 30))
+    buf = m.alloc(O['LS_PATH']); cue = m.alloc(4)
+    paths = []
+    for name in ('Track 2', 'Long path', 'Freddie Freeloader'):
+        j = [n for _, _, n, _ in got['top'][LM.SONG]].index(name)
+        r = m.call(PSYMS['ls_stats_path'], a0=got['refs'][LM.SONG][j], a1=buf, a2=O['LS_PATH'], a3=cue, count=2000000)
+        paths.append((r, m.read_cstr(buf) if r == 0 else '', m.word(cue)))
+    expect(paths == [(0, '/mnt/mmc/Music/Live/live.flac', 44100 * 300), ((1 << 32) - 1, '', 0), (0, '/mnt/mmc/Music/Kind of Blue/02 Freddie.flac', 0)],
+           f'ls_stats_path: a CUE track\'s path and start; none for an empty path field ({paths})')
+
+
+def period_tests(ctx):
+    """Weeks from Monday, calendar months, the steps between them, today."""
+    expect = ctx.expect
+    m = reader({})
+    bad = []
+    for day in list(range(dayno(2027, 12, 20), dayno(2028, 3, 10))) + [dayno(2026, 11, 30), dayno(2100, 2, 28)]:
+        for kind in (LM.WEEK, LM.MONTH):
+            for d in (-1, 1):
+                got, want = m.call(PSYMS['ls_stats_step'], a0=kind, a1=day, a2=d & 0xffffffff, count=20000), LM.step(kind, day, d)
+                if got != want: bad.append((kind, day, d, got, want))
+    expect(not bad, f'ls_stats_step as the model across years and a leap February ({bad[:4]})')
+    expect(LM.period(LM.WEEK, dayno(2026, 12, 6)) == (dayno(2026, 11, 30), 7) and LM.period(LM.MONTH, dayno(2028, 2, 10)) == (dayno(2028, 2, 1), 29),
+           'the model: Sunday 2026-12-06 in the week from Monday 11-30; February 2028 has 29 days')
+    expect(LM.period(LM.LAST7, dayno(2026, 12, 7)) == (dayno(2026, 12, 1), 7) and LM.period(LM.LAST7, dayno(2026, 3, 2)) == (dayno(2026, 2, 24), 7), 'the model: the last 7 days end on the given day, across a month')
+    for tz, want in ((0, WALL // DAY), (14 * 3600, (WALL + 14 * 3600) // DAY), (-12 * 3600, (WALL - 12 * 3600) // DAY)):
+        m.tz = tz
+        expect(m.call(PSYMS['ls_stats_today'], count=20000) == want, f'today at UTC{tz / 3600:+g}: the local day number')
+
+
+def edge_tests(ctx):
+    """An empty period, no card, the kill switch, a table past its cap, a broken file."""
+    expect = ctx.expect
+    day = dayno(2026, 11, 30)
+    m = reader({})
+    got = same(expect, m, {}, LM.MONTH, day, 'no files at all')
+    expect(got['secs'] == got['plays'] == got['flags'] == 0 and got['top'] == [[], [], []], 'nothing, no earlier or later period')
+    fs = {'2026-09': 'M1L1\n' + ln(utc(2026, 9, 2), 0, 100, 'A', 'B', 'C', '/p')}
+    got = same(expect, reader(fs), fs, LM.WEEK, day, 'only an older month file')
+    expect(got['flags'] == LM.EARLIER and got['secs'] == 0, f'an empty week with an earlier file ({got["flags"]})')
+    fs = {'2027-03': 'M1L1\n'}
+    got = same(expect, reader(fs), fs, LM.MONTH, day, 'only a later (empty) month file')
+    expect(got['flags'] == LM.LATER, 'a later file: later')
+    fs = {'2026-11': 'M1L2\n' + ln(utc(2026, 11, 30, 9), 0, 100, 'A', 'B', 'C', '/p'), '2026-12': 'M1\x18\n' + ln(utc(2026, 12, 1, 9), 0, 100, 'A', 'B', 'C', '/p') + 'x' * 3000 + '\n' + ln(utc(2026, 12, 1, 10), 0, 50, 'A', 'B', 'C', '/p')}
+    got = same(expect, reader(fs), fs, LM.WEEK, day, 'a file without the magic line, a cut magic line, a line no writer writes')
+    for what, kw in (('no card', dict(card=False)), ('the kill switch', dict(kill=True))):
+        m = reader(week_fixture(), **kw)
+        ret, got = load(m, LM.WEEK, day)
+        expect(ret == (1 << 32) - 1 and got['secs'] == got['plays'] == got['flags'] == 0 and got['first'] == day and got['days'] == 7 and got['top'] == [[], [], []]
+               and not [c for c in m.calls if c[0] in ('opendir', 'calloc') or (c[0] == 'open' and c[1].startswith(DIR))], f'{what}: -1, the struct cleared (its period set), no file looked at')
+    m = reader({}); m.calloc_fail = True
+    ret, got = load(m, LM.WEEK, day)
+    expect(ret == (1 << 32) - 1 and got['secs'] == 0, 'no memory: -1')
+    # past the artists' cap: the totals exact, the late new artists left out
+    cap = O['LSS_ARTISTS']; t = utc(2026, 11, 2, 8)
+    text = 'M1L1\n' + ''.join(ln(t + i * 60, 0, 100 + (i % 7), f'Artist {i}', 'One', f'Song {i}', f'/mnt/mmc/Music/One/{i}.flac') for i in range(cap + 6)) + ln(t + 99999, 0, 5000, 'Artist 3', 'One', 'Song 3', '/mnt/mmc/Music/One/3.flac') + ln(t + 99999 + 600, 0, 9000, 'Artist late', 'One', 'Late', '/mnt/mmc/Music/One/late.flac')
+    fs = {'2026-11': text}
+    got = same(expect, reader(fs), fs, LM.MONTH, day, f'{cap + 7} artists')
+    expect(got['flags'] & LM.CAPPED and got['artists'] == cap and got['plays'] == cap + 8 and got['songs'] == cap + 7 and got['top'][LM.ARTIST][0][2] == 'Artist 3' and 'Artist late' not in [n for _, _, n, _ in got['top'][LM.ARTIST]]
+           and [n for _, _, n, _ in got['top'][LM.SONG][:2]] == ['Song 3', 'Late'], f'the artists\' table full: capped, the totals and songs exact, an old artist still adds, a late one is left out ({got["artists"]}, {got["flags"]})')
+
+
+SECTIONS = [line_tests, zone_tests, skip_tests, setting_tests, model_tests, stats_tests, period_tests, edge_tests]
