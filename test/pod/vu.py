@@ -449,8 +449,14 @@ class VUM(Machine):
         f = (self.needle(i)[key] + A.SWEEP) / (2 * A.SWEEP)
         return 3 + 20 * math.log10(f) if f > 1e-9 else -99.0
 
+    _VU_HOOKS = frozenset(('mclGetPlayStatus', 'sba_rec_track', 'sba_rec_cover', 'time_now_ms', 'clock_gettime',
+                           'fopen', 'fread', 'fwrite', 'fclose', 'fseek', 'unlink',
+                           'playpause_quick_click', 'next_quick_click', 'prev_quick_click',
+                           'get_playtimeandlength', 'widget_get_text', 'widget_invalidate_force'))
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
+        if name not in self._VU_HOOKS: return super()._hook(u, address, size, _)
         a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
         ret = None
         if name == 'mclGetPlayStatus': ret = self.status

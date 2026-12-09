@@ -2,12 +2,9 @@
 atomically, read back, every malformed form refused), the book folder (collisions, reuse by identifier, the cover), the download job through the scripted libcurl (all parts, only the missing ones, Range
 resume, pause and restart, every terminal failure, the retries, the guards, a thread of its own beside the job slot and the Podcasts queue) and the model's view of a book with a manifest and no part
 yet. The compiled payload runs under Unicorn; the card is a dict of paths (file names are latin-1 views of their UTF-8 bytes, as the harness reads C strings)."""
-import os, re, sys
+import re
 from urllib.parse import unquote
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 
 BK = sibling('bknet')
 DL = sibling('pcdl')

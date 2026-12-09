@@ -2,7 +2,7 @@
 status, a search and clearing it, a book downloading beside the page, leaving while the worker runs), the Preview level (the header against the shared model, the parts, Not available, a failure's toast, Back at
 the offset it was left at), Download (the folder, the manifest, the job, the Book level of a book of no part yet), Open, a refusal after the folder was made, and every new text in the 13 languages. The compiled
 payload runs under Unicorn; the card is a dict of paths and libcurl is scripted."""
-import json, os, re, subprocess, sys
+import functools, json, os, re, subprocess, sys
 from urllib.parse import unquote
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
@@ -827,6 +827,7 @@ def started(site=None, **kw):
 
 def layout(n): return pod_books.book(font(), DIR, n)
 def row(m, n): return rows(m, layout(n)['y_list'])   # [(title, grey line)] of the Book level, n rows in all
+@functools.cache
 def bd_at():
     """The address of patch/bkdl.c's static record `bd` (another file has a static of that name: PSYMS holds one of them), found by its size in the symbol table."""
     import pod   # noqa: PLC0415

@@ -323,11 +323,15 @@ def cells(name, cell, n):
 
 def blend(v, c, a):
     """tp_mix: c over v by a (of 255), per channel floor((v (256 - w) + c w) / 256), w = a + (a >> 7); opaque."""
-    w = a + (a >> 7)
-    return tuple((v[i] * (256 - w) + c[i] * w) >> 8 for i in range(3)) + (255,)
+    w = a + (a >> 7); iw = 256 - w
+    return ((v[0] * iw + c[0] * w) >> 8, (v[1] * iw + c[1] * w) >> 8, (v[2] * iw + c[2] * w) >> 8, 255)
 
 
-def lut(d2h): return math.isqrt(d2h << 6) if d2h < O['TP_LUT_N'] else -1
+_LUT_N = O['TP_LUT_N']
+_LUT = tuple(math.isqrt(i << 6) for i in range(_LUT_N))
+
+
+def lut(d2h): return _LUT[d2h] if d2h < _LUT_N else -1
 
 
 def py_radii(pos, length):
@@ -341,16 +345,21 @@ def py_radii(pos, length):
 def py_pack(under, d, R, dx, dy, pk=(tape_art.PK_BASE, tape_art.PK_HI)):
     """tp_pack: the colour is tape_art.pack_rgb (the device's integer arithmetic, written once for the preview and here), the rim blended by the pixel's coverage."""
     if d < 0 or d > R + 8: return under
-    cov = min(16, R + 8 - d)
+    cov = R + 8 - d
+    if cov > 16: cov = 16
     c = tape_art.pack_rgb(d, R, dx, dy, pk) + (255,)
     return c if cov >= 16 else blend(under, c, cov * 255 // 16)
 
 
+_CX0, _CY0, _CX1, _CY1, _CR = O['TP_CLEAR_X0'], O['TP_CLEAR_Y0'], O['TP_CLEAR_X1'], O['TP_CLEAR_Y1'], O['TP_CLEAR_R']
+_CR2 = _CR * _CR
+
+
 def py_clear(x, y):
-    x0, y0, x1, y1, r = O['TP_CLEAR_X0'], O['TP_CLEAR_Y0'], O['TP_CLEAR_X1'], O['TP_CLEAR_Y1'], O['TP_CLEAR_R']
-    if not (x0 <= x < x1 and y0 <= y < y1): return False
-    qx = min(max(x, x0 + r), x1 - 1 - r); qy = min(max(y, y0 + r), y1 - 1 - r)
-    return (x - qx) ** 2 + (y - qy) ** 2 <= r * r
+    if not (_CX0 <= x < _CX1 and _CY0 <= y < _CY1): return False
+    qx = _CX0 + _CR if x < _CX0 + _CR else (_CX1 - 1 - _CR if x > _CX1 - 1 - _CR else x)
+    qy = _CY0 + _CR if y < _CY0 + _CR else (_CY1 - 1 - _CR if y > _CY1 - 1 - _CR else y)
+    return (x - qx) ** 2 + (y - qy) ** 2 <= _CR2
 
 
 class Ref:
@@ -363,19 +372,38 @@ class Ref:
 
     def reels(self, pos, length, hub=(0, 5), rect=None):
         rs, rt = py_radii(pos, length)
-        T = (O['TP_TOP_X'], O['TP_TOP_Y'], O['TP_TOP_X'] + O['TP_TOP_W'], O['TP_TOP_Y'] + O['TP_TOP_H'])
-        x0, y0, x1, y1 = rect or T
+        T0, T1, T2, T3 = O['TP_TOP_X'], O['TP_TOP_Y'], O['TP_TOP_X'] + O['TP_TOP_W'], O['TP_TOP_Y'] + O['TP_TOP_H']
+        x0, y0, x1, y1 = rect or (T0, T1, T2, T3)
         sh, im, top, cy = self.shell.load(), self.img.load(), self.top.load(), O['TP_REEL_Y']
+        rx0, rx1, hole_max = O['TP_REEL_X0'], O['TP_REEL_X1'], 16 * O['TP_HOLE_R']
+        pk = self.theme['pack']
+        lut_arr, lut_n = _LUT, _LUT_N
+        pack_rgb = tape_art.pack_rgb
         for x in range(x0, x1):
+            dx0, dx1 = 2 * (x - rx0) + 1, 2 * (x - rx1) + 1
+            dx0_2, dx1_2 = dx0 * dx0, dx1 * dx1
+            in_tx = T0 <= x < T2
+            in_cx = _CX0 <= x < _CX1
+            qx_dx = (x - (_CX0 + _CR if x < _CX0 + _CR else (_CX1 - 1 - _CR if x > _CX1 - 1 - _CR else x))) ** 2 if in_cx else 0
             for y in range(y0, y1):
                 c = sh[x, y]
-                clear = py_clear(x, y)
-                for cx, R in ((O['TP_REEL_X0'], rs), (O['TP_REEL_X1'], rt)):
-                    dx, dy = 2 * (x - cx) + 1, 2 * (y - cy) + 1
-                    d = lut(dx * dx + dy * dy)
-                    if clear or 0 <= d <= 16 * O['TP_HOLE_R']: c = py_pack(c, d, R, dx, dy, self.theme['pack'])
-                if T[0] <= x < T[2] and T[1] <= y < T[3]:
-                    t = top[x - T[0], y - T[1]]
+                clear = in_cx and _CY0 <= y < _CY1 and (qx_dx + (y - (_CY0 + _CR if y < _CY0 + _CR else (_CY1 - 1 - _CR if y > _CY1 - 1 - _CR else y))) ** 2 <= _CR2)
+                dy = 2 * (y - cy) + 1
+                dy2 = dy * dy
+                d2 = dx0_2 + dy2
+                d = lut_arr[d2] if d2 < lut_n else -1
+                if d >= 0 and d <= rs + 8 and (clear or d <= hole_max):
+                    cov = rs + 8 - d
+                    p = pack_rgb(d, rs, dx0, dy, pk)
+                    c = (p[0], p[1], p[2], 255) if cov >= 16 else blend(c, p, cov * 255 // 16)
+                d2 = dx1_2 + dy2
+                d = lut_arr[d2] if d2 < lut_n else -1
+                if d >= 0 and d <= rt + 8 and (clear or d <= hole_max):
+                    cov = rt + 8 - d
+                    p = pack_rgb(d, rt, dx1, dy, pk)
+                    c = (p[0], p[1], p[2], 255) if cov >= 16 else blend(c, p, cov * 255 // 16)
+                if in_tx and T1 <= y < T3:
+                    t = top[x - T0, y - T1]
                     if t[3]: c = blend(c, t, t[3])
                 im[x, y] = c
         for k, cx in enumerate((O['TP_REEL_X0'], O['TP_REEL_X1'])):

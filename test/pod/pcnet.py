@@ -535,11 +535,12 @@ def run(ctx):
 
     def picture(w, h, mode='RGB', fmt='JPEG', **kw):
         im = Image.new(mode, (w, h))
-        px = im.load()
-        for x in range(w):   # left half red, right half blue (gray: dark, light): the shrink must keep the picture, not only its size
-            c = (220, 30, 30) if x < w // 2 else (30, 30, 220)
-            for y in range(0, h, max(1, h // 64)):
-                for yy in range(y, min(h, y + max(1, h // 64))): px[x, yy] = c if mode == 'RGB' else (40 if x < w // 2 else 215) if mode == 'L' else (0, 0, 0, 0)
+        if mode == 'RGB':
+            im.paste((220, 30, 30), (0, 0, w // 2, h))
+            im.paste((30, 30, 220), (w // 2, 0, w, h))
+        elif mode == 'L':
+            im.paste(40, (0, 0, w // 2, h))
+            im.paste(215, (w // 2, 0, w, h))
         b = io.BytesIO(); im.save(b, fmt, **kw)
         return b.getvalue()
 

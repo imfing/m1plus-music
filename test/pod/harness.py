@@ -6,7 +6,7 @@ Modelled on q2-pod's test/patch.py.
 Requires unicorn (venv) and a workdir patched by tools/pod.py (its podbuild/manifest.json).
 test/patch.py calls init(WORKDIR) first, then loads the feature modules, which star-import this one.
 """
-import ctypes, functools, hashlib, importlib.util, json, math, os, re, struct, sys, unicodedata, zlib
+import ctypes, functools, hashlib, importlib.util, json, math, os, re, shutil, struct, subprocess, sys, tempfile, unicodedata, weakref, zlib
 from unicorn import Uc, UcError, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_MODE_LITTLE_ENDIAN, UC_HOOK_CODE, UC_HOOK_BLOCK, UC_HOOK_INTR
 from unicorn.unicorn_py3.unicorn import uclib as _UCLIB
 from unicorn.mips_const import (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3,
@@ -30,6 +30,8 @@ WORK = DEMO = BUILD = MANIFEST = PSYMS = None   # set by init()
 HOME_CLICK_RESUME = pod.HOME_CLICK + 12   # trampoline resumes stock here
 RET = 0x00ff0000     # sentinel return address: emulation stops when PC lands here
 STACK = 0x7ffe0000
+_STACK_LO = STACK - 0x40000   # 256 KiB below STACK (covers 128 KiB stack-poison tests + secondary threads)
+_STACK_HI = STACK + 0x2000    # 8 KiB above STACK (covers o32 stack args and caller-frame slots)
 SCRATCH = 0x10000000
 HEAP = 0x40000000
 HEAP_SIZE = 0x4000000
@@ -38,6 +40,7 @@ HEAP_SIZE = 0x4000000
 def init(work):
     """Point the harness at a built tree (the payload's manifest and symbols). The sources' key is the runner's (M1_SOURCE_KEY, tools/check.py) or computed here when a module runs alone."""
     global WORK, DEMO, BUILD, MANIFEST, PSYMS
+    old_demo = DEMO
     WORK = work
     DEMO = os.path.join(WORK, 'rootfs', pod.DEMO)
     BUILD = os.path.join(WORK, 'podbuild')
@@ -48,7 +51,13 @@ def init(work):
             or final.get('elf_sha256') != workflow.sha(os.path.join(BUILD, 'patch.elf')):
         raise SystemExit('stale or modified test tree; rebuild with make test or make dev')
     build.TAG = pod.TAG = final['tag']
-    PSYMS = pod.symbols_elf(os.path.join(BUILD, 'patch.elf'))
+    syms_cache = os.path.join(BUILD, 'symbols.json')
+    if os.path.isfile(syms_cache):
+        PSYMS = json.load(open(syms_cache))
+    else:
+        PSYMS = pod.symbols_elf(os.path.join(BUILD, 'patch.elf'))
+    if old_demo != DEMO:
+        _UC_POOL.clear(); _BASE_CACHE.clear()
 
 
 def sibling(name):
@@ -56,7 +65,12 @@ def sibling(name):
     key = f'podtest_{name}'
     if key not in sys.modules:
         spec = importlib.util.spec_from_file_location(key, os.path.join(os.path.dirname(os.path.abspath(__file__)), name + '.py'))
-        mod = importlib.util.module_from_spec(spec); sys.modules[key] = mod; spec.loader.exec_module(mod)
+        mod = importlib.util.module_from_spec(spec); sys.modules[key] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(key, None)
+            raise
     return sys.modules[key]
 
 
@@ -91,11 +105,17 @@ def same_pixels(a, b):
     return a.size == b.size and a.tobytes() == b.tobytes()
 
 
+_LUM_LUT = tuple(v / 255 / 12.92 if v / 255 <= 0.03928 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in range(256))
+
+
 def lum(c):
     """WCAG relative luminance of an (r, g, b) colour, 0..255 a channel, or of '#rrggbb'."""
-    if isinstance(c, str): c = tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+    if isinstance(c, str): c = (int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16))
+    r, g, b = c[0], c[1], c[2]
+    if type(r) is int and type(g) is int and type(b) is int:
+        return 0.2126 * _LUM_LUT[r] + 0.7152 * _LUM_LUT[g] + 0.0722 * _LUM_LUT[b]
     f = lambda v: v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
-    return 0.2126 * f(c[0] / 255) + 0.7152 * f(c[1] / 255) + 0.0722 * f(c[2] / 255)
+    return 0.2126 * f(r / 255) + 0.7152 * f(g / 255) + 0.0722 * f(b / 255)
 
 
 def contrast(a, b):
@@ -183,6 +203,171 @@ HOT_MOCKS = frozenset(('memcpy', 'memmove', 'memset', 'strlen', 'strcmp', 'pow',
 _COPY_REGS = (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_RA)
 _MATH_REGS = (UC_MIPS_REG_F12, UC_MIPS_REG_F14, UC_MIPS_REG_RA)
 
+_STUB_BASE = 0x0f000000
+_STUB_SIZE = 0x10000
+_MIPS_STUBS_C = r'''
+typedef unsigned int size_t;
+size_t stub_strlen(const char *s) {
+    if (!s) return 0;
+    const char *p = s;
+    while (*p) p++;
+    return (size_t)(p - s);
+}
+int stub_strcmp(const char *a, const char *b) {
+    const unsigned char *x = (const unsigned char *)(a ? a : ""), *y = (const unsigned char *)(b ? b : "");
+    while (*x && *x == *y) { x++; y++; }
+    return (int)*x - (int)*y;
+}
+int stub_strcasecmp(const char *a, const char *b) {
+    const unsigned char *x = (const unsigned char *)(a ? a : ""), *y = (const unsigned char *)(b ? b : "");
+    for (;;) {
+        unsigned char c1 = *x++, c2 = *y++;
+        if (c1 >= 'A' && c1 <= 'Z') c1 += 32;
+        if (c2 >= 'A' && c2 <= 'Z') c2 += 32;
+        if (!c1 || c1 != c2) return (int)c1 - (int)c2;
+    }
+}
+char *stub_strchr(const char *s, int c) {
+    if (!s) return 0;
+    unsigned char ch = (unsigned char)c;
+    for (;; s++) { if ((unsigned char)*s == ch) return (char *)s; if (!*s) return 0; }
+}
+char *stub_strrchr(const char *s, int c) {
+    if (!s) return 0;
+    unsigned char ch = (unsigned char)c; const char *last = 0;
+    for (;; s++) { if ((unsigned char)*s == ch) last = s; if (!*s) return (char *)last; }
+}
+double stub_sqrt(double x) { double r; __asm__("sqrt.d %0, %1" : "=f"(r) : "f"(x)); return r; }
+int stub_memcmp(const void *a, const void *b, size_t n) {
+    const unsigned char *x = a, *y = b;
+    while (n--) { if (*x != *y) return (int)*x - (int)*y; x++; y++; }
+    return 0;
+}
+char *stub_strcpy(char *d, const char *s) {
+    char *p = d;
+    while ((*p++ = *s++) != 0) {}
+    return d;
+}
+static inline int call_cmp(int (*cmp)(const void *, const void *), const void *a, const void *b) {
+    register const void *r_a0 __asm__("$4") = a;
+    register const void *r_a1 __asm__("$5") = b;
+    register int (*r_t9)(const void *, const void *) __asm__("$25") = cmp;
+    register int r_v0 __asm__("$2");
+    __asm__ __volatile__("jalr %1\n\tnop\n\t"
+        : "=r"(r_v0), "+r"(r_t9), "+r"(r_a0), "+r"(r_a1)
+        :
+        : "$1","$3","$6","$7","$8","$9","$10","$11","$12","$13","$14","$15","$24","$28","$31","memory");
+    return r_v0;
+}
+void *stub_bsearch(const void *key, const void *base, size_t n, size_t sz, int (*cmp)(const void *, const void *)) {
+    const unsigned char *b = (const unsigned char *)base;
+    size_t lo = 0, hi = n;
+    while (lo < hi) {
+        size_t mid = lo + ((hi - lo) >> 1);
+        const unsigned char *p = b + mid * sz;
+        int r = call_cmp(cmp, key, p);
+        if (r == 0) return (void *)p;
+        if (r > 0) lo = mid + 1; else hi = mid;
+    }
+    return 0;
+}
+'''
+
+
+class _BlockState(ctypes.Structure):
+    _fields_ = [('icount', ctypes.c_int64), ('limit', ctypes.c_int64), ('stub_base', ctypes.c_uint32)]
+
+
+class _FastMemState(ctypes.Structure):
+    _fields_ = [('mask', ctypes.c_uint32), ('hi_scratch', ctypes.c_uint32), ('hi_heap', ctypes.c_uint32),
+                ('scratch_lo', ctypes.c_uint32), ('scratch_hi', ctypes.c_uint32),
+                ('heap_lo', ctypes.c_uint32), ('heap_hi', ctypes.c_uint32), ('err', ctypes.c_int32)]
+
+
+class _FastMemCtx(ctypes.Structure):
+    _fields_ = [('st', ctypes.POINTER(_FastMemState)), ('bit', ctypes.c_uint32)]
+
+
+@functools.cache
+def _fast_uc():
+    """Compile and load test/pod/fast_uc.c once per content hash (work/cache/fast_uc/); None on failure."""
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fast_uc.c')
+    if not os.path.isfile(src): return None
+    ext = '.dylib' if sys.platform == 'darwin' else '.so'
+    key = hashlib.sha256(open(src, 'rb').read() + sys.platform.encode()).hexdigest()[:16]
+    cdir = os.path.join(ROOT, 'work', 'cache', 'fast_uc')
+    os.makedirs(cdir, exist_ok=True)
+    out = os.path.join(cdir, f'fast_uc-{key}{ext}')
+    if not os.path.isfile(out):
+        fd, tmp = tempfile.mkstemp(prefix='.fast_uc-', suffix=ext, dir=cdir)
+        os.close(fd)
+        try:
+            r = subprocess.run(['cc', '-O2', '-std=c99', '-shared', '-fPIC', src, '-lm', '-o', tmp], capture_output=True)
+            if r.returncode != 0: return None
+            os.replace(tmp, out)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+    lib = ctypes.CDLL(out)
+    lib.fast_uc_abi.argtypes = [ctypes.c_size_t] * 4
+    lib.fast_uc_abi.restype = ctypes.c_int
+    if not lib.fast_uc_abi(ctypes.sizeof(_BlockState), ctypes.sizeof(_FastMemState),
+                           ctypes.sizeof(_FastMemCtx), _FastMemState.err.offset):
+        raise RuntimeError('fast_uc.c struct ABI mismatch with harness.py')
+    p = lambda fn: ctypes.cast(fn, ctypes.c_void_p).value
+    lib.fast_uc_init.argtypes = [ctypes.c_void_p] * 5 + [ctypes.c_int] * 11
+    lib.fast_uc_init(p(_UCLIB.uc_emu_stop), p(_UCLIB.uc_reg_read), p(_UCLIB.uc_reg_write),
+                     p(_UCLIB.uc_mem_read), p(_UCLIB.uc_mem_write),
+                     UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3, UC_MIPS_REG_SP,
+                     UC_MIPS_REG_V0, UC_MIPS_REG_RA, UC_MIPS_REG_PC, UC_MIPS_REG_F0, UC_MIPS_REG_F12, UC_MIPS_REG_F14)
+    lib.fast_read_word.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint32)]
+    lib.fast_read_word.restype = ctypes.c_int
+    lib.fast_write_word.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint32]
+    lib.fast_write_word.restype = ctypes.c_int
+    lib.fast_read_cstr.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    lib.fast_read_cstr.restype = ctypes.c_int
+    lib.fast_read_args5.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    lib.fast_read_args5.restype = ctypes.c_int
+    lib.fast_ret.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    lib.fast_ret.restype = ctypes.c_int
+    lib.fast_mem_zero.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_size_t]
+    lib.fast_mem_zero.restype = ctypes.c_int
+    return (lib, ctypes.cast(lib.fast_block_cb, ctypes.c_void_p), ctypes.cast(lib.fast_math_cb, ctypes.c_void_p), ctypes.cast(lib.fast_mem_cb, ctypes.c_void_p))
+
+
+@functools.cache
+def _mips_stubs():
+    """Compile native MIPS32 libc/sqrt stubs mapped at _STUB_BASE, cached in work/cache/fast_uc/."""
+    key = hashlib.sha256(_MIPS_STUBS_C.encode() + str(_STUB_BASE).encode()).hexdigest()[:16]
+    cdir = os.path.join(ROOT, 'work', 'cache', 'fast_uc')
+    os.makedirs(cdir, exist_ok=True)
+    bin_p = os.path.join(cdir, f'mips_stubs-{key}.bin')
+    sym_p = os.path.join(cdir, f'mips_stubs-{key}.json')
+    if os.path.isfile(bin_p) and os.path.isfile(sym_p):
+        return open(bin_p, 'rb').read(), json.load(open(sym_p))
+    with tempfile.TemporaryDirectory() as td:
+        cf, of, ef, bf = [os.path.join(td, f) for f in ('s.c', 's.o', 's.elf', 's.bin')]
+        open(cf, 'w').write(_MIPS_STUBS_C)
+        subprocess.run([pod.CLANG, '--target=mipsel-linux-gnu', '-march=mips32r2', '-mabi=32', '-mfp64',
+                        '-mno-abicalls', '-fno-pic', '-G0', '-ffreestanding', '-fno-builtin', '-O2', '-c', cf, '-o', of], check=True)
+        subprocess.run([pod.LD, '-m', 'elf32ltsmip', '-e', 'stub_strlen', '-Ttext', hex(_STUB_BASE), of, '-o', ef], check=True)
+        subprocess.run([pod.OBJCOPY, '-O', 'binary', '-j', '.text', ef, bf], check=True)
+        syms = {k[5:]: v for k, v in pod.symbols_elf(ef).items() if k.startswith('stub_')}
+        raw = open(bf, 'rb').read()
+    for p, data in ((bin_p, raw), (sym_p, json.dumps(syms).encode())):
+        fd, tmp = tempfile.mkstemp(prefix='.stubs-', dir=cdir)
+        try:
+            with os.fdopen(fd, 'wb') as f: f.write(data)
+            os.replace(tmp, p)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+    return raw, syms
+
+
+_CSTR_BUF = ctypes.create_string_buffer(65536)
+_CSTR_LEN = ctypes.c_size_t()
+_U32_CELL = ctypes.c_uint32()
+_ARGS5_BUF = (ctypes.c_uint32 * 5)()
+
 
 def fast_regs(u):
     """Register access for the mocks, which run by the million: the binding's reg_read / reg_write / reg_read_batch
@@ -206,45 +391,325 @@ def fast_regs(u):
 class Traps(dict):
     """address -> name, with a code hook at each address added (one per address, however many tables hold it):
     only the mocked and watched instructions call back into Python, not every instruction."""
-    def __init__(self, m): super().__init__(); self.m = m; self.building = True   # building: Machine.__init__ is still adding, nothing is translated yet to flush
+    def __init__(self, m): super().__init__(); self._m = weakref.ref(m); self.building = True   # building: Machine.__init__ is still adding, nothing is translated yet to flush
 
     def __setitem__(self, address, name):
         super().__setitem__(address, name)
-        if address not in self.m.hooked:
-            self.m.hooked.add(address)
-            self.m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, d: self.m._hook(u, a, s, d), begin=address, end=address)
-            if not self.building and hasattr(self.m.u, 'ctl_flush_tb'): self.m.u.ctl_flush_tb()
+        m = self._m()
+        if m is None: return
+        slot = m._slot
+        bit = slot.fast_mem_bits.get(address)
+        if bit: slot.mem_state.mask &= ~bit
+        if address not in m.hooked:
+            m.hooked.add(address)
+            slot.hooked_addrs.add(address)
+            owner = slot.owner
+            hh = slot._orig_hook_add(UC_HOOK_CODE, lambda u, a, s, d, _o=owner: _o[0]()._hook(u, a, s, d), begin=address, end=address)
+            slot.trap_hooks.append(hh)
+            if not self.building and slot.dirty_tb and hasattr(m.u, 'ctl_flush_tb'):
+                m.u.ctl_flush_tb()
+                slot.dirty_tb = False
 
     def update(self, other):
         for k, v in dict(other).items(): self[k] = v
 
 
 _IMAGES = {}
+_UC_POOL = []   # pooled _UcSlot instances, MRU at the end; capped at _UC_POOL_MAX
+_UC_POOL_MAX = 2
+_LIVE_SLOTS = 0
+_BASE_CACHE = {}
+
+
+def _dec_live():
+    global _LIVE_SLOTS
+    _LIVE_SLOTS = max(0, _LIVE_SLOTS - 1)
+
+
+def release_pool():
+    """Drop all pooled Unicorn engines and collect cyclic references so subprocess forks stay fast."""
+    _UC_POOL.clear()
+    import gc
+    gc.collect()
 
 
 def _demo_image():
-    """(the built demo's bytes, its LOAD segments as (vaddr, file offset, file size, memory size)), read once per path: every Machine loads the same immutable image."""
+    """(the built demo's bytes, LOAD segments, writable ELF restore chunks, ro_ranges), cached per DEMO path."""
     if DEMO not in _IMAGES:
+        from elftools.elf.elffile import ELFFile
         data = built_demo_bytes()
-        _IMAGES[DEMO] = data, [(v, o, f, m) for _, (t, o, v, _, f, m, _, _) in pod.segments(data) if t == 1]
+        loads = [(v, o, f, m, fl) for _, (t, o, v, _, f, m, fl, _) in pod.segments(data) if t == 1]
+        rw_chunks = []
+        ro_ranges = [(_STUB_BASE, _STUB_BASE + _STUB_SIZE)]
+        payload_off = next(o for v, o, f, m, fl in loads if v == pod.BASE)
+        for v, o, f, m, fl in loads:
+            if v == pod.BASE: continue
+            if fl & 2:
+                buf = bytearray(data[o:o + f]) + bytearray(m - f)
+                bl = pod.DATA['BACKLIGHT_STATUS'][0]
+                if v <= bl < v + m: buf[bl - v] = 1
+                rw_chunks.append((v, bytes(buf)))
+            else:
+                ro_ranges.append((v, v + m))
+        payload_rw_start = None
+        with open(os.path.join(BUILD, 'patch.elf'), 'rb') as fp:
+            for sec in ELFFile(fp).iter_sections():
+                if (sec['sh_flags'] & 3) == 3 and sec['sh_size']:   # SHF_ALLOC | SHF_WRITE
+                    addr, sz = sec['sh_addr'], sec['sh_size']
+                    if payload_rw_start is None or addr < payload_rw_start: payload_rw_start = addr
+                    off = payload_off + (addr - pod.BASE)
+                    rw_chunks.append((addr, data[off:off + sz]))
+        if payload_rw_start is not None:
+            ro_ranges.append((pod.BASE, payload_rw_start))
+        _IMAGES[DEMO] = (data, loads, rw_chunks, tuple(ro_ranges))
     return _IMAGES[DEMO]
 
+
+def _base_spec():
+    """Standard Machine handler/watch tables and native stub address sets, computed once per DEMO."""
+    if DEMO not in _BASE_CACHE:
+        stub_bytes, stub_syms = _mips_stubs()
+        fuc = _fast_uc()
+        native_map = {PSYMS[f'pod_lib_{nm}']: target for nm, target in stub_syms.items() if f'pod_lib_{nm}' in PSYMS}
+        math_map = ({PSYMS[f'pod_lib_{nm}']: k for nm, k in (('pow', 1), ('cos', 2), ('sin', 3)) if f'pod_lib_{nm}' in PSYMS} if fuc else {})
+        fast_mem_map = ({PSYMS[f'pod_lib_{nm}']: b for nm, b in (('memcpy', 1), ('memmove', 2), ('memset', 4)) if f'pod_lib_{nm}' in PSYMS} if fuc else {})
+        handlers = {pod.BIGCOVER_SHOW_INFO: 'bigcover_show_info', pod.BIGCOVER_SHOW_COVER: 'bigcover_show_cover', SCRATCH: 'taglib_length'}
+        handlers.update({a: n for n, (_, _, a) in pod.FUNCTIONS.items()})
+        for name in pod.LIBC:
+            if f'pod_lib_{name}' in PSYMS:
+                handlers[PSYMS[f'pod_lib_{name}']] = name
+        handlers.pop(pod.FUNCTIONS['widget_to_local'][2])
+        handlers.pop(pod.FUNCTIONS['window_manager_check_and_layout'][2])
+        handlers[HOME_CLICK_RESUME] = 'stock_resume'
+        handlers[PSYMS['stock_backtoplayer_trampoline']] = 'on_backtoplayer_onclick'
+        for sym, nm in (('stock_setmode_trampoline', 'stock_setmode'), ('stock_loadplaylist_trampoline', 'stock_loadplaylist')):
+            if sym in PSYMS: handlers[PSYMS[sym]] = nm
+        if 'album_open' in PSYMS: handlers[PSYMS['album_open']] = 'album_open'
+        handlers[PSYMS['lib_deque_swap']] = 'lib_deque_swap'
+        handlers[pod.HOME_INIT + 12] = 'stock_init_resume'
+        handlers[pod.TF_UPDATE] = 'tf_update_click'
+        handlers[pod.PLAYLIST_EXPORT] = 'stock_playlist_export'
+        handlers[pod.GLYPH_CACHE_LOOKUP] = 'glyph_cache_lookup'
+        handlers[pod.MCL_GAPLESS_PRELOAD] = 'mcl_gapless_preload'
+        handlers[O['STB_GET_GLYPH']] = 'font_stb_get_glyph'
+        for a in native_map: handlers.pop(a, None)
+        for a in math_map: handlers.pop(a, None)
+        for a in fast_mem_map: handlers.pop(a, None)
+        watch = {PSYMS[n]: n for n in ('set_value', 'set_offset') if n in PSYMS}
+        base_hooked = frozenset(handlers) | frozenset(watch)
+        _BASE_CACHE[DEMO] = (handlers, watch, base_hooked, stub_bytes, native_map, math_map, fast_mem_map)
+    return _BASE_CACHE[DEMO]
+
+
+class _UcSlot:
+    """One reusable Unicorn MIPS engine with warm TCG JIT cache, mapped read-only ELF segments and base+class hooks."""
+    __slots__ = ('__weakref__', 'cls', 'u', 'owner', 'base_ctx', 'base_hooked', 'hooked_addrs', 'trap_hooks', 'extra_hooks', 'raw_hooks',
+                 'hi_scratch', 'hi_heap', 'extra_writes', 'poolable', 'dirty_tb', 'mem_state', 'fast_mem_bits', '_mem_ctxs',
+                 '_orig_mem_write', '_orig_mem_map', '_orig_mem_unmap', '_orig_hook_add', '_orig_emu_start')
+
+    def __init__(self, cls):
+        global _LIVE_SLOTS
+        _LIVE_SLOTS += 1
+        weakref.finalize(self, _dec_live)
+        data, loads, _, ro_ranges = _demo_image()
+        _, _, base_hooked, stub_bytes, native_map, math_map, fast_mem_map = _base_spec()
+        fuc = _fast_uc()
+        u = fast_regs(Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN))
+        for v, o, f, m, _ in loads:
+            start = v & ~0xfff
+            u.mem_map(start, ((v + m + 0xfff) & ~0xfff) - start)
+            u.mem_write(v, data[o:o + f])
+        u.mem_map(_STACK_LO, _STACK_HI - _STACK_LO)
+        u.mem_map(SCRATCH, 0x100000)
+        u.mem_map(HEAP, HEAP_SIZE)
+        u.mem_map(_STUB_BASE, _STUB_SIZE)
+        u.mem_write(_STUB_BASE, stub_bytes)
+        for addr, target in native_map.items():
+            u.mem_write(addr, struct.pack('<2I', (2 << 26) | ((target >> 2) & 0x03ffffff), 0))
+        u.reg_write(_STATUS, u.reg_read(_STATUS) | 1 << 29 | 1 << 26)   # CU1 and FR: the payload is -mfp64 (patch/peq.c's doubles)
+        u.mem_write(pod.DATA['BACKLIGHT_STATUS'][0], b'\x01')
+        self.base_ctx = u.context_save()
+        self.cls = cls
+        self.owner = [None]
+        owner = self.owner
+        cb = lambda uc, a, s, d, _o=owner: _o[0]()._hook(uc, a, s, d)
+        for addr in base_hooked:
+            u.hook_add(UC_HOOK_CODE, cb, begin=addr, end=addr)
+        if fuc and math_map:
+            math_cb_ptr = fuc[2]
+            hh = ctypes.c_size_t()
+            for addr, kind in math_map.items():
+                _UCLIB.uc_hook_add(u._uch, ctypes.byref(hh), UC_HOOK_CODE, math_cb_ptr, ctypes.c_void_p(kind), ctypes.c_uint64(addr), ctypes.c_uint64(addr))
+        self.mem_state = _FastMemState(7, SCRATCH, HEAP, SCRATCH, SCRATCH + 0x100000, HEAP, HEAP + HEAP_SIZE, 0)
+        self.fast_mem_bits = fast_mem_map
+        self._mem_ctxs = []
+        if fuc and fast_mem_map:
+            mem_cb_ptr = fuc[3]
+            hh = ctypes.c_size_t()
+            st_ptr = ctypes.pointer(self.mem_state)
+            for addr, bit in fast_mem_map.items():
+                ctx = _FastMemCtx(st_ptr, bit)
+                self._mem_ctxs.append(ctx)
+                _UCLIB.uc_hook_add(u._uch, ctypes.byref(hh), UC_HOOK_CODE, mem_cb_ptr, ctypes.byref(ctx), ctypes.c_uint64(addr), ctypes.c_uint64(addr))
+        u.hook_add(UC_HOOK_INTR, lambda uc, intno, d, _o=owner: _o[0]()._sys(uc, intno, d))
+        self.u = u
+        self.base_hooked = base_hooked
+        self.hooked_addrs = set(base_hooked)
+        self.trap_hooks = []
+        self.extra_hooks = []
+        self.raw_hooks = []
+        self.hi_scratch = SCRATCH
+        self.hi_heap = HEAP
+        self.extra_writes = []
+        self.poolable = True
+        self.dirty_tb = False
+        self._orig_mem_write = u.mem_write
+        self._orig_mem_map = u.mem_map
+        self._orig_mem_unmap = u.mem_unmap
+        self._orig_hook_add = u.hook_add
+        self._orig_emu_start = u.emu_start
+        slot = self
+        ro0_lo, ro0_hi = ro_ranges[1] if len(ro_ranges) > 1 else (0, 0)
+        ro1_lo, ro1_hi = ro_ranges[2] if len(ro_ranges) > 2 else (0, 0)
+
+        def track_write(addr, size):
+            end = addr + size
+            if SCRATCH <= addr < SCRATCH + 0x100000:
+                if end > slot.hi_scratch: slot.hi_scratch = min(end, SCRATCH + 0x100000)
+            elif HEAP <= addr < HEAP + HEAP_SIZE:
+                if end <= HEAP + 0x200000:
+                    if end > slot.hi_heap: slot.hi_heap = end
+                else:
+                    slot.extra_writes.append((addr, size))
+            elif (ro0_lo <= addr < ro0_hi) or (ro1_lo <= addr < ro1_hi) or (_STUB_BASE <= addr < _STUB_BASE + _STUB_SIZE):
+                slot.poolable = False
+
+        def tracked_mem_write(address, raw):
+            track_write(address, len(raw))
+            return slot._orig_mem_write(address, raw)
+
+        def tracked_mem_map(*args, **kwargs):
+            slot.poolable = False
+            return slot._orig_mem_map(*args, **kwargs)
+
+        def tracked_mem_unmap(*args, **kwargs):
+            slot.poolable = False
+            return slot._orig_mem_unmap(*args, **kwargs)
+
+        def tracked_hook_add(*args, **kwargs):
+            hh = slot._orig_hook_add(*args, **kwargs)
+            slot.extra_hooks.append(hh)
+            return hh
+
+        def tracked_emu_start(*args, **kwargs):
+            slot.dirty_tb = True
+            slot.mem_state.err = 0
+            res = slot._orig_emu_start(*args, **kwargs)
+            if slot.mem_state.err:
+                err = slot.mem_state.err
+                slot.mem_state.err = 0
+                raise UcError(err)
+            return res
+
+        u._track_write = track_write
+        u.mem_write = tracked_mem_write
+        u.mem_map = tracked_mem_map
+        u.mem_unmap = tracked_mem_unmap
+        u.hook_add = tracked_hook_add
+        u.emu_start = tracked_emu_start
+
+
+def _zero_mem(u, addr, size):
+    if size <= 0: return
+    fuc = _fast_uc()
+    if fuc:
+        if (e := fuc[0].fast_mem_zero(u._uch, addr, size)): raise UcError(e)
+    else:
+        u._orig_mem_write(addr, bytes(size))
+
+
+def _release_uc(slot):
+    slot.owner[0] = None
+    if not slot.poolable or len(slot.trap_hooks) > 256: return
+    if slot.extra_hooks or slot.raw_hooks:
+        for hh in slot.extra_hooks:
+            slot.u.hook_del(hh)
+        slot.extra_hooks.clear()
+        for hh in slot.raw_hooks:
+            _UCLIB.uc_hook_del(slot.u._uch, hh)
+        slot.raw_hooks.clear()
+        if slot.dirty_tb and hasattr(slot.u, 'ctl_flush_tb'):
+            slot.u.ctl_flush_tb()
+            slot.dirty_tb = False
+    while len(_UC_POOL) >= _UC_POOL_MAX:
+        _UC_POOL.pop(0)
+    _UC_POOL.append(slot)
+
+
+def _pop_uc(cls):
+    for want in (cls, Machine):
+        for i in range(len(_UC_POOL) - 1, -1, -1):
+            if i < len(_UC_POOL) and _UC_POOL[i].cls is want:
+                return _UC_POOL.pop(i), False
+    if _UC_POOL:
+        return _UC_POOL.pop(0), True
+    return None, False
+
+
+def _acquire_uc(machine):
+    cls = type(machine)
+    slot, retarget = _pop_uc(cls)
+    if slot is not None:
+        if retarget and slot.trap_hooks:
+            for hh in slot.trap_hooks:
+                slot.u.hook_del(hh)
+            slot.trap_hooks.clear()
+            slot.hooked_addrs = set(slot.base_hooked)
+            if slot.dirty_tb and hasattr(slot.u, 'ctl_flush_tb'):
+                slot.u.ctl_flush_tb()
+                slot.dirty_tb = False
+        slot.cls = cls
+        _, _, rw_chunks, _ = _demo_image()
+        u = slot.u
+        for addr, raw in rw_chunks:
+            slot._orig_mem_write(addr, raw)
+        hi_s = max(slot.hi_scratch, slot.mem_state.hi_scratch)
+        if hi_s > SCRATCH:
+            _zero_mem(u, SCRATCH, hi_s - SCRATCH)
+            slot.hi_scratch = slot.mem_state.hi_scratch = SCRATCH
+        hi_h = max(slot.hi_heap, slot.mem_state.hi_heap)
+        if hi_h > HEAP:
+            if hi_h - HEAP <= 0x400000:
+                _zero_mem(u, HEAP, hi_h - HEAP)
+            else:
+                slot._orig_mem_unmap(HEAP, HEAP_SIZE); slot._orig_mem_map(HEAP, HEAP_SIZE)
+            slot.hi_heap = slot.mem_state.hi_heap = HEAP
+        if slot.extra_writes:
+            for a, sz in slot.extra_writes: _zero_mem(u, a, sz)
+            slot.extra_writes.clear()
+        slot.mem_state.mask = 7
+        slot.mem_state.err = 0
+        _zero_mem(u, _STACK_LO, _STACK_HI - _STACK_LO)
+        u.context_restore(slot.base_ctx)
+    else:
+        while len(_UC_POOL) >= _UC_POOL_MAX:
+            _UC_POOL.pop(0)
+        slot = _UcSlot(cls)
+    slot.owner[0] = weakref.ref(machine)
+    weakref.finalize(machine, _release_uc, slot)
+    return slot
+
+
+_SNPRINTF_RE = re.compile(r'%(0\d+)?(08)?([sdux%])')
 
 class Machine:
     """demo's LOAD segments and the payload, with every stock call and libc call trapped."""
 
     def __init__(self):
-        self.u = fast_regs(Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN))
-        self.data, loads = _demo_image()
-        for v, o, f, m in loads:
-            start = v & ~0xfff
-            self.u.mem_map(start, ((v + m + 0xfff) & ~0xfff) - start)
-            self.u.mem_write(v, self.data[o:o + f])
-        self.u.mem_map(STACK & ~0xfffff, 0x200000)
-        self.u.mem_map(SCRATCH, 0x100000)
-        self.u.mem_map(HEAP, HEAP_SIZE)
-        self.u.reg_write(_STATUS, self.u.reg_read(_STATUS) | 1 << 29 | 1 << 26)   # CU1 and FR: the payload is -mfp64 (patch/peq.c's doubles)
-        self.u.mem_write(pod.DATA['BACKLIGHT_STATUS'][0], b'\x01')
+        self._slot = _acquire_uc(self)
+        self.u = self._slot.u
+        self.data = _demo_image()[0]
+        base_handlers, base_watch, _, _, _, _, _ = _base_spec()
         self.next = SCRATCH
         self.heap = HEAP
         self.calls = []
@@ -291,37 +756,17 @@ class Machine:
         self.extern_cover = 0
         self.durations = {}           # path -> seconds TagLib reads (patch/durations.c dur_probe); 0: the file opens but has no audio properties; a path not here: taglib_file_new fails
         self.tag_objs = {}          # taglib_file_new's handles -> path
-        self.tag_len_fn = self.alloc(16)   # where the vtable's slot 3 (AudioProperties::length) points: trapped
+        self.tag_len_fn = self.alloc(16)   # where the vtable's slot 3 (AudioProperties::length) points: trapped (always SCRATCH)
         self.load_image = 1         # widget_load_image: 0 = success
         self.images = {}            # url -> (w, h, RGBA bytes) widget_load_image decodes when it succeeds
         self.parent = {}            # widget handle -> parent handle
-        self.hooked = set()
+        self.hooked = set(self._slot.hooked_addrs)
         self.real_album = False     # patch/albumpage.c album_open: trapped (it returns -1, the stock page opens) unless a test runs it
         self.handlers = Traps(self)
-        self.handlers[pod.BIGCOVER_SHOW_INFO] = 'bigcover_show_info'
-        self.handlers[pod.BIGCOVER_SHOW_COVER] = 'bigcover_show_cover'
-        self.handlers[self.tag_len_fn] = 'taglib_length'
-        self.handlers.update({a: n for n, (_, _, a) in pod.FUNCTIONS.items()})
-        for name in pod.LIBC:       # the payload's libc stubs, trapped at their entry
-            if f'pod_lib_{name}' in PSYMS:   # --gc-sections drops the ones it does not call
-                self.handlers[PSYMS[f'pod_lib_{name}']] = name
-        self.handlers.pop(pod.FUNCTIONS['widget_to_local'][2])   # stock's own, run for real: the payload and widget_find_target both call it
-        self.handlers.pop(pod.FUNCTIONS['window_manager_check_and_layout'][2])   # stock's own layouter, run for real (the layout tests); test/pod/battery.py traps it again
-        self.handlers[HOME_CLICK_RESUME] = 'stock_resume'
-        self.handlers[PSYMS['stock_backtoplayer_trampoline']] = 'on_backtoplayer_onclick'   # stock's Now Playing handler, reached through its hook's trampoline
-        for sym, nm in (('stock_setmode_trampoline', 'stock_setmode'), ('stock_loadplaylist_trampoline', 'stock_loadplaylist')):   # the Shuffle hooks' way back into stock (patch/shuffle.c)
-            if sym in PSYMS: self.handlers[PSYMS[sym]] = nm
-        if 'album_open' in PSYMS: self.handlers[PSYMS['album_open']] = 'album_open'
-        self.handlers[PSYMS['lib_deque_swap']] = 'lib_deque_swap'   # patch/libload.c: the model's deques are lists by handle, so the exchange is modelled (test/pod/libload.py runs the real one)
+        dict.update(self.handlers, base_handlers)
         # Cover Flow's shelf commits and moves (noinline in patch/coverflow.c): ('set_value', album), ('set_offset', off)
         self.watch = Traps(self)
-        self.watch.update({PSYMS[n]: n for n in ('set_value', 'set_offset') if n in PSYMS})
-        self.handlers[pod.HOME_INIT + 12] = 'stock_init_resume'
-        self.handlers[pod.TF_UPDATE] = 'tf_update_click'
-        self.handlers[pod.PLAYLIST_EXPORT] = 'stock_playlist_export'   # the stock Playlists page's Export click handler
-        self.handlers[pod.GLYPH_CACHE_LOOKUP] = 'glyph_cache_lookup'   # the stb font's glyph path (patch/textgamma.c wraps it): mocked, test/pod/textgamma.py
-        self.handlers[pod.MCL_GAPLESS_PRELOAD] = 'mcl_gapless_preload'   # Crossfade early preload (patch/xfadeset.c; XFADE_PINS)
-        self.handlers[O['STB_GET_GLYPH']] = 'font_stb_get_glyph'
+        dict.update(self.watch, base_watch)
         # the Home guard's world (patch/home.c): flash/SD files, file descriptors, the window stack
         self.fs, self.fds, self.next_fd, self.fail = {}, {}, 3, set()
         self.dirs = {'/mnt/data', '/mnt/data/m1plus'}
@@ -334,8 +779,9 @@ class Machine:
         self.create_fail = set()    # widget constructors (view_create, ..) that return 0
         self.deque_fail = False     # _create_deque returns 0 (no memory for a list copy)
         self.wm, self.top_main, self.home_opened, self.init_ret = 0x22000000, 0, 1, 0
-        self.handlers.building = self.watch.building = False   # (no code has run yet, so the hooks added so far need no translation flush)
-        self._icount, self.limit, self.counting = 0, 0, False
+        self.handlers.building = self.watch.building = False
+        self._bstate = _BlockState(0, 0, _STUB_BASE)
+        self._icount, self._limit, self.counting = 0, 0, False
         self._nested_contexts = []  # reusable CPU snapshots; active nested calls each hold their own
         self.bitmaps, self.free_blocks = {}, {}   # bitmap_create_ex's results; destroyed data blocks to reuse
         self.blits, self.texts, self.measures, self.glyphs, self.draw_oy = [], [], [], [], []
@@ -345,7 +791,6 @@ class Machine:
         self.tm_buf = 0                     # the struct tm localtime answers with (patch/dailymix.c)
         self.mtimes = None          # path -> mtime seconds answered to statx (set by a test; None: statx is not answered here)
         self.sys = []               # syscalls the payload made itself (the cover worker's setpriority 4097, patch/covercache.c): (number, a0, a1, a2); answered 0
-        self.u.hook_add(UC_HOOK_INTR, self._sys)
         if self.COUNT: self.count()
 
     def _sys(self, u, intno, _):
@@ -361,7 +806,14 @@ class Machine:
     def count(self):
         """Count instructions from now on (icount, and call()'s step limit): a block hook, which is most of the emulation time."""
         if not self.counting:
-            self.u.hook_add(UC_HOOK_BLOCK, self._block); self.counting = True
+            fuc = _fast_uc()
+            if fuc:
+                hh = ctypes.c_size_t()
+                _UCLIB.uc_hook_add(self.u._uch, ctypes.byref(hh), UC_HOOK_BLOCK, fuc[1], ctypes.byref(self._bstate), ctypes.c_uint64(1), ctypes.c_uint64(0))
+                self._slot.raw_hooks.append(hh.value)
+            else:
+                self.u.hook_add(UC_HOOK_BLOCK, self._block)
+            self.counting = True
             self.u.ctl_flush_tb()   # blocks translated before the hook would run without it
         return self
 
@@ -369,14 +821,27 @@ class Machine:
     def icount(self):
         """The instructions of the last call; reading it on a machine that does not count is an error, not 0."""
         assert self.counting, 'icount of a machine that does not count: m.count() first'
-        return self._icount
+        return self._bstate.icount if _fast_uc() else self._icount
 
     @icount.setter
-    def icount(self, v): self._icount = v
+    def icount(self, v):
+        self._bstate.icount = v
+        self._icount = v
+
+    @property
+    def limit(self):
+        return self._limit
+
+    @limit.setter
+    def limit(self, v):
+        self._limit = v
+        self._bstate.limit = v
 
     # ---------------- memory helpers ----------------
     def alloc(self, n):
-        a = self.next; self.next = (self.next + n + 7) & ~7; return a
+        a = self.next; self.next = (self.next + n + 7) & ~7
+        if self.next > self._slot.hi_scratch: self._slot.hi_scratch = min(self.next, SCRATCH + 0x100000)
+        return a
 
     reuse_heap = False        # a test that makes many short-lived blocks (the local search's scan) sets it: free() then gives a block back to a later malloc / calloc of the same size
 
@@ -386,11 +851,13 @@ class Machine:
             return self._free[rn].pop()
         a = self.heap; self.heap = (self.heap + n + 15) & ~15
         assert self.heap < HEAP + HEAP_SIZE, 'emulated heap exhausted'
+        if self.heap > self._slot.hi_heap: self._slot.hi_heap = self.heap
         if self.reuse_heap: self.__dict__.setdefault('_blocks', {})[a] = rn
         return a
 
     def cstr(self, s):
-        a = self.alloc(len(s.encode()) + 1); self.u.mem_write(a, s.encode() + b'\0'); return a
+        b = s.encode() + b'\0'
+        a = self.alloc(len(b)); self.u.mem_write(a, b); return a
 
     def cover(self, *names):
         """The page window under opened windows named names (bottom first) in the window manager's stack (patch/common.c m1_uncover); their handles, in that order."""
@@ -400,6 +867,13 @@ class Machine:
         return hs
 
     def read_cstr(self, a):
+        if not a: return ''
+        fuc = _fast_uc()
+        if fuc:
+            e = fuc[0].fast_read_cstr(self.u._uch, a, _CSTR_BUF, 65536, ctypes.byref(_CSTR_LEN))
+            if e: raise UcError(e)
+            if _CSTR_LEN.value < 65536:
+                return _CSTR_BUF.raw[:_CSTR_LEN.value].decode('latin-1')
         out = b''
         while a:
             n = 256 - (a & 255)   # to the next 256-byte boundary: never past a page, so no byte is read that a byte-wise scan would not
@@ -418,9 +892,24 @@ class Machine:
             if z >= 0: return out + list(ws[:z])
             out += ws; a += n
 
-    def word(self, a): return struct.unpack('<I', self.u.mem_read(a, 4))[0]
-    def s32(self, a): return struct.unpack('<i', self.u.mem_read(a, 4))[0]
-    def setword(self, a, v): self.u.mem_write(a, struct.pack('<I', v & 0xffffffff))
+    def word(self, a):
+        fuc = _fast_uc()
+        if fuc:
+            if (e := fuc[0].fast_read_word(self.u._uch, a, ctypes.byref(_U32_CELL))): raise UcError(e)
+            return _U32_CELL.value
+        return struct.unpack('<I', self.u.mem_read(a, 4))[0]
+
+    def s32(self, a):
+        v = self.word(a)
+        return v - 0x100000000 if v >= 0x80000000 else v
+
+    def setword(self, a, v):
+        fuc = _fast_uc()
+        if fuc:
+            self.u._track_write(a, 4)
+            if (e := fuc[0].fast_write_word(self.u._uch, a, v & 0xffffffff)): raise UcError(e)
+            return
+        self.u.mem_write(a, struct.pack('<I', v & 0xffffffff))
     def set_errno(self, v):
         """libc's errno (the int __errno_location points at): set by a failed open (2 no such file, 5 an injected failure)."""
         if not getattr(self, 'errno_p', 0): self.errno_p = self.alloc(4); self.setword(self.errno_p, 0)
@@ -492,6 +981,7 @@ class Machine:
 
     # ---------------- the mocks ----------------
     def _block(self, u, address, size, _):
+        if (address & 0xffff0000) == _STUB_BASE: return
         self._icount += size >> 2
         if self._icount > self.limit: u.emu_stop()   # call()'s step limit, a block at a time
 
@@ -517,10 +1007,68 @@ class Machine:
                 u.reg_write(UC_MIPS_REG_F0, struct.unpack('<Q', struct.pack('<d', r))[0])
             u.reg_write(UC_MIPS_REG_V0, a0); u.reg_write(UC_MIPS_REG_PC, ra)
             return
-        a0, a1, a2, a3, sp = u.reg_read_batch(_ARG_REGS)
+        fuc = _fast_uc()
+        if fuc:
+            fuc[0].fast_read_args5(u._uch, _ARGS5_BUF)
+            a0, a1, a2, a3, sp = _ARGS5_BUF[0], _ARGS5_BUF[1], _ARGS5_BUF[2], _ARGS5_BUF[3], _ARGS5_BUF[4]
+        else:
+            a0, a1, a2, a3, sp = u.reg_read_batch(_ARG_REGS)
         stack = lambda i: self.word(sp + 16 + 4 * i)   # o32: arguments 4.. are on the stack
         ret = 0
-        if name == 'atoi':
+        if name == 'deque_size':
+            ret = len(self.deques.get(a0, []))
+        elif name == 'deque_at':
+            items = self.deques.get(a0, []); ret = items[a1] if a1 < len(items) else 0
+            self.deque_reads[a0] = self.deque_reads.get(a0, 0) + 1
+            if a1 >= len(items): self.calls.append(('deque_at_oob', a1, len(items)))   # the device's deque_at reads past the end: a crash there
+        elif name == 'pthread_mutex_lock':
+            if a0 == PSYMS.get('cb_mutex'):   # the cover worker's own job-state mutex (patch/covercache.c): not the stock lock
+                self.calls.append(('cb_lock',))
+                if getattr(self, 'on_cb_lock', None): self.on_cb_lock()   # a test's way to interleave the UI thread with the worker's job transitions
+            else:
+                self.calls.append(('lock', a0))
+                if getattr(self, 'on_lock', None): self.on_lock()   # a test's way to act while the lock is "waited for"
+        elif name == 'pthread_mutex_unlock':
+            if a0 == PSYMS.get('cb_mutex'):
+                self.calls.append(('cb_unlock',))
+                if getattr(self, 'on_cb_unlock', None): self.on_cb_unlock()
+            else:
+                self.calls.append(('unlock', a0))
+                if getattr(self, 'on_unlock', None): self.on_unlock()
+        elif name == 'calloc':
+            n = a0 * a1
+            if self.heap + n >= HEAP + HEAP_SIZE or self.calloc_fail or (self.calloc_fail_size and n == self.calloc_fail_size): ret = 0
+            else:
+                prev_hi = self._slot.hi_heap
+                ret = self.malloc(n)
+                if ret < prev_hi: _zero_mem(u, ret, n)
+            self.calls.append(('calloc', n, ret))
+        elif name == 'free':
+            self.calls.append(('free', a0))
+            if self.reuse_heap and a0 in self.__dict__.get('_blocks', {}): self.__dict__.setdefault('_free', {}).setdefault(self._blocks[a0], []).append(a0)
+        elif name == 'snprintf':
+            fmt = self.read_cstr(a2)
+            out, ai, i, nf = [], 0, 0, len(fmt)
+            while i < nf:
+                j = fmt.find('%', i)
+                if j < 0 or j + 1 >= nf:
+                    out.append(fmt[i:]); break
+                if j > i: out.append(fmt[i:j])
+                spec = _SNPRINTF_RE.match(fmt, j)
+                conv = spec.group(3); i = spec.end()
+                if conv == '%': out.append('%')
+                else:
+                    av = a3 if ai == 0 else stack(ai - 1); ai += 1
+                    if conv == 's': out.append(self.read_cstr(av))
+                    elif conv == 'd':
+                        sv = av - 0x100000000 if av >= 0x80000000 else av
+                        out.append(str(sv).zfill(int(spec.group(1)[1:]) if spec.group(1) else 0))
+                    elif conv == 'u': out.append(str(av))
+                    else: out.append(f'{av:08x}')
+            s_out = ''.join(out)[:a1 - 1]
+            self.u.mem_write(a0, s_out.encode('latin-1') + b'\0'); ret = len(s_out)   # bytes as read_cstr shows them
+            self.calls.append(('snprintf', s_out))
+        elif name == 'atoi':
             s = self.read_cstr(a0); neg = s[:1] == '-'; dig = ''
             for c in s.lstrip('+-'):
                 if c.isdigit(): dig += c
@@ -1260,34 +1808,6 @@ class Machine:
         elif name == 'strdup':
             s = self.read_cstr(a0); a = self.malloc(len(s) + 1)
             self.u.mem_write(a, s.encode('latin-1') + b'\0'); ret = a   # (read_cstr shows bytes as latin-1 characters)
-        elif name == 'snprintf':
-            fmt = self.read_cstr(a2)
-            args = [a3] + [stack(i) for i in range(0, 20)]
-            out, ai = '', 0
-            i = 0
-            while i < len(fmt):
-                if fmt[i] == '%' and i + 1 < len(fmt):
-                    spec = re.match(r'%(0\d+)?(08)?([sdux%])', fmt[i:])
-                    conv = spec.group(3); i += spec.end() - 1
-                    if conv == '%': out += '%'
-                    elif conv == 's': out += self.read_cstr(args[ai]); ai += 1
-                    elif conv == 'd': out += str(struct.unpack('<i', struct.pack('<I', args[ai]))[0]).zfill(int(spec.group(1)[1:]) if spec.group(1) else 0); ai += 1
-                    elif conv == 'u': out += str(args[ai]); ai += 1
-                    else: out += f'{args[ai]:08x}'; ai += 1
-                else: out += fmt[i]
-                i += 1
-            out = out[:a1 - 1]
-            self.u.mem_write(a0, out.encode('latin-1') + b'\0'); ret = len(out)   # bytes as read_cstr shows them
-            self.calls.append(('snprintf', out))
-        elif name == 'calloc':
-            n = a0 * a1
-            if self.heap + n >= HEAP + HEAP_SIZE or self.calloc_fail or (self.calloc_fail_size and n == self.calloc_fail_size): ret = 0
-            else:
-                ret = self.malloc(n); self.u.mem_write(ret, bytes(n))
-            self.calls.append(('calloc', n, ret))
-        elif name == 'free':
-            self.calls.append(('free', a0))
-            if self.reuse_heap and a0 in self.__dict__.get('_blocks', {}): self.__dict__.setdefault('_free', {}).setdefault(self._blocks[a0], []).append(a0)
         elif name == 'fopen':
             path, mode = self.read_cstr(a0), self.read_cstr(a1)
             self.calls.append(('fopen', path, mode))
@@ -1370,18 +1890,6 @@ class Machine:
             if self.thread_ok: self.setword(a0, 0x1234); self.thread = (a2, a3)
         elif name == 'pthread_join':
             self.calls.append(('pthread_join',))
-        elif name == 'pthread_mutex_lock' and a0 == PSYMS.get('cb_mutex'):   # the cover worker's own job-state mutex (patch/covercache.c): not the stock lock
-            self.calls.append(('cb_lock',))
-            if getattr(self, 'on_cb_lock', None): self.on_cb_lock()   # a test's way to interleave the UI thread with the worker's job transitions
-        elif name == 'pthread_mutex_unlock' and a0 == PSYMS.get('cb_mutex'):
-            self.calls.append(('cb_unlock',))
-            if getattr(self, 'on_cb_unlock', None): self.on_cb_unlock()
-        elif name == 'pthread_mutex_lock':
-            self.calls.append(('lock', a0))
-            if getattr(self, 'on_lock', None): self.on_lock()   # a test's way to act while the lock is "waited for"
-        elif name == 'pthread_mutex_unlock':
-            self.calls.append(('unlock', a0))
-            if getattr(self, 'on_unlock', None): self.on_unlock()
         elif name == '_create_deque':
             ret = 0 if self.deque_fail else self.new_deque(); self.calls.append(('_create_deque', self.read_cstr(a0)))
         elif name == 'deque_init':
@@ -1393,12 +1901,6 @@ class Machine:
             ret = 0 if getattr(self, 'swap_fail', False) or a0 not in self.deques or a1 not in self.deques or a0 == a1 else 1
             if ret: self.deques[a0], self.deques[a1] = self.deques[a1], self.deques[a0]
             self.calls.append(('lib_deque_swap', len(self.deques.get(a0, [])), ret))
-        elif name == 'deque_size':
-            ret = len(self.deques.get(a0, []))
-        elif name == 'deque_at':
-            items = self.deques.get(a0, []); ret = items[a1] if a1 < len(items) else 0
-            self.deque_reads[a0] = self.deque_reads.get(a0, 0) + 1
-            if a1 >= len(items): self.calls.append(('deque_at_oob', a1, len(items)))   # the device's deque_at reads past the end: a crash there
         elif name == 'deque_destroy':
             self.deques.pop(a0, None); self.calls.append(('deque_destroy',))
         elif name == 'cstl_pop_back':   # libcstl's deque_pop_back(q) = _deque_shrink_at_end(q, 1) (0x3f3dc, read from the disassembly): the deque's element destroy callback on the last element, then the emptied block
@@ -1574,8 +2076,11 @@ class Machine:
             else: ret = 0xffffffff if not s.strip() else 0
         else:
             raise AssertionError(f'unmocked call {name} at {address:#x}')
-        u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff)
-        u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+        if fuc:
+            fuc[0].fast_ret(u._uch, ret & 0xffffffff)
+        else:
+            u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 
     def nested(self, fn, *args):
         """Payload code run from inside a mock (a libcurl callback): the registers are saved, the frame is below the caller's, and the
@@ -1700,6 +2205,8 @@ class Machine:
     def call(self, addr, a0=0, a1=0, count=20000, a2=0, a3=0):
         self.calls = []
         self._icount = 0
+        self._bstate.icount = 0
+        self._bstate.limit = count
         self.u.reg_write(UC_MIPS_REG_SP, STACK)
         self.u.reg_write(UC_MIPS_REG_RA, RET)
         self.u.reg_write(UC_MIPS_REG_T9, addr)
@@ -1780,7 +2287,7 @@ STOCK_NOOPS = ('widget_set_focused', 'widget_set_focused_internal', 'widget_inva
 class SelectMachine(Machine):
     """The machine plus the stock multi-select calls the Songs and Playlists pages make: the selection vector (select_recordinit, set_selectindex: `sel_vec`), the
     stock batch delete (recorded with the selected rows), and the style setter of the pills (`styled`) with its value (value_set_uint32)."""
-    SELECT_CALLS = ('select_recordinit', 'set_selectindex', 'batch_delete_file', 'batch_add_file', 'widget_set_style', 'value_set_uint32')
+    SELECT_CALLS = frozenset(('select_recordinit', 'set_selectindex', 'batch_delete_file', 'batch_add_file', 'widget_set_style', 'value_set_uint32'))
 
     def __init__(self):
         super().__init__()
@@ -1832,10 +2339,12 @@ class ListMachine(SelectMachine):
         for n in ('widget_get_text', 'widget_measure_text', 'widget_animator_destroy'):
             self.handlers[pod.FUNCTIONS[n][2]] = n
 
+    _LIST_CALLS = frozenset(('widget_set_tr_text', 'widget_set_text_utf8', 'widget_get_text', 'widget_measure_text',
+                             'widget_animator_destroy', 'stock_scroll_done'))
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
-        if name not in ('widget_set_tr_text', 'widget_set_text_utf8', 'widget_get_text', 'widget_measure_text',
-                        'widget_animator_destroy', 'stock_scroll_done'):
+        if name not in self._LIST_CALLS:
             return super()._hook(u, address, size, _)
         a0, a1 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1))
         if name == 'widget_set_tr_text': self.wtext[a0] = self.tr(self.read_cstr(a1))
@@ -1886,6 +2395,7 @@ class StockEventMachine(Machine):
             if n in pod.FUNCTIONS: self.handlers.pop(pod.FUNCTIONS[n][2], None)        # stock's own, run for real
         self.u.reg_write(_STATUS, self.u.reg_read(_STATUS) | 1 << 29 | 1 << 26)   # CU1 and FR: the velocity code is floating point (-mfp64)
         self.setword(pod.GP - 0xd3c, self.alloc(8))   # the GOT slot of `stdout` (the dynamic loader fills it): the debug fflush(stdout) reads through it
+        self._leaf_names = frozenset(self.LEAVES.values()) | frozenset(self.EXTRA)
         self.owner, self.states, self.log, self.anims, self.end, self.t = {}, {}, [], {}, {}, 0
         self.queue, self.fired, self.calls_all = [], [], []
 
@@ -1928,7 +2438,7 @@ class StockEventMachine(Machine):
 
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address)
-        if name not in self.LEAVES.values() and name not in self.EXTRA:
+        if name not in self._leaf_names:
             return super()._hook(u, address, size, _)
         a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
         ret = self.leaf(name, a0, a1, a2, a3, u.reg_read(UC_MIPS_REG_SP))

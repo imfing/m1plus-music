@@ -20,6 +20,7 @@ import paths, workflow
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(paths.ROOT, 'work', 'cache', 'build')
 KEEP_BASES = 2
+KEEP_STEPS = 80
 ENABLED = not os.environ.get('M1_NO_CACHE')
 
 def H(*parts):
@@ -142,9 +143,18 @@ def store_delta(key, root, changed, removed):
             shutil.copy2(p, os.path.join(tmp, 'files', r))
         json.dump({'removed': removed, 'links': links}, open(os.path.join(tmp, 'meta.json'), 'w'))
     _write_atomic(os.path.join(CACHE, 'steps', key), fill)
+    sroot = os.path.join(CACHE, 'steps')
+    try:
+        entries = [(os.path.getmtime(os.path.join(sroot, d)), d) for d in os.listdir(sroot) if not d.startswith('.tmp-')]
+        if len(entries) > KEEP_STEPS:
+            entries.sort()
+            for _, d in entries[:-KEEP_STEPS]: shutil.rmtree(os.path.join(sroot, d), ignore_errors=True)
+    except OSError: pass
 
 def apply_delta(key, root):
     entry = os.path.join(CACHE, 'steps', key)
+    try: os.utime(entry)
+    except OSError: pass
     meta = json.load(open(os.path.join(entry, 'meta.json')))
     for r in meta['removed']:      # files, links and directories (a removed directory's contents are listed too)
         p = os.path.join(root, r)

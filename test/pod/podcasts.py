@@ -45,8 +45,12 @@ class PM(ListMachine):
             if p != path and p.rsplit('/', 1)[0] == path: names.add(p.rsplit('/', 1)[1])
         return sorted(names)
 
+    _PC_HOOKS = frozenset(('opendir', 'readdir', 'closedir', '__xstat', 'memmove', 'fopen', 'fread', 'fseek', 'fclose',
+                           'mclGetPlayStatus', 'get_playtimeandlength', 'seek_time', 'mclSetPlaySpeed', '_deque_push_back'))
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
+        if name not in self._PC_HOOKS: return super()._hook(u, address, size, _)
         a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
         ret = None
         if name == 'opendir':

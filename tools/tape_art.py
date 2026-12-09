@@ -192,7 +192,11 @@ def pack_rgb(d, R, dx, dy, pk=(PK_BASE, PK_HI)):
     mb = 236 + (w * 13 >> 5)
     k = lobe * (179 + (w * 77 >> 6)) >> 8
     e = 115 if d > R - 16 else 287 if d > R - 35 else 256
-    return tuple(min(255, ((b * mb >> 8) + ((h - b) * k >> 16)) * e >> 8) for b, h in zip(*pk))
+    (b0, b1, b2), (h0, h1, h2) = pk
+    r0 = ((b0 * mb >> 8) + ((h0 - b0) * k >> 16)) * e >> 8
+    r1 = ((b1 * mb >> 8) + ((h1 - b1) * k >> 16)) * e >> 8
+    r2 = ((b2 * mb >> 8) + ((h2 - b2) * k >> 16)) * e >> 8
+    return (255 if r0 > 255 else r0, 255 if r1 > 255 else r1, 255 if r2 > 255 else r2)
 
 def packs(size, p, pk=(PK_BASE, PK_HI)):
     """Both tape packs (supersampled RGBA, not yet clipped): the device's pack_rgb at each 1:1 pixel's centre (one 1:1 pixel is K x K supersampled ones), its rim anti-aliased by the

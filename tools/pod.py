@@ -23,7 +23,7 @@ by value/SHA before anything is written.
 
 Usage: pod.py WORKDIR
 """
-import argparse, concurrent.futures, io, json, os, pathlib, re, stat, struct, subprocess, sys
+import argparse, concurrent.futures, hashlib, io, json, os, pathlib, re, shutil, stat, struct, subprocess, sys, tempfile
 from elftools.elf.elffile import ELFFile
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import modlib
@@ -1299,18 +1299,57 @@ def symbols_elf(path):
 
 
 def compile_payload(out, demo_path, tag=TAG):
+    import workflow
     out = pathlib.Path(out)
     slots = gen_stock_h(out, demo_path)
     gen_scroll_h(out)
     gen_asm(out, slots)
     objs = [out / (src + '.o') for src in SOURCES]   # (SOURCES order: the link is byte-identical to a serial compile)
+    use_cache = not os.environ.get('M1_NO_CACHE')
+    obj_cache = pathlib.Path(ROOT) / 'work' / 'cache' / 'obj'
+    if use_cache: obj_cache.mkdir(parents=True, exist_ok=True)
+    # Content key shared by every .c: compiler version, flags, VERSION/REPO, all patch/*.h/.inc and all generated out/*.h/.inc (stock.h, pages.h, acts.h, scroll.h).
+    h_parts = [workflow.environment().get('clang', ''), *FLAGS, VERSION, REPO]
+    for p in sorted(pathlib.Path(PATCH).iterdir()):
+        if p.is_file() and p.suffix in ('.h', '.inc'): h_parts += [p.name, sha(p.read_bytes())]
+    for p in sorted(out.iterdir()):
+        if p.is_file() and p.suffix in ('.h', '.inc'): h_parts += [p.name, sha(p.read_bytes())]
+    base_h = hashlib.sha256('\0'.join(h_parts).encode()).hexdigest()
+    tag_text, dev_flag = about(tag), int(about(tag) != VERSION)
 
     def compile_one(src, obj):
-        cmd = [str(a) for a in (CLANG, *FLAGS, f'-DM1PLUS_TAG="{about(tag)}"', f'-DM1PLUS_VERSION="{VERSION}"', f'-DM1PLUS_DEV={int(about(tag) != VERSION)}', f'-DM1PLUS_REPO="{REPO}"', '-I', out, '-I', PATCH, '-c', os.path.join(PATCH, src), '-o', obj)]
-        return subprocess.run(cmd, stderr=subprocess.PIPE, text=True)
+        src_path = os.path.join(PATCH, src)
+        raw = open(src_path, 'rb').read()
+        cache_file = None
+        if use_cache:
+            uses_tag = b'M1PLUS_TAG' in raw or b'M1PLUS_DEV' in raw
+            key_src = f'{base_h}:{src}:{sha(raw)}' + (f':{tag_text}:{dev_flag}' if uses_tag else '')
+            cache_file = obj_cache / (hashlib.sha256(key_src.encode()).hexdigest() + '.o')
+            if cache_file.is_file():
+                shutil.copyfile(cache_file, obj)
+                try: os.utime(cache_file, None)
+                except OSError: pass
+                return subprocess.CompletedProcess([], 0, stderr='')
+        cmd = [str(a) for a in (CLANG, *FLAGS, f'-DM1PLUS_TAG="{tag_text}"', f'-DM1PLUS_VERSION="{VERSION}"', f'-DM1PLUS_DEV={dev_flag}', f'-DM1PLUS_REPO="{REPO}"', '-I', out, '-I', PATCH, '-c', src_path, '-o', obj)]
+        r = subprocess.run(cmd, stderr=subprocess.PIPE, text=True)
+        if r.returncode == 0 and cache_file is not None:
+            fd, tmp = tempfile.mkstemp(prefix='.obj-', dir=obj_cache)
+            os.close(fd)
+            try:
+                shutil.copyfile(obj, tmp); os.replace(tmp, cache_file)
+            finally:
+                if os.path.exists(tmp): os.unlink(tmp)
+        return r
 
-    with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 4) as pool:   # one clang a source; the sources do not depend on each other
+    with concurrent.futures.ThreadPoolExecutor(workflow.SLOTS) as pool:   # one clang a source; capped to workflow.SLOTS to keep CPU load gentle
         done = list(pool.map(compile_one, SOURCES, objs))
+    if use_cache:
+        entries = [p for p in obj_cache.iterdir() if p.suffix == '.o' and not p.name.startswith('.')]
+        if len(entries) > 500:
+            entries.sort(key=lambda p: p.stat().st_mtime)
+            for p in entries[:-300]:
+                try: p.unlink()
+                except OSError: pass
     for r in done:   # the first failing source in SOURCES order, its whole stderr
         if r.stderr: sys.stderr.write(r.stderr)
         if r.returncode: raise subprocess.CalledProcessError(r.returncode, r.args)
@@ -1335,6 +1374,7 @@ def compile_payload(out, demo_path, tag=TAG):
         *keep, *objs, out / 'pod_asm.o', '-o', out / 'patch.elf')
     run(OBJCOPY, '-O', 'binary', out / 'patch.elf', out / 'patch.bin')
     ps = symbols_elf(out / 'patch.elf')
+    (out / 'symbols.json').write_text(json.dumps(ps))
     payload = (out / 'patch.bin').read_bytes()
     # The payload is position-fixed and its segment is file-backed from end to end: writable state
     # lives in .scratch, which the compiler emits as zero-filled PROGBITS (so it is in patch.bin and

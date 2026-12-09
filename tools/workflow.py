@@ -2,7 +2,7 @@
 
 All mutable state stays in this checkout, except the machine's test slots. Nothing here changes firmware bytes.
 """
-import contextlib, fcntl, hashlib, importlib.metadata, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import contextlib, fcntl, functools, hashlib, importlib.metadata, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 import paths
@@ -54,7 +54,7 @@ def lock(name):
         finally: fcntl.flock(f, fcntl.LOCK_UN)
 
 
-SLOTS = os.cpu_count() or 4
+SLOTS = max(2, min(8, (os.cpu_count() or 4) // 2))
 
 
 @contextlib.contextmanager
@@ -83,6 +83,7 @@ def source_key(ignored=IGNORED_INPUTS):
     return digest(entries)
 
 
+@functools.cache
 def environment():
     llvm = os.environ.get('LLVM_BIN', '/opt/homebrew/opt/llvm/bin')
     lld = os.environ.get('LLD_BIN', '/opt/homebrew/opt/lld/bin')
@@ -106,14 +107,25 @@ def build_key(): return digest([build_source_key(), environment()])   # what the
 
 
 def tree_key(tree):
-    tree = Path(tree); entries = []
+    tree = Path(tree); root = str(tree); entries = []
     # The rootfs, package metadata and payload ELF are all consumed by tests or packaging.
     for rel in ('rootfs', 'podbuild', 'meta.json', 'stock.pseudo', 'stock.lln', 'recovery-update'):
-        start = tree / rel
-        files = sorted(start.rglob('*')) if start.is_dir() else [start]
-        for p in files:
-            if p.is_symlink(): entries.append((str(p.relative_to(tree)), 'link', os.readlink(p)))
-            elif p.is_file(): entries.append((str(p.relative_to(tree)), p.stat().st_mode & 0o777, sha(p)))
+        start = os.path.join(root, rel)
+        if os.path.isdir(start) and not os.path.islink(start):
+            for d, dirs, files in os.walk(start):
+                dirs.sort(); files.sort()
+                for name in dirs:
+                    p = os.path.join(d, name)
+                    if os.path.islink(p): entries.append((os.path.relpath(p, root), 'link', os.readlink(p)))
+                for name in files:
+                    p = os.path.join(d, name)
+                    if os.path.islink(p): entries.append((os.path.relpath(p, root), 'link', os.readlink(p)))
+                    else: entries.append((os.path.relpath(p, root), os.stat(p).st_mode & 0o777, sha(p)))
+        elif os.path.islink(start):
+            entries.append((rel, 'link', os.readlink(start)))
+        elif os.path.isfile(start):
+            entries.append((rel, os.stat(start).st_mode & 0o777, sha(start)))
+    entries.sort(key=lambda e: e[0])
     return digest(entries)
 
 
@@ -208,6 +220,7 @@ def reusable_dev_build(key, perf=False, roots=None):
     from check import ALL_TESTS
     found = []
     for f in (f for root in roots or [ROOT] for f in (Path(root) / 'out' / 'dev').glob('*/results.json')):
+        if read(f.parent / 'tree' / 'build.json').get('inputs') != key: continue   # check 2 KB manifest before parsing 1+ MB results.json
         r = read(f)
         if r.get('passed') is True and r.get('scope') == 'full' and r.get('inputs') == key \
                 and set(r.get('expected', [])) == set(ALL_TESTS) and (r.get('perf') or not perf):

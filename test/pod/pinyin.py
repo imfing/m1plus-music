@@ -31,6 +31,11 @@ LIBC = ('malloc calloc realloc free _Znwj _Znaj _ZdlPvj _ZdaPv memcpy memmove me
         '__udivdi3 __divdi3 __moddi3 usleep sleep').split()
 
 
+@functools.cache
+def _engine_got_slots(demo):
+    return pod.got_slots(demo, set(LIBC))
+
+
 class Engine(Machine):
     """demo's engine code for real. The payload's own libc stubs keep the base machine's mocks; the engine's imports (demo's GOT slots, each pointed at a `jr ra` stub) are these.
     Files live in memory: `blobs` (path -> bytearray) are what exists; a path can be created only under a prefix of `writable`."""
@@ -43,9 +48,17 @@ class Engine(Machine):
         self.streams = {}               # FILE* or fd -> [the file's bytearray, position, path]
         self.opened = []                # every path the engine tried to fopen or open
         for a in list(IM.values()) + [PREDICTS]: self.handlers.pop(a, None)    # not mocked: stock's own code
-        slots = pod.got_slots(DEMO, set(LIBC))
+        import harness as _h
+        slots = _engine_got_slots(DEMO)
+        _, stub_syms = _h._mips_stubs()
         self.fake = {}
         for i, n in enumerate(sorted(slots)):
+            if n in stub_syms and n != 'qsort':
+                self.setword(slots[n], stub_syms[n])
+                continue
+            if n in ('memcpy', 'memmove', 'memset') and f'pod_lib_{n}' in PSYMS:
+                self.setword(slots[n], PSYMS[f'pod_lib_{n}'])
+                continue
             a = FAKE + 16 * i
             self.fake[a] = n
             self.setword(slots[n], a)

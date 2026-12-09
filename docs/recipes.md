@@ -1,8 +1,7 @@
 # Change recipes
 
-Checklists for the common changes: every place a change touches, so you don't find them by
-searching or from failing tests. Copy the named precedent; read only the feature's module doc.
-Symbols, not line numbers: `grep -n` for them.
+Checklists for common changes: every touchpoint, so you don't search or chase failing tests.
+Copy the precedent; read only the feature's module doc. Symbols, not line numbers (`grep -n`).
 
 ## Where things live
 
@@ -19,7 +18,7 @@ Symbols, not line numbers: `grep -n` for them.
 | Shared declarations: setting file paths (`*_FILE`), `pod_open_*` | `patch/home.h` |
 | Payload entry points called across files, hook functions; stock offsets and shared C constants | `patch/entries.h`; `patch/offsets.inc` |
 | Settings Files list (every persisted file) | `patch/setfiles.c` |
-| Emulator harness and its stubbed stock calls | `test/pod/harness.py` |
+| Emulator harness, stubbed calls; subprocess test list (`SUBPROC_MODS`) | `test/pod/harness.py`; `tools/check.py` |
 | Settings layout tests, the full page list | `test/pod/settings.py` |
 | Settings previews (`STATE` dict) | `tools/preview/preview_settings.py` |
 | Hook inventory (numbered); stock addresses table | [payload](modules/payload.md) "Hook sites"; [addresses](modules/addresses.md) |
@@ -123,7 +122,8 @@ Precedent: `tools/mod_bluealsa.py` (call-site hooks and a C payload in `bluealsa
 1. `tools/mod_<x>.py`: pin the stock input by SHA-256 and exact offsets/bytes/ELF fields, raise
    `ValueError` on a mismatch, keep stock mode and mtime with `write_keep_mode`, leave the kernel
    `xImage` untouched.
-2. `tools/build.py`: append `('mod_<x>', [])` to `STEPS` (a step that adds files implements `added_rels`).
+2. `tools/build.py`: append `('mod_<x>', [])` to `STEPS` (implement `added_rels` if adding files;
+   add to `DEMO_STEPS` if it edits `demo`).
 3. `test/pod/<x>.py`: stock pin, determinism, mode/mtime, refusals on bad input, ELF/disasm
    checks, Unicorn execution of injected machine code.
 4. Docs: `docs/modules/<x>.md` with rows in [architecture](architecture.md) and
@@ -150,6 +150,5 @@ Precedent: `tools/mod_bluealsa.py` (call-site hooks and a C payload in `bluealsa
 - A page with a glass navbar capsule: set `m.nav_asset` to its built `ui/*.bin` in the page's test
   machine (precedent `test/pod/radio.py` `page_machine`).
 - A new top-level icon PNG prefix goes into `NEW_IMAGES` in `test/pod/navbars.py`.
-- A change to what stock `ui/*.bin` contains changes `test/navbars-stock.sha256`; regenerate it
-  only when intended.
-- User-visible changes update `docs/guide.md` and the other user guides.
+- A change to stock `ui/*.bin` changes `test/navbars-stock.sha256`; regenerate only if intended.
+- User-visible changes update `docs/guide.md` and other guides.

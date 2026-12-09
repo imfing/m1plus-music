@@ -23,7 +23,7 @@ Usage: mod_wpa.py SRC_WORKDIR OUT_WORKDIR     (OUT == SRC edits in place)
        mod_wpa.py --fetch                      download and verify the pinned inputs
        mod_wpa.py --build                      build and verify the binary only (prints its path)
 """
-import argparse, io, lzma, os, shutil, subprocess, sys, tarfile
+import argparse, functools, io, lzma, os, shutil, subprocess, sys, tarfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths
 from modlib import clone_workdir, write_keep_mode, sha256
@@ -291,6 +291,7 @@ def elf_info(path):
                 'defined': defined, 'stack': stack}
 
 
+@functools.cache
 def exports(path):
     """{name: set(version or None)} of the symbols a shared object defines."""
     from elftools.elf.elffile import ELFFile

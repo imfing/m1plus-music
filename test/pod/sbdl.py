@@ -73,14 +73,15 @@ class DM(PCN.NM):
     STEP_CALLS = frozenset(('open', 'write', 'rename', 'unlink', 'statfs', 'fsync', 'scanSpecFolder'))
 
     def _hook(self, u, address, size, _):
-        if self.on_step and self.handlers.get(address, '') in self.STEP_CALLS: self.on_step(self.handlers[address])
-        if self.handlers.get(address, '') == 'scanSpecFolder':
-            a0, a1 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1))
+        name = self.handlers.get(address, '')
+        if self.on_step and name in self.STEP_CALLS: self.on_step(name)
+        if name == 'scanSpecFolder':
+            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
             self.scans = (*self.scans, (self.read_cstr(a0), a1))
             if getattr(self, 'on_scan', None): self.on_scan()   # a test's way to act after a transfer's answer, before the worker has handled it (the scan before a pause)
             u.reg_write(UC_MIPS_REG_V0, 1); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
             return
-        if self.handlers.get(address, '') == 'snprintf' and self.read_cstr(u.reg_read(UC_MIPS_REG_A2)) == '%lld-':   # sbnet's Range text: the 64-bit offset is in the stack words after a3's padding
+        if name == 'snprintf' and self.read_cstr(u.reg_read(UC_MIPS_REG_A2)) == '%lld-':   # sbnet's Range text: the 64-bit offset is in the stack words after a3's padding
             sp = u.reg_read(UC_MIPS_REG_SP)
             lo, hi = struct.unpack('<II', bytes(u.mem_read(sp + 16, 8)))
             text = f'{lo | hi << 32}-'.encode()
@@ -892,6 +893,7 @@ def sweep_runner():
             if not th: break
             drive(th)
         m.on_step = None
+        m.curl_site = None
         idx = m.fs.get(IDX, b'').decode()
         for i in T:
             if why: break

@@ -25,6 +25,8 @@ class Ttf:
             pid, eid, off = struct.unpack_from('>HHI', d, c + 4 + 8 * i); subs[(pid, eid)] = c + off
         self.cmap = next(subs[k] for k in ((3, 10), (0, 4), (3, 1), (0, 3)) if k in subs)
         self._glyphs = {}      # ch -> glyph index (the cmap is immutable, and measuring asks for the same few characters over and over)
+        self._adv = {}         # ch -> raw hmtx advance
+        self._stb = {}         # px -> StbText(self, px)
     def glyph(self, ch):
         g = self._glyphs.get(ch)
         if g is None: g = self._glyphs[ch] = self._lookup(ch)
@@ -50,7 +52,10 @@ class Ttf:
             return (g + delta) & 0xffff if g else 0
         return 0
     def advance(self, ch):
-        return struct.unpack_from('>H', self.d, self.t['hmtx'] + 4 * min(self.glyph(ch), self.nhm - 1))[0]
+        a = self._adv.get(ch)
+        if a is None:
+            a = self._adv[ch] = struct.unpack_from('>H', self.d, self.t['hmtx'] + 4 * min(self.glyph(ch), self.nhm - 1))[0]
+        return a
     def ink(self, ch):
         """(yMin, yMax) of a glyph in font units."""
         g, l = self.glyph(ch), self.t['loca']
@@ -80,9 +85,13 @@ class StbText:
     def __init__(self, ttf, px):
         self.ttf, self.px = ttf, px
         self.scale = f32(px / ttf.units)          # (float)font_size / (float)(ascender - descender), div.s
+        self._adv = {}
     def has(self, ch): return self.ttf.glyph(ch) != 0
     def advance(self, ch):
-        return int(f32(self.ttf.advance(ch) * self.scale)) if self.has(ch) else None
+        a = self._adv.get(ch, -1)
+        if a == -1:
+            a = self._adv[ch] = int(f32(self.ttf.advance(ch) * self.scale)) if self.ttf.glyph(ch) else None
+        return a
     def box(self, ch):
         """(x0, x1) of the glyph's bitmap relative to the pen, x1 exclusive; None for an empty glyph."""
         t, g = self.ttf, self.ttf.glyph(ch); loca = t.t['loca']
@@ -93,15 +102,17 @@ class StbText:
         return math.floor(f32(xmin * self.scale)), math.ceil(f32(xmax * self.scale))
     def layout(self, text):
         """[(ch, pen)] from the text start, and the width AWTK measures (the pen after the last glyph)."""
-        out, pen = [], 0
+        out, pen, adv = [], 0, self.advance
         for ch in text:
-            out.append((ch, pen)); a = self.advance(ch)
+            out.append((ch, pen)); a = adv(ch)
             pen += STB_MISSING if a is None else a + STB_SPACING
         return out, pen
 
 def awtk_width(ttf, text, px):
     """The width AWTK measures for text at font size px (StbText.layout)."""
-    return StbText(ttf, px).layout(text)[1]
+    stb = ttf._stb.get(px)
+    if stb is None: stb = ttf._stb[px] = StbText(ttf, px)
+    return stb.layout(text)[1]
 
 def fit_size(ttf, text, avail, start):
     """The largest font size <= start whose AWTK width of text is at most avail px."""

@@ -67,7 +67,7 @@ def run(ctx):
     def refused(info_edit, why):
         real = mw.elf_info
         def patched(p):
-            i = real(p)
+            i = {**new, 'needed': list(new['needed']), 'imports': list(new['imports'])} if p == ours else real(p)
             if p == ours: info_edit(i)
             return i
         with mock.patch.object(mw, 'elf_info', patched):
@@ -141,9 +141,9 @@ def run(ctx):
             env = {'PATH': bindir + ':/usr/bin:/bin'}
             syntax = subprocess.run(['sh', '-n', script], capture_output=True)
             r = subprocess.run(['sh', script], env=env, capture_output=True, timeout=30)
-            for _ in range(100):     # the watcher runs in the background: wait until it removes its pid file
+            for _ in range(1000):     # the watcher runs in the background: wait until it removes its pid file
                 if not os.path.exists(wpid): break
-                time.sleep(0.05)
+                time.sleep(0.005)
             log = rec_conf(wlog) or ''
             if log_out is not None: log_out.append((log, os.path.exists(wpid), rec_conf(calls) or ''))
             return (syntax.returncode, r.returncode, os.path.exists(init), open(record).read() if os.path.exists(record) else '', r.stdout, rec_conf(combined))

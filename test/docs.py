@@ -45,8 +45,12 @@ def links(path):
             yield target.split('#')[0]
 
 
-def code_text():
-    files = subprocess.run(['git', '-C', str(ROOT), 'ls-files', *CODE_DIRS, 'Makefile'], capture_output=True, text=True, check=True).stdout.split()
+def code_files():
+    return subprocess.run(['git', '-C', str(ROOT), 'ls-files', *CODE_DIRS, 'Makefile'], capture_output=True, text=True, check=True).stdout.split()
+
+
+def code_text(files=None):
+    files = code_files() if files is None else files
     return '\n'.join((ROOT / f).read_text(errors='replace') for f in files if (ROOT / f).is_file() and not f.endswith(('.png', '.bin', '.ttf', '.otf')))
 
 
@@ -59,9 +63,10 @@ def spans(path):
 def is_path(s): return re.fullmatch(r'[\w.-]+(/[\w.-]+)+/?|[\w-]+\.(py|c|h|md|inc)', s) is not None and not s.endswith('.json')
 
 
-def path_exists(s, code, sections):
+def path_exists(s, code, sections, basenames=None):
     if re.fullmatch(r'\w+/\w+_tests', s): return s in sections   # a test section
     if '/' not in s:   # a bare file name: anywhere in the code dirs, or a generated file the code names
+        if basenames is not None: return s in basenames or s in code
         return any((ROOT / d).rglob(s) for d in CODE_DIRS) or s in code
     return (ROOT / s.rstrip('/')).exists() or (ROOT / 'docs' / s).exists()
 def is_symbol(s): return re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{3,}', s) is not None and ('_' in s or s != s.lower())
@@ -74,7 +79,12 @@ def main():
     index = (ROOT / 'docs/architecture.md').read_text()
     for m in sorted((ROOT / 'docs/modules').glob('*.md')):
         expect(f'docs/modules/{m.name} is listed in docs/architecture.md', f'modules/{m.name})' in index)
-    code = code_text()
+    cfiles = code_files()
+    code = code_text(cfiles)
+    words = set(re.findall(r'[A-Za-z_][A-Za-z0-9_]{3,}', code))
+    basenames = {os.path.basename(f) for f in cfiles}
+    for d in CODE_DIRS:
+        for _, _, fs in os.walk(ROOT / d): basenames.update(fs)
     sys.path.insert(0, str(ROOT / 'tools'))
     import check
     sections = {t.removeprefix('patch:') for t in check.ALL_TESTS}
@@ -84,9 +94,9 @@ def main():
             s = s.strip()
             if '_/' in s or '<' in s: continue   # an abbreviation or a placeholder
             if is_path(s) and not s.startswith(('/', 'out/', 'work/', 'tree/')):
-                expect(f'{name}: path `{s}` exists', path_exists(s, code, sections))
+                expect(f'{name}: path `{s}` exists', path_exists(s, code, sections, basenames))
             elif is_symbol(s):
-                expect(f'{name}: symbol `{s}` is still in {"/".join(CODE_DIRS)}', re.search(r'\b' + re.escape(s) + r'\b', code) is not None)
+                expect(f'{name}: symbol `{s}` is still in {"/".join(CODE_DIRS)}', s in words)
         for sha in re.findall(r'git show (?:--stat )?([0-9a-f]{7,40})', p.read_text()):
             r = subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e', sha + '^{commit}'], capture_output=True)
             expect(f'{name}: commit {sha} exists', r.returncode == 0)

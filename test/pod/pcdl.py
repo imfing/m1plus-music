@@ -885,6 +885,7 @@ def sweep_tests(ctx):
             th, m.thread = m.thread, None
             work(m, th)
         for h in ('lock', 'unlock', 'statfs', 'fsync', 'sleep'): setattr(m, 'on_' + h, None)
+        m.curl_site = None
         file, part, last = m.fs.get(FILE), m.fs.get(PART), (st['done'] or ['add'])[-1]
         why = None
         if any(slot_states(m)) or fn(m, 'pn_dl_count') or fn(m, 'pn_dl_running'): why = f'the queue is not empty ({[s for s in slot_states(m) if s]})'

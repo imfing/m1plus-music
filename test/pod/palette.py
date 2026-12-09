@@ -148,6 +148,18 @@ class LM(Machine):
         raw = bytes(self.u.mem_read(data, w * h * 4))
         return [tuple(raw[i * 4 + order[c]] for c in range(4)) for i in range(w * h)]
 
+    def image_bytes(self, name, w, h, raw, fmt=1, premul=False):
+        """Fast RGBA bytes variant of image() for fmt=1: writes/reads raw bytes without Python pixel-tuple loops."""
+        data = self.malloc(w * h * 4)
+        b = self.malloc(0x48)
+        self.u.mem_write(b, bytes(0x48))
+        self.setword(b, w); self.setword(b + 4, h); self.setword(b + 0x14, data)
+        self.u.mem_write(b + O['BITMAP_FORMAT'], struct.pack('<H', fmt))
+        self.u.mem_write(b + O['BITMAP_FLAGS'], struct.pack('<H', 16 if premul else 0))
+        self.u.mem_write(data, raw)
+        self.call(PSYMS['m1plus_image_add'], a0=0x23000000, a1=self.cstr(name), a2=b, count=40000000)
+        return bytes(self.u.mem_read(data, w * h * 4))
+
     def image(self, name, w, h, pixels, fmt=1, premul=False):
         """image_manager_add(manager, name, bitmap) of a w x h image (pixels: (r, g, b, a) rows, straight alpha unless premul says they are given as stored) through the hook;
         the stored pixels as (r, g, b, a) tuples."""
@@ -392,15 +404,17 @@ def image_tests(ctx):
     for nm in names:
         im = Image.open(os.path.join(d, nm + '.png')).convert('RGBA')
         if im.width * im.height > 40000: big.append(nm); continue
-        pixels = list(im.getdata())
-        want = L.flip_image(nm, im)
+        raw = im.tobytes()
         kind = L.image_flips(nm, im)
+        want = L.flip_image(nm, im)
         how[kind] += 1
         heap0 = on.heap   # (the emulated heap is bump-allocated: give each image's buffers back)
-        got = on.image(nm, im.width, im.height, pixels)
+        got = on.image_bytes(nm, im.width, im.height, raw)
         on.heap = heap0
         n += 1
-        if got != list(want.getdata()): bad.append((nm, kind, next((i, pixels[i], got[i], want.getdata()[i]) for i in range(len(got)) if got[i] != want.getdata()[i])))
+        want_raw = want.tobytes()
+        if got != want_raw:
+            bad.append((nm, kind, next((i, tuple(raw[i * 4:i * 4 + 4]), tuple(got[i * 4:i * 4 + 4]), tuple(want_raw[i * 4:i * 4 + 4])) for i in range(im.width * im.height) if got[i * 4:i * 4 + 4] != want_raw[i * 4:i * 4 + 4])))
     expect(not bad, f'{n} images of the built tree through the C match tools/palette.py pixel for pixel ({bad[:6]})')
     expect(how['glyph'] > 100 and how['whole'] >= 10 and how[None] > 100, f'the tree has glyphs that flip, plates that flip whole and images that stay ({how}); {len(big)} larger ones are checked by the model only')
     # one image at 300 x 52 (a card piece) really through the C, to see its cost
@@ -642,20 +656,20 @@ def tint_check(d, names, mode, background, big=None):
     Images over big pixels are checked under the first two accents only."""
     from PIL import Image
     bad, n, costs = [], 0, {}
+    loaded = [(nm, im, im.tobytes()) for nm in names for im in (Image.open(os.path.join(d, nm + '.png')).convert('RGBA'),)]
     for i, ac in enumerate(L.ACCENTS[1:], 1):
         m = LM(mode, acc=b'%d\n' % i)
-        for nm in names:
-            im = Image.open(os.path.join(d, nm + '.png')).convert('RGBA')
+        if i == 1: m.count()
+        for nm, im, raw in loaded:
             if big and im.width * im.height > big and i > 2: continue
-            pixels = list(im.getdata())
             heap0 = m.heap
-            got = m.image(nm, im.width, im.height, pixels)
+            got = m.image_bytes(nm, im.width, im.height, raw)
             m.heap = heap0
-            if i == 1:   # (the instruction count is per machine: a fresh one per image, once)
-                c = LM(mode, acc=b'1\n').count(); c.image(nm, im.width, im.height, pixels); costs[nm] = c.icount
-            want = list(L.render_image(nm, im, background, ac).getdata())
+            if i == 1: costs[nm] = m.icount
+            want = L.render_image(nm, im, background, ac).tobytes()
             n += 1
-            if got != want: bad.append((ac, nm, next((k, pixels[k], got[k], want[k]) for k in range(len(got)) if got[k] != want[k])))
+            if got != want:
+                bad.append((ac, nm, next((k, tuple(raw[k * 4:k * 4 + 4]), tuple(got[k * 4:k * 4 + 4]), tuple(want[k * 4:k * 4 + 4])) for k in range(im.width * im.height) if got[k * 4:k * 4 + 4] != want[k * 4:k * 4 + 4])))
     return bad, n, costs
 
 
@@ -690,17 +704,16 @@ def accent_image_tests(ctx):
     expect(all(nm in names for nm in L.ACCENT_ALL) and len(set(L.ACCENT_ALL)) == len(L.ACCENT_ALL), 'every accent image name is an image of the tree, once')
     expect(not [nm for nm in L.ACCENT_ALL if nm.startswith(L.KEEP)], 'no accent image is in KEEP')
     # everything else is untouched with an accent on, Light off and on
+    untouched = [(nm, im, im.tobytes()) for nm in sorted(names - set(L.ACCENT_ALL) - set(GLYPHS))
+                 for im in (Image.open(os.path.join(d, nm + '.png')).convert('RGBA'),) if im.width * im.height <= 4000]
     for light in (None, b'2\n'):
         on = LM(light, acc=b'3\n')
         bad = []
-        for nm in sorted(names - set(L.ACCENT_ALL) - set(GLYPHS)):
-            im = Image.open(os.path.join(d, nm + '.png')).convert('RGBA')
-            if im.width * im.height > 4000: continue
-            px_ = list(im.getdata())
+        for nm, im, raw in untouched:
             heap0 = on.heap
-            got = on.image(nm, im.width, im.height, px_)
+            got = on.image_bytes(nm, im.width, im.height, raw)
             on.heap = heap0
-            want = list((L.flip_image(nm, im) if light else im).getdata())
+            want = L.flip_image(nm, im).tobytes() if light else raw
             if got != want: bad.append(nm)
         expect(not bad, f'an accent on, Light {"on" if light else "off"}: the other images are as without the accent (flipped or not by Light alone) ({bad[:4]})')
     on = LM(b'2\n', acc=b'2\n')

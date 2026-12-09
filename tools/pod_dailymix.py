@@ -8,7 +8,7 @@ The art is a pure function of (tones, seed): 2 to 4 RGB tones -> a 296 x 220 RGB
 line and the test compares the pixels): vivid tones over a dark base, large soft blobs (compact quadratic falloff, no exp), a vertical scrim just
 strong enough that the text on it reaches DM_CONTRAST, RGB565 quantisation with a 4 x 4 ordered dither.
 """
-import argparse
+import argparse, functools
 
 # ---- geometry (section-local px; the section is a child of the Home list's 310 px scroll view, above the Recently Played shelf) -------------
 DM_W_VIEW = 310                       # the scroll view's width (SH_W)
@@ -127,20 +127,27 @@ def field(tones, seed, w=DM_W, h=DM_H):
     = strength * (1 - d^2 / R^2)^2 (zero beyond R)."""
     prep = [tone_prep(t) for t in tones]
     dark = min(prep, key=lum16)
-    base = tuple(dark[i] * 5 // 10 for i in range(3))
-    bl = blobs(prep, seed, w, h)
+    br, bg, bb = dark[0] * 5 // 10, dark[1] * 5 // 10, dark[2] * 5 // 10
+    bl = [(cx, cy, R * R, t[0], t[1], t[2], k) for cx, cy, R, t, k in blobs(prep, seed, w, h)]
     rows = []
+    xs = range(w)
     for y in range(h):
+        active = [(cx, (y - cy) ** 2, R2, tr, tg, tb, k) for cx, cy, R2, tr, tg, tb, k in bl if (y - cy) ** 2 < R2]
+        if not active:
+            rows.append([(br, bg, bb)] * w)
+            continue
         row = []
-        for x in range(w):
-            r, g, b = base
-            for cx, cy, R, t, k in bl:
-                d2 = (x - cx) ** 2 + (y - cy) ** 2; R2 = R * R
+        append = row.append
+        for x in xs:
+            r, g, b = br, bg, bb
+            for cx, dy2, R2, tr, tg, tb, k in active:
+                dx = x - cx
+                d2 = dx * dx + dy2
                 if d2 >= R2: continue
-                q = 256 - 256 * d2 // R2               # 0..256
-                a = k * (q * q >> 8) >> 8              # 0..k
-                r += (t[0] - r) * a >> 8; g += (t[1] - g) * a >> 8; b += (t[2] - b) * a >> 8
-            row.append((r, g, b))
+                q = 256 - (d2 << 8) // R2
+                a = k * (q * q >> 8) >> 8
+                r += (tr - r) * a >> 8; g += (tg - g) * a >> 8; b += (tb - b) * a >> 8
+            append((r, g, b))
         rows.append(row)
     return rows
 
@@ -172,22 +179,36 @@ def quantise(px, x, y):
 
 def render_rows(f, a64, w=DM_W, h=DM_H):
     rows = []
+    q5_all, q6_all = Q5, Q6
     for y in range(h):
-        a = scrim_alpha(y, a64); bayer = BAYER[y & 3]; fy = f[y]; row = []
-        for x in range(w):
-            r, g, b = fy[x]; t = bayer[x & 3]
-            row.append((Q5[t][r - (r * a >> 8)], Q6[t][g - (g * a >> 8)], Q5[t][b - (b * a >> 8)]))
-        rows.append(row)
+        a = scrim_alpha(y, a64); b0, b1, b2, b3 = BAYER[y & 3]
+        q5 = (q5_all[b0], q5_all[b1], q5_all[b2], q5_all[b3])
+        q6 = (q6_all[b0], q6_all[b1], q6_all[b2], q6_all[b3])
+        fy = f[y]
+        if a:
+            rows.append([(q5[x & 3][r - (r * a >> 8)], q6[x & 3][g - (g * a >> 8)], q5[x & 3][b - (b * a >> 8)]) for x, (r, g, b) in enumerate(fy)])
+        else:
+            rows.append([(q5[x & 3][r], q6[x & 3][g], q5[x & 3][b]) for x, (r, g, b) in enumerate(fy)])
     return rows
 
 
 def zone_contrast(rows, ink, y0=ZONE_Y):
-    return min(contrast(ink, px) for row in rows[y0:] for px in row)
+    li = luminance(ink)
+    uniq = set()
+    for row in rows[y0:]: uniq.update(row)
+    lo_c = 22.0
+    for px in uniq:
+        lp = luminance(px)
+        c = (li + 0.05) / (lp + 0.05) if li >= lp else (lp + 0.05) / (li + 0.05)
+        if c < lo_c: lo_c = c
+    return lo_c
 
 
 def zone_dim(rows, y0=ZONE_Y):
     """The brightest luminance (16 bit) in the text zone of rendered rows."""
-    return max(lum16(px) for row in rows[y0:] for px in row)
+    uniq = set()
+    for row in rows[y0:]: uniq.update(row)
+    return max(lum16(px) for px in uniq)
 
 
 def art(tones, seed, w=DM_W, h=DM_H):
@@ -197,7 +218,9 @@ def art(tones, seed, w=DM_W, h=DM_H):
     f = field(tones, seed, w, h)
     ink = min((TITLE_RGB, SUB_RGB), key=lum16)
     limit = dim_limit(ink)
-    bright = max((px for row in f[ZONE_Y:] for px in row), key=lum16)
+    uniq = set()
+    for row in f[ZONE_Y:]: uniq.update(row)
+    bright = max(uniq, key=lum16)
     a64 = 10
     while a64 < 52 and lum16(tuple(c - (c * (256 * a64 // 64) >> 8) for c in bright)) > limit: a64 += 1
     while True:
@@ -207,6 +230,7 @@ def art(tones, seed, w=DM_W, h=DM_H):
 
 
 # ---- the card's rounded corners (patch/grid.c grid_round, patch/common.c m1_corner_fill) ----------------------------------------------------
+@functools.cache
 def corner_cover(r):
     """The coverage (0..255) outside a quarter circle of radius r in the r x r corner square: each pixel sampled 8 x 8 (m1_corner_fill)."""
     c, tab = 2 * 8 * r, []

@@ -80,9 +80,19 @@ class NowMachine(Machine):
         r = super().call(*a, **k); self.opened += [c[1] for c in self.calls if c[0] in ('open', 'fopen')]; return r
     def label(self, name): return self.texts[self.widgets[name]].encode('latin-1').decode('utf-8')   # the text stock wrote
 
+    _NP_HOOKS = frozenset((
+        'mclGetInfo', 'canvas_draw_text_in_rect', 'widget_measure_text', 'stock_playing_resume', 'np_mode_button',
+        'widget_set_style', 'widget_on', 'sba_now_cover', 'bk_art_cover', 'sba_rec_track', 'sba_rec_size', 'sba_url',
+        'sba_gen', 'nd_row', 'ls_favorite', 'mclGetPlayStatus', 'value_set_uint32', 'pc_speed_set', 'pc_speed_apply',
+        'pod_toast', 'save_stop_player', 'save_start_player', 'widget_use_style', 'widget_set_prop_int', 'seek_time',
+        'get_playtimeandlength', 'widget_set_text_utf8', 'widget_get_text', 'memmove', 'fopen', 'fread', 'fseek',
+        'ftell', 'fclose',
+    ))
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
-        a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+        if name not in self._NP_HOOKS: return super()._hook(u, address, size, _)
+        a0, a1, a2, a3 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
         ret = None
         if name == 'mclGetInfo':
             i = self.info

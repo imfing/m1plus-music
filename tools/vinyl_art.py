@@ -22,7 +22,7 @@ Layers (the page composes them at run time, patch/vinyl.c; every one drawn at K 
   vinyl_rec    REC_BOX, RGBA: for a coloured record (Settings > Now Playing > Record): RGB the plinth with the record's shadow and no record (no grain on the disc), A the record
                map t (0 where the base stays as it is). The page composes the ring once into its own copy of the base, by tables on t (docs/modules/vinyl.md "Record colours").
 """
-import math, os, random
+import functools, math, os, random
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 W, H, K = 320, 480, 3
@@ -107,9 +107,12 @@ def clamp(v): return max(0, min(255, int(v)))
 def scale(c, f): return tuple(clamp(v * f) for v in c)
 
 
+@functools.cache
 def noise_img(w, h, seed, lo=0, hi=255):
     r = random.Random(seed)
-    return Image.frombytes('L', (w, h), bytes(r.randrange(lo, hi + 1) for _ in range(w * h)))
+    span = hi + 1 - lo
+    rb = r._randbelow
+    return Image.frombytes('L', (w, h), bytes(lo + rb(span) for _ in range(w * h)))
 
 
 def disc_mask(size, cx, cy, r):
@@ -149,33 +152,47 @@ def satin(size, base, seed):
     return ImageOps.colorize(n, scale(base, 0.85), scale(base, 1.15), mid=base)
 
 
-def radial_table(size, cx, cy, table, r_lo, r_hi, outside=0):
-    """An L image whose value is table[int(r - r_lo)] at distance r from (cx, cy), `outside` elsewhere (per pixel, deterministic)."""
+@functools.cache
+def _radial_table_cached(size, cx, cy, table, r_lo, r_hi, outside):
     w, h = size; out = bytearray(w * h); n = len(table)
     x0, x1 = max(0, int(cx - r_hi) - 1), min(w, int(cx + r_hi) + 2)
     y0, y1 = max(0, int(cy - r_hi) - 1), min(h, int(cy + r_hi) + 2)
     if outside: out[:] = bytes([outside]) * (w * h)
+    sqrt = math.sqrt
     for y in range(y0, y1):
         dy2 = (y - cy) ** 2; row = y * w
         for x in range(x0, x1):
-            r = math.sqrt((x - cx) ** 2 + dy2) - r_lo
+            r = sqrt((x - cx) ** 2 + dy2) - r_lo
             if 0 <= r < n: out[row + x] = table[int(r)]
     return Image.frombytes('L', size, bytes(out))
 
 
+def radial_table(size, cx, cy, table, r_lo, r_hi, outside=0):
+    """An L image whose value is table[int(r - r_lo)] at distance r from (cx, cy), `outside` elsewhere (per pixel, deterministic)."""
+    return _radial_table_cached(size, cx, cy, tuple(table), r_lo, r_hi, outside)
+
+
+@functools.cache
 def angular(size, cx, cy, r0, r1, th0, lobes=2, p=8.0, soft=0.25, fade=0.12):
     """The anisotropic sheen of a grooved disc: bright lobes at angle th0 (+ 180 for 2 lobes), computed at 1:1 (size is 1x), smooth; L."""
     w, h = size; out = bytearray(w * h)
     x0, x1 = max(0, int(cx - r1)), min(w, int(cx + r1) + 1)
     y0, y1 = max(0, int(cy - r1)), min(h, int(cy + r1) + 1)
+    hypot, atan2, cos = math.hypot, math.atan2, math.cos
+    inv_fade = 1.0 / ((r1 - r0) * fade + 1e-6)
+    l2 = lobes / 2 * 2
     for y in range(y0, y1):
+        dy = y - cy; row = y * w
         for x in range(x0, x1):
-            dx, dy = x - cx, y - cy; r = math.hypot(dx, dy)
+            dx = x - cx; r = hypot(dx, dy)
             if r < r0 or r > r1: continue
-            c = max(0.0, math.cos(lobes / 2 * 2 * (math.atan2(dy, dx) - th0)))
+            c = cos(l2 * (atan2(dy, dx) - th0))
+            if c <= 0.0: continue
             v = c ** p + soft * c ** 1.5
-            e = min(1.0, (r - r0) / ((r1 - r0) * fade + 1e-6), (r1 - r) / ((r1 - r0) * fade + 1e-6))
-            out[y * w + x] = clamp(255 * min(1.0, v) * max(0.0, e))
+            e = min(1.0, (r - r0) * inv_fade, (r1 - r) * inv_fade)
+            if e <= 0.0: continue
+            val = int(255 * (1.0 if v > 1.0 else v) * e)
+            out[row + x] = 255 if val > 255 else val
     return Image.frombytes('L', size, bytes(out))
 
 

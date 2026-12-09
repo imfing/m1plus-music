@@ -187,9 +187,16 @@ def image_flips(name, im):
     if not plain(name) or name.startswith(KEEP): return None
     if name.startswith(WHOLE): return 'whole'
     w, h = im.size
-    px = im.convert('RGBA').getdata()
+    if im.mode != 'RGBA': im = im.convert('RGBA')
     solid = 0
-    for r, g, b, a in px:
+    cols = im.getcolors(1024)
+    if cols is not None:
+        for cnt, (r, g, b, a) in cols:
+            if a < 128: continue
+            if max(r, g, b) - min(r, g, b) > CHROMA: return None
+            if (r * 299 + g * 587 + b * 114) // 1000 < GLYPH: solid += cnt
+        return 'glyph' if solid * SURFACE < w * h else None
+    for r, g, b, a in im.getdata():
         if a < 128: continue
         if max(r, g, b) - min(r, g, b) > CHROMA: return None
         solid += (r * 299 + g * 587 + b * 114) // 1000 < GLYPH
@@ -199,12 +206,24 @@ def image_flips(name, im):
 def flip_image(name, im):
     """The image the device shows in Light Mode: straight alpha, every flipped pixel mapped per channel."""
     from PIL import Image
+    if im.mode != 'RGBA': im = im.convert('RGBA')
     how = image_flips(name, im)
-    im = im.convert('RGBA')
     if how is None: return im
     out = Image.new('RGBA', im.size)
-    every = lambda p: tuple(flip_v(v) for v in p[:3]) + tuple(p[3:])   # a glyph image: every channel (nothing in it has colour but pixels too faint to count)
-    out.putdata([(every(p) if how == 'glyph' else flip(p)) if p[3] else p for p in im.getdata()])   # (a clear pixel's colour is not seen: the device leaves it)
+    cache = {}
+    if how == 'glyph':
+        def xform(p):
+            r = cache.get(p)
+            if r is None:
+                r = cache[p] = (flip_v(p[0]), flip_v(p[1]), flip_v(p[2]), p[3]) if p[3] else p
+            return r
+    else:
+        def xform(p):
+            r = cache.get(p)
+            if r is None:
+                r = cache[p] = flip(p) if p[3] else p
+            return r
+    out.putdata([xform(p) for p in im.getdata()])   # (a clear pixel's colour is not seen: the device leaves it)
     return out
 
 
@@ -283,12 +302,14 @@ def render_image(name, im, bg='black', ac='neutral'):
         from PIL import Image
         im = im.convert('RGBA')
         out = Image.new('RGBA', im.size)
-        out.putdata([wash(p, ac) if p[3] else p for p in im.getdata()])
+        cache = {}
+        out.putdata([cache[p] if p in cache else cache.setdefault(p, wash(p, ac) if p[3] else p) for p in im.getdata()])
         return out
     from PIL import Image
     im = im.convert('RGBA')
     out = Image.new('RGBA', im.size)
-    out.putdata([accent_pixel(kind, p, ac, bg) for p in im.getdata()])
+    cache = {}
+    out.putdata([cache[p] if p in cache else cache.setdefault(p, accent_pixel(kind, p, ac, bg)) for p in im.getdata()])
     return out
 
 

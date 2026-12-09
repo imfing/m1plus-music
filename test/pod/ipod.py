@@ -86,9 +86,17 @@ class IM(Machine):
         self.strings = {'cdrippersettings': 'Settings', 'local_allsong': 'All Songs'}   # the stock key the Settings row uses (the shipped table says Settings)
         self.present.add('/mnt/mmc/m/1.flac')
 
+    _IP_HOOKS = frozenset((
+        'value_set_uint32', 'widget_set_style', 'canvas_fill_rect', 'canvas_draw_image', 'canvas_draw_text_in_rect',
+        'canvas_measure_text', 'bitmap_create_ex', 'rd_running', 'sba_rec_track', 'sba_rec_cover', 'mclGetPlayStatus',
+        'VOLP_ADD', 'VOLP_DEC', 'VOLP_STOP', 'playpause_quick_click', 'next_quick_click', 'prev_quick_click',
+        'seek_time', 'mclSetSeek', 'get_playtimeandlength', 'loadAlbumdetailList', 'widget_get_prop_str', 'opendir',
+    ))
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
-        a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+        if name not in self._IP_HOOKS and name not in TRAPS: return super()._hook(u, address, size, _)
+        a0, a1, a2, a3 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
         ret = None
         if name == 'value_set_uint32':
             self.setword(a0 + 8, a1); ret = a0
@@ -2226,9 +2234,12 @@ class PCIM(IM):
     def kids(self, path):
         return sorted({p.rsplit('/', 1)[1] for p in list(self.fs) + list(self.dirs_) if p != path and p.rsplit('/', 1)[0] == path})
 
+    _PCIM_HOOKS = frozenset(('opendir', 'readdir', 'closedir', '__xstat', 'memmove', 'fopen', 'fread', 'fseek', 'fclose', '_deque_push_back'))
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
-        a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+        if name not in self._PCIM_HOOKS: return super()._hook(u, address, size, _)
+        a0, a1, a2, a3 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
         ret = None
         if name == 'opendir':
             path = self.read_cstr(a0)

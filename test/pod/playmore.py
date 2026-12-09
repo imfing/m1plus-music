@@ -150,9 +150,20 @@ class PM(pulldown.SM):
         elif name == 'window_manager_get_top_window': ret = stack[-1][1] if stack else 0
         u.reg_write(UC_MIPS_REG_V0, ret); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 
+    _PM_HOOKS = frozenset((
+        'navigator_window_is_exist', 'navigator_close', 'window_manager_get_top_window', 'navigator_to_with_context',
+        'coverflow_artist', 'albums_page_up', 'albums_open_artist', 'window_open', 'navigator_to',
+        'window_manager_switch_to', 'window_manager', 'widget_is_window_opened', 'stock_power_refresh',
+        'tape_open', 'idlelyrics_open_idle', 'ly_has_rows', 'podcasts_go', 'delete_playqueue_file',
+        'mclGetPlayType', 'vupage_open', 'vinyl_open', 'sbs_playing_album', 'sbs_playing_artist',
+        'album_open_src', 'albums_open_src', 'album_page_up', 'sba_rec_track', 'onlineart_open',
+        'picker_open_rec', 'player_addplayList', 'widget_set_tr_text', 'widget_on',
+    ))
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address)
-        a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+        if name not in self._PM_HOOKS: return super()._hook(u, address, size, _)
+        a0, a1, a2, a3 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
         if name in ('navigator_window_is_exist', 'navigator_close', 'window_manager_get_top_window'):
             return self._stack_hook(u, name, a0)
         if name == 'navigator_to_with_context' and self.read_cstr(a0) == 'albuminfo_page' and not self.no_window:

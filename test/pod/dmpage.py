@@ -305,7 +305,7 @@ def constants_tests(ctx):
            and labels['label_dp_desc'].get('style:normal:text_align_h') == 'left', 'white in the asset (the payload sets the grey, the accent and the pill\'s ink from the tint); centred lines, left description')
     xx = os.path.join(raw, 'images', 'xx')
     from PIL import Image
-    ref = mod_icons.album_images()
+    ref = mod_icons.album_images(include_art=False)
     same = lambda n: Image.open(os.path.join(xx, n + '.png')).convert('RGBA').tobytes() == ref[n].convert('RGBA').tobytes() and open(os.path.join(xx, n + '.png'), 'rb').read() == open(os.path.join(mod_icons.PNG, n + '.png'), 'rb').read()
     expect(all(same(n) for n in mod_icons.DPAGE), f'the page\'s seven images are in the build and equal the generator ({[n for n in mod_icons.DPAGE if not same(n)]})')
     pill = Image.open(os.path.join(xx, 'dp_pill.png')).convert('RGBA')

@@ -1244,7 +1244,7 @@ def podcast_images():
     assert sorted(f) == sorted(PODCASTS)
     return f
 
-def album_images():
+def album_images(include_art=True):
     """The album page's images (ALBUM): the tint gradient, Shuffle's disc + glyph, the pill, the play glyph."""
     from PIL import Image
     f = {}
@@ -1290,10 +1290,11 @@ def album_images():
     f['ipod_placeholder'] = Image.open(IPOD_PLACEHOLDER).convert('RGB')   # the Pod's cover for anything without art (docs/modules/ipod.md)
     f['ipod_podcasts'] = ipod_podcasts_pane()
     f['ipod_shuffle_big'] = ipod_shuffle_big()
-    import tape_art
-    f.update(tape_art.images())
-    f.update(vinyl_art.images())
-    f.update(vu_art.images())
+    if include_art:
+        import tape_art
+        f.update(tape_art.images())
+        f.update(vinyl_art.images())
+        f.update(vu_art.images())
     return f
 
 def ipod_shuffle_big(n=IPOD_SHUF_ICON):

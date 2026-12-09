@@ -29,6 +29,10 @@ class HookedMachine(Machine):
     owner, cur, blocked, yield_thread, yield_at, copies, pause_load, pause_clear = None, '', None, '', 0, 0, False, False
     pop_stop = 0   # pause the running thread right after the pop_back that makes the machine's pop counter this (Clear paused mid-removal)
 
+    def __init__(self):
+        super().__init__()
+        self.handlers[PSYMS['pod_lib_memcpy']] = 'memcpy'   # sched pauses a thread after yield_at memcpy calls
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
         if name == 'mclSetPlayMode':

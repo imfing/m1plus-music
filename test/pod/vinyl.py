@@ -228,9 +228,13 @@ def over(v, p):
 
 
 def words(im, pm=False):
+    im = im.convert('RGBA')
+    if not pm:
+        w, h = im.size
+        return list(struct.unpack(f'<{w * h}I', im.tobytes()))
     out = []
-    for r, g, b, a in im.convert('RGBA').getdata():
-        if pm: r, g, b = (r * a + 127) // 255, (g * a + 127) // 255, (b * a + 127) // 255
+    for r, g, b, a in im.getdata():
+        r, g, b = (r * a + 127) // 255, (g * a + 127) // 255, (b * a + 127) // 255
         out.append(r | g << 8 | b << 16 | a << 24)
     return out
 
@@ -247,28 +251,49 @@ def layers(theme='graphite'):
     return _L[theme]
 
 
+_AW, _AH, _PX, _PY = O['VN_ARM_W'], O['VN_ARM_H'], O['VN_ARM_PX'], O['VN_ARM_PY']
+_LAB_P, _LAB_R = O['VN_LAB_PX'], O['VN_LAB_R']
+_LAB_LIM = (_LAB_P - 2) * 256 + 255
+
+
 def sprite(img, vx, vy, c, s):
-    AW, AH, PX, PY = O['VN_ARM_W'], O['VN_ARM_H'], O['VN_ARM_PX'], O['VN_ARM_PY']
-    fx = ((c * vx + s * vy) >> 7) + PX * 256 - 128; fy = ((c * vy - s * vx) >> 7) + PY * 256 - 128
-    ix, iy, ax, ay = fx >> 8, fy >> 8, fx & 255, fy & 255
-    if ix < -1 or iy < -1 or ix >= AW or iy >= AH: return 0
-    tap = lambda x, y: img[y * AW + x] if 0 <= x < AW and 0 <= y < AH else 0
-    return lerp(lerp(tap(ix, iy), tap(ix + 1, iy), ax), lerp(tap(ix, iy + 1), tap(ix + 1, iy + 1), ax), ay)
+    fx = ((c * vx + s * vy) >> 7) + _PX * 256 - 128; fy = ((c * vy - s * vx) >> 7) + _PY * 256 - 128
+    ix, iy = fx >> 8, fy >> 8
+    if ix < -1 or iy < -1 or ix >= _AW or iy >= _AH: return 0
+    ax, ay = fx & 255, fy & 255
+    if 0 <= ix < _AW - 1 and 0 <= iy < _AH - 1:
+        r0 = iy * _AW + ix
+        p00, p10, p01, p11 = img[r0], img[r0 + 1], img[r0 + _AW], img[r0 + _AW + 1]
+    else:
+        y0_ok, y1_ok = 0 <= iy < _AH, 0 <= iy + 1 < _AH
+        x0_ok, x1_ok = 0 <= ix < _AW, 0 <= ix + 1 < _AW
+        p00 = img[iy * _AW + ix] if y0_ok and x0_ok else 0
+        p10 = img[iy * _AW + ix + 1] if y0_ok and x1_ok else 0
+        p01 = img[(iy + 1) * _AW + ix] if y1_ok and x0_ok else 0
+        p11 = img[(iy + 1) * _AW + ix + 1] if y1_ok and x1_ok else 0
+    if not (p00 | p10 | p01 | p11): return 0
+    gx = 256 - ax; gy = 256 - ay
+    a_ = ((((p00 & 0xff00ff) * gx + (p10 & 0xff00ff) * ax) >> 8) & 0xff00ff) | (((((p00 >> 8) & 0xff00ff) * gx + ((p10 >> 8) & 0xff00ff) * ax)) & 0xff00ff00)
+    b_ = ((((p01 & 0xff00ff) * gx + (p11 & 0xff00ff) * ax) >> 8) & 0xff00ff) | (((((p01 >> 8) & 0xff00ff) * gx + ((p11 >> 8) & 0xff00ff) * ax)) & 0xff00ff00)
+    return ((((a_ & 0xff00ff) * gy + (b_ & 0xff00ff) * ay) >> 8) & 0xff00ff) | (((((a_ >> 8) & 0xff00ff) * gy + ((b_ >> 8) & 0xff00ff) * ay)) & 0xff00ff00)
 
 
 def label_px(src, vx, vy, lc, ls):
-    P, R = O['VN_LAB_PX'], O['VN_LAB_R']
-    fx = ((lc * vx + ls * vy) >> 7) + R * 256 - 128; fy = ((lc * vy - ls * vx) >> 7) + R * 256 - 128; lim = (P - 2) * 256 + 255
-    fx, fy = min(max(fx, 0), lim), min(max(fy, 0), lim)
+    fx = ((lc * vx + ls * vy) >> 7) + _LAB_R * 256 - 128; fy = ((lc * vy - ls * vx) >> 7) + _LAB_R * 256 - 128
+    fx = 0 if fx < 0 else (_LAB_LIM if fx > _LAB_LIM else fx)
+    fy = 0 if fy < 0 else (_LAB_LIM if fy > _LAB_LIM else fy)
     ix, iy, ax, ay = fx >> 8, fy >> 8, fx & 255, fy & 255
-    r = iy * P + ix
-    return 0xff000000 | lerp(lerp(src[r], src[r + 1], ax), lerp(src[r + P], src[r + P + 1], ax), ay)
+    r = iy * _LAB_P + ix
+    p00, p10, p01, p11 = src[r], src[r + 1], src[r + _LAB_P], src[r + _LAB_P + 1]
+    gx = 256 - ax; gy = 256 - ay
+    a_ = ((((p00 & 0xff00ff) * gx + (p10 & 0xff00ff) * ax) >> 8) & 0xff00ff) | (((((p00 >> 8) & 0xff00ff) * gx + ((p10 >> 8) & 0xff00ff) * ax)) & 0xff00ff00)
+    b_ = ((((p01 & 0xff00ff) * gx + (p11 & 0xff00ff) * ax) >> 8) & 0xff00ff) | (((((p01 >> 8) & 0xff00ff) * gx + ((p11 >> 8) & 0xff00ff) * ax)) & 0xff00ff00)
+    return 0xff000000 | ((((a_ & 0xff00ff) * gy + (b_ & 0xff00ff) * ay) >> 8) & 0xff00ff) | (((((a_ >> 8) & 0xff00ff) * gy + ((b_ >> 8) & 0xff00ff) * ay)) & 0xff00ff00)
 
 
 def arm_box(a):
-    AW, AH, PX, PY = O['VN_ARM_W'], O['VN_ARM_H'], O['VN_ARM_PX'], O['VN_ARM_PY']
     c, s = icos(a), isin(a); xs, ys = [], []
-    for ux, uy in ((-PX, -PY), (AW - PX, -PY), (-PX, AH - PY), (AW - PX, AH - PY)):
+    for ux, uy in ((-_PX, -_PY), (_AW - _PX, -_PY), (-_PX, _AH - _PY), (_AW - _PX, _AH - _PY)):
         xs.append(O['VN_PIV_X'] + ((c * ux - s * uy) >> 14)); ys.append(O['VN_PIV_Y'] + ((s * ux + c * uy) >> 14))
     return (max(min(xs) - 2, 0), max(min(ys) - 2, 0), min(max(xs) + 3 + O['VN_SH_DX'], W), min(max(ys) + 3 + O['VN_SH_DY'], O['VN_BAND_Y0']))
 
@@ -295,32 +320,44 @@ def model(ang, arm, label_src=None, playkey=0, pressed=K_NONE, rec_base_=None, t
     L = layers(theme); base, lid, cap, armw, sh = rec_base_ or L['vinyl_base'], L['vinyl_lid'], L['vinyl_cap'], L['vinyl_arm'], L['vinyl_armsh']
     src = label_src or L['vinyl_label']
     lc, ls, ac, as_ = icos(ang), isin(ang), icos(arm), isin(arm)
-    out = list(base); box = arm_box(arm)
+    out = list(base); bx0, by0, bx1, by1 = arm_box(arm)
     RX, RY, IN = O['VN_REC_X'], O['VN_REC_Y'], O['VN_LAB_IN']
+    IN4 = 4 * IN * IN
     LX, LY, LP, CX, CY, CP = O['VN_LID_X'], O['VN_LID_Y'], O['VN_LID_PX'], O['VN_CAP_X'], O['VN_CAP_Y'], O['VN_CAP_PX']
     PVX, PVY, SDX, SDY = O['VN_PIV_X'], O['VN_PIV_Y'], O['VN_SH_DX'], O['VN_SH_DY']
     for y in range(O['VN_BAND_Y0']):
+        vy = 2 * (y - RY) + 1; vy2 = vy * vy
+        y_inl = vy2 <= IN4
+        y_lid = LY <= y < LY + LP
+        y_arm = by0 <= y < by1
+        y_cap = CY <= y < CY + CP
+        if not (y_inl or y_lid or y_arm or y_cap): continue
+        row = y * W
+        lid_row = (y - LY) * LP - LX if y_lid else 0
+        cap_row = (y - CY) * CP - CX if y_cap else 0
+        svy = 2 * (y - SDY - PVY) + 1
+        avy = 2 * (y - PVY) + 1
         for x in range(W):
-            vx, vy = 2 * (x - RX) + 1, 2 * (y - RY) + 1
-            inl = vx * vx + vy * vy <= 4 * IN * IN
-            inlid = LX <= x < LX + LP and LY <= y < LY + LP
-            inarm = box[0] <= x < box[2] and box[1] <= y < box[3]
-            incap = CX <= x < CX + CP and CY <= y < CY + CP
+            vx = 2 * (x - RX) + 1
+            inl = y_inl and (vx * vx + vy2 <= IN4)
+            inlid = y_lid and (LX <= x < LX + LP)
+            inarm = y_arm and (bx0 <= x < bx1)
+            incap = y_cap and (CX <= x < CX + CP)
             if not (inl or inlid or inarm or incap): continue
-            c = base[y * W + x]
+            c = base[row + x]
             if inl: c = label_px(src, vx, vy, lc, ls)
             if inlid:
-                v = lid[(y - LY) * LP + x - LX]
+                v = lid[lid_row + x]
                 if v >> 24: c = mix(c, v, v >> 24)
             if inarm:
-                s = sprite(sh, 2 * (x - SDX - PVX) + 1, 2 * (y - SDY - PVY) + 1, ac, as_) >> 24
-                p = sprite(armw, 2 * (x - PVX) + 1, 2 * (y - PVY) + 1, ac, as_)
+                s = sprite(sh, 2 * (x - SDX - PVX) + 1, svy, ac, as_) >> 24
+                p = sprite(armw, 2 * (x - PVX) + 1, avy, ac, as_)
                 if s: c = dim(c, s)
                 if p >> 24: c = over(c, p)
             if incap:
-                v = cap[(y - CY) * CP + x - CX]
+                v = cap[cap_row + x]
                 if v >> 24: c = mix(c, v, v >> 24)
-            out[y * W + x] = c | 0xff000000
+            out[row + x] = c | 0xff000000
     keys = L['vinyl_keys']; KW = O['VN_KEYS_W']
     for k, x0, x1 in ((K_PREV, O['VN_PREV_X0'], O['VN_PLAY_X0']), (K_PLAY, O['VN_PLAY_X0'], O['VN_NEXT_X0']), (K_NEXT, O['VN_NEXT_X0'], O['VN_NEXT_X1'])):
         down = pressed == k

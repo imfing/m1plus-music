@@ -187,7 +187,8 @@ def run(ctx):
     orphans -= set(pod_i18n.PENDING_KEYS)   # (the 10-Band editor's strings, used from phase 2)
     orphans -= set(pod_i18n.WEB_KEYS)       # the Wi-Fi Transfer web page's strings (test/webapi.py SHARED)
     orphans -= set(pod_i18n.DEMO_KEYS)      # the lock date's weekday and month names: demo's own formatter looks them up
-    orphans -= used | {k for k in orphans if any(f'"{k}"' in src for src in sources.values())}
+    all_src = '\n'.join(sources.values())
+    orphans -= used | {k for k in orphans if f'"{k}"' in all_src}
     expect(not orphans, f'every key is used by an asset or the payload: {sorted(orphans)}')
     expect({'Landscape', 'Cover Flow'} <= used | keys_in_c and 'Cover Flow landscape' not in pod_i18n.TEXT,
            'Settings > Library uses its keys (rows in the asset, the value by key in the payload); the old landscape row key is gone')
@@ -267,8 +268,10 @@ def run(ctx):
     th = awtk_style.parse(open(os.path.join(WORK, RAW, 'styles', 'default.bin'), 'rb').read())
     px_of = lambda widget, style: th.find(widget, style, 'normal')[0].get('font_size')
     row_px, title_px, msg_px = px_of('hscroll_label', 'srlabel_leftwhite21_style'), px_of('label', 'navbar_label_white'), px_of('hscroll_label', 'srlabel_msgwhite_style')
-    width = lambda text, px: StbText(font, px).layout(text)[1]
-    tr_text = lambda loc, key: pod_i18n.tr(loc, key, {l: dict(built[l]) for l in LOC})
+    _stbs = {}
+    width = lambda text, px: (_stbs.get(px) or _stbs.setdefault(px, StbText(font, px))).layout(text)[1]
+    built_dicts = {l: dict(built[l]) for l in LOC}
+    tr_text = lambda loc, key: pod_i18n.tr(loc, key, built_dicts)
     over = []
     for page in pod_pages.PAGES:
         tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())

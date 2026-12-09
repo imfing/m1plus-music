@@ -79,10 +79,9 @@ use the same tree; About, the preview and the package use its tag.
   and older take only `V2.1`; later builds any `V<n>.<n>`.
 - `make test` and `make dev` skip the instruction budgets and stress-scale inputs unless `PERF=1`;
   `make check` always runs them.
-- `JOBS=4` limits workers (default one per CPU). Worktrees share one set of machine-wide test
-  slots, so their runs queue.
-- `make dev` reuses another worktree's passing tests on identical inputs (a squash of a rebased,
-  tested branch): it only builds and packs. `FRESH=1` reruns them.
+- `JOBS=4` limits workers (default half the CPUs, max 8); worktrees share machine-wide slots.
+- `make dev` caches per-test results in `work/cache/test-results*.json` (never `docs`; bypassed by
+  `FRESH=1` or `M1_NO_CACHE`) and reuses peer worktrees' passing runs on identical inputs.
 - `make clean` removes `work/check` only.
 
 ```sh
