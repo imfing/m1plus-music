@@ -1785,3 +1785,23 @@ NOTICE_PINS = (
     (0x4cf8b4, 0x8f99f84c, 'on_wm_timer_dialogresponse: lw t9, GOT access'), (0x4cf8b8, 0x0320f809, 'jalr access (the hook replaces it)'), (0x4cf8bc, 0x2604e160, 'delay slot: a0 = "/tmp/notfile"'),
     (0x4cfbd4, 0x8f99f84c, 'on_wm_timer_dialogresponse: lw t9, GOT access'), (0x4cfbd8, 0x0320f809, 'jalr access (the hook replaces it)'), (0x4cfbdc, 0x2604e1a8, 'delay slot: a0 = "/tmp/notsupport"'),
 )
+# Persisted play queue (patch/qsave.c, docs/modules/queue.md "Persisted queue", payload hooks 51..53):
+#   - memeory_startplayer (0x4e390c, boot resume from home_page_init): restores /mnt/mmc/.m1plus/queue (+ queue-pos) into out, sets g_memory_info[0] and mclSetStartSeekTime, arms sh_load_playlist
+#   - save_memoryplay_info (0x4e3770, into_poweroff): flushes the queue snapshot/checkpoint before stock writes /mnt/data/memoryfile
+#   - device_reboot (0x4e78c8, Restart): saves before stop_player + reboot (stock's reboot skips save_memoryplay_info)
+QSAVE_MEM, QSAVE_MEM_PROLOGUE = 0x4e390c, (0x3c1c0052, 0x279c4c44, 0x0399e021)
+QSAVE_SAVE, QSAVE_SAVE_PROLOGUE = 0x4e3770, (0x3c1c0052, 0x279c4de0, 0x0399e021)
+QSAVE_REBOOT, QSAVE_REBOOT_PROLOGUE = 0x4e78c8, (0x3c1c0052, 0x279c0c88, 0x0399e021)
+QSAVE_PINS = (   # (address, stock word, what it proves)
+    (QSAVE_MEM + 12, 0x27bdf1d0, 'memeory_startplayer: addiu sp, sp, -0xe30 (the trampoline resumes here)'),
+    (0x536aa4, 0x8f99c1f8, 'home_page_init: lw t9, GOT memeory_startplayer'), (0x536aa8, 0x0320f809, 'home_page_init: jalr memeory_startplayer'),
+    (0x536ad0, 0x8f82b764, 'home_page_init: lw v0, GOT g_memory_info (0xa11268)'), (0x536ae4, 0x8c420000, 'home_page_init: lw v0, (g_memory_info): play type into playing_page context'),
+    (0x536b04, 0x0320f809, 'home_page_init: jalr navigator_to_with_context("playing_page", &ctx)'),
+    (QSAVE_SAVE + 12, 0x27bdffd0, 'save_memoryplay_info: addiu sp, sp, -0x30 (the trampoline resumes here)'),
+    (0x4e774c, 0x8f99b9f8, 'into_poweroff: lw t9, GOT save_memoryplay_info'), (0x4e7750, 0x0411f007, 'into_poweroff: bal save_memoryplay_info'),
+    (QSAVE_REBOOT + 12, 0x27bdffe0, 'device_reboot: addiu sp, sp, -0x20 (the trampoline resumes here)'),
+    (0x4e78e4, 0x0411e612, 'device_reboot: bal stop_player'),
+    (0x5d6254, 0x3c1c0043, 'mclSetStartSeekTime prologue (1/3)'), (0x5d6258, 0x279c22fc, 'mclSetStartSeekTime prologue (2/3)'), (0x5d625c, 0x0399e021, 'mclSetStartSeekTime prologue (3/3)'),
+    (0x4e36b0, 0x3c1c0052, 'read_memory_from_file prologue (1/3)'), (0x4e36b4, 0x279c4ea0, 'read_memory_from_file prologue (2/3)'), (0x4e36b8, 0x0399e021, 'read_memory_from_file prologue (3/3)'),
+    (0x4e39e8, 0x24060d94, 'memeory_startplayer: addiu a2, 0xd94 (the record size copied into g_memory_info)'),
+)

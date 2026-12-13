@@ -1,9 +1,8 @@
 # The Queue page
 
-**Sources:** `patch/queuepage.c` (page), `patch/upnext.c` + `upnext.h` and `pod_queue_insert`,
-`pod_queue_move`, `pod_queue_remove`, `pod_clear_upnext` in `patch/shuffle.c`, `np_on_queue` in
-`patch/nowplaying.c`, `patch/rowmenu.c` (`rowmenu_bind_queue`, `rowmenu_open_queue`), `tools/pod_ui.py`
-`build_queue_page`, `tools/pod_pages.py` `QUEUE_PAGE`, `QP_*` in `patch/offsets.inc`.
+**Sources:** `patch/queuepage.c`, `patch/upnext.c`, `patch/qsave.c`, the queue edits in `patch/shuffle.c`,
+`np_on_queue` in `patch/nowplaying.c`, `patch/rowmenu.c`, `tools/pod_ui.py` `build_queue_page`,
+`tools/pod_pages.py` `QUEUE_PAGE`, `QP_*` in `patch/offsets.inc`.
 Now Playing's queue button opens our own page (`ui/m1plus_queue.bin`, window `m1plus_queue_page`)
 instead of stock's side drawer. It shows the playing track, Shuffle and Repeat buttons, and Up Next
 in real queue order, with Clear and a "..." sheet per row. No hook of its own: `np_on_queue` is a
@@ -252,7 +251,7 @@ pool or `mclNextSong` hook.
   row or `0xf001`, `start_player`), answer `UPNEXT_STARTED`. The Shuffle flag and repeat mode are kept
   (with Shuffle on, `sh_load_playlist` shuffles the rows with the first row first). The caller may
   open Now Playing.
-- Not persisted: after a reboot the queue is the class's own, resumed at the playing song.
+- **Persisted:** saved on the card while Memory Playback or Car Mode is on (see "Persisted queue" below).
 
 ```c
 int upnext_add(void *rows, int after);   /* rows: a deque_t of stSongInfo, copied; 0 = Play Next */
@@ -348,6 +347,44 @@ the old path) does not stop the queue.
   it, at most `SO_SKIP_MAX` tries in all and no more than the queue has rows. A row tap (`SO_KEEP`, `SO_ROW_ORDER`: the song asked for) and a card that is out are refused at once, as when
   every try fails ("File not found" / "Storage unavailable", nothing starts, no mode change); the mode setters run only after a start is certain.
 
+## Persisted queue (`patch/qsave.c`, hooks 51 - 53)
+
+While Memory Playback (`memory_play` 1 or 2) or Car Mode (`car_mode`) is on, the active local play
+queue (play type `1` or `0xf000..0xffff`, up to `QSAVE_MAX` 4096 songs) is persisted on the SD card
+so custom queues (Play Next / Play After, Queue move / remove / Clear, Shuffle order, Shuffle
+Albums / Folders, Daily Mix, Split Artist / Genre, Continue Playing, Podcasts and Audiobooks)
+survive restarts, Auto-Shutdown, Standby power loss and reboots.
+
+- **Files:** `/mnt/mmc/.m1plus/queue` (`M1Q1` header, FNV-1a checksum, optional `sh.orig`
+  permutation, and `(path, cue_start, cue_end)` per track; written atomically via `m1_card_write`)
+  and `/mnt/mmc/.m1plus/queue-pos` (16-byte `{checksum, snapshot, pos, elapsed}` checkpoint).
+- **When saved:** queue mutators (`sh_load_playlist`, `pod_queue_insert`, `pod_queue_move`,
+  `pod_queue_remove`, `pod_clear_upnext`, `sh_clear_queue`, `flag_set`) mark the queue dirty
+  (written after `QSAVE_DIRTY_MS` 3 s on the status-bar tick `bp_capacity`, which runs on the UI
+  thread: the writes are synchronous); a track change updates only the 16-byte checkpoint, once
+  the position has been unchanged for `QSAVE_POS_MS` (3 s, seen on the 5 s poll), so holding Next
+  does not write; so does 30 s of steady playback; a 5 s hash check catches unhooked
+  stock edits (More sheet Delete song). A write is skipped while the card is not mounted (USB
+  mode) and retried every `QSAVE_RETRY_MS`; a failed snapshot write keeps the queue marked dirty.
+  Standby (`rd_save_stop`, before `umount /mnt/mmc`), Power
+  Off (`qsave_poweroff`, hook 52 on `save_memoryplay_info`, which still writes stock's
+  `/mnt/data/memoryfile`) and Restart (`qsave_reboot`, hook 53 on `device_reboot`) flush at once.
+  Radio leaves the dormant local snapshot untouched. An emptied queue (a DLNA push clears it), a
+  non-local play type and a queue over `QSAVE_MAX` delete both files, so boot falls back to stock
+  resume; a mixed queue (local and Subsonic rows) keeps only its local rows. The saving paths do
+  not check the kill switch (the tick is gated by `bp_capacity`); only the boot hook does.
+- **Boot restore (`qsave_restore`, hook 51 on `memeory_startplayer` `0x4e390c`):** validates both
+  files, queries `songtable` in batches of `QSAVE_BATCH` (160) paths, groups unresolved files
+  (Podcasts, Audiobooks, unscanned folders) by parent folder for at most `QSAVE_DIR_MAX` (32)
+  `toolsLoadDirectory` scans and falls back to synthetic records beyond that, skips
+  missing files (advancing a missing playing track to the next survivor at 0 s), sets
+  loads stock's memoryfile record into `g_memory_info` the way stock does (`read_memory_from_file`
+  `0x4e36b0`, 0xd94 bytes, kept only when stock's two name checks pass) so stock's own later save
+  still writes its browse record, then sets `g_memory_info[0]` and `mclSetStartSeekTime` (for Location / Car Mode), and arms
+  `sh_load_playlist` so the restored queue keeps its exact order (and `sh.orig` when all tracks
+  survived and Shuffle is on). Any error, empty survivor set, Memory Playback Off or kill switch
+  falls back to stock `memeory_startplayer`.
+
 ## Limits
 
 - No drag handles, swipe or marker on rows; the earlier tracks and History's rows have no "..."
@@ -362,5 +399,6 @@ the old path) does not stop the queue.
 - Stock's unlocked readers on other threads can see a row mid-swap ([shuffle](shuffle.md)).
 
 Pinned stock: `tools/pod.py` `SONGS_PINS` (the queue button's handler, the drawer's row handler,
-prologues of `start_playqueue`, `mclGetPlayType`, `mclGetPlayPos`) and `SHUFFLE_PINS`
-(`mclSetGaplessMode` words, `dmr_serverflag` reader and setter).
+prologues of `start_playqueue`, `mclGetPlayType`, `mclGetPlayPos`), `SHUFFLE_PINS`
+(`mclSetGaplessMode` words, `dmr_serverflag` reader and setter) and `QSAVE_PINS` (`memeory_startplayer`,
+`save_memoryplay_info`, `device_reboot`, `home_page_init`, `into_poweroff`, `mclSetStartSeekTime`).

@@ -28,6 +28,7 @@
 #include "pccover.h"
 #include "covercache.h"
 #include "radio.h"
+#include "qsave.h"
 #include "xfade.h"
 #include "icy.h"
 #include "fnv.h"
@@ -1201,8 +1202,10 @@ int rd_start_player(void) {
 void rd_save_stop(void) {
     if (rd_running())
         mclStop();
-    else
+    else {
+        qsave_flush();
         stock_save_stop_trampoline();
+    }
 }
 
 void rd_save_start(int paused) {

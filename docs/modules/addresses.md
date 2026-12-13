@@ -42,6 +42,9 @@ Every prologue hook pins `$gp` and three words: `0x3c1c....`, `0x279c....` and `
 | 32 | Bluetooth hub row thunk | `0x4b1e68` | `0x3c1c0055, 0x279c66e8` | call site `0x4b1e88` |
 | 41 | `check_cpumem` | `0x50bee0` | `0x3c1c0050, 0x279cc670` | `0x50beec` |
 | 46 | `set_devicevolume` | `0x4d75f0` | `0x3c1c0053, 0x279c0f60` | `0x4d75fc`; callers by return address: key up `0x47e9c0`, down `0x47eb20`, slider `0x47ec8c`, connect `0x4d6630`, DLNA `0x50f5e4`, boot `0x4e6f54` |
+| 51 | `memeory_startplayer` | `0x4e390c` | `0x3c1c0052, 0x279c4c44` | `0x4e3918`; called by `home_page_init` at `0x536aa8` (`QSAVE_PINS`) |
+| 52 | `save_memoryplay_info` | `0x4e3770` | `0x3c1c0052, 0x279c4de0` | `0x4e377c`; called by `into_poweroff` at `0x4e7750` (`QSAVE_PINS`) |
+| 53 | `device_reboot` | `0x4e78c8` | `0x3c1c0052, 0x279c0c88` | `0x4e78d4`; Restart (`QSAVE_PINS`) |
 
 Other hook sites (call-site words and two-word stubs):
 

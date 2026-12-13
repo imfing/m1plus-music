@@ -270,6 +270,11 @@ void *pwr_shutdown_image(void *win, const char *name,
 /* patch/tidalgen.c */
 int tidal_genres_parse(const char *path); /* payload hook 50: the Tidal Genres timer's parse; -1 for a bad record */
 
+/* patch/qsave.c */
+int qsave_restore(void *out); /* payload hook 51: memeory_startplayer's prologue (boot resume) */
+int qsave_poweroff(void); /* payload hook 52: save_memoryplay_info's prologue (into_poweroff) */
+int qsave_reboot(void); /* payload hook 53: device_reboot's prologue (Restart) */
+
 /* patch/lineout.c */
 int lo_link_show(
     void *w, int on,

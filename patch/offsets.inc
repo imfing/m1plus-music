@@ -2272,3 +2272,19 @@
 #define PLC_SUN_GLOW 46
 #define PLC_SUN_FAR 20         /* ... the far fade's and the glow's reach in tenths of the side (squared they are the smoothsteps' scale) */
 #define PLC_SUN_NEAR 8
+
+/* Persisted play queue (patch/qsave.c, docs/modules/queue.md "Persisted queue"): the active local queue and position kept on the card across restarts. */
+#define QSAVE_FILE CARD_DIR "/queue"
+#define QSAVE_POS_FILE CARD_DIR "/queue-pos"
+#define QSAVE_MAGIC 0x3151314du /* "M1Q1" little-endian */
+#define QSAVE_VER 1u
+#define QSAVE_MAX 4096u         /* queues larger than this unlink the snapshot and fall back to stock resume */
+#define QSAVE_PATH_MAX 1024u    /* longest path accepted (matches stock's 0x400 path buffer) */
+#define QSAVE_MEMREC 0xd94u     /* stock's memoryfile record (g_memory_info) */
+#define QSAVE_BATCH 160u        /* paths per songtable IN (...) batch on boot restore */
+#define QSAVE_DIR_MAX 32u       /* max unique unindexed folders scanned via toolsLoadDirectory on boot restore */
+#define QSAVE_DIRTY_MS 3000u    /* debounce a queue edit / load before writing the snapshot */
+#define QSAVE_POS_MS 3000u      /* debounce a track change / pause / seek before writing the 16-byte checkpoint */
+#define QSAVE_PLAY_MS 30000u    /* steady-playback checkpoint interval */
+#define QSAVE_POLL_MS 5000u     /* check for unhooked stock queue edits / elapsed drift */
+#define QSAVE_RETRY_MS 30000u   /* retry interval after a failed write */

@@ -482,7 +482,8 @@ def _base_spec():
         handlers.pop(pod.FUNCTIONS['window_manager_check_and_layout'][2])
         handlers[HOME_CLICK_RESUME] = 'stock_resume'
         handlers[PSYMS['stock_backtoplayer_trampoline']] = 'on_backtoplayer_onclick'
-        for sym, nm in (('stock_setmode_trampoline', 'stock_setmode'), ('stock_loadplaylist_trampoline', 'stock_loadplaylist')):
+        for sym, nm in (('stock_setmode_trampoline', 'stock_setmode'), ('stock_loadplaylist_trampoline', 'stock_loadplaylist'),
+                        ('stock_memory_trampoline', 'stock_memory'), ('stock_savemem_trampoline', 'stock_savemem'), ('stock_reboot_trampoline', 'stock_reboot')):
             if sym in PSYMS: handlers[PSYMS[sym]] = nm
         if 'album_open' in PSYMS: handlers[PSYMS['album_open']] = 'album_open'
         handlers[PSYMS['lib_deque_swap']] = 'lib_deque_swap'
@@ -1724,6 +1725,28 @@ class Machine:
                 if len(self.deques[a0]) > 4096: recs.append(r); continue   # (a cap test's huge queue shares one record: no room to copy it)
                 c = self.alloc(REC_SIZE); self.u.mem_write(c, bytes(self.u.mem_read(r, REC_SIZE))); recs.append(c)
             self.setword(pod.DATA['PLAY_QUEUE'][0], self.new_deque(recs)); self.play_pos = a1; self.calls.append(('stock_loadplaylist', a1, a2))
+        elif name == 'stock_memory':
+            self.calls.append(('stock_memory', a0))
+            ret = getattr(self, 'stock_memory_ret', -1) & 0xffffffff
+        elif name == 'stock_savemem':
+            self.calls.append(('stock_savemem',))
+            ret = getattr(self, 'stock_savemem_ret', 1)
+        elif name == 'stock_reboot':
+            self.calls.append(('stock_reboot',))
+            ret = 1
+        elif name == 'mclSetStartSeekTime':
+            self.calls.append(('mclSetStartSeekTime', a0))
+            self.start_seek = a0
+            ret = 1
+        elif name == 'save_memoryplay_info':
+            self.calls.append(('save_memoryplay_info',))
+            ret = 1
+        elif name == 'toolsLoadDirectory':
+            d = self.read_cstr(a0)
+            self.calls.append(('toolsLoadDirectory', d))
+            rows = getattr(self, 'dir_rows', {}).get(d, [])
+            self.setword(pod.DATA['PDEQ_TOOLS_TMP'][0], self.new_deque(list(rows)))
+            ret = len(rows)
         elif name == 'notifyPlayMode':
             self.calls.append(('notifyPlayMode',))
         elif name == 'dmrSendPlayMode':

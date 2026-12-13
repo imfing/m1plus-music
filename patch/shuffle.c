@@ -39,6 +39,7 @@
 #include "xfade.h"
 #include "nextalbum.h"
 #include "songops.h"
+#include "qsave.h"
 
 #define P(r, off) (*(char **)((char *)(r) + (off)))
 #define I(r, off) (*(int *)((char *)(r) + (off)))
@@ -95,6 +96,9 @@ static struct {
     unsigned
         *orig; /* orig[slot] = the position the song at that slot had before the shuffle; NULL when there is none */
     unsigned n; /* the queue's size when orig was made: a different size means the queue changed and orig is stale */
+    unsigned char restore; /* one-shot guard from qsave_restore: keep the restored queue order in sh_load_playlist */
+    unsigned restore_n;
+    unsigned *restore_orig;
 } sh __attribute__((section(".scratch")));
 
 enum {
@@ -132,6 +136,21 @@ static void drop_order(void) { /* with the payload lock held */
 static unsigned sh_mutex[8] __attribute__((section(".scratch"), aligned(8)));
 static void sh_enter(void) { pthread_mutex_lock(sh_mutex); }
 static void sh_leave(void) { pthread_mutex_unlock(sh_mutex); }
+
+void pod_queue_lock(void) { sh_enter(); }
+void pod_queue_unlock(void) { sh_leave(); }
+const unsigned *pod_shuffle_orig(unsigned *n) {
+    if (n) *n = sh.n;
+    return sh.orig;
+}
+void pod_shuffle_arm_restore(unsigned n, unsigned *orig) {
+    sh_enter();
+    free(sh.restore_orig);
+    sh.restore = 1;
+    sh.restore_n = n;
+    sh.restore_orig = orig;
+    sh_leave();
+}
 
 /* Flag only, no reorder: for a request that is followed by a queue load (the loaded queue is shuffled by sh_load_playlist when the flag is on). The order
  * saved for the queue about to be replaced is dropped. */
@@ -295,6 +314,7 @@ static int flag_set(int on) {
         drop_order();
     if (r > 0) flag_save(on);
     sh_leave();
+    if (r > 0) qsave_mark_dirty();
     if (r > 0 && q && n > 1) cancel_preload();
     return r;
 }
@@ -380,6 +400,7 @@ int pod_queue_insert(void *rows, int after) {
         }
     }
     sh_leave();
+    if (r == POD_INSERT_OK) qsave_mark_dirty();
     return r;
 }
 
@@ -419,21 +440,34 @@ int sh_set_mode(int mode) {
  * The payload lock is held across stock's load: it clears and refills the very deque another thread (DLNA) may be reordering under the lock, and stock's clear
  * frees the deque's blocks. Stock's function cannot re-enter a payload hook (docs/modules/shuffle.md, Locking), so the lock needs no recursion. */
 int sh_load_playlist(void *queue, int pos, int cls) {
-    int r;
+    int r, restored = 0;
     void *q;
     unsigned n;
     na_on_load(); /* Continue with Next Album: the armed load of an album page keeps its order, every other load drops it */
     sh_enter();
     r = stock_loadplaylist_trampoline(queue, pos, cls);
     drop_order();
-    if (!home_off() && flag()) {
-        q = play_queue();
-        n = q ? deque_size(q) : 0;
+    q = play_queue();
+    n = q ? deque_size(q) : 0;
+    if (sh.restore) {
+        unsigned *ro = sh.restore_orig;
+        unsigned rn = sh.restore_n;
+        sh.restore = 0;
+        sh.restore_orig = (unsigned *)0;
+        sh.restore_n = 0;
+        if (!home_off() && n == rn) {
+            restored = 1;
+            if (ro && flag()) sh.orig = ro, sh.n = n, ro = (unsigned *)0;
+        }
+        free(ro);
+    }
+    if (!restored && !home_off() && flag()) {
         if (n > 1 &&
             (n > SHUFFLE_MAX || !shuffle_load(q, n, pos >= 0 && (unsigned)pos < n ? (unsigned)pos : 0, flag())))
             flag_save(0);
     }
     sh_leave();
+    if (!restored) qsave_on_load();
     return r;
 }
 
@@ -447,6 +481,7 @@ void sh_clear_queue(void *deque) {
     deque_clear(deque);
     drop_order();
     sh_leave();
+    qsave_mark_dirty();
 }
 
 /* The mode changed: tell the remotes and the config as the stock mode button does after its change (@0x53d248..0x53d2a0). */
@@ -880,6 +915,7 @@ int pod_clear_upnext(void) {
         }
     }
     sh_leave();
+    if (r == 1) qsave_mark_dirty();
     return r;
 }
 
@@ -936,6 +972,7 @@ static int queue_edit(unsigned from, unsigned to, int remove) {
         }
     }
     sh_leave();
+    if (r == POD_EDIT_OK && (remove || from != to)) qsave_mark_dirty();
     return r;
 }
 

@@ -107,6 +107,9 @@ stock's own behaviour.
 | 48 | `poweroff_page_init`'s `widget_lookup(win, "img_shutdown", 1)`, call site `0x540cf4` | [boot](boot.md) | stock lookup; one `access` and one 320x480 decode of the imported card logo, set on the widget only when it decodes at that size |
 | 49 | stock local .lrc reader's `access` of `<track>.LRC`, call site `0x5d38b8` (reader `0x5d3598`) | [lyrics](lyrics.md#embedded-lyrics) | stock `access` (boot, as 43); after stock's `access` fails: one bounded tag read of the playing track (a few small reads, at most 128 KB of text), a file in `/tmp` only when it has lyrics |
 | 50 | Tidal Genres timer's `parseTidalGenresJson`, call site `0x4b92e8` | [tidalkb](tidalkb.md#genres-guard) | stock parse; then one walk of the parsed records, and -1 (stock's "Load Failure") when one lacks its name or path |
+| 51 | `memeory_startplayer` `0x4e390c` (`qsave_restore`) | [queue](queue.md#persisted-queue) | stock resume (boot via `home_page_init`); restores `/mnt/mmc/.m1plus/queue` + `queue-pos` when Memory Playback or Car Mode is on and kill switch is absent; boot work is bounded: up to `QSAVE_MAX` (4096) `access()` calls, songtable queries of `QSAVE_BATCH` (160) paths, up to `QSAVE_DIR_MAX` (32) `toolsLoadDirectory` scans, one stock `read_memory_from_file` |
+| 52 | `save_memoryplay_info` `0x4e3770` (`qsave_poweroff`) | [queue](queue.md#persisted-queue) | flushes the persisted queue snapshot/checkpoint before stock writes `/mnt/data/memoryfile` |
+| 53 | `device_reboot` `0x4e78c8` (`qsave_reboot`) | [queue](queue.md#persisted-queue) | saves via `save_memoryplay_info` (or `qsave_flush` when stopped) before stock's `stop_player` + reboot; `device_reboot` is also called from the factory-reset and update pages and `on_wm_idle_status`, so the save runs before each of those reboots, not only Restart; hooks 52 and 53 always continue into their stock trampolines |
 
 Sites without a number:
 
@@ -141,12 +144,10 @@ Rules for the table:
   and 37 read both switch files (`home_off`) only while the radio owns the player; 30, 38 and 39 read
   them once (cached) at the first stale word or USB state.
 - `tools/reach.py` decides boot reachability; hooks not marked "boot" are reached only through the navigator's page-init dispatcher, a tap or the status bar, never from `main` / `platform_init`.
-- Credit: hooks 4, 5, 6, 9 - 12, 16 and 19 follow q2-pod's equivalents; hook 31's lamp pins came
-  from PR #5.
 
 ## Hook 4 and hook 6 detail
 
-**Hook 4** (`pc_id3_path`, after q2-pod's `ID3_PATH`): stock's `strcpy(info, path)` runs, then for a
+**Hook 4** (`pc_id3_path`): stock's `strcpy(info, path)` runs, then for a
 path under `/mnt/mmc/Podcasts/` (and no kill switch) the episode, show and album are written into
 the struct and stock builds `song_name` / `song_artist` from them. Any other path calls
 `scrobble_started` ([scrobble](scrobble.md)). Boot-safe: no file I/O at boot except the
@@ -154,7 +155,7 @@ kill-switch check for a podcast path, no allocation. Later, a track that becomes
 the next start has its scrobble and history lines written there; the history's `+` line waits for
 the next poll.
 
-**Hook 6** (`pc_library_query` / `pc_sorted_query`, after q2-pod's `dbquery` / `sorted_query`):
+**Hook 6** (`pc_library_query` / `pc_sorted_query`):
 arguments `(db, sql, callback, sort)` pass through. For a statement starting `select ` and
 containing ` from songtable` it adds the filter
 `ifnull(fileurl,'') not like '/mnt/mmc/podcasts/%' and ifnull(fileurl,'') not like '/mnt/mmc/audiobooks/%'`

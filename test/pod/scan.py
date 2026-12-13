@@ -310,6 +310,21 @@ def query_tests(ctx):
         except Exception: pass
         expect(qq.sql == sql, f'{sql[:50]!r}: stock SQL, untouched')
     first_track_tests(expect, stock_demo)
+    # the persisted queue's boot lookup (patch/qsave.c qs_query_batch): `select * from songtable where fileurl in (...)` through the real filter
+    qrows = rows + [(13, 'Quote', 'Q', 'Q', 'Q', 'Pop', "/mnt/mmc/Music/O'Brien/03 Song.mp3")]
+    qb = QueryMachine(qrows)
+    lit = lambda p: "'" + p.replace("'", "''") + "'"
+    real = ['/mnt/mmc/Music/track.flac', '/mnt/mmc/Podcasts/show/episode.mp3', '/mnt/mmc/Music/untagged.mp3', "/mnt/mmc/Music/O'Brien/03 Song.mp3"]
+    short = 'select * from songtable where fileurl in (' + ','.join(lit(p) for p in real) + ')'
+    expect(len(short) < 1000, f'the short batch is under 1 KB ({len(short)})')
+    n, got = qb.query(short, 'pc_library_query')
+    expect(got is not None and got.startswith('select * from (select * from songtable where ') and sorted(r[0] for r in qb.results) == [2, 8, 13],
+           f'a batch under 1 KB: music filter added, the statement stays valid, the podcast path is filtered out ({sorted(r[0] for r in qb.results)}): {got}')
+    long_sql = 'select * from songtable where fileurl in (' + ','.join(lit(p) for p in real + ['/mnt/mmc/Music/filler/%02d-xxxxxxxxxxxxxxxxxxxxxxxx.flac' % i for i in range(30)]) + ')'
+    expect(len(long_sql) > 1100, f'the long batch is over 1 KB ({len(long_sql)})')
+    n, got = qb.query(long_sql, 'pc_library_query')
+    expect(got is not None and qb.sql == long_sql and sorted(r[0] for r in qb.results) == [1, 2, 8, 13],
+           f'a batch over 1 KB passes unfiltered, valid, with every row including the podcast ({sorted(r[0] for r in qb.results)})')
     # the genre split's per-tag query (pc_genre_exact): stock's `style like '<tag cut to 127 bytes>'` becomes an exact NOCASE comparison on the whole tag, quotes doubled, the podcast filter kept
     gq = QueryMachine([(1, 'a', 'a', 'a', 'a', 'Rock; 80s_', '/mnt/mmc/Music/1.flac'), (2, 'a', 'a', 'a', 'a', 'Rock; 80sX', '/mnt/mmc/Music/2.flac'), (3, 'a', 'a', 'a', 'a', 'rock; 80S_', '/mnt/mmc/Music/3.flac'),
                        (4, 'a', 'a', 'a', 'a', "It's; 100%", '/mnt/mmc/Music/4.flac'), (5, 'a', 'a', 'a', 'a', "It's; 1000", '/mnt/mmc/Music/5.flac'), (6, 'a', 'a', 'a', 'a', 'Rock; 80s_', '/mnt/mmc/Podcasts/6.mp3'),

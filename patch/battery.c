@@ -27,6 +27,7 @@
 #include "btsync.h"
 #include "batthist.h"
 #include "scrobble.h"
+#include "qsave.h"
 #include "entries.h"
 
 static struct {
@@ -169,6 +170,8 @@ int bp_capacity(void) {
     if (!killed) bh_poll(); /* Battery History (patch/batthist.c): starts its recorder thread while the setting is on */
     if (!killed)
         scrobble_auto_tick(); /* the automatic scrobble upload (patch/scrobble.c): a compare while Auto Upload is off */
+    if (!killed && (*(volatile int *)MEMORY_PLAY || *(volatile unsigned char *)CAR_MODE))
+        qsave_tick(); /* persisted play queue (patch/qsave.c): two loads while Memory Playback and Car Mode are off */
     if (pct < 0 && !bp.shown && !chg && !bp.chg)
         return cap; /* off, on battery and nothing to hide: stock, no lookups */
     if (pct >= 0) {
