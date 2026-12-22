@@ -64,7 +64,7 @@ stock's own behaviour.
 | 5 | library scan folder test, call site `0x5ee4f4`: a directory whose name starts with `.` is neither listed nor walked (so `/mnt/mmc/.m1plus/` audio stays out of Songs); files unaffected | `patch/common.c` `m1_scan_dir` | stock `strcmp`; one first-byte compare, no I/O |
 | 6 | `toolsQueryDbTable` `0x5f29a4` and `toolsQueryDbTableAndSort` `0x5f2bd4` | [songs](songs.md), [albums](albums.md), [podcasts](podcasts.md) | stock SQL (boot); rewrite over 1 KB goes to stock |
 | 7 | `dialog_playmore_dialog_init` `0x47a2d4` | [playmore](playmore.md) | stock rows; stock runs first |
-| 8 | status bar battery call, call site `0x546cf8` | [battery](battery.md), [charging](charging.md), [scrobble](scrobble.md#automatic-upload), [btsync](btsync.md) | stock value; a cached flag when off |
+| 8 | status bar battery call, call site `0x546cf8` | [battery](battery.md), [charging](charging.md), [scrobble](scrobble.md#automatic-upload), [btsync](btsync.md), [btavrcp](btavrcp.md) | stock value; a cached flag when off |
 | 9 | `select_timezone` `0x4d7424` | [datetime](datetime.md) | stock function (boot) |
 | 10 | `style_get_color` `0x65e1cc` | [accent](accent.md) | stock answer; pass-through while the palette is inactive |
 | 11 | `style_get_gradient` `0x65e19c` (leaf, no trampoline) | [accent](accent.md) | the same function in the payload |
@@ -111,6 +111,8 @@ stock's own behaviour.
 | 52 | `save_memoryplay_info` `0x4e3770` (`qsave_poweroff`) | [queue](queue.md#persisted-queue) | flushes the persisted queue snapshot/checkpoint before stock writes `/mnt/data/memoryfile` |
 | 53 | `device_reboot` `0x4e78c8` (`qsave_reboot`) | [queue](queue.md#persisted-queue) | saves via `save_memoryplay_info` (or `qsave_flush` when stopped) before stock's `stop_player` + reboot; `device_reboot` is also called from the factory-reset and update pages and `on_wm_idle_status`, so the save runs before each of those reboots, not only Restart; hooks 52 and 53 always continue into their stock trampolines |
 | 54 | `createPlayListItem`'s two tests against 100, `0x4ef430` (two words, asm stub `pod_plid_site`) | [playlists](playlists.md#create) | stock's lowest free id below 100; then the table's highest id + 1, up to `PL_MAX` playlists; -1 is stock's "full" (a tap, not boot) |
+| 55 | `sendBtHeadsetPlayInfo` `0x4d3774` (`btavrcp_play_info`) | [btavrcp](btavrcp.md) | stock function (boot); pushes MPRIS `Metadata` + `Peer.Ping` barrier to `bluetoothd` before stock only while Bluetooth is on and linked, no receiver page and no kill switch |
+| 56 | `sendBtHeadsetPlayStatus` `0x4d36f8` (`btavrcp_play_status`) | [btavrcp](btavrcp.md) | stock function (boot); runs stock first, then pushes MPRIS `PlaybackStatus` under the same guard |
 
 Sites without a number:
 

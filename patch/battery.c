@@ -25,6 +25,7 @@
 #include "battery.h"
 #include "charging.h"
 #include "btsync.h"
+#include "btavrcp.h"
 #include "batthist.h"
 #include "scrobble.h"
 #include "qsave.h"
@@ -167,11 +168,16 @@ int bp_capacity(void) {
     chg_tick(killed, pct); /* the Charge Limit (patch/charging.c), on the same tick */
     if (*(int *)HEADSET_OUTPUT == 2)
         btsync_tick(killed); /* Sync Volume (patch/btsync.c): one compare unless Bluetooth is the output */
-    if (!killed) bh_poll(); /* Battery History (patch/batthist.c): starts its recorder thread while the setting is on */
-    if (!killed)
+    if (!killed) {
+        if (*(volatile unsigned char *)BT_FLAG | btavrcp_live)
+            btavrcp_tick(0); /* AVRCP metadata (patch/btavrcp.c): two loads while Bluetooth is off */
+        bh_poll(); /* Battery History (patch/batthist.c): starts its recorder thread while the setting is on */
         scrobble_auto_tick(); /* the automatic scrobble upload (patch/scrobble.c): a compare while Auto Upload is off */
-    if (!killed && (*(volatile int *)MEMORY_PLAY || *(volatile unsigned char *)CAR_MODE))
-        qsave_tick(); /* persisted play queue (patch/qsave.c): two loads while Memory Playback and Car Mode are off */
+        if (*(volatile int *)MEMORY_PLAY || *(volatile unsigned char *)CAR_MODE)
+            qsave_tick(); /* persisted play queue (patch/qsave.c): two loads while Memory Playback and Car Mode are off */
+    } else if (btavrcp_live) {
+        btavrcp_tick(1);
+    }
     if (pct < 0 && !bp.shown && !chg && !bp.chg)
         return cap; /* off, on battery and nothing to hide: stock, no lookups */
     if (pct >= 0) {
@@ -181,10 +187,12 @@ int bp_capacity(void) {
     if (bp.dark && !*(volatile unsigned char *)BACKLIGHT_STATUS)
         return cap; /* the screen is off: no lookups, no labels (the wake repaint's call below shows them before the backlight comes on) */
     bar = *(void **)SYSTEM_BAR;
-    bp_face(bar, BP_NAMES(), 1, pct, chg);
+    if (bar) bp_face(bar, BP_NAMES(), 1, pct, chg);
     wm = window_manager();
-    bp_face(wm, BP_NAMES(_DD), 2, pct, chg);
-    bp_face(wm, BP_NAMES(_LK), 4, pct, chg);
+    if (wm) {
+        bp_face(wm, BP_NAMES(_DD), 2, pct, chg);
+        bp_face(wm, BP_NAMES(_LK), 4, pct, chg);
+    }
     bp.shown = pct >= 0;
     bp.chg = chg;
     return cap;

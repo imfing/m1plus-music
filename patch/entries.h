@@ -275,6 +275,10 @@ int qsave_restore(void *out); /* payload hook 51: memeory_startplayer's prologue
 int qsave_poweroff(void); /* payload hook 52: save_memoryplay_info's prologue (into_poweroff) */
 int qsave_reboot(void); /* payload hook 53: device_reboot's prologue (Restart) */
 
+/* patch/btavrcp.c */
+int btavrcp_play_info(void); /* payload hook 55: sendBtHeadsetPlayInfo's prologue */
+int btavrcp_play_status(void); /* payload hook 56: sendBtHeadsetPlayStatus's prologue */
+
 /* patch/lineout.c */
 int lo_link_show(
     void *w, int on,

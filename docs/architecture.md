@@ -109,6 +109,7 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | [Update Library](modules/libupdate.md) | Own page, scan time record, scan-finish hook |
 | [Bluetooth](modules/bluetooth.md) | Own page, codec picker, devices |
 | [Bluetooth Sync Volume](modules/btsync.md) | Headset's own volume for keys, slider, DLNA; hook 47 |
+| [Bluetooth AVRCP Metadata](modules/btavrcp.md) | Read-only BlueZ MPRIS player over D-Bus for car/sink track info; hooks 54, 55 |
 
 ### Settings and system
 

@@ -1820,3 +1820,18 @@ QSAVE_PINS = (   # (address, stock word, what it proves)
     (0x4e36b0, 0x3c1c0052, 'read_memory_from_file prologue (1/3)'), (0x4e36b4, 0x279c4ea0, 'read_memory_from_file prologue (2/3)'), (0x4e36b8, 0x0399e021, 'read_memory_from_file prologue (3/3)'),
     (0x4e39e8, 0x24060d94, 'memeory_startplayer: addiu a2, 0xd94 (the record size copied into g_memory_info)'),
 )
+# Bluetooth AVRCP metadata (patch/btavrcp.c, docs/modules/btavrcp.md, payload hooks 55..56):
+#   - sendBtHeadsetPlayInfo (0x4d3774): emits MPRIS PropertiesChanged(Metadata) + Peer.Ping barrier before stock's btctl_notify_track_changed
+#   - sendBtHeadsetPlayStatus (0x4d36f8): runs stock's btctl_notify_playback_status_changed first (GetPlayStatus reads g_play_status), then updates MPRIS PlaybackStatus
+BTPLAYINFO, BTPLAYINFO_PROLOGUE = 0x4d3774, (0x3c1c0053, 0x279c4ddc, 0x0399e021)
+BTPLAYSTATUS, BTPLAYSTATUS_PROLOGUE = 0x4d36f8, (0x3c1c0053, 0x279c4e58, 0x0399e021)
+BTAVRCP_PINS = (   # (address, stock word, what it proves)
+    (BTPLAYINFO + 12, 0x27bdffc8, 'sendBtHeadsetPlayInfo: addiu sp, sp, -0x38 (the trampoline resumes here)'),
+    (0x4d3784, 0x8f82a9cc, 'sendBtHeadsetPlayInfo: lw v0, GOT bt_linkstatus (0xa07fa0)'),
+    (0x4d399c, 0x8f99f67c, 'sendBtHeadsetPlayInfo: lw t9, GOT btctl_notify_track_changed'),
+    (0x4d39a0, 0x0320f809, 'sendBtHeadsetPlayInfo: jalr btctl_notify_track_changed'),
+    (BTPLAYSTATUS + 12, 0x27bdffe0, 'sendBtHeadsetPlayStatus: addiu sp, sp, -0x20 (the trampoline resumes here)'),
+    (0x4d3708, 0x8f82a9cc, 'sendBtHeadsetPlayStatus: lw v0, GOT bt_linkstatus (0xa07fa0)'),
+    (0x4d3758, 0x8f99f180, 'sendBtHeadsetPlayStatus: lw t9, GOT btctl_notify_playback_status_changed'),
+    (0x4d375c, 0x0320f809, 'sendBtHeadsetPlayStatus: jalr btctl_notify_playback_status_changed'),
+)

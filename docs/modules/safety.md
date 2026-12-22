@@ -35,6 +35,9 @@ Adding a hook:
   - Sync Volume hook (`set_devicevolume`, boot-reachable): acts only for demo's own callers other than `config_init`,
     with Bluetooth way 1 as the output, the setting on and the kill switch absent; a caller's value goes to
     stock otherwise ([btsync](btsync.md)). Its tick runs on hook 8 only while the output is Bluetooth.
+  - AVRCP metadata hooks (`sendBtHeadsetPlayInfo`, `sendBtHeadsetPlayStatus`, boot-reachable): pass straight
+    through to stock with no I/O while Bluetooth is off or unlinked, the receiver page is active or the kill
+    switch is present ([btavrcp](btavrcp.md)). Its tick runs on hook 8 (one compare while Bluetooth is off).
   - Now Playing paint work: cover widget only. More work: init, More and back taps, covering-dialog
     handling.
   - Pull-down hook: runs stock's init first, then moves/shows/hides tiles and captions once. Before

@@ -45,6 +45,8 @@ Every prologue hook pins `$gp` and three words: `0x3c1c....`, `0x279c....` and `
 | 51 | `memeory_startplayer` | `0x4e390c` | `0x3c1c0052, 0x279c4c44` | `0x4e3918`; called by `home_page_init` at `0x536aa8` (`QSAVE_PINS`) |
 | 52 | `save_memoryplay_info` | `0x4e3770` | `0x3c1c0052, 0x279c4de0` | `0x4e377c`; called by `into_poweroff` at `0x4e7750` (`QSAVE_PINS`) |
 | 53 | `device_reboot` | `0x4e78c8` | `0x3c1c0052, 0x279c0c88` | `0x4e78d4`; Restart (`QSAVE_PINS`) |
+| 54 | `sendBtHeadsetPlayInfo` | `0x4d3774` | `0x3c1c0053, 0x279c4ddc` | `0x4d3780`; AVRCP metadata (`BTAVRCP_PINS`) |
+| 55 | `sendBtHeadsetPlayStatus` | `0x4d36f8` | `0x3c1c0053, 0x279c4e58` | `0x4d3704`; AVRCP play status (`BTAVRCP_PINS`) |
 
 Other hook sites (call-site words and two-word stubs):
 
