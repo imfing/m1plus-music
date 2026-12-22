@@ -208,7 +208,7 @@ def file_tests(ctx):
         nm = ('n' * 63) if 'name' in k else 'x'
         m.fs[PLC] = P.MAGIC + line
         expect(len(e) == 1 and read_back(m, e[0][0], nm) == e[0], f'{k}: read')
-    for k, d in {'magic': b'M1PC2\n' + data[6:], 'no magic': data[6:], 'header only': P.MAGIC, 'empty': b'', 'cut header': data[:4], 'too big': P.MAGIC + L(E(1)) * 200 + b'\n' * 12288}.items():
+    for k, d in {'magic': b'M1PC2\n' + data[6:], 'no magic': data[6:], 'header only': P.MAGIC, 'empty': b'', 'cut header': data[:4], 'too big': P.MAGIC + L(E(1)) * 200 + b'\n' * P.FILE_MAX}.items():
         m.fs[PLC] = d
         expect(P.parse(d) == [] and all(read_back(m, e[0], e[5]) is None for e in good + [E(1)]), f'{k}: no covers')
     for e in good:
@@ -221,10 +221,10 @@ def file_tests(ctx):
     expect(read_back(m, 7, 'Road Trip ') is None and read_back(m, 7, 'road trip') is None and read_back(m, 8, 'Road Trip') is None and read_back(m, 7, '') is None and read_back(m, -1, 'Road Trip') is None,
            'a playlist is its id and its exact name: another name (a replacement playlist reusing the id), another id, an empty name or a negative id has no cover')
     expect(get(m, 7, 'Road Trip') and m.call(PSYMS['plc_get'], a0=7, a1=m.cstr('Road Trip'), a2=0, count=40000000) == 1, 'plc_get without an out pointer only answers')
-    lines = [E(i, P.SOLID, TONES[:1], f'P{i}') for i in range(1, 103)]
+    lines = [E(i, P.SOLID, TONES[:1], f'P{i}') for i in range(1, 503)]
     m.fs[PLC] = P.dump(lines)
     got = [read_back(m, e[0], e[5]) is not None for e in lines]
-    expect(got == [True] * 100 + [False] * 2 and len(P.parse(m.fs[PLC])) == 100, 'at most PL_MAX (100) covers are read: the first 100 lines')
+    expect(got == [True] * 500 + [False] * 2 and len(P.parse(m.fs[PLC])) == 500, 'at most PL_MAX (500) covers are read: the first 500 lines')
     m.card_mounted = False
     m.fs[PLC] = data
     expect(read_back(m, 7, 'Road Trip') is None, 'no card: no covers')
@@ -288,11 +288,11 @@ def api_tests(ctx):
     expect(rn(7, 'Road Trip', 'X') == 0 and fg(7, 'Road Trip') == 0 and read_back(m, 7, 'Road Trip') is not None and read_back(m, 7, 'X') is None, 'a failing rename and forget answer 0 and change nothing')
     m.fail.clear()
     expect(setc(m, 3, 'Late', P.SOLID, 0, ()) == 0 and len(P.parse(m.fs[PLC])) == 2, 'and the same call works once the card writes again')
-    m = fm(P.dump([E(i, P.SOLID, (), f'P{i}') for i in range(1, 101)]))
-    expect(setc(m, 500, 'Hundred and one', P.SOLID, 0, ()) == -1 and len(P.parse(m.fs[PLC])) == 100, 'a 101st cover is refused')
-    expect(setc(m, 50, 'P50', P.BAND, 0, ()) == 0 and len(P.parse(m.fs[PLC])) == 100 and P.find(P.parse(m.fs[PLC]), 50, 'P50')[1] == P.BAND, 'but a cover that is there can change at 100')
-    m = fm(P.dump([E(i, P.SOLID, TONES, 'n' * 63) for i in range(1, 100)]))
-    expect(len(m.fs[PLC]) < 12288 and setc(m, 100, 'n' * 63, P.SOLID, 0, TONES) == 0 and len(m.fs[PLC]) <= 12288, 'a file of 100 of the longest lines fits its size cap')
+    m = fm(P.dump([E(i, P.SOLID, (), f'P{i}') for i in range(1, 501)]))
+    expect(setc(m, 900, 'One too many', P.SOLID, 0, ()) == -1 and len(P.parse(m.fs[PLC])) == 500, 'a 501st cover is refused')
+    expect(setc(m, 50, 'P50', P.BAND, 0, ()) == 0 and len(P.parse(m.fs[PLC])) == 500 and P.find(P.parse(m.fs[PLC]), 50, 'P50')[1] == P.BAND, 'but a cover that is there can change at 500')
+    m = fm(P.dump([E(999999000 + i, P.SOLID, TONES, 'n' * 63) for i in range(1, 500)]))
+    expect(len(m.fs[PLC]) < P.FILE_MAX and setc(m, 999999500, 'n' * 63, P.SOLID, 0, TONES) == 0 and len(m.fs[PLC]) <= P.FILE_MAX, 'a file of 500 of the longest lines fits its size cap')
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -17,7 +17,7 @@
 #define PLM_MAGIC "M1PLMETA 1\n"
 #define PLM_MAGIC_LEN 11
 #define PLM_MAX \
-    128 /* entries: one per playlist id that was ever stamped (a re-used id replaces its entry), at most PL_MAX playlists exist */
+    640 /* entries: one per playlist id that was ever stamped (a re-used id replaces its entry), at most PL_MAX playlists exist */
 #define PLM_NAME 64 /* the name as keyed: at most 63 bytes (the keyboard's limit) */
 #define PLM_LINE 107 /* id (9) + three times (10 each) + the spaces + the name (63) + the newline, at most */
 #define PLM_FILE_MAX (PLM_MAGIC_LEN + PLM_MAX * PLM_LINE)

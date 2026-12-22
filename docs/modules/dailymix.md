@@ -320,7 +320,7 @@ with no dialog. The name is the translated "Daily Mix" plus a space plus the mix
    shows "Storage unavailable" and makes no playlist.
 2. The browsing class, `classinfo[0..1]` and `nagvation_title` are saved.
 3. `loadLocalClassList(0xf00b)` reads the stock playlist list, then `createPlayListItem(list, name)`:
-   -2 (exists) shows `msg_playlistexist` and the disc becomes a check; -1 (full, 100 playlists)
+   -2 (exists) shows `msg_playlistexist` and the disc becomes a check; -1 (full, 500 playlists)
    shows `msg_playlistfull`; else the result is the playlist id.
 4. The songs go in one by one in the mix's order, as stock's `batch_add_file` adds a row: a copy of
    the page's record, `checkPlayListExist` (1 skips), `getPlayListMaxId`, `REC_ID` = max(100, that)

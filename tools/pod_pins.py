@@ -1015,9 +1015,9 @@ PLAYLIST_PINS = (   # (address, stock word, what it proves)
     (0x53f8f0, 0x0320f809, 'delete handler: jalr batch_delete_file (a0 = the browsing class *0x981160)'),
     (0x74fdc0, 0xffada600, 'batch_delete_file jump table: the class 0xf00b word (+ gp 0xa08550 = 0x4e2b50, the playlist loop\'s test)'),
     # Clean Up Playlist (patch/songops.c so_relink / so_clean, from a playlist's "..." card, patch/songs.c sg_clean; docs/modules/playlists.md). A playlist's songs are read with
-    # `select * from %s where id > 100 and cd_num=%d` (getMusicByPlayList), so a record's id (column 0, the row callback's atoi into +0) is its row's own id in the `playlist` table.
+    # `select * from %s where cd_num=%d and id<>cd_num` (getMusicByPlayList, tools/plrows.py), so a record's id (column 0, the row callback's atoi into +0) is its row's own id in the `playlist` table.
     # toolsUpdateDbTable(db, sql) opens the shared handle and runs sqlite3_exec(sql, no callback); toolsDeleteItemById(table, db, id) runs `delete from %s where id=%d`
-    (0x4ee4d4, 0x24a50b40, 'getMusicByPlayList: a1 = "select * from %s where id > 100 and cd_num=%d" 0x750b40'),
+    (0x4ee4d4, 0x24a50b40, 'getMusicByPlayList: a1 = its statement 0x750b40'),
     (0x5f31d8, 0x3c1c0041, 'toolsUpdateDbTable prologue'), (0x5f31dc, 0x279c5378, 'toolsUpdateDbTable prologue'), (0x5f31e0, 0x0399e021, 'toolsUpdateDbTable prologue'),
     (0x5f3230, 0x0320f809, 'toolsUpdateDbTable: jalr sqlite3_exec(db handle, sql = the second argument, 0, 0, &err)'),
     # Reorder (patch/songops.c so_reorder_rows): a failed statement closes the shared handle (rolling back what is open on it) and clears it; stock's scan insert sends BEGIN only while
@@ -1036,6 +1036,21 @@ PLAYLIST_PINS = (   # (address, stock word, what it proves)
     (0x5f25b0, 0x8e070008, 'toolsInsertDbTable: a3 = rec+8 (the filename value)'), (0x5f2734, 0x8e070010, 'toolsInsertDbTable: a3 = rec+0x10 (the name value)'),
     (0x5f286c, 0xafbe0014, 'toolsInsertDbTable: the second value (filename) is the rec+8 copy'), (0x5f287c, 0xafb50028, 'toolsInsertDbTable: the seventh value (name) is the rec+0x10 copy'),
     (0x5f28a4, 0x24c6ca28, 'toolsInsertDbTable: a2 = "insert into %s values(%d,\'%s\',..." 0x75ca28'),
+)
+# The id of a new playlist (patch/playlists.c pl_new_id, docs/modules/playlists.md "Create", payload hook 54): createPlayListItem has the lowest free id in s0 and the number of playlists in s1 at
+# PLID_SITE and refuses either at 100. The first two of its four words become `j pod_plid_site; nop`: the stub passes both to pl_new_id, puts the answer in s0 and resumes at PLID_RESUME, or at
+# PLID_FULL (-1) for a negative one. $v0, $v1, $a0 .. $a3 and $t9 are set again before they are read on both paths, $ra is saved in the frame, $gp is set again.
+PLID_SITE, PLID_RESUME, PLID_FULL = 0x4ef430, 0x4ef440, 0x4ef3c0
+PLID_PINS = (   # (address, stock word, what it proves)
+    (0x4ef3f0, 0x00008025, 'createPlayListItem: s0 = 0 before the name loop'), (0x4ef3f8, 0x00408825, 'createPlayListItem: s1 = deque_size(the playlists)'),
+    (0x4ef408, 0x00008025, 'createPlayListItem: s0 = 0 before the id loop'), (0x4ef410, 0x10400007, 'createPlayListItem: beqz v0, the site (every row looked at)'),
+    (0x4ef428, 0x1050004e, 'createPlayListItem: beq row.id, s0: that id is taken, the next one'), (0x4ef42c, 0x8fbc0010, 'its delay slot: lw gp (the site follows)'),
+    (PLID_SITE, 0x2a310064, 'createPlayListItem: slti s1, s1, 100 (the hook replaces it)'), (PLID_SITE + 4, 0x1220ffe2, 'createPlayListItem: beqz s1, full (a nop)'),
+    (0x4ef438, 0x2a020064, 'createPlayListItem: slti v0, s0, 100 (skipped)'), (0x4ef43c, 0x1040ffe0, 'createPlayListItem: beqz v0, full (skipped)'),
+    (PLID_RESUME, 0x8f99f58c, 'createPlayListItem: lw t9, GOT memset (the resume point; it was the delay slot)'), (0x4ef444, 0x24060054, 'createPlayListItem: a2 = 0x54'),
+    (0x4ef460, 0xafb00018, 'createPlayListItem: rec.id (REC_ID) = s0'), (0x4ef468, 0xafb00058, 'createPlayListItem: rec.cd_num (REC_DISC) = s0: a playlist is the row whose cd_num is its id'),
+    (PLID_FULL, 0x2410ffff, 'createPlayListItem: s0 = -1, full'), (PLID_FULL + 4, 0x02001025, 'createPlayListItem: v0 = s0, the epilogue'),
+    (0x4efbd4, 0x2402ffff, 'importPlayList: v0 = -1'), (0x4efbd8, 0x16a20017, 'importPlayList: bne s5, v0: only -1 ends the import'),
 )
 PICKER_PINS = (
     (0x4db048, 0x3c1c0053, 'batch_add_file prologue'), (0x4db04c, 0x279cd508, 'batch_add_file prologue'), (0x4db050, 0x0399e021, 'batch_add_file prologue'),

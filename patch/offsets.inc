@@ -1041,16 +1041,20 @@
 #define PM_BAR_W 10
 
 /* The Playlists page (patch/playlists.c, docs/modules/playlists.md). Playlists live in /mnt/data/database.db, table `playlist`: a row with
- * id <= 100 is a playlist (getAllPlayList @0x4ecb28: `select * from playlist where id <= 100`; its name is REC_TITLE, its id REC_ID and also
- * REC_DISC, createPlayListItem @0x4ef370 stores both), a row with id > 100 is a song (getMusicByPlayList @0x4ee474: `where id > 100 and
- * cd_num=<id>`, no ORDER BY: insertion order) with the same 18 columns as a library song, so its album and artist are as they were when it was
+ * id = cd_num is a playlist (getAllPlayList @0x4ecb28, its statement by tools/plrows.py; its name is REC_TITLE, its id REC_ID and also
+ * REC_DISC, createPlayListItem @0x4ef370 stores both), any other row is a song of playlist cd_num (getMusicByPlayList @0x4ee474: `where
+ * cd_num=<id> and id<>cd_num`, no ORDER BY: insertion order) with the same 18 columns as a library song, so its album and artist are as they were when it was
  * added. loadLocalClassList(CLASS_PLAYLISTS) puts the playlists in *pdeq_playlist (@0x4eecdc: getAllPlayList, assigned @0x4eed04), and
  * (CLASS_PLAYLIST_SONGS) the songs of playlist classinfo[1] in *pdeq_showlist (@0x4eee0c). The stock Playlists page opens a playlist (the
  * shared row handler @0x53ef00, mode 0): the playlist's name into nagvation_title (snprintf "%s", 0x200 @0x53f1b8), its REC_DISC into
- * classinfo[1] (@0x53f1f4), navigator_to_with_context("allmusic_page", 0xff13). PL_MAX: ids 1..100. */
+ * classinfo[1] (@0x53f1f4), navigator_to_with_context("allmusic_page", 0xff13). PL_MAX: how many
+ * playlists there can be (pl_new_id; stock's own limit is 100). Ids 0..99 are given out first, the lowest free one, as stock does; song rows are numbered from PL_STOCK_IDS + 1. */
 #define CLASS_PLAYLISTS 0xf00b
 #define CLASS_PLAYLIST_SONGS 0xff13
-#define PL_MAX 100
+#define PL_MAX 500
+#define PL_STOCK_IDS 100
+/* A record of a playlist's list is a song's row (its REC_ID its own row id, REC_DISC the playlist's), not a playlist's own row. */
+#define PL_SONG_ROW(rec) (I(rec, REC_ID) > PL_STOCK_IDS && I(rec, REC_ID) != I(rec, REC_DISC))
 #define PL_SCAN 50             /* songs read per playlist for the mosaic: the first PL_SCAN, in order */
 #define PL_MORE_MS 16
 /* The popup cards' shared geometry: the view-sort card (VS_* below) hangs its right edge at PL_CARD_RIGHT, PL_CARD_Y, at most PL_CARD_MAX wide (the widest of the 13 languages fits); PL_MENU_ROWS rows of PL_ROW_H

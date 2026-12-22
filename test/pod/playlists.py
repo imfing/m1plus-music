@@ -1491,7 +1491,7 @@ def sort_tests(ctx):
         'magic': b'M1PLMETA 2\n1 1 1 1 a\n', 'no magic line': b'1 1 1 1 a\n', 'no newline': MAGIC + b'1 1 1 1 a', 'leading zero': MAGIC + b'01 1 1 1 a\n',
         'a field short': MAGIC + b'1 1 1 a\n', 'letters': MAGIC + b'1 x 1 1 a\n', 'empty name': MAGIC + b'1 1 1 1 \n', 'no name': MAGIC + b'1 1 1 1\n',
         'control byte': MAGIC + b'1 1 1 1 a\x01b\n', 'id twice': MAGIC + b'1 1 1 1 a\n1 2 2 2 b\n', 'time too big': MAGIC + b'1 2147483648 1 1 a\n',
-        'name too long': MAGIC + b'1 1 1 1 ' + b'a' * 64 + b'\n', 'too many lines': MAGIC + b''.join(b'%d 1 1 1 n\n' % k for k in range(129)),
+        'name too long': MAGIC + b'1 1 1 1 ' + b'a' * 64 + b'\n', 'too many lines': MAGIC + b''.join(b'%d 1 1 1 n\n' % k for k in range(641)),
         'two spaces': MAGIC + b'1  1 1 1 a\n', 'only magic cut': b'M1PLM',
     }
     for what, data in bad.items():
@@ -1512,8 +1512,8 @@ def sort_tests(ctx):
     expect(plm(m, 'plm_added', 1, 'a') == -1 and META not in m.fs, 'and no file appears')
     m = fresh(MAGIC + b'1 2147483647 1 1 a\n')
     expect(plm(m, 'plm_played', 2, 'b') == -1, 'no room above the largest possible stamp: nothing is written')
-    m = fresh(MAGIC + b''.join(b'%d 1 1 1 n\n' % k for k in range(128)))
-    expect(plm(m, 'plm_played', 500, 'b') == -1 and plm(m, 'plm_played', 5, 'n') == 0, 'a full table takes no new playlist, but still changes a held one')
+    m = fresh(MAGIC + b''.join(b'%d 1 1 1 n\n' % k for k in range(640)))
+    expect(plm(m, 'plm_played', 5000, 'b') == -1 and plm(m, 'plm_played', 5, 'n') == 0, 'a full table takes no new playlist, but still changes a held one')
 
     # 4. The sort: the codes, the directions, a playlist with no time after the others in both directions, ties by Title
     TITLE_ROWS = ['2 mix', '10 mix', 'Alpha', 'beta', 'Zed']
@@ -1552,8 +1552,13 @@ def sort_tests(ctx):
                        (b'3\n', ['2 mix', '10 mix', 'beta', 'Alpha', 'Zed']), (b'd\n', ['Zed', 'Alpha', 'beta', '10 mix', '2 mix'])):
         m = list_page(code, content=MAGIC, rowids=rows)
         got = shown(m)
-        expect(got == want and len(m.pl_key_cbs) == 1 and m.pl_key_cbs[0] == PSYMS['pl_key_row'] and m.queries.count("select cd_num,min(id),max(id) from playlist where id>100 group by cd_num") == 1,
+        expect(got == want and len(m.pl_key_cbs) == 1 and m.pl_key_cbs[0] == PSYMS['pl_key_row'] and m.queries.count("select cd_num,min(id),max(id) from playlist where id<>cd_num group by cd_num") == 1,
                f'{code!r}, no stamps: by the keys of the stock table, one statement with the payload\'s own row callback ({got})')
+    # ids past the first 100 (pl_new_id) are playlists like any other: in the date orders, and an answer for a playlist the list does not have is skipped
+    for code, want in ((b'1\n', ['Late', 'Empty', 'Low']), (b'3\n', ['Low', 'Late', 'Empty'])):
+        m = PM([(2, 'Low', [0]), (150, 'Empty', []), (900, 'Late', [1])]); m.fs[META] = MAGIC; m.fs[PL_FILE] = b'0\n'; m.fs[PLS_FILE] = code; m.pl_rowids, m.pl_keys_fail = {2: (101, 1200), 333: (400, 5000), 900: (901, 950)}, False
+        open_page(m); got = shown(m)
+        expect(got == want, f'{code!r}, playlist ids 150 and 900: {want} ({got})')
     for code in (b'0\n', b'a\n', b'2\n', b'c\n'):
         m = list_page(code, content=MAGIC, rowids=rows)
         expect(shown(m) == (TITLE_ROWS[::-1] if code == b'a\n' else TITLE_ROWS) and not m.__dict__.get('pl_key_cbs'), f'{code!r}: Title and Last Played never read the keys; with no time every playlist is the same, so Title A-Z')
@@ -1685,7 +1690,7 @@ def sort_tests(ctx):
                    f'and "2 mix" (not a regular file) are as they were; the stale entry on id 6 goes ({lines(m)})')
         else:
             expect(m.fs[META] == before and 'importPlayList' not in m.names(), f'Import answered No (while the database changed for another reason): nothing imported, nothing stamped ({lines(m)})')
-    # stock stops at the first file it cannot make a playlist of (100 playlists: createPlayListItem -1) and still returns 1: the files from there on (in readdir order) were not imported
+    # stock stops at the first file it cannot make a playlist of (PL_MAX playlists: createPlayListItem -1) and still returns 1: the files from there on (in readdir order) were not imported
     m = fresh(MAGIC + b'3 100 150 120 10 mix\n'); open_page(m); settle(m)
     m.listing[IMP] = [('10 mix.m3u8', 8), ('Full.m3u8', 8), ('beta.m3u', 8)]
     def stock_import_full(m=m):
@@ -1694,6 +1699,43 @@ def sort_tests(ctx):
     m.confirm_yes, m.on_import = True, stock_import_full
     m.click('btn_plactions'); m.click('vs_item7')
     expect(lines(m) == [b'6 100 %d 120 10 mix' % NOW], f'Import that stopped at "Full" (no playlist of that name): "10 mix" before it is Updated, "beta" after it is not ({lines(m)})')
+    said = lambda m: [c[1] for c in m.calls if c[0] == 'toast']
+    expect(said(m) == ['Imported 1 of 3 playlists'], f'and it says how far it came, not "Successfully imported" ({said(m)})')
+    # nothing could be made on an empty list, or a long generated name (an empty file name's, a high id): counted all the same
+    m = PM([]); open_page(m); m.listing[IMP] = [('A.m3u8', 8), ('B.m3u', 8)]
+    m.confirm_yes, m.on_import, m.calls = True, lambda: None, []
+    m.click('btn_plactions'); m.click('vs_item7')
+    expect(said(m) == ['Imported 0 of 2 playlists'], f'no playlist before and none after: 0 of 2 ({said(m)})')
+    m = fresh(MAGIC); open_page(m); m.listing[IMP] = [('.m3u8', 8), ('Alpha.m3u8', 8)]
+    m.confirm_yes, m.on_import, m.calls = True, lambda m=m: PM.add(m, 1234567890, 'Playlist1234567890', []), []
+    m.click('btn_plactions'); m.click('vs_item7')
+    expect(said(m) == ['msg_importsuccess'], f'"Playlist<id>" with a ten-digit id is found whole ({said(m)})')
+    # a playlist past the first 100 gets another id when a file replaces it: its times, its cover and its Home pin go along; stale ones on that id go
+    import pod_pins_home as PH, pod_plcover as PC
+    PINS, PLC = '/mnt/mmc/.m1plus/home-pins', '/mnt/mmc/.m1plus/playlist-covers'
+    for stale in (False, True):
+        m = PM([(2, 'Alpha', [1]), (501, 'Road', [0]), (700, 'Trip', [2])]); m.present.add('/tmp/mmc_add'); m.card_mounted = True
+        m.fs[META] = MAGIC + b'501 100 150 120 Road\n'
+        m.fs[PINS] = PH.dump([('p', 501, (11, 0, 0, 0), 'Road', ''), ('p', 2, (22, 0, 0, 0), 'Alpha', '')] + [('p', 901, (33, 0, 0, 0), 'Gone', '')] * stale)
+        m.fs[PLC] = PC.dump([(501, 3, 0, 0x77, ((1, 2, 3),), 'Road'), (700, 1, 0, 5, (), 'Trip')] + [(901, 1, 0, 6, (), 'Gone')] * stale)
+        open_page(m); m.listing[IMP] = [('Road.m3u8', 8), ('Alpha.m3u8', 8)]
+        def replaced(m=m):
+            m.playlists = [r_ for r_ in m.playlists if m.word(r_ + REC_DISC) != 501]
+            PM.add(m, 901, 'Road', [0])
+        m.confirm_yes, m.on_import, m.calls = True, replaced, []
+        m.click('btn_plactions'); m.click('vs_item7')
+        expect(b'901 100 %d 120 Road' % (NOW + 1) in lines(m) and said(m) == ['msg_importsuccess'], f'its times are under the new id ({lines(m)}, {said(m)})')
+        expect(PH.parse(m.fs[PINS]) == [('p', 901, (11, 0, 0, 0), 'Road', ''), ('p', 2, (22, 0, 0, 0), 'Alpha', '')], f'its Home pin follows, in its place ({PH.parse(m.fs[PINS])})')
+        expect(sorted(PC.parse(m.fs[PLC])) == [(700, 1, 0, 5, (), 'Trip'), (901, 3, 0, 0x77, ((1, 2, 3),), 'Road')], f'its cover follows with its seed, the others stay ({PC.parse(m.fs[PLC])})')
+    # the list full: the limit is named; the files of another kind are not counted, and a full list whose files were all taken is a plain success
+    for names, text in ((['10 mix', 'Full', 'beta', 'Zed'], 'Imported 1 of 4 playlists (limit %d)' % O['PL_MAX']), (['10 mix', 'beta', 'Zed'], 'msg_importsuccess')):
+        m = fresh(MAGIC)
+        for k in range(O['PL_MAX'] - len(named)): PM.add(m, 1000 + k, f'More {k}', [])
+        open_page(m)
+        m.listing[IMP] = [(n + '.m3u8', 8) for n in names] + [('notes.txt', 8), ('folder.m3u8', 4)]
+        m.confirm_yes, m.on_import, m.calls = True, lambda: None, []
+        m.click('btn_plactions'); m.click('vs_item7')
+        expect(said(m) == [text], f'{O["PL_MAX"]} playlists, the files {names}: {text!r} ({said(m)})')
     # stock's names: createPlayListItem cuts the name to 63 bytes (and calls an empty one "Playlist<its id>"), while checkPlayListByName looks for the whole one: such a file is
     # never a replacement, each Import makes another playlist of that name; when stock stopped at it (no new playlist of that name: one there from before does not count), "Alpha"
     # after it was not reached

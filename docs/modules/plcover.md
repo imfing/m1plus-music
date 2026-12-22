@@ -72,10 +72,10 @@ M1PC1\n
 <id>\t<style 1..5>\t<flags hex>\t<seed hex8>\t<0..3 tones rrggbb, a space between>\t<name>\n
 ```
 
-The reader is strict: a bad header, a file over `PLC_FILE_MAX` (12288 bytes) or a card that is not mounted is no covers; a
+The reader is strict: a bad header, a file over `PLC_FILE_MAX` (57344 bytes) or a card that is not mounted is no covers; a
 line that does not read (id with a sign, leading zero or over 2^31 - 1, style 0 or 6, flags not 1 or 2 lowercase hex digits
 without a leading zero, a seed not 8 lowercase hex digits, more than three tones, an empty or control-byte name, a name of 64
-bytes or more) is dropped; the first line of an id stays; at most `PL_MAX` (100) lines. Names are kept as the pins keep them
+bytes or more) is dropped; the first line of an id stays; at most `PL_MAX` (500) lines. Names are kept as the pins keep them
 (control bytes as spaces, cut before a split UTF-8 character; here 63 bytes). `flags` bit 0 (`PLC_FLAG_NAME`, the name on
 the cover) is stored and read (the Cover page's switch sets it) and drawn on the cover ("Where it is drawn"); the other bits are kept as read. `tools/pod_plcover.py` (`parse`,
 `dump`, `set_`, `rename`, `forget`) is the model the tests compare with.
@@ -99,7 +99,7 @@ int plc_forget(int id, const char *name);
 words, the first three; flags one byte) and returns 0, or -1 for a bad argument, no card, a full file or a failed write; style 0
 removes the entry; the seed is made once from the id and the name (`make_seed` in the model) and kept; a stale entry of the same
 id under another name is replaced. `plc_rename` and `plc_forget` answer 1 when they changed the file. `plc_rename` is called next to
-`pins_rename_playlist` in `sg_renamed`; `plc_forget` runs in the Playlists page's Delete for the selected playlists the stock list no
+`pins_rename_playlist` in `sg_renamed`, `plc_move(id, name, to)` next to `pins_move_playlist` when Import made the playlist again under another id; `plc_forget` runs in the Playlists page's Delete for the selected playlists the stock list no
 longer has (the stock list is read again after `batch_delete_file`).
 
 ## Where it is drawn

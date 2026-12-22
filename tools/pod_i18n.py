@@ -19,7 +19,7 @@ artist = 歌手 / Künstler ...).
 """
 
 LOCALES = ['en_US', 'zh_CN', 'zh_HK', 'ja_JP', 'ko_KR', 'fr_FR', 'ge_DE', 'sp_ES', 'it_IT', 'th_TH', 'po_PL', 'ru_RU', 'uk_UK']
-COUNT_PREFIXES = ('%d', 'Added %d', 'Downloading %d', 'See All (', 'Remove %d ', 'Scan %d ', 'Disc %d')   # keys whose text holds the count as %d (the checks of tools/mod_strings.py and test/pod/i18n.py)
+COUNT_PREFIXES = ('Imported ', '%d', 'Added %d', 'Downloading %d', 'See All (', 'Remove %d ', 'Scan %d ', 'Disc %d')   # keys whose text holds the count as %d (the checks of tools/mod_strings.py and test/pod/i18n.py)
 TWINS = {'de_DE': 'ge_DE', 'es_ES': 'sp_ES', 'pl_PL': 'po_PL'}      # unreachable stub tables -> the table that holds their language
 ALL_TABLES = sorted(LOCALES + list(TWINS))
 
@@ -1840,6 +1840,13 @@ TEXT = dict([
        '¿Descartar cambios?', 'Annullare le modifiche?', 'ยกเลิกการเปลี่ยนแปลง?', 'Odrzucić zmiany?', 'Отменить изменения?', 'Скасувати зміни?'),
     _t('Playlists updated', '歌单已更新', '歌單已更新', 'プレイリストを更新しました', '재생목록 업데이트됨', 'Playlists mises à jour', 'Playlists aktualisiert',
        'Listas actualizadas', 'Playlist aggiornate', 'อัปเดตเพลย์ลิสต์แล้ว', 'Zaktualizowano playlisty', 'Плейлисты обновлены', 'Плейлисти оновлено'),
+    _t('Imported %d of %d playlists', '已导入 %d 个歌单（共 %d 个）', '已匯入 %d 個歌單（共 %d 個）', '%d/%d件のプレイリストを読み込みました', '재생 목록 %d/%d개를 가져옴', '%d playlists sur %d importées',
+       '%d von %d Playlists importiert', '%d de %d listas importadas', '%d playlist su %d importate', 'นำเข้าแล้ว %d จาก %d เพลย์ลิสต์', 'Zaimportowano playlisty: %d z %d',
+       'Импортировано плейлистов: %d из %d', 'Імпортовано плейлистів: %d з %d'),
+    _t('Imported %d of %d playlists (limit %d)', '已导入 %d 个歌单（共 %d 个，上限 %d 个）', '已匯入 %d 個歌單（共 %d 個，上限 %d 個）', '%d/%d件のプレイリストを読み込みました（上限%d件）',
+       '재생 목록 %d/%d개를 가져옴(최대 %d개)', '%d playlists sur %d importées (limite : %d)', '%d von %d Playlists importiert (Limit: %d)', '%d de %d listas importadas (límite: %d)',
+       '%d playlist su %d importate (limite: %d)', 'นำเข้าแล้ว %d จาก %d เพลย์ลิสต์ (สูงสุด %d)', 'Zaimportowano playlisty: %d z %d (limit: %d)',
+       'Импортировано плейлистов: %d из %d (лимит: %d)', 'Імпортовано плейлистів: %d з %d (ліміт: %d)'),
     _t('Added %d of %d songs', '已添加 %d 首（共 %d 首）', '已加入 %d 首（共 %d 首）', '%d/%d曲を追加しました', '%d/%d곡 추가됨', '%d titres sur %d ajoutés', '%d von %d Titeln hinzugefügt',
        '%d de %d canciones añadidas', '%d brani su %d aggiunti', 'เพิ่มแล้ว %d จาก %d เพลง', 'Dodano utwory: %d z %d', 'Добавлено песен: %d из %d', 'Додано пісень: %d з %d'),
     _t('Delete', '删除', '刪除', '削除', '삭제', 'Supprimer', 'Löschen',

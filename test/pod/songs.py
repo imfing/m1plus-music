@@ -2875,7 +2875,7 @@ def edit_tests(ctx):
     m.fs['/mnt/mmc/.m1plus/playlist-covers'] = PC.dump([(3, 1, 0, 5, (), 'Other'), (7, 3, 0, 0x77, ((1, 2, 3),), 'Road')])
     m.calls = []; rn(m, "Rock'n Roll")
     hrec = m.playlists[0]
-    expect(upd(m.calls) == ["update playlist set filename='Rock''n Roll',name='Rock''n Roll' where id=7 and id<=100"]
+    expect(upd(m.calls) == ["update playlist set filename='Rock''n Roll',name='Rock''n Roll' where id=7 and id=cd_num"]
            and m.read_cstr(m.word(hrec + O['REC_TITLE'])) == "Rock'n Roll" and m.read_cstr(m.word(hrec + O['REC_NAME'])) == "Rock'n Roll",
            f'a new name: one statement on the header row, both name columns, the quote doubled ({upd(m.calls)})')
     expect(m.wtext[m.widgets['sg_hname']] == "Rock'n Roll" and m.wtext[m.widgets['label_title']] == "Rock'n Roll" and not said(m.calls),
@@ -2892,8 +2892,28 @@ def edit_tests(ctx):
     # stock's first playlist has id 0
     m = page(pid=0)
     m.calls = []; rn(m, 'Zero', 0)
-    expect(upd(m.calls) == ["update playlist set filename='Zero',name='Zero' where id=0 and id<=100"] and m.wtext[m.widgets['sg_hname']] == 'Zero' and not said(m.calls),
+    expect(upd(m.calls) == ["update playlist set filename='Zero',name='Zero' where id=0 and id=cd_num"] and m.wtext[m.widgets['sg_hname']] == 'Zero' and not said(m.calls),
            f'playlist 0 is renamed ({upd(m.calls)}, {said(m.calls)})')
+    # a playlist past the first 100 (its id among the song rows' ids) is edited like any other, and its own row is never taken for a song's
+    PID = 501
+    m = page(pid=PID)
+    m.calls = []; rn(m, 'High', PID)
+    expect(upd(m.calls) == ["update playlist set filename='High',name='High' where id=501 and id=cd_num"] and m.wtext[m.widgets['sg_hname']] == 'High' and not said(m.calls), f'playlist 501 is renamed ({upd(m.calls)})')
+    m.calls = []; m.call(PSYMS['sg_remove_one'], a0=m.playlist_songs[PID][1], count=900000000)
+    expect(gone_ids(m.calls) == [rid(1)] and said(m.calls) == ['Removed from Playlist'], f'a song of playlist 501 leaves by its row id ({gone_ids(m.calls)})')
+    m.calls = []; m.call(PSYMS['sg_remove_one'], a0=m.playlists[0], count=900000000)
+    expect(m.word(m.playlists[0] + O['REC_ID']) == PID and not gone_ids(m.calls) and not said(m.calls), 'the playlist\'s own row is refused')
+    def reorder(ids, a, b):
+        p = m.alloc(4 * len(ids))
+        for i, v in enumerate(ids): m.setword(p + 4 * i, v)
+        m.setword(STACK + 16, b); m.calls = []   # (the fifth argument)
+        return m.call(PSYMS['so_reorder_rows'], a0=PID, a1=p, a2=len(ids), a3=a, count=4000000), upd(m.calls)
+    ok, sql = reorder([502, 503, 504], 0, 2)
+    want = ('SAVEPOINT so_reorder;' + ''.join(f'update playlist set id=-{i} where id={i} and cd_num=501;' for i in (502, 503, 504))
+            + 'update playlist set id=504 where id=-502;update playlist set id=502 where id=-503;update playlist set id=503 where id=-504;RELEASE so_reorder;')
+    expect(ok == 1 and sql == [want], f'its songs are reordered ({sql})')
+    for ids in ([PID, 502, 503], [499, PID, 502], [499, 500, PID]):
+        expect(reorder(ids, 0, 2) == (0, []), f'the row ids {ids} hold the playlist\'s own: refused, nothing written')
     m = page(rename_fails=True)
     m.calls = []; rn(m, 'Trip')
     expect(said(m.calls) == ["Can't rename playlist"] and m.wtext[m.widgets['sg_hname']] == name and m.read_cstr(m.word(m.playlists[0] + O['REC_TITLE'])) == name,

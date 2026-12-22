@@ -149,12 +149,9 @@ unsigned so_gone_mark(void *list, unsigned count, unsigned char *sel, unsigned *
     return gone;
 }
 
-/* A playlist song's row id (REC_ID: getMusicByPlayList's `select * from playlist where id > 100 and cd_num=`); the ids up to PL_MAX are the playlists themselves and
- * are never written here. */
-static int so_row_id(void *rec) {
-    int id = I(rec, REC_ID);
-    return id > PL_MAX ? id : 0;
-}
+/* A playlist song's row id (REC_ID: getMusicByPlayList's `select * from playlist where cd_num=N and id<>cd_num`); 0 for a playlist's own row, which is
+ * never written here. */
+static int so_row_id(void *rec) { return PL_SONG_ROW(rec) ? I(rec, REC_ID) : 0; }
 
 int *so_marked_ids(void *list, unsigned count, const unsigned char *sel, unsigned n) {
     int *ids = calloc(n ? n : 1, sizeof *ids);
@@ -258,8 +255,8 @@ unsigned so_relink(void *list, unsigned count, const unsigned char *sel) {
     return done;
 }
 
-/* One playlist song row out of the table by its own id (`delete from playlist where id=N`); ids up to PL_MAX (the playlists) are never deleted here. */
-static int so_drop(int id) { return id > PL_MAX && toolsDeleteItemById("playlist", STOCK_DB_PATH, id) == 1; }
+/* One playlist song row out of the table by its own id (`delete from playlist where id=N`); the ids come from so_row_id or PL_SONG_ROW, and no song has one up to PL_STOCK_IDS. */
+static int so_drop(int id) { return id > PL_STOCK_IDS && toolsDeleteItemById("playlist", STOCK_DB_PATH, id) == 1; }
 
 static unsigned so_dropped(unsigned done) {
     if (done)
@@ -281,21 +278,21 @@ unsigned so_remove_ids(const int *ids, unsigned n) {
     return so_dropped(done);
 }
 
-/* A playlist's name: `update playlist set filename='..',name='..' where id=N and id<=100`. createPlayListItem writes the name into both columns of the playlist's header row
+/* A playlist's name: `update playlist set filename='..',name='..' where id=N and id=cd_num`. createPlayListItem writes the name into both columns of the playlist's header row
  * (the record's +8, filename, and +0x10, name: toolsInsertDbTable's value order; PLAYLIST_PINS); getAllPlayList reads them back as REC_NAME and REC_TITLE. */
 int so_rename_pl(int id, const char *name) {
     static const char head[] = "update playlist set filename=", mid[] = ",name=";
     unsigned q = 2 * strlen(name) + 2;
     char tail[48], *sql, *o;
     int ok;
-    if (id < 0 || id > PL_MAX || !*name) return 0; /* (stock's playlist ids start at 0) */
+    if (id < 0 || !*name) return 0; /* (stock's playlist ids start at 0) */
     sql = calloc(sizeof head + sizeof mid + 2 * q + sizeof tail, 1);
     if (!sql) return 0;
     memcpy(sql, head, sizeof head - 1);
     o = so_quoted(sql + sizeof head - 1, name);
     memcpy(o, mid, sizeof mid - 1);
     o = so_quoted(o + sizeof mid - 1, name);
-    snprintf(tail, sizeof tail, " where id=%d and id<=%d", id, PL_MAX);
+    snprintf(tail, sizeof tail, " where id=%d and id=cd_num", id);
     memcpy(o, tail, strlen(tail) + 1);
     ok = toolsUpdateDbTable(STOCK_DB_PATH, sql) == 1;
     free(sql);
@@ -306,10 +303,9 @@ int so_reorder_rows(int playlist, const int *ids, unsigned n, unsigned from, uns
     unsigned i, k;
     char *sql, *o;
     int ok;
-    if (!ids || n < 2 || from >= n || to >= n || from == to || playlist < 0 || playlist > PL_MAX || ids[0] <= PL_MAX)
-        return 0;
-    for (i = 1; i < n; ++i)
-        if (ids[i] <= ids[i - 1]) return 0;
+    if (!ids || n < 2 || from >= n || to >= n || from == to || playlist < 0 || ids[0] <= PL_STOCK_IDS) return 0;
+    for (i = 0; i < n; ++i) /* (the playlist's own row, whose id is its cd_num, is never renumbered) */
+        if (ids[i] == playlist || (i && ids[i] <= ids[i - 1])) return 0;
     /* Stock's scan insert keeps a transaction open on the shared handle (DB_TX rows since its BEGIN, committed every 100): no reorder then, so ours does not ride in the scan's
      * transaction. The word is only a preference: the worker may BEGIN right after it is read, which the one call below covers. */
     if (*(volatile int *)DB_TX > 0) return 0;

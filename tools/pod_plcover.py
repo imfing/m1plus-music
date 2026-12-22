@@ -147,9 +147,9 @@ def c_tables():
 #   M1PC1\n, then per playlist  <id>\t<style 1..5>\t<flags hex>\t<seed hex8>\t<0..3 tones rrggbb, space separated>\t<name>\n
 # An entry is (id, style, flags, seed, tones, name): tones are (r, g, b), the name a str.
 MAGIC = b'M1PC1\n'
-FILE_MAX = 12288
+FILE_MAX = 57344
 NAME_MAX = 64          # bytes of a name kept, the NUL included
-MAX_ENTRIES = 100      # PL_MAX
+MAX_ENTRIES = 500      # PL_MAX
 FNV_SEED, FNV_PRIME = 2166136261, 16777619
 
 

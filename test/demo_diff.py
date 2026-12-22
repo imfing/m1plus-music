@@ -15,7 +15,7 @@ import json, os, struct, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(ROOT, 'tools'))
 import mod_nowplaying as mn
-import autotime, coex, plorder, savepower, themeoff, timezones
+import autotime, coex, plorder, plrows, savepower, themeoff, timezones
 import mod_lockscreen as ml
 import pod   # the Shuffle hooks and display sites (tools/pod.py SETMODE, LOADPL, MODE_SITES)
 HOOK = (0x535780, 8)
@@ -150,6 +150,7 @@ def main():
     allow(va_to_off(s, pod.LOCKROW), 8, 'Display page Lock Screen row hook')
     allow(va_to_off(s, pod.NEXTALBUM_SITE), 8, 'mclNextSong end branch hook (Continue with Next Album)')
     allow(va_to_off(s, pod.KEYS_SITE), 8, 'event1 key table load hook (Swap Prev / Next)')
+    allow(va_to_off(s, pod.PLID_SITE), 8, 'createPlayListItem id hook')
     allow(va_to_off(s, pod.TP_OFF_SITE), 4, 'disable_fb tp_power hook (Double Tap to Wake)')
     allow(va_to_off(s, pod.TP_ON_SITE), 4, 'enable_fb tp_power hook (Double Tap to Wake)')
     allow(va_to_off(s, pod.TS_DISPATCH_SITE), 4, 'tslib_run dispatch hook (Double Tap to Wake)')
@@ -159,6 +160,7 @@ def main():
     for q in MODE_SITES: allow(va_to_off(s, q), 4, 'play mode display site')
     allow(va_to_off(s, pod.CLEAR_SITE), 4, 'dmr_serverstart deque_clear site')
     for a, old, new, _ in autotime.EDITS: allow(va_to_off(s, a), len(old), 'auto time literals')
+    for a, old, *_ in plrows.EDITS: allow(va_to_off(s, a), len(old), 'playlist row statements')
     for a, *_ in plorder.EDITS: allow(va_to_off(s, a), 4, 'playlist songs unsorted')
     for a, *_ in themeoff.EDITS: allow(va_to_off(s, a), 4, 'theme1 off')
     for a, *_ in savepower.EDITS: allow(va_to_off(s, a), 4, 'Auto-Shutdown durations')
@@ -364,6 +366,11 @@ def main():
             and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s)))
     print(f'event1 key table load hook {pod.KEYS_SITE:#x}: {s[o:o + 8].hex()} -> {m[o:o + 8].hex()}', 'ok' if good else 'WRONG')
     ok = ok and good
+    o = va_to_off(s, pod.PLID_SITE); mw = struct.unpack_from('<I', m, o)[0]
+    good = (struct.unpack_from('<II', s, o) == (0x2a310064, 0x1220ffe2) and mw >> 26 == 2 and m[o + 4:o + 8] == bytes(4) and s[o + 8:o + 20] == m[o + 8:o + 20]
+            and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s)))
+    print(f'createPlayListItem id hook {pod.PLID_SITE:#x}: {s[o:o + 8].hex()} -> {m[o:o + 8].hex()}', 'ok' if good else 'WRONG')
+    ok = ok and good
     for q, old_w, label in ((pod.TP_OFF_SITE, 0x0411beaa, 'disable_fb tp_power hook'), (pod.TP_ON_SITE, 0x0411bf9d, 'enable_fb tp_power hook'), (pod.TS_DISPATCH_SITE, 0x0320f809, 'tslib_run dispatch hook')):
         o = va_to_off(s, q); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
         good = sw == old_w and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
@@ -418,6 +425,10 @@ def main():
     for a, text in autotime.NEIGHBOURS:
         o = va_to_off(s, a); good = s[o:o + len(text)] == m[o:o + len(text)] == text
         print(f'auto time neighbour {a:#x}', 'ok' if good else 'WRONG')
+        ok = ok and good
+    for a, old, new, what in plrows.EDITS:   # docs/modules/playlists.md: the stock statement in stock, the new one in the build, in the same slot
+        o = va_to_off(s, a); good = s[o:o + len(old)] == old and m[o:o + len(new)] == new
+        print(f'playlist rows {a:#x} ({what}): {old!r} -> {new!r}', 'ok' if good else 'WRONG')
         ok = ok and good
     for a, old, new, what in plorder.EDITS:   # docs/modules/playlists.md: the stock word in stock, the new one in the build
         o = va_to_off(s, a); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]

@@ -479,6 +479,22 @@ int pins_rename_playlist(int id, const char *old, const char *name) {
     return 0;
 }
 
+int pins_move_playlist(int id, const char *name, int to) {
+    int at;
+    if (id < 0 || to < 0 || id == to || pn_load() < 0 || pn_pl_at(id, name) < 0) return 0;
+    if (pn_at('p', (unsigned)to) >= 0) { /* a pin of a playlist that is gone, whose id this one has now */
+        pn_unpin('p', (unsigned)to, (const char *)0, 0);
+        if (pn_load() < 0) return 0;
+    }
+    at = pn_pl_at(id, name);
+    if (at < 0 || pn_at('p', (unsigned)to) >= 0) return 0;
+    pn.ent[at].key = (unsigned)to;
+    if (pn_save() == 0) return 1;
+    pn.ent[at].key = (unsigned)id;
+    pod_toast(TR("Can't update pins"));
+    return 0;
+}
+
 /* A song's identity: FNV-1a of its path (case as written: the card's names are), then its CUE start (the tracks of a CUE image share the file: 0, a plain file, leaves the hash as it was), never 0. */
 static unsigned pn_song_id(const char *path, unsigned start) {
     unsigned h = m1_fnv(FNV_SEED, path);

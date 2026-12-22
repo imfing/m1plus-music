@@ -110,6 +110,7 @@ stock's own behaviour.
 | 51 | `memeory_startplayer` `0x4e390c` (`qsave_restore`) | [queue](queue.md#persisted-queue) | stock resume (boot via `home_page_init`); restores `/mnt/mmc/.m1plus/queue` + `queue-pos` when Memory Playback or Car Mode is on and kill switch is absent; boot work is bounded: up to `QSAVE_MAX` (4096) `access()` calls, songtable queries of `QSAVE_BATCH` (160) paths, up to `QSAVE_DIR_MAX` (32) `toolsLoadDirectory` scans, one stock `read_memory_from_file` |
 | 52 | `save_memoryplay_info` `0x4e3770` (`qsave_poweroff`) | [queue](queue.md#persisted-queue) | flushes the persisted queue snapshot/checkpoint before stock writes `/mnt/data/memoryfile` |
 | 53 | `device_reboot` `0x4e78c8` (`qsave_reboot`) | [queue](queue.md#persisted-queue) | saves via `save_memoryplay_info` (or `qsave_flush` when stopped) before stock's `stop_player` + reboot; `device_reboot` is also called from the factory-reset and update pages and `on_wm_idle_status`, so the save runs before each of those reboots, not only Restart; hooks 52 and 53 always continue into their stock trampolines |
+| 54 | `createPlayListItem`'s two tests against 100, `0x4ef430` (two words, asm stub `pod_plid_site`) | [playlists](playlists.md#create) | stock's lowest free id below 100; then the table's highest id + 1, up to `PL_MAX` playlists; -1 is stock's "full" (a tap, not boot) |
 
 Sites without a number:
 

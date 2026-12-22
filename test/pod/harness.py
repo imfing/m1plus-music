@@ -1486,7 +1486,7 @@ class Machine:
             n_ = re.fullmatch(r"select \* from songtable where filename in \((.*)\)", sql)
             g_ = re.fullmatch(r"select \* from songtable where (?:style like '((?:[^']|'')*)'|(ifnull\(style,''\)='')) group by (songer|album) COLLATE NOCASE", sql)   # a Pod genre row's artists or albums (patch/ipod.c ip_genre_count): the genre's songs (self.genre_songs), one row per group, ASCII case folded   # the library's rows with those file names (Clean Up Playlist's repair, patch/songops.c so_relink_chunk)
             u_ = sql == pod.UNTAGGED_SQL and a2 == 0x4e9698   # patch/covercache.c cc_drop_unknown_album: the library's (class_lists[0xf001], else the shown list) first track without an album tag
-            pk_ = sql == "select cd_num,min(id),max(id) from playlist where id>100 group by cd_num" and a2 not in (0x4e9698, 0x4e9a08) and a3 == 0   # the Playlists page's date-order keys (payload pl_keys): our own row callback, one row per playlist that has songs: (cd_num, lowest, highest song row id) from self.pl_rowids
+            pk_ = sql == "select cd_num,min(id),max(id) from playlist where id<>cd_num group by cd_num" and a2 not in (0x4e9698, 0x4e9a08) and a3 == 0   # the Playlists page's date-order keys (payload pl_keys): our own row callback, one row per playlist that has songs: (cd_num, lowest, highest song row id) from self.pl_rowids
             fav_ = sql == 'select * from myfav' and a2 not in (0x4e9698, 0x4e9a08) and a3 == 0   # the favourites set (payload favset.c fs_load): stock's getAllFav text with our own row callback, 18 columns a row from self.fav_rows (music only, as the Library filter: the Podcasts and Audiobooks rows are not sent)
             if fav_:
                 ret = -1 if self.__dict__.get('fav_fail') else 0
@@ -1558,7 +1558,7 @@ class Machine:
         elif name == 'toolsUpdateDbTable':   # (db, sql): one statement, 1 when it ran. `update playlist set fileurl='..' where id=N` rewrites the path of the playlist row with that id (self.playlist_songs)
             sql = self.read_cstr(a1); self.calls.append(('toolsUpdateDbTable', self.read_cstr(a0), sql))
             u_ = re.fullmatch(r"update playlist set fileurl='((?:[^']|'')*)' where id=(\d+)", sql)
-            n_ = re.fullmatch(r"update playlist set filename='((?:[^']|'')*)',name='((?:[^']|'')*)' where id=(\d+) and id<=100", sql)   # Rename Playlist: the header row's two name columns
+            n_ = re.fullmatch(r"update playlist set filename='((?:[^']|'')*)',name='((?:[^']|'')*)' where id=(\d+) and id=cd_num", sql)   # Rename Playlist: the header row's two name columns
             ret = 1 if (u_ or n_) and not self.__dict__.get('update_fails') else 0xffffffff
             if sql.startswith('SAVEPOINT so_reorder;update playlist set id=-') and sql.endswith(';RELEASE so_reorder;'):   # Edit mode's reorder (so_reorder_rows, one call): every statement runs, then the playlist's rows are in id order again (stock's query has no ORDER BY)
                 ret = 0xffffffff if self.__dict__.get('update_fails') else 1

@@ -938,7 +938,7 @@ def changed_functions(m, E, R):
 def num_(x): return int(x, 16) if isinstance(x, str) and x.startswith('0x') else x
 
 # ---- verify
-PIN_MODULES = ('pod', 'pod_pins', 'timezones', 'coex', 'savepower', 'themeoff', 'plorder', 'autotime', 'mod_lockscreen', 'mod_nowplaying', 'mod_lists', 'mod_overlays', 'mod_pulldown', 'mod_wallpaper', 'stb_raster', 'statusbar', 'pcregion', 'pod_pages', 'pod_ui', 'pod_plcover', 'pod_i18n')
+PIN_MODULES = ('pod', 'pod_pins', 'timezones', 'coex', 'savepower', 'themeoff', 'plorder', 'plrows', 'autotime', 'mod_lockscreen', 'mod_nowplaying', 'mod_lists', 'mod_overlays', 'mod_pulldown', 'mod_wallpaper', 'stb_raster', 'statusbar', 'pcregion', 'pod_pages', 'pod_ui', 'pod_plcover', 'pod_i18n')
 
 def pin_pairs(v, depth=0):
     """(address, word) of every pin-shaped value: a tuple (int, int, ...) in demo's range, or a sequence / dict of them; also a (first, what, (words...)) run."""

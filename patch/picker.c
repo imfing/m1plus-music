@@ -199,7 +199,7 @@ int picker_remove(int playlist, const char *name) {
         void *r = deque_at(songs, i);
         unsigned h[2];
         so_song_key(r, h);
-        if (I(r, REC_ID) > PL_MAX && pk_find_key(h) < pk.nkeys) ++m;
+        if (PL_SONG_ROW(r) && pk_find_key(h) < pk.nkeys) ++m;
     }
     ids = m ? calloc(m, sizeof *ids) : (int *)0;
     if (ids) {
@@ -208,7 +208,7 @@ int picker_remove(int playlist, const char *name) {
             void *r = deque_at(songs, i);
             unsigned h[2];
             so_song_key(r, h);
-            if (I(r, REC_ID) > PL_MAX && pk_find_key(h) < pk.nkeys) ids[j++] = I(r, REC_ID);
+            if (PL_SONG_ROW(r) && pk_find_key(h) < pk.nkeys) ids[j++] = I(r, REC_ID);
         }
     }
     picker_restore();

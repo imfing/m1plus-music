@@ -153,5 +153,5 @@ int rowmenu_open_src(rowmenu_t *rm, int row, void *rec, rowmenu_add_fn add, cons
 /* Closes the menu and drops the row copy. */
 void rowmenu_close(rowmenu_t *rm);
 
-/* The page's Remove from Playlist (a stock playlist's songs page, patch/songs.c): the sheet then has the row last (after Pin Song when that shows) for a playlist song record (REC_ID over PL_MAX). Call after rowmenu_bind; NULL takes it away. */
+/* The page's Remove from Playlist (a stock playlist's songs page, patch/songs.c): the sheet then has the row last (after Pin Song when that shows) for a playlist song record (PL_SONG_ROW). Call after rowmenu_bind; NULL takes it away. */
 void rowmenu_set_remove(rowmenu_t *rm, rowmenu_remove_fn fn);

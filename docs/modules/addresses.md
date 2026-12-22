@@ -177,7 +177,7 @@ copy function `0x5dddbc` duplicates every string at `+0x04..+0x2c`, so `deque_as
 | an artist / composer row | tap branch `0x537904` -> `album_page` | |
 | a composer's albums | `loadAlbumList(0xf005, row)` -> `0xff02` -> `getAlbumByComposer` `0x4ebb54` | tracks: `loadAlbumdetailList(0xff02, row)` `0x4ef238` -> `0xff14`, `getMusicByAlbumAndComposer` `0x4ed914` |
 | Add button of `allmusic_page` | `0x529cc8`: `dialog/batchadd_dialog`, then `playlist_page` | `batch_add_file` takes the generic path for rows of type 8 |
-| the playlist table | `playlist` in `/mnt/data/database.db`, `songtable` columns | header: `id <= 100`, type 4, `cd_num` = its id; song: `id > 100`, `cd_num` = header id |
+| the playlist table | `playlist` in `/mnt/data/database.db`, `songtable` columns | header: `cd_num` = its own id, type 4 (stock asks for `id <= 100`, `tools/plrows.py`); song: `cd_num` = the header's id, `id > 100` |
 | stock import | `importPlayList` `0x4efa5c`, reads only `/mnt/mmc/_explaylist_data` | `toolsGetDirectoryM3u8` `0x5ed5e0` |
 | libjpeg | decoder `0x5dfcc4`, encoder `0x5e1008`, `error_exit` `0x5de7d0` | `JPEG_PINS`; `toolsGetExternCover` refuses JPEG above 1,048,576 pixels |
 | cover extraction | `taglib_album_picture` `(track, dst, 0x100000, 0x604200)`: 2 JPEG, 1 PNG, 0 none | `COVER_PINS`; loaders `0x5e12a8` (JPEG), `0x5e0c5c` (PNG), resize `0x5e15d8`, quality 90 |

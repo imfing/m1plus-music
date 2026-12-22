@@ -253,6 +253,7 @@ def rows_tests(expect):
     for a, old, *_ in pod.autotime.EDITS: allowed |= {pod.fileoff(built, a) + k for k in range(0, len(old), 4)}   # the clock sync's string literals (tools/autotime.py)
     allowed |= {pod.fileoff(built, a) for a, *_ in pod.coex.EDITS}                                      # Wi-Fi and Bluetooth together: four beqz -> b (tools/coex.py)
     allowed |= {pod.fileoff(built, a) for a, *_ in pod.savepower.EDITS}                                  # Auto-Shutdown's longer durations: setsavepower_time and the config_init clamp (tools/savepower.py)
+    allowed |= {pod.fileoff(built, pod.PLID_SITE) + k for k in (0, 4)} | {pod.fileoff(built, a) + k for a, old, *_ in pod.plrows.EDITS for k in range(0, len(old), 4)}   # createPlayListItem's id (hook 54), the two playlist statements (tools/plrows.py)
     allowed |= {pod.fileoff(built, a) for a, *_ in pod.plorder.EDITS}                                   # a playlist's songs unsorted: the two call sites' GOT loads (tools/plorder.py)
     allowed |= {pod.fileoff(built, a) for a, *_ in pod.themeoff.EDITS}                                   # stock theme1 off: the clamp, the System page's row table and count (tools/themeoff.py)
     allowed.update(pod.fileoff(built, a) for a in pod.SYNCLINK_SITES)                                    # the jalr widget_set_visible(img_synclink, 1) in both face ticks (patch/lineout.c lo_link_show)

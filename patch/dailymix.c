@@ -2469,7 +2469,7 @@ static void dp_save(void) {
             memcpy(rec, dp.rows[i].raw, REC_SIZE);
             if (checkPlayListExist(rec, r)) continue;
             mx = getPlayListMaxId();
-            I(rec, REC_ID) = (mx < 100 ? 100 : mx) + 1;
+            I(rec, REC_ID) = (mx < PL_STOCK_IDS ? PL_STOCK_IDS : mx) + 1;
             I(rec, REC_DISC) = r;
             added += addPlayList(rec) == 1;
         }

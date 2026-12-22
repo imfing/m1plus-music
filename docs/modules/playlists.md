@@ -2,8 +2,8 @@
 
 **Sources:** `patch/playlists.c`, `patch/plmeta.c` (the playlists' times), `patch/grid.c` (`grid_mosaic`, `grid_list_paint`),
 `tools/pod_ui.py` (`build_playlists_page`), `tools/pod_pages.py` (`PLAYLISTS`, `ACT_PLAYLISTS`),
-`PLAYLIST_PINS` in `tools/pod_pins.py`, `tools/plorder.py` (the song order).
-The menu opens `ui/m1plus_playlists.bin` through `ACT_PLAYLISTS`. No hook. A failed open falls back
+`PLAYLIST_PINS`, `PLID_PINS` in `tools/pod_pins.py`, `tools/plorder.py` (the song order), `tools/plrows.py` (which rows are playlists).
+The menu opens `ui/m1plus_playlists.bin` through `ACT_PLAYLISTS`, no hook. A failed open falls back
 through `pod_home_open(14)` to stock `playlist_page`. The same page is the Add to Playlist picker
 ([picker](picker.md)): list mode, a New Playlist row and a Favorites row pinned first, then the
 playlists in the saved order; no list-plus button, "..." or Now Playing; a tap adds the selection.
@@ -70,10 +70,10 @@ Newest First / Oldest First for the dates (`vs_dated`, rows 1..3).
     set by `pl_sort`, shown by the card's tap only; opening the page shows nothing) and the order is Title A-Z.
   - **Date Added, Updated**: ranked by a key of stock's `playlist` table (`pl_keys`), below every stamped
     playlist. Key = the lowest (Date Added) or highest (Updated) row id of its songs; an empty playlist
-    has its own header id (0..100), below every song id. Keys compare by value, equal ones by Title A-Z;
+    has its own header id (below every song id for the first 100 playlists, else its place in the table when it was made). Keys compare by value, equal ones by Title A-Z;
     Oldest First is the exact reverse (keys first, smallest first, then the stamped ones oldest first).
     Nothing is written. One statement for all playlists (not run when every playlist has a time),
-    `select cd_num,min(id),max(id) from playlist where id>100 group by cd_num`, through the hooked
+    `select cd_num,min(id),max(id) from playlist where id<>cd_num group by cd_num`, through the hooked
     `toolsQueryDbTable` with the payload's own row callback (`pl_key_row`, text columns; `sqlite3_exec`'s
     argument is NULL and the tools deque is cleared and left empty); `pq_filter` passes it untouched (not a
     songtable select). A failed statement or no memory: no keys, and the order is Last Played's rule (a
@@ -95,7 +95,7 @@ Files as present or missing). No SQLite writes.
 
 - Format: the line `M1PLMETA 1`, then one line per playlist, `<id> <added> <updated> <played> <name>`
   (decimal seconds, 0 = none; the name is the rest of the line, 1 to 63 bytes, no control byte). At
-  most 128 lines.
+  most 640 lines.
 - **Keyed by id and name**, as the Home pins are (`pn_pl_at`): an entry whose name differs from the
   playlist with that id is stale (the id was reused) and is ignored; the next stamp for that id
   replaces it.
@@ -151,13 +151,20 @@ no longer has are forgotten (`pl_forget_deleted`); `msg_delplaylistsuccess`; the
 
 ## The stock database calls
 
-- Playlists are rows of the `playlist` table of `/mnt/data/database.db`. A row with `id <= 100` is a
-  playlist (`getAllPlayList`: name in `REC_TITLE`, id in `REC_ID` and `REC_DISC`, type 4). Its name
+- Playlists are rows of the `playlist` table of `/mnt/data/database.db`. A row whose `cd_num` is its own
+  `id` is a playlist (`getAllPlayList`: name in `REC_TITLE`, id in `REC_ID` and `REC_DISC`, type 4). Its name
   is in two columns: `createPlayListItem` copies it into the record's `+8` and `+0x10`, which
-  `toolsInsertDbTable` writes as `filename` and `name` (`REC_NAME`, `REC_TITLE` when read back). A row
-  with `id > 100` is a song linked by `cd_num` = the playlist id (`getMusicByPlayList`, no ORDER BY:
+  `toolsInsertDbTable` writes as `filename` and `name` (`REC_NAME`, `REC_TITLE` when read back). Any
+  other row is a song linked by `cd_num` = the playlist id (`getMusicByPlayList`, no ORDER BY:
   insertion order, ascending row id). Rows have the 18 columns of a library song, `REC_ALBUM` and `REC_ARTIST` as when
   added.
+- **Which rows are playlists.** Stock asks by number (`id <= 100` a playlist, `id > 100` a song), so it
+  holds 100. `createPlayListItem` stores the id in `cd_num` too, and a song's `cd_num` is another row's
+  id, so `tools/plrows.py` overwrites the two statement literals in their slots: `id=cd_num`
+  (`0x750564`) and `cd_num=%d and id<>cd_num` (`0x750b40`). Rows stock made read the same and nothing
+  is renumbered, so song rows and playlists past the first 100 share one id sequence. In a record,
+  `PL_SONG_ROW` tells a song's row. Stock firmware, or a build from before this, shows only the playlists with an id
+  up to 100; the others stay in the table.
 - That album/artist pair gives the Cover Flow key only when the track's artist is the one SQLite
   picked for the album (`getAllAlbum` groups by album), so a compilation track can miss. The page
   then takes the key of the library album of that name (`cc_nocase` over `cc_albums()`).
@@ -182,6 +189,10 @@ Stock runs `dialog/kbaddplaylist_dialog`, then `createPlayListItem(*pdeq_playlis
 instead (`pl_create`, [keyboard](keyboard.md); title `playlist_create`, hint `msg_newplaylists`,
 action key **Done**).
 
+- **The id** (payload hook 54, `pl_new_id`; `PLID_PINS`). Stock takes the lowest free id and refuses at 100.
+  Below 100 (`PL_STOCK_IDS`) that is still the answer; when those are taken the id is
+  `getPlayListMaxId()` + 1, as song rows are numbered. Full (-1) is `PL_MAX` (500) playlists, or a
+  highest id that cannot be right. It holds for every caller: New Playlist, Import, Daily Mix's Add.
 - The keyboard is not modal. Done with a non-empty trimmed name closes it, then `pl_named(name)`
   reads the stock list first (`createPlayListItem` needs it for the free id and the duplicate
   check), creates, shows the two messages, and calls `pl_load` if the page is up. Back creates
@@ -200,24 +211,25 @@ page stores 0 there first.
 
 Import runs the stock handler's sequence (@0x53fadc) in the page (`pl_import`), because the stamps
 need to know that Yes was answered: `pl_ask(msg_importplaylist)`, then `importPlayList` (pinned
-prologue), then `msg_nottf` (-2), `msg_notplaylist` (-6) or `msg_importsuccess`. `importPlayList`
+prologue), then `msg_nottf` (-2), `msg_notplaylist` (-6) or `msg_importsuccess`; an Import that stopped before
+the last file says "Imported N of M playlists", with the limit when the list is full. `importPlayList`
 takes each regular `.m3u8` / `.m3u` file of that folder, in readdir order, as the playlist named after
 the file without its last extension. `createPlayListItem` cuts that name to 63 bytes (an empty one
 becomes `Playlist<id>`) and uses the lowest free id. Before that, `checkPlayListByName` deletes the
 playlist whose name is the whole uncut one, with its songs. So a name over 63 bytes is never a
 replacement: each Import makes another playlist. Import stops at the first file it cannot make a
-playlist of (100 playlists) and returns 1 all the same.
+playlist of (`PL_MAX` playlists) and returns 1 all the same.
 
 `pl_stamp_imported` compares the (id, name) pairs before and after: a pair that is new was made by
 Import. It then walks the folder in the same order, and each file takes the row it produced:
 - A cut or empty name takes one made row (new: Date Added).
 - An uncut name whose old playlist is gone takes one made row of that name. That row is the
-  replacement: the times move to its id, and it is Updated.
+  replacement: the times, the stored cover (`plc_move`) and the Home pin (`pins_move_playlist`) move to its id, and it is Updated.
 - An uncut name whose old playlist is still there marks it as made again under its own id: Updated.
 - Otherwise the file takes a made row (new).
 
 The first file with no playlist of its name (for a cut or empty name: no made row left to take) is
-where stock stopped, and the files from there on stamp nothing.
+where stock stopped, and the files from there on stamp nothing. It counts them for the message.
 
 ### Delete
 
@@ -237,7 +249,7 @@ so it does not depend on `g_class_type`. The selection vector is the Songs page'
   `vs_scrim` and `vs_card` with ten row buttons `vs_item0..9`. Hide = `visible=false` +
   `sensitive=false`.
 - **Data.** `pl_load` (at open and on `EVT_WINDOW_TO_FG`) runs `loadLocalClassList(0xf00b)`, copies
-  the rows and sizes the content. At most `PL_MAX` 100 playlists.
+  the rows and sizes the content. At most `PL_MAX` (500) playlists.
   - Scans and tiles are **kept** when nothing changed: same rows (`pl_same_list`) and same
     `pl_dbsig` (mtime, nanoseconds and size of `database.db` and its `-wal` / `-journal`, taken at
     each load). Every playlist's songs live in that one file, so any edit changes the signature.
@@ -318,8 +330,8 @@ is three rows in `vs_glass3`: **Edit** (the Select row, [songs](songs.md) "A pla
 5. Repaired rows with nothing removed: "N song(s) updated".
 
 **Stock calls** (pinned in `PLAYLIST_PINS`). A playlist song's `REC_ID` is its own row id; the
-columns are `songtable`'s and only `fileurl` holds the path. `so_row_id` writes no row whose id is
-100 or less (the playlists themselves). `toolsUpdateDbTable` runs `sqlite3_exec` (1 ran, -1 not).
+columns are `songtable`'s and only `fileurl` holds the path. `so_row_id` gives no id for a
+playlist's own row (`PL_SONG_ROW`). `toolsUpdateDbTable` runs `sqlite3_exec` (1 ran, -1 not).
 `toolsDeleteItemById` formats `delete from %s where id=%d`. Neither takes a lock; both run on the UI
 thread from a tap, as stock's do.
 
@@ -351,7 +363,7 @@ clean-up does. No file is ever deleted and no other playlist's copy of the song 
 ## Reorder (`patch/songs.c` `sg_reorder`, `patch/songops.c` `so_reorder_rows`)
 
 Dragging a row by its handle in Edit mode ([songs](songs.md) "Reorder"). Stock reads a playlist's
-songs with `select * from playlist where id > 100 and cd_num=%d` and no ORDER BY, so they come back in
+songs with `select * from playlist where cd_num=%d and id<>cd_num` and no ORDER BY, so they come back in
 `id` order (`id` is `INTEGER PRIMARY KEY`, the rowid): the order is the ids'. Only the rows between the
 drag's two indexes change. Their ids (`REC_ID`, taken from the list, strictly ascending and over 100)
 stay in the table; the moved row takes the id of the slot it lands in and the rows between shift by one.
@@ -389,7 +401,7 @@ field). The keyboard is not modal; `sg_renamed` runs on Done for the playlist it
   stock list `loadLocalClassList(0xf00b)` reads) shows stock's `msg_playlistexist`. That read
   writes "Playlists" into `nagvation_title`; `sg_pl_taken` puts the title back.
 - Else one statement through `toolsUpdateDbTable`:
-  `update playlist set filename='..',name='..' where id=N and id<=100`, quotes doubled. A statement
+  `update playlist set filename='..',name='..' where id=N and id=cd_num`, quotes doubled. A statement
   that did not run toasts "Can't rename playlist" and changes nothing.
 - Then `sg.name`, the header name (one or two lines, `sg_name_place`; the list is read again for
   the new row offset), the small title, stock's `nagvation_title` when it held the old name, and a

@@ -323,6 +323,9 @@ int kp_key_map(
     int key,
     int value); /* the pod_keys_site stub: an event1 key code after stock's table and the event's value; previous and next swapped while kp_swap, chosen at key down */
 
+/* payload hook 54 (patch/playlists.c, tools/pod_pins.py PLID_SITE, the pod_plid_site stub): the id of the playlist createPlayListItem makes; -1: full */
+int pl_new_id(int low, int count);
+
 /* patch/sleeptimer.c: the Sleep Timer page, stock's byte sleepflag and word sleep_time */
 int st_choice(void); /* the row to check: 0 Off, 1 .. 6 a time, -1 none of them */
 int st_set(int v);

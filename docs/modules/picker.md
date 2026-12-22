@@ -9,7 +9,7 @@ the stock `playlist_page` in picker mode is only the fallback.
 ## Choice: a page, not a sheet
 
 Our Playlists page in list mode, titled "Add to Playlist". A glass sheet (the Playlists "..." card, the Songs Sort card) is for a handful of fixed rows; the picker
-lists up to 100 playlists with mosaics and counts, so it needs the scrolling list, the mosaic loader and the row painter the Playlists page already has. One
+lists up to 500 playlists with mosaics and counts, so it needs the scrolling list, the mosaic loader and the row painter the Playlists page already has. One
 code path, the same rows the user knows, nothing new to keep in step. The design is the page's: neutral greys, 64 px rows (52 px mosaic, name, count), the
 pressed row `#333334`.
 
@@ -51,7 +51,7 @@ Tapping an unscanned row scans it synchronously first; if it already holds some 
 Tapping `✓` (`pl_on_done`) commits every row with `want != 0`, shows one summary toast, and closes the picker's window:
 
 - **Add (`want > 0`):** `picker_add(id, name)` runs stock's `batch_add_file` on the copy and marks (`CLASS_PLAYLISTS` with playlist id, or `CLASS_FAV` with id 0 for Favourites; duplicates skipped by stock) and stamps a playlist as updated (`plm_updated`). The prologue of `batch_add_file` and the handler's class, call and 5th-argument words are pinned (`PICKER_PINS`).
-- **Remove (`want < 0`):** `picker_remove(id, name)` calls `deleteMusicFromFav` per marked row for Favourites; for a playlist, it loads that playlist's songs, matches rows by `so_song_key` (`REC_ID > PL_MAX`), and removes only those row ids through `so_remove_ids` (never stock's `deleteMusicFromPlaylist`, which deletes from every playlist), stamping the playlist as updated.
+- **Remove (`want < 0`):** `picker_remove(id, name)` calls `deleteMusicFromFav` per marked row for Favourites; for a playlist, it loads that playlist's songs, matches rows by `so_song_key` (`PL_SONG_ROW`), and removes only those row ids through `so_remove_ids` (never stock's `deleteMusicFromPlaylist`, which deletes from every playlist), stamping the playlist as updated.
 - **Toast & failures:** when every edit succeeds, a single add keeps the stock message (`msg_addplaylistsuccess` / `msg_addfavsuccess`, or `"Added N of M songs"` when partial), a single remove toasts `"Removed from Playlist"` / `"Removed from Favorites"`, multiple changes toast `"Playlists updated"`, and the window closes. If any operation fails, succeeded rows clear their pending state while failed edits stay pending, the picker stays open for retry, and a failure toast (`"Can't remove from playlist"` or `msg_addfailed`) is shown.
 
 **The copies.** The Playlists page reads every playlist to show its count and mosaic (`loadLocalClassList(0xff13)`), and each read replaces `*pdeq_showlist`, the list

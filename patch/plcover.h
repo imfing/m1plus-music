@@ -18,7 +18,7 @@ void plc_art(unsigned *px, int side, int style, const unsigned *tones, int nt, u
 #define PLC_FILE "/mnt/mmc/.m1plus/playlist-covers"
 #define PLC_FLAG_NAME 1u /* flags bit 0: the name is drawn on the cover (grid_plc_name draws it) */
 #define PLC_NAME_MAX 64 /* bytes of a name kept, the NUL included */
-#define PLC_FILE_MAX 12288
+#define PLC_FILE_MAX 57344 /* PL_MAX lines of at most 111 bytes */
 
 typedef struct {
     int style; /* PLC_STYLE_SOLID..BAND */
@@ -38,6 +38,8 @@ int plc_set(int id, const char *name, int style, unsigned flags, const unsigned 
 unsigned plc_seed(int id, const char *name);
 /* The playlist was renamed: its entry follows. 1 when there was one and the file was written. */
 int plc_rename(int id, const char *old, const char *name);
+/* Import made the playlist again under the id `to`: its entry follows. 1 when there was one and the file was written. */
+int plc_move(int id, const char *name, int to);
 /* The playlist was deleted: its entry goes. 1 when there was one and the file was written. */
 int plc_forget(int id, const char *name);
 

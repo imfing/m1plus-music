@@ -31,7 +31,7 @@ The player imports `.m3u8` and `.m3u` files from one folder, `_explaylist_data` 
 2. Insert the card, open **Playlists**, tap the **list-plus** button, choose **Import** and confirm.
 3. Each file becomes a playlist named after the file (without `.m3u8` / `.m3u`). A file named like an existing playlist replaces that playlist.
 
-**Export** writes your playlists into `_explaylist_data`, to back them up or edit them on a computer. Exporting one first is also the easiest way to see the format the player expects: open the file in a text editor and use it as a template. The player holds up to 100 playlists; an import stops at the first file it cannot add.
+**Export** writes your playlists into `_explaylist_data`, to back them up or edit them on a computer. Exporting one first is also the easiest way to see the format the player expects: open the file in a text editor and use it as a template. The player holds up to 500 playlists. An import that reaches the limit stops there and says how many of the files it added.
 
 ## Edit a playlist
 

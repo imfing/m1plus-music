@@ -701,8 +701,11 @@ static unsigned *pl_when
 static unsigned *pl_fb __attribute__((
     section(".scratch"))); /* its key from the stock table when it has no time (Date Added, Updated); NULL: none read */
 static unsigned *pl_kmin __attribute__((section(
-    ".scratch"))); /* pl_keys' answer by playlist id: the lowest and the highest row id of its songs, 0 = none (an empty playlist) */
+    ".scratch"))); /* pl_keys' answer by stock row: the lowest and the highest row id of the playlist's songs, 0 = none (an empty playlist) */
 static unsigned *pl_kmax __attribute__((section(".scratch")));
+static unsigned pl_kn __attribute__((section(".scratch"))); /* how many stock rows they are for */
+static unsigned pl_kat __attribute__((
+    section(".scratch"))); /* the stock row after the last answer's: both come in id order, so the next one is there */
 static unsigned char pl_unplayed
     __attribute__((section(".scratch"))); /* the last pl_sort was Last Played and no playlist had been played */
 
@@ -727,7 +730,7 @@ static int pl_cmp(unsigned a, unsigned b) {
 
 static const char *pl_ntext(const void *ctx, unsigned i) { return cc_str(deque_at((void *)ctx, i), REC_TITLE); }
 
-/* One row of pl_keys' query: cd_num, min(id), max(id) as text. A row of another shape, or an id out of range, is skipped. */
+/* One row of pl_keys' query: cd_num, min(id), max(id) as text. A row of another shape, or of a playlist the list does not have, is skipped. */
 static unsigned pl_num(const char *s) {
     unsigned v = 0;
     if (!s || !*s) return ~0u;
@@ -738,23 +741,30 @@ static unsigned pl_num(const char *s) {
     return v;
 }
 static int pl_key_row(void *arg, int n, char **v, char **names) {
-    unsigned id, lo, hi;
+    unsigned id, lo, hi, i;
     (void)arg, (void)names;
     if (n != 3 || !pl_kmin || !pl_kmax) return 0;
     id = pl_num(v[0]), lo = pl_num(v[1]), hi = pl_num(v[2]);
-    if (id <= PL_MAX && lo != ~0u && hi != ~0u) pl_kmin[id] = lo, pl_kmax[id] = hi;
+    if (id == ~0u || lo == ~0u || hi == ~0u) return 0;
+    for (i = 0; i < pl_kn; ++i) {
+        unsigned at = (pl_kat + i) % pl_kn;
+        if ((unsigned)I(deque_at(pl.pls, at), REC_DISC) != id) continue;
+        pl_kmin[at] = lo, pl_kmax[at] = hi, pl_kat = at + 1;
+        break;
+    }
     return 0;
 }
 
 /* The lowest and the highest row id of every playlist's songs, in ONE read-only statement through the hooked toolsQueryDbTable (our row callback, no argument; it clears *tools_pdeq_directory and
  * touches no list; the Library filter passes a statement that does not read songtable). Rows of a playlist are numbered upward through the table (a new song takes the highest id + 1), so these order
  * the playlists that have no time: Date Added by the lowest, Updated by the highest, an empty one by its own id. 0 when the query failed or there is no memory (the keys stay unread). */
-static int pl_keys(void) {
+static int pl_keys(unsigned n) {
     free(pl_kmin);
-    pl_kmin = calloc(2 * (PL_MAX + 1), sizeof *pl_kmin);
-    pl_kmax = pl_kmin ? pl_kmin + PL_MAX + 1 : (unsigned *)0;
+    pl_kmin = calloc(2 * n, sizeof *pl_kmin);
+    pl_kmax = pl_kmin ? pl_kmin + n : (unsigned *)0;
+    pl_kn = n, pl_kat = 0;
     if (!pl_kmin) return 0;
-    if (toolsQueryDbTable(STOCK_DB_PATH, "select cd_num,min(id),max(id) from playlist where id>100 group by cd_num",
+    if (toolsQueryDbTable(STOCK_DB_PATH, "select cd_num,min(id),max(id) from playlist where id<>cd_num group by cd_num",
                           (void *)pl_key_row, 0) >= 0)
         return 1;
     free(pl_kmin);
@@ -791,11 +801,11 @@ static void pl_sort(void) {
                     plm_get(I(deque_at(pl.pls, i), REC_DISC), cc_str(deque_at(pl.pls, i), REC_TITLE), sort),
                        miss |= !pl_when[i];
             pl_unplayed = sort == PLM_PLAYED && !any;
-            if (sort != PLM_PLAYED && miss && pl_keys())
+            if (sort != PLM_PLAYED && miss && pl_keys(n))
                 pl_fb /* (every playlist stamped: no query) */ = calloc(n, sizeof *pl_fb);
             for (i = 0; pl_fb && i < n; ++i) {
                 unsigned id = (unsigned)I(deque_at(pl.pls, i), REC_DISC);
-                pl_fb[i] = id <= PL_MAX ? (pl_kmax[id] ? (sort == PLM_ADDED ? pl_kmin[id] : pl_kmax[id]) : id) : 0;
+                pl_fb[i] = !pl_kmax[i] ? id : sort == PLM_ADDED ? pl_kmin[i] : pl_kmax[i];
             }
         }
         for (i = 0; i < n; ++i) pl.ord[i] = i;
@@ -1323,6 +1333,17 @@ static void pl_toast(const char *text) {
     navigator_to_with_context("dialog/msginfo_dialog", &info);
 }
 
+/* The id of a new playlist (payload hook 54, the pod_plid_site stub in createPlayListItem @0x4ef430): stock takes `low`, the lowest free id, and is full at 100 playlists. Here an id
+ * below PL_STOCK_IDS is stock's answer; when those are all taken it is the highest id of the table + 1 (songs are numbered the same way from PL_STOCK_IDS + 1, so none has it). A playlist
+ * is told from a song by cd_num = id, not by the number (tools/plrows.py). -1, stock's "full": PL_MAX playlists, or a highest id that cannot be right (the statement failed). */
+int pl_new_id(int low, int count) {
+    int mx;
+    if (count >= PL_MAX) return -1;
+    if (low < PL_STOCK_IDS) return low;
+    mx = getPlayListMaxId();
+    return mx >= PL_STOCK_IDS - 1 && mx < 0x7fffffff ? mx + 1 : -1;
+}
+
 /* Done on our keyboard (patch/keyboard.c; not modal: it calls this after the keyboard page was told to close, the name trimmed, 1 to 63 bytes): the
  * stock create handler's tail (@0x5404e4): the stock list is read first, createPlayListItem adds the playlist to the database (-1 full, -2 exists),
  * the stock message box for those two, and this page, which is in front again (or about to be: the other order only reads twice), reads its list again. */
@@ -1345,8 +1366,8 @@ static void pl_named(const char *name) {
 
 /* What stock Import reads (importPlayList @0x4efa5c through toolsGetDirectoryM3u8 @0x5ed5e0): the regular files (d_type 8) of this folder ending .m3u8 or .m3u, any case, in readdir
  * order. Each is made a playlist by createPlayListItem @0x4ef370, named after the file without its last extension cut to PL_IMPORT_NAME bytes (snprintf into 0x40; an empty one is
- * "Playlist<its id>"), at the lowest free id. Before that checkPlayListByName @0x4ef9ac deletes, with its songs, the playlist whose name is the whole uncut one: so a file whose name
- * is longer is never a replacement, each Import makes another playlist of the cut name. createPlayListItem returns -1 only at 100 playlists: Import stops there, returning 1. */
+ * "Playlist<its id>"), at the id pl_new_id gives. Before that checkPlayListByName @0x4ef9ac deletes, with its songs, the playlist whose name is the whole uncut one: so a file whose name
+ * is longer is never a replacement, each Import makes another playlist of the cut name. createPlayListItem returns -1 only at PL_MAX playlists (pl_new_id): Import stops there, returning 1. */
 #define PL_IMPORT_DIR "/mnt/mmc/_explaylist_data"
 #define PL_DT_REG 8
 #define PL_IMPORT_NAME 63
@@ -1368,7 +1389,7 @@ static int pl_has_pair(void *list, unsigned n, int id, const char *name) {
 /* Takes for a file the first playlist Import made that is not taken yet and has the name stock gave it: fn up to end, or for an empty one (fn == end) "Playlist<its id>". */
 static int pl_take_made(void *list, unsigned m, const unsigned char *made, unsigned char *used, const char *fn,
                         const char *end) {
-    char gen[16];
+    char gen[20]; /* ("Playlist2147483647") */
     unsigned i;
     for (i = 0; i < m; ++i) {
         const char *nm = cc_str(deque_at(list, i), REC_TITLE);
@@ -1381,18 +1402,22 @@ static int pl_take_made(void *list, unsigned m, const unsigned char *made, unsig
 
 /* After importPlayList ran: the stock list read again against this page's copy, read before (nothing else changes the list in between). A playlist (id, name) the copy did not have is
  * one Import made: new (its Date Added), or the replacement of the copy's playlist of that name that is gone (its times move to the new id). One the copy had is as it was, unless
- * its file was imported and stock made it again under the same id (Updated). One write. */
-static void pl_stamp_imported(void) {
+ * its file was imported and stock made it again under the same id (Updated). One write.
+ * *files is how many files the folder has for Import and *done how many of them stock took before it stopped. 1 when the list is full now.
+ * A replaced playlist's cover and Home pin go to its new id too. Not inlined: its arrays (PL_MAX) are 10 KB of stack. */
+static __attribute__((noinline)) int pl_stamp_imported(int *done, int *files) {
     void *list, *d;
     char *ent;
     int id[PL_MAX], was[PL_MAX], from[PL_MAX];
     const char *name[PL_MAX];
     unsigned char made[PL_MAX], used[PL_MAX], hit[PL_MAX], took[PL_MAX];
     unsigned i, j, n = 0, m, old = pl.pls ? deque_size(pl.pls) : 0;
-    int k;
-    if (loadLocalClassList(CLASS_PLAYLISTS) <= 0) return;
+    int k, stop = 0, full;
+    *done = *files = 0;
+    if (loadLocalClassList(CLASS_PLAYLISTS) < 0) return 0;
     list = *(void **)PDEQ_PLAYLIST;
     m = list ? deque_size(list) : 0;
+    full = m >= PL_MAX;
     if (m > PL_MAX) m = PL_MAX;
     if (old > PL_MAX) old = PL_MAX;
     memset(used, 0, sizeof used), memset(hit, 0, sizeof hit), memset(took, 0, sizeof took);
@@ -1400,21 +1425,26 @@ static void pl_stamp_imported(void) {
     for (i = 0; i < m; ++i)
         made[i] = !pl_has_pair(pl.pls, old, I(deque_at(list, i), REC_DISC), cc_str(deque_at(list, i), REC_TITLE));
     /* The folder once, in stock's order, each file taking what stock did with it, to find where stock stopped and which playlists it made again under their own id. Every file stock
-     * reached has its playlist now (made empty when its songs are not found); the first that has none is where it stopped (100 playlists): it and the files after it were not
+     * reached has its playlist now (made empty when its songs are not found); the first that has none is where it stopped (PL_MAX playlists): it and the files after it were not
      * imported. A cut or empty name is never a replacement: its file takes one playlist Import made. A whole name takes the copy's playlist of that name that is gone (deleted, made
      * again under another id: one playlist Import made), else one still there (made again under its own id: Updated), else one playlist Import made. */
-    if (m && (d = opendir(PL_IMPORT_DIR)) != (void *)0) {
+    if ((d = opendir(PL_IMPORT_DIR)) != (void *)0) {
         while ((ent = readdir(d)) != (char *)0) {
             const char *fn = ent + 11, *dot = strrchr(fn, '.'); /* (struct dirent: d_type at 10, d_name at 11) */
             if ((unsigned char)ent[10] != PL_DT_REG || !dot || (strcasecmp(dot, ".m3u8") && strcasecmp(dot, ".m3u")))
                 continue;
+            ++*files;
+            if (stop) continue; /* (only counted) */
             if (dot == fn || dot - fn > PL_IMPORT_NAME) {
-                if (pl_take_made(list, m, made, used, fn, dot == fn ? fn : fn + PL_IMPORT_NAME) < 0) break;
+                stop = pl_take_made(list, m, made, used, fn, dot == fn ? fn : fn + PL_IMPORT_NAME) < 0;
+                *done += !stop;
                 continue;
             }
             for (i = 0; i < m && !pl_same_span(cc_str(deque_at(list, i), REC_TITLE), fn, dot); ++i) {
             }
-            if (i == m) break;
+            stop = i == m;
+            *done += !stop;
+            if (stop) continue;
             for (j = 0; j < old; ++j) {
                 void *o = deque_at(pl.pls, j);
                 if (!took[j] && pl_same_span(cc_str(o, REC_TITLE), fn, dot) &&
@@ -1456,6 +1486,12 @@ static void pl_stamp_imported(void) {
         id[n] = I(r, REC_DISC), name[n] = nm, was[n++] = w;
     }
     plm_imported(n, id, name, was);
+    for (i = 0; i < n; ++i) /* (in id order: an id that one of them gives up is free before the next one takes it) */
+        if (was[i] >= 0 && was[i] != id[i]) {
+            plc_move(was[i], name[i], id[i]);
+            pins_move_playlist(was[i], name[i], id[i]);
+        }
+    return full;
 }
 
 /* Commits all pending adds and removes in the picker. Succeeded rows clear their pending state; if any operation fails, the failed edits stay pending and the picker stays open for retry. */
@@ -1555,12 +1591,21 @@ static int pl_ask(const char *text) {
 }
 
 /* Import: the stock row's handler (@0x53fadc) run here, so the page knows the answer: the stock confirm (msg_importplaylist; Yes 0xa), importPlayList, then its message box (-2
- * msg_nottf, -6 msg_notplaylist, else msg_importsuccess). No, or nothing imported, stamps nothing. */
+ * msg_nottf, -6 msg_notplaylist, else msg_importsuccess, or how many of the files it took when it stopped before the last). No, or nothing imported, stamps nothing. */
 static void pl_import(void) {
-    int r;
+    int r, done = 0, files = 0, full = 0;
+    char msg[160];
     if (!pl_ask(TR("msg_importplaylist"))) return;
     r = importPlayList();
-    if (r != -2 && r != -6) pl_stamp_imported();
+    if (r != -2 && r != -6) full = pl_stamp_imported(&done, &files);
+    if (done < files) {
+        if (full)
+            snprintf(msg, sizeof msg, TR("Imported %d of %d playlists (limit %d)"), done, files, PL_MAX);
+        else
+            snprintf(msg, sizeof msg, TR("Imported %d of %d playlists"), done, files);
+        pl_toast(msg);
+        return;
+    }
     pl_toast(TR(r == -2 ? "msg_nottf" : r == -6 ? "msg_notplaylist" : "msg_importsuccess"));
 }
 

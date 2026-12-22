@@ -27,6 +27,8 @@ int pins_unpin_playlist(int id, const char *name);
 /* Rename Playlist (patch/songs.c): the pin of playlist `id` called `old` takes `name`, in its place, with its cover keys; the Home tile reads it when Home is in front again. 1 when it was renamed; 0 when
  * there is no such pin, or the file cannot be read (nothing said) or written ("Can't update pins", the pin keeps the old name). */
 int pins_rename_playlist(int id, const char *old, const char *name);
+/* Import made the playlist `id` called `name` again under the id `to`: its pin follows, in its place, with its cover keys. The answers are pins_rename_playlist's. */
+int pins_move_playlist(int id, const char *name, int to);
 /* Plays the stock playlist `id` called `name` as the Playlists long press sheet's Play (shuffle 0: in order) or Shuffle (1), Now Playing opens: the Home pin's play without the pin. 0 when it was started,
  * -1 when nothing plays (not in the list, empty, or no list). */
 int pins_play_playlist(int id, const char *name, int shuffle);

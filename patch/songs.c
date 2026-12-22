@@ -1704,7 +1704,7 @@ static void sg_add_one(int row) {
 static void sg_remove_one(void *rec) {
     int id = I(rec, REC_ID);
     unsigned done;
-    if (!sg_cleans() || !sg.view || I(rec, REC_DISC) != sg.pl_id) return;
+    if (!sg_cleans() || !sg.view || I(rec, REC_DISC) != sg.pl_id || !PL_SONG_ROW(rec)) return;
     done = so_remove_ids(&id, 1);
     if (done) sg_updated();
     pod_toast(TR(done ? "Removed from Playlist" : "Can't remove from playlist"));
