@@ -90,7 +90,7 @@ M1+ Music is designed for one-handed touch control alongside the M1 Plus physica
 
 If you ever need stock firmware temporarily or permanently:
 
-- **Disable temporarily:** Create an empty file named exactly `m1plus-off` at the root of the microSD card. Delete the file to re-enable M1+ Music. The built-in boot guard also falls back to stock Home automatically after a failed custom startup.
+- **Disable temporarily:** Create an empty file named exactly `m1plus-off` at the root of the microSD card. Delete the file to re-enable M1+ Music. After a failed start the player also falls back to Shanling Home and stays there; see **Troubleshooting and recovery** in the last chapter to go back.
 - **Restore official firmware:** Download the official Shanling M1 Plus [V2.3 firmware](https://shanling.com/download/134), copy its `update.bin` to the card root and install it via **System settings → System Update → TF card update**.
 
 ## Support

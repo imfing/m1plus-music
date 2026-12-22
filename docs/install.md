@@ -30,7 +30,20 @@ From 1.12.0 the package brings official V2.3's system along, so there is no need
 
 Create an empty file named exactly `m1plus-off` at the card root. Remove it to enable
 M1+ Music again.
-The boot guard also falls back to stock Home after a failed custom startup.
+
+## Player stays on Shanling Home
+
+If M1+ Music fails to start once, the player falls back to Shanling Home and stays there on every
+restart, without the M1+ Music icon. Switching off within 5 seconds of Home appearing also counts as
+a failed start. Reinstalling `update.bin` does not change this. To go back:
+
+1. Charge the battery, and check that there is no `m1plus-off` file on the card.
+2. On Shanling Home, tap **Tidal**. It opens the M1+ Music menu while the fallback is active.
+3. Open **Extras → Settings → Developer → Startup** and turn on **Boot to M1+ Music**.
+4. Restart the player. Tidal opens Tidal again.
+
+If it falls back again, [open an issue](https://github.com/imfing/m1plus-music/issues) and say what
+was playing before it happened.
 
 ## Restore stock
 

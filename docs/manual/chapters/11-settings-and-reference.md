@@ -73,7 +73,7 @@ Every special file or folder M1+ Music reads or writes on your microSD card:
 
 | Problem | What to try |
 |---|---|
-| **Player boots into stock Shanling Home** | Check that `m1plus-off` is not on the card root, and verify **Settings → Developer → Startup → Boot to M1+ Music** is on. If a startup failure triggered the boot guard, restart once more. |
+| **Player boots into stock Shanling Home** | Check that `m1plus-off` is not on the card root. After a failed start the player stays on Shanling Home, and reinstalling does not change that: tap **Tidal** on Shanling Home to open the M1+ Music menu, turn on **Extras → Settings → Developer → Startup → Boot to M1+ Music**, then restart. |
 | **New music does not appear** | Run **Extras → Update Library → Update Now** (or **Choose Folders** for new folders). |
 | **Playlist tracks say "File not found"** | After moving files on the card, run **Update Library**, then open the playlist and choose **… → Clean Up Playlist**. |
 | **Pinned item says "Not found" or "Can't play"** | Unpin and re-pin the item. For a guest artist pin, ensure **Settings → Library → Split Artists** is on. To reset pins completely, delete `.m1plus/home-pins`. |
