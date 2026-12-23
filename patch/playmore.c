@@ -48,6 +48,7 @@
 #include "artists.h"
 #include "lyrics.h"
 #include "picker.h"
+#include "neplay.h"
 
 #define PM_ROWS \
     17 /* listitem0..6, then pod_more, pod_back, pod_tape, pod_vinyl, pod_goep, pod_art, pod_sleep, pod_mode, pod_lyr, pod_vu */
@@ -740,7 +741,7 @@ static void pm_start(void *dlg) {
     if (!widget_on(pm.row[PM_ADDPL], EVT_CLICK, pm_on_addpl, dlg)) goto fail;
     pm.page = 0;
     track = cc_playing();
-    pm.srv = track && sba_rec_track(*(int *)((char *)track + REC_ID))[0] != 0;
+    pm.srv = track && (ne_rec_ours(track) || sba_rec_track(*(int *)((char *)track + REC_ID))[0] != 0);
     pm_arrange();
     return;
 fail:

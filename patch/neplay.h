@@ -15,6 +15,10 @@ int ne_playing_ours(void);
 int ne_rec_cover(void *rec, char *path, unsigned cap);
 int ne_rec_thumb(void *rec, char *path, unsigned cap);
 int ne_rec_size(void *rec);
+const char *
+ne_now_cover(void *rec); /* cached file path of the playing NetEase record's cover, NULL until it lands or when none */
+int ne_rec_song_id(void *rec, char *out,
+                   unsigned cap); /* copies the stable NetEase song id of a queue record; 1 when written */
 int ne_rec_liked(void *rec);
 int ne_like_toggle(void *rec);
 int ne_start_playqueue(int idx);

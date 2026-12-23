@@ -15,6 +15,7 @@
 #include "libsrc.h"
 #include "sbapi.h"
 #include "palette.h"
+#include "neplay.h"
 
 /* A stock list copied; NULL when empty or the copy failed. */
 static void *ls_copy(void *list) {
@@ -395,11 +396,20 @@ void ls_cover_end(ls_cpoll_t *p) {
     }
 }
 
-int ls_rec_server(void *rec) { return rec && sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }
+int ls_rec_server(void *rec) {
+    return rec && (ne_rec_ours(rec) || sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0);
+}
 
 int ls_rec_cover(void *rec, char *url, unsigned cap, int *server) {
+    if (ne_rec_ours(rec)) {
+        *server = 1;
+        if (cap <= 8) return -1;
+        memcpy(url, "file://", 8);
+        return ne_rec_cover(rec, url + 7, cap - 7);
+    }
     *server = ls_rec_server(rec);
     if (!*server) return -1;
+    if (cap <= 8) return -1;
     memcpy(url, "file://", 8);
     return sba_rec_cover(rec, url + 7, cap - 7);
 }

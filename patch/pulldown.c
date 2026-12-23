@@ -44,6 +44,7 @@
 #include "podcasts.h"
 #include "favset.h"
 #include "lift.h"
+#include "neplay.h"
 
 #define PD_N 16 /* every tile: the eight stock ones, then ours (ids '8', '9', 'a' ... 'f') */
 #define PD_STOCK 8 /* ids 0-7 are the stock tiles: the default shows them in this order */
@@ -788,7 +789,9 @@ static int cc2_on_paint(void *ctx, void *e) {
     return RET_OK;
 }
 
-static int cc2_server(void *rec) { return rec && sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }
+static int cc2_server(void *rec) {
+    return rec && (ne_rec_ours(rec) || sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0);
+}
 
 /* A button's picture and whether it takes touches. */
 static void cc2_img(void *w, const char *image, int on) {

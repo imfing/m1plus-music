@@ -34,6 +34,8 @@
 #include "sbapi.h"
 #include "entries.h"
 #include "artistphoto.h"
+#include "sbnet.h"
+#include "neplay.h"
 
 #define OA_TILE 88
 #define OA_GAP 12
@@ -1086,12 +1088,12 @@ static void *oa_rec(unsigned *len) {
     const char *path;
     unsigned n = 0;
     if (!rec) return (void *)0;
-    if (sba_rec_track(I(rec, REC_ID))[0])
+    if (sba_rec_track(I(rec, REC_ID))[0] || ne_rec_ours(rec))
         return (
             void
-                *)0; /* a server track: its path is a stream address (with the login) or a download, and its album key is the library's, which a picked cover would overwrite */
+                *)0; /* a server/NetEase track: its path is a stream address (with the login) or a download, and its album key is the library's, which a picked cover would overwrite */
     path = cc_str(rec, REC_PATH);
-    if (!*path) return (void *)0;
+    if (!*path || sbn_http_url(path)) return (void *)0; /* a stream address is never a local file */
     while (path[n] && n + 5 < OA_PATH) ++n;
     if (path[n]) return (void *)0; /* a path that does not fit */
     *len = n;

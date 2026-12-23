@@ -796,7 +796,7 @@ static int np_on_abort(void *ctx, void *e) {
     return RET_OK;
 }
 
-static int np_on_play(void *ctx, void *e) {
+static int neg_on_play(void *ctx, void *e) {
     (void)ctx;
     (void)e;
     np_play_pill(0);
@@ -903,7 +903,7 @@ static int np_on_fg(void *ctx, void *e) {
     return RET_OK;
 }
 
-static int np_on_destroy(void *ctx, void *e) {
+static int neg_on_destroy(void *ctx, void *e) {
     (void)e;
     if (ctx != np.win || !ctx) return RET_OK;
     m1_timer_stop(&np.timer);
@@ -977,7 +977,7 @@ static void np_handle_rows(ne_result_t *r) {
     np.dirty = 1;
 }
 
-static int np_tick(const void *timer) {
+static int neg_tick(const void *timer) {
     (void)timer;
     if (!np.win) return RET_OK;
     ne_play_step((unsigned)time_now_ms());
@@ -1036,7 +1036,7 @@ int nemusic_open(void) {
         memset(&np, 0, sizeof np);
         return -1;
     }
-    widget_on(np.win, EVT_DESTROY, np_on_destroy, np.win);
+    widget_on(np.win, EVT_DESTROY, neg_on_destroy, np.win);
     widget_on(np.win, EVT_WINDOW_TO_FG, np_on_fg, (void *)0);
     m1_bind(np.win, "btn_return", np_on_back, (void *)0);
     m1_bind(np.win, "btn_backtoplayer", m1_on_player, (void *)0);
@@ -1052,7 +1052,7 @@ int nemusic_open(void) {
     np.st_sub = widget_lookup(np.win, "label_row_sub", 1);
     np.st_badge = widget_lookup(np.win, "label_badge", 1);
     np.st_value = widget_lookup(np.win, "label_quality_value", 1);
-    np.btn_play = m1_bind(np.win, "ne_play", np_on_play, (void *)0);
+    np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
     np.btn_shuffle = m1_bind(np.win, "ne_shuffle", np_on_shuffle, (void *)0);
     np.btn_more = m1_bind(np.win, "btn_more", np_on_more, (void *)0);
     np.btn_scan = m1_bind(np.win, "ne_scan", np_on_scan, (void *)0);
@@ -1084,7 +1084,7 @@ int nemusic_open(void) {
     np.stack[0].kind = NP_ROOT;
     np.stack[0].title_key = 1;
     np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
-    np.timer = timer_add(np_tick, (void *)0, NE_PAGE_MS);
+    np.timer = timer_add(neg_tick, (void *)0, NE_PAGE_MS);
     if (!np.timer) {
         navigator_back();
         return -1;

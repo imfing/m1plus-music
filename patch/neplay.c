@@ -88,6 +88,8 @@ static struct {
     int nbrowse;
 } ne __attribute__((section(".scratch")));
 
+static char ne_cover_now[128] __attribute__((section(".scratch")));
+
 static void ne_play_step_inner(unsigned now_ms);
 static int ne_timer_cb(const void *unused);
 
@@ -149,7 +151,7 @@ static ne_slot_t *slot_of(unsigned rec_id) {
 static int rec_ours_locked(void *rec) { return rec && slot_of(unsigned_at(rec, REC_ID)) != (ne_slot_t *)0; }
 
 int ne_rec_ours(void *rec) {
-    if (!rec || home_off()) return 0;
+    if (!rec || home_off() || !ne.active) return 0;
     ne_lock();
     int r = rec_ours_locked(rec);
     ne_unlock();
@@ -849,6 +851,20 @@ int ne_rec_size(void *rec) {
     int r = s ? (int)s->size : 0;
     ne_unlock();
     return r;
+}
+
+const char *ne_now_cover(void *rec) {
+    return ne_rec_cover(rec, ne_cover_now, sizeof ne_cover_now) == 1 ? ne_cover_now : (const char *)0;
+}
+
+int ne_rec_song_id(void *rec, char *out, unsigned cap) {
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    ne_lock();
+    ne_slot_t *s = slot_of(rec ? unsigned_at(rec, REC_ID) : 0);
+    if (s && s->song_id[0]) nl_copy(out, cap, s->song_id, n_len(s->song_id));
+    ne_unlock();
+    return out[0] != 0;
 }
 
 static const char *like_song(void *rec) {

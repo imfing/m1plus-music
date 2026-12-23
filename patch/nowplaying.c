@@ -36,6 +36,7 @@
 #include "common.h"
 #include "lyrics.h"
 #include "sbsrc.h" /* sba_now_cover, sba_rec_track, sba_rec_size, sba_url, sba_gen; lib_nd and ls_favorite for the star */
+#include "neplay.h"
 #include "entries.h"
 #define NP_ONCE_MS 30 /* the one-shot decode after a track change seen by the cover's paint */
 #define NP_SB_WAIT \
@@ -381,7 +382,8 @@ static int np_on_art_paint(void *ctx, void *e) {
                    * the new cover is decoded (np_art_once, a moment after the change is seen here, or the tick); a local track draws stock's picture */
         void *t = cc_playing();
         int rec = t ? *(int *)((char *)t + REC_ID) : 0;
-        if (rec <= -2 || np.sbbook) { /* (or a book part's cover: np_server_art drops it with the tick) */
+        if (rec <= -2 || ne_rec_ours(t) ||
+            np.sbbook) { /* (a server track, a NetEase slot, or a book part's cover: np_server_art drops it with the tick) */
             int r[4] = {0, 0, NP_ART, NP_ART}, d[4] = {0, 0, s, s};
             if (np.sbshow && np.sbmp) canvas_draw_image(canvas, np.sbmp, r, d);
             if (rec != np.sbseen && !np.once) np.once = timer_add(np_art_once, (void *)0, NP_ONCE_MS);
@@ -489,8 +491,14 @@ const char *np_book_cover(void) {
 /* The cover file of the source type, or NULL for a source with no JPEG file; busy is set while demo is still making it. A part of an audiobook that stock has no picture of (no source, not busy) gets its book's cover. */
 const char *np_cover_file(int *busy) { /* also the mini player bar's (patch/minibar.c) */
     int src = *(volatile int *)COVER_SRC;
-    const char *server_cover = sba_now_cover(cc_playing()), *p;
+    void *playing = cc_playing();
+    const char *server_cover, *p;
     *busy = src == COVER_SRC_BUSY;
+    if (ne_rec_ours(playing)) {
+        *busy = 0;
+        return ne_now_cover(playing);
+    }
+    server_cover = sba_now_cover(playing);
     if (*busy || np_book_key(&p) != npb.key) npb.key = 0; /* another track, or a (re)start: asked again */
     if (server_cover) return server_cover;
     if (src == COVER_SRC_EMBEDDED) return "/tmp/coverpic.jpg";
@@ -526,7 +534,11 @@ static void np_prefetch(int rec) {
     if (!q || pos < 0 || (unsigned)pos + 1 >= deque_size(q)) return;
     next = deque_at(q, (unsigned)pos + 1);
     nrec = next ? *(int *)((char *)next + REC_ID) : 0;
-    if (nrec <= -2 && nrec != rec && nrec != np.pfrec) np.pfrec = nrec, (void)sba_now_cover(next);
+    if (ne_rec_ours(next)) {
+        char path[128];
+        if (nrec != rec && nrec != np.pfrec) np.pfrec = nrec, (void)ne_rec_cover(next, path, sizeof path);
+    } else if (nrec <= -2 && nrec != rec && nrec != np.pfrec)
+        np.pfrec = nrec, (void)sba_now_cover(next);
 }
 
 /* A playing server track's cover file (or the book cover of a local audiobook part stock has no picture of) is the big art: stock draws /tmp/coverpic.jpg, which it never writes for a stream. The picture is decoded once into a bitmap of ours
@@ -540,7 +552,7 @@ static void np_server_art(void) {
     if (!np.art) return;
     np.sbseen = rec;
     /* a local track (or none): stock's picture, unless it is an audiobook part stock has none of: the book's cover */
-    if (rec > -2) {
+    if (rec > -2 && !ne_rec_ours(t)) {
         int busy;
         path = np_cover_file(&busy);
         if (!(path && path == npb.url + 7) && !(busy && np.sbbook)) {
@@ -553,7 +565,7 @@ static void np_server_art(void) {
     } else {
         np.sbbook = 0;
         np_prefetch(rec);
-        path = sba_now_cover(t);
+        path = ne_rec_ours(t) ? ne_now_cover(t) : sba_now_cover(t);
     }
     if (!path) { /* not cached yet (sba_now_cover has asked), or the track has none: the previous cover stays for NP_SB_WAIT ticks, then stock's */
         if (np.sbshow && ++np.sbwait > NP_SB_WAIT)
@@ -962,12 +974,13 @@ static void np_size_text(const char *v, char *out, unsigned size) {
 __attribute__((noinline)) int np_stream_text(int i, const char *s, char *out, unsigned size) {
     void *t = cc_playing();
     const char *path, *colon = s, *u, *e, *at;
-    int rec;
+    int rec, ne;
     np_out o;
     if ((i != 4 && i != 5) || !t) return 0;
     rec = *(int *)((char *)t + REC_ID);
     path = cc_str(t, REC_PATH);
-    if (rec > -2 || !np_starts(path, "http") || !sba_rec_track(rec)[0]) return 0;
+    ne = ne_rec_ours(t);
+    if (!ne && (rec > -2 || !np_starts(path, "http") || !sba_rec_track(rec)[0])) return 0;
     o.p = out, o.end = out + size - 1;
     while (*colon && *colon != ':') ++colon;
     if (*colon && colon != s) {
@@ -975,7 +988,7 @@ __attribute__((noinline)) int np_stream_text(int i, const char *s, char *out, un
         np_puts(&o, ": ");
     }
     if (i == 4) {
-        unsigned bytes = sba_rec_size(rec), mb = bytes >> 20,
+        unsigned bytes = ne ? (unsigned)ne_rec_size(t) : sba_rec_size(rec), mb = bytes >> 20,
                  hundredths = (((bytes & 0xfffffu) * 100u) + 524288u) >> 20;
         char num[24];
         if (hundredths >= 100) ++mb, hundredths -= 100;
@@ -984,6 +997,14 @@ __attribute__((noinline)) int np_stream_text(int i, const char *s, char *out, un
             np_puts(&o, num);
         } else {
             np_puts(&o, TR("Unknown"));
+        }
+    } else if (ne) {
+        char sid[NE_ID];
+        np_puts(&o, TR("NetEase Cloud Music"));
+        if (ne_rec_song_id(t, sid, sizeof sid)) {
+            np_puts(&o, " (");
+            for (u = sid; *u; ++u) np_put(&o, *u);
+            np_puts(&o, ")");
         }
     } else {
         const char *auth, *host;
@@ -1721,6 +1742,7 @@ static void np_info(void) {
  * track change); while the playing path is an episode the button's style is mapped to btn_imgsave_style / btn_imgunsave_style (the same icons, a bookmark, in the page theme), and back for music. Stock sets its style
  * only when the name differs from the one it wants, so the swap lasts until stock's next fill; our click handler (run after stock's) and the tick put it back. */
 static int np_is_server(void *rec) { return rec && sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }
+static int np_is_ne(void *rec) { return ne_rec_ours(rec); }
 
 /* The playing server track's favourite (1 starred), read from the cache through the source (nd_row on the queue record: the album's cache file, or the Favorites list) when the track or sba_gen
  * differs from the last read, or fresh is set; else the last answer. A star moves the cache first and sba_gen when the server answers, so a refusal puts the star back by itself. */
@@ -1743,6 +1765,14 @@ static void np_fav_sync(void) {
     cur = *(const char *const *)((char *)np.fav + WIDGET_STYLE);
     if (!cur) return;
     rec = cc_playing();
+    if (np_is_ne(rec)) { /* a NetEase row: its star is the account's like state (ne_like_toggle), never stock's myfav */
+        want = ne_rec_liked(rec) ? "btn_imgfav_style" : "btn_imgunfav_style";
+        if (strcmp(cur, want)) {
+            widget_use_style(np.fav, want);
+            widget_set_prop_str(np.fav, "style:pressed:icon", "np_unfav_down");
+        }
+        return;
+    }
     if (np_is_server(
             rec)) { /* a server track (streamed or downloaded): the star shows the server's favourite, not stock's myfav (which has no row for it) */
         want = np_server_fav(rec, 0) ? "btn_imgfav_style" : "btn_imgunfav_style";
@@ -1775,6 +1805,11 @@ static int np_on_fav(void *ctx, void *e) {
     void *rec = cc_playing();
     (void)ctx;
     (void)e;
+    if (np_is_ne(rec)) {
+        (void)ne_like_toggle(rec);
+        np_fav_sync();
+        return RET_STOP;
+    }
     if (np_is_server(rec)) {
         ls_favorite(&lib_nd, rec, np_server_fav(rec, 1));
         np_server_fav(rec, 1);

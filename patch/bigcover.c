@@ -28,6 +28,7 @@
 #include "sbapi.h"
 #include "entries.h"
 #include "lyrics.h"
+#include "neplay.h"
 
 #define BC_SIZE 320 /* the widget's size and the picture's */
 #define BC_TICK_MS 250
@@ -59,7 +60,9 @@ static struct {
 } bc __attribute__((section(".scratch")));
 
 /* A server track (streamed or downloaded): its queue record is in the queue map. */
-static int bc_server(void *rec) { return rec && sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }
+static int bc_server(void *rec) {
+    return rec && (ne_rec_ours(rec) || sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0);
+}
 
 /* The playing track and its path; the key is the path's hash (a server track's: its synthetic REC_ID, so a stream address, which carries the login, is never hashed), never 0, 0 for nothing playing or not a file path. */
 static const char *bc_track(unsigned *key) {
@@ -175,7 +178,7 @@ static int bc_server_art(void *rec, int *wait) {
     char url[120];
     int r;
     memcpy(url, "file://", 8);
-    r = sba_rec_cover(rec, url + 7, sizeof url - 7);
+    r = ne_rec_ours(rec) ? ne_rec_cover(rec, url + 7, sizeof url - 7) : sba_rec_cover(rec, url + 7, sizeof url - 7);
     *wait = r == 0;
     return r == 1 && bc_show(url, BC_SRV);
 }

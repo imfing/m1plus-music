@@ -53,6 +53,7 @@
 #include "upnext.h"
 #include "qhist.h"
 #include "nextalbum.h"
+#include "neplay.h"
 
 #define ROW LIST_ROW_H
 #define QP_AHEAD 2 /* rows kept beyond the view in the scroll direction */
@@ -271,14 +272,14 @@ static const char *qp_book_url(void *rec) {
 }
 
 /* A server track's record (streamed or downloaded)? Its cover is the source's file by the record's REC_ID, never a key of the library. */
-static int qp_srv(void *rec) { return rec && sba_rec_track(I(rec, REC_ID))[0] != 0; }
+static int qp_srv(void *rec) { return rec && (ne_rec_ours(rec) || sba_rec_track(I(rec, REC_ID))[0] != 0); }
 
 /* A server track's cover for a tile: its file when it is there (the tile decodes it), the placeholder when the server has none, and a wait (1) when it was asked for and is on its way. */
 static int qp_srv_art(grid_t *g, grid_tile_t *t, void *rec) {
     char url[120];
     int r;
     memcpy(url, "file://", 8);
-    r = sba_rec_cover(rec, url + 7, sizeof url - 7);
+    r = ne_rec_ours(rec) ? ne_rec_thumb(rec, url + 7, sizeof url - 7) : sba_rec_cover(rec, url + 7, sizeof url - 7);
     if (r == 0) return 1;
     grid_art_url(g, t, r == 1 ? url : (const char *)0);
     return 0;
