@@ -1272,7 +1272,7 @@ def press_tests(ctx):
             for k, v in w.props:
                 if isinstance(v, str) and v.upper().startswith(('#333335', '#3A3A3D')) and 'color' in k: hits.setdefault(v[:7].upper(), set()).add((f, w.name))
     plays = {w for _, w in hits.get('#333335', ())}
-    expect(plays == {'btn_play', 'btn_shuffle'} and {w for _, w in hits.get('#3A3A3D', ())} == {'btn_shuffle', 'btn_repeat'}, f'#333335 only on the Play / Shuffle pills, #3A3A3D only on the Queue buttons ({hits})')
+    expect(plays == {'btn_play', 'btn_shuffle', 'ne_play', 'ne_shuffle'} and {w for _, w in hits.get('#3A3A3D', ())} == {'btn_shuffle', 'btn_repeat'}, f'#333335 only on the Play / Shuffle pills (including NetEase), #3A3A3D only on the Queue buttons ({hits})')
 
 
 def own_roles_tests(ctx):

@@ -159,6 +159,28 @@ The two buttons above the list turn Shuffle and Repeat on and off separately. Wi
 During folder playback the page also keeps the folder's earlier songs: pull the page down to see them and tap one to play it. The place in the folder ("5 of 17") is next to **Queue**.
 Otherwise the Queue page keeps a **History** of the songs you played before: pull the page down to see it, with the newest next to the playing song. Tap a song to play it now, and Up Next goes on after it. **Clear** on the History line empties it. The song that is playing, and podcasts, audiobooks and server songs, are not in it.
 
+## NetEase Cloud Music
+
+Open **Extras → NetEase Cloud Music** (or add it to the main menu in Settings). With Wi-Fi on,
+tap **Scan with NetEase Cloud Music** and scan the QR code with the NetEase Cloud Music app on
+your phone, confirming sign-in there. To use an existing web session instead, put a cookie string
+in `.m1plus/netease-cookie-import.txt` on the card and tap **Import Cookie** (the file is removed
+once the cookies verify). Your session is saved in `.m1plus/netease-cookie` on the card; **Sign
+Out** in the account view removes it and stops NetEase playback.
+
+Browse **Recommendations** (recommended playlists and daily songs), **Podcasts** (your
+subscriptions and popular shows) and **My Music** (recently played, created and saved playlists,
+and albums). Tapping a track plays it directly over the internet; playlist and album pages also
+have **Play** and **Shuffle**. Tap **...** on a track for **Play Now** or **Like / Unlike**.
+Choose **Audio Quality** on the main page: Standard, Higher, Very High, Lossless (default),
+Hi-Res or Master. The service may return a lower quality for a track; the actual level is shown
+in the track details.
+
+NetEase music is streamed, not downloaded: it does not appear in your local library, Favorites,
+listening history or Queue History, and **Find Cover & Lyrics** is unavailable for it. Stream
+addresses and cookies are never shown or written into the play history. If a stream address
+expires, tapping the row in the queue asks the server for a fresh one.
+
 ## Connect to Wi-Fi or Bluetooth
 
 1. Open **Extras → Settings**.

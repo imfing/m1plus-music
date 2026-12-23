@@ -2,8 +2,8 @@
 
 `patch/net.c` and `patch/net.h` run one HTTP request. They are the only code of the payload that
 makes, sets up, runs and frees a libcurl easy handle. Podcasts and the jobs of its worker
-(`patch/pcnet.c`), the radio (`patch/radio.c`) and Subsonic (`patch/sbnet.c`) fill a `net_req_t`
-and call `net_perform` on their own thread.
+(`patch/pcnet.c`), the radio (`patch/radio.c`), Subsonic (`patch/sbnet.c`) and NetEase Cloud
+Music (`patch/neapi.c`) fill a `net_req_t` and call `net_perform` on their own thread.
 
 The firmware imports libcurl's easy interface only (no multi handle), so a request blocks its
 thread and two requests at once mean two threads.
@@ -21,7 +21,10 @@ thread and two requests at once mean two threads.
   return is the request's Cancel), redirect hops, the connect and total time-outs, the stall
   limit, a range, extra headers, If-Modified-Since, and the `NET_*` flags (`patch/net.h`). A
   request with `post` set sends that form body with `post_len` bytes (`""` with 0 is an empty
-  POST; `post == NULL` is GET); `NET_HEAD` ignores `post` (headers only).
+  POST; `post == NULL` is GET); `NET_HEAD` ignores `post` (headers only). With `NET_NOFOLLOW` the
+  answer is the redirect itself (`NET_HEAD` and `post` are not followed); the NetEase worker sets
+  `NET_FAIL | NET_HTTPS | NET_NODOWNGRADE | NET_NOFOLLOW`, so login cookies in `Cookie` headers
+  are never sent to a redirect target.
 - **What comes back.** libcurl's result (`rc`; `NET_NOHANDLE` when no handle could be made and
   nothing was sent), the HTTP status, the announced length, and on request the Last-Modified
   time, the Content-Type and the address of a redirect that was not followed. An option libcurl

@@ -1,7 +1,6 @@
 # Change recipes
 
-Checklists for the common changes: every place a change touches, so you don't find them by
-searching or from failing tests. Copy the named precedent; read only the feature's module doc.
+Checklists for the common changes: every place a change touches. Copy the precedent; read only its module doc.
 Symbols, not line numbers: `grep -n` for them.
 
 ## Where things live
@@ -26,6 +25,7 @@ Symbols, not line numbers: `grep -n` for them.
 | Stock-to-stock address map between two firmware builds | `tools/stockmap.py` |
 | Multi-select on a list page (`m1_sel_*`); drag to reorder in an Edit mode (`m1_lift_*`) | `patch/selmode.c`, `patch/lift.c`; [select mode](modules/selmode.md) |
 | Module doc index | [architecture](architecture.md) |
+| NetEase Cloud Music | `patch/ne*.c`; [netease](modules/netease.md) |
 
 `uv run python -I tools/check.py --list` lists every test section; run the ones named below.
 
@@ -150,6 +150,5 @@ Precedent: `tools/mod_bluealsa.py` (call-site hooks and a C payload in `bluealsa
 - A page with a glass navbar capsule: set `m.nav_asset` to its built `ui/*.bin` in the page's test
   machine (precedent `test/pod/radio.py` `page_machine`).
 - A new top-level icon PNG prefix goes into `NEW_IMAGES` in `test/pod/navbars.py`.
-- A change to what stock `ui/*.bin` contains changes `test/navbars-stock.sha256`; regenerate it
-  only when intended.
+- Regenerate `test/navbars-stock.sha256` only for intended stock `ui/*.bin` changes.
 - User-visible changes update `docs/guide.md` and the other user guides.

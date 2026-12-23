@@ -16,6 +16,7 @@ Open **Extras → Settings**, then follow the path below. Paths start at Setting
 | Podcast discovery or scrobbling | **Library → Podcasts** or **Library → Scrobbling** |
 | Cassette, vinyl, lyrics or idle display | **Now Playing** |
 | Equalizer | **Playback → EQ**; see [Equalizer](equalizer-guide.md) |
+| NetEase Cloud Music audio quality | **Extras → NetEase Cloud Music → Audio Quality** |
 | Playback, volume or output | **Playback → Playback Settings** |
 | Brightness, lock screen or LED | **Display** |
 | Button lock, track buttons, wake or shutdown | **Buttons & Power** |

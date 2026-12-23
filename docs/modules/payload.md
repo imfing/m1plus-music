@@ -107,6 +107,7 @@ stock's own behaviour.
 | 48 | `poweroff_page_init`'s `widget_lookup(win, "img_shutdown", 1)`, call site `0x540cf4` | [boot](boot.md) | stock lookup; one `access` and one 320x480 decode of the imported card logo, set on the widget only when it decodes at that size |
 | 49 | stock local .lrc reader's `access` of `<track>.LRC`, call site `0x5d38b8` (reader `0x5d3598`) | [lyrics](lyrics.md#embedded-lyrics) | stock `access` (boot, as 43); after stock's `access` fails: one bounded tag read of the playing track (a few small reads, at most 128 KB of text), a file in `/tmp` only when it has lyrics |
 | 50 | Tidal Genres timer's `parseTidalGenresJson`, call site `0x4b92e8` | [tidalkb](tidalkb.md#genres-guard) | stock parse; then one walk of the parsed records, and -1 (stock's "Load Failure") when one lacks its name or path |
+| 51 | `start_playqueue` `0x4e4c00` | [netease](netease.md) | stock function |
 
 Sites without a number:
 

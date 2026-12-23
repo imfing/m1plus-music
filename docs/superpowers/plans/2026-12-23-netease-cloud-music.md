@@ -253,7 +253,7 @@
 
 **Files:** 新建 `docs/modules/netease.md`；改 `docs/architecture.md`, `docs/modules/payload.md`, `docs/modules/network.md`, `docs/modules/settings.md`, `docs/guide.md`, `docs/settings-guide.md`, `README.md`, `docs/recipes.md`（遵守 10000 字节上限）；预览脚本/共享布局模型；必要测试断言。
 
-**内容：** `netease.md` 只写最终现状（接口/参数、纯表单 POST、cookie 文件/隐私、6 档及实际档位展示、队列 URL 保活、Hook 51/pins、容量上限 1000/500/2MiB/512/512KB/2MB/32MB、来源归属、已知限制；无 handover/phase/decision log/Tests）。`payload.md` 表加 `51 | start_playqueue 0x4e4c00 | [netease](netease.md) | stock function`；`network.md` 记 `post/post_len`/`NET_HEAD` 互斥/禁带凭证重定向；`settings.md` 记 `netease-quality`/picker；`architecture.md` 索引加一行；README/指南加条目。
+**内容：** `netease.md` 只写最终现状（接口/参数、纯表单 POST、cookie 文件/隐私、6 档及实际档位展示、队列 URL 保活、Hook 51/pins、容量上限 1000/500/2MiB/512/512KB/2MB/32MB、来源归属、已知限制；无 handover/phase/decision log/Tests）。`payload.md` 表加 `51 | start_playqueue 0x4e4c00 | [netease](../../modules/netease.md) | stock function`；`network.md` 记 `post/post_len`/`NET_HEAD` 互斥/禁带凭证重定向；`settings.md` 记 `netease-quality`/picker；`architecture.md` 索引加一行；README/指南加条目。
 预览至少含：未登录根页、已登录根页（中文长昵称）、我的音乐 L1、歌单曲目（VIP/TRIAL/长标题截断）、音质 picker（中/英最长名）、登录 `SHOW_QR`（白卡/quiet zone）、`SCANNED`、`EXPIRED`、`BLOCKED`。
 
 **Steps:**

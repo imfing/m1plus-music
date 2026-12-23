@@ -107,7 +107,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
     two-line note "In Cover Flow, the volume buttons move between albums.").
   - Last card: **Podcasts** (link row, no value) and **Scrobbling** (value row On / Off, opens
     [scrobble](scrobble.md#settings)).
-  - The album order is set on the Albums and Cover Flow "..." cards ([albums](albums.md)), not here.
+  - The album order is on the Albums/Cover Flow "..." cards ([albums](albums.md)).
 - **Library > Podcasts** (`m1plus_podcastsettings`): Podcast Discover switch (on by default; off hides the
   Discover row and the search level) and Auto-Delete Played switch (off by default; note "Removes a
   downloaded episode after it has finished.") in the first card, Podcast Directory (Apple Podcasts or Podcast Index) and Podcast
@@ -154,8 +154,8 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
   character of a file that is exactly `x` or `x\n`, and the default for a missing file, an empty one or
   anything longer. The values in the table are those characters. `home-menu`, `pulldown-tiles`,
   `search-history` and the boot guard's `m1plus-start` have their own parsers.
-- Feature settings live in `/mnt/data/m1plus/` (`SET_DIR`). `home_write_atomic` makes the folder when a
-  write finds it missing and fsyncs it after the rename.
+- Feature settings live in `/mnt/data/m1plus/` (`SET_DIR`). `home_write_atomic` makes the folder when
+  missing and fsyncs it after the rename.
 - The boot guard's files stay directly in `/mnt/data/` (`m1plus-start`, `m1plus-run`, `m1plus-bad`,
   `m1plus-off`; [home guard](home-guard.md)), so the guard's crash path never depends on the folder.
 
@@ -205,6 +205,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `nowplaying-shrink` | Cover Shrink | `0` off (the cover stays full size); missing/other on (the default) ([nowplaying](nowplaying.md) "Paused cover") |
 | `nowplaying-awake` | Keep Screen On | `1` on (keeps the screen on while playing in a display mode); missing/other off (the default) ([bigcover](bigcover.md#keep-screen-on)) |
 | `nowplaying-tip` | (none: Now Playing's close tip) | one digit: missing/`0` the tip is still to come, anything else shown ([nowplaying](nowplaying.md) "Close tip") |
+| `netease-quality` | NetEase Cloud Music > Audio Quality | `0` Standard, `1` Higher, `2` Very High, `3` Lossless (default), `4` Hi-Res, `5` Master; missing/other Lossless ([NetEase](netease.md#quality)) |
 | `nowplaying-lyrics-size` | Lyrics Text Size | `0` Small (22 px), `1` Medium (26), `2` Large (30); missing/other Large (the default) ([lyrics](lyrics.md) "Text size") |
 | `playback-eq` | Equalizer curve | the `M1PEQ03` record ([peq](peq.md)); missing/invalid: 10-Band EQ, Flat, Auto. The switch is stock's `[PLAYSET] EQFLAG`. Per output ([peq](peq.md#per-output-eq-patchpeqoutc)): `playback-eq-headphones`, `-lineout`, `-usb` (the same record) and `playback-eq-output` (the owner and each output's switch) |
 | `playback-mono` | Playback Settings > Mono Audio | `1` on; missing/other off ([stereo](stereo.md)) |
@@ -293,16 +294,16 @@ touches none of these.
 
 ## Cache
 
-Settings > Developer > Tools > **Cache** opens `m1plus_cache`, a read-only cards page of the About kind
-with the cover, artist photo and track duration counts and the Clear Cover Cache and Clear Track
-Durations rows ([homecover](homecover.md#cache-page)).
+Settings > Developer > Tools > **Cache** opens `m1plus_cache`, a read-only About-kind cards page
+with cover, artist and duration counts and the Clear Cover / Track Durations rows
+([homecover](homecover.md#cache-page)).
 
 ## Rebuild rows
 
 **Rebuild Covers** and **Rebuild Artist Photos** are action rows in Library. Each asks in the stock confirm
 dialog ([overlays](overlays.md)); only Yes writes its request file (`covers-rebuild` or `artists-rebuild`)
 with `home_write_atomic` and shows a toast. Home's background pass does the rest
-([homecover](homecover.md#rebuild-covers), [artists](artists.md)). The two requests are independent.
+([homecover](homecover.md#rebuild-covers), [artists](artists.md)). They are independent.
 
 ## Stock pages and state
 
@@ -380,7 +381,7 @@ the build tag. Stock's page stays under All System Settings.
   | Wi-Fi MAC, Serial Number | the strings `wifi_mac`, `product_sncode` |
   | IP Address | `networkGetIPAddr` while `networkGetConnectStatus()` is above 0, else empty |
 
-  The build tag, the labels and the headers are the only things not from stock (13 languages). The sources
+  The build tag, the labels and the headers are the only things not from stock. The sources
   are pinned in `SETTINGS_PINS`.
 
 ## Keyboards
@@ -396,8 +397,7 @@ saved layer (`keyboard-last`).
 
 ## Settings Files
 
-Settings > Developer > Tools > **Settings Files** opens `m1plus_files`: the payload's own files as raw
-values. Labels are the file names (identifiers, untranslated). Everything is read once by `setfiles_open`
+Settings > Developer > Tools > **Settings Files** opens `m1plus_files`: our files as raw values. Labels are the file names (identifiers, untranslated). Everything is read once by `setfiles_open`
 as the page opens; a refresh on coming back reads nothing, and there is no timer.
 
 - **Card 1:** the guard files in `/mnt/data` (`m1plus-start` its character; `m1plus-run`, `m1plus-bad`,
@@ -433,5 +433,4 @@ entry. The toast is "Settings reset. Restart to apply.", or "Storage unavailable
 the folder cannot be opened, or a re-read still finds an entry.
 
 Kept: the guard files in `/mnt/data`, and everything under `/mnt/mmc` (cover cache, durations, Cover Flow
-position), which have their own clear rows. Nothing reboots or re-applies live: values the running player
-holds keep until the device restarts.
+position), which have their own clear rows. Nothing reboots or re-applies live.

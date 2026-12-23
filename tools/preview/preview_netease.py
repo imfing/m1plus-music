@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Mock-up of the NetEase Cloud Music pages (patch/nepage.c, patch/nelogin.c; docs/modules/netease.md): a PIL approximation drawn from the built assets and the payload's geometry (patch/offsets.inc).
+
+  preview_netease.py WORKDIR OUTDIR
+
+WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Audio Quality), the logged-in root
+with a long Chinese nickname, My Music L1, a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Audio Quality picker in English and Chinese, and the
+Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
+"""
+import argparse, os, sys
+from PIL import Image, ImageDraw
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import necode
+import preview_icons as PI, preview_songs as PS, preview_settings as PST
+
+W, H, NAV = 320, 450, 50
+O = PI.offsets()
+GREY, INK, HAIR = (0xAA, 0xAA, 0xAA), (255, 255, 255), (0x22, 0x22, 0x22)
+ROW, TRACK, ICON, ICON_X, TEXT_X, CHEV_X, TEXT_END = 52, O['LIST_ROW_H'], 40, 8, 56, O['LIST_CHEV_X'], 310
+ROOT_TOP, MENU_TOP, TRACK_TOP = NAV + 80, NAV + 60, NAV + O['SG_TOP']
+TITLE_PX = O['SG_TITLE_PX'] if 'SG_TITLE_PX' in O else 32
+TITLE_Y = O['LIST_TITLE_Y']; SUB_Y = O['LIST_SUB_Y']; TITLE_H = O['LIST_TITLE_H']; SUB_H = O['LIST_SUB_H']
+CHEV = PI.M.pod_chevron((0x8A, 0x8A, 0x8A))
+MORE_RIGHT = O['RM_MORE_RIGHT']
+TRACK_TEXT_END = O['RM_MORE_RIGHT'] - O['RM_MORE_W'] + (O['RM_MORE_W'] - O['RM_DOTS_PX']) // 2 + O['RM_INK_X'] - O['RM_INK_GAP']
+
+
+def tr(s, key):
+    return PS.tr(s, key)
+
+
+def _navbar(s, im, small=None):
+    d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
+    PS.glass(s, im, 'ah_nav_back', 7, 44)
+    PS.glass(s, im, 'pod_nav_more', 214)
+    PS.glass(s, im, 'ah_nav_play', 260, 60)
+    if small:
+        s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), 214 - O['NAV_TITLE_X']), PI.title_px(s.tree))
+
+
+def _title(s, im, text):
+    s.text(im, O['SG_TITLE_X'], NAV + O['SG_TITLE_H'] / 2, PS.fit(s, text, TITLE_PX, O['SG_TITLE_W']), TITLE_PX)
+
+
+def _cover(s, im, color, x, y, side):
+    im.alpha_composite(PI.rounded(PI.sample_cover(PI.ALBUMS[color][2], side), O['LIST_R']), (x, y))
+
+
+def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), value=None, dots=False):
+    d = ImageDraw.Draw(im)
+    if art:
+        ic = s.img(art)
+        if ic.width != ICON or ic.height != ICON: ic = ic.resize((ICON, ICON), Image.LANCZOS)
+        im.alpha_composite(ic, (ICON_X + (ICON - ic.width) // 2, y + (h - ICON) // 2))
+    elif cover is not None:
+        _cover(s, im, cover, ICON_X, y + (h - ICON) // 2, ICON)
+    if dots:
+        gx = PS.dots_x(MORE_RIGHT, False)
+        im.alpha_composite(PS.dots(s), (gx, y + (h - O['RM_DOTS_PX']) // 2))
+        right = TRACK_TEXT_END
+    elif chev and not badge:
+        im.alpha_composite(CHEV, (CHEV_X, y + (h - 16) // 2))
+        right = CHEV_X - 10
+    else:
+        right = CHEV_X - 10
+    if badge:
+        total = (30 if 'VIP' in badge else 0) + (42 if 'TRIAL' in badge else 0)
+        bx = right - total
+        if 'VIP' in badge: s.text(im, bx + 15, y + (h - 16) // 2 + 8, 'VIP', 12, GREY, 'm')
+        if 'TRIAL' in badge:
+            if 'VIP' in badge: bx += 30
+            s.text(im, bx + 21, y + (h - 16) // 2 + 8, 'TRIAL', 12, GREY, 'm')
+        text_r = right - total - 4
+    else:
+        text_r = right
+    if value is not None:
+        # the root row's value label: x 170 .. 278, right aligned, 18 px grey
+        s.text(im, 278, y + (h - TITLE_H) // 2 + TITLE_H / 2, value, 18, GREY, 'r')
+    d.rectangle((TEXT_X, y + h - 1, TEXT_END, y + h - 1), fill=HAIR)
+    if sub is not None:
+        s.text(im, TEXT_X, y + TITLE_Y + TITLE_H / 2, s.clip(title, 20, text_r - TEXT_X), 20, INK)
+        s.text(im, TEXT_X, y + SUB_Y + SUB_H / 2, s.clip(sub, 18, text_r - TEXT_X), 18, GREY)
+    else:
+        s.text(im, TEXT_X, y + (h - TITLE_H) / 2 + TITLE_H / 2, s.clip(title, 20, text_r - TEXT_X), 20, INK)
+
+
+def _root(s, logged):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255))
+    _navbar(s, im)
+    _title(s, im, tr(s, 'NetEase Cloud Music'))
+    if logged:
+        s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, s.clip('这是一个非常非常长的中文昵称用来测试截断', 18, 190), 18, GREY)
+        s.text(im, O['SG_TITLE_X'] + O['SG_TITLE_W'], NAV + 52 + 10, tr(s, 'VIP member'), 18, GREY, 'r')
+        rows = [('Recommendations', 'pod_ic_netease'), ('Podcasts', 'pod_ic_podcasts'), ('My Music', 'pod_ic_fav'), ('Audio Quality', 'pod_ic_eq')]
+        for i, (title, art) in enumerate(rows):
+            _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art, value=tr(s, 'Lossless') if i == 3 else None)
+    else:
+        s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, tr(s, 'Sign in to NetEase Cloud Music'), 18, GREY)
+        for x, y, w, h, key in ((16, NAV + 100, 288, 40, 'Scan with NetEase Cloud Music'), (16, NAV + 152, 288, 40, 'Import Cookie')):
+            ImageDraw.Draw(im).rounded_rectangle((x, y, x + w - 1, y + h - 1), radius=h // 2, fill=(0x1C, 0x1C, 0x1E))
+            s.text(im, x + w // 2, y + h / 2, tr(s, key), 16, INK, 'm')
+        _row(s, im, NAV + 220, ROW, tr(s, 'Audio Quality'), None, art='pod_ic_eq', value=tr(s, 'Lossless'))
+    return im
+
+
+def _mymusic(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, tr(s, 'My Music'))
+    for i, (key, art) in enumerate((('Recently Played', 'pod_ic_recent'), ('Created Playlists', 'pod_ic_playlists'), ('Subscribed Playlists', 'pod_ic_fav'), ('Albums', 'pod_ic_albums'))):
+        _row(s, im, MENU_TOP + i * ROW, ROW, tr(s, key), None, art=art)
+    return im
+
+
+def _tracks(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, 'Chill Favorites')
+    for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
+        PS.pill(s, im, x, NAV + O['SG_PILL_Y'], tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
+    tracks = [
+        ('Blue in Green', 'Miles Davis', 0, ()),
+        ('A Very Long Track Title That Must Be Truncated Before Its Badges', 'A Very Long Artist Name Too', 6, ('VIP', 'TRIAL')),
+        ('Night Drive (Live at the Opera House, 2019 Remaster)', 'Midnight Ensemble', 3, ('VIP',)),
+        ('Trial Track', 'New Band', 4, ('TRIAL',)),
+    ]
+    for i, (title, sub, color, badges) in enumerate(tracks):
+        _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, badge=badges, dots=True)
+    y = TRACK_TOP + len(tracks) * TRACK + 4
+    s.text(im, TEXT_X, y + 10, tr(s, 'Showing first 1000 tracks'), 18, GREY)
+    return im
+
+
+def _login(s, state):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
+    _navbar(s, im)
+    s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, tr(s, 'Sign In'), PI.title_px(s.tree), 202), PI.title_px(s.tree))
+    if state in ('showqr', 'scanned'):
+        d.rounded_rectangle((16, 54, 16 + 288 - 1, 54 + 288 - 1), radius=18, fill=(255, 255, 255))
+        rows = necode.encode('https://music.163.com/login?codekey=kc')
+        for yy, row in enumerate(rows):
+            for xx, on in enumerate(row):
+                if on:
+                    x0 = 16 + 9 + 24 + xx * 6; y0 = 54 + 9 + 24 + yy * 6
+                    d.rectangle((x0, y0, x0 + 5, y0 + 5), fill=(0, 0, 0))
+    status = {'showqr': 'Scan with NetEase Cloud Music', 'scanned': 'Scanned, confirm on phone', 'expired': 'QR code expired',
+              'blocked': 'NetEase requested verification. Import a cookie file.'}[state]
+    text = tr(s, status)
+    lines, cur = [], ''
+    for word in text.split(' '):
+        t = (cur + ' ' + word).strip()
+        if cur and s.font.width(t, 15) > 300: lines.append(cur); cur = word
+        else: cur = t
+    if cur: lines.append(cur)
+    for i, ln in enumerate(lines):
+        s.text(im, 160, 346 + 22 - (len(lines) - 1) * 10 + i * 20, ln, 15, INK, 'm')
+    for x, label in ((16, 'Refresh QR Code'), (164, 'Import Cookie')):
+        d.rounded_rectangle((x, 396, x + 140 - 1, 396 + 40 - 1), radius=20, fill=(0x1C, 0x1C, 0x1E))
+        s.text(im, x + 70, 396 + 20, tr(s, label), 17, INK, 'm')
+    return im
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('workdir'); ap.add_argument('outdir')
+    a = ap.parse_args()
+    os.makedirs(a.outdir, exist_ok=True)
+    s = PI.Side(a.workdir, True, 'en_US')
+    szh = PI.Side(a.workdir, True, 'zh_CN')
+    picker_en = PST.draw_page(s, 'm1plus_netquality', state={'shown': {'pod_check3'}})
+    picker_zh = PST.draw_page(szh, 'm1plus_netquality', state={'shown': {'pod_check3'}})
+    panels = [
+        ('netease-root-unlogged', _root(s, False)),
+        ('netease-root-logged', _root(s, True)),
+        ('netease-mymusic', _mymusic(s)),
+        ('netease-tracks', _tracks(s)),
+        ('netease-quality-en', picker_en),
+        ('netease-quality-zh', picker_zh),
+        ('netease-login-showqr', _login(s, 'showqr')),
+        ('netease-login-scanned', _login(s, 'scanned')),
+        ('netease-login-expired', _login(s, 'expired')),
+        ('netease-login-blocked', _login(s, 'blocked')),
+    ]
+    for name, im in panels:
+        im.convert('RGB').save(os.path.join(a.outdir, name + '.png'))
+    print('wrote', len(panels), 'panels to', a.outdir)
+
+
+if __name__ == '__main__':
+    main()
