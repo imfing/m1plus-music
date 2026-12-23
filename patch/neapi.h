@@ -54,6 +54,8 @@ int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);
 int ne_api_take(ne_result_t *out);
+int ne_api_take_kind(int kind,
+                     ne_result_t *out); /* playback takes URL/like results without stealing the pages' result queue */
 int ne_api_step(void);
 unsigned ne_auth_gen(void);
 int ne_api_logged_in(void);

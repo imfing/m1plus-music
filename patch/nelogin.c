@@ -9,6 +9,7 @@
 #include "neapi.h"
 #include "necode.h"
 #include "nelogin.h"
+#include "neplay.h"
 
 #define NL_TICK_MS 250
 #define NL_POLL_MS 2000
@@ -185,6 +186,8 @@ static int nl_on_logout(void *ctx, void *e) {
     (void)e;
     if (!nl.win) return RET_OK;
     if (!pod_confirm(TR("Sign out of NetEase Cloud Music?"))) return RET_OK;
+    if (ne_playing_ours()) stop_player();
+    ne_play_stop();
     nl_start_logout();
     return RET_OK;
 }

@@ -2,9 +2,11 @@
 import json
 import os
 import re
+import struct
 import urllib.parse
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import awtk_ui
+import pod
 
 
 def registry_tests(ctx):
@@ -406,9 +408,9 @@ class ApiSite:
         return ans(req) if callable(ans) else ans
 
 
-def api_m(answers=None, jar=None):
+def api_m(answers=None, jar=None, cls=Machine):
     """A machine with the CA bundle, a deterministic /dev/urandom, a clock and the scripted NetEase server."""
-    m = Machine()
+    m = cls()
     m.wall = 1800000000
     m.present.add(CA)
     m.fs['/dev/urandom'] = bytes(range(128))
@@ -953,4 +955,611 @@ def login_ui_tests(ctx):
     expect(rr2 == 0 and tick2 and m.call(PSYMS['nelogin_state'], count=100000) == NL_KEY_LOADING, 'the page can open again after destroy')
 
 
-SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests]
+
+
+def _rows_buf(m, specs):
+    base = m.alloc(len(specs) * ROW_SIZE)
+    for i, s in enumerate(specs):
+        m.u.mem_write(base + i * ROW_SIZE, bytes(ROW_SIZE))
+        m.u.mem_write(base + i * ROW_SIZE + O_KIND, bytes([NE_ROW_SONG]))
+        for off, cap, val in ((O_ID, 32, s['id']), (O_TITLE, 128, s.get('title', '')), (O_SUB, 128, s.get('sub', '')),
+                              (O_ALBUM, 128, s.get('album', '')), (O_ART, 256, s.get('art', ''))):
+            b = val.encode()[:cap - 1]
+            m.u.mem_write(base + i * ROW_SIZE + off, b + b'\0' * (cap - len(b)))
+        m.setword(base + i * ROW_SIZE + O_DUR, s.get('dur', 0))
+    return base
+
+
+def _url_answer(ids, urls=None, extra=None, reverse=False, host='m7.music.126.net'):
+    """The URL/v1 answer for `ids` in the requested order (or the subset `urls`, reversed if asked); extra maps id to field overrides."""
+    if urls is None: urls = list(ids)
+    data = []
+    for i, sid in enumerate(urls):
+        sid = str(sid)
+        u = {'id': sid, 'code': 200, 'url': f'https://{host}/{sid}.flac', 'level': 'lossless', 'type': 'flac',
+             'br': 999000, 'sr': 44100, 'size': 500 + (int(sid) % 500 if sid.isdigit() else i), 'expi': 600}
+        if extra and sid in extra: u.update(extra[sid])
+        data.append(u)
+    if reverse: data.reverse()
+    return {'rc': 0, 'code': 200, 'body': json.dumps({'code': 200, 'data': data}).encode()}
+
+
+def _url_ids(req):
+    return [str(x) for x in json.loads(form_dict(req)['ids'])]
+
+
+class PlayMachine(Machine):
+    """The stock deque's copy and destroy (stSongInfo strings at +4..+2c), the playing_page copy, plus a controllable Radio running flag."""
+
+    def _hook(self, u, address, size, _):
+        name = self.handlers.get(address, '')
+        if name == 'rd_running':
+            self.calls.append(('rd_running',))
+            u.reg_write(UC_MIPS_REG_V0, getattr(self, 'radio', 0) & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if name == '_deque_push_back':
+            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
+            rec = bytearray(bytes(u.mem_read(a1, REC_SIZE)))
+            for off in range(4, 0x30, 4):
+                p = struct.unpack_from('<I', rec, off)[0]
+                if p:
+                    s = self.read_cstr(p).encode('latin-1'); a = self.malloc(len(s) + 1)
+                    u.mem_write(a, s + b'\0'); struct.pack_into('<I', rec, off, a)
+            c = self.malloc(REC_SIZE); u.mem_write(c, bytes(rec))
+            self.deques.setdefault(a0, []).append(c); self.calls.append(('_deque_push_back', a0, c))
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if name == 'deque_destroy':
+            a0 = u.reg_read(UC_MIPS_REG_A0)
+            for rec in self.deques.pop(a0, []):
+                for off in range(4, 0x30, 4):
+                    p = self.word(rec + off)
+                    if p: self.calls.append(('free', p))
+            self.calls.append(('deque_destroy', a0))
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if name == 'navigator_to_with_context' and self.read_cstr(u.reg_read(UC_MIPS_REG_A0)) == 'playing_page':
+            a1 = u.reg_read(UC_MIPS_REG_A1)
+            recs = []
+            for r in self.deques.get(self.word(a1), []):
+                rec = bytearray(bytes(self.u.mem_read(r, REC_SIZE)))
+                for off in range(4, 0x30, 4):
+                    p = struct.unpack_from('<I', rec, off)[0]
+                    if p:
+                        s = self.read_cstr(p).encode('latin-1'); a = self.malloc(len(s) + 1)
+                        self.u.mem_write(a, s + b'\0'); struct.pack_into('<I', rec, off, a)
+                c = self.malloc(REC_SIZE); self.u.mem_write(c, bytes(rec)); recs.append(c)
+            self.calls.append(('navigator_to_with_context', 'playing_page', self.word(a1 + 4), self.word(a1 + 8), self.word(a1 + 12)))
+            self.played = (recs, self.word(a1 + 4))
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        return super()._hook(u, address, size, _)
+
+
+def play_m(answers=None, jar=None):
+    m = api_m(answers, jar=jar, cls=PlayMachine)
+    m.install_libcstl()
+    if 'rd_running' in PSYMS: m.handlers[PSYMS['rd_running']] = 'rd_running'
+    return m
+
+
+def _prep_run(m, now=1000, limit=40):
+    """Run the API job and UI step until Now Playing starts (or the prep ends)."""
+    for _ in range(limit):
+        if m.call(PSYMS['ne_api_step'], count=200_000_000) == 0: return m.played is not None
+        m.call(PSYMS['ne_play_step'], a0=now, count=80_000_000)
+        if m.played is not None: return True
+    return False
+
+
+def _specs(ids, **kw):
+    return [{'id': str(i), 'title': kw.get('title', f'Song {i}'), 'sub': kw.get('sub', 'Artist'),
+             'album': kw.get('album', 'Album'), 'art': kw.get('art') or f'https://img/{i}.jpg', 'dur': kw.get('dur', 1000)} for i in ids]
+
+
+def _session(ids=None, extra=None, now=1000, art=None):
+    ids = ids or [1000, 1001, 1002]
+    specs = _specs(ids, art=art)
+    m = play_m([_url_answer([str(i) for i in ids], extra=extra)])
+    rows = _rows_buf(m, specs)
+    r = _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=len(specs), a2=0, a3=0, count=20_000_000))
+    assert r == 0
+    assert _prep_run(m, now)
+    recs, _ = m.played
+    m.play(recs, 0)
+    return m, specs, recs
+
+
+def _record_strings(m, rec):
+    return [m.word(rec + off) for off in range(4, 0x30, 4)]
+
+
+# --------------------------------------------------------------------------- Task 6: cover cache, queue helpers, playback bridge
+def cover_tests(ctx):
+    """Cover cache (patch/necover.c): hash/name, no Cookie/Referer, ?param size, caps/html reject, card requirement, queue cap and 32 MiB trim."""
+    expect = ctx.expect
+    m = api_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'x' * 100, 'ctype': 'image/jpeg'}])
+    path = m.alloc(128)
+    u = 'https://p1.music.126.net/a.jpg'
+    h = m.call(PSYMS['ne_cover_hash'], a0=m.cstr(u), count=2_000_000)
+    r = _s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=path, a3=128, count=2_000_000))
+    expect(r == 0 and m.read_cstr(path) == f'/mnt/mmc/.m1plus/ne-art/{h:08x}-250.jpg' and m.thread is not None,
+           f'a missing cover is queued under <hash8>-250.jpg ({m.read_cstr(path)})')
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=path, a3=128, count=2_000_000)) == 0, 'the same cover already queued is not queued again')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    req = m.site.reqs[0]; o = req['o']
+    expect(req['url'] == u + '?param=250y250' and 10015 not in o and hdr(req, 'Cookie') is None and hdr(req, 'Referer') is None
+           and o.get(181) == 2 and o.get(182) == 2 and o.get(52) != 0 and m.read_cstr(path) in m.fs,
+           'the cover download is HTTPS only, no Cookie/Referer, 250x250 parameter, saved on the card')
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=path, a3=128, count=2_000_000)) == 1, 'the cached file answers 1')
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=1, a2=path, a3=128, count=2_000_000)) == 0 and m.read_cstr(path).endswith('-500.jpg'),
+           'the big cover is requested separately as -500.jpg')
+
+    # existing query gets &param; worker queue is bounded to 8 and serial
+    mq = api_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'y' * 64, 'ctype': 'image/jpeg'}])
+    paths = [mq.alloc(128) for _ in range(9)]
+    urls = [f'https://p1.music.126.net/q{i}.jpg?x=1' for i in range(9)]
+    for i in range(9):
+        expect(_s32(mq.call(PSYMS['ne_cover_get'], a0=mq.cstr(urls[i]), a1=0, a2=paths[i], a3=128, count=2_000_000)) == 0, f'cover {i} queued')
+    expect(mq.thread is not None and not mq.site.reqs, 'the worker is detached and nothing is fetched before it runs')
+    mq.call(mq.thread[0], a0=mq.thread[1], count=1 << 30)
+    expect(len(mq.site.reqs) == 8 and all(q['url'].endswith('?x=1&param=250y250') for q in mq.site.reqs)
+           and not any('q8.jpg' in q['url'] for q in mq.site.reqs) and all(mq.read_cstr(p) in mq.fs for p in paths[:8]) and mq.read_cstr(paths[8]) not in mq.fs,
+           f'the serial worker fetches at most 8 queued covers and keeps an existing query ({len(mq.site.reqs)})')
+
+    # html content type and oversized bodies are refused; big cap is 2 MiB
+    for label, ans, cap_path in (
+        ('html', {'rc': 0, 'code': 200, 'body': b'<html>no</html>', 'ctype': 'TEXT/HTML; charset=utf-8'}, None),
+        ('thumb too big', {'rc': 0, 'code': 200, 'body': b'\xff\xd8' + b'z' * (512 * 1024 - 1), 'ctype': 'image/jpeg'}, None),
+        ('big too big', {'rc': 0, 'code': 200, 'body': b'\xff\xd8' + b'z' * (2 * 1024 * 1024 - 1), 'ctype': 'image/jpeg'}, 1)):
+        mm = api_m([ans]); pp = mm.alloc(128)
+        mm.call(PSYMS['ne_cover_get'], a0=mm.cstr('https://p1.music.126.net/cap.jpg'), a1=cap_path or 0, a2=pp, a3=128, count=2_000_000)
+        mm.call(mm.thread[0], a0=mm.thread[1], count=1 << 30)
+        expect(mm.read_cstr(pp) not in mm.fs, f'{label}: not saved')
+    mp = api_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8' + b'z' * (2 * 1024 * 1024 - 2), 'ctype': 'image/jpeg'}]); pp = mp.alloc(128)
+    mp.call(PSYMS['ne_cover_get'], a0=mp.cstr('https://p1.music.126.net/big.jpg'), a1=1, a2=pp, a3=128, count=2_000_000)
+    mp.call(mp.thread[0], a0=mp.thread[1], count=1 << 30)
+    expect(mp.read_cstr(pp).endswith('-500.jpg') and mp.read_cstr(pp) in mp.fs and len(mp.fs[mp.read_cstr(pp)]) == 2 * 1024 * 1024, 'a big cover at the 2 MiB cap is saved')
+
+    m2 = api_m([]); m2.card_mounted = False
+    expect(_s32(m2.call(PSYMS['ne_cover_get'], a0=m2.cstr(u), a1=0, a2=m2.alloc(128), a3=128, count=2_000_000)) == -1
+           and _s32(m2.call(PSYMS['ne_cover_get'], a0=0, a1=0, a2=m2.alloc(128), a3=128, count=2_000_000)) == -1
+           and _s32(m2.call(PSYMS['ne_cover_get'], a0=m2.cstr(u), a1=0, a2=m2.alloc(2), a3=2, count=2_000_000)) == -1,
+           'no card, no URL or a path buffer that cannot hold the name is -1')
+
+    # trim: over 32 MiB the oldest half is removed (by mtime)
+    mt = api_m([])
+    d = '/mnt/mmc/.m1plus/ne-art'
+    names = ['old1.jpg', 'old2.jpg', 'new1.jpg', 'new2.jpg']
+    listings = [(nm, 8) for nm in names]
+    mt.listing[d] = list(listings)
+    for i, nm in enumerate(names):
+        p = f'{d}/{nm}'; mt.db[p] = [100 + i, 0, 9 << 20]
+    mt.call(PSYMS['ne_cover_trim'], count=10_000_000)
+    unlinked = [c[1] for c in mt.calls if c[0] == 'unlink']
+    expect(sorted(unlinked) == sorted(f'{d}/{n}' for n in names[:2]), f'trim removes the oldest half over 32 MiB ({unlinked})')
+    mt.listing[d] = list(listings); mt.db = {f'{d}/{nm}': [100 + i, 0, 1 << 20] for i, nm in enumerate(names)}
+    mt.call(PSYMS['ne_cover_trim'], count=10_000_000)
+    expect(not [c for c in mt.calls if c[0] == 'unlink'], 'under 32 MiB trim removes nothing')
+    mt.card_mounted = False
+    mt.listing[d] = list(listings)
+    mt.call(PSYMS['ne_cover_trim'], count=10_000_000)
+    expect(not [c for c in mt.calls if c[0] in ('opendir', 'unlink')], 'trim does nothing without the card')
+
+
+def queue_tests(ctx):
+    """Playback bridge (patch/neplay.c): guards, window/REC_ID strings, batching, filtering, cancellation, worker purity, cover mapping."""
+    expect = ctx.expect
+    specs = _specs([1000, 1001, 1002, 1003, 1004])
+
+    # guards / kill switch / card / Wi-Fi
+    m = play_m([]); rows = _rows_buf(m, specs)
+    m.card_mounted = False
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=len(specs), a2=0, a3=0, count=20_000_000)) == -1 and toasts(m) == ['msg_nottf']
+           and m.played is None, 'no card refuses starting and says so')
+    m.card_mounted = True; m.wifi = 0
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=len(specs), a2=0, a3=0, count=20_000_000)) == -1 and toasts(m) == ['Connect to Wi-Fi first']
+           and m.played is None, 'no Wi-Fi refuses starting and says so')
+    m.wifi = 4; m.present.add('/mnt/mmc/m1plus-off')
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=len(specs), a2=0, a3=0, count=20_000_000)) == -1 and m.played is None,
+           'the kill switch refuses starting')
+    m.present.discard('/mnt/mmc/m1plus-off')
+
+    # start: rotation window (clicked row first, wrapping), worker does no stock calls, no Now Playing before UI step
+    m = play_m([_url_answer([str(1000 + i) for i in range(5)], reverse=True, extra={'1003': {'size': 777, 'type': 'flac'}})])
+    rows = _rows_buf(m, specs)
+    r = _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=5, a2=3, a3=0, count=20_000_000))
+    expect(r == 0 and m.played is None and m.thread is not None and any(c[0] == 'timer_add' and c[2] == 500 for c in m.calls),
+           'ne_play_start queues preparation, starts the API worker and arms the 500 ms session timer')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the URL batch runs')
+    bad_worker = [n for n in m.names() if n in ('_create_deque', '_deque_push_back', 'deque_at', 'deque_size', 'mclGetPlayPos', 'mclSetPlayPos', 'navigator_to_with_context', 'start_playqueue')]
+    expect(not bad_worker and m.played is None, f'the worker calls no stock queue/player function and does not start Now Playing ({bad_worker})')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(m.played is not None and len(m.played[0]) == 5 and m.played[1] == 0, f'Now Playing starts after the UI applies the prepared queue ({m.played and (len(m.played[0]), m.played[1])})')
+    recs = m.played[0]
+    expect(all(m.read_cstr(m.word(r + O['REC_PATH'])).endswith(f'/{(3 + i) % 5 + 1000}.flac') for i, r in enumerate(recs)),
+           'the clicked row starts the queue and wraps around to fill the window')
+    ids = [m.word(r) for r in recs]
+    expect(all(0x60000000 <= x < 0x68000000 for x in ids) and len(set(ids)) == len(ids) and all(x > 1000 for x in ids),
+           f'REC_IDs are positive high-range synthetic ids distinct from local and Subsonic ids ({ids})')
+    expect(all(all(m.word(r + off) for off in range(4, 0x30, 4)) for r in recs), 'every stSongInfo string pointer (+4..+2c) is non-NULL')
+    expect(all(m.read_cstr(m.word(r + O['REC_NAME'])).endswith('.flac') and m.read_cstr(m.word(r + O['REC_TITLE'])).startswith('Song ')
+               and m.read_cstr(m.word(r + O['REC_ARTIST'])) == 'Artist' and m.read_cstr(m.word(r + O['REC_ALBUM'])) == 'Album'
+               and m.word(r + O['REC_TYPE']) == 8 and m.word(r + O['REC_CLASS']) == 0 and m.word(r + O['REC_YEAR']) == 0
+               and m.word(r + O['REC_TRACK']) == 0 and m.word(r + O['REC_DISC']) == 0 for r in recs),
+           'record metadata is real (name with response extension, title/artist/album, type 8, class 0, zero numbers)')
+    expect(m.call(PSYMS['ne_rec_ours'], a0=recs[0], count=1_000_000) == 1 and m.call(PSYMS['ne_rec_ours'], a0=0, count=1_000_000) == 0
+           and m.call(PSYMS['ne_rec_ours'], a0=m.record(rid=5), count=1_000_000) == 0, 'ownership maps by REC_ID, never by path or a local id')
+    expect(m.call(PSYMS['ne_rec_size'], a0=recs[0], count=1_000_000) == 777, 'the response size is kept for Now Playing Info')
+    expect(m.call(PSYMS['ne_playing_ours'], count=1_000_000) == 0, 'ne_playing_ours reads the live PLAY_QUEUE, not m.played')
+    m.play(recs, 0)
+    expect(m.call(PSYMS['ne_playing_ours'], count=1_000_000) == 1, 'ne_playing_ours is 1 once the queue holds our record at pos')
+
+    # cover mapping through the slot art URL
+    m.site.answers = [{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'k' * 32, 'ctype': 'image/jpeg'}]
+    pth = m.alloc(128)
+    expect(_s32(m.call(PSYMS['ne_rec_thumb'], a0=recs[0], a1=pth, a2=128, count=2_000_000)) == 0 and m.read_cstr(pth).endswith('-250.jpg'),
+           'ne_rec_thumb maps the slot art URL to the 250 cover')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(m.read_cstr(pth) in m.fs, 'the mapped cover worker saves the thumbnail')
+    pth2 = m.alloc(128)
+    expect(_s32(m.call(PSYMS['ne_rec_cover'], a0=recs[0], a1=pth2, a2=128, count=2_000_000)) == 0 and m.read_cstr(pth2).endswith('-500.jpg'),
+           'ne_rec_cover maps to the big cover')
+
+    # 32-id batching across two batches, alignment of out-of-order answers
+    ids40 = list(range(3000, 3040))
+    def ans40(req):
+        return _url_answer(_url_ids(req), reverse=True)
+    m40 = play_m([ans40])
+    specs40 = _specs(ids40)
+    rows40 = _rows_buf(m40, specs40)
+    expect(_s32(m40.call(PSYMS['ne_play_start'], a0=rows40, a1=40, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(m40, 1000)
+           and len(m40.played[0]) == 40 and len(m40.site.reqs) == 2
+           and [_url_ids(q) for q in m40.site.reqs] == [[str(i) for i in ids40[:32]], [str(i) for i in ids40[32:]]]
+           and all(m40.read_cstr(m40.word(m40.played[0][i] + O['REC_PATH'])).endswith(f'/{ids40[i]}.flac') for i in range(40)),
+           'beyond 32 rows the bridge requests URL batches of 32 and pairs reversed answers back to their ids')
+
+    # trial/invalid filtering, skipped target fallback, all filtered toast
+    bad = {'2002': {'freeTrialInfo': {'start': 0, 'end': 30}}, '2003': {'url': 'https://m7.music.126.net/bad|url.flac'}}
+    mf = play_m([_url_answer(['2001', '2002', '2003', '2004'], extra=bad)])
+    sf = _specs([2001, 2002, 2003, 2004]); rf = _rows_buf(mf, sf)
+    expect(_s32(mf.call(PSYMS['ne_play_start'], a0=rf, a1=4, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(mf, 1000)
+           and [mf.read_cstr(mf.word(r + O['REC_PATH'])).rsplit('/', 1)[1] for r in mf.played[0]] == ['2001.flac', '2004.flac']
+           and mf.played[1] == 0, 'trial and invalid URLs are dropped before building stSongInfo')
+    mf2 = play_m([_url_answer(['2001', '2002', '2003', '2004'], extra=bad)])
+    rf2 = _rows_buf(mf2, sf)
+    expect(_s32(mf2.call(PSYMS['ne_play_start'], a0=rf2, a1=4, a2=2, a3=0, count=20_000_000)) == 0 and _prep_run(mf2, 1000)
+           and [mf2.read_cstr(mf2.word(r + O['REC_PATH'])).rsplit('/', 1)[1] for r in mf2.played[0]] == ['2004.flac', '2001.flac'] and mf2.played[1] == 0,
+           'a filtered-out clicked target starts at the first playable row of the rotated window')
+    ma = play_m([_url_answer(['2002'], [])])
+    sa = _specs([2002]); ra = _rows_buf(ma, sa)
+    expect(_s32(ma.call(PSYMS['ne_play_start'], a0=ra, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and ma.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'an unplayable-only start queues and runs')
+    ma.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(ma.played is None and toasts(ma) == ['Could not prepare stream queue'], f'all filtered: toast and no Now Playing jump ({toasts(ma)})')
+
+    # cancel before result, and a new start replaces the old request
+    mc = play_m([_url_answer(['1001', '1002'])])
+    sc = _specs([1001, 1002]); rc = _rows_buf(mc, sc)
+    expect(_s32(mc.call(PSYMS['ne_play_start'], a0=rc, a1=2, a2=0, a3=0, count=20_000_000)) == 0, 'prep starts before cancel')
+    mc.call(PSYMS['ne_play_stop'], count=2_000_000)
+    mc.call(PSYMS['ne_api_step'], count=200_000_000)
+    mc.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(mc.played is None, 'a stopped preparation does not start Now Playing when its result arrives')
+    mn = play_m([_url_answer(['1001', '1002']), _url_answer(['1001', '1002'], host='new.music.126.net')])
+    rn = _rows_buf(mn, sc)
+    mn.call(PSYMS['ne_play_start'], a0=rn, a1=2, a2=0, a3=0, count=20_000_000)
+    rn2 = _rows_buf(mn, sc)
+    expect(_s32(mn.call(PSYMS['ne_play_start'], a0=rn2, a1=2, a2=0, a3=0, count=20_000_000)) == 0, 'a second start replaces the preparation')
+    expect(_prep_run(mn, 1000) and mn.played is not None and all('new.music.126.net' in mn.read_cstr(mn.word(r + O['REC_PATH'])) for r in mn.played[0]),
+           'only the newer start is used; the stale result is ignored')
+
+    # Shuffle sets the flag before the stock load (target kept by the load's position)
+    msh = play_m([_url_answer(['4001', '4002', '4003'])])
+    ssh = _specs([4001, 4002, 4003]); rsh = _rows_buf(msh, ssh)
+    expect(_s32(msh.call(PSYMS['ne_play_start'], a0=rsh, a1=3, a2=1, a3=1, count=20_000_000)) == 0 and _prep_run(msh, 1000)
+           and msh.fs.get('/mnt/data/m1plus/playback-shuffle') == b'1\n' and msh.played[1] == 0
+           and msh.read_cstr(msh.word(msh.played[0][0] + O['REC_PATH'])).endswith('/4002.flac'),
+           'Shuffle marks the shuffle flag before pod_start_player with the clicked track at target index 0')
+    mino = play_m([_url_answer(['4001', '4002'])])
+    rino = _rows_buf(mino, _specs([4001, 4002]))
+    mino.fs['/mnt/data/m1plus/playback-shuffle'] = b'1\n'
+    expect(_s32(mino.call(PSYMS['ne_play_start'], a0=rino, a1=2, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(mino, 1000)
+           and mino.fs.get('/mnt/data/m1plus/playback-shuffle') == b'0\n', 'Play clears the Shuffle flag before the stock load')
+
+
+def refresh_tests(ctx):
+    """URL keep-alive and queue edits: freshness/backoff/auth, nearest-first, max 4/tick, REC_ID replacement, removal and Hook 51."""
+    expect = ctx.expect
+
+    # fresh URLs: no request before 1.5 s or before the half-life; session starts at now=1000
+    m, specs, recs = _session([1000, 1001, 1002], now=1000)
+    m.site.reqs.clear(); m.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    m.call(PSYMS['ne_play_step'], a0=1100, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
+    expect(not m.site.reqs and m.call(PSYMS['ne_api_step'], count=20_000_000) == 0, 'fresh URLs are not requested again')
+    # only the row whose expi half-life ended is refreshed
+    m2, _, recs2 = _session([1100, 1101, 1102], extra={'1101': {'expi': 60}}, now=1000)
+    m2.site.reqs.clear(); m2.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    m2.call(PSYMS['ne_play_step'], a0=31000, count=80_000_000)
+    expect(m2.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(m2.site.reqs) == 1 and _url_ids(m2.site.reqs[0]) == ['1101'],
+           f'only the row past half its expi is refreshed ({m2.site.reqs and _url_ids(m2.site.reqs[0])})')
+    m2.call(PSYMS['ne_play_step'], a0=31000, count=80_000_000)
+    expect(m2.read_cstr(m2.word(recs2[1] + O['REC_PATH'])).endswith('fresh.music.126.net/1101.flac'), 'the refreshed URL replaces the row by REC_ID')
+
+    # reorder + request + reorder again before applying: replacement follows live REC_ID
+    m3, _, recs3 = _session([1200, 1201, 1202, 1203], now=1000)
+    m3.play([recs3[0], recs3[2], recs3[3], recs3[1]], 0)
+    m3.site.reqs.clear(); m3.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    m3.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    m3.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(len(m3.site.reqs) == 1 and _url_ids(m3.site.reqs[0]) == ['1202', '1203', '1201'], 'refresh asks nearest-to-pos future rows first')
+    m3.play([recs3[0], recs3[1], recs3[3], recs3[2]], 0)
+    m3.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    expect(m3.read_cstr(m3.word(recs3[2] + O['REC_PATH'])) == 'https://fresh.music.126.net/1202.flac'
+           and m3.read_cstr(m3.word(recs3[3] + O['REC_PATH'])) == 'https://fresh.music.126.net/1203.flac'
+           and m3.read_cstr(m3.word(recs3[1] + O['REC_PATH'])) == 'https://fresh.music.126.net/1201.flac',
+           'replaced paths go to the right records after a queue reorder')
+
+    # at most 4 pending replacements per tick
+    m4, _, recs4 = _session([1300, 1301, 1302, 1303, 1304, 1305], now=1000)
+    m4.site.reqs.clear(); m4.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    m4.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    m4.call(PSYMS['ne_api_step'], count=200_000_000)
+    m4.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    fresh_count = lambda mm, rr: sum('fresh.music.126.net' in mm.read_cstr(mm.word(r + O['REC_PATH'])) for r in rr)
+    expect(fresh_count(m4, recs4) == 4, f'one tick applies at most 4 pending URLs ({fresh_count(m4, recs4)})')
+    m4.call(PSYMS['ne_play_step'], a0=700500, count=80_000_000)
+    expect(fresh_count(m4, recs4) == 5, 'the remaining pending URL applies on the next tick')
+
+    # failure backoff 3 / 8 / 20 / 60 s
+    mb, _, _ = _session([1400, 1401], now=1000)
+    fail = {'rc': 0, 'code': 500, 'body': b''}
+    mb.site.reqs.clear(); mb.site.answers = [fail] * 12
+    t = 700000
+    mb.call(PSYMS['ne_play_step'], a0=t, count=80_000_000)
+    mb.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(len(mb.site.reqs) == 1, 'first failing refresh request')
+    mb.call(PSYMS['ne_play_step'], a0=t, count=80_000_000)
+    last = t; issued = 1
+    for wait in (3000, 8000, 20000, 60000):
+        mb.call(PSYMS['ne_play_step'], a0=last + wait - 1, count=80_000_000)
+        expect(len(mb.site.reqs) == issued, f'no refresh before the {wait} ms backoff')
+        mb.call(PSYMS['ne_play_step'], a0=last + wait, count=80_000_000)
+        expect(mb.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(mb.site.reqs) == issued + 1, f'refresh retried after {wait} ms')
+        issued += 1
+        mb.call(PSYMS['ne_play_step'], a0=last + wait, count=80_000_000)
+        last += wait
+
+    # 301 stops the loop and notifies, no more requests
+    ma, _, _ = _session([1500, 1501], now=1000)
+    ma.site.reqs.clear(); ma.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":301}'}]
+    ta = 700000
+    ma.call(PSYMS['ne_play_step'], a0=ta, count=80_000_000)
+    ma.call(PSYMS['ne_api_step'], count=200_000_000)
+    ma.call(PSYMS['ne_play_step'], a0=ta, count=80_000_000)
+    expect(len(ma.site.reqs) == 1 and 'Could not sign in' in toasts(ma), f'a 301 stops refresh with a toast ({toasts(ma)})')
+    for dt in (10_000, 60_000, 600_000):
+        ma.call(PSYMS['ne_play_step'], a0=ta + dt, count=80_000_000)
+        expect(ma.call(PSYMS['ne_api_step'], count=20_000_000) == 0 and len(ma.site.reqs) == 1, 'no request after a 301')
+
+    # Wi-Fi loss suspends and backs off; restoring it resumes
+    mw, _, _ = _session([1600, 1601], now=1000)
+    mw.site.reqs.clear(); mw.site.answers = [lambda req: _url_answer(_url_ids(req))]; mw.wifi = -1
+    tw = 700000
+    mw.call(PSYMS['ne_play_step'], a0=tw, count=80_000_000)
+    expect(not mw.site.reqs and mw.call(PSYMS['ne_api_step'], count=20_000_000) == 0, 'no API job is started without Wi-Fi')
+    mw.wifi = 4
+    mw.call(PSYMS['ne_play_step'], a0=tw + 2999, count=80_000_000)
+    expect(not mw.site.reqs, 'the Wi-Fi failure backs off 3 s')
+    mw.call(PSYMS['ne_play_step'], a0=tw + 3000, count=80_000_000)
+    expect(mw.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(mw.site.reqs) == 1, 'refresh resumes after Wi-Fi returns')
+
+    # invalid refresh result removes a future row
+    mr, _, recsr = _session([1700, 1701, 1702], now=1000)
+    id0, id1, id2 = (mr.word(r) for r in recsr)
+    mr.site.reqs.clear(); mr.site.answers = [lambda req: _url_answer(_url_ids(req), extra={'1701': {'url': 'https://m7.music.126.net/x|y.flac'}}, host='fresh.music.126.net')]
+    mr.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    mr.call(PSYMS['ne_api_step'], count=200_000_000)
+    mr.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    q = mr.deques[mr.word(pod.DATA['PLAY_QUEUE'][0])]
+    qids = [mr.word(x) for x in q]
+    expect(len(q) == 2 and qids == [id0, id2]
+           and mr.read_cstr(mr.word(q[1] + O['REC_PATH'])).startswith('https://fresh.music.126.net/'),
+           f'a future row whose refreshed URL is invalid is removed from the queue ({qids})')
+
+    # pod_queue_replace_path / remove / id_at direct rules
+    mq, _, recsq = _session([1800, 1801, 1802, 1803], now=1000)
+    mq.play(recsq, 0)
+    rid = lambda i: mq.word(recsq[i])
+    expect(_s32(mq.call(PSYMS['pod_queue_id_at'], a0=2, count=1_000_000)) == rid(2)
+           and mq.call(PSYMS['pod_queue_id_at'], a0=99, count=1_000_000) == 0, 'pod_queue_id_at reads the live queue id')
+    oldp = mq.word(recsq[2] + O['REC_PATH']); oldtitle = mq.word(recsq[2] + O['REC_TITLE'])
+    mq.setword(pod.DATA['MCL_PRELOAD'][0], 1); mq.setword(pod.DATA['MCL_PRELOAD_NEXT'][0], 1)
+    expect(_s32(mq.call(PSYMS['pod_queue_replace_path'], a0=rid(2), a1=mq.cstr('https://new.example/1802.flac'), count=5_000_000)) == 0
+           and mq.read_cstr(mq.word(recsq[2] + O['REC_PATH'])) == 'https://new.example/1802.flac'
+           and mq.read_cstr(mq.word(recsq[2] + O['REC_TITLE'])) == 'Song 1802'
+           and ('free', oldp) in mq.calls and ('free', oldtitle) in mq.calls
+           and mq.word(pod.DATA['MCL_PRELOAD_NEXT'][0]) == 1, 'replace swaps the path only, frees the old strings and leaves a non-next preload alone')
+    expect(_s32(mq.call(PSYMS['pod_queue_replace_path'], a0=rid(0), a1=mq.cstr('https://new.example/x.flac'), count=2_000_000)) == -1
+           and _s32(mq.call(PSYMS['pod_queue_replace_path'], a0=999, a1=mq.cstr('https://new.example/x.flac'), count=2_000_000)) == -1
+           and _s32(mq.call(PSYMS['pod_queue_replace_path'], a0=rid(1), a1=mq.cstr(''), count=2_000_000)) == -1,
+           'replace refuses the playing row, a missing id and an empty path')
+    mq.setword(pod.DATA['MCL_PRELOAD'][0], 1); mq.setword(pod.DATA['MCL_PRELOAD_NEXT'][0], 1)
+    mq.calls = []
+    expect(_s32(mq.call(PSYMS['pod_queue_replace_path'], a0=rid(1), a1=mq.cstr('https://new.example/1801.flac'), count=5_000_000)) == 0
+           and mq.word(pod.DATA['MCL_PRELOAD_NEXT'][0]) == 0xffffffff and mq.word(pod.DATA['MCL_PRELOAD'][0]) == 0xffffffff
+           and 'closegapless' in mq.names(), 'replacing pos+1 cancels the gapless preload and clears the preload target')
+    mq.setword(pod.DATA['DMR_SERVERFLAG'][0], 1)
+    expect(_s32(mq.call(PSYMS['pod_queue_replace_path'], a0=rid(2), a1=mq.cstr('https://new.example/y.flac'), count=2_000_000)) == -1, 'replace is refused while DLNA runs')
+    mq.setword(pod.DATA['DMR_SERVERFLAG'][0], 0)
+    mq.present.add('/mnt/mmc/m1plus-off')
+    expect(_s32(mq.call(PSYMS['pod_queue_replace_path'], a0=rid(2), a1=mq.cstr('https://new.example/y.flac'), count=2_000_000)) == -1, 'replace is refused under the kill switch')
+    mq.present.discard('/mnt/mmc/m1plus-off')
+    # remove: pos/history/missing refused; a future row is removed; pos+1 cancels preload
+    mq.play(recsq, 1)
+    expect(_s32(mq.call(PSYMS['pod_queue_remove_netease'], a0=rid(0), count=5_000_000)) == -1
+           and _s32(mq.call(PSYMS['pod_queue_remove_netease'], a0=rid(1), count=5_000_000)) == -1
+           and _s32(mq.call(PSYMS['pod_queue_remove_netease'], a0=rid(3), count=5_000_000)) == 0
+           and len(mq.deques[mq.word(pod.DATA['PLAY_QUEUE'][0])]) == 3, 'remove refuses pos and history, removes a future NetEase row')
+    qh = mq.deques[mq.word(pod.DATA['PLAY_QUEUE'][0])]
+    expect(recsq[0] in qh and recsq[1] in qh and recsq[2] in qh and recsq[3] not in qh, 'playing and history rows stay untouched')
+    mq.setword(pod.DATA['MCL_PRELOAD'][0], 1); mq.setword(pod.DATA['MCL_PRELOAD_NEXT'][0], 2)
+    expect(_s32(mq.call(PSYMS['pod_queue_remove_netease'], a0=rid(2), count=5_000_000)) == 0
+           and mq.word(pod.DATA['MCL_PRELOAD_NEXT'][0]) == 0xffffffff and 'closegapless' in mq.names(),
+           'removing pos+1 cancels preload and forgets the target')
+
+    # Hook 51: fast paths, stale asynchronous refresh, recheck by REC_ID, queue page helper, 5 s timeout
+    mh, _, recsh = _session([1900, 1901, 1902], now=1000)
+    mh.play(recsh, 0); mh.clock = 1000
+    expect(_s32(mh.call(PSYMS['ne_start_playqueue'], a0=1, count=5_000_000)) == 1 and ('start_playqueue', 1) in mh.calls,
+           'a fresh NetEase row goes straight through the trampoline')
+    mloc = mh.record(rid=5, path='/mnt/mmc/local.flac')
+    mh.play([recsh[0], mloc], 0); mh.calls = []
+    expect(_s32(mh.call(PSYMS['ne_start_playqueue'], a0=1, count=5_000_000)) == 1 and ('start_playqueue', 1) in mh.calls,
+           'a non-NetEase row goes straight through the trampoline')
+    mh.present.add('/mnt/mmc/m1plus-off'); mh.play(recsh, 0); mh.calls = []
+    expect(_s32(mh.call(PSYMS['ne_start_playqueue'], a0=1, count=5_000_000)) == 1 and ('start_playqueue', 1) in mh.calls,
+           'the kill switch falls back to stock')
+    mh.present.discard('/mnt/mmc/m1plus-off')
+
+    mh2, _, recsh2 = _session([1910, 1911, 1912], now=1000)
+    mh2.play(recsh2, 0); mh2.clock = 700000
+    mh2.site.reqs.clear(); mh2.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    mh2.watch[PSYMS['queuepage_netease_jump_complete']] = 'qp_jump_complete'
+    expect(_s32(mh2.call(PSYMS['ne_start_playqueue'], a0=2, count=5_000_000)) == 1 and 'start_playqueue' not in mh2.names(),
+           f'a stale NetEase row defers without calling stock ({mh2.names()})')
+    mh2.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    mh2.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(len(mh2.site.reqs) == 1 and _url_ids(mh2.site.reqs[0])[0] == '1912', f'Hook 51 asks for the target first ({mh2.site.reqs and _url_ids(mh2.site.reqs[0])})')
+    mh2.play([recsh2[0], recsh2[2], recsh2[1]], 0)
+    mh2.calls = []; mh2.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    expect(('start_playqueue', 1) in mh2.calls and any(c[0] == 'qp_jump_complete' for c in mh2.calls) and mh2.play_pos == 1,
+           f'the deferred jump re-checks the live REC_ID index and refreshes the Queue page ({mh2.calls})')
+
+    mh3, _, recsh3 = _session([1920, 1921, 1922], now=1000)
+    mh3.play(recsh3, 0); mh3.clock = 700000
+    mh3.site.reqs.clear(); mh3.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    expect(_s32(mh3.call(PSYMS['ne_start_playqueue'], a0=2, count=5_000_000)) == 1 and 'start_playqueue' not in mh3.names(), 'stale hook waits')
+    mh3.call(PSYMS['ne_play_step'], a0=704999, count=80_000_000)
+    expect('Try Again' not in toasts(mh3) and mh3.play_pos == 0, 'before 5 s the hook keeps waiting')
+    mh3.call(PSYMS['ne_play_step'], a0=705000, count=80_000_000)
+    expect(toasts(mh3) == ['Try Again'] and 'start_playqueue' not in mh3.names(), 'after 5 s Hook 51 gives up with a toast and the current song continues')
+
+
+def lifecycle_tests(ctx):
+    """Session lifetime: pause/stop keepalive, external queue/Radio/stop deactivate, prep steal, scrobble, likes, timer removal."""
+    expect = ctx.expect
+
+    # pause/stop keep the mapping, snapshot and timer alive; refresh still runs
+    m, specs, recs = _session([2000, 2001, 2002], now=1000)
+    m.play_status = 3
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    expect(m.call(PSYMS['ne_rec_ours'], a0=recs[1], count=1_000_000) == 1 and not any(c[0] == 'timer_remove' for c in m.calls),
+           'paused playback keeps the session mapping and timer')
+    m.site.reqs.clear(); m.site.answers = [lambda req: _url_answer(_url_ids(req))]
+    m.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(len(m.site.reqs) == 1, 'paused playback still refreshes future URLs')
+    m.play_status = 1
+    m.call(PSYMS['ne_play_step'], a0=700500, count=80_000_000)
+    expect(m.call(PSYMS['ne_rec_ours'], a0=recs[2], count=1_000_000) == 1 and not any(c[0] == 'timer_remove' for c in m.calls),
+           'stopped playback keeps the session while its rows remain in the queue')
+
+    # external queue replacement deactivates without writing the new queue
+    loc = m.record(rid=5, path='/mnt/mmc/local.flac', title='Local')
+    m.play([loc], 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=701000, count=80_000_000)
+    removed = any(c[0] == 'timer_remove' for c in m.calls)
+    expect(m.call(PSYMS['ne_rec_ours'], a0=recs[0], count=1_000_000) == 0 and m.call(PSYMS['ne_playing_ours'], count=1_000_000) == 0
+           and removed
+           and m.read_cstr(m.word(loc + O['REC_PATH'])) == '/mnt/mmc/local.flac', 'an external queue ends the session and the timer, leaving the queue alone')
+    m.calls = []; m.call(PSYMS['ne_play_step'], a0=702000, count=80_000_000)
+    expect(not any(c[0] == 'timer_add' for c in m.calls), 'the deactivated session stays quiet')
+
+    # all our rows deleted (even leaving the queue empty) ends it
+    md, _, recsd = _session([2100, 2101], now=1000)
+    md.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    md.play([], 0)
+    md.call(PSYMS['ne_play_step'], a0=1600, count=80_000_000)
+    removed = any(c[0] == 'timer_remove' for c in md.calls)
+    expect(md.call(PSYMS['ne_rec_ours'], a0=recsd[0], count=1_000_000) == 0 and removed,
+           'an emptied queue ends the session')
+
+    # Radio start ends the session even while the old PLAY_QUEUE still holds our rows
+    mr, _, recsr = _session([2200, 2201], now=1000)
+    mr.play(recsr, 0); mr.radio = 1
+    mr.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    removed = any(c[0] == 'timer_remove' for c in mr.calls); left = len(mr.deques[mr.word(pod.DATA['PLAY_QUEUE'][0])])
+    expect(mr.call(PSYMS['ne_rec_ours'], a0=recsr[0], count=1_000_000) == 0 and removed and left == 2,
+           'Radio start deactivates the session without touching the old queue')
+
+    # explicit stop clears and removes the timer; queue untouched
+    ms, _, recss = _session([2300, 2301], now=1000)
+    ms.play(recss, 0); g0 = ms.call(PSYMS['ne_play_gen'], count=1_000_000)
+    ms.call(PSYMS['ne_play_stop'], count=2_000_000)
+    removed = any(c[0] == 'timer_remove' for c in ms.calls)
+    expect(ms.call(PSYMS['ne_rec_ours'], a0=recss[0], count=1_000_000) == 0 and ms.call(PSYMS['ne_play_gen'], count=1_000_000) != g0
+           and removed
+           and ms.read_cstr(ms.word(recss[1] + O['REC_PATH'])).startswith('https://m7.music.126.net/'), 'explicit stop drops the session, timer and generation, not the queue')
+
+    # another source starting during preparation discards the pending start
+    mp = play_m([_url_answer(['2400', '2401'])])
+    sp = _specs([2400, 2401]); rp = _rows_buf(mp, sp)
+    mp.play([mp.record(rid=7, path='/mnt/mmc/a.flac')], 0)
+    expect(_s32(mp.call(PSYMS['ne_play_start'], a0=rp, a1=2, a2=0, a3=0, count=20_000_000)) == 0, 'prep starts while local music plays')
+    mp.play([mp.record(rid=8, path='/mnt/mmc/b.flac')], 0); mp.play_status = 2
+    mp.call(PSYMS['ne_api_step'], count=200_000_000)
+    mp.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(mp.played is None and not toasts(mp) and any(c[0] == 'timer_remove' for c in mp.calls),
+           'a source started during preparation wins; the pending NetEase start is dropped silently')
+
+    # scrobble after 30 s continuously playing, once per song; drained silently
+    mc, _, recsc = _session([2500, 2501], now=1000)
+    mc.play(recsc, 0); mc.play_status = 2
+    mc.site.reqs.clear(); mc.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    mc.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    mc.call(PSYMS['ne_play_step'], a0=30999, count=80_000_000)
+    expect(mc.call(PSYMS['ne_api_step'], count=20_000_000) == 0, 'nothing is scrobbled before 30 s')
+    mc.call(PSYMS['ne_play_step'], a0=31000, count=80_000_000)
+    expect(mc.call(PSYMS['ne_api_step'], count=100_000_000) == 1 and len(mc.site.reqs) == 2
+           and all(q['url'].endswith('/api/feedback/weblog') for q in mc.site.reqs)
+           and all(str(json.loads(form_dict(q)['logs'])[0]['json']['id']) == '2500' for q in mc.site.reqs),
+           '30 s of continuous playing queues startplay then play for the current song')
+    mc.call(PSYMS['ne_play_step'], a0=61000, count=80_000_000)
+    expect(mc.call(PSYMS['ne_api_step'], count=20_000_000) == 0, 'the same song is reported once')
+    mc.play(recsc, 1)
+    mc.call(PSYMS['ne_play_step'], a0=61000, count=80_000_000)
+    mc.call(PSYMS['ne_play_step'], a0=91000, count=80_000_000)
+    expect(mc.call(PSYMS['ne_api_step'], count=100_000_000) == 1 and len(mc.site.reqs) == 4
+           and all(str(json.loads(form_dict(q)['logs'])[0]['json']['id']) == '2501' for q in mc.site.reqs[2:]),
+           'switching songs accumulates and scrobbles the new song')
+    # pause breaks the continuous play timer
+    mc.play(recsc, 0); mc.play_status = 3
+    mc.call(PSYMS['ne_play_step'], a0=95000, count=80_000_000)
+    mc.play_status = 2
+    mc.call(PSYMS['ne_play_step'], a0=96000, count=80_000_000)
+    mc.call(PSYMS['ne_play_step'], a0=125000, count=80_000_000)
+    expect(mc.call(PSYMS['ne_api_step'], count=20_000_000) == 0, 'a pause resets the accumulated play time')
+
+    # likes: optimistic, result consumed, rollback + toast on failure, immediate guard failure
+    ml, _, recsl = _session([2600, 2601], now=1000)
+    ml.play(recsl, 0)
+    ml.site.reqs.clear(); ml.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    expect(_s32(ml.call(PSYMS['ne_like_toggle'], a0=recsl[0], count=5_000_000)) == 1 and ml.call(PSYMS['ne_rec_liked'], a0=recsl[0], count=1_000_000) == 1,
+           'like toggles optimistically to liked')
+    expect(ml.call(PSYMS['ne_api_step'], count=100_000_000) == 1 and len(ml.site.reqs) == 1
+           and ml.site.reqs[0]['url'].endswith('/api/radio/like') and form_dict(ml.site.reqs[0]).get('like') == 'true', 'the like request carries like=true')
+    ml.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    expect(ml.call(PSYMS['ne_rec_liked'], a0=recsl[0], count=1_000_000) == 1, 'successful like stays')
+    ml.site.answers = [{'rc': 0, 'code': 500, 'body': b''}]
+    expect(_s32(ml.call(PSYMS['ne_like_toggle'], a0=recsl[0], count=5_000_000)) == 0, 'unlike is optimistic')
+    ml.call(PSYMS['ne_api_step'], count=100_000_000)
+    ml.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
+    failed_toasts = toasts(ml)
+    expect(ml.call(PSYMS['ne_rec_liked'], a0=recsl[0], count=1_000_000) == 1 and failed_toasts == ['Try Again'],
+           'a failed unlike rolls back to liked and toasts')
+    ml.wifi = 0
+    expect(_s32(ml.call(PSYMS['ne_like_toggle'], a0=recsl[0], count=5_000_000)) == -1 and toasts(ml) == ['Try Again'], 'a guard failure refuses and toasts')
+    ml.wifi = 4
+    expect(_s32(ml.call(PSYMS['ne_like_toggle'], a0=ml.record(rid=5), count=5_000_000)) == -1, 'a non-NetEase record cannot be liked')
+
+
+SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests,
+            cover_tests, queue_tests, refresh_tests, lifecycle_tests]

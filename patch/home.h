@@ -322,6 +322,12 @@ extern int pod_queue_insert(void *rows, int after);
 #define POD_EDIT_LIBCSTL (-3)
 extern int pod_queue_move(unsigned from, unsigned to);
 extern int pod_queue_remove(unsigned i);
+/* patch/shuffle.c: NetEase queue helpers (patch/neplay.c): replace a record's path with a fresh URL, remove one record, read an index's REC_ID. */
+extern int pod_queue_replace_path(int expected_rec_id, const char *new_path);
+extern int pod_queue_remove_netease(int expected_rec_id);
+extern int pod_queue_id_at(int idx);
+extern int queuepage_netease_jump_complete(
+    void); /* patch/queuepage.c: re-read the open Queue page after an async NetEase row jump */
 extern void menu_arrange(void *win,
                          int extras); /* patch/menu.c: the rows as the saved list says (the scroll offset is clamped) */
 extern int

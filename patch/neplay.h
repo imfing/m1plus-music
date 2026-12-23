@@ -1,0 +1,20 @@
+/* NetEase Cloud Music playback bridge, URL keep-alive and Hook 51 (patch/neplay.c; docs/modules/netease.md "Playback"). */
+#pragma once
+#include "neparse.h"
+
+#define NE_REC_ID_BASE 0x60000000
+#define NE_QUEUE_MAX 500
+#define NE_URL_AGE_MAX 600000u
+
+int ne_play_start(const ne_row_t *rows, int n, int start, int shuffle);
+unsigned ne_play_gen(void);
+int ne_rec_ours(void *rec);
+int ne_playing_ours(void);
+int ne_rec_cover(void *rec, char *path, unsigned cap);
+int ne_rec_thumb(void *rec, char *path, unsigned cap);
+int ne_rec_size(void *rec);
+int ne_rec_liked(void *rec);
+int ne_like_toggle(void *rec);
+int ne_start_playqueue(int idx);
+void ne_play_step(unsigned now_ms);
+void ne_play_stop(void); /* explicit stop / logout: drop the session without writing the queue */

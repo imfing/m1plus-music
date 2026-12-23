@@ -1181,3 +1181,29 @@ int ne_api_scrobble(const char *id, unsigned gen) {
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
     return ne_enqueue(&j, 1);
 }
+
+/* Take the first result of one kind, leaving other results in their order (the playback session polls URL and like results while the pages poll theirs). */
+int ne_api_take_kind(int kind, ne_result_t *out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof *out);
+    pthread_mutex_lock(ne_mu);
+    int idx = -1;
+    for (int i = ne.rhead; i != ne.rtail; i = (i + 1) % NE_RESULTS)
+        if (ne.results[i].kind == kind) {
+            idx = i;
+            break;
+        }
+    if (idx < 0) {
+        pthread_mutex_unlock(ne_mu);
+        return 0;
+    }
+    *out = ne.results[idx];
+    for (int i = idx; i != ne.rtail; i = (i + 1) % NE_RESULTS) {
+        int nx = (i + 1) % NE_RESULTS;
+        ne.results[i] = ne.results[nx];
+    }
+    ne.rtail = (ne.rtail + NE_RESULTS - 1) % NE_RESULTS;
+    memset(&ne.results[ne.rtail], 0, sizeof(ne_result_t));
+    pthread_mutex_unlock(ne_mu);
+    return 1;
+}

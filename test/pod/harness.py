@@ -311,6 +311,7 @@ class Machine:
         self.handlers[PSYMS['stock_backtoplayer_trampoline']] = 'on_backtoplayer_onclick'   # stock's Now Playing handler, reached through its hook's trampoline
         for sym, nm in (('stock_setmode_trampoline', 'stock_setmode'), ('stock_loadplaylist_trampoline', 'stock_loadplaylist')):   # the Shuffle hooks' way back into stock (patch/shuffle.c)
             if sym in PSYMS: self.handlers[PSYMS[sym]] = nm
+        if hasattr(pod, 'START_PLAYQUEUE'): self.handlers[pod.START_PLAYQUEUE + 12] = 'start_playqueue'   # Hook 51's stock way back (patch/neplay.c)
         if 'album_open' in PSYMS: self.handlers[PSYMS['album_open']] = 'album_open'
         self.handlers[PSYMS['lib_deque_swap']] = 'lib_deque_swap'   # patch/libload.c: the model's deques are lists by handle, so the exchange is modelled (test/pod/libload.py runs the real one)
         # Cover Flow's shelf commits and moves (noinline in patch/coverflow.c): ('set_value', album), ('set_offset', off)
@@ -1152,6 +1153,8 @@ class Machine:
             self.mode = a0; self.calls.append(('mclSetPlayMode', a0))
         elif name == 'mclSetPlayPos':
             self.play_pos = a0; self.calls.append(('mclSetPlayPos', a0))
+        elif name == 'start_playqueue':   # stock start_playqueue (Hook 51's trampoline target, and the queue page rows without our override)
+            self.calls.append(('start_playqueue', a0)); self.play_pos = a0; ret = 1
         elif name == 'stock_setmode':   # stock's mclSetPlayMode behind the hook's trampoline (patch/shuffle.c sh_set_mode): the mode word, and the gapless preload closed for a mode other than 0 and 3
             self.mode = a0; self.calls.append(('stock_setmode', a0))
             if self.word(pod.DATA['MCL_PRELOAD'][0]) == 1 and a0 not in (0, 3): self.setword(pod.DATA['MCL_PRELOAD'][0], -1); self.calls.append(('closegapless',))

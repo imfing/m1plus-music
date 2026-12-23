@@ -1109,3 +1109,15 @@ int queue_open(void) {
     qp_load(0);
     return 0;
 }
+
+/* NetEase queue jump finished (patch/neplay.c hook 51): the queue page, when open, reads the queue again after the player's index moved. */
+int queuepage_netease_jump_complete(void) {
+    if (qp.win && qp.view && qp.g.tiles) {
+        if (!qp_valid())
+            qp_load(1);
+        else
+            qp_sync();
+        qp_kick();
+    }
+    return 0;
+}

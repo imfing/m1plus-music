@@ -898,10 +898,29 @@ static void edit_reverse(void *q, unsigned *o, unsigned lo,
     }
 }
 
+/* Remove the one row at idx (after pos) from q and keep Shuffle's saved order, the gapless preload and the saved order's
+ * preload target in step; the lock is held and size is the queue's current length. */
+static void queue_remove_locked(void *q, unsigned size, unsigned idx, int pos, void (*pop)(void *)) {
+    unsigned *o = sh.orig && sh.n == size ? sh.orig : (unsigned *)0, v, i;
+    if (sh.orig && !o) drop_order(); /* a stale order */
+    if (idx < size - 1) {
+        edit_reverse(q, o, idx + 1, size - 1);
+        edit_reverse(q, o, idx, size - 1);
+    }
+    if (idx == (unsigned)pos + 1) cancel_preload();
+    if (o) {
+        v = o[size - 1];
+        for (i = 0; i + 1 < size; ++i) o[i] -= o[i] > v;
+        sh.n = size - 1;
+    }
+    if (*(int *)MCL_PRELOAD_NEXT >= (int)(size - 1)) *(int *)MCL_PRELOAD_NEXT = -1;
+    pop(q);
+}
+
 static int queue_edit(unsigned from, unsigned to, int remove) {
     void *q;
     void (*pop)(void *) = (void (*)(void *))0;
-    unsigned size, *o, v, i;
+    unsigned size, *o;
     int pos, r = POD_EDIT_OK;
     sh_enter();
     q = play_queue();
@@ -913,27 +932,19 @@ static int queue_edit(unsigned from, unsigned to, int remove) {
         r = POD_EDIT_RANGE;
     else if (remove && !(pop = cstl_pop_back()))
         r = POD_EDIT_LIBCSTL;
-    else if (remove || from != to) {
-        if (remove) to = size - 1;
+    else if (remove)
+        queue_remove_locked(q, size, from, pos, pop);
+    else if (from != to) {
         o = sh.orig && sh.n == size ? sh.orig : (unsigned *)0;
         if (sh.orig && !o) drop_order(); /* a stale order */
         if (from < to) {
             edit_reverse(q, o, from + 1, to);
             edit_reverse(q, o, from, to);
-        } else if (from > to) {
+        } else {
             edit_reverse(q, o, to, from - 1);
             edit_reverse(q, o, to, from);
         }
         if (from == (unsigned)pos + 1 || to == (unsigned)pos + 1) cancel_preload();
-        if (remove) {
-            if (o) {
-                v = o[size - 1];
-                for (i = 0; i + 1 < size; ++i) o[i] -= o[i] > v;
-                sh.n = size - 1;
-            }
-            if (*(int *)MCL_PRELOAD_NEXT >= (int)(size - 1)) *(int *)MCL_PRELOAD_NEXT = -1;
-            pop(q);
-        }
     }
     sh_leave();
     return r;
@@ -941,3 +952,96 @@ static int queue_edit(unsigned from, unsigned to, int remove) {
 
 int pod_queue_move(unsigned from, unsigned to) { return queue_edit(from, to, 0); }
 int pod_queue_remove(unsigned i) { return queue_edit(i, i, 1); }
+
+/* ---------------------------------------------------------------------------
+ * NetEase Cloud Music queue helpers (patch/neplay.c, docs/modules/netease.md "Playback"): the playing queue's path of one NetEase
+ * record is replaced with a fresh URL, a NetEase record is removed, and a reading of the record id at an index. All take the payload lock
+ * and keep Shuffle's saved order and the gapless preload rule the same way the edit engine does.
+ */
+int pod_queue_replace_path(int expected_rec_id, const char *new_path) {
+    void *q;
+    char tmp[REC_SIZE], old[REC_SIZE];
+    int pos;
+    if (!new_path || !new_path[0]) return -1;
+    sh_enter();
+    q = play_queue();
+    pos = mclGetPlayPos();
+    unsigned n = q ? deque_size(q) : 0;
+    if (home_off() || dlna_running() || !q || pos < 0 || (unsigned)pos >= n) {
+        sh_leave();
+        return -1;
+    }
+    unsigned idx = n;
+    for (unsigned i = (unsigned)pos + 1; i < n; ++i)
+        if (I(deque_at(q, i), REC_ID) == expected_rec_id) {
+            idx = i;
+            break;
+        }
+    if (idx >= n) {
+        sh_leave();
+        return -1;
+    }
+    void *row = deque_at(q, idx);
+    memcpy(old, row, REC_SIZE);
+    memcpy(tmp, row, REC_SIZE);
+    P(tmp, REC_PATH) = (char *)new_path;
+    void *dq = _create_deque("stSongInfo");
+    if (!dq) {
+        sh_leave();
+        return -1;
+    }
+    deque_init(dq);
+    _deque_push_back(dq, tmp);
+    void *nr = deque_size(dq) == 1 ? deque_at(dq, 0) : (void *)0;
+    if (!nr) {
+        deque_destroy(dq);
+        sh_leave();
+        return -1;
+    }
+    memcpy(row, nr, REC_SIZE);
+    memcpy(nr, old, REC_SIZE); /* old strings, freed with the temporary deque */
+    deque_destroy(dq);
+    if (idx == (unsigned)pos + 1) {
+        cancel_preload();
+        if (*(int *)MCL_PRELOAD_NEXT > pos) *(int *)MCL_PRELOAD_NEXT = -1;
+    }
+    sh_leave();
+    return 0;
+}
+
+int pod_queue_remove_netease(int expected_rec_id) {
+    void *q;
+    void (*pop)(void *) = cstl_pop_back();
+    int pos;
+    sh_enter();
+    q = play_queue();
+    pos = mclGetPlayPos();
+    unsigned size = q ? deque_size(q) : 0;
+    if (home_off() || dlna_running() || !q || pos < 0 || (unsigned)pos >= size || !pop) {
+        sh_leave();
+        return -1;
+    }
+    unsigned idx = size;
+    for (unsigned i = (unsigned)pos + 1; i < size; ++i)
+        if (I(deque_at(q, i), REC_ID) == expected_rec_id) {
+            idx = i;
+            break;
+        }
+    if (idx >= size) {
+        sh_leave();
+        return -1;
+    }
+    queue_remove_locked(q, size, idx, pos, pop);
+    sh_leave();
+    return 0;
+}
+
+int pod_queue_id_at(int idx) {
+    void *q;
+    int id = 0;
+    sh_enter();
+    q = play_queue();
+    if (q && idx >= 0 && (unsigned)idx < deque_size(q)) id = I(deque_at(q, (unsigned)idx), REC_ID);
+    sh_leave();
+    return id;
+}
