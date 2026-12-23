@@ -382,6 +382,7 @@ NE_IMPORT = '/mnt/mmc/.m1plus/netease-cookie-import.txt'
 RES_SIZE = 232
 K_KEY, K_POLL, K_VERIFY, K_IMPORT, K_LOGOUT, K_ACCOUNT, K_ROWS, K_URLS, K_LIKE, K_SCROBBLE = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 NE_OK, NE_ERR, NE_NOWIFI, NE_NOCLOCK, NE_NOCERT, NE_CERT, NE_AUTH, NE_BLOCKED = 0, 1, 2, 3, 4, 5, 6, 7
+NL_IDLE, NL_KEY_LOADING, NL_SHOW_QR, NL_SCANNED, NL_EXPIRED, NL_VERIFYING, NL_BLOCKED, NL_ERROR, NL_LOGGED_IN_VIEW = range(9)
 
 
 class ApiSite:
@@ -711,4 +712,245 @@ def login_tests(ctx):
            and mm.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1, 'logout removes the cookie file, clears the login and bumps auth_gen')
 
 
-SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests]
+class LoginM(Machine):
+    """Machine that also keeps every call across calls (the page's text is the last text set on its widget)."""
+    def __init__(self):
+        super().__init__()
+        self.allcalls = []
+
+    def call(self, *a, **k):
+        r = super().call(*a, **k)
+        self.allcalls.extend(self.calls)
+        return r
+
+    def text(self, name):
+        w = self.widgets[name]
+        for c in reversed(self.allcalls):
+            if c[0] == 'widget_set_text_utf8' and c[1] == w:
+                return c[2].encode('latin-1').decode('utf-8')
+            if c[0] == 'widget_set_text_utf8' and c[1] == w:
+                return c[2]
+        return ''
+
+
+def login_m(answers=None, jar=None):
+    """A machine with the NELOGIN page widgets bound, the CA bundle, deterministic /dev/urandom and the scripted server."""
+    m = LoginM()
+    m.wall = 1800000000
+    m.present.add(CA)
+    m.fs['/dev/urandom'] = bytes(range(128))
+    if jar is not None: m.fs[NE_COOKIE] = jar.encode() if isinstance(jar, str) else jar
+    m.site = ApiSite(m, answers)
+    m.curl_site = m.site
+    names = ['btn_return', 'btn_backtoplayer', 'ne_qr_card', 'ne_qr_code', 'ne_login_status', 'ne_login_nick',
+             'ne_login_vip', 'ne_login_retry', 'ne_login_import', 'ne_login_logout']
+    m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(names)}
+    m.win = m.window
+    return m
+
+
+def login_open(m):
+    r = m.call(PSYMS['nelogin_open'], count=20_000_000)
+    t = [c for c in m.calls if c[0] == 'timer_add' and c[2] == 250]
+    return r, (t[0][1] if t else 0)
+
+
+def login_tick(m, tick):
+    return m.call(tick, count=80_000_000)
+
+
+def login_step(m):
+    return m.call(PSYMS['ne_api_step'], count=120_000_000)
+
+
+def shows(m, name):
+    return m.props.get((m.widgets[name], 'visible'), 1) == 1
+
+
+def visible_names(m):
+    return {n for n in ('ne_qr_card', 'ne_qr_code', 'ne_login_status', 'ne_login_nick', 'ne_login_vip', 'ne_login_retry', 'ne_login_import', 'ne_login_logout') if shows(m, n)}
+
+
+def status_now(m):
+    return m.text('ne_login_status')
+
+
+def login_ui_tests(ctx):
+    """Sign In/account page asset, guards, QR states/poll timing/180 s timeout, 803 verify, import and logout."""
+    expect = ctx.expect
+    import necode
+    from awtk_ui import parse as parse_ui
+    asset = parse_ui(open(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui/m1plus_nelogin.bin'), 'rb').read())
+    W = lambda n: asset.find(n)
+    card, qr = W('ne_qr_card'), W('ne_qr_code')
+    expect(asset.name == 'm1plus_nelogin_page' and W('label_title').get('tr_text') == 'Sign In'
+           and all(W(n) is not None for n in ('btn_return', 'btn_backtoplayer', 'ne_login_status', 'ne_login_nick', 'ne_login_vip', 'ne_login_retry', 'ne_login_import', 'ne_login_logout')),
+           'the Sign In asset has the navbar, card, code, status, account and action controls')
+    expect((card.x, card.y, card.w, card.h) == (16, 54, 288, 288) and (qr.x, qr.y, qr.w, qr.h) == (9, 9, 270, 270)
+           and all(card.get(f'style:{st}:bg_color') == '#FFFFFF' and card.get(f'style:{st}:round_radius') == '18' for st in ('normal', 'pressed', 'focused')),
+           'the white rounded NEQR_CARD 288 x 288 at x 16 holds the 270 x 270 code view 9 px inset (6 px modules, 4-module quiet zone)')
+    expect(W('ne_qr_card').get('visible') == 'false' and W('ne_qr_card').get('sensitive') == 'false'
+           and all(W(n).get('visible') == 'false' and W(n).get('sensitive') == 'false' for n in ('ne_login_nick', 'ne_login_vip', 'ne_login_logout')),
+           'hidden widgets start invisible and insensitive')
+    expect(all(W(n).y + W(n).h <= 450 and W(n).x + W(n).w <= 320 for n in ('ne_login_status', 'ne_login_nick', 'ne_login_vip', 'ne_login_retry', 'ne_login_import', 'ne_login_logout')),
+           'every login control sits inside the 320 x 450 window')
+
+    # guards: no worker thread, message shown, retry available
+    for setup, key in ((lambda m: setattr(m, 'wifi', -1), 'No Wi-Fi'), (lambda m: setattr(m, 'wall', 1700000000), 'Set the date first'),
+                       (lambda m: (m.present.discard(CA), m.fs.pop(CA, None)), 'Certificates missing')):
+        m = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"k"}'}])
+        setup(m)
+        rr, tick = login_open(m)
+        expect(rr == 0 and tick and m.call(PSYMS['nelogin_state'], count=100000) == NL_ERROR and m.thread is None
+               and 'pthread_create' not in [x[0] for x in m.calls] and not m.site.reqs and status_now(m) == key
+               and shows(m, 'ne_login_retry') and shows(m, 'ne_login_import') and not shows(m, 'ne_qr_card'),
+               f'guard failure displays {key!r}, shows retry/import and starts no worker ({status_now(m)})')
+        expect(m.call(PSYMS['ne_api_step'], count=1_000_000) == 0, 'nothing was queued')
+
+    # key -> SHOW_QR -> timed polls (no overlap) -> SCANNED -> EXPIRED; QR paint
+    answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'},
+               {'rc': 0, 'code': 200, 'body': b'{"code":801}'},
+               {'rc': 0, 'code': 200, 'body': b'{"code":802}'},
+               {'rc': 0, 'code': 200, 'body': b'{"code":800}'}]
+    m = login_m(answers)
+    rr, tick = login_open(m)
+    expect(rr == 0 and m.call(PSYMS['nelogin_state'], count=100000) == NL_KEY_LOADING and status_now(m) == 'Loading…'
+           and shows(m, 'ne_login_status') and not shows(m, 'ne_qr_card') and m.thread is not None and tick,
+           'opening without a cookie starts the QR key request in KEY_LOADING')
+    expect(login_step(m) == 1 and login_tick(m, tick) is not None, 'key result arrives')
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_SHOW_QR and shows(m, 'ne_qr_card') and shows(m, 'ne_qr_code')
+           and m.text('ne_login_status') == 'Scan with NetEase Cloud Music'
+           and shows(m, 'ne_login_retry') and m.site.reqs[0]['url'].endswith('/api/login/qrcode/unikey'),
+           'SHOW_QR shows the card and prompt')
+    # paint the QR: white paper then dark runs, all inside the 270 px view and its quiet zone
+    fn, cctx = m.bound[(m.widgets['ne_qr_code'], O['EVT_AFTER_PAINT'])]
+    e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e + O['EVENT_PAINT_CANVAS'], m.alloc(64))
+    m.fills = []; m.fill_color = 0; m.call(fn, a0=cctx, a1=e, count=20_000_000)
+    fills = list(m.fills)
+    rows = necode.encode('https://music.163.com/login?codekey=kc')
+    dark = set()
+    for col, x, y, w, h in fills[1:]:
+        expect(col == 0xff000000 and y % 6 == 0 and h == 6 and w % 6 == 0 and x >= 24 and x + w <= 24 + 37 * 6 and y >= 24 and y + h <= 24 + 37 * 6, f'a dark QR run at ({x},{y},{w},{h})')
+        for xx in range(x // 6, (x + w) // 6):
+            dark.add((y // 6 - 4, xx - 4))
+    want_dark = {(y, x) for y in range(37) for x in range(37) if rows[y][x]}
+    expect(fills[0] == (0xffffffff, 0, 0, 270, 270) and dark == want_dark
+           and all(0 <= y < 37 and 0 <= x < 37 for y, x in dark),
+           f'the paint fills white 270 x 270 then the merged dark runs of the model inside the 4-module quiet zone ({len(fills)} fills)')
+    # poll not before 2 s, then one at a time
+    m.clock += 1999; m.calls = []; login_tick(m, tick)
+    expect(m.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and len(m.site.reqs) == 1, 'no poll before 2.0 s')
+    m.clock += 1; login_tick(m, tick)   # queues one poll
+    m.clock += 3000; m.calls = []; login_tick(m, tick)
+    expect(login_step(m) == 1 and login_step(m) == 0 and len(m.site.reqs) == 2, 'one poll at a time: a second tick while it waits queues no other job')
+    login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_SHOW_QR and len(m.site.reqs) == 2
+           and m.site.reqs[1]['url'].endswith('/api/login/qrcode/client/login') and form_dict(m.site.reqs[1]) == {'key': 'kc', 'type': '3'},
+           'poll 801 returns SHOW_QR and asks client/login with key=kc&type=3')
+    m.clock += 2000; login_tick(m, tick); login_step(m); login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_SCANNED and status_now(m) == 'Scanned, confirm on phone' and shows(m, 'ne_qr_card') and shows(m, 'ne_qr_code'),
+           '802 enters SCANNED with the confirmation prompt and keeps the card')
+    m.clock += 2000; login_tick(m, tick); login_step(m); login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_EXPIRED and status_now(m) == 'QR code expired' and shows(m, 'ne_login_retry'),
+           '800 enters EXPIRED, stops polling and shows Refresh QR Code')
+    m.clock += 5000; m.calls = []; login_tick(m, tick)
+    expect(m.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and len(m.site.reqs) == 4, 'EXPIRED sends no more polls')
+
+    # local 180 s timeout; retry starts a new key flow
+    m = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"k1"}'}, {'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"k2"}'}])
+    rr, tick = login_open(m); login_step(m); login_tick(m, tick)
+    m.clock += 180000
+    m.calls = []; login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_EXPIRED and status_now(m) == 'QR code expired', '180 s local timeout enters EXPIRED')
+    m.click('ne_login_retry')
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_KEY_LOADING and status_now(m) == 'Loading…', 'Retry starts a new key request')
+    login_step(m); login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_SHOW_QR and len(m.site.reqs) == 2 and m.site.reqs[1]['url'].endswith('/api/login/qrcode/unikey'), 'the retried key reaches SHOW_QR')
+
+    # blocked -462: no auto retry, import and retry buttons are offered
+    m = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'}, {'rc': 0, 'code': 200, 'body': b'{"code":-462}'}])
+    rr, tick = login_open(m); login_step(m); login_tick(m, tick); m.clock += 2000; login_tick(m, tick); login_step(m); login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_BLOCKED and status_now(m).startswith('NetEase requested verification')
+           and shows(m, 'ne_login_retry') and shows(m, 'ne_login_import') and not shows(m, 'ne_qr_card'),
+           'blocked shows the human-verification message with retry and import')
+    m.clock += 5000; m.calls = []; login_tick(m, tick)
+    expect(m.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and len(m.site.reqs) == 2, 'blocked does not auto-retry')
+
+    # 803 with MUSIC_U -> verify -> account success closes back to the root; missing MUSIC_U fails
+    ok803 = {'rc': 0, 'code': 200, 'body': b'{"code":803}', 'head': ['Set-Cookie: MUSIC_U=secret-u; Path=/', 'Set-Cookie: __csrf=csrf; Path=/', 'Set-Cookie: BAIDUID=drop; Path=/']}
+    prof = {'rc': 0, 'code': 200, 'body': b'{"code":200,"profile":{"userId":"42","nickname":"Nick","vipType":3},"account":{"id":42}}'}
+    m = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'}, ok803, prof])
+    rr, tick = login_open(m); login_step(m); login_tick(m, tick); m.clock += 2000; login_tick(m, tick); login_step(m); login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_VERIFYING and status_now(m) == 'Verifying…' and not shows(m, 'ne_qr_card')
+           and len(m.site.reqs) == 2, '803 enters VERIFYING and queues the account check')
+    login_step(m); m.calls = []; login_tick(m, tick)
+    expect(('navigator_back',) in m.calls and len(m.site.reqs) == 3 and m.site.reqs[2]['url'].endswith('/api/nuser/account/get')
+           and NE_COOKIE in m.fs and b'MUSIC_U=secret-u' in m.fs[NE_COOKIE] and m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1,
+           'verify success writes the cookie and returns to the root page')
+    m2 = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'}, {'rc': 0, 'code': 200, 'body': b'{"code":803}', 'head': ['Set-Cookie: __csrf=only; Path=/']}])
+    rr, tick = login_open(m2); login_step(m2); login_tick(m2, tick); m2.clock += 2000; login_tick(m2, tick); login_step(m2); login_tick(m2, tick)
+    expect(m2.call(PSYMS['nelogin_state'], count=100000) == NL_ERROR and status_now(m2) == 'Could not sign in' and len(m2.site.reqs) == 2 and NE_COOKIE not in m2.fs,
+           '803 without MUSIC_U is an error, no verify request and no cookie file')
+
+    # import: guard/error states and success closing to root
+    imp_txt = b'Cookie: MUSIC_U=imported-u; __csrf=ic; BAIDUID=drop\r\n'
+    m = login_m([prof]); m.wifi = -1; rr, tick = login_open(m)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_ERROR and m.thread is None, 'import test starts from a guarded page')
+    m.wifi = 4; m.fs[NE_IMPORT] = imp_txt; g0 = m.call(PSYMS['ne_auth_gen'], count=100000)
+    m.click('ne_login_import')
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_VERIFYING and status_now(m) == 'Verifying…' and m.thread is not None, 'Import Cookie starts the worker')
+    login_step(m); m.calls = []; login_tick(m, tick)
+    expect(('navigator_back',) in m.calls and NE_COOKIE in m.fs and b'MUSIC_U=imported-u' in m.fs[NE_COOKIE] and NE_IMPORT not in m.fs
+           and m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1 and m.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1,
+           'import success writes the cookie, removes the source and closes the page')
+    m = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":301}'}]); m.wifi = -1; rr, tick = login_open(m); m.wifi = 4; m.fs[NE_IMPORT] = imp_txt
+    m.click('ne_login_import'); login_step(m); m.calls = []; login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_ERROR and status_now(m) == 'Import failed' and NE_IMPORT in m.fs and NE_COOKIE not in m.fs
+           and ('navigator_back',) not in m.calls, 'import failure keeps the source file and shows Import failed')
+    m = login_m([prof]); m.wifi = -1; rr, tick = login_open(m); m.wifi = 4; m.fs[NE_IMPORT] = b'MUSIC_U=broken; BROKEN'
+    m.click('ne_login_import'); login_step(m); m.calls = []; login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_ERROR and status_now(m) == 'Import failed' and NE_IMPORT in m.fs and len(m.site.reqs) == 0,
+           'malformed import file fails without a request and is kept')
+
+    # logged-in account view, rescan, logout confirm and cleanup
+    m = login_m([prof, {'rc': 0, 'code': 200, 'body': b'{"code":200}'}], jar='MUSIC_U=token; __csrf=c')
+    rr, tick = login_open(m)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_LOGGED_IN_VIEW and shows(m, 'ne_login_nick') and shows(m, 'ne_login_vip')
+           and shows(m, 'ne_login_logout') and not shows(m, 'ne_qr_card') and not shows(m, 'ne_login_status')
+           , 'a saved login opens the account view')
+    login_step(m); login_tick(m, tick)
+    expect(m.text('ne_login_nick') == 'Nick'
+           and m.text('ne_login_vip') == 'VIP member'
+           and m.text('ne_login_retry') == 'Scan Again',
+           'the account view shows nickname, VIP membership and Scan Again')
+    m.confirm_yes = False; m.calls = []; m.click('ne_login_logout')
+    expect(m.site.reqs and len(m.site.reqs) == 1 and NE_COOKIE in m.fs, 'answering No to logout changes nothing')
+    m.confirm_yes = True; g0 = m.call(PSYMS['ne_auth_gen'], count=100000); m.click('ne_login_logout')
+    expect(len(m.site.reqs) == 1, 'answering Yes queues logout')
+    login_step(m); m.calls = []; login_tick(m, tick)
+    expect(all(q['url'].endswith('/api/logout') for q in m.site.reqs[1:]) and ('navigator_back',) in m.calls and NE_COOKIE not in m.fs
+           and m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 0 and m.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1,
+           'logout calls /api/logout, clears the file and login, bumps auth_gen and returns to root')
+    # retry from the account view switches to QR sign-in for another account
+    m = login_m([prof, {'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"new"}'}], jar='MUSIC_U=token; __csrf=c')
+    rr, tick = login_open(m); login_step(m); login_tick(m, tick)
+    m.click('ne_login_retry')
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_KEY_LOADING and not shows(m, 'ne_login_nick') and status_now(m) == 'Loading…',
+           'Scan Again leaves the account view for KEY_LOADING')
+    login_step(m); login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_SHOW_QR and len(m.site.reqs) == 2, 'the new sign-in reaches SHOW_QR')
+
+    # closing the page removes the timer; late worker results and an old tick touch no widget
+    m = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'}])
+    rr, tick = login_open(m)
+    dfn, dctx = m.bound[(m.win, O['EVT_DESTROY'])]
+    m.calls = []; m.call(dfn, a0=dctx, a1=0, count=5_000_000)
+    expect(('timer_remove',) in [x[:1] for x in m.calls] or any(x[0] == 'timer_remove' for x in m.calls), 'destroy removes the page timer')
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_IDLE, 'destroy clears the page state')
+    login_step(m); m.calls = []; login_tick(m, tick)
+    expect(not any(x[0].startswith('widget_') for x in m.calls), 'a late tick after close touches no widget')
+    rr2, tick2 = login_open(m)
+    expect(rr2 == 0 and tick2 and m.call(PSYMS['nelogin_state'], count=100000) == NL_KEY_LOADING, 'the page can open again after destroy')
+
+
+SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests]

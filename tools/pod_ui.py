@@ -3824,18 +3824,58 @@ def build_nemusic_page(page):
     return root
 
 
+# NetEase sign-in / account page (patch/nelogin.c, docs/modules/netease.md): a white rounded QR card, status line, two action pills,
+# and the account view's nickname / VIP line / Sign Out button. NEQR_CARD is the white card; the code view inside is 270 x 270 at (9, 9)
+# so the 37 modules at 6 px plus a 4-module quiet zone (24 px) sit centred, 33 px from the card edge.
+NEQR_CARD = 288
+NEQR_VIEW = 270
+NEQR_MARGIN = (NEQR_CARD - NEQR_VIEW) // 2
+
+
+def _login_button(name, x, y, w, h, key):
+    b = Widget('button', x, y, w, h, [('name', name), ('enable', 'true'), pod_i18n.text_prop(key)])
+    for st in STATES:
+        styled(b, (st,), 'bg_color', LINE_RGB if st == 'pressed' else '#141414' if st == 'disable' else SURFACE_RGB)
+        styled(b, (st,), 'text_color', SUB_RGB if st == 'disable' else INK_RGB)
+        styled(b, (st,), 'font_size', '17')
+        styled(b, (st,), 'border_width', '0')
+        styled(b, (st,), 'round_radius', '20')
+        styled(b, (st,), 'text_align_h', 'center')
+        styled(b, (st,), 'text_align_v', 'middle')
+    return b
+
+
+def _login_label(name, x, y, w, h, key, px, colour):
+    lab = Widget('label', x, y, w, h, [('name', name)] + ([pod_i18n.text_prop(key)] if key else [('text', '')]))
+    for st in ('normal', 'disable', 'focused'):
+        styled(lab, (st,), 'font_size', str(px))
+        styled(lab, (st,), 'text_color', colour)
+        styled(lab, (st,), 'text_align_h', 'center')
+        styled(lab, (st,), 'text_align_v', 'middle')
+    return lab
+
+
 def build_nelogin_page(page):
-    """NetEase Sign In / account window (patch/nelogin.c): skeleton; QR card and status controls come with the login task."""
+    """NetEase Sign In / account window (patch/nelogin.c): the QR card and code, status line, retry/import pills and the logged-in account controls."""
     root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
     styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
     root.children.append(navbar(page.title))
-    lv = stock_list([], True)
-    lv.set('name', 'nelogin_listview')
-    sv = lv.children[0]
-    sv.set('name', 'nelogin_scrollview')
-    sv.children.append(Widget('view', 0, 0, SCREEN_W, GRID_VIEW_H, [('name', 'nelogin_view')]))
-    root.children.append(lv)
-    root.children.append(nav_fade(shown=False))
+    card = hidden(Widget('view', (SCREEN_W - NEQR_CARD) // 2, 54, NEQR_CARD, NEQR_CARD, [('name', 'ne_qr_card'), ('sensitive', 'false')]))
+    for st in STATES:
+        styled(card, (st,), 'bg_color', '#FFFFFF')
+        styled(card, (st,), 'round_radius', '18')
+        styled(card, (st,), 'border_width', '0')
+    qr = Widget('view', NEQR_MARGIN, NEQR_MARGIN, NEQR_VIEW, NEQR_VIEW, [('name', 'ne_qr_code'), ('sensitive', 'false')])
+    for st in STATES:
+        styled(qr, (st,), 'bg_color', '#FFFFFF')
+    card.children.append(qr)
+    root.children.append(card)
+    root.children.append(_login_label('ne_login_status', 10, 346, SCREEN_W - 20, 44, 'Scan with NetEase Cloud Music', 15, INK_RGB))
+    root.children.append(hidden(_login_label('ne_login_nick', 16, 108, SCREEN_W - 32, 40, 'Account', 24, INK_RGB)))
+    root.children.append(hidden(_login_label('ne_login_vip', 16, 150, SCREEN_W - 32, 28, 'VIP member', 15, SUB_RGB)))
+    root.children.append(hidden(_login_button('ne_login_logout', 16, 270, SCREEN_W - 32, 42, 'Sign Out')))
+    root.children.append(_login_button('ne_login_retry', 16, 396, 140, 40, 'Refresh QR Code'))
+    root.children.append(_login_button('ne_login_import', 164, 396, 140, 40, 'Import Cookie'))
     return root
 
 

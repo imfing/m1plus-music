@@ -2541,6 +2541,40 @@ TEXT.update([
     _t('HD Effect', '高清臻音', '高清臻音', 'HDエフェクト', 'HD 효과', 'Effet HD', 'HD-Effekt', 'Efecto HD', 'Effetto HD', 'เอชดีเอฟเฟกต์', 'Efekt HD', 'HD-эффект', 'HD-ефект'),
 ])
 
+TEXT.update([
+    _t('Scan with NetEase Cloud Music', '使用网易云音乐扫码', '使用網易雲音樂掃碼', '网易云音楽でスキャン', '넷이즈 클라우드 뮤직으로 스캔',
+       'Scanner avec Musique NetEase Cloud', 'Mit NetEase Cloud Musik scannen', 'Escanear con Música NetEase Cloud', 'Scansiona con Musica NetEase Cloud',
+       'สแกนด้วยเพลง NetEase Cloud', 'Zeskanuj w Muzyce NetEase Cloud', 'Сканируйте в Музыке NetEase Cloud', 'Скануйте в Музиці NetEase Cloud'),
+    _t('Scanned, confirm on phone', '已扫码，请在手机上确认', '已掃碼，請在手機上確認', 'スキャン済み、スマホで確認してください', '스캔됨, 휴대폰에서 확인하세요',
+       'Scanné, confirmez sur le téléphone', 'Gescannt, auf dem Telefon bestätigen', 'Escaneado, confirma en el teléfono', 'Scansionato, conferma sul telefono',
+       'สแกนแล้ว โปรดยืนยันบนโทรศัพท์', 'Zeskanowano, potwierdź w telefonie', 'Отсканировано, подтвердите на телефоне', 'Відскановано, підтвердьте на телефоні'),
+    _t('QR code expired', '二维码已过期', '二維碼已過期', 'QRコードの期限切れ', 'QR 코드 만료됨', 'Code QR expiré', 'QR-Code abgelaufen', 'Código QR caducado',
+       'Codice QR scaduto', 'คิวอาร์โค้ดหมดอายุ', 'Kod QR wygasł', 'Срок действия QR-кода истёк', 'Термін дії QR-коду минув'),
+    _t('Refresh QR Code', '刷新二维码', '重新整理二維碼', 'QRコードを更新', 'QR 코드 새로 고침', 'Actualiser le code QR', 'QR-Code aktualisieren', 'Actualizar código QR',
+       'Aggiorna codice QR', 'รีเฟรชคิวอาร์โค้ด', 'Odśwież kod QR', 'Обновить QR-код', 'Оновити QR-код'),
+    _t('NetEase requested verification. Import a cookie file.', '网易要求人机验证，请导入 Cookie 文件', '網易要求人機驗證，請匯入 Cookie 檔案',
+       '网易が認証を要求しています。Cookieファイルをインポートしてください', '넷이즈가 인증을 요청했습니다. 쿠키 파일을 가져오세요',
+       'NetEase demande une vérification. Importez un fichier de cookies.', 'NetEase verlangt eine Prüfung. Cookie-Datei importieren.',
+       'NetEase pide verificación. Importa un archivo de cookies.', 'NetEase chiede una verifica. Importa un file di cookie.',
+       'NetEase ขอการยืนยัน นำเข้าไฟล์คุกกี้', 'NetEase wymaga weryfikacji. Zaimportuj plik cookies.', 'NetEase требует проверку. Импортируйте файл cookie.',
+       'NetEase вимагає перевірки. Імпортуйте файл cookie.'),
+    _t('Import Cookie', '导入 Cookie', '匯入 Cookie', 'Cookieをインポート', '쿠키 가져오기', 'Importer un cookie', 'Cookie importieren', 'Importar cookie',
+       'Importa cookie', 'นำเข้าคุกกี้', 'Importuj cookie', 'Импортировать cookie', 'Імпортувати cookie'),
+    _t('Scan Again', '重新扫码', '重新掃碼', '再スキャン', '다시 스캔', 'Scanner à nouveau', 'Erneut scannen', 'Escanear de nuevo', 'Scansiona di nuovo',
+       'สแกนอีกครั้ง', 'Zeskanuj ponownie', 'Сканировать снова', 'Сканувати знову'),
+    _t('Verifying…', '正在验证…', '正在驗證…', '確認中…', '확인 중…', 'Vérification…', 'Wird geprüft…', 'Verificando…', 'Verifica in corso…', 'กำลังตรวจสอบ…',
+       'Weryfikowanie…', 'Проверка…', 'Перевірка…'),
+    _t('VIP member', 'VIP 会员', 'VIP 會員', 'VIP会員', 'VIP 회원', 'Membre VIP', 'VIP-Mitglied', 'Miembro VIP', 'Membro VIP', 'สมาชิก VIP', 'Członek VIP',
+       'VIP-участник', 'VIP-учасник'),
+    _t('Sign out of NetEase Cloud Music?', '退出网易云音乐登录？', '登出網易雲音樂？', '网易云音楽からサインアウトしますか？', '넷이즈 클라우드 뮤직에서 로그아웃할까요?',
+       'Se déconnecter de Musique NetEase Cloud ?', 'Von NetEase Cloud Musik abmelden?', '¿Cerrar sesión en Música NetEase Cloud?', 'Uscire da Musica NetEase Cloud?',
+       'ออกจากระบบเพลง NetEase Cloud?', 'Wylogować się z Muzyki NetEase Cloud?', 'Выйти из Музыки NetEase Cloud?', 'Вийти з Музики NetEase Cloud?'),
+    _t('Could not sign in', '无法登录', '無法登入', 'サインインできません', '로그인할 수 없음', 'Impossible de se connecter', 'Anmeldung nicht möglich',
+       'No se pudo iniciar sesión', 'Impossibile accedere', 'ลงชื่อเข้าใช้ไม่ได้', 'Nie można się zalogować', 'Не удалось войти', 'Не вдалося увійти'),
+    _t('Import failed', '导入失败', '匯入失敗', 'インポートに失敗しました', '가져오기 실패', "Échec de l'importation", 'Import fehlgeschlagen', 'Error al importar',
+       'Importazione non riuscita', 'นำเข้าไม่สำเร็จ', 'Import nie powiódł się', 'Ошибка импорта', 'Помилка імпорту'),
+])
+
 KEYS = sorted(TEXT)
 
 
