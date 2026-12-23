@@ -3,6 +3,8 @@
 #include "neparse.h"
 
 #define NE_REC_ID_BASE 0x60000000
+#define NE_LIKE_REC_ID \
+    0x7e000000 /* a synthetic record id for liking a browse row (the song id in REC_NAME; no playback slot) */
 #define NE_QUEUE_MAX 500
 #define NE_URL_AGE_MAX 600000u
 

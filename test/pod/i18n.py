@@ -277,7 +277,7 @@ def run(ctx):
         if page.kind == 'pdcfg': labels = list(enumerate(pod_pages.PULLDOWN_TILES))   # the Control Center page's rows are the tiles, between the mark and the handle
         keys = [(english, [c for c in tree.find(f'pod_row{i}').children if c.type == 'hscroll_label'][0].w) for i, english in labels]
         for loc in LOC:
-            if pod_i18n.key_for(page.title) and page.kind not in ('songs', 'grid'):   # the Songs page's small title is hidden by the payload where it does not fit (test/pod/songs.py); the Albums page's is cut with an ellipsis (below)
+            if pod_i18n.key_for(page.title) and page.kind not in ('songs', 'grid', 'nemusic'):   # the Songs page's small title is hidden by the payload where it does not fit (test/pod/songs.py); the Albums page's is cut with an ellipsis (below); the NetEase page's is cut to the room by m1_fit (patch/nepage.c np_set_title, test/pod/netease.py ui_tests)
                 w = width(tr_text(loc, pod_i18n.key_for(page.title)), title_px)
                 if w > lt.w: over.append((page.key, 'title', loc, w, lt.w))
             for english, room in keys:

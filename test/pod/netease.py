@@ -988,7 +988,7 @@ def _url_ids(req):
     return [str(x) for x in json.loads(form_dict(req)['ids'])]
 
 
-class PlayMachine(Machine):
+class PlayMachine(ListMachine):
     """The stock deque's copy and destroy (stSongInfo strings at +4..+2c), the playing_page copy, plus a controllable Radio running flag."""
 
     def _hook(self, u, address, size, _):
@@ -1037,6 +1037,113 @@ def play_m(answers=None, jar=None):
     m.install_libcstl()
     if 'rd_running' in PSYMS: m.handlers[PSYMS['rd_running']] = 'rd_running'
     return m
+
+
+class PageMachine(PlayMachine):
+    """The page machine: captures widget texts and lets a test watch payload calls."""
+
+    def __init__(self):
+        super().__init__()
+        self.wtext = {}
+        self.traps = {}
+        self.trap_log = []
+
+    def _hook(self, u, address, size, _):
+        if address in self.traps:
+            self.trap_log.append((self.traps[address],) + tuple(u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3)))
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
+        name = self.handlers.get(address, '')
+        if name in ('widget_set_text_utf8', 'widget_set_tr_text'):
+            super()._hook(u, address, size, _)
+            a0 = u.reg_read(UC_MIPS_REG_A0)
+            t = self.wtext.get(a0)
+            if t is not None: self.wtext[a0] = t.encode('latin-1').decode('utf-8', 'replace')
+            return
+        return super()._hook(u, address, size, _)
+
+
+PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
+              'label_row_title', 'label_row_sub', 'label_badge', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
+              'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
+PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
+PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
+
+
+def page_m(answers=None, logged=False):
+    m = PageMachine()
+    m.wall = 1800000000
+    m.present.add(CA)
+    m.fs['/dev/urandom'] = bytes(range(128))
+    if logged: m.fs[NE_COOKIE] = b'MUSIC_U=token; __csrf=csrf'
+    m.site = ApiSite(m, [answers] if callable(answers) else answers); m.curl_site = m.site
+    m.install_libcstl()
+    if 'rd_running' in PSYMS: m.handlers[PSYMS['rd_running']] = 'rd_running'
+    for n in PAGE_NAMES:
+        w = m.alloc(0x180); m.u.mem_write(w, bytes(0x180)); m.widgets[n] = w   # (scroll_view and view structs are larger than 0x80: the view's y must not overlap the scroll_view)
+    m.view, m.sv = m.widgets['nemusic_view'], m.widgets['nemusic_scrollview']
+    m.canvas = m.alloc(0x80)
+    m.live_scroll = {m.sv}
+    m.wtext[m.widgets['ne_play']] = m.tr('Play')
+    m.wtext[m.widgets['ne_shuffle']] = m.tr('Shuffle')
+    return m
+
+
+def page_open(m):
+    m.calls = []
+    return _s32(m.call(PSYMS['nemusic_open'], count=120_000_000))
+
+
+def page_tick(m):
+    return m.call(m.timers[-1][0], a0=0, count=120_000_000)
+
+
+def page_paint(m, off=0):
+    m.setword(m.sv + O['SC_YOFF'], off & 0xffffffff)
+    m.setword(m.view + 4, (-off) & 0xffffffff)   # widget_to_local includes the scroll offset (the content view sits at -off)
+    ev = m.paint_event()
+    m.setword(m.canvas + O['CANVAS_OY'], (-off) & 0xffffffff)
+    fn, ctx = m.bound[(m.view, O['EVT_AFTER_PAINT'])]
+    m.blits.clear(); m.texts.clear(); m.text_styles.clear(); m.fills.clear()
+    m.call(fn, a0=ctx, a1=ev, count=200_000_000)
+    return list(m.texts), list(m.text_styles), list(m.blits), list(m.fills)
+
+
+def page_tap(m, y, x=100, dx=0, dy=0, off=0):
+    m.setword(m.sv + O['SC_YOFF'], off & 0xffffffff)
+    m.setword(m.view + 4, (-off) & 0xffffffff)
+    e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e, 0xff); m.setword(e + 8, 1000); m.setword(e + 0x18, x); m.setword(e + 0x1c, y)
+    fn, ctx = m.bound[(m.view, O['EVT_POINTER_DOWN'])]
+    m.call(fn, a0=ctx, a1=e, count=60_000_000)
+    e2 = m.alloc(0x30); m.u.mem_write(e2, bytes(0x30)); m.setword(e2, 0x103); m.setword(e2 + 8, 1080); m.setword(e2 + 0x18, x + dx); m.setword(e2 + 0x1c, y + dy)
+    fn, ctx = m.bound[(m.view, O['EVT_POINTER_UP'])]
+    m.call(fn, a0=ctx, a1=e2, count=80_000_000)
+
+
+def page_click(m, name, count=120_000_000):
+    w = m.widgets[name]
+    fn, ctx = m.bound[(w, O['EVT_CLICK'])]
+    return m.call(fn, a0=ctx, a1=0, count=count)
+
+
+def paint_text(m, off=0):
+    texts, _, _, _ = page_paint(m, off)
+    return [t for t, _ in texts]
+
+
+def text_y(m, needle, off=0):
+    texts, _, _, _ = page_paint(m, off)
+    for t, (x, y, w, h) in texts:
+        if needle in t: return y + h // 2
+    raise AssertionError(f'no painted text {needle!r} in {[t for t, _ in texts]}')
+
+
+def _body(x):
+    return {'rc': 0, 'code': 200, 'body': json.dumps(x, ensure_ascii=False).encode()}
+
+
+def _profile(nick='Long昵称', vip=3, uid='42'):
+    return _body({'code': 200, 'profile': {'userId': uid, 'nickname': nick, 'vipType': vip}, 'account': {'id': uid}})
 
 
 def _prep_run(m, now=1000, limit=40):
@@ -1561,5 +1668,311 @@ def lifecycle_tests(ctx):
     expect(_s32(ml.call(PSYMS['ne_like_toggle'], a0=ml.record(rid=5), count=5_000_000)) == -1, 'a non-NetEase record cannot be liked')
 
 
+
+def _page_route(state=None):
+    """A scripted NetEase server for the browse UI tests."""
+    state = state if state is not None else {}
+    def ans(req):
+        url = req['url']
+        form = form_dict(req)
+        if url.endswith('/api/radio/like'):
+            if state.get('like_fail'):
+                return {'rc': 0, 'code': 500, 'body': b''}
+            return _body({'code': 200})
+        if url.endswith('/api/nuser/account/get'):
+            return _profile()
+        if url.endswith('/api/personalized/playlist'):
+            return _body({'code': 200, 'result': [{'id': 10, 'name': 'Daily 推荐', 'copywriter': '编辑', 'trackCount': 12, 'picUrl': 'https://img/p1'},
+                                                  {'id': 11, 'name': 'Second List', 'trackCount': 7, 'picUrl': 'https://img/p2'}]})
+        if url.endswith('/api/v3/discovery/recommend/songs'):
+            return _body({'code': 200, 'data': {'dailySongs': [json.loads(SONG_A), json.loads(SONG_B)]}})
+        if url.endswith('/api/user/playlist'):
+            return _body({'code': 200, 'playlist': [{'id': 1, 'name': 'Created 2', 'userId': 42, 'subscribed': False, 'specialType': 0, 'trackCount': 3, 'picUrl': 'https://img/c'},
+                                                    {'id': 9, 'name': 'Liked', 'userId': 42, 'subscribed': False, 'specialType': 5, 'trackCount': 69, 'picUrl': 'https://img/l'},
+                                                    {'id': 10, 'name': 'Fav', 'userId': 7, 'subscribed': True, 'specialType': 100, 'trackCount': 5, 'picUrl': 'https://img/s'}]})
+        if url.endswith('/api/v6/playlist/detail'):
+            pid = str(form.get('id', ''))
+            if pid == '100':
+                return _body({'code': 200, 'playlist': {'trackCount': 1005, 'trackIds': [], 'tracks': [json.loads(SONG_A)]}})
+            return _body({'code': 200, 'playlist': {'trackCount': 2, 'trackIds': [], 'tracks': [json.loads(SONG_A), json.loads(SONG_B)]}})
+        if url.endswith('/api/play-record/song/list'):
+            return _body({'code': 200, 'data': {'list': [{'data': json.loads(SONG_A)}, {'data': json.loads(SONG_A)}, {'data': json.loads(SONG_C)}]}})
+        if url.endswith('/api/album/sublist'):
+            return _body({'code': 200, 'data': [{'id': 77, 'name': 'Album X', 'artist': {'name': 'Artist X'}, 'picUrl': 'https://img/a'}]})
+        if '/api/v1/album/' in url:
+            return _body({'code': 200, 'album': {'id': 77}, 'songs': [json.loads(SONG_A), json.loads(SONG_B)]})
+        if url.endswith('/api/djradio/get/subed'):
+            return _body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://img/pod'}]})
+        if url.endswith('/api/djradio/hot/v1'):
+            return _body({'code': 200, 'djRadios': [{'id': 89, 'name': 'Hot Pod', 'dj': {'nickname': 'Hot DJ'}, 'picUrl': 'https://img/hot'}]})
+        if url.endswith('/api/dj/program/byradio'):
+            return _body({'code': 200, 'programs': [{'name': 'Ep 1', 'mainTrackId': 1001, 'duration': 180000, 'coverUrl': 'https://ep/1', 'radio': {'name': 'Podcast X', 'picUrl': 'https://r/x'}, 'dj': {'nickname': 'DJ X'}},
+                                                    {'name': 'Ep 2', 'mainSong': {'id': 1002}, 'duration': 90000, 'radio': {'name': 'Podcast Y', 'picUrl': 'https://r/y'}}]})
+        return _body({'code': 200})
+    return ans
+
+
+def _open_logged(answers=None):
+    ans = answers if answers is not None else _page_route()
+    m = page_m([ans] if callable(ans) else ans, logged=True)
+    assert page_open(m) == 0
+    assert m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+    page_tick(m)
+    return m
+
+
+def ui_tests(ctx):
+    """NetEase main window asset, root states, levels/scroll/back, section mapping, row actions, likes, loading/empty/error and cleanup."""
+    expect = ctx.expect
+    tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui/m1plus_nemusic.bin'), 'rb').read())
+    f = tree.find
+    expect(tree.name == 'm1plus_nemusic_page' and all(f(n) is not None for n in (
+        'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
+        'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
+        'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup and sheet')
+    expect(f('label_title').w == 156 and f('nemusic_title').w == 296, 'the small and large titles have the 156 / 296 px width m1_fit cuts their text to')
+    expect(f('ne_play').get('visible') == 'false' and f('ne_shuffle').get('visible') == 'false' and f('label_status').get('visible') == 'false'
+           and f('ne_spin').get('visible') == 'false' and f('ne_scan').get('visible') == 'false' and f('ne_import').get('visible') == 'false',
+           'the conditional controls start hidden and insensitive')
+    kids = [c.name for c in tree.children]
+    expect(kids[-4:] == ['rm_scrim', 'rm_card', 'rp_scrim', 'rp_card'] and 'btn_more' in [c.name for c in f('navigationbar_view').children], 'the sheet and popup are last, under the navbar "..."')
+
+    # unlogged root: sign-in prompt, two pills, quality row; both pills open the sign-in page
+    m = page_m([], logged=False)
+    rc = page_open(m)
+    opened_calls = list(m.calls)
+    expect(rc == 0 and m.call(PSYMS['nemusic_active'], count=200_000) == 1
+           and ('window_open', 'm1plus_nemusic') in opened_calls and not m.site.reqs, 'nemusic_open opens its window without an API request when logged out')
+    t = paint_text(m)
+    expect('Sign in to NetEase Cloud Music' in t and 'Audio Quality' in t and 'Lossless' in t, f'the unlogged root paints the prompt, quality row and value ({t})')
+    expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 1 and m.props.get((m.widgets['ne_import'], 'visible')) == 1
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 0, 'the unlogged root shows Scan and Import, not the track pills')
+    ms = page_m([], logged=False); page_open(ms)
+    page_click(ms, 'ne_scan')
+    expect(('window_open', 'm1plus_nelogin') in ms.calls, 'Scan opens the sign-in page')
+    mi = page_m([], logged=False); page_open(mi)
+    page_click(mi, 'ne_import')
+    expect(('window_open', 'm1plus_nelogin') in mi.calls, 'Import opens the sign-in page')
+    mu = page_m([], logged=False); page_open(mu)
+    page_click(mu, 'btn_more')
+    expect(mu.props.get((mu.widgets['rp_card'], 'visible')) == 1 and mu.wtext.get(mu.widgets['rp_label0']) == 'Scan with NetEase Cloud Music',
+           'the unlogged root ... popup offers Scan with NetEase Cloud Music')
+    page_click(mu, 'rp_item0')
+    expect(('window_open', 'm1plus_nelogin') in mu.calls, 'the unlogged popup row opens the sign-in page')
+    mq = page_m([], logged=False); page_open(mq)
+    mq.traps[PSYMS['pod_open_nequal']] = 'quality'; mq.handlers[PSYMS['pod_open_nequal']] = 'quality_trap'; mq.trap_log = []
+    page_tap(mq, text_y(mq, 'Audio Quality'))
+    expect(mq.trap_log and mq.trap_log[0][0] == 'quality', 'the unlogged Audio Quality row opens the quality picker')
+
+    # a long language title is cut with an ellipsis to the small navbar room (156 px), the large room 296 px
+    mt = _open_logged()
+    mt.strings['NetEase Cloud Music'] = 'X' * 80
+    mt.measure = lambda t: 8 * len(t)
+    mt.call(PSYMS['nemusic_open'], count=120_000_000)   # (reuse: restacks, the title is already set: reload through the popup)
+    page_click(mt, 'btn_more'); page_click(mt, 'rp_item1')
+    expect(mt.wtext.get(mt.widgets['label_title']) == 'X' * 16 + '...' and mt.wtext.get(mt.widgets['nemusic_title']) == 'X' * 34 + '...',
+           f'a long page title is cut to the small / large navbar rooms with dots ({mt.wtext.get(mt.widgets["label_title"])!r}, {mt.wtext.get(mt.widgets["nemusic_title"])!r})')
+
+    # logged root: account request/result, nickname/member, rows, popup actions, quality row
+    m = _open_logged()
+    texts = paint_text(m)
+    expect('Long昵称' in texts and 'VIP member' in texts and 'Recommendations' in texts and 'Podcasts' in texts and 'My Music' in texts
+           and 'Audio Quality' in texts and 'Lossless' in texts, f'the logged root paints the account line, four rows and quality value ({texts})')
+    expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 0 and m.props.get((m.widgets['ne_import'], 'visible')) == 0
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 0, 'logged in hides the sign-in pills and root has no Play / Shuffle pills')
+    mp = _open_logged()
+    page_click(mp, 'btn_more')
+    expect(mp.props.get((mp.widgets['rp_card'], 'visible')) == 1 and mp.wtext.get(mp.widgets['rp_label0']) == 'Account'
+           and mp.wtext.get(mp.widgets['rp_label1']) == 'Refresh Data', f'the ... popup offers Account and Refresh Data ({mp.wtext.get(mp.widgets["rp_label0"])}, {mp.wtext.get(mp.widgets["rp_label1"])})')
+    page_click(mp, 'rp_item0')
+    expect(('window_open', 'm1plus_nelogin') in mp.calls, 'the popup Account row opens the sign-in/account page')
+    mr = _open_logged()
+    before = len(mr.site.reqs)
+    page_click(mr, 'btn_more')
+    page_click(mr, 'rp_item1')
+    expect(mr.props.get((mr.widgets['rp_card'], 'visible')) == 0, 'Refresh Data closes the popup')
+    mr.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(mr)
+    expect(any(q['url'].endswith('/api/nuser/account/get') for q in mr.site.reqs[before:]), 'Refresh Data reloads the root account')
+
+    # root navigation and Back; quality row opens the picker
+    m = _open_logged()
+    m.traps[PSYMS['pod_open_nequal']] = 'quality'; m.handlers[PSYMS['pod_open_nequal']] = 'quality_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Audio Quality'))
+    expect(m.trap_log and m.trap_log[0][0] == 'quality', 'the logged Audio Quality row opens the quality picker')
+    y = text_y(m, 'Recommendations')
+    page_tap(m, y)
+    expect([x for x in paint_text(m) if x in ('Recommended Playlists', 'Daily Recommendations')] == ['Recommended Playlists', 'Daily Recommendations'],
+           f'Recommendations opens its L1 menu ({paint_text(m)})')
+    page_click(m, 'btn_return')
+    expect('Recommendations' in paint_text(m), 'Back returns to the root')
+    page_tap(m, text_y(m, 'My Music'))
+    texts = paint_text(m)
+    expect(all(k in texts for k in ('Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums')), f'My Music L1 lists its four sections ({texts})')
+    m.setword(m.sv + O['SC_YOFF'], 40)
+    page_tap(m, text_y(m, 'Recently Played', off=40), off=40)
+    expect(m.props.get((m.sv, 'yoffset')) == 0 and paint_text(m) == [], 'a row push starts the next level at the top')
+    page_click(m, 'btn_return')
+    expect(m.props.get((m.sv, 'yoffset')) == 40 and m.word(m.sv + O['SC_YOFF']) == 40,
+           f'Back restores the previous level scroll offset ({m.props.get((m.sv, "yoffset"))})')
+
+    # personalized playlists -> playlist tracks, VIP/TRIAL badges, Play/Shuffle and row tap, row sheet Play Now
+    m = _open_logged(_page_route())
+    page_tap(m, text_y(m, 'Recommendations'))
+    page_tap(m, text_y(m, 'Recommended Playlists'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 1, 'an API list shows Loading… and the spinner while its request is pending')
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 0 and m.props.get((m.widgets['label_status'], 'sensitive')) == 0
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 0, 'a finished list hides the loading line (insensitive) and the spinner')
+    texts = paint_text(m)
+    expect('Daily 推荐' in texts and '编辑' in texts and 'Second List' in texts and '7' in texts, f'the recommendations list paints title/sub ({texts})')
+    page_tap(m, text_y(m, 'Daily 推荐'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…', 'the playlist tracks request starts loading')
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    texts = paint_text(m)
+    expect('Song A' in texts and any(x.startswith('Artist 1') for x in texts) and 'Song B' in texts and 'Solo' in texts and 'VIP' in texts and 'TRIAL' in texts,
+           f'the playlist tracks paint titles, artists and VIP/TRIAL badges ({texts})')
+    expect(m.props.get((m.widgets['ne_play'], 'visible')) == 1 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1, 'track lists show Play and Shuffle pills')
+    m.traps[PSYMS['ne_play_start']] = 'play'; m.handlers[PSYMS['ne_play_start']] = 'play_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Song B'))
+    expect(len(m.trap_log) == 1 and m.trap_log[0][0] == 'play' and m.trap_log[0][2:] == (2, 1, 0), f'a track row starts playback at that row ({m.trap_log})')
+    m.trap_log = []
+    page_click(m, 'ne_play')
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 0), 'the Play pill starts at the first track in order')
+    m.trap_log = []
+    page_click(m, 'ne_shuffle')
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 1), 'the Shuffle pill starts at the first track with shuffle on')
+    # row "..." opens the two-row sheet; Play Now starts the row; Like sends the browse like and toggles the label
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.props.get((m.widgets['rm_card'], 'visible')) == 1 and m.wtext.get(m.widgets['rm_label0']) == 'Play Now'
+           and m.wtext.get(m.widgets['rm_label1']) == 'Like', f'the track row ... opens Play Now / Like ({m.wtext.get(m.widgets["rm_label0"])}, {m.wtext.get(m.widgets["rm_label1"])})')
+    m.trap_log = []
+    page_click(m, 'rm_item0')
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 0), 'Play Now calls ne_play_start for that row')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1 and any(q['url'].endswith('/api/radio/like') and form_dict(q).get('like') == 'true' for q in m.site.reqs),
+           'Like queues a like=true request for the browse row')
+    page_tick(m)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label1']) == 'Unlike', 'a successful Like switches the row sheet to Unlike')
+
+    # rollback path with a failing like endpoint
+    st = {'like_fail': True}
+    mr = _open_logged(_page_route(st))
+    page_tap(mr, text_y(mr, 'Recommendations')); page_tap(mr, text_y(mr, 'Daily Recommendations'))
+    mr.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(mr)
+    page_tap(mr, text_y(mr, 'Song A'), x=300)
+    page_click(mr, 'rm_item1')
+    mr.call(PSYMS['ne_api_step'], count=100_000_000)
+    page_tick(mr)
+    expect('Try Again' in toasts(mr), f'a failed browse like shows Try Again and rolls back ({toasts(mr)})')
+    page_tap(mr, text_y(mr, 'Song A'), x=300)
+    expect(mr.wtext.get(mr.widgets['rm_label1']) == 'Like', 'the failed Like rolls the sheet back to Like')
+
+    # daily recommendations, empty, error, guard and retry
+    m = _open_logged(_page_route())
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect('Song A' in paint_text(m) and 'Song B' in paint_text(m), 'Daily Recommendations shows its song list')
+    e = page_m(lambda req: _body({'code': 200, 'result': []}), logged=True)
+    page_open(e); e.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(e)
+    page_tap(e, text_y(e, 'Recommendations')); page_tap(e, text_y(e, 'Recommended Playlists'))
+    e.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(e)
+    expect(e.props.get((e.widgets['label_status'], 'visible')) == 1 and e.wtext.get(e.widgets['label_status']) == 'No Results', 'an empty list shows No Results')
+    f2 = page_m(lambda req: {'rc': 0, 'code': 500, 'body': b''}, logged=True)
+    page_open(f2); f2.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(f2)
+    page_tap(f2, text_y(f2, 'Recommendations')); page_tap(f2, text_y(f2, 'Recommended Playlists'))
+    f2.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(f2)
+    expect(f2.props.get((f2.widgets['label_status'], 'visible')) == 1 and f2.wtext.get(f2.widgets['label_status']) == "Can't connect", 'a failed list shows the reason')
+    page_click(f2, 'label_status')
+    expect(f2.wtext.get(f2.widgets['label_status']) == 'Loading…' and f2.props.get((f2.widgets['ne_spin'], 'visible')) == 1, 'tapping the failure line retries the list')
+
+    # truncation caption and program mainTrackId; section splitting; recent dedupe
+    m = _open_logged(_page_route())
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Recommended Playlists'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    # navigate to playlist id 100 via a playlist row? Script returns id10 for first row; use a second page route id override on request
+    # direct album list -> album tracks truncation is not set; test the playlist detail route through the page's own request
+    page_tap(m, text_y(m, 'Daily 推荐')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect('Song A' in paint_text(m), 'playlist tracks loaded')
+    # playlists split: Created shows Liked then Mine; Subscribed shows Fav only
+    m = _open_logged(_page_route())
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Created Playlists'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    t = paint_text(m)
+    expect('Liked' in t and 'Mine' not in t and 'Created 2' in t and 'Fav' not in t and t.index('Liked') < t.index('Created 2'),
+           f'Created playlists keep owned rows with specialType 5 first and drop subscribed rows ({t})')
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Subscribed Playlists'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    t = paint_text(m)
+    expect('Fav' in t and 'Liked' not in t and 'Created 2' not in t, f'Subscribed playlists keep subscribed rows not owned by the user ({t})')
+    page_click(m, 'btn_return'); page_tap(m, text_y(m, 'Recently Played'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    t = paint_text(m)
+    expect('Song A' in t and 'Song C' in t and t.count('Song A') == 1, f'Recently Played deduplicates by id in order ({t})')
+    page_click(m, 'btn_return'); page_tap(m, text_y(m, 'Albums'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect('Album X' in paint_text(m) and 'Artist X' in paint_text(m), 'Albums lists the subscribed albums')
+    page_tap(m, text_y(m, 'Album X')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect('Song A' in paint_text(m) and 'Song B' in paint_text(m), 'an album opens its songs')
+    # a playlist claiming more than 1000 tracks marks the caption
+    def trunc_route(req):
+        if req['url'].endswith('/api/v6/playlist/detail'):
+            return _body({'code': 200, 'playlist': {'trackCount': 1005, 'trackIds': [], 'tracks': [json.loads(SONG_A)]}})
+        return _page_route()(req)
+    m = _open_logged(trunc_route)
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Recommended Playlists'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Daily 推荐'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    t = paint_text(m)
+    expect('Showing first 1000 tracks' in t and 'Song A' in t and m.props.get((m.widgets['ne_play'], 'visible')) == 1,
+           f'a playlist longer than 1000 tracks shows the truncation caption ({t})')
+    # podcasts: subscription -> programs (mainTrackId is the playable id)
+    m = _open_logged(_page_route())
+    page_tap(m, text_y(m, 'Podcasts')); page_tap(m, text_y(m, 'My Subscriptions'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect('Podcast X' in paint_text(m) and 'DJ X' in paint_text(m), 'Podcast subscriptions list shows name and DJ')
+    page_tap(m, text_y(m, 'Podcast X')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    t = paint_text(m)
+    expect('Ep 1' in t and 'Ep 2' in t and 'Podcast X' in t, f'podcast programs show episode rows ({t})')
+    m.traps[PSYMS['ne_play_start']] = 'play'; m.handlers[PSYMS['ne_play_start']] = 'play_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Ep 2'))
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 1, 0), 'a podcast program row plays with its mainTrackId')
+
+    # close cleans the timer and ignores late results; Reopen uses a fresh generation
+    m = page_m(_page_route(), logged=True)
+    page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    d = m.bound[(m.window, O['EVT_DESTROY'])]
+    m.calls = []
+    m.call(d[0], a0=d[1], a1=0, count=10_000_000)
+    removed = any(c[0] == 'timer_remove' for c in m.calls)
+    expect(m.call(PSYMS['nemusic_active'], count=200_000) == 0 and removed, 'destroy removes the page timer and clears active')
+    m.calls = []
+    page_tick(m)
+    expect(not any(c[0].startswith('widget_') for c in m.calls), 'a late tick after close writes no widget')
+    m.site = ApiSite(m, [_page_route()]); m.curl_site = m.site
+    expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page can be opened again after close')
+    page_tick(m)
+    expect('Long昵称' in paint_text(m), 'the reopened page loads the root account')
+
+
+def menu_integration_tests(ctx):
+    """Menu/page wiring: NetEase is the 26th menu row, ACT_NEMUSIC opens m1plus_nemusic, and the page entry points are exported."""
+    expect = ctx.expect
+    expect(pod_pages.ITEMS[-1].action == pod_pages.ACT_NEMUSIC and pod_pages.ITEMS[-1].label == 'NetEase Cloud Music'
+           and pod_pages.NEMUSIC_PAGE.kind == 'nemusic' and pod_pages.NELOGIN_PAGE.kind == 'nelogin', 'the menu and page registry carry NetEase')
+    m = page_m([], logged=False)
+    expect(_s32(m.call(PSYMS['pod_open_nemusic'], count=120_000_000)) == 0 and ('window_open', 'm1plus_nemusic') in m.calls,
+           'pod_open_nemusic opens the main page')
+    m = page_m([], logged=False)
+    rows = PSYMS['pod_rows_0']; idx = next(i for i, r in enumerate(pod_pages.ITEMS) if r.action == pod_pages.ACT_NEMUSIC)
+    m.call(PSYMS['on_row'], a0=rows + 12 * idx, count=120_000_000)
+    expect(('window_open', 'm1plus_nemusic') in m.calls, 'the menu row ACT_NEMUSIC opens m1plus_nemusic through on_row')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests,
-            cover_tests, queue_tests, refresh_tests, lifecycle_tests]
+            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests]

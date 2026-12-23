@@ -3810,17 +3810,41 @@ def build_wifisec_page(page):
 
 
 def build_nemusic_page(page):
-    """NetEase Cloud Music main window (patch/nepage.c; docs/modules/netease.md): skeleton filled by later plan tasks; the payload paints the content view."""
+    """NetEase Cloud Music main window (patch/nepage.c; docs/modules/netease.md): the glass navbar (Back, the small title, the "..." capsule slot and Now Playing), a stock list holding one content view painted by the payload (large title, rows, quality value), the hidden Play / Shuffle pills and the unlogged sign-in / import pills, the status line and spinner, the hidden text styles, the six-row track sheet and the "..." account popup last."""
+    o = OFFSETS
     root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
     styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
-    root.children.append(navbar(page.title))
+    nb = navbar(page.title, more_left=True)
+    nb.children[0].set('visible', 'false')   # the small title: the payload shows it once the large title has scrolled away
+    root.children.append(nb)
     lv = stock_list([], True)
     lv.set('name', 'nemusic_listview')
     sv = lv.children[0]
     sv.set('name', 'nemusic_scrollview')
-    sv.children.append(Widget('view', 0, 0, SCREEN_W, GRID_VIEW_H, [('name', 'nemusic_view')]))
+    view = Widget('view', 0, 0, SCREEN_W, GRID_VIEW_H, [('name', 'nemusic_view')])
+    styled(view, ('normal',), 'bg_color', '#000000')
+    title = large_title('nemusic_title', page.title)
+    play = hidden(sg_pill('ne_play', o['SG_PILL_X0'], o['SG_PILL_Y'], 'Play', 'sg_play', down=SG_PILL_PRESS_RGB))
+    shuffle = hidden(sg_pill('ne_shuffle', o['SG_PILL_X1'], o['SG_PILL_Y'], 'Shuffle', 'sg_shuffle', down=SG_PILL_PRESS_RGB))
+    scan = _oa_pill('ne_scan', 16, 100, 288, 40, 16)
+    scan.set(*pod_i18n.text_prop('Scan with NetEase Cloud Music'))
+    imp = _oa_pill('ne_import', 16, 152, 288, 40, 16)
+    imp.set(*pod_i18n.text_prop('Import Cookie'))
+    view.children = [title, play, shuffle, scan, imp]
+    sv.children.append(view)
     root.children.append(lv)
     root.children.append(nav_fade(shown=False))
+    status = hidden(label('label_status', 12, room_y(64), SCREEN_W - 24, 64, '', 18, SUB_RGB, 'center'))
+    for st in ('normal', 'disable', 'focused'): styled(status, (st,), 'text_align_v', 'middle')
+    root.children.append(status)
+    root.children.append(hidden(wf_image('ne_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))
+    root.children += style_labels((('label_row_title', LIST_TITLE_PX, INK_RGB), ('label_row_sub', LIST_SUB_PX, SUB_RGB),
+                                   ('label_badge', 12, SUB_RGB, 'center')))
+    val = hidden(label('label_quality_value', 0, 0, 10, 10, '', 18, SUB_RGB, 'right'))
+    styled(val, ('normal',), 'text_align_v', 'middle')
+    root.children.append(val)
+    root.children.extend(row_menu(album=True))
+    root.children.extend(popup_menu())
     return root
 
 

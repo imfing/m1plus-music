@@ -315,7 +315,7 @@ static int nl_tick(const void *timer) {
     if (!nl.win) return RET_OK;
     if (nl.waiting_kind) {
         ne_result_t r;
-        while (ne_api_take(&r)) {
+        while (nl.waiting_kind && ne_api_take_kind(nl.waiting_kind, &r)) {
             nl_handle(&r);
             ne_result_free(&r);
             if (!nl.win) return RET_OK;
@@ -395,12 +395,14 @@ int nelogin_open(void) {
     nl.logout = m1_bind(nl.win, "ne_login_logout", nl_on_logout, (void *)0);
     if (!nl.card || !nl.qr_code || !nl.status || !nl.nick_w || !nl.vip_w || !nl.retry || !nl.import || !nl.logout ||
         !widget_on(nl.qr_code, EVT_AFTER_PAINT, nl_on_paint, (void *)0)) {
+        memset(&nl, 0, sizeof nl);
         navigator_back();
         return -1;
     }
     if (nl.status) label_set_line_wrap(nl.status, 1);
     nl.timer = timer_add(nl_tick, (void *)0, NL_TICK_MS);
     if (!nl.timer) {
+        memset(&nl, 0, sizeof nl);
         navigator_back();
         return -1;
     }

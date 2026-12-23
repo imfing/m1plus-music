@@ -77,9 +77,15 @@ static struct {
     int reported;
     struct {
         unsigned gen, rec_id;
-        unsigned char old;
+        char song_id[NE_ID];
+        unsigned char old, browse;
     } likes[NE_LIKES_MAX];
     int nlikes;
+    struct {
+        char song_id[NE_ID];
+        unsigned char liked;
+    } browse[NE_LIKES_MAX];
+    int nbrowse;
 } ne __attribute__((section(".scratch")));
 
 static void ne_play_step_inner(unsigned now_ms);
@@ -117,6 +123,10 @@ static unsigned unsigned_at(void *rec, unsigned off) {
     unsigned v = 0;
     if (rec) memcpy(&v, (char *)rec + off, sizeof v);
     return v;
+}
+
+static const char *rec_str(void *rec, unsigned off) {
+    return rec ? *(const char **)((char *)rec + off) : (const char *)0;
 }
 
 static unsigned ne_next_backoff(unsigned b) { return !b ? 3000u : b < 8000u ? 8000u : b < 20000u ? 20000u : 60000u; }
@@ -592,8 +602,16 @@ static void process_like_result(ne_result_t *r) {
     for (int i = 0; i < ne.nlikes; ++i)
         if (ne.likes[i].gen == r->gen) {
             if (fail) {
-                ne_slot_t *s = slot_of(ne.likes[i].rec_id);
-                if (s) s->liked = ne.likes[i].old;
+                if (ne.likes[i].browse) {
+                    for (int b = 0; b < ne.nbrowse; ++b)
+                        if (!strcmp(ne.browse[b].song_id, ne.likes[i].song_id)) {
+                            ne.browse[b].liked = ne.likes[i].old;
+                            break;
+                        }
+                } else {
+                    ne_slot_t *s = slot_of(ne.likes[i].rec_id);
+                    if (s) s->liked = ne.likes[i].old;
+                }
             }
             for (int k = i + 1; k < ne.nlikes; ++k) ne.likes[k - 1] = ne.likes[k];
             ne.nlikes--;
@@ -833,12 +851,82 @@ int ne_rec_size(void *rec) {
     return r;
 }
 
+static const char *like_song(void *rec) {
+    const char *s = rec_str(rec, REC_NAME);
+    return s && s[0] && strlen(s) < NE_ID ? s : (const char *)0;
+}
+
 int ne_rec_liked(void *rec) {
+    if (!rec) return 0;
+    unsigned id = unsigned_at(rec, REC_ID);
+    if (id == NE_LIKE_REC_ID) {
+        const char *song = like_song(rec);
+        int r = 0;
+        if (!song) return 0;
+        ne_lock();
+        for (int i = 0; i < ne.nbrowse; ++i)
+            if (!strcmp(ne.browse[i].song_id, song)) {
+                r = ne.browse[i].liked;
+                break;
+            }
+        ne_unlock();
+        return r;
+    }
     ne_lock();
-    ne_slot_t *s = slot_of(rec ? unsigned_at(rec, REC_ID) : 0);
+    ne_slot_t *s = slot_of(id);
     int r = s ? (int)s->liked : 0;
     ne_unlock();
     return r;
+}
+
+static int like_toggle_browse(void *rec) {
+    const char *song = like_song(rec);
+    if (!song) return -1;
+    char sid[NE_ID];
+    nl_copy(sid, sizeof sid, song, n_len(song));
+    ne_lock();
+    int idx = -1;
+    for (int i = 0; i < ne.nbrowse; ++i)
+        if (!strcmp(ne.browse[i].song_id, sid)) {
+            idx = i;
+            break;
+        }
+    if (idx < 0) {
+        if (ne.nbrowse >= NE_LIKES_MAX || ne.nlikes >= NE_LIKES_MAX) {
+            ne_unlock();
+            return -1;
+        }
+        idx = ne.nbrowse++;
+        memset(&ne.browse[idx], 0, sizeof ne.browse[idx]);
+        nl_copy(ne.browse[idx].song_id, sizeof ne.browse[idx].song_id, sid, n_len(sid));
+    }
+    unsigned char old = ne.browse[idx].liked, want = (unsigned char)!old;
+    ne.browse[idx].liked = want;
+    unsigned gen = ++ne.req_seq;
+    ne_unlock();
+    int r = ne_api_like(sid, want ? 1 : 0, gen);
+    if (r != NE_OK) {
+        ne_lock();
+        for (int i = 0; i < ne.nbrowse; ++i)
+            if (!strcmp(ne.browse[i].song_id, sid) && ne.browse[i].liked == want) {
+                ne.browse[i].liked = old;
+                break;
+            }
+        ne_unlock();
+        toast_key("Try Again");
+        return -1;
+    }
+    ne_lock();
+    if (ne.nlikes < NE_LIKES_MAX) {
+        ne.likes[ne.nlikes].gen = gen;
+        ne.likes[ne.nlikes].rec_id = NE_LIKE_REC_ID;
+        nl_copy(ne.likes[ne.nlikes].song_id, NE_ID, sid, n_len(sid));
+        ne.likes[ne.nlikes].old = old;
+        ne.likes[ne.nlikes].browse = 1;
+        ne.nlikes++;
+    }
+    ne_unlock();
+    return want ? 1 : 0;
 }
 
 int ne_like_toggle(void *rec) {
@@ -847,6 +935,7 @@ int ne_like_toggle(void *rec) {
     unsigned char old, want;
     int n;
     if (!rec || home_off()) return -1;
+    if (unsigned_at(rec, REC_ID) == NE_LIKE_REC_ID) return like_toggle_browse(rec);
     ne_lock();
     id = unsigned_at(rec, REC_ID);
     ne_slot_t *s = slot_of(id);
@@ -874,7 +963,9 @@ int ne_like_toggle(void *rec) {
     if (s && ne.nlikes < NE_LIKES_MAX) {
         ne.likes[ne.nlikes].gen = gen;
         ne.likes[ne.nlikes].rec_id = id;
+        ne.likes[ne.nlikes].song_id[0] = 0;
         ne.likes[ne.nlikes].old = old;
+        ne.likes[ne.nlikes].browse = 0;
         ne.nlikes++;
         n = (int)s->liked;
     } else

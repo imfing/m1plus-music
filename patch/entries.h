@@ -271,6 +271,8 @@ void *pwr_shutdown_image(void *win, const char *name,
 int tidal_genres_parse(const char *path); /* payload hook 50: the Tidal Genres timer's parse; -1 for a bad record */
 int ne_start_playqueue(
     int idx); /* payload hook 51: stock start_playqueue (patch/neplay.c): a stale NetEase row defers its jump, else stock's trampoline */
+int nemusic_open(void); /* patch/nepage.c: the NetEase Cloud Music browse window */
+int nemusic_active(void);
 
 /* patch/lineout.c */
 int lo_link_show(

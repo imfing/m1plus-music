@@ -2578,6 +2578,35 @@ TEXT.update([
        'Importazione non riuscita', 'นำเข้าไม่สำเร็จ', 'Import nie powiódł się', 'Ошибка импорта', 'Помилка імпорту'),
 ])
 
+TEXT.update([
+    _t('Recommendations', '推荐', '推薦', 'おすすめ', '추천', 'Recommandations', 'Empfehlungen', 'Recomendaciones', 'Consigliati', 'แนะนำ', 'Polecane', 'Рекомендации', 'Рекомендації'),
+    _t('My Music', '我的音乐', '我的音樂', 'マイミュージック', '내 음악', 'Ma musique', 'Meine Musik', 'Mi música', 'La mia musica', 'เพลงของฉัน', 'Moja muzyka', 'Моя музыка', 'Моя музика'),
+    _t('Refresh Data', '刷新数据', '重新整理資料', 'データを更新', '데이터 새로 고침', 'Actualiser les données', 'Daten aktualisieren', 'Actualizar datos', 'Aggiorna dati',
+       'รีเฟรชข้อมูล', 'Odśwież dane', 'Обновить данные', 'Оновити дані'),
+    _t('Recommended Playlists', '推荐歌单', '推薦歌單', 'おすすめプレイリスト', '추천 재생목록', 'Playlists recommandées', 'Empfohlene Playlists', 'Listas recomendadas', 'Playlist consigliate',
+       'เพลย์ลิสต์แนะนำ', 'Polecane playlisty', 'Рекомендуемые плейлисты', 'Рекомендовані плейлисти'),
+    _t('Daily Recommendations', '每日推荐', '每日推薦', 'デイリーおすすめ', '일일 추천', 'Recommandations du jour', 'Tägliche Empfehlungen', 'Recomendaciones diarias', 'Consigli del giorno',
+       'แนะนำประจำวัน', 'Codzienne polecane', 'Ежедневные рекомендации', 'Щоденні рекомендації'),
+    _t('My Subscriptions', '我的订阅', '我的訂閱', '購読中', '내 구독', 'Mes abonnements', 'Meine Abos', 'Mis suscripciones', 'I miei abbonamenti', 'การติดตามของฉัน', 'Moje subskrypcje',
+       'Мои подписки', 'Мої підписки'),
+    _t('Discover Podcasts', '发现播客', '探索 Podcast', 'ポッドキャストを探す', '팟캐스트 둘러보기', 'Découvrir les podcasts', 'Podcasts entdecken', 'Descubrir pódcasts', 'Scopri i podcast',
+       'ค้นพบพอดแคสต์', 'Odkrywaj podcasty', 'Найти подкасты', 'Знайти подкасти'),
+    _t('Created Playlists', '创建的歌单', '建立的歌單', '作成したプレイリスト', '생성한 재생목록', 'Playlists créées', 'Erstellte Playlists', 'Listas creadas', 'Playlist create',
+       'เพลย์ลิสต์ที่สร้าง', 'Utworzone playlisty', 'Созданные плейлисты', 'Створені плейлисти'),
+    _t('Subscribed Playlists', '收藏的歌单', '收藏的歌單', '保存したプレイリスト', '구독한 재생목록', 'Playlists enregistrées', 'Gespeicherte Playlists', 'Listas guardadas', 'Playlist salvate',
+       'เพลย์ลิสต์ที่บันทึก', 'Zapisane playlisty', 'Сохранённые плейлисты', 'Збережені плейлисти'),
+    _t('Play Now', '立即播放', '立即播放', '今すぐ再生', '지금 재생', 'Lire maintenant', 'Jetzt abspielen', 'Reproducir ahora', 'Riproduci ora', 'เล่นเลย', 'Odtwórz teraz',
+       'Воспроизвести', 'Відтворити зараз'),
+    _t('Like', '喜欢', '喜歡', 'いいね', '좋아요', "J'aime", 'Gefällt mir', 'Me gusta', 'Mi piace', 'ถูกใจ', 'Lubię', 'Нравится', 'Подобається'),
+    _t('Unlike', '取消喜欢', '取消喜歡', 'いいね解除', '좋아요 취소', "Je n'aime plus", 'Gefällt mir nicht mehr', 'Ya no me gusta', 'Non mi piace più', 'ยกเลิกถูกใจ', 'Nie lubię',
+       'Больше не нравится', 'Більше не подобається'),
+    _t('Sign in to NetEase Cloud Music', '登录网易云音乐', '登入網易雲音樂', '网易云音楽にログイン', '넷이즈 클라우드 뮤직에 로그인', 'Se connecter à Musique NetEase Cloud',
+       'Bei NetEase Cloud Musik anmelden', 'Iniciar sesión en Música NetEase Cloud', 'Accedi a Musica NetEase Cloud', 'ลงชื่อเข้าใช้เพลง NetEase Cloud', 'Zaloguj się do Muzyka NetEase Cloud',
+       'Войти в Музыка NetEase Cloud', 'Увійти в Музика NetEase Cloud'),
+    _t('Showing first 1000 tracks', '仅显示前 1000 首', '僅顯示前 1000 首', '先頭 1000 曲を表示中', '처음 1000곡만 표시', '1 000 premières pistes affichées', 'Erste 1000 Titel werden angezeigt',
+       'Primeras 1000 pistas', 'Prime 1000 tracce', 'แสดง 1000 เพลงแรก', 'Wyświetlono pierwsze 1000 utworów', 'Показаны первые 1000 треков', 'Показано перші 1000 треків'),
+])
+
 KEYS = sorted(TEXT)
 
 
