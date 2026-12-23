@@ -6,7 +6,7 @@
  * The menu's asset (ui/m1plus_menu.bin) holds a stock list row for every item in the default order (the nine
  * menu items, the nine Extras tiles: Favorites ... CD Ripper, then Settings and the Pod: POD_MENU_ITEMS in all), then the Extras row (the
  * last, always shown, never hidden or moved); ui/m1plus_extras.bin holds the same row for every item. The setting is one small file,
- * MENU_FILE: the shown items in menu order, one character each (the item id, its row index: '0'..'8', then 'a'..'i' for ids 9..17,
+ * MENU_FILE: the shown items in menu order, one character each (the item id, its row index: '0'..'8', then 'a'..'q' for ids 9..25,
  * 'j' for Settings, id 18, 'k' for the Pod, id 19), then optionally '-' and the items turned off (the Extras page does not list them), then a newline
  * ("12345\n", Cover Flow ... Playlists, is the default; Now Playing, Shuffle, Settings and the Pod are items that are hidden by default). It is read,
  * strictly, every time the menu, the Extras page or a customise page opens (and when the menu comes back to the foreground):
@@ -69,10 +69,10 @@ mn_defaults(void) { /* tools/pod_pages.py DEFAULT_MENU: Cover Flow, Albums, Arti
     mn.off = 0;
 }
 
-/* The item id of a saved character ('0'..'8' the menu items, 'a'..'p' the Extras tiles, ids 9..24), or 255. */
+/* The item id of a saved character ('0'..'8' the menu items, 'a'..'q' the Extras tiles, ids 9..25), or 255. */
 static unsigned mn_id(unsigned c) {
     if (c - '0' < 9) return c - '0';
-    if (c - 'a' < 16) return 9 + c - 'a';
+    if (c - 'a' < 17) return 9 + c - 'a';
     return 255;
 }
 

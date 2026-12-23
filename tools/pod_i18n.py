@@ -2530,6 +2530,17 @@ TEXT.update([
        'Відновлює останній трек під час запуску. Автоочікування, автовимкнення та USB-підключення ігноруються.'),
 ])
 
+TEXT.update([
+    _t('NetEase Cloud Music', '网易云音乐', '網易雲音樂', '網易雲ミュージック', '넷이즈 클라우드 뮤직', 'Musique NetEase Cloud', 'NetEase Cloud Musik',
+       'Música NetEase Cloud', 'Musica NetEase Cloud', 'เพลง NetEase Cloud', 'Muzyka NetEase Cloud', 'Музыка NetEase Cloud', 'Музика NetEase Cloud'),
+    _t('Standard', '标准', '標準', '標準', '표준', 'Normal', 'Normal', 'Estándar', 'Normale', 'มาตรฐาน', 'Standardowy', 'Стандарт', 'Стандарт'),
+    _t('Higher', '较高', '較高', '高め', '높음', 'Élevée', 'Höher', 'Alta', 'Alta', 'สูงขึ้น', 'Wyższa', 'Высокое', 'Вища'),
+    _t('Very High', '极高', '極高', '非常に高い', '매우 높음', 'Très élevée', 'Sehr hoch', 'Muy alta', 'Molto alta', 'สูงมาก', 'Bardzo wysoka', 'Очень высокое', 'Дуже висока'),
+    _t('Lossless', '无损', '無損', 'ロスレス', '무손실', 'Sans perte', 'Verlustfrei', 'Sin pérdida', 'Senza perdita', 'ไม่สูญเสีย', 'Bezstratny', 'Без потерь', 'Без втрат'),
+    _t('Master', '超清母带', '超清母帶', 'マスター', '마스터', 'Mastering', 'Mastering', 'Máster', 'Mastering', 'มาสเตอร์', 'Mastering', 'Мастеринг', 'Майстеринг'),
+    _t('HD Effect', '高清臻音', '高清臻音', 'HDエフェクト', 'HD 효과', 'Effet HD', 'HD-Effekt', 'Efecto HD', 'Effetto HD', 'เอชดีเอฟเฟกต์', 'Efekt HD', 'HD-эффект', 'HD-ефект'),
+])
+
 KEYS = sorted(TEXT)
 
 

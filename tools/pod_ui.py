@@ -3809,7 +3809,41 @@ def build_wifisec_page(page):
     return root
 
 
+def build_nemusic_page(page):
+    """NetEase Cloud Music main window (patch/nepage.c; docs/modules/netease.md): skeleton filled by later plan tasks; the payload paints the content view."""
+    root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
+    styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
+    root.children.append(navbar(page.title))
+    lv = stock_list([], True)
+    lv.set('name', 'nemusic_listview')
+    sv = lv.children[0]
+    sv.set('name', 'nemusic_scrollview')
+    sv.children.append(Widget('view', 0, 0, SCREEN_W, GRID_VIEW_H, [('name', 'nemusic_view')]))
+    root.children.append(lv)
+    root.children.append(nav_fade(shown=False))
+    return root
+
+
+def build_nelogin_page(page):
+    """NetEase Sign In / account window (patch/nelogin.c): skeleton; QR card and status controls come with the login task."""
+    root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
+    styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
+    root.children.append(navbar(page.title))
+    lv = stock_list([], True)
+    lv.set('name', 'nelogin_listview')
+    sv = lv.children[0]
+    sv.set('name', 'nelogin_scrollview')
+    sv.children.append(Widget('view', 0, 0, SCREEN_W, GRID_VIEW_H, [('name', 'nelogin_view')]))
+    root.children.append(lv)
+    root.children.append(nav_fade(shown=False))
+    return root
+
+
 def build_page(page):
+    if page.kind == 'nemusic':
+        return build_nemusic_page(page)
+    if page.kind == 'nelogin':
+        return build_nelogin_page(page)
     if page.kind == 'bluetooth':
         return build_bluetooth_page(page)
     if page.kind == 'btdevice':
