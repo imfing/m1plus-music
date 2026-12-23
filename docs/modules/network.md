@@ -19,7 +19,9 @@ thread and two requests at once mean two threads.
   the host name.
 - **What a request chooses.** The body and header callbacks, the progress callback (its non-zero
   return is the request's Cancel), redirect hops, the connect and total time-outs, the stall
-  limit, a range, extra headers, If-Modified-Since, and the `NET_*` flags (`patch/net.h`).
+  limit, a range, extra headers, If-Modified-Since, and the `NET_*` flags (`patch/net.h`). A
+  request with `post` set sends that form body with `post_len` bytes (`""` with 0 is an empty
+  POST; `post == NULL` is GET); `NET_HEAD` ignores `post` (headers only).
 - **What comes back.** libcurl's result (`rc`; `NET_NOHANDLE` when no handle could be made and
   nothing was sent), the HTTP status, the announced length, and on request the Last-Modified
   time, the Content-Type and the address of a redirect that was not followed. An option libcurl

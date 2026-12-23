@@ -85,7 +85,12 @@ int net_perform(net_req_t *r) {
     SET(CURLOPT_USERAGENT, NET_AGENT);
     SET(CURLOPT_ACCEPT_ENCODING, f & NET_NOENCODING ? (const char *)0 : f & NET_IDENTITY ? "identity" : "");
     SET(CURLOPT_CAINFO, M1_CA);
-    if (f & NET_HEAD) SET(CURLOPT_NOBODY, 1L);
+    if (f & NET_HEAD)
+        SET(CURLOPT_NOBODY, 1L);
+    else if (r->post) {
+        SET(CURLOPT_POSTFIELDS, r->post);
+        SET(CURLOPT_POSTFIELDSIZE, (long)r->post_len);
+    }
     if (f & NET_FILETIME) SET(CURLOPT_FILETIME, 1L);
     if (r->since) {
         SET(CURLOPT_TIMECONDITION, (long)CURL_TIMECOND_IFMODSINCE);
