@@ -1,5 +1,8 @@
 """NetEase Cloud Music direct module (docs/modules/netease.md): registry/quality, QR, API/parsers, login page, playback bridge/queue refresh/hook 51, browse UI and shared UI isolation."""
+import json
 import os
+import re
+import urllib.parse
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import awtk_ui
 
@@ -110,6 +113,9 @@ O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR = 0, 1, 2, 34, 162,
 
 def _s32(v):
     return v - (1 << 32) if v & 0x80000000 else v
+
+
+s32 = _s32
 
 
 def _utf8(m, addr):
@@ -370,4 +376,339 @@ def format_tests(ctx):
     expect(rc == 0 and o.get(44) == 1 and 10015 not in o and 60 not in o, 'NET_HEAD ignores post and sends headers only')
 
 
-SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests]
+CA = '/etc/m1plus-cacert.pem'
+NE_COOKIE = '/mnt/mmc/.m1plus/netease-cookie'
+NE_IMPORT = '/mnt/mmc/.m1plus/netease-cookie-import.txt'
+RES_SIZE = 232
+K_KEY, K_POLL, K_VERIFY, K_IMPORT, K_LOGOUT, K_ACCOUNT, K_ROWS, K_URLS, K_LIKE, K_SCROBBLE = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+NE_OK, NE_ERR, NE_NOWIFI, NE_NOCLOCK, NE_NOCERT, NE_CERT, NE_AUTH, NE_BLOCKED = 0, 1, 2, 3, 4, 5, 6, 7
+
+
+class ApiSite:
+    """Scripted NetEase server for the worker tests: records every request (URL, form body, header lines, options) and answers."""
+    def __init__(self, m, answers=None):
+        self.m, self.reqs = m, []
+        self.answers = list(answers) if answers is not None else None
+
+    def __call__(self, url, o):
+        m = self.m
+        body = bytes(m.u.mem_read(o[10015], o[60])) if 10015 in o else None
+        heads, p = [], o.get(10023, 0)
+        while p:
+            heads.append(m.read_cstr(m.word(p))); p = m.word(p + 4)
+        form = urllib.parse.parse_qsl(body.decode('ascii'), keep_blank_values=True, strict_parsing=True) if body is not None and 'Content-Type: application/x-www-form-urlencoded' in heads else None
+        req = {'url': url, 'o': dict(o), 'body': body, 'headers': heads, 'form': form}
+        self.reqs.append(req)
+        if self.answers is None: return {'rc': 0, 'code': 200, 'body': b'{"code":200}'}
+        if len(self.answers) == 1: ans = self.answers[0]
+        else: ans = self.answers.pop(0)
+        return ans(req) if callable(ans) else ans
+
+
+def api_m(answers=None, jar=None):
+    """A machine with the CA bundle, a deterministic /dev/urandom, a clock and the scripted NetEase server."""
+    m = Machine()
+    m.wall = 1800000000
+    m.present.add(CA)
+    m.fs['/dev/urandom'] = bytes(range(128))
+    if jar is not None: m.fs[NE_COOKIE] = jar.encode() if isinstance(jar, str) else jar
+    m.site = ApiSite(m, answers)
+    m.curl_site = m.site
+    return m
+
+
+def api_take(m):
+    """Takes the next result into a Python record and frees it in the payload."""
+    out = m.alloc(RES_SIZE); m.u.mem_write(out, bytes(RES_SIZE))
+    if m.call(PSYMS['ne_api_take'], a0=out, count=5_000_000) != 1: return None
+    code = lambda addr: m.read_cstr(addr).encode('latin-1').decode('utf-8')
+    p, n, trunc = m.word(out + 212), m.word(out + 216), m.word(out + 220)
+    rows = [_row(m, p + i * ROW_SIZE) for i in range(n)] if p else []
+    up, un = m.word(out + 224), m.word(out + 228)
+    urls = [_url(m, up + i * URL_SIZE) for i in range(un)] if up else []
+    res = {'kind': _s32(m.word(out)), 'gen': m.word(out + 4), 'code': _s32(m.word(out + 8)), 'login_code': _s32(m.word(out + 12)),
+           'vip': _s32(m.word(out + 16)), 'unikey': code(out + 20), 'uid': code(out + 84), 'nick': code(out + 116),
+           'rows': rows, 'truncated': trunc, 'urls': urls}
+    m.call(PSYMS['ne_result_free'], a0=out, count=2_000_000)
+    res['freed'] = m.word(out + 212) == 0 and m.word(out + 224) == 0
+    return res
+
+
+def hdr(req, name):
+    for h in req['headers']:
+        if h.lower().startswith(name.lower() + ':'): return h[len(name) + 1:].strip()
+    return None
+
+
+def cookie_in(req):
+    c = hdr(req, 'Cookie') or ''
+    out = {}
+    for part in c.split(';'):
+        if '=' in part:
+            k, v = part.strip().split('=', 1); out[k] = v
+    return out
+
+
+def form_dict(req):
+    return dict(req['form'] or [])
+
+
+def http_tests(ctx):
+    """NetEase API transport: form POST, headers, cookie base, guards/caps, tls/3xx/429/overflow and cancellation."""
+    expect = ctx.expect
+    m = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"abc123"}'}])
+    before = s32(m.call(PSYMS['ne_auth_gen'], count=100000))
+    r = s32(m.call(PSYMS['ne_api_key'], a0=7, count=2_000_000))
+    expect(r == NE_OK and m.thread is not None and [c[0] for c in m.calls].count('pthread_create') == 1, 'ne_api_key queues and starts one detached worker')
+    expect(m.call(PSYMS['ne_api_step'], count=50_000_000) == 1, 'the job runs through ne_api_step')
+    res = api_take(m)
+    expect(res['kind'] == K_KEY and res['gen'] == 7 and res['code'] == NE_OK and res['login_code'] == 200 and res['unikey'] == 'abc123' and res['freed'],
+           f'QR unikey result is signed with gen 7 and freed after take ({res})')
+    req = m.site.reqs[0]; o = req['o']
+    expect(req['url'] == 'https://interface.music.163.com/api/login/qrcode/unikey' and form_dict(req) == {'type': '3'}
+           and o.get(13) == 25 and o.get(78) == 10 and o.get(52) == 0 and o.get(68) == 0 and o.get(45) == 1 and o.get(181) == 2 and o.get(182) == 2
+           and o.get(99) == 1 and o.get(10065) == CA and o.get(20011) and o.get(20079) and o.get(20219),
+           'the request is a strict HTTPS POST (flags, 10 s connect, 25 s total, no redirects, CA bundle, callbacks)')
+    expect(hdr(req, 'Content-Type') == 'application/x-www-form-urlencoded' and hdr(req, 'Referer') == 'https://music.163.com'
+           and hdr(req, 'User-Agent') == 'NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)', 'the NetEase headers and iPhone user agent are sent')
+    ck = cookie_in(req)
+    expect(ck.get('__remember_me') == 'true' and ck.get('ntes_kaola_ad') == '1' and ck.get('WEVNSM') == '1.0.0'
+           and ck.get('osver') == 'Microsoft-Windows-10-Professional-build-19045-64bit' and ck.get('os') == 'pc' and ck.get('channel') == 'netease'
+           and ck.get('appver') == '3.1.17.204416' and re.fullmatch(r'[0-9a-f]{64}', ck.get('_ntes_nuid', '')) and re.fullmatch(r'[0-9a-f]{52}', ck.get('deviceId', ''))
+           and re.fullmatch(r'00O[0-9a-f]{38}', ck.get('NMTID', '')) and re.fullmatch(r'[0-9a-f]{6}\.\d+\.01\.0', ck.get('WNMCID', '')) and ',' in ck.get('_ntes_nnid', ''),
+           f'the generated base cookies travel with every request ({sorted(ck)})')
+    expect(m.call(PSYMS['ne_auth_gen'], count=100000) == before, 'a QR key request does not change the auth generation')
+
+    # 3xx, 429, 5xx fail even if curl returns 0; TLS failures are told apart; the 2 MiB cap aborts a huge body
+    for label, ans, want in (('302 redirect', {'rc': 0, 'code': 302, 'body': b''}, NE_ERR), ('429', {'rc': 0, 'code': 429, 'body': b''}, NE_ERR),
+                             ('500', {'rc': 0, 'code': 500, 'body': b''}, NE_ERR), ('bad certificate', {'rc': 60, 'code': 0}, NE_CERT),
+                             ('bad CA file', {'rc': 77, 'code': 0}, NE_NOCERT), ('network error', {'rc': 6, 'code': 0}, NE_ERR),
+                             ('body over 2 MiB', {'rc': 0, 'code': 200, 'body': b'x' * (2 * 1024 * 1024 + 1)}, NE_ERR)):
+        mm = api_m([ans])
+        expect(s32(mm.call(PSYMS['ne_api_key'], a0=1, count=2_000_000)) == NE_OK and mm.call(PSYMS['ne_api_step'], count=60_000_000) == 1
+               and (res := api_take(mm)) is not None and res['code'] == want, f'{label}: the worker returns code {want} ({res if "res" in locals() else None})')
+    mm = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"k"}'}])
+    mm.call(PSYMS['ne_api_key'], a0=1, count=2_000_000); mm.call(PSYMS['ne_api_key'], a0=2, count=2_000_000)
+    mm.call(PSYMS['ne_api_cancel_all'], count=1_000_000)
+    expect(mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and api_take(mm) is None and not mm.site.reqs, 'cancel_all drops queued jobs and their results')
+    mm = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"k"}'}]); mm.thread_ok = False
+    expect(s32(mm.call(PSYMS['ne_api_key'], a0=1, count=2_000_000)) == NE_ERR and mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0,
+           'a worker thread that cannot start fails the command')
+
+
+def api_tests(ctx):
+    """API commands, row scopes (including unordered 32-batch details), URL pairing, like, scrobble and logout."""
+    expect = ctx.expect
+    JAR = 'MUSIC_U=token; __csrf=csrf'
+    def run_job(m, fn, *args, count=120_000_000):
+        rr = s32(m.call(fn, count=2_000_000, **{f'a{i}': v for i, v in enumerate(args)}))
+        return rr, m.call(PSYMS['ne_api_step'], count=count), api_take(m)
+
+    # account and auth errors
+    prof = {'rc': 0, 'code': 200, 'body': b'{"code":200,"profile":{"userId":"42","nickname":"Nick","vipType":3},"account":{"id":42}}'}
+    m = api_m([prof], jar=JAR)
+    rr, st, res = run_job(m, PSYMS['ne_api_account'], 5)
+    expect(rr == NE_OK and st == 1 and res['kind'] == K_ACCOUNT and res['gen'] == 5 and res['code'] == NE_OK and res['uid'] == '42' and res['nick'] == 'Nick' and res['vip'] == 1,
+           f'account returns uid/nick/vip ({res})')
+    req = m.site.reqs[0]
+    expect(req['url'] == 'https://interface.music.163.com/api/nuser/account/get' and req['form'] == [] and cookie_in(req).get('MUSIC_U') == 'token' and hdr(req, 'Cookie') is not None,
+           'account is a form POST with the stored login cookie')
+    for label, ans, want in (('301', {'rc': 0, 'code': 200, 'body': b'{"code":301}'}, NE_AUTH),
+                             ('null profile', {'rc': 0, 'code': 200, 'body': b'{"code":200,"account":{"id":1}}'}, NE_AUTH),
+                             ('blocked -462', {'rc': 0, 'code': 200, 'body': b'{"code":-462}'}, NE_BLOCKED)):
+        mm = api_m([ans], jar=JAR); rr, st, res = run_job(mm, PSYMS['ne_api_account'], 1)
+        expect(rr == NE_OK and res['code'] == want, f'account {label}: {want} ({res})')
+
+    # rows: every scope's request shape and parsed result
+    def rows_case(scope, ident, answers, check_rows=None, check_req=None):
+        mm = api_m(answers, jar=JAR)
+        rr, st, res = run_job(mm, PSYMS['ne_api_rows'], scope, mm.cstr(ident) if ident is not None else 0, 9)
+        expect(rr == NE_OK and st == 1 and res is not None and res['kind'] == K_ROWS and res['gen'] == 9 and res['code'] == NE_OK and res['freed'],
+               f'{scope}: rows result ({res})')
+        if check_rows: check_rows(res, mm)
+        if check_req: check_req(mm.site.reqs[0], mm.site.reqs)
+        return mm, res
+    def body(x): return {'rc': 0, 'code': 200, 'body': json.dumps(x, ensure_ascii=False).encode()}
+    _, res = rows_case(NE_SCOPE_PERSONALIZED, None, [body({'code': 200, 'result': [{'id': 10, 'name': 'Daily', 'copywriter': 'Ed', 'picUrl': 'https://p'}]})],
+                       lambda r, m: expect([x['title'] for x in r['rows']] == ['Daily'], 'personalized rows'),
+                       lambda req, allr: expect(req['url'].endswith('/api/personalized/playlist') and form_dict(req).get('limit') == '30' and form_dict(req).get('total') == 'true', 'personalized request'))
+    _, res = rows_case(NE_SCOPE_RECOMMEND, None, [body({'code': 200, 'data': {'dailySongs': [json.loads(SONG_A), json.loads(SONG_B)]}})],
+                       lambda r, m: expect([x['id'] for x in r['rows']] == ['1001', '1002'] and r['rows'][0]['flags'] & NE_BADGE_VIP, 'recommend rows'),
+                       lambda req, allr: expect(req['url'].endswith('/api/v3/discovery/recommend/songs') and req['form'] == [], 'recommend request'))
+    _, res = rows_case(NE_SCOPE_PLAYLISTS, '42', [body({'code': 200, 'playlist': [{'id': 1, 'name': 'C', 'subscribed': False, 'specialType': 0}, {'id': 9, 'name': 'Liked', 'subscribed': False, 'specialType': 5}]})],
+                       lambda r, m: expect([x['id'] for x in r['rows']] == ['9', '1'], 'playlists rows'),
+                       lambda req, allr: expect(req['url'].endswith('/api/user/playlist') and form_dict(req).get('uid') == '42' and form_dict(req).get('limit') == '1000', 'playlists request'))
+    _, res = rows_case(NE_SCOPE_RECENT, None, [body({'code': 200, 'data': {'list': [{'data': json.loads(SONG_A)}, {'data': json.loads(SONG_C)}]}})],
+                       lambda r, m: expect([x['id'] for x in r['rows']] == ['1001', '1003'], 'recent rows'),
+                       lambda req, allr: expect(req['url'].endswith('/api/play-record/song/list') and form_dict(req).get('limit') == '1000', 'recent request'))
+    _, res = rows_case(NE_SCOPE_ALBUMS, None, [body({'code': 200, 'data': [{'id': 77, 'name': 'A', 'artist': {'name': 'Art'}, 'picUrl': 'https://a'}]})],
+                       lambda r, m: expect(r['rows'][0]['kind'] == NE_ROW_ALBUM and r['rows'][0]['sub'] == 'Art', 'albums rows'),
+                       lambda req, allr: expect(req['url'].endswith('/api/album/sublist') and form_dict(req).get('limit') == '1000', 'albums request'))
+    _, res = rows_case(NE_SCOPE_ALBUM_TRACKS, '77', [body({'code': 200, 'album': {'id': 77}, 'songs': [json.loads(SONG_A)]})],
+                       lambda r, m: expect([x['id'] for x in r['rows']] == ['1001'], 'album tracks rows'),
+                       lambda req, allr: expect(req['url'].endswith('/api/v1/album/77') and req['form'] == [], 'album tracks request'))
+    for sc, scope in (('sub', NE_SCOPE_DJ_SUB), ('hot', NE_SCOPE_DJ_HOT)):
+        rows_case(scope, None, [body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Pod', 'dj': {'nickname': 'DJ'}, 'picUrl': 'https://p'}]})],
+                  lambda r, m: expect(r['rows'][0]['kind'] == NE_ROW_PODCAST and r['rows'][0]['sub'] == 'DJ', f'{sc} rows'),
+                  lambda req, allr, sc=sc: expect(req['url'].endswith('/api/djradio/get/subed' if sc == 'sub' else '/api/djradio/hot/v1'), f'{sc} request'))
+    rows_case(NE_SCOPE_DJ_PROGRAMS, '88', [body({'code': 200, 'programs': [{'name': 'Ep', 'mainTrackId': 1001, 'duration': 5000, 'radio': {'name': 'Pod', 'picUrl': 'https://p'}}]})],
+              lambda r, m: expect(r['rows'][0]['kind'] == NE_ROW_PROGRAM and r['rows'][0]['id'] == '1001', 'program rows'),
+              lambda req, allr: expect(req['url'].endswith('/api/dj/program/byradio') and form_dict(req).get('radioId') == '88' and form_dict(req).get('limit') == '50', 'programs request'))
+    # playlist detail with missing tracks: two song-detail batches (32 + 1), reordered by requested trackIds
+    ids = [1000 + i for i in range(33)]
+    detail1 = {'code': 200, 'playlist': {'trackCount': 33, 'trackIds': [{'id': i} for i in ids], 'tracks': []}}
+    songs1 = [{'id': i, 'name': f'Song {i}', 'ar': [{'name': 'A'}], 'al': {'name': 'Al', 'picUrl': 'https://a'}, 'dt': 1000} for i in reversed(ids[:32])]
+    songs2 = [{'id': 1032, 'name': 'Song 1032', 'ar': [{'name': 'A'}], 'al': {'name': 'Al', 'picUrl': 'https://a'}, 'dt': 1000}]
+    mm, res = rows_case(NE_SCOPE_PLAYLIST_TRACKS, '999', [body(detail1), body({'code': 200, 'songs': songs1}), body({'code': 200, 'songs': songs2})],
+                        lambda r, m: expect([x['id'] for x in r['rows']] == [str(i) for i in ids] and r['rows'][0]['title'] == 'Song 1000' and r['rows'][32]['title'] == 'Song 1032',
+                                            'playlist tracks are rebuilt in trackIds order across batches'),
+                        lambda req, allr: expect(req['url'].endswith('/api/v6/playlist/detail') and form_dict(req).get('id') == '999', 'playlist detail request'))
+    expect(len(mm.site.reqs) == 3 and all(q['url'].endswith('/api/v3/song/detail') for q in mm.site.reqs[1:])
+           and [len(json.loads(form_dict(q)['c'])) for q in mm.site.reqs[1:]] == [32, 1]
+           and json.loads(form_dict(mm.site.reqs[1])['c']) == [{'id': i} for i in ids[:32]], 'missing playlist tracks are fetched in 32-id song detail batches')
+
+    # URLs: requested order, out-of-order response, downgraded level, trial and invalid flags, 32 batch
+    ids = [2000 + i for i in range(32)]
+    data = []
+    for sid in reversed(ids):
+        if sid == 2003: continue
+        u = {'id': sid, 'code': 200, 'url': f'https://m7.music.126.net/{sid}.flac', 'level': 'jyeffect' if sid == 2010 else 'lossless',
+             'type': 'flac', 'br': 999000, 'sr': 44100, 'size': 1000, 'expi': 600}
+        if sid == 2010: u['freeTrialInfo'] = {'start': 0, 'end': 30}
+        if sid == 2001: u['url'] = 'https://m7.music.126.net/bad|url.flac'
+        if sid == 2002: u['level'] = 'hires'
+        data.append(u)
+    mm = api_m([body({'code': 200, 'data': data})], jar=JAR)
+    ptrs = [mm.cstr(str(i)) for i in ids]
+    arr = mm.alloc(len(ptrs) * 4)
+    for i, p in enumerate(ptrs): mm.setword(arr + 4 * i, p)
+    rr = s32(mm.call(PSYMS['ne_api_urls'], a0=arr, a1=len(ids), a2=5, a3=12, count=2_000_000))
+    expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the URL job runs')
+    res = api_take(mm)
+    expect(res['kind'] == K_URLS and res['gen'] == 12 and res['code'] == NE_OK and res['freed'] and len(res['urls']) == 32, f'32 URL entries returned in one result ({len(res["urls"])})')
+    urls = {u['id']: u for u in res['urls']}
+    expect([u['id'] for u in res['urls']] == [str(i) for i in ids], 'URL results are aligned with the requested ids, not response order')
+    expect(urls['2000']['valid'] == 1 and urls['2000']['level'] == 'lossless' and urls['2000']['trial'] == 0 and urls['2000']['expi'] == 600
+           and urls['2010']['valid'] == 1 and urls['2010']['level'] == 'jyeffect' and urls['2010']['trial'] == 1
+           and urls['2001']['valid'] == 0 and urls['2002']['level'] == 'hires' and urls['2003']['valid'] == 0,
+           'URL entries carry the actual returned level, trial/valid flags and a missing id is invalid')
+    req = mm.site.reqs[0]; fd = form_dict(req)
+    expect(req['url'].endswith('/api/song/enhance/player/url/v1') and fd.get('ids') == '[' + ','.join(str(i) for i in ids) + ']'
+           and fd.get('level') == 'jymaster' and fd.get('encodeType') == 'flac', 'the URL request batches ids and asks the chosen level with encodeType=flac')
+
+    # like (both states) and scrobble (startplay then play)
+    for like, want in (('true', 1), ('false', 0)):
+        mm = api_m([body({'code': 200})], jar=JAR)
+        rr = s32(mm.call(PSYMS['ne_api_like'], a0=mm.cstr('123'), a1=want, a2=3, count=2_000_000))
+        expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=50_000_000) == 1, f'like {like} runs')
+        res = api_take(mm); req = mm.site.reqs[0]
+        expect(res['kind'] == K_LIKE and res['code'] == NE_OK and res['gen'] == 3 and req['url'].endswith('/api/radio/like')
+               and form_dict(req) == {'alg': 'itembased', 'trackId': '123', 'like': like, 'time': '3'}, f'like {like} request ({req["form"]})')
+    mm = api_m([body({'code': 200}), body({'code': 200})], jar=JAR)
+    rr = s32(mm.call(PSYMS['ne_api_scrobble'], a0=mm.cstr('123'), a1=8, count=2_000_000))
+    expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=80_000_000) == 1, 'scrobble runs')
+    res = api_take(mm)
+    expect(res['kind'] == K_SCROBBLE and res['code'] == NE_OK and res['gen'] == 8 and len(mm.site.reqs) == 2
+           and all(q['url'].endswith('/api/feedback/weblog') for q in mm.site.reqs)
+           and json.loads(form_dict(mm.site.reqs[0])['logs'])[0]['action'] == 'startplay' and json.loads(form_dict(mm.site.reqs[1])['logs'])[0]['action'] == 'play'
+           and all(str(json.loads(form_dict(q)['logs'])[0]['json']['id']) == '123' for q in mm.site.reqs), 'scrobble sends startplay then play logs to weblog')
+
+    # logout always clears the local session (also on a network error)
+    for ans in (body({'code': 200}), {'rc': 0, 'code': 500, 'body': b''}):
+        mm = api_m([ans], jar=JAR); g0 = mm.call(PSYMS['ne_auth_gen'], count=100000)
+        rr = s32(mm.call(PSYMS['ne_api_logout'], a0=4, count=2_000_000))
+        expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=50_000_000) == 1, 'logout runs')
+        res = api_take(mm)
+        expect(res['kind'] == K_LOGOUT and res['code'] == NE_OK and res['gen'] == 4 and mm.site.reqs[0]['url'].endswith('/api/logout')
+               and NE_COOKIE not in mm.fs and mm.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 0
+               and mm.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1, 'logout clears the cookie file, memory and bumps auth_gen even if the request fails')
+
+
+def login_tests(ctx):
+    """QR login flows, cookie persistence/403 handling, manual cookie import and guards."""
+    expect = ctx.expect
+    JAR = 'MUSIC_U=old; __csrf=oldc'
+    # guards: Wi-Fi, clock, CA; a failed guard starts no worker
+    m = api_m([], jar=JAR)
+    expect(s32(m.call(PSYMS['ne_api_guard'], count=2_000_000)) == NE_OK, 'guard passes with Wi-Fi, clock and CA')
+    m.wifi = -1; expect(s32(m.call(PSYMS['ne_api_guard'], count=2_000_000)) == NE_NOWIFI, 'guard: no Wi-Fi')
+    m.wifi = 4; m.wall = 1700000000; expect(s32(m.call(PSYMS['ne_api_guard'], count=2_000_000)) == NE_NOCLOCK, 'guard: clock never set')
+    m.wall = 1800000000; m.present.discard(CA); m.fs.pop(CA, None)
+    expect(s32(m.call(PSYMS['ne_api_guard'], count=2_000_000)) == NE_NOCERT, 'guard: no CA bundle')
+    m.wifi = 0
+    m.present.add(CA)
+    before_thread = m.thread
+    expect(s32(m.call(PSYMS['ne_api_key'], a0=1, count=2_000_000)) == NE_NOWIFI and m.thread is before_thread and 'pthread_create' not in m.names(),
+           'a guard failure refuses the command before starting a thread')
+
+    def simple_job(m, fn, *args, count=120_000_000):
+        rr = s32(m.call(fn, count=2_000_000, **{f'a{i}': v for i, v in enumerate(args)}))
+        return rr, m.call(PSYMS['ne_api_step'], count=count), api_take(m)
+
+    # QR key and poll states
+    m = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'}], jar=JAR)
+    rr, st, res = simple_job(m, PSYMS['ne_api_key'], 1)
+    expect(rr == NE_OK and st == 1 and res['kind'] == K_KEY and res['code'] == NE_OK and res['unikey'] == 'kc' and m.site.reqs[0]['url'].endswith('/api/login/qrcode/unikey'), 'QR key request')
+    for code in (801, 802, 800):
+        m = api_m([{'rc': 0, 'code': 200, 'body': json.dumps({'code': code}).encode()}], jar=JAR)
+        rr, st, res = simple_job(m, PSYMS['ne_api_poll_qr'], m.cstr('kc'), 4)
+        expect(rr == NE_OK and st == 1 and res['kind'] == K_POLL and res['gen'] == 4 and res['code'] == NE_OK and res['login_code'] == code
+               and m.site.reqs[0]['url'].endswith('/api/login/qrcode/client/login') and form_dict(m.site.reqs[0]) == {'key': 'kc', 'type': '3'}, f'QR poll {code} is a normal login_code')
+    for code, want in ((-462, NE_BLOCKED), (8821, NE_BLOCKED), (8810, NE_BLOCKED)):
+        m = api_m([{'rc': 0, 'code': 200, 'body': json.dumps({'code': code}).encode()}], jar=JAR)
+        rr, st, res = simple_job(m, PSYMS['ne_api_poll_qr'], m.cstr('kc'), 4)
+        expect(rr == NE_OK and res['kind'] == K_POLL and res['code'] == want and res['login_code'] == code, f'QR poll {code} is blocked ({res})')
+
+    # 803: fresh Set-Cookie whitelist with MUSIC_U commits the cookie, persists it and bumps auth_gen
+    ok_803 = {'rc': 0, 'code': 200, 'body': b'{"code":803}', 'head': ['Set-Cookie: MUSIC_U=secret-u; Path=/; HttpOnly', 'Set-Cookie: __csrf=csrf; Path=/',
+              'Set-Cookie: BAIDUID=drop; Path=/', 'Set-Cookie: MUSIC_A_T=at; Path=/', 'Set-Cookie: MUSIC_R_T=rt; Path=/', 'Set-Cookie: MUSIC_R_U=ru; Path=/',
+              'Set-Cookie: MUSIC_SNS=sns; Path=/', 'Set-Cookie: NMTID=00O' + '1' * 38 + '; Path=/']}
+    m = api_m([ok_803], jar=JAR); g0 = m.call(PSYMS['ne_auth_gen'], count=100000)
+    rr, st, res = simple_job(m, PSYMS['ne_api_poll_qr'], m.cstr('kc'), 2)
+    expect(rr == NE_OK and res['kind'] == K_POLL and res['code'] == NE_OK and res['login_code'] == 803, f'803 with MUSIC_U succeeds ({res})')
+    expect(NE_COOKIE in m.fs and b'MUSIC_U=secret-u' in m.fs[NE_COOKIE] and b'__csrf=csrf' in m.fs[NE_COOKIE] and b'MUSIC_A_T=at' in m.fs[NE_COOKIE]
+           and b'BAIDUID' not in m.fs[NE_COOKIE] and b'_ntes_nuid=' in m.fs[NE_COOKIE], 'the official cookie file is written with whitelisted cookies and base cookies only')
+    expect(m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1 and m.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1, '803 logs in and bumps auth_gen')
+    # 803 without a non-empty MUSIC_U fails and keeps the old cookie/auth_gen
+    for head in (['Set-Cookie: __csrf=only; Path=/'], ['Set-Cookie: MUSIC_U=; Path=/']):
+        mm = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":803}', 'head': head}], jar=JAR); g1 = mm.call(PSYMS['ne_auth_gen'], count=100000)
+        rr, st, res = simple_job(mm, PSYMS['ne_api_poll_qr'], mm.cstr('kc'), 2)
+        expect(res['code'] == NE_ERR and res['login_code'] == 803 and mm.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1
+               and mm.fs.get(NE_COOKIE) == JAR.encode() and mm.call(PSYMS['ne_auth_gen'], count=100000) == g1, '803 without a fresh MUSIC_U is an error and leaves the jar alone')
+    # verify: same account call as account, but kind VERIFY
+    prof = {'rc': 0, 'code': 200, 'body': b'{"code":200,"profile":{"userId":"42","nickname":"Nick","vipType":3},"account":{"id":42}}'}
+    mm = api_m([prof], jar=JAR)
+    rr, st, res = simple_job(mm, PSYMS['ne_api_verify'], 6)
+    expect(rr == NE_OK and st == 1 and res['kind'] == K_VERIFY and res['code'] == NE_OK and res['gen'] == 6 and res['uid'] == '42' and res['nick'] == 'Nick' and res['vip'] == 1, 'verify returns the account')
+    mm = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":301}'}], jar=JAR)
+    rr, st, res = simple_job(mm, PSYMS['ne_api_verify'], 6)
+    expect(res['code'] == NE_AUTH and res['kind'] == K_VERIFY, 'verify with an expired login is NE_AUTH')
+
+    # manual cookie import: success saves, bumps auth_gen and unlinks the import file; failure keeps it
+    imp_txt = 'Cookie: MUSIC_U=imported-u; __csrf=ic; BAIDUID=drop\r\n'
+    mm = api_m([prof], jar=JAR); mm.fs[NE_IMPORT] = imp_txt.encode(); g0 = mm.call(PSYMS['ne_auth_gen'], count=100000)
+    rr, st, res = simple_job(mm, PSYMS['ne_api_import'], 7)
+    expect(rr == NE_OK and st == 1 and res['kind'] == K_IMPORT and res['code'] == NE_OK and res['gen'] == 7 and res['uid'] == '42' and res['nick'] == 'Nick' and res['vip'] == 1,
+           f'import verifies the account and returns it ({res})')
+    req = mm.site.reqs[0]
+    expect(req['url'].endswith('/api/nuser/account/get') and cookie_in(req).get('MUSIC_U') == 'imported-u' and cookie_in(req).get('__csrf') == 'ic'
+           and cookie_in(req).get('_ntes_nuid') and 'BAIDUID' not in cookie_in(req), 'the import account check uses the imported whitelist plus base cookies')
+    expect(NE_COOKIE in mm.fs and b'MUSIC_U=imported-u' in mm.fs[NE_COOKIE] and b'__csrf=ic' in mm.fs[NE_COOKIE] and NE_IMPORT not in mm.fs
+           and mm.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1
+           and mm.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1, f'a successful import writes the official cookie, removes the source and bumps auth_gen ({mm.fs.get(NE_COOKIE)})')
+    mm = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":301}'}], jar=JAR); mm.fs[NE_IMPORT] = imp_txt.encode(); g0 = mm.call(PSYMS['ne_auth_gen'], count=100000)
+    rr, st, res = simple_job(mm, PSYMS['ne_api_import'], 7)
+    expect(res['code'] == NE_AUTH and NE_IMPORT in mm.fs and mm.fs.get(NE_COOKIE) == JAR.encode()
+           and mm.call(PSYMS['ne_auth_gen'], count=100000) == g0, 'a failed import keeps the source file and leaves the old session alone')
+    mm = api_m([prof], jar=JAR); mm.fs[NE_IMPORT] = b'MUSIC_U=broken; BROKEN'
+    rr, st, res = simple_job(mm, PSYMS['ne_api_import'], 7)
+    expect(res['code'] == NE_ERR and NE_IMPORT in mm.fs and not mm.site.reqs, 'a malformed import file is refused without a request and kept')
+
+    # logout from a logged-in machine (file removed, auth_gen bumped)
+    mm = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":200}'}], jar=JAR); g0 = mm.call(PSYMS['ne_auth_gen'], count=100000)
+    rr, st, res = simple_job(mm, PSYMS['ne_api_logout'], 3)
+    expect(res['kind'] == K_LOGOUT and res['code'] == NE_OK and NE_COOKIE not in mm.fs and mm.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 0
+           and mm.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1, 'logout removes the cookie file, clears the login and bumps auth_gen')
+
+
+SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests]
