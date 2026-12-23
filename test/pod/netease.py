@@ -56,4 +56,46 @@ def registry_tests(ctx):
            'quality and returned level names are mapped for display')
 
 
-SECTIONS = [registry_tests]
+def qr_tests(ctx):
+    """QR Model 2 version 5-L byte mode (patch/necode.c) against the independent model tools/necode.py and a fixed reference symbol."""
+    expect = ctx.expect
+    import necode
+    REF_URL = 'https://music.163.com/login?codekey=' + 'a' * 36
+    REF_HEX = ('fee8213bfc170581506ead794cbb75a742f5dba06a17aec14f982107faaaaaafe0094ca600ce17de8179af4108c59cffd3e534c12bca47d5fcc5eb728a83508cf8dc'
+               '033ece13294ca54e2217be862a69430bcfb0afcbe4a048ab0a426abcc1e9a3da3350b8f80e033e6c94ad4ca4462ed7be967c8e420bce8fe7cbe4a8512b0a7b6dfec1e9fe0'
+               '06350b443f9833e2a10514ca516baf7be8fa5d1420bf96e9fcbe38905ab0a676fe8c1e95b80')
+    expect(len(REF_URL.encode()) == 72 and necode.bits(REF_URL) == bytes.fromhex(REF_HEX),
+           'the model encodes the 72-byte login URL to the fixed reference symbol (qrencode 5-L agrees on this input)')
+    m = Machine()
+    buf = m.alloc(necode.BYTES + 8)
+
+    def c_make(text):
+        m.u.mem_write(buf, bytes(necode.BYTES + 8))
+        r = m.call(PSYMS['neqr_make'], a0=m.cstr(text) if text is not None else 0, a1=buf, count=60000000)
+        return r, m.u.mem_read(buf, necode.BYTES)
+
+    r, bits = c_make(REF_URL)
+    expect(r == necode.SIDE == 37 and bits == bytes.fromhex(REF_HEX) == necode.bits(REF_URL), 'the payload makes the fixed 37 x 37, 172-byte symbol, row-major MSB-first')
+    rows = necode.encode(REF_URL)
+    finder_ring = [[1] * 7, [1, 0, 0, 0, 0, 0, 1], [1, 0, 1, 1, 1, 0, 1], [1, 0, 1, 1, 1, 0, 1],
+                   [1, 0, 1, 1, 1, 0, 1], [1, 0, 0, 0, 0, 0, 1], [1] * 7]
+    expect(all(rows[y][:7] == finder_ring[y] for y in range(7)) and all(rows[y][30:] == finder_ring[y] for y in range(7))
+           and all(rows[30 + y][:7] == finder_ring[y] for y in range(7)) and [rows[7][x] for x in range(7)] == [0] * 7
+           and rows[28][28:33] == [1] * 5 and rows[29][28:33] == [1, 0, 0, 0, 1] and rows[30][28:33] == [1, 0, 1, 0, 1]
+           and rows[31][28:33] == [1, 0, 0, 0, 1] and rows[32][28:33] == [1] * 5 and rows[29][8] == 1,
+           'finder patterns with separators at three corners, the 5 x 5 alignment pattern at (30, 30), the dark module at (8, 29)')
+    fmt = [necode.format_bits(k) for k in range(8)]
+    mask = next(k for k in range(8) if fmt[k] == sum((rows[i][8] << i) for i in range(6)) + (rows[7][8] << 6) + (rows[8][8] << 7) + (rows[8][7] << 8)
+                + sum((rows[8][14 - i] << i) for i in range(9, 15)))
+    expect(mask == 4 and all((rows[8][37 - 1 - i] == (fmt[4] >> i) & 1) for i in range(8))
+           and all((rows[37 - 15 + i][8] == (fmt[4] >> i) & 1) for i in range(8, 15)), 'the format bits carry level L (01) and mask 4 in both copies')
+    for text in ('', 'A', 'hello', '网易云音乐', 'x' * necode.MAX, 'https://music.163.com/login?codekey=abcdefghijklmnopqrstuvwxyz012345',
+                 'https://music.163.com/login?codekey=0123456789abcdef0123456789abcdef', 'The quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz'):
+        r, got = c_make(text)
+        expect(r == 37 and got == necode.bits(text), f'{len(text.encode())} bytes: the payload symbol equals the model')
+    expect(c_make('x' * (necode.MAX + 1))[0] == 0 and c_make('x' * 500)[0] == 0, '107 bytes and longer are refused')
+    expect(m.call(PSYMS['neqr_make'], a0=0, a1=buf, count=60000000) == 0
+           and m.call(PSYMS['neqr_make'], a0=m.cstr('ok'), a1=0, count=60000000) == 0, 'NULL text or bits is refused')
+
+
+SECTIONS = [registry_tests, qr_tests]
