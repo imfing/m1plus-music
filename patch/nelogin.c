@@ -113,9 +113,14 @@ static void nl_verify(void) {
     }
 }
 
-static void nl_start_key(void) {
-    nl.gen++;
+static void nl_drop_wait(void) {
+    if (nl.waiting_kind && nl.gen) ne_api_drop(nl.waiting_kind, nl.gen);
     nl.waiting_kind = 0;
+}
+
+static void nl_start_key(void) {
+    nl_drop_wait();
+    nl.gen++;
     nl.status_key = 0;
     nl.qr_ok = 0;
     nl.qr_start = nl.next_poll = 0;
@@ -138,8 +143,8 @@ static void nl_start_key(void) {
 
 static void nl_start_import(void) {
     if (!nl.win) return;
+    nl_drop_wait();
     nl.gen++;
-    nl.waiting_kind = 0;
     nl.status_key = 0;
     nl.state = NL_VERIFYING;
     nl_update();
@@ -155,8 +160,8 @@ static void nl_start_import(void) {
 
 static void nl_start_logout(void) {
     if (!nl.win) return;
+    nl_drop_wait();
     nl.gen++;
-    nl.waiting_kind = 0;
     nl.status_key = 0;
     int r = ne_api_logout(nl.gen);
     if (r != NE_OK) {
@@ -271,7 +276,7 @@ static void nl_handle(ne_result_t *r) {
         }
         return;
     }
-    if (r->kind == NE_KIND_ACCOUNT) {
+    if (r->kind == NE_KIND_ACCOUNT || r->kind == NE_KIND_ACCOUNT_LOGIN) {
         if (r->code == NE_OK) {
             unsigned i = 0;
             while (r->nick[i] && i + 1 < sizeof nl.nick) nl.nick[i] = r->nick[i], ++i;
@@ -315,7 +320,7 @@ static int nl_tick(const void *timer) {
     if (!nl.win) return RET_OK;
     if (nl.waiting_kind) {
         ne_result_t r;
-        while (nl.waiting_kind && ne_api_take_kind(nl.waiting_kind, &r)) {
+        while (nl.waiting_kind && ne_api_take_match(nl.waiting_kind, nl.gen, &r)) {
             nl_handle(&r);
             ne_result_free(&r);
             if (!nl.win) return RET_OK;
@@ -325,8 +330,9 @@ static int nl_tick(const void *timer) {
     unsigned now = time_now_ms();
     if ((nl.state == NL_SHOW_QR || nl.state == NL_SCANNED) && nl.qr_start &&
         (unsigned)(now - nl.qr_start) >= NL_QR_TIMEOUT_MS) {
+        nl_drop_wait();
+        ne_api_login_invalidate();
         nl.gen++;
-        nl.waiting_kind = 0;
         nl.state = NL_EXPIRED;
         nl.qr_ok = 0;
         nl.status_key = 0;
@@ -356,16 +362,29 @@ static int nl_on_fg(void *ctx, void *e) {
 static int nl_on_destroy(void *ctx, void *e) {
     (void)e;
     if (ctx != nl.win) return RET_OK;
+    nl_drop_wait();
     m1_timer_stop(&nl.timer);
     memset(&nl, 0, sizeof nl);
     return RET_OK;
 }
 
 static void nl_fetch_account(void) {
-    if (ne_api_guard() != NE_OK) return;
+    int g = ne_api_guard();
+    if (g != NE_OK) {
+        nl.state = NL_ERROR;
+        nl.status_key = nl_guard_key(g);
+        nl_update();
+        return;
+    }
     nl.gen++;
-    int r = ne_api_account(nl.gen);
-    if (r == NE_OK) nl.waiting_kind = NE_KIND_ACCOUNT;
+    int r = ne_api_account_login(nl.gen);
+    if (r == NE_OK) {
+        nl.waiting_kind = NE_KIND_ACCOUNT_LOGIN;
+    } else {
+        nl.state = NL_ERROR;
+        nl.status_key = nl_guard_key(r);
+        nl_update();
+    }
 }
 
 int nelogin_open(void) {

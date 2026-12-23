@@ -15,6 +15,7 @@ int ne_playing_ours(void);
 int ne_rec_cover(void *rec, char *path, unsigned cap);
 int ne_rec_thumb(void *rec, char *path, unsigned cap);
 int ne_rec_size(void *rec);
+int ne_rec_level(void *rec, char *out, unsigned cap);
 const char *
 ne_now_cover(void *rec); /* cached file path of the playing NetEase record's cover, NULL until it lands or when none */
 int ne_rec_song_id(void *rec, char *out,

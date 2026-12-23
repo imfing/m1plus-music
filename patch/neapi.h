@@ -22,7 +22,8 @@ enum {
     NE_KIND_ROWS,
     NE_KIND_URLS,
     NE_KIND_LIKE,
-    NE_KIND_SCROBBLE
+    NE_KIND_SCROBBLE,
+    NE_KIND_ACCOUNT_LOGIN
 };
 
 typedef struct {
@@ -49,13 +50,18 @@ int ne_api_verify(unsigned gen);
 int ne_api_import(unsigned gen);
 int ne_api_logout(unsigned gen);
 int ne_api_account(unsigned gen);
+int ne_api_account_login(unsigned gen);
+void ne_api_login_invalidate(void);
 int ne_api_rows(int scope, const char *id, unsigned gen);
 int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);
 int ne_api_take(ne_result_t *out);
-int ne_api_take_kind(int kind,
-                     ne_result_t *out); /* playback takes URL/like results without stealing the pages' result queue */
+int ne_api_take_kind(int kind, ne_result_t *out); /* take the first result of one kind, leaving other results queued */
+int ne_api_take_match(
+    int kind, unsigned gen,
+    ne_result_t *out); /* take the first result of kind and gen (gen 0: any); other results stay queued */
+void ne_api_drop(int kind, unsigned gen); /* free queued results of kind and gen (gen 0: any) */
 int ne_api_step(void);
 unsigned ne_auth_gen(void);
 int ne_api_logged_in(void);

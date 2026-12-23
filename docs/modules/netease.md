@@ -30,7 +30,9 @@ The server can return another level (`level` in each URL item; for example `jyef
 Master request on supported tracks). `ne_level_label` maps the returned value for display:
 `jyeffect` is **HD Effect**, `sky` **Immersive**, `vivid` **Panorama** and `dolby` **Dolby**;
 other values show as returned. Each prepared queue item carries the returned level/type and its
-fresh URL; a failed or trial item is filtered out before playback starts.
+fresh URL; `ne_rec_level` exposes the returned level and Now Playing's Info page appends its
+label to the Location value. The root row shows the saved request level; a failed or trial item
+is filtered out before playback starts.
 
 ## Sign-in and account
 
@@ -48,13 +50,16 @@ Only dark module runs are merged into rectangles over the white view.
   (`/api/login/qrcode/client/login`, form `key=<unikey>&type=3`) runs at most every 2 s, one at a
   time while the worker is idle. `801` stays on the QR; `802` enters `SCANNED` ("Scanned, confirm
   on phone"); `800` enters `EXPIRED`; a local 180 s timeout also enters `EXPIRED`, and the code is
-  cleared. `-462`, `8821` and `8810` enter `BLOCKED` with the verification message.
+  cleared. `-462`, `8821` and `8810` enter `BLOCKED` with the verification message. Starting a new
+  key flow or expiring the code invalidates the old poll generation, so a late `803` cannot save
+  cookies or bump the auth generation.
 - `803` requires a non-empty `MUSIC_U` in the returned cookies before merging the whitelisted
   cookies (`MUSIC_U`, `__csrf`, `MUSIC_A`, `MUSIC_A_T`, `MUSIC_R_T`, `MUSIC_R_U`, `MUSIC_SNS`,
   `NMTID`) and verifying the account; the auth generation increments and the session cookie file
   is written atomically to `/mnt/mmc/.m1plus/netease-cookie` (at most 2048 bytes, only while the
-  card is mounted). A new `MUSIC_U` otherwise saves immediately; other cookie refreshes are
-  written at most once per 60 s.
+  card is mounted). The new jar and generation are committed only after that card write succeeds;
+  a failed write keeps the old session. A new `MUSIC_U` otherwise saves immediately; other cookie
+  refreshes are written at most once per 60 s.
 - **Import Cookie** reads `/mnt/mmc/.m1plus/netease-cookie-import.txt` (at most 16 KiB,
   `Cookie:` prefix and semicolon-separated pairs accepted). It extracts only the whitelisted keys
   above, verifies them through `/api/nuser/account/get`, and only on success replaces the saved
@@ -85,8 +90,9 @@ credentials/cookies are never forwarded to a new host. Base URL is
 `https://interface.music.163.com`; `NE_BATCH` is 32 ids per detail/URL/scrobble batch.
 
 Every request uses form fields (`post`/`post_len` in `net_req_t`; no multipart) and the cookie
-header built from the jar plus `os=pc; appver=3.1.17.204416`. Login-key requests omit the login
-cookies; logout requests identify the session before clearing the jar. Endpoints and parameters:
+header built from the jar plus `os=pc; appver=3.1.17.204416`. Login key and poll requests use a
+jar with the saved login cookies stripped (device cookies stay); logout requests identify the
+session before clearing the jar. Endpoints and parameters:
 
 | Purpose | Endpoint | Form / answer |
 |---|---|---|
@@ -113,12 +119,17 @@ Row parsing (`neparse.c`) has bounded strings (`NE_ID` 32, `NE_TITLE` 128, `NE_S
 `truncated` when more rows exist or `trackCount > 1000`. Recently Played is deduplicated by id in
 first-seen order. Playlist rows carry grouping bits (`NE_ROW_LIKED`, `NE_ROW_OWNED`,
 `NE_ROW_SUBSCRIBED`); `specialType == 5` (liked) is placed first in Created Playlists, Created
-keeps owned rows and Subscribed keeps subscribed rows not owned by the account. URL answers keep
-only `http(s)` URLs without `|` or `}` under 512 bytes and with item code 200; trial items are
-marked and filtered at playback. Results carry their request generation; a stale generation is
-discarded. `ne_auth_gen` increments on login/import/logout, and `ne_api_cancel_all` drops queued
-jobs and pending results. Errors map to `NE_NOWIFI`, `NE_NOCLOCK`, `NE_NOCERT`, `NE_CERT`,
-`NE_AUTH`, `NE_BLOCKED` (301/account mismatch and `-462`/`8821`/`8810`) or `NE_ERR`.
+keeps owned rows and Subscribed keeps subscribed rows not owned by the account (classification
+uses the account uid when present). URL answers keep only `http(s)` URLs without `|` or `}` under
+512 bytes and with any present item code equal to 200; trial items are marked and filtered at
+playback. Results are claimed by kind and request generation, so page, login and playback
+consumers cannot steal each other's results; a full result ring evicts the oldest result rather
+than dropping the newest, and stale page/login results are dropped on navigation/close or when
+their generation is replaced. `ne_auth_gen` increments on login/import/logout, and
+`ne_api_cancel_all` drops queued jobs and pending results. Errors map to `NE_NOWIFI`, `NE_NOCLOCK`,
+`NE_NOCERT`, `NE_CERT`, `NE_AUTH`, `NE_BLOCKED` (301/account mismatch and `-462`/`8821`/`8810`)
+or `NE_ERR`. Starting the logged account view with a guard failure shows that reason instead of
+leaving the view blank.
 
 ## Browsing (`m1plus_nemusic`)
 
@@ -174,8 +185,9 @@ rules: conditional controls start hidden and insensitive and are shown/sensitive
 
 `patch/necover.c` stores covers as `/mnt/mmc/.m1plus/ne-art/<fnv1a32>-250.jpg` or `-500.jpg`
 depending on size. `ne_cover_get(url, big, path, cap)` returns `1` when cached (writing the file
-path), `0` when queued/downloading, `-1` when no URL/card, path too small or memory refused. URLs
-are fetched over HTTPS with `NET_NODOWNGRADE`, no Cookie or Referer, with `?param=250y250` or
+path), `0` when queued/downloading, `-1` when missing/non-HTTPS or when that URL/size has failed
+recently (a bounded 60 s failure backoff, so a bad cover is not retried every tick). URLs are
+fetched over HTTPS with `NET_NODOWNGRADE`, no Cookie or Referer, with `?param=250y250` or
 `?param=500y500` (or `&param=` when a query exists). The single detached serial worker keeps a
 queue of at most 8 covers; downloads are capped at 512 KiB (250 px) / 2 MiB (500 px), reject
 `text/html` bodies and write atomically through `m1_card_write`. On a mounted card the folder is
@@ -242,10 +254,12 @@ URL (up to `NE_ART`), resolved URL (`NE_URL_MAX` 512), level, type, size, expiry
   its log line contains only the record's `REC_TITLE` / `REC_ARTIST` / `REC_ALBUM` (no URL or
   `MUSIC_U`) and it writes no local listens file or Queue History (the same HTTP check in
   `sbs_play_record` stops the recent-play database writer for stream paths).
-- **Likes**: `ne_like_toggle` for a playback slot toggles the slot's liked state optimistically
-  and queues `/api/radio/like` with `like=true|false`; a failed result rolls the slot back and
-  toasts "Try Again". `ne_rec_liked` reads the slot or browse table; up to 8 pending likes and 8
-  browse entries are kept. While offline/blocked or with no slot it refuses.
+- **Likes**: `ne_like_toggle` toggles a playback slot or browse row optimistically and queues
+  `/api/radio/like` with `like=true|false`; a failed result rolls that state back and toasts
+  "Try Again". Playback-slot and browse pending tables are separate (a browse rollback survives a
+  playback session end); `ne_rec_liked` reads the slot or browse table, up to 8 pending entries
+  and 8 browse entries. Browse liked state and pending entries are scoped to the current auth
+  generation and cleared on logout/login. While offline/blocked or with no slot it refuses.
 
 ## Shared playback UI and isolation
 
@@ -263,7 +277,9 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
   style follows `ne_rec_liked`; `np_on_fav` calls `ne_like_toggle` for a NetEase record and
   returns `RET_STOP`, so stock `checkFavExist` / `addMyFav` / `deleteMusicFromFav` and
   `ls_favorite` never run. The info page's File Size row uses `ne_rec_size` (`N.NN MB` or
-  "Unknown"); Location shows `NetEase Cloud Music (<short song id>)` (no URL or token).
+  "Unknown"); Location shows `NetEase Cloud Music (<short song id>)` and, when the URL result
+  carried a level, `NetEase Cloud Music (<short song id>, <returned level label>)` via
+  `ne_rec_level` (no URL or token).
 - **Big cover**: `bc_server` includes NetEase; `bc_server_art` uses `ne_rec_cover` (no worker
   job, no Subsonic/local fallback) and waits for a pending file.
 - **Queue page**: `qp_srv` includes NetEase; NetEase tiles/header use `ne_rec_thumb` and the
@@ -291,11 +307,12 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
 - Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption, lyrics
   download, offline caching or account switching beyond Sign Out / Import Cookie is implemented.
   The quality picker is a request preference: the server may return a lower or different level,
-  which the UI displays from the returned URL item.
-- Stream URLs expire; URL refresh runs on the 500 ms UI timer while the page or Now Playing
-  drives it (the page timer, or the Now Playing tick). A stale row tapped in the queue can wait
-  up to 5 s for a fresh URL and then toasts "Try Again"; a URL that expires during playback is
-  not resumed from an old link. Stock gapless preload is cancelled when the next URL is replaced.
+  shown on the Info page from the returned URL item.
+- Stream URLs expire; URL refresh runs on the session's 500 ms timer while a preparation/session
+  is active (the open page timer also calls `ne_play_step`). A stale row tapped in the queue can
+  wait up to 5 s for a fresh URL and then toasts "Try Again"; a URL that expires during playback
+  is not resumed from an old link. Stock gapless preload is cancelled when the next URL is
+  replaced.
 - NetEase playback is streaming only; it is not written to the local library, Favorites, Queue
   History or listening history. Verified behavior is in the Unicorn payload harness with scripted
   servers, not proof of real-device timing, audio continuity or long-duration URL keep-alive.
@@ -305,7 +322,7 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
 
 ## Possible improvements
 
-- Parse and expose the returned level next to the picker label when it differs from the request.
+- Show the returned level on the root and queue rows as well as on the Info page.
 - Keep a small verified compatibility table for NetEase response code changes and make the
   quality fallback visible in the picker.
 - Add a hardware check list for long playback, URL rotation and Bluetooth output timing.

@@ -2014,11 +2014,11 @@ def isolation_tests(ctx):
         v = m.word(p + O['REC_ID'])
         return v - (1 << 32) if v >= 1 << 31 else v
 
-    def ne_stubs(m, ids, cover=None, thumb=None, liked=0, size=0, sid='424242'):
+    def ne_stubs(m, ids, cover=None, thumb=None, liked=0, size=0, sid='424242', level=''):
         iso = _Iso(m)
         idset = set(ids)
-        state = {'liked': liked, 'size': size, 'sid': sid, 'cover': cover, 'thumb': thumb}
-        calls = {'cover': [], 'thumb': [], 'like': [], 'liked': [], 'size': [], 'sid': [],
+        state = {'liked': liked, 'size': size, 'sid': sid, 'level': level, 'cover': cover, 'thumb': thumb}
+        calls = {'cover': [], 'thumb': [], 'like': [], 'liked': [], 'size': [], 'sid': [], 'level': [],
                  'sba_track': [], 'sba_cover': []}
 
         def ours(mm, a0, a1, a2, a3):
@@ -2058,6 +2058,12 @@ def isolation_tests(ctx):
             return 1
 
         iso.add('ne_rec_song_id', sid_fn)
+        def level_fn(mm, a0, a1, a2, a3):
+            calls['level'].append(rid_of(mm, a0))
+            if not state['level']: return 0
+            mm.u.mem_write(a1, state['level'].encode() + b'\0')
+            return 1
+        iso.add('ne_rec_level', level_fn)
         def sba_track(mm, a0, a1, a2, a3):
             rid = a0 - (1 << 32) if a0 >= 1 << 31 else a0
             calls['sba_track'].append(rid)
@@ -2181,7 +2187,10 @@ def isolation_tests(ctx):
     txt = m.read_cstr(out)
     expect(r == 1 and txt == 'Location: NetEase Cloud Music (424242)' and 'http' not in txt and 'MUSIC_U' not in txt,
            f'Info location: NetEase Cloud Music + short song id, no URL/token ({txt})')
-    state['size'] = 0; state['sid'] = ''
+    state['level'] = 'jyeffect'
+    m.call(PSYMS['np_stream_text'], a0=5, a1=m.cstr('Location: x'), a2=out, a3=256, count=4_000_000); txt = m.read_cstr(out)
+    expect(txt == 'Location: NetEase Cloud Music (424242, HD Effect)', f'Info location includes the returned NetEase level ({txt})')
+    state['size'] = 0; state['sid'] = ''; state['level'] = ''
     m.call(PSYMS['np_stream_text'], a0=4, a1=m.cstr('File Size: 1MB'), a2=out, a3=256, count=4_000_000); txt = m.read_cstr(out)
     expect(txt == 'File Size: Unknown', f'unknown size stays Unknown without a URL ({txt})')
     m.call(PSYMS['np_stream_text'], a0=5, a1=m.cstr('Location: x'), a2=out, a3=256, count=4_000_000); txt = m.read_cstr(out)
@@ -2327,5 +2336,169 @@ def isolation_tests(ctx):
     expect(mr.call(PSYMS['ne_rec_ours'], a0=recsr[0], count=1_000_000) == 0 and removed,
            'Radio start deactivates the NetEase queue')
 
+
+def review_fix_tests(ctx):
+    """Regression tests for the code review findings: result ownership, login safety, failed covers, browse likes, returned level and parser bounds."""
+    expect = ctx.expect
+    K_ACCOUNT_LOGIN = 11
+    prof = _body({'code': 200, 'profile': {'userId': '42', 'nickname': 'Nick', 'vipType': 3}, 'account': {'id': 42}})
+    JAR = 'MUSIC_U=old; __csrf=oldc'
+
+    def take_match(m, kind, gen):
+        out = m.alloc(RES_SIZE); m.u.mem_write(out, bytes(RES_SIZE))
+        if m.call(PSYMS['ne_api_take_match'], a0=kind, a1=gen, a2=out, count=5_000_000) != 1: return None
+        r = (m.word(out), m.word(out + 4), _s32(m.word(out + 8)))
+        m.call(PSYMS['ne_result_free'], a0=out, count=2_000_000)
+        return r
+
+    # 1. the result ring evicts the oldest result instead of dropping the newest; match/drop preserve order and ownership
+    m = api_m([prof] * 8)
+    for g in range(1, 8): expect(s32(m.call(PSYMS['ne_api_account'], a0=g, count=2_000_000)) == NE_OK, f'account job {g} queues')
+    for _ in range(7): expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'account job runs')
+    expect(s32(m.call(PSYMS['ne_api_account'], a0=8, count=2_000_000)) == NE_OK and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1,
+           'the eighth result is produced when the ring is full')
+    expect(take_match(m, K_ACCOUNT, 1) is None, 'the oldest result is evicted when the ring is full')
+    expect(take_match(m, K_ACCOUNT, 8) == (K_ACCOUNT, 8, NE_OK), 'the newest result is kept even after filling the ring')
+    rest = [api_take(m) for _ in range(6)]
+    expect([r['gen'] for r in rest if r] == [2, 3, 4, 5, 6, 7], f'the remaining results stay in order ({[r["gen"] for r in rest if r]})')
+
+    m = api_m([prof, prof, prof])
+    m.call(PSYMS['ne_api_account'], a0=20, count=2_000_000); m.call(PSYMS['ne_api_account'], a0=21, count=2_000_000)
+    m.call(PSYMS['ne_api_account'], a0=22, count=2_000_000)
+    for _ in range(3): m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_api_drop'], a0=K_ACCOUNT, a1=20, count=1_000_000)
+    r = take_match(m, K_ACCOUNT, 22)
+    expect(r == (K_ACCOUNT, 22, NE_OK), 'match takes the requested generation without consuming earlier ones')
+    r2 = api_take(m)
+    expect(r2 and r2['gen'] == 21, f'another consumer result was not discarded ({r2})')
+
+    # 2. browse account and login account have distinct result kinds, and same-kind different-gen matching is exact
+    m = api_m([prof, prof])
+    m.call(PSYMS['ne_api_account'], a0=5, count=2_000_000); m.call(PSYMS['ne_api_account_login'], a0=5, count=2_000_000)
+    for _ in range(2): m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(take_match(m, K_ACCOUNT_LOGIN, 5) == (K_ACCOUNT_LOGIN, 5, NE_OK)
+           and take_match(m, K_ACCOUNT, 5) == (K_ACCOUNT, 5, NE_OK),
+           'browse and login account results are delivered to their own consumers')
+
+    # 3. login key/poll requests omit saved login cookies but keep device cookies
+    for fn, ans, args in (('ne_api_key', {'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'}, (4,)),
+                          ('ne_api_poll_qr', {'rc': 0, 'code': 200, 'body': b'{"code":801}'}, None)):
+        mm = api_m([ans], jar=JAR)
+        if fn == 'ne_api_key':
+            mm.call(PSYMS[fn], a0=4, count=2_000_000)
+        else:
+            mm.call(PSYMS[fn], a0=mm.cstr('kc'), a1=4, count=2_000_000)
+        mm.call(PSYMS['ne_api_step'], count=100_000_000)
+        ck = cookie_in(mm.site.reqs[0])
+        expect('MUSIC_U' not in ck and '__csrf' not in ck and ck.get('_ntes_nuid'), f'{fn}: login cookies omitted, device cookies kept ({sorted(ck)})')
+        expect(api_take(mm) is not None, f'{fn}: result still delivered on a first login flow')
+
+    # 4. a stale poll cannot commit a late 803 after a new key flow starts
+    ok803 = {'rc': 0, 'code': 200, 'body': b'{"code":803}', 'head': ['Set-Cookie: MUSIC_U=secret-u; Path=/']}
+    m = api_m([ok803, {'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"new"}'}], jar=JAR)
+    g0 = m.call(PSYMS['ne_auth_gen'], count=100000)
+    m.call(PSYMS['ne_api_poll_qr'], a0=m.cstr('old'), a1=1, count=2_000_000)
+    m.call(PSYMS['ne_api_key'], a0=2, count=2_000_000)
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    expect(m.fs.get(NE_COOKIE) == JAR.encode() and m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1
+           and m.call(PSYMS['ne_auth_gen'], count=100000) == g0, 'a stale poll result is ignored with no cookie/auth generation change')
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    r = api_take(m)
+    expect(r and r['kind'] == K_KEY and r['gen'] == 2, f'the new key result still arrives ({r})')
+
+    # 5. a failed cookie save leaves the old jar/gen in memory and on the card
+    m = api_m([ok803], jar=JAR); g0 = m.call(PSYMS['ne_auth_gen'], count=100000)
+    m.fail.add(('write', NE_COOKIE + '.tmp'))
+    m.call(PSYMS['ne_api_poll_qr'], a0=m.cstr('kc'), a1=2, count=2_000_000); m.call(PSYMS['ne_api_step'], count=100_000_000)
+    r = api_take(m)
+    expect(r and r['code'] == NE_ERR and m.fs.get(NE_COOKIE) == JAR.encode()
+           and m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1
+           and m.call(PSYMS['ne_auth_gen'], count=100000) == g0,
+           f'a failed 803 save keeps the old cookie in memory and on the card ({r})')
+    m = api_m([prof], jar=JAR); m.fs[NE_IMPORT] = b'Cookie: MUSIC_U=imported-u; __csrf=ic\r\n'
+    g0 = m.call(PSYMS['ne_auth_gen'], count=100000); m.fail.add(('write', NE_COOKIE + '.tmp'))
+    m.call(PSYMS['ne_api_import'], a0=3, count=2_000_000); m.call(PSYMS['ne_api_step'], count=100_000_000)
+    r = api_take(m)
+    expect(r and r['code'] == NE_ERR and m.fs.get(NE_COOKIE) == JAR.encode() and NE_IMPORT in m.fs
+           and m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1
+           and m.call(PSYMS['ne_auth_gen'], count=100000) == g0,
+           f'a failed import save keeps the source file and old session ({r})')
+
+    # 6. the logged account view surfaces guard failures
+    m = login_m([], jar=JAR); m.wifi = -1
+    rr, tick = login_open(m)
+    expect(rr == 0 and m.call(PSYMS['nelogin_state'], count=100000) == NL_ERROR and status_now(m) == 'No Wi-Fi'
+           and shows(m, 'ne_login_status') and shows(m, 'ne_login_retry') and shows(m, 'ne_login_import')
+           and not shows(m, 'ne_login_nick') and not shows(m, 'ne_login_logout'),
+           f'a guard failure while opening the account view shows the reason ({status_now(m)})')
+
+    # 7. failed covers and non-HTTPS cover URLs are not retried forever
+    m = api_m([{'rc': 0, 'code': 500, 'body': b''}])
+    pth = m.alloc(128)
+    u = 'https://p1.music.126.net/fail-cover.jpg'
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=pth, a3=128, count=2_000_000)) == 0, 'a missing cover queues once')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=pth, a3=128, count=2_000_000)) == -1
+           and len(m.site.reqs) == 1, 'a failed cover returns -1 and is not queued again')
+    m = api_m([]); pth = m.alloc(128)
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr('http://p1.music.126.net/a.jpg'), a1=0, a2=pth, a3=128, count=2_000_000)) == -1
+           and m.thread is None and not m.site.reqs, 'a non-HTTPS cover URL is refused before queueing')
+
+    # 8. browse like pending rollback survives a session end; browse state clears on auth changes
+    m, specs, recs = _session([2700], now=1000)
+    like_rec = m.record(rid=0x7e000000, name='browse-song-1')
+    m.site.answers = [{'rc': 0, 'code': 500, 'body': b''}]; m.site.reqs.clear()
+    expect(_s32(m.call(PSYMS['ne_like_toggle'], a0=like_rec, count=5_000_000)) == 1, 'browse like is optimistic')
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    m.call(PSYMS['ne_play_stop'], count=2_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    failed_toasts = toasts(m); liked = m.call(PSYMS['ne_rec_liked'], a0=like_rec, count=1_000_000)
+    expect(liked == 0 and 'Try Again' in failed_toasts,
+           f'a failed browse like rolls back and toasts even after the playback session ended ({failed_toasts})')
+    m, specs, recs = _session([2701], now=1000)
+    like_rec = m.record(rid=0x7e000000, name='browse-song-2')
+    m.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    expect(_s32(m.call(PSYMS['ne_like_toggle'], a0=like_rec, count=5_000_000)) == 1, 'browse like starts before logout')
+    m.call(PSYMS['ne_api_step'], count=100_000_000); m.call(PSYMS['ne_play_step'], a0=1200, count=80_000_000)
+    expect(m.call(PSYMS['ne_rec_liked'], a0=like_rec, count=1_000_000) == 1, 'browse like state exists for the current account')
+    m.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    m.call(PSYMS['ne_api_logout'], a0=50, count=2_000_000); m.call(PSYMS['ne_api_step'], count=100_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1600, count=80_000_000)
+    expect(m.call(PSYMS['ne_rec_liked'], a0=like_rec, count=1_000_000) == 0,
+           'browse liked state is cleared after logout/auth generation change')
+
+    # 9. an active session whose queue is empty right after preparation does not leak its timer
+    m = play_m([_url_answer(['2800'])]); rows = _rows_buf(m, _specs([2800]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0, 'prep starts')
+    expect(_prep_run(m, 1000) and m.played is not None, 'prep finishes')
+    m.calls = []
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    removed = any(c[0] == 'timer_remove' for c in m.calls)
+    expect(m.call(PSYMS['ne_rec_ours'], a0=m.played[0][0], count=1_000_000) == 0 and removed,
+           'an empty live queue deactivates the session and timer on the first tick')
+
+    # 10. returned level accessor and parser hardening
+    m, specs, recs = _session([2900], extra={'2900': {'level': 'jyeffect'}}, now=1000)
+    buf = m.alloc(16)
+    expect(m.call(PSYMS['ne_rec_level'], a0=recs[0], a1=buf, a2=16, count=2_000_000) == 1 and m.read_cstr(buf) == 'jyeffect',
+           'the prepared queue slot exposes the actual returned level')
+    m0 = Machine()
+    expect(_s32(m0.call(PSYMS['ne_parse_login_code'], a0=m0.cstr('{"code":999999999999999999999999}'), a1=35, count=10_000_000)) == 2147483647
+           and _s32(m0.call(PSYMS['ne_parse_login_code'], a0=m0.cstr('{"code":"999999999999999999999999"}'), a1=37, count=10_000_000)) == 2147483647,
+           'huge signed numeric codes saturate instead of overflowing')
+    m = api_m([_body({'code': 200, 'playlist': [
+        {'id': 1, 'name': 'OwnSub', 'userId': 42, 'subscribed': True, 'specialType': 0},
+        {'id': 2, 'name': 'Fav', 'userId': 7, 'subscribed': True, 'specialType': 0}]})])
+    m.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_PLAYLISTS, a1=m.cstr('42'), a2=1, count=2_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    r = api_take(m)
+    expect([(x['title'], bool(x['flags'] & NE_ROW_OWNED), bool(x['flags'] & NE_ROW_SUBSCRIBED)) for x in r['rows']]
+           == [('OwnSub', True, False), ('Fav', False, True)],
+           f'playlist owned/subscribed classification uses the account uid ({[(x["title"], x["flags"]) for x in r["rows"]]})')
+    m = api_m([_body({'code': 200, 'songs': []})])
+    m.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_ALBUM_TRACKS, a1=m.cstr('77/88'), a2=1, count=2_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(m.site.reqs[0]['url'].endswith('/api/v1/album/77%2F88'), f'the album id is URL-encoded in the request path ({m.site.reqs[0]["url"]})')
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests,
-            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests]
+            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests]

@@ -2539,6 +2539,9 @@ TEXT.update([
     _t('Lossless', '无损', '無損', 'ロスレス', '무손실', 'Sans perte', 'Verlustfrei', 'Sin pérdida', 'Senza perdita', 'ไม่สูญเสีย', 'Bezstratny', 'Без потерь', 'Без втрат'),
     _t('Master', '超清母带', '超清母帶', 'マスター', '마스터', 'Mastering', 'Mastering', 'Máster', 'Mastering', 'มาสเตอร์', 'Mastering', 'Мастеринг', 'Майстеринг'),
     _t('HD Effect', '高清臻音', '高清臻音', 'HDエフェクト', 'HD 효과', 'Effet HD', 'HD-Effekt', 'Efecto HD', 'Effetto HD', 'เอชดีเอฟเฟกต์', 'Efekt HD', 'HD-эффект', 'HD-ефект'),
+    _t('Immersive', '沉浸声', '沉浸聲', '没入感', '몰입형', 'Immersif', 'Immersiv', 'Inmersivo', 'Immersivo', 'อิมเมอร์ซีฟ', 'Imersyjny', 'Объёмный', 'Обʼємний'),
+    _t('Panorama', '全景声', '全景聲', 'パノラマ', '파노라마', 'Panoramique', 'Panoramisch', 'Panorámico', 'Panoramico', 'พาโนรามา', 'Panoramiczny', 'Панорамный', 'Панорамний'),
+    _t('Dolby', '杜比', '杜比', 'ドルビー', '돌비', 'Dolby', 'Dolby', 'Dolby', 'Dolby', 'ดอลบี', 'Dolby', 'Dolby', 'Dolby'),
 ])
 
 TEXT.update([

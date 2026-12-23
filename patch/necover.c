@@ -11,6 +11,8 @@
 #include "necover.h"
 
 #define NE_COV_Q 8
+#define NE_COV_BAD 16
+#define NE_COV_FAIL_MS 60000u
 #define NE_COV_MUTEX(n) (ne_cov_mu[(n)])
 
 static struct {
@@ -20,6 +22,11 @@ static struct {
 } cq[NE_COV_Q] __attribute__((section(".scratch")));
 static struct {
     int head, tail, count, running;
+    struct {
+        unsigned hash, until;
+        unsigned char big;
+    } bad[NE_COV_BAD];
+    int bnext, bcount;
 } cs __attribute__((section(".scratch")));
 static unsigned ne_cov_mu[8] __attribute__((section(".scratch"), aligned(8)));
 
@@ -49,15 +56,43 @@ static int cov_html(const char *t) {
     return 0;
 }
 
+static int cov_https(const char *u) {
+    static const char pre[] = "https://";
+    if (!u) return 0;
+    for (unsigned i = 0; pre[i]; ++i)
+        if ((u[i] | 32) != pre[i]) return 0;
+    return 1;
+}
+
+static int cov_bad_locked(unsigned hash, int big, unsigned now) {
+    for (int i = 0; i < cs.bcount; ++i)
+        if (cs.bad[i].hash == hash && cs.bad[i].big == (big ? 1 : 0) && (int)(now - cs.bad[i].until) < 0) return 1;
+    return 0;
+}
+
+static void cov_mark_bad_locked(unsigned hash, int big, unsigned until) {
+    for (int i = 0; i < cs.bcount; ++i)
+        if (cs.bad[i].hash == hash && cs.bad[i].big == (big ? 1 : 0)) {
+            cs.bad[i].until = until;
+            return;
+        }
+    int i = cs.bnext;
+    cs.bad[i].hash = hash;
+    cs.bad[i].big = (unsigned char)(big ? 1 : 0);
+    cs.bad[i].until = until;
+    cs.bnext = (cs.bnext + 1) % NE_COV_BAD;
+    if (cs.bcount < NE_COV_BAD) cs.bcount++;
+}
+
 static void cov_path(unsigned hash, int big, char *out, unsigned cap) {
     snprintf(out, cap, NE_ART_DIR "/%08x-%d.jpg", hash, big ? 500 : 250);
 }
 
-static void cov_do(unsigned hash, int big, const char *url) {
+static int cov_do(unsigned hash, int big, const char *url) {
     char durl[NE_URL_MAX + 32], path[96], base[64];
     unsigned ul = 0;
     while (url[ul] && ul + 1 < NE_URL_MAX) ul++;
-    if (!ul || url[ul] || ul + 20 >= sizeof durl) return;
+    if (!ul || url[ul] || ul + 20 >= sizeof durl) return 0;
     for (unsigned i = 0; i < ul; ++i) durl[i] = url[i];
     durl[ul] = 0;
     int q = 0;
@@ -66,7 +101,7 @@ static void cov_do(unsigned hash, int big, const char *url) {
     snprintf(durl + ul, sizeof durl - ul, "%sparam=%s", q ? "&" : "?", big ? "500y500" : "250y250");
     unsigned cap = big ? (2u << 20) : (512u << 10);
     char *buf = calloc(cap, 1);
-    if (!buf) return;
+    if (!buf) return 0;
     cb_t b = {buf, 0, cap};
     char type[64], err[160];
     net_req_t r;
@@ -83,6 +118,7 @@ static void cov_do(unsigned hash, int big, const char *url) {
     r.connect_s = 10;
     r.total_s = 25;
     int rc = net_perform(&r);
+    int ok = 0;
     if (rc == 0 && r.http == 200 && b.n > 0 && !cov_html(type)) {
         cov_path(hash, big, path, sizeof path);
         const char *slash = path;
@@ -92,9 +128,13 @@ static void cov_do(unsigned hash, int big, const char *url) {
         if (dl >= sizeof base) dl = sizeof base - 1;
         memcpy(base, path, dl);
         base[dl] = 0;
-        if (m1_card_write(base, path, buf, b.n, (const void *)0, 0) == 0) ne_cover_trim();
+        if (m1_card_write(base, path, buf, b.n, (const void *)0, 0) == 0) {
+            ne_cover_trim();
+            ok = 1;
+        }
     }
     free(buf);
+    return ok;
 }
 
 static void *cov_worker(void *unused) {
@@ -113,14 +153,18 @@ static void *cov_worker(void *unused) {
         cs.head = (cs.head + 1) % NE_COV_Q;
         cs.count--;
         pthread_mutex_unlock(ne_cov_mu);
-        cov_do(hash, big, url);
+        if (!cov_do(hash, big, url)) {
+            pthread_mutex_lock(ne_cov_mu);
+            cov_mark_bad_locked(hash, big, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
+            pthread_mutex_unlock(ne_cov_mu);
+        }
     }
 }
 
 unsigned ne_cover_hash(const char *url) { return m1_fnv(FNV_SEED, url ? url : ""); }
 
 int ne_cover_get(const char *url, int big, char *path, unsigned cap) {
-    if (!url || !url[0] || !path || !cap || !m1_card_mounted()) return -1;
+    if (!url || !url[0] || !path || !cap || !m1_card_mounted() || !cov_https(url)) return -1;
     unsigned hash = ne_cover_hash(url);
     char full[96];
     cov_path(hash, big, full, sizeof full);
@@ -132,6 +176,10 @@ int ne_cover_get(const char *url, int big, char *path, unsigned cap) {
     if (n + 1 >= NE_URL_MAX) return -1;
     int start = 0, ok = 0;
     pthread_mutex_lock(ne_cov_mu);
+    if (cov_bad_locked(hash, big, (unsigned)time_now_ms())) {
+        pthread_mutex_unlock(ne_cov_mu);
+        return -1;
+    }
     for (int i = cs.head, k = 0; k < cs.count; i = (i + 1) % NE_COV_Q, ++k)
         if (cq[i].hash == hash && cq[i].big == (big ? 1 : 0)) ok = 1;
     if (!ok && cs.count < NE_COV_Q) {

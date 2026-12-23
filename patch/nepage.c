@@ -320,6 +320,7 @@ static void np_load(int keep) {
     if (np.depth < 0 || np.depth >= NP_FRAMES) return;
     rowmenu_close(&np.rm);
     rowmenu_close(&np.popup);
+    if (np.waiting_kind && np.req_gen) ne_api_drop(np.waiting_kind, np.req_gen);
     np.gen = ++np_seq;
     if (np.gen == 0) np.gen = ++np_seq;
     np.waiting_kind = 0;
@@ -906,6 +907,7 @@ static int np_on_fg(void *ctx, void *e) {
 static int neg_on_destroy(void *ctx, void *e) {
     (void)e;
     if (ctx != np.win || !ctx) return RET_OK;
+    if (np.waiting_kind && np.req_gen) ne_api_drop(np.waiting_kind, np.req_gen);
     m1_timer_stop(&np.timer);
     rowmenu_free(&np.rm);
     rowmenu_free(&np.popup);
@@ -983,13 +985,11 @@ static int neg_tick(const void *timer) {
     ne_play_step((unsigned)time_now_ms());
     while (np.waiting_kind) {
         ne_result_t r;
-        if (!ne_api_take_kind(np.waiting_kind, &r)) break;
-        if (r.gen == np.req_gen) {
-            if (np.waiting_kind == NE_KIND_ACCOUNT)
-                np_handle_account(&r);
-            else if (np.waiting_kind == NE_KIND_ROWS)
-                np_handle_rows(&r);
-        }
+        if (!ne_api_take_match(np.waiting_kind, np.req_gen, &r)) break;
+        if (np.waiting_kind == NE_KIND_ACCOUNT)
+            np_handle_account(&r);
+        else if (np.waiting_kind == NE_KIND_ROWS)
+            np_handle_rows(&r);
         ne_result_free(&r);
     }
     int logged = ne_api_logged_in() ? 1 : 0;

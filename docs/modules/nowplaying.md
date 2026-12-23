@@ -291,7 +291,9 @@ at offset 0.
 - While the playing record is a server stream (`REC_ID <= -2`), `np_stream_text` writes the size
   and location lines itself, since stock's come from the stream address (with token and salt).
   Size is `N.NN MB` from the server size in the queue map, else "Unknown". Location is the saved
-  server's scheme and host[:port] ([subsonic](subsonic.md)). A downloaded track keeps stock's lines.
+  server's scheme and host[:port] ([subsonic](subsonic.md)); a NetEase stream shows
+  `NetEase Cloud Music (<short song id>)`, with `, <returned level>` appended when the URL
+  response carried a level ([netease](netease.md)). A downloaded track keeps stock's lines.
 - Fallback is per part: a part whose widgets the asset lacks, or whose stock text is unreadable,
   shows stock's label again. The next good text takes it back.
 - **Scrolling.** `np_info_scroll(off)` is the one place that moves the content, clamped to

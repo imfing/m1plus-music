@@ -37,6 +37,7 @@
 #include "lyrics.h"
 #include "sbsrc.h" /* sba_now_cover, sba_rec_track, sba_rec_size, sba_url, sba_gen; lib_nd and ls_favorite for the star */
 #include "neplay.h"
+#include "nequal.h"
 #include "entries.h"
 #define NP_ONCE_MS 30 /* the one-shot decode after a track change seen by the cover's paint */
 #define NP_SB_WAIT \
@@ -999,11 +1000,18 @@ __attribute__((noinline)) int np_stream_text(int i, const char *s, char *out, un
             np_puts(&o, TR("Unknown"));
         }
     } else if (ne) {
-        char sid[NE_ID];
+        char sid[NE_ID], lv[16];
+        int hs = ne_rec_song_id(t, sid, sizeof sid), hl = ne_rec_level(t, lv, sizeof lv);
         np_puts(&o, TR("NetEase Cloud Music"));
-        if (ne_rec_song_id(t, sid, sizeof sid)) {
+        if (hs || hl) {
             np_puts(&o, " (");
-            for (u = sid; *u; ++u) np_put(&o, *u);
+            if (hs)
+                for (u = sid; *u; ++u) np_put(&o, *u);
+            if (hl) {
+                if (hs) np_puts(&o, ", ");
+                const char *lab = TR(ne_level_label(lv));
+                for (u = lab; *u; ++u) np_put(&o, *u);
+            }
             np_puts(&o, ")");
         }
     } else {

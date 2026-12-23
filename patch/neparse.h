@@ -58,6 +58,8 @@ int ne_parse_ids(const char *j, unsigned n, char ids[][NE_ID], int max, int *cou
 /* Parses a list answer of scope into dynamically allocated rows (out must not hold live memory); returns 1 when the expected array exists (even empty), 0 otherwise.
  * Lists stop at NE_ROWS_MAX and mark truncated when more rows (or trackCount > NE_ROWS_MAX) exist. Recent rows are deduplicated by id in first-seen order. */
 int ne_parse_rows(int scope, const char *j, unsigned n, ne_rows_t *out);
+/* Same, with the account uid for the playlist owned/subscribed classification (NULL: subscribed bit alone). */
+int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, const char *uid);
 /* Parses the data[] array of /api/song/enhance/player/url/v1 into out (capacity max), preserving response order; returns the number stored, or -1 when the
  * answer is malformed or has no data array. Each entry has valid=1 only for an http(s) URL under NE_URL_MAX bytes without '|' or '}' (and an item code 200 when present). */
 int ne_parse_urls(const char *j, unsigned n, ne_url_t *out, int max);

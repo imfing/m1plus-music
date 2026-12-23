@@ -86,6 +86,29 @@ static unsigned ne_uint(const char *j, unsigned n, const char *key) {
 }
 
 /* A signed numeric field; 1 when present and a whole integer token. */
+#define NE_INT_MAX 2147483647L
+
+static int ne_int_take(const char *s, unsigned n, long *out) {
+    unsigned i = 0, st;
+    int neg = 0;
+    long x = 0;
+    while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) ++i;
+    if (i < n && s[i] == '-') neg = 1, ++i;
+    st = i;
+    while (i < n && s[i] >= '0' && s[i] <= '9') {
+        unsigned d = (unsigned)(s[i++] - '0');
+        if (x > (NE_INT_MAX - (long)d) / 10)
+            x = NE_INT_MAX;
+        else
+            x = x * 10 + (long)d;
+    }
+    if (i == st) return 0;
+    while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) ++i;
+    if (i != n) return 0;
+    *out = neg ? -x : x;
+    return 1;
+}
+
 static int ne_int(const char *j, unsigned n, const char *key, long *out) {
     const char *v;
     unsigned len;
@@ -95,29 +118,10 @@ static int ne_int(const char *j, unsigned n, const char *key, long *out) {
     if (k == PJ_M_STRING) {
         char tmp[32];
         if (!ne_str(j, n, key, tmp, sizeof tmp)) return 0;
-        unsigned i = 0, st;
-        int neg = 0;
-        if (tmp[i] == '-') neg = 1, ++i;
-        st = i;
-        long long x = 0;
-        while (tmp[i] >= '0' && tmp[i] <= '9') x = x * 10 + (tmp[i++] - '0');
-        if (i == st || tmp[i]) return 0;
-        *out = neg ? (long)-x : (long)x;
-        return 1;
+        return ne_int_take(tmp, ne_len(tmp), out);
     }
     if (k != PJ_M_OTHER) return 0;
-    unsigned i = 0;
-    while (i < len && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r')) ++i;
-    int neg = 0;
-    if (i < len && v[i] == '-') neg = 1, ++i;
-    unsigned st = i;
-    long long x = 0;
-    while (i < len && v[i] >= '0' && v[i] <= '9') x = x * 10 + (v[i++] - '0');
-    if (i == st) return 0;
-    while (i < len && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r')) ++i;
-    if (i != len) return 0;
-    *out = neg ? (long)-x : (long)x;
-    return 1;
+    return ne_int_take(v, len, out);
 }
 
 /* A field whose value is a non-null object or value (freeTrialInfo). */
@@ -226,7 +230,7 @@ static int ne_song_row(const char *o, unsigned ol, ne_row_t *r) {
     return 1;
 }
 
-static int ne_playlist_row(const char *o, unsigned ol, ne_row_t *r, int personalized) {
+static int ne_playlist_row(const char *o, unsigned ol, ne_row_t *r, int personalized, const char *uid) {
     memset(r, 0, sizeof *r);
     r->kind = NE_ROW_PLAYLIST;
     if (!ne_id(o, ol, "id", r->id, sizeof r->id)) return 0;
@@ -245,9 +249,14 @@ static int ne_playlist_row(const char *o, unsigned ol, ne_row_t *r, int personal
     if (ne_span(o, ol, "subscribed", &v, &len) != PJ_M_NONE && v && len == 4 && v[0] == 't' && v[1] == 'r' &&
         v[2] == 'u' && v[3] == 'e')
         subscribed = 1;
+    char owner[NE_ID];
+    owner[0] = 0;
+    int has_uid = uid && uid[0];
+    if (has_uid) ne_id(o, ol, "userId", owner, sizeof owner);
+    int mine = has_uid && owner[0] && ne_same(owner, uid);
     if (st == 5)
         r->flags |= NE_ROW_LIKED | NE_ROW_OWNED;
-    else if (subscribed)
+    else if (subscribed && (!has_uid || !mine))
         r->flags |= NE_ROW_SUBSCRIBED;
     else
         r->flags |= NE_ROW_OWNED;
@@ -325,6 +334,7 @@ static int ne_program_row(const char *o, unsigned ol, ne_row_t *r) {
 typedef struct {
     ne_rows_t *out;
     int cap;
+    const char *uid;
 } ne_acc_t;
 
 static int ne_add(ne_acc_t *a, const ne_row_t *r) {
@@ -364,7 +374,7 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
             scope == NE_SCOPE_SONG_DETAILS)
             ok = ne_song_row(ev, el, &r);
         else if (scope == NE_SCOPE_PERSONALIZED || scope == NE_SCOPE_PLAYLISTS)
-            ok = ne_playlist_row(ev, el, &r, scope == NE_SCOPE_PERSONALIZED);
+            ok = ne_playlist_row(ev, el, &r, scope == NE_SCOPE_PERSONALIZED, a->uid);
         else if (scope == NE_SCOPE_ALBUMS)
             ok = ne_album_row(ev, el, &r);
         else if (scope == NE_SCOPE_DJ_SUB || scope == NE_SCOPE_DJ_HOT)
@@ -465,13 +475,13 @@ int ne_parse_ids(const char *j, unsigned n, char ids[][NE_ID], int max, int *cou
     return 1;
 }
 
-int ne_parse_rows(int scope, const char *j, unsigned n, ne_rows_t *out) {
+int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, const char *uid) {
     if (!out) return 0;
     out->v = (ne_row_t *)0;
     out->n = 0;
     out->truncated = 0;
     if (!j) return 0;
-    ne_acc_t a = {out, 0};
+    ne_acc_t a = {out, 0, uid};
     const char *arr;
     unsigned al;
     int ok = 0;
@@ -524,6 +534,10 @@ int ne_parse_rows(int scope, const char *j, unsigned n, ne_rows_t *out) {
     }
     if (!ok) ne_rows_free(out);
     return ok ? 1 : 0;
+}
+
+int ne_parse_rows(int scope, const char *j, unsigned n, ne_rows_t *out) {
+    return ne_parse_rows_uid(scope, j, n, out, (const char *)0);
 }
 
 static int ne_url_ok(const char *url, unsigned len) {
