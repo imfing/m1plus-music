@@ -47,6 +47,8 @@
 #include "fnv.h"
 #include "covercache.h"
 #include "lyrtag.h"
+#include "neplay.h"
+#include "nelyric.h"
 #include "i18n.h"
 
 /* The text size (Settings > Now Playing > Lyrics Text Size, the file LYRSIZE_FILE: "0" Small, "1" Medium, "2" Large, also for a missing or invalid file): the font px, the text row pitch LYH (the font plus the
@@ -221,12 +223,13 @@ static void *ly_lrc_file(const char *path, const char *mode) {
     return f;
 }
 
-/* ---- Embedded lyrics: the reader's access of "<track>.LRC" (payload hook, LRCACCESS_SITE in the reader 0x5d3598; the UI thread). Stock tries "<track>.lrc", then
+/* ---- Local lyric files: the reader's access of "<track>.LRC" (payload hook, LRCACCESS_SITE in the reader 0x5d3598; the UI thread). Stock tries "<track>.lrc", then
  * "<track>.LRC" in the reader's 0x400-byte path buffer and returns without lyrics when neither is there. Ours answers stock's access first, so a file beside the track always
- * wins; when it fails, the lyrics in the playing track's own tags (patch/lyrtag.c) are written as a file in /tmp and the buffer names it: the reader then reads it as it reads
- * a .lrc (hook 43, so text without time tags shows unsynced). UTF-8 text is written after a BOM, so the reader takes it as it is; GBK bytes (raw) go without one, through
- * the reader's GB18030 check and iconv. The file goes once the reader has opened it (ly_lrc_open) or at the next
- * call. Nothing embedded, a CUE track, any failure or the kill switch: stock's answer. */
+ * wins; for a NetEase session record, the cached synced LRC (patch/nelyric.c) is named when present and stock's failure stands otherwise (no embedded tag read of a
+ * stream); for a local track when it fails, the lyrics in the playing track's own tags (patch/lyrtag.c) are written as a file in /tmp and the buffer names it: the reader
+ * then reads it as it reads a .lrc (hook 43, so text without time tags shows unsynced). UTF-8 text is written after a BOM, so the reader takes it as it is; GBK bytes (raw)
+ * go without one, through the reader's GB18030 check and iconv. The file goes once the reader has opened it (ly_lrc_open) or at the next call. Nothing embedded, a CUE
+ * track, any failure or the kill switch: stock's answer. */
 #define LY_EMB_TMP "/tmp/m1plus-embedded.lrc"
 static unsigned char ly_emb_live __attribute__((section(".scratch"))); /* LY_EMB_TMP is there */
 
@@ -241,6 +244,10 @@ int ly_lrc_access(char *path, int mode) {
     void *f;
     ly_emb_drop();
     if (!r || !access(KILL_SD, F_OK)) return r;
+    {
+        void *rec = cc_playing();
+        if (ne_rec_ours(rec)) return ne_lyric_access(rec, path, 0x400) ? 0 : r;
+    }
     t = lt_track(cc_playing(), &n, &raw);
     if (!t) return r;
     f = fopen(LY_EMB_TMP, "w");

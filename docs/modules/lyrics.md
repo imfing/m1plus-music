@@ -192,6 +192,20 @@ dots show, playback is active and the screen is lit (it ends itself in the dark;
 `ly_clock` interpolates whole-second playback readings with the monotonic clock, bounded within the
 reported second. Pauses freeze it and seeks reset it. Dots move with the lines during a drag.
 
+## NetEase lyrics
+
+A NetEase session record gets line-synced LRC from [NetEase](netease.md)'s lyric cache instead of
+a `.lrc` beside the file or embedded tags. Hook 49's NetEase branch (`ne_rec_ours`) returns the
+cached `/mnt/mmc/.m1plus/ne-lyrics/<hash>.lrc` path when present, after stock's `.lrc` attempt
+failed and unless the kill switch is present; no tag read happens for a stream record. The cache
+file is written by the API worker with a UTF-8 BOM and timestamped lines, so the stock local
+reader parses it and this engine's highlight, scrolling, seek, full-screen and unsynced-copy paths
+apply as for a local file. The NetEase session timer fetches missing lyrics asynchronously
+([netease](netease.md) "Lyrics"); when the result arrives for the still-playing track,
+`ne_lyric_step` calls `mclLoadExLyric()`, sets `force_refreshflag = 1` and calls `ly_reload()`, so
+the same-signature reload mark reads the rebuilt rows. Without a cached or fetched lyric stock's
+"No lyrics" stays; a NetEase record has no embedded fallback or **Find Lyrics** link.
+
 ## Unsynced lyrics
 
 Stock's `.lrc` reader (`0x5d3598`, tail-called by `mclLoadExLyric`) keeps only lines with a time
@@ -229,16 +243,18 @@ Stock never reads lyrics from a track's tags. The reader builds `<track>.lrc` in
 path buffer, tries `access`, then `<track>.LRC`, and returns with no lyrics when neither exists.
 
 - **The reader's `.LRC` access** (hook 49, `ly_lrc_access`): stock's `access` first, so a file
-  beside the track always wins. When it fails, the playing track (`cc_playing`, the record the
-  reader itself used) is read with `lt_track`; its lyrics are written to
-  `/tmp/m1plus-embedded.lrc` and that path is copied into the buffer, so the reader opens it as a
-  `.lrc`, then hook 43 runs, so timed text shows synced and text without time tags unsynced.
-  UTF-8 text is written after a BOM: without one the reader guesses (`mclIsUtf8WithoutBOM`), and
-  the guess sends some valid UTF-8 through its GB18030 `iconv`. GBK bytes are written without a
-  BOM, so that check and `iconv` convert them. The file is unlinked once the reader's `fopen` (hook 43) has
-  run, or at the next call. Nothing embedded, a CUE track (`REC_CUE_START` or `REC_CUE_END` set:
-  the tags are the image's), a path not starting with `/`, a failed write or the kill switch
-  (read only after stock's `access` failed): stock's result.
+  beside the track always wins. When it fails and the playing record (`cc_playing`, the record the
+  reader itself used) is a NetEase session record, the cached lyric path is returned when present
+  and stock's result otherwise (no tag read). For any other record the track is read with
+  `lt_track`; its lyrics are written to `/tmp/m1plus-embedded.lrc` and that path is copied into the
+  buffer, so the reader opens it as a `.lrc`, then hook 43 runs, so timed text shows synced and
+  text without time tags unsynced. UTF-8 text is written after a BOM: without one the reader
+  guesses (`mclIsUtf8WithoutBOM`), and the guess sends some valid UTF-8 through its GB18030
+  `iconv`. GBK bytes are written without a BOM, so that check and `iconv` convert them. The file is
+  unlinked once the reader's `fopen` (hook 43) has run, or at the next call. Nothing embedded, a CUE
+  track (`REC_CUE_START` or `REC_CUE_END` set: the tags are the image's), a path not starting with
+  `/`, a failed write or the kill switch (read only after stock's `access` failed): stock's
+  result.
 - **The tag reader** (`patch/lyrtag.c`, `lt_read`, own code from the public specifications, no
   libtag): open / read / lseek of headers only, every length checked against its parent and the
   file, at most 512 headers a file, a text read of at most 128 KB, never the cover art.
@@ -272,12 +288,16 @@ path buffer (frame, `memset` of 0x400), the record the reader names it from and 
 `fopen`. Called functions are checked against `FUNCTIONS`.
 
 All work runs on the UI thread from page timers and listeners (hooks 43 and 49 in the reader, which
-`mclLoadExLyric` runs there). No stock code word is written but hook 43's and 49's sites; the
+`mclLoadExLyric` runs there; `ne_lyric_step` from the NetEase session timer only checks the cache
+and takes a worker result). No stock code word is written but hook 43's and 49's sites; the
 one stock data word written is Now Playing's idle countdown, with the value stock's own handlers
-store. No stock widget is renamed or removed, and no thread or lock is added. Startup failures keep
-the stock list; animation failures snap. Destroy removes timers and ignores stray events.
+store, plus `force_refreshflag` after a NetEase lyric arrives, as stock does after a downloaded
+lyric. No stock widget is renamed or removed, and the lyrics engine adds no thread or lock (the
+NetEase lyric fetch uses that service's existing API worker). Startup failures keep the stock list;
+animation failures snap. Destroy removes timers and ignores stray events.
 
 ## Limits
 
-Blur, line translation, per-word fill and a larger current line are not implemented. Dots between
-lyric lines are not enabled.
+Blur, line translation, per-word fill and a larger current line are not implemented. NetEase's
+translation and word-level lyrics are not fetched or shown; only its line-synced `lrc.lyric` is
+cached. Dots between lyric lines are not enabled.

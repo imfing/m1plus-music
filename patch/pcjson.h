@@ -93,6 +93,9 @@ int pj_lrc_each(const char *json, unsigned n, unsigned cap, char *a, char *b,
  * brace, or is not an object, has no member. Never reads outside json[0, n) or writes outside dst[0, cap). */
 int pj_member(const char *json, unsigned n, const char *want, char *dst, unsigned cap);
 
+/* pj_member for lyric text: an escaped line feed stays a line feed and an escaped carriage return is dropped (other escapes as pj_member). */
+int pj_member_nl(const char *json, unsigned n, const char *want, char *dst, unsigned cap);
+
 /* pj_member that also gives the member's own text (Last.fm's answers nest: session.key, scrobbles.scrobble[i].ignoredMessage.code): *val the value's first byte inside json and *len its
  * length (a string with its quotes, an object or an array with its brackets, a number's digits), so that it can be read again as an object (pj_member, pj_span) or an array (pj_next).
  * dst may be NULL (a string is then not decoded), val may be NULL. *val and *len are set only when a kind other than PJ_M_NONE is returned. */

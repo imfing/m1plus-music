@@ -63,6 +63,9 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
 /* Parses the data[] array of /api/song/enhance/player/url/v1 into out (capacity max), preserving response order; returns the number stored, or -1 when the
  * answer is malformed or has no data array. Each entry has valid=1 only for an http(s) URL under NE_URL_MAX bytes without '|' or '}' (and an item code 200 when present). */
 int ne_parse_urls(const char *j, unsigned n, ne_url_t *out, int max);
+/* Parses the lrc.lyric string of /api/song/lyric into out (cap bytes, decoded, cut on a character boundary): its byte length (>0), 0 when no
+ * lyric text is present (missing lrc or empty lyric), -1 when the answer is not usable. */
+int ne_parse_lyric(const char *j, unsigned n, char *out, unsigned cap);
 
 /* Cookie jar helpers: jar is a NUL-terminated "KEY=VALUE; KEY2=VALUE2" string, cap bytes with its NUL.
  * ne_cookie_merge folds one Set-Cookie line's whitelisted cookie into jar (control bytes refused, overflow leaves jar unchanged); returns 1 when it changed the jar.

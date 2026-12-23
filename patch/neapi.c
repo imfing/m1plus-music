@@ -8,6 +8,7 @@
 #include "net.h"
 #include "neparse.h"
 #include "nequal.h"
+#include "nelyric.h"
 #include "neapi.h"
 
 #define NE_COOKIE_MAX 2048
@@ -939,6 +940,49 @@ static int ne_run_scrobble(ne_job_t *job, ne_result_t *res) {
     return err;
 }
 
+static int ne_run_lyric(ne_job_t *job, ne_result_t *res) {
+    if (!job->id[0] || !m1_card_mounted()) return NE_ERR;
+    char form[256];
+    int first = 1;
+    form[0] = 0;
+    if (!ne_form_add(form, sizeof form, "id", job->id, &first) ||
+        !ne_form_plain(form + ne_strlen(form), sizeof form - ne_strlen(form), "&lv=1&kv=1&tv=-1"))
+        return NE_ERR;
+    char *body = (char *)0;
+    unsigned len = 0;
+    int e = ne_fetch(job, "/api/song/lyric", form, (const char *)0, 1, (char *)0, 0, &body, &len);
+    if (e != NE_OK) return e;
+    int biz = ne_parse_login_code(body, len);
+    if (biz != -1 && biz != 200) {
+        free(body);
+        return ne_biz_error(biz);
+    }
+    char *text = (char *)calloc(NE_LYRIC_CAP + 1, 1);
+    if (!text) {
+        free(body);
+        return NE_ERR;
+    }
+    int n = ne_parse_lyric(body, len, text, NE_LYRIC_CAP + 1);
+    free(body);
+    if (n < 0) {
+        free(text);
+        return NE_ERR;
+    }
+    if (n == 0) {
+        free(text);
+        return NE_NOLYRICS;
+    }
+    char path[96];
+    ne_lyric_cache_path(job->id, path, sizeof path);
+    static const char bom[] = "\xef\xbb\xbf";
+    int saved = m1_card_write(NE_LYRIC_DIR, path, bom, 3, text, (unsigned)n);
+    free(text);
+    if (saved < 0) return NE_ERR;
+    ne_copy(res->song_id, sizeof res->song_id, job->id, ne_strlen(job->id));
+    ne_lyric_trim();
+    return NE_OK;
+}
+
 static void ne_execute(const ne_job_t *job, ne_result_t *res) {
     memset(res, 0, sizeof *res);
     res->kind = job->kind;
@@ -973,6 +1017,9 @@ static void ne_execute(const ne_job_t *job, ne_result_t *res) {
         break;
     case NE_KIND_SCROBBLE:
         e = ne_run_scrobble((ne_job_t *)job, res);
+        break;
+    case NE_KIND_LYRIC:
+        e = ne_run_lyric((ne_job_t *)job, res);
         break;
     default:
         e = NE_ERR;
@@ -1233,6 +1280,14 @@ int ne_api_scrobble(const char *id, unsigned gen) {
     if (!id || !id[0]) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_SCROBBLE, gen);
+    ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
+    return ne_enqueue(&j, 1);
+}
+
+int ne_api_lyric(const char *id, unsigned gen) {
+    if (!id || !id[0] || ne_strlen(id) >= NE_ID) return NE_ERR;
+    ne_job_t j;
+    ne_make_job(&j, NE_KIND_LYRIC, gen);
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
     return ne_enqueue(&j, 1);
 }

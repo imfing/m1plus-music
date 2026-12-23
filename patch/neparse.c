@@ -596,6 +596,21 @@ int ne_parse_urls(const char *j, unsigned n, ne_url_t *out, int max) {
     return count;
 }
 
+int ne_parse_lyric(const char *j, unsigned n, char *out, unsigned cap) {
+    if (!j || !out || !cap) return -1;
+    out[0] = 0;
+    const char *lo;
+    unsigned ll;
+    if (!ne_obj(j, n, "lrc", &lo, &ll)) {
+        char tiny[8];
+        return pj_member(j, n, "code", tiny, sizeof tiny) == PJ_M_NONE ? -1 : 0;
+    }
+    if (pj_member_nl(lo, ll, "lyric", out, cap) != PJ_M_STRING) return 0;
+    unsigned len = ne_len(out), i = 0;
+    while (i < len && (out[i] == ' ' || out[i] == '\t' || out[i] == '\r' || out[i] == '\n')) ++i;
+    return i < len ? (int)len : 0;
+}
+
 /* --------------------------------------------------------------------------- cookie jar */
 
 static const char *const ne_cookie_keys[] = {"MUSIC_U",   "__csrf",    "MUSIC_A", "MUSIC_A_T",    "MUSIC_R_T",

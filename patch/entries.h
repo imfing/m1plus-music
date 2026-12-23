@@ -254,7 +254,7 @@ int vol_key_open(void *event, int ctx); /* payload hook 46: a volume key's open 
 void *ly_lrc_open(const char *path, const char *mode); /* payload hook 43: the stock local .lrc reader's fopen */
 int ly_lrc_access(
     char *path,
-    int mode); /* payload hook 49: the stock local .lrc reader's access of "<track>.LRC"; may point path (its 0x400 buffer) at the track's embedded lyrics */
+    int mode); /* payload hook 49: the stock local .lrc reader's access of "<track>.LRC"; may point path (its 0x400 buffer) at a NetEase cached LRC or the track's embedded lyrics */
 int pc_mem_type(
     void); /* payload hook 42: save_memoryplay_info's mclGetPlayType; spoken audio is saved as type 1 (folder) */
 int vol_tap_on(void); /* Tap for Volume, ours (VOLTAP_FILE): 0 off, anything else on (the default) */

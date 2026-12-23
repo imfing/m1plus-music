@@ -11,7 +11,7 @@
 #define NE_BATCH 32
 #define NE_LIST_MAX 1000
 
-enum { NE_OK = 0, NE_ERR, NE_NOWIFI, NE_NOCLOCK, NE_NOCERT, NE_CERT, NE_AUTH, NE_BLOCKED };
+enum { NE_OK = 0, NE_ERR, NE_NOWIFI, NE_NOCLOCK, NE_NOCERT, NE_CERT, NE_AUTH, NE_BLOCKED, NE_NOLYRICS };
 enum {
     NE_KIND_KEY = 1,
     NE_KIND_POLL,
@@ -23,7 +23,8 @@ enum {
     NE_KIND_URLS,
     NE_KIND_LIKE,
     NE_KIND_SCROBBLE,
-    NE_KIND_ACCOUNT_LOGIN
+    NE_KIND_ACCOUNT_LOGIN,
+    NE_KIND_LYRIC
 };
 
 typedef struct {
@@ -38,6 +39,7 @@ typedef struct {
     ne_rows_t rows;
     ne_url_t *urls;
     int nurls;
+    char song_id[NE_ID];
 } ne_result_t;
 
 void ne_result_free(ne_result_t *r);
@@ -56,6 +58,7 @@ int ne_api_rows(int scope, const char *id, unsigned gen);
 int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);
+int ne_api_lyric(const char *id, unsigned gen);
 int ne_api_take(ne_result_t *out);
 int ne_api_take_kind(int kind, ne_result_t *out); /* take the first result of one kind, leaving other results queued */
 int ne_api_take_match(

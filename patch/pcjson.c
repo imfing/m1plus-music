@@ -182,6 +182,16 @@ static int pj_val2(pj_t *p, char *dst, unsigned cap, int *cut, int *alt) {
 
 static int pj_val(pj_t *p, char *dst, unsigned cap, int *cut) { return pj_val2(p, dst, cap, cut, (int *)0); }
 
+/* A string value with escaped line feeds kept (pj_out_t.nl): lyric text. */
+static int pj_val_nl(pj_t *p, char *dst, unsigned cap) {
+    pj_out_t vo;
+    vo.out = dst, vo.cap = cap, vo.n = vo.cut = vo.alt = 0;
+    vo.nl = 1;
+    if (!pj_str(p, &vo)) return 0;
+    dst[vo.n] = 0;
+    return 1;
+}
+
 /* The key string at p->s and the ':' after it; 1 with p on the value, 0 when the object is not well formed or the text ends. */
 static int pj_key(pj_t *p, char *key, unsigned size) {
     if (!pj_val(p, key, size, (int *)0)) return 0;
@@ -702,6 +712,46 @@ int pj_lrc_each(const char *json, unsigned n, unsigned cap, char *a, char *b,
 
 int pj_member(const char *json, unsigned n, const char *want, char *dst, unsigned cap) {
     return pj_span(json, n, want, dst, cap, (const char **)0, (unsigned *)0);
+}
+
+int pj_member_nl(const char *json, unsigned n, const char *want, char *dst, unsigned cap) {
+    pj_t p;
+    int got = PJ_M_NONE;
+    char none[1];
+    p.s = (const unsigned char *)json, p.e = p.s + n;
+    if (!dst) dst = none, cap = 1;
+    if (!cap) return PJ_M_NONE;
+    dst[0] = 0;
+    pj_ws(&p);
+    if (p.s >= p.e || *p.s != '{') return PJ_M_NONE;
+    ++p.s;
+    for (;;) {
+        char key[16];
+        const unsigned char *v;
+        unsigned c;
+        pj_ws(&p);
+        if (p.s >= p.e) return PJ_M_NONE;
+        c = *p.s;
+        if (c == '}') return got;
+        if (c == ',') {
+            ++p.s;
+            continue;
+        }
+        if (c != '"' || !pj_key(&p, key, sizeof key)) return PJ_M_NONE;
+        v = p.s;
+        if (got != PJ_M_NONE || !pj_is(want, key)) {
+            if (!pj_skip(&p)) return PJ_M_NONE;
+        } else if (*v == '"') {
+            if (!pj_val_nl(&p, dst, cap)) return PJ_M_NONE;
+            got = PJ_M_STRING;
+        } else {
+            if (!pj_skip(&p)) return PJ_M_NONE;
+            got = p.s - v == 4 && v[0] == 't' && v[1] == 'r' && v[2] == 'u' && v[3] == 'e' ? PJ_M_TRUE
+                  : p.s - v == 5 && v[0] == 'f' && v[1] == 'a' && v[2] == 'l' && v[3] == 's' && v[4] == 'e'
+                      ? PJ_M_FALSE
+                      : PJ_M_OTHER;
+        }
+    }
 }
 
 int pj_next(const char *json, unsigned n, unsigned *at, const char **val, unsigned *len) {

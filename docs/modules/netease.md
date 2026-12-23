@@ -1,13 +1,14 @@
 # NetEase Cloud Music
 
-**Sources:** `patch/necode.c` / `necode.h` (QR encoder), `patch/neparse.c` / `neparse.h` (JSON, rows and cookie helpers), `patch/neapi.c` / `neapi.h` (worker and session), `patch/nequal.c` / `nequal.h` (quality), `patch/nelogin.c` / `nelogin.h` (sign-in/account page), `patch/nepage.c` / `nepage.h` (browse root, levels and row sheet), `patch/necover.c` / `necover.h` (cover cache), `patch/neplay.c` / `neplay.h` (playback bridge, URL keep-alive, Hook 51, likes and scrobble calls); shared-UI branches in `patch/m1plus.c`, `patch/libsrc.c`, `patch/nowplaying.c`, `patch/bigcover.c`, `patch/queuepage.c`, `patch/pulldown.c`, `patch/playmore.c`, `patch/onlineart.c`; registries and generated assets in `tools/pod_pages.py`, `tools/pod_ui.py`, `tools/pod_i18n.py`, `tools/pod.py`, `tools/pod_pins.py`, `tools/necode.py`; preview `tools/preview/preview_netease.py`.
+**Sources:** `patch/necode.c` / `necode.h` (QR encoder), `patch/neparse.c` / `neparse.h` (JSON, rows and cookie helpers), `patch/neapi.c` / `neapi.h` (worker and session), `patch/nequal.c` / `nequal.h` (quality), `patch/nelogin.c` / `nelogin.h` (sign-in/account page), `patch/nepage.c` / `nepage.h` (browse root, levels and row sheet), `patch/necover.c` / `necover.h` (cover cache), `patch/neplay.c` / `neplay.h` (playback bridge, URL keep-alive, Hook 51, likes and scrobble calls), `patch/nelyric.c` / `nelyric.h` (synced lyric fetch and cache); shared-UI branches in `patch/m1plus.c`, `patch/libsrc.c`, `patch/nowplaying.c`, `patch/bigcover.c`, `patch/queuepage.c`, `patch/pulldown.c`, `patch/playmore.c`, `patch/onlineart.c`, `patch/lyrics.c`; registries and generated assets in `tools/pod_pages.py`, `tools/pod_ui.py`, `tools/pod_i18n.py`, `tools/pod.py`, `tools/pod_pins.py`, `tools/necode.py`; preview `tools/preview/preview_netease.py`.
 
 NetEase Cloud Music is a direct-to-device streaming service: the player talks only to
 `https://interface.music.163.com` over Wi-Fi, with no NAS or computer proxy. The entry is
 **Extras → NetEase Cloud Music** (`ACT_NEMUSIC`, window `m1plus_nemusic`). It is not a local or
-Subsonic library source: its rows and queue records are separate, and synced lyrics and offline
-downloads are not offered. The custom browse and sign-in windows are `ui/m1plus_nemusic.bin` and
-`ui/m1plus_nelogin.bin`; the Audio Quality picker is the standard cards page `m1plus_netquality`.
+Subsonic library source: its rows and queue records are separate, and offline audio downloads are
+not offered; synced line lyrics are fetched and cached on the card as described under Lyrics. The
+custom browse and sign-in windows are `ui/m1plus_nemusic.bin` and `ui/m1plus_nelogin.bin`; the Audio
+Quality picker is the standard cards page `m1plus_netquality`.
 
 ## Quality
 
@@ -113,6 +114,7 @@ session before clearing the jar. Endpoints and parameters:
 | Stream URLs | `/api/song/enhance/player/url/v1` | `ids=<url-encoded json list>&level=<level>&encodeType=flac`; max 32 ids |
 | Like | `/api/radio/like` | `alg=itembased&trackId=<id>&like=true|false&time=3` |
 | Scrobble | `/api/feedback/weblog` | `logs=<url-encoded json>` (a startplay line then a play line) |
+| Synced lyrics | `/api/song/lyric` | `id=<song id>&lv=1&kv=1&tv=-1`; `lrc.lyric` (empty/whitespace-only = no lyrics) |
 
 Row parsing (`neparse.c`) has bounded strings (`NE_ID` 32, `NE_TITLE` 128, `NE_SUB` 128,
 `NE_ART` 256, `NE_URL_MAX` 512), at most `NE_ROWS_MAX` 1000 rows per list, and stops with
@@ -261,6 +263,34 @@ URL (up to `NE_ART`), resolved URL (`NE_URL_MAX` 512), level, type, size, expiry
   and 8 browse entries. Browse liked state and pending entries are scoped to the current auth
   generation and cleared on logout/login. While offline/blocked or with no slot it refuses.
 
+## Lyrics
+
+`patch/nelyric.c` adds line-synced lyrics from the same NetEase API worker. The session's 500 ms
+`ne_play_step` timer calls `ne_lyric_step` for the playing NetEase record's song id. A cache hit at
+`/mnt/mmc/.m1plus/ne-lyrics/<fnv1a32>.lrc` (reached by hook 49 in `patch/lyrics.c`, on the UI
+thread) needs no request. Otherwise `ne_api_lyric` queues one `NE_KIND_LYRIC` job, at most one in
+flight per song; the worker requests `/api/song/lyric`, decodes `lrc.lyric` to UTF-8 with line
+feeds kept, rejects whitespace-only/missing lyric text as `NE_NOLYRICS`, caps text at 65,532 bytes
+before the 3-byte UTF-8 BOM (the stock local reader's 64 KiB limit) and writes the cache file
+atomically through `m1_card_write` while the card is mounted. `ne_lyric_trim` keeps the cache under
+64 files and 8 MiB by deleting the oldest half. The cache directory requires the card; without one
+the worker returns an error before any request and no cache is served.
+
+- **States and retries**: `NE_NOLYRICS` and `NE_AUTH`/`NE_BLOCKED` mark the song done for that play
+  (no cache, no retry until the track changes, stock's "No lyrics" message stays); network, guard,
+  certificate and cache-write errors retry after 5 s, 15 s, then 60 s while the Wi-Fi/clock/CA
+  guard allows. Results carry the generation and song id, so a late result for a switched track
+  is ignored and never reloads the new song.
+- **Reading and reload**: hook 49 serves the cache path to stock's existing local `.lrc` reader for
+  a NetEase session record (without the embedded-tag or online-art path; the kill switch keeps
+  stock's answer), so the existing [lyrics page](lyrics.md) handles highlighting, scrolling, seek,
+  full-screen and plain fallback. When a fetched result lands for the still-playing song,
+  `ne_lyric_step` does the same reload as stock after a downloaded lyric: `mclLoadExLyric()`,
+  `force_refreshflag = 1`, then `ly_reload()`.
+- **Scope**: only the line-synced `lrc.lyric` is used; NetEase's translation (`tlyric`) and
+  word-level lyrics are ignored. The lyric cache holds text only, contains no cookie or stream URL,
+  and is never a local library `REC_PATH`.
+
 ## Shared playback UI and isolation
 
 NetEase queue records have positive `REC_ID`s (unlike Subsonic's negative queue-map ids), so
@@ -302,12 +332,12 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
   resolves missing song metadata in 32-id batches using `/api/v3/song/detail`; the UI shows the
   first 1000 tracks and the caption when truncated.
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); URL/response limits are 512 bytes
-  per URL, 2 MiB JSON, 32 ids per batch, 512 KiB / 2 MiB covers, 8 queued covers and 32 MiB
-  cover cache. The page stack is 8 frames deep.
-- Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption, lyrics
-  download, offline caching or account switching beyond Sign Out / Import Cookie is implemented.
-  The quality picker is a request preference: the server may return a lower or different level,
-  shown on the Info page from the returned URL item.
+  per URL, 2 MiB JSON, 32 ids per batch, 512 KiB / 2 MiB covers, 8 queued covers, 32 MiB cover
+  cache, and at most 64 lyric files / 8 MiB lyric cache. The page stack is 8 frames deep.
+- Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption, audio
+  downloads or offline playback, or account switching beyond Sign Out / Import Cookie is
+  implemented. The quality picker is a request preference: the server may return a lower or
+  different level, shown on the Info page from the returned URL item.
 - Stream URLs expire; URL refresh runs on the session's 500 ms timer while a preparation/session
   is active (the open page timer also calls `ne_play_step`). A stale row tapped in the queue can
   wait up to 5 s for a fresh URL and then toasts "Try Again"; a URL that expires during playback
@@ -327,6 +357,7 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
   quality fallback visible in the picker.
 - Add a hardware check list for long playback, URL rotation and Bluetooth output timing.
 
-**Known gaps:** synced lyrics and offline downloads are intentionally out of scope; the stream
-record is not queued for stock gapless preload; source-queue handling is bounded by the 500-slot
-session window.
+**Known gaps:** offline audio downloads are intentionally out of scope; NetEase lyrics are
+line-synced only (no translation or word-by-word highlighting) and need the card for their cache;
+the stream record is not queued for stock gapless preload; source-queue handling is bounded by the
+500-slot session window.
