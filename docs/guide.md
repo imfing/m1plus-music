@@ -181,7 +181,9 @@ listening history or Queue History, and **Find Cover & Lyrics** is unavailable f
 lyrics are fetched and cached under `.m1plus/ne-lyrics/` on the card, so repeated plays need no
 request; translation and word-by-word lyrics are not shown. Stream addresses and cookies are never
 shown or written into the play history. If a stream address expires, tapping the row in the queue
-asks the server for a fresh one.
+asks the server for a fresh one. In long NetEase lists (playlists, albums, podcasts and their
+episodes), scrolling near the bottom loads more rows in place without refreshing the page; a
+failed page keeps the rows already shown and can be retried by tapping the error line at the bottom.
 
 ## Connect to Wi-Fi or Bluetooth
 

@@ -103,14 +103,14 @@ session before clearing the jar. Endpoints and parameters:
 | Logout | `/api/logout` | no fields |
 | Personalized playlists | `/api/personalized/playlist` | `limit=30&total=true&n=1000` |
 | Daily recommendations | `/api/v3/discovery/recommend/songs` | no fields |
-| User playlists | `/api/user/playlist` | `uid=<id>&limit=1000&offset=0` |
+| User playlists | `/api/user/playlist` | `uid=<id>&limit=50&offset=<offset>` (paged) |
 | Playlist detail | `/api/v6/playlist/detail` | `id=<id>&n=1000`; missing rows fetched from `/api/v3/song/detail` in 32-id `c=<json>` batches |
 | Recently played | `/api/play-record/song/list` | `limit=1000` |
-| Subscribed albums | `/api/album/sublist` | `limit=1000&offset=0` |
+| Subscribed albums | `/api/album/sublist` | `limit=50&offset=<offset>` (paged) |
 | Album songs | `/api/v1/album/<id>` | no fields (single song-detail batch endpoint `/api/v3/song/detail` serves missing tracks) |
-| Subscribed podcasts | `/api/djradio/get/subed` | `limit=1000&offset=0` |
-| Discover podcasts | `/api/djradio/hot/v1` | `limit=30&offset=0` |
-| Podcast programs | `/api/dj/program/byradio` | `radioId=<id>&limit=50&offset=0` |
+| Subscribed podcasts | `/api/djradio/get/subed` | `limit=50&offset=<offset>` (paged) |
+| Discover podcasts | `/api/djradio/hot/v1` | `limit=30&offset=<offset>` (paged) |
+| Podcast programs | `/api/dj/program/byradio` | `radioId=<id>&limit=50&offset=<offset>` (paged) |
 | Stream URLs | `/api/song/enhance/player/url/v1` | `ids=<url-encoded json list>&level=<level>&encodeType=flac`; max 32 ids |
 | Like | `/api/radio/like` | `alg=itembased&trackId=<id>&like=true|false&time=3` |
 | Scrobble | `/api/feedback/weblog` | `logs=<url-encoded json>` (a startplay line then a play line) |
@@ -171,6 +171,15 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
   cut to `NE_ROWS_MAX`) shows **Showing first 1000 tracks** under the rows. Track lists show the
   Play / Shuffle pills (calling `ne_play_start` at the selected row / shuffle); a row tap starts
   from that row in order. A failed/pending API result is ignored after Back/close by generation.
+  The five paged scopes (user playlists, subscribed albums, subscribed podcasts, discover podcasts
+  and podcast programs) fetch `limit/offset` pages (50 rows, 30 for discover podcasts); the page
+  timer requests the next page when the scroll offset is within 160 px of the content end or the
+  content is shorter than a screen, one request at a time. The rows append without clearing the
+  loaded rows or resetting the scroll offset, filtered Created/Subscribed pages auto-advance when
+  a page yields no rows, and the footer paints `Loading…` or the mapped error; tapping a failed
+  footer retries the same offset. `hasMore`/`more` metadata or a short page marks the end; the
+  cumulative loaded rows stop at 1000. `np_load`, Back and level changes still reload that level
+  from offset 0 and restore its saved scroll offset.
 - **Cover files**: each row's art is `https://...` fetched through `necover.c` and decoded into
   the row's tile with a placeholder until it lands, or a bundled `pod_ic_*` icon for menu rows.
 - **Row menu / popup**: `rowmenu_bind_album` / `rowmenu_bind_popup` build the sheet and account
@@ -331,9 +340,10 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
 
 ## Limits and known limitations
 
-- Lists: at most 1000 rows / tracks per list (`NE_ROWS_MAX`), with truncation; playlist detail
-  resolves missing song metadata in 32-id batches using `/api/v3/song/detail`; the UI shows the
-  first 1000 tracks and the caption when truncated.
+- Lists: at most 1000 rows / tracks per list (`NE_ROWS_MAX`), with truncation; the five paged
+  scopes fetch 50-row pages (30 for discover podcasts) on scroll, cumulative rows stop at 1000,
+  and playlist detail resolves missing song metadata in 32-id batches using `/api/v3/song/detail`;
+  the UI shows the first 1000 tracks and the caption when truncated.
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); URL/response limits are 512 bytes
   per URL, 2 MiB JSON, 32 ids per batch, 512 KiB / 2 MiB covers, 8 queued covers, 32 MiB cover
   cache, and at most 64 lyric files / 8 MiB lyric cache. The page stack is 8 frames deep.
