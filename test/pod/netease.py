@@ -5501,6 +5501,420 @@ def cache_tests(ctx):
            'cache_load prunes unreferenced cached covers and temp files while keeping referenced covers')
 
 
+NE_LIST_DIR = '/mnt/mmc/.m1plus/ne-lists'
+NE_LIST_OWNER = NE_LIST_DIR + '/owner'
+NE_LIST_FILE_MAX = 1 << 20
+NE_LIST_MAX_ENTRIES = 256
+NE_LIST_MAX_TOTAL = 16 << 20
+LIST_SIZE = 40
+
+
+def _fnv1a(s):
+    h = 2166136261
+    for b in s.encode('utf-8'):
+        h = ((h ^ b) * 16777619) & 0xffffffff
+    return h
+
+
+def _list_file(key):
+    return f'{NE_LIST_DIR}/{_fnv1a(key):08x}.lst'
+
+
+def _list_header(first_n=0, first_more=0, more=0, offset=0, truncated=0, row_count=0, key='k', magic='M1NL1'):
+    return f'{magic}\t{first_n}\t{first_more}\t{more}\t{offset}\t{truncated}\t{row_count}\t{key}\n'.encode()
+
+
+def _list_line(row):
+    if isinstance(row, bytes):
+        return row
+    return '\t'.join(str(row.get(k, '')) for k in ('kind', 'flags', 'dur', 'id', 'title', 'sub', 'album', 'art')).encode() + b'\n'
+
+
+def _list_row_bytes(row):
+    out = bytearray(ROW_SIZE)
+    out[O_KIND] = row.get('kind', NE_ROW_SONG)
+    out[O_FLAGS] = row.get('flags', 0)
+    for off, cap, name in ((O_ID, 32, 'id'), (O_TITLE, 128, 'title'), (O_SUB, 128, 'sub'),
+                           (O_ALBUM, 128, 'album'), (O_ART, 256, 'art')):
+        val = row.get(name, '')
+        b = val.encode('utf-8') if isinstance(val, str) else bytes(val)
+        out[off:off + len(b)] = b
+    out[O_DUR:O_DUR + 4] = struct.pack('<I', row.get('dur', 0) & 0xffffffff)
+    return bytes(out)
+
+
+def _list_write(m, rows, more=0, offset=0, truncated=0, first_n=0, first_more=0):
+    base = m.alloc(max(1, len(rows)) * ROW_SIZE)
+    for i, r in enumerate(rows):
+        m.u.mem_write(base + i * ROW_SIZE, _list_row_bytes(r))
+    st = m.alloc(LIST_SIZE)
+    m.u.mem_write(st, bytes(LIST_SIZE))
+    m.setword(st + 0, base if rows else 0)
+    m.setword(st + 4, len(rows))
+    m.setword(st + 8, 1 if truncated else 0)
+    m.setword(st + 12, more)
+    m.setword(st + 16, len(rows))
+    m.setword(st + 20, more)
+    m.setword(st + 24, offset)
+    m.setword(st + 28, truncated)
+    m.setword(st + 32, first_n)
+    m.setword(st + 36, first_more)
+    return st
+
+
+def _list_read(m, st):
+    def si(off):
+        v = m.word(st + off)
+        return v - (1 << 32) if v & 0x80000000 else v
+    ptr, n = m.word(st), m.word(st + 4)
+    rows = [_row(m, ptr + i * ROW_SIZE) for i in range(n)] if ptr and n else []
+    return {'rows': rows, 'rows_n': n, 'rows_ptr': ptr, 'rows_more': si(12), 'rows_truncated': si(8),
+            'rows_raw_n': m.word(st + 16), 'more': si(20), 'offset': si(24), 'truncated': si(28),
+            'first_n': si(32), 'first_more': si(36)}
+
+
+def _list_out(m, fill=0):
+    st = m.alloc(LIST_SIZE)
+    m.u.mem_write(st, bytes([fill]) * LIST_SIZE)
+    return st
+
+
+def _list_save(m, key, st):
+    return s32(m.call(PSYMS['ne_list_save'], a0=m.cstr(key), a1=st, count=50_000_000))
+
+
+def _list_load(m, key, st):
+    return s32(m.call(PSYMS['ne_list_load'], a0=m.cstr(key), a1=st, count=50_000_000))
+
+
+def _list_owner_get(m, cap=32):
+    buf = m.alloc(cap)
+    m.u.mem_write(buf, b'x' * cap)
+    r = s32(m.call(PSYMS['ne_list_owner_get'], a0=buf, a1=cap, count=20_000_000))
+    return r, m.read_cstr(buf)
+
+
+def _list_owner_set(m, uid):
+    return s32(m.call(PSYMS['ne_list_owner_set'], a0=m.cstr(uid), count=20_000_000))
+
+
+def _list_clear(m):
+    m.call(PSYMS['ne_list_clear'], count=200_000_000)
+
+
+def list_cache_tests(ctx):
+    """NetEase list cache storage (patch/nelist.c): atomic text round-trip, key/corruption checks, owner, trim and clear."""
+    expect = ctx.expect
+
+    # round-trip: UTF-8, control/tab/newline sanitization, metadata, flags/kinds/durations
+    m = Machine()
+    key = 'list:songs:42:all'
+    dirty_title = '你好\tWorld\nLine\r\x01End\x7f'
+    clean_title = '你好 World Line  End '
+    rows = [
+        {'kind': NE_ROW_SONG, 'flags': NE_BADGE_VIP | NE_ROW_LIKED, 'dur': 234567, 'id': '1001',
+         'title': dirty_title, 'sub': '歌手', 'album': '专辑', 'art': 'https://img/封面?a=1&b=2'},
+        {'kind': NE_ROW_PLAYLIST, 'flags': NE_ROW_SUBSCRIBED, 'dur': 0, 'id': 'p/2',
+         'title': '', 'sub': '', 'album': '', 'art': ''},
+        {'kind': NE_ROW_ARTIST, 'flags': 0, 'dur': 987654321, 'id': 'artist-3',
+         'title': 'Artist 3', 'sub': 'sub', 'album': 'album', 'art': 'https://img/art3'},
+    ]
+    st = _list_write(m, rows, more=-1, offset=50, truncated=1, first_n=2, first_more=1)
+    expect(_list_save(m, key, st) == 0, 'ne_list_save writes a nonempty list cache')
+    path = _list_file(key)
+    content = m.fs.get(path, b'')
+    expect(path in m.fs and content.startswith(b'M1NL1\t2\t1\t-1\t50\t1\t3\t' + key.encode() + b'\n'),
+           f'cache path is the key hash and the header carries metadata and the exact key ({content[:80]!r})')
+    expect(clean_title.encode() in content
+           and content.split(b'\n')[1].split(b'\t')[4] == clean_title.encode(),
+           f'saved strings replace controls with spaces and keep UTF-8 ({content.splitlines()[1]!r})')
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, key, out) == 1, 'ne_list_load reads the cache back')
+    got = _list_read(m, out)
+    expect(got['rows_n'] == 3 and got['more'] == -1 and got['offset'] == 50 and got['truncated'] == 1
+           and got['first_n'] == 2 and got['first_more'] == 1 and got['rows'][0]['title'] == clean_title
+           and got['rows'][0]['sub'] == '歌手' and got['rows'][0]['album'] == '专辑'
+           and got['rows'][0]['art'] == 'https://img/封面?a=1&b=2' and got['rows'][0]['flags'] == NE_BADGE_VIP | NE_ROW_LIKED
+           and got['rows'][0]['kind'] == NE_ROW_SONG and got['rows'][0]['dur'] == 234567
+           and got['rows'][1] == {'kind': NE_ROW_PLAYLIST, 'flags': NE_ROW_SUBSCRIBED, 'id': 'p/2', 'title': '',
+                                  'sub': '', 'album': '', 'art': '', 'dur': 0}
+           and got['rows'][2]['kind'] == NE_ROW_ARTIST and got['rows'][2]['dur'] == 987654321,
+           f'loaded rows and pagination metadata match exactly after sanitization ({got})')
+    ptr = got['rows_ptr']
+    m.call(PSYMS['ne_list_free'], a0=out, count=2_000_000)
+    expect(any(c[0] == 'free' and c[1] == ptr for c in m.calls)
+           and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE),
+           'ne_list_free frees the row array and zeroes the cache struct')
+
+    # metadata variants first_more -1/0/1 and an empty row list is still a valid cache hit
+    for i, first_more in enumerate((-1, 0, 1)):
+        kk = f'defaults:{i}'
+        st = _list_write(m, [{'id': '1', 'title': 'T'}], more=0, offset=0, truncated=0, first_n=1, first_more=first_more)
+        expect(_list_save(m, kk, st) == 0, f'first_more={first_more}: save succeeds')
+        out = _list_out(m, 0xaa)
+        expect(_list_load(m, kk, out) == 1 and _list_read(m, out)['first_more'] == first_more,
+               f'first_more={first_more}: load returns the exact metadata')
+        m.call(PSYMS['ne_list_free'], a0=out, count=2_000_000)
+    empty_st = _list_write(m, [], more=0, offset=0, truncated=0, first_n=0, first_more=-1)
+    expect(_list_save(m, 'empty-list', empty_st) == 0 and _list_file('empty-list') in m.fs, 'an empty row list is saved')
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, 'empty-list', out) == 1 and _list_read(m, out)['rows_n'] == 0
+           and _list_read(m, out)['rows_ptr'] == 0 and _list_read(m, out)['first_more'] == -1,
+           'an empty cached list loads as a cache hit with no rows')
+    m.call(PSYMS['ne_list_free'], a0=out, count=2_000_000)
+
+    # key separation and header key mismatch
+    m = Machine()
+    sa = _list_write(m, [{'id': 'a', 'title': 'A'}], first_n=1, first_more=0)
+    sb = _list_write(m, [{'id': 'b', 'title': 'B'}], first_n=1, first_more=0)
+    expect(_list_save(m, 'key:a', sa) == 0 and _list_save(m, 'key:b', sb) == 0
+           and _list_file('key:a') != _list_file('key:b') and _list_file('key:a') in m.fs and _list_file('key:b') in m.fs,
+           'different keys produce distinct cache files')
+    outa, outb = _list_out(m), _list_out(m)
+    expect(_list_load(m, 'key:a', outa) == 1 and _list_load(m, 'key:b', outb) == 1
+           and _list_read(m, outa)['rows'][0]['title'] == 'A' and _list_read(m, outb)['rows'][0]['title'] == 'B',
+           'each key loads its own cached list')
+    m.call(PSYMS['ne_list_free'], a0=outa, count=2_000_000)
+    m.call(PSYMS['ne_list_free'], a0=outb, count=2_000_000)
+    m.fs[_list_file('key:a')] = m.fs[_list_file('key:b')]
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, 'key:a', out) == 0 and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE)
+           and _list_file('key:a') not in m.fs and _list_file('key:b') in m.fs,
+           'a header key mismatch is rejected and only that corrupt file is removed')
+
+    # corrupt/malformed files and invalid requested keys
+    m = Machine()
+    good_row = {'id': '7', 'title': 'ok', 'sub': 's', 'album': 'a', 'art': 'u'}
+    valid = _list_header(first_n=1, first_more=0, more=0, offset=0, truncated=0, row_count=1, key='bad') + _list_line(good_row)
+    bad_files = [
+        ('empty', b''),
+        ('wrong magic', _list_header(key='bad', magic='M1NL2') + _list_line(good_row)),
+        ('missing newline', _list_header(row_count=0, key='bad')[:-1]),
+        ('missing fields', b'M1NL1\t0\t0\t0\n'),
+        ('key mismatch', valid.replace(b'bad\n', b'other\n', 1)),
+        ('row count too small', _list_header(row_count=0, key='bad') + _list_line(good_row)),
+        ('row count too large', _list_header(row_count=1, key='bad')),
+        ('bad kind', _list_header(first_n=1, row_count=1, key='bad') + _list_line({**good_row, 'kind': 0})),
+        ('bad kind high', _list_header(first_n=1, row_count=1, key='bad') + _list_line({**good_row, 'kind': 7})),
+        ('bad flags', _list_header(first_n=1, row_count=1, key='bad') + _list_line({**good_row, 'flags': 0x40})),
+        ('negative duration', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t-1\t7\tok\ts\ta\tu\n')),
+        ('overflow duration', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t4294967296\t7\tok\ts\ta\tu\n')),
+        ('overlong title', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\t' + b'x' * 128 + b'\ts\ta\tu\n')),
+        ('overlong art', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\tok\ts\ta\t' + b'x' * 256 + b'\n')),
+        ('control in row', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\tok\x01\ts\ta\tu\n')),
+        ('cr in row', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\tok\rs\ta\tu\n')),
+        ('bad first_n', _list_header(first_n=2, row_count=1, key='bad') + _list_line(good_row)),
+        ('bad first_more', _list_header(first_n=1, first_more=2, row_count=1, key='bad') + _list_line(good_row)),
+        ('bad more', _list_header(first_n=1, more=-2, row_count=1, key='bad') + _list_line(good_row)),
+        ('bad offset', _list_header(first_n=1, offset=1000001, row_count=1, key='bad') + _list_line(good_row)),
+        ('bad truncated', _list_header(first_n=1, truncated=2, row_count=1, key='bad') + _list_line(good_row)),
+        ('bad row count', _list_header(row_count=1001, key='bad')),
+        ('extra line', valid + b'\n'),
+        ('oversized', _list_header(key='bad') + b'x' * NE_LIST_FILE_MAX),
+    ]
+    pbad = _list_file('bad')
+    for label, raw in bad_files:
+        m.fs[pbad] = raw
+        out = _list_out(m, 0xaa)
+        r = _list_load(m, 'bad', out)
+        expect(r == 0 and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE) and pbad not in m.fs,
+               f'{label}: rejected as a miss, out zeroed and the corrupt file unlinked')
+    m.fs.pop(pbad, None)
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, 'missing', out) == 0 and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE),
+           'a missing cache file is a zeroed miss')
+    # invalid keys: load and save reject them without touching files
+    before = dict(m.fs)
+    for bad_key in ('', 'a\tb', 'a\nb', 'a\rb', 'a\x01b', 'a\x7fb', 'k' * 200, '键'):
+        out = _list_out(m, 0xaa)
+        st = _list_write(m, [], first_n=0, first_more=0)
+        expect(_list_load(m, bad_key, out) == 0 and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE)
+               and _list_save(m, bad_key, st) == -1, f'non-printable/empty/unbounded key {bad_key[:8]!r} is refused')
+    expect(m.fs == before, 'invalid keys write or unlink no files')
+
+    # save validation: invalid metadata/rows/over-cap inputs fail and leave no partial/temp file
+    m = Machine()
+    good = _list_write(m, [{'id': '1', 'title': 'ok'}], first_n=1, first_more=0)
+    bad_inputs = [
+        ('first_n above rows', lambda mm: _list_write(mm, [{'id': '1'}], first_n=2)),
+        ('negative first_n', lambda mm: _list_write(mm, [{'id': '1'}], first_n=-1)),
+        ('bad first_more', lambda mm: _list_write(mm, [{'id': '1'}], first_n=1, first_more=2)),
+        ('bad more', lambda mm: _list_write(mm, [{'id': '1'}], first_n=1, more=-2)),
+        ('negative offset', lambda mm: _list_write(mm, [{'id': '1'}], first_n=1, offset=-1)),
+        ('huge offset', lambda mm: _list_write(mm, [{'id': '1'}], first_n=1, offset=1000001)),
+        ('bad truncated', lambda mm: _list_write(mm, [{'id': '1'}], first_n=1, truncated=2)),
+        ('kind 0', lambda mm: _list_write(mm, [{'id': '1', 'kind': 0}], first_n=1)),
+        ('kind 7', lambda mm: _list_write(mm, [{'id': '1', 'kind': 7}], first_n=1)),
+        ('flags high', lambda mm: _list_write(mm, [{'id': '1', 'flags': 0x40}], first_n=1)),
+    ]
+    for label, make in bad_inputs:
+        st = make(m)
+        expect(_list_save(m, 'reject', st) == -1 and _list_file('reject') not in m.fs
+               and (_list_file('reject') + '.tmp') not in m.fs,
+               f'{label}: save refuses invalid metadata/row and leaves no file')
+    # overlong unterminated string field and null row pointer
+    st = _list_write(m, [{'id': 'x' * 32, 'title': 't'}], first_n=1)
+    m.u.mem_write(m.word(st), bytes(ROW_SIZE))
+    m.u.mem_write(m.word(st) + O_ID, b'x' * 32)
+    expect(_list_save(m, 'reject', st) == -1 and _list_file('reject') not in m.fs,
+           'an unterminated overlong field is refused on save')
+    st = _list_write(m, [{'id': '1'}], first_n=1)
+    m.setword(st, 0)
+    expect(_list_save(m, 'reject', st) == -1, 'rows with n>0 but NULL pointer are refused')
+    st = _list_write(m, [{'id': '1'}], first_n=1)
+    m.setword(st + 4, 1001)
+    expect(_list_save(m, 'reject', st) == -1 and _list_file('reject') not in m.fs,
+           'row count over the list cap is refused')
+    expect(s32(m.call(PSYMS['ne_list_save'], a0=0, a1=good, count=2_000_000)) == -1
+           and s32(m.call(PSYMS['ne_list_save'], a0=m.cstr('reject'), a1=0, count=2_000_000)) == -1,
+           'NULL key/cache pointers are refused')
+    # write failure leaves no partial or temp file
+    st = _list_write(m, [{'id': '1', 'title': 'ok'}], first_n=1)
+    rp = _list_file('write-fail')
+    m.fail.discard(('write', rp + '.tmp'))
+    m.fail.add(('write', rp + '.tmp'))
+    expect(_list_save(m, 'write-fail', st) == -1 and rp not in m.fs and (rp + '.tmp') not in m.fs,
+           'a failed write returns -1 and leaves no final or temp file')
+    m.fail.discard(('write', rp + '.tmp'))
+
+    # no card: load/save/owner/clear are safe and touch nothing
+    m = Machine()
+    st = _list_write(m, [{'id': '1', 'title': 'cached'}], first_n=1)
+    expect(_list_save(m, 'card-key', st) == 0, 'cache saved while mounted')
+    cp = _list_file('card-key')
+    m.card_mounted = False
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, 'card-key', out) == 0 and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE) and cp in m.fs,
+           'without a card load is a zeroed miss and unlinks nothing')
+    st2 = _list_write(m, [], first_n=0)
+    expect(_list_save(m, 'new-key', st2) == -1 and _list_file('new-key') not in m.fs,
+           'without a card save fails and writes no file')
+    r, uid = _list_owner_get(m)
+    expect(r == 0 and uid == '', 'without a card owner_get returns 0 and empties the buffer')
+    expect(_list_owner_set(m, '42') == -1 and NE_LIST_OWNER not in m.fs, 'without a card owner_set fails')
+    nfs = dict(m.fs)
+    _list_clear(m)
+    expect(m.fs == nfs and cp in m.fs, 'without a card clear is a no-op')
+
+    # owner persistence, validation, same owner no rewrite, change clears old cache
+    m = Machine()
+    r, uid = _list_owner_get(m)
+    expect(r == 0 and uid == '', 'missing owner reads as 0 with an empty buffer')
+    for bad_uid in ('', ' ', '4 2', '42\n', 'a\tb', '1' * 32, '键'):
+        expect(_list_owner_set(m, bad_uid) == -1 and NE_LIST_OWNER not in m.fs, f'invalid owner {bad_uid!r} is refused')
+    expect(s32(m.call(PSYMS['ne_list_owner_set'], a0=0, count=2_000_000)) == -1, 'NULL owner is refused')
+    expect(_list_owner_set(m, '42') == 0 and m.fs.get(NE_LIST_OWNER) == b'42\n', 'owner_set writes the uid atomically')
+    r, uid = _list_owner_get(m)
+    expect(r == 1 and uid == '42', 'owner_get reads the persisted uid')
+    small = m.alloc(2); m.u.mem_write(small, b'xx')
+    r = s32(m.call(PSYMS['ne_list_owner_get'], a0=small, a1=2, count=2_000_000))
+    expect(r == 0 and m.read_cstr(small) == '', 'owner_get refuses a buffer too small for the uid')
+    m.fail.add(('write', NE_LIST_OWNER + '.tmp'))
+    expect(_list_owner_set(m, '42') == 0, 'setting the same owner does not rewrite the file')
+    m.fail.discard(('write', NE_LIST_OWNER + '.tmp'))
+    for k in ('own:a', 'own:b'):
+        expect(_list_save(m, k, _list_write(m, [{'id': k, 'title': k}], first_n=1)) == 0, f'{k}: saved before owner change')
+    tmp = NE_LIST_DIR + '/dead.lst.tmp'
+    m.fs[tmp] = b'tmp'; m.present.add(tmp)
+    m.listing[NE_LIST_DIR] = [(p.rsplit('/', 1)[1], 8) for p in m.fs if p.startswith(NE_LIST_DIR + '/')]
+    expect(_list_owner_set(m, '99') == 0 and m.fs.get(NE_LIST_OWNER) == b'99\n',
+           'changing the owner writes the new uid')
+    expect(_list_file('own:a') not in m.fs and _list_file('own:b') not in m.fs and tmp not in m.fs
+           and _list_owner_get(m) == (1, '99'),
+           'changing the owner clears old list files and temp files before writing the new owner')
+    m.fs[NE_LIST_OWNER] = b'\x01\n'
+    r, uid = _list_owner_get(m)
+    expect(r == 0 and uid == '', 'a corrupt owner file reads as absent')
+    expect(_list_owner_set(m, '7') == 0 and _list_owner_get(m) == (1, '7'),
+           'owner_set replaces a corrupt owner with a valid uid')
+    m.fs.pop(NE_LIST_OWNER)
+    m.fail.add(('write', NE_LIST_OWNER + '.tmp'))
+    expect(_list_owner_set(m, '55') == -1 and NE_LIST_OWNER not in m.fs, 'owner write failure returns -1 and leaves no file')
+
+    # trim: >256 entries removes oldest by mtime, keeps owner/newest, removes .lst.tmp
+    m = Machine()
+    old_names = [f'{i:08x}.lst' for i in range(260)]
+    new_key = 'trim:new'
+    new_path = _list_file(new_key)
+    new_name = new_path.rsplit('/', 1)[1]
+    leftover = 'feedface.lst.tmp'
+    m.listing[NE_LIST_DIR] = [(nm, 8) for nm in old_names] + [(new_name, 8), ('owner', 8), (leftover, 8)]
+    for i, nm in enumerate(old_names):
+        p = f'{NE_LIST_DIR}/{nm}'
+        m.db[p] = [10 + i, 0, 100]
+    m.db[new_path] = [1000, 0, 100]
+    m.db[f'{NE_LIST_DIR}/owner'] = [5, 0, 3]
+    m.fs[f'{NE_LIST_DIR}/{leftover}'] = b'tmp'; m.present.add(f'{NE_LIST_DIR}/{leftover}')
+    st = _list_write(m, [{'id': '1', 'title': 'new'}], first_n=1)
+    expect(_list_save(m, new_key, st) == 0, 'saving triggers the entry-count trim')
+    remaining = {nm for nm, _ in m.listing[NE_LIST_DIR]}
+    unlinked = [c[1] for c in m.calls if c[0] == 'unlink']
+    removed_old = [f'{NE_LIST_DIR}/{nm}' for nm in old_names[:5]]
+    expect(len([nm for nm in remaining if nm.endswith('.lst')]) == NE_LIST_MAX_ENTRIES
+           and sorted(unlinked) == sorted(removed_old + [f'{NE_LIST_DIR}/{leftover}'])
+           and not any(p in m.fs for p in removed_old)
+           and new_name in remaining and 'owner' in remaining and leftover not in remaining
+           and new_path in m.fs,
+           f'over 256 entries evicts the oldest files, keeps owner and the new file, and removes .lst.tmp ({len(remaining)})')
+
+    # trim: >16 MiB total removes oldest until under the byte limit
+    m = Machine()
+    old_names = [f'{i:08x}.lst' for i in range(1, 18)]
+    new_key = 'trim:bytes'
+    new_path = _list_file(new_key)
+    new_name = new_path.rsplit('/', 1)[1]
+    m.listing[NE_LIST_DIR] = [(nm, 8) for nm in old_names] + [(new_name, 8), ('owner', 8)]
+    for i, nm in enumerate(old_names):
+        m.db[f'{NE_LIST_DIR}/{nm}'] = [100 + i, 0, 1 << 20]
+    m.db[new_path] = [1000, 0, 200]
+    m.db[f'{NE_LIST_DIR}/owner'] = [1, 0, 2]
+    st = _list_write(m, [{'id': '1', 'title': 'new'}], first_n=1)
+    expect(_list_save(m, new_key, st) == 0, 'saving triggers the total-size trim')
+    remaining = {nm for nm, _ in m.listing[NE_LIST_DIR]}
+    unlinked = [c[1] for c in m.calls if c[0] == 'unlink']
+    expect(len([nm for nm in remaining if nm.endswith('.lst')]) == 16
+           and sorted(unlinked) == sorted([f'{NE_LIST_DIR}/{old_names[0]}', f'{NE_LIST_DIR}/{old_names[1]}'])
+           and old_names[2] in remaining and new_name in remaining and 'owner' in remaining,
+           f'over 16 MiB evicts oldest entries until under the limit ({len(remaining)})')
+    # under limits: no .lst is evicted, leftover tmp still removed
+    m = Machine()
+    keep_key = 'trim:small'
+    keep_path = _list_file(keep_key)
+    keep_name = keep_path.rsplit('/', 1)[1]
+    stay = '00000001.lst'
+    m.listing[NE_LIST_DIR] = [(stay, 8), (keep_name, 8), ('aaa.lst.tmp', 8), ('owner', 8)]
+    m.db[f'{NE_LIST_DIR}/{stay}'] = [10, 0, 100]
+    m.db[keep_path] = [20, 0, 100]
+    m.db[f'{NE_LIST_DIR}/owner'] = [1, 0, 2]
+    m.fs[f'{NE_LIST_DIR}/aaa.lst.tmp'] = b'tmp'; m.present.add(f'{NE_LIST_DIR}/aaa.lst.tmp')
+    r = _list_save(m, keep_key, _list_write(m, [], first_n=0, first_more=0))
+    unlinked = [c[1] for c in m.calls if c[0] == 'unlink']
+    expect(r == 0 and unlinked == [f'{NE_LIST_DIR}/aaa.lst.tmp']
+           and stay in {nm for nm, _ in m.listing[NE_LIST_DIR]}
+           and 'owner' in {nm for nm, _ in m.listing[NE_LIST_DIR]},
+           'under the limits no list file is deleted while leftover temp files are removed')
+
+    # clear removes every file (list files, owner, temp); unmounted is a no-op
+    m = Machine()
+    _list_save(m, 'clear:a', _list_write(m, [{'id': '1'}], first_n=1))
+    _list_save(m, 'clear:b', _list_write(m, [], first_n=0, first_more=0))
+    _list_owner_set(m, '123')
+    stray = NE_LIST_DIR + '/stray.lst.tmp'
+    m.fs[stray] = b'x'; m.present.add(stray)
+    names = [p.rsplit('/', 1)[1] for p in list(m.fs) if p.startswith(NE_LIST_DIR + '/')]
+    m.listing[NE_LIST_DIR] = [(nm, 8) for nm in names]
+    _list_clear(m)
+    left = [p for p in m.fs if p.startswith(NE_LIST_DIR + '/')]
+    expect(not left and not m.listing[NE_LIST_DIR],
+           f'ne_list_clear removes list files, owner and temp files ({left})')
+    m.fs[NE_LIST_DIR + '/x.lst'] = b'x'; m.present.add(NE_LIST_DIR + '/x.lst')
+    m.listing[NE_LIST_DIR] = [('x.lst', 8)]
+    m.card_mounted = False
+    _list_clear(m)
+    expect(NE_LIST_DIR + '/x.lst' in m.fs and not any(c[0] in ('opendir', 'unlink') for c in m.calls),
+           'ne_list_clear is a no-op without the card')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
-            charts_tests, artist_ui_tests, cache_tests]
+            charts_tests, artist_ui_tests, cache_tests, list_cache_tests]
