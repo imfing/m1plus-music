@@ -4,7 +4,7 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
-with a long Chinese nickname and six rows, the Artists filter/list page (measured and stretched 14 px area/type filter rows, a compactly wrapped 14 px initial row, selected pills and
+with a long Chinese nickname and six rows, the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
 a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs list (local cache rows), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
@@ -26,11 +26,12 @@ TITLE_Y = O['LIST_TITLE_Y']; SUB_Y = O['LIST_SUB_Y']; TITLE_H = O['LIST_TITLE_H'
 CHEV = PI.M.pod_chevron((0x8A, 0x8A, 0x8A))
 MORE_RIGHT = O['RM_MORE_RIGHT']
 TRACK_TEXT_END = O['RM_MORE_RIGHT'] - O['RM_MORE_W'] + (O['RM_MORE_W'] - O['RM_DOTS_PX']) // 2 + O['RM_INK_X'] - O['RM_INK_GAP']
-# Artists page (patch/nepage.c NP_ART_*): all three filter groups are measured at 14 px and wrapped into x 5..315. Area/type use 6 px minimum padding and stretch each line to fill the
-# column; initials use 12 px padding and compact left-aligned wrapping. The selected chip has a #2C2C2E pill behind white 14 px text, unselected chips are #AAAAAA.
+# Artists page (patch/nepage.c NP_ART_*): all three filter groups are measured at 16 px and wrapped into x 5..315. Area/type use 4 px minimum padding and stretch each multi-chip line
+# to fill the column, while a lone wrapped chip stays compact; initials use 12 px padding and compact left-aligned wrapping. The selected chip has a #2C2C2E pill behind white 16 px
+# text, unselected chips are #AAAAAA.
 ART_BAR_Y, ART_CHIP_H, ART_BAR_PITCH = 54, 26, 28
-ART_LEFT, ART_RIGHT, ART_PACK_PAD, ART_CHIP_PAD, ART_CHIP_GAP = 5, 315, 6, 12, 2
-ART_FONT_PX = 14
+ART_LEFT, ART_RIGHT, ART_PACK_PAD, ART_CHIP_PAD, ART_CHIP_GAP = 5, 315, 4, 12, 2
+ART_FONT_PX = 16
 ART_CHIP_ON = (0x2C, 0x2C, 0x2E)
 ART_AREAS = ((-1, 'All'), (7, 'Chinese'), (96, 'Western'), (8, 'Japanese'), (16, 'Korean'), (0, 'Other'))
 ART_TYPES = ((-1, 'All'), (1, 'Male'), (2, 'Female'), (3, 'Group'))
@@ -118,8 +119,9 @@ def _root(s, logged):
 
 
 def _art_group(s, keys, init, pad, fill):
-    """One filter group as patch/nepage.c np_art_layout_group measures it at 14 px: wrap into x 5..315, then (fill) share
-    each line's leftover width across its chips. Returns [(index, label, x, w, row)] and the line count."""
+    """One filter group as patch/nepage.c np_art_layout_group measures it at 16 px: wrap into x 5..315, then (fill) share
+    each multi-chip line's leftover width across its chips; a lone wrapped chip keeps its measured width. Returns
+    [(index, label, x, w, row)] and the line count."""
     row, x, items = 0, ART_LEFT, []
     for i, (value, key) in enumerate(keys):
         label = (tr(s, key) if key == 'Popular' else key) if init else tr(s, key)
@@ -136,7 +138,7 @@ def _art_group(s, keys, init, pad, fill):
                 end += 1
             count = end - i + 1
             extra = ART_RIGHT - (items[end][2] + items[end][3])
-            if extra > 0:
+            if count > 1 and extra > 0:
                 base, rem, cx = extra // count, extra % count, ART_LEFT
                 for j in range(i, end + 1):
                     items[j][3] += base + (1 if j - i < rem else 0)

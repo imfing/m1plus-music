@@ -461,46 +461,93 @@ def run(ctx):
     expect(not head_over, f'the Custom Wallpaper heading fits one line in all 13 languages ({head_over})')
     expect(not over, f'messages, the cover page, the album buttons and count line fit in all languages ({over[:4]})')
 
-    # NetEase artist browsing (patch/nepage.c): the nine new keys exist in every table and fit their 14 px filter chips
-    # (6 px minimum padding and 2 px gap on area/type, 12 px padding on the initial labels) and the 222 px artist/menu
-    # row text (20 px) in all 13 languages.
+    # NetEase artist browsing (patch/nepage.c): the nine new keys exist in every table and fit their 16 px filter chips
+    # (4 px minimum padding and 2 px gap on area/type, 12 px padding on the initial labels) and the 222 px artist/menu
+    # row text (20 px) in all 13 languages. Area/type wrap into x 5..315; only multi-chip lines stretch to fill it.
     artist_keys = ('Chinese', 'Western', 'Japanese', 'Korean', 'Other', 'Male', 'Female', 'Group', 'Hot Songs')
     expect(all(k in pod_i18n.TEXT and set(pod_i18n.TEXT[k]) == set(LOC) for k in artist_keys),
            'the NetEase artist filter and hot-songs keys have all 13 languages')
     area_labels = ('All', 'Chinese', 'Western', 'Japanese', 'Korean', 'Other')
     type_labels = ('All', 'Male', 'Female', 'Group')
-    single_over = [(loc, k, width(tr_text(loc, k), 14) + 6)
-                   for k in area_labels + type_labels for loc in LOC if width(tr_text(loc, k), 14) + 6 > 310]
-    expect(not single_over, f'every 14 px NetEase artist area/type chip fits its 310 px cap ({single_over[:6]})')
-    area_over = [(loc, sum(width(tr_text(loc, k), 14) + 6 for k in area_labels) + 2 * (len(area_labels) - 1)) for loc in LOC
-                 if sum(width(tr_text(loc, k), 14) + 6 for k in area_labels) + 2 * (len(area_labels) - 1) > 310]
-    type_over = [(loc, sum(width(tr_text(loc, k), 14) + 6 for k in type_labels) + 2 * (len(type_labels) - 1)) for loc in LOC
-                 if sum(width(tr_text(loc, k), 14) + 6 for k in type_labels) + 2 * (len(type_labels) - 1) > 310]
-    expect(not area_over and not type_over,
-           f'the six area and four type NetEase artist labels fit one 310 px line at 14 px with 6 px padding and 2 px gaps in all 13 languages ({area_over[:4]}, {type_over[:4]})')
+
+    def pack_chips(labels, px, pad, fill=False):
+        x, row, chips = 5, 0, []
+        for label in labels:
+            raw = width(label, px) + pad
+            w = min(raw, 310)
+            if x > 5 and x + w > 315:
+                row, x = row + 1, 5
+            chips.append([label, x, w, row, raw])
+            x += w + 2
+        if fill:
+            i = 0
+            while i < len(chips):
+                end = i
+                while end + 1 < len(chips) and chips[end + 1][3] == chips[i][3]:
+                    end += 1
+                count = end - i + 1
+                extra = 315 - (chips[end][1] + chips[end][2])
+                if count > 1 and extra > 0:
+                    base, rem, cx = extra // count, extra % count, 5
+                    for j in range(i, end + 1):
+                        chips[j][2] += base + (1 if j - i < rem else 0)
+                        chips[j][1] = cx
+                        cx += chips[j][2] + 2
+                i = end + 1
+        return chips
+
+    def chip_issues(chips):
+        issues = []
+        for label, x, w, row, raw in chips:
+            if raw > 310:
+                issues.append((label, 'cap', raw))
+            if x < 5 or x + w > 315 or w > 310:
+                issues.append((label, 'bounds', x, w))
+        for a, b in zip(chips, chips[1:]):
+            if a[3] == b[3] and b[1] < a[1] + a[2]:
+                issues.append((a[0], b[0], 'overlap'))
+            if a[3] == b[3] and b[1] - (a[1] + a[2]) != 2:
+                issues.append((a[0], b[0], 'gap', b[1] - (a[1] + a[2])))
+        return issues
+
+    area_pack = {loc: pack_chips([tr_text(loc, k) for k in area_labels], 16, 4, fill=True) for loc in LOC}
+    type_pack = {loc: pack_chips([tr_text(loc, k) for k in type_labels], 16, 4, fill=True) for loc in LOC}
+    chip_bad = [(loc, kind, issue) for loc in LOC for kind, packs in (('area', area_pack), ('type', type_pack))
+                for issue in chip_issues(packs[loc])]
+    expect(not chip_bad, f'every 16 px NetEase artist area/type chip fits 310 px and wraps within x 5..315 with 2 px gaps ({chip_bad[:6]})')
+    rows_of = lambda chips: max(c[3] for c in chips) + 1
+    expect(rows_of(area_pack['en_US']) == 1 and rows_of(area_pack['ge_DE']) == 1,
+           f'English and German area filters stay on one line at 16 px with 4 px padding ({rows_of(area_pack["en_US"])}, {rows_of(area_pack["ge_DE"])})')
+    pl_area = area_pack['po_PL']
+    expect(rows_of(pl_area) == 2 and pl_area[-1][3] == 1 and pl_area[-1][1] == 5 and pl_area[-1][2] == pl_area[-1][4] < 310,
+           f'Polish area filter wraps at 16 px and its lone Inne chip stays compact ({pl_area})')
+    expect(all(rows_of(type_pack[loc]) == 1 for loc in LOC),
+           f'all four type chips fit one line at 16 px in all 13 languages ({[(loc, rows_of(type_pack[loc])) for loc in LOC if rows_of(type_pack[loc]) > 1]})')
+    fill_bad = []
+    for kind, packs in (('area', area_pack), ('type', type_pack)):
+        for loc, chips in packs.items():
+            lines = {}
+            for chip in chips: lines.setdefault(chip[3], []).append(chip)
+            for row, line in lines.items():
+                if len(line) > 1:
+                    if line[-1][1] + line[-1][2] != 315:
+                        fill_bad.append((kind, loc, row, 'multi-chip line does not end at 315', line[-1]))
+                elif line[0][2] != line[0][4]:
+                    fill_bad.append((kind, loc, row, 'lone wrapped chip stretched', line[0]))
+    expect(not fill_bad, f'multi-chip NetEase artist filter lines fill x 5..315 while wrapped lone chips stay compact ({fill_bad[:4]})')
     row_over = [(loc, k, width(tr_text(loc, k), 20)) for k in ('Artists', 'Hot Songs', 'Albums') for loc in LOC
                 if width(tr_text(loc, k), 20) > 222]
     expect(not row_over, f'the Artists root row and artist menu/labels fit 222 px at 20 px in all 13 languages ({row_over[:6]})')
     expect('Popular' in pod_i18n.TEXT and set(pod_i18n.TEXT['Popular']) == set(LOC),
            'the Popular NetEase artist filter key has all 13 languages')
-    pop_over = [(loc, width(tr_text(loc, 'Popular'), 14) + 12) for loc in LOC
-                if width(tr_text(loc, 'Popular'), 14) + 12 > 310]
-    expect(not pop_over, f'Popular fits the 310 px artist filter chip cap in all 13 languages ({pop_over})')
+    pop_over = [(loc, width(tr_text(loc, 'Popular'), 16) + 12) for loc in LOC
+                if width(tr_text(loc, 'Popular'), 16) + 12 > 310]
+    expect(not pop_over, f'Popular fits the 310 px artist filter chip cap at 16 px in all 13 languages ({pop_over})')
     pack_over = []
     for loc in LOC:
         labels = [tr_text(loc, 'Popular')] + [chr(c) for c in range(65, 91)] + ['#']
-        widths = [width(label, 14) + 12 for label in labels]
-        if any(w > 310 for w in widths):
-            pack_over.append((loc, 'cap', [(label, w) for label, w in zip(labels, widths) if w > 310]))
-        x = 5
-        for label, raw_w in zip(labels, widths):
-            w = min(raw_w, 310)
-            if x > 5 and x + w > 315:
-                x = 5
-            if x < 5 or x + w > 315:
-                pack_over.append((loc, label, x, w))
-            x += w + 2
-    expect(not pack_over, f'wrapped artist initial chips stay within 5..315 in all 13 languages ({pack_over[:4]})')
+        pack_over.extend((loc, issue) for issue in chip_issues(pack_chips(labels, 16, 12)))
+    expect(not pack_over, f'wrapped 16 px artist initial chips stay within 5..315 in all 13 languages ({pack_over[:4]})')
 
     # 8. Glyphs: every character of every text we add, and of the stock texts we reuse, has ink in the shipped font.
     probe = StbText(font, 20)

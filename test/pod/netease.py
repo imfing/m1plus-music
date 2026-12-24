@@ -2077,14 +2077,14 @@ def ui_tests(ctx):
         'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
         'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup and sheet')
     expect(f('label_title').w == 156 and f('nemusic_title').w == 296, 'the small and large titles have the 156 / 296 px width m1_fit cuts their text to')
-    expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '14'
+    expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '16'
            and f('label_chip_on').get('style:normal:text_align_h') == 'center' and f('label_chip_on').get('visible') == 'false'
            and f('label_chip_on').get('sensitive') == 'false',
-           'the hidden 14 px white selected-chip style label is in the asset')
-    expect(f('label_chip_off').get('style:normal:text_color') == '#AAAAAA' and f('label_chip_off').get('style:normal:font_size') == '14'
+           'the hidden 16 px white selected-chip style label is in the asset')
+    expect(f('label_chip_off').get('style:normal:text_color') == '#AAAAAA' and f('label_chip_off').get('style:normal:font_size') == '16'
            and f('label_chip_off').get('style:normal:text_align_h') == 'center' and f('label_chip_off').get('visible') == 'false'
            and f('label_chip_off').get('sensitive') == 'false',
-           'the hidden 14 px grey unselected-chip style label is in the asset')
+           'the hidden 16 px grey unselected-chip style label is in the asset')
     expect(f('label_badge').get('style:normal:font_size') == '12', 'the badge style stays 12 px for VIP/TRIAL row badges')
     expect(f('ne_play').get('visible') == 'false' and f('ne_shuffle').get('visible') == 'false' and f('label_status').get('visible') == 'false'
            and f('ne_spin').get('visible') == 'false' and f('ne_scan').get('visible') == 'false' and f('ne_import').get('visible') == 'false',
@@ -3897,7 +3897,7 @@ def artist_ui_tests(ctx):
     def open_artists(state):
         m = page_m(_artist_route(state), logged=True)
         chip_on, chip_off = m.widgets['label_chip_on'], m.widgets['label_chip_off']
-        m.measure_w = lambda w, t: StbText(font, 14).layout(t)[1] if w in (chip_on, chip_off) else len(t) * 8
+        m.measure_w = lambda w, t: StbText(font, 16).layout(t)[1] if w in (chip_on, chip_off) else len(t) * 8
         page_open(m)
         m.call(PSYMS['ne_api_step'], count=200_000_000)
         page_tick(m)

@@ -47,7 +47,7 @@
 #define NP_ART_LEFT 5
 #define NP_ART_RIGHT 315
 #define NP_ART_CHIP_PAD 12
-#define NP_ART_PACK_PAD 6
+#define NP_ART_PACK_PAD 4
 #define NP_ART_CHIP_GAP 2
 #define NP_CHIP_ON 0xff2e2c2cu /* #2C2C2E: the raised pill behind a selected artist filter chip */
 
@@ -138,7 +138,7 @@ static const char *np_art_group_label(const char *const *keys, int init, int i) 
     return init ? np_art_init_label(i) : TR(keys[i]);
 }
 
-/* Wrap one filter group into the 5..315 column; fill lines share their leftover width across the chips on the line. */
+/* Wrap one filter group into the 5..315 column; multi-chip fill lines share their leftover width, lone chips stay compact. */
 static int np_art_layout_group(const char *const *keys, int init, int n, int pad, int fill, int *xs, int *ws,
                                unsigned char *rows) {
     void *style = np.st_chip_on ? np.st_chip_on : (np.st_chip_off ? np.st_chip_off : np.st_badge);
@@ -164,7 +164,7 @@ static int np_art_layout_group(const char *const *keys, int init, int n, int pad
             while (end + 1 < n && rows[end + 1] == rows[start]) ++end;
             int count = end - start + 1;
             int extra = NP_ART_RIGHT - (xs[end] + ws[end]);
-            if (extra > 0) {
+            if (count > 1 && extra > 0) {
                 int base = extra / count, rem = extra % count, cx = NP_ART_LEFT;
                 for (int j = start; j <= end; ++j) {
                     ws[j] += base + (j - start < rem ? 1 : 0);
@@ -178,7 +178,7 @@ static int np_art_layout_group(const char *const *keys, int init, int n, int pad
     return row + 1;
 }
 
-/* Measure the localized chips with the hidden 14 px filter style and wrap all three groups into the 5..315 column. */
+/* Measure the localized chips with the hidden 16 px filter style and wrap all three groups into the 5..315 column. */
 static void np_art_layout_chips(void) {
     np.art_area_rows = np_art_layout_group(np_art_area_keys, 0, NP_ART_AREA_N, NP_ART_PACK_PAD, 1, np.art_area_x,
                                            np.art_area_w, np.art_area_row);
