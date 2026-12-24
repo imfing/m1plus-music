@@ -48,6 +48,10 @@ static void tap_unlock(void) { pthread_mutex_unlock((void *)tap_mutex); }
 
 /* stream_t fields (tools/mod_player.py pins the stock reads/writes). */
 static int stream_type(void *s) { return *(volatile int *)((char *)s + 0x18); }
+static int stream_type_ok(void *s) {
+    int t = stream_type(s);
+    return t == 2 || t == 8; /* native HTTP streaming and lavf/FFmpeg HTTPS */
+}
 static unsigned long long stream_pos(void *s) {
     unsigned lo = *(volatile unsigned *)((char *)s + 0x30);
     unsigned hi = *(volatile unsigned *)((char *)s + 0x34);
@@ -218,14 +222,17 @@ static tap_slot *find_slot_locked(void *s) {
     return 0;
 }
 
-static tap_slot *alloc_slot_locked(void) {
+static tap_slot *pick_slot_locked(int *evict) {
     int i;
     tap_slot *oldest = 0;
     for (i = 0; i < STREAMTAP_SLOTS; ++i)
-        if (!slots[i].active) return &slots[i];
+        if (!slots[i].active) {
+            *evict = 0;
+            return &slots[i];
+        }
     for (i = 0; i < STREAMTAP_SLOTS; ++i)
         if (!oldest || slots[i].last_used < oldest->last_used) oldest = &slots[i];
-    if (oldest) slot_abort_locked(oldest);
+    *evict = oldest != 0;
     return oldest;
 }
 
@@ -270,62 +277,75 @@ static void slot_finish_locked(tap_slot *slot, void *s) {
 }
 
 static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
-    tap_slot *slot;
+    tap_slot *slot, *candidate;
     const char *url;
     char path[128];
     unsigned hash, ulen, written;
-    int i;
+    void *f;
+    int i, evict;
     if (!s || !buf || ret <= 0) return;
-    if (stream_type(s) != 2) return;
+    if (!stream_type_ok(s)) return;
     tap_lock();
     slot = find_slot_locked(s);
     ctl_load_locked(slot ? 0 : (pos0 == 0));
     slot = find_slot_locked(s);
     if (slot) {
         if (pos0 == 0) {
-            void *f = slot->file;
-            slot->file = 0;
-            if (f) fclose(f);
-            if (ctl.used_total >= slot->expected)
-                ctl.used_total -= slot->expected;
-            else
-                ctl.used_total = 0;
-            slot->expected = 0;
-            if (!st_stream_path(path, sizeof path, slot->hash, slot->gen, 0)) {
+            url = stream_url(s);
+            if (!url || !url_bounded_len(url, &ulen) || !ulen || !url_host_ok(url, ctl.host) ||
+                memcmp(url, slot->url, ulen + 1) != 0) {
+                /* The stream pointer now carries a different URL (or a disallowed one): drop the old slot and
+                 * handle this read as a new stream start, never writing new content into the old path. */
                 slot_abort_locked(slot);
-                tap_unlock();
-                return;
+                slot = 0;
+                ctl_load_locked(1);
+            } else {
+                void *oldf = slot->file;
+                slot->file = 0;
+                if (oldf) fclose(oldf);
+                if (ctl.used_total >= slot->expected)
+                    ctl.used_total -= slot->expected;
+                else
+                    ctl.used_total = 0;
+                slot->expected = 0;
+                if (!st_stream_path(path, sizeof path, slot->hash, slot->gen, 0)) {
+                    slot_abort_locked(slot);
+                    tap_unlock();
+                    return;
+                }
+                mkdir(STREAMTAP_DIR, 0755);
+                oldf = fopen(path, "wb");
+                if (!oldf) {
+                    slot_abort_locked(slot);
+                    tap_unlock();
+                    return;
+                }
+                slot->file = oldf;
             }
-            mkdir(STREAMTAP_DIR, 0755);
-            f = fopen(path, "wb");
-            if (!f) {
-                slot_abort_locked(slot);
-                tap_unlock();
-                return;
-            }
-            slot->file = f;
         } else if (pos0 != (unsigned long long)slot->expected) {
             slot_abort_locked(slot);
             tap_unlock();
             return;
         }
-        if ((unsigned long long)slot->expected + (unsigned long long)ret > ctl.max_file ||
-            (unsigned long long)ctl.used_total + (unsigned long long)ret > ctl.max_total) {
-            slot_abort_locked(slot);
+        if (slot) {
+            if ((unsigned long long)slot->expected + (unsigned long long)ret > ctl.max_file ||
+                (unsigned long long)ctl.used_total + (unsigned long long)ret > ctl.max_total) {
+                slot_abort_locked(slot);
+                tap_unlock();
+                return;
+            }
+            written = fwrite(buf, 1, (unsigned)ret, slot->file);
+            if (written != (unsigned)ret) {
+                slot_abort_locked(slot);
+                tap_unlock();
+                return;
+            }
+            slot->expected += (unsigned)ret;
+            ctl.used_total += (unsigned)ret;
+            slot->last_used = ++seq;
             tap_unlock();
             return;
         }
-        written = fwrite(buf, 1, (unsigned)ret, slot->file);
-        if (written != (unsigned)ret) {
-            slot_abort_locked(slot);
-            tap_unlock();
-            return;
-        }
-        slot->expected += (unsigned)ret;
-        ctl.used_total += (unsigned)ret;
-        slot->last_used = ++seq;
-        tap_unlock();
-        return;
     }
     if (pos0 != 0 || !ctl.valid || !ctl.gen) {
         tap_unlock();
@@ -342,11 +362,6 @@ static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
             tap_unlock();
             return;
         }
-    slot = alloc_slot_locked();
-    if (!slot) {
-        tap_unlock();
-        return;
-    }
     if ((unsigned long long)ret > ctl.max_file ||
         (unsigned long long)ctl.used_total + (unsigned long long)ret > ctl.max_total) {
         tap_unlock();
@@ -357,30 +372,36 @@ static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
         return;
     }
     mkdir(STREAMTAP_DIR, 0755);
-    {
-        void *f = fopen(path, "wb");
-        if (!f) {
-            tap_unlock();
-            return;
-        }
-        slot->stream = s;
-        slot->file = f;
-        slot->active = 1;
-        slot->hash = hash;
-        slot->gen = ctl.gen;
-        slot->expected = 0;
-        slot->last_used = ++seq;
-        memcpy(slot->url, url, ulen + 1);
-        written = fwrite(buf, 1, (unsigned)ret, f);
-        if (written != (unsigned)ret) {
-            slot_abort_locked(slot);
-            tap_unlock();
-            return;
-        }
-        slot->expected = (unsigned)ret;
-        ctl.used_total += (unsigned)ret;
-        slot->last_used = ++seq;
+    f = fopen(path, "wb");
+    if (!f) {
+        tap_unlock();
+        return;
     }
+    written = fwrite(buf, 1, (unsigned)ret, f);
+    if (written != (unsigned)ret) {
+        fclose(f);
+        unlink(path);
+        tap_unlock();
+        return;
+    }
+    candidate = pick_slot_locked(&evict);
+    if (!candidate) {
+        fclose(f);
+        unlink(path);
+        tap_unlock();
+        return;
+    }
+    if (evict) slot_abort_locked(candidate);
+    slot = candidate;
+    slot->stream = s;
+    slot->file = f;
+    slot->active = 1;
+    slot->hash = hash;
+    slot->gen = ctl.gen;
+    slot->expected = (unsigned)ret;
+    slot->last_used = ++seq;
+    memcpy(slot->url, url, ulen + 1);
+    ctl.used_total += (unsigned)ret;
     tap_unlock();
 }
 

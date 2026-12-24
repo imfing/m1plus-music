@@ -246,6 +246,19 @@ def player_tests(ctx):
     part, done = tap_paths(https, 7)
     expect(got == 12 and p.files.get(part) == b'https-bytes!' and done not in p.files, 'https subdomain host matches control host')
 
+    # lavf / FFmpeg HTTPS stream type 8 is accepted too
+    p = player()
+    s = p.stream(URL, type=8)
+    part, done = tap_paths(URL, 7)
+    d8 = b'type8-lavf-bytes!'
+    got, out = p.read(s, len(d8), d8)
+    expect(got == len(d8) and out == d8 and p.files.get(part) == d8 and done not in p.files,
+           'stream type 8 writes the part')
+    got, _ = p.read(s, 0, b'', ret=0, eof=1)
+    expect(got == 0 and done in p.files and p.files.get(part) == d8 and
+           unpack_done(p.files[done]) == (DONE_MAGIC, fnv(URL), 7, len(d8), URL),
+           'stream type 8 EOF writes the .done record')
+
     # ---- valid control gen 7: write, continue, finish .done
     p = player()
     s = p.stream(URL)
@@ -285,6 +298,37 @@ def player_tests(ctx):
            'pos0 == 0 on an active slot truncates the part and restarts it')
     p.read(s, 8, b's' * 8)
     expect(p.files.get(part) == b'r' * 12 + b's' * 8, 'the restarted slot continues from the new expected size')
+
+    # a reused stream pointer carrying a different URL: old part dropped, new URL path and .done
+    old, new = 'http://m7.music.126.net/old.flac', 'http://m7.music.126.net/new.flac'
+    p = player(max_file=200, max_total=200)
+    s = p.stream(old)
+    old_part, old_done = tap_paths(old, 7)
+    new_part, new_done = tap_paths(new, 7)
+    p.read(s, 20, b'o' * 20)
+    p.setword(s + 0x5c, p.cstr(new))
+    p.pos(s, 0)
+    newbytes = b'n' * 30
+    got, out = p.read(s, 30, newbytes)
+    expect(got == 30 and out == newbytes and old_part not in p.files and old_done not in p.files
+           and p.files.get(new_part) == newbytes and new_done not in p.files,
+           'a reused stream pointer with a new URL drops the old part and starts the new URL path')
+    got, _ = p.read(s, 0, b'', ret=0, eof=1)
+    expect(got == 0 and p.files.get(new_part) == newbytes and new_done in p.files
+           and unpack_done(p.files[new_done]) == (DONE_MAGIC, fnv(new), 7, len(newbytes), new),
+           'the reused stream pointer finalizes .done with the new URL and hash')
+
+    # host no longer allowed on a pos0 restart of the same stream pointer
+    p = player()
+    s = p.stream(URL)
+    part, _ = tap_paths(URL, 7)
+    p.read(s, 20, b'h' * 20)
+    p.files[CTL] = ctl(host='other.example')
+    p.clock += 1000
+    p.pos(s, 0)
+    got, out = p.read(s, 10, b'u' * 10)
+    expect(got == 10 and out == b'u' * 10 and part not in p.files and not stream_files(p),
+           'a host no longer allowed on a pos0 restart drops the old part and opens none')
 
     # ---- pos mismatch aborts; later pos != 0 writes nothing
     p = player()
@@ -387,6 +431,28 @@ def player_tests(ctx):
     p.read(ss[4], 10, b'E' * 10)
     expect(parts[0] not in p.files and all(parts[i] in p.files for i in (1, 2, 3, 4)),
            'the 5th active stream evicts the oldest part')
+
+    # over-budget / over-max_file fifth streams leave the existing four parts intact
+    p = player(max_file=100, max_total=100)
+    urls4 = [f'http://m7.music.126.net/o{i}.flac' for i in range(5)]
+    ss4 = [p.stream(u) for u in urls4]
+    parts4 = [tap_paths(u, 7)[0] for u in urls4]
+    for i in range(4):
+        p.read(ss4[i], 20, bytes([97 + i]) * 20)
+    expect(all(p.files.get(parts4[i]) == bytes([97 + i]) * 20 for i in range(4)),
+           'four active parts before the over-budget fifth stream')
+    got, out = p.read(ss4[4], 50, b'z' * 50)
+    expect(got == 50 and out == b'z' * 50 and parts4[4] not in p.files
+           and all(p.files.get(parts4[i]) == bytes([97 + i]) * 20 for i in range(4))
+           and not any(k.endswith('.done') for k in stream_files(p)),
+           'an over-budget fifth stream leaves the existing four parts intact')
+    big = 'http://m7.music.126.net/overfile.flac'
+    sbig = p.stream(big)
+    partbig, donebig = tap_paths(big, 7)
+    got, out = p.read(sbig, 101, b'y' * 101)
+    expect(got == 101 and out == b'y' * 101 and partbig not in p.files and donebig not in p.files
+           and all(p.files.get(parts4[i]) == bytes([97 + i]) * 20 for i in range(4)),
+           'an over-max_file fifth stream leaves the existing four parts intact')
 
     # ---- kill switch / invalid control on EOF forced reload abort the part without .done
     p = player()
