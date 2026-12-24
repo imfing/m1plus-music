@@ -1168,6 +1168,18 @@ def page_paint(m, off=0):
     return list(m.texts), list(m.text_styles), list(m.blits), list(m.fills)
 
 
+def page_touch(m, events, x=100, off=0):
+    """Pointer events on the content view in order: (EVT_POINTER_* name, y)."""
+    m.setword(m.sv + O['SC_YOFF'], off & 0xffffffff)
+    m.setword(m.view + 4, (-off) & 0xffffffff)
+    t = 1000
+    for name, y in events:
+        e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e, 0xff if name == 'EVT_POINTER_DOWN' else 0x103)
+        m.setword(e + 8, t); m.setword(e + 0x18, x); m.setword(e + 0x1c, y); t += 40
+        fn, ctx = m.bound[(m.view, O[name])]
+        m.call(fn, a0=ctx, a1=e, count=80_000_000)
+
+
 def page_tap(m, y, x=100, dx=0, dy=0, off=0):
     m.setword(m.sv + O['SC_YOFF'], off & 0xffffffff)
     m.setword(m.view + 4, (-off) & 0xffffffff)
@@ -2917,6 +2929,19 @@ def paging_tests(ctx):
     def album_body(rows, more):
         return _body({'code': 200, 'hasMore': more, 'data': rows})
 
+    def pod(i):
+        return {'id': 800 + i, 'name': f'Pod {i}', 'dj': {'nickname': 'DJ'}, 'picUrl': f'https://pod/{i}'}
+
+    def pod_body(rows, more):
+        return _body({'code': 200, 'hasMore': more, 'djRadios': rows})
+
+    def prog(i):
+        return {'id': 9000 + i, 'name': f'Ep {i}', 'mainTrackId': 1000 + i, 'duration': 60000, 'coverUrl': f'https://ep/{i}',
+                'radio': {'name': 'Podcast X', 'picUrl': 'https://r/x'}, 'dj': {'nickname': 'DJ X'}}
+
+    def prog_body(rows, more):
+        return _body({'code': 200, 'more': more, 'programs': rows})
+
     def make_route(pages=None, default=None):
         calls = []
 
@@ -3001,8 +3026,21 @@ def paging_tests(ctx):
                f'{label}: an empty filtered page with more does not show No Results')
         expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and [c[1] for c in calls] == [0, 2],
                f'{label}: filtering advances to the next raw offset ({[c[1] for c in calls]})')
+        page_touch(m, [('EVT_POINTER_DOWN', 5), ('EVT_POINTER_UP', 5)])
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and [c[1] for c in calls] == [0, 2],
+               f'{label}: a touch while a filtered page is pending does not reload from offset 0')
         page_tick(m)
         expect(shown in paint_text(m), f'{label}: the later owned/subscribed rows paint ({paint_text(m)})')
+
+    # an all-filtered list that ends shows No Results and a view touch does not reload it
+    route, calls = make_route({('playlists', 0): pl_body([pl(i, owned=False) for i in range(1, 3)], False)})
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists'); first_page(m)
+    expect(len(calls) == 1 and m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'No Results',
+           'a filtered page with more=false ends and shows No Results')
+    page_touch(m, [('EVT_POINTER_DOWN', 5), ('EVT_POINTER_UP', 5)])
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 1,
+           'a finished No Results list does not reload on a view touch')
 
     # a failed next page keeps rows and scroll; footer retries the same offset
     failed = {'n': 0}
@@ -3019,6 +3057,12 @@ def paging_tests(ctx):
     err_y = text_y(m, "Can't connect", off=off)
     page_tick(m)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 2, 'a failed next page is not retried every tick')
+    page_touch(m, [('EVT_POINTER_DOWN', 20), ('EVT_POINTER_UP', 20)], off=0)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 2,
+           'a tap outside the error footer does not retry the failed page')
+    page_touch(m, [('EVT_POINTER_DOWN', err_y), ('EVT_POINTER_ABORT', err_y), ('EVT_POINTER_UP', err_y)], off=off)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 2,
+           'a scroll-drag release over the error footer does not retry the failed page')
     page_tap(m, err_y, off=off)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(calls) == 3 and calls[2][1] == 50,
            'tapping the error footer retries the same offset')
@@ -3067,6 +3111,83 @@ def paging_tests(ctx):
     expect('Showing first 1000 tracks' in paint_text(m, max(0, h - O['GRID_VIEW_H'])), 'the 1000-row cap paints the truncation caption')
     scroll_bottom(m); page_tick(m)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 20, 'the cap stops further page requests')
+
+    # exact 1000 rows with no more data is a complete list, not truncated
+    route, calls = make_route({('playlists', 0): pl_body([pl(i) for i in range(1, 1001)], False)})
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists'); first_page(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    t = paint_text(m, max(0, h - O['GRID_VIEW_H']))
+    expect('PL 1000' in t and 'Showing first 1000 tracks' not in t,
+           f'an exact 1000-row list with more=false paints no truncation caption ({t})')
+
+    # Back to a deep scroll catches up; a failed catch-up clamps the offset so the loaded rows and error footer stay on screen
+    back50 = {'n': 0}
+    def back_default(tag, off, form):
+        if tag == 'playlists' and off == 0: return pl_body([pl(i) for i in range(1, 51)], True)
+        if tag == 'playlists' and off == 50:
+            back50['n'] += 1
+            if back50['n'] == 1: return pl_body([pl(i) for i in range(51, 101)], True)
+            return {'rc': 0, 'code': 500, 'body': b''}
+        return pl_body([], False)
+    route, calls = make_route(default=back_default)
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists'); first_page(m)
+    scroll_bottom(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the second page loads before the deep Back')
+    page_tick(m)
+    m.props[(m.sv, 'yoffset')] = 4500; m.setword(m.sv + O['SC_YOFF'], 4500)
+    visible = [x for x in paint_text(m, 4500) if x.startswith('PL ')]
+    page_tap(m, text_y(m, visible[0], off=4500), off=4500)
+    page_click(m, 'btn_return')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the child job runs after Back')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the parent first page runs after Back')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 50,
+           'Back catch-up requests the next page from offset 50')
+    page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0); want = max(0, h - O['GRID_VIEW_H'])
+    expect(m.props.get((m.sv, 'yoffset')) == want,
+           f'a failed Back catch-up clamps the offset to the loaded content ({m.props.get((m.sv, "yoffset"))} -> {want})')
+    t = paint_text(m, want)
+    expect("Can't connect" in t and any(x.startswith('PL ') for x in t),
+           f'the clamped failed Back still paints rows and an on-screen error footer ({t})')
+
+    # Discover Podcasts pages with limit=30; podcast programs are track rows that append on scroll
+    route, calls = make_route({('hot', 0): pod_body([pod(i) for i in range(1, 31)], True),
+                               ('hot', 30): pod_body([pod(31)], False)})
+    m = _open_logged(route)
+    enter(m, 'Podcasts', 'Discover Podcasts'); first_page(m)
+    expect(calls and calls[0][2] == {'limit': '30', 'offset': '0'}, f'discover podcasts request limit=30 offset=0 ({calls})')
+    scroll_bottom(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 30,
+           'discover podcasts scroll requests offset 30')
+    page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    expect('Pod 31' in paint_text(m, max(0, h - O['GRID_VIEW_H'])), 'discover podcasts append the next podcast')
+
+    route, calls = make_route({('sub', 0): pod_body([{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://pod/x'}], False),
+                               ('programs', 0): prog_body([prog(i) for i in range(1, 51)], True),
+                               ('programs', 50): prog_body([prog(51)], False)})
+    m = _open_logged(route)
+    enter(m, 'Podcasts', 'My Subscriptions'); first_page(m)
+    page_tap(m, text_y(m, 'Podcast X'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the podcast programs first page runs')
+    page_tick(m)
+    expect(calls[-1][0] == 'programs' and calls[-1][2] == {'radioId': '88', 'limit': '50', 'offset': '0'}
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 1, f'podcast programs request limit=50 offset=0 with track pills ({calls[-1]})')
+    scroll_bottom(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 50, 'podcast programs scroll requests offset 50')
+    page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    expect('Ep 51' in paint_text(m, max(0, h - O['GRID_VIEW_H'])), 'podcast programs append the next episode')
+
+    # negative and absurd offsets are refused before a job is queued
+    mm = api_m([], jar='MUSIC_U=token; __csrf=csrf')
+    expect(mm.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_PLAYLISTS, a1=mm.cstr('42'), a2=-1, a3=1, count=2_000_000) == NE_ERR
+           and mm.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_PLAYLISTS, a1=mm.cstr('42'), a2=1_000_001, a3=1, count=2_000_000) == NE_ERR
+           and mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not mm.site.reqs,
+           'ne_api_rows refuses negative and out-of-range offsets')
 
     # non-paged lists never issue a second offset request
     m = _open_logged(_page_route())

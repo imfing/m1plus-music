@@ -583,6 +583,7 @@ static int ne_rows_form_page(char *form, unsigned cap, int scope, int offset, in
 static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
     char path[512], form[8192];
     const char *id = job->id;
+    if (ne_scope_paged(job->scope) && (job->offset < 0 || job->offset > NE_LIST_MAX * 1000)) return NE_ERR;
     switch (job->scope) {
     case NE_SCOPE_PERSONALIZED:
         ne_copy(path, sizeof path, "/api/personalized/playlist", ne_strlen("/api/personalized/playlist"));
@@ -1284,7 +1285,7 @@ void ne_api_login_invalidate(void) {
 }
 
 int ne_api_rows(int scope, const char *id, int offset, unsigned gen) {
-    if (offset < 0) return NE_ERR;
+    if (offset < 0 || offset > NE_LIST_MAX * 1000) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_ROWS, gen);
     j.scope = scope;

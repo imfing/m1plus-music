@@ -167,8 +167,8 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
   `label_status` shows "Loading…" and the spinner (`ne_spin`) is visible; an empty track/API list
   shows "No Results", a failure shows the mapped reason ("No Wi-Fi", "Set the date first",
   "Certificates missing", "Could not sign in", the blocked verification message, or "Can't
-  connect"). Tapping the status line retries. A playlist claiming more than 1000 tracks (or a list
-  cut to `NE_ROWS_MAX`) shows **Showing first 1000 tracks** under the rows. Track lists show the
+  connect"). Tapping the status line retries a failed list. A playlist claiming more than 1000 tracks
+  (or a list cut to `NE_ROWS_MAX`) shows **Showing first 1000 tracks** under the rows. Track lists show the
   Play / Shuffle pills (calling `ne_play_start` at the selected row / shuffle); a row tap starts
   from that row in order. A failed/pending API result is ignored after Back/close by generation.
   The five paged scopes (user playlists, subscribed albums, subscribed podcasts, discover podcasts
@@ -179,7 +179,8 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
   a page yields no rows, and the footer paints `Loading…` or the mapped error; tapping a failed
   footer retries the same offset. `hasMore`/`more` metadata or a short page marks the end; the
   cumulative loaded rows stop at 1000. `np_load`, Back and level changes still reload that level
-  from offset 0 and restore its saved scroll offset.
+  from offset 0 and restore its saved scroll offset, clamped to the loaded rows when catch-up fails
+  or ends short.
 - **Cover files**: each row's art is `https://...` fetched through `necover.c` and decoded into
   the row's tile with a placeholder until it lands, or a bundled `pod_ic_*` icon for menu rows.
 - **Row menu / popup**: `rowmenu_bind_album` / `rowmenu_bind_popup` build the sheet and account
