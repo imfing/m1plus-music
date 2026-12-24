@@ -177,7 +177,9 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
   shows "No Results", a failure shows the mapped reason ("No Wi-Fi", "Set the date first",
   "Certificates missing", "Could not sign in", the blocked verification message, or "Can't
   connect"). Tapping the status line retries a failed list. A playlist claiming more than 1000 tracks
-  (or a list cut to `NE_ROWS_MAX`) shows **Showing first 1000 tracks** under the rows. Track lists show the
+  (or a list cut to `NE_ROWS_MAX`) shows **Showing first 1000 tracks** under the rows; a chart list cut to
+  `NE_ROWS_MAX` shows **Showing first 1000 charts** (Official Charts keeps its four fixed rows without a
+  caption). Track lists show the
   Play / Shuffle pills (calling `ne_play_start` at the selected row / shuffle); a row tap starts
   from that row in order. A failed/pending API result is ignored after Back/close by generation.
   The five paged scopes (user playlists, subscribed albums, subscribed podcasts, discover podcasts

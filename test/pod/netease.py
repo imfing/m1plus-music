@@ -3371,8 +3371,30 @@ def charts_tests(ctx):
     page_tick(m)
     bottom = paint_text(m, off)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(top) == 2
-           and 'Loading…' not in bottom and "Can't connect" not in bottom and 'Showing first 1000 tracks' not in bottom,
+           and 'Loading…' not in bottom and "Can't connect" not in bottom and 'Showing first 1000 tracks' not in bottom
+           and 'Showing first 1000 charts' not in bottom,
            'scrolling a chart list queues no page request or footer')
+
+    # over 1000 API entries: Other Charts is cut with the chart caption; Official Charts keeps four rows and no caption
+    many = CHART_ROWS + [{'id': 1000 + i, 'name': f'更多榜单 {i}', 'coverImgUrl': f'https://img/m{i}'} for i in range(1000)]
+    m = _open_logged(_charts_route({'charts': many}))
+    enter(m, 'Charts', 'Official Charts')
+    first_page(m)
+    texts = paint_text(m)
+    expect(all(n in texts for n in OFFICIAL_CHART_NAMES) and '更多榜单 0' not in texts
+           and 'Showing first 1000 tracks' not in texts and 'Showing first 1000 charts' not in texts,
+           f'the filtered Official Charts list paints four rows and no truncation caption ({texts})')
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Other Charts'))
+    first_page(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    off = max(0, h - O['GRID_VIEW_H'])
+    m.props[(m.sv, 'yoffset')] = off
+    scroll_to(m, off)
+    page_tick(m)
+    bottom = paint_text(m, off)
+    expect('Showing first 1000 charts' in bottom and 'Showing first 1000 tracks' not in bottom,
+           f'a truncated chart list paints the chart truncation caption ({bottom[:12]})')
 
     # a chart opens the existing playlist tracks page; its songs keep playback, row menu and Like
     m = _open_logged(_charts_route())

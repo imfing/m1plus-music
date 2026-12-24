@@ -2611,6 +2611,9 @@ TEXT.update([
        'Войти в Музыка NetEase Cloud', 'Увійти в Музика NetEase Cloud'),
     _t('Showing first 1000 tracks', '仅显示前 1000 首', '僅顯示前 1000 首', '先頭 1000 曲を表示中', '처음 1000곡만 표시', '1 000 premières pistes affichées', 'Erste 1000 Titel werden angezeigt',
        'Primeras 1000 pistas', 'Prime 1000 tracce', 'แสดง 1000 เพลงแรก', 'Wyświetlono pierwsze 1000 utworów', 'Показаны первые 1000 треков', 'Показано перші 1000 треків'),
+    _t('Showing first 1000 charts', '仅显示前 1000 个榜单', '僅顯示前 1000 個榜單', '先頭 1000 件のチャートを表示中', '처음 1000개 차트만 표시', '1 000 premiers classements affichés',
+       'Erste 1000 Charts werden angezeigt', 'Primeros 1000 rankings', 'Prime 1000 classifiche', 'แสดง 1000 ชาร์ตแรก', 'Wyświetlono pierwsze 1000 list',
+       'Показаны первые 1000 чартов', 'Показано перші 1000 чартів'),
 ])
 
 KEYS = sorted(TEXT)

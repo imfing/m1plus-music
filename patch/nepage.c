@@ -481,7 +481,7 @@ static int np_activate_row(int r) {
     if (kind == NP_CHART_L1) {
         if (!strcmp(row->id, "chart_main"))
             np_push(NP_CHART_MAIN, 1, "Official Charts", "");
-        else
+        else if (!strcmp(row->id, "chart_other"))
             np_push(NP_CHART_OTHER, 1, "Other Charts", "");
         return 1;
     }
@@ -785,7 +785,9 @@ static void np_paint(void *canvas, int off) {
     }
     if (np.rows.truncated && n > 0) {
         widget_prepare_text_style(np.st_sub, canvas);
-        np_wide_text(canvas, np.st_sub, TR("Showing first 1000 tracks"), x, top + n * h + 4 - off, 260, 20);
+        np_wide_text(canvas, np.st_sub,
+                     TR(np_is_chart_list_kind(kind) ? "Showing first 1000 charts" : "Showing first 1000 tracks"), x,
+                     top + n * h + 4 - off, 260, 20);
     }
     if (np_paged_kind(kind) && (np.page_loading_more || np.page_error)) {
         widget_prepare_text_style(np.st_sub, canvas);
@@ -1069,6 +1071,7 @@ static void np_filter_rows(ne_rows_t *rows, int kind) {
             ++out;
         }
         rows->n = out;
+        rows->truncated = 0;
         return;
     }
     if (kind == NP_CHART_OTHER) {
