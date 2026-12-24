@@ -1178,6 +1178,8 @@ PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_s
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
+NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists',
+                 'pod_ic_recentadd', 'pod_ic_rd_browser', 'pod_ic_recent', 'pod_ic_albums')
 
 
 def page_m(answers=None, logged=False):
@@ -1189,6 +1191,8 @@ def page_m(answers=None, logged=False):
     m.site = ApiSite(m, [answers] if callable(answers) else answers); m.curl_site = m.site
     m.install_libcstl()
     if 'rd_running' in PSYMS: m.handlers[PSYMS['rd_running']] = 'rd_running'
+    m.load_image = 0
+    for n in NE_ICON_NAMES: m.images[n] = (24, 24, bytes((0xee, 0xee, 0xee, 255)) * (24 * 24))
     for n in PAGE_NAMES:
         w = m.alloc(0x180); m.u.mem_write(w, bytes(0x180)); m.widgets[n] = w   # (scroll_view and view structs are larger than 0x80: the view's y must not overlap the scroll_view)
     m.view, m.sv = m.widgets['nemusic_view'], m.widgets['nemusic_scrollview']
@@ -1931,6 +1935,12 @@ def ui_tests(ctx):
     expect('Long昵称' in texts and 'VIP member' in texts and 'Recommendations' in texts and 'Charts' in texts and 'Podcasts' in texts
            and 'My Music' in texts and 'Audio Quality' in texts and 'Lossless' in texts,
            f'the logged root paints the account line, five rows and quality value ({texts})')
+    _, _, blits, _ = page_paint(m)
+    icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
+    iy = sorted(b[1] for b in icons)
+    expect(len(icons) == 5 and all(b[0] == 16 for b in icons) and [b - iy[0] for b in iy] == [i * 52 for i in range(5)]
+           and not [b for b in blits if b[2][2:] == (40, 40)],
+           f'root menu icons use the shared 24 px size at x 16, one per row, and no 40 px icon ({[b[2] for b in blits]})')
     expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 0 and m.props.get((m.widgets['ne_import'], 'visible')) == 0
            and m.props.get((m.widgets['ne_play'], 'visible')) == 0, 'logged in hides the sign-in pills and root has no Play / Shuffle pills')
     mp = _open_logged()
@@ -1961,6 +1971,10 @@ def ui_tests(ctx):
     page_tap(m, text_y(m, 'My Music'))
     texts = paint_text(m)
     expect(all(k in texts for k in ('Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums')), f'My Music L1 lists its four sections ({texts})')
+    _, _, blits, _ = page_paint(m)
+    icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
+    expect(len(icons) == 4 and all(b[0] == 16 for b in icons) and not [b for b in blits if b[2][2:] == (40, 40)],
+           f'My Music L1 uses the shared 24 px menu icons at x 16 ({[b[2] for b in blits]})')
     m.setword(m.sv + O['SC_YOFF'], 40)
     page_tap(m, text_y(m, 'Recently Played', off=40), off=40)
     expect(m.props.get((m.sv, 'yoffset')) == 0 and paint_text(m) == [], 'a row push starts the next level at the top')
@@ -3304,6 +3318,20 @@ def charts_tests(ctx):
     expect('Sign in to NetEase Cloud Music' in tu and 'Audio Quality' in tu and 'Charts' not in tu,
            'the unlogged root has no Charts row')
 
+    # chart rows use cover tiles (40 px at x 8) and not the 24 px menu icon size
+    m = _open_logged(_charts_route())
+    enter(m, 'Charts', 'Official Charts')
+    first_page(m)
+    paint_text(m)
+    p = f'/mnt/mmc/.m1plus/ne-art/{m.call(PSYMS["ne_cover_hash"], a0=m.cstr("https://img/up"), count=2_000_000):08x}-250.jpg'
+    m.present.add(p); m.fs[p] = b'\xff\xd8\xff\xe0' + b'x' * 16
+    m.images['file://' + p] = (8, 8, bytes((90, 90, 90, 255)) * 64)
+    page_tick(m)
+    _, _, blits, _ = page_paint(m)
+    covers = [b[2] for b in blits if b[2][2:] == (40, 40)]
+    expect(covers and all(b[0] == 8 for b in covers) and not [b for b in blits if b[2][2:] == (24, 24)],
+           f'chart cover tiles keep 40 px at x 8, not the 24 px menu icon size ({[b[2] for b in blits]})')
+
     # category page is static; opening a category starts a loading list job without sending it synchronously
     state = {}
     m = _open_logged(_charts_route(state))
@@ -3314,6 +3342,10 @@ def charts_tests(ctx):
     expect('Official Charts' in texts and 'Other Charts' in texts and ys == sorted(ys)
            and len(m.site.reqs) == before and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
            f'the static category page makes no request and lists both categories ({texts})')
+    _, _, blits, _ = page_paint(m)
+    icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
+    expect(len(icons) == 2 and all(b[0] == 16 for b in icons),
+           f'the chart category page uses the shared 24 px menu icons at x 16 ({[b[2] for b in blits]})')
     page_tap(m, text_y(m, 'Official Charts'))
     expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
            and m.props.get((m.widgets['ne_spin'], 'visible')) == 1 and state.get('toplist_requests', 0) == 0,

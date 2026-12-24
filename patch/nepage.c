@@ -25,8 +25,10 @@
 #define NP_TOP_UNLOGGED 220
 #define NP_TOP_TRACKS SG_TOP
 #define NP_W 320
-#define NP_ICON 40
-#define NP_ICON_X 8
+#define NP_ICON 24
+#define NP_ICON_X 16
+#define NP_COVER 40
+#define NP_COVER_X 8
 #define NP_TEXT_X 56
 #define NP_TEXT_END RM_MORE_RIGHT
 #define NP_BOTTOM 24
@@ -128,6 +130,13 @@ static int np_rows_top(int kind) {
     if (np_is_track_kind(kind)) return NP_TOP_TRACKS;
     return NP_TOP_MENU;
 }
+
+/* Static menu levels use the shared 24 px row glyphs at x 16; API cover pages keep 40 px tiles at x 8. */
+static int np_menu_kind(int kind) {
+    return kind == NP_ROOT || kind == NP_REC_L1 || kind == NP_POD_L1 || kind == NP_MY_L1 || kind == NP_CHART_L1;
+}
+static int np_art_side(int kind) { return np_menu_kind(kind) ? NP_ICON : NP_COVER; }
+static int np_art_x(int kind) { return np_menu_kind(kind) ? NP_ICON_X : NP_COVER_X; }
 
 static int np_off(void) { return grid_sv_off(np.sv); }
 
@@ -392,6 +401,7 @@ static void np_load(int keep) {
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     np_clear_rows();
     np_frame_t *f = &np.stack[np.depth];
+    grid_shape(&np.g, np_art_side(f->kind), np_menu_kind(f->kind) ? 0 : LIST_R, 1);
     np_set_title();
     if (f->kind == NP_ROOT) {
         np_build_root_rows();
@@ -698,7 +708,7 @@ static void np_wide_text(void *canvas, void *style, const char *s, int x, int y,
 
 static void np_paint(void *canvas, int off) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
-    int top = np_rows_top(kind), h = np_row_h(kind), n = np.rows.n;
+    int top = np_rows_top(kind), h = np_row_h(kind), n = np.rows.n, side = np_art_side(kind), ix = np_art_x(kind);
     int x = NP_TEXT_X;
     if (kind == NP_ROOT) {
         widget_prepare_text_style(np.st_sub, canvas);
@@ -727,7 +737,7 @@ static void np_paint(void *canvas, int off) {
         grid_tile_t *t = np_tile(r, r0, r1, &fresh);
         if (!t) continue;
         if (np.press == r + 1) np_fill(canvas, 0, y, NP_W, h - 1, LIST_PRESS);
-        grid_blit(canvas, &np.g, t, NP_ICON_X, y + (h - NP_ICON) / 2, GRID_VIEW_H);
+        grid_blit(canvas, &np.g, t, ix, y + (h - side) / 2, GRID_VIEW_H);
         int track = np_is_track_row(row) && np_is_track_kind(kind);
         int menu = !track && np_is_track_kind(kind);
         (void)menu;
@@ -1318,11 +1328,11 @@ int nemusic_open(void) {
     rowmenu_bind_album(&np.rm, np.win);
     if (np.rm.win && np.rm.card && np.rm.item[0] && np.rm.item[1]) np.rm.on = 1;
     rowmenu_bind_popup(&np.popup, np.win);
-    if (!grid_init(&np.g, np.win, NP_TILES, NP_ICON, LIST_R)) {
+    if (!grid_init(&np.g, np.win, NP_TILES, NP_ICON, 0)) {
         navigator_back();
         return -1;
     }
-    grid_shape(&np.g, NP_ICON, LIST_R, 1);
+    grid_shape(&np.g, NP_ICON, 0, 1);
     grid_placeholder(&np.g);
     np.chev = m1_make_chevron();
     widget_on(np.view, EVT_POINTER_DOWN, np_on_down, (void *)0);

@@ -18,7 +18,7 @@ import preview_icons as PI, preview_songs as PS, preview_settings as PST
 W, H, NAV = 320, 450, 50
 O = PI.offsets()
 GREY, INK, HAIR = (0xAA, 0xAA, 0xAA), (255, 255, 255), (0x22, 0x22, 0x22)
-ROW, TRACK, ICON, ICON_X, TEXT_X, CHEV_X, TEXT_END = 52, O['LIST_ROW_H'], 40, 8, 56, O['LIST_CHEV_X'], 310
+ROW, TRACK, ICON, ICON_X, COVER, COVER_X, TEXT_X, CHEV_X, TEXT_END = 52, O['LIST_ROW_H'], 24, 16, 40, 8, 56, O['LIST_CHEV_X'], 310
 ROOT_TOP, MENU_TOP, TRACK_TOP = NAV + 80, NAV + 60, NAV + O['SG_TOP']
 TITLE_PX = O['SG_TITLE_PX'] if 'SG_TITLE_PX' in O else 32
 TITLE_Y = O['LIST_TITLE_Y']; SUB_Y = O['LIST_SUB_Y']; TITLE_H = O['LIST_TITLE_H']; SUB_H = O['LIST_SUB_H']
@@ -55,7 +55,7 @@ def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), val
         if ic.width != ICON or ic.height != ICON: ic = ic.resize((ICON, ICON), Image.LANCZOS)
         im.alpha_composite(ic, (ICON_X + (ICON - ic.width) // 2, y + (h - ICON) // 2))
     elif cover is not None:
-        _cover(s, im, cover, ICON_X, y + (h - ICON) // 2, ICON)
+        _cover(s, im, cover, COVER_X, y + (h - COVER) // 2, COVER)
     if dots:
         gx = PS.dots_x(MORE_RIGHT, False)
         im.alpha_composite(PS.dots(s), (gx, y + (h - O['RM_DOTS_PX']) // 2))

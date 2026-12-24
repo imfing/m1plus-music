@@ -144,9 +144,11 @@ title and the "..." capsule (`btn_more`) and Now Playing. The large title (`nemu
 small title use `m1_fit` to cut translated titles to their 296 px / 156 px rooms with an ellipsis.
 The page has an 8-frame level stack (`kind`, title, id, scroll offset, generation). Opening a
 row pushes a frame; **Back** closes an open sheet/popup first, otherwise pops a frame and restores
-its scroll offset, closing the page at the root. List rows have a 40 px icon at x 8, text from x
-56, a hairline and chevron; track rows use the same 40 px tile, title 20 px white and sub 18 px
-grey at `LIST_TITLE_Y` / `LIST_SUB_Y`, a 64 px pitch and `VIP` / `TRIAL` badges at the right.
+its scroll offset, closing the page at the root. Menu rows use the shared 24 px icon at x 16 and
+text from x 56, with a hairline and chevron; cover rows (chart lists, playlists, albums, podcasts
+and tracks) keep a 40 px tile at x 8, with text from x 56. Track rows use title 20 px white and
+sub 18 px grey at `LIST_TITLE_Y` / `LIST_SUB_Y`, a 64 px pitch and `VIP` / `TRIAL` badges at the
+right.
 The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sheet **Play Now** /
 **Like** or **Unlike**.
 
