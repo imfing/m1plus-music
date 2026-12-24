@@ -11,6 +11,7 @@
 #include "rowmenu.h"
 #include "covercache.h"
 #include "necover.h"
+#include "neaudio.h"
 #include "neapi.h"
 #include "neplay.h"
 #include "nequal.h"
@@ -56,7 +57,8 @@ enum {
     NP_ALBUM_TRACKS,
     NP_CHART_L1,
     NP_CHART_MAIN,
-    NP_CHART_OTHER
+    NP_CHART_OTHER,
+    NP_CACHED
 };
 
 typedef struct {
@@ -102,7 +104,7 @@ static void np_copy(char *d, unsigned cap, const char *s) {
 
 static int np_is_track_kind(int k) {
     return k == NP_REC_DAILY || k == NP_POD_PROGRAMS || k == NP_MY_RECENT || k == NP_PLAYLIST_TRACKS ||
-           k == NP_ALBUM_TRACKS;
+           k == NP_ALBUM_TRACKS || k == NP_CACHED;
 }
 
 static int np_is_chart_list_kind(int k) { return k == NP_CHART_MAIN || k == NP_CHART_OTHER; }
@@ -250,7 +252,7 @@ static void np_update_status(void) {
 
 static void np_build_root_rows(void) {
     np_clear_rows();
-    int n = np.logged ? 5 : 1;
+    int n = np.logged ? 6 : 2;
     np.rows.v = (ne_row_t *)calloc((unsigned)n, sizeof *np.rows.v);
     if (!np.rows.v) return;
     np.rows.n = n;
@@ -272,14 +274,29 @@ static void np_build_root_rows(void) {
         np_copy(r[3].id, sizeof r[3].id, "my");
         np_copy(r[3].title, sizeof r[3].title, TR("My Music"));
         np_copy(r[3].art, sizeof r[3].art, "pod_ic_fav");
-        np_copy(r[4].id, sizeof r[4].id, "quality");
-        np_copy(r[4].title, sizeof r[4].title, TR("Audio Quality"));
-        np_copy(r[4].art, sizeof r[4].art, "pod_ic_eq");
+        r[4].kind = NE_ROW_PLAYLIST;
+        np_copy(r[4].id, sizeof r[4].id, "cached");
+        np_copy(r[4].title, sizeof r[4].title, TR("Cached Songs"));
+        np_copy(r[4].art, sizeof r[4].art, "pod_ic_songs");
+        r[5].kind = NE_ROW_PLAYLIST;
+        np_copy(r[5].id, sizeof r[5].id, "quality");
+        np_copy(r[5].title, sizeof r[5].title, TR("Audio Quality"));
+        np_copy(r[5].art, sizeof r[5].art, "pod_ic_eq");
     } else {
-        np_copy(r[0].id, sizeof r[0].id, "quality");
-        np_copy(r[0].title, sizeof r[0].title, TR("Audio Quality"));
-        np_copy(r[0].art, sizeof r[0].art, "pod_ic_eq");
+        r[0].kind = NE_ROW_PLAYLIST;
+        np_copy(r[0].id, sizeof r[0].id, "cached");
+        np_copy(r[0].title, sizeof r[0].title, TR("Cached Songs"));
+        np_copy(r[0].art, sizeof r[0].art, "pod_ic_songs");
+        r[1].kind = NE_ROW_PLAYLIST;
+        np_copy(r[1].id, sizeof r[1].id, "quality");
+        np_copy(r[1].title, sizeof r[1].title, TR("Audio Quality"));
+        np_copy(r[1].art, sizeof r[1].art, "pod_ic_eq");
     }
+}
+
+static void np_build_cached_rows(void) {
+    np_clear_rows();
+    ne_cache_rows(&np.rows);
 }
 
 static void np_build_l1_rows(int kind) {
@@ -410,6 +427,9 @@ static void np_load(int keep) {
     } else if (f->kind == NP_REC_L1 || f->kind == NP_POD_L1 || f->kind == NP_MY_L1 || f->kind == NP_CHART_L1) {
         np_build_l1_rows(f->kind);
         np_update_layout();
+    } else if (f->kind == NP_CACHED) {
+        np_build_cached_rows();
+        np_update_layout();
     } else {
         int scope = np_scope_for(f->kind);
         np.loading = 1;
@@ -449,6 +469,10 @@ static int np_activate_row(int r) {
     if (kind == NP_ROOT) {
         if (!strcmp(row->id, "quality")) {
             pod_open_nequal();
+            return 1;
+        }
+        if (!strcmp(row->id, "cached")) {
+            np_push(NP_CACHED, 1, "Cached Songs", "");
             return 1;
         }
         if (np.logged) {
@@ -510,7 +534,10 @@ static int np_activate_row(int r) {
     }
     if (np_is_track_kind(kind)) {
         if (np_is_track_row(row)) {
-            ne_play_start(np.rows.v, np.rows.n, r, 0);
+            if (kind == NP_CACHED)
+                ne_play_start_cached(np.rows.v, np.rows.n, r, 0);
+            else
+                ne_play_start(np.rows.v, np.rows.n, r, 0);
             return 1;
         }
     }
@@ -519,7 +546,10 @@ static int np_activate_row(int r) {
 
 static void np_play_pill(int shuffle) {
     if (np.depth < 0 || !np_is_track_kind(np.stack[np.depth].kind) || np.rows.n <= 0) return;
-    ne_play_start(np.rows.v, np.rows.n, 0, shuffle);
+    if (np.stack[np.depth].kind == NP_CACHED)
+        ne_play_start_cached(np.rows.v, np.rows.n, 0, shuffle);
+    else
+        ne_play_start(np.rows.v, np.rows.n, 0, shuffle);
 }
 
 static void np_like_record(const ne_row_t *row, unsigned char *rec) {

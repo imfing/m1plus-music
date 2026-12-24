@@ -42,6 +42,8 @@
 #include "listens.h"
 #include "qhist.h"
 #include "sbapi.h"
+#include "neplay.h"
+#include "neaudio.h"
 
 /* The log's lock (scrobble.h): a zeroed pthread mutex (24 bytes on MIPS glibc), as the cover worker's. */
 static unsigned sc_mutex[8] __attribute__((section(".scratch"), aligned(8)));
@@ -513,7 +515,7 @@ static void sc_tags(const char *info, void *rec, const char *path) {
 
 void scrobble_started(const char *info, const char *path) {
     unsigned key, now;
-    if (!sc.set)
+    if (!sc.set || ne_cache_path_ours(path))
         return; /* the settings are not read yet (the first poll reads them; no file is read here: this runs at boot) */
     key = sc_key(path, I(info, 0x400));
     if (key == sc.key) return;
@@ -540,7 +542,8 @@ void scrobble_note(void *t) {
     sc_read(); /* both settings, once, at the first look at a track (Queue History has none: the poll runs with both off) */
     path = cc_str(t, REC_PATH);
     now = time_now_ms();
-    if (!*path || pc_is_path(path)) { /* a podcast (or a stream): not scrobbled, and the track before it is over */
+    if (!*path || pc_is_path(path) || ne_rec_ours(t) ||
+        ne_cache_path_ours(path)) { /* a podcast (or a stream): not scrobbled, and the track before it is over */
         sc_leave(now);
         return;
     }

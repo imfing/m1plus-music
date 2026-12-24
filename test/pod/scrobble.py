@@ -226,8 +226,8 @@ def hook_tests(ctx):
     tags = dict(title='Roygbiv (Remastered 2013)', artist='Boards of Canada', album='Music Has the Right to Children')
     a = machine(podcasts.ID3).count(); a.parse(mp, **tags)
     b = machine(lambda: podcasts.ID3(stock=True)).count(); b.parse(mp, **tags)
-    expect(a.icount - b.icount < 4000 and LOG not in a.fs and a.names() == b.names(),
-           f'a music start at boot costs {a.icount - b.icount} instructions more than stock (the path copy, the key, three tags), makes the stock calls and no other, and writes nothing')
+    expect(a.icount - b.icount < 4250 and LOG not in a.fs and a.names() == b.names(),
+           f'a music start at boot costs {a.icount - b.icount} instructions more than stock (the path copy, the key, three tags and the cache-path guard), makes the stock calls and no other, and writes nothing')
 
 
 def setting_tests(ctx):
@@ -433,7 +433,7 @@ def auto_idle_tests(ctx):
     tags = dict(title='Roygbiv (Remastered 2013)', artist='Boards of Canada', album='Music Has the Right to Children')
     a = auto_machine(cls=podcasts.ID3, old=range(5)).count(); a.parse(mp, **tags)
     b = machine(lambda: podcasts.ID3(stock=True)).count(); b.parse(mp, **tags)
-    expect(a.icount - b.icount < 4000 and a.names() == b.names() and not [c for c in a.calls if c[0] == 'open' and c[1] in (AUTO_FILE, SU.INI, SU.INI_TMP, LOG)],
+    expect(a.icount - b.icount < 4250 and a.names() == b.names() and not [c for c in a.calls if c[0] == 'open' and c[1] in (AUTO_FILE, SU.INI, SU.INI_TMP, LOG)],
            f'a music start at boot with Auto Upload on, an account and a log: {a.icount - b.icount} instructions more than stock, the stock calls and no other; no file of ours is opened, no thread')
 
 

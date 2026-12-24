@@ -26,7 +26,7 @@
 - **Radio:** internet radio with a station browser.
 - **Scrobbling:** ListenBrainz and Last.fm, logged offline on the card.
 - **Subsonic:** browse, search, stream and download from Navidrome, Gonic or Airsonic.
-- **NetEase Cloud Music:** QR sign-in, recommendations, podcasts and My Music, streamed directly with selectable quality.
+- **NetEase Cloud Music:** QR sign-in, charts, recommendations, podcasts, My Music and selectable quality, with a 2 GB offline audio cache (While Playing / Before Play / Off) and a Cached Songs page.
 - **Equalizer:** 10-band editor, AutoEq downloads and a separate EQ per output.
 - **Wi-Fi:** WPA3 and Enhanced Open, plus a browser page to manage the card.
 - **Settings:** menu and pull-down tiles, a Volume page, playback, display, charge limit and a music-driven LED.

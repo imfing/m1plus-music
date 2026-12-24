@@ -16,7 +16,7 @@ Open **Extras → Settings**, then follow the path below. Paths start at Setting
 | Podcast discovery or scrobbling | **Library → Podcasts** or **Library → Scrobbling** |
 | Cassette, vinyl, lyrics or idle display | **Now Playing** |
 | Equalizer | **Playback → EQ**; see [Equalizer](equalizer-guide.md) |
-| NetEase Cloud Music audio quality | **Extras → NetEase Cloud Music → Audio Quality** |
+| NetEase Cloud Music audio quality or offline cache | **Extras → NetEase Cloud Music → Audio Quality**, or **Library → NetEase Cache** |
 | Playback, volume or output | **Playback → Playback Settings** |
 | Brightness, lock screen or LED | **Display** |
 | Button lock, track buttons, wake or shutdown | **Buttons & Power** |
@@ -94,6 +94,7 @@ Settings tile opens its hub and is dimmed on the hub and its Volume & Sound and 
 | Podcasts | Choose discovery, directory and region. Directory and region are unavailable when discovery is off. **Auto-Delete Played** (off by default) deletes a downloaded episode you have listened to the end once the next track starts; see [Manage episode downloads](features-guide.md#manage-episode-downloads). |
 | Listening Stats | Keep a record on the card of the songs you play, for listening stats; on by default. **View Stats** under it opens the stats, as the Listening Stats card on Home does. See [Listening stats](features-guide.md#listening-stats). |
 | Scrobbling | Configure listening history uploads; see [Scrobbling](features-guide.md#scrobbling). |
+| NetEase Cache | Choose **While Playing** (default: stream now and cache in the background), **Before Play** (download the song first, then play) or **Off** (no new caching; existing cache stays). Cached songs are listed under **Cached Songs** in the NetEase Cloud Music page and can play offline. Space is capped at 2 GB and the oldest/least-recently played songs are evicted; cached songs never enter your local library, history or statistics. |
 
 Podcast searches use the chosen directory, Apple Podcasts or Podcast Index; Discover charts
 always come from Apple.

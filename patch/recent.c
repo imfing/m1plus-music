@@ -48,6 +48,8 @@
 #include "scrobble.h"
 #include "rowmenu.h"
 #include "pins.h"
+#include "neplay.h"
+#include "neaudio.h"
 
 #if SH_TILES != GRID_COLS * SH_ROWS || SH_TILES != RC_MAX
 #error the shelf shows every album the file keeps: SH_TILES = GRID_COLS * SH_ROWS = RC_MAX
@@ -243,8 +245,9 @@ int recent_note(void *t) {
     scrobble_note(t); /* the seconds heard, a listen to the scrobble log (patch/scrobble.c) */
     if (!t) return 0;
     if (pc_spoken_path(cc_str(t, REC_PATH))) return 0; /* an episode or a book part is not an album of the shelf */
-    if (rc_is_stream(cc_str(t, REC_PATH)))
+    if (ne_rec_ours(t) || ne_cache_path_ours(cc_str(t, REC_PATH)))
         return 0; /* a server track's path is its stream address (a credential, dead on the shelf): never written to the card */
+    if (rc_is_stream(cc_str(t, REC_PATH))) return 0;
     album = cc_str(t, REC_ALBUM);
     if (!*album) return 0; /* an untagged album is not recorded */
     key = rc_id(album);

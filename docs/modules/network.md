@@ -2,8 +2,9 @@
 
 `patch/net.c` and `patch/net.h` run one HTTP request. They are the only code of the payload that
 makes, sets up, runs and frees a libcurl easy handle. Podcasts and the jobs of its worker
-(`patch/pcnet.c`), the radio (`patch/radio.c`), Subsonic (`patch/sbnet.c`) and NetEase Cloud
-Music (`patch/neapi.c`) fill a `net_req_t` and call `net_perform` on their own thread.
+(`patch/pcnet.c`), the radio (`patch/radio.c`), Subsonic (`patch/sbnet.c`), NetEase Cloud
+Music (`patch/neapi.c`) and the NetEase offline audio cache (`patch/neaudio.c`) fill a `net_req_t`
+and call `net_perform` on their own thread.
 
 The firmware imports libcurl's easy interface only (no multi handle), so a request blocks its
 thread and two requests at once mean two threads.
@@ -34,9 +35,9 @@ thread and two requests at once mean two threads.
 
 ## Shared rules for a file download
 
-The downloads (a podcast episode, an audiobook part, a Subsonic track, the update package) write
-to a `.part` file and rename it when done. They keep their own way of writing and their own
-checks of the finished file; these parts are one copy. What a
+The downloads (a podcast episode, an audiobook part, a Subsonic track, a NetEase offline audio
+file, the update package) write to a `.part` file and rename it when done. They keep their own way
+of writing and their own checks of the finished file; these parts are one copy. What a
 request's result means (`net_tls`, `net_http_passing`) is in `patch/net.c`; the rest, which never
 touches libcurl, is `patch/netfile.c` / `netfile.h`:
 
@@ -44,14 +45,14 @@ touches libcurl, is `patch/netfile.c` / `netfile.h`:
 |---|---|---|
 | A TLS failure (certificate refused, CA bundle unreadable) | `net_tls` | `pn_rc`, the episode download, `sbd_http_code` |
 | An HTTP status that may pass (5xx, 408, 429) | `net_http_passing` | episode download, archive fetch |
-| A Content-Type that is no media file (text, JSON, XML) | `net_text_type` | episode download, Subsonic |
+| A Content-Type that is no media file (text, JSON, XML) | `net_text_type` | episode download, Subsonic, NetEase audio cache |
 | A response's status, strong ETag, type and Content-Range | `net_head_t`, `net_head_line` | Subsonic (`sbn_header`), episode download (`pn_dhead`) |
 | A 206 that answers a Range from an offset to the file's end | `net_head_resumes` | Subsonic |
 | The If-Range header of a strong ETag | `net_if_range`, `net_strong_etag` | Subsonic, episode download |
-| The reserve: the card keeps `NET_RESERVE_KB` (32 MiB) free | `net_room` | Subsonic (before the file and every MiB), episode download (before the file and every chunk) |
-| A file with a size limit, the reserve asked every MiB, the reason a write stopped (`NET_W_*`) | `net_file_t`, `net_file_write` | Subsonic, the update package, pictures (`pn_fetch_file`) |
-| `fsync` and `close` | `net_file_close` | Subsonic, the update package |
-| `rename`, then `fsync` of the folder | `net_publish` | Subsonic, the update package, episode download |
+| The reserve: the card keeps `NET_RESERVE_KB` (32 MiB) free | `net_room` | Subsonic (before the file and every MiB), episode download (before the file and every chunk), NetEase audio cache (before the file and through `net_file_t.room` every MiB) |
+| A file with a size limit, the reserve asked every MiB, the reason a write stopped (`NET_W_*`) | `net_file_t`, `net_file_write` | Subsonic, the update package, pictures (`pn_fetch_file`), NetEase audio cache (2 GiB/512 MiB cap) |
+| `fsync` and `close` | `net_file_close` | Subsonic, the update package, NetEase audio cache |
+| `rename`, then `fsync` of the folder | `net_publish` | Subsonic, the update package, episode download; NetEase audio cache uses `net_sync_dir` after its rename |
 
 What each still does alone:
 
@@ -64,6 +65,9 @@ What each still does alone:
 - **Audiobooks** ([audiobooks](audiobooks.md)) download a book's parts on a thread of their own
   (`patch/bkdl.c`, one book at a time, not in the episode queue) through `pnw_download`: the
   episode download's policy (`pn_dl_core`: Range resume of the `.part`, chunks, reserve, retries).
+- **NetEase offline audio** ([netease](netease.md#offline-cache)) has one detached serial worker,
+  writes `<song>.part` through `net_file_t.cap`/`room`, rejects non-media types and bad bodies, and
+  never resumes; the UI renames, fsyncs the folder and updates the cache index.
 - **Software Update** never resumes; checks that the package is the version offered before the
   rename ([update](update.md)).
 
@@ -99,6 +103,7 @@ their own.
 | `radio.c` directory | 5 hops, 10 s connect, 30 s total; an HTTP error's status is the answer | mirrors, retries, the JSON |
 | `radio.c` logo | HTTP error fails, 3 hops, 5 s connect, 10 s total | the picture file |
 | `sbnet.c` `sbn_http` | HTTP error fails, 5 hops, 12 s connect, stall under 512 B/s for 45 s, `NET_NODOWNGRADE`, `NET_NOENCODING` | ETag, If-Range, Content-Range and identity checks of a resumed file, the JSON walker |
+| `neaudio.c` audio cache worker | HTTP error fails, `NET_HTTPS \| NET_NODOWNGRADE`, 3 hops, 10 s connect, no total limit, stall under 1 B/s for 60 s, CA bundle, no Cookie/Referer | the `.part` cap/reserve, body/type checks, queue/priority and index/eviction on the UI thread |
 
 The threads, the job slot, the download queues and each page's Cancel are the callers' too
 ([podcasts](podcasts.md) "Network and feeds", [subsonic](subsonic.md), [radio](radio.md)).

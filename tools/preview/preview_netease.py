@@ -3,9 +3,9 @@
 
   preview_netease.py WORKDIR OUTDIR
 
-WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Audio Quality), the logged-in root
-with a long Chinese nickname, My Music L1, the chart category page, a chart list (names, update frequencies and covers),
-a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Audio Quality picker in English and Chinese, and the
+WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills, Cached Songs and Audio Quality), the logged-in root
+with a long Chinese nickname and Cached Songs, My Music L1, the chart category page, a chart list (names, update frequencies and covers),
+a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Cached Songs list (local cache rows), the Audio Quality and NetEase Cache pickers in English and Chinese, and the
 Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
 import argparse, os, sys
@@ -94,15 +94,16 @@ def _root(s, logged):
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, s.clip('这是一个非常非常长的中文昵称用来测试截断', 18, 190), 18, GREY)
         s.text(im, O['SG_TITLE_X'] + O['SG_TITLE_W'], NAV + 52 + 10, tr(s, 'VIP member'), 18, GREY, 'r')
         rows = [('Recommendations', 'pod_ic_netease'), ('Charts', 'pod_ic_lsstats'), ('Podcasts', 'pod_ic_podcasts'),
-                ('My Music', 'pod_ic_fav'), ('Audio Quality', 'pod_ic_eq')]
+                ('My Music', 'pod_ic_fav'), ('Cached Songs', 'pod_ic_songs'), ('Audio Quality', 'pod_ic_eq')]
         for i, (title, art) in enumerate(rows):
-            _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art, value=tr(s, 'Lossless') if i == 4 else None)
+            _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art, value=tr(s, 'Lossless') if i == 5 else None)
     else:
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, tr(s, 'Sign in to NetEase Cloud Music'), 18, GREY)
         for x, y, w, h, key in ((16, NAV + 100, 288, 40, 'Scan with NetEase Cloud Music'), (16, NAV + 152, 288, 40, 'Import Cookie')):
             ImageDraw.Draw(im).rounded_rectangle((x, y, x + w - 1, y + h - 1), radius=h // 2, fill=(0x1C, 0x1C, 0x1E))
             s.text(im, x + w // 2, y + h / 2, tr(s, key), 16, INK, 'm')
-        _row(s, im, NAV + 220, ROW, tr(s, 'Audio Quality'), None, art='pod_ic_eq', value=tr(s, 'Lossless'))
+        _row(s, im, NAV + 220, ROW, tr(s, 'Cached Songs'), None, art='pod_ic_songs')
+        _row(s, im, NAV + 220 + ROW, ROW, tr(s, 'Audio Quality'), None, art='pod_ic_eq', value=tr(s, 'Lossless'))
     return im
 
 
@@ -149,6 +150,17 @@ def _tracks(s):
     return im
 
 
+def _cached(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, tr(s, 'Cached Songs'))
+    for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
+        PS.pill(s, im, x, NAV + O['SG_PILL_Y'], tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
+    rows = [('Blue in Green', 'Miles Davis', 0), ('Night Drive', 'Midnight Ensemble', 3), ('Trial Track', 'New Band', 4)]
+    for i, (title, sub, color) in enumerate(rows):
+        _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, dots=True)
+    return im
+
+
 def _login(s, state):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
     _navbar(s, im)
@@ -187,6 +199,8 @@ def main():
     szh = PI.Side(a.workdir, True, 'zh_CN')
     picker_en = PST.draw_page(s, 'm1plus_netquality', state={'shown': {'pod_check3'}})
     picker_zh = PST.draw_page(szh, 'm1plus_netquality', state={'shown': {'pod_check3'}})
+    cache_en = PST.draw_page(s, 'm1plus_necache', state={'shown': {'pod_check0'}})
+    cache_zh = PST.draw_page(szh, 'm1plus_necache', state={'shown': {'pod_check0'}})
     panels = [
         ('netease-root-unlogged', _root(s, False)),
         ('netease-root-logged', _root(s, True)),
@@ -194,8 +208,11 @@ def main():
         ('netease-chart-categories', _chart_categories(s)),
         ('netease-charts', _charts(s)),
         ('netease-tracks', _tracks(s)),
+        ('netease-cached', _cached(s)),
         ('netease-quality-en', picker_en),
         ('netease-quality-zh', picker_zh),
+        ('netease-cache-en', cache_en),
+        ('netease-cache-zh', cache_zh),
         ('netease-login-showqr', _login(s, 'showqr')),
         ('netease-login-scanned', _login(s, 'scanned')),
         ('netease-login-expired', _login(s, 'expired')),

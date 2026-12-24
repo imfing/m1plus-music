@@ -227,6 +227,8 @@ ACT_PDLABELS = 209    # switch row (Settings > Appearance): Control Labels, on b
 ACT_NEMUSIC = 230      # link row (main menu / Extras): opens the NetEase Cloud Music page (kind nemusic; patch/nepage.c)
 ACT_NEQUAL = 231       # value row (NetEase root page): audio quality level name; opens its picker page (patch/nequal.c ne_quality_get)
 ACT_NEQUALSET = 232    # picker row (Audio Quality): choose one of the six NetEase levels (arg 0..5; patch/nequal.c ne_quality_set)
+ACT_NECACHE = 233      # value row (Settings > Library): NetEase Cache mode (While Playing, Before Play, Off); opens its picker page (patch/neaudio.c ne_cache_mode)
+ACT_NECACHESET = 234   # picker row (NetEase Cache): choose Off (0), While Playing (1) or Before Play (2) (patch/neaudio.c ne_cache_set)
 _ACTS = [v for k, v in globals().items() if k.startswith('ACT_')]
 assert len(set(_ACTS)) == len(_ACTS), 'two ACT_* share an id (patch/m1plus.c mirrors them)'
 SWITCH_ACTIONS = (ACT_ASPLIT, ACT_GSPLIT) + ASSEP_ACTIONS + GSSEP_ACTIONS + (ACT_STANDBY, ACT_STARTUP, ACT_LANDSCAPE, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH, ACT_PCSEARCH, ACT_PCDEL, ACT_BATTPCT, ACT_PEQ_SWITCH, ACT_AZRAIL, ACT_AZHEAD, ACT_LOCKON, ACT_LOCKTIME, ACT_VOLKEYS, ACT_LEDFOLLOW, ACT_SCROBBLE, ACT_LBAUTO, ACT_GAPLESS, ACT_FOLDERSKIP, ACT_DIGITAL, ACT_FOLDERCOVER, ACT_BOOTMEM, ACT_MONO, ACT_BATTHIST, ACT_NPSHRINK, ACT_NPAWAKE)
@@ -248,6 +250,9 @@ VALUE_INIT.update({ACT_DTZONE: 'GMT+8 Shanghai', ACT_DTDATE: '', ACT_DTTIME: '',
 VALUE_ACTIONS += (ACT_NEQUAL,)
 CHECK_ACTIONS += (ACT_NEQUALSET,)
 VALUE_INIT[ACT_NEQUAL] = 'Lossless'
+VALUE_ACTIONS += (ACT_NECACHE,)
+CHECK_ACTIONS += (ACT_NECACHESET,)
+VALUE_INIT[ACT_NECACHE] = 'While Playing'
 # The stock pages ACT_STOCK opens: (the name navigator_to takes = ui/<name>.bin, the value the row shows at the right: the payload reads the stock state, patch/m1plus.c VK_*, or None).
 # Each is a plain navigator_to(name) with no context in stock (docs/modules/settings.md "Stock pages"): the Settings list's rows, the Wi-Fi hub's two; Back returns to our page.
 # (The EQ row is ACT_PEQ: our Equalizer page, docs/modules/peq.md; stock's playset/equalizer_page is retired: its one caller opens the 10-Band editor, tools/pod.py EQ_ROW.)
@@ -563,6 +568,7 @@ PAGE_ORDER = [   # every page, in the order of its number: this table alone deci
     'm1plus_nemusic',
     'm1plus_nelogin',
     'm1plus_netquality',
+    'm1plus_necache',
 ]
 _PAGE_NUMBER = {k: i for i, k in enumerate(PAGE_ORDER)}
 assert len(_PAGE_NUMBER) == len(PAGE_ORDER), 'PAGE_ORDER lists a page key twice: ' + ', '.join(sorted({k for k in PAGE_ORDER if PAGE_ORDER.count(k) > 1}))
@@ -666,6 +672,7 @@ LF_PAGE_INDEX = page_index('m1plus_lastfm')   # Settings > Library > Scrobbling 
 SCROBBLING_PAGE_INDEX = page_index('m1plus_scrobbling')   # Settings > Library > Scrobbling
 ASPLIT_PAGE_INDEX = page_index('m1plus_artistsplit')   # Settings > Library > Split Artists
 GSPLIT_PAGE_INDEX = page_index('m1plus_genresplit')   # Settings > Library > Split Genres (the last in PAGE_ORDER: no other page's number moved)
+NECACHE_PAGE_INDEX = page_index('m1plus_necache')   # Settings > Library > NetEase Cache mode picker
 PLAYSET_PAGE_INDEX = page_index('m1plus_playset')   # Settings > Playback Settings (the hub), then its Play Mode, Resume and Continue Playing pickers and the two sub-pages below
 PSVOLUME_PAGE_INDEX = page_index('m1plus_psvolume')   # Playback Settings > Volume & Sound (the last two in PAGE_ORDER: no other page's number moved), with the Gain, ReplayGain and Crossfeed pickers and the three loudness pages
 VOLUME_PAGE_INDEX = page_index('m1plus_volume')   # the status bar's Volume page (patch/volume.c, docs/modules/volume.md; last in PAGE_ORDER: no other page's number moved)
@@ -861,7 +868,7 @@ ABOUT_PAGE = Page('m1plus_about', 'm1plus_about_page', 'About', layout=[
 # Settings > Developer > Cache (patch/homecover.c, docs/modules/homecover.md "Cache page"): the Covers card holds the cache folder's counts (INFO_CC_*: homecover_stat reads each, an ellipsis until counted), the build's Status and Clear Cover Cache;
 # the Track Durations card holds Measured Tracks (INFO_DUR: dur_stat, patch/durations.c) and Clear Track Durations.
 INFO_CC_ALBUMS, INFO_CC_COVERS, INFO_CC_NOART, INFO_CC_MISSING, INFO_CC_OLD, INFO_CC_SIZE, INFO_CC_STATUS = range(8, 15)   # (acts.h also names INFO_CC = INFO_CC_ALBUMS: 8 + the index homecover_stat takes)
-INFO_DUR = INFO_CC_STATUS + 81  # patch/m1plus.c INFO_DUR = INFO_SFOLD + 1 (asserted below the Settings Files kinds)
+INFO_DUR = INFO_CC_STATUS + 82  # patch/m1plus.c INFO_DUR = INFO_SFOLD + 1 (asserted below the Settings Files kinds)
 INFO_APHOTOS, INFO_ANONE = INFO_DUR + 1, INFO_DUR + 2   # patch/m1plus.c: the Artist Photos card's counts (homecover_stat 7, 8)
 INFO_LBACCT = INFO_DUR + 3   # patch/m1plus.c: the ListenBrainz page's Account row (patch/scrobpage.c lb_account_text)
 INFO_LFACCT = INFO_DUR + 4   # ... and the Last.fm page's
@@ -895,7 +902,7 @@ COVLIST = Page('m1plus_covlist', 'm1plus_covlist_page', 'Missing Covers', kind='
 # Only the setting files (ACT_SFDEL) are tappable, while present: a tap deletes the file after a confirm. The guard files and the folder stay ACT_INFO (never deleted).
 SETTING_FILES = ('albums-view', 'albums-cols', 'albums-sort', 'artists-sort', 'genres-sort', 'composers-sort', 'songs-sort-rev', 'folders-sort', 'playlists-sort', 'playlists-meta', 'playlists-view', 'recently-added-view', 'coverflow-landscape', 'coverflow-volume-keys', 'cassette-theme', 'vinyl-record', 'vinyl-base', 'nowplaying-idle', 'nowplaying-lyrics-size', 'coverflow-start', 'coverflow-slider', 'nowplaying-position', 'nowplaying-shrink', 'nowplaying-awake', 'pod-appearance',
                  'appearance-accent', 'appearance-background', 'lockscreen-layout', 'appearance-index-rail', 'appearance-headers', 'home-recent-albums', 'home-daily-mix', 'home-sections', 'home-menu', 'pulldown-tiles', 'keyboard-pinyin', 'keyboard-french', 'keyboard-english', 'keyboard-last', 'podcast-online-search', 'podcast-region', 'podcast-delete-played',
-                 'battery-percentage', 'battery-charge-limit', 'battery-history', 'playback-shuffle', 'playback-eq', 'playback-next-album', 'scrobbling', 'scrobble-auto', 'search-history', 'radio-view', 'radio-recent', 'covers-rebuild', 'artists-rebuild', 'wifi-networks', 'podcast-directory', 'led-dynamic', 'playback-mono', 'playback-crossfeed', 'library-artist-split', 'buttons-swap', 'volume-tap', 'listening-history', 'library-genre-split', 'pulldown-labels', 'playback-crossfade', 'playback-crossfade-auto', 'double-tap-wake', 'buttons-seek', 'bluetooth-sync-volume', 'nowplaying-tip', 'home-listening-stats', 'netease-quality')
+                 'battery-percentage', 'battery-charge-limit', 'battery-history', 'playback-shuffle', 'playback-eq', 'playback-next-album', 'scrobbling', 'scrobble-auto', 'search-history', 'radio-view', 'radio-recent', 'covers-rebuild', 'artists-rebuild', 'wifi-networks', 'podcast-directory', 'led-dynamic', 'playback-mono', 'playback-crossfeed', 'library-artist-split', 'buttons-swap', 'volume-tap', 'listening-history', 'library-genre-split', 'pulldown-labels', 'playback-crossfade', 'playback-crossfade-auto', 'double-tap-wake', 'buttons-seek', 'bluetooth-sync-volume', 'nowplaying-tip', 'home-listening-stats', 'netease-quality', 'netease-cache')
 GUARD_FILES = ('m1plus-start', 'm1plus-run', 'm1plus-bad', 'm1plus-off')
 # The files older builds left behind (patch/setfiles.c sf_retired, the same order; each with its .tmp sibling). Unsupported Files counts and lists them and
 # Delete Unsupported Files removes them. A renamed setting's old name goes here, never a guard file or a setting above (tests: unsupported_tests).
@@ -905,7 +912,7 @@ RETIRED_FILES = ('/mnt/data/m1plus-albums', '/mnt/data/m1plus-playlists', '/mnt/
                  '/mnt/data/m1plus-battpct', '/mnt/data/m1plus-pod-theme', '/mnt/data/m1plus-mix', '/mnt/data/m1plus-mix.art', '/mnt/data/m1plus/recently-played')
 FOLDER_LABEL = 'm1plus/'
 INFO_SF = INFO_CC_STATUS + 1   # patch/m1plus.c INFO_SF = INFO_CC + 7; row k reads setfiles_stat(k): 4 guard files, the folder, the settings
-INFO_SFOLD = INFO_SF + 79    # patch/m1plus.c: the Unsupported Files count (setfiles_old_count), above the setting rows
+INFO_SFOLD = INFO_SF + 80    # patch/m1plus.c: the Unsupported Files count (setfiles_old_count), above the setting rows
 assert len(GUARD_FILES) + 1 + len(SETTING_FILES) <= INFO_SFOLD - INFO_SF, 'the Settings Files rows reach INFO_SFOLD: raise it here'
 assert INFO_DUR == INFO_SFOLD + 1, 'INFO_DUR must follow INFO_SFOLD'
 FILES_PAGE_INDEX = page_index('m1plus_files')
@@ -1074,6 +1081,8 @@ LIBRARY_PAGE = Page('m1plus_library', 'm1plus_library_page', 'Library', layout=[
     Note('Keeps the songs you play on the card, for listening stats', lines=2),
     Row('Podcasts', ACT_PAGE, PCSET_PAGE_INDEX),   # the last card (after a note): a plain page link (ACT_PAGE), no value
     Row('Scrobbling', ACT_SCROBPAGE, SCROBBLING_PAGE_INDEX),   # On or Off; opens the Scrobbling page
+    Row('NetEase Cache', ACT_NECACHE, NECACHE_PAGE_INDEX),   # While Playing / Before Play / Off; opens the mode picker
+    Note('Caches played songs on the card, up to 2 GB.', lines=2),
 ])
 # The album page (patch/albumpage.c, docs/modules/album-page.md): an album's tracks under the glass controls; opened by cc_open_album, never from a menu row.
 ALBUM_PAGE = Page('m1plus_album', 'm1plus_album_page', 'Album', kind='album')
@@ -1735,6 +1744,9 @@ NELOGIN_PAGE = Page('m1plus_nelogin', 'm1plus_nelogin_page', 'Sign In', kind='ne
 NETEASE_QUALITY_LEVELS = ('standard', 'higher', 'exhigh', 'lossless', 'hires', 'jymaster')
 NETEASE_QUALITY_LABELS = ('Standard', 'Higher', 'Very High', 'Lossless', 'Hi-Res', 'Master')
 NEQUAL_PAGE = Page('m1plus_netquality', 'm1plus_netquality_page', 'Audio Quality', layout=[Row(n, ACT_NEQUALSET, i) for i, n in enumerate(NETEASE_QUALITY_LABELS)])
+NETEASE_CACHE_MODE_LABELS = ('While Playing', 'Before Play', 'Off')
+NECACHE_PAGE = Page('m1plus_necache', 'm1plus_necache_page', 'NetEase Cache',
+                    layout=[Row('While Playing', ACT_NECACHESET, 1), Row('Before Play', ACT_NECACHESET, 2), Row('Off', ACT_NECACHESET, 0)])
 NEMUSIC_PAGE_INDEX = page_index('m1plus_nemusic')
 NELOGIN_PAGE_INDEX = page_index('m1plus_nelogin')
 NEQUAL_PAGE_INDEX = page_index('m1plus_netquality')

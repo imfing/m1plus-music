@@ -17,7 +17,7 @@ settings-file table and the stock pages we open; a page with its own doc is a po
 | | Bluetooth | our Bluetooth page | [bluetooth](bluetooth.md) |
 | | Network Services | AirPlay and DLNA switches, SyncLink, Wi-Fi Transfer; stock's page stays under All System Settings | [wifi-transfer](wifi-transfer.md) |
 | | Home Screen | Main Menu / Sections / Extras, Regenerate Daily Mix | [dailymix](dailymix.md), [menu](menu.md) |
-| | Library | [Update Library](libupdate.md), Rebuild rows, Split Artists, Split Genres, List Navigation, Folders, Cover Flow, Podcasts, Scrobbling | [albums](albums.md), [podcasts](podcasts.md), [scrobble](scrobble.md) |
+| | Library | [Update Library](libupdate.md), Rebuild rows, Split Artists, Split Genres, List Navigation, Folders, Cover Flow, Podcasts, Scrobbling, NetEase Cache | [albums](albums.md), [podcasts](podcasts.md), [scrobble](scrobble.md), [netease](netease.md#offline-cache) |
 | | Now Playing | Display Mode (Keep Screen On, Cassette Theme, Vinyl Record / Base), Idle Display, Lyrics Text Size, Cover Shrink, Center Info | [tape](tape.md), [bigcover](bigcover.md) |
 | **Playback** | EQ | our Equalizer page | [peq](peq.md) |
 | | Playback Settings | our hub `m1plus_playset` (modes) with sub-pages `m1plus_psvolume` (Volume & Sound) and `m1plus_psoutput` (Output) | [playset](playset.md), [crossfade](crossfade.md), [nextalbum](nextalbum.md) |
@@ -105,9 +105,9 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
     Last Position, First Album; `coverflow_start`), **Slider** (switch, on by default;
     `coverflow_bar`) and **Volume Buttons** (`coverflow_volkeys`;
     two-line note "In Cover Flow, the volume buttons move between albums.").
-  - Last card: **Podcasts** (link row, no value) and **Scrobbling** (value row On / Off, opens
-    [scrobble](scrobble.md#settings)).
-  - The album order is on the Albums/Cover Flow "..." cards ([albums](albums.md)).
+  - Last card: **Podcasts** (link row), **Scrobbling** (value On / Off, [scrobble](scrobble.md#settings))
+    and **NetEase Cache** (value While Playing / Before Play / Off, `m1plus_necache`; [netease](netease.md#offline-cache)).
+  - Album order is on Albums/Cover Flow "..." cards ([albums](albums.md)).
 - **Library > Podcasts** (`m1plus_podcastsettings`): Podcast Discover switch (on by default; off hides the
   Discover row and the search level) and Auto-Delete Played switch (off by default; note "Removes a
   downloaded episode after it has finished.") in the first card, Podcast Directory (Apple Podcasts or Podcast Index) and Podcast
@@ -165,7 +165,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 |---|---|---|
 | `albums-sort` | Albums order | one character: `0` Title, `1` Artist, `2` Recently Added, `3` Year, or `a` .. `d` for the same order reversed; missing/other Artist, not reversed ([albums](albums.md#album-order-and-initial-selection)) |
 | `albums-cols` | Albums grid size | `3` or `4` covers a row; missing/other 2 ([albums](albums.md)) |
-| `albums-view` | Albums view | `0` list; missing/other grid |
+| `albums-view` | Albums view | `0` list; else grid |
 | `appearance-accent` | Accent | one digit, the index 0 Neutral (default) .. 6 Champagne; missing/other Neutral ([accent](accent.md)) |
 | `appearance-background` | Background | `0` Black (default), `1` Tinted; missing/other Black ([accent](accent.md)) |
 | `appearance-headers` | Section Headers | `0` off; missing/other on (the default); the section letters and pinned header of the A-Z lists, the rows close up when off |
@@ -173,7 +173,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `artists-rebuild` | Rebuild Artist Photos request | exists while requested; written as `1\n`; removed by Home's pass ([homecover](homecover.md#rebuild-covers), [artists](artists.md)) |
 | `artists-sort`, `genres-sort`, `composers-sort` | Artists / Genres / Composers order | one character per page: `a` Name Z-A; missing/other Name A-Z ([artists](artists.md)) |
 | `battery-charge-limit` | Charge Limit | `0` 80 %, `1` 85 %, `2` 90 %, `3` 95 %; missing/other 100 %, no limit (the default) ([charging](charging.md)) |
-| `battery-history` | Battery History | `1` on; missing/other off (the default); the data file `battery-history.bin` (820 bytes) is deleted when it goes off ([batthist](batthist.md)) |
+| `battery-history` | Battery History | `1` on; missing/other off; data file `battery-history.bin` deleted when off ([batthist](batthist.md)) |
 | `battery-percentage` | Battery Percentage | `1` on; missing/other off (the default) ([battery](battery.md)) |
 | `bluetooth-sync-volume` | Bluetooth > Sync Volume | `0` off; missing/other on (the default) ([btsync](btsync.md)) |
 | `cassette-theme` | Cassette Theme | `0` Normal, `1` Chrome, `2` Metal, `3` Auto (by the track's quality); missing/other Auto (the default) ([tape](tape.md)) |
@@ -198,20 +198,21 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `keyboard-english` | English keyboard | `0` off; missing/other on ([keyboard](keyboard.md)) |
 | `keyboard-last` | The layer the language key last chose | `0` English, `1` Chinese, `2` French; missing/other: the first keyboard on ([keyboard](keyboard.md)) |
 | `library-genre-split` | Split Genres | The same format as `library-artist-split`; `1` is on with the semicolon alone ([artists](artists.md) "Split Genres") |
-| `library-artist-split` | Split Artists | `0` or missing: off (the default); `1`: on with the default separators (`;` `/` `&` `feat.`); `m<decimal>`: on with that `M1_SPLIT_*` mask (bit k = the k-th separator of the page; `m0`: on, splits nothing); `o<decimal>`: off, keeping that mask (the page writes `m<mask>` and `o<mask>`, so the separators survive an off / on); anything else off ([artists](artists.md) "Split index") |
-| `lockscreen-layout` | Lock Screen > Player Style | `1` Mini Player; missing/other Large Cover (the default); applies the next time the lock screen opens ([lockscreen](lockscreen.md)) |
+| `library-artist-split` | Split Artists | `0`/missing: off; `1`: on with default separators (`;` `/` `&` `feat.`); `m<decimal>`: on with `M1_SPLIT_*` mask (bit k = separator k; `m0`: splits nothing); `o<decimal>`: off keeping mask (written `m<mask>`/`o<mask>` across off/on); else off ([artists](artists.md) "Split index") |
+| `lockscreen-layout` | Lock Screen > Player Style | `1` Mini Player; missing/other Large Cover; applies when the lock screen next opens ([lockscreen](lockscreen.md)) |
 | `nowplaying-idle` | Idle Display | `1` Cassette, `2` Vinyl, `3` Lyrics; missing/other Album Cover (Off is stock's Cover mode byte) ([bigcover](bigcover.md) "Idle view") |
 | `nowplaying-position` | Center Info | `1` Track Position, `2` Audio Quality; missing/other Off (the default) ([nowplaying](nowplaying.md) "Center info") |
 | `nowplaying-shrink` | Cover Shrink | `0` off (the cover stays full size); missing/other on (the default) ([nowplaying](nowplaying.md) "Paused cover") |
 | `nowplaying-awake` | Keep Screen On | `1` on (keeps the screen on while playing in a display mode); missing/other off (the default) ([bigcover](bigcover.md#keep-screen-on)) |
 | `nowplaying-tip` | (none: Now Playing's close tip) | one digit: missing/`0` the tip is still to come, anything else shown ([nowplaying](nowplaying.md) "Close tip") |
 | `netease-quality` | NetEase Cloud Music > Audio Quality | `0` Standard, `1` Higher, `2` Very High, `3` Lossless (default), `4` Hi-Res, `5` Master; missing/other Lossless ([NetEase](netease.md#quality)) |
+| `netease-cache` | NetEase Cloud Music > NetEase Cache | `0` Off, `1` While Playing, `2` Before Play; missing/other While Playing ([NetEase](netease.md#offline-cache)) |
 | `nowplaying-lyrics-size` | Lyrics Text Size | `0` Small (22 px), `1` Medium (26), `2` Large (30); missing/other Large (the default) ([lyrics](lyrics.md) "Text size") |
-| `playback-eq` | Equalizer curve | the `M1PEQ03` record ([peq](peq.md)); missing/invalid: 10-Band EQ, Flat, Auto. The switch is stock's `[PLAYSET] EQFLAG`. Per output ([peq](peq.md#per-output-eq-patchpeqoutc)): `playback-eq-headphones`, `-lineout`, `-usb` (the same record) and `playback-eq-output` (the owner and each output's switch) |
+| `playback-eq` | Equalizer curve | `M1PEQ03` record ([peq](peq.md)); missing/invalid: 10-Band EQ, Flat, Auto; switch stock `[PLAYSET] EQFLAG`. Per output ([peq](peq.md#per-output-eq-patchpeqoutc)): `playback-eq-headphones`, `-lineout`, `-usb`, `playback-eq-output` |
 | `playback-mono` | Playback Settings > Mono Audio | `1` on; missing/other off ([stereo](stereo.md)) |
-| `playback-crossfeed` | Playback Settings > Crossfeed | `0` Off .. `3` High; missing/other off (the user's level; the player reads `playback-stereo`, the effective record, which is derived and not listed) |
+| `playback-crossfeed` | Playback Settings > Crossfeed | `0` Off .. `3` High; missing/other off (the player reads derived `playback-stereo`, not listed) |
 | `playback-crossfade` | Playback Settings > Crossfade | one character: `a`..`l` on with 1..12 s, `A`..`L` off with the duration kept; missing/other off, 5 s ([crossfade](crossfade.md)) |
-| `playback-crossfade-auto` | Crossfade > Keep Albums Gapless | `0` Always; missing/other `1` Keep Albums Gapless (default) ([crossfade](crossfade.md)) |
+| `playback-crossfade-auto` | Crossfade > Keep Albums Gapless | `0` Always; missing/other `1` Keep Albums Gapless ([crossfade](crossfade.md)) |
 | `playback-next-album` | Continue Playing | `1` Next Albums; missing/other Off (the default); `2` reserved for Auto Mix ([nextalbum](nextalbum.md)) |
 | `playback-shuffle` | Shuffle (the payload's flag; stock's mode is never 2) | `1` songs, `2` albums; missing/other off ([shuffle](shuffle.md)) |
 | `playlists-sort` | Playlists order | `0` Title, `1` Date Added, `2` Last Played, `3` Updated, or `a`..`d` reversed; missing/other Title A-Z ([playlists](playlists.md)) |
@@ -233,7 +234,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `songs-sort-rev` | Songs direction | `a` Title / File Name / Format run Z-A; missing/other A-Z; ignored for Recently Added, whose direction is the stock `sort_flag` 3 / 4 ([songs](songs.md)) |
 | `vinyl-base` | Vinyl Base | `1` Snow; missing/other Graphite ([vinyl](vinyl.md)) |
 | `vinyl-record` | Vinyl Record | `1` Cover; missing/other Black ([vinyl](vinyl.md)) |
-| `wifi-networks` | Saved Wi-Fi networks stock cannot read | `network={}` blocks (WPA3, Enhanced Open, Enterprise) the Wi-Fi page writes and `wifi_connect.sh` adds to the copy only the newer supplicant reads; holds passwords; deleting it (or Reset All Settings) forgets those networks only ([wifi](wifi.md)) |
+| `wifi-networks` | Saved Wi-Fi networks stock cannot read | `network={}` blocks (WPA3/Enhanced Open/Enterprise) for the newer supplicant; holds passwords; deleting it forgets those networks only ([wifi](wifi.md)) |
 
 A leftover `album-order` file (`0` Title, else Artist) is moved into `albums-sort` once, when that file is
 missing, and then deleted (`cc_sort_mode` runs `sort_migrate` in `patch/covercache.c`; [albums](albums.md)); Reset All Settings removes a leftover.
@@ -244,12 +245,12 @@ page opens and written the way stock's handlers write them.
 | Setting | Stock key | Values |
 |---|---|---|
 | Lock Screen > Enable | `[SYSSET] SCREENSAVER` (the byte `screensaver_mode`) | 1 on (stock's default), 0 never shows the lock screen; the same switch as stock's Lock Screen page ([lockscreen](lockscreen.md)) |
-| Lock Screen > Wallpaper | `[SYSSET] SCREENSAVERPATH` (the global `screensaver_picture`) | `screensaver_default` or the path of one of the up to five 320 x 480 pictures in `/mnt/mmc/lockscreenimage`; the same choice as stock's Lock Screen page ([lockscreen](lockscreen.md) "Wallpaper picker") |
+| Lock Screen > Wallpaper | `[SYSSET] SCREENSAVERPATH` (the global `screensaver_picture`) | `screensaver_default` or one of the up to five 320 x 480 pictures in `/mnt/mmc/lockscreenimage` ([lockscreen](lockscreen.md) "Wallpaper picker") |
 | Lock Screen > Show Time | `[SYSSET] SSAVERTIMESHOW` (the byte `screensaver_timeshow`) | 1 shows the clock and date (stock's default), 0 hides them ([lockscreen](lockscreen.md)) |
 | Display > brightness slider | `[SYSSET] LIGHTNESS` (the word `lightness`) | 0 .. 100, written by stock's own slider handlers ([display](display.md)) |
 | Display > Screen Timeout | `[SYSSET] LIGHTTIME` (the word `backlighttime_mode`) | 0 never, 1 15 s, 2 30 s, 3 1 min, 4 5 min ([display](display.md)) |
 | Display > LED Light | `[SYSSET] ATMOSPHERELEDMODE` (the byte `atmosphereled_mode`) | 0 off, 1 green, 2 blue ([display](display.md)) |
-| Display > LED Light > Dynamic, and its theme | `/mnt/data/m1plus/led-dynamic` | `0` or missing: off; `1` .. `6`: on (stock's lamp mode is then 0) with the theme Reference, Gentle Breathe, Heartbeat, Lighthouse, Candle or Wave ([display](display.md) "Sample Rate") |
+| Display > LED Light > Dynamic, and its theme | `/mnt/data/m1plus/led-dynamic` | `0`/missing off; `1`..`6` on (stock lamp mode 0) theme Reference, Gentle Breathe, Heartbeat, Lighthouse, Candle or Wave ([display](display.md) "Sample Rate") |
 | Display > LED Light > Follow Screen | `[SYSSET] LEDFOLLOWSCREEN` (the byte `ledfollowscreen_flag`) | 1 on, 0 off ([display](display.md)) |
 | Display > Screen Rotation | `[SYSSET] ROTATEMODE` (the word `rotate_mode`) | 0 = 0 degrees, 1 = 180 degrees ([display](display.md) "Screen Rotation") |
 | Buttons & Power > Car Mode | `[SYSSET] CARMODE` (the byte `car_mode`) | 1 on, 0 off ([keyspower](keyspower.md) "Car Mode") |
@@ -279,6 +280,7 @@ touches none of these.
 | `.m1plus/subsonic/`, `subsonic.conf` | Subsonic/Navidrome cache and server file | [subsonic](subsonic.md) |
 | `.m1plus/navidrome.index`, `navidrome-view`, `navidrome-art` | Navidrome index/view/art | [subsonic](subsonic.md) |
 | `.m1plus/ne-art/`, `.m1plus/ne-lyrics/` | NetEase cover and synced lyric caches | [netease](netease.md) |
+| `.m1plus/ne-audio/` | NetEase offline audio cache (`<song_id>.<ext>`, `index`) | [netease](netease.md#offline-cache) |
 | `.m1plus/netease-cookie`, `.m1plus/netease-cookie-import.txt` | NetEase session and cookie import file | [netease](netease.md#sign-in-and-account) |
 | `m1plus-off` | card kill switch (`KILL_SD`, patch/home.h) | [home guard](home-guard.md) |
 | `m1plus-noblur` | mini bar backdrop blur off | [minibar](minibar.md) |

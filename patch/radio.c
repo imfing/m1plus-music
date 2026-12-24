@@ -33,6 +33,7 @@
 #include "fnv.h"
 #include "songops.h"
 #include "lift.h"
+#include "neplay.h"
 
 #define RD_NAME_KEEP 120
 
@@ -1182,6 +1183,7 @@ void rd_stop(void) {
 int rd_start_player(void) {
     cr_ext_yield(); /* a card script holding the DAC lets go first (patch/cardrun.c) */
     peqout_sync(0); /* the track starts on whatever output is plugged in now: its EQ (patch/peqout.c) */
+    if (ne_cache_before_start()) return 0; /* Before Play: a missing cached file defers the start to the UI timer */
     if (rd_running()) rd_apply(RD_EV_LOCAL);
     if (rd.owns &&
         !home_off()) { /* a station's failure markers (stock's timer skips them while the play position is invalid) would read as this track's error */

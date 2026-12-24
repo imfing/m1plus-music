@@ -9,6 +9,7 @@
 #define NE_URL_AGE_MAX 600000u
 
 int ne_play_start(const ne_row_t *rows, int n, int start, int shuffle);
+int ne_play_start_cached(const ne_row_t *rows, int n, int start, int shuffle);
 unsigned ne_play_gen(void);
 int ne_rec_ours(void *rec);
 int ne_playing_ours(void);
@@ -23,5 +24,7 @@ int ne_rec_song_id(void *rec, char *out,
 int ne_rec_liked(void *rec);
 int ne_like_toggle(void *rec);
 int ne_start_playqueue(int idx);
+int ne_cache_before_start(
+    void); /* hook 16 helper: 1 when the current record is a Before Play cache path still missing (deferred) */
 void ne_play_step(unsigned now_ms);
 void ne_play_stop(void); /* explicit stop / logout: drop the session without writing the queue */

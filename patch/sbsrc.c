@@ -23,6 +23,8 @@
 #include "sbsrc.h"
 #include "shot.h"
 #include "fnv.h"
+#include "neplay.h"
+#include "neaudio.h"
 
 #define P(r, off) (*(char **)((char *)(r) + (off)))
 #define REC_ALBUMARTIST 0x24
@@ -589,7 +591,9 @@ int sbs_playing_server(void) {
  * only). A library play type (& 0xf000) never holds an address of stock's: Tidal, DLNA and the stock stream lists play under their own types (2, 3, 0xf0, 0xf1), which keep stock's behaviour. */
 int sbs_playing_stream(void) {
     void *rec = cc_playing();
-    return rec && sbn_http_url(P(rec, REC_PATH)) && (sba_rec_track(I(rec, REC_ID))[0] || (mclGetPlayType() & 0xf000));
+    if (!rec) return 0;
+    if (ne_rec_ours(rec) || ne_cache_path_ours(P(rec, REC_PATH))) return 1;
+    return sbn_http_url(P(rec, REC_PATH)) && (sba_rec_track(I(rec, REC_ID))[0] || (mclGetPlayType() & 0xf000));
 }
 
 int sbs_playing_ours(void) {
@@ -602,7 +606,9 @@ int sbs_playing_ours(void) {
  * the path alone, so it holds without the queue map; a downloaded file is a file and is written as any other. With the kill switch it is stock's call. */
 int sbs_play_record(void) {
     void *rec;
-    if (access(KILL_SD, F_OK) != 0 && (rec = cc_playing()) && sbn_http_url(P(rec, REC_PATH))) return 0;
+    if (access(KILL_SD, F_OK) != 0 && (rec = cc_playing()) &&
+        (sbn_http_url(P(rec, REC_PATH)) || ne_rec_ours(rec) || ne_cache_path_ours(P(rec, REC_PATH))))
+        return 0;
     return add_playrecord();
 }
 

@@ -2614,6 +2614,19 @@ TEXT.update([
     _t('Showing first 1000 charts', '仅显示前 1000 个榜单', '僅顯示前 1000 個榜單', '先頭 1000 件のチャートを表示中', '처음 1000개 차트만 표시', '1 000 premiers classements affichés',
        'Erste 1000 Charts werden angezeigt', 'Primeros 1000 rankings', 'Prime 1000 classifiche', 'แสดง 1000 ชาร์ตแรก', 'Wyświetlono pierwsze 1000 list',
        'Показаны первые 1000 чартов', 'Показано перші 1000 чартів'),
+    _t('Cached Songs', '缓存歌曲', '快取歌曲', 'キャッシュ曲', '캐시된 곡', 'Chansons en cache', 'Zwischengespeicherte Titel', 'Canciones en caché', 'Brani in cache',
+       'เพลงแคช', 'Utwory w pamięci', 'Сохранённые песни', 'Збережені пісні'),
+    _t('NetEase Cache', '网易云缓存', '網易雲快取', 'NetEase保存', 'NetEase 캐시', 'Cache NetEase', 'NetEase-Cache', 'Caché NetEase', 'Cache NetEase',
+       'แคช NetEase', 'Pamięć NetEase', 'Кэш NetEase', 'Кеш NetEase'),
+    _t('While Playing', '播放时缓存', '播放時快取', '再生中にキャッシュ', '재생 중 캐시', 'Pendant la lecture', 'Beim Abspielen', 'Durante la reproducción', 'Durante la riproduzione',
+       'ขณะเล่น', 'Podczas odtwarzania', 'Во время воспроизведения', 'Під час відтворення'),
+    _t('Before Play', '先下载再播放', '先下載再播放', '再生前にダウンロード', '재생 전 다운로드', 'Avant la lecture', 'Vor dem Abspielen', 'Antes de reproducir', 'Prima della riproduzione',
+       'ก่อนเล่น', 'Przed odtwarzaniem', 'Перед воспроизведением', 'Перед відтворенням'),
+    _t('Caches played songs on the card, up to 2 GB.', '将播放过的歌曲缓存到存储卡，最多 2 GB。', '將播放過的歌曲快取到記憶卡，最多 2 GB。', '再生した曲をカードに最大2 GBまでキャッシュします。',
+       '재생한 곡을 카드에 최대 2GB까지 캐시합니다.', 'Met en cache les chansons lues sur la carte, jusqu’à 2 Go.', 'Speichert abgespielte Titel auf der Karte, bis 2 GB.',
+       'Almacena en caché las canciones reproducidas en la tarjeta, hasta 2 GB.', 'Memorizza nella scheda i brani riprodotti, fino a 2 GB.',
+       'แคชเพลงที่เล่นไว้บนการ์ด สูงสุด 2 GB', 'Zapisuje w pamięci odtworzone utwory na karcie, do 2 GB.', 'Кэширует прослушанные песни на карту, до 2 ГБ.',
+       'Кешує прослухані пісні на карту, до 2 ГБ.'),
 ])
 
 KEYS = sorted(TEXT)

@@ -177,14 +177,26 @@ Choose **Audio Quality** on the main page: Standard, Higher, Very High, Lossless
 Hi-Res or Master. The service may return a lower quality for a track; the actual level is shown
 in the track details.
 
-NetEase music is streamed, not downloaded: it does not appear in your local library, Favorites,
-listening history or Queue History, and **Find Cover & Lyrics** is unavailable for it. Line-synced
-lyrics are fetched and cached under `.m1plus/ne-lyrics/` on the card, so repeated plays need no
-request; translation and word-by-word lyrics are not shown. Stream addresses and cookies are never
-shown or written into the play history. If a stream address expires, tapping the row in the queue
-asks the server for a fresh one. In long NetEase lists (playlists, albums, podcasts and their
-episodes), scrolling near the bottom loads more rows in place without refreshing the page; a
-failed page keeps the rows already shown and can be retried by tapping the error line at the bottom.
+NetEase songs can also be cached on the card under `.m1plus/ne-audio/` for offline listening.
+Choose **NetEase Cache** in **Settings → Library**: **While Playing** (default) streams
+immediately and caches the current song in the background, **Before Play** downloads the target
+(and prefetches the next queue song) before playback and shows "Downloading…" while it waits,
+and **Off** streams normally without new caching. **Cached Songs** on the NetEase Cloud Music
+page (available signed in or out) lists the cached songs and plays them offline even in Off mode;
+the cache is capped at 2 GB and automatically evicts the oldest or least-recently played songs
+(keeping the playing song and current queue while possible). Changing modes cancels an unfinished
+download but keeps existing cache files.
+
+NetEase music and its cached files do not appear in your local library, Favorites, Recently
+Played, listening history, Queue History or local scrobble log, and **Find Cover & Lyrics** is
+unavailable for it. Line-synced lyrics are fetched and cached under `.m1plus/ne-lyrics/` on the
+card, so repeated plays need no request; translation and word-by-word lyrics are not shown. Stream
+addresses and cookies are never shown or written into the play history. If a stream address
+expires, tapping the row in the queue asks the server for a fresh one; in Before Play a missing
+cached file waits for its download and shows **Try Again** if it fails or times out. In long
+NetEase lists (playlists, albums, podcasts and their episodes), scrolling near the bottom loads
+more rows in place without refreshing the page; a failed page keeps the rows already shown and
+can be retried by tapping the error line at the bottom.
 
 ## Connect to Wi-Fi or Bluetooth
 
