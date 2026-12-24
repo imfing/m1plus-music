@@ -110,7 +110,7 @@ static struct {
     ne_rows_t rows;
     np_frame_t stack[NP_FRAMES];
     int depth;
-    unsigned gen, req_gen, timer;
+    unsigned gen, req_gen, timer, auth_gen;
     int waiting_kind, loading, account_pending, account_loaded, logged, vip;
     const char *error_key;
     char uid[NE_ID], nick[96];
@@ -1398,25 +1398,31 @@ static int np_on_back(void *ctx, void *e) {
     return RET_OK;
 }
 
+static void np_session_reset(int clear) {
+    if (clear) ne_list_clear();
+    np.account_loaded = 0;
+    np.nick[0] = np.uid[0] = 0;
+    np.vip = 0;
+    np.depth = 0;
+    memset(&np.stack[0], 0, sizeof np.stack[0]);
+    np.stack[0].kind = NP_ROOT;
+    np.stack[0].title_key = 1;
+    np.stack[0].area = np.stack[0].type = np.stack[0].initial = -1;
+    np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
+    np_load(0);
+}
+
 static int np_on_fg(void *ctx, void *e) {
     (void)ctx;
     (void)e;
     if (!np.win) return RET_OK;
     int logged = ne_api_logged_in() ? 1 : 0;
-    if (logged != np.logged) {
+    unsigned ag = ne_auth_gen();
+    if (logged != np.logged || ag != np.auth_gen) {
         int was = np.logged;
         np.logged = logged;
-        if (was && !logged) ne_list_clear();
-        np.account_loaded = 0;
-        np.nick[0] = np.uid[0] = 0;
-        np.vip = 0;
-        np.depth = 0;
-        memset(&np.stack[0], 0, sizeof np.stack[0]);
-        np.stack[0].kind = NP_ROOT;
-        np.stack[0].title_key = 1;
-        np.stack[0].area = np.stack[0].type = np.stack[0].initial = -1;
-        np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
-        np_load(0);
+        np.auth_gen = ag;
+        np_session_reset(was && !logged);
     } else if (np.depth == 0) {
         if (np.logged && !np.account_loaded)
             np.account_loaded = 0, np_load(0);
@@ -1732,20 +1738,12 @@ static int neg_tick(const void *timer) {
         ne_result_free(&r);
     }
     int logged = ne_api_logged_in() ? 1 : 0;
-    if (logged != np.logged) {
+    unsigned ag = ne_auth_gen();
+    if (logged != np.logged || ag != np.auth_gen) {
         int was = np.logged;
         np.logged = logged;
-        if (was && !logged) ne_list_clear();
-        np.account_loaded = 0;
-        np.nick[0] = np.uid[0] = 0;
-        np.vip = 0;
-        np.depth = 0;
-        memset(&np.stack[0], 0, sizeof np.stack[0]);
-        np.stack[0].kind = NP_ROOT;
-        np.stack[0].title_key = 1;
-        np.stack[0].area = np.stack[0].type = np.stack[0].initial = -1;
-        np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
-        np_load(0);
+        np.auth_gen = ag;
+        np_session_reset(was && !logged);
     }
     if (np.like_wait > 0) {
         np_sync_likes();
@@ -1778,6 +1776,7 @@ int nemusic_open(void) {
     }
     memset(&np, 0, sizeof np);
     np.logged = ne_api_logged_in() ? 1 : 0;
+    np.auth_gen = ne_auth_gen();
     if (np.logged) ne_list_owner_get(np.uid, sizeof np.uid);
     np.win = window_open("m1plus_nemusic");
     if (!np.win) {

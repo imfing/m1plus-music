@@ -244,6 +244,11 @@ static int nl_load_locked(const char *key, ne_list_cache_t *out) {
     if (!out) return 0;
     memset(out, 0, sizeof *out);
     if (!list_key_ok(key) || !m1_card_mounted()) return 0;
+    const char *key_uid = list_key_uid(key);
+    if (key_uid) {
+        char owner[NE_ID];
+        if (!nl_owner_get_locked(owner, sizeof owner) || !ls_same(owner, key_uid)) return 0;
+    }
     char path[NE_LIST_PATH];
     list_path(key, path, sizeof path);
     unsigned n = 0;

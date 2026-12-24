@@ -5954,6 +5954,26 @@ def list_cache_tests(ctx):
            'an old account key save is refused after clear')
     expect(_list_save(m, pub_key, st) == 0 and _list_file(pub_key) in m.fs, 'a public key still saves after clear')
 
+    # owner-aware loads: an account key from a different or missing owner is a miss even if clearing failed
+    m = Machine()
+    expect(_list_owner_set(m, '42') == 0, 'owner 42 is written before owner-aware load checks')
+    st = _list_write(m, [{'id': '1', 'title': 'Old'}], first_n=1)
+    old_key = 'kind=1;scope=1;id=;area=-1;type=-1;init=-1;uid=42'
+    pub_key = 'kind=16;scope=12;id=;area=-1;type=-1;init=-1'
+    expect(_list_save(m, old_key, st) == 0 and _list_save(m, pub_key, st) == 0, 'owner 42 saves account and public lists')
+    old_path = _list_file(old_key)
+    m.fs[NE_LIST_OWNER] = b'99\n'
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, old_key, out) == 0 and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE) and old_path in m.fs,
+           'an account key whose uid differs from the persisted owner is a zeroed miss and its file is left alone')
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, pub_key, out) == 1 and _list_read(m, out)['rows_n'] == 1, 'a public key still loads regardless of owner')
+    m.call(PSYMS['ne_list_free'], a0=out, count=2_000_000)
+    m.fs.pop(NE_LIST_OWNER, None)
+    out = _list_out(m, 0xaa)
+    expect(_list_load(m, old_key, out) == 0 and bytes(m.u.mem_read(out, LIST_SIZE)) == bytes(LIST_SIZE),
+           'an account key without a persisted owner is a miss')
+
     list_cache_ui_tests(ctx)
 
 
@@ -6542,6 +6562,70 @@ def list_cache_ui_tests(ctx):
     page_tick(m4)
     expect(m4.fs.get(NE_LIST_OWNER) == b'43\n' and not _list_files(m4),
            'an existing-session account response for a new uid clears the old list files and updates the owner')
+
+    # ---- importing another account while logged in resets the open browse page and its uid
+    acct = {'uid': '42', 'nick': 'Nick'}
+
+    def switch_route(req):
+        if req['url'].endswith('/api/nuser/account/get'):
+            return _profile(uid=acct['uid'], nick=acct['nick'])
+        return _page_route()(req)
+
+    mi = _open_logged(switch_route)
+    enter(mi, 'Recommendations', 'Recommended Playlists')
+    expect(step_job(mi) == 1, 'the pre-import account list loads')
+    page_tick(mi)
+    pre_import = _list_files(mi)
+    expect(len(pre_import) == 1 and 'uid=42' in _list_cache_info(mi, pre_import[0])['key'],
+           'the pre-import list is cached for uid 42')
+    mi.fs[NE_IMPORT] = b'Cookie: MUSIC_U=imported; __csrf=ic\r\n'
+    acct['uid'], acct['nick'] = '43', 'NewNick'
+    _list_sync_dir(mi)
+    expect(s32(mi.call(PSYMS['ne_api_import'], a0=11, count=2_000_000)) == NE_OK and step_job(mi) == 1,
+           'importing another account while logged in runs')
+    expect(mi.fs.get(NE_LIST_OWNER) == b'43\n' and not _list_files(mi),
+           'importing another account updates the owner and clears the old list files')
+    page_tick(mi)
+    t = paint_text(mi)
+    expect('Recommendations' in t and 'Daily 推荐' not in t and 'NewNick' not in t,
+           f'an auth generation change returns the open browse page to root and reloads the account ({t[:8]})')
+    expect(step_job(mi) == 1, 'the post-import account request runs')
+    page_tick(mi)
+    expect('NewNick' in paint_text(mi), 'the browse page shows the imported account after its account response')
+    enter(mi, 'Recommendations', 'Recommended Playlists')
+    expect(mi.props.get((mi.widgets['label_status'], 'visible')) == 1
+           and mi.wtext.get(mi.widgets['label_status']) == 'Loading…' and not _list_files(mi),
+           'the imported account misses the old account cache')
+    expect(step_job(mi) == 1, 'the post-import account list request runs')
+    page_tick(mi)
+    new_files = _list_files(mi)
+    expect('Daily 推荐' in paint_text(mi) and len(new_files) == 1 and 'uid=43' in _list_cache_info(mi, new_files[0])['key'],
+           'the imported account saves its list under the new uid key')
+
+    acct_fg = {'uid': '44', 'nick': 'FgNick'}
+
+    def switch_route_fg(req):
+        if req['url'].endswith('/api/nuser/account/get'):
+            return _profile(uid=acct_fg['uid'], nick=acct_fg['nick'])
+        return _page_route()(req)
+
+    mfg = _open_logged(switch_route_fg)
+    enter(mfg, 'Recommendations', 'Recommended Playlists')
+    expect(step_job(mfg) == 1, 'the foreground pre-import list loads')
+    page_tick(mfg)
+    mfg.fs[NE_IMPORT] = b'Cookie: MUSIC_U=imported; __csrf=ic\r\n'
+    acct_fg['uid'], acct_fg['nick'] = '45', 'FgNew'
+    _list_sync_dir(mfg)
+    expect(s32(mfg.call(PSYMS['ne_api_import'], a0=12, count=2_000_000)) == NE_OK and step_job(mfg) == 1,
+           'foreground import of another account runs')
+    fn, fctx = mfg.bound[(mfg.window, O['EVT_WINDOW_TO_FG'])]
+    mfg.call(fn, a0=fctx, a1=0, count=120_000_000)
+    t = paint_text(mfg)
+    expect('Recommendations' in t and 'Daily 推荐' not in t and 'FgNew' not in t and mfg.fs.get(NE_LIST_OWNER) == b'45\n',
+           'a foreground auth generation change resets the browse page to the new account')
+    expect(step_job(mfg) == 1, 'the foreground post-import account request runs')
+    page_tick(mfg)
+    expect('FgNew' in paint_text(mfg), 'the foreground browse page shows the imported account')
 
     mfall = _open_logged(uid_route('42'))
     enter(mfall, 'Recommendations', 'Recommended Playlists')
