@@ -1352,7 +1352,7 @@ class PageMachine(PlayMachine):
 
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
-              'label_row_title', 'label_row_sub', 'label_badge', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
+              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
@@ -2062,9 +2062,13 @@ def ui_tests(ctx):
     f = tree.find
     expect(tree.name == 'm1plus_nemusic_page' and all(f(n) is not None for n in (
         'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
-        'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
+        'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
         'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup and sheet')
     expect(f('label_title').w == 156 and f('nemusic_title').w == 296, 'the small and large titles have the 156 / 296 px width m1_fit cuts their text to')
+    expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '12'
+           and f('label_chip_on').get('style:normal:text_align_h') == 'center' and f('label_chip_on').get('visible') == 'false'
+           and f('label_chip_on').get('sensitive') == 'false',
+           'the hidden 12 px white selected-chip style label is in the asset')
     expect(f('ne_play').get('visible') == 'false' and f('ne_shuffle').get('visible') == 'false' and f('label_status').get('visible') == 'false'
            and f('ne_spin').get('visible') == 'false' and f('ne_scan').get('visible') == 'false' and f('ne_import').get('visible') == 'false',
            'the conditional controls start hidden and insensitive')
@@ -3909,10 +3913,12 @@ def artist_ui_tests(ctx):
            and not selected_pill(m, 'Chinese', 0) and not selected_pill(m, 'Male', 1),
            'the selected All area and type chips paint their highlight pills')
     m.styled = []
-    page_paint(m)
-    badge_style = (m.widgets['label_badge'], 'normal:text_color')
-    expect((badge_style + (0xffffffff,)) in m.styled and (badge_style + (0xffaaaaaa,)) in m.styled,
-           'selected filter chips paint white badge text and unselected chips grey')
+    ptexts, pstyles, _, _ = page_paint(m)
+    chip_styles = [(t, s) for (t, _), s in zip(ptexts, pstyles) if t in area + types]
+    expect([t for t, s in chip_styles if s == 'label_chip_on'] == ['All', 'All']
+           and all(s == 'label_badge' for t, s in chip_styles if s != 'label_chip_on')
+           and not m.styled and not any(c[0] in ('widget_set_style', 'value_set_uint32') for c in m.calls),
+           f'selected filter chips paint the hidden white label_chip_on style, unselected chips label_badge, with no style mutation or invalidation during paint ({chip_styles}, {m.calls})')
     step_ok = m.call(PSYMS['ne_api_step'], count=200_000_000)
     expect(step_ok == 1 and len(state.get('artist_calls', [])) == 1,
            'the first artist list request is queued for the worker')

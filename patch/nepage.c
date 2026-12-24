@@ -91,7 +91,8 @@ static const int np_art_type_w[NP_ART_TYPE_N] = {75, 75, 75, 75};
 static unsigned np_seq __attribute__((section(".scratch")));
 
 static struct {
-    void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_value;
+    void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_chip_on,
+        *st_value;
     void *btn_play, *btn_shuffle, *btn_more, *btn_scan, *btn_import;
     rowmenu_t rm, popup;
     grid_t g;
@@ -109,7 +110,7 @@ static struct {
     int like_wait, like_idx[8], nlike_idx;
     int cover_wait;
     int page_offset, page_more, page_loading_more, page_error;
-    int badge_white, filter_down;
+    int filter_down;
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
@@ -827,34 +828,23 @@ static int np_filter_value(int code, int *field, int *value) {
     return 1;
 }
 
-static void np_badge_style(void *canvas, int white) {
-    if (!np.st_badge) return;
-    if (np.badge_white != white) {
-        unsigned v[4];
-        memset(v, 0, sizeof v);
-        value_set_uint32(v, white ? 0xffffffffu : 0xffaaaaaau);
-        widget_set_style(np.st_badge, "normal:text_color", v);
-        np.badge_white = white;
-    }
-    widget_prepare_text_style(np.st_badge, canvas);
-}
-
 static void np_paint_filter_row(void *canvas, int row, int selected, int off) {
     int n = row ? NP_ART_TYPE_N : NP_ART_AREA_N;
     const char *const *keys = row ? np_art_type_keys : np_art_area_keys;
     const int *vals = row ? np_art_types : np_art_areas;
+    void *on_style = np.st_chip_on ? np.st_chip_on : np.st_badge;
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
         if (vals[i] == selected) np_fill(canvas, x + 1, y - off + 1, w - 2, h - 2, NP_CHIP_ON);
     }
-    np_badge_style(canvas, 1);
+    if (on_style) widget_prepare_text_style(on_style, canvas);
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
-        if (vals[i] == selected) np_wide_text(canvas, np.st_badge, TR(keys[i]), x, y - off, w, h);
+        if (vals[i] == selected) np_wide_text(canvas, on_style, TR(keys[i]), x, y - off, w, h);
     }
-    np_badge_style(canvas, 0);
+    if (np.st_badge) widget_prepare_text_style(np.st_badge, canvas);
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
@@ -1504,6 +1494,7 @@ int nemusic_open(void) {
     np.st_title = widget_lookup(np.win, "label_row_title", 1);
     np.st_sub = widget_lookup(np.win, "label_row_sub", 1);
     np.st_badge = widget_lookup(np.win, "label_badge", 1);
+    np.st_chip_on = widget_lookup(np.win, "label_chip_on", 1);
     np.st_value = widget_lookup(np.win, "label_quality_value", 1);
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
     np.btn_shuffle = m1_bind(np.win, "ne_shuffle", np_on_shuffle, (void *)0);

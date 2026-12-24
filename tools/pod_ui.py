@@ -3839,7 +3839,7 @@ def build_nemusic_page(page):
     root.children.append(status)
     root.children.append(hidden(wf_image('ne_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))
     root.children += style_labels((('label_row_title', LIST_TITLE_PX, INK_RGB), ('label_row_sub', LIST_SUB_PX, SUB_RGB),
-                                   ('label_badge', 12, SUB_RGB, 'center')))
+                                   ('label_badge', 12, SUB_RGB, 'center'), ('label_chip_on', 12, INK_RGB, 'center')))
     val = hidden(label('label_quality_value', 0, 0, 10, 10, '', 18, SUB_RGB, 'right'))
     styled(val, ('normal',), 'text_align_v', 'middle')
     root.children.append(val)
