@@ -14,7 +14,7 @@ int ne_cover_get(const char *url, int big, char *path, unsigned cap);
 void ne_cover_trim(void);
 /* Cached song covers: same return values as ne_cover_get, one 500 px file NE_CACHE_ART_DIR/<hash8>.jpg, no 32 MiB trim. */
 int ne_cached_cover_get(const char *url, char *path, unsigned cap);
-/* Unlink the cached cover file for url when the card is mounted. */
+/* Unlink the cached cover file for url when the card is mounted and cancel its queued/in-flight cached downloads. */
 void ne_cached_cover_remove(const char *url);
 /* Delete unreferenced .jpg files and leftover .jpg.tmp files in NE_CACHE_ART_DIR when the card is mounted. */
 void ne_cached_cover_prune(const char *const *urls, int n);

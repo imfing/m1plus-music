@@ -23,6 +23,9 @@ static struct {
 } cq[NE_COV_Q] __attribute__((section(".scratch")));
 static struct {
     int head, tail, count, running;
+    int work, work_cancel;
+    unsigned work_hash;
+    unsigned char work_cached;
     struct {
         unsigned hash, until;
         unsigned char big;
@@ -90,6 +93,19 @@ static void cov_mark_bad_locked(unsigned hash, int big, int cached, unsigned unt
     if (cs.bcount < NE_COV_BAD) cs.bcount++;
 }
 
+static void cov_cancel_cached_locked(unsigned hash) {
+    int kept = 0;
+    for (int k = 0; k < cs.count; ++k) {
+        int idx = (cs.head + k) % NE_COV_Q;
+        if (cq[idx].cached && cq[idx].hash == hash) continue;
+        int dst = (cs.head + kept) % NE_COV_Q;
+        if (dst != idx) cq[dst] = cq[idx];
+        kept++;
+    }
+    cs.tail = (cs.head + kept) % NE_COV_Q;
+    cs.count = kept;
+}
+
 static void cov_path(unsigned hash, int big, int cached, char *out, unsigned cap) {
     if (cached)
         snprintf(out, cap, NE_CACHE_ART_DIR "/%08x.jpg", hash);
@@ -97,12 +113,12 @@ static void cov_path(unsigned hash, int big, int cached, char *out, unsigned cap
         snprintf(out, cap, NE_ART_DIR "/%08x-%d.jpg", hash, big ? 500 : 250);
 }
 
-static int cov_do(unsigned hash, int big, int cached, const char *url) {
-    char durl[NE_URL_MAX + 32], path[96], base[64];
+static char *cov_fetch(const char *url, int big, int cached, unsigned *out_n) {
+    char durl[NE_URL_MAX + 32];
     int big500 = big || cached;
     unsigned ul = 0;
     while (url[ul] && ul + 1 < NE_URL_MAX) ul++;
-    if (!ul || url[ul] || ul + 20 >= sizeof durl) return 0;
+    if (!ul || url[ul] || ul + 20 >= sizeof durl) return (char *)0;
     for (unsigned i = 0; i < ul; ++i) durl[i] = url[i];
     durl[ul] = 0;
     int q = 0;
@@ -111,7 +127,7 @@ static int cov_do(unsigned hash, int big, int cached, const char *url) {
     snprintf(durl + ul, sizeof durl - ul, "%sparam=%s", q ? "&" : "?", big500 ? "500y500" : "250y250");
     unsigned cap = big500 ? (2u << 20) : (512u << 10);
     char *buf = calloc(cap, 1);
-    if (!buf) return 0;
+    if (!buf) return (char *)0;
     cb_t b = {buf, 0, cap};
     char type[64], err[160];
     net_req_t r;
@@ -128,23 +144,27 @@ static int cov_do(unsigned hash, int big, int cached, const char *url) {
     r.connect_s = 10;
     r.total_s = 25;
     int rc = net_perform(&r);
-    int ok = 0;
     if (rc == 0 && r.http == 200 && b.n > 0 && !cov_html(type)) {
-        cov_path(hash, big500, cached, path, sizeof path);
-        const char *slash = path;
-        for (const char *p = path; *p; ++p)
-            if (*p == '/') slash = p;
-        unsigned dl = (unsigned)(slash - path);
-        if (dl >= sizeof base) dl = sizeof base - 1;
-        memcpy(base, path, dl);
-        base[dl] = 0;
-        if (m1_card_write(base, path, buf, b.n, (const void *)0, 0) == 0) {
-            if (!cached) ne_cover_trim();
-            ok = 1;
-        }
+        if (out_n) *out_n = b.n;
+        return buf;
     }
     free(buf);
-    return ok;
+    return (char *)0;
+}
+
+static int cov_store(unsigned hash, int big, int cached, const char *data, unsigned len) {
+    char path[96], base[64];
+    cov_path(hash, big || cached, cached, path, sizeof path);
+    const char *slash = path;
+    for (const char *p = path; *p; ++p)
+        if (*p == '/') slash = p;
+    unsigned dl = (unsigned)(slash - path);
+    if (dl >= sizeof base) dl = sizeof base - 1;
+    memcpy(base, path, dl);
+    base[dl] = 0;
+    if (m1_card_write(base, path, data, len, (const void *)0, 0) != 0) return 0;
+    if (!cached) ne_cover_trim();
+    return 1;
 }
 
 static void *cov_worker(void *unused) {
@@ -153,6 +173,8 @@ static void *cov_worker(void *unused) {
         pthread_mutex_lock(ne_cov_mu);
         if (!cs.count) {
             cs.running = 0;
+            cs.work = 0;
+            cs.work_cancel = 0;
             pthread_mutex_unlock(ne_cov_mu);
             return (void *)0;
         }
@@ -163,12 +185,37 @@ static void *cov_worker(void *unused) {
         memcpy(url, cq[cs.head].url, sizeof url);
         cs.head = (cs.head + 1) % NE_COV_Q;
         cs.count--;
+        cs.work = 1;
+        cs.work_hash = hash;
+        cs.work_cached = (unsigned char)(cached ? 1 : 0);
+        cs.work_cancel = 0;
         pthread_mutex_unlock(ne_cov_mu);
-        if (!cov_do(hash, big, cached, url)) {
+        unsigned n = 0;
+        char *buf = cov_fetch(url, big, cached, &n);
+        if (cached) {
             pthread_mutex_lock(ne_cov_mu);
-            cov_mark_bad_locked(hash, big, cached, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
+            int canceled = cs.work && cs.work_cached && cs.work_hash == hash && cs.work_cancel;
+            int ok = 0;
+            if (!canceled) {
+                if (buf) ok = cov_store(hash, big, cached, buf, n);
+                if (!ok) cov_mark_bad_locked(hash, big, cached, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
+            }
+            cs.work = 0;
+            cs.work_hash = 0;
+            cs.work_cached = 0;
+            cs.work_cancel = 0;
+            pthread_mutex_unlock(ne_cov_mu);
+        } else {
+            int ok = buf ? cov_store(hash, big, cached, buf, n) : 0;
+            pthread_mutex_lock(ne_cov_mu);
+            if (!ok) cov_mark_bad_locked(hash, big, cached, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
+            cs.work = 0;
+            cs.work_hash = 0;
+            cs.work_cached = 0;
+            cs.work_cancel = 0;
             pthread_mutex_unlock(ne_cov_mu);
         }
+        if (buf) free(buf);
     }
 }
 
@@ -228,10 +275,17 @@ int ne_cover_get(const char *url, int big, char *path, unsigned cap) { return co
 int ne_cached_cover_get(const char *url, char *path, unsigned cap) { return cov_get(url, 1, 1, path, cap); }
 
 void ne_cached_cover_remove(const char *url) {
-    if (!url || !url[0] || !cov_https(url) || !m1_card_mounted()) return;
-    char path[96];
-    cov_path(ne_cover_hash(url), 1, 1, path, sizeof path);
-    unlink(path);
+    if (!url || !url[0] || !cov_https(url)) return;
+    unsigned hash = ne_cover_hash(url);
+    pthread_mutex_lock(ne_cov_mu);
+    cov_cancel_cached_locked(hash);
+    if (cs.work && cs.work_cached && cs.work_hash == hash) cs.work_cancel = 1;
+    if (m1_card_mounted()) {
+        char path[96];
+        cov_path(hash, 1, 1, path, sizeof path);
+        unlink(path);
+    }
+    pthread_mutex_unlock(ne_cov_mu);
 }
 
 static int cov_hex8(const char *s, unsigned *out) {

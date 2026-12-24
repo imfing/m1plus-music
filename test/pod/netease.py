@@ -1622,6 +1622,65 @@ def cover_tests(ctx):
     pr.call(PSYMS['ne_cached_cover_remove'], a0=pr.cstr(ku1), count=2_000_000)
     expect(not [c for c in pr.calls if c[0] in ('opendir', 'unlink')], 'prune and remove do nothing without the card')
 
+    # removal cancels queued/in-flight cached-target jobs only
+    jpeg = {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'c' * 100, 'ctype': 'image/jpeg'}
+    m = api_m([jpeg])
+    uq = 'https://p1.music.126.net/queued-cancel.jpg'
+    pthq = m.alloc(128)
+    hq = m.call(PSYMS['ne_cover_hash'], a0=m.cstr(uq), count=2_000_000)
+    cqpath = f'/mnt/mmc/.m1plus/ne-cache-art/{hq:08x}.jpg'
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(uq), a1=pthq, a2=128, count=2_000_000)) == 0
+           and m.thread is not None, 'a missing cached cover is queued before removal')
+    m.call(PSYMS['ne_cached_cover_remove'], a0=m.cstr(uq), count=2_000_000)
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(not m.site.reqs and cqpath not in m.fs,
+           'removing a cached URL cancels its queued cached cover before the worker requests or writes')
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(uq), a1=pthq, a2=128, count=2_000_000)) == 0
+           and m.thread is not None, 'after cancellation a new cached cover request queues again')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(len(m.site.reqs) == 1 and cqpath in m.fs, 'the fresh cached cover after removal can download')
+
+    m = api_m([jpeg])
+    gen_u, other_u = 'https://p1.music.126.net/cancel-mixed.jpg', 'https://p1.music.126.net/cancel-other.jpg'
+    gp, cpp, op = m.alloc(128), m.alloc(128), m.alloc(128)
+    hg = m.call(PSYMS['ne_cover_hash'], a0=m.cstr(gen_u), count=2_000_000)
+    cpath = f'/mnt/mmc/.m1plus/ne-cache-art/{hg:08x}.jpg'
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(gen_u), a1=0, a2=gp, a3=128, count=2_000_000)) == 0
+           and _s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(other_u), a1=op, a2=128, count=2_000_000)) == 0
+           and _s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(gen_u), a1=cpp, a2=128, count=2_000_000)) == 0,
+           'general, other cached and target cached covers queue together')
+    m.call(PSYMS['ne_cached_cover_remove'], a0=m.cstr(gen_u), count=2_000_000)
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 31)
+    urls = sorted(q['url'] for q in m.site.reqs)
+    expect(urls == sorted([gen_u + '?param=250y250', other_u + '?param=500y500'])
+           and m.read_cstr(gp) in m.fs and m.read_cstr(op) in m.fs and cpath not in m.fs,
+           f'cached removal leaves the same URL general cover and other cached covers intact ({urls})')
+
+    m = api_m([jpeg])
+    ui = 'https://p1.music.126.net/inflight-cancel.jpg'
+    pi = m.alloc(128)
+    hi = m.call(PSYMS['ne_cover_hash'], a0=m.cstr(ui), count=2_000_000)
+    ipath = f'/mnt/mmc/.m1plus/ne-cache-art/{hi:08x}.jpg'
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(ui), a1=pi, a2=128, count=2_000_000)) == 0
+           and m.thread is not None, 'an in-flight cached cover starts its worker')
+    url_arg = m.cstr(ui)
+    orig_site = m.site
+    fired = {'n': 0}
+
+    def inflight_site(url, o):
+        if url == ui + '?param=500y500' and not fired['n']:
+            fired['n'] += 1
+            m.nested(PSYMS['ne_cached_cover_remove'], url_arg)
+        return orig_site(url, o)
+
+    m.curl_site = inflight_site
+    worker = m.thread
+    m.call(worker[0], a0=worker[1], count=1 << 30)
+    expect(fired['n'] == 1 and len(m.site.reqs) == 1 and ipath not in m.fs,
+           'removing during an in-flight cached cover download prevents the worker committing it')
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(ui), a1=pi, a2=128, count=2_000_000)) == 0
+           and m.thread is not None, 'a canceled in-flight cached cover does not enter failure backoff')
+
     # general cover trim leaves ne-cache-art intact
     tr = api_m([])
     td, tcd = '/mnt/mmc/.m1plus/ne-art', '/mnt/mmc/.m1plus/ne-cache-art'
@@ -5273,6 +5332,27 @@ def cache_tests(ctx):
            and hdr(m.site.reqs[1], 'Cookie') is None and hdr(m.site.reqs[1], 'Referer') is None
            and not any(k.startswith(NE_ART_DIR + '/') for k in m.fs),
            'the save cover request is a 500 px download saved into ne-cache-art')
+
+    # Fix: dropping the last cache entry cancels its queued cached cover download
+    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'd' * 40, 'ctype': 'audio/flac'},
+                     {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'q' * 40, 'ctype': 'image/jpeg'}])
+    drop_art = 'https://img/drop-queued-cover'
+    meta = _cache_ent(m, '6320', 'Drop Queued', 'Artist', 'Album', drop_art, 'lossless', 'flac', 44, 1000)
+    expect(_cache_request(m, meta, 'https://cdn.test/6320.flac', 'flac', 44, 1) == 1 and m.thread is not None,
+           'drop queued: audio download starts')
+    audio_worker = m.thread
+    _run_worker(m)
+    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
+    drop_cp = _cache_cover_path(m, drop_art)
+    expect(m.thread is not None and m.thread != audio_worker and drop_cp not in m.fs,
+           'drop queued: the saved audio entry queues its cached cover')
+    cover_worker = m.thread
+    expect(s32(m.call(PSYMS['ne_cache_remove'], a0=m.cstr('6320'), count=3_000_000)) == 1,
+           'drop queued: the cached entry is removed')
+    m.call(cover_worker[0], a0=cover_worker[1], count=1 << 31)
+    expect(len(m.site.reqs) == 1 and drop_cp not in m.fs
+           and not any(k.startswith(NE_CACHE_ART_DIR + '/') for k in m.fs),
+           'removing the last cache entry cancels its queued cached cover before the worker requests or writes')
 
     # Task 2: empty/non-HTTPS/invalid art or a failed cover fetch never blocks the audio entry
     bad_body = b'fLaC' + b'b' * 40
