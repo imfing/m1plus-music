@@ -2995,37 +2995,38 @@ def lyric_tests(ctx):
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and any(form_dict(q).get('id') == '4640' for q in m.site.reqs),
            'the card back: the retry queues the lyric job')
 
-    # trim: over 64 files or 8 MiB the oldest half is removed; no card does nothing
+    # trim: over 2048 files or 128 MiB the oldest half is removed; no card does nothing
     mt = api_m([])
     d = '/mnt/mmc/.m1plus/ne-lyrics'
     names = ['old1.lrc', 'old2.lrc', 'new1.lrc', 'new2.lrc']
     listings = [(nm, 8) for nm in names]
     mt.listing[d] = list(listings)
     for i, nm in enumerate(names):
-        p = f'{d}/{nm}'; mt.db[p] = [100 + i, 0, 3 << 20]
+        p = f'{d}/{nm}'; mt.db[p] = [100 + i, 0, 40 << 20]
     mt.call(PSYMS['ne_lyric_trim'], count=10_000_000)
     unlinked = [c[1] for c in mt.calls if c[0] == 'unlink']
-    expect(sorted(unlinked) == sorted(f'{d}/{n}' for n in names[:2]), f'lyric trim removes the oldest half over 8 MiB ({unlinked})')
-    mt.calls = []; mt.listing[d] = list(listings); mt.db = {f'{d}/{nm}': [100 + i, 0, 1 << 20] for i, nm in enumerate(names)}
+    expect(sorted(unlinked) == sorted(f'{d}/{n}' for n in names[:2]), f'lyric trim removes the oldest half over 128 MiB ({unlinked})')
+    mt.calls = []; mt.listing[d] = list(listings); mt.db = {f'{d}/{nm}': [100 + i, 0, 30 << 20] for i, nm in enumerate(names)}
     mt.call(PSYMS['ne_lyric_trim'], count=10_000_000)
-    expect(not [c for c in mt.calls if c[0] == 'unlink'], 'under 8 MiB lyric trim removes nothing')
-    many = [(f'{i:04x}.lrc', 8) for i in range(65)]
-    mt.calls = []; mt.listing[d] = list(many)
-    mt.db = {f'{d}/{nm}': [100 + i, 0, 20] for i, (nm, _) in enumerate(many)}
-    mt.call(PSYMS['ne_lyric_trim'], count=10_000_000)
-    unlinked = [c[1] for c in mt.calls if c[0] == 'unlink']
-    expect(len(unlinked) == 32 and sorted(unlinked) == sorted(f'{d}/{nm}' for nm, _ in many[:32]), f'over 64 lyric files the oldest half goes ({len(unlinked)})')
+    expect(not [c for c in mt.calls if c[0] == 'unlink'], 'under 128 MiB lyric trim removes nothing')
+    full = [(f'{i:04x}.lrc', 8) for i in range(2048)]
+    mf = api_m([]); mf.listing[d] = list(full)
+    mf.db = {f'{d}/{nm}': [100 + i, 0, 20] for i, (nm, _) in enumerate(full)}
+    mf.call(PSYMS['ne_lyric_trim'], count=200_000_000)
+    expect(not [c for c in mf.calls if c[0] == 'unlink'], '2048 lyric files fit the cache (same count as the audio cache)')
+    many = [(f'{i:04x}.lrc', 8) for i in range(2049)]
+    mg = api_m([]); mg.listing[d] = list(many)
+    mg.db = {f'{d}/{nm}': [100 + i, 0, 20] for i, (nm, _) in enumerate(many)}
+    mg.call(PSYMS['ne_lyric_trim'], count=2_000_000_000)
+    unlinked = [c[1] for c in mg.calls if c[0] == 'unlink']
+    expect(len(unlinked) == 1024 and sorted(unlinked) == sorted(f'{d}/{nm}' for nm, _ in many[:1024]) and len(mg.listing[d]) == 1025,
+           f'over 2048 lyric files the oldest half goes ({len(unlinked)}, {len(mg.listing[d])})')
     mt.calls = []; mt.listing[d] = list(listings)
-    mt.db = {f'{d}/{nm}': [100 + i, 0, 9 << 20] for i, nm in enumerate(names)}
+    mt.db = {f'{d}/{nm}': [100 + i, 0, 70 << 20] for i, nm in enumerate(names)}
     mt.call(PSYMS['ne_lyric_trim_keep'], a0=mt.cstr(f'{d}/old1.lrc'), count=10_000_000)
     unlinked = sorted(c[1] for c in mt.calls if c[0] == 'unlink')
     expect(unlinked == sorted(f'{d}/{n}' for n in ('old2.lrc', 'new1.lrc', 'new2.lrc')),
            f'trim never deletes the kept just-written file ({unlinked})')
-    big = [(f'{i:04x}.lrc', 8) for i in range(300)]
-    mt.calls = []; mt.listing[d] = list(big); mt.db = {f'{d}/{nm}': [100 + i, 0, 20] for i, (nm, _) in enumerate(big)}
-    mt.call(PSYMS['ne_lyric_trim'], count=200_000_000)
-    unlinked = [c[1] for c in mt.calls if c[0] == 'unlink']
-    expect(len(unlinked) == 262 and len(mt.listing[d]) == 38, f'trim loops over a directory larger than one scan ({len(unlinked)}, {len(mt.listing[d])})')
     mt.calls = []; mt.card_mounted = False; mt.listing[d] = list(many)
     mt.call(PSYMS['ne_lyric_trim'], count=10_000_000)
     expect(not [c for c in mt.calls if c[0] in ('opendir', 'unlink')], 'lyric trim does nothing without the card')

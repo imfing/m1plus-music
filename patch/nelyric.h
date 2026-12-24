@@ -14,7 +14,7 @@ int ne_lyric_cache_exists(const char *song_id);
 int ne_lyric_access(void *rec, char *path, unsigned cap);
 /* UI timer step: follow the playing NetEase song, request its lyrics when missing, and reload stock's rows when they arrive. */
 void ne_lyric_step(unsigned now_ms);
-/* Remove the oldest half of the lyric cache when it has more than 64 files or holds over 8 MiB. */
+/* Remove the oldest half of the lyric cache when it has more than 2048 files or holds over 128 MiB. */
 void ne_lyric_trim(void);
 /* The same, never deleting keep_path (the file just written); NULL protects nothing. */
 void ne_lyric_trim_keep(const char *keep_path);

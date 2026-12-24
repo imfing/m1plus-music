@@ -15,9 +15,9 @@
 
 #define NE_LYRIC_RETRY_MS 5000u
 #define NE_LYRIC_RETRY_MAX 60000u
-#define NE_LYRIC_KEEP 64
-#define NE_LYRIC_TOTAL (8u << 20)
-#define NE_LYRIC_SCAN 1024
+#define NE_LYRIC_KEEP 2048 /* same entry limit as the NetEase audio cache */
+#define NE_LYRIC_TOTAL (128u << 20)
+#define NE_LYRIC_SCAN (NE_LYRIC_KEEP + 1)
 
 static struct {
     char song_id[NE_ID];

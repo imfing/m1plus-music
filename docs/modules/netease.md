@@ -378,7 +378,7 @@ flight per song; the worker requests `/api/song/lyric`, decodes `lrc.lyric` to U
 feeds kept, rejects whitespace-only/missing lyric text as `NE_NOLYRICS`, caps text at 65,532 bytes
 before the 3-byte UTF-8 BOM (the stock local reader's 64 KiB limit) and writes the cache file
 atomically through `m1_card_write` while the card is mounted. `ne_lyric_trim` keeps the cache under
-64 files and 8 MiB by deleting the oldest half, looping over larger directories, using nanosecond
+2048 files (same as `NE_AUDIO_MAX_ENTRIES`) and 128 MiB by deleting the oldest half, looping over larger directories, using nanosecond
 mtimes and never deleting the file just written (`ne_lyric_trim_keep`). The cache directory requires
 the card; without one `ne_lyric_step` schedules a retry without queueing a job and no cache is
 served.
@@ -446,7 +446,7 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
   tracks and the caption when truncated.
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); URL/response limits are 512 bytes
   per URL, 2 MiB JSON, 32 ids per batch, 512 KiB / 2 MiB covers, 8 queued covers, 32 MiB cover
-  cache, and at most 64 lyric files / 8 MiB lyric cache. The page stack is 8 frames deep.
+  cache, and at most 2048 lyric files / 128 MiB lyric cache. The page stack is 8 frames deep.
 - Offline cache: at most 2 GiB complete audio plus the active `.part`, 512 MiB per file, 2048
   entries and 2 MiB index; one serial download worker (no parallel downloads, no resume/range, no
   total timeout) and a 60 s low-speed stall rule; the card keeps 32 MiB free. Cache files are not
