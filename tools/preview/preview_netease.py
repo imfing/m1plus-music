@@ -4,7 +4,8 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Audio Quality), the logged-in root
-with a long Chinese nickname, My Music L1, a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Audio Quality picker in English and Chinese, and the
+with a long Chinese nickname, My Music L1, the chart category page, a chart list (names, update frequencies and covers),
+a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Audio Quality picker in English and Chinese, and the
 Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
 import argparse, os, sys
@@ -92,9 +93,10 @@ def _root(s, logged):
     if logged:
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, s.clip('这是一个非常非常长的中文昵称用来测试截断', 18, 190), 18, GREY)
         s.text(im, O['SG_TITLE_X'] + O['SG_TITLE_W'], NAV + 52 + 10, tr(s, 'VIP member'), 18, GREY, 'r')
-        rows = [('Recommendations', 'pod_ic_netease'), ('Podcasts', 'pod_ic_podcasts'), ('My Music', 'pod_ic_fav'), ('Audio Quality', 'pod_ic_eq')]
+        rows = [('Recommendations', 'pod_ic_netease'), ('Charts', 'pod_ic_lsstats'), ('Podcasts', 'pod_ic_podcasts'),
+                ('My Music', 'pod_ic_fav'), ('Audio Quality', 'pod_ic_eq')]
         for i, (title, art) in enumerate(rows):
-            _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art, value=tr(s, 'Lossless') if i == 3 else None)
+            _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art, value=tr(s, 'Lossless') if i == 4 else None)
     else:
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, tr(s, 'Sign in to NetEase Cloud Music'), 18, GREY)
         for x, y, w, h, key in ((16, NAV + 100, 288, 40, 'Scan with NetEase Cloud Music'), (16, NAV + 152, 288, 40, 'Import Cookie')):
@@ -109,6 +111,23 @@ def _mymusic(s):
     _title(s, im, tr(s, 'My Music'))
     for i, (key, art) in enumerate((('Recently Played', 'pod_ic_recent'), ('Created Playlists', 'pod_ic_playlists'), ('Subscribed Playlists', 'pod_ic_fav'), ('Albums', 'pod_ic_albums'))):
         _row(s, im, MENU_TOP + i * ROW, ROW, tr(s, key), None, art=art)
+    return im
+
+
+def _chart_categories(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, tr(s, 'Charts'))
+    for i, (key, art) in enumerate((('Official Charts', 'pod_ic_lsstats'), ('Other Charts', 'pod_ic_playlists'))):
+        _row(s, im, MENU_TOP + i * ROW, ROW, tr(s, key), None, art=art)
+    return im
+
+
+def _charts(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, tr(s, 'Official Charts'))
+    rows = [('飙升榜', '每天更新', 0), ('新歌榜', '每天更新', 1), ('原创榜', '每周更新', 2), ('热歌榜', '每天更新', 3)]
+    for i, (name, freq, color) in enumerate(rows):
+        _row(s, im, MENU_TOP + i * TRACK, TRACK, name, freq, cover=color)
     return im
 
 
@@ -172,6 +191,8 @@ def main():
         ('netease-root-unlogged', _root(s, False)),
         ('netease-root-logged', _root(s, True)),
         ('netease-mymusic', _mymusic(s)),
+        ('netease-chart-categories', _chart_categories(s)),
+        ('netease-charts', _charts(s)),
         ('netease-tracks', _tracks(s)),
         ('netease-quality-en', picker_en),
         ('netease-quality-zh', picker_zh),

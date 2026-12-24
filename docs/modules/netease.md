@@ -103,6 +103,7 @@ session before clearing the jar. Endpoints and parameters:
 | Logout | `/api/logout` | no fields |
 | Personalized playlists | `/api/personalized/playlist` | `limit=30&total=true&n=1000` |
 | Daily recommendations | `/api/v3/discovery/recommend/songs` | no fields |
+| Charts | `/api/toplist` | no fields; `list[]` (`id`, `name`, `updateFrequency`, `coverImgUrl`); `artistToplist` ignored |
 | User playlists | `/api/user/playlist` | `uid=<id>&limit=50&offset=<offset>` (paged) |
 | Playlist detail | `/api/v6/playlist/detail` | `id=<id>&n=1000`; missing rows fetched from `/api/v3/song/detail` in 32-id `c=<json>` batches |
 | Recently played | `/api/play-record/song/list` | `limit=1000` |
@@ -118,7 +119,9 @@ session before clearing the jar. Endpoints and parameters:
 
 Row parsing (`neparse.c`) has bounded strings (`NE_ID` 32, `NE_TITLE` 128, `NE_SUB` 128,
 `NE_ART` 256, `NE_URL_MAX` 512), at most `NE_ROWS_MAX` 1000 rows per list, and stops with
-`truncated` when more rows exist or `trackCount > 1000`. Recently Played is deduplicated by id in
+`truncated` when more rows exist or `trackCount > 1000`. Chart rows map `/api/toplist` `list[]`
+entries to playlist rows; missing `id`/`name` skips the chart, an invalid or too-long `coverImgUrl`
+leaves art empty, and `artistToplist` is ignored. Recently Played is deduplicated by id in
 first-seen order. Playlist rows carry grouping bits (`NE_ROW_LIKED`, `NE_ROW_OWNED`,
 `NE_ROW_SUBSCRIBED`); `specialType == 5` (liked) is placed first in Created Playlists, Created
 keeps owned rows and Subscribed keeps subscribed rows not owned by the account (classification
@@ -151,7 +154,7 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
   Cloud Music** and **Import Cookie** pills (both open the sign-in page) and an **Audio Quality**
   row with its value; no account request is made.
 - **Logged-in root**: large title, the account line (nickname clipped to 190 px, then VIP member
-  or Standard right-aligned), and four rows: **Recommendations**, **Podcasts**, **My Music** and
+  or Standard right-aligned), and five rows: **Recommendations**, **Charts**, **Podcasts**, **My Music** and
   **Audio Quality** (value `ne_quality_label(ne_quality_get())`). The root "..." popup offers
   **Account** (opens the sign-in/account page) and **Refresh Data** (reloads the account and root).
   The account is requested once per page/session change; while it loads the line reads "Loading…".
@@ -163,6 +166,12 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
   playable id is `mainTrackId` (or its `mainSong.id`), never a direct URL.
 - **My Music L1** (`NP_MY_L1`): **Recently Played**, **Created Playlists**, **Subscribed
   Playlists** and **Albums**; a playlist opens its tracks and an album opens its songs.
+- **Charts L1** (`NP_CHART_L1`): static category page with **Official Charts** and **Other
+  Charts** (no API request). Each opens a non-paged chart list from `/api/toplist`: Official
+  shows the four fixed IDs `19723756`, `3779629`, `2884035`, `3778678` in that order; Other
+  excludes them and keeps API order. A chart row opens the existing playlist tracks page (same
+  playback and likes); Back reloads the chart list and restores its scroll offset. There is no
+  chart cache or automatic refresh.
 - **Lists** (API levels): the list is requested when the level loads; while waiting,
   `label_status` shows "Loading…" and the spinner (`ne_spin`) is visible; an empty track/API list
   shows "No Results", a failure shows the mapped reason ("No Wi-Fi", "Set the date first",
@@ -178,9 +187,10 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
   loaded rows or resetting the scroll offset, filtered Created/Subscribed pages auto-advance when
   a page yields no rows, and the footer paints `Loading…` or the mapped error; tapping a failed
   footer retries the same offset. `hasMore`/`more` metadata or a short page marks the end; the
-  cumulative loaded rows stop at 1000. `np_load`, Back and level changes still reload that level
-  from offset 0 and restore its saved scroll offset, clamped to the loaded rows when catch-up fails
-  or ends short.
+  cumulative loaded rows stop at 1000. Chart lists are fetched once from `/api/toplist`, are not
+  paged and have no footer; `np_load`, Back and level changes still reload that level from offset
+  0 and restore its saved scroll offset, clamped to the loaded rows when catch-up fails or ends
+  short.
 - **Cover files**: each row's art is `https://...` fetched through `necover.c` and decoded into
   the row's tile with a placeholder until it lands, or a bundled `pod_ic_*` icon for menu rows.
 - **Row menu / popup**: `rowmenu_bind_album` / `rowmenu_bind_popup` build the sheet and account
@@ -344,7 +354,8 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
 - Lists: at most 1000 rows / tracks per list (`NE_ROWS_MAX`), with truncation; the five paged
   scopes fetch 50-row pages (30 for discover podcasts) on scroll, cumulative rows stop at 1000,
   and playlist detail resolves missing song metadata in 32-id batches using `/api/v3/song/detail`;
-  the UI shows the first 1000 tracks and the caption when truncated.
+  chart lists are non-paged (one `/api/toplist` request per entry); the UI shows the first 1000
+  tracks and the caption when truncated.
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); URL/response limits are 512 bytes
   per URL, 2 MiB JSON, 32 ids per batch, 512 KiB / 2 MiB covers, 8 queued covers, 32 MiB cover
   cache, and at most 64 lyric files / 8 MiB lyric cache. The page stack is 8 frames deep.

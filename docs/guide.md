@@ -168,10 +168,11 @@ in `.m1plus/netease-cookie-import.txt` on the card and tap **Import Cookie** (th
 once the cookies verify). Your session is saved in `.m1plus/netease-cookie` on the card; **Sign
 Out** in the account view removes it and stops NetEase playback.
 
-Browse **Recommendations** (recommended playlists and daily songs), **Podcasts** (your
-subscriptions and popular shows) and **My Music** (recently played, created and saved playlists,
-and albums). Tapping a track plays it directly over the internet; playlist and album pages also
-have **Play** and **Shuffle**. Tap **...** on a track for **Play Now** or **Like / Unlike**.
+Browse **Recommendations** (recommended playlists and daily songs), **Charts** (official main
+charts and other charts), **Podcasts** (your subscriptions and popular shows) and **My Music**
+(recently played, created and saved playlists, and albums). Tapping a track plays it directly over
+the internet; playlist and album pages also have **Play** and **Shuffle**. Tap **...** on a track
+for **Play Now** or **Like / Unlike**.
 Choose **Audio Quality** on the main page: Standard, Higher, Very High, Lossless (default),
 Hi-Res or Master. The service may return a lower quality for a track; the actual level is shown
 in the track details.
