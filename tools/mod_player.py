@@ -35,7 +35,7 @@ REL = 'usr/bin/hciplayer'
 PLAYER_SHA = '1091fcd76eea50e038fff1883790159677b6220dac25fa41725763618acf6a40'
 PLAYER_GP = 0xb17950          # DT_PLTGOT + 0x7ff0
 PLAYER_BASE = 0xe20000        # stock's .bss ends at 0xe14cf8
-SOURCES = ['peq.c', 'stereo.c', 'vu.c', 'icy.c', 'xfade.c', 'xfsrc.c', 'peq_player.c']
+SOURCES = ['peq.c', 'stereo.c', 'vu.c', 'icy.c', 'xfade.c', 'xfsrc.c', 'streamtap_player.c', 'peq_player.c']
 FLAGS = [*pod.FLAGS, '-mnan=2008', '-fno-math-errno', '-DPEQ_PLAYER']   # hciplayer: FP64, NaN2008 (its .MIPS.abiflags, e_flags 0x400)
 
 # The equalizer's af_info: info, name ("equalizer"), author, comment, flags, open.
@@ -66,6 +66,12 @@ AO_SLOTS = ((0x8908fc, 0x4389e8, 'xf_ao_init'), (0x890914, 0x4385c4, 'xf_ao_paus
 UNINIT_CALLS = ((0x421864, 0x0c10b842, 'xf_uninit_player'),
                 (0x421de8, 0x0c10ba25, 'xf_reinit_chain'))
 ICY_CALLS = ((ICY_MP_CALL, ICY_MP_STOCK, 'icy_mplayer_msg'), (ICY_FF_CALL, ICY_FF_STOCK, 'icy_av_opt_set'))
+# Read-only stream cache tap (patch/streamtap_player.c, docs/modules/streamtap.md): stock stream_read_internal and its
+# six jal call sites become streamtap_read.
+STREAM_READ = 0x4a6014
+STREAM_READ_CALLS = ((0x4a6308, 0x0c129805, 'streamtap_read'), (0x4a6348, 0x0c129805, 'streamtap_read'),
+                     (0x4aac34, 0x0c129805, 'streamtap_read'), (0x4aada4, 0x0c129805, 'streamtap_read'),
+                     (0x4ccce4, 0x0c129805, 'streamtap_read'), (0x4ccf68, 0x0c129805, 'streamtap_read'))
 # Checked, not written: (address, stock word, what it proves).
 PINS = (
     (0x42ce10, 0x2406000a, 'mcl-seteq flag: a2 = 10 (base)'),
@@ -156,6 +162,20 @@ PINS = (
     (0x503798, 0xa2800001, 'FFmpeg ICY: sb $zero, 1($s4) (NUL-terminates packet buffer)'),
     (0x5037a0, 0x02602025, 'FFmpeg ICY: delay slot a0 = $s3 (HTTPContext)'),
     (0x6f9dc0, 0x27bdffb0, 'av_opt_set prologue: addiu $sp, $sp, -0x50'),
+    # Stream cache tap (patch/streamtap_player.c): stream_read_internal's type/pos/eof fields, and stream_open/close's url.
+    (0x4a6014, 0x27bdffc0, 'stream_read_internal prologue'),
+    (0x4a6058, 0x8e020018, 'stream_read_internal: lw type +0x18'),
+    (0x4a6090, 0x8e110048, 'stream_read_internal: lw eof +0x48'),
+    (0x4a6170, 0xae030048, 'stream_read_internal: sw eof +0x48'),
+    (0x4a6228, 0xae030048, 'stream_read_internal: sw eof +0x48'),
+    (0x4a622c, 0x8e030030, 'stream_read_internal: lw pos lo +0x30'),
+    (0x4a6234, 0x8e050034, 'stream_read_internal: lw pos hi +0x34'),
+    (0x4a626c, 0xae060030, 'stream_read_internal: sw pos lo +0x30'),
+    (0x4a6270, 0xae030034, 'stream_read_internal: sw pos hi +0x34'),
+    (0x4a6274, 0xae000048, 'stream_read_internal: sw zero eof +0x48'),
+    (0x4a5b10, 0xae82005c, 'stream_open: sw url +0x5c'),
+    (0x4a68c4, 0x8e04005c, 'stream_close: lw url +0x5c'),
+    (0x4a68d8, 0x8e04005c, 'stream_close: lw url +0x5c'),
     # Sticky output (patch/xfsrc.c): the end-of-track cleanup, the swap's mpctx copy, the AO-kept chain rebuild.
     (0x421854, 0x3404ff7a, 'end-of-track cleanup: ori $a0, $zero, 0xff7a (the uninit_player mask)'),
     (0x42185c, 0x8c421dc0, 'end-of-track cleanup: lw $v0, 0x1dc0($v0)'),
@@ -345,6 +365,9 @@ LIBC = {
     'fread': ('unsigned', 'void *, unsigned, unsigned, void *', 'fread'), 'fclose': ('int', 'void *', 'fclose'),
     'fseek': ('int', 'void *, long, int', 'fseek'), 'fwrite': ('unsigned', 'const void *, unsigned, unsigned, void *', 'fwrite'),
     'clock_gettime': ('int', 'int, void *', 'clock_gettime'), 'strtol': ('long', 'const char *, char **, int', 'strtol'),
+    'mkdir': ('int', 'const char *, int', 'mkdir'), 'unlink': ('int', 'const char *', 'unlink'),
+    'pthread_mutex_lock': ('int', 'void *', 'pthread_mutex_lock'),
+    'pthread_mutex_unlock': ('int', 'void *', 'pthread_mutex_unlock'),
     'pow': ('double', 'double, double', '__pow_finite'), 'cos': ('double', 'double', 'cos'), 'sin': ('double', 'double', 'sin'),
     'snd_pcm_drop': ('int', 'void *', 'snd_pcm_drop'), 'snd_pcm_prepare': ('int', 'void *', 'snd_pcm_prepare'),
     'snd_pcm_state': ('int', 'void *', 'snd_pcm_state'),
@@ -372,6 +395,8 @@ def check_stock(raw):
     pod.check(got == EQ_INFO_WORDS, f'equalizer af_info at {EQ_INFO:#x}: {[hex(w) for w in got]}')
     pod.check(word(raw, SETEQ_CALL) == SETEQ_STOCK, f'{SETEQ_CALL:#x}: mcl-seteq strtol call {word(raw, SETEQ_CALL):#010x}')
     for a, old, name in ICY_CALLS:
+        pod.check(word(raw, a) == old, f'{a:#x} ({name}): {word(raw, a):#010x} != {old:#010x}')
+    for a, old, name in STREAM_READ_CALLS:
         pod.check(word(raw, a) == old, f'{a:#x} ({name}): {word(raw, a):#010x} != {old:#010x}')
     for a, old, name in UNINIT_CALLS:
         pod.check(word(raw, a) == old, f'{a:#x} ({name}): {word(raw, a):#010x} != {old:#010x}')
@@ -411,7 +436,8 @@ def compile_payload(build, slots):
                       '.data : { *(.data*) *(.sdata*) } .bss : { *(.bss*) *(.sbss*) *(COMMON) } '
                       '/DISCARD/ : { *(.comment) *(.note*) *(.pdr) *(.mdebug*) *(.MIPS.abiflags) *(.reginfo) *(.gnu.attributes) } }\n')
     pod.run(pod.LD, '-m', 'elf32ltsmip', '--gc-sections', '-T', script, '-e', 'peq_open', '-u', 'peq_seteq_flag',
-            '-u', 'icy_mplayer_msg', '-u', 'icy_av_opt_set', *(x for _, _, n in UNINIT_CALLS for x in ('-u', n)),
+            '-u', 'icy_mplayer_msg', '-u', 'icy_av_opt_set', '-u', 'streamtap_read',
+            *(x for _, _, n in UNINIT_CALLS for x in ('-u', n)),
             *(x for _, _, n in AO_SLOTS for x in ('-u', n)), *objs, build / 'player_asm.o', '-o', build / 'player.elf')
     pod.run(pod.OBJCOPY, '-O', 'binary', build / 'player.elf', build / 'player.bin')
     with open(build / 'player.elf', 'rb') as f:
@@ -445,6 +471,10 @@ def patch(raw, payload, syms):
         target = syms[name]
         pod.check(PLAYER_BASE <= target < PLAYER_BASE + len(payload), f'{name} outside the payload')
         struct.pack_into('<I', image, pod.fileoff(image, a), target)
+    for a, _, name in STREAM_READ_CALLS:
+        target = syms[name]
+        pod.check(PLAYER_BASE <= target < PLAYER_BASE + len(payload), f'{name} outside the payload')
+        struct.pack_into('<I', image, pod.fileoff(image, a), 0x0c000000 | target >> 2)
     seg_off = pod.append_payload(image, payload, PLAYER_BASE)
     return bytes(image), seg_off
 
@@ -468,7 +498,8 @@ def apply(out):
                 'seteq_call': {'addr': SETEQ_CALL, 'stock': SETEQ_STOCK, 'target': syms['peq_seteq_flag']},
                 'uninit_calls': [{'addr': a, 'stock': old, 'target': syms[name], 'name': name} for a, old, name in UNINIT_CALLS],
                 'icy_calls': [{'addr': a, 'stock': old, 'target': syms[name], 'name': name} for a, old, name in ICY_CALLS],
-                'symbols': {n: syms[n] for n in sorted(syms) if re.fullmatch(r'(?:peq|icy|xf|xfsrc|xfade)_\w+', n)}}
+                'stream_read_calls': [{'addr': a, 'stock': old, 'target': syms[name], 'name': name} for a, old, name in STREAM_READ_CALLS],
+                'symbols': {n: syms[n] for n in sorted(syms) if re.fullmatch(r'(?:peq|icy|xf|xfsrc|xfade|streamtap)_\w+', n)}}
     (build / 'manifest.json').write_text(json.dumps(manifest, indent=1) + '\n')
     print(f'player: payload {len(payload)} bytes @ {PLAYER_BASE:#x}, equalizer open {EQ_OPEN_SLOT:#x} -> '
           f'{syms["peq_open"]:#x}, rate gates {", ".join(hex(a) for a, _, _ in RATE_GATES)}, '
