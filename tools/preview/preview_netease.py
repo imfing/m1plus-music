@@ -49,10 +49,11 @@ def tr(s, key):
 def _navbar(s, im, small=None):
     d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_back', 7, 44)
-    PS.glass(s, im, 'pod_nav_more', 214)
+    PS.glass(s, im, 'pod_nav_search', 168)
+    PS.glass(s, im, 'pod_nav_moremid', 214)
     PS.glass(s, im, 'ah_nav_play', 260, 60)
     if small:
-        s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), 214 - O['NAV_TITLE_X']), PI.title_px(s.tree))
+        s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), 168 - O['NAV_TITLE_X']), PI.title_px(s.tree))
 
 
 def _title(s, im, text):
@@ -261,6 +262,7 @@ def _cached(s):
     rows = [('Blue in Green', 'Miles Davis', 0), ('Night Drive', 'Midnight Ensemble', 3), ('Trial Track', 'New Band', 4)]
     for i, (title, sub, color) in enumerate(rows):
         _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, dots=True)
+    s.text(im, TEXT_X, TRACK_TOP + len(rows) * TRACK + 4 + 10, '3 songs · 12 MB', 18, GREY)
     return im
 
 

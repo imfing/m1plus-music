@@ -108,7 +108,7 @@ Open **NetEase Cloud Music** from Extras (or the main menu) and tap **... → Se
 | Setting | What it does |
 |---|---|
 | Audio Quality | Choose **Standard**, **Higher**, **Very High**, **Lossless** (default), **Hi-Res** or **Master**. The server may return another level for a track; Info shows the returned level. |
-| Cache | Choose **While Playing** (default: stream now and cache the current song from the same playback stream) or **Off** (no new caching; existing cache stays). Cached songs are listed under **Cached Songs** in the NetEase Cloud Music page and can play offline. Space is capped at 2 GB and the oldest/least-recently played songs are evicted; cached songs never enter your local library, history or statistics. |
+| Cache | Choose **While Playing** (default: stream now and cache the current song from the same playback stream) or **Off** (no new caching; existing cached songs still play). Cached songs are listed under **Cached Songs** in the NetEase Cloud Music page and can play offline or be removed there (row **...** or **Clear All**). Space is capped at 2 GB and the oldest/least-recently played songs are evicted; cached songs never enter your local library, history or statistics. |
 
 ### Now Playing
 

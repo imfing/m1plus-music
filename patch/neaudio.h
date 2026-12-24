@@ -35,12 +35,18 @@ int ne_cache_path_for(const char *song_id, const char *type, char *out, unsigned
 int ne_cache_lookup(const char *song_id, ne_cache_ent_t *out);
 /* Update last access sequence and save the index; 1 on success. */
 int ne_cache_touch(const char *song_id);
+/* Update last access sequence in memory only; flushed by ne_cache_flush (coalesces playback LRU writes). */
+int ne_cache_touch_lazy(const char *song_id);
+/* Save a pending lazy touch when due (at least 5 s since the last flush) or always with force. */
+void ne_cache_flush(unsigned now_ms, int force);
 /* Local rows (NE_ROW_SONG) of valid cached songs, sorted most recently used first. */
 int ne_cache_rows(ne_rows_t *out);
 /* Total bytes of valid cached files. */
 unsigned long long ne_cache_total(void);
-/* Remove a cache entry and its file (used by tests / maintenance); 1 when removed. */
+/* Remove a cache entry and its file; 1 when removed. */
 int ne_cache_remove(const char *song_id);
+/* Remove every cached audio file and cached cover; returns removed count, or -1 without a card / on index failure. */
+int ne_cache_clear(void);
 
 /* Stop the stream tap and clear the pending saved notification. */
 void ne_cache_cancel(void);

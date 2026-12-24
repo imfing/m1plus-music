@@ -4,6 +4,7 @@
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
+#include "home.h"
 #include "curlopts.h"
 #include "net.h"
 #include "neparse.h"
@@ -38,7 +39,8 @@ static struct {
     int head, tail;
     ne_result_t results[NE_RESULTS];
     int rhead, rtail;
-    int running;
+    int running, active_kind;
+    unsigned active_gen;
     volatile unsigned cancel_seq;
     unsigned auth_gen;
     unsigned login_gen;
@@ -480,6 +482,74 @@ static int ne_same(const char *a, const char *b) {
     return a[i] == b[i];
 }
 
+static int ne_id_ok(const char *s, unsigned max) {
+    if (!s || !s[0]) return 0;
+    for (unsigned i = 0; s[i]; ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (i + 1 >= max) return 0;
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+static int ne_text_ok(const char *s, unsigned max) {
+    if (!s || !s[0]) return 0;
+    for (unsigned i = 0; s[i]; ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (i + 1 >= max || c < 0x20 || c == 0x7f) return 0;
+    }
+    return 1;
+}
+
+static int ne_id_list_ok(const char *s) {
+    if (!s || !s[0]) return 0;
+    int n = 0;
+    for (const char *p = s; *p;) {
+        char id[NE_ID];
+        unsigned k = 0;
+        while (*p && *p != ',') {
+            if (k + 1 >= sizeof id) return 0;
+            id[k++] = *p++;
+        }
+        id[k] = 0;
+        if (!ne_id_ok(id, NE_ID)) return 0;
+        if (++n > NE_BATCH) return 0;
+        if (*p == ',') {
+            ++p;
+            if (!*p) return 0;
+        }
+    }
+    return n > 0;
+}
+
+static int ne_rows_id_ok(int scope, const char *id) {
+    switch (scope) {
+    case NE_SCOPE_SEARCH:
+        return ne_text_ok(id, 256);
+    case NE_SCOPE_SONG_DETAILS:
+        return ne_id_list_ok(id);
+    case NE_SCOPE_PLAYLISTS:
+    case NE_SCOPE_PLAYLIST_TRACKS:
+    case NE_SCOPE_ALBUM_TRACKS:
+    case NE_SCOPE_DJ_PROGRAMS:
+    case NE_SCOPE_ARTIST_SONGS:
+    case NE_SCOPE_ARTIST_ALBUMS:
+        return ne_id_ok(id, NE_ID);
+    case NE_SCOPE_PERSONALIZED:
+    case NE_SCOPE_RECOMMEND:
+    case NE_SCOPE_RECENT:
+    case NE_SCOPE_ALBUMS:
+    case NE_SCOPE_DJ_SUB:
+    case NE_SCOPE_DJ_HOT:
+    case NE_SCOPE_TOPLIST:
+    case NE_SCOPE_ARTISTS:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int ne_biz_error(int biz) {
     if (biz == 301) return NE_AUTH;
     if (biz == -462 || biz == 8821 || biz == 8810) return NE_BLOCKED;
@@ -575,6 +645,8 @@ static int ne_refill_playlist(ne_job_t *job, const char *body, unsigned len, ne_
 static int ne_rows_page_limit(int scope) {
     return scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_ARTISTS || scope == NE_SCOPE_ARTIST_ALBUMS ? 30 : 50;
 }
+
+static int ne_scope_known(int scope) { return scope >= NE_SCOPE_PERSONALIZED && scope <= NE_SCOPE_SEARCH; }
 
 static int ne_artist_area_ok(int area) {
     return area == -1 || area == 0 || area == 7 || area == 8 || area == 16 || area == 96;
@@ -718,6 +790,15 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         int first = 1;
         form[0] = 0;
         if (!ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first)) return NE_ERR;
+        break;
+    }
+    case NE_SCOPE_SEARCH: {
+        ne_copy(path, sizeof path, "/api/search/get", ne_strlen("/api/search/get"));
+        int first = 1;
+        form[0] = 0;
+        if (!ne_form_add(form, sizeof form, "s", id, &first) || !ne_form_add(form, sizeof form, "type", "1", &first) ||
+            !ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first))
+            return NE_ERR;
         break;
     }
     default:
@@ -932,13 +1013,13 @@ static int ne_run_urls(ne_job_t *job, ne_result_t *res) {
     ne_append(idlist, sizeof idlist, "]");
     char enc[NE_BATCH * (NE_ID + 2) * 3 + 32];
     unsigned m = m1_urlenc(enc, sizeof enc, 0, idlist);
-    if (!m) return NE_ERR;
+    if (!m || m >= sizeof enc) return NE_ERR;
     enc[m] = 0;
-    char form[2048];
+    char form[4096];
     int first = 0;
-    form[0] = 0;
-    ne_append(form, sizeof form, "ids=");
+    if (!ne_form_plain(form, sizeof form, "ids=")) return NE_ERR;
     ne_append(form, sizeof form, enc);
+    if (ne_strlen(form) != 4 + ne_strlen(enc)) return NE_ERR;
     if (!ne_form_add(form, sizeof form, "level", ne_quality_level(job->level), &first)) return NE_ERR;
     if (!ne_form_add(form, sizeof form, "encodeType", "flac", &first)) return NE_ERR;
     char *body = (char *)0;
@@ -1129,6 +1210,7 @@ void ne_result_free(ne_result_t *r) {
 }
 
 int ne_api_guard(void) {
+    if (home_off()) return NE_ERR;
     if (get_wifisignal() <= 0) return NE_NOWIFI;
     if ((unsigned)time((long *)0) < M1_MIN_EPOCH) return NE_NOCLOCK;
     if (access(M1_CA, 0)) return NE_NOCERT;
@@ -1158,6 +1240,7 @@ int ne_api_start(void) {
 }
 
 static int ne_enqueue(ne_job_t *job, int guard) {
+    if (home_off()) return NE_ERR;
     if (guard) {
         int g = ne_api_guard();
         if (g != NE_OK) return g;
@@ -1189,6 +1272,12 @@ static int ne_enqueue(ne_job_t *job, int guard) {
 
 int ne_api_step(void) {
     pthread_mutex_lock(ne_mu);
+    if (home_off()) {
+        ne.head = ne.tail = 0;
+        ne.cancel_seq++;
+        pthread_mutex_unlock(ne_mu);
+        return 0;
+    }
     if (ne.head == ne.tail) {
         pthread_mutex_unlock(ne_mu);
         return 0;
@@ -1196,11 +1285,15 @@ int ne_api_step(void) {
     ne_job_t job = ne.jobs[ne.head];
     ne.head = (ne.head + 1) % NE_JOBS;
     job.cancel_mark = ne.cancel_seq;
+    ne.active_kind = job.kind;
+    ne.active_gen = job.gen;
     pthread_mutex_unlock(ne_mu);
     ne_result_t res;
     ne_execute(&job, &res);
     pthread_mutex_lock(ne_mu);
-    if (job.cancel_mark != ne.cancel_seq ||
+    ne.active_kind = 0;
+    ne.active_gen = 0;
+    if (home_off() || job.cancel_mark != ne.cancel_seq ||
         ((job.kind == NE_KIND_KEY || job.kind == NE_KIND_POLL) && job.gen != ne.login_gen)) {
         ne_result_free(&res);
         pthread_mutex_unlock(ne_mu);
@@ -1221,7 +1314,7 @@ static void *ne_worker(void *arg) {
     (void)arg;
     for (;;) {
         if (ne_api_step()) continue;
-        usleep(200000);
+        usleep(20000);
         pthread_mutex_lock(ne_mu);
         int empty = ne.head == ne.tail;
         if (empty) ne.running = 0;
@@ -1337,7 +1430,7 @@ void ne_api_login_invalidate(void) {
 }
 
 int ne_api_rows(int scope, const char *id, int offset, unsigned gen) {
-    if (offset < 0 || offset > NE_LIST_MAX * 1000) return NE_ERR;
+    if (!ne_scope_known(scope) || offset < 0 || offset > NE_LIST_MAX * 1000 || !ne_rows_id_ok(scope, id)) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_ROWS, gen);
     j.scope = scope;
@@ -1370,14 +1463,14 @@ int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen) {
     j.nids = nids;
     j.level = level;
     for (int i = 0; i < nids; ++i) {
-        if (!ids[i] || !ids[i][0] || ne_strlen(ids[i]) >= NE_ID) return NE_ERR;
+        if (!ne_id_ok(ids[i], NE_ID)) return NE_ERR;
         ne_copy(j.ids[i], NE_ID, ids[i], ne_strlen(ids[i]));
     }
     return ne_enqueue(&j, 1);
 }
 
 int ne_api_like(const char *id, int like, unsigned gen) {
-    if (!id || !id[0]) return NE_ERR;
+    if (!ne_id_ok(id, NE_ID)) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_LIKE, gen);
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
@@ -1386,7 +1479,7 @@ int ne_api_like(const char *id, int like, unsigned gen) {
 }
 
 int ne_api_scrobble(const char *id, unsigned gen) {
-    if (!id || !id[0]) return NE_ERR;
+    if (!ne_id_ok(id, NE_ID)) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_SCROBBLE, gen);
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
@@ -1394,7 +1487,7 @@ int ne_api_scrobble(const char *id, unsigned gen) {
 }
 
 int ne_api_lyric(const char *id, unsigned gen) {
-    if (!id || !id[0] || ne_strlen(id) >= NE_ID) return NE_ERR;
+    if (!ne_id_ok(id, NE_ID)) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_LYRIC, gen);
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
@@ -1434,7 +1527,7 @@ int ne_api_take_match(int kind, unsigned gen, ne_result_t *out) {
 /* Take the first result of one kind, leaving other results in their order (the playback session polls URL and like results while the pages poll theirs). */
 int ne_api_take_kind(int kind, ne_result_t *out) { return ne_api_take_match(kind, 0, out); }
 
-/* Drop queued results of kind (and gen when non-zero), freeing their allocations. */
+/* Drop queued results, queued jobs and an in-flight request of kind (and gen when non-zero). */
 void ne_api_drop(int kind, unsigned gen) {
     pthread_mutex_lock(ne_mu);
     int i = ne.rhead;
@@ -1445,5 +1538,17 @@ void ne_api_drop(int kind, unsigned gen) {
         } else
             i = (i + 1) % NE_RESULTS;
     }
+    int n = (ne.tail - ne.head + NE_JOBS) % NE_JOBS;
+    int kept = 0;
+    for (int k = 0; k < n; ++k) {
+        int src = (ne.head + k) % NE_JOBS;
+        ne_job_t job = ne.jobs[src];
+        if (job.kind == kind && (!gen || job.gen == gen)) continue;
+        int dst = (ne.head + kept) % NE_JOBS;
+        if (dst != src) memcpy(&ne.jobs[dst], &job, sizeof job);
+        ++kept;
+    }
+    ne.tail = (ne.head + kept) % NE_JOBS;
+    if (ne.active_kind == kind && (!gen || ne.active_gen == gen)) ne.cancel_seq++;
     pthread_mutex_unlock(ne_mu);
 }

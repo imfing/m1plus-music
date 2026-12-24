@@ -537,8 +537,7 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
         nl_copy(s->art, sizeof s->art, rows[ri].art, n_len(rows[ri].art));
         s->dur = rows[ri].duration_ms;
         ne_cache_ent_t ent;
-        int use_cache = force_cache || mode != NE_CACHE_OFF;
-        if (use_cache && ne_cache_lookup(s->song_id, &ent)) {
+        if (ne_cache_lookup(s->song_id, &ent)) {
             s->local = 1;
             s->cached = 1;
             s->has_url = 1;
@@ -1234,7 +1233,6 @@ static void cache_slot_from_cache(const char *song_id) {
 
 static void cache_play_tick(unsigned now) {
     (void)now;
-    if (ne_cache_mode() == NE_CACHE_OFF) return;
     unsigned cur_rec = rec_id_at(*(void **)PLAY_QUEUE, mclGetPlayPos());
     char cur_sid[NE_ID];
     int touch = 0;
@@ -1251,7 +1249,7 @@ static void cache_play_tick(unsigned now) {
         }
     }
     ne_unlock();
-    if (touch) ne_cache_touch(cur_sid);
+    if (touch) ne_cache_touch_lazy(cur_sid);
 }
 
 static void stream_watch_drop_locked(unsigned rec) {
@@ -1448,6 +1446,7 @@ static void ne_play_step_inner(unsigned now_ms) {
     if (ne_cache_take_saved(saved_id, sizeof saved_id) && ne_cache_mode() != NE_CACHE_OFF)
         cache_slot_from_cache(saved_id);
     cache_play_tick(now_ms);
+    ne_cache_flush(now_ms, 0);
     ne_lyric_step(now_ms);
     int active = ne.active;
     char scrob_song[NE_ID];

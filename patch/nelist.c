@@ -23,6 +23,10 @@ typedef struct {
     unsigned mt, ns, sz;
 } list_ent_t;
 
+static struct {
+    int valid, files;
+    unsigned long long bytes;
+} nl_cap __attribute__((section(".scratch")));
 static unsigned nl_mu[8] __attribute__((section(".scratch"), aligned(8)));
 static void nl_lock(void) { pthread_mutex_lock(nl_mu); }
 static void nl_unlock(void) { pthread_mutex_unlock(nl_mu); }
@@ -360,6 +364,7 @@ static int list_ent_before(const list_ent_t *a, const list_ent_t *b) {
 
 static void list_trim(const char *keep_path, unsigned keep_size) {
     if (!m1_card_mounted()) return;
+    nl_cap.valid = 0;
     list_ent_t *v = (list_ent_t *)calloc(NE_LIST_SCAN, sizeof *v);
     if (!v) return;
     for (int pass = 0; pass < 32; ++pass) {
@@ -416,7 +421,12 @@ static void list_trim(const char *keep_path, unsigned keep_size) {
                 ++n;
             }
         }
-        if (!more && n <= NE_LIST_MAX_ENTRIES && total <= NE_LIST_MAX_TOTAL) break;
+        if (!more && n <= NE_LIST_MAX_ENTRIES && total <= NE_LIST_MAX_TOTAL) {
+            nl_cap.valid = 1;
+            nl_cap.files = n;
+            nl_cap.bytes = total;
+            break;
+        }
         for (int i = 1; i < n; ++i) {
             list_ent_t t = v[i];
             int j = i - 1;
@@ -530,9 +540,31 @@ static int nl_save_locked(const char *key, const ne_list_cache_t *in) {
     }
     char path[NE_LIST_PATH];
     list_path(key, path, sizeof path);
+    int existed = 0;
+    unsigned oldsz = 0;
+    if (nl_cap.valid) {
+        unsigned st[40];
+        memset(st, 0, sizeof st);
+        if (__xstat(3, path, st) == 0) {
+            existed = 1;
+            oldsz = st[0x30 / 4];
+        }
+    }
     int rc = m1_card_write(NE_LIST_DIR, path, buf, at, (const void *)0, 0);
     free(buf);
-    if (rc < 0) return -1;
+    if (rc < 0) {
+        nl_cap.valid = 0;
+        return -1;
+    }
+    if (nl_cap.valid) {
+        int files = nl_cap.files + (existed ? 0 : 1);
+        unsigned long long bytes = nl_cap.bytes - (existed && oldsz <= nl_cap.bytes ? oldsz : 0) + at;
+        if (files <= NE_LIST_MAX_ENTRIES && bytes <= NE_LIST_MAX_TOTAL) {
+            nl_cap.files = files;
+            nl_cap.bytes = bytes;
+            return 0;
+        }
+    }
     list_trim(path, at);
     return 0;
 }
@@ -587,6 +619,7 @@ static int nl_owner_set_locked(const char *uid) {
 }
 
 static void nl_clear_locked(void) {
+    nl_cap.valid = 0;
     if (!m1_card_mounted()) return;
     void *d = opendir(NE_LIST_DIR);
     if (!d) return;

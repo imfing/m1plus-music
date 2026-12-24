@@ -76,8 +76,11 @@ separate. Requests are HTTPS POSTs (form fields `post`/`post_len`)
 with the jar cookie header, `os=pc; appver=3.1.17.204416`, iPhone user agent,
 `Referer: https://music.163.com`, `NET_FAIL | NET_HTTPS | NET_NODOWNGRADE | NET_NOFOLLOW`,
 10 s connect/25 s total, `NE_JSON_MAX` 2 MiB, base `https://interface.music.163.com`, `NE_BATCH`
-32 ids; redirects are errors and cookies never go to a new host. Key/poll strip saved login
-cookies (device cookies stay); logout identifies the session before clearing the jar. Endpoints:
+32 ids; redirects are errors and cookies never go to a new host. Safe ids are validated before
+queueing (song-detail lists <=32), the kill switch refuses guard/enqueue/step, and `ne_api_drop`
+removes matching queued jobs/results and cancels an in-flight request via the transfer callback;
+URL form 4096 bytes, overflow-checked. Key/poll strip saved login cookies (device
+cookies stay); logout identifies the session before clearing the jar. Endpoints:
 
 | Purpose | Endpoint | Form / answer |
 |---|---|---|
@@ -91,6 +94,7 @@ cookies (device cookies stay); logout identifies the session before clearing the
 | Artist list | `/api/v1/artist/list` | `type=<type>&area=<area>&initial=<initial>&limit=30&offset=<offset>` (paged); `initial` `-1` Popular, `65..90` A–Z, `0` #; `artists[]` (`id`, `name`, `alias[]`, `img1v1Url` / `picUrl`), `more` |
 | Artist hot songs | `/api/artist/<enc id>` | no fields; `hotSongs[]` |
 | Artist albums | `/api/artist/albums/<enc id>` | `limit=30&offset=<offset>` (paged); `hotAlbums[]` |
+| Search | `/api/search/get` | `s=<query>&type=1&limit=50&offset=<offset>` (paged); `result.songs[]`, `result.hasMore` |
 | User playlists | `/api/user/playlist` | `uid=<id>&limit=50&offset=<offset>` (paged) |
 | Playlist detail | `/api/v6/playlist/detail` | `id=<id>&n=1000` |
 | Recently played | `/api/play-record/song/list` | `limit=1000` |
@@ -112,16 +116,19 @@ Artist rows (`NE_ROW_ARTIST`) join `alias[]` with `", "` (bounded `NE_SUB`), tak
 then `picUrl`, upgrade `http://` covers to `https://` and skip malformed/no-id entries; artist
 `hotSongs` reuse the song parser (non-paged), `hotAlbums` the album parser with 4-digit UTC year
 from `publishTime` (empty if missing/malformed or outside 1000..2999). Paged scopes: user
-playlists, subscribed albums/podcasts, discover podcasts, podcast programs and artist
-list/albums (30 rows for discover podcasts/artist list/albums; others 50). Recently Played is
-deduplicated by id in first-seen order. Playlist rows carry grouping bits (`NE_ROW_LIKED`,
-`NE_ROW_OWNED`, `NE_ROW_SUBSCRIBED`); `specialType == 5` (liked) is placed first in Created
-Playlists; Created keeps owned rows, Subscribed keeps subscribed rows not owned by the account
-(using uid when present). URL answers keep only `http(s)` URLs without `|` or `}` under 512
-bytes with any present item code 200; trial items are marked and filtered at playback. Results
-are claimed by kind and request generation; a full ring evicts the oldest and stale page/login
-results drop on navigation/close or generation replacement. `ne_auth_gen` increments on
-login/import/logout; `ne_api_cancel_all` drops queued jobs and pending results. Errors map to
+playlists, subscribed albums/podcasts, discover podcasts, podcast programs, artist list/albums
+and search (30 rows for discover podcasts/artist list/albums; others 50). Search parses
+`result.songs[]` as song rows with `result.hasMore`/`more`. Recently Played is deduplicated by
+id in first-seen order. Playlist rows carry grouping bits (`NE_ROW_LIKED`, `NE_ROW_OWNED`,
+`NE_ROW_SUBSCRIBED`); `specialType == 5` (liked) is placed first in Created Playlists; Created
+keeps owned rows, Subscribed keeps subscribed rows not owned by the account (using uid when
+present). URL answers keep only `http(s)` URLs without controls, whitespace, userinfo, `|`,
+`{`, `}` or `#`, under 512 bytes on NetEase hosts (`music.126.net`, `music.163.com`, `126.net`,
+`163.com`, `netease.com`) with any present item code 200; trial items are marked and filtered at
+playback. Results are claimed by kind and request generation; a full ring evicts the oldest and
+stale page/login results drop on navigation/close or generation replacement. `ne_auth_gen`
+increments on login/import/logout; `ne_api_cancel_all` drops queued jobs and pending results.
+Errors map to
 `NE_NOWIFI`, `NE_NOCLOCK`, `NE_NOCERT`, `NE_CERT`, `NE_AUTH`, `NE_BLOCKED`
 (301/account mismatch and `-462`/`8821`/`8810`) or `NE_ERR`; a guard failure opening the logged
 account view shows that reason instead of blank.
@@ -129,10 +136,11 @@ account view shows that reason instead of blank.
 ## Browsing (`m1plus_nemusic`)
 
 `patch/nepage.c` paints one content view in `EVT_AFTER_PAINT`; a 250 ms timer clears expired
-lists, takes only its API kinds and repaints. The navbar has Back, small title, "..." capsule
-(`btn_more`) and Now Playing; large/small titles use `m1_fit` to cut translated titles to
-296/156 px with an ellipsis. The 8-frame level stack holds `kind`, title, id, scroll, generation
-and artist `area`/`type`/`initial`. Opening a row pushes a frame; **Back** closes an open
+lists, takes only its API kinds and repaints. The navbar has Back, small title, Search
+(`btn_search`) and "..." (`btn_more`) capsule and Now Playing; large/small titles use `m1_fit`
+to cut translated titles to 296/110 px with an ellipsis. The 8-frame level stack holds `kind`,
+title, id/query, scroll, generation and artist `area`/`type`/`initial`. Opening a row pushes a
+frame; **Back** closes an open
 sheet/popup first, otherwise pops a frame, restores scroll (and artist filters) and reloads the
 level, closing at root. Menu rows use the 24 px icon at x 16 and text x 56 with hairline and
 chevron; cover rows (charts, artists/albums, playlists, podcasts, tracks) use a 40 px tile at
@@ -152,8 +160,12 @@ x 8 and text x 56. Track rows use 20 px white title / 18 px grey sub at `LIST_TI
 - **Settings** (`m1plus_neset`): the popup's **Settings** row opens this cards page in both
   states; **Audio Quality** and **Cache** open their pickers with the note "Caches played songs
   on the card, up to 2 GB.".
-- **Cached Songs** (`NP_CACHED`): local rows sorted by `last_used`, no API/spin, cached-cover
-  tiles; Play/Shuffle and shared sheet (Offline cache).
+- **Search** (`btn_search`): opens our keyboard with the last query; done pushes
+  `NP_SEARCH_RESULTS` (paged 50-row `result.songs`, query title, Play/Shuffle, sheet/likes).
+  Its list key hashes the query (`id=search-<fnv1a32>`), so any language caches; Back returns.
+- **Cached Songs** (`NP_CACHED`): local rows sorted by `last_used`, no API/spin, cached covers;
+  Play/Shuffle and sheet with **Remove** (file, entry, unused cover), refreshing the `N songs ·
+  M MB` footer; popup **Clear All** confirms and calls `ne_cache_clear` (empty index).
 - **Recommendations L1** (`NP_REC_L1`): **Recommended Playlists** (personalized; title and
   copywriter/count sub) and **Daily Recommendations** (recommended songs).
 - **Podcasts L1** (`NP_POD_L1`): **My Subscriptions** (`djradio/get/subed`) and **Discover
@@ -218,9 +230,10 @@ x 8 and text x 56. Track rows use 20 px white title / 18 px grey sub at `LIST_TI
 `M1NL1\t<first_n>\t<first_more>\t<more>\t<offset>\t<truncated>\t<row_count>\t<key>\n` then
 tab-separated rows (`kind`, `flags`, `duration_ms`, `id`, `title`, `sub`, `album`, `art`);
 control bytes save as spaces, UTF-8 bytes stay. Limits: 1 MiB/file, 256 files, 16 MiB total;
-saves trim oldest mtime and remove stale `.lst.tmp`. A mutex serializes calls; invalid,
-oversized, wrong-key or corrupt files are deleted (cache miss). No card or write failure stays
-memory-only; separate from audio/cover caches and scans.
+saves trim oldest mtime and remove stale `.lst.tmp`; after a scan, saves track the count/bytes
+and skip rescans while under limits. A mutex serializes calls; invalid, oversized, wrong-key or
+corrupt files are deleted (cache miss). No card or write failure stays memory-only; separate
+from audio/cover caches and scans.
 
 - **Key and owner**: key is `kind`, API scope, frame id, artist `area/type/initial`, plus `uid`
   for the seven account kinds (Recommended Playlists, Daily Recommendations, My Subscriptions,
@@ -273,14 +286,16 @@ stream tap and keep files.
   (max 2048 entries / 2 MiB). Malformed lines/duplicates skip, missing files drop, bad header or
   oversized index reads empty; load removes `.part`, orphan audio and unreferenced cached
   covers/temp; a failed rewrite deletes the new file. `ne_cache_lookup`, `ne_cache_touch`,
-  `ne_cache_rows`, `ne_cache_remove`, `ne_cache_total` expose the manifest on the UI thread; an
-  unmounted card reads empty and deletes nothing.
+  `ne_cache_touch_lazy`, `ne_cache_flush`, `ne_cache_rows`, `ne_cache_remove`, `ne_cache_clear`,
+  `ne_cache_total` expose the manifest on the UI thread; an unmounted card reads empty and
+  deletes nothing. Playback uses lazy touches flushed at most every 5 s (or on cancel/mode
+  change); direct touch writes at once.
 - **Capacity and eviction**: `NE_AUDIO_MAX` 2 GiB, `NE_AUDIO_FILE_MAX` 512 MiB,
   `NE_AUDIO_MAX_ENTRIES` 2048; complete files plus stream `.part` stay under 2 GiB and the stream
-  control keeps `NET_RESERVE_KB` (32 MiB) free. `cache_make_room` uses actual stream size, evicts
-  lowest `last_used` then `saved_seq`, protects the playing song and live queue ids
-  (`ne_cache_protect_set`); no unprotected candidate refuses. Sequences are persistent monotonic
-  counters, not wall clock; adoption or playing a cached song advances them (`ne_cache_touch`).
+  control keeps `NET_RESERVE_KB` (32 MiB). `cache_make_room` tracks the total while swap-dropping
+  lowest `last_used` then `saved_seq`, protecting current/queue ids (`ne_cache_protect_set`); no
+  candidate refuses. `ne_cache_rows` heapsorts an index array; sequences are persistent monotonic
+  counters advanced by adoption or playback.
 - **Stream adoption**: `ne_cache_adopt_stream(meta, url, done, part, done_path)` validates the
   `.done` record, URL/hash/generation, announced size when known, actual `.part` length, cached
   duplicate, and first byte (`<`, `{`, `[` rejected); `cache_make_room` evicts as needed, `rename`
@@ -298,14 +313,14 @@ stream tap and keep files.
     ([Stream cache](streamtap.md)); a complete EOF `.done` is auto-adopted by the watch table,
     switching its live queue row/slot to the local file (later plays/same-queue jumps use it);
     skipped or stopped partials clean up on disable.
-  - **Off**: normal lists stream remote and ignore cached files; Cached Songs still plays local
-    files via `ne_play_start_cached`.
-  - Stop, logout, mode/source changes, Radio start, kill switch and session deactivation disable
-    the stream tap and clear its partial files.
+  - **Off**: normal lists still play cached rows and stream uncached rows remotely, with no
+    stream tap/new cache; played cached rows still advance LRU. Cached Songs still uses
+    `ne_play_start_cached`.
+  - Stop, logout, mode/source changes, Radio start, kill switch and session deactivation flush
+    lazy LRU writes, disable the stream tap and clear its partial files.
 - **Cached Songs** root uses `pod_ic_songs` (last row on both roots). `NP_CACHED` lists local rows
-  only (`ne_cache_rows`, max 2048), no API/spin, "No Results" when empty, Play/Shuffle and 500-row
-  wrapping queues from the tapped row, cached cover tiles (queued online, offline
-  file/placeholder), Back to root.
+  only (`ne_cache_rows`, max 2048), no API/spin, "No Results" when empty, `N songs · M MB`
+  footer, Play/Shuffle and 500-row wrapping queues, cached cover tiles, Remove/Clear All, Back.
 - **Isolation**: session records stay server tracks even with a cache `REC_PATH`.
   `sbs_playing_stream` is true for `ne_rec_ours`/cache paths (More sheet disables Add/Delete);
   `sbs_play_record` skips HTTP records and cache paths; `recent_note` skips both;
@@ -446,11 +461,13 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
   playlist detail resolves missing metadata in 32-id `/api/v3/song/detail` batches; chart lists and
   artist hot songs are non-paged; truncation shows the caption. Artist filter changes/Back reload
   `/api/v1/artist/list` at offset 0 with saved filters (cached per key); hot songs cut at 1000.
+  Search is paged 50 rows (`result.songs`, query hash cache key). Leaving a level, Back or closing
+  cancels queued old jobs and in-flight matching requests.
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); limits are 512-byte URLs, 2 MiB
   JSON, 32 ids/batch, 512 KiB/2 MiB covers, 8 queued covers, 32 MiB cover cache, 2048 lyric files
   / 128 MiB lyrics. List cache: 1 MiB/file, 256 files, 16 MiB total. Page stack: 8 frames.
 - Offline cache: see Offline cache for limits (2 GiB, 512 MiB/file, 2048 entries, 2 MiB index,
-  60 s stall, 32 MiB reserve); files stay out of the library and survive Sign Out.
+  32 MiB reserve); files stay out of the library and survive Sign Out.
 - Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption or account
   switching beyond Sign Out / Import Cookie. Quality is a request preference: the server may
   return a different level, shown on Info.
@@ -471,11 +488,10 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 
 - Show the returned level on Settings and queue rows.
 - Keep a compatibility table for response code changes and show quality fallback in the picker.
-- Add hardware checks for long playback, URL rotation, download throughput and Bluetooth timing;
-  consider a manual cache size/clear row.
+- Add hardware checks for long playback, URL rotation, download throughput and Bluetooth timing.
 - Lyrics are line-synced only; lyric cache needs the card; downloads are serial with no resume;
   stream records are not queued for stock gapless preload; queues cap at 500 slots.
 
 **Known gaps:** offline, stream and list caches are verified only with mocked stock calls in
-Unicorn; eviction is automatic (no manual clear/size setting), `.part` data is not resumed across
-restarts, list cache trims by mtime and list likes are not persisted.
+Unicorn; `.part` data is not resumed across restarts, list cache trims by mtime and list likes
+are not persisted.

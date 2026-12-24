@@ -278,7 +278,7 @@ touches none of these.
 | `.m1plus/autoeq/` | AutoEq download list and presets | [peq](peq.md) |
 | `.m1plus/subsonic/`, `subsonic.conf` | Subsonic/Navidrome cache and server file | [subsonic](subsonic.md) |
 | `.m1plus/navidrome.index`, `navidrome-view`, `navidrome-art` | Navidrome index/view/art | [subsonic](subsonic.md) |
-| `.m1plus/ne-art/`, `.m1plus/ne-lyrics/` | NetEase cover and synced lyric caches | [netease](netease.md) |
+| `.m1plus/ne-art/`, `.m1plus/ne-cache-art/`, `.m1plus/ne-lyrics/`, `.m1plus/ne-lists/`, `.m1plus/ne-stream/` | NetEase cover, cached-cover, lyric, list and playback-stream caches | [netease](netease.md) |
 | `.m1plus/ne-audio/` | NetEase offline audio cache (`<song_id>.<ext>`, `index`) | [netease](netease.md#offline-cache) |
 | `.m1plus/netease-cookie`, `.m1plus/netease-cookie-import.txt` | NetEase session and cookie import file | [netease](netease.md#sign-in-and-account) |
 | `m1plus-off` | card kill switch (`KILL_SD`, patch/home.h) | [home guard](home-guard.md) |

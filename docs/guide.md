@@ -184,11 +184,13 @@ the actual level is shown in the track details.
 NetEase songs can also be cached on the card under `.m1plus/ne-audio/` for offline listening.
 Choose **Cache** in **NetEase Cloud Music → “...” → Settings**: **While Playing** (default) streams
 immediately and caches the current song from the same playback stream, and **Off** streams
-normally without new caching. **Cached Songs** on the NetEase Cloud Music page (available signed
-in or out) lists the cached songs and plays them offline even in Off mode; the cache is capped at
-2 GB and automatically evicts the oldest or least-recently played songs (keeping the playing song
-and current queue while possible). Changing modes stops an unfinished stream cache but keeps
-existing cache files.
+uncached songs without new caching while still playing songs already on the card. **Cached Songs**
+on the NetEase Cloud Music page (available signed in or out) lists the cached songs and plays
+them offline; tap **...** on a row to remove it or use the page **... → Clear All**. The cache is
+capped at 2 GB and automatically evicts the oldest or least-recently played songs (keeping the
+playing song and current queue while possible). Changing modes stops an unfinished stream cache
+but keeps existing cache files. Use the **Search** button in the NetEase Cloud Music navbar to
+search songs online; results can be played, liked or played from the cache.
 
 NetEase music and its cached files do not appear in your local library, Favorites, Recently
 Played, listening history, Queue History or local scrobble log, and **Find Cover & Lyrics** is

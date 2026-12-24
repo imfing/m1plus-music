@@ -67,7 +67,7 @@ static int ne_bool_member(const char *j, unsigned n, const char *key, int *out) 
 int ne_scope_paged(int scope) {
     return scope == NE_SCOPE_PLAYLISTS || scope == NE_SCOPE_ALBUMS || scope == NE_SCOPE_DJ_SUB ||
            scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_DJ_PROGRAMS || scope == NE_SCOPE_ARTISTS ||
-           scope == NE_SCOPE_ARTIST_ALBUMS;
+           scope == NE_SCOPE_ARTIST_ALBUMS || scope == NE_SCOPE_SEARCH;
 }
 
 /* A id-like field: a JSON string decoded, or a number's exact digits as text. Keeps ids beyond 32/53 bits. */
@@ -519,7 +519,7 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
         ne_row_t r;
         int ok = 0;
         if (scope == NE_SCOPE_RECOMMEND || scope == NE_SCOPE_PLAYLIST_TRACKS || scope == NE_SCOPE_ALBUM_TRACKS ||
-            scope == NE_SCOPE_SONG_DETAILS || scope == NE_SCOPE_ARTIST_SONGS)
+            scope == NE_SCOPE_SONG_DETAILS || scope == NE_SCOPE_ARTIST_SONGS || scope == NE_SCOPE_SEARCH)
             ok = ne_song_row(ev, el, &r);
         else if (scope == NE_SCOPE_PERSONALIZED || scope == NE_SCOPE_PLAYLISTS)
             ok = ne_playlist_row(ev, el, &r, scope == NE_SCOPE_PERSONALIZED, a->uid);
@@ -697,6 +697,11 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
         if (ne_arr(j, n, "hotSongs", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
     } else if (scope == NE_SCOPE_ARTIST_ALBUMS) {
         if (ne_arr(j, n, "hotAlbums", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
+    } else if (scope == NE_SCOPE_SEARCH) {
+        const char *res;
+        unsigned rl;
+        if (ne_obj(j, n, "result", &res, &rl) && ne_arr(res, rl, "songs", &arr, &al))
+            ok = ne_parse_array(scope, arr, al, &a) > 0;
     }
     if (!ok) {
         ne_rows_free(out);
@@ -705,13 +710,45 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
     if (ne_scope_paged(scope)) {
         out->raw_n = a.raw;
         int m;
-        if (ne_bool_member(j, n, "hasMore", &m) || ne_bool_member(j, n, "more", &m)) out->more = m;
+        if (scope == NE_SCOPE_SEARCH) {
+            const char *res;
+            unsigned rl;
+            if (ne_obj(j, n, "result", &res, &rl) &&
+                (ne_bool_member(res, rl, "hasMore", &m) || ne_bool_member(res, rl, "more", &m)))
+                out->more = m;
+        } else if (ne_bool_member(j, n, "hasMore", &m) || ne_bool_member(j, n, "more", &m))
+            out->more = m;
     }
     return 1;
 }
 
 int ne_parse_rows(int scope, const char *j, unsigned n, ne_rows_t *out) {
     return ne_parse_rows_uid(scope, j, n, out, (const char *)0);
+}
+
+static int ne_host_ok(const char *h, unsigned len) {
+    static const char *const suffixes[] = {"music.126.net", "music.163.com", "126.net",
+                                           "163.com",       "netease.com",   (const char *)0};
+    if (!len || len > 128) return 0;
+    for (unsigned i = 0; i < len; ++i) {
+        unsigned char c = (unsigned char)h[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.'))
+            return 0;
+        if (i == 0 && (c == '-' || c == '.')) return 0;
+        if (i + 1 == len && (c == '-' || c == '.')) return 0;
+    }
+    for (int s = 0; suffixes[s]; ++s) {
+        unsigned sl = ne_len(suffixes[s]);
+        if (len < sl) continue;
+        int same = 1;
+        for (unsigned i = 0; i < sl; ++i)
+            if ((h[len - sl + i] | 32) != (suffixes[s][i] | 32)) {
+                same = 0;
+                break;
+            }
+        if (same && (len == sl || h[len - sl - 1] == '.')) return 1;
+    }
+    return 0;
 }
 
 static int ne_url_ok(const char *url, unsigned len) {
@@ -724,9 +761,18 @@ static int ne_url_ok(const char *url, unsigned len) {
     if (https && (url[4] | 32) != 's') return 0;
     unsigned colon = https ? 5u : 4u;
     if (url[colon] != ':' || url[colon + 1] != '/' || url[colon + 2] != '/') return 0;
-    for (unsigned i = 0; i < len; ++i)
-        if (url[i] == '|' || url[i] == '}') return 0;
-    return 1;
+    for (unsigned i = 0; i < len; ++i) {
+        unsigned char c = (unsigned char)url[i];
+        if (c < 0x20 || c == 0x7f || c == ' ' || c == '"' || c == '<' || c == '>' || c == '\\' || c == '^' ||
+            c == '`' || c == '|' || c == '{' || c == '}' || c == '#')
+            return 0;
+    }
+    unsigned hs = need, he = hs;
+    while (he < len && url[he] != '/' && url[he] != '?') {
+        if (url[he] == '@' || url[he] == ':') return 0;
+        ++he;
+    }
+    return ne_host_ok(url + hs, he - hs);
 }
 
 int ne_parse_urls(const char *j, unsigned n, ne_url_t *out, int max) {
