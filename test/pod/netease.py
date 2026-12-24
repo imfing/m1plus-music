@@ -4609,8 +4609,8 @@ def _add_cache_cover(m, url, side=40):
     return p
 
 
-def _ne_cache_m(answers=None):
-    m = Machine()
+def _ne_cache_m(answers=None, cls=Machine):
+    m = cls()
     m.wall = 1800000000
     m.present.add(CA)
     m.fs['/dev/urandom'] = bytes(range(128))
@@ -6659,6 +6659,364 @@ def list_cache_ui_tests(ctx):
            and NE_LIST_OWNER not in mfgo.fs, 'a foreground logged true->false transition clears the list cache and owner')
 
 
+NE_STREAM_CTL = '/tmp/m1plus-stream-cache'
+NE_STREAM_DIR = '/mnt/mmc/.m1plus/ne-stream'
+STREAMTAP_FILE_MAX = 512 << 20
+STREAMTAP_TOTAL_MAX = 2 << 30
+NE_AUDIO_FILE_MAX = 512 << 20
+STREAMTAP_CTL_SIZE = 84
+STREAMTAP_DONE_SIZE = 532
+
+
+class StreamMachine(Machine):
+    """The cache machine with a controllable Radio running flag (patch/radio.c rd_running)."""
+    def _hook(self, u, address, size, _):
+        if self.handlers.get(address) == 'rd_running':
+            self.calls.append(('rd_running',))
+            u.reg_write(UC_MIPS_REG_V0, getattr(self, 'radio', 0) & 0xffffffff)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
+        return super()._hook(u, address, size, _)
+
+
+def _stream_m(answers=None):
+    m = _ne_cache_m(answers, cls=StreamMachine)
+    if 'rd_running' in PSYMS: m.handlers[PSYMS['rd_running']] = 'rd_running'
+    return m
+
+
+def _st_hash(s):
+    h = 2166136261
+    for b in s.encode('utf-8'):
+        h = ((h ^ b) * 16777619) & 0xffffffff
+    return h
+
+
+def _stream_ctl(m):
+    raw = m.fs.get(NE_STREAM_CTL)
+    return struct.unpack('<8sIII64s', raw) if raw is not None and len(raw) == STREAMTAP_CTL_SIZE else None
+
+
+def _stream_done(m, url, gen, size, magic=b'M1SD001\0', url_text=None, hash_=None):
+    h = _st_hash(url) if hash_ is None else hash_
+    text = url if url_text is None else url_text
+    raw = struct.pack('<8sIII512s', magic, h & 0xffffffff, gen & 0xffffffff, size & 0xffffffff, text.encode()[:511])
+    assert len(raw) == STREAMTAP_DONE_SIZE
+    b = m.alloc(STREAMTAP_DONE_SIZE); m.u.mem_write(b, raw)
+    return b
+
+
+def _stream_paths(url, gen):
+    h = _st_hash(url)
+    stem = f'{NE_STREAM_DIR}/{h:08x}-{gen:08x}'
+    return stem + '.part', stem + '.done'
+
+
+def _adopt_stream(m, meta, url, done, part, done_path):
+    return _s32(_call5(m, PSYMS['ne_cache_adopt_stream'], meta, m.cstr(url), done, m.cstr(part), m.cstr(done_path)))
+
+
+def stream_cache_tests(ctx):
+    """Demo stream tap control lifecycle (patch/nestream.c) and cache adoption (patch/neaudio.c)."""
+    expect = ctx.expect
+    one_mib = 1 << 20
+
+    # control file lifecycle
+    m = _stream_m(); m.free_mb = 512
+    stale = f'{NE_STREAM_DIR}/old.part'
+    m.fs[stale] = b'old'
+    m.listing[NE_STREAM_DIR] = [('old.part', 8), ('.', 4), ('..', 4)]
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1,
+           'While Playing with card, Wi-Fi, CA and clock enables the stream tap')
+    ctl = _stream_ctl(m)
+    expect(ctl is not None and ctl[0] == b'M1ST001\0' and ctl[1] != 0 and ctl[4].split(b'\0', 1)[0] == b'music.126.net'
+           and ctl[2] <= STREAMTAP_FILE_MAX and ctl[3] <= STREAMTAP_TOTAL_MAX
+           and ctl[3] == min(STREAMTAP_TOTAL_MAX, (m.free_mb - 32) * one_mib)
+           and ctl[2] == min(STREAMTAP_FILE_MAX, ctl[3]),
+           f'enable writes a valid control file within the cache and free-space budgets ({ctl})')
+    gen, old_total = ctl[1], ctl[3]
+    expect(m.call(PSYMS['ne_stream_gen'], count=1_000_000) == gen, 'ne_stream_gen returns the enabled generation')
+    expect(NE_STREAM_DIR in m.dirs and stale not in m.fs
+           and 'old.part' not in [e[0] for e in m.listing.get(NE_STREAM_DIR, [])],
+           'enable creates the stream directory and removes stale entries')
+    m.call(PSYMS['ne_stream_budget_add'], a0=1000, count=1_000_000)
+    ctl2 = _stream_ctl(m)
+    expect(ctl2 is not None and ctl2[1] == gen and ctl2[3] == old_total + 1000
+           and ctl2[2] == min(STREAMTAP_FILE_MAX, ctl2[3]),
+           'budget_add raises max_total and max_file in the same generation control')
+    m.call(PSYMS['ne_stream_budget_add'], a0=3 << 30, count=1_000_000)
+    ctl3 = _stream_ctl(m)
+    expect(ctl3 is not None and ctl3[1] == gen and ctl3[3] == STREAMTAP_TOTAL_MAX and ctl3[2] == STREAMTAP_FILE_MAX,
+           'budget_add caps max_total at 2 GiB and max_file at 512 MiB')
+    late = f'{NE_STREAM_DIR}/late.part'
+    m.fs[late] = b'late'; m.listing.setdefault(NE_STREAM_DIR, []).append(('late.part', 8))
+    m.fs[NE_STREAM_CTL + '.tmp'] = b'tmp'
+    m.call(PSYMS['ne_stream_disable'], count=5_000_000)
+    expect(NE_STREAM_CTL not in m.fs and NE_STREAM_CTL + '.tmp' not in m.fs and late not in m.fs
+           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
+           'disable removes the control, its temp and every stream directory file and clears gen')
+
+    m = _stream_m(); m.free_mb = 512
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1, 'second enable starts a fresh session')
+    keep = f'{NE_STREAM_DIR}/keep.part'
+    m.fs[keep] = b'keep'; m.listing[NE_STREAM_DIR] = [('keep.part', 8)]
+    m.card_mounted = False
+    m.call(PSYMS['ne_stream_disable'], count=5_000_000)
+    expect(NE_STREAM_CTL not in m.fs and keep in m.fs and ('keep.part', 8) in m.listing[NE_STREAM_DIR]
+           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
+           'disable without a card still unlinks the control but clears no stream files')
+
+    m = _stream_m(); m.free_mb = 512
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1, 'cancel integration session enables')
+    cancel_stale = f'{NE_STREAM_DIR}/cancel.part'
+    m.fs[cancel_stale] = b'cancel'; m.listing.setdefault(NE_STREAM_DIR, []).append(('cancel.part', 8))
+    m.call(PSYMS['ne_cache_cancel'], count=5_000_000)
+    expect(NE_STREAM_CTL not in m.fs and cancel_stale not in m.fs
+           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
+           'ne_cache_cancel disables the stream tap and clears its directory')
+
+    # 2 GiB cap with plenty of card space; cache total lowers the budget
+    m = _stream_m(); m.free_mb = 4096
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1 and _stream_ctl(m)[3] == STREAMTAP_TOTAL_MAX
+           and _stream_ctl(m)[2] == STREAMTAP_FILE_MAX,
+           'with ample free space the control is capped at 2 GiB total and 512 MiB per file')
+    m = _stream_m(); m.free_mb = 4096
+    _cache_file(m, '75999', 'flac', b'cached')
+    _cache_index(m, [{'id': '75999', 'title': 'Cached', 'size': 1000, 'last': 1, 'saved': 1}])
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1
+           and _stream_ctl(m)[3] == STREAMTAP_TOTAL_MAX - 1000,
+           'the stream budget accounts for bytes already used by the offline cache')
+
+    # guards refuse enable without writing a control file
+    guards = [
+        ('mode Off', lambda x: x.fs.__setitem__(NE_CACHE_SET, b'0\n')),
+        ('mode Before Play', lambda x: x.fs.__setitem__(NE_CACHE_SET, b'2\n')),
+        ('card unmounted', lambda x: setattr(x, 'card_mounted', False)),
+        ('kill switch', lambda x: x.fs.__setitem__('/mnt/mmc/m1plus-off', b'')),
+        ('no wifi', lambda x: setattr(x, 'wifi', -1)),
+        ('missing CA', lambda x: x.present.discard(CA)),
+        ('wall clock unset', lambda x: setattr(x, 'wall', 0)),
+        ('free space below reserve', lambda x: setattr(x, 'free_mb', 32)),
+        ('radio running', lambda x: setattr(x, 'radio', 1)),
+    ]
+    for label, setup in guards:
+        mm = _stream_m(); setup(mm)
+        expect(s32(mm.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 0 and NE_STREAM_CTL not in mm.fs
+               and mm.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
+               f'{label}: stream enable is refused without a control file')
+
+    # boot cleanup
+    m = _stream_m()
+    boot_file = f'{NE_STREAM_DIR}/boot.part'
+    m.fs[NE_STREAM_CTL] = b'ctl'; m.fs[NE_STREAM_CTL + '.tmp'] = b'tmp'
+    m.fs[boot_file] = b'boot'; m.listing[NE_STREAM_DIR] = [('boot.part', 8)]
+    m.call(PSYMS['ne_stream_boot'], count=5_000_000)
+    expect(NE_STREAM_CTL not in m.fs and NE_STREAM_CTL + '.tmp' not in m.fs and boot_file not in m.fs,
+           'ne_stream_boot unlinks the control, its temp and stream directory files when the card is mounted')
+    m = _stream_m()
+    m.fs[NE_STREAM_CTL] = b'ctl'; m.fs[NE_STREAM_CTL + '.tmp'] = b'tmp'
+    m.fs[boot_file] = b'boot'; m.listing[NE_STREAM_DIR] = [('boot.part', 8)]
+    m.card_mounted = False
+    m.call(PSYMS['ne_stream_boot'], count=5_000_000)
+    expect(NE_STREAM_CTL not in m.fs and NE_STREAM_CTL + '.tmp' not in m.fs and boot_file in m.fs
+           and ('boot.part', 8) in m.listing[NE_STREAM_DIR],
+           'ne_stream_boot without a card still unlinks the control but clears no stream files')
+
+    # adoption API: matching part/done becomes a cache entry, saved id, row and cover request
+    url = 'https://m7.music.126.net/stream/77001.flac'
+    data = b'fLaC' + bytes(range(60))
+    gen = 7
+    part, done_path = _stream_paths(url, gen)
+    art = 'https://img/stream-art'
+    m = _stream_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'j' * 20, 'ctype': 'image/jpeg'}])
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, gen, len(data))
+    meta = _cache_ent(m, '77001', 'Stream Title', 'Stream Artist', 'Stream Album', art, 'lossless', 'flac', len(data), 4321)
+    expect(_adopt_stream(m, meta, url, done, part, done_path) == 1,
+           'a complete stream part with matching done metadata is adopted')
+    final = f'{NE_AUDIO_DIR}/77001.flac'
+    expect(m.fs.get(final) == data and part not in m.fs and done_path not in m.fs,
+           'adoption renames the part to the cache file and removes part and done')
+    buf = m.alloc(ENT_SIZE)
+    r = s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('77001'), a1=buf, count=5_000_000))
+    ent = _cache_ent_read(m, buf) if r == 1 else {}
+    expect(r == 1 and ent.get('title') == 'Stream Title' and ent.get('sub') == 'Stream Artist' and ent.get('album') == 'Stream Album'
+           and ent.get('size') == len(data) and ent.get('dur') == 4321 and ent.get('path') == final
+           and ent.get('file') == '77001.flac' and ent.get('art') == art and ent.get('type') == 'flac' and ent.get('level') == 'lossless'
+           and NE_AUDIO_INDEX in m.fs,
+           f'the adopted entry is indexed with its metadata and actual size ({ent})')
+    sid = m.alloc(32)
+    expect(m.call(PSYMS['ne_cache_take_saved'], a0=sid, a1=32, count=1_000_000) == 1 and m.read_cstr(sid) == '77001',
+           'adoption reports the saved song id')
+    rows_out = m.alloc(ROWS_SIZE); m.u.mem_write(rows_out, bytes(ROWS_SIZE))
+    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
+    rows = [_row(m, m.word(rows_out) + i * ROW_SIZE) for i in range(n)]
+    expect(n == 1 and rows[0]['id'] == '77001' and rows[0]['title'] == 'Stream Title' and rows[0]['kind'] == NE_ROW_SONG,
+           'the adopted song appears in the cache rows')
+    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
+    expect(m.thread is not None, 'adoption requests a cached cover download')
+    cp = _cache_cover_path(m, art)
+    if m.thread is not None:
+        worker = m.thread
+        m.call(worker[0], a0=worker[1], count=1 << 31)
+    expect(m.site.reqs and m.site.reqs[-1]['url'] == art + '?param=500y500' and cp in m.fs,
+           'the requested cached cover is downloaded into ne-cache-art')
+
+    # unknown announced size is accepted and indexed with the actual size
+    url = 'https://m7.music.126.net/stream/77002.flac'
+    data = b'fLaC' + b'u' * 40
+    part, done_path = _stream_paths(url, 8)
+    m = _stream_m()
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, 8, len(data))
+    meta = _cache_ent(m, '77002', 'Unknown Size', 'Artist', 'Album', '', 'lossless', 'flac', 0, 1000)
+    final = f'{NE_AUDIO_DIR}/77002.flac'
+    expect(_adopt_stream(m, meta, url, done, part, done_path) == 1 and m.fs.get(final) == data
+           and part not in m.fs and done_path not in m.fs,
+           'an unknown announced size adopts the part and uses the actual done size')
+    buf = m.alloc(ENT_SIZE)
+    r = s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('77002'), a1=buf, count=5_000_000))
+    expect(r == 1 and _cache_ent_read(m, buf)['size'] == len(data),
+           'the adopted entry size comes from the done record when meta size was unknown')
+
+    # announced size mismatch is rejected and cleaned
+    url = 'https://m7.music.126.net/stream/77003.flac'
+    data = b'fLaC' + b'm' * 30
+    part, done_path = _stream_paths(url, 9)
+    m = _stream_m()
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, 9, len(data))
+    meta = _cache_ent(m, '77003', 'Mismatch', 'Artist', 'Album', '', 'lossless', 'flac', len(data) + 1, 1000)
+    expect(_adopt_stream(m, meta, url, done, part, done_path) == 0
+           and f'{NE_AUDIO_DIR}/77003.flac' not in m.fs and NE_AUDIO_INDEX not in m.fs
+           and part not in m.fs and done_path not in m.fs,
+           'an announced size mismatch rejects adoption and removes part and done')
+
+    # bad done metadata, missing/empty/bad-first-byte parts all reject and clean up
+    base_url = 'https://m7.music.126.net/stream/77100.flac'
+    base_data = b'fLaC' + b'v' * 20
+    done_cases = [
+        ('bad done magic', dict(magic=b'BADMAG\0')),
+        ('url hash mismatch', dict(hash_=_st_hash(base_url) ^ 1)),
+        ('zero generation', dict(gen=0)),
+        ('zero stream size', dict(size=0)),
+        ('size over 512 MiB', dict(size=NE_AUDIO_FILE_MAX + 1)),
+        ('wrong url text', dict(url_text='https://m7.music.126.net/stream/other.flac')),
+    ]
+    for label, over in done_cases:
+        m = _stream_m()
+        part, done_path = _stream_paths(base_url, 7)
+        m.fs[part] = base_data; m.fs[done_path] = b'done'
+        done = _stream_done(m, base_url, over.get('gen', 7), over.get('size', len(base_data)),
+                            magic=over.get('magic', b'M1SD001\0'), url_text=over.get('url_text', base_url),
+                            hash_=over.get('hash_'))
+        meta = _cache_ent(m, '77101', 'Bad Done', 'Artist', 'Album', '', 'lossless', 'flac', 0, 1000)
+        expect(_adopt_stream(m, meta, base_url, done, part, done_path) == 0
+               and f'{NE_AUDIO_DIR}/77101.flac' not in m.fs and NE_AUDIO_INDEX not in m.fs
+               and part not in m.fs and done_path not in m.fs,
+               f'{label}: adoption is refused and part/done are removed')
+
+    m = _stream_m()
+    part, done_path = _stream_paths(base_url, 7)
+    m.fs[done_path] = b'done'
+    done = _stream_done(m, base_url, 7, len(base_data))
+    meta = _cache_ent(m, '77102', 'Missing Part', 'Artist', 'Album', '', 'lossless', 'flac', 0, 1000)
+    expect(_adopt_stream(m, meta, base_url, done, part, done_path) == 0
+           and f'{NE_AUDIO_DIR}/77102.flac' not in m.fs and NE_AUDIO_INDEX not in m.fs
+           and part not in m.fs and done_path not in m.fs,
+           'a missing part file is refused and the done marker is removed')
+
+    for label, content in (('empty part', b''), ('HTML first byte', b'<html>not audio</html>'),
+                           ('JSON first byte', b'{"code":400}'), ('JSON array first byte', b'[1,2,3]')):
+        m = _stream_m()
+        part, done_path = _stream_paths(base_url, 7)
+        m.fs[part] = content; m.fs[done_path] = b'done'
+        done = _stream_done(m, base_url, 7, len(content) if content else 10)
+        meta = _cache_ent(m, '77103', 'Bad Bytes', 'Artist', 'Album', '', 'lossless', 'flac', 0, 1000)
+        expect(_adopt_stream(m, meta, base_url, done, part, done_path) == 0
+               and f'{NE_AUDIO_DIR}/77103.flac' not in m.fs and NE_AUDIO_INDEX not in m.fs
+               and part not in m.fs and done_path not in m.fs,
+               f'{label}: adoption is refused and part/done are removed')
+
+    # already cached song is not overwritten
+    m = _stream_m()
+    old_data = b'fLaC' + b'o' * 10
+    old_path = _cache_file(m, '78001', 'flac', old_data)
+    _cache_index(m, [{'id': '78001', 'title': 'Existing', 'size': len(old_data), 'last': 1, 'saved': 1}])
+    url = 'https://m7.music.126.net/stream/78001.flac'
+    data = b'fLaC' + b'n' * 20
+    part, done_path = _stream_paths(url, 10)
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, 10, len(data))
+    meta = _cache_ent(m, '78001', 'New Stream', 'Artist', 'Album', '', 'lossless', 'flac', len(data), 1000)
+    expect(_adopt_stream(m, meta, url, done, part, done_path) == 0 and part not in m.fs and done_path not in m.fs
+           and m.fs.get(old_path) == old_data and b'Existing' in m.fs[NE_AUDIO_INDEX] and b'New Stream' not in m.fs[NE_AUDIO_INDEX],
+           'an already cached song is refused and left untouched while part/done are cleaned')
+
+    # index write failure removes the renamed final file too
+    m = _stream_m()
+    url = 'https://m7.music.126.net/stream/78100.flac'
+    data = b'fLaC' + b'i' * 20
+    part, done_path = _stream_paths(url, 11)
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, 11, len(data))
+    meta = _cache_ent(m, '78100', 'Index Fail', 'Artist', 'Album', '', 'lossless', 'flac', len(data), 1000)
+    m.fail.add(('write', NE_AUDIO_INDEX + '.tmp'))
+    expect(_adopt_stream(m, meta, url, done, part, done_path) == 0
+           and f'{NE_AUDIO_DIR}/78100.flac' not in m.fs and part not in m.fs and done_path not in m.fs
+           and NE_AUDIO_INDEX not in m.fs and NE_AUDIO_INDEX + '.tmp' not in m.fs,
+           'an index write failure removes the adopted file and leaves no index entry')
+
+    # full cache with every entry protected refuses adoption
+    m = _stream_m()
+    _cache_file(m, '79001', 'flac', b'p')
+    _cache_index(m, [{'id': '79001', 'title': 'Protected', 'size': (2 << 30) - 10, 'last': 1, 'saved': 1}], next_seq=5)
+    m.call(PSYMS['ne_cache_protect_set'], a0=m.cstr('79001'), a1=0, a2=0, count=1_000_000)
+    url = 'https://m7.music.126.net/stream/79002.flac'
+    data = b'fLaC' + b'p' * 60
+    part, done_path = _stream_paths(url, 12)
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, 12, len(data))
+    meta = _cache_ent(m, '79002', 'No Room', 'Artist', 'Album', '', 'lossless', 'flac', len(data), 1000)
+    expect(_adopt_stream(m, meta, url, done, part, done_path) == 0 and part not in m.fs and done_path not in m.fs
+           and f'{NE_AUDIO_DIR}/79001.flac' in m.fs and NE_AUDIO_INDEX in m.fs
+           and b'79002' not in m.fs[NE_AUDIO_INDEX],
+           'a full cache with all entries protected refuses adoption without eviction')
+
+    # eviction credits freed bytes to the active stream control budget
+    m = _stream_m()
+    big_id, old_id, new_id = '79601', '79602', '79603'
+    old_size, new_size = 400, 200
+    _cache_file(m, big_id, 'flac', b'big')
+    _cache_file(m, old_id, 'flac', b'old')
+    _cache_index(m, [{'id': big_id, 'title': 'Big', 'size': (2 << 30) - 500, 'last': 2, 'saved': 1},
+                     {'id': old_id, 'title': 'Old', 'size': old_size, 'last': 1, 'saved': 2}], next_seq=5)
+    m.call(PSYMS['ne_cache_protect_set'], a0=m.cstr(big_id), a1=0, a2=0, count=1_000_000)
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1, 'eviction: stream control is enabled')
+    ctl0 = _stream_ctl(m)
+    gen0, total0 = ctl0[1], ctl0[3]
+    expect(total0 == 100 and ctl0[2] == 100, f'eviction: the control budget starts from the remaining cache room ({ctl0})')
+    url = 'https://m7.music.126.net/stream/79603.flac'
+    data = b'fLaC' + b'e' * (new_size - 4)
+    part, done_path = _stream_paths(url, 13)
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, 13, len(data))
+    meta = _cache_ent(m, new_id, 'New', 'Artist', 'Album', '', 'lossless', 'flac', len(data), 1000)
+    expect(_adopt_stream(m, meta, url, done, part, done_path) == 1 and part not in m.fs and done_path not in m.fs
+           and f'{NE_AUDIO_DIR}/{new_id}.flac' in m.fs and f'{NE_AUDIO_DIR}/{old_id}.flac' not in m.fs
+           and f'{NE_AUDIO_DIR}/{big_id}.flac' in m.fs,
+           'adoption evicts the oldest unprotected entry and keeps the protected one')
+    ctl1 = _stream_ctl(m)
+    expect(ctl1 is not None and ctl1[1] == gen0 and ctl1[3] == total0 + old_size,
+           f'eviction credits the freed bytes to the same-generation control budget ({ctl0} -> {ctl1})')
+    buf = m.alloc(ENT_SIZE)
+    r_new = s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr(new_id), a1=buf, count=5_000_000))
+    ent_new = _cache_ent_read(m, buf) if r_new == 1 else {}
+    r_old = s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr(old_id), a1=0, count=5_000_000))
+    expect(r_new == 1 and ent_new['size'] == new_size and r_old == 0,
+           'the evicted entry is gone from the index and the adopted entry is listed')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
-            charts_tests, artist_ui_tests, cache_tests, list_cache_tests]
+            charts_tests, artist_ui_tests, cache_tests, list_cache_tests, stream_cache_tests]

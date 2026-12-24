@@ -2,6 +2,7 @@
 #pragma once
 #include "covercache.h"
 #include "neparse.h"
+#include "streamtap.h"
 
 #define NE_CACHE_FILE "/mnt/data/m1plus/netease-cache"
 #define NE_AUDIO_DIR CARD_DIR "/ne-audio"
@@ -56,3 +57,6 @@ int ne_cache_take_saved(char *song_id, unsigned cap);
 void ne_cache_protect_set(const char *current_id, const char *const *ids, int n);
 /* Hooks for Before Play hook 16: current queue record's local cache path. */
 int ne_cache_before_start(void);
+/* Adopt a completed hciplayer stream piece into the offline cache; 1 when renamed/indexed, 0 after cleaning part/done. */
+int ne_cache_adopt_stream(const ne_cache_ent_t *meta, const char *url, const streamtap_done_t *done,
+                          const char *part_path, const char *done_path);

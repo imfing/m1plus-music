@@ -27,6 +27,7 @@
 #include "home.h"
 #include "xfade.h"
 #include "entries.h"
+#include "nestream.h"
 
 enum { H_NEW = 0, H_OFF, H_ARMED, H_PROVEN };
 
@@ -423,6 +424,7 @@ void home_boot(void *win) {
     vupage_boot(); /* a VU Meter mark left by an earlier run (docs/modules/vu.md) */
     rd_icy_boot(); /* a radio ICY metadata mark left by an earlier run (docs/modules/radio.md) */
     xfade_boot(); /* a crossfade runtime mark left by an earlier run (docs/modules/crossfade.md) */
+    ne_stream_boot(); /* a stream tap control and partial streams left by an earlier run (patch/nestream.c) */
     if (hs.state == H_NEW) hm_arm();
     if (hm_ready()) {
         hs.home = win;

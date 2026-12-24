@@ -12,6 +12,8 @@
 #include "neplay.h"
 #include "neaudio.h"
 #include "necover.h"
+#include "nestream.h"
+#include "streamtap.h"
 
 #define NE_DNAME 11 /* struct dirent (MIPS o32): d_name at 11 */
 #define NE_CACHE_LINE 1024
@@ -585,6 +587,86 @@ static int cache_make_room(unsigned long long need, int need_slot, unsigned long
     return 1;
 }
 
+static void cache_adopt_cleanup(const char *part_path, const char *done_path) {
+    if (part_path) unlink(part_path);
+    if (done_path) unlink(done_path);
+}
+
+int ne_cache_adopt_stream(const ne_cache_ent_t *meta, const char *url, const streamtap_done_t *done,
+                          const char *part_path, const char *done_path) {
+    char path[NE_AUDIO_PATH];
+    if (!meta || !url || !url[0] || !done || !part_path || !done_path) {
+        cache_adopt_cleanup(part_path, done_path);
+        return 0;
+    }
+    if (!m1_card_mounted() || !c_id_ok(meta->song_id) || !meta->song_id[0] ||
+        !ne_cache_path_for(meta->song_id, meta->type, path, sizeof path))
+        goto fail;
+    int magic_ok = 1;
+    for (unsigned i = 0; i < sizeof done->magic; ++i)
+        if (done->magic[i] != STREAMTAP_DONE_MAGIC[i]) {
+            magic_ok = 0;
+            break;
+        }
+    if (!magic_ok || !done->gen || !done->size || done->size > NE_AUDIO_FILE_MAX ||
+        done->url_hash != st_url_hash(url) || done->url[STREAMTAP_URL_MAX - 1] != 0 || !c_same(done->url, url) ||
+        (meta->size && meta->size != done->size))
+        goto fail;
+    if (ne_cache_lookup(meta->song_id, (ne_cache_ent_t *)0)) goto fail;
+    unsigned n = 0;
+    char *head = m1_read_file(part_path, 4, &n);
+    int bad = !head || !n || head[0] == '<' || head[0] == '{' || head[0] == '[';
+    if (head) free(head);
+    if (bad) goto fail;
+    cache_load();
+    unsigned long long before = ne_cache_total(), cap = 0;
+    int room = cache_make_room(done->size, 1, &cap);
+    unsigned long long after = ne_cache_total();
+    if (before > after) ne_stream_budget_add((unsigned)(before - after));
+    if (!room || done->size > cap) goto fail;
+    if (rename(part_path, path) != 0) goto fail;
+    net_sync_dir(NE_AUDIO_DIR);
+    if (!ce || cn >= NE_AUDIO_MAX_ENTRIES) {
+        unlink(path);
+        goto fail;
+    }
+    ne_cache_ent_t *e = &ce[cn];
+    memset(e, 0, sizeof *e);
+    c_copy(e->song_id, sizeof e->song_id, meta->song_id);
+    c_copy(e->title, sizeof e->title, meta->title);
+    c_copy(e->sub, sizeof e->sub, meta->sub);
+    c_copy(e->album, sizeof e->album, meta->album);
+    c_copy(e->art, sizeof e->art, meta->art);
+    c_copy(e->level, sizeof e->level, meta->level);
+    c_copy(e->type, sizeof e->type, meta->type);
+    c_copy(e->path, sizeof e->path, path);
+    const char *base = e->path;
+    for (const char *p = e->path; *p; ++p)
+        if (*p == '/') base = p + 1;
+    c_copy(e->file, sizeof e->file, base);
+    e->size = done->size;
+    e->duration_ms = meta->duration_ms;
+    e->saved_seq = next_seq++;
+    e->last_used = next_seq++;
+    if (next_seq == 0) next_seq = 1;
+    cn++;
+    if (cache_save() != 0) {
+        cn--;
+        unlink(path);
+        goto fail;
+    }
+    pthread_mutex_lock(cw.mu);
+    c_copy(cw.saved_id, sizeof cw.saved_id, e->song_id);
+    pthread_mutex_unlock(cw.mu);
+    char cover_path[96];
+    ne_cached_cover_get(e->art, cover_path, sizeof cover_path);
+    unlink(done_path);
+    return 1;
+fail:
+    cache_adopt_cleanup(part_path, done_path);
+    return 0;
+}
+
 static void cache_job_from(cache_job_t *j, const ne_cache_ent_t *m, const char *url, const char *type,
                            unsigned url_size, unsigned prio) {
     memset(j, 0, sizeof *j);
@@ -890,6 +972,7 @@ void ne_cache_cancel(void) {
     cw.saved_id[0] = 0;
     pthread_mutex_unlock(cw.mu);
     if (had && drop[0]) unlink(drop);
+    ne_stream_disable();
 }
 
 int ne_cache_take_failed(char *song_id, unsigned cap) {
