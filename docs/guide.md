@@ -169,11 +169,12 @@ once the cookies verify). Your session is saved in `.m1plus/netease-cookie` on t
 Out** in the account view removes it and stops NetEase playback.
 
 Browse **Recommendations** (recommended playlists and daily songs), **Charts** (official main
-charts and other charts), **Artists** (filter by area and type; open an artist for **Hot Songs**
-and **Albums**), **Podcasts** (your subscriptions and popular shows) and **My Music** (recently
-played, created and saved playlists, and albums). On **Artists**, pick an area (All, Chinese,
-Western, Japanese, Korean, Other) and type (All, Male, Female, Group); tapping an artist shows
-**Hot Songs** and **Albums** (with release years; tap an album to open its songs). Tapping a track
+charts and other charts), **Artists** (filter by area, type and initial; open an artist for
+**Hot Songs** and **Albums**), **Podcasts** (your subscriptions and popular shows) and **My Music**
+(recently played, created and saved playlists, and albums). On **Artists**, pick an area (All,
+Chinese, Western, Japanese, Korean, Other), type (All, Male, Female, Group) and initial (Popular
+by default, A–Z or #); tapping an artist shows **Hot Songs** and **Albums** (with release years;
+tap an album to open its songs). Tapping a track
 plays it directly over the internet; playlist, album and artist hot-song pages also have **Play**
 and **Shuffle**. Tap **...** on a track for **Play Now** or **Like / Unlike**.
 Choose **Audio Quality** in **NetEase Cloud Music → “...” → Settings**: Standard, Higher, Very

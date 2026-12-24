@@ -100,7 +100,7 @@ cookies stay); logout identifies the session before clearing the jar. Endpoints 
 | Personalized playlists | `/api/personalized/playlist` | `limit=30&total=true&n=1000` |
 | Daily recommendations | `/api/v3/discovery/recommend/songs` | no fields |
 | Charts | `/api/toplist` | no fields; `list[]` (`id`, `name`, `updateFrequency`, `coverImgUrl`); `artistToplist` ignored |
-| Artist list | `/api/artist/list` | `type=<type>&area=<area>&initial=-1&limit=30&offset=<offset>` (paged); `artists[]` (`id`, `name`, `alias[]`, `img1v1Url` / `picUrl`), `more` |
+| Artist list | `/api/artist/list` | `type=<type>&area=<area>&initial=<initial>&limit=30&offset=<offset>` (paged); `initial` `-1` Popular, `65..90` A–Z, `0` #; `artists[]` (`id`, `name`, `alias[]`, `img1v1Url` / `picUrl`), `more` |
 | Artist hot songs | `/api/artist/<enc id>` | no fields; `hotSongs[]` (song rows; non-paged) |
 | Artist albums | `/api/artist/albums/<enc id>` | `limit=30&offset=<offset>` (paged); `hotAlbums[]` (album rows, `publishTime` year) |
 | User playlists | `/api/user/playlist` | `uid=<id>&limit=50&offset=<offset>` (paged) |
@@ -121,33 +121,30 @@ Row parsing (`neparse.c`) has bounded strings (`NE_ID` 32, `NE_TITLE` 128, `NE_S
 when more rows exist or `trackCount > 1000`. Chart rows map `/api/toplist` `list[]` to playlist
 rows; missing `id`/`name` skips the chart, an invalid or too-long `coverImgUrl` leaves art empty,
 and `artistToplist` is ignored. Artist rows (`NE_ROW_ARTIST`) join `alias[]` with `", "` (bounded
-`NE_SUB`), take `img1v1Url` then `picUrl`, upgrade `http://` cover URLs to `https://` and skip
-malformed/no-id entries; artist `hotSongs` reuse the song row parser (non-paged) and `hotAlbums`
-reuse the album row parser with the 4-digit UTC release year from `publishTime` (empty if
-missing, malformed or outside 1000..2999). Paged scopes are user playlists, subscribed albums,
-subscribed podcasts, discover podcasts, podcast programs, artist list and artist albums (30 rows
-for discover podcasts, artist list and artist albums; the others 50). Recently Played is
-deduplicated by id in first-seen order.
+`NE_SUB`), take `img1v1Url` then `picUrl`, upgrade `http://` covers to `https://` and skip
+malformed/no-id entries; artist `hotSongs` reuse the song parser (non-paged), `hotAlbums` the
+album parser with 4-digit UTC year from `publishTime` (empty if missing/malformed or outside
+1000..2999). Paged scopes are user playlists, subscribed albums/podcasts, discover podcasts,
+podcast programs and artist list/albums (30 rows for discover podcasts and artist list/albums;
+others 50). Recently Played is deduplicated by id in first-seen order.
 Playlist rows carry grouping bits (`NE_ROW_LIKED`, `NE_ROW_OWNED`, `NE_ROW_SUBSCRIBED`);
 `specialType == 5` (liked) is placed first in Created Playlists; Created keeps owned rows and
 Subscribed keeps subscribed rows not owned by the account (using the account uid when present).
 URL answers keep only `http(s)` URLs without `|` or `}` under 512 bytes with any present item code
-equal to 200; trial items are marked and filtered at playback. Results are claimed by kind and
-request generation, so page, login and playback consumers cannot steal each other's results; a
-full result ring evicts the oldest result, and stale page/login results are dropped on
-navigation/close or when their generation is replaced. `ne_auth_gen` increments on
-login/import/logout; `ne_api_cancel_all` drops queued jobs and pending results. Errors map to
-`NE_NOWIFI`, `NE_NOCLOCK`, `NE_NOCERT`, `NE_CERT`, `NE_AUTH`, `NE_BLOCKED` (301/account mismatch
-and `-462`/`8821`/`8810`) or `NE_ERR`; a guard failure opening the logged account view shows that
-reason instead of leaving it blank.
+200; trial items are marked and filtered at playback. Results are claimed by kind and request
+generation; a full ring evicts the oldest and stale page/login results drop on navigation/close
+or generation replacement. `ne_auth_gen` increments on login/import/logout; `ne_api_cancel_all`
+drops queued jobs and pending results. Errors map to `NE_NOWIFI`, `NE_NOCLOCK`, `NE_NOCERT`,
+`NE_CERT`, `NE_AUTH`, `NE_BLOCKED` (301/account mismatch and `-462`/`8821`/`8810`) or `NE_ERR`;
+a guard failure opening the logged account view shows that reason instead of leaving it blank.
 
 ## Browsing (`m1plus_nemusic`)
 
 `patch/nepage.c` paints one content view in `EVT_AFTER_PAINT`; a 250 ms timer clears expired
 lists, takes only its API kinds and repaints. The navbar has Back, the small title, the "..."
 capsule (`btn_more`) and Now Playing; large/small titles use `m1_fit` to cut translated titles to
-296/156 px with an ellipsis. The 8-frame level stack holds `kind`, title, id, scroll, generation
-and artist `area`/`type`. Opening a row pushes a frame; **Back** closes an open sheet/popup
+296/156 px with an ellipsis. The 8-frame level stack holds `kind`, title, id, scroll, generation and artist
+`area`/`type`/`initial`. Opening a row pushes a frame; **Back** closes an open sheet/popup
 first, otherwise pops a frame, restores scroll (and artist filters) and reloads the level,
 closing at the root. Menu rows use the 24 px icon at x 16 and text x 56 with hairline and chevron;
 cover rows (charts, artists/albums, playlists, podcasts, tracks) use a 40 px tile at x 8 and
@@ -185,16 +182,19 @@ insensitive together).
   excludes them and keeps API order. A chart row opens the existing playlist tracks page (same
   playback and likes); Back reloads the chart list and restores its scroll offset. There is no
   chart cache or automatic refresh.
-- **Artists** (`NP_ARTISTS`): two non-sticky filter rows: row 0 area All `-1`, Chinese `7`,
+- **Artists** (`NP_ARTISTS`): three non-sticky filter rows: row 0 area All `-1`, Chinese `7`,
   Western `96`, Japanese `8`, Korean `16`, Other `0`; row 1 type All `-1`, Male `1`, Female `2`,
-  Group `3`. Chips are 26 px high in a 28 px pitch at y 54/82; the selected chip paints a #2C2C2E
-  pill (white 12 px `label_chip_on`), the rest #AAAAAA `label_badge`, without mutating styles in
-  paint. Artist rows start at y 112: 52 px single-line rows, 40 px square avatar at x 8 (cover
-  cache/placeholder), name x 56, chevron/hairline; loading, "No Results", error, retry footer and
-  paging reuse API list rules. Paging is `limit=30`, cumulative rows capped at 1000. A filter tap
-  resets offset 0, clears rows, drops the old generation and keeps the other filter; reselecting
-  the same value is a no-op. An artist opens static L1 (`NP_ART_L1`) titled with its name and
-  rows **Hot Songs** (`pod_ic_songs`) and **Albums** (`pod_ic_albums`).
+  Group `3`; row 2 initial `Popular` `-1` (default), `A`–`Z` `65..90`, `#` `0`. Chips are 26 px
+  high in a 28 px pitch at y 54/82, then wrapped initial lines: 12 px text plus 12 px padding,
+  2 px gap, x 5..315. The selected chip paints a #2C2C2E pill (white 12 px `label_chip_on`), the
+  rest #AAAAAA `label_badge`, without mutating styles in paint. Artist rows start at
+  `54 + (2 + initial_rows) * 28 + 2`: 52 px single-line rows, 40 px square avatar at x 8 (cover
+  cache/placeholder), name x 56, chevron/hairline; loading, "No Results", error, retry footer,
+  scroll and paging use that top. Paging is `limit=30` with `initial`, cumulative rows capped at
+  1000. A filter tap resets offset 0, clears rows, drops the old generation and keeps the other
+  two filters; reselecting the same value is a no-op. Back restores all three filters. An artist
+  opens static L1 (`NP_ART_L1`) titled with its name and rows **Hot Songs** (`pod_ic_songs`) and
+  **Albums** (`pod_ic_albums`).
 - **Artist pages**: **Hot Songs** (`NP_ARTIST_SONGS`) is a non-paged track list from
   `/api/artist/<id>` with Play/Shuffle pills, VIP/TRIAL badges, row sheet, likes and
   `ne_play_start`. **Albums** (`NP_ARTIST_ALBUMS`) is a paged `limit=30` two-line 64 px list of
@@ -445,8 +445,8 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
   fetch 50-row pages (30 for discover podcasts, artist list/albums) on scroll, deduplicate ids and
   stop at 1000 cumulative rows; playlist detail resolves missing metadata in 32-id batches via
   `/api/v3/song/detail`; chart lists and artist hot songs are non-paged (one request per level);
-  truncation shows the caption. Artist browsing has no extra cache: each filter change/Back
-  requests `/api/artist/list` at offset 0 with the saved area/type; hot songs are one list cut at
+  truncation shows the caption. Artist browsing has no cache: filter changes/Back request
+  `/api/artist/list` at offset 0 with saved area/type/initial; hot songs are one list cut at
   1000 rows.
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); limits are 512 bytes per URL,
   2 MiB JSON, 32 ids per batch, 512 KiB/2 MiB covers, 8 queued covers, 32 MiB cover cache, 2048

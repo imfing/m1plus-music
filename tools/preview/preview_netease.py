@@ -4,8 +4,8 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
-with a long Chinese nickname and six rows, the Artists filter/list page (area and type filter bars, selected pills and the 52 px artist rows) and a filtered variant, an artist's page
-(Hot Songs and Albums rows), Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
+with a long Chinese nickname and six rows, the Artists filter/list page (area, type and wrapped initial filter rows, selected pills and the 52 px artist rows), a filtered variant and
+a Russian long-translation variant (Hot Songs and Albums rows), Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
 a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs list (local cache rows), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
@@ -26,11 +26,13 @@ TITLE_Y = O['LIST_TITLE_Y']; SUB_Y = O['LIST_SUB_Y']; TITLE_H = O['LIST_TITLE_H'
 CHEV = PI.M.pod_chevron((0x8A, 0x8A, 0x8A))
 MORE_RIGHT = O['RM_MORE_RIGHT']
 TRACK_TEXT_END = O['RM_MORE_RIGHT'] - O['RM_MORE_W'] + (O['RM_MORE_W'] - O['RM_DOTS_PX']) // 2 + O['RM_INK_X'] - O['RM_INK_GAP']
-# Artists page (patch/nepage.c NP_ART_*): two filter rows then 52 px artist rows; the selected chip has a #2C2C2E pill behind white 12 px text.
-ART_BAR_Y, ART_CHIP_H, ART_BAR_PITCH, ART_TOP = 54, 26, 28, 112
+# Artists page (patch/nepage.c NP_ART_*): two fixed filter rows then a wrapped initial row and 52 px artist rows; the selected chip has a #2C2C2E pill behind white 12 px text.
+ART_BAR_Y, ART_CHIP_H, ART_BAR_PITCH = 54, 26, 28
+ART_LEFT, ART_RIGHT, ART_CHIP_PAD, ART_CHIP_GAP = 5, 315, 12, 2
 ART_CHIP_ON = (0x2C, 0x2C, 0x2E)
 ART_AREAS = (('All', 5, 57), ('Chinese', 64, 45), ('Western', 111, 52), ('Japanese', 165, 56), ('Korean', 223, 47), ('Other', 272, 43))
 ART_TYPES = (('All', 7, 75), ('Male', 84, 75), ('Female', 161, 75), ('Group', 238, 75))
+ART_INITIALS = ((-1, 'Popular'),) + tuple((c, chr(c)) for c in range(65, 91)) + ((0, '#'),)
 ARTISTS = (('林俊杰', 0), ('周杰伦', 1), ('Taylor Swift', 4), ('Adele', 8), ('宇多田ヒカル', 10), ('BTS', 2), ('Billie Eilish', 3))
 ARTISTS_CN_MALE = (('林俊杰', 0), ('周杰伦', 1), ('薛之谦', 4), ('李荣浩', 7), ('毛不易', 9), ('许嵩', 3), ('王力宏', 6))
 ARTIST = '林俊杰'
@@ -113,7 +115,20 @@ def _root(s, logged):
     return im
 
 
-def _artists_filters(s, im, area=0, typ=0):
+def _art_initials(s):
+    """The wrapped initial row as patch/nepage.c np_art_layout_chips lays it out: 12 px text plus 12 px padding, 2 px gap, x 5..315."""
+    row, x, items = 0, ART_LEFT, []
+    for value, key in ART_INITIALS:
+        label = tr(s, key) if key == 'Popular' else key
+        w = min(s.font.width(label, 12) + ART_CHIP_PAD, ART_RIGHT - ART_LEFT)
+        if x > ART_LEFT and x + w > ART_RIGHT:
+            row, x = row + 1, ART_LEFT
+        items.append((value, label, x, ART_BAR_Y + (2 + row) * ART_BAR_PITCH, w))
+        x += w + ART_CHIP_GAP
+    return items, ART_BAR_Y + (2 + row + 1) * ART_BAR_PITCH + 2
+
+
+def _artists_filters(s, im, area=0, typ=0, initial=-1):
     d = ImageDraw.Draw(im)
     for row, items, sel in ((0, ART_AREAS, area), (1, ART_TYPES, typ)):
         y = NAV + ART_BAR_Y + row * ART_BAR_PITCH
@@ -122,14 +137,22 @@ def _artists_filters(s, im, area=0, typ=0):
                 d.rectangle((x + 1, y + 1, x + w - 2, y + ART_CHIP_H - 2), fill=ART_CHIP_ON)
         for i, (key, x, w) in enumerate(items):
             s.text(im, x + w / 2, y + ART_CHIP_H / 2, tr(s, key), 12, INK if i == sel else GREY, 'm')
+    items, top = _art_initials(s)
+    for value, _, x, y0, w in items:
+        y = NAV + y0
+        if value == initial:
+            d.rectangle((x + 1, y + 1, x + w - 2, y + ART_CHIP_H - 2), fill=ART_CHIP_ON)
+    for value, label, x, y0, w in items:
+        s.text(im, x + w / 2, NAV + y0 + ART_CHIP_H / 2, label, 12, INK if value == initial else GREY, 'm')
+    return top
 
 
-def _artists(s, area=0, typ=0, rows=ARTISTS):
+def _artists(s, area=0, typ=0, initial=-1, rows=ARTISTS):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
     _title(s, im, tr(s, 'Artists'))
-    _artists_filters(s, im, area, typ)
+    top = _artists_filters(s, im, area, typ, initial)
     for i, (name, ci) in enumerate(rows):
-        _row(s, im, NAV + ART_TOP + i * ROW, ROW, name, None, cover=ci)
+        _row(s, im, NAV + top + i * ROW, ROW, name, None, cover=ci)
     return im
 
 
@@ -257,6 +280,7 @@ def main():
     os.makedirs(a.outdir, exist_ok=True)
     s = PI.Side(a.workdir, True, 'en_US')
     szh = PI.Side(a.workdir, True, 'zh_CN')
+    sru = PI.Side(a.workdir, True, 'ru_RU')
     picker_en = PST.draw_page(s, 'm1plus_netquality', state={'shown': {'pod_check3'}})
     picker_zh = PST.draw_page(szh, 'm1plus_netquality', state={'shown': {'pod_check3'}})
     cache_en = PST.draw_page(s, 'm1plus_necache', state={'shown': {'pod_check0'}})
@@ -267,7 +291,8 @@ def main():
         ('netease-root-unlogged', _root(s, False)),
         ('netease-root-logged', _root(s, True)),
         ('netease-artists', _artists(s)),
-        ('netease-artists-filtered', _artists(s, 1, 1, ARTISTS_CN_MALE)),
+        ('netease-artists-filtered', _artists(s, 1, 1, -1, ARTISTS_CN_MALE)),
+        ('netease-artists-ru', _artists(sru, 0, 0, 65)),
         ('netease-artist-menu', _artist_menu(s)),
         ('netease-artist-hot-songs', _artist_songs(s)),
         ('netease-artist-albums', _artist_albums(s)),
