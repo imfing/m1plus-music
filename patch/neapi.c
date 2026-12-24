@@ -702,7 +702,7 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
     case NE_SCOPE_ARTISTS: {
         if (!ne_artist_area_ok(job->area) || !ne_artist_type_ok(job->type) || !ne_artist_initial_ok(job->initial))
             return NE_ERR;
-        ne_copy(path, sizeof path, "/api/artist/list", ne_strlen("/api/artist/list"));
+        ne_copy(path, sizeof path, "/api/v1/artist/list", ne_strlen("/api/v1/artist/list"));
         int n = snprintf(form, sizeof form, "type=%d&area=%d&initial=%d&limit=%d&offset=%d", job->type, job->area,
                          job->initial, ne_rows_page_limit(job->scope), job->offset);
         if (n <= 0 || (unsigned)n >= sizeof form) return NE_ERR;

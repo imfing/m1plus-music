@@ -99,7 +99,7 @@ cookies stay); logout identifies the session before clearing the jar. Endpoints 
 | Personalized playlists | `/api/personalized/playlist` | `limit=30&total=true&n=1000` |
 | Daily recommendations | `/api/v3/discovery/recommend/songs` | no fields |
 | Charts | `/api/toplist` | no fields; `list[]` (`id`, `name`, `updateFrequency`, `coverImgUrl`); `artistToplist` ignored |
-| Artist list | `/api/artist/list` | `type=<type>&area=<area>&initial=<initial>&limit=30&offset=<offset>` (paged); `initial` `-1` Popular, `65..90` A–Z, `0` #; `artists[]` (`id`, `name`, `alias[]`, `img1v1Url` / `picUrl`), `more` |
+| Artist list | `/api/v1/artist/list` | `type=<type>&area=<area>&initial=<initial>&limit=30&offset=<offset>` (paged); `initial` `-1` Popular, `65..90` A–Z, `0` #; `artists[]` (`id`, `name`, `alias[]`, `img1v1Url` / `picUrl`), `more` |
 | Artist hot songs | `/api/artist/<enc id>` | no fields; `hotSongs[]` (song rows; non-paged) |
 | Artist albums | `/api/artist/albums/<enc id>` | `limit=30&offset=<offset>` (paged); `hotAlbums[]` (album rows, `publishTime` year) |
 | User playlists | `/api/user/playlist` | `uid=<id>&limit=50&offset=<offset>` (paged) |
@@ -446,7 +446,7 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
   stop at 1000 cumulative rows; playlist detail resolves missing metadata in 32-id batches via
   `/api/v3/song/detail`; chart lists and artist hot songs are non-paged (one request per level);
   truncation shows the caption. Artist browsing has no cache: filter changes/Back request
-  `/api/artist/list` at offset 0 with saved area/type/initial; hot songs are one list cut at
+  `/api/v1/artist/list` at offset 0 with saved area/type/initial; hot songs are one list cut at
   1000 rows.
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); limits are 512 bytes per URL,
   2 MiB JSON, 32 ids per batch, 512 KiB/2 MiB covers, 8 queued covers, 32 MiB cover cache, 2048

@@ -151,7 +151,7 @@ In `tools/preview/preview_netease.py`, add the third wrapped filter group to the
 
 - [ ] **Step 2: Update docs within byte budget**
 
-- Update `docs/modules/netease.md` API table for `/api/artist/list` to show `initial=<initial>` with values `-1` Popular, `65..90` A–Z, `0` #, and update artist browsing text for the wrapped third row, dynamic filter height, and preserved initial filter on paging/Back. Condense redundant existing prose so the file stays ≤ 40,000 bytes (previous size 39,877).
+- Update `docs/modules/netease.md` API table for `/api/v1/artist/list` to show `initial=<initial>` with values `-1` Popular, `65..90` A–Z, `0` #, and update artist browsing text for the wrapped third row, dynamic filter height, and preserved initial filter on paging/Back. Condense redundant existing prose so the file stays ≤ 40,000 bytes (previous size 39,877).
 - Update `docs/guide.md` artist entry description to mention Popular/A–Z/# selection.
 - Do not edit `docs/modules/settings.md`; do not edit `VERSION`, `test/golden.sha256`, or `docs/history.md`.
 

@@ -843,7 +843,7 @@ def artist_tests(ctx):
            and res['more'] == 1 and res['raw_n'] == 1 and res['next_offset'] == 1,
            f'ne_api_artists returns parsed artist rows with paging metadata ({res})')
     req = mm.site.reqs[0]
-    expect(req['url'] == 'https://interface.music.163.com/api/artist/list'
+    expect(req['url'] == 'https://interface.music.163.com/api/v1/artist/list'
            and req['body'] == b'type=-1&area=7&initial=-1&limit=30&offset=0'
            and req['form'] == [('type', '-1'), ('area', '7'), ('initial', '-1'), ('limit', '30'), ('offset', '0')]
            and hdr(req, 'Content-Type') == 'application/x-www-form-urlencoded' and cookie_in(req).get('MUSIC_U') == 'token',
@@ -3810,7 +3810,7 @@ def _artist_route(state=None):
 
     def ans(req):
         url, form = req['url'], form_dict(req)
-        if url.endswith('/api/artist/list'):
+        if url.endswith('/api/v1/artist/list'):
             state.setdefault('artist_calls', []).append(form)
             if 'artist_list' in state:
                 v = state['artist_list']
@@ -3972,7 +3972,7 @@ def artist_ui_tests(ctx):
     expect(step_ok == 1 and len(state.get('artist_calls', [])) == 1,
            'the first artist list request is queued for the worker')
     req = m.site.reqs[-1]
-    expect(req['url'] == 'https://interface.music.163.com/api/artist/list'
+    expect(req['url'] == 'https://interface.music.163.com/api/v1/artist/list'
            and form_dict(req) == {'type': '-1', 'area': '-1', 'initial': '-1', 'limit': '30', 'offset': '0'},
            f'the first artist list request uses All / All / Popular and offset 0 ({req["form"]})')
     page_tick(m)

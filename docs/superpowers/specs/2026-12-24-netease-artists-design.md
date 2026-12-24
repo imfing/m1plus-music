@@ -34,7 +34,7 @@
 
 ### API 与解析
 
-- `/api/artist/list`（POST form）：`area`、`type`、`initial=-1`、`limit=30`、`offset`；
+- `/api/v1/artist/list`（POST form）：`area`、`type`、`initial=-1`、`limit=30`、`offset`；
   `NE_SCOPE_ARTISTS` 解析 `artists[]`：`id`、`name`、`img1v1Url`（回退 `picUrl`），并保存别名作
   `sub`；图片 URL 的 `http://` 统一升级为 `https://` 以便封面缓存使用；`more` 驱动分页。
 - `/api/artist/<id>`：`NE_SCOPE_ARTIST_SONGS` 解析顶层 `hotSongs[]`，复用现有歌曲行解析
