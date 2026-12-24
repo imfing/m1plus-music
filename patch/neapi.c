@@ -22,6 +22,7 @@ typedef struct {
     unsigned cancel_mark;
     int scope;
     int area, type;
+    int initial;
     int level;
     int like;
     int offset;
@@ -580,6 +581,10 @@ static int ne_artist_area_ok(int area) {
 
 static int ne_artist_type_ok(int type) { return type == -1 || type == 1 || type == 2 || type == 3; }
 
+static int ne_artist_initial_ok(int initial) {
+    return initial == -1 || initial == 0 || (initial >= 65 && initial <= 90);
+}
+
 static int ne_id_path(char *path, unsigned cap, const char *prefix, const char *id) {
     char enc[160];
     unsigned el = m1_urlenc(enc, sizeof enc, 0, id);
@@ -695,10 +700,11 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         form[0] = 0;
         break;
     case NE_SCOPE_ARTISTS: {
-        if (!ne_artist_area_ok(job->area) || !ne_artist_type_ok(job->type)) return NE_ERR;
+        if (!ne_artist_area_ok(job->area) || !ne_artist_type_ok(job->type) || !ne_artist_initial_ok(job->initial))
+            return NE_ERR;
         ne_copy(path, sizeof path, "/api/artist/list", ne_strlen("/api/artist/list"));
-        int n = snprintf(form, sizeof form, "type=%d&area=%d&initial=-1&limit=%d&offset=%d", job->type, job->area,
-                         ne_rows_page_limit(job->scope), job->offset);
+        int n = snprintf(form, sizeof form, "type=%d&area=%d&initial=%d&limit=%d&offset=%d", job->type, job->area,
+                         job->initial, ne_rows_page_limit(job->scope), job->offset);
         if (n <= 0 || (unsigned)n >= sizeof form) return NE_ERR;
         break;
     }
@@ -1266,6 +1272,7 @@ static int ne_make_job(ne_job_t *j, int kind, unsigned gen) {
     memset(j, 0, sizeof *j);
     j->kind = kind;
     j->gen = gen;
+    j->initial = -1;
     return NE_OK;
 }
 
@@ -1332,19 +1339,22 @@ int ne_api_rows(int scope, const char *id, int offset, unsigned gen) {
     j.scope = scope;
     j.area = -1;
     j.type = -1;
+    j.initial = -1;
     j.offset = offset;
     if (id) ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
     return ne_enqueue(&j, 1);
 }
 
-int ne_api_artists(int area, int type, int offset, unsigned gen) {
-    if (offset < 0 || offset > NE_LIST_MAX * 1000 || !ne_artist_area_ok(area) || !ne_artist_type_ok(type))
+int ne_api_artists(int area, int type, int initial, int offset, unsigned gen) {
+    if (offset < 0 || offset > NE_LIST_MAX * 1000 || !ne_artist_area_ok(area) || !ne_artist_type_ok(type) ||
+        !ne_artist_initial_ok(initial))
         return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_ROWS, gen);
     j.scope = NE_SCOPE_ARTISTS;
     j.area = area;
     j.type = type;
+    j.initial = initial;
     j.offset = offset;
     return ne_enqueue(&j, 1);
 }

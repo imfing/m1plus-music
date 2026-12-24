@@ -476,7 +476,7 @@ static void np_load(int keep) {
         np.req_gen = np.gen;
         int r;
         if (f->kind == NP_ARTISTS)
-            r = ne_api_artists(f->area, f->type, 0, np.gen);
+            r = ne_api_artists(f->area, f->type, -1, 0, np.gen);
         else {
             int scope = np_scope_for(f->kind);
             r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
@@ -1335,7 +1335,7 @@ static int np_request_more(void) {
     int r;
     if (kind == NP_ARTISTS) {
         np_frame_t *f = &np.stack[np.depth];
-        r = ne_api_artists(f->area, f->type, np.page_offset, np.gen);
+        r = ne_api_artists(f->area, f->type, -1, np.page_offset, np.gen);
     } else
         r = ne_api_rows(scope, np_frame_id(kind), np.page_offset, np.gen);
     if (r != NE_OK) {

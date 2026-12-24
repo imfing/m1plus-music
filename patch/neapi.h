@@ -56,7 +56,7 @@ int ne_api_account(unsigned gen);
 int ne_api_account_login(unsigned gen);
 void ne_api_login_invalidate(void);
 int ne_api_rows(int scope, const char *id, int offset, unsigned gen);
-int ne_api_artists(int area, int type, int offset, unsigned gen);
+int ne_api_artists(int area, int type, int initial, int offset, unsigned gen);
 int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);

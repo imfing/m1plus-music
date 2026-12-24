@@ -812,8 +812,14 @@ def artist_tests(ctx):
 
     JAR = 'MUSIC_U=token; __csrf=csrf'
     def body(x): return {'rc': 0, 'code': 200, 'body': json.dumps(x, ensure_ascii=False).encode()}
+    def call5(mm, fn, a0, a1, a2, a3, s0, count=2_000_000):
+        mm.u.mem_write(STACK + 16, struct.pack('<I', s0 & 0xffffffff))
+        return mm.call(fn, a0=a0, a1=a1, a2=a2, a3=a3, count=count)
+
     def run_job(mm, fn, *args, count=120_000_000):
-        rr = s32(mm.call(fn, count=2_000_000, **{f'a{i}': v for i, v in enumerate(args)}))
+        if len(args) > 4:
+            mm.u.mem_write(STACK + 16, struct.pack('<%dI' % (len(args) - 4), *[a & 0xffffffff for a in args[4:]]))
+        rr = s32(mm.call(fn, count=2_000_000, **{f'a{i}': v for i, v in enumerate(args[:4])}))
         return rr, mm.call(PSYMS['ne_api_step'], count=count), api_take(mm)
 
     def rows_case(sc, ident, answers, check_rows=None, check_req=None, offset=0):
@@ -829,7 +835,7 @@ def artist_tests(ctx):
     ar = {'code': 200, 'more': True, 'artists': [{'id': 3684, 'name': '林俊杰', 'alias': ['JJ Lin'],
                                                   'img1v1Url': 'http://p2.music.126.net/a.jpg'}]}
     mm = api_m([body(ar)], jar=JAR)
-    rr, st, res = run_job(mm, PSYMS['ne_api_artists'], 7, -1, 0, 9)
+    rr, st, res = run_job(mm, PSYMS['ne_api_artists'], 7, -1, -1, 0, 9)
     expect(rr == NE_OK and st == 1 and res is not None and res['kind'] == K_ROWS and res['gen'] == 9 and res['code'] == NE_OK and res['freed']
            and len(res['rows']) == 1 and res['rows'][0]['kind'] == NE_ROW_ARTIST and res['rows'][0]['id'] == '3684'
            and res['rows'][0]['art'] == 'https://p2.music.126.net/a.jpg'
@@ -841,25 +847,30 @@ def artist_tests(ctx):
            and req['form'] == [('type', '-1'), ('area', '7'), ('initial', '-1'), ('limit', '30'), ('offset', '0')]
            and hdr(req, 'Content-Type') == 'application/x-www-form-urlencoded' and cookie_in(req).get('MUSIC_U') == 'token',
            f'ne_api_artists POSTs type, area, initial, limit and offset in order ({req["body"]}, {req["form"]})')
-    for area, typ, off, want_body, nxt in (
-            (-1, -1, 0, b'type=-1&area=-1&initial=-1&limit=30&offset=0', 0),
-            (96, 1, 30, b'type=1&area=96&initial=-1&limit=30&offset=30', 32),
-            (0, 3, 60, b'type=3&area=0&initial=-1&limit=30&offset=60', 62)):
+    for area, typ, initial, off, want_body, nxt in (
+            (-1, -1, -1, 0, b'type=-1&area=-1&initial=-1&limit=30&offset=0', 0),
+            (7, 1, 65, 0, b'type=1&area=7&initial=65&limit=30&offset=0', 0),
+            (7, 1, 90, 30, b'type=1&area=7&initial=90&limit=30&offset=30', 1),
+            (7, 1, 0, 60, b'type=1&area=7&initial=0&limit=30&offset=60', 1),
+            (96, 1, -1, 30, b'type=1&area=96&initial=-1&limit=30&offset=30', 1),
+            (0, 3, 65, 60, b'type=3&area=0&initial=65&limit=30&offset=60', 1)):
         two = {'code': 200, 'more': True, 'artists': [{'id': 1, 'name': 'A'}, {'id': 2, 'name': 'B'}]} if nxt else ar
         want_rows = (2 if nxt else 1)
         mm = api_m([body(two)], jar=JAR)
-        rr, st, res = run_job(mm, PSYMS['ne_api_artists'], area, typ, off, 10)
+        rr, st, res = run_job(mm, PSYMS['ne_api_artists'], area, typ, initial, off, 10)
         req = mm.site.reqs[0]
         expect(rr == NE_OK and st == 1 and res and res['rows'] and len(res['rows']) == want_rows
                and req['body'] == want_body and res['next_offset'] == off + want_rows,
-               f'ne_api_artists variant area={area} type={typ} offset={off} ({req["body"]}, {res})')
+               f'ne_api_artists variant area={area} type={typ} initial={initial} offset={off} ({req["body"]}, {res})')
     mm = api_m([], jar=JAR)
-    for area, typ, off in ((5, -1, 0), (-2, -1, 0), (-1, 4, 0), (-1, 0, 0), (7, -1, -1), (7, -1, 1_000_001)):
-        expect(s32(mm.call(PSYMS['ne_api_artists'], a0=area, a1=typ, a2=off, a3=1, count=2_000_000)) == NE_ERR,
-               f'ne_api_artists refuses invalid params area={area} type={typ} offset={off}')
+    for area, typ, initial, off in ((5, -1, -1, 0), (-2, -1, -1, 0), (-1, 4, -1, 0), (-1, 0, -1, 0),
+                                    (7, -1, -1, -1), (7, -1, -1, 1_000_001),
+                                    (7, -1, -2, 0), (7, -1, 1, 0), (7, -1, 64, 0), (7, -1, 91, 0), (7, -1, 256, 0)):
+        expect(s32(call5(mm, PSYMS['ne_api_artists'], area, typ, initial, off, 1)) == NE_ERR,
+               f'ne_api_artists refuses invalid params area={area} type={typ} initial={initial} offset={off}')
     expect(mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not mm.site.reqs, 'rejected artist jobs are not queued')
     mm = api_m([], jar=JAR); mm.wifi = -1
-    expect(s32(mm.call(PSYMS['ne_api_artists'], a0=-1, a1=-1, a2=0, a3=1, count=2_000_000)) == NE_NOWIFI
+    expect(s32(call5(mm, PSYMS['ne_api_artists'], -1, -1, -1, 0, 1)) == NE_NOWIFI
            and mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not mm.site.reqs,
            'ne_api_artists applies the guard before queueing')
 
