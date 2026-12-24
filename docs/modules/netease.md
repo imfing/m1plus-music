@@ -182,12 +182,13 @@ insensitive together).
   chart cache or automatic refresh.
 - **Artists** (`NP_ARTISTS`): three non-sticky filter rows: row 0 area All `-1`, Chinese `7`,
   Western `96`, Japanese `8`, Korean `16`, Other `0`; row 1 type All `-1`, Male `1`, Female `2`,
-  Group `3`; row 2 initial `Popular` `-1` (default), `A`–`Z` `65..90`, `#` `0`. All chips use
-  14 px text, 26 px height, 28 px pitch, 2 px gaps, x 5..315. Area/type labels are measured with
-  6 px padding, wrap when needed, then stretch each line to fill the width (13 locales fit one
-  line); initials use 12 px padding with compact left-aligned wrapping. The selected chip paints
-  a #2C2C2E pill (white 14 px `label_chip_on`), the rest #AAAAAA `label_chip_off`; `label_badge`
-  stays 12 px for VIP/TRIAL badges, without mutating styles in paint. Artist rows start at
+  Group `3`; row 2 initial `Popular` `-1` (default), `A`–`Z` `65..90`, `#` `0`. Chips: 16 px
+  text, 26 px height, 28 px pitch, 2 px gaps, x 5..315. Area/type labels use 4 px minimum
+  padding, wrap when needed, and stretch each multi-chip line to fill the width (singletons
+  stay compact; some area rows wrap to two lines); initials use 12 px padding with compact
+  left-aligned wrapping. Selected chips paint a #2C2C2E pill (white `label_chip_on`), others
+  #AAAAAA (`label_chip_off`), both 16 px; `label_badge` stays 12 px for VIP/TRIAL badges
+  without mutating paint styles. Artist rows start at
   `54 + (area_rows + type_rows + initial_rows) * 28 + 2`: 52 px single-line rows, 40 px square
   avatar at x 8 (cover cache/placeholder), name x 56, chevron/hairline; loading, "No Results",
   error, retry footer, scroll and paging use that top. Paging is `limit=30` with `initial`,
