@@ -2583,6 +2583,9 @@ TEXT.update([
 
 TEXT.update([
     _t('Recommendations', '推荐', '推薦', 'おすすめ', '추천', 'Recommandations', 'Empfehlungen', 'Recomendaciones', 'Consigliati', 'แนะนำ', 'Polecane', 'Рекомендации', 'Рекомендації'),
+    _t('Charts', '排行榜', '排行榜', 'ランキング', '차트', 'Classements', 'Ranglisten', 'Listas', 'Classifiche', 'ชาร์ต', 'Listy', 'Чарты', 'Чарти'),
+    _t('Official Charts', '官方主榜', '官方主榜', '公式ランキング', '공식 차트', 'Classements officiels', 'Offizielle Charts', 'Listas oficiales', 'Classifiche ufficiali', 'ชาร์ตทางการ', 'Oficjalne listy', 'Официальные чарты', 'Офіційні чарти'),
+    _t('Other Charts', '其他榜单', '其他榜單', 'その他のランキング', '기타 차트', 'Autres classements', 'Weitere Charts', 'Otras listas', 'Altre classifiche', 'ชาร์ตอื่น ๆ', 'Inne listy', 'Другие чарты', 'Інші чарти'),
     _t('My Music', '我的音乐', '我的音樂', 'マイミュージック', '내 음악', 'Ma musique', 'Meine Musik', 'Mi música', 'La mia musica', 'เพลงของฉัน', 'Moja muzyka', 'Моя музыка', 'Моя музика'),
     _t('Refresh Data', '刷新数据', '重新整理資料', 'データを更新', '데이터 새로 고침', 'Actualiser les données', 'Daten aktualisieren', 'Actualizar datos', 'Aggiorna dati',
        'รีเฟรชข้อมูล', 'Odśwież dane', 'Обновить данные', 'Оновити дані'),

@@ -51,7 +51,10 @@ enum {
     NP_MY_SUBSCRIBED,
     NP_MY_ALBUMS,
     NP_PLAYLIST_TRACKS,
-    NP_ALBUM_TRACKS
+    NP_ALBUM_TRACKS,
+    NP_CHART_L1,
+    NP_CHART_MAIN,
+    NP_CHART_OTHER
 };
 
 typedef struct {
@@ -100,6 +103,8 @@ static int np_is_track_kind(int k) {
            k == NP_ALBUM_TRACKS;
 }
 
+static int np_is_chart_list_kind(int k) { return k == NP_CHART_MAIN || k == NP_CHART_OTHER; }
+
 static int np_is_api_menu_kind(int k) {
     return k == NP_REC_PLAYLISTS || k == NP_POD_SUB || k == NP_POD_HOT || k == NP_MY_CREATED || k == NP_MY_SUBSCRIBED ||
            k == NP_MY_ALBUMS;
@@ -111,8 +116,12 @@ static int np_paged_kind(int k) { return ne_scope_paged(np_scope_for(k)); }
 
 static int np_is_song_row(const ne_row_t *r) { return r && (r->kind == NE_ROW_SONG || r->kind == NE_ROW_PROGRAM); }
 static int np_is_track_row(const ne_row_t *r) { return np_is_song_row(r); }
-static int np_row_two_lines(int kind) { return np_is_track_kind(kind) || np_is_api_menu_kind(kind); }
-static int np_row_h(int kind) { return np_is_track_kind(kind) || np_is_api_menu_kind(kind) ? NP_TRACK_H : NP_ROW_H; }
+static int np_row_two_lines(int kind) {
+    return np_is_track_kind(kind) || np_is_api_menu_kind(kind) || np_is_chart_list_kind(kind);
+}
+static int np_row_h(int kind) {
+    return np_is_track_kind(kind) || np_is_api_menu_kind(kind) || np_is_chart_list_kind(kind) ? NP_TRACK_H : NP_ROW_H;
+}
 
 static int np_rows_top(int kind) {
     if (kind == NP_ROOT) return np.logged ? NP_TOP_ROOT : NP_TOP_UNLOGGED;
@@ -212,7 +221,7 @@ static void np_update_status(void) {
         key = "Loading…";
     else if (np.error_key)
         key = np.error_key;
-    else if (np.rows.n == 0 && (np_is_track_kind(kind) || np_is_api_menu_kind(kind)) &&
+    else if (np.rows.n == 0 && (np_is_track_kind(kind) || np_is_api_menu_kind(kind) || np_is_chart_list_kind(kind)) &&
              !(np_paged_kind(kind) && (np.page_more || np.page_loading_more || np.page_error)))
         key = "No Results";
     if (np.status) {
@@ -232,7 +241,7 @@ static void np_update_status(void) {
 
 static void np_build_root_rows(void) {
     np_clear_rows();
-    int n = np.logged ? 4 : 1;
+    int n = np.logged ? 5 : 1;
     np.rows.v = (ne_row_t *)calloc((unsigned)n, sizeof *np.rows.v);
     if (!np.rows.v) return;
     np.rows.n = n;
@@ -243,16 +252,20 @@ static void np_build_root_rows(void) {
         np_copy(r[0].title, sizeof r[0].title, TR("Recommendations"));
         np_copy(r[0].art, sizeof r[0].art, "pod_ic_netease");
         r[1].kind = NE_ROW_PLAYLIST;
-        np_copy(r[1].id, sizeof r[1].id, "pod");
-        np_copy(r[1].title, sizeof r[1].title, TR("Podcasts"));
-        np_copy(r[1].art, sizeof r[1].art, "pod_ic_podcasts");
+        np_copy(r[1].id, sizeof r[1].id, "charts");
+        np_copy(r[1].title, sizeof r[1].title, TR("Charts"));
+        np_copy(r[1].art, sizeof r[1].art, "pod_ic_lsstats");
         r[2].kind = NE_ROW_PLAYLIST;
-        np_copy(r[2].id, sizeof r[2].id, "my");
-        np_copy(r[2].title, sizeof r[2].title, TR("My Music"));
-        np_copy(r[2].art, sizeof r[2].art, "pod_ic_fav");
-        np_copy(r[3].id, sizeof r[3].id, "quality");
-        np_copy(r[3].title, sizeof r[3].title, TR("Audio Quality"));
-        np_copy(r[3].art, sizeof r[3].art, "pod_ic_eq");
+        np_copy(r[2].id, sizeof r[2].id, "pod");
+        np_copy(r[2].title, sizeof r[2].title, TR("Podcasts"));
+        np_copy(r[2].art, sizeof r[2].art, "pod_ic_podcasts");
+        r[3].kind = NE_ROW_PLAYLIST;
+        np_copy(r[3].id, sizeof r[3].id, "my");
+        np_copy(r[3].title, sizeof r[3].title, TR("My Music"));
+        np_copy(r[3].art, sizeof r[3].art, "pod_ic_fav");
+        np_copy(r[4].id, sizeof r[4].id, "quality");
+        np_copy(r[4].title, sizeof r[4].title, TR("Audio Quality"));
+        np_copy(r[4].art, sizeof r[4].art, "pod_ic_eq");
     } else {
         np_copy(r[0].id, sizeof r[0].id, "quality");
         np_copy(r[0].title, sizeof r[0].title, TR("Audio Quality"));
@@ -262,7 +275,7 @@ static void np_build_root_rows(void) {
 
 static void np_build_l1_rows(int kind) {
     np_clear_rows();
-    int n = kind == NP_REC_L1 ? 2 : kind == NP_POD_L1 ? 2 : 4;
+    int n = kind == NP_REC_L1 || kind == NP_POD_L1 || kind == NP_CHART_L1 ? 2 : 4;
     np.rows.v = (ne_row_t *)calloc((unsigned)n, sizeof *np.rows.v);
     if (!np.rows.v) return;
     np.rows.n = n;
@@ -281,6 +294,13 @@ static void np_build_l1_rows(int kind) {
         np_copy(r[1].id, sizeof r[1].id, "pod_hot");
         np_copy(r[1].title, sizeof r[1].title, TR("Discover Podcasts"));
         np_copy(r[1].art, sizeof r[1].art, "pod_ic_rd_browser");
+    } else if (kind == NP_CHART_L1) {
+        np_copy(r[0].id, sizeof r[0].id, "chart_main");
+        np_copy(r[0].title, sizeof r[0].title, TR("Official Charts"));
+        np_copy(r[0].art, sizeof r[0].art, "pod_ic_lsstats");
+        np_copy(r[1].id, sizeof r[1].id, "chart_other");
+        np_copy(r[1].title, sizeof r[1].title, TR("Other Charts"));
+        np_copy(r[1].art, sizeof r[1].art, "pod_ic_playlists");
     } else {
         np_copy(r[0].id, sizeof r[0].id, "my_recent");
         np_copy(r[0].title, sizeof r[0].title, TR("Recently Played"));
@@ -321,6 +341,9 @@ static int np_scope_for(int kind) {
         return NE_SCOPE_PLAYLIST_TRACKS;
     case NP_ALBUM_TRACKS:
         return NE_SCOPE_ALBUM_TRACKS;
+    case NP_CHART_MAIN:
+    case NP_CHART_OTHER:
+        return NE_SCOPE_TOPLIST;
     }
     return 0;
 }
@@ -374,7 +397,7 @@ static void np_load(int keep) {
         np_build_root_rows();
         np_update_layout();
         if (np.logged && !np.account_loaded) np_request_account();
-    } else if (f->kind == NP_REC_L1 || f->kind == NP_POD_L1 || f->kind == NP_MY_L1) {
+    } else if (f->kind == NP_REC_L1 || f->kind == NP_POD_L1 || f->kind == NP_MY_L1 || f->kind == NP_CHART_L1) {
         np_build_l1_rows(f->kind);
         np_update_layout();
     } else {
@@ -421,6 +444,8 @@ static int np_activate_row(int r) {
         if (np.logged) {
             if (!strcmp(row->id, "rec"))
                 np_push(NP_REC_L1, 1, "Recommendations", "");
+            else if (!strcmp(row->id, "charts"))
+                np_push(NP_CHART_L1, 1, "Charts", "");
             else if (!strcmp(row->id, "pod"))
                 np_push(NP_POD_L1, 1, "Podcasts", "");
             else if (!strcmp(row->id, "my"))
@@ -451,6 +476,17 @@ static int np_activate_row(int r) {
             np_push(NP_MY_SUBSCRIBED, 1, "Subscribed Playlists", "");
         else
             np_push(NP_MY_ALBUMS, 1, "Albums", "");
+        return 1;
+    }
+    if (kind == NP_CHART_L1) {
+        if (!strcmp(row->id, "chart_main"))
+            np_push(NP_CHART_MAIN, 1, "Official Charts", "");
+        else
+            np_push(NP_CHART_OTHER, 1, "Other Charts", "");
+        return 1;
+    }
+    if (np_is_chart_list_kind(kind)) {
+        np_push(NP_PLAYLIST_TRACKS, 0, row->title, row->id);
         return 1;
     }
     if (np_is_api_menu_kind(kind)) {
@@ -1004,8 +1040,47 @@ static void np_handle_account(ne_result_t *r) {
     np.dirty = 1;
 }
 
+static int np_main_chart_rank(const char *id) {
+    if (!id) return -1;
+    if (!strcmp(id, "19723756")) return 0;
+    if (!strcmp(id, "3779629")) return 1;
+    if (!strcmp(id, "2884035")) return 2;
+    if (!strcmp(id, "3778678")) return 3;
+    return -1;
+}
+
 static void np_filter_rows(ne_rows_t *rows, int kind) {
     if (!rows || !rows->v || !rows->n) return;
+    if (kind == NP_CHART_MAIN) {
+        int out = 0;
+        for (int rank = 0; rank < 4; ++rank) {
+            int found = -1;
+            for (int i = out; i < rows->n; ++i)
+                if (np_main_chart_rank(rows->v[i].id) == rank) {
+                    found = i;
+                    break;
+                }
+            if (found < 0) continue;
+            if (found != out) {
+                ne_row_t tmp = rows->v[out];
+                rows->v[out] = rows->v[found];
+                rows->v[found] = tmp;
+            }
+            ++out;
+        }
+        rows->n = out;
+        return;
+    }
+    if (kind == NP_CHART_OTHER) {
+        int out = 0;
+        for (int i = 0; i < rows->n; ++i)
+            if (np_main_chart_rank(rows->v[i].id) < 0) {
+                if (out != i) rows->v[out] = rows->v[i];
+                ++out;
+            }
+        rows->n = out;
+        return;
+    }
     unsigned char want = kind == NP_MY_CREATED ? NE_ROW_OWNED : kind == NP_MY_SUBSCRIBED ? NE_ROW_SUBSCRIBED : 0;
     if (!want) return;
     int out = 0;

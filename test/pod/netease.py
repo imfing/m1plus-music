@@ -1834,6 +1834,36 @@ def _page_route(state=None):
     return ans
 
 
+CHART_ROWS = [
+    {'id': 3778678, 'name': '热歌榜', 'updateFrequency': '每天更新', 'coverImgUrl': 'https://img/hot'},
+    {'id': 100, 'name': '民谣榜', 'updateFrequency': '每周更新', 'coverImgUrl': 'https://img/folk'},
+    {'id': 19723756, 'name': '飙升榜', 'updateFrequency': '每天更新', 'coverImgUrl': 'https://img/up'},
+    {'id': 101, 'name': '说唱榜', 'coverImgUrl': 'https://img/rap'},
+    {'id': 2884035, 'name': '原创榜', 'updateFrequency': '每周更新', 'coverImgUrl': 'https://img/orig'},
+    {'id': 200, 'name': '电音榜', 'updateFrequency': '每月更新', 'coverImgUrl': 'https://img/elec'},
+    {'id': 3779629, 'name': '新歌榜', 'updateFrequency': '每天更新', 'coverImgUrl': 'https://img/new'},
+]
+OFFICIAL_CHART_NAMES = ('飙升榜', '新歌榜', '原创榜', '热歌榜')
+OTHER_CHART_NAMES = ('民谣榜', '说唱榜', '电音榜')
+
+
+def _charts_route(state=None):
+    """The browse route plus /api/toplist with scrambleable chart fixtures and error overrides."""
+    state = state if state is not None else {}
+    base = _page_route(state)
+
+    def ans(req):
+        if req['url'].endswith('/api/toplist'):
+            state['toplist_requests'] = state.get('toplist_requests', 0) + 1
+            if 'toplist_answer' in state:
+                v = state['toplist_answer']
+                return v(req) if callable(v) else v
+            charts = state.get('charts', CHART_ROWS)
+            return _body({'code': 200, 'list': charts, 'artistToplist': {'id': 9, 'name': '云音乐歌手榜'}})
+        return base(req)
+    return ans
+
+
 def _open_logged(answers=None):
     ans = answers if answers is not None else _page_route()
     m = page_m([ans] if callable(ans) else ans, logged=True)
@@ -1898,8 +1928,9 @@ def ui_tests(ctx):
     # logged root: account request/result, nickname/member, rows, popup actions, quality row
     m = _open_logged()
     texts = paint_text(m)
-    expect('Long昵称' in texts and 'VIP member' in texts and 'Recommendations' in texts and 'Podcasts' in texts and 'My Music' in texts
-           and 'Audio Quality' in texts and 'Lossless' in texts, f'the logged root paints the account line, four rows and quality value ({texts})')
+    expect('Long昵称' in texts and 'VIP member' in texts and 'Recommendations' in texts and 'Charts' in texts and 'Podcasts' in texts
+           and 'My Music' in texts and 'Audio Quality' in texts and 'Lossless' in texts,
+           f'the logged root paints the account line, five rows and quality value ({texts})')
     expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 0 and m.props.get((m.widgets['ne_import'], 'visible')) == 0
            and m.props.get((m.widgets['ne_play'], 'visible')) == 0, 'logged in hides the sign-in pills and root has no Play / Shuffle pills')
     mp = _open_logged()
@@ -3248,5 +3279,240 @@ def paging_tests(ctx):
     expect(len(rec_reqs) == 1 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'Daily Recommendations does not page')
 
 
+def charts_tests(ctx):
+    """NetEase chart pages: root entry, static categories, fixed official order, other-list order, chart songs, Back and errors."""
+    expect = ctx.expect
+
+    def enter(m, l1, row):
+        page_tap(m, text_y(m, l1))
+        page_tap(m, text_y(m, row))
+
+    def first_page(m):
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the chart list request runs')
+        page_tick(m)
+
+    # logged-in root order adds Charts between Recommendations and Podcasts; the unlogged root is unchanged
+    m = _open_logged(_charts_route())
+    texts = paint_text(m)
+    root_names = ('Recommendations', 'Charts', 'Podcasts', 'My Music', 'Audio Quality')
+    ys = [text_y(m, k) for k in root_names]
+    expect(all(k in texts for k in root_names) and ys == sorted(ys) and len(set(ys)) == 5,
+           f'the logged-in root paints five ordered rows including Charts ({ys})')
+    mu = page_m([], logged=False)
+    page_open(mu)
+    tu = paint_text(mu)
+    expect('Sign in to NetEase Cloud Music' in tu and 'Audio Quality' in tu and 'Charts' not in tu,
+           'the unlogged root has no Charts row')
+
+    # category page is static; opening a category starts a loading list job without sending it synchronously
+    state = {}
+    m = _open_logged(_charts_route(state))
+    before = len(m.site.reqs)
+    page_tap(m, text_y(m, 'Charts'))
+    texts = paint_text(m)
+    ys = [text_y(m, 'Official Charts'), text_y(m, 'Other Charts')]
+    expect('Official Charts' in texts and 'Other Charts' in texts and ys == sorted(ys)
+           and len(m.site.reqs) == before and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
+           f'the static category page makes no request and lists both categories ({texts})')
+    page_tap(m, text_y(m, 'Official Charts'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 1 and state.get('toplist_requests', 0) == 0,
+           'a chart list shows Loading… and the spinner before its request is sent')
+
+    # official main list: fixed four-ID order despite scrambled API input; no artist chart, no pills, no paging
+    m.calls = []; m.thread = None
+    first_page(m)
+    texts = paint_text(m)
+    ys = [text_y(m, n) for n in OFFICIAL_CHART_NAMES]
+    expect(ys == sorted(ys) and all(n not in texts for n in OTHER_CHART_NAMES + ('云音乐歌手榜',))
+           and '每天更新' in texts and '每周更新' in texts,
+           f'Official Charts shows just the four fixed charts in order with update frequencies ({texts})')
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 0 and m.props.get((m.widgets['label_status'], 'sensitive')) == 0
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 0,
+           'a loaded chart list hides the status line and spinner')
+    expect(m.props.get((m.widgets['ne_play'], 'visible')) == 0 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 0
+           and m.props.get((m.widgets['rm_card'], 'visible')) == 0,
+           'chart list rows are not track rows: no Play/Shuffle pills or row sheet')
+    top = [q for q in m.site.reqs if q['url'].endswith('/api/toplist')]
+    expect(len(top) == 1 and top[0]['url'] == 'https://interface.music.163.com/api/toplist' and top[0]['form'] == []
+           and form_dict(top[0]) == {} and 'limit' not in form_dict(top[0]) and 'offset' not in form_dict(top[0]),
+           f'the chart list sends one empty-form /api/toplist POST ({top[0]["form"] if top else None})')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(top) == 1 and 'Loading…' not in paint_text(m),
+           'a chart list queues no second request or footer')
+    expect(m.thread is not None, 'chart cover URLs enter the existing cover worker')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    cover_reqs = [q for q in m.site.reqs if 'param=250y250' in q['url']]
+    expect(any(q['url'] == 'https://img/up?param=250y250' for q in cover_reqs),
+           f'chart covers are fetched through the existing 250 cover path ({[q["url"] for q in cover_reqs]})')
+
+    # other charts: API order without the four official charts, missing frequency fine, scrollable but never paged
+    extra = [{'id': 300 + i, 'name': f'更多榜单 {i}', 'updateFrequency': '每日更新', 'coverImgUrl': f'https://img/more{i}'} for i in range(10)]
+    state = {'charts': CHART_ROWS + extra}
+    m = _open_logged(_charts_route(state))
+    enter(m, 'Charts', 'Official Charts')
+    first_page(m)
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Other Charts'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           'Other Charts starts its own loading list')
+    first_page(m)
+    texts = paint_text(m)
+    ys = [text_y(m, n) for n in OTHER_CHART_NAMES]
+    expect(ys == sorted(ys) and all(n not in texts for n in OFFICIAL_CHART_NAMES + ('云音乐歌手榜',)),
+           f'Other Charts keeps API order and excludes the four official charts ({texts})')
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 0, 'a missing update frequency paints no error or status')
+    top = [q for q in m.site.reqs if q['url'].endswith('/api/toplist')]
+    expect(len(top) == 2 and all(form_dict(q) == {} for q in top), 'each chart-list entry requests /api/toplist once')
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    off = max(0, h - O['GRID_VIEW_H'] - 40)
+    m.props[(m.sv, 'yoffset')] = off
+    scroll_to(m, off)
+    page_tick(m)
+    bottom = paint_text(m, off)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(top) == 2
+           and 'Loading…' not in bottom and "Can't connect" not in bottom and 'Showing first 1000 tracks' not in bottom,
+           'scrolling a chart list queues no page request or footer')
+
+    # a chart opens the existing playlist tracks page; its songs keep playback, row menu and Like
+    m = _open_logged(_charts_route())
+    enter(m, 'Charts', 'Official Charts')
+    first_page(m)
+    page_tap(m, text_y(m, '飙升榜'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 1,
+           'tapping a chart starts the playlist tracks request')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the chart songs job runs')
+    page_tick(m)
+    detail = [q for q in m.site.reqs if q['url'].endswith('/api/v6/playlist/detail')]
+    expect(len(detail) == 1 and form_dict(detail[0]).get('id') == '19723756' and form_dict(detail[0]).get('n') == '1000',
+           f'a chart songs page requests playlist detail id=<chart>&n=1000 ({detail[0]["form"] if detail else None})')
+    texts = paint_text(m)
+    expect('Song A' in texts and 'Song B' in texts and m.props.get((m.widgets['ne_play'], 'visible')) == 1
+           and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1,
+           f'a chart songs page paints song rows and Play/Shuffle pills ({texts})')
+    m.traps[PSYMS['ne_play_start']] = 'play'
+    m.handlers[PSYMS['ne_play_start']] = 'play_trap'
+    m.trap_log = []
+    page_tap(m, text_y(m, 'Song B'))
+    expect(len(m.trap_log) == 1 and m.trap_log[0][0] == 'play' and m.trap_log[0][2:] == (2, 1, 0),
+           f'a chart song row starts playback at that row ({m.trap_log})')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.props.get((m.widgets['rm_card'], 'visible')) == 1 and m.wtext.get(m.widgets['rm_label1']) == 'Like',
+           'chart songs keep the row ... sheet')
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and any(q['url'].endswith('/api/radio/like') and form_dict(q).get('trackId') == '1001' and form_dict(q).get('like') == 'true'
+                   for q in m.site.reqs),
+           'Like works for a chart songs row')
+    page_tick(m)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label1']) == 'Unlike', 'a successful chart-song Like switches the sheet to Unlike')
+
+    # Back from songs reloads the chart list, restores its offset and then returns through category to root with no stale rows
+    charts = CHART_ROWS + [{'id': 300 + i, 'name': f'更多榜单 {i}', 'updateFrequency': '每日更新', 'coverImgUrl': f'https://img/more{i}'} for i in range(20)]
+    chart_ids = {f'更多榜单 {i}': 300 + i for i in range(20)}
+    m = _open_logged(_charts_route({'charts': charts}))
+    enter(m, 'Charts', 'Other Charts')
+    first_page(m)
+    off = 260
+    m.props[(m.sv, 'yoffset')] = off
+    scroll_to(m, off)
+    shown = [n for n in chart_ids if n in paint_text(m, off)]
+    expect(shown, f'a scrolled Other Charts list shows non-official rows ({paint_text(m, off)})')
+    name = shown[0]
+    page_tap(m, text_y(m, name, off=off), off=off)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the scrolled chart songs job runs')
+    page_tick(m)
+    detail = [q for q in m.site.reqs if q['url'].endswith('/api/v6/playlist/detail')]
+    expect(detail and form_dict(detail[-1]).get('id') == str(chart_ids[name]), 'the tapped visible chart opens its own songs')
+    expect('Song A' in paint_text(m), 'the chart songs page paints after scrolling into a chart')
+    page_click(m, 'btn_return')
+    expect(m.props.get((m.sv, 'yoffset')) == off and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           'Back to the chart list restores its offset while the list reloads')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the chart list reload job runs after Back')
+    page_tick(m)
+    texts = paint_text(m, off)
+    top = [q for q in m.site.reqs if q['url'].endswith('/api/toplist')]
+    expect(name in texts and 'Song A' not in texts and m.props.get((m.sv, 'yoffset')) == off and len(top) == 2,
+           f'Back restores the chart list rows at the saved offset without song rows ({texts}, {len(top)})')
+    page_click(m, 'btn_return')
+    texts = paint_text(m)
+    expect('Official Charts' in texts and 'Other Charts' in texts and 'Song A' not in texts and name not in texts
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
+           f'Back returns to the static category page with no stale rows ({texts})')
+    page_click(m, 'btn_return')
+    texts = paint_text(m)
+    expect('Recommendations' in texts and 'Charts' in texts and 'Audio Quality' in texts
+           and 'Official Charts' not in texts and name not in texts,
+           f'Back returns to the root with no stale chart rows ({texts})')
+
+    # an empty /api/toplist list shows No Results and never pages
+    m = _open_logged(_charts_route({'charts': []}))
+    enter(m, 'Charts', 'Official Charts')
+    first_page(m)
+    texts = paint_text(m)
+    top = [q for q in m.site.reqs if q['url'].endswith('/api/toplist')]
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'No Results'
+           and texts == [], f'an empty chart list shows No Results with no painted rows ({texts})')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(top) == 1, 'an empty chart list does not page')
+
+    # auth failure maps to Could not sign in; tapping the status line queues a fresh request and a success replaces it
+    calls = {'n': 0}
+
+    def flaky(req):
+        calls['n'] += 1
+        return _body({'code': 301}) if calls['n'] == 1 else _body({'code': 200, 'list': CHART_ROWS})
+    m = _open_logged(_charts_route({'toplist_answer': flaky}))
+    enter(m, 'Charts', 'Official Charts')
+    first_page(m)
+    texts = paint_text(m)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Could not sign in'
+           and texts == [], f'an auth failure shows Could not sign in with no painted rows ({texts})')
+    page_click(m, 'label_status')
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and m.props.get((m.widgets['ne_spin'], 'visible')) == 1
+           and calls['n'] == 1, 'tapping the error status line starts a fresh chart list request')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the retried chart list job runs')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('飙升榜' in texts and 'Could not sign in' not in texts and calls['n'] == 2
+           and m.props.get((m.widgets['label_status'], 'visible')) == 0,
+           f'a successful chart list retry replaces the error with rows ({texts})')
+
+    # missing or malformed list answers map to Can't connect
+    for label, payload in (('missing list', b'{"code":200}'), ('malformed list', b'{"code":200,"list":[{"id":1')):
+        m = _open_logged(_charts_route({'toplist_answer': {'rc': 0, 'code': 200, 'body': payload}}))
+        enter(m, 'Charts', 'Official Charts')
+        first_page(m)
+        expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == "Can't connect",
+               f'a {label} toplist answer paints Can\'t connect')
+
+    # a result for a chart list left via Back cannot paint into the category page
+    m = _open_logged(_charts_route())
+    enter(m, 'Charts', 'Official Charts')
+    page_click(m, 'btn_return')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the old chart list job still runs after Back')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Official Charts' in texts and 'Other Charts' in texts
+           and all(n not in texts for n in OFFICIAL_CHART_NAMES + OTHER_CHART_NAMES),
+           f'a stale chart result does not paint into the category page ({texts})')
+
+    # logout while a chart list is open resets to the unlogged root with no Charts entry
+    m = _open_logged(_charts_route())
+    enter(m, 'Charts', 'Official Charts')
+    first_page(m)
+    expect('飙升榜' in paint_text(m), 'the chart list paints before logout')
+    rr = _s32(m.call(PSYMS['ne_api_logout'], a0=77, count=2_000_000))
+    expect(rr == NE_OK and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'logout queues and runs its result')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Sign in to NetEase Cloud Music' in texts and 'Audio Quality' in texts and 'Charts' not in texts
+           and 'Official Charts' not in texts and all(n not in texts for n in OFFICIAL_CHART_NAMES),
+           f'logout resets a chart page to the unlogged root with no Charts row ({texts})')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests,
-            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests]
+            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
+            charts_tests]
