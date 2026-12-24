@@ -33,7 +33,7 @@ Master request on supported tracks). `ne_level_label` maps the returned value fo
 `jyeffect` is **HD Effect**, `sky` **Immersive**, `vivid` **Panorama** and `dolby` **Dolby**;
 other values show as returned. Each prepared queue item carries the returned level/type and its
 fresh URL; `ne_rec_level` exposes the returned level and Now Playing's Info page appends its
-label to the Location value. The root row shows the saved request level; a failed or trial item
+label to the Location value. The Settings row shows the saved request level; a failed or trial item
 is filtered out before playback starts.
 
 ## Sign-in and account
