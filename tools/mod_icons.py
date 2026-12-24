@@ -158,7 +158,7 @@ CARD_GLYPHS = {'Wi-Fi': 'wifi', 'Bluetooth': 'bluetooth', 'Home Screen': 'house'
 CARD_GLYPHS.update({'Network Services': 'network', 'AirPlay': 'airplay', 'DLNA': '+dlna:filled', 'Wi-Fi Transfer': 'folder-sync'})   # Settings > Network Services (docs/modules/wifi-transfer.md)
 CARD_GLYPHS['Language'] = 'languages'   # Settings > General > Language (the glyph of the Keyboards page's rows too)
 CARD_GLYPHS.update({'USB Mode': 'usb', 'SyncLink': 'link', 'Software Update': 'download'})   # the direct rows for stock's pages, and Settings > General's Software Update
-CARD_GLYPHS.update({'NetEase Cache': 'hard-drive'})   # Settings > Library's NetEase Cache mode row (patch/neaudio.c)
+CARD_GLYPHS.update({'NetEase Cache': 'hard-drive', 'Audio Quality': 'sliders-vertical'})   # NetEase Settings' Cache and Audio Quality rows (patch/neaudio.c, patch/nequal.c)
 CARD_GLYPHS.update({'Date & Time': 'calendar-clock', 'Set Automatically': 'refresh-cw', 'Time Zone': 'globe', 'Date': 'calendar', 'Time': 'clock', '24-Hour Time': 'sun-moon',   # Settings > General > Date & Time (docs/modules/datetime.md)
                     'Year': 'calendar', 'Month': 'calendar', 'Day': 'calendar', 'Hour': 'clock', 'Minute': 'clock', 'Set Date': '+check', 'Set Time': '+check'})
 
@@ -989,6 +989,7 @@ SONGS_IMAGES = {'sg_play': ('play:filled', WHITE, 14, 16), 'sg_shuffle': ('shuff
                 'pod_ic_vslist': ('list', WHITE, None, 20), 'pod_ic_vsgrid': ('layout-grid', WHITE, None, 20), 'pod_ic_vssearch': ('search', WHITE, None, 20), 'pod_ic_vsselect': ('T:circle-check', WHITE, None, 20),
                 'pod_ic_vsartist': ('mic-vocal', WHITE, None, 20), 'pod_ic_vsalbumartist': ('user-star', WHITE, None, 20),
                 'pod_ic_vsrefresh': ('refresh-cw', WHITE, None, 20), 'pod_ic_vsserver': ('server', WHITE, None, 20),   # the Subsonic root's "..." card (patch/ndroot.c): Sync Now, Server Settings
+                'pod_ic_vssettings': ('sliders-horizontal', WHITE, None, 20),   # the NetEase root "..." popup's Settings row (patch/nepage.c)
                 'pod_ic_vsdownload': ('download', WHITE, None, 20),   # the Subsonic album page's "..." card (patch/albumpage.c): Download Album
                 'pod_ic_vsadd': ('list-plus', WHITE, None, 20), 'pod_ic_vsnext': ('list-start', WHITE, None, 20), 'pod_ic_vsafter': ('list-end', WHITE, None, 20),   # the library album page's "..." popup (patch/albumpage.c ab_on_more): Add to Playlist, Play Next, Play After
                 'pod_ic_vspin': ('pin', WHITE, None, 20), 'pod_ic_vsunpin': ('pin-off', WHITE, None, 20),   # a playlist's "..." card (patch/songs.c): Pin Playlist / Unpin Playlist
@@ -2034,7 +2035,7 @@ def cmd_generate():
     for n, im in sorted(files.items()):
         want = sizes.get(n)
         assert n in pod_names() + np_names() or n in NARROWED or im.size == ((TILE_N, TILE_N) if n in TILES else want), (n, im.size, want)
-        if n in VINYL or n in VU: open(os.path.join(PNG, n + '.png'), 'wb').write(png_pack.pack(im))   # (the Vinyl and VU pictures only: smallest lossless, tools/png_pack.py)
+        if n in VINYL or n in VU or n == 'pod_ic_vssettings': open(os.path.join(PNG, n + '.png'), 'wb').write(png_pack.pack(im))   # (the Vinyl and VU pictures, and the 20 px popup Settings glyph: smallest lossless, tools/png_pack.py)
         else: im.save(os.path.join(PNG, n + '.png'), optimize=True)
     print(f'{len(files)} PNGs, {sum(os.path.getsize(os.path.join(PNG, f)) for f in os.listdir(PNG))} bytes -> {PNG}')
 

@@ -173,12 +173,12 @@ charts and other charts), **Podcasts** (your subscriptions and popular shows) an
 (recently played, created and saved playlists, and albums). Tapping a track plays it directly over
 the internet; playlist and album pages also have **Play** and **Shuffle**. Tap **...** on a track
 for **Play Now** or **Like / Unlike**.
-Choose **Audio Quality** on the main page: Standard, Higher, Very High, Lossless (default),
-Hi-Res or Master. The service may return a lower quality for a track; the actual level is shown
-in the track details.
+Choose **Audio Quality** in **NetEase Cloud Music → “...” → Settings**: Standard, Higher, Very
+High, Lossless (default), Hi-Res or Master. The service may return a lower quality for a track;
+the actual level is shown in the track details.
 
 NetEase songs can also be cached on the card under `.m1plus/ne-audio/` for offline listening.
-Choose **NetEase Cache** in **Settings → Library**: **While Playing** (default) streams
+Choose **Cache** in **NetEase Cloud Music → “...” → Settings**: **While Playing** (default) streams
 immediately and caches the current song in the background, **Before Play** downloads the target
 (and prefetches the next queue song) before playback and shows "Downloading…" while it waits,
 and **Off** streams normally without new caching. **Cached Songs** on the NetEase Cloud Music

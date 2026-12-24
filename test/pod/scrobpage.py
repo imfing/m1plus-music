@@ -129,12 +129,12 @@ def pages_tests(ctx):
            and (S.key, S.name, S.title) == ('m1plus_scrobbling', 'm1plus_scrobbling_page', 'Scrobbling'), 'the Scrobbling, ListenBrainz and Last.fm pages are in the page table under their keys')
     lay = [x.label if isinstance(x, P.Row) else x.text if isinstance(x, P.Note) else x for x in L.layout]
     sc_row = next(i for i, r in enumerate(L.rows) if r.action == P.ACT_SCROBPAGE)
-    expect(lay[-4:] == ['Podcasts', 'Scrobbling', 'NetEase Cache', 'Caches played songs on the card, up to 2 GB.'],
-           f'the Library page ends with a card of three rows, Podcasts, Scrobbling and NetEase Cache, and its note ({lay[-4:]})')
+    expect(lay[-2:] == ['Podcasts', 'Scrobbling'],
+           f'the Library page ends with a card of two rows, Podcasts and Scrobbling ({lay[-2:]})')
     expect((L.rows[sc_row].label, L.rows[sc_row].action, L.rows[sc_row].arg, P.row_kind(L.rows[sc_row])) == ('Scrobbling', P.ACT_SCROBPAGE, P.SCROBBLING_PAGE_INDEX, 'value')
-           and sc_row == len(L.rows) - 2 and P.ACT_SCROBPAGE in P.VALUE_ACTIONS and P.VALUE_INIT[P.ACT_SCROBPAGE] == 'Off'
-           and not {P.ACT_SCROBBLE, P.ACT_LB, P.ACT_LF, P.ACT_LBAUTO, P.ACT_SCROBUP} & {r.action for r in L.rows} and ST.pieces(L.layout)[-3:] == ['top', 'mid', 'bot'],
-           'a value row (Off at rest) opening the Scrobbling page under Podcasts and above NetEase Cache; no account, upload or switch rows left on the Library page')
+           and sc_row == len(L.rows) - 1 and P.ACT_SCROBPAGE in P.VALUE_ACTIONS and P.VALUE_INIT[P.ACT_SCROBPAGE] == 'Off'
+           and not {P.ACT_SCROBBLE, P.ACT_LB, P.ACT_LF, P.ACT_LBAUTO, P.ACT_SCROBUP} & {r.action for r in L.rows} and ST.pieces(L.layout)[-2:] == ['top', 'bot'],
+           'a value row (Off at rest) opening the Scrobbling page under Podcasts; no account, upload or switch rows left on the Library page')
     slay = [x.label if isinstance(x, P.Row) else x.text if isinstance(x, P.Note) else x for x in S.layout]
     expect(slay == ['Scrobbling', 'Saved to .scrobbler.log on the card.', 'ListenBrainz', 'Last.fm', P.GAP, 'Auto Upload', 'Upload Scrobbles', P.LB_AUTO_NOTE] and ST.pieces(S.layout) == ['single', 'top', 'bot', 'top', 'bot'],
            f'the Scrobbling page: the switch and its note, the two accounts, Auto Upload and Upload Scrobbles with their note ({slay})')

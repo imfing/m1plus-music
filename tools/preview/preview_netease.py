@@ -3,9 +3,10 @@
 
   preview_netease.py WORKDIR OUTDIR
 
-WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills, Cached Songs and Audio Quality), the logged-in root
-with a long Chinese nickname and Cached Songs, My Music L1, the chart category page, a chart list (names, update frequencies and covers),
-a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Cached Songs list (local cache rows), the Audio Quality and NetEase Cache pickers in English and Chinese, and the
+WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
+with a long Chinese nickname and five rows, My Music L1, the chart category page, a chart list (names, update frequencies and covers),
+a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Cached Songs list (local cache rows), the NetEase Settings page
+(Audio Quality and Cache) and the Audio Quality and NetEase Cache pickers in English and Chinese, and the
 Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
 import argparse, os, sys
@@ -48,7 +49,7 @@ def _cover(s, im, color, x, y, side):
     im.alpha_composite(PI.rounded(PI.sample_cover(PI.ALBUMS[color][2], side), O['LIST_R']), (x, y))
 
 
-def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), value=None, dots=False):
+def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), dots=False):
     d = ImageDraw.Draw(im)
     if art:
         ic = s.img(art)
@@ -75,9 +76,6 @@ def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), val
         text_r = right - total - 4
     else:
         text_r = right
-    if value is not None:
-        # the root row's value label: x 170 .. 278, right aligned, 18 px grey
-        s.text(im, 278, y + (h - TITLE_H) // 2 + TITLE_H / 2, value, 18, GREY, 'r')
     d.rectangle((TEXT_X, y + h - 1, TEXT_END, y + h - 1), fill=HAIR)
     if sub is not None:
         s.text(im, TEXT_X, y + TITLE_Y + TITLE_H / 2, s.clip(title, 20, text_r - TEXT_X), 20, INK)
@@ -94,16 +92,15 @@ def _root(s, logged):
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, s.clip('这是一个非常非常长的中文昵称用来测试截断', 18, 190), 18, GREY)
         s.text(im, O['SG_TITLE_X'] + O['SG_TITLE_W'], NAV + 52 + 10, tr(s, 'VIP member'), 18, GREY, 'r')
         rows = [('Recommendations', 'pod_ic_netease'), ('Charts', 'pod_ic_lsstats'), ('Podcasts', 'pod_ic_podcasts'),
-                ('My Music', 'pod_ic_fav'), ('Cached Songs', 'pod_ic_songs'), ('Audio Quality', 'pod_ic_eq')]
+                ('My Music', 'pod_ic_fav'), ('Cached Songs', 'pod_ic_songs')]
         for i, (title, art) in enumerate(rows):
-            _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art, value=tr(s, 'Lossless') if i == 5 else None)
+            _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art)
     else:
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, tr(s, 'Sign in to NetEase Cloud Music'), 18, GREY)
         for x, y, w, h, key in ((16, NAV + 100, 288, 40, 'Scan with NetEase Cloud Music'), (16, NAV + 152, 288, 40, 'Import Cookie')):
             ImageDraw.Draw(im).rounded_rectangle((x, y, x + w - 1, y + h - 1), radius=h // 2, fill=(0x1C, 0x1C, 0x1E))
             s.text(im, x + w // 2, y + h / 2, tr(s, key), 16, INK, 'm')
         _row(s, im, NAV + 220, ROW, tr(s, 'Cached Songs'), None, art='pod_ic_songs')
-        _row(s, im, NAV + 220 + ROW, ROW, tr(s, 'Audio Quality'), None, art='pod_ic_eq', value=tr(s, 'Lossless'))
     return im
 
 
@@ -201,6 +198,8 @@ def main():
     picker_zh = PST.draw_page(szh, 'm1plus_netquality', state={'shown': {'pod_check3'}})
     cache_en = PST.draw_page(s, 'm1plus_necache', state={'shown': {'pod_check0'}})
     cache_zh = PST.draw_page(szh, 'm1plus_necache', state={'shown': {'pod_check0'}})
+    settings_en = PST.draw_page(s, 'm1plus_neset', state={'values': {'pod_value0': tr(s, 'Lossless'), 'pod_value1': tr(s, 'While Playing')}})
+    settings_zh = PST.draw_page(szh, 'm1plus_neset', state={'values': {'pod_value0': tr(szh, 'Lossless'), 'pod_value1': tr(szh, 'While Playing')}})
     panels = [
         ('netease-root-unlogged', _root(s, False)),
         ('netease-root-logged', _root(s, True)),
@@ -209,6 +208,8 @@ def main():
         ('netease-charts', _charts(s)),
         ('netease-tracks', _tracks(s)),
         ('netease-cached', _cached(s)),
+        ('netease-settings-en', settings_en),
+        ('netease-settings-zh', settings_zh),
         ('netease-quality-en', picker_en),
         ('netease-quality-zh', picker_zh),
         ('netease-cache-en', cache_en),

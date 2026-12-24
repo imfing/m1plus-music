@@ -59,7 +59,7 @@ def entry_tests(ctx):
     expect(P.ACT_LISTENS == 227 and not hasattr(P, 'ACT_LSPAGE') and row.action == P.ACT_LISTENS and P.row_kind(row) == 'switch' and isinstance(L.layout[i + 2], P.Note) and L.layout[i + 2].text.startswith('Keeps the songs')
            and (L.layout[i + 1].label, L.layout[i + 1].action, L.layout[i + 1].arg, P.row_kind(L.layout[i + 1])) == ('View Stats', P.ACT_PAGE, P.LISTENS_PAGE_INDEX, 'link')
            and [(p.key, r.label) for p in P.PAGES for r in p.rows if r.action == P.ACT_PAGE and r.arg == P.LISTENS_PAGE_INDEX] == [('m1plus_library', 'View Stats')]
-           and P.PAGE_ORDER[-7:-4] == ['m1plus_listens', 'm1plus_lsrank', 'm1plus_sections'] and P.LISTENS_PAGE_INDEX == len(P.PAGE_ORDER) - 7 and P.LSRANK_PAGE_INDEX == len(P.PAGE_ORDER) - 6,
+           and P.PAGE_ORDER[-8:-5] == ['m1plus_listens', 'm1plus_lsrank', 'm1plus_sections'] and P.LISTENS_PAGE_INDEX == len(P.PAGE_ORDER) - 8 and P.LSRANK_PAGE_INDEX == len(P.PAGE_ORDER) - 7,
            'the Library card: the recording switch, the View Stats link to the page (the only row that opens it; no menu row) and the note under them; the page and its ranking are the two page numbers before the Sections page')
     expect('Listening Stats' not in P.ITEM_IDS and not any(r.label == 'Listening Stats' for r in P.ITEMS) and not any('Listening Stats' in g[1] for g in P.EXTRAS_GROUPS) and len(P.ID_CHARS) == len(P.ITEMS)
            and P.parse_menu_full(b'123456x\n') == (P.DEFAULT_MENU, []),

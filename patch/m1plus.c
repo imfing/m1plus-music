@@ -1354,6 +1354,7 @@ int pod_open_plcover(void) { return open_page(POD_PLCOVER_PAGE, 0); }
 
 /* The NetEase audio quality picker (patch/nepage.c's root row): the normal instance, with Back. */
 int pod_open_nequal(void) { return open_page(POD_NEQUAL_PAGE, 0); }
+int pod_open_neset(void) { return open_page(POD_NESET_PAGE, 0); }
 int pod_open_nemusic(void) { return nemusic_open(); }
 
 /* The Gain picker, Max Volume and Volume & Sound, for open_shared and the Volume page's rows (patch/volume.c volpage_go): the normal instance, with Back. */

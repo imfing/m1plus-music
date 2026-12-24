@@ -225,9 +225,9 @@ ACT_CRSRC = 214       # link row (Card Script): View Script, the card's m1plus-r
 ACT_LUAUTO = 195      # switch row (Update Library): Auto Update, stock's switch (the byte autoscan_flag saved as [SYSSET] AUTOSCAN; patch/libupdate.c lu_auto_toggle)
 ACT_PDLABELS = 209    # switch row (Settings > Appearance): Control Labels, on by default; off hides the Control Center tile captions (patch/pulldown.c pd_labels_toggle, /mnt/data/m1plus/pulldown-labels)
 ACT_NEMUSIC = 230      # link row (main menu / Extras): opens the NetEase Cloud Music page (kind nemusic; patch/nepage.c)
-ACT_NEQUAL = 231       # value row (NetEase root page): audio quality level name; opens its picker page (patch/nequal.c ne_quality_get)
+ACT_NEQUAL = 231       # value row (NetEase Settings): audio quality level name; opens its picker page (patch/nequal.c ne_quality_get)
 ACT_NEQUALSET = 232    # picker row (Audio Quality): choose one of the six NetEase levels (arg 0..5; patch/nequal.c ne_quality_set)
-ACT_NECACHE = 233      # value row (Settings > Library): NetEase Cache mode (While Playing, Before Play, Off); opens its picker page (patch/neaudio.c ne_cache_mode)
+ACT_NECACHE = 233      # value row (NetEase Settings): cache mode (While Playing, Before Play, Off); opens its picker page (patch/neaudio.c ne_cache_mode)
 ACT_NECACHESET = 234   # picker row (NetEase Cache): choose Off (0), While Playing (1) or Before Play (2) (patch/neaudio.c ne_cache_set)
 _ACTS = [v for k, v in globals().items() if k.startswith('ACT_')]
 assert len(set(_ACTS)) == len(_ACTS), 'two ACT_* share an id (patch/m1plus.c mirrors them)'
@@ -569,6 +569,7 @@ PAGE_ORDER = [   # every page, in the order of its number: this table alone deci
     'm1plus_nelogin',
     'm1plus_netquality',
     'm1plus_necache',
+    'm1plus_neset',
 ]
 _PAGE_NUMBER = {k: i for i, k in enumerate(PAGE_ORDER)}
 assert len(_PAGE_NUMBER) == len(PAGE_ORDER), 'PAGE_ORDER lists a page key twice: ' + ', '.join(sorted({k for k in PAGE_ORDER if PAGE_ORDER.count(k) > 1}))
@@ -1081,8 +1082,6 @@ LIBRARY_PAGE = Page('m1plus_library', 'm1plus_library_page', 'Library', layout=[
     Note('Keeps the songs you play on the card, for listening stats', lines=2),
     Row('Podcasts', ACT_PAGE, PCSET_PAGE_INDEX),   # the last card (after a note): a plain page link (ACT_PAGE), no value
     Row('Scrobbling', ACT_SCROBPAGE, SCROBBLING_PAGE_INDEX),   # On or Off; opens the Scrobbling page
-    Row('NetEase Cache', ACT_NECACHE, NECACHE_PAGE_INDEX),   # While Playing / Before Play / Off; opens the mode picker
-    Note('Caches played songs on the card, up to 2 GB.', lines=2),
 ])
 # The album page (patch/albumpage.c, docs/modules/album-page.md): an album's tracks under the glass controls; opened by cc_open_album, never from a menu row.
 ALBUM_PAGE = Page('m1plus_album', 'm1plus_album_page', 'Album', kind='album')
@@ -1750,6 +1749,10 @@ NECACHE_PAGE = Page('m1plus_necache', 'm1plus_necache_page', 'NetEase Cache',
 NEMUSIC_PAGE_INDEX = page_index('m1plus_nemusic')
 NELOGIN_PAGE_INDEX = page_index('m1plus_nelogin')
 NEQUAL_PAGE_INDEX = page_index('m1plus_netquality')
+NESET_PAGE = Page('m1plus_neset', 'm1plus_neset_page', 'Settings',
+                  layout=[Row('Audio Quality', ACT_NEQUAL, NEQUAL_PAGE_INDEX), Row('Cache', ACT_NECACHE, NECACHE_PAGE_INDEX),
+                          Note('Caches played songs on the card, up to 2 GB.', lines=2)])
+NESET_PAGE_INDEX = page_index('m1plus_neset')
 
 # PAGES[0] is the entry page. The order is PAGE_ORDER's; a key with no page, or a page missing from PAGE_ORDER, stops the import.
 _missing = [k for k in PAGE_ORDER if k not in _REGISTRY]

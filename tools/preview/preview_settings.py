@@ -60,7 +60,7 @@ STATE = {
     'm1plus_nextalbum': {'shown': {'pod_check0'}},
     'm1plus_lockscreen': {'switches': {'pod_switch0': True, 'pod_switch2': True}, 'values': {'pod_value3': 'Large Cover'}},
     'm1plus_lockstyle': {'shown': {'pod_check0'}},
-    'm1plus_library': {'values': {'pod_value3': 'On', 'pod_value4': 'Off', 'pod_value9': 'Playing Album', 'pod_value15': 'On', 'pod_value16': 'While Playing'},   # Split Artists, Split Genres, Start At, Scrobbling, NetEase Cache
+    'm1plus_library': {'values': {'pod_value3': 'On', 'pod_value4': 'Off', 'pod_value9': 'Playing Album', 'pod_value15': 'On'},   # Split Artists, Split Genres, Start At, Scrobbling
                        'switches': {'pod_switch5': True, 'pod_switch6': False, 'pod_switch7': True, 'pod_switch8': False, 'pod_switch10': True, 'pod_switch11': True, 'pod_switch12': True}},
     'm1plus_npset': {'values': {'pod_value1': 'Lyrics', 'pod_value2': 'Medium', 'pod_value4': 'Audio Quality'}, 'switches': {'pod_switch3': True}},
     'm1plus_dispmode': {'values': {'pod_value1': 'Chrome', 'pod_value2': 'Black', 'pod_value3': 'Graphite'}, 'switches': {'pod_switch0': False}},
@@ -74,6 +74,7 @@ STATE = {
     'm1plus_podcastsettings': {'values': {'pod_value1': 'Apple Podcasts', 'pod_value2': 'Automatic'}, 'switches': {'pod_switch0': True}},
     'm1plus_podcastdirectory': {'shown': {'pod_check0'}},
     'm1plus_necache': {'shown': {'pod_check0'}},
+    'm1plus_neset': {'values': {'pod_value0': 'Lossless', 'pod_value1': 'While Playing'}},
     'm1plus_psmem': {'shown': {'pod_check2'}},
     'm1plus_psrg': {'shown': {'pod_check1'}},
     'm1plus_psdsd': {'shown': {'pod_check0'}},
@@ -862,7 +863,8 @@ def main():
            ('Library > Podcasts', draw_page(s, 'm1plus_podcastsettings')),
            ('Podcasts > Directory', draw_page(s, 'm1plus_podcastdirectory')),
            ('Podcasts > Region', draw_page(s, 'm1plus_podcastregion')),
-           ('Library > NetEase Cache', draw_page(s, 'm1plus_necache')),
+           ('NetEase Settings', draw_page(s, 'm1plus_neset')),
+           ('NetEase Settings > Cache', draw_page(s, 'm1plus_necache')),
            ], out)
     # Buttons & Power (docs/modules/keyspower.md): the Settings list with the System row, the page and its two pickers, in English and in two long languages (out/preview/keyspower/)
     for loc, tag in (('en_US', 'en'), ('ge_DE', 'de'), ('ru_RU', 'ru')):

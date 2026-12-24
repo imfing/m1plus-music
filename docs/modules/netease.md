@@ -8,16 +8,16 @@ NetEase Cloud Music is a direct-to-device streaming service: the player talks on
 Subsonic library source: its rows and queue records are separate, and its cached audio stays under
 `.m1plus/ne-audio/` rather than in the local library. Synced line lyrics are cached under `ne-lyrics/`
 and audio follows the offline cache modes below. The custom browse and sign-in windows are
-`ui/m1plus_nemusic.bin` and `ui/m1plus_nelogin.bin`; the Audio Quality and NetEase Cache pickers are
-the standard cards pages `m1plus_netquality` and `m1plus_necache`.
+`ui/m1plus_nemusic.bin` and `ui/m1plus_nelogin.bin`; the NetEase Settings page and its Audio
+Quality and Cache pickers are cards pages `m1plus_neset`, `m1plus_netquality` and `m1plus_necache`.
 
 ## Quality
 
 `patch/nequal.c` saves one digit `0`..`5` in `/mnt/data/m1plus/netease-quality` (also listed on
 Settings Files; Reset All Settings removes it). Missing or invalid text reads as `3` (Lossless).
-The root page's **Audio Quality** row opens the standard cards picker (`m1plus_netquality`, rows
-`Standard` .. `Master`, a check on the saved row); it shows the saved level. Every URL and song
-request sends the matching request level to the `player/url/v1` endpoint:
+The Settings **Audio Quality** row opens the picker (`m1plus_netquality`, rows `Standard` ..
+`Master`, a check on the saved row) and shows the saved level. Every URL and song request sends
+the matching level to the `player/url/v1` endpoint:
 
 | Saved | Request value | Picker label |
 |---|---|---|
@@ -154,14 +154,17 @@ The `...` zone on track rows is the shared rowmenu zone; it opens the two-row sh
 **Like** or **Unlike**.
 
 - **Logged-out root**: large title, "Sign in to NetEase Cloud Music", the **Scan with NetEase
-  Cloud Music** and **Import Cookie** pills (both open the sign-in page), **Cached Songs** and an
-  **Audio Quality** row with its value; no account request is made.
+  Cloud Music** and **Import Cookie** pills (both open the sign-in page) and **Cached Songs**; no
+  account request is made. The root "..." popup offers Scan and **Settings**.
 - **Logged-in root**: large title, the account line (nickname clipped to 190 px, then VIP member
-  or Standard right-aligned), and six rows: **Recommendations**, **Charts**, **Podcasts**, **My Music**,
-  **Cached Songs** and **Audio Quality** (value `ne_quality_label(ne_quality_get())`). The root "..."
-  popup offers **Account** (opens the sign-in/account page) and **Refresh Data** (reloads the account
-  and root). The account is requested once per page/session change; while it loads the line reads
-  "Loading…". A login/logout observed by the timer resets the stack to the root and reloads.
+  or Standard right-aligned), and five rows: **Recommendations**, **Charts**, **Podcasts**, **My
+  Music** and **Cached Songs**. The popup offers **Account** (sign-in page), **Refresh
+  Data** (reloads account and root) and **Settings**. The account is requested once
+  per page/session change; while it loads the line reads "Loading…". A login/logout seen by the
+  timer resets the stack to the root and reloads.
+- **Settings** (`m1plus_neset`): the popup's **Settings** row opens this standard cards page in
+  both states; **Audio Quality** and **Cache** open their pickers, with the note "Caches played
+  songs on the card, up to 2 GB.".
 - **Cached Songs** (`NP_CACHED`): local song rows from `ne_cache_rows`, sorted by `last_used`
   descending with no API request or spin; an empty cache shows "No Results". It has Play / Shuffle
   pills and the shared track sheet, and tapping a row starts `ne_play_start_cached` from that row in
@@ -231,7 +234,7 @@ big/small cache file for the playback UI.
 
 `patch/neaudio.c` owns the card audio cache, atomic text index, LRU eviction and one detached
 serial HTTPS download worker. `ne_cache_mode()`, `ne_cache_set(mode)` and `ne_cache_mode_key(mode)`
-back Settings > Library **NetEase Cache** (`ACT_NECACHE`) and its check picker `m1plus_necache`
+back NetEase Settings > **Cache** (`ACT_NECACHE`) and its check picker `m1plus_necache`
 (`ACT_NECACHESET`: While Playing default `1`, Before Play `2`, Off `0`). `/mnt/data/m1plus/netease-cache`
 holds one digit (Settings Files; missing/invalid reads While Playing). Changing the mode saves first,
 cancels an unfinished download and keeps existing files.
@@ -279,10 +282,9 @@ cancels an unfinished download and keeps existing files.
     local files via `ne_play_start_cached`.
   - Stop, logout, mode/source changes, Radio start, kill switch and session deactivation cancel the
     worker and unlink `.part`; switching/killing during preparation fails it with "Try Again".
-- **Cached Songs** root uses `pod_ic_songs` (logged-in between My Music and Audio Quality, logged-out
-  before Audio Quality). `NP_CACHED` lists local rows only (`ne_cache_rows`, max 2048), no API/spin,
-  "No Results" when empty, Play/Shuffle and 500-row wrapping queues from the tapped row, cover cache
-  when online, Back to root.
+- **Cached Songs** root uses `pod_ic_songs` (last row on both roots). `NP_CACHED` lists local rows
+  only (`ne_cache_rows`, max 2048), no API/spin, "No Results" when empty, Play/Shuffle and 500-row
+  wrapping queues from the tapped row, cover cache when online, Back to root.
 - **Isolation**: session records stay server tracks even with a cache `REC_PATH`.
   `sbs_playing_stream` is true for `ne_rec_ours`/cache paths (More sheet disables Add/Delete);
   `sbs_play_record` skips HTTP records and cache paths; `recent_note` skips both; `scrobble_started` /
@@ -471,7 +473,7 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
 
 ## Possible improvements
 
-- Show the returned level on the root and queue rows as well as on the Info page.
+- Show the returned level on the Settings page and queue rows.
 - Keep a small verified compatibility table for NetEase response code changes and make the
   quality fallback visible in the picker.
 - Add a hardware check list for long playback, URL rotation, download throughput and Bluetooth

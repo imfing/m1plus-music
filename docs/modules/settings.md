@@ -17,7 +17,7 @@ settings-file table and the stock pages we open; a page with its own doc is a po
 | | Bluetooth | our Bluetooth page | [bluetooth](bluetooth.md) |
 | | Network Services | AirPlay and DLNA switches, SyncLink, Wi-Fi Transfer; stock's page stays under All System Settings | [wifi-transfer](wifi-transfer.md) |
 | | Home Screen | Main Menu / Sections / Extras, Regenerate Daily Mix | [dailymix](dailymix.md), [menu](menu.md) |
-| | Library | [Update Library](libupdate.md), Rebuild rows, Split Artists, Split Genres, List Navigation, Folders, Cover Flow, Podcasts, Scrobbling, NetEase Cache | [albums](albums.md), [podcasts](podcasts.md), [scrobble](scrobble.md), [netease](netease.md#offline-cache) |
+| | Library | [Update Library](libupdate.md), Rebuild rows, Split Artists, Split Genres, List Navigation, Folders, Cover Flow, Podcasts, Scrobbling | [albums](albums.md), [podcasts](podcasts.md), [scrobble](scrobble.md) |
 | | Now Playing | Display Mode (Keep Screen On, Cassette Theme, Vinyl Record / Base), Idle Display, Lyrics Text Size, Cover Shrink, Center Info | [tape](tape.md), [bigcover](bigcover.md) |
 | **Playback** | EQ | our Equalizer page | [peq](peq.md) |
 | | Playback Settings | our hub `m1plus_playset` (modes) with sub-pages `m1plus_psvolume` (Volume & Sound) and `m1plus_psoutput` (Output) | [playset](playset.md), [crossfade](crossfade.md), [nextalbum](nextalbum.md) |
@@ -105,8 +105,7 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
     Last Position, First Album; `coverflow_start`), **Slider** (switch, on by default;
     `coverflow_bar`) and **Volume Buttons** (`coverflow_volkeys`;
     two-line note "In Cover Flow, the volume buttons move between albums.").
-  - Last card: **Podcasts** (link row), **Scrobbling** (value On / Off, [scrobble](scrobble.md#settings))
-    and **NetEase Cache** (value While Playing / Before Play / Off, `m1plus_necache`; [netease](netease.md#offline-cache)).
+  - Last card: **Podcasts** (link row) and **Scrobbling** (value On / Off, [scrobble](scrobble.md#settings)).
   - Album order is on Albums/Cover Flow "..." cards ([albums](albums.md)).
 - **Library > Podcasts** (`m1plus_podcastsettings`): Podcast Discover switch (on by default; off hides the
   Discover row and the search level) and Auto-Delete Played switch (off by default; note "Removes a
@@ -205,8 +204,8 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `nowplaying-shrink` | Cover Shrink | `0` off (the cover stays full size); missing/other on (the default) ([nowplaying](nowplaying.md) "Paused cover") |
 | `nowplaying-awake` | Keep Screen On | `1` on (keeps the screen on while playing in a display mode); missing/other off (the default) ([bigcover](bigcover.md#keep-screen-on)) |
 | `nowplaying-tip` | (none: Now Playing's close tip) | one digit: missing/`0` the tip is still to come, anything else shown ([nowplaying](nowplaying.md) "Close tip") |
-| `netease-quality` | NetEase Cloud Music > Audio Quality | `0` Standard, `1` Higher, `2` Very High, `3` Lossless (default), `4` Hi-Res, `5` Master; missing/other Lossless ([NetEase](netease.md#quality)) |
-| `netease-cache` | NetEase Cloud Music > NetEase Cache | `0` Off, `1` While Playing, `2` Before Play; missing/other While Playing ([NetEase](netease.md#offline-cache)) |
+| `netease-quality` | NetEase Cloud Music > Settings > Audio Quality | `0` Standard, `1` Higher, `2` Very High, `3` Lossless (default), `4` Hi-Res, `5` Master; missing/other Lossless ([NetEase](netease.md#quality)) |
+| `netease-cache` | NetEase Cloud Music > Settings > Cache | `0` Off, `1` While Playing, `2` Before Play; missing/other While Playing ([NetEase](netease.md#offline-cache)) |
 | `nowplaying-lyrics-size` | Lyrics Text Size | `0` Small (22 px), `1` Medium (26), `2` Large (30); missing/other Large (the default) ([lyrics](lyrics.md) "Text size") |
 | `playback-eq` | Equalizer curve | `M1PEQ03` record ([peq](peq.md)); missing/invalid: 10-Band EQ, Flat, Auto; switch stock `[PLAYSET] EQFLAG`. Per output ([peq](peq.md#per-output-eq-patchpeqoutc)): `playback-eq-headphones`, `-lineout`, `-usb`, `playback-eq-output` |
 | `playback-mono` | Playback Settings > Mono Audio | `1` on; missing/other off ([stereo](stereo.md)) |

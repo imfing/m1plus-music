@@ -14,7 +14,6 @@
 #include "neaudio.h"
 #include "neapi.h"
 #include "neplay.h"
-#include "nequal.h"
 #include "nelogin.h"
 #include "nepage.h"
 
@@ -252,7 +251,7 @@ static void np_update_status(void) {
 
 static void np_build_root_rows(void) {
     np_clear_rows();
-    int n = np.logged ? 6 : 2;
+    int n = np.logged ? 5 : 1;
     np.rows.v = (ne_row_t *)calloc((unsigned)n, sizeof *np.rows.v);
     if (!np.rows.v) return;
     np.rows.n = n;
@@ -278,19 +277,11 @@ static void np_build_root_rows(void) {
         np_copy(r[4].id, sizeof r[4].id, "cached");
         np_copy(r[4].title, sizeof r[4].title, TR("Cached Songs"));
         np_copy(r[4].art, sizeof r[4].art, "pod_ic_songs");
-        r[5].kind = NE_ROW_PLAYLIST;
-        np_copy(r[5].id, sizeof r[5].id, "quality");
-        np_copy(r[5].title, sizeof r[5].title, TR("Audio Quality"));
-        np_copy(r[5].art, sizeof r[5].art, "pod_ic_eq");
     } else {
         r[0].kind = NE_ROW_PLAYLIST;
         np_copy(r[0].id, sizeof r[0].id, "cached");
         np_copy(r[0].title, sizeof r[0].title, TR("Cached Songs"));
         np_copy(r[0].art, sizeof r[0].art, "pod_ic_songs");
-        r[1].kind = NE_ROW_PLAYLIST;
-        np_copy(r[1].id, sizeof r[1].id, "quality");
-        np_copy(r[1].title, sizeof r[1].title, TR("Audio Quality"));
-        np_copy(r[1].art, sizeof r[1].art, "pod_ic_eq");
     }
 }
 
@@ -467,10 +458,6 @@ static int np_activate_row(int r) {
     ne_row_t *row = &np.rows.v[r];
     int kind = np.stack[np.depth].kind;
     if (kind == NP_ROOT) {
-        if (!strcmp(row->id, "quality")) {
-            pod_open_nequal();
-            return 1;
-        }
         if (!strcmp(row->id, "cached")) {
             np_push(NP_CACHED, 1, "Cached Songs", "");
             return 1;
@@ -613,22 +600,25 @@ static void np_on_popup(int row, int act) {
     else if (act == 1) {
         np.account_loaded = 0;
         np_load(0);
-    }
+    } else if (act == 2)
+        pod_open_neset();
 }
 
 static void np_open_popup(void) {
     if (!rowmenu_on(&np.popup)) return;
     if (np.logged) {
-        rowmenu_row_t rows[2] = {
+        rowmenu_row_t rows[3] = {
             {"Account", "pod_ic_vsserver", 0},
             {"Refresh Data", "pod_ic_vsrefresh", 1},
+            {"Settings", "pod_ic_vssettings", 2},
+        };
+        rowmenu_open_rows(&np.popup, 0, rows, 3, np_on_popup);
+    } else {
+        rowmenu_row_t rows[2] = {
+            {"Scan with NetEase Cloud Music", "pod_ic_netease", 0},
+            {"Settings", "pod_ic_vssettings", 2},
         };
         rowmenu_open_rows(&np.popup, 0, rows, 2, np_on_popup);
-    } else {
-        rowmenu_row_t rows[1] = {
-            {"Scan with NetEase Cloud Music", "pod_ic_netease", 0},
-        };
-        rowmenu_open_rows(&np.popup, 0, rows, 1, np_on_popup);
     }
 }
 
@@ -801,14 +791,6 @@ static void np_paint(void *canvas, int off) {
         } else {
             widget_prepare_text_style(np.st_title, canvas);
             grid_text(canvas, t, 0, x, y + (h - LIST_TITLE_H) / 2, text_r - x, LIST_TITLE_H, 0);
-        }
-        if (!strcmp(row->id, "quality")) {
-            char qb[64];
-            snprintf(qb, sizeof qb, "%s", TR(ne_quality_label(ne_quality_get())));
-            if (np.st_value) {
-                widget_prepare_text_style(np.st_value, canvas);
-                np_wide_text(canvas, np.st_value, qb, 170, y + (h - LIST_TITLE_H) / 2, right - 170, LIST_TITLE_H);
-            }
         }
         if (np_is_track_kind(kind) && np_is_song_row(row)) {
             int bx = right - badges;

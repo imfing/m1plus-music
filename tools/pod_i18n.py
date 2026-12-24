@@ -574,7 +574,7 @@ TEXT = dict([
        'รีเซ็ตการตั้งค่าแล้ว รีสตาร์ทเพื่อใช้งาน', 'Ustawienia zresetowane. Uruchom ponownie, aby zastosować.', 'Настройки сброшены. Перезапустите, чтобы применить.', 'Налаштування скинуто. Перезапустіть, щоб застосувати.'),
     # Settings > Developer > Cache (patch/homecover.c): the row and page title, the seven labels, the Status values (a count "n/m" follows Preparing, Rebuilding and Building)
     _t('Settings Files', '设置文件', '設定檔案', '設定ファイル', '설정 파일', 'Fichiers de réglages', 'Einstellungsdateien', 'Archivos de ajustes', 'File delle impostazioni', 'ไฟล์การตั้งค่า', 'Pliki ustawień', 'Файлы настроек', 'Файли налаштувань'),
-    _t('Cache', '缓存', '快取', 'キャッシュ', '캐시', 'Mémoire', 'Zwischenspeicher', 'Caché', 'Memoria', 'แคช', 'Pamięć podręczna', 'Кэш', 'Кеш'),
+    _t('Cache', '缓存', '快取', 'キャッシュ', '캐시', 'Mémoire', 'Zwischenspeicher', 'Caché', 'Memoria', 'แคช', 'Pamięć', 'Кэш', 'Кеш'),
     # Settings > Developer > Cache > Track Durations (patch/durations.c): the section header and the table's count and size row
     _t('Track Durations', '曲目时长', '曲目時長', '再生時間', '트랙 길이', 'Durées des pistes', 'Titeldauern', 'Duraciones de pistas', 'Durate dei brani', 'ความยาวเพลง', 'Czasy utworów', 'Длительность треков', 'Тривалість треків'),
     _t('Measured Tracks', '已测量曲目', '已測量曲目', '計測済みの曲', '측정된 트랙', 'Pistes mesurées', 'Gemessene Titel', 'Pistas medidas', 'Brani misurati', 'เพลงที่วัดแล้ว', 'Zmierzone', 'Измерено', 'Виміряно треків'),

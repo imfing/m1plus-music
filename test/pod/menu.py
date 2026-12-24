@@ -622,7 +622,7 @@ def settings_tests(ctx):
     SC, sec_row = P.SECTIONS_PAGE, next(r for r in P.HOMESET_PAGE.rows if r.label == 'Sections')
     sec = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui', SC.key + '.bin'), 'rb').read())
     sec_rows = [c for c in sec.find('pod_scrollview').children if c.name.startswith('pod_row')]
-    expect(P.PAGES[P.SECTIONS_PAGE_INDEX] is SC and (sec_row.action, sec_row.arg) == (P.ACT_PAGE, P.SECTIONS_PAGE_INDEX) and P.PAGE_ORDER[-5] == SC.key and SC.kind == 'sections' and SC.rows == [] and SC.title == 'Sections',
+    expect(P.PAGES[P.SECTIONS_PAGE_INDEX] is SC and (sec_row.action, sec_row.arg) == (P.ACT_PAGE, P.SECTIONS_PAGE_INDEX) and P.PAGE_ORDER[-6] == SC.key and SC.kind == 'sections' and SC.rows == [] and SC.title == 'Sections',
            'the Home Screen page\'s Sections row opens the page, before the NetEase pages in PAGE_ORDER')
     expect([r.name for r in sec_rows] == ['pod_row0', 'pod_row1', 'pod_row2'] and [pod_i18n.shown_english(next(c for c in r.children if c.type == 'hscroll_label')) for r in sec_rows] == P.SECTIONS_ROWS == ['Daily Mix', 'Recent Albums', 'Listening Stats']
            and [next(c for c in r.children if c.name == 'pod_icon').get('image') for r in sec_rows] == ['pod_ic_shuffle', 'pod_ic_recent', 'pod_ic_lsstats']
@@ -1347,9 +1347,9 @@ def library_tests(ctx, on_row):
     vk_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_VOLKEYS)
     vsw, VK = f'pod_switch{vk_i}', '/mnt/data/m1plus/coverflow-volume-keys'
     sw = f'pod_switch{land_i}'
-    expect([(r.label, r.action) for r in C.rows] == [('Update Library', P.ACT_PAGE), ('Rebuild Covers', P.ACT_REBUILD), ('Rebuild Artist Photos', P.ACT_AREBUILD), ('Split Artists', P.ACT_ASPAGE), ('Split Genres', P.ACT_GSPAGE), ('Index Rail', P.ACT_AZRAIL), ('Section Headers', P.ACT_AZHEAD), ('Folder Album Cover', P.ACT_FOLDERCOVER), ('Landscape', P.ACT_LANDSCAPE), ('Start At', P.ACT_CFSTART), ('Slider', P.ACT_CFBAR), ('Volume Buttons', P.ACT_VOLKEYS), ('Listening Stats', P.ACT_LISTENS), ('View Stats', P.ACT_PAGE), ('Podcasts', P.ACT_PAGE), ('Scrobbling', P.ACT_SCROBPAGE), ('NetEase Cache', P.ACT_NECACHE)]
+    expect([(r.label, r.action) for r in C.rows] == [('Update Library', P.ACT_PAGE), ('Rebuild Covers', P.ACT_REBUILD), ('Rebuild Artist Photos', P.ACT_AREBUILD), ('Split Artists', P.ACT_ASPAGE), ('Split Genres', P.ACT_GSPAGE), ('Index Rail', P.ACT_AZRAIL), ('Section Headers', P.ACT_AZHEAD), ('Folder Album Cover', P.ACT_FOLDERCOVER), ('Landscape', P.ACT_LANDSCAPE), ('Start At', P.ACT_CFSTART), ('Slider', P.ACT_CFBAR), ('Volume Buttons', P.ACT_VOLKEYS), ('Listening Stats', P.ACT_LISTENS), ('View Stats', P.ACT_PAGE), ('Podcasts', P.ACT_PAGE), ('Scrobbling', P.ACT_SCROBPAGE)]
            and C.title == 'Library' and C.rows[0].arg == P.LIBUPDATE_PAGE_INDEX and P.row_kind(C.rows[0]) == 'link',
-           'the Library page: one card of Update Library (our page, a chevron), Rebuild Covers, Rebuild Artist Photos, then the List Navigation switches (Index Rail, Section Headers), Folder Album Cover (a switch) under Folders, Landscape and Volume Buttons (switches, the second with its note) under Cover Flow, the Listening Stats switch and the View Stats link with their note, and the last card of three rows: Podcasts (a plain page link, no value), Scrobbling (a value, On or Off) and NetEase Cache (a value)')
+           'the Library page: one card of Update Library (our page, a chevron), Rebuild Covers, Rebuild Artist Photos, then the List Navigation switches (Index Rail, Section Headers), Folder Album Cover (a switch) under Folders, Landscape and Volume Buttons (switches, the second with its note) under Cover Flow, the Listening Stats switch and the View Stats link with their note, and the last card of two rows: Podcasts (a plain page link, no value) and Scrobbling (a value, On or Off)')
 
     def open_lib(land=None, language=None, vk=None):
         m = Machine()
@@ -1365,8 +1365,8 @@ def library_tests(ctx, on_row):
     expect(('window_open', C.key) in m.calls and all(('widget_on', m.widgets[f'pod_row{i}'], O['EVT_CLICK']) in [c[:3] for c in m.calls] for i in range(len(C.rows))),
            'the Library row opens the page and binds every row')
     pc_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_PAGE and r.arg == P.PCSET_PAGE_INDEX)
-    expect(C.rows[pc_i].label == 'Podcasts' and P.row_kind(C.rows[pc_i]) == 'link' and P.PAGES[P.PCSET_PAGE_INDEX] is P.PCSET_PAGE and P.PCSET_PAGE.title == 'Podcasts' and pc_i == len(C.rows) - 3 and C.rows[-2].label == 'Scrobbling' and C.rows[-1].label == 'NetEase Cache',
-           'the Podcasts row is a plain page link just above Scrobbling and NetEase Cache')
+    expect(C.rows[pc_i].label == 'Podcasts' and P.row_kind(C.rows[pc_i]) == 'link' and P.PAGES[P.PCSET_PAGE_INDEX] is P.PCSET_PAGE and P.PCSET_PAGE.title == 'Podcasts' and pc_i == len(C.rows) - 2 and C.rows[-1].label == 'Scrobbling',
+           'the Podcasts row is a plain page link just above Scrobbling')
     mp = open_lib(); mp.click(f'pod_row{pc_i}')
     expect(('window_open', P.PCSET_PAGE.key) in mp.calls, 'a tap on the Podcasts row opens the Podcasts page')
     expect([x for x in P.PCSET_PAGE.layout if isinstance(x, P.Row)] == P.PCSET_PAGE.rows and [r.action for r in P.PCSET_PAGE.rows] == [P.ACT_PCSEARCH, P.ACT_PCDEL, P.ACT_PCDIR, P.ACT_REGION], 'the Podcasts page holds Podcast Discover, Auto-Delete Played, Directory and Podcast Region')
@@ -1408,9 +1408,9 @@ def library_tests(ctx, on_row):
            'the note, a plain label, has its line wrap on and breaks at spaces (word_wrap), not mid-word')
     # generic: the page table carries a bit per wrapping note (Note.lines > 1), never one for a one-line note, and open_page wraps exactly those
     notes = [x for x in C.layout if isinstance(x, P.Note)]
-    expect(C.wrap_notes() == sum(1 << n for n, x in enumerate(notes) if x.lines > 1) and C.wrap_notes() == 0b1110
-           and P.PEQ_PAGE.wrap_notes() == 0b10 and P.PEQP_PAGE.wrap_notes() == 1 and P.TENPREAMP_PAGE.wrap_notes() == 1, 'every Note with lines > 1 is a wrap bit of its page: Library notes 1, 2 and 3 (the Cover Flow, Listening Stats and NetEase Cache notes), the Equalizer hint, the skipped-lines note, the Preamp note')
-    expect([c[1] for c in m.calls if c[0] == 'label_set_line_wrap'] == [m.widgets['pod_note1_t'], m.widgets['pod_note2_t'], m.widgets['pod_note3_t']], 'only the wrapping notes are wrapped when the Library page opens')
+    expect(C.wrap_notes() == sum(1 << n for n, x in enumerate(notes) if x.lines > 1) and C.wrap_notes() == 0b110
+           and P.PEQ_PAGE.wrap_notes() == 0b10 and P.PEQP_PAGE.wrap_notes() == 1 and P.TENPREAMP_PAGE.wrap_notes() == 1, 'every Note with lines > 1 is a wrap bit of its page: Library notes 1 and 2 (the Cover Flow and Listening Stats notes), the Equalizer hint, the skipped-lines note, the Preamp note')
+    expect([c[1] for c in m.calls if c[0] == 'label_set_line_wrap'] == [m.widgets['pod_note1_t'], m.widgets['pod_note2_t']], 'only the wrapping notes are wrapped when the Library page opens')
     expect(('image_base_set_image', m.widgets[vsw], 'sset_off') in m.calls, 'Volume Buttons is off with nothing saved')
     for data, img in ((b'1\n', 'sset_on'), (b'1', 'sset_on'), (b'x', 'sset_off'), (b'', 'sset_off'), (b'0\n', 'sset_off')):
         m = open_lib(vk=data)
@@ -1496,7 +1496,7 @@ def library_tests(ctx, on_row):
     path = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui', C.key + '.bin')
     tree = awtk_ui.parse(open(path, 'rb').read())
     sc_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_SCROBPAGE)
-    expect({n.name for n in tree.walk() if n.name.startswith('pod_value')} == {f'pod_value{sc_i}', f'pod_value{next(i for i, r in enumerate(C.rows) if r.action == P.ACT_ASPAGE)}', f'pod_value{next(i for i, r in enumerate(C.rows) if r.action == P.ACT_GSPAGE)}', f'pod_value{next(i for i, r in enumerate(C.rows) if r.action == P.ACT_CFSTART)}', f'pod_value{next(i for i, r in enumerate(C.rows) if r.action == P.ACT_NECACHE)}'}, 'the Library page has five value labels, the Split Artists, Split Genres, Start At, Scrobbling and NetEase Cache rows (the Podcasts row is a plain link)')
+    expect({n.name for n in tree.walk() if n.name.startswith('pod_value')} == {f'pod_value{sc_i}', f'pod_value{next(i for i, r in enumerate(C.rows) if r.action == P.ACT_ASPAGE)}', f'pod_value{next(i for i, r in enumerate(C.rows) if r.action == P.ACT_GSPAGE)}', f'pod_value{next(i for i, r in enumerate(C.rows) if r.action == P.ACT_CFSTART)}'}, 'the Library page has four value labels, the Split Artists, Split Genres, Start At and Scrobbling rows (the Podcasts row is a plain link)')
     PC = P.PCSET_PAGE
     pc_tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui', PC.key + '.bin'), 'rb').read())
     reg_i = next(i for i, r in enumerate(PC.rows) if r.action == P.ACT_REGION)

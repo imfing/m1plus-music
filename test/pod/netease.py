@@ -28,18 +28,24 @@ def registry_tests(ctx):
            'the menu model reads and writes the 26th item and still rejects unknown characters')
     expect(('Streaming', ('Subsonic', 'Tidal', 'NetEase Cloud Music')) in P.EXTRAS_GROUPS,
            'NetEase Cloud Music is listed in the Streaming group of Extras')
-    expect(P.PAGE_ORDER[-4:] == ['m1plus_nemusic', 'm1plus_nelogin', 'm1plus_netquality', 'm1plus_necache']
+    expect(P.PAGE_ORDER[-5:] == ['m1plus_nemusic', 'm1plus_nelogin', 'm1plus_netquality', 'm1plus_necache', 'm1plus_neset']
            and P.PAGES[P.NEMUSIC_PAGE_INDEX] is P.NEMUSIC_PAGE and P.PAGES[P.NELOGIN_PAGE_INDEX] is P.NELOGIN_PAGE
-           and P.PAGES[P.NEQUAL_PAGE_INDEX] is P.NEQUAL_PAGE and P.PAGES[P.NECACHE_PAGE_INDEX] is P.NECACHE_PAGE,
-           'the four pages are appended at the end of PAGE_ORDER')
-    expect((P.NEMUSIC_PAGE.kind, P.NELOGIN_PAGE.kind, P.NEQUAL_PAGE.kind, P.NECACHE_PAGE.kind) == ('nemusic', 'nelogin', 'cards', 'cards')
+           and P.PAGES[P.NEQUAL_PAGE_INDEX] is P.NEQUAL_PAGE and P.PAGES[P.NECACHE_PAGE_INDEX] is P.NECACHE_PAGE
+           and P.PAGES[P.NESET_PAGE_INDEX] is P.NESET_PAGE,
+           'the five pages are appended at the end of PAGE_ORDER')
+    expect((P.NEMUSIC_PAGE.kind, P.NELOGIN_PAGE.kind, P.NEQUAL_PAGE.kind, P.NECACHE_PAGE.kind, P.NESET_PAGE.kind) == ('nemusic', 'nelogin', 'cards', 'cards', 'cards')
+           and P.NESET_PAGE.title == 'Settings'
+           and [r.label for r in P.NESET_PAGE.rows] == ['Audio Quality', 'Cache']
+           and [(r.action, r.arg) for r in P.NESET_PAGE.rows] == [(P.ACT_NEQUAL, P.NEQUAL_PAGE_INDEX), (P.ACT_NECACHE, P.NECACHE_PAGE_INDEX)]
+           and [P.row_kind(r) for r in P.NESET_PAGE.rows] == ['value', 'value']
+           and [n.text for n in P.NESET_PAGE.layout if isinstance(n, P.Note)] == ['Caches played songs on the card, up to 2 GB.']
            and [r.label for r in P.NEQUAL_PAGE.rows] == ['Standard', 'Higher', 'Very High', 'Lossless', 'Hi-Res', 'Master']
            and [P.row_kind(r) for r in P.NEQUAL_PAGE.rows] == ['check'] * 6
            and [r.label for r in P.NECACHE_PAGE.rows] == ['While Playing', 'Before Play', 'Off']
            and [P.row_kind(r) for r in P.NECACHE_PAGE.rows] == ['check'] * 3,
-           'NetEase and Sign In are custom pages; Audio Quality and NetEase Cache are standard cards pickers')
+           'NetEase and Sign In are custom pages; Settings is a cards page with Audio Quality and Cache value rows; the two pickers are standard cards checks')
     raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
-    for page in (P.NEMUSIC_PAGE, P.NELOGIN_PAGE, P.NEQUAL_PAGE):
+    for page in (P.NEMUSIC_PAGE, P.NELOGIN_PAGE, P.NEQUAL_PAGE, P.NESET_PAGE):
         path = os.path.join(raw, page.key + '.bin')
         expect(os.path.exists(path), f'{page.key} asset is built')
         if os.path.exists(path):
@@ -1182,7 +1188,7 @@ PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_s
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
 NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists',
-                 'pod_ic_recentadd', 'pod_ic_rd_browser', 'pod_ic_recent', 'pod_ic_albums', 'pod_ic_songs')
+                 'pod_ic_recentadd', 'pod_ic_rd_browser', 'pod_ic_recent', 'pod_ic_albums', 'pod_ic_songs', 'pod_ic_vssettings')
 
 
 def page_m(answers=None, logged=False):
@@ -1896,14 +1902,15 @@ def ui_tests(ctx):
     kids = [c.name for c in tree.children]
     expect(kids[-4:] == ['rm_scrim', 'rm_card', 'rp_scrim', 'rp_card'] and 'btn_more' in [c.name for c in f('navigationbar_view').children], 'the sheet and popup are last, under the navbar "..."')
 
-    # unlogged root: sign-in prompt, two pills, quality row; both pills open the sign-in page
+    # unlogged root: sign-in prompt, two pills, Cached Songs; both pills open the sign-in page
     m = page_m([], logged=False)
     rc = page_open(m)
     opened_calls = list(m.calls)
     expect(rc == 0 and m.call(PSYMS['nemusic_active'], count=200_000) == 1
            and ('window_open', 'm1plus_nemusic') in opened_calls and not m.site.reqs, 'nemusic_open opens its window without an API request when logged out')
     t = paint_text(m)
-    expect('Sign in to NetEase Cloud Music' in t and 'Audio Quality' in t and 'Lossless' in t, f'the unlogged root paints the prompt, quality row and value ({t})')
+    expect('Sign in to NetEase Cloud Music' in t and 'Cached Songs' in t and 'Audio Quality' not in t and 'Lossless' not in t,
+           f'the unlogged root paints the prompt and Cached Songs without Audio Quality ({t})')
     expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 1 and m.props.get((m.widgets['ne_import'], 'visible')) == 1
            and m.props.get((m.widgets['ne_play'], 'visible')) == 0, 'the unlogged root shows Scan and Import, not the track pills')
     ms = page_m([], logged=False); page_open(ms)
@@ -1914,14 +1921,16 @@ def ui_tests(ctx):
     expect(('window_open', 'm1plus_nelogin') in mi.calls, 'Import opens the sign-in page')
     mu = page_m([], logged=False); page_open(mu)
     page_click(mu, 'btn_more')
-    expect(mu.props.get((mu.widgets['rp_card'], 'visible')) == 1 and mu.wtext.get(mu.widgets['rp_label0']) == 'Scan with NetEase Cloud Music',
-           'the unlogged root ... popup offers Scan with NetEase Cloud Music')
+    expect(mu.props.get((mu.widgets['rp_card'], 'visible')) == 1 and mu.wtext.get(mu.widgets['rp_label0']) == 'Scan with NetEase Cloud Music'
+           and mu.wtext.get(mu.widgets['rp_label1']) == 'Settings'
+           and mu.props.get((mu.widgets['rp_icon1'], 'image')) == 'pod_ic_vssettings',
+           'the unlogged root ... popup offers Scan with NetEase Cloud Music and Settings with the sliders glyph')
     page_click(mu, 'rp_item0')
     expect(('window_open', 'm1plus_nelogin') in mu.calls, 'the unlogged popup row opens the sign-in page')
-    mq = page_m([], logged=False); page_open(mq)
-    mq.traps[PSYMS['pod_open_nequal']] = 'quality'; mq.handlers[PSYMS['pod_open_nequal']] = 'quality_trap'; mq.trap_log = []
-    page_tap(mq, text_y(mq, 'Audio Quality'))
-    expect(mq.trap_log and mq.trap_log[0][0] == 'quality', 'the unlogged Audio Quality row opens the quality picker')
+    mst = page_m([], logged=False); page_open(mst)
+    mst.traps[PSYMS['pod_open_neset']] = 'settings'; mst.handlers[PSYMS['pod_open_neset']] = 'settings_trap'; mst.trap_log = []
+    page_click(mst, 'btn_more'); page_click(mst, 'rp_item1')
+    expect(mst.trap_log and mst.trap_log[0][0] == 'settings', 'the unlogged popup Settings row opens the NetEase Settings page')
 
     # a long language title is cut with an ellipsis to the small navbar room (156 px), the large room 296 px
     mt = _open_logged()
@@ -1932,16 +1941,16 @@ def ui_tests(ctx):
     expect(mt.wtext.get(mt.widgets['label_title']) == 'X' * 16 + '...' and mt.wtext.get(mt.widgets['nemusic_title']) == 'X' * 34 + '...',
            f'a long page title is cut to the small / large navbar rooms with dots ({mt.wtext.get(mt.widgets["label_title"])!r}, {mt.wtext.get(mt.widgets["nemusic_title"])!r})')
 
-    # logged root: account request/result, nickname/member, rows, popup actions, quality row
+    # logged root: account request/result, nickname/member, rows, popup actions
     m = _open_logged()
     texts = paint_text(m)
     expect('Long昵称' in texts and 'VIP member' in texts and 'Recommendations' in texts and 'Charts' in texts and 'Podcasts' in texts
-           and 'My Music' in texts and 'Audio Quality' in texts and 'Lossless' in texts,
-           f'the logged root paints the account line, five rows and quality value ({texts})')
+           and 'My Music' in texts and 'Cached Songs' in texts and 'Audio Quality' not in texts and 'Lossless' not in texts,
+           f'the logged root paints the account line and five rows without Audio Quality ({texts})')
     _, _, blits, _ = page_paint(m)
     icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
     iy = sorted(b[1] for b in icons)
-    expect(len(icons) == 6 and all(b[0] == 16 for b in icons) and [b - iy[0] for b in iy] == [i * 52 for i in range(6)]
+    expect(len(icons) == 5 and all(b[0] == 16 for b in icons) and [b - iy[0] for b in iy] == [i * 52 for i in range(5)]
            and not [b for b in blits if b[2][2:] == (40, 40)],
            f'root menu icons use the shared 24 px size at x 16, one per row, and no 40 px icon ({[b[2] for b in blits]})')
     expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 0 and m.props.get((m.widgets['ne_import'], 'visible')) == 0
@@ -1949,9 +1958,15 @@ def ui_tests(ctx):
     mp = _open_logged()
     page_click(mp, 'btn_more')
     expect(mp.props.get((mp.widgets['rp_card'], 'visible')) == 1 and mp.wtext.get(mp.widgets['rp_label0']) == 'Account'
-           and mp.wtext.get(mp.widgets['rp_label1']) == 'Refresh Data', f'the ... popup offers Account and Refresh Data ({mp.wtext.get(mp.widgets["rp_label0"])}, {mp.wtext.get(mp.widgets["rp_label1"])})')
+           and mp.wtext.get(mp.widgets['rp_label1']) == 'Refresh Data' and mp.wtext.get(mp.widgets['rp_label2']) == 'Settings'
+           and mp.props.get((mp.widgets['rp_icon2'], 'image')) == 'pod_ic_vssettings',
+           f'the ... popup offers Account, Refresh Data and Settings with the sliders glyph ({mp.wtext.get(mp.widgets["rp_label0"])}, {mp.wtext.get(mp.widgets["rp_label1"])}, {mp.wtext.get(mp.widgets["rp_label2"])})')
     page_click(mp, 'rp_item0')
     expect(('window_open', 'm1plus_nelogin') in mp.calls, 'the popup Account row opens the sign-in/account page')
+    mps = _open_logged()
+    mps.traps[PSYMS['pod_open_neset']] = 'settings'; mps.handlers[PSYMS['pod_open_neset']] = 'settings_trap'; mps.trap_log = []
+    page_click(mps, 'btn_more'); page_click(mps, 'rp_item2')
+    expect(mps.trap_log and mps.trap_log[0][0] == 'settings', 'the logged popup Settings row opens the NetEase Settings page')
     mr = _open_logged()
     before = len(mr.site.reqs)
     page_click(mr, 'btn_more')
@@ -1960,11 +1975,8 @@ def ui_tests(ctx):
     mr.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(mr)
     expect(any(q['url'].endswith('/api/nuser/account/get') for q in mr.site.reqs[before:]), 'Refresh Data reloads the root account')
 
-    # root navigation and Back; quality row opens the picker
+    # root navigation and Back
     m = _open_logged()
-    m.traps[PSYMS['pod_open_nequal']] = 'quality'; m.handlers[PSYMS['pod_open_nequal']] = 'quality_trap'; m.trap_log = []
-    page_tap(m, text_y(m, 'Audio Quality'))
-    expect(m.trap_log and m.trap_log[0][0] == 'quality', 'the logged Audio Quality row opens the quality picker')
     y = text_y(m, 'Recommendations')
     page_tap(m, y)
     expect([x for x in paint_text(m) if x in ('Recommended Playlists', 'Daily Recommendations')] == ['Recommended Playlists', 'Daily Recommendations'],
@@ -3331,15 +3343,16 @@ def charts_tests(ctx):
     # logged-in root order adds Charts between Recommendations and Podcasts; the unlogged root is unchanged
     m = _open_logged(_charts_route())
     texts = paint_text(m)
-    root_names = ('Recommendations', 'Charts', 'Podcasts', 'My Music', 'Cached Songs', 'Audio Quality')
+    root_names = ('Recommendations', 'Charts', 'Podcasts', 'My Music', 'Cached Songs')
     ys = [text_y(m, k) for k in root_names]
-    expect(all(k in texts for k in root_names) and ys == sorted(ys) and len(set(ys)) == 6,
-           f'the logged-in root paints six ordered rows including Charts and Cached Songs ({ys})')
+    expect(all(k in texts for k in root_names) and ys == sorted(ys) and len(set(ys)) == 5
+           and 'Audio Quality' not in texts,
+           f'the logged-in root paints five ordered rows including Charts and Cached Songs ({ys})')
     mu = page_m([], logged=False)
     page_open(mu)
     tu = paint_text(mu)
-    expect('Sign in to NetEase Cloud Music' in tu and 'Audio Quality' in tu and 'Charts' not in tu,
-           'the unlogged root has no Charts row')
+    expect('Sign in to NetEase Cloud Music' in tu and 'Cached Songs' in tu and 'Audio Quality' not in tu and 'Charts' not in tu,
+           'the unlogged root has Cached Songs and no Charts row')
 
     # chart rows use cover tiles (40 px at x 8) and not the 24 px menu icon size
     m = _open_logged(_charts_route())
@@ -3520,7 +3533,7 @@ def charts_tests(ctx):
            f'Back returns to the static category page with no stale rows ({texts})')
     page_click(m, 'btn_return')
     texts = paint_text(m)
-    expect('Recommendations' in texts and 'Charts' in texts and 'Audio Quality' in texts
+    expect('Recommendations' in texts and 'Charts' in texts and 'Audio Quality' not in texts
            and 'Official Charts' not in texts and name not in texts,
            f'Back returns to the root with no stale chart rows ({texts})')
 
@@ -3585,7 +3598,7 @@ def charts_tests(ctx):
     expect(rr == NE_OK and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'logout queues and runs its result')
     page_tick(m)
     texts = paint_text(m)
-    expect('Sign in to NetEase Cloud Music' in texts and 'Audio Quality' in texts and 'Charts' not in texts
+    expect('Sign in to NetEase Cloud Music' in texts and 'Cached Songs' in texts and 'Audio Quality' not in texts and 'Charts' not in texts
            and 'Official Charts' not in texts and all(n not in texts for n in OFFICIAL_CHART_NAMES),
            f'logout resets a chart page to the unlogged root with no Charts row ({texts})')
 
@@ -4229,6 +4242,26 @@ def cache_tests(ctx):
             v = [c[2] for c in mm.calls if c[0] == 'widget_set_visible' and c[1] == mm.widgets[f'pod_check{i}']]
             out.append(v[-1] if v else None)
         return out
+    def open_neset_row(action, arg, label):
+        mm = Machine()
+        mm.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(
+            ['btn_return', 'btn_backtoplayer', 'pod_row0', 'pod_row1', 'pod_label0', 'pod_label1', 'pod_value0', 'pod_value1'])}
+        row = mm.alloc(12)
+        mm.setword(row, mm.cstr(label)); mm.setword(row + 4, action); mm.setword(row + 8, arg)
+        mm.call(PSYMS['on_row'], a0=row, count=6_000_000)
+        return mm
+    def shown_value(mm, i):
+        v = [c[2] for c in mm.calls if c[0] == 'widget_set_text_utf8' and c[1] == mm.widgets[f'pod_value{i}']]
+        return v[-1] if v else None
+    msq, msc = open_neset_row(P.ACT_NEQUAL, P.NEQUAL_PAGE_INDEX, 'pod_row0'), open_neset_row(P.ACT_NECACHE, P.NECACHE_PAGE_INDEX, 'pod_row1')
+    expect(('window_open', P.NEQUAL_PAGE.key) in msq.calls and ('window_open', P.NECACHE_PAGE.key) in msc.calls,
+           'the NetEase Settings Audio Quality and Cache rows open their pickers')
+    mns = Machine()
+    mns.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(
+        ['btn_return', 'btn_backtoplayer', 'pod_row0', 'pod_row1', 'pod_label0', 'pod_label1', 'pod_value0', 'pod_value1'])}
+    mns.call(PSYMS['pod_open_neset'], count=6_000_000)
+    expect(('window_open', P.NESET_PAGE.key) in mns.calls and shown_value(mns, 0) == 'Lossless' and shown_value(mns, 1) == 'While Playing',
+           'the NetEase Settings page shows the saved Audio Quality and Cache values')
     mp = open_pick()
     expect(('window_open', P.NECACHE_PAGE.key) in mp.calls and checks(mp) == [1, 0, 0] and NE_CACHE_SET not in mp.fs,
            'the NetEase Cache picker opens on While Playing without saving')
@@ -4255,13 +4288,14 @@ def cache_tests(ctx):
     # cached page/root/settings UI are covered after the settings and browse pages build
     mu = page_m([], logged=False); page_open(mu)
     tu = paint_text(mu)
-    expect('Cached Songs' in tu and 'Audio Quality' in tu and tu.index('Cached Songs') < tu.index('Audio Quality')
-           and not mu.site.reqs, f'the unlogged root offers Cached Songs before Audio Quality with no request ({tu})')
+    expect('Cached Songs' in tu and 'Audio Quality' not in tu and 'Lossless' not in tu
+           and not mu.site.reqs, f'the unlogged root offers Cached Songs without Audio Quality and no request ({tu})')
     m = _open_logged(_page_route())
     texts = paint_text(m)
-    want_rows = ['Recommendations', 'Charts', 'Podcasts', 'My Music', 'Cached Songs', 'Audio Quality']
-    expect(all(x in texts for x in want_rows) and [texts.index(x) for x in want_rows] == sorted(texts.index(x) for x in want_rows),
-           f'the logged root puts Cached Songs between My Music and Audio Quality ({texts})')
+    want_rows = ['Recommendations', 'Charts', 'Podcasts', 'My Music', 'Cached Songs']
+    expect(all(x in texts for x in want_rows) and [texts.index(x) for x in want_rows] == sorted(texts.index(x) for x in want_rows)
+           and 'Audio Quality' not in texts,
+           f'the logged root ends with Cached Songs and has no Audio Quality ({texts})')
     page_tap(m, text_y(m, 'Cached Songs'))
     expect(paint_text(m) == [] and m.wtext.get(m.widgets['label_status']) == 'No Results',
            'an empty cache page shows No Results with no API request')
