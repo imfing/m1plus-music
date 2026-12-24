@@ -74,6 +74,7 @@ def home_tests(expect, page):
     ALLOWED = {'stock_init_resume', 'access', 'open', 'write', 'fsync', 'close', 'rename', 'unlink', 'read', 'timer_add', 'widget_on'}
     ALLOWED |= {'widget_lookup', 'widget_set_visible', 'widget_set_sensitive'}   # the grid is hidden (after the marker)
     ALLOWED |= {'locale_info_on'}   # patch/fontregion.c fr_boot: the language and theme change handlers (test/pod/fontregion.py)
+    ALLOWED |= {'opendir', 'statfs'}   # patch/nestream.c ne_stream_boot: clear stale stream tap control/parts
     clear_cb, open_cb, fg_cb = PSYMS['hm_clear'], PSYMS.get('hm_open'), PSYMS.get('hm_fg')
 
     # -- the hook itself: two words over home_page_init's PIC prologue, the third and the rest untouched

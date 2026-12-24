@@ -594,8 +594,9 @@ def pin_tests(ctx):
     expect({0x42ce50, 0x42ce60, 0x42cf14, 0x42cf40, 0x422538, 0x4292dc, 0xadca84} <= pinned, 'the removal, the insert state writes and the strtol stub are pinned')
     expect(all(w(stock, a) == old for a, old, _ in mod_player.PINS), 'every pin is a word of the stock binary')
     expect(mod_player.LIBC['strtol'][2] == 'strtol' and set(mod_player.LIBC) == {'memset', 'memcpy', 'memcmp', 'strcmp', 'strlen', 'calloc', 'free', 'fopen', 'fread', 'fclose',
-                                                                                'clock_gettime', 'strtol', 'pow', 'cos', 'sin', 'fseek', 'fwrite', 'snd_pcm_drop', 'snd_pcm_prepare', 'snd_pcm_state'},
-           'one libc import is new, strtol (the call the edit replaces); everything else the stereo stage uses was imported (fseek and fwrite are the level tap\'s, the snd_pcm calls the Bluetooth skip drop\'s: hciplayer\'s own slots)')
+                                                                                'clock_gettime', 'strtol', 'pow', 'cos', 'sin', 'fseek', 'fwrite', 'snd_pcm_drop', 'snd_pcm_prepare', 'snd_pcm_state',
+                                                                                'mkdir', 'unlink', 'pthread_mutex_lock', 'pthread_mutex_unlock'},
+           'one libc import is new, strtol (the call the edit replaces); everything else the stereo stage uses was imported (fseek and fwrite are the level tap\'s, the snd_pcm calls the Bluetooth skip drop\'s, mkdir/unlink/pthread_mutex calls the stream cache tap\'s: hciplayer\'s own slots)')
     # a pin that does not match fails the build: with the hash check out of the way, one changed word in each group is refused
     for at, what in ((mod_player.SETEQ_CALL, 'the strtol call'), (0x42ce50, 'a flag-0 path word'), (0x42cf14, 'the flag-2 store'), (0x422538, 'the file-start state'),
                      (0x4292dc, 'the removal'), (0xadca84, 'the strtol stub')):
@@ -612,7 +613,7 @@ def pin_tests(ctx):
     expect(ok, 'the stock binary passes every pin')
     manifest = json.load(open(os.path.join(WORK, 'playerbuild', 'manifest.json')))
     expect(manifest['seteq_call']['target'] == flag_fn and manifest['libc_slots']['strtol'] == 0xafaafc, 'the manifest records the edit and the strtol slot')
-    expect(manifest['payload_len'] < 0xc000, f'the payload is {manifest["payload_len"]} bytes')
+    expect(manifest['payload_len'] < 0xc400, f'the payload is {manifest["payload_len"]} bytes')
 
 
 # ---- demo's side: the settings, the effective record and when the player is told (patch/stereoset.c, called by peqout_sync)
