@@ -7,6 +7,7 @@ import urllib.parse
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import awtk_ui
 import pod
+from awtk_text import Ttf, StbText
 
 
 def registry_tests(ctx):
@@ -1363,7 +1364,7 @@ class PageMachine(PlayMachine):
 
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
-              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
+              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
@@ -2073,13 +2074,18 @@ def ui_tests(ctx):
     f = tree.find
     expect(tree.name == 'm1plus_nemusic_page' and all(f(n) is not None for n in (
         'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
-        'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
+        'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
         'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup and sheet')
     expect(f('label_title').w == 156 and f('nemusic_title').w == 296, 'the small and large titles have the 156 / 296 px width m1_fit cuts their text to')
-    expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '12'
+    expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '14'
            and f('label_chip_on').get('style:normal:text_align_h') == 'center' and f('label_chip_on').get('visible') == 'false'
            and f('label_chip_on').get('sensitive') == 'false',
-           'the hidden 12 px white selected-chip style label is in the asset')
+           'the hidden 14 px white selected-chip style label is in the asset')
+    expect(f('label_chip_off').get('style:normal:text_color') == '#AAAAAA' and f('label_chip_off').get('style:normal:font_size') == '14'
+           and f('label_chip_off').get('style:normal:text_align_h') == 'center' and f('label_chip_off').get('visible') == 'false'
+           and f('label_chip_off').get('sensitive') == 'false',
+           'the hidden 14 px grey unselected-chip style label is in the asset')
+    expect(f('label_badge').get('style:normal:font_size') == '12', 'the badge style stays 12 px for VIP/TRIAL row badges')
     expect(f('ne_play').get('visible') == 'false' and f('ne_shuffle').get('visible') == 'false' and f('label_status').get('visible') == 'false'
            and f('ne_spin').get('visible') == 'false' and f('ne_scan').get('visible') == 'false' and f('ne_import').get('visible') == 'false',
            'the conditional controls start hidden and insensitive')
@@ -3886,8 +3892,12 @@ def artist_ui_tests(ctx):
         _, _, _, fills = page_paint(m, off)
         return (0xff2e2c2c, x + 1, (y + 1) & 0xffffffff, w - 2, h - 2) in fills
 
+    font = Ttf(os.path.join(WORK, 'rootfs/release/assets/default/raw/fonts/default.ttf'))
+
     def open_artists(state):
         m = page_m(_artist_route(state), logged=True)
+        chip_on, chip_off = m.widgets['label_chip_on'], m.widgets['label_chip_off']
+        m.measure_w = lambda w, t: StbText(font, 14).layout(t)[1] if w in (chip_on, chip_off) else len(t) * 8
         page_open(m)
         m.call(PSYMS['ne_api_step'], count=200_000_000)
         page_tick(m)
@@ -3937,15 +3947,27 @@ def artist_ui_tests(ctx):
     expect(not overlaps, f'wrapped initial chips never overlap ({overlaps[:4]})')
     expect(len({rects[k][1] for k in init_labels[1:-1]}) >= 2,
            f'the 28 initial chips wrap onto multiple y lines ({sorted({rects[k][1] for k in init_labels})})')
+    for labels, y0, y1, ey, name in ((area, 0, 81, 54, 'area'), (types, 81, 110, 82, 'type')):
+        rows = {}
+        for t, r in ptexts:
+            if t in labels and y0 <= r[1] < y1:
+                rows.setdefault(r[1], {})[t] = r
+        expect(set(rows) == {ey} and set(rows[ey]) == set(labels),
+               f'the {name} filter chips paint on one line at y {ey} ({rows})')
+        ordered = sorted(rows[ey].values(), key=lambda r: r[0])
+        expect(all(r[3] == 26 for r in ordered) and ordered[0][0] == 5
+               and all(ordered[i + 1][0] - (ordered[i][0] + ordered[i][2]) == 2 for i in range(len(ordered) - 1))
+               and ordered[-1][0] + ordered[-1][2] == 315,
+               f'the {name} filter line starts at x 5, keeps 2 px gaps and fills to x 315 ({ordered})')
     m.styled = []
     ptexts, pstyles, _, _ = page_paint(m)
     filter_labels = set(area + types + init_labels)
     chip_styles = [(t, s) for (t, _), s in zip(ptexts, pstyles) if t in filter_labels]
     expect([t for t, s in chip_styles if s == 'label_chip_on'] == ['All', 'All', 'Popular']
-           and all(s == 'label_badge' for t, s in chip_styles if s != 'label_chip_on')
+           and all(s == 'label_chip_off' for t, s in chip_styles if s != 'label_chip_on')
            and len(chip_styles) == len(area) + len(types) + len(init_labels)
            and not m.styled and not any(c[0] in ('widget_set_style', 'value_set_uint32') for c in m.calls),
-           f'selected filter chips paint the hidden white label_chip_on style, unselected chips label_badge, with no style mutation or invalidation during paint ({chip_styles}, {m.calls})')
+           f'selected filter chips paint the hidden white label_chip_on style, unselected chips label_chip_off, with no style mutation or invalidation during paint ({chip_styles}, {m.calls})')
     step_ok = m.call(PSYMS['ne_api_step'], count=200_000_000)
     expect(step_ok == 1 and len(state.get('artist_calls', [])) == 1,
            'the first artist list request is queued for the worker')
@@ -4021,13 +4043,15 @@ def artist_ui_tests(ctx):
     ptexts, _, _, _ = page_paint(m)
     init_rects = [r for t, r in ptexts if t in init_labels and r[1] >= 110]
     init_lines = len({r[1] for r in init_rects})
+    area_lines = len({r[1] for t, r in ptexts if t in area and t != 'All' and r[1] < 110})
+    type_lines = len({r[1] for t, r in ptexts if t in types and t != 'All' and r[1] < 110})
     filter_bottom = max(r[1] + r[3] for r in init_rects)
-    artist_top = 54 + (2 + init_lines) * 28 + 2
+    artist_top = 54 + (area_lines + type_lines + init_lines) * 28 + 2
     title1 = next(r for t, r in m.texts if t == 'All Artist 1')
     content_h = m.props.get((m.sv, 'virtual_h'), 0)
-    expect(init_lines >= 2 and artist_top > filter_bottom and title1[1] == artist_top + 14
-           and content_h == artist_top + 30 * 52 + 24,
-           f'the first artist row and content height follow the wrapped filter ({init_lines}, {filter_bottom}, {artist_top}, {title1}, {content_h})')
+    expect(init_lines >= 2 and area_lines == 1 and type_lines == 1 and artist_top > filter_bottom
+           and title1[1] == artist_top + 14 and content_h == artist_top + 30 * 52 + 24,
+           f'the first artist row and content height follow the wrapped filter ({area_lines}, {type_lines}, {init_lines}, {filter_bottom}, {artist_top}, {title1}, {content_h})')
     page_tick(m)
     expect(calls == [('-1', '-1', '0')], 'no second page at the top')
     scroll_bottom(m); page_tick(m)

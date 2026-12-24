@@ -461,28 +461,35 @@ def run(ctx):
     expect(not head_over, f'the Custom Wallpaper heading fits one line in all 13 languages ({head_over})')
     expect(not over, f'messages, the cover page, the album buttons and count line fit in all languages ({over[:4]})')
 
-    # NetEase artist browsing (patch/nepage.c): the nine new keys exist in every table and fit their filter chips (12 px,
-    # 4 px inner padding) and the 222 px artist/menu row text (20 px) in all 13 languages.
+    # NetEase artist browsing (patch/nepage.c): the nine new keys exist in every table and fit their 14 px filter chips
+    # (6 px minimum padding and 2 px gap on area/type, 12 px padding on the initial labels) and the 222 px artist/menu
+    # row text (20 px) in all 13 languages.
     artist_keys = ('Chinese', 'Western', 'Japanese', 'Korean', 'Other', 'Male', 'Female', 'Group', 'Hot Songs')
     expect(all(k in pod_i18n.TEXT and set(pod_i18n.TEXT[k]) == set(LOC) for k in artist_keys),
            'the NetEase artist filter and hot-songs keys have all 13 languages')
-    chip_rooms = {'All': 53, 'Chinese': 41, 'Western': 48, 'Japanese': 52, 'Korean': 43, 'Other': 39,
-                  'Male': 71, 'Female': 71, 'Group': 71}
-    chip_over = [(loc, k, width(tr_text(loc, k), 12), room) for k, room in chip_rooms.items() for loc in LOC
-                 if width(tr_text(loc, k), 12) > room]
-    expect(not chip_over, f'the NetEase artist filter chips fit 12 px text in all 13 languages ({chip_over[:6]})')
+    area_labels = ('All', 'Chinese', 'Western', 'Japanese', 'Korean', 'Other')
+    type_labels = ('All', 'Male', 'Female', 'Group')
+    single_over = [(loc, k, width(tr_text(loc, k), 14) + 6)
+                   for k in area_labels + type_labels for loc in LOC if width(tr_text(loc, k), 14) + 6 > 310]
+    expect(not single_over, f'every 14 px NetEase artist area/type chip fits its 310 px cap ({single_over[:6]})')
+    area_over = [(loc, sum(width(tr_text(loc, k), 14) + 6 for k in area_labels) + 2 * (len(area_labels) - 1)) for loc in LOC
+                 if sum(width(tr_text(loc, k), 14) + 6 for k in area_labels) + 2 * (len(area_labels) - 1) > 310]
+    type_over = [(loc, sum(width(tr_text(loc, k), 14) + 6 for k in type_labels) + 2 * (len(type_labels) - 1)) for loc in LOC
+                 if sum(width(tr_text(loc, k), 14) + 6 for k in type_labels) + 2 * (len(type_labels) - 1) > 310]
+    expect(not area_over and not type_over,
+           f'the six area and four type NetEase artist labels fit one 310 px line at 14 px with 6 px padding and 2 px gaps in all 13 languages ({area_over[:4]}, {type_over[:4]})')
     row_over = [(loc, k, width(tr_text(loc, k), 20)) for k in ('Artists', 'Hot Songs', 'Albums') for loc in LOC
                 if width(tr_text(loc, k), 20) > 222]
     expect(not row_over, f'the Artists root row and artist menu/labels fit 222 px at 20 px in all 13 languages ({row_over[:6]})')
     expect('Popular' in pod_i18n.TEXT and set(pod_i18n.TEXT['Popular']) == set(LOC),
            'the Popular NetEase artist filter key has all 13 languages')
-    pop_over = [(loc, width(tr_text(loc, 'Popular'), 12) + 12) for loc in LOC
-                if width(tr_text(loc, 'Popular'), 12) + 12 > 310]
+    pop_over = [(loc, width(tr_text(loc, 'Popular'), 14) + 12) for loc in LOC
+                if width(tr_text(loc, 'Popular'), 14) + 12 > 310]
     expect(not pop_over, f'Popular fits the 310 px artist filter chip cap in all 13 languages ({pop_over})')
     pack_over = []
     for loc in LOC:
         labels = [tr_text(loc, 'Popular')] + [chr(c) for c in range(65, 91)] + ['#']
-        widths = [width(label, 12) + 12 for label in labels]
+        widths = [width(label, 14) + 12 for label in labels]
         if any(w > 310 for w in widths):
             pack_over.append((loc, 'cap', [(label, w) for label, w in zip(labels, widths) if w > 310]))
         x = 5

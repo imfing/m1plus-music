@@ -40,7 +40,6 @@
 #define NP_ART_BAR_Y 54
 #define NP_ART_CHIP_H 26
 #define NP_ART_BAR_PITCH 28
-#define NP_ART_BAR_N 2
 #define NP_ART_AREA_N 6
 #define NP_ART_TYPE_N 4
 #define NP_ART_INIT_N 28
@@ -48,6 +47,7 @@
 #define NP_ART_LEFT 5
 #define NP_ART_RIGHT 315
 #define NP_ART_CHIP_PAD 12
+#define NP_ART_PACK_PAD 6
 #define NP_ART_CHIP_GAP 2
 #define NP_CHIP_ON 0xff2e2c2cu /* #2C2C2E: the raised pill behind a selected artist filter chip */
 
@@ -84,15 +84,11 @@ typedef struct {
     int area, type, initial;
 } np_frame_t;
 
-/* NetEase artist filter rows (patch/nepage.c): value, x, width for each chip; the paint and hit tests share these bounds. */
+/* NetEase artist filter rows (patch/nepage.c): value keys; the paint and hit tests share the measured geometry. */
 static const int np_art_areas[NP_ART_AREA_N] = {-1, 7, 96, 8, 16, 0};
 static const char *const np_art_area_keys[NP_ART_AREA_N] = {"All", "Chinese", "Western", "Japanese", "Korean", "Other"};
-static const int np_art_area_x[NP_ART_AREA_N] = {5, 64, 111, 165, 223, 272};
-static const int np_art_area_w[NP_ART_AREA_N] = {57, 45, 52, 56, 47, 43};
 static const int np_art_types[NP_ART_TYPE_N] = {-1, 1, 2, 3};
 static const char *const np_art_type_keys[NP_ART_TYPE_N] = {"All", "Male", "Female", "Group"};
-static const int np_art_type_x[NP_ART_TYPE_N] = {7, 84, 161, 238};
-static const int np_art_type_w[NP_ART_TYPE_N] = {75, 75, 75, 75};
 static const int np_art_initials[NP_ART_INIT_N] = {
     -1, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 0,
 };
@@ -105,7 +101,7 @@ static unsigned np_seq __attribute__((section(".scratch")));
 
 static struct {
     void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_chip_on,
-        *st_value;
+        *st_chip_off, *st_value;
     void *btn_play, *btn_shuffle, *btn_more, *btn_scan, *btn_import;
     rowmenu_t rm, popup;
     grid_t g;
@@ -124,9 +120,13 @@ static struct {
     int cover_wait;
     int page_offset, page_more, page_loading_more, page_error;
     int filter_down;
+    int art_area_x[NP_ART_AREA_N], art_area_w[NP_ART_AREA_N];
+    int art_type_x[NP_ART_TYPE_N], art_type_w[NP_ART_TYPE_N];
     int art_init_x[NP_ART_INIT_N], art_init_w[NP_ART_INIT_N];
+    unsigned char art_area_row[NP_ART_AREA_N];
+    unsigned char art_type_row[NP_ART_TYPE_N];
     unsigned char art_init_row[NP_ART_INIT_N];
-    int art_init_rows, art_init_ready;
+    int art_area_rows, art_type_rows, art_init_rows, art_layout_ready;
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
@@ -134,32 +134,63 @@ static void np_redraw(void);
 static void np_retry_more(void);
 
 static const char *np_art_init_label(int i) { return i == 0 ? TR(np_art_init_keys[i]) : np_art_init_keys[i]; }
+static const char *np_art_group_label(const char *const *keys, int init, int i) {
+    return init ? np_art_init_label(i) : TR(keys[i]);
+}
 
-/* Measure the localized initial chips with the hidden 12 px filter style and wrap them into the 5..315 column. */
-static void np_art_layout_chips(void) {
-    void *style = np.st_chip_on ? np.st_chip_on : np.st_badge;
+/* Wrap one filter group into the 5..315 column; fill lines share their leftover width across the chips on the line. */
+static int np_art_layout_group(const char *const *keys, int init, int n, int pad, int fill, int *xs, int *ws,
+                               unsigned char *rows) {
+    void *style = np.st_chip_on ? np.st_chip_on : (np.st_chip_off ? np.st_chip_off : np.st_badge);
     int row = 0, x = NP_ART_LEFT;
-    for (int i = 0; i < NP_ART_INIT_N; ++i) {
-        const char *label = np_art_init_label(i);
+    for (int i = 0; i < n; ++i) {
+        const char *label = np_art_group_label(keys, init, i);
         int tw = style ? m1_text_wn(style, 0, label, (unsigned)strlen(label)) : (int)strlen(label) * 8;
-        int w = tw + NP_ART_CHIP_PAD;
+        int w = tw + pad;
         if (w > NP_ART_RIGHT - NP_ART_LEFT) w = NP_ART_RIGHT - NP_ART_LEFT;
         if (w < 0) w = 0;
         if (x > NP_ART_LEFT && x + w > NP_ART_RIGHT) {
             ++row;
             x = NP_ART_LEFT;
         }
-        np.art_init_x[i] = x;
-        np.art_init_w[i] = w;
-        np.art_init_row[i] = (unsigned char)row;
+        xs[i] = x;
+        ws[i] = w;
+        rows[i] = (unsigned char)row;
         x += w + NP_ART_CHIP_GAP;
     }
-    np.art_init_rows = row + 1;
-    np.art_init_ready = 1;
+    if (fill) {
+        for (int i = 0; i < n;) {
+            int start = i, end = i;
+            while (end + 1 < n && rows[end + 1] == rows[start]) ++end;
+            int count = end - start + 1;
+            int extra = NP_ART_RIGHT - (xs[end] + ws[end]);
+            if (extra > 0) {
+                int base = extra / count, rem = extra % count, cx = NP_ART_LEFT;
+                for (int j = start; j <= end; ++j) {
+                    ws[j] += base + (j - start < rem ? 1 : 0);
+                    xs[j] = cx;
+                    cx += ws[j] + NP_ART_CHIP_GAP;
+                }
+            }
+            i = end + 1;
+        }
+    }
+    return row + 1;
+}
+
+/* Measure the localized chips with the hidden 14 px filter style and wrap all three groups into the 5..315 column. */
+static void np_art_layout_chips(void) {
+    np.art_area_rows = np_art_layout_group(np_art_area_keys, 0, NP_ART_AREA_N, NP_ART_PACK_PAD, 1, np.art_area_x,
+                                           np.art_area_w, np.art_area_row);
+    np.art_type_rows = np_art_layout_group(np_art_type_keys, 0, NP_ART_TYPE_N, NP_ART_PACK_PAD, 1, np.art_type_x,
+                                           np.art_type_w, np.art_type_row);
+    np.art_init_rows = np_art_layout_group(np_art_init_keys, 1, NP_ART_INIT_N, NP_ART_CHIP_PAD, 0, np.art_init_x,
+                                           np.art_init_w, np.art_init_row);
+    np.art_layout_ready = 1;
 }
 
 static void np_art_layout_ensure(void) {
-    if (!np.art_init_ready) np_art_layout_chips();
+    if (!np.art_layout_ready) np_art_layout_chips();
 }
 
 static void np_copy(char *d, unsigned cap, const char *s) {
@@ -199,7 +230,7 @@ static int np_rows_top(int kind) {
     if (kind == NP_ROOT) return np.logged ? NP_TOP_ROOT : NP_TOP_UNLOGGED;
     if (kind == NP_ARTISTS) {
         np_art_layout_ensure();
-        return NP_ART_BAR_Y + (NP_ART_BAR_N + np.art_init_rows) * NP_ART_BAR_PITCH + 2;
+        return NP_ART_BAR_Y + (np.art_area_rows + np.art_type_rows + np.art_init_rows) * NP_ART_BAR_PITCH + 2;
     }
     if (np_is_track_kind(kind)) return NP_TOP_TRACKS;
     return NP_TOP_MENU;
@@ -860,17 +891,24 @@ static int np_filter_value_at(int row, int i) {
 }
 
 static void np_filter_rect(int row, int i, int *x, int *y, int *w, int *h) {
-    if (row == 2) {
-        np_art_layout_ensure();
+    np_art_layout_ensure();
+    int start = 0, chip_row;
+    if (row == 0) {
+        *x = np.art_area_x[i];
+        *w = np.art_area_w[i];
+        chip_row = np.art_area_row[i];
+    } else if (row == 1) {
+        start = np.art_area_rows;
+        *x = np.art_type_x[i];
+        *w = np.art_type_w[i];
+        chip_row = np.art_type_row[i];
+    } else {
+        start = np.art_area_rows + np.art_type_rows;
         *x = np.art_init_x[i];
         *w = np.art_init_w[i];
-        *y = NP_ART_BAR_Y + (NP_ART_BAR_N + np.art_init_row[i]) * NP_ART_BAR_PITCH;
-        *h = NP_ART_CHIP_H;
-        return;
+        chip_row = np.art_init_row[i];
     }
-    *x = row ? np_art_type_x[i] : np_art_area_x[i];
-    *w = row ? np_art_type_w[i] : np_art_area_w[i];
-    *y = NP_ART_BAR_Y + row * NP_ART_BAR_PITCH;
+    *y = NP_ART_BAR_Y + (start + chip_row) * NP_ART_BAR_PITCH;
     *h = NP_ART_CHIP_H;
 }
 
@@ -899,6 +937,7 @@ static int np_filter_value(int code, int *field, int *value) {
 static void np_paint_filter_row(void *canvas, int row, int selected, int off) {
     int n = np_filter_count(row);
     void *on_style = np.st_chip_on ? np.st_chip_on : np.st_badge;
+    void *off_style = np.st_chip_off ? np.st_chip_off : np.st_badge;
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
@@ -911,12 +950,12 @@ static void np_paint_filter_row(void *canvas, int row, int selected, int off) {
         if (np_filter_value_at(row, i) == selected)
             np_wide_text(canvas, on_style, np_filter_label(row, i), x, y - off, w, h);
     }
-    if (np.st_badge) widget_prepare_text_style(np.st_badge, canvas);
+    if (off_style) widget_prepare_text_style(off_style, canvas);
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
         if (np_filter_value_at(row, i) != selected)
-            np_wide_text(canvas, np.st_badge, np_filter_label(row, i), x, y - off, w, h);
+            np_wide_text(canvas, off_style, np_filter_label(row, i), x, y - off, w, h);
     }
 }
 
@@ -1571,6 +1610,7 @@ int nemusic_open(void) {
     np.st_sub = widget_lookup(np.win, "label_row_sub", 1);
     np.st_badge = widget_lookup(np.win, "label_badge", 1);
     np.st_chip_on = widget_lookup(np.win, "label_chip_on", 1);
+    np.st_chip_off = widget_lookup(np.win, "label_chip_off", 1);
     np.st_value = widget_lookup(np.win, "label_quality_value", 1);
     np_art_layout_chips();
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
