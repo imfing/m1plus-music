@@ -11,6 +11,7 @@
 #include "neapi.h"
 #include "neplay.h"
 #include "neaudio.h"
+#include "necover.h"
 
 #define NE_DNAME 11 /* struct dirent (MIPS o32): d_name at 11 */
 #define NE_CACHE_LINE 1024
@@ -293,6 +294,20 @@ static int cache_parse_line(char *line) {
     return 1;
 }
 
+static void cache_prune_covers(void) {
+    if (!ce || cn <= 0) {
+        ne_cached_cover_prune((const char *const *)0, 0);
+        return;
+    }
+    const char **urls = (const char **)calloc((unsigned)cn, sizeof *urls);
+    if (!urls) return;
+    int n = 0;
+    for (int i = 0; i < cn; ++i)
+        if (ce[i].art[0]) urls[n++] = ce[i].art;
+    ne_cached_cover_prune((const char *const *)urls, n);
+    free(urls);
+}
+
 static void cache_load(void) {
     if (cloaded) return;
     if (!m1_card_mounted()) return;
@@ -346,6 +361,7 @@ static void cache_load(void) {
     }
     if (buf) free(buf);
     cache_cleanup_orphans();
+    cache_prune_covers();
     if (dirty) cache_save();
 }
 
@@ -403,8 +419,19 @@ static int cache_find(const char *song_id) {
 
 static void cache_drop(int i) {
     if (i < 0 || i >= cn) return;
+    char art[NE_ART];
+    c_copy(art, sizeof art, ce[i].art);
     for (int k = i + 1; k < cn; ++k) ce[k - 1] = ce[k];
     cn--;
+    if (art[0]) {
+        int used = 0;
+        for (int k = 0; k < cn; ++k)
+            if (c_same(ce[k].art, art)) {
+                used = 1;
+                break;
+            }
+        if (!used) ne_cached_cover_remove(art);
+    }
 }
 
 int ne_cache_lookup(const char *song_id, ne_cache_ent_t *out) {
@@ -788,6 +815,8 @@ void ne_cache_step(unsigned now_ms) {
                             pthread_mutex_lock(cw.mu);
                             c_copy(cw.saved_id, sizeof cw.saved_id, res.ent.song_id);
                             pthread_mutex_unlock(cw.mu);
+                            char cover_path[96];
+                            ne_cached_cover_get(e->art, cover_path, sizeof cover_path);
                         } else {
                             cn--;
                             unlink(res.path);

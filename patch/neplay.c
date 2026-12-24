@@ -538,6 +538,7 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
             s->cached = 1;
             s->has_url = 1;
             s->need_url = 0;
+            nl_copy(s->art, sizeof s->art, ent.art, n_len(ent.art));
             nl_copy(s->cache_path, sizeof s->cache_path, ent.path, n_len(ent.path));
             nl_copy(s->level, sizeof s->level, ent.level, n_len(ent.level));
             nl_copy(s->type, sizeof s->type, ent.type, n_len(ent.type));
@@ -1012,12 +1013,15 @@ int ne_rec_cover(void *rec, char *path, unsigned cap) {
     unsigned id = rec ? unsigned_at(rec, REC_ID) : 0;
     ne_slot_t *s = slot_of(id);
     char art[NE_ART];
-    if (s)
+    int cached = 0;
+    if (s) {
         nl_copy(art, sizeof art, s->art, n_len(s->art));
-    else
+        cached = s->cached ? 1 : 0;
+    } else
         art[0] = 0;
     ne_unlock();
     if (!art[0]) return -1;
+    if (cached) return ne_cached_cover_get(art, path, cap);
     return ne_cover_get(art, 1, path, cap);
 }
 
@@ -1026,12 +1030,15 @@ int ne_rec_thumb(void *rec, char *path, unsigned cap) {
     unsigned id = rec ? unsigned_at(rec, REC_ID) : 0;
     ne_slot_t *s = slot_of(id);
     char art[NE_ART];
-    if (s)
+    int cached = 0;
+    if (s) {
         nl_copy(art, sizeof art, s->art, n_len(s->art));
-    else
+        cached = s->cached ? 1 : 0;
+    } else
         art[0] = 0;
     ne_unlock();
     if (!art[0]) return -1;
+    if (cached) return ne_cached_cover_get(art, path, cap);
     return ne_cover_get(art, 0, path, cap);
 }
 
@@ -1277,8 +1284,10 @@ static void cache_prep_tick(unsigned now) {
         return;
     }
     ne_slot_t *target = prep_target_slot();
-    if (target && ne_cache_lookup(target->song_id, (ne_cache_ent_t *)0)) {
+    ne_cache_ent_t ent;
+    if (target && ne_cache_lookup(target->song_id, &ent)) {
         target->cached = 1;
+        nl_copy(target->art, sizeof target->art, ent.art, n_len(ent.art));
         ne_lock();
         if (ne.prep.active) {
             ne.prep.wait_cache = 0;
@@ -1392,6 +1401,7 @@ static void cache_slot_from_cache(const char *song_id) {
             s->has_url = 1;
             s->dirty = 0;
             s->queued = 0;
+            nl_copy(s->art, sizeof s->art, ent.art, n_len(ent.art));
             nl_copy(s->cache_path, sizeof s->cache_path, ent.path, n_len(ent.path));
             if (ent.level[0]) nl_copy(s->level, sizeof s->level, ent.level, n_len(ent.level));
             if (ent.type[0]) nl_copy(s->type, sizeof s->type, ent.type, n_len(ent.type));

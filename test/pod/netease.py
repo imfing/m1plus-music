@@ -2390,6 +2390,18 @@ def ui_tests(ctx):
     page_tap(m, text_y(m, 'Ep 2'))
     expect(m.trap_log and m.trap_log[0][2:] == (2, 1, 0), 'a podcast program row plays with its mainTrackId')
 
+    # cached songs page tiles resolve cached cover files offline
+    m = page_m([], logged=False)
+    _cache_file(m, '7501', 'flac', b'fLaC' + b'c' * 40)
+    _cache_index(m, [{'id': '7501', 'title': 'Offline Cover', 'sub': 'Artist', 'album': 'Album',
+                      'art': 'https://img/ui-cached-cover', 'size': 44, 'dur': 1000, 'last': 1, 'saved': 1}])
+    cp = _add_cache_cover(m, 'https://img/ui-cached-cover')
+    m.wifi = -1
+    page_open(m); page_tap(m, text_y(m, 'Cached Songs'))
+    m.loads = []; m.site.reqs.clear()
+    expect('Offline Cover' in paint_text(m) and 'file://' + cp in m.loads and not m.site.reqs and m.thread is None,
+           f'Cached Songs tiles use cached cover files offline in the page UI ({m.loads})')
+
     # close cleans the timer and ignores late results; Reopen uses a fresh generation
     m = page_m(_page_route(), logged=True)
     page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000)
@@ -4465,6 +4477,8 @@ def artist_ui_tests(ctx):
 
 NE_AUDIO_DIR = '/mnt/mmc/.m1plus/ne-audio'
 NE_AUDIO_INDEX = NE_AUDIO_DIR + '/index'
+NE_ART_DIR = '/mnt/mmc/.m1plus/ne-art'
+NE_CACHE_ART_DIR = '/mnt/mmc/.m1plus/ne-cache-art'
 NE_CACHE_SET = '/mnt/data/m1plus/netease-cache'
 ENT_SIZE = 872
 
@@ -4503,6 +4517,20 @@ def _cache_file(m, song_id, typ='flac', data=b'x', present=True):
     m.fs[path] = data
     if present: m.present.add(path)
     return path
+
+
+def _cache_cover_path(m, url):
+    h = m.call(PSYMS['ne_cover_hash'], a0=m.cstr(url), count=2_000_000)
+    return f'{NE_CACHE_ART_DIR}/{h:08x}.jpg'
+
+
+def _add_cache_cover(m, url, side=40):
+    p = _cache_cover_path(m, url)
+    if p not in m.present:
+        m.present.add(p)
+        m.fs[p] = b'\xff\xd8\xff\xe0' + b'c' * 16
+        m.images['file://' + p] = (side, side, bytes((80, 130, 180, 255)) * (side * side))
+    return p
 
 
 def _ne_cache_m(answers=None):
@@ -5224,6 +5252,173 @@ def cache_tests(ctx):
            f'tapping a later cached row starts there and wraps the local queue, all offline and in Off mode ({paths2})')
     page_click(mc, 'btn_return')
     expect('Cached Songs' in paint_text(mc), 'Back returns from cached songs')
+
+    # Task 2: a successful audio save requests one 500 px cover in ne-cache-art
+    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'r' * 40, 'ctype': 'audio/flac'},
+                     {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'j' * 40, 'ctype': 'image/jpeg'}])
+    art = 'https://img/cached-save'
+    meta = _cache_ent(m, '6300', 'Covered Save', 'Artist', 'Album', art, 'lossless', 'flac', 44, 1000)
+    expect(_cache_request(m, meta, 'https://cdn.test/6300.flac', 'flac', 44, 1) == 1 and m.thread is not None,
+           'cached cover: audio cache download starts')
+    audio_worker = m.thread
+    _run_worker(m)
+    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
+    expect(f'{NE_AUDIO_DIR}/6300.flac' in m.fs and NE_AUDIO_INDEX in m.fs and len(m.site.reqs) == 1
+           and m.thread is not None and m.thread != audio_worker,
+           'a successful audio cache save requests its cached cover after saving and indexing the audio')
+    cover_worker = m.thread
+    m.call(cover_worker[0], a0=cover_worker[1], count=1 << 31)
+    cp = _cache_cover_path(m, art)
+    expect(len(m.site.reqs) == 2 and m.site.reqs[1]['url'] == art + '?param=500y500' and cp in m.fs
+           and hdr(m.site.reqs[1], 'Cookie') is None and hdr(m.site.reqs[1], 'Referer') is None
+           and not any(k.startswith(NE_ART_DIR + '/') for k in m.fs),
+           'the save cover request is a 500 px download saved into ne-cache-art')
+
+    # Task 2: empty/non-HTTPS/invalid art or a failed cover fetch never blocks the audio entry
+    bad_body = b'fLaC' + b'b' * 40
+    for label, art, fail in (('empty art', '', False), ('non-HTTPS art', 'http://img/plain', False),
+                             ('invalid art', 'not-a-url', False), ('failed cover fetch', 'https://img/fail-cover', True)):
+        answers = [{'rc': 0, 'code': 200, 'body': bad_body, 'ctype': 'audio/flac'}]
+        if fail: answers.append({'rc': 0, 'code': 500, 'body': b''})
+        mm = _ne_cache_m(answers)
+        meta = _cache_ent(mm, '6310', label, 'Artist', 'Album', art, 'lossless', 'flac', len(bad_body), 1000)
+        expect(_cache_request(mm, meta, 'https://cdn.test/6310.flac', 'flac', len(bad_body), 1) == 1 and mm.thread is not None,
+               f'{label}: audio download starts')
+        audio_worker = mm.thread
+        _run_worker(mm)
+        mm.call(PSYMS['ne_cache_step'], a0=mm.clock, count=20_000_000)
+        if fail:
+            expect(mm.thread is not None and mm.thread != audio_worker, f'{label}: the cover worker starts')
+            mm.call(mm.thread[0], a0=mm.thread[1], count=1 << 31)
+            expect(len(mm.site.reqs) == 2 and mm.site.reqs[1]['url'] == art + '?param=500y500',
+                   f'{label}: the cover fetch ran for the valid HTTPS art')
+        else:
+            expect(mm.thread == audio_worker, f'{label}: no cover worker is queued')
+        buf = mm.alloc(ENT_SIZE)
+        r = s32(mm.call(PSYMS['ne_cache_lookup'], a0=mm.cstr('6310'), a1=buf, count=5_000_000))
+        ent = _cache_ent_read(mm, buf) if r == 1 else {}
+        expect(f'{NE_AUDIO_DIR}/6310.flac' in mm.fs and NE_AUDIO_INDEX in mm.fs and r == 1
+               and ent.get('art') == art and not any(k.startswith(NE_CACHE_ART_DIR + '/') for k in mm.fs),
+               f'{label}: audio cache still saves/looks up and no fake cached cover is written')
+
+    # Task 2: Cached Songs list paints cached cover files offline; missing covers queue via the cached target
+    art_a, art_b = 'https://img/list-cached', 'https://img/list-missing'
+    mc = page_m([], logged=False)
+    _cache_file(mc, '8301', 'flac', b'fLaC' + b'a' * 40)
+    _cache_index(mc, [{'id': '8301', 'title': 'List Cover', 'sub': 'Artist', 'album': 'Album', 'art': art_a,
+                       'size': 44, 'dur': 1000, 'last': 1, 'saved': 1}])
+    pa = _add_cache_cover(mc, art_a)
+    mc.wifi = -1
+    page_open(mc)
+    page_tap(mc, text_y(mc, 'Cached Songs'))
+    mc.calls = []; mc.loads = []
+    expect('List Cover' in paint_text(mc) and 'file://' + pa in mc.loads and not mc.site.reqs and mc.thread is None,
+           f'Cached Songs paints cached cover files offline with no network or worker ({mc.loads})')
+    _, _, blits, _ = page_paint(mc)
+    expect(any(b[2][2:] == (40, 40) for b in blits), 'Cached Songs uses the 40 px tile cover from ne-cache-art')
+    mc = page_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'm' * 32, 'ctype': 'image/jpeg'}], logged=False)
+    _cache_file(mc, '8302', 'flac', b'fLaC' + b'b' * 40)
+    _cache_index(mc, [{'id': '8302', 'title': 'List Missing', 'sub': 'Artist', 'album': 'Album', 'art': art_b,
+                       'size': 44, 'dur': 1000, 'last': 1, 'saved': 1}])
+    page_open(mc)
+    page_tap(mc, text_y(mc, 'Cached Songs'))
+    mc.calls = []; mc.loads = []; mc.thread = None
+    expect('List Missing' in paint_text(mc) and mc.thread is not None and not mc.site.reqs,
+           'a missing Cached Songs cover queues the cached cover worker')
+    cw = mc.thread
+    mc.call(cw[0], a0=cw[1], count=1 << 31)
+    pb = _cache_cover_path(mc, art_b)
+    expect(len(mc.site.reqs) == 1 and mc.site.reqs[0]['url'] == art_b + '?param=500y500' and pb in mc.fs,
+           'the missing Cached Songs cover is fetched once into ne-cache-art at 500 px')
+    mc.loads = []; page_tick(mc); paint_text(mc)
+    expect('file://' + pb in mc.loads and not any('param=250y250' in q['url'] for q in mc.site.reqs),
+           'the landed cached cover is painted by the list and no general ne-art cover is requested')
+
+    # Task 2: cached playback resolves the shared cached cover offline; non-cached keeps ne-art
+    for fn in ('ne_play_start_cached', 'ne_play_start'):
+        art = 'https://img/play-cover'
+        m = play_m([])
+        _cache_file(m, '6401', 'flac', b'fLaC' + b'p' * 40)
+        _cache_index(m, [{'id': '6401', 'title': 'Play Cover', 'sub': 'Artist', 'album': 'Album', 'art': art,
+                          'size': 44, 'dur': 1000, 'last': 5, 'saved': 1}])
+        cp = _add_cache_cover(m, art)
+        m.wifi = -1
+        rows = _rows_buf(m, _specs([6401], art=art))
+        r = _s32(m.call(PSYMS[fn], a0=rows, a1=1, a2=0, a3=0, count=20_000_000))
+        if m.played is None:
+            m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+        expect(r == 0 and m.played is not None, f'{fn}: cached playback starts offline')
+        rec = m.played[0][0]
+        p1, p2 = m.alloc(128), m.alloc(128)
+        r1 = _s32(m.call(PSYMS['ne_rec_cover'], a0=rec, a1=p1, a2=128, count=2_000_000))
+        r2 = _s32(m.call(PSYMS['ne_rec_thumb'], a0=rec, a1=p2, a2=128, count=2_000_000))
+        expect(r1 == 1 and r2 == 1 and m.read_cstr(p1) == cp and m.read_cstr(p2) == cp
+               and not any(k.startswith(NE_ART_DIR + '/') for k in m.fs),
+               f'{fn}: ne_rec_cover and ne_rec_thumb share the cached 500 px cover offline')
+    m = play_m([_url_answer(['6501']),
+                {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'g' * 32, 'ctype': 'image/jpeg'}])
+    rows = _rows_buf(m, _specs([6501], art='https://img/general-play'))
+    r = _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000))
+    expect(r == 0 and _prep_run(m, 1000), 'non-cached playback starts normally')
+    rec = m.played[0][0]
+    p = m.alloc(128)
+    gh = m.call(PSYMS['ne_cover_hash'], a0=m.cstr('https://img/general-play'), count=2_000_000)
+    expect(_s32(m.call(PSYMS['ne_rec_thumb'], a0=rec, a1=p, a2=128, count=2_000_000)) == 0
+           and m.read_cstr(p) == f'{NE_ART_DIR}/{gh:08x}-250.jpg',
+           'non-cached playback keeps the general ne-art 250 thumb path')
+
+    # Task 2: drop/missing/evict remove cached covers only after the last art reference goes
+    shared, solo = 'https://img/shared-cover', 'https://img/solo-cover'
+    m = _ne_cache_m([])
+    _cache_file(m, '8001'); _cache_file(m, '8002'); _cache_file(m, '8003')
+    _cache_index(m, [{'id': '8001', 'title': 'One', 'art': shared, 'size': 1, 'last': 1, 'saved': 1},
+                     {'id': '8002', 'title': 'Two', 'art': shared, 'size': 1, 'last': 2, 'saved': 2},
+                     {'id': '8003', 'title': 'Three', 'art': solo, 'size': 1, 'last': 3, 'saved': 3}])
+    shared_p = _add_cache_cover(m, shared)
+    solo_p = _add_cache_cover(m, solo)
+    expect(s32(m.call(PSYMS['ne_cache_remove'], a0=m.cstr('8001'), count=3_000_000)) == 1
+           and f'{NE_AUDIO_DIR}/8001.flac' not in m.fs and shared_p in m.fs and solo_p in m.fs,
+           'removing one of two cached songs sharing art keeps the cached cover')
+    m.fs.pop(f'{NE_AUDIO_DIR}/8002.flac'); m.present.discard(f'{NE_AUDIO_DIR}/8002.flac')
+    rows_out = m.alloc(ROWS_SIZE); m.u.mem_write(rows_out, bytes(ROWS_SIZE))
+    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
+    last_title = _row(m, m.word(rows_out))['title'] if n == 1 else None
+    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
+    expect(n == 1 and last_title == 'Three' and shared_p not in m.fs and solo_p in m.fs,
+           'missing audio drops the last shared reference and deletes its cached cover')
+    expect(s32(m.call(PSYMS['ne_cache_remove'], a0=m.cstr('8003'), count=3_000_000)) == 1
+           and solo_p not in m.fs and shared_p not in m.fs,
+           'removing the last cached song drops its cached cover too')
+    m = _ne_cache_m([])
+    old_p = _cache_file(m, '8101'); keep_p = _cache_file(m, '8102')
+    old_art, keep_art = 'https://img/evict-cover', 'https://img/keep-evict'
+    _cache_index(m, [{'id': '8101', 'title': 'Old', 'art': old_art, 'size': (2 << 30) - 100, 'last': 1, 'saved': 1},
+                     {'id': '8102', 'title': 'Keep', 'art': keep_art, 'size': 100, 'last': 5, 'saved': 2}], next_seq=10)
+    oc = _add_cache_cover(m, old_art); kc = _add_cache_cover(m, keep_art)
+    meta = _cache_ent(m, '8103', 'New', 'Artist', 'Album', 'https://img/new-art', 'lossless', 'flac', 100, 1000)
+    expect(_cache_request(m, meta, 'https://cdn.test/8103.flac', 'flac', 100, 1) == 1
+           and old_p not in m.fs and keep_p in m.fs and oc not in m.fs and kc in m.fs,
+           'LRU eviction removes the evicted entry cached cover and keeps the surviving entry cover')
+    m.call(PSYMS['ne_cache_cancel'], count=1_000_000)
+
+    # Task 2: cache load prunes unreferenced cached covers and leftover temp files
+    m = _ne_cache_m([])
+    _cache_file(m, '8201'); _cache_file(m, '8202')
+    keep_art = 'https://img/keep-cover'
+    _cache_index(m, [{'id': '8201', 'title': 'Keep', 'art': keep_art, 'size': 1},
+                     {'id': '8202', 'title': 'Empty', 'art': '', 'size': 1}])
+    kp = _add_cache_cover(m, keep_art)
+    dp = _cache_cover_path(m, 'https://img/drop-cover')
+    ep = _cache_cover_path(m, '')
+    hp, op = kp + '.tmp', dp + '.tmp'
+    for p in (kp, dp, ep, hp, op):
+        m.fs[p] = b'x'; m.present.add(p)
+    m.listing[NE_CACHE_ART_DIR] = [(p.rsplit('/', 1)[1], 8) for p in (kp, dp, ep, hp, op)]
+    rows_out = m.alloc(ROWS_SIZE); m.u.mem_write(rows_out, bytes(ROWS_SIZE))
+    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
+    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
+    expect(n == 2 and kp in m.fs and dp not in m.fs and ep not in m.fs and hp not in m.fs and op not in m.fs,
+           'cache_load prunes unreferenced cached covers and temp files while keeping referenced covers')
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,

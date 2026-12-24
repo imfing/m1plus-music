@@ -794,6 +794,12 @@ static void np_sync_likes(void) {
  */
 static int np_is_icon(const char *s) { return s && (s[0] == 'p' && s[1] == 'o' && s[2] == 'd' && s[3] == '_'); }
 
+static int np_cover_path(const ne_row_t *row, char *path, unsigned cap) {
+    if (np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_CACHED)
+        return ne_cached_cover_get(row->art, path, cap);
+    return ne_cover_get(row->art, 0, path, cap);
+}
+
 static void np_prep_tile(grid_tile_t *t, int r) {
     if (!t || r < 0 || r >= np.rows.n) return;
     ne_row_t *row = &np.rows.v[r];
@@ -805,7 +811,7 @@ static void np_prep_tile(grid_tile_t *t, int r) {
     }
     if (row->art[0]) {
         char path[96];
-        int c = ne_cover_get(row->art, 0, path, sizeof path);
+        int c = np_cover_path(row, path, sizeof path);
         if (c == 1) {
             char url[112];
             snprintf(url, sizeof url, "file://%s", path);
@@ -841,7 +847,7 @@ static void np_cover_tick(void) {
             continue;
         }
         char path[96];
-        int c = ne_cover_get(row->art, 0, path, sizeof path);
+        int c = np_cover_path(row, path, sizeof path);
         if (c == 1) {
             char url[112];
             snprintf(url, sizeof url, "file://%s", path);
