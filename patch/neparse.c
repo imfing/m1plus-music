@@ -251,6 +251,27 @@ static int ne_song_row(const char *o, unsigned ol, ne_row_t *r) {
     return 1;
 }
 
+static int ne_url_ok(const char *url, unsigned len);
+
+/* A chart object from /api/toplist list[]: id/name/frequency/cover as a playlist row. */
+static int ne_chart_row(const char *o, unsigned ol, ne_row_t *r) {
+    memset(r, 0, sizeof *r);
+    r->kind = NE_ROW_PLAYLIST;
+    if (!ne_id(o, ol, "id", r->id, sizeof r->id)) return 0;
+    if (!ne_str(o, ol, "name", r->title, sizeof r->title) || !r->title[0]) return 0;
+    ne_str(o, ol, "updateFrequency", r->sub, sizeof r->sub);
+    const char *v;
+    unsigned vl;
+    if (ne_span(o, ol, "coverImgUrl", &v, &vl) == PJ_M_STRING) {
+        unsigned raw = vl >= 2 ? vl - 2 : 0;
+        if (raw < NE_ART) {
+            ne_str(o, ol, "coverImgUrl", r->art, sizeof r->art);
+            if (!ne_url_ok(r->art, ne_len(r->art))) r->art[0] = 0;
+        }
+    }
+    return 1;
+}
+
 static int ne_playlist_row(const char *o, unsigned ol, ne_row_t *r, int personalized, const char *uid) {
     memset(r, 0, sizeof *r);
     r->kind = NE_ROW_PLAYLIST;
@@ -404,6 +425,8 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
             ok = ne_podcast_row(ev, el, &r);
         else if (scope == NE_SCOPE_DJ_PROGRAMS)
             ok = ne_program_row(ev, el, &r);
+        else if (scope == NE_SCOPE_TOPLIST)
+            ok = ne_chart_row(ev, el, &r);
         if (!ok) continue;
         if (ne_add(a, &r) < 0) return 0;
     }
@@ -558,6 +581,8 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
         if (ne_arr(j, n, "programs", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
     } else if (scope == NE_SCOPE_SONG_DETAILS) {
         if (ne_arr(j, n, "songs", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
+    } else if (scope == NE_SCOPE_TOPLIST) {
+        if (ne_arr(j, n, "list", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
     }
     if (!ok) {
         ne_rows_free(out);

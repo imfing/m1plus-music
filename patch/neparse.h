@@ -24,7 +24,8 @@ enum {
     NE_SCOPE_DJ_SUB,
     NE_SCOPE_DJ_HOT,
     NE_SCOPE_DJ_PROGRAMS,
-    NE_SCOPE_SONG_DETAILS
+    NE_SCOPE_SONG_DETAILS,
+    NE_SCOPE_TOPLIST
 };
 
 typedef struct {

@@ -109,6 +109,7 @@ NE_ROW_LIKED, NE_ROW_OWNED, NE_ROW_SUBSCRIBED = 8, 16, 32
 NE_SCOPE_PERSONALIZED, NE_SCOPE_RECOMMEND, NE_SCOPE_PLAYLISTS, NE_SCOPE_PLAYLIST_TRACKS = 1, 2, 3, 4
 NE_SCOPE_RECENT, NE_SCOPE_ALBUMS, NE_SCOPE_ALBUM_TRACKS, NE_SCOPE_DJ_SUB = 5, 6, 7, 8
 NE_SCOPE_DJ_HOT, NE_SCOPE_DJ_PROGRAMS, NE_SCOPE_SONG_DETAILS = 9, 10, 11
+NE_SCOPE_TOPLIST = 12
 ROW_SIZE, URL_SIZE, ROWS_SIZE = 680, 588, 20
 O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR = 0, 1, 2, 34, 162, 290, 418, 676
 
@@ -276,6 +277,34 @@ def parse_tests(ctx):
            'empty arrays succeed, truncated/malformed/unknown-scope answers fail cleanly')
     for _, _, _, out, p in (_rows(m, scope('RECOMMEND'), '{"data":{"dailySongs":[]}}'),):
         if p: m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+
+    # chart lists: top-level list[] only, bounded cover validation and 1000-row cap
+    j = ('{"code":200,"list":[{"id":1001,"name":"Chart A","updateFrequency":"Daily","coverImgUrl":"https://img/a","picUrl":"https://wrong/a"},'
+         '{"id":"2002","name":"Chart B","updateFrequency":"Weekly","coverImgUrl":"https://img/b"},'
+         '{"id":3003,"name":"No Freq","coverImgUrl":"https://img/c"}],"artistToplist":{"id":1,"name":"Singer Chart"}}')
+    r, rows, trunc, out, p = _rows(m, scope('TOPLIST'), j)
+    expect(r == 1 and len(rows) == 3 and [x['id'] for x in rows] == ['1001', '2002', '3003']
+           and all(x['kind'] == NE_ROW_PLAYLIST for x in rows)
+           and [(x['title'], x['sub'], x['art']) for x in rows] == [('Chart A', 'Daily', 'https://img/a'), ('Chart B', 'Weekly', 'https://img/b'), ('No Freq', '', 'https://img/c')]
+           and _rows_meta(m, out) == (-1, 0),
+           'toplist list[] maps id/name/updateFrequency/coverImgUrl to playlist rows and ignores artistToplist')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    j = ('{"code":200,"list":[{"name":"No Id"},{"id":2},{"id":3,"name":""},'
+         '{"id":4,"name":"FTP","coverImgUrl":"ftp://img/x","picUrl":"https://pic/x"},'
+         '{"id":5,"name":"Long","coverImgUrl":"https://img/' + 'x' * 250 + '"},'
+         '{"id":"6","name":"Good","updateFrequency":"","coverImgUrl":"https://img/good"}]}')
+    r, rows, trunc, out, p = _rows(m, scope('TOPLIST'), j)
+    expect(r == 1 and [x['id'] for x in rows] == ['4', '5', '6'] and rows[0]['art'] == '' and rows[1]['art'] == '' and rows[2]['art'] == 'https://img/good',
+           'chart rows skip missing id/name and keep rows with invalid or over-long coverImgUrl as empty art')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    j = '{"code":200,"list":[' + ','.join('{"id":%d,"name":"C%d","updateFrequency":"Daily","coverImgUrl":"https://img/%d"}' % (i, i, i) for i in range(1001)) + ']}'
+    r, rows, trunc, out, p = _rows(m, scope('TOPLIST'), j, count=100_000_000)
+    expect(r == 1 and len(rows) == 1000 and trunc == 1 and _rows_meta(m, out) == (-1, 0), 'toplist caps at 1000 rows and marks truncation')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(_rows(m, scope('TOPLIST'), '{"code":200,"list":[]}')[:3] == (1, [], 0)
+           and _rows(m, scope('TOPLIST'), '{"code":200}')[:3] == (0, [], 0)
+           and _rows(m, scope('TOPLIST'), '{"code":200,"list":[{"id":1')[:3] == (0, [], 0),
+           'toplist allows an empty list and rejects missing or malformed list answers')
 
     # paged scopes: more/hasMore metadata and raw element count
     for label, sc, j, want in (
