@@ -163,10 +163,8 @@ insensitive together).
 - **Settings** (`m1plus_neset`): the popup's **Settings** row opens this cards page in both
   states; **Audio Quality** and **Cache** open their pickers, with the note "Caches played songs
   on the card, up to 2 GB.".
-- **Cached Songs** (`NP_CACHED`): local song rows from `ne_cache_rows`, sorted by `last_used`
-  descending, no API request/spin; empty shows "No Results". Play/Shuffle pills and the shared
-  track sheet; a row starts `ne_play_start_cached` from it in order (wrapping at the 500-row
-  `NE_QUEUE_MAX` window). Playback uses local files offline and in Off mode; missing files drop.
+- **Cached Songs** (`NP_CACHED`): local rows sorted by `last_used`, no API/spin, cached-cover
+  tiles; Play/Shuffle and shared sheet (see Offline cache).
 - **Recommendations L1** (`NP_REC_L1`): **Recommended Playlists** (personalized playlists; title
   and copywriter/count sub) and **Daily Recommendations** (recommended songs).
 - **Podcasts L1** (`NP_POD_L1`): **My Subscriptions** (`djradio/get/subed`) and **Discover
@@ -230,15 +228,19 @@ insensitive together).
 
 ## Covers
 
-`patch/necover.c` stores covers as `/mnt/mmc/.m1plus/ne-art/<fnv1a32>-250.jpg` or `-500.jpg`
-depending on size. `ne_cover_get(url, big, path, cap)` returns `1` when cached (writing the
-path), `0` when queued/downloading, `-1` when missing/non-HTTPS or when that URL/size failed
-recently (bounded 60 s backoff). URLs fetch over HTTPS with `NET_NODOWNGRADE`, no Cookie/Referer,
-with `?param=250y250` or `?param=500y500` (or `&param=` when a query exists). The single detached
-serial worker queues at most 8 covers, caps downloads at 512 KiB (250 px) / 2 MiB (500 px),
-rejects `text/html` and writes atomically via `m1_card_write`. On a mounted card the folder is
-trimmed to 32 MiB by deleting oldest files; `ne_cover_get` never runs without the card.
-`ne_rec_cover`/`ne_rec_thumb` map a queue record's slot art URL to the big/small cache file.
+`patch/necover.c` stores general covers as `/mnt/mmc/.m1plus/ne-art/<fnv1a32>-250.jpg` or
+`-500.jpg`. `ne_cover_get(url, big, path, cap)` returns `1` cached (writing path), `0` queued,
+`-1` invalid/non-HTTPS or 60 s backoff after failure. URLs fetch over HTTPS (`NET_NODOWNGRADE`,
+no Cookie/Referer) with `param=250y250`/`500y500` (`?` or `&`); one detached serial worker queues
+8 covers, caps 512 KiB/2 MiB, rejects `text/html`, writes atomically (`m1_card_write`). A mounted
+card trims it to 32 MiB (oldest first); `ne_cover_get` needs the card.
+`ne_rec_cover`/`ne_rec_thumb` map slot art to big/small files; cached slots use the cached cover,
+others `ne_cover_get`.
+Cached song covers use `/mnt/mmc/.m1plus/ne-cache-art/<fnv1a32(url)>.jpg`: one 500 px file per
+cached song art URL, shared by entries with that URL, via the same worker (cached-target flag,
+separate backoff, 2 MiB cap, no `ne-art` trim). `ne_cached_cover_get(url, path, cap)` mirrors
+`ne_cover_get`; `ne_cached_cover_remove(url)` deletes one file and
+`ne_cached_cover_prune(urls, n)` drops unreferenced `.jpg`/`.jpg.tmp` at load.
 
 ## Offline cache
 
@@ -246,18 +248,18 @@ trimmed to 32 MiB by deleting oldest files; `ne_cover_get` never runs without th
 serial HTTPS download worker. `ne_cache_mode()`, `ne_cache_set(mode)` and `ne_cache_mode_key(mode)`
 back NetEase Settings > **Cache** (`ACT_NECACHE`) and its check picker `m1plus_necache`
 (`ACT_NECACHESET`: While Playing default `1`, Before Play `2`, Off `0`). `/mnt/data/m1plus/netease-cache`
-holds one digit (Settings Files; missing/invalid reads While Playing). Changing the mode saves first,
-cancels an unfinished download and keeps existing files.
+holds one digit (Settings Files; missing/invalid reads While Playing). Mode changes save, cancel an
+unfinished download and keep existing files.
 
 - **Files and index**: `/mnt/mmc/.m1plus/ne-audio/<song_id>.<ext>` (safe ASCII id, lowercased type
   sanitized 1..7 chars or `mp3`; `ne_cache_path_for`, `ne_cache_path_ours`). `index` is rewritten
   atomically via `m1_card_write`: header `M1NA1 <next_seq>` then tab-separated `last_used`,
   `saved_seq`, `size`, `duration_ms`, `song_id`, `title`, `sub`, `album`, `art`, `level`, `type`
   (max 2048 entries / 2 MiB). Malformed lines/duplicates are skipped, missing files dropped, bad
-  header or oversized index reads empty; load removes `.part` files and unreferenced orphans, and a
-  failed index write after rename deletes the new file. `ne_cache_lookup`, `ne_cache_touch`,
-  `ne_cache_rows`, `ne_cache_remove` and `ne_cache_total` expose the manifest on the UI thread; an
-  unmounted card reads empty and deletes nothing.
+  header or oversized index reads empty; load removes `.part`, orphan audio and unreferenced
+  cached covers/temp; a failed index rewrite deletes the new file. `ne_cache_lookup`,
+  `ne_cache_touch`, `ne_cache_rows`, `ne_cache_remove` and `ne_cache_total` expose the manifest on
+  the UI thread; an unmounted card reads empty and deletes nothing.
 - **Capacity and eviction**: `NE_AUDIO_MAX` 2 GiB, `NE_AUDIO_FILE_MAX` 512 MiB,
   `NE_AUDIO_MAX_ENTRIES` 2048; complete files plus active `.part` stay under 2 GiB and `net_room`
   keeps `NET_RESERVE_KB` (32 MiB) free. `cache_make_room` uses announced size (0 unknown) and evicts
@@ -268,15 +270,17 @@ cancels an unfinished download and keeps existing files.
   clock; completion or playing a cached song advances them (`ne_cache_touch`).
 - **Download worker**: `ne_cache_request(meta, url, type, url_size, priority)` refuses Off, kill
   switch, unmounted card, Wi-Fi/API guard failure, non-http(s)/over-long URLs, > 512 MiB or cached
-  ids; plain-HTTP URLs upgrade to HTTPS. Priority 1 preempts a lower/equal job, priority 0
+  ids; plain HTTP upgrades to HTTPS. Priority 1 preempts a lower/equal job, priority 0
   prefetches behind it. It uses `net_perform` (`NET_FAIL | NET_HTTPS | NET_NODOWNGRADE`, 3
   redirects, 10 s connect, `low_limit=1`/`low_time=60`, no total timeout, no Cookie/Referer),
   rejects non-media types, HTTP != 200, empty bodies, length mismatches and first byte `<`, `{` or
   `[`; bytes write `<final>.part` through `net_file_t`. `ne_cache_step` renames (`net_sync_dir`),
   indexes actual size/metadata or deletes and reports failure (`ne_cache_take_failed`).
   `ne_cache_cancel` bumps the generation, clears pending work/failures and unlinks running/waiting
-  parts; late old-generation results are ignored and unlinked. UI state `cw`/`cs` lives in
-  `.scratch`; the worker touches no UI/stock state.
+  parts; late old-generation results are ignored and unlinked. A save requests the entry's cached
+  cover (`ne_cached_cover_get`); bad/empty/non-HTTPS art does not block it. Drop, removal,
+  eviction or missing-audio cleanup calls `ne_cached_cover_remove` unless another entry shares that
+  `art`. UI state `cw`/`cs` lives in `.scratch`; the worker touches no UI/stock state.
 - **Playback modes** (`patch/neplay.c`): slots add cache flags/path/loaded metadata; cached starts work
   offline (`ne_rec_size`/`ne_rec_level`, URL keep-alive skips local hits); all-cached starts need no
   Wi-Fi, uncached targets offline keep "Connect to Wi-Fi first".
@@ -285,17 +289,17 @@ cancels an unfinished download and keeps existing files.
     jumps use it); later plays use the local file; track change cancels an unfinished download.
   - **Before Play**: rows get local cache paths; the target downloads before `prep_finish` opens the
     player ("Downloading…"), failure toasts "Try Again". Playing prefetches the next uncached queue
-    row (priority 0). Hook 51 queue jumps and Hook 16 starts wait for missing local files, refreshing
-    stale URLs; Hook 16 `ne_cache_before_start()` records `start_wait` and returns without the stock
-    trampoline, and the UI resumes `rd_start_player()` when the file lands. Failure, 5 s no-download
-    deadline or queue-position change clears the wait with "Try Again"; never remote fallback.
+    row (priority 0). Hook 51 jumps and Hook 16 starts wait for missing files, refreshing stale URLs
+    (see Playback); failure, 5 s deadline or position change clears the wait with "Try Again"; never
+    remote fallback.
   - **Off**: normal lists stream remote and ignore cached files; Cached Songs still explicitly plays
     local files via `ne_play_start_cached`.
   - Stop, logout, mode/source changes, Radio start, kill switch and session deactivation cancel the
     worker and unlink `.part`; switching/killing during preparation fails it with "Try Again".
 - **Cached Songs** root uses `pod_ic_songs` (last row on both roots). `NP_CACHED` lists local rows
   only (`ne_cache_rows`, max 2048), no API/spin, "No Results" when empty, Play/Shuffle and 500-row
-  wrapping queues from the tapped row, cover cache when online, Back to root.
+  wrapping queues from the tapped row, cached cover tiles (queued online, offline file/placeholder),
+  Back to root.
 - **Isolation**: session records stay server tracks even with a cache `REC_PATH`.
   `sbs_playing_stream` is true for `ne_rec_ours`/cache paths (More sheet disables Add/Delete);
   `sbs_play_record` skips HTTP records and cache paths; `recent_note` skips both; `scrobble_started`/
@@ -452,10 +456,9 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 - Queue: at most 500 NetEase tracks per start (`NE_QUEUE_MAX`); limits are 512 bytes per URL,
   2 MiB JSON, 32 ids per batch, 512 KiB/2 MiB covers, 8 queued covers, 32 MiB cover cache, 2048
   lyric files / 128 MiB lyric cache. The page stack is 8 frames deep.
-- Offline cache: at most 2 GiB complete audio plus active `.part`, 512 MiB per file, 2048 entries
-  and 2 MiB index; one serial download worker (no parallel downloads, resume/range or total
-  timeout) and a 60 s low-speed stall rule; the card keeps 32 MiB free. Cache files stay out of
-  the library and survive Sign Out.
+- Offline cache: limits in Offline cache (2 GiB audio, 512 MiB/file, 2048 entries, 2 MiB index,
+  serial worker, 60 s low-speed stall, 32 MiB card reserve); files stay out of the library and
+  survive Sign Out.
 - Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption or account
   switching beyond Sign Out / Import Cookie. The quality picker is a request preference: the
   server may return a lower/different level, shown on the Info page from the returned URL item.
