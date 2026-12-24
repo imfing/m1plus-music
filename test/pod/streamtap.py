@@ -454,6 +454,26 @@ def player_tests(ctx):
            and all(p.files.get(parts4[i]) == bytes([97 + i]) * 20 for i in range(4)),
            'an over-max_file fifth stream leaves the existing four parts intact')
 
+    # full table where only evicting the oldest makes the fifth stream affordable
+    p = player(max_file=100, max_total=100)
+    urls5 = [f'http://m7.music.126.net/f{i}.flac' for i in range(5)]
+    ss5 = [p.stream(u) for u in urls5]
+    parts5 = [tap_paths(u, 7)[0] for u in urls5]
+    for i in range(4):
+        p.read(ss5[i], 20, bytes([97 + i]) * 20)
+    got, out = p.read(ss5[4], 30, b'F' * 30)   # 80+30 > 100, but 80-20+30 = 90 <= 100
+    expect(got == 30 and out == b'F' * 30 and parts5[0] not in p.files
+           and all(p.files.get(parts5[i]) == bytes([97 + i]) * 20 for i in (1, 2, 3))
+           and p.files.get(parts5[4]) == b'F' * 30,
+           'a full-table fifth stream evicts the oldest and starts when that makes it affordable')
+    p.read(ss5[4], 10, b'G' * 10)   # used 90 + 10 = 100
+    expect(p.files.get(parts5[4]) == b'F' * 30 + b'G' * 10 and parts5[0] not in p.files,
+           'used_total after the eviction counts the remaining parts and the new one')
+    got, out = p.read(ss5[4], 1, b'H')
+    expect(got == 1 and out == b'H' and parts5[4] not in p.files
+           and all(p.files.get(parts5[i]) == bytes([97 + i]) * 20 for i in (1, 2, 3)),
+           'a further byte at used_total 100 exceeds max_total and removes the fifth part')
+
     # ---- kill switch / invalid control on EOF forced reload abort the part without .done
     p = player()
     s = p.stream(URL)

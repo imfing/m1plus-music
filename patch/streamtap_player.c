@@ -281,6 +281,7 @@ static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
     const char *url;
     char path[128];
     unsigned hash, ulen, written;
+    unsigned long long effective;
     void *f;
     int i, evict;
     if (!s || !buf || ret <= 0) return;
@@ -362,8 +363,19 @@ static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
             tap_unlock();
             return;
         }
-    if ((unsigned long long)ret > ctl.max_file ||
-        (unsigned long long)ctl.used_total + (unsigned long long)ret > ctl.max_total) {
+    candidate = pick_slot_locked(&evict);
+    if (!candidate) {
+        tap_unlock();
+        return;
+    }
+    effective = ctl.used_total;
+    if (evict) {
+        if (effective >= candidate->expected)
+            effective -= candidate->expected;
+        else
+            effective = 0;
+    }
+    if ((unsigned long long)ret > ctl.max_file || effective + (unsigned long long)ret > ctl.max_total) {
         tap_unlock();
         return;
     }
@@ -379,13 +391,6 @@ static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
     }
     written = fwrite(buf, 1, (unsigned)ret, f);
     if (written != (unsigned)ret) {
-        fclose(f);
-        unlink(path);
-        tap_unlock();
-        return;
-    }
-    candidate = pick_slot_locked(&evict);
-    if (!candidate) {
         fclose(f);
         unlink(path);
         tap_unlock();
