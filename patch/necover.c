@@ -18,6 +18,7 @@
 static struct {
     unsigned hash;
     unsigned char big;
+    unsigned char cached;
     char url[NE_URL_MAX];
 } cq[NE_COV_Q] __attribute__((section(".scratch")));
 static struct {
@@ -25,6 +26,7 @@ static struct {
     struct {
         unsigned hash, until;
         unsigned char big;
+        unsigned char cached;
     } bad[NE_COV_BAD];
     int bnext, bcount;
 } cs __attribute__((section(".scratch")));
@@ -64,32 +66,40 @@ static int cov_https(const char *u) {
     return 1;
 }
 
-static int cov_bad_locked(unsigned hash, int big, unsigned now) {
+static int cov_bad_locked(unsigned hash, int big, int cached, unsigned now) {
     for (int i = 0; i < cs.bcount; ++i)
-        if (cs.bad[i].hash == hash && cs.bad[i].big == (big ? 1 : 0) && (int)(now - cs.bad[i].until) < 0) return 1;
+        if (cs.bad[i].hash == hash && cs.bad[i].cached == (cached ? 1 : 0) &&
+            (cached || cs.bad[i].big == (big ? 1 : 0)) && (int)(now - cs.bad[i].until) < 0)
+            return 1;
     return 0;
 }
 
-static void cov_mark_bad_locked(unsigned hash, int big, unsigned until) {
+static void cov_mark_bad_locked(unsigned hash, int big, int cached, unsigned until) {
     for (int i = 0; i < cs.bcount; ++i)
-        if (cs.bad[i].hash == hash && cs.bad[i].big == (big ? 1 : 0)) {
+        if (cs.bad[i].hash == hash && cs.bad[i].cached == (cached ? 1 : 0) &&
+            (cached || cs.bad[i].big == (big ? 1 : 0))) {
             cs.bad[i].until = until;
             return;
         }
     int i = cs.bnext;
     cs.bad[i].hash = hash;
     cs.bad[i].big = (unsigned char)(big ? 1 : 0);
+    cs.bad[i].cached = (unsigned char)(cached ? 1 : 0);
     cs.bad[i].until = until;
     cs.bnext = (cs.bnext + 1) % NE_COV_BAD;
     if (cs.bcount < NE_COV_BAD) cs.bcount++;
 }
 
-static void cov_path(unsigned hash, int big, char *out, unsigned cap) {
-    snprintf(out, cap, NE_ART_DIR "/%08x-%d.jpg", hash, big ? 500 : 250);
+static void cov_path(unsigned hash, int big, int cached, char *out, unsigned cap) {
+    if (cached)
+        snprintf(out, cap, NE_CACHE_ART_DIR "/%08x.jpg", hash);
+    else
+        snprintf(out, cap, NE_ART_DIR "/%08x-%d.jpg", hash, big ? 500 : 250);
 }
 
-static int cov_do(unsigned hash, int big, const char *url) {
+static int cov_do(unsigned hash, int big, int cached, const char *url) {
     char durl[NE_URL_MAX + 32], path[96], base[64];
+    int big500 = big || cached;
     unsigned ul = 0;
     while (url[ul] && ul + 1 < NE_URL_MAX) ul++;
     if (!ul || url[ul] || ul + 20 >= sizeof durl) return 0;
@@ -98,8 +108,8 @@ static int cov_do(unsigned hash, int big, const char *url) {
     int q = 0;
     for (unsigned i = 0; i < ul; ++i)
         if (durl[i] == '?') q = 1;
-    snprintf(durl + ul, sizeof durl - ul, "%sparam=%s", q ? "&" : "?", big ? "500y500" : "250y250");
-    unsigned cap = big ? (2u << 20) : (512u << 10);
+    snprintf(durl + ul, sizeof durl - ul, "%sparam=%s", q ? "&" : "?", big500 ? "500y500" : "250y250");
+    unsigned cap = big500 ? (2u << 20) : (512u << 10);
     char *buf = calloc(cap, 1);
     if (!buf) return 0;
     cb_t b = {buf, 0, cap};
@@ -120,7 +130,7 @@ static int cov_do(unsigned hash, int big, const char *url) {
     int rc = net_perform(&r);
     int ok = 0;
     if (rc == 0 && r.http == 200 && b.n > 0 && !cov_html(type)) {
-        cov_path(hash, big, path, sizeof path);
+        cov_path(hash, big500, cached, path, sizeof path);
         const char *slash = path;
         for (const char *p = path; *p; ++p)
             if (*p == '/') slash = p;
@@ -129,7 +139,7 @@ static int cov_do(unsigned hash, int big, const char *url) {
         memcpy(base, path, dl);
         base[dl] = 0;
         if (m1_card_write(base, path, buf, b.n, (const void *)0, 0) == 0) {
-            ne_cover_trim();
+            if (!cached) ne_cover_trim();
             ok = 1;
         }
     }
@@ -148,14 +158,15 @@ static void *cov_worker(void *unused) {
         }
         unsigned hash = cq[cs.head].hash;
         int big = cq[cs.head].big;
+        int cached = cq[cs.head].cached;
         char url[NE_URL_MAX];
         memcpy(url, cq[cs.head].url, sizeof url);
         cs.head = (cs.head + 1) % NE_COV_Q;
         cs.count--;
         pthread_mutex_unlock(ne_cov_mu);
-        if (!cov_do(hash, big, url)) {
+        if (!cov_do(hash, big, cached, url)) {
             pthread_mutex_lock(ne_cov_mu);
-            cov_mark_bad_locked(hash, big, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
+            cov_mark_bad_locked(hash, big, cached, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
             pthread_mutex_unlock(ne_cov_mu);
         }
     }
@@ -163,11 +174,12 @@ static void *cov_worker(void *unused) {
 
 unsigned ne_cover_hash(const char *url) { return m1_fnv(FNV_SEED, url ? url : ""); }
 
-int ne_cover_get(const char *url, int big, char *path, unsigned cap) {
+static int cov_get(const char *url, int big, int cached, char *path, unsigned cap) {
     if (!url || !url[0] || !path || !cap || !m1_card_mounted() || !cov_https(url)) return -1;
+    if (cached) big = 1;
     unsigned hash = ne_cover_hash(url);
     char full[96];
-    cov_path(hash, big, full, sizeof full);
+    cov_path(hash, big, cached, full, sizeof full);
     if (strlen(full) >= cap) return -1;
     memcpy(path, full, strlen(full) + 1);
     if (!access(path, F_OK)) return 1;
@@ -176,15 +188,16 @@ int ne_cover_get(const char *url, int big, char *path, unsigned cap) {
     if (n + 1 >= NE_URL_MAX) return -1;
     int start = 0, ok = 0;
     pthread_mutex_lock(ne_cov_mu);
-    if (cov_bad_locked(hash, big, (unsigned)time_now_ms())) {
+    if (cov_bad_locked(hash, big, cached, (unsigned)time_now_ms())) {
         pthread_mutex_unlock(ne_cov_mu);
         return -1;
     }
     for (int i = cs.head, k = 0; k < cs.count; i = (i + 1) % NE_COV_Q, ++k)
-        if (cq[i].hash == hash && cq[i].big == (big ? 1 : 0)) ok = 1;
+        if (cq[i].hash == hash && cq[i].cached == (cached ? 1 : 0) && (cached || cq[i].big == (big ? 1 : 0))) ok = 1;
     if (!ok && cs.count < NE_COV_Q) {
         cq[cs.tail].hash = hash;
         cq[cs.tail].big = (unsigned char)(big ? 1 : 0);
+        cq[cs.tail].cached = (unsigned char)(cached ? 1 : 0);
         memset(cq[cs.tail].url, 0, NE_URL_MAX);
         memcpy(cq[cs.tail].url, url, n + 1);
         cs.tail = (cs.tail + 1) % NE_COV_Q;
@@ -208,6 +221,77 @@ int ne_cover_get(const char *url, int big, char *path, unsigned cap) {
         pthread_detach(th);
     }
     return 0;
+}
+
+int ne_cover_get(const char *url, int big, char *path, unsigned cap) { return cov_get(url, big, 0, path, cap); }
+
+int ne_cached_cover_get(const char *url, char *path, unsigned cap) { return cov_get(url, 1, 1, path, cap); }
+
+void ne_cached_cover_remove(const char *url) {
+    if (!url || !url[0] || !cov_https(url) || !m1_card_mounted()) return;
+    char path[96];
+    cov_path(ne_cover_hash(url), 1, 1, path, sizeof path);
+    unlink(path);
+}
+
+static int cov_hex8(const char *s, unsigned *out) {
+    unsigned v = 0;
+    for (int i = 0; i < 8; ++i) {
+        char c = s[i];
+        unsigned d;
+        if (c >= '0' && c <= '9')
+            d = (unsigned)(c - '0');
+        else if (c >= 'a' && c <= 'f')
+            d = (unsigned)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F')
+            d = (unsigned)(c - 'A' + 10);
+        else
+            return 0;
+        v = (v << 4) | d;
+    }
+    *out = v;
+    return 1;
+}
+
+static int cov_ends(const char *s, const char *suf) {
+    unsigned l = 0, k = 0;
+    while (s[l]) l++;
+    while (suf[k]) k++;
+    if (k > l) return 0;
+    for (unsigned i = 0; i < k; ++i)
+        if (s[l - k + i] != suf[i]) return 0;
+    return 1;
+}
+
+void ne_cached_cover_prune(const char *const *urls, int n) {
+    if (!m1_card_mounted()) return;
+    void *d = opendir(NE_CACHE_ART_DIR);
+    if (!d) return;
+    char *e;
+    while ((e = readdir(d)) != (char *)0) {
+        const char *nm = e + 11;
+        if (cov_ends(nm, ".jpg.tmp")) {
+            char p[128];
+            snprintf(p, sizeof p, NE_CACHE_ART_DIR "/%s", nm);
+            unlink(p);
+            continue;
+        }
+        unsigned h;
+        if (!cov_hex8(nm, &h) || !cov_ends(nm, ".jpg")) continue;
+        int keep = 0;
+        if (urls)
+            for (int i = 0; i < n; ++i)
+                if (urls[i] && urls[i][0] && ne_cover_hash(urls[i]) == h) {
+                    keep = 1;
+                    break;
+                }
+        if (!keep) {
+            char p[128];
+            snprintf(p, sizeof p, NE_CACHE_ART_DIR "/%s", nm);
+            unlink(p);
+        }
+    }
+    closedir(d);
 }
 
 void ne_cover_trim(void) {

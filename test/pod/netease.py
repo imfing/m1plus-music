@@ -1565,6 +1565,74 @@ def cover_tests(ctx):
     mt.call(PSYMS['ne_cover_trim'], count=10_000_000)
     expect(not [c for c in mt.calls if c[0] in ('opendir', 'unlink')], 'trim does nothing without the card')
 
+    # cached song covers: separate ne-cache-art folder, one 500 px file per URL, general covers independent
+    mc = api_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'c' * 100, 'ctype': 'image/jpeg'}])
+    cu = 'https://p1.music.126.net/cached.jpg'
+    ch = mc.call(PSYMS['ne_cover_hash'], a0=mc.cstr(cu), count=2_000_000)
+    cpath = mc.alloc(128)
+    r = _s32(mc.call(PSYMS['ne_cached_cover_get'], a0=mc.cstr(cu), a1=cpath, a2=128, count=2_000_000))
+    expect(r == 0 and mc.read_cstr(cpath) == f'/mnt/mmc/.m1plus/ne-cache-art/{ch:08x}.jpg' and mc.thread is not None,
+           f'a missing cached cover queues into ne-cache-art/<hash8>.jpg ({r}, {mc.read_cstr(cpath)})')
+    expect(_s32(mc.call(PSYMS['ne_cached_cover_get'], a0=mc.cstr(cu), a1=cpath, a2=128, count=2_000_000)) == 0,
+           'the same cached cover already queued is not queued again')
+    c250, c500 = mc.alloc(128), mc.alloc(128)
+    expect(_s32(mc.call(PSYMS['ne_cover_get'], a0=mc.cstr(cu), a1=0, a2=c250, a3=128, count=2_000_000)) == 0
+           and _s32(mc.call(PSYMS['ne_cover_get'], a0=mc.cstr(cu), a1=1, a2=c500, a3=128, count=2_000_000)) == 0
+           and mc.read_cstr(c250) == f'/mnt/mmc/.m1plus/ne-art/{ch:08x}-250.jpg'
+           and mc.read_cstr(c500) == f'/mnt/mmc/.m1plus/ne-art/{ch:08x}-500.jpg',
+           'general 250/500 covers for the same URL queue independently of the cached cover')
+    mc.call(mc.thread[0], a0=mc.thread[1], count=1 << 30)
+    req = mc.site.reqs[0]; o = req['o']
+    expect(req['url'] == cu + '?param=500y500' and 10015 not in o and hdr(req, 'Cookie') is None and hdr(req, 'Referer') is None
+           and o.get(181) == 2 and o.get(182) == 2 and o.get(52) != 0
+           and mc.read_cstr(cpath) in mc.fs and mc.read_cstr(cpath).startswith('/mnt/mmc/.m1plus/ne-cache-art/')
+           and f'/mnt/mmc/.m1plus/ne-art/{ch:08x}.jpg' not in mc.fs,
+           'the cached cover is a 500x500 HTTPS fetch with no Cookie/Referer saved in ne-cache-art')
+    expect(len(mc.site.reqs) == 3 and [q['url'] for q in mc.site.reqs[1:]] == [cu + '?param=250y250', cu + '?param=500y500']
+           and mc.read_cstr(c250) in mc.fs and mc.read_cstr(c500) in mc.fs,
+           'the general 250/500 covers for the same URL are fetched and saved alongside the cached cover')
+    expect(_s32(mc.call(PSYMS['ne_cached_cover_get'], a0=mc.cstr(cu), a1=cpath, a2=128, count=2_000_000)) == 1,
+           'a cached cover on the card answers 1')
+    mc.call(PSYMS['ne_cached_cover_remove'], a0=mc.cstr(cu), count=2_000_000)
+    expect(mc.read_cstr(cpath) not in mc.fs and any(c[0] == 'unlink' and c[1] == mc.read_cstr(cpath) for c in mc.calls),
+           'ne_cached_cover_remove unlinks the cached cover')
+
+    # prune keeps referenced hashes, removes orphans/temp files, ignores other names
+    pr = api_m([])
+    pcache = '/mnt/mmc/.m1plus/ne-cache-art'
+    ku1, ku2 = 'https://p1.music.126.net/keep1.jpg', 'https://p1.music.126.net/keep2.jpg'
+    h1 = pr.call(PSYMS['ne_cover_hash'], a0=pr.cstr(ku1), count=2_000_000)
+    h2 = pr.call(PSYMS['ne_cover_hash'], a0=pr.cstr(ku2), count=2_000_000)
+    he = pr.call(PSYMS['ne_cover_hash'], a0=pr.cstr(''), count=2_000_000)
+    ho = pr.call(PSYMS['ne_cover_hash'], a0=pr.cstr('https://p1.music.126.net/orphan.jpg'), count=2_000_000)
+    pnames = [f'{h1:08x}.jpg', f'{h2:08x}.jpg', f'{ho:08x}.jpg', f'{h1:08x}.jpg.tmp', f'{he:08x}.jpg',
+              'orphan.jpg.tmp', 'not-a-hash.jpg', 'keep.txt']
+    pr.listing[pcache] = [(nm, 8) for nm in pnames]
+    pr.fs.update({f'{pcache}/{nm}': b'x' for nm in pnames})
+    urls = pr.alloc(4 * 3)
+    pr.setword(urls, pr.cstr(ku1)); pr.setword(urls + 4, pr.cstr('')); pr.setword(urls + 8, pr.cstr(ku2))
+    pr.call(PSYMS['ne_cached_cover_prune'], a0=urls, a1=3, count=50_000_000)
+    gone = sorted(c[1] for c in pr.calls if c[0] == 'unlink')
+    want_gone = sorted(f'{pcache}/{nm}' for nm in (f'{ho:08x}.jpg', f'{h1:08x}.jpg.tmp', f'{he:08x}.jpg', 'orphan.jpg.tmp'))
+    left = sorted(nm for nm, _ in pr.listing[pcache])
+    expect(gone == want_gone and left == sorted([f'{h1:08x}.jpg', f'{h2:08x}.jpg', 'not-a-hash.jpg', 'keep.txt']),
+           f'cached cover prune removes unreferenced .jpg and leftover .jpg.tmp only ({gone}, {left})')
+    pr.calls = []; pr.listing[pcache] = [(f'{h1:08x}.jpg', 8), (f'{ho:08x}.jpg.tmp', 8)]; pr.card_mounted = False
+    pr.call(PSYMS['ne_cached_cover_prune'], a0=urls, a1=3, count=50_000_000)
+    pr.call(PSYMS['ne_cached_cover_remove'], a0=pr.cstr(ku1), count=2_000_000)
+    expect(not [c for c in pr.calls if c[0] in ('opendir', 'unlink')], 'prune and remove do nothing without the card')
+
+    # general cover trim leaves ne-cache-art intact
+    tr = api_m([])
+    td, tcd = '/mnt/mmc/.m1plus/ne-art', '/mnt/mmc/.m1plus/ne-cache-art'
+    tr.listing[td] = [('old.jpg', 8)]
+    tr.listing[tcd] = [(f'{h1:08x}.jpg', 8), (f'{h1:08x}.jpg.tmp', 8)]
+    tr.db = {f'{td}/old.jpg': [1, 0, 40 << 20], f'{tcd}/{h1:08x}.jpg': [2, 0, 40 << 20], f'{tcd}/{h1:08x}.jpg.tmp': [1, 0, 1]}
+    tr.call(PSYMS['ne_cover_trim'], count=10_000_000)
+    expect([c[1] for c in tr.calls if c[0] == 'unlink'] == [f'{td}/old.jpg']
+           and not any(c[0] == 'opendir' and c[1] == tcd for c in tr.calls),
+           'ne_cover_trim only trims ne-art and leaves ne-cache-art intact')
+
 
 def queue_tests(ctx):
     """Playback bridge (patch/neplay.c): guards, window/REC_ID strings, batching, filtering, cancellation, worker purity, cover mapping."""
@@ -2841,6 +2909,32 @@ def review_fix_tests(ctx):
     m = api_m([]); pth = m.alloc(128)
     expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr('http://p1.music.126.net/a.jpg'), a1=0, a2=pth, a3=128, count=2_000_000)) == -1
            and m.thread is None and not m.site.reqs, 'a non-HTTPS cover URL is refused before queueing')
+
+    # cached and general bad-cover backoff entries are independent
+    m = api_m([{'rc': 0, 'code': 500, 'body': b''},
+               {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'g' * 32, 'ctype': 'image/jpeg'}])
+    pc, pg = m.alloc(128), m.alloc(128)
+    u = 'https://p1.music.126.net/fail-cached.jpg'
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(u), a1=pc, a2=128, count=2_000_000)) == 0, 'a missing cached cover queues once')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(u), a1=pc, a2=128, count=2_000_000)) == -1 and len(m.site.reqs) == 1,
+           'a failed cached cover backs off and is not queued again')
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=pg, a3=128, count=2_000_000)) == 0,
+           'a failed cached cover does not suppress the general cover backoff')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(m.read_cstr(pg) in m.fs and len(m.site.reqs) == 2, 'the general cover downloads after the cached cover failure')
+    m = api_m([{'rc': 0, 'code': 500, 'body': b''},
+               {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'h' * 32, 'ctype': 'image/jpeg'}])
+    pc, pg = m.alloc(128), m.alloc(128)
+    v = 'https://p1.music.126.net/fail-general.jpg'
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(v), a1=0, a2=pg, a3=128, count=2_000_000)) == 0, 'a missing general cover queues once')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(v), a1=0, a2=pg, a3=128, count=2_000_000)) == -1 and len(m.site.reqs) == 1,
+           'a failed general cover backs off and is not queued again')
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(v), a1=pc, a2=128, count=2_000_000)) == 0,
+           'a failed general cover does not suppress the cached cover backoff')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(m.read_cstr(pc) in m.fs and len(m.site.reqs) == 2, 'the cached cover downloads after the general cover failure')
 
     # 8. browse like pending rollback survives a session end; browse state clears on auth changes
     m, specs, recs = _session([2700], now=1000)
