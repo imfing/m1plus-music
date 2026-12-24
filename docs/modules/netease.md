@@ -257,8 +257,9 @@ cancels an unfinished download and keeps existing files.
   limit and delete their `.part`. Sequences are persistent monotonic counters, not wall clock;
   completion or playing a cached song advances them (`ne_cache_touch`).
 - **Download worker**: `ne_cache_request(meta, url, type, url_size, priority)` refuses Off, kill
-  switch, unmounted card, Wi-Fi/API guard failure, non-HTTPS/over-long URLs, > 512 MiB or cached ids.
-  Priority 1 preempts a lower/equal running job; priority 0 prefetches behind it. The worker uses
+  switch, unmounted card, Wi-Fi/API guard failure, non-http(s)/over-long URLs, > 512 MiB or cached ids;
+  plain-HTTP URLs upgrade to HTTPS. Priority 1 preempts a lower/equal job; priority 0
+  prefetches behind it. It uses
   `net_perform` (`NET_FAIL | NET_HTTPS | NET_NODOWNGRADE`, 3 redirects, 10 s connect,
   `low_limit=1`/`low_time=60`, no total timeout, no Cookie/Referer), rejects non-media types, HTTP !=
   200, empty bodies, length mismatches and first byte `<`, `{` or `[`; bytes write `<final>.part`
@@ -451,8 +452,8 @@ every shared surface explicitly recognizes `ne_rec_ours` before the Subsonic/loc
   cache, and at most 2048 lyric files / 128 MiB lyric cache. The page stack is 8 frames deep.
 - Offline cache: at most 2 GiB complete audio plus the active `.part`, 512 MiB per file, 2048
   entries and 2 MiB index; one serial download worker (no parallel downloads, no resume/range, no
-  total timeout) and a 60 s low-speed stall rule; the card keeps 32 MiB free. Cache files are not
-  scanned into the local library and are not removed by Sign Out.
+  total timeout) and a 60 s low-speed stall rule; the card keeps 32 MiB free. Cache files stay
+  out of the library and survive Sign Out.
 - Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption, or account
   switching beyond Sign Out / Import Cookie is implemented. The quality picker is a request
   preference: the server may return a lower or different level, shown on the Info page from the

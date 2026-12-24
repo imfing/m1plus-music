@@ -272,7 +272,6 @@ extern int
 pod_open_psvolume(void); /* patch/m1plus.c: open_page(POD_PSVOLUME_PAGE), Volume & Sound; 0 once its window is up */
 extern int
 pod_open_plcover(void); /* patch/m1plus.c: open_page(POD_PLCOVER_PAGE) (patch/plcpage.c); 0 once its window is up */
-extern int pod_open_nequal(void); /* patch/m1plus.c: open_page(POD_NEQUAL_PAGE), the NetEase Audio Quality picker */
 extern int pod_open_neset(void); /* patch/m1plus.c: open_page(POD_NESET_PAGE), the NetEase Settings cards page */
 extern int pod_open_nemusic(void); /* patch/m1plus.c: nemusic_open, the NetEase Cloud Music page */
 extern int pod_open_volume(void); /* patch/m1plus.c: open_page(POD_VOLUME_PAGE); 0 once its window is up */

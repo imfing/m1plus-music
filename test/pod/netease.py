@@ -3681,7 +3681,9 @@ def _cache_play_route(state):
             return {'rc': 0, 'code': 200, 'body': state.get('audio', b'fLaC' + b'z' * 48), 'ctype': 'audio/flac'}
         form = form_dict(req)
         if url.endswith('/api/song/enhance/player/url/v1'):
-            return _url_answer(json.loads(form.get('ids', '[]')))
+            ids = json.loads(form.get('ids', '[]'))
+            extra = {str(x): {'url': f'http://m7.music.126.net/{x}.flac'} for x in ids} if state.get('http_urls') else None
+            return _url_answer(ids, extra=extra)
         return _body({'code': 200})
     return ans
 
@@ -3882,6 +3884,18 @@ def cache_tests(ctx):
     expect(n == 1 and rows[0]['title'] == 'Tëst 歌' and rows[0]['sub'] == 'Artist', 'cache list has the decoded title')
     m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
 
+    # plain-HTTP NetEase CDN URL (the real player/url/v1 answer) upgraded to HTTPS for the worker
+    body = b'fLaC' + bytes(range(64))
+    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': body, 'ctype': 'audio/flac'}])
+    meta = _cache_ent(m, '3500', 'HTTP CDN', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', len(body), 1000)
+    expect(_cache_request(m, meta, 'http://m10.music.126.net/3500.flac', 'flac', len(body), 1) == 1 and m.thread is not None,
+           'a plain-HTTP NetEase CDN URL starts the cache worker')
+    _run_worker(m)
+    expect(m.site.reqs and m.site.reqs[0]['url'] == 'https://m10.music.126.net/3500.flac',
+           f"the cache worker upgrades the CDN URL to HTTPS before fetching ({m.site.reqs[0]['url'] if m.site.reqs else None})")
+    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/3500.flac') == body, 'the HTTPS-upgraded download is cached')
+
     # worker failure: HTML type / HTTP 500 / wrong announced length leaves no file or entry
     for label, ans in (('html', {'rc': 0, 'code': 200, 'body': b'<html>no</html>', 'ctype': 'text/html'}),
                        ('500', {'rc': 0, 'code': 500, 'body': b'err'}),
@@ -3931,11 +3945,11 @@ def cache_tests(ctx):
                f'{label}: the cache request is refused without a worker')
     mm = _ne_cache_m(); mm.thread = None
     meta = _cache_ent(mm, '5200', 'Guard', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 10, 1000)
-    expect(_cache_request(mm, meta, 'http://cdn.test/5200.flac', 'flac', 10, 1) == 0
+    expect(_cache_request(mm, meta, 'ftp://cdn.test/5200.flac', 'flac', 10, 1) == 0
            and _cache_request(mm, meta, 'https://' + 'x' * 600, 'flac', 10, 1) == 0
            and _cache_request(mm, meta, 'https://cdn.test/5200.flac', 'flac', (512 << 20) + 1, 1) == 0
            and _cache_request(mm, _cache_ent(mm, '../bad'), 'https://cdn.test/5200.flac', 'flac', 10, 1) == 0 and mm.thread is None,
-           'non-HTTPS/over-long URLs, oversized files and bad song ids are refused')
+           'non-HTTP/over-long URLs, oversized files and bad song ids are refused')
     _cache_file(mm, '5200', 'flac', b'x' * 10); _cache_index(mm, [{'id': '5200', 'size': 10, 'last': 1, 'saved': 1}])
     expect(_cache_request(mm, meta, 'https://cdn.test/5200.flac', 'flac', 10, 1) == 0 and mm.thread is None,
            'an already cached song is not downloaded again')
@@ -4055,6 +4069,23 @@ def cache_tests(ctx):
     expect(_s32(m.call(PSYMS['ne_start_playqueue'], a0=0, count=5_000_000)) == 1 and ('start_playqueue', 0) in m.calls
            and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac',
            'Background queue: jumping back to an earlier cached row uses its local path')
+
+    # Before Play with the real plain-HTTP CDN URL: the download upgrades to HTTPS before playback starts
+    state = {'http_urls': True}
+    m = play_m([_cache_play_route(state)])
+    m.fs[NE_CACHE_SET] = b'2\n'
+    rows = _rows_buf(m, _specs([1128]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Before Play: preparation queues a plain-HTTP CDN URL')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(m.played is None and m.thread is not None and any('Downloading' in x for x in toasts(m)),
+           f'Before Play: a plain-HTTP CDN URL starts the cache download ({toasts(m)})')
+    _run_worker(m)
+    expect(state.get('cdn') == 1, 'Before Play: the worker downloads the upgraded HTTPS URL')
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(m.played is not None and len(m.played[0]) == 1
+           and m.read_cstr(m.word(m.played[0][0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1128.flac',
+           'Before Play: playback starts from the local file after the plain-HTTP CDN URL downloads')
 
     # Before Play: the target must finish downloading before the player starts; queue jump waits for its cache file
     state = {}

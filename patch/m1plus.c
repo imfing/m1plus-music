@@ -1352,8 +1352,7 @@ int pod_open_volume(void) { return open_page(POD_VOLUME_PAGE, 0); }
 /* The Cover page, for the Songs page's Edit mode (patch/plcpage.c plcpage_open): the normal instance, with Back. */
 int pod_open_plcover(void) { return open_page(POD_PLCOVER_PAGE, 0); }
 
-/* The NetEase audio quality picker (patch/nepage.c's root row): the normal instance, with Back. */
-int pod_open_nequal(void) { return open_page(POD_NEQUAL_PAGE, 0); }
+/* The NetEase Settings page, for the root "..." popup (patch/nepage.c): the normal instance, with Back. */
 int pod_open_neset(void) { return open_page(POD_NESET_PAGE, 0); }
 int pod_open_nemusic(void) { return nemusic_open(); }
 

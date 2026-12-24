@@ -103,7 +103,7 @@ their own.
 | `radio.c` directory | 5 hops, 10 s connect, 30 s total; an HTTP error's status is the answer | mirrors, retries, the JSON |
 | `radio.c` logo | HTTP error fails, 3 hops, 5 s connect, 10 s total | the picture file |
 | `sbnet.c` `sbn_http` | HTTP error fails, 5 hops, 12 s connect, stall under 512 B/s for 45 s, `NET_NODOWNGRADE`, `NET_NOENCODING` | ETag, If-Range, Content-Range and identity checks of a resumed file, the JSON walker |
-| `neaudio.c` audio cache worker | HTTP error fails, `NET_HTTPS \| NET_NODOWNGRADE`, 3 hops, 10 s connect, no total limit, stall under 1 B/s for 60 s, CA bundle, no Cookie/Referer | the `.part` cap/reserve, body/type checks, queue/priority and index/eviction on the UI thread |
+| `neaudio.c` audio cache worker | HTTP error fails, plain-HTTP URLs upgraded to HTTPS, `NET_HTTPS \| NET_NODOWNGRADE`, 3 hops, 10 s connect, no total limit, stall under 1 B/s for 60 s, CA bundle, no Cookie/Referer | the `.part` cap/reserve, body/type checks, queue/priority and index/eviction on the UI thread |
 
 The threads, the job slot, the download queues and each page's Cancel are the callers' too
 ([podcasts](podcasts.md) "Network and feeds", [subsonic](subsonic.md), [radio](radio.md)).

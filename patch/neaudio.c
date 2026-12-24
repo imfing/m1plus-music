@@ -81,10 +81,24 @@ static int c_has_prefix(const char *s, const char *p) {
     return p[i] == 0;
 }
 
-static int c_https_url(const char *u) {
-    if (!u) return 0;
-    for (unsigned i = 0; i < 8; ++i)
-        if ((unsigned char)u[i] != (unsigned char)"https://"[i]) return 0;
+/* The cache worker fetches only https: plain-HTTP NetEase CDN URLs (the endpoint's real answers) are upgraded to https. */
+static int c_cache_url(const char *u, char *out, unsigned cap) {
+    if (!u || !out || !cap) return 0;
+    unsigned n = 0;
+    while (u[n]) ++n;
+    unsigned skip;
+    if (n >= 8 && (u[4] | 32) == 's' && u[5] == ':' && u[6] == '/' && u[7] == '/')
+        skip = 8;
+    else if (n >= 7 && u[4] == ':' && u[5] == '/' && u[6] == '/')
+        skip = 7;
+    else
+        return 0;
+    if ((u[0] | 32) != 'h' || (u[1] | 32) != 't' || (u[2] | 32) != 't' || (u[3] | 32) != 'p') return 0;
+    unsigned rest = n - skip;
+    if (!rest || rest >= NE_URL_MAX - 8 || rest + 9 > cap) return 0;
+    memcpy(out, "https://", 8);
+    memcpy(out + 8, u + skip, rest);
+    out[8 + rest] = 0;
     return 1;
 }
 
@@ -690,14 +704,17 @@ static int work_spawn(void) {
 
 int ne_cache_request(const ne_cache_ent_t *meta, const char *url, const char *type, unsigned url_size,
                      unsigned priority) {
-    if (!meta || !c_id_ok(meta->song_id) || !url || !c_https_url(url) || c_len(url) >= NE_URL_MAX) return 0;
+    char secure_url[NE_URL_MAX];
+    if (!meta || !c_id_ok(meta->song_id) || !url || c_len(url) >= NE_URL_MAX ||
+        !c_cache_url(url, secure_url, sizeof secure_url))
+        return 0;
     if (ne_cache_mode() == NE_CACHE_OFF || home_off() || !m1_card_mounted() || get_wifisignal() <= 0 ||
         ne_api_guard() != NE_OK)
         return 0;
     if (url_size > NE_AUDIO_FILE_MAX) return 0;
     if (ne_cache_lookup(meta->song_id, (ne_cache_ent_t *)0)) return 0;
     cache_job_t j;
-    cache_job_from(&j, meta, url, type, url_size, priority);
+    cache_job_from(&j, meta, secure_url, type, url_size, priority);
     if (!j.path[0]) return 0;
     unsigned long long cap = 0;
     if (!cache_make_room(url_size, 1, &cap)) return 0;
