@@ -3872,7 +3872,8 @@ def artist_ui_tests(ctx):
     def chip(m, label, row, off=0):
         texts, _, _, _ = page_paint(m, off)
         for t, (x, y, w, h) in texts:
-            if t == label and ((row == 0 and y + off < 81) or (row == 1 and y + off >= 81)):
+            ay = y + off
+            if t == label and ((row == 0 and ay < 81) or (row == 1 and 81 <= ay < 110) or (row == 2 and ay >= 110)):
                 return x, y, w, h
         raise AssertionError(f'no {label!r} filter chip in row {row}: {[t for t, _ in texts]}')
 
@@ -3907,7 +3908,7 @@ def artist_ui_tests(ctx):
     expect('Cached Songs' in tu and 'Artists' not in tu and 'Charts' not in tu and not mu.site.reqs,
            f'the logged-out root still offers only Cached Songs with no artists row ({tu})')
 
-    # filter bars paint at the top of the artist page, selected All pills highlighted
+    # filter bars paint at the top of the artist page, selected All/Popular pills highlighted
     state = {}
     m = open_artists(state)
     expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
@@ -3915,19 +3916,34 @@ def artist_ui_tests(ctx):
     texts = paint_text(m)
     area = ('All', 'Chinese', 'Western', 'Japanese', 'Korean', 'Other')
     types = ('All', 'Male', 'Female', 'Group')
-    expect(all(k in texts for k in area + ('Male', 'Female', 'Group')) and texts.count('All') == 2,
-           f'the artist page paints both filter rows ({texts})')
+    init_labels = ('Popular',) + tuple(chr(c) for c in range(65, 91)) + ('#',)
+    expect(all(k in texts for k in area + types + init_labels) and texts.count('All') == 2,
+           f'the artist page paints the area, type and all 28 initial filter chips ({texts})')
     expect(chip(m, 'All', 0)[1] < chip(m, 'All', 1)[1]
-           and max(chip(m, k, 0)[1] for k in area) < min(chip(m, k, 1)[1] for k in types),
-           'the area filter row sits above the type filter row')
-    expect(selected_pill(m, 'All', 0) and selected_pill(m, 'All', 1)
-           and not selected_pill(m, 'Chinese', 0) and not selected_pill(m, 'Male', 1),
-           'the selected All area and type chips paint their highlight pills')
+           and max(chip(m, k, 0)[1] for k in area) < min(chip(m, k, 1)[1] for k in types)
+           and max(chip(m, k, 1)[1] for k in types) < min(chip(m, k, 2)[1] for k in init_labels),
+           'the area and type filter rows sit above the wrapped initial filter rows')
+    expect(selected_pill(m, 'All', 0) and selected_pill(m, 'All', 1) and selected_pill(m, 'Popular', 2)
+           and not selected_pill(m, 'Chinese', 0) and not selected_pill(m, 'Male', 1) and not selected_pill(m, 'A', 2),
+           'the selected All area/type and Popular initial chips paint their highlight pills')
+    ptexts, _, _, _ = page_paint(m)
+    rects = {t: r for t, r in ptexts if t in init_labels and r[1] >= 110}
+    expect(set(rects) == set(init_labels), f'all 28 initial filter labels paint in row 2 ({sorted(rects)})')
+    expect(all(x >= 5 and x + w <= 315 and w <= 310 and h == 26 and y >= 110 for x, y, w, h in rects.values()),
+           f'all 28 initial chips paint inside x 5..315 at the 310 px cap with 26 px height ({rects})')
+    overlaps = [(a, b) for a in init_labels for b in init_labels if a < b
+                and rects[a][0] < rects[b][0] + rects[b][2] and rects[b][0] < rects[a][0] + rects[a][2]
+                and rects[a][1] < rects[b][1] + rects[b][3] and rects[b][1] < rects[a][1] + rects[a][3]]
+    expect(not overlaps, f'wrapped initial chips never overlap ({overlaps[:4]})')
+    expect(len({rects[k][1] for k in init_labels[1:-1]}) >= 2,
+           f'the 28 initial chips wrap onto multiple y lines ({sorted({rects[k][1] for k in init_labels})})')
     m.styled = []
     ptexts, pstyles, _, _ = page_paint(m)
-    chip_styles = [(t, s) for (t, _), s in zip(ptexts, pstyles) if t in area + types]
-    expect([t for t, s in chip_styles if s == 'label_chip_on'] == ['All', 'All']
+    filter_labels = set(area + types + init_labels)
+    chip_styles = [(t, s) for (t, _), s in zip(ptexts, pstyles) if t in filter_labels]
+    expect([t for t, s in chip_styles if s == 'label_chip_on'] == ['All', 'All', 'Popular']
            and all(s == 'label_badge' for t, s in chip_styles if s != 'label_chip_on')
+           and len(chip_styles) == len(area) + len(types) + len(init_labels)
            and not m.styled and not any(c[0] in ('widget_set_style', 'value_set_uint32') for c in m.calls),
            f'selected filter chips paint the hidden white label_chip_on style, unselected chips label_badge, with no style mutation or invalidation during paint ({chip_styles}, {m.calls})')
     step_ok = m.call(PSYMS['ne_api_step'], count=200_000_000)
@@ -3936,7 +3952,7 @@ def artist_ui_tests(ctx):
     req = m.site.reqs[-1]
     expect(req['url'] == 'https://interface.music.163.com/api/artist/list'
            and form_dict(req) == {'type': '-1', 'area': '-1', 'initial': '-1', 'limit': '30', 'offset': '0'},
-           f'the first artist list request uses All / All and offset 0 ({req["form"]})')
+           f'the first artist list request uses All / All / Popular and offset 0 ({req["form"]})')
     page_tick(m)
 
     # empty artist list: No Results, unlogged-like status, filters still paint
@@ -4002,6 +4018,16 @@ def artist_ui_tests(ctx):
     m = open_artists(state)
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     expect('All Artist 1' in paint_text(m) and calls == [('-1', '-1', '0')], 'the unfiltered artist list paints rows')
+    ptexts, _, _, _ = page_paint(m)
+    init_rects = [r for t, r in ptexts if t in init_labels and r[1] >= 110]
+    init_lines = len({r[1] for r in init_rects})
+    filter_bottom = max(r[1] + r[3] for r in init_rects)
+    artist_top = 54 + (2 + init_lines) * 28 + 2
+    title1 = next(r for t, r in m.texts if t == 'All Artist 1')
+    content_h = m.props.get((m.sv, 'virtual_h'), 0)
+    expect(init_lines >= 2 and artist_top > filter_bottom and title1[1] == artist_top + 14
+           and content_h == artist_top + 30 * 52 + 24,
+           f'the first artist row and content height follow the wrapped filter ({init_lines}, {filter_bottom}, {artist_top}, {title1}, {content_h})')
     page_tick(m)
     expect(calls == [('-1', '-1', '0')], 'no second page at the top')
     scroll_bottom(m); page_tick(m)
@@ -4031,6 +4057,85 @@ def artist_ui_tests(ctx):
     tap_chip(m, 'Male', 1)
     expect(len(calls) == n_before and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
            'tapping the already selected filter does not reload')
+
+    # initial filter row: C/A/#/Popular send initial while keeping area/type, clear the list and discard stale pages
+    init_calls = []
+
+    def list_by_initial(req, form):
+        key = (form.get('area'), form.get('type'), form.get('initial'), form.get('offset'))
+        init_calls.append(key)
+        tag = f'{key[0]}/{key[1]}/{key[2]}/{key[3]}'
+        base = 1000 + int(key[3])
+        return _artist_list_body([_artist_row(base + i, f'Init {tag} {i}') for i in range(30)], True)
+
+    m = open_artists({'artist_list': list_by_initial})
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(init_calls == [('-1', '-1', '-1', '0')] and 'Init -1/-1/-1/0 0' in paint_text(m)
+           and selected_pill(m, 'Popular', 2),
+           f'the default Popular artist list requests initial -1 ({init_calls})')
+    tap_chip(m, 'Chinese', 0)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    tap_chip(m, 'Male', 1)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(init_calls[-1] == ('7', '1', '-1', '0') and selected_pill(m, 'Popular', 2),
+           f'area/type filters keep initial -1 before a letter is chosen ({init_calls})')
+    scroll_bottom(m); page_tick(m)
+    expect(init_calls[-1] == ('7', '1', '-1', '0'),
+           'scrolling near the bottom queues the next initial page without sending it')
+    tap_chip(m, 'C', 2)
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and not selected_pill(m, 'Popular', 2)
+           and selected_pill(m, 'C', 2) and selected_pill(m, 'Chinese', 0) and selected_pill(m, 'Male', 1)
+           and 'Init 7/1/-1/0 0' not in paint_text(m),
+           'tapping C selects the letter, keeps area/type and clears the old artist list at once')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)   # the stale offset 30 page for Popular runs first
+    page_tick(m)
+    expect(init_calls[-1] == ('7', '1', '-1', '30') and 'Init 7/1/-1/30 0' not in paint_text(m)
+           and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           f'a stale queued page for the previous initial is discarded ({init_calls})')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    page_tick(m)
+    req = m.site.reqs[-1]
+    expect(init_calls[-1] == ('7', '1', '67', '0') and 'Init 7/1/67/0 0' in paint_text(m)
+           and form_dict(req) == {'type': '1', 'area': '7', 'initial': '67', 'limit': '30', 'offset': '0'},
+           f'tapping C requests initial 67 offset 0 keeping area/type ({init_calls[-1]}, {req["form"]})')
+    tap_chip(m, 'A', 2)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(init_calls[-1] == ('7', '1', '65', '0') and selected_pill(m, 'A', 2)
+           and 'Init 7/1/65/0 0' in paint_text(m),
+           f'tapping A requests initial 65 offset 0 ({init_calls[-1]})')
+    tap_chip(m, '#', 2)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(init_calls[-1] == ('7', '1', '0', '0') and selected_pill(m, '#', 2)
+           and 'Init 7/1/0/0 0' in paint_text(m),
+           f'tapping # requests initial 0 ({init_calls[-1]})')
+    tap_chip(m, 'Popular', 2)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(init_calls[-1] == ('7', '1', '-1', '0') and selected_pill(m, 'Popular', 2),
+           f'tapping Popular requests initial -1 ({init_calls[-1]})')
+    n_before = len(init_calls)
+    tap_chip(m, 'Popular', 2)
+    expect(len(init_calls) == n_before and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
+           'tapping the already selected initial chip does not reload')
+
+    # a selected letter carries through paging and area/type changes
+    tap_chip(m, 'C', 2)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    scroll_bottom(m); page_tick(m)
+    expect(init_calls[-1] == ('7', '1', '67', '0'),
+           'a selected letter keeps the next page request unsent until the worker runs')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(init_calls[-1] == ('7', '1', '67', '30') and m.site.reqs[-1]['form'] == [
+               ('type', '1'), ('area', '7'), ('initial', '67'), ('limit', '30'), ('offset', '30')],
+           f'the next page carries the selected initial ({init_calls[-1]}, {m.site.reqs[-1]["form"]})')
+    page_tick(m)
+    tap_chip(m, 'Western', 0)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(init_calls[-1] == ('96', '1', '67', '0') and selected_pill(m, 'C', 2) and selected_pill(m, 'Western', 0),
+           f'changing area keeps the selected initial ({init_calls[-1]})')
+    tap_chip(m, 'Female', 1)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(init_calls[-1] == ('96', '2', '67', '0') and selected_pill(m, 'C', 2) and selected_pill(m, 'Female', 1),
+           f'changing type keeps the selected initial ({init_calls[-1]})')
 
     # paging near bottom appends a page without duplicating ids or leaving a stale row
     reqs = []
@@ -4189,8 +4294,8 @@ def artist_ui_tests(ctx):
 
     # Back restores the filter selection and scroll offset of the artist list
     def back_list(req, form):
-        area, typ = form.get('area'), form.get('type')
-        if area == '7' and typ == '1':
+        area, typ, initial = form.get('area'), form.get('type'), form.get('initial')
+        if area == '7' and typ == '1' and initial == '67':
             return _artist_list_body([_artist_row(40 + i, f'CN Male {i}') for i in range(30)], False)
         return _artist_list_body([_artist_row(1), _artist_row(2)], False)
 
@@ -4200,6 +4305,8 @@ def artist_ui_tests(ctx):
     tap_chip(m, 'Chinese', 0)
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     tap_chip(m, 'Male', 1)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    tap_chip(m, 'C', 2)
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     off = 300
     m.props[(m.sv, 'yoffset')] = off; scroll_to(m, off)
@@ -4214,17 +4321,20 @@ def artist_ui_tests(ctx):
     page_click(m, 'btn_return')
     expect(m.wtext.get(m.widgets['label_status']) == 'Loading…', 'Back to the artist list starts a filtered reload')
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
-    expect(form_dict(m.site.reqs[-1]) == {'type': '1', 'area': '7', 'initial': '-1', 'limit': '30', 'offset': '0'},
-           'Back requests the artist list with the selected area and type')
+    expect(form_dict(m.site.reqs[-1]) == {'type': '1', 'area': '7', 'initial': '67', 'limit': '30', 'offset': '0'},
+           'Back requests the artist list with the selected area, type and initial')
     expect(m.props.get((m.sv, 'yoffset')) == off and m.word(m.sv + O['SC_YOFF']) == off,
            f'Back restores the artist list scroll offset ({m.props.get((m.sv, "yoffset"))})')
     expect(selected_pill(m, 'Chinese', 0, off=off) and selected_pill(m, 'Male', 1, off=off)
-           and not selected_pill(m, 'All', 0, off=off) and 'CN Male 7' in paint_text(m, off),
-           'Back restores the selected filter pills and scrolled rows')
+           and selected_pill(m, 'C', 2, off=off) and not selected_pill(m, 'All', 0, off=off)
+           and not selected_pill(m, 'Popular', 2, off=off) and 'CN Male 7' in paint_text(m, off),
+           'Back restores the selected area/type/initial pills and scrolled rows')
 
     # logout from an artist page resets to the unlogged root with no Artists row
     state = {'artist_list': _artist_list_body([_artist_row(1)], False)}
     m = open_artists(state)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    tap_chip(m, 'C', 2)
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_tap(m, text_y(m, 'Artist 1'))
     rr = _s32(m.call(PSYMS['ne_api_logout'], a0=77, count=2_000_000))

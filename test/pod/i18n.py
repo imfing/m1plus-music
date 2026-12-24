@@ -474,6 +474,26 @@ def run(ctx):
     row_over = [(loc, k, width(tr_text(loc, k), 20)) for k in ('Artists', 'Hot Songs', 'Albums') for loc in LOC
                 if width(tr_text(loc, k), 20) > 222]
     expect(not row_over, f'the Artists root row and artist menu/labels fit 222 px at 20 px in all 13 languages ({row_over[:6]})')
+    expect('Popular' in pod_i18n.TEXT and set(pod_i18n.TEXT['Popular']) == set(LOC),
+           'the Popular NetEase artist filter key has all 13 languages')
+    pop_over = [(loc, width(tr_text(loc, 'Popular'), 12) + 12) for loc in LOC
+                if width(tr_text(loc, 'Popular'), 12) + 12 > 310]
+    expect(not pop_over, f'Popular fits the 310 px artist filter chip cap in all 13 languages ({pop_over})')
+    pack_over = []
+    for loc in LOC:
+        labels = [tr_text(loc, 'Popular')] + [chr(c) for c in range(65, 91)] + ['#']
+        widths = [width(label, 12) + 12 for label in labels]
+        if any(w > 310 for w in widths):
+            pack_over.append((loc, 'cap', [(label, w) for label, w in zip(labels, widths) if w > 310]))
+        x = 5
+        for label, raw_w in zip(labels, widths):
+            w = min(raw_w, 310)
+            if x > 5 and x + w > 315:
+                x = 5
+            if x < 5 or x + w > 315:
+                pack_over.append((loc, label, x, w))
+            x += w + 2
+    expect(not pack_over, f'wrapped artist initial chips stay within 5..315 in all 13 languages ({pack_over[:4]})')
 
     # 8. Glyphs: every character of every text we add, and of the stock texts we reuse, has ink in the shipped font.
     probe = StbText(font, 20)

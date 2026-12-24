@@ -40,9 +40,15 @@
 #define NP_ART_BAR_Y 54
 #define NP_ART_CHIP_H 26
 #define NP_ART_BAR_PITCH 28
-#define NP_ART_TOP (NP_ART_BAR_Y + 2 * NP_ART_BAR_PITCH + 2)
+#define NP_ART_BAR_N 2
 #define NP_ART_AREA_N 6
 #define NP_ART_TYPE_N 4
+#define NP_ART_INIT_N 28
+#define NP_ART_FILTER_STRIDE 32
+#define NP_ART_LEFT 5
+#define NP_ART_RIGHT 315
+#define NP_ART_CHIP_PAD 12
+#define NP_ART_CHIP_GAP 2
 #define NP_CHIP_ON 0xff2e2c2cu /* #2C2C2E: the raised pill behind a selected artist filter chip */
 
 enum {
@@ -75,7 +81,7 @@ typedef struct {
     int kind, title_key;
     char id[NE_ID], title[NE_TITLE];
     int scroll;
-    int area, type;
+    int area, type, initial;
 } np_frame_t;
 
 /* NetEase artist filter rows (patch/nepage.c): value, x, width for each chip; the paint and hit tests share these bounds. */
@@ -87,6 +93,13 @@ static const int np_art_types[NP_ART_TYPE_N] = {-1, 1, 2, 3};
 static const char *const np_art_type_keys[NP_ART_TYPE_N] = {"All", "Male", "Female", "Group"};
 static const int np_art_type_x[NP_ART_TYPE_N] = {7, 84, 161, 238};
 static const int np_art_type_w[NP_ART_TYPE_N] = {75, 75, 75, 75};
+static const int np_art_initials[NP_ART_INIT_N] = {
+    -1, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 0,
+};
+static const char *const np_art_init_keys[NP_ART_INIT_N] = {
+    "Popular", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+    "N",       "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#",
+};
 
 static unsigned np_seq __attribute__((section(".scratch")));
 
@@ -111,11 +124,43 @@ static struct {
     int cover_wait;
     int page_offset, page_more, page_loading_more, page_error;
     int filter_down;
+    int art_init_x[NP_ART_INIT_N], art_init_w[NP_ART_INIT_N];
+    unsigned char art_init_row[NP_ART_INIT_N];
+    int art_init_rows, art_init_ready;
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
 static void np_redraw(void);
 static void np_retry_more(void);
+
+static const char *np_art_init_label(int i) { return i == 0 ? TR(np_art_init_keys[i]) : np_art_init_keys[i]; }
+
+/* Measure the localized initial chips with the hidden 12 px filter style and wrap them into the 5..315 column. */
+static void np_art_layout_chips(void) {
+    void *style = np.st_chip_on ? np.st_chip_on : np.st_badge;
+    int row = 0, x = NP_ART_LEFT;
+    for (int i = 0; i < NP_ART_INIT_N; ++i) {
+        const char *label = np_art_init_label(i);
+        int tw = style ? m1_text_wn(style, 0, label, (unsigned)strlen(label)) : (int)strlen(label) * 8;
+        int w = tw + NP_ART_CHIP_PAD;
+        if (w > NP_ART_RIGHT - NP_ART_LEFT) w = NP_ART_RIGHT - NP_ART_LEFT;
+        if (w < 0) w = 0;
+        if (x > NP_ART_LEFT && x + w > NP_ART_RIGHT) {
+            ++row;
+            x = NP_ART_LEFT;
+        }
+        np.art_init_x[i] = x;
+        np.art_init_w[i] = w;
+        np.art_init_row[i] = (unsigned char)row;
+        x += w + NP_ART_CHIP_GAP;
+    }
+    np.art_init_rows = row + 1;
+    np.art_init_ready = 1;
+}
+
+static void np_art_layout_ensure(void) {
+    if (!np.art_init_ready) np_art_layout_chips();
+}
 
 static void np_copy(char *d, unsigned cap, const char *s) {
     unsigned n = 0;
@@ -152,7 +197,10 @@ static int np_row_h(int kind) {
 
 static int np_rows_top(int kind) {
     if (kind == NP_ROOT) return np.logged ? NP_TOP_ROOT : NP_TOP_UNLOGGED;
-    if (kind == NP_ARTISTS) return NP_ART_TOP;
+    if (kind == NP_ARTISTS) {
+        np_art_layout_ensure();
+        return NP_ART_BAR_Y + (NP_ART_BAR_N + np.art_init_rows) * NP_ART_BAR_PITCH + 2;
+    }
     if (np_is_track_kind(kind)) return NP_TOP_TRACKS;
     return NP_TOP_MENU;
 }
@@ -457,6 +505,7 @@ static void np_load(int keep) {
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     np_clear_rows();
     np_frame_t *f = &np.stack[np.depth];
+    if (f->kind == NP_ARTISTS) np_art_layout_chips();
     grid_shape(&np.g, np_art_side(f->kind), np_menu_kind(f->kind) ? 0 : LIST_R, 1);
     np_set_title();
     if (f->kind == NP_ROOT) {
@@ -476,7 +525,7 @@ static void np_load(int keep) {
         np.req_gen = np.gen;
         int r;
         if (f->kind == NP_ARTISTS)
-            r = ne_api_artists(f->area, f->type, -1, 0, np.gen);
+            r = ne_api_artists(f->area, f->type, f->initial, 0, np.gen);
         else {
             int scope = np_scope_for(f->kind);
             r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
@@ -504,6 +553,7 @@ static void np_push(int kind, int title_key, const char *title, const char *id) 
     f->title_key = title_key;
     f->area = -1;
     f->type = -1;
+    f->initial = -1;
     np_copy(f->title, sizeof f->title, title);
     np_copy(f->id, sizeof f->id, id ? id : "");
     np_load(0);
@@ -797,21 +847,41 @@ static void np_wide_text(void *canvas, void *style, const char *s, int x, int y,
     canvas_draw_text_in_rect(canvas, wide, n, rect);
 }
 
+static int np_filter_count(int row) { return row == 0 ? NP_ART_AREA_N : row == 1 ? NP_ART_TYPE_N : NP_ART_INIT_N; }
+
+static const char *np_filter_label(int row, int i) {
+    if (row == 0) return TR(np_art_area_keys[i]);
+    if (row == 1) return TR(np_art_type_keys[i]);
+    return np_art_init_label(i);
+}
+
+static int np_filter_value_at(int row, int i) {
+    return row == 0 ? np_art_areas[i] : row == 1 ? np_art_types[i] : np_art_initials[i];
+}
+
 static void np_filter_rect(int row, int i, int *x, int *y, int *w, int *h) {
+    if (row == 2) {
+        np_art_layout_ensure();
+        *x = np.art_init_x[i];
+        *w = np.art_init_w[i];
+        *y = NP_ART_BAR_Y + (NP_ART_BAR_N + np.art_init_row[i]) * NP_ART_BAR_PITCH;
+        *h = NP_ART_CHIP_H;
+        return;
+    }
     *x = row ? np_art_type_x[i] : np_art_area_x[i];
     *w = row ? np_art_type_w[i] : np_art_area_w[i];
     *y = NP_ART_BAR_Y + row * NP_ART_BAR_PITCH;
     *h = NP_ART_CHIP_H;
 }
 
-/* 1 + row * 8 + i when (x, y) is within one of the artist filter chips (coordinates of the content view), else 0. */
+/* 1 + row * 32 + i when (x, y) is within one of the artist filter chips (coordinates of the content view), else 0. */
 static int np_filter_at(int x, int y) {
-    for (int row = 0; row < 2; ++row) {
-        int n = row ? NP_ART_TYPE_N : NP_ART_AREA_N;
+    for (int row = 0; row < 3; ++row) {
+        int n = np_filter_count(row);
         for (int i = 0; i < n; ++i) {
             int cx, cy, cw, ch;
             np_filter_rect(row, i, &cx, &cy, &cw, &ch);
-            if (x >= cx && x < cx + cw && y >= cy && y < cy + ch) return 1 + row * 8 + i;
+            if (x >= cx && x < cx + cw && y >= cy && y < cy + ch) return 1 + row * NP_ART_FILTER_STRIDE + i;
         }
     }
     return 0;
@@ -819,36 +889,34 @@ static int np_filter_at(int x, int y) {
 
 static int np_filter_value(int code, int *field, int *value) {
     if (code <= 0) return 0;
-    int z = code - 1, row = z / 8, i = z % 8;
-    if (row < 0 || row > 1) return 0;
-    int n = row ? NP_ART_TYPE_N : NP_ART_AREA_N;
-    if (i >= n) return 0;
+    int z = code - 1, row = z / NP_ART_FILTER_STRIDE, i = z % NP_ART_FILTER_STRIDE;
+    if (row < 0 || row > 2 || i >= np_filter_count(row)) return 0;
     *field = row;
-    *value = row ? np_art_types[i] : np_art_areas[i];
+    *value = np_filter_value_at(row, i);
     return 1;
 }
 
 static void np_paint_filter_row(void *canvas, int row, int selected, int off) {
-    int n = row ? NP_ART_TYPE_N : NP_ART_AREA_N;
-    const char *const *keys = row ? np_art_type_keys : np_art_area_keys;
-    const int *vals = row ? np_art_types : np_art_areas;
+    int n = np_filter_count(row);
     void *on_style = np.st_chip_on ? np.st_chip_on : np.st_badge;
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
-        if (vals[i] == selected) np_fill(canvas, x + 1, y - off + 1, w - 2, h - 2, NP_CHIP_ON);
+        if (np_filter_value_at(row, i) == selected) np_fill(canvas, x + 1, y - off + 1, w - 2, h - 2, NP_CHIP_ON);
     }
     if (on_style) widget_prepare_text_style(on_style, canvas);
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
-        if (vals[i] == selected) np_wide_text(canvas, on_style, TR(keys[i]), x, y - off, w, h);
+        if (np_filter_value_at(row, i) == selected)
+            np_wide_text(canvas, on_style, np_filter_label(row, i), x, y - off, w, h);
     }
     if (np.st_badge) widget_prepare_text_style(np.st_badge, canvas);
     for (int i = 0; i < n; ++i) {
         int x, y, w, h;
         np_filter_rect(row, i, &x, &y, &w, &h);
-        if (vals[i] != selected) np_wide_text(canvas, np.st_badge, TR(keys[i]), x, y - off, w, h);
+        if (np_filter_value_at(row, i) != selected)
+            np_wide_text(canvas, np.st_badge, np_filter_label(row, i), x, y - off, w, h);
     }
 }
 
@@ -859,6 +927,7 @@ static void np_paint(void *canvas, int off) {
     if (kind == NP_ARTISTS) {
         np_paint_filter_row(canvas, 0, np.stack[np.depth].area, off);
         np_paint_filter_row(canvas, 1, np.stack[np.depth].type, off);
+        np_paint_filter_row(canvas, 2, np.stack[np.depth].initial, off);
     }
     if (kind == NP_ROOT) {
         widget_prepare_text_style(np.st_sub, canvas);
@@ -1004,10 +1073,14 @@ static void np_filter_pick(int field, int value) {
     if (field == 0) {
         if (f->area == value) return;
         f->area = value;
-    } else {
+    } else if (field == 1) {
         if (f->type == value) return;
         f->type = value;
-    }
+    } else if (field == 2) {
+        if (f->initial == value) return;
+        f->initial = value;
+    } else
+        return;
     np_load(1);
 }
 
@@ -1176,6 +1249,7 @@ static int np_on_fg(void *ctx, void *e) {
         memset(&np.stack[0], 0, sizeof np.stack[0]);
         np.stack[0].kind = NP_ROOT;
         np.stack[0].title_key = 1;
+        np.stack[0].area = np.stack[0].type = np.stack[0].initial = -1;
         np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
         np_load(0);
     } else if (np.depth == 0) {
@@ -1184,6 +1258,7 @@ static int np_on_fg(void *ctx, void *e) {
         else
             np_load(0);
     } else {
+        if (np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_ARTISTS) np_art_layout_chips();
         np.dirty = 1;
         np_update_layout();
         np_update_status();
@@ -1335,7 +1410,7 @@ static int np_request_more(void) {
     int r;
     if (kind == NP_ARTISTS) {
         np_frame_t *f = &np.stack[np.depth];
-        r = ne_api_artists(f->area, f->type, -1, np.page_offset, np.gen);
+        r = ne_api_artists(f->area, f->type, f->initial, np.page_offset, np.gen);
     } else
         r = ne_api_rows(scope, np_frame_id(kind), np.page_offset, np.gen);
     if (r != NE_OK) {
@@ -1440,6 +1515,7 @@ static int neg_tick(const void *timer) {
         memset(&np.stack[0], 0, sizeof np.stack[0]);
         np.stack[0].kind = NP_ROOT;
         np.stack[0].title_key = 1;
+        np.stack[0].area = np.stack[0].type = np.stack[0].initial = -1;
         np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
         np_load(0);
     }
@@ -1496,6 +1572,7 @@ int nemusic_open(void) {
     np.st_badge = widget_lookup(np.win, "label_badge", 1);
     np.st_chip_on = widget_lookup(np.win, "label_chip_on", 1);
     np.st_value = widget_lookup(np.win, "label_quality_value", 1);
+    np_art_layout_chips();
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
     np.btn_shuffle = m1_bind(np.win, "ne_shuffle", np_on_shuffle, (void *)0);
     np.btn_more = m1_bind(np.win, "btn_more", np_on_more, (void *)0);
@@ -1527,6 +1604,7 @@ int nemusic_open(void) {
     np.depth = 0;
     np.stack[0].kind = NP_ROOT;
     np.stack[0].title_key = 1;
+    np.stack[0].area = np.stack[0].type = np.stack[0].initial = -1;
     np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
     np.timer = timer_add(neg_tick, (void *)0, NE_PAGE_MS);
     if (!np.timer) {
