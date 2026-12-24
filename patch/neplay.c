@@ -1370,6 +1370,39 @@ static void cache_start_tick(unsigned now) {
     }
 }
 
+static void cache_slot_from_cache(const char *song_id) {
+    if (!song_id || !song_id[0]) return;
+    ne_lock();
+    int active = ne.active;
+    ne_unlock();
+    if (!active) return;
+    ne_cache_ent_t ent;
+    if (!ne_cache_lookup(song_id, &ent)) return;
+    unsigned recs[NE_QUEUE_MAX];
+    int nr = 0;
+    ne_lock();
+    if (ne.active && ne.slots) {
+        for (int i = 0; i < ne.nslots && nr < NE_QUEUE_MAX; ++i) {
+            ne_slot_t *s = &ne.slots[i];
+            if (strcmp(s->song_id, song_id)) continue;
+            if (!s->local) recs[nr++] = s->rec_id;
+            s->local = 1;
+            s->cached = 1;
+            s->need_url = 0;
+            s->has_url = 1;
+            s->dirty = 0;
+            s->queued = 0;
+            nl_copy(s->cache_path, sizeof s->cache_path, ent.path, n_len(ent.path));
+            if (ent.level[0]) nl_copy(s->level, sizeof s->level, ent.level, n_len(ent.level));
+            if (ent.type[0]) nl_copy(s->type, sizeof s->type, ent.type, n_len(ent.type));
+            s->size = ent.size;
+            if (ent.duration_ms) s->dur = ent.duration_ms;
+        }
+    }
+    ne_unlock();
+    for (int i = 0; i < nr; ++i) pod_queue_replace_cache_path((int)recs[i], ent.path);
+}
+
 static void cache_play_tick(unsigned now) {
     int mode = ne_cache_mode();
     if (mode == NE_CACHE_OFF) return;
@@ -1501,6 +1534,9 @@ static void ne_play_step_inner(unsigned now_ms) {
     if (deact) ne_cache_cancel();
     cache_protect_now();
     ne_cache_step(now_ms);
+    char saved_id[NE_ID];
+    if (ne_cache_take_saved(saved_id, sizeof saved_id) && ne_cache_mode() != NE_CACHE_OFF)
+        cache_slot_from_cache(saved_id);
     char fail_id[NE_ID];
     if (ne_cache_take_failed(fail_id, sizeof fail_id)) {
         int fail_start = 0, fail_hook = 0, fail_prep = 0;

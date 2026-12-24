@@ -4007,6 +4007,41 @@ def cache_tests(ctx):
            and not [q for q in m.site.reqs if '/player/url' in q['url']],
            'Background: cached playback uses the local file, cached size, and no URL request')
 
+    # Background: after the current song's cache completes, its live queue row switches to the local file for replays and jumps
+    state = {}
+    m = play_m([_cache_play_route(state)])
+    rows = _rows_buf(m, _specs([1130, 1131]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Background queue: URLs are prepared')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    recs = m.played[0]
+    expect(len(recs) == 2 and all(m.read_cstr(m.word(r + O['REC_PATH'])).startswith('https://m7.') for r in recs),
+           'Background queue: both rows start with remote URLs')
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    _run_worker(m)
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    lvl = m.alloc(32)
+    expect(m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac'
+           and m.read_cstr(m.word(recs[1] + O['REC_PATH'])).startswith('https://m7.')
+           and s32(m.call(PSYMS['ne_rec_size'], a0=recs[0], count=1_000_000)) == 52
+           and s32(m.call(PSYMS['ne_rec_level'], a0=recs[0], a1=lvl, a2=32, count=1_000_000)) == 1 and m.read_cstr(lvl) == 'lossless',
+           'Background queue: the completed cache rewrites the live queue row and slot metadata to the local file; future rows stay remote')
+    m.calls = []
+    expect(_s32(m.call(PSYMS['ne_start_playqueue'], a0=0, count=5_000_000)) == 1 and ('start_playqueue', 0) in m.calls
+           and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac',
+           'Background queue: replaying/jumping to the cached row goes straight to stock with the local path')
+    m.play_pos = 1; m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
+    _run_worker(m)
+    m.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
+    expect(m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1131.flac',
+           'Background queue: the next song cached during playback also rewrites its live queue row to local')
+    m.calls = []
+    expect(_s32(m.call(PSYMS['ne_start_playqueue'], a0=0, count=5_000_000)) == 1 and ('start_playqueue', 0) in m.calls
+           and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac',
+           'Background queue: jumping back to an earlier cached row uses its local path')
+
     # Before Play: the target must finish downloading before the player starts; queue jump waits for its cache file
     state = {}
     m = play_m([_cache_play_route(state)])

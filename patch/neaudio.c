@@ -31,7 +31,7 @@ static struct {
     unsigned result_size;
     int running, cancel, have_want, have_result, result_ok;
     unsigned gen;
-    char fail_id[NE_ID];
+    char fail_id[NE_ID], saved_id[NE_ID];
 } cw __attribute__((section(".scratch")));
 
 static struct {
@@ -93,8 +93,8 @@ static int c_id_ok(const char *id) {
     if (!id || !id[0]) return 0;
     for (; id[i]; ++i) {
         unsigned char c = (unsigned char)id[i];
-        if (i + 1 >= NE_ID || !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
-                                c == '-'))
+        if (i + 1 >= NE_ID ||
+            !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-'))
             return 0;
     }
     return 1;
@@ -457,7 +457,8 @@ int ne_cache_rows(ne_rows_t *out) {
     for (int i = 1; i < cn; ++i) {
         ne_cache_ent_t e = ce[i];
         int j = i - 1;
-        while (j >= 0 && (ce[j].last_used < e.last_used || (ce[j].last_used == e.last_used && ce[j].saved_seq < e.saved_seq))) {
+        while (j >= 0 &&
+               (ce[j].last_used < e.last_used || (ce[j].last_used == e.last_used && ce[j].saved_seq < e.saved_seq))) {
             ce[j + 1] = ce[j];
             --j;
         }
@@ -526,7 +527,8 @@ static int cache_make_room(unsigned long long need, int need_slot, unsigned long
     if (need > NE_AUDIO_FILE_MAX) return 0;
     unsigned long long total = ne_cache_total();
     int removed = 0;
-    while (total >= NE_AUDIO_MAX || need > (unsigned long long)NE_AUDIO_MAX - total || (need_slot && cn >= NE_AUDIO_MAX_ENTRIES)) {
+    while (total >= NE_AUDIO_MAX || need > (unsigned long long)NE_AUDIO_MAX - total ||
+           (need_slot && cn >= NE_AUDIO_MAX_ENTRIES)) {
         if (!cache_evict_one()) {
             if (removed) cache_save();
             return 0;
@@ -542,7 +544,8 @@ static int cache_make_room(unsigned long long need, int need_slot, unsigned long
     return 1;
 }
 
-static void cache_job_from(cache_job_t *j, const ne_cache_ent_t *m, const char *url, const char *type, unsigned url_size, unsigned prio) {
+static void cache_job_from(cache_job_t *j, const ne_cache_ent_t *m, const char *url, const char *type,
+                           unsigned url_size, unsigned prio) {
     memset(j, 0, sizeof *j);
     c_copy(j->ent.song_id, sizeof j->ent.song_id, m->song_id);
     c_copy(j->ent.title, sizeof j->ent.title, m->title);
@@ -662,8 +665,10 @@ static void *cache_worker(void *unused) {
     cw.result_ok = ok;
     cw.running = 0;
     cw.cancel = 0;
-    if (gen == cw.gen) cw.have_result = 1;
-    else unlink(j.part);
+    if (gen == cw.gen)
+        cw.have_result = 1;
+    else
+        unlink(j.part);
     pthread_mutex_unlock(cw.mu);
     return (void *)0;
 }
@@ -683,9 +688,11 @@ static int work_spawn(void) {
     return 1;
 }
 
-int ne_cache_request(const ne_cache_ent_t *meta, const char *url, const char *type, unsigned url_size, unsigned priority) {
+int ne_cache_request(const ne_cache_ent_t *meta, const char *url, const char *type, unsigned url_size,
+                     unsigned priority) {
     if (!meta || !c_id_ok(meta->song_id) || !url || !c_https_url(url) || c_len(url) >= NE_URL_MAX) return 0;
-    if (ne_cache_mode() == NE_CACHE_OFF || home_off() || !m1_card_mounted() || get_wifisignal() <= 0 || ne_api_guard() != NE_OK)
+    if (ne_cache_mode() == NE_CACHE_OFF || home_off() || !m1_card_mounted() || get_wifisignal() <= 0 ||
+        ne_api_guard() != NE_OK)
         return 0;
     if (url_size > NE_AUDIO_FILE_MAX) return 0;
     if (ne_cache_lookup(meta->song_id, (ne_cache_ent_t *)0)) return 0;
@@ -748,7 +755,8 @@ void ne_cache_step(unsigned now_ms) {
         if (res.gen == gen) {
             if (ok && ce && cache_find(res.ent.song_id) < 0) {
                 unsigned long long total = ne_cache_total();
-                if ((unsigned long long)size <= NE_AUDIO_MAX && total <= (unsigned long long)NE_AUDIO_MAX - size && cn < NE_AUDIO_MAX_ENTRIES) {
+                if ((unsigned long long)size <= NE_AUDIO_MAX && total <= (unsigned long long)NE_AUDIO_MAX - size &&
+                    cn < NE_AUDIO_MAX_ENTRIES) {
                     if (rename(res.part, res.path) == 0) {
                         net_sync_dir(NE_AUDIO_DIR);
                         ne_cache_ent_t *e = &ce[cn];
@@ -758,9 +766,12 @@ void ne_cache_step(unsigned now_ms) {
                         e->last_used = next_seq++;
                         if (next_seq == 0) next_seq = 1;
                         cn++;
-                        if (cache_save() == 0)
+                        if (cache_save() == 0) {
                             applied = 1;
-                        else {
+                            pthread_mutex_lock(cw.mu);
+                            c_copy(cw.saved_id, sizeof cw.saved_id, res.ent.song_id);
+                            pthread_mutex_unlock(cw.mu);
+                        } else {
                             cn--;
                             unlink(res.path);
                         }
@@ -830,6 +841,7 @@ void ne_cache_cancel(void) {
         cw.result_ok = 0;
     }
     cw.fail_id[0] = 0;
+    cw.saved_id[0] = 0;
     pthread_mutex_unlock(cw.mu);
     if (had && drop[0]) unlink(drop);
 }
@@ -842,6 +854,19 @@ int ne_cache_take_failed(char *song_id, unsigned cap) {
     if (has) {
         c_copy(song_id, cap, cw.fail_id);
         cw.fail_id[0] = 0;
+    }
+    pthread_mutex_unlock(cw.mu);
+    return has;
+}
+
+int ne_cache_take_saved(char *song_id, unsigned cap) {
+    if (!song_id || !cap) return 0;
+    song_id[0] = 0;
+    pthread_mutex_lock(cw.mu);
+    int has = cw.saved_id[0] != 0;
+    if (has) {
+        c_copy(song_id, cap, cw.saved_id);
+        cw.saved_id[0] = 0;
     }
     pthread_mutex_unlock(cw.mu);
     return has;

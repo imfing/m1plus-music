@@ -267,7 +267,8 @@ cancels an unfinished download and keeps existing files.
   offline (`ne_rec_size`/`ne_rec_level`, URL keep-alive skips local hits); all-cached starts need no
   Wi-Fi, uncached targets offline keep "Connect to Wi-Fi first".
   - **While Playing**: stream uncached rows immediately, cache the playing current song in background
-    (priority 1); later plays use the local file; track change cancels an unfinished download.
+    (priority 1); on completion its live queue row and slot switch to the local file (same-queue replays and
+    jumps use it); later plays use the local file; track change cancels an unfinished download.
   - **Before Play**: rows get local cache paths; the target downloads before `prep_finish` opens the
     player ("Downloading…"), failure toasts "Try Again". Playing prefetches the next uncached queue
     row (priority 0). Hook 51 queue jumps and Hook 16 starts wait for missing local files, refreshing

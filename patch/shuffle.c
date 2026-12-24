@@ -958,7 +958,7 @@ int pod_queue_remove(unsigned i) { return queue_edit(i, i, 1); }
  * record is replaced with a fresh URL, a NetEase record is removed, and a reading of the record id at an index. All take the payload lock
  * and keep Shuffle's saved order and the gapless preload rule the same way the edit engine does.
  */
-int pod_queue_replace_path(int expected_rec_id, const char *new_path) {
+static int queue_replace_path(int expected_rec_id, const char *new_path, int any) {
     void *q;
     char tmp[REC_SIZE], old[REC_SIZE];
     int pos;
@@ -972,7 +972,7 @@ int pod_queue_replace_path(int expected_rec_id, const char *new_path) {
         return -1;
     }
     unsigned idx = n;
-    for (unsigned i = (unsigned)pos + 1; i < n; ++i)
+    for (unsigned i = any ? 0 : (unsigned)pos + 1; i < n; ++i)
         if (I(deque_at(q, i), REC_ID) == expected_rec_id) {
             idx = i;
             break;
@@ -1007,6 +1007,14 @@ int pod_queue_replace_path(int expected_rec_id, const char *new_path) {
     }
     sh_leave();
     return 0;
+}
+
+int pod_queue_replace_path(int expected_rec_id, const char *new_path) {
+    return queue_replace_path(expected_rec_id, new_path, 0);
+}
+
+int pod_queue_replace_cache_path(int expected_rec_id, const char *new_path) {
+    return queue_replace_path(expected_rec_id, new_path, 1);
 }
 
 int pod_queue_remove_netease(int expected_rec_id) {

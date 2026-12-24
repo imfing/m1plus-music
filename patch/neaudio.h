@@ -42,13 +42,16 @@ unsigned long long ne_cache_total(void);
 int ne_cache_remove(const char *song_id);
 
 /* Queue a background download; priority 1 current, 0 prefetch. 1 accepted/active, 0 refused. */
-int ne_cache_request(const ne_cache_ent_t *meta, const char *url, const char *type, unsigned url_size, unsigned priority);
+int ne_cache_request(const ne_cache_ent_t *meta, const char *url, const char *type, unsigned url_size,
+                     unsigned priority);
 /* UI timer: apply completed worker results, update index/eviction, start pending work. */
 void ne_cache_step(unsigned now_ms);
 /* Cancel running + pending downloads and remove partial files. */
 void ne_cache_cancel(void);
 /* Take one failure notification (song id), 1 when present. */
 int ne_cache_take_failed(char *song_id, unsigned cap);
+/* Take one newly saved song id (applied by the last step), 1 when present. */
+int ne_cache_take_saved(char *song_id, unsigned cap);
 /* Protected song ids for eviction (current playing + active NetEase queue). */
 void ne_cache_protect_set(const char *current_id, const char *const *ids, int n);
 /* Hooks for Before Play hook 16: current queue record's local cache path. */
