@@ -221,11 +221,11 @@ URL (up to `NE_ART`), resolved URL (`NE_URL_MAX` 512), level, type, size, expiry
   continues; a new generation, explicit stop, another source starting or the kill switch drops it
   (with no toast for a legitimate source change).
 - **Session timer**: a 500 ms payload timer exists only while a preparation or session is active
-  (`ne_play_step`). It takes only `NE_KIND_URLS`/`NE_KIND_LIKE`/`NE_KIND_SCROBBLE` results, keeps
-  the session while any NetEase `REC_ID` remains in the live queue through pause/stop, and ends
-  it (freeing slots/pending entries and stopping the timer) when the queue is replaced by another
-  source, all NetEase rows disappear, Radio starts (`rd_running`) or the kill switch is present.
-  `ne_play_stop` ends it explicitly.
+  (`ne_play_step`). It takes `NE_KIND_URLS`/`NE_KIND_LIKE`/`NE_KIND_SCROBBLE` results (and its
+  lyric step takes `NE_KIND_LYRIC`), keeps the session while any NetEase `REC_ID` remains in the
+  live queue through pause/stop, and ends it (freeing slots/pending entries and stopping the
+  timer) when the queue is replaced by another source, all NetEase rows disappear, Radio starts
+  (`rd_running`) or the kill switch is present. `ne_play_stop` ends it explicitly.
 - **URL keep-alive**: when a future slot's URL is older than `min(expi_sec * 500 ms, 600000 ms)`
   (the half-life, capped at 10 minutes), the timer requests up to 32 ids (nearest to the play
   position first) via `ne_api_urls`, at most one request in flight and no more often than 1.5 s;
@@ -273,14 +273,17 @@ flight per song; the worker requests `/api/song/lyric`, decodes `lrc.lyric` to U
 feeds kept, rejects whitespace-only/missing lyric text as `NE_NOLYRICS`, caps text at 65,532 bytes
 before the 3-byte UTF-8 BOM (the stock local reader's 64 KiB limit) and writes the cache file
 atomically through `m1_card_write` while the card is mounted. `ne_lyric_trim` keeps the cache under
-64 files and 8 MiB by deleting the oldest half. The cache directory requires the card; without one
-the worker returns an error before any request and no cache is served.
+64 files and 8 MiB by deleting the oldest half, looping over larger directories, using nanosecond
+mtimes and never deleting the file just written (`ne_lyric_trim_keep`). The cache directory requires
+the card; without one `ne_lyric_step` schedules a retry without queueing a job and no cache is
+served.
 
 - **States and retries**: `NE_NOLYRICS` and `NE_AUTH`/`NE_BLOCKED` mark the song done for that play
   (no cache, no retry until the track changes, stock's "No lyrics" message stays); network, guard,
   certificate and cache-write errors retry after 5 s, 15 s, then 60 s while the Wi-Fi/clock/CA
-  guard allows. Results carry the generation and song id, so a late result for a switched track
-  is ignored and never reloads the new song.
+  guard allows. Results carry the generation and song id on success and errors, so a late error or
+  result for another track is ignored; a late success for the still-playing song reloads from its
+  cache.
 - **Reading and reload**: hook 49 serves the cache path to stock's existing local `.lrc` reader for
   a NetEase session record (without the embedded-tag or online-art path; the kill switch keeps
   stock's answer), so the existing [lyrics page](lyrics.md) handles highlighting, scrolling, seek,

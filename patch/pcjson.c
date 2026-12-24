@@ -75,7 +75,11 @@ static int pj_str(pj_t *p, pj_out_t *o) {
                 } else if ((hi >= 0xdc00 && hi < 0xe000) || hi == 0) {
                     o->alt = 1;
                     continue;
-                } else
+                } else if (hi == '\n' && o->nl)
+                    pj_put(o, '\n');
+                else if (hi == '\r' && o->nl)
+                    continue;
+                else
                     pj_put(o, hi < 0x20 ? ' ' : (unsigned)hi), o->alt |= hi < 0x20;
             } else if (o->nl && c == 'n')
                 pj_put(o, '\n');
@@ -188,6 +192,11 @@ static int pj_val_nl(pj_t *p, char *dst, unsigned cap) {
     vo.out = dst, vo.cap = cap, vo.n = vo.cut = vo.alt = 0;
     vo.nl = 1;
     if (!pj_str(p, &vo)) return 0;
+    if (vo.cut) {
+        unsigned k = vo.n;
+        while (k && dst[k - 1] != '\n') --k;
+        if (k) vo.n = k;
+    }
     dst[vo.n] = 0;
     return 1;
 }

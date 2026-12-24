@@ -978,8 +978,7 @@ static int ne_run_lyric(ne_job_t *job, ne_result_t *res) {
     int saved = m1_card_write(NE_LYRIC_DIR, path, bom, 3, text, (unsigned)n);
     free(text);
     if (saved < 0) return NE_ERR;
-    ne_copy(res->song_id, sizeof res->song_id, job->id, ne_strlen(job->id));
-    ne_lyric_trim();
+    ne_lyric_trim_keep(path);
     return NE_OK;
 }
 
@@ -987,6 +986,7 @@ static void ne_execute(const ne_job_t *job, ne_result_t *res) {
     memset(res, 0, sizeof *res);
     res->kind = job->kind;
     res->gen = job->gen;
+    if (job->kind == NE_KIND_LYRIC) ne_copy(res->song_id, sizeof res->song_id, job->id, ne_strlen(job->id));
     int e;
     switch (job->kind) {
     case NE_KIND_KEY:

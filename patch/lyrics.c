@@ -243,7 +243,7 @@ int ly_lrc_access(char *path, int mode) {
     char *t;
     void *f;
     ly_emb_drop();
-    if (!r || !access(KILL_SD, F_OK)) return r;
+    if (!r || home_off()) return r;
     {
         void *rec = cc_playing();
         if (ne_rec_ours(rec)) return ne_lyric_access(rec, path, 0x400) ? 0 : r;

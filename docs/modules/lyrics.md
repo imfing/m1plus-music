@@ -245,7 +245,8 @@ path buffer, tries `access`, then `<track>.LRC`, and returns with no lyrics when
 - **The reader's `.LRC` access** (hook 49, `ly_lrc_access`): stock's `access` first, so a file
   beside the track always wins. When it fails and the playing record (`cc_playing`, the record the
   reader itself used) is a NetEase session record, the cached lyric path is returned when present
-  and stock's result otherwise (no tag read). For any other record the track is read with
+  and stock's result otherwise (no tag read, including under either kill switch). For any other
+  record the track is read with
   `lt_track`; its lyrics are written to `/tmp/m1plus-embedded.lrc` and that path is copied into the
   buffer, so the reader opens it as a `.lrc`, then hook 43 runs, so timed text shows synced and
   text without time tags unsynced. UTF-8 text is written after a BOM: without one the reader

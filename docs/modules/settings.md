@@ -262,35 +262,37 @@ touches none of these.
 
 | Path | Owner | Doc |
 |---|---|---|
-| `.m1plus/covers/` | Home's cover cache (`r<key>-168.jpg`, empty no-art markers) | [homecover](homecover.md) |
+| `.m1plus/covers/` | cover cache (`r<key>-168.jpg`, empty no-art markers) | [homecover](homecover.md) |
 | `.m1plus/cache-stamp` | cover cache stamp (patch/homecover.c) | [homecover](homecover.md) |
-| `.m1plus/scrobble-uploads` | one line for each upload that sent a request, about 8 KB kept (patch/scrobup.c) | [scrobble](scrobble.md#upload-record) |
-| `.m1plus/artists/` | artist photo cache (`a<key>-44.jpg`, `-168.jpg`, `.pick`) | [artists](artists.md) |
-| `.m1plus/durations` | measured track durations (patch/durations.c) | [album-page](album-page.md#album-length) |
-| `.m1plus/recently-played` | Home's Recently Played albums (patch/recent.c) | [recent](recent.md) |
-| `.m1plus/home-pins` | the Home pins (patch/pins.c) | [pins](pins.md) |
-| `.m1plus/coverflow-position` | the Cover Flow position (patch/coverflow.c) | [coverflow](coverflow.md) |
-| `.m1plus/daily-mix/` | Daily Mix tracks and art | [dailymix](dailymix.md) |
+| `.m1plus/scrobble-uploads` | one line per upload request, about 8 KB kept (patch/scrobup.c) | [scrobble](scrobble.md#upload-record) |
+| `.m1plus/artists/` | artist photos (`a<key>-44.jpg`, `-168.jpg`, `.pick`) | [artists](artists.md) |
+| `.m1plus/durations` | track durations (patch/durations.c) | [album-page](album-page.md#album-length) |
+| `.m1plus/recently-played` | Recently Played albums (patch/recent.c) | [recent](recent.md) |
+| `.m1plus/home-pins` | Home pins (patch/pins.c) | [pins](pins.md) |
+| `.m1plus/coverflow-position` | Cover Flow position (patch/coverflow.c) | [coverflow](coverflow.md) |
+| `.m1plus/daily-mix/` | Daily Mix tracks/art | [dailymix](dailymix.md) |
 | `.m1plus/podcasts/` | `resume`, `speed`, `order`, `search/` (thumbnails) | [podcasts](podcasts.md) |
-| `.m1plus/audiobooks/search/` | LibriVox scratch: thumbnails `p<i>` / `s<i>`, `preview.jpg\|png`, `files.json` while it is scanned | [audiobooks](audiobooks.md) |
-| `Audiobooks/<book>/.librivox` | a downloaded LibriVox book's manifest (the parts still to fetch); the parts and `cover.jpg` sit beside it | [audiobooks](audiobooks.md) |
-| `.m1plus/art/` | Find Cover & Lyrics scratch (thumbnails `a<n>`, the larger picture, lyrics `l<n>.txt`) | [onlineart](onlineart.md) |
+| `.m1plus/audiobooks/search/` | LibriVox scratch: thumbnails `p<i>` / `s<i>`, `preview.jpg\|png`, `files.json` | [audiobooks](audiobooks.md) |
+| `Audiobooks/<book>/.librivox` | downloaded LibriVox manifest; parts and `cover.jpg` beside it | [audiobooks](audiobooks.md) |
+| `.m1plus/art/` | Find Cover & Lyrics scratch (thumbnails `a<n>`, larger image, lyrics `l<n>.txt`) | [onlineart](onlineart.md) |
 | `.m1plus/autoeq/` | AutoEq download list and presets | [peq](peq.md) |
-| `.m1plus/subsonic/`, `subsonic.conf` | Subsonic / Navidrome cache and the one-line server file | [subsonic](subsonic.md) |
-| `.m1plus/navidrome.index`, `navidrome-view`, `navidrome-art` | Navidrome index, view and art | [subsonic](subsonic.md) |
-| `m1plus-off` | kill switch on the card (`KILL_SD`, patch/home.h) | [home guard](home-guard.md) |
-| `m1plus-noblur` | mini player bar's backdrop blur off | [minibar](minibar.md) |
-| `m1plus-log`, `m1plus.log` | opt-in log: the empty marker, then the log it appends to | [home guard](home-guard.md) |
+| `.m1plus/subsonic/`, `subsonic.conf` | Subsonic/Navidrome cache and server file | [subsonic](subsonic.md) |
+| `.m1plus/navidrome.index`, `navidrome-view`, `navidrome-art` | Navidrome index/view/art | [subsonic](subsonic.md) |
+| `.m1plus/ne-art/`, `.m1plus/ne-lyrics/` | NetEase cover and synced lyric caches | [netease](netease.md) |
+| `.m1plus/netease-cookie`, `.m1plus/netease-cookie-import.txt` | NetEase session and cookie import file | [netease](netease.md#sign-in-and-account) |
+| `m1plus-off` | card kill switch (`KILL_SD`, patch/home.h) | [home guard](home-guard.md) |
+| `m1plus-noblur` | mini bar backdrop blur off | [minibar](minibar.md) |
+| `m1plus-log`, `m1plus.log` | opt-in log marker and the log it appends to | [home guard](home-guard.md) |
 | `m1plus-update-url` | the update channel's URL (`UP_CHAN_FILE`, patch/upver.h) | [update](update.md) |
-| `.scrobbler.log`, `.scrobbler.log.sent`, `.scrobbler.log.rejected` | the listens that wait for an upload, those a service took and those every service refused (patch/scrobble.c, patch/scrobup.c) | [scrobble](scrobble.md) |
-| `scrobble.ini` | the ListenBrainz and Last.fm accounts, written by the user; the device writes only the ListenBrainz `USER=` line (patch/scrobup.c) | [scrobble](scrobble.md#upload) |
+| `.scrobbler.log`, `.scrobbler.log.sent`, `.scrobbler.log.rejected` | queued, accepted and all-refused uploads (patch/scrobble.c, patch/scrobup.c) | [scrobble](scrobble.md) |
+| `scrobble.ini` | ListenBrainz and Last.fm accounts written by the user; device writes only `USER=` (patch/scrobup.c) | [scrobble](scrobble.md#upload) |
 | `Radio/` | `favourites.m3u` (the Stations list) and the user's `.m3u` / `.pls` | [radio](radio.md) |
 | `Subsonic/` | downloaded Subsonic files | [subsonic](subsonic.md) |
 | `EQ/` | the APO / AutoEQ presets the Equalizer page lists (`PEQ_DIR`) | [peq](peq.md) |
-| the Podcasts folder | episode folders (its name as the card spells it, patch/podcasts.h) | [podcasts](podcasts.md) |
+| the Podcasts folder | episode folders (name as the card spells it, patch/podcasts.h) | [podcasts](podcasts.md) |
 | `screenshots/` | screenshots (`shot-NNNN.bmp`) | [screenshot](screenshot.md) |
 | `lockscreenimage/` | the lock screen pictures (up to five) | [lockscreen](lockscreen.md) |
-| `boot-logo.jpg` | the boot logo, imported at boot into `/mnt/data/m1plus/boot-logo*.jpg` | [boot](boot.md#card-logo) |
+| `boot-logo.jpg` | boot logo, copied at boot to `/mnt/data/m1plus/boot-logo*.jpg` | [boot](boot.md#card-logo) |
 
 ## Cache
 

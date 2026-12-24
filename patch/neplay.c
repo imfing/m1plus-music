@@ -1062,7 +1062,6 @@ void ne_play_step(unsigned now_ms) { ne_play_step_inner(now_ms); }
 
 static void ne_play_step_inner(unsigned now_ms) {
     ne_browse_sync();
-    ne_lyric_step(now_ms);
     unsigned serial0 = ne.serial;
     ne_result_t r;
     while (ne_api_take_kind(NE_KIND_URLS, &r)) {
@@ -1113,6 +1112,7 @@ static void ne_play_step_inner(unsigned now_ms) {
         }
         ne_unlock();
     }
+    ne_lyric_step(now_ms);
     int active = ne.active;
     char scrob_song[NE_ID];
     unsigned scrob_gen = 0;

@@ -2523,19 +2523,35 @@ def lyric_tests(ctx):
     """NetEase synced lyrics: response parsing, async fetch/cache, retry, hook 49 access and reload of stock rows."""
     expect = ctx.expect
 
+    def lyric_session(ids, answers=None, label='a lyric session starts'):
+        mm = play_m([_url_answer([str(i) for i in ids])], cls=LyricMachine)
+        mm.handlers[pod.FUNCTIONS['mclLoadExLyric'][2]] = 'mclLoadExLyric'
+        mm.handlers[PSYMS['ly_reload']] = 'ly_reload'
+        rows = _rows_buf(mm, _specs(ids))
+        ok = _s32(mm.call(PSYMS['ne_play_start'], a0=rows, a1=len(ids), a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(mm, 1000) and mm.played is not None
+        expect(ok, label)
+        recs = list(mm.played[0]) if mm.played else []
+        if recs: mm.play(recs, 0)
+        mm.site.reqs.clear(); mm.site.answers = answers
+        return mm, recs
+
     # pure parser: lrc.lyric JSON string decoded, empty/absent text is no lyrics
     m = Machine()
     out = m.alloc(256)
-    j = '{"code":200,"lrc":{"version":1,"lyric":"[00:00.00] Hello\\r\\n[00:02.50] \\u4f60\\u597d \\ud83c\\udfb5"}}'
+    j = '{"code":200,"lrc":{"version":1,"lyric":"[00:00.00] Hello\\r\\n[00:02.50] \\u4f60\\u597d \\ud83c\\udfb5\\u000d\\u000a[00:03.00] by"}}'
     r = _s32(m.call(PSYMS['ne_parse_lyric'], a0=m.cstr(j), a1=len(j.encode()), a2=out, a3=256, count=10_000_000))
-    expect(r > 0 and _utf8(m, out) == '[00:00.00] Hello\n[00:02.50] 你好 🎵', f'lrc.lyric is JSON-decoded into UTF-8 with line feeds kept ({_utf8(m, out)!r})')
-    for empty in ('{"code":200,"lrc":{"version":0,"lyric":""}}', '{"code":200}', '{"code":200,"lrc":{}}', '{"code":200,"lrc":{"lyric":" \\n\\t "}}'):
+    expect(r > 0 and _utf8(m, out) == '[00:00.00] Hello\n[00:02.50] 你好 🎵\n[00:03.00] by',
+           f'lrc.lyric is JSON-decoded into UTF-8 with line feeds kept ({_utf8(m, out)!r})')
+    for empty in ('{"code":200,"lrc":{"version":0,"lyric":""}}', '{"code":200}', '{"code":200,"lrc":{}}', '{"code":200,"lrc":null}', '{"code":200,"lrc":{"lyric":" \\n\\t "}}'):
         expect(_s32(m.call(PSYMS['ne_parse_lyric'], a0=m.cstr(empty), a1=len(empty), a2=out, a3=256, count=10_000_000)) == 0,
                f'no lyric text is 0 ({empty})')
     j = '{"code":200,"lrc":{"lyric":"ab\\ud83c\\udfb5cd"}}'
     r = _s32(m.call(PSYMS['ne_parse_lyric'], a0=m.cstr(j), a1=len(j), a2=out, a3=5, count=10_000_000))
     expect(r == 2 and m.read_cstr(out) == 'ab', f'a small cap cuts on a character boundary ({r}, {m.read_cstr(out)!r})')
-    for bad in ('<html>', '{"code":200', '{}'):
+    j = '{"code":200,"lrc":{"lyric":"[00:00.00]AAAAAAAA\\n[00:01.00]BBBB\\n"}}'
+    r = _s32(m.call(PSYMS['ne_parse_lyric'], a0=m.cstr(j), a1=len(j), a2=out, a3=25, count=10_000_000))
+    expect(r == 19 and m.read_cstr(out) == '[00:00.00]AAAAAAAA\n', f'a cut keeps whole lines ({r}, {m.read_cstr(out)!r})')
+    for bad in ('<html>', '{"code":200', '{}', '{"code":200,"lrc":123}', '{"code":200,"lrc":{"lyric":123}}', '{"code":200,"lrc":{"lyric":"x"}'):
         expect(_s32(m.call(PSYMS['ne_parse_lyric'], a0=m.cstr(bad), a1=len(bad), a2=out, a3=256, count=10_000_000)) == -1,
                f'a malformed answer is -1 ({bad!r})')
 
@@ -2562,7 +2578,31 @@ def lyric_tests(ctx):
     m2.call(PSYMS['ne_api_lyric'], a0=m2.cstr('186017'), a1=8, count=2_000_000); m2.call(PSYMS['ne_api_step'], count=120_000_000)
     r2 = api_take(m2)
     p2 = m2.alloc(96); m2.call(PSYMS['ne_lyric_cache_path'], a0=m2.cstr('186017'), a1=p2, a2=96, count=2_000_000)
-    expect(r2['code'] == NE_NOLYRICS and r2['song_id'] == '' and m2.read_cstr(p2) not in m2.fs, 'an empty lyric answer is NE_NOLYRICS and writes no cache file')
+    expect(r2['code'] == NE_NOLYRICS and r2['song_id'] == '186017' and m2.read_cstr(p2) not in m2.fs,
+           f'an empty lyric answer is NE_NOLYRICS with its song id and writes no cache file ({r2})')
+
+    # worker failures and auth errors still carry the song id; malformed and card-write failures are errors, not no-lyrics
+    for i, (label, ans, want) in enumerate((
+            ('HTTP 500', {'rc': 0, 'code': 500, 'body': b''}, NE_ERR),
+            ('malformed lrc', {'rc': 0, 'code': 200, 'body': b'{"code":200,"lrc":123}'}, NE_ERR),
+            ('expired login', _body({'code': 301}), NE_AUTH),
+            ('blocked', _body({'code': -462}), NE_BLOCKED))):
+        sid = f'1870{i}'
+        mm = api_m([ans])
+        pth = mm.alloc(96); mm.call(PSYMS['ne_lyric_cache_path'], a0=mm.cstr(sid), a1=pth, a2=96, count=2_000_000)
+        rr = _s32(mm.call(PSYMS['ne_api_lyric'], a0=mm.cstr(sid), a1=9, count=2_000_000))
+        mm.call(PSYMS['ne_api_step'], count=120_000_000)
+        res = api_take(mm)
+        expect(rr == NE_OK and res and res['kind'] == K_LYRIC and res['gen'] == 9 and res['code'] == want
+               and res['song_id'] == sid and mm.read_cstr(pth) not in mm.fs,
+               f'{label}: the result keeps the song id and code {want}, with no cache file ({res})')
+    mm = api_m([body]); sid = '18709'
+    pth = mm.alloc(96); mm.call(PSYMS['ne_lyric_cache_path'], a0=mm.cstr(sid), a1=pth, a2=96, count=2_000_000)
+    mm.fail.add(('write', mm.read_cstr(pth) + '.tmp'))
+    mm.call(PSYMS['ne_api_lyric'], a0=mm.cstr(sid), a1=10, count=2_000_000); mm.call(PSYMS['ne_api_step'], count=120_000_000)
+    res = api_take(mm)
+    expect(res and res['code'] == NE_ERR and res['song_id'] == sid and mm.read_cstr(pth) not in mm.fs,
+           f'a failed cache write is NE_ERR with the song id and leaves no file ({res})')
 
     # UI: starts a fetch for the playing NetEase track, retries while offline, reloads stock rows when the cache lands
     m = play_m([_url_answer(['4000'])], cls=LyricMachine)
@@ -2691,6 +2731,98 @@ def lyric_tests(ctx):
     m.u.mem_write(buf, b'/mnt/mmc/stream.LRC\0')
     expect(_s32(m.call(PSYMS['ly_lrc_access'], a0=buf, a1=4, count=200_000_000)) == -1 and m.read_cstr(buf) == '/mnt/mmc/stream.LRC',
            'the kill switch makes hook 49 leave stock\'s answer')
+    m.present.discard('/mnt/mmc/m1plus-off'); m.present.add('/mnt/data/m1plus-off')
+    m.u.mem_write(buf, b'/mnt/mmc/stream.LRC\0'); m.calls = []
+    expect(_s32(m.call(PSYMS['ly_lrc_access'], a0=buf, a1=4, count=200_000_000)) == -1 and m.read_cstr(buf) == '/mnt/mmc/stream.LRC'
+           and not any(c[0] == 'lt_read' for c in m.calls),
+           'the data kill switch also keeps hook 49 from reading a stream record as tag lyrics')
+
+    # async worker failures retry at 5 s, 15 s and 60 s
+    m, _ = lyric_session(['4400'], [{'rc': 0, 'code': 500, 'body': b''}], 'an error-retry session starts')
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and len(m.site.reqs) == 1, 'the failing lyric job runs')
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=6999, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0, 'a worker error waits 5 s before retrying')
+    m.call(PSYMS['ne_play_step'], a0=7000, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and len(m.site.reqs) == 2, 'the first retry after 5 s runs')
+    m.call(PSYMS['ne_play_step'], a0=7500, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=22499, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0, 'the second worker error waits 15 s before retrying')
+    m.call(PSYMS['ne_play_step'], a0=22500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and len(m.site.reqs) == 3, 'the retry after 15 s runs')
+    m.call(PSYMS['ne_play_step'], a0=23000, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=82999, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0, 'the third worker error waits 60 s before retrying')
+    m.call(PSYMS['ne_play_step'], a0=83000, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and len(m.site.reqs) == 4, 'the retry after 60 s runs')
+
+    # auth/blocked answers mark the song done without retrying
+    for i, (label, biz) in enumerate((('expired login', {'code': 301}), ('blocked', {'code': -462}))):
+        sid = str(4410 + i)
+        m, _ = lyric_session([sid], [_body(biz)], f'{label} session starts')
+        m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+        expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, f'{label}: the lyric job runs')
+        m.calls = []; m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+        p = m.alloc(96); m.call(PSYMS['ne_lyric_cache_path'], a0=m.cstr(sid), a1=p, a2=96, count=2_000_000)
+        m.call(PSYMS['ne_play_step'], a0=7000, count=80_000_000)
+        expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and len(m.site.reqs) == 1
+               and ('mclLoadExLyric',) not in m.calls and m.read_cstr(p) not in m.fs,
+               f'{label}: no retry, reload or cache file')
+
+    # A -> B -> A: generations stay unique, so an old error for A does not disturb the live A request
+    m, recs = lyric_session(['4500', '4501'], None, 'a skip-back session starts')
+    lrc_b = '[00:00.00] B song\n'
+    m.site.answers = [{'rc': 0, 'code': 500, 'body': b''}, _body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc_b}}),
+                      _body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc2}})]
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    m.play(recs, 1)
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    m.play(recs, 0)
+    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the old A lyric job runs first')
+    m.calls = []; m.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
+    expect(('mclLoadExLyric',) not in m.calls, 'the old A error is ignored while the live A request waits')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the B lyric job runs')
+    m.call(PSYMS['ne_play_step'], a0=3500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the live A lyric job runs')
+    m.calls = []; m.call(PSYMS['ne_play_step'], a0=4000, count=80_000_000)
+    expect(('mclLoadExLyric',) in m.calls and ('ly_reload',) in m.calls,
+           'after A -> B -> A the live A result still reloads the current track')
+    expect([form_dict(q)['id'] for q in m.site.reqs] == ['4500', '4501', '4500'], 'skip-back requested each song job once')
+
+    # non-NetEase sources, Radio, the kill switch and an unmounted card queue no lyric job
+    for i, (label, make_rec) in enumerate((('local', lambda mm: mm.record(rid=5, path='/mnt/mmc/Music/a.flac', title='Local')),
+                                           ('Subsonic', lambda mm: mm.record(rid=-5, path='nd://t5', title='Subsonic')))):
+        m, recs = lyric_session([str(4600 + i)], None, f'{label} isolation session starts')
+        m.play([make_rec(m)], 0)
+        m.calls = []; m.site.reqs.clear()
+        m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+        expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs
+               and ('mclLoadExLyric',) not in m.calls and m.call(PSYMS['ne_rec_ours'], a0=recs[0], count=1_000_000) == 0,
+               f'{label}: the lyric step queues no request and reloads nothing')
+    m, recs = lyric_session(['4620'], None, 'Radio isolation session starts')
+    m.radio = 1; m.calls = []; m.site.reqs.clear()
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs
+           and ('mclLoadExLyric',) not in m.calls and m.call(PSYMS['ne_rec_ours'], a0=recs[0], count=1_000_000) == 0,
+           'Radio: the lyric step queues no request and reloads nothing')
+    m, recs = lyric_session(['4630'], None, 'kill-switch isolation session starts')
+    m.present.add('/mnt/mmc/m1plus-off'); m.calls = []; m.site.reqs.clear()
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs and ('mclLoadExLyric',) not in m.calls,
+           'the kill switch: the lyric step queues no request and reloads nothing')
+    m, _ = lyric_session(['4640'], [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})], 'unmounted-card session starts')
+    m.card_mounted = False; m.calls = []
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs and ('mclLoadExLyric',) not in m.calls,
+           'no card: the lyric step schedules a retry without queueing a job')
+    m.card_mounted = True
+    m.call(PSYMS['ne_play_step'], a0=6499, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs, 'no card: the retry waits 5 s')
+    m.call(PSYMS['ne_play_step'], a0=6500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and any(form_dict(q).get('id') == '4640' for q in m.site.reqs),
+           'the card back: the retry queues the lyric job')
 
     # trim: over 64 files or 8 MiB the oldest half is removed; no card does nothing
     mt = api_m([])
@@ -2712,6 +2844,17 @@ def lyric_tests(ctx):
     mt.call(PSYMS['ne_lyric_trim'], count=10_000_000)
     unlinked = [c[1] for c in mt.calls if c[0] == 'unlink']
     expect(len(unlinked) == 32 and sorted(unlinked) == sorted(f'{d}/{nm}' for nm, _ in many[:32]), f'over 64 lyric files the oldest half goes ({len(unlinked)})')
+    mt.calls = []; mt.listing[d] = list(listings)
+    mt.db = {f'{d}/{nm}': [100 + i, 0, 9 << 20] for i, nm in enumerate(names)}
+    mt.call(PSYMS['ne_lyric_trim_keep'], a0=mt.cstr(f'{d}/old1.lrc'), count=10_000_000)
+    unlinked = sorted(c[1] for c in mt.calls if c[0] == 'unlink')
+    expect(unlinked == sorted(f'{d}/{n}' for n in ('old2.lrc', 'new1.lrc', 'new2.lrc')),
+           f'trim never deletes the kept just-written file ({unlinked})')
+    big = [(f'{i:04x}.lrc', 8) for i in range(300)]
+    mt.calls = []; mt.listing[d] = list(big); mt.db = {f'{d}/{nm}': [100 + i, 0, 20] for i, (nm, _) in enumerate(big)}
+    mt.call(PSYMS['ne_lyric_trim'], count=200_000_000)
+    unlinked = [c[1] for c in mt.calls if c[0] == 'unlink']
+    expect(len(unlinked) == 262 and len(mt.listing[d]) == 38, f'trim loops over a directory larger than one scan ({len(unlinked)}, {len(mt.listing[d])})')
     mt.calls = []; mt.card_mounted = False; mt.listing[d] = list(many)
     mt.call(PSYMS['ne_lyric_trim'], count=10_000_000)
     expect(not [c for c in mt.calls if c[0] in ('opendir', 'unlink')], 'lyric trim does nothing without the card')

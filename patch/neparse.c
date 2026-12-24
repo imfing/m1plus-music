@@ -599,13 +599,19 @@ int ne_parse_urls(const char *j, unsigned n, ne_url_t *out, int max) {
 int ne_parse_lyric(const char *j, unsigned n, char *out, unsigned cap) {
     if (!j || !out || !cap) return -1;
     out[0] = 0;
-    const char *lo;
-    unsigned ll;
-    if (!ne_obj(j, n, "lrc", &lo, &ll)) {
+    const char *lv;
+    unsigned ll = 0;
+    int lk = ne_span(j, n, "lrc", &lv, &ll);
+    if (lk == PJ_M_NONE) {
         char tiny[8];
         return pj_member(j, n, "code", tiny, sizeof tiny) == PJ_M_NONE ? -1 : 0;
     }
-    if (pj_member_nl(lo, ll, "lyric", out, cap) != PJ_M_STRING) return 0;
+    if (lk != PJ_M_OTHER || !lv || !ll) return -1;
+    if (ll == 4 && lv[0] == 'n' && lv[1] == 'u' && lv[2] == 'l' && lv[3] == 'l') return 0;
+    if (lv[0] != '{') return -1;
+    int k = pj_member_nl(lv, ll, "lyric", out, cap);
+    if (k == PJ_M_NONE) return 0;
+    if (k != PJ_M_STRING) return -1;
     unsigned len = ne_len(out), i = 0;
     while (i < len && (out[i] == ' ' || out[i] == '\t' || out[i] == '\r' || out[i] == '\n')) ++i;
     return i < len ? (int)len : 0;
