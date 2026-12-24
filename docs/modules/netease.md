@@ -2,14 +2,13 @@
 
 **Sources:** `patch/necode.c` / `necode.h` (QR encoder), `patch/neparse.c` / `neparse.h` (JSON, rows, artist/hot-song/album scopes and cookie helpers), `patch/neapi.c` / `neapi.h` (worker, session and artist list/albums forms), `patch/nequal.c` / `nequal.h` (quality), `patch/nelogin.c` / `nelogin.h` (sign-in/account page), `patch/nepage.c` / `nepage.h` (browse root, artist filters/levels and row sheet), `patch/necover.c` / `necover.h` (cover cache), `patch/neaudio.c` / `neaudio.h` (offline audio cache, index, eviction and download worker), `patch/neplay.c` / `neplay.h` (playback bridge, cache modes, URL keep-alive, Hook 51/16, likes and scrobble calls), `patch/nelyric.c` / `nelyric.h` (synced lyric fetch and cache); shared-UI branches in `patch/m1plus.c`, `patch/libsrc.c`, `patch/nowplaying.c`, `patch/bigcover.c`, `patch/queuepage.c`, `patch/pulldown.c`, `patch/playmore.c`, `patch/onlineart.c`, `patch/lyrics.c`, `patch/radio.c`, `patch/recent.c`, `patch/sbsrc.c`, `patch/scrobble.c`, `patch/setfiles.c`; registries and generated assets in `tools/pod_pages.py`, `tools/pod_ui.py`, `tools/pod_i18n.py`, `tools/pod.py`, `tools/pod_pins.py`, `tools/necode.py`; preview `tools/preview/preview_netease.py`.
 
-NetEase Cloud Music is a direct-to-device streaming service: the player talks only to
-`https://interface.music.163.com` over Wi-Fi, with no NAS or computer proxy. The entry is
-**Extras → NetEase Cloud Music** (`ACT_NEMUSIC`, window `m1plus_nemusic`). It is not a local or
-Subsonic library source: its rows and queue records are separate, and its cached audio stays under
-`.m1plus/ne-audio/` rather than in the local library. Synced line lyrics are cached under `ne-lyrics/`
-and audio follows the offline cache modes below. The custom browse and sign-in windows are
-`ui/m1plus_nemusic.bin` and `ui/m1plus_nelogin.bin`; the NetEase Settings page and its Audio
-Quality and Cache pickers are cards pages `m1plus_neset`, `m1plus_netquality` and `m1plus_necache`.
+NetEase Cloud Music streams directly from `https://interface.music.163.com` over Wi-Fi (no NAS
+or computer proxy). The entry is **Extras → NetEase Cloud Music** (`ACT_NEMUSIC`, window
+`m1plus_nemusic`). It is not a local or Subsonic library source: its rows and queue records are
+separate, and cached audio stays under `.m1plus/ne-audio/`. Synced line lyrics are cached under
+`ne-lyrics/` and audio follows the offline cache modes below. Custom windows: `ui/m1plus_nemusic.bin`
+and `ui/m1plus_nelogin.bin`; Settings/Audio Quality/Cache are cards pages `m1plus_neset`,
+`m1plus_netquality`, `m1plus_necache`.
 
 ## Quality
 
@@ -160,15 +159,14 @@ insensitive together).
   Standard right-aligned) and six rows: **Recommendations**, **Charts**, **Artists**, **Podcasts**,
   **My Music**, **Cached Songs**. The popup offers **Account** (sign-in), **Refresh Data**
   (reloads account and root) and **Settings**. The account is requested once per page/session
-  change (line "Loading…" while pending); a login/logout seen by the timer resets to the root.
+  change ("Loading…" while pending); login/logout resets to the root.
 - **Settings** (`m1plus_neset`): the popup's **Settings** row opens this cards page in both
   states; **Audio Quality** and **Cache** open their pickers, with the note "Caches played songs
   on the card, up to 2 GB.".
 - **Cached Songs** (`NP_CACHED`): local song rows from `ne_cache_rows`, sorted by `last_used`
   descending, no API request/spin; empty shows "No Results". Play/Shuffle pills and the shared
   track sheet; a row starts `ne_play_start_cached` from it in order (wrapping at the 500-row
-  `NE_QUEUE_MAX` window). Playback uses local files offline and in Off mode; missing files are
-  dropped when the list is built.
+  `NE_QUEUE_MAX` window). Playback uses local files offline and in Off mode; missing files drop.
 - **Recommendations L1** (`NP_REC_L1`): **Recommended Playlists** (personalized playlists; title
   and copywriter/count sub) and **Daily Recommendations** (recommended songs).
 - **Podcasts L1** (`NP_POD_L1`): **My Subscriptions** (`djradio/get/subed`) and **Discover
@@ -184,17 +182,19 @@ insensitive together).
   chart cache or automatic refresh.
 - **Artists** (`NP_ARTISTS`): three non-sticky filter rows: row 0 area All `-1`, Chinese `7`,
   Western `96`, Japanese `8`, Korean `16`, Other `0`; row 1 type All `-1`, Male `1`, Female `2`,
-  Group `3`; row 2 initial `Popular` `-1` (default), `A`–`Z` `65..90`, `#` `0`. Chips are 26 px
-  high in a 28 px pitch at y 54/82, then wrapped initial lines: 12 px text plus 12 px padding,
-  2 px gap, x 5..315. The selected chip paints a #2C2C2E pill (white 12 px `label_chip_on`), the
-  rest #AAAAAA `label_badge`, without mutating styles in paint. Artist rows start at
-  `54 + (2 + initial_rows) * 28 + 2`: 52 px single-line rows, 40 px square avatar at x 8 (cover
-  cache/placeholder), name x 56, chevron/hairline; loading, "No Results", error, retry footer,
-  scroll and paging use that top. Paging is `limit=30` with `initial`, cumulative rows capped at
-  1000. A filter tap resets offset 0, clears rows, drops the old generation and keeps the other
-  two filters; reselecting the same value is a no-op. Back restores all three filters. An artist
-  opens static L1 (`NP_ART_L1`) titled with its name and rows **Hot Songs** (`pod_ic_songs`) and
-  **Albums** (`pod_ic_albums`).
+  Group `3`; row 2 initial `Popular` `-1` (default), `A`–`Z` `65..90`, `#` `0`. All chips use
+  14 px text, 26 px height, 28 px pitch, 2 px gaps, x 5..315. Area/type labels are measured with
+  6 px padding, wrap when needed, then stretch each line to fill the width (13 locales fit one
+  line); initials use 12 px padding with compact left-aligned wrapping. The selected chip paints
+  a #2C2C2E pill (white 14 px `label_chip_on`), the rest #AAAAAA `label_chip_off`; `label_badge`
+  stays 12 px for VIP/TRIAL badges, without mutating styles in paint. Artist rows start at
+  `54 + (area_rows + type_rows + initial_rows) * 28 + 2`: 52 px single-line rows, 40 px square
+  avatar at x 8 (cover cache/placeholder), name x 56, chevron/hairline; loading, "No Results",
+  error, retry footer, scroll and paging use that top. Paging is `limit=30` with `initial`,
+  cumulative rows capped at 1000. A filter tap resets offset 0, clears rows, drops the old
+  generation and keeps the other two filters; reselecting the same value is a no-op. Back
+  restores all three filters. An artist opens static L1 (`NP_ART_L1`) titled with its name and
+  rows **Hot Songs** (`pod_ic_songs`) and **Albums** (`pod_ic_albums`).
 - **Artist pages**: **Hot Songs** (`NP_ARTIST_SONGS`) is a non-paged track list from
   `/api/artist/<id>` with Play/Shuffle pills, VIP/TRIAL badges, row sheet, likes and
   `ne_play_start`. **Albums** (`NP_ARTIST_ALBUMS`) is a paged `limit=30` two-line 64 px list of
@@ -474,14 +474,14 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 ## Possible improvements
 
 - Show the returned level on the Settings page and queue rows.
-- Keep a small verified compatibility table for NetEase response code changes and make the
-  quality fallback visible in the picker.
+- Keep a compatibility table for NetEase response code changes and show the quality fallback in
+  the picker.
 - Add hardware checks for long playback, URL rotation, download throughput and Bluetooth timing;
   consider a manual cache size/clear row.
 - Lyrics are line-synced only; the lyric cache needs the card, the cached-audio worker is serial
-  with no resume, and the stream record is not queued for stock gapless preload; queue handling
-  is bounded by the 500-slot session window.
+  with no resume, and the stream record is not queued for stock gapless preload; queues are
+  bounded by the 500-slot session window.
 
-**Known gaps:** offline cache real-device timing and storage-card behavior are verified only with
-mocked stock calls in Unicorn; eviction is automatic (no manual clear/size setting), and `.part`
-data is not resumed across a restart.
+**Known gaps:** offline cache timing and storage-card behavior are verified only with mocked
+stock calls in Unicorn; eviction is automatic (no manual clear/size setting), and `.part` data
+is not resumed across restarts.

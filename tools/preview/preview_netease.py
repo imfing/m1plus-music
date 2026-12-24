@@ -4,8 +4,8 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
-with a long Chinese nickname and six rows, the Artists filter/list page (area, type and wrapped initial filter rows, selected pills and the 52 px artist rows), a filtered variant and
-a Russian long-translation variant (Hot Songs and Albums rows), Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
+with a long Chinese nickname and six rows, the Artists filter/list page (measured and stretched 14 px area/type filter rows, a compactly wrapped 14 px initial row, selected pills and
+the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
 a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs list (local cache rows), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
@@ -26,12 +26,14 @@ TITLE_Y = O['LIST_TITLE_Y']; SUB_Y = O['LIST_SUB_Y']; TITLE_H = O['LIST_TITLE_H'
 CHEV = PI.M.pod_chevron((0x8A, 0x8A, 0x8A))
 MORE_RIGHT = O['RM_MORE_RIGHT']
 TRACK_TEXT_END = O['RM_MORE_RIGHT'] - O['RM_MORE_W'] + (O['RM_MORE_W'] - O['RM_DOTS_PX']) // 2 + O['RM_INK_X'] - O['RM_INK_GAP']
-# Artists page (patch/nepage.c NP_ART_*): two fixed filter rows then a wrapped initial row and 52 px artist rows; the selected chip has a #2C2C2E pill behind white 12 px text.
+# Artists page (patch/nepage.c NP_ART_*): all three filter groups are measured at 14 px and wrapped into x 5..315. Area/type use 6 px minimum padding and stretch each line to fill the
+# column; initials use 12 px padding and compact left-aligned wrapping. The selected chip has a #2C2C2E pill behind white 14 px text, unselected chips are #AAAAAA.
 ART_BAR_Y, ART_CHIP_H, ART_BAR_PITCH = 54, 26, 28
-ART_LEFT, ART_RIGHT, ART_CHIP_PAD, ART_CHIP_GAP = 5, 315, 12, 2
+ART_LEFT, ART_RIGHT, ART_PACK_PAD, ART_CHIP_PAD, ART_CHIP_GAP = 5, 315, 6, 12, 2
+ART_FONT_PX = 14
 ART_CHIP_ON = (0x2C, 0x2C, 0x2E)
-ART_AREAS = (('All', 5, 57), ('Chinese', 64, 45), ('Western', 111, 52), ('Japanese', 165, 56), ('Korean', 223, 47), ('Other', 272, 43))
-ART_TYPES = (('All', 7, 75), ('Male', 84, 75), ('Female', 161, 75), ('Group', 238, 75))
+ART_AREAS = ((-1, 'All'), (7, 'Chinese'), (96, 'Western'), (8, 'Japanese'), (16, 'Korean'), (0, 'Other'))
+ART_TYPES = ((-1, 'All'), (1, 'Male'), (2, 'Female'), (3, 'Group'))
 ART_INITIALS = ((-1, 'Popular'),) + tuple((c, chr(c)) for c in range(65, 91)) + ((0, '#'),)
 ARTISTS = (('林俊杰', 0), ('周杰伦', 1), ('Taylor Swift', 4), ('Adele', 8), ('宇多田ヒカル', 10), ('BTS', 2), ('Billie Eilish', 3))
 ARTISTS_CN_MALE = (('林俊杰', 0), ('周杰伦', 1), ('薛之谦', 4), ('李荣浩', 7), ('毛不易', 9), ('许嵩', 3), ('王力宏', 6))
@@ -115,36 +117,52 @@ def _root(s, logged):
     return im
 
 
-def _art_initials(s):
-    """The wrapped initial row as patch/nepage.c np_art_layout_chips lays it out: 12 px text plus 12 px padding, 2 px gap, x 5..315."""
+def _art_group(s, keys, init, pad, fill):
+    """One filter group as patch/nepage.c np_art_layout_group measures it at 14 px: wrap into x 5..315, then (fill) share
+    each line's leftover width across its chips. Returns [(index, label, x, w, row)] and the line count."""
     row, x, items = 0, ART_LEFT, []
-    for value, key in ART_INITIALS:
-        label = tr(s, key) if key == 'Popular' else key
-        w = min(s.font.width(label, 12) + ART_CHIP_PAD, ART_RIGHT - ART_LEFT)
+    for i, (value, key) in enumerate(keys):
+        label = (tr(s, key) if key == 'Popular' else key) if init else tr(s, key)
+        w = min(s.font.width(label, ART_FONT_PX) + pad, ART_RIGHT - ART_LEFT)
         if x > ART_LEFT and x + w > ART_RIGHT:
             row, x = row + 1, ART_LEFT
-        items.append((value, label, x, ART_BAR_Y + (2 + row) * ART_BAR_PITCH, w))
+        items.append([i, label, x, w, row])
         x += w + ART_CHIP_GAP
-    return items, ART_BAR_Y + (2 + row + 1) * ART_BAR_PITCH + 2
+    if fill:
+        i = 0
+        while i < len(items):
+            end = i
+            while end + 1 < len(items) and items[end + 1][4] == items[i][4]:
+                end += 1
+            count = end - i + 1
+            extra = ART_RIGHT - (items[end][2] + items[end][3])
+            if extra > 0:
+                base, rem, cx = extra // count, extra % count, ART_LEFT
+                for j in range(i, end + 1):
+                    items[j][3] += base + (1 if j - i < rem else 0)
+                    items[j][2] = cx
+                    cx += items[j][3] + ART_CHIP_GAP
+            i = end + 1
+    return items, row + 1
 
 
 def _artists_filters(s, im, area=0, typ=0, initial=-1):
     d = ImageDraw.Draw(im)
-    for row, items, sel in ((0, ART_AREAS, area), (1, ART_TYPES, typ)):
-        y = NAV + ART_BAR_Y + row * ART_BAR_PITCH
-        for i, (_, x, w) in enumerate(items):
-            if i == sel:
-                d.rectangle((x + 1, y + 1, x + w - 2, y + ART_CHIP_H - 2), fill=ART_CHIP_ON)
-        for i, (key, x, w) in enumerate(items):
-            s.text(im, x + w / 2, y + ART_CHIP_H / 2, tr(s, key), 12, INK if i == sel else GREY, 'm')
-    items, top = _art_initials(s)
-    for value, _, x, y0, w in items:
-        y = NAV + y0
-        if value == initial:
+    area_items, area_rows = _art_group(s, ART_AREAS, False, ART_PACK_PAD, True)
+    type_items, type_rows = _art_group(s, ART_TYPES, False, ART_PACK_PAD, True)
+    init_items, init_rows = _art_group(s, ART_INITIALS, True, ART_CHIP_PAD, False)
+    groups = ((area_items, 0, lambda i: i == area),
+              (type_items, area_rows, lambda i: i == typ),
+              (init_items, area_rows + type_rows, lambda i, keys=ART_INITIALS: keys[i][0] == initial))
+    for items, start, selected in groups:
+        draws = [(x, ART_BAR_Y + (start + row) * ART_BAR_PITCH, w) for i, _, x, w, row in items if selected(i)]
+        for x, y0, w in draws:
+            y = NAV + y0
             d.rectangle((x + 1, y + 1, x + w - 2, y + ART_CHIP_H - 2), fill=ART_CHIP_ON)
-    for value, label, x, y0, w in items:
-        s.text(im, x + w / 2, NAV + y0 + ART_CHIP_H / 2, label, 12, INK if value == initial else GREY, 'm')
-    return top
+        for i, label, x, w, row in items:
+            y = NAV + ART_BAR_Y + (start + row) * ART_BAR_PITCH
+            s.text(im, x + w / 2, y + ART_CHIP_H / 2, label, ART_FONT_PX, INK if selected(i) else GREY, 'm')
+    return ART_BAR_Y + (area_rows + type_rows + init_rows) * ART_BAR_PITCH + 2
 
 
 def _artists(s, area=0, typ=0, initial=-1, rows=ARTISTS):
