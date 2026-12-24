@@ -105,6 +105,7 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | [Radio](modules/radio.md) | Stations, directory, hciplayer playback |
 | [Subsonic](modules/subsonic.md) | Remote library, streaming, downloads |
 | [NetEase Cloud Music](modules/netease.md) | Direct streaming, QR sign-in, recommendations, charts, podcasts, My Music, quality, synced lyrics, offline audio cache |
+| [Stream cache](modules/streamtap.md) | Read-only hciplayer playback stream tee and NetEase While Playing cache adoption |
 | [Wi-Fi](modules/wifi.md) | hostap 2.12, own Wi-Fi page |
 | [Wi-Fi Transfer](modules/wifi-transfer.md) | Web server, api.cgi, thttpd limits |
 | [Update Library](modules/libupdate.md) | Own page, scan time record, scan-finish hook |
