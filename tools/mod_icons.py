@@ -144,6 +144,8 @@ DAILY = DAILY + VINYL
 import vu_art
 VU = list(vu_art.NAMES)
 DAILY = DAILY + VU
+# Existing generated pictures packed with png_pack (smallest lossless) to keep the release rootfs under stock: the large tape hub strips.
+PACKED = ('tape_hubs_normal', 'tape_hubs_chrome')
 # The Settings pages (tools/pod_settings.py, docs/modules/settings.md "Cards"): a 20 px glyph (CARD_GLYPH_PX, stroke 2) centred in a 24 px image on each row, by the row's label; the card's
 # chevron (Lucide chevron-right fitted to 9 x 15, #777777, stroke 2) and the picker's check (20 px, white).
 CARD_GLYPH_PX, CARD_CHEVRON, CARD_CHECK = 20, ('pod_chev', 10, 16, (0x8A,) * 3), ('pod_check', 20)
@@ -2035,7 +2037,7 @@ def cmd_generate():
     for n, im in sorted(files.items()):
         want = sizes.get(n)
         assert n in pod_names() + np_names() or n in NARROWED or im.size == ((TILE_N, TILE_N) if n in TILES else want), (n, im.size, want)
-        if n in VINYL or n in VU or n == 'pod_ic_vssettings': open(os.path.join(PNG, n + '.png'), 'wb').write(png_pack.pack(im))   # (the Vinyl and VU pictures, and the 20 px popup Settings glyph: smallest lossless, tools/png_pack.py)
+        if n in VINYL or n in VU or n in PACKED or n == 'pod_ic_vssettings': open(os.path.join(PNG, n + '.png'), 'wb').write(png_pack.pack(im))   # (the Vinyl and VU pictures, the packed tape hub strips and the 20 px popup Settings glyph: smallest lossless, tools/png_pack.py)
         else: im.save(os.path.join(PNG, n + '.png'), optimize=True)
     print(f'{len(files)} PNGs, {sum(os.path.getsize(os.path.join(PNG, f)) for f in os.listdir(PNG))} bytes -> {PNG}')
 
