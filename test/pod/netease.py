@@ -2900,5 +2900,181 @@ def lyric_tests(ctx):
     mt.call(PSYMS['ne_lyric_trim'], count=10_000_000)
     expect(not [c for c in mt.calls if c[0] in ('opendir', 'unlink')], 'lyric trim does nothing without the card')
 
+def paging_tests(ctx):
+    """NetEase paginated lists: scroll-triggered offset requests, incremental append, filtering, footer retry, stale results and the 1000-row cap."""
+    expect = ctx.expect
+
+    def pl(i, owned=True, special=0):
+        return {'id': i, 'name': f'PL {i}', 'userId': 42 if owned else 7, 'subscribed': not owned, 'specialType': special,
+                'trackCount': 1, 'picUrl': f'https://img/{i}'}
+
+    def pl_body(rows, more):
+        return _body({'code': 200, 'more': more, 'playlist': rows})
+
+    def album(i):
+        return {'id': i, 'name': f'Album {i}', 'artist': {'name': 'Art'}, 'picUrl': f'https://alb/{i}'}
+
+    def album_body(rows, more):
+        return _body({'code': 200, 'hasMore': more, 'data': rows})
+
+    def make_route(pages=None, default=None):
+        calls = []
+
+        def ans(req):
+            url, form = req['url'], form_dict(req)
+            if url.endswith('/api/nuser/account/get'): return _profile()
+            tag = ('playlists' if url.endswith('/api/user/playlist') else 'albums' if url.endswith('/api/album/sublist') else
+                   'sub' if url.endswith('/api/djradio/get/subed') else 'hot' if url.endswith('/api/djradio/hot/v1') else
+                   'programs' if url.endswith('/api/dj/program/byradio') else None)
+            if tag:
+                off = int(form.get('offset', '0'))
+                calls.append((tag, off, form))
+                v = pages.get((tag, off)) if pages else None
+                if v is None and default: v = default(tag, off, form)
+                if v is None:
+                    return _body({'code': 200, 'playlist': [], 'data': [], 'djRadios': [], 'programs': [], 'more': False, 'hasMore': False})
+                return v(req) if callable(v) else v
+            return _body({'code': 200})
+
+        return ans, calls
+
+    def enter(m, l1, row):
+        page_tap(m, text_y(m, l1))
+        page_tap(m, text_y(m, row))
+
+    def first_page(m):
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the first page request runs')
+        page_tick(m)
+
+    def scroll_bottom(m, margin=40):
+        h = m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H'])
+        off = max(0, h - O['GRID_VIEW_H'] - margin)
+        m.props[(m.sv, 'yoffset')] = off
+        scroll_to(m, off)
+        return off
+
+    # initial page at top: no automatic second request; scroll near bottom loads and appends; duplicate id is skipped; more=false ends
+    route, calls = make_route({('playlists', 0): pl_body([pl(i) for i in range(1, 51)], True),
+                               ('playlists', 50): pl_body([pl(50), pl(51)], False)})
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists')
+    first_page(m)
+    h1 = m.props.get((m.sv, 'virtual_h'), 0)
+    expect(len(calls) == 1 and calls[0][2].get('limit') == '50' and calls[0][2].get('offset') == '0' and 'PL 1' in paint_text(m),
+           f'initial paged request sends limit=50 offset=0 ({calls})')
+    page_tick(m); expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'top of a full page does not request the next page')
+    off = scroll_bottom(m); m.calls = []; page_tick(m)
+    expect(len(calls) == 1, 'scroll queues the page without sending the network request synchronously')
+    expect('Loading…' in paint_text(m, off), f'while the next page is pending the footer paints Loading… ({paint_text(m, off)})')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(calls) == 2 and calls[1][2].get('offset') == '50',
+           'the next page request uses offset 50')
+    page_tick(m)
+    h2 = m.props.get((m.sv, 'virtual_h'), 0)
+    expect(h2 > h1 and m.props.get((m.sv, 'yoffset')) == off, f'appending grows virtual_h without moving the scroll offset ({h1} -> {h2}, {m.props.get((m.sv, "yoffset"))})')
+    bottom = paint_text(m, max(0, h2 - O['GRID_VIEW_H']))
+    expect(bottom.count('PL 50') == 1 and 'PL 51' in bottom and 'Loading…' not in bottom,
+           f'appended rows keep the first page and skip the duplicate id ({bottom})')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 2, 'more=false stops further page requests')
+
+    # a short page with hasMore/more true keeps paging to the next offset
+    route, calls = make_route({('playlists', 0): pl_body([pl(i) for i in range(1, 51)], True),
+                               ('playlists', 50): pl_body([pl(51)], True),
+                               ('playlists', 51): pl_body([pl(52)], False)})
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists'); first_page(m)
+    scroll_bottom(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the short-page request runs')
+    page_tick(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and [c[1] for c in calls] == [0, 50, 51],
+           f'a short page with more=true requests the next offset ({[c[1] for c in calls]})')
+    page_tick(m)
+
+    # filtering can yield no rows from a page; it auto-advances and does not show No Results; both views filter by flags
+    for label, view, rows0, rows2, shown in (
+            ('Created', 'Created Playlists', [pl(i, owned=False) for i in range(1, 3)], [pl(3, owned=True)], 'PL 3'),
+            ('Subscribed', 'Subscribed Playlists', [pl(i, owned=True) for i in range(1, 3)], [pl(9, owned=False)], 'PL 9')):
+        route, calls = make_route({('playlists', 0): pl_body(rows0, True), ('playlists', 2): pl_body(rows2, False)})
+        m = _open_logged(route)
+        enter(m, 'My Music', view); first_page(m)
+        expect(not (m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'No Results'),
+               f'{label}: an empty filtered page with more does not show No Results')
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and [c[1] for c in calls] == [0, 2],
+               f'{label}: filtering advances to the next raw offset ({[c[1] for c in calls]})')
+        page_tick(m)
+        expect(shown in paint_text(m), f'{label}: the later owned/subscribed rows paint ({paint_text(m)})')
+
+    # a failed next page keeps rows and scroll; footer retries the same offset
+    failed = {'n': 0}
+    def page50(req):
+        failed['n'] += 1
+        return {'rc': 0, 'code': 500, 'body': b''} if failed['n'] == 1 else pl_body([pl(52)], False)
+    route, calls = make_route({('playlists', 0): pl_body([pl(i) for i in range(1, 51)], True), ('playlists', 50): page50})
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists'); first_page(m)
+    off = scroll_bottom(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing next-page job runs')
+    page_tick(m)
+    expect('PL 1' in paint_text(m) and m.props.get((m.sv, 'yoffset')) == off, 'a failed next page keeps loaded rows and scroll offset')
+    err_y = text_y(m, "Can't connect", off=off)
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 2, 'a failed next page is not retried every tick')
+    page_tap(m, err_y, off=off)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(calls) == 3 and calls[2][1] == 50,
+           'tapping the error footer retries the same offset')
+    page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    expect('PL 52' in paint_text(m, max(0, h - O['GRID_VIEW_H'])) and "Can't connect" not in paint_text(m, off),
+           'the retried page appends and clears the error footer')
+
+    # Back while a next page is in flight: the late result neither paints nor replaces the parent level
+    route, calls = make_route({('playlists', 0): pl_body([pl(i) for i in range(1, 51)], True),
+                               ('playlists', 50): pl_body([pl(51)], False)})
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists'); first_page(m)
+    scroll_bottom(m); page_tick(m)
+    page_click(m, 'btn_return')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the old page job finishes after Back')
+    page_tick(m)
+    t = paint_text(m)
+    expect('Recently Played' in t and 'Created Playlists' in t and all('PL ' not in x for x in t),
+           f'a stale page result does not touch the restored parent level ({t})')
+
+    # albums use the same paging path with their own endpoint
+    route, calls = make_route({('albums', 0): album_body([album(i) for i in range(1, 51)], True),
+                               ('albums', 50): album_body([album(51)], False)})
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Albums'); first_page(m)
+    expect(calls and calls[0][2] == {'limit': '50', 'offset': '0'}, f'albums request limit=50 offset=0 ({calls})')
+    scroll_bottom(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 50, 'albums scroll requests offset 50')
+    page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    expect('Album 51' in paint_text(m, max(0, h - O['GRID_VIEW_H'])), 'album page 2 appends its row')
+
+    # cap: 20 pages of 50 reach 1000 rows; the 21st request is not queued and the truncation caption shows
+    def cap_default(tag, off, form):
+        return pl_body([pl(off + i) for i in range(1, 51)], True)
+    route, calls = make_route(default=cap_default)
+    m = _open_logged(route)
+    enter(m, 'My Music', 'Created Playlists'); first_page(m)
+    for want_off in range(50, 1000, 50):
+        scroll_bottom(m); page_tick(m)
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, f'cap page at offset {want_off} runs')
+        page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    expect([c[1] for c in calls] == list(range(0, 1000, 50)), f'exactly 20 pages are requested ({len(calls)})')
+    expect('Showing first 1000 tracks' in paint_text(m, max(0, h - O['GRID_VIEW_H'])), 'the 1000-row cap paints the truncation caption')
+    scroll_bottom(m); page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 20, 'the cap stops further page requests')
+
+    # non-paged lists never issue a second offset request
+    m = _open_logged(_page_route())
+    enter(m, 'Recommendations', 'Daily Recommendations'); first_page(m)
+    page_tick(m)
+    rec_reqs = [q for q in m.site.reqs if q['url'].endswith('/api/v3/discovery/recommend/songs')]
+    expect(len(rec_reqs) == 1 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'Daily Recommendations does not page')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests,
-            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests]
+            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests]

@@ -33,6 +33,8 @@
 #define NP_FRAMES 8
 #define NP_TILES 40
 #define NP_ROW_LIKED 0x40
+#define NP_PAGE_NEAR 160
+#define NP_FOOTER_H 24
 
 enum {
     NP_ROOT,
@@ -78,10 +80,12 @@ static struct {
     int title_on, noscroll, dirty;
     int like_wait, like_idx[8], nlike_idx;
     int cover_wait;
+    int page_offset, page_more, page_loading_more, page_error;
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
 static void np_redraw(void);
+static void np_retry_more(void);
 
 static void np_copy(char *d, unsigned cap, const char *s) {
     unsigned n = 0;
@@ -99,6 +103,11 @@ static int np_is_track_kind(int k) {
 static int np_is_api_menu_kind(int k) {
     return k == NP_REC_PLAYLISTS || k == NP_POD_SUB || k == NP_POD_HOT || k == NP_MY_CREATED || k == NP_MY_SUBSCRIBED ||
            k == NP_MY_ALBUMS;
+}
+
+static int np_paged_kind(int k) {
+    return k == NP_REC_PLAYLISTS || k == NP_POD_SUB || k == NP_POD_HOT || k == NP_POD_PROGRAMS || k == NP_MY_CREATED ||
+           k == NP_MY_SUBSCRIBED || k == NP_MY_ALBUMS;
 }
 
 static int np_is_song_row(const ne_row_t *r) { return r && (r->kind == NE_ROW_SONG || r->kind == NE_ROW_PROGRAM); }
@@ -159,14 +168,23 @@ static void np_title_update(void) {
     if (np.fade) grid_fade(np.fade, off > 0);
 }
 
+static int np_footer_h(int kind) {
+    return np_paged_kind(kind) && (np.page_loading_more || np.page_error) ? NP_FOOTER_H : 0;
+}
+
+static int np_content_h(void) {
+    int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
+    int h = GRID_VIEW_H;
+    int end =
+        np_rows_top(kind) + np.rows.n * np_row_h(kind) + NP_BOTTOM + (np.rows.truncated ? 24 : 0) + np_footer_h(kind);
+    if (end > h) h = end;
+    return h;
+}
+
 static void np_update_layout(void) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int track = np_is_track_kind(kind);
-    int h = GRID_VIEW_H;
-    if (np.rows.n > 0) {
-        int end = np_rows_top(kind) + np.rows.n * np_row_h(kind) + NP_BOTTOM + (np.rows.truncated ? 24 : 0);
-        if (end > h) h = end;
-    }
+    int h = np_content_h();
     if (np.view) widget_resize(np.view, NP_W, h);
     if (np.sv) widget_set_prop_int(np.sv, "virtual_h", h);
     int pills = track && np.rows.n > 0 && !np.loading && !np.error_key;
@@ -184,7 +202,8 @@ static void np_update_status(void) {
         key = "Loading…";
     else if (np.error_key)
         key = np.error_key;
-    else if (np.rows.n == 0 && (np_is_track_kind(kind) || np_is_api_menu_kind(kind)))
+    else if (np.rows.n == 0 && (np_is_track_kind(kind) || np_is_api_menu_kind(kind)) &&
+             !(np_paged_kind(kind) && (np.page_more || np.page_loading_more || np.page_error)))
         key = "No Results";
     if (np.status) {
         if (key) {
@@ -332,6 +351,10 @@ static void np_load(int keep) {
     np.nlike_idx = 0;
     np.cover_wait = 0;
     np.account_pending = 0;
+    np.page_offset = 0;
+    np.page_more = 0;
+    np.page_loading_more = 0;
+    np.page_error = 0;
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     np_clear_rows();
     np_frame_t *f = &np.stack[np.depth];
@@ -717,6 +740,11 @@ static void np_paint(void *canvas, int off) {
         widget_prepare_text_style(np.st_sub, canvas);
         np_wide_text(canvas, np.st_sub, TR("Showing first 1000 tracks"), x, top + n * h + 4 - off, 260, 20);
     }
+    if (np_paged_kind(kind) && (np.page_loading_more || np.page_error)) {
+        widget_prepare_text_style(np.st_sub, canvas);
+        np_wide_text(canvas, np.st_sub, TR(np.page_loading_more ? "Loading…" : np_err_key(np.page_error)), x,
+                     top + n * h + 4 + (np.rows.truncated ? 24 : 0) - off, 260, 20);
+    }
 }
 
 static int np_on_paint(void *ctx, void *e) {
@@ -746,6 +774,11 @@ static int np_row_at(void *e) {
 }
 
 static int np_tap_retry(void) {
+    int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
+    if (np_paged_kind(kind) && np.page_error) {
+        np_retry_more();
+        return 1;
+    }
     if (np.loading || np.error_key || np.rows.n == 0) {
         np_load(1);
         return 1;
@@ -940,26 +973,110 @@ static void np_handle_account(ne_result_t *r) {
     np.dirty = 1;
 }
 
-static void np_filter_rows(int kind) {
-    if (!np.rows.v || !np.rows.n) return;
+static void np_filter_rows(ne_rows_t *rows, int kind) {
+    if (!rows || !rows->v || !rows->n) return;
     unsigned char want = kind == NP_MY_CREATED ? NE_ROW_OWNED : kind == NP_MY_SUBSCRIBED ? NE_ROW_SUBSCRIBED : 0;
     if (!want) return;
     int out = 0;
-    for (int i = 0; i < np.rows.n; ++i)
-        if (np.rows.v[i].flags & want) {
-            if (out != i) np.rows.v[out] = np.rows.v[i];
+    for (int i = 0; i < rows->n; ++i)
+        if (rows->v[i].flags & want) {
+            if (out != i) rows->v[out] = rows->v[i];
             ++out;
         }
-    np.rows.n = out;
+    rows->n = out;
+}
+
+static void np_append_rows(ne_rows_t *add, int kind) {
+    if (!add || !add->v || add->n <= 0) return;
+    np_filter_rows(add, kind);
+    int oldn = np.rows.n, room = NE_ROWS_MAX - oldn;
+    if (room <= 0 || add->n <= 0) return;
+    int maxnew = add->n < room ? add->n : room;
+    ne_row_t *nv = (ne_row_t *)calloc((unsigned)(oldn + maxnew), sizeof *nv);
+    if (!nv) return;
+    if (oldn && np.rows.v) memcpy(nv, np.rows.v, (unsigned)oldn * sizeof *nv);
+    int kept = 0;
+    for (int i = 0; i < add->n && kept < room; ++i) {
+        int dup = 0;
+        for (int j = 0; j < oldn + kept; ++j)
+            if (!strcmp(nv[j].id, add->v[i].id)) {
+                dup = 1;
+                break;
+            }
+        if (!dup) nv[oldn + kept++] = add->v[i];
+    }
+    if (!kept) {
+        free(nv);
+        return;
+    }
+    if (np.rows.v) free(np.rows.v);
+    np.rows.v = nv;
+    np.rows.n = oldn + kept;
+    if (np.rows.n >= NE_ROWS_MAX) {
+        np.rows.truncated = 1;
+        np.page_more = 0;
+    }
+}
+
+static int np_request_more(void) {
+    if (np.depth < 0 || np.depth >= NP_FRAMES) return 0;
+    int kind = np.stack[np.depth].kind;
+    if (!np_paged_kind(kind) || !np.page_more || np.loading || np.waiting_kind || np.page_loading_more ||
+        np.page_error || np.rows.n >= NE_ROWS_MAX)
+        return 0;
+    int scope = np_scope_for(kind);
+    if (!scope) return 0;
+    np.waiting_kind = NE_KIND_ROWS;
+    np.req_gen = np.gen;
+    np.page_loading_more = 1;
+    int r = ne_api_rows(scope, np_frame_id(kind), np.page_offset, np.gen);
+    if (r != NE_OK) {
+        np.page_loading_more = 0;
+        np.waiting_kind = 0;
+        np.req_gen = 0;
+        np.page_error = r;
+    }
+    return 1;
+}
+
+static void np_retry_more(void) {
+    np.page_error = 0;
+    np_request_more();
+    np_update_layout();
+    np_update_status();
+    np.dirty = 1;
 }
 
 static void np_handle_rows(ne_result_t *r) {
     int kind = np.stack[np.depth].kind;
+    int more = r->rows.more && r->rows.raw_n > 0;
+    int next = r->next_offset;
+    if (np.page_loading_more) {
+        np.waiting_kind = 0;
+        np.req_gen = 0;
+        np.page_loading_more = 0;
+        if (r->code != NE_OK) {
+            np.page_error = r->code;
+        } else {
+            np.page_error = 0;
+            np.page_offset = next;
+            np.page_more = more;
+            np_append_rows(&r->rows, kind);
+        }
+        np_update_layout();
+        np_update_status();
+        np_title_update();
+        np.dirty = 1;
+        return;
+    }
     np.waiting_kind = 0;
     np.loading = 0;
     np.req_gen = 0;
     if (r->code != NE_OK) {
         np_clear_rows();
+        np.page_offset = 0;
+        np.page_more = 0;
+        np.page_error = 0;
         np.error_key = np_err_key(r->code);
         np_update_layout();
         np_update_status();
@@ -971,7 +1088,14 @@ static void np_handle_rows(ne_result_t *r) {
     r->rows.v = (ne_row_t *)0;
     r->rows.n = 0;
     r->rows.truncated = 0;
-    np_filter_rows(kind);
+    np.page_offset = next;
+    np.page_more = more;
+    np.page_error = 0;
+    np_filter_rows(&np.rows, kind);
+    if (np.rows.n >= NE_ROWS_MAX) {
+        np.rows.truncated = 1;
+        np.page_more = 0;
+    }
     np.error_key = 0;
     np_update_layout();
     np_update_status();
@@ -1013,6 +1137,11 @@ static int neg_tick(const void *timer) {
     if (np.cover_wait > 0) {
         np_cover_tick();
         if (--np.cover_wait == 0) np.cover_wait = 0;
+    }
+    if (np.depth >= 0 && np_paged_kind(np.stack[np.depth].kind) && np.page_more && !np.loading && !np.waiting_kind &&
+        !np.page_loading_more && !np.page_error && np.rows.n < NE_ROWS_MAX &&
+        np_off() + GRID_VIEW_H + NP_PAGE_NEAR >= np_content_h()) {
+        if (np_request_more()) np.dirty = 1;
     }
     if (np.dirty) {
         np_update_layout();
