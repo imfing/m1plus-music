@@ -672,6 +672,10 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         ne_copy(path, sizeof path, "/api/v3/song/detail", ne_strlen("/api/v3/song/detail"));
         break;
     }
+    case NE_SCOPE_TOPLIST:
+        ne_copy(path, sizeof path, "/api/toplist", ne_strlen("/api/toplist"));
+        form[0] = 0;
+        break;
     default:
         return NE_ERR;
     }

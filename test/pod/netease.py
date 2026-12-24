@@ -627,6 +627,28 @@ def api_tests(ctx):
               lambda req, allr: expect(form_dict(req) == {'radioId': '88', 'limit': '50', 'offset': '0'}, 'programs offset form'))
     rows_case(NE_SCOPE_PLAYLISTS, '42', [body({'code': 200, 'more': True, 'playlist': [{'name': 'No id'}, json.loads(plrow(5))]})],
               lambda r, m: expect(len(r['rows']) == 1 and r['raw_n'] == 2 and r['next_offset'] == 2, 'raw count includes invalid elements in next_offset'))
+    # charts: one non-paged /api/toplist request with no form fields
+    chart_list = [{'id': 19723756, 'name': '飙升榜', 'updateFrequency': '每天更新', 'coverImgUrl': 'https://img/up'},
+                  {'id': 100, 'name': 'Other Chart', 'coverImgUrl': 'https://img/other'},
+                  {'id': 3779629, 'name': '新歌榜', 'updateFrequency': '每天更新', 'coverImgUrl': 'https://img/new'}]
+    _, res = rows_case(NE_SCOPE_TOPLIST, None, [body({'code': 200, 'list': chart_list, 'artistToplist': {'id': 1, 'name': '云音乐歌手榜'}})],
+                       lambda r, m: expect([x['id'] for x in r['rows']] == ['19723756', '100', '3779629']
+                                           and r['rows'][0]['title'] == '飙升榜' and r['rows'][0]['sub'] == '每天更新'
+                                           and r['rows'][0]['art'] == 'https://img/up' and r['rows'][1]['sub'] == ''
+                                           and r['more'] == 0 and r['raw_n'] == 0 and r['next_offset'] == 0,
+                                           f'toplist rows keep API order and non-paged metadata ({r})'),
+                       lambda req, allr: expect(req['url'] == 'https://interface.music.163.com/api/toplist' and req['url'].startswith('https://')
+                                                   and req['form'] == [] and form_dict(req) == {} and cookie_in(req).get('MUSIC_U') == 'token'
+                                                   and hdr(req, 'Referer') == 'https://music.163.com',
+                                                   f'toplist is an empty-form POST with the session cookie ({req["url"]}, {req["form"]})'))
+    for label, payload, want in (('auth 301', b'{"code":301}', NE_AUTH), ('missing list', b'{"code":200}', NE_ERR)):
+        mm = api_m([{'rc': 0, 'code': 200, 'body': payload}], jar=JAR)
+        rr = s32(mm.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_TOPLIST, a1=0, a2=0, a3=9, count=2_000_000))
+        expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=120_000_000) == 1, f'toplist {label} job runs')
+        res = api_take(mm)
+        expect(res['kind'] == K_ROWS and res['gen'] == 9 and res['code'] == want and res['rows'] == [] and res['raw_n'] == 0 and res['next_offset'] == 0 and res['freed'],
+               f'toplist {label} yields code {want} and frees rows ({res})')
+
     # playlist detail with missing tracks: two song-detail batches (32 + 1), reordered by requested trackIds
     ids = [1000 + i for i in range(33)]
     detail1 = {'code': 200, 'playlist': {'trackCount': 33, 'trackIds': [{'id': i} for i in ids], 'tracks': []}}
