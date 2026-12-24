@@ -21,6 +21,7 @@ typedef struct {
     unsigned gen;
     unsigned cancel_mark;
     int scope;
+    int area, type;
     int level;
     int like;
     int offset;
@@ -569,7 +570,24 @@ static int ne_refill_playlist(ne_job_t *job, const char *body, unsigned len, ne_
     return err;
 }
 
-static int ne_rows_page_limit(int scope) { return scope == NE_SCOPE_DJ_HOT ? 30 : 50; }
+static int ne_rows_page_limit(int scope) {
+    return scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_ARTISTS || scope == NE_SCOPE_ARTIST_ALBUMS ? 30 : 50;
+}
+
+static int ne_artist_area_ok(int area) {
+    return area == -1 || area == 0 || area == 7 || area == 8 || area == 16 || area == 96;
+}
+
+static int ne_artist_type_ok(int type) { return type == -1 || type == 1 || type == 2 || type == 3; }
+
+static int ne_id_path(char *path, unsigned cap, const char *prefix, const char *id) {
+    char enc[160];
+    unsigned el = m1_urlenc(enc, sizeof enc, 0, id);
+    if ((!el && id[0]) || el >= sizeof enc - 16) return 0;
+    enc[el] = 0;
+    int n = snprintf(path, cap, "%s%s", prefix, enc);
+    return n > 0 && (unsigned)n < cap;
+}
 
 static int ne_rows_form_page(char *form, unsigned cap, int scope, int offset, int *first) {
     char num[16];
@@ -676,6 +694,25 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         ne_copy(path, sizeof path, "/api/toplist", ne_strlen("/api/toplist"));
         form[0] = 0;
         break;
+    case NE_SCOPE_ARTISTS: {
+        if (!ne_artist_area_ok(job->area) || !ne_artist_type_ok(job->type)) return NE_ERR;
+        ne_copy(path, sizeof path, "/api/artist/list", ne_strlen("/api/artist/list"));
+        int n = snprintf(form, sizeof form, "type=%d&area=%d&initial=-1&limit=%d&offset=%d", job->type, job->area,
+                         ne_rows_page_limit(job->scope), job->offset);
+        if (n <= 0 || (unsigned)n >= sizeof form) return NE_ERR;
+        break;
+    }
+    case NE_SCOPE_ARTIST_SONGS:
+        if (!ne_id_path(path, sizeof path, "/api/artist/", id)) return NE_ERR;
+        form[0] = 0;
+        break;
+    case NE_SCOPE_ARTIST_ALBUMS: {
+        if (!ne_id_path(path, sizeof path, "/api/artist/albums/", id)) return NE_ERR;
+        int first = 1;
+        form[0] = 0;
+        if (!ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first)) return NE_ERR;
+        break;
+    }
     default:
         return NE_ERR;
     }
@@ -1293,8 +1330,22 @@ int ne_api_rows(int scope, const char *id, int offset, unsigned gen) {
     ne_job_t j;
     ne_make_job(&j, NE_KIND_ROWS, gen);
     j.scope = scope;
+    j.area = -1;
+    j.type = -1;
     j.offset = offset;
     if (id) ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
+    return ne_enqueue(&j, 1);
+}
+
+int ne_api_artists(int area, int type, int offset, unsigned gen) {
+    if (offset < 0 || offset > NE_LIST_MAX * 1000 || !ne_artist_area_ok(area) || !ne_artist_type_ok(type))
+        return NE_ERR;
+    ne_job_t j;
+    ne_make_job(&j, NE_KIND_ROWS, gen);
+    j.scope = NE_SCOPE_ARTISTS;
+    j.area = area;
+    j.type = type;
+    j.offset = offset;
     return ne_enqueue(&j, 1);
 }
 

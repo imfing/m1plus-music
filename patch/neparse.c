@@ -66,7 +66,8 @@ static int ne_bool_member(const char *j, unsigned n, const char *key, int *out) 
 
 int ne_scope_paged(int scope) {
     return scope == NE_SCOPE_PLAYLISTS || scope == NE_SCOPE_ALBUMS || scope == NE_SCOPE_DJ_SUB ||
-           scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_DJ_PROGRAMS;
+           scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_DJ_PROGRAMS || scope == NE_SCOPE_ARTISTS ||
+           scope == NE_SCOPE_ARTIST_ALBUMS;
 }
 
 /* A id-like field: a JSON string decoded, or a number's exact digits as text. Keeps ids beyond 32/53 bits. */
@@ -253,6 +254,67 @@ static int ne_song_row(const char *o, unsigned ol, ne_row_t *r) {
 
 static int ne_url_ok(const char *url, unsigned len);
 
+/* A cover URL member bounded to cap and NE_URL_MAX, with plain-HTTP NetEase URLs upgraded to https. */
+static int ne_secure_art(const char *o, unsigned ol, const char *key, char *dst, unsigned cap) {
+    const char *v;
+    unsigned vl;
+    if (ne_span(o, ol, key, &v, &vl) != PJ_M_STRING) return 0;
+    unsigned raw = vl >= 2 ? vl - 2 : 0;
+    if (raw >= NE_URL_MAX) return 0;
+    char u[NE_URL_MAX];
+    if (pj_member(o, ol, key, u, sizeof u) != PJ_M_STRING) return 0;
+    unsigned n = ne_len(u), skip;
+    if (n >= 8 && (u[4] | 32) == 's' && u[5] == ':' && u[6] == '/' && u[7] == '/')
+        skip = 8;
+    else if (n >= 7 && u[4] == ':' && u[5] == '/' && u[6] == '/')
+        skip = 7;
+    else
+        return 0;
+    if ((u[0] | 32) != 'h' || (u[1] | 32) != 't' || (u[2] | 32) != 't' || (u[3] | 32) != 'p') return 0;
+    unsigned rest = n - skip;
+    if (!rest || rest >= NE_URL_MAX - 8 || rest + 9 > cap) return 0;
+    char tmp[NE_URL_MAX];
+    memcpy(tmp, "https://", 8);
+    memcpy(tmp + 8, u + skip, rest);
+    tmp[8 + rest] = 0;
+    if (!ne_url_ok(tmp, 8 + rest)) return 0;
+    ne_copy(dst, cap, tmp, 8 + rest);
+    return 1;
+}
+
+/* One decoded string of alias[] (wrapped as an object so pcjson decodes escapes). */
+static int ne_alias_value(const char *ev, unsigned el, char *dst, unsigned cap) {
+    if (!ev || el < 2 || el > NE_ART || cap < 2) return 0;
+    char obj[NE_ART + 8];
+    memcpy(obj, "{\"a\":", 5);
+    memcpy(obj + 5, ev, el);
+    obj[5 + el] = '}';
+    return pj_member(obj, el + 6, "a", dst, cap) == PJ_M_STRING;
+}
+
+static int ne_artist_row(const char *o, unsigned ol, ne_row_t *r) {
+    memset(r, 0, sizeof *r);
+    r->kind = NE_ROW_ARTIST;
+    if (!ne_id(o, ol, "id", r->id, sizeof r->id)) return 0;
+    ne_str(o, ol, "name", r->title, sizeof r->title);
+    const char *arr;
+    unsigned al;
+    if (ne_arr(o, ol, "alias", &arr, &al)) {
+        unsigned at = 0;
+        const char *ev;
+        unsigned el;
+        while (pj_next(arr, al, &at, &ev, &el)) {
+            char alias[NE_SUB];
+            if (!ne_alias_value(ev, el, alias, sizeof alias) || !alias[0]) continue;
+            if (r->sub[0]) ne_append(r->sub, sizeof r->sub, ", ", 2);
+            ne_append(r->sub, sizeof r->sub, alias, ne_len(alias));
+        }
+    }
+    if (!ne_secure_art(o, ol, "img1v1Url", r->art, sizeof r->art))
+        ne_secure_art(o, ol, "picUrl", r->art, sizeof r->art);
+    return 1;
+}
+
 /* A chart object from /api/toplist list[]: id/name/frequency/cover as a playlist row. */
 static int ne_chart_row(const char *o, unsigned ol, ne_row_t *r) {
     memset(r, 0, sizeof *r);
@@ -415,11 +477,11 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
         ne_row_t r;
         int ok = 0;
         if (scope == NE_SCOPE_RECOMMEND || scope == NE_SCOPE_PLAYLIST_TRACKS || scope == NE_SCOPE_ALBUM_TRACKS ||
-            scope == NE_SCOPE_SONG_DETAILS)
+            scope == NE_SCOPE_SONG_DETAILS || scope == NE_SCOPE_ARTIST_SONGS)
             ok = ne_song_row(ev, el, &r);
         else if (scope == NE_SCOPE_PERSONALIZED || scope == NE_SCOPE_PLAYLISTS)
             ok = ne_playlist_row(ev, el, &r, scope == NE_SCOPE_PERSONALIZED, a->uid);
-        else if (scope == NE_SCOPE_ALBUMS)
+        else if (scope == NE_SCOPE_ALBUMS || scope == NE_SCOPE_ARTIST_ALBUMS)
             ok = ne_album_row(ev, el, &r);
         else if (scope == NE_SCOPE_DJ_SUB || scope == NE_SCOPE_DJ_HOT)
             ok = ne_podcast_row(ev, el, &r);
@@ -427,6 +489,8 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
             ok = ne_program_row(ev, el, &r);
         else if (scope == NE_SCOPE_TOPLIST)
             ok = ne_chart_row(ev, el, &r);
+        else if (scope == NE_SCOPE_ARTISTS)
+            ok = ne_artist_row(ev, el, &r);
         if (!ok) continue;
         if (ne_add(a, &r) < 0) return 0;
     }
@@ -583,6 +647,12 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
         if (ne_arr(j, n, "songs", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
     } else if (scope == NE_SCOPE_TOPLIST) {
         if (ne_arr(j, n, "list", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
+    } else if (scope == NE_SCOPE_ARTISTS) {
+        if (ne_arr(j, n, "artists", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
+    } else if (scope == NE_SCOPE_ARTIST_SONGS) {
+        if (ne_arr(j, n, "hotSongs", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
+    } else if (scope == NE_SCOPE_ARTIST_ALBUMS) {
+        if (ne_arr(j, n, "hotAlbums", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
     }
     if (!ok) {
         ne_rows_free(out);

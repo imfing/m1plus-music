@@ -112,13 +112,14 @@ def qr_tests(ctx):
            and m.call(PSYMS['neqr_make'], a0=m.cstr('ok'), a1=0, count=60000000) == 0, 'NULL text or bits is refused')
 
 
-NE_ROW_SONG, NE_ROW_PLAYLIST, NE_ROW_PODCAST, NE_ROW_PROGRAM, NE_ROW_ALBUM = 1, 2, 3, 4, 5
+NE_ROW_SONG, NE_ROW_PLAYLIST, NE_ROW_PODCAST, NE_ROW_PROGRAM, NE_ROW_ALBUM, NE_ROW_ARTIST = 1, 2, 3, 4, 5, 6
 NE_BADGE_VIP, NE_BADGE_TRIAL, NE_BADGE_PLAYING = 1, 2, 4
 NE_ROW_LIKED, NE_ROW_OWNED, NE_ROW_SUBSCRIBED = 8, 16, 32
 NE_SCOPE_PERSONALIZED, NE_SCOPE_RECOMMEND, NE_SCOPE_PLAYLISTS, NE_SCOPE_PLAYLIST_TRACKS = 1, 2, 3, 4
 NE_SCOPE_RECENT, NE_SCOPE_ALBUMS, NE_SCOPE_ALBUM_TRACKS, NE_SCOPE_DJ_SUB = 5, 6, 7, 8
 NE_SCOPE_DJ_HOT, NE_SCOPE_DJ_PROGRAMS, NE_SCOPE_SONG_DETAILS = 9, 10, 11
 NE_SCOPE_TOPLIST = 12
+NE_SCOPE_ARTISTS, NE_SCOPE_ARTIST_SONGS, NE_SCOPE_ARTIST_ALBUMS = 13, 14, 15
 ROW_SIZE, URL_SIZE, ROWS_SIZE = 680, 588, 20
 O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR = 0, 1, 2, 34, 162, 290, 418, 676
 
@@ -726,6 +727,158 @@ def api_tests(ctx):
         expect(res['kind'] == K_LOGOUT and res['code'] == NE_OK and res['gen'] == 4 and mm.site.reqs[0]['url'].endswith('/api/logout')
                and NE_COOKIE not in mm.fs and mm.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 0
                and mm.call(PSYMS['ne_auth_gen'], count=100000) == g0 + 1, 'logout clears the cookie file, memory and bumps auth_gen even if the request fails')
+
+
+def artist_tests(ctx):
+    """NetEase artist rows and scopes (patch/neparse.c, patch/neapi.c): aliases, HTTPS-upgraded avatars, hot songs/albums and /api/artist endpoints."""
+    expect = ctx.expect
+    expect((NE_ROW_ARTIST, NE_SCOPE_ARTISTS, NE_SCOPE_ARTIST_SONGS, NE_SCOPE_ARTIST_ALBUMS) == (6, 13, 14, 15),
+           'artist row kind and scopes follow the existing enum values')
+    m = Machine()
+    scope = lambda name: globals()['NE_SCOPE_' + name]
+
+    # artists: alias join, img1v1Url then picUrl, HTTP upgrade, bounds and malformed rows
+    j = ('{"code":200,"more":true,"artists":['
+         '{"id":3684,"name":"林俊杰","alias":["JJ Lin","Wayne Lim"],"img1v1Url":"http://p2.music.126.net/a.jpg","picUrl":"https://wrong/a.jpg"},'
+         '{"id":"3685","name":"Pic Only","alias":["A\\u0026B"],"picUrl":"http://p2.music.126.net/b.jpg"},'
+         '{"name":"No Id"},'
+         '"bad",'
+         '{"id":3686,"name":"Bad Img","img1v1Url":"ftp://p2.music.126.net/x.jpg","picUrl":"http://p2.music.126.net/c.jpg"},'
+         '{"id":3687,"name":"Long Img","img1v1Url":"http://p2.music.126.net/' + 'x' * 300 + '.jpg"},'
+         '{"id":3688,"name":"Huge Img","img1v1Url":"http://p2.music.126.net/' + 'y' * 600 + '.jpg"}]}')
+    r, rows, trunc, out, p = _rows(m, scope('ARTISTS'), j)
+    expect(r == 1 and [x['id'] for x in rows] == ['3684', '3685', '3686', '3687', '3688']
+           and all(x['kind'] == NE_ROW_ARTIST for x in rows)
+           and rows[0]['title'] == '林俊杰' and rows[0]['sub'] == 'JJ Lin, Wayne Lim'
+           and rows[0]['art'] == 'https://p2.music.126.net/a.jpg'
+           and rows[1]['sub'] == 'A&B' and rows[1]['art'] == 'https://p2.music.126.net/b.jpg'
+           and rows[2]['art'] == 'https://p2.music.126.net/c.jpg' and rows[3]['art'] == '' and rows[4]['art'] == '',
+           f'artist rows join aliases, upgrade images, enforce bounds and skip malformed entries ({rows})')
+    expect(_rows_meta(m, out) == (1, 7), f'artist paging metadata carries more and raw element count ({_rows_meta(m, out)})')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    r, rows, trunc, out, p = _rows(m, scope('ARTISTS'), '{"code":200,"more":false,"artists":[]}')
+    expect(r == 1 and rows == [] and _rows_meta(m, out) == (0, 0), 'an empty artist list parses with more=false')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(_rows(m, scope('ARTISTS'), '{"code":200}')[:3] == (0, [], 0), 'artist rows require the artists array')
+
+    # hotSongs reuse the existing song row parser
+    j = ('{"code":200,"hotSongs":['
+         '{"id":2001,"name":"Hot A","artists":[{"name":"Artist X"},{"name":"Artist Y"}],'
+         '"album":{"name":"Album Y","picUrl":"https://img/hot"},"duration":180000,"fee":1,"freeTrialInfo":{"start":0,"end":30}},'
+         '{"id":"2002","name":"Hot B","ar":[{"name":"Solo"}],"al":{"name":"Album Z","picUrl":"https://img/b"},"dt":12000,"fee":0}]}')
+    r, rows, trunc, out, p = _rows(m, scope('ARTIST_SONGS'), j)
+    expect(r == 1 and [x['id'] for x in rows] == ['2001', '2002'] and all(x['kind'] == NE_ROW_SONG for x in rows)
+           and rows[0]['title'] == 'Hot A' and rows[0]['sub'] == 'Artist X, Artist Y' and rows[0]['album'] == 'Album Y'
+           and rows[0]['art'] == 'https://img/hot' and rows[0]['dur'] == 180000
+           and rows[0]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == (NE_BADGE_VIP | NE_BADGE_TRIAL)
+           and rows[1]['title'] == 'Hot B' and rows[1]['sub'] == 'Solo' and rows[1]['album'] == 'Album Z' and rows[1]['dur'] == 12000
+           and rows[1]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == 0,
+           f'artist hotSongs parse as existing song rows with badges ({rows})')
+    expect(_rows_meta(m, out) == (-1, 0), 'artist hot songs are non-paged metadata')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(_rows(m, scope('ARTIST_SONGS'), '{"code":200}')[:3] == (0, [], 0), 'artist hot songs require hotSongs array')
+
+    # hotAlbums reuse the existing album row parser and are paged
+    j = ('{"code":200,"more":true,"hotAlbums":['
+         '{"id":501,"name":"Album 1","picUrl":"https://p3.music.126.net/a.jpg","publishTime":1577836800000},'
+         '{"id":"502","name":"Album 2","picUrl":"https://p3.music.126.net/b.jpg","publishTime":1609459200000}]}')
+    r, rows, trunc, out, p = _rows(m, scope('ARTIST_ALBUMS'), j)
+    expect(r == 1 and [x['id'] for x in rows] == ['501', '502'] and all(x['kind'] == NE_ROW_ALBUM for x in rows)
+           and rows[0]['title'] == 'Album 1' and rows[0]['art'] == 'https://p3.music.126.net/a.jpg'
+           and rows[1]['title'] == 'Album 2' and rows[1]['art'] == 'https://p3.music.126.net/b.jpg',
+           f'artist hotAlbums parse as existing album rows ({rows})')
+    expect(_rows_meta(m, out) == (1, 2), f'artist album paging metadata carries more and raw count ({_rows_meta(m, out)})')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    r, rows, trunc, out, p = _rows(m, scope('ARTIST_ALBUMS'), '{"code":200,"more":false,"hotAlbums":[{"id":501,"name":"Album 1","picUrl":"https://a"}]}')
+    expect(r == 1 and len(rows) == 1 and _rows_meta(m, out) == (0, 1), 'artist album more=false ends the list')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(_rows(m, scope('ARTIST_ALBUMS'), '{"code":200}')[:3] == (0, [], 0), 'artist hot albums require hotAlbums array')
+
+    JAR = 'MUSIC_U=token; __csrf=csrf'
+    def body(x): return {'rc': 0, 'code': 200, 'body': json.dumps(x, ensure_ascii=False).encode()}
+    def run_job(mm, fn, *args, count=120_000_000):
+        rr = s32(mm.call(fn, count=2_000_000, **{f'a{i}': v for i, v in enumerate(args)}))
+        return rr, mm.call(PSYMS['ne_api_step'], count=count), api_take(mm)
+
+    def rows_case(sc, ident, answers, check_rows=None, check_req=None, offset=0):
+        mm = api_m(answers, jar=JAR)
+        rr, st, res = run_job(mm, PSYMS['ne_api_rows'], sc, mm.cstr(ident) if ident is not None else 0, offset, 9)
+        expect(rr == NE_OK and st == 1 and res is not None and res['kind'] == K_ROWS and res['gen'] == 9 and res['code'] == NE_OK and res['freed'],
+               f'{sc}: rows result ({res})')
+        if check_rows: check_rows(res, mm)
+        if check_req: check_req(mm.site.reqs[0], mm.site.reqs)
+        return mm, res
+
+    # artist list POST form order and variants
+    ar = {'code': 200, 'more': True, 'artists': [{'id': 3684, 'name': '林俊杰', 'alias': ['JJ Lin'],
+                                                  'img1v1Url': 'http://p2.music.126.net/a.jpg'}]}
+    mm = api_m([body(ar)], jar=JAR)
+    rr, st, res = run_job(mm, PSYMS['ne_api_artists'], 7, -1, 0, 9)
+    expect(rr == NE_OK and st == 1 and res is not None and res['kind'] == K_ROWS and res['gen'] == 9 and res['code'] == NE_OK and res['freed']
+           and len(res['rows']) == 1 and res['rows'][0]['kind'] == NE_ROW_ARTIST and res['rows'][0]['id'] == '3684'
+           and res['rows'][0]['art'] == 'https://p2.music.126.net/a.jpg'
+           and res['more'] == 1 and res['raw_n'] == 1 and res['next_offset'] == 1,
+           f'ne_api_artists returns parsed artist rows with paging metadata ({res})')
+    req = mm.site.reqs[0]
+    expect(req['url'] == 'https://interface.music.163.com/api/artist/list'
+           and req['body'] == b'type=-1&area=7&initial=-1&limit=30&offset=0'
+           and req['form'] == [('type', '-1'), ('area', '7'), ('initial', '-1'), ('limit', '30'), ('offset', '0')]
+           and hdr(req, 'Content-Type') == 'application/x-www-form-urlencoded' and cookie_in(req).get('MUSIC_U') == 'token',
+           f'ne_api_artists POSTs type, area, initial, limit and offset in order ({req["body"]}, {req["form"]})')
+    for area, typ, off, want_body, nxt in (
+            (-1, -1, 0, b'type=-1&area=-1&initial=-1&limit=30&offset=0', 0),
+            (96, 1, 30, b'type=1&area=96&initial=-1&limit=30&offset=30', 32),
+            (0, 3, 60, b'type=3&area=0&initial=-1&limit=30&offset=60', 62)):
+        two = {'code': 200, 'more': True, 'artists': [{'id': 1, 'name': 'A'}, {'id': 2, 'name': 'B'}]} if nxt else ar
+        want_rows = (2 if nxt else 1)
+        mm = api_m([body(two)], jar=JAR)
+        rr, st, res = run_job(mm, PSYMS['ne_api_artists'], area, typ, off, 10)
+        req = mm.site.reqs[0]
+        expect(rr == NE_OK and st == 1 and res and res['rows'] and len(res['rows']) == want_rows
+               and req['body'] == want_body and res['next_offset'] == off + want_rows,
+               f'ne_api_artists variant area={area} type={typ} offset={off} ({req["body"]}, {res})')
+    mm = api_m([], jar=JAR)
+    for area, typ, off in ((5, -1, 0), (-2, -1, 0), (-1, 4, 0), (-1, 0, 0), (7, -1, -1), (7, -1, 1_000_001)):
+        expect(s32(mm.call(PSYMS['ne_api_artists'], a0=area, a1=typ, a2=off, a3=1, count=2_000_000)) == NE_ERR,
+               f'ne_api_artists refuses invalid params area={area} type={typ} offset={off}')
+    expect(mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not mm.site.reqs, 'rejected artist jobs are not queued')
+    mm = api_m([], jar=JAR); mm.wifi = -1
+    expect(s32(mm.call(PSYMS['ne_api_artists'], a0=-1, a1=-1, a2=0, a3=1, count=2_000_000)) == NE_NOWIFI
+           and mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not mm.site.reqs,
+           'ne_api_artists applies the guard before queueing')
+
+    # artist hot songs and albums use the row API and their own endpoints/forms
+    _, res = rows_case(NE_SCOPE_ARTIST_SONGS, '3684/88', [body({'code': 200, 'hotSongs': [
+        {'id': 2001, 'name': 'Hot A', 'artists': [{'name': 'Artist X'}], 'album': {'name': 'Album Y', 'picUrl': 'https://a'},
+         'duration': 180000, 'fee': 1, 'freeTrialInfo': {'start': 0, 'end': 30}}]})],
+        lambda r, m: expect(len(r['rows']) == 1 and r['rows'][0]['kind'] == NE_ROW_SONG and r['rows'][0]['id'] == '2001'
+                           and r['rows'][0]['title'] == 'Hot A' and r['rows'][0]['sub'] == 'Artist X' and r['rows'][0]['album'] == 'Album Y'
+                           and r['rows'][0]['art'] == 'https://a' and r['rows'][0]['dur'] == 180000
+                           and r['rows'][0]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == (NE_BADGE_VIP | NE_BADGE_TRIAL)
+                           and r['more'] == 0 and r['raw_n'] == 0 and r['next_offset'] == 0, f'artist hot song rows ({r["rows"]})'),
+        lambda req, allr: expect(req['url'] == 'https://interface.music.163.com/api/artist/3684%2F88' and req['form'] == [] and req['body'] == b'',
+                                 f'artist hot songs path is URL-encoded POST with no form ({req["url"]}, {req["body"]})'))
+    _, res = rows_case(NE_SCOPE_ARTIST_ALBUMS, '3684', [body({'code': 200, 'more': True, 'hotAlbums': [
+        {'id': 501, 'name': 'Album 1', 'picUrl': 'https://p3.music.126.net/a.jpg', 'publishTime': 1577836800000},
+        {'id': 502, 'name': 'Album 2', 'picUrl': 'https://p3.music.126.net/b.jpg'}]})],
+        lambda r, m: expect([x['id'] for x in r['rows']] == ['501', '502'] and all(x['kind'] == NE_ROW_ALBUM for x in r['rows'])
+                           and r['rows'][0]['title'] == 'Album 1' and r['rows'][0]['art'] == 'https://p3.music.126.net/a.jpg'
+                           and r['more'] == 1 and r['raw_n'] == 2 and r['next_offset'] == 2, f'artist album rows and paging ({r})'),
+        lambda req, allr: expect(req['url'] == 'https://interface.music.163.com/api/artist/albums/3684'
+                                and req['body'] == b'limit=30&offset=0' and req['form'] == [('limit', '30'), ('offset', '0')],
+                                f'artist albums POSTs limit 30 and offset ({req["url"]}, {req["form"]})'))
+    _, res = rows_case(NE_SCOPE_ARTIST_ALBUMS, '3684/88', [body({'code': 200, 'more': True, 'hotAlbums': [
+        {'id': 503, 'name': 'Album 3', 'picUrl': 'https://p3.music.126.net/c.jpg'}]})],
+        lambda r, m: expect(r['rows'][0]['id'] == '503' and r['more'] == 1 and r['raw_n'] == 1 and r['next_offset'] == 31,
+                           f'artist album offset 30 advances by the returned count ({r})'),
+        lambda req, allr: expect(req['url'] == 'https://interface.music.163.com/api/artist/albums/3684%2F88'
+                                and req['body'] == b'limit=30&offset=30' and req['form'] == [('limit', '30'), ('offset', '30')],
+                                f'artist album path encodes the id and pages at offset 30 ({req["url"]}, {req["form"]})'),
+        offset=30)
+    rows_case(NE_SCOPE_ARTIST_ALBUMS, '3684', [body({'code': 200, 'hotAlbums': [
+        {'id': 501, 'name': 'Album 1', 'picUrl': 'https://p3.music.126.net/a.jpg'}]})],
+        lambda r, m: expect(r['more'] == 0 and r['raw_n'] == 1 and r['next_offset'] == 1,
+                            f'artist albums short page without metadata ends ({r["more"]}, {r["next_offset"]})'))
 
 
 def login_tests(ctx):
@@ -4366,6 +4519,6 @@ def cache_tests(ctx):
     expect('Cached Songs' in paint_text(mc), 'Back returns from cached songs')
 
 
-SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, login_tests, login_ui_tests,
+SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
             charts_tests, cache_tests]

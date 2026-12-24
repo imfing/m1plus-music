@@ -9,7 +9,7 @@
 #define NE_URL_MAX 512
 #define NE_ROWS_MAX 1000
 
-enum { NE_ROW_SONG = 1, NE_ROW_PLAYLIST, NE_ROW_PODCAST, NE_ROW_PROGRAM, NE_ROW_ALBUM };
+enum { NE_ROW_SONG = 1, NE_ROW_PLAYLIST, NE_ROW_PODCAST, NE_ROW_PROGRAM, NE_ROW_ALBUM, NE_ROW_ARTIST };
 enum { NE_BADGE_VIP = 1, NE_BADGE_TRIAL = 2, NE_BADGE_PLAYING = 4 };
 /* Playlist grouping bits carried in ne_row_t.flags next to the badge bits (nepage.c splits created/subscribed lists and puts the liked list first). */
 enum { NE_ROW_LIKED = 8, NE_ROW_OWNED = 16, NE_ROW_SUBSCRIBED = 32 };
@@ -25,7 +25,10 @@ enum {
     NE_SCOPE_DJ_HOT,
     NE_SCOPE_DJ_PROGRAMS,
     NE_SCOPE_SONG_DETAILS,
-    NE_SCOPE_TOPLIST
+    NE_SCOPE_TOPLIST,
+    NE_SCOPE_ARTISTS,
+    NE_SCOPE_ARTIST_SONGS,
+    NE_SCOPE_ARTIST_ALBUMS
 };
 
 typedef struct {

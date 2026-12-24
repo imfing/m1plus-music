@@ -53,7 +53,7 @@ BN_KEEP = ['bd_fat', 'bd_present']
 NE_KEEP = ['ne_quality_level', 'ne_quality_label', 'ne_level_label', 'neqr_make', 'ne_rows_free', 'ne_parse_login_code', 'ne_parse_qr_key',
            'ne_parse_account', 'ne_parse_ids', 'ne_parse_rows', 'ne_parse_rows_uid', 'ne_parse_urls', 'ne_cookie_merge', 'ne_cookie_value', 'ne_cookie_parse_import',
            'ne_result_free', 'ne_api_start', 'ne_api_guard', 'ne_api_key', 'ne_api_poll_qr', 'ne_api_verify', 'ne_api_import', 'ne_api_logout',
-           'ne_api_account', 'ne_api_account_login', 'ne_api_login_invalidate', 'ne_api_rows', 'ne_api_urls', 'ne_api_like', 'ne_api_scrobble', 'ne_api_take', 'ne_api_take_match', 'ne_api_drop', 'ne_api_step', 'ne_auth_gen',
+           'ne_api_account', 'ne_api_account_login', 'ne_api_login_invalidate', 'ne_api_rows', 'ne_api_artists', 'ne_api_urls', 'ne_api_like', 'ne_api_scrobble', 'ne_api_take', 'ne_api_take_match', 'ne_api_drop', 'ne_api_step', 'ne_auth_gen',
            'ne_api_logged_in', 'ne_api_cancel_all', 'nelogin_open', 'nelogin_state', 'ne_cover_hash', 'ne_cover_get', 'ne_cover_trim', 'ne_play_start', 'ne_play_gen', 'ne_rec_ours', 'ne_playing_ours',
            'ne_api_lyric', 'ne_parse_lyric', 'ne_lyric_cache_path', 'ne_lyric_cache_exists', 'ne_lyric_access', 'ne_lyric_step', 'ne_lyric_trim', 'ne_lyric_trim_keep',
            'ne_rec_cover', 'ne_rec_thumb', 'ne_rec_size', 'ne_rec_level', 'ne_rec_liked', 'ne_like_toggle', 'ne_start_playqueue', 'ne_play_step', 'ne_play_stop', 'nemusic_open', 'nemusic_active', 'pod_open_nemusic',
