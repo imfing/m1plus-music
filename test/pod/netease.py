@@ -3614,14 +3614,11 @@ def paging_tests(ctx):
     expect('PL 1000' in t and 'Showing first 1000 tracks' not in t,
            f'an exact 1000-row list with more=false paints no truncation caption ({t})')
 
-    # Back to a deep scroll catches up; a failed catch-up clamps the offset so the loaded rows and error footer stay on screen
-    back50 = {'n': 0}
+    # Back to a deep scroll restores cached pages; a failed catch-up clamps the offset so the loaded rows and error footer stay on screen
     def back_default(tag, off, form):
         if tag == 'playlists' and off == 0: return pl_body([pl(i) for i in range(1, 51)], True)
-        if tag == 'playlists' and off == 50:
-            back50['n'] += 1
-            if back50['n'] == 1: return pl_body([pl(i) for i in range(51, 101)], True)
-            return {'rc': 0, 'code': 500, 'body': b''}
+        if tag == 'playlists' and off == 50: return pl_body([pl(i) for i in range(51, 101)], True)
+        if tag == 'playlists' and off == 100: return {'rc': 0, 'code': 500, 'body': b''}
         return pl_body([], False)
     route, calls = make_route(default=back_default)
     m = _open_logged(route)
@@ -3633,11 +3630,18 @@ def paging_tests(ctx):
     visible = [x for x in paint_text(m, 4500) if x.startswith('PL ')]
     page_tap(m, text_y(m, visible[0], off=4500), off=4500)
     page_click(m, 'btn_return')
+    expect(m.props.get((m.sv, 'yoffset')) == 4500 and any(x.startswith('PL ') for x in paint_text(m, 4500)),
+           'Back to the deep scroll shows the cached pages immediately')
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the child job runs after Back')
-    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the parent first page runs after Back')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 0,
+           'the parent background first-page refresh runs after Back')
     page_tick(m)
-    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 50,
-           'Back catch-up requests the next page from offset 50')
+    expect(m.props.get((m.sv, 'yoffset')) == 4500 and any(x.startswith('PL ') for x in paint_text(m, 4500)),
+           'an equal Back refresh keeps the cached pages and deep scroll')
+    m.props[(m.sv, 'yoffset')] = 99999; m.setword(m.sv + O['SC_YOFF'], 99999)
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 100,
+           'Back catch-up requests the next page from the cached offset 100')
     page_tick(m)
     h = m.props.get((m.sv, 'virtual_h'), 0); want = max(0, h - O['GRID_VIEW_H'])
     expect(m.props.get((m.sv, 'yoffset')) == want,
@@ -4468,17 +4472,26 @@ def artist_ui_tests(ctx):
     page_tap(m, text_y(m, 'Song A'))
     expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 0), 'an artist album song plays through ne_play_start')
     page_click(m, 'btn_return')
-    expect(m.wtext.get(m.widgets['label_title']) == 'Albums' and m.wtext.get(m.widgets['label_status']) == 'Loading…',
-           'Back from an album restores the artist Albums level while it reloads')
-    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    bottom = max(0, m.props.get((m.sv, 'virtual_h'), 0) - O['GRID_VIEW_H'])
+    expect(m.wtext.get(m.widgets['label_title']) == 'Albums'
+           and m.props.get((m.widgets['label_status'], 'visible')) == 0
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 0
+           and 'Album 31' in paint_text(m, bottom),
+           'Back from an album restores cached artist Albums immediately with no Loading')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Back queues the artist Albums background refresh')
+    page_tick(m)
+    expect('Album 31' in paint_text(m, max(0, m.props.get((m.sv, 'virtual_h'), 0) - O['GRID_VIEW_H'])),
+           'an equal artist Albums refresh keeps the cached second page')
     page_click(m, 'btn_return')
     expect(m.wtext.get(m.widgets['label_title']) == '林俊杰' and 'Album 1' not in paint_text(m), 'Back restores the artist L1 with no stale album rows')
     page_click(m, 'btn_return')
-    expect(m.wtext.get(m.widgets['label_title']) == 'Artists' and m.wtext.get(m.widgets['label_status']) == 'Loading…',
-           'Back restores the Artists list after the L1/Albums chain')
-    for _ in range(3):
-        if m.call(PSYMS['ne_api_step'], count=200_000_000) == 0: break
-        page_tick(m)
+    expect(m.wtext.get(m.widgets['label_title']) == 'Artists'
+           and m.props.get((m.widgets['label_status'], 'visible')) == 0
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 0
+           and '林俊杰' in paint_text(m),
+           'Back restores the cached Artists list immediately with no Loading')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Back queues the Artists background refresh')
+    page_tick(m)
     expect('林俊杰' in paint_text(m), 'the restored Artists list paints its rows')
 
     # Back restores the filter selection and scroll offset of the artist list
@@ -4508,16 +4521,20 @@ def artist_ui_tests(ctx):
     page_click(m, 'btn_return')
     expect(m.wtext.get(m.widgets['label_title']) == 'CN Male 7', 'Back from Albums restores the artist L1')
     page_click(m, 'btn_return')
-    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…', 'Back to the artist list starts a filtered reload')
-    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
-    expect(form_dict(m.site.reqs[-1]) == {'type': '1', 'area': '7', 'initial': '67', 'limit': '30', 'offset': '0'},
-           'Back requests the artist list with the selected area, type and initial')
-    expect(m.props.get((m.sv, 'yoffset')) == off and m.word(m.sv + O['SC_YOFF']) == off,
-           f'Back restores the artist list scroll offset ({m.props.get((m.sv, "yoffset"))})')
-    expect(selected_pill(m, 'Chinese', 0, off=off) and selected_pill(m, 'Male', 1, off=off)
+    expect(m.wtext.get(m.widgets['label_title']) == 'Artists'
+           and m.props.get((m.widgets['label_status'], 'visible')) == 0
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 0
+           and m.props.get((m.sv, 'yoffset')) == off and m.word(m.sv + O['SC_YOFF']) == off
+           and selected_pill(m, 'Chinese', 0, off=off) and selected_pill(m, 'Male', 1, off=off)
            and selected_pill(m, 'C', 2, off=off) and not selected_pill(m, 'All', 0, off=off)
            and not selected_pill(m, 'Popular', 2, off=off) and 'CN Male 7' in paint_text(m, off),
-           'Back restores the selected area/type/initial pills and scrolled rows')
+           'Back restores the cached filtered artist list, pills and scroll offset with no Loading')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Back queues the filtered artist list background refresh')
+    page_tick(m)
+    expect(form_dict(m.site.reqs[-1]) == {'type': '1', 'area': '7', 'initial': '67', 'limit': '30', 'offset': '0'},
+           'Back requests the artist list with the selected area, type and initial')
+    expect(m.props.get((m.sv, 'yoffset')) == off and 'CN Male 7' in paint_text(m, off),
+           f'Back keeps the filtered artist list scroll and rows after an equal refresh ({m.props.get((m.sv, "yoffset"))})')
 
     # logout from an artist page resets to the unlogged root with no Artists row
     state = {'artist_list': _artist_list_body([_artist_row(1)], False)}
@@ -5913,6 +5930,549 @@ def list_cache_tests(ctx):
     _list_clear(m)
     expect(NE_LIST_DIR + '/x.lst' in m.fs and not any(c[0] in ('opendir', 'unlink') for c in m.calls),
            'ne_list_clear is a no-op without the card')
+
+    list_cache_ui_tests(ctx)
+
+
+def _list_files(m):
+    return sorted(p for p in m.fs if p.startswith(NE_LIST_DIR + '/') and p.endswith('.lst'))
+
+
+def _list_cache_info(m, path):
+    raw = bytes(m.fs[path])
+    head = raw.split(b'\n', 1)[0].decode('latin-1').split('\t')
+    assert len(head) == 8 and head[0] == 'M1NL1', f'bad list cache header in {path}: {head}'
+    return {'raw': raw, 'first_n': int(head[1]), 'first_more': int(head[2]), 'more': int(head[3]),
+            'offset': int(head[4]), 'truncated': int(head[5]), 'row_count': int(head[6]), 'key': head[7]}
+
+
+def _list_sync_dir(m):
+    m.listing[NE_LIST_DIR] = [(p.rsplit('/', 1)[1], 8) for p in m.fs if p.startswith(NE_LIST_DIR + '/')]
+
+
+def list_cache_ui_tests(ctx):
+    """NetEase browse page list cache integration (patch/nepage.c + patch/neapi.c): cache-first rendering, refresh, paging, owner and logout."""
+    expect = ctx.expect
+
+    def step_job(m):
+        return _s32(m.call(PSYMS['ne_api_step'], count=200_000_000))
+
+    def enter(m, l1, row):
+        page_tap(m, text_y(m, l1))
+        page_tap(m, text_y(m, row))
+
+    def quiet(m, off=0, label=''):
+        t = paint_text(m, off)
+        expect(m.props.get((m.widgets['label_status'], 'visible')) == 0
+               and m.props.get((m.widgets['ne_spin'], 'visible')) == 0
+               and 'Loading…' not in t and "Can't connect" not in t and 'No Wi-Fi' not in t,
+               f'{label}: cached list is quiet without loading/error/spinner ({m.wtext.get(m.widgets["label_status"])}, {t[:8]})')
+
+    def scroll_bottom(m, margin=40):
+        h = m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H'])
+        off = max(0, h - O['GRID_VIEW_H'] - margin)
+        m.props[(m.sv, 'yoffset')] = off
+        scroll_to(m, off)
+        return off
+
+    # ---- online miss saves cache; reopen is cache-first; equal keeps rows/scroll/bytes; different replaces + updates cache
+    rows_a = [{'id': 100 + i, 'name': f'Rec {i}', 'copywriter': f'By {i}', 'picUrl': f'https://img/{i}'} for i in range(30)]
+    state = {'rec': rows_a}
+    base = _page_route(state)
+
+    def rec_route(req):
+        if req['url'].endswith('/api/personalized/playlist'):
+            return _body({'code': 200, 'result': state['rec']})
+        return base(req)
+
+    m = _open_logged(rec_route)
+    expect(m.fs.get(NE_LIST_OWNER) == b'42\n', 'successful account response persists the owner uid')
+    enter(m, 'Recommendations', 'Recommended Playlists')
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 1 and not _list_files(m),
+           'a cache miss keeps the existing Loading/spinner flow with no cache file')
+    expect(step_job(m) == 1, 'the cache-miss list request runs')
+    page_tick(m)
+    t = paint_text(m)
+    expect('Rec 0' in t and sum(x.startswith('Rec ') for x in t) >= 4, f'the first response paints its rows ({t[:8]})')
+    files = _list_files(m)
+    expect(len(files) == 1, f'the first list response writes one cache file ({files})')
+    p1 = files[0]
+    h1 = _list_cache_info(m, p1)
+    expect(h1['first_n'] == 30 and h1['first_more'] == 0 and h1['more'] == 0 and h1['offset'] == 0
+           and h1['truncated'] == 0 and h1['row_count'] == 30 and 'uid=42' in h1['key']
+           and b'Rec 0' in h1['raw'] and b'Rec 29' in h1['raw'],
+           f'the saved cache carries rows and first-page metadata with the account uid ({h1})')
+    raw1 = h1['raw']
+
+    page_click(m, 'btn_return')
+    expect('Recommended Playlists' in paint_text(m), 'Back returns to the Recommendations menu')
+    reqs_before = len(m.site.reqs)
+    page_tap(m, text_y(m, 'Recommended Playlists'))
+    expect('Rec 0' in paint_text(m), 'reopening paints cached rows immediately')
+    quiet(m, label='online cache hit')
+    expect(len(m.site.reqs) == reqs_before, 'the background refresh is queued but not sent before the worker step')
+    off = 400
+    m.props[(m.sv, 'yoffset')] = off
+    scroll_to(m, off)
+    expect(step_job(m) == 1 and len(m.site.reqs) == reqs_before + 1, 'reopening still queues the background refresh')
+    page_tick(m)
+    expect(m.fs[p1] == raw1 and not any(NE_LIST_DIR in str(c) for c in m.calls),
+           'an equal background result does not rewrite the cache file')
+    expect(m.props.get((m.sv, 'yoffset')) == off and any(x.startswith('Rec ') for x in paint_text(m, off)),
+           f'an equal refresh keeps cached rows and scroll offset ({m.props.get((m.sv, "yoffset"))})')
+    quiet(m, off, 'equal refresh')
+
+    page_click(m, 'btn_return')
+    rows_b = [{'id': 200 + i, 'name': f'Fresh {i}', 'copywriter': f'New {i}', 'picUrl': f'https://img/n{i}'} for i in range(10)]
+    state['rec'] = rows_b
+    page_tap(m, text_y(m, 'Recommended Playlists'))
+    expect('Rec 0' in paint_text(m), 'the changed list still shows cached rows before the refresh lands')
+    m.props[(m.sv, 'yoffset')] = off
+    scroll_to(m, off)
+    expect(step_job(m) == 1, 'the changed background request runs')
+    page_tick(m)
+    t = paint_text(m)
+    expect('Fresh 0' in t and 'Rec 0' not in t and sum(x.startswith('Fresh ') for x in t) >= 4,
+           f'a different refresh replaces the rows ({t[:8]})')
+    h2 = _list_cache_info(m, p1)
+    expect(h2['raw'] != raw1 and h2['first_n'] == 10 and h2['first_more'] == 0 and h2['row_count'] == 10
+           and b'Fresh 0' in h2['raw'] and b'Fresh 9' in h2['raw'] and b'Rec 0' not in h2['raw'],
+           f'a different refresh rewrites the cache ({h2["first_n"]}, {h2["row_count"]})')
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    want = max(0, h - O['GRID_VIEW_H'])
+    expect(want > 0 and m.props.get((m.sv, 'yoffset')) == want,
+           f'the different refresh clamps the old scroll offset instead of forcing top ({m.props.get((m.sv, "yoffset"))} -> {want})')
+    quiet(m, label='different refresh')
+
+    # ---- artist filter keys, chart list keys and My Created/Subscribed filter keys stay separate
+    def artist_rows(i, prefix):
+        return {'id': 3000 + i, 'name': f'{prefix} {i}', 'alias': [f'Alias {i}'], 'img1v1Url': f'https://img/ar{i}.jpg'}
+
+    def artist_route(req, form):
+        area = form.get('area', '-1')
+        prefix = 'CN Artist' if area == '7' else 'All Artist'
+        return _body({'code': 200, 'more': False, 'artists': [artist_rows(i, prefix) for i in range(10)]})
+
+    font = Ttf(os.path.join(WORK, 'rootfs/release/assets/default/raw/fonts/default.ttf'))
+
+    def open_artists(state_):
+        mm = page_m(_artist_route(state_), logged=True)
+        chip_on, chip_off = mm.widgets['label_chip_on'], mm.widgets['label_chip_off']
+        mm.measure_w = lambda w, tt: StbText(font, 16).layout(tt)[1] if w in (chip_on, chip_off) else len(tt) * 8
+        page_open(mm)
+        expect(step_job(mm) == 1, 'the artist test account request runs')
+        page_tick(mm)
+        page_tap(mm, text_y(mm, 'Artists'))
+        return mm
+
+    def tap_artist_chip(mm, label, row):
+        texts, _, _, _ = page_paint(mm)
+        for tt, (x, y, w, hh) in texts:
+            if tt == label and ((row == 0 and y < 81) or (row == 1 and 81 <= y < 110) or (row == 2 and y >= 110)):
+                page_tap(mm, y + hh // 2, x=x + w // 2)
+                return
+        raise AssertionError(f'no artist chip {label!r} in row {row}')
+
+    ma = open_artists({'artist_list': artist_route})
+    expect(step_job(ma) == 1, 'the All artists request runs')
+    page_tick(ma)
+    expect('All Artist 0' in paint_text(ma) and len(_list_files(ma)) == 1, 'the All artist list saves its cache')
+    all_file = _list_files(ma)[0]
+    all_info = _list_cache_info(ma, all_file)
+    expect('uid=' not in all_info['key'], 'public artist keys omit the account uid')
+    tap_artist_chip(ma, 'Chinese', 0)
+    expect(step_job(ma) == 1, 'the Chinese artist request runs')
+    page_tick(ma)
+    expect('CN Artist 0' in paint_text(ma) and len(_list_files(ma)) == 2, 'a different artist filter writes a separate cache file')
+    cn_file = next(p for p in _list_files(ma) if p != all_file)
+    cn_info = _list_cache_info(ma, cn_file)
+    expect(cn_info['key'] != all_info['key'] and 'uid=' not in cn_info['key']
+           and b'All Artist 0' in all_info['raw'] and b'CN Artist 0' in cn_info['raw'],
+           'artist filter caches have distinct public keys and their filtered rows')
+    ma.wifi = 0
+    art_reqs = len(ma.site.reqs)
+    page_tap(ma, text_y(ma, 'CN Artist 0'))
+    page_click(ma, 'btn_return')
+    expect('CN Artist 0' in paint_text(ma), 'Back to the Chinese artist list paints its cached rows offline')
+    quiet(ma, label='artist filter offline cache')
+    expect(step_job(ma) == 0 and len(ma.site.reqs) == art_reqs, 'the offline artist cache hit queues no network request')
+
+    mc = _open_logged(_charts_route())
+    enter(mc, 'Charts', 'Official Charts')
+    expect(step_job(mc) == 1, 'the Official Charts request runs')
+    page_tick(mc)
+    page_click(mc, 'btn_return')
+    page_tap(mc, text_y(mc, 'Other Charts'))
+    expect(step_job(mc) == 1, 'the Other Charts request runs')
+    page_tick(mc)
+    cfiles = _list_files(mc)
+    expect(len(cfiles) == 2, f'Official and Other Charts save separate cache files ({cfiles})')
+    cinfo = [_list_cache_info(mc, p) for p in cfiles]
+    expect(cinfo[0]['key'] != cinfo[1]['key'] and all('uid=' not in c['key'] for c in cinfo)
+           and any('飙升榜'.encode() in c['raw'] and '民谣榜'.encode() not in c['raw'] for c in cinfo)
+           and any('民谣榜'.encode() in c['raw'] and '飙升榜'.encode() not in c['raw'] for c in cinfo),
+           'chart main and other keys separate their filtered lists without a uid')
+
+    mm = _open_logged(_page_route())
+    enter(mm, 'My Music', 'Created Playlists')
+    expect(step_job(mm) == 1, 'the Created Playlists request runs')
+    page_tick(mm)
+    created_file = _list_files(mm)[0]
+    created_info = _list_cache_info(mm, created_file)
+    expect(b'Created 2' in created_info['raw'] and b'Liked' in created_info['raw'] and b'Fav' not in created_info['raw']
+           and 'uid=42' in created_info['key'],
+           'Created Playlists caches its owned rows under an account key')
+    page_click(mm, 'btn_return')
+    page_tap(mm, text_y(mm, 'Subscribed Playlists'))
+    expect(step_job(mm) == 1, 'the Subscribed Playlists request runs')
+    page_tick(mm)
+    sfiles = _list_files(mm)
+    expect(len(sfiles) == 2, 'Created and Subscribed Playlists use separate cache files')
+    sub_file = next(p for p in sfiles if p != created_file)
+    sub_info = _list_cache_info(mm, sub_file)
+    expect(sub_info['key'] != created_info['key'] and b'Fav' in sub_info['raw']
+           and b'Created 2' not in sub_info['raw'] and 'uid=42' in sub_info['key'],
+           'Subscribed Playlists caches its subscribed rows under a distinct account key')
+
+    # ---- offline hit is quiet and blocks paging; offline miss keeps the error path; refresh failure keeps cache
+    mo = _open_logged(_charts_route())
+    enter(mo, 'Charts', 'Official Charts')
+    expect(step_job(mo) == 1, 'the chart list loads before going offline')
+    page_tick(mo)
+    pchart = _list_files(mo)[0]
+    chart_raw = bytes(mo.fs[pchart])
+    net_before = len(mo.site.reqs)
+    mo.wifi = 0
+    page_click(mo, 'btn_return')
+    page_tap(mo, text_y(mo, 'Official Charts'))
+    expect('飙升榜' in paint_text(mo), 'offline cache hit paints the chart rows immediately')
+    quiet(mo, label='offline chart hit')
+    expect(step_job(mo) == 0 and len(mo.site.reqs) == net_before and mo.fs[pchart] == chart_raw,
+           'offline guard failure keeps the cache quietly with no network or rewrite')
+    page_tick(mo)
+    expect('飙升榜' in paint_text(mo) and 'Loading…' not in paint_text(mo), 'an offline stale tick keeps rows with no loading/footer')
+    page_click(mo, 'btn_return')
+    page_tap(mo, text_y(mo, 'Other Charts'))
+    expect(mo.props.get((mo.widgets['label_status'], 'visible')) == 1 and mo.wtext.get(mo.widgets['label_status']) == 'No Wi-Fi'
+           and not any(x in paint_text(mo) for x in OTHER_CHART_NAMES) and len(_list_files(mo)) == 1,
+           'an offline cache miss keeps the existing No Wi-Fi error and writes no cache')
+
+    # refresh failure with a cached list keeps rows with no error/status and no cache change
+    offstate = {}
+    mf = _open_logged(_charts_route(offstate))
+    enter(mf, 'Charts', 'Official Charts')
+    expect(step_job(mf) == 1, 'the refresh-failure chart list loads online')
+    page_tick(mf)
+    pfail = _list_files(mf)[0]
+    rawfail = bytes(mf.fs[pfail])
+    offstate['toplist_answer'] = {'rc': 0, 'code': 500, 'body': b''}
+    page_click(mf, 'btn_return')
+    page_tap(mf, text_y(mf, 'Official Charts'))
+    expect('飙升榜' in paint_text(mf), 'the cached chart shows before its failing refresh')
+    quiet(mf, label='before refresh failure')
+    expect(step_job(mf) == 1, 'the failing refresh request runs')
+    page_tick(mf)
+    expect('飙升榜' in paint_text(mf) and mf.fs[pfail] == rawfail,
+           'a failed background refresh keeps cached rows and the cache bytes')
+    quiet(mf, label='after refresh failure')
+
+    # ---- paged list: accumulated cache/offline, stale paging suppression, equal resume, append update, different reset
+    def pl(i, prefix='PL'):
+        return {'id': i, 'name': f'{prefix} {i}', 'userId': 42, 'subscribed': False, 'specialType': 0,
+                'trackCount': 1, 'picUrl': f'https://img/{i}'}
+
+    def pl_page(rows, more):
+        return _body({'code': 200, 'more': more, 'playlist': rows})
+
+    pages = {0: pl_page([pl(i) for i in range(1, 51)], True),
+             50: pl_page([pl(51), pl(52)], True)}
+    pcalls = []
+    pstate = {}
+
+    def pl_route(req):
+        url, form = req['url'], form_dict(req)
+        if url.endswith('/api/user/playlist'):
+            off = int(form.get('offset', '0'))
+            pcalls.append((off, form))
+            v = pages.get(off)
+            if callable(v): v = v(req, form)
+            if v is None: v = pl_page([], False)
+            return v
+        return pstate.get('base', _page_route())(req)
+
+    pstate['base'] = _page_route()
+    mp = _open_logged(pl_route)
+    enter(mp, 'My Music', 'Created Playlists')
+    expect(step_job(mp) == 1, 'the first paged list request runs')
+    page_tick(mp)
+    scroll_bottom(mp)
+    page_tick(mp)
+    expect(pcalls and pcalls[-1][0] == 0, 'scrolling queues the next page without sending it yet')
+    expect(step_job(mp) == 1 and pcalls[-1][0] == 50, 'the second page request uses offset 50')
+    page_tick(mp)
+    pp1 = _list_files(mp)[0]
+    pinfo = _list_cache_info(mp, pp1)
+    expect(pinfo['first_n'] == 50 and pinfo['first_more'] == 1 and pinfo['more'] == 1
+           and pinfo['offset'] == 52 and pinfo['row_count'] == 52
+           and b'PL 1' in pinfo['raw'] and b'PL 52' in pinfo['raw'],
+           f'the accumulated cache keeps first-page metadata and both pages ({pinfo["first_n"]}, {pinfo["offset"]}, {pinfo["row_count"]})')
+    praw = pinfo['raw']
+    nreqs = len(mp.site.reqs)
+
+    mp.wifi = 0
+    page_click(mp, 'btn_return')
+    page_tap(mp, text_y(mp, 'Created Playlists'))
+    offb = scroll_bottom(mp)
+    expect('PL 52' in paint_text(mp, offb) and 'PL 1' in paint_text(mp), 'offline paged cache displays both pages immediately')
+    quiet(mp, offb, 'offline paged hit')
+    page_tick(mp)
+    expect(step_job(mp) == 0 and len(mp.site.reqs) == nreqs and mp.fs[pp1] == praw,
+           'offline stale paging is suppressed and keeps the cache bytes')
+    expect('Loading…' not in paint_text(mp, offb) and "Can't connect" not in paint_text(mp, offb),
+           'offline stale paged cache shows no footer loading or error')
+
+    mp.wifi = 4
+    page_click(mp, 'btn_return')
+    page_tap(mp, text_y(mp, 'Created Playlists'))
+    expect('PL 1' in paint_text(mp), 'online reopen shows the cached first page before refreshing')
+    offp = scroll_bottom(mp)
+    expect('PL 52' in paint_text(mp, offp), 'online reopen shows the accumulated second cached page before refreshing')
+    page_tick(mp)
+    expect(step_job(mp) == 1 and pcalls[-1][0] == 0, 'the background first-page refresh runs')
+    expect(step_job(mp) == 0 and len(pcalls) == 3,
+           'stale/refreshing paging is blocked while the refresh result is pending')
+    page_tick(mp)
+    expect(mp.fs[pp1] == praw and 'PL 52' in paint_text(mp, scroll_bottom(mp)),
+           'an equal first-page refresh keeps the cached multi-page rows and bytes')
+    pages[52] = pl_page([pl(53)], False)
+    expect(step_job(mp) == 1 and pcalls[-1][0] == 52,
+           'after an equal refresh paging resumes from the cached next offset 52')
+    page_tick(mp)
+    h3 = _list_cache_info(mp, pp1)
+    expect(h3['first_n'] == 50 and h3['first_more'] == 1 and h3['more'] == 0
+           and h3['offset'] == 53 and h3['row_count'] == 53
+           and b'PL 53' in h3['raw'] and b'PL 1' in h3['raw'],
+           f'an appended page overwrites the full cache preserving first-page metadata ({h3["offset"]}, {h3["row_count"]})')
+    expect('PL 53' in paint_text(mp, scroll_bottom(mp)), 'the appended third page paints at the bottom')
+
+    page_click(mp, 'btn_return')
+    pages[0] = pl_page([pl(200 + i, 'New') for i in range(3)], True)
+    page_tap(mp, text_y(mp, 'Created Playlists'))
+    expect('PL 1' in paint_text(mp) and 'New 200' not in paint_text(mp), 'the old cached list shows before a different refresh')
+    expect(step_job(mp) == 1, 'the different first-page refresh runs')
+    page_tick(mp)
+    h4 = _list_cache_info(mp, pp1)
+    expect('New 200' in paint_text(mp) and h4['first_n'] == 3 and h4['first_more'] == 1
+           and h4['more'] == 1 and h4['offset'] == 3 and h4['row_count'] == 3
+           and b'PL 52' not in h4['raw'] and b'PL 53' not in h4['raw'],
+           f'a different first page replaces the list, resets paging and updates the cache ({h4["offset"]}, {h4["row_count"]})')
+    scroll_bottom(mp)
+    page_tick(mp)
+    pages[3] = pl_page([], False)
+    expect(step_job(mp) == 1 and pcalls[-1][0] == 3,
+           f'paging after a different refresh starts at the fresh next offset ({pcalls[-1][0]})')
+    page_tick(mp)
+
+    # ---- failed append preserves rows/cache and footer retry; save failure ignored
+    tries = {'n': 0}
+    pages2 = {0: pl_page([pl(i) for i in range(1, 51)], True)}
+
+    def pl_route2(req):
+        url, form = req['url'], form_dict(req)
+        if url.endswith('/api/user/playlist'):
+            off = int(form.get('offset', '0'))
+            if off == 50:
+                tries['n'] += 1
+                return {'rc': 0, 'code': 500, 'body': b''} if tries['n'] == 1 else pl_page([pl(51)], False)
+            return pages2.get(off, pl_page([], False))
+        return _page_route()(req)
+
+    mx = _open_logged(pl_route2)
+    enter(mx, 'My Music', 'Created Playlists')
+    expect(step_job(mx) == 1, 'the failed-append list loads')
+    page_tick(mx)
+    px = _list_files(mx)[0]
+    rawx = bytes(mx.fs[px])
+    scroll_bottom(mx)
+    page_tick(mx)
+    expect(step_job(mx) == 1, 'the failing next page request runs')
+    page_tick(mx)
+    hx = mx.props.get((mx.sv, 'virtual_h'), 0)
+    footer = max(0, hx - O['GRID_VIEW_H'])
+    expect("Can't connect" in paint_text(mx, footer) and mx.fs[px] == rawx,
+           'a failed append keeps rows and the existing cache bytes with a retry footer')
+    err_y = text_y(mx, "Can't connect", off=footer)
+    page_tap(mx, err_y, off=footer)
+    expect(step_job(mx) == 1, 'tapping the footer retries the same page')
+    page_tick(mx)
+    hx2 = _list_cache_info(mx, px)
+    expect('PL 51' in paint_text(mx, scroll_bottom(mx)) and hx2['row_count'] == 51 and b'PL 51' in hx2['raw'],
+           'the retried append succeeds and saves the full accumulated cache')
+    raw_after_retry = bytes(mx.fs[px])
+
+    # a failed cache save still updates the UI without an error
+    mx.fail.add(('write', px + '.tmp'))
+    pages2[0] = pl_page([pl(100 + i, 'SavedFail') for i in range(2)], False)
+    page_click(mx, 'btn_return')
+    page_tap(mx, text_y(mx, 'Created Playlists'))
+    expect(step_job(mx) == 1, 'the save-failure refresh runs')
+    page_tick(mx)
+    expect('SavedFail 100' in paint_text(mx) and mx.fs[px] == raw_after_retry, 'the UI updates even when the cache save fails')
+    quiet(mx, label='save failure ignored')
+    mx.fail.discard(('write', px + '.tmp'))
+
+    # ---- corrupt cache is a miss, unlinked, and replaced by the online response
+    cs = {'rec': rows_a[:2]}
+    cb = _page_route(cs)
+
+    def corrupt_route(req):
+        if req['url'].endswith('/api/personalized/playlist'):
+            return _body({'code': 200, 'result': cs['rec']})
+        return cb(req)
+
+    mcor = _open_logged(corrupt_route)
+    enter(mcor, 'Recommendations', 'Recommended Playlists')
+    expect(step_job(mcor) == 1, 'the corrupt-cache list loads')
+    page_tick(mcor)
+    pc = _list_files(mcor)[0]
+    mcor.fs[pc] = b'not a valid list cache\n'
+    page_click(mcor, 'btn_return')
+    page_tap(mcor, text_y(mcor, 'Recommended Playlists'))
+    expect(mcor.props.get((mcor.widgets['label_status'], 'visible')) == 1
+           and mcor.wtext.get(mcor.widgets['label_status']) == 'Loading…'
+           and mcor.props.get((mcor.widgets['ne_spin'], 'visible')) == 1 and pc not in mcor.fs,
+           'a corrupt cache is a miss and the bad file is unlinked')
+    expect(step_job(mcor) == 1, 'the corrupt-cache list requests fresh rows')
+    page_tick(mcor)
+    expect('Rec 0' in paint_text(mcor) and pc in mcor.fs and mcor.fs[pc].startswith(b'M1NL1\t'),
+           'the fresh response replaces the corrupt cache with a valid file')
+
+    # ---- account API owner hooks: account/account_login/import write owner, change clears, logout clears
+    ma = api_m([_profile(uid='42')], jar='MUSIC_U=token; __csrf=csrf')
+    expect(_list_owner_get(ma) == (0, '') and not _list_files(ma), 'the API account test starts without owner or lists')
+    expect(s32(ma.call(PSYMS['ne_api_account'], a0=5, count=2_000_000)) == NE_OK and step_job(ma) == 1, 'the account job runs')
+    res = api_take(ma)
+    expect(res and res['kind'] == K_ACCOUNT and res['code'] == NE_OK and res['uid'] == '42'
+           and ma.fs.get(NE_LIST_OWNER) == b'42\n' and _list_owner_get(ma) == (1, '42'),
+           'a successful account response writes the owner uid')
+    expect(_list_save(ma, 'acct:old', _list_write(ma, [{'id': '1', 'title': 'Old'}], first_n=1)) == 0, 'old account cache saved')
+    ma.site.answers = [_profile(uid='43')]
+    _list_sync_dir(ma)
+    expect(s32(ma.call(PSYMS['ne_api_account_login'], a0=6, count=2_000_000)) == NE_OK and step_job(ma) == 1, 'the account_login job runs')
+    res = api_take(ma)
+    expect(res and res['kind'] == K_ACCOUNT_LOGIN and res['code'] == NE_OK and res['uid'] == '43'
+           and ma.fs.get(NE_LIST_OWNER) == b'43\n' and _list_file('acct:old') not in ma.fs,
+           'account_login with a new uid clears the old list cache and writes the new owner')
+    expect(_list_save(ma, 'acct:import', _list_write(ma, [{'id': '2', 'title': 'Import'}], first_n=1)) == 0, 'import account cache saved')
+    ma.fs[NE_IMPORT] = b'Cookie: MUSIC_U=imported; __csrf=ic\r\n'
+    ma.site.answers = [_profile(uid='44')]
+    _list_sync_dir(ma)
+    expect(s32(ma.call(PSYMS['ne_api_import'], a0=7, count=2_000_000)) == NE_OK and step_job(ma) == 1, 'the import job runs')
+    res = api_take(ma)
+    expect(res and res['kind'] == K_IMPORT and res['code'] == NE_OK and res['uid'] == '44'
+           and ma.fs.get(NE_LIST_OWNER) == b'44\n' and _list_file('acct:import') not in ma.fs and NE_IMPORT not in ma.fs,
+           'a successful import changes owner, clears old lists and deletes the import file')
+    expect(_list_save(ma, 'acct:logout', _list_write(ma, [{'id': '3', 'title': 'Logout'}], first_n=1)) == 0, 'logout account cache saved')
+    _list_sync_dir(ma)
+    expect(s32(ma.call(PSYMS['ne_api_logout'], a0=8, count=2_000_000)) == NE_OK and step_job(ma) == 1, 'the logout job runs')
+    res = api_take(ma)
+    expect(res and res['kind'] == K_LOGOUT and res['code'] == NE_OK and NE_COOKIE not in ma.fs
+           and _list_file('acct:logout') not in ma.fs and NE_LIST_OWNER not in ma.fs and not _list_files(ma),
+           'API logout clears the cookie, list files and owner without a browse window')
+
+    # ---- offline startup uses persisted owner; a different uid misses; owner change/UI logout clear lists
+    uidbase = {}
+
+    def uid_route(uid):
+        b = _page_route(uidbase)
+        def ans(req):
+            if req['url'].endswith('/api/nuser/account/get'):
+                return _profile(uid=uid)
+            return b(req)
+        return ans
+
+    def no_uid_route(req):
+        if req['url'].endswith('/api/nuser/account/get'):
+            return {'rc': 0, 'code': 500, 'body': b''}
+        return _page_route()(req)
+
+    mnu = page_m(no_uid_route, logged=True)
+    expect(page_open(mnu) == 0 and step_job(mnu) == 1, 'the failing account request runs')
+    page_tick(mnu)
+    page_tap(mnu, text_y(mnu, 'Recommendations'))
+    page_tap(mnu, text_y(mnu, 'Recommended Playlists'))
+    expect(mnu.props.get((mnu.widgets['label_status'], 'visible')) == 1
+           and mnu.wtext.get(mnu.widgets['label_status']) == 'Loading…', 'an account list without a uid keeps the normal loading flow')
+    expect(step_job(mnu) == 1, 'the account list without a uid requests rows')
+    page_tick(mnu)
+    expect('Daily 推荐' in paint_text(mnu) and not _list_files(mnu) and NE_LIST_OWNER not in mnu.fs,
+           'an account list without a memory/owner uid is served normally and never read or cached')
+
+    m1 = _open_logged(uid_route('42'))
+    enter(m1, 'Recommendations', 'Recommended Playlists')
+    expect(step_job(m1) == 1, 'the owner test list loads online')
+    page_tick(m1)
+    owner_files = _list_files(m1)
+    expect(m1.fs.get(NE_LIST_OWNER) == b'42\n' and len(owner_files) == 1, 'the online account saved owner 42 and one list file')
+    owner_raw = bytes(m1.fs[owner_files[0]])
+    m2 = page_m(uid_route('42'), logged=True)
+    m2.fs = dict(m1.fs)
+    m2.wifi = 0
+    expect(page_open(m2) == 0, 'the offline family page opens with the saved cookie and owner')
+    page_tap(m2, text_y(m2, 'Recommendations'))
+    page_tap(m2, text_y(m2, 'Recommended Playlists'))
+    expect('Daily 推荐' in paint_text(m2) and not m2.site.reqs, 'offline startup loads the account list using the persisted owner uid')
+    quiet(m2, label='offline owner cache')
+    m3 = page_m(uid_route('43'), logged=True)
+    m3.fs = dict(m1.fs)
+    m3.fs[NE_LIST_OWNER] = b'43\n'
+    m3.wifi = 0
+    expect(page_open(m3) == 0, 'the different-owner offline page opens')
+    page_tap(m3, text_y(m3, 'Recommendations'))
+    page_tap(m3, text_y(m3, 'Recommended Playlists'))
+    expect(m3.props.get((m3.widgets['label_status'], 'visible')) == 1 and m3.wtext.get(m3.widgets['label_status']) == 'No Wi-Fi'
+           and 'Daily 推荐' not in paint_text(m3) and m1.fs[owner_files[0]] == owner_raw and not m3.site.reqs,
+           'a different uid does not hit the old account cache and leaves its file untouched')
+
+    m4 = page_m(uid_route('43'), logged=True)
+    m4.fs = dict(m1.fs)
+    _list_sync_dir(m4)
+    expect(page_open(m4) == 0 and step_job(m4) == 1, 'a new session account request runs')
+    page_tick(m4)
+    expect(m4.fs.get(NE_LIST_OWNER) == b'43\n' and not _list_files(m4),
+           'an existing-session account response for a new uid clears the old list files and updates the owner')
+
+    mfall = _open_logged(uid_route('42'))
+    enter(mfall, 'Recommendations', 'Recommended Playlists')
+    expect(step_job(mfall) == 1, 'the UI logout fallback list loads')
+    page_tick(mfall)
+    _list_sync_dir(mfall)
+    mfall.fail.add(('opendir', NE_LIST_DIR))
+    expect(s32(mfall.call(PSYMS['ne_api_logout'], a0=9, count=2_000_000)) == NE_OK and step_job(mfall) == 1,
+           'logout runs while the cache directory listing is unavailable')
+    mfall.fail.discard(('opendir', NE_LIST_DIR))
+    expect(mfall.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 0 and _list_files(mfall),
+           'the logout cleared the in-memory session while list files remain for the UI fallback')
+    page_tick(mfall)
+    expect('Sign in to NetEase Cloud Music' in paint_text(mfall) and not _list_files(mfall)
+           and NE_LIST_OWNER not in mfall.fs, 'a logged true->false tick transition clears the list cache and owner')
+
+    mfgo = _open_logged(uid_route('42'))
+    enter(mfgo, 'Recommendations', 'Recommended Playlists')
+    expect(step_job(mfgo) == 1, 'the foreground logout fallback list loads')
+    page_tick(mfgo)
+    _list_sync_dir(mfgo)
+    mfgo.fail.add(('opendir', NE_LIST_DIR))
+    expect(s32(mfgo.call(PSYMS['ne_api_logout'], a0=10, count=2_000_000)) == NE_OK and step_job(mfgo) == 1,
+           'foreground logout runs while the cache listing is unavailable')
+    mfgo.fail.discard(('opendir', NE_LIST_DIR))
+    expect(mfgo.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 0 and _list_files(mfgo),
+           'foreground logout cleared the session while list files remain')
+    fn, fctx = mfgo.bound[(mfgo.window, O['EVT_WINDOW_TO_FG'])]
+    mfgo.call(fn, a0=fctx, a1=0, count=120_000_000)
+    expect('Sign in to NetEase Cloud Music' in paint_text(mfgo) and not _list_files(mfgo)
+           and NE_LIST_OWNER not in mfgo.fs, 'a foreground logged true->false transition clears the list cache and owner')
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,

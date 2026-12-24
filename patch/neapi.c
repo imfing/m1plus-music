@@ -9,6 +9,7 @@
 #include "neparse.h"
 #include "nequal.h"
 #include "nelyric.h"
+#include "nelist.h"
 #include "neapi.h"
 
 #define NE_COOKIE_MAX 2048
@@ -850,6 +851,7 @@ static int ne_run_account(ne_job_t *job, ne_result_t *res) {
     int ok = ne_parse_account(body, len, res->uid, sizeof res->uid, res->nick, sizeof res->nick, &res->vip);
     free(body);
     if (!ok) return biz == 200 ? NE_AUTH : NE_ERR;
+    ne_list_owner_set(res->uid);
     return NE_OK;
 }
 
@@ -895,6 +897,7 @@ static int ne_run_import(ne_job_t *job, ne_result_t *res) {
     pthread_mutex_unlock(ne_mu);
     if (saved < 0) return NE_ERR;
     unlink(NE_COOKIE_IMPORT);
+    ne_list_owner_set(res->uid);
     return NE_OK;
 }
 
@@ -913,6 +916,7 @@ static int ne_run_logout(ne_job_t *job, ne_result_t *res) {
     pthread_mutex_unlock(ne_mu);
     unlink(NE_COOKIE_FILE);
     unlink(NE_COOKIE_FILE ".tmp");
+    ne_list_clear();
     return NE_OK;
 }
 

@@ -13,6 +13,7 @@
 #include "necover.h"
 #include "neaudio.h"
 #include "neapi.h"
+#include "nelist.h"
 #include "neplay.h"
 #include "nelogin.h"
 #include "nepage.h"
@@ -119,6 +120,8 @@ static struct {
     int like_wait, like_idx[8], nlike_idx;
     int cover_wait;
     int page_offset, page_more, page_loading_more, page_error;
+    int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok;
+    char cache_key[NE_LIST_KEY_MAX];
     int filter_down;
     int art_area_x[NP_ART_AREA_N], art_area_w[NP_ART_AREA_N];
     int art_type_x[NP_ART_TYPE_N], art_type_w[NP_ART_TYPE_N];
@@ -510,6 +513,80 @@ static void np_request_account(void) {
     }
 }
 
+static int np_cache_account_kind(int kind) {
+    return kind == NP_REC_PLAYLISTS || kind == NP_REC_DAILY || kind == NP_POD_SUB || kind == NP_MY_RECENT ||
+           kind == NP_MY_CREATED || kind == NP_MY_SUBSCRIBED || kind == NP_MY_ALBUMS;
+}
+
+/* Stable printable key for the current list frame: kind/scope/id/artist filters and the account uid only for account lists. */
+static int np_cache_key(char *out, unsigned cap) {
+    if (np.depth < 0 || np.depth >= NP_FRAMES) return 0;
+    np_frame_t *f = &np.stack[np.depth];
+    int scope = np_scope_for(f->kind);
+    if (!scope) return 0;
+    int acct = np_cache_account_kind(f->kind);
+    if (acct && !np.uid[0]) return 0;
+    const char *id = np_frame_id(f->kind);
+    if (!id) id = "";
+    int n = snprintf(out, cap, "kind=%d;scope=%d;id=%s;area=%d;type=%d;init=%d", f->kind, scope, id, f->area, f->type,
+                     f->initial);
+    if (n < 0 || (unsigned)n >= cap) return 0;
+    if (acct) {
+        int m = snprintf(out + n, cap - (unsigned)n, ";uid=%s", np.uid);
+        if (m < 0 || (unsigned)m >= cap - (unsigned)n) return 0;
+        n += m;
+    }
+    if (n <= 0 || n >= NE_LIST_KEY_MAX) return 0;
+    for (int i = 0; i < n; ++i) {
+        unsigned char c = (unsigned char)out[i];
+        if (c < 0x20 || c > 0x7e) return 0;
+    }
+    return 1;
+}
+
+static void np_cache_save(void) {
+    if (!np.cache_ok) return;
+    ne_list_cache_t c;
+    memset(&c, 0, sizeof c);
+    c.rows.v = np.rows.v;
+    c.rows.n = np.rows.n;
+    c.rows.truncated = np.rows.truncated ? 1 : 0;
+    c.rows.more = np.page_more;
+    c.rows.raw_n = np.rows.n;
+    c.more = np.page_more;
+    c.offset = np.page_offset;
+    c.truncated = np.rows.truncated ? 1 : 0;
+    c.first_n = np.cache_first_n;
+    c.first_more = np.cache_first_more;
+    (void)ne_list_save(np.cache_key, &c);
+}
+
+static int np_cache_str_same(const char *a, const char *b) {
+    for (;;) {
+        unsigned char ca = (unsigned char)*a++, cb = (unsigned char)*b++;
+        if (!ca || !cb) return ca == cb;
+        if (ca < 0x20 || ca == 0x7f) ca = ' ';
+        if (cb < 0x20 || cb == 0x7f) cb = ' ';
+        if (ca != cb) return 0;
+    }
+}
+
+static int np_row_same(const ne_row_t *a, const ne_row_t *b) {
+    return a->kind == b->kind && a->flags == b->flags && a->duration_ms == b->duration_ms &&
+           np_cache_str_same(a->id, b->id) && np_cache_str_same(a->title, b->title) &&
+           np_cache_str_same(a->sub, b->sub) && np_cache_str_same(a->album, b->album) &&
+           np_cache_str_same(a->art, b->art);
+}
+
+/* Fresh first page (already filtered/truncated) matches the cached first page's rows and more flag. */
+static int np_cache_same(const ne_rows_t *fresh, int more) {
+    if (fresh->n != np.cache_first_n || more != np.cache_first_more) return 0;
+    if (fresh->n > np.rows.n || (fresh->n > 0 && (!fresh->v || !np.rows.v))) return 0;
+    for (int i = 0; i < fresh->n; ++i)
+        if (!np_row_same(&fresh->v[i], &np.rows.v[i])) return 0;
+    return 1;
+}
+
 static void np_load(int keep) {
     (void)keep;
     if (np.depth < 0 || np.depth >= NP_FRAMES) return;
@@ -532,6 +609,12 @@ static void np_load(int keep) {
     np.page_more = 0;
     np.page_loading_more = 0;
     np.page_error = 0;
+    np.refreshing = 0;
+    np.cache_stale = 0;
+    np.cache_first_n = 0;
+    np.cache_first_more = 0;
+    np.cache_ok = 0;
+    np.cache_key[0] = 0;
     np.filter_down = 0;
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     np_clear_rows();
@@ -551,7 +634,23 @@ static void np_load(int keep) {
         np_build_cached_rows();
         np_update_layout();
     } else {
-        np.loading = 1;
+        int hit = 0;
+        if (np_cache_key(np.cache_key, sizeof np.cache_key)) {
+            np.cache_ok = 1;
+            ne_list_cache_t lc;
+            if (ne_list_load(np.cache_key, &lc)) {
+                hit = 1;
+                np.rows = lc.rows;
+                np.page_offset = lc.offset;
+                np.page_more = lc.more;
+                np.cache_first_n = lc.first_n;
+                np.cache_first_more = lc.first_more;
+                np.cache_stale = 1;
+                np.loading = 0;
+                np.error_key = 0;
+            }
+        }
+        if (!hit) np.loading = 1;
         np.waiting_kind = NE_KIND_ROWS;
         np.req_gen = np.gen;
         int r;
@@ -562,9 +661,18 @@ static void np_load(int keep) {
             r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
         }
         if (r != NE_OK) {
-            np.loading = 0;
             np.waiting_kind = 0;
-            np.error_key = np_err_key(r);
+            np.req_gen = 0;
+            np.loading = 0;
+            if (hit) {
+                np.refreshing = 0;
+                np.error_key = 0;
+                np.cache_stale = 1;
+            } else
+                np.error_key = np_err_key(r);
+        } else if (hit) {
+            np.refreshing = 1;
+            np.loading = 0;
         }
         np_update_layout();
     }
@@ -1286,7 +1394,9 @@ static int np_on_fg(void *ctx, void *e) {
     if (!np.win) return RET_OK;
     int logged = ne_api_logged_in() ? 1 : 0;
     if (logged != np.logged) {
+        int was = np.logged;
         np.logged = logged;
+        if (was && !logged) ne_list_clear();
         np.account_loaded = 0;
         np.nick[0] = np.uid[0] = 0;
         np.vip = 0;
@@ -1345,6 +1455,7 @@ static void np_handle_account(ne_result_t *r) {
     np.vip = r->vip ? 1 : 0;
     np.account_loaded = 1;
     np.error_key = 0;
+    ne_list_owner_set(np.uid);
     np_update_layout();
     np_update_status();
     np.dirty = 1;
@@ -1445,7 +1556,7 @@ static int np_request_more(void) {
     if (np.depth < 0 || np.depth >= NP_FRAMES) return 0;
     int kind = np.stack[np.depth].kind;
     if (!np_paged_kind(kind) || !np.page_more || np.loading || np.waiting_kind || np.page_loading_more ||
-        np.page_error || np.rows.n >= NE_ROWS_MAX)
+        np.page_error || np.cache_stale || np.refreshing || np.rows.n >= NE_ROWS_MAX)
         return 0;
     int scope = np_scope_for(kind);
     if (!scope) return 0;
@@ -1494,8 +1605,60 @@ static void np_handle_rows(ne_result_t *r) {
                 np.page_offset = old_off;
                 np.page_more = old_more;
                 np.page_error = NE_ERR;
-            }
+            } else
+                np_cache_save();
         }
+        np_update_layout();
+        np_update_status();
+        np_title_update();
+        np.dirty = 1;
+        return;
+    }
+    if (np.refreshing) {
+        np.refreshing = 0;
+        np.waiting_kind = 0;
+        np.req_gen = 0;
+        np.loading = 0;
+        if (r->code != NE_OK) {
+            np.error_key = 0;
+            np.page_loading_more = 0;
+            np.cache_stale = 1;
+            np_update_layout();
+            np_update_status();
+            np_title_update();
+            np.dirty = 1;
+            return;
+        }
+        int rtrunc = r->rows.truncated;
+        np_filter_rows(&r->rows, kind);
+        if (r->rows.n >= NE_ROWS_MAX && (more || rtrunc)) {
+            r->rows.truncated = 1;
+            more = 0;
+        }
+        if (np_cache_same(&r->rows, more)) {
+            ne_rows_free(&r->rows);
+            np.cache_stale = 0;
+            np.error_key = 0;
+            np.page_error = 0;
+            np_update_layout();
+            np_update_status();
+            np_title_update();
+            np.dirty = 1;
+            return;
+        }
+        np_clear_rows();
+        np.rows = r->rows;
+        r->rows.v = (ne_row_t *)0;
+        r->rows.n = 0;
+        r->rows.truncated = 0;
+        np.page_offset = next;
+        np.page_more = more;
+        np.page_error = 0;
+        np.error_key = 0;
+        np.cache_first_n = np.rows.n;
+        np.cache_first_more = more;
+        np.cache_stale = 0;
+        np_cache_save();
         np_update_layout();
         np_update_status();
         np_title_update();
@@ -1505,11 +1668,15 @@ static void np_handle_rows(ne_result_t *r) {
     np.waiting_kind = 0;
     np.loading = 0;
     np.req_gen = 0;
+    np.refreshing = 0;
     if (r->code != NE_OK) {
         np_clear_rows();
         np.page_offset = 0;
         np.page_more = 0;
         np.page_error = 0;
+        np.cache_first_n = 0;
+        np.cache_first_more = 0;
+        np.cache_stale = 0;
         np.error_key = np_err_key(r->code);
         np_update_layout();
         np_update_status();
@@ -1531,6 +1698,10 @@ static void np_handle_rows(ne_result_t *r) {
         np.page_more = 0;
     }
     np.error_key = 0;
+    np.cache_first_n = np.rows.n;
+    np.cache_first_more = np.page_more;
+    np.cache_stale = 0;
+    np_cache_save();
     np_update_layout();
     np_update_status();
     np_title_update();
@@ -1552,7 +1723,9 @@ static int neg_tick(const void *timer) {
     }
     int logged = ne_api_logged_in() ? 1 : 0;
     if (logged != np.logged) {
+        int was = np.logged;
         np.logged = logged;
+        if (was && !logged) ne_list_clear();
         np.account_loaded = 0;
         np.nick[0] = np.uid[0] = 0;
         np.vip = 0;
@@ -1574,7 +1747,7 @@ static int neg_tick(const void *timer) {
         if (--np.cover_wait == 0) np.cover_wait = 0;
     }
     if (np.depth >= 0 && np_paged_kind(np.stack[np.depth].kind) && np.page_more && !np.loading && !np.waiting_kind &&
-        !np.page_loading_more && !np.page_error && np.rows.n < NE_ROWS_MAX &&
+        !np.page_loading_more && !np.page_error && !np.cache_stale && !np.refreshing && np.rows.n < NE_ROWS_MAX &&
         np_off() + GRID_VIEW_H + NP_PAGE_NEAR >= np_content_h()) {
         if (np_request_more()) np.dirty = 1;
     }
@@ -1595,6 +1768,7 @@ int nemusic_open(void) {
     }
     memset(&np, 0, sizeof np);
     np.logged = ne_api_logged_in() ? 1 : 0;
+    if (np.logged) ne_list_owner_get(np.uid, sizeof np.uid);
     np.win = window_open("m1plus_nemusic");
     if (!np.win) {
         memset(&np, 0, sizeof np);
