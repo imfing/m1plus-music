@@ -108,8 +108,7 @@ void ne_stream_budget_add(unsigned bytes) {
     if (new_total == ns.max_total) return;
     streamtap_ctl_t ctl;
     ns_fill_ctl(&ctl, ns.gen, new_total);
-    if (m1_save_as(STREAMTAP_CTL, STREAMTAP_CTL ".tmp", 0644, &ctl, sizeof ctl))
-        ns.max_total = new_total;
+    if (m1_save_as(STREAMTAP_CTL, STREAMTAP_CTL ".tmp", 0644, &ctl, sizeof ctl)) ns.max_total = new_total;
 }
 
 void ne_stream_boot(void) { ne_stream_disable(); }

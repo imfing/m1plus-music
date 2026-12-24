@@ -8,6 +8,8 @@
 #include "i18n.h"
 #include "necover.h"
 #include "neaudio.h"
+#include "nestream.h"
+#include "streamtap.h"
 #include "neapi.h"
 #include "nequal.h"
 #include "songops.h"
@@ -78,6 +80,8 @@ static struct {
     unsigned start_rec, start_deadline;
     int start_wait;
     unsigned cache_rec;
+    unsigned stream_watch[4];
+    int nstream_watch;
     unsigned timer;
     int auth_stopped;
     unsigned play_rec, play_ms, last_now, last_scrobble;
@@ -244,6 +248,7 @@ static void clear_session_locked(void) {
     ne.start_rec = 0;
     ne.start_deadline = 0;
     ne.cache_rec = 0;
+    ne.nstream_watch = 0;
     ne.auth_stopped = 0;
     ne.backoff = 0;
     ne.last_refresh = 0;
@@ -434,6 +439,14 @@ static void prep_finish(unsigned now) {
         return;
     }
     unsigned gen = p->gen;
+    int stream_enable = 0;
+    if (p->mode == NE_CACHE_BACKGROUND) {
+        for (unsigned i = 0; i < out; ++i)
+            if (!active[i].local && active[i].has_url && active[i].url[0]) {
+                stream_enable = 1;
+                break;
+            }
+    }
     if (p->shuffle)
         pod_set_mode_for_queue(MODE_SHUFFLE);
     else
@@ -462,6 +475,7 @@ static void prep_finish(unsigned now) {
     ne.start_rec = 0;
     ne.start_deadline = 0;
     ne.cache_rec = 0;
+    ne.nstream_watch = 0;
     ne.auth_stopped = 0;
     ne.backoff = 0;
     ne.last_refresh = now;
@@ -471,6 +485,7 @@ static void prep_finish(unsigned now) {
     ne.nlikes = 0;
     prep_clear_locked();
     ne_unlock();
+    if (stream_enable) ne_stream_enable();
     pod_start_player(queue, target, CLASS_ALL_SONGS);
     deque_destroy(queue);
 }
@@ -1257,6 +1272,7 @@ static void cache_meta_from_slot(const ne_slot_t *s, ne_cache_ent_t *m) {
     nl_copy(m->album, sizeof m->album, s->album, n_len(s->album));
     nl_copy(m->art, sizeof m->art, s->art, n_len(s->art));
     nl_copy(m->level, sizeof m->level, s->level, n_len(s->level));
+    nl_copy(m->type, sizeof m->type, s->type, n_len(s->type));
     m->duration_ms = s->dur;
 }
 
@@ -1421,14 +1437,13 @@ static void cache_play_tick(unsigned now) {
     ne_cache_ent_t cur_meta, pre_meta;
     char cur_url[NE_URL_MAX], cur_type[8], cur_sid[NE_ID], pre_url[NE_URL_MAX], pre_type[8];
     unsigned cur_size = 0, pre_size = 0;
-    int do_cancel = 0, touch = 0, want_cur = 0, want_pre = 0;
+    int touch = 0, want_cur = 0, want_pre = 0;
     cur_sid[0] = 0;
     ne_lock();
     if (ne.active && ne.slots) {
         ne_slot_t *cur = slot_of(cur_rec);
         if (cur && cur_rec != ne.cache_rec) {
             ne.cache_rec = cur_rec;
-            if (mode == NE_CACHE_BACKGROUND) do_cancel = 1;
             if (cur->local && cur->cache_path[0] && access(cur->cache_path, F_OK) == 0) {
                 touch = 1;
                 nl_copy(cur_sid, sizeof cur_sid, cur->song_id, n_len(cur->song_id));
@@ -1467,23 +1482,143 @@ static void cache_play_tick(unsigned now) {
                     cur->cache_tried = 1;
                     want_cur = 1;
                 }
-            } else if (mode == NE_CACHE_BACKGROUND) {
-                if (!cur->cache_tried && slot_url_fresh_locked(cur, now)) {
-                    cache_meta_from_slot(cur, &cur_meta);
-                    nl_copy(cur_url, sizeof cur_url, cur->url, n_len(cur->url));
-                    nl_copy(cur_type, sizeof cur_type, cur->type, n_len(cur->type));
-                    cur_size = cur->size;
-                    cur->cache_tried = 1;
-                    want_cur = 1;
-                }
             }
         }
     }
     ne_unlock();
-    if (do_cancel) ne_cache_cancel();
     if (touch) ne_cache_touch(cur_sid);
     if (want_cur) ne_cache_request(&cur_meta, cur_url, cur_type, cur_size, 1);
     if (want_pre) ne_cache_request(&pre_meta, pre_url, pre_type, pre_size, 0);
+}
+
+static void stream_watch_drop_locked(unsigned rec) {
+    int i;
+    for (i = 0; i < ne.nstream_watch; ++i)
+        if (ne.stream_watch[i] == rec) break;
+    if (i >= ne.nstream_watch) return;
+    for (; i + 1 < ne.nstream_watch; ++i) ne.stream_watch[i] = ne.stream_watch[i + 1];
+    ne.nstream_watch--;
+    ne.stream_watch[ne.nstream_watch] = 0;
+}
+
+/* Watch the current/next While Playing queue slots and adopt completed hciplayer stream files into the cache. */
+static void stream_tick(unsigned now) {
+    (void)now;
+    unsigned gen = ne_stream_gen();
+    if (!gen || ne_cache_mode() != NE_CACHE_BACKGROUND || home_off() || !m1_card_mounted() || ne_radio_active()) {
+        if (gen) ne_stream_disable();
+        ne_lock();
+        ne.nstream_watch = 0;
+        ne_unlock();
+        return;
+    }
+    void *q = *(void **)PLAY_QUEUE;
+    int pos = mclGetPlayPos();
+    unsigned cur = rec_id_at(q, pos), nxt = rec_id_at(q, pos + 1);
+    unsigned ids[4];
+    int keeps[4], n = 0;
+    ne_lock();
+    int keep[4];
+    for (int i = 0; i < ne.nstream_watch; ++i)
+        keep[i] = ne.stream_watch[i] && (ne.stream_watch[i] == cur || ne.stream_watch[i] == nxt);
+    unsigned cand[2];
+    cand[0] = cur;
+    cand[1] = nxt;
+    for (int c = 0; c < 2; ++c) {
+        unsigned rec = cand[c];
+        if (!rec) continue;
+        int watched = 0;
+        for (int i = 0; i < ne.nstream_watch; ++i)
+            if (ne.stream_watch[i] == rec) watched = 1;
+        if (watched) continue;
+        ne_slot_t *s = ne.active ? slot_of(rec) : (ne_slot_t *)0;
+        if (!s || s->local || s->cached || !s->has_url || !s->url[0]) continue;
+        int at = -1;
+        if (ne.nstream_watch < 4)
+            at = ne.nstream_watch++;
+        else {
+            for (int i = 0; i < 4; ++i)
+                if (!keep[i]) {
+                    at = i;
+                    break;
+                }
+            if (at < 0) at = 0;
+        }
+        ne.stream_watch[at] = rec;
+        keep[at] = 1;
+    }
+    n = ne.nstream_watch;
+    for (int i = 0; i < n; ++i) {
+        ids[i] = ne.stream_watch[i];
+        keeps[i] = keep[i];
+    }
+    ne_unlock();
+    for (int i = 0; i < n; ++i) {
+        unsigned rec = ids[i];
+        int is_keep = keeps[i];
+        char url[NE_URL_MAX], part[sizeof(STREAMTAP_DIR) + 48], done_path[sizeof(STREAMTAP_DIR) + 48];
+        ne_cache_ent_t meta;
+        int drop = 0, have = 0;
+        url[0] = 0;
+        ne_lock();
+        ne_slot_t *s = ne.active ? slot_of(rec) : (ne_slot_t *)0;
+        if (!s || s->local || s->cached || !s->has_url || !s->url[0])
+            drop = 1;
+        else {
+            cache_meta_from_slot(s, &meta);
+            nl_copy(url, sizeof url, s->url, n_len(s->url));
+            have = 1;
+        }
+        ne_unlock();
+        if (!drop && have && st_stream_path(part, sizeof part, st_url_hash(url), gen, 0) &&
+            st_stream_path(done_path, sizeof done_path, st_url_hash(url), gen, 1)) {
+            if (access(done_path, F_OK) == 0) {
+                unsigned got = 0;
+                char *raw = m1_read_file(done_path, (unsigned)sizeof(streamtap_done_t) + 1u, &got);
+                int ok = raw && got == sizeof(streamtap_done_t);
+                if (ok) {
+                    streamtap_done_t done;
+                    memcpy(&done, raw, sizeof done);
+                    for (unsigned k = 0; k < sizeof done.magic; ++k)
+                        if (done.magic[k] != STREAMTAP_DONE_MAGIC[k]) {
+                            ok = 0;
+                            break;
+                        }
+                    if (ok) ne_cache_adopt_stream(&meta, url, &done, part, done_path);
+                }
+                if (!ok) {
+                    unlink(part);
+                    unlink(done_path);
+                }
+                if (raw) free(raw);
+                drop = 1;
+            } else if (!is_keep) {
+                unlink(part);
+                unlink(done_path);
+                drop = 1;
+            }
+        }
+        if (drop) {
+            ne_lock();
+            stream_watch_drop_locked(rec);
+            ne_unlock();
+        }
+    }
+}
+
+int ne_play_stream_watch_count(void) {
+    ne_lock();
+    int n = ne.nstream_watch;
+    ne_unlock();
+    return n;
+}
+
+unsigned ne_play_stream_watch_id(int i) {
+    unsigned id = 0;
+    ne_lock();
+    if (i >= 0 && i < ne.nstream_watch) id = ne.stream_watch[i];
+    ne_unlock();
+    return id;
 }
 
 void ne_play_step(unsigned now_ms) { ne_play_step_inner(now_ms); }
@@ -1544,6 +1679,7 @@ static void ne_play_step_inner(unsigned now_ms) {
     if (deact) ne_cache_cancel();
     cache_protect_now();
     ne_cache_step(now_ms);
+    stream_tick(now_ms);
     char saved_id[NE_ID];
     if (ne_cache_take_saved(saved_id, sizeof saved_id) && ne_cache_mode() != NE_CACHE_OFF)
         cache_slot_from_cache(saved_id);

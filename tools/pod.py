@@ -60,7 +60,7 @@ NE_KEEP = ['ne_quality_level', 'ne_quality_label', 'ne_level_label', 'neqr_make'
            'ne_rec_cover', 'ne_rec_thumb', 'ne_rec_size', 'ne_rec_level', 'ne_rec_liked', 'ne_like_toggle', 'ne_start_playqueue', 'ne_play_step', 'ne_play_stop', 'nemusic_open', 'nemusic_active', 'pod_open_nemusic',
            'ne_list_load', 'ne_list_save', 'ne_list_free', 'ne_list_owner_get', 'ne_list_owner_set', 'ne_list_clear',
            'ne_cache_remove', 'ne_cache_adopt_stream', 'ne_stream_enable', 'ne_stream_disable', 'ne_stream_gen',
-           'ne_stream_budget_add', 'ne_stream_boot',
+           'ne_stream_budget_add', 'ne_stream_boot', 'ne_play_stream_watch_count', 'ne_play_stream_watch_id',
            'pod_queue_replace_path', 'pod_queue_remove_netease', 'pod_queue_id_at', 'queuepage_netease_jump_complete']   # helpers the tests call directly until the NetEase pages call them
 
 # Settings > Bluetooth control layer (patch/btset.c): the entry point the page (patch/btpage.c) does not call, kept by the linker; test/pod/btset.py calls these

@@ -4974,61 +4974,76 @@ def cache_tests(ctx):
     m.call(PSYMS['ne_cache_cancel'], count=1_000_000)
     expect(s32(m.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 1, 'cache mode still readable after failures')
 
-    # Background mode: stream first, cache the current track in the background, then play from cache offline
-    state = {}
+    # Background mode: stream first with the stream tap, adopt the completed stream, then play from cache offline
+    state = {'audio': b'fLaC' + bytes(range(64))}
     m = play_m([_cache_play_route(state)])
     rows = _rows_buf(m, _specs([1101]))
     expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
            and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Background: preparation queues its URL request')
+    m.thread = None
     m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    expect(m.played is not None and m.read_cstr(m.word(m.played[0][0] + O['REC_PATH'])).startswith('https://m7.'),
-           'Background: first play uses the remote stream URL')
+    url = m.read_cstr(m.word(m.played[0][0] + O['REC_PATH']))
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    expect(m.played is not None and url.startswith('https://m7.') and NE_STREAM_CTL in m.fs and gen != 0
+           and m.thread is None and state.get('cdn') is None,
+           'Background: first play uses the remote stream URL with the stream tap enabled and no background download')
     m.play(m.played[0], 0); m.play_status = 2
     m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    expect(m.thread is not None and state.get('cdn') is None, 'Background: the current track queues a cache download')
-    worker = m.thread
-    m.call(worker[0], a0=worker[1], count=1 << 31)
-    expect(state.get('cdn') == 1, 'Background: the worker fetches the current track once')
+    expect(m.thread is None and state.get('cdn') is None, 'Background: playing queues no cache download')
+    part, done_path = _stream_paths(url, gen)
+    _stream_put(m, part, state['audio'])
+    _stream_put(m, done_path, _stream_done_raw(url, gen, len(state['audio'])))
     m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
-    expect(NE_AUDIO_INDEX in m.fs and f'{NE_AUDIO_DIR}/1101.flac' in m.fs, 'Background: the completed download is indexed')
-    m.site.reqs.clear(); m.played = None; m.wifi = -1
+    expect(NE_AUDIO_INDEX in m.fs and m.fs.get(f'{NE_AUDIO_DIR}/1101.flac') == state['audio']
+           and part not in m.fs and done_path not in m.fs and state.get('cdn') is None,
+           'Background: the completed stream is adopted into the cache with no CDN request')
+    m.thread = None; m.site.reqs.clear(); m.played = None; m.wifi = -1
     expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0 and m.played is not None,
            'Background: a cached song starts offline')
     rec = m.played[0][0]
-    expect(m.read_cstr(m.word(rec + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1101.flac' and m.call(PSYMS['ne_rec_size'], a0=rec, count=1_000_000) == 52
+    expect(m.read_cstr(m.word(rec + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1101.flac'
+           and m.call(PSYMS['ne_rec_size'], a0=rec, count=1_000_000) == len(state['audio'])
            and not [q for q in m.site.reqs if '/player/url' in q['url']],
            'Background: cached playback uses the local file, cached size, and no URL request')
 
-    # Background: after the current song's cache completes, its live queue row switches to the local file for replays and jumps
-    state = {}
+    # Background: after the current song's stream completes, its live queue row switches to the local file for replays and jumps
+    state = {'audio': b'fLaC' + bytes(range(48))}
     m = play_m([_cache_play_route(state)])
     rows = _rows_buf(m, _specs([1130, 1131]))
     expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0
            and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Background queue: URLs are prepared')
+    m.thread = None
     m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
     recs = m.played[0]
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
     expect(len(recs) == 2 and all(m.read_cstr(m.word(r + O['REC_PATH'])).startswith('https://m7.') for r in recs),
            'Background queue: both rows start with remote URLs')
     m.play(recs, 0); m.play_status = 2
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    _run_worker(m)
-    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    url0 = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    part0, done0 = _stream_paths(url0, gen)
+    _stream_put(m, part0, state['audio'])
+    _stream_put(m, done0, _stream_done_raw(url0, gen, len(state['audio'])))
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
     lvl = m.alloc(32)
     expect(m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac'
            and m.read_cstr(m.word(recs[1] + O['REC_PATH'])).startswith('https://m7.')
-           and s32(m.call(PSYMS['ne_rec_size'], a0=recs[0], count=1_000_000)) == 52
+           and s32(m.call(PSYMS['ne_rec_size'], a0=recs[0], count=1_000_000)) == len(state['audio'])
            and s32(m.call(PSYMS['ne_rec_level'], a0=recs[0], a1=lvl, a2=32, count=1_000_000)) == 1 and m.read_cstr(lvl) == 'lossless',
-           'Background queue: the completed cache rewrites the live queue row and slot metadata to the local file; future rows stay remote')
+           'Background queue: the completed stream rewrites the live queue row and slot metadata to the local file; future rows stay remote')
     m.calls = []
     expect(_s32(m.call(PSYMS['ne_start_playqueue'], a0=0, count=5_000_000)) == 1 and ('start_playqueue', 0) in m.calls
            and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac',
            'Background queue: replaying/jumping to the cached row goes straight to stock with the local path')
     m.play_pos = 1; m.play_status = 2
-    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
-    _run_worker(m)
-    m.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    url1 = m.read_cstr(m.word(recs[1] + O['REC_PATH']))
+    part1, done1 = _stream_paths(url1, gen)
+    _stream_put(m, part1, state['audio'])
+    _stream_put(m, done1, _stream_done_raw(url1, gen, len(state['audio'])))
+    m.call(PSYMS['ne_play_step'], a0=1600, count=80_000_000)
     expect(m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1131.flac',
-           'Background queue: the next song cached during playback also rewrites its live queue row to local')
+           'Background queue: the next song completed during playback also rewrites its live queue row to local')
     m.calls = []
     expect(_s32(m.call(PSYMS['ne_start_playqueue'], a0=0, count=5_000_000)) == 1 and ('start_playqueue', 0) in m.calls
            and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac',
@@ -5120,30 +5135,34 @@ def cache_tests(ctx):
     m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
     expect(state.get('cdn') is None and NE_AUDIO_INDEX not in m.fs, 'Off mode queues no cache download and writes no index')
 
-    # Background mode: a mode switch and the kill switch cancel an unfinished download; stop cancels too
+    # Background mode: a mode switch, the kill switch and stop cancel an unfinished stream and clear its files
     for label, action in (('mode switch', lambda mm: s32(mm.call(PSYMS['ne_cache_set'], a0=0, count=2_000_000))),
                           ('kill switch', lambda mm: mm.fs.__setitem__('/mnt/mmc/m1plus-off', b'')),
                           ('stop', lambda mm: mm.call(PSYMS['ne_play_stop'], count=5_000_000))):
-        state = {}
+        state = {'audio': b'fLaC' + b'z' * 48}
         mm = play_m([_cache_play_route(state)])
         rows = _rows_buf(mm, _specs([1110]))
         _s32(mm.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000))
         mm.call(PSYMS['ne_api_step'], count=200_000_000)
+        mm.thread = None
         mm.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
         recs = mm.played[0]
         mm.play(recs, 0); mm.play_status = 2
-        mm.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-        expect(mm.thread is not None, f'Background {label}: a download is queued before cancellation')
+        mm.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+        gen = mm.call(PSYMS['ne_stream_gen'], count=1_000_000)
+        url = mm.read_cstr(mm.word(recs[0] + O['REC_PATH']))
+        part, done_path = _stream_paths(url, gen)
+        _stream_put(mm, part, state['audio'])
+        _stream_put(mm, done_path, _stream_done_raw(url, gen, len(state['audio'])))
+        expect(gen != 0 and NE_STREAM_CTL in mm.fs and part in mm.fs, f'Background {label}: an active stream exists before cancellation')
+        action(mm)
         if label == 'kill switch':
-            action(mm)
             mm.call(PSYMS['ne_play_step'], a0=1800, count=80_000_000)
-        else:
-            action(mm)
-        _run_worker(mm)
         mm.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
-        expect(f'{NE_AUDIO_DIR}/1110.flac' not in mm.fs and f'{NE_AUDIO_DIR}/1110.flac.part' not in mm.fs
+        expect(f'{NE_AUDIO_DIR}/1110.flac' not in mm.fs and part not in mm.fs and done_path not in mm.fs
+               and NE_STREAM_CTL not in mm.fs and mm.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0
                and NE_AUDIO_INDEX not in mm.fs,
-               f'Background {label}: the unfinished download cancels and its late result is not indexed ({[k for k in mm.fs if "1110" in k]}, cdn {state})')
+               f'Background {label}: the unfinished stream cancels, clears its files and is not indexed ({[k for k in mm.fs if "1110" in k]}, cdn {state})')
 
     # Before Play failure: no player starts, the wait fails with Try Again and no remote fallback
     state = {'cdn_fail': True}
@@ -6716,6 +6735,38 @@ def _adopt_stream(m, meta, url, done, part, done_path):
     return _s32(_call5(m, PSYMS['ne_cache_adopt_stream'], meta, m.cstr(url), done, m.cstr(part), m.cstr(done_path)))
 
 
+def _stream_put(m, path, data):
+    """Write a file into the machine card fs and its directory listing (so opendir/readdir and unlink see it)."""
+    m.fs[path] = data
+    m.present.add(path)
+    parent, name = path.rsplit('/', 1)
+    entries = m.listing.setdefault(parent, [])
+    if not any(e[0] == name for e in entries):
+        entries.append((name, 8))
+
+
+def _stream_done_raw(url, gen, size, magic=b'M1SD001\0', hash_=None, url_text=None):
+    h = _st_hash(url) if hash_ is None else hash_
+    text = url if url_text is None else url_text
+    return struct.pack('<8sIII512s', magic, h & 0xffffffff, gen & 0xffffffff, size & 0xffffffff, text.encode()[:511])
+
+
+def _stream_watch_ids(m):
+    n = s32(m.call(PSYMS['ne_play_stream_watch_count'], count=1_000_000))
+    return [m.call(PSYMS['ne_play_stream_watch_id'], a0=i, count=1_000_000) for i in range(max(0, n))]
+
+
+def _stream_start(m, ids, start=0, now=1000):
+    rows = _rows_buf(m, _specs(ids))
+    r = _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=len(ids), a2=start, a3=0, count=20_000_000))
+    assert r == 0, f'ne_play_start failed ({r})'
+    assert m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+    m.thread = None
+    m.call(PSYMS['ne_play_step'], a0=now, count=80_000_000)
+    assert m.played is not None
+    return m.played[0]
+
+
 def stream_cache_tests(ctx):
     """Demo stream tap control lifecycle (patch/nestream.c) and cache adoption (patch/neaudio.c)."""
     expect = ctx.expect
@@ -7017,6 +7068,299 @@ def stream_cache_tests(ctx):
            'the evicted entry is gone from the index and the adopted entry is listed')
 
 
+def stream_play_tests(ctx):
+    """While Playing stream tap in playback (patch/neplay.c): enable/watch/adopt, skip, preload, validation, lifecycle and capacity."""
+    expect = ctx.expect
+    audio = b'fLaC' + bytes(range(80))
+
+    # While Playing two-song session: control enabled before player start, watched slots, partial kept, done adopted
+    state = {'audio': audio}
+    m = play_m([_cache_play_route(state)])
+    rows = _rows_buf(m, _specs([1201, 1202]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'stream play: preparation queues the URL request')
+    expect(m.played is None and NE_STREAM_CTL not in m.fs, 'stream play: no player or tap control before preparation finishes')
+    m.thread = None
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    calls = list(m.calls)
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    ctl_i = next((i for i, c in enumerate(calls) if c[0] == 'rename' and c[2] == NE_STREAM_CTL), -1)
+    nav_i = next((i for i, c in enumerate(calls) if c[0] == 'navigator_to_with_context'), -1)
+    expect(m.played is not None and ctl_i >= 0 and nav_i >= 0 and ctl_i < nav_i
+           and NE_STREAM_CTL in m.fs and gen != 0 and m.thread is None and state.get('cdn') is None,
+           f'stream play: the tap control is enabled before the player starts and no download runs ({ctl_i}, {nav_i}, {gen})')
+    recs, _ = m.played
+    rec0_id, rec1_id = m.word(recs[0] + O['REC_ID']), m.word(recs[1] + O['REC_ID'])
+    expect(len(recs) == 2 and all(m.read_cstr(m.word(r + O['REC_PATH'])).startswith('https://m7.') for r in recs),
+           'stream play: both queue rows start with remote URLs')
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    watched = _stream_watch_ids(m)
+    expect(rec0_id in watched and rec1_id in watched, f'stream play: the current and next queue slots are watched ({watched})')
+    url0 = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    part0, done0 = _stream_paths(url0, gen)
+    _stream_put(m, part0, audio)
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    expect(part0 in m.fs and NE_AUDIO_INDEX not in m.fs
+           and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == url0 and state.get('cdn') is None,
+           'stream play: a partial stream keeps the remote URL and waits without a CDN request')
+    _stream_put(m, done0, _stream_done_raw(url0, gen, len(audio)))
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    final0 = f'{NE_AUDIO_DIR}/1201.flac'
+    rows_out = m.alloc(ROWS_SIZE)
+    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
+    cached_rows = [_row(m, m.word(rows_out) + i * ROW_SIZE) for i in range(n)]
+    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
+    expect(m.fs.get(final0) == audio and part0 not in m.fs and done0 not in m.fs and NE_AUDIO_INDEX in m.fs
+           and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == final0
+           and m.call(PSYMS['ne_rec_size'], a0=recs[0], count=1_000_000) == len(audio)
+           and state.get('cdn') is None,
+           'stream play: a completed stream is adopted, its slot and live queue row become the local cache file with actual size')
+    expect(n == 1 and cached_rows[0]['id'] == '1201' and cached_rows[0]['title'] == 'Song 1201' and m.thread is not None,
+           f'stream play: the adopted song appears in Cached Songs and queues its cached cover ({cached_rows})')
+    expect(rec0_id not in _stream_watch_ids(m), 'stream play: the adopted slot is removed from the watch')
+    m.thread = None
+    idx_before = m.fs.get(NE_AUDIO_INDEX)
+    m.calls = []
+    m.call(PSYMS['ne_play_step'], a0=1600, count=80_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == idx_before and not any(c[0] == 'rename' for c in m.calls),
+           'stream play: a second tick does not re-adopt the same slot')
+
+    # skip: previous partial deleted, new current watched and adopted on done
+    state = {'audio': audio}
+    m = play_m([_cache_play_route(state)])
+    recs = _stream_start(m, [1210, 1211])
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    url0 = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    url1 = m.read_cstr(m.word(recs[1] + O['REC_PATH']))
+    part0, done0 = _stream_paths(url0, gen)
+    _stream_put(m, part0, audio[:20])
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    expect(part0 in m.fs and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == url0,
+           'stream play skip: the partial current stream waits while playing')
+    rec0_id, rec1_id = m.word(recs[0] + O['REC_ID']), m.word(recs[1] + O['REC_ID'])
+    m.play(recs, 1); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    watched = _stream_watch_ids(m)
+    expect(part0 not in m.fs and done0 not in m.fs and rec1_id in watched and rec0_id not in watched
+           and m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == url1,
+           f'stream play skip: the skipped partial is deleted and the new current is watched ({watched})')
+    part1, done1 = _stream_paths(url1, gen)
+    _stream_put(m, part1, audio)
+    _stream_put(m, done1, _stream_done_raw(url1, gen, len(audio)))
+    m.call(PSYMS['ne_play_step'], a0=1600, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/1211.flac') == audio and part1 not in m.fs and done1 not in m.fs
+           and m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1211.flac',
+           'stream play skip: the new current adopts on done')
+
+    # preload: next song done adopted while current still playing
+    state = {'audio': audio}
+    m = play_m([_cache_play_route(state)])
+    recs = _stream_start(m, [1220, 1221])
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    url0 = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    url1 = m.read_cstr(m.word(recs[1] + O['REC_PATH']))
+    part1, done1 = _stream_paths(url1, gen)
+    _stream_put(m, part1, audio)
+    _stream_put(m, done1, _stream_done_raw(url1, gen, len(audio)))
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/1221.flac') == audio and part1 not in m.fs and done1 not in m.fs
+           and m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1221.flac'
+           and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == url0 and NE_AUDIO_INDEX in m.fs,
+           'stream play preload: the next song done is adopted while the current song still plays')
+
+    # invalid done/hash/size/HTML first byte: rejected, cleaned, no index entry
+    invalid_cases = [
+        ('truncated done', audio, lambda u, g: b'short'),
+        ('bad done magic', audio, lambda u, g: _stream_done_raw(u, g, len(audio), magic=b'BADMAG\0')),
+        ('wrong url hash', audio, lambda u, g: _stream_done_raw(u, g, len(audio), hash_=_st_hash(u) ^ 1)),
+        ('zero size', audio, lambda u, g: _stream_done_raw(u, g, 0)),
+        ('size over max', audio, lambda u, g: _stream_done_raw(u, g, NE_AUDIO_FILE_MAX + 1)),
+        ('HTML first byte', b'<html>not audio</html>', lambda u, g: _stream_done_raw(u, g, len(b'<html>not audio</html>'))),
+    ]
+    for label, part_data, make_done in invalid_cases:
+        m = play_m([_cache_play_route({'audio': audio})])
+        recs = _stream_start(m, [1231])
+        m.play(recs, 0); m.play_status = 2
+        m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+        gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+        url = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+        part, done_path = _stream_paths(url, gen)
+        _stream_put(m, part, part_data)
+        _stream_put(m, done_path, make_done(url, gen))
+        m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+        expect(part not in m.fs and done_path not in m.fs and f'{NE_AUDIO_DIR}/1231.flac' not in m.fs
+               and NE_AUDIO_INDEX not in m.fs and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == url
+               and _stream_watch_ids(m) == [],
+               f'stream play invalid {label}: done is rejected and part/done are cleaned')
+
+    # unknown announced meta size (0) is accepted; announced size mismatch is rejected
+    mm = _stream_m()
+    urlm = 'https://m7.music.126.net/stream/1241.flac'
+    partm, donem = _stream_paths(urlm, 5)
+    mm.fs[partm] = audio; mm.fs[donem] = b'done'
+    done_addr = _stream_done(mm, urlm, 5, len(audio))
+    meta_m = _cache_ent(mm, '1241', 'Unknown', 'Artist', 'Album', '', 'lossless', 'flac', 0, 1000)
+    expect(_adopt_stream(mm, meta_m, urlm, done_addr, partm, donem) == 1
+           and mm.fs.get(f'{NE_AUDIO_DIR}/1241.flac') == audio and partm not in mm.fs and donem not in mm.fs,
+           'stream play: an unknown announced meta size (0) is accepted with the actual done size')
+    mm = _stream_m()
+    urlm = 'https://m7.music.126.net/stream/1242.flac'
+    partm, donem = _stream_paths(urlm, 6)
+    mm.fs[partm] = audio; mm.fs[donem] = b'done'
+    done_addr = _stream_done(mm, urlm, 6, len(audio))
+    meta_m = _cache_ent(mm, '1242', 'Mismatch', 'Artist', 'Album', '', 'lossless', 'flac', len(audio) + 1, 1000)
+    expect(_adopt_stream(mm, meta_m, urlm, done_addr, partm, donem) == 0
+           and f'{NE_AUDIO_DIR}/1242.flac' not in mm.fs and partm not in mm.fs and donem not in mm.fs
+           and NE_AUDIO_INDEX not in mm.fs,
+           'stream play: an announced size mismatch is rejected and part/done are cleaned')
+
+    # lifecycle: stop, logout (ne_play_stop), mode change, Radio, kill switch and queue replacement clear control/files/watch
+    def live_tap(ids):
+        state = {'audio': audio}
+        mm = play_m([_cache_play_route(state)])
+        recs = _stream_start(mm, ids)
+        mm.play(recs, 0); mm.play_status = 2
+        mm.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+        gg = mm.call(PSYMS['ne_stream_gen'], count=1_000_000)
+        uu = mm.read_cstr(mm.word(recs[0] + O['REC_PATH']))
+        pp, dp = _stream_paths(uu, gg)
+        _stream_put(mm, pp, audio[:32])
+        _stream_put(mm, dp, _stream_done_raw(uu, gg, 32))
+        return mm, recs, gg, pp, dp
+    for label, action in (
+            ('stop', lambda mm: mm.call(PSYMS['ne_play_stop'], count=5_000_000)),
+            ('logout', lambda mm: mm.call(PSYMS['ne_play_stop'], count=5_000_000)),
+            ('mode Off', lambda mm: mm.call(PSYMS['ne_cache_set'], a0=0, count=2_000_000)),
+            ('mode Before Play', lambda mm: mm.call(PSYMS['ne_cache_set'], a0=2, count=2_000_000)),
+            ('Radio', lambda mm: setattr(mm, 'radio', 1)),
+            ('kill switch', lambda mm: mm.fs.__setitem__('/mnt/mmc/m1plus-off', b'')),
+            ('queue replacement', lambda mm: mm.play([mm.record(rid=77, path='/mnt/mmc/local.flac')], 0))):
+        mm, recs, gg, pp, dp = live_tap([1251, 1252])
+        action(mm)
+        mm.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+        expect(NE_STREAM_CTL not in mm.fs and mm.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0
+               and pp not in mm.fs and dp not in mm.fs
+               and not [p for p in mm.fs if p.startswith(NE_STREAM_DIR + '/')]
+               and _stream_watch_ids(mm) == [],
+               f'stream play lifecycle {label}: tap control, stream files and watch are cleared')
+
+    # Off: remote playback with no control
+    state = {}
+    m = play_m([_cache_play_route(state)])
+    m.fs[NE_CACHE_SET] = b'0\n'
+    recs = _stream_start(m, [1401])
+    url = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    expect(url.startswith('https://m7.') and NE_STREAM_CTL not in m.fs
+           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0
+           and m.thread is None and state.get('cdn') is None and NE_AUDIO_INDEX not in m.fs,
+           'stream play Off: remote playback runs with no tap control or download')
+
+    # Before Play still uses the worker and never enables the tap
+    state = {}
+    m = play_m([_cache_play_route(state)])
+    m.fs[NE_CACHE_SET] = b'2\n'
+    rows = _rows_buf(m, _specs([1402]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'stream play Before Play: preparation queues the URL')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(m.played is None and m.thread is not None and NE_STREAM_CTL not in m.fs
+           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
+           'stream play Before Play: the worker downloads and the tap is never enabled')
+    _run_worker(m)
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    recs = m.played[0]
+    expect(m.played is not None and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1402.flac'
+           and NE_STREAM_CTL not in m.fs and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
+           'stream play Before Play: playback starts from the worker cache file without the tap')
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    expect(NE_STREAM_CTL not in m.fs and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0
+           and NE_STREAM_DIR not in m.dirs,
+           'stream play Before Play: playback keeps the tap disabled')
+
+    # all-cached session no control; cached current touch still updates last_used
+    cached_audio = b'fLaC' + b'c' * 40
+    m = play_m([_cache_play_route({})])
+    _cache_file(m, '1420', 'flac', cached_audio)
+    _cache_index(m, [{'id': '1420', 'title': 'Cached', 'size': len(cached_audio), 'last': 10, 'saved': 1}], next_seq=30)
+    rows = _rows_buf(m, _specs([1420]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and m.played is not None, 'stream play cached: a cached song starts without preparing URLs')
+    recs = m.played[0]
+    expect(m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1420.flac'
+           and NE_STREAM_CTL not in m.fs and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0
+           and _stream_watch_ids(m) == [],
+           'stream play cached: an all-cached session never enables the tap')
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    buf = m.alloc(ENT_SIZE)
+    r = s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('1420'), a1=buf, count=5_000_000))
+    expect(r == 1 and _cache_ent_read(m, buf)['last'] >= 30 and NE_STREAM_CTL not in m.fs
+           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0 and m.thread is None,
+           'stream play cached: touching the cached current song updates last_used without a tap')
+
+    # capacity: adoption evicts the oldest unprotected entry and raises the control max_total via budget add
+    evict_audio = b'fLaC' + b'e' * 196
+    state = {'audio': evict_audio}
+    m = play_m([_cache_play_route(state)])
+    big_id, old_id, new_id = '1502', '1509', '1501'
+    big_size, old_size = (2 << 30) - 500, 400
+    _cache_file(m, big_id, 'flac', b'fLaC' + b'b' * 20)
+    _cache_file(m, old_id, 'flac', b'fLaC' + b'o' * 20)
+    _cache_index(m, [{'id': big_id, 'title': 'Big', 'size': big_size, 'last': 2, 'saved': 1},
+                     {'id': old_id, 'title': 'Old', 'size': old_size, 'last': 1, 'saved': 2}], next_seq=5)
+    recs = _stream_start(m, [1501, 1502])
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    ctl0 = _stream_ctl(m)
+    expect(gen != 0 and ctl0 is not None and ctl0[3] == 100 and ctl0[2] == 100,
+           f'stream play capacity: the control budget starts from the remaining cache room ({ctl0})')
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    url = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    part, done_path = _stream_paths(url, gen)
+    _stream_put(m, part, evict_audio)
+    _stream_put(m, done_path, _stream_done_raw(url, gen, len(evict_audio)))
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    ctl1 = _stream_ctl(m)
+    expect(part not in m.fs and done_path not in m.fs and m.fs.get(f'{NE_AUDIO_DIR}/{new_id}.flac') == evict_audio
+           and f'{NE_AUDIO_DIR}/{old_id}.flac' not in m.fs and f'{NE_AUDIO_DIR}/{big_id}.flac' in m.fs
+           and ctl1 is not None and ctl1[1] == gen and ctl1[3] == 100 + old_size
+           and ctl1[2] == min(STREAMTAP_FILE_MAX, 100 + old_size),
+           f'stream play capacity: adoption evicts the oldest unprotected entry and raises the control budget ({ctl0} -> {ctl1})')
+
+    # capacity: all protected refuses adoption and deletes part/done
+    state = {'audio': b'fLaC' + b'p' * 56}
+    m = play_m([_cache_play_route(state)])
+    prot_id = '1512'
+    _cache_file(m, prot_id, 'flac', b'fLaC' + b'p' * 10)
+    _cache_index(m, [{'id': prot_id, 'title': 'Protected', 'size': (2 << 30) - 10, 'last': 1, 'saved': 1}], next_seq=5)
+    recs = _stream_start(m, [1511, 1512])
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    ctl0 = _stream_ctl(m)
+    expect(gen != 0 and ctl0 is not None and ctl0[3] == 10,
+           f'stream play capacity: protected case control budget is the remaining room ({ctl0})')
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    url = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    part, done_path = _stream_paths(url, gen)
+    _stream_put(m, part, state['audio'])
+    _stream_put(m, done_path, _stream_done_raw(url, gen, len(state['audio'])))
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    ctl1 = _stream_ctl(m)
+    expect(part not in m.fs and done_path not in m.fs and f'{NE_AUDIO_DIR}/1511.flac' not in m.fs
+           and f'{NE_AUDIO_DIR}/{prot_id}.flac' in m.fs and NE_AUDIO_INDEX in m.fs
+           and b'1511' not in m.fs.get(NE_AUDIO_INDEX, b'')
+           and ctl1 is not None and ctl1[1] == gen and ctl1[3] == ctl0[3],
+           'stream play capacity: all protected refuses adoption and cleans part/done')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
-            charts_tests, artist_ui_tests, cache_tests, list_cache_tests, stream_cache_tests]
+            charts_tests, artist_ui_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests]
