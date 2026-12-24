@@ -780,17 +780,33 @@ def artist_tests(ctx):
 
     # hotAlbums reuse the existing album row parser and are paged
     j = ('{"code":200,"more":true,"hotAlbums":['
-         '{"id":501,"name":"Album 1","picUrl":"https://p3.music.126.net/a.jpg","publishTime":1577836800000},'
+         '{"id":501,"name":"Album 1","picUrl":"https://p3.music.126.net/a.jpg","publishTime":1577836800000,"artist":{"name":"Ignored Artist"}},'
          '{"id":"502","name":"Album 2","picUrl":"https://p3.music.126.net/b.jpg","publishTime":1609459200000}]}')
     r, rows, trunc, out, p = _rows(m, scope('ARTIST_ALBUMS'), j)
     expect(r == 1 and [x['id'] for x in rows] == ['501', '502'] and all(x['kind'] == NE_ROW_ALBUM for x in rows)
-           and rows[0]['title'] == 'Album 1' and rows[0]['art'] == 'https://p3.music.126.net/a.jpg'
-           and rows[1]['title'] == 'Album 2' and rows[1]['art'] == 'https://p3.music.126.net/b.jpg',
-           f'artist hotAlbums parse as existing album rows ({rows})')
+           and rows[0]['title'] == 'Album 1' and rows[0]['art'] == 'https://p3.music.126.net/a.jpg' and rows[0]['sub'] == '2020'
+           and rows[1]['title'] == 'Album 2' and rows[1]['art'] == 'https://p3.music.126.net/b.jpg' and rows[1]['sub'] == '2021',
+           f'artist hotAlbums parse as existing album rows with the release year in sub ({rows})')
     expect(_rows_meta(m, out) == (1, 2), f'artist album paging metadata carries more and raw count ({_rows_meta(m, out)})')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    j = ('{"code":200,"more":false,"hotAlbums":['
+         '{"id":501,"name":"No Time","picUrl":"https://p3.music.126.net/a.jpg"},'
+         '{"id":502,"name":"Bad String","picUrl":"https://p3.music.126.net/b.jpg","publishTime":"2020-01-01"},'
+         '{"id":503,"name":"Null","picUrl":"https://p3.music.126.net/c.jpg","publishTime":null},'
+         '{"id":504,"name":"Negative","picUrl":"https://p3.music.126.net/d.jpg","publishTime":-1},'
+         '{"id":505,"name":"Zero","picUrl":"https://p3.music.126.net/e.jpg","publishTime":0},'
+         '{"id":506,"name":"Fraction","picUrl":"https://p3.music.126.net/f.jpg","publishTime":1577836800000.5},'
+         '{"id":507,"name":"Too Big","picUrl":"https://p3.music.126.net/g.jpg","publishTime":99999999999999999},'
+         '{"id":508,"name":"Year 3000","picUrl":"https://p3.music.126.net/h.jpg","publishTime":32503680000000}]}')
+    r, rows, trunc, out, p = _rows(m, scope('ARTIST_ALBUMS'), j)
+    expect(r == 1 and [x['id'] for x in rows] == ['501', '502', '503', '504', '505', '506', '507', '508']
+           and all(x['kind'] == NE_ROW_ALBUM and x['sub'] == '' and x['art'].startswith('https://p3.music.126.net/') for x in rows)
+           and [x['title'] for x in rows] == ['No Time', 'Bad String', 'Null', 'Negative', 'Zero', 'Fraction', 'Too Big', 'Year 3000']
+           and _rows_meta(m, out) == (0, 8),
+           f'artist albums leave sub empty for absent/invalid/out-of-range publishTime and keep other fields ({rows})')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     r, rows, trunc, out, p = _rows(m, scope('ARTIST_ALBUMS'), '{"code":200,"more":false,"hotAlbums":[{"id":501,"name":"Album 1","picUrl":"https://a"}]}')
-    expect(r == 1 and len(rows) == 1 and _rows_meta(m, out) == (0, 1), 'artist album more=false ends the list')
+    expect(r == 1 and len(rows) == 1 and rows[0]['sub'] == '' and _rows_meta(m, out) == (0, 1), 'artist album more=false ends the list with empty sub when no publishTime')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     expect(_rows(m, scope('ARTIST_ALBUMS'), '{"code":200}')[:3] == (0, [], 0), 'artist hot albums require hotAlbums array')
 
@@ -860,10 +876,10 @@ def artist_tests(ctx):
                                  f'artist hot songs path is URL-encoded POST with no form ({req["url"]}, {req["body"]})'))
     _, res = rows_case(NE_SCOPE_ARTIST_ALBUMS, '3684', [body({'code': 200, 'more': True, 'hotAlbums': [
         {'id': 501, 'name': 'Album 1', 'picUrl': 'https://p3.music.126.net/a.jpg', 'publishTime': 1577836800000},
-        {'id': 502, 'name': 'Album 2', 'picUrl': 'https://p3.music.126.net/b.jpg'}]})],
+        {'id': 502, 'name': 'Album 2', 'picUrl': 'https://p3.music.126.net/b.jpg', 'publishTime': 1609459200000}]})],
         lambda r, m: expect([x['id'] for x in r['rows']] == ['501', '502'] and all(x['kind'] == NE_ROW_ALBUM for x in r['rows'])
-                           and r['rows'][0]['title'] == 'Album 1' and r['rows'][0]['art'] == 'https://p3.music.126.net/a.jpg'
-                           and r['more'] == 1 and r['raw_n'] == 2 and r['next_offset'] == 2, f'artist album rows and paging ({r})'),
+                           and r['rows'][0]['title'] == 'Album 1' and r['rows'][0]['art'] == 'https://p3.music.126.net/a.jpg' and r['rows'][0]['sub'] == '2020'
+                           and r['rows'][1]['sub'] == '2021' and r['more'] == 1 and r['raw_n'] == 2 and r['next_offset'] == 2, f'artist album rows and paging ({r})'),
         lambda req, allr: expect(req['url'] == 'https://interface.music.163.com/api/artist/albums/3684'
                                 and req['body'] == b'limit=30&offset=0' and req['form'] == [('limit', '30'), ('offset', '0')],
                                 f'artist albums POSTs limit 30 and offset ({req["url"]}, {req["form"]})'))

@@ -394,6 +394,48 @@ static int ne_album_row(const char *o, unsigned ol, ne_row_t *r) {
     return 1;
 }
 
+/* The 4-digit release year from a publishTime millisecond epoch; 0 when absent, malformed or outside 1000..2999. */
+static int ne_release_year(const char *o, unsigned ol) {
+    const char *v;
+    unsigned vl;
+    if (ne_span(o, ol, "publishTime", &v, &vl) != PJ_M_OTHER || !v || !vl) return 0;
+    unsigned i = 0, st;
+    while (i < vl && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r')) ++i;
+    st = i;
+    unsigned days = 0, rem = 0;
+    int nonzero = 0;
+    while (i < vl && v[i] >= '0' && v[i] <= '9') {
+        unsigned d = (unsigned)(v[i++] - '0');
+        if (d) nonzero = 1;
+        rem = rem * 10 + d;
+        unsigned q = rem / 86400000u;
+        rem -= q * 86400000u;
+        if (days > 40000) return 0;
+        days = days * 10 + q;
+    }
+    if (i == st) return 0;
+    while (i < vl && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r')) ++i;
+    if (i != vl || !nonzero || days > 400000) return 0;
+    unsigned z = days + 719468;
+    unsigned era = z / 146097;
+    unsigned doe = z - era * 146097;
+    unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int y = (int)yoe + (int)era * 400;
+    unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    unsigned mp = (5 * doy + 2) / 153;
+    y += mp >= 10;
+    return y >= 1000 && y <= 2999 ? y : 0;
+}
+
+/* Artist albums carry the release year in sub instead of the (redundant) artist name. */
+static int ne_artist_album_row(const char *o, unsigned ol, ne_row_t *r) {
+    if (!ne_album_row(o, ol, r)) return 0;
+    r->sub[0] = 0;
+    int year = ne_release_year(o, ol);
+    if (year) ne_u2s((unsigned)year, r->sub, sizeof r->sub);
+    return 1;
+}
+
 static int ne_podcast_row(const char *o, unsigned ol, ne_row_t *r) {
     memset(r, 0, sizeof *r);
     r->kind = NE_ROW_PODCAST;
@@ -481,8 +523,10 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
             ok = ne_song_row(ev, el, &r);
         else if (scope == NE_SCOPE_PERSONALIZED || scope == NE_SCOPE_PLAYLISTS)
             ok = ne_playlist_row(ev, el, &r, scope == NE_SCOPE_PERSONALIZED, a->uid);
-        else if (scope == NE_SCOPE_ALBUMS || scope == NE_SCOPE_ARTIST_ALBUMS)
+        else if (scope == NE_SCOPE_ALBUMS)
             ok = ne_album_row(ev, el, &r);
+        else if (scope == NE_SCOPE_ARTIST_ALBUMS)
+            ok = ne_artist_album_row(ev, el, &r);
         else if (scope == NE_SCOPE_DJ_SUB || scope == NE_SCOPE_DJ_HOT)
             ok = ne_podcast_row(ev, el, &r);
         else if (scope == NE_SCOPE_DJ_PROGRAMS)
