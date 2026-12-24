@@ -6807,6 +6807,18 @@ def stream_cache_tests(ctx):
            and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
            'disable removes the control, its temp and every stream directory file and clears gen')
 
+    # disable/re-enable assigns a fresh monotonic generation that matches the control file
+    m = _stream_m(); m.free_mb = 512
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1, 'first generation enable succeeds')
+    g1 = m.call(PSYMS['ne_stream_gen'], count=1_000_000); c1 = _stream_ctl(m)
+    m.call(PSYMS['ne_stream_disable'], count=5_000_000)
+    g_off = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1, 'second generation enable succeeds')
+    g2 = m.call(PSYMS['ne_stream_gen'], count=1_000_000); c2 = _stream_ctl(m)
+    expect(g1 != 0 and g2 != 0 and g2 != g1 and g_off == 0 and c1 is not None and c2 is not None
+           and c1[1] == g1 and c2[1] == g2,
+           f'disable/re-enable assigns fresh nonzero generations that match the control file ({g1} -> {g2})')
+
     m = _stream_m(); m.free_mb = 512
     expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1, 'second enable starts a fresh session')
     keep = f'{NE_STREAM_DIR}/keep.part'
@@ -6942,6 +6954,21 @@ def stream_cache_tests(ctx):
            and f'{NE_AUDIO_DIR}/77003.flac' not in m.fs and NE_AUDIO_INDEX not in m.fs
            and part not in m.fs and done_path not in m.fs,
            'an announced size mismatch rejects adoption and removes part and done')
+
+    # actual .part length must match done.size (shorter and longer parts are rejected and cleaned)
+    for label, part_data, done_size, sid in (
+            ('shorter part than done size', b'fLaC' + b's' * 20, 30, '77004'),
+            ('longer part than done size', b'fLaC' + b'l' * 40, 30, '77005')):
+        url = f'https://m7.music.126.net/stream/{sid}.flac'
+        part, done_path = _stream_paths(url, 9)
+        m = _stream_m()
+        m.fs[part] = part_data; m.fs[done_path] = b'done'
+        done = _stream_done(m, url, 9, done_size)
+        meta = _cache_ent(m, sid, 'Actual Length', 'Artist', 'Album', '', 'lossless', 'flac', 0, 1000)
+        expect(_adopt_stream(m, meta, url, done, part, done_path) == 0
+               and f'{NE_AUDIO_DIR}/{sid}.flac' not in m.fs and NE_AUDIO_INDEX not in m.fs
+               and part not in m.fs and done_path not in m.fs,
+               f'{label}: adoption is refused and part/done are removed')
 
     # bad done metadata, missing/empty/bad-first-byte parts all reject and clean up
     base_url = 'https://m7.music.126.net/stream/77100.flac'

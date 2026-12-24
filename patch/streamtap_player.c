@@ -279,7 +279,7 @@ static void slot_finish_locked(tap_slot *slot, void *s) {
 static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
     tap_slot *slot, *candidate;
     const char *url;
-    char path[128];
+    char path[128], done_path[128];
     unsigned hash, ulen, written;
     unsigned long long effective;
     void *f;
@@ -363,6 +363,14 @@ static void tee(void *s, const char *buf, int ret, unsigned long long pos0) {
             tap_unlock();
             return;
         }
+    if (st_stream_path(done_path, sizeof done_path, hash, ctl.gen, 1)) {
+        void *df = fopen(done_path, "rb");
+        if (df) {
+            fclose(df);
+            tap_unlock();
+            return;
+        }
+    }
     candidate = pick_slot_locked(&evict);
     if (!candidate) {
         tap_unlock();

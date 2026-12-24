@@ -618,6 +618,10 @@ int ne_cache_adopt_stream(const ne_cache_ent_t *meta, const char *url, const str
     int bad = !head || !n || head[0] == '<' || head[0] == '{' || head[0] == '[';
     if (head) free(head);
     if (bad) goto fail;
+    int pfd = open(part_path, O_RDONLY, 0);
+    long actual = pfd >= 0 ? lseek(pfd, 0, 2) : -1;
+    if (pfd >= 0) close(pfd);
+    if (actual < 0 || (unsigned long long)actual != done->size) goto fail;
     cache_load();
     unsigned long long before = ne_cache_total(), cap = 0;
     int room = cache_make_room(done->size, 1, &cap);

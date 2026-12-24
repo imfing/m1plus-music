@@ -16,7 +16,7 @@
 #define NS_HOST "music.126.net"
 
 static struct {
-    unsigned gen, max_total, active;
+    unsigned gen, next_gen, max_total, active;
 } ns __attribute__((section(".scratch")));
 
 static void ns_clear_dir(void) {
@@ -81,8 +81,9 @@ int ne_stream_enable(void) {
         return 0;
     }
     ns_clear_dir();
-    unsigned gen = ns.gen + 1;
-    if (!gen) gen = 1;
+    ns.next_gen++;
+    if (!ns.next_gen) ns.next_gen = 1;
+    unsigned gen = ns.next_gen;
     streamtap_ctl_t ctl;
     ns_fill_ctl(&ctl, gen, (unsigned)max_total);
     if (!m1_save_as(STREAMTAP_CTL, STREAMTAP_CTL ".tmp", 0644, &ctl, sizeof ctl)) {

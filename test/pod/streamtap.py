@@ -276,6 +276,22 @@ def player_tests(ctx):
            f'.done parses as streamtap_done_t ({unpack_done(p.files[done]) if done in p.files else None})')
     expect(any(c[0] == 'mkdir' and c[1] == DIR for c in p.calls), 'the tap creates STREAMTAP_DIR before the part')
 
+    # a completed .done path stays reserved until demo removes/adopts it
+    s2 = p.stream(URL)
+    newdata = b'N' * 50
+    keep_part, keep_done = p.files[part], p.files[done]
+    calls0 = len(p.calls)
+    got, out = p.read(s2, len(newdata), newdata)
+    expect(got == len(newdata) and out == newdata and p.files.get(part) == keep_part
+           and p.files.get(done) == keep_done and done in p.files
+           and not any(c == ('fopen', part, 'wb') for c in p.calls[calls0:]),
+           'a second stream for the same URL+gen at pos0 is refused while .done exists and leaves part/done intact')
+    del p.files[done]
+    p.pos(s2, 0)
+    got, out = p.read(s2, len(newdata), newdata)
+    expect(got == len(newdata) and out == newdata and p.files.get(part) == newdata and done not in p.files,
+           'after .done is removed the second stream starts and writes a new part')
+
     # non-EOF 0 keeps the slot and the next read continues
     p = player()
     s = p.stream(URL)
@@ -410,6 +426,20 @@ def player_tests(ctx):
     got, out = p.read(s2, 15, newdata)
     expect(got == 15 and p.files.get(part8) == newdata and done8 not in p.files,
            'a new stream then writes under the new generation')
+
+    # ---- new stream with a new generation at pos0 reloads control within the 500 ms cache interval
+    p = player()
+    s = p.stream(URL)
+    part7, done7 = tap_paths(URL, 7)
+    p.read(s, 20, b'g' * 20)
+    p.files[CTL] = ctl(gen=8, max_file=100, max_total=200)
+    s8 = p.stream(URL)
+    data8 = b'n' * 30
+    got, out = p.read(s8, 30, data8)
+    part8, done8 = tap_paths(URL, 8)
+    expect(got == 30 and out == data8 and part7 not in p.files and done7 not in p.files
+           and p.files.get(part8) == data8 and done8 not in p.files,
+           'a new stream at pos0 reloads a changed control within 500 ms, aborts the old-gen slot and writes the new gen part')
 
     # ---- multi-stream: separate parts, duplicate not opened, 5th evicts oldest
     p = player(max_file=200, max_total=1000)
