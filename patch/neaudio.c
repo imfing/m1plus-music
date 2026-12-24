@@ -1,14 +1,10 @@
 /* NetEase Cloud Music offline audio cache (patch/neaudio.c, docs/modules/netease.md "Offline cache"): a card directory of complete audio files and an atomic text index,
- * a 2 GiB cap with persistent least-recently-used eviction, and one detached serial HTTPS download worker. The UI thread owns the index and all file decisions; the worker
- * only fetches into a .part file and hands the result back through ne_cache_step. */
+ * a 2 GiB cap with persistent least-recently-used eviction. The UI thread owns the index and all file decisions; hciplayer's stream tap writes parts that are adopted here. */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
 #include "home.h"
-#include "curlopts.h"
-#include "net.h"
 #include "netfile.h"
-#include "neapi.h"
 #include "neplay.h"
 #include "neaudio.h"
 #include "necover.h"
@@ -19,22 +15,9 @@
 #define NE_CACHE_LINE 1024
 #define NE_CACHE_FIELDS 11
 
-typedef struct {
-    ne_cache_ent_t ent;
-    unsigned size;
-    unsigned long long cap;
-    unsigned duration_ms, priority, gen;
-    char url[NE_URL_MAX];
-    char level[16], type[8], path[NE_AUDIO_PATH], part[NE_AUDIO_PATH + 8];
-} cache_job_t;
-
 static struct {
     unsigned mu[8];
-    cache_job_t job, want, result;
-    unsigned result_size;
-    int running, cancel, have_want, have_result, result_ok;
-    unsigned gen;
-    char fail_id[NE_ID], saved_id[NE_ID];
+    char saved_id[NE_ID];
 } cw __attribute__((section(".scratch")));
 
 static struct {
@@ -84,27 +67,6 @@ static int c_has_prefix(const char *s, const char *p) {
     return p[i] == 0;
 }
 
-/* The cache worker fetches only https: plain-HTTP NetEase CDN URLs (the endpoint's real answers) are upgraded to https. */
-static int c_cache_url(const char *u, char *out, unsigned cap) {
-    if (!u || !out || !cap) return 0;
-    unsigned n = 0;
-    while (u[n]) ++n;
-    unsigned skip;
-    if (n >= 8 && (u[4] | 32) == 's' && u[5] == ':' && u[6] == '/' && u[7] == '/')
-        skip = 8;
-    else if (n >= 7 && u[4] == ':' && u[5] == '/' && u[6] == '/')
-        skip = 7;
-    else
-        return 0;
-    if ((u[0] | 32) != 'h' || (u[1] | 32) != 't' || (u[2] | 32) != 't' || (u[3] | 32) != 'p') return 0;
-    unsigned rest = n - skip;
-    if (!rest || rest >= NE_URL_MAX - 8 || rest + 9 > cap) return 0;
-    memcpy(out, "https://", 8);
-    memcpy(out + 8, u + skip, rest);
-    out[8 + rest] = 0;
-    return 1;
-}
-
 static int c_id_ok(const char *id) {
     unsigned i = 0;
     if (!id || !id[0]) return 0;
@@ -152,25 +114,25 @@ static int c_parse_u(const char *s, unsigned *out) {
 
 int ne_cache_mode(void) {
     int c = set_read(NE_CACHE_FILE, '1');
-    if (c == '0' || c == '1' || c == '2') return c - '0';
+    if (c == '0') return NE_CACHE_OFF;
+    if (c == '1' || c == '2')
+        return NE_CACHE_BACKGROUND; /* 2: released Before Play, kept as While Playing (temporary, drop later) */
     return NE_CACHE_BACKGROUND;
 }
 
 const char *ne_cache_mode_key(int mode) {
     if (mode == NE_CACHE_OFF) return "Off";
-    if (mode == NE_CACHE_BEFORE) return "Before Play";
     return "While Playing";
 }
 
 static int cache_save(void);
 static void cache_load(void);
 static int cache_make_room(unsigned long long need, int need_slot, unsigned long long *cap_out);
-static int work_spawn(void);
 
 int ne_cache_set(int mode) {
-    if (mode < NE_CACHE_OFF || mode > NE_CACHE_BEFORE) return -1;
+    if (mode < NE_CACHE_OFF || mode > NE_CACHE_BACKGROUND) return -1;
     int old = ne_cache_mode();
-    if (home_set_digit(NE_CACHE_FILE, mode, NE_CACHE_BEFORE) < 0) return -1;
+    if (home_set_digit(NE_CACHE_FILE, mode, NE_CACHE_BACKGROUND) < 0) return -1;
     if (mode != old) ne_cache_cancel();
     return mode;
 }
@@ -671,325 +633,11 @@ fail:
     return 0;
 }
 
-static void cache_job_from(cache_job_t *j, const ne_cache_ent_t *m, const char *url, const char *type,
-                           unsigned url_size, unsigned prio) {
-    memset(j, 0, sizeof *j);
-    c_copy(j->ent.song_id, sizeof j->ent.song_id, m->song_id);
-    c_copy(j->ent.title, sizeof j->ent.title, m->title);
-    c_copy(j->ent.sub, sizeof j->ent.sub, m->sub);
-    c_copy(j->ent.album, sizeof j->ent.album, m->album);
-    c_copy(j->ent.art, sizeof j->ent.art, m->art);
-    c_copy(j->type, sizeof j->type, type ? type : "");
-    c_copy(j->level, sizeof j->level, m->level);
-    c_copy(j->ent.level, sizeof j->ent.level, m->level);
-    c_copy(j->ent.type, sizeof j->ent.type, j->type);
-    j->ent.duration_ms = m->duration_ms;
-    j->duration_ms = m->duration_ms;
-    j->size = url_size;
-    j->priority = prio;
-    c_copy(j->url, sizeof j->url, url);
-    ne_cache_path_for(m->song_id, type, j->path, sizeof j->path);
-    unsigned at = 0;
-    c_app(j->part, sizeof j->part, &at, j->path);
-    c_app(j->part, sizeof j->part, &at, ".part");
-    c_copy(j->ent.path, sizeof j->ent.path, j->path);
-    const char *base = j->path;
-    for (const char *p = j->path; *p; ++p)
-        if (*p == '/') base = p + 1;
-    c_copy(j->ent.file, sizeof j->ent.file, base);
-}
-
-typedef struct {
-    net_file_t f;
-    net_req_t *r;
-    int first, bad;
-} audio_sink_t;
-
-static unsigned audio_write(char *data, unsigned size, unsigned nmemb, void *user) {
-    audio_sink_t *s = (audio_sink_t *)user;
-    unsigned long long total = (unsigned long long)size * nmemb;
-    if (!s || !total || total > 0xffffffffull) return 0;
-    if (net_text_type(net_type(s->r))) {
-        s->bad = 1;
-        return 0;
-    }
-    if (s->first) {
-        s->first = 0;
-        unsigned char c = (unsigned char)data[0];
-        if (c == '<' || c == '{' || c == '[') {
-            s->bad = 1;
-            return 0;
-        }
-    }
-    return net_file_write(&s->f, data, (unsigned)total);
-}
-
-static int audio_xfer(void *user, long long dltotal, long long dlnow, long long ultotal, long long ulnow) {
-    (void)user;
-    (void)dltotal;
-    (void)dlnow;
-    (void)ultotal;
-    (void)ulnow;
-    pthread_mutex_lock(cw.mu);
-    int cancel = cw.cancel;
-    pthread_mutex_unlock(cw.mu);
-    return cancel;
-}
-
-static void *cache_worker(void *unused) {
-    (void)unused;
-    cache_job_t j;
-    pthread_mutex_lock(cw.mu);
-    j = cw.job;
-    unsigned gen = j.gen;
-    pthread_mutex_unlock(cw.mu);
-    int ok = 0;
-    unsigned size = 0;
-    int fd = -1;
-    if (m1_card_mounted()) {
-        mkdir(CARD_DIR, 0755);
-        mkdir(NE_AUDIO_DIR, 0755);
-        if (net_room(NE_AUDIO_DIR, 0) == NET_W_NONE) fd = open(j.part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    }
-    if (fd < 0)
-        unlink(j.part);
-    else {
-        audio_sink_t sink;
-        memset(&sink, 0, sizeof sink);
-        sink.f.fd = fd;
-        sink.f.cap = (unsigned)j.cap;
-        sink.f.room = NE_AUDIO_DIR;
-        sink.first = 1;
-        net_req_t r;
-        memset(&r, 0, sizeof r);
-        sink.r = &r;
-        char type[64];
-        memset(type, 0, sizeof type);
-        r.url = j.url;
-        r.write = audio_write;
-        r.wdata = &sink;
-        r.xfer = audio_xfer;
-        r.xdata = &sink;
-        r.type = type;
-        r.type_size = sizeof type;
-        r.redirs = 3;
-        r.connect_s = 10;
-        r.total_s = 0;
-        r.low_limit = 1;
-        r.low_time = 60;
-        r.flags = NET_FAIL | NET_HTTPS | NET_NODOWNGRADE;
-        int rc = net_perform(&r);
-        ok = rc == 0 && r.http == 200 && !sink.bad && sink.f.why == NET_W_NONE && sink.f.written > 0 &&
-             !net_text_type(type) && (r.length < 0 || sink.f.written == r.length) &&
-             sink.f.written <= (long long)j.cap && sink.f.written <= (long long)NE_AUDIO_FILE_MAX;
-        size = ok ? (unsigned)sink.f.written : 0;
-        if (!net_file_close(&sink.f)) ok = 0;
-        if (!ok) unlink(j.part);
-    }
-    pthread_mutex_lock(cw.mu);
-    cw.result = j;
-    cw.result_size = size;
-    cw.result_ok = ok;
-    cw.running = 0;
-    cw.cancel = 0;
-    if (gen == cw.gen)
-        cw.have_result = 1;
-    else
-        unlink(j.part);
-    pthread_mutex_unlock(cw.mu);
-    return (void *)0;
-}
-
-static int work_spawn(void) {
-    unsigned long th = 0;
-    net_init();
-    if (pthread_create(&th, (const void *)0, cache_worker, (void *)0)) {
-        pthread_mutex_lock(cw.mu);
-        cw.running = 0;
-        cw.cancel = 0;
-        c_copy(cw.fail_id, sizeof cw.fail_id, cw.job.ent.song_id);
-        pthread_mutex_unlock(cw.mu);
-        return 0;
-    }
-    pthread_detach(th);
-    return 1;
-}
-
-int ne_cache_request(const ne_cache_ent_t *meta, const char *url, const char *type, unsigned url_size,
-                     unsigned priority) {
-    char secure_url[NE_URL_MAX];
-    if (!meta || !c_id_ok(meta->song_id) || !url || c_len(url) >= NE_URL_MAX ||
-        !c_cache_url(url, secure_url, sizeof secure_url))
-        return 0;
-    if (ne_cache_mode() == NE_CACHE_OFF || home_off() || !m1_card_mounted() || get_wifisignal() <= 0 ||
-        ne_api_guard() != NE_OK)
-        return 0;
-    if (url_size > NE_AUDIO_FILE_MAX) return 0;
-    if (ne_cache_lookup(meta->song_id, (ne_cache_ent_t *)0)) return 0;
-    cache_job_t j;
-    cache_job_from(&j, meta, secure_url, type, url_size, priority);
-    if (!j.path[0]) return 0;
-    unsigned long long cap = 0;
-    if (!cache_make_room(url_size, 1, &cap)) return 0;
-    j.cap = cap;
-    pthread_mutex_lock(cw.mu);
-    if (cw.running) {
-        if (c_same(cw.job.ent.song_id, meta->song_id)) {
-            if (priority > cw.job.priority) cw.job.priority = priority;
-            pthread_mutex_unlock(cw.mu);
-            return 1;
-        }
-        if (priority >= cw.job.priority) {
-            cw.cancel = 1;
-            cw.gen++;
-            if (cw.gen == 0) cw.gen = 1;
-            cw.want = j;
-            cw.have_want = 1;
-            pthread_mutex_unlock(cw.mu);
-            return 1;
-        }
-        if (!cw.have_want || priority >= cw.want.priority) {
-            cw.want = j;
-            cw.have_want = 1;
-        }
-        pthread_mutex_unlock(cw.mu);
-        return 1;
-    }
-    j.gen = cw.gen;
-    cw.job = j;
-    cw.running = 1;
-    cw.cancel = 0;
-    pthread_mutex_unlock(cw.mu);
-    if (!work_spawn()) return 0;
-    return 1;
-}
-
-void ne_cache_step(unsigned now_ms) {
-    (void)now_ms;
-    cache_load();
-    cache_job_t res;
-    int have = 0, ok = 0;
-    unsigned size = 0;
-    pthread_mutex_lock(cw.mu);
-    if (cw.have_result) {
-        res = cw.result;
-        ok = cw.result_ok;
-        size = cw.result_size;
-        cw.have_result = 0;
-        have = 1;
-    }
-    unsigned gen = cw.gen;
-    pthread_mutex_unlock(cw.mu);
-    if (have) {
-        int applied = 0;
-        if (res.gen == gen) {
-            if (ok && ce && cache_find(res.ent.song_id) < 0) {
-                unsigned long long total = ne_cache_total();
-                if ((unsigned long long)size <= NE_AUDIO_MAX && total <= (unsigned long long)NE_AUDIO_MAX - size &&
-                    cn < NE_AUDIO_MAX_ENTRIES) {
-                    if (rename(res.part, res.path) == 0) {
-                        net_sync_dir(NE_AUDIO_DIR);
-                        ne_cache_ent_t *e = &ce[cn];
-                        *e = res.ent;
-                        e->size = size;
-                        e->saved_seq = next_seq++;
-                        e->last_used = next_seq++;
-                        if (next_seq == 0) next_seq = 1;
-                        cn++;
-                        if (cache_save() == 0) {
-                            applied = 1;
-                            pthread_mutex_lock(cw.mu);
-                            c_copy(cw.saved_id, sizeof cw.saved_id, res.ent.song_id);
-                            pthread_mutex_unlock(cw.mu);
-                            char cover_path[96];
-                            ne_cached_cover_get(e->art, cover_path, sizeof cover_path);
-                        } else {
-                            cn--;
-                            unlink(res.path);
-                        }
-                    }
-                }
-            }
-            if (!applied) {
-                unlink(res.part);
-                pthread_mutex_lock(cw.mu);
-                c_copy(cw.fail_id, sizeof cw.fail_id, res.ent.song_id);
-                pthread_mutex_unlock(cw.mu);
-            }
-        } else {
-            unlink(res.part);
-        }
-    }
-    pthread_mutex_lock(cw.mu);
-    int want_ready = !cw.running && cw.have_want;
-    cache_job_t wj;
-    if (want_ready) {
-        wj = cw.want;
-        cw.have_want = 0;
-    }
-    pthread_mutex_unlock(cw.mu);
-    if (want_ready && !ne_cache_lookup(wj.ent.song_id, (ne_cache_ent_t *)0)) {
-        unsigned long long cap = 0;
-        int can = cache_make_room(wj.size, 1, &cap);
-        if (can) {
-            wj.cap = cap;
-            pthread_mutex_lock(cw.mu);
-            wj.gen = cw.gen;
-            cw.job = wj;
-            cw.cancel = 0;
-            cw.running = 1;
-            pthread_mutex_unlock(cw.mu);
-            if (!work_spawn()) {
-                pthread_mutex_lock(cw.mu);
-                cw.running = 0;
-                c_copy(cw.fail_id, sizeof cw.fail_id, wj.ent.song_id);
-                pthread_mutex_unlock(cw.mu);
-            }
-        } else {
-            pthread_mutex_lock(cw.mu);
-            c_copy(cw.fail_id, sizeof cw.fail_id, wj.ent.song_id);
-            pthread_mutex_unlock(cw.mu);
-        }
-    }
-}
-
 void ne_cache_cancel(void) {
-    char drop[NE_AUDIO_PATH + 8];
-    int had = 0;
-    drop[0] = 0;
     pthread_mutex_lock(cw.mu);
-    cw.gen++;
-    if (cw.gen == 0) cw.gen = 1;
-    cw.cancel = 1;
-    cw.have_want = 0;
-    if (cw.running) {
-        c_copy(drop, sizeof drop, cw.job.part);
-        had = 1;
-    }
-    if (cw.have_result) {
-        if (!had) c_copy(drop, sizeof drop, cw.result.part);
-        had = 1;
-        cw.have_result = 0;
-        cw.result_ok = 0;
-    }
-    cw.fail_id[0] = 0;
     cw.saved_id[0] = 0;
     pthread_mutex_unlock(cw.mu);
-    if (had && drop[0]) unlink(drop);
     ne_stream_disable();
-}
-
-int ne_cache_take_failed(char *song_id, unsigned cap) {
-    if (!song_id || !cap) return 0;
-    song_id[0] = 0;
-    pthread_mutex_lock(cw.mu);
-    int has = cw.fail_id[0] != 0;
-    if (has) {
-        c_copy(song_id, cap, cw.fail_id);
-        cw.fail_id[0] = 0;
-    }
-    pthread_mutex_unlock(cw.mu);
-    return has;
 }
 
 int ne_cache_take_saved(char *song_id, unsigned cap) {

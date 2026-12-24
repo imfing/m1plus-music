@@ -150,7 +150,8 @@ session timer (`stream_tick` inside `ne_play_step`):
   `.part` waits for playback to reach EOF. Slots that became local/cached or lost their URL are dropped
   from the watch table.
 - While Playing `cache_play_tick` only touches the current cached entry; it no longer queues a second
-  background download. Before Play prefetch/download and Off mode are unchanged.
+  background download. Off mode streams remote without enabling the tap; the old background download
+  worker and Before Play mode are removed.
 
 ## Limits and known gaps
 

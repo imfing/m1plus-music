@@ -13,7 +13,7 @@
 #define NE_AUDIO_INDEX_MAX (2u << 20)
 #define NE_AUDIO_PATH 96
 
-enum { NE_CACHE_OFF = 0, NE_CACHE_BACKGROUND = 1, NE_CACHE_BEFORE = 2 };
+enum { NE_CACHE_OFF = 0, NE_CACHE_BACKGROUND = 1 };
 
 typedef struct {
     char song_id[NE_ID], title[NE_TITLE], sub[NE_SUB], album[NE_SUB], art[NE_ART];
@@ -21,11 +21,11 @@ typedef struct {
     unsigned size, duration_ms, last_used, saved_seq;
 } ne_cache_ent_t;
 
-/* Saved mode 0/1/2; missing/invalid reads 1 (While Playing). */
+/* Saved mode 0/1; missing/invalid reads 1 (While Playing). Released builds wrote 2 (Before Play): it reads While Playing (temporary, drop later). */
 int ne_cache_mode(void);
-/* Save 0/1/2; returns the saved mode, or -1 when refused/failed. */
+/* Save 0/1; returns the saved mode, or -1 when refused/failed. */
 int ne_cache_set(int mode);
-/* Translation key of a mode ("Off", "While Playing", "Before Play"). */
+/* Translation key of a mode ("Off", "While Playing"). */
 const char *ne_cache_mode_key(int mode);
 /* 1 when path is a file directly in NE_AUDIO_DIR (a cache-owned path). */
 int ne_cache_path_ours(const char *path);
@@ -42,21 +42,12 @@ unsigned long long ne_cache_total(void);
 /* Remove a cache entry and its file (used by tests / maintenance); 1 when removed. */
 int ne_cache_remove(const char *song_id);
 
-/* Queue a background download; priority 1 current, 0 prefetch. 1 accepted/active, 0 refused. */
-int ne_cache_request(const ne_cache_ent_t *meta, const char *url, const char *type, unsigned url_size,
-                     unsigned priority);
-/* UI timer: apply completed worker results, update index/eviction, start pending work. */
-void ne_cache_step(unsigned now_ms);
-/* Cancel running + pending downloads and remove partial files. */
+/* Stop the stream tap and clear the pending saved notification. */
 void ne_cache_cancel(void);
-/* Take one failure notification (song id), 1 when present. */
-int ne_cache_take_failed(char *song_id, unsigned cap);
-/* Take one newly saved song id (applied by the last step), 1 when present. */
+/* Take one newly saved song id (applied after adoption), 1 when present. */
 int ne_cache_take_saved(char *song_id, unsigned cap);
 /* Protected song ids for eviction (current playing + active NetEase queue). */
 void ne_cache_protect_set(const char *current_id, const char *const *ids, int n);
-/* Hooks for Before Play hook 16: current queue record's local cache path. */
-int ne_cache_before_start(void);
 /* Adopt a completed hciplayer stream piece into the offline cache; 1 when renamed/indexed, 0 after cleaning part/done. */
 int ne_cache_adopt_stream(const ne_cache_ent_t *meta, const char *url, const streamtap_done_t *done,
                           const char *part_path, const char *done_path);

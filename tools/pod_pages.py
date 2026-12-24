@@ -227,8 +227,8 @@ ACT_PDLABELS = 209    # switch row (Settings > Appearance): Control Labels, on b
 ACT_NEMUSIC = 230      # link row (main menu / Extras): opens the NetEase Cloud Music page (kind nemusic; patch/nepage.c)
 ACT_NEQUAL = 231       # value row (NetEase Settings): audio quality level name; opens its picker page (patch/nequal.c ne_quality_get)
 ACT_NEQUALSET = 232    # picker row (Audio Quality): choose one of the six NetEase levels (arg 0..5; patch/nequal.c ne_quality_set)
-ACT_NECACHE = 233      # value row (NetEase Settings): cache mode (While Playing, Before Play, Off); opens its picker page (patch/neaudio.c ne_cache_mode)
-ACT_NECACHESET = 234   # picker row (NetEase Cache): choose Off (0), While Playing (1) or Before Play (2) (patch/neaudio.c ne_cache_set)
+ACT_NECACHE = 233      # value row (NetEase Settings): cache mode (While Playing, Off); opens its picker page (patch/neaudio.c ne_cache_mode)
+ACT_NECACHESET = 234   # picker row (NetEase Cache): choose Off (0) or While Playing (1) (patch/neaudio.c ne_cache_set)
 _ACTS = [v for k, v in globals().items() if k.startswith('ACT_')]
 assert len(set(_ACTS)) == len(_ACTS), 'two ACT_* share an id (patch/m1plus.c mirrors them)'
 SWITCH_ACTIONS = (ACT_ASPLIT, ACT_GSPLIT) + ASSEP_ACTIONS + GSSEP_ACTIONS + (ACT_STANDBY, ACT_STARTUP, ACT_LANDSCAPE, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH, ACT_PCSEARCH, ACT_PCDEL, ACT_BATTPCT, ACT_PEQ_SWITCH, ACT_AZRAIL, ACT_AZHEAD, ACT_LOCKON, ACT_LOCKTIME, ACT_VOLKEYS, ACT_LEDFOLLOW, ACT_SCROBBLE, ACT_LBAUTO, ACT_GAPLESS, ACT_FOLDERSKIP, ACT_DIGITAL, ACT_FOLDERCOVER, ACT_BOOTMEM, ACT_MONO, ACT_BATTHIST, ACT_NPSHRINK, ACT_NPAWAKE)
@@ -1743,9 +1743,9 @@ NELOGIN_PAGE = Page('m1plus_nelogin', 'm1plus_nelogin_page', 'Sign In', kind='ne
 NETEASE_QUALITY_LEVELS = ('standard', 'higher', 'exhigh', 'lossless', 'hires', 'jymaster')
 NETEASE_QUALITY_LABELS = ('Standard', 'Higher', 'Very High', 'Lossless', 'Hi-Res', 'Master')
 NEQUAL_PAGE = Page('m1plus_netquality', 'm1plus_netquality_page', 'Audio Quality', layout=[Row(n, ACT_NEQUALSET, i) for i, n in enumerate(NETEASE_QUALITY_LABELS)])
-NETEASE_CACHE_MODE_LABELS = ('While Playing', 'Before Play', 'Off')
+NETEASE_CACHE_MODE_LABELS = ('While Playing', 'Off')
 NECACHE_PAGE = Page('m1plus_necache', 'm1plus_necache_page', 'NetEase Cache',
-                    layout=[Row('While Playing', ACT_NECACHESET, 1), Row('Before Play', ACT_NECACHESET, 2), Row('Off', ACT_NECACHESET, 0)])
+                    layout=[Row('While Playing', ACT_NECACHESET, 1), Row('Off', ACT_NECACHESET, 0)])
 NEMUSIC_PAGE_INDEX = page_index('m1plus_nemusic')
 NELOGIN_PAGE_INDEX = page_index('m1plus_nelogin')
 NEQUAL_PAGE_INDEX = page_index('m1plus_netquality')

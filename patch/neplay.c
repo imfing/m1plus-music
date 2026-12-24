@@ -41,11 +41,11 @@ typedef struct {
     char url[NE_URL_MAX], level[16], type[8], cache_path[NE_AUDIO_PATH];
     unsigned size, expi_sec, resolved_ms, dur;
     int live_idx;
-    unsigned char liked, has_url, dirty, queued, local, cached, need_url, url_done, cache_tried;
+    unsigned char liked, has_url, dirty, queued, local, cached, need_url, url_done;
 } ne_slot_t;
 
 typedef struct {
-    int active, start_idx, shuffle, mode, wait_cache, cache_requested;
+    int active, start_idx, shuffle, mode;
     unsigned gen, req_gen, await_gen, next_batch, n_candidates;
     ne_slot_t *slots;
     void *snap_q;
@@ -76,9 +76,7 @@ static struct {
     ne_pending_t *pending;
     int npending, next_pending;
     unsigned hook_gen, hook_rec, hook_deadline;
-    int hook_wait, hook_cache;
-    unsigned start_rec, start_deadline;
-    int start_wait;
+    int hook_wait;
     unsigned cache_rec;
     unsigned stream_watch[4];
     int nstream_watch;
@@ -241,12 +239,8 @@ static void clear_session_locked(void) {
     ne.refresh_req_n = 0;
     ne.refresh_req_gen = 0;
     ne.hook_wait = 0;
-    ne.hook_cache = 0;
     ne.hook_rec = 0;
     ne.hook_deadline = 0;
-    ne.start_wait = 0;
-    ne.start_rec = 0;
-    ne.start_deadline = 0;
     ne.cache_rec = 0;
     ne.nstream_watch = 0;
     ne.auth_stopped = 0;
@@ -468,12 +462,8 @@ static void prep_finish(unsigned now) {
     ne.refresh_req_n = 0;
     ne.refresh_req_gen = 0;
     ne.hook_wait = 0;
-    ne.hook_cache = 0;
     ne.hook_rec = 0;
     ne.hook_deadline = 0;
-    ne.start_wait = 0;
-    ne.start_rec = 0;
-    ne.start_deadline = 0;
     ne.cache_rec = 0;
     ne.nstream_watch = 0;
     ne.auth_stopped = 0;
@@ -563,11 +553,6 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
         } else if (force_cache) {
             s->has_url = 0;
             s->need_url = 0;
-        } else if (mode == NE_CACHE_BEFORE) {
-            s->local = 1;
-            s->cached = 0;
-            s->need_url = 1;
-            need_url++;
         } else {
             s->need_url = 1;
             need_url++;
@@ -589,11 +574,7 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
     ne_lock();
     if (ne.prep.active) prep_clear_locked();
     ne.hook_wait = 0;
-    ne.hook_cache = 0;
     ne.hook_deadline = 0;
-    ne.start_wait = 0;
-    ne.start_rec = 0;
-    ne.start_deadline = 0;
     ne.cache_rec = 0;
     memset(&ne.prep, 0, sizeof ne.prep);
     ne.prep.active = 1;
@@ -612,8 +593,7 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
     ne_unlock();
     issue_prep_batch();
     ne_lock();
-    int ok = ne.prep.active ? (ne.prep.await_gen != 0 || ne.prep.wait_cache || ne.prep.cache_requested)
-                            : (ne.active && ne.gen == pgen);
+    int ok = ne.prep.active ? ne.prep.await_gen != 0 : (ne.active && ne.gen == pgen);
     ne_unlock();
     ne_timer_update();
     return ok ? 0 : -1;
@@ -637,49 +617,9 @@ void ne_play_stop(void) {
     ne_timer_update();
 }
 
-static ne_slot_t *prep_target_slot(void) {
-    ne_prep_t *p = &ne.prep;
-    if (!p->active || !p->slots) return (ne_slot_t *)0;
-    ne_slot_t *first = (ne_slot_t *)0;
-    for (unsigned i = 0; i < p->n_candidates; ++i)
-        if (p->slots[i].song_id[0] && slot_playable(&p->slots[i])) {
-            if (!first) first = &p->slots[i];
-            if ((int)i == p->start_idx) return &p->slots[i];
-        }
-    return first;
-}
-
 static void prep_maybe_finish(unsigned now) {
     ne_prep_t *p = &ne.prep;
     if (!p->active || !p->slots) return;
-    ne_slot_t *target = prep_target_slot();
-    if (!target) {
-        prep_finish(now);
-        return;
-    }
-    if (p->mode == NE_CACHE_BEFORE && target->local && !ne_cache_lookup(target->song_id, (ne_cache_ent_t *)0)) {
-        if (!p->cache_requested) {
-            ne_cache_ent_t meta;
-            memset(&meta, 0, sizeof meta);
-            memcpy(meta.song_id, target->song_id, sizeof meta.song_id);
-            memcpy(meta.title, target->title, sizeof meta.title);
-            memcpy(meta.sub, target->sub, sizeof meta.sub);
-            memcpy(meta.album, target->album, sizeof meta.album);
-            memcpy(meta.art, target->art, sizeof meta.art);
-            memcpy(meta.level, target->level, sizeof meta.level);
-            meta.duration_ms = target->dur;
-            target->cache_path[0] = 0;
-            ne_cache_path_for(target->song_id, target->type, target->cache_path, sizeof target->cache_path);
-            if (ne_cache_request(&meta, target->url, target->type, target->size, 1)) {
-                p->wait_cache = 1;
-                p->cache_requested = 1;
-                toast_key("Downloading…");
-            } else {
-                prep_fail("Try Again");
-            }
-        }
-        return;
-    }
     prep_finish(now);
 }
 
@@ -707,10 +647,6 @@ static void process_urls_result(ne_result_t *r, unsigned now) {
                 s->size = u->size;
                 s->expi_sec = u->expi_sec ? u->expi_sec : 1200;
                 s->has_url = (unsigned char)(u->valid && !u->trial && u->url[0] && s->song_id[0] ? 1 : 0);
-                if (s->has_url && p->mode == NE_CACHE_BEFORE) {
-                    s->local = 1;
-                    ne_cache_path_for(s->song_id, s->type, s->cache_path, sizeof s->cache_path);
-                }
             }
         }
         int more = 0;
@@ -923,15 +859,6 @@ static void refresh_issue(unsigned now) {
     if (ne.hook_wait) {
         ne_slot_t *hs = slot_of(ne.hook_rec);
         if (hs && slot_url_missing_locked(hs, now)) cand[ncand++] = hs->rec_id;
-    }
-    if (ne.start_wait && ncand < NE_BATCH) {
-        ne_slot_t *ss = slot_of(ne.start_rec);
-        if (ss && slot_url_missing_locked(ss, now)) {
-            int dup = 0;
-            for (unsigned k = 0; k < ncand; ++k)
-                if (cand[k] == ss->rec_id) dup = 1;
-            if (!dup) cand[ncand++] = ss->rec_id;
-        }
     }
     for (unsigned i = (unsigned)pos + 1; i < n && ncand < NE_BATCH; ++i) {
         void *rec = deque_at(q, i);
@@ -1226,7 +1153,7 @@ int ne_start_playqueue(int idx) {
         ne_unlock();
         return stock_start_playqueue_trampoline(idx);
     }
-    if (slot_fresh_locked(s, now) && !(s->local && s->cache_path[0] && access(s->cache_path, F_OK) != 0)) {
+    if (s->local || slot_fresh_locked(s, now)) {
         ne_unlock();
         return stock_start_playqueue_trampoline(idx);
     }
@@ -1235,33 +1162,11 @@ int ne_start_playqueue(int idx) {
     ne.hook_gen++;
     ne.hook_rec = id;
     ne.hook_wait = 1;
-    ne.hook_cache = s->local ? 1 : 0;
     ne.hook_deadline = now + NE_HOOK_MS;
     ne.last_refresh = 0;
     ne.backoff = 0;
     ne_unlock();
     return 1;
-}
-
-int ne_cache_before_start(void) {
-    if (home_off() || !ne.active) return 0;
-    unsigned id = rec_id_at(*(void **)PLAY_QUEUE, mclGetPlayPos());
-    if (!id) return 0;
-    ne_lock();
-    ne_slot_t *s = slot_of(id);
-    int defer = 0;
-    if (ne.active && s && s->local && s->cache_path[0] && access(s->cache_path, F_OK) != 0) {
-        if (!(ne.start_wait && ne.start_rec == id)) {
-            ne.start_wait = 1;
-            ne.start_rec = id;
-            ne.start_deadline = (unsigned)time_now_ms() + NE_HOOK_MS;
-            ne.last_refresh = 0;
-            ne.backoff = 0;
-        }
-        defer = 1;
-    }
-    ne_unlock();
-    return defer;
 }
 
 static void cache_meta_from_slot(const ne_slot_t *s, ne_cache_ent_t *m) {
@@ -1291,108 +1196,6 @@ static void cache_protect_now(void) {
     }
     ne_cache_protect_set(cur_id, ids, n);
     ne_unlock();
-}
-
-static void cache_prep_tick(unsigned now) {
-    if (!ne.prep.active || !ne.prep.wait_cache) return;
-    if (ne_cache_mode() != NE_CACHE_BEFORE) {
-        prep_fail("Try Again");
-        return;
-    }
-    ne_slot_t *target = prep_target_slot();
-    ne_cache_ent_t ent;
-    if (target && ne_cache_lookup(target->song_id, &ent)) {
-        target->cached = 1;
-        nl_copy(target->art, sizeof target->art, ent.art, n_len(ent.art));
-        ne_lock();
-        if (ne.prep.active) {
-            ne.prep.wait_cache = 0;
-            ne.prep.cache_requested = 0;
-        }
-        ne_unlock();
-        prep_maybe_finish(now);
-    }
-}
-
-static void cache_start_tick(unsigned now) {
-    unsigned rec, deadline;
-    int waiting, ready = 0, have = 0;
-    ne_slot_t *s;
-    ne_cache_ent_t meta;
-    char url[NE_URL_MAX], type[8];
-    unsigned size = 0;
-    ne_lock();
-    waiting = ne.start_wait;
-    rec = ne.start_rec;
-    deadline = ne.start_deadline;
-    ne_unlock();
-    if (!waiting) return;
-    ne_lock();
-    s = ne.active ? slot_of(rec) : (ne_slot_t *)0;
-    if (!s) {
-        ne.start_wait = 0;
-        ne.start_deadline = 0;
-        ne_unlock();
-        return;
-    }
-    if (rec_id_at(*(void **)PLAY_QUEUE, mclGetPlayPos()) != rec) {
-        ne.start_wait = 0;
-        ne.start_rec = 0;
-        ne.start_deadline = 0;
-        ne_unlock();
-        toast_key("Try Again");
-        return;
-    }
-    if (ne_cache_mode() == NE_CACHE_OFF) {
-        ne.start_wait = 0;
-        ne.start_rec = 0;
-        ne.start_deadline = 0;
-        ne_unlock();
-        toast_key("Try Again");
-        return;
-    }
-    if (s->local && s->cache_path[0] && access(s->cache_path, F_OK) == 0)
-        ready = 1;
-    else if (!s->local) {
-        ne.start_wait = 0;
-        ne.start_deadline = 0;
-        ne_unlock();
-        return;
-    } else if (slot_url_fresh_locked(s, now)) {
-        cache_meta_from_slot(s, &meta);
-        nl_copy(url, sizeof url, s->url, n_len(s->url));
-        nl_copy(type, sizeof type, s->type, n_len(s->type));
-        size = s->size;
-        have = 1;
-    }
-    ne_unlock();
-    if (ready) {
-        ne_lock();
-        ne.start_wait = 0;
-        ne.start_rec = 0;
-        ne.start_deadline = 0;
-        ne_unlock();
-        rd_start_player();
-        return;
-    }
-    if (have) {
-        if (ne_cache_request(&meta, url, type, size, 1)) {
-            ne_lock();
-            if (ne.start_wait && ne.start_rec == rec) ne.start_deadline = 0;
-            ne_unlock();
-            return;
-        }
-    }
-    if (deadline && (int)(now - deadline) >= 0) {
-        ne_lock();
-        if (ne.start_wait && ne.start_rec == rec) {
-            ne.start_wait = 0;
-            ne.start_rec = 0;
-            ne.start_deadline = 0;
-        }
-        ne_unlock();
-        toast_key("Try Again");
-    }
 }
 
 static void cache_slot_from_cache(const char *song_id) {
@@ -1430,14 +1233,11 @@ static void cache_slot_from_cache(const char *song_id) {
 }
 
 static void cache_play_tick(unsigned now) {
-    int mode = ne_cache_mode();
-    if (mode == NE_CACHE_OFF) return;
+    (void)now;
+    if (ne_cache_mode() == NE_CACHE_OFF) return;
     unsigned cur_rec = rec_id_at(*(void **)PLAY_QUEUE, mclGetPlayPos());
-    int playing = mclGetPlayStatus() == 2;
-    ne_cache_ent_t cur_meta, pre_meta;
-    char cur_url[NE_URL_MAX], cur_type[8], cur_sid[NE_ID], pre_url[NE_URL_MAX], pre_type[8];
-    unsigned cur_size = 0, pre_size = 0;
-    int touch = 0, want_cur = 0, want_pre = 0;
+    char cur_sid[NE_ID];
+    int touch = 0;
     cur_sid[0] = 0;
     ne_lock();
     if (ne.active && ne.slots) {
@@ -1449,46 +1249,9 @@ static void cache_play_tick(unsigned now) {
                 nl_copy(cur_sid, sizeof cur_sid, cur->song_id, n_len(cur->song_id));
             }
         }
-        if (cur && playing) {
-            if (cur->local && cur->cache_path[0] && access(cur->cache_path, F_OK) == 0) {
-                /* cached playback; Before Play prefetches the next uncached row */
-                if (mode == NE_CACHE_BEFORE && cur->live_idx >= 0) {
-                    int best = 0x7fffffff;
-                    ne_slot_t *nx = (ne_slot_t *)0;
-                    for (int i = 0; i < ne.nslots; ++i) {
-                        ne_slot_t *c = &ne.slots[i];
-                        if (c->live_idx > cur->live_idx && c->live_idx < best && c->local && c->cache_path[0] &&
-                            !c->cache_tried && access(c->cache_path, F_OK) != 0 && slot_url_fresh_locked(c, now)) {
-                            best = c->live_idx;
-                            nx = c;
-                        }
-                    }
-                    if (nx) {
-                        cache_meta_from_slot(nx, &pre_meta);
-                        nl_copy(pre_url, sizeof pre_url, nx->url, n_len(nx->url));
-                        nl_copy(pre_type, sizeof pre_type, nx->type, n_len(nx->type));
-                        pre_size = nx->size;
-                        nx->cache_tried = 1;
-                        want_pre = 1;
-                    }
-                }
-            } else if (cur->local) {
-                /* Before Play missing local path (normally handled by the hook) */
-                if (!cur->cache_tried && slot_url_fresh_locked(cur, now)) {
-                    cache_meta_from_slot(cur, &cur_meta);
-                    nl_copy(cur_url, sizeof cur_url, cur->url, n_len(cur->url));
-                    nl_copy(cur_type, sizeof cur_type, cur->type, n_len(cur->type));
-                    cur_size = cur->size;
-                    cur->cache_tried = 1;
-                    want_cur = 1;
-                }
-            }
-        }
     }
     ne_unlock();
     if (touch) ne_cache_touch(cur_sid);
-    if (want_cur) ne_cache_request(&cur_meta, cur_url, cur_type, cur_size, 1);
-    if (want_pre) ne_cache_request(&pre_meta, pre_url, pre_type, pre_size, 0);
 }
 
 static void stream_watch_drop_locked(unsigned rec) {
@@ -1680,45 +1443,11 @@ static void ne_play_step_inner(unsigned now_ms) {
     }
     if (deact) ne_cache_cancel();
     cache_protect_now();
-    ne_cache_step(now_ms);
     stream_tick(now_ms);
     char saved_id[NE_ID];
     if (ne_cache_take_saved(saved_id, sizeof saved_id) && ne_cache_mode() != NE_CACHE_OFF)
         cache_slot_from_cache(saved_id);
-    char fail_id[NE_ID];
-    if (ne_cache_take_failed(fail_id, sizeof fail_id)) {
-        int fail_start = 0, fail_hook = 0, fail_prep = 0;
-        ne_lock();
-        if (ne.start_wait) {
-            ne_slot_t *s = slot_of(ne.start_rec);
-            if (s && !strcmp(s->song_id, fail_id)) {
-                ne.start_wait = 0;
-                ne.start_deadline = 0;
-                fail_start = 1;
-            }
-        }
-        if (ne.hook_wait && ne.hook_cache) {
-            ne_slot_t *s = slot_of(ne.hook_rec);
-            if (s && !strcmp(s->song_id, fail_id)) {
-                ne.hook_wait = 0;
-                ne.hook_cache = 0;
-                ne.hook_deadline = 0;
-                fail_hook = 1;
-            }
-        }
-        if (ne.prep.active && ne.prep.wait_cache) {
-            ne_slot_t *t = prep_target_slot();
-            if (t && !strcmp(t->song_id, fail_id)) fail_prep = 1;
-        }
-        ne_unlock();
-        if (fail_prep)
-            prep_fail("Try Again");
-        else if (fail_start || fail_hook)
-            toast_key("Try Again");
-    }
-    cache_prep_tick(now_ms);
     cache_play_tick(now_ms);
-    cache_start_tick(now_ms);
     ne_lyric_step(now_ms);
     int active = ne.active;
     char scrob_song[NE_ID];
@@ -1733,45 +1462,17 @@ static void ne_play_step_inner(unsigned now_ms) {
         ne_slot_t *s = slot_of(ne.hook_rec);
         if (!ne.active || !s) {
             ne.hook_wait = 0;
-            ne.hook_cache = 0;
-        } else {
-            int ready =
-                s->local ? (s->cache_path[0] != 0 && access(s->cache_path, F_OK) == 0) : slot_fresh_locked(s, now_ms);
-            if (ready) {
-                int idx = find_rec_idx_locked(s->rec_id);
-                ne.hook_wait = 0;
-                ne.hook_cache = 0;
-                if (idx >= 0) {
-                    do_jump = 1;
-                    jump_idx = idx;
-                }
-            } else if (s->local) {
-                if (ne_cache_mode() == NE_CACHE_OFF) {
-                    ne.hook_wait = 0;
-                    ne.hook_cache = 0;
-                    ne.hook_deadline = 0;
-                    timeout = 1;
-                } else {
-                    if (slot_url_fresh_locked(s, now_ms)) {
-                        ne_cache_ent_t meta;
-                        cache_meta_from_slot(s, &meta);
-                        if (ne_cache_request(&meta, s->url, s->type, s->size, 1)) {
-                            ne.hook_cache = 1;
-                            ne.hook_deadline = 0;
-                        } else if (!ne.hook_deadline)
-                            ne.hook_deadline = now_ms + NE_HOOK_MS;
-                    } else if (!ne.hook_deadline)
-                        ne.hook_deadline = now_ms + NE_HOOK_MS;
-                    if (ne.hook_deadline && (int)(now_ms - ne.hook_deadline) >= 0) {
-                        ne.hook_wait = 0;
-                        ne.hook_cache = 0;
-                        timeout = 1;
-                    }
-                }
-            } else if (ne.hook_deadline && (int)(now_ms - ne.hook_deadline) >= 0) {
-                ne.hook_wait = 0;
-                timeout = 1;
+            ne.hook_deadline = 0;
+        } else if (slot_fresh_locked(s, now_ms)) {
+            int idx = find_rec_idx_locked(s->rec_id);
+            ne.hook_wait = 0;
+            if (idx >= 0) {
+                do_jump = 1;
+                jump_idx = idx;
             }
+        } else if (ne.hook_deadline && (int)(now_ms - ne.hook_deadline) >= 0) {
+            ne.hook_wait = 0;
+            timeout = 1;
         }
     }
     ne_unlock();

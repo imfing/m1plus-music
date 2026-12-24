@@ -1,6 +1,6 @@
 # NetEase Cloud Music
 
-**Sources:** `patch/necode.c` / `necode.h` (QR encoder), `patch/neparse.c` / `neparse.h` (JSON, rows, artist/hot-song/album scopes, cookie helpers), `patch/neapi.c` / `neapi.h` (worker, session, artist list/albums forms), `patch/nequal.c` / `nequal.h` (quality), `patch/nelogin.c` / `nelogin.h` (sign-in/account page), `patch/nepage.c` / `nepage.h` (browse root, artist filters, row sheet), `patch/nelist.c` / `nelist.h` (list cache), `patch/necover.c` / `necover.h` (cover cache), `patch/neaudio.c` / `neaudio.h` (offline audio cache, index, eviction, download worker), `patch/nestream.c` / `nestream.h`, `patch/streamtap.h` (stream tap control/format), `patch/neplay.c` / `neplay.h` (playback bridge, cache modes, URL keep-alive, Hook 51/16, likes, scrobble), `patch/nelyric.c` / `nelyric.h` (synced lyric fetch and cache); shared-UI branches in `patch/m1plus.c`, `patch/libsrc.c`, `patch/nowplaying.c`, `patch/bigcover.c`, `patch/queuepage.c`, `patch/pulldown.c`, `patch/playmore.c`, `patch/onlineart.c`, `patch/lyrics.c`, `patch/radio.c`, `patch/recent.c`, `patch/sbsrc.c`, `patch/scrobble.c`, `patch/setfiles.c`; registries and generated assets in `tools/pod_pages.py`, `tools/pod_ui.py`, `tools/pod_i18n.py`, `tools/pod.py`, `tools/pod_pins.py`, `tools/necode.py`; preview `tools/preview/preview_netease.py`.
+**Sources:** `patch/necode.c` / `necode.h` (QR encoder), `patch/neparse.c` / `neparse.h` (JSON, rows, artist/hot-song/album scopes, cookie helpers), `patch/neapi.c` / `neapi.h` (worker, session, artist list/albums forms), `patch/nequal.c` / `nequal.h` (quality), `patch/nelogin.c` / `nelogin.h` (sign-in/account page), `patch/nepage.c` / `nepage.h` (browse root, artist filters, row sheet), `patch/nelist.c` / `nelist.h` (list cache), `patch/necover.c` / `necover.h` (cover cache), `patch/neaudio.c` / `neaudio.h` (offline audio cache, index, eviction, stream adoption), `patch/nestream.c` / `nestream.h`, `patch/streamtap.h` (stream tap control/format), `patch/neplay.c` / `neplay.h` (playback bridge, cache modes, URL keep-alive, Hook 51, likes, scrobble), `patch/nelyric.c` / `nelyric.h` (synced lyric fetch and cache); shared-UI branches in `patch/m1plus.c`, `patch/libsrc.c`, `patch/nowplaying.c`, `patch/bigcover.c`, `patch/queuepage.c`, `patch/pulldown.c`, `patch/playmore.c`, `patch/onlineart.c`, `patch/lyrics.c`, `patch/radio.c`, `patch/recent.c`, `patch/sbsrc.c`, `patch/scrobble.c`, `patch/setfiles.c`; registries and generated assets in `tools/pod_pages.py`, `tools/pod_ui.py`, `tools/pod_i18n.py`, `tools/pod.py`, `tools/pod_pins.py`, `tools/necode.py`; preview `tools/preview/preview_netease.py`.
 
 NetEase Cloud Music streams directly from `https://interface.music.163.com` over Wi-Fi (no NAS
 or computer proxy). The entry is **Extras → NetEase Cloud Music** (`ACT_NEMUSIC`, window
@@ -259,12 +259,12 @@ unreferenced `.jpg`/`.jpg.tmp` at load.
 
 ## Offline cache
 
-`patch/neaudio.c` owns the card audio cache, atomic index, LRU eviction and one detached serial
-HTTPS download worker. `ne_cache_mode()`, `ne_cache_set(mode)` and `ne_cache_mode_key(mode)`
-back Settings > **Cache** (`ACT_NECACHE`) and its check picker `m1plus_necache`
-(`ACT_NECACHESET`: While Playing default `1`, Before Play `2`, Off `0`);
-`/mnt/data/m1plus/netease-cache` holds one digit (Settings Files; missing/invalid reads While
-Playing). Mode changes save, cancel an unfinished download and keep files.
+`patch/neaudio.c` owns the card audio cache, atomic index, LRU eviction and stream adoption.
+`ne_cache_mode()`, `ne_cache_set(mode)` and `ne_cache_mode_key(mode)` back Settings > **Cache**
+(`ACT_NECACHE`) and its check picker `m1plus_necache` (`ACT_NECACHESET`: While Playing default
+`1`, Off `0`); `/mnt/data/m1plus/netease-cache` holds one digit (Settings Files; missing/invalid
+reads While Playing, and a released `2` also reads While Playing). Mode changes save, disable the
+stream tap and keep files.
 
 - **Files and index**: `/mnt/mmc/.m1plus/ne-audio/<song_id>.<ext>` (safe ASCII id, lowercased type
   sanitized 1..7 chars or `mp3`; `ne_cache_path_for`, `ne_cache_path_ours`). `index` is rewritten
@@ -276,26 +276,20 @@ Playing). Mode changes save, cancel an unfinished download and keep files.
   `ne_cache_rows`, `ne_cache_remove`, `ne_cache_total` expose the manifest on the UI thread; an
   unmounted card reads empty and deletes nothing.
 - **Capacity and eviction**: `NE_AUDIO_MAX` 2 GiB, `NE_AUDIO_FILE_MAX` 512 MiB,
-  `NE_AUDIO_MAX_ENTRIES` 2048; complete files plus `.part` stay under 2 GiB and `net_room` keeps
-  `NET_RESERVE_KB` (32 MiB) free. `cache_make_room` uses announced size (0 unknown), evicts lowest
-  `last_used` then `saved_seq`, protects the playing song and live queue ids
-  (`ne_cache_protect_set`); no unprotected candidate refuses. `net_file_t.cap` is
-  `min(512 MiB, 2 GiB - total)`, so missing/underreported sizes stop at the hard limit and delete
-  `.part`. Sequences are persistent monotonic counters, not wall clock; completion or playing a
-  cached song advances them (`ne_cache_touch`).
-- **Download worker**: `ne_cache_request(meta, url, type, url_size, priority)` refuses Off, kill
-  switch, unmounted card, Wi-Fi/API guard failure, non-http(s)/over-long URLs, > 512 MiB or cached
-  ids; plain HTTP upgrades to HTTPS. Priority 1 preempts lower/equal jobs, priority 0 prefetches
-  behind. It uses `net_perform` (`NET_FAIL | NET_HTTPS | NET_NODOWNGRADE`, 3 redirects, 10 s
-  connect, `low_limit=1`/`low_time=60`, no total timeout, no Cookie/Referer), rejects non-media
-  types, HTTP != 200, empty bodies, length mismatches and first byte `<`, `{` or `[`; bytes write
-  `<final>.part` through `net_file_t`. `ne_cache_step` renames (`net_sync_dir`), indexes actual
-  size/metadata or deletes and reports failure (`ne_cache_take_failed`). `ne_cache_cancel` bumps
-  the generation, clears pending work/failures and unlinks running/waiting parts; late
-  old-generation results are ignored and unlinked. A save requests the entry's cached cover
-  (`ne_cached_cover_get`); bad/empty/non-HTTPS art does not block it. Drop, removal, eviction or
-  missing-audio cleanup calls `ne_cached_cover_remove` unless another entry shares that `art`. UI
-  state `cw`/`cs` lives in `.scratch`; the worker touches no UI/stock state.
+  `NE_AUDIO_MAX_ENTRIES` 2048; complete files plus stream `.part` stay under 2 GiB and the stream
+  control keeps `NET_RESERVE_KB` (32 MiB) free. `cache_make_room` uses actual stream size, evicts
+  lowest `last_used` then `saved_seq`, protects the playing song and live queue ids
+  (`ne_cache_protect_set`); no unprotected candidate refuses. Sequences are persistent monotonic
+  counters, not wall clock; adoption or playing a cached song advances them (`ne_cache_touch`).
+- **Stream adoption**: `ne_cache_adopt_stream(meta, url, done, part, done_path)` validates the
+  `.done` record, URL/hash/generation, announced size when known, actual `.part` length, cached
+  duplicate, and first byte (`<`, `{`, `[` rejected); `cache_make_room` evicts as needed, `rename`
+  moves the part to the final path (`net_sync_dir`), the index entry is saved with actual size, and
+  a cached cover is requested (`ne_cached_cover_get`); every failure deletes part/done and a failed
+  index save deletes the final file. `ne_cache_cancel` clears the pending saved id and disables the
+  stream tap. Drop, removal, eviction or missing-audio cleanup calls `ne_cached_cover_remove`
+  unless another entry shares that `art`. UI state `cw`/`cs` lives in `.scratch`; the stream tap
+  touches no UI/stock state.
 - **Playback modes** (`patch/neplay.c`): slots add cache flags/path/loaded metadata; cached starts
   work offline (`ne_rec_size`/`ne_rec_level`, URL keep-alive skips local hits); all-cached starts
   need no Wi-Fi, uncached targets offline keep "Connect to Wi-Fi first".
@@ -304,15 +298,10 @@ Playing). Mode changes save, cancel an unfinished download and keep files.
     ([Stream cache](streamtap.md)); a complete EOF `.done` is auto-adopted by the watch table,
     switching its live queue row/slot to the local file (later plays/same-queue jumps use it);
     skipped or stopped partials clean up on disable.
-  - **Before Play**: rows get local cache paths; the target downloads before `prep_finish` opens the
-    player ("Downloading…"), failure toasts "Try Again". Playing prefetches the next uncached queue
-    row (priority 0). Hook 51 jumps and Hook 16 starts wait for missing files (see Playback);
-    failures/timeout clear the wait with "Try Again"; never remote fallback.
   - **Off**: normal lists stream remote and ignore cached files; Cached Songs still plays local
     files via `ne_play_start_cached`.
-  - Stop, logout, mode/source changes, Radio start, kill switch and session deactivation cancel the
-    worker, disable the stream tap and unlink `.part`; switching/killing during preparation fails
-    with "Try Again".
+  - Stop, logout, mode/source changes, Radio start, kill switch and session deactivation disable
+    the stream tap and clear its partial files.
 - **Cached Songs** root uses `pod_ic_songs` (last row on both roots). `NP_CACHED` lists local rows
   only (`ne_cache_rows`, max 2048), no API/spin, "No Results" when empty, Play/Shuffle and 500-row
   wrapping queues from the tapped row, cached cover tiles (queued online, offline
@@ -340,17 +329,15 @@ without the session lock while inactive).
   offline. It keeps at most 500 candidates from `start`, wrapping in order, fills cache hits
   (local path, cached metadata) and copies row metadata; only uncached rows ask `ne_api_urls` in
   32-id batches at the saved quality. Trial/invalid URL answers are excluded; if none remain,
-  "Could not prepare stream queue" is toasted and no page opens. In Before Play every playable row
-  gets its local cache path and the target waits for the download before finishing
-  (`prep_maybe_finish`); preparation clears pending cache waits and cancels stale workers. When
-  batches resolve it applies Play (stock mode in order) or Shuffle (`MODE_SHUFFLE`), sets
+  "Could not prepare stream queue" is toasted and no page opens. When batches resolve it applies
+  Play (stock mode in order) or Shuffle (`MODE_SHUFFLE`), sets
   `G_CLASS_TYPE = CLASS_ALL_SONGS`, computes the target index by stable `REC_ID` and calls
   `pod_start_player(queue, target, CLASS_ALL_SONGS)` with a deep-copied `stSongInfo` deque. Queue
   records have real `REC_TITLE`/`REC_ARTIST`/`REC_ALBUM`, generated `REC_NAME`, `REC_PATH` = fresh
-  stream URL (While Playing/Off) or local cache path (Before Play/cached hit), `REC_ID` = stable
-  slot id and zeroed numeric fields. Leaving the page during preparation lets the pending start
-  continue; a new generation, explicit stop, another source or the kill switch drops it (no toast
-  for a legitimate source change).
+  stream URL (While Playing/Off) or local cache path (cached hit), `REC_ID` = stable slot id and
+  zeroed numeric fields. Leaving the page during preparation lets the pending start continue; a
+  new generation, explicit stop, another source or the kill switch drops it (no toast for a
+  legitimate source change).
 - **Session timer**: a 500 ms timer runs only while preparation or a session is active
   (`ne_play_step`). It takes `NE_KIND_URLS`/`NE_KIND_LIKE`/`NE_KIND_SCROBBLE` (lyric step:
   `NE_KIND_LYRIC`), keeps the session while any NetEase `REC_ID` stays in the live queue through
@@ -369,20 +356,16 @@ without the session lock while inactive).
 - **Hook 51** (`ne_start_playqueue`, stock `start_playqueue` `0x4e4c00`; pinned in
   `tools/pod_pins.py` `START_PLAYQUEUE` / prologue `(0x3c1c0052, 0x279c3950, 0x0399e021)`;
   trampoline `tools/pod.py` `stock_start_playqueue_trampoline` at `START_PLAYQUEUE + 12`): with
-  kill switch, invalid index, non-NetEase row or fresh URL (and existing Before Play file) the
-  trampoline runs stock unchanged. For a stale/DIRTY row or missing Before Play file it records
-  `(hook_gen, expected REC_ID, deadline 5 s)`, forces refresh/download and returns `1` without
-  blocking; the UI timer later finds that `REC_ID` in the live queue, calls the trampoline with
-  its current index and notifies the Queue page (`queuepage_netease_jump_complete`) when
-  fresh/local. Before Play failure/expiry clears the wait and toasts "Try Again"; Radio start,
-  source change and cancel/stop clear it. Hook 51 only reads and takes the session lock; it never
-  calls UI.
+  kill switch, invalid index, non-NetEase row, local cached row or fresh URL the trampoline runs
+  stock unchanged. For a stale/DIRTY remote row it records `(hook_gen, expected REC_ID, deadline
+  5 s)`, forces a URL refresh and returns `1` without blocking; the UI timer later finds that
+  `REC_ID` in the live queue, calls the trampoline with its current index and notifies the Queue
+  page (`queuepage_netease_jump_complete`) when fresh. Failure/expiry clears the wait and toasts
+  "Try Again"; Radio start, source change and cancel/stop clear it. Hook 51 only reads and takes
+  the session lock; it never calls UI.
 - **Hook 16** (`rd_start_player`, stock `mclStartPlayer` `START_PLAYER`, pinned in `tools/pod.py`):
-  after radio/output checks it calls `ne_cache_before_start()`; for a current NetEase session
-  before its Before Play file exists it records the pending start and returns `1` (hook returns 0,
-  no trampoline). A later UI tick downloads and calls the hook again when the file exists to
-  resume stock `start_player`; failures/timeout/position change clear the wait with "Try Again"
-  (Offline cache).
+  stops Radio for local music, clears Radio failure markers and calls `so_started()` before stock
+  `start_player` (used by Radio hand-over, Card Script and song operations).
 - **Scrobble**: the UI timer accumulates continuous play seconds for the current NetEase song;
   after 30 s it requests `ne_api_scrobble(song_id, gen)` (two `/api/feedback/weblog` posts:
   startplay then play), at most once per play and at least 10 s after the previous report; pause or

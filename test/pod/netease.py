@@ -42,8 +42,8 @@ def registry_tests(ctx):
            and [n.text for n in P.NESET_PAGE.layout if isinstance(n, P.Note)] == ['Caches played songs on the card, up to 2 GB.']
            and [r.label for r in P.NEQUAL_PAGE.rows] == ['Standard', 'Higher', 'Very High', 'Lossless', 'Hi-Res', 'Master']
            and [P.row_kind(r) for r in P.NEQUAL_PAGE.rows] == ['check'] * 6
-           and [r.label for r in P.NECACHE_PAGE.rows] == ['While Playing', 'Before Play', 'Off']
-           and [P.row_kind(r) for r in P.NECACHE_PAGE.rows] == ['check'] * 3,
+           and [r.label for r in P.NECACHE_PAGE.rows] == ['While Playing', 'Off']
+           and [P.row_kind(r) for r in P.NECACHE_PAGE.rows] == ['check'] * 2,
            'NetEase and Sign In are custom pages; Settings is a cards page with Audio Quality and Cache value rows; the two pickers are standard cards checks')
     raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
     for page in (P.NEMUSIC_PAGE, P.NELOGIN_PAGE, P.NEQUAL_PAGE, P.NESET_PAGE):
@@ -4619,19 +4619,12 @@ def _ne_cache_m(answers=None, cls=Machine):
     return m
 
 
-class TrapPlayMachine(PlayMachine):
-    """PlayMachine that records calls to trap addresses (for stock_start_player_trampoline)."""
-    def __init__(self):
-        super().__init__()
-        self.traps = {}
-        self.trap_log = []
-
-    def _hook(self, u, address, size, _):
-        if address in self.traps:
-            self.trap_log.append((self.traps[address],) + tuple(u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1)))
-            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
-            return
-        return super()._hook(u, address, size, _)
+def _cache_adopt(m, meta, url, data=b'fLaC' + b'a' * 40, gen=7):
+    part, done_path = _stream_paths(url, gen)
+    _stream_put(m, part, data)
+    _stream_put(m, done_path, b'done')
+    done = _stream_done(m, url, gen, len(data))
+    return _adopt_stream(m, meta, url, done, part, done_path)
 
 
 def _cache_play_route(state):
@@ -4652,25 +4645,13 @@ def _cache_play_route(state):
     return ans
 
 
-def _cache_request(m, meta, url, typ='flac', size=1000, prio=1):
-    m.setword(STACK + 16, prio)
-    return _s32(
-        _call5(m, PSYMS['ne_cache_request'], meta, m.cstr(url), m.cstr(typ), size, prio))
-
-
 def _call5(m, fn, a0, a1, a2, a3, a4):
     m.setword(STACK + 16, a4)
     return m.call(fn, a0=a0, a1=a1, a2=a2, a3=a3, count=50_000_000)
 
 
-def _run_worker(m):
-    worker = m.thread
-    assert worker is not None
-    m.call(worker[0], a0=worker[1], count=1 << 31)
-
-
 def cache_tests(ctx):
-    """NetEase offline audio cache: mode setting, paths, index, rows, LRU eviction, download worker and Cached Songs page."""
+    """NetEase offline audio cache: mode setting, paths, index, rows, eviction, adoption and Cached Songs page."""
     expect = ctx.expect
     P = pod_pages
 
@@ -4678,15 +4659,17 @@ def cache_tests(ctx):
     m = _ne_cache_m()
     expect(s32(m.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 1 and m.read_cstr(m.call(PSYMS['ne_cache_mode_key'], a0=1, count=1_000_000)) == 'While Playing',
            'cache mode defaults to While Playing')
-    expect(s32(m.call(PSYMS['ne_cache_set'], a0=2, count=2_000_000)) == 2 and m.fs.get(NE_CACHE_SET) == b'2\n'
-           and s32(m.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 2
-           and m.read_cstr(m.call(PSYMS['ne_cache_mode_key'], a0=2, count=1_000_000)) == 'Before Play',
-           'ne_cache_set saves 2 and reads Before Play')
-    expect(s32(m.call(PSYMS['ne_cache_set'], a0=1, count=2_000_000)) == 1 and m.fs.get(NE_CACHE_SET) == b'1\n'
+    expect(s32(m.call(PSYMS['ne_cache_set'], a0=2, count=2_000_000)) == -1
+           and s32(m.call(PSYMS['ne_cache_set'], a0=1, count=2_000_000)) == 1 and m.fs.get(NE_CACHE_SET) == b'1\n'
            and s32(m.call(PSYMS['ne_cache_set'], a0=0, count=2_000_000)) == 0 and m.fs.get(NE_CACHE_SET) == b'0\n'
            and s32(m.call(PSYMS['ne_cache_set'], a0=3, count=2_000_000)) == -1
-           and m.read_cstr(m.call(PSYMS['ne_cache_mode_key'], a0=0, count=1_000_000)) == 'Off',
-           'the three modes save their digits and invalid modes are refused')
+           and m.read_cstr(m.call(PSYMS['ne_cache_mode_key'], a0=0, count=1_000_000)) == 'Off'
+           and m.read_cstr(m.call(PSYMS['ne_cache_mode_key'], a0=1, count=1_000_000)) == 'While Playing',
+           'the two modes save their digits, Before Play is refused and invalid modes are refused')
+    m.fs[NE_CACHE_SET] = b'2\n'
+    expect(s32(m.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 1
+           and m.read_cstr(m.call(PSYMS['ne_cache_mode_key'], a0=1, count=1_000_000)) == 'While Playing',
+           'a released Before Play setting (2) reads as While Playing')
     m.fs[NE_CACHE_SET] = b'x'
     expect(s32(m.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 1, 'an invalid setting reads as the default')
 
@@ -4797,183 +4780,6 @@ def cache_tests(ctx):
            'when the card is mounted again the indexed song is still listed')
     m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
 
-    # LRU eviction protects current and queued songs; 2 GiB and entry cap
-    m = _ne_cache_m()
-    _cache_file(m, '1001'); _cache_file(m, '1002'); _cache_file(m, '1003')
-    big_old = (2 << 30) - 200
-    _cache_index(m, [{'id': '1001', 'size': big_old, 'last': 1, 'saved': 1, 'title': 'Old'},
-                     {'id': '1002', 'size': 100, 'last': 5, 'saved': 2, 'title': 'Protected'},
-                     {'id': '1003', 'size': 100, 'last': 9, 'saved': 3, 'title': 'New'}])
-    m.call(PSYMS['ne_cache_protect_set'], a0=m.cstr('1002'), a1=0, a2=0, count=1_000_000)
-    meta = _cache_ent(m, '2000', 'New One', 'Artist', 'Album', 'https://img/n', 'lossless', 'flac', 100, 500)
-    expect(_cache_request(m, meta, 'https://cdn.test/n.flac', 'flac', 100, 1) == 1
-           and f'{NE_AUDIO_DIR}/1001.flac' not in m.fs
-           and f'{NE_AUDIO_DIR}/1002.flac' in m.fs and f'{NE_AUDIO_DIR}/1003.flac' in m.fs,
-           'starting a download evicts the oldest unprotected song first')
-    # cancel pending worker and prove all-protected refuses new cache
-    m.call(PSYMS['ne_cache_cancel'], count=1_000_000)
-    _cache_index(m, [{'id': '1001', 'size': (2 << 30) - 10, 'last': 1, 'saved': 1, 'title': 'Big'}], next_seq=5)
-    m2 = _ne_cache_m()
-    _cache_file(m2, '1001'); _cache_index(m2, [{'id': '1001', 'size': (2 << 30) - 10, 'last': 1, 'saved': 1, 'title': 'Big'}], next_seq=5)
-    m2.call(PSYMS['ne_cache_protect_set'], a0=m2.cstr('1001'), a1=0, a2=0, count=1_000_000)
-    meta2 = _cache_ent(m2, '2000', 'No Room', 'Artist', 'Album', 'https://img/n', 'lossless', 'flac', 100, 500)
-    expect(_cache_request(m2, meta2, 'https://cdn.test/n.flac', 'flac', 100, 1) == 0 and m2.thread is None
-           and f'{NE_AUDIO_DIR}/1001.flac' in m2.fs,
-           'when the cap is full and every entry is protected, a new cache request is refused without eviction')
-
-    # worker: HTTPS GET, index/file write, failure and cancellation
-    body = b'fLaC' + bytes(range(64))
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': body, 'ctype': 'audio/flac'}])
-    buf = m.alloc(ENT_SIZE); rows_out = m.alloc(ROWS_SIZE)
-    meta = _cache_ent(m, '3000', 'Tëst 歌', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', len(body), 1000)
-    expect(_cache_request(m, meta, 'https://cdn.test/3000.flac', 'flac', len(body), 1) == 1 and m.thread is not None,
-           'a cache request starts one detached download worker')
-    m.call(m.thread[0], a0=m.thread[1], count=1 << 31)
-    req = m.site.reqs[0]; o = req['o']
-    expect(req['url'] == 'https://cdn.test/3000.flac' and o.get(78) == 10 and o.get(10065) == CA
-           and hdr(req, 'Cookie') is None and hdr(req, 'Referer') is None and o.get(19) == 1 and o.get(20) == 60,
-           f'the cache worker fetches HTTPS-only with no Cookie/Referer, 10 s connect and 60 s stall ({o})')
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(m.fs.get(f'{NE_AUDIO_DIR}/3000.flac') == body and f'{NE_AUDIO_DIR}/3000.flac.part' not in m.fs
-           and NE_AUDIO_INDEX in m.fs and b'3000' in m.fs[NE_AUDIO_INDEX],
-           'the completed download is renamed into place and indexed')
-    m.u.mem_write(buf, bytes(ENT_SIZE))
-    expect(s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('3000'), a1=buf, count=5_000_000)) == 1
-           and _cache_ent_read(m, buf)['title'] == 'Tëst 歌' and _cache_ent_read(m, buf)['size'] == len(body)
-           and _cache_ent_read(m, buf)['dur'] == 1000,
-           'the cached entry keeps title/duration/art and the actual file size')
-    m.u.mem_write(rows_out, bytes(ROWS_SIZE))
-    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
-    rows = [_row(m, m.word(rows_out) + i * ROW_SIZE) for i in range(n)]
-    expect(n == 1 and rows[0]['title'] == 'Tëst 歌' and rows[0]['sub'] == 'Artist', 'cache list has the decoded title')
-    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
-
-    # plain-HTTP NetEase CDN URL (the real player/url/v1 answer) upgraded to HTTPS for the worker
-    body = b'fLaC' + bytes(range(64))
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': body, 'ctype': 'audio/flac'}])
-    meta = _cache_ent(m, '3500', 'HTTP CDN', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', len(body), 1000)
-    expect(_cache_request(m, meta, 'http://m10.music.126.net/3500.flac', 'flac', len(body), 1) == 1 and m.thread is not None,
-           'a plain-HTTP NetEase CDN URL starts the cache worker')
-    _run_worker(m)
-    expect(m.site.reqs and m.site.reqs[0]['url'] == 'https://m10.music.126.net/3500.flac',
-           f"the cache worker upgrades the CDN URL to HTTPS before fetching ({m.site.reqs[0]['url'] if m.site.reqs else None})")
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(m.fs.get(f'{NE_AUDIO_DIR}/3500.flac') == body, 'the HTTPS-upgraded download is cached')
-
-    # worker failure: HTML type / HTTP 500 / wrong announced length leaves no file or entry
-    for label, ans in (('html', {'rc': 0, 'code': 200, 'body': b'<html>no</html>', 'ctype': 'text/html'}),
-                       ('500', {'rc': 0, 'code': 500, 'body': b'err'}),
-                       ('mismatch', {'rc': 0, 'code': 200, 'body': b'fLaC' + b'x' * 10, 'ctype': 'audio/flac', 'length': 100})):
-        mm = _ne_cache_m([ans])
-        meta = _cache_ent(mm, '4000', 'Bad', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 20, 1000)
-        expect(_cache_request(mm, meta, 'https://cdn.test/4000.flac', 'flac', 20, 1) == 1 and mm.thread is not None, f'{label}: download starts')
-        mm.call(mm.thread[0], a0=mm.thread[1], count=1 << 31)
-        mm.call(PSYMS['ne_cache_step'], a0=mm.clock, count=20_000_000)
-        expect(f'{NE_AUDIO_DIR}/4000.flac' not in mm.fs and f'{NE_AUDIO_DIR}/4000.flac.part' not in mm.fs
-               and NE_AUDIO_INDEX not in mm.fs,
-               f'{label}: a bad answer leaves neither file nor index entry')
-        fail = mm.alloc(32)
-        expect(mm.call(PSYMS['ne_cache_take_failed'], a0=fail, a1=32, count=1_000_000) == 1 and mm.read_cstr(fail) == '4000',
-               f'{label}: failure notification gives the song id')
-    # more failed answers: JSON / first byte '{' or '[' / empty / wrong length
-    for label, ans in (('json', {'rc': 0, 'code': 200, 'body': b'{"code":500}', 'ctype': 'application/json'}),
-                       ('brace body', {'rc': 0, 'code': 200, 'body': b'{not audio}', 'ctype': 'audio/flac'}),
-                       ('bracket body', {'rc': 0, 'code': 200, 'body': b'[1,2,3]', 'ctype': 'audio/flac'}),
-                       ('empty', {'rc': 0, 'code': 200, 'body': b'', 'ctype': 'audio/flac'}),
-                       ('too long', {'rc': 0, 'code': 200, 'body': b'fLaC' + b'x' * 30, 'ctype': 'audio/flac', 'length': 5})):
-        mm = _ne_cache_m([ans])
-        meta = _cache_ent(mm, '4100', 'Bad', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 20, 1000)
-        expect(_cache_request(mm, meta, 'https://cdn.test/4100.flac', 'flac', 20, 1) == 1 and mm.thread is not None, f'{label}: download starts')
-        _run_worker(mm)
-        expect(s32(mm.call(PSYMS['ne_cache_step'], a0=mm.clock, count=20_000_000)) >= 0
-               and f'{NE_AUDIO_DIR}/4100.flac' not in mm.fs and f'{NE_AUDIO_DIR}/4100.flac.part' not in mm.fs
-               and NE_AUDIO_INDEX not in mm.fs, f'{label}: no file or index entry is written')
-    # index write failure after the rename deletes the new final file too
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'q' * 20, 'ctype': 'audio/flac'}])
-    meta = _cache_ent(m, '5100', 'Index Fail', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 24, 1000)
-    m.fail.add(('write', NE_AUDIO_INDEX + '.tmp'))
-    expect(_cache_request(m, meta, 'https://cdn.test/5100.flac', 'flac', 24, 1) == 1, 'index-failure download starts')
-    _run_worker(m)
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(f'{NE_AUDIO_DIR}/5100.flac' not in m.fs and f'{NE_AUDIO_DIR}/5100.flac.part' not in m.fs and NE_AUDIO_INDEX not in m.fs,
-           'when the index cannot be written the completed file is deleted, leaving no orphan')
-    # request guards: mode, connectivity, card, kill switch, CA/clock, URL/id/size and duplicates
-    meta = _cache_ent(m, '5200', 'Guard', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 10, 1000)
-    gu = [('off', lambda x: x.fs.__setitem__(NE_CACHE_SET, b'0\n')), ('no wifi', lambda x: setattr(x, 'wifi', -1)),
-          ('no card', lambda x: setattr(x, 'card_mounted', False)), ('kill switch', lambda x: x.fs.__setitem__('/mnt/mmc/m1plus-off', b'')),
-          ('no CA', lambda x: x.present.discard(CA)), ('unset clock', lambda x: setattr(x, 'wall', 0))]
-    for label, setup in gu:
-        mm = _ne_cache_m(); setup(mm); mm.thread = None
-        meta = _cache_ent(mm, '5200', 'Guard', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 10, 1000)
-        expect(_cache_request(mm, meta, 'https://cdn.test/5200.flac', 'flac', 10, 1) == 0 and mm.thread is None,
-               f'{label}: the cache request is refused without a worker')
-    mm = _ne_cache_m(); mm.thread = None
-    meta = _cache_ent(mm, '5200', 'Guard', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 10, 1000)
-    expect(_cache_request(mm, meta, 'ftp://cdn.test/5200.flac', 'flac', 10, 1) == 0
-           and _cache_request(mm, meta, 'https://' + 'x' * 600, 'flac', 10, 1) == 0
-           and _cache_request(mm, meta, 'https://cdn.test/5200.flac', 'flac', (512 << 20) + 1, 1) == 0
-           and _cache_request(mm, _cache_ent(mm, '../bad'), 'https://cdn.test/5200.flac', 'flac', 10, 1) == 0 and mm.thread is None,
-           'non-HTTP/over-long URLs, oversized files and bad song ids are refused')
-    _cache_file(mm, '5200', 'flac', b'x' * 10); _cache_index(mm, [{'id': '5200', 'size': 10, 'last': 1, 'saved': 1}])
-    expect(_cache_request(mm, meta, 'https://cdn.test/5200.flac', 'flac', 10, 1) == 0 and mm.thread is None,
-           'an already cached song is not downloaded again')
-    # hard cap: an unknown/underreported size stops at the 2 GiB boundary and never leaves the part
-    for label, announced, body_len in (('unknown size over cap', 0, 80), ('actual size over announced', 10, 80)):
-        mm = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'z' * (body_len - 4), 'ctype': 'audio/flac'}])
-        _cache_file(mm, '6001', 'flac', b'x')
-        _cache_index(mm, [{'id': '6001', 'title': 'Protected', 'size': (2 << 30) - 50, 'last': 1, 'saved': 1}], next_seq=5)
-        mm.call(PSYMS['ne_cache_protect_set'], a0=mm.cstr('6001'), a1=0, a2=0, count=1_000_000)
-        meta = _cache_ent(mm, '6002', 'Cap', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', announced, 1000)
-        expect(_cache_request(mm, meta, 'https://cdn.test/6002.flac', 'flac', announced, 1) == 1, f'{label}: request starts within the hard cap')
-        _run_worker(mm)
-        mm.call(PSYMS['ne_cache_step'], a0=mm.clock, count=20_000_000)
-        expect(f'{NE_AUDIO_DIR}/6002.flac' not in mm.fs and f'{NE_AUDIO_DIR}/6002.flac.part' not in mm.fs
-               and f'{NE_AUDIO_DIR}/6001.flac' in mm.fs and mm.call(PSYMS['ne_cache_total'], count=2_000_000) == (2 << 30) - 50,
-               f'{label}: the worker hits the hard cap, deletes its part and leaves the protected entry')
-        fail = mm.alloc(32)
-        expect(mm.call(PSYMS['ne_cache_take_failed'], a0=fail, a1=32, count=1_000_000) == 1 and mm.read_cstr(fail) == '6002',
-               f'{label}: the failure is reported once')
-    # cancelled requests remove their part and ignore a late result; mode changes cancel too
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'z' * 64, 'ctype': 'audio/flac'}])
-    meta = _cache_ent(m, '5000', 'Cancel', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 68, 1000)
-    _cache_request(m, meta, 'https://cdn.test/5000.flac', 'flac', 68, 1)
-    m.call(PSYMS['ne_cache_cancel'], count=1_000_000)
-    _run_worker(m)
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(f'{NE_AUDIO_DIR}/5000.flac' not in m.fs and f'{NE_AUDIO_DIR}/5000.flac.part' not in m.fs,
-           'a cancelled download removes its part and is not indexed')
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'z' * 64, 'ctype': 'audio/flac'}])
-    meta = _cache_ent(m, '5001', 'Cancel Result', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 68, 1000)
-    _cache_request(m, meta, 'https://cdn.test/5001.flac', 'flac', 68, 1)
-    _run_worker(m)
-    expect(f'{NE_AUDIO_DIR}/5001.flac.part' in m.fs, 'the finished download waits as a part for the UI step')
-    expect(s32(m.call(PSYMS['ne_cache_set'], a0=0, count=2_000_000)) == 0 and f'{NE_AUDIO_DIR}/5001.flac.part' not in m.fs,
-           'switching the mode cancels a finished result waiting for the UI and deletes its part')
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(f'{NE_AUDIO_DIR}/5001.flac' not in m.fs and NE_AUDIO_INDEX not in m.fs, 'the cancelled late result is not indexed')
-    # priority preemption: a current-track request cancels a prefetch and only the new job is indexed
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'a' * 20, 'ctype': 'audio/flac', 'xfer': None},
-                     {'rc': 0, 'code': 200, 'body': b'fLaC' + b'b' * 20, 'ctype': 'audio/flac'}])
-    meta = _cache_ent(m, '5300', 'Prefetch', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 24, 1000)
-    m.contexts = []
-    expect(_cache_request(m, meta, 'https://cdn.test/5300.flac', 'flac', 24, 0) == 1 and m.thread is not None,
-           'a prefetch starts its worker')
-    old = m.thread
-    meta2 = _cache_ent(m, '5301', 'Current', 'Artist', 'Album', 'https://img/a', 'lossless', 'flac', 24, 1000)
-    expect(_cache_request(m, meta2, 'https://cdn.test/5301.flac', 'flac', 24, 1) == 1,
-           'a priority-1 request preempts the running prefetch')
-    m.call(old[0], a0=old[1], count=1 << 31)
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(f'{NE_AUDIO_DIR}/5300.flac' not in m.fs and f'{NE_AUDIO_DIR}/5300.flac.part' not in m.fs
-           and m.thread is not None, 'the preempted prefetch leaves no file and the queued current request starts')
-    _run_worker(m)
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(f'{NE_AUDIO_DIR}/5301.flac' in m.fs and not f'{NE_AUDIO_DIR}/5300.flac' in m.fs
-           and m.call(PSYMS['ne_cache_take_failed'], a0=m.alloc(32), a1=32, count=1_000_000) == 0,
-           'only the priority-1 song is cached and preemption is not reported as a failure')
-    m.call(PSYMS['ne_cache_cancel'], count=1_000_000)
-    expect(s32(m.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 1, 'cache mode still readable after failures')
-
     # Background mode: stream first with the stream tap, adopt the completed stream, then play from cache offline
     state = {'audio': b'fLaC' + bytes(range(64))}
     m = play_m([_cache_play_route(state)])
@@ -5049,78 +4855,6 @@ def cache_tests(ctx):
            and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1130.flac',
            'Background queue: jumping back to an earlier cached row uses its local path')
 
-    # Before Play with the real plain-HTTP CDN URL: the download upgrades to HTTPS before playback starts
-    state = {'http_urls': True}
-    m = play_m([_cache_play_route(state)])
-    m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1128]))
-    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
-           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Before Play: preparation queues a plain-HTTP CDN URL')
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    expect(m.played is None and m.thread is not None and any('Downloading' in x for x in toasts(m)),
-           f'Before Play: a plain-HTTP CDN URL starts the cache download ({toasts(m)})')
-    _run_worker(m)
-    expect(state.get('cdn') == 1, 'Before Play: the worker downloads the upgraded HTTPS URL')
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    expect(m.played is not None and len(m.played[0]) == 1
-           and m.read_cstr(m.word(m.played[0][0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1128.flac',
-           'Before Play: playback starts from the local file after the plain-HTTP CDN URL downloads')
-
-    # Before Play: the target must finish downloading before the player starts; queue jump waits for its cache file
-    state = {}
-    m = play_m([_cache_play_route(state)])
-    m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1104, 1105]))
-    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0
-           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Before Play: preparation queues URLs')
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    expect(m.played is None and any('Downloading' in x for x in toasts(m)) and m.thread is not None,
-           f'Before Play: the player waits for the target download ({toasts(m)})')
-    worker = m.thread
-    m.call(worker[0], a0=worker[1], count=1 << 31)
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    expect(m.played is not None and len(m.played[0]) == 2, 'Before Play: the player starts after the target is cached')
-    recs = m.played[0]
-    expect(m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1104.flac'
-           and m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1105.flac'
-           and f'{NE_AUDIO_DIR}/1105.flac' not in m.fs,
-           'Before Play: every queue record points at its local cache path (the second is not downloaded yet)')
-    m.play(recs, 0); m.play_status = 2
-    m.calls = []
-    expect(_s32(m.call(PSYMS['ne_start_playqueue'], a0=1, count=5_000_000)) == 1 and 'start_playqueue' not in m.names(),
-           'Before Play: a queue jump to an uncached path defers')
-    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
-    expect(m.thread is not None and state.get('cdn') == 1, 'Before Play: the missing queue target starts a cache download')
-    worker = m.thread
-    m.call(worker[0], a0=worker[1], count=1 << 31)
-    expect(state.get('cdn') == 2, 'Before Play: the queue target worker downloads the missing file')
-    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
-    expect(('start_playqueue', 1) in m.calls and m.play_pos == 1,
-           'Before Play: the queue jump runs once the target cache file lands')
-
-    # Hook 16 deferral: a player start on a missing local cache path waits for the download and resumes
-    state = {}
-    m = play_m([_cache_play_route(state)], cls=TrapPlayMachine)
-    m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1106, 1107]))
-    _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000))
-    m.call(PSYMS['ne_api_step'], count=200_000_000)
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    worker = m.thread; m.call(worker[0], a0=worker[1], count=1 << 31)
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    recs = m.played[0]
-    m.play(recs, 1); m.play_status = 2
-    m.traps[PSYMS['stock_start_player_trampoline']] = 'start'
-    m.handlers[PSYMS['stock_start_player_trampoline']] = 'start'
-    m.trap_log = []
-    expect(m.call(PSYMS['ne_cache_before_start'], count=5_000_000) == 1, 'Hook 16 defers a missing Before Play cache file')
-    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
-    expect(m.thread is not None and state.get('cdn') == 1, 'Hook 16 deferral requests the missing target download')
-    worker = m.thread; m.call(worker[0], a0=worker[1], count=1 << 31)
-    expect(state.get('cdn') == 2, 'Hook 16 deferral downloads the target file')
-    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
-    expect(len(m.trap_log) == 1 and m.trap_log[0][0] == 'start', 'Hook 16 resumes stock start_player after the download')
-
     # Off mode: no background download and normal playback stays remote
     state = {}
     m = play_m([_cache_play_route(state)])
@@ -5164,87 +4898,16 @@ def cache_tests(ctx):
                and NE_AUDIO_INDEX not in mm.fs,
                f'Background {label}: the unfinished stream cancels, clears its files and is not indexed ({[k for k in mm.fs if "1110" in k]}, cdn {state})')
 
-    # Before Play failure: no player starts, the wait fails with Try Again and no remote fallback
-    state = {'cdn_fail': True}
-    m = play_m([_cache_play_route(state)])
-    m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1120]))
-    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
-           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Before Play failure: URLs are prepared')
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    _run_worker(m)
-    m.calls = []
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    expect(m.played is None and any('Try Again' in x for x in toasts(m)) and NE_AUDIO_INDEX not in m.fs,
-           f'Before Play failure: the player never starts and Try Again is toasted ({toasts(m)})')
-
-    # Before Play prefetch: while the played local song runs, the next uncached queue row downloads
-    state = {}
-    m = play_m([_cache_play_route(state)])
-    m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1121, 1122]))
-    _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000))
-    m.call(PSYMS['ne_api_step'], count=200_000_000)
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    _run_worker(m)
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    recs = m.played[0]; m.play(recs, 0); m.play_status = 2; m.thread = None
-    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
-    expect(m.thread is not None and state.get('cdn') == 1, 'Before Play prefetch: the next uncached queue row starts downloading in the background')
-    _run_worker(m)
-    expect(state.get('cdn') == 2, 'Before Play prefetch: the worker fetches the next row once')
-    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
-    expect(f'{NE_AUDIO_DIR}/1122.flac' in m.fs and f'{NE_AUDIO_DIR}/1121.flac' in m.fs,
-           'Before Play prefetch: both the played and prefetched rows are now cached')
-
-    # Hook 16 failure and timeout: the deferred start is cleared, toasted Try Again and never resumes
-    state = {}
-    m = play_m([_cache_play_route(state)], cls=TrapPlayMachine)
-    m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1123, 1124]))
-    _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000))
-    m.call(PSYMS['ne_api_step'], count=200_000_000)
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    _run_worker(m)
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    recs = m.played[0]; m.play(recs, 1); m.play_status = 2
-    state['cdn_fail'] = True
-    m.traps[PSYMS['stock_start_player_trampoline']] = 'start'; m.handlers[PSYMS['stock_start_player_trampoline']] = 'start'; m.trap_log = []
-    expect(m.call(PSYMS['ne_cache_before_start'], count=5_000_000) == 1, 'Hook 16 failure: the missing target defers')
-    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
-    _run_worker(m)
-    m.calls = []
-    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
-    expect(not m.trap_log and any('Try Again' in x for x in toasts(m)) and f'{NE_AUDIO_DIR}/1124.flac' not in m.fs,
-           f'Hook 16 failure: the start is not resumed and Try Again is shown ({toasts(m)})')
-    # timeout when no download can start (Wi-Fi off): the 5 s wait clears and toasts once
-    m = play_m([_cache_play_route({})], cls=TrapPlayMachine)
-    m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1125, 1126]))
-    _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000))
-    m.call(PSYMS['ne_api_step'], count=200_000_000)
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    _run_worker(m)
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    recs = m.played[0]; m.play(recs, 1); m.play_status = 2; m.thread = None
-    m.traps[PSYMS['stock_start_player_trampoline']] = 'start'; m.handlers[PSYMS['stock_start_player_trampoline']] = 'start'; m.trap_log = []
-    m.wifi = -1
-    expect(m.call(PSYMS['ne_cache_before_start'], count=5_000_000) == 1, 'Hook 16 timeout: the missing target defers')
-    m.calls = []
-    m.call(PSYMS['ne_play_step'], a0=7000, count=80_000_000)
-    expect(not m.trap_log and m.thread is None and any('Try Again' in x for x in toasts(m)),
-           f'Hook 16 timeout: with Wi-Fi off the wait expires and Try Again is shown ({toasts(m)})')
-
-    # settings picker asset, three-way picker behaviour and setting file
+    # settings picker asset, two-way picker behaviour and setting file
     raw_ui = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
     tree = awtk_ui.parse(open(os.path.join(raw_ui, 'm1plus_necache.bin'), 'rb').read())
-    expect(tree.name == 'm1plus_necache_page' and tree.find('pod_row0') is not None and tree.find('pod_check0') is not None
-           and tree.find('pod_check1') is not None and tree.find('pod_check2') is not None,
-           'the NetEase Cache picker asset has three check rows')
+    expect(tree.name == 'm1plus_necache_page' and tree.find('pod_row0') is not None and tree.find('pod_row1') is not None
+           and tree.find('pod_check0') is not None and tree.find('pod_check1') is not None and tree.find('pod_check2') is None,
+           'the NetEase Cache picker asset has two check rows')
     def open_pick(saved=None):
         mm = Machine()
         mm.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(
-            ['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(3)] + [f'pod_check{i}' for i in range(3)])}
+            ['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(2)] + [f'pod_check{i}' for i in range(2)])}
         if saved is not None: mm.fs[NE_CACHE_SET] = saved
         row = mm.alloc(12)
         mm.setword(row, mm.cstr('pod_row16')); mm.setword(row + 4, P.ACT_NECACHE); mm.setword(row + 8, P.NECACHE_PAGE_INDEX)
@@ -5252,7 +4915,7 @@ def cache_tests(ctx):
         return mm
     def checks(mm):
         out = []
-        for i in range(3):
+        for i in range(2):
             v = [c[2] for c in mm.calls if c[0] == 'widget_set_visible' and c[1] == mm.widgets[f'pod_check{i}']]
             out.append(v[-1] if v else None)
         return out
@@ -5277,26 +4940,23 @@ def cache_tests(ctx):
     expect(('window_open', P.NESET_PAGE.key) in mns.calls and shown_value(mns, 0) == 'Lossless' and shown_value(mns, 1) == 'While Playing',
            'the NetEase Settings page shows the saved Audio Quality and Cache values')
     mp = open_pick()
-    expect(('window_open', P.NECACHE_PAGE.key) in mp.calls and checks(mp) == [1, 0, 0] and NE_CACHE_SET not in mp.fs,
+    expect(('window_open', P.NECACHE_PAGE.key) in mp.calls and checks(mp) == [1, 0] and NE_CACHE_SET not in mp.fs,
            'the NetEase Cache picker opens on While Playing without saving')
-    for data, want in ((b'2\n', [0, 1, 0]), (b'0\n', [0, 0, 1]), (b'1\n', [1, 0, 0]), (b'', [1, 0, 0]), (b'x', [1, 0, 0])):
+    for data, want in ((b'2\n', [1, 0]), (b'0\n', [0, 1]), (b'1\n', [1, 0]), (b'', [1, 0]), (b'x', [1, 0])):
         expect(checks(open_pick(data)) == want, f'NetEase Cache saved {data!r}: checks {want}')
     mp = open_pick()
     mp.click('pod_row1')
-    expect(mp.fs.get(NE_CACHE_SET) == b'2\n' and ('rename', NE_CACHE_SET + '.tmp', NE_CACHE_SET) in mp.calls
-           and ('fsync', '/mnt/data/m1plus') in mp.calls and checks(mp) == [0, 1, 0]
-           and s32(mp.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 2,
-           'tapping Before Play saves "2" atomically and moves the check')
-    mp.click('pod_row2')
-    expect(mp.fs.get(NE_CACHE_SET) == b'0\n' and checks(mp) == [0, 0, 1] and s32(mp.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 0,
-           'tapping Off saves "0" and moves the check')
+    expect(mp.fs.get(NE_CACHE_SET) == b'0\n' and ('rename', NE_CACHE_SET + '.tmp', NE_CACHE_SET) in mp.calls
+           and ('fsync', '/mnt/data/m1plus') in mp.calls and checks(mp) == [0, 1]
+           and s32(mp.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 0,
+           'tapping Off saves "0" atomically and moves the check')
     mp.click('pod_row0')
-    expect(mp.fs.get(NE_CACHE_SET) == b'1\n' and checks(mp) == [1, 0, 0] and s32(mp.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 1,
+    expect(mp.fs.get(NE_CACHE_SET) == b'1\n' and checks(mp) == [1, 0] and s32(mp.call(PSYMS['ne_cache_mode'], count=1_000_000)) == 1,
            'tapping While Playing saves "1" and moves the check')
     mp = open_pick(b'1\n'); mp.fail.add(('write', NE_CACHE_SET + '.tmp')); mp.calls = []
     mp.click('pod_row1')
     expect(mp.fs.get(NE_CACHE_SET) == b'1\n' and NE_CACHE_SET + '.tmp' not in mp.fs
-           and not [c for c in mp.calls if c[0] == 'widget_set_visible' and c[1] in {mp.widgets[f'pod_check{i}'] for i in range(3)}],
+           and not [c for c in mp.calls if c[0] == 'widget_set_visible' and c[1] in {mp.widgets[f'pod_check{i}'] for i in range(2)}],
            'a failed mode save keeps the old file and check')
 
     # cached page/root/settings UI are covered after the settings and browse pages build
@@ -5349,44 +5009,36 @@ def cache_tests(ctx):
     expect('Cached Songs' in paint_text(mc), 'Back returns from cached songs')
 
     # Task 2: a successful audio save requests one 500 px cover in ne-cache-art
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'r' * 40, 'ctype': 'audio/flac'},
-                     {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'j' * 40, 'ctype': 'image/jpeg'}])
+    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'j' * 40, 'ctype': 'image/jpeg'}])
     art = 'https://img/cached-save'
-    meta = _cache_ent(m, '6300', 'Covered Save', 'Artist', 'Album', art, 'lossless', 'flac', 44, 1000)
-    expect(_cache_request(m, meta, 'https://cdn.test/6300.flac', 'flac', 44, 1) == 1 and m.thread is not None,
-           'cached cover: audio cache download starts')
-    audio_worker = m.thread
-    _run_worker(m)
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
-    expect(f'{NE_AUDIO_DIR}/6300.flac' in m.fs and NE_AUDIO_INDEX in m.fs and len(m.site.reqs) == 1
-           and m.thread is not None and m.thread != audio_worker,
-           'a successful audio cache save requests its cached cover after saving and indexing the audio')
+    meta = _cache_ent(m, '6300', 'Covered Save', 'Artist', 'Album', art, 'lossless', 'flac', 0, 1000)
+    data = b'fLaC' + b'r' * 40
+    expect(_cache_adopt(m, meta, 'https://m7.music.126.net/6300.flac', data) == 1
+           and f'{NE_AUDIO_DIR}/6300.flac' in m.fs and NE_AUDIO_INDEX in m.fs and len(m.site.reqs) == 0
+           and m.thread is not None,
+           'a successful audio adoption requests its cached cover after saving and indexing the audio')
     cover_worker = m.thread
     m.call(cover_worker[0], a0=cover_worker[1], count=1 << 31)
     cp = _cache_cover_path(m, art)
-    expect(len(m.site.reqs) == 2 and m.site.reqs[1]['url'] == art + '?param=500y500' and cp in m.fs
-           and hdr(m.site.reqs[1], 'Cookie') is None and hdr(m.site.reqs[1], 'Referer') is None
+    expect(len(m.site.reqs) == 1 and m.site.reqs[0]['url'] == art + '?param=500y500' and cp in m.fs
+           and hdr(m.site.reqs[0], 'Cookie') is None and hdr(m.site.reqs[0], 'Referer') is None
            and not any(k.startswith(NE_ART_DIR + '/') for k in m.fs),
            'the save cover request is a 500 px download saved into ne-cache-art')
 
     # Fix: dropping the last cache entry cancels its queued cached cover download
-    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'fLaC' + b'd' * 40, 'ctype': 'audio/flac'},
-                     {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'q' * 40, 'ctype': 'image/jpeg'}])
+    m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'q' * 40, 'ctype': 'image/jpeg'}])
     drop_art = 'https://img/drop-queued-cover'
-    meta = _cache_ent(m, '6320', 'Drop Queued', 'Artist', 'Album', drop_art, 'lossless', 'flac', 44, 1000)
-    expect(_cache_request(m, meta, 'https://cdn.test/6320.flac', 'flac', 44, 1) == 1 and m.thread is not None,
-           'drop queued: audio download starts')
-    audio_worker = m.thread
-    _run_worker(m)
-    m.call(PSYMS['ne_cache_step'], a0=m.clock, count=20_000_000)
+    meta = _cache_ent(m, '6320', 'Drop Queued', 'Artist', 'Album', drop_art, 'lossless', 'flac', 0, 1000)
+    expect(_cache_adopt(m, meta, 'https://m7.music.126.net/6320.flac', b'fLaC' + b'd' * 40) == 1,
+           'drop queued: audio adoption starts')
     drop_cp = _cache_cover_path(m, drop_art)
-    expect(m.thread is not None and m.thread != audio_worker and drop_cp not in m.fs,
+    expect(m.thread is not None and drop_cp not in m.fs,
            'drop queued: the saved audio entry queues its cached cover')
     cover_worker = m.thread
     expect(s32(m.call(PSYMS['ne_cache_remove'], a0=m.cstr('6320'), count=3_000_000)) == 1,
            'drop queued: the cached entry is removed')
     m.call(cover_worker[0], a0=cover_worker[1], count=1 << 31)
-    expect(len(m.site.reqs) == 1 and drop_cp not in m.fs
+    expect(len(m.site.reqs) == 0 and drop_cp not in m.fs
            and not any(k.startswith(NE_CACHE_ART_DIR + '/') for k in m.fs),
            'removing the last cache entry cancels its queued cached cover before the worker requests or writes')
 
@@ -5394,22 +5046,18 @@ def cache_tests(ctx):
     bad_body = b'fLaC' + b'b' * 40
     for label, art, fail in (('empty art', '', False), ('non-HTTPS art', 'http://img/plain', False),
                              ('invalid art', 'not-a-url', False), ('failed cover fetch', 'https://img/fail-cover', True)):
-        answers = [{'rc': 0, 'code': 200, 'body': bad_body, 'ctype': 'audio/flac'}]
-        if fail: answers.append({'rc': 0, 'code': 500, 'body': b''})
+        answers = [{'rc': 0, 'code': 500, 'body': b''}] if fail else []
         mm = _ne_cache_m(answers)
-        meta = _cache_ent(mm, '6310', label, 'Artist', 'Album', art, 'lossless', 'flac', len(bad_body), 1000)
-        expect(_cache_request(mm, meta, 'https://cdn.test/6310.flac', 'flac', len(bad_body), 1) == 1 and mm.thread is not None,
-               f'{label}: audio download starts')
-        audio_worker = mm.thread
-        _run_worker(mm)
-        mm.call(PSYMS['ne_cache_step'], a0=mm.clock, count=20_000_000)
+        meta = _cache_ent(mm, '6310', label, 'Artist', 'Album', art, 'lossless', 'flac', 0, 1000)
+        expect(_cache_adopt(mm, meta, 'https://m7.music.126.net/6310.flac', bad_body) == 1,
+               f'{label}: audio adoption starts')
         if fail:
-            expect(mm.thread is not None and mm.thread != audio_worker, f'{label}: the cover worker starts')
+            expect(mm.thread is not None, f'{label}: the cover worker starts')
             mm.call(mm.thread[0], a0=mm.thread[1], count=1 << 31)
-            expect(len(mm.site.reqs) == 2 and mm.site.reqs[1]['url'] == art + '?param=500y500',
+            expect(len(mm.site.reqs) == 1 and mm.site.reqs[0]['url'] == art + '?param=500y500',
                    f'{label}: the cover fetch ran for the valid HTTPS art')
         else:
-            expect(mm.thread == audio_worker, f'{label}: no cover worker is queued')
+            expect(mm.thread is None, f'{label}: no cover worker is queued')
         buf = mm.alloc(ENT_SIZE)
         r = s32(mm.call(PSYMS['ne_cache_lookup'], a0=mm.cstr('6310'), a1=buf, count=5_000_000))
         ent = _cache_ent_read(mm, buf) if r == 1 else {}
@@ -5511,8 +5159,8 @@ def cache_tests(ctx):
     _cache_index(m, [{'id': '8101', 'title': 'Old', 'art': old_art, 'size': (2 << 30) - 100, 'last': 1, 'saved': 1},
                      {'id': '8102', 'title': 'Keep', 'art': keep_art, 'size': 100, 'last': 5, 'saved': 2}], next_seq=10)
     oc = _add_cache_cover(m, old_art); kc = _add_cache_cover(m, keep_art)
-    meta = _cache_ent(m, '8103', 'New', 'Artist', 'Album', 'https://img/new-art', 'lossless', 'flac', 100, 1000)
-    expect(_cache_request(m, meta, 'https://cdn.test/8103.flac', 'flac', 100, 1) == 1
+    meta = _cache_ent(m, '8103', 'New', 'Artist', 'Album', 'https://img/new-art', 'lossless', 'flac', 0, 1000)
+    expect(_cache_adopt(m, meta, 'https://m7.music.126.net/8103.flac', b'fLaC' + b'n' * 96) == 1
            and old_p not in m.fs and keep_p in m.fs and oc not in m.fs and kc in m.fs,
            'LRU eviction removes the evicted entry cached cover and keeps the surviving entry cover')
     m.call(PSYMS['ne_cache_cancel'], count=1_000_000)
@@ -6853,7 +6501,6 @@ def stream_cache_tests(ctx):
     # guards refuse enable without writing a control file
     guards = [
         ('mode Off', lambda x: x.fs.__setitem__(NE_CACHE_SET, b'0\n')),
-        ('mode Before Play', lambda x: x.fs.__setitem__(NE_CACHE_SET, b'2\n')),
         ('card unmounted', lambda x: setattr(x, 'card_mounted', False)),
         ('kill switch', lambda x: x.fs.__setitem__('/mnt/mmc/m1plus-off', b'')),
         ('no wifi', lambda x: setattr(x, 'wifi', -1)),
@@ -7282,7 +6929,6 @@ def stream_play_tests(ctx):
             ('stop', lambda mm: mm.call(PSYMS['ne_play_stop'], count=5_000_000)),
             ('logout', lambda mm: mm.call(PSYMS['ne_play_stop'], count=5_000_000)),
             ('mode Off', lambda mm: mm.call(PSYMS['ne_cache_set'], a0=0, count=2_000_000)),
-            ('mode Before Play', lambda mm: mm.call(PSYMS['ne_cache_set'], a0=2, count=2_000_000)),
             ('Radio', lambda mm: setattr(mm, 'radio', 1)),
             ('kill switch', lambda mm: mm.fs.__setitem__('/mnt/mmc/m1plus-off', b'')),
             ('queue replacement', lambda mm: mm.play([mm.record(rid=77, path='/mnt/mmc/local.flac')], 0))):
@@ -7308,28 +6954,18 @@ def stream_play_tests(ctx):
            and m.thread is None and state.get('cdn') is None and NE_AUDIO_INDEX not in m.fs,
            'stream play Off: remote playback runs with no tap control or download')
 
-    # Before Play still uses the worker and never enables the tap
+    # a released Before Play setting (2) reads as While Playing and uses the stream tap
     state = {}
     m = play_m([_cache_play_route(state)])
     m.fs[NE_CACHE_SET] = b'2\n'
-    rows = _rows_buf(m, _specs([1402]))
-    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
-           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'stream play Before Play: preparation queues the URL')
-    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
-    expect(m.played is None and m.thread is not None and NE_STREAM_CTL not in m.fs
-           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
-           'stream play Before Play: the worker downloads and the tap is never enabled')
-    _run_worker(m)
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    recs = m.played[0]
-    expect(m.played is not None and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1402.flac'
-           and NE_STREAM_CTL not in m.fs and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0,
-           'stream play Before Play: playback starts from the worker cache file without the tap')
+    recs = _stream_start(m, [1402])
+    url = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
     m.play(recs, 0); m.play_status = 2
-    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
-    expect(NE_STREAM_CTL not in m.fs and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == 0
-           and NE_STREAM_DIR not in m.dirs,
-           'stream play Before Play: playback keeps the tap disabled')
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    expect(url.startswith('https://m7.') and NE_STREAM_CTL in m.fs
+           and m.call(PSYMS['ne_stream_gen'], count=1_000_000) != 0
+           and m.thread is None and state.get('cdn') is None,
+           'stream play legacy mode 2: treated as While Playing with the stream tap enabled')
 
     # all-cached session no control; cached current touch still updates last_used
     cached_audio = b'fLaC' + b'c' * 40
