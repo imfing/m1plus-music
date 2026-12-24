@@ -7155,6 +7155,25 @@ def stream_play_tests(ctx):
            and m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1211.flac',
            'stream play skip: the new current adopts on done')
 
+    # auto-next: previous current done seen after playback already advanced is still adopted
+    state = {'audio': audio}
+    m = play_m([_cache_play_route(state)])
+    recs = _stream_start(m, [1235, 1236])
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    url0 = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    url1 = m.read_cstr(m.word(recs[1] + O['REC_PATH']))
+    part0, done0 = _stream_paths(url0, gen)
+    _stream_put(m, part0, audio)
+    _stream_put(m, done0, _stream_done_raw(url0, gen, len(audio)))
+    m.play(recs, 1); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/1235.flac') == audio and part0 not in m.fs and done0 not in m.fs
+           and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1235.flac'
+           and NE_AUDIO_INDEX in m.fs and m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == url1,
+           'stream play auto-next: the previous song done is adopted even after playback advanced')
+
     # preload: next song done adopted while current still playing
     state = {'audio': audio}
     m = play_m([_cache_play_route(state)])

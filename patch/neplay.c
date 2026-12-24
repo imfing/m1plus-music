@@ -1572,6 +1572,8 @@ static void stream_tick(unsigned now) {
         ne_unlock();
         if (!drop && have && st_stream_path(part, sizeof part, st_url_hash(url), gen, 0) &&
             st_stream_path(done_path, sizeof done_path, st_url_hash(url), gen, 1)) {
+            /* .done marks a complete EOF stream: adopt it even after auto-next made the slot non-keep (playback can
+             * advance before the next UI tick). Only a non-keep .part without .done is an incomplete skipped stream. */
             if (access(done_path, F_OK) == 0) {
                 unsigned got = 0;
                 char *raw = m1_read_file(done_path, (unsigned)sizeof(streamtap_done_t) + 1u, &got);
