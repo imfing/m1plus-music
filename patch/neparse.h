@@ -37,6 +37,8 @@ typedef struct {
     ne_row_t *v;
     int n;
     int truncated;
+    int more; /* paged scopes: 1 has more, 0 end, -1 unknown (no API boolean) */
+    int raw_n; /* paged scopes: elements in the returned array before validity filtering */
 } ne_rows_t;
 
 typedef struct {
@@ -45,7 +47,9 @@ typedef struct {
     unsigned char valid, trial;
 } ne_url_t;
 
-/* Releases out->v (if any) and zeroes out. */
+/* 1 for the scopes whose list endpoints take limit/offset paging. */
+int ne_scope_paged(int scope);
+/* Releases out->v (if any) and zeroes out (more reset to -1, raw_n to 0). */
 void ne_rows_free(ne_rows_t *r);
 /* The top-level "code" of a login poll answer (e.g. 801, 802, 803, 800, -462), or -1 when missing/not a whole object. */
 int ne_parse_login_code(const char *j, unsigned n);

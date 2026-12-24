@@ -348,7 +348,7 @@ static void np_load(int keep) {
         np.loading = 1;
         np.waiting_kind = NE_KIND_ROWS;
         np.req_gen = np.gen;
-        int r = ne_api_rows(scope, np_frame_id(f->kind), np.gen);
+        int r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
         if (r != NE_OK) {
             np.loading = 0;
             np.waiting_kind = 0;

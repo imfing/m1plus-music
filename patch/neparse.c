@@ -48,6 +48,27 @@ static int ne_str(const char *j, unsigned n, const char *key, char *dst, unsigne
     return k == PJ_M_STRING;
 }
 
+/* A boolean member into *out; 1 when present as true/false, 0 when missing or another kind. */
+static int ne_bool_member(const char *j, unsigned n, const char *key, int *out) {
+    const char *v;
+    unsigned l;
+    int k = ne_span(j, n, key, &v, &l);
+    if (k == PJ_M_TRUE) {
+        *out = 1;
+        return 1;
+    }
+    if (k == PJ_M_FALSE) {
+        *out = 0;
+        return 1;
+    }
+    return 0;
+}
+
+int ne_scope_paged(int scope) {
+    return scope == NE_SCOPE_PLAYLISTS || scope == NE_SCOPE_ALBUMS || scope == NE_SCOPE_DJ_SUB ||
+           scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_DJ_PROGRAMS;
+}
+
 /* A id-like field: a JSON string decoded, or a number's exact digits as text. Keeps ids beyond 32/53 bits. */
 static int ne_id(const char *j, unsigned n, const char *key, char *dst, unsigned cap) {
     const char *v;
@@ -335,6 +356,7 @@ typedef struct {
     ne_rows_t *out;
     int cap;
     const char *uid;
+    int raw;
 } ne_acc_t;
 
 static int ne_add(ne_acc_t *a, const ne_row_t *r) {
@@ -368,6 +390,7 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
     const char *ev;
     unsigned el;
     while (pj_next(arr, al, &at, &ev, &el)) {
+        ++a->raw;
         ne_row_t r;
         int ok = 0;
         if (scope == NE_SCOPE_RECOMMEND || scope == NE_SCOPE_PLAYLIST_TRACKS || scope == NE_SCOPE_ALBUM_TRACKS ||
@@ -411,6 +434,8 @@ void ne_rows_free(ne_rows_t *r) {
     r->v = (ne_row_t *)0;
     r->n = 0;
     r->truncated = 0;
+    r->more = -1;
+    r->raw_n = 0;
 }
 
 int ne_parse_login_code(const char *j, unsigned n) {
@@ -480,8 +505,10 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
     out->v = (ne_row_t *)0;
     out->n = 0;
     out->truncated = 0;
+    out->more = -1;
+    out->raw_n = 0;
     if (!j) return 0;
-    ne_acc_t a = {out, 0, uid};
+    ne_acc_t a = {out, 0, uid, 0};
     const char *arr;
     unsigned al;
     int ok = 0;
@@ -532,8 +559,16 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
     } else if (scope == NE_SCOPE_SONG_DETAILS) {
         if (ne_arr(j, n, "songs", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
     }
-    if (!ok) ne_rows_free(out);
-    return ok ? 1 : 0;
+    if (!ok) {
+        ne_rows_free(out);
+        return 0;
+    }
+    if (ne_scope_paged(scope)) {
+        out->raw_n = a.raw;
+        int m;
+        if (ne_bool_member(j, n, "hasMore", &m) || ne_bool_member(j, n, "more", &m)) out->more = m;
+    }
+    return 1;
 }
 
 int ne_parse_rows(int scope, const char *j, unsigned n, ne_rows_t *out) {

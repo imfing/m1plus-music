@@ -23,6 +23,7 @@ typedef struct {
     int scope;
     int level;
     int like;
+    int offset;
     int nids;
     char id[512];
     char unikey[64];
@@ -568,6 +569,17 @@ static int ne_refill_playlist(ne_job_t *job, const char *body, unsigned len, ne_
     return err;
 }
 
+static int ne_rows_page_limit(int scope) { return scope == NE_SCOPE_DJ_HOT ? 30 : 50; }
+
+static int ne_rows_form_page(char *form, unsigned cap, int scope, int offset, int *first) {
+    char num[16];
+    int limit = ne_rows_page_limit(scope);
+    ne_u2s((unsigned)limit, num, sizeof num);
+    if (!ne_form_add(form, cap, "limit", num, first)) return 0;
+    ne_u2s((unsigned)offset, num, sizeof num);
+    return ne_form_add(form, cap, "offset", num, first);
+}
+
 static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
     char path[512], form[8192];
     const char *id = job->id;
@@ -585,7 +597,7 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         int first = 1;
         form[0] = 0;
         if (!ne_form_add(form, sizeof form, "uid", id, &first) ||
-            !ne_form_plain(form + ne_strlen(form), sizeof form - ne_strlen(form), "&limit=1000&offset=0"))
+            !ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first))
             return NE_ERR;
         break;
     }
@@ -602,10 +614,13 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         ne_copy(path, sizeof path, "/api/play-record/song/list", ne_strlen("/api/play-record/song/list"));
         ne_copy(form, sizeof form, "limit=1000", ne_strlen("limit=1000"));
         break;
-    case NE_SCOPE_ALBUMS:
+    case NE_SCOPE_ALBUMS: {
         ne_copy(path, sizeof path, "/api/album/sublist", ne_strlen("/api/album/sublist"));
-        ne_copy(form, sizeof form, "limit=1000&offset=0", ne_strlen("limit=1000&offset=0"));
+        int first = 1;
+        form[0] = 0;
+        if (!ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first)) return NE_ERR;
         break;
+    }
     case NE_SCOPE_ALBUM_TRACKS: {
         char enc[160];
         unsigned el = m1_urlenc(enc, sizeof enc, 0, id);
@@ -616,20 +631,26 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         form[0] = 0;
         break;
     }
-    case NE_SCOPE_DJ_SUB:
+    case NE_SCOPE_DJ_SUB: {
         ne_copy(path, sizeof path, "/api/djradio/get/subed", ne_strlen("/api/djradio/get/subed"));
-        ne_copy(form, sizeof form, "limit=1000&offset=0", ne_strlen("limit=1000&offset=0"));
+        int first = 1;
+        form[0] = 0;
+        if (!ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first)) return NE_ERR;
         break;
-    case NE_SCOPE_DJ_HOT:
+    }
+    case NE_SCOPE_DJ_HOT: {
         ne_copy(path, sizeof path, "/api/djradio/hot/v1", ne_strlen("/api/djradio/hot/v1"));
-        ne_copy(form, sizeof form, "limit=30&offset=0", ne_strlen("limit=30&offset=0"));
+        int first = 1;
+        form[0] = 0;
+        if (!ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first)) return NE_ERR;
         break;
+    }
     case NE_SCOPE_DJ_PROGRAMS: {
         ne_copy(path, sizeof path, "/api/dj/program/byradio", ne_strlen("/api/dj/program/byradio"));
         int first = 1;
         form[0] = 0;
         if (!ne_form_add(form, sizeof form, "radioId", id, &first) ||
-            !ne_form_plain(form + ne_strlen(form), sizeof form - ne_strlen(form), "&limit=50&offset=0"))
+            !ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first))
             return NE_ERR;
         break;
     }
@@ -674,6 +695,22 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
             ne_rows_free(&res->rows);
             return e;
         }
+    }
+    if (ne_scope_paged(job->scope)) {
+        int limit = ne_rows_page_limit(job->scope);
+        int more = res->rows.more;
+        if (more < 0) more = res->rows.raw_n >= limit;
+        if (res->rows.raw_n <= 0) more = 0;
+        res->rows.more = more ? 1 : 0;
+        int advance = res->rows.raw_n;
+        if (job->scope == NE_SCOPE_PLAYLISTS && job->offset == 0 && res->rows.v && res->rows.n > 0 &&
+            (res->rows.v[0].flags & NE_ROW_LIKED) && advance > 1)
+            --advance;
+        res->next_offset = job->offset + advance;
+    } else {
+        res->rows.more = 0;
+        res->rows.raw_n = 0;
+        res->next_offset = 0;
     }
     free(body);
     return NE_OK;
@@ -1246,10 +1283,12 @@ void ne_api_login_invalidate(void) {
     pthread_mutex_unlock(ne_mu);
 }
 
-int ne_api_rows(int scope, const char *id, unsigned gen) {
+int ne_api_rows(int scope, const char *id, int offset, unsigned gen) {
+    if (offset < 0) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_ROWS, gen);
     j.scope = scope;
+    j.offset = offset;
     if (id) ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
     return ne_enqueue(&j, 1);
 }

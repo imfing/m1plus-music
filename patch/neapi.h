@@ -40,6 +40,7 @@ typedef struct {
     ne_url_t *urls;
     int nurls;
     char song_id[NE_ID];
+    int next_offset; /* paged row scopes: the offset of the next page */
 } ne_result_t;
 
 void ne_result_free(ne_result_t *r);
@@ -54,7 +55,7 @@ int ne_api_logout(unsigned gen);
 int ne_api_account(unsigned gen);
 int ne_api_account_login(unsigned gen);
 void ne_api_login_invalidate(void);
-int ne_api_rows(int scope, const char *id, unsigned gen);
+int ne_api_rows(int scope, const char *id, int offset, unsigned gen);
 int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);

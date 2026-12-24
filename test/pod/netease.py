@@ -109,7 +109,7 @@ NE_ROW_LIKED, NE_ROW_OWNED, NE_ROW_SUBSCRIBED = 8, 16, 32
 NE_SCOPE_PERSONALIZED, NE_SCOPE_RECOMMEND, NE_SCOPE_PLAYLISTS, NE_SCOPE_PLAYLIST_TRACKS = 1, 2, 3, 4
 NE_SCOPE_RECENT, NE_SCOPE_ALBUMS, NE_SCOPE_ALBUM_TRACKS, NE_SCOPE_DJ_SUB = 5, 6, 7, 8
 NE_SCOPE_DJ_HOT, NE_SCOPE_DJ_PROGRAMS, NE_SCOPE_SONG_DETAILS = 9, 10, 11
-ROW_SIZE, URL_SIZE, ROWS_SIZE = 680, 588, 12
+ROW_SIZE, URL_SIZE, ROWS_SIZE = 680, 588, 20
 O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR = 0, 1, 2, 34, 162, 290, 418, 676
 
 
@@ -148,6 +148,10 @@ def _rows(m, scope, j, count=30_000_000):
     p, n, trunc = m.word(out), m.word(out + 4), m.word(out + 8)
     rows = [_row(m, p + i * ROW_SIZE) for i in range(n)] if p else []
     return r, rows, trunc, out, p
+
+
+def _rows_meta(m, out):
+    return _s32(m.word(out + 12)), m.word(out + 16)
 
 
 # --------------------------------------------------------------------------- Task 3: pure JSON/cookie helpers and POST
@@ -273,6 +277,22 @@ def parse_tests(ctx):
     for _, _, _, out, p in (_rows(m, scope('RECOMMEND'), '{"data":{"dailySongs":[]}}'),):
         if p: m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
 
+    # paged scopes: more/hasMore metadata and raw element count
+    for label, sc, j, want in (
+            ('playlist more', 'PLAYLISTS', '{"code":200,"more":true,"playlist":[{"id":9,"name":"Liked","specialType":5,"userId":42,"subscribed":false,"trackCount":1,"picUrl":"https://l"},{"id":1,"name":"Own","specialType":0,"userId":42,"subscribed":false,"trackCount":2,"picUrl":"https://o"}]}', (1, 2)),
+            ('playlist no flag', 'PLAYLISTS', '{"code":200,"playlist":[{"id":9,"name":"Liked","specialType":5,"userId":42,"subscribed":false},{"id":1,"name":"Own","specialType":0,"userId":42,"subscribed":false}]}', (-1, 2)),
+            ('albums hasMore', 'ALBUMS', '{"code":200,"hasMore":true,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://alb/x"}]}', (1, 1)),
+            ('albums last', 'ALBUMS', '{"code":200,"hasMore":false,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://alb/x"}]}', (0, 1)),
+            ('hot hasMore', 'DJ_HOT', '{"code":200,"hasMore":true,"djRadios":[{"id":88,"name":"Podcast X","dj":{"nickname":"DJ X"},"picUrl":"https://pod/x"}]}', (1, 1)),
+            ('non-paged', 'RECOMMEND', '{"code":200,"data":{"dailySongs":[' + SONG_A + ']}}', (-1, 0))):
+        r, rows, trunc, out, p = _rows(m, scope(sc), j)
+        expect(r == 1 and _rows_meta(m, out) == want, f'{label}: parser paging metadata is {want} (got {_rows_meta(m, out)})')
+        m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    r, rows, trunc, out, p = _rows(m, scope('PLAYLISTS'), '{"code":200,"more":true,"playlist":[{"id":9,"name":"Liked","specialType":5,"userId":42}]}')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(m.word(out) == 0 and m.word(out + 4) == 0 and m.word(out + 8) == 0 and _rows_meta(m, out) == (-1, 0),
+           f'ne_rows_free clears paging metadata too ({_rows_meta(m, out)})')
+
     # URLs: actual level, defaults, trial, invalid URL rules, out-of-order batch preserved
     datas = [
         '{"id":1002,"code":200,"url":"https://m7.music.126.net/aaa.flac","level":"lossless","type":"flac","br":999000,"sr":44100,"size":123456,"freeTrialInfo":null}',
@@ -381,7 +401,7 @@ def format_tests(ctx):
 CA = '/etc/m1plus-cacert.pem'
 NE_COOKIE = '/mnt/mmc/.m1plus/netease-cookie'
 NE_IMPORT = '/mnt/mmc/.m1plus/netease-cookie-import.txt'
-RES_SIZE = 264
+RES_SIZE = 276
 K_KEY, K_POLL, K_VERIFY, K_IMPORT, K_LOGOUT, K_ACCOUNT, K_ROWS, K_URLS, K_LIKE, K_SCROBBLE, K_ACCOUNT_LOGIN, K_LYRIC = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
 NE_OK, NE_ERR, NE_NOWIFI, NE_NOCLOCK, NE_NOCERT, NE_CERT, NE_AUTH, NE_BLOCKED, NE_NOLYRICS = 0, 1, 2, 3, 4, 5, 6, 7, 8
 NL_IDLE, NL_KEY_LOADING, NL_SHOW_QR, NL_SCANNED, NL_EXPIRED, NL_VERIFYING, NL_BLOCKED, NL_ERROR, NL_LOGGED_IN_VIEW = range(9)
@@ -426,14 +446,15 @@ def api_take(m):
     if m.call(PSYMS['ne_api_take'], a0=out, count=5_000_000) != 1: return None
     code = lambda addr: m.read_cstr(addr).encode('latin-1').decode('utf-8')
     p, n, trunc = m.word(out + 212), m.word(out + 216), m.word(out + 220)
+    more, raw_n = _s32(m.word(out + 224)), m.word(out + 228)
     rows = [_row(m, p + i * ROW_SIZE) for i in range(n)] if p else []
-    up, un = m.word(out + 224), m.word(out + 228)
+    up, un = m.word(out + 232), m.word(out + 236)
     urls = [_url(m, up + i * URL_SIZE) for i in range(un)] if up else []
     res = {'kind': _s32(m.word(out)), 'gen': m.word(out + 4), 'code': _s32(m.word(out + 8)), 'login_code': _s32(m.word(out + 12)),
            'vip': _s32(m.word(out + 16)), 'unikey': code(out + 20), 'uid': code(out + 84), 'nick': code(out + 116),
-           'song_id': code(out + 232), 'rows': rows, 'truncated': trunc, 'urls': urls}
+           'song_id': code(out + 240), 'next_offset': m.word(out + 272), 'rows': rows, 'truncated': trunc, 'more': more, 'raw_n': raw_n, 'urls': urls}
     m.call(PSYMS['ne_result_free'], a0=out, count=2_000_000)
-    res['freed'] = m.word(out + 212) == 0 and m.word(out + 224) == 0
+    res['freed'] = m.word(out + 212) == 0 and m.word(out + 232) == 0
     return res
 
 
@@ -523,9 +544,9 @@ def api_tests(ctx):
         expect(rr == NE_OK and res['code'] == want, f'account {label}: {want} ({res})')
 
     # rows: every scope's request shape and parsed result
-    def rows_case(scope, ident, answers, check_rows=None, check_req=None):
+    def rows_case(scope, ident, answers, check_rows=None, check_req=None, offset=0):
         mm = api_m(answers, jar=JAR)
-        rr, st, res = run_job(mm, PSYMS['ne_api_rows'], scope, mm.cstr(ident) if ident is not None else 0, 9)
+        rr, st, res = run_job(mm, PSYMS['ne_api_rows'], scope, mm.cstr(ident) if ident is not None else 0, offset, 9)
         expect(rr == NE_OK and st == 1 and res is not None and res['kind'] == K_ROWS and res['gen'] == 9 and res['code'] == NE_OK and res['freed'],
                f'{scope}: rows result ({res})')
         if check_rows: check_rows(res, mm)
@@ -540,23 +561,43 @@ def api_tests(ctx):
                        lambda req, allr: expect(req['url'].endswith('/api/v3/discovery/recommend/songs') and req['form'] == [], 'recommend request'))
     _, res = rows_case(NE_SCOPE_PLAYLISTS, '42', [body({'code': 200, 'playlist': [{'id': 1, 'name': 'C', 'subscribed': False, 'specialType': 0}, {'id': 9, 'name': 'Liked', 'subscribed': False, 'specialType': 5}]})],
                        lambda r, m: expect([x['id'] for x in r['rows']] == ['9', '1'], 'playlists rows'),
-                       lambda req, allr: expect(req['url'].endswith('/api/user/playlist') and form_dict(req).get('uid') == '42' and form_dict(req).get('limit') == '1000', 'playlists request'))
+                       lambda req, allr: expect(req['url'].endswith('/api/user/playlist') and form_dict(req) == {'uid': '42', 'limit': '50', 'offset': '0'}, 'playlists request'))
     _, res = rows_case(NE_SCOPE_RECENT, None, [body({'code': 200, 'data': {'list': [{'data': json.loads(SONG_A)}, {'data': json.loads(SONG_C)}]}})],
                        lambda r, m: expect([x['id'] for x in r['rows']] == ['1001', '1003'], 'recent rows'),
                        lambda req, allr: expect(req['url'].endswith('/api/play-record/song/list') and form_dict(req).get('limit') == '1000', 'recent request'))
     _, res = rows_case(NE_SCOPE_ALBUMS, None, [body({'code': 200, 'data': [{'id': 77, 'name': 'A', 'artist': {'name': 'Art'}, 'picUrl': 'https://a'}]})],
                        lambda r, m: expect(r['rows'][0]['kind'] == NE_ROW_ALBUM and r['rows'][0]['sub'] == 'Art', 'albums rows'),
-                       lambda req, allr: expect(req['url'].endswith('/api/album/sublist') and form_dict(req).get('limit') == '1000', 'albums request'))
+                       lambda req, allr: expect(req['url'].endswith('/api/album/sublist') and form_dict(req) == {'limit': '50', 'offset': '0'}, 'albums request'))
     _, res = rows_case(NE_SCOPE_ALBUM_TRACKS, '77', [body({'code': 200, 'album': {'id': 77}, 'songs': [json.loads(SONG_A)]})],
                        lambda r, m: expect([x['id'] for x in r['rows']] == ['1001'], 'album tracks rows'),
                        lambda req, allr: expect(req['url'].endswith('/api/v1/album/77') and req['form'] == [], 'album tracks request'))
-    for sc, scope in (('sub', NE_SCOPE_DJ_SUB), ('hot', NE_SCOPE_DJ_HOT)):
+    for sc, scope, lim in (('sub', NE_SCOPE_DJ_SUB, '50'), ('hot', NE_SCOPE_DJ_HOT, '30')):
         rows_case(scope, None, [body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Pod', 'dj': {'nickname': 'DJ'}, 'picUrl': 'https://p'}]})],
                   lambda r, m: expect(r['rows'][0]['kind'] == NE_ROW_PODCAST and r['rows'][0]['sub'] == 'DJ', f'{sc} rows'),
-                  lambda req, allr, sc=sc: expect(req['url'].endswith('/api/djradio/get/subed' if sc == 'sub' else '/api/djradio/hot/v1'), f'{sc} request'))
+                  lambda req, allr, sc=sc, lim=lim: expect(req['url'].endswith('/api/djradio/get/subed' if sc == 'sub' else '/api/djradio/hot/v1')
+                                                           and form_dict(req) == {'limit': lim, 'offset': '0'}, f'{sc} request'))
     rows_case(NE_SCOPE_DJ_PROGRAMS, '88', [body({'code': 200, 'programs': [{'name': 'Ep', 'mainTrackId': 1001, 'duration': 5000, 'radio': {'name': 'Pod', 'picUrl': 'https://p'}}]})],
               lambda r, m: expect(r['rows'][0]['kind'] == NE_ROW_PROGRAM and r['rows'][0]['id'] == '1001', 'program rows'),
-              lambda req, allr: expect(req['url'].endswith('/api/dj/program/byradio') and form_dict(req).get('radioId') == '88' and form_dict(req).get('limit') == '50', 'programs request'))
+              lambda req, allr: expect(req['url'].endswith('/api/dj/program/byradio') and form_dict(req) == {'radioId': '88', 'limit': '50', 'offset': '0'}, 'programs request'))
+    plrow = lambda i, extra='': '{"id":' + str(i) + ',"name":"P' + str(i) + '","userId":42,"subscribed":false,"specialType":0' + extra + '}'
+    rows_case(NE_SCOPE_PLAYLISTS, '42', [body({'code': 200, 'more': True, 'playlist': [json.loads(plrow(1)), json.loads(plrow(2))]})],
+              lambda r, m: expect(r['more'] == 1 and r['raw_n'] == 2 and r['next_offset'] == 52, f'playlists offset 50 metadata ({r["more"]}, {r["raw_n"]}, {r["next_offset"]})'),
+              lambda req, allr: expect(form_dict(req) == {'uid': '42', 'limit': '50', 'offset': '50'}, f'playlists offset 50 form ({req["form"]})'), offset=50)
+    rows_case(NE_SCOPE_PLAYLISTS, '42', [body({'code': 200, 'more': True, 'playlist': [{'id': 9, 'name': 'Liked', 'userId': 42, 'subscribed': False, 'specialType': 5}, json.loads(plrow(1)), json.loads(plrow(2))]})],
+              lambda r, m: expect([x['id'] for x in r['rows']] == ['9', '1', '2'] and r['more'] == 1 and r['raw_n'] == 3 and r['next_offset'] == 2,
+                                  f'playlist liked extra does not advance offset ({r["next_offset"]})'))
+    rows_case(NE_SCOPE_DJ_HOT, None, [body({'code': 200, 'hasMore': True, 'djRadios': [{'id': 88, 'name': 'Pod', 'dj': {'nickname': 'DJ'}, 'picUrl': 'https://p'}]})],
+              lambda r, m: expect(r['more'] == 1 and r['raw_n'] == 1 and r['next_offset'] == 26, f'hot short page keeps hasMore ({r["more"]}, {r["next_offset"]})'),
+              lambda req, allr: expect(form_dict(req) == {'limit': '30', 'offset': '25'}, f'hot offset form ({req["form"]})'), offset=25)
+    rows_case(NE_SCOPE_ALBUMS, None, [body({'code': 200, 'data': [{'id': 77, 'name': 'A', 'artist': {'name': 'Art'}, 'picUrl': 'https://a'}]})],
+              lambda r, m: expect(r['more'] == 0 and r['raw_n'] == 1 and r['next_offset'] == 1, 'albums short page without metadata ends'))
+    rows_case(NE_SCOPE_DJ_SUB, None, [body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Pod', 'dj': {'nickname': 'DJ'}, 'picUrl': 'https://p'}]})],
+              lambda r, m: expect(r['more'] == 0 and r['raw_n'] == 1 and r['next_offset'] == 1, 'dj sub short page without metadata ends'))
+    rows_case(NE_SCOPE_DJ_PROGRAMS, '88', [body({'code': 200, 'more': True, 'programs': [{'name': 'Ep', 'mainTrackId': 1001, 'duration': 5000, 'radio': {'name': 'Pod', 'picUrl': 'https://p'}}]})],
+              lambda r, m: expect(r['more'] == 1 and r['raw_n'] == 1 and r['next_offset'] == 1, 'programs more metadata'),
+              lambda req, allr: expect(form_dict(req) == {'radioId': '88', 'limit': '50', 'offset': '0'}, 'programs offset form'))
+    rows_case(NE_SCOPE_PLAYLISTS, '42', [body({'code': 200, 'more': True, 'playlist': [{'name': 'No id'}, json.loads(plrow(5))]})],
+              lambda r, m: expect(len(r['rows']) == 1 and r['raw_n'] == 2 and r['next_offset'] == 2, 'raw count includes invalid elements in next_offset'))
     # playlist detail with missing tracks: two song-detail batches (32 + 1), reordered by requested trackIds
     ids = [1000 + i for i in range(33)]
     detail1 = {'code': 200, 'playlist': {'trackCount': 33, 'trackIds': [{'id': i} for i in ids], 'tracks': []}}
@@ -2507,14 +2548,14 @@ def review_fix_tests(ctx):
     m = api_m([_body({'code': 200, 'playlist': [
         {'id': 1, 'name': 'OwnSub', 'userId': 42, 'subscribed': True, 'specialType': 0},
         {'id': 2, 'name': 'Fav', 'userId': 7, 'subscribed': True, 'specialType': 0}]})])
-    m.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_PLAYLISTS, a1=m.cstr('42'), a2=1, count=2_000_000)
+    m.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_PLAYLISTS, a1=m.cstr('42'), a2=0, a3=1, count=2_000_000)
     m.call(PSYMS['ne_api_step'], count=200_000_000)
     r = api_take(m)
     expect([(x['title'], bool(x['flags'] & NE_ROW_OWNED), bool(x['flags'] & NE_ROW_SUBSCRIBED)) for x in r['rows']]
            == [('OwnSub', True, False), ('Fav', False, True)],
            f'playlist owned/subscribed classification uses the account uid ({[(x["title"], x["flags"]) for x in r["rows"]]})')
     m = api_m([_body({'code': 200, 'songs': []})])
-    m.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_ALBUM_TRACKS, a1=m.cstr('77/88'), a2=1, count=2_000_000)
+    m.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_ALBUM_TRACKS, a1=m.cstr('77/88'), a2=0, a3=1, count=2_000_000)
     m.call(PSYMS['ne_api_step'], count=200_000_000)
     expect(m.site.reqs[0]['url'].endswith('/api/v1/album/77%2F88'), f'the album id is URL-encoded in the request path ({m.site.reqs[0]["url"]})')
 
