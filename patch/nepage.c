@@ -546,6 +546,13 @@ static int np_cache_key(char *out, unsigned cap) {
 
 static void np_cache_save(void) {
     if (!np.cache_ok) return;
+    unsigned char liked[(NE_ROWS_MAX + 7) / 8];
+    memset(liked, 0, sizeof liked);
+    for (int i = 0; i < np.rows.n && i < NE_ROWS_MAX; ++i)
+        if (np.rows.v[i].flags & NP_ROW_LIKED) {
+            liked[i >> 3] |= (unsigned char)(1u << (i & 7));
+            np.rows.v[i].flags &= (unsigned char)~NP_ROW_LIKED;
+        }
     ne_list_cache_t c;
     memset(&c, 0, sizeof c);
     c.rows.v = np.rows.v;
@@ -559,6 +566,8 @@ static void np_cache_save(void) {
     c.first_n = np.cache_first_n;
     c.first_more = np.cache_first_more;
     (void)ne_list_save(np.cache_key, &c);
+    for (int i = 0; i < np.rows.n && i < NE_ROWS_MAX; ++i)
+        if (liked[i >> 3] & (1u << (i & 7))) np.rows.v[i].flags |= NP_ROW_LIKED;
 }
 
 static int np_cache_str_same(const char *a, const char *b) {
@@ -572,10 +581,11 @@ static int np_cache_str_same(const char *a, const char *b) {
 }
 
 static int np_row_same(const ne_row_t *a, const ne_row_t *b) {
-    return a->kind == b->kind && a->flags == b->flags && a->duration_ms == b->duration_ms &&
-           np_cache_str_same(a->id, b->id) && np_cache_str_same(a->title, b->title) &&
-           np_cache_str_same(a->sub, b->sub) && np_cache_str_same(a->album, b->album) &&
-           np_cache_str_same(a->art, b->art);
+    unsigned char fa = (unsigned char)(a->flags & ~NP_ROW_LIKED);
+    unsigned char fb = (unsigned char)(b->flags & ~NP_ROW_LIKED);
+    return a->kind == b->kind && fa == fb && a->duration_ms == b->duration_ms && np_cache_str_same(a->id, b->id) &&
+           np_cache_str_same(a->title, b->title) && np_cache_str_same(a->sub, b->sub) &&
+           np_cache_str_same(a->album, b->album) && np_cache_str_same(a->art, b->art);
 }
 
 /* Fresh first page (already filtered/truncated) matches the cached first page's rows and more flag. */

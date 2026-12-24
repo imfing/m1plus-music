@@ -23,6 +23,12 @@ typedef struct {
     unsigned mt, ns, sz;
 } list_ent_t;
 
+static unsigned nl_mu[8] __attribute__((section(".scratch"), aligned(8)));
+static void nl_lock(void) { pthread_mutex_lock(nl_mu); }
+static void nl_unlock(void) { pthread_mutex_unlock(nl_mu); }
+static int nl_owner_get_locked(char *uid, unsigned cap);
+static void nl_clear_locked(void);
+
 static unsigned ls_len(const char *s) {
     unsigned n = 0;
     while (s && s[n]) ++n;
@@ -46,6 +52,24 @@ static int ls_ends(const char *s, unsigned n, const char *suffix) {
     unsigned sl = ls_len(suffix);
     if (n < sl) return 0;
     return ls_same(s + n - sl, suffix);
+}
+
+static int ls_prefix(const char *s, const char *lit) {
+    while (*lit) {
+        if (*s != *lit) return 0;
+        ++s;
+        ++lit;
+    }
+    return 1;
+}
+
+/* The account uid suffix of a page key ("...;uid=<uid>"), or NULL for a public key. */
+static const char *list_key_uid(const char *key) {
+    const char *uid = (const char *)0;
+    if (!key) return uid;
+    for (const char *p = key; *p; ++p)
+        if (*p == ';' && ls_prefix(p, ";uid=")) uid = p + 5;
+    return uid;
 }
 
 static void ls_copy(char *d, unsigned cap, const char *s, unsigned n) {
@@ -216,7 +240,7 @@ static int list_header_parse(char *line, unsigned len, const char *key, ne_list_
     return 1;
 }
 
-int ne_list_load(const char *key, ne_list_cache_t *out) {
+static int nl_load_locked(const char *key, ne_list_cache_t *out) {
     if (!out) return 0;
     memset(out, 0, sizeof *out);
     if (!list_key_ok(key) || !m1_card_mounted()) return 0;
@@ -426,8 +450,13 @@ static void list_trim(const char *keep_path, unsigned keep_size) {
     free(v);
 }
 
-int ne_list_save(const char *key, const ne_list_cache_t *in) {
+static int nl_save_locked(const char *key, const ne_list_cache_t *in) {
     if (!in || !list_key_ok(key) || !m1_card_mounted()) return -1;
+    const char *key_uid = list_key_uid(key);
+    if (key_uid) {
+        char owner[NE_ID];
+        if (!nl_owner_get_locked(owner, sizeof owner) || !ls_same(owner, key_uid)) return -1;
+    }
     int rn = in->rows.n;
     if (rn < 0 || rn > NE_ROWS_MAX || (rn > 0 && !in->rows.v)) return -1;
     if (in->first_n < 0 || in->first_n > rn) return -1;
@@ -509,7 +538,7 @@ void ne_list_free(ne_list_cache_t *c) {
     memset(c, 0, sizeof *c);
 }
 
-int ne_list_owner_get(char *uid, unsigned cap) {
+static int nl_owner_get_locked(char *uid, unsigned cap) {
     if (uid && cap) uid[0] = 0;
     if (!uid || !cap || !m1_card_mounted()) return 0;
     unsigned n = 0;
@@ -541,18 +570,18 @@ int ne_list_owner_get(char *uid, unsigned cap) {
     return 1;
 }
 
-int ne_list_owner_set(const char *uid) {
+static int nl_owner_set_locked(const char *uid) {
     if (!list_uid_ok(uid) || !m1_card_mounted()) return -1;
     char old[NE_ID];
-    if (ne_list_owner_get(old, sizeof old)) {
+    if (nl_owner_get_locked(old, sizeof old)) {
         if (ls_same(old, uid)) return 0;
-        ne_list_clear();
+        nl_clear_locked();
     }
     int rc = m1_card_write(NE_LIST_DIR, NE_LIST_DIR "/owner", uid, ls_len(uid), "\n", 1);
     return rc < 0 ? -1 : 0;
 }
 
-void ne_list_clear(void) {
+static void nl_clear_locked(void) {
     if (!m1_card_mounted()) return;
     void *d = opendir(NE_LIST_DIR);
     if (!d) return;
@@ -564,4 +593,39 @@ void ne_list_clear(void) {
         if (list_join(nm, p, sizeof p)) unlink(p);
     }
     closedir(d);
+}
+
+int ne_list_load(const char *key, ne_list_cache_t *out) {
+    if (!out) return 0;
+    nl_lock();
+    int r = nl_load_locked(key, out);
+    nl_unlock();
+    return r;
+}
+
+int ne_list_save(const char *key, const ne_list_cache_t *in) {
+    nl_lock();
+    int r = nl_save_locked(key, in);
+    nl_unlock();
+    return r;
+}
+
+int ne_list_owner_get(char *uid, unsigned cap) {
+    nl_lock();
+    int r = nl_owner_get_locked(uid, cap);
+    nl_unlock();
+    return r;
+}
+
+int ne_list_owner_set(const char *uid) {
+    nl_lock();
+    int r = nl_owner_set_locked(uid);
+    nl_unlock();
+    return r;
+}
+
+void ne_list_clear(void) {
+    nl_lock();
+    nl_clear_locked();
+    nl_unlock();
 }

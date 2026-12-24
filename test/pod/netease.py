@@ -5931,6 +5931,29 @@ def list_cache_tests(ctx):
     expect(NE_LIST_DIR + '/x.lst' in m.fs and not any(c[0] in ('opendir', 'unlink') for c in m.calls),
            'ne_list_clear is a no-op without the card')
 
+    # owner-aware saves: old account keys cannot be recreated after owner change/clear; new owner and public keys still save
+    m = Machine()
+    expect(_list_owner_set(m, '42') == 0, 'owner 42 is written before owner-aware save checks')
+    st = _list_write(m, [{'id': '1', 'title': 'Old'}], first_n=1)
+    old_key = 'kind=1;scope=1;id=;area=-1;type=-1;init=-1;uid=42'
+    new_key = 'kind=1;scope=1;id=;area=-1;type=-1;init=-1;uid=99'
+    pub_key = 'kind=16;scope=12;id=;area=-1;type=-1;init=-1'
+    expect(_list_save(m, old_key, st) == 0 and _list_file(old_key) in m.fs, 'an account key matching the current owner saves')
+    _list_sync_dir(m)
+    expect(_list_owner_set(m, '99') == 0 and _list_file(old_key) not in m.fs, 'changing the owner clears the old account file')
+    expect(_list_save(m, old_key, st) == -1 and _list_file(old_key) not in m.fs,
+           'a save for the old uid key is refused after an owner change and creates no file')
+    expect(_list_save(m, new_key, st) == 0 and _list_file(new_key) in m.fs, 'a save for the new owner key succeeds')
+    expect(_list_save(m, pub_key, st) == 0 and _list_file(pub_key) in m.fs, 'a public key without uid still saves')
+    _list_sync_dir(m)
+    _list_clear(m)
+    expect(not _list_files(m) and NE_LIST_OWNER not in m.fs, 'clear removes list files and owner')
+    expect(_list_save(m, new_key, st) == -1 and _list_file(new_key) not in m.fs,
+           'an account key save is refused after clear with no owner and creates no file')
+    expect(_list_save(m, old_key, st) == -1 and _list_file(old_key) not in m.fs,
+           'an old account key save is refused after clear')
+    expect(_list_save(m, pub_key, st) == 0 and _list_file(pub_key) in m.fs, 'a public key still saves after clear')
+
     list_cache_ui_tests(ctx)
 
 
@@ -6348,6 +6371,77 @@ def list_cache_ui_tests(ctx):
     expect('Rec 0' in paint_text(mcor) and pc in mcor.fs and mcor.fs[pc].startswith(b'M1NL1\t'),
            'the fresh response replaces the corrupt cache with a valid file')
 
+    # ---- local like flag is UI-only: paging append saves cache and equal refresh keeps cached pages
+    def prog(i):
+        return {'id': 9000 + i, 'name': f'Ep {i}', 'mainTrackId': 1000 + i, 'duration': 60000,
+                'coverUrl': f'https://ep/{i}', 'radio': {'name': 'Podcast X', 'picUrl': 'https://r/x'},
+                'dj': {'nickname': 'DJ X'}}
+
+    def prog_page(rows, more):
+        return _body({'code': 200, 'more': more, 'programs': rows})
+
+    prog_calls = []
+    prog_pages = {0: prog_page([prog(i) for i in range(1, 51)], True), 50: prog_page([prog(51)], False)}
+
+    def prog_route(req):
+        url, form = req['url'], form_dict(req)
+        if url.endswith('/api/djradio/get/subed'):
+            return _body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://img/pod'}]})
+        if url.endswith('/api/dj/program/byradio'):
+            off = int(form.get('offset', '0'))
+            prog_calls.append((off, form))
+            v = prog_pages.get(off)
+            return v if v is not None else prog_page([], False)
+        return _page_route()(req)
+
+    ml = _open_logged(prog_route)
+    enter(ml, 'Podcasts', 'My Subscriptions')
+    expect(step_job(ml) == 1, 'the subscriptions load for the like cache test')
+    page_tick(ml)
+    page_tap(ml, text_y(ml, 'Podcast X'))
+    expect(step_job(ml) == 1, 'the program first page loads')
+    page_tick(ml)
+    pfile = next(p for p in _list_files(ml) if b'Ep 1' in ml.fs[p])
+    praw0 = bytes(ml.fs[pfile])
+    h0 = _list_cache_info(ml, pfile)
+    expect(h0['row_count'] == 50 and h0['first_n'] == 50 and h0['first_more'] == 1 and 'Ep 1' in paint_text(ml),
+           'the program list cache is saved before a local like')
+    page_tap(ml, text_y(ml, 'Ep 1'), x=300)
+    expect(ml.props.get((ml.widgets['rm_card'], 'visible')) == 1 and ml.wtext.get(ml.widgets['rm_label1']) == 'Like',
+           'the program row sheet offers Like')
+    page_click(ml, 'rm_item1')
+    expect(ml.fs[pfile] == praw0, 'a local like does not rewrite the list cache immediately')
+    expect(step_job(ml) == 1, 'the like request runs')
+    page_tick(ml)
+    scroll_bottom(ml)
+    page_tick(ml)
+    expect(step_job(ml) == 1 and prog_calls[-1][0] == 50, 'paging after a local like requests offset 50')
+    page_tick(ml)
+    h1 = _list_cache_info(ml, pfile)
+    row_flags = int(h1['raw'].split(b'\n')[1].split(b'\t')[1])
+    expect(h1['row_count'] == 51 and h1['first_n'] == 50 and h1['first_more'] == 1
+           and b'Ep 51' in h1['raw'] and not (row_flags & 0x40) and h1['raw'] != praw0,
+           f'a paging append after a local like saves the full cache with UI-only like bits masked ({row_flags})')
+    praw1 = h1['raw']
+
+    page_click(ml, 'btn_return')
+    expect('Podcast X' in paint_text(ml), 'Back to subscriptions before the equal program refresh')
+    expect(step_job(ml) == 1, 'the subscriptions background refresh runs after Back')
+    page_tick(ml)
+    page_tap(ml, text_y(ml, 'Podcast X'))
+    expect('Ep 1' in paint_text(ml), 'the reopened cached program list shows rows before refreshing')
+    page_tap(ml, text_y(ml, 'Ep 2'), x=300)
+    expect(ml.wtext.get(ml.widgets['rm_label1']) == 'Like', 'the second program row offers Like')
+    page_click(ml, 'rm_item1')
+    off2 = scroll_bottom(ml)
+    expect('Ep 51' in paint_text(ml, off2), 'the cached second program page paints before the refresh')
+    expect(step_job(ml) == 1 and prog_calls[-1][0] == 0, 'the program background refresh runs after a local like')
+    page_tick(ml)
+    expect(ml.fs[pfile] == praw1 and not any(NE_LIST_DIR in str(c) for c in ml.calls),
+           'a local like does not make an equal program refresh rewrite the cache')
+    expect('Ep 51' in paint_text(ml, off2) and ml.props.get((ml.sv, 'yoffset')) == off2,
+           'an equal program refresh after a local like keeps cached pages and scroll')
+
     # ---- account API owner hooks: account/account_login/import write owner, change clears, logout clears
     ma = api_m([_profile(uid='42')], jar='MUSIC_U=token; __csrf=csrf')
     expect(_list_owner_get(ma) == (0, '') and not _list_files(ma), 'the API account test starts without owner or lists')
@@ -6380,6 +6474,12 @@ def list_cache_ui_tests(ctx):
     expect(res and res['kind'] == K_LOGOUT and res['code'] == NE_OK and NE_COOKIE not in ma.fs
            and _list_file('acct:logout') not in ma.fs and NE_LIST_OWNER not in ma.fs and not _list_files(ma),
            'API logout clears the cookie, list files and owner without a browse window')
+    st_logout = _list_write(ma, [{'id': '4', 'title': 'After logout'}], first_n=1)
+    logout_key = 'kind=1;scope=1;id=;area=-1;type=-1;init=-1;uid=44'
+    expect(_list_save(ma, logout_key, st_logout) == -1 and _list_file(logout_key) not in ma.fs,
+           'after logout an old account uid key cannot recreate a cache file')
+    expect(_list_save(ma, 'kind=16;scope=12;id=;area=-1;type=-1;init=-1', st_logout) == 0,
+           'a public key still saves after logout')
 
     # ---- offline startup uses persisted owner; a different uid misses; owner change/UI logout clear lists
     uidbase = {}
