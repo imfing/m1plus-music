@@ -4,10 +4,10 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
-with a long Chinese nickname and five rows, My Music L1, the chart category page, a chart list (names, update frequencies and covers),
-a playlist's tracks (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the Cached Songs list (local cache rows), the NetEase Settings page
-(Audio Quality and Cache) and the Audio Quality and NetEase Cache pickers in English and Chinese, and the
-Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
+with a long Chinese nickname and six rows, the Artists filter/list page (area and type filter bars, selected pills and the 52 px artist rows) and a filtered variant, an artist's page
+(Hot Songs and Albums rows), Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
+a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs list (local cache rows), the NetEase Settings page (Audio Quality and Cache) and the Audio
+Quality and NetEase Cache pickers in English and Chinese, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
 import argparse, os, sys
 from PIL import Image, ImageDraw
@@ -26,6 +26,15 @@ TITLE_Y = O['LIST_TITLE_Y']; SUB_Y = O['LIST_SUB_Y']; TITLE_H = O['LIST_TITLE_H'
 CHEV = PI.M.pod_chevron((0x8A, 0x8A, 0x8A))
 MORE_RIGHT = O['RM_MORE_RIGHT']
 TRACK_TEXT_END = O['RM_MORE_RIGHT'] - O['RM_MORE_W'] + (O['RM_MORE_W'] - O['RM_DOTS_PX']) // 2 + O['RM_INK_X'] - O['RM_INK_GAP']
+# Artists page (patch/nepage.c NP_ART_*): two filter rows then 52 px artist rows; the selected chip has a #2C2C2E pill behind white 12 px text.
+ART_BAR_Y, ART_CHIP_H, ART_BAR_PITCH, ART_TOP = 54, 26, 28, 112
+ART_CHIP_ON = (0x2C, 0x2C, 0x2E)
+ART_AREAS = (('All', 5, 57), ('Chinese', 64, 45), ('Western', 111, 52), ('Japanese', 165, 56), ('Korean', 223, 47), ('Other', 272, 43))
+ART_TYPES = (('All', 7, 75), ('Male', 84, 75), ('Female', 161, 75), ('Group', 238, 75))
+ARTISTS = (('林俊杰', 0), ('周杰伦', 1), ('Taylor Swift', 4), ('Adele', 8), ('宇多田ヒカル', 10), ('BTS', 2), ('Billie Eilish', 3))
+ARTISTS_CN_MALE = (('林俊杰', 0), ('周杰伦', 1), ('薛之谦', 4), ('李荣浩', 7), ('毛不易', 9), ('许嵩', 3), ('王力宏', 6))
+ARTIST = '林俊杰'
+ALBUMS_SAMPLE = (('她说', '2010', 0), ('学不会', '2011', 1), ('因你而在', '2013', 4), ('新地球', '2014', 10), ('和自己对话', '2015', 8), ('伟大的渺小', '2017', 7))
 
 
 def tr(s, key):
@@ -91,8 +100,8 @@ def _root(s, logged):
     if logged:
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, s.clip('这是一个非常非常长的中文昵称用来测试截断', 18, 190), 18, GREY)
         s.text(im, O['SG_TITLE_X'] + O['SG_TITLE_W'], NAV + 52 + 10, tr(s, 'VIP member'), 18, GREY, 'r')
-        rows = [('Recommendations', 'pod_ic_netease'), ('Charts', 'pod_ic_lsstats'), ('Podcasts', 'pod_ic_podcasts'),
-                ('My Music', 'pod_ic_fav'), ('Cached Songs', 'pod_ic_songs')]
+        rows = [('Recommendations', 'pod_ic_netease'), ('Charts', 'pod_ic_lsstats'), ('Artists', 'pod_ic_artists'),
+                ('Podcasts', 'pod_ic_podcasts'), ('My Music', 'pod_ic_fav'), ('Cached Songs', 'pod_ic_songs')]
         for i, (title, art) in enumerate(rows):
             _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art)
     else:
@@ -101,6 +110,60 @@ def _root(s, logged):
             ImageDraw.Draw(im).rounded_rectangle((x, y, x + w - 1, y + h - 1), radius=h // 2, fill=(0x1C, 0x1C, 0x1E))
             s.text(im, x + w // 2, y + h / 2, tr(s, key), 16, INK, 'm')
         _row(s, im, NAV + 220, ROW, tr(s, 'Cached Songs'), None, art='pod_ic_songs')
+    return im
+
+
+def _artists_filters(s, im, area=0, typ=0):
+    d = ImageDraw.Draw(im)
+    for row, items, sel in ((0, ART_AREAS, area), (1, ART_TYPES, typ)):
+        y = NAV + ART_BAR_Y + row * ART_BAR_PITCH
+        for i, (_, x, w) in enumerate(items):
+            if i == sel:
+                d.rectangle((x + 1, y + 1, x + w - 2, y + ART_CHIP_H - 2), fill=ART_CHIP_ON)
+        for i, (key, x, w) in enumerate(items):
+            s.text(im, x + w / 2, y + ART_CHIP_H / 2, tr(s, key), 12, INK if i == sel else GREY, 'm')
+
+
+def _artists(s, area=0, typ=0, rows=ARTISTS):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, tr(s, 'Artists'))
+    _artists_filters(s, im, area, typ)
+    for i, (name, ci) in enumerate(rows):
+        _row(s, im, NAV + ART_TOP + i * ROW, ROW, name, None, cover=ci)
+    return im
+
+
+def _artist_menu(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, ARTIST)
+    for i, (key, art) in enumerate((('Hot Songs', 'pod_ic_songs'), ('Albums', 'pod_ic_albums'))):
+        _row(s, im, MENU_TOP + i * ROW, ROW, tr(s, key), None, art=art)
+    return im
+
+
+def _artist_songs(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, tr(s, 'Hot Songs'))
+    for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
+        PS.pill(s, im, x, NAV + O['SG_PILL_Y'], tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
+    tracks = [
+        ('江南', '林俊杰', 0, ('VIP',)),
+        ('可惜没如果', '林俊杰', 6, ('VIP', 'TRIAL')),
+        ('A Very Long Hot Song Title That Must Be Truncated Before Its Badges', '林俊杰', 3, ('VIP',)),
+        ('修炼爱情', '林俊杰', 4, ('TRIAL',)),
+    ]
+    for i, (title, sub, color, badges) in enumerate(tracks):
+        _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, badge=badges, dots=True)
+    y = TRACK_TOP + len(tracks) * TRACK + 4
+    s.text(im, TEXT_X, y + 10, tr(s, 'Showing first 1000 tracks'), 18, GREY)
+    return im
+
+
+def _artist_albums(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, tr(s, 'Albums'))
+    for i, (title, year, color) in enumerate(ALBUMS_SAMPLE):
+        _row(s, im, MENU_TOP + i * TRACK, TRACK, title, year, cover=color)
     return im
 
 
@@ -203,6 +266,11 @@ def main():
     panels = [
         ('netease-root-unlogged', _root(s, False)),
         ('netease-root-logged', _root(s, True)),
+        ('netease-artists', _artists(s)),
+        ('netease-artists-filtered', _artists(s, 1, 1, ARTISTS_CN_MALE)),
+        ('netease-artist-menu', _artist_menu(s)),
+        ('netease-artist-hot-songs', _artist_songs(s)),
+        ('netease-artist-albums', _artist_albums(s)),
         ('netease-mymusic', _mymusic(s)),
         ('netease-chart-categories', _chart_categories(s)),
         ('netease-charts', _charts(s)),
