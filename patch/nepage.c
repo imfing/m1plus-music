@@ -37,6 +37,13 @@
 #define NP_ROW_LIKED 0x40
 #define NP_PAGE_NEAR 160
 #define NP_FOOTER_H 24
+#define NP_ART_BAR_Y 54
+#define NP_ART_CHIP_H 26
+#define NP_ART_BAR_PITCH 28
+#define NP_ART_TOP (NP_ART_BAR_Y + 2 * NP_ART_BAR_PITCH + 2)
+#define NP_ART_AREA_N 6
+#define NP_ART_TYPE_N 4
+#define NP_CHIP_ON 0xff2e2c2cu /* #2C2C2E: the raised pill behind a selected artist filter chip */
 
 enum {
     NP_ROOT,
@@ -57,14 +64,29 @@ enum {
     NP_CHART_L1,
     NP_CHART_MAIN,
     NP_CHART_OTHER,
-    NP_CACHED
+    NP_CACHED,
+    NP_ARTISTS,
+    NP_ART_L1,
+    NP_ARTIST_SONGS,
+    NP_ARTIST_ALBUMS
 };
 
 typedef struct {
     int kind, title_key;
     char id[NE_ID], title[NE_TITLE];
     int scroll;
+    int area, type;
 } np_frame_t;
+
+/* NetEase artist filter rows (patch/nepage.c): value, x, width for each chip; the paint and hit tests share these bounds. */
+static const int np_art_areas[NP_ART_AREA_N] = {-1, 7, 96, 8, 16, 0};
+static const char *const np_art_area_keys[NP_ART_AREA_N] = {"All", "Chinese", "Western", "Japanese", "Korean", "Other"};
+static const int np_art_area_x[NP_ART_AREA_N] = {5, 64, 111, 165, 223, 272};
+static const int np_art_area_w[NP_ART_AREA_N] = {57, 45, 52, 56, 47, 43};
+static const int np_art_types[NP_ART_TYPE_N] = {-1, 1, 2, 3};
+static const char *const np_art_type_keys[NP_ART_TYPE_N] = {"All", "Male", "Female", "Group"};
+static const int np_art_type_x[NP_ART_TYPE_N] = {7, 84, 161, 238};
+static const int np_art_type_w[NP_ART_TYPE_N] = {75, 75, 75, 75};
 
 static unsigned np_seq __attribute__((section(".scratch")));
 
@@ -87,6 +109,7 @@ static struct {
     int like_wait, like_idx[8], nlike_idx;
     int cover_wait;
     int page_offset, page_more, page_loading_more, page_error;
+    int badge_white, filter_down;
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
@@ -103,14 +126,14 @@ static void np_copy(char *d, unsigned cap, const char *s) {
 
 static int np_is_track_kind(int k) {
     return k == NP_REC_DAILY || k == NP_POD_PROGRAMS || k == NP_MY_RECENT || k == NP_PLAYLIST_TRACKS ||
-           k == NP_ALBUM_TRACKS || k == NP_CACHED;
+           k == NP_ALBUM_TRACKS || k == NP_CACHED || k == NP_ARTIST_SONGS;
 }
 
 static int np_is_chart_list_kind(int k) { return k == NP_CHART_MAIN || k == NP_CHART_OTHER; }
 
 static int np_is_api_menu_kind(int k) {
     return k == NP_REC_PLAYLISTS || k == NP_POD_SUB || k == NP_POD_HOT || k == NP_MY_CREATED || k == NP_MY_SUBSCRIBED ||
-           k == NP_MY_ALBUMS;
+           k == NP_MY_ALBUMS || k == NP_ARTIST_ALBUMS;
 }
 
 static int np_scope_for(int kind);
@@ -128,13 +151,15 @@ static int np_row_h(int kind) {
 
 static int np_rows_top(int kind) {
     if (kind == NP_ROOT) return np.logged ? NP_TOP_ROOT : NP_TOP_UNLOGGED;
+    if (kind == NP_ARTISTS) return NP_ART_TOP;
     if (np_is_track_kind(kind)) return NP_TOP_TRACKS;
     return NP_TOP_MENU;
 }
 
 /* Static menu levels use the shared 24 px row glyphs at x 16; API cover pages keep 40 px tiles at x 8. */
 static int np_menu_kind(int kind) {
-    return kind == NP_ROOT || kind == NP_REC_L1 || kind == NP_POD_L1 || kind == NP_MY_L1 || kind == NP_CHART_L1;
+    return kind == NP_ROOT || kind == NP_REC_L1 || kind == NP_POD_L1 || kind == NP_MY_L1 || kind == NP_CHART_L1 ||
+           kind == NP_ART_L1;
 }
 static int np_art_side(int kind) { return np_menu_kind(kind) ? NP_ICON : NP_COVER; }
 static int np_art_x(int kind) { return np_menu_kind(kind) ? NP_ICON_X : NP_COVER_X; }
@@ -231,7 +256,9 @@ static void np_update_status(void) {
         key = "Loading…";
     else if (np.error_key)
         key = np.error_key;
-    else if (np.rows.n == 0 && (np_is_track_kind(kind) || np_is_api_menu_kind(kind) || np_is_chart_list_kind(kind)) &&
+    else if (np.rows.n == 0 &&
+             (np_is_track_kind(kind) || np_is_api_menu_kind(kind) || np_is_chart_list_kind(kind) ||
+              kind == NP_ARTISTS) &&
              !(np_paged_kind(kind) && (np.page_more || np.page_loading_more || np.page_error)))
         key = "No Results";
     if (np.status) {
@@ -251,7 +278,7 @@ static void np_update_status(void) {
 
 static void np_build_root_rows(void) {
     np_clear_rows();
-    int n = np.logged ? 5 : 1;
+    int n = np.logged ? 6 : 1;
     np.rows.v = (ne_row_t *)calloc((unsigned)n, sizeof *np.rows.v);
     if (!np.rows.v) return;
     np.rows.n = n;
@@ -266,17 +293,21 @@ static void np_build_root_rows(void) {
         np_copy(r[1].title, sizeof r[1].title, TR("Charts"));
         np_copy(r[1].art, sizeof r[1].art, "pod_ic_lsstats");
         r[2].kind = NE_ROW_PLAYLIST;
-        np_copy(r[2].id, sizeof r[2].id, "pod");
-        np_copy(r[2].title, sizeof r[2].title, TR("Podcasts"));
-        np_copy(r[2].art, sizeof r[2].art, "pod_ic_podcasts");
+        np_copy(r[2].id, sizeof r[2].id, "artist");
+        np_copy(r[2].title, sizeof r[2].title, TR("Artists"));
+        np_copy(r[2].art, sizeof r[2].art, "pod_ic_artists");
         r[3].kind = NE_ROW_PLAYLIST;
-        np_copy(r[3].id, sizeof r[3].id, "my");
-        np_copy(r[3].title, sizeof r[3].title, TR("My Music"));
-        np_copy(r[3].art, sizeof r[3].art, "pod_ic_fav");
+        np_copy(r[3].id, sizeof r[3].id, "pod");
+        np_copy(r[3].title, sizeof r[3].title, TR("Podcasts"));
+        np_copy(r[3].art, sizeof r[3].art, "pod_ic_podcasts");
         r[4].kind = NE_ROW_PLAYLIST;
-        np_copy(r[4].id, sizeof r[4].id, "cached");
-        np_copy(r[4].title, sizeof r[4].title, TR("Cached Songs"));
-        np_copy(r[4].art, sizeof r[4].art, "pod_ic_songs");
+        np_copy(r[4].id, sizeof r[4].id, "my");
+        np_copy(r[4].title, sizeof r[4].title, TR("My Music"));
+        np_copy(r[4].art, sizeof r[4].art, "pod_ic_fav");
+        r[5].kind = NE_ROW_PLAYLIST;
+        np_copy(r[5].id, sizeof r[5].id, "cached");
+        np_copy(r[5].title, sizeof r[5].title, TR("Cached Songs"));
+        np_copy(r[5].art, sizeof r[5].art, "pod_ic_songs");
     } else {
         r[0].kind = NE_ROW_PLAYLIST;
         np_copy(r[0].id, sizeof r[0].id, "cached");
@@ -292,12 +323,19 @@ static void np_build_cached_rows(void) {
 
 static void np_build_l1_rows(int kind) {
     np_clear_rows();
-    int n = kind == NP_REC_L1 || kind == NP_POD_L1 || kind == NP_CHART_L1 ? 2 : 4;
+    int n = kind == NP_REC_L1 || kind == NP_POD_L1 || kind == NP_CHART_L1 || kind == NP_ART_L1 ? 2 : 4;
     np.rows.v = (ne_row_t *)calloc((unsigned)n, sizeof *np.rows.v);
     if (!np.rows.v) return;
     np.rows.n = n;
     ne_row_t *r = np.rows.v;
-    if (kind == NP_REC_L1) {
+    if (kind == NP_ART_L1) {
+        np_copy(r[0].id, sizeof r[0].id, "art_songs");
+        np_copy(r[0].title, sizeof r[0].title, TR("Hot Songs"));
+        np_copy(r[0].art, sizeof r[0].art, "pod_ic_songs");
+        np_copy(r[1].id, sizeof r[1].id, "art_albums");
+        np_copy(r[1].title, sizeof r[1].title, TR("Albums"));
+        np_copy(r[1].art, sizeof r[1].art, "pod_ic_albums");
+    } else if (kind == NP_REC_L1) {
         np_copy(r[0].id, sizeof r[0].id, "rec_pl");
         np_copy(r[0].title, sizeof r[0].title, TR("Recommended Playlists"));
         np_copy(r[0].art, sizeof r[0].art, "pod_ic_playlists");
@@ -361,13 +399,21 @@ static int np_scope_for(int kind) {
     case NP_CHART_MAIN:
     case NP_CHART_OTHER:
         return NE_SCOPE_TOPLIST;
+    case NP_ARTISTS:
+        return NE_SCOPE_ARTISTS;
+    case NP_ARTIST_SONGS:
+        return NE_SCOPE_ARTIST_SONGS;
+    case NP_ARTIST_ALBUMS:
+        return NE_SCOPE_ARTIST_ALBUMS;
     }
     return 0;
 }
 
 static const char *np_frame_id(int kind) {
     if (np.depth < 0) return (const char *)0;
-    if (kind == NP_PLAYLIST_TRACKS || kind == NP_ALBUM_TRACKS || kind == NP_POD_PROGRAMS) return np.stack[np.depth].id;
+    if (kind == NP_PLAYLIST_TRACKS || kind == NP_ALBUM_TRACKS || kind == NP_POD_PROGRAMS || kind == NP_ARTIST_SONGS ||
+        kind == NP_ARTIST_ALBUMS)
+        return np.stack[np.depth].id;
     if (kind == NP_MY_CREATED || kind == NP_MY_SUBSCRIBED) return np.uid[0] ? np.uid : (const char *)0;
     return (const char *)0;
 }
@@ -406,6 +452,7 @@ static void np_load(int keep) {
     np.page_more = 0;
     np.page_loading_more = 0;
     np.page_error = 0;
+    np.filter_down = 0;
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     np_clear_rows();
     np_frame_t *f = &np.stack[np.depth];
@@ -415,18 +462,24 @@ static void np_load(int keep) {
         np_build_root_rows();
         np_update_layout();
         if (np.logged && !np.account_loaded) np_request_account();
-    } else if (f->kind == NP_REC_L1 || f->kind == NP_POD_L1 || f->kind == NP_MY_L1 || f->kind == NP_CHART_L1) {
+    } else if (f->kind == NP_REC_L1 || f->kind == NP_POD_L1 || f->kind == NP_MY_L1 || f->kind == NP_CHART_L1 ||
+               f->kind == NP_ART_L1) {
         np_build_l1_rows(f->kind);
         np_update_layout();
     } else if (f->kind == NP_CACHED) {
         np_build_cached_rows();
         np_update_layout();
     } else {
-        int scope = np_scope_for(f->kind);
         np.loading = 1;
         np.waiting_kind = NE_KIND_ROWS;
         np.req_gen = np.gen;
-        int r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
+        int r;
+        if (f->kind == NP_ARTISTS)
+            r = ne_api_artists(f->area, f->type, 0, np.gen);
+        else {
+            int scope = np_scope_for(f->kind);
+            r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
+        }
         if (r != NE_OK) {
             np.loading = 0;
             np.waiting_kind = 0;
@@ -448,6 +501,8 @@ static void np_push(int kind, int title_key, const char *title, const char *id) 
     memset(f, 0, sizeof *f);
     f->kind = kind;
     f->title_key = title_key;
+    f->area = -1;
+    f->type = -1;
     np_copy(f->title, sizeof f->title, title);
     np_copy(f->id, sizeof f->id, id ? id : "");
     np_load(0);
@@ -467,11 +522,26 @@ static int np_activate_row(int r) {
                 np_push(NP_REC_L1, 1, "Recommendations", "");
             else if (!strcmp(row->id, "charts"))
                 np_push(NP_CHART_L1, 1, "Charts", "");
+            else if (!strcmp(row->id, "artist"))
+                np_push(NP_ARTISTS, 1, "Artists", "");
             else if (!strcmp(row->id, "pod"))
                 np_push(NP_POD_L1, 1, "Podcasts", "");
             else if (!strcmp(row->id, "my"))
                 np_push(NP_MY_L1, 1, "My Music", "");
         }
+        return 1;
+    }
+    if (kind == NP_ARTISTS) {
+        if (row->kind == NE_ROW_ARTIST) np_push(NP_ART_L1, 0, row->title, row->id);
+        return 1;
+    }
+    if (kind == NP_ART_L1) {
+        char aid[NE_ID];
+        np_copy(aid, sizeof aid, np.stack[np.depth].id);
+        if (!strcmp(row->id, "art_songs"))
+            np_push(NP_ARTIST_SONGS, 1, "Hot Songs", aid);
+        else if (!strcmp(row->id, "art_albums"))
+            np_push(NP_ARTIST_ALBUMS, 1, "Albums", aid);
         return 1;
     }
     if (kind == NP_REC_L1) {
@@ -513,7 +583,7 @@ static int np_activate_row(int r) {
     if (np_is_api_menu_kind(kind)) {
         if (kind == NP_REC_PLAYLISTS || kind == NP_MY_CREATED || kind == NP_MY_SUBSCRIBED)
             np_push(NP_PLAYLIST_TRACKS, 0, row->title, row->id);
-        else if (kind == NP_MY_ALBUMS)
+        else if (kind == NP_MY_ALBUMS || kind == NP_ARTIST_ALBUMS)
             np_push(NP_ALBUM_TRACKS, 0, row->title, row->id);
         else
             np_push(NP_POD_PROGRAMS, 0, row->title, row->id);
@@ -726,10 +796,80 @@ static void np_wide_text(void *canvas, void *style, const char *s, int x, int y,
     canvas_draw_text_in_rect(canvas, wide, n, rect);
 }
 
+static void np_filter_rect(int row, int i, int *x, int *y, int *w, int *h) {
+    *x = row ? np_art_type_x[i] : np_art_area_x[i];
+    *w = row ? np_art_type_w[i] : np_art_area_w[i];
+    *y = NP_ART_BAR_Y + row * NP_ART_BAR_PITCH;
+    *h = NP_ART_CHIP_H;
+}
+
+/* 1 + row * 8 + i when (x, y) is within one of the artist filter chips (coordinates of the content view), else 0. */
+static int np_filter_at(int x, int y) {
+    for (int row = 0; row < 2; ++row) {
+        int n = row ? NP_ART_TYPE_N : NP_ART_AREA_N;
+        for (int i = 0; i < n; ++i) {
+            int cx, cy, cw, ch;
+            np_filter_rect(row, i, &cx, &cy, &cw, &ch);
+            if (x >= cx && x < cx + cw && y >= cy && y < cy + ch) return 1 + row * 8 + i;
+        }
+    }
+    return 0;
+}
+
+static int np_filter_value(int code, int *field, int *value) {
+    if (code <= 0) return 0;
+    int z = code - 1, row = z / 8, i = z % 8;
+    if (row < 0 || row > 1) return 0;
+    int n = row ? NP_ART_TYPE_N : NP_ART_AREA_N;
+    if (i >= n) return 0;
+    *field = row;
+    *value = row ? np_art_types[i] : np_art_areas[i];
+    return 1;
+}
+
+static void np_badge_style(void *canvas, int white) {
+    if (!np.st_badge) return;
+    if (np.badge_white != white) {
+        unsigned v[4];
+        memset(v, 0, sizeof v);
+        value_set_uint32(v, white ? 0xffffffffu : 0xffaaaaaau);
+        widget_set_style(np.st_badge, "normal:text_color", v);
+        np.badge_white = white;
+    }
+    widget_prepare_text_style(np.st_badge, canvas);
+}
+
+static void np_paint_filter_row(void *canvas, int row, int selected, int off) {
+    int n = row ? NP_ART_TYPE_N : NP_ART_AREA_N;
+    const char *const *keys = row ? np_art_type_keys : np_art_area_keys;
+    const int *vals = row ? np_art_types : np_art_areas;
+    for (int i = 0; i < n; ++i) {
+        int x, y, w, h;
+        np_filter_rect(row, i, &x, &y, &w, &h);
+        if (vals[i] == selected) np_fill(canvas, x + 1, y - off + 1, w - 2, h - 2, NP_CHIP_ON);
+    }
+    np_badge_style(canvas, 1);
+    for (int i = 0; i < n; ++i) {
+        int x, y, w, h;
+        np_filter_rect(row, i, &x, &y, &w, &h);
+        if (vals[i] == selected) np_wide_text(canvas, np.st_badge, TR(keys[i]), x, y - off, w, h);
+    }
+    np_badge_style(canvas, 0);
+    for (int i = 0; i < n; ++i) {
+        int x, y, w, h;
+        np_filter_rect(row, i, &x, &y, &w, &h);
+        if (vals[i] != selected) np_wide_text(canvas, np.st_badge, TR(keys[i]), x, y - off, w, h);
+    }
+}
+
 static void np_paint(void *canvas, int off) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int top = np_rows_top(kind), h = np_row_h(kind), n = np.rows.n, side = np_art_side(kind), ix = np_art_x(kind);
     int x = NP_TEXT_X;
+    if (kind == NP_ARTISTS) {
+        np_paint_filter_row(canvas, 0, np.stack[np.depth].area, off);
+        np_paint_filter_row(canvas, 1, np.stack[np.depth].type, off);
+    }
     if (kind == NP_ROOT) {
         widget_prepare_text_style(np.st_sub, canvas);
         if (!np.logged) {
@@ -867,15 +1007,40 @@ static int np_in_footer(void *e) {
     return pt[1] >= y && pt[1] < y + NP_FOOTER_H;
 }
 
+static void np_filter_pick(int field, int value) {
+    if (np.depth < 0 || np.depth >= NP_FRAMES) return;
+    np_frame_t *f = &np.stack[np.depth];
+    if (f->kind != NP_ARTISTS) return;
+    if (field == 0) {
+        if (f->area == value) return;
+        f->area = value;
+    } else {
+        if (f->type == value) return;
+        f->type = value;
+    }
+    np_load(1);
+}
+
 static int np_on_down(void *ctx, void *e) {
     (void)ctx;
     np.down = 0;
     np.retry_down = 0;
+    np.filter_down = 0;
     if (!e || !np.view) return RET_OK;
     if (np_in_footer(e)) {
         np.retry_down = 1;
         m1_tap_at(&np.tap, e);
         return RET_OK;
+    }
+    if (np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_ARTISTS) {
+        int pt[2];
+        grid_ev_local(np.view, e, pt);
+        int code = np_filter_at(pt[0], pt[1]);
+        if (code) {
+            np.filter_down = code;
+            m1_tap_at(&np.tap, e);
+            return RET_OK;
+        }
     }
     int r = np_row_at(e);
     if (r >= 0) {
@@ -888,12 +1053,22 @@ static int np_on_down(void *ctx, void *e) {
 
 static int np_on_up(void *ctx, void *e) {
     (void)ctx;
-    int r = np.down - 1, retry = np.retry_down;
+    int r = np.down - 1, retry = np.retry_down, fdown = np.filter_down;
     grid_press_end(&np.down, &np.press, np.sv);
     np.retry_down = 0;
+    np.filter_down = 0;
     if (!e || !np.view) return RET_OK;
     if (retry) {
         if (np_in_footer(e) && m1_tap_near(&np.tap, e)) np_retry_more();
+        return RET_OK;
+    }
+    if (fdown) {
+        if (m1_tap_near(&np.tap, e)) {
+            int pt[2], field = 0, value = 0;
+            grid_ev_local(np.view, e, pt);
+            int code = np_filter_at(pt[0], pt[1]);
+            if (code == fdown && np_filter_value(code, &field, &value)) np_filter_pick(field, value);
+        }
         return RET_OK;
     }
     if (r < 0) return RET_OK;
@@ -916,6 +1091,7 @@ static int np_on_abort(void *ctx, void *e) {
     (void)ctx;
     (void)e;
     np.retry_down = 0;
+    np.filter_down = 0;
     grid_press_end(&np.down, &np.press, np.sv);
     return RET_OK;
 }
@@ -1166,7 +1342,12 @@ static int np_request_more(void) {
     np.waiting_kind = NE_KIND_ROWS;
     np.req_gen = np.gen;
     np.page_loading_more = 1;
-    int r = ne_api_rows(scope, np_frame_id(kind), np.page_offset, np.gen);
+    int r;
+    if (kind == NP_ARTISTS) {
+        np_frame_t *f = &np.stack[np.depth];
+        r = ne_api_artists(f->area, f->type, np.page_offset, np.gen);
+    } else
+        r = ne_api_rows(scope, np_frame_id(kind), np.page_offset, np.gen);
     if (r != NE_OK) {
         np.page_loading_more = 0;
         np.waiting_kind = 0;

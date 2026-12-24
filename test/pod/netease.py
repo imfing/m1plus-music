@@ -1356,7 +1356,7 @@ PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_s
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
-NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists',
+NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_artists', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists',
                  'pod_ic_recentadd', 'pod_ic_rd_browser', 'pod_ic_recent', 'pod_ic_albums', 'pod_ic_songs', 'pod_ic_vssettings')
 
 
@@ -2113,15 +2113,22 @@ def ui_tests(ctx):
     # logged root: account request/result, nickname/member, rows, popup actions
     m = _open_logged()
     texts = paint_text(m)
-    expect('Long昵称' in texts and 'VIP member' in texts and 'Recommendations' in texts and 'Charts' in texts and 'Podcasts' in texts
-           and 'My Music' in texts and 'Cached Songs' in texts and 'Audio Quality' not in texts and 'Lossless' not in texts,
-           f'the logged root paints the account line and five rows without Audio Quality ({texts})')
+    root_rows = ('Recommendations', 'Charts', 'Artists', 'Podcasts', 'My Music', 'Cached Songs')
+    expect('Long昵称' in texts and 'VIP member' in texts and all(k in texts for k in root_rows)
+           and [texts.index(k) for k in root_rows] == sorted(texts.index(k) for k in root_rows)
+           and 'Audio Quality' not in texts and 'Lossless' not in texts,
+           f'the logged root paints the account line and six ordered rows without Audio Quality ({texts})')
     _, _, blits, _ = page_paint(m)
     icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
     iy = sorted(b[1] for b in icons)
-    expect(len(icons) == 5 and all(b[0] == 16 for b in icons) and [b - iy[0] for b in iy] == [i * 52 for i in range(5)]
-           and not [b for b in blits if b[2][2:] == (40, 40)],
+    expect(len(icons) == 6 and all(b[0] == 16 for b in icons) and [b - iy[0] for b in iy] == [i * 52 for i in range(6)]
+           and not [b for b in blits if b[2][2:] == (40, 40)] and 'pod_ic_artists' in m.loads,
            f'root menu icons use the shared 24 px size at x 16, one per row, and no 40 px icon ({[b[2] for b in blits]})')
+    page_tap(m, text_y(m, 'Artists'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1,
+           'the Artists root row opens the artist browser with a loading list')
+    m = _open_logged()
     expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 0 and m.props.get((m.widgets['ne_import'], 'visible')) == 0
            and m.props.get((m.widgets['ne_play'], 'visible')) == 0, 'logged in hides the sign-in pills and root has no Play / Shuffle pills')
     mp = _open_logged()
@@ -3512,11 +3519,11 @@ def charts_tests(ctx):
     # logged-in root order adds Charts between Recommendations and Podcasts; the unlogged root is unchanged
     m = _open_logged(_charts_route())
     texts = paint_text(m)
-    root_names = ('Recommendations', 'Charts', 'Podcasts', 'My Music', 'Cached Songs')
+    root_names = ('Recommendations', 'Charts', 'Artists', 'Podcasts', 'My Music', 'Cached Songs')
     ys = [text_y(m, k) for k in root_names]
-    expect(all(k in texts for k in root_names) and ys == sorted(ys) and len(set(ys)) == 5
+    expect(all(k in texts for k in root_names) and ys == sorted(ys) and len(set(ys)) == 6
            and 'Audio Quality' not in texts,
-           f'the logged-in root paints five ordered rows including Charts and Cached Songs ({ys})')
+           f'the logged-in root paints six ordered rows including Charts and Cached Songs ({ys})')
     mu = page_m([], logged=False)
     page_open(mu)
     tu = paint_text(mu)
@@ -3770,6 +3777,445 @@ def charts_tests(ctx):
     expect('Sign in to NetEase Cloud Music' in texts and 'Cached Songs' in texts and 'Audio Quality' not in texts and 'Charts' not in texts
            and 'Official Charts' not in texts and all(n not in texts for n in OFFICIAL_CHART_NAMES),
            f'logout resets a chart page to the unlogged root with no Charts row ({texts})')
+
+
+ART_AREA_Y, ART_TYPE_Y, ART_CHIP_H = 54, 82, 26
+
+
+def _artist_route(state=None):
+    """The browse route plus the NetEase artist list / hot songs / albums pages."""
+    state = state if state is not None else {}
+    base = _page_route(state)
+
+    def ans(req):
+        url, form = req['url'], form_dict(req)
+        if url.endswith('/api/artist/list'):
+            state.setdefault('artist_calls', []).append(form)
+            if 'artist_list' in state:
+                v = state['artist_list']
+                return v(req, form) if callable(v) else v
+            pages = state.get('artist_pages') or {}
+            off = int(form.get('offset', '0'))
+            if off in pages:
+                v = pages[off]
+                return v(req, form) if callable(v) else v
+            return _body({'code': 200, 'more': False, 'artists': []})
+        if '/api/artist/albums/' in url:
+            state.setdefault('album_calls', []).append((url, form))
+            if 'artist_albums' in state:
+                v = state['artist_albums']
+                return v(req, form) if callable(v) else v
+            pages = state.get('artist_album_pages') or {}
+            off = int(form.get('offset', '0'))
+            if off in pages:
+                v = pages[off]
+                return v(req, form) if callable(v) else v
+            return _body({'code': 200, 'more': False, 'hotAlbums': []})
+        if '/api/artist/' in url:
+            state.setdefault('song_calls', []).append((url, form))
+            if 'artist_songs' in state:
+                v = state['artist_songs']
+                return v(req, form) if callable(v) else v
+            return _body({'code': 200, 'hotSongs': []})
+        return base(req)
+
+    return ans
+
+
+def _add_ne_cover(m, url):
+    h = m.call(PSYMS['ne_cover_hash'], a0=m.cstr(url), count=2_000_000)
+    p = f'/mnt/mmc/.m1plus/ne-art/{h:08x}-250.jpg'
+    if p not in m.present:
+        m.present.add(p)
+        m.fs[p] = b'\xff\xd8\xff\xe0' + b'x' * 16
+        m.images['file://' + p] = (40, 40, bytes((90, 90, 90, 255)) * (40 * 40))
+    return p
+
+
+def _artist_row(i, name=None, alias=None):
+    return {'id': 3000 + i, 'name': name or f'Artist {i}', 'alias': [alias or f'Alias {i}'],
+            'img1v1Url': f'https://img/ar{i}.jpg'}
+
+
+def _artist_list_body(rows, more):
+    return _body({'code': 200, 'more': more, 'artists': rows})
+
+
+def _artist_album(i, year=2020):
+    return {'id': 5000 + i, 'name': f'Album {i}', 'picUrl': f'https://img/al{i}.jpg',
+            'publishTime': {2019: 1546300800000, 2020: 1577836800000, 2021: 1609459200000}.get(year, 1577836800000)}
+
+
+def _artist_album_body(rows, more):
+    return _body({'code': 200, 'more': more, 'hotAlbums': rows})
+
+
+def artist_ui_tests(ctx):
+    """NetEase artist browse UI (patch/nepage.c): root Artists, filter bars, vertical artist list, artist L1, hot songs, albums, paging, Back and errors."""
+    expect = ctx.expect
+
+    def chip(m, label, row, off=0):
+        texts, _, _, _ = page_paint(m, off)
+        for t, (x, y, w, h) in texts:
+            if t == label and ((row == 0 and y + off < 81) or (row == 1 and y + off >= 81)):
+                return x, y, w, h
+        raise AssertionError(f'no {label!r} filter chip in row {row}: {[t for t, _ in texts]}')
+
+    def tap_chip(m, label, row, off=0):
+        x, y, w, h = chip(m, label, row, off)
+        page_tap(m, y + h // 2, x=x + w // 2, off=off)
+
+    def selected_pill(m, label, row, off=0):
+        x, y, w, h = chip(m, label, row, off)
+        _, _, _, fills = page_paint(m, off)
+        return (0xff2e2c2c, x + 1, (y + 1) & 0xffffffff, w - 2, h - 2) in fills
+
+    def open_artists(state):
+        m = page_m(_artist_route(state), logged=True)
+        page_open(m)
+        m.call(PSYMS['ne_api_step'], count=200_000_000)
+        page_tick(m)
+        page_tap(m, text_y(m, 'Artists'))
+        return m
+
+    def scroll_bottom(m, margin=40):
+        h = m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H'])
+        off = max(0, h - O['GRID_VIEW_H'] - margin)
+        m.props[(m.sv, 'yoffset')] = off
+        scroll_to(m, off)
+        return off
+
+    # root row order/icons are covered in ui_tests; the logged-out root stays one row
+    mu = page_m(_artist_route(), logged=False)
+    page_open(mu)
+    tu = paint_text(mu)
+    expect('Cached Songs' in tu and 'Artists' not in tu and 'Charts' not in tu and not mu.site.reqs,
+           f'the logged-out root still offers only Cached Songs with no artists row ({tu})')
+
+    # filter bars paint at the top of the artist page, selected All pills highlighted
+    state = {}
+    m = open_artists(state)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 1, 'opening Artists shows Loading… and the spinner while its list request is queued')
+    texts = paint_text(m)
+    area = ('All', 'Chinese', 'Western', 'Japanese', 'Korean', 'Other')
+    types = ('All', 'Male', 'Female', 'Group')
+    expect(all(k in texts for k in area + ('Male', 'Female', 'Group')) and texts.count('All') == 2,
+           f'the artist page paints both filter rows ({texts})')
+    expect(chip(m, 'All', 0)[1] < chip(m, 'All', 1)[1]
+           and max(chip(m, k, 0)[1] for k in area) < min(chip(m, k, 1)[1] for k in types),
+           'the area filter row sits above the type filter row')
+    expect(selected_pill(m, 'All', 0) and selected_pill(m, 'All', 1)
+           and not selected_pill(m, 'Chinese', 0) and not selected_pill(m, 'Male', 1),
+           'the selected All area and type chips paint their highlight pills')
+    m.styled = []
+    page_paint(m)
+    badge_style = (m.widgets['label_badge'], 'normal:text_color')
+    expect((badge_style + (0xffffffff,)) in m.styled and (badge_style + (0xffaaaaaa,)) in m.styled,
+           'selected filter chips paint white badge text and unselected chips grey')
+    step_ok = m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(step_ok == 1 and len(state.get('artist_calls', [])) == 1,
+           'the first artist list request is queued for the worker')
+    req = m.site.reqs[-1]
+    expect(req['url'] == 'https://interface.music.163.com/api/artist/list'
+           and form_dict(req) == {'type': '-1', 'area': '-1', 'initial': '-1', 'limit': '30', 'offset': '0'},
+           f'the first artist list request uses All / All and offset 0 ({req["form"]})')
+    page_tick(m)
+
+    # empty artist list: No Results, unlogged-like status, filters still paint
+    me = open_artists({'artist_list': _artist_list_body([], False)})
+    me.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(me)
+    expect(me.props.get((me.widgets['label_status'], 'visible')) == 1 and me.wtext.get(me.widgets['label_status']) == 'No Results'
+           and 'Chinese' in paint_text(me) and 'Other' in paint_text(me),
+           'an empty artist list paints No Results and keeps the filter bars')
+
+    # error: Can't connect, tapping status retries the same filter
+    tries = {'n': 0}
+
+    def flaky(req, form):
+        tries['n'] += 1
+        return _artist_list_body([_artist_row(1)], False) if tries['n'] > 1 else {'rc': 0, 'code': 500, 'body': b''}
+
+    mf = open_artists({'artist_list': flaky})
+    mf.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(mf)
+    expect(mf.props.get((mf.widgets['label_status'], 'visible')) == 1 and mf.wtext.get(mf.widgets['label_status']) == "Can't connect"
+           and 'Artist 1' not in paint_text(mf), 'a failed artist list shows Can\'t connect')
+    page_click(mf, 'label_status')
+    expect(mf.wtext.get(mf.widgets['label_status']) == 'Loading…' and mf.props.get((mf.widgets['ne_spin'], 'visible')) == 1,
+           'tapping the artist list error line retries it')
+    mf.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(mf)
+    expect('Artist 1' in paint_text(mf), 'the retried artist list paints its rows')
+
+    # artist rows: 40 px covers at x8, title x56, chevron, 52 px single-line pitch (no alias sub line)
+    state = {'artist_list': _artist_list_body([_artist_row(1, alias='JJ Lin'), _artist_row(2)], True)}
+    m = open_artists(state)
+    _add_ne_cover(m, 'https://img/ar1.jpg'); _add_ne_cover(m, 'https://img/ar2.jpg')
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    texts = paint_text(m)
+    expect('Artist 1' in texts and 'Artist 2' in texts and 'JJ Lin' not in texts,
+           f'artist rows paint the name only, not the alias sub line ({texts})')
+    title1 = next(r for t, r in m.texts if t == 'Artist 1')
+    title2 = next(r for t, r in m.texts if t == 'Artist 2')
+    expect(title1[0] == 56 and title2[0] == 56 and title2[1] - title1[1] == 52,
+           f'artist titles sit at x 56 on a single-line 52 px pitch ({title1}, {title2})')
+    _, _, blits, _ = page_paint(m)
+    covers = [b[2] for b in blits if b[2][2:] == (40, 40)]
+    chevs = [b[2] for b in blits if b[2][2:] == (10, 16)]
+    expect(len(covers) >= 2 and all(c[0] == 8 for c in covers) and covers[1][1] - covers[0][1] == 52
+           and len(chevs) >= 2 and all(c[0] == 288 for c in chevs),
+           f'artist rows use 40 px covers at x 8 and the shared chevron ({covers}, {chevs})')
+    expect(not [b for b in blits if b[2][2:] == (24, 24)] and 'pod_ic_netease' in m.loads,
+           'artist rows do not use 24 px menu icons; a missing cover uses the stock placeholder')
+
+    # filter changes reset offset 0, cancel stale generations and request the selected area/type
+    calls = []
+
+    def list_by_form(req, form):
+        area, typ, off = form.get('area'), form.get('type'), form.get('offset')
+        calls.append((area, typ, off))
+        if area == '7' and typ == '1':
+            rows = [_artist_row(20 + i, f'CN Male {i}') for i in range(30)]
+        elif area == '7':
+            rows = [_artist_row(10 + i, f'CN Artist {i}') for i in range(30)]
+        else:
+            rows = [_artist_row(1 + i, f'All Artist {1 + i}') for i in range(30)]
+        return _artist_list_body(rows, True)
+
+    state = {'artist_list': list_by_form}
+    m = open_artists(state)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect('All Artist 1' in paint_text(m) and calls == [('-1', '-1', '0')], 'the unfiltered artist list paints rows')
+    page_tick(m)
+    expect(calls == [('-1', '-1', '0')], 'no second page at the top')
+    scroll_bottom(m); page_tick(m)
+    expect(calls == [('-1', '-1', '0')], 'scrolling near the bottom queues offset 30 without sending it synchronously')
+    # while offset 30 is queued the user changes the area to Chinese: offset 0, type stays All
+    tap_chip(m, 'Chinese', 0)
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and m.props.get((m.widgets['ne_spin'], 'visible')) == 1
+           and not selected_pill(m, 'All', 0) and selected_pill(m, 'Chinese', 0) and selected_pill(m, 'All', 1),
+           'tapping Chinese resets the list and moves the area highlight while keeping All types')
+    expect('All Artist 1' not in paint_text(m), 'a filter change clears the old artist rows at once')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)   # the older offset 30 job runs first
+    page_tick(m)
+    expect(calls == [('-1', '-1', '0'), ('-1', '-1', '30')]
+           and m.wtext.get(m.widgets['label_status']) == 'Loading…' and 'CN Artist 0' not in paint_text(m),
+           f'a stale page result neither paints nor clears the new filter loading ({calls})')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    page_tick(m)
+    expect(calls == [('-1', '-1', '0'), ('-1', '-1', '30'), ('7', '-1', '0')]
+           and 'CN Artist 0' in paint_text(m) and 'All Artist 1' not in paint_text(m),
+           'the Chinese artist list paints after its request')
+    tap_chip(m, 'Male', 1)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(calls[-1] == ('7', '1', '0') and 'CN Male 0' in paint_text(m)
+           and selected_pill(m, 'Chinese', 0) and selected_pill(m, 'Male', 1),
+           f'tapping Male requests area 7 type 1 offset 0 and keeps Chinese selected ({calls})')
+    n_before = len(calls)
+    tap_chip(m, 'Male', 1)
+    expect(len(calls) == n_before and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
+           'tapping the already selected filter does not reload')
+
+    # paging near bottom appends a page without duplicating ids or leaving a stale row
+    reqs = []
+    pages = {
+        0: lambda req, form: (reqs.append(form), _artist_list_body([_artist_row(i) for i in range(1, 31)], True))[1],
+        30: lambda req, form: (reqs.append(form), _artist_list_body([_artist_row(30), _artist_row(31)], False))[1],
+    }
+    m = open_artists({'artist_pages': pages})
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect([f.get('offset') for f in reqs] == ['0'] and 'Artist 1' in paint_text(m), 'artist page 1 loads at offset 0')
+    off = scroll_bottom(m); page_tick(m)
+    expect([f.get('offset') for f in reqs] == ['0'] and 'Loading…' in paint_text(m, off),
+           f'while the next artist page is queued the footer paints Loading… ({reqs})')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect([f.get('offset') for f in reqs] == ['0', '30'] and reqs[-1].get('limit') == '30',
+           f'scrolling near the bottom sends offset 30 with limit 30 ({reqs})')
+    page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    bottom = paint_text(m, max(0, h - O['GRID_VIEW_H']))
+    expect('Artist 31' in bottom and bottom.count('Artist 30') <= 1 and 'Loading…' not in bottom,
+           f'the second artist page appends once and skips duplicate ids ({bottom})')
+    page_tick(m)
+    expect([f.get('offset') for f in reqs] == ['0', '30'], 'more=false ends artist paging')
+
+    # a failed next page paints the footer error and retries the same offset
+    fails = {'n': 0}
+    pages = {
+        0: _artist_list_body([_artist_row(i) for i in range(1, 31)], True),
+        30: lambda req, form: (fails.__setitem__('n', fails['n'] + 1), {'rc': 0, 'code': 500, 'body': b''} if fails['n'] == 1
+                               else _artist_list_body([_artist_row(31)], False))[1],
+    }
+    m = open_artists({'artist_pages': pages})
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    off = scroll_bottom(m); page_tick(m)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    footer = max(0, h - O['GRID_VIEW_H'])
+    expect("Can't connect" in paint_text(m, footer), 'a failed artist page paints its retry footer')
+    err_y = text_y(m, "Can't connect", off=footer)
+    page_tap(m, err_y, off=footer)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    h = m.props.get((m.sv, 'virtual_h'), 0)
+    expect(fails['n'] == 2 and 'Artist 31' in paint_text(m, max(0, h - O['GRID_VIEW_H'])),
+           'tapping the failed artist footer retries offset 30 and appends page 2')
+
+    # artist L1 menu, hot songs (Play/Shuffle/menu/like/play) and albums (paging/album page/play/Back)
+    state = {
+        'artist_list': _artist_list_body([_artist_row(1, '林俊杰', alias='JJ Lin'), _artist_row(2, 'Second')], False),
+        'artist_songs': _body({'code': 200, 'hotSongs': [json.loads(SONG_A), json.loads(SONG_B)]}),
+        'artist_album_pages': {
+            0: _artist_album_body([_artist_album(i, 2020 if i % 2 else 2021) for i in range(1, 31)], True),
+            30: _artist_album_body([_artist_album(31, 2020)], False),
+        },
+    }
+    m = open_artists(state)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect('林俊杰' in paint_text(m), 'the artist list paints the artist name')
+    page_tap(m, text_y(m, '林俊杰'))
+    expect(m.wtext.get(m.widgets['label_title']) == '林俊杰' and m.wtext.get(m.widgets['nemusic_title']) == '林俊杰',
+           f'the artist L1 page title is the artist name ({m.wtext.get(m.widgets["label_title"])!r})')
+    m.loads = []
+    texts = paint_text(m)
+    expect('Hot Songs' in texts and 'Albums' in texts and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
+           f'the artist L1 menu is static with Hot Songs and Albums ({texts})')
+    _, _, blits, _ = page_paint(m)
+    icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
+    expect(len(icons) == 2 and all(b[0] == 16 for b in icons) and sorted(b[1] for b in icons)[1] - sorted(b[1] for b in icons)[0] == 52
+           and 'pod_ic_songs' in m.loads and 'pod_ic_albums' in m.loads and not [b for b in blits if b[2][2:] == (40, 40)],
+           f'the artist L1 uses 24 px menu icons at x 16 on a 52 px pitch ({blits}, {m.loads})')
+
+    page_tap(m, text_y(m, 'Hot Songs'))
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and m.props.get((m.widgets['ne_spin'], 'visible')) == 1,
+           'Hot Songs starts a loading track list')
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    hot_req = m.site.reqs[-1]
+    expect(hot_req['url'] == 'https://interface.music.163.com/api/artist/3001' and hot_req['body'] == b'' and hot_req['form'] == [],
+           f'Hot Songs requests /api/artist/<id> with an empty POST ({hot_req["url"]}, {hot_req["body"]})')
+    texts = paint_text(m)
+    expect('Song A' in texts and 'Song B' in texts and 'VIP' in texts and 'TRIAL' in texts
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 1 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1,
+           f'Hot Songs paints parsed song rows, badges and Play/Shuffle pills ({texts})')
+    m.traps[PSYMS['ne_play_start']] = 'play'; m.handlers[PSYMS['ne_play_start']] = 'play_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Song B'))
+    expect(len(m.trap_log) == 1 and m.trap_log[0][0] == 'play' and m.trap_log[0][2:] == (2, 1, 0),
+           f'a hot song row starts playback at that row ({m.trap_log})')
+    m.trap_log = []
+    page_click(m, 'ne_play')
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 0), 'Hot Songs Play starts at the first row')
+    m.trap_log = []
+    page_click(m, 'ne_shuffle')
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 1), 'Hot Songs Shuffle starts at the first row shuffled')
+    m.trap_log = []
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.props.get((m.widgets['rm_card'], 'visible')) == 1 and m.wtext.get(m.widgets['rm_label0']) == 'Play Now'
+           and m.wtext.get(m.widgets['rm_label1']) == 'Like', 'a hot song row ... sheet offers Play Now and Like')
+    page_click(m, 'rm_item0')
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 0), 'the hot-song row sheet Play Now starts that row')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1
+           and any(q['url'].endswith('/api/radio/like') and form_dict(q).get('trackId') == '1001' and form_dict(q).get('like') == 'true'
+                   for q in m.site.reqs), 'Like queues a like=true request for the hot song row')
+    page_tick(m)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label1']) == 'Unlike', 'a successful hot-song Like switches the row sheet to Unlike')
+
+    # Back to the artist L1, then Albums: paged list, 64 px two-line rows, album page and Back chain
+    page_click(m, 'btn_return')   # closes the open row sheet first
+    page_click(m, 'btn_return')
+    expect(m.wtext.get(m.widgets['label_title']) == '林俊杰' and 'Hot Songs' in paint_text(m) and 'Song A' not in paint_text(m),
+           'Back from Hot Songs restores the static artist L1 page')
+    page_tap(m, text_y(m, 'Albums'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    album_req = m.site.reqs[-1]
+    expect('/api/artist/albums/3001' in album_req['url'] and form_dict(album_req) == {'limit': '30', 'offset': '0'},
+           f'Albums requests /api/artist/albums/<id> at offset 0 ({album_req["url"]}, album_req["form"])')
+    texts = paint_text(m)
+    expect('Album 1' in texts and '2021' in texts and 'Album 2' in texts and '2020' in texts,
+           f'the artist album list paints names and release years ({texts})')
+    a1 = next(r for t, r in m.texts if t == 'Album 1')
+    a2 = next(r for t, r in m.texts if t == 'Album 2')
+    y1 = next(r for t, r in m.texts if t == '2020')
+    expect(a1[0] == 56 and a1[1] == 69 and y1[0] == 56 and y1[1] == 95 and a2[1] - a1[1] == 64,
+           f'artist album rows keep the two-line 64 px geometry ({a1}, {y1}, {a2})')
+    _, _, blits, _ = page_paint(m)
+    covers = [b[2] for b in blits if b[2][2:] == (40, 40)]
+    expect(covers and all(c[0] == 8 for c in covers), 'artist album rows use 40 px covers at x 8')
+    scroll_bottom(m); page_tick(m)
+    expect(len(state.get('album_calls', [])) == 1, 'scrolling the album list queues the next page')
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(form_dict(m.site.reqs[-1]) == {'limit': '30', 'offset': '30'}
+           and 'Album 31' in paint_text(m, max(0, m.props.get((m.sv, 'virtual_h'), 0) - O['GRID_VIEW_H'])),
+           'the next artist album page requests offset 30 and appends Album 31')
+    page_tap(m, text_y(m, 'Album 31', off=max(0, m.props.get((m.sv, 'virtual_h'), 0) - O['GRID_VIEW_H'])),
+             off=max(0, m.props.get((m.sv, 'virtual_h'), 0) - O['GRID_VIEW_H']))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(m.site.reqs[-1]['url'].endswith('/api/v1/album/5031') and form_dict(m.site.reqs[-1]) == {}
+           and 'Song A' in paint_text(m) and m.props.get((m.widgets['ne_play'], 'visible')) == 1,
+           f'tapping an artist album opens the existing album songs page with playback ({m.site.reqs[-1]["url"]})')
+    m.traps[PSYMS['ne_play_start']] = 'play'; m.handlers[PSYMS['ne_play_start']] = 'play_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Song A'))
+    expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 0), 'an artist album song plays through ne_play_start')
+    page_click(m, 'btn_return')
+    expect(m.wtext.get(m.widgets['label_title']) == 'Albums' and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           'Back from an album restores the artist Albums level while it reloads')
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_click(m, 'btn_return')
+    expect(m.wtext.get(m.widgets['label_title']) == '林俊杰' and 'Album 1' not in paint_text(m), 'Back restores the artist L1 with no stale album rows')
+    page_click(m, 'btn_return')
+    expect(m.wtext.get(m.widgets['label_title']) == 'Artists' and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           'Back restores the Artists list after the L1/Albums chain')
+    for _ in range(3):
+        if m.call(PSYMS['ne_api_step'], count=200_000_000) == 0: break
+        page_tick(m)
+    expect('林俊杰' in paint_text(m), 'the restored Artists list paints its rows')
+
+    # Back restores the filter selection and scroll offset of the artist list
+    def back_list(req, form):
+        area, typ = form.get('area'), form.get('type')
+        if area == '7' and typ == '1':
+            return _artist_list_body([_artist_row(40 + i, f'CN Male {i}') for i in range(30)], False)
+        return _artist_list_body([_artist_row(1), _artist_row(2)], False)
+
+    state = {'artist_list': back_list}
+    m = open_artists(state)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    tap_chip(m, 'Chinese', 0)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    tap_chip(m, 'Male', 1)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    off = 300
+    m.props[(m.sv, 'yoffset')] = off; scroll_to(m, off)
+    page_tick(m)
+    page_tap(m, text_y(m, 'CN Male 7', off=off), off=off)
+    expect(m.wtext.get(m.widgets['label_title']) == 'CN Male 7' and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
+           'an artist row at a scrolled offset opens its L1 page without a request')
+    page_tap(m, text_y(m, 'Albums'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_click(m, 'btn_return')
+    expect(m.wtext.get(m.widgets['label_title']) == 'CN Male 7', 'Back from Albums restores the artist L1')
+    page_click(m, 'btn_return')
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…', 'Back to the artist list starts a filtered reload')
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(form_dict(m.site.reqs[-1]) == {'type': '1', 'area': '7', 'initial': '-1', 'limit': '30', 'offset': '0'},
+           'Back requests the artist list with the selected area and type')
+    expect(m.props.get((m.sv, 'yoffset')) == off and m.word(m.sv + O['SC_YOFF']) == off,
+           f'Back restores the artist list scroll offset ({m.props.get((m.sv, "yoffset"))})')
+    expect(selected_pill(m, 'Chinese', 0, off=off) and selected_pill(m, 'Male', 1, off=off)
+           and not selected_pill(m, 'All', 0, off=off) and 'CN Male 7' in paint_text(m, off),
+           'Back restores the selected filter pills and scrolled rows')
+
+    # logout from an artist page resets to the unlogged root with no Artists row
+    state = {'artist_list': _artist_list_body([_artist_row(1)], False)}
+    m = open_artists(state)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Artist 1'))
+    rr = _s32(m.call(PSYMS['ne_api_logout'], a0=77, count=2_000_000))
+    expect(rr == NE_OK and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'logout queues and runs its result')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Sign in to NetEase Cloud Music' in texts and 'Cached Songs' in texts and 'Artists' not in texts
+           and 'Hot Songs' not in texts, 'logout resets an artist page to the unlogged root')
 
 
 NE_AUDIO_DIR = '/mnt/mmc/.m1plus/ne-audio'
@@ -4492,7 +4938,7 @@ def cache_tests(ctx):
            and not mu.site.reqs, f'the unlogged root offers Cached Songs without Audio Quality and no request ({tu})')
     m = _open_logged(_page_route())
     texts = paint_text(m)
-    want_rows = ['Recommendations', 'Charts', 'Podcasts', 'My Music', 'Cached Songs']
+    want_rows = ['Recommendations', 'Charts', 'Artists', 'Podcasts', 'My Music', 'Cached Songs']
     expect(all(x in texts for x in want_rows) and [texts.index(x) for x in want_rows] == sorted(texts.index(x) for x in want_rows)
            and 'Audio Quality' not in texts,
            f'the logged root ends with Cached Songs and has no Audio Quality ({texts})')
@@ -4537,4 +4983,4 @@ def cache_tests(ctx):
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
-            charts_tests, cache_tests]
+            charts_tests, artist_ui_tests, cache_tests]

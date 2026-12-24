@@ -461,6 +461,20 @@ def run(ctx):
     expect(not head_over, f'the Custom Wallpaper heading fits one line in all 13 languages ({head_over})')
     expect(not over, f'messages, the cover page, the album buttons and count line fit in all languages ({over[:4]})')
 
+    # NetEase artist browsing (patch/nepage.c): the nine new keys exist in every table and fit their filter chips (12 px,
+    # 4 px inner padding) and the 222 px artist/menu row text (20 px) in all 13 languages.
+    artist_keys = ('Chinese', 'Western', 'Japanese', 'Korean', 'Other', 'Male', 'Female', 'Group', 'Hot Songs')
+    expect(all(k in pod_i18n.TEXT and set(pod_i18n.TEXT[k]) == set(LOC) for k in artist_keys),
+           'the NetEase artist filter and hot-songs keys have all 13 languages')
+    chip_rooms = {'All': 53, 'Chinese': 41, 'Western': 48, 'Japanese': 52, 'Korean': 43, 'Other': 39,
+                  'Male': 71, 'Female': 71, 'Group': 71}
+    chip_over = [(loc, k, width(tr_text(loc, k), 12), room) for k, room in chip_rooms.items() for loc in LOC
+                 if width(tr_text(loc, k), 12) > room]
+    expect(not chip_over, f'the NetEase artist filter chips fit 12 px text in all 13 languages ({chip_over[:6]})')
+    row_over = [(loc, k, width(tr_text(loc, k), 20)) for k in ('Artists', 'Hot Songs', 'Albums') for loc in LOC
+                if width(tr_text(loc, k), 20) > 222]
+    expect(not row_over, f'the Artists root row and artist menu/labels fit 222 px at 20 px in all 13 languages ({row_over[:6]})')
+
     # 8. Glyphs: every character of every text we add, and of the stock texts we reuse, has ink in the shipped font.
     probe = StbText(font, 20)
     missing = {}
