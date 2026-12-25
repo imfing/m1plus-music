@@ -23,6 +23,7 @@ extern int stock_start_playqueue_trampoline(int idx);
 #define NE_BASE_LAST (NE_REC_ID_BASE + 0x7fu * NE_BASE_STEP)
 #define NE_TICK_MS 500u
 #define NE_REFRESH_MS 1500u
+#define NE_PREFETCH 8u
 #define NE_HOOK_MS 5000u
 #define NE_SCROBBLE_MS 30000u
 #define NE_SCROBBLE_GAP_MS 10000u
@@ -343,8 +344,11 @@ static void prep_build_name(char *out, unsigned cap, const ne_slot_t *s) {
     out[n] = 0;
 }
 
-static int slot_playable(const ne_slot_t *s) {
-    return s && s->has_url && (s->local ? s->cache_path[0] != 0 : s->url[0] != 0);
+static int slot_queued(const ne_slot_t *s) {
+    if (!s || !s->song_id[0]) return 0;
+    if (s->local) return s->cache_path[0] != 0;
+    if (s->has_url && s->url[0]) return 1;
+    return s->need_url && !s->url_done;
 }
 
 static void prep_finish(unsigned now) {
@@ -358,7 +362,7 @@ static void prep_finish(unsigned now) {
     int target = -1, first = -1;
     for (unsigned i = 0; i < p->n_candidates; ++i) {
         ne_slot_t *s = &p->slots[i];
-        if (s->song_id[0] && slot_playable(s)) {
+        if (slot_queued(s)) {
             if (first < 0) first = (int)kept;
             if ((int)i == p->start_idx) target = (int)kept;
             kept++;
@@ -385,7 +389,7 @@ static void prep_finish(unsigned now) {
     unsigned out = 0;
     for (unsigned i = 0; i < p->n_candidates && out < kept; ++i) {
         ne_slot_t *s = &p->slots[i];
-        if (!s->song_id[0] || !slot_playable(s)) continue;
+        if (!slot_queued(s)) continue;
         char rec[REC_SIZE], name[NE_TITLE + 16];
         memset(rec, 0, sizeof rec);
         prep_build_name(name, sizeof name, s);
@@ -423,7 +427,7 @@ static void prep_finish(unsigned now) {
         active[out].liked = 0;
         active[out].dirty = 0;
         active[out].queued = 0;
-        active[out].has_url = 1;
+        active[out].has_url = s->has_url;
         out++;
     }
     if (out < kept) {
@@ -436,7 +440,8 @@ static void prep_finish(unsigned now) {
     int stream_enable = 0;
     if (p->mode == NE_CACHE_BACKGROUND) {
         for (unsigned i = 0; i < out; ++i)
-            if (!active[i].local && active[i].has_url && active[i].url[0]) {
+            if (!active[i].local &&
+                ((active[i].has_url && active[i].url[0]) || (active[i].need_url && !active[i].url_done))) {
                 stream_enable = 1;
                 break;
             }
@@ -485,7 +490,7 @@ static void issue_prep_batch(void) {
     if (!p->active || !p->slots) return;
     const char *ids[NE_BATCH];
     unsigned cnt = 0;
-    for (unsigned i = 0; i < p->n_candidates && cnt < NE_BATCH; ++i) {
+    for (unsigned i = 0; i < p->n_candidates && i < NE_PREFETCH && cnt < NE_BATCH; ++i) {
         ne_slot_t *s = &p->slots[i];
         if (!s->song_id[0] || !s->need_url || s->url_done) continue;
         p->batch_idx[cnt++] = i;
@@ -649,7 +654,7 @@ static void process_urls_result(ne_result_t *r, unsigned now) {
             }
         }
         int more = 0;
-        for (unsigned i = 0; i < p->n_candidates; ++i)
+        for (unsigned i = 0; i < p->n_candidates && i < NE_PREFETCH; ++i)
             if (p->slots[i].song_id[0] && p->slots[i].need_url && !p->slots[i].url_done) more = 1;
         if (more)
             issue_prep_batch();
@@ -848,32 +853,36 @@ static void refresh_issue(unsigned now) {
         return;
     }
     void *q = *(void **)PLAY_QUEUE;
-    int pos = mclGetPlayPos();
-    if (!q || pos < 0) {
+    int pos = mclGetPlayPos(), playing = mclGetPlayStatus() == 2, hook = ne.hook_wait != 0;
+    if (!q || pos < 0 || (!playing && !hook)) {
         ne_unlock();
         return;
     }
     unsigned n = deque_size(q);
     if (n > 1000) n = 1000;
-    if (ne.hook_wait) {
+    if (hook) {
         ne_slot_t *hs = slot_of(ne.hook_rec);
         if (hs && slot_url_missing_locked(hs, now)) cand[ncand++] = hs->rec_id;
     }
-    for (unsigned i = (unsigned)pos + 1; i < n && ncand < NE_BATCH; ++i) {
-        void *rec = deque_at(q, i);
-        if (!rec) continue;
-        unsigned id = unsigned_at(rec, REC_ID);
-        ne_slot_t *s = slot_of(id);
-        if (!s) continue;
-        int dup = 0;
-        for (unsigned k = 0; k < ncand; ++k)
-            if (cand[k] == id) {
-                dup = 1;
-                break;
-            }
-        if (dup || slot_fresh_locked(s, now)) continue;
-        s->queued = 1;
-        cand[ncand++] = id;
+    if (playing) {
+        unsigned first = (unsigned)pos + 1, last = first + NE_PREFETCH;
+        if (last > n) last = n;
+        for (unsigned i = first; i < last && ncand < NE_BATCH; ++i) {
+            void *rec = deque_at(q, i);
+            if (!rec) continue;
+            unsigned id = unsigned_at(rec, REC_ID);
+            ne_slot_t *s = slot_of(id);
+            if (!s) continue;
+            int dup = 0;
+            for (unsigned k = 0; k < ncand; ++k)
+                if (cand[k] == id) {
+                    dup = 1;
+                    break;
+                }
+            if (dup || slot_fresh_locked(s, now)) continue;
+            s->queued = 1;
+            cand[ncand++] = id;
+        }
     }
     for (unsigned i = 0; i < ncand; ++i) {
         ne_slot_t *s = slot_of(cand[i]);
@@ -1232,16 +1241,17 @@ static void cache_slot_from_cache(const char *song_id) {
 }
 
 static void cache_play_tick(unsigned now) {
-    (void)now;
     unsigned cur_rec = rec_id_at(*(void **)PLAY_QUEUE, mclGetPlayPos());
     char cur_sid[NE_ID];
     int touch = 0;
     cur_sid[0] = 0;
     ne_lock();
+    int changed = 0;
     if (ne.active && ne.slots) {
         ne_slot_t *cur = slot_of(cur_rec);
         if (cur && cur_rec != ne.cache_rec) {
             ne.cache_rec = cur_rec;
+            changed = 1;
             if (cur->local && cur->cache_path[0] && access(cur->cache_path, F_OK) == 0) {
                 touch = 1;
                 nl_copy(cur_sid, sizeof cur_sid, cur->song_id, n_len(cur->song_id));
@@ -1249,6 +1259,7 @@ static void cache_play_tick(unsigned now) {
         }
     }
     ne_unlock();
+    if (changed) ne_cache_flush(now, 1);
     if (touch) ne_cache_touch_lazy(cur_sid);
 }
 
@@ -1382,6 +1393,13 @@ unsigned ne_play_stream_watch_id(int i) {
     if (i >= 0 && i < ne.nstream_watch) id = ne.stream_watch[i];
     ne_unlock();
     return id;
+}
+
+int ne_play_timer_active(void) {
+    ne_lock();
+    int on = ne.timer != 0;
+    ne_unlock();
+    return on;
 }
 
 void ne_play_step(unsigned now_ms) { ne_play_step_inner(now_ms); }

@@ -16,7 +16,7 @@
 #define NE_LIST_OFFSET_MAX 1000000 /* neapi's offset limit (NE_LIST_MAX * 1000) */
 #define NE_LIST_FLAGS_MASK \
     (NE_BADGE_VIP | NE_BADGE_TRIAL | NE_BADGE_PLAYING | NE_ROW_LIKED | NE_ROW_OWNED | NE_ROW_SUBSCRIBED)
-#define NE_LIST_MAGIC "M1NL1"
+#define NE_LIST_MAGIC "M1NL2"
 
 typedef struct {
     char name[NE_LIST_NAME];
@@ -225,21 +225,23 @@ static int list_row_parse(char *line, unsigned len, ne_row_t *r) {
 }
 
 static int list_header_parse(char *line, unsigned len, const char *key, ne_list_cache_t *c, unsigned *row_count) {
-    char *f[8];
-    if (list_fields(line, len, f, 8) != 8) return 0;
+    char *f[9];
+    if (list_fields(line, len, f, 9) != 9) return 0;
     if (!ls_same(f[0], NE_LIST_MAGIC)) return 0;
-    unsigned first_n, offset, trunc, rc;
+    unsigned first_n, offset, trunc, rc, saved;
     int first_more, more;
     if (!list_parse_u(f[1], NE_ROWS_MAX, &first_n) || !list_parse_i(f[2], -1, 1, &first_more) ||
         !list_parse_i(f[3], -1, 1, &more) || !list_parse_u(f[4], NE_LIST_OFFSET_MAX, &offset) ||
-        !list_parse_u(f[5], 1, &trunc) || !list_parse_u(f[6], NE_ROWS_MAX, &rc))
+        !list_parse_u(f[5], 1, &trunc) || !list_parse_u(f[6], NE_ROWS_MAX, &rc) ||
+        !list_parse_u(f[7], 0xffffffffu, &saved))
         return 0;
-    if (first_n > rc || !list_key_ok(f[7]) || !ls_same(f[7], key)) return 0;
+    if (first_n > rc || !list_key_ok(f[8]) || !ls_same(f[8], key)) return 0;
     c->first_n = (int)first_n;
     c->first_more = first_more;
     c->more = more;
     c->offset = (int)offset;
     c->truncated = (int)trunc;
+    c->saved = saved;
     *row_count = rc;
     return 1;
 }
@@ -480,9 +482,10 @@ static int nl_save_locked(const char *key, const ne_list_cache_t *in) {
     if (in->offset < 0 || in->offset > NE_LIST_OFFSET_MAX) return -1;
     if (in->truncated != 0 && in->truncated != 1) return -1;
     unsigned keylen = ls_len(key);
+    unsigned saved = in->saved ? in->saved : (unsigned)time((long *)0);
     unsigned need = 6 + list_udigits((unsigned)in->first_n) + 1 + list_idigits(in->first_more) + 1 +
                     list_idigits(in->more) + 1 + list_udigits((unsigned)in->offset) + 1 + 1 + 1 +
-                    list_udigits((unsigned)rn) + 1 + keylen + 1;
+                    list_udigits((unsigned)rn) + 1 + list_udigits(saved) + 1 + keylen + 1;
     for (int i = 0; i < rn; ++i) {
         const ne_row_t *r = &in->rows.v[i];
         if (r->kind < NE_ROW_SONG || r->kind > NE_ROW_ARTIST) return -1;
@@ -512,6 +515,8 @@ static int nl_save_locked(const char *key, const ne_list_cache_t *in) {
     list_app_u(buf, cap, &at, (unsigned)in->truncated);
     list_app_ch(buf, cap, &at, '\t');
     list_app_u(buf, cap, &at, (unsigned)rn);
+    list_app_ch(buf, cap, &at, '\t');
+    list_app_u(buf, cap, &at, saved);
     list_app_ch(buf, cap, &at, '\t');
     list_app_str(buf, cap, &at, key);
     list_app_ch(buf, cap, &at, '\n');

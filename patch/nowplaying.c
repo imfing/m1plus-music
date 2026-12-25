@@ -37,6 +37,7 @@
 #include "lyrics.h"
 #include "sbsrc.h" /* sba_now_cover, sba_rec_track, sba_rec_size, sba_url, sba_gen; lib_nd and ls_favorite for the star */
 #include "neplay.h"
+#include "nelyric.h"
 #include "nequal.h"
 #include "entries.h"
 #define NP_ONCE_MS 30 /* the one-shot decode after a track change seen by the cover's paint */
@@ -1947,6 +1948,8 @@ static void np_work_lit(void) {
     np_dots_sync();
     np_info();
     ly_tick(); /* the lyrics page (patch/lyrics.c) */
+    if (np.sv && widget_get_prop_int(np.sv, "value", NP_ART_PAGE) == NPN_PAGE && !np.non)
+        ne_lyric_request_current(); /* only fetch lyrics while the lyrics page is shown */
     np_fav_sync();
     np_mode_sync();
     np_skip_sync();

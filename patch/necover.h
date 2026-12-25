@@ -12,6 +12,8 @@ unsigned ne_cover_hash(const char *url);
 int ne_cover_get(const char *url, int big, char *path, unsigned cap);
 /* Remove the oldest half of the cache when the folder is over 32 MiB. */
 void ne_cover_trim(void);
+/* Drop queued general covers not started yet (cached covers stay); the in-flight fetch is left to finish. */
+void ne_cover_cancel_queued(void);
 /* Cached song covers: same return values as ne_cover_get, one 500 px file NE_CACHE_ART_DIR/<hash8>.jpg, no 32 MiB trim. */
 int ne_cached_cover_get(const char *url, char *path, unsigned cap);
 /* Unlink the cached cover file for url when the card is mounted and cancel its queued/in-flight cached downloads. */

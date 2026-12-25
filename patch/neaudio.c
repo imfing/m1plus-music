@@ -37,7 +37,7 @@ static struct {
 #define nprotect cs.nprotect
 #define cache_dirty cs.dirty
 #define cache_saved_ms cs.saved_ms
-#define NE_CACHE_FLUSH_MS 5000u
+#define NE_CACHE_FLUSH_MS 30000u
 
 static void c_copy(char *d, unsigned cap, const char *s) {
     unsigned n = 0;
@@ -138,7 +138,7 @@ int ne_cache_set(int mode) {
     int old = ne_cache_mode();
     if (home_set_digit(NE_CACHE_FILE, mode, NE_CACHE_BACKGROUND) < 0) return -1;
     if (mode != old) {
-        ne_cache_flush(0, 1);
+        ne_cache_flush((unsigned)time_now_ms(), 1);
         ne_cache_cancel();
     }
     return mode;
@@ -691,6 +691,7 @@ int ne_cache_adopt_stream(const ne_cache_ent_t *meta, const char *url, const str
         goto fail;
     }
     cache_dirty = 0;
+    cache_saved_ms = (unsigned)time_now_ms();
     pthread_mutex_lock(cw.mu);
     c_copy(cw.saved_id, sizeof cw.saved_id, e->song_id);
     pthread_mutex_unlock(cw.mu);
@@ -704,7 +705,7 @@ fail:
 }
 
 void ne_cache_cancel(void) {
-    ne_cache_flush(0, 1);
+    ne_cache_flush((unsigned)time_now_ms(), 1);
     pthread_mutex_lock(cw.mu);
     cw.saved_id[0] = 0;
     pthread_mutex_unlock(cw.mu);

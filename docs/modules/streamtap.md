@@ -42,7 +42,7 @@ unchanged. `tools/mod_player.py` rewrites the six `jal 0x4a6014` sites (`STREAM_
 mutex serializes tap work.
 
 - **Control reload**: the control file is cached and re-read at most every `STREAMTAP_RECHECK_MS` =
-  500 ms, and forced on a new stream (no active slot and `pos0 == 0`) and on EOF. A missing, short,
+  1000 ms, and forced on a new stream (no active slot and `pos0 == 0`) and on EOF. A missing, short,
   bad-magic, zero-gen/max_file/max_total or bad-host control or an existing kill switch invalidates the
   tap, aborts every active slot (closing and unlinking its `.part`), and resets `used_total`. A valid
   control with a different generation aborts old-generation slots, resets `used_total`, and activates
@@ -165,7 +165,7 @@ session timer (`stream_tick` inside `ne_play_step`):
   complete. Content sniffing is limited to the first 4 bytes (`<`, `{`, `[`).
 - Budgets: 4 player slots, per-file cap `min(STREAMTAP_FILE_MAX, max_total)` (512 MiB), generation
   total `min(STREAMTAP_TOTAL_MAX, cache room, card free - 32 MiB reserve)` (2 GiB cap), and the same
-  disk/index limits as the offline cache. Control reload is at most every 500 ms, with forced reloads
+  disk/index limits as the offline cache. Control reload is at most every 1000 ms, with forced reloads
   at stream start and EOF.
 - `.part`/`.done` live untracked under `ne-stream`; boot cleanup removes stale files. Streaming remains
   serialized by the static tap mutex inside hciplayer; no stock return value or buffer is changed.

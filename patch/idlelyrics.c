@@ -18,6 +18,7 @@
 #include "covercache.h"
 #include "minibar.h"
 #include "lyrics.h"
+#include "nelyric.h"
 #include "entries.h"
 
 static struct {
@@ -78,6 +79,7 @@ static void il_work(void) {
         return;
     }
     if (!m1_screen_lit()) return;
+    ne_lyric_request_current();
     if (il.fg) idle_keep_awake();
     il_color(np_idle_color());
     il_track(cc_playing());

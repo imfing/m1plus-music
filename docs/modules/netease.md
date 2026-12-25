@@ -42,7 +42,8 @@ QR view at (9, 9): 6 px modules, 37 modules, 4-module (24 px) quiet zone, painte
 `text = https://music.163.com/login?codekey=<key>`), dark runs merged into rectangles.
 
 - With no saved `MUSIC_U`, opening starts `/api/login/qrcode/unikey` (`type=3`) in
-  `KEY_LOADING`; a guard failure shows the reason with retry/import and sends nothing.
+  `KEY_LOADING`; a guard failure shows the reason with retry/import and sends nothing. The 250 ms
+  page timer is removed in background and slows to 1 s with no UI/QR work while dark.
 - `SHOW_QR` paints the card and "Scan with NetEase Cloud Music". A single poll
   (`/api/login/qrcode/client/login`, `key=<unikey>&type=3`) runs at most every 2 s while idle:
   `801` stays, `802` `SCANNED` ("Scanned, confirm on phone"), `800`/180 s timeout `EXPIRED`
@@ -135,8 +136,10 @@ account view shows that reason instead of blank.
 
 ## Browsing (`m1plus_nemusic`)
 
-`patch/nepage.c` paints one content view in `EVT_AFTER_PAINT`; a 250 ms timer clears expired
-lists, takes only its API kinds and repaints. The navbar has Back, small title, Search
+`patch/nepage.c` paints one content view in `EVT_AFTER_PAINT`; a 250 ms timer (removed in
+background; 1 s with no UI work while dark) clears expired lists, takes only its API kinds and
+repaints. The session timer alone drives `ne_play_step` while active; the page timer calls it
+otherwise. The navbar has Back, small title, Search
 (`btn_search`) and "..." (`btn_more`) capsule and Now Playing; large/small titles use `m1_fit`
 to cut translated titles to 296/110 px with an ellipsis. The 8-frame level stack holds `kind`,
 title, id/query, scroll, generation and artist `area`/`type`/`initial`. Opening a row pushes a
@@ -178,42 +181,34 @@ x 8 and text x 56. Track rows use 20 px white title / 18 px grey sub at `LIST_TI
   IDs `19723756`, `3779629`, `2884035`, `3778678` in that order; Other excludes them in API order.
   A chart row opens playlist tracks (same playback/likes); Back reloads the chart list, restores
   scroll and uses the list cache.
-- **Artists** (`NP_ARTISTS`): three non-sticky filter rows: area All `-1`, Chinese `7`, Western
-  `96`, Japanese `8`, Korean `16`, Other `0`; type All `-1`, Male `1`, Female `2`, Group `3`;
-  initial `Popular` `-1` (default), `A`–`Z` `65..90`, `#` `0`. Chips: 16 px text, 26 px height,
-  28 px pitch, 2 px gaps, x 5..315. Area/type labels use 4 px minimum padding, wrap and stretch
-  each multi-chip line to fill the width (singletons compact; some area rows wrap to two lines);
-  initials use 12 px padding with compact left-aligned wrapping. Selected chips paint a #2C2C2E
-  pill (white `label_chip_on`), others #AAAAAA (`label_chip_off`), both 16 px; `label_badge`
-  stays 12 px for VIP/TRIAL badges without mutating paint styles. Artist rows start at
-  `54 + (area_rows + type_rows + initial_rows) * 28 + 2`: 52 px single-line rows, 40 px square
-  avatar at x 8 (cover cache/placeholder), name x 56, chevron/hairline; loading, "No Results",
-  error, retry footer, scroll and paging use that top. Paging is `limit=30` with `initial`,
-  cumulative rows capped at 1000. A filter tap resets offset 0, clears rows, drops the old
-  generation and keeps the other two filters; reselecting is a no-op. Back restores all three
-  filters. An artist opens static L1 (`NP_ART_L1`) titled with its name: **Hot Songs**
-  (`pod_ic_songs`) and **Albums** (`pod_ic_albums`).
+- **Artists** (`NP_ARTISTS`): non-sticky filter rows area (`-1` All, `7` Chinese, `96` Western,
+  `8` Japanese, `16` Korean, `0` Other), type (`-1` All, `1` Male, `2` Female, `3` Group), initial
+  (`-1` Popular, `65..90` A–Z, `0` #). Chips use 16 px text, 26 px height, 28 px pitch and x
+  5..315, selected via hidden `label_chip_on` (#2C2C2E pill) or `label_chip_off` (#AAAAAA) without
+  mutating paint styles; `label_badge` stays 12 px. Area/type lines stretch multi-chip rows (some
+  area rows wrap); initials use compact wrapping. Artist rows start at
+  `54 + (area_rows + type_rows + initial_rows) * 28 + 2`: 52 px rows, 40 px cover at x 8, name x
+  56, chevron/hairline. Paging `limit=30`, cap 1000; a filter tap resets offset 0, clears rows,
+  drops the old generation and keeps the other filters (reselect no-op); Back restores all three.
+  An artist opens static L1 (`NP_ART_L1`) with **Hot Songs** and **Albums**.
 - **Artist pages**: **Hot Songs** (`NP_ARTIST_SONGS`) is a non-paged track list from
   `/api/artist/<id>` with Play/Shuffle pills, VIP/TRIAL badges, row sheet, likes and
   `ne_play_start`. **Albums** (`NP_ARTIST_ALBUMS`) is a paged `limit=30` two-line 64 px list of
   40 px covers with album name and release year (blank if absent); tapping opens
   `NP_ALBUM_TRACKS`. `ne_api_artists` refuses invalid filter codes; song/album paths URL-encode
   the id.
-- **Lists** (API levels): cache-first (see List cache); a miss requests on load with
-  `label_status` "Loading…" and spinner `ne_spin`. Empty lists show "No Results", failure the
-  mapped reason (guard/CA/auth/blocked or "Can't connect"); tapping the status retries. A playlist
-  > 1000 tracks (or cut to `NE_ROWS_MAX`) shows **Showing first 1000 tracks**; a chart cut shows
-  **Showing first 1000 charts** (Official Charts keeps four rows without caption). Track lists
-  show Play/Shuffle pills (`ne_play_start` at the selected row or shuffle); row taps start in
-  order. Failed/pending results are ignored after Back/close or generation replacement. Paged
-  scopes fetch `limit/offset` pages (50 rows; 30 for discover podcasts/artist list/albums); the
-  timer requests the next page within 160 px of the end or when content is shorter than a screen,
-  one at a time. Rows append without clearing rows/scroll, duplicate ids skip, filtered
-  Created/Subscribed pages auto-advance on empty pages, and the footer paints `Loading…` or the
-  mapped error; tapping retries the same offset. `hasMore`/`more` or a short page ends paging;
-  cumulative rows stop at 1000. Chart lists and artist hot songs are non-paged, no footer;
-  `np_load`, Back and level changes reload from offset 0 and restore saved scroll, clamped when
-  catch-up fails or ends short. Cached lists suppress paging while stale/refreshing.
+- **Lists** (API levels): cache-first (see List cache); a miss uses `label_status` "Loading…" and
+  `ne_spin`; empty lists show "No Results", failure the mapped status (guard/CA/auth/blocked or
+  "Can't connect"; tap retries). A playlist > 1000 tracks (or cut to `NE_ROWS_MAX`) shows **Showing
+  first 1000 tracks** (charts: **Showing first 1000 charts**; Official keeps four rows without
+  caption). Track lists show Play/Shuffle (`ne_play_start` at row or shuffle); row taps start in
+  order; stale results drop after Back/close or generation replacement. Paged scopes fetch
+  `limit/offset` (50 rows; 30 for discover podcasts/artist list/albums) near the end (160 px) or
+  short content, one at a time; rows append without clearing scroll, duplicates skip,
+  Created/Subscribed empty pages auto-advance and the footer shows `Loading…`/error (tap retries
+  the same offset). `hasMore`/`more` or a short page ends; cap 1000. Chart lists and artist hot
+  songs are non-paged; `np_load`, Back and level changes start at offset 0 and restore clamped
+  scroll. Cached lists suppress paging while stale/refreshing/offline.
 - **Cover files**: row art (`https://...`) is fetched through `necover.c` and decoded into the
   tile with a placeholder until it lands; menu rows show a bundled `pod_ic_*` icon.
 - **Row menu / popup**: `rowmenu_bind_album` / `rowmenu_bind_popup` build the sheet and account
@@ -227,7 +222,7 @@ x 8 and text x 56. Track rows use 20 px white title / 18 px grey sub at `LIST_TI
 
 `patch/nelist.c` caches API list pages under `/mnt/mmc/.m1plus/ne-lists/<fnv1a32(key)>.lst`
 (atomic `m1_card_write`, card required). Files start with
-`M1NL1\t<first_n>\t<first_more>\t<more>\t<offset>\t<truncated>\t<row_count>\t<key>\n` then
+`M1NL2\t<first_n>\t<first_more>\t<more>\t<offset>\t<truncated>\t<row_count>\t<saved>\t<key>\n` then
 tab-separated rows (`kind`, `flags`, `duration_ms`, `id`, `title`, `sub`, `album`, `art`);
 control bytes save as spaces, UTF-8 bytes stay. Limits: 1 MiB/file, 256 files, 16 MiB total;
 saves trim oldest mtime and remove stale `.lst.tmp`; after a scan, saves track the count/bytes
@@ -243,17 +238,19 @@ from audio/cover caches and scans.
   Account-key saves require a matching owner, so a page with no memory uid and no owner is a miss
   until account data arrives. Sign Out clears in `neapi`; the browsing page also clears when
   logged state turns false.
-- **Open and refresh**: a hit fills rows/paging immediately (no Loading/spinner) and still
-  requests page 0 in the background. Offline/guard or request failure keeps cached rows quietly
-  (no error); a miss keeps the Loading/error flow. A successful refresh is filtered/truncated like
-  a first page then compared with cached `first_n`/`first_more` rows and `more`: equal keeps cached
-  rows (including extra pages), scroll and file; different replaces rows, resets paging and
-  rewrites cache. Empty cached rows are valid.
+- **Open and refresh**: a hit fills rows/paging immediately (no Loading/spinner). A saved time
+  within 300 s serves the cache without a request (paging stays on demand; **Refresh Data** forces
+  page 0); older hits request page 0 in the background. Offline/guard or request failure keeps
+  cached rows quietly (no error); a miss keeps the Loading/error flow. A successful refresh is
+  filtered/truncated like a first page then compared with cached `first_n`/`first_more` rows and
+  `more`: equal keeps cached rows (including extra pages), scroll and file; different replaces
+  rows, resets paging and rewrites cache. Empty cached rows are valid.
 - **Paging**: while a cached view is stale/refreshing or offline, `np_request_more` is suppressed,
   so refresh and paging never race and no error footer appears. Equal refresh resumes cached
   paging; different refresh restarts from the new first page. Loading a next page appends
-  deduplicated rows and rewrites the full loaded list, keeping `first_n`/`first_more`.
-  Back/close/generation rules still drop stale results. Likes are not persisted.
+  deduplicated rows; saves are deferred and coalesced for 2 s, with a flush on leaving,
+  background or close, keeping `first_n`/`first_more`. Back/close/generation rules still drop
+  stale results. Likes are not persisted.
 
 ## Covers
 
@@ -262,8 +259,10 @@ from audio/cover caches and scans.
 `-1` invalid/non-HTTPS or 60 s backoff. HTTPS fetches (`NET_NODOWNGRADE`, no Cookie/Referer) use
 `param=250y250`/`500y500` (`?` or `&`); one detached serial worker queues 8 covers, caps
 512 KiB/2 MiB, rejects `text/html` and writes atomically (`m1_card_write`). A mounted card trims
-to 32 MiB (oldest first); `ne_cover_get` needs the card. `ne_rec_cover`/`ne_rec_thumb` map slot
-art to big/small files; cached slots use the cached cover, others `ne_cover_get`.
+to 32 MiB (oldest first); stores keep in-memory counts and rescan only once per boot and after
+crossing a limit; `ne_cover_get` needs the card. Queued general covers are dropped on page
+background/dark/close (cached covers stay). `ne_rec_cover`/`ne_rec_thumb` map slot art to
+big/small files; cached slots use the cached cover, others `ne_cover_get`.
 Cached song covers use `/mnt/mmc/.m1plus/ne-cache-art/<fnv1a32(url)>.jpg`: one 500 px file per
 cached art URL, shared by entries, via the same worker (cached-target flag, separate backoff,
 2 MiB cap, no `ne-art` trim). `ne_cached_cover_get(url, path, cap)` mirrors `ne_cover_get`;
@@ -288,8 +287,8 @@ stream tap and keep files.
   covers/temp; a failed rewrite deletes the new file. `ne_cache_lookup`, `ne_cache_touch`,
   `ne_cache_touch_lazy`, `ne_cache_flush`, `ne_cache_rows`, `ne_cache_remove`, `ne_cache_clear`,
   `ne_cache_total` expose the manifest on the UI thread; an unmounted card reads empty and
-  deletes nothing. Playback uses lazy touches flushed at most every 5 s (or on cancel/mode
-  change); direct touch writes at once.
+  deletes nothing. Playback uses lazy touches flushed at most every 30 s (or on track change,
+  stop, background or mode change); direct touch writes at once.
 - **Capacity and eviction**: `NE_AUDIO_MAX` 2 GiB, `NE_AUDIO_FILE_MAX` 512 MiB,
   `NE_AUDIO_MAX_ENTRIES` 2048; complete files plus stream `.part` stay under 2 GiB and the stream
   control keeps `NET_RESERVE_KB` (32 MiB). `cache_make_room` tracks the total while swap-dropping
@@ -297,14 +296,13 @@ stream tap and keep files.
   candidate refuses. `ne_cache_rows` heapsorts an index array; sequences are persistent monotonic
   counters advanced by adoption or playback.
 - **Stream adoption**: `ne_cache_adopt_stream(meta, url, done, part, done_path)` validates the
-  `.done` record, URL/hash/generation, announced size when known, actual `.part` length, cached
-  duplicate, and first byte (`<`, `{`, `[` rejected); `cache_make_room` evicts as needed, `rename`
-  moves the part to the final path (`net_sync_dir`), the index entry is saved with actual size, and
-  a cached cover is requested (`ne_cached_cover_get`); every failure deletes part/done and a failed
-  index save deletes the final file. `ne_cache_cancel` clears the pending saved id and disables the
-  stream tap. Drop, removal, eviction or missing-audio cleanup calls `ne_cached_cover_remove`
-  unless another entry shares that `art`. UI state `cw`/`cs` lives in `.scratch`; the stream tap
-  touches no UI/stock state.
+  `.done` record, URL/hash/generation, size when known, actual `.part` length, cached duplicate
+  and first byte (`<`, `{`, `[` rejected); `cache_make_room` evicts, `rename` moves the part to
+  the final path (`net_sync_dir`), the index saves its actual size and a cached cover is requested
+  (`ne_cached_cover_get`); failures delete part/done and a failed index save deletes the final
+  file. `ne_cache_cancel` clears the pending saved id and disables the stream tap. Drop, removal,
+  eviction or missing-audio cleanup calls `ne_cached_cover_remove` unless another entry shares
+  that `art`. UI state `cw`/`cs` lives in `.scratch`; the stream tap touches no UI/stock state.
 - **Playback modes** (`patch/neplay.c`): slots add cache flags/path/loaded metadata; cached starts
   work offline (`ne_rec_size`/`ne_rec_level`, URL keep-alive skips local hits); all-cached starts
   need no Wi-Fi, uncached targets offline keep "Connect to Wi-Fi first".
@@ -342,10 +340,11 @@ without the session lock while inactive).
   Songs) rejects with the kill switch or unmounted card; an uncached target with no Wi-Fi keeps
   "Connect to Wi-Fi first" (toast or `-1`), while all-cached or cached-target queues may start
   offline. It keeps at most 500 candidates from `start`, wrapping in order, fills cache hits
-  (local path, cached metadata) and copies row metadata; only uncached rows ask `ne_api_urls` in
-  32-id batches at the saved quality. Trial/invalid URL answers are excluded; if none remain,
-  "Could not prepare stream queue" is toasted and no page opens. When batches resolve it applies
-  Play (stock mode in order) or Shuffle (`MODE_SHUFFLE`), sets
+  (local path, cached metadata) and copies row metadata; uncached rows ask `ne_api_urls` at the
+  saved quality only for the first 8-row window, while later rows stay pending placeholder records
+  (empty `REC_PATH`) until URL refresh fills them. Trial/invalid fetched URL answers are excluded;
+  if none remain, "Could not prepare stream queue" is toasted and no page opens. When the window
+  resolves it applies Play (stock mode in order) or Shuffle (`MODE_SHUFFLE`), sets
   `G_CLASS_TYPE = CLASS_ALL_SONGS`, computes the target index by stable `REC_ID` and calls
   `pod_start_player(queue, target, CLASS_ALL_SONGS)` with a deep-copied `stSongInfo` deque. Queue
   records have real `REC_TITLE`/`REC_ARTIST`/`REC_ALBUM`, generated `REC_NAME`, `REC_PATH` = fresh
@@ -354,13 +353,15 @@ without the session lock while inactive).
   new generation, explicit stop, another source or the kill switch drops it (no toast for a
   legitimate source change).
 - **Session timer**: a 500 ms timer runs only while preparation or a session is active
-  (`ne_play_step`). It takes `NE_KIND_URLS`/`NE_KIND_LIKE`/`NE_KIND_SCROBBLE` (lyric step:
-  `NE_KIND_LYRIC`), keeps the session while any NetEase `REC_ID` stays in the live queue through
-  pause/stop, and ends it (freeing slots/pending entries and stopping the timer) when another
-  source replaces the queue, all NetEase rows disappear, Radio starts (`rd_running`) or the kill
-  switch is present. `ne_play_stop` ends it explicitly.
-- **URL keep-alive**: when a future slot's URL is older than `min(expi_sec * 500 ms, 600000 ms)`
-  (half-life capped at 10 minutes), the timer requests up to 32 ids (nearest to play first) via
+  (`ne_play_step`) and is the only driver while armed. It takes
+  `NE_KIND_URLS`/`NE_KIND_LIKE`/`NE_KIND_SCROBBLE` (lyric step: `NE_KIND_LYRIC`), keeps the session
+  while any NetEase `REC_ID` stays in the live queue through pause/stop, and ends it (freeing
+  slots/pending entries and stopping the timer) when another source replaces the queue, all
+  NetEase rows disappear, Radio starts (`rd_running`) or the kill switch is present.
+  `ne_play_stop` ends it explicitly.
+- **URL keep-alive**: only while playing (or for Hook 51's target, even paused) and when one of
+  the next 8 future slots is pending or older than `min(expi_sec * 500 ms, 600000 ms)` (half-life
+  capped at 10 minutes), the timer requests those ids (nearest to play first; at most 32) via
   `ne_api_urls`, at most one request in flight and no more often than 1.5 s; failed/429 responses
   back off 3, 8, 20 or 60 s, and 301 stops refreshes and asks to sign in again. Each tick applies
   at most `NE_APPLY_MAX = 4` replacements: look up the slot by `REC_ID`, check its live queue
@@ -398,7 +399,9 @@ without the session lock while inactive).
 ## Lyrics
 
 `patch/nelyric.c` fetches line-synced lyrics through the API worker. The session's 500 ms
-`ne_play_step` timer calls `ne_lyric_step` for the playing NetEase song id. A cache hit at
+`ne_play_step` timer calls `ne_lyric_step`; a song is fetched only after hook 49 asks for its
+`.lrc` or the visible lyrics page (Now Playing's lyrics slot or the idle lyrics page) marks it
+wanted, and never while the screen is dark. A cache hit at
 `/mnt/mmc/.m1plus/ne-lyrics/<fnv1a32>.lrc` (hook 49 in `patch/lyrics.c`, UI thread) needs no
 request; otherwise `ne_api_lyric` queues one `NE_KIND_LYRIC` job (one in flight per song) to
 `/api/song/lyric`. The worker decodes `lrc.lyric` to UTF-8 keeping line feeds, rejects
@@ -426,33 +429,30 @@ dirs, nanosecond mtimes, never the just-written file via `ne_lyric_trim_keep`); 
 NetEase queue records have positive `REC_ID`s (unlike Subsonic's negative queue-map ids), so
 each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 
-- **libsrc**: `ls_rec_server` covers NetEase and Subsonic; `ls_rec_cover` serves a NetEase record
-  from `ne_rec_cover` as `file://<path>` with `*server = 1` (never Subsonic/album cache). Mini
-  bar, lock screen, Vinyl and Control Center use it.
-- **Now Playing**: `np_cover_file` uses `ne_now_cover` (backed by `ne_rec_cover`) and returns
-  NULL while uncached instead of `/tmp/coverpic.jpg`; `np_server_art` decodes the cover to its
-  264 px bitmap and `np_on_art_paint` draws it for positive NetEase ids; `np_prefetch` asks for
-  the next track's cover once. `np_is_server` stays Subsonic-only, `np_is_ne` identifies NetEase.
-  The favourite style follows `ne_rec_liked`; `np_on_fav` calls `ne_like_toggle` and returns
-  `RET_STOP` (stock `checkFavExist`/`addMyFav`/`deleteMusicFromFav`/`ls_favorite` never run). The
-  info File Size row uses `ne_rec_size` (`N.NN MB` or "Unknown"); Location shows
-  `NetEase Cloud Music (<short song id>)`, plus `, <returned level label>` when present, via
-  `ne_rec_level` (no URL/token).
-- **Big cover**: `bc_server` includes NetEase; `bc_server_art` uses `ne_rec_cover` (no worker
-  job or local fallback) and waits for a pending file.
-- **Queue page**: `qp_srv` includes NetEase; tiles/header use `ne_rec_thumb` (never the library
-  album cache); History/Queue editing star rules treat it as a server track.
-- **Control Center**: `cc2_server` includes NetEase, hiding the star and preventing
+- **libsrc**: `ls_rec_server` covers NetEase and Subsonic; `ls_rec_cover` serves NetEase via
+  `ne_rec_cover` as `file://<path>` with `*server = 1` (no Subsonic/album cache) for Mini bar,
+  lock screen, Vinyl and Control Center.
+- **Now Playing**: `np_cover_file` uses `ne_now_cover` (`ne_rec_cover`) and returns NULL while
+  uncached instead of `/tmp/coverpic.jpg`; `np_server_art`/`np_on_art_paint` decode and draw it
+  for positive NetEase ids; `np_prefetch` asks once for the next track's cover; `np_is_server`
+  stays Subsonic-only, `np_is_ne` identifies NetEase. Favourite style follows `ne_rec_liked`;
+  `np_on_fav` calls `ne_like_toggle` and returns `RET_STOP` (stock favourite calls never run).
+  File Size uses `ne_rec_size` (`N.NN MB` or "Unknown"); Location shows
+  `NetEase Cloud Music (<short song id>)` plus `, <level>` when present via `ne_rec_level` (no
+  URL/token).
+- **Big cover**: `bc_server` includes NetEase; `bc_server_art` uses `ne_rec_cover` (no worker or
+  local fallback) and waits for a pending file.
+- **Queue page**: `qp_srv` includes NetEase; tiles/header use `ne_rec_thumb` (never album cache);
+  History/Queue star rules treat it as a server track.
+- **Control Center**: `cc2_server` includes NetEase, hides the star and prevents
   `checkFavExist`/myfav writes (`cc2_on_fav` returns early).
-- **More sheet**: `pm.srv` disables **Find Cover & Lyrics**; `sbs_playing_stream` refuses Add to
-  playlist/Delete for any NetEase session record or cache-owned path, so no stream/cached record
-  is copied or deleted as a local file.
-- **Find Cover & Lyrics / Online Art**: `onlineart.c` refuses NetEase records and any `http(s)`
-  path (`ne_rec_ours`/`sbn_http_url`); there is no local album key or folder to write beside.
-- **Play history**: hook 28 (`sbs_play_record`) returns `0` without writing for an `http(s)`
-  stream, NetEase session record or cache path, so streams/cached NetEase tracks never enter
-  `recentplay`/`oftenplay`; `recent_note` and `scrobble.c` exclude them from the Home shelf,
-  local scrobble log, listens and Queue History.
+- **More sheet / Online Art**: `pm.srv` disables **Find Cover & Lyrics**; `sbs_playing_stream`
+  refuses Add/Delete for any NetEase record or cache path; `onlineart.c` refuses NetEase records
+  and `http(s)` paths (`ne_rec_ours`/`sbn_http_url`), with no local album key/folder to write.
+- **Play history**: hook 28 (`sbs_play_record`) writes nothing for an `http(s)` stream, NetEase
+  session record or cache path, so streams/cached tracks never enter `recentplay`/`oftenplay`;
+  `recent_note` and `scrobble.c` exclude them from Home, local scrobble log, listens and Queue
+  History.
 
 ## Limits and known limitations
 
@@ -471,10 +471,11 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 - Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption or account
   switching beyond Sign Out / Import Cookie. Quality is a request preference: the server may
   return a different level, shown on Info.
-- Stream URLs expire; URL refresh runs on the session's 500 ms timer while preparation/session is
-  active (the open page timer also calls `ne_play_step`). A stale queue row can wait up to 5 s for
-  a fresh URL then toasts "Try Again"; a URL expiring during playback is not resumed from an old
-  link. Stock gapless preload is cancelled when the next URL is replaced.
+- Stream URLs expire; URL refresh runs on the session's 500 ms timer only while playing (or for
+  Hook 51's target, even paused), prefetching the next 8 queue rows; preparation fetches the first
+  8. A stale queue row can wait up to 5 s for a fresh URL then toasts "Try Again"; a URL expiring
+  during playback is not resumed from an old link. Stock gapless preload is cancelled when the
+  next URL is replaced.
 - NetEase playback and cached files are not written to the local library, Favorites, Recently
   Played, recentplay/oftenplay, Queue History or listening history. Behavior is verified in the
   Unicorn payload harness with scripted servers, not real-device timing, audio continuity,

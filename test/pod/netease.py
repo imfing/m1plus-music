@@ -1275,6 +1275,29 @@ def login_ui_tests(ctx):
     rr2, tick2 = login_open(m)
     expect(rr2 == 0 and tick2 and m.call(PSYMS['nelogin_state'], count=100000) == NL_KEY_LOADING, 'the page can open again after destroy')
 
+    # login timer stops in background and pauses QR polling on a dark screen until it is lit again
+    m = login_m([{'rc': 0, 'code': 200, 'body': b'{"code":200,"unikey":"kc"}'}])
+    rr, tick = login_open(m); login_step(m); login_tick(m, tick)
+    expect((m.win, O['EVT_WINDOW_TO_BG']) in m.bound and (m.win, O['EVT_WINDOW_TO_FG']) in m.bound,
+           'the sign-in page binds EVT_WINDOW_TO_BG and EVT_WINDOW_TO_FG')
+    bfn, bctx = m.bound[(m.win, O['EVT_WINDOW_TO_BG'])]
+    m.calls = []; m.call(bfn, a0=bctx, a1=0, count=10_000_000)
+    expect(any(c[0] == 'timer_remove' for c in m.calls), 'backgrounding the sign-in page removes its timer')
+    ffn, fctx = m.bound[(m.win, O['EVT_WINDOW_TO_FG'])]
+    m.calls = []; m.call(ffn, a0=fctx, a1=0, count=20_000_000)
+    added = [c for c in m.calls if c[0] == 'timer_add' and c[2] == 250]
+    expect(added, 'foregrounding the sign-in page re-arms its 250 ms timer')
+    tick3 = added[0][1]
+    reqs = len(m.site.reqs); m.clock += 3000; m.screen(0); m.calls = []
+    login_tick(m, tick3)
+    expect(any(c[0] == 'timer_modify' and c[2] == 1000 for c in m.calls)
+           and m.call(PSYMS['ne_api_step'], count=20_000_000) == 0 and len(m.site.reqs) == reqs,
+           'a dark sign-in tick slows the timer and queues no QR poll')
+    m.screen(1); m.calls = []; login_tick(m, tick3)
+    expect(any(c[0] == 'timer_modify' and c[2] == 250 for c in m.calls)
+           and login_step(m) == 1 and len(m.site.reqs) == reqs + 1,
+           'waking the sign-in page restores 250 ms and resumes QR polling')
+
 
 
 
@@ -1318,6 +1341,10 @@ class PlayMachine(ListMachine):
         name = self.handlers.get(address, '')
         if name == 'ne_lyric_step' and not self.lyrics:
             u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if name == 'ne_api_scrobble':
+            if getattr(self, 'skip_scrobble', True):
+                u.reg_write(UC_MIPS_REG_V0, 2); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
         if name == 'rd_running':
             self.calls.append(('rd_running',))
             u.reg_write(UC_MIPS_REG_V0, getattr(self, 'radio', 0) & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
@@ -1362,6 +1389,7 @@ def play_m(answers=None, jar=None, cls=PlayMachine):
     m.install_libcstl()
     if 'rd_running' in PSYMS: m.handlers[PSYMS['rd_running']] = 'rd_running'
     if not getattr(m, 'lyrics', False): m.handlers[PSYMS['ne_lyric_step']] = 'ne_lyric_step'
+    if 'ne_api_scrobble' in PSYMS: m.handlers[PSYMS['ne_api_scrobble']] = 'ne_api_scrobble'
     return m
 
 
@@ -1525,6 +1553,7 @@ def _session(ids=None, extra=None, now=1000, art=None):
     assert _prep_run(m, now)
     recs, _ = m.played
     m.play(recs, 0)
+    m.play_status = 2
     return m, specs, recs
 
 
@@ -1731,6 +1760,33 @@ def cover_tests(ctx):
            and not any(c[0] == 'opendir' and c[1] == tcd for c in tr.calls),
            'ne_cover_trim only trims ne-art and leaves ne-cache-art intact')
 
+    # cover stores scan once per boot and skip directory scans under the 32 MiB limit
+    jpeg = {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'q' * 80, 'ctype': 'image/jpeg'}
+    ms = api_m([jpeg, jpeg])
+    ms.listing[td] = [('old.jpg', 8)]
+    ms.db = {f'{td}/old.jpg': [1, 0, 1 << 20]}
+    ps = [ms.alloc(128), ms.alloc(128)]
+    for i in range(2):
+        expect(_s32(ms.call(PSYMS['ne_cover_get'], a0=ms.cstr(f'https://p1.music.126.net/lazy{i}.jpg'), a1=0, a2=ps[i], a3=128, count=2_000_000)) == 0,
+               f'cover {i} queued for the lazy trim test')
+    ms.call(ms.thread[0], a0=ms.thread[1], count=1 << 30)
+    scans = [c for c in ms.calls if c[0] == 'opendir' and c[1] == td]
+    expect(len(scans) == 1 and all(ms.read_cstr(p) in ms.fs for p in ps),
+           f'two stored covers under 32 MiB scan the cover directory only once ({len(scans)})')
+
+    # leaving the page cancels queued general covers but keeps queued cached-song covers
+    mq = api_m([jpeg])
+    gurl, curl = 'https://p1.music.126.net/cancel-general.jpg', 'https://p1.music.126.net/cancel-cached.jpg'
+    pg, pc = mq.alloc(128), mq.alloc(128)
+    expect(_s32(mq.call(PSYMS['ne_cover_get'], a0=mq.cstr(gurl), a1=0, a2=pg, a3=128, count=2_000_000)) == 0
+           and _s32(mq.call(PSYMS['ne_cached_cover_get'], a0=mq.cstr(curl), a1=pc, a2=128, count=2_000_000)) == 0,
+           'a general cover and a cached cover are queued together')
+    mq.call(PSYMS['ne_cover_cancel_queued'], count=2_000_000)
+    mq.call(mq.thread[0], a0=mq.thread[1], count=1 << 30)
+    expect(len(mq.site.reqs) == 1 and mq.site.reqs[0]['url'] == curl + '?param=500y500'
+           and mq.read_cstr(pg) not in mq.fs and mq.read_cstr(pc) in mq.fs,
+           'ne_cover_cancel_queued drops unstarted general covers and keeps cached covers')
+
 
 def queue_tests(ctx):
     """Playback bridge (patch/neplay.c): guards, window/REC_ID strings, batching, filtering, cancellation, worker purity, cover mapping."""
@@ -1799,10 +1855,20 @@ def queue_tests(ctx):
     specs40 = _specs(ids40)
     rows40 = _rows_buf(m40, specs40)
     expect(_s32(m40.call(PSYMS['ne_play_start'], a0=rows40, a1=40, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(m40, 1000)
-           and len(m40.played[0]) == 40 and len(m40.site.reqs) == 2
-           and [_url_ids(q) for q in m40.site.reqs] == [[str(i) for i in ids40[:32]], [str(i) for i in ids40[32:]]]
-           and all(m40.read_cstr(m40.word(m40.played[0][i] + O['REC_PATH'])).endswith(f'/{ids40[i]}.flac') for i in range(40)),
-           'beyond 32 rows the bridge requests URL batches of 32 and pairs reversed answers back to their ids')
+           and len(m40.played[0]) == 40 and len(m40.site.reqs) == 1
+           and _url_ids(m40.site.reqs[0]) == [str(i) for i in ids40[:8]]
+           and all(m40.read_cstr(m40.word(m40.played[0][i] + O['REC_PATH'])).endswith(f'/{ids40[i]}.flac') for i in range(8))
+           and all(m40.read_cstr(m40.word(m40.played[0][i] + O['REC_PATH'])) == '' for i in range(8, 40)),
+           'preparation prefetches only the first 8-row window and keeps later rows as pending queue entries')
+    m40.play(m40.played[0], 0); m40.play_status = 2
+    m40.site.reqs.clear(); m40.site.answers = [lambda req: _url_answer(_url_ids(req), host='soon.music.126.net')]
+    m40.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
+    expect(m40.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and len(m40.site.reqs) == 1 and _url_ids(m40.site.reqs[0]) == [str(ids40[8])],
+           f'the first playback refresh fills only the next in-window row ({m40.site.reqs and _url_ids(m40.site.reqs[0])})')
+    m40.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
+    expect(m40.read_cstr(m40.word(m40.played[0][8] + O['REC_PATH'])) == f'https://soon.music.126.net/{ids40[8]}.flac',
+           'the pending queue row is rewritten with its refreshed URL')
 
     # trial/invalid filtering, skipped target fallback, all filtered toast
     bad = {'2002': {'freeTrialInfo': {'start': 0, 'end': 30}}, '2003': {'url': 'https://m7.music.126.net/bad|url.flac'}}
@@ -2031,12 +2097,22 @@ def refresh_tests(ctx):
     mh3.call(PSYMS['ne_play_step'], a0=705000, count=80_000_000)
     expect(toasts(mh3) == ['Try Again'] and 'start_playqueue' not in mh3.names(), 'after 5 s Hook 51 gives up with a toast and the current song continues')
 
+    # paused playback still refreshes a stale Hook 51 target (on-demand only)
+    mp, _, recsp = _session([1930, 1931, 1932], now=1000)
+    mp.play(recsp, 0); mp.play_status = 3; mp.clock = 700000
+    mp.site.reqs.clear(); mp.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    expect(_s32(mp.call(PSYMS['ne_start_playqueue'], a0=2, count=5_000_000)) == 1, 'Hook 51 on a stale row while paused defers')
+    mp.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    expect(mp.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(mp.site.reqs) == 1
+           and _url_ids(mp.site.reqs[0]) == ['1932'],
+           'a paused Hook 51 refresh asks only for its target row')
+
 
 def lifecycle_tests(ctx):
     """Session lifetime: pause/stop keepalive, external queue/Radio/stop deactivate, prep steal, scrobble, likes, timer removal."""
     expect = ctx.expect
 
-    # pause/stop keep the mapping, snapshot and timer alive; refresh still runs
+    # pause/stop keep the mapping, snapshot and timer alive but do not refresh future URLs
     m, specs, recs = _session([2000, 2001, 2002], now=1000)
     m.play_status = 3
     m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
@@ -2044,22 +2120,28 @@ def lifecycle_tests(ctx):
            'paused playback keeps the session mapping and timer')
     m.site.reqs.clear(); m.site.answers = [lambda req: _url_answer(_url_ids(req))]
     m.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
-    m.call(PSYMS['ne_api_step'], count=200_000_000)
-    expect(len(m.site.reqs) == 1, 'paused playback still refreshes future URLs')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and not m.site.reqs,
+           'paused playback does not refresh future URLs')
     m.play_status = 1
     m.call(PSYMS['ne_play_step'], a0=700500, count=80_000_000)
-    expect(m.call(PSYMS['ne_rec_ours'], a0=recs[2], count=1_000_000) == 1 and not any(c[0] == 'timer_remove' for c in m.calls),
-           'stopped playback keeps the session while its rows remain in the queue')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and not m.site.reqs
+           and m.call(PSYMS['ne_rec_ours'], a0=recs[2], count=1_000_000) == 1 and not any(c[0] == 'timer_remove' for c in m.calls),
+           'stopped playback keeps the session while its rows remain in the queue and refreshes nothing')
+    m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=701000, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(m.site.reqs) == 1,
+           'resuming playback refreshes future URLs again')
+    m.call(PSYMS['ne_play_step'], a0=701500, count=80_000_000)
 
     # external queue replacement deactivates without writing the new queue
     loc = m.record(rid=5, path='/mnt/mmc/local.flac', title='Local')
     m.play([loc], 0); m.play_status = 2
-    m.call(PSYMS['ne_play_step'], a0=701000, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=702000, count=80_000_000)
     removed = any(c[0] == 'timer_remove' for c in m.calls)
     expect(m.call(PSYMS['ne_rec_ours'], a0=recs[0], count=1_000_000) == 0 and m.call(PSYMS['ne_playing_ours'], count=1_000_000) == 0
            and removed
            and m.read_cstr(m.word(loc + O['REC_PATH'])) == '/mnt/mmc/local.flac', 'an external queue ends the session and the timer, leaving the queue alone')
-    m.calls = []; m.call(PSYMS['ne_play_step'], a0=702000, count=80_000_000)
+    m.calls = []; m.call(PSYMS['ne_play_step'], a0=703000, count=80_000_000)
     expect(not any(c[0] == 'timer_add' for c in m.calls), 'the deactivated session stays quiet')
 
     # all our rows deleted (even leaving the queue empty) ends it
@@ -2101,6 +2183,7 @@ def lifecycle_tests(ctx):
 
     # scrobble after 30 s continuously playing, once per song; drained silently
     mc, _, recsc = _session([2500, 2501], now=1000)
+    mc.skip_scrobble = False
     mc.play(recsc, 0); mc.play_status = 2
     mc.site.reqs.clear(); mc.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
     mc.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
@@ -2500,6 +2583,48 @@ def ui_tests(ctx):
     m.loads = []; m.site.reqs.clear()
     expect('Offline Cover' in paint_text(m) and 'file://' + cp in m.loads and not m.site.reqs and m.thread is None,
            f'Cached Songs tiles use cached cover files offline in the page UI ({m.loads})')
+
+    # page timer is removed in background, slowed while the screen is dark, re-armed on foreground
+    m = page_m([], logged=False)
+    page_open(m)
+    expect((m.window, O['EVT_WINDOW_TO_BG']) in m.bound and (m.window, O['EVT_WINDOW_TO_FG']) in m.bound,
+           'the NetEase page binds EVT_WINDOW_TO_BG and EVT_WINDOW_TO_FG')
+    bfn, bctx = m.bound[(m.window, O['EVT_WINDOW_TO_BG'])]
+    m.calls = []; m.call(bfn, a0=bctx, a1=0, count=10_000_000)
+    expect(any(c[0] == 'timer_remove' for c in m.calls), 'going to the background removes the page timer')
+    ffn, fctx = m.bound[(m.window, O['EVT_WINDOW_TO_FG'])]
+    m.calls = []; m.call(ffn, a0=fctx, a1=0, count=120_000_000)
+    expect(any(c[0] == 'timer_add' and c[2] == 250 for c in m.calls), 'returning to the foreground re-arms the 250 ms page timer')
+    m.screen(0); m.calls = []
+    page_tick(m)
+    expect(any(c[0] == 'timer_modify' and c[2] == 1000 for c in m.calls)
+           and not any(c[0].startswith('widget_') for c in m.calls),
+           'a dark-screen tick slows the page timer to 1 s and does no UI work')
+    m.screen(1); m.calls = []
+    page_tick(m)
+    expect(any(c[0] == 'timer_modify' and c[2] == 250 for c in m.calls), 'a lit tick restores the 250 ms page timer')
+
+    # one ne_play_step driver: the page timer yields to the 500 ms session timer
+    md = page_m([], logged=False)
+    _cache_file(md, '7201', 'flac', b'fLaC' + b'x' * 40)
+    _cache_index(md, [{'id': '7201', 'title': 'Drive One', 'size': 44, 'last': 1, 'saved': 1}])
+    md.wifi = -1
+    page_open(md)
+    ptick = md.timers[-1][0]
+    rowsd = _rows_buf(md, _specs([7201]))
+    expect(_s32(md.call(PSYMS['ne_play_start'], a0=rowsd, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and md.played is not None and md.call(PSYMS['ne_play_timer_active'], count=1_000_000) == 1,
+           'a cached Off-mode session starts and arms its own 500 ms timer')
+    md.play(md.played[0], 0); md.play_status = 2
+    md.watch[PSYMS['ne_play_step']] = 'ne_play_step'
+    md.calls = []; md.call(ptick, a0=0, count=120_000_000)
+    expect(not any(c[0] == 'ne_play_step' for c in md.calls),
+           'the page timer does not call ne_play_step while the session timer is active')
+    md.call(PSYMS['ne_play_stop'], count=2_000_000)
+    expect(md.call(PSYMS['ne_play_timer_active'], count=1_000_000) == 0, 'stopping the session drops its timer')
+    md.calls = []; md.call(ptick, a0=0, count=120_000_000)
+    expect(any(c[0] == 'ne_play_step' for c in md.calls),
+           'without a session timer the page timer again drives ne_play_step (browse likes/scrobble)')
 
     # close cleans the timer and ignores late results; Reopen uses a fresh generation
     m = page_m(_page_route(), logged=True)
@@ -3140,9 +3265,14 @@ def lyric_tests(ctx):
         ok = _s32(mm.call(PSYMS['ne_play_start'], a0=rows, a1=len(ids), a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(mm, 1000) and mm.played is not None
         expect(ok, label)
         recs = list(mm.played[0]) if mm.played else []
-        if recs: mm.play(recs, 0)
+        if recs:
+            mm.play(recs, 0)
+            mm.call(PSYMS['ne_lyric_request_current'], count=5_000_000)
         mm.site.reqs.clear(); mm.site.answers = answers
         return mm, recs
+
+    def ask(mm):
+        return mm.call(PSYMS['ne_lyric_request_current'], count=5_000_000)
 
     # pure parser: lrc.lyric JSON string decoded, empty/absent text is no lyrics
     m = Machine()
@@ -3225,8 +3355,16 @@ def lyric_tests(ctx):
     m.play([rec], 0)
     m.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})]
     m.site.reqs.clear()
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs,
+           'plain playback queues no lyric request before the lyrics page or stock access asks')
+    ask(m); m.screen(0)
+    m.call(PSYMS['ne_play_step'], a0=1450, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs,
+           'no lyric request starts while the screen is off')
+    m.screen(1)
     m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the first session tick queues the lyric worker for the playing song id (4000)')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the session tick queues the lyric worker once lyrics are wanted (4000)')
     expect(any(q['url'].endswith('/api/song/lyric') and form_dict(q)['id'] == '4000' for q in m.site.reqs),
            'the lyric worker requests lyrics for the playing song id (4000)')
     m.calls = []
@@ -3254,7 +3392,7 @@ def lyric_tests(ctx):
     specs = _specs([4001]); rows = _rows_buf(m, specs)
     expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(m, 1000) and m.played is not None,
            'a second session starts')
-    m.play([m.played[0][0]], 0); m.site.reqs.clear(); m.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})]
+    m.play([m.played[0][0]], 0); ask(m); m.site.reqs.clear(); m.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})]
     m.wifi = -1
     m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
     m.wifi = 4
@@ -3279,11 +3417,11 @@ def lyric_tests(ctx):
     specs = _specs([4100, 4101]); rows = _rows_buf(m, specs)
     expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(m, 1000) and m.played is not None,
            'a two-track session starts')
-    recs = m.played[0]; m.play(recs, 0); m.site.reqs.clear()
+    recs = m.played[0]; m.play(recs, 0); ask(m); m.site.reqs.clear()
     lrc2 = '[00:00.00] Second song\n[00:03.00] line two\n'
     m.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc2}})]
     m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)   # queues song 4100
-    m.play(recs, 1)                                             # switch to 4101 before the worker runs
+    m.play(recs, 1); ask(m)                                     # switch to 4101 before the worker runs
     m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)   # queues 4101 and cancels 4100's queued job
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the current track lyric job runs')
     m.calls = []
@@ -3305,7 +3443,7 @@ def lyric_tests(ctx):
     rows = _rows_buf(m, _specs([4200]))
     expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(m, 1000) and m.played is not None,
            'a session for a song without lyrics starts')
-    m.play([m.played[0][0]], 0); m.site.reqs.clear(); m.site.answers = [_body({'code': 200, 'lrc': {'version': 0, 'lyric': ''}})]
+    m.play([m.played[0][0]], 0); ask(m); m.site.reqs.clear(); m.site.answers = [_body({'code': 200, 'lrc': {'version': 0, 'lyric': ''}})]
     m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the no-lyrics answer is fetched')
     m.calls = []
@@ -3327,7 +3465,24 @@ def lyric_tests(ctx):
     rows = _rows_buf(m, _specs([4300]))
     expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(m, 1000) and m.played is not None,
            'a session for the kill-switch check starts')
-    m.play([m.played[0][0]], 0); m.site.reqs.clear(); m.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})]
+    # hook 49 asking for a missing NetEase lyric marks it wanted and queues the download
+    mh = play_m([_url_answer(['4310'])], cls=LyricMachine)
+    mh.handlers[pod.FUNCTIONS['mclLoadExLyric'][2]] = 'mclLoadExLyric'; mh.handlers[PSYMS['ly_reload']] = 'ly_reload'
+    rowh = _rows_buf(mh, _specs([4310]))
+    expect(_s32(mh.call(PSYMS['ne_play_start'], a0=rowh, a1=1, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(mh, 1000) and mh.played is not None,
+           'a session for the hook-49 lyric trigger starts')
+    mh.play([mh.played[0][0]], 0); mh.site.reqs.clear(); mh.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})]
+    mh.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(mh.call(PSYMS['ne_api_step'], count=100_000_000) == 0 and not mh.site.reqs,
+           'hook 49 is not asked yet: no lyric request starts on its own')
+    hbuf = mh.alloc(0x400); mh.u.mem_write(hbuf, b'/mnt/mmc/missing.LRC\0')
+    expect(_s32(mh.call(PSYMS['ly_lrc_access'], a0=hbuf, a1=4, count=200_000_000)) == -1, 'hook 49 falls back on a cache miss')
+    mh.call(PSYMS['ne_play_step'], a0=1600, count=80_000_000)
+    expect(mh.call(PSYMS['ne_api_step'], count=120_000_000) == 1
+           and any(form_dict(q).get('id') == '4310' for q in mh.site.reqs),
+           'the hook-49 miss marks the lyric wanted and the next tick fetches it')
+
+    m.play([m.played[0][0]], 0); ask(m); m.site.reqs.clear(); m.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})]
     m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000); m.call(PSYMS['ne_api_step'], count=120_000_000); m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
     buf = m.alloc(0x400); m.u.mem_write(buf, b'/mnt/mmc/stream.LRC\0')
     expect(_s32(m.call(PSYMS['ly_lrc_access'], a0=buf, a1=4, count=200_000_000)) == 0 and m.read_cstr(buf) != '/mnt/mmc/stream.LRC',
@@ -3683,6 +3838,7 @@ def paging_tests(ctx):
     m.props[(m.sv, 'yoffset')] = 4500; m.setword(m.sv + O['SC_YOFF'], 4500)
     visible = [x for x in paint_text(m, 4500) if x.startswith('PL ')]
     page_tap(m, text_y(m, visible[0], off=4500), off=4500)
+    m.wall += NE_LIST_TTL_S + 1
     page_click(m, 'btn_return')
     expect(m.props.get((m.sv, 'yoffset')) == 4500 and any(x.startswith('PL ') for x in paint_text(m, 4500)),
            'Back to the deep scroll shows the cached pages immediately')
@@ -3938,13 +4094,15 @@ def charts_tests(ctx):
     expect(detail and form_dict(detail[-1]).get('id') == str(chart_ids[name]), 'the tapped visible chart opens its own songs')
     expect('Song A' in paint_text(m), 'the chart songs page paints after scrolling into a chart')
     page_click(m, 'btn_return')
-    expect(m.props.get((m.sv, 'yoffset')) == off and m.wtext.get(m.widgets['label_status']) == 'Loading…',
-           'Back to the chart list restores its offset while the list reloads')
-    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the chart list reload job runs after Back')
+    expect(m.props.get((m.sv, 'yoffset')) == off
+           and m.props.get((m.widgets['label_status'], 'visible')) == 0
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 0,
+           'Back to the fresh chart list restores its offset from cache without Loading')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'the fresh chart cache queues no reload after Back')
     page_tick(m)
     texts = paint_text(m, off)
     top = [q for q in m.site.reqs if q['url'].endswith('/api/toplist')]
-    expect(name in texts and 'Song A' not in texts and m.props.get((m.sv, 'yoffset')) == off and len(top) == 2,
+    expect(name in texts and 'Song A' not in texts and m.props.get((m.sv, 'yoffset')) == off and len(top) == 1,
            f'Back restores the chart list rows at the saved offset without song rows ({texts}, {len(top)})')
     page_click(m, 'btn_return')
     texts = paint_text(m)
@@ -4347,16 +4505,18 @@ def artist_ui_tests(ctx):
     expect(init_calls[-1] == ('7', '1', '0', '0') and selected_pill(m, '#', 2)
            and 'Init 7/1/0/0 0' in paint_text(m),
            f'tapping # requests initial 0 ({init_calls[-1]})')
+    m.wall += NE_LIST_TTL_S + 1
     tap_chip(m, 'Popular', 2)
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     expect(init_calls[-1] == ('7', '1', '-1', '0') and selected_pill(m, 'Popular', 2),
-           f'tapping Popular requests initial -1 ({init_calls[-1]})')
+           f'tapping Popular requests initial -1 once its cache expired ({init_calls[-1]})')
     n_before = len(init_calls)
     tap_chip(m, 'Popular', 2)
     expect(len(init_calls) == n_before and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
            'tapping the already selected initial chip does not reload')
 
     # a selected letter carries through paging and area/type changes
+    m.wall += NE_LIST_TTL_S + 1
     tap_chip(m, 'C', 2)
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     scroll_bottom(m); page_tick(m)
@@ -4517,6 +4677,7 @@ def artist_ui_tests(ctx):
     m.traps[PSYMS['ne_play_start']] = 'play'; m.handlers[PSYMS['ne_play_start']] = 'play_trap'; m.trap_log = []
     page_tap(m, text_y(m, 'Song A'))
     expect(m.trap_log and m.trap_log[0][2:] == (2, 0, 0), 'an artist album song plays through ne_play_start')
+    m.wall += NE_LIST_TTL_S + 1
     page_click(m, 'btn_return')
     bottom = max(0, m.props.get((m.sv, 'virtual_h'), 0) - O['GRID_VIEW_H'])
     expect(m.wtext.get(m.widgets['label_title']) == 'Albums'
@@ -4566,6 +4727,7 @@ def artist_ui_tests(ctx):
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_click(m, 'btn_return')
     expect(m.wtext.get(m.widgets['label_title']) == 'CN Male 7', 'Back from Albums restores the artist L1')
+    m.wall += NE_LIST_TTL_S + 1
     page_click(m, 'btn_return')
     expect(m.wtext.get(m.widgets['label_title']) == 'Artists'
            and m.props.get((m.widgets['label_status'], 'visible')) == 0
@@ -4873,12 +5035,14 @@ def cache_tests(ctx):
     expect(idx1 != idx0 and b'1001' in idx1, 'the first flush saves the lazy touch')
     expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1002'), count=5_000_000)) == 1, 'second lazy touch is accepted')
     m.call(PSYMS['ne_cache_flush'], a0=3000, a1=0, count=5_000_000)
-    expect(m.fs.get(NE_AUDIO_INDEX) == idx1, 'a second flush inside 5 s is throttled')
-    m.call(PSYMS['ne_cache_flush'], a0=6000, a1=0, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == idx1, 'a second flush inside 30 s is throttled')
+    m.call(PSYMS['ne_cache_flush'], a0=30999, a1=0, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == idx1, 'the throttle still holds just before 30 s')
+    m.call(PSYMS['ne_cache_flush'], a0=31000, a1=0, count=5_000_000)
     idx2 = bytes(m.fs[NE_AUDIO_INDEX])
-    expect(idx2 != idx1, 'the next flush after 5 s writes the new LRU')
+    expect(idx2 != idx1, 'the next flush after 30 s writes the new LRU')
     expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1001'), count=5_000_000)) == 1, 'third lazy touch is accepted')
-    m.call(PSYMS['ne_cache_flush'], a0=6100, a1=1, count=5_000_000)
+    m.call(PSYMS['ne_cache_flush'], a0=32000, a1=1, count=5_000_000)
     expect(m.fs.get(NE_AUDIO_INDEX) != idx2, 'force flush writes immediately')
     expect(s32(m.call(PSYMS['ne_cache_touch'], a0=m.cstr('1001'), count=5_000_000)) == 1, 'direct touch still saves at once')
 
@@ -5064,6 +5228,27 @@ def cache_tests(ctx):
     expect(s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('1108'), a1=buf, count=5_000_000)) == 1
            and _cache_ent_read(m, buf)['last'] >= 9 and state.get('cdn') is None,
            'Off mode playing a cached song advances its LRU but downloads nothing')
+
+    # track change and stop flush deferred LRU writes once each (the 30 s timer throttles in between)
+    m = play_m([_cache_play_route({})])
+    m.fs[NE_CACHE_SET] = b'0\n'
+    _cache_file(m, '1201', 'flac', b'fLaC' + b'1' * 40); _cache_file(m, '1202', 'mp3', b'ID3' + b'2' * 40)
+    _cache_index(m, [{'id': '1201', 'title': 'One', 'size': 44, 'last': 1, 'saved': 1, 'type': 'flac'},
+                     {'id': '1202', 'title': 'Two', 'size': 43, 'last': 2, 'saved': 2, 'type': 'mp3'}], next_seq=5)
+    rows = _rows_buf(m, _specs([1201, 1202])); m.wifi = -1
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0 and m.played is not None,
+           'a two-song cached session starts offline for the LRU flush test')
+    recs = m.played[0]; m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    idx0 = bytes(m.fs[NE_AUDIO_INDEX])
+    expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1201'), count=5_000_000)) == 1
+           and m.fs.get(NE_AUDIO_INDEX) == idx0, 'a lazy LRU touch stays memory-only after the first save')
+    m.play(recs, 1)
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    idx1 = bytes(m.fs[NE_AUDIO_INDEX])
+    expect(idx1 != idx0, 'a track change flushes the previous lazy LRU touch')
+    m.call(PSYMS['ne_play_stop'], count=2_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) != idx1, 'stopping the session force-flushes the last lazy touch')
 
     # Background mode: a mode switch, the kill switch and stop cancel an unfinished stream and clear its files
     for label, action in (('mode switch', lambda mm: s32(mm.call(PSYMS['ne_cache_set'], a0=0, count=2_000_000))),
@@ -5419,7 +5604,8 @@ NE_LIST_OWNER = NE_LIST_DIR + '/owner'
 NE_LIST_FILE_MAX = 1 << 20
 NE_LIST_MAX_ENTRIES = 256
 NE_LIST_MAX_TOTAL = 16 << 20
-LIST_SIZE = 40
+LIST_SIZE = 44
+NE_LIST_TTL_S = 300
 
 
 def _fnv1a(s):
@@ -5433,8 +5619,8 @@ def _list_file(key):
     return f'{NE_LIST_DIR}/{_fnv1a(key):08x}.lst'
 
 
-def _list_header(first_n=0, first_more=0, more=0, offset=0, truncated=0, row_count=0, key='k', magic='M1NL1'):
-    return f'{magic}\t{first_n}\t{first_more}\t{more}\t{offset}\t{truncated}\t{row_count}\t{key}\n'.encode()
+def _list_header(first_n=0, first_more=0, more=0, offset=0, truncated=0, row_count=0, key='k', magic='M1NL2', saved=1800000000):
+    return f'{magic}\t{first_n}\t{first_more}\t{more}\t{offset}\t{truncated}\t{row_count}\t{saved}\t{key}\n'.encode()
 
 
 def _list_line(row):
@@ -5456,7 +5642,7 @@ def _list_row_bytes(row):
     return bytes(out)
 
 
-def _list_write(m, rows, more=0, offset=0, truncated=0, first_n=0, first_more=0):
+def _list_write(m, rows, more=0, offset=0, truncated=0, first_n=0, first_more=0, saved=1800000000):
     base = m.alloc(max(1, len(rows)) * ROW_SIZE)
     for i, r in enumerate(rows):
         m.u.mem_write(base + i * ROW_SIZE, _list_row_bytes(r))
@@ -5472,6 +5658,7 @@ def _list_write(m, rows, more=0, offset=0, truncated=0, first_n=0, first_more=0)
     m.setword(st + 28, truncated)
     m.setword(st + 32, first_n)
     m.setword(st + 36, first_more)
+    m.setword(st + 40, saved)
     return st
 
 
@@ -5483,7 +5670,7 @@ def _list_read(m, st):
     rows = [_row(m, ptr + i * ROW_SIZE) for i in range(n)] if ptr and n else []
     return {'rows': rows, 'rows_n': n, 'rows_ptr': ptr, 'rows_more': si(12), 'rows_truncated': si(8),
             'rows_raw_n': m.word(st + 16), 'more': si(20), 'offset': si(24), 'truncated': si(28),
-            'first_n': si(32), 'first_more': si(36)}
+            'first_n': si(32), 'first_more': si(36), 'saved': m.word(st + 40)}
 
 
 def _list_out(m, fill=0):
@@ -5536,8 +5723,8 @@ def list_cache_tests(ctx):
     expect(_list_save(m, key, st) == 0, 'ne_list_save writes a nonempty list cache')
     path = _list_file(key)
     content = m.fs.get(path, b'')
-    expect(path in m.fs and content.startswith(b'M1NL1\t2\t1\t-1\t50\t1\t3\t' + key.encode() + b'\n'),
-           f'cache path is the key hash and the header carries metadata and the exact key ({content[:80]!r})')
+    expect(path in m.fs and content.startswith(b'M1NL2\t2\t1\t-1\t50\t1\t3\t' + str(m.wall).encode() + b'\t' + key.encode() + b'\n'),
+           f'cache path is the key hash and the header carries metadata, saved time and the exact key ({content[:100]!r})')
     expect(clean_title.encode() in content
            and content.split(b'\n')[1].split(b'\t')[4] == clean_title.encode(),
            f'saved strings replace controls with spaces and keep UTF-8 ({content.splitlines()[1]!r})')
@@ -5545,7 +5732,8 @@ def list_cache_tests(ctx):
     expect(_list_load(m, key, out) == 1, 'ne_list_load reads the cache back')
     got = _list_read(m, out)
     expect(got['rows_n'] == 3 and got['more'] == -1 and got['offset'] == 50 and got['truncated'] == 1
-           and got['first_n'] == 2 and got['first_more'] == 1 and got['rows'][0]['title'] == clean_title
+           and got['first_n'] == 2 and got['first_more'] == 1 and got['saved'] == m.wall
+           and got['rows'][0]['title'] == clean_title
            and got['rows'][0]['sub'] == '歌手' and got['rows'][0]['album'] == '专辑'
            and got['rows'][0]['art'] == 'https://img/封面?a=1&b=2' and got['rows'][0]['flags'] == NE_BADGE_VIP | NE_ROW_LIKED
            and got['rows'][0]['kind'] == NE_ROW_SONG and got['rows'][0]['dur'] == 234567
@@ -5601,9 +5789,9 @@ def list_cache_tests(ctx):
     valid = _list_header(first_n=1, first_more=0, more=0, offset=0, truncated=0, row_count=1, key='bad') + _list_line(good_row)
     bad_files = [
         ('empty', b''),
-        ('wrong magic', _list_header(key='bad', magic='M1NL2') + _list_line(good_row)),
+        ('wrong magic', _list_header(key='bad', magic='M1NL3') + _list_line(good_row)),
         ('missing newline', _list_header(row_count=0, key='bad')[:-1]),
-        ('missing fields', b'M1NL1\t0\t0\t0\n'),
+        ('missing fields', b'M1NL2\t0\t0\t0\n'),
         ('key mismatch', valid.replace(b'bad\n', b'other\n', 1)),
         ('row count too small', _list_header(row_count=0, key='bad') + _list_line(good_row)),
         ('row count too large', _list_header(row_count=1, key='bad')),
@@ -5880,9 +6068,9 @@ def _list_files(m):
 def _list_cache_info(m, path):
     raw = bytes(m.fs[path])
     head = raw.split(b'\n', 1)[0].decode('latin-1').split('\t')
-    assert len(head) == 8 and head[0] == 'M1NL1', f'bad list cache header in {path}: {head}'
+    assert len(head) == 9 and head[0] == 'M1NL2', f'bad list cache header in {path}: {head}'
     return {'raw': raw, 'first_n': int(head[1]), 'first_more': int(head[2]), 'more': int(head[3]),
-            'offset': int(head[4]), 'truncated': int(head[5]), 'row_count': int(head[6]), 'key': head[7]}
+            'offset': int(head[4]), 'truncated': int(head[5]), 'row_count': int(head[6]), 'saved': int(head[7]), 'key': head[8]}
 
 
 def _list_sync_dir(m):
@@ -5950,11 +6138,16 @@ def list_cache_ui_tests(ctx):
     page_tap(m, text_y(m, 'Recommended Playlists'))
     expect('Rec 0' in paint_text(m), 'reopening paints cached rows immediately')
     quiet(m, label='online cache hit')
-    expect(len(m.site.reqs) == reqs_before, 'the background refresh is queued but not sent before the worker step')
     off = 400
     m.props[(m.sv, 'yoffset')] = off
     scroll_to(m, off)
-    expect(step_job(m) == 1 and len(m.site.reqs) == reqs_before + 1, 'reopening still queues the background refresh')
+    expect(step_job(m) == 0 and len(m.site.reqs) == reqs_before,
+           'a cache hit within the TTL queues no background refresh')
+    page_click(m, 'btn_more'); page_click(m, 'rp_item1')
+    expect(step_job(m) == 1 and len(m.site.reqs) == reqs_before + 1,
+           'Refresh Data queues page 0 even within the TTL')
+    m.props[(m.sv, 'yoffset')] = off
+    scroll_to(m, off)
     page_tick(m)
     expect(m.fs[p1] == raw1 and not any(NE_LIST_DIR in str(c) for c in m.calls),
            'an equal background result does not rewrite the cache file')
@@ -5965,11 +6158,12 @@ def list_cache_ui_tests(ctx):
     page_click(m, 'btn_return')
     rows_b = [{'id': 200 + i, 'name': f'Fresh {i}', 'copywriter': f'New {i}', 'picUrl': f'https://img/n{i}'} for i in range(10)]
     state['rec'] = rows_b
+    m.wall += NE_LIST_TTL_S + 1   # expire the cache TTL
     page_tap(m, text_y(m, 'Recommended Playlists'))
-    expect('Rec 0' in paint_text(m), 'the changed list still shows cached rows before the refresh lands')
+    expect('Rec 0' in paint_text(m), 'the expired cache still shows cached rows before the refresh lands')
     m.props[(m.sv, 'yoffset')] = off
     scroll_to(m, off)
-    expect(step_job(m) == 1, 'the changed background request runs')
+    expect(step_job(m) == 1, 'the changed background request runs after the TTL')
     page_tick(m)
     t = paint_text(m)
     expect('Fresh 0' in t and 'Rec 0' not in t and sum(x.startswith('Fresh ') for x in t) >= 4,
@@ -6107,6 +6301,7 @@ def list_cache_ui_tests(ctx):
     rawfail = bytes(mf.fs[pfail])
     offstate['toplist_answer'] = {'rc': 0, 'code': 500, 'body': b''}
     page_click(mf, 'btn_return')
+    mf.wall += NE_LIST_TTL_S + 1
     page_tap(mf, text_y(mf, 'Official Charts'))
     expect('飙升榜' in paint_text(mf), 'the cached chart shows before its failing refresh')
     quiet(mf, label='before refresh failure')
@@ -6151,34 +6346,38 @@ def list_cache_ui_tests(ctx):
     expect(step_job(mp) == 1 and pcalls[-1][0] == 50, 'the second page request uses offset 50')
     page_tick(mp)
     pp1 = _list_files(mp)[0]
+    pinfo_before = _list_cache_info(mp, pp1)
+    expect(pinfo_before['row_count'] == 50,
+           f'the paging append is deferred (the cached file still has the first page: {pinfo_before["row_count"]})')
+
+    mp.wifi = 0
+    page_click(mp, 'btn_return')   # leaving flushes the deferred append
     pinfo = _list_cache_info(mp, pp1)
     expect(pinfo['first_n'] == 50 and pinfo['first_more'] == 1 and pinfo['more'] == 1
            and pinfo['offset'] == 52 and pinfo['row_count'] == 52
            and b'PL 1' in pinfo['raw'] and b'PL 52' in pinfo['raw'],
-           f'the accumulated cache keeps first-page metadata and both pages ({pinfo["first_n"]}, {pinfo["offset"]}, {pinfo["row_count"]})')
+           f'leaving saves the accumulated cache with first-page metadata and both pages ({pinfo["first_n"]}, {pinfo["offset"]}, {pinfo["row_count"]})')
     praw = pinfo['raw']
     nreqs = len(mp.site.reqs)
-
-    mp.wifi = 0
-    page_click(mp, 'btn_return')
     page_tap(mp, text_y(mp, 'Created Playlists'))
     offb = scroll_bottom(mp)
     expect('PL 52' in paint_text(mp, offb) and 'PL 1' in paint_text(mp), 'offline paged cache displays both pages immediately')
     quiet(mp, offb, 'offline paged hit')
     page_tick(mp)
     expect(step_job(mp) == 0 and len(mp.site.reqs) == nreqs and mp.fs[pp1] == praw,
-           'offline stale paging is suppressed and keeps the cache bytes')
+           'offline paging is suppressed and keeps the cache bytes')
     expect('Loading…' not in paint_text(mp, offb) and "Can't connect" not in paint_text(mp, offb),
-           'offline stale paged cache shows no footer loading or error')
+           'offline paged cache shows no footer loading or error')
 
     mp.wifi = 4
+    mp.wall += NE_LIST_TTL_S + 1
     page_click(mp, 'btn_return')
     page_tap(mp, text_y(mp, 'Created Playlists'))
     expect('PL 1' in paint_text(mp), 'online reopen shows the cached first page before refreshing')
     offp = scroll_bottom(mp)
     expect('PL 52' in paint_text(mp, offp), 'online reopen shows the accumulated second cached page before refreshing')
     page_tick(mp)
-    expect(step_job(mp) == 1 and pcalls[-1][0] == 0, 'the background first-page refresh runs')
+    expect(step_job(mp) == 1 and pcalls[-1][0] == 0, 'the background first-page refresh runs after the TTL')
     expect(step_job(mp) == 0 and len(pcalls) == 3,
            'stale/refreshing paging is blocked while the refresh result is pending')
     page_tick(mp)
@@ -6188,13 +6387,16 @@ def list_cache_ui_tests(ctx):
     expect(step_job(mp) == 1 and pcalls[-1][0] == 52,
            'after an equal refresh paging resumes from the cached next offset 52')
     page_tick(mp)
+    mp.clock += 2000
+    page_tick(mp)
     h3 = _list_cache_info(mp, pp1)
     expect(h3['first_n'] == 50 and h3['first_more'] == 1 and h3['more'] == 0
            and h3['offset'] == 53 and h3['row_count'] == 53
            and b'PL 53' in h3['raw'] and b'PL 1' in h3['raw'],
-           f'an appended page overwrites the full cache preserving first-page metadata ({h3["offset"]}, {h3["row_count"]})')
+           f'an appended page saves the full cache after the throttle, preserving first-page metadata ({h3["offset"]}, {h3["row_count"]})')
     expect('PL 53' in paint_text(mp, scroll_bottom(mp)), 'the appended third page paints at the bottom')
 
+    mp.wall += NE_LIST_TTL_S + 1
     page_click(mp, 'btn_return')
     pages[0] = pl_page([pl(200 + i, 'New') for i in range(3)], True)
     page_tap(mp, text_y(mp, 'Created Playlists'))
@@ -6245,14 +6447,16 @@ def list_cache_ui_tests(ctx):
     page_tap(mx, err_y, off=footer)
     expect(step_job(mx) == 1, 'tapping the footer retries the same page')
     page_tick(mx)
+    mx.clock += 2000; page_tick(mx)
     hx2 = _list_cache_info(mx, px)
     expect('PL 51' in paint_text(mx, scroll_bottom(mx)) and hx2['row_count'] == 51 and b'PL 51' in hx2['raw'],
-           'the retried append succeeds and saves the full accumulated cache')
+           'the retried append succeeds and saves the full accumulated cache after the throttle')
     raw_after_retry = bytes(mx.fs[px])
 
     # a failed cache save still updates the UI without an error
     mx.fail.add(('write', px + '.tmp'))
     pages2[0] = pl_page([pl(100 + i, 'SavedFail') for i in range(2)], False)
+    mx.wall += NE_LIST_TTL_S + 1
     page_click(mx, 'btn_return')
     page_tap(mx, text_y(mx, 'Created Playlists'))
     expect(step_job(mx) == 1, 'the save-failure refresh runs')
@@ -6284,7 +6488,7 @@ def list_cache_ui_tests(ctx):
            'a corrupt cache is a miss and the bad file is unlinked')
     expect(step_job(mcor) == 1, 'the corrupt-cache list requests fresh rows')
     page_tick(mcor)
-    expect('Rec 0' in paint_text(mcor) and pc in mcor.fs and mcor.fs[pc].startswith(b'M1NL1\t'),
+    expect('Rec 0' in paint_text(mcor) and pc in mcor.fs and mcor.fs[pc].startswith(b'M1NL2\t'),
            'the fresh response replaces the corrupt cache with a valid file')
 
     # ---- local like flag is UI-only: paging append saves cache and equal refresh keeps cached pages
@@ -6333,6 +6537,7 @@ def list_cache_ui_tests(ctx):
     page_tick(ml)
     expect(step_job(ml) == 1 and prog_calls[-1][0] == 50, 'paging after a local like requests offset 50')
     page_tick(ml)
+    ml.clock += 2000; page_tick(ml)
     h1 = _list_cache_info(ml, pfile)
     row_flags = int(h1['raw'].split(b'\n')[1].split(b'\t')[1])
     expect(h1['row_count'] == 51 and h1['first_n'] == 50 and h1['first_more'] == 1
@@ -6340,9 +6545,10 @@ def list_cache_ui_tests(ctx):
            f'a paging append after a local like saves the full cache with UI-only like bits masked ({row_flags})')
     praw1 = h1['raw']
 
+    ml.wall += NE_LIST_TTL_S + 1
     page_click(ml, 'btn_return')
     expect('Podcast X' in paint_text(ml), 'Back to subscriptions before the equal program refresh')
-    expect(step_job(ml) == 1, 'the subscriptions background refresh runs after Back')
+    expect(step_job(ml) == 1, 'the stale subscriptions background refresh runs after Back')
     page_tick(ml)
     page_tap(ml, text_y(ml, 'Podcast X'))
     expect('Ep 1' in paint_text(ml), 'the reopened cached program list shows rows before refreshing')

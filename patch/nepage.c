@@ -21,6 +21,8 @@
 #include "nepage.h"
 
 #define NE_PAGE_MS 250u
+#define NE_LIST_TTL_S 300u
+#define NE_LIST_SAVE_MS 2000u
 #define NP_ROW_H POD_ROW_H
 #define NP_TRACK_H LIST_ROW_H
 #define NP_TOP_MENU 60
@@ -113,7 +115,7 @@ static struct {
     ne_rows_t rows;
     np_frame_t stack[NP_FRAMES];
     int depth;
-    unsigned gen, req_gen, timer, auth_gen;
+    unsigned gen, req_gen, timer, timer_ms, auth_gen;
     int waiting_kind, loading, account_pending, account_loaded, logged, vip;
     const char *error_key;
     char uid[NE_ID], nick[96];
@@ -124,7 +126,9 @@ static struct {
     int like_wait, like_idx[8], nlike_idx;
     int cover_wait;
     int page_offset, page_more, page_loading_more, page_error;
-    int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok;
+    unsigned page_retry_at;
+    int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok, force_refresh, cache_dirty, dark;
+    unsigned cache_dirty_ms;
     char cache_key[NE_LIST_KEY_MAX];
     int filter_down;
     int art_area_x[NP_ART_AREA_N], art_area_w[NP_ART_AREA_N];
@@ -137,6 +141,7 @@ static struct {
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
+static int neg_tick(const void *timer);
 static void np_redraw(void);
 static void np_retry_more(void);
 static void np_search_done(const char *text);
@@ -559,6 +564,8 @@ static int np_cache_key(char *out, unsigned cap) {
 
 static void np_cache_save(void) {
     if (!np.cache_ok) return;
+    np.cache_dirty = 0;
+    np.cache_dirty_ms = 0;
     unsigned char liked[(NE_ROWS_MAX + 7) / 8];
     memset(liked, 0, sizeof liked);
     for (int i = 0; i < np.rows.n && i < NE_ROWS_MAX; ++i)
@@ -581,6 +588,16 @@ static void np_cache_save(void) {
     (void)ne_list_save(np.cache_key, &c);
     for (int i = 0; i < np.rows.n && i < NE_ROWS_MAX; ++i)
         if (liked[i >> 3] & (1u << (i & 7))) np.rows.v[i].flags |= NP_ROW_LIKED;
+}
+
+static void np_cache_defer(void) {
+    if (!np.cache_ok) return;
+    if (!np.cache_dirty) np.cache_dirty_ms = (unsigned)time_now_ms();
+    np.cache_dirty = 1;
+}
+
+static void np_cache_flush(void) {
+    if (np.cache_dirty) np_cache_save();
 }
 
 static int np_cache_str_same(const char *a, const char *b) {
@@ -613,6 +630,9 @@ static int np_cache_same(const ne_rows_t *fresh, int more) {
 static void np_load(int keep) {
     (void)keep;
     if (np.depth < 0 || np.depth >= NP_FRAMES) return;
+    np_cache_flush();
+    int force = np.force_refresh;
+    np.force_refresh = 0;
     rowmenu_close(&np.rm);
     rowmenu_close(&np.popup);
     if (np.waiting_kind && np.req_gen) ne_api_drop(np.waiting_kind, np.req_gen);
@@ -632,11 +652,14 @@ static void np_load(int keep) {
     np.page_more = 0;
     np.page_loading_more = 0;
     np.page_error = 0;
+    np.page_retry_at = 0;
     np.refreshing = 0;
     np.cache_stale = 0;
     np.cache_first_n = 0;
     np.cache_first_more = 0;
     np.cache_ok = 0;
+    np.cache_dirty = 0;
+    np.cache_dirty_ms = 0;
     np.cache_key[0] = 0;
     np.filter_down = 0;
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
@@ -657,12 +680,14 @@ static void np_load(int keep) {
         np_build_cached_rows();
         np_update_layout();
     } else {
-        int hit = 0;
+        int hit = 0, fresh = 0;
         if (np_cache_key(np.cache_key, sizeof np.cache_key)) {
             np.cache_ok = 1;
             ne_list_cache_t lc;
             if (ne_list_load(np.cache_key, &lc)) {
                 hit = 1;
+                unsigned now = (unsigned)time((long *)0);
+                fresh = lc.saved && now >= lc.saved && now - lc.saved < NE_LIST_TTL_S;
                 np.rows = lc.rows;
                 np.page_offset = lc.offset;
                 np.page_more = lc.more;
@@ -673,29 +698,35 @@ static void np_load(int keep) {
                 np.error_key = 0;
             }
         }
-        if (!hit) np.loading = 1;
-        np.waiting_kind = NE_KIND_ROWS;
-        np.req_gen = np.gen;
-        int r;
-        if (f->kind == NP_ARTISTS)
-            r = ne_api_artists(f->area, f->type, f->initial, 0, np.gen);
-        else {
-            int scope = np_scope_for(f->kind);
-            r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
-        }
-        if (r != NE_OK) {
+        if (hit && fresh && !force) {
             np.waiting_kind = 0;
             np.req_gen = 0;
-            np.loading = 0;
-            if (hit) {
-                np.refreshing = 0;
-                np.error_key = 0;
-                np.cache_stale = 1;
-            } else
-                np.error_key = np_err_key(r);
-        } else if (hit) {
-            np.refreshing = 1;
-            np.loading = 0;
+            np.cache_stale = 0;
+        } else {
+            if (!hit) np.loading = 1;
+            np.waiting_kind = NE_KIND_ROWS;
+            np.req_gen = np.gen;
+            int r;
+            if (f->kind == NP_ARTISTS)
+                r = ne_api_artists(f->area, f->type, f->initial, 0, np.gen);
+            else {
+                int scope = np_scope_for(f->kind);
+                r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
+            }
+            if (r != NE_OK) {
+                np.waiting_kind = 0;
+                np.req_gen = 0;
+                np.loading = 0;
+                if (hit) {
+                    np.refreshing = 0;
+                    np.error_key = 0;
+                    np.cache_stale = 1;
+                } else
+                    np.error_key = np_err_key(r);
+            } else if (hit) {
+                np.refreshing = 1;
+                np.loading = 0;
+            }
         }
         np_update_layout();
     }
@@ -943,6 +974,7 @@ static void np_on_popup(int row, int act) {
     if (act == 0)
         nelogin_open();
     else if (act == 1) {
+        np.force_refresh = 1;
         np.account_loaded = 0;
         np_load(0);
     } else if (act == 2)
@@ -1312,6 +1344,7 @@ static int np_tap_retry(void) {
         return 1;
     }
     if (np.error_key) {
+        np.force_refresh = 1;
         np_load(1);
         return 1;
     }
@@ -1518,10 +1551,26 @@ static void np_session_reset(int clear) {
     np_load(0);
 }
 
+static unsigned np_want_ms(void) { return m1_screen_lit() ? NE_PAGE_MS : POD_DARK_MS; }
+
+static void np_retime(unsigned want) {
+    if (np.timer && np.timer_ms != want && timer_modify(np.timer, want) == RET_OK) np.timer_ms = want;
+}
+
+static int np_arm(void) {
+    if (!np.win) return 0;
+    if (!np.timer) {
+        np.timer_ms = np_want_ms();
+        np.timer = timer_add(neg_tick, (void *)0, np.timer_ms);
+    }
+    return np.timer != 0;
+}
+
 static int np_on_fg(void *ctx, void *e) {
     (void)ctx;
     (void)e;
     if (!np.win) return RET_OK;
+    np_arm();
     int logged = ne_api_logged_in() ? 1 : 0;
     unsigned ag = ne_auth_gen();
     if (logged != np.logged || ag != np.auth_gen) {
@@ -1545,12 +1594,31 @@ static int np_on_fg(void *ctx, void *e) {
     return RET_OK;
 }
 
+static int neg_on_bg(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    if (!np.win) return RET_OK;
+    m1_timer_stop(&np.timer);
+    np.timer_ms = 0;
+    np.dark = 0;
+    np_cache_flush();
+    ne_cache_flush((unsigned)time_now_ms(), 1);
+    ne_cover_cancel_queued();
+    rowmenu_close(&np.rm);
+    rowmenu_close(&np.popup);
+    grid_press_end(&np.down, &np.press, np.sv);
+    np.retry_down = np.filter_down = 0;
+    return RET_OK;
+}
+
 static int neg_on_destroy(void *ctx, void *e) {
     (void)e;
     if (ctx != np.win || !ctx) return RET_OK;
+    np_cache_flush();
     if (np.waiting_kind && np.req_gen) ne_api_drop(np.waiting_kind, np.req_gen);
     ne_api_drop(NE_KIND_ROWS, 0);
     m1_timer_stop(&np.timer);
+    ne_cover_cancel_queued();
     rowmenu_free(&np.rm);
     rowmenu_free(&np.popup);
     if (np.rows.v) ne_rows_free(&np.rows);
@@ -1695,7 +1763,10 @@ static int np_request_more(void) {
         np.page_loading_more = 0;
         np.waiting_kind = 0;
         np.req_gen = 0;
-        np.page_error = r;
+        if (np.cache_ok && (r == NE_NOWIFI || r == NE_NOCLOCK || r == NE_NOCERT))
+            np.page_retry_at = (unsigned)time_now_ms() + 5000u;
+        else
+            np.page_error = r;
     }
     return 1;
 }
@@ -1728,7 +1799,7 @@ static void np_handle_rows(ne_result_t *r) {
                 np.page_more = old_more;
                 np.page_error = NE_ERR;
             } else
-                np_cache_save();
+                np_cache_defer();
         }
         np_update_layout();
         np_update_status();
@@ -1833,7 +1904,23 @@ static void np_handle_rows(ne_result_t *r) {
 static int neg_tick(const void *timer) {
     (void)timer;
     if (!np.win) return RET_OK;
-    ne_play_step((unsigned)time_now_ms());
+    if (!m1_screen_lit()) {
+        if (!np.dark) {
+            np.dark = 1;
+            np_cache_flush();
+            ne_cache_flush((unsigned)time_now_ms(), 1);
+            ne_cover_cancel_queued();
+        }
+        np_retime(POD_DARK_MS);
+        return RET_REPEAT;
+    }
+    if (np.dark) {
+        np.dark = 0;
+        np.dirty = 1;
+    }
+    np_retime(NE_PAGE_MS);
+    unsigned now = (unsigned)time_now_ms();
+    if (!ne_play_timer_active()) ne_play_step(now);
     while (np.waiting_kind) {
         ne_result_t r;
         if (!ne_api_take_match(np.waiting_kind, np.req_gen, &r)) break;
@@ -1860,9 +1947,10 @@ static int neg_tick(const void *timer) {
         np_cover_tick();
         if (--np.cover_wait == 0) np.cover_wait = 0;
     }
+    if (np.cache_dirty && (int)(now - np.cache_dirty_ms) >= (int)NE_LIST_SAVE_MS) np_cache_flush();
     if (np.depth >= 0 && np_paged_kind(np.stack[np.depth].kind) && np.page_more && !np.loading && !np.waiting_kind &&
-        !np.page_loading_more && !np.page_error && !np.cache_stale && !np.refreshing && np.rows.n < NE_ROWS_MAX &&
-        np_off() + GRID_VIEW_H + NP_PAGE_NEAR >= np_content_h()) {
+        !np.page_loading_more && !np.page_error && (int)(now - np.page_retry_at) >= 0 && !np.cache_stale &&
+        !np.refreshing && np.rows.n < NE_ROWS_MAX && np_off() + GRID_VIEW_H + NP_PAGE_NEAR >= np_content_h()) {
         if (np_request_more()) np.dirty = 1;
     }
     if (np.dirty) {
@@ -1891,6 +1979,7 @@ int nemusic_open(void) {
     }
     widget_on(np.win, EVT_DESTROY, neg_on_destroy, np.win);
     widget_on(np.win, EVT_WINDOW_TO_FG, np_on_fg, (void *)0);
+    widget_on(np.win, EVT_WINDOW_TO_BG, neg_on_bg, (void *)0);
     m1_bind(np.win, "btn_return", np_on_back, (void *)0);
     m1_bind(np.win, "btn_backtoplayer", m1_on_player, (void *)0);
     np.list_w = widget_lookup(np.win, "nemusic_listview", 1);
@@ -1947,8 +2036,7 @@ int nemusic_open(void) {
     np.stack[0].title_key = 1;
     np.stack[0].area = np.stack[0].type = np.stack[0].initial = -1;
     np_copy(np.stack[0].title, sizeof np.stack[0].title, "NetEase Cloud Music");
-    np.timer = timer_add(neg_tick, (void *)0, NE_PAGE_MS);
-    if (!np.timer) {
+    if (!np_arm()) {
         navigator_back();
         return -1;
     }

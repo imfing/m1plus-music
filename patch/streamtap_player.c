@@ -14,7 +14,7 @@
 
 #define STREAM_READ 0x4a6014u
 #define STREAMTAP_SLOTS 4
-#define STREAMTAP_RECHECK_MS 500
+#define STREAMTAP_RECHECK_MS 1000
 
 static unsigned long long tap_mutex[8] __attribute__((section(".data")));
 
@@ -151,7 +151,7 @@ static void ctl_invalid_locked(void) {
     ctl.host[0] = 0;
 }
 
-/* Re-read the control file at most every 500 ms unless forced. A missing/invalid/killed control or a generation
+/* Re-read the control file at most every 1000 ms unless forced. A missing/invalid/killed control or a generation
  * change aborts every active slot and resets used_total; the same generation only updates max_file/max_total/host. */
 static void ctl_load_locked(int force) {
     long long now = now_ms();

@@ -409,14 +409,18 @@ def player_tests(ctx):
     expect(got == 0 and done not in p.files and part not in p.files,
            'a failed .done write removes both .done and .part')
 
-    # ---- generation change after the 500 ms control cache expires removes old part
+    # ---- generation change after the 1000 ms control cache expires removes old part
     p = player()
     s = p.stream(URL)
     part7, done7 = tap_paths(URL, 7)
     p.read(s, 40, b'g' * 40)
     expect(part7 in p.files, 'gen 7 part exists before the control change')
     p.files[CTL] = ctl(gen=8, max_file=100, max_total=200)
-    p.clock += 1000
+    p.clock += 999
+    got, out = p.read(s, 5, b'j' * 5)
+    expect(got == 5 and out == b'j' * 5 and part7 in p.files and done7 not in p.files,
+           'the control file is not re-read before the 1000 ms cache interval')
+    p.clock += 1
     got, out = p.read(s, 10, b'h' * 10)
     expect(got == 10 and out == b'h' * 10 and part7 not in p.files and done7 not in p.files,
            'gen change after clock += 1000 unlinks the old part')
@@ -427,7 +431,7 @@ def player_tests(ctx):
     expect(got == 15 and p.files.get(part8) == newdata and done8 not in p.files,
            'a new stream then writes under the new generation')
 
-    # ---- new stream with a new generation at pos0 reloads control within the 500 ms cache interval
+    # ---- new stream with a new generation at pos0 reloads control within the 1000 ms cache interval
     p = player()
     s = p.stream(URL)
     part7, done7 = tap_paths(URL, 7)
@@ -439,7 +443,7 @@ def player_tests(ctx):
     part8, done8 = tap_paths(URL, 8)
     expect(got == 30 and out == data8 and part7 not in p.files and done7 not in p.files
            and p.files.get(part8) == data8 and done8 not in p.files,
-           'a new stream at pos0 reloads a changed control within 500 ms, aborts the old-gen slot and writes the new gen part')
+           'a new stream at pos0 reloads a changed control within 1000 ms, aborts the old-gen slot and writes the new gen part')
 
     # ---- multi-stream: separate parts, duplicate not opened, 5th evicts oldest
     p = player(max_file=200, max_total=1000)

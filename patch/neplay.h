@@ -25,4 +25,5 @@ int ne_rec_liked(void *rec);
 int ne_like_toggle(void *rec);
 int ne_start_playqueue(int idx);
 void ne_play_step(unsigned now_ms);
+int ne_play_timer_active(void);
 void ne_play_stop(void); /* explicit stop / logout: drop the session without writing the queue */

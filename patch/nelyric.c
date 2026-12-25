@@ -26,6 +26,22 @@ static struct {
     int fails;
 } nl __attribute__((section(".scratch")));
 
+/* The song whose lyrics were asked for (hook 49 access or the visible lyrics page); others are not fetched. */
+static char lyric_want_id[NE_ID] __attribute__((section(".scratch")));
+
+static void lyric_want(const char *song_id) {
+    unsigned n = 0;
+    if (!song_id) return;
+    while (song_id[n] && n + 1 < sizeof lyric_want_id) lyric_want_id[n] = song_id[n], ++n;
+    lyric_want_id[n] = 0;
+}
+
+void ne_lyric_request_current(void) {
+    void *rec = cc_playing();
+    char sid[NE_ID];
+    if (rec && ne_rec_ours(rec) && ne_rec_song_id(rec, sid, sizeof sid)) lyric_want(sid);
+}
+
 typedef struct {
     char name[64];
     unsigned mt, ns, sz;
@@ -45,9 +61,9 @@ int ne_lyric_cache_exists(const char *song_id) {
 
 int ne_lyric_access(void *rec, char *path, unsigned cap) {
     char sid[NE_ID], p[80];
-    if (!rec || !path || !cap || !ne_rec_ours(rec) || !ne_rec_song_id(rec, sid, sizeof sid) ||
-        !ne_lyric_cache_exists(sid))
-        return 0;
+    if (!rec || !path || !cap || !ne_rec_ours(rec) || !ne_rec_song_id(rec, sid, sizeof sid)) return 0;
+    lyric_want(sid);
+    if (!ne_lyric_cache_exists(sid)) return 0;
     ne_lyric_cache_path(sid, p, sizeof p);
     unsigned n = 0;
     while (p[n]) ++n;
@@ -142,6 +158,7 @@ void ne_lyric_step(unsigned now_ms) {
         if (was_retry) lyric_reload_if_current(cur);
         return;
     }
+    if (strcmp(cur, lyric_want_id) || !m1_screen_lit()) return;
     if (nl.state == 3 && (int)(now_ms - nl.retry_at) < 0) return;
     if (!m1_card_mounted()) {
         nl.state = 3;

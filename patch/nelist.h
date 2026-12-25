@@ -13,6 +13,7 @@
 typedef struct {
     ne_rows_t rows;
     int more, offset, truncated, first_n, first_more;
+    unsigned saved; /* wall-clock save time (or 0 to stamp now) */
 } ne_list_cache_t;
 
 /* Load key's list cache into out (zeroed on a miss); 1 valid cache (even with no rows), 0 miss/corrupt/invalid. Corrupt/unreadable-over-cap files are removed. */

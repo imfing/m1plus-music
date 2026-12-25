@@ -18,7 +18,7 @@
 static struct {
     void *win;
     void *card, *qr_code, *status, *nick_w, *vip_w, *retry, *import, *logout;
-    unsigned timer, gen;
+    unsigned timer, timer_ms, gen;
     int state, waiting_kind;
     const char *status_key;
     unsigned qr_start, next_poll;
@@ -315,9 +315,31 @@ static int nl_on_paint(void *ctx, void *e) {
     return RET_OK;
 }
 
+static int nl_tick(const void *timer);
+
+static unsigned nl_want_ms(void) { return m1_screen_lit() ? NL_TICK_MS : POD_DARK_MS; }
+
+static void nl_retime(unsigned want) {
+    if (nl.timer && nl.timer_ms != want && timer_modify(nl.timer, want) == RET_OK) nl.timer_ms = want;
+}
+
+static int nl_arm(void) {
+    if (!nl.win) return 0;
+    if (!nl.timer) {
+        nl.timer_ms = nl_want_ms();
+        nl.timer = timer_add(nl_tick, (void *)0, nl.timer_ms);
+    }
+    return nl.timer != 0;
+}
+
 static int nl_tick(const void *timer) {
     (void)timer;
     if (!nl.win) return RET_OK;
+    if (!m1_screen_lit()) {
+        nl_retime(POD_DARK_MS);
+        return RET_REPEAT;
+    }
+    nl_retime(NL_TICK_MS);
     if (nl.waiting_kind) {
         ne_result_t r;
         while (nl.waiting_kind && ne_api_take_match(nl.waiting_kind, nl.gen, &r)) {
@@ -355,7 +377,17 @@ static int nl_on_fg(void *ctx, void *e) {
     (void)ctx;
     (void)e;
     if (!nl.win) return RET_OK;
+    nl_arm();
     nl_update();
+    return RET_OK;
+}
+
+static int nl_on_bg(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    if (!nl.win) return RET_OK;
+    m1_timer_stop(&nl.timer);
+    nl.timer_ms = 0;
     return RET_OK;
 }
 
@@ -402,6 +434,7 @@ int nelogin_open(void) {
     }
     widget_on(nl.win, EVT_DESTROY, nl_on_destroy, nl.win);
     widget_on(nl.win, EVT_WINDOW_TO_FG, nl_on_fg, (void *)0);
+    widget_on(nl.win, EVT_WINDOW_TO_BG, nl_on_bg, (void *)0);
     m1_bind(nl.win, "btn_return", m1_on_back, (void *)0);
     m1_bind(nl.win, "btn_backtoplayer", m1_on_player, (void *)0);
     nl.card = widget_lookup(nl.win, "ne_qr_card", 1);
@@ -419,8 +452,7 @@ int nelogin_open(void) {
         return -1;
     }
     if (nl.status) label_set_line_wrap(nl.status, 1);
-    nl.timer = timer_add(nl_tick, (void *)0, NL_TICK_MS);
-    if (!nl.timer) {
+    if (!nl_arm()) {
         memset(&nl, 0, sizeof nl);
         navigator_back();
         return -1;

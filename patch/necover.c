@@ -35,6 +35,12 @@ static struct {
 } cs __attribute__((section(".scratch")));
 static unsigned ne_cov_mu[8] __attribute__((section(".scratch"), aligned(8)));
 
+/* Counters of NE_ART_DIR from the last scan; a store rescans only once per boot and after crossing a limit. */
+static struct {
+    int valid, files;
+    unsigned long long bytes;
+} ct __attribute__((section(".scratch")));
+
 typedef struct {
     char *p;
     unsigned n, cap;
@@ -163,7 +169,15 @@ static int cov_store(unsigned hash, int big, int cached, const char *data, unsig
     memcpy(base, path, dl);
     base[dl] = 0;
     if (m1_card_write(base, path, data, len, (const void *)0, 0) != 0) return 0;
-    if (!cached) ne_cover_trim();
+    if (!cached) {
+        if (!ct.valid)
+            ne_cover_trim();
+        else {
+            ct.files++;
+            ct.bytes += len;
+            if (ct.bytes > NE_ART_MAX || ct.files > 1024) ne_cover_trim();
+        }
+    }
     return 1;
 }
 
@@ -317,6 +331,21 @@ static int cov_ends(const char *s, const char *suf) {
     return 1;
 }
 
+void ne_cover_cancel_queued(void) {
+    pthread_mutex_lock(ne_cov_mu);
+    int kept = 0;
+    for (int k = 0; k < cs.count; ++k) {
+        int idx = (cs.head + k) % NE_COV_Q;
+        if (!cq[idx].cached) continue;
+        int dst = (cs.head + kept) % NE_COV_Q;
+        if (dst != idx) cq[dst] = cq[idx];
+        kept++;
+    }
+    cs.tail = (cs.head + kept) % NE_COV_Q;
+    cs.count = kept;
+    pthread_mutex_unlock(ne_cov_mu);
+}
+
 void ne_cached_cover_prune(const char *const *urls, int n) {
     if (!m1_card_mounted()) return;
     void *d = opendir(NE_CACHE_ART_DIR);
@@ -349,6 +378,7 @@ void ne_cached_cover_prune(const char *const *urls, int n) {
 }
 
 void ne_cover_trim(void) {
+    ct.valid = 0;
     if (!m1_card_mounted()) return;
     void *d = opendir(NE_ART_DIR);
     if (!d) return;
@@ -380,21 +410,31 @@ void ne_cover_trim(void) {
         }
     }
     closedir(d);
-    if (v && total > NE_ART_MAX && n > 0) {
-        for (int i = 0; i < n; ++i)
-            for (int j = i + 1; j < n; ++j)
-                if (v[j].mt < v[i].mt) {
-                    struct ent t = v[i];
-                    v[i] = v[j];
-                    v[j] = t;
-                }
-        int kill = n / 2;
-        if (kill < 1) kill = 1;
-        for (int i = 0; i < kill; ++i) {
-            char p[128];
-            snprintf(p, sizeof p, NE_ART_DIR "/%s", v[i].name);
-            unlink(p);
+    if (v) {
+        ct.valid = 1;
+        ct.files = n;
+        ct.bytes = total;
+        if (total > NE_ART_MAX && n > 0) {
+            for (int i = 0; i < n; ++i)
+                for (int j = i + 1; j < n; ++j)
+                    if (v[j].mt < v[i].mt) {
+                        struct ent t = v[i];
+                        v[i] = v[j];
+                        v[j] = t;
+                    }
+            int kill = n / 2;
+            if (kill < 1) kill = 1;
+            for (int i = 0; i < kill; ++i) {
+                char p[128];
+                snprintf(p, sizeof p, NE_ART_DIR "/%s", v[i].name);
+                unlink(p);
+                if (ct.bytes >= v[i].sz)
+                    ct.bytes -= v[i].sz;
+                else
+                    ct.bytes = 0;
+                if (ct.files > 0) ct.files--;
+            }
         }
+        free(v);
     }
-    if (v) free(v);
 }
