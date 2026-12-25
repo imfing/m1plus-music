@@ -22,6 +22,8 @@ ne_now_cover(void *rec); /* cached file path of the playing NetEase record's cov
 int ne_rec_song_id(void *rec, char *out,
                    unsigned cap); /* copies the stable NetEase song id of a queue record; 1 when written */
 int ne_rec_liked(void *rec);
+int ne_like_pending(void); /* queued playback + browse like requests waiting for an API result */
+void ne_play_cache_dropped(const char *song_id); /* cache file removed/evicted: invalidate matching playback slots */
 int ne_like_toggle(void *rec);
 int ne_start_playqueue(int idx);
 void ne_play_step(unsigned now_ms);

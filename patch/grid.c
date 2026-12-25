@@ -213,6 +213,7 @@ void grid_art(grid_t *g, grid_tile_t *t) {
 void grid_art_url(grid_t *g, grid_tile_t *t, const char *file) {
     unsigned *px;
     void *b;
+    grid_free_art(t);
     t->art = 2;
     if (!file || !(b = grid_bitmap(g, &px))) return;
     if (cc_decode(g->win, file, 1, (unsigned)g->side, g->person ? 2 : 1, px)) {
@@ -226,6 +227,7 @@ void grid_art_url(grid_t *g, grid_tile_t *t, const char *file) {
 void grid_art_res(grid_t *g, grid_tile_t *t, const char *name) {
     unsigned *px;
     void *b;
+    grid_free_art(t);
     t->art = 2;
     if (!(b = grid_bitmap(g, &px))) return;
     if (cc_decode(g->win, name, 0, (unsigned)g->side, 1, px)) {

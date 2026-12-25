@@ -698,6 +698,18 @@ static int in_m1plus(const char *abs) {
 static void need_writable(const char *abs) {
     if (in_m1plus(abs)) die(403, ".m1plus is read-only");
 }
+/* The card is case-insensitive (exFAT): reject a reserved /.m1plus path before resolve/lstat,
+   even when the request spells it with another case and the host filesystem is case-sensitive. */
+static void need_writable_vpath(const char *v) {
+    const char *p = v ? v : "", *n = ".m1plus";
+    while (*p == '/') p++;
+    for (; *n; p++, n++) {
+        char x = *p;
+        if (x >= 'A' && x <= 'Z') x = (char)(x + 32);
+        if (x != *n) return;
+    }
+    if (!*p || *p == '/') die(403, ".m1plus is read-only");
+}
 
 static int pjoin(char *dst, int n, const char *name) {
     int l = (int)strlen(name);
@@ -1134,7 +1146,9 @@ static void need_octet_stream(void) {
 
 static void op_mkdir(void) {
     static char dp[PMAX];
-    int dl = resolve_dir(param("path"), dp);
+    const char *path = param("path");
+    need_writable_vpath(path);
+    int dl = resolve_dir(path, dp);
     need_writable(dp);
     const char *name = param("name");
     if (!name) die(400, "no name");
@@ -1153,7 +1167,9 @@ static void op_mkdir(void) {
 static void op_rename(void) {
     static char fp[PMAX], tp2[PMAX];
     struct fst st;
-    int fl = resolve(param("path"), fp, 0, &st);
+    const char *path = param("path");
+    need_writable_vpath(path);
+    int fl = resolve(path, fp, 0, &st);
     if (fl == rootlen) die(403, "the card itself");
     need_writable(fp);
     const char *name = param("name");
@@ -1211,6 +1227,7 @@ static void op_move(void) {
     static char store[PSTORE];
     static char *src[MAXP];
     int k = 0, used = 0;
+    need_writable_vpath(param("to"));
     int dl = resolve_dir(param("to"), dp);
     need_writable(dp);
     const char *mode = param("conflict");
@@ -1220,6 +1237,7 @@ static void op_move(void) {
         if (strcmp(pk[i], "path")) continue;
         char path[PMAX];
         struct fst st;
+        need_writable_vpath(pv[i]);
         int l = resolve(pv[i], path, 0, &st);
         if (l == rootlen) die(403, "the card itself");
         need_writable(path);
@@ -1330,6 +1348,7 @@ static void op_delete(void) {
         if (strcmp(pk[i], "path")) continue;
         char path[PMAX];
         struct fst st;
+        need_writable_vpath(pv[i]);
         int l = resolve(pv[i], path, 0, &st);
         if (l == rootlen) die(403, "the card itself");
         need_writable(path);
@@ -1375,6 +1394,7 @@ static void op_upload(void) {
         if (!ok) die(400, "bad offset");
     }
     check_card_name(name);
+    need_writable_vpath(param("path"));
     int dl = resolve_dir(param("path"), dp);
     need_writable(dp);
     memcpy(fin, dp, (unsigned long)dl + 1);

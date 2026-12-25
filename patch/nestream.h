@@ -15,3 +15,7 @@ void ne_stream_disable(void);
 unsigned ne_stream_gen(void);
 /* Add freed cache bytes to the active session's total budget, capped at STREAMTAP_TOTAL_MAX; ignores failure. */
 void ne_stream_budget_add(unsigned bytes);
+/* Reduce the active session's total budget when a download reserves shared cache space; returns the bytes actually removed. */
+unsigned ne_stream_budget_shrink(unsigned long long bytes);
+/* Total bytes of active .part files left in STREAMTAP_DIR by the player tap (0 without a card/dir). */
+unsigned long long ne_stream_disk_bytes(void);

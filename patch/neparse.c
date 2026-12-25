@@ -229,6 +229,9 @@ static void ne_artists(const char *o, unsigned ol, char *out, unsigned cap) {
     ne_str(o, ol, "artist", out, cap);
 }
 
+static int ne_cover_url(const char *o, unsigned ol, const char *key, char *dst, unsigned cap);
+static int ne_url_ok(const char *url, unsigned len);
+
 /* A song object (daily songs, playlist tracks, recent, album tracks, song details). */
 static int ne_song_row(const char *o, unsigned ol, ne_row_t *r) {
     memset(r, 0, sizeof *r);
@@ -241,9 +244,9 @@ static int ne_song_row(const char *o, unsigned ol, ne_row_t *r) {
     unsigned all;
     if (ne_obj(o, ol, "al", &al, &all) || ne_obj(o, ol, "album", &al, &all)) {
         ne_str(al, all, "name", r->album, sizeof r->album);
-        ne_str(al, all, "picUrl", r->art, sizeof r->art);
+        ne_cover_url(al, all, "picUrl", r->art, sizeof r->art);
     }
-    if (!r->art[0]) ne_str(o, ol, "coverUrl", r->art, sizeof r->art);
+    if (!r->art[0]) ne_cover_url(o, ol, "coverUrl", r->art, sizeof r->art);
     r->duration_ms = ne_uint(o, ol, "dt");
     if (!r->duration_ms) r->duration_ms = ne_uint(o, ol, "duration");
     unsigned fee = ne_uint(o, ol, "fee");
@@ -252,7 +255,55 @@ static int ne_song_row(const char *o, unsigned ol, ne_row_t *r) {
     return 1;
 }
 
-static int ne_url_ok(const char *url, unsigned len);
+/* A cover URL member: http(s) only, controls/userinfo/unsafe characters refused, plain HTTP upgraded to https. */
+static int ne_cover_url(const char *o, unsigned ol, const char *key, char *dst, unsigned cap) {
+    const char *v;
+    unsigned vl;
+    if (ne_span(o, ol, key, &v, &vl) != PJ_M_STRING) return 0;
+    unsigned raw = vl >= 2 ? vl - 2 : 0;
+    if (raw >= NE_URL_MAX) return 0;
+    char u[NE_URL_MAX];
+    if (pj_member(o, ol, key, u, sizeof u) != PJ_M_STRING) return 0;
+    unsigned n = ne_len(u);
+    int https;
+    if (n >= 8 && (u[4] | 32) == 's' && u[5] == ':' && u[6] == '/' && u[7] == '/')
+        https = 1;
+    else if (n >= 7 && u[4] == ':' && u[5] == '/' && u[6] == '/')
+        https = 0;
+    else
+        return 0;
+    if ((u[0] | 32) != 'h' || (u[1] | 32) != 't' || (u[2] | 32) != 't' || (u[3] | 32) != 'p') return 0;
+    unsigned hs = https ? 8 : 7, he = hs;
+    while (he < n && u[he] != '/' && u[he] != '?') {
+        if (u[he] == '@' || u[he] == ':') return 0;
+        ++he;
+    }
+    if (he == hs) return 0;
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned char c = (unsigned char)u[i];
+        if (c < 0x20 || c == 0x7f || c == ' ' || c == '"' || c == '<' || c == '>' || c == '\\' || c == '^' ||
+            c == '`' || c == '|' || c == '{' || c == '}' || c == '#')
+            return 0;
+    }
+    char tmp[NE_URL_MAX];
+    unsigned tl;
+    if (https) {
+        if (n >= NE_URL_MAX) return 0;
+        ne_copy(tmp, sizeof tmp, u, n);
+        tl = n;
+    } else {
+        unsigned rest = n - 7;
+        if (rest + 9 > NE_URL_MAX || rest + 9 > cap) return 0;
+        memcpy(tmp, "https://", 8);
+        memcpy(tmp + 8, u + 7, rest);
+        tmp[8 + rest] = 0;
+        tl = 8 + rest;
+    }
+    if (!ne_url_ok(tmp, tl)) return 0;
+    if (tl + 1 > cap) return 0;
+    ne_copy(dst, cap, tmp, tl);
+    return 1;
+}
 
 /* A cover URL member bounded to cap and NE_URL_MAX, with plain-HTTP NetEase URLs upgraded to https. */
 static int ne_secure_art(const char *o, unsigned ol, const char *key, char *dst, unsigned cap) {
@@ -322,15 +373,7 @@ static int ne_chart_row(const char *o, unsigned ol, ne_row_t *r) {
     if (!ne_id(o, ol, "id", r->id, sizeof r->id)) return 0;
     if (!ne_str(o, ol, "name", r->title, sizeof r->title) || !r->title[0]) return 0;
     ne_str(o, ol, "updateFrequency", r->sub, sizeof r->sub);
-    const char *v;
-    unsigned vl;
-    if (ne_span(o, ol, "coverImgUrl", &v, &vl) == PJ_M_STRING) {
-        unsigned raw = vl >= 2 ? vl - 2 : 0;
-        if (raw < NE_ART) {
-            ne_str(o, ol, "coverImgUrl", r->art, sizeof r->art);
-            if (!ne_url_ok(r->art, ne_len(r->art))) r->art[0] = 0;
-        }
-    }
+    ne_secure_art(o, ol, "coverImgUrl", r->art, sizeof r->art);
     return 1;
 }
 
@@ -344,7 +387,7 @@ static int ne_playlist_row(const char *o, unsigned ol, ne_row_t *r, int personal
         unsigned count = ne_uint(o, ol, "trackCount");
         if (count) ne_u2s(count, r->sub, sizeof r->sub);
     }
-    ne_str(o, ol, "picUrl", r->art, sizeof r->art);
+    ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art);
     if (personalized) return 1;
     unsigned st = ne_uint(o, ol, "specialType");
     const char *v;
@@ -376,7 +419,7 @@ static int ne_album_row(const char *o, unsigned ol, ne_row_t *r) {
     unsigned arol;
     if (ne_obj(o, ol, "artist", &ar, &arol)) {
         ne_str(ar, arol, "name", r->sub, sizeof r->sub);
-        ne_str(ar, arol, "picUrl", r->art, sizeof r->art);
+        ne_cover_url(ar, arol, "picUrl", r->art, sizeof r->art);
     } else {
         const char *arr;
         unsigned al;
@@ -386,11 +429,11 @@ static int ne_album_row(const char *o, unsigned ol, ne_row_t *r) {
             unsigned el;
             if (pj_next(arr, al, &at, &ev, &el)) {
                 ne_str(ev, el, "name", r->sub, sizeof r->sub);
-                ne_str(ev, el, "picUrl", r->art, sizeof r->art);
+                ne_cover_url(ev, el, "picUrl", r->art, sizeof r->art);
             }
         }
     }
-    if (!r->art[0]) ne_str(o, ol, "picUrl", r->art, sizeof r->art);
+    if (!r->art[0]) ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art);
     return 1;
 }
 
@@ -445,7 +488,7 @@ static int ne_podcast_row(const char *o, unsigned ol, ne_row_t *r) {
     unsigned djol;
     if (ne_obj(o, ol, "dj", &dj, &djol)) ne_str(dj, djol, "nickname", r->sub, sizeof r->sub);
     if (!r->sub[0]) ne_str(o, ol, "category", r->sub, sizeof r->sub);
-    ne_str(o, ol, "picUrl", r->art, sizeof r->art);
+    ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art);
     return 1;
 }
 
@@ -464,7 +507,7 @@ static int ne_program_row(const char *o, unsigned ol, ne_row_t *r) {
     unsigned rdlen;
     if (ne_obj(o, ol, "radio", &rd, &rdlen)) {
         ne_str(rd, rdlen, "name", r->sub, sizeof r->sub);
-        ne_str(rd, rdlen, "picUrl", r->art, sizeof r->art);
+        ne_cover_url(rd, rdlen, "picUrl", r->art, sizeof r->art);
     }
     if (!r->sub[0]) {
         const char *dj;
@@ -472,7 +515,7 @@ static int ne_program_row(const char *o, unsigned ol, ne_row_t *r) {
         if (ne_obj(o, ol, "dj", &dj, &djol)) ne_str(dj, djol, "nickname", r->sub, sizeof r->sub);
     }
     char cv[NE_ART];
-    if (ne_str(o, ol, "coverUrl", cv, sizeof cv) && cv[0]) ne_copy(r->art, sizeof r->art, cv, ne_len(cv));
+    if (ne_cover_url(o, ol, "coverUrl", cv, sizeof cv) && cv[0]) ne_copy(r->art, sizeof r->art, cv, ne_len(cv));
     r->duration_ms = ne_uint(o, ol, "duration");
     return 1;
 }

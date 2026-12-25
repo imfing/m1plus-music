@@ -1,5 +1,5 @@
 """Card script runner tests: the runner, the Card Script pages, status, log and the external audio hold, against made-up files."""
-import os, signal, stat, subprocess, tempfile, time
+import os, re, signal, stat, subprocess, tempfile, time
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import mod_cardrun as mc
 import awtk_ui
@@ -9,6 +9,12 @@ import paths
 
 def stub(path, body):
     open(path, 'w').write('#!/bin/sh\n' + body); os.chmod(path, 0o755)
+
+def retarget(text, mmc, tmp):
+    """Point the script's fixed card and /tmp paths into a scratch dir in one pass (the scratch
+    paths themselves are under /tmp on the host and must not be rewritten again)."""
+    mapping = {'/mnt/mmc': mmc, '/tmp/': tmp + '/'}
+    return re.sub('|'.join(re.escape(k) for k in mapping), lambda m: mapping[m.group(0)], text)
 
 
 def run(ctx):
@@ -37,8 +43,7 @@ def run(ctx):
             if pidfile is not None: open(os.path.join(tmp, 'm1plus-run.pid'), 'w').write(pidfile)
             if exitfile is not None: open(os.path.join(tmp, 'm1plus-run.exit'), 'w').write(exitfile)
             if script is not None: open(os.path.join(mmc, 'm1plus-run.sh'), 'w').write(script)
-            s = text
-            for a, b in (('/mnt/mmc', mmc), ('/tmp/', tmp + '/')): s = s.replace(a, b)
+            s = retarget(text, mmc, tmp)
             path = os.path.join(t, 'm1plus-run'); open(path, 'w').write(s)
             syntax = subprocess.run(['sh', '-n', path], capture_output=True).returncode
             r = subprocess.run(['sh', path], env={'PATH': '/usr/bin:/bin'}, capture_output=True, timeout=30)
@@ -68,8 +73,7 @@ def run(ctx):
     with tempfile.TemporaryDirectory() as t:
         mmc, tmp = os.path.join(t, 'mmc'), os.path.join(t, 'tmp'); os.mkdir(mmc); os.mkdir(tmp)
         open(os.path.join(mmc, 'm1plus-run.sh'), 'w').write('echo up\nsleep 30\necho late\n')
-        s_ = text
-        for a, b in (('/mnt/mmc', mmc), ('/tmp/', tmp + '/')): s_ = s_.replace(a, b)
+        s_ = retarget(text, mmc, tmp)
         path = os.path.join(t, 'm1plus-run'); open(path, 'w').write(s_)
         pidf, exitf, logf = (os.path.join(tmp, f'm1plus-run.{e}') for e in ('pid', 'exit', 'log'))
         proc = subprocess.Popen(['sh', path], env={'PATH': '/usr/bin:/bin'}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)

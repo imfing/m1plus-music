@@ -11,7 +11,15 @@
 #define NET_AGENT \
     "M1PlusMusic/1.0 (https://github.com/imfing/m1plus-mod)" /* the app's name and address (LRCLIB asks for them) */
 
-int net_init(void) { return curl_global_init(CURL_GLOBAL_ALL) == CURLE_OK; }
+static int net_ready __attribute__((section(".scratch")));
+
+/* curl_global_init is not thread safe and must run once; callers may call it before starting a worker. */
+int net_init(void) {
+    if (net_ready) return 1;
+    if (curl_global_init(CURL_GLOBAL_ALL) != CURLE_OK) return 0;
+    net_ready = 1;
+    return 1;
+}
 
 long net_status(const net_req_t *r) {
     long code = 0;

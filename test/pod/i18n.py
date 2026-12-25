@@ -19,6 +19,7 @@ SAME_AS_ENGLISH |= {'AutoEq'}    # the brand name (the Presets page's section he
 SAME_AS_ENGLISH |= {'%d minute', '%d minutes'}    # French writes minute(s) as English does
 SAME_AS_ENGLISH |= {'%d Album'}    # the Pod genre row's count: German writes Album as English does
 SAME_AS_ENGLISH |= {'Podcasts', ', %d', 'Normal', 'Chrome', 'Metal', 'Graphite', '5 s', '10 s'}    # Podcasts in French and German
+SAME_AS_ENGLISH |= {'Downloads'}    # German writes Downloads as English does
 SAME_AS_ENGLISH |= {'%d MB', '%d.%d GB', '%d GB'}
 SAME_AS_ENGLISH |= {'Filter', 'Pause'}    # German writes Filter as English does; French and German write Pause the same
 SAME_AS_ENGLISH |= {'A–Z', 'Z–A'}    # the alphabet range in Latin-script and CJK tables (Thai and Cyrillic have their own)

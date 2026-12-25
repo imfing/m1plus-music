@@ -246,6 +246,33 @@ static int list_header_parse(char *line, unsigned len, const char *key, ne_list_
     return 1;
 }
 
+/* One open per cache read: the bytes and the file length come from the same descriptor, so a partial read is
+ * detected without reopening the file. *total is the lseek length (-1 when open failed). */
+static char *list_read(const char *path, unsigned cap, unsigned *n, long *total) {
+    *n = 0;
+    *total = -1;
+    int fd = open(path, O_RDONLY, 0);
+    if (fd < 0) return (char *)0;
+    char *buf = (char *)calloc(cap + 1, 1);
+    if (!buf) {
+        *total = lseek(fd, 0, 2);
+        close(fd);
+        return (char *)0;
+    }
+    unsigned got = 0;
+    int r;
+    while (got < cap && (r = read(fd, buf + got, cap - got)) > 0) got += (unsigned)r;
+    long sz = lseek(fd, 0, 2);
+    close(fd);
+    *total = sz;
+    if (!got) {
+        free(buf);
+        return (char *)0;
+    }
+    *n = got;
+    return buf;
+}
+
 static int nl_load_locked(const char *key, ne_list_cache_t *out) {
     if (!out) return 0;
     memset(out, 0, sizeof *out);
@@ -258,10 +285,16 @@ static int nl_load_locked(const char *key, ne_list_cache_t *out) {
     char path[NE_LIST_PATH];
     list_path(key, path, sizeof path);
     unsigned n = 0;
-    char *buf = m1_read_file(path, NE_LIST_FILE_MAX + 1, &n);
+    long sz = -1;
+    char *buf = list_read(path, NE_LIST_FILE_MAX + 1, &n, &sz);
     if (!buf) {
-        if (access(path, F_OK) == 0) unlink(path);
+        /* Empty/corrupt files are removed; an unreadable non-empty file (I/O or OOM) is left for a retry. */
+        if (sz == 0) unlink(path);
         return 0;
+    }
+    if (n <= NE_LIST_FILE_MAX && sz > (long)n) {
+        free(buf);
+        return 0; /* partial read after an I/O error: keep the file for a retry */
     }
     ne_list_cache_t tmp;
     memset(&tmp, 0, sizeof tmp);
@@ -364,6 +397,29 @@ static int list_ent_before(const list_ent_t *a, const list_ent_t *b) {
     return ls_cmp(a->name, b->name) < 0;
 }
 
+static void list_ent_sift(list_ent_t *v, int n, int i) {
+    for (;;) {
+        int c = 2 * i + 1;
+        if (c >= n) break;
+        if (c + 1 < n && list_ent_before(&v[c], &v[c + 1])) ++c;
+        if (!list_ent_before(&v[i], &v[c])) break;
+        list_ent_t t = v[i];
+        v[i] = v[c];
+        v[c] = t;
+        i = c;
+    }
+}
+
+static void list_ent_sort(list_ent_t *v, int n) {
+    for (int i = n / 2 - 1; i >= 0; --i) list_ent_sift(v, n, i);
+    for (int end = n - 1; end > 0; --end) {
+        list_ent_t t = v[0];
+        v[0] = v[end];
+        v[end] = t;
+        list_ent_sift(v, end, 0);
+    }
+}
+
 static void list_trim(const char *keep_path, unsigned keep_size) {
     if (!m1_card_mounted()) return;
     nl_cap.valid = 0;
@@ -385,7 +441,12 @@ static void list_trim(const char *keep_path, unsigned keep_size) {
                 continue;
             }
             if (!ls_ends(nm, l, ".lst")) continue;
-            if (l >= NE_LIST_NAME || n >= NE_LIST_SCAN) {
+            if (l >= NE_LIST_NAME) {
+                char full[NE_LIST_PATH];
+                if (list_join(nm, full, sizeof full)) unlink(full);
+                continue;
+            }
+            if (n >= NE_LIST_SCAN) {
                 more = 1;
                 continue;
             }
@@ -429,15 +490,7 @@ static void list_trim(const char *keep_path, unsigned keep_size) {
             nl_cap.bytes = total;
             break;
         }
-        for (int i = 1; i < n; ++i) {
-            list_ent_t t = v[i];
-            int j = i - 1;
-            while (j >= 0 && list_ent_before(&t, &v[j])) {
-                v[j + 1] = v[j];
-                --j;
-            }
-            v[j + 1] = t;
-        }
+        list_ent_sort(v, n);
         if (more) {
             int kill = n / 2;
             if (kill < 1) kill = 1;
@@ -665,6 +718,16 @@ int ne_list_owner_set(const char *uid) {
     int r = nl_owner_set_locked(uid);
     nl_unlock();
     return r;
+}
+
+void ne_list_remove(const char *key) {
+    if (!key || !key[0]) return;
+    nl_lock();
+    char path[NE_LIST_PATH];
+    list_path(key, path, sizeof path);
+    if (m1_card_mounted()) unlink(path);
+    nl_cap.valid = 0;
+    nl_unlock();
 }
 
 void ne_list_clear(void) {

@@ -9,6 +9,7 @@
 #include "neapi.h"
 #include "necode.h"
 #include "nelogin.h"
+#include "nedl.h"
 #include "neplay.h"
 
 #define NL_TICK_MS 250
@@ -22,7 +23,7 @@ static struct {
     int state, waiting_kind;
     const char *status_key;
     unsigned qr_start, next_poll;
-    int qr_ok;
+    int qr_ok, logout_pending;
     unsigned char qr_bits[NEQR_BYTES];
     char unikey[64], nick[96], uid[NE_ID];
     int vip;
@@ -57,9 +58,11 @@ static void nl_update(void) {
     nl_show_view(nl.card, qr_visible);
     nl_show_view(nl.qr_code, code_visible);
     if (logged) {
-        nl_show_view(nl.status, 0);
-        nl_show_view(nl.nick_w, 1);
-        nl_show_view(nl.vip_w, 1);
+        int err = nl.status_key != 0;
+        nl_show_view(nl.status, err);
+        nl_show_view(nl.nick_w, !err);
+        nl_show_view(nl.vip_w, !err);
+        if (err && nl.status) widget_set_tr_text(nl.status, nl.status_key);
         if (nl.nick_w) widget_set_text_utf8(nl.nick_w, nl.nick[0] ? nl.nick : TR("Account"));
         if (nl.vip_w) widget_set_tr_text(nl.vip_w, nl.vip ? "VIP member" : "Standard");
     } else {
@@ -85,10 +88,10 @@ static void nl_update(void) {
         }
         if (nl.status) widget_set_tr_text(nl.status, key);
     }
-    int busy = nl.state == NL_KEY_LOADING || nl.state == NL_VERIFYING;
+    int busy = nl.state == NL_KEY_LOADING || nl.state == NL_VERIFYING || nl.logout_pending;
     nl_show_btn(nl.retry, !busy);
     nl_show_btn(nl.import, !busy);
-    nl_show_btn(nl.logout, logged);
+    nl_show_btn(nl.logout, logged && !busy);
     if (nl.retry) widget_set_tr_text(nl.retry, logged ? "Scan Again" : "Refresh QR Code");
     if (nl.qr_code && nl.qr_ok) widget_invalidate_force(nl.qr_code, (void *)0);
 }
@@ -114,11 +117,13 @@ static void nl_verify(void) {
 }
 
 static void nl_drop_wait(void) {
+    if (nl.waiting_kind == NE_KIND_LOGOUT) return;
     if (nl.waiting_kind && nl.gen) ne_api_drop(nl.waiting_kind, nl.gen);
     nl.waiting_kind = 0;
 }
 
 static void nl_start_key(void) {
+    if (nl.logout_pending) return;
     nl_drop_wait();
     nl.gen++;
     nl.status_key = 0;
@@ -142,7 +147,7 @@ static void nl_start_key(void) {
 }
 
 static void nl_start_import(void) {
-    if (!nl.win) return;
+    if (!nl.win || nl.logout_pending) return;
     nl_drop_wait();
     nl.gen++;
     nl.status_key = 0;
@@ -159,7 +164,7 @@ static void nl_start_import(void) {
 }
 
 static void nl_start_logout(void) {
-    if (!nl.win) return;
+    if (!nl.win || nl.logout_pending) return;
     nl_drop_wait();
     nl.gen++;
     nl.status_key = 0;
@@ -169,6 +174,9 @@ static void nl_start_logout(void) {
         return;
     }
     nl.waiting_kind = NE_KIND_LOGOUT;
+    nl.logout_pending = 1;
+    nl.status_key = "Loading…";
+    nl_update();
 }
 
 static int nl_on_retry(void *ctx, void *e) {
@@ -193,6 +201,7 @@ static int nl_on_logout(void *ctx, void *e) {
     if (!pod_confirm(TR("Sign out of NetEase Cloud Music?"))) return RET_OK;
     if (ne_playing_ours()) stop_player();
     ne_play_stop();
+    ne_dl_clear();
     nl_start_logout();
     return RET_OK;
 }
@@ -260,6 +269,10 @@ static void nl_handle(ne_result_t *r) {
     if (r->kind == NE_KIND_VERIFY) {
         if (r->code == NE_OK) {
             navigator_back();
+        } else if (ne_api_logged_in()) {
+            nl.state = NL_LOGGED_IN_VIEW;
+            nl.status_key = nl_guard_key(r->code);
+            nl_update();
         } else {
             nl_fail(r->code);
         }
@@ -284,13 +297,24 @@ static void nl_handle(ne_result_t *r) {
             for (i = 0; r->uid[i] && i + 1 < sizeof nl.uid; ++i) nl.uid[i] = r->uid[i];
             nl.uid[i] = 0;
             nl.vip = r->vip;
+            nl.status_key = 0;
+            nl_update();
+        } else if (nl.state == NL_LOGGED_IN_VIEW) {
+            nl.status_key = nl_guard_key(r->code);
             nl_update();
         }
         return;
     }
     if (r->kind == NE_KIND_LOGOUT) {
+        nl.logout_pending = 0;
+        if (r->code != NE_OK) {
+            nl.status_key = nl_guard_key(r->code);
+            nl_update();
+            return;
+        }
         nl.nick[0] = 0;
         nl.vip = 0;
+        ne_dl_clear();
         navigator_back();
         return;
     }
@@ -394,7 +418,9 @@ static int nl_on_bg(void *ctx, void *e) {
 static int nl_on_destroy(void *ctx, void *e) {
     (void)e;
     if (ctx != nl.win) return RET_OK;
-    nl_drop_wait();
+    /* A confirmed logout must still clear the session even if its page is closed while the request
+     * runs; other pending requests are safe to cancel with the page. */
+    if (nl.waiting_kind != NE_KIND_LOGOUT) nl_drop_wait();
     m1_timer_stop(&nl.timer);
     memset(&nl, 0, sizeof nl);
     return RET_OK;

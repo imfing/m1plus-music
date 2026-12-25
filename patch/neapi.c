@@ -45,7 +45,7 @@ static struct {
     unsigned auth_gen;
     unsigned login_gen;
     unsigned saved_at;
-    int loaded;
+    int loaded, card_loaded, base_ready, net_ready;
     char jar[NE_COOKIE_MAX];
 } ne __attribute__((section(".scratch")));
 static unsigned ne_mu[8] __attribute__((section(".scratch"), aligned(8)));
@@ -159,21 +159,47 @@ static void ne_build_base(char *out, unsigned cap) {
 
 static void ne_ensure_base(char *jar, unsigned cap);
 
+static int ne_cookie_text_ok(const char *s, unsigned n) {
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20 || c == 0x7f) return 0;
+    }
+    return 1;
+}
+
 static void ne_init_locked(void) {
-    if (ne.loaded) return;
-    ne.loaded = 1;
-    if (!ne.auth_gen) ne.auth_gen = 1;
-    ne.jar[0] = 0;
-    if (m1_card_mounted()) {
+    if (!ne.loaded) {
+        ne.loaded = 1;
+        if (!ne.auth_gen) ne.auth_gen = 1;
+        ne.jar[0] = 0;
+    }
+    if (!ne.card_loaded && m1_card_mounted()) {
+        int exists = access(NE_COOKIE_FILE, F_OK) == 0;
         unsigned n = 0;
-        char *b = m1_read_file(NE_COOKIE_FILE, NE_COOKIE_MAX - 1, &n);
-        if (b && n) ne_copy(ne.jar, sizeof ne.jar, b, n > NE_COOKIE_MAX - 1 ? NE_COOKIE_MAX - 1 : n);
+        char *b = exists ? m1_read_file(NE_COOKIE_FILE, NE_COOKIE_MAX + 1, &n) : (char *)0;
+        int transient = 0;
+        if (exists && !b) {
+            int fd = open(NE_COOKIE_FILE, O_RDONLY, 0);
+            long sz = fd >= 0 ? lseek(fd, 0, 2) : -1;
+            if (fd >= 0) close(fd);
+            transient = sz > 0;
+        }
+        if (!transient) {
+            ne.card_loaded = 1;
+            if (b && n > 0 && n <= NE_COOKIE_MAX && ne_cookie_text_ok(b, n)) {
+                ne_copy(ne.jar, sizeof ne.jar, b, n);
+                ne.base_ready = 0;
+            }
+        }
         if (b) free(b);
     }
-    if (!ne.jar[0])
-        ne_build_base(ne.jar, sizeof ne.jar);
-    else
-        ne_ensure_base(ne.jar, sizeof ne.jar);
+    if (!ne.base_ready) {
+        if (!ne.jar[0])
+            ne_build_base(ne.jar, sizeof ne.jar);
+        else
+            ne_ensure_base(ne.jar, sizeof ne.jar);
+        ne.base_ready = 1;
+    }
 }
 
 static void ne_cookie_snapshot(char *out, unsigned cap) {
@@ -190,7 +216,7 @@ static void ne_cookie_header(const char *jar, char *out, unsigned cap) {
 }
 
 static int ne_save_jar_locked(const char *jar, int force) {
-    if (!m1_card_mounted()) return 0;
+    if (!m1_card_mounted()) return -1; /* only a mounted card can persist the session */
     unsigned now = (unsigned)time((long *)0);
     if (!force && ne.saved_at && now >= ne.saved_at && now - ne.saved_at < 60) return 0;
     int rc = m1_card_write(CARD_DIR, NE_COOKIE_FILE, jar, ne_strlen(jar), (const void *)0, 0);
@@ -244,19 +270,41 @@ static void ne_add_missing_cookies(char *jar, unsigned cap, const char *src) {
 }
 
 static void ne_ensure_base(char *jar, unsigned cap) {
-    char tmp[16];
-    if (ne_cookie_value(jar, "_ntes_nuid", tmp, sizeof tmp)) return;
     char base[NE_COOKIE_MAX];
     ne_build_base(base, sizeof base);
     ne_add_missing_cookies(jar, cap, base);
+}
+
+static unsigned ne_cookie_hash(const char *jar, const char *key) {
+    char v[NE_COOKIE_MAX];
+    if (!ne_cookie_value(jar, key, v, sizeof v)) return 0;
+    unsigned h = 2166136261u;
+    for (unsigned i = 0; v[i]; ++i) h = (h ^ (unsigned char)v[i]) * 16777619u;
+    return h ? h : 1;
+}
+
+static const char *const ne_whitelist[] = {"MUSIC_U",   "__csrf",    "MUSIC_A", "MUSIC_A_T",    "MUSIC_R_T",
+                                           "MUSIC_R_U", "MUSIC_SNS", "NMTID",   (const char *)0};
+
+/* Every whitelisted non-empty cookie in src must have been merged into dst with the same value. */
+static int ne_whitelist_merged(const char *src, const char *dst) {
+    for (int i = 0; ne_whitelist[i]; ++i) {
+        unsigned h = ne_cookie_hash(src, ne_whitelist[i]);
+        if (h && ne_cookie_hash(dst, ne_whitelist[i]) != h) return 0;
+    }
+    return 1;
 }
 
 static void ne_apply_fresh(const char *fresh) {
     if (!fresh || !fresh[0]) return;
     pthread_mutex_lock(ne_mu);
     ne_init_locked();
+    unsigned old_u = ne_cookie_hash(ne.jar, "MUSIC_U");
     int changed = ne_merge_jar(ne.jar, sizeof ne.jar, fresh);
-    if (changed) ne_save_locked(0);
+    if (changed) {
+        unsigned new_u = ne_cookie_hash(ne.jar, "MUSIC_U");
+        ne_save_locked(old_u != new_u);
+    }
     pthread_mutex_unlock(ne_mu);
 }
 
@@ -411,7 +459,7 @@ static int ne_fetch(ne_job_t *job, const char *path, const char *form, const cha
     r.flags = NET_FAIL | NET_HTTPS | NET_NODOWNGRADE | NET_NOFOLLOW;
     r.redirs = 0;
     r.connect_s = 10;
-    r.total_s = 25;
+    r.total_s = job->kind == NE_KIND_SCROBBLE ? 8 : 25;
     r.post = form ? form : "";
     r.post_len = ne_strlen(r.post);
     int rc = net_perform(&r);
@@ -425,7 +473,7 @@ static int ne_fetch(ne_job_t *job, const char *path, const char *form, const cha
         return NE_ERR;
     }
     if (fresh_out && fresh_cap) ne_copy(fresh_out, fresh_cap, hdr.jar, ne_strlen(hdr.jar));
-    if (apply_fresh) ne_apply_fresh(hdr.jar);
+    if (apply_fresh && job->cancel_mark == ne.cancel_seq) ne_apply_fresh(hdr.jar);
     *out = buf.buf;
     *outlen = buf.n;
     return NE_OK;
@@ -505,11 +553,12 @@ static int ne_text_ok(const char *s, unsigned max) {
 static int ne_id_list_ok(const char *s) {
     if (!s || !s[0]) return 0;
     int n = 0;
+    unsigned total = 0;
     for (const char *p = s; *p;) {
         char id[NE_ID];
         unsigned k = 0;
         while (*p && *p != ',') {
-            if (k + 1 >= sizeof id) return 0;
+            if (k + 1 >= sizeof id || ++total >= 512) return 0;
             id[k++] = *p++;
         }
         id[k] = 0;
@@ -517,7 +566,7 @@ static int ne_id_list_ok(const char *s) {
         if (++n > NE_BATCH) return 0;
         if (*p == ',') {
             ++p;
-            if (!*p) return 0;
+            if (!*p || ++total >= 512) return 0;
         }
     }
     return n > 0;
@@ -898,12 +947,16 @@ static int ne_run_poll(ne_job_t *job, ne_result_t *res) {
         char cand[NE_COOKIE_MAX];
         pthread_mutex_lock(ne_mu);
         ne_init_locked();
-        if (job->gen != ne.login_gen) {
+        if (job->gen != ne.login_gen || job->cancel_mark != ne.cancel_seq) {
             pthread_mutex_unlock(ne_mu);
             return NE_ERR;
         }
-        ne_copy(cand, sizeof cand, ne.jar, ne_strlen(ne.jar));
+        ne_strip_login(ne.jar, cand, sizeof cand);
         ne_merge_jar(cand, sizeof cand, fresh);
+        if (!ne_cookie_hash(cand, "MUSIC_U") || !ne_whitelist_merged(fresh, cand)) {
+            pthread_mutex_unlock(ne_mu);
+            return NE_ERR;
+        }
         int saved = ne_save_jar_locked(cand, 1);
         if (saved >= 0) {
             ne_copy(ne.jar, sizeof ne.jar, cand, ne_strlen(cand));
@@ -912,7 +965,7 @@ static int ne_run_poll(ne_job_t *job, ne_result_t *res) {
         pthread_mutex_unlock(ne_mu);
         return saved < 0 ? NE_ERR : NE_OK;
     }
-    if (fresh[0]) ne_apply_fresh(fresh);
+    if (fresh[0] && job->cancel_mark == ne.cancel_seq) ne_apply_fresh(fresh);
     if (biz == 801 || biz == 802 || biz == 800) return NE_OK;
     if (biz == 301) return NE_AUTH;
     if (biz == -462 || biz == 8821 || biz == 8810) return NE_BLOCKED;
@@ -932,7 +985,7 @@ static int ne_run_account(ne_job_t *job, ne_result_t *res) {
     int ok = ne_parse_account(body, len, res->uid, sizeof res->uid, res->nick, sizeof res->nick, &res->vip);
     free(body);
     if (!ok) return biz == 200 ? NE_AUTH : NE_ERR;
-    ne_list_owner_set(res->uid);
+    if (job->cancel_mark == ne.cancel_seq) ne_list_owner_set(res->uid);
     return NE_OK;
 }
 
@@ -956,6 +1009,7 @@ static int ne_run_import(ne_job_t *job, ne_result_t *res) {
     char cand[NE_COOKIE_MAX];
     ne_strip_login(current, cand, sizeof cand);
     ne_merge_jar(cand, sizeof cand, imp);
+    if (!ne_whitelist_merged(imp, cand)) return NE_ERR;
     char *body = (char *)0;
     unsigned len = 0;
     int e = ne_fetch(job, "/api/nuser/account/get", "", cand, 0, (char *)0, 0, &body, &len);
@@ -969,6 +1023,10 @@ static int ne_run_import(ne_job_t *job, ne_result_t *res) {
     free(body);
     if (!ok) return biz == 200 ? NE_AUTH : NE_ERR;
     pthread_mutex_lock(ne_mu);
+    if (job->cancel_mark != ne.cancel_seq) {
+        pthread_mutex_unlock(ne_mu);
+        return NE_ERR;
+    }
     ne_init_locked();
     int saved = ne_save_jar_locked(cand, 1);
     if (saved >= 0) {
@@ -989,14 +1047,16 @@ static int ne_run_logout(ne_job_t *job, ne_result_t *res) {
     int e = ne_fetch(job, "/api/logout", "", (const char *)0, 0, (char *)0, 0, &body, &len);
     if (body) free(body);
     (void)e;
+    if (!m1_card_mounted()) return NE_ERR;
+    if (access(NE_COOKIE_FILE, F_OK) == 0 && unlink(NE_COOKIE_FILE) != 0) return NE_ERR;
+    if (access(NE_COOKIE_FILE ".tmp", F_OK) == 0 && unlink(NE_COOKIE_FILE ".tmp") != 0) return NE_ERR;
     pthread_mutex_lock(ne_mu);
     ne_init_locked();
     ne_build_base(ne.jar, sizeof ne.jar);
     ne.auth_gen++;
     ne.saved_at = 0;
+    ne.base_ready = 1;
     pthread_mutex_unlock(ne_mu);
-    unlink(NE_COOKIE_FILE);
-    unlink(NE_COOKIE_FILE ".tmp");
     ne_list_clear();
     return NE_OK;
 }
@@ -1060,6 +1120,39 @@ static int ne_run_urls(ne_job_t *job, ne_result_t *res) {
     return NE_OK;
 }
 
+static int ne_run_album_sub(ne_job_t *job, ne_result_t *res) {
+    (void)res;
+    char form[128];
+    int first = 1;
+    form[0] = 0;
+    if (!ne_form_add(form, sizeof form, "id", job->id, &first) || !ne_form_add(form, sizeof form, "t", "1", &first))
+        return NE_ERR;
+    char *body = (char *)0;
+    unsigned len = 0;
+    int e = ne_fetch(job, "/api/album/sub", form, (const char *)0, 1, (char *)0, 0, &body, &len);
+    if (e != NE_OK) return e;
+    int biz = ne_parse_login_code(body, len);
+    free(body);
+    if (biz != -1 && biz != 200) return ne_biz_error(biz);
+    return NE_OK;
+}
+
+static int ne_run_album_unsub(ne_job_t *job, ne_result_t *res) {
+    (void)res;
+    char form[128];
+    int first = 1;
+    form[0] = 0;
+    if (!ne_form_add(form, sizeof form, "id", job->id, &first)) return NE_ERR;
+    char *body = (char *)0;
+    unsigned len = 0;
+    int e = ne_fetch(job, "/api/album/unsub", form, (const char *)0, 1, (char *)0, 0, &body, &len);
+    if (e != NE_OK) return e;
+    int biz = ne_parse_login_code(body, len);
+    free(body);
+    if (biz != -1 && biz != 200) return ne_biz_error(biz);
+    return NE_OK;
+}
+
 static int ne_run_like(ne_job_t *job, ne_result_t *res) {
     (void)res;
     char form[256];
@@ -1097,14 +1190,14 @@ static int ne_run_scrobble(ne_job_t *job, ne_result_t *res) {
         unsigned len = 0;
         int e = ne_fetch(job, "/api/feedback/weblog", form, (const char *)0, 1, (char *)0, 0, &body, &len);
         if (e != NE_OK) {
-            if (err == NE_OK) err = e;
-            continue;
+            err = e;
+            break;
         }
         int biz = ne_parse_login_code(body, len);
         free(body);
         if (biz != -1 && biz != 200) {
-            int e2 = ne_biz_error(biz);
-            if (err == NE_OK) err = e2;
+            err = ne_biz_error(biz);
+            break;
         }
     }
     return err;
@@ -1191,6 +1284,15 @@ static void ne_execute(const ne_job_t *job, ne_result_t *res) {
     case NE_KIND_LYRIC:
         e = ne_run_lyric((ne_job_t *)job, res);
         break;
+    case NE_KIND_DL_URLS:
+        e = ne_run_urls((ne_job_t *)job, res);
+        break;
+    case NE_KIND_ALBUM_SUB:
+        e = ne_run_album_sub((ne_job_t *)job, res);
+        break;
+    case NE_KIND_ALBUM_UNSUB:
+        e = ne_run_album_unsub((ne_job_t *)job, res);
+        break;
     default:
         e = NE_ERR;
         break;
@@ -1225,17 +1327,18 @@ int ne_api_start(void) {
         pthread_mutex_unlock(ne_mu);
         return NE_OK;
     }
-    ne.running = 1;
-    pthread_mutex_unlock(ne_mu);
-    net_init();
+    if (!ne.net_ready) {
+        net_init();
+        ne.net_ready = 1;
+    }
     unsigned long th = 0;
     if (pthread_create(&th, (const void *)0, ne_worker, (void *)0)) {
-        pthread_mutex_lock(ne_mu);
-        ne.running = 0;
         pthread_mutex_unlock(ne_mu);
         return NE_ERR;
     }
+    ne.running = 1;
     pthread_detach(th);
+    pthread_mutex_unlock(ne_mu);
     return NE_OK;
 }
 
@@ -1251,22 +1354,23 @@ static int ne_enqueue(ne_job_t *job, int guard) {
         return NE_ERR;
     }
     ne.jobs[ne.tail] = *job;
+    int slot = ne.tail;
     ne.tail = (ne.tail + 1) % NE_JOBS;
-    int need = !ne.running;
-    if (need) ne.running = 1;
-    pthread_mutex_unlock(ne_mu);
-    if (need) {
-        net_init();
+    if (!ne.running) {
+        if (!ne.net_ready) {
+            net_init();
+            ne.net_ready = 1;
+        }
         unsigned long th = 0;
         if (pthread_create(&th, (const void *)0, ne_worker, (void *)0)) {
-            pthread_mutex_lock(ne_mu);
-            ne.running = 0;
-            if (ne.tail != ne.head) ne.tail = (ne.tail + NE_JOBS - 1) % NE_JOBS;
+            ne.tail = slot;
             pthread_mutex_unlock(ne_mu);
             return NE_ERR;
         }
+        ne.running = 1;
         pthread_detach(th);
     }
+    pthread_mutex_unlock(ne_mu);
     return NE_OK;
 }
 
@@ -1469,12 +1573,41 @@ int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen) {
     return ne_enqueue(&j, 1);
 }
 
+int ne_api_dl_urls(const char *const *ids, int nids, int level, unsigned gen) {
+    if (!ids || nids <= 0 || nids > NE_BATCH) return NE_ERR;
+    ne_job_t j;
+    ne_make_job(&j, NE_KIND_DL_URLS, gen);
+    j.nids = nids;
+    j.level = level;
+    for (int i = 0; i < nids; ++i) {
+        if (!ne_id_ok(ids[i], NE_ID)) return NE_ERR;
+        ne_copy(j.ids[i], NE_ID, ids[i], ne_strlen(ids[i]));
+    }
+    return ne_enqueue(&j, 1);
+}
+
 int ne_api_like(const char *id, int like, unsigned gen) {
     if (!ne_id_ok(id, NE_ID)) return NE_ERR;
     ne_job_t j;
     ne_make_job(&j, NE_KIND_LIKE, gen);
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
     j.like = like ? 1 : 0;
+    return ne_enqueue(&j, 1);
+}
+
+int ne_api_album_sub(const char *id, unsigned gen) {
+    if (!ne_id_ok(id, NE_ID)) return NE_ERR;
+    ne_job_t j;
+    ne_make_job(&j, NE_KIND_ALBUM_SUB, gen);
+    ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
+    return ne_enqueue(&j, 1);
+}
+
+int ne_api_album_unsub(const char *id, unsigned gen) {
+    if (!ne_id_ok(id, NE_ID)) return NE_ERR;
+    ne_job_t j;
+    ne_make_job(&j, NE_KIND_ALBUM_UNSUB, gen);
+    ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
     return ne_enqueue(&j, 1);
 }
 

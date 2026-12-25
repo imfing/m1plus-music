@@ -24,7 +24,10 @@ enum {
     NE_KIND_LIKE,
     NE_KIND_SCROBBLE,
     NE_KIND_ACCOUNT_LOGIN,
-    NE_KIND_LYRIC
+    NE_KIND_LYRIC,
+    NE_KIND_DL_URLS,
+    NE_KIND_ALBUM_SUB,
+    NE_KIND_ALBUM_UNSUB
 };
 
 typedef struct {
@@ -58,6 +61,9 @@ void ne_api_login_invalidate(void);
 int ne_api_rows(int scope, const char *id, int offset, unsigned gen);
 int ne_api_artists(int area, int type, int initial, int offset, unsigned gen);
 int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen);
+int ne_api_dl_urls(const char *const *ids, int nids, int level, unsigned gen);
+int ne_api_album_sub(const char *id, unsigned gen);
+int ne_api_album_unsub(const char *id, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);
 int ne_api_lyric(const char *id, unsigned gen);

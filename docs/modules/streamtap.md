@@ -112,27 +112,31 @@ indexes a completed stream:
 - Validates `done->magic == STREAMTAP_DONE_MAGIC`, non-zero `done->gen`, `0 < done->size <=
   NE_AUDIO_FILE_MAX`, `done->url_hash == st_url_hash(url)`, `done->url[STREAMTAP_URL_MAX - 1] == 0`
   and `done->url` equal to `url`, and when `meta->size > 0` that `meta->size == done->size`. It refuses
-  an already-cached song id, and reads the first 4 bytes of `.part` with `m1_read_file`: empty data or
-  a first byte `<`, `{` or `[` is rejected as non-media. Before eviction it opens `.part` and gets its
+  an already-cached song id, and reads up to the first 32 bytes of `.part` with `m1_read_file`: empty
+  data or a first non-whitespace byte `<`, `{` or `[` is rejected as non-media. Before eviction it opens `.part` and gets its
   actual length with `lseek(fd, 0, 2)`; an open/lseek failure or a length different from `done->size`
   rejects the stream.
-- Calls `cache_make_room(done->size, 1, &cap)` to evict existing entries when needed; if eviction freed
-  bytes, `ne_stream_budget_add(before - after)` returns that capacity to the active tap. Requires room
-  and `done->size <= cap`.
-- Renames `.part` to the final `<song_id>.<ext>` path, calls `net_sync_dir(NE_AUDIO_DIR)`, appends a
-  cache index entry copying `song_id`, `title`, `sub`, `album`, `art`, `level`, `type`, `path`, `file`,
-  `size = done->size`, `duration_ms`, with monotonic `saved_seq`/`last_used` from `next_seq`, then
-  `cache_save()`. Index save failure removes the final file and fails.
+- Calls `cache_make_room_other(done->size, 1, &cap, disk - done->size)` (other on-disk stream parts
+  count against the 8 GiB cache quota) to evict existing entries when needed; if eviction freed
+  bytes, `ne_stream_budget_add` returns that capacity to the active tap. Requires room and
+  `done->size <= cap`.
+- Renames `.part` to the final `<song_id>.<ext>` path, `open(O_RDWR)` + `fsync` flushes the audio,
+  calls `net_sync_dir(NE_AUDIO_DIR)`, appends a cache index entry copying `song_id`, `title`, `sub`,
+  `album`, `art`, `level`, `type`, `path`, `file`, `size = done->size`, `duration_ms`, with monotonic
+  `saved_seq`/`last_used` from `next_seq`, then `cache_save()`. Index save failure removes the final
+  file and fails.
 - On success updates `cw.saved_id` (so `ne_cache_take_saved` lets `patch/neplay.c` call
   `cache_slot_from_cache` and switch matching live queue rows/slots to the local file), requests the
   cached cover via `ne_cached_cover_get(e->art, ...)` and unlinks `.done`, returning 1.
-- Any failure calls `cache_adopt_cleanup` to unlink both `.part` and `.done` and returns 0, leaving no
-  half-adopted file.
+- Any failure calls `cache_adopt_cleanup` to unlink both `.part` and `.done`, adds the freed part
+  bytes back to the stream budget, and returns 0, leaving no half-adopted file. Demo successful
+  adoption and cleanup also return freed part bytes to the budget; a short/partially-written `.done`
+  is retried for up to 5 ticks before it is treated as corrupt.
 
 ## While Playing watch and cleanup
 
-`patch/neplay.c` owns a `.scratch` watch table `ne.stream_watch[4]` of `REC_ID`s that runs from the
-session timer (`stream_tick` inside `ne_play_step`):
+`patch/neplay.c` owns a `.scratch` watch table `ne.stream_watch[4]` of `REC_ID`s with each entry's URL
+hash and retry count, driven by the session timer (`stream_tick` inside `ne_play_step`):
 
 - Each tick reads the live queue's current and next record ids (`mclGetPlayPos`). If the mode is not
   While Playing, the kill switch is set, the card is unmounted, or Radio is active, it clears the watch
@@ -140,15 +144,17 @@ session timer (`stream_tick` inside `ne_play_step`):
   only clears the watch table.
 - Current and next remote, uncached NetEase slots with a stored URL are added to the watch table if not
   already watched (up to 4 entries; when full, a current/next watch is kept and a non-current/non-next
-  entry is reused). A still current/next watch is retained so an auto-next can finish adopting the
-  previous track's `.done`.
-- For each watched entry it derives `.part` and `.done` from `st_url_hash(url)` and the active `gen`.
+  entry is reused). An overwritten entry is still processed in the same tick (adopted on `.done` or
+  discarded) so its files never become orphans. A still current/next watch is retained so an auto-next
+  can finish adopting the previous track's `.done`.
+- For each watched entry it derives `.part` and `.done` from its stored URL hash and the active `gen`.
   If `.done` exists it reads it (exact struct size), checks magic and calls `ne_cache_adopt_stream`;
   unreadable/invalid records and failed adoptions unlink `.part` and `.done`. A `.done` is adopted even
   after auto-next made the slot non-keep, because playback can advance before the next UI tick. If no
   `.done` exists, a `.part` for a slot that is no longer current/next is unlinked; a current/next
-  `.part` waits for playback to reach EOF. Slots that became local/cached or lost their URL are dropped
-  from the watch table.
+  `.part` waits for playback to reach EOF. Slots that became local/cached or lost their URL discard
+  their files and drop from the watch table; when a slot's URL changes, the old hash files are cleaned
+  and the watch follows the new URL.
 - While Playing `cache_play_tick` only touches the current cached entry; it no longer queues a second
   background download. Off mode streams remote without enabling the tap; the old background download
   worker and Before Play mode are removed.
@@ -162,7 +168,7 @@ session timer (`stream_tick` inside `ne_play_step`):
   rewrites from the start; there is no byte-range resume or retry of failed HTTP reads.
 - The tap does not know the announced remote size: `.done.size` is the number of bytes read at EOF.
   Adoption compares `meta->size` only when known, so an unknown size accepts an EOF-truncated stream as
-  complete. Content sniffing is limited to the first 4 bytes (`<`, `{`, `[`).
+  complete. Content sniffing is limited to the first 32 bytes after leading whitespace (`<`, `{`, `[`).
 - Budgets: 4 player slots, per-file cap `min(STREAMTAP_FILE_MAX, max_total)` (512 MiB), generation
   total `min(STREAMTAP_TOTAL_MAX, cache room, card free - 32 MiB reserve)` (2 GiB cap), and the same
   disk/index limits as the offline cache. Control reload is at most every 1000 ms, with forced reloads

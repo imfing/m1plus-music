@@ -28,6 +28,7 @@
 #include "xfade.h"
 #include "entries.h"
 #include "nestream.h"
+#include "nedl.h"
 
 enum { H_NEW = 0, H_OFF, H_ARMED, H_PROVEN };
 
@@ -428,6 +429,7 @@ void home_boot(void *win) {
     if (hs.state == H_NEW) hm_arm();
     if (hm_ready()) {
         hs.home = win;
+        ne_dl_boot(); /* NetEase explicit downloads: restore the queue and resume partial files (patch/nedl.c) */
         hm_add_icon(win); /* after the marker, in the guard's path; a failure adds nothing */
         widget_on(win, EVT_WINDOW_TO_FG, hm_fg, win);
         fr_boot(); /* the UI language's CJK forms, before the first frame; a mismatch leaves the font as it is */

@@ -1,12 +1,15 @@
 # AGENTS.md
 
-Firmware mods for the Shanling M1 Plus, built from official V2.3 and packaged as a TF-card
-`update.bin` ([README](README.md)). This is the only instruction file.
+Firmware mods for the Shanling M1 Plus built from official V2.3 into a TF-card `update.bin`
+([README](README.md)). CLAUDE.md symlinks here. The build compiles `patch/` C into fixed-address MIPS
+payloads in `demo`, `hciplayer` and `bluealsa`, applies pinned `tools/mod_*.py` edits and repacks squashfs
+(rootfs <= stock size). Registries (`tools/pod_pages.py`), payload/hooks (`tools/pod.py`) and pins
+(`tools/pod_pins.py`) live in Python, not C.
 
 ## What to read
 
-Read only the rows that match the task, and in each file only the sections you need
-(`grep -n '^## '` first). Never load whole large files or `docs/history.md`.
+Read only matching rows and needed sections (`grep -n '^## '`); never load `docs/history.md` or
+whole large files.
 
 | Work | Read |
 |---|---|
@@ -18,85 +21,75 @@ Read only the rows that match the task, and in each file only the sections you n
 | Test boundaries | [Validation](docs/modules/validation.md) |
 | Install, restore, firmware | [Install](docs/install.md), [firmware](docs/firmware.md) |
 
-Everything else is in the [documentation index](docs/README.md).
+## Setup and toolchain
+
+- Run `make setup` (`uv sync --locked`, Python 3.15 `.venv`) per checkout/worktree (own `work/`, `out/`).
+  `tools/paths.py` shares firmware, fonts and stock tree read-only from the main checkout.
+  `make doctor` checks inputs and Unicorn JIT.
+- Fresh setup needs `firmware/M1 Plus Firmware V2.3.bin` plus `tools/mod_font.py --fetch` and
+  `tools/mod_wpa.py --fetch`. Always run direct Python tools via `uv run python -I`.
+- Needs MIPS LLVM/LLD (`LLVM_BIN`, `LLD_BIN`; default `/opt/homebrew/opt/llvm/bin`, not Apple clang) and
+  `mksquashfs` with `-tailends`. Unicorn SIGILL = sandbox blocks native JIT.
+- Query stock symbols, disasm, callers, strings, UI via `uv run python -I tools/stock.py`
+  (`syms`, `sym`, `addr`, `callers`, `strings`, `ui`).
 
 ## Working fast
 
-- Start from the matching recipe and its precedent (`git show --stat <sha>`), not from a search.
-- Batch independent reads, greps and Edits as parallel calls in one turn. Don't reread
-  unchanged files. Crop images with `tools/peek.py`, then read the result once.
-- Size the checks to the change ([workflow](docs/workflow.md) "How much to run").
-  - Iterate with `make test TEST=<module>/<section>`. Rerun only the sections that failed.
-  - Docs only: `TEST=docs`, no `make dev`.
-- Run `make dev` once, after the last edit. Don't run a full `make test` before it.
-  - On failure, fix it, rerun the failing sections, then `make dev` once more. Never loop on it.
-  - On an unchanged tree, `make dev` reuses the passing build, so don't force a rerun.
-- Before a heavy run (`make dev`, `make check`, full `make test`), check
-  `pgrep -f '[t]ools/check.py --dev'` and wait if one is running; parallel runs double the time.
-  Keep the brackets: without them, a waiting shell loop matches itself and the others
-  (deadlock).
-- In a worktree, use relative `make …`. From outside, use `make -C <worktree> …`.
-- Edit with the editor or `tools/sub.py`. No heredocs, multi-line `sed -i` or git chains.
+- Start from the recipe and precedent (`git show --stat <sha>`), not searches. Edit with edit tool or
+  `tools/sub.py`; no heredocs, multi-line `sed -i` or `cd X &&` chains (outside a worktree use
+  `make -C <worktree>`, `git -C`). Stage explicit paths (no `-A`).
+- Run builds/tests in foreground, never backgrounded or sleep-polled. Pass vars as make args
+  (`make test TEST=docs`), never `VAR=value cmd` prefixes.
+- Size checks ([workflow](docs/workflow.md)):
+  - `make test TEST=<module>/<section>` (comma-separated or `TEST=<module>`). List: `uv run python -I tools/check.py --list`.
+    Rerun failed sections only.
+  - Docs-only: `make test TEST=docs`, no `make dev`.
+  - `make test`/`make dev` skip instruction-budget/stress checks unless `PERF=1`; `make check`/`make accept` always run them.
+  - `make dev` once after the last edit (no full `make test` first). It reuses an identical passing build
+    (no `FRESH=1`). On failure: fix, rerun failed sections, one `make dev`; never loop.
+- `make format` after C edits. `make test` runs `lint` (`ruff check` F/E9) only; `make dev`/`make check`
+  also run `format-check`. Never run `ruff format`.
+- Before `make dev`, `make check` or full `make test`, wait while `pgrep -f '[t]ools/check.py --dev'`
+  matches (keep brackets, else deadlock).
+- `make flash`/`make ota` never rebuild (push last passing `make dev`). Tests are Unicorn with mocked
+  stock calls (not hardware proof); crop previews with `tools/peek.py`.
 
 ## Subagents
 
-- Subagents run targeted sections only. They never run `make dev`, `make check` or a full
-  `make test`, and they don't commit unless told to. The caller runs `make dev` after hand-back.
-- Effort: low for routine work (clean rebases, preview tweaks, doc edits, renames, mechanical
-  fixes), medium for review fixes and small features. Use the default only for new feature
-  phases, hard bugs and conflicted rebases.
-- One fresh agent per stage, under about 60 turns and 200k context. The handover goes in the
-  module doc. For visual tweaks, batch the edits and render one preview.
-- A brief carries:
-  - the worktree and branch, and that `make setup` is done
-  - the recipe and its precedent sha, with the exact files and functions to change; at most one
-    module doc, naming its sections
-  - the facts the caller already has (addresses, hook number, names, sizes, strings), marked
-    verified or not
-  - the exact `TEST=` sections, including collateral ones
-  - a hand-back of at most 200 words: files, sections run with pass/fail, deviations
-
-  Don't paste these rules into the brief.
+- Subagents run targeted `TEST=` sections only: never `make dev`, `make check` or full `make test`; no
+  commits unless told. Caller runs `make dev` after hand-back. One fresh agent per stage (well under
+  ~60 turns); handover in module doc (stripped before merge).
+- Brief: worktree/branch and `make setup` done; recipe + precedent sha, files/functions, <=1 module doc
+  (sections); known facts (addresses, hook numbers, names, strings) marked verified or not; exact `TEST=`
+  sections incl. collateral. Ask for <=200-word hand-back (files, pass/fail, deviations); don't paste these rules.
 
 ## Rules
 
-- Never execute extracted firmware or code from a reference clone. Clone references outside the
-  repo, and keep borrowed-code attribution in file headers and module docs, and q2-pod in the README acknowledgements.
-- Pin every binary edit and fail on a mismatch. Hooks fall back to stock. A pinned
-  boot-reachable hook that does bounded work and falls back is an approved path.
-- Never widen the global paint scope (only the palette's three hooks,
-  [accent](docs/modules/accent.md)) or the main-loop scope. Keep the crash guard and the
-  `/mnt/mmc/m1plus-off` kill switch. Never write the bootloader or the recovery kernel.
-- UI bug fixes need a reproducer (a test or a capture); look-only tweaks need a preview. Previews
-  use the shared layout/text model and the built font.
+- Never execute extracted firmware or reference-clone code; clone references outside the repo. Credit
+  borrowed code in file headers/module docs and q2-pod in README acknowledgements.
+- Pin every binary edit and fail on mismatch. Hooks fall back to stock. A pinned boot-reachable hook
+  doing bounded work and falling back is an approved path.
+- Never widen global paint scope (only palette's three hooks, [accent](docs/modules/accent.md)) or
+  main-loop scope. Keep crash guard and `/mnt/mmc/m1plus-off` kill switch. Never write bootloader or recovery kernel.
+- UI bug fixes need a reproducer (test or capture); look-only tweaks need a preview. Previews use the
+  shared layout/text model and built font (`make preview`).
 - Keep widget names. Hidden widgets are also made insensitive.
-- Feature branches leave `VERSION`, goldens and history unchanged; integration owns them.
-- No compatibility flags, and no code paths that exist only for old packages. Exception: when a
-  released settings record changes format, the loader also reads the last released format, so
-  users keep their choice; mark it temporary and drop it a few releases later.
-- Bluetooth work only for approved features ([Bluetooth](docs/modules/bluetooth.md)).
-  `hciplayer` is patched only for PEQ, Mono / Crossfeed, Crossfade, the read-only VU tap, the
-  read-only radio ICY metadata tap, the non-MQA probe skip and the Bluetooth skip drop
-  ([peq](docs/modules/peq.md),
-  [stereo](docs/modules/stereo.md), [crossfade](docs/modules/crossfade.md), [vu](docs/modules/vu.md),
-  [radio](docs/modules/radio.md), [mqa](docs/modules/mqa.md)). Any other Bluetooth or `hciplayer`
+- Feature branches leave `VERSION` (`tools/build.py`), goldens (`test/golden.sha256`) and
+  `docs/history.md` unchanged (integration owns them: bump, `make check`, `make accept`).
+- No compatibility flags or old-package-only paths. Exception: on a released settings record format
+  change, also read the last released format to keep user settings (mark temporary, drop later).
+- Bluetooth work only for approved features ([Bluetooth](docs/modules/bluetooth.md)). `hciplayer` is
+  patched only for PEQ, Mono / Crossfeed, Crossfade, the read-only VU tap, the read-only radio ICY
+  metadata tap, the non-MQA probe skip and the Bluetooth skip drop
+  (docs/modules/{peq,stereo,crossfade,vu,radio,mqa}.md). Any other Bluetooth or `hciplayer`
   change needs a decision first.
-- Module docs describe the code as it is now: behaviour, interfaces, constraints and sources.
-  Allowed on main: known limitations and gaps, and short "possible improvements".
-- Planning is for implementation only. Leave none of it on main: no handover, phases,
-  decision logs, "not done" or next steps, device-test status, history or test inventories.
-  `TEST=docs` rejects such headings on main.
+- Module docs state current behaviour, interfaces, constraints, sources (plus known gaps, brief
+  "possible improvements"). Leave no planning on main: no handover, phases, decision logs,
+  "not done"/next steps, device-test status, history or test inventories (`TEST=docs` rejects such headings on main).
 
 ## Keeping instructions current
 
-- A change that adds a registry, a touchpoint or a recurring step updates
-  [recipes](docs/recipes.md) in the same commit. A removal deletes its doc lines. Before
-  the squash merge, rewrite the module doc as the final reference, with the planning taken out.
-- A new rule replaces or merges into an existing one. `make test TEST=docs` checks size
-  budgets, links, the module index, and that the paths, symbols and commits named here, in
-  workflow.md and in recipes.md still exist.
-- At every release integration, or when a `TEST=docs` budget fails, review in one pass:
-  - this file, workflow.md and recipes.md: add recipes for new patterns, merge overlaps, drop
-    stale rules
-  - agent memory: fold merged items into summary lines
-  - module docs changed since the last tag: remove handover, Tests and phase sections
+- New registries, touchpoints or recurring steps update [recipes](docs/recipes.md) in the same commit
+  (removals delete its lines).
+- Merge or replace rules instead of appending: `make test TEST=docs` (`test/docs.py`) checks byte budgets,
+  links, module index and named paths/symbols/commits here, in `docs/workflow.md` and in `docs/recipes.md`.

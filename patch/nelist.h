@@ -26,5 +26,7 @@ void ne_list_free(ne_list_cache_t *c);
 int ne_list_owner_get(char *uid, unsigned cap);
 /* Persist uid atomically; a different existing owner clears the cache first; same uid is not rewritten; 0 success, -1 invalid/no card/write failure. */
 int ne_list_owner_set(const char *uid);
+/* Remove key's list file when the card is mounted; no-op otherwise. */
+void ne_list_remove(const char *key);
 /* Remove every file in NE_LIST_DIR when the card is mounted; no-op otherwise. */
 void ne_list_clear(void);

@@ -1,6 +1,6 @@
 """Card boot logo tests: the built S11logo_display_shell run under the host shell, its fixed paths pointed into a scratch directory,
 display_logo, ffmpeg and md5sum stubbed (docs/modules/boot.md "Card logo")."""
-import os, shutil, stat, struct, subprocess, tempfile
+import os, re, shutil, stat, struct, subprocess, tempfile
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import mod_boot as mb
 import paths
@@ -56,9 +56,10 @@ def run(ctx):
                 if ffdir and n == 'ffmpeg': continue
                 p = os.path.join(dirs['bin'], n); open(p, 'w').write('#!/bin/sh\n' + body); os.chmod(p, 0o755)
             s = text[:text.index('case "$1"')] + 'jpeg_display\ncard_import\n'
-            for a, b in (('/mnt/data', dirs['data']), ('/mnt/mmc', dirs['mmc']), ('/tmp/', dirs['tmp'] + '/'),
-                         ('/dev/fb0', os.path.join(dirs['dev'], 'fb0')), ('/proc/mounts', os.path.join(t, 'mounts')), ('-ge 300', f'-ge {wait}')):
-                s = s.replace(a, b)
+            mapping = {'/mnt/data': dirs['data'], '/mnt/mmc': dirs['mmc'], '/tmp/': dirs['tmp'] + '/',
+                       '/dev/fb0': os.path.join(dirs['dev'], 'fb0'), '/proc/mounts': os.path.join(t, 'mounts'),
+                       '-ge 300': f'-ge {wait}'}
+            s = re.sub('|'.join(re.escape(k) for k in mapping), lambda m: mapping[m.group(0)], s)
             path = os.path.join(t, 'S11'); open(path, 'w').write(s)
             r = subprocess.run(['sh', path], env={'PATH': f'{dirs["bin"]}:{ffdir + ":" if ffdir else ""}/usr/bin:/bin', 'T': t}, capture_output=True, timeout=30)
             read = lambda p: open(p, errors='replace').read() if os.path.exists(p) else None

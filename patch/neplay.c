@@ -49,7 +49,7 @@ typedef struct {
 } ne_slot_t;
 
 typedef struct {
-    int active, start_idx, shuffle, mode;
+    int active, start_idx, shuffle, mode, snap_ours;
     unsigned gen, req_gen, await_gen, next_batch, n_candidates;
     ne_slot_t *slots;
     void *snap_q;
@@ -83,6 +83,8 @@ static struct {
     int hook_wait;
     unsigned cache_rec;
     unsigned stream_watch[4];
+    unsigned stream_hash[4];
+    unsigned char stream_tries[4];
     int nstream_watch;
     unsigned timer, timer_ms;
     int auth_stopped;
@@ -126,6 +128,13 @@ static unsigned n_len(const char *s) {
     unsigned n = 0;
     while (s && s[n]) ++n;
     return n;
+}
+
+static int nl_same(const char *a, const char *b) {
+    unsigned i = 0;
+    if (!a || !b) return 0;
+    while (a[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
 }
 
 static void ne_lock(void) { pthread_mutex_lock(ne.mu); }
@@ -248,6 +257,7 @@ static void clear_session_locked(void) {
     ne.hook_deadline = 0;
     ne.cache_rec = 0;
     ne.nstream_watch = 0;
+    memset(ne.stream_hash, 0, sizeof ne.stream_hash);
     ne.auth_stopped = 0;
     ne.backoff = 0;
     ne.last_refresh = 0;
@@ -318,6 +328,7 @@ static int prep_stolen(const ne_prep_t *p) {
     ne_lock();
     int ours = rec && slot_of(rec) != (ne_slot_t *)0;
     ne_unlock();
+    if (!ours && !p->snap_ours && q == p->snap_q) return 0;
     return !ours;
 }
 
@@ -493,6 +504,7 @@ static void prep_finish(unsigned now) {
     ne.hook_deadline = 0;
     ne.cache_rec = 0;
     ne.nstream_watch = 0;
+    memset(ne.stream_hash, 0, sizeof ne.stream_hash);
     ne.auth_stopped = 0;
     ne.backoff = 0;
     ne.last_refresh = now;
@@ -502,7 +514,10 @@ static void prep_finish(unsigned now) {
     ne.nlikes = 0;
     prep_clear_locked();
     ne_unlock();
-    if (stream_enable) ne_stream_enable();
+    if (stream_enable)
+        ne_stream_enable();
+    else if (ne_stream_gen())
+        ne_stream_disable();
     pod_start_player(queue, target, CLASS_ALL_SONGS);
     deque_destroy(queue);
 }
@@ -596,12 +611,12 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
             if (slots[k].need_url) slots[k].need_url = 0, slots[k].has_url = 0;
         need_url = 0;
     }
-    ne_cache_cancel();
     ne_lock();
+    int had_active = ne.active && ne.slots != 0;
+    unsigned serial0 = ne.serial;
     if (ne.prep.active) prep_clear_locked();
     ne.hook_wait = 0;
     ne.hook_deadline = 0;
-    ne.cache_rec = 0;
     memset(&ne.prep, 0, sizeof ne.prep);
     ne.prep.active = 1;
     ne.prep.slots = slots;
@@ -610,16 +625,20 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
     ne.prep.shuffle = shuffle ? 1 : 0;
     ne.prep.mode = mode;
     ne.prep.gen = ++ne.gen;
-    unsigned pgen = ne.prep.gen;
     ne.prep.req_gen = ne.prep.gen;
     ne.prep.snap_q = snap_q;
     ne.prep.snap_pos = snap_pos;
     ne.prep.snap_status = snap_st;
     ne.prep.snap_rec = snap_rec;
+    ne.prep.snap_ours = snap_rec && slot_of(snap_rec) != (ne_slot_t *)0;
     ne_unlock();
+    if (had_active)
+        ne_cache_flush((unsigned)time_now_ms(), 0);
+    else
+        ne_cache_cancel();
     issue_prep_batch();
     ne_lock();
-    int ok = ne.prep.active ? ne.prep.await_gen != 0 : (ne.active && ne.gen == pgen);
+    int ok = ne.prep.active ? ne.prep.await_gen != 0 : (ne.active && ne.serial != serial0);
     ne_unlock();
     ne_timer_update();
     return ok ? 0 : -1;
@@ -1167,6 +1186,14 @@ static int like_toggle_browse(void *rec) {
     return want ? 1 : 0;
 }
 
+int ne_like_pending(void) {
+    ne_browse_sync();
+    ne_lock();
+    int n = ne.nlikes + ne.nblikes;
+    ne_unlock();
+    return n;
+}
+
 int ne_like_toggle(void *rec) {
     char song[NE_ID];
     unsigned id, gen;
@@ -1214,6 +1241,7 @@ int ne_like_toggle(void *rec) {
 }
 
 int ne_start_playqueue(int idx) {
+    unsigned old_await = 0;
     ne_lock();
     void *q = *(void **)PLAY_QUEUE;
     if (home_off() || !q || idx < 0 || (unsigned)idx >= deque_size(q)) {
@@ -1227,7 +1255,7 @@ int ne_start_playqueue(int idx) {
         ne_unlock();
         return stock_start_playqueue_trampoline(idx);
     }
-    if (s->local || slot_fresh_locked(s, now)) {
+    if (slot_fresh_locked(s, now)) {
         ne_unlock();
         return stock_start_playqueue_trampoline(idx);
     }
@@ -1239,9 +1267,42 @@ int ne_start_playqueue(int idx) {
     ne.hook_deadline = now + NE_HOOK_MS;
     ne.last_refresh = 0;
     ne.backoff = 0;
+    old_await = ne.refresh_await;
+    if (old_await) {
+        for (unsigned i = 0; i < ne.refresh_req_n && i < NE_BATCH; ++i) {
+            ne_slot_t *rs = slot_of(ne.refresh_req_rec[i]);
+            if (rs) rs->queued = 0;
+        }
+        ne.refresh_await = 0;
+        ne.refresh_req_n = 0;
+        ne.refresh_req_gen = 0;
+    }
     ne_unlock();
+    if (old_await) ne_api_drop(NE_KIND_URLS, old_await);
     ne_timer_update();
     return 1;
+}
+
+void ne_play_cache_dropped(const char *song_id) {
+    if (!song_id || !song_id[0]) return;
+    ne_lock();
+    if (ne.active && ne.slots) {
+        for (int i = 0; i < ne.nslots; ++i) {
+            ne_slot_t *s = &ne.slots[i];
+            if (!nl_same(s->song_id, song_id)) continue;
+            if (s->local || s->cached) {
+                s->local = 0;
+                s->cached = 0;
+                s->has_url = 0;
+                s->need_url = s->song_id[0] != 0;
+                s->dirty = 1;
+                s->queued = 0;
+                s->url[0] = 0;
+                if (ne.cache_rec == s->rec_id) ne.cache_rec = 0;
+            }
+        }
+    }
+    ne_unlock();
 }
 
 static void cache_meta_from_slot(const ne_slot_t *s, ne_cache_ent_t *m) {
@@ -1253,6 +1314,7 @@ static void cache_meta_from_slot(const ne_slot_t *s, ne_cache_ent_t *m) {
     nl_copy(m->art, sizeof m->art, s->art, n_len(s->art));
     nl_copy(m->level, sizeof m->level, s->level, n_len(s->level));
     nl_copy(m->type, sizeof m->type, s->type, n_len(s->type));
+    m->size = s->size;
     m->duration_ms = s->dur;
 }
 
@@ -1348,10 +1410,42 @@ static void stream_watch_drop_locked(unsigned rec) {
     for (i = 0; i < ne.nstream_watch; ++i)
         if (ne.stream_watch[i] == rec) break;
     if (i >= ne.nstream_watch) return;
-    for (; i + 1 < ne.nstream_watch; ++i) ne.stream_watch[i] = ne.stream_watch[i + 1];
+    for (; i + 1 < ne.nstream_watch; ++i) {
+        ne.stream_watch[i] = ne.stream_watch[i + 1];
+        ne.stream_hash[i] = ne.stream_hash[i + 1];
+        ne.stream_tries[i] = ne.stream_tries[i + 1];
+    }
     ne.nstream_watch--;
     ne.stream_watch[ne.nstream_watch] = 0;
+    ne.stream_hash[ne.nstream_watch] = 0;
+    ne.stream_tries[ne.nstream_watch] = 0;
 }
+
+static int stream_watch_retry_locked(unsigned rec) {
+    for (int i = 0; i < ne.nstream_watch; ++i)
+        if (ne.stream_watch[i] == rec) {
+            if (ne.stream_tries[i] < 255) ++ne.stream_tries[i];
+            return ne.stream_tries[i];
+        }
+    return 255;
+}
+
+static void stream_discard(const char *part, const char *done_path) {
+    int fd = open(part, O_RDONLY, 0);
+    long sz = fd >= 0 ? lseek(fd, 0, 2) : -1;
+    if (fd >= 0) close(fd);
+    int gone = unlink(part) == 0 || access(part, F_OK) != 0;
+    if (done_path) unlink(done_path);
+    if (gone && sz > 0) {
+        unsigned long long n = (unsigned long long)sz;
+        ne_stream_budget_add(n > STREAMTAP_TOTAL_MAX ? STREAMTAP_TOTAL_MAX : (unsigned)n);
+    }
+}
+
+typedef struct {
+    unsigned rec, hash;
+    int keep;
+} stream_item_t;
 
 /* Watch the current/next While Playing queue slots and adopt completed hciplayer stream files into the cache. */
 static void stream_tick(unsigned now) {
@@ -1361,14 +1455,16 @@ static void stream_tick(unsigned now) {
         if (gen) ne_stream_disable();
         ne_lock();
         ne.nstream_watch = 0;
+        memset(ne.stream_hash, 0, sizeof ne.stream_hash);
+        memset(ne.stream_tries, 0, sizeof ne.stream_tries);
         ne_unlock();
         return;
     }
     void *q = *(void **)PLAY_QUEUE;
     int pos = mclGetPlayPos();
     unsigned cur = rec_id_at(q, pos), nxt = rec_id_at(q, pos + 1);
-    unsigned ids[4];
-    int keeps[4], n = 0;
+    stream_item_t items[8];
+    int n = 0;
     ne_lock();
     int keep[4];
     for (int i = 0; i < ne.nstream_watch; ++i)
@@ -1394,61 +1490,112 @@ static void stream_tick(unsigned now) {
                     at = i;
                     break;
                 }
-            if (at < 0) at = 0;
+        }
+        if (at < 0) continue;
+        if (ne.stream_watch[at] && n < 8) {
+            /* Evicted entries are still processed this tick (adopted on done or discarded) so their files never
+             * become orphans. */
+            items[n].rec = ne.stream_watch[at];
+            items[n].hash = ne.stream_hash[at];
+            items[n].keep = 0;
+            ++n;
         }
         ne.stream_watch[at] = rec;
+        ne.stream_hash[at] = st_url_hash(s->url);
+        ne.stream_tries[at] = 0;
         keep[at] = 1;
     }
-    n = ne.nstream_watch;
-    for (int i = 0; i < n; ++i) {
-        ids[i] = ne.stream_watch[i];
-        keeps[i] = keep[i];
-    }
+    for (int i = 0; i < ne.nstream_watch; ++i)
+        if (ne.stream_watch[i] && n < 8) {
+            items[n].rec = ne.stream_watch[i];
+            items[n].hash = ne.stream_hash[i];
+            items[n].keep = keep[i];
+            ++n;
+        }
     ne_unlock();
     for (int i = 0; i < n; ++i) {
-        unsigned rec = ids[i];
-        int is_keep = keeps[i];
+        unsigned rec = items[i].rec, hash = items[i].hash;
+        int is_keep = items[i].keep;
         char url[NE_URL_MAX], part[sizeof(STREAMTAP_DIR) + 48], done_path[sizeof(STREAMTAP_DIR) + 48];
         ne_cache_ent_t meta;
-        int drop = 0, have = 0;
+        int drop = 0, have = 0, paths = 0;
         url[0] = 0;
         ne_lock();
         ne_slot_t *s = ne.active ? slot_of(rec) : (ne_slot_t *)0;
-        if (!s || s->local || s->cached || !s->has_url || !s->url[0])
-            drop = 1;
-        else {
+        if (s && !s->local && !s->cached && s->has_url && s->url[0]) {
             cache_meta_from_slot(s, &meta);
             nl_copy(url, sizeof url, s->url, n_len(s->url));
             have = 1;
         }
         ne_unlock();
-        if (!drop && have && st_stream_path(part, sizeof part, st_url_hash(url), gen, 0) &&
-            st_stream_path(done_path, sizeof done_path, st_url_hash(url), gen, 1)) {
+        paths = st_stream_path(part, sizeof part, hash, gen, 0) &&
+                st_stream_path(done_path, sizeof done_path, hash, gen, 1);
+        if (!have) {
+            if (paths) stream_discard(part, done_path);
+            drop = 1;
+        } else if (st_url_hash(url) != hash) {
+            /* The slot's URL changed: clean the old stream files and follow the new URL while the slot is kept. */
+            if (paths) stream_discard(part, done_path);
+            paths = 0;
+            if (!is_keep) {
+                drop = 1;
+            } else {
+                unsigned nh = st_url_hash(url);
+                int found = 0;
+                ne_lock();
+                for (int k = 0; k < ne.nstream_watch; ++k)
+                    if (ne.stream_watch[k] == rec && ne.stream_hash[k] == hash) {
+                        ne.stream_hash[k] = nh;
+                        ne.stream_tries[k] = 0;
+                        found = 1;
+                        break;
+                    }
+                ne_unlock();
+                if (!found) {
+                    drop = 1;
+                } else {
+                    hash = nh;
+                    paths = st_stream_path(part, sizeof part, hash, gen, 0) &&
+                            st_stream_path(done_path, sizeof done_path, hash, gen, 1);
+                }
+            }
+        }
+        if (!drop && have && ne_cache_index_unreadable()) continue;
+        if (!drop && have && paths) {
             /* .done marks a complete EOF stream: adopt it even after auto-next made the slot non-keep (playback can
              * advance before the next UI tick). Only a non-keep .part without .done is an incomplete skipped stream. */
             if (access(done_path, F_OK) == 0) {
                 unsigned got = 0;
                 char *raw = m1_read_file(done_path, (unsigned)sizeof(streamtap_done_t) + 1u, &got);
-                int ok = raw && got == sizeof(streamtap_done_t);
-                if (ok) {
-                    streamtap_done_t done;
+                int tries = 0;
+                if (!raw || got != sizeof(streamtap_done_t)) {
+                    /* The player may still be writing the completion record: wait a few ticks before cleaning. */
+                    if (raw) free(raw);
+                    ne_lock();
+                    tries = stream_watch_retry_locked(rec);
+                    ne_unlock();
+                    if (tries < 5) continue;
+                }
+                int ok = 0;
+                streamtap_done_t done;
+                if (tries == 0) {
                     memcpy(&done, raw, sizeof done);
+                    free(raw);
+                    ok = 1;
                     for (unsigned k = 0; k < sizeof done.magic; ++k)
                         if (done.magic[k] != STREAMTAP_DONE_MAGIC[k]) {
                             ok = 0;
                             break;
                         }
-                    if (ok) ne_cache_adopt_stream(&meta, url, &done, part, done_path);
+                    if (ok && done.gen != gen) ok = 0;
                 }
-                if (!ok) {
-                    unlink(part);
-                    unlink(done_path);
-                }
-                if (raw) free(raw);
+                if (ok)
+                    ne_cache_adopt_stream(&meta, url, &done, part, done_path);
+                else
+                    stream_discard(part, done_path);
                 drop = 1;
             } else if (!is_keep) {
-                unlink(part);
-                unlink(done_path);
+                stream_discard(part, done_path);
                 drop = 1;
             }
         }
@@ -1499,10 +1646,11 @@ static void ne_play_step_inner(unsigned now_ms) {
     while (ne_api_take_kind(NE_KIND_SCROBBLE, &r)) ne_result_free(&r);
 
     if (ne.prep.active && prep_stolen(&ne.prep)) {
-        ne_cache_cancel();
         ne_lock();
+        int keep_stream = ne.active && ne.slots != 0;
         if (ne.prep.active) prep_clear_locked();
         ne_unlock();
+        if (!keep_stream) ne_cache_cancel();
     }
     int deact = 0, any = 0;
     if (ne.serial == serial0) {

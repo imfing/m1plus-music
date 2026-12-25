@@ -54,7 +54,7 @@ void ne_stream_disable(void) {
 int ne_stream_enable(void) {
     unsigned kb = 0;
     if (ne_cache_mode() != NE_CACHE_BACKGROUND || home_off() || !m1_card_mounted() || rd_running() ||
-        get_wifisignal() <= 0 || ne_api_guard() != NE_OK) {
+        get_wifisignal() <= 0 || ne_api_guard() != NE_OK || ne_cache_index_unreadable()) {
         ne_stream_disable();
         return 0;
     }
@@ -64,7 +64,7 @@ int ne_stream_enable(void) {
         ne_stream_disable();
         return 0;
     }
-    unsigned long long cache_total = ne_cache_total();
+    unsigned long long cache_total = ne_cache_total() + ne_cache_reserved();
     unsigned long long room = cache_total < NE_AUDIO_MAX ? (unsigned long long)NE_AUDIO_MAX - cache_total : 0;
     unsigned long long budget = room < STREAMTAP_TOTAL_MAX ? room : STREAMTAP_TOTAL_MAX;
     unsigned long long free_bytes = (unsigned long long)kb * 1024ull;
@@ -110,6 +110,41 @@ void ne_stream_budget_add(unsigned bytes) {
     streamtap_ctl_t ctl;
     ns_fill_ctl(&ctl, ns.gen, new_total);
     if (m1_save_as(STREAMTAP_CTL, STREAMTAP_CTL ".tmp", 0644, &ctl, sizeof ctl)) ns.max_total = new_total;
+}
+
+unsigned ne_stream_budget_shrink(unsigned long long bytes) {
+    if (!ns.active || !bytes || ns.max_total <= 1) return 0;
+    unsigned old_total = ns.max_total;
+    unsigned new_total = bytes >= ns.max_total ? 1u : ns.max_total - (unsigned)bytes;
+    if (new_total >= old_total) return 0;
+    streamtap_ctl_t ctl;
+    ns_fill_ctl(&ctl, ns.gen, new_total);
+    if (!m1_save_as(STREAMTAP_CTL, STREAMTAP_CTL ".tmp", 0644, &ctl, sizeof ctl)) return 0;
+    ns.max_total = new_total;
+    return old_total - new_total;
+}
+
+unsigned long long ne_stream_disk_bytes(void) {
+    if (!m1_card_mounted()) return 0;
+    void *d = opendir(STREAMTAP_DIR);
+    if (!d) return 0;
+    unsigned long long total = 0;
+    char *e;
+    while ((e = readdir(d)) != (char *)0) {
+        const char *nm = e + NS_DNAME;
+        unsigned l = 0;
+        while (nm[l]) ++l;
+        if (l <= 5 || nm[l - 5] != '.' || nm[l - 4] != 'p' || nm[l - 3] != 'a' || nm[l - 2] != 'r' || nm[l - 1] != 't')
+            continue;
+        char path[sizeof(STREAMTAP_DIR) + 264];
+        snprintf(path, sizeof path, STREAMTAP_DIR "/%s", nm);
+        int fd = open(path, O_RDONLY, 0);
+        long sz = fd >= 0 ? lseek(fd, 0, 2) : -1;
+        if (fd >= 0) close(fd);
+        if (sz > 0) total += (unsigned long long)sz;
+    }
+    closedir(d);
+    return total;
 }
 
 void ne_stream_boot(void) { ne_stream_disable(); }

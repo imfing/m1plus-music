@@ -6,7 +6,7 @@
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
 with a long Chinese nickname and six rows, the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
-a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs list (local cache rows), the NetEase Settings page (Audio Quality and Cache) and the Audio
+a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
 import argparse, os, sys
@@ -259,10 +259,12 @@ def _cached(s):
     _title(s, im, tr(s, 'Cached Songs'))
     for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
         PS.pill(s, im, x, NAV + O['SG_PILL_Y'], tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
-    rows = [('Blue in Green', 'Miles Davis', 0), ('Night Drive', 'Midnight Ensemble', 3), ('Trial Track', 'New Band', 4)]
-    for i, (title, sub, color) in enumerate(rows):
-        _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, dots=True)
-    s.text(im, TEXT_X, TRACK_TOP + len(rows) * TRACK + 4 + 10, '3 songs · 12 MB', 18, GREY)
+    top = NAV + O['SG_TOP']
+    rows = [('Miles Davis', '2 Albums · 5 songs', 'pod_ic_artists', 0), ('Midnight Ensemble', '1 Album · 2 songs', 'pod_ic_artists', 0),
+            ('Unknown', '1 Album · 1 song', 'pod_ic_artists', 0)]
+    for i, (title, sub, art, _) in enumerate(rows):
+        _row(s, im, top + i * TRACK, TRACK, title, sub, art=art)
+    s.text(im, TEXT_X, top + len(rows) * TRACK + 4 + 10, '8 songs · 12 MB', 18, GREY)
     return im
 
 

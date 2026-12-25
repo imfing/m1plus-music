@@ -21,7 +21,7 @@
 
 static struct {
     char song_id[NE_ID];
-    unsigned req_gen, seq, retry_at;
+    unsigned req_gen, seq, retry_at, wait_check;
     int state; /* 0 none/new, 1 waiting for the worker, 2 done (cached or no lyrics), 3 retry after an error */
     int fails;
 } nl __attribute__((section(".scratch")));
@@ -147,6 +147,8 @@ void ne_lyric_step(unsigned now_ms) {
     }
     if (nl.state == 2) return;
     if (nl.state == 1) {
+        if (now_ms - nl.wait_check < 1000) return;
+        nl.wait_check = now_ms;
         if (ne_lyric_cache_exists(cur)) {
             lyric_clear_wait();
             nl.state = 2;
@@ -154,14 +156,14 @@ void ne_lyric_step(unsigned now_ms) {
         }
         return;
     }
+    if (strcmp(cur, lyric_want_id)) return;
+    if (nl.state == 3 && (int)(now_ms - nl.retry_at) < 0) return;
     if (ne_lyric_cache_exists(cur)) {
         int was_retry = nl.state == 3;
         nl.state = 2;
         if (was_retry) lyric_reload_if_current(cur);
         return;
     }
-    if (strcmp(cur, lyric_want_id)) return;
-    if (nl.state == 3 && (int)(now_ms - nl.retry_at) < 0) return;
     if (!m1_card_mounted()) {
         nl.state = 3;
         nl.fails++;
@@ -173,6 +175,7 @@ void ne_lyric_step(unsigned now_ms) {
     if (e == NE_OK) {
         nl.req_gen = gen;
         nl.state = 1;
+        nl.wait_check = now_ms;
     } else {
         nl.state = 3;
         nl.fails++;
@@ -184,6 +187,29 @@ static int lyric_ent_before(const lyric_ent_t *a, const lyric_ent_t *b) {
     if (a->mt != b->mt) return a->mt < b->mt;
     if (a->ns != b->ns) return a->ns < b->ns;
     return strcmp(a->name, b->name) < 0;
+}
+
+static void lyric_sift(lyric_ent_t *v, int n, int i) {
+    for (;;) {
+        int c = 2 * i + 1;
+        if (c >= n) break;
+        if (c + 1 < n && lyric_ent_before(&v[c], &v[c + 1])) ++c;
+        if (!lyric_ent_before(&v[i], &v[c])) break;
+        lyric_ent_t t = v[i];
+        v[i] = v[c];
+        v[c] = t;
+        i = c;
+    }
+}
+
+static void lyric_sort(lyric_ent_t *v, int n) {
+    for (int i = n / 2 - 1; i >= 0; --i) lyric_sift(v, n, i);
+    for (int end = n - 1; end > 0; --end) {
+        lyric_ent_t t = v[0];
+        v[0] = v[end];
+        v[end] = t;
+        lyric_sift(v, end, 0);
+    }
 }
 
 void ne_lyric_trim_keep(const char *keep_path) {
@@ -215,13 +241,7 @@ void ne_lyric_trim_keep(const char *keep_path) {
         }
         closedir(d);
         if (!n || (n <= NE_LYRIC_KEEP && total <= NE_LYRIC_TOTAL)) break;
-        for (int i = 0; i < n; ++i)
-            for (int j = i + 1; j < n; ++j)
-                if (lyric_ent_before(&v[j], &v[i])) {
-                    lyric_ent_t t = v[i];
-                    v[i] = v[j];
-                    v[j] = t;
-                }
+        lyric_sort(v, n);
         int kill = n / 2;
         if (kill < 1) kill = 1;
         int removed = 0;
@@ -229,8 +249,7 @@ void ne_lyric_trim_keep(const char *keep_path) {
             char p[128];
             snprintf(p, sizeof p, NE_LYRIC_DIR "/%s", v[i].name);
             if (keep_path && !strcmp(p, keep_path)) continue;
-            unlink(p);
-            ++removed;
+            if (unlink(p) == 0) ++removed;
         }
         if (!removed) break;
     }

@@ -39,7 +39,7 @@ def registry_tests(ctx):
            and [r.label for r in P.NESET_PAGE.rows] == ['Audio Quality', 'Cache']
            and [(r.action, r.arg) for r in P.NESET_PAGE.rows] == [(P.ACT_NEQUAL, P.NEQUAL_PAGE_INDEX), (P.ACT_NECACHE, P.NECACHE_PAGE_INDEX)]
            and [P.row_kind(r) for r in P.NESET_PAGE.rows] == ['value', 'value']
-           and [n.text for n in P.NESET_PAGE.layout if isinstance(n, P.Note)] == ['Caches played songs on the card, up to 2 GB.']
+           and [n.text for n in P.NESET_PAGE.layout if isinstance(n, P.Note)] == ['Caches played songs on the card, up to 8 GB.']
            and [r.label for r in P.NEQUAL_PAGE.rows] == ['Standard', 'Higher', 'Very High', 'Lossless', 'Hi-Res', 'Master']
            and [P.row_kind(r) for r in P.NEQUAL_PAGE.rows] == ['check'] * 6
            and [r.label for r in P.NECACHE_PAGE.rows] == ['While Playing', 'Off']
@@ -121,8 +121,8 @@ NE_SCOPE_RECENT, NE_SCOPE_ALBUMS, NE_SCOPE_ALBUM_TRACKS, NE_SCOPE_DJ_SUB = 5, 6,
 NE_SCOPE_DJ_HOT, NE_SCOPE_DJ_PROGRAMS, NE_SCOPE_SONG_DETAILS = 9, 10, 11
 NE_SCOPE_TOPLIST = 12
 NE_SCOPE_ARTISTS, NE_SCOPE_ARTIST_SONGS, NE_SCOPE_ARTIST_ALBUMS, NE_SCOPE_SEARCH = 13, 14, 15, 16
-ROW_SIZE, URL_SIZE, ROWS_SIZE = 680, 588, 20
-O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR = 0, 1, 2, 34, 162, 290, 418, 676
+ROW_SIZE, URL_SIZE, ROWS_SIZE = 684, 588, 20
+O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR, O_PLAY = 0, 1, 2, 34, 162, 290, 418, 676, 680
 
 
 def _s32(v):
@@ -142,7 +142,8 @@ def _row(m, base):
         return raw[off:off + n].split(b'\0', 1)[0].decode('utf-8', 'replace')
     return {'kind': raw[O_KIND], 'flags': raw[O_FLAGS], 'id': field(O_ID, 32), 'title': field(O_TITLE, 128),
             'sub': field(O_SUB, 128), 'album': field(O_ALBUM, 128), 'art': field(O_ART, 256),
-            'dur': int.from_bytes(raw[O_DUR:O_DUR + 4], 'little')}
+            'dur': int.from_bytes(raw[O_DUR:O_DUR + 4], 'little'),
+            'plays': int.from_bytes(raw[O_PLAY:O_PLAY + 4], 'little')}
 
 
 def _url(m, base):
@@ -167,9 +168,9 @@ def _rows_meta(m, out):
 
 
 # --------------------------------------------------------------------------- Task 3: pure JSON/cookie helpers and POST
-SONG_A = '{"id":1001,"name":"Song A","ar":[{"name":"Artist 1"},{"name":"Artist 2"}],"al":{"name":"Album A","picUrl":"https://img/a"},"dt":234000,"fee":1,"freeTrialInfo":{"start":0,"end":30}}'
-SONG_B = '{"id":"1002","name":"Song B","artists":[{"name":"Solo"}],"album":{"name":"Album B","picUrl":"https://img/b"},"duration":12345,"fee":0}'
-SONG_C = '{"id":1003,"name":"Song C","ar":[],"al":{"name":"Album C","picUrl":"https://img/c"},"dt":1000,"fee":4}'
+SONG_A = '{"id":1001,"name":"Song A","ar":[{"name":"Artist 1"},{"name":"Artist 2"}],"al":{"name":"Album A","picUrl":"https://p1.music.126.net/a"},"dt":234000,"fee":1,"freeTrialInfo":{"start":0,"end":30}}'
+SONG_B = '{"id":"1002","name":"Song B","artists":[{"name":"Solo"}],"album":{"name":"Album B","picUrl":"https://p1.music.126.net/b"},"duration":12345,"fee":0}'
+SONG_C = '{"id":1003,"name":"Song C","ar":[],"al":{"name":"Album C","picUrl":"https://p1.music.126.net/c"},"dt":1000,"fee":4}'
 
 
 def parse_tests(ctx):
@@ -217,8 +218,8 @@ def parse_tests(ctx):
 
     # personalized
     scope = lambda name: globals()['NE_SCOPE_' + name]
-    r, rows, trunc, out, p = _rows(m, scope('PERSONALIZED'), '{"code":200,"result":[{"id":10,"name":"Daily 推荐","copywriter":"编辑","trackCount":12,"picUrl":"https://p1"},{"id":11,"name":"No Copywrite","trackCount":7,"picUrl":"https://p2"}]}')
-    expect(r == 1 and len(rows) == 2 and rows[0]['kind'] == NE_ROW_PLAYLIST and rows[0]['id'] == '10' and rows[0]['title'] == 'Daily 推荐' and rows[0]['sub'] == '编辑' and rows[0]['art'] == 'https://p1'
+    r, rows, trunc, out, p = _rows(m, scope('PERSONALIZED'), '{"code":200,"result":[{"id":10,"name":"Daily 推荐","copywriter":"编辑","trackCount":12,"picUrl":"https://p1.music.126.net/p1"},{"id":11,"name":"No Copywrite","trackCount":7,"picUrl":"https://p1.music.126.net/p2"}]}')
+    expect(r == 1 and len(rows) == 2 and rows[0]['kind'] == NE_ROW_PLAYLIST and rows[0]['id'] == '10' and rows[0]['title'] == 'Daily 推荐' and rows[0]['sub'] == '编辑' and rows[0]['art'] == 'https://p1.music.126.net/p1'
            and rows[1]['sub'] == '7', 'personalized playlists: name, copywriter (or track count), artwork and playlist rows')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     expect(m.word(out) == 0 and m.word(out + 4) == 0 and m.word(out + 8) == 0, 'ne_rows_free releases and zeroes the vector')
@@ -227,13 +228,13 @@ def parse_tests(ctx):
     j = '{"code":200,"data":{"dailySongs":[' + SONG_A + ',' + SONG_B + ']}}'
     r, rows, trunc, out, p = _rows(m, scope('RECOMMEND'), j)
     expect(r == 1 and len(rows) == 2 and rows[0]['kind'] == NE_ROW_SONG and rows[0]['id'] == '1001' and rows[0]['title'] == 'Song A' and rows[0]['sub'] == 'Artist 1, Artist 2'
-           and rows[0]['album'] == 'Album A' and rows[0]['art'] == 'https://img/a' and rows[0]['dur'] == 234000 and rows[0]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == (NE_BADGE_VIP | NE_BADGE_TRIAL)
+           and rows[0]['album'] == 'Album A' and rows[0]['art'] == 'https://p1.music.126.net/a' and rows[0]['dur'] == 234000 and rows[0]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == (NE_BADGE_VIP | NE_BADGE_TRIAL)
            and rows[1]['id'] == '1002' and rows[1]['sub'] == 'Solo' and rows[1]['album'] == 'Album B' and rows[1]['dur'] == 12345 and rows[1]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == 0,
            'daily songs: artists joined, album/art/duration, VIP+TRIAL flags from fee/freeTrialInfo, old artists/album/duration names too')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
 
     # user playlists: specialType 5 first, created vs subscribed flags
-    j = '{"code":200,"playlist":[{"id":1,"name":"Created 2","userId":42,"subscribed":false,"specialType":0,"trackCount":3,"picUrl":"https://c2"},{"id":9,"name":"Liked","userId":42,"subscribed":false,"specialType":5,"trackCount":69,"picUrl":"https://liked"},{"id":10,"name":"Fav","userId":7,"subscribed":true,"specialType":100,"trackCount":5,"picUrl":"https://fav"}]}'
+    j = '{"code":200,"playlist":[{"id":1,"name":"Created 2","userId":42,"subscribed":false,"specialType":0,"trackCount":3,"picUrl":"https://p1.music.126.net/c2"},{"id":9,"name":"Liked","userId":42,"subscribed":false,"specialType":5,"trackCount":69,"picUrl":"https://p1.music.126.net/liked"},{"id":10,"name":"Fav","userId":7,"subscribed":true,"specialType":100,"trackCount":5,"picUrl":"https://p1.music.126.net/fav"}]}'
     r, rows, trunc, out, p = _rows(m, scope('PLAYLISTS'), j)
     expect(r == 1 and [x['id'] for x in rows] == ['9', '1', '10'] and [x['title'] for x in rows] == ['Liked', 'Created 2', 'Fav']
            and rows[0]['flags'] & NE_ROW_LIKED and rows[0]['flags'] & NE_ROW_OWNED and not rows[0]['flags'] & NE_ROW_SUBSCRIBED
@@ -260,8 +261,8 @@ def parse_tests(ctx):
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
 
     # albums, album tracks
-    r, rows, trunc, out, p = _rows(m, scope('ALBUMS'), '{"code":200,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://alb/x"}]}')
-    expect(r == 1 and len(rows) == 1 and rows[0]['kind'] == NE_ROW_ALBUM and rows[0]['id'] == '77' and rows[0]['title'] == 'Album X' and rows[0]['sub'] == 'Artist X' and rows[0]['art'] == 'https://alb/x',
+    r, rows, trunc, out, p = _rows(m, scope('ALBUMS'), '{"code":200,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://p1.music.126.net/alb/x"}]}')
+    expect(r == 1 and len(rows) == 1 and rows[0]['kind'] == NE_ROW_ALBUM and rows[0]['id'] == '77' and rows[0]['title'] == 'Album X' and rows[0]['sub'] == 'Artist X' and rows[0]['art'] == 'https://p1.music.126.net/alb/x',
            'album sublist rows: name, artist and cover')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     r, rows, trunc, out, p = _rows(m, scope('ALBUM_TRACKS'), '{"code":200,"album":{"id":77},"songs":[' + SONG_A + ',' + SONG_B + ']}')
@@ -270,13 +271,13 @@ def parse_tests(ctx):
 
     # podcasts: subscription/hot lists and programs (mainTrackId as the song id)
     for sc, extra in (('DJ_SUB', '{"code":200,"djRadios":['), ('DJ_HOT', '{"code":200,"djRadios":[')):
-        r, rows, trunc, out, p = _rows(m, scope(sc), extra + '{"id":88,"name":"Podcast X","dj":{"nickname":"DJ X"},"picUrl":"https://pod/x"}]}')
-        expect(r == 1 and len(rows) == 1 and rows[0]['kind'] == NE_ROW_PODCAST and rows[0]['id'] == '88' and rows[0]['title'] == 'Podcast X' and rows[0]['sub'] == 'DJ X' and rows[0]['art'] == 'https://pod/x', f'{sc} podcasts parse')
+        r, rows, trunc, out, p = _rows(m, scope(sc), extra + '{"id":88,"name":"Podcast X","dj":{"nickname":"DJ X"},"picUrl":"https://p1.music.126.net/pod/x"}]}')
+        expect(r == 1 and len(rows) == 1 and rows[0]['kind'] == NE_ROW_PODCAST and rows[0]['id'] == '88' and rows[0]['title'] == 'Podcast X' and rows[0]['sub'] == 'DJ X' and rows[0]['art'] == 'https://p1.music.126.net/pod/x', f'{sc} podcasts parse')
         m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
-    j = '{"code":200,"programs":[{"id":9001,"name":"Ep 1","mainTrackId":1001,"duration":180000,"coverUrl":"https://ep/1","radio":{"name":"Podcast X","picUrl":"https://r/x"},"dj":{"nickname":"DJ X"}},{"id":9002,"name":"Ep 2","mainSong":{"id":1002},"duration":90000,"radio":{"name":"Podcast Y","picUrl":"https://r/y"}}]}'
+    j = '{"code":200,"programs":[{"id":9001,"name":"Ep 1","mainTrackId":1001,"duration":180000,"coverUrl":"https://p1.music.126.net/ep/1","radio":{"name":"Podcast X","picUrl":"https://p1.music.126.net/r/x"},"dj":{"nickname":"DJ X"}},{"id":9002,"name":"Ep 2","mainSong":{"id":1002},"duration":90000,"radio":{"name":"Podcast Y","picUrl":"https://p1.music.126.net/r/y"}}]}'
     r, rows, trunc, out, p = _rows(m, scope('DJ_PROGRAMS'), j)
-    expect(r == 1 and len(rows) == 2 and rows[0]['kind'] == NE_ROW_PROGRAM and rows[0]['id'] == '1001' and rows[0]['title'] == 'Ep 1' and rows[0]['sub'] == 'Podcast X' and rows[0]['art'] == 'https://ep/1' and rows[0]['dur'] == 180000
-           and rows[1]['id'] == '1002' and rows[1]['sub'] == 'Podcast Y' and rows[1]['art'] == 'https://r/y' and rows[1]['dur'] == 90000,
+    expect(r == 1 and len(rows) == 2 and rows[0]['kind'] == NE_ROW_PROGRAM and rows[0]['id'] == '1001' and rows[0]['title'] == 'Ep 1' and rows[0]['sub'] == 'Podcast X' and rows[0]['art'] == 'https://p1.music.126.net/ep/1' and rows[0]['dur'] == 180000
+           and rows[1]['id'] == '1002' and rows[1]['sub'] == 'Podcast Y' and rows[1]['art'] == 'https://p1.music.126.net/r/y' and rows[1]['dur'] == 90000,
            'programs use mainTrackId or mainSong.id as the playable song id and carry the show cover/title/duration')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     r, rows, trunc, out, p = _rows(m, scope('SONG_DETAILS'), '{"code":200,"songs":[' + SONG_B + ',' + SONG_A + ']}')
@@ -323,11 +324,11 @@ def parse_tests(ctx):
 
     # paged scopes: more/hasMore metadata and raw element count
     for label, sc, j, want in (
-            ('playlist more', 'PLAYLISTS', '{"code":200,"more":true,"playlist":[{"id":9,"name":"Liked","specialType":5,"userId":42,"subscribed":false,"trackCount":1,"picUrl":"https://l"},{"id":1,"name":"Own","specialType":0,"userId":42,"subscribed":false,"trackCount":2,"picUrl":"https://o"}]}', (1, 2)),
+            ('playlist more', 'PLAYLISTS', '{"code":200,"more":true,"playlist":[{"id":9,"name":"Liked","specialType":5,"userId":42,"subscribed":false,"trackCount":1,"picUrl":"https://p1.music.126.net/l"},{"id":1,"name":"Own","specialType":0,"userId":42,"subscribed":false,"trackCount":2,"picUrl":"https://p1.music.126.net/o"}]}', (1, 2)),
             ('playlist no flag', 'PLAYLISTS', '{"code":200,"playlist":[{"id":9,"name":"Liked","specialType":5,"userId":42,"subscribed":false},{"id":1,"name":"Own","specialType":0,"userId":42,"subscribed":false}]}', (-1, 2)),
-            ('albums hasMore', 'ALBUMS', '{"code":200,"hasMore":true,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://alb/x"}]}', (1, 1)),
-            ('albums last', 'ALBUMS', '{"code":200,"hasMore":false,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://alb/x"}]}', (0, 1)),
-            ('hot hasMore', 'DJ_HOT', '{"code":200,"hasMore":true,"djRadios":[{"id":88,"name":"Podcast X","dj":{"nickname":"DJ X"},"picUrl":"https://pod/x"}]}', (1, 1)),
+            ('albums hasMore', 'ALBUMS', '{"code":200,"hasMore":true,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://p1.music.126.net/alb/x"}]}', (1, 1)),
+            ('albums last', 'ALBUMS', '{"code":200,"hasMore":false,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://p1.music.126.net/alb/x"}]}', (0, 1)),
+            ('hot hasMore', 'DJ_HOT', '{"code":200,"hasMore":true,"djRadios":[{"id":88,"name":"Podcast X","dj":{"nickname":"DJ X"},"picUrl":"https://p1.music.126.net/pod/x"}]}', (1, 1)),
             ('non-paged', 'RECOMMEND', '{"code":200,"data":{"dailySongs":[' + SONG_A + ']}}', (-1, 0))):
         r, rows, trunc, out, p = _rows(m, scope(sc), j)
         expect(r == 1 and _rows_meta(m, out) == want, f'{label}: parser paging metadata is {want} (got {_rows_meta(m, out)})')
@@ -609,7 +610,7 @@ def api_tests(ctx):
     _, res = rows_case(NE_SCOPE_RECENT, None, [body({'code': 200, 'data': {'list': [{'data': json.loads(SONG_A)}, {'data': json.loads(SONG_C)}]}})],
                        lambda r, m: expect([x['id'] for x in r['rows']] == ['1001', '1003'], 'recent rows'),
                        lambda req, allr: expect(req['url'].endswith('/api/play-record/song/list') and form_dict(req).get('limit') == '1000', 'recent request'))
-    _, res = rows_case(NE_SCOPE_ALBUMS, None, [body({'code': 200, 'data': [{'id': 77, 'name': 'A', 'artist': {'name': 'Art'}, 'picUrl': 'https://a'}]})],
+    _, res = rows_case(NE_SCOPE_ALBUMS, None, [body({'code': 200, 'data': [{'id': 77, 'name': 'A', 'artist': {'name': 'Art'}, 'picUrl': 'https://p1.music.126.net/a'}]})],
                        lambda r, m: expect(r['rows'][0]['kind'] == NE_ROW_ALBUM and r['rows'][0]['sub'] == 'Art', 'albums rows'),
                        lambda req, allr: expect(req['url'].endswith('/api/album/sublist') and form_dict(req) == {'limit': '50', 'offset': '0'}, 'albums request'))
     _, res = rows_case(NE_SCOPE_ALBUM_TRACKS, '77', [body({'code': 200, 'album': {'id': 77}, 'songs': [json.loads(SONG_A)]})],
@@ -633,7 +634,7 @@ def api_tests(ctx):
     rows_case(NE_SCOPE_DJ_HOT, None, [body({'code': 200, 'hasMore': True, 'djRadios': [{'id': 88, 'name': 'Pod', 'dj': {'nickname': 'DJ'}, 'picUrl': 'https://p'}]})],
               lambda r, m: expect(r['more'] == 1 and r['raw_n'] == 1 and r['next_offset'] == 26, f'hot short page keeps hasMore ({r["more"]}, {r["next_offset"]})'),
               lambda req, allr: expect(form_dict(req) == {'limit': '30', 'offset': '25'}, f'hot offset form ({req["form"]})'), offset=25)
-    rows_case(NE_SCOPE_ALBUMS, None, [body({'code': 200, 'data': [{'id': 77, 'name': 'A', 'artist': {'name': 'Art'}, 'picUrl': 'https://a'}]})],
+    rows_case(NE_SCOPE_ALBUMS, None, [body({'code': 200, 'data': [{'id': 77, 'name': 'A', 'artist': {'name': 'Art'}, 'picUrl': 'https://p1.music.126.net/a'}]})],
               lambda r, m: expect(r['more'] == 0 and r['raw_n'] == 1 and r['next_offset'] == 1, 'albums short page without metadata ends'))
     rows_case(NE_SCOPE_DJ_SUB, None, [body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Pod', 'dj': {'nickname': 'DJ'}, 'picUrl': 'https://p'}]})],
               lambda r, m: expect(r['more'] == 0 and r['raw_n'] == 1 and r['next_offset'] == 1, 'dj sub short page without metadata ends'))
@@ -667,8 +668,8 @@ def api_tests(ctx):
     # playlist detail with missing tracks: two song-detail batches (32 + 1), reordered by requested trackIds
     ids = [1000 + i for i in range(33)]
     detail1 = {'code': 200, 'playlist': {'trackCount': 33, 'trackIds': [{'id': i} for i in ids], 'tracks': []}}
-    songs1 = [{'id': i, 'name': f'Song {i}', 'ar': [{'name': 'A'}], 'al': {'name': 'Al', 'picUrl': 'https://a'}, 'dt': 1000} for i in reversed(ids[:32])]
-    songs2 = [{'id': 1032, 'name': 'Song 1032', 'ar': [{'name': 'A'}], 'al': {'name': 'Al', 'picUrl': 'https://a'}, 'dt': 1000}]
+    songs1 = [{'id': i, 'name': f'Song {i}', 'ar': [{'name': 'A'}], 'al': {'name': 'Al', 'picUrl': 'https://p1.music.126.net/a'}, 'dt': 1000} for i in reversed(ids[:32])]
+    songs2 = [{'id': 1032, 'name': 'Song 1032', 'ar': [{'name': 'A'}], 'al': {'name': 'Al', 'picUrl': 'https://p1.music.126.net/a'}, 'dt': 1000}]
     mm, res = rows_case(NE_SCOPE_PLAYLIST_TRACKS, '999', [body(detail1), body({'code': 200, 'songs': songs1}), body({'code': 200, 'songs': songs2})],
                         lambda r, m: expect([x['id'] for x in r['rows']] == [str(i) for i in ids] and r['rows'][0]['title'] == 'Song 1000' and r['rows'][32]['title'] == 'Song 1032',
                                             'playlist tracks are rebuilt in trackIds order across batches'),
@@ -782,12 +783,12 @@ def artist_tests(ctx):
     # hotSongs reuse the existing song row parser
     j = ('{"code":200,"hotSongs":['
          '{"id":2001,"name":"Hot A","artists":[{"name":"Artist X"},{"name":"Artist Y"}],'
-         '"album":{"name":"Album Y","picUrl":"https://img/hot"},"duration":180000,"fee":1,"freeTrialInfo":{"start":0,"end":30}},'
-         '{"id":"2002","name":"Hot B","ar":[{"name":"Solo"}],"al":{"name":"Album Z","picUrl":"https://img/b"},"dt":12000,"fee":0}]}')
+         '"album":{"name":"Album Y","picUrl":"https://p1.music.126.net/hot"},"duration":180000,"fee":1,"freeTrialInfo":{"start":0,"end":30}},'
+         '{"id":"2002","name":"Hot B","ar":[{"name":"Solo"}],"al":{"name":"Album Z","picUrl":"https://p1.music.126.net/b"},"dt":12000,"fee":0}]}')
     r, rows, trunc, out, p = _rows(m, scope('ARTIST_SONGS'), j)
     expect(r == 1 and [x['id'] for x in rows] == ['2001', '2002'] and all(x['kind'] == NE_ROW_SONG for x in rows)
            and rows[0]['title'] == 'Hot A' and rows[0]['sub'] == 'Artist X, Artist Y' and rows[0]['album'] == 'Album Y'
-           and rows[0]['art'] == 'https://img/hot' and rows[0]['dur'] == 180000
+           and rows[0]['art'] == 'https://p1.music.126.net/hot' and rows[0]['dur'] == 180000
            and rows[0]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == (NE_BADGE_VIP | NE_BADGE_TRIAL)
            and rows[1]['title'] == 'Hot B' and rows[1]['sub'] == 'Solo' and rows[1]['album'] == 'Album Z' and rows[1]['dur'] == 12000
            and rows[1]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == 0,
@@ -823,7 +824,7 @@ def artist_tests(ctx):
            and _rows_meta(m, out) == (0, 8),
            f'artist albums leave sub empty for absent/invalid/out-of-range publishTime and keep other fields ({rows})')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
-    r, rows, trunc, out, p = _rows(m, scope('ARTIST_ALBUMS'), '{"code":200,"more":false,"hotAlbums":[{"id":501,"name":"Album 1","picUrl":"https://a"}]}')
+    r, rows, trunc, out, p = _rows(m, scope('ARTIST_ALBUMS'), '{"code":200,"more":false,"hotAlbums":[{"id":501,"name":"Album 1","picUrl":"https://p1.music.126.net/a"}]}')
     expect(r == 1 and len(rows) == 1 and rows[0]['sub'] == '' and _rows_meta(m, out) == (0, 1), 'artist album more=false ends the list with empty sub when no publishTime')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     expect(_rows(m, scope('ARTIST_ALBUMS'), '{"code":200}')[:3] == (0, [], 0), 'artist hot albums require hotAlbums array')
@@ -894,11 +895,11 @@ def artist_tests(ctx):
 
     # artist hot songs and albums use the row API and their own endpoints/forms
     _, res = rows_case(NE_SCOPE_ARTIST_SONGS, '3684', [body({'code': 200, 'hotSongs': [
-        {'id': 2001, 'name': 'Hot A', 'artists': [{'name': 'Artist X'}], 'album': {'name': 'Album Y', 'picUrl': 'https://a'},
+        {'id': 2001, 'name': 'Hot A', 'artists': [{'name': 'Artist X'}], 'album': {'name': 'Album Y', 'picUrl': 'https://p1.music.126.net/a'},
          'duration': 180000, 'fee': 1, 'freeTrialInfo': {'start': 0, 'end': 30}}]})],
         lambda r, m: expect(len(r['rows']) == 1 and r['rows'][0]['kind'] == NE_ROW_SONG and r['rows'][0]['id'] == '2001'
                            and r['rows'][0]['title'] == 'Hot A' and r['rows'][0]['sub'] == 'Artist X' and r['rows'][0]['album'] == 'Album Y'
-                           and r['rows'][0]['art'] == 'https://a' and r['rows'][0]['dur'] == 180000
+                           and r['rows'][0]['art'] == 'https://p1.music.126.net/a' and r['rows'][0]['dur'] == 180000
                            and r['rows'][0]['flags'] & (NE_BADGE_VIP | NE_BADGE_TRIAL) == (NE_BADGE_VIP | NE_BADGE_TRIAL)
                            and r['more'] == 0 and r['raw_n'] == 0 and r['next_offset'] == 0, f'artist hot song rows ({r["rows"]})'),
         lambda req, allr: expect(req['url'] == 'https://interface.music.163.com/api/artist/3684' and req['form'] == [] and req['body'] == b'',
@@ -1427,6 +1428,14 @@ class PageMachine(PlayMachine):
             t = self.wtext.get(a0)
             if t is not None: self.wtext[a0] = t.encode('latin-1').decode('utf-8', 'replace')
             return
+        if name == 'widget_get_text':
+            a0 = u.reg_read(UC_MIPS_REG_A0)
+            t = self.wtext.get(a0)
+            if t is not None:
+                ret = self.alloc(4 * len(t) + 4)
+                self.u.mem_write(ret, struct.pack(f'<{len(t) + 1}I', *map(ord, t), 0))
+                u.reg_write(UC_MIPS_REG_V0, ret); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                return
         return super()._hook(u, address, size, _)
 
 
@@ -1540,7 +1549,7 @@ def _prep_run(m, now=1000, limit=40):
 
 def _specs(ids, **kw):
     return [{'id': str(i), 'title': kw.get('title', f'Song {i}'), 'sub': kw.get('sub', 'Artist'),
-             'album': kw.get('album', 'Album'), 'art': kw.get('art') or f'https://img/{i}.jpg', 'dur': kw.get('dur', 1000)} for i in ids]
+             'album': kw.get('album', 'Album'), 'art': kw.get('art') or f'https://p1.music.126.net/{i}.jpg', 'dur': kw.get('dur', 1000)} for i in ids]
 
 
 def _session(ids=None, extra=None, now=1000, art=None):
@@ -1587,7 +1596,8 @@ def cover_tests(ctx):
     paths = [mq.alloc(128) for _ in range(9)]
     urls = [f'https://p1.music.126.net/q{i}.jpg?x=1' for i in range(9)]
     for i in range(9):
-        expect(_s32(mq.call(PSYMS['ne_cover_get'], a0=mq.cstr(urls[i]), a1=0, a2=paths[i], a3=128, count=2_000_000)) == 0, f'cover {i} queued')
+        expect(_s32(mq.call(PSYMS['ne_cover_get'], a0=mq.cstr(urls[i]), a1=0, a2=paths[i], a3=128, count=2_000_000)) == (0 if i < 8 else -2),
+               f'cover {i} queued or busy when the queue is full')
     expect(mq.thread is not None and not mq.site.reqs, 'the worker is detached and nothing is fetched before it runs')
     mq.call(mq.thread[0], a0=mq.thread[1], count=1 << 30)
     expect(len(mq.site.reqs) == 8 and all(q['url'].endswith('?x=1&param=250y250') for q in mq.site.reqs)
@@ -1624,7 +1634,7 @@ def cover_tests(ctx):
         p = f'{d}/{nm}'; mt.db[p] = [100 + i, 0, 9 << 20]
     mt.call(PSYMS['ne_cover_trim'], count=10_000_000)
     unlinked = [c[1] for c in mt.calls if c[0] == 'unlink']
-    expect(sorted(unlinked) == sorted(f'{d}/{n}' for n in names[:2]), f'trim removes the oldest half over 32 MiB ({unlinked})')
+    expect(unlinked == [f'{d}/{names[0]}'], f'trim removes only the oldest cover needed to get under 32 MiB ({unlinked})')
     mt.listing[d] = list(listings); mt.db = {f'{d}/{nm}': [100 + i, 0, 1 << 20] for i, nm in enumerate(names)}
     mt.call(PSYMS['ne_cover_trim'], count=10_000_000)
     expect(not [c for c in mt.calls if c[0] == 'unlink'], 'under 32 MiB trim removes nothing')
@@ -2327,14 +2337,14 @@ def _page_route(state=None):
         if url.endswith('/api/nuser/account/get'):
             return _profile()
         if url.endswith('/api/personalized/playlist'):
-            return _body({'code': 200, 'result': [{'id': 10, 'name': 'Daily 推荐', 'copywriter': '编辑', 'trackCount': 12, 'picUrl': 'https://img/p1'},
-                                                  {'id': 11, 'name': 'Second List', 'trackCount': 7, 'picUrl': 'https://img/p2'}]})
+            return _body({'code': 200, 'result': [{'id': 10, 'name': 'Daily 推荐', 'copywriter': '编辑', 'trackCount': 12, 'picUrl': 'https://p1.music.126.net/p1'},
+                                                  {'id': 11, 'name': 'Second List', 'trackCount': 7, 'picUrl': 'https://p1.music.126.net/p2'}]})
         if url.endswith('/api/v3/discovery/recommend/songs'):
             return _body({'code': 200, 'data': {'dailySongs': [json.loads(SONG_A), json.loads(SONG_B)]}})
         if url.endswith('/api/user/playlist'):
-            return _body({'code': 200, 'playlist': [{'id': 1, 'name': 'Created 2', 'userId': 42, 'subscribed': False, 'specialType': 0, 'trackCount': 3, 'picUrl': 'https://img/c'},
-                                                    {'id': 9, 'name': 'Liked', 'userId': 42, 'subscribed': False, 'specialType': 5, 'trackCount': 69, 'picUrl': 'https://img/l'},
-                                                    {'id': 10, 'name': 'Fav', 'userId': 7, 'subscribed': True, 'specialType': 100, 'trackCount': 5, 'picUrl': 'https://img/s'}]})
+            return _body({'code': 200, 'playlist': [{'id': 1, 'name': 'Created 2', 'userId': 42, 'subscribed': False, 'specialType': 0, 'trackCount': 3, 'picUrl': 'https://p1.music.126.net/c'},
+                                                    {'id': 9, 'name': 'Liked', 'userId': 42, 'subscribed': False, 'specialType': 5, 'trackCount': 69, 'picUrl': 'https://p1.music.126.net/l'},
+                                                    {'id': 10, 'name': 'Fav', 'userId': 7, 'subscribed': True, 'specialType': 100, 'trackCount': 5, 'picUrl': 'https://p1.music.126.net/s'}]})
         if url.endswith('/api/v6/playlist/detail'):
             pid = str(form.get('id', ''))
             if pid == '100':
@@ -2343,16 +2353,16 @@ def _page_route(state=None):
         if url.endswith('/api/play-record/song/list'):
             return _body({'code': 200, 'data': {'list': [{'data': json.loads(SONG_A)}, {'data': json.loads(SONG_A)}, {'data': json.loads(SONG_C)}]}})
         if url.endswith('/api/album/sublist'):
-            return _body({'code': 200, 'data': [{'id': 77, 'name': 'Album X', 'artist': {'name': 'Artist X'}, 'picUrl': 'https://img/a'}]})
+            return _body({'code': 200, 'data': [{'id': 77, 'name': 'Album X', 'artist': {'name': 'Artist X'}, 'picUrl': 'https://p1.music.126.net/a'}]})
         if '/api/v1/album/' in url:
             return _body({'code': 200, 'album': {'id': 77}, 'songs': [json.loads(SONG_A), json.loads(SONG_B)]})
         if url.endswith('/api/djradio/get/subed'):
-            return _body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://img/pod'}]})
+            return _body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://p1.music.126.net/pod'}]})
         if url.endswith('/api/djradio/hot/v1'):
-            return _body({'code': 200, 'djRadios': [{'id': 89, 'name': 'Hot Pod', 'dj': {'nickname': 'Hot DJ'}, 'picUrl': 'https://img/hot'}]})
+            return _body({'code': 200, 'djRadios': [{'id': 89, 'name': 'Hot Pod', 'dj': {'nickname': 'Hot DJ'}, 'picUrl': 'https://p1.music.126.net/hot'}]})
         if url.endswith('/api/dj/program/byradio'):
-            return _body({'code': 200, 'programs': [{'name': 'Ep 1', 'mainTrackId': 1001, 'duration': 180000, 'coverUrl': 'https://ep/1', 'radio': {'name': 'Podcast X', 'picUrl': 'https://r/x'}, 'dj': {'nickname': 'DJ X'}},
-                                                    {'name': 'Ep 2', 'mainSong': {'id': 1002}, 'duration': 90000, 'radio': {'name': 'Podcast Y', 'picUrl': 'https://r/y'}}]})
+            return _body({'code': 200, 'programs': [{'name': 'Ep 1', 'mainTrackId': 1001, 'duration': 180000, 'coverUrl': 'https://p1.music.126.net/ep/1', 'radio': {'name': 'Podcast X', 'picUrl': 'https://p1.music.126.net/r/x'}, 'dj': {'nickname': 'DJ X'}},
+                                                    {'name': 'Ep 2', 'mainSong': {'id': 1002}, 'duration': 90000, 'radio': {'name': 'Podcast Y', 'picUrl': 'https://p1.music.126.net/r/y'}}]})
         return _body({'code': 200})
     return ans
 
@@ -2521,8 +2531,8 @@ def ui_tests(ctx):
     page_tap(m, text_y(m, 'Recently Played', off=40), off=40)
     expect(m.props.get((m.sv, 'yoffset')) == 0 and paint_text(m) == [], 'a row push starts the next level at the top')
     page_click(m, 'btn_return')
-    expect(m.props.get((m.sv, 'yoffset')) == 40 and m.word(m.sv + O['SC_YOFF']) == 40,
-           f'Back restores the previous level scroll offset ({m.props.get((m.sv, "yoffset"))})')
+    expect(m.props.get((m.sv, 'yoffset')) == 0,
+           f'Back clamps an oversized saved scroll offset on a short level ({m.props.get((m.sv, "yoffset"))})')
 
     # personalized playlists -> playlist tracks, VIP/TRIAL badges, Play/Shuffle and row tap, row sheet Play Now
     m = _open_logged(_page_route())
@@ -2656,10 +2666,11 @@ def ui_tests(ctx):
     m = page_m([], logged=False)
     _cache_file(m, '7501', 'flac', b'fLaC' + b'c' * 40)
     _cache_index(m, [{'id': '7501', 'title': 'Offline Cover', 'sub': 'Artist', 'album': 'Album',
-                      'art': 'https://img/ui-cached-cover', 'size': 44, 'dur': 1000, 'last': 1, 'saved': 1}])
-    cp = _add_cache_cover(m, 'https://img/ui-cached-cover')
+                      'art': 'https://p1.music.126.net/ui-cached-cover', 'size': 44, 'dur': 1000, 'last': 1, 'saved': 1}])
+    cp = _add_cache_cover(m, 'https://p1.music.126.net/ui-cached-cover')
     m.wifi = -1
     page_open(m); page_tap(m, text_y(m, 'Cached Songs'))
+    page_tap(m, text_y(m, 'Artist')); page_tap(m, text_y(m, 'Album'))
     m.loads = []; m.site.reqs.clear()
     expect('Offline Cover' in paint_text(m) and 'file://' + cp in m.loads and not m.site.reqs and m.thread is None,
            f'Cached Songs tiles use cached cover files offline in the page UI ({m.loads})')
@@ -3241,8 +3252,8 @@ def review_fix_tests(ctx):
     u = 'https://p1.music.126.net/fail-cover.jpg'
     expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=pth, a3=128, count=2_000_000)) == 0, 'a missing cover queues once')
     m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
-    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=pth, a3=128, count=2_000_000)) == -1
-           and len(m.site.reqs) == 1, 'a failed cover returns -1 and is not queued again')
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=pth, a3=128, count=2_000_000)) == -2
+           and len(m.site.reqs) == 1, 'a failed cover reports busy (-2) and is not queued again')
     m = api_m([]); pth = m.alloc(128)
     expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr('http://p1.music.126.net/a.jpg'), a1=0, a2=pth, a3=128, count=2_000_000)) == -1
            and m.thread is None and not m.site.reqs, 'a non-HTTPS cover URL is refused before queueing')
@@ -3254,8 +3265,8 @@ def review_fix_tests(ctx):
     u = 'https://p1.music.126.net/fail-cached.jpg'
     expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(u), a1=pc, a2=128, count=2_000_000)) == 0, 'a missing cached cover queues once')
     m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
-    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(u), a1=pc, a2=128, count=2_000_000)) == -1 and len(m.site.reqs) == 1,
-           'a failed cached cover backs off and is not queued again')
+    expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(u), a1=pc, a2=128, count=2_000_000)) == -2 and len(m.site.reqs) == 1,
+           'a failed cached cover backs off busy and is not queued again')
     expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=pg, a3=128, count=2_000_000)) == 0,
            'a failed cached cover does not suppress the general cover backoff')
     m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
@@ -3266,8 +3277,8 @@ def review_fix_tests(ctx):
     v = 'https://p1.music.126.net/fail-general.jpg'
     expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(v), a1=0, a2=pg, a3=128, count=2_000_000)) == 0, 'a missing general cover queues once')
     m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
-    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(v), a1=0, a2=pg, a3=128, count=2_000_000)) == -1 and len(m.site.reqs) == 1,
-           'a failed general cover backs off and is not queued again')
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(v), a1=0, a2=pg, a3=128, count=2_000_000)) == -2 and len(m.site.reqs) == 1,
+           'a failed general cover backs off busy and is not queued again')
     expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(v), a1=pc, a2=128, count=2_000_000)) == 0,
            'a failed general cover does not suppress the cached cover backoff')
     m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
@@ -3710,26 +3721,26 @@ def paging_tests(ctx):
 
     def pl(i, owned=True, special=0):
         return {'id': i, 'name': f'PL {i}', 'userId': 42 if owned else 7, 'subscribed': not owned, 'specialType': special,
-                'trackCount': 1, 'picUrl': f'https://img/{i}'}
+                'trackCount': 1, 'picUrl': f'https://p1.music.126.net/{i}'}
 
     def pl_body(rows, more):
         return _body({'code': 200, 'more': more, 'playlist': rows})
 
     def album(i):
-        return {'id': i, 'name': f'Album {i}', 'artist': {'name': 'Art'}, 'picUrl': f'https://alb/{i}'}
+        return {'id': i, 'name': f'Album {i}', 'artist': {'name': 'Art'}, 'picUrl': f'https://p1.music.126.net/alb/{i}'}
 
     def album_body(rows, more):
         return _body({'code': 200, 'hasMore': more, 'data': rows})
 
     def pod(i):
-        return {'id': 800 + i, 'name': f'Pod {i}', 'dj': {'nickname': 'DJ'}, 'picUrl': f'https://pod/{i}'}
+        return {'id': 800 + i, 'name': f'Pod {i}', 'dj': {'nickname': 'DJ'}, 'picUrl': f'https://p1.music.126.net/pod/{i}'}
 
     def pod_body(rows, more):
         return _body({'code': 200, 'hasMore': more, 'djRadios': rows})
 
     def prog(i):
-        return {'id': 9000 + i, 'name': f'Ep {i}', 'mainTrackId': 1000 + i, 'duration': 60000, 'coverUrl': f'https://ep/{i}',
-                'radio': {'name': 'Podcast X', 'picUrl': 'https://r/x'}, 'dj': {'nickname': 'DJ X'}}
+        return {'id': 9000 + i, 'name': f'Ep {i}', 'mainTrackId': 1000 + i, 'duration': 60000, 'coverUrl': f'https://p1.music.126.net/ep/{i}',
+                'radio': {'name': 'Podcast X', 'picUrl': 'https://p1.music.126.net/r/x'}, 'dj': {'nickname': 'DJ X'}}
 
     def prog_body(rows, more):
         return _body({'code': 200, 'more': more, 'programs': rows})
@@ -3981,7 +3992,7 @@ def paging_tests(ctx):
     h = m.props.get((m.sv, 'virtual_h'), 0)
     expect('Pod 31' in paint_text(m, max(0, h - O['GRID_VIEW_H'])), 'discover podcasts append the next podcast')
 
-    route, calls = make_route({('sub', 0): pod_body([{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://pod/x'}], False),
+    route, calls = make_route({('sub', 0): pod_body([{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://p1.music.126.net/pod/x'}], False),
                                ('programs', 0): prog_body([prog(i) for i in range(1, 51)], True),
                                ('programs', 50): prog_body([prog(51)], False)})
     m = _open_logged(route)
@@ -4352,7 +4363,7 @@ def _artist_list_body(rows, more):
 
 
 def _artist_album(i, year=2020):
-    return {'id': 5000 + i, 'name': f'Album {i}', 'picUrl': f'https://img/al{i}.jpg',
+    return {'id': 5000 + i, 'name': f'Album {i}', 'picUrl': f'https://p1.music.126.net/al{i}.jpg',
             'publishTime': {2019: 1546300800000, 2020: 1577836800000, 2021: 1609459200000}.get(year, 1577836800000)}
 
 
@@ -4954,15 +4965,18 @@ NE_AUDIO_INDEX = NE_AUDIO_DIR + '/index'
 NE_ART_DIR = '/mnt/mmc/.m1plus/ne-art'
 NE_CACHE_ART_DIR = '/mnt/mmc/.m1plus/ne-cache-art'
 NE_CACHE_SET = '/mnt/data/m1plus/netease-cache'
-ENT_SIZE = 872
+NE_DL_DIR = '/mnt/mmc/.m1plus/ne-dl'
+NE_DL_INDEX = NE_DL_DIR + '/index'
+NE_DL_QUEUED, NE_DL_ACTIVE, NE_DL_PAUSED, NE_DL_FAILED = 1, 2, 3, 4
+ENT_SIZE = 876
 
 
-def _cache_ent(m, song_id, title='Song', sub='Artist', album='Album', art='https://img/a', level='lossless', type_='flac', size=1000, dur=1000):
+def _cache_ent(m, song_id, title='Song', sub='Artist', album='Album', art='https://p1.music.126.net/a', level='lossless', type_='flac', size=1000, dur=1000, plays=0):
     b = m.alloc(ENT_SIZE); data = bytearray(ENT_SIZE)
     for off, cap, s in ((0, 32, song_id), (32, 128, title), (160, 128, sub), (288, 128, album), (416, 256, art),
                         (736, 16, level), (752, 8, type_)):
         raw = s.encode()[:cap - 1]; data[off:off + len(raw)] = raw
-    struct.pack_into('<IIII', data, 856, size, dur, 0, 0)
+    struct.pack_into('<IIIII', data, 856, size, dur, 0, 0, plays)
     m.u.mem_write(b, bytes(data))
     return b
 
@@ -4970,18 +4984,23 @@ def _cache_ent(m, song_id, title='Song', sub='Artist', album='Album', art='https
 def _cache_ent_read(m, addr):
     data = bytes(m.u.mem_read(addr, ENT_SIZE))
     out = lambda off, cap: data[off:off + cap].split(b'\0')[0].decode('utf-8', 'replace')
-    size, dur, last, saved = struct.unpack_from('<IIII', data, 856)
+    size, dur, last, saved, plays = struct.unpack_from('<IIIII', data, 856)
     return {'song_id': out(0, 32), 'title': out(32, 128), 'sub': out(160, 128), 'album': out(288, 128), 'art': out(416, 256),
             'file': out(672, 64), 'level': out(736, 16), 'type': out(752, 8), 'path': out(760, 96),
-            'size': size, 'dur': dur, 'last': last, 'saved': saved}
+            'size': size, 'dur': dur, 'last': last, 'saved': saved, 'plays': plays}
 
 
-def _cache_index(m, entries, next_seq=100):
-    lines = [f'M1NA1 {next_seq}\n']
+def _cache_index(m, entries, next_seq=100, version='M1NA2'):
+    lines = [f'{version} {next_seq}\n']
     for e in entries:
-        lines.append('\t'.join(str(x) for x in (e.get('last', 1), e.get('saved', 1), e.get('size', 1000), e.get('dur', 1000),
-                                                e['id'], e.get('title', 'Song'), e.get('sub', 'Artist'), e.get('album', 'Album'),
-                                                e.get('art', 'https://img/a'), e.get('level', 'lossless'), e.get('type', 'flac'))) + '\n')
+        fields = [e.get('last', 1), e.get('saved', 1), e.get('size', 1000), e.get('dur', 1000),
+                  e['id'], e.get('title', 'Song'), e.get('sub', 'Artist'), e.get('album', 'Album'),
+                  e.get('art', 'https://p1.music.126.net/a'), e.get('level', 'lossless'), e.get('type', 'flac')]
+        if version != 'M1NA1': fields.append(e.get('plays', 0))
+        lines.append('\t'.join(str(x) for x in fields) + '\n')
+        path = f"{NE_AUDIO_DIR}/{e['id']}.{e.get('type', 'flac')}"
+        if path in m.fs:
+            m.db[path] = [0, 0, e.get('size', 1000)]
     m.fs[NE_AUDIO_INDEX] = ''.join(lines).encode()
     m.present.add(NE_AUDIO_INDEX)
 
@@ -4991,6 +5010,27 @@ def _cache_file(m, song_id, typ='flac', data=b'x', present=True):
     m.fs[path] = data
     if present: m.present.add(path)
     return path
+
+
+def _cache_fill(m, total, start_id, last=20, saved=1):
+    """Index entries and files summing to total, each at most NE_AUDIO_FILE_MAX (the 8 GiB cache uses many files)."""
+    entries = []
+    i = start_id
+    while total > 0:
+        sz = min(total, 512 << 20)
+        sid = str(i)
+        entries.append({'id': sid, 'title': f'Filler {i}', 'size': sz, 'last': last + len(entries), 'saved': saved})
+        _cache_file(m, sid)
+        total -= sz
+        i += 1
+    return entries
+
+
+def _cache_protect_ids(m, ids):
+    arr = m.alloc(4 * len(ids))
+    for i, sid in enumerate(ids):
+        m.setword(arr + 4 * i, m.cstr(sid))
+    return _s32(m.call(PSYMS['ne_cache_protect_set'], a0=0, a1=arr, a2=len(ids), count=1_000_000))
 
 
 def _cache_cover_path(m, url):
@@ -5037,8 +5077,10 @@ def _cache_play_route(state):
         form = form_dict(req)
         if url.endswith('/api/song/enhance/player/url/v1'):
             ids = json.loads(form.get('ids', '[]'))
-            extra = {str(x): {'url': f'http://m7.music.126.net/{x}.flac'} for x in ids} if state.get('http_urls') else None
-            return _url_answer(ids, extra=extra)
+            extra = {str(x): {'url': f'http://m7.music.126.net/{x}.flac'} for x in ids} if state.get('http_urls') else {}
+            if 'audio' in state:
+                for x in ids: extra.setdefault(str(x), {})['size'] = len(state['audio'])
+            return _url_answer(ids, extra=extra or None)
         return _body({'code': 200})
     return ans
 
@@ -5154,6 +5196,58 @@ def cache_tests(ctx):
     expect(m.fs.get(NE_AUDIO_INDEX) != idx2, 'force flush writes immediately')
     expect(s32(m.call(PSYMS['ne_cache_touch'], a0=m.cstr('1001'), count=5_000_000)) == 1, 'direct touch still saves at once')
 
+    # play counts: lazy playback touch increments count, flush persists M1NA2; old M1NA1 migrates with zero counts
+    m = _ne_cache_m()
+    _cache_file(m, '1001', 'flac', b'fLaC'); _cache_file(m, '1002', 'mp3', b'ID3')
+    _cache_index(m, [{'id': '1001', 'title': 'First', 'plays': 2, 'size': 4, 'last': 1, 'saved': 1, 'type': 'flac'},
+                     {'id': '1002', 'title': 'Second', 'size': 3, 'last': 2, 'saved': 2, 'type': 'mp3'}], next_seq=10)
+    buf = m.alloc(ENT_SIZE); rows_out = m.alloc(ROWS_SIZE)
+    expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1001'), count=5_000_000)) == 1
+           and s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('1001'), a1=buf, count=5_000_000)) == 1
+           and _cache_ent_read(m, buf)['plays'] == 3,
+           'a lazy playback touch increments play_count in memory')
+    m.call(PSYMS['ne_cache_flush'], a0=1000, a1=1, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX, b'').startswith(b'M1NA2 ') and b'\t3\n' in m.fs.get(NE_AUDIO_INDEX, b''),
+           'the flushed M1NA2 index persists play_count')
+    m.u.mem_write(rows_out, bytes(ROWS_SIZE))
+    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
+    rows = [_row(m, m.word(rows_out) + i * ROW_SIZE) for i in range(n)]
+    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
+    expect(n == 2 and {x['id']: x['plays'] for x in rows} == {'1001': 3, '1002': 0},
+           f'cache rows carry play counts ({rows})')
+    m = _ne_cache_m()
+    _cache_file(m, '1001', 'flac', b'fLaC')
+    _cache_index(m, [{'id': '1001', 'title': 'Kept', 'sub': 'Artist', 'album': 'Album', 'size': 4, 'last': 7, 'saved': 1}], next_seq=9, version='M1NA1')
+    rows_out = m.alloc(ROWS_SIZE); m.u.mem_write(rows_out, bytes(ROWS_SIZE))
+    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
+    rows = [_row(m, m.word(rows_out) + i * ROW_SIZE) for i in range(n)]
+    buf = m.alloc(ENT_SIZE)
+    expect(n == 1 and rows[0]['title'] == 'Kept' and rows[0]['sub'] == 'Artist' and rows[0]['plays'] == 0
+           and m.fs.get(NE_AUDIO_INDEX, b'').startswith(b'M1NA2 ') and f'{NE_AUDIO_DIR}/1001.flac' in m.fs
+           and s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('1001'), a1=buf, count=5_000_000)) == 1
+           and _cache_ent_read(m, buf)['last'] == 7,
+           f'old M1NA1 index entries migrate to zero-play M1NA2 ({rows})')
+    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
+
+    # play counts increment once per playback start, including when async prep replaces an active cached song
+    m = play_m([_cache_play_route({})])
+    _cache_file(m, '1301', 'flac', b'fLaC' + b'1' * 40)
+    _cache_index(m, [{'id': '1301', 'title': 'One', 'sub': 'A', 'album': 'B', 'size': 44, 'last': 1, 'saved': 1, 'plays': 5}], next_seq=10)
+    rows = _rows_buf(m, _specs([1301]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0 and m.played is not None,
+           'play count test starts a cached song')
+    recs = m.played[0]; m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    buf = m.alloc(ENT_SIZE)
+    def plays_out():
+        return _cache_ent_read(m, buf)['plays'] if s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('1301'), a1=buf, count=5_000_000)) == 1 else -1
+    expect(plays_out() == 6, f'a cached playback start increments play_count once ({plays_out()})')
+    rows2 = _rows_buf(m, _specs([1302]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows2, a1=1, a2=0, a3=0, count=20_000_000)) == 0,
+           'a new async uncached prep starts while the cached song still plays')
+    m.call(PSYMS['ne_play_step'], a0=1100, count=80_000_000)
+    expect(plays_out() == 6, f'the old cached song is not counted again during async prep ({plays_out()})')
+
     # a failed lazy LRU flush keeps dirty and retries after a short cooldown
     m = _ne_cache_m()
     _cache_file(m, '1001', 'flac', b'fLaC'); _cache_file(m, '1002', 'mp3', b'ID3')
@@ -5184,7 +5278,7 @@ def cache_tests(ctx):
     total_after = m.call(PSYMS['ne_cache_total'], count=2_000_000)
     expect(cleared == 2
            and f'{NE_AUDIO_DIR}/7001.flac' not in m.fs and f'{NE_AUDIO_DIR}/7002.mp3' not in m.fs and cov not in m.fs
-           and m.fs.get(NE_AUDIO_INDEX, b'').startswith(b'M1NA1 ') and total_after == 0,
+           and m.fs.get(NE_AUDIO_INDEX, b'').startswith(b'M1NA2 ') and total_after == 0,
            f'ne_cache_clear unlinks every audio file and cached cover and saves an empty valid index ({cleared}, {total_after}, {cov in m.fs}, {m.fs.get(NE_AUDIO_INDEX)!r})')
     expect(s32(m.call(PSYMS['ne_cache_clear'], count=5_000_000)) == 0, 'clearing an empty cache reports zero removed')
     m.card_mounted = False
@@ -5237,7 +5331,7 @@ def cache_tests(ctx):
         mm.listing[NE_AUDIO_DIR] = [('1001.flac', 8), ('index', 8)]
         mm.u.mem_write(out, bytes(ROWS_SIZE))
         n = s32(mm.call(PSYMS['ne_cache_rows'], a0=out, count=5_000_000))
-        expect(n == 0 and path not in mm.fs and mm.fs.get(NE_AUDIO_INDEX, b'').startswith(b'M1NA1 ') and len(mm.fs[NE_AUDIO_INDEX]) < 64,
+        expect(n == 0 and path not in mm.fs and mm.fs.get(NE_AUDIO_INDEX, b'').startswith(b'M1NA2 ') and len(mm.fs[NE_AUDIO_INDEX]) < 64,
                f'{label}: the index reads empty, orphan audio is removed and a valid empty index is written')
         mm.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     # no card: cache reads as empty and neither drops entries in memory nor deletes files
@@ -5492,8 +5586,10 @@ def cache_tests(ctx):
     expect(all(x in texts for x in want_rows) and [texts.index(x) for x in want_rows] == sorted(texts.index(x) for x in want_rows)
            and 'Audio Quality' not in texts,
            f'the logged root ends with Cached Songs and has no Audio Quality ({texts})')
+    reqs = len(m.site.reqs)
     page_tap(m, text_y(m, 'Cached Songs'))
-    expect(paint_text(m) == [] and m.wtext.get(m.widgets['label_status']) == 'No Results',
+    expect(paint_text(m) == [] and m.wtext.get(m.widgets['label_status']) == 'No Results'
+           and len(m.site.reqs) == reqs,
            'an empty cache page shows No Results with no API request')
     page_click(m, 'btn_return')
     expect('Cached Songs' in paint_text(m), 'Back from Cached Songs returns to the root')
@@ -5503,14 +5599,18 @@ def cache_tests(ctx):
     mc.wall = 1800000000; mc.fs['/dev/urandom'] = bytes(range(128)); mc.site = ApiSite(mc, []); mc.curl_site = mc.site
     _cache_file(mc, '7001', 'flac', b'fLaC' + b'a' * 40); _cache_file(mc, '7002', 'mp3', b'ID3' + b'b' * 40)
     _cache_index(mc, [{'id': '7001', 'title': 'Cached A', 'sub': 'Artist A', 'album': 'Album A', 'size': 44, 'dur': 1000, 'last': 2, 'saved': 1, 'type': 'flac'},
-                      {'id': '7002', 'title': 'Cached B', 'sub': 'Artist B', 'album': 'Album B', 'size': 43, 'dur': 2000, 'last': 1, 'saved': 2, 'type': 'mp3'}])
+                      {'id': '7002', 'title': 'Cached B', 'sub': 'Artist A', 'album': 'Album A', 'size': 43, 'dur': 2000, 'last': 1, 'saved': 2, 'type': 'mp3'}])
     mc.fs[NE_CACHE_SET] = b'0\n'
     page_open(mc)
     page_tap(mc, text_y(mc, 'Cached Songs'))
     t = paint_text(mc)
-    expect('Cached A' in t and 'Cached B' in t and 'Artist A' in t, f'the Cached Songs page lists cache entries from the card ({t})')
-    expect(mc.props.get((mc.widgets['ne_play'], 'visible')) == 1 and mc.props.get((mc.widgets['ne_shuffle'], 'visible')) == 1,
-           'the Cached Songs page shows Play and Shuffle pills')
+    expect('Artist A' in t and any(x.startswith('1 Album') for x in t) and any(x.startswith('2 songs') and '1 MB' in x for x in t),
+           f'the Cached Songs page groups cache entries by artist with counts and usage ({t})')
+    page_tap(mc, text_y(mc, 'Artist A')); page_tap(mc, text_y(mc, 'Album A'))
+    t = paint_text(mc)
+    expect('Cached A' in t and 'Cached B' in t and mc.props.get((mc.widgets['ne_play'], 'visible')) == 1
+           and mc.props.get((mc.widgets['ne_shuffle'], 'visible')) == 1,
+           f'the album songs page lists cache entries with Play and Shuffle pills ({t})')
     mc.wifi = -1
     page_tap(mc, text_y(mc, 'Cached A'))
     expect(mc.played is not None and mc.played[1] == 0, 'tapping a cached song plays it offline from the local cache')
@@ -5527,8 +5627,8 @@ def cache_tests(ctx):
     paths2 = [mc.read_cstr(mc.word(r + O['REC_PATH'])) for r in recs2] if recs2 else []
     expect(mc.played[1] == 0 and len(recs2) == 2 and paths2 == [f'{NE_AUDIO_DIR}/7002.mp3', f'{NE_AUDIO_DIR}/7001.flac'],
            f'tapping a later cached row starts there and wraps the local queue, all offline and in Off mode ({paths2})')
-    page_click(mc, 'btn_return')
-    expect('Cached Songs' in paint_text(mc), 'Back returns from cached songs')
+    page_click(mc, 'btn_return'); page_click(mc, 'btn_return')
+    expect(mc.wtext.get(mc.widgets['label_title']) == 'Cached Songs', 'Back returns from cached songs to the artist root')
 
     # Cached Songs management: usage footer, row Remove and Clear All (confirmed)
     mc = page_m([], logged=False)
@@ -5538,34 +5638,41 @@ def cache_tests(ctx):
     page_open(mc); page_tap(mc, text_y(mc, 'Cached Songs'))
     t = paint_text(mc)
     expect(any(x.startswith('2 songs') and '1 MB' in x for x in t), f'the Cached Songs footer shows the entry count and total size ({t})')
+    page_tap(mc, text_y(mc, 'Artist A')); page_tap(mc, text_y(mc, 'Album'))
     page_tap(mc, text_y(mc, 'Remove A'), x=300)
     expect(mc.props.get((mc.widgets['rm_card'], 'visible')) == 1 and mc.wtext.get(mc.widgets['rm_label2']) == 'Remove'
            and mc.props.get((mc.widgets['rm_icon2'], 'image')) == 'pod_ic_remove_red',
            'a cached row sheet adds Remove with the destructive glyph')
     page_click(mc, 'rm_item2')
     t = paint_text(mc)
-    expect('Remove A' not in t and 'Remove B' in t and f'{NE_AUDIO_DIR}/7101.flac' not in mc.fs
-           and any(x.startswith('1 song') for x in t),
-           f'Remove deletes that cached file, drops the row and refreshes the usage ({t})')
+    expect('Remove A' not in t and f'{NE_AUDIO_DIR}/7101.flac' not in mc.fs
+           and mc.wtext.get(mc.widgets['label_status']) == 'No Results',
+           f'Remove deletes that cached file and drops the row ({t})')
+    page_click(mc, 'btn_return'); page_click(mc, 'btn_return')
+    t = paint_text(mc)
+    expect('Artist B' in t and 'Artist A' not in t and any(x.startswith('1 song') for x in t),
+           f'Back returns to the artist root and refreshes the usage ({t})')
     page_click(mc, 'btn_more')
-    expect(mc.props.get((mc.widgets['rp_card'], 'visible')) == 1 and mc.wtext.get(mc.widgets['rp_label0']) == 'Clear All'
-           and mc.wtext.get(mc.widgets['rp_label1']) == 'Settings',
-           'the Cached Songs popup offers Clear All and Settings')
-    mc.confirm_yes = False; page_click(mc, 'rp_item0')
-    expect('Remove B' in paint_text(mc) and f'{NE_AUDIO_DIR}/7102.mp3' in mc.fs,
+    labels = [mc.wtext.get(mc.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(mc.props.get((mc.widgets['rp_card'], 'visible')) == 1 and labels == ['Settings', 'Clear All', 'Recent', 'Most Played', 'A–Z'],
+           f'the Cached Songs popup separates Settings, Clear All and sorting ({labels})')
+    mc.confirm_yes = False; page_click(mc, 'rp_item1')
+    expect('Artist B' in paint_text(mc) and f'{NE_AUDIO_DIR}/7102.mp3' in mc.fs,
            'Clear All cancel keeps the cached songs')
-    page_click(mc, 'btn_more'); mc.confirm_yes = True; page_click(mc, 'rp_item0')
+    page_click(mc, 'btn_more'); mc.confirm_yes = True; page_click(mc, 'rp_item1')
     expect(f'{NE_AUDIO_DIR}/7102.mp3' not in mc.fs and paint_text(mc) == []
            and mc.wtext.get(mc.widgets['label_status']) == 'No Results',
            'Clear All after confirmation removes the remaining cached file and shows the empty state')
     page_click(mc, 'btn_more')
-    expect(mc.wtext.get(mc.widgets['rp_label0']) == 'Settings',
-           'the empty Cached Songs popup keeps Settings but hides Clear All')
+    labels = [mc.wtext.get(mc.widgets[f'rp_label{i}']) for i in range(4)]
+    expect(labels == ['Settings', 'Recent', 'Most Played', 'A–Z']
+           and mc.props.get((mc.widgets['rp_item4'], 'visible')) == 0,
+           f'the empty Cached Songs popup keeps Settings above sorting ({labels})')
     mc.confirm_yes = True
 
     # Task 2: a successful audio save requests one 500 px cover in ne-cache-art
     m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'j' * 40, 'ctype': 'image/jpeg'}])
-    art = 'https://img/cached-save'
+    art = 'https://p1.music.126.net/cached-save'
     meta = _cache_ent(m, '6300', 'Covered Save', 'Artist', 'Album', art, 'lossless', 'flac', 0, 1000)
     data = b'fLaC' + b'r' * 40
     expect(_cache_adopt(m, meta, 'https://m7.music.126.net/6300.flac', data) == 1
@@ -5582,7 +5689,7 @@ def cache_tests(ctx):
 
     # Fix: dropping the last cache entry cancels its queued cached cover download
     m = _ne_cache_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'q' * 40, 'ctype': 'image/jpeg'}])
-    drop_art = 'https://img/drop-queued-cover'
+    drop_art = 'https://p1.music.126.net/drop-queued-cover'
     meta = _cache_ent(m, '6320', 'Drop Queued', 'Artist', 'Album', drop_art, 'lossless', 'flac', 0, 1000)
     expect(_cache_adopt(m, meta, 'https://m7.music.126.net/6320.flac', b'fLaC' + b'd' * 40) == 1,
            'drop queued: audio adoption starts')
@@ -5600,7 +5707,7 @@ def cache_tests(ctx):
     # Task 2: empty/non-HTTPS/invalid art or a failed cover fetch never blocks the audio entry
     bad_body = b'fLaC' + b'b' * 40
     for label, art, fail in (('empty art', '', False), ('non-HTTPS art', 'http://img/plain', False),
-                             ('invalid art', 'not-a-url', False), ('failed cover fetch', 'https://img/fail-cover', True)):
+                             ('invalid art', 'not-a-url', False), ('failed cover fetch', 'https://p1.music.126.net/fail-cover', True)):
         answers = [{'rc': 0, 'code': 500, 'body': b''}] if fail else []
         mm = _ne_cache_m(answers)
         meta = _cache_ent(mm, '6310', label, 'Artist', 'Album', art, 'lossless', 'flac', 0, 1000)
@@ -5621,7 +5728,7 @@ def cache_tests(ctx):
                f'{label}: audio cache still saves/looks up and no fake cached cover is written')
 
     # Task 2: Cached Songs list paints cached cover files offline; missing covers queue via the cached target
-    art_a, art_b = 'https://img/list-cached', 'https://img/list-missing'
+    art_a, art_b = 'https://p1.music.126.net/list-cached', 'https://p1.music.126.net/list-missing'
     mc = page_m([], logged=False)
     _cache_file(mc, '8301', 'flac', b'fLaC' + b'a' * 40)
     _cache_index(mc, [{'id': '8301', 'title': 'List Cover', 'sub': 'Artist', 'album': 'Album', 'art': art_a,
@@ -5629,7 +5736,7 @@ def cache_tests(ctx):
     pa = _add_cache_cover(mc, art_a)
     mc.wifi = -1
     page_open(mc)
-    page_tap(mc, text_y(mc, 'Cached Songs'))
+    page_tap(mc, text_y(mc, 'Cached Songs')); page_tap(mc, text_y(mc, 'Artist')); page_tap(mc, text_y(mc, 'Album'))
     mc.calls = []; mc.loads = []
     expect('List Cover' in paint_text(mc) and 'file://' + pa in mc.loads and not mc.site.reqs and mc.thread is None,
            f'Cached Songs paints cached cover files offline with no network or worker ({mc.loads})')
@@ -5640,22 +5747,24 @@ def cache_tests(ctx):
     _cache_index(mc, [{'id': '8302', 'title': 'List Missing', 'sub': 'Artist', 'album': 'Album', 'art': art_b,
                        'size': 44, 'dur': 1000, 'last': 1, 'saved': 1}])
     page_open(mc)
-    page_tap(mc, text_y(mc, 'Cached Songs'))
+    page_tap(mc, text_y(mc, 'Cached Songs')); page_tap(mc, text_y(mc, 'Artist'))
     mc.calls = []; mc.loads = []; mc.thread = None
-    expect('List Missing' in paint_text(mc) and mc.thread is not None and not mc.site.reqs,
+    paint_text(mc)
+    expect(mc.thread is not None and not mc.site.reqs,
            'a missing Cached Songs cover queues the cached cover worker')
     cw = mc.thread
     mc.call(cw[0], a0=cw[1], count=1 << 31)
     pb = _cache_cover_path(mc, art_b)
     expect(len(mc.site.reqs) == 1 and mc.site.reqs[0]['url'] == art_b + '?param=500y500' and pb in mc.fs,
            'the missing Cached Songs cover is fetched once into ne-cache-art at 500 px')
-    mc.loads = []; page_tick(mc); paint_text(mc)
-    expect('file://' + pb in mc.loads and not any('param=250y250' in q['url'] for q in mc.site.reqs),
+    page_tap(mc, text_y(mc, 'Album'))
+    mc.loads = []; page_tick(mc)
+    expect('List Missing' in paint_text(mc) and 'file://' + pb in mc.loads and not any('param=250y250' in q['url'] for q in mc.site.reqs),
            'the landed cached cover is painted by the list and no general ne-art cover is requested')
 
     # Task 2: cached playback resolves the shared cached cover offline; non-cached keeps ne-art
     for fn in ('ne_play_start_cached', 'ne_play_start'):
-        art = 'https://img/play-cover'
+        art = 'https://p1.music.126.net/play-cover'
         m = play_m([])
         _cache_file(m, '6401', 'flac', b'fLaC' + b'p' * 40)
         _cache_index(m, [{'id': '6401', 'title': 'Play Cover', 'sub': 'Artist', 'album': 'Album', 'art': art,
@@ -5676,18 +5785,18 @@ def cache_tests(ctx):
                f'{fn}: ne_rec_cover and ne_rec_thumb share the cached 500 px cover offline')
     m = play_m([_url_answer(['6501']),
                 {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'g' * 32, 'ctype': 'image/jpeg'}])
-    rows = _rows_buf(m, _specs([6501], art='https://img/general-play'))
+    rows = _rows_buf(m, _specs([6501], art='https://p1.music.126.net/general-play'))
     r = _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000))
     expect(r == 0 and _prep_run(m, 1000), 'non-cached playback starts normally')
     rec = m.played[0][0]
     p = m.alloc(128)
-    gh = m.call(PSYMS['ne_cover_hash'], a0=m.cstr('https://img/general-play'), count=2_000_000)
+    gh = m.call(PSYMS['ne_cover_hash'], a0=m.cstr('https://p1.music.126.net/general-play'), count=2_000_000)
     expect(_s32(m.call(PSYMS['ne_rec_thumb'], a0=rec, a1=p, a2=128, count=2_000_000)) == 0
            and m.read_cstr(p) == f'{NE_ART_DIR}/{gh:08x}-250.jpg',
            'non-cached playback keeps the general ne-art 250 thumb path')
 
     # Task 2: drop/missing/evict remove cached covers only after the last art reference goes
-    shared, solo = 'https://img/shared-cover', 'https://img/solo-cover'
+    shared, solo = 'https://p1.music.126.net/shared-cover', 'https://p1.music.126.net/solo-cover'
     m = _ne_cache_m([])
     _cache_file(m, '8001'); _cache_file(m, '8002'); _cache_file(m, '8003')
     _cache_index(m, [{'id': '8001', 'title': 'One', 'art': shared, 'size': 1, 'last': 1, 'saved': 1},
@@ -5710,11 +5819,12 @@ def cache_tests(ctx):
            'removing the last cached song drops its cached cover too')
     m = _ne_cache_m([])
     old_p = _cache_file(m, '8101'); keep_p = _cache_file(m, '8102')
-    old_art, keep_art = 'https://img/evict-cover', 'https://img/keep-evict'
-    _cache_index(m, [{'id': '8101', 'title': 'Old', 'art': old_art, 'size': (2 << 30) - 100, 'last': 1, 'saved': 1},
-                     {'id': '8102', 'title': 'Keep', 'art': keep_art, 'size': 100, 'last': 5, 'saved': 2}], next_seq=10)
+    old_art, keep_art = 'https://p1.music.126.net/evict-cover', 'https://p1.music.126.net/keep-evict'
+    _cache_index(m, [{'id': '8101', 'title': 'Old', 'art': old_art, 'size': 100, 'last': 1, 'saved': 1},
+                     {'id': '8102', 'title': 'Keep', 'art': keep_art, 'size': 100, 'last': 5, 'saved': 2}] +
+                 _cache_fill(m, (8 << 30) - 200, 8110, last=20, saved=3), next_seq=100)
     oc = _add_cache_cover(m, old_art); kc = _add_cache_cover(m, keep_art)
-    meta = _cache_ent(m, '8103', 'New', 'Artist', 'Album', 'https://img/new-art', 'lossless', 'flac', 0, 1000)
+    meta = _cache_ent(m, '8103', 'New', 'Artist', 'Album', 'https://p1.music.126.net/new-art', 'lossless', 'flac', 0, 1000)
     expect(_cache_adopt(m, meta, 'https://m7.music.126.net/8103.flac', b'fLaC' + b'n' * 96) == 1
            and old_p not in m.fs and keep_p in m.fs and oc not in m.fs and kc in m.fs,
            'LRU eviction removes the evicted entry cached cover and keeps the surviving entry cover')
@@ -5723,11 +5833,11 @@ def cache_tests(ctx):
     # Task 2: cache load prunes unreferenced cached covers and leftover temp files
     m = _ne_cache_m([])
     _cache_file(m, '8201'); _cache_file(m, '8202')
-    keep_art = 'https://img/keep-cover'
+    keep_art = 'https://p1.music.126.net/keep-cover'
     _cache_index(m, [{'id': '8201', 'title': 'Keep', 'art': keep_art, 'size': 1},
                      {'id': '8202', 'title': 'Empty', 'art': '', 'size': 1}])
     kp = _add_cache_cover(m, keep_art)
-    dp = _cache_cover_path(m, 'https://img/drop-cover')
+    dp = _cache_cover_path(m, 'https://p1.music.126.net/drop-cover')
     ep = _cache_cover_path(m, '')
     hp, op = kp + '.tmp', dp + '.tmp'
     for p in (kp, dp, ep, hp, op):
@@ -5854,11 +5964,11 @@ def list_cache_tests(ctx):
     clean_title = '你好 World Line  End '
     rows = [
         {'kind': NE_ROW_SONG, 'flags': NE_BADGE_VIP | NE_ROW_LIKED, 'dur': 234567, 'id': '1001',
-         'title': dirty_title, 'sub': '歌手', 'album': '专辑', 'art': 'https://img/封面?a=1&b=2'},
+         'title': dirty_title, 'sub': '歌手', 'album': '专辑', 'art': 'https://p1.music.126.net/封面?a=1&b=2'},
         {'kind': NE_ROW_PLAYLIST, 'flags': NE_ROW_SUBSCRIBED, 'dur': 0, 'id': 'p/2',
          'title': '', 'sub': '', 'album': '', 'art': ''},
         {'kind': NE_ROW_ARTIST, 'flags': 0, 'dur': 987654321, 'id': 'artist-3',
-         'title': 'Artist 3', 'sub': 'sub', 'album': 'album', 'art': 'https://img/art3'},
+         'title': 'Artist 3', 'sub': 'sub', 'album': 'album', 'art': 'https://p1.music.126.net/art3'},
     ]
     st = _list_write(m, rows, more=-1, offset=50, truncated=1, first_n=2, first_more=1)
     expect(_list_save(m, key, st) == 0, 'ne_list_save writes a nonempty list cache')
@@ -5876,10 +5986,10 @@ def list_cache_tests(ctx):
            and got['first_n'] == 2 and got['first_more'] == 1 and got['saved'] == m.wall
            and got['rows'][0]['title'] == clean_title
            and got['rows'][0]['sub'] == '歌手' and got['rows'][0]['album'] == '专辑'
-           and got['rows'][0]['art'] == 'https://img/封面?a=1&b=2' and got['rows'][0]['flags'] == NE_BADGE_VIP | NE_ROW_LIKED
+           and got['rows'][0]['art'] == 'https://p1.music.126.net/封面?a=1&b=2' and got['rows'][0]['flags'] == NE_BADGE_VIP | NE_ROW_LIKED
            and got['rows'][0]['kind'] == NE_ROW_SONG and got['rows'][0]['dur'] == 234567
            and got['rows'][1] == {'kind': NE_ROW_PLAYLIST, 'flags': NE_ROW_SUBSCRIBED, 'id': 'p/2', 'title': '',
-                                  'sub': '', 'album': '', 'art': '', 'dur': 0}
+                                  'sub': '', 'album': '', 'art': '', 'dur': 0, 'plays': 0}
            and got['rows'][2]['kind'] == NE_ROW_ARTIST and got['rows'][2]['dur'] == 987654321,
            f'loaded rows and pagination metadata match exactly after sanitization ({got})')
     ptr = got['rows_ptr']
@@ -6244,7 +6354,7 @@ def list_cache_ui_tests(ctx):
         return off
 
     # ---- online miss saves cache; reopen is cache-first; equal keeps rows/scroll/bytes; different replaces + updates cache
-    rows_a = [{'id': 100 + i, 'name': f'Rec {i}', 'copywriter': f'By {i}', 'picUrl': f'https://img/{i}'} for i in range(30)]
+    rows_a = [{'id': 100 + i, 'name': f'Rec {i}', 'copywriter': f'By {i}', 'picUrl': f'https://p1.music.126.net/{i}'} for i in range(30)]
     state = {'rec': rows_a}
     base = _page_route(state)
 
@@ -6297,7 +6407,7 @@ def list_cache_ui_tests(ctx):
     quiet(m, off, 'equal refresh')
 
     page_click(m, 'btn_return')
-    rows_b = [{'id': 200 + i, 'name': f'Fresh {i}', 'copywriter': f'New {i}', 'picUrl': f'https://img/n{i}'} for i in range(10)]
+    rows_b = [{'id': 200 + i, 'name': f'Fresh {i}', 'copywriter': f'New {i}', 'picUrl': f'https://p1.music.126.net/n{i}'} for i in range(10)]
     state['rec'] = rows_b
     m.wall += NE_LIST_TTL_S + 1   # expire the cache TTL
     page_tap(m, text_y(m, 'Recommended Playlists'))
@@ -6455,7 +6565,7 @@ def list_cache_ui_tests(ctx):
     # ---- paged list: accumulated cache/offline, stale paging suppression, equal resume, append update, different reset
     def pl(i, prefix='PL'):
         return {'id': i, 'name': f'{prefix} {i}', 'userId': 42, 'subscribed': False, 'specialType': 0,
-                'trackCount': 1, 'picUrl': f'https://img/{i}'}
+                'trackCount': 1, 'picUrl': f'https://p1.music.126.net/{i}'}
 
     def pl_page(rows, more):
         return _body({'code': 200, 'more': more, 'playlist': rows})
@@ -6642,7 +6752,7 @@ def list_cache_ui_tests(ctx):
     # ---- local like flag is UI-only: paging append saves cache and equal refresh keeps cached pages
     def prog(i):
         return {'id': 9000 + i, 'name': f'Ep {i}', 'mainTrackId': 1000 + i, 'duration': 60000,
-                'coverUrl': f'https://ep/{i}', 'radio': {'name': 'Podcast X', 'picUrl': 'https://r/x'},
+                'coverUrl': f'https://p1.music.126.net/ep/{i}', 'radio': {'name': 'Podcast X', 'picUrl': 'https://p1.music.126.net/r/x'},
                 'dj': {'nickname': 'DJ X'}}
 
     def prog_page(rows, more):
@@ -6654,7 +6764,7 @@ def list_cache_ui_tests(ctx):
     def prog_route(req):
         url, form = req['url'], form_dict(req)
         if url.endswith('/api/djradio/get/subed'):
-            return _body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://img/pod'}]})
+            return _body({'code': 200, 'djRadios': [{'id': 88, 'name': 'Podcast X', 'dj': {'nickname': 'DJ X'}, 'picUrl': 'https://p1.music.126.net/pod'}]})
         if url.endswith('/api/dj/program/byradio'):
             off = int(form.get('offset', '0'))
             prog_calls.append((off, form))
@@ -7076,9 +7186,9 @@ def stream_cache_tests(ctx):
            'with ample free space the control is capped at 2 GiB total and 512 MiB per file')
     m = _stream_m(); m.free_mb = 4096
     _cache_file(m, '75999', 'flac', b'cached')
-    _cache_index(m, [{'id': '75999', 'title': 'Cached', 'size': 1000, 'last': 1, 'saved': 1}])
-    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1
-           and _stream_ctl(m)[3] == STREAMTAP_TOTAL_MAX - 1000,
+    _cache_index(m, [{'id': '75999', 'title': 'Cached', 'size': 512 << 20, 'last': 1, 'saved': 1}] +
+                 _cache_fill(m, (8 << 30) - 500 - (512 << 20), 75900), next_seq=100)
+    expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1 and _stream_ctl(m)[3] == 500,
            'the stream budget accounts for bytes already used by the offline cache')
 
     # guards refuse enable without writing a control file
@@ -7120,7 +7230,7 @@ def stream_cache_tests(ctx):
     data = b'fLaC' + bytes(range(60))
     gen = 7
     part, done_path = _stream_paths(url, gen)
-    art = 'https://img/stream-art'
+    art = 'https://p1.music.126.net/stream-art'
     m = _stream_m([{'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'j' * 20, 'ctype': 'image/jpeg'}])
     m.fs[part] = data; m.fs[done_path] = b'done'
     done = _stream_done(m, url, gen, len(data))
@@ -7278,8 +7388,10 @@ def stream_cache_tests(ctx):
     # full cache with every entry protected refuses adoption
     m = _stream_m()
     _cache_file(m, '79001', 'flac', b'p')
-    _cache_index(m, [{'id': '79001', 'title': 'Protected', 'size': (2 << 30) - 10, 'last': 1, 'saved': 1}], next_seq=5)
-    m.call(PSYMS['ne_cache_protect_set'], a0=m.cstr('79001'), a1=0, a2=0, count=1_000_000)
+    _p_entries = [{'id': '79001', 'title': 'Protected', 'size': (512 << 20) - 10, 'last': 1, 'saved': 1}] + \
+                 _cache_fill(m, (8 << 30) - 10 - ((512 << 20) - 10), 79100, last=2, saved=2)
+    _cache_index(m, _p_entries, next_seq=100)
+    _cache_protect_ids(m, [e['id'] for e in _p_entries])
     url = 'https://m7.music.126.net/stream/79002.flac'
     data = b'fLaC' + b'p' * 60
     part, done_path = _stream_paths(url, 12)
@@ -7297,9 +7409,10 @@ def stream_cache_tests(ctx):
     old_size, new_size = 400, 200
     _cache_file(m, big_id, 'flac', b'big')
     _cache_file(m, old_id, 'flac', b'old')
-    _cache_index(m, [{'id': big_id, 'title': 'Big', 'size': (2 << 30) - 500, 'last': 2, 'saved': 1},
-                     {'id': old_id, 'title': 'Old', 'size': old_size, 'last': 1, 'saved': 2}], next_seq=5)
-    m.call(PSYMS['ne_cache_protect_set'], a0=m.cstr(big_id), a1=0, a2=0, count=1_000_000)
+    _p_entries = [{'id': big_id, 'title': 'Big', 'size': 512 << 20, 'last': 2, 'saved': 1}] + \
+                 _cache_fill(m, (8 << 30) - 500 - (512 << 20), 79610, last=10, saved=3)
+    _cache_index(m, _p_entries + [{'id': old_id, 'title': 'Old', 'size': old_size, 'last': 1, 'saved': 2}], next_seq=100)
+    _cache_protect_ids(m, [e['id'] for e in _p_entries])
     expect(s32(m.call(PSYMS['ne_stream_enable'], count=5_000_000)) == 1, 'eviction: stream control is enabled')
     ctl0 = _stream_ctl(m)
     gen0, total0 = ctl0[1], ctl0[3]
@@ -7373,8 +7486,9 @@ def stream_play_tests(ctx):
            and m.call(PSYMS['ne_rec_size'], a0=recs[0], count=1_000_000) == len(audio)
            and state.get('cdn') is None,
            'stream play: a completed stream is adopted, its slot and live queue row become the local cache file with actual size')
-    expect(n == 1 and cached_rows[0]['id'] == '1201' and cached_rows[0]['title'] == 'Song 1201' and m.thread is not None,
-           f'stream play: the adopted song appears in Cached Songs and queues its cached cover ({cached_rows})')
+    expect(n == 1 and cached_rows[0]['id'] == '1201' and cached_rows[0]['title'] == 'Song 1201'
+           and cached_rows[0]['plays'] == 0 and m.thread is not None,
+           f'stream play: the adopted song appears in Cached Songs at zero plays and queues its cached cover ({cached_rows})')
     expect(rec0_id not in _stream_watch_ids(m), 'stream play: the adopted slot is removed from the watch')
     m.thread = None
     idx_before = m.fs.get(NE_AUDIO_INDEX)
@@ -7431,6 +7545,32 @@ def stream_play_tests(ctx):
            and NE_AUDIO_INDEX in m.fs and m.read_cstr(m.word(recs[1] + O['REC_PATH'])) == url1,
            'stream play auto-next: the previous song done is adopted even after playback advanced')
 
+    # watch eviction: an overwritten watch entry is still adopted on done instead of leaving an orphan stream
+    state = {'audio': audio}
+    m = play_m([_cache_play_route(state)])
+    recs = _stream_start(m, [1281, 1282, 1283, 1284, 1285])
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    u0 = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    u1 = m.read_cstr(m.word(recs[1] + O['REC_PATH']))
+    p0, d0 = _stream_paths(u0, gen)
+    p1, d1 = _stream_paths(u1, gen)
+    _stream_put(m, d0, b'trunc'); _stream_put(m, d1, b'trunc')
+    m.call(PSYMS['ne_play_step'], a0=1310, count=80_000_000)
+    m.play(recs, 2); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1320, count=80_000_000)
+    expect(len(_stream_watch_ids(m)) == 4,
+           f'stream play watch eviction: four slots are watched before the fifth song ({_stream_watch_ids(m)})')
+    _stream_put(m, d0, _stream_done_raw(u0, gen, len(audio)))
+    _stream_put(m, p0, audio)
+    m.play(recs, 4); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1330, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/1281.flac') == audio and p0 not in m.fs and d0 not in m.fs
+           and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1281.flac'
+           and NE_AUDIO_INDEX in m.fs,
+           'stream play watch eviction: an overwritten watch entry with done is adopted and its files removed')
+
     # preload: next song done adopted while current still playing
     state = {'audio': audio}
     m = play_m([_cache_play_route(state)])
@@ -7468,7 +7608,8 @@ def stream_play_tests(ctx):
         part, done_path = _stream_paths(url, gen)
         _stream_put(m, part, part_data)
         _stream_put(m, done_path, make_done(url, gen))
-        m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+        for step in range(5 if label == 'truncated done' else 1):
+            m.call(PSYMS['ne_play_step'], a0=1400 + step, count=80_000_000)
         expect(part not in m.fs and done_path not in m.fs and f'{NE_AUDIO_DIR}/1231.flac' not in m.fs
                and NE_AUDIO_INDEX not in m.fs and m.read_cstr(m.word(recs[0] + O['REC_PATH'])) == url
                and _stream_watch_ids(m) == [],
@@ -7576,11 +7717,13 @@ def stream_play_tests(ctx):
     state = {'audio': evict_audio}
     m = play_m([_cache_play_route(state)])
     big_id, old_id, new_id = '1502', '1509', '1501'
-    big_size, old_size = (2 << 30) - 500, 400
+    old_size = 400
     _cache_file(m, big_id, 'flac', b'fLaC' + b'b' * 20)
     _cache_file(m, old_id, 'flac', b'fLaC' + b'o' * 20)
-    _cache_index(m, [{'id': big_id, 'title': 'Big', 'size': big_size, 'last': 2, 'saved': 1},
-                     {'id': old_id, 'title': 'Old', 'size': old_size, 'last': 1, 'saved': 2}], next_seq=5)
+    _p_entries = [{'id': big_id, 'title': 'Big', 'size': 512 << 20, 'last': 2, 'saved': 1}] + \
+                 _cache_fill(m, (8 << 30) - 500 - (512 << 20), 1510, last=10, saved=3)
+    _cache_index(m, _p_entries + [{'id': old_id, 'title': 'Old', 'size': old_size, 'last': 1, 'saved': 2}], next_seq=100)
+    _cache_protect_ids(m, [e['id'] for e in _p_entries])
     recs = _stream_start(m, [1501, 1502])
     gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
     ctl0 = _stream_ctl(m)
@@ -7605,8 +7748,11 @@ def stream_play_tests(ctx):
     m = play_m([_cache_play_route(state)])
     prot_id = '1512'
     _cache_file(m, prot_id, 'flac', b'fLaC' + b'p' * 10)
-    _cache_index(m, [{'id': prot_id, 'title': 'Protected', 'size': (2 << 30) - 10, 'last': 1, 'saved': 1}], next_seq=5)
-    recs = _stream_start(m, [1511, 1512])
+    _p_fill = _cache_fill(m, (8 << 30) - 10 - ((512 << 20) - 10), 1513, last=2, saved=2)
+    _p_entries = [{'id': prot_id, 'title': 'Protected', 'size': (512 << 20) - 10, 'last': 1, 'saved': 1}] + _p_fill
+    _cache_index(m, _p_entries, next_seq=100)
+    _cache_protect_ids(m, [e['id'] for e in _p_entries])
+    recs = _stream_start(m, [1511, 1512] + [int(e['id']) for e in _p_fill])
     gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
     ctl0 = _stream_ctl(m)
     expect(gen != 0 and ctl0 is not None and ctl0[3] == 10,
@@ -7622,8 +7768,8 @@ def stream_play_tests(ctx):
     expect(part not in m.fs and done_path not in m.fs and f'{NE_AUDIO_DIR}/1511.flac' not in m.fs
            and f'{NE_AUDIO_DIR}/{prot_id}.flac' in m.fs and NE_AUDIO_INDEX in m.fs
            and b'1511' not in m.fs.get(NE_AUDIO_INDEX, b'')
-           and ctl1 is not None and ctl1[1] == gen and ctl1[3] == ctl0[3],
-           'stream play capacity: all protected refuses adoption and cleans part/done')
+           and ctl1 is not None and ctl1[1] == gen and ctl1[3] == ctl0[3] + len(state['audio']),
+           'stream play capacity: all protected refuses adoption, cleans part/done and returns the freed budget')
 
 
 def dark_cache_tests(ctx):
@@ -7676,12 +7822,12 @@ def dark_cache_tests(ctx):
     m.play(recs, 0); m.play_status = 2; m.screen(0)
     m.thread = None; m.calls = []
     def cover_route(req):
-        if req['url'].startswith('https://img/'):
+        if req['url'].startswith('https://p1.music.126.net/'):
             return jpeg
         return play_route(req)
     m.site.answers = [cover_route]; m.site.reqs.clear()
     m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
-    cover_url = 'https://img/1237.jpg'
+    cover_url = 'https://p1.music.126.net/1237.jpg'
     cpath = _cache_cover_path(m, cover_url)
     expect(m.thread is not None and not m.site.reqs,
            'dark playback queues the current cached cover worker before any download runs')
@@ -7701,7 +7847,7 @@ def dark_cache_tests(ctx):
            'dark stream adoption still saves the song and index and reuses the already cached cover')
 
     # a dark adoption also coalesces an earlier dirty LRU into its one index save
-    m = play_m([_cache_play_route({})])
+    m = play_m([_cache_play_route({'audio': audio})])
     _cache_file(m, '1500', 'flac', b'fLaC' + b'c' * 20)
     _cache_index(m, [{'id': '1500', 'title': 'Cached', 'size': 24, 'last': 1, 'saved': 1}], next_seq=5)
     recs = _stream_start(m, [1238])
@@ -7721,6 +7867,1485 @@ def dark_cache_tests(ctx):
            'dark adoption writes the new song and pending LRU in the same single index save')
 
 
+
+def _dl_site(m, st):
+    """Scripted NetEase URL + audio server for the download queue tests."""
+    def ans(req):
+        url = req['url']
+        if url.endswith('/api/song/enhance/player/url/v1'):
+            st['url_reqs'] = st.get('url_reqs', 0) + 1
+            if st.get('url_fail'):
+                return {'rc': 0, 'code': 500, 'body': b''}
+            ids = [str(x) for x in json.loads(form_dict(req)['ids'])]
+            return _url_answer(ids, extra=st.get('extra'))
+        if url.startswith('http://') or url.startswith('https://'):
+            o = req['o']
+            rng = o.get(10007)
+            start = int(rng.rstrip('-')) if rng else 0
+            if_range = m.read_cstr(m.word(o[10023])) if o.get(10023) else None
+            st.setdefault('audio_reqs', []).append((url, start, if_range))
+            if st.get('audio_code'):
+                code = st['audio_code']; ctype = st.get('audio_ctype', 'text/plain')
+                return {'rc': 0, 'code': code, 'body': b'error', 'length': 5, 'clen': 5, 'ctype': ctype, 'head': [f'Content-Type: {ctype}']}
+            data = st.get('audio', b'fLaC' + bytes(range(64)))
+            etag = st.get('etag', '"v1"')
+            chunk = st.get('chunk', 65536)
+            if start and st.get('honour', True) and (not if_range or if_range == f'If-Range: {etag}'):
+                body = data[start:]
+                head = ['Content-Type: audio/flac', f'Content-Range: bytes {start}-{len(data) - 1}/{len(data)}']
+                if etag: head.append(f'ETag: {etag}')
+                resp = {'code': 206, 'body': body, 'length': len(body), 'clen': len(body), 'ctype': 'audio/flac', 'head': head, 'chunk': chunk}
+            else:
+                head = ['Content-Type: audio/flac']
+                if etag: head.append(f'ETag: {etag}')
+                resp = {'code': 200, 'body': data, 'length': len(data), 'clen': len(data), 'ctype': 'audio/flac', 'head': head, 'chunk': chunk}
+            if st.get('partial_fail'):
+                resp.update(rc=18, partial=True, body=data[:st['partial_fail']], length=len(data), clen=len(data))
+            if st.get('xfer'): resp['xfer'] = st['xfer']
+            return resp
+        return _body({'code': 200})
+    return ans
+
+
+def _dl_m(st=None):
+    st = st if st is not None else {}
+    m = _ne_cache_m()
+    m.free_mb = 1024
+    m.site = ApiSite(m, [_dl_site(m, st)]); m.curl_site = m.site
+    return m, st
+
+
+def _dl_clone(m, st):
+    m2 = _ne_cache_m(); m2.free_mb = m.free_mb
+    m2.fs = dict(m.fs); m2.present = set(m.present); m2.dirs = set(m.dirs)
+    m2.listing = {k: list(v) for k, v in m.listing.items()}
+    m2.site = ApiSite(m2, [_dl_site(m2, st)]); m2.curl_site = m2.site
+    return m2
+
+
+def _dl_worker(m):
+    assert m.thread is not None, 'a download worker was started'
+    fn, arg = m.thread; m.thread = None
+    m.call(fn, a0=arg, count=1 << 30)
+
+
+def _dl_info(m, sid):
+    got, tot = m.alloc(4), m.alloc(4)
+    r = m.call(PSYMS['ne_dl_progress'], a0=m.cstr(sid), a1=got, a2=tot, count=5_000_000)
+    return _s32(r), m.word(got), m.word(tot)
+
+
+def _dl_etag(m, sid, etag='"v1"'):
+    _stream_put(m, f'{NE_DL_DIR}/{sid}.part.etag',
+                struct.pack('<8s32s128s', b'NEDLRS1\0', str(sid).encode().ljust(32, b'\0'), etag.encode().ljust(128, b'\0')))
+
+
+def download_tests(ctx):
+    """Explicit NetEase download queue: add/skip, pause/resume/cancel, failure retry, restart .part resume, quota and isolation."""
+    expect = ctx.expect
+    audio = b'fLaC' + bytes(range(200))
+    # add rows: duplicates, cached and already-queued rows skip; queue rows keep metadata and isolation
+    m, st = _dl_m({'audio': audio, 'extra': {'7001': {'size': len(audio)}, '7002': {'size': len(audio)}}})
+    _cache_file(m, '7000', 'flac', b'fLaC' + b'c' * 20)
+    _cache_index(m, [{'id': '7000', 'title': 'Cached', 'size': 24, 'last': 1, 'saved': 1}])
+    rows = _rows_buf(m, _specs([7000, 7001, 7001, 7002], title='Down', sub='Artist', art='https://p1.music.126.net/dl'))
+    r = _s32(m.call(PSYMS['ne_dl_add'], a0=rows, a1=4, count=10_000_000))
+    expect(r == 2 and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7001'), count=1_000_000) == NE_DL_QUEUED
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7000'), count=1_000_000) == 0,
+           f'add queues new songs, skips cached and duplicate rows ({r})')
+    out = m.alloc(ROWS_SIZE); m.u.mem_write(out, bytes(ROWS_SIZE))
+    n = _s32(m.call(PSYMS['ne_dl_rows'], a0=out, count=10_000_000))
+    dr = [_row(m, m.word(out) + i * ROW_SIZE) for i in range(n)] if n > 0 else []
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(n == 2 and [x['id'] for x in dr] == ['7001', '7002'] and dr[0]['title'] == 'Down' and dr[0]['sub'] == 'Artist',
+           f'queue rows list metadata in order ({dr})')
+    idx = m.fs.get(NE_DL_INDEX, b'').decode('latin-1', 'replace')
+    expect(idx.startswith('M1DL1 1\n') and '\t7001\tDown\tArtist\tAlbum\thttps://p1.music.126.net/dl\n' in idx
+           and '\t7002\tDown\tArtist\tAlbum\thttps://p1.music.126.net/dl\n' in idx,
+           f'the queue index is saved atomically on the card ({idx!r})')
+    # complete one: fresh URL request, worker writes, adoption saves cache/cover and removes the queue entry
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000)
+    expect(not st.get('url_reqs') and not st.get('audio_reqs') and m.thread is not None,
+           'the first queued entry queues a fresh URL request through the API worker')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(st.get('url_reqs') == 1 and not st.get('audio_reqs'),
+           'the API worker requests the download URL')
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7001'), count=1_000_000) == NE_DL_ACTIVE
+           and _dl_info(m, '7001')[1:] == (0, len(audio)) and m.thread is not None,
+           'the URL result starts the audio worker with the expected progress')
+    _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    buf = m.alloc(ENT_SIZE)
+    expect(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('7001'), a1=buf, count=5_000_000) == 1
+           and m.fs.get(f'{NE_AUDIO_DIR}/7001.flac') == audio
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7001'), count=1_000_000) == 0
+           and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1,
+           'a completed download is adopted into the audio cache and removed from the queue')
+    expect(_s32(m.call(PSYMS['ne_cache_path_ours'], a0=m.cstr(f'{NE_AUDIO_DIR}/7001.flac'), count=1_000_000)) == 1,
+           'the adopted download uses the cache-owned audio path')
+    # pause a queued entry, resume it, then cancel it
+    expect(_s32(m.call(PSYMS['ne_dl_pause'], a0=m.cstr('7002'), count=1_000_000)) == 1
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7002'), count=1_000_000) == NE_DL_PAUSED,
+           'pause moves a queued entry to paused')
+    st['url_reqs'] = 0
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000)
+    expect(st.get('url_reqs') == 0, 'a paused entry starts no URL request')
+    expect(_s32(m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7002'), count=1_000_000)) == 1
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7002'), count=1_000_000) == NE_DL_QUEUED,
+           'resume returns an entry to the queue')
+    expect(_s32(m.call(PSYMS['ne_dl_cancel'], a0=m.cstr('7002'), count=1_000_000)) == 1
+           and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7002'), count=1_000_000) == 0,
+           'cancel removes a waiting entry')
+    expect(m.fs.get(NE_DL_INDEX) == b'M1DL1 1\n', 'the queue index reflects the empty queue after cancel')
+
+    # active pause keeps the .part; resume sends a Range request from the saved bytes and finishes
+    st = {'audio': audio, 'extra': {'7101': {'size': len(audio)}}, 'chunk': 64}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7101], title='Resume Me'))
+    expect(_s32(m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)) == 1, 'active pause fixture added')
+    sid = m.cstr('7101')
+    st['xfer'] = lambda u, sent, total: m.nested(PSYMS['ne_dl_pause'], sid) if sent >= 64 else None
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    part = f'{NE_DL_DIR}/7101.part'
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7101'), count=1_000_000) == NE_DL_PAUSED
+           and m.fs.get(part) == audio[:64] and _dl_info(m, '7101')[1] == 64
+           and m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('7101'), a1=0, count=2_000_000) == 0,
+           'pausing an active transfer aborts it and keeps its .part bytes')
+    expect(_s32(m.call(PSYMS['ne_cache_clear'], count=20_000_000)) >= 0 and m.fs.get(part) == audio[:64]
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7101'), count=1_000_000) == NE_DL_PAUSED,
+           'clearing cached songs leaves partial download files and the queue alone')
+    st.pop('xfer', None)
+    expect(_s32(m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7101'), count=1_000_000)) == 1, 'paused transfer resumes')
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000)
+    _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    expect(len(reqs) == 2 and reqs[1][1] == 64 and m.fs.get(f'{NE_AUDIO_DIR}/7101.flac') == audio
+           and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0,
+           f'resume requests the remaining Range bytes and completes the song ({[(x[1], x[2]) for x in reqs]})')
+
+    # active cancel deletes the partial file
+    st = {'audio': audio, 'extra': {'7102': {'size': len(audio)}}, 'chunk': 64}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7102]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    sid = m.cstr('7102')
+    st['xfer'] = lambda u, sent, total: m.nested(PSYMS['ne_dl_cancel'], sid) if sent >= 64 else None
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0
+           and f'{NE_DL_DIR}/7102.part' not in m.fs and f'{NE_DL_DIR}/7102.part.etag' not in m.fs,
+           'cancelling an active transfer removes its entry and partial files')
+
+    # failure keeps FAILED state and retry downloads; a 500 or text/html is not adopted
+    st = {'audio': audio, 'extra': {'7201': {'size': len(audio)}}, 'audio_code': 500}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7201]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7201'), count=1_000_000) == NE_DL_FAILED
+           and m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('7201'), a1=0, count=2_000_000) == 0,
+           'a failed audio transfer marks the entry failed')
+    st.pop('audio_code', None)
+    expect(_s32(m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7201'), count=1_000_000)) == 1, 'Retry requeues a failed entry')
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7201.flac') == audio and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0,
+           'a retried download completes into the cache')
+
+    # restart: queue index and .part survive boot; a queued entry resumes at its offset
+    st = {'audio': audio, 'extra': {'7301': {'size': len(audio)}}}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7301], title='Restart Me'))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)   # URL known, worker starts; save index before finishing
+    # simulate a power cut after 96 bytes reached the part
+    st2 = {'audio': audio, 'extra': {'7301': {'size': len(audio)}}}
+    m2 = _dl_clone(m, st2)
+    _stream_put(m2, f'{NE_DL_DIR}/7301.part', audio[:96])
+    _dl_etag(m2, '7301')
+    m2.call(PSYMS['ne_dl_boot'], count=20_000_000)
+    expect(m2.call(PSYMS['ne_dl_count'], count=1_000_000) == 1
+           and m2.call(PSYMS['ne_dl_state'], a0=m2.cstr('7301'), count=1_000_000) == NE_DL_QUEUED
+           and _dl_info(m2, '7301')[1] == 96,
+           'restart loads the saved queue and sees the .part length')
+    m2.call(PSYMS['ne_dl_step'], a0=2000, count=80_000_000); m2.call(PSYMS['ne_api_step'], count=200_000_000)
+    m2.call(PSYMS['ne_dl_step'], a0=2001, count=80_000_000); _dl_worker(m2)
+    m2.call(PSYMS['ne_dl_step'], a0=2100, count=80_000_000)
+    expect(len(st2.get('audio_reqs', [])) == 1 and st2['audio_reqs'][0][1] == 96
+           and m2.fs.get(f'{NE_AUDIO_DIR}/7301.flac') == audio,
+           f'restored .part resumes with Range at its saved offset ({st2.get("audio_reqs")})')
+
+    # 8 GiB shared quota evicts an unprotected cached song before a download; protected/no room fails
+    big = 8 << 30
+    audio2 = b'fLaC' + b'n' * 120
+    st = {'audio': audio2, 'extra': {'7401': {'size': len(audio2)}}}
+    m, st = _dl_m(st)
+    _cache_file(m, '7400', 'flac', b'fLaC' + b'o' * 20)
+    _cache_index(m, [{'id': '7400', 'title': 'Old', 'size': 100, 'last': 1, 'saved': 1}] +
+                 _cache_fill(m, big - len(audio2), 7410, last=20, saved=2), next_seq=100)
+    rows = _rows_buf(m, _specs([7401]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    expect(f'{NE_AUDIO_DIR}/7400.flac' not in m.fs
+           and m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('7400'), a1=0, count=2_000_000) == 0
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7401'), count=1_000_000) == NE_DL_ACTIVE,
+           'starting a download evicts the least-recently-used cached song for room')
+    _dl_worker(m); m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7401.flac') == audio2, 'the evicted room lets the download be adopted')
+    st = {'audio': audio2, 'extra': {'7402': {'size': len(audio2)}}}
+    m, st = _dl_m(st)
+    _cache_file(m, '7403', 'flac', b'fLaC' + b'p' * 20)
+    _p_entries = [{'id': '7403', 'title': 'Protected', 'size': 512 << 20, 'last': 1, 'saved': 1}] + \
+                 _cache_fill(m, big - 100 - (512 << 20), 7420, last=2, saved=2)
+    _cache_index(m, _p_entries, next_seq=100)
+    _cache_protect_ids(m, [e['id'] for e in _p_entries])
+    rows = _rows_buf(m, _specs([7402]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7402'), count=1_000_000) == NE_DL_FAILED
+           and f'{NE_AUDIO_DIR}/7403.flac' in m.fs and f'{NE_AUDIO_DIR}/7402.flac' not in m.fs,
+           'a protected 8 GiB cache refuses a download with no room')
+
+    # server ignores Range (200): restart from zero and complete with the full file
+    st = {'audio': audio, 'extra': {'7501': {'size': len(audio)}}, 'honour': False}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7501]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    _stream_put(m, f'{NE_DL_DIR}/7501.part', audio[:64])
+    _dl_etag(m, '7501')
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    expect(len(reqs) == 2 and [r[1] for r in reqs] == [64, 0] and m.fs.get(f'{NE_AUDIO_DIR}/7501.flac') == audio
+           and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0,
+           f'a resumed download whose server ignores Range restarts from zero and completes ({[(r[1], r[2]) for r in reqs]})')
+
+    # a changed ETag mismatches If-Range: the server sends 200 and the transfer restarts fresh
+    st = {'audio': audio, 'extra': {'7502': {'size': len(audio)}}, 'honour': True, 'etag': '"new"'}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7502]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    _stream_put(m, f'{NE_DL_DIR}/7502.part', audio[:64])
+    _dl_etag(m, '7502', '"old"')
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    _has = m.fs.get(f'{NE_AUDIO_DIR}/7502.flac') == audio
+    _st = m.call(PSYMS['ne_dl_state'], a0=m.cstr('7502'), count=1_000_000)
+    expect(len(reqs) == 2 and reqs[0][1] == 64 and reqs[0][2] == 'If-Range: "old"' and reqs[1][1] == 0
+           and _has,
+           f'an ETag mismatch on resume restarts the download fresh ({[(r[1], r[2]) for r in reqs]}, file={_has}, state={_st}, err={m.call(PSYMS["ne_dl_error"], a0=m.cstr("7502"), count=1_000_000)})')
+
+    # no strong ETag record: a partial is not spliced; a changed expected size/type restarts from zero
+    st = {'audio': audio, 'extra': {'7503': {'size': len(audio)}}}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7503]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    _stream_put(m, f'{NE_DL_DIR}/7503.part', audio[:64])
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    expect(len(reqs) == 1 and reqs[0][1] == 0 and m.fs.get(f'{NE_AUDIO_DIR}/7503.flac') == audio,
+           f'a partial without a strong ETag record restarts fresh from zero ({[(r[1], r[2]) for r in reqs]})')
+    st = {'audio': audio, 'extra': {'7504': {'size': len(audio)}}, 'chunk': 64, 'partial_fail': 128}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7504]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    new_audio = b'fLaC' + b'Q' * 240
+    st['audio'] = new_audio; st['extra']['7504']['size'] = len(new_audio); st.pop('partial_fail', None); st['audio_reqs'] = []
+    m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7504'), count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    expect(reqs and reqs[0][1] == 0 and m.fs.get(f'{NE_AUDIO_DIR}/7504.flac') == new_audio,
+           f'a changed expected download size restarts fresh from zero ({[(r[1], r[2]) for r in reqs]})')
+
+    # NetEase CDN's unquoted ETag is accepted as a strong resume validator and saved on partial failure
+    st = {'audio': audio, 'extra': {'7505': {'size': len(audio)}}, 'chunk': 64, 'partial_fail': 128, 'etag': 'abc123'}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7505]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    etag_raw = m.fs.get(f'{NE_DL_DIR}/7505.part.etag', b'')
+    expect(etag_raw.endswith(b'abc123' + b'\0' * (128 - 6)) and m.fs.get(f'{NE_DL_DIR}/7505.part') == audio[:128],
+           'a partial failure saves the unquoted NetEase ETag record')
+    st.pop('partial_fail', None)
+    m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7505'), count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    expect(len(reqs) == 2 and reqs[1][1] == 128 and reqs[1][2] == 'If-Range: abc123'
+           and m.fs.get(f'{NE_AUDIO_DIR}/7505.flac') == audio,
+           f'an unquoted NetEase ETag resumes with Range and If-Range ({[(r[1], r[2]) for r in reqs]})')
+
+    # cancel an active download then re-add the same song before the old worker ends: the new entry stays queued and completes
+    st = {'audio': audio, 'extra': {'7506': {'size': len(audio)}}, 'chunk': 64}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7506]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    m.call(PSYMS['ne_dl_cancel'], a0=m.cstr('7506'), count=1_000_000)
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7506'), count=1_000_000) == NE_DL_QUEUED
+           and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1,
+           're-adding a song while its old worker is cancelling keeps the new entry queued')
+    _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7506'), count=1_000_000) in (NE_DL_QUEUED, NE_DL_ACTIVE),
+           'the cancelled worker completion does not remove the re-added entry')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7506.flac') == audio and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0,
+           'the re-added download completes after the cancelled worker is reaped')
+
+    # card reserve: less than 32 MiB free refuses a download without writing; retry after freeing space completes
+    st = {'audio': audio, 'extra': {'7601': {'size': len(audio)}}}
+    m, st = _dl_m(st)
+    m.free_mb = 32
+    rows = _rows_buf(m, _specs([7601]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7601'), count=1_000_000) == NE_DL_FAILED
+           and not st.get('audio_reqs') and f'{NE_DL_DIR}/7601.part' not in m.fs,
+           'the 32 MiB card reserve refuses a download before writing any bytes')
+    m.free_mb = 1024
+    m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7601'), count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7601.flac') == audio, 'freeing card space lets the retried download complete')
+
+    # a 200 text/html answer (and a disguised HTML body) is rejected and never adopted
+    st = {'audio': audio, 'extra': {'7701': {'size': len(audio)}}, 'audio_code': 200, 'audio_ctype': 'text/html'}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7701]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7701'), count=1_000_000) == NE_DL_FAILED
+           and m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('7701'), a1=0, count=2_000_000) == 0
+           and f'{NE_AUDIO_DIR}/7701.flac' not in m.fs,
+           'a 200 text/html download answer is rejected and not adopted')
+    st = {'audio': b'<html>not audio</html>', 'extra': {'7702': {'size': 22}}}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7702]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7702'), count=1_000_000) == NE_DL_FAILED
+           and f'{NE_AUDIO_DIR}/7702.flac' not in m.fs and f'{NE_DL_DIR}/7702.part' not in m.fs,
+           'an HTML body disguised as audio is rejected by the first-byte check')
+
+    # a partial network failure keeps the .part and its ETag; Retry resumes with Range from the saved bytes
+    st = {'audio': audio, 'extra': {'7703': {'size': len(audio)}}, 'chunk': 64, 'partial_fail': 128}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7703]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7703'), count=1_000_000) == NE_DL_FAILED
+           and m.fs.get(f'{NE_DL_DIR}/7703.part') == audio[:128] and f'{NE_DL_DIR}/7703.part.etag' in m.fs,
+           'a partial network failure keeps the partial bytes and ETag for retry')
+    st.pop('partial_fail', None)
+    m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7703'), count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    expect(len(reqs) == 2 and reqs[1][1] == 128 and m.fs.get(f'{NE_AUDIO_DIR}/7703.flac') == audio,
+           f'Retry resumes a partial transfer with Range at the saved offset ({[(r[1], r[2]) for r in reqs]})')
+
+    # a pre-header failure on resume preserves the old .part/ETag and retries from the same offset
+    st = {'audio': audio, 'extra': {'7704': {'size': len(audio)}}, 'audio_code': 500}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7704]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    _stream_put(m, f'{NE_DL_DIR}/7704.part', audio[:64])
+    _dl_etag(m, '7704')
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7704'), count=1_000_000) == NE_DL_FAILED
+           and m.fs.get(f'{NE_DL_DIR}/7704.part') == audio[:64] and f'{NE_DL_DIR}/7704.part.etag' in m.fs,
+           'a 500 before response body keeps the existing partial and ETag')
+    st.pop('audio_code', None)
+    m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7704'), count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    reqs = st.get('audio_reqs', [])
+    expect(reqs and reqs[-1][1] == 64 and m.fs.get(f'{NE_AUDIO_DIR}/7704.flac') == audio,
+           'the retry after a pre-header failure resumes at the preserved offset')
+
+    # pause then immediate resume before the old worker finishes preserves QUEUED and completes
+    st = {'audio': audio, 'extra': {'7705': {'size': len(audio)}}, 'chunk': 64}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7705]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    sid = m.cstr('7705')
+    def pause_resume(u, sent, total):
+        if sent >= 64 and not st.get('pr'):
+            st['pr'] = True
+            m.nested(PSYMS['ne_dl_pause'], sid)
+            m.nested(PSYMS['ne_dl_resume'], sid)
+    st['xfer'] = pause_resume
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    pr_state = m.call(PSYMS['ne_dl_state'], a0=sid, count=1_000_000)
+    expect(pr_state in (NE_DL_QUEUED, NE_DL_ACTIVE),
+           f'resuming while the paused worker finishes keeps the entry active/queued ({pr_state})')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7705.flac') == audio and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0,
+           'the requeued entry then finishes and is adopted')
+
+    # no card: a queued download fails without writing; the queue can complete after the card mounts
+    st = {'audio': audio, 'extra': {'7801': {'size': len(audio)}}}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7801]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.card_mounted = False
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7801'), count=1_000_000) == NE_DL_FAILED
+           and not st.get('audio_reqs') and f'{NE_DL_DIR}/7801.part' not in m.fs,
+           'an unmounted card refuses the download without creating a partial file')
+    m.card_mounted = True
+    m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7801'), count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1201, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7801.flac') == audio, 'the retry completes once the card is mounted')
+
+    # corrupt queue index preserves existing partial files instead of deleting them
+    st = {'audio': audio, 'extra': {'7802': {'size': len(audio)}}}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7802], title='Corrupt'))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m2 = _dl_clone(m, {})
+    _stream_put(m2, f'{NE_DL_DIR}/7802.part', audio[:64])
+    _dl_etag(m2, '7802')
+    m2.fs[NE_DL_INDEX] = b'not a queue index\n'
+    m2.call(PSYMS['ne_dl_boot'], count=20_000_000)
+    expect(m2.fs.get(f'{NE_DL_DIR}/7802.part') == audio[:64] and f'{NE_DL_DIR}/7802.part.etag' in m2.fs,
+           'a corrupt queue index does not delete partial download files')
+
+    # kill switch blocks a queued start and pauses an active transfer, keeping its queue entry
+    st = {'audio': audio, 'extra': {'7803': {'size': len(audio)}}}
+    m, st = _dl_m(st)
+    rows = _rows_buf(m, _specs([7803]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.present.add('/mnt/mmc/m1plus-off')
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000)
+    expect(not st.get('url_reqs') and not st.get('audio_reqs')
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7803'), count=1_000_000) == NE_DL_QUEUED,
+           'the kill switch blocks a queued download from starting')
+    m.present.discard('/mnt/mmc/m1plus-off')
+    m.call(PSYMS['ne_dl_count'], count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1101, count=80_000_000)
+    m.present.add('/mnt/mmc/m1plus-off')
+    m.call(PSYMS['ne_dl_step'], a0=1200, count=80_000_000)
+    _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1300, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7803'), count=1_000_000) == NE_DL_PAUSED
+           and not st.get('audio_reqs') and f'{NE_AUDIO_DIR}/7803.flac' not in m.fs,
+           'the kill switch pauses an active transfer without adopting it')
+    m.present.discard('/mnt/mmc/m1plus-off')
+    m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7803'), count=1_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1400, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1401, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1500, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7803.flac') == audio, 'the paused download completes after the kill switch is removed')
+
+    # sign-out clear removes queue entries and parts but leaves completed cached songs
+    st = {'audio': audio, 'extra': {'7804': {'size': len(audio)}}}
+    m, st = _dl_m(st)
+    _cache_file(m, '7805', 'flac', b'fLaC' + b'c' * 20)
+    _cache_index(m, [{'id': '7805', 'title': 'Keep', 'size': 24, 'last': 1, 'saved': 1}])
+    rows = _rows_buf(m, _specs([7804]))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    _stream_put(m, f'{NE_DL_DIR}/7804.part', audio[:32])
+    _dl_etag(m, '7804')
+    m.call(PSYMS['ne_dl_clear'], count=10_000_000)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0
+           and f'{NE_DL_DIR}/7804.part' not in m.fs and f'{NE_DL_DIR}/7804.part.etag' not in m.fs
+           and f'{NE_AUDIO_DIR}/7805.flac' in m.fs and m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('7805'), a1=0, count=2_000_000) == 1,
+           'sign-out clears the queue/parts and keeps completed cached songs')
+
+
+def download_ui_tests(ctx):
+    """NetEase download controls in the page: row Download/Pause/Resume/Cancel, playlist Download row, Downloads page progress."""
+    expect = ctx.expect
+    audio = b'fLaC' + bytes(range(80))
+    # logged page -> daily songs -> track row sheet offers Download; its states drive Pause/Resume/Cancel
+    m = page_m([], logged=True)
+    state = {'audio': audio, 'extra': {'1001': {'size': len(audio)}}}
+    route_ = _page_route(state)
+    def ans(req):
+        u = req['url']
+        if u.endswith('/api/song/enhance/player/url/v1') or u.startswith('https://m7.') or u.startswith('http://m7.'):
+            return _dl_site(m, state)(req)
+        return route_(req)
+    m.site = ApiSite(m, [ans]); m.curl_site = m.site
+    expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'download UI session opens')
+    page_tick(m)
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label0']) == 'Play Now' and m.wtext.get(m.widgets['rm_label1']) == 'Like'
+           and m.wtext.get(m.widgets['rm_label2']) == 'Download',
+           f'the track row sheet adds Download after Play Now / Like ({m.wtext.get(m.widgets["rm_label2"])})')
+    page_click(m, 'rm_item2')
+    added_toasts = toasts(m)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_QUEUED
+           and 'Downloading 1 song' in added_toasts,
+           f'the row Download action queues that song ({added_toasts})')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label2']) == 'Pause Download' and m.wtext.get(m.widgets['rm_label3']) == 'Cancel Download',
+           f'a queued row offers Pause Download and Cancel Download ({m.wtext.get(m.widgets["rm_label2"])}, {m.wtext.get(m.widgets["rm_label3"])})')
+    page_click(m, 'rm_item2')
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_PAUSED, 'Pause Download pauses the row')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label2']) == 'Resume Download', 'a paused row offers Resume Download')
+    page_click(m, 'rm_item2')
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_QUEUED, 'Resume Download requeues the row')
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item3')
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0, 'Cancel Download removes the queued row')
+    # playlist-level Download in the "..." popup queues all playable rows (Song A + Song B; Song A is already cached? use new queue)
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_click(m, 'btn_more')
+    expect(m.wtext.get(m.widgets['rp_label0']) == 'Account' and m.wtext.get(m.widgets['rp_label1']) == 'Refresh Data'
+           and m.wtext.get(m.widgets['rp_label2']) == 'Settings' and m.wtext.get(m.widgets['rp_label3']) == 'Download',
+           f'a track list popup adds Download ({m.wtext.get(m.widgets["rp_label3"])})')
+    page_click(m, 'rp_item3')
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2, 'the playlist Download queues all song rows')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    # root shows Downloads while the queue is non-empty
+    texts = paint_text(m)
+    expect('Downloads' in texts and 'Cached Songs' in texts and texts.index('Downloads') < texts.index('Cached Songs'),
+           f'the root shows Downloads before Cached Songs when a download is queued ({texts})')
+    page_tap(m, text_y(m, 'Downloads'))
+    t = paint_text(m)
+    expect('Song A' in t and 'Song B' in t and 'Waiting' in t, f'Downloads lists queued songs with their state ({t})')
+    # start the first transfer: progress appears in the row
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    t = paint_text(m)
+    expect('Downloading 0%' in t, f'Downloads shows percent progress for the active entry ({t})')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label0']) == 'Pause Download' and m.wtext.get(m.widgets['rm_label1']) == 'Cancel Download',
+           'the Downloads row sheet offers Pause and Cancel')
+    page_click(m, 'rm_item0')
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_PAUSED, 'Downloads Pause pauses the active entry')
+    # let the worker abort (pause was requested before it ran in this test), then resume by Retry/Resume
+    if m.thread is not None:
+        _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    t = paint_text(m)
+    expect('Paused' in t or 'Paused 0%' in t, f'Downloads marks the paused entry ({t})')
+    page_click(m, 'btn_return')
+
+    # cancel an active download in Downloads, re-download from the playlist, and check the Downloads page shows it queued/downloading
+    m = page_m([], logged=True)
+    state = {'audio': audio, 'extra': {'1001': {'size': len(audio)}}}
+    route_ = _page_route(state)
+    def ans2(req):
+        u = req['url']
+        if u.endswith('/api/song/enhance/player/url/v1') or u.startswith('https://m7.') or u.startswith('http://m7.'):
+            return _dl_site(m, state)(req)
+        return route_(req)
+    m.site = ApiSite(m, [ans2]); m.curl_site = m.site
+    page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item2')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Downloads'))
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    page_click(m, 'rm_item1')
+    if m.thread is not None:
+        _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0, 'cancelling the active row removes it from the queue')
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item2')
+    redl_toasts = toasts(m)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_QUEUED
+           and 'Downloading 1 song' in redl_toasts,
+           f're-downloading the cancelled song queues it again ({redl_toasts})')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Downloads'))
+    t = paint_text(m)
+    expect('Song A' in t and ('Waiting' in t or 'Downloading' in t) and 'Download interrupted' not in t,
+           f'the Downloads page shows the re-downloaded song queued/downloading ({t})')
+
+
+def album_add_tests(ctx):
+    """Add to My Albums on artist album pages: API job, popup action only outside My Music, toast and My Music list refresh."""
+    expect = ctx.expect
+    JAR = 'MUSIC_U=token; __csrf=csrf'
+
+    # API worker: /api/album/sub form, result kind/gen, invalid id and guard
+    m = api_m([_body({'code': 200})], jar=JAR)
+    rr = _s32(m.call(PSYMS['ne_api_album_sub'], a0=m.cstr('77'), a1=3, count=2_000_000))
+    expect(rr == NE_OK and m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'album subscribe queues and runs through the API worker')
+    res = api_take(m)
+    req = m.site.reqs[0] if m.site.reqs else None
+    expect(res and res['kind'] == 14 and res['gen'] == 3 and res['code'] == NE_OK and res['freed'],
+           f'album subscribe result carries kind, generation and success ({res})')
+    expect(req is not None and req['url'] == 'https://interface.music.163.com/api/album/sub'
+           and req['body'] == b'id=77&t=1' and form_dict(req) == {'id': '77', 't': '1'}
+           and cookie_in(req).get('MUSIC_U') == 'token',
+           f'album subscribe POSTs id and t=1 with the login cookie ({req and req["body"]})')
+    for bad in ('', '1/2', '77?x', 'x' * 32):
+        mm = api_m([], jar=JAR)
+        expect(_s32(mm.call(PSYMS['ne_api_album_sub'], a0=mm.cstr(bad), a1=1, count=2_000_000)) == NE_ERR
+               and mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not mm.site.reqs,
+               f'invalid album id {bad!r} is refused before queueing')
+    mg = api_m([], jar=JAR); mg.wifi = -1
+    expect(_s32(mg.call(PSYMS['ne_api_album_sub'], a0=mg.cstr('77'), a1=1, count=2_000_000)) == NE_NOWIFI
+           and not mg.site.reqs, 'album subscribe obeys the Wi-Fi guard')
+
+    def make_route(state):
+        base = _artist_route(state)
+        def ans(req):
+            url, form = req['url'], form_dict(req)
+            if url.endswith('/api/album/sub'):
+                state.setdefault('sub_reqs', []).append(form)
+                if state.get('sub_fail'):
+                    return {'rc': 0, 'code': 500, 'body': b''}
+                state.setdefault('subscribed', set()).add(str(form.get('id', '')))
+                return _body({'code': 200})
+            if url.endswith('/api/album/sublist'):
+                state['sublist_reqs'] = state.get('sublist_reqs', 0) + 1
+                rows = ([{'id': 5001, 'name': 'Album 1', 'artist': {'name': 'Artist 1'}, 'picUrl': 'https://p1.music.126.net/al1.jpg'}]
+                        if '5001' in state.get('subscribed', set()) else [])
+                return _body({'code': 200, 'data': rows})
+            if '/api/v1/album/5001' in url:
+                return _body({'code': 200, 'album': {'id': 5001}, 'songs': [json.loads(SONG_A), json.loads(SONG_B)]})
+            return base(req)
+        return ans
+
+    def album_state():
+        return {'artist_list': _artist_list_body([_artist_row(1)], False),
+                'artist_albums': _artist_album_body([_artist_album(1)], False)}
+
+    def to_artist_album(m):
+        page_tap(m, text_y(m, 'Artists')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+        page_tap(m, text_y(m, 'Artist 1'))
+        page_tap(m, text_y(m, 'Albums')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+        page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+
+    # populate the empty My Music -> Albums list cache first
+    state = album_state()
+    m = page_m([make_route(state)], logged=True)
+    page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'My Music')); page_tap(m, text_y(m, 'Albums'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1
+           and m.wtext.get(m.widgets['label_status']) == 'No Results' and state.get('sublist_reqs') == 1,
+           'My Music Albums starts empty and caches its list')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    to_artist_album(m)
+    expect('Song A' in paint_text(m) and 'Song B' in paint_text(m), 'artist album page opens its songs')
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(labels == ['Account', 'Refresh Data', 'Add to My Albums', 'Settings', 'Download']
+           and 'Remove from My Albums' not in labels,
+           f'a non-My-Music album popup offers Add to My Albums, not Remove ({labels})')
+    page_click(m, 'rp_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
+           and state.get('sub_reqs') == [{'id': '5001', 't': '1'}],
+           f'Add to My Albums POSTs the album id and t=1 ({state.get("sub_reqs")})')
+    page_tick(m)
+    add_toasts = toasts(m)
+    expect('Added to My Albums' in add_toasts, f'successful album subscribe toasts Added to My Albums ({add_toasts})')
+    # the My Music -> Albums cache was invalidated: entering it fetches the new list and shows the album
+    page_click(m, 'btn_return'); page_click(m, 'btn_return'); page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'My Music')); page_tap(m, text_y(m, 'Albums'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and state.get('sublist_reqs') == 2,
+           'the My Music Albums cache is invalidated after adding an album')
+    page_tick(m)
+    expect('Album 1' in paint_text(m), f'the newly added album appears in My Music Albums ({paint_text(m)})')
+    # an album opened from My Music -> Albums offers Remove instead of Add
+    page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(labels == ['Account', 'Refresh Data', 'Remove from My Albums', 'Settings', 'Download']
+           and 'Add to My Albums' not in labels,
+           f'an album opened from My Music Albums offers Remove from My Albums instead of Add ({labels})')
+
+    # a failed subscribe toasts Try Again and leaves the page usable
+    state = album_state(); state['sub_fail'] = True
+    m = page_m([make_route(state)], logged=True)
+    page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    to_artist_album(m)
+    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    m.call(PSYMS['ne_api_step'], count=120_000_000); page_tick(m)
+    expect('Try Again' in toasts(m) and 'Song A' in paint_text(m),
+           f'a failed album subscribe toasts Try Again ({toasts(m)})')
+
+
+def album_remove_tests(ctx):
+    """Remove from My Albums on My Music album pages: API job, confirmed popup action, toast and list refresh."""
+    expect = ctx.expect
+    JAR = 'MUSIC_U=token; __csrf=csrf'
+
+    # API worker: /api/album/unsub form, result kind/gen, invalid id and guard
+    m = api_m([_body({'code': 200})], jar=JAR)
+    rr = _s32(m.call(PSYMS['ne_api_album_unsub'], a0=m.cstr('77'), a1=3, count=2_000_000))
+    expect(rr == NE_OK and m.call(PSYMS['ne_api_step'], count=120_000_000) == 1,
+           'album unsubscribe queues and runs through the API worker')
+    res = api_take(m)
+    req = m.site.reqs[0] if m.site.reqs else None
+    expect(res and res['kind'] == 15 and res['gen'] == 3 and res['code'] == NE_OK and res['freed'],
+           f'album unsubscribe result carries kind, generation and success ({res})')
+    expect(req is not None and req['url'] == 'https://interface.music.163.com/api/album/unsub'
+           and req['body'] == b'id=77' and form_dict(req) == {'id': '77'}
+           and cookie_in(req).get('MUSIC_U') == 'token',
+           f'album unsubscribe POSTs the album id with the login cookie ({req and req["body"]})')
+    for bad in ('', '1/2', '77?x', 'x' * 32):
+        mm = api_m([], jar=JAR)
+        expect(_s32(mm.call(PSYMS['ne_api_album_unsub'], a0=mm.cstr(bad), a1=1, count=2_000_000)) == NE_ERR
+               and mm.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not mm.site.reqs,
+               f'invalid album id {bad!r} is refused before queueing')
+    mg = api_m([], jar=JAR); mg.wifi = -1
+    expect(_s32(mg.call(PSYMS['ne_api_album_unsub'], a0=mg.cstr('77'), a1=1, count=2_000_000)) == NE_NOWIFI
+           and not mg.site.reqs, 'album unsubscribe obeys the Wi-Fi guard')
+
+    def make_route(state):
+        base = _artist_route(state)
+        def ans(req):
+            url, form = req['url'], form_dict(req)
+            if url.endswith('/api/album/sub'):
+                state.setdefault('sub_reqs', []).append(form)
+                return _body({'code': 200})
+            if url.endswith('/api/album/unsub'):
+                state.setdefault('unsub_reqs', []).append(form)
+                if state.get('unsub_fail'):
+                    return {'rc': 0, 'code': 500, 'body': b''}
+                state.setdefault('subscribed', set()).discard(str(form.get('id', '')))
+                return _body({'code': 200})
+            if url.endswith('/api/album/sublist'):
+                state['sublist_reqs'] = state.get('sublist_reqs', 0) + 1
+                rows = ([{'id': 5001, 'name': 'Album 1', 'artist': {'name': 'Artist 1'}, 'picUrl': 'https://p1.music.126.net/al1.jpg'}]
+                        if '5001' in state.get('subscribed', set()) else [])
+                return _body({'code': 200, 'data': rows})
+            if '/api/v1/album/5001' in url:
+                songs = [] if state.get('empty_album') else [json.loads(SONG_A), json.loads(SONG_B)]
+                return _body({'code': 200, 'album': {'id': 5001}, 'songs': songs})
+            return base(req)
+        return ans
+
+    def open_my_album(state, fail=False, empty=False):
+        state['subscribed'] = {'5001'}
+        if fail:
+            state['unsub_fail'] = True
+        if empty:
+            state['empty_album'] = True
+        m = page_m([make_route(state)], logged=True)
+        page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+        page_tap(m, text_y(m, 'My Music')); page_tap(m, text_y(m, 'Albums'))
+        m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+        expect('Album 1' in paint_text(m) and state.get('sublist_reqs') == 1,
+               f'My Music Albums lists the subscribed album ({paint_text(m)})')
+        page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+        if empty:
+            expect('Song A' not in paint_text(m) and m.wtext.get(m.widgets['label_status']) == 'No Results',
+                   'My Music album page can open empty with no downloadable rows')
+        else:
+            expect('Song A' in paint_text(m) and 'Song B' in paint_text(m), 'My Music album page opens its songs')
+        return m
+
+    # success: confirm cancel, then confirm, duplicate tap ignored, toast, cache refresh and list removal
+    state = {}
+    m = open_my_album(state)
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(labels == ['Account', 'Refresh Data', 'Remove from My Albums', 'Settings', 'Download'],
+           f'a My Music album popup offers Remove from My Albums ({labels})')
+    m.confirm_yes = False; page_click(m, 'rp_item2')
+    expect(not state.get('unsub_reqs') and 'Song A' in paint_text(m),
+           'cancelling Remove from My Albums sends no request and keeps the page')
+    m.confirm_yes = True
+    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
+           and state.get('unsub_reqs') == [{'id': '5001'}]
+           and m.call(PSYMS['ne_api_step'], count=120_000_000) == 0,
+           f'confirmed Remove from My Albums sends one request despite a duplicate tap ({state.get("unsub_reqs")})')
+    page_tick(m)
+    expect('Removed from My Albums' in toasts(m) and 'Song A' in paint_text(m),
+           f'successful album unsubscribe toasts Removed from My Albums and stays on the page ({toasts(m)})')
+    page_click(m, 'btn_return')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and state.get('sublist_reqs') == 2,
+           'the My Music Albums cache is invalidated after removing an album')
+    page_tick(m)
+    expect('Album 1' not in paint_text(m)
+           and m.props.get((m.widgets['label_status'], 'visible')) == 1
+           and m.wtext.get(m.widgets['label_status']) == 'No Results',
+           f'the removed album disappears from My Music Albums ({paint_text(m)})')
+
+    # failure: toast Try Again, stay on the page, and keep the cached My Music Albums list
+    state = {}
+    m = open_my_album(state, fail=True)
+    m.confirm_yes = True
+    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('unsub_reqs') == [{'id': '5001'}],
+           'confirmed Remove from My Albums sends the request in the failure path')
+    page_tick(m)
+    expect('Try Again' in toasts(m) and 'Song A' in paint_text(m),
+           f'a failed album unsubscribe toasts Try Again and leaves the page usable ({toasts(m)})')
+    page_click(m, 'btn_return')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and state.get('sublist_reqs') == 1
+           and 'Album 1' in paint_text(m),
+           'a failed album unsubscribe leaves the cached My Music Albums list intact')
+
+    # success while Back was pressed before the result arrives refreshes the active My Music Albums page
+    state = {}
+    m = open_my_album(state)
+    m.confirm_yes = True
+    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_return')
+    expect('Album 1' in paint_text(m), 'Back before the unsubscribe result shows the cached My Music Albums list')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('unsub_reqs') == [{'id': '5001'}],
+           'the pending unsubscribe request still runs after Back')
+    page_tick(m)
+    expect('Removed from My Albums' in toasts(m),
+           f'a succeeded unsubscribe on the list page toasts Removed from My Albums ({toasts(m)})')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('sublist_reqs') == 2,
+           f'a succeeded unsubscribe reloads the active My Music Albums page ({state.get("sublist_reqs")})')
+    page_tick(m)
+    expect('Album 1' not in paint_text(m)
+           and m.props.get((m.widgets['label_status'], 'visible')) == 1
+           and m.wtext.get(m.widgets['label_status']) == 'No Results',
+           f'the active My Music Albums page drops the removed album ({paint_text(m)})')
+
+    # cancelling leaves the cached My Music Albums list intact when backing out
+    state = {}
+    m = open_my_album(state)
+    m.confirm_yes = False
+    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_return')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and state.get('sublist_reqs') == 1
+           and 'Album 1' in paint_text(m),
+           'cancelling Remove from My Albums leaves the cached My Music Albums list intact')
+
+    # an empty My Music album hides Download and keeps Remove in row 2
+    state = {}
+    m = open_my_album(state, empty=True)
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(4)]
+    expect(labels == ['Account', 'Refresh Data', 'Remove from My Albums', 'Settings']
+           and m.props.get((m.widgets['rp_item4'], 'visible')) == 0,
+           f'a My Music album popup hides Download when there are no tracks ({labels})')
+    m.confirm_yes = True; page_click(m, 'rp_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('unsub_reqs') == [{'id': '5001'}],
+           'the compact Remove from My Albums row still unsubscribes the album')
+
+    # an empty artist album hides Download and keeps Add in row 2
+    state = {'empty_album': True,
+             'artist_list': _artist_list_body([_artist_row(1)], False),
+             'artist_albums': _artist_album_body([_artist_album(1)], False)}
+    m = page_m([make_route(state)], logged=True)
+    page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Artists')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Artist 1'))
+    page_tap(m, text_y(m, 'Albums')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(4)]
+    expect(labels == ['Account', 'Refresh Data', 'Add to My Albums', 'Settings']
+           and m.props.get((m.widgets['rp_item4'], 'visible')) == 0,
+           f'a non-My-Music album popup hides Download when there are no tracks ({labels})')
+    page_click(m, 'rp_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
+           and state.get('sub_reqs') == [{'id': '5001', 't': '1'}],
+           'the compact Add to My Albums row still subscribes the album')
+
+
+def cached_group_tests(ctx):
+    """Cached Songs grouped by artist/album with sort chips, scoped playback, play counts and removal."""
+    expect = ctx.expect
+
+    entries = [
+        {'id': '9001', 'title': 'Beta', 'sub': 'Artist B', 'album': 'Beta Album', 'art': 'https://p1.music.126.net/cg-b', 'size': 1000, 'dur': 1000, 'last': 40, 'saved': 6, 'plays': 1},
+        {'id': '9002', 'title': 'Zeta', 'sub': 'Artist A', 'album': 'Zeta Album', 'art': 'https://p1.music.126.net/cg-a1', 'size': 1000, 'dur': 1000, 'last': 30, 'saved': 5, 'plays': 3},
+        {'id': '9003', 'title': 'Alpha', 'sub': 'Artist A', 'album': 'Zeta Album', 'art': 'https://p1.music.126.net/cg-a1', 'size': 1000, 'dur': 1000, 'last': 20, 'saved': 4, 'plays': 6},
+        {'id': '9004', 'title': 'Middle', 'sub': 'Artist A', 'album': 'Alpha Album', 'art': 'https://p1.music.126.net/cg-a2', 'size': 1000, 'dur': 1000, 'last': 10, 'saved': 3, 'plays': 12},
+        {'id': '9006', 'title': 'No Album', 'sub': 'Artist C', 'album': '', 'art': 'https://p1.music.126.net/cg-c', 'size': 1000, 'dur': 1000, 'last': 6, 'saved': 2, 'plays': 0},
+        {'id': '9005', 'title': 'Unknown Song', 'sub': '', 'album': '', 'art': 'https://p1.music.126.net/cg-u', 'size': 1000, 'dur': 1000, 'last': 5, 'saved': 1, 'plays': 0},
+    ]
+
+    def make_m():
+        m = page_m([], logged=False)
+        for e in entries:
+            _cache_file(m, e['id'], 'flac', b'fLaC' + b'g' * 40)
+        _cache_index(m, entries, next_seq=100)
+        for art in sorted({e['art'] for e in entries}):
+            _add_cache_cover(m, art)
+        m.wifi = -1
+        page_open(m); page_tap(m, text_y(m, 'Cached Songs'))
+        return m
+
+    def xy(m, label):
+        texts, _, _, _ = page_paint(m)
+        for t, (x, y, w, h) in texts:
+            if t == label: return x + w // 2, y + h // 2
+        raise AssertionError(f'no painted text {label!r} in {[t for t, _ in texts]}')
+
+    def hit(m, label):
+        x, y = xy(m, label); page_tap(m, y, x=x)
+
+    def order(m, labels):
+        return sorted(labels, key=lambda t: xy(m, t)[1])
+
+    def queue(m, button='ne_play'):
+        m.traps[PSYMS['ne_play_start_cached']] = 'cplay'
+        m.handlers[PSYMS['ne_play_start_cached']] = 'cplay_trap'
+        m.trap_log = []
+        page_click(m, button)
+        log = m.trap_log[-1] if m.trap_log else None
+        if log is None: return [], None, None
+        ids = [_utf8(m, log[1] + i * ROW_SIZE + O_ID) for i in range(log[2])]
+        return ids, log[3], log[4]
+
+    def sort_by(m, label):
+        page_click(m, 'btn_more')
+        labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+        expect(label in labels, f'the cached ... popup offers {label} ({labels})')
+        page_click(m, f'rp_item{labels.index(label)}')
+
+    # top: artists, counts, footer, chips, Play/Shuffle scope and all three sort orders
+    m = make_m()
+    t = paint_text(m)
+    expect(all(x in t for x in ('Artist B', 'Artist A', 'Artist C', 'Unknown'))
+           and 'Recent' not in t and 'Most Played' not in t
+           and any(x.startswith('6 songs') and '1 MB' in x for x in t)
+           and any(x == '2 Albums · 3 songs' for x in t),
+           f'the Cached Songs top lists artist groups, counts and the global footer without top sort chips ({t})')
+    expect(order(m, ['Artist B', 'Artist A', 'Artist C', 'Unknown']) == ['Artist B', 'Artist A', 'Artist C', 'Unknown'],
+           'artists start in most-recently-used order')
+    expect(m.props.get((m.widgets['ne_play'], 'visible')) == 1 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1,
+           'the cached artist page shows Play and Shuffle pills')
+    texts, _, blits, _ = page_paint(m)
+    expect(not m.site.reqs and m.thread is None and any(b[2][2:] == (24, 24) for b in blits)
+           and not any(b[2][2:] == (40, 40) for b in blits),
+           'the cached artist root uses 24 px icons offline with no API or cover worker')
+    ids, start, shuf = queue(m)
+    expect(ids == ['9001', '9002', '9003', '9004', '9006', '9005'] and start == 0 and shuf == 0,
+           f'top Play queues all cached songs in group/sort order ({ids})')
+    ids, _, shuf = queue(m, 'ne_shuffle')
+    expect(ids == ['9001', '9002', '9003', '9004', '9006', '9005'] and shuf == 1,
+           f'top Shuffle passes the same scope with shuffle enabled ({ids}, {shuf})')
+
+    sort_by(m, 'Most Played')
+    expect(order(m, ['Artist A', 'Artist B', 'Artist C', 'Unknown']) == ['Artist A', 'Artist B', 'Artist C', 'Unknown'],
+           'Most Played sorts artist groups by summed play count then recent use')
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(labels == ['Settings', 'Clear All', 'Recent', 'Most Played', 'A–Z']
+           and [m.props.get((m.widgets[f'rp_icon{i}'], 'image')) for i in range(2, 5)] == ['', 'sg_tick', ''],
+           f'the cached ... popup groups Settings, Clear All and sort rows ({labels})')
+    page_click(m, 'btn_return')
+    sort_by(m, 'A–Z')
+    expect(order(m, ['Artist A', 'Artist B', 'Artist C', 'Unknown']) == ['Artist A', 'Artist B', 'Artist C', 'Unknown'],
+           'A–Z sorts artist names and keeps Unknown last')
+    sort_by(m, 'Recent')
+
+    # artist page: albums, cover tile, order switching, scoped Play/Shuffle
+    hit(m, 'Artist A')
+    expect(m.wtext.get(m.widgets['label_title']) == 'Artist A', 'the artist page title is the artist name')
+    expect(order(m, ['Zeta Album', 'Alpha Album']) == ['Zeta Album', 'Alpha Album']
+           and '2 songs' in paint_text(m) and '1 song' in paint_text(m),
+           f'album groups follow recent use and show song counts ({paint_text(m)})')
+    _, _, blits, _ = page_paint(m)
+    expect(any(b[2][2:] == (40, 40) for b in blits), 'album rows paint the 40 px cached cover tile')
+    expect(m.props.get((m.widgets['ne_play'], 'visible')) == 1 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1,
+           'the cached artist page group level shows Play and Shuffle pills')
+    ids, _, shuf = queue(m)
+    expect(ids == ['9002', '9003', '9004'] and shuf == 0,
+           f'artist Play queues only that artist in album/song order ({ids})')
+    ids, _, shuf = queue(m, 'ne_shuffle')
+    expect(ids == ['9002', '9003', '9004'] and shuf == 1, f'artist Shuffle stays in that artist scope ({ids})')
+    sort_by(m, 'Most Played')
+    expect(order(m, ['Alpha Album', 'Zeta Album']) == ['Alpha Album', 'Zeta Album'],
+           'Most Played sorts the artist albums by summed plays')
+    ids, _, _ = queue(m)
+    expect(ids == ['9004', '9003', '9002'], f'artist Play follows the selected album and song sort ({ids})')
+    sort_by(m, 'Recent')
+
+    # album page: songs, song sort, Play/Shuffle and tapping a song
+    hit(m, 'Zeta Album')
+    expect(m.wtext.get(m.widgets['label_title']) == 'Zeta Album', 'the album page title is the album name')
+    expect(order(m, ['Zeta', 'Alpha']) == ['Zeta', 'Alpha'], 'album songs start in recent order')
+    expect(m.props.get((m.widgets['ne_play'], 'visible')) == 1 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1,
+           'the cached album songs page shows Play and Shuffle pills')
+    ids, _, shuf = queue(m)
+    expect(ids == ['9002', '9003'] and shuf == 0, f'album Play queues only that album ({ids})')
+    sort_by(m, 'Most Played')
+    expect(order(m, ['Alpha', 'Zeta']) == ['Alpha', 'Zeta'], 'Most Played sorts album songs by play count')
+    ids, _, _ = queue(m)
+    expect(ids == ['9003', '9002'], f'album Play follows song sort ({ids})')
+    sort_by(m, 'A–Z')
+    expect(order(m, ['Alpha', 'Zeta']) == ['Alpha', 'Zeta'], 'A–Z sorts album songs by title')
+    page_click(m, 'btn_return')
+    expect(m.wtext.get(m.widgets['label_title']) == 'Artist A' and order(m, ['Alpha Album', 'Zeta Album']) == ['Alpha Album', 'Zeta Album'],
+           'Back keeps the non-default A–Z sort and returns to the artist album page')
+    page_click(m, 'btn_return')
+    expect(order(m, ['Artist A', 'Artist B', 'Artist C', 'Unknown']) == ['Artist A', 'Artist B', 'Artist C', 'Unknown'],
+           'Back keeps A–Z on the Cached Songs artist root')
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(labels == ['Settings', 'Clear All', 'Recent', 'Most Played', 'A–Z'],
+           f'the cached root ... popup groups Settings, Clear All and sorting ({labels})')
+    page_click(m, 'btn_return')
+    page_click(m, 'btn_return')
+    expect('Cached Songs' in paint_text(m), 'Back from the cached root returns to the NetEase main page')
+
+    # reopen resets Recent; Unknown artist and empty album groups; subpage popup keeps Settings only
+    m = make_m()
+    expect(order(m, ['Artist B', 'Artist A', 'Artist C', 'Unknown']) == ['Artist B', 'Artist A', 'Artist C', 'Unknown'],
+           'a reopened page resets the sort to Recent')
+    sort_by(m, 'Most Played'); hit(m, 'Artist A')
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(4)]
+    expect(labels == ['Settings', 'Recent', 'Most Played', 'A–Z']
+           and m.props.get((m.widgets['rp_icon2'], 'image')) == 'sg_tick'
+           and m.props.get((m.widgets['rp_item4'], 'visible')) == 0,
+           f'a cached subpage popup puts Settings above sorting ({labels})')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    hit(m, 'Artist C')
+    expect('Unknown' in paint_text(m) and '1 song' in paint_text(m), 'an empty album groups under Unknown')
+    hit(m, 'Unknown')
+    expect('No Album' in paint_text(m), 'the Unknown album under a known artist lists its song')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    hit(m, 'Unknown')
+    expect('Unknown' in paint_text(m), 'an empty artist groups under Unknown')
+    hit(m, 'Unknown')
+    expect('Unknown Song' in paint_text(m), 'the Unknown artist/album lists its song')
+
+    # play count update changes Most Played differently from Recent; removing songs updates groups
+    m = make_m()
+    for _ in range(25):
+        m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('9006'), count=5_000_000)
+    sort_by(m, 'Most Played')
+    expect(order(m, ['Artist A', 'Artist B', 'Artist C', 'Unknown']) == ['Artist C', 'Artist A', 'Artist B', 'Unknown'],
+           'new play counts reorder Most Played by summed plays, not recency')
+    sort_by(m, 'Recent')
+    expect(order(m, ['Artist A', 'Artist B', 'Artist C', 'Unknown']) == ['Artist C', 'Artist B', 'Artist A', 'Unknown'],
+           'Recent keeps recency order distinct from Most Played')
+    hit(m, 'Artist A'); hit(m, 'Zeta Album')
+    page_tap(m, text_y(m, 'Zeta'), x=300); page_click(m, 'rm_item2')
+    expect('Zeta' not in paint_text(m) and 'Alpha' in paint_text(m), 'removing one song rebuilds the album song list')
+    page_tap(m, text_y(m, 'Alpha'), x=300); page_click(m, 'rm_item2')
+    expect(paint_text(m) == []
+           and m.wtext.get(m.widgets['label_status']) == 'No Results',
+           'removing the last song shows sort chips and No Results on the album page')
+    page_click(m, 'btn_return')
+    expect('Zeta Album' not in paint_text(m) and 'Alpha Album' in paint_text(m),
+           'Back drops the emptied album group')
+    page_click(m, 'btn_return')
+    expect('Artist A' in paint_text(m), 'the artist remains while another cached album exists')
+
+    # an old M1NA1 index still opens through the cached page
+    m = page_m([], logged=False)
+    _cache_file(m, '9101', 'flac', b'fLaC' + b'o' * 40)
+    _cache_index(m, [{'id': '9101', 'title': 'Old Cache', 'sub': 'Old Artist', 'album': 'Old Album',
+                      'size': 1000, 'dur': 1000, 'last': 2, 'saved': 1}], version='M1NA1')
+    page_open(m); page_tap(m, text_y(m, 'Cached Songs'))
+    expect('Old Artist' in paint_text(m) and '1 Album · 1 song' in paint_text(m),
+           'an old M1NA1 cache index loads through the Cached Songs page')
+
+    # A–Z is case-insensitive and keeps Unknown last even after zzz
+    m = page_m([], logged=False)
+    ents = [{'id': '9301', 'title': 'T1', 'sub': 'zeta', 'album': 'A', 'size': 1000, 'dur': 1000, 'last': 40, 'saved': 4, 'plays': 10},
+            {'id': '9302', 'title': 'T2', 'sub': 'Alpha', 'album': 'A', 'size': 1000, 'dur': 1000, 'last': 30, 'saved': 3, 'plays': 1},
+            {'id': '9303', 'title': 'T3', 'sub': 'zzz', 'album': 'A', 'size': 1000, 'dur': 1000, 'last': 20, 'saved': 2, 'plays': 5},
+            {'id': '9304', 'title': 'T4', 'sub': '', 'album': '', 'size': 1000, 'dur': 1000, 'last': 10, 'saved': 1, 'plays': 0}]
+    for e in ents: _cache_file(m, e['id'], 'flac', b'fLaC' + b's' * 40)
+    _cache_index(m, ents, next_seq=100); m.wifi = -1
+    page_open(m); page_tap(m, text_y(m, 'Cached Songs'))
+    sort_by(m, 'Most Played')
+    expect(order(m, ['zeta', 'Alpha', 'zzz', 'Unknown']) == ['zeta', 'zzz', 'Alpha', 'Unknown'],
+           'Most Played orders these artists by plays')
+    sort_by(m, 'A–Z')
+    expect(order(m, ['zeta', 'Alpha', 'zzz', 'Unknown']) == ['Alpha', 'zeta', 'zzz', 'Unknown'],
+           'A–Z folds case and keeps Unknown last after zzz')
+
+    # shrinking the parent clamps the restored Back scroll offset
+    m = page_m([], logged=False)
+    ents = [{'id': str(9400 + i), 'title': f'Track {i}', 'sub': 'Scroll Artist', 'album': f'Album {i}',
+             'size': 1000, 'dur': 1000, 'last': 20 - i, 'saved': 20 - i, 'plays': 0} for i in range(8)]
+    for e in ents: _cache_file(m, e['id'], 'flac', b'fLaC' + b'r' * 40)
+    _cache_index(m, ents, next_seq=100); m.wifi = -1
+    page_open(m); page_tap(m, text_y(m, 'Cached Songs')); hit(m, 'Scroll Artist')
+    oldmax = m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H']) - O['GRID_VIEW_H']
+    expect(oldmax > 0, f'the album list can scroll ({oldmax})')
+    m.props[(m.sv, 'yoffset')] = oldmax; m.setword(m.sv + O['SC_YOFF'], oldmax)
+    page_tap(m, text_y(m, 'Album 7', off=oldmax), off=oldmax)
+    page_tap(m, text_y(m, 'Track 7'), x=300); page_click(m, 'rm_item2')
+    page_click(m, 'btn_return')
+    newmax = m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H']) - O['GRID_VIEW_H']
+    expect(newmax < oldmax and m.props.get((m.sv, 'yoffset')) == newmax,
+           f'Back clamps a shrunken parent scroll offset ({oldmax} -> {newmax}, got {m.props.get((m.sv, "yoffset"))})')
+
+    # Clear All from the top empties groups and hides Clear All
+    m = make_m()
+    m.confirm_yes = True
+    page_click(m, 'btn_more'); page_click(m, 'rp_item1')
+    expect(paint_text(m) == []
+           and m.wtext.get(m.widgets['label_status']) == 'No Results',
+           'Clear All from the cached root shows No Results')
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(4)]
+    expect(labels == ['Settings', 'Recent', 'Most Played', 'A–Z']
+           and m.props.get((m.widgets['rp_item4'], 'visible')) == 0,
+           f'the empty cached root popup keeps Settings above sorting ({labels})')
+
+
+def audit_fix_tests(ctx):
+    """Regression tests for the NetEase audit fixes: cache data safety, downloads, login state, lyrics/cover work and playback prep."""
+    expect = ctx.expect
+
+    # cache index read/OOM errors must not orphan-clean the audio files; a size mismatch is rejected
+    m = _ne_cache_m()
+    p = _cache_file(m, '8101', 'flac', b'fLaC')
+    m.listing[NE_AUDIO_DIR] = [('8101.flac', 8)]
+    _cache_index(m, [{'id': '8101', 'title': 'Keep', 'size': 4}])
+    idx = bytes(m.fs[NE_AUDIO_INDEX])
+    m.fail.add(('read', NE_AUDIO_INDEX))
+    buf = m.alloc(ENT_SIZE)
+    expect(_s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8101'), a1=buf, count=5_000_000)) == 0
+           and p in m.fs and m.fs[NE_AUDIO_INDEX] == idx,
+           'a cache index read failure keeps every audio file and the index untouched')
+    m.fail.discard(('read', NE_AUDIO_INDEX))
+    m.clock += 6000
+    expect(_s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8101'), a1=buf, count=5_000_000)) == 1,
+           'the cache index retries after its backoff and loads once the read error clears')
+
+    m = _ne_cache_m()
+    p = _cache_file(m, '8102', 'flac', b'fLaC')
+    m.listing[NE_AUDIO_DIR] = [('8102.flac', 8)]
+    _cache_index(m, [{'id': '8102', 'title': 'Truncated', 'size': 4}])
+    m.db[p] = [0, 0, 3]
+    expect(_s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8102'), a1=buf, count=5_000_000)) == 0
+           and p not in m.fs and b'8102' not in m.fs.get(NE_AUDIO_INDEX, b''),
+           'an index entry whose file size differs is dropped instead of playing a truncated cache file')
+
+    m = _ne_cache_m()
+    p = _cache_file(m, '8103', 'flac', b'fLaC')
+    _cache_index(m, [{'id': '8103', 'title': 'Remove Fail', 'size': 4}])
+    m.fail.add(('unlink', p))
+    expect(_s32(m.call(PSYMS['ne_cache_remove'], a0=m.cstr('8103'), count=5_000_000)) == 0
+           and p in m.fs and _s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8103'), a1=buf, count=5_000_000)) == 1,
+           'a failed unlink keeps the cache entry and file')
+    m.fail.discard(('unlink', p))
+
+    # download empty index is valid and cleans orphan parts; a guard failure keeps the queue waiting
+    m, st = _dl_m({'audio': b'fLaC' + b'a' * 20})
+    orphan = f'{NE_DL_DIR}/7999.part'
+    _stream_put(m, orphan, b'junk')
+    m.fs[NE_DL_INDEX] = b'M1DL1 1\n'; m.present.add(NE_DL_INDEX)
+    m.call(PSYMS['ne_dl_boot'], count=20_000_000)
+    expect(orphan not in m.fs and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0,
+           'the valid 8-byte empty download index is accepted and removes orphan parts')
+
+    audio = b'fLaC' + bytes(range(80))
+    m, st = _dl_m({'audio': audio, 'extra': {'7101': {'size': len(audio)}}})
+    rows = _rows_buf(m, _specs([7101], art='https://p1.music.126.net/dl'))
+    expect(_s32(m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)) == 1, 'guard test queues a download')
+    m.wifi = -1
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7101'), count=1_000_000) == NE_DL_QUEUED
+           and not st.get('url_reqs'),
+           'no Wi-Fi keeps queued downloads waiting instead of marking them Failed')
+    m.wifi = 4
+    m.call(PSYMS['ne_dl_step'], a0=30000, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7101'), count=1_000_000) == NE_DL_ACTIVE
+           and st.get('url_reqs') is None and m.thread is not None,
+           'the queued download starts automatically after Wi-Fi returns')
+
+    # cancel -> re-add -> pause before the old worker exits must keep the new paused entry
+    m, st = _dl_m({'audio': audio, 'extra': {'7201': {'size': len(audio)}}})
+    rows = _rows_buf(m, _specs([7201], art='https://p1.music.126.net/dl'))
+    m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000)
+    expect(m.thread is not None, 'cancel/readd test has an active worker')
+    expect(_s32(m.call(PSYMS['ne_dl_cancel'], a0=m.cstr('7201'), count=1_000_000)) == 1, 'active download cancels')
+    expect(_s32(m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)) == 1, 'the cancelling song is queued again')
+    expect(_s32(m.call(PSYMS['ne_dl_pause'], a0=m.cstr('7201'), count=1_000_000)) == 1
+           and m.call(PSYMS['ne_dl_state'], a0=m.cstr('7201'), count=1_000_000) == NE_DL_PAUSED,
+           'the re-added entry pauses')
+    _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('7201'), count=1_000_000) == NE_DL_PAUSED
+           and m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1,
+           'the old cancelled worker does not remove the new paused entry')
+
+    # account view keeps logout available and shows the account failure reason
+    m = login_m([{'rc': 0, 'code': 500, 'body': b''}], jar='MUSIC_U=token; __csrf=c')
+    rr, tick = login_open(m)
+    login_step(m); login_tick(m, tick)
+    expect(m.call(PSYMS['nelogin_state'], count=100000) == NL_LOGGED_IN_VIEW
+           and shows(m, 'ne_login_status') and status_now(m) == 'Could not sign in'
+           and shows(m, 'ne_login_logout'),
+           'a failed account refresh stays in the account view with the reason and Sign Out')
+
+    # MUSIC_U changes flush immediately even inside the 60 s cookie throttle
+    def prof_cookie(cu):
+        return {'rc': 0, 'code': 200,
+                'body': json.dumps({'code': 200, 'profile': {'userId': '42', 'nickname': 'Nick', 'vipType': 3},
+                                    'account': {'id': 42}}).encode(),
+                'head': [f'Set-Cookie: MUSIC_U={cu}; Path=/', 'Set-Cookie: __csrf=c; Path=/']}
+    m = api_m([prof_cookie('first-u'), prof_cookie('second-u')], jar='MUSIC_U=old; __csrf=oldc')
+    for g in (1, 2):
+        m.call(PSYMS['ne_api_account'], a0=g, count=2_000_000)
+        m.call(PSYMS['ne_api_step'], count=200_000_000)
+        api_take(m)
+        if g == 1:
+            expect(b'MUSIC_U=first-u' in m.fs[NE_COOKIE], 'the first account refresh saves the cookie')
+            m.wall += 10
+    expect(b'MUSIC_U=second-u' in m.fs[NE_COOKIE],
+           'a new MUSIC_U is written immediately despite the 60 s refresh throttle')
+
+    # cookie initialization waits for a late card mount instead of freezing an unmounted base jar
+    m = api_m([], jar='MUSIC_U=card-u; __csrf=c')
+    m.card_mounted = False
+    expect(m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 0, 'an unmounted card starts without the saved login')
+    m.card_mounted = True
+    expect(m.call(PSYMS['ne_api_logged_in'], count=1_000_000) == 1,
+           'once the card mounts the saved cookie file is loaded')
+
+    # cancelled 803 must not commit cookies/auth_gen
+    def cancel_803(req):
+        m.nested(PSYMS['ne_api_drop'], K_POLL, 2)
+        return {'rc': 0, 'code': 200, 'body': b'{"code":803}',
+                'head': ['Set-Cookie: MUSIC_U=late-u; Path=/']}
+    m = api_m([cancel_803], jar='MUSIC_U=old; __csrf=oldc')
+    g0 = m.call(PSYMS['ne_auth_gen'], count=100000)
+    m.call(PSYMS['ne_api_poll_qr'], a0=m.cstr('kc'), a1=2, count=2_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(m.call(PSYMS['ne_api_logged_in'], count=500_000) == 1 and b'MUSIC_U=old' in m.fs[NE_COOKIE]
+           and m.call(PSYMS['ne_auth_gen'], count=100000) == g0,
+           'a dropped 803 poll cannot commit its cookies or bump auth_gen')
+
+    # confirming logout clears downloads immediately, before the worker result
+    m = login_m([_profile()], jar='MUSIC_U=token; __csrf=c')
+    rr, tick = login_open(m); login_step(m); login_tick(m, tick)
+    rows = _rows_buf(m, _specs([8100], art='https://p1.music.126.net/dl'))
+    expect(_s32(m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)) == 1, 'logout test queues a download')
+    m.confirm_yes = True
+    m.click('ne_login_logout')
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0,
+           'confirming logout clears the download queue and parts immediately')
+
+    # a failed new prep leaves the active stream tap and returns -1
+    m = play_m([_cache_play_route({})])
+    _stream_start(m, [1201, 1202])
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    for g in range(1, 8):
+        m.call(PSYMS['ne_api_account'], a0=g, count=2_000_000)
+    rows = _rows_buf(m, _specs([1203], art='https://p1.music.126.net/a'))
+    r = _s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000))
+    m.present.add(NE_STREAM_CTL)
+    expect(r == -1 and gen != 0 and m.call(PSYMS['ne_stream_gen'], count=1_000_000) == gen,
+           'a synchronous prep failure returns -1 and keeps the old session stream tap alive')
+
+    # lyrics step does not stat the card when lyrics are not wanted and no retry is due
+    m = play_m([_url_answer(['4800'])], cls=LyricMachine)
+    rows = _rows_buf(m, _specs([4800]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and _prep_run(m, 1000), 'lyric access test starts a session')
+    rec = m.played[0][0]; m.play([rec], 0); m.play_status = 2
+    p = m.alloc(96); m.call(PSYMS['ne_lyric_cache_path'], a0=m.cstr('4800'), a1=p, a2=96, count=2_000_000)
+    cache = m.read_cstr(p)
+    m.calls = []
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    expect(not any(c[0] == 'access' and c[1] == cache for c in m.calls),
+           'the lyrics step skips the card access while no lyrics are wanted')
+
+    # cover requests deduplicate the in-flight download and report a full queue as -1
+    m = api_m([])
+    path = m.alloc(128)
+    u = 'https://p1.music.126.net/dup.jpg'
+    nested = {'r': None}
+    def dup_answer(req):
+        if nested['r'] is None:
+            nested['r'] = _s32(m.nested(PSYMS['ne_cover_get'], m.cstr(u), 0, path, 128))
+            return {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'x' * 32, 'ctype': 'image/jpeg'}
+        return {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'y' * 32, 'ctype': 'image/jpeg'}
+    m.site.answers = [dup_answer]
+    expect(_s32(m.call(PSYMS['ne_cover_get'], a0=m.cstr(u), a1=0, a2=path, a3=128, count=2_000_000)) == 0,
+           'dedup test queues the first cover')
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 30)
+    expect(nested['r'] == 0 and len(m.site.reqs) == 1,
+           f'an in-flight cover request is not queued again ({nested["r"]}, {len(m.site.reqs)})')
+    mq = api_m([]); ps = [mq.alloc(128) for _ in range(9)]
+    for i in range(8):
+        mq.call(PSYMS['ne_cover_get'], a0=mq.cstr(f'https://p1.music.126.net/f{i}.jpg'), a1=0, a2=ps[i], a3=128, count=2_000_000)
+    expect(_s32(mq.call(PSYMS['ne_cover_get'], a0=mq.cstr('https://p1.music.126.net/f8.jpg'), a1=0, a2=ps[8], a3=128, count=2_000_000)) == -2,
+           'a full cover queue reports temporary busy (-2) instead of claiming it was queued')
+
+
+def audit2_fix_tests(ctx):
+    """Second audit fixes: libcurl init once, cache removal/index failures, unknown-size downloads and cookie merge checks."""
+    expect = ctx.expect
+
+    # libcurl global init must run before the first worker, never on every enqueue while a worker is active
+    m = api_m([_profile(), _profile(), _profile()], cls=LoginM)
+    for g in range(1, 4):
+        expect(s32(m.call(PSYMS['ne_api_account'], a0=g, count=2_000_000)) == NE_OK, f'account job {g} enqueues')
+    n_init = sum(1 for c in m.allcalls if c[0] == 'curl_global_init')
+    expect(n_init == 1, f'net_init/curl_global_init runs once, not on every queued request ({n_init})')
+
+    # a deletion whose index save fails still removed the file and is retried later
+    m = _ne_cache_m()
+    p = _cache_file(m, '8301', 'flac', b'fLaC')
+    _cache_index(m, [{'id': '8301', 'title': 'Remove', 'size': 4}])
+    m.fail.add(('write', NE_AUDIO_INDEX + '.tmp'))
+    expect(_s32(m.call(PSYMS['ne_cache_remove'], a0=m.cstr('8301'), count=5_000_000)) == 1 and p not in m.fs,
+           'cache remove succeeds after unlinking even when the index save fails')
+    m.fail.discard(('write', NE_AUDIO_INDEX + '.tmp'))
+    m.clock += 6000
+    m.call(PSYMS['ne_cache_flush'], a0=6000, a1=1, count=5_000_000)
+    expect(b'8301' not in m.fs.get(NE_AUDIO_INDEX, b''), 'the dirty cache index is saved on the next flush')
+
+    # batch room-making removes several LRU victims in one save, skipping protected entries
+    m = _ne_cache_m()
+    for sid in ('8401', '8402', '8403', '8404'):
+        _cache_file(m, sid, 'flac', b'fLaC')
+    fill = _cache_fill(m, (8 << 30) - 400 - 100, 8410, last=20, saved=3)
+    _cache_index(m, [
+        {'id': '8401', 'title': 'Old A', 'size': 100, 'last': 1, 'saved': 1},
+        {'id': '8402', 'title': 'Old B', 'size': 100, 'last': 2, 'saved': 2},
+        {'id': '8403', 'title': 'Protected oldest', 'size': 100, 'last': 1, 'saved': 9},
+        {'id': '8404', 'title': 'Newer', 'size': 100, 'last': 5, 'saved': 5},
+    ] + fill, next_seq=100)
+    _cache_protect_ids(m, [e['id'] for e in fill] + ['8403'])
+    url = 'https://m7.music.126.net/stream/8405.flac'
+    data = b'fLaC' + b'x' * (250 - 4)
+    part, done_path = _stream_paths(url, 17)
+    m.fs[part] = data; m.fs[done_path] = b'done'
+    done = _stream_done(m, url, 17, len(data))
+    meta = _cache_ent(m, '8405', 'New', 'Artist', 'Album', '', 'lossless', 'flac', len(data), 1000)
+    r = _adopt_stream(m, meta, url, done, part, done_path)
+    expect(r == 1
+           and f'{NE_AUDIO_DIR}/8401.flac' not in m.fs and f'{NE_AUDIO_DIR}/8402.flac' not in m.fs
+           and f'{NE_AUDIO_DIR}/8403.flac' in m.fs and f'{NE_AUDIO_DIR}/8404.flac' in m.fs
+           and f'{NE_AUDIO_DIR}/8405.flac' in m.fs
+           and b'8401' not in m.fs.get(NE_AUDIO_INDEX, b'') and b'8402' not in m.fs.get(NE_AUDIO_INDEX, b'')
+           and b'8405' in m.fs.get(NE_AUDIO_INDEX, b'')
+           and s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8403'), a1=0, count=2_000_000)) == 1
+           and s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8404'), a1=0, count=2_000_000)) == 1
+           and s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8401'), a1=0, count=2_000_000)) == 0,
+           f'batch eviction removes the oldest multiple victims, keeps protected/newer entries and rebuilds the lookup map ({r})')
+
+    # cache index load does not stat every audio file; lookup verifies only the entry it uses
+    m = _ne_cache_m()
+    _cache_file(m, '8501', 'flac', b'fLaC'); _cache_file(m, '8502', 'mp3', b'ID3')
+    _cache_index(m, [{'id': '8501', 'title': 'First', 'size': 4, 'type': 'flac'},
+                     {'id': '8502', 'title': 'Second', 'size': 3, 'type': 'mp3'}])
+    m.calls = []
+    expect(s32(m.call(PSYMS['ne_cache_lookup'], a0=m.cstr('8502'), a1=0, count=5_000_000)) == 1
+           and [c[1] for c in m.calls if c[0] == '__xstat' and c[1].startswith(NE_AUDIO_DIR + '/')]
+           == [f'{NE_AUDIO_DIR}/8502.mp3'],
+           'cache lookup verifies only the used entry instead of statting every index line at load')
+
+    # unknown-size download keeps total unknown and retries with a fresh HTTP request, not a fast-path adoption
+    audio = b'fLaC' + bytes(range(120))
+    m, st = _dl_m({'audio': audio, 'extra': {'7301': {'size': 0}}, 'audio_code': 500})
+    rows = _rows_buf(m, _specs([7301], art='https://p1.music.126.net/img/dl'))
+    expect(_s32(m.call(PSYMS['ne_dl_add'], a0=rows, a1=1, count=10_000_000)) == 1, 'unknown-size download queues')
+    _stream_put(m, f'{NE_DL_DIR}/7301.part', audio[:96])
+    _dl_etag(m, '7301')
+    m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=1001, count=80_000_000); _dl_worker(m)
+    m.call(PSYMS['ne_dl_step'], a0=1100, count=80_000_000)
+    got, total = _dl_info(m, '7301')[1:]
+    expect(got == 96 and total == 0, f'an unknown-size failure keeps total unknown ({got}/{total})')
+    st['audio_code'] = 0
+    expect(_s32(m.call(PSYMS['ne_dl_resume'], a0=m.cstr('7301'), count=1_000_000)) == 1, 'unknown-size failure resumes')
+    m.call(PSYMS['ne_dl_step'], a0=2000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_dl_step'], a0=2001, count=80_000_000)
+    expect(m.thread is not None, 'retry starts a download worker instead of using the complete fast path')
+    _dl_worker(m)
+    expect(len(st.get('audio_reqs', [])) == 2,
+           f'retry issues a fresh HTTP request instead of adopting the partial ({st.get("audio_reqs")})')
+    m.call(PSYMS['ne_dl_step'], a0=2100, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/7301.flac') == audio, 'the resumed unknown-size download completes')
+
+    # 803 must strip the previous account's login cookies before merging the new whitelist
+    m = api_m([{'rc': 0, 'code': 200, 'body': b'{"code":803}',
+                'head': ['Set-Cookie: MUSIC_U=new-u; Path=/']}], jar='MUSIC_U=old; __csrf=oldc; _ntes_nuid=keep')
+    m.call(PSYMS['ne_api_poll_qr'], a0=m.cstr('kc'), a1=2, count=2_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    saved = m.fs.get(NE_COOKIE, b'')
+    expect(b'MUSIC_U=new-u' in saved and b'oldc' not in saved and b'_ntes_nuid=keep' in saved,
+           f'803 strips old login cookies and keeps device cookies ({saved!r})')
+
+    # an import file whose whitelist does not fit the jar is rejected and kept, with the old session unchanged
+    imp = ('MUSIC_U=' + 'u' * 900 + '; __csrf=' + 'c' * 900 + ';').encode()
+    m = api_m([_profile()], jar='MUSIC_U=old; __csrf=oldc')
+    m.fs[NE_IMPORT] = imp
+    g0 = m.call(PSYMS['ne_auth_gen'], count=100000)
+    m.call(PSYMS['ne_api_import'], a0=7, count=2_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    res = api_take(m)
+    expect(res is None or res['code'] != NE_OK, 'an overflowing import returns an error')
+    expect(NE_IMPORT in m.fs and b'MUSIC_U=old' in m.fs.get(NE_COOKIE, b'')
+           and m.call(PSYMS['ne_auth_gen'], count=100000) == g0,
+           'an overflowing import fails, keeps its file and leaves the old cookie')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
-            charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests]
+            charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
+            cached_group_tests, audit_fix_tests, audit2_fix_tests]

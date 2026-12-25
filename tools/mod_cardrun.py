@@ -15,7 +15,7 @@ from modlib import clone_workdir
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'assets', 'cardrun', 'm1plus-run')
-SHA = '1e96281c255cbc17c8ccea195bce47e78812382ce6f239382f0bbc1b29afdce0'
+SHA = '045ad7beb6f1e2a62a8cf4cd351455d584ac2d1e92f6fb49c5a53e145463d6ae'
 REL = 'usr/bin/m1plus-run'
 MODE, MTIME = 0o755, 1750924035   # stock /usr/bin mode; a stock mtime, so the build is deterministic
 

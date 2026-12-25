@@ -41,6 +41,8 @@ and [UI reference](ui.md).
   update check accepts any `V<n>.<n>` package prefix.
 - **1.13.0:** Listening Stats pages and a Home card, Edit-style Main Menu, Extras and Control Center
   settings with Home Sections, a weighted Daily Mix, tag lyrics and podcast Auto-Delete Played.
+- **1.14.0:** NetEase Cloud Music direct streaming, search, playlists, podcasts, synced lyrics,
+  cover cache and off-screen cache optimizations; Card Script and Wi-Fi Transfer fixes.
 
 ## Device findings
 

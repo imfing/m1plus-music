@@ -7,7 +7,7 @@
 #define NE_CACHE_FILE "/mnt/data/m1plus/netease-cache"
 #define NE_AUDIO_DIR CARD_DIR "/ne-audio"
 #define NE_AUDIO_INDEX NE_AUDIO_DIR "/index"
-#define NE_AUDIO_MAX (2u << 30)
+#define NE_AUDIO_MAX (8ull << 30)
 #define NE_AUDIO_FILE_MAX (512u << 20)
 #define NE_AUDIO_MAX_ENTRIES 2048
 #define NE_AUDIO_INDEX_MAX (2u << 20)
@@ -18,7 +18,7 @@ enum { NE_CACHE_OFF = 0, NE_CACHE_BACKGROUND = 1 };
 typedef struct {
     char song_id[NE_ID], title[NE_TITLE], sub[NE_SUB], album[NE_SUB], art[NE_ART];
     char file[64], level[16], type[8], path[NE_AUDIO_PATH];
-    unsigned size, duration_ms, last_used, saved_seq;
+    unsigned size, duration_ms, last_used, saved_seq, play_count;
 } ne_cache_ent_t;
 
 /* Saved mode 0/1; missing/invalid reads 1 (While Playing). Released builds wrote 2 (Before Play): it reads While Playing (temporary, drop later). */
@@ -43,6 +43,8 @@ void ne_cache_flush(unsigned now_ms, int force);
 int ne_cache_rows(ne_rows_t *out);
 /* Total bytes of valid cached files. */
 unsigned long long ne_cache_total(void);
+/* 1 when the cache index exists but could not be read/parsed; files are left untouched and retried later. */
+int ne_cache_index_unreadable(void);
 /* Remove a cache entry and its file; 1 when removed. */
 int ne_cache_remove(const char *song_id);
 /* Remove every cached audio file and cached cover; returns removed count, or -1 without a card / on index failure. */
@@ -57,3 +59,13 @@ void ne_cache_protect_set(const char *current_id, const char *const *ids, int n)
 /* Adopt a completed hciplayer stream piece into the offline cache; 1 when renamed/indexed, 0 after cleaning part/done. */
 int ne_cache_adopt_stream(const ne_cache_ent_t *meta, const char *url, const streamtap_done_t *done,
                           const char *part_path, const char *done_path);
+/* Adopt an explicit download .part (already complete and closed) into the cache; 1 when renamed/indexed, 0 refused (part left). */
+int ne_cache_adopt_download(const ne_cache_ent_t *meta, const char *part_path);
+/* Bytes in active download .part files reserved against the 8 GiB cache quota (serialized; the download worker adds as it writes). */
+void ne_cache_reserve_add(unsigned long long bytes);
+void ne_cache_reserve_sub(unsigned long long bytes);
+void ne_cache_set_reserved(unsigned long long bytes);
+unsigned long long ne_cache_reserved(void);
+/* Make room for an explicit download: extra complete cache bytes needed beyond the current reservation; sets the cap for
+ * the file's remaining bytes. 1 and *cap_out when room (evicting unprotected LRU entries), 0 when none. */
+int ne_cache_download_cap(unsigned long long need, unsigned long long *cap_out);

@@ -174,7 +174,9 @@ charts and other charts), **Artists** (filter by area, type and initial; open an
 (recently played, created and saved playlists, and albums). On **Artists**, pick an area (All,
 Chinese, Western, Japanese, Korean, Other), type (All, Male, Female, Group) and initial (Popular
 by default, A–Z or #); tapping an artist shows **Hot Songs** and **Albums** (with release years;
-tap an album to open its songs). Tapping a track
+tap an album to open its songs). On an album opened from an artist, tap **...** and **Add to My
+Albums** to save it under **My Music → Albums**; in an album opened from My Albums, tap **...**,
+**Remove from My Albums** and confirm to remove it. Tapping a track
 plays it directly over the internet; playlist, album and artist hot-song pages also have **Play**
 and **Shuffle**. Tap **...** on a track for **Play Now** or **Like / Unlike**.
 Choose **Audio Quality** in **NetEase Cloud Music → “...” → Settings**: Standard, Higher, Very
@@ -185,12 +187,20 @@ NetEase songs can also be cached on the card under `.m1plus/ne-audio/` for offli
 Choose **Cache** in **NetEase Cloud Music → “...” → Settings**: **While Playing** (default) streams
 immediately and caches the current song from the same playback stream, and **Off** streams
 uncached songs without new caching while still playing songs already on the card. **Cached Songs**
-on the NetEase Cloud Music page (available signed in or out) lists the cached songs and plays
-them offline; tap **...** on a row to remove it or use the page **... → Clear All**. The cache is
-capped at 2 GB and automatically evicts the oldest or least-recently played songs (keeping the
+on the NetEase Cloud Music page (available signed in or out) groups cached songs by artist,
+then album, then song; open **...** and choose **Recent / Most Played / A–Z** to sort, and
+**Play** or **Shuffle** plays the current scope (all cached songs, one artist or one album). Tap
+**...** on a song row to remove it or use the top-page **... → Clear All**. The cache is
+capped at 8 GB and automatically evicts the oldest or least-recently played songs (keeping the
 playing song and current queue while possible). Changing modes stops an unfinished stream cache
 but keeps existing cache files. Use the **Search** button in the NetEase Cloud Music navbar to
 search songs online; results can be played, liked or played from the cache.
+
+To keep songs offline explicitly, tap **...** on a track and choose **Download** (or **Pause
+Download**, **Resume Download**, **Retry** and **Cancel Download**); a track list's **...** menu
+offers **Download** for all playable rows. The root **Downloads** page shows queued songs,
+progress, pauses, cancels and retries them, and downloads resume their partial files after a
+restart. Downloads share the 8 GB cache limit and evict old cached songs when needed.
 
 NetEase music and its cached files do not appear in your local library, Favorites, Recently
 Played, listening history, Queue History or local scrobble log, and **Find Cover & Lyrics** is

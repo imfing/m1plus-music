@@ -1751,7 +1751,7 @@ NELOGIN_PAGE_INDEX = page_index('m1plus_nelogin')
 NEQUAL_PAGE_INDEX = page_index('m1plus_netquality')
 NESET_PAGE = Page('m1plus_neset', 'm1plus_neset_page', 'Settings',
                   layout=[Row('Audio Quality', ACT_NEQUAL, NEQUAL_PAGE_INDEX), Row('Cache', ACT_NECACHE, NECACHE_PAGE_INDEX),
-                          Note('Caches played songs on the card, up to 2 GB.', lines=2)])
+                          Note('Caches played songs on the card, up to 8 GB.', lines=2)])
 NESET_PAGE_INDEX = page_index('m1plus_neset')
 
 # PAGES[0] is the entry page. The order is PAGE_ORDER's; a key with no page, or a page missing from PAGE_ORDER, stops the import.

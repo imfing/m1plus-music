@@ -25,7 +25,7 @@ static struct {
     int head, tail, count, running;
     int work, work_cancel;
     unsigned work_hash;
-    unsigned char work_cached;
+    unsigned char work_cached, work_big;
     struct {
         unsigned hash, until;
         unsigned char big;
@@ -34,6 +34,7 @@ static struct {
     int bnext, bcount;
 } cs __attribute__((section(".scratch")));
 static unsigned ne_cov_mu[8] __attribute__((section(".scratch"), aligned(8)));
+static unsigned ne_cov_io_mu[8] __attribute__((section(".scratch"), aligned(8)));
 
 /* Counters of NE_ART_DIR from the last scan; a store rescans only once per boot and after crossing a limit. */
 static struct {
@@ -158,7 +159,9 @@ static char *cov_fetch(const char *url, int big, int cached, unsigned *out_n) {
     return (char *)0;
 }
 
-static int cov_store(unsigned hash, int big, int cached, const char *data, unsigned len) {
+static void cover_trim_keep(const char *keep_path);
+
+static int cov_store_io(unsigned hash, int big, int cached, const char *data, unsigned len) {
     char path[96], base[64];
     cov_path(hash, big || cached, cached, path, sizeof path);
     const char *slash = path;
@@ -168,17 +171,24 @@ static int cov_store(unsigned hash, int big, int cached, const char *data, unsig
     if (dl >= sizeof base) dl = sizeof base - 1;
     memcpy(base, path, dl);
     base[dl] = 0;
-    if (m1_card_write(base, path, data, len, (const void *)0, 0) != 0) return 0;
-    if (!cached) {
+    int ok = m1_card_write(base, path, data, len, (const void *)0, 0) == 0;
+    if (ok && !cached) {
         if (!ct.valid)
-            ne_cover_trim();
+            cover_trim_keep(path);
         else {
             ct.files++;
             ct.bytes += len;
-            if (ct.bytes > NE_ART_MAX || ct.files > 1024) ne_cover_trim();
+            if (ct.bytes > NE_ART_MAX || ct.files > 1024) cover_trim_keep(path);
         }
     }
-    return 1;
+    return ok;
+}
+
+static int cov_store(unsigned hash, int big, int cached, const char *data, unsigned len) {
+    pthread_mutex_lock(ne_cov_io_mu);
+    int ok = cov_store_io(hash, big, cached, data, len);
+    pthread_mutex_unlock(ne_cov_io_mu);
+    return ok;
 }
 
 static void *cov_worker(void *unused) {
@@ -199,9 +209,16 @@ static void *cov_worker(void *unused) {
         memcpy(url, cq[cs.head].url, sizeof url);
         cs.head = (cs.head + 1) % NE_COV_Q;
         cs.count--;
+        char target[96];
+        cov_path(hash, big, cached, target, sizeof target);
+        if (access(target, F_OK) == 0) {
+            pthread_mutex_unlock(ne_cov_mu);
+            continue;
+        }
         cs.work = 1;
         cs.work_hash = hash;
         cs.work_cached = (unsigned char)(cached ? 1 : 0);
+        cs.work_big = (unsigned char)(big ? 1 : 0);
         cs.work_cancel = 0;
         pthread_mutex_unlock(ne_cov_mu);
         unsigned n = 0;
@@ -210,13 +227,16 @@ static void *cov_worker(void *unused) {
             pthread_mutex_lock(ne_cov_mu);
             int canceled = cs.work && cs.work_cached && cs.work_hash == hash && cs.work_cancel;
             int ok = 0;
-            if (!canceled) {
-                if (buf) ok = cov_store(hash, big, cached, buf, n);
-                if (!ok) cov_mark_bad_locked(hash, big, cached, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
+            if (!canceled && buf) {
+                pthread_mutex_lock(ne_cov_io_mu);
+                ok = cov_store_io(hash, big, cached, buf, n);
+                pthread_mutex_unlock(ne_cov_io_mu);
             }
+            if (!canceled && !ok) cov_mark_bad_locked(hash, big, cached, (unsigned)time_now_ms() + NE_COV_FAIL_MS);
             cs.work = 0;
             cs.work_hash = 0;
             cs.work_cached = 0;
+            cs.work_big = 0;
             cs.work_cancel = 0;
             pthread_mutex_unlock(ne_cov_mu);
         } else {
@@ -226,6 +246,7 @@ static void *cov_worker(void *unused) {
             cs.work = 0;
             cs.work_hash = 0;
             cs.work_cached = 0;
+            cs.work_big = 0;
             cs.work_cancel = 0;
             pthread_mutex_unlock(ne_cov_mu);
         }
@@ -241,7 +262,8 @@ static int cov_reuse(unsigned hash, int big, int cached, const char *src) {
     unsigned n = 0;
     char *data = m1_read_file(src, (2u << 20) + 1, &n);
     if (!data) return 0;
-    int ok = n > 0 && n <= (2u << 20) && cov_store(hash, big, cached, data, n);
+    int ok = 0;
+    if (n > 0 && n <= (2u << 20)) ok = cov_store(hash, big, cached, data, n);
     free(data);
     return ok;
 }
@@ -267,10 +289,13 @@ static int cov_get(const char *url, int big, int cached, char *path, unsigned ca
     pthread_mutex_lock(ne_cov_mu);
     if (cov_bad_locked(hash, big, cached, (unsigned)time_now_ms())) {
         pthread_mutex_unlock(ne_cov_mu);
-        return -1;
+        return -2;
     }
     for (int i = cs.head, k = 0; k < cs.count; i = (i + 1) % NE_COV_Q, ++k)
         if (cq[i].hash == hash && cq[i].cached == (cached ? 1 : 0) && (cached || cq[i].big == (big ? 1 : 0))) ok = 1;
+    if (!ok && cs.work && !cs.work_cancel && cs.work_hash == hash && cs.work_cached == (cached ? 1 : 0) &&
+        (cached || cs.work_big == (big ? 1 : 0)))
+        ok = 1;
     if (!ok && cs.count < NE_COV_Q) {
         cq[cs.tail].hash = hash;
         cq[cs.tail].big = (unsigned char)(big ? 1 : 0);
@@ -280,6 +305,10 @@ static int cov_get(const char *url, int big, int cached, char *path, unsigned ca
         cs.tail = (cs.tail + 1) % NE_COV_Q;
         cs.count++;
         ok = 1;
+    }
+    if (!ok) {
+        pthread_mutex_unlock(ne_cov_mu);
+        return -2;
     }
     if (!cs.running) {
         cs.running = 1;
@@ -310,11 +339,13 @@ void ne_cached_cover_remove(const char *url) {
     pthread_mutex_lock(ne_cov_mu);
     cov_cancel_cached_locked(hash);
     if (cs.work && cs.work_cached && cs.work_hash == hash) cs.work_cancel = 1;
+    pthread_mutex_lock(ne_cov_io_mu);
     if (m1_card_mounted()) {
         char path[96];
         cov_path(hash, 1, 1, path, sizeof path);
         unlink(path);
     }
+    pthread_mutex_unlock(ne_cov_io_mu);
     pthread_mutex_unlock(ne_cov_mu);
 }
 
@@ -362,10 +393,39 @@ void ne_cover_cancel_queued(void) {
     pthread_mutex_unlock(ne_cov_mu);
 }
 
+static int cov_hash_cmp(unsigned a, unsigned b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+static int cov_has_hash(const unsigned *v, int n, unsigned h) {
+    int lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (v[mid] == h) return 1;
+        if (v[mid] < h)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return 0;
+}
+
 void ne_cached_cover_prune(const char *const *urls, int n) {
     if (!m1_card_mounted()) return;
+    unsigned *hashes = (unsigned *)0;
+    int nh = 0;
+    if (urls && n > 0) {
+        hashes = (unsigned *)calloc((unsigned)n, sizeof *hashes);
+        if (!hashes) return;
+        for (int i = 0; i < n; ++i)
+            if (urls[i] && urls[i][0]) hashes[nh++] = ne_cover_hash(urls[i]);
+        if (nh > 1) cc_heapsort(hashes, (unsigned)nh, cov_hash_cmp);
+    }
+    pthread_mutex_lock(ne_cov_io_mu);
     void *d = opendir(NE_CACHE_ART_DIR);
-    if (!d) return;
+    if (!d) {
+        pthread_mutex_unlock(ne_cov_io_mu);
+        if (hashes) free(hashes);
+        return;
+    }
     char *e;
     while ((e = readdir(d)) != (char *)0) {
         const char *nm = e + 11;
@@ -377,13 +437,7 @@ void ne_cached_cover_prune(const char *const *urls, int n) {
         }
         unsigned h;
         if (!cov_hex8(nm, &h) || !cov_ends(nm, ".jpg")) continue;
-        int keep = 0;
-        if (urls)
-            for (int i = 0; i < n; ++i)
-                if (urls[i] && urls[i][0] && ne_cover_hash(urls[i]) == h) {
-                    keep = 1;
-                    break;
-                }
+        int keep = hashes ? cov_has_hash(hashes, nh, h) : 0;
         if (!keep) {
             char p[128];
             snprintf(p, sizeof p, NE_CACHE_ART_DIR "/%s", nm);
@@ -391,22 +445,65 @@ void ne_cached_cover_prune(const char *const *urls, int n) {
         }
     }
     closedir(d);
+    pthread_mutex_unlock(ne_cov_io_mu);
+    if (hashes) free(hashes);
 }
 
-void ne_cover_trim(void) {
+static int cov_ent_before(const char *an, unsigned amt, unsigned ans, const char *bn, unsigned bmt, unsigned bns) {
+    if (amt != bmt) return amt < bmt;
+    if (ans != bns) return ans < bns;
+    for (unsigned i = 0;; ++i) {
+        unsigned char a = (unsigned char)an[i], b = (unsigned char)bn[i];
+        if (a != b) return a < b;
+        if (!a) return 0;
+    }
+}
+
+static int cov_is_keep(const char *path, const char *keep_path) {
+    if (!keep_path) return 0;
+    unsigned i = 0;
+    while (path[i] && path[i] == keep_path[i]) ++i;
+    return path[i] == keep_path[i];
+}
+
+typedef struct {
+    char name[64];
+    unsigned mt, ns, sz;
+} cov_ent_t;
+
+static void cov_ent_sift(cov_ent_t *v, int n, int i) {
+    for (;;) {
+        int c = 2 * i + 1;
+        if (c >= n) break;
+        if (c + 1 < n && cov_ent_before(v[c].name, v[c].mt, v[c].ns, v[c + 1].name, v[c + 1].mt, v[c + 1].ns)) ++c;
+        if (!cov_ent_before(v[i].name, v[i].mt, v[i].ns, v[c].name, v[c].mt, v[c].ns)) break;
+        cov_ent_t t = v[i];
+        v[i] = v[c];
+        v[c] = t;
+        i = c;
+    }
+}
+
+static void cov_ent_sort(cov_ent_t *v, int n) {
+    for (int i = n / 2 - 1; i >= 0; --i) cov_ent_sift(v, n, i);
+    for (int end = n - 1; end > 0; --end) {
+        cov_ent_t t = v[0];
+        v[0] = v[end];
+        v[end] = t;
+        cov_ent_sift(v, end, 0);
+    }
+}
+
+static void cover_trim_keep(const char *keep_path) {
     ct.valid = 0;
     if (!m1_card_mounted()) return;
-    struct ent {
-        char name[64];
-        unsigned mt, sz;
-    };
-    struct ent *v = calloc(1024, sizeof *v);
+    cov_ent_t *v = calloc(1024, sizeof *v);
     if (!v) return;
     for (int pass = 0; pass < 32; ++pass) {
         void *d = opendir(NE_ART_DIR);
         if (!d) break;
         int n = 0, more = 0;
-        unsigned total = 0;
+        unsigned long long total = 0;
         char *e;
         while ((e = readdir(d)) != (char *)0) {
             const char *nm = e + 11;
@@ -423,7 +520,7 @@ void ne_cover_trim(void) {
             unsigned st[40];
             memset(st, 0, sizeof st);
             if (__xstat(3, p, st)) continue;
-            v[n].sz = st[0x30 / 4], v[n].mt = st[0x40 / 4];
+            v[n].sz = st[0x30 / 4], v[n].mt = st[0x40 / 4], v[n].ns = st[0x44 / 4];
             total += v[n].sz;
             ++n;
         }
@@ -431,25 +528,49 @@ void ne_cover_trim(void) {
         if (!more && total <= NE_ART_MAX) {
             ct.valid = 1;
             ct.files = n;
-            ct.bytes = total;
+            ct.bytes = (unsigned)total;
             break;
         }
-        for (int i = 0; i < n; ++i)
-            for (int j = i + 1; j < n; ++j)
-                if (v[j].mt < v[i].mt) {
-                    struct ent t = v[i];
-                    v[i] = v[j];
-                    v[j] = t;
+        cov_ent_sort(v, n);
+        int left = n, removed = 0;
+        if (more) {
+            int kill = n / 2;
+            if (kill < 1) kill = 1;
+            for (int i = 0; i < n && removed < kill; ++i) {
+                char p[128];
+                snprintf(p, sizeof p, NE_ART_DIR "/%s", v[i].name);
+                if (cov_is_keep(p, keep_path)) continue;
+                if (unlink(p) == 0) {
+                    total = total > v[i].sz ? total - v[i].sz : 0;
+                    --left;
+                    ++removed;
                 }
-        int kill = n / 2;
-        if (kill < 1) kill = 1;
-        int removed = 0;
-        for (int i = 0; i < kill && i < n; ++i) {
-            char p[128];
-            snprintf(p, sizeof p, NE_ART_DIR "/%s", v[i].name);
-            if (unlink(p) == 0) removed++;
+            }
+        } else {
+            for (int i = 0; i < n && (left > 1024 || total > NE_ART_MAX); ++i) {
+                char p[128];
+                snprintf(p, sizeof p, NE_ART_DIR "/%s", v[i].name);
+                if (cov_is_keep(p, keep_path)) continue;
+                if (unlink(p) == 0) {
+                    total = total > v[i].sz ? total - v[i].sz : 0;
+                    --left;
+                    ++removed;
+                }
+            }
+        }
+        if (!more && left <= 1024 && total <= NE_ART_MAX) {
+            ct.valid = 1;
+            ct.files = left;
+            ct.bytes = (unsigned)total;
+            break;
         }
         if (!removed) break;
     }
     free(v);
+}
+
+void ne_cover_trim(void) {
+    pthread_mutex_lock(ne_cov_io_mu);
+    cover_trim_keep((const char *)0);
+    pthread_mutex_unlock(ne_cov_io_mu);
 }
