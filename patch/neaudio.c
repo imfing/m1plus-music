@@ -38,7 +38,7 @@ static struct {
 #define cache_dirty cs.dirty
 #define cache_saved_ms cs.saved_ms
 #define cache_retry_ms cs.retry_ms
-#define NE_CACHE_FLUSH_MS 30000u
+#define NE_CACHE_FLUSH_MS 60000u
 #define NE_CACHE_FAIL_MS 5000u
 
 static void c_copy(char *d, unsigned cap, const char *s) {
@@ -294,41 +294,52 @@ static void cache_load(void) {
     }
     unsigned n = 0;
     char *buf = m1_read_file(NE_AUDIO_INDEX, NE_AUDIO_INDEX_MAX, &n);
-    int dirty = buf != (char *)0;
-    if (buf && n > 0 && n < NE_AUDIO_INDEX_MAX) {
-        char *p = buf, *end = buf + n;
-        char *nl = p;
-        while (nl < end && *nl != '\n') ++nl;
-        int header_ok = 0;
-        if (nl < end && (unsigned)(nl - p) >= 6 && p[0] == 'M' && p[1] == '1' && p[2] == 'N' && p[3] == 'A' &&
-            p[4] == '1' && p[5] == ' ') {
-            char *q = p + 6;
-            unsigned ns = 0;
-            header_ok = 1;
-            while (q < nl) {
-                if (*q < '0' || *q > '9' || ns > 429496729u) {
-                    header_ok = 0;
-                    break;
+    int dirty = 0;
+    if (buf) {
+        dirty = n == 0 || n >= NE_AUDIO_INDEX_MAX;
+        if (!dirty) {
+            char *p = buf, *end = buf + n;
+            char *nl = p;
+            while (nl < end && *nl != '\n') ++nl;
+            int header_ok = 0;
+            if (nl < end && (unsigned)(nl - p) >= 6 && p[0] == 'M' && p[1] == '1' && p[2] == 'N' && p[3] == 'A' &&
+                p[4] == '1' && p[5] == ' ') {
+                char *q = p + 6;
+                unsigned ns = 0;
+                header_ok = 1;
+                while (q < nl) {
+                    if (*q < '0' || *q > '9' || ns > 429496729u) {
+                        header_ok = 0;
+                        break;
+                    }
+                    ns = ns * 10 + (unsigned)(*q - '0');
+                    ++q;
                 }
-                ns = ns * 10 + (unsigned)(*q - '0');
-                ++q;
+                if (header_ok && ns > next_seq) next_seq = ns;
             }
-            if (header_ok && ns > next_seq) next_seq = ns;
-        }
-        if (header_ok) {
-            p = nl + 1;
-            while (p < end) {
-                nl = p;
-                while (nl < end && *nl != '\n') ++nl;
-                unsigned len = (unsigned)(nl - p);
-                if (len > 0 && len < NE_CACHE_LINE) {
-                    char line[NE_CACHE_LINE];
-                    memcpy(line, p, len);
-                    line[len] = 0;
-                    if (len && line[len - 1] == '\r') line[len - 1] = 0;
-                    cache_parse_line(line);
+            if (!header_ok)
+                dirty = 1;
+            else {
+                int bad = 0;
+                p = nl + 1;
+                while (p < end) {
+                    nl = p;
+                    while (nl < end && *nl != '\n') ++nl;
+                    unsigned len = (unsigned)(nl - p);
+                    if (len > 0) {
+                        if (len >= NE_CACHE_LINE) {
+                            bad = 1;
+                        } else {
+                            char line[NE_CACHE_LINE];
+                            memcpy(line, p, len);
+                            line[len] = 0;
+                            if (line[len - 1] == '\r') line[len - 1] = 0;
+                            if (!cache_parse_line(line)) bad = 1;
+                        }
+                    }
+                    p = nl < end ? nl + 1 : end;
                 }
-                p = nl < end ? nl + 1 : end;
+                dirty = bad;
             }
         }
     }

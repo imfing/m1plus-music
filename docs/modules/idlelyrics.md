@@ -41,7 +41,8 @@ blits it at (28, 20). Nothing is decoded in the paint.
   [playmore](playmore.md)), which is dimmed for a track without lyric rows. The page is the same
   either way.
 - While visible and lit, the page marks the playing NetEase song's lyrics wanted (on-demand fetch
-  for [NetEase](netease.md) "Lyrics"); backgrounding or a dark screen clears that wish.
+  for [NetEase](netease.md) "Lyrics"); backgrounding or a dark screen clears that wish (dark
+  While Playing playback still caches the current song's lyric).
 - **`idlelyrics_open_idle()`** returns 0 once the page is up or already open, and -1 when it could
   not open, leaving nothing behind. Failures: no Now Playing window or engine, a missing widget, a
   refused destroy listener, `ly_retarget` or timer. After the window exists a failure closes it.

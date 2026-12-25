@@ -160,7 +160,7 @@ void ne_lyric_step(unsigned now_ms) {
         if (was_retry) lyric_reload_if_current(cur);
         return;
     }
-    if (strcmp(cur, lyric_want_id) || !m1_screen_lit()) return;
+    if (strcmp(cur, lyric_want_id)) return;
     if (nl.state == 3 && (int)(now_ms - nl.retry_at) < 0) return;
     if (!m1_card_mounted()) {
         nl.state = 3;

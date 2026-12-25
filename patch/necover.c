@@ -235,6 +235,17 @@ static void *cov_worker(void *unused) {
 
 unsigned ne_cover_hash(const char *url) { return m1_fnv(FNV_SEED, url ? url : ""); }
 
+/* Reuse one 500 px cover cache file for the other: no second download and no duplicate request. */
+static int cov_reuse(unsigned hash, int big, int cached, const char *src) {
+    if (access(src, F_OK) != 0) return 0;
+    unsigned n = 0;
+    char *data = m1_read_file(src, (2u << 20) + 1, &n);
+    if (!data) return 0;
+    int ok = n > 0 && n <= (2u << 20) && cov_store(hash, big, cached, data, n);
+    free(data);
+    return ok;
+}
+
 static int cov_get(const char *url, int big, int cached, char *path, unsigned cap) {
     if (!url || !url[0] || !path || !cap || !m1_card_mounted() || !cov_https(url)) return -1;
     if (cached) big = 1;
@@ -244,6 +255,11 @@ static int cov_get(const char *url, int big, int cached, char *path, unsigned ca
     if (strlen(full) >= cap) return -1;
     memcpy(path, full, strlen(full) + 1);
     if (!access(path, F_OK)) return 1;
+    if (cached || big) {
+        char alt[96];
+        cov_path(hash, 1, cached ? 0 : 1, alt, sizeof alt);
+        if (cov_reuse(hash, big, cached, alt)) return 1;
+    }
     unsigned n = 0;
     while (url[n] && n + 1 < NE_URL_MAX) n++;
     if (n + 1 >= NE_URL_MAX) return -1;

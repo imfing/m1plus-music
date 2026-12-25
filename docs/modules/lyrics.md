@@ -200,10 +200,10 @@ cached `/mnt/mmc/.m1plus/ne-lyrics/<hash>.lrc` path when present, after stock's 
 failed and unless the kill switch is present; no tag read happens for a stream record. The cache
 file is written by the API worker with a UTF-8 BOM and timestamped lines, so the stock local
 reader parses it and this engine's highlight, scrolling, seek, full-screen and unsynced-copy paths
-apply as for a local file. The NetEase session timer fetches missing lyrics asynchronously only
-when hook 49 asks for the `.lrc` or the lyrics page is visible while the screen is lit; leaving
-the page, backgrounding or going dark clears that request ([netease](netease.md) "Lyrics"); when
-the result arrives for the still-playing track,
+apply as for a local file. The NetEase session timer fetches missing lyrics asynchronously
+when hook 49 asks for the `.lrc`, the lyrics page is visible, or dark While Playing playback
+caches the current song; clearing the page's wish stops its retries ([netease](netease.md)
+"Lyrics"); when the result arrives for the still-playing track,
 `ne_lyric_step` calls `mclLoadExLyric()`, sets `force_refreshflag = 1` and calls `ly_reload()`, so
 the same-signature reload mark reads the rebuilt rows. Without a cached or fetched lyric stock's
 "No lyrics" stays; a NetEase record has no embedded fallback or **Find Lyrics** link.

@@ -1749,6 +1749,31 @@ def cover_tests(ctx):
     expect(_s32(m.call(PSYMS['ne_cached_cover_get'], a0=m.cstr(ui), a1=pi, a2=128, count=2_000_000)) == 0
            and m.thread is not None, 'a canceled in-flight cached cover does not enter failure backoff')
 
+    # an existing general 500 px cover seeds the cached song cover without a network request
+    jpeg = {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'r' * 96, 'ctype': 'image/jpeg'}
+    mr = api_m([jpeg])
+    ru = 'https://p1.music.126.net/reuse-cover.jpg'
+    rh = mr.call(PSYMS['ne_cover_hash'], a0=mr.cstr(ru), count=2_000_000)
+    rg = f'/mnt/mmc/.m1plus/ne-art/{rh:08x}-500.jpg'
+    rcpath = f'/mnt/mmc/.m1plus/ne-cache-art/{rh:08x}.jpg'
+    rdata = b'\xff\xd8\xff\xe0' + b'u' * 48
+    mr.fs[rg] = rdata; mr.present.add(rg); mr.calls = []
+    rp = mr.alloc(128)
+    rr = _s32(mr.call(PSYMS['ne_cached_cover_get'], a0=mr.cstr(ru), a1=rp, a2=128, count=5_000_000))
+    expect(rr == 1 and mr.read_cstr(rp) == rcpath and mr.fs.get(rcpath) == rdata
+           and mr.thread is None and not mr.site.reqs,
+           'an existing general 500 px cover is copied into ne-cache-art with no download')
+    # and an existing cached cover seeds the general big cover without a download
+    mr2 = api_m([jpeg])
+    mr2.fs[rcpath] = rdata; mr2.present.add(rcpath)
+    gp = mr2.alloc(128)
+    rr2 = _s32(mr2.call(PSYMS['ne_cover_get'], a0=mr2.cstr(ru), a1=1, a2=gp, a3=128, count=5_000_000))
+    expect(rr2 == 1 and mr2.read_cstr(gp) == rg and mr2.fs.get(rg) == rdata
+           and mr2.thread is None and not mr2.site.reqs,
+           'an existing cached cover is copied into the general 500 px cover with no download')
+    expect(_s32(mr2.call(PSYMS['ne_cover_get'], a0=mr2.cstr(ru), a1=0, a2=mr2.alloc(128), a3=128, count=2_000_000)) == 0,
+           'the 250 px thumbnail still downloads independently from a cached 500 px cover')
+
     # general cover trim leaves ne-cache-art intact
     tr = api_m([])
     td, tcd = '/mnt/mmc/.m1plus/ne-art', '/mnt/mmc/.m1plus/ne-cache-art'
@@ -1957,6 +1982,14 @@ def refresh_tests(ctx):
     m3.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
     m3.call(PSYMS['ne_api_step'], count=200_000_000)
     expect(len(m3.site.reqs) == 1 and _url_ids(m3.site.reqs[0]) == ['1202', '1203', '1201'], 'refresh asks nearest-to-pos future rows first')
+    # dark playback prefetches only the next two queue URLs
+    md, _, _ = _session([1205, 1206, 1207, 1208, 1209], now=1000)
+    md.screen(0); md.clock = 700000
+    md.site.reqs.clear(); md.site.answers = [lambda req: _url_answer(_url_ids(req), host='fresh.music.126.net')]
+    md.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
+    md.call(PSYMS['ne_api_step'], count=200_000_000)
+    expect(len(md.site.reqs) == 1 and _url_ids(md.site.reqs[0]) == ['1206', '1207'],
+           f'dark playback prefetches only the next two queue URLs ({md.site.reqs and _url_ids(md.site.reqs[0])})')
     m3.play([recs3[0], recs3[1], recs3[3], recs3[2]], 0)
     m3.call(PSYMS['ne_play_step'], a0=700000, count=80_000_000)
     expect(m3.read_cstr(m3.word(recs3[2] + O['REC_PATH'])) == 'https://fresh.music.126.net/1202.flac'
@@ -2203,7 +2236,7 @@ def lifecycle_tests(ctx):
     expect(any(c[0] == 'timer_modify' and c[2] == 500 for c in mt.calls), 'resuming playback restores the 500 ms timer')
     mt.screen(0); mt.calls = []
     mt.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
-    expect(any(c[0] == 'timer_modify' and c[2] == 2000 for c in mt.calls), 'a dark screen slows the session timer to 2 s')
+    expect(any(c[0] == 'timer_modify' and c[2] == 5000 for c in mt.calls), 'a dark screen slows the session timer to 5 s')
     mt.clock = 700000; mt.calls = []
     expect(_s32(mt.call(PSYMS['ne_start_playqueue'], a0=0, count=5_000_000)) == 1
            and any(c[0] == 'timer_modify' and c[2] == 500 for c in mt.calls),
@@ -3407,15 +3440,11 @@ def lyric_tests(ctx):
            'plain playback queues no lyric request before the lyrics page or stock access asks')
     ask(m); m.screen(0)
     m.call(PSYMS['ne_play_step'], a0=1450, count=80_000_000)
-    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and not m.site.reqs,
-           'no lyric request starts while the screen is off')
-    m.screen(1)
-    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
-    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1, 'the session tick queues the lyric worker once lyrics are wanted (4000)')
-    expect(any(q['url'].endswith('/api/song/lyric') and form_dict(q)['id'] == '4000' for q in m.site.reqs),
-           'the lyric worker requests lyrics for the playing song id (4000)')
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
+           and any(q['url'].endswith('/api/song/lyric') and form_dict(q)['id'] == '4000' for q in m.site.reqs),
+           'wanted lyrics still fetch while the screen is off')
     m.calls = []
-    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
     calls = list(m.calls)
     expect(('mclLoadExLyric',) in calls and ('ly_reload',) in calls and m.u.mem_read(pod.DATA['FORCE_REFRESH'][0], 1)[0] == 1,
            f'when lyrics arrive the playing track is reloaded and the engine invalidated ({calls})')
@@ -5114,12 +5143,12 @@ def cache_tests(ctx):
     expect(idx1 != idx0 and b'1001' in idx1, 'the first flush saves the lazy touch')
     expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1002'), count=5_000_000)) == 1, 'second lazy touch is accepted')
     m.call(PSYMS['ne_cache_flush'], a0=3000, a1=0, count=5_000_000)
-    expect(m.fs.get(NE_AUDIO_INDEX) == idx1, 'a second flush inside 30 s is throttled')
-    m.call(PSYMS['ne_cache_flush'], a0=30999, a1=0, count=5_000_000)
-    expect(m.fs.get(NE_AUDIO_INDEX) == idx1, 'the throttle still holds just before 30 s')
-    m.call(PSYMS['ne_cache_flush'], a0=31000, a1=0, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == idx1, 'a second flush inside 60 s is throttled')
+    m.call(PSYMS['ne_cache_flush'], a0=60999, a1=0, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == idx1, 'the throttle still holds just before 60 s')
+    m.call(PSYMS['ne_cache_flush'], a0=61000, a1=0, count=5_000_000)
     idx2 = bytes(m.fs[NE_AUDIO_INDEX])
-    expect(idx2 != idx1, 'the next flush after 30 s writes the new LRU')
+    expect(idx2 != idx1, 'the next flush after 60 s writes the new LRU')
     expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1001'), count=5_000_000)) == 1, 'third lazy touch is accepted')
     m.call(PSYMS['ne_cache_flush'], a0=32000, a1=1, count=5_000_000)
     expect(m.fs.get(NE_AUDIO_INDEX) != idx2, 'force flush writes immediately')
@@ -5187,6 +5216,17 @@ def cache_tests(ctx):
     n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
     expect(n == 1 and kept in m.fs and orphan not in m.fs and part not in m.fs,
            'a valid index keeps its complete file and removes orphan complete files and .part files on load')
+    m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
+    # a valid index is read without rewriting it on load
+    m = _ne_cache_m(); rows_out = m.alloc(ROWS_SIZE)
+    _cache_file(m, '1001', 'flac', b'fLaC')
+    _cache_index(m, [{'id': '1001', 'title': 'Kept', 'size': 4, 'last': 1, 'saved': 1}])
+    before_idx = bytes(m.fs[NE_AUDIO_INDEX]); m.calls = []
+    m.u.mem_write(rows_out, bytes(ROWS_SIZE))
+    n = s32(m.call(PSYMS['ne_cache_rows'], a0=rows_out, count=5_000_000))
+    expect(n == 1 and m.fs.get(NE_AUDIO_INDEX) == before_idx
+           and not any(c[0] == 'write' and c[1] == NE_AUDIO_INDEX + '.tmp' for c in m.calls),
+           'a valid cache index is read without an unnecessary load-time rewrite')
     m.call(PSYMS['ne_rows_free'], a0=rows_out, count=1_000_000)
     # a bad header and an oversized index both read empty (and clean up)
     for label, raw in (('bad header', b'M1NA1 x\n1\t1\t4\t0\t1001\tKept\tA\tB\thttps://a\tlossless\tflac\n'),
@@ -5324,7 +5364,7 @@ def cache_tests(ctx):
            and _cache_ent_read(m, buf)['last'] >= 9 and state.get('cdn') is None,
            'Off mode playing a cached song advances its LRU but downloads nothing')
 
-    # track change and stop flush deferred LRU writes once each (the 30 s timer throttles in between)
+    # track changes do not force an index write; the 60 s timer coalesces LRU updates and stop flushes
     m = play_m([_cache_play_route({})])
     m.fs[NE_CACHE_SET] = b'0\n'
     _cache_file(m, '1201', 'flac', b'fLaC' + b'1' * 40); _cache_file(m, '1202', 'mp3', b'ID3' + b'2' * 40)
@@ -5340,8 +5380,14 @@ def cache_tests(ctx):
            and m.fs.get(NE_AUDIO_INDEX) == idx0, 'a lazy LRU touch stays memory-only after the first save')
     m.play(recs, 1)
     m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == idx0, 'a track change does not force an index write')
+    m.call(PSYMS['ne_play_step'], a0=60999, count=80_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == idx0, 'the coalesced LRU waits for the 60 s flush interval')
+    m.call(PSYMS['ne_play_step'], a0=61000, count=80_000_000)
     idx1 = bytes(m.fs[NE_AUDIO_INDEX])
-    expect(idx1 != idx0, 'a track change flushes the previous lazy LRU touch')
+    expect(idx1 != idx0, 'the 60 s timer saves the coalesced LRU touches once')
+    expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1202'), count=5_000_000)) == 1,
+           'a lazy LRU touch after the 60 s flush stays in memory')
     m.call(PSYMS['ne_play_stop'], count=2_000_000)
     expect(m.fs.get(NE_AUDIO_INDEX) != idx1, 'stopping the session force-flushes the last lazy touch')
 
@@ -7580,6 +7626,101 @@ def stream_play_tests(ctx):
            'stream play capacity: all protected refuses adoption and cleans part/done')
 
 
+def dark_cache_tests(ctx):
+    """Off-screen playback keeps all three caches: lyrics and cached cover start immediately, audio adoption still writes the index."""
+    expect = ctx.expect
+    lrc = '[00:00.00] Dark cache line\n'
+
+    # dark playing automatically wants and fetches the playing song's lyrics without a visible page
+    m = play_m([_url_answer(['4800'])], cls=LyricMachine)
+    m.handlers[pod.FUNCTIONS['mclLoadExLyric'][2]] = 'mclLoadExLyric'
+    m.handlers[PSYMS['ly_reload']] = 'ly_reload'
+    rows = _rows_buf(m, _specs([4800]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and _prep_run(m, 1000) and m.played is not None, 'dark lyric session starts')
+    m.play([m.played[0][0]], 0); m.play_status = 2; m.screen(0)
+    m.site.reqs.clear(); m.site.answers = [_body({'code': 200, 'lrc': {'version': 1, 'lyric': lrc}})]
+    p = m.alloc(96); m.call(PSYMS['ne_lyric_cache_path'], a0=m.cstr('4800'), a1=p, a2=96, count=2_000_000)
+    cache = m.read_cstr(p)
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
+           and any(q['url'].endswith('/api/song/lyric') and form_dict(q)['id'] == '4800' for q in m.site.reqs),
+           f'dark playback queues the playing song lyric request on its own ({[q["url"] for q in m.site.reqs]})')
+    expect(cache in m.fs and m.fs[cache] == b'\xef\xbb\xbf' + lrc.encode(),
+           'the dark lyric fetch is cached in ne-lyrics')
+    nreq = len(m.site.reqs)
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    m.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
+    expect(len(m.site.reqs) == nreq and m.call(PSYMS['ne_api_step'], count=20_000_000) == 0,
+           'a cached dark lyric is not requested again')
+
+    # with Cache Off, dark playback starts no automatic lyric or cached-cover request
+    mo = play_m([_url_answer(['4801'])], cls=LyricMachine)
+    mo.fs[NE_CACHE_SET] = b'0\n'
+    rows = _rows_buf(mo, _specs([4801]))
+    expect(_s32(mo.call(PSYMS['ne_play_start'], a0=rows, a1=1, a2=0, a3=0, count=20_000_000)) == 0
+           and _prep_run(mo, 1000) and mo.played is not None, 'Cache Off dark session starts')
+    mo.play([mo.played[0][0]], 0); mo.play_status = 2; mo.screen(0)
+    mo.site.reqs.clear(); mo.calls = []; mo.thread = None
+    mo.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(mo.call(PSYMS['ne_api_step'], count=20_000_000) == 0 and not mo.site.reqs and mo.thread is None,
+           'Cache Off keeps dark playback free of automatic cache requests')
+
+    # dark playing requests the current song's cached cover immediately; audio adoption reuses it
+    audio = b'fLaC' + bytes(range(48))
+    state = {'audio': audio}
+    play_route = _cache_play_route(state)
+    jpeg = {'rc': 0, 'code': 200, 'body': b'\xff\xd8\xff\xe0' + b'k' * 64, 'ctype': 'image/jpeg'}
+    m = play_m([play_route])
+    recs = _stream_start(m, [1237])
+    m.play(recs, 0); m.play_status = 2; m.screen(0)
+    m.thread = None; m.calls = []
+    def cover_route(req):
+        if req['url'].startswith('https://img/'):
+            return jpeg
+        return play_route(req)
+    m.site.answers = [cover_route]; m.site.reqs.clear()
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    cover_url = 'https://img/1237.jpg'
+    cpath = _cache_cover_path(m, cover_url)
+    expect(m.thread is not None and not m.site.reqs,
+           'dark playback queues the current cached cover worker before any download runs')
+    worker = m.thread
+    m.call(worker[0], a0=worker[1], count=1 << 30)
+    expect(len(m.site.reqs) == 1 and m.site.reqs[0]['url'] == cover_url + '?param=500y500'
+           and m.fs.get(cpath) == jpeg['body'],
+           'the dark cover worker downloads the 500 px cached cover into ne-cache-art')
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    url = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    part, done_path = _stream_paths(url, gen)
+    _stream_put(m, part, audio)
+    _stream_put(m, done_path, _stream_done_raw(url, gen, len(audio)))
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    expect(m.fs.get(f'{NE_AUDIO_DIR}/1237.flac') == audio and NE_AUDIO_INDEX in m.fs
+           and len(m.site.reqs) == 1,
+           'dark stream adoption still saves the song and index and reuses the already cached cover')
+
+    # a dark adoption also coalesces an earlier dirty LRU into its one index save
+    m = play_m([_cache_play_route({})])
+    _cache_file(m, '1500', 'flac', b'fLaC' + b'c' * 20)
+    _cache_index(m, [{'id': '1500', 'title': 'Cached', 'size': 24, 'last': 1, 'saved': 1}], next_seq=5)
+    recs = _stream_start(m, [1238])
+    m.play(recs, 0); m.play_status = 2
+    m.call(PSYMS['ne_play_step'], a0=1300, count=80_000_000)
+    expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1500'), count=5_000_000)) == 1,
+           'a dirty LRU is pending before dark adoption')
+    idx_dirty = bytes(m.fs[NE_AUDIO_INDEX])
+    gen = m.call(PSYMS['ne_stream_gen'], count=1_000_000)
+    url = m.read_cstr(m.word(recs[0] + O['REC_PATH']))
+    part, done_path = _stream_paths(url, gen)
+    _stream_put(m, part, audio)
+    _stream_put(m, done_path, _stream_done_raw(url, gen, len(audio)))
+    m.call(PSYMS['ne_play_step'], a0=1400, count=80_000_000)
+    idx_new = bytes(m.fs[NE_AUDIO_INDEX])
+    expect(idx_new != idx_dirty and b'1238' in idx_new and b'1500' in idx_new,
+           'dark adoption writes the new song and pending LRU in the same single index save')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
-            charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests]
+            charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests]

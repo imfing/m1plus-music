@@ -266,8 +266,9 @@ big/small files; cached slots use the cached cover, others `ne_cover_get`.
 Cached song covers use `/mnt/mmc/.m1plus/ne-cache-art/<fnv1a32(url)>.jpg`: one 500 px file per
 cached art URL, shared by entries, via the same worker (cached-target flag, separate backoff,
 2 MiB cap, no `ne-art` trim). `ne_cached_cover_get(url, path, cap)` mirrors `ne_cover_get`;
+missing cached/general 500 px covers copy from the other folder without a fetch;
 `ne_cached_cover_remove(url)` deletes one file and `ne_cached_cover_prune(urls, n)` drops
-unreferenced `.jpg`/`.jpg.tmp` at load.
+unreferenced `.jpg`/`.jpg.tmp` at load. Dark While Playing playback requests the current cached cover before adoption.
 
 ## Offline cache
 
@@ -283,13 +284,12 @@ stream tap and keep files.
   atomically via `m1_card_write`: header `M1NA1 <next_seq>` then tab-separated `last_used`,
   `saved_seq`, `size`, `duration_ms`, `song_id`, `title`, `sub`, `album`, `art`, `level`, `type`
   (max 2048 entries / 2 MiB). Malformed lines/duplicates skip, missing files drop, bad header or
-  oversized index reads empty; load removes `.part`, orphan audio and unreferenced cached
-  covers/temp; a failed rewrite deletes the new file. `ne_cache_lookup`, `ne_cache_touch`,
-  `ne_cache_touch_lazy`, `ne_cache_flush`, `ne_cache_rows`, `ne_cache_remove`, `ne_cache_clear`,
-  `ne_cache_total` expose the manifest on the UI thread; an unmounted card reads empty and
-  deletes nothing. Playback uses lazy touches flushed at most every 30 s (or on track change,
-  stop, background or mode change); direct touch writes at once. A failed write keeps dirty and
-  retries after 5 s.
+  oversized index reads empty (valid files load without rewrite); load removes `.part`, orphan
+  audio and unreferenced cached covers/temp; a failed rewrite deletes the new file.
+  The manifest API (`ne_cache_*`) runs on the UI thread; an unmounted card reads empty and
+  deletes nothing. Playback lazy touches flush every 60 s (stop/background/mode change force it;
+  adoption writes once with pending LRU); direct touch writes at once. Failed writes keep dirty
+  and retry after 5 s.
 - **Capacity and eviction**: `NE_AUDIO_MAX` 2 GiB, `NE_AUDIO_FILE_MAX` 512 MiB,
   `NE_AUDIO_MAX_ENTRIES` 2048; complete files plus stream `.part` stay under 2 GiB and the stream
   control keeps `NET_RESERVE_KB` (32 MiB). `cache_make_room` tracks the total while swap-dropping
@@ -354,7 +354,7 @@ without the session lock while inactive).
   zeroed numeric fields. Leaving the page during preparation lets the pending start continue; a
   new generation, explicit stop, another source or the kill switch drops it (no toast for a
   legitimate source change).
-- **Session timer**: a timer (500 ms playing/preparing/Hook 51, 1 s paused, 2 s dark) runs only
+- **Session timer**: a timer (500 ms playing/preparing/Hook 51, 1 s paused, 5 s dark) runs only
   while preparation or a session is active (`ne_play_step`) and is the only driver while armed. It takes
   `NE_KIND_URLS`/`NE_KIND_LIKE`/`NE_KIND_SCROBBLE` (lyric step: `NE_KIND_LYRIC`), keeps the session
   while any NetEase `REC_ID` stays in the live queue through pause/stop, and ends it (freeing
@@ -362,8 +362,8 @@ without the session lock while inactive).
   NetEase rows disappear, Radio starts (`rd_running`) or the kill switch is present.
   `ne_play_stop` ends it explicitly.
 - **URL keep-alive**: only while playing (or for Hook 51's target, even paused) and when one of
-  the next 8 future slots is pending or older than `min(expi_sec * 500 ms, 600000 ms)` (half-life
-  capped at 10 minutes), the timer requests those ids (nearest to play first; at most 32) via
+  the next 8 future slots (2 while dark) is pending or older than `min(expi_sec * 500 ms, 600000 ms)`
+  (half-life capped at 10 minutes), the timer requests those ids (nearest to play first; at most 32) via
   `ne_api_urls`, at most one request in flight and no more often than 1.5 s; failed/429 responses
   back off 3, 8, 20 or 60 s, and 301 stops refreshes and asks to sign in again. Each tick applies
   at most `NE_APPLY_MAX = 4` replacements: look up the slot by `REC_ID`, check its live queue
@@ -402,11 +402,10 @@ without the session lock while inactive).
 
 ## Lyrics
 
-`patch/nelyric.c` fetches line-synced lyrics through the API worker. The session's 500 ms
-`ne_play_step` timer calls `ne_lyric_step`; a song is fetched only after hook 49 asks for its
-`.lrc` or the visible lyrics page (Now Playing's lyrics slot or the idle lyrics page) marks it
-wanted, and never while the screen is dark. Leaving the lyrics page, backgrounding or going
-dark clears that wish and stops retries. A cache hit at
+`patch/nelyric.c` fetches line-synced lyrics through the API worker. The session timer calls
+`ne_lyric_step`; a song is fetched after hook 49 asks for its `.lrc`, the visible lyrics page
+(Now Playing's lyrics slot or the idle lyrics page) marks it wanted, or dark While Playing
+playback wants the current song. Clearing the wish stops retries until asked again. A cache hit at
 `/mnt/mmc/.m1plus/ne-lyrics/<fnv1a32>.lrc` (hook 49 in `patch/lyrics.c`, UI thread) needs no
 request; otherwise `ne_api_lyric` queues one `NE_KIND_LYRIC` job (one in flight per song) to
 `/api/song/lyric`. The worker decodes `lrc.lyric` to UTF-8 keeping line feeds, rejects
@@ -476,7 +475,7 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 - Only plain HTTPS form POST endpoints are used (no WeAPI/EAPI, no account switching beyond Sign
   Out / Import Cookie); quality is a request preference and the returned level shows on Info.
 - Stream URLs expire; URL refresh runs on the session timer only while playing (or for Hook 51's
-  target, even paused), prefetching the next 8 queue rows; preparation fetches the first 8. A
+  target, even paused), prefetching 8 queue rows (2 while dark); preparation fetches the first 8. A
   stale row waits up to 5 s for a fresh URL then toasts "Try Again"; expired playback URLs are
   not resumed. Replacing the next URL cancels stock gapless preload.
 - NetEase playback and cached files are not written to the local library, Favorites, Recently

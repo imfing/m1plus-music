@@ -37,7 +37,7 @@ int ne_cache_lookup(const char *song_id, ne_cache_ent_t *out);
 int ne_cache_touch(const char *song_id);
 /* Update last access sequence in memory only; flushed by ne_cache_flush (coalesces playback LRU writes). */
 int ne_cache_touch_lazy(const char *song_id);
-/* Save a pending lazy touch when due (at least 5 s since the last flush) or always with force. */
+/* Save a pending lazy touch when due (at least 60 s since the last flush) or always with force. */
 void ne_cache_flush(unsigned now_ms, int force);
 /* Local rows (NE_ROW_SONG) of valid cached songs, sorted most recently used first. */
 int ne_cache_rows(ne_rows_t *out);

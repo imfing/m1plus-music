@@ -23,9 +23,10 @@ extern int stock_start_playqueue_trampoline(int idx);
 #define NE_BASE_LAST (NE_REC_ID_BASE + 0x7fu * NE_BASE_STEP)
 #define NE_TICK_MS 500u
 #define NE_TICK_PAUSED_MS 1000u
-#define NE_TICK_DARK_MS 2000u
+#define NE_TICK_DARK_MS 5000u
 #define NE_REFRESH_MS 1500u
 #define NE_PREFETCH 8u
+#define NE_PREFETCH_DARK 2u
 #define NE_HOOK_MS 5000u
 #define NE_SCROBBLE_MS 30000u
 #define NE_SCROBBLE_GAP_MS 10000u
@@ -905,6 +906,7 @@ static void refresh_issue(unsigned now) {
     char idbuf[NE_BATCH][NE_ID];
     const char *ids[NE_BATCH];
     unsigned ncand = 0, nreq = 0, gen = 0;
+    unsigned window = m1_screen_lit() ? NE_PREFETCH : NE_PREFETCH_DARK;
     ne_lock();
     if (!ne.active || !ne.slots || ne.auth_stopped || ne.refresh_await ||
         (ne.pending && ne.next_pending < ne.npending)) {
@@ -929,7 +931,7 @@ static void refresh_issue(unsigned now) {
         if (hs && slot_url_missing_locked(hs, now)) cand[ncand++] = hs->rec_id;
     }
     if (playing) {
-        unsigned first = (unsigned)pos + 1, last = first + NE_PREFETCH;
+        unsigned first = (unsigned)pos + 1, last = first + window;
         if (last > n) last = n;
         for (unsigned i = first; i < last && ncand < NE_BATCH; ++i) {
             void *rec = deque_at(q, i);
@@ -1306,17 +1308,16 @@ static void cache_slot_from_cache(const char *song_id) {
 }
 
 static void cache_play_tick(unsigned now) {
+    (void)now;
     unsigned cur_rec = rec_id_at(*(void **)PLAY_QUEUE, mclGetPlayPos());
     char cur_sid[NE_ID];
     int touch = 0;
     cur_sid[0] = 0;
     ne_lock();
-    int changed = 0;
     if (ne.active && ne.slots) {
         ne_slot_t *cur = slot_of(cur_rec);
         if (cur && cur_rec != ne.cache_rec) {
             ne.cache_rec = cur_rec;
-            changed = 1;
             if (cur->local && cur->cache_path[0] && access(cur->cache_path, F_OK) == 0) {
                 touch = 1;
                 nl_copy(cur_sid, sizeof cur_sid, cur->song_id, n_len(cur->song_id));
@@ -1324,8 +1325,22 @@ static void cache_play_tick(unsigned now) {
         }
     }
     ne_unlock();
-    if (changed) ne_cache_flush(now, 1);
     if (touch) ne_cache_touch_lazy(cur_sid);
+}
+
+/* Dark playback caches the current song's lyrics and its offline cover without waiting for a visible page. */
+static void cache_dark_tick(void) {
+    if (m1_screen_lit() || mclGetPlayStatus() != 2 || ne_cache_mode() == NE_CACHE_OFF) return;
+    void *rec = cc_playing();
+    if (!rec || !ne_rec_ours(rec)) return;
+    ne_lyric_request_current();
+    char art[NE_ART], path[96];
+    art[0] = 0;
+    ne_lock();
+    ne_slot_t *s = slot_of(unsigned_at(rec, REC_ID));
+    if (s && s->art[0]) nl_copy(art, sizeof art, s->art, n_len(s->art));
+    ne_unlock();
+    if (art[0]) (void)ne_cached_cover_get(art, path, sizeof path);
 }
 
 static void stream_watch_drop_locked(unsigned rec) {
@@ -1530,6 +1545,7 @@ static void ne_play_step_inner(unsigned now_ms) {
         cache_slot_from_cache(saved_id);
     cache_play_tick(now_ms);
     ne_cache_flush(now_ms, 0);
+    cache_dark_tick();
     ne_lyric_step(now_ms);
     int active = ne.active;
     char scrob_song[NE_ID];
