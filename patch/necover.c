@@ -380,25 +380,28 @@ void ne_cached_cover_prune(const char *const *urls, int n) {
 void ne_cover_trim(void) {
     ct.valid = 0;
     if (!m1_card_mounted()) return;
-    void *d = opendir(NE_ART_DIR);
-    if (!d) return;
     struct ent {
         char name[64];
         unsigned mt, sz;
     };
     struct ent *v = calloc(1024, sizeof *v);
-    int n = 0;
-    unsigned total = 0;
-    char *e;
-    if (v) {
-        while (n < 1024 && (e = readdir(d)) != (char *)0) {
+    if (!v) return;
+    for (int pass = 0; pass < 32; ++pass) {
+        void *d = opendir(NE_ART_DIR);
+        if (!d) break;
+        int n = 0, more = 0;
+        unsigned total = 0;
+        char *e;
+        while ((e = readdir(d)) != (char *)0) {
             const char *nm = e + 11;
             unsigned l = 0;
-            while (nm[l] && l < sizeof v[n].name - 1) v[n].name[l] = nm[l], ++l;
-            v[n].name[l] = 0;
-            if (l < 5 || v[n].name[l - 4] != '.' || v[n].name[l - 3] != 'j' || v[n].name[l - 2] != 'p' ||
-                v[n].name[l - 1] != 'g')
+            while (nm[l] && l < sizeof v[n].name - 1) ++l;
+            if (l < 5 || nm[l - 4] != '.' || nm[l - 3] != 'j' || nm[l - 2] != 'p' || nm[l - 1] != 'g') continue;
+            if (n >= 1024) {
+                more = 1;
                 continue;
+            }
+            for (unsigned k = 0; k <= l; ++k) v[n].name[k] = k < l ? nm[k] : 0;
             char p[128];
             snprintf(p, sizeof p, NE_ART_DIR "/%s", v[n].name);
             unsigned st[40];
@@ -408,33 +411,29 @@ void ne_cover_trim(void) {
             total += v[n].sz;
             ++n;
         }
-    }
-    closedir(d);
-    if (v) {
-        ct.valid = 1;
-        ct.files = n;
-        ct.bytes = total;
-        if (total > NE_ART_MAX && n > 0) {
-            for (int i = 0; i < n; ++i)
-                for (int j = i + 1; j < n; ++j)
-                    if (v[j].mt < v[i].mt) {
-                        struct ent t = v[i];
-                        v[i] = v[j];
-                        v[j] = t;
-                    }
-            int kill = n / 2;
-            if (kill < 1) kill = 1;
-            for (int i = 0; i < kill; ++i) {
-                char p[128];
-                snprintf(p, sizeof p, NE_ART_DIR "/%s", v[i].name);
-                unlink(p);
-                if (ct.bytes >= v[i].sz)
-                    ct.bytes -= v[i].sz;
-                else
-                    ct.bytes = 0;
-                if (ct.files > 0) ct.files--;
-            }
+        closedir(d);
+        if (!more && total <= NE_ART_MAX) {
+            ct.valid = 1;
+            ct.files = n;
+            ct.bytes = total;
+            break;
         }
-        free(v);
+        for (int i = 0; i < n; ++i)
+            for (int j = i + 1; j < n; ++j)
+                if (v[j].mt < v[i].mt) {
+                    struct ent t = v[i];
+                    v[i] = v[j];
+                    v[j] = t;
+                }
+        int kill = n / 2;
+        if (kill < 1) kill = 1;
+        int removed = 0;
+        for (int i = 0; i < kill && i < n; ++i) {
+            char p[128];
+            snprintf(p, sizeof p, NE_ART_DIR "/%s", v[i].name);
+            if (unlink(p) == 0) removed++;
+        }
+        if (!removed) break;
     }
+    free(v);
 }

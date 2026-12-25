@@ -958,7 +958,7 @@ int pod_queue_remove(unsigned i) { return queue_edit(i, i, 1); }
  * record is replaced with a fresh URL, a NetEase record is removed, and a reading of the record id at an index. All take the payload lock
  * and keep Shuffle's saved order and the gapless preload rule the same way the edit engine does.
  */
-static int queue_replace_path(int expected_rec_id, const char *new_path, int any) {
+static int queue_replace_path(int expected_rec_id, const char *new_path, const char *new_name, int any) {
     void *q;
     char tmp[REC_SIZE], old[REC_SIZE];
     int pos;
@@ -985,6 +985,7 @@ static int queue_replace_path(int expected_rec_id, const char *new_path, int any
     memcpy(old, row, REC_SIZE);
     memcpy(tmp, row, REC_SIZE);
     P(tmp, REC_PATH) = (char *)new_path;
+    if (new_name && new_name[0]) P(tmp, REC_NAME) = (char *)new_name;
     void *dq = _create_deque("stSongInfo");
     if (!dq) {
         sh_leave();
@@ -1010,11 +1011,15 @@ static int queue_replace_path(int expected_rec_id, const char *new_path, int any
 }
 
 int pod_queue_replace_path(int expected_rec_id, const char *new_path) {
-    return queue_replace_path(expected_rec_id, new_path, 0);
+    return queue_replace_path(expected_rec_id, new_path, (const char *)0, 0);
+}
+
+int pod_queue_replace_netease(int expected_rec_id, const char *new_path, const char *new_name) {
+    return queue_replace_path(expected_rec_id, new_path, new_name, 0);
 }
 
 int pod_queue_replace_cache_path(int expected_rec_id, const char *new_path) {
-    return queue_replace_path(expected_rec_id, new_path, 1);
+    return queue_replace_path(expected_rec_id, new_path, (const char *)0, 1);
 }
 
 int pod_queue_remove_netease(int expected_rec_id) {

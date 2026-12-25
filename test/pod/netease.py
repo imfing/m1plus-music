@@ -1774,6 +1774,17 @@ def cover_tests(ctx):
     expect(len(scans) == 1 and all(ms.read_cstr(p) in ms.fs for p in ps),
            f'two stored covers under 32 MiB scan the cover directory only once ({len(scans)})')
 
+    # more than 1024 tiny covers still trim to the scan cap instead of rescanning on every store
+    many = api_m([])
+    names = [f'{i:05x}-250.jpg' for i in range(1025)]
+    many.listing[td] = [(nm, 8) for nm in names]
+    many.db = {f'{td}/{nm}': [100 + i, 0, 1024] for i, nm in enumerate(names)}
+    many.call(PSYMS['ne_cover_trim'], count=50_000_000)
+    unlinked = [c[1] for c in many.calls if c[0] == 'unlink']
+    expect(len(unlinked) == len(names) - 513 and len(many.listing[td]) == 513
+           and len(many.listing[td]) <= 1024,
+           f'over 1024 cover files under 32 MiB trims the oldest half to the scan cap ({len(unlinked)}, {len(many.listing[td])})')
+
     # leaving the page cancels queued general covers but keeps queued cached-song covers
     mq = api_m([jpeg])
     gurl, curl = 'https://p1.music.126.net/cancel-general.jpg', 'https://p1.music.126.net/cancel-cached.jpg'
@@ -1867,8 +1878,9 @@ def queue_tests(ctx):
            and len(m40.site.reqs) == 1 and _url_ids(m40.site.reqs[0]) == [str(ids40[8])],
            f'the first playback refresh fills only the next in-window row ({m40.site.reqs and _url_ids(m40.site.reqs[0])})')
     m40.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
-    expect(m40.read_cstr(m40.word(m40.played[0][8] + O['REC_PATH'])) == f'https://soon.music.126.net/{ids40[8]}.flac',
-           'the pending queue row is rewritten with its refreshed URL')
+    expect(m40.read_cstr(m40.word(m40.played[0][8] + O['REC_PATH'])) == f'https://soon.music.126.net/{ids40[8]}.flac'
+           and m40.read_cstr(m40.word(m40.played[0][8] + O['REC_NAME'])) == 'Song 3008.flac',
+           'the pending queue row gets its URL and the matching .flac record name')
 
     # trial/invalid filtering, skipped target fallback, all filtered toast
     bad = {'2002': {'freeTrialInfo': {'start': 0, 'end': 30}}, '2003': {'url': 'https://m7.music.126.net/bad|url.flac'}}
@@ -2107,6 +2119,21 @@ def refresh_tests(ctx):
            and _url_ids(mp.site.reqs[0]) == ['1932'],
            'a paused Hook 51 refresh asks only for its target row')
 
+    # Hook 51 skips an invalid/trial target immediately to the next playable row
+    msk, _, recsk = _session([1940, 1941, 1942, 1943], extra={'1942': {'expi': 60}}, now=1000)
+    msk.play(recsk, 0); msk.clock = 40000
+    msk.site.reqs.clear()
+    msk.site.answers = [lambda req: _url_answer(_url_ids(req), extra={'1942': {'url': 'https://m7.music.126.net/bad|flac'}}, host='fresh.music.126.net')]
+    expect(_s32(msk.call(PSYMS['ne_start_playqueue'], a0=2, count=5_000_000)) == 1 and 'start_playqueue' not in msk.names(),
+           'a stale Hook 51 target waits for its URL')
+    msk.call(PSYMS['ne_play_step'], a0=40000, count=80_000_000)
+    expect(msk.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the invalid Hook 51 target URL request runs')
+    msk.calls = []; msk.play_pos = 0
+    msk.call(PSYMS['ne_play_step'], a0=40000, count=80_000_000)
+    expect(toasts(msk) == [] and ('start_playqueue', 2) in msk.calls and msk.play_pos == 2
+           and len(msk.deques[msk.word(pod.DATA['PLAY_QUEUE'][0])]) == 3,
+           f'an invalid Hook 51 target is removed and playback jumps to the next row without a 5 s stall ({msk.calls})')
+
 
 def lifecycle_tests(ctx):
     """Session lifetime: pause/stop keepalive, external queue/Radio/stop deactivate, prep steal, scrobble, likes, timer removal."""
@@ -2163,6 +2190,26 @@ def lifecycle_tests(ctx):
 
     # explicit stop clears and removes the timer; queue untouched
     ms, _, recss = _session([2300, 2301], now=1000)
+    # session timer slows when paused or dark and returns to 500 ms for playing or Hook 51
+    mt, _, _ = _session([2700], now=1000)
+    mt.calls = []; mt.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(any(c[0] == 'timer_modify' and c[2] == 500 for c in mt.calls) and mt.timers[-1][1] == 500,
+           'the active session timer uses 500 ms while playing')
+    mt.play_status = 3; mt.calls = []
+    mt.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    expect(any(c[0] == 'timer_modify' and c[2] == 1000 for c in mt.calls), 'a paused session slows its timer to 1 s')
+    mt.play_status = 2; mt.calls = []
+    mt.call(PSYMS['ne_play_step'], a0=2500, count=80_000_000)
+    expect(any(c[0] == 'timer_modify' and c[2] == 500 for c in mt.calls), 'resuming playback restores the 500 ms timer')
+    mt.screen(0); mt.calls = []
+    mt.call(PSYMS['ne_play_step'], a0=3000, count=80_000_000)
+    expect(any(c[0] == 'timer_modify' and c[2] == 2000 for c in mt.calls), 'a dark screen slows the session timer to 2 s')
+    mt.clock = 700000; mt.calls = []
+    expect(_s32(mt.call(PSYMS['ne_start_playqueue'], a0=0, count=5_000_000)) == 1
+           and any(c[0] == 'timer_modify' and c[2] == 500 for c in mt.calls),
+           'a Hook 51 wait restores the 500 ms timer even on a dark paused session')
+    mt.call(PSYMS['ne_play_stop'], count=2_000_000)
+
     ms.play(recss, 0); g0 = ms.call(PSYMS['ne_play_gen'], count=1_000_000)
     ms.call(PSYMS['ne_play_stop'], count=2_000_000)
     removed = any(c[0] == 'timer_remove' for c in ms.calls)
@@ -3578,6 +3625,20 @@ def lyric_tests(ctx):
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and any(form_dict(q).get('id') == '4640' for q in m.site.reqs),
            'the card back: the retry queues the lyric job')
 
+    # leaving the lyrics UI clears wanted state and stops retries until requested again
+    m, _ = lyric_session(['4650'], [{'rc': 0, 'code': 500, 'body': b''}], 'a clear-want retry session starts')
+    m.call(PSYMS['ne_play_step'], a0=1500, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and len(m.site.reqs) == 1, 'the first lyric failure runs')
+    m.call(PSYMS['ne_play_step'], a0=2000, count=80_000_000)
+    m.call(PSYMS['ne_lyric_clear_want'], count=2_000_000)
+    m.call(PSYMS['ne_play_step'], a0=7000, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and len(m.site.reqs) == 1,
+           'clearing the wanted state stops lyric retries after leaving the page')
+    ask(m)
+    m.call(PSYMS['ne_play_step'], a0=7000, count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and len(m.site.reqs) == 2,
+           're-requesting lyrics resumes the retry')
+
     # trim: over 2048 files or 128 MiB the oldest half is removed; no card does nothing
     mt = api_m([])
     d = '/mnt/mmc/.m1plus/ne-lyrics'
@@ -3743,6 +3804,24 @@ def paging_tests(ctx):
     page_touch(m, [('EVT_POINTER_DOWN', 5), ('EVT_POINTER_UP', 5)])
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0 and len(calls) == 1,
            'a finished No Results list does not reload on a view touch')
+
+    # synchronous guard failure on a miss-loaded list shows an actionable footer (not silent)
+    route, calls = make_route({('playlists', 0): pl_body([pl(i) for i in range(1, 51)], True),
+                               ('playlists', 50): pl_body([pl(51)], False)})
+    mg = _open_logged(route)
+    enter(mg, 'My Music', 'Created Playlists'); first_page(mg)
+    mg.wifi = -1
+    off = scroll_bottom(mg); mg.calls = []; page_tick(mg)
+    h = mg.props.get((mg.sv, 'virtual_h'), 0); footer = max(0, h - O['GRID_VIEW_H'])
+    expect('No Wi-Fi' in paint_text(mg, footer) and mg.call(PSYMS['ne_api_step'], count=20_000_000) == 0,
+           f'a miss-loaded list paging guard failure shows a retry footer ({paint_text(mg, footer)})')
+    mg.wifi = 4
+    page_tap(mg, text_y(mg, 'No Wi-Fi', off=footer), off=footer)
+    expect(mg.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and calls[-1][1] == 50,
+           'tapping the guard-error footer retries the next page')
+    page_tick(mg)
+    h = mg.props.get((mg.sv, 'virtual_h'), 0)
+    expect('PL 51' in paint_text(mg, max(0, h - O['GRID_VIEW_H'])), 'the retried guarded page appends')
 
     # a failed next page keeps rows and scroll; footer retries the same offset
     failed = {'n': 0}
@@ -5045,6 +5124,22 @@ def cache_tests(ctx):
     m.call(PSYMS['ne_cache_flush'], a0=32000, a1=1, count=5_000_000)
     expect(m.fs.get(NE_AUDIO_INDEX) != idx2, 'force flush writes immediately')
     expect(s32(m.call(PSYMS['ne_cache_touch'], a0=m.cstr('1001'), count=5_000_000)) == 1, 'direct touch still saves at once')
+
+    # a failed lazy LRU flush keeps dirty and retries after a short cooldown
+    m = _ne_cache_m()
+    _cache_file(m, '1001', 'flac', b'fLaC'); _cache_file(m, '1002', 'mp3', b'ID3')
+    _cache_index(m, [{'id': '1001', 'title': 'First', 'size': 4, 'last': 1, 'saved': 1, 'type': 'flac'},
+                     {'id': '1002', 'title': 'Second', 'size': 3, 'last': 2, 'saved': 2, 'type': 'mp3'}], next_seq=10)
+    ifail = bytes(m.fs[NE_AUDIO_INDEX])
+    expect(s32(m.call(PSYMS['ne_cache_touch_lazy'], a0=m.cstr('1001'), count=5_000_000)) == 1, 'lazy touch before a failed flush')
+    m.fail.add(('write', NE_AUDIO_INDEX + '.tmp'))
+    m.call(PSYMS['ne_cache_flush'], a0=1000, a1=0, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == ifail, 'a failed index flush leaves the old index')
+    m.fail.discard(('write', NE_AUDIO_INDEX + '.tmp'))
+    m.call(PSYMS['ne_cache_flush'], a0=1000, a1=0, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) == ifail, 'a failed flush keeps a short retry cooldown')
+    m.call(PSYMS['ne_cache_flush'], a0=6000, a1=0, count=5_000_000)
+    expect(m.fs.get(NE_AUDIO_INDEX) != ifail, 'the dirty LRU retries and saves after the cooldown')
 
     # clear removes every cached file and cached cover, leaving a valid empty index
     m = _ne_cache_m([]); mcov = 'https://p1.music.126.net/clear-cover'
@@ -6368,6 +6463,9 @@ def list_cache_ui_tests(ctx):
            'offline paging is suppressed and keeps the cache bytes')
     expect('Loading…' not in paint_text(mp, offb) and "Can't connect" not in paint_text(mp, offb),
            'offline paged cache shows no footer loading or error')
+    mp.clock += 5000; mp.calls = []; page_tick(mp)
+    expect(not any(c[0] == 'get_wifisignal' for c in mp.calls) and len(mp.site.reqs) == nreqs,
+           'cached offline paging does not retry every 5 s')
 
     mp.wifi = 4
     mp.wall += NE_LIST_TTL_S + 1
@@ -6464,6 +6562,10 @@ def list_cache_ui_tests(ctx):
     expect('SavedFail 100' in paint_text(mx) and mx.fs[px] == raw_after_retry, 'the UI updates even when the cache save fails')
     quiet(mx, label='save failure ignored')
     mx.fail.discard(('write', px + '.tmp'))
+    mx.clock += 2000; page_tick(mx)
+    hretry = _list_cache_info(mx, px)
+    expect(b'SavedFail 100' in hretry['raw'] and hretry['row_count'] == 2,
+           'a failed list cache save retries after the card becomes writable')
 
     # ---- corrupt cache is a miss, unlinked, and replaced by the online response
     cs = {'rec': rows_a[:2]}

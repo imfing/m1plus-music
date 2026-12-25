@@ -325,6 +325,8 @@ extern int pod_queue_move(unsigned from, unsigned to);
 extern int pod_queue_remove(unsigned i);
 /* patch/shuffle.c: NetEase queue helpers (patch/neplay.c): replace a record's path with a fresh URL, remove one record, read an index's REC_ID. */
 extern int pod_queue_replace_path(int expected_rec_id, const char *new_path);
+/* Replace a future NetEase row's path and record file name (title + URL extension). */
+extern int pod_queue_replace_netease(int expected_rec_id, const char *new_path, const char *new_name);
 /* Same path replacement for any live queue row (including the playing and history rows), used when a song's audio cache completes. */
 extern int pod_queue_replace_cache_path(int expected_rec_id, const char *new_path);
 extern int pod_queue_remove_netease(int expected_rec_id);

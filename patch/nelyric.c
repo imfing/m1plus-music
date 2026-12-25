@@ -42,6 +42,8 @@ void ne_lyric_request_current(void) {
     if (rec && ne_rec_ours(rec) && ne_rec_song_id(rec, sid, sizeof sid)) lyric_want(sid);
 }
 
+void ne_lyric_clear_want(void) { lyric_want_id[0] = 0; }
+
 typedef struct {
     char name[64];
     unsigned mt, ns, sz;

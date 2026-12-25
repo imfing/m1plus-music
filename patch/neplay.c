@@ -22,6 +22,8 @@ extern int stock_start_playqueue_trampoline(int idx);
 #define NE_BASE_STEP 0x100000u
 #define NE_BASE_LAST (NE_REC_ID_BASE + 0x7fu * NE_BASE_STEP)
 #define NE_TICK_MS 500u
+#define NE_TICK_PAUSED_MS 1000u
+#define NE_TICK_DARK_MS 2000u
 #define NE_REFRESH_MS 1500u
 #define NE_PREFETCH 8u
 #define NE_HOOK_MS 5000u
@@ -81,7 +83,7 @@ static struct {
     unsigned cache_rec;
     unsigned stream_watch[4];
     int nstream_watch;
-    unsigned timer;
+    unsigned timer, timer_ms;
     int auth_stopped;
     unsigned play_rec, play_ms, last_now, last_scrobble;
     int reported;
@@ -109,6 +111,7 @@ static char ne_cover_now[128] __attribute__((section(".scratch")));
 
 static void ne_play_step_inner(unsigned now_ms);
 static int ne_timer_cb(const void *unused);
+static int find_rec_idx_locked(unsigned rec_id);
 
 static void nl_copy(char *d, unsigned cap, const char *s, unsigned n) {
     if (!cap) return;
@@ -261,19 +264,37 @@ static void prep_maybe_finish(unsigned now);
 
 static void ne_timer_update(void) {
     int need;
+    unsigned want = NE_TICK_MS;
+    int lit = m1_screen_lit();
     ne_lock();
     need = (ne.prep.active || ne.active) && !home_off();
+    if (need) {
+        if (ne.hook_wait || ne.prep.active)
+            want = NE_TICK_MS;
+        else if (!lit)
+            want = NE_TICK_DARK_MS;
+        else if (mclGetPlayStatus() == 2)
+            want = NE_TICK_MS;
+        else
+            want = NE_TICK_PAUSED_MS;
+    }
     ne_unlock();
-    if (need && !ne.timer)
-        ne.timer = timer_add(ne_timer_cb, (void *)0, NE_TICK_MS);
-    else if (!need)
+    if (!need) {
         m1_timer_stop(&ne.timer);
+        ne.timer_ms = 0;
+    } else if (!ne.timer) {
+        ne.timer = timer_add(ne_timer_cb, (void *)0, want);
+        ne.timer_ms = ne.timer ? want : 0;
+    } else if (ne.timer_ms != want && timer_modify(ne.timer, want) == RET_OK) {
+        ne.timer_ms = want;
+    }
 }
 
 static int ne_timer_cb(const void *unused) {
     (void)unused;
     ne_lock();
     ne.timer = 0;
+    ne.timer_ms = 0;
     ne_unlock();
     ne_play_step((unsigned)time_now_ms());
     return RET_OK;
@@ -308,7 +329,7 @@ static void prep_fail(const char *key) {
     if (had && key) toast_key(key);
 }
 
-static void prep_build_name(char *out, unsigned cap, const ne_slot_t *s) {
+static void prep_build_name(char *out, unsigned cap, const ne_slot_t *s, const char *type) {
     unsigned n = 0, i, en = 0;
     char ext[8];
     const char *t;
@@ -328,7 +349,7 @@ static void prep_build_name(char *out, unsigned cap, const ne_slot_t *s) {
             out[n++] = (char)c;
         }
     if (!n) out[n++] = 'n';
-    t = s->type[0] ? s->type : "mp3";
+    t = type && type[0] ? type : "mp3";
     for (i = 0; t[i] && en < sizeof ext - 1; ++i) {
         unsigned char c = (unsigned char)t[i];
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
@@ -392,7 +413,7 @@ static void prep_finish(unsigned now) {
         if (!slot_queued(s)) continue;
         char rec[REC_SIZE], name[NE_TITLE + 16];
         memset(rec, 0, sizeof rec);
-        prep_build_name(name, sizeof name, s);
+        prep_build_name(name, sizeof name, s, s->type);
         *(int *)(rec + REC_ID) = (int)(base + out);
         *(char **)(rec + NE_REC_FIRST) = (char *)"";
         *(char **)(rec + REC_NAME) = name;
@@ -759,10 +780,10 @@ static void process_like_result(ne_result_t *r) {
     if (fail && found) toast_key("Try Again");
 }
 
-static void apply_pending(void) {
+static void apply_pending(unsigned now, int *jump_idx) {
     for (int done = 0; done < NE_APPLY_MAX; ++done) {
         ne_pending_t pe;
-        int have = 0;
+        int have = 0, hook_remove = 0, hook_idx = -1;
         ne_lock();
         if (ne.active && ne.slots && ne.pending && ne.next_pending < ne.npending) {
             if (ne.hook_wait) {
@@ -783,6 +804,10 @@ static void apply_pending(void) {
                 ne.pending = (ne_pending_t *)0;
                 ne.npending = ne.next_pending = 0;
             }
+            if (pe.remove && ne.hook_wait && ne.hook_rec == pe.rec_id) {
+                hook_remove = 1;
+                hook_idx = find_rec_idx_locked(pe.rec_id);
+            }
         }
         ne_unlock();
         if (!have) break;
@@ -798,9 +823,48 @@ static void apply_pending(void) {
                     s->live_idx = -1;
                 }
             }
+            if (hook_remove) {
+                ne.hook_wait = 0;
+                ne.hook_deadline = 0;
+                ne.hook_rec = 0;
+                if (rr == 0) {
+                    void *q = *(void **)PLAY_QUEUE;
+                    unsigned n = q ? deque_size(q) : 0;
+                    if (n > 1000) n = 1000;
+                    for (unsigned i = hook_idx >= 0 ? (unsigned)hook_idx : 0; i < n; ++i) {
+                        void *rec = deque_at(q, i);
+                        if (!rec) continue;
+                        unsigned id = unsigned_at(rec, REC_ID);
+                        ne_slot_t *ns = slot_of(id);
+                        if (!ns) continue;
+                        if (slot_fresh_locked(ns, now)) {
+                            *jump_idx = (int)i;
+                            break;
+                        }
+                        ne.hook_rec = id;
+                        ne.hook_wait = 1;
+                        ne.hook_deadline = now + NE_HOOK_MS;
+                        ne.last_refresh = 0;
+                        ne.backoff = 0;
+                        break;
+                    }
+                }
+                ne_unlock();
+                return;
+            }
             ne_unlock();
         } else {
-            int rr = pod_queue_replace_path((int)pe.rec_id, pe.u.url);
+            char new_name[NE_TITLE + 16];
+            int have_name = 0;
+            ne_lock();
+            ne_slot_t *s0 = slot_of(pe.rec_id);
+            if (s0) {
+                prep_build_name(new_name, sizeof new_name, s0, pe.u.type);
+                have_name = 1;
+            }
+            ne_unlock();
+            int rr = have_name ? pod_queue_replace_netease((int)pe.rec_id, pe.u.url, new_name)
+                               : pod_queue_replace_path((int)pe.rec_id, pe.u.url);
             ne_lock();
             ne_slot_t *s = slot_of(pe.rec_id);
             if (s) {
@@ -1174,6 +1238,7 @@ int ne_start_playqueue(int idx) {
     ne.last_refresh = 0;
     ne.backoff = 0;
     ne_unlock();
+    ne_timer_update();
     return 1;
 }
 
@@ -1471,9 +1536,9 @@ static void ne_play_step_inner(unsigned now_ms) {
     unsigned scrob_gen = 0;
     if (active) scrobble_tick(now_ms, scrob_song, &scrob_gen);
     if (scrob_gen && scrob_song[0]) ne_api_scrobble(scrob_song, scrob_gen);
-    if (active) apply_pending();
-
     int do_jump = 0, timeout = 0, jump_idx = -1;
+    if (active) apply_pending(now_ms, &jump_idx);
+    if (jump_idx >= 0) do_jump = 1;
     ne_lock();
     if (ne.hook_wait) {
         ne_slot_t *s = slot_of(ne.hook_rec);

@@ -78,7 +78,10 @@ static void il_work(void) {
         il_close();
         return;
     }
-    if (!m1_screen_lit()) return;
+    if (!m1_screen_lit()) {
+        ne_lyric_clear_want();
+        return;
+    }
     ne_lyric_request_current();
     if (il.fg) idle_keep_awake();
     il_color(np_idle_color());
@@ -134,7 +137,10 @@ static int il_on_touch(void *ctx, void *e) {
 
 static int il_on_background(void *ctx, void *e) {
     (void)e;
-    if (ctx == il.win) il.fg = 0;
+    if (ctx == il.win) {
+        il.fg = 0;
+        ne_lyric_clear_want();
+    }
     return RET_OK;
 }
 
@@ -147,6 +153,7 @@ static int il_on_foreground(void *ctx, void *e) {
 static int il_on_destroy(void *ctx, void *e) {
     (void)e;
     if (ctx != il.win) return RET_OK; /* an earlier window's end leaves a newer page alone */
+    ne_lyric_clear_want();
     ly_release();
     il_free();
     memset(&il, 0, sizeof il);

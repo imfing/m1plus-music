@@ -23,6 +23,7 @@
 #define NE_PAGE_MS 250u
 #define NE_LIST_TTL_S 300u
 #define NE_LIST_SAVE_MS 2000u
+#define NE_PAGE_RETRY_MS 30000u
 #define NP_ROW_H POD_ROW_H
 #define NP_TRACK_H LIST_ROW_H
 #define NP_TOP_MENU 60
@@ -127,7 +128,7 @@ static struct {
     int cover_wait;
     int page_offset, page_more, page_loading_more, page_error;
     unsigned page_retry_at;
-    int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok, force_refresh, cache_dirty, dark;
+    int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok, cache_hit, force_refresh, cache_dirty, dark;
     unsigned cache_dirty_ms;
     char cache_key[NE_LIST_KEY_MAX];
     int filter_down;
@@ -562,10 +563,8 @@ static int np_cache_key(char *out, unsigned cap) {
     return 1;
 }
 
-static void np_cache_save(void) {
-    if (!np.cache_ok) return;
-    np.cache_dirty = 0;
-    np.cache_dirty_ms = 0;
+static int np_cache_save(void) {
+    if (!np.cache_ok) return -1;
     unsigned char liked[(NE_ROWS_MAX + 7) / 8];
     memset(liked, 0, sizeof liked);
     for (int i = 0; i < np.rows.n && i < NE_ROWS_MAX; ++i)
@@ -585,9 +584,17 @@ static void np_cache_save(void) {
     c.truncated = np.rows.truncated ? 1 : 0;
     c.first_n = np.cache_first_n;
     c.first_more = np.cache_first_more;
-    (void)ne_list_save(np.cache_key, &c);
+    int rc = ne_list_save(np.cache_key, &c);
     for (int i = 0; i < np.rows.n && i < NE_ROWS_MAX; ++i)
         if (liked[i >> 3] & (1u << (i & 7))) np.rows.v[i].flags |= NP_ROW_LIKED;
+    if (rc == 0) {
+        np.cache_dirty = 0;
+        np.cache_dirty_ms = 0;
+    } else {
+        np.cache_dirty = 1;
+        np.cache_dirty_ms = (unsigned)time_now_ms();
+    }
+    return rc;
 }
 
 static void np_cache_defer(void) {
@@ -658,6 +665,7 @@ static void np_load(int keep) {
     np.cache_first_n = 0;
     np.cache_first_more = 0;
     np.cache_ok = 0;
+    np.cache_hit = 0;
     np.cache_dirty = 0;
     np.cache_dirty_ms = 0;
     np.cache_key[0] = 0;
@@ -686,6 +694,7 @@ static void np_load(int keep) {
             ne_list_cache_t lc;
             if (ne_list_load(np.cache_key, &lc)) {
                 hit = 1;
+                np.cache_hit = 1;
                 unsigned now = (unsigned)time((long *)0);
                 fresh = lc.saved && now >= lc.saved && now - lc.saved < NE_LIST_TTL_S;
                 np.rows = lc.rows;
@@ -1763,8 +1772,8 @@ static int np_request_more(void) {
         np.page_loading_more = 0;
         np.waiting_kind = 0;
         np.req_gen = 0;
-        if (np.cache_ok && (r == NE_NOWIFI || r == NE_NOCLOCK || r == NE_NOCERT))
-            np.page_retry_at = (unsigned)time_now_ms() + 5000u;
+        if (np.cache_hit && (r == NE_NOWIFI || r == NE_NOCLOCK || r == NE_NOCERT))
+            np.page_retry_at = (unsigned)time_now_ms() + NE_PAGE_RETRY_MS;
         else
             np.page_error = r;
     }
@@ -1773,6 +1782,7 @@ static int np_request_more(void) {
 
 static void np_retry_more(void) {
     np.page_error = 0;
+    np.page_retry_at = 0;
     np_request_more();
     np_update_layout();
     np_update_status();
@@ -1798,8 +1808,10 @@ static void np_handle_rows(ne_result_t *r) {
                 np.page_offset = old_off;
                 np.page_more = old_more;
                 np.page_error = NE_ERR;
-            } else
+            } else {
+                np.cache_hit = 0;
                 np_cache_defer();
+            }
         }
         np_update_layout();
         np_update_status();
@@ -1830,6 +1842,7 @@ static void np_handle_rows(ne_result_t *r) {
         }
         if (np_cache_same(&r->rows, more)) {
             ne_rows_free(&r->rows);
+            np.cache_hit = 0;
             np.cache_stale = 0;
             np.error_key = 0;
             np.page_error = 0;
@@ -1850,6 +1863,7 @@ static void np_handle_rows(ne_result_t *r) {
         np.error_key = 0;
         np.cache_first_n = np.rows.n;
         np.cache_first_more = more;
+        np.cache_hit = 0;
         np.cache_stale = 0;
         np_cache_save();
         np_update_layout();
@@ -1893,6 +1907,7 @@ static void np_handle_rows(ne_result_t *r) {
     np.error_key = 0;
     np.cache_first_n = np.rows.n;
     np.cache_first_more = np.page_more;
+    np.cache_hit = 0;
     np.cache_stale = 0;
     np_cache_save();
     np_update_layout();

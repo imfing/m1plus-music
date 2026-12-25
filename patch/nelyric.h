@@ -16,6 +16,8 @@ int ne_lyric_access(void *rec, char *path, unsigned cap);
 void ne_lyric_step(unsigned now_ms);
 /* Mark the playing NetEase song as wanting lyrics (the lyrics page is shown or stock asked for its .lrc). */
 void ne_lyric_request_current(void);
+/* Clear that wish when the lyrics UI is left, covered or dark; stops background retries until asked again. */
+void ne_lyric_clear_want(void);
 /* Remove the oldest half of the lyric cache when it has more than 2048 files or holds over 128 MiB. */
 void ne_lyric_trim(void);
 /* The same, never deleting keep_path (the file just written); NULL protects nothing. */

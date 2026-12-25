@@ -56,7 +56,7 @@ NE_KEEP = ['ne_quality_level', 'ne_quality_label', 'ne_level_label', 'neqr_make'
            'ne_api_account', 'ne_api_account_login', 'ne_api_login_invalidate', 'ne_api_rows', 'ne_api_artists', 'ne_api_urls', 'ne_api_like', 'ne_api_scrobble', 'ne_api_take', 'ne_api_take_match', 'ne_api_drop', 'ne_api_step', 'ne_auth_gen',
            'ne_api_logged_in', 'ne_api_cancel_all', 'nelogin_open', 'nelogin_state', 'ne_cover_hash', 'ne_cover_get', 'ne_cover_trim',
            'ne_cached_cover_get', 'ne_cached_cover_remove', 'ne_cached_cover_prune', 'ne_play_start', 'ne_play_gen', 'ne_rec_ours', 'ne_playing_ours',
-           'ne_api_lyric', 'ne_parse_lyric', 'ne_lyric_cache_path', 'ne_lyric_cache_exists', 'ne_lyric_access', 'ne_lyric_step', 'ne_lyric_request_current', 'ne_lyric_trim', 'ne_lyric_trim_keep',
+           'ne_api_lyric', 'ne_parse_lyric', 'ne_lyric_cache_path', 'ne_lyric_cache_exists', 'ne_lyric_access', 'ne_lyric_step', 'ne_lyric_request_current', 'ne_lyric_clear_want', 'ne_lyric_trim', 'ne_lyric_trim_keep',
            'ne_rec_cover', 'ne_rec_thumb', 'ne_rec_size', 'ne_rec_level', 'ne_rec_liked', 'ne_like_toggle', 'ne_start_playqueue', 'ne_play_step', 'ne_play_stop', 'nemusic_open', 'nemusic_active', 'pod_open_nemusic',
            'ne_list_load', 'ne_list_save', 'ne_list_free', 'ne_list_owner_get', 'ne_list_owner_set', 'ne_list_clear',
            'ne_cache_remove', 'ne_cache_clear', 'ne_cache_touch', 'ne_cache_touch_lazy', 'ne_cache_flush', 'ne_cache_total', 'ne_cache_adopt_stream',

@@ -23,7 +23,7 @@ static struct {
 static struct {
     ne_cache_ent_t *ce;
     int cn, cloaded, nprotect;
-    unsigned next_seq, saved_ms;
+    unsigned next_seq, saved_ms, retry_ms;
     int dirty;
     char protect_cur[NE_ID];
     char protect_ids[NE_QUEUE_MAX][NE_ID];
@@ -37,7 +37,9 @@ static struct {
 #define nprotect cs.nprotect
 #define cache_dirty cs.dirty
 #define cache_saved_ms cs.saved_ms
+#define cache_retry_ms cs.retry_ms
 #define NE_CACHE_FLUSH_MS 30000u
+#define NE_CACHE_FAIL_MS 5000u
 
 static void c_copy(char *d, unsigned cap, const char *s) {
     unsigned n = 0;
@@ -428,7 +430,14 @@ int ne_cache_touch(const char *song_id) {
     ce[i].last_used = next_seq++;
     if (next_seq == 0) next_seq = 1;
     int rc = cache_save();
-    if (rc == 0) cache_dirty = 0;
+    if (rc == 0) {
+        cache_dirty = 0;
+        cache_saved_ms = (unsigned)time_now_ms();
+        cache_retry_ms = 0;
+    } else {
+        cache_dirty = 1;
+        cache_retry_ms = (unsigned)time_now_ms() + NE_CACHE_FAIL_MS;
+    }
     return rc == 0 ? 1 : 0;
 }
 
@@ -446,8 +455,14 @@ int ne_cache_touch_lazy(const char *song_id) {
 void ne_cache_flush(unsigned now_ms, int force) {
     if (!cache_dirty || !cloaded || !ce || !m1_card_mounted()) return;
     if (!force && cache_saved_ms && (unsigned)(now_ms - cache_saved_ms) < NE_CACHE_FLUSH_MS) return;
-    cache_saved_ms = now_ms;
-    if (cache_save() == 0) cache_dirty = 0;
+    if (!force && cache_retry_ms && (int)(now_ms - cache_retry_ms) < 0) return;
+    if (cache_save() == 0) {
+        cache_saved_ms = now_ms;
+        cache_retry_ms = 0;
+        cache_dirty = 0;
+    } else {
+        cache_retry_ms = now_ms + NE_CACHE_FAIL_MS;
+    }
 }
 
 unsigned long long ne_cache_total(void) {
@@ -486,6 +501,7 @@ int ne_cache_clear(void) {
     cn = 0;
     cache_prune_covers();
     cache_saved_ms = 0;
+    cache_retry_ms = 0;
     if (cache_save() != 0) return -1;
     cache_dirty = 0;
     if (before) ne_stream_budget_add((unsigned)before);
@@ -692,6 +708,7 @@ int ne_cache_adopt_stream(const ne_cache_ent_t *meta, const char *url, const str
     }
     cache_dirty = 0;
     cache_saved_ms = (unsigned)time_now_ms();
+    cache_retry_ms = 0;
     pthread_mutex_lock(cw.mu);
     c_copy(cw.saved_id, sizeof cw.saved_id, e->song_id);
     pthread_mutex_unlock(cw.mu);

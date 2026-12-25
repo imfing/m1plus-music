@@ -241,16 +241,16 @@ from audio/cover caches and scans.
 - **Open and refresh**: a hit fills rows/paging immediately (no Loading/spinner). A saved time
   within 300 s serves the cache without a request (paging stays on demand; **Refresh Data** forces
   page 0); older hits request page 0 in the background. Offline/guard or request failure keeps
-  cached rows quietly (no error); a miss keeps the Loading/error flow. A successful refresh is
+  cached rows quietly; a miss keeps the Loading/error flow. A successful refresh is
   filtered/truncated like a first page then compared with cached `first_n`/`first_more` rows and
   `more`: equal keeps cached rows (including extra pages), scroll and file; different replaces
   rows, resets paging and rewrites cache. Empty cached rows are valid.
-- **Paging**: while a cached view is stale/refreshing or offline, `np_request_more` is suppressed,
-  so refresh and paging never race and no error footer appears. Equal refresh resumes cached
-  paging; different refresh restarts from the new first page. Loading a next page appends
-  deduplicated rows; saves are deferred and coalesced for 2 s, with a flush on leaving,
-  background or close, keeping `first_n`/`first_more`. Back/close/generation rules still drop
-  stale results. Likes are not persisted.
+- **Paging**: while a cached view is stale/refreshing, `np_request_more` is suppressed so
+  refresh/paging never race; equal refresh resumes, different restarts. A cached hit's offline
+  paging guard error is quiet and retries after 30 s; a miss shows the error footer for tap retry.
+  Loading a next page appends deduplicated rows; saves are deferred 2 s and flushed on
+  leaving/background/close (failed saves keep dirty and retry), keeping `first_n`/`first_more`.
+  Back/close/generation drop stale results; likes are not persisted.
 
 ## Covers
 
@@ -259,8 +259,8 @@ from audio/cover caches and scans.
 `-1` invalid/non-HTTPS or 60 s backoff. HTTPS fetches (`NET_NODOWNGRADE`, no Cookie/Referer) use
 `param=250y250`/`500y500` (`?` or `&`); one detached serial worker queues 8 covers, caps
 512 KiB/2 MiB, rejects `text/html` and writes atomically (`m1_card_write`). A mounted card trims
-to 32 MiB (oldest first); stores keep in-memory counts and rescan only once per boot and after
-crossing a limit; `ne_cover_get` needs the card. Queued general covers are dropped on page
+to 32 MiB or 1024 files (oldest first); stores keep in-memory counts and rescan only once per
+boot and after crossing a limit; `ne_cover_get` needs the card. Queued general covers are dropped on page
 background/dark/close (cached covers stay). `ne_rec_cover`/`ne_rec_thumb` map slot art to
 big/small files; cached slots use the cached cover, others `ne_cover_get`.
 Cached song covers use `/mnt/mmc/.m1plus/ne-cache-art/<fnv1a32(url)>.jpg`: one 500 px file per
@@ -288,7 +288,8 @@ stream tap and keep files.
   `ne_cache_touch_lazy`, `ne_cache_flush`, `ne_cache_rows`, `ne_cache_remove`, `ne_cache_clear`,
   `ne_cache_total` expose the manifest on the UI thread; an unmounted card reads empty and
   deletes nothing. Playback uses lazy touches flushed at most every 30 s (or on track change,
-  stop, background or mode change); direct touch writes at once.
+  stop, background or mode change); direct touch writes at once. A failed write keeps dirty and
+  retries after 5 s.
 - **Capacity and eviction**: `NE_AUDIO_MAX` 2 GiB, `NE_AUDIO_FILE_MAX` 512 MiB,
   `NE_AUDIO_MAX_ENTRIES` 2048; complete files plus stream `.part` stay under 2 GiB and the stream
   control keeps `NET_RESERVE_KB` (32 MiB). `cache_make_room` tracks the total while swap-dropping
@@ -342,8 +343,9 @@ without the session lock while inactive).
   offline. It keeps at most 500 candidates from `start`, wrapping in order, fills cache hits
   (local path, cached metadata) and copies row metadata; uncached rows ask `ne_api_urls` at the
   saved quality only for the first 8-row window, while later rows stay pending placeholder records
-  (empty `REC_PATH`) until URL refresh fills them. Trial/invalid fetched URL answers are excluded;
-  if none remain, "Could not prepare stream queue" is toasted and no page opens. When the window
+  (empty `REC_PATH`) until URL refresh fills them and updates `REC_NAME`/type. Trial/invalid
+  fetched URL answers are excluded; if none remain, "Could not prepare stream queue" is toasted
+  and no page opens. When the window
   resolves it applies Play (stock mode in order) or Shuffle (`MODE_SHUFFLE`), sets
   `G_CLASS_TYPE = CLASS_ALL_SONGS`, computes the target index by stable `REC_ID` and calls
   `pod_start_player(queue, target, CLASS_ALL_SONGS)` with a deep-copied `stSongInfo` deque. Queue
@@ -352,8 +354,8 @@ without the session lock while inactive).
   zeroed numeric fields. Leaving the page during preparation lets the pending start continue; a
   new generation, explicit stop, another source or the kill switch drops it (no toast for a
   legitimate source change).
-- **Session timer**: a 500 ms timer runs only while preparation or a session is active
-  (`ne_play_step`) and is the only driver while armed. It takes
+- **Session timer**: a timer (500 ms playing/preparing/Hook 51, 1 s paused, 2 s dark) runs only
+  while preparation or a session is active (`ne_play_step`) and is the only driver while armed. It takes
   `NE_KIND_URLS`/`NE_KIND_LIKE`/`NE_KIND_SCROBBLE` (lyric step: `NE_KIND_LYRIC`), keeps the session
   while any NetEase `REC_ID` stays in the live queue through pause/stop, and ends it (freeing
   slots/pending entries and stopping the timer) when another source replaces the queue, all
@@ -365,10 +367,11 @@ without the session lock while inactive).
   `ne_api_urls`, at most one request in flight and no more often than 1.5 s; failed/429 responses
   back off 3, 8, 20 or 60 s, and 301 stops refreshes and asks to sign in again. Each tick applies
   at most `NE_APPLY_MAX = 4` replacements: look up the slot by `REC_ID`, check its live queue
-  index, and `pod_queue_replace_path` swaps the stock record path (cancelling preload when it
-  changes `pos + 1`). Records that disappeared, the playing row and superseded generations are
-  ignored. A missing/trial refresh removes the row via `pod_queue_remove_netease`; the next track
-  uses the refreshed URL, and replacing an old URL drops stock gapless preload.
+  index, and `pod_queue_replace_netease` swaps the stock record path/name (cancelling preload
+  when it changes `pos + 1`). Records that disappeared, the playing row and superseded
+  generations are ignored. A missing/trial refresh removes the row via
+  `pod_queue_remove_netease` and skips to the next playable row; replacing an old URL drops stock
+  gapless preload.
 - **Hook 51** (`ne_start_playqueue`, stock `start_playqueue` `0x4e4c00`; pinned in
   `tools/pod_pins.py` `START_PLAYQUEUE` / prologue `(0x3c1c0052, 0x279c3950, 0x0399e021)`;
   trampoline `tools/pod.py` `stock_start_playqueue_trampoline` at `START_PLAYQUEUE + 12`): with
@@ -376,9 +379,10 @@ without the session lock while inactive).
   stock unchanged. For a stale/DIRTY remote row it records `(hook_gen, expected REC_ID, deadline
   5 s)`, forces a URL refresh and returns `1` without blocking; the UI timer later finds that
   `REC_ID` in the live queue, calls the trampoline with its current index and notifies the Queue
-  page (`queuepage_netease_jump_complete`) when fresh. Failure/expiry clears the wait and toasts
-  "Try Again"; Radio start, source change and cancel/stop clear it. Hook 51 only reads and takes
-  the session lock; it never calls UI.
+  page (`queuepage_netease_jump_complete`) when fresh. An invalid/trial target is removed and
+  jumps to the next playable row immediately. Failure/expiry clears the wait and toasts "Try
+  Again"; Radio start, source change and cancel/stop clear it. Hook 51 only reads and takes the
+  session lock; it never calls UI.
 - **Hook 16** (`rd_start_player`, stock `mclStartPlayer` `START_PLAYER`, pinned in `tools/pod.py`):
   stops Radio for local music, clears Radio failure markers and calls `so_started()` before stock
   `start_player` (used by Radio hand-over, Card Script and song operations).
@@ -401,7 +405,8 @@ without the session lock while inactive).
 `patch/nelyric.c` fetches line-synced lyrics through the API worker. The session's 500 ms
 `ne_play_step` timer calls `ne_lyric_step`; a song is fetched only after hook 49 asks for its
 `.lrc` or the visible lyrics page (Now Playing's lyrics slot or the idle lyrics page) marks it
-wanted, and never while the screen is dark. A cache hit at
+wanted, and never while the screen is dark. Leaving the lyrics page, backgrounding or going
+dark clears that wish and stops retries. A cache hit at
 `/mnt/mmc/.m1plus/ne-lyrics/<fnv1a32>.lrc` (hook 49 in `patch/lyrics.c`, UI thread) needs no
 request; otherwise `ne_api_lyric` queues one `NE_KIND_LYRIC` job (one in flight per song) to
 `/api/song/lyric`. The worker decodes `lrc.lyric` to UTF-8 keeping line feeds, rejects
@@ -468,14 +473,12 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
   / 128 MiB lyrics. List cache: 1 MiB/file, 256 files, 16 MiB total. Page stack: 8 frames.
 - Offline cache: see Offline cache for limits (2 GiB, 512 MiB/file, 2048 entries, 2 MiB index,
   32 MiB reserve); files stay out of the library and survive Sign Out.
-- Only NetEase's plain HTTPS form POST endpoints are used; no WeAPI/EAPI encryption or account
-  switching beyond Sign Out / Import Cookie. Quality is a request preference: the server may
-  return a different level, shown on Info.
-- Stream URLs expire; URL refresh runs on the session's 500 ms timer only while playing (or for
-  Hook 51's target, even paused), prefetching the next 8 queue rows; preparation fetches the first
-  8. A stale queue row can wait up to 5 s for a fresh URL then toasts "Try Again"; a URL expiring
-  during playback is not resumed from an old link. Stock gapless preload is cancelled when the
-  next URL is replaced.
+- Only plain HTTPS form POST endpoints are used (no WeAPI/EAPI, no account switching beyond Sign
+  Out / Import Cookie); quality is a request preference and the returned level shows on Info.
+- Stream URLs expire; URL refresh runs on the session timer only while playing (or for Hook 51's
+  target, even paused), prefetching the next 8 queue rows; preparation fetches the first 8. A
+  stale row waits up to 5 s for a fresh URL then toasts "Try Again"; expired playback URLs are
+  not resumed. Replacing the next URL cancels stock gapless preload.
 - NetEase playback and cached files are not written to the local library, Favorites, Recently
   Played, recentplay/oftenplay, Queue History or listening history. Behavior is verified in the
   Unicorn payload harness with scripted servers, not real-device timing, audio continuity,
@@ -487,12 +490,10 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 
 ## Possible improvements
 
-- Show the returned level on Settings and queue rows.
-- Keep a compatibility table for response code changes and show quality fallback in the picker.
-- Add hardware checks for long playback, URL rotation, download throughput and Bluetooth timing.
+- Keep response-code compatibility and quality fallback.
+- Add hardware checks for playback, URL rotation, throughput and Bluetooth timing.
 - Lyrics are line-synced only; lyric cache needs the card; downloads are serial with no resume;
   stream records are not queued for stock gapless preload; queues cap at 500 slots.
 
-**Known gaps:** offline, stream and list caches are verified only with mocked stock calls in
-Unicorn; `.part` data is not resumed across restarts, list cache trims by mtime and list likes
-are not persisted.
+**Known gaps:** caches are verified only with mocked stock calls in Unicorn; `.part` data is not
+resumed across restarts, list cache trims by mtime and likes are not persisted.

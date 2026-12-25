@@ -1591,7 +1591,10 @@ static void np_page_reset(void) {
 
 static int np_on_page(void *ctx, void *e) {
     (void)e;
-    if (np.win && ctx == np.sv) np_page_reset(), np_dots_flash();
+    if (np.win && ctx == np.sv) {
+        np_page_reset(), np_dots_flash();
+        if (widget_get_prop_int(np.sv, "value", NP_ART_PAGE) != NPN_PAGE || np.non) ne_lyric_clear_want();
+    }
     return RET_OK;
 }
 
@@ -1950,6 +1953,8 @@ static void np_work_lit(void) {
     ly_tick(); /* the lyrics page (patch/lyrics.c) */
     if (np.sv && widget_get_prop_int(np.sv, "value", NP_ART_PAGE) == NPN_PAGE && !np.non)
         ne_lyric_request_current(); /* only fetch lyrics while the lyrics page is shown */
+    else
+        ne_lyric_clear_want();
     np_fav_sync();
     np_mode_sync();
     np_skip_sync();
@@ -1960,7 +1965,10 @@ static void np_work(void) {
                                * the menu's foreground handler resolves the cover key. */
     np_art_sync(
         np_art_live()); /* a pause seen with the screen dark or another page in front: the cover is just small */
-    if (!m1_screen_lit()) return;
+    if (!m1_screen_lit()) {
+        ne_lyric_clear_want();
+        return;
+    }
     np_work_lit();
 }
 
@@ -2025,6 +2033,7 @@ static int np_tick(const void *timer) {
 /* The page is over (or replaced): the timer goes, the status bar is black again, the state is cleared. */
 static void np_stop(void) {
     np_bar_black();
+    ne_lyric_clear_want();
     ly_stop();
     free(np.ntext);
     free(np.npd);
@@ -2116,6 +2125,7 @@ static int np_on_background(void *ctx, void *e) {
     np_scrub_look(0, 0); /* a touch the new window took: the progress bar is thin again, at once */
     if (np.barok) np.fg = 0;
     np.tipw = 0; /* not shown on this open: the page was left first */
+    ne_lyric_clear_want();
     np_bar_black();
     return RET_OK;
 }
