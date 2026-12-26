@@ -134,8 +134,8 @@ generation and artist `area`/`type`/`initial`; **Back** closes a sheet/popup fir
 restores scroll/filters and reloads (closing at root). Menu rows use the 24 px icon at x 16, text
 x 56, hairline and chevron; cover rows use a 40 px tile at x 8, text x 56. Track rows use 20 px
 white title / 18 px grey sub at `LIST_TITLE_Y`/`LIST_SUB_Y`, 64 px pitch, `VIP`/`TRIAL` badges and
-the `...` zone opening the row sheet. Liked song rows (track/API-menu kinds) reserve 16 px and
-paint the 10 px grey `sg_star` after the fitted title, except on the Favorites list; `np_likes_step`
+the `...` zone opening the row sheet. Liked song rows (track/API-menu kinds) reserve 18 px and
+paint the 12 px grey `sg_star` after the fitted title, except on the Favorites list; `np_likes_step`
 syncs likes and repaints when `ne_likes_gen` changes. Play/Shuffle, scan/import and hidden controls
 follow shared asset rules.
 

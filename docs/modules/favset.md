@@ -8,9 +8,9 @@ A favourite song shows a small grey star right after its title in the list rows.
 
 ## What the user sees
 
-- **The star**: Lucide `star` filled solid, `FS_STAR` 10 px square, `#8E8E93` (`FS_STAR_RGB`). It is always this grey and never takes the accent.
+- **The star**: Lucide `star` filled solid, `FS_STAR` 12 px square, `#8E8E93` (`FS_STAR_RGB`). It is always this grey and never takes the accent.
 - **Where**: `FS_STAR_GAP` 6 px after the last drawn pixel of the title (after the ellipsis when the title is cut). Its centre is `FS_STAR_DY` -1 px from the middle of the title's text box (1 px above it): on the middle of the capitals and digits, which sit 2 px above it, within half a pixel.
-- **Room**: a favourite's title has `FS_STAR_ROOM` 16 px (star plus gap) less room, so only favourite rows are cut earlier. Other rows are unchanged, pixel for pixel.
+- **Room**: a favourite's title has `FS_STAR_ROOM` 18 px (star plus gap) less room, so only favourite rows are cut earlier. Other rows are unchanged, pixel for pixel.
 - **Where it shows**: every list of the Songs page (the library, playlists, genre and artist songs, Recently Added / Played, Most Played, Hi-Res) the album page, the Queue page (Up Next and the earlier tracks of folder playback, never the playing track's header), Folders (audio files only: no folder, playlist file or storage) and Search (song rows). Not in the Favorites list itself (every
   row would have it), stock's or a source's. A source's row (Subsonic) shows it from `ls_row_t.fav`, the server's star, not from the set; the Queue page has no such flag, so a server track there has none.
 - **Which songs**: music favourites only (the Queue page also skips a server track by `qp_srv`). Podcast episodes and audiobook parts saved in the same table are not favourites here.
