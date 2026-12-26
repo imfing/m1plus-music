@@ -25,6 +25,7 @@
 #include "radio.h"
 #include "fnv.h"
 #include "entries.h"
+#include "lvextra_pages.h"
 
 #define LK_N 6
 
@@ -82,7 +83,8 @@ static int lk_mini(void *win, void **w) {
     lk_str(w[0], "bg_image", "mb_glass"); /* the asset's card already has a transparent bg_color */
     lk_font(w[2], LK_TITLE_PX);
     lk_font(w[3], LK_ARTIST_PX);
-    lk_str(w[3], "text_color", LK_ARTIST_RGB);
+    if (pal_light()) lk_str(w[2], "text_color", "#161616");
+    lk_str(w[3], "text_color", pal_light() ? "#5A5A60" : LK_ARTIST_RGB);
     return 1;
 }
 
@@ -740,194 +742,5 @@ int lk_layout(void) { return set_read(LK_LAYOUT_FILE, 0) == '1'; }
 /* Choose the layout (0 Large Cover, 1 Mini Player), saved atomically; the layout, or -1 (unknown, or not saved: the saved one is unchanged). It applies the next time the lock screen opens. */
 int lk_layout_set(int layout) { return home_set_digit(LK_LAYOUT_FILE, layout, 1); }
 
-/* ---------------------------------------------------------------------------
- * The Wallpaper picker (Settings > Lock Screen > Wallpaper, page m1plus_lockwall; docs/modules/lockscreen.md "Wallpaper picker").
- *
- * Stock's systemset/screensaver_page lists the wallpaper in a grid it builds in code (init 0x4ac864, cell builder 0x4ac59c, tap handler 0x4abf8c). This is the same grid under our navbar, with the same entries
- * and the same writes, so stock's page, stock's lock screen and ours always agree; no file of ours.
- *  - The entries are stock's: get_screensaver_image (0x4d7e1c, the call stock's init makes first) fills the deque pdeq_screensaverlist (LOCK_LIST) with the name "screensaver_default" and then the pictures of
- *    /mnt/mmc/lockscreenimage that stock accepts (up to five .jpg / .png / .jpeg of exactly 320 x 480 under 1 MiB, in directory order), and puts a chosen picture that can no longer be read back to the default.
- *    The strings are copied (lw.path): a later stock page that rebuilds the deque cannot change what a tap of ours writes.
- *  - A tap on another entry than the chosen one does what stock's handler does, in its order: the old mark off, the new mark on, the global screensaver_picture (LOCK_PICTURE) = the entry, then
- *    toolsWriteConfig("/mnt/data/config.ini", "SYSSET", "SCREENSAVERPATH", picture). No refresh flag. The lock screen reads the global every time it is built; config_init reads the key at boot.
- *  - The chosen entry is found by comparing the strings with screensaver_picture (stock's way). When it is none of the entries (a readable picture that is no longer accepted) no cell is marked, and a tap on
- *    Default writes (stock's handler does nothing then: it takes cell 0 as the old one and returns at once).
- *  - Thumbnails are the widgets' own images (image_base_set_image: the resource name for Default, "file://<path>" for a picture, drawn by AWTK's scale_auto into 90 x 135 as stock draws them). Stock decodes each picture
- *    twice before its page is shown; here a picture is set per timer tick (LW_TICK_MS) so the page is up at once and the decodes (the first paint after each set) come one at a time between touches.
- */
-#define LW_N 6 /* the Default entry and up to five pictures */
-#define LW_PATH 208 /* stock's own limit: directory + name < 201 characters, and a NUL */
-#define LW_TICK_MS 40
-#define LW_CLEAR_RGB "#00000000"
-#define LW_CONFIG "/mnt/data/config.ini"
-#define LW_DEFAULT "screensaver_default"
-#define LW_PICTURE_SIZE 0x100 /* the size stock gives screensaver_picture */
-
-static struct {
-    void *win, *cell[LW_N], *mark[LW_N];
-    unsigned timer; /* the thumbnail timer, 0 none */
-    int n; /* entries shown */
-    int next; /* the next entry whose picture is still to be set */
-    int fg; /* the page is in front */
-    char path[LW_N][LW_PATH];
-} lw __attribute__((section(".scratch")));
-
-/* The entry that is the chosen picture, -1 when none of them is. */
-static int lw_chosen(void) {
-    int i;
-    for (i = 0; i < lw.n; ++i)
-        if (strcmp(lw.path[i], (const char *)LOCK_PICTURE) == 0) return i;
-    return -1;
-}
-
-/* Stock: widget_use_style(cell, picture_selected_style / picture_unselect_style), then image_base_set_image(mark, screensaver_selected / screensaver_unselect).
- * Stock's selected border is orange (#FE7E40); ours is the accent (pal_fill: Neutral's #EEEEEC by default and under the kill switch), as the payload draws it (ui_ink: dark in Light Mode when neutral). */
-static void lw_mark(int i, int on) {
-    static const char hex[] = "0123456789ABCDEF";
-    char rgb[8];
-    unsigned c = ui_ink(pal_fill()); /* color_t: bytes r, g, b, a */
-    int k;
-    rgb[0] = '#';
-    for (k = 0; k < 3; ++k) {
-        unsigned b = (c >> (8 * k)) & 0xff;
-        rgb[1 + 2 * k] = hex[b >> 4];
-        rgb[2 + 2 * k] = hex[b & 15];
-    }
-    rgb[7] = 0;
-    lk_str(lw.cell[i], "border_color", on ? rgb : LW_CLEAR_RGB);
-    image_base_set_image(lw.mark[i], on ? "screensaver_selected" : "screensaver_unselect");
-}
-
-static void lw_marks(void) {
-    int i, c = lw_chosen();
-    for (i = 0; i < lw.n; ++i) lw_mark(i, i == c);
-}
-
-static void lw_load(int i) {
-    char url[LW_PATH + 8];
-    if (i == 0) {
-        image_base_set_image(lw.cell[0], lw.path[0]); /* the resource */
-        return;
-    }
-    snprintf(url, sizeof url, "file://%s", lw.path[i]);
-    image_base_set_image(lw.cell[i], url);
-}
-
-static int lw_tick(const void *timer) {
-    (void)timer;
-    if (!lw.win || !lw.fg) {
-        lw.timer = 0;
-        return RET_OK;
-    }
-    if (lw.next < lw.n) lw_load(lw.next++);
-    if (lw.next < lw.n) return RET_REPEAT;
-    lw.timer = 0;
-    return RET_OK;
-}
-
-static void lw_unarm(void) { m1_timer_stop(&lw.timer); }
-
-/* Arm the thumbnail timer; a refused timer loads the rest at once (stock's own way). */
-static void lw_arm(void) {
-    if (lw.next >= lw.n || lw.timer) return;
-    lw.timer = timer_add(lw_tick, (void *)0, LW_TICK_MS);
-    while (!lw.timer && lw.next < lw.n) lw_load(lw.next++);
-}
-
-static int lw_on_destroy(void *ctx, void *e) {
-    (void)e;
-    if (ctx != lw.win) return RET_OK; /* an earlier window's end leaves a newer page alone */
-    lw_unarm();
-    memset(&lw, 0, sizeof lw);
-    return RET_OK;
-}
-
-static int lw_on_background(void *ctx, void *e) {
-    (void)e;
-    if (!lw.win || ctx != lw.win) return RET_OK;
-    lw.fg = 0;
-    lw_unarm();
-    return RET_OK;
-}
-
-/* Back in front: the choice may have been changed on stock's page meanwhile (the entries are the ones listed when the page opened). */
-static int lw_on_foreground(void *ctx, void *e) {
-    (void)e;
-    if (!lw.win || ctx != lw.win) return RET_OK;
-    lw.fg = 1;
-    lw_marks();
-    lw_arm();
-    return RET_OK;
-}
-
-/* Stock's tap handler 0x4abf8c for cell i. */
-static int lw_on_click(void *ctx, void *e) {
-    int i = (int)(unsigned long)ctx - 1, old;
-    (void)e;
-    if (!lw.win || i < 0 || i >= lw.n) return RET_OK;
-    old = lw_chosen();
-    if (i == old) return RET_OK; /* the chosen one again: nothing */
-    if (old >= 0) lw_mark(old, 0);
-    lw_mark(i, 1);
-    snprintf((char *)LOCK_PICTURE, LW_PICTURE_SIZE, "%s", lw.path[i]);
-    toolsWriteConfig(LW_CONFIG, "SYSSET", "SCREENSAVERPATH", (const char *)LOCK_PICTURE);
-    return RET_OK;
-}
-
-/* Open the picker from the Lock Screen page's Wallpaper row. 0 once it is up (or already open); -1 when it could not open (nothing is left of it). */
-int lkwp_open(void) {
-    char name[16];
-    void *list;
-    int i, n, ok = 1;
-    if (lw.win) return 0;
-    memset(&lw, 0, sizeof lw);
-    lw.win = window_open("m1plus_lockwall");
-    if (!lw.win) {
-        memset(&lw, 0, sizeof lw);
-        return -1;
-    }
-    lw.fg = 1;
-    for (i = 0; i < LW_N && ok; ++i) {
-        snprintf(name, sizeof name, "imgcover%d", i);
-        lw.cell[i] = widget_lookup(lw.win, name, 1);
-        snprintf(name, sizeof name, "img_choice%d", i);
-        lw.mark[i] = widget_lookup(lw.win, name, 1);
-        ok = lw.cell[i] && lw.mark[i];
-    }
-    if (ok)
-        ok = widget_on(lw.win, EVT_DESTROY, lw_on_destroy, lw.win) &&
-             widget_on(lw.win, EVT_WINDOW_TO_BG, lw_on_background, lw.win) &&
-             widget_on(lw.win, EVT_WINDOW_TO_FG, lw_on_foreground, lw.win);
-    if (!ok) {
-        navigator_back(); /* an asset that is not ours, or a refused handler: the destroy handler (if bound) forgets the state */
-        if (lw.win) memset(&lw, 0, sizeof lw);
-        return -1;
-    }
-    m1_bind(lw.win, "btn_return", m1_on_back, (void *)0);
-    m1_bind(lw.win, "btn_backtoplayer", m1_on_player, (void *)0);
-    get_screensaver_image(); /* stock's list, first (it may set an unreadable chosen picture back to the default) */
-    list = *(void **)LOCK_LIST;
-    n = list ? (int)deque_size(list) : 0;
-    if (n > LW_N) n = LW_N;
-    for (i = 0; i < n; ++i) {
-        const char *s = (const char *)deque_at(list, (unsigned)i);
-        snprintf(lw.path[i], LW_PATH, "%s", s ? s : "");
-    }
-    if (n < 1) { /* no list at all: the Default entry alone */
-        n = 1;
-        snprintf(lw.path[0], LW_PATH, "%s", LW_DEFAULT);
-    }
-    lw.n = n;
-    for (i = 0; i < n; ++i) {
-        widget_on(lw.cell[i], EVT_CLICK, lw_on_click,
-                  (void *)(unsigned long)(i + 1)); /* (a refused one leaves that cell without a tap) */
-        widget_set_visible(lw.cell[i], 1, 0);
-        widget_set_sensitive(lw.cell[i], 1);
-    }
-    lw_marks();
-    lw_load(0); /* Default: a resource, cheap */
-    lw.next = 1;
-    lw_arm();
-    widget_invalidate_force(lw.win, (void *)0);
-    return 0;
-}
+/* Wallpaper picker (Settings > Lock Screen > Wallpaper): UI lives in patch/lvextra_pages.c (lvlockwp_open). */
+int lkwp_open(void) { return lvlockwp_open(); }

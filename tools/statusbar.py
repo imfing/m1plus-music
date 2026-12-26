@@ -18,6 +18,7 @@ import battery_art
 EDGE, GAP, RGAP, BAT_GAP = 10, 4, 3, 5   # left margin of the left group and right margin of the battery; spacing inside the left group; spacing inside the right group (patch/lineout.h SLEEP_GAP) and from it to the battery. The right group is spaced by shape: Wi-Fi's fan is narrow at the bottom and the moon is hollow on its right, so they sit RGAP px from the mark before them, and the moon, SyncLink and the sync arrows carry 3, 2 and 1 px of empty canvas on the left (tools/status_art.py), which puts them 6, 5 and 4 px from it
 SMALL_PX, CLOCK_PX = 16, 18      # volume number, clock
 PCT_PX, PCT_FACE, PCT_RGB, PCT_DY = 15, 'lyrics', '#000000', 1   # the battery percentage (patch/battery.c; hidden unless Settings > Battery > Battery Percentage is on): black digits in the bold face, centred in the battery's body (battery_parts); the box is PCT_PX high, PCT_DY px below the body's top (so it ends 2 px below the body): AWTK centres the whole line and puts the baseline int(ascender * scale) below its top, and digits have no descender, so this puts their ink, 9.3 px tall, 2.7 px below the body's top and 2 px above its bottom; "100" is 1 px from the rim
+SHUF_WIDGET, SHUF_IMAGE, SHUF_W = 'pod_shuf', 'pod_bar_shuf', 14   # the shuffle icon (patch/lineout.h SHUF_IND; tools/mod_icons.py SHUF_BAR, 14 x 18): in view_bar_left right after img_playstate, in both bar copies, hidden and insensitive until patch/lineout.c shows it while Shuffle mode is active
 LO_WIDGET, LO_IMAGE, LO_W = 'pod_lo', 'pod_bar_lo', 26   # the Line Out pill (patch/lineout.h LO_PILL; tools/mod_icons.py LO_BAR, 26 x 16): in view_bar_left right after label_volume, in both bar copies; the widget is label_volume's VOLUME_W wide with the image centred, so the icons after it do not move
 SYNC_WIDGET, SYNC_IMAGE, SYNC_W = 'pod_sync', 'pod_bar_sync', 16   # the sync icon (patch/lineout.h SYNC_IND; tools/mod_icons.py SYNC_BAR, 16 x 18): in view_bar_right right after img_btclass, in both bar copies, hidden and insensitive until patch/lineout.c shows it while a cover or duration build runs
 SLEEP_WIDGET, SLEEP_IMAGE, SLEEP_W = 'pod_sleep', 'pod_bar_sleep', 17   # the sleep timer icon (patch/lineout.h SLEEP_IND; tools/mod_icons.py SLEEP_BAR, 17 x 16): in view_bar_right right after pod_sync, in both bar copies, hidden and insensitive until patch/lineout.c shows it while a Sleep Timer is running
@@ -49,6 +50,9 @@ def apply(bar):
     right.x = img.x - BAT_GAP - right.w
     wifi = right.find('img_wifi'); assert wifi is not None, 'unexpected status bar layout'
     wifi.w = WIFI_W
+    play = left.find('img_playstate'); assert play is not None and left.find(SHUF_WIDGET) is None, 'unexpected status bar layout'
+    shuf = Widget('image', 0, 0, SHUF_W, 0, [('name', SHUF_WIDGET), ('image', SHUF_IMAGE), ('draw_type', 'center'), ('visible', 'false'), ('sensitive', 'false')])
+    left.children.insert(left.children.index(play) + 1, shuf)   # right after img_playstate: hidden and insensitive, the layouter skips it until patch/lineout.c shows it while Shuffle mode is active
     assert left.find(LO_WIDGET) is None, 'the Line Out pill is already in the bar'
     pill = Widget('image', 0, 0, VOLUME_W, 0, [('name', LO_WIDGET), ('image', LO_IMAGE), ('draw_type', 'center'), ('visible', 'false'), ('sensitive', 'false')])
     left.children.insert(left.children.index(vol) + 1, pill)   # right after label_volume: hidden and insensitive, the layouter skips it until patch/lineout.c swaps it for the label

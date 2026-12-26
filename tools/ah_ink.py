@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The album page header's visual rhythm: where the ink of each text line really is (tools/stb_raster.py, the stb_truetype
 rasterizer the device uses, on the tree's default.ttf) and the gaps between the lines. Shared by tools/pod_dailymix.py and
-the tests (test/pod/albumpage.py, test/pod/dmpage.py).
+the tests (test/pod/dmpage.py).
 
 An AWTK label draws its line box (font_size high) centred in the widget; the baseline is `StbFont.baseline(px)` below the line box
 top. The ink the eye measures a gap from: the top of the capitals / digits (CAP, from "H" and "0") above the baseline, and the

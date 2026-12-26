@@ -71,19 +71,3 @@ int disp_rotate_toggle(void) {
     *(volatile unsigned char *)ROTATE_FLAG = 1;
     return to;
 }
-
-/* The brightness card. Its slider has the name of stock's (slider_brightness), so stock's own two handlers are bound to it with the window as their context, as stock's page binds them (tools/pod.py
- * LOCKSCREEN_PINS): the drag (the word lightness, the pending flag) and the release (the backlight, [SYSSET] LIGHTNESS) are stock's code. disp_refresh is stock's refresh: the slider at the word lightness
- * (called when the page opens and each time it is back in front: the pull-down's slider changes the same word). A page without the slider or the hidden label_brightness leaves both alone. */
-void disp_refresh(void *win) {
-    if (win && widget_lookup(win, "slider_brightness", 1) && widget_lookup(win, "label_brightness", 1))
-        brightness_refresh(win);
-}
-
-void disp_opened(void *win) {
-    void *s = win ? widget_lookup(win, "slider_brightness", 1) : (void *)0;
-    if (!s || !widget_lookup(win, "label_brightness", 1)) return;
-    brightness_refresh(win); /* before the handlers are bound: setting the slider is not a change to save */
-    widget_on(s, EVT_VALUE_CHANGING, (void *)BRIGHT_CHANGING, win);
-    widget_on(s, EVT_VALUE_CHANGED, (void *)BRIGHT_CHANGED, win);
-}

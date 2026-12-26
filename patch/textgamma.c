@@ -13,6 +13,8 @@
 #include "offsets.inc"
 #include "stock.h"
 #include "home.h"
+#include "palette.h"
+#include "lvpage.h"
 #include "textgamma.h"
 
 static const unsigned char tg_lut[256] = TEXT_GAMMA_LUT, tg_soft_lut[256] = TEXT_GAMMA_SOFT_LUT;
@@ -23,6 +25,7 @@ static unsigned tg_u16(const unsigned char *p) { return (unsigned)p[0] | (unsign
 
 int tg_get_glyph(unsigned char *f, unsigned ch, unsigned size, unsigned char *out) {
     unsigned char *data;
+    const unsigned char *lut;
     unsigned i, n;
     int rc;
     if (!glyph_cache_lookup(f + FONT_CACHE, ch, size, out)) return 0; /* a hit: mapped when it was rasterized */
@@ -31,7 +34,8 @@ int tg_get_glyph(unsigned char *f, unsigned ch, unsigned size, unsigned char *ou
     data = (unsigned char *)(unsigned long)(tg_u16(out + GLYPH_DATA) | tg_u16(out + GLYPH_DATA + 2) << 16);
     if (!data) return rc;
     n = tg_u16(out + GLYPH_W) * tg_u16(out + GLYPH_H);
-    for (i = 0; i < n; i++) data[i] = (tg_soft ? tg_soft_lut : tg_lut)[data[i]];
+    lut = tg_soft || pal_light() ? tg_soft_lut : tg_lut;
+    for (i = 0; i < n; i++) data[i] = lut[data[i]];
     return rc;
 }
 
@@ -39,6 +43,12 @@ int tg_get_glyph(unsigned char *f, unsigned ch, unsigned size, unsigned char *ou
 int tg_stb_slot(const unsigned char *f) {
     unsigned s = *(const unsigned *)(f + FONT_GET_GLYPH);
     return s == STB_GET_GLYPH || s == (unsigned)(unsigned long)tg_get_glyph;
+}
+
+void tg_flush(void) {
+    void *fm = font_manager();
+    if (fm) font_manager_shrink_cache(fm, 0);
+    lvu_glyph_clear();
 }
 
 /* Installs (or, with the kill switch, restores) the wrapper on the default font f. Only the slot changes: the glyph
@@ -52,17 +62,18 @@ void tg_apply(void *fm, unsigned char *f) {
     if (*slot == want) return;
     *slot = want;
     font_manager_shrink_cache(fm, 0); /* the cached glyphs are the old (un)mapped masks */
+    lvu_glyph_clear();
     wm = window_manager();
     if (wm) widget_invalidate_force(wm, (void *)0);
 }
 
-/* The Pod's screen is dark text on white, where G 1.45 makes the text heavy: while it is in front (on: its open and foreground; off: its background
- * and destroy), masks are mapped through TEXT_GAMMA_SOFT_LUT. The cache key has no gamma, so every change empties the glyph cache (the fonts' masks
- * are rasterized again as they are drawn). With the kill switch the wrapper is not installed and the table is never read. */
+/* Dark text on white (the Pod or Light Mode) reads heavy at G 1.45, so masks are mapped through TEXT_GAMMA_SOFT_LUT
+ * (G 1.15) whenever the Pod is in front or pal_light() is active. Leaving the Pod in Light Mode keeps the soft table.
+ * The cache key has no gamma, so every effective change empties both AWTK's and LVGL's glyph caches. */
 void tg_soften(int on) {
-    void *fm = font_manager();
+    int was = tg_soft || pal_light();
     on = on != 0;
     if (on == tg_soft) return;
     tg_soft = on;
-    if (fm) font_manager_shrink_cache(fm, 0);
+    if ((tg_soft || pal_light()) != was) tg_flush();
 }

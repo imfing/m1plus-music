@@ -24,16 +24,18 @@
 #include "offsets.inc"
 #include "stock.h"
 #include "home.h"
+#include "common.h"
 #include "palette.h"
 #include "entries.h"
-#include "podcasts.h"
+#include "textgamma.h"
 
 static struct {
     int read; /* the setting has been read */
-    int mode; /* the saved background: 0 Black, 1 Tinted, 2 Light, 3 Light Auto */
+    int mode; /* the saved background: 0 Black, 2 Light, 3 Light Auto */
+    int tint; /* the saved Tinted switch: 0 off, 1 on */
     int day; /* Light Auto: the clock says light */
     int on; /* the answer pal_light gives */
-    int tint_on; /* effective Tinted: the setting is Tinted, an accent is chosen, and no kill switch */
+    int tint_on; /* effective Tinted: the switch is on, an accent is chosen, and no kill switch (works in Dark & Light) */
     int acc; /* the saved accent, 0 .. ACC_COUNT - 1 */
     int acc_on; /* the answer pal_accent gives: the saved accent, or 0 under the kill switch or the bad-boot note */
     unsigned timer;
@@ -43,6 +45,7 @@ static struct {
     int exempt;
     int cover; /* the cover-tinted page the top window is: PAL_COVER_* (0 none) */
     void *bar; /* pal_bar_follow: the status bar whose paints are listened to */
+    int in_bar; /* 1 between system_bar's EVT_BEFORE_PAINT and EVT_AFTER_PAINT */
     unsigned bar_seen; /* one bit per answer (pal_kind) the bar was painted with since its last whole repaint */
 } pal __attribute__((section(".scratch")));
 
@@ -50,6 +53,7 @@ static const char keep_names[] = LIGHT_KEEP;
 static const char surface_names[] =
     TINT_SURFACE; /* the images the Tinted background tints (tools/palette.py TINT_SURFACE) */
 static const char whole_names[] = LIGHT_WHOLE;
+static const char glass_names[] = LIGHT_GLASS;
 static const char exempt_names[] = LIGHT_EXEMPT;
 static const char cover_names[] =
     LIGHT_COVER; /* the cover-tinted pages (tools/palette.py COVER_PAGES), in the order of the PAL_COVER_* codes */
@@ -149,6 +153,7 @@ static int pal_role(unsigned *c, unsigned acc) {
         surface = RGBW(ACC_QPILL);
     else
         return 0;
+    if (pal.on) surface = light_flip(surface);
     *c = (*c & 0xff000000u) |
          (pal_tint(pal.tint_on ? pal_mix(surface, acc, ACC_WASH) : surface, acc) &
           0xffffffu); /* the pressed surface: the rest colour tinted (Tinted: the tinted rest colour, tinted again) */
@@ -161,10 +166,12 @@ static int pal_role(unsigned *c, unsigned acc) {
  * either way.
  */
 unsigned pal_map(unsigned c) {
-    unsigned acc = pal_accent_color(pal_accent());
+    unsigned acc;
+    if (!pal.read) pal_load();
+    acc = pal_accent_color(pal.acc_on);
     if (acc != ACC_NEUTRAL_WORD && pal_role(&c, acc)) return c;
-    if (pal_light())
-        c = light_flip(c);
+    if (pal.on)
+        c = c == 0x82000000u ? 0x70000000u : light_flip(c); /* modal scrim dims clearly in Light too, not white fog */
     else if (pal.tint_on && acc != ACC_NEUTRAL_WORD && !pal_cover_page())
         c = pal_wash(c, acc);
     return c;
@@ -185,13 +192,26 @@ int pal_active(void) {
 /* ---------------------------------------------------------------------------
  * The setting and the clock.
  */
-static int pal_read_mode(void) {
+static inline int pal_read_bg_raw(void) {
     char b[4];
     int fd = open(BG_FILE, O_RDONLY, 0), n;
     if (fd < 0) return 0;
     n = read(fd, b, sizeof b);
     close(fd);
     return n >= 1 && b[0] >= '1' && b[0] <= '3' && (n == 1 || (n == 2 && b[1] == '\n')) ? b[0] - '0' : 0;
+}
+
+static inline int pal_read_tint_file(int def) {
+    char b[4];
+    int fd = open(TINT_FILE, O_RDONLY, 0), n;
+    if (fd < 0) return def;
+    n = read(fd, b, sizeof b);
+    close(fd);
+    return n >= 1 && b[0] == '1' && (n == 1 || (n == 2 && b[1] == '\n'));
+}
+
+static inline void pal_tint_ensure(void) {
+    if (pal.tint < 0) pal.tint = pal_read_tint_file(0);
 }
 
 /* The device's hour is in LIGHT_FROM .. LIGHT_UNTIL - 1 (struct tm: tm_hour at +8). A clock that cannot be read is night, as q2-pod's. */
@@ -210,32 +230,34 @@ static int pal_read_accent(void) {
 /* What the settings, the kill switch and the bad-boot note (an earlier boot failed: stock until re-enabled) say now: sets the effective background (pal.on) and accent (pal.acc_on),
  * and tells whether either changed. */
 static int pal_refresh(void) {
-    int on = 0, acc = 0, tint = 0, changed;
+    int on = 0, acc = 0, tint = 0, changed, light_changed;
     if (!(home_off() || access(BAD_NOTE, F_OK) == 0)) {
         if (pal.mode == 3) pal.day = pal_day();
         on = pal.mode == 2 || (pal.mode == 3 && pal.day);
         acc = pal.acc;
-        tint = pal.mode == 1 && acc; /* Tinted with no accent has no hue to tint with: Black */
+        if (acc) pal_tint_ensure();
+        tint = acc && pal.tint > 0; /* Tinted with no accent has no hue to tint with */
     }
-    changed = on != pal.on || acc != pal.acc_on || tint != pal.tint_on;
+    light_changed = on != pal.on;
+    changed = light_changed || acc != pal.acc_on || tint != pal.tint_on;
     pal.on = on, pal.acc_on = acc, pal.tint_on = tint;
-    return changed;
+    return changed | (light_changed << 1);
 }
 
 /* The effective mode changed: the cached images were flipped (or not) when they were decoded, so drop them, then repaint everything. */
-static void pal_apply(void) {
+static void pal_apply(int relight) {
     void *wm;
     image_manager_unload_all(image_manager());
-    ab_relight();
-    np_relight();
-    pg_relight();
+    if (relight) tg_flush();
+    vol_relight();
     wm = window_manager();
     if (wm) widget_invalidate_force(wm, (void *)0);
 }
 
 static int pal_tick(const void *timer) {
+    int ch;
     (void)timer;
-    if (pal_refresh()) pal_apply();
+    if ((ch = pal_refresh()) != 0) pal_apply(ch & 2);
     return pal.mode || pal.acc ? RET_REPEAT : RET_OK; /* RET_OK ends it: both settings went back to Off / Neutral */
 }
 
@@ -249,9 +271,11 @@ static void pal_arm(void) {
 }
 
 static void pal_load(void) {
+    int raw = pal_read_bg_raw();
     pal.read = 1;
-    pal.mode = pal_read_mode();
+    pal.mode = raw == 1 ? 0 : raw;
     pal.acc = pal_read_accent();
+    pal.tint = pal.acc || raw == 1 ? pal_read_tint_file(raw == 1) : -1;
     pal_refresh();
     pal_arm();
 }
@@ -261,17 +285,45 @@ int pal_light(void) {
     return pal.on;
 }
 
+int pal_tinted(void) {
+    if (!pal.read) pal_load();
+    return pal.tint_on;
+}
+
+int pal_tint_saved(void) {
+    if (!pal.read) pal_load();
+    pal_tint_ensure();
+    return pal.tint;
+}
+
+int pal_tint_toggle(void) {
+    int next;
+    if (!pal.read) pal_load();
+    pal_tint_ensure();
+    next = !pal.tint;
+    if (home_set_digit(TINT_FILE, next, 1) < 0) return -1;
+    pal.tint = next;
+    if (pal_refresh()) pal_apply(0);
+    pal_arm();
+    return next;
+}
+
 int pal_bg_mode(void) {
     if (!pal.read) pal_load();
     return pal.mode;
 }
 
 int pal_bg_set(int mode) {
-    if (mode < 0 || mode > 3) return -1;
+    if (mode != 0 && mode != 2 && mode != 3) return -1;
     if (!pal.read) pal_load();
+    /* Preserve migrated legacy BG_FILE == "1" tint before overwriting BG_FILE. */
+    if (pal.tint > 0 && access(TINT_FILE, F_OK) != 0) home_set_digit(TINT_FILE, 1, 1);
     if (home_set_digit(BG_FILE, mode, 3) < 0) return -1;
     pal.mode = mode;
-    if (pal_refresh()) pal_apply();
+    {
+        int ch = pal_refresh();
+        if (ch) pal_apply(ch & 2);
+    }
     pal_arm(); /* (an Off with no accent removes the timer at once: a new arm must not wait for the tick to end it) */
     return mode;
 }
@@ -287,7 +339,7 @@ int pal_accent_set(int index) {
     if (!pal.read) pal_load();
     if (home_set_digit(ACCENT_FILE, index, ACC_COUNT - 1) < 0) return -1;
     pal.acc = index;
-    if (pal_refresh()) pal_apply();
+    if (pal_refresh()) pal_apply(0);
     pal_arm();
     return index;
 }
@@ -318,14 +370,22 @@ extern unsigned *stock_style_color_trampoline(unsigned *, void *, const char *, 
  * Pod and Cassette Mode, which have looks of their own): while one is the window manager's top main window the style hooks pass through. The cover-tinted pages (LIGHT_COVER: Now
  * Playing, the album page, the Podcasts Show page, the Daily Mix page) keep their background in the Tinted mode (pal_cover_page) and nothing else changes there. Both answers are kept
  * for as long as the top window and its name are the same pointers, so a style call costs a call to the window manager and two compares. */
-enum {
-    PAL_COVER_NP = 1,
-    PAL_COVER_AB,
-    PAL_COVER_PG,
-    PAL_COVER_DM,
-    PAL_COVER_RN,
-    PAL_COVER_IL
-}; /* tools/palette.py COVER_PAGES, in order */
+enum { PAL_COVER_NP = 1, PAL_COVER_PG, PAL_COVER_RN, PAL_COVER_IL }; /* tools/palette.py COVER_PAGES, in order */
+
+static void *pal_below_lock(void *wm, void *top) {
+    unsigned i = widget_count_children(wm);
+    int seen = 0;
+    while (i--) {
+        void *c = widget_get_child(wm, i);
+        if (!c) continue;
+        if (!seen) {
+            if (c == top) seen = 1;
+            continue;
+        }
+        if (m1_is_type(c, "window")) return c;
+    }
+    return top;
+}
 
 static void pal_look(void) {
     void *wm = window_manager(), *top;
@@ -338,6 +398,10 @@ static void pal_look(void) {
     }
     top = window_manager_get_top_main_window(wm);
     name = top ? *(const char **)((char *)top + W_NAME) : (const char *)0;
+    if (pal.in_bar && name && name[0] == 's' && !strcmp(name, "screensaver_page")) {
+        top = pal_below_lock(wm, top);
+        name = top ? *(const char **)((char *)top + W_NAME) : (const char *)0;
+    }
     if (top != pal.top || name != pal.name) {
         pal.top = top, pal.name = name, pal.exempt = pal.cover = 0;
         for (list = exempt_names; name && *list; ++list) {
@@ -353,7 +417,7 @@ static void pal_look(void) {
 
 static int pal_exempt(void) {
     pal_look();
-    return pal.exempt;
+    return pal.exempt || (pal.name && pal.name[0] == 'h' && !strcmp(pal.name, "home_page") && home_blank());
 }
 
 /* The top main window is a cover-tinted page showing a cover's tone: the Tinted wash leaves the background alone (the accent roles still apply). Windows opened over it follow their own name. */
@@ -361,14 +425,9 @@ static int pal_cover_page(void) {
     pal_look();
     switch (pal.cover) {
     case PAL_COVER_NP:
-    case PAL_COVER_DM:
     case PAL_COVER_RN:
     case PAL_COVER_IL:
         return 1;
-    case PAL_COVER_AB:
-        return ab_has_tone();
-    case PAL_COVER_PG:
-        return pg_has_tone();
     }
     return 0;
 }
@@ -384,9 +443,17 @@ static int pal_kind(void) { return pal_active() ? 1 | pal_exempt() << 1 | pal_co
  * washed) until something repainted it. So the bar's own EVT_BEFORE_PAINT (any paint of it, a part such as the clock too) records the answer it was painted with, and the bar's
  * 1 s tick (patch/lineout.c lo_set_text, the real bar only) repaints it whole once when it holds a paint made with another answer than the one for the window in front now.
  * A steady state costs a top-window lookup and a mask test per tick and per paint of the bar. */
+static int pal_bar_after(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    pal.in_bar = 0;
+    return RET_OK;
+}
+
 static int pal_bar_paint(void *ctx, void *e) {
     (void)ctx;
     (void)e;
+    pal.in_bar = 1;
     pal.bar_seen |= 1u << pal_kind();
     return RET_OK;
 }
@@ -394,10 +461,12 @@ static int pal_bar_paint(void *ctx, void *e) {
 void pal_bar_follow(void *bar) {
     unsigned now;
     if (!bar) return;
+    pal.in_bar = 0;
     if (bar !=
         pal.bar) { /* the first tick (or another bar): listen to its paints; what it shows already is unknown, so repaint it */
         if (!pal_active() || !widget_on(bar, EVT_BEFORE_PAINT, pal_bar_paint, (void *)0))
             return; /* (Black + Neutral, the kill switch: every window paints the bar alike) */
+        widget_on(bar, EVT_AFTER_PAINT, pal_bar_after, (void *)0);
         pal.bar = bar;
         pal.bar_seen = ~0u;
     }
@@ -443,13 +512,17 @@ void *m1plus_style_gradient(void *style, const char *name, void *out) {
 extern int stock_image_add_trampoline(void *, const char *, void *);
 
 static int has_prefix(const char *s, const char *prefixes) {
-    const char *p;
-    for (p = prefixes; *p;) {
-        const char *a = s, *b = p;
-        while (*b && *a == *b) ++a, ++b;
-        if (!*b) return 1;
-        while (*p++) {
+    unsigned char c0 = (unsigned char)*s;
+    const char *p = prefixes;
+    while (*p) {
+        if ((unsigned char)*p == c0) {
+            const char *a = s + 1, *b = p + 1;
+            while (*b && *a == *b) ++a, ++b;
+            if (!*b) return 1;
+            p = b;
         }
+        while (*p) ++p;
+        ++p;
     }
     return 0;
 }
@@ -464,14 +537,24 @@ static unsigned flip_channel(unsigned v, unsigned a, int premul) {
     return premul ? a ? flip_v(v * 255u / a) * a / 255 : 0 : flip_v(v);
 }
 
+static unsigned glass_v(unsigned v) {
+    if (v <= 45) return 243 + v / 4;
+    return v >= 68 ? 220 : 254 - (v - 45) * 3 / 2;
+}
+
+static unsigned glass_channel(unsigned v, unsigned a, int premul) {
+    return premul ? a ? glass_v(v * 255u / a) * a / 255 : 0 : glass_v(v);
+}
+
 /* A decoded image of the theme (a plain asset name: a '/' or ':' is a cover by path or URL, never changed) before the manager copies and caches it. LIGHT_KEEP names stay.
- * LIGHT_WHOLE names (plates and cards of ours: the settings cards, glass, sheets) flip every neutral pixel. Any other image flips whole when it has no colour (no opaque pixel more
+ * LIGHT_GLASS names (dialogs, sheets, popups) map neutral pixels to bright top-lit frosted white (no dark recessed top groove).
+ * LIGHT_WHOLE names (plates and cards of ours: the settings cards, fades, capsules) flip every neutral pixel. Any other image flips whole when it has no colour (no opaque pixel more
  * than LIGHT_CHROMA saturated) and is mostly glyph (under 1/LIGHT_SURFACE of its area opaque and darker than LIGHT_GLYPH): white marks, chevrons and status icons turn dark, while a
  * grey or dark disc keeps its white glyph. bitmap_t: w @0, h @4, flags u16 @0xc (BITMAP_PREMULTI), format u16 @0xe; the 32 bit formats 1 - 4 hold r, g, b, a at BITMAP_RGBA_AT. */
 static void light_image(const char *name, void *bitmap) {
     static const unsigned char at[4][4] = BITMAP_RGBA_AT;
     unsigned format, stride, y, x, hue = 0, solid = 0, c, a, r, g, b;
-    int w, h, whole, premul;
+    int w, h, whole, glass, premul;
     unsigned char *px, *p;
     const unsigned char *o;
     const char *s;
@@ -484,12 +567,13 @@ static void light_image(const char *name, void *bitmap) {
     if (format >= 4 || w <= 0 || h <= 0 || w > 4096 || h > 4096) return;
     stride = bitmap_get_line_length(bitmap);
     if (stride < (unsigned)w * 4) return;
-    whole = has_prefix(name, whole_names);
+    glass = has_prefix(name, glass_names);
+    whole = !glass && has_prefix(name, whole_names);
     premul = *(unsigned short *)((char *)bitmap + BITMAP_FLAGS) & BITMAP_PREMULTI;
     px = bitmap_lock_buffer_for_write(bitmap);
     if (!px) return;
     o = at[format];
-    if (!whole) {
+    if (!whole && !glass) {
         for (y = 0; !hue && y < (unsigned)h; ++y)
             for (p = px + y * stride, x = 0; x < (unsigned)w; ++x, p += 4) {
                 a = p[o[3]], r = p[o[0]], g = p[o[1]], b = p[o[2]];
@@ -508,24 +592,37 @@ static void light_image(const char *name, void *bitmap) {
         for (p = px + y * stride, x = 0; x < (unsigned)w; ++x, p += 4) {
             a = p[o[3]];
             if (!a) continue;
-            if (whole) {
+            if (whole || glass) {
                 r = p[o[0]], g = p[o[1]], b = p[o[2]];
                 if (premul) r = r * 255 / a, g = g * 255 / a, b = b * 255 / a;
                 if ((r > g ? r > b ? r : b : g > b ? g : b) - (r < g ? r < b ? r : b : g < b ? g : b) > LIGHT_SPREAD)
                     continue;
             }
-            p[o[0]] = (unsigned char)flip_channel(p[o[0]], a, premul);
-            p[o[1]] = (unsigned char)flip_channel(p[o[1]], a, premul);
-            p[o[2]] = (unsigned char)flip_channel(p[o[2]], a, premul);
+            if (glass) {
+                p[o[0]] = (unsigned char)glass_channel(p[o[0]], a, premul);
+                p[o[1]] = (unsigned char)glass_channel(p[o[1]], a, premul);
+                p[o[2]] = (unsigned char)glass_channel(p[o[2]], a, premul);
+            } else {
+                p[o[0]] = (unsigned char)flip_channel(p[o[0]], a, premul);
+                p[o[1]] = (unsigned char)flip_channel(p[o[1]], a, premul);
+                p[o[2]] = (unsigned char)flip_channel(p[o[2]], a, premul);
+            }
         }
     bitmap_unlock_buffer(bitmap);
 }
 
 /* An exact name from a NUL-ended list. */
 static int in_names(const char *s, const char *list) {
-    for (; *list; ++list) {
-        if (*s == *list && !strcmp(s, list)) return 1; /* (the first letter alone rejects nearly every name) */
-        while (*list) ++list; /* the next name */
+    unsigned char c0 = (unsigned char)*s;
+    while (*list) {
+        if ((unsigned char)*list == c0) {
+            const char *a = s + 1, *b = list + 1;
+            while (*b && *a == *b) ++a, ++b;
+            if (!*a && !*b) return 1;
+            list = b;
+        }
+        while (*list) ++list;
+        ++list;
     }
     return 0;
 }
@@ -549,6 +646,7 @@ static void accent_image(int kind, void *bitmap, unsigned acc) {
     if (!px) return;
     o = at[format];
     card = kind == 6 ? RGBW(ACC_SHUF) : ACC_CARD_WORD; /* the surface that is pressed: the card, or the Shuffle disc */
+    if ((kind == 2 || kind == 6) && pal.on) card = light_flip(card);
     card = pal_tint(pal.tint_on ? pal_mix(card, acc, ACC_WASH) : card,
                     acc); /* (Tinted: the tinted surface, tinted again) */
     for (y = 0; y < h4; ++y)
@@ -565,12 +663,13 @@ static void accent_image(int kind, void *bitmap, unsigned acc) {
                 for (i = 0; i < 3; ++i) v[i] = card >> (8 * i) & 255;
             } else if (
                 kind ==
-                6) { /* the pressed Shuffle disc: the grey disc becomes the tinted disc, the white glyph stays white, between by lightness */
+                6) { /* the pressed Shuffle disc: the grey disc becomes the tinted disc, the glyph stays white (or LIGHT_INK on Light), between by lightness */
+                unsigned glyph = pal.on ? LIGHT_INK : 255;
                 t = v[0] <= ACC_SHUF_DOWN_R ? 0 : (v[0] - ACC_SHUF_DOWN_R) * 255 / (255 - ACC_SHUF_DOWN_R);
                 if (t > 255) t = 255;
                 for (i = 0; i < 3; ++i) {
                     unsigned b = card >> (8 * i) & 255;
-                    v[i] = b + (255 - b) * t / 255;
+                    v[i] = (unsigned)((int)b + ((int)glyph - (int)b) * (int)t / 255);
                 }
             } else if (kind == 0) {
                 if (v[0] >= ACC_FILL_R) {
@@ -653,8 +752,8 @@ static void pal_image(const char *name, void *bitmap) {
     int kind = -1;
     unsigned acc;
     if (!name || !*name || !bitmap) return;
-    acc = pal_accent_color(pal_accent());
-    if (acc != ACC_NEUTRAL_WORD) {
+    acc = pal.acc_on ? pal_accent_color(pal.acc_on) : ACC_NEUTRAL_WORD;
+    if (pal.acc_on) {
         if (in_names(name, fill_names))
             kind = 0;
         else if (in_names(name, switch_names))
@@ -672,7 +771,7 @@ static void pal_image(const char *name, void *bitmap) {
     }
     if (kind >= 0)
         accent_image(kind, bitmap, acc);
-    else if (pal_light())
+    else if (pal.on)
         light_image(name, bitmap);
     else if (pal.tint_on && has_prefix(name, surface_names) && !has_slash_colon(name))
         tint_image(bitmap, acc);

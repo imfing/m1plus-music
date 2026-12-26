@@ -51,6 +51,15 @@ def play():
 def pause():
     c = _C(10); c.rrect(1, 1, 4, 13, 1.2, ON); c.rrect(6, 1, 9, 13, 1.2, ON); return c.done()
 
+def shuffle():
+    """pod_bar_shuf: two crossed arrows pointing right, matching play/pause height and weight."""
+    c = _C(14)
+    c.line([(1.2, 3.5), (3.8, 3.5), (8.6, 10.5), (11.2, 10.5)], 1.7, ON)
+    c.line([(1.2, 10.5), (3.8, 10.5), (8.6, 3.5), (11.2, 3.5)], 1.7, ON)
+    c.poly([(10.0, 1.2), (13.6, 3.5), (10.0, 5.8)], ON)
+    c.poly([(10.0, 8.2), (13.6, 10.5), (10.0, 12.8)], ON)
+    return c.done()
+
 def speaker(level):
     """bar_vol0..4: the speaker (a box and a flared cone, as macOS draws it) with 0..3 waves; 4 = muted (an x)."""
     c = _C({0: 10, 4: 19}.get(level, 22))
@@ -142,7 +151,7 @@ def ink_crop(im):
 
 def images():
     """{file name: RGBA image}: every status bar glyph at its stock canvas size."""
-    f = {'bar_play': place(play(), 14, 18), 'bar_pause': place(pause(), 14, 18),
+    f = {'bar_play': place(play(), 14, 18), 'bar_pause': place(pause(), 14, 18), 'pod_bar_shuf': place(shuffle(), 14, 18),
          'bar_bt': place(ink_crop(bluetooth(False)), 47, 20, 'r'), 'bar_btcon': place(ink_crop(bluetooth(True)), 47, 20, 'r'),
          'bar_digital': place(plug(), 18, 18),
          'bar_synclink': place(synclink(False), 16, 16, 'r'), 'bar_synclinkcon': place(synclink(True), 16, 16, 'r'),

@@ -36,24 +36,40 @@ PRESS_SURFACES = {ROLE_PRESS_ROW: (0, 0, 0), ROLE_PRESS_PILL: PILL, ROLE_PRESS_Q
 
 # Images that are never flipped, by name prefix: objects with materials of their own (the cassette, the Pod's wheel and marks), the soft shadow under the Now Playing cover, and the glass
 # the lock screen's card and the Daily Mix's Add disc put over a photo or art (their text stays white there). Every other image follows the rule below.
-KEEP = ('tape_', 'ipod_', 'np_shadow', 'lk_card', 'dm_disc', 'pod_sw')
-# Images of ours that are plates, cards and gradients rather than glyphs, flipped whole (every neutral pixel): the Settings cards, the bottom sheets, the mini player's glass pane, and the
-# black fades over a page (the navbar's, the tint under Now Playing / the album page, the lyrics scrim), which become paper fades.
-WHOLE = ('pod_cd_', 'pod_cdl_', 'pc_sheet', 'mb_glass', 'nb_fade', 'np_tint', 'np_scrim', 'ah_tint')
-# The fades over a cover-tinted page (Now Playing, the album page): they stay black on the Tinted background, as the pages' cover tones do. The other WHOLE images are surfaces the Tinted background tints.
+KEEP = ('tape_', 'ipod_', 'vinyl_', 'vu_', 'np_shadow', 'lk_card', 'dm_disc', 'pod_sw')
+# Images of ours that are plates, cards and gradients rather than glyphs, flipped whole (every neutral pixel): the Settings cards, the mini player's glass pane, and the
+# black fades over a page (the navbar's, the tint under Now Playing, the lyrics scrim), which become paper fades. GLASS: pure glass panels (dialogs, sheets, popups) mapped to bright top-lit frosted white instead of raw inversion (no dark recessed top groove). CAPSULES: the navbars' and the bottom bars' capsules, the glyph of the white Play pill, the no-cover tile, a switch that is off, the pull-down's tiles (on and off stay apart), the Queue's marks, the Daily Mix's discs.
+WHOLE = ('pod_cd_', 'pod_cdl_', 'mb_glass', 'nb_fade', 'np_tint', 'np_scrim', 'ah_tint', 'bar_wifi', 'bar_synclink')
+GLASS = ('confirminfo_bg', 'msginfo_bg', 'pl_glass', 'pq_glass', 'bk_glass', 'vs_glass', 'pc_sheet')
+CAPSULES = ('pod_nav_', 'ah_nav_', 'sg_bar_', 'sg_selall', 'ah_play', 'ah_shuffle', 'p_default', 'sset_off', 'drop_', 'sg_repeat', 'sg_shuffle', 'dp_', 'pod_vol_', 'pod_volhud_')
+# The fades over a cover-tinted page: they stay black on the Tinted background, as the pages' cover tones do. The other surfaces are tinted on the Tinted background.
 COVER_FADES = ('np_tint', 'np_scrim', 'ah_tint')
-TINT_SURFACE = tuple(n for n in WHOLE if n not in COVER_FADES)
+TINT_SURFACE = ('pod_cd_', 'pod_cdl_', 'pc_sheet', 'mb_glass', 'nb_fade')
+WHOLE += CAPSULES
 # Windows that stay as they are in Light Mode (the style hooks pass through while one is the top main window): the lock screen's wallpaper and glass card, the full-screen cover, the
-# power-off splash, and the two pages with a look of their own, the Pod and Cassette Mode.
-EXEMPT = ('screensaver_page', 'bigcover_page', 'poweroff_page', 'm1plus_ipod_page', 'm1plus_tape_page')
-# The cover-tinted pages (patch/palette.c pal_cover_page; the order is its PAL_COVER_* codes): Now Playing, the album page, the Podcasts Show page, the Daily Mix page and the idle lyrics page. While one is the top main
-# window and shows a cover's tone (the album page once tinted, the Show page but not the shows list or an episode) the Tinted wash leaves every colour alone; the accent's roles still apply.
-COVER_PAGES = ('playing_page', 'm1plus_album_page', 'm1plus_podcasts_page', 'm1plus_dailymix_page', 'm1plus_radionp_page', 'm1plus_idlelyrics_page')
+# power-off splash, and the pages with a look of their own (Pod, Cassette, Vinyl and VU Meter).
+EXEMPT = ('screensaver_page', 'bigcover_page', 'poweroff_page', 'm1plus_ipod_page', 'm1plus_tape_page',
+          'm1plus_vinyl_page', 'm1plus_vinyl_white_page', 'm1plus_vu_page', 'm1plus_lvgl_fs_page')
+# The cover-tinted pages (patch/palette.c pal_cover_page; the order is its PAL_COVER_* codes): Now Playing, the Podcasts Show page, the radio's Now Playing and the idle lyrics page. While one is the top main
+# window and shows a cover's tone (the Show page but not the shows list or an episode) the Tinted wash leaves every colour alone; the accent's roles still apply.
+COVER_PAGES = ('playing_page', 'm1plus_podcasts_page', 'm1plus_radionp_page', 'm1plus_idlelyrics_page')
 
 
 def flip_v(v):
     """One channel: black to LIGHT_PAPER, white to LIGHT_INK (the C: LIGHT_PAPER - v * (LIGHT_PAPER - LIGHT_INK) / 255)."""
     return PAPER - v * (PAPER - INK) // 255
+
+
+def glass_v(v):
+    """One channel of a Light Mode glass plate (dialogs, sheets, popups): dark body becomes top-lit frosted white,
+    bright rim and hairline dividers become subtle light-grey edges (no dark recessed top groove)."""
+    if v <= 45: return 243 + v // 4
+    return max(220, 254 - (v - 45) * 3 // 2)
+
+
+def glass(c):
+    """A colour (3 or 4 channels) mapped for a Light Mode glass plate when neutral; any other hue, and the alpha, as they are."""
+    return tuple(glass_v(v) for v in c[:3]) + tuple(c[3:]) if neutral(c) else tuple(c)
 
 
 def neutral(c):
@@ -80,7 +96,7 @@ NEUTRAL_FILL = (0xEE, 0xEE, 0xEC)   # what the swatch of Neutral shows: today's 
 # (the pull-down's volume and brightness, the volume page, the other progress bars, the CD ring, the date selector's edge), the picker check and the playing wave: single-colour art whose
 # pixels run from the dark track (ACC_TRACK_R) to the fill (ACC_FILL_R) and go to the accent by how light they are. SWITCH: the on switch (track #EEEEEC to the accent, knob #141414 to white).
 # PRESS: the settings card's pressed pieces, mix(card, accent, ACC_TINT %). Pressed rows' glyphs have no twin image of their own: nothing to tint.
-ACCENT_FILL = ('vol_progress', 'volume_fg', 'drop_fg', 'eq_plan', 'other_progress', 'cdprogress_bar', 'datetime_back', 'pod_check', 'np_row_playing')
+ACCENT_FILL = ('vol_progress', 'volume_fg', 'drop_fg', 'eq_plan', 'other_progress', 'cdprogress_bar', 'datetime_back', 'pod_check', 'np_row_playing', 'pod_vol_fill', 'pod_volhud_fill')
 ACCENT_SWITCH = ('sset_on',)
 ACCENT_PRESS = tuple(f'pod_cd_{p}_down' for p in ('single', 'top', 'mid', 'bot')) + tuple(f'pod_cdl_{p}_down' for p in ('single', 'top', 'mid', 'bot'))
 # DISC: the pull-down's ON tiles, a filled white disc with a #141414 glyph (or a glyph cut out of the disc): white to the accent, the dark glyph stays dark (ACC_KNOB_R), a pixel between moves by its lightness.
@@ -96,7 +112,7 @@ ACCENT_GLYPH = ('pod_ic_', 'fo_ic_', 'pod_ci_', 'rm_ic_', 'pod_sb_download')
 ACCENT_GLYPH_STOCK = ('player_albuminfo', 'player_songerinfo', 'p_add', 'p_multiple', 'p_abrepeat', 'p_delete',
                       'pc_ic_import', 'pc_ic_speed', 'pc_ic_refresh', 'pc_ic_select', 'pc_ic_check', 'pc_ic_down', 'pc_ic_undo', 'pc_ic_trash',
                       'pl_ic_new', 'pl_ic_import', 'pl_ic_export', 'pl_ic_delete', 'batchadd_fav', 'batchadd_playlist', 'sg_tick', 'mulselected',
-                      'ah_pill_down', 'dp_pill_down')
+                      'ah_pill_down', 'dp_pill_down', 'np_fav', 'np_save')
 # TILE: the Podcasts Library rows' tiles (patch/podcasts.c; a #1C1C1E rounded square, ACC_TILE, with a white glyph on it): white goes to the accent, the square stays exactly #1C1C1E, the antialiased glyph edge
 # between blends by lightness (the disc rule with the tile's grey as the fixed end). Their pod_ic_ prefix is why they are in GLYPH_NOT (the glyph rule would paint the whole square).
 ACCENT_TILE = ('pod_ic_dltile', 'pod_ic_subtile', 'pod_ic_savetile', 'pod_ic_discovertile')
@@ -106,7 +122,7 @@ ACCENT_TILE = ('pod_ic_dltile', 'pod_ic_subtile', 'pod_ic_savetile', 'pod_ic_dis
 ACCENT_SHUFDOWN = ('ah_shuffle_down',)
 # pod_ic_rd_art (a muted grey #8E8E93 radio set: secondary art, the logo-less station tile, Radio Now Playing's art box and the mini bar) also keeps the prefix out of the glyph rule: placeholders stay neutral.
 # pod_ic_trash_red and pod_ic_remove_red (the destructive rows' red trash and list-x) stay red like their labels and the stock pc_ic_unsub.
-ACCENT_GLYPH_NOT = ACCENT_TILE + ('pod_ic_rd_art', 'pod_ic_ar_art', 'pod_ic_trash_red', 'pod_ic_remove_red', 'pod_ic_vstrash')
+ACCENT_GLYPH_NOT = ACCENT_TILE + ('pod_ic_rd_art', 'pod_ic_ar_art', 'pod_ic_trash_red', 'pod_ic_remove_red', 'pod_ic_vstrash', 'pod_ic_sh_trash_red', 'pod_ic_sh_remove_red', 'pod_ic_sh_unsub_red')
 ACCENT_ALL = ACCENT_FILL + ACCENT_SWITCH + ACCENT_PRESS + ACCENT_DISC + ACCENT_TILE + ACCENT_SHUFDOWN
 
 
@@ -133,17 +149,17 @@ def wash(c, ac):
 
 def row_press(ac, bg='black'):
     """The pressed row under an accent: the page black (on Tinted, the tinted page black) tinted."""
-    return mix_tint(wash((0, 0, 0), ac) if bg == 'tinted' else (0, 0, 0), ACCENT_RGB[ac])
+    return press_of((0, 0, 0), ac, bg)
 
 
 def press_of(surface, ac, bg='black'):
     """A pressed surface under an accent: its rest colour (on Tinted, the tinted rest colour) with ACC_TINT percent of the accent."""
-    return mix_tint(wash(surface, ac) if bg == 'tinted' else surface, ACCENT_RGB[ac])
+    return mix_tint(wash(surface, ac) if bg == 'tinted' else flip(surface) if bg == 'light' else surface, ACCENT_RGB[ac])
 
 
 def card_press(ac, bg='black'):
     """The pressed settings card under an accent: the card colour (on Tinted, the tinted card) tinted."""
-    return mix_tint(wash(CARD, ac) if bg == 'tinted' else CARD, ACCENT_RGB[ac])
+    return press_of(CARD, ac, bg)
 
 
 def role(c, ac, bg='black'):
@@ -173,6 +189,7 @@ def map_colour(c, bg='black', ac='neutral', cover=False):
     c = tuple(c)
     r = role(c, ac, bg)
     if r is not None: return r
+    if bg == 'light' and len(c) == 4 and c == (0, 0, 0, 0x82): return (0, 0, 0, 0x70)
     return flip(c) if bg == 'light' else wash(c, ac) if bg == 'tinted' and not cover else c
 
 
@@ -182,9 +199,10 @@ def plain(name):
 
 
 def image_flips(name, im):
-    """None (the image stays), 'whole' (a plate of ours: every neutral pixel flips) or 'glyph' (a theme image without colour that is mostly glyph: every pixel flips).
+    """None (the image stays), 'glass' (a glass plate mapped to frosted white), 'whole' (a plate of ours: every neutral pixel flips) or 'glyph' (a theme image without colour that is mostly glyph: every pixel flips).
     The glyph rule is q2-pod's: no pixel (alpha 128 and up) more than LIGHT_CHROMA saturated, and under 1/LIGHT_SURFACE of the area opaque and darker than LIGHT_GLYPH."""
     if not plain(name) or name.startswith(KEEP): return None
+    if name.startswith(GLASS): return 'glass'
     if name.startswith(WHOLE): return 'whole'
     w, h = im.size
     if im.mode != 'RGBA': im = im.convert('RGBA')
@@ -217,6 +235,12 @@ def flip_image(name, im):
             if r is None:
                 r = cache[p] = (flip_v(p[0]), flip_v(p[1]), flip_v(p[2]), p[3]) if p[3] else p
             return r
+    elif how == 'glass':
+        def xform(p):
+            r = cache.get(p)
+            if r is None:
+                r = cache[p] = glass(p) if p[3] else p
+            return r
     else:
         def xform(p):
             r = cache.get(p)
@@ -242,10 +266,11 @@ def accent_pixel(kind, p, ac, bg='black'):
     acc = ACCENT_RGB[ac]
     if kind == 'press': return card_press(ac, bg) + (p[3],)
     if kind == 'glyph': return acc + (p[3],)
-    if kind == 'shufdown':   # the pressed Shuffle disc: the disc (#44) becomes the tinted rest disc, the white glyph stays, between by lightness
+    if kind == 'shufdown':   # the pressed Shuffle disc: the disc (#44) becomes the tinted rest disc, the glyph stays white (or LIGHT_INK on Light), between by lightness
         base = press_of(SHUF, ac, bg)
+        glyph = INK if bg == 'light' else 255
         u = _clamp255((p[0] - SHUF_DOWN_R) * 255 // (255 - SHUF_DOWN_R))
-        return tuple(b + (255 - b) * u // 255 for b in base) + (p[3],)
+        return tuple(b + _trunc((glyph - b) * u, 255) for b in base) + (p[3],)
     if kind == 'tile':   # the square (#1C1C1E) stays, white goes to the accent, the glyph's antialiased edge blends by lightness (of the red channel)
         u = _clamp255((p[0] - TILE_R) * 255 // (255 - TILE_R))
         return tuple(t + _trunc((a - t) * u, 255) for t, a in zip(TILE, acc)) + (p[3],)

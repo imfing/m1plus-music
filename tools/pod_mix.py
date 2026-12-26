@@ -179,11 +179,17 @@ def top_albums(songs, picks):
     return [a for a, _ in ranked([songs[i]['album'] for i in picks], fold_hash)][:ALBUMS]
 
 
+def is_colourful(rgb):
+    mx, mn = max(rgb), min(rgb)
+    l2 = mx + mn
+    return (mx - mn) * 10 > min(l2, 510 - l2)
+
+
 def fill_tones(found, seed):
-    """The tones the art gets: those of the covers found (up to 3); fewer than two are completed from the fixed palette, starting at seed % 4."""
-    found = list(found)
-    if len(found) >= 2: return found
-    return found + [PALETTE[(seed % 4 + k) % 4] for k in range(3 - len(found))]
+    """The tones the art gets: up to 3 colourful cover tones (grey/low-sat skipped); fewer than two are completed from the fixed palette, starting at seed % 4."""
+    vivid = [t for t in found if is_colourful(t)][:ALBUMS]
+    if len(vivid) >= 2: return vivid
+    return vivid + [PALETTE[(seed % 4 + k) % 4] for k in range(3 - len(vivid))]
 
 
 # ---- the two files ---------------------------------------------------------------------------------------------------------------------------

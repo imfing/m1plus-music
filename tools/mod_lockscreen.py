@@ -102,6 +102,8 @@ GAUGE_FILL = battery_art.STATUS.fill         # pgbar_battery inside the image: x
 GAUGE_RIGHT = 310                            # the image's right edge: the nub ends at 310 as in the status bar
 PCT_SUFFIX = '_lk'; PCT_WIDGET = 'pod_pct' + PCT_SUFFIX   # pod_pct_lk and pod_pct_bg_lk (patch/battery.h BP_LABEL_LK, BP_BG_LK)
 GAUGE_STATE = {'screens_battery': 'normal', 'screens_charge': 'charge', 'screens_lowbattery': 'low'}
+STOCK_CLOSE_ANIM = 'slide_left(duration=200,easing=cubic_out)'
+CLOSE_ANIM = 'fade(duration=220,easing=cubic_out)'
 SLIDE_IMAGE = 'screens_rightslide'           # only this page uses it
 STOCK_IMAGE_SHA = {
     'default/raw/images/xx/screens_battery.png': 'ca8987a66727a419a3be2e61496edf28d94bfd4f1fd59e132a2e268977e214cc',
@@ -314,6 +316,8 @@ def apply(root, ttf):
     assert [c.name for c in strip.children] == ['view_img_icon', 'view_scrlabel_title', 'view_scrlabel_artist', 'btn_play', 'btn_next'], \
         'view_bottomview children changed (applied twice?)'
     assert (slide.x, slide.y, slide.w, slide.h) == STOCK_SLIDE and (img.w, img.h) == STOCK_IMG_SIZE
+    assert root.get('close_anim_hint') == STOCK_CLOSE_ANIM, f'unexpected close_anim_hint {root.get("close_anim_hint")!r}'
+    root.set('close_anim_hint', CLOSE_ANIM)
 
     # --- the swipe hint: smaller (pre-scaled image, drawn 1:1), centred where the stock one is
     sw, sh = round(STOCK_SLIDE[2] * SLIDE_PCT / 100), round(STOCK_SLIDE[3] * SLIDE_PCT / 100)
