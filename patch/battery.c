@@ -22,6 +22,7 @@
 #include "offsets.inc"
 #include "stock.h"
 #include "home.h"
+#include "lvhost.h"
 #include "battery.h"
 #include "charging.h"
 #include "btsync.h"
@@ -199,8 +200,9 @@ int bp_capacity(void) {
 }
 
 /* The wake repaint (tools/pod_pins.py LIGHT_ON_SITE / LIGHT_OFF_SITE): screen_action's two toolSetBackLight calls, the one place every path (awake_screen, the power key) turns the backlight
- * on or off. Off: remember it (bp.dark). On, after an off: before the backlight comes on, on the UI thread, show_sysbar_face(0) (the status bar's own timer call; it runs bp_capacity, so the
- * battery labels follow), widget_invalidate_force(wm, null) (the whole screen dirty), then the main loop's own pair window_manager_check_and_layout (a label whose width
+ * on or off. Off: remember it (bp.dark) and mark lock screen / LVGL dark (lk_on_dark, lvh_on_dark). On, after an off: before the backlight comes on, on the UI thread, show_sysbar_face(0)
+ * (the status bar's own timer call; it runs bp_capacity, so the battery labels follow), lk_on_wake() (lock screen), lvh_on_wake() (snaps active LVGL Now Playing cover & status bar synchronously
+ * without running front() on other pages), widget_invalidate_force(wm, null) (the whole screen dirty), then the main loop's own pair window_manager_check_and_layout (a label whose width
  * changed asks its group to lay out again) and window_manager_paint, so the first frame the panel shows is a fresh one. A screen_action(1)
  * while lit paints nothing. The kill switch present: toolSetBackLight only. */
 int bp_light_on(int level) {
@@ -209,9 +211,8 @@ int bp_light_on(int level) {
     if (dark && access(KILL_SD, F_OK) != 0) {
         void *wm = window_manager();
         show_sysbar_face(0);
-        np_on_wake();
         lk_on_wake();
-        bc_on_wake();
+        lvh_on_wake();
         if (wm) widget_invalidate_force(wm, (void *)0), window_manager_check_and_layout(wm), window_manager_paint(wm);
     }
     return toolSetBackLight(level);
@@ -219,8 +220,7 @@ int bp_light_on(int level) {
 
 int bp_light_off(int level) {
     bp.dark = 1;
-    np_on_dark();
     lk_on_dark();
-    bc_on_dark();
+    lvh_on_dark();
     return toolSetBackLight(level);
 }

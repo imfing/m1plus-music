@@ -28,38 +28,15 @@
 #include "i18n.h"
 #include "peqout.h"
 #include "entries.h"
+#include "lvhost.h"
+#include "lvset.h"
 
 #define volume_word (*(volatile int *)G_VOLUME)
 #define bt_volume (*(volatile int *)BT_VOLUME)
 #define max_volume (*(volatile int *)MAX_VOLUME)
 #define headset_output (*(volatile int *)HEADSET_OUTPUT)
-#define vol_showpage (*(volatile int *)VOLP_SHOWPAGE)
 #define VOLP_WINDOW "m1plus_volume_page" /* the page's window (the asset's root name) */
 #define VOLP_BLUETOOTH 2 /* headset_output: stock's Bluetooth output */
-
-/* The number and the grey line: "Headphones", or "Headphones · Max 80" while Max Volume is below 100 (stock does not apply Max Volume on Bluetooth, so no Max there). */
-static void vp_text(void *win) {
-    void *num = widget_lookup(win, "pod_volnum", 1), *info = widget_lookup(win, "pod_volinfo", 1);
-    char buf[80];
-    int bt = headset_output == VOLP_BLUETOOTH, out, n;
-    const char *name;
-    if (num) {
-        snprintf(buf, sizeof buf, "%d", bt ? bt_volume : volume_word);
-        widget_set_text_utf8(num, buf);
-    }
-    if (!info) return;
-    out = peqout_current();
-    name = bt ? TR("Bluetooth") : out == PO_LINEOUT ? TR("Line Out") : out == PO_USB ? TR("USB DAC") : TR("Headphones");
-    n = snprintf(buf, sizeof buf, "%s", name);
-    if (n > 0 && (unsigned)n < sizeof buf && !bt && max_volume < 100)
-        snprintf(buf + n, sizeof buf - (unsigned)n, " \xc2\xb7 %s %d", TR("Max"), max_volume);
-    widget_set_text_utf8(info, buf);
-}
-
-/* The bar's images (none: no memory or an asset that is not ours: nothing is painted). */
-static struct {
-    void *win, *track, *fill, *ink, *glyph;
-} vb __attribute__((section(".scratch")));
 
 static int vp_value(void) {
     int v = headset_output == VOLP_BLUETOOTH ? bt_volume : volume_word;
@@ -99,93 +76,6 @@ static void vol_tick(void *canvas, int w, int h, int inset) {
     canvas_fill_rect(canvas, tx, h / 2 - half, VB_TICK_W, 2 * half);
 }
 
-/* pod_volbar's EVT_BEFORE_PAINT: the track, the fill up to the value (a straight cut: the capsule's rounded ends come from the image), the Max tick (not on Bluetooth, where stock does not apply Max Volume), and the
- * speaker glyph: black where it is over the fill, white over the track. */
-static int vp_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    int fw, ix = VB_ICON_CX - VB_ICON / 2, iy = (VB_H - VB_ICON) / 2, cut;
-    (void)ctx;
-    if (!canvas || !vb.win || !vb.track || !vb.fill) return RET_OK;
-    fw = vp_value() * VB_W / 100;
-    vp_blit(canvas, vb.track, 0, VB_W, VB_H, 0, 0);
-    vp_blit(canvas, vb.fill, 0, fw, VB_H, 0, 0);
-    vol_tick(canvas, VB_W, VB_H, VB_TICK_INSET);
-    cut = fw - ix < 0 ? 0 : fw - ix > VB_ICON ? VB_ICON : fw - ix;
-    vp_blit(canvas, vb.ink, 0, cut, VB_ICON, ix, iy);
-    vp_blit(canvas, vb.glyph, cut, VB_ICON - cut, VB_ICON, ix + cut, iy);
-    return RET_OK;
-}
-
-static int vp_gone(void *ctx, void *e) {
-    (void)e;
-    if (ctx != vb.win) return RET_OK;
-    if (vb.track) bitmap_destroy(vb.track);
-    if (vb.fill) bitmap_destroy(vb.fill);
-    if (vb.ink) bitmap_destroy(vb.ink);
-    if (vb.glyph) bitmap_destroy(vb.glyph);
-    memset(&vb, 0, sizeof vb);
-    return RET_OK;
-}
-
-/* Stock's refresh, then ours; the bar is painted again from the same words. */
-static void vp_refresh(void *win) {
-    void *bar = widget_lookup(win, "pod_volbar", 1);
-    vol_showpage = 2;
-    ((void (*)(void *))VOLP_REFRESH)(win);
-    vp_text(win);
-    if (bar) widget_invalidate_force(bar, (void *)0);
-}
-
-/* After stock's handler on the same event (ours is bound first): stock's reset has added the 3 s auto-close timer; stop it, then refresh. */
-static int vp_after(void *win, void *e) {
-    (void)e;
-    ((void (*)(void *))VOLP_STOP)(win);
-    vp_refresh(win);
-    return RET_OK;
-}
-
-/* The window's EVT_KEY_UP: stock's key handler, which steps the volume on the volume keys and returns RET_STOP for them (else 0, the key is not ours). */
-static int vp_key(void *win, void *e) {
-    int ret;
-    if (!e) return RET_OK;
-    ret = ((int (*)(void *, void *))VOLP_KEY)(win, e);
-    if (ret == RET_STOP) vp_after(win, e);
-    return ret;
-}
-
-static int vp_fg(void *win, void *e) {
-    (void)e;
-    vp_refresh(win); /* a picker or Volume & Sound may have changed the volume, or a strip left volume_showpage at 1 */
-    return RET_OK;
-}
-
-/* Our handler first, then stock's: a refused bind of ours leaves stock's unbound (it would add a timer nothing removes). */
-static void vp_bind(void *w, int evt, unsigned stock, void *win) {
-    if (w && widget_on(w, evt, (void *)vp_after, win)) widget_on(w, evt, (void *)stock, win);
-}
-
-void volpage_opened(void *win) {
-    void *bar;
-    if (!win) return;
-    if (vb.win) vp_gone(vb.win, (void *)0); /* (a window of ours that was never told: not expected) */
-    bar = widget_lookup(win, "pod_volbar", 1);
-    if (bar) {
-        vb.win = win;
-        vb.track = m1_asset_rgba(win, "pod_vol_track", VB_W, VB_H, 0);
-        vb.fill = m1_asset_rgba(win, "pod_vol_fill", VB_W, VB_H, 0);
-        vb.ink = m1_asset_rgba(win, "pod_vol_ink", VB_ICON, VB_ICON, 0);
-        vb.glyph = m1_asset_rgba(win, "pod_ci_volume", VB_ICON, VB_ICON, 0);
-        widget_on(bar, EVT_BEFORE_PAINT, (void *)vp_paint, (void *)0);
-        widget_on(win, EVT_DESTROY, (void *)vp_gone, win);
-    }
-    vp_refresh(win); /* before the handlers are bound: setting the slider is not a change to save */
-    vp_bind(widget_lookup(win, "vol_slider", 1), EVT_VALUE_CHANGING, VOLP_SLIDER, win);
-    vp_bind(widget_lookup(win, "btn_add", 1), EVT_CLICK, VOLP_ADD, win);
-    vp_bind(widget_lookup(win, "btn_dec", 1), EVT_CLICK, VOLP_DEC, win);
-    widget_on(win, EVT_KEY_UP, (void *)vp_key, win);
-    widget_on(win, EVT_WINDOW_TO_FG, (void *)vp_fg, win);
-}
-
 /* The second card's rows (k: 0 Max Volume, 1 Equalizer, 2 Volume & Sound; the generic row handler of patch/m1plus.c calls this for the Volume page's rows): the target page by its window, as the pull-down's tiles do: in the stack, its
  * sub-pages are closed and it is restacked; else it is opened. */
 void volpage_go(int k) {
@@ -209,10 +99,10 @@ int vol_tap_on(void) { return set_read(VOLTAP_FILE, '1') != '0'; }
 int vol_tap_toggle(void) { return home_set_digit(VOLTAP_FILE, !vol_tap_on(), 1); }
 
 /* The hook at on_wm_tsup_fun's navigator_to_with_context("dialog/volume_dialog", 2) (the arguments are stock's: the delay slot still loads the name).
- * Stock's strip in front: stock's call. Tap for Volume off: nothing. Else our page, or stock's call if it will not open. */
+ * Stock's strip in front: stock's call. Tap for Volume off, or a page that has the bar's place: nothing. Else our page, or stock's call if it will not open. */
 int vol_tap_open(const char *name, int ctx) {
     if (vp_top_is("volume_dialog")) return navigator_to_with_context(name, (const void *)(long)ctx);
-    if (!vol_tap_on()) return RET_OK;
+    if (!vol_tap_on() || lvh_own_top()) return RET_OK;
     if (pd_open_page(VOLP_WINDOW, pod_open_volume, 1)) return RET_OK;
     return navigator_to_with_context(name, (const void *)(long)ctx);
 }
@@ -223,8 +113,12 @@ int vol_tap_open(const char *name, int ctx) {
  * in it and finds none, so no page's own widget of those names is touched), then VOLP_STOP removes the 3 s auto-close timer they add to it. The timer only hides the view; it is destroyed with its window. */
 static struct {
     void *win, *view, *label, *track, *fill, *ink, *glyph;
-    unsigned timer;
+    unsigned timer, gen;
 } vh __attribute__((section(".scratch")));
+
+static unsigned vh_gen __attribute__((section(".scratch")));
+
+void vol_relight(void) { ++vh_gen; }
 
 static void vh_free(void) {
     if (vh.track) bitmap_destroy(vh.track);
@@ -295,7 +189,7 @@ static int vh_make(void *win) {
     void *view = view_create(win, VH_X - *(int *)((char *)win + W_X), VH_Y - *(int *)((char *)win + W_Y), VH_W, VH_H);
     if (!view) return 0;
     memset(&vh, 0, sizeof vh);
-    vh.win = win, vh.view = view;
+    vh.win = win, vh.view = view, vh.gen = vh_gen;
     if (!widget_on(view, EVT_DESTROY, (void *)vh_gone, view)) {
         vh_free();
         widget_destroy(view);
@@ -326,15 +220,29 @@ static int vh_stock(int ctx) { return navigator_to_with_context((const char *)VO
 /* The hook at on_wm_keyup_fun's navigator_to_with_context("dialog/volume_dialog", 1) (tools/pod.py VOLKEY_SITE, payload hook 46; a press of a key, never the boot path): a0 is the key event (stock's loads of a0 are nopped),
  * a1 = 1. Anything but a volume key over the top main window itself (a dialog or a popup in front would hold the HUD under its snapshot, stock's own strip is one) or a HUD that cannot be made: stock's call, no step. */
 int vol_key_open(void *event, int ctx) {
-    void *wm = window_manager(), *win;
+    void *wm = window_manager(), *win, *lv_tgt;
     int key = event ? *(int *)((char *)event + EV_KEY) : 0;
     unsigned n;
     if (!wm || (key != KEY_VOL_UP && key != KEY_VOL_DOWN)) return vh_stock(ctx);
     win = window_manager_get_top_main_window(wm);
     if (!win || window_manager_get_top_window(wm) != win) return vh_stock(ctx);
-    if (vh.view && vh.win != win) {
+    if ((lv_tgt = lvh_volhud_target(win)) != (void *)0) {
+        if (vh.view) {
+            void *old = vh.view;
+            vh_gone(old, (void *)0);
+            widget_destroy(old);
+        }
+        ((int (*)(void *, void *))(key == KEY_VOL_UP ? VOLP_ADD : VOLP_DEC))(lv_tgt, (void *)0);
+        ((void (*)(void *))VOLP_STOP)(lv_tgt);
+        if (m1_screen_lit()) {
+            lvh_volhud(vp_value(), headset_output == VOLP_BLUETOOTH ? 0 : max_volume, VH_MS);
+            lvset_refresh_volume();
+        }
+        return RET_OK;
+    }
+    if (vh.view && (vh.win != win || vh.gen != vh_gen)) {
         void *old =
-            vh.view; /* a HUD on another window: destroyed here (the window manager's key handler, not one of its own callbacks); vh_gone first so the state is clear whatever the destroy does */
+            vh.view; /* a HUD on another window or stale theme: destroyed here (the window manager's key handler, not one of its own callbacks); vh_gone first so the state is clear whatever the destroy does */
         vh_gone(old, (void *)0);
         widget_destroy(old);
     }

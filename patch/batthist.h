@@ -57,10 +57,6 @@ struct bh_view {
         sc_d_idle; /* percent the gauge fell since unplug_at, attributed to the screen on / playing with the screen off / idle and standby */
 };
 
-void bhpage_opened(void *win,
-                   int page); /* patch/bhpage.c: the page's window is up: asks for a sample, starts the refresh timer */
-void bhpage_front(void); /* back in front: a sample is asked for and the timer runs again */
-void bhpage_gone(void); /* the window is destroyed: the timer goes */
 int bh_setting(void); /* Settings > Battery > Battery History: 1 on, 0 off (the default) */
 int bh_toggle(void); /* flip it: the new state, or -1; off stops the recorder and deletes the data */
 void bh_poll(
@@ -75,6 +71,3 @@ unsigned bh_seq(void); /* samples taken so far (a plain read, no lock) */
 int bh_snapshot(
     struct bh_view *
         out); /* 1 and the view when the setting is on and a bucket is open, else 0 (out zeroed); safe from the UI thread */
-void bhpage_show(
-    void *
-        win); /* patch/bhpage.c: the Battery History page's items for the setting's state (page_refresh in patch/m1plus.c: as the page opens, back in front, the switch turned) */

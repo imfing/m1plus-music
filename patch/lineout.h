@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#define SHUF_IND \
+    "pod_shuf" /* the hidden shuffle icon tools/statusbar.py puts after img_playstate in view_bar_left (both bar copies); shown while Shuffle mode is active */
 #define LO_PILL \
     "pod_lo" /* the hidden amber pill image tools/statusbar.py puts after label_volume in view_bar_left (both bar copies) */
 #define LO_W_PARENT 0x44 /* widget->parent (pinned by BATTERY_PINS against widget_set_visible) */
