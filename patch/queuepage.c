@@ -95,7 +95,7 @@ static struct {
     rowmenu_t rm; /* the "..." sheet (patch/rowmenu.c, three rows) */
     int fg; /* 1 from the page's start and EVT_WINDOW_TO_FG, 0 after EVT_WINDOW_TO_BG */
     unsigned more_timer, stale_timer, tick_timer;
-    unsigned tick_ms;
+    unsigned tick_ms, likes_ver;
     cc_cmap_t
         *map; /* the library's album name -> cover key map (qp_key), built by the first miss; freed with the page */
     int map_tried; /* the map was asked for (built or not): never built twice in the page's life */
@@ -339,8 +339,8 @@ static void qp_paint_folder(void *canvas, int off) {
     if (n) canvas_draw_text_in_rect(canvas, qp.pos, (unsigned)n, rect);
 }
 
-/* The room the star of a favourite takes from row a's title (docs/modules/favset.md): FS_STAR_ROOM for a music track in the favourites set. An episode or a book part is not in the set; a server
- * track's record has no favourite flag here (it would take a network call), so it has no star. */
+/* The room the star of a favourite takes from row a's title (docs/modules/favset.md): FS_STAR_ROOM for a music track in the favourites set. A NetEase row takes its room from
+ * ne_rec_liked; a server track's record has no local favourite flag here, so it has no star. */
 static int qp_star_w(int a) {
     void *rec = deque_at(qp.list, (unsigned)qp_idx(a));
     if (ne_rec_ours(rec)) return ne_rec_liked(rec) ? FS_STAR_ROOM : 0;
@@ -786,6 +786,13 @@ static void qp_srv_retry(void) {
     if (any) qp_kick();
 }
 
+static void qp_likes_sync(void) {
+    unsigned v = ne_likes_gen();
+    if (v == qp.likes_ver) return;
+    qp.likes_ver = v;
+    if (qp.sv) grid_sv_redraw(qp.sv);
+}
+
 static int qp_on_tick(const void *unused) {
     unsigned want;
     (void)unused;
@@ -794,6 +801,7 @@ static int qp_on_tick(const void *unused) {
     if (qp.tick_timer && qp.tick_ms != want && timer_modify(qp.tick_timer, want) == RET_OK) qp.tick_ms = want;
     if (qp.fg) qp_sync();
     qp_srv_retry();
+    if (qp.fg) qp_likes_sync();
     return RET_REPEAT;
 }
 
@@ -1021,6 +1029,7 @@ static int qp_on_fg(void *ctx, void *e) {
         qp_load(1);
     else
         qp_sync();
+    qp_likes_sync();
     qp_kick();
     return RET_OK;
 }

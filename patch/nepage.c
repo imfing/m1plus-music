@@ -298,14 +298,13 @@ static void np_redraw(void) {
     if (np.sv) grid_sv_redraw(np.sv);
 }
 
-static void np_likes_step(void) {
+static int np_likes_step(void) {
     if (np.logged && np.uid[0]) ne_likes_need(np.uid);
     unsigned v = ne_likes_gen();
-    if (v != np.likes_ver) {
-        np.likes_ver = v;
-        np.dirty = 1;
-        np_redraw();
-    }
+    if (v == np.likes_ver) return 0;
+    np.likes_ver = v;
+    np.dirty = 1;
+    return 1;
 }
 
 static void np_clear_rows(void) {
@@ -2602,7 +2601,11 @@ static int np_on_fg(void *ctx, void *e) {
         np_title_update();
         np_redraw();
     }
-    np_likes_step();
+    if (np_likes_step() && np.win) {
+        np_update_layout();
+        np_update_status();
+        np_redraw();
+    }
     return RET_OK;
 }
 

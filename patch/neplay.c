@@ -34,6 +34,7 @@ extern int stock_start_playqueue_trampoline(int idx);
 #define NE_LIKES_MAX 8
 #define NE_LIKES_TABLE 16384
 #define NE_LIKES_RETRY_MS 30000u
+#define NE_LIKES_REQ_TIMEOUT_MS 60000u
 #define NE_REC_FIRST 0x04
 #define NE_REC_RESERVED_A 0x1c
 #define NE_REC_RESERVED_B 0x20
@@ -111,7 +112,7 @@ static struct {
     int nblikes;
     unsigned long long *liked_set;
     unsigned likes_pending, likes_loaded;
-    unsigned likes_req_gen, likes_req_seq, like_edit_seq, likes_ver;
+    unsigned likes_req_gen, likes_req_seq, like_edit_seq, likes_ver, likes_req_ms;
     char likes_uid[NE_ID];
     unsigned likes_auth;
     unsigned likes_retry_ms;
@@ -171,7 +172,7 @@ static int like_key(const char *s, unsigned long long *out) {
     }
     unsigned long long x = 0;
     for (unsigned k = 0; k < n; ++k) x = x * 10 + (unsigned)(s[i + k] - '0');
-    if (!x) return 0;
+    if (!x || x == ~0ULL) return 0;
     *out = x;
     return 1;
 }
@@ -247,6 +248,7 @@ static void like_reset_locked(void) {
     ne.likes_loaded = 0;
     ne.likes_req_gen = 0;
     ne.likes_req_seq = 0;
+    ne.likes_req_ms = 0;
     ne.likes_uid[0] = 0;
     ne.likes_auth = 0;
     ne.likes_retry_ms = 0;
@@ -923,6 +925,7 @@ static void process_likes_result(ne_result_t *r) {
     ne_lock();
     if (ne.likes_pending && r->gen == ne.likes_req_gen && ne.likes_auth == ne.auth_gen_seen) {
         ne.likes_pending = 0;
+        ne.likes_req_ms = 0;
         if (r->code != NE_OK) {
             ne.likes_retry_ms = now + NE_LIKES_RETRY_MS;
         } else if (ne.likes_req_seq != ne.like_edit_seq) {
@@ -1293,12 +1296,28 @@ static int ne_uid_ok(const char *s) {
 
 void ne_likes_need(const char *uid) {
     ne_browse_sync();
-    if (!ne_uid_ok(uid) || home_off()) return;
+    if (!ne_uid_ok(uid)) return;
     unsigned now = (unsigned)time_now_ms();
+    if (home_off()) {
+        ne_lock();
+        if (ne.likes_pending) {
+            ne.likes_pending = 0;
+            ne.likes_req_ms = 0;
+            ne.likes_retry_ms = now;
+        }
+        ne_unlock();
+        return;
+    }
     unsigned gen = 0;
     int send = 0;
     ne_lock();
     if (ne.likes_uid[0] && strcmp(ne.likes_uid, uid) != 0) like_reset_locked();
+    if (ne.likes_pending && (int)(now - ne.likes_req_ms) > (int)NE_LIKES_REQ_TIMEOUT_MS) {
+        /* a dropped/killed request (for example the kill switch cleared the API queue) must not block the fetch forever */
+        ne.likes_pending = 0;
+        ne.likes_req_ms = 0;
+        ne.likes_retry_ms = now;
+    }
     if (!ne.likes_loaded && !ne.likes_pending && ne.nlikes + ne.nblikes == 0 &&
         (!ne.likes_retry_ms || (int)(now - ne.likes_retry_ms) >= 0)) {
         if (!ne.liked_set) ne.liked_set = (unsigned long long *)calloc(NE_LIKES_TABLE, sizeof *ne.liked_set);
@@ -1306,6 +1325,7 @@ void ne_likes_need(const char *uid) {
             nl_copy(ne.likes_uid, sizeof ne.likes_uid, uid, n_len(uid));
             ne.likes_auth = ne.auth_gen_seen;
             ne.likes_pending = 1;
+            ne.likes_req_ms = now;
             ne.likes_req_seq = ne.like_edit_seq;
             gen = ++ne.req_seq;
             ne.likes_req_gen = gen;
@@ -1319,6 +1339,7 @@ void ne_likes_need(const char *uid) {
         ne_lock();
         if (ne.likes_pending && ne.likes_req_gen == gen) {
             ne.likes_pending = 0;
+            ne.likes_req_ms = 0;
             ne.likes_retry_ms = (unsigned)time_now_ms() + NE_LIKES_RETRY_MS;
         }
         ne_unlock();

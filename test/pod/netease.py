@@ -962,6 +962,8 @@ def likes_api_tests(ctx):
     expect(parse('{"code":200,"ids":[1,2,3,4,5]}', 3)[0] == 3, 'parser stops storing at max')
     expect(all(parse(j)[0] == -1 for j in ('{"code":200}', '{"code":200,"ids":{}}', 'not json', '{"ids":[1')), 'missing/malformed ids array fails')
     expect(parse('{"code":200,"ids":[18446744073709551616,-0,"18x"]}') == (0, []), 'overflow and malformed tokens are skipped')
+    expect(parse('{"code":200,"ids":[1001,"1001",1002,1001]}') == (2, [1001, 1002]), 'duplicate ids are stored once')
+    expect(parse('{"code":200,"ids":[18446744073709551615,5]}') == (1, [5]), 'the UINT64_MAX tombstone value is skipped')
     one = '{"ids":[1]}'
     expect(_s32(m.call(PSYMS['ne_parse_likes'], a0=m.cstr(one), a1=len(one), a2=0, a3=8, count=5_000_000)) == -1
            and _s32(m.call(PSYMS['ne_parse_likes'], a0=m.cstr(one), a1=len(one), a2=buf, a3=-1, count=5_000_000)) == -1,
@@ -1040,6 +1042,22 @@ def likes_state_tests(ctx):
     expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1 and len(m.site.reqs) == 2, 'the fetch retries at 30 s')
     step(m)
     expect(liked(m, '1001') == 1, 'the retried fetch fills the set')
+
+    m = api_m([_body({'code': 200, 'ids': [1001]})], jar=JAR)
+    need(m)
+    m.present.add('/mnt/mmc/m1plus-off')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 0 and not m.site.reqs,
+           'the kill switch drops the queued likes job without a result')
+    m.present.discard('/mnt/mmc/m1plus-off')
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and not m.site.reqs,
+           'a dropped likes request stays pending until its timeout')
+    m.clock += 60001
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1 and len(m.site.reqs) == 1,
+           'a dropped likes request times out and retries after 60 s')
+    step(m, m.clock)
+    expect(liked(m, '1001') == 1, 'the retried request after a dropped job fills the set')
 
     # a stale fetch must not overwrite an optimistic toggle made while it was in flight
     m = api_m([_body({'code': 200, 'ids': [1001]}), _body({'code': 200}), _body({'code': 200, 'ids': [1001, 1003]})], jar=JAR)
@@ -3385,6 +3403,34 @@ def favorites_queue_tests(ctx):
     rows, stars = rows_of(qpmod.paint(m))
     expect(len(stars) == 1 and len(rows[qpmod.NAMES[1]][1]) == 1 and not rows[qpmod.NAMES[2]][1] and not lcalls['liked'],
            f'local queue rows keep the fs_has_rec favourite star and never ask ne_rec_liked ({rows}, stars={len(stars)})')
+    qpmod.destroy(m)
+
+    # a NetEase likes change while the Queue page is open invalidates the list on the next tick
+    m = qpmod.queue_machine(n=3, pos=0)
+    ids = [0x60000040 + i for i in range(3)]
+    for i, r in enumerate(m.songs):
+        m.setword(r + O['REC_ID'], ids[i])
+        m.setword(r + O['REC_PATH'], m.cstr(f'https://m7.music.126.net/q{i}.flac'))
+    m.ptype = O['CLASS_ARTISTS']; m.top_main = m.window
+    lg = {'v': 1}
+    iso = _Iso(m)
+    idset = set(ids)
+    iso.add('ne_rec_ours', lambda mm, a0, a1, a2, a3: int(bool(a0) and rid_of(mm, a0) in idset))
+    iso.add('ne_rec_liked', lambda mm, a0, a1, a2, a3: 1)
+    iso.add('ne_rec_thumb', lambda mm, a0, a1, a2, a3: -1)
+    iso.add('ne_likes_gen', lambda mm, a0, a1, a2, a3: lg['v'])
+    expect(qpmod.open_queue(m)[0] == 0, 'the NetEase queue page opens for the likes refresh test')
+    qpmod.paint(m)
+    m.calls = []; qpmod.tick(m)
+    expect(any(c[0] == 'widget_invalidate_force' and c[1] == m.sv for c in m.calls),
+           'the first tick agrees the likes version and redraws once')
+    m.calls = []; qpmod.tick(m)
+    expect(not [c for c in m.calls if c[0] == 'widget_invalidate_force' and c[1] == m.sv],
+           'a tick with an unchanged likes version does not redraw')
+    lg['v'] = 2
+    m.calls = []; qpmod.tick(m)
+    expect(any(c[0] == 'widget_invalidate_force' and c[1] == m.sv for c in m.calls),
+           'a likes version change repaints the Queue list from the tick')
     qpmod.destroy(m)
 
 

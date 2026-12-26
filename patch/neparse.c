@@ -714,8 +714,14 @@ int ne_parse_likes(const char *j, unsigned n, unsigned long long *ids, int max) 
         if (over) continue;
         unsigned long long x = 0;
         for (; i < e; ++i) x = x * 10 + (unsigned)(ev[i] - '0');
-        if (!x) continue;
-        ids[count++] = x;
+        if (!x || x == ~0ULL) continue; /* 0 and UINT64_MAX (the set's tombstone) are not usable ids */
+        int dup = 0;
+        for (int k = 0; k < count; ++k)
+            if (ids[k] == x) {
+                dup = 1;
+                break;
+            }
+        if (!dup) ids[count++] = x;
     }
     return count;
 }

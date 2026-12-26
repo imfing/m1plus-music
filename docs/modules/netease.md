@@ -204,7 +204,7 @@ follow shared asset rules.
   popup. **Play Now** calls `ne_play_start`; **Like/Unlike** toggles `ne_like_toggle` for a browse
   row using `REC_ID = NE_LIKE_REC_ID` (`0x7e000000`) and song id in `REC_NAME`; the pending table
   keeps up to 8 and rolls back with "Try Again" on failure (unified with the account liked set;
-  Playback). The sheet adds **Download** (or Pause/Resume Download, Retry)/**Cancel Download** by
+  see Playback). The sheet adds **Download** (or Pause/Resume Download, Retry)/**Cancel Download** by
   state; its label uses `ne_rec_liked`; the
   first success shows on the page timer tick.
 
@@ -392,18 +392,17 @@ without the session lock while inactive).
   per play and >= 10 s after the previous report; pause/switch resets. Failure is silent with no
   local history/URL/cookie. `scrobble.c` treats it non-local (`sc.local = 0`): the log line holds
   only title/artist/album and writes no listens or Queue History (`sbs_play_record` skips streams).
-- **Likes**: the account liked ids load through `NE_KIND_LIKES` (`ne_api_likes(uid, gen)`,
-  `/api/song/like/get`; `ne_parse_likes` keeps up to `NE_LIKES_SET_MAX` 8192 ids in an
-  open-addressed `neplay` hash set with 0/tombstone slots). `ne_likes_need(uid)` queues at most
-  one fetch when unloaded, idle and `ne_like_pending() == 0`; failures and stale fetches retry no
-  sooner than 30 s (a fetch is stale when a toggle happened during it: discard, retry after
-  pending clears); kill switch/no Wi-Fi sends nothing. `ne_liked`/`ne_rec_liked` treat unknown as
-  not liked; slots initialize `liked` from the set; an auth-generation change clears set, pending,
-  uid and retry state. `ne_like_toggle` optimistically updates set/slots/browse rows, queues
-  `/api/radio/like` with `like=true|false`, and on immediate or API failure rolls matching state
-  back and toasts "Try Again" (separate 8-entry playback/browse pending tables; a browse rollback
-  survives session end). `ne_likes_gen` bumps on visible changes so the page repaints.
-  Offline/blocked or with no slot it refuses.
+- **Likes**: `NE_KIND_LIKES` (`ne_api_likes(uid, gen)`, `/api/song/like/get`) loads liked ids
+  (`ne_parse_likes`, deduped, up to `NE_LIKES_SET_MAX` 8192) into an open-addressed `neplay` hash
+  set (0/tombstone slots). `ne_likes_need(uid)` fetches once when unloaded, idle and
+  `ne_like_pending() == 0`; failures back off 30 s, stale fetches (a toggle happened during them)
+  are discarded and retried once pending clears, dropped pending fetches time out after 60 s;
+  kill switch/no Wi-Fi sends nothing. `ne_liked`/`ne_rec_liked` treat unknown as not liked; slots
+  initialize `liked` from the set; auth-generation changes clear set, pending, uid and retry state.
+  `ne_like_toggle` updates set/slots/browse rows optimistically, queues `/api/radio/like`
+  (`like=true|false`), and rolls matching state back with "Try Again" on immediate or API failure
+  (separate 8-entry playback/browse pending tables; browse rollback survives session end).
+  `ne_likes_gen` bumps on visible changes so the page repaints. Offline/blocked or with no slot it refuses.
 
 ## Lyrics
 
