@@ -117,7 +117,7 @@ static unsigned np_seq __attribute__((section(".scratch")));
 static struct {
     void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_chip_on,
         *st_chip_off, *st_value;
-    void *btn_play, *btn_shuffle, *btn_more, *btn_search, *btn_scan, *btn_import;
+    void *btn_play, *btn_shuffle, *btn_more, *btn_scan, *btn_import;
     rowmenu_t rm, popup;
     grid_t g;
     void *chev;
@@ -345,7 +345,7 @@ static void np_set_title(void) {
     np_frame_t *f = &np.stack[np.depth];
     const char *title = f->title_key ? TR(f->title) : f->title;
     if (np.big) m1_fit(np.big, title, SG_TITLE_W);
-    if (np.title) m1_fit(np.title, title, NAV_CF_X - NAV_TITLE_X);
+    if (np.title) m1_fit(np.title, title, NAV_VIEW_X - NAV_TITLE_X);
     if (np.title) widget_set_visible(np.title, 0, 0);
     np.title_on = 0;
 }
@@ -431,7 +431,7 @@ static void np_update_status(void) {
 static void np_build_root_rows(void) {
     np_clear_rows();
     int has_dl = ne_dl_count() > 0 ? 1 : 0;
-    int n = (np.logged ? 6 : 1) + has_dl;
+    int n = (np.logged ? 7 : 1) + has_dl;
     np.rows.v = (ne_row_t *)calloc((unsigned)n, sizeof *np.rows.v);
     if (!np.rows.v) return;
     np.rows.n = n;
@@ -450,14 +450,18 @@ static void np_build_root_rows(void) {
         np_copy(r[2].title, sizeof r[2].title, TR("Artists"));
         np_copy(r[2].art, sizeof r[2].art, "pod_ic_artists");
         r[3].kind = NE_ROW_PLAYLIST;
-        np_copy(r[3].id, sizeof r[3].id, "pod");
-        np_copy(r[3].title, sizeof r[3].title, TR("Podcasts"));
-        np_copy(r[3].art, sizeof r[3].art, "pod_ic_podcasts");
+        np_copy(r[3].id, sizeof r[3].id, "search");
+        np_copy(r[3].title, sizeof r[3].title, TR("Search"));
+        np_copy(r[3].art, sizeof r[3].art, "pod_ic_search");
         r[4].kind = NE_ROW_PLAYLIST;
-        np_copy(r[4].id, sizeof r[4].id, "my");
-        np_copy(r[4].title, sizeof r[4].title, TR("My Music"));
-        np_copy(r[4].art, sizeof r[4].art, "pod_ic_fav");
-        int at = 5;
+        np_copy(r[4].id, sizeof r[4].id, "pod");
+        np_copy(r[4].title, sizeof r[4].title, TR("Podcasts"));
+        np_copy(r[4].art, sizeof r[4].art, "pod_ic_podcasts");
+        r[5].kind = NE_ROW_PLAYLIST;
+        np_copy(r[5].id, sizeof r[5].id, "my");
+        np_copy(r[5].title, sizeof r[5].title, TR("My Music"));
+        np_copy(r[5].art, sizeof r[5].art, "pod_ic_fav");
+        int at = 6;
         if (has_dl) {
             r[at].kind = NE_ROW_PLAYLIST;
             np_copy(r[at].id, sizeof r[at].id, "downloads");
@@ -1440,6 +1444,10 @@ static int np_activate_row(int r) {
         }
         if (!strcmp(row->id, "cached")) {
             np_push(NP_CACHED, 1, "Cached Songs", "");
+            return 1;
+        }
+        if (!strcmp(row->id, "search")) {
+            np_open_search();
             return 1;
         }
         if (np.logged) {
@@ -2514,13 +2522,6 @@ static int np_on_more(void *ctx, void *e) {
     return RET_OK;
 }
 
-static int np_on_search(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    np_open_search();
-    return RET_OK;
-}
-
 static int np_on_retry_click(void *ctx, void *e) {
     (void)ctx;
     (void)e;
@@ -3260,7 +3261,6 @@ int nemusic_open(void) {
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
     np.btn_shuffle = m1_bind(np.win, "ne_shuffle", np_on_shuffle, (void *)0);
     np.btn_more = m1_bind(np.win, "btn_more", np_on_more, (void *)0);
-    np.btn_search = m1_bind(np.win, "btn_search", np_on_search, (void *)0);
     np.btn_scan = m1_bind(np.win, "ne_scan", np_on_scan, (void *)0);
     np.btn_import = m1_bind(np.win, "ne_import", np_on_import, (void *)0);
     if (!np.list_w || !np.sv || !np.view || !np.status || !np.title || !np.big || !np.st_title || !np.st_sub ||
@@ -3268,11 +3268,7 @@ int nemusic_open(void) {
         navigator_back();
         return -1;
     }
-    if (np.btn_search) np_show(np.btn_search, 1);
-    if (np.btn_more) {
-        grid_icons(np.btn_more, "pod_nav_moremid", "pod_nav_moremid_down");
-        grid_title_end(np.title, NAV_CF_X);
-    }
+    if (np.btn_more) grid_title_end(np.title, NAV_VIEW_X);
     if (np.status) widget_on(np.status, EVT_CLICK, np_on_retry_click, (void *)0);
     m1_centre_pill(np.btn_play, SG_PILL_W);
     m1_centre_pill(np.btn_shuffle, SG_PILL_W);

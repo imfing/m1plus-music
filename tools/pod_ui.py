@@ -3810,12 +3810,11 @@ def build_wifisec_page(page):
 
 
 def build_nemusic_page(page):
-    """NetEase Cloud Music main window (patch/nepage.c; docs/modules/netease.md): the glass navbar (Back, the small title, the Search / "..." capsule and Now Playing), a stock list holding one content view painted by the payload (large title, rows, quality value), the hidden Play / Shuffle pills and the unlogged sign-in / import pills, the status line and spinner, the hidden text styles, the six-row track sheet and the "..." account popup last."""
+    """NetEase Cloud Music main window (patch/nepage.c; docs/modules/netease.md): the glass navbar (Back, the small title, "..." and Now Playing; Search is a root row), a stock list holding one content view painted by the payload (large title, rows, quality value), the hidden Play / Shuffle pills and the unlogged sign-in / import pills, the status line and spinner, the hidden text styles, the six-row track sheet and the "..." account popup last."""
     o = OFFSETS
     root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
     styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
-    nb = navbar(page.title, more_left=True, search=True)   # the capsule [Search | ... | Now Playing]: the payload always shows Search and makes "..." its middle piece
-    nb.children[0].w = NAV_CF_X - NAV_TITLE_X   # the small title ends at Search
+    nb = navbar(page.title, more_left=True)   # the capsule [... | Now Playing]: "..." is its left cap at 214, as on the Artists page
     nb.children[0].set('visible', 'false')   # the small title: the payload shows it once the large title has scrolled away
     root.children.append(nb)
     lv = stock_list([], True)

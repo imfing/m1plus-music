@@ -1660,11 +1660,11 @@ class PageMachine(PlayMachine):
 
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
-              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'btn_search', 'ne_scan', 'ne_import',
+              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
-NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_artists', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists',
+NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_artists', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists', 'pod_ic_search',
                  'pod_ic_recentadd', 'pod_ic_rd_browser', 'pod_ic_recent', 'pod_ic_albums', 'pod_ic_songs', 'pod_ic_vssettings')
 
 
@@ -2741,7 +2741,7 @@ def favorites_ui_tests(ctx):
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the likes fetch runs for search')
     page_tick(m)
     m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
-    page_click(m, 'btn_search')
+    page_tap(m, text_y(m, 'Search'))
     kb = m.trap_log[-1]
     m.call(kb[4], a0=m.cstr('liked'), count=80_000_000)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the search request runs')
@@ -3062,8 +3062,10 @@ def ui_tests(ctx):
         'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
         'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
         'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup and sheet')
-    expect(f('label_title').w == 110 and f('nemusic_title').w == 296 and f('btn_search') is not None,
-           'the small title leaves room for the Search button (110 px), the large title keeps 296 px')
+    expect(f('label_title').w == 156 and f('nemusic_title').w == 296 and f('btn_search') is None
+           and f('btn_more').x == 214 and f('btn_more').get('style:normal:icon') == 'pod_nav_more'
+           and f('btn_more').get('style:pressed:icon') == 'pod_nav_more_down',
+           'the small title ends at "..." (156 px), the large title keeps 296 px and there is no navbar Search button')
     expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '16'
            and f('label_chip_on').get('style:normal:text_align_h') == 'center' and f('label_chip_on').get('visible') == 'false'
            and f('label_chip_on').get('sensitive') == 'false',
@@ -3086,8 +3088,8 @@ def ui_tests(ctx):
     expect(rc == 0 and m.call(PSYMS['nemusic_active'], count=200_000) == 1
            and ('window_open', 'm1plus_nemusic') in opened_calls and not m.site.reqs, 'nemusic_open opens its window without an API request when logged out')
     t = paint_text(m)
-    expect('Sign in to NetEase Cloud Music' in t and 'Cached Songs' in t and 'Audio Quality' not in t and 'Lossless' not in t,
-           f'the unlogged root paints the prompt and Cached Songs without Audio Quality ({t})')
+    expect('Sign in to NetEase Cloud Music' in t and 'Cached Songs' in t and 'Search' not in t and 'Audio Quality' not in t and 'Lossless' not in t,
+           f'the unlogged root paints the prompt and Cached Songs without Search or Audio Quality ({t})')
     expect(m.props.get((m.widgets['ne_scan'], 'visible')) == 1 and m.props.get((m.widgets['ne_import'], 'visible')) == 1
            and m.props.get((m.widgets['ne_play'], 'visible')) == 0, 'the unlogged root shows Scan and Import, not the track pills')
     ms = page_m([], logged=False); page_open(ms)
@@ -3109,29 +3111,30 @@ def ui_tests(ctx):
     page_click(mst, 'btn_more'); page_click(mst, 'rp_item1')
     expect(mst.trap_log and mst.trap_log[0][0] == 'settings', 'the unlogged popup Settings row opens the NetEase Settings page')
 
-    # a long language title is cut with an ellipsis to the small navbar room (110 px, ending at Search), the large room 296 px
+    # a long language title is cut with an ellipsis to the small navbar room (156 px, ending at "..."), the large room 296 px
     mt = _open_logged()
     mt.strings['NetEase Cloud Music'] = 'X' * 80
     mt.measure = lambda t: 8 * len(t)
     mt.call(PSYMS['nemusic_open'], count=120_000_000)   # (reuse: restacks, the title is already set: reload through the popup)
     page_click(mt, 'btn_more'); page_click(mt, 'rp_item1')
-    expect(mt.wtext.get(mt.widgets['label_title']) == 'X' * 10 + '...' and mt.wtext.get(mt.widgets['nemusic_title']) == 'X' * 34 + '...',
+    expect(mt.wtext.get(mt.widgets['label_title']) == 'X' * 16 + '...' and mt.wtext.get(mt.widgets['nemusic_title']) == 'X' * 34 + '...',
            f'a long page title is cut to the small / large navbar rooms with dots ({mt.wtext.get(mt.widgets["label_title"])!r}, {mt.wtext.get(mt.widgets["nemusic_title"])!r})')
 
     # logged root: account request/result, nickname/member, rows, popup actions
     m = _open_logged()
     texts = paint_text(m)
-    root_rows = ('Recommendations', 'Charts', 'Artists', 'Podcasts', 'My Music', 'Cached Songs')
+    root_rows = ('Recommendations', 'Charts', 'Artists', 'Search', 'Podcasts', 'My Music', 'Cached Songs')
     expect('Long昵称' in texts and 'VIP member' in texts and all(k in texts for k in root_rows)
            and [texts.index(k) for k in root_rows] == sorted(texts.index(k) for k in root_rows)
            and 'Audio Quality' not in texts and 'Lossless' not in texts,
-           f'the logged root paints the account line and six ordered rows without Audio Quality ({texts})')
+           f'the logged root paints the account line and seven ordered rows without Audio Quality ({texts})')
     _, _, blits, _ = page_paint(m)
     icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
     iy = sorted(b[1] for b in icons)
     expect(len(icons) == 6 and all(b[0] == 16 for b in icons) and [b - iy[0] for b in iy] == [i * 52 for i in range(6)]
-           and not [b for b in blits if b[2][2:] == (40, 40)] and 'pod_ic_artists' in m.loads,
-           f'root menu icons use the shared 24 px size at x 16, one per row, and no 40 px icon ({[b[2] for b in blits]})')
+           and m.props.get((m.sv, 'virtual_h'), 0) >= 80 + 7 * 52
+           and not [b for b in blits if b[2][2:] == (40, 40)] and 'pod_ic_artists' in m.loads and 'pod_ic_search' in m.loads,
+           f'root menu icons use the shared 24 px size at x 16 on the 52 px pitch and the seven-row list scrolls ({[b[2] for b in blits]})')
     page_tap(m, text_y(m, 'Artists'))
     expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
            and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1,
@@ -4793,19 +4796,19 @@ def charts_tests(ctx):
         expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the chart list request runs')
         page_tick(m)
 
-    # logged-in root order adds Charts between Recommendations and Podcasts; the unlogged root is unchanged
+    # logged-in root order adds Charts and Search; the unlogged root is unchanged
     m = _open_logged(_charts_route())
     texts = paint_text(m)
-    root_names = ('Recommendations', 'Charts', 'Artists', 'Podcasts', 'My Music', 'Cached Songs')
+    root_names = ('Recommendations', 'Charts', 'Artists', 'Search', 'Podcasts', 'My Music', 'Cached Songs')
     ys = [text_y(m, k) for k in root_names]
-    expect(all(k in texts for k in root_names) and ys == sorted(ys) and len(set(ys)) == 6
+    expect(all(k in texts for k in root_names) and ys == sorted(ys) and len(set(ys)) == 7
            and 'Audio Quality' not in texts,
-           f'the logged-in root paints six ordered rows including Charts and Cached Songs ({ys})')
+           f'the logged-in root paints seven ordered rows including Charts, Search and Cached Songs ({ys})')
     mu = page_m([], logged=False)
     page_open(mu)
     tu = paint_text(mu)
-    expect('Sign in to NetEase Cloud Music' in tu and 'Cached Songs' in tu and 'Audio Quality' not in tu and 'Charts' not in tu,
-           'the unlogged root has Cached Songs and no Charts row')
+    expect('Sign in to NetEase Cloud Music' in tu and 'Cached Songs' in tu and 'Search' not in tu and 'Audio Quality' not in tu and 'Charts' not in tu,
+           'the unlogged root has Cached Songs and no Search or Charts row')
 
     # chart rows use cover tiles (40 px at x 8) and not the 24 px menu icon size
     m = _open_logged(_charts_route())
@@ -5737,21 +5740,23 @@ def search_tests(ctx):
             return _body({'code': 200, 'result': {'songs': rows, 'hasMore': False}})
         return _page_route()(req)
 
-    m = page_m(route, logged=False)
-    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'
-    page_open(m)
-    expect(m.props.get((m.widgets['btn_search'], 'visible')) == 1 and m.props.get((m.widgets['btn_search'], 'sensitive')) == 1
-           and (m.widgets['btn_search'], O['EVT_CLICK']) in m.bound,
-           'the NetEase navbar Search button is shown, sensitive and bound on the root')
-    page_click(m, 'btn_search')
+    m = _open_logged(route)
+    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+    roots = paint_text(m)
+    expect(all(x in roots for x in ('Artists', 'Search', 'Podcasts'))
+           and roots.index('Artists') < roots.index('Search') < roots.index('Podcasts')
+           and 'btn_search' not in m.widgets,
+           f'the logged-in root has Search between Artists and Podcasts and no navbar Search button ({roots})')
+    page_tap(m, text_y(m, 'Search'))
     kb = m.trap_log[-1] if m.trap_log else ()
     expect(len(kb) == 5 and m.read_cstr(kb[1]) == 'Search' and m.read_cstr(kb[2]) == 'Search' and kb[3] == 0 and kb[4] != 0,
-           f'the Search button opens keyboard_open(Search, Search, empty, done, cancel=0) ({kb})')
+           f'the Root Search row opens keyboard_open(Search, Search, empty, done, cancel=0) ({kb})')
     done_fn = kb[4]
     m.trap_log = []
+    reqs_before_done = len(m.site.reqs)
     m.call(done_fn, a0=m.cstr('周杰伦'), count=80_000_000)
     expect(m.wtext.get(m.widgets['label_title']) == '周杰伦' and m.wtext.get(m.widgets['nemusic_title']) == '周杰伦'
-           and m.wtext.get(m.widgets['label_status']) == 'Loading…' and not m.site.reqs,
+           and m.wtext.get(m.widgets['label_status']) == 'Loading…' and len(m.site.reqs) == reqs_before_done,
            'the keyboard callback opens the search results level for the query')
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the search request runs')
     page_tick(m)
@@ -5778,7 +5783,7 @@ def search_tests(ctx):
     page_click(m, 'btn_return')
     expect('Cached Songs' in paint_text(m), 'Back returns from search results to the root')
     m.trap_log = []
-    page_click(m, 'btn_search')
+    page_tap(m, text_y(m, 'Search'))
     kb2 = m.trap_log[-1] if m.trap_log else ()
     expect(len(kb2) == 5 and kb2[3] != 0 and _utf8(m, kb2[3]) == '周杰伦',
            f'reopening Search pre-fills the last query ({_utf8(m, kb2[3]) if len(kb2) == 5 and kb2[3] else None})')
@@ -6406,7 +6411,7 @@ def cache_tests(ctx):
            and not mu.site.reqs, f'the unlogged root offers Cached Songs without Audio Quality and no request ({tu})')
     m = _open_logged(_page_route())
     texts = paint_text(m)
-    want_rows = ['Recommendations', 'Charts', 'Artists', 'Podcasts', 'My Music', 'Cached Songs']
+    want_rows = ['Recommendations', 'Charts', 'Artists', 'Search', 'Podcasts', 'My Music', 'Cached Songs']
     expect(all(x in texts for x in want_rows) and [texts.index(x) for x in want_rows] == sorted(texts.index(x) for x in want_rows)
            and 'Audio Quality' not in texts,
            f'the logged root ends with Cached Songs and has no Audio Quality ({texts})')

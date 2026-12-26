@@ -4,7 +4,7 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
-with a long Chinese nickname and six rows, the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
+with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1 (Favorites first), the chart category page,
 a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, the liked-row stars and Favorites list (no stars) plus Cached Songs tracks, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
@@ -49,8 +49,7 @@ def tr(s, key):
 def _navbar(s, im, small=None):
     d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_back', 7, 44)
-    PS.glass(s, im, 'pod_nav_search', 168)
-    PS.glass(s, im, 'pod_nav_moremid', 214)
+    PS.glass(s, im, 'pod_nav_more', 214)
     PS.glass(s, im, 'ah_nav_play', 260, 60)
     if small:
         s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), 168 - O['NAV_TITLE_X']), PI.title_px(s.tree))
@@ -114,7 +113,8 @@ def _root(s, logged):
         s.text(im, O['SG_TITLE_X'], NAV + 52 + 10, s.clip('这是一个非常非常长的中文昵称用来测试截断', 18, 190), 18, GREY)
         s.text(im, O['SG_TITLE_X'] + O['SG_TITLE_W'], NAV + 52 + 10, tr(s, 'VIP member'), 18, GREY, 'r')
         rows = [('Recommendations', 'pod_ic_netease'), ('Charts', 'pod_ic_lsstats'), ('Artists', 'pod_ic_artists'),
-                ('Podcasts', 'pod_ic_podcasts'), ('My Music', 'pod_ic_fav'), ('Cached Songs', 'pod_ic_songs')]
+                ('Search', 'pod_ic_search'), ('Podcasts', 'pod_ic_podcasts'), ('My Music', 'pod_ic_fav'),
+                ('Cached Songs', 'pod_ic_songs')]
         for i, (title, art) in enumerate(rows):
             _row(s, im, ROOT_TOP + i * ROW, ROW, tr(s, title), None, art=art)
     else:
