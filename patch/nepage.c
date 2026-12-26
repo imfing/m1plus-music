@@ -1097,6 +1097,32 @@ static int np_cache_key(char *out, unsigned cap) {
     return np_cache_key_frame(&np.stack[np.depth], out, cap);
 }
 
+static void np_note_liked_playlist(const ne_rows_t *rows) {
+    if (!rows || !rows->v) return;
+    for (int i = 0; i < rows->n; ++i)
+        if (rows->v[i].kind == NE_ROW_PLAYLIST && (rows->v[i].flags & NE_ROW_LIKED) && rows->v[i].id[0]) {
+            np_copy(np.fav_id, sizeof np.fav_id, rows->v[i].id);
+            return;
+        }
+}
+
+/* The liked playlist row from the cached Created Playlists page 0 (same /api/user/playlist answer and key). */
+static int np_fav_from_cache(void) {
+    if (!np.uid[0]) return 0;
+    np_frame_t f;
+    memset(&f, 0, sizeof f);
+    f.kind = NP_MY_CREATED;
+    f.area = f.type = f.initial = -1;
+    char key[NE_LIST_KEY_MAX];
+    if (!np_cache_key_frame(&f, key, sizeof key)) return 0;
+    ne_list_cache_t lc;
+    memset(&lc, 0, sizeof lc);
+    if (!ne_list_load(key, &lc)) return 0;
+    np_note_liked_playlist(&lc.rows);
+    ne_list_free(&lc);
+    return np.fav_id[0] != 0;
+}
+
 static void np_invalidate_my_albums(void) {
     np_frame_t f;
     memset(&f, 0, sizeof f);
@@ -1241,19 +1267,34 @@ static void np_load(int keep) {
         np_build_downloads_rows();
         np_update_layout();
     } else if (f->kind == NP_PLAYLIST_TRACKS && f->favorites && !f->id[0]) {
-        np.loading = 1;
-        np.waiting_kind = NE_KIND_ROWS;
-        np.req_gen = np.gen;
-        np.fav_resolve = 1;
-        np.wait_deadline = (unsigned)time_now_ms() + NE_PAGE_RETRY_MS;
-        int r = np.uid[0] ? ne_api_rows(NE_SCOPE_PLAYLISTS, np.uid, 0, np.gen) : NE_ERR;
-        if (r != NE_OK) {
+        if (!np.fav_id[0] && np_fav_from_cache()) {
+            np_copy(f->id, sizeof f->id, np.fav_id);
+            np_load(0);
+            return;
+        }
+        if (!np.uid[0]) {
+            np.loading = 1;
             np.waiting_kind = 0;
             np.req_gen = 0;
             np.wait_deadline = 0;
             np.fav_resolve = 0;
-            np.loading = 0;
-            np.error_key = np_err_key(r);
+            if (!np.account_pending) np_request_account();
+            if (!np.account_pending) np.loading = 0;
+        } else {
+            np.loading = 1;
+            np.waiting_kind = NE_KIND_ROWS;
+            np.req_gen = np.gen;
+            np.fav_resolve = 1;
+            np.wait_deadline = (unsigned)time_now_ms() + NE_PAGE_RETRY_MS;
+            int r = ne_api_rows(NE_SCOPE_PLAYLISTS, np.uid, 0, np.gen);
+            if (r != NE_OK) {
+                np.waiting_kind = 0;
+                np.req_gen = 0;
+                np.wait_deadline = 0;
+                np.fav_resolve = 0;
+                np.loading = 0;
+                np.error_key = np_err_key(r);
+            }
         }
         np_update_layout();
     } else {
@@ -1267,6 +1308,7 @@ static void np_load(int keep) {
                 unsigned now = (unsigned)time((long *)0);
                 fresh = lc.saved && now >= lc.saved && now - lc.saved < NE_LIST_TTL_S;
                 np.rows = lc.rows;
+                np_note_liked_playlist(&np.rows);
                 np.page_offset = lc.offset;
                 np.page_more = lc.more;
                 np.cache_first_n = lc.first_n;
@@ -2626,7 +2668,11 @@ static void np_handle_account(ne_result_t *r) {
     np.account_loaded = 1;
     np.error_key = 0;
     np_likes_step();
-    if (np.loading && np.depth > 0 && np.depth < NP_FRAMES && np_cache_account_kind(np.stack[np.depth].kind)) {
+    int acct_kind =
+        np.depth > 0 && np.depth < NP_FRAMES &&
+        (np_cache_account_kind(np.stack[np.depth].kind) ||
+         (np.stack[np.depth].kind == NP_PLAYLIST_TRACKS && np.stack[np.depth].favorites && !np.stack[np.depth].id[0]));
+    if (np.loading && acct_kind) {
         np_load(0);
         return;
     }
@@ -2764,15 +2810,6 @@ static void np_retry_more(void) {
     np_update_layout();
     np_update_status();
     np.dirty = 1;
-}
-
-static void np_note_liked_playlist(const ne_rows_t *rows) {
-    if (!rows || !rows->v) return;
-    for (int i = 0; i < rows->n; ++i)
-        if (rows->v[i].kind == NE_ROW_PLAYLIST && (rows->v[i].flags & NE_ROW_LIKED) && rows->v[i].id[0]) {
-            np_copy(np.fav_id, sizeof np.fav_id, rows->v[i].id);
-            return;
-        }
 }
 
 static void np_handle_rows(ne_result_t *r) {

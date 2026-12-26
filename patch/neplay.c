@@ -250,6 +250,14 @@ static void like_reset_locked(void) {
     ne.likes_uid[0] = 0;
     ne.likes_auth = 0;
     ne.likes_retry_ms = 0;
+    memset(ne.likes, 0, sizeof ne.likes);
+    ne.nlikes = 0;
+    memset(ne.browse, 0, sizeof ne.browse);
+    ne.nbrowse = 0;
+    memset(ne.blikes, 0, sizeof ne.blikes);
+    ne.nblikes = 0;
+    if (ne.active && ne.slots)
+        for (int i = 0; i < ne.nslots; ++i) ne.slots[i].liked = 0;
     ne.likes_ver++;
 }
 
@@ -261,10 +269,6 @@ static void ne_browse_sync(void) {
         ne.auth_gen_seen = g;
     else if (ne.auth_gen_seen != g) {
         ne.auth_gen_seen = g;
-        memset(ne.browse, 0, sizeof ne.browse);
-        ne.nbrowse = 0;
-        memset(ne.blikes, 0, sizeof ne.blikes);
-        ne.nblikes = 0;
         like_reset_locked();
     }
     ne_unlock();

@@ -1108,6 +1108,35 @@ def likes_state_tests(ctx):
     step(m, 1600)
     expect(liked(m, '1001') == 0 and liked(m, '2001') == 1, 'a new account does not inherit the old liked set')
 
+    # an old account's failed unlike result must not roll back the new account's set/slots after an auth reset
+    m = play_m([_body({'code': 200, 'ids': [1001, 1002]}), _url_answer(['1001', '1002'])], jar=JAR)
+    need(m)
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    step(m)
+    rows = _rows_buf(m, _specs([1001, 1002]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0, 'the likes session starts')
+    expect(_prep_run(m, 1000) and m.played is not None, 'the likes session prepares')
+    recs, _ = m.played
+    m.play(recs, 0); m.play_status = 2
+    expect(m.call(PSYMS['ne_rec_liked'], a0=recs[0], count=1_000_000) == 1
+           and m.call(PSYMS['ne_rec_liked'], a0=recs[1], count=1_000_000) == 1, 'both slots start liked')
+    m.site.answers = [{'rc': 0, 'code': 500, 'body': b''}]
+    expect(_s32(m.call(PSYMS['ne_like_toggle'], a0=recs[0], count=5_000_000)) == 0, 'slot unlike is optimistic')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the failing unlike result is queued')
+    m.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    m.call(PSYMS['ne_api_logout'], a0=50, count=2_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'logout runs before the old like result is consumed')
+    step(m, 1500)
+    expect(liked(m, '1001') == 0 and liked(m, '1002') == 0
+           and m.call(PSYMS['ne_rec_liked'], a0=recs[0], count=1_000_000) == 0
+           and m.call(PSYMS['ne_rec_liked'], a0=recs[1], count=1_000_000) == 0,
+           'auth reset clears slot liked flags and drops old pending likes; the old failure result cannot roll back the new account')
+    m.site.answers = [_body({'code': 200, 'ids': [1002]})]
+    need(m, '43')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the new account likes fetch is not blocked')
+    step(m, 1600)
+    expect(liked(m, '1002') == 1 and liked(m, '1001') == 0, 'the new account loads its own liked set')
+
 
 def login_tests(ctx):
     """QR login flows, cookie persistence/403 handling, manual cookie import and guards."""
@@ -2870,6 +2899,82 @@ def favorites_ui_tests(ctx):
            'the new account opens its own liked playlist tracks')
     page_tick(m)
     expect('Song A' in paint_text(m), 'the new account Favorites tracks load')
+
+    # Favorites waits for the account when uid is not resolved yet, then resolves automatically
+    m = page_m([_page_route({'likes': []})], logged=True)
+    expect(page_open(m) == 0, 'the page opens with an account request pending')
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           f'Favorites shows Loading while the account uid is not resolved yet ({m.wtext.get(m.widgets["label_status"])})')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the pending account request runs')
+    page_tick(m)
+    _drain_likes(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Favorites resolves after the account arrives')
+    expect(m.site.reqs[-1]['url'].endswith('/api/user/playlist') and form_dict(m.site.reqs[-1]).get('uid') == '42',
+           'Favorites requests the liked playlist once the account uid arrives')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and m.site.reqs[-1]['url'].endswith('/api/v6/playlist/detail')
+           and form_dict(m.site.reqs[-1]).get('id') == '9', 'Favorites then opens the flagged playlist tracks')
+    page_tick(m)
+    expect('Song A' in paint_text(m), 'Favorites loads after the delayed account result')
+
+    # a failed initial account request shows the error; tapping the status retries the account and resolves Favorites
+    state = {'account_fail': True}
+    base_route = _page_route(state)
+    def account_fail_route(req):
+        if req['url'].endswith('/api/nuser/account/get') and state.get('account_fail'):
+            return {'rc': 0, 'code': 500, 'body': b''}
+        return base_route(req)
+    m = page_m(account_fail_route, logged=True)
+    expect(page_open(m) == 0, 'the failing account page opens')
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing account request runs')
+    page_tick(m)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == "Can't connect",
+           f'Favorites shows the account failure ({m.wtext.get(m.widgets["label_status"])})')
+    state['account_fail'] = False
+    page_click(m, 'label_status')
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and m.site.reqs[-1]['url'].endswith('/api/nuser/account/get'),
+           'tapping the error retries the account request for Favorites')
+    page_tick(m)
+    _drain_likes(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and m.site.reqs[-1]['url'].endswith('/api/user/playlist'),
+           'after the account succeeds Favorites resolves the liked playlist')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and form_dict(m.site.reqs[-1]).get('id') == '9', 'the retried account resolves the flagged playlist')
+    page_tick(m)
+    expect('Song A' in paint_text(m), 'the retried Favorites loads tracks')
+
+    # Favorites reuses the cached /api/user/playlist liked row after reopening the page
+    m = _open_logged(_page_route({'likes': []}))
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Created Playlists'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Created Playlists fetches its list')
+    page_tick(m)
+    expect(_list_files(m), 'Created Playlists saves the playlist list cache')
+    d = m.bound[(m.window, O['EVT_DESTROY'])]
+    m.calls = []
+    m.call(d[0], a0=d[1], a1=0, count=10_000_000)
+    expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page reopens and requests the account')
+    page_tick(m)
+    _drain_likes(m)
+    base_reqs = len(m.site.reqs)
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the cached playlist id opens Favorites directly')
+    req = m.site.reqs[-1]
+    expect(req['url'].endswith('/api/v6/playlist/detail') and form_dict(req).get('id') == '9'
+           and not [q for q in m.site.reqs[base_reqs:] if q['url'].endswith('/api/user/playlist')],
+           f'Favorites reuses the cached playlist liked row without a new resolver request ({req["url"]}, {req["form"]})')
+    page_tick(m)
+    expect('Song A' in paint_text(m), 'Favorites opens the liked playlist from the cache-resolved id')
 
 
 def ui_tests(ctx):
