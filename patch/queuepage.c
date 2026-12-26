@@ -343,6 +343,7 @@ static void qp_paint_folder(void *canvas, int off) {
  * track's record has no favourite flag here (it would take a network call), so it has no star. */
 static int qp_star_w(int a) {
     void *rec = deque_at(qp.list, (unsigned)qp_idx(a));
+    if (ne_rec_ours(rec)) return ne_rec_liked(rec) ? FS_STAR_ROOM : 0;
     return !qp_srv(rec) && fs_has_rec(rec) ? FS_STAR_ROOM : 0;
 }
 

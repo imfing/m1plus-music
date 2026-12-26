@@ -3203,6 +3203,86 @@ def ui_tests(ctx):
     expect('Long昵称' in paint_text(m), 'the reopened page loads the root account')
 
 
+def favorites_queue_tests(ctx):
+    """Queue page liked stars (patch/queuepage.c qp_star_w): NetEase Up Next rows use ne_rec_liked, local rows keep fs_has_rec, no stock myfav."""
+    expect = ctx.expect
+    qpmod = sibling('queuepage')
+    import mod_icons
+    FS, GAP, DOWN = (O[k] for k in ('FS_STAR', 'FS_STAR_GAP', 'FS_STAR_DY'))
+    cov = mod_icons.songs_images()['sg_star'].getchannel('A').tobytes()
+    star_image = (FS, FS, b''.join(struct.pack('<4B', c, c, c, 255) for c in cov))
+    width = lambda text: sum(16 if ord(c) >= 0x2e80 or c == '…' else 8 for c in text)
+
+    def rid_of(m, p):
+        v = m.word(p + O['REC_ID'])
+        return v - (1 << 32) if v >= 1 << 31 else v
+
+    def rows_of(frame):
+        blits, texts, _ = frame
+        stars = [b for b in blits if tuple(b[2][2:]) == (FS, FS) and tuple(b[1]) == (0, 0, FS, FS)]
+        out = {}
+        for (t, rc), st in texts:
+            if st == 'label_row_title':
+                mine = [b for b in stars if rc[1] <= b[2][1] < rc[1] + rc[3] and b[2][0] >= rc[0]]
+                out[t] = (rc, mine)
+        return out, stars
+
+    # NetEase Up Next rows get the star from ne_rec_liked; the playing track's header gets none; no stock myfav
+    m = qpmod.queue_machine(n=3, pos=0)
+    ids = [0x60000040 + i for i in range(3)]
+    for i, r in enumerate(m.songs):
+        m.setword(r + O['REC_ID'], ids[i])
+        m.setword(r + O['REC_PATH'], m.cstr(f'https://m7.music.126.net/q{i}.flac'))
+    m.ptype = O['CLASS_ARTISTS']; m.top_main = m.window
+    m.images['sg_star'] = star_image
+    iso = _Iso(m)
+    state = {'liked': 1}
+    calls = {'liked': []}
+    idset = set(ids)
+    iso.add('ne_rec_ours', lambda mm, a0, a1, a2, a3: int(bool(a0) and rid_of(mm, a0) in idset))
+    iso.add('ne_rec_liked', lambda mm, a0, a1, a2, a3: (calls['liked'].append(rid_of(mm, a0)), state['liked'])[1])
+    iso.add('ne_rec_thumb', lambda mm, a0, a1, a2, a3: -1)
+    r, _ = qpmod.open_queue(m)
+    expect(r == 0, f'the Queue page opens on a NetEase queue ({r})')
+    rows, stars = rows_of(qpmod.paint(m))
+    first, second = qpmod.NAMES[1], qpmod.NAMES[2]
+    expect(first in rows and second in rows and len(stars) == 2
+           and len(rows[first][1]) == 1 and len(rows[second][1]) == 1,
+           f'liked NetEase Up Next rows paint one star each ({rows}, stars={len(stars)})')
+    expect(set(calls['liked']) == {ids[1], ids[2]} and ids[0] not in calls['liked'],
+           f'only the Up Next NetEase rows ask ne_rec_liked; the playing header does not ({calls["liked"]})')
+    for label in (first, second):
+        rc, mine = rows[label]
+        blit = mine[0][2]
+        want = (rc[0] + width(label) + GAP, rc[1] + O['LIST_TITLE_H'] // 2 - FS // 2 + DOWN, FS, FS)
+        expect(tuple(blit) == want, f'the NetEase queue star follows the drawn title ({blit}, want {want})')
+    expect(not [c for c in m.calls if c[0] in ('checkFavExist', 'addMyFav', 'deleteMusicFromFav')],
+           'NetEase queue stars call no stock myfav')
+    state['liked'] = 0
+    rows, stars = rows_of(qpmod.paint(m))
+    expect(not stars and not rows[first][1] and not rows[second][1],
+           'unliked NetEase queue rows paint no star')
+    expect(not [c for c in m.calls if c[0] in ('checkFavExist', 'addMyFav', 'deleteMusicFromFav')],
+           'unliked NetEase queue rows call no stock myfav')
+    qpmod.destroy(m)
+
+    # a local queue row (no ne_rec_ours) still takes its star from the existing fs_has_rec favourite set
+    m = qpmod.queue_machine(n=3, pos=0)
+    m.ptype = O['CLASS_ARTISTS']; m.top_main = m.window
+    m.images['sg_star'] = star_image
+    m.fav_rows = [('1.flac', '/mnt/mmc/m/1.flac', '')]
+    iso = _Iso(m)
+    lcalls = {'liked': []}
+    iso.add('ne_rec_ours', lambda mm, a0, a1, a2, a3: 0)
+    iso.add('ne_rec_liked', lambda mm, a0, a1, a2, a3: (lcalls['liked'].append(rid_of(mm, a0)), 1)[1])
+    r, _ = qpmod.open_queue(m)
+    expect(r == 0, f'the Queue page opens on a local queue ({r})')
+    rows, stars = rows_of(qpmod.paint(m))
+    expect(len(stars) == 1 and len(rows[qpmod.NAMES[1]][1]) == 1 and not rows[qpmod.NAMES[2]][1] and not lcalls['liked'],
+           f'local queue rows keep the fs_has_rec favourite star and never ask ne_rec_liked ({rows}, stars={len(stars)})')
+    qpmod.destroy(m)
+
+
 def menu_integration_tests(ctx):
     """Menu/page wiring: NetEase is the 26th menu row, ACT_NEMUSIC opens m1plus_nemusic, and the page entry points are exported."""
     expect = ctx.expect
@@ -9825,6 +9905,6 @@ def audit2_fix_tests(ctx):
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
-            likes_api_tests, likes_state_tests, favorites_ui_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
+            likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
             cached_group_tests, audit_fix_tests, audit2_fix_tests]
