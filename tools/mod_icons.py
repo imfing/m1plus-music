@@ -1014,9 +1014,9 @@ SG_CFGHANDLE = 'sg_cfghandle'   # the same handle in #8E8E93 (SG_HANDLE_RGB), a 
 SG_ADD = ('sg_addnote', 'sg_addbadge')
 # Edit mode's cover badge (patch/songs.c sg_pencil): a SG_CBADGE px disc (#2C2C2E, the Home cache pill's stop disc) with a white 14 px pencil, on the header cover's lower right corner.
 SG_CBADGE = ('sg_cbadge', 28, (0x2C, 0x2C, 0x2E))
-# A favourite song's star (patch/favset.c, docs/modules/favset.md): Lucide star filled solid, white on transparent, the ink fitted to a SG_STAR px square (1.5 px stroke); the payload makes it a bitmap whose alpha is the coverage and whose
+# A favourite song's star (patch/favset.c, docs/modules/favset.md): Lucide star filled solid, white on transparent, the ink fitted to a SG_STAR px square (1.25 px stroke); the payload makes it a bitmap whose alpha is the coverage and whose
 # colour is FS_STAR_RGB (#8E8E93), as the handle: always grey, so the name has no accent prefix (tools/palette.py ACCENT_GLYPH).
-SG_STAR = ('sg_star', 12, 1.5)
+SG_STAR = ('sg_star', 10, 1.25)
 ALBUM += sorted(SONGS_IMAGES) + [SG_HANDLE[0], SG_CFGHANDLE] + list(SG_ADD) + [SG_CBADGE[0], SG_STAR[0]]
 
 # The keyboard page's glyphs (patch/keyboard.c, docs/modules/keyboard.md): shift (outline, white) and shift on (filled, dark on the light key), delete, the field's magnifier (grey) and its clear

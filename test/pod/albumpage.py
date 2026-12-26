@@ -1585,8 +1585,7 @@ def fav_star_tests(ctx):
         x = rc[0] + width(text) + GAP
         expect(rc[2] == base - ROOM and text == cut(TITLES[i], base - ROOM) and tuple(blit[2]) == (x, top, FS, FS),
                f'row {i}: the title box is {ROOM} px narrower ({rc[2]} vs {base}), the title cut for it, the star {GAP} px after the drawn title, its centre {DOWN} px under the box\'s middle: {blit[2]} (want {(x, top, FS, FS)})')
-    expect(width(got[ks[2]][1]) < width(got[ks[3]][1]) and got[ks[2]][1].endswith('…'),
-           f'the cut favourite title is shorter than the cut plain one ({width(got[ks[2]][1])} vs {width(got[ks[3]][1])} px), its star after the ellipsis')
+    expect(width(got[ks[2]][1]) == width(got[ks[3]][1]) - ROOM and got[ks[2]][1].endswith('…'), 'the cut favourite title is 16 px shorter than the cut plain one, its star after the ellipsis')
     data, w, h = m.bitmaps[found[0][0]]
     px = struct.unpack(f'<{w * h}I', m.u.mem_read(data, w * h * 4))
     expect((w, h) == (FS, FS) and all(p >> 24 == c and p & 0xffffff == RGB for p, c in zip(px, cov)), 'the star is a bitmap whose alpha is the image\'s coverage and whose colour is #8E8E93')

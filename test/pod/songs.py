@@ -3317,7 +3317,7 @@ def fav_star_tests(ctx):
     FS, GAP, ROOM, DOWN, RGB = (O[k] for k in ('FS_STAR', 'FS_STAR_GAP', 'FS_STAR_ROOM', 'FS_STAR_DY', 'FS_STAR_RGB'))
     star = mod_icons.songs_images()['sg_star']
     cov = star.getchannel('A').tobytes()
-    expect((star.width, star.height) == (FS, FS) and FS + GAP == ROOM and RGB == 0x938e8e and mod_icons.SG_STAR == ('sg_star', FS, 1.5) and 'sg_star' in mod_icons.ALBUM
+    expect((star.width, star.height) == (FS, FS) and FS + GAP == ROOM and RGB == 0x938e8e and mod_icons.SG_STAR == ('sg_star', FS, 1.25) and 'sg_star' in mod_icons.ALBUM
            and not 'sg_star'.startswith(palette.ACCENT_GLYPH) and max(cov) == 255 and cov[0] == 0,
            f'the image sg_star is a {FS} px white star with a transparent corner (the payload colours it #8E8E93); its name is not an accent glyph prefix, so it stays grey')
     width = lambda text: sum(16 if ord(c) >= 0x2e80 or c == '…' else 8 for c in text)
@@ -3359,8 +3359,8 @@ def fav_star_tests(ctx):
         x = rc[0] + width(text) + GAP
         expect(rc[2] == base - ROOM and text == want and n == 1 and tuple(blit[2]) == (x, top, FS, FS),
                f'{key}: the title box is {ROOM} px narrower ({rc[2]} vs {base}), the title cut for it, the star {GAP} px after the drawn title and its centre {DOWN} px under the box\'s middle: {blit[2] if blit else None} (want {(x, top, FS, FS)})')
-    expect(got['Aa'][1].endswith('…') and width(got['Aa'][1]) < width(got['Ab'][1]),
-           f'the cut favourite title is shorter than the cut plain one ({width(got["Aa"][1])} vs {width(got["Ab"][1])} px), its star after the ellipsis')
+    expect(got['Aa'][1].endswith('…') and width(got['Aa'][1]) == width(got['Ab'][1]) - ROOM,
+           f'the cut favourite title is {ROOM} px shorter than the cut plain one ({width(got["Aa"][1])} vs {width(got["Ab"][1])} px), its star after the ellipsis')
     data, w, h = m.bitmaps[found[0][0]]
     px = struct.unpack(f'<{w * h}I', m.u.mem_read(data, w * h * 4))
     expect((w, h) == (FS, FS) and all(p >> 24 == c and p & 0xffffff == RGB for p, c in zip(px, cov)), 'the star is a bitmap whose alpha is the image\'s coverage and whose colour is #8E8E93')
