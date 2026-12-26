@@ -45,6 +45,9 @@ void pins_album_act(const char *album, unsigned ckey, const char *path, int act)
  * marked, our picker: picker_open; "Not found" without the playlist, "Adding Failed" when the picker cannot open), Play Next / Play After (the songs in order via upnext_add, "Not found" when gone or empty).
  * RMA_PIN does nothing here: pinning needs the page's cover keys (pins_pin_playlist / pins_unpin_playlist). */
 void pins_playlist_act(int id, const char *name, int act);
+/* Play or Shuffle (how: SO_*) with the caller's way to open the player (so_open_fn): 0 started, -1 no such list or empty,
+ * 1 nothing started and it was said why. */
+int pins_start_playlist(int id, const char *name, int how, void (*open)(void *queue, int idx, int cls));
 
 /* A song (the track row sheet's Pin Song): the stock record of a local file, identified by its path. `rec` is an stSongInfo: its REC_PATH (a file of the card, under PIN_PATH bytes), REC_TITLE (else the file name)
  * and REC_ALBUM (its cover is the album's: cc_album_rep_key, else the record's own key). Pinning a pinned song changes nothing and answers PINS_OK; a seventh pin shows the toast and answers PINS_FULL. */
@@ -81,7 +84,3 @@ int pins_heal_shows(
 int pins_has_show(const char *dir);
 int pins_unpin_show(const char *dir);
 const char *pins_label_show(const char *dir);
-
-/* The Home menu's long press sheet (Play, Shuffle, Play Next, Play After, Pin Album / Unpin Album) for an album that is not a pin: the Recently Played shelf's tile (patch/recent.c). `ckey` is its cover key, `path` a track of it (""
- * for none). 1 when the sheet opened; 0 when there is none (the pins are not up on the window, the menu is not in front, a sheet is open or the strings do not fit the file). */
-int pins_album_sheet(const char *album, unsigned ckey, const char *path);

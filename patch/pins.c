@@ -1,7 +1,6 @@
-/* M1+ Music Home pins: albums and playlists pinned at the very top of the Home instance of the menu (docs/modules/pins.md): PIN_COLS columns of PIN_COVER px covers with
- * the name under each, at most PIN_MAX, in the user's order (a new pin joins the end), scrolling with the list. No stock function is hooked: the section is a widget of the menu's own asset (ui/m1plus_menu.bin,
- * tools/pod_ui.py pins(): pod_pins, a view that is the first shown child of the list's scroll view, hidden and insensitive, and one hidden label that carries the name's text
- * style); patch/home.c calls pins_start for the Home instance only. Everything here runs from the section's and the menu window's events and one page-scoped timer.
+/* M1+ Music Home pins: albums, playlists, artists, radio stations, folders and podcast shows pinned on LVGL Home
+ * (docs/modules/pins.md, patch/lvhome.c, patch/lvgl/lvhom.c): PIN_COLS columns of PIN_COVER px covers with the name
+ * under each, at most PIN_MAX, in the user's order (a new pin joins the end). No stock function is hooked.
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  *
@@ -14,22 +13,9 @@
  * (a storage cannot be pinned); its cover keys are those of up to four albums of the library's tracks under it (a playlist's mosaic; none: the folder placeholder), found when it was pinned.
  * A podcast show's key is pc_hash of its folder name (its ring key), its name the show's title, its path the folder name, its cover keys all zero (the tile is the show's own picture).
  *
- * The API (patch/pins.h) reads the file fresh, changes it and writes it back; it needs no menu. The section:
- *   start    looks the widgets up, registers the window events and the section's paint and pointer events, arms a one-shot PIN_FIRST_MS later (the menu's first paint decodes
- *            nothing) and, when something is pinned, sizes and shows the section (menu_pins in patch/menu.c: visible and sensitive together, the rows move down).
- *            Any widget missing, any registration or the timer failing: nothing is shown or moved, the menu is as it was.
- *   tiles    the grid's (patch/grid.c with PIN_COVER and PIN_R): an album's cover is its cache file box-reduced, a playlist's the mosaic of its keys (one source a tick), else the
- *            shared placeholder; ONE cover (or mosaic quarter) per PIN_TICK_MS tick on the page's timer, paint never decodes.
- *   refresh  EVT_WINDOW_TO_FG reads the file again and redoes only the tiles whose pin changed.
- *   check    once, from the menu's to-foreground at least PIN_CHECK_MS after the menu opened (the stock album list is loaded: never at boot, in a tick or in paint): an album pin
- *            takes its row's new cover key. No pin is ever dropped for a missing item (a library mid-scan lists fewer): a tap on one says "Not found" / "Can't play"; only Unpin removes.
- *   touch    a tile is its cover and its name; a press that begins on one and is released closer than SC_DRAG_PX to it on the same tile opens it (an album: our album page, as
- *            Recently Played does; a playlist: our Songs page on it, as the Playlists page does). A press held RM_LONG_MS opens the sheet (the Queue page's three-row sheet with
- *            other words: Play, Shuffle, and Unpin Album / Unpin Playlist by the tile's type), opened when the held press is released where it was.
- *            Held and then dragged SC_DRAG_PX, the tile (drawn larger) follows the finger, the others close up around the slot under it and the release saves the new order; the
- *            list's yslidable is off and the touch grabbed at the list for the lift (pn_lift_end gives both back on a release, an abort, the window leaving). Before the hold a
- *            drag is the scroll view's. The section never consumes an event.
- */
+ * The API (patch/pins.h) reads the file fresh, changes it and writes it back. LVGL Home (patch/lvhome.c, patch/lvgl/lvhom.c)
+ * owns the pin grid, touch/hold/drag reorder (calling pn_commit to save the new order), and long-press sheet.
+ * Cover decoding runs on the Home tick budget (pins_home_warm at open, then one cover or mosaic quarter per tick). */
 #include "offsets.inc"
 #include "stock.h"
 #include "home.h"
@@ -52,6 +38,7 @@
 #include "pins.h"
 #include "plmeta.h"
 #include "scroll.h"
+#include "lvhome.h"
 
 #define PN_MAGIC "M1P1\n"
 #define PN_MAGIC_LEN 5
@@ -75,11 +62,7 @@ static struct {
     pin_t ent[PIN_MAX];
     unsigned n; /* pins held, in the user's order */
     int good; /* the last pn_load read the file (or found none): pn_save writes nothing else, so an unreadable file is never overwritten */
-    void *win, *sec, *sv, *st_title; /* sv: the list's scroll_view (its yslidable is off while a tile is lifted) */
-    char xname[PIN_STR],
-        xpath
-            [PIN_PATH]; /* the album the open sheet is for when it came from Recently Played (pins_album_sheet): its title and a track path; xckey its cover key */
-    unsigned xckey;
+    void *win;
     unsigned *tmp; /* one quadrant of a mosaic (PIN_COVER / 2 squared words) for grid_mosaic */
     unsigned timer; /* the one-shot or the decode tick, 0 none */
     int fg; /* the window is in front */
@@ -87,17 +70,12 @@ static struct {
     int shown; /* the section is up */
     int checked; /* the library check has run */
     unsigned t0; /* time_now_ms at start: the check waits PIN_CHECK_MS after it */
-    int down; /* the tile a press began on, + 1; 0 none */
-    m1_tap_t tap;
-    int lift, drag, slot, fx, fy,
-        slide; /* a tile lifted by the hold (tile + 1, 0 none), dragged (moved SC_DRAG_PX), the slot it would land in, the finger in section coordinates, yslidable before the lift */
     grid_t g; /* the tiles (PIN_MAX, tile i shows entry i), the placeholder, the rounded corners: patch/grid.c */
     char tkind[PIN_MAX]; /* the pin each tile was made for: kind, key and cover keys */
     char tph
         [PIN_MAX]; /* an artist's tile that shows the placeholder (no photo yet): it looks again when the menu is in front */
     unsigned tkey[PIN_MAX], tck[PIN_MAX][4];
     unsigned tcov[PIN_MAX]; /* a playlist tile's chosen cover (plc_t.sig), 0 the mosaic */
-    rowmenu_t rm; /* the long press sheet */
 } pn __attribute__((section(".scratch")));
 
 /* ---------------------------------------------------------------------------
@@ -876,7 +854,7 @@ static void pn_make(unsigned i) {
     if (t->art != 1 && !pn.g.placeholder)
         grid_placeholder(
             &pn.g); /* one bitmap shared by the tiles without a cover (a mosaic's unfinished tile shows it too) */
-    widget_invalidate_force(pn.sec, (void *)0);
+    lvhome_changed();
 }
 
 static int pn_next(void) {
@@ -910,6 +888,7 @@ static int pn_tick(const void *timer) {
         pn.timer = timer_add(pn_dark, (void *)0, POD_DARK_MS);
         return RET_OK;
     }
+    if (lvh_busy()) return RET_REPEAT;
     if (!pn_work()) {
         pn.timer = 0;
         return RET_OK;
@@ -934,6 +913,10 @@ static int pn_first(const void *timer) {
     (void)timer;
     pn.timer = 0; /* this one ends with the return */
     if (!pn.win || !pn.fg) return RET_OK;
+    if (lvh_busy()) {
+        pn.timer = timer_add(pn_first, (void *)0, 100);
+        return RET_OK;
+    }
     pn.warm = 1;
     if (pn_next() < 0) return RET_OK;
     if (!m1_screen_lit())
@@ -957,90 +940,9 @@ static void pn_kick(void) {
 static void pn_apply(void) {
     int want = pn.n > 0;
     pn_tiles();
-    if (want)
-        widget_resize(
-            pn.sec, PIN_W,
-            PIN_H((pn_cells() + PIN_COLS - 1) / PIN_COLS)); /* ceil(pins / 3) rows: set before the rows are arranged */
-    if (want || want != pn.shown) menu_pins(pn.win, want);
     pn.shown = want;
-    if (want) {
-        widget_invalidate_force(pn.sec, (void *)0);
-        pn_kick();
-    }
-}
-
-/* ---------------------------------------------------------------------------
- * Paint: the resident covers and the names. Nothing is decoded here.
- */
-/* The first tile's x: one short row (1 or 2 pins) is centred in the section, as Apple Music does; from a full row on, the grid starts at the margin and a partial last row at its left. */
-static int pn_x0(void) {
-    int n = pn_cells();
-    return n < PIN_COLS ? (PIN_W - (n * PIN_COVER + (n - 1) * PIN_GAP)) / 2 : PIN_MARGIN;
-}
-static int pn_x(int i) { return pn_x0() + i % PIN_COLS * (PIN_COVER + PIN_GAP); }
-static int pn_y(int i) { return PIN_TOP + i / PIN_COLS * PIN_PITCH; }
-
-/* The tile shown in slot p: while one is dragged the others close up around the slot it would land in. */
-static int pn_tile_in(int p) {
-    int k;
-    if (!pn.drag) return p;
-    if (p == pn.slot) return pn.lift - 1;
-    k = p < pn.slot ? p : p - 1; /* the k-th tile that is not the lifted one */
-    return k < pn.lift - 1 ? k : k + 1;
-}
-
-/* The slot of the cell under section point (x, y), clamped to the tiles there are (a point beside or above the grid is its nearest cell). */
-static int pn_slot(int x, int y) {
-    int cx = x - pn_x0(), cy = y - PIN_TOP, col, row, rows = (pn_cells() + PIN_COLS - 1) / PIN_COLS, a;
-    col = cx < 0 ? 0 : cx / (PIN_COVER + PIN_GAP);
-    row = cy < 0 ? 0 : cy / PIN_PITCH;
-    if (col >= PIN_COLS) col = PIN_COLS - 1;
-    if (row >= rows) row = rows - 1;
-    a = row * PIN_COLS + col;
-    return a < pn_cells() ? a : pn_cells() - 1;
-}
-
-/* The lifted tile's cover PIN_LIFT px larger on each side (the bitmap scaled). */
-static void pn_lifted(void *canvas, const grid_tile_t *t, int x, int y) {
-    void *bmp = t->art == 1 ? t->bmp : pn.g.placeholder;
-    int src[4], dst[4];
-    if (!bmp) return;
-    src[0] = src[1] = 0, src[2] = src[3] = PIN_COVER;
-    dst[0] = x - PIN_LIFT, dst[1] = y - PIN_LIFT, dst[2] = dst[3] = PIN_COVER + 2 * PIN_LIFT;
-    canvas_draw_image(canvas, bmp, src, dst);
-}
-
-/* The section's own EVT_AFTER_PAINT, in its coordinates. The scroll view clips its children to its own rectangle, so a tile below the list's bottom edge, or behind the mini
- * bar's pill (a later sibling, painted over it), is cut exactly as a row is. */
-static int pn_on_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    int i, n = pn_cells(), lt = pn.lift - 1, t, lx, ly;
-    (void)ctx;
-    if (!canvas || !pn.win || !pn.shown || !pn.g.tiles) return RET_OK;
-    for (i = 0; i < n; ++i) { /* the lifted tile is drawn last, over the others; a dragged one leaves its slot empty */
-        t = pn_tile_in(i);
-        if (t != lt) grid_blit(canvas, &pn.g, &pn.g.tiles[t], pn_x(i), pn_y(i), 0);
-    }
-    for (i = 0; i < n; ++i) {
-        t = pn_tile_in(i);
-        if (t != lt && pn.tkind[t] == 'p')
-            grid_plc_name(canvas, &pn.g, &pn.g.tiles[t], pn.ent[t].name, pn_x(i), pn_y(i), 0);
-    }
-    widget_prepare_text_style(pn.st_title, canvas);
-    for (i = 0; i < n; ++i) {
-        t = pn_tile_in(i);
-        if (t != lt)
-            grid_text(canvas, &pn.g.tiles[t], 0, pn_x(i), pn_y(i) + PIN_COVER + PIN_TGAP, PIN_COVER, PIN_TH, 0);
-    }
-    if (lt >= 0 && lt < n) {
-        lx = pn.drag ? pn.fx - PIN_COVER / 2 : pn_x(lt);
-        ly = pn.drag ? pn.fy - PIN_COVER / 2 : pn_y(lt);
-        pn_lifted(canvas, &pn.g.tiles[lt], lx, ly);
-        if (pn.tkind[lt] == 'p') grid_plc_name(canvas, &pn.g, &pn.g.tiles[lt], pn.ent[lt].name, lx, ly, 0);
-        widget_prepare_text_style(pn.st_title, canvas);
-        grid_text(canvas, &pn.g.tiles[lt], 0, lx, ly + PIN_COVER + PIN_TGAP, PIN_COVER, PIN_TH, 0);
-    }
-    return RET_OK;
+    lvhome_changed();
+    if (want) pn_kick();
 }
 
 /* ---------------------------------------------------------------------------
@@ -1267,7 +1169,7 @@ static void *pn_album_tracks(const pin_t *e, const char *rtitle, int untagged, i
 }
 
 /* The whole album as the queue, from the first song (SO_IN_ORDER) or a random one in the stock Shuffle mode (SO_SHUFFLE), then Now Playing: the album page's Play pill and
- * Shuffle disc (patch/albumpage.c ab_play_at) without the page: the stock album list, loadAlbumdetailList on the row, loadLocalClassList on the class it leaves, so_play. */
+ * Shuffle disc (patch/lvalbum.c) without the page: the stock album list, loadAlbumdetailList on the row, loadLocalClassList on the class it leaves, so_play. */
 static int pn_play_album(const pin_t *e, int how) {
     void *list;
     int cls = 0, from = how == SO_SHUFFLE ? -1 : 0;
@@ -1404,14 +1306,16 @@ static void *pn_playlist_tracks(const pin_t *e) {
 }
 
 /* The whole playlist the same way (the Songs page's Play and Shuffle: so_play on pn_playlist_tracks). -1 when nothing plays: not in the list, no list (empty or failed), no songs. */
-static int pn_play_playlist(const pin_t *e, int how) {
+static int pn_start_playlist(const pin_t *e, int how, so_open_fn open) { /* 1: so_play started nothing */
     void *list = pn_playlist_tracks(e);
     if (!list) return -1;
     *(int *)G_CLASS_TYPE = CLASS_PLAYLIST_SONGS;
-    if (so_play(CLASS_PLAYLIST_SONGS, list, how == SO_SHUFFLE ? -1 : 0, how, pod_open_player) == 0)
-        plm_played((int)e->key, e->name); /* its Last Played (patch/plmeta.c); nothing started: so_play said why */
+    if (so_play(CLASS_PLAYLIST_SONGS, list, how == SO_SHUFFLE ? -1 : 0, how, open) != 0)
+        return 1; /* so_play said why */
+    plm_played((int)e->key, e->name); /* its Last Played (patch/plmeta.c) */
     return 0;
 }
+static int pn_play_playlist(const pin_t *e, int how) { return pn_start_playlist(e, how, pod_open_player) < 0 ? -1 : 0; }
 
 /* The playlist's songs in order to the playing queue (Play Next: after == 0; Play After: after != 0), as pn_queue_album ("Not found" when the playlist is gone or empty). */
 static int pn_queue_playlist(const pin_t *e, int after) {
@@ -1466,6 +1370,12 @@ int pins_play_playlist(int id, const char *name, int shuffle) {
     return pn_play_playlist(&e, shuffle ? SO_SHUFFLE : SO_IN_ORDER);
 }
 
+int pins_start_playlist(int id, const char *name, int how, so_open_fn open) {
+    pin_t e;
+    pn_playlist_of(&e, id, name);
+    return pn_start_playlist(&e, how, open);
+}
+
 void pins_playlist_act(int id, const char *name, int act) {
     pin_t e;
     if (act == RMA_PIN) return;
@@ -1500,54 +1410,8 @@ static void pn_check(void) {
 }
 
 /* ---------------------------------------------------------------------------
- * Touch
+ * Tile actions
  */
-/* The tile under the section point (x, y), or -1: the cover and the name; the margins, the gaps between tiles and the air are dead, and so is a place with no pin. */
-static int pn_tile_at(int x, int y) {
-    int cy = y - PIN_TOP, cx = x - pn_x0(), row, col, a;
-    if (cy < 0 || cx < 0) return -1;
-    row = cy / PIN_PITCH, col = cx / (PIN_COVER + PIN_GAP);
-    if (row >= PIN_ROWS || col >= PIN_COLS || cy % PIN_PITCH >= PIN_COVER + PIN_TGAP + PIN_TH ||
-        cx % (PIN_COVER + PIN_GAP) >= PIN_COVER)
-        return -1;
-    a = row * PIN_COLS + col;
-    return a < pn_cells() ? a : -1;
-}
-
-/* The event's point in section coordinates: the window sits under the 30 px status bar, the list may be scrolled. */
-static void pn_pt(void *e, int *pt) {
-    pt[0] = *(int *)((char *)e + PE_X), pt[1] = *(int *)((char *)e + PE_Y);
-    widget_to_local(pn.sec, pt);
-}
-
-static int pn_local(void *e) {
-    int pt[2];
-    pn_pt(e, pt);
-    return pn_tile_at(pt[0], pt[1]);
-}
-
-/* The list's vertical sliding off for a lift (on = 0), back to what it was after (on = 1). */
-static void pn_scroll(int on) {
-    if (!pn.sv) return;
-    if (!on) {
-        pn.slide = widget_get_prop_int(pn.sv, "yslidable", 1);
-        widget_set_prop_int(pn.sv, "yslidable", 0);
-    } else
-        widget_set_prop_int(pn.sv, "yslidable", pn.slide);
-}
-
-/* (m1_lift_sv, set at a lift and cleared at its end, is the list gesture hook's: patch/scroll.c.) */
-
-/* The lift is over (release, abort, window away): the touch is let go, the list slides again. */
-static void pn_lift_end(int repaint) {
-    if (!pn.lift) return;
-    pn.lift = pn.drag = 0;
-    m1_lift_sv = (void *)0;
-    widget_ungrab(pn.sv ? pn.sv : pn.win, pn.sec);
-    pn_scroll(1);
-    if (repaint) widget_invalidate_force(pn.sec, (void *)0);
-}
-
 /* The pin tile i was made for, copied (the file may have been read again since). 0 when it is not there any more. */
 static int pn_pin_of(int i, pin_t *out) {
     int at;
@@ -1614,25 +1478,15 @@ static void pn_sheet(int tile, int act) {
     pn_playlist_run(&e, act);
 }
 
-/* A row of the sheet opened for a Recently Played tile (the sheet has closed): the album sheet's rows. Home stays in front, so no to-foreground redoes the section: the pin and the unpin redo it
- * here. */
-static void pn_xsheet(int row, int act) {
-    (void)row;
-    pins_album_act(pn.xname, pn.xckey, pn.xpath, act);
-    if (act == RMA_PIN && pn.win && pn.fg) pn_apply();
+static int pn_rows_of(rowmenu_row_t *out, const rowmenu_row_t *rows, int n) {
+    memcpy(out, rows, (unsigned)n * sizeof *rows);
+    return n;
 }
 
-int pins_album_sheet(const char *album, unsigned ckey, const char *path) {
-    if (!pn.win || !pn.fg || !pn.rm.on || pn.rm.open || !album || !*album || !path || strlen(album) >= PIN_STR ||
-        strlen(path) >= PIN_PATH)
-        return 0;
-    memcpy(pn.xname, album, strlen(album) + 1), memcpy(pn.xpath, path, strlen(path) + 1), pn.xckey = ckey;
-    return rowmenu_open_album(&pn.rm, 0, pins_has_album(album), pn_xsheet);
-}
-
-/* The sheet for tile `row`: a press held and released where it was. It follows the tile's type: an album has the album sheet (Play, Shuffle | Unpin Album, Add to Playlist | Play Next, Play After),
- * a playlist the same with Unpin Playlist, an artist Play, Shuffle | Unpin Artist, a song Play | Unpin Song. */
-static void pn_open_sheet(int row) {
+/* The sheet's rows for tile `row`, by its type: an album has the album sheet (Play, Shuffle | Unpin Album, Add to Playlist | Play Next, Play After), a playlist the same with Unpin Playlist, an artist
+ * Play, Shuffle | Unpin Artist, a song Play | Unpin Song, a show Play Latest | Unpin Show; a folder Play, Shuffle | Unpin Folder | Play Next, Play After when it has files (and the queue takes them),
+ * else Unpin Folder alone. */
+static int pn_rows(int row, rowmenu_row_t out[RM_ROWS + RM_HAIRS]) {
     const rowmenu_row_t song[] = {{"Play", "rm_ic_pplay", RMA_PLAY}, RM_GROUP, {"Unpin Song", "rm_ic_unpin", RMA_PIN}};
     const rowmenu_row_t artist[] = {{"Play", "rm_ic_pplay", RMA_PLAY},
                                     {"Shuffle", "rm_ic_pshuffle", RMA_SHUFFLE},
@@ -1647,55 +1501,26 @@ static void pn_open_sheet(int row) {
                                     {"Play After", "rm_ic_after", RMA_AFTER}};
     const rowmenu_row_t show[] = {
         {"Play Latest", "rm_ic_pplay", RMA_PLAY}, RM_GROUP, {"Unpin Show", "rm_ic_unpin", RMA_PIN}};
-    int k;
-    if (!pn.win || !pn.shown || !pn.fg || row < 0 || row >= PIN_MAX) return;
-    k = pn.tkind[row];
-    if (k == 'c') {
-        rowmenu_open_rows(&pn.rm, row, show, (int)(sizeof show / sizeof show[0]), pn_sheet);
-        return;
+    pin_t e;
+    unsigned n = 0;
+    void *files;
+    switch (pn.tkind[row]) {
+    case 'a':
+        return rowmenu_album_rows(1, out);
+    case 'p':
+        return rowmenu_playlist_rows(1, out);
+    case 's':
+        return pn_rows_of(out, song, 3);
+    case 'c':
+        return pn_rows_of(out, show, 3);
+    case 'f':
+        files = pn_pin_of(row, &e) ? folders_pin_files(e.path, &n) : (void *)0;
+        if (!files) return pn_rows_of(out, folder + 3, 1);
+        deque_destroy(files);
+        return pn_rows_of(out, folder, upnext_refusal() ? 4 : 7);
+    default:
+        return pn_rows_of(out, artist, 4);
     }
-    if (k ==
-        'f') { /* Play, Shuffle | Unpin | Play Next, Play After when the folder has files (and the queue takes them); else Unpin alone */
-        pin_t e;
-        unsigned n = 0;
-        void *files = pn_pin_of(row, &e) ? folders_pin_files(e.path, &n) : (void *)0;
-        int rows = !files ? -1 : upnext_refusal() ? 4 : 7;
-        if (files) deque_destroy(files);
-        if (rows < 0) /* no files: the one row */
-            rowmenu_open_rows(&pn.rm, row, folder + 3, 1, pn_sheet);
-        else
-            rowmenu_open_rows(&pn.rm, row, folder, rows, pn_sheet);
-        return;
-    }
-    if (k == 'a') {
-        rowmenu_open_album(&pn.rm, row, 1, pn_sheet);
-    } else if (k == 's') {
-        rowmenu_open_rows(&pn.rm, row, song, (int)(sizeof song / sizeof song[0]), pn_sheet);
-    } else if (k == 'p') {
-        rowmenu_open_playlist(&pn.rm, row, 1, pn_sheet);
-    } else {
-        rowmenu_open_rows(&pn.rm, row, artist, (int)(sizeof artist / sizeof artist[0]), pn_sheet);
-    }
-}
-
-/* The press has been held RM_LONG_MS: the sheet opens at once, the tile lifts (drawn larger) and takes the touch (widget_grab on the list); the list stops sliding (pn_scroll, and m1_lift_sv keeps it so). A drag
- * of SC_DRAG_PX closes the sheet and reorders; a release where it was leaves the sheet open. Without the list's scroll_view there is no lift: the sheet opens at once. */
-static void pn_on_hold(int row) {
-    pn.down = 0;
-    if (!pn.win || !pn.shown || !pn.fg || row < 0 || row >= pn_cells()) return;
-    if (!pn.sv || pn.lift) {
-        pn_open_sheet(row);
-        return;
-    }
-    pn.lift = row + 1, pn.drag = 0, pn.slot = row;
-    m1_lift_sv = pn.sv;
-    pn.fx = pn_x(row) + PIN_COVER / 2, pn.fy = pn_y(row) + PIN_COVER / 2;
-    widget_grab(
-        pn.sv,
-        pn.sec); /* (stock refuses it when the list already has another grab: the touch then goes where it goes, the sliding is off all the same) */
-    pn_scroll(0);
-    pn_open_sheet(row); /* at once, as on the Albums page; a drag closes it again (pn_follow) */
-    widget_invalidate_force(pn.sec, (void *)0);
 }
 
 /* The new order on release: tile `from` to slot `to`, saved; a failed save puts the old order back. */
@@ -1703,6 +1528,7 @@ static void pn_commit(int from, int to) {
     pin_t old[PIN_MAX], tmp;
     int at;
     unsigned k;
+    if (from < 0 || from >= PIN_MAX || to < 0) return;
     pn_load(); /* the file as it is: the lifted tile by its pin */
     at = pn_at(pn.tkind[from], pn.tkey[from]);
     if (at >= 0 && to >= (int)pn.n) to = (int)pn.n - 1;
@@ -1719,85 +1545,11 @@ static void pn_commit(int from, int to) {
     pn_apply();
 }
 
-/* A move while lifted: past SC_DRAG_PX the tile follows the finger and the others close up around the slot under it. */
-static void pn_follow(void *e) {
-    int pt[2];
-    pn_pt(e, pt);
-    pn.fx = pt[0], pn.fy = pt[1];
-    if (!pn.drag && m1_tap_near(&pn.tap, e)) return;
-    if (!pn.drag) rowmenu_close(&pn.rm); /* the drag takes over from the sheet */
-    pn.drag = 1;
-    pn.slot = pn_slot(pt[0], pt[1]);
-    widget_invalidate_force(pn.sec, (void *)0);
-}
-
-/* The release of a lift: not moved, the sheet (open since the hold) stays; dragged, the sheet closes and the new order is saved (a release outside the section cancels). A release SC_DRAG_PX or more from
- * the press is a drag even when no move event said so. */
-static void pn_drop_lift(void *e) {
-    int row = pn.lift - 1, drag = pn.drag, pt[2], in = 0;
-    if (e && !m1_tap_near(&pn.tap, e)) drag = 1;
-    if (e) {
-        pn_pt(e, pt);
-        in = pt[0] >= 0 && pt[0] < PIN_W && pt[1] >= 0 && pt[1] < PIN_H((pn_cells() + PIN_COLS - 1) / PIN_COLS);
-    }
-    pn_lift_end(1);
-    if (!drag) return;
-    rowmenu_close(&pn.rm);
-    if (in && pn.win && pn.shown) pn_commit(row, pn_slot(pt[0], pt[1]));
-}
-
-static int pn_on_down(void *ctx, void *e) {
-    int a;
-    (void)ctx;
-    pn.down = 0;
-    if (!e || !pn.win) return RET_OK;
-    a = pn_local(e);
-    pn.down = a + 1;
-    m1_tap_at(&pn.tap, e);
-    if (a >= 0) rowmenu_hold_start(a, pn_on_hold);
-    return RET_OK;
-}
-
-static int pn_on_move(void *ctx, void *e) {
-    (void)ctx;
-    if (pn.lift && e)
-        pn_follow(e);
-    else if (pn.down && e)
-        rowmenu_hold_move(&pn.tap, e);
-    return RET_OK;
-}
-
-static int pn_on_up(void *ctx, void *e) {
-    int a = pn.down - 1;
-    (void)ctx;
-    rowmenu_hold_stop();
-    pn.down = 0;
-    if (pn.lift) {
-        pn_drop_lift(e);
-        return RET_OK;
-    }
-    if (a < 0 || !e || !pn.win || !pn.shown) return RET_OK;
-    if (m1_tap_near(&pn.tap, e) && pn_local(e) == a) pn_open(a);
-    return RET_OK;
-}
-
-static int pn_on_abort(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    rowmenu_hold_stop();
-    pn.down = 0;
-    if (pn.lift) rowmenu_close(&pn.rm); /* a cancelled hold takes its sheet with it */
-    pn_lift_end(1); /* the order as it was, nothing saved */
-    return RET_OK;
-}
-
 /* ---------------------------------------------------------------------------
  * The window's events
  */
 static void pn_stop(void) {
-    if (pn.win) pn_lift_end(0);
     pn_unarm();
-    rowmenu_free(&pn.rm);
     grid_free(&pn.g);
     free(pn.tmp);
     memset(&pn, 0, sizeof pn);
@@ -1813,10 +1565,7 @@ static int pn_on_background(void *ctx, void *e) {
     (void)e;
     if (!pn.win || ctx != pn.win) return RET_OK;
     pn.fg = 0;
-    pn.down = 0;
-    pn_lift_end(0);
     pn_unarm();
-    rowmenu_close(&pn.rm);
     return RET_OK;
 }
 
@@ -1833,23 +1582,53 @@ static int pn_on_foreground(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* The Home instance of the menu is up (patch/home.c, after the list took the whole window). */
+/* ---------------------------------------------------------------------------
+ * Home drawn by LVGL (patch/lvhome.c)
+ */
+void pins_home(lve_model *m) {
+    int i;
+    m->pins = pn.win && pn.shown && pn.g.tiles ? pn_cells() : 0;
+    for (i = 0; i < m->pins; ++i) {
+        m->cell[LVE_PINS + i].name = pn.ent[i].name;
+        m->cell[LVE_PINS + i].named = pn.tkind[i] == 'p' && pn.g.tiles[i].nm && pn.g.tiles[i].art == 1;
+    }
+}
+
+const unsigned *pins_home_pic(int i) { /* as grid_blit; none while the first covers are made, as there */
+    const grid_tile_t *t = pn.g.tiles && i >= 0 && i < pn_cells() ? &pn.g.tiles[i] : (const grid_tile_t *)0;
+    if (!t) return (const unsigned *)0;
+    return lvh_pixels(t->art == 1 && t->bmp ? t->bmp : pn.g.placeholder);
+}
+
+int pins_home_kind(int i) { return i >= 0 && i < PIN_MAX ? pn.tkind[i] : 0; }
+void pins_home_open(int i) { pn_open(i); }
+int pins_home_rows(int i, rowmenu_row_t out[RM_ROWS + RM_HAIRS]) { return pins_home_kind(i) ? pn_rows(i, out) : 0; }
+void pins_home_act(int i, int act) { pn_sheet(i, act); }
+void pins_home_move(int from, int to) {
+    if (pins_home_kind(from)) pn_commit(from, to);
+}
+void pins_home_warm(unsigned budget_ms) {
+    unsigned t0, steps = 0;
+    if (!pn.win || !pn.fg || !pn.shown || !m1_screen_lit()) return;
+    t0 = (unsigned)time_now_ms();
+    while (pn_next() >= 0 && steps < PIN_MAX * 4 && (unsigned)time_now_ms() - t0 < budget_ms) {
+        pn_work();
+        ++steps;
+    }
+    pn.warm = 1;
+    pn_unarm();
+    if (pn_next() >= 0) pn_kick();
+}
+void pins_home_over(int on) { (on ? pn_on_background : pn_on_foreground)(pn.win, (void *)0); }
+
+/* Home is up (patch/lvhome.c). */
 void pins_start(void *win) {
     if (!win) return;
     if (pn.win) pn_stop(); /* an earlier window that never said it was gone */
     pn.win = win;
-    pn.sec = widget_lookup(win, "pod_pins", 1);
-    pn.st_title = widget_lookup(win, "pod_pin_title", 1);
-    pn.sv = widget_lookup(win, "pod_scrollview", 1); /* (none: no reorder, the hold opens the sheet) */
     pn.fg = 1;
-    if (!pn.sec || !pn.st_title || !widget_on(win, EVT_DESTROY, pn_on_destroy, win) ||
-        !widget_on(win, EVT_WINDOW_TO_BG, pn_on_background, win) ||
-        !widget_on(win, EVT_WINDOW_TO_FG, pn_on_foreground, win) ||
-        !widget_on(pn.sec, EVT_AFTER_PAINT, pn_on_paint, (void *)0) ||
-        !widget_on(pn.sec, EVT_POINTER_DOWN, pn_on_down, (void *)0) ||
-        !widget_on(pn.sec, EVT_POINTER_MOVE, pn_on_move, (void *)0) ||
-        !widget_on(pn.sec, EVT_POINTER_UP, pn_on_up, (void *)0) ||
-        !widget_on(pn.sec, EVT_POINTER_ABORT, pn_on_abort, (void *)0)) {
+    if (!widget_on(win, EVT_DESTROY, pn_on_destroy, win) || !widget_on(win, EVT_WINDOW_TO_BG, pn_on_background, win) ||
+        !widget_on(win, EVT_WINDOW_TO_FG, pn_on_foreground, win)) {
         pn_stop(); /* a handler that was registered finds no window of ours any more */
         return;
     }
@@ -1867,10 +1646,8 @@ void pins_start(void *win) {
     grid_shape(
         &pn.g, PIN_COVER, PIN_R,
         1); /* the corners cut in the alpha, not blended into black: a lifted tile is drawn over its neighbours, and black corners (an artist's black square) would show there */
-    pn.g.st_title = pn.st_title, pn.g.st_sub = pn.st_title;
     pn.tmp = (unsigned *)calloc((PIN_COVER / 2) * (PIN_COVER / 2),
                                 sizeof(unsigned)); /* (none: a mosaic is its first cover alone) */
-    rowmenu_bind_album(&pn.rm, win); /* the long press sheet (an asset without it: no long press, a tap still opens) */
     pn_load();
     pn_apply(); /* the section is up (with its names) from the first paint; the covers come with the ticks */
 }

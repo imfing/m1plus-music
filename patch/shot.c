@@ -31,6 +31,7 @@
 #include "i18n.h"
 #include "shot.h"
 #include "lineout.h"
+#include "lvconfirm.h"
 
 #define BMP_HEADER 54
 
@@ -246,6 +247,7 @@ void shot_start(void) {
         return;
     }
     sh.tries = 0; /* step 2: the delay, the same dialog with its buttons relabelled */
+    lvconfirm_labels(TR("5 s"), TR("10 s"), 0);
     timer_add(shot_relabel, (void *)0, SHOT_RELABEL_MS); /* a refused timer only leaves the buttons Yes / No */
     code = pod_confirm_code(TR("Take a screenshot in:"));
     secs = code == SHOT_QUIT_LONG ? SHOT_SECONDS_LONG : code == SHOT_QUIT_SHORT ? SHOT_SECONDS : 0;

@@ -59,12 +59,12 @@
 #include "libsrc.h"
 #include "fnv.h"
 #include "entries.h"
+#include "lvhome.h"
 
 #define MB_HASH_PRIME FNV_PRIME
 
 static struct {
-    void *win, *bar, *card, *title, *artist, *play, *pause, *next, *sv,
-        *pad; /* the list's scroll view and its trailing spacer row */
+    void *win;
     unsigned timer; /* the one-shot or the repeating timer, 0 none */
     unsigned interval; /* repeating timer interval last accepted by timer_modify */
     int fg; /* the window is in front */
@@ -72,49 +72,19 @@ static struct {
     int playing; /* the glyph shown: 1 pause (playing), 0 play, -1 neither set yet */
     unsigned key; /* the track the labels and the cover were made for, 0 none */
     mb_art_t art; /* the cover (shared with the lock screen's bar), its /tmp file hash and settle ticks */
-    mb_blur_t bl; /* the backdrop blur (shared with the lock screen's bar): the plane, allowed, partial frame */
     int recent_pending; /* dark album changes need publishing when the screen is lit */
     int radio; /* the bar shows the radio (see mb_radio); next is greyed then */
     unsigned rkey; /* the station the cover was made for (a hash of its address), 0 none */
     int rlogo; /* the station's logo is not cached yet: look again on the next ticks */
+    char s_title[256], s_artist[256]; /* the labels' texts */
 } mb __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * The list: it always runs to the window's bottom, under the translucent pill. While the bar shows, the trailing spacer row pod_pad
- * (MB_PAD high, an invisible insensitive view that is the list's last child) is visible, so the stock list_view layout (it sums every
- * visible child's own height into virtual_h) keeps the padding at every relayout and the last row can scroll clear above the pill.
- * patch/menu.c menu_arrange reads the spacer's visibility when it sets virtual_h. Showing or hiding it also adjusts virtual_h at once (the
- * relayout the visibility change marks gives the same value) and keeps yoffset inside the new range.
- */
-static void mb_pad(int on) {
-    int vh = widget_get_prop_int(mb.sv, "virtual_h", 0), max;
-    widget_set_visible(mb.pad, on, 0); /* insensitive in the asset: it never takes a touch */
-    vh += on ? MB_PAD : -MB_PAD;
-    if (vh < 0) vh = 0;
-    widget_set_prop_int(mb.sv, "virtual_h", vh);
-    max = vh - widget_get_prop_int(mb.sv, "h", 0); /* a shorter list may not stay scrolled past its end */
-    if (max < 0) max = 0;
-    if (widget_get_prop_int(mb.sv, "yoffset", 0) > max) widget_set_prop_int(mb.sv, "yoffset", max);
-    widget_invalidate_force(mb.sv, (void *)0);
-}
+static void mb_dirty(void) { lvhome_changed(); }
 
-/* The next button: white and live for a local track, NP_OFF grey, insensitive (no press feedback, no click) while a station owns the bar. */
-static void mb_next_look(int live) {
-    const char *n = live ? "mb_next" : "mb_next_off";
-    widget_set_prop_str(mb.next, "style:normal:icon", n);
-    widget_set_prop_str(mb.next, "style:over:icon", n);
-    widget_set_prop_str(mb.next, "style:pressed:icon", live ? "mb_next_down" : n);
-    widget_set_sensitive(mb.next, live);
-    widget_invalidate_force(mb.bar, (void *)0); /* the whole pill, as every change inside it */
-}
-
-/* The pause button's glyph: Stop (a square, radio Now Playing's) while a station owns the bar, the pause bars for a local track. It shows only while a station connects or plays. */
-static void mb_pause_look(int stop) {
-    const char *n = stop ? "mb_stop" : "mb_pause";
-    widget_set_prop_str(mb.pause, "style:normal:icon", n);
-    widget_set_prop_str(mb.pause, "style:over:icon", n);
-    widget_set_prop_str(mb.pause, "style:pressed:icon", stop ? "mb_stop_down" : "mb_pause_down");
-    widget_invalidate_force(mb.bar, (void *)0);
+static void mb_words(const char *title, const char *artist) {
+    snprintf(mb.s_title, sizeof mb.s_title, "%s", title);
+    snprintf(mb.s_artist, sizeof mb.s_artist, "%s", artist);
+    mb_dirty();
 }
 
 static void mb_hide(void) {
@@ -125,15 +95,12 @@ static void mb_hide(void) {
     mb.rkey = 0;
     mb.rlogo = 0;
     mb.art.settle = 0;
-    m1_show(mb.bar, 0);
-    mb_pad(0);
+    lvhome_changed();
 }
 
 static void mb_show(void) {
-    mb_pad(1);
-    m1_show(mb.bar, 1);
-    widget_invalidate_force(mb.bar, (void *)0);
     mb.shown = 1;
+    mb_dirty();
 }
 
 /* ---------------------------------------------------------------------------
@@ -149,9 +116,7 @@ unsigned mb_track_key(void *t) {
 static void mb_labels(void *t) {
     const char *title = cc_str(t, REC_TITLE);
     if (!*title) title = cc_str(t, REC_NAME);
-    widget_set_text_utf8(mb.title, title);
-    widget_set_text_utf8(mb.artist, cc_str(t, REC_ARTIST));
-    widget_invalidate_force(mb.card, (void *)0); /* the whole pill, not the labels' rectangles (see the blur) */
+    mb_words(title, cc_str(t, REC_ARTIST));
 }
 
 /* The four corners' alpha: 255 less the coverage outside the arc (the colour channels are left as they are). */
@@ -257,20 +222,11 @@ void mb_art_free(mb_art_t *a) {
 }
 
 static void mb_cover(void *t, int first) {
-    if (mb_art_cover(&mb.art, mb.win, t, first)) widget_invalidate_force(mb.card, (void *)0);
+    if (mb_art_cover(&mb.art, mb.win, t, first)) mb_dirty();
 }
 
 static void mb_settle(void *t) {
-    if (mb_art_settle(&mb.art, mb.win, t)) widget_invalidate_force(mb.card, (void *)0);
-}
-
-/* The card's own EVT_AFTER_PAINT, in the card's coordinates: the resident cover. Nothing is decoded here. */
-static int mb_on_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    (void)ctx;
-    if (!canvas || !mb.win || !mb.art.bmp || !mb.shown) return RET_OK;
-    mb_art_paint(&mb.art, canvas);
-    return RET_OK;
+    if (mb_art_settle(&mb.art, mb.win, t)) mb_dirty();
 }
 
 /* ---------------------------------------------------------------------------
@@ -385,31 +341,6 @@ void mb_blur_free(mb_blur_t *bl) {
     memset(bl, 0, sizeof *bl);
 }
 
-static int mb_on_before_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    (void)ctx;
-    if (canvas && mb.win && mb.shown) mb_blur_paint(&mb.bl, canvas);
-    return RET_OK;
-}
-
-/* The list scrolled (a drag, a fling, scroll_to: EVT_SCROLL, dispatched by every yoffset change): the scroll view invalidates its own rectangle, which ends
- * at the list's bottom and, with the scroll bar beside it, at x 309, so the clip would not always cover the whole pill. The pill is invalidated too: the dirty region
- * of the frame is then the union of both and always contains all of it, wherever the list's own rectangle ends. The offset is not touched, so this cannot loop. */
-static int mb_on_scroll(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    if (mb.win && mb.bl.on && mb.shown) widget_invalidate_force(mb.card, (void *)0);
-    return RET_OK;
-}
-
-/* A press, a release or an abort on a button repaints only the button's rectangle: the whole pill is invalidated so the frame is not partial. */
-static int mb_on_touch(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    if (mb.win && mb.bl.on) widget_invalidate_force(mb.card, (void *)0);
-    return RET_OK;
-}
-
 /* ---------------------------------------------------------------------------
  * The radio: while a station owns the output the bar shows it (hciplayer plays it; stock's play queue still holds the last local song)
  */
@@ -483,9 +414,7 @@ static void mb_radio_labels(const rd_list_t *l, int at) {
     char line[200];
     const char *name = l->n && at < l->n ? rd_name(l, at) : "";
     mb_radio_line(line, sizeof line);
-    widget_set_text_utf8(mb.title, rd_meta_head(name[0] ? name : TR("Radio")));
-    widget_set_text_utf8(mb.artist, line);
-    widget_invalidate_force(mb.card, (void *)0);
+    mb_words(rd_meta_head(name[0] ? name : TR("Radio")), line);
 }
 
 /* The station's cover into a->bmp: its cached logo (the engine's logo worker makes the file; radionp.c rn_logo reads it the same way), else the radio glyph on radio Now Playing's card
@@ -538,16 +467,14 @@ int mb_radio_art(mb_art_t *a, void *win, int *pending) {
 }
 
 static void mb_radio_cover(void) {
-    if (mb_radio_art(&mb.art, mb.win, &mb.rlogo)) widget_invalidate_force(mb.card, (void *)0);
+    if (mb_radio_art(&mb.art, mb.win, &mb.rlogo)) mb_dirty();
 }
 
 static void mb_glyph(void) {
     int playing = mb.radio ? mb_radio_playing() : mclGetPlayStatus() == MB_PLAYING;
     if (playing == mb.playing) return;
     mb.playing = playing;
-    m1_show(mb.play, !playing);
-    m1_show(mb.pause, playing);
-    widget_invalidate_force(mb.card, (void *)0); /* the whole pill, not the glyph's rectangle (see the blur) */
+    mb_dirty();
 }
 
 /* The radio's turn of mb_work: the station's name and state, its logo, no next button. The key is the station, the state and the error's words, so the labels are made again when one of
@@ -564,8 +491,7 @@ static void mb_work_radio(void) {
         mb.radio = 1;
         mb.key = mb.rkey = 0;
         mb.art.settle = 0;
-        mb_next_look(0); /* a live station has no next: the button stays, greyed and inert */
-        mb_pause_look(1); /* and no pause: its slot stops the station */
+        mb_dirty();
     }
     if (!mb.shown || key != mb.key) {
         mb.key = key;
@@ -585,10 +511,6 @@ static void mb_work_radio(void) {
         mb_show();
     }
     mb_glyph();
-    if (mb.bl.fix) {
-        mb.bl.fix = 0;
-        widget_invalidate_force(mb.card, (void *)0);
-    }
 }
 
 /* The one thing the timer does. */
@@ -604,8 +526,7 @@ static void mb_work(void) {
         mb.key = mb.rkey = 0;
         mb.rlogo = 0;
         mb.playing = -1;
-        mb_next_look(1);
-        mb_pause_look(0);
+        mb_dirty();
     }
     t = cc_playing();
     if (recent_note(t) ||
@@ -630,10 +551,6 @@ static void mb_work(void) {
         mb_show();
     }
     mb_glyph();
-    if (mb.bl.fix) { /* a frame under the pill was partial: the whole pill again, so the blur is not seamed */
-        mb.bl.fix = 0;
-        widget_invalidate_force(mb.card, (void *)0);
-    }
 }
 
 /* ---------------------------------------------------------------------------
@@ -687,7 +604,6 @@ static void mb_unarm(void) { m1_timer_stop(&mb.timer); }
 static void mb_stop(void) {
     mb_unarm();
     mb_art_free(&mb.art);
-    mb_blur_free(&mb.bl);
     memset(&mb, 0, sizeof mb);
 }
 
@@ -739,76 +655,43 @@ static int mb_on_card(void *ctx, void *e) {
  * what the stock handlers pass. */
 static int mb_on_next(void *ctx, void *e) {
     unsigned ev[4];
-    (void)ctx;
+    int back = ctx != (void *)0; /* (Home drawn by LVGL: the previous one) */
     if (!mb.win || mb.radio) return RET_OK; /* (greyed and insensitive for a station: nothing to skip to) */
     if (!e) {
         memset(ev, 0, sizeof ev);
         ev[2] = time_now_ms();
         e = ev;
     }
-    next_quick_click(e, 0);
+    (back ? prev_quick_click : next_quick_click)(e, 0);
     mb_work();
     return RET_OK;
 }
 
-/* The backdrop blur is optional and last: the plane, the paint handler and the press handlers. Anything missing (an SD file turns it off, no memory,
- * a refused registration) and the page has the glass over the sharp rows. */
-static void mb_blur_setup(void) {
-    static void *const *btn[4] = {
-        &mb.play, &mb.pause, &mb.next,
-        &mb.sv}; /* the buttons, and the list (a row's press highlight repaints only the row) */
-    static const int ev[3] = {EVT_POINTER_DOWN, EVT_POINTER_UP, EVT_POINTER_ABORT};
-    int ok, i, j;
-    if (!mb_blur_alloc(&mb.bl)) return;
-    ok = widget_on(mb.card, EVT_BEFORE_PAINT, mb_on_before_paint, (void *)0);
-    ok = ok && widget_on(mb.sv, EVT_SCROLL, mb_on_scroll, (void *)0);
-    for (i = 0; ok && i < 4; ++i)
-        for (j = 0; ok && j < 3; ++j) ok = widget_on(*btn[i], ev[j], mb_on_touch, (void *)0) != 0;
-    if (ok)
-        mb_blur_enable(&mb.bl);
-    else
-        mb_blur_free(&mb.bl);
+/* Home drawn by LVGL (patch/lvhome.c). */
+void minibar_home(lve_model *m) {
+    m->bar = mb.win && mb.shown;
+    m->title = mb.s_title, m->artist = mb.s_artist;
+    m->playing = mb.playing > 0, m->stop = m->no_next = mb.radio;
 }
 
-/* The Home instance of the menu is up (patch/home.c, after the list took the whole window). */
+const unsigned *minibar_home_pic(void) { return lvh_pixels(mb.art.bmp); }
+int minibar_home_radio(void) { return mb.radio; }
+void minibar_home_card(void) { mb_on_card((void *)0, (void *)0); }
+void minibar_home_play(void) { mb_on_play((void *)0, (void *)0); }
+void minibar_home_skip(int back) { mb_on_next((void *)(long)back, (void *)0); }
+
+/* Home is up (patch/lvhome.c). */
 void minibar_start(void *win) {
-    void *fade;
     if (!win) return;
-    /* the Home instance has no navbar (home.c hid it): the fade under the bar (img_nb_fade, a sibling of the list at y 50) goes with it, or it would
-     * float over the list as a dark band with a sharp top edge (V2.1oAB device). Hidden and insensitive, as the bar. */
-    fade = widget_lookup(win, "img_nb_fade", 1);
-    if (fade) {
-        widget_set_visible(fade, 0, 0);
-        widget_set_sensitive(fade, 0);
-    }
     if (mb.win) mb_stop(); /* an earlier window that never said it was gone */
     mb.win = win;
-    mb.bar = widget_lookup(win, "pod_minibar", 1);
-    mb.card = widget_lookup(win, "pod_mb_card", 1);
-    mb.title = widget_lookup(win, "pod_mb_title", 1);
-    mb.artist = widget_lookup(win, "pod_mb_artist", 1);
-    mb.play = widget_lookup(win, "pod_mb_play", 1);
-    mb.pause = widget_lookup(win, "pod_mb_pause", 1);
-    mb.next = widget_lookup(win, "pod_mb_next", 1);
-    mb.sv = widget_lookup(win, "pod_scrollview", 1);
-    mb.pad = widget_lookup(win, "pod_pad", 1);
     mb.playing = -1;
     mb.fg = 1;
-    if (!mb.bar || !mb.card || !mb.title || !mb.artist || !mb.play || !mb.pause || !mb.next || !mb.sv || !mb.pad ||
-        !widget_on(win, EVT_DESTROY, mb_on_destroy, win) || !widget_on(win, EVT_WINDOW_TO_BG, mb_on_background, win) ||
-        !widget_on(win, EVT_WINDOW_TO_FG, mb_on_foreground, win) ||
-        !widget_on(mb.card, EVT_AFTER_PAINT, mb_on_paint, (void *)0) ||
-        !widget_on(mb.card, EVT_CLICK, mb_on_card, (void *)0) ||
-        !widget_on(mb.play, EVT_CLICK, mb_on_play, (void *)0) ||
-        !widget_on(mb.pause, EVT_CLICK, mb_on_play, (void *)0) ||
-        !widget_on(mb.next, EVT_CLICK, mb_on_next, (void *)0)) {
+    if (!widget_on(win, EVT_DESTROY, mb_on_destroy, win) || !widget_on(win, EVT_WINDOW_TO_BG, mb_on_background, win) ||
+        !widget_on(win, EVT_WINDOW_TO_FG, mb_on_foreground, win)) {
         mb_stop(); /* a handler that was registered finds no window of ours any more */
         return;
     }
     mb.timer = timer_add(mb_first, (void *)0, MB_FIRST_MS);
-    if (!mb.timer) {
-        mb_stop();
-        return;
-    }
-    mb_blur_setup();
+    if (!mb.timer) mb_stop();
 }

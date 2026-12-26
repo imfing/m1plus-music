@@ -37,17 +37,16 @@
 #include "plmeta.h"
 #include "fnv.h"
 #include "dmart.h"
+#include "lvhome.h"
+#include "dailymix.h"
 
 #define P(r, off) (*(char **)((char *)(r) + (off)))
-#define DM_GREY 0xff1e1c1cu /* #1C1C1E (red lowest) */
-#define DM_TEXT 48 /* wide chars of a title line */
-#define DM_STEXT 160 /* wide chars of an artists line */
-#define DM_LINES 16 /* most lines a wrap may need before it is given up */
 #define DM_DIV255(t) (((t) + 1 + ((t) >> 8)) >> 8)
 #define DM_L_MIN 153 /* HLS lightness bounds of a prepared tone in 1/510: 0.30, 0.56 (colourful); 0.25, 0.66 (grey) */
 #define DM_L_MAX 286
 #define DM_G_MIN 127
 #define DM_G_MAX 337
+#define DM_ALB_SCAN 8 /* ranked albums to scan for MIX_ALBUMS colourful cover tones */
 #define DM_A64_MIN 10
 #define DM_A64_START_MAX 52
 #define DM_A64_MAX 56
@@ -165,9 +164,6 @@ typedef struct {
     unsigned char rec, fav, ca, cb, used;
     unsigned char old, fresh; /* in the mix before; added in the last MIX_NEW_DAYS days */
 } cand_t;
-typedef struct {
-    unsigned char raw[REC_SIZE];
-} pick_t;
 
 static void dm_apply(void);
 static unsigned dm_paths(const char **out);
@@ -208,8 +204,8 @@ typedef struct {
     pick_t *pk; /* the picked records, copied (strings strdup'ed) */
     char name[DM_MAX_NAMES][DM_NAME];
     unsigned nname;
-    unsigned alb[MIX_ALBUMS], nalb; /* the cover keys of the top albums */
-    const char *title[MIX_ALBUMS]; /* ... and their titles (inside pk) */
+    unsigned alb[DM_ALB_SCAN], nalb; /* the cover keys of the top albums (scanned for colourful tones) */
+    const char *title[DM_ALB_SCAN]; /* ... and their titles (inside pk) */
     unsigned tone[4], ntone; /* r | g << 8 | b << 16 */
     unsigned char *fld; /* the blob field, 3 bytes a pixel */
     unsigned short *px; /* the art, RGB565 */
@@ -222,9 +218,9 @@ typedef struct {
 } job_t;
 
 static struct {
-    void *win, *card, *disc, *busy, *sec, *sv, *st_title, *st_sub;
+    void *win;
     unsigned timer;
-    int fg, on, shown, have, load, laid;
+    int fg, on, shown, have, load;
     unsigned t0;
     /* the mix as the file holds it */
     unsigned day, seed, aseed, regen, count;
@@ -233,15 +229,10 @@ static struct {
     char name[DM_MAX_NAMES][DM_NAME];
     unsigned nname;
     char *paths; /* the songs' paths in play order, NUL separated (heap, count of them) */
-    void *bmp;
-    int down, down_x, down_y;
+    void *bmp, *lbmp;
+    unsigned lbmp_seed;
     unsigned fail_day;
     unsigned char corner[DM_R * DM_R];
-    /* the text, laid out for the canvas' font */
-    unsigned tl[2][DM_TEXT];
-    int tn, tlen[2];
-    unsigned sl[DM_SUB_LINES][DM_STEXT];
-    int sn, slen[DM_SUB_LINES];
     job_t *job;
 } dm __attribute__((section(".scratch")));
 
@@ -395,6 +386,17 @@ static void dm_puthex(char **o, const char *end, unsigned v, unsigned digits) {
 /* ---------------------------------------------------------------------------
  * The art (tools/pod_dailymix.py is the model, integers only; test/pod/dailymix.py compares the pixels)
  */
+
+/* Whether a tone's HLS saturation exceeds 0.10 (the boundary dm_prep uses to boost colour vs keep grey). */
+static int dm_colourful(unsigned tone) {
+    int r = (int)(tone & 255), g = (int)(tone >> 8 & 255), b = (int)(tone >> 16 & 255);
+    int mx = r > g ? r : g, mn = r < g ? r : g, l2, den;
+    if (b > mx) mx = b;
+    if (b < mn) mn = b;
+    l2 = mx + mn;
+    den = l2 < 510 - l2 ? l2 : 510 - l2;
+    return (mx - mn) * 10 > den;
+}
 
 /* A cover's tone made card-ready: a colourful tone (saturation above 0.10) gets at least 0.55 and a lightness in [0.30, 0.56], a grey one a lightness
  * in [0.25, 0.66] and its saturation. l2 is lightness x 2 x 255 (0..510); the channels keep their place between min and max, so the hue stays. */
@@ -602,13 +604,9 @@ static void dm_free_picks(job_t *j) {
     j->pk = (pick_t *)0;
 }
 
-/* The busy mark in the section's header line shows while dm.job is set; set only when that changes (no relayout per tick). Decorative: it stays insensitive (the asset's),
- * so hit testing never picks it. An asset without the widget is left alone. */
 static void dm_busy(int on) {
-    void *w = dm.busy;
-    if (!w || !widget_get_visible(w) == !on) return;
-    widget_set_visible(w, on, 0);
-    widget_invalidate_force(w, (void *)0);
+    (void)on;
+    lvhome_changed();
 }
 
 static void dm_job_free(job_t *j) {
@@ -998,8 +996,8 @@ static int dm_ph_copy(job_t *j) {
         dm_copy(j->name[0], DM_NAME, TR("Daily Mix"));
         j->nname = 1;
     }
-    dm_ranked(j, 0, MIX_ALBUMS, top);
-    for (i = 0; i < MIX_ALBUMS && top[i] != ~0u; ++i) j->title[j->nalb++] = cc_str(pk[top[i]].raw, REC_ALBUM);
+    dm_ranked(j, 0, DM_ALB_SCAN, top);
+    for (i = 0; i < DM_ALB_SCAN && top[i] != ~0u; ++i) j->title[j->nalb++] = cc_str(pk[top[i]].raw, REC_ALBUM);
     free(j->c), j->c = (cand_t *)0;
     j->pos = 0, j->phase = PH_ALBUM;
     return 1;
@@ -1030,24 +1028,25 @@ static int dm_ph_album(job_t *j) {
         return 1;
     }
     i = j->pos - 1;
-    if (i < j->nalb) {
+    if (i < j->nalb && j->ntone < MIX_ALBUMS) {
         unsigned tone;
         char url[80];
         unsigned px;
         const char *file;
         j->pos++;
         if (!j->alb[i]) return 1;
-        if (m1_tone_get(j->alb[i], &tone))
-            j->tone[j->ntone++] = tone & 0xffffff;
-        else if (dm.win && (file = cc_url(url, j->alb[i])) != (const char *)0 &&
-                 cc_decode(dm.win, file, 1, 1, 1, &px)) {
+        if (m1_tone_get(j->alb[i], &tone)) {
+            if (dm_colourful(tone)) j->tone[j->ntone++] = tone & 0xffffff;
+        } else if (dm.win && (file = cc_url(url, j->alb[i])) != (const char *)0 &&
+                   cc_decode(dm.win, file, 1, 1, 1, &px)) {
             tone = m1_tone(px & 255, px >> 8 & 255, px >> 16 & 255);
             m1_tone_put(j->alb[i], tone);
-            j->tone[j->ntone++] = tone & 0xffffff;
+            if (dm_colourful(tone)) j->tone[j->ntone++] = tone & 0xffffff;
         }
         return 1;
     }
-    if (j->ntone < 2) { /* no covers (or one): the fixed palette completes the tones to three, starting at seed % 4 */
+    if (j->ntone <
+        2) { /* fewer than two colourful covers: the fixed palette completes the tones to three, starting at seed % 4 */
         k = 3 - j->ntone;
         for (i = 0; i < k; ++i) j->tone[j->ntone + i] = dm_palette[(j->seed % 4 + i) % 4];
         j->ntone = 3;
@@ -1172,7 +1171,7 @@ static int dm_load_art(void) {
     }
     if (ok && dm_ensure_bitmap()) {
         dm_fill_bitmap((const unsigned short *)(buf + DM_ART_HEAD));
-        widget_invalidate_force(dm.card, (void *)0);
+        lvhome_changed();
     }
     if (!ok) dm.load = 2; /* no art (or a bad file): made again from the mix's tones and seed */
     free(buf);
@@ -1183,7 +1182,7 @@ static int dm_ph_save(job_t *j) {
     dm_save_art(j);
     if (dm_ensure_bitmap()) {
         dm_fill_bitmap(j->px);
-        widget_invalidate_force(dm.card, (void *)0);
+        lvhome_changed();
     }
     return 2;
 }
@@ -1222,7 +1221,7 @@ static int dm_ph_commit(job_t *j) {
         j); /* (after the mix file: a failed mix file leaves yesterday's art file alone; a failed art file costs the next start a re-render) */
     if (!dm_load())
         return 0; /* the file read back is the state: day, seed, tones, names and the paths (a file the reader refuses is no mix) */
-    dm.have = 1, dm.laid = 0;
+    dm.have = 1;
     if (dm_ensure_bitmap()) dm_fill_bitmap(j->px);
     dm_apply();
     return 2;
@@ -1324,83 +1323,8 @@ static void dm_step(void) {
 }
 
 /* ---------------------------------------------------------------------------
- * The text of the card, laid out once per mix and language with the canvas' own font
+ * The artists text of the card
  */
-static int dm_w(void *canvas, const unsigned *s, unsigned n) {
-    float w = canvas_measure_text(canvas, s, n);
-    return (int)(w + 0.999f);
-}
-
-/* s (NUL-terminated) cut with an ellipsis to maxw px: the longest prefix whose width with the ellipsis fits (patch/grid.c grid_fit). Its length. */
-static int dm_fit(void *canvas, unsigned *s, int maxw) {
-    unsigned len = 0, lo, hi;
-    while (s[len]) len++;
-    if (len && dm_w(canvas, s, len) > maxw) {
-        lo = 0, hi = len - 1;
-        while (lo < hi) {
-            unsigned mid = (lo + hi + 1) / 2, keep = s[mid];
-            s[mid] = ELLIPSIS;
-            if (dm_w(canvas, s, mid + 1) <= maxw)
-                lo = mid;
-            else
-                hi = mid - 1;
-            s[mid] = keep;
-        }
-        s[lo] = ELLIPSIS;
-        s[lo + 1] = 0;
-        len = lo + 1;
-    }
-    return (int)len;
-}
-
-static void dm_wide(unsigned *dst, unsigned cap, const char *s, unsigned n) { tk_utf8_to_utf16_ex(s, n, dst, cap); }
-
-static int dm_cjk(unsigned c) {
-    return (c >= 0x2e80 && c <= 0xffef) || (c >= 0x0e00 && c <= 0x0e7f) || (c >= 0xac00 && c <= 0xd7af);
-}
-
-/* The width of t[s..e) without its trailing spaces. */
-static int dm_wr(void *canvas, const unsigned *t, unsigned s, unsigned e) {
-    while (e > s && t[e - 1] == ' ') --e;
-    return e > s ? dm_w(canvas, t + s, e - s) : 0;
-}
-
-/* Greedy wrap of t[0..n) into at most maxl lines of room px (pod_dailymix.wrap): the units are a run of non-space, non-CJK characters with the space after it,
- * or one CJK / Thai / Hangul character. Lines as [ls, le) ranges without trailing spaces; the number of lines, 0 when a unit is wider than the room or more
- * lines would be needed. */
-static int dm_wrap(void *canvas, const unsigned *t, unsigned n, int room, int maxl, unsigned *ls, unsigned *le) {
-    unsigned i = 0, cs = 0, ce = 0, as, ae, e;
-    int nl = 0;
-    while (i < n) {
-        as = i;
-        if (dm_cjk(t[i]) || t[i] == ' ')
-            ae = i + 1;
-        else {
-            ae = i;
-            while (ae < n && t[ae] != ' ' && !dm_cjk(t[ae])) ++ae;
-            if (ae < n && t[ae] == ' ') ++ae;
-        }
-        i = ae;
-        if (dm_wr(canvas, t, cs, ae) <= room &&
-            ce >= cs) { /* the unit joins the line (cs == ce: an empty line starts at this unit) */
-            if (cs == ce) cs = as;
-            ce = ae;
-            continue;
-        }
-        if (cs == ce || dm_wr(canvas, t, as, ae) > room) return 0;
-        if (nl == DM_LINES) return 0;
-        for (e = ce; e > cs && t[e - 1] == ' ';) --e;
-        ls[nl] = cs, le[nl++] = e;
-        cs = as, ce = ae;
-    }
-    if (cs < ce) {
-        if (nl == DM_LINES) return 0;
-        for (e = ce; e > cs && t[e - 1] == ' ';) --e;
-        ls[nl] = cs, le[nl++] = e;
-    }
-    return nl <= maxl ? nl : 0;
-}
-
 /* tpl with its first %s replaced by a and its second (if it has one) by b, into out (size bytes with the NUL); the length. The translations are printf
  * templates in form only: they are never passed to printf. */
 static unsigned dm_subst(char *out, unsigned size, const char *tpl, const char *a, const char *b) {
@@ -1430,114 +1354,8 @@ static unsigned dm_names_text(char *out, unsigned size, unsigned n) {
     return dm_subst(out, size, TR("%s and more"), acc, "");
 }
 
-static void dm_set_sub(const unsigned *t, const unsigned *ls, const unsigned *le, int nl) {
-    int i;
-    for (i = 0; i < nl && i < DM_SUB_LINES; ++i) {
-        unsigned len = le[i] - ls[i];
-        if (len >= DM_STEXT) len = DM_STEXT - 1;
-        memcpy(dm.sl[i], t + ls[i], len * sizeof(unsigned));
-        dm.sl[i][len] = 0;
-        dm.slen[i] = (int)len;
-    }
-    dm.sn = nl < DM_SUB_LINES ? nl : DM_SUB_LINES;
-}
-
-/* The top-artists line: the most names (in order) whose "A, B, C and more" wraps into DM_SUB_LINES lines of DM_SUB_W; if not even one name does, the first
- * name's text wrapped as far as it goes, cut with an ellipsis on the last line (pod_dailymix.artist_lines). */
-static void dm_artist_lines(void *canvas) {
-    char utf[512];
-    unsigned wide[DM_STEXT * 2], ls[DM_LINES], le[DM_LINES], n, len, i;
-    int nl;
-    dm.sn = 0;
-    for (n = dm.nname < DM_MAX_NAMES ? dm.nname : DM_MAX_NAMES; n >= 1; --n) {
-        len = dm_names_text(utf, sizeof utf, n);
-        dm_wide(wide, DM_STEXT * 2, utf, len);
-        for (len = 0; wide[len]; ++len) {
-        }
-        nl = dm_wrap(canvas, wide, len, DM_SUB_W, DM_SUB_LINES, ls, le);
-        if (nl) {
-            dm_set_sub(wide, ls, le, nl);
-            return;
-        }
-    }
-    len = dm_names_text(utf, sizeof utf, 1);
-    dm_wide(wide, DM_STEXT * 2, utf, len);
-    for (len = 0; wide[len]; ++len) {
-    }
-    nl = dm_wrap(canvas, wide, len, DM_SUB_W, DM_LINES, ls, le);
-    if (!nl) { /* a unit wider than the line: the first name alone */
-        dm_wide(wide, DM_STEXT * 2, dm.name[0], strlen(dm.name[0]));
-        for (len = 0; wide[len]; ++len) {
-        }
-        ls[0] = 0, le[0] = len, nl = 1;
-    }
-    dm_set_sub(wide, ls, le, nl);
-    i = (unsigned)dm.sn - 1;
-    if (dm.slen[i] >= DM_STEXT - 1) dm.slen[i] = DM_STEXT - 2;
-    dm.sl[i][dm.slen[i]] = ELLIPSIS;
-    dm.sl[i][dm.slen[i] + 1] = 0;
-    dm.slen[i]++;
-    while (dm_w(canvas, dm.sl[i], (unsigned)dm.slen[i]) > DM_SUB_W && dm.slen[i] > 1) {
-        dm.sl[i][dm.slen[i] - 2] = ELLIPSIS;
-        dm.sl[i][dm.slen[i] - 1] = 0;
-        dm.slen[i]--;
-    }
-}
-
-/* The title "Daily Mix" in the player's language, split at its first space into two lines (a word without one is one line, on the bottom line's box). */
-static void dm_title_lines(void) {
-    const char *t = TR("Daily Mix"), *sp = t;
-    while (*sp && *sp != ' ') ++sp;
-    if (*sp == ' ') {
-        dm_wide(dm.tl[0], DM_TEXT, t, (unsigned)(sp - t));
-        dm_wide(dm.tl[1], DM_TEXT, sp + 1, strlen(sp + 1));
-        dm.tn = 2;
-    } else {
-        dm_wide(dm.tl[1], DM_TEXT, t, strlen(t));
-        dm.tn = 1;
-    }
-}
-
-static void dm_layout(void *canvas) {
-    int i;
-    dm_title_lines();
-    widget_prepare_text_style(dm.st_title, canvas);
-    for (i = 2 - dm.tn; i < 2; ++i) dm.tlen[i] = dm_fit(canvas, dm.tl[i], DM_TITLE_W);
-    widget_prepare_text_style(dm.st_sub, canvas);
-    dm_artist_lines(canvas);
-    dm.laid = 1;
-}
-
-/* The card's own EVT_AFTER_PAINT, in the card's coordinates: the bitmap (a flat grey until it is made) and the text. Nothing is made here. */
-static int dm_on_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    int src[4], dst[4], rect[4], i;
-    (void)ctx;
-    if (!canvas || !dm.win || !dm.shown) return RET_OK;
-    if (dm.bmp) {
-        src[0] = 0, src[1] = 0, src[2] = DM_W, src[3] = DM_H;
-        dst[0] = 0, dst[1] = 0, dst[2] = DM_W, dst[3] = DM_H;
-        canvas_draw_image(canvas, dm.bmp, src, dst);
-    } else {
-        canvas_set_fill_color(canvas, DM_GREY);
-        canvas_fill_rect(canvas, 0, 0, DM_W, DM_H);
-    }
-    if (!dm.laid) dm_layout(canvas);
-    widget_prepare_text_style(dm.st_title, canvas);
-    for (i = 2 - dm.tn; i < 2; ++i) {
-        rect[0] = DM_PAD, rect[1] = i ? DM_TITLE_Y2 : DM_TITLE_Y1, rect[2] = DM_TITLE_W, rect[3] = DM_TITLE_PITCH;
-        if (dm.tlen[i]) canvas_draw_text_in_rect(canvas, dm.tl[i], (unsigned)dm.tlen[i], rect);
-    }
-    widget_prepare_text_style(dm.st_sub, canvas);
-    for (i = 0; i < dm.sn; ++i) {
-        rect[0] = DM_PAD, rect[1] = DM_SUB_Y + i * DM_SUB_PITCH, rect[2] = DM_SUB_W, rect[3] = DM_SUB_PITCH;
-        if (dm.slen[i]) canvas_draw_text_in_rect(canvas, dm.sl[i], (unsigned)dm.slen[i], rect);
-    }
-    return RET_OK;
-}
-
 /* ---------------------------------------------------------------------------
- * Touch: the card opens the page, the disc plays the mix
+ * Actions: opening the page, playing the mix
  */
 
 /* The mix's paths (dm.paths, NUL separated) as an array; their number. */
@@ -1608,11 +1426,9 @@ static void *dm_rows(const char *const *paths, unsigned np) {
 
 static void dm_rows_done(void) { deque_clear(*(void **)PDEQ_TOOLS_TMP); }
 
-static int dp_open(void); /* the page (below): 0 once it is up or already open */
-
-/* The card's tap: the page. (A tap that cannot open it does nothing; with no song of the mix left on the card, the usual message.) */
+/* The card's tap: the page; with no song of the mix left on the card, the usual message. */
 static void dm_open(void) {
-    if (dm.have) dp_open();
+    if (dm.have && lvmix_open() > 0) pod_toast(TR("Storage unavailable"));
 }
 
 /* The mix as the queue, from the song `want` (a path; none: the first, or with `shuffle` a random one, with the stock Shuffle mode), then Now Playing, the way the Shuffle page
@@ -1620,7 +1436,8 @@ static void dm_open(void) {
  * playback record: after a restart the player resumes in library order), the first file checked with access, pod_open_player. The queue Now Playing gets is the mix's songs in
  * the mix's order, made of the records loadSongList made (they carry the class). paths: the mix's paths in order. A song that is not in the library or not on the card is left
  * out; none left, or the wanted one gone: -1 and nothing starts (0 otherwise; the callers say so). */
-static int dm_queue_at(const char *const *paths, unsigned np, const char *want, int want_cue, int shuffle) {
+static int dm_queue_at(const char *const *paths, unsigned np, const char *want, int want_cue, int shuffle,
+                       void (*open)(void *queue, int idx, int cls)) {
     const char *sel[MIX_SONGS];
     unsigned at[MIX_SONGS], m = 0, k = 0, i, n, start;
     void *lib, *queue = (void *)0, *small = (void *)0, *saved, *pick;
@@ -1660,7 +1477,7 @@ static int dm_queue_at(const char *const *paths, unsigned np, const char *want, 
                 pod_set_mode_for_queue(MODE_SHUFFLE);
             else if (!want)
                 pod_set_in_order_for_queue(); /* Play plays the mix in order, even after a Shuffle; a row tap keeps the mode */
-            pod_open_player(queue, (int)start, CLASS_ALL_SONGS);
+            open(queue, (int)start, CLASS_ALL_SONGS);
         }
     }
     if (queue) deque_destroy(queue);
@@ -1669,68 +1486,36 @@ static int dm_queue_at(const char *const *paths, unsigned np, const char *want, 
     return 0;
 }
 
-static void dm_play_at(const char *const *paths, unsigned np, const char *want, int want_cue, int shuffle) {
-    if (dm_queue_at(paths, np, want, want_cue, shuffle)) pod_toast(TR("Storage unavailable"));
+static int dm_play_at(const char *const *paths, unsigned np, const char *want, int want_cue, int shuffle,
+                      void (*open)(void *queue, int idx, int cls)) {
+    int r = dm_queue_at(paths, np, want, want_cue, shuffle, open);
+    if (r) pod_toast(TR("Storage unavailable"));
+    return r;
 }
 
-/* The Listening Stats ranking's song tap (patch/lspage.c): the np (at most MIX_SONGS) paths as the queue in order, from the song `want` (a path and a CUE start); -1 when it is not there to play (nothing started). */
+/* The Listening Stats ranking's song tap (patch/lspage.c, patch/lvstats.c): the np (at most MIX_SONGS) paths as the queue in order, from the song `want` (a path and a CUE start); -1 when it is not there to play (nothing started). */
+int dailymix_play_paths_open(const char *const *paths, unsigned np, const char *want, int want_cue,
+                             void (*open)(void *queue, int idx, int cls)) {
+    return dm_queue_at(paths, np < MIX_SONGS ? np : MIX_SONGS, want, want_cue, 0, open);
+}
+
 int dailymix_play_paths(const char *const *paths, unsigned np, const char *want, int want_cue) {
-    return dm_queue_at(paths, np < MIX_SONGS ? np : MIX_SONGS, want, want_cue, 0);
+    return dailymix_play_paths_open(paths, np, want, want_cue, pod_open_player);
 }
 
 /* From the first song (the card's disc). */
 static void dm_play(void) {
     const char *paths[MIX_SONGS];
     unsigned np = dm_paths(paths);
-    dm_play_at(paths, np, (const char *)0, 0, 0);
-}
-
-static int dm_on_play(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    if (dm.win && dm.shown) dm_play();
-    return RET_OK;
-}
-
-static int dm_pe(void *e, int field) { return *(int *)((char *)e + field); }
-
-static int dm_on_down(void *ctx, void *e) {
-    (void)ctx;
-    dm.down = 0;
-    if (!e || !dm.win) return RET_OK;
-    dm.down = 1;
-    dm.down_x = dm_pe(e, PE_X), dm.down_y = dm_pe(e, PE_Y);
-    return RET_OK;
-}
-
-static int dm_on_up(void *ctx, void *e) {
-    int dx, dy, was = dm.down;
-    (void)ctx;
-    dm.down = 0;
-    if (!was || !e || !dm.win || !dm.shown) return RET_OK;
-    dx = dm_pe(e, PE_X) - dm.down_x;
-    dy = dm_pe(e, PE_Y) - dm.down_y;
-    if (dx < 0) dx = -dx;
-    if (dy < 0) dy = -dy;
-    if (dx < RC_TAP_PX && dy < RC_TAP_PX) dm_open();
-    return RET_OK;
-}
-
-static int dm_on_abort(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    dm.down = 0;
-    return RET_OK;
+    dm_play_at(paths, np, (const char *)0, 0, 0, pod_open_player);
 }
 
 /* ---------------------------------------------------------------------------
  * The card as the mix and the switch say; the timer; the window's events
  */
 static void dm_apply(void) {
-    int want = dm.on && dm.have;
-    if (want || want != dm.shown) menu_daily(dm.win, want);
-    dm.shown = want;
-    if (want) widget_invalidate_force(dm.card, (void *)0);
+    dm.shown = dm.on && dm.have;
+    lvhome_changed();
 }
 
 /* A mix is wanted: the switch is on and the day has no mix yet (or Regenerate asked for one). A day that failed is not tried again before the next day. */
@@ -1783,6 +1568,10 @@ static int dm_tick(const void *timer) {
     (void)timer;
     dm.timer = 0; /* this one ends with the return */
     if (!dm.win || !dm.fg) return RET_OK;
+    if (lvh_busy()) {
+        dm.timer = timer_add(dm_tick, (void *)0, 100);
+        return RET_OK;
+    }
     if (m1_screen_lit()) dm_work();
     dm_kick();
     return RET_OK;
@@ -1790,9 +1579,9 @@ static int dm_tick(const void *timer) {
 
 static void dm_stop(void) {
     dm_unarm();
-    dm.busy = (void *)0; /* (the window is going away: nothing to hide) */
     dm_job_cancel();
     if (dm.bmp) bitmap_destroy(dm.bmp);
+    if (dm.lbmp) bitmap_destroy(dm.lbmp);
     free(dm.paths);
     memset(&dm, 0, sizeof dm);
 }
@@ -1808,7 +1597,6 @@ static int dm_on_background(void *ctx, void *e) {
     (void)e;
     if (!dm.win || ctx != dm.win) return RET_OK;
     dm.fg = 0;
-    dm.down = 0;
     dm_unarm();
     if (dm.job) {
         int art = dm.job->art_only;
@@ -1823,33 +1611,49 @@ static int dm_on_foreground(void *ctx, void *e) {
     if (!dm.win || ctx != dm.win) return RET_OK;
     dm.fg = 1;
     dm.on = dailymix_setting();
-    dm.laid = 0;
     dm_apply();
     dm_kick();
     return RET_OK;
 }
 
-/* The Home instance of the menu is up (patch/home.c, after the list took the whole window). */
+static void *dm_light_home_bmp(void);
+
+/* Home drawn by LVGL (patch/lvhome.c). */
+static const unsigned *dm_home_art(void) {
+    if (pal_light() && dm.have && dm.ntone) return lvh_pixels(dm_light_home_bmp());
+    return lvh_pixels(dm.bmp);
+}
+
+void dailymix_home(lve_model *m) {
+    static char names[DM_MAX_NAMES][512] __attribute__((section(".scratch")));
+    unsigned n, k = 0;
+    m->mix = dm.win && dm.shown;
+    if (!m->mix) return;
+    m->mix_busy = dm.job != (job_t *)0;
+    m->mix_art = dm_home_art;
+    m->mix_head = TR("Made for You"), m->mix_title = TR("Daily Mix");
+    for (n = dm.nname < DM_MAX_NAMES ? dm.nname : DM_MAX_NAMES; n >= 1; --n, ++k)
+        dm_names_text(names[k], sizeof names[k], n), m->mix_names[k] = names[k];
+}
+
+void dailymix_home_tap(int play) {
+    if (!dm.win || !dm.shown) return;
+    if (play)
+        dm_play();
+    else
+        dm_open();
+}
+
+void dailymix_home_over(int on) { (on ? dm_on_background : dm_on_foreground)(dm.win, (void *)0); }
+
+/* Home is up (patch/lvhome.c). */
 void dailymix_start(void *win) {
     if (!win) return;
     if (dm.win) dm_stop(); /* an earlier window that never said it was gone */
     dm.win = win;
-    dm.sec = widget_lookup(win, "pod_daily", 1);
-    dm.busy = widget_lookup(win, "pod_dm_busy", 1);
-    dm.card = widget_lookup(win, "pod_dm_card", 1);
-    dm.disc = widget_lookup(win, "pod_dm_play", 1);
-    dm.sv = widget_lookup(win, "pod_scrollview", 1);
-    dm.st_title = widget_lookup(win, "pod_dm_title", 1);
-    dm.st_sub = widget_lookup(win, "pod_dm_sub", 1);
     dm.fg = 1;
-    if (!dm.sec || !dm.card || !dm.disc || !dm.sv || !dm.st_title || !dm.st_sub ||
-        !widget_on(win, EVT_DESTROY, dm_on_destroy, win) || !widget_on(win, EVT_WINDOW_TO_BG, dm_on_background, win) ||
-        !widget_on(win, EVT_WINDOW_TO_FG, dm_on_foreground, win) ||
-        !widget_on(dm.card, EVT_AFTER_PAINT, dm_on_paint, (void *)0) ||
-        !widget_on(dm.card, EVT_POINTER_DOWN, dm_on_down, (void *)0) ||
-        !widget_on(dm.card, EVT_POINTER_UP, dm_on_up, (void *)0) ||
-        !widget_on(dm.card, EVT_POINTER_ABORT, dm_on_abort, (void *)0) ||
-        !widget_on(dm.disc, EVT_CLICK, dm_on_play, (void *)0)) {
+    if (!widget_on(win, EVT_DESTROY, dm_on_destroy, win) || !widget_on(win, EVT_WINDOW_TO_BG, dm_on_background, win) ||
+        !widget_on(win, EVT_WINDOW_TO_FG, dm_on_foreground, win)) {
         dm_stop(); /* a handler that was registered finds no window of ours any more */
         return;
     }
@@ -1867,53 +1671,8 @@ void dailymix_start(void *win) {
 }
 
 /* ---------------------------------------------------------------------------
- * The page (docs/modules/dailymix.md "The page"): an Apple Music playlist page, opened by a tap on the card. Its own window ui/m1plus_dailymix.bin (the stock list_view >
- * scroll_view over the whole 450 px window, one content view, a floating glass back disc); everything else is painted by the content view's own EVT_AFTER_PAINT as the
- * Albums page paints its list (patch/albums.c): the art (320 x DP_ART_H, made here at open from the mix file's tones and seed: the card's blob field, no scrim, the foot
- * fading into the page's solid tint), the centred lines, the description and the songs (the grid's 52 px covers, a star for favourites). The Shuffle disc, the white Play pill
- * and its glyph are widgets of the content view (their images are the style's); their text is painted. Page-scoped: its widgets, their events, the loader and age timers.
- * No stock hook. Everything is freed with the window. The songs are the mix file's paths found in the library (copied: the stock list is replaced by every other query).
+ * What the page (patch/lvmix.c, docs/modules/dailymix.md) shows and does: the art, the colours, the texts, the songs, play, save
  */
-#define DP_AHEAD 2 /* rows loaded beyond the view in the scroll direction */
-#define DP_DESC_WIDE 160 /* wide chars of the description (DM_STEXT) */
-
-static struct {
-    void *win, *lv, *sv, *view, *shuf, *play, *glyph, *add;
-    void *st_title, *st_sub, *st_upd, *st_desc, *st_play, *st_row, *st_artist; /* hidden labels: the text styles */
-    pick_t *
-        rows; /* the mix's songs that are in the library and on the card, copied (strings strdup'ed), in the mix's order */
-    unsigned n;
-    unsigned day, made; /* the mix's day and made time (the Updated line) */
-    void *art; /* the art (RGBA, DP_W x DP_ART_H) */
-    unsigned tint, grey, accent; /* 0x00BBGGRR */
-    unsigned barc; /* the art's top row (0x00BBGGRR): the status bar's colour, darkened by m1_bar_color */
-    int barok, bar; /* the window's foreground and background events are registered; the bar's colour is ours */
-    int laid, glyph_x, text_x, text_w;
-    unsigned tl[DM_TEXT], sl[DM_TEXT], ul[DM_TEXT], pl[DM_TEXT];
-    char upd[96]; /* the Updated line as last laid out (the age timer redraws once it would read otherwise) */
-    int tlen, slen, ulen, plen;
-    unsigned dl[DP_DESC_LINES][DP_DESC_WIDE];
-    int dlen[DP_DESC_LINES], dn;
-    unsigned key[DP_ROWS_MAX]; /* the cover cache key of each song's album */
-    int press, down; /* the row under the finger + 1 / the row a press began on + 1 */
-    m1_tap_t tap; /* and where */
-    int seen, dir, noscroll;
-    int saved,
-        away; /* the mix's playlist exists (the Add disc shows a check); the window went to the back since it was looked up */
-    unsigned more_timer, age_timer; /* the cover loader; the Updated line's next minute */
-    grid_t g; /* the 52 px cover ring (patch/grid.c), the placeholder */
-} dp __attribute__((section(".scratch")));
-
-static int dp_off(void) { return grid_sv_off(dp.sv); }
-static int dp_content(void) { return DP_ROWS_Y + (int)dp.n * LIST_ROW_H + DP_BOTTOM; }
-
-static void dp_color(void *w, const char *prop, unsigned c) {
-    unsigned v[4]; /* value_t: type at 0, the uint32 at 8 */
-    if (!w) return;
-    memset(v, 0, sizeof v);
-    value_set_uint32(v, 0xff000000u | c);
-    widget_set_style(w, prop, v);
-}
 
 /* ---- colours (tools/pod_dailymix.py tint_of, pale: integers, the same) */
 static unsigned dp_snap(const unsigned *c) {
@@ -1948,8 +1707,8 @@ static unsigned dp_pale(unsigned tint, unsigned k) {
 }
 
 /* ---- the art: the card's blobs (the same seed) over DP_W x DP_ART_H, the foot faded into the tint, RGB565 dithered, straight into the bitmap */
-static unsigned dp_fade(int y) {
-    int t = (y - (DP_ART_H - DP_FADE) + 1) * 256 / (DP_FADE - DP_HOLD);
+static unsigned dp_fade(int y, int fade_h) {
+    int t = (y - (DP_ART_H - fade_h) + 1) * 256 / (fade_h - DP_HOLD);
     unsigned s;
     if (t < 0) t = 0;
     if (t > 256) t = 256;
@@ -1957,38 +1716,165 @@ static unsigned dp_fade(int y) {
     return s * s * (768 - 2 * s) >> 16;
 }
 
-static void dp_art(void) {
+/* Smooth top darkening over the top 120 screen px (matching Artist page's TOP_SHADE_H / TOP_SHADE_MAX): keeps white
+ * status-bar icons crisp without creating a seam between y = 29 (status bar) and y = 30 (page art). */
+static int dp_top_keep(unsigned sy, int light) {
+    unsigned u, k;
+    if (light || sy >= 120u) return 256;
+    u = (120u - sy) * 256u / 120u;
+    k = (u * u * (768u - 2u * u)) >> 16;
+    return 256 - (int)(96u * k / 256u);
+}
+
+static unsigned dp_light_lum(int r, int g, int b) { /* 0..1000, matching lvamb.c np_lum */
+    return (2126u * (unsigned)(r * r) + 7152u * (unsigned)(g * g) + 722u * (unsigned)(b * b)) / 650250u;
+}
+
+/* Push an RGB colour gently toward white until its approximate relative luminance reaches floor (0..1000). */
+static void dp_light_floor(int c[3], unsigned floor) {
+    int i, n;
+    for (n = 0; n < 40 && dp_light_lum(c[0], c[1], c[2]) < floor; ++n)
+        for (i = 0; i < 3; ++i) c[i] += (255 - c[i] + 15) / 16;
+}
+
+/* Lift a dark-mode blob RGB into bright pastel for Light Mode, guaranteeing luminance >= floor (0..1000).
+ * Neutral / low-chroma tones keep a higher normalisation floor (den_min up to 216) so grey tones stay soft silver
+ * instead of blowing out to #FFFFFF against the white Home page. */
+static void dp_light_px(int c[3], int keep, unsigned floor) {
+    int top = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+    int bot = c[0] < c[1] ? (c[0] < c[2] ? c[0] : c[2]) : (c[1] < c[2] ? c[1] : c[2]);
+    int chr = top - bot;
+    int den_min = chr >= 64 ? 128 : 216 - 88 * chr / 64;
+    int den = top > den_min ? top : den_min, i;
+    for (i = 0; i < 3; ++i) {
+        int v = top - (top - c[i]) * (256 + 48) / 256;
+        if (v < 0) v = 0;
+        v = v * 255 / den;
+        c[i] = 255 - (255 - v) * keep / 256;
+    }
+    dp_light_floor(c, floor);
+}
+
+/* Light Mode pastel blob palette: lift each blob tone once before blending so dm_field_wh() interpolates smoothly in
+ * RGB without per-pixel normalisation halos or luminance-floor contours. */
+static void dm_light_blobs_wh(const unsigned *tone, unsigned n, unsigned aseed, unsigned w, unsigned h, int *base,
+                              blob_t *bl) {
+    unsigned k, i;
+    dm_blobs_wh(tone, n, aseed, w, h, base, bl);
+    for (k = 0; k < n; ++k) dp_light_px(bl[k].t, 164, 450);
+    if (n) {
+        for (i = 0; i < 3; ++i) {
+            int sum = 0;
+            for (k = 0; k < n; ++k) sum += bl[k].t[i];
+            base[i] = 255 - (255 - sum / (int)n) * 208 / 256;
+        }
+        dp_light_floor(base, 520);
+    }
+}
+
+static unsigned dp_snap565(const int c[3]) {
+    unsigned er = (unsigned)((c[0] >> 3) << 3 | (c[0] >> 5));
+    unsigned eg = (unsigned)((c[1] >> 2) << 2 | (c[1] >> 6));
+    unsigned eb = (unsigned)((c[2] >> 3) << 3 | (c[2] >> 5));
+    return er | eg << 8 | eb << 16;
+}
+
+/* Cached Light Mode pastel blob art for the Home Daily Mix card (matching dp_art inside Daily Mix). */
+static void *dm_light_home_bmp(void) {
     int base[3];
+    blob_t bl[4];
+    unsigned char row[DM_W * 3];
+    unsigned *d, x, y;
+    if (dm.lbmp && dm.lbmp_seed == dm.aseed) return dm.lbmp;
+    if (!dm.lbmp) {
+        void *b = bitmap_create_ex(DM_W, DM_H, DM_W * 4, BITMAP_RGBA8888);
+        d = b ? (unsigned *)bitmap_lock_buffer_for_write(b) : (unsigned *)0;
+        if (b && (!d || bitmap_get_line_length(b) != DM_W * 4)) {
+            if (d) bitmap_unlock_buffer(b);
+            bitmap_destroy(b);
+            return (void *)0;
+        }
+        if (b) {
+            *(unsigned short *)((char *)b + BITMAP_FLAGS) |= 1;
+            bitmap_unlock_buffer(b);
+        }
+        dm.lbmp = b;
+    }
+    if (!dm.lbmp) return (void *)0;
+    d = (unsigned *)bitmap_lock_buffer_for_write(dm.lbmp);
+    if (!d) return (void *)0;
+    dm_light_blobs_wh(dm.tone, dm.ntone, dm.aseed, DM_W, DM_H, base, bl);
+    for (y = 0; y < DM_H; ++y) {
+        dm_field_wh(row, y, DM_W, base, bl, dm.ntone);
+        for (x = 0; x < DM_W; ++x) {
+            const unsigned char *f = row + x * 3;
+            unsigned t = dm_bayer[y & 3][x & 3], er, eg, eb;
+            dm_quant(f[0], t, 8, 5, &er);
+            dm_quant(f[1], t, 4, 6, &eg);
+            dm_quant(f[2], t, 8, 5, &eb);
+            d[y * DM_W + x] = 0xff000000u | er | eg << 8 | eb << 16;
+        }
+    }
+    bitmap_unlock_buffer(dm.lbmp);
+    dm.lbmp_seed = dm.aseed;
+    return dm.lbmp;
+}
+
+void dp_art(dp_art_t *a) {
+    int base[3], light = pal_light();
     blob_t bl[4];
     unsigned char row[DP_W * 3];
     unsigned avg[3] = {0, 0, 0}, x, y, i, *d, tint, tc[3];
-    dm_blobs_wh(dm.tone, dm.ntone, dm.aseed, DP_W, DP_ART_H, base, bl);
-    dm_field_wh(row, DP_ART_H - 1, DP_W, base, bl, dm.ntone);
-    for (x = 0; x < DP_W; ++x)
-        for (i = 0; i < 3; ++i) avg[i] += row[x * 3 + i];
-    dp.tint = dp_tint(avg[0] / DP_W | avg[1] / DP_W << 8 | avg[2] / DP_W << 16);
-    dp.grey = dp_pale(dp.tint, DP_GREY_K), dp.accent = dp_pale(dp.tint, DP_ACC_K);
-    dm_field_wh(row, 0, DP_W, base, bl, dm.ntone); /* the top row: where the status bar meets the page */
-    for (i = 0; i < 3; ++i) avg[i] = 0;
-    for (x = 0; x < DP_W; ++x)
-        for (i = 0; i < 3; ++i) avg[i] += row[x * 3 + i];
-    dp.barc = avg[0] / DP_W | avg[1] / DP_W << 8 | avg[2] / DP_W << 16;
-    tint = dp.tint;
-    if (pal_light()) { /* Light Mode: no tint. The window's colour is black (the style hook flips it to paper), the art fades into that paper, the greys are neutral (they flip too) */
-        dp.tint = dp.barc = 0, dp.grey = 0xaaaaaau, dp.accent = 0xddddddu;
-        tint = pal_map(0xff000000u) & 0xffffff;
+    if (light) { /* Light Mode: pre-lifted pastel blobs fading into a matched title ground then an airy list ground */
+        int bg[3], bg_foot[3], bar[3], g[3], ac[3];
+        dm_light_blobs_wh(dm.tone, dm.ntone, dm.aseed, DP_W, DP_ART_H, base, bl);
+        dm_field_wh(row, DP_ART_H - 1, DP_W, base, bl, dm.ntone);
+        for (x = 0; x < DP_W; ++x)
+            for (i = 0; i < 3; ++i) avg[i] += row[x * 3 + i];
+        for (i = 0; i < 3; ++i) {
+            int av = (int)(avg[i] / DP_W);
+            bg[i] = 255 - (255 - av) * 204 / 256;
+            bg_foot[i] = 255 - (255 - av) * 136 / 256;
+            g[i] = (0x34 * 212 + av * 44) / 256;
+            ac[i] = (0x1c * 176 + av * 80) / 256;
+        }
+        dp_light_floor(bg, 500);
+        dp_light_floor(bg_foot, 620);
+        tint = a->tint = dp_snap565(bg);
+        a->tint_foot = dp_snap565(bg_foot);
+        a->grey = (unsigned)g[0] | (unsigned)g[1] << 8 | (unsigned)g[2] << 16;
+        a->accent = (unsigned)ac[0] | (unsigned)ac[1] << 8 | (unsigned)ac[2] << 16;
+        dm_field_wh(row, 0, DP_W, base, bl, dm.ntone);
+        for (i = 0; i < 3; ++i) avg[i] = 0;
+        for (x = 0; x < DP_W; ++x)
+            for (i = 0; i < 3; ++i) avg[i] += row[x * 3 + i];
+        for (i = 0; i < 3; ++i) bar[i] = (int)(avg[i] / DP_W);
+        a->barc = dp_snap565(bar);
+    } else {
+        dm_blobs_wh(dm.tone, dm.ntone, dm.aseed, DP_W, DP_ART_H, base, bl);
+        dm_field_wh(row, DP_ART_H - 1, DP_W, base, bl, dm.ntone);
+        for (x = 0; x < DP_W; ++x)
+            for (i = 0; i < 3; ++i) avg[i] += row[x * 3 + i];
+        a->tint = a->tint_foot = dp_tint(avg[0] / DP_W | avg[1] / DP_W << 8 | avg[2] / DP_W << 16);
+        a->grey = dp_pale(a->tint, DP_GREY_K), a->accent = dp_pale(a->tint, DP_ACC_K);
+        dm_field_wh(row, 0, DP_W, base, bl, dm.ntone); /* the top row: where the status bar meets the page */
+        for (i = 0; i < 3; ++i) avg[i] = 0;
+        for (x = 0; x < DP_W; ++x)
+            for (i = 0; i < 3; ++i) avg[i] += row[x * 3 + i];
+        a->barc = avg[0] / DP_W | avg[1] / DP_W << 8 | avg[2] / DP_W << 16;
+        tint = a->tint;
     }
     for (i = 0; i < 3; ++i) tc[i] = tint >> (8 * i) & 255;
-    dp.art = bitmap_create_ex(DP_W, DP_ART_H, DP_W * 4, BITMAP_RGBA8888);
-    d = dp.art ? (unsigned *)bitmap_lock_buffer_for_write(dp.art) : (unsigned *)0;
-    if (dp.art && (!d || bitmap_get_line_length(dp.art) != DP_W * 4)) {
-        if (d) bitmap_unlock_buffer(dp.art);
-        bitmap_destroy(dp.art);
-        dp.art = (void *)0;
-    } else if (dp.art) {
-        *(unsigned short *)((char *)dp.art + BITMAP_FLAGS) |= 1; /* opaque */
+    a->art = bitmap_create_ex(DP_W, DP_ART_H, DP_W * 4, BITMAP_RGBA8888);
+    d = a->art ? (unsigned *)bitmap_lock_buffer_for_write(a->art) : (unsigned *)0;
+    if (a->art && (!d || bitmap_get_line_length(a->art) != DP_W * 4)) {
+        if (d) bitmap_unlock_buffer(a->art);
+        bitmap_destroy(a->art);
+        a->art = (void *)0;
+    } else if (a->art) {
+        *(unsigned short *)((char *)a->art + BITMAP_FLAGS) |= 1; /* opaque */
         for (y = 0; y < DP_ART_H; ++y) {
-            unsigned s = dp_fade((int)y);
+            unsigned s = dp_fade((int)y, light ? 110 : DP_FADE);
             if (s >= 256) {
                 for (x = 0; x < DP_W; ++x) d[y * DP_W + x] = 0xff000000u | tint;
                 continue;
@@ -1997,16 +1883,61 @@ static void dp_art(void) {
             for (x = 0; x < DP_W; ++x) {
                 const unsigned char *f = row + x * 3;
                 unsigned t = dm_bayer[y & 3][x & 3], er, eg, eb;
-                dm_quant(
-                    f[0] + (((int)tc[0] - f[0]) * (int)s >> 8) + ((4 * (int)s + 128) >> 8), t, 8, 5,
-                    &er); /* + up to half a step as the fade completes: the 565 floor would leave the faded rows darker than the tint */
-                dm_quant(f[1] + (((int)tc[1] - f[1]) * (int)s >> 8) + ((2 * (int)s + 128) >> 8), t, 4, 6, &eg);
-                dm_quant(f[2] + (((int)tc[2] - f[2]) * (int)s >> 8) + ((4 * (int)s + 128) >> 8), t, 8, 5, &eb);
+                dm_quant((int)f[0] + (((int)tc[0] - (int)f[0]) * (int)s >> 8) + ((4 * (int)s + 128) >> 8), t, 8, 5,
+                         &er);
+                dm_quant((int)f[1] + (((int)tc[1] - (int)f[1]) * (int)s >> 8) + ((2 * (int)s + 128) >> 8), t, 4, 6,
+                         &eg);
+                dm_quant((int)f[2] + (((int)tc[2] - (int)f[2]) * (int)s >> 8) + ((4 * (int)s + 128) >> 8), t, 8, 5,
+                         &eb);
                 d[y * DP_W + x] = 0xff000000u | er | eg << 8 | eb << 16;
             }
         }
-        bitmap_unlock_buffer(dp.art);
+        bitmap_unlock_buffer(a->art);
     }
+}
+
+/* Seamless 320 x 30 status-bar continuation above dp_art()'s blob field, plus smooth 120 px top darkening (Dark) or
+ * matching bright pastel lift (Light). */
+unsigned *dp_art_bar(void *art) {
+    int base[3], light = pal_light();
+    blob_t bl[4];
+    unsigned char row[DP_W * 3];
+    unsigned *bar = calloc(DP_W * 30u, 4), x, y;
+    if (light)
+        dm_light_blobs_wh(dm.tone, dm.ntone, dm.aseed, DP_W, DP_ART_H, base, bl);
+    else
+        dm_blobs_wh(dm.tone, dm.ntone, dm.aseed, DP_W, DP_ART_H, base, bl);
+    if (bar) {
+        for (y = 0; y < 30u; ++y) {
+            int keep = dp_top_keep(y, light);
+            dm_field_wh(row, (unsigned)((int)y - 30), DP_W, base, bl, dm.ntone);
+            for (x = 0; x < DP_W; ++x) {
+                const unsigned char *f = row + x * 3;
+                unsigned t = dm_bayer[y & 3][x & 3], er, eg, eb;
+                dm_quant((int)f[0] * keep >> 8, t, 8, 5, &er);
+                dm_quant((int)f[1] * keep >> 8, t, 4, 6, &eg);
+                dm_quant((int)f[2] * keep >> 8, t, 8, 5, &eb);
+                bar[y * DP_W + x] = 0xff000000u | er | eg << 8 | eb << 16;
+            }
+        }
+    }
+    if (!light && art) {
+        unsigned *d = (unsigned *)bitmap_lock_buffer_for_write(art);
+        if (d) {
+            for (y = 0; y < 90u && y < DP_ART_H; ++y) {
+                int keep = dp_top_keep(y + 30u, 0);
+                for (x = 0; x < DP_W; ++x) {
+                    unsigned p = d[y * DP_W + x];
+                    unsigned r = (p & 255u) * (unsigned)keep >> 8;
+                    unsigned g = (p >> 8 & 255u) * (unsigned)keep >> 8;
+                    unsigned b = (p >> 16 & 255u) * (unsigned)keep >> 8;
+                    d[y * DP_W + x] = 0xff000000u | r | g << 8 | b << 16;
+                }
+            }
+            bitmap_unlock_buffer(art);
+        }
+    }
+    return bar;
 }
 
 /* ---- the texts (laid out once per open and when the page comes back to the front, with the canvas' own font) */
@@ -2022,13 +1953,13 @@ static void dp_civil(unsigned days, int *y, int *m, int *d) {
 /* "Updated just now" / "Updated 5m ago" / "Updated 3h ago" / "Updated 2d ago" / "Updated Oct 23": the made time against now, as the Podcasts dates say it (pc_when).
  * An M1X2 file has no made time: "Updated today" / "Updated yesterday" / "Updated 2026-10-26", its day against the local day (a clock that is not set, or went back, says today);
  * that branch goes with the M1X2 read in dm_load. */
-static unsigned dp_updated(char *out, unsigned size) {
-    unsigned today = dm_today(), gone = today > dp.day ? today - dp.day : 0, now = (unsigned)time((long *)0);
+unsigned dp_updated(char *out, unsigned size, unsigned day, unsigned made) {
+    unsigned today = dm_today(), gone = today > day ? today - day : 0, now = (unsigned)time((long *)0);
     char date[48];
     int y, m, d;
-    if (dp.made) {
+    if (made) {
         date[0] = 0;
-        if (now >= dp.made + 60 || dp.made >= now + 60) pc_when(dp.made, now, date, sizeof date);
+        if (now >= made + 60 || made >= now + 60) pc_when(made, now, date, sizeof date);
         if (!date[0]) { /* under a minute either way (a made time later than the clock, by more: its date) */
             dm_copy(out, size, TR("Updated just now"));
             return strlen(out);
@@ -2039,323 +1970,27 @@ static unsigned dp_updated(char *out, unsigned size) {
         dm_copy(out, size, TR(gone == 1 ? "Updated yesterday" : "Updated today"));
         return strlen(out);
     }
-    dp_civil(dp.day, &y, &m, &d);
+    dp_civil(day, &y, &m, &d);
     snprintf(date, sizeof date, "%04d-%02d-%02d", y, m, d);
     return dm_subst(out, size, TR("Updated %s"), date, "");
 }
 
-static void dp_wide(unsigned *dst, unsigned cap, const char *s) {
-    memset(dst, 0, cap * sizeof(unsigned));
-    dm_wide(dst, cap, s, strlen(s));
-}
+const char *dp_about(void) { return TR("Songs you love and some to rediscover, made fresh every day."); }
 
-/* The description wrapped into at most DP_DESC_LINES lines of DP_TEXT_W; a longer text ends its last line with an ellipsis. */
-static void dp_desc(void *canvas) {
-    const char *t = TR("Songs you love and some to rediscover, made fresh every day.");
-    unsigned wide[DP_DESC_WIDE], ls[DM_LINES], le[DM_LINES], n = 0, e, len;
-    int nl, i;
-    dp_wide(wide, DP_DESC_WIDE, t);
-    while (wide[n]) ++n;
-    nl = dm_wrap(canvas, wide, n, DP_TEXT_W, DM_LINES, ls, le);
-    if (!nl) ls[0] = 0, le[0] = n, nl = 1; /* a unit wider than the line: one line, cut with an ellipsis */
-    dp.dn = nl < DP_DESC_LINES ? nl : DP_DESC_LINES;
-    for (i = 0; i < dp.dn; ++i) {
-        e = i == dp.dn - 1 && nl > dp.dn ? n : le[i];
-        len = e - ls[i];
-        if (len > DP_DESC_WIDE - 1) len = DP_DESC_WIDE - 1;
-        memset(dp.dl[i], 0, sizeof dp.dl[i]);
-        memcpy(dp.dl[i], wide + ls[i], len * sizeof(unsigned));
-        dp.dlen[i] = dm_fit(canvas, dp.dl[i], DP_TEXT_W);
-    }
-}
-
-static void dp_layout(void *canvas) {
-    dp_wide(dp.tl, DM_TEXT, TR("Daily Mix"));
-    widget_prepare_text_style(dp.st_title, canvas);
-    dp.tlen = dm_fit(canvas, dp.tl, DP_TEXT_W);
-    dp_wide(dp.sl, DM_TEXT, TR("Made for You"));
-    widget_prepare_text_style(dp.st_sub, canvas);
-    dp.slen = dm_fit(canvas, dp.sl, DP_TEXT_W);
-    dp_updated(dp.upd, sizeof dp.upd);
-    dp_wide(dp.ul, DM_TEXT, dp.upd);
-    widget_prepare_text_style(dp.st_upd, canvas);
-    dp.ulen = dm_fit(canvas, dp.ul, DP_TEXT_W);
-    dp_wide(dp.pl, DM_TEXT, TR("Play"));
-    widget_prepare_text_style(dp.st_play, canvas);
-    dp.plen = dm_fit(canvas, dp.pl, dp.text_w);
-    widget_prepare_text_style(dp.st_desc, canvas);
-    dp_desc(canvas);
-    dp.laid = 1;
-}
-
-/* The Updated line goes on ageing while the page is in front: the timer fires just past the age's next whole minute (once a minute for an M1X2 file or a made
- * time ahead of the clock) and the header is laid out and redrawn only when the line would read otherwise. Stopped while the window is at the back. */
-static int dp_on_age(const void *unused);
-
-static void dp_age_arm(void) {
-    unsigned now = (unsigned)time((long *)0), ms = 60000;
-    if (dp.age_timer || !dp.view) return;
-    if (dp.made && now >= dp.made) ms = (60 - (now - dp.made) % 60) * 1000 + 500;
-    dp.age_timer = timer_add(dp_on_age, (void *)0, ms);
-}
-
-static int dp_on_age(const void *unused) {
-    char line[sizeof dp.upd];
-    (void)unused;
-    dp.age_timer = 0; /* this one ends with the return */
-    if (!dp.view) return RET_OK;
-    dp_updated(line, sizeof line);
-    if (dp.laid && strcmp(line, dp.upd)) {
-        dp.laid = 0;
-        grid_sv_redraw(dp.sv);
-    }
-    dp_age_arm();
-    return RET_OK;
-}
-
-/* The pill's glyph, the gap and the text centred as a pair for the language (the album page's centring, patch/albumpage.c). The text is measured with the
- * hidden label's own style; one that cannot be measured is taken as AB_PLAY_TEXT_W px, the album's fallback. */
-static void dp_pill(void) {
-    unsigned wide[DM_TEXT];
-    int tw, room = DP_PLAY_W - 2 * (DP_PILL_GLYPH + DP_PILL_GAP);
-    dp_wide(wide, DM_TEXT, TR("Play"));
-    tw = m1_text_w(dp.st_play, wide);
-    if (tw <= 0) tw = AB_PLAY_TEXT_W;
-    if (tw > room) tw = room;
-    dp.glyph_x = m1_pill_pair(DP_PLAY_X, DP_PLAY_W, DP_PILL_GLYPH, DP_PILL_GAP, tw, &dp.text_x, &dp.text_w);
-    if (dp.glyph) widget_move(dp.glyph, dp.glyph_x, DP_BTN_Y + (DP_BTN_H - DP_PILL_GLYPH) / 2);
-}
-
-/* ---- the songs */
-static void dp_row_window(int *r0, int *r1) {
-    int s = dp_off(), n = (int)dp.n;
-    *r0 = s > DP_ROWS_Y ? (s - DP_ROWS_Y) / LIST_ROW_H : 0;
-    *r1 = s + DP_VIEW_H - 1 >= DP_ROWS_Y ? (s + DP_VIEW_H - 1 - DP_ROWS_Y) / LIST_ROW_H : -1;
-    if (*r1 > n - 1) *r1 = n - 1;
-}
-
-/* The songs [*lo, *hi] the tiles are kept for: those in view and DP_AHEAD rows beyond them in the scroll direction. */
-static void dp_window(int *lo, int *hi) {
-    int r0, r1;
-    dp_row_window(&r0, &r1);
-    if (dp.dir < 0)
-        r0 -= DP_AHEAD;
-    else
-        r1 += DP_AHEAD;
-    if (r0 < 0) r0 = 0;
-    if (r1 > (int)dp.n - 1) r1 = (int)dp.n - 1;
-    *lo = r0, *hi = r1;
-}
-
-static grid_tile_t *dp_tile(int a) {
-    int lo, hi, fresh;
-    grid_tile_t *t;
-    dp_window(&lo, &hi);
-    t = grid_tile(&dp.g, a, lo, hi, &fresh);
-    if (fresh) {
-        void *rec = dp.rows[a].raw;
-        const char *title = cc_str(rec, REC_TITLE);
-        if (!*title) title = cc_str(rec, REC_NAME);
-        grid_set(t, title, cc_str(rec, REC_ARTIST), dp.key[a]);
-    }
-    return t;
-}
-
-/* A bitmap of w x h at (x, y) in the window, rows beyond the view cut by hand. */
-static void dp_blit(void *canvas, void *bmp, int w, int h, int x, int y) {
-    grid_blit_from(canvas, bmp, 0, 0, w, h, x, y, DP_VIEW_H);
-}
-
-static void dp_fill(void *canvas, int x, int y0, int w, int y1, unsigned c) {
-    if (y0 < 0) y0 = 0;
-    if (y1 > DP_VIEW_H) y1 = DP_VIEW_H;
-    if (y1 <= y0) return;
-    ui_fill_color(canvas, c);
-    canvas_fill_rect(canvas, x, y0, w, y1 - y0);
-}
-
-static void dp_line(void *canvas, const unsigned *s, int len, int x, int y, int w, int h) {
-    int rect[4];
-    if (!len || y + h <= 0 || y >= DP_VIEW_H) return;
-    rect[0] = x, rect[1] = y, rect[2] = w, rect[3] = h;
-    canvas_draw_text_in_rect(canvas, s, (unsigned)len, rect);
-}
-
-static void dp_paint_header(void *canvas, int s) {
-    int i;
-    dp_blit(canvas, dp.art, DP_W, DP_ART_H, 0, -s);
-    if (!dp.laid) dp_layout(canvas);
-    widget_prepare_text_style(dp.st_title, canvas);
-    dp_line(canvas, dp.tl, dp.tlen, DP_TEXT_X, DP_TITLE_Y - s, DP_TEXT_W, DP_TITLE_PX);
-    widget_prepare_text_style(dp.st_sub, canvas);
-    dp_line(canvas, dp.sl, dp.slen, DP_TEXT_X, DP_SUB_Y - s, DP_TEXT_W, DP_SUB_PX);
-    widget_prepare_text_style(dp.st_upd, canvas);
-    dp_line(canvas, dp.ul, dp.ulen, DP_TEXT_X, DP_UPD_Y - s, DP_TEXT_W, DP_UPD_PX);
-    widget_prepare_text_style(dp.st_play, canvas);
-    dp_line(canvas, dp.pl, dp.plen, dp.text_x, DP_BTN_Y + (DP_BTN_H - DP_PILL_H) / 2 - s, dp.text_w, DP_PILL_H);
-    widget_prepare_text_style(dp.st_desc, canvas);
-    for (i = 0; i < dp.dn; ++i)
-        dp_line(canvas, dp.dl[i], dp.dlen[i], DP_TEXT_X, DP_DESC_Y + i * DP_DESC_PITCH - s, DP_TEXT_W, DP_DESC_PITCH);
-}
-
-static void dp_paint_rows(void *canvas, int s) {
-    int r0, r1, r, pass;
-    dp_row_window(&r0, &r1);
-    for (r = r0; r <= r1; ++r) {
-        int y = DP_ROWS_Y + r * LIST_ROW_H - s;
-        grid_tile_t *t = dp_tile(r);
-        if (dp.press == r + 1) dp_fill(canvas, 0, y, DP_W, y + LIST_ROW_H - 1, DP_PRESS);
-        grid_blit(canvas, &dp.g, t, LIST_ART_X, y + LIST_ART_Y, DP_VIEW_H);
-        dp_fill(canvas, LIST_TEXT_X, y + LIST_ROW_H - 1, DP_W - LIST_TEXT_X, y + LIST_ROW_H, DP_HAIR);
-    }
-    for (pass = 0; pass < 2; ++pass) { /* titles, then artists: one text style at a time */
-        widget_prepare_text_style(pass ? dp.st_artist : dp.st_row, canvas);
-        for (r = r0; r <= r1; ++r)
-            grid_text(canvas, dp_tile(r), pass, LIST_TEXT_X,
-                      DP_ROWS_Y + r * LIST_ROW_H - s + (pass ? LIST_SUB_Y : LIST_TITLE_Y), LIST_TEXT_W,
-                      pass ? LIST_SUB_H : LIST_TITLE_H, 0);
-    }
-}
-
-/* The content view's EVT_AFTER_PAINT: the header and the visible songs and nothing else; it decodes nothing, arms nothing. The canvas origin is the content view's, which the
- * scroll_view has moved up by yoffset: moved back down for the paint (as the Albums page does), so the window's top is 0. */
-static int dp_on_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    int off = dp_off();
-    (void)ctx;
-    if (!canvas || !dp.win || !dp.g.tiles) return RET_OK;
-    I(canvas, CANVAS_OY) += off;
-    dp_paint_header(canvas, off);
-    dp_paint_rows(canvas, off);
-    I(canvas, CANVAS_OY) -= off;
-    return RET_OK;
-}
-
-/* ---- the cover loader: one cover per tick, nothing while the scroll_view moves (the Albums list's, patch/albums.c) */
-
-static int dp_next_load(void) {
-    int lo, hi, a, best = -1, bd = 0x7fffffff, s = dp_off();
-    if (!dp.g.tiles || !dp.n) return -1;
-    dp_window(&lo, &hi);
-    for (a = lo; a <= hi; ++a) {
-        grid_tile_t *t = grid_find(&dp.g, a);
-        int top, d;
-        if (t && t->art) continue;
-        top = DP_ROWS_Y + a * LIST_ROW_H - s;
-        d = m1_abs(top + LIST_ROW_H / 2 - DP_VIEW_H / 2);
-        if (top >= DP_VIEW_H || top + LIST_ROW_H <= 0) d += 100000; /* ahead of the view */
-        if (d < bd) bd = d, best = a;
-    }
-    return best;
-}
-
-static int dp_on_load(const void *unused);
-
-static void dp_kick(void) {
-    if (!dp.more_timer && dp.view && (dp.noscroll || dp_next_load() >= 0))
-        dp.more_timer = timer_add(dp_on_load, (void *)0, DP_MORE_MS);
-}
-
-static int dp_on_load(const void *unused) {
-    int a;
-    (void)unused;
-    dp.more_timer = 0;
-    if (!dp.view) return RET_OK;
-    grid_dir(dp_off(), &dp.seen, &dp.dir);
-    if (grid_moving(dp.sv)) { /* nothing is decoded while it moves: look again next tick */
-        dp_kick();
-        return RET_OK;
-    }
-    a = dp_next_load();
-    if (a >= 0) {
-        int top = DP_ROWS_Y + a * LIST_ROW_H - dp_off();
-        grid_art(&dp.g, dp_tile(a));
-        if (top < DP_VIEW_H && top + LIST_ROW_H > 0) grid_sv_redraw(dp.sv);
-    }
-    dp_kick();
-    return RET_OK;
-}
-
-static int dp_on_scroll(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    if (!dp.view) return RET_OK;
-    grid_dir(dp_off(), &dp.seen, &dp.dir);
-    dp_kick();
-    return RET_OK;
-}
-
-/* ---- touch: the songs (the buttons are widgets) */
-static int dp_row_at(int y) {
-    int a;
-    if (y < DP_ROWS_Y) return -1;
-    a = (y - DP_ROWS_Y) / LIST_ROW_H;
-    return a < (int)dp.n ? a : -1;
-}
-
-static int dp_item_of(void *e) {
-    int pt[2];
-    grid_ev_local(dp.view, e, pt);
-    return dp_row_at(pt[1]);
-}
-
-/* The page's rows as the mix's paths in order, then the queue (dm_play_at): the song `want` (a path and a CUE start), else the first or a random one. */
-static void dp_play(const char *want, int want_cue, int shuffle) {
+/* The page's rows as the mix's paths in order, then the queue (dm_play_at). */
+int dp_play(pick_t *rows, unsigned n, const char *want, int want_cue, int shuffle,
+            void (*open)(void *queue, int idx, int cls)) {
     const char *paths[MIX_SONGS];
-    unsigned i, n = dp.n < MIX_SONGS ? dp.n : MIX_SONGS;
-    for (i = 0; i < n; ++i) paths[i] = cc_str(dp.rows[i].raw, REC_PATH);
-    dm_play_at(paths, n, want, want_cue, shuffle);
-}
-
-static int dp_on_down(void *ctx, void *e) {
-    int a;
-    (void)ctx;
-    dp.down = 0;
-    if (!e || !dp.view) return RET_OK;
-    a = dp_item_of(e);
-    dp.down = a + 1, m1_tap_at(&dp.tap, e);
-    grid_set_press(&dp.press, a + 1, dp.sv);
-    return RET_OK;
-}
-
-static int dp_on_up(void *ctx, void *e) {
-    int a = dp.down - 1;
-    (void)ctx;
-    dp.down = 0;
-    grid_set_press(&dp.press, 0, dp.sv);
-    if (a < 0 || !e || !dp.view) return RET_OK;
-    if (m1_tap_near(&dp.tap, e) && dp_item_of(e) == a)
-        dp_play(cc_str(dp.rows[a].raw, REC_PATH), I(dp.rows[a].raw, REC_CUE_START), 0);
-    return RET_OK;
-}
-
-/* The scroll_view took the gesture as a drag (it aborts its children's press), or the window went to the background. */
-static int dp_on_abort(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    dp.down = 0;
-    grid_set_press(&dp.press, 0, dp.sv);
-    return RET_OK;
-}
-
-/* The status bar takes the colour of the art's top row (darkened for its white glyphs, m1_bar_color) while the page is in front, as the album page and Now
- * Playing tint it; the stock black comes back when the page goes to the background or closes, and only while the bar is still ours (m1_bar_black: Now Playing
- * opened by Play keeps its own colour). Only when both window events are registered, so every way out restores it. */
-static void dp_bar_apply(void) {
-    if (dp.win && dp.barok && m1_bar_tint(dp.win, dp.barc))
-        dp.bar = 1; /* a failed call keeps what the bar has (and owes) */
-}
-
-static void dp_bar_black(void) {
-    if (!dp.bar) return;
-    dp.bar = 0;
-    m1_bar_black(dp.win);
+    unsigned i;
+    if (n > MIX_SONGS) n = MIX_SONGS;
+    for (i = 0; i < n; ++i) paths[i] = cc_str(rows[i].raw, REC_PATH);
+    return dm_play_at(paths, n, want, want_cue, shuffle, open);
 }
 
 /* The Add disc's playlist: "<Daily Mix> <the mix's day as YYYY-MM-DD>", one per mix. */
-static void dp_name(char *name, unsigned size) {
+static void dp_name(char *name, unsigned size, unsigned day) {
     int y, m, d;
-    dp_civil(dp.day, &y, &m, &d);
+    dp_civil(day, &y, &m, &d);
     snprintf(name, size, "%s %04d-%02d-%02d", TR("Daily Mix"), y, m, d);
 }
 
@@ -2377,59 +2012,31 @@ static void dp_put_back(const dp_state_t *s) {
     memcpy((void *)NAV_TITLE, s->title, sizeof s->title);
 }
 
-/* The Add disc: a plus, or a check once the mix's playlist exists. */
-static void dp_mark(int on) {
-    dp.saved = on;
-    grid_icons(dp.add, on ? "dp_added" : "dp_add", on ? "dp_added_down" : "dp_add_down");
-}
-
 /* Whether the mix's playlist exists: the stock playlist list (loadLocalClassList(0xf00b) replaces *pdeq_playlist) has a row titled with its name. At the page's opening
  * and each time it comes back to the front (the playlist may have been deleted on the Playlists page meanwhile). */
-static void dp_look(void) {
+int dp_exists(unsigned day) {
     char name[112];
     dp_state_t s;
     void *list;
     unsigned i, n;
     int on = 0;
-    if (!dp.add) return;
-    dp_name(name, sizeof name);
+    dp_name(name, sizeof name, day);
     dp_keep(&s);
     loadLocalClassList(CLASS_PLAYLISTS);
     list = *(void **)PDEQ_PLAYLIST;
     n = list ? deque_size(list) : 0;
     for (i = 0; i < n && !on; ++i) on = !strcmp(cc_str(deque_at(list, i), REC_TITLE), name);
     dp_put_back(&s);
-    dp_mark(on);
+    return on;
 }
 
-static int dp_on_foreground(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    dp.laid = 0; /* the language, or the day, may have changed */
-    if (dp.away) {
-        dp.away = 0;
-        dp_look();
-    }
-    grid_sv_redraw(dp.sv);
-    dp_bar_apply();
-    dp_age_arm();
-    return RET_OK;
-}
-
-static int dp_on_background(void *ctx, void *e) {
-    dp.away = 1;
-    m1_timer_stop(&dp.age_timer);
-    dp_bar_black();
-    return dp_on_abort(ctx, e); /* and a press in progress ends */
-}
-
-/* The Add disc: the mix as a NEW stock playlist named dp_name, its songs in the mix's order; once it exists (dp_look, or this tap) the disc is a check and a tap only says so
+/* The Add disc: the mix as a NEW stock playlist named dp_name, its songs in the mix's order; once it exists the disc is a check and a tap only says so
  * (the stock "Playlist Already Exists"), so the mix is never saved twice. The only stock playlist the Daily Mix ever makes; the mix itself stays in its own file. Creation is
  * the Playlists page's (createPlayListItem on the stock list, -1 full, -2 exists); the songs are added the way the stock batch add (batch_add_file, class 0xf001 -> 0xf00b)
  * adds one: a shallow copy of the page's record whose id is max(100, getPlayListMaxId()) + 1 and whose REC_DISC is the playlist id, checkPlayListExist first, then addPlayList
  * (the page's own rows are not written to, and neither is the stock library list). A song whose file is gone or whose record is not a song is left out; none left: "Storage
  * unavailable" and no playlist. The browsing class, classinfo[0..1] and the navigation title are put back as they were. Runs on the UI thread (a database write per song, as stock). */
-static void dp_save(void) {
+int dp_save(pick_t *rows, unsigned count, unsigned day, int saved) {
     char name[112];
     unsigned char rec[REC_SIZE];
     dp_state_t s;
@@ -2437,20 +2044,20 @@ static void dp_save(void) {
     unsigned i, n = 0;
     void *list;
     const char *msg;
-    if (!dp.win || !dp.n || dp.n > DP_ROWS_MAX) return;
-    if (dp.saved) {
+    if (!count || count > DP_ROWS_MAX) return 0;
+    if (saved) {
         pod_toast(TR("msg_playlistexist"));
-        return;
+        return 0;
     }
-    for (i = 0; i < dp.n; ++i) {
-        ok[i] = I(dp.rows[i].raw, REC_TYPE) == 8 && !access(cc_str(dp.rows[i].raw, REC_PATH), F_OK);
+    for (i = 0; i < count; ++i) {
+        ok[i] = I(rows[i].raw, REC_TYPE) == 8 && !access(cc_str(rows[i].raw, REC_PATH), F_OK);
         n += ok[i];
     }
     if (!n) {
         pod_toast(TR("Storage unavailable"));
-        return;
+        return 0;
     }
-    dp_name(name, sizeof name);
+    dp_name(name, sizeof name, day);
     dp_keep(&s);
     loadLocalClassList(CLASS_PLAYLISTS);
     list = *(void **)PDEQ_PLAYLIST;
@@ -2463,10 +2070,10 @@ static void dp_save(void) {
         msg = "msg_playlistexist";
     else {
         plm_added(r, name); /* its Date Added (patch/plmeta.c) */
-        for (i = 0; i < dp.n; ++i) {
+        for (i = 0; i < count; ++i) {
             int mx;
             if (!ok[i]) continue;
-            memcpy(rec, dp.rows[i].raw, REC_SIZE);
+            memcpy(rec, rows[i].raw, REC_SIZE);
             if (checkPlayListExist(rec, r)) continue;
             mx = getPlayListMaxId();
             I(rec, REC_ID) = (mx < PL_STOCK_IDS ? PL_STOCK_IDS : mx) + 1;
@@ -2476,151 +2083,46 @@ static void dp_save(void) {
         msg = added ? "msg_addplaylistsuccess" : "msg_addfailed";
     }
     dp_put_back(&s);
-    if (r >= 0 || r == -2) dp_mark(1); /* made now, or made before: the name is taken either way */
     pod_toast(TR(msg));
-}
-
-static int dp_on_add(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    dp_save();
-    return RET_OK;
-}
-
-static int dp_on_play(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    dp_play((const char *)0, 0, 0);
-    return RET_OK;
-}
-static int dp_on_shuffle(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    dp_play((const char *)0, 0, 1);
-    return RET_OK;
-}
-
-/* Everything the page holds is freed. A window that is already gone (or never was ours) is not this page: the destroy event carries the window it was registered on. */
-static void dp_release(void) {
-    unsigned i;
-    m1_timer_stop(&dp.more_timer);
-    m1_timer_stop(&dp.age_timer);
-    grid_free(&dp.g);
-    if (dp.art) bitmap_destroy(dp.art);
-    for (i = 0; i < dp.n; ++i) dm_rec_free(&dp.rows[i]);
-    free(dp.rows);
-    memset(&dp, 0, sizeof dp);
-}
-
-static int dp_on_destroy(void *ctx, void *e) {
-    (void)e;
-    if (ctx == dp.win) { /* an earlier window's end leaves a newer page alone */
-        dp_bar_black();
-        dp_release();
-    }
-    return RET_OK;
+    return r >= 0 || r == -2; /* made now, or made before: the name is taken either way */
 }
 
 /* The cover cache key of each song's album (cc_cover_key: its own, else the library album of that title's; 0 without an album tag). One copy of the stock album list,
  * dropped at once. */
-static void dp_keys(void) {
+void dp_keys(pick_t *rows, unsigned n, unsigned *key) {
     void *albums = cc_albums();
     unsigned i;
-    for (i = 0; i < dp.n; ++i) {
-        void *rec = dp.rows[i].raw;
+    for (i = 0; i < n; ++i) {
+        void *rec = rows[i].raw;
         const char *album = cc_str(rec, REC_ALBUM);
-        dp.key[i] = *album ? cc_cover_key(albums, cc_album_key(rec), album, (char *)0) : 0;
+        key[i] = *album ? cc_cover_key(albums, cc_album_key(rec), album, (char *)0) : 0;
     }
     if (albums) deque_destroy(albums);
 }
 
-/* The mix's songs that are in the library and on the card, copied from the library as the Songs page loads it (one stock query, one hash pass over it): dp.rows, dp.n. */
-static void dp_songs(void) {
+/* The mix's songs that are in the library and on the card, copied from the library as the Songs page loads it (one stock query, one hash pass over it). */
+unsigned dp_songs(pick_t **out) {
     const char *paths[MIX_SONGS];
-    unsigned at[MIX_SONGS], np = dm_paths(paths), i;
+    unsigned at[MIX_SONGS], np = dm.have ? dm_paths(paths) : 0, i, n = 0;
     void *lib = np ? dm_rows(paths, np) : (void *)0;
-    dp.rows = np ? calloc(np, sizeof(pick_t)) : (pick_t *)0;
-    if (lib && dp.rows) {
+    pick_t *rows = np ? calloc(np, sizeof(pick_t)) : (pick_t *)0;
+    if (lib && rows) {
         dm_mix_find(lib, paths, np, at);
         for (i = 0; i < np; ++i)
-            if (at[i] != ~0u && !access(paths[i], F_OK)) dm_rec_copy(&dp.rows[dp.n++], deque_at(lib, at[i]));
+            if (at[i] != ~0u && !access(paths[i], F_OK)) dm_rec_copy(&rows[n++], deque_at(lib, at[i]));
     }
     if (lib) dm_rows_done();
+    *out = rows;
+    return n;
 }
 
-/* The page. 0 once it is up (or already open); -1 when nothing could be made (no song of the mix left in the library and on the card: the usual message; no window, an asset
- * that is not ours, no memory: nothing happens). */
-static int dp_open(void) {
-    if (dp.win) return 0;
-    if (!dm.have) return -1;
-    memset(&dp, 0, sizeof dp);
-    dp.day = dm.day, dp.made = dm.made;
-    dp_songs();
-    if (!dp.n) {
-        if (dp.rows) pod_toast(TR("Storage unavailable")); /* (no memory for the rows: nothing, no message) */
-        free(dp.rows);
-        memset(&dp, 0, sizeof dp);
-        return -1;
-    }
-    dp_keys();
-    dp.win = window_open("m1plus_dailymix");
-    if (!dp.win) {
-        dp_release();
-        return -1;
-    }
-    widget_on(dp.win, EVT_DESTROY, dp_on_destroy, dp.win);
-    m1_bind(dp.win, "btn_return", m1_on_back, (void *)0);
-    dp.lv = widget_lookup(dp.win, "dp_listview", 1);
-    dp.sv = widget_lookup(dp.win, "dp_scrollview", 1);
-    dp.view = widget_lookup(dp.win, "view_dm", 1);
-    dp.shuf = widget_lookup(dp.win, "btn_dp_shuffle", 1);
-    dp.play = widget_lookup(dp.win, "btn_dp_play", 1);
-    dp.glyph = widget_lookup(dp.win, "img_dp_glyph", 1);
-    dp.add = widget_lookup(dp.win, "btn_dp_add", 1);
-    dp.st_title = widget_lookup(dp.win, "label_dp_title", 1);
-    dp.st_sub = widget_lookup(dp.win, "label_dp_sub", 1);
-    dp.st_upd = widget_lookup(dp.win, "label_dp_upd", 1);
-    dp.st_desc = widget_lookup(dp.win, "label_dp_desc", 1);
-    dp.st_play = widget_lookup(dp.win, "label_dp_play", 1);
-    dp.st_row = widget_lookup(dp.win, "label_dp_row", 1);
-    dp.st_artist = widget_lookup(dp.win, "label_dp_artist", 1);
-    if (!dp.lv || !dp.sv || !dp.view || !dp.shuf || !dp.play || !dp.glyph || !dp.add || !dp.st_title || !dp.st_sub ||
-        !dp.st_upd || !dp.st_desc || !dp.st_play || !dp.st_row || !dp.st_artist ||
-        !grid_init(&dp.g, dp.win, GRID_TILES, LIST_ART, 0)) {
-        navigator_back(); /* an asset that is not ours, or no memory for the ring: the window goes again, the caller opens the stock list */
-        dp_release();
-        return -1;
-    }
-    grid_shape(&dp.g, LIST_ART, LIST_R,
-               1); /* the corners are cut in the alpha: the pressed row's fill shows behind them */
-    grid_placeholder(&dp.g);
-    dp_art();
-    dp_color(dp.win, "normal:bg_color", dp.tint);
-    dp_color(dp.lv, "normal:bg_color", dp.tint);
-    dp_color(dp.sv, "normal:bg_color", dp.tint);
-    dp_color(dp.view, "normal:bg_color", dp.tint);
-    dp_color(dp.st_upd, "normal:text_color", dp.accent);
-    dp_color(dp.st_play, "normal:text_color", DP_PILL_INK);
-    dp_color(dp.st_desc, "normal:text_color", dp.grey);
-    dp_color(dp.st_artist, "normal:text_color", dp.grey);
-    dp_pill();
-    widget_resize(dp.view, DP_W, dp_content());
-    widget_set_prop_int(dp.sv, "virtual_h", dp_content());
-    dp.dir = 1;
-    dp.noscroll = !widget_on(dp.sv, EVT_SCROLL, dp_on_scroll, (void *)0) ||
-                  !widget_on(dp.sv, EVT_SCROLL_END, dp_on_scroll, (void *)0);
-    widget_on(dp.play, EVT_CLICK, dp_on_play, (void *)0);
-    widget_on(dp.shuf, EVT_CLICK, dp_on_shuffle, (void *)0);
-    widget_on(dp.add, EVT_CLICK, dp_on_add, (void *)0);
-    dp_look();
-    dp.barok = widget_on(dp.win, EVT_WINDOW_TO_FG, dp_on_foreground, (void *)0) != 0;
-    dp.barok &= widget_on(dp.win, EVT_WINDOW_TO_BG, dp_on_background, (void *)0) != 0;
-    widget_on(dp.view, EVT_POINTER_DOWN, dp_on_down, (void *)0);
-    widget_on(dp.view, EVT_POINTER_UP, dp_on_up, (void *)0);
-    widget_on(dp.view, EVT_POINTER_ABORT, dp_on_abort, (void *)0);
-    widget_on(dp.view, EVT_AFTER_PAINT, dp_on_paint, (void *)0);
-    dp_bar_apply(); /* the page is in front */
-    dp_kick();
-    dp_age_arm();
-    return 0;
+void dp_rows_free(pick_t *rows, unsigned n) {
+    unsigned i;
+    for (i = 0; i < n; ++i) dm_rec_free(&rows[i]);
+    free(rows);
+}
+
+int dp_mix(unsigned *day, unsigned *made) {
+    *day = dm.day, *made = dm.made;
+    return dm.have;
 }

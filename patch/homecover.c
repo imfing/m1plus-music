@@ -25,6 +25,7 @@
 #include "durations.h"
 #include "common.h"
 #include "i18n.h"
+#include "lvhome.h"
 
 #define P(w, off) (*(void **)((char *)(w) + (off)))
 
@@ -38,7 +39,9 @@
 #define HC_SCAN_MS 20 /* between steps: input is served in between */
 
 static struct {
-    void *win, *pill, *lab, *fill, *stop, *lv;
+    void *win;
+    char words[96]; /* the label's */
+    int width; /* the fill's, 0 hidden */
     unsigned timer; /* the one-shot start, the scan steps, then the poll */
     unsigned dots; /* the waiting text's dot timer (0 = none): runs only while wait is set and the pill is shown */
     const char *wkey; /* the waiting text's key (translated again at each dot tick) */
@@ -229,22 +232,15 @@ static unsigned hl_clean __attribute__((section(".scratch"))), hl_sum __attribut
 static void hl_mark(void) { hl_clean = lib.n + 1, hl_sum = lib.h, hl_epoch = dur_epoch(); }
 static int hl_marked(void) { return lib.have && hl_clean == lib.n + 1 && hl_sum == lib.h && hl_epoch == dur_epoch(); }
 
-/* The pill shown or hidden (visible and sensitive together) and the list below it made room for. */
+static void hc_words(const char *text) {
+    snprintf(hc.words, sizeof hc.words, "%s", text);
+    lvhome_changed();
+}
+
 static void hc_show(int on) {
-    static const char *const kids[] = {"pod_scrollview", "scroll_bar_m"};
-    int h = WIN_H - 2 * HOME_PAD - (on ? HC_H : 0), i;
-    if (!hc.win || !hc.pill || !hc.lv || on == hc.shown) return;
+    if (!hc.win || on == hc.shown) return;
     hc.shown = on;
-    widget_set_visible(hc.pill, on, 0);
-    widget_set_sensitive(hc.pill, on);
-    widget_move(hc.lv, 0, HOME_PAD + (on ? HC_H : 0));
-    widget_resize(hc.lv, SCREEN_W, h);
-    for (i = 0; i < 2; i++) {
-        void *c = widget_lookup(hc.win, kids[i], 1);
-        int w = c ? widget_get_prop_int(c, "w", 0) : 0;
-        if (w > 0) widget_resize(c, w, h);
-    }
-    menu_arrange(hc.win, 0); /* the scroll offset is clamped to the new height */
+    lvhome_changed();
 }
 
 /* The dot timer goes (a no-op when it is not running). */
@@ -260,16 +256,14 @@ static int hc_wait_label(void) {
     if (n >= 3 && ((e[0] == 0xe2 && e[1] == 0x80 && e[2] == 0xa6) || (e[0] == '.' && e[1] == '.' && e[2] == '.')))
         n -= 3;
     else {
-        widget_set_text_utf8(hc.lab, t);
-        widget_invalidate_force(hc.lab, (void *)0);
+        hc_words(t);
         return 0;
     }
     if (n > sizeof text - 4) n = sizeof text - 4;
     memcpy(text, t, n);
     memcpy(text + n, "...", (unsigned)hc.dph + 1);
     text[n + (unsigned)hc.dph + 1] = 0;
-    widget_set_text_utf8(hc.lab, text);
-    widget_invalidate_force(hc.lab, (void *)0);
+    hc_words(text);
     return 1;
 }
 
@@ -287,21 +281,19 @@ static int hc_on_dots(const void *unused) {
 
 /* The waiting state: work is expected, the count is not known yet: "Checking library…" (or "Rebuilding covers…" while a Rebuild Covers request is pending), an empty bar, no count. The dots after the text cycle on their own timer. */
 static void hc_wait_text(void) {
-    hc.wait = 1;
+    hc.wait = 1, hc.width = 0;
     hc.wkey = access(REBUILD_FILE, F_OK) == 0    ? "Rebuilding covers…"
               : access(AREBUILD_FILE, F_OK) == 0 ? "Rebuilding artist photos…"
                                                  : "Checking library…";
     hc.dph = 0;
     if (hc_wait_label() && !hc.dots)
         hc.dots = timer_add(hc_on_dots, (void *)0, HC_DOTS_MS); /* (no timer: the text stays at one dot) */
-    widget_set_visible(hc.fill, 0, 0);
-    widget_invalidate_force(hc.pill, (void *)0);
 }
 
 static void hc_text(void) {
     char text[64];
     int total, w;
-    if (hc.wait) hc.wait = 0, hc_dots_stop(), widget_set_visible(hc.fill, 1, 0);
+    if (hc.wait) hc.wait = 0, hc_dots_stop();
     int photos = !hc.len && hc.cn != (unsigned)cc_build_total() &&
                  cc_build_done() >= (int)hc.cn; /* the artist photo jobs follow the cover jobs in the set */
     snprintf(text, sizeof text, "%s %d/%d",
@@ -310,16 +302,10 @@ static void hc_text(void) {
                 : hc.rebuild ? "Rebuilding covers"
                              : "Preparing covers"),
              cc_build_done() - (photos ? (int)hc.cn : 0), cc_build_total() - (photos ? (int)hc.cn : 0));
-    widget_set_text_utf8(hc.lab, text);
-    widget_invalidate_force(hc.lab, (void *)0);
     total = cc_build_total();
     w = total > 0 ? HC_BW * cc_build_done() / total : 0;
-    widget_resize(hc.fill,
-                  w < HC_BH   ? HC_BH
-                  : w > HC_BW ? HC_BW
-                              : w,
-                  HC_BH); /* the bar's fill: done/total of the track, never thinner than it is tall */
-    widget_invalidate_force(hc.pill, (void *)0);
+    hc.width = w < HC_BH ? HC_BH : w > HC_BW ? HC_BW : w;
+    hc_words(text);
 }
 
 static void hc_free_scan(void) {
@@ -430,6 +416,10 @@ static int hc_on_dscan(const void *unused) {
     (void)unused;
     hc.timer = 0;
     if (!hc.win || !hc.fg || hc.len != 1 || !hc.songs) return RET_OK;
+    if (lvh_busy()) {
+        hc.timer = timer_add(hc_on_dscan, (void *)0, 100);
+        return RET_OK;
+    }
     stop = hc.lcur + HC_LBATCH;
     for (; hc.lcur < hc.lcount && hc.lcur < stop && stat < HC_LSTAT; hc.lcur++) {
         void *r = deque_at(hc.songs, hc.lcur);
@@ -520,7 +510,7 @@ static int hc_on_poll(const void *unused) {
     return RET_OK;
 }
 
-/* The scan in steps (as al_on_build_start): the first call opens the set, every call considers HC_BATCH albums in the list's order and,
+/* The scan in steps (as lvs_build's): the first call opens the set, every call considers HC_BATCH albums in the list's order and,
  * while more remains, re-arms itself; the worker starts only after the last step. */
 /* The scan's order: as stored (NULL), with the Recently Played albums moved to the front, most recent first, so the shelf's covers are made
  * first (the rest keep their order). Not the Albums page's display order: Album Order by artist would sort the whole library on the UI thread
@@ -548,6 +538,10 @@ static int hc_on_start(const void *unused) {
     (void)unused;
     hc.timer = 0;
     if (!hc.win || !hc.fg || hc_off) return RET_OK;
+    if (lvh_busy()) {
+        hc.timer = timer_add(hc_on_start, (void *)0, 100);
+        return RET_OK;
+    }
     if (!hc.scanning) {
         if (hc.own) return RET_OK;
         if (cc_build_busy()) { /* held by someone else: the next foreground retries; by a stopped worker still inside its last album: soon */
@@ -758,20 +752,22 @@ static int hc_on_stop(void *ctx, void *e) {
 /* Settings > Library > Rebuild Covers was confirmed (patch/m1plus.c): an explicit request ends the stop. */
 void homecover_rebuild_asked(void) { hc_off = 0, rs.valid = 0; }
 
-/* The Home instance of the menu is up (patch/home.c, after the list took the whole window). */
+/* Home drawn by LVGL (patch/lvhome.c). */
+void homecover_home(lve_model *m) {
+    if (hc.win && hc.shown) m->pill = hc.words, m->pill_w = hc.width;
+}
+
+void homecover_home_stop(void) { hc_on_stop(hc.win, (void *)0); }
+void homecover_home_over(int on) { (on ? hc_on_background : hc_on_foreground)(hc.win, (void *)0); }
+
+/* Home is up (patch/lvhome.c). */
 void homecover_start(void *win) {
     if (!win) return;
     if (hc.win) hc_on_destroy(hc.win, (void *)0); /* an earlier window that never said it was gone */
     memset(&hc, 0, sizeof hc);
     hc.win = win;
-    hc.pill = widget_lookup(win, "pod_cache_pill", 1);
-    hc.lab = widget_lookup(win, "pod_cover_prog", 1);
-    hc.fill = widget_lookup(win, "pod_cache_fill", 1);
-    hc.lv = widget_lookup(win, "pod_listview", 1);
     hc.fg = 1;
-    if (!hc.pill || !hc.lab || !hc.fill || !hc.lv || !(hc.stop = widget_lookup(win, "pod_cache_x", 1)) ||
-        !widget_on(hc.stop, EVT_CLICK, hc_on_stop, win) || !widget_on(win, EVT_DESTROY, hc_on_destroy, win) ||
-        !widget_on(win, EVT_WINDOW_TO_BG, hc_on_background, win) ||
+    if (!widget_on(win, EVT_DESTROY, hc_on_destroy, win) || !widget_on(win, EVT_WINDOW_TO_BG, hc_on_background, win) ||
         !widget_on(win, EVT_WINDOW_TO_FG, hc_on_foreground, win)) {
         hc.win = (void *)0; /* a handler that was registered finds no window of ours any more */
         return;
@@ -1056,8 +1052,34 @@ static void cp_recount(void) {
     if (cp.win && cp.fg) cp_restart();
 }
 
+#define CP_BOUND_MAX 8
+static void *cp_bound[CP_BOUND_MAX] __attribute__((section(".scratch")));
+
+static int cp_is_bound(void *win) {
+    int i;
+    for (i = 0; i < CP_BOUND_MAX; ++i)
+        if (cp_bound[i] == win) return 1;
+    return 0;
+}
+
+static void cp_mark_bound(void *win) {
+    int i;
+    for (i = 0; i < CP_BOUND_MAX; ++i)
+        if (!cp_bound[i]) {
+            cp_bound[i] = win;
+            return;
+        }
+}
+
+static void cp_unmark_bound(void *win) {
+    int i;
+    for (i = 0; i < CP_BOUND_MAX; ++i)
+        if (cp_bound[i] == win) cp_bound[i] = (void *)0;
+}
+
 static int cp_on_destroy(void *ctx, void *e) {
     (void)e;
+    cp_unmark_bound(ctx);
     if (ctx != cp.win) return RET_OK;
     cp_stop_timers();
     cp_free_idx();
@@ -1081,17 +1103,29 @@ static int cp_on_foreground(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* The Cache page's window is up (patch/m1plus.c open_page): bind its events and start counting. */
-void homecover_cache_open(void *win, int page) {
-    if (cp.win) cp_on_destroy(cp.win, (void *)0);
+int homecover_cache_for(void *win) { return win && cp.win == win; }
+
+void homecover_cache_close(void) {
+    if (!cp.win) return;
+    cp_stop_timers();
+    cp_free_idx();
     memset(&cp, 0, sizeof cp);
+}
+
+/* The Cache page's window is up (patch/m1plus.c open_page, patch/lvset.c): bind its events once per window and start counting. */
+void homecover_cache_open(void *win, int page) {
+    homecover_cache_close();
     cp.win = win;
     cp.page = page;
     cp.fg = 1;
-    if (!widget_on(win, EVT_DESTROY, cp_on_destroy, win) || !widget_on(win, EVT_WINDOW_TO_BG, cp_on_background, win) ||
-        !widget_on(win, EVT_WINDOW_TO_FG, cp_on_foreground, win)) {
-        memset(&cp, 0, sizeof cp); /* the page shows its ellipses: nothing counted */
-        return;
+    if (!cp_is_bound(win)) {
+        if (!widget_on(win, EVT_DESTROY, cp_on_destroy, win) ||
+            !widget_on(win, EVT_WINDOW_TO_BG, cp_on_background, win) ||
+            !widget_on(win, EVT_WINDOW_TO_FG, cp_on_foreground, win)) {
+            memset(&cp, 0, sizeof cp); /* the page shows its ellipses: nothing counted */
+            return;
+        }
+        cp_mark_bound(win);
     }
     cp_restart();
 }

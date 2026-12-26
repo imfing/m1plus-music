@@ -24,9 +24,13 @@
  */
 #include "offsets.inc"
 #include "stock.h"
+#include "common.h"
 #include "home.h"
 #include "xfade.h"
 #include "entries.h"
+#include "lvhome.h"
+#include "radio.h"
+#include "lvhost.h"
 
 enum { H_NEW = 0, H_OFF, H_ARMED, H_PROVEN };
 
@@ -34,6 +38,7 @@ static struct {
     int state;
     int start; /* the setting: 1 = start in M1+ Music */
     int grid; /* the user chose the stock grid for this session */
+    int blank; /* 1 while the stock Home grid is hidden (waiting for or behind LVGL Home) */
     int pending; /* an open timer is scheduled */
     void *entry; /* the entry menu window (the Settings page opens over it) */
     int tries;
@@ -129,6 +134,7 @@ static void hm_log(const char *s) {
 }
 
 int home_off(void) { return hm_exists(KILL_SD) || hm_exists(KILL_DATA); }
+int home_blank(void) { return hs.blank; }
 
 static void hm_clear_marker(void) {
     unlink(MARKER);
@@ -197,6 +203,7 @@ static void hm_arm(void) {
 }
 
 static int hm_ready(void) { return hs.state == H_ARMED || hs.state == H_PROVEN; }
+int home_ready(void) { return hm_ready(); }
 static void hm_grid(int show);
 static void hm_add_icon(void *win);
 
@@ -260,6 +267,7 @@ static int hm_fg(void *ctx, void *e) {
  * insensitive; the widgets stay (stock looks them up by name). */
 static void hm_grid(int show) {
     void *g = hs.home ? widget_lookup(hs.home, GRID_ROOT, 1) : (void *)0;
+    hs.blank = !show;
     if (!g) return;
     widget_set_visible(g, show, 0);
     widget_set_sensitive(g, show);
@@ -319,43 +327,12 @@ static void hm_add_icon(void *win) {
     if (ind) slide_indicator_set_max(ind, pages + 1);
 }
 
-/* The Home instance of the menu has no top bar: the navbar view is hidden (hidden and insensitive; a hidden
- * widget still takes touches) and the stock list moves up to fill the 450 px window
- * less HOME_PAD above and below (the first row starts a little below the status bar and the last one ends above the screen edge). The stock list_view's
- * children keep their widths (scroll_view and its bar); only the heights follow. Nothing is touched unless the
- * navbar and the list are both found (then 1 is returned: the mini player bar, patch/minibar.c, starts on a window laid out so). */
-static int hm_fill_window(void *win) {
-    void *nb = widget_lookup(win, "navigationbar_view", 1), *lv = widget_lookup(win, "pod_listview", 1);
-    static const char *const kids[] = {"pod_scrollview", "scroll_bar_m"};
-    unsigned i;
-    if (!nb || !lv) return 0;
-    widget_set_visible(nb, 0, 0);
-    widget_set_sensitive(nb, 0);
-    widget_move(lv, 0, HOME_PAD);
-    widget_resize(lv, SCREEN_W, WIN_H - 2 * HOME_PAD);
-    for (i = 0; i < 2; i++) {
-        void *c = widget_lookup(win, kids[i], 1);
-        int w = c ? widget_get_prop_int(c, "w", 0) : 0;
-        if (w > 0) widget_resize(c, w, WIN_H - 2 * HOME_PAD);
-    }
-    return 1;
-}
-
-/* Called by m1plus.c for the entry page (entry = 1) and for the Settings page (settings = 1): remember the
- * windows; the entry page as the Home instance loses its navbar (the Now Playing row replaces the bars icon;
- * the Settings > Developer > Open Shanling Home row is the way out). */
+/* Called by lvhome.c for the entry page (entry = 1): remember the window and hide the stock grid while
+ * M1+ Music is Home (Settings > Developer > Open Shanling Home is the way out). */
 void home_menu_opened(void *win, int settings, int entry) {
     if (entry) {
         hs.entry = win;
         if (hs.as_home) {
-            if (hm_fill_window(win)) { /* the mini player bar and the Recently Played shelf: this instance only */
-                minibar_start(win);
-                pins_start(win);
-                recent_start(win);
-                dailymix_start(win);
-                lshome_start(win);
-                homecover_start(win);
-            }
             hm_grid(0);
             hs.as_home = 0;
         }
@@ -394,12 +371,26 @@ void home_restore_failed(int restored) {
     hs.grid = 1;
 }
 
+static int hm_has_home(void) {
+    void *wm = window_manager();
+    unsigned n;
+    if (!wm || !hs.home) return 0;
+    for (n = widget_count_children(wm); n--;)
+        if (widget_get_child(wm, n) == hs.home) return 1;
+    return 0;
+}
+
 /* "Open Shanling Home" (on the Settings > Developer page): show the stock grid, keep it for this session, and
- * close the pages above Home: the menu, the Extras page (when Settings was opened from it) and the Settings page under the Developer page first (by handle: a
- * second back right after the first would find the closing page), then the Developer page itself. */
+ * close the pages above Home. When Home is in the window manager stack, m1_uncover(hs.home) closes every opened
+ * window above it (LVGL or AWTK, nested or via Extras); otherwise fall back to closing the tracked AWTK handles. */
 int home_to_grid(void) {
     hs.grid = 1;
     hm_grid(1);
+    if (hm_has_home()) {
+        hs.entry = hs.menu = hs.extras = (void *)0;
+        m1_uncover(hs.home);
+        return RET_OK;
+    }
     if (hs.entry && hs.menu && hs.entry != hs.menu) window_close(hs.entry);
     if (hs.extras && hs.menu && widget_is_window_opened(hs.extras)) window_close(hs.extras);
     if (hs.menu) window_close(hs.menu);
@@ -419,6 +410,29 @@ int home_toggle(void) {
     return next;
 }
 
+static int hm_close_stock_player(void *ctx, void *e) {
+    (void)e;
+    if (ctx) window_close(ctx);
+    return RET_OK;
+}
+
+/* Memory Playback / Car Mode opens stock playing_page during stock home_page_init, before hm_arm() has
+ * written the crash marker. Once armed, swap that stock playing_page (unless AirPlay or DLNA) to standalone
+ * LVGL Now Playing and close the stock page so normal boots never stay on stock UI. */
+static void hm_swap_player(void *win) {
+    void *wm = window_manager();
+    void *top = wm ? window_manager_get_top_main_window(wm) : (void *)0;
+    const char *name;
+    int pt;
+    if (!top || top == win || home_off()) return;
+    name = *(const char **)((char *)top + WIDGET_NAME);
+    if (!name || strcmp(name, "playing_page") != 0) return;
+    pt = mclGetPlayType();
+    if (pt == QP_STREAM_A || pt == QP_STREAM_B || pt == QP_STREAM_C || pt == QP_STREAM_D) return;
+    if (rd_running() ? lvplay_open_radio() != 0 : (!cc_playing() || lvplay_open_page(0) != 0)) return;
+    if (widget_is_window_opened(top) || !widget_on(top, EVT_WINDOW_OPEN, hm_close_stock_player, top)) window_close(top);
+}
+
 void home_boot(void *win) {
     vupage_boot(); /* a VU Meter mark left by an earlier run (docs/modules/vu.md) */
     rd_icy_boot(); /* a radio ICY metadata mark left by an earlier run (docs/modules/radio.md) */
@@ -430,6 +444,7 @@ void home_boot(void *win) {
         widget_on(win, EVT_WINDOW_TO_FG, hm_fg, win);
         fr_boot(); /* the UI language's CJK forms, before the first frame; a mismatch leaves the font as it is */
         kp_seek_boot(); /* global prev/next hold-to-seek (docs/modules/keyspower.md "Hold to Seek") */
+        hm_swap_player(win);
         if (hs.start) {
             hm_grid(0); /* no grid flash behind the menu */
             hm_schedule(OPEN_FIRST_MS);

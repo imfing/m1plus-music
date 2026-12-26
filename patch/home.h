@@ -57,6 +57,8 @@
     "/mnt/data/m1plus/nowplaying-position" /* Center Info, between Now Playing's times: "1" the queue position (5/10), "2" the audio quality, anything else or missing off (the default); docs/modules/nowplaying.md */
 #define NPSHRINK_FILE \
     "/mnt/data/m1plus/nowplaying-shrink" /* "0" = the Now Playing cover stays full size while paused, anything else or missing: it shrinks (a spring; the default); docs/modules/nowplaying.md */
+#define NPBAR_FILE \
+    "/mnt/data/m1plus/nowplaying-bar" /* "1" = Now Playing has the status bar, anything else or missing: its strip is the page's (the default); docs/modules/nowplaying.md "Status bar" */
 #define NPAWAKE_FILE \
     "/mnt/data/m1plus/nowplaying-awake" /* "1" = keep the screen on while playing in a display mode (Album Cover, Cassette, Vinyl, Lyrics, VU Meter), anything else or missing off (the default); docs/modules/bigcover.md */
 #define NPTIP_FILE \
@@ -74,7 +76,9 @@
 #define VINYLTHEME_FILE \
     "/mnt/data/m1plus/vinyl-base" /* Vinyl Mode's plinth theme: "1" Snow (with an optional newline), anything else or missing = Graphite (the default) */
 #define BG_FILE \
-    "/mnt/data/m1plus/appearance-background" /* the background (patch/palette.c): "1" = Tinted, "2" = Light, "3" = Light Auto (07:00 - 18:59; Light is not in the picker), each with an optional newline, anything else or missing = Black (the default) */
+    "/mnt/data/m1plus/appearance-background" /* the background (patch/palette.c): "2" = Light, "3" = Light Auto (07:00 - 18:59), legacy "1" = Black + Tinted, anything else or missing = Black (the default) */
+#define TINT_FILE \
+    "/mnt/data/m1plus/appearance-tinted" /* the Tinted switch (patch/palette.c): "1" = on (washes Dark & Light surfaces with Accent), "0" or missing = off (falls back to legacy BG_FILE == "1" when absent) */
 #define LK_LAYOUT_FILE \
     "/mnt/data/m1plus/lockscreen-layout" /* the lock screen layout (patch/lockscreen.c): "1" mini player, anything else or missing = the large cover (the default) */
 #define ACCENT_FILE \
@@ -163,6 +167,8 @@ extern int stock_home_init_trampoline(void *win, void *ctx);
 /* patch/home.c */
 extern void home_boot(void *win);
 extern int home_off(void);
+extern int home_blank(void);
+extern int home_ready(void);
 /* patch/fontregion.c: the CJK forms of the UI language (default.ttf's regional cmaps), from the boot guard */
 extern void fr_boot(void);
 #define HOME_TMP_MAX 416 /* a path of up to 411 bytes (the longest stack paths are 400) plus ".tmp" and the NUL */
@@ -195,13 +201,6 @@ extern int recent_rekey(void *albums,
                                                          scan); rows (SH_TILES) gets the shelf's albums' indices, the count returned */
 extern void recent_refresh(void); /* the list changed under a live shelf (the mini bar's tick): show it */
 extern int recent_setting(void); /* the Settings > Home Screen switch: 1 on (the default) */
-extern void menu_shelf(void *win,
-                       int on); /* patch/menu.c: show or hide the shelf and move the rows (the list keeps its place) */
-extern void menu_daily(void *win,
-                       int on); /* patch/menu.c: the same for the Daily Mix section, which sits above the shelf */
-extern void menu_lsweek(
-    void *win,
-    int on); /* patch/menu.c: the same for the Listening Stats card (patch/lspage.c), placed with the other sections */
 /* patch/lspage.c: the Listening Stats card of the Home instance of the menu (called by home_menu_opened) and its setting, the Listening Stats row of Settings > Home Screen > Sections (LSHOME_FILE, patch/menu.c) */
 extern void lshome_start(void *win);
 extern int lshome_setting(void);
@@ -209,8 +208,6 @@ extern int lshome_toggle(void);
 extern int pod_open_listens(
     void); /* patch/m1plus.c: open_page(POD_LISTENS_PAGE), Listening Stats (on Week, this week); 0 once its window is up */
 
-extern void menu_pins(void *win,
-                      int on); /* patch/menu.c: the same for the Home pins (patch/pins.c), which sit above every row */
 extern void
 pins_start(void *win); /* patch/pins.c: the Home pins of the Home instance of the menu (called by home_menu_opened) */
 
@@ -226,6 +223,8 @@ homecover_rebuild_asked(void); /* Rebuild Covers was confirmed: the pill's stop 
 extern void
 homecover_cache_open(void *win,
                      int page); /* the Cache page is up: count the cache folder in steps (patch/homecover.c) */
+extern void homecover_cache_close(void); /* the Cache page left inside a shared window: stop counting timers */
+extern int homecover_cache_for(void *win); /* 1 when the Cache backend is currently active for win */
 extern int
 homecover_tappable(int idx); /* the Cache page's No art (2) / Missing (3) row opens a list: counted and not zero */
 extern int homecover_list_open(int idx); /* that list (patch/covlist.c); -1 when the row is not tappable */
@@ -251,6 +250,9 @@ extern int setfiles_reset_all(
 extern int pod_confirm(const char *s); /* the confirm dialog's Yes (patch/m1plus.c) */
 extern int pod_confirm_dialog(
     void *info); /* the confirm dialog over the page with the dim scrim: its raw result (patch/m1plus.c) */
+extern void *pod_scrim_push(void **win_out); /* add full-window + status-bar dim scrim (patch/m1plus.c) */
+extern void pod_scrim_pop(void *win, void *scrim); /* remove scrim added by pod_scrim_push */
+extern int pod_scrim_active(void); /* 1 while a pod_scrim_push scrim is live */
 extern int homecover_clear(
     void); /* Settings > Developer > Clear Cover Cache, after its confirm: 1 under way, 0 the cover worker is busy */
 extern void pod_toast(const char *text); /* patch/shuffle.c */
@@ -321,8 +323,8 @@ extern int pod_queue_insert(void *rows, int after);
 #define POD_EDIT_LIBCSTL (-3)
 extern int pod_queue_move(unsigned from, unsigned to);
 extern int pod_queue_remove(unsigned i);
-extern void menu_arrange(void *win,
-                         int extras); /* patch/menu.c: the rows as the saved list says (the scroll offset is clamped) */
+extern int dailymix_play_paths_open(const char *const *paths, unsigned np, const char *want, int want_cue,
+                                    void (*open)(void *queue, int idx, int cls));
 extern int
 dailymix_play_paths(const char *const *paths, unsigned np, const char *want,
                     int want_cue); /* patch/dailymix.c: the paths as the queue from `want`; -1 nothing started */
@@ -341,6 +343,7 @@ extern int np_pos_set(int v); /* choose it, saved atomically; the choice, or -1 
 extern int
 np_shrink_setting(void); /* Settings > Now Playing > Shrink on Pause: 1 on (the default), 0 off (patch/nowplaying.c) */
 extern int np_shrink_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
+extern int np_bar_setting(void), np_bar_toggle(void); /* Settings > Now Playing > Status Bar, alike */
 extern int
 idle_awake_setting(void); /* Settings > Now Playing > Keep Screen On: 1 on, 0 off (the default) (patch/bigcover.c) */
 extern int idle_awake_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
