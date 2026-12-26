@@ -170,8 +170,9 @@ Out** in the account view removes it and stops NetEase playback.
 
 Browse **Recommendations** (recommended playlists and daily songs), **Charts** (official main
 charts and other charts), **Artists** (filter by area, type and initial; open an artist for
-**Hot Songs** and **Albums**), **Podcasts** (your subscriptions and popular shows) and **My Music**
-(**Favorites**, recently played, created and saved playlists, and albums). Liked NetEase songs show
+**Hot Songs** and **Albums**), **Search** (signed in), **Podcasts** (your subscriptions and
+popular shows) and **My Music** (**Favorites**, recently played, created and saved playlists,
+and albums). Liked NetEase songs show
 a small grey star after their title in lists and on the Queue page; **My Music → Favorites** opens
 your liked playlist. Unliking a song in Favorites removes it from the list. On **Artists**, pick an area (All,
 Chinese, Western, Japanese, Korean, Other), type (All, Male, Female, Group) and initial (Popular
@@ -196,8 +197,10 @@ then album, then song; open **...** and choose **Recent / Most Played / A–Z** 
 **...** on a song row to remove it or use the top-page **... → Clear All**. The cache is
 capped at 8 GB and automatically evicts the oldest or least-recently played songs (keeping the
 playing song and current queue while possible). Changing modes stops an unfinished stream cache
-but keeps existing cache files. Use the **Search** button in the NetEase Cloud Music navbar to
-search songs online; results can be played, liked or played from the cache.
+but keeps existing cache files. Choose **Search** on the NetEase Cloud Music page to search online;
+the results page has **Songs**, **Playlists**, **Albums** and **Artists** tabs. Only **Songs**
+shows Play and Shuffle; tapping a playlist, album or artist opens its page, and Back returns to
+the same search category. Songs can be played, liked or played from the cache.
 
 To keep songs offline explicitly, tap **...** on a track and choose **Download** (or **Pause
 Download**, **Resume Download**, **Retry** and **Cancel Download**); a track list's **...** menu
