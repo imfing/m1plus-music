@@ -72,20 +72,8 @@ PAGES = {
 }
 # ui/*.bin edits (relative to raw/ui of the default theme)
 UI_EDITS = ('allmusic_page.bin', 'dialog/confirminfo_dialog.bin', 'dialog/sortselect_dialog.bin',
-            'dialog/batchadd_dialog.bin', 'dialog/playqueue_dialog.bin', 'dialog/playmore_dialog.bin')
+            'dialog/batchadd_dialog.bin', 'dialog/playqueue_dialog.bin')
 GEOMETRY_EDITS = ('dialog/playqueue_dialog.bin',)   # these change widget sizes on purpose (the row template)
-ADD_EDITS = ('dialog/playmore_dialog.bin',)         # these add widgets (the More rows, docs/modules/playmore.md): every stock widget stays, at its place (but the speed row's)
-PM_HIGHLIGHT = 'default(alpha=130)'                 # the AWTK dialog highlighter: the page under the bottom sheet is dimmed by the window manager (set up when the dialog opens)
-PM_SPEED = {'scrlabel1': ((48, 8, 60, 20), (48, 8, 96, 20)),          # Playback speed's row: the label, the note under it and the four badges
-            'label1_msg': ((48, 31, 138, 14), (48, 31, 262, 14)),     # (stock rectangle, ours): the label gets the room before the badges, which
-            'img_1x': ((122, 0, 36, 50), (148, 0, 36, 50)),           # move right (40 px apart, the last one ends at 304 of the 310 px row); the
-            'img_1_25x': ((172, 0, 36, 50), (188, 0, 36, 50)),        # note under them may use the whole row
-            'img_1_5x': ((222, 0, 36, 50), (228, 0, 36, 50)),
-            'img_2x': ((272, 0, 36, 50), (268, 0, 36, 50))}
-PM_SHEET = 'pc_sheet5'                               # the glass image of page 2 (320 x 250, five rows, top corners r 18; tools/mod_icons.py GLASS_SHEET); the payload sets the one the page needs (pc_sheet5 page 1, pc_sheet6 page 2, pc_sheet4 the Display Mode page) on the dialog's first child, the insensitive image pod_glass
-PM_GLASS = 'pod_glass'
-PM_PRESSED, PM_HAIR = '#FFFFFD10', '#FFFFFF22'      # the rows over it: transparent, pressed 6 % white (palette.ROLE_SHEET_PRESS, one blue level off so an accent maps it; a 20 % band, as the album page's, takes the red under 3:1), hairline 13 % white
-PM_RED = '#FF6B6B'                                 # the Delete label: >= 4.5:1 on the glass at rest (test/pod/playmore.py; a label in a pressed row stays in its normal state)
 QUEUE_ROW, QUEUE_BTN = 44, 40                       # the queue drawer's rows: table row, its button / label (4 px gap)
 QUEUE_NAME_PX, QUEUE_NOW_PX = 18, 20                # other rows / the playing row
 
@@ -263,87 +251,6 @@ def edit_allmusic(root, pal):
         view.set(f'style:{st}:border_width', '1')
     each_state(label, 'text_color', '#FFFFFF')
 
-def edit_playmore(root, pal):
-    """Now Playing's More dialog (patch/playmore.c, docs/modules/playmore.md): the sheet dims the page under it (the dialog's
-    highlight); two rows after listitem6, both in the look of the Add to playlist row: "More" (list_item pod_more: the Extras
-    ellipsis glyph, the label, the stock grey chevron-right) and the second page's header (pod_back: the stock chevron-left
-    `return`, the label "More"); Delete Song's label in red; the hairlines for the order the payload shows (Go to album first
-    has none, A-B repeat is no longer first, the back header has none); Playback speed's row with room for its label. Stock
-    widgets keep their names, order and rectangles, but the speed row's (PM_SPEED)."""
-    sv, add, first, ab = root.find('playmore_scrollview'), root.find('listitem2'), root.find('listitem4'), root.find('listitem0')
-    assert sv and add and first and ab and add in sv.children and root.find('pod_more') is None and root.find('pod_back') is None and root.find('pod_tape') is None and root.find('pod_vinyl') is None and root.find('pod_goep') is None and root.find('pod_art') is None and root.find('pod_sleep') is None and root.find('pod_mode') is None and root.find('pod_lyr') is None and root.find('pod_vu') is None, 'unexpected playmore_dialog'
-    assert root.type == 'dialog' and root.get('highlight') is None
-    root.set('highlight', PM_HIGHLIGHT)
-    for name, (stock, ours) in PM_SPEED.items():
-        w = root.find(name)
-        assert w is not None and (w.x, w.y, w.w, w.h) == stock, f'{name}: unexpected rectangle'
-        w.x, w.y, w.w, w.h = ours
-    def row(name, children):
-        r = awtk_ui.Widget('list_item', 0, 0, 0, 0, [(k, v) for k, v in add.props])
-        r.set('name', name)
-        r.set('visible', 'false')       # the payload shows it; with the kill switch (or any failure) the dialog is the stock seven rows
-        r.set('sensitive', 'false')
-        r.children = children
-        sv.children.append(r)
-        return r
-    row('pod_more', [
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_more_icon'), ('draw_type', 'default'), ('image', 'pod_ic_extras'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_more_label'), ('style', 'srlabel_item_white_style')]),
-        awtk_ui.Widget('image', 285, 14, 13, 22, [('name', 'pod_more_chev'), ('draw_type', 'default'), ('image', 'right_arrow'), ('sensitive', 'false')])])
-    back = row('pod_back', [
-        awtk_ui.Widget('image', 14, 14, 13, 22, [('name', 'pod_back_chev'), ('draw_type', 'default'), ('image', 'return'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 40, 15, 200, 20, [('name', 'pod_back_label'), ('style', 'srlabel_item_white_style')])])
-    row('pod_tape', [   # page 1, above More: the Cassette Mode page (patch/tape.c); the row's hairline is Add to playlist's (a top line)
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_tape_icon'), ('draw_type', 'default'), ('image', 'pod_ic_tape'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_tape_label'), ('style', 'srlabel_item_white_style')])])
-    row('pod_vinyl', [   # page 1, under Cassette Mode: the Vinyl Mode page (patch/vinyl.c); a top hairline like the rows above it
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_vinyl_icon'), ('draw_type', 'default'), ('image', 'pod_ic_vinyl'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_vinyl_label'), ('style', 'srlabel_item_white_style')])])
-    goep = row('pod_goep', [   # page 1 of a podcast episode, the first row: the Podcasts page (patch/podcasts.c podcasts_go); no hairline, as the first row
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_goep_icon'), ('draw_type', 'default'), ('image', 'pod_ic_podcasts'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_goep_label'), ('style', 'srlabel_item_white_style')])])
-    row('pod_art', [   # page 2, between A-B repeat and Delete: Find Cover & Lyrics (patch/onlineart.c); a top hairline like the rows around it; the payload dims it and takes its touches away while the Wi-Fi is off
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_art_icon'), ('draw_type', 'default'), ('image', 'pod_ic_art'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_art_label'), ('style', 'srlabel_item_white_style')])])
-    row('pod_sleep', [   # page 2, under Playback speed: a link to the stock Settings > Power page (the Sleep Timer switch and its hour / minute selectors); a top hairline, the grey chevron-right of a row that opens a page
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_sleep_icon'), ('draw_type', 'default'), ('image', 'pod_ic_sleep'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_sleep_label'), ('style', 'srlabel_item_white_style')]),
-        awtk_ui.Widget('image', 285, 14, 13, 22, [('name', 'pod_sleep_chev'), ('draw_type', 'default'), ('image', 'right_arrow'), ('sensitive', 'false')])])
-    row('pod_mode', [   # page 1, above More: opens the Display Mode page (Cassette Mode, Vinyl Mode, VU Meter Mode, Lyrics Mode); a top hairline, the grey chevron-right of a row that opens a page
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_mode_icon'), ('draw_type', 'default'), ('image', 'pod_ic_mode'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_mode_label'), ('style', 'srlabel_item_white_style')]),
-        awtk_ui.Widget('image', 285, 14, 13, 22, [('name', 'pod_mode_chev'), ('draw_type', 'default'), ('image', 'right_arrow'), ('sensitive', 'false')])])
-    row('pod_lyr', [   # the Display Mode page's last row: the full-screen lyrics page (patch/idlelyrics.c); the glyph is the Lucide mic-vocal (pod_ic_lyrics); the payload dims it and takes its touches away while the track has no lyrics
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_lyr_icon'), ('draw_type', 'default'), ('image', 'pod_ic_lyrics'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_lyr_label'), ('style', 'srlabel_item_white_style')])])
-    row('pod_vu', [   # the Display Mode page, between Vinyl Mode and Lyrics Mode: the VU Meter page (patch/vupage.c); the glyph is the Lucide gauge
-        awtk_ui.Widget('image', 14, 13, 24, 24, [('name', 'pod_vu_icon'), ('draw_type', 'default'), ('image', 'pod_ic_vu'), ('sensitive', 'false')]),
-        awtk_ui.Widget('hscroll_label', 48, 15, 200, 20, [('name', 'pod_vu_label'), ('style', 'srlabel_item_white_style')])])
-    assert first.get('style:normal:border') == 'top' and ab.get('style:normal:border') == 'none'
-    goep.set('style:normal:border', 'none')
-    first.set('style:normal:border', 'none')
-    back.set('style:normal:border', 'none')
-    ab.set('style:normal:border', 'top')
-    # the glass sheet (pc_sheet5, mod_icons.glass_image top corners only): the dialog's image is its whole look (no fill, no #666666 top line:
-    # the rim is in the image), the list and its scroll view and every row are transparent over it. Inline styles of this dialog's widgets only.
-    lv = root.find('playmore_listview')
-    assert root.get('style:normal:bg_color') == '#000000' and root.get('style:normal:border') == 'top' and lv.get('style:normal:bg_color') == '#000000'
-    for st in ('normal', 'disable', 'focused'):
-        root.set(f'style:{st}:bg_color', '#00000000')
-        root.set(f'style:{st}:border', 'none')
-        lv.set(f'style:{st}:bg_color', '#00000000'); sv.set(f'style:{st}:bg_color', '#00000000')
-    # the glass is the dialog's FIRST child, an insensitive image (drawn under the list): the dialog's own bg_image cannot change with the page (250 px on page 2, 300 on page 1),
-    # so the payload sets the image and the size of this one, pc_sheet5 (page 2's, the kill switch's look) or pc_sheet6
-    root.children.insert(0, awtk_ui.Widget('image', 0, 0, 320, 250, [('name', PM_GLASS), ('draw_type', 'default'), ('image', PM_SHEET), ('sensitive', 'false')]))
-    for r in sv.children:
-        assert r.type == 'list_item' and r.get('style:normal:bg_color') == '#000000' and r.get('style:pressed:border_color') == '#666666', f'{r.name}: unexpected row style'
-        for st in ('normal', 'pressed', 'over', 'disable', 'focused'):
-            r.set(f'style:{st}:bg_color', PM_PRESSED if st == 'pressed' else '#00000000')
-            r.set(f'style:{st}:border_color', PM_HAIR)
-    lab = root.find('scrlabel6')
-    assert lab and lab.get('style') == 'srlabel_item_white_style' and lab.get('style:normal:text_color') is None
-    for st in ('normal', 'pressed', 'over', 'disable', 'focused'): lab.set(f'style:{st}:text_color', PM_RED)
-
 def edit_pressed(root, pal, names, old):
     """Dialog buttons with an inline pressed colour press in the list's pressed colour."""
     new = hexcol(pal['row']['pressed'])
@@ -382,7 +289,6 @@ def ui_edit(rel, root, pal):
     elif rel == 'dialog/confirminfo_dialog.bin': edit_pressed(root, pal, ('btn_cancel', 'btn_enter'), '#362221')
     elif rel == 'dialog/sortselect_dialog.bin': edit_pressed(root, pal, ('button_return',), '#362221')
     elif rel == 'dialog/batchadd_dialog.bin': edit_pressed(root, pal, ('btn_addplaylist', 'btn_addfav'), '#2E2A19')
-    elif rel == 'dialog/playmore_dialog.bin': edit_playmore(root, pal)
     else: raise KeyError(rel)
 
 def build_ui(work):
@@ -391,11 +297,7 @@ def build_ui(work):
         path = os.path.join(work, RAW, 'ui', rel)
         old, new, _ = edit_ui(path, lambda root, rel=rel: ui_edit(rel, root, pal))
         shape = lambda d: [(w.type, w.name, w.x, w.y, w.w, w.h) for w in awtk_ui.parse(d).walk()]
-        if rel in ADD_EDITS:
-            ours = lambda s: s[1] in ('pod_more', 'pod_back', 'pod_tape', 'pod_vinyl', 'pod_goep', 'pod_art', 'pod_sleep', 'pod_mode', 'pod_lyr', 'pod_vu', PM_GLASS) or s[1].startswith(('pod_more_', 'pod_back_', 'pod_tape_', 'pod_vinyl_', 'pod_goep_', 'pod_art_', 'pod_sleep_', 'pod_mode_', 'pod_lyr_', 'pod_vu_'))
-            other = lambda s: s[:2] if s[1] in PM_SPEED else s   # the speed row's rectangles are ours (PM_SPEED)
-            assert [other(s) for s in shape(new) if not ours(s)] == [other(s) for s in shape(old)], f'{rel}: a stock widget was removed, renamed or moved'
-        elif rel in GEOMETRY_EDITS:
+        if rel in GEOMETRY_EDITS:
             names = lambda d: [(w.type, w.name) for w in awtk_ui.parse(d).walk()]
             assert names(old) == names(new), f'{rel}: a widget was added, removed or renamed'
         else:

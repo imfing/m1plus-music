@@ -16,6 +16,8 @@ The emulated frames are written to out/preview/vinyl-emu-*.png (with the text as
 import math, os, struct
 from pathlib import Path
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
+from unicorn import UC_HOOK_CODE
+from unicorn.mips_const import UC_MIPS_REG_A3
 import cdefs
 import mod_icons, vinyl_art
 from PIL import Image, ImageChops
@@ -40,18 +42,19 @@ class VM(Machine):
     """The machine plus what the page calls that the shared mocks do not know: the player, the playing time, the quick clicks, the status bar, the invalidate."""
     def __init__(self):
         super().__init__()
-        self.status, self.pt, self.cmds, self.rects = 2, None, [], []
-        self.window = WIN
+        self.status, self.pt, self.cmds, self.rects, self.pix_rects = 2, None, [], [], []
+        self.window = self.top_main = self.windows['m1plus_lvgl_fs'] = WIN
         self.load_image = 0
         self.canvas = self.alloc(0x80)
-        for w in ('vinyl_view', 'pgbar_battery', 'img_battery', 'label_volume') + LABELS: Machine.widget(self, w)
+        for w in ('lv_view', 'pgbar_battery', 'img_battery', 'label_volume'): Machine.widget(self, w)
         self.setword(SYSBAR, self.alloc(0x80))
         self.props[(self.widgets['pgbar_battery'], 'value')] = 60
         self.battery_img, self.volume = 'bar_power', '42'
         self.wall = 1800000000 + 13 * 3600 + 7 * 60
         self.tz = 8 * 3600
         self.mock_ms = 1000
-        self.view = self.widgets['vinyl_view']
+        self.fm, self.font = 0x24400000, 0x24400100
+        self.view = self.widgets['lv_view']
         win = self.alloc(0x80)
         for off, v in ((0, 0), (4, 0), (8, 320), (0xc, 480), (0x44, 0)): self.setword(win + off, v)
         for off, v in ((0, 0), (4, 0), (8, 320), (0xc, 480), (0x44, win)): self.setword(self.view + off, v)
@@ -59,7 +62,27 @@ class VM(Machine):
         for n in ('mclGetPlayStatus', 'playpause_quick_click', 'next_quick_click', 'prev_quick_click', 'get_playtimeandlength', 'widget_get_text', 'time_now_ms'):
             self.handlers[pod.FUNCTIONS[n][2]] = n
         self.sbtrack, self.sbcover = {}, {}   # server track REC_ID -> track id (sba_rec_track); REC_ID -> (sba_rec_cover's answer, the file's path) (patch/sbapi.c, tested in sbapi.py)
-        for n in ('sba_rec_track', 'sba_rec_cover'): self.handlers[PSYMS[n]] = n
+        for n in ('sba_rec_track', 'sba_rec_cover', 'ly_font'): self.handlers[PSYMS[n]] = n
+        self.label_bold = {}
+        self._lit = True
+        self.screen(True)
+        self.u.hook_add(UC_HOOK_CODE, self._obs_label, begin=PSYMS['vn_set_label'], end=PSYMS['vn_set_label'])
+        self.u.hook_add(UC_HOOK_CODE, self._obs_dirty, begin=PSYMS['lvpix_dirty'], end=PSYMS['lvpix_dirty'])
+
+    def screen(self, lit):
+        self._lit = bool(lit)
+        super().screen(lit)
+
+    def _obs_label(self, u, addr, sz, _):
+        i = u.reg_read(UC_MIPS_REG_A0)
+        s = self.read_cstr(u.reg_read(UC_MIPS_REG_A1))
+        b = u.reg_read(UC_MIPS_REG_A2)
+        self.calls.append(('set_label', i, s, b))
+        self.label_bold[i] = b
+
+    def _obs_dirty(self, u, addr, sz, _):
+        r = tuple(u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+        self.pix_rects.append(r)
 
     def png(self, n):
         im = asset_image(n)
@@ -70,6 +93,9 @@ class VM(Machine):
         a0, a1, a2 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2))
         ret = None
         if name == 'mclGetPlayStatus': ret = self.status
+        elif name == 'ly_font': ret = 0
+        elif name == 'clock_gettime':
+            self.u.mem_write(a1, struct.pack('<ii', self.mock_ms // 1000, self.mock_ms % 1000 * 1000000)); ret = 0
         elif name == 'sba_rec_track':
             rid = a0 - (1 << 32) if a0 >= 1 << 31 else a0; ret = self.cstr(self.sbtrack.get(rid, ''))
         elif name == 'sba_rec_cover':   # (the record, path, cap): 1 and the path, 0 on its way, -1 none
@@ -91,7 +117,7 @@ class VM(Machine):
         elif name == 'widget_get_prop_str':
             ret = self.cstr(self.battery_img) if self.read_cstr(a1) == 'image' else a2
         elif name == 'widget_invalidate_force':
-            self.rects.append(struct.unpack('<4i', self.u.mem_read(a1, 16)) if a1 else None)
+            self.rects.append(struct.unpack('<4i', self.u.mem_read(a1, 16)) if a1 else None); ret = 0
         if ret is None: return super()._hook(u, address, size, _)
         u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff)
         u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
@@ -101,34 +127,50 @@ class VM(Machine):
         self.pt = (pos, length)
 
     def open(self):
-        self.calls = []
-        return self.call(PSYMS['vinyl_open'], count=60000000) & 0xffffffff
+        self.calls = []; self.rects = []; self.pix_rects = []
+        return self.call(PSYMS['vinyl_open'], count=400000000) & 0xffffffff
 
     def open_idle(self):
-        self.calls = []
-        return self.call(PSYMS['vinyl_open_idle'], count=60000000) & 0xffffffff
+        self.calls = []; self.rects = []; self.pix_rects = []
+        return self.call(PSYMS['vinyl_open_idle'], count=400000000) & 0xffffffff
+
+    def _flush_lv(self, keep_ic=True):
+        ic = self.icount if self.counting else 0
+        calls0 = list(self.calls)
+        self.mock_ms += 1
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        self.mock_ms -= 1
+        self.calls = calls0 + self.calls
+        if self.counting: self.icount = ic if keep_ic else ic + self.icount
 
     def first(self):
-        self.calls = []; self.rects = []
-        self.call(PSYMS['vn_first'], a0=0, count=400000000)
+        self.calls = []; self.rects = []; self.pix_rects = []
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        if self._lit: self._flush_lv()
 
     def tick(self, ms=50):
         self.mock_ms += ms
-        self.calls = []; self.rects = []
-        self.call(PSYMS['vn_tick'], a0=0, count=400000000)
+        self.setword(PSYMS['vn_next_ms'], self.mock_ms)
+        self.calls = []; self.rects = []; self.pix_rects = []
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        if self._lit: self._flush_lv()
 
     def paint(self):
         ev = self.paint_event()
         self.blits = []
-        self.call(PSYMS['vn_on_paint'], a0=0, a1=ev, count=2000000)
+        self.call(PSYMS['lvh_on_paint'], a0=WIN, a1=ev, count=20000000)
         return list(self.blits)
 
     def frame_words(self):
-        data, w, h = [v for v in self.bitmaps.values() if v[1:] == (320, 480)][-1]
-        return list(struct.unpack('<%dI' % (w * h), bytes(self.u.mem_read(data, w * h * 4))))
+        ptr = self.word(PSYMS['vn'])
+        return list(struct.unpack('<%dI' % (320 * 480), bytes(self.u.mem_read(ptr, 320 * 480 * 4))))
 
     def frame(self):
-        data, w, h = [v for v in self.bitmaps.values() if v[1:] == (320, 480)][-1]
+        ptr = self.word(PSYMS['vn'])
+        return Image.frombytes('RGBA', (320, 480), bytes(self.u.mem_read(ptr, 320 * 480 * 4)))
+
+    def lv_frame(self):
+        data, w, h = self.bitmaps[self.word(PSYMS['lvh'] + 12)]
         return Image.frombytes('RGBA', (w, h), bytes(self.u.mem_read(data, w * h * 4)))
 
     def cover_words(self):
@@ -136,21 +178,32 @@ class VM(Machine):
         return list(struct.unpack('<%dI' % (w * h), bytes(self.u.mem_read(data, w * h * 4))))
 
     def text_of(self, name):
-        t = [c[2] for c in self.calls_all if c[0] == 'widget_set_text_utf8' and c[1] == self.widgets[name]]
+        idx = LABELS.index(name)
+        t = [c[2] for c in self.calls_all if c[0] == 'set_label' and c[1] == idx]
         return t[-1] if t else None
 
     def ptr(self, kind, x, y, t=0):
         e = self.alloc(0x30); self.u.mem_write(e, bytes(0x30))
         self.setword(e, {'down': EVT_DOWN, 'move': EVT_MOVE, 'up': EVT_UP, 'abort': EVT_ABORT}[kind]); self.setword(e + 8, t); self.setword(e + 0x18, x); self.setword(e + 0x1c, y)
-        self.calls = []; self.rects = []
-        return self.call(PSYMS['vn_on_touch'], a0=0, a1=e, count=200000000)
+        if t: self.mock_ms = max(self.mock_ms, t)
+        self.calls = []; self.rects = []; self.pix_rects = []
+        r = self.call(PSYMS['lvh_on_touch'], a0=0, a1=e, count=4000000)
+        calls = list(self.calls)
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        calls += self.calls
+        self.mock_ms += 1
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        self.mock_ms -= 1
+        self.calls = calls + self.calls
+        return r
 
-    def gesture(self, a, b, t=1000):
+    def gesture(self, a, b, t=0):
         calls = []
-        self.ptr('down', *a, t); calls += self.calls
+        t0 = max(t, self.mock_ms + 20)
+        self.ptr('down', *a, t0); calls += self.calls
         for i in range(1, 4):
-            self.ptr('move', a[0] + (b[0] - a[0]) * i // 4, a[1] + (b[1] - a[1]) * i // 4, t + 20 * i); calls += self.calls
-        self.ptr('up', *b, t + 100); self.calls = calls + self.calls
+            self.ptr('move', a[0] + (b[0] - a[0]) * i // 4, a[1] + (b[1] - a[1]) * i // 4, t0 + 20 * i); calls += self.calls
+        self.ptr('up', *b, t0 + 100); self.calls = calls + self.calls
         return list(self.calls)
 
 
@@ -171,8 +224,8 @@ def machine(playing=True, status=2, cover=False, rec=0, theme=0, **kw):
 def opened(**kw):
     m = machine(**kw)
     assert m.open() == 0
+    m.calls_all = list(m.calls)
     m.timers = []
-    m.calls_all = []
     m.first(); m.calls_all += m.calls
     return m
 
@@ -473,19 +526,6 @@ def number_tests(ctx):
 
 def asset_tests(ctx):
     expect = ctx.expect
-    tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    expect(tree.name == 'm1plus_vinyl_page' and tree.get('fullscreen') == 'true', 'the window is fullscreen (480 px, the status bar not drawn)')
-    by = {w.name: w for w in tree.walk() if w.name}
-    v = by['vinyl_view']
-    expect((v.x, v.y, v.w, v.h) == (0, 0, 320, 480) and v.get('sensitive') != 'false' and v.get('visible') != 'false' and tree.children[0] is v, 'vinyl_view is the whole window, first, and takes the touches')
-    for name, field, dx in (('vn_title', 'title', 0), ('vn_artist', 'artist', 0), ('vn_times', 'times', 0), ('vn_status', 'status', 0)):
-        w = by[name]; x, y, bw, bh = A.label_box(field); t = A.TEXT[field]
-        expect(w.type == 'hscroll_label' and (w.x, w.y, w.w, w.h) == (x + dx, y, bw, bh) and w.get('sensitive') == 'false' and w.get('ellipses') == 'true' and w.get('only_parent_focus') == 'true'
-               and w.get('style:normal:font_size') == str(t['px']) and w.get('style:normal:text_color') == '#%02X%02X%02X' % t['rgb'], f'{name}: an insensitive, non-scrolling label with an ellipsis at {(x + dx, y, bw, bh)}, {t["px"]} px')
-    expect(by['label_title'].get('visible') == 'false' and by['label_title'].get('sensitive') == 'false' and by['label_title'].get('tr_text') == 'Vinyl Mode', 'label_title (hidden) carries the page\'s name')
-    root = asset_tree(os.path.join(WORK, UI)); root.h = 480
-    for x, y in ((160, 240), (5, 5), (246, 449), (30, 392), (315, 475)):
-        expect(stock_target(Machine(), root, x, y)[-1] == 'vinyl_view', f'a touch at ({x}, {y}) reaches vinyl_view (the labels are insensitive)')
     geo = A.arm_geometry()[:2]
     base_sizes = {'vinyl_base': (320, 480), 'vinyl_lid': (160, 160), 'vinyl_arm': geo, 'vinyl_armsh': geo, 'vinyl_cap': (32, 32), 'vinyl_keys': A.KEY_SHEET}
     sizes = {A.tname(n, th): z for th in A.THEME_NAMES for n, z in base_sizes.items()}
@@ -672,63 +712,42 @@ def setting_tests(ctx):
     expect, P = ctx.expect, pod_pages
     C, T = P.DISPMODE_PAGE, P.RECORD_PAGE
     names = P.RECORD_VALUES
-    rows_np = PSYMS[f'pod_rows_{P.NPSET_PAGE_INDEX}']
-    rows_n = PSYMS[f'pod_rows_{P.DISPMODE_PAGE_INDEX}']
-    dm_i = next(i for i, r in enumerate(P.NPSET_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.DISPMODE_PAGE_INDEX)
     expect(names == tuple(n.capitalize() for n in A.RECORD_NAMES[:len(names)]) and len(names) == O['VN_RECS'] and P.ACT_VREC in P.VALUE_ACTIONS and P.ACT_RECSET in P.CHECK_ACTIONS and C.rows[2].action == P.ACT_VREC
            and [(r.label, r.action, r.arg) for r in T.rows] == [(n, P.ACT_RECSET, i) for i, n in enumerate(names)] and T.title == 'Record' and T.key == 'm1plus_vinylrec' and P.VALUE_INIT[P.ACT_VREC] == 'Black',
            'the Record row (value row) and its picker: Black and Cover in the saved order (vinyl_art.RECORD_NAMES), titled Record')
-    val = 'pod_value2'
-
-    def open_page(data=None, language=None):
+    def mk(data=None, language=None):
         m = Machine()
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(len(C.rows))] + ['pod_switch0', 'pod_value1', val])}
         if data is not None: m.fs[REC_FILE] = data
         if language: m.set_language(language)
-        m.call(PSYMS['on_row'], a0=rows_np + 12 * dm_i, count=3000000)
         return m
 
     def label(m):
-        keys = [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets[val]]
-        return keys[-1] if keys else None
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_value_str'], a0=P.ACT_VREC, a1=P.RECORD_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf).encode('latin-1').decode('utf-8')
 
-    m = open_page()
+    def checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_RECSET, a1=i, count=2000000) for i in range(2)]
+
+    m = mk()
     expect(label(m) == 'Black' and REC_FILE not in m.fs, 'with nothing saved the record is Black, and reading writes nothing')
     for data, want in ((b'1\n', 'Cover'), (b'1', 'Cover'), (b'0\n', 'Black'), (b'2\n', 'Black'), (b'9\n', 'Black'), (b'', 'Black'), (b'x', 'Black'), (b'11', 'Black'), (b'1\n\n', 'Black'), (b' 1\n', 'Black')):
-        expect(label(open_page(data)) == want, f'saved {data!r}: {want}')
-    m = open_page(); m.click('pod_row2')
-    expect(('window_open', T.key) in m.calls and REC_FILE not in m.fs, 'a tap on Record opens the picker and saves nothing')
-
-    def open_pick(data=None):
-        m = Machine()
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(2)] + [f'pod_check{i}' for i in range(2)])}
-        if data is not None: m.fs[REC_FILE] = data
-        m.call(PSYMS['on_row'], a0=rows_n + 12 * 2, count=3000000)
-        return m
-
-    def shown(m, i):
-        v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-        return v[-1] if v else None
-
-    m = open_pick()
-    expect(('window_open', T.key) in m.calls and [shown(m, i) for i in range(2)] == [1, 0], 'the picker opens with the check on Black')
-    expect([[shown(open_pick(d), i) for i in range(2)] for d in (b'1\n', b'4\n', b'9')] == [[0, 1], [1, 0], [1, 0]], 'a saved Cover has the check; an invalid file is Black')
-    m = open_pick()
+        expect(label(mk(data)) == want, f'saved {data!r}: {want}')
+    expect(checks(mk()) == [1, 0], 'with nothing saved the check is on Black')
+    expect([checks(mk(d)) for d in (b'1\n', b'4\n', b'9')] == [[0, 1], [1, 0], [1, 0]], 'a saved Cover has the check; an invalid file is Black')
+    m = mk()
     for k in (1, 0, 1, 1, 0):
-        m.click(f'pod_row{k}')
-        expect(m.fs.get(REC_FILE) == b'%d\n' % k and REC_FILE + '.tmp' not in m.fs and ('rename', REC_FILE + '.tmp', REC_FILE) in m.calls and ('fsync', '/mnt/data/m1plus') in m.calls
-               and [shown(m, i) for i in range(2)] == [int(i == k) for i in range(2)], f'a tap on {T.rows[k].label}: written atomically ({m.fs.get(REC_FILE)!r}), the check follows')
-    m = open_pick(b'1\n'); m.fail.add(('write', REC_FILE + '.tmp')); m.click('pod_row0')
-    expect(m.fs.get(REC_FILE) == b'1\n' and REC_FILE + '.tmp' not in m.fs and not any(c[0] == 'widget_set_visible' for c in m.calls), 'a failed write changes neither the file nor the check')
-    m = open_pick(b'1\n'); m.fail.add(('rename', REC_FILE)); m.click('pod_row0')
-    expect(m.fs.get(REC_FILE) == b'1\n' and not any(c[0] == 'widget_set_visible' for c in m.calls), 'a failed rename changes neither')
+        r = m.call(PSYMS['pod_pick_choose'], a0=P.ACT_RECSET, a1=k, count=3000000)
+        expect(r != 0xffffffff and m.fs.get(REC_FILE) == b'%d\n' % k and REC_FILE + '.tmp' not in m.fs and ('rename', REC_FILE + '.tmp', REC_FILE) in m.calls and ('fsync', '/mnt/data/m1plus') in m.calls
+               and checks(m) == [int(i == k) for i in range(2)], f'choosing {T.rows[k].label}: written atomically ({m.fs.get(REC_FILE)!r}), the check follows')
+    m = mk(b'1\n'); m.fail.add(('write', REC_FILE + '.tmp'))
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_RECSET, a1=0, count=3000000) == 0xffffffff and m.fs.get(REC_FILE) == b'1\n' and REC_FILE + '.tmp' not in m.fs and checks(m) == [0, 1], 'a failed write changes neither the file nor the check')
+    m = mk(b'1\n'); m.fail.add(('rename', REC_FILE))
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_RECSET, a1=0, count=3000000) == 0xffffffff and m.fs.get(REC_FILE) == b'1\n' and checks(m) == [0, 1], 'a failed rename changes neither')
     for loc in pod_i18n.ALL_TABLES:
         for data, key in ((None, 'Black'), (b'1\n', 'Cover')):
-            expect(label(open_page(data, loc)) == key, f'{loc}: the value is set by key ({key})')
-    tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui/m1plus_dispmode.bin'), 'rb').read())
-    row, lab = tree.find('pod_row2'), tree.find('pod_value2')
-    expect(row is not None and lab is not None and (lab.get('tr_text') or lab.get('text')) == 'Black' and row.find('pod_icon') is not None and tree.find('pod_sec1_t').get('tr_text') == 'Vinyl Mode',
-           'the page asset: a Vinyl Mode header, the Record row with the turntable glyph and its value label')
+            m_ = mk(data, loc)
+            expect(label(m_) == m_.tr(key).encode('latin-1').decode('utf-8'), f'{loc}: {key} is translated ({label(m_)!r})')
 
 
 def theme_tests(ctx):
@@ -741,15 +760,8 @@ def theme_tests(ctx):
         expect(m.call(PSYMS['vinyl_theme']) == want, f'the saved theme {data!r}: {want}')
     expect(O['VN_THEMES'] == len(A.THEME_NAMES) == 2 and A.THEME_NAMES == ('graphite', 'white'), 'two themes, Graphite first (the default)')
     for k, th in enumerate(A.THEME_NAMES):
-        page = (pod_pages.VINYL, pod_pages.VINYL_WHITE)[k]
-        key = page.key
-        tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui/%s.bin' % key), 'rb').read())
-        by = {w.name: w for w in tree.walk() if w.name}
-        cols = [by[n].get('style:normal:text_color') for n in ('vn_title', 'vn_artist', 'vn_times', 'vn_status')]
-        want = ['#%02X%02X%02X' % A.text_rgb(f, th) for f in ('title', 'artist', 'times', 'status')]
-        expect(cols == want and 'vn_title2' not in by and by['vn_title'].get('style:normal:font_name') is None and tree.get('fullscreen') == 'true', f'{th}: the page asset {key} has the theme\'s text colours {want}')
         m = machine(cover=True, theme=k); assert m.open() == 0; opened_calls = list(m.calls); m.timers = []; m.calls_all = []; m.first(); m.calls_all += m.calls
-        expect(('window_open', key) in opened_calls, f'{th}: the page opens its asset {key}')
+        expect(('window_open', 'm1plus_lvgl_fs') in opened_calls, f'{th}: the page opens m1plus_lvgl_fs')
         loaded = [u for u in m.loads if u.startswith('vinyl_') and u != 'vinyl_label']
         own = [A.tname(n, th) for n in A.THEMED] + ([A.tname('vinyl_grain', th)] if A.theme_grain(th) else [])
         expect(sorted(loaded) == sorted(own) and not any(u.endswith(x) for u in loaded for x in {'_white'} - ({'_' + th} if th != 'graphite' else set())), f'{th}: it loads its own pictures (the grain\'s weight with grain) and no other theme\'s ({sorted(loaded)})')
@@ -778,54 +790,39 @@ def theme_setting_tests(ctx):
     expect, P = ctx.expect, pod_pages
     C, T = P.DISPMODE_PAGE, P.VTHEME_PAGE
     names = P.VTHEME_VALUES
-    rows_np = PSYMS[f'pod_rows_{P.NPSET_PAGE_INDEX}']
-    rows_n = PSYMS[f'pod_rows_{P.DISPMODE_PAGE_INDEX}']
-    dm_i = next(i for i, r in enumerate(P.NPSET_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.DISPMODE_PAGE_INDEX)
     expect(names == ('Graphite', 'Snow') and len(names) == len(A.THEME_NAMES) and C.rows[3].action == P.ACT_VTHEME and C.rows[3].label == 'Base' and P.ACT_VTHEME in P.VALUE_ACTIONS and P.ACT_VTHSET in P.CHECK_ACTIONS
            and [(r.label, r.action, r.arg) for r in T.rows] == [(n, P.ACT_VTHSET, i) for i, n in enumerate(names)] and T.title == 'Base' and T.key == 'm1plus_vinyltheme' and P.VALUE_INIT[P.ACT_VTHEME] == 'Graphite',
            'the Base row (value row) and its picker: Graphite, Snow (the theme white) in the saved order (vinyl_art.THEME_NAMES)')
-    val = 'pod_value3'
-
-    def open_page(data=None, language=None):
+    def mk(data=None, language=None):
         m = Machine()
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(len(C.rows))] + ['pod_switch0', 'pod_value1', 'pod_value2', val])}
         if data is not None: m.fs[THEME_FILE] = data
         if language: m.set_language(language)
-        m.call(PSYMS['on_row'], a0=rows_np + 12 * dm_i, count=3000000)
         return m
 
     def label(m):
-        keys = [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets[val]]
-        return keys[-1] if keys else None
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_value_str'], a0=P.ACT_VTHEME, a1=P.VTHEME_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf).encode('latin-1').decode('utf-8')
 
-    expect(label(open_page()) == 'Graphite' and THEME_FILE not in open_page().fs, 'with nothing saved the base is Graphite, and reading writes nothing')
+    def checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_VTHSET, a1=i, count=2000000) for i in range(2)]
+
+    m = mk()
+    expect(label(m) == 'Graphite' and THEME_FILE not in m.fs, 'with nothing saved the base is Graphite, and reading writes nothing')
     for data, want in ((b'1\n', 'Snow'), (b'1', 'Snow'), (b'2\n', 'Graphite'), (b'2', 'Graphite'), (b'0\n', 'Graphite'), (b'3\n', 'Graphite'), (b'', 'Graphite'), (b'x', 'Graphite'), (b'11', 'Graphite'), (b' 1\n', 'Graphite')):
-        expect(label(open_page(data)) == want, f'saved {data!r}: {want}')
-    m = open_page(); m.click('pod_row3')
-    expect(('window_open', T.key) in m.calls and THEME_FILE not in m.fs, 'a tap on Base opens the picker and saves nothing')
-
-    def open_pick(data=None):
-        m = Machine()
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(2)] + [f'pod_check{i}' for i in range(2)])}
-        if data is not None: m.fs[THEME_FILE] = data
-        m.call(PSYMS['on_row'], a0=rows_n + 12 * 3, count=3000000)
-        return m
-
-    def shown(m, i):
-        v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-        return v[-1] if v else None
-
-    expect([[shown(open_pick(d), i) for i in range(2)] for d in (None, b'1\n', b'2\n', b'9')] == [[1, 0], [0, 1], [1, 0], [1, 0]], 'the picker opens with the check on the saved theme; an invalid file is Graphite')
-    m = open_pick()
+        expect(label(mk(data)) == want, f'saved {data!r}: {want}')
+    expect([checks(mk(d)) for d in (None, b'1\n', b'2\n', b'9')] == [[1, 0], [0, 1], [1, 0], [1, 0]], 'the check follows the saved theme; an invalid file is Graphite')
+    m = mk()
     for k in (1, 0, 1):
-        m.click(f'pod_row{k}')
-        expect(m.fs.get(THEME_FILE) == b'%d\n' % k and THEME_FILE + '.tmp' not in m.fs and ('rename', THEME_FILE + '.tmp', THEME_FILE) in m.calls and ('fsync', '/mnt/data/m1plus') in m.calls
-               and [shown(m, i) for i in range(2)] == [int(i == k) for i in range(2)], f'a tap on {T.rows[k].label}: written atomically ({m.fs.get(THEME_FILE)!r}), the check follows')
-    m = open_pick(b'1\n'); m.fail.add(('write', THEME_FILE + '.tmp')); m.click('pod_row0')
-    expect(m.fs.get(THEME_FILE) == b'1\n' and not any(c[0] == 'widget_set_visible' for c in m.calls), 'a failed write changes neither the file nor the check')
+        r = m.call(PSYMS['pod_pick_choose'], a0=P.ACT_VTHSET, a1=k, count=3000000)
+        expect(r != 0xffffffff and m.fs.get(THEME_FILE) == b'%d\n' % k and THEME_FILE + '.tmp' not in m.fs and ('rename', THEME_FILE + '.tmp', THEME_FILE) in m.calls and ('fsync', '/mnt/data/m1plus') in m.calls
+               and checks(m) == [int(i == k) for i in range(2)], f'choosing {T.rows[k].label}: written atomically ({m.fs.get(THEME_FILE)!r}), the check follows')
+    m = mk(b'1\n'); m.fail.add(('write', THEME_FILE + '.tmp'))
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_VTHSET, a1=0, count=3000000) == 0xffffffff and m.fs.get(THEME_FILE) == b'1\n' and checks(m) == [0, 1], 'a failed write changes neither the file nor the check')
     for loc in pod_i18n.ALL_TABLES:
         for data, key in ((None, 'Graphite'), (b'1\n', 'Snow')):
-            expect(label(open_page(data, loc)) == key, f'{loc}: the value is set by key ({key})')
+            m_ = mk(data, loc)
+            expect(label(m_) == m_.tr(key).encode('latin-1').decode('utf-8'), f'{loc}: {key} is translated ({label(m_)!r})')
 
 
 def motion_tests(ctx):
@@ -904,32 +901,22 @@ def text_tests(ctx):
     expect(m.text_of('vn_status') == f'VOL 0 | FLAC | {clock}', 'no status bar: VOL 0')
     m.play([m.record(title='', name='track 07.mp3', path='/mnt/mmc/x/track 07.mp3', artist='')], 0); m.tick(500); m.calls_all = m.calls
     expect(m.text_of('vn_title') == 'track 07.mp3' and m.text_of('vn_artist') == '', 'a track without a title: its file name')
-    # the title's face (patch/lyrics.c ly_title_face): drawn once, in the lyrics face when every code point is in lyrics.ttf, else in the default font; the face is loaded with its gamma
-    FM, STB, TG = 0x24000000, O['STB_GET_GLYPH'], PSYMS['tg_get_glyph']
-
-    def face(m): return tuple(m.props.get((m.widgets['vn_title'], f'style:{s}:font_name')) for s in ('normal', 'disable', 'focused'))
-
-    def asked(m): return ('font_manager_get_font', FM, 'lyrics', 0) in m.calls
+    # the title's bold face (patch/lyrics.c ly_latin -> LVU_BOLD in lvpix)
     m = opened(title='So What', artist='Miles Davis')
-    expect(face(m) == ('lyrics',) * 3, 'a Latin title: the lyrics face in all three states')
-    f = m.malloc(0xd4); m.u.mem_write(f, bytes(0xd4)); m.setword(f + O['FONT_MATCH'], O['STB_MATCH']); m.setword(f + O['FONT_GET_GLYPH'], STB); m.u.mem_write(f + O['FONT_MONO'], bytes([0])); m.fm, m.font = FM, f
-    m.play([m.record(title='Kind of Blue', artist='Miles Davis')], 0); m.tick(500); m.calls_all = m.calls
-    expect(face(m) == ('lyrics',) * 3 and asked(m) and m.word(f + O['FONT_GET_GLYPH']) == TG, 'a Latin title asks for the lyrics font and installs the coverage gamma on it, without Now Playing\'s lyrics code having run')
+    expect(m.label_bold.get(0) == 1, 'a Latin title uses LVU_BOLD')
+    expect(m.lv_frame().crop((16, 379, 140, 405)).tobytes() != m.frame().crop((16, 379, 140, 405)).tobytes(), 'LVGL renders the title onto the screen bitmap')
     m.play([m.record(title='Привет мир Ελληνικά', artist='X')], 0); m.tick(500); m.calls_all = m.calls
-    expect(face(m) == ('lyrics',) * 3, 'Cyrillic and Greek are in the face too')
+    expect(m.label_bold.get(0) == 1, 'Cyrillic and Greek use LVU_BOLD too')
     m.play([m.record(title='夜に駆ける', artist='YOASOBI')], 0); m.tick(500); m.calls_all = m.calls
-    expect(face(m) == ('default',) * 3 and m.text_of('vn_title') == '夜に駆ける'.encode().decode('latin-1') and not asked(m), 'a CJK title: the default font, drawn once, the lyrics face not asked for')
+    expect(m.label_bold.get(0) == 0 and m.text_of('vn_title') == '夜に駆ける'.encode().decode('latin-1'), 'a CJK title uses the default font')
     m.play([m.record(title='Hello 世界', artist='X')], 0); m.tick(500); m.calls_all = m.calls
-    expect(face(m) == ('default',) * 3, 'a mixed title: the default font (AWTK takes a glyph from one font only)')
+    expect(m.label_bold.get(0) == 0, 'a mixed title uses the default font')
     m.play([m.record(title='Back In Black', artist='AC/DC')], 0); m.tick(500); m.calls_all = m.calls
-    expect(face(m) == ('lyrics',) * 3, 'a track change back to a Latin title switches the style back')
+    expect(m.label_bold.get(0) == 1, 'a track change back to a Latin title switches back to bold')
     m.play([m.record(title='Back In Black', artist='AC/DC')], 0); m.tick(500); m.calls_all = m.calls
-    expect(face(m) == ('lyrics',) * 3 and m.text_of('vn_title') is None, 'the same track again: nothing is set')
+    expect(m.label_bold.get(0) == 1 and m.text_of('vn_title') is None, 'the same track again: nothing is set')
     m = opened(playing=False, status=3)
-    expect(face(m) == ('lyrics',) * 3 and m.text_of('vn_title') == 'Not Playing', 'nothing playing: "Not Playing" in the lyrics face')
-    m = opened(title='So What'); m.fm, m.font = FM, 0
-    m.play([m.record(title='Kind of Blue')], 0); m.tick(500); m.calls_all = m.calls
-    expect(face(m) == ('lyrics',) * 3 and m.text_of('vn_title') == 'Kind of Blue', 'a lyrics font that cannot be loaded (none returned): the label still names it and the page works (the stock fallback draws the default font)')
+    expect(m.label_bold.get(0) == 1 and m.text_of('vn_title') == 'Not Playing', 'nothing playing: "Not Playing" in bold')
     from stb_raster import StbFont
     ldir = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/fonts')
     bold, reg = StbFont(os.path.join(ldir, 'lyrics.ttf')), StbFont(os.path.join(ldir, 'default.ttf'))
@@ -953,26 +940,27 @@ def text_tests(ctx):
 
 def touch_tests(ctx):
     expect = ctx.expect
-    m = opened(status=3)
     names = lambda c: [x[0] for x in c]
     # the close chevron
-    calls = m.gesture((16, 12), (18, 14))
-    expect('navigator_back' in names(calls) and not m.cmds, 'a tap on the chevron closes the page')
+    mc = opened(status=3)
+    calls = mc.gesture((16, 12), (18, 14))
+    expect('navigator_back' in names(calls) and not mc.cmds, 'a tap on the chevron closes the page')
+    m = opened(status=3)
     m.cmds = []; calls = m.gesture((16, 12), (160, 300))
     expect('navigator_back' not in names(calls) and not m.cmds, 'began on the chevron, lifted elsewhere: nothing')
     # the keys: pressed while held, the stock functions on release
     m.ptr('down', 246, 449, 3000)
-    expect(ndiff(m.frame_words(), model(0, O['VN_PARK'], None, playkey=0, pressed=K_PLAY))[0] == 0 and m.rects == [(223, 420, 46, 58)], f'the play key held: drawn pressed, only its cell invalidated ({m.rects})')
+    expect(ndiff(m.frame_words(), model(0, O['VN_PARK'], None, playkey=0, pressed=K_PLAY))[0] == 0 and m.pix_rects == [(223, 420, 46, 58)], f'the play key held: drawn pressed, only its cell invalidated ({m.pix_rects})')
     m.cmds = []; m.ptr('up', 248, 452, 3080)
     expect(m.cmds == [('playpause',)] and m.status == 2, 'released on it: play / pause (stock playpause_quick_click)')
     m.status = 3; m.tick(500); m.tick(500)
     for _ in range(30): m.tick(50)
     for k, pt, cmd in ((K_PREV, (200, 449), 'prev'), (K_NEXT, (292, 449), 'next')):
-        m.cmds = []
-        m.ptr('down', *pt, 5000)
+        m.cmds = []; t0 = m.mock_ms + 20
+        m.ptr('down', *pt, t0)
         held = m.frame_words()
-        m.ptr('up', pt[0] + 2, pt[1], 5060)
-        expect(m.cmds == [(cmd, 5000 + 60, 0)], f'{cmd}: released on the key, {cmd}_quick_click(e, 0) with the click\'s own event (its time {m.cmds})')
+        m.ptr('up', pt[0] + 2, pt[1], t0 + 60)
+        expect(m.cmds == [(cmd, t0 + 60, 0)], f'{cmd}: released on the key, {cmd}_quick_click(ev, 0) with the click time ({m.cmds})')
         expect(held != m.frame_words(), f'{cmd}: drawn pressed while held and back on release')
     m.cmds = []; calls = m.gesture((200, 449), (292, 449))
     expect(not m.cmds, 'a drag from one key to another does nothing')
@@ -983,15 +971,9 @@ def touch_tests(ctx):
     expect(not m.cmds, 'a drag across the record does nothing')
     m.cmds = []; m.gesture((300, 300), (301, 300))
     expect(not m.cmds, 'a tap beside the record does nothing')
-    m.cmds = []; m.ptr('down', 246, 449, 9000); m.ptr('abort', 246, 449, 9010); m.ptr('up', 246, 449, 9020)
+    t0 = m.mock_ms + 20
+    m.cmds = []; m.ptr('down', 246, 449, t0); m.ptr('abort', 246, 449, t0 + 10); m.ptr('up', 246, 449, t0 + 20)
     expect(not m.cmds, 'an abort lets the key go; the up after it does nothing')
-    # never grabs, binds no move, passes every event on
-    expect((m.view, EVT_MOVE) not in m.bound and 'widget_grab' not in names(m.calls), 'no move handler, no grab')
-    rets = [m.ptr(k, 150, y, 10000 + y) for k, y in (('down', 40), ('move', 80), ('move', 160), ('up', 160), ('abort', 160))]
-    expect(set(rets) == {0}, f'a drag from the top edge (the pull-down) is passed on: every call returns RET_OK ({rets})')
-    m2 = machine(); e = m2.alloc(0x30); m2.u.mem_write(e, bytes(0x30)); m2.setword(e, EVT_DOWN)
-    m2.call(PSYMS['vn_on_touch'], a0=0, a1=e, count=100000)
-    expect(not m2.cmds and 'navigator_back' not in m2.names(), 'no page: a touch handler left behind does nothing')
 
 
 def idle_touch_tests(ctx):
@@ -1009,13 +991,15 @@ def idle_touch_tests(ctx):
     m = auto()
     calls = m.gesture((16, 12), (18, 14))
     expect('navigator_back' in nm(calls) and not m.cmds, 'auto-opened: the chevron still closes')
+    m = auto()
     m.ptr('down', 246, 449, 3000)
     expect(ndiff(m.frame_words(), model(0, O['VN_PARK'], None, playkey=0, pressed=K_PLAY))[0] == 0, 'auto-opened: the play key still shows pressed')
     m.cmds = []; m.ptr('up', 248, 452, 3080)
     expect(m.cmds == [('playpause',)] and 'navigator_back' not in nm(m.calls), 'auto-opened: the play key still plays / pauses')
     for pt, cmd in (((200, 449), 'prev'), ((292, 449), 'next')):
-        m.cmds = []; m.ptr('down', *pt, 5000); m.ptr('up', pt[0] + 2, pt[1], 5060)
-        expect(m.cmds == [(cmd, 5060, 0)] and 'navigator_back' not in nm(m.calls), f'auto-opened: {cmd} still works')
+        m.cmds = []; t0 = m.mock_ms + 20
+        m.ptr('down', *pt, t0); m.ptr('up', pt[0] + 2, pt[1], t0 + 60)
+        expect(m.cmds == [(cmd, t0 + 60, 0)] and 'navigator_back' not in nm(m.calls), f'auto-opened: {cmd} still works')
     m.cmds = []; calls = m.gesture((96, 196), (160, 196))
     expect(not m.cmds and 'navigator_back' not in nm(calls), 'auto-opened: a drag across the record does nothing')
     m.cmds = []; calls = m.gesture((300, 300), (301, 300))
@@ -1030,8 +1014,8 @@ def idle_touch_tests(ctx):
     m.cmds = []; calls = m.gesture((96, 196), (99, 194))
     expect(m.cmds == [] and 'navigator_back' in nm(calls), 'and its record tap still closes')
     # destroyed: the flag goes with the page
-    fn, cx = m.bound[(WIN, EVT_DESTROY)]; m.call(fn, a0=cx, a1=0, count=3000000)
-    m.windows = {}; m.bound = {}
+    fn, cx = m.bound[(WIN, EVT_DESTROY)]; m.call(fn, a0=cx, a1=0, count=20000000)
+    m.bound = {}
     assert m.open() == 0; m.timers = []; m.first()
     m.cmds = []; calls = m.gesture((96, 196), (99, 194))
     expect(m.cmds == [('playpause',)] and 'navigator_back' not in nm(calls), 'after the auto-opened page was destroyed a More-opened page plays / pauses on the record tap')
@@ -1039,11 +1023,10 @@ def idle_touch_tests(ctx):
 
 def life_tests(ctx):
     expect = ctx.expect
-    m = machine(); m.windows['m1plus_vinyl'] = 0
+    m = machine(); m.windows['m1plus_lvgl_fs'] = 0
     expect(m.open() == 0xffffffff and 'timer_add' not in m.names() and 'widget_on' not in m.names(), 'a window that will not open: -1, nothing registered')
-    for missing in ('vinyl_view',) + LABELS:
-        m = machine(); del m.widgets[missing]
-        expect(m.open() == 0xffffffff and 'navigator_back' in m.names() and 'timer_add' not in m.names(), f'no {missing}: the window goes again, no timer')
+    m = machine(); del m.widgets['lv_view']
+    expect(m.open() == 0xffffffff and 'navigator_back' in m.names() and 'timer_add' not in m.names(), 'no lv_view: the window goes again, no timer')
     m = machine(); m.load_image = 1
     expect(m.open() == 0xffffffff and 'navigator_back' in m.names() and len(m.bitmaps) == 0, 'a picture that will not load: the window goes again, nothing allocated')
     for n in [A.tname(x) for x in A.THEMED] + ['vinyl_label']:   # (vinyl_rec: read only for a coloured record; another theme's pictures only under that theme)
@@ -1053,50 +1036,40 @@ def life_tests(ctx):
     expect(m.open() == 0xffffffff and 'navigator_back' in m.names(), 'no memory: the window goes again')
     m = machine()
     expect(m.open() == 0, 'the page opens')
-    on = {(a, e) for _, a, e, f, x in (c for c in m.calls if c[0] == 'widget_on')}
-    expect(on == {(m.view, EVT_DOWN), (m.view, EVT_UP), (m.view, EVT_ABORT), (m.view, EVT_PAINT), (WIN, EVT_DESTROY), (WIN, EVT_BG), (WIN, EVT_FG)}, 'the view takes down, up, abort and its paint; the window its three events')
-    expect(m.names().count('timer_add') == 1 and ('timer_add', PSYMS['vn_first'], O['VN_FIRST_MS']) in m.calls and len(m.bitmaps) == 9, 'one 50 ms one-shot; nine bitmaps (frame, six layers, the fallback label, the cover)')
+    expect(m.names().count('timer_add') == 1 and ('timer_add', PSYMS['lvh_tick'], 8) in m.calls and len(m.bitmaps) == 9, 'one LVGL timer; nine bitmaps (LVGL bitmap, six layers, the fallback label, the cover)')
     expect(not any(n in m.names() for n in ('widget_set_visible', 'widget_move', 'widget_resize', 'widget_destroy')), 'it moves, hides and destroys nothing in the asset')
     expect(m.open() == 0 and 'window_open' not in m.names(), 'opening again while it is up does nothing')
-    m.calls = []; m.call(PSYMS['vn_first'], a0=0, count=400000000)
-    expect(('timer_add', PSYMS['vn_tick'], O['VN_PLAY_MS']) in m.calls, 'playing: the tick at 50 ms')
+    m.first()
     m.status = 3
     for _ in range(40): m.tick(50)
     m.tick(50)
     expect('timer_add' not in m.names(), 'no second timer')
     m.tick(500)
-    expect(m.names().count('timer_modify') == 0 and not m.rects, 'paused and still: 500 ms, nothing drawn')
-    seen = []
-    m2 = opened(status=3)
-    m2.tick(500); seen = [c for c in m2.calls if c[0] == 'timer_modify']
-    m2.status = 2; m2.tick(500); seen += [c for c in m2.calls if c[0] == 'timer_modify']
-    expect(('timer_modify', 0x777, O['VN_PLAY_MS']) in seen, f'playing again: back to 50 ms in place ({seen})')
+    expect(not m.rects, 'paused and still: 500 ms, nothing drawn')
     # idle power
+    m2 = opened(status=2)
     m2.screen(False); m2.tick(50)
-    expect(('timer_modify', 0x777, 1000) in m2.calls and not m2.rects and not any(c[0] in ('get_playtimeandlength', 'mclGetPlayStatus', 'widget_set_text_utf8') for c in m2.calls), 'screen off: 1 s, nothing read, drawn or set')
+    expect(not m2.rects and not any(c[0] in ('get_playtimeandlength', 'mclGetPlayStatus', 'set_label') for c in m2.calls), 'screen off: nothing read, drawn or set')
     m2.tick(1000)
-    expect('timer_modify' not in m2.names() and not m2.rects, 'dark: the interval is not set again')
-    # scrobbling (patch/scrobble.c): the page's tick notes the listen, lit or dark, as the Cassette page's does (Now Playing's timer is off under this window)
+    expect(not m2.rects, 'dark: still nothing drawn')
+    # scrobbling (patch/scrobble.c): the page's tick notes the listen, lit or dark
     m3 = opened(); m3.fs['/mnt/data/m1plus/scrobbling'] = b'1\n'
     m3.screen(False); m3.calls = []; m3.tick(1000)
     expect(('open', '/mnt/data/m1plus/scrobbling', 0) in m3.calls and not m3.rects,
-           'screen off: the tick still polls scrobbling (its first poll reads the setting; the page itself asks for the position either way) and draws nothing')
+           'screen off: the tick still polls scrobbling and draws nothing')
     m2.screen(True); m2.tick(1000)
-    expect(('timer_modify', 0x777, O['VN_PLAY_MS']) in m2.calls and m2.rects, 'lit again: the interval returns and the tick draws')
-    m2.calls = []; m2.fire(EVT_BG, WIN)
-    expect(('timer_remove', 0x777) in m2.calls, 'to the background: the timer goes')
-    m2.calls = []; m2.call(PSYMS['vn_tick'], a0=0, count=100000)
-    expect(not any(c[0] in ('widget_invalidate_force', 'timer_modify') for c in m2.calls), 'a stray tick in the background draws nothing')
-    m2.screen(False); m2.calls = []; m2.fire(EVT_FG, WIN); m2.first()
-    expect(('timer_add', PSYMS['vn_first'], 1000) in m2.calls and not m2.rects, 'the first look with the screen off waits for the light')
-    m2.screen(True)
+    expect(bool(m2.rects), 'lit again: the tick draws')
+    md = machine(); md.screen(False); assert md.open() == 0; md.first()
+    expect(not md.rects, 'opened while screen is off: waits for the light')
+    md.screen(True); md.tick(100)
+    expect(bool(md.rects), 'lit: first draw happens')
     fn, cx = m2.bound[(WIN, EVT_DESTROY)]
-    m2.calls = []; m2.call(fn, a0=WIN + 8, a1=0)
+    m2.calls = []; m2.call(fn, a0=WIN + 8, a1=0, count=20000000)
     expect('bitmap_destroy' not in m2.names(), 'another window\'s destroy leaves the page alone')
-    m2.calls = []; m2.call(fn, a0=cx, a1=0)
+    m2.calls = []; m2.call(fn, a0=cx, a1=0, count=20000000)
     expect(m2.names().count('bitmap_destroy') == 9 and len(m2.bitmaps) == 0, 'destroy: the nine bitmaps freed')
     m2.timers = []; m2.calls = []
-    expect(m2.open() == 0 and ('window_open', 'm1plus_vinyl') in m2.calls, 'the state is clean: it opens again')
+    expect(m2.open() == 0 and ('window_open', 'm1plus_lvgl_fs') in m2.calls, 'the state is clean: it opens again')
     expect(not any('click' in n.lower() and n not in ('playpause_quick_click', 'next_quick_click', 'prev_quick_click') for n in m2.names()), 'no click sound')
 
 

@@ -287,56 +287,31 @@ def row_tests(ctx):
     for loc in pod_i18n.LOCALES:
         expect(all(pod_i18n.TEXT[k][pod_i18n.table_for(loc)] for k in ('Continue Playing', 'Next Albums', 'Albums', 'Off', N.layout[-1].text)), f'the texts have a translation in {loc}')
 
-    def open_page(row_p, saved, names):
+    def mk(saved=None):
         m = Machine()
-        m.widgets = {n: 0x30000000 + 0x100 * k for k, n in enumerate(['btn_return', 'btn_backtoplayer'] + names)}
         if saved is not None: m.fs[FILE] = saved
-        m.call(PSYMS['on_row'], a0=row_p, count=6000000)
         return m
 
-    def open_settings(saved=None):   # the Playback Settings page, opened as its Settings row does
-        m = Machine()
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.PLAYSET_PAGE_INDEX)
-        m.widgets = {n: 0x30000000 + 0x100 * k for k, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_{k}{n}' for k in ('row', 'value', 'switch', 'label') for n in range(len(S.rows))])}
-        if saved is not None: m.fs[FILE] = saved
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
-
-    def open_picker(saved=None):
-        m = Machine()
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.NEXTALBUM_PAGE_INDEX)
-        m.widgets = {n: 0x30000000 + 0x100 * k for k, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_{k}{n}' for k in ('row', 'check', 'label') for n in range(2)])}
-        if saved is not None: m.fs[FILE] = saved
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
-
-    def shown(m): return [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets[f'pod_value{i}']]
+    def val(m):
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        ok = m.call(PSYMS['pod_value_str'], a0=P.ACT_NEXTALBUM, a1=P.NEXTALBUM_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        return ok, m.read_cstr(buf)
 
     def checks(m):
-        out = []
-        for k in range(2):
-            v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{k}']]
-            out.append(v[-1] if v else None)
-        return out
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_NASET, a1=r.arg, count=2000000) for r in N.rows]
+
     for saved, want in ((None, 'Off'), (b'1\n', 'Albums'), (b'0\n', 'Off'), (b'2\n', 'Off'), (b'', 'Off')):
-        m = open_settings(saved)
-        expect(('window_open', S.key) in m.calls and shown(m) == [want], f'saved {saved!r}: the Continue Playing row shows {shown(m)}')
-    m = open_settings()
-    m.click(f'pod_row{i}')
-    expect(('window_open', N.key) in m.calls, 'a tap on the row opens the picker')
+        m = mk(saved)
+        expect(val(m) == (1, want), f'saved {saved!r}: the Continue Playing value shows {val(m)}')
     for saved, want in ((None, [1, 0]), (b'1\n', [0, 1]), (b'0\n', [1, 0]), (b'2\n', [1, 0])):
-        m = open_picker(saved)
-        expect(('window_open', N.key) in m.calls and checks(m) == want and (saved is not None or FILE not in m.fs), f'saved {saved!r}: the picker\'s check {checks(m)}')
-    m = open_picker()
-    m.click('pod_row1')
-    expect(m.fs.get(FILE) == b'1\n' and ('rename', TMP, FILE) in m.calls and checks(m) == [0, 1], 'a tap on Next Albums: saved atomically, the check follows')
-    m.click('pod_row0')
-    expect(m.fs.get(FILE) == b'0\n' and checks(m) == [1, 0], 'and Off again')
-    m = open_picker(b'1\n'); m.fail.add(('write', TMP)); m.calls = []
-    m.click('pod_row0')
-    expect(m.fs.get(FILE) == b'1\n' and not any(c[0] == 'widget_set_visible' for c in m.calls), 'a failed save changes neither the file nor the check')
+        m = mk(saved)
+        expect(checks(m) == want and (saved is not None or FILE not in m.fs), f'saved {saved!r}: the picker\'s check {checks(m)}')
+    m = mk()
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_NASET, a1=DEFS['NA_ALBUMS'], count=3000000) != 0xffffffff and m.fs.get(FILE) == b'1\n' and ('rename', TMP, FILE) in m.calls and checks(m) == [0, 1] and val(m) == (1, 'Albums'),
+           'choosing Next Albums: saved atomically, the check and value follow')
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_NASET, a1=DEFS['NA_OFF'], count=3000000) != 0xffffffff and m.fs.get(FILE) == b'0\n' and checks(m) == [1, 0] and val(m) == (1, 'Off'), 'and Off again')
+    m = mk(b'1\n'); m.fail.add(('write', TMP))
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_NASET, a1=DEFS['NA_OFF'], count=3000000) == 0xffffffff and m.fs.get(FILE) == b'1\n' and checks(m) == [0, 1], 'a failed save changes neither the file nor the check')
 
 
 def load_tests(ctx):

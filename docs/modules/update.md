@@ -1,8 +1,9 @@
 # Software Update
 
-**Sources:** `patch/update.c` (page), `patch/relnotes.c` (notes page), `patch/upver.c` (version
-rules, notes parser), `patch/pcnet.c` (check and download jobs); page assets in `tools/pod_ui.py`
-(`build_update_page`, `build_relnotes_page`).
+**Sources:** `patch/lvextra_pages.c` (`lvupdate_open`, `lvtext_open`) + `patch/lvgl/lvcard.c` (LVGL
+pages), `patch/update.c` (entry and AWTK fallback), `patch/relnotes.c` (entry and AWTK fallback),
+`patch/upver.c` (version rules, notes parser), `patch/pcnet.c` (check and download jobs); AWTK fallback
+assets in `tools/pod_ui.py` (`build_update_page`, `build_relnotes_page`).
 Over Wi-Fi the page finds the newest GitHub release, downloads its `update.bin` to
 `/mnt/mmc/update.bin`, then calls the firmware's own TF card update. **Stock still does the battery
 check, the confirmation, the MD5 checks and the flash**; nothing here touches flashing, the
@@ -18,15 +19,16 @@ numbers, and the package's own version lines are checked.
 ## The page
 
 **Settings > General > Software Update** (`ACT_UPDATE`) is a link row (chevron, glyph `download`)
-right below About, in General's first card. Back returns to General. Stock's TF card update page is
-not linked; it stays under All System Settings.
+right below About, in General's first card. `update_open` opens the LVGL page (`lvupdate_open` in
+`patch/lvextra_pages.c` on `patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), with
+`patch/update.c` (`m1plus_update`) as AWTK fallback. Back returns to General. Stock's TF card update
+page is not linked; it stays under All System Settings.
 
-The page is black with the stock navbar and neutral colours; only the download popup's progress fill
-takes the accent. One block with fixed places (`UP_YS` in `tools/pod_ui.py`, the same in every state):
-48 px glyph, title (22 px), detail (18 px grey, two lines at most), a 260 x 48 pill, a second pill.
-`%s` in a text is the version, put in by the payload.
-The detail is put a second time at the page's first tick (hidden, then shown with its text): on the
-device the one set before the window's first paint was not drawn, so the Idle version was missing.
+In LVGL, the page uses Hero status, progress bar and action pill cards on `lvc_view`. In the AWTK
+fallback, it is black with the stock navbar and fixed places (`UP_YS` in `tools/pod_ui.py`): 48 px
+glyph, title (22 px), detail (18 px grey, two lines at most), a 260 x 48 pill and a second pill,
+with the detail set again on the first tick so the Idle version paints reliably. `%s` in a text is
+the version, put in by the payload.
 
 | State | Title | Pills |
 |---|---|---|
@@ -107,14 +109,13 @@ the release `body` in memory (`pn_up_notes`; nothing on the card).
 - The `Accept: application/vnd.github+json` header is not sent: it needs `curl_slist_append`, which
   the payload does not import, and the API answers JSON without it.
 
-The notes page (`m1plus_relnotes`) is black with the stock navbar. It copies the Find Cover & Lyrics
-lyrics detail's scroll mechanism: a stock list holding one content view that the payload paints
-with the scroll offset taken off the canvas, so the stock scroll view does the drag and fling. Text
-is wrapped once by the Podcasts episode wrapper (`pd_lines`, `patch/pcwrap.c`) to 288 px at x 16:
-heading "Version 1.0.1" (22 px), then notes at 18 px on a 24 px pitch. Limits: 600 characters per
-source line, 700 wrapped lines in all. Back returns to the update page, still offering the release (Now Playing leaves and cancels).
-The Lock Screen's Custom Wallpaper instructions ([lockscreen](lockscreen.md)) use the same asset
-and painter at 20 px on a 27 px pitch.
+The notes page opens in LVGL via `lvtext_open` (`patch/lvextra_pages.c` on `patch/lvgl/lvcard.c`),
+rendering chunked scrollable text with heading "Version 1.0.1". When LVGL cannot open, `patch/relnotes.c`
+falls back to the AWTK `m1plus_relnotes` painter (`pd_lines` in `patch/pcwrap.c`, wrapped to 288 px at
+x 16, 18 px on a 24 px pitch; limits 600 chars per source line, 700 wrapped lines). Back returns to the
+update page, still offering the release (Now Playing leaves and cancels). The Lock Screen's Custom
+Wallpaper instructions ([lockscreen](lockscreen.md)) share `lvtext_open` and the `rn_open` fallback
+(20 px on a 27 px pitch in AWTK).
 
 ## Version rules (`patch/upver.c`)
 

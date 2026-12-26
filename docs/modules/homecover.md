@@ -1,7 +1,8 @@
 # Home cover build
 
-**Sources:** `patch/homecover.c`, `patch/durations.c`, `patch/covlist.c`, `cache_pill` in
-`tools/pod_ui.py`, `HC_*` in `patch/offsets.inc`.
+**Sources:** `patch/homecover.c`, `patch/durations.c`, `patch/lvset.c` + `patch/lvgl/lvcard.c`
+(LVGL Cache page), `patch/lvextra_pages.c` (`lvcovlist_open`, LVGL cover lists), `patch/covlist.c`
+(entry and AWTK fallback), `cache_pill` in `tools/pod_ui.py`, `HC_*` in `patch/offsets.inc`.
 
 The Home page ([menu](menu.md)) builds the album covers that have no cache file in the background,
 with the shared worker ([covercache](covercache.md)), and shows a progress pill at the top while it
@@ -200,8 +201,10 @@ Covers'. Discovery rules and the cache: [artists](artists.md#artist-photos).
 
 ## Cache page
 
-Settings > Developer > Tools > **Cache** opens `m1plus_cache`, a read-only cards page of the About
-kind (`ACT_INFO` rows: label and grey right-aligned value, no chevron). Three sections:
+Settings > Developer > Tools > **Cache** (`POD_CACHE_PAGE`) is rendered in LVGL via `lvset_open`
+(`patch/lvset.c` + `patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), with AWTK
+`m1plus_cache` as fallback: a read-only cards page of the About kind (`ACT_INFO` rows: label and grey
+right-aligned value, no chevron). Three sections:
 
 - **Covers.** Card 1: **Albums**, **Covers** (`r<key>-168.jpg` with size > 0), **No art** (empty
   markers), **Missing** (a track path and no file, by the `CC_MISSING` rule), **Old files** (anything
@@ -222,13 +225,13 @@ tick; until a count is known the value is an ellipsis. A 500 ms poll refreshes t
 changed. Background and destroy remove the timers; no folder shows zeros (every album missing, Status Idle).
 
 **The two lists.** **No art** and **Missing** are value rows (`ACT_CCLIST`): the chevron shows, and
-the row takes a tap, only when the count is counted and above 0. A tap opens a plain list
-(`patch/covlist.c`, `m1plus_covlist`, title No Art / Missing Covers): the Albums page's list mode
-without the cover (title 21 px, artist 18 px grey, 64 px rows), in the Albums order. A tap on a row
-opens that album with `cc_open_album`; Back returns to the list, then to Cache. The rows are
-collected by the count's album scan (at most `CC_MAX_JOBS` each) and copied into the list page.
-Nothing to show: "No albums". The No art count is the folder's empty markers (including ones no album
-has), the list the albums that have one, so they can differ.
+the row takes a tap, only when the count is counted and above 0. A tap calls `covlist_open`, which
+opens the LVGL list (`lvcovlist_open` in `patch/lvextra_pages.c` on `patch/lvgl/lvcard.c`), with AWTK
+`m1plus_covlist` (`patch/covlist.c`, title No Art / Missing Covers) as fallback. A tap on a row opens
+that album with `cc_open_album`; Back returns to the list, then to Cache. The rows are collected by
+the count's album scan (at most `CC_MAX_JOBS` each) and copied into the list page. Nothing to show:
+"No albums". The No art count is the folder's empty markers (including ones no album has), the list
+the albums that have one, so they can differ.
 
 ### Clear Cover Cache
 

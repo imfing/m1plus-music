@@ -1,37 +1,33 @@
-"""The Daily Mix card of the menu's Home instance (patch/dailymix.c, tools/pod_dailymix.py, tools/pod_mix.py, docs/modules/dailymix.md).
+"""The Daily Mix card of Home (patch/dailymix.c, tools/pod_dailymix.py, tools/pod_mix.py, docs/modules/dailymix.md).
 
 The design (geometry shared with the shelf, the art generator over many palettes, the texts in 13 languages and their widths, the previews) and the device code:
-the compiled payload runs under Unicorn on the Home menu as real widget structs (the Recently Played test's machine with the section added, demo's own layouter,
-scroll_view and pointer code) with the stock library, playlist table, clock and canvas mocked. The checks:
+the compiled payload runs under Unicorn with headless dailymix_start / dailymix_home* and the stock library, playlist table, clock and canvas mocked. The checks:
   constants     patch/offsets.inc against the Python models, the sRGB table, the stock addresses and calls the playlist sequence is mirrored from
-  assets        the section's widgets, the Home Screen rows (a switch, an action row without a chevron), the disc images
+  assets        the disc images and Home Screen metadata
   files         the mix file and the art file read strictly (a corpus of broken files against the model), the switch file
   art           the generator in C against pod_dailymix.art, pixel for pixel (RGB565 file and bitmap with its blended corners), over palettes and seeds
-  mix           the whole job on a library: the picks against pod_mix.select, the constraints, the playlist written with the stock calls (header, songs, ids),
-                yesterday's playlist removed, the files, the card; Regenerate; every failure leaving yesterday's mix; the cost in instructions
+  mix           the whole job on a library: the picks against pod_mix.select, the constraints, the files, the card; Regenerate; every failure leaving yesterday's mix; the cost in instructions
   variety       the slots, eight days of different mixes, the mix before left out (and taken again by a thin library), songs added lately
   text          the title and artists lines in 13 languages against the Python wrap
-  touch         the card opens the playlist's songs, the disc plays them, a rename and a reused id
-  menu          the section in the list: order, heights, hidden / shown, the shelf below it, the scroll position
+  home          dailymix_home model (texts in 13 languages, dark & light art), dailymix_home_tap (open page, play mix), menu_home section order, fallbacks
 
 Each section (SECTIONS) is a task of its own and shares nothing with the others: what several need (the library and the model's mix, a machine on it,
 the sample mix and art files) comes from the fixture functions below (world, fresh, mix_file, art_file, ...), built anew by every section that asks."""
 import collections, os, random, re, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import awtk_ui, mod_icons, pod_dailymix as D, pod_mix as X, pod_ui as U
+import mod_icons, pod_dailymix as D, pod_mix as X, pod_ui as U
 from awtk_text import Ttf, StbText, awtk_width
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.join('rootfs', 'release', 'assets', 'default', 'raw')
 
 
-recent, pulldown = sibling('recent'), sibling('pulldown')
+recent = sibling('recent')
 CARD_DIR = '/mnt/mmc/.m1plus'
 MIX_DIR = CARD_DIR + '/daily-mix'
 MIX, MIX_TMP, ART, ART_TMP = MIX_DIR + '/tracks', MIX_DIR + '/tracks.tmp', MIX_DIR + '/art', MIX_DIR + '/art.tmp'
 SET, SET_TMP = '/mnt/data/m1plus/home-daily-mix', '/mnt/data/m1plus/home-daily-mix.tmp'
-EVT_DOWN, EVT_UP, EVT_ABORT = O['EVT_POINTER_DOWN'], O['EVT_POINTER_UP'], O['EVT_POINTER_ABORT']
-EVT_BG, EVT_FG, EVT_DESTROY, EVT_AFTER_PAINT, EVT_CLICK = O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG'], O['EVT_DESTROY'], O['EVT_AFTER_PAINT'], O['EVT_CLICK']
+EVT_BG, EVT_FG, EVT_DESTROY = O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG'], O['EVT_DESTROY']
 CLS_LIB, CLS_REC, CLS_OFT, CLS_FAV, CLS_ALB = 0xf001, 0xf007, 0xf008, 0xf00a, 0xf003
 START_MS = O['DM_START_MS']
 W, H = D.DM_W, D.DM_H
@@ -45,41 +41,36 @@ def b8(s): return s.encode('utf-8').decode('latin-1')    # the file models keep 
 
 
 class DM(recent.ST):
-    """The Home instance of the menu with the Daily Mix section (the asset's children: header, card, glass disc, two style labels) between the rows and the shelf."""
+    """Headless Home machine for dailymix_start and dailymix_home*."""
     def __init__(self, count=False, **kw):
         super().__init__(start=False, **kw)
         if count: self.count()   # only a test that measures counts: the emulation is several times faster
         self.u.mem_map(SCRATCH + 0x100000, 0x800000)   # room for the records of a large library
-        sv = self.sv
-        self.daily = self.widget(self.zv, 0, 0, U.SH_W, D.DM_SEC_H, sv, emitter=True)
-        self.u.mem_write(self.daily + 0x24, struct.pack('<H', 0x1))          # enabled, not visible, not sensitive: the asset's
-        self.dhead = self.widget(self.zv, D.DM_HEAD_X, D.DM_HEAD_TOP, D.DM_HEAD_W, D.DM_HEAD_H, self.daily)
-        self.u.mem_write(self.dhead + 0x24, struct.pack('<H', 0x5))
-        self.busy = self.widget(self.zv, D.DM_BUSY_X, D.DM_BUSY_Y, D.DM_BUSY_PX, D.DM_BUSY_PX, self.daily)
-        self.u.mem_write(self.busy + 0x24, struct.pack('<H', 0x1))           # hidden and insensitive: the asset's
-        self.card = self.widget(self.zv, D.DM_X, D.DM_TOP, D.DM_W, D.DM_H, self.daily, emitter=True)
-        self.disc = self.widget(self.zv, D.DM_X + D.DM_DISC_X, D.DM_TOP + D.DM_DISC_Y, D.DM_DISC, D.DM_DISC, self.daily, emitter=True)
-        self.dlab = [self.widget(self.zv, 0, 0, 10, 10, self.daily) for _ in range(2)]
-        for lab in self.dlab: self.u.mem_write(lab + 0x24, struct.pack('<H', 0x1))
-        self.kids(self.daily, [self.dhead, self.busy, self.card, self.disc] + self.dlab)
-        self.week = self.widget(self.zv, 0, 0, U.SH_W, O['LHC_SEC_H'], sv)       # the Listening Stats card's section (patch/lspage.c): hidden and insensitive, the asset's
-        self.u.mem_write(self.week + 0x24, struct.pack('<H', 0x1))
-        self.kids(sv, self.rows + [self.daily, self.shelf, self.week, self.pad])
-        self.widgets.update({'pod_lsweek': self.week, 'pod_daily': self.daily, 'pod_dm_head': self.dhead, 'pod_dm_busy': self.busy, 'pod_dm_card': self.card, 'pod_dm_play': self.disc,
-                             'pod_dm_title': self.dlab[0], 'pod_dm_sub': self.dlab[1]})
-        self.arrange(); self.relayout()
         self.stock_songlist = True
 
-    def stack(self):
-        arr = self.word(self.sv + 0x58); elms = self.word(arr + 8)
-        names = {self.daily: 'daily', self.shelf: 'shelf', self.week: 'week', self.pad: 'pad'}
-        return [names.get(c, self.rows.index(c) if c in self.rows else hex(c)) for c in (self.word(elms + 4 * i) for i in range(self.word(arr)))]
+    def home_model(self):
+        buf = self.alloc(600); self.u.mem_write(buf, bytes(600))
+        self.call(PSYMS['dailymix_home'], a0=buf, count=4000000)
+        mix = self.word(buf + 416)
+        busy = self.word(buf + 424)
+        art_fn = self.word(buf + 428)
+        head = self.read_cstr(self.word(buf + 432)) if self.word(buf + 432) else ''
+        title = self.read_cstr(self.word(buf + 436)) if self.word(buf + 436) else ''
+        names = [self.read_cstr(self.word(buf + 440 + 4 * i)) for i in range(O['DM_MAX_NAMES']) if self.word(buf + 440 + 4 * i)]
+        return mix, busy, art_fn, head, title, names
 
-    def up(self): return self.is_shown(self.daily)
-    def busy_state(self): return self.is_visible(self.busy), bool(self.flags(self.busy) & 8)     # (visible, sensitive)
-    def busy_seen(self): return all(self.is_visible(w) for w in (self.busy, self.daily))     # visible through its ancestors (the section; the menu is always shown)
-    def hide_all(self):
-        self.u.mem_write(self.daily + 0x24, struct.pack('<H', 0x1)); self.arrange(); self.relayout()
+    def home_art(self):
+        art_fn = self.home_model()[2]
+        return self.call(art_fn, count=40000000) if art_fn else 0
+
+    def up(self): return bool(self.home_model()[0])
+    def busy(self): return bool(self.home_model()[1])
+    def hide_all(self): self.call(PSYMS['dm_on_destroy'], a0=self.root, a1=0, count=4000000)
+
+    def tap_home(self, play=0):
+        self.calls = []
+        self.call(PSYMS['dailymix_home_tap'], a0=play, count=900000000)
+        return list(self.calls)
 
     def start_dm(self, **kw):
         self.calls = []
@@ -95,25 +86,6 @@ class DM(recent.ST):
             costs.append(self.icount if self.counting else None)
             if 'timer_add' not in self.names(): return costs
         raise AssertionError('the tick never ended')
-
-    def abs_pos(self, w):
-        x = y = 0
-        p = w
-        while p:
-            x += self.s32(p); y += self.s32(p + 4); p = self.word(p + 0x44)
-        return x, y - self.yoff()
-
-    def card_xy(self, dx, dy):
-        x, y = self.abs_pos(self.card)
-        return x + dx, y + dy
-
-    def scroll_to(self, y): self.setword(self.sv + 0x84, y)
-
-    def paint_card(self):
-        e = self.alloc(0x40); self.u.mem_write(e, bytes(0x40)); self.setword(e + O['EVENT_PAINT_CANVAS'], 0x22220000)
-        self.blits.clear(); self.texts.clear(); self.measures.clear(); self.text_styles.clear()
-        self.call(PSYMS['dm_on_paint'], a0=0, a1=e, count=40000000)
-        return list(self.blits), list(self.texts), list(self.text_styles)
 
 
 # ---- the world: a library, the lists the stock queries answer with, the playlist table
@@ -213,9 +185,9 @@ World = collections.namedtuple('World', 'songs plays rec fav day mdl picks seed 
 def raw_dir(): return os.path.join(WORK, RAW)
 
 
-def homeset_rows(raw):
-    """Settings > Home Screen as built: the page and its rows."""
-    homeset = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_homeset.bin'), 'rb').read())
+def homeset_rows():
+    """Settings > Home Screen built from pod_pages metadata: the page and its rows."""
+    homeset = pod_ui.build_page(pod_pages.HOMESET_PAGE)
     return homeset, [w for w in homeset.find('pod_scrollview').children if w.type == 'list_item']
 
 
@@ -285,7 +257,7 @@ def geometry_tests(ctx):
     expect(O['DM_START_MS'] > 5000 == O['RC_RESOLVE_MS'] or O['DM_START_MS'] > O['RC_RESOLVE_MS'], 'a mix is made only after the boot guard\'s 5 s window (RC_RESOLVE_MS) has passed since the menu opened')
     src = open(os.path.join(ROOT, 'patch', 'dailymix.c')).read()
     stock_pl = ('addPlayList', 'deletePlaylist', 'getPlayListMaxId', 'checkPlayListExist', 'deleteAllMusicByPlaylist', 'PL_MARK', 'allmusic_page', 'CLASS_PLAYLIST', 'NAV_TITLE', 'PDEQ_PLAYLIST')
-    save_at, save_end = src.index('/* The Add disc\'s playlist:'), src.index('static int dp_on_add(')
+    save_at, save_end = src.index('/* The Add disc\'s playlist:'), src.index('/* The cover cache key of each song')
     outside = src[:save_at] + src[save_end:]
     only_save = ('addPlayList', 'getPlayListMaxId', 'checkPlayListExist', 'createPlayListItem', 'PDEQ_PLAYLIST', 'CLASS_PLAYLISTS', 'NAV_TITLE', 'CLASSINFO')
     expect(not [w for w in stock_pl + only_save if w in outside] and all(w in src[save_at:save_end] for w in ('addPlayList', 'getPlayListMaxId', 'checkPlayListExist', 'createPlayListItem'))
@@ -342,9 +314,9 @@ def text_tests(ctx):
     probe = StbText(font, 20)
     missing = {c: l for l in D.LOCALES for k in D.TEXT for c in D.TEXT[k][l] if c not in ' %s' and probe.box(c) is None}
     expect(not missing, f'every character of the texts has ink in the font ({missing})')
-    homeset, rows = homeset_rows(raw)
+    homeset, rows = homeset_rows()
     lab_w = lambda r: next(w for w in r.children if w.type == 'hscroll_label').w
-    secs = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_sections.bin'), 'rb').read())
+    secs = pod_ui.build_page(pod_pages.SECTIONS_PAGE)
     sec_rows = [w for w in secs.find('pod_scrollview').children if w.type == 'list_item']
     expect([r.name for r in rows] == [f'pod_row{i}' for i in range(4)] and [r.name for r in sec_rows] == ['pod_row0', 'pod_row1', 'pod_row2'] and lab_w(sec_rows[1]) == lab_w(sec_rows[0]) == lab_w(sec_rows[2]),
            'Settings > Home Screen has four rows (Regenerate Daily Mix the last); the Sections page has the rows Daily Mix, Recent Albums and Listening Stats with one label box')
@@ -367,31 +339,9 @@ def text_tests(ctx):
 
 
 def asset_tests(ctx):
-    """The built assets: the section, the Home Screen rows, the disc images."""
+    """The built assets: the disc images and Home Screen metadata."""
     expect = ctx.expect
     raw = raw_dir()
-    homeset, rows = homeset_rows(raw)
-    menu = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_menu.bin'), 'rb').read())
-    sv_n = menu.find('pod_scrollview')
-    sec = sv_n.find('pod_daily')
-    kids = [c.name for c in sv_n.children]
-    expect(kids[-4:] == ['pod_daily', 'pod_shelf', 'pod_lsweek', 'pod_pad'], f'the section sits after the rows and before the shelf ({kids[-4:]})')
-    expect(sec.type == 'view' and (sec.x, sec.y, sec.w, sec.h) == (0, 0, U.SH_W, D.DM_SEC_H) and sec.get('visible') == 'false' and sec.get('sensitive') == 'false',
-           'pod_daily is a 310 x 272 view, hidden and insensitive in the asset')
-    expect([c.name for c in sec.children] == ['pod_dm_head', 'pod_dm_busy', 'pod_dm_card', 'pod_dm_play', 'pod_dm_title', 'pod_dm_sub'], 'its children: the header, the busy mark, the card, the disc, the two style labels')
-    head, card, play = sec.find('pod_dm_head'), sec.find('pod_dm_card'), sec.find('pod_dm_play')
-    busy = sec.find('pod_dm_busy')
-    expect(busy.type == 'image' and busy.get('image') == 'dm_sync' and busy.get('visible') == 'false' and busy.get('sensitive') == 'false' and (busy.x, busy.y, busy.w, busy.h) == (285, 20, 16, 16)
-           and head.x + head.w + D.DM_BUSY_GAP == busy.x and busy.x + busy.w // 2 == U.CHEV_X + 5, 'pod_dm_busy is a 16 px image, hidden and insensitive, centred under the list chevron (x 288..298), the header label ends 6 px before it')
-    expect(head.type == 'hscroll_label' and head.get('tr_text') == 'Made for You' and head.get('sensitive') == 'false' and (head.x, head.y, head.w, head.h) == (10, 17, 269, 22),
-           'the header is the shelf\'s, 31 px narrower for the busy mark: a 269 x 22 insensitive label with the key "Made for You"')
-    expect((card.x, card.y, card.w, card.h) == (12, 44, 296, 220) and card.type == 'view' and card.get('sensitive') != 'false' and card.get('visible') != 'false',
-           'the card is 296 x 220 at (12, 44), sensitive')
-    expect(play.type == 'button' and (play.x, play.y, play.w, play.h) == (12 + 234, 44 + 158, 48, 48) and play.get('style:normal:icon') == 'dm_disc' and play.get('style:pressed:icon') == 'dm_disc_down',
-           'the disc is a 48 px glass button at (246, 202) in the section (14 px from the card\'s right and bottom edges), a later sibling of the card')
-    expect(all(sec.find(n).get('visible') == 'false' and sec.find(n).get('sensitive') == 'false' for n in ('pod_dm_title', 'pod_dm_sub'))
-           and sec.find('pod_dm_title').get('style:normal:font_size') == '36' and sec.find('pod_dm_sub').get('style:normal:font_size') == '16'
-           and sec.find('pod_dm_sub').get('style:normal:text_color') == '#EBEBEB', 'the style labels are hidden, insensitive, 36 px white and 16 px #EBEBEB')
     xx = os.path.join(raw, 'images', 'xx')
     from PIL import Image
     for n, pressed in (('dm_disc', False), ('dm_disc_down', True)):
@@ -403,10 +353,6 @@ def asset_tests(ctx):
                f'{n}.png: the 48 px glass disc (pressed={pressed}) with the white play glyph in the middle, the committed file')
     expect(set(n for n in ('dm_disc', 'dm_disc_down') if os.path.exists(os.path.join(mod_icons.PNG, n + '.png'))) == {'dm_disc', 'dm_disc_down'}
            and {'dm_disc', 'dm_disc_down'} <= set(mod_icons.pod_names()), 'the disc images are committed and added by the build')
-    regen_row = rows[3]
-    expect(not [w for w in regen_row.children if w.type == 'image' and w.name != 'pod_icon'] and not any(w.name.startswith('pod_switch') for r in rows for w in r.walk())
-           and homeset.find('pod_note3') is not None and homeset.find('pod_note3').get('sensitive') == 'false' and homeset.find('pod_row3').get('style:normal:bg_image') == 'pod_cd_single',
-           'Regenerate Daily Mix is an action row without a chevron or a switch, in a card of its own (a single piece) and note (pod_note3) at the end of the page, the payload hides with it; the page has no switch')
     expect(pod_pages.ACT_REGEN in pod_pages.NO_CHEVRON_ACTIONS and pod_pages.ACT_REGEN not in pod_pages.SWITCH_ACTIONS,
            'the rows\' kinds in tools/pod_pages.py')
 
@@ -463,8 +409,7 @@ def file_tests(ctx):
     mm.fs[MIX] = good; mm.fs[SET] = b'0\n'; mm.hide_all(); mm.start_dm()
     expect(not mm.up(), 'a valid mix with the switch off: hidden')
     mm.fs[SET] = b'1\n'; mm.hide_all(); mm.start_dm()
-    st = mm.stack()
-    expect(mm.up() and st.index('daily') + 1 == st.index('shelf') and st[-1] == 'pad' and st.index('daily') == 8, f'a valid mix with the switch on: the section is shown after the shown rows, right before the shelf ({st})')
+    expect(mm.up(), 'a valid mix with the switch on: dailymix_home reports mix shown')
     art_ok = art_file()
     m3 = DM(); m3.fs[MIX] = good; m3.fs[ART] = art_ok; m3.fs[SET] = b'0\n'; m3.start_dm(); m3.clock = 1
     m3.call(PSYMS['dm_tick'], a0=0, count=2000000)
@@ -598,6 +543,26 @@ def job_tests(ctx):
     expect('timer_add' not in m.names() and MIX not in m.fs, 'with the card off nothing is made, not even for Regenerate')
     m.fs[SET] = b'1\n'; m.fire(EVT_FG)
     expect('timer_add' in m.names(), 'switched on again, the pending Regenerate runs')
+
+    # ---- grey / low-saturation covers are skipped for deeper colourful albums in the mix, or completed from dm_palette
+    ranked_albs = [a for a, _ in X.ranked([mdl[i]['album'] for i in picks], X.fold_hash)][:8]
+    if len(ranked_albs) >= 5:
+        mg = fresh(wd)
+        greys = [(99, 108, 117), (140, 140, 140), (168, 165, 162)]
+        vivid = [(200, 90, 60), (60, 120, 200)]
+        for title, t in zip(ranked_albs[:5], greys + vivid):
+            artist = next(s['artist'] for s in songs if s['album'] == title)
+            mg.call(PSYMS['m1_tone_put'], a0=key_of(artist, title), a1=tone_word(t), count=100000)
+        run_job(mg)
+        pm_g = X.parse_mix(mg.fs[MIX])
+        expect(pm_g and pm_g[5] == vivid, f'grey top albums are skipped in favour of later colourful albums in the mix ({pm_g and pm_g[5]})')
+    ma = fresh(wd)
+    for title in ranked_albs:
+        artist = next(s['artist'] for s in songs if s['album'] == title)
+        ma.call(PSYMS['m1_tone_put'], a0=key_of(artist, title), a1=tone_word((140, 140, 140)), count=100000)
+    run_job(ma)
+    pm_a = X.parse_mix(ma.fs[MIX])
+    expect(pm_a and pm_a[5] == X.fill_tones([], seed), f'all-grey albums fall back to dm_palette ({pm_a and pm_a[5]})')
 
 
 def library_tests(ctx):
@@ -750,7 +715,7 @@ def failure_tests(ctx):
     m = fresh(wd, songs_=[], plays_={}, rec__=(), fav_=(), mixfile=ymix); run_job(m); stays(m, 'an empty library', ymix)
     expect(m.call(PSYMS['dailymix_can_regen'], count=100000) == 0, '... Regenerate is off')
     m = fresh(wd, mixfile=ymix); m.calloc_fail = True; run_job(m); stays(m, 'no memory', ymix)
-    expect(m.busy_state() == (False, False), 'no job started: the busy mark stays hidden')
+    expect(not m.busy(), 'no job started: mix_busy stays false')
     expect(m.call(PSYMS['dailymix_can_regen'], count=100000) == 1, '... Regenerate stays on (the library was not too small)')
     m.clock += 5000; m.fire(EVT_FG)
     expect('timer_add' not in m.names(), 'a day that failed is not tried again on the next visit (until tomorrow or a restart)')
@@ -758,18 +723,17 @@ def failure_tests(ctx):
     expect('timer_add' in m.names(), '... but Regenerate asks again')
     m = fresh(wd, mixfile=ymix); m.fail.add(('write', MIX_TMP)); put_tones(m, songs, picks, mdl); m.clock = START_MS + 1000
     for _ in range(40): m.call(PSYMS['dm_tick'], a0=0, count=60000000)
-    expect(m.busy_state() == (True, False), 'a job that will fail is showing the busy mark')
+    expect(m.busy(), 'a job that will fail reports mix_busy')
     m.ticks(limit=600)
-    expect(m.busy_state() == (False, False), 'the busy mark is hidden after the job failed')
+    expect(not m.busy(), 'mix_busy clears after the job failed')
     m = fresh(wd, mixfile=ymix); m.clock = START_MS + 1000
     for _ in range(5): m.call(PSYMS['dm_tick'], a0=0, count=60000000)
-    expect(m.busy_state() == (True, False), 'the job started')
-    expect(m.busy_seen(), '... and the mark is seen: yesterday\'s mix keeps its section shown')
+    expect(m.up() and m.busy(), 'the job started with yesterday\'s mix shown: mix_busy is reported')
     m.fire(EVT_DESTROY)
     expect('timer_add' not in m.names(), 'the window goes away with a job running: its timer is removed')
     m = fresh(wd); m.clock = START_MS + 1000
     for _ in range(5): m.call(PSYMS['dm_tick'], a0=0, count=60000000)
-    expect(m.busy_state() == (True, False) and not m.busy_seen(), 'the first mix (no mix file yet): the mark is set but not seen, its section stays hidden until the mix exists')
+    expect(not m.up() and not m.busy(), 'the first mix (no mix file yet): mix stays hidden until the mix exists')
     m = fresh(wd, setting=b'0\n')
     expect(m.call(PSYMS['dailymix_can_regen'], count=100000) == 0, 'the Daily Mix switch off: Regenerate is off')
     m = fresh(wd, mixfile=ymix, start=False); [m.present.discard(s['path']) for s in songs]; m.start_dm(); run_job(m); stays(m, 'the card is not there (no song file exists)', ymix)
@@ -828,14 +792,14 @@ def card_tests(ctx):
     m = fresh(wd, mixfile=ymix); put_tones(m, songs, picks, mdl); m.clock = START_MS + 1000
     for _ in range(40): m.call(PSYMS['dm_tick'], a0=0, count=60000000)
     expect('timer_add' in m.names() and m.fs.get(MIX) == ymix, 'the job is in the middle of the songs')
-    expect(m.busy_state() == (True, False), 'the busy mark is shown while the job runs, and stays insensitive (decorative)')
+    expect(m.busy(), 'mix_busy is true while the job runs')
     m.fire(EVT_BG)
     expect(m.fs.get(MIX) == ymix and not written(m, [m.calls]), 'the menu goes away in the middle: nothing was written, the files are as they were')
-    expect(m.busy_state() == (False, False), 'the busy mark is hidden and insensitive after the menu goes to the background')
+    expect(not m.busy(), 'mix_busy clears after the menu goes to the background')
     m.fire(EVT_FG); m.clock += 100
     m.ticks(limit=600)
     expect(X.parse_mix(m.fs[MIX])[0] == day and mix_paths(m) == [mdl[i]['path'] for i in picks], 'and back in front the job starts again from the top and finishes')
-    expect(m.busy_state() == (False, False), 'the busy mark is hidden after the commit')
+    expect(not m.busy(), 'mix_busy clears after the commit')
 
 
 def interrupt_tests(ctx):
@@ -877,39 +841,58 @@ def interrupt_tests(ctx):
 
 
 def draw_tests(ctx):
-    """The lines the card draws, in 13 languages."""
+    """The Home model (dailymix_home): translated header, title, artist name candidates in 13 languages, dark & light art callback."""
     expect = ctx.expect
     tones, day0, art_ok = TONES, day_of(WALL), art_file()
     nm = ['Radiohead', 'Björk', 'Air', 'Portishead']
     mix_txt = X.dump_mix(day0, 0x1234abcd, 0x0badf00d, 0, tones, nm[:3], PATHS)
-    wfun = lambda t: sum(16 if ord(c) >= 0x2e80 or c == '…' else 8 for c in t)
     bad = []
     mt = DM(); mt.fs[MIX] = mix_txt; mt.fs[ART] = art_ok
     for loc in D.LOCALES:
-        for nms in (nm[:3], nm[:1], ['Rimsky-Korsakov Philharmonic Orchestra of Saint Petersburg', 'Beethoven', 'Bach'], ['坂本龍一', 'Björk'], ['Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'], ['Ab Cd Ef Gh Ij Kl Mn Op Qr St Uv Wx Yz Ab Cd Ef']):
+        for nms in (nm[:3], nm[:1], ['Rimsky-Korsakov Philharmonic Orchestra of Saint Petersburg', 'Beethoven', 'Bach'], ['坂本龍一', 'Björk']):
             mt.set_language(loc); mt.fs[MIX] = X.dump_mix(day0, 0x1234abcd, 0x0badf00d, 0, tones, nms, PATHS)
-            mt.hide_all(); mt.start_dm(); mt.fs[ART] = art_ok
-            blits, texts, styles = mt.paint_card()
-            tl = D.title_lines(D.tr(loc, 'Daily Mix'))
-            want_t = [(t, (D.DM_PAD, [D.DM_TITLE_Y1, D.DM_TITLE_Y2][-len(tl):][i], D.DM_TITLE_W, D.DM_TITLE_PITCH)) for i, t in enumerate(tl)]
-            want_s = [(t, (D.DM_PAD, D.DM_SUB_Y + i * D.DM_SUB_PITCH, D.DM_SUB_W, D.DM_SUB_PITCH)) for i, t in enumerate(D.artist_lines(wfun, [n for n in nms], loc))]
-            got_t = [(t, r) for (t, r), s in zip(texts, styles) if s == 'pod_dm_title']; got_s = [(t, r) for (t, r), s in zip(texts, styles) if s == 'pod_dm_sub']
-            if got_t != want_t or got_s != want_s: bad.append((loc, nms[0][:10], got_t, want_t, got_s, want_s))
-    expect(not bad, f'the title and artists lines the card draws (stock canvas text in the title and artists styles) equal the model\'s in 13 languages x 6 name lists ({bad[:1]})')
+            mt.hide_all(); mt.start_dm()
+            mix, busy, art_fn, head, title, got_names = mt.home_model()
+            want_head, want_title = b8(D.tr(loc, 'Made for You')), b8(D.tr(loc, 'Daily Mix'))
+            want_names = [b8(D.tr(loc, '%s and more') % D.join_names(loc, nms[:k])) for k in range(min(len(nms), O['DM_MAX_NAMES']), 0, -1)]
+            if not mix or busy or not art_fn or head != want_head or title != want_title or got_names != want_names:
+                bad.append((loc, nms[0][:10], head, title, got_names, want_names))
+    expect(not bad, f'dailymix_home fills header, title and longest-first artist strings in 13 languages x 4 name lists ({bad[:1]})')
     mt.set_language(None); mt.fs[MIX] = mix_txt; mt.hide_all(); mt.start_dm()
-    blits, texts, styles = mt.paint_card()
-    expect(len(texts) == 4 and texts[0] == ('Daily', (18, 84, 260, 38)) and texts[1] == ('Mix', (18, 122, 260, 38)) and texts[2:] == [('Radiohead, Björk, Air and', (18, 164, 204, 20)), ('more', (18, 184, 204, 20))], f'English: Daily / Mix and the artists in two lines (the mocked canvas is 8 px a character) ({texts})')
-    expect(not blits and mt.fills and mt.fills[-1][1:] == (0, 0, W, H), 'no bitmap yet: a flat fill of the card')
-    expect(mt.measures and not [c for c in mt.calls if c[0] in ('loadLocalClassList', 'bitmap_create_ex', 'calloc')], 'painting makes nothing (no list, no bitmap, no allocation)')
-    mt.paint_card()
-    expect(len(mt.measures) == 0, 'the text is laid out once (a second paint measures nothing)')
-    mt.ticks()   # the one-shot reads the art file into the bitmap
-    blits, texts, styles = mt.paint_card()
-    expect(len(blits) == 1 and blits[0][1] == (0, 0, W, H) and blits[0][2] == (0, 0, W, H) and len(texts) == 4, 'with the bitmap: one blit of the whole card at (0, 0), then the text')
+    expect(mt.home_art() == 0, 'no art bitmap yet before dm_tick loads the art file')
+    mt.ticks()
+    art_ptr = mt.home_art()
+    expect(art_ptr and art_ptr == mt.bitmaps[list(mt.bitmaps)[-1]][0], 'after dm_tick, mix_art() returns the loaded DM_W x DM_H bitmap pixels')
+    # Light Mode: mix_art() renders and caches the pastel home bitmap (dm_light_home_bmp)
+    ml = DM(); ml.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'; ml.fs[MIX] = mix_txt; ml.fs[ART] = art_ok; ml.start_dm(); ml.ticks()
+    light_ptr = ml.home_art()
+    expect(light_ptr and light_ptr != ml.bitmaps[list(ml.bitmaps)[0]][0], 'Light Mode mix_art() returns a distinct pastel bitmap')
+    expect(ml.home_art() == light_ptr, 'Light Mode pastel bitmap is cached for the same art seed')
+    # Light Mode with all-grey legacy tones stays soft silver (never blown out to #FFFFFF)
+    grey_mix = X.dump_mix(day0, 0x1234abcd, 0x0badf00d, 0, [(140, 138, 140), (168, 165, 162), (128, 128, 128)], nm[:3], PATHS)
+    mg = DM(); mg.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'; mg.fs[MIX] = grey_mix; mg.fs[ART] = art_ok; mg.start_dm(); mg.ticks()
+    gptr = mg.home_art()
+    gpx = struct.unpack(f'<{W * H}I', bytes(mg.u.mem_read(gptr, W * H * 4)))
+    chans = [(p & 255, p >> 8 & 255, p >> 16 & 255) for p in gpx[::17]]
+    expect(max(max(c) for c in chans) <= 235 and min(min(c) for c in chans) >= 160,
+           f'Light Mode all-grey Daily Mix card stays soft silver instead of pure white (min={min(min(c) for c in chans)}, max={max(max(c) for c in chans)})')
+    # Light Mode complementary tones (orange + blue) blend smoothly with no per-pixel normalisation halo/ridge
+    comp_mix = X.dump_mix(day0, 0x1234abcd, 0x12345678, 0, [(220, 120, 70), (140, 130, 145), (60, 160, 230)], nm[:3], PATHS)
+    mc = DM(); mc.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'; mc.fs[MIX] = comp_mix; mc.fs[ART] = art_ok; mc.start_dm(); mc.ticks()
+    cptr = mc.home_art()
+    cpx = struct.unpack(f'<{W * H}I', bytes(mc.u.mem_read(cptr, W * H * 4)))
+    row_y = H // 2
+    # 4 px horizontal block averages of brightness along the middle row (cancels 4x4 Bayer dither):
+    # pre-blended pastel blobs move smoothly with tiny adjacent deltas; per-pixel normalisation creates sharp halo steps.
+    blks = [sum((p & 255) + (p >> 8 & 255) + (p >> 16 & 255) for p in cpx[row_y * W + x:row_y * W + x + 4]) / 12.0
+            for x in range(0, W - 3, 4)]
+    max_step = max(abs(b - a) for a, b in zip(blks, blks[1:]))
+    expect(max_step <= 4.0 and max(blks) - min(blks) <= 25.0,
+           f'Light Mode complementary Daily Mix blends smoothly without halo/trough spikes (max_step={max_step:.1f}, span={max(blks) - min(blks):.1f})')
 
 
 def touch_tests(ctx):
-    """Touch: the card opens the page, the disc plays the mix."""
+    """Home taps (dailymix_home_tap): 0 opens the Daily Mix page, 1 plays the mix."""
     expect = ctx.expect
     tones, day, art_ok, nm = TONES, day_of(WALL, TZ), art_file(), ['Radiohead', 'Björk', 'Air']
     songs = library()[0]
@@ -922,117 +905,80 @@ def touch_tests(ctx):
         t.fs[MIX] = mixfile; t.fs[ART] = art_ok; t.start_dm(); t.clock = 1; t.ticks()
         t.window = window                                  # (window_open fails here: the page's own widgets are not on this machine)
         return t
-    nav_ = lambda t_: [c for c in t_.calls_all if c[0] == 'navigator_to_with_context']
+    nav_ = lambda calls: [c for c in calls if c[0] == 'navigator_to_with_context']
     t = touch_world()
-    t.scroll_to(250)    # the card and its disc are in the 430 px list (the section starts at y 416)
-    cx, cy = t.card_xy(60, 30)
-    t.tap(cx, cy)
-    expect(('window_open', 'm1plus_dailymix') in t.calls_all and not nav_(t), f'a tap on the card opens the Daily Mix page, not the stock Songs page ({[c[:2] for c in t.calls_all if c[0] in ("window_open", "navigator_to_with_context")]})')
-    expect(('pod_dm_card', EVT_DOWN) in t.fired and ('pod_dm_card', EVT_UP) in t.fired, 'the card gets the pointer down and up through demo\'s own dispatch')
-    t.gesture([('d', cx, cy, 0), ('m', cx, cy + 30, 16), ('u', cx, cy + 30, 16)])
-    expect(('window_open', 'm1plus_dailymix') not in t.calls_all, 'a drag that moves the finger 30 px opens nothing')
-    t.gesture([('d', cx, cy, 0), ('a', cx, cy)]); t.gesture([('u', cx, cy, 16)])
-    expect(('window_open', 'm1plus_dailymix') not in t.calls_all, 'an aborted press (the list took the drag) opens nothing')
-    t.gesture([('d', cx, cy, 0), ('u', cx + 9, cy + 9, 16)])
-    expect(('window_open', 'm1plus_dailymix') in t.calls_all, 'a release 9 px away is still a tap')
-    dx_, dy_ = t.abs_pos(t.disc)
-    expect(t.target(dx_ + 24, dy_ + 24)[-1] == 'pod_dm_play' and t.target(cx, cy)[-1] == 'pod_dm_card' and t.target(dx_ - 3, dy_ + 24)[-1] == 'pod_dm_card'
-           and t.target(dx_ + 24, dy_ + 24 + 40)[-1] != 'pod_dm_play', 'demo\'s own hit test: the disc takes its 48 px square, the rest of the card is the card')
-    expect(not [c for c in t.calls_all if c[0] == 'navigator_to_with_context' and c[1] == 'allmusic_page'], 'the Songs page (class 0xff13) and the stock playlists are not used any more')
-    # the disc: the mix as the queue, in the mix's order
+    got = t.tap_home(0)
+    expect(('window_open', 'm1plus_lvgl') in got and not nav_(got), f'dailymix_home_tap(0) opens the Daily Mix page, not the stock Songs page ({[c[:2] for c in got if c[0] in ("window_open", "navigator_to_with_context")]})')
+    expect(not [c for c in got if c[0] == 'navigator_to_with_context' and c[1] == 'allmusic_page'], 'the Songs page (class 0xff13) and the stock playlists are not used any more')
+    # play=1: the mix as the queue, in the mix's order
     qpaths = lambda t_: [t_.read_cstr(t_.word(r + O['REC_PATH'])) for r in t_.played[0]]
     t = touch_world()
-    t.click('pod_dm_play')
-    expect(t.played and qpaths(t) == mpaths_t and t.played[1] == 0, f'the disc plays the mix from its first song: the queue is its 12 songs in the mix\'s order, index 0 ({t.played and t.played[1]})')
+    t.tap_home(1)
+    expect(t.played and qpaths(t) == mpaths_t and t.played[1] == 0, f'dailymix_home_tap(1) plays the mix from its first song: the queue is its 12 songs in the mix\'s order, index 0 ({t.played and t.played[1]})')
     nav = [c for c in t.calls if c[0] == 'navigator_to_with_context']
     expect(nav and nav[-1][1] == 'playing_page' and ('loadSongList', songs_t[order_t[0]]['name'], 0, 0xf001) in t.calls and t.word(pod.DATA['G_CLASS_TYPE'][0]) == 0xf001
            and not [c for c in t.calls if c[0] == 'loadLocalClassList'], f'it starts as the Shuffle page does: loadSongList with the first song and the class 0xf001, then Now Playing, with no library read (loadLocalClassList / getAllMusic) ({nav})')
     dq_ = [c for c in t.calls if c[0] == 'toolsQueryDbTable']
     expect(len(dq_) == 1 and dq_[0][2] == "select * from songtable where fileurl in (" + ",".join("'" + p + "'" for p in mpaths_t) + ")" and dq_[0][4] == 0,
            f'the mix\'s rows come from one stock query of just its paths ({dq_})')
-    t = touch_world(); t.present.discard(mpaths_t[0]); t.click('pod_dm_play')
+    t = touch_world(); t.present.discard(mpaths_t[0]); t.tap_home(1)
     expect(t.played and qpaths(t) == mpaths_t[1:] and t.played[1] == 0, 'the first song is not on the card: it is left out, the queue starts at the next')
-    t = touch_world(); [t.present.discard(p) for p in mpaths_t]; t.click('pod_dm_play')
+    t = touch_world(); [t.present.discard(p) for p in mpaths_t]; t.tap_home(1)
     expect(t.played is None and [c for c in t.calls if c[0] == 'toast'] and not [c for c in t.calls if c[0] == 'navigator_to_with_context' and c[1] == 'playing_page'], 'no song of the mix is on the card: the usual message, nothing starts')
     gone = list(mpaths_t); gone[2] = "/mnt/mmc/Music/not-in-the-library's.flac"
-    t = touch_world(mixfile=X.dump_mix(day, 0x1234abcd, 0x0badf00d, 0, tones, nm[:3], gone)); t.present.add(gone[2]); t.click('pod_dm_play')
+    t = touch_world(mixfile=X.dump_mix(day, 0x1234abcd, 0x0badf00d, 0, tones, nm[:3], gone)); t.present.add(gone[2]); t.tap_home(1)
     expect(t.played and qpaths(t) == [p for p in gone if p != gone[2]], 'a song that is not in the library is left out')
     expect("'/mnt/mmc/Music/not-in-the-library''s.flac'" in [c for c in t.calls if c[0] == 'toolsQueryDbTable'][0][2], 'a quote in a path is doubled in the SQL')
+    # switch off: taps do nothing
+    t.fs[SET] = b'0\n'; t.fire(EVT_FG, win=t.root); t.played = None
+    got0, got1 = t.tap_home(0), t.tap_home(1)
+    expect(not got0 and not got1 and t.played is None, 'when hidden, dailymix_home_tap does nothing')
 
 
 def menu_tests(ctx):
-    """The section in the menu's list."""
+    """Switch toggling on foreground / dailymix_home_over, and menu_home section ordering."""
     expect = ctx.expect
-    songs, rr = library()
-    plays, rec_, fav = history(songs, rr)
     good, art_ok = mix_file(), art_file()
-    sy = lambda mm_: mm_.y_of(mm_.daily)
-    mw = DM(bar=True)
-    stock_world(mw, songs, plays, rec_, fav)
+    mw = DM()
     mw.fs[MIX] = good; mw.fs[ART] = art_ok
-    mw.start_dm(); mw.relayout()
-    rows_h = len([r for r in mw.rows if mw.is_visible(r)]) * 52
-    expect(mw.up() and sy(mw) == rows_h and mw.y_of(mw.pad) == rows_h + D.DM_SEC_H and mw.vh() == rows_h + D.DM_SEC_H + O['MB_PAD'],
-           f'the section follows the last shown row (y {rows_h}), the spacer follows it, virtual_h = rows + {D.DM_SEC_H} + the bar\'s padding ({mw.vh()})')
-    mw.relayout(); mw.relayout()
-    expect(mw.stack().index('daily') + 1 == mw.stack().index('shelf') and mw.stack()[-1] == 'pad' and sy(mw) == rows_h and mw.vh() == rows_h + D.DM_SEC_H + O['MB_PAD'], 'relayouts of demo\'s own list_view keep the order and the numbers')
-    # the shelf below it
-    mw.setword(mw.shelf + 0xc, recent.SH_H1)
-    mw.call(pod.FUNCTIONS['widget_set_visible'][2], a0=mw.shelf, a1=1, a2=0, count=400000); mw.call(pod.FUNCTIONS['widget_set_sensitive'][2], a0=mw.shelf, a1=1, count=400000)
-    mw.arrange(); mw.relayout()
-    expect(mw.y_of(mw.shelf) == rows_h + D.DM_SEC_H and mw.y_of(mw.pad) == rows_h + D.DM_SEC_H + recent.SH_H1 and mw.vh() == rows_h + D.DM_SEC_H + recent.SH_H1 + O['MB_PAD'],
-           'the Recently Played shelf starts right under the card\'s section, the spacer under the shelf')
-    # scroll position kept when the section goes
-    mw.scroll_to(300)
+    mw.start_dm()
+    expect(mw.up(), 'Daily Mix is shown when mix exists and switch is on')
     mw.fs[SET] = b'0\n'; mw.fire(EVT_FG)
-    expect(not mw.up() and mw.y_of(mw.shelf) == rows_h and mw.yoff() == min(300, mw.vh() - 430), 'the switch off (the menu in front again): the section is hidden, the shelf moves up, the list keeps its place (clamped)')
+    expect(not mw.up(), 'the switch off (the menu in front again): dailymix_home reports mix hidden')
     mw.fs[SET] = b'1\n'; mw.fire(EVT_FG)
-    expect(mw.up() and mw.y_of(mw.shelf) == rows_h + D.DM_SEC_H, 'the switch on again: the section is back')
-    # Settings > Home Screen > Sections: the order file puts the shelf first (the first row of the page is the first section)
-    mw.fs['/mnt/data/m1plus/home-sections'] = b'r\n'; mw.arrange(); mw.relayout()
-    st = mw.stack()
-    expect(st.index('shelf') + 1 == st.index('daily') and st[-1] == 'pad' and mw.y_of(mw.shelf) == rows_h and sy(mw) == rows_h + recent.SH_H1 and mw.y_of(mw.pad) == rows_h + recent.SH_H1 + D.DM_SEC_H
-           and mw.vh() == rows_h + recent.SH_H1 + D.DM_SEC_H + O['MB_PAD'], 'Recent Albums first: the shelf under the rows, the Daily Mix section under it, the spacer last')
-    mw.fs['/mnt/data/m1plus/home-sections'] = b'x\n'; mw.arrange(); mw.relayout()
-    expect(mw.stack().index('daily') + 1 == mw.stack().index('shelf') and mw.y_of(mw.shelf) == rows_h + D.DM_SEC_H, 'any other content of the order file is the default: Daily Mix first')
-    # the Listening Stats card is the third section: shown, it follows the shelf by default and the order file places it
-    WK, SEC = O['LHC_SEC_H'], '/mnt/data/m1plus/home-sections'
-    mw.u.mem_write(mw.week + 0x24, struct.pack('<H', 0xd))
-    cases = ((None, ['daily', 'shelf', 'week']), (b'l\n', ['week', 'daily', 'shelf']), (b'rld\n', ['shelf', 'week', 'daily']), (b'r\n', ['shelf', 'daily', 'week']), (b'ldr\n', ['week', 'daily', 'shelf']), (b'x\n', ['daily', 'shelf', 'week']))
-    for content, want in cases:
+    expect(mw.up(), 'the switch on again: mix is back')
+    # dailymix_home_over(1) pauses, dailymix_home_over(0) refreshes switch
+    mw.fs[SET] = b'0\n'
+    mw.call(PSYMS['dailymix_home_over'], a0=1, count=4000000)
+    mw.call(PSYMS['dailymix_home_over'], a0=0, count=4000000)
+    expect(not mw.up(), 'dailymix_home_over(0) reloads the switch state')
+    # Settings > Home Screen > Sections: menu_home reads /mnt/data/m1plus/home-sections into sec_order and mix_first
+    SEC = '/mnt/data/m1plus/home-sections'
+    def sec_order(m):
+        buf = m.alloc(600); m.u.mem_write(buf, bytes(600))
+        m.call(PSYMS['menu_home'], a0=buf, count=4000000)
+        return list(m.u.mem_read(buf + 488, 3)), m.word(buf + 420)
+    cases = ((None, [0, 1, 2], 1), (b'l\n', [2, 0, 1], 1), (b'rld\n', [1, 2, 0], 0), (b'r\n', [1, 0, 2], 0), (b'ldr\n', [2, 0, 1], 1), (b'x\n', [0, 1, 2], 1))
+    for content, want, mf in cases:
         if content is None: mw.fs.pop(SEC, None)
         else: mw.fs[SEC] = content
-        mw.arrange(); mw.relayout()
-        st, hs = mw.stack(), {'daily': D.DM_SEC_H, 'shelf': recent.SH_H1, 'week': WK}
-        ys, y = {}, rows_h
-        for n in want: ys[n] = y; y += hs[n]
-        secs = [n for n in st if isinstance(n, str)]
-        expect(secs == want + ['pad'] and all(mw.y_of(getattr(mw, n)) == ys[n] for n in want) and mw.y_of(mw.pad) == y and mw.vh() == y + O['MB_PAD'],
-               f'order file {content!r}: the sections {want} under the rows, each at the sum of the heights before it, the spacer last and the virtual height the sum ({secs})')
-    mw.fs.pop(SEC, None); mw.u.mem_write(mw.week + 0x24, struct.pack('<H', 0x1)); mw.arrange(); mw.relayout()
-    expect(mw.stack()[-1] == 'pad' and mw.y_of(mw.pad) == rows_h + D.DM_SEC_H + recent.SH_H1 and mw.vh() == rows_h + D.DM_SEC_H + recent.SH_H1 + O['MB_PAD'], 'the card off: it adds no height')
-    # hit tests: a touch on the section's header or the gap falls to the section; a row above stays reachable
-    mw.scroll_to(300); mw.relayout()
-    hx, hy = mw.abs_pos(mw.daily)
-    expect(mw.target(160, hy + 25)[-1] == 'pod_daily' and mw.target(20, hy - 20)[-1].startswith('pod_row') and mw.target(160, hy + 100)[-1] == 'pod_dm_card'
-           and mw.target(8, hy + 100)[-1] == 'pod_daily', 'the header and the 12 px margin are dead (the section takes them), the card is the card, the Settings row above is reachable')
-    mw.hide_all()
-    expect(mw.target(160, hy + 100)[-1] != 'pod_dm_card' and mw.target(160, hy + 100)[-1] != 'pod_daily', 'hidden: no touch reaches the section or the card')
+        got, got_mf = sec_order(mw)
+        expect(got == want and got_mf == mf, f'order file {content!r}: menu_home sec_order {got} (want {want}), mix_first {got_mf}')
 
 
 def fallback_tests(ctx):
-    """Fall-backs to the plain menu."""
+    """Headless dailymix_start fallbacks."""
     expect = ctx.expect
     good, art_ok = mix_file(), art_file()
     def plain(**kw):
         m_ = DM(); m_.fs[MIX] = good; m_.fs[ART] = art_ok
         for k_, v_ in kw.items(): setattr(m_, k_, v_)
         return m_
-    m_ = plain(); m_.widgets.pop('pod_dm_card'); m_.start_dm()
-    expect(not m_.up() and not m_.timers, 'a missing widget: the card is never shown')
-    for ev in (EVT_DESTROY, EVT_BG, EVT_FG, EVT_AFTER_PAINT, EVT_DOWN, EVT_UP, EVT_ABORT, EVT_CLICK):
+    m_ = plain(); m_.call(PSYMS['dailymix_start'], a0=0, count=4000000)
+    expect(not m_.up() and not m_.timers, 'null window: nothing started')
+    for ev in (EVT_DESTROY, EVT_BG, EVT_FG):
         m_ = plain(); m_.widget_on_fail = frozenset({ev}); m_.start_dm()
-        expect(not m_.up(), f'a refused registration (event {ev:#x}): the card is never shown')
+        expect(not m_.up() and not m_.timers, f'a refused registration (event {ev:#x}): the card is never shown')
     m_ = plain(); m_.timer_fail = True; m_.start_dm()
     expect(not m_.up(), 'no timer: the card is never shown')
 
@@ -1047,8 +993,6 @@ def preview_tests(ctx):
     expect(card_im.size == (D.DM_W, D.DM_H) and card_im.getpixel((0, 0))[:3] == (0, 0, 0) and card_im.getpixel((D.DM_W // 2, 2))[:3] != (0, 0, 0), 'the card image: 296 x 220, black corner pixels')
     sec_im = P.section_image(s, tones)
     expect(sec_im.size == (D.DM_W_VIEW, D.DM_SEC_H) and sec_im.getbbox() is not None, 'the section image')
-    page = P.settings_page(s)
-    expect(page.size == (320, 450), 'Settings > Home Screen: the three rows in two cards, drawn from the built asset')
 
 
 SECTIONS = [geometry_tests, generator_tests, text_tests, asset_tests, setting_tests, file_tests, art_tests, job_tests, library_tests, variety_tests, clock_tests, cap_tests, failure_tests, card_tests, interrupt_tests, draw_tests, touch_tests, menu_tests, fallback_tests, preview_tests]

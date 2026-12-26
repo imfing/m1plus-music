@@ -1,13 +1,18 @@
 # Keyboard
 
-**Sources:** `patch/keyboard.c`, `patch/keyboard.h` (API and geometry constants); the asset is
+**Sources:** `patch/lvkb.c` + `patch/lvgl/lvkb.c` (LVGL keyboard), `patch/keyboard.c`,
+`patch/keyboard.h` (AWTK keyboard, API and shared geometry constants); AWTK asset
 `build_keyboard_page` in `tools/pod_ui.py` (`ui/m1plus_keyboard.bin`), geometry in
 `tools/pod_keyboard.py`, glyphs `KEYBOARD_IMAGES` (`qk_*`) in `tools/mod_icons.py`.
 
-Our own on-screen keyboard, built from stock AWTK widgets. It replaces stock's T9 popup
-(`ui/user_keyboard.bin`, laid out 640 px wide in a 320 px popup) wherever we use it, and types
-English, French (AZERTY) and Chinese, as chosen in Settings > General > Keyboards. No hook, no new import, no
-thread; one timer only while the delete key, an accent key or space is held.
+Our own on-screen keyboard replaces stock's T9 popup (`ui/user_keyboard.bin`, laid out 640 px wide
+in a 320 px popup) wherever we use it, and types English, French (AZERTY) and Chinese, as chosen in
+Settings > General > Keyboards. LVGL pages embed the pure-LVGL keyboard (`lvkb_*` in `patch/lvkb.c`
++ `patch/lvgl/lvkb.c`, [lvgl](lvgl.md#keyboard-and-search)) matching `patch/keyboard.h` proportions,
+native Dark/Light palettes, accent strip, spacebar caret trackpad and stock Google Pinyin candidates;
+`patch/keyboard.c` (AWTK widgets) remains for standalone `keyboard_open` callers (Playlists New /
+Rename), Tidal Search ([tidalkb](tidalkb.md)) and AWTK fallback pages. No hook, no new import, no
+thread.
 
 ## Layout
 
@@ -286,9 +291,9 @@ key and makes it insensitive; a touch the gap rule resolves to it does nothing.
 | Consumer | Use |
 |---|---|
 | Library Search | embedded pad ([search](search.md)) |
-| Radio > Search | embedded pad; `rp_on_go` fetches results ([radio](radio.md)) |
+| Radio > Search | embedded LVGL pad (`patch/lvradio.c`, [radio](radio.md)) |
 | Podcasts > Search | `keyboard_open` with `KB_LONG`, title `Apple Podcasts`, placeholder `Search Apple Podcasts`; the callbacks only record what happened, the page handles it when back in front ([podcasts](podcasts.md)) |
-| Playlists > New playlist (also Rename Playlist, PEQ and 10-band names) | `keyboard_open` with `KB_DONE` (the card row, no magnifier), no cancel callback; `pl_named` makes the playlist ([playlists](playlists.md)). Limit 63 bytes (stock's edit allowed 127) |
+| Playlists > New playlist (also Rename Playlist, PEQ and 10-band names) | `keyboard_open` with `KB_DONE` (the card row, no magnifier), no cancel callback; the page makes the playlist ([playlists](playlists.md)). Limit 63 bytes (stock's edit allowed 127) |
 | Tidal > Search | pad embedded in the stock page: [tidalkb](tidalkb.md) |
 | Wi-Fi Join Network / password | one attach with `KB_LITERAL` or `KB_PASSWORD`, two fields served in turn by `keyboard_refocus`; the Security picker over it needs no keyboard, so the pad stays attached ([wifi](wifi.md)) |
 

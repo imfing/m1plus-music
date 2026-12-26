@@ -22,7 +22,7 @@ tick (hook 8, `bp_capacity`). Nothing runs in the main loop.
    to .scrobbler.log on the card."
 2. **ListenBrainz** and **Last.fm** rows → account pages.
 3. **Auto Upload** switch, off by default (`/mnt/data/m1plus/scrobble-auto`), and **Upload
-   Scrobbles**. Note (three wrapping lines, `pod_note1_t`): "Uploads when Wi-Fi is connected."
+   Scrobbles**. Note: "Uploads when Wi-Fi is connected."
    and, when [the upload record](#upload-record) has a line, " Last upload: Today 14:32 · 12 sent
    to ListenBrainz and Last.fm"
 

@@ -1,18 +1,22 @@
 # Podcasts
 
 **Sources:** `patch/pcmodel.c` / `podcasts.h` (model, resume, speed, order), `patch/podcasts.c`
-(page, sheets), `patch/pcnet.c` / `curlopts.h` (network worker), `patch/pcregion.c`, `patch/pcfeed.c`
+(shared helpers, entries, settings), `patch/lvpods.c` (LVGL page, all levels), `patch/pcnet.c` / `curlopts.h` (network worker), `patch/pcregion.c`, `patch/pcfeed.c`
 / `pcjson.c` (feed and JSON parsing), `patch/pccover.c` / `pcpng.c` (covers), `patch/pcdetail.c` /
-`pcnotes.c` / `pcwrap.c` (episode page, notes), `patch/pcfind.c` (search inside a show),
-`m1_segmented` / `m1_capsule` in `patch/common.c`; `tools/pod_ui.py`, `tools/pod_show.py` (layout
-model), `tools/pcregion.py`.
+`pcnotes.c` / `pcwrap.c` (episode date/paragraph helpers, notes),
+`tools/pod_ui.py`, `tools/pod_show.py` (layout model), `tools/pcregion.py`.
 
 Local episodes, subscriptions, downloads, directory search, Discover charts, episode notes and
-Saved episodes share the page `ui/m1plus_podcasts.bin`. The Pod interface exposes Podcasts too.
-The download policy follows q2-podcasts (MIT, `internal/library/download.go`); the implementation
-uses demo's libcurl. Shared request and download layer facts are in [network](network.md).
+Saved episodes are drawn exclusively by LVGL (`patch/lvpods.c` on `patch/lvgl/lvlist.c` +
+`patch/lvkb.c`, [lvgl](lvgl.md#podcasts); the retired AWTK page UI was removed). The Pod interface
+exposes Podcasts too. The download policy follows q2-podcasts (MIT, `internal/library/download.go`);
+the implementation uses demo's libcurl. Shared request and download layer facts are in
+[network](network.md).
 
 ## Pages and controls
+
+All levels (Shows, Show, All Episodes, Episode Detail, Discover, Directory Search, Show Preview,
+In-Show Search, Import from Card, and Select modes) are drawn by LVGL ([lvgl](lvgl.md#podcasts)).
 
 - **Shows level:** the refresh line, Continue Listening, a show grid, and rows for Discover (while
   Podcast Discover is on), Downloaded, Subscriptions and Saved. The Shows, Discover, Downloaded,
@@ -37,44 +41,38 @@ uses demo's libcurl. Shared request and download layer facts are in [network](ne
   goes on to that list; a search or Discover preview's episode returns to the preview.
 - **Show sheet rows:** Playback Speed (a tap cycles), **Episode Order** (Newest / Oldest First;
   saved at once, loaded rows reversed in place; a failed save toasts `Storage unavailable`),
-  **Filter** (below; the row is there while the show has an episode or a Filter is on), Refresh Feed, Select Episodes, Mark All as Played, **Pin Show** / **Unpin Show** (not in a preview), Unsubscribe. The sheet is eight rows at most (`pc_sheet8`).
-- **Select mode** (the shared module, [selmode](selmode.md): `pg.msel` over `pg.pick`; the bar's pill is Delete or, on Subscriptions, Unsubscribe) supports bulk deletion; the playing file is kept. Deleting an episode clears
+  **Filter** (below; the row is there while the show has an episode or a Filter is on), Refresh Feed, Select Episodes, Mark All as Played, **Pin Show** / **Unpin Show** (not in a preview), Unsubscribe. The sheet is eight rows at most (`pg_rows_show`).
+- **Select mode** (the shared module, [selmode](selmode.md): `lpc.ms` in `patch/lvpods.c`; the bar's pill is Delete or, on Subscriptions, Unsubscribe) supports bulk deletion; the playing file is kept. Deleting an episode clears
   its resume and played state. Unsubscribing keeps local files.
-- **Long press** (the shared timer of [rowmenu](rowmenu.md): 500 ms, a 10 px drift, a release or an
-  abort ends it; the release after it does nothing) opens a sheet on:
+- **Long press** (LVGL `LVL_HOLD` -> `lpc_hold` in `patch/lvpods.c`) opens a sheet on:
   - an **episode cell** of the Show and All Episodes pages (body, state pill or "..."): the cell
-    sheet. Its first row is **Play** while the file is on the card (the "..." tap shows it too);
+    sheet (`lpc_ep_sheet`). Its first row is **Play** while the file is on the card (the "..." tap shows it too);
     Play is the pill's tap, the show's queue from the first cell. Not the Latest Episode pill or
     See All.
   - an **In Progress row**: its sheet (above).
   - a **Downloaded row**, a **Saved row** and a **Continue Listening item**: the **episode-file
-    sheet** (`SH_FILE`, `pg_file_open`): **Play** | **Save / Unsave Episode**, **Mark as Played /
-    Unplayed** | **Go to Show** | **Remove Download**. The episode is kept in `pg.fl` by its show
-    folder, file name and ring key, not by a row, so a list moving under the sheet is safe. Play is
-    a Continue Listening tap (`pg_play_local`: the show's queue from its first episode, the page
-    stays where it is). Unsave on the Saved page takes the row away at once. Mark as Played on a
-    Continue Listening item makes the shelf again; on a Downloaded or Saved row it repaints.
-    Go to Show opens the show's page; Back returns to the list at its offset (`from_dls`, as a
+    sheet** (`lpc_dl_sheet` / `lpc_cont_sheet` -> `lpc_ep_sheet` with `file = 1`): **Play** | **Save / Unsave Episode**, **Mark as Played /
+    Unplayed** | **Go to Show** | **Remove Download**. The episode is kept by its show hash (`lpc.tl`),
+    episode key (`lpc.key`) and ring key (`lpc.ring`), not by row index, so a list moving under the sheet is safe. Play queues
+    the show's local episodes (`pg_episode_queue` / `lpc_start`, as a Continue Listening tap `lpc_play` does). Unsave on the Saved page takes the row away at once. Mark as Played on a
+    Continue Listening item makes the shelf again; on a Downloaded or Saved row it reloads.
+    Go to Show opens the show's page (`lpc_open_show`); Back returns to the list at its saved offset on `lpc.back` (as a
     Downloaded row's tap does; Continue Listening returns to the Shows level). Remove Download is
-    the show sheet's (the playing file is kept with a toast, no confirm): the row leaves at once,
+    the show sheet's (`pg_remove_ep`: the playing file is kept with a toast, no confirm): the row leaves at once,
     the resume place and played mark are forgotten.
   - a **show tile** of the Shows level and a **Subscriptions** (or All Shows) row: the **show
-    sheet** (`SH_TILE`, `pg_tile_open`): **Play Latest** (the newest episode on the card, whatever
+    sheet** (`lpc_tile_sheet`, `pg_rows_tile`): **Play Latest** (the newest episode on the card, whatever
     the show's order; left out when none is) | **Refresh Feed**, **Mark All as Played** (while
     one is unplayed) | **Pin Show** / **Unpin Show** | **Unsubscribe**. Refresh Feed and Unsubscribe are of a subscription. Each act is the
-    Show sheet's on that show (`pg_refresh_job`, `pg_mark_all`, `pg_unsub_do` behind its confirm;
-    Play Latest is `pg_play_local`; Pin Show is `pg_pin_toggle`: the show's folder name and title in the pins file, [pins](pins.md) "Show pins") and the page stays on its level; the Shows level or the
-    Subscriptions page is made again after Mark All and Unsubscribe. The show is kept by its key
-    (`pg.tl_hash`, `shows[].hash`) and found again at the act and after the confirm, so a list read
+    Show sheet's on that show (`lpc_refresh`, `lpc_mark_all`, `lpc_unsub` behind its confirm;
+    Play Latest is `podcasts_play_latest`; Pin Show is `pg_pin_toggle`: the show's folder name and title in the pins file, [pins](pins.md) "Show pins") and the page stays on its level; the Shows level or the
+    Subscriptions page reloads after Mark All and Unsubscribe. The show is kept by its hash
+    (`lpc.tl`, `shows[].hash`) and found again (`lpc_find`) at the act and after the confirm, so a list read
     again under the sheet cannot move the act to another row.
 
   None in select mode, in a preview, on the episode page, while a sheet or the refresh dialog is
-  open, on a Library row or the Discover and search levels. A
-  press names its row by a key (`pg_hold_key`: an episode's key, a download key, a ring key or a show's); the
-  sheet opens only while that row is still under the finger. A list read again, a level change, the
-  page going behind and its destroy stop a pending press (`rowmenu_hold_stop`). The sheets' rows
-  have a hairline above each but the first (`m1_sheet_rows`), not grouped.
-- **Home pin entry** ([pins](pins.md) "Show pins"): `podcasts_open_show(hash)` opens the page at the Show page of the show whose folder has that `pc_hash` (`pc_show_find` first: a show that is gone, or a page already up, answers -1 with no window); `pg.from_pin` makes Back there leave to Home. `podcasts_play_latest(hash)` queues the show's local episodes and starts the newest (`pg_episode_queue`, Now Playing), page or not. Unsubscribing (the Show sheet, a tile or row sheet, the select bar) drops the show's pin.
+  open, on a Library row or the Discover and search levels.
+- **Home pin entry** ([pins](pins.md) "Show pins"): `podcasts_open_show(hash)` opens the page via `lvpods_open(hash)` at `LPL_SHOW` for the show whose folder has that `pc_hash` (`pc_show_find` first: a show that is gone, or a page already up, answers -1 with no window); with `lpc.depth == 0`, Back there leaves straight to Home. `podcasts_play_latest(hash)` queues the show's local episodes and starts the newest (`pg_episode_queue`, Now Playing), page or not. Unsubscribing (the Show sheet, a tile or row sheet, the select bar) drops the show's pin.
 - **Saved episodes** are stock `myfav` records; there is no separate database. The Now Playing
   favourite becomes a bookmark for podcast paths, and its More sheet can return to the show.
 - **Subscriptions** support card import and export, including OPML, and `Podcasts/subscriptions.txt`
@@ -102,9 +100,8 @@ Episodes** segmented control selects. The level has the large title, a grey line
 United States"), the control, then ranked rows (rank, cover, title, author or show). The navbar is
 Back, the magnifier and Now Playing.
 
-- **Segmented control** (`m1_segmented`): a rounded track with a muted grey thumb for the
-  selected segment, white labels on all. Neutral, no accent colour; the font has one
-  weight.
+- **Segmented control** (`lvl_model.seg` in `patch/lvgl/lvlist.c`): a rounded track with a muted
+  grey thumb for the selected segment, white labels on all. Neutral, no accent colour.
 - **Fetch:** a chart is fetched on its first view and kept in memory for the session (no card
   cache). A chart held for another region is asked again. The worker makes up to three requests
   (20 s time-out, one second apart). A **404 or an empty answer for a region other than the United
@@ -154,7 +151,7 @@ Exactly one directory is asked, never both.
 - **Charts stay Apple's** (Podcast Index has no keyless chart): Discover, a chart row's lookup and
   the episode match are Apple's whatever the picker says.
 - **A change of choice** keeps one invariant: the rows the search level shows are the chosen
-  directory's, or there are none. `pg_srch_dir_sync` enforces it: a queued term search of the other
+  directory's, or there are none. `lpc_srch_dir_sync` enforces it: a queued term search of the other
   directory is dropped, a running one stopped, the state reset. A field holding a directory term
   is then asked of the chosen directory once; an address, a link or an empty field submits nothing.
 - The search level follows the choice: the navbar title, the field hint ("Search Podcast Index") and
@@ -232,9 +229,9 @@ show's episodes. It shows on a subscribed show and on a show of copied files (wi
 episode), not on a preview, the episode page or in select mode. It is independent of Podcast
 Discover. Purely local.
 
-- **Page:** `m1plus_pcfind`, a window over the Show page: the search field ("Search Episodes"), our
-  keyboard, and compact 60 px rows (title, then date and "· Downloaded"). Empty field: no rows. No
-  match: "No results". The X and hardware Back close the page.
+- **Page:** a level inside `patch/lvpods.c` (`LVL_COMPACT` with the embedded LVGL keyboard and
+  `"Search Episodes"` field), compact rows (title, then date and "· Downloaded"). Empty field: no
+  rows. No match: "No results". Back closes the search level.
 - **Matching** (the library search's engine, [search](search.md)): titles only. The field is
   folded (case, Latin diacritics, kana, width) and split at spaces; every term must be in the
   title. A term of only digits is a **whole number**: `37` finds "Ep 37", "EP037" and "第37集" but not
@@ -247,7 +244,7 @@ Discover. Purely local.
   and closes the search. Back from the episode page reopens the search with the text and scroll,
   the keyboard down. Playing queues from that episode down in the show's order.
 - **Search All Episodes:** for a subscribed show with no `.archive` and a non-empty field, one extra
-  row ends the results. Its text and spinner are the Show page's (`pg_more_line`), and a tap starts
+  row ends the results. Its text and busy state come from `pg_more_text` via `lpc_find_more` (the Show page's helper), and a tap starts
   the same archive job; leaving the search leaves the job running. When the archive appears, the
   query runs again over the complete list and the row goes.
 - For a show with an archive the complete list is swapped in before the page opens and the Show
@@ -300,10 +297,10 @@ The Show page ends with one row:
   per-attempt limit, a 32 MiB decoded cap, newest 2000 items. Refresh and Unsubscribe are refused
   while it runs. Long descriptions are not written for archive items (the episode page shows the
   short description).
-- **The hint** (`pg_paint_hint`): an empty page's words (No downloads, No subscriptions, No saved
+- **The hint:** an empty page's words (No downloads, No subscriptions, No saved
   episodes, a Filter's No unplayed / No downloaded episodes) and the Discover and search status
-  line are one painter, wrapped to the margins and centred in the room under the header. A busy
-  line has the spinner before the first line.
+  line are drawn by `patch/lvgl/lvlist.c` (`lvl_model.empty`), wrapped to the margins and centred
+  in the room under the header (with a spinner when busy).
 
 ## Filter
 

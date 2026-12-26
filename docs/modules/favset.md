@@ -2,8 +2,8 @@
 
 A favourite song shows a small grey star right after its title in the list rows. The pages ask one shared set, which holds stock's `myfav` table as hashes.
 
-**Sources:** `patch/favset.c` / `favset.h` (the set, the star's painter), `patch/songs.c` (`sg_star_w`, `sg_title_room`, `sg_paint_rows`, `sg_paint_float`, `sg_on_fg`), `patch/albumpage.c` (`ab_paint`, `ab_on_fg`), `patch/queuepage.c` (`qp_star_w`, `qp_paint`, `qp_on_fg`), `patch/folders.c` (`fo_paint_rows`, `fo_on_fg`), `patch/search.c` (`se_star_w`, `se_paint_rows`, `se_on_fg`),
-`patch/grid.h` (`grid_tile_t.favw`), `patch/rowmenu.c` (`rm_favorite`), `patch/picker.c`, `patch/pulldown.c` (the writers that mark the set dirty), `patch/offsets.inc` (`FS_*`),
+**Sources:** `patch/favset.c` / `favset.h` (the set), the LVGL lists, queue, search and album pages (`patch/lvsongs.c`, `lvfolders.c`, `lvmix.c`, `lvqueue.c`, `lvsearch.c`, `lvalbum.c`), `patch/search.c` (`se_star_w`),
+`patch/rowmenu.c` (`rm_favorite`), `patch/picker.c`, `patch/lvcc.c` (the writers that mark the set dirty), `patch/offsets.inc` (`FS_*`),
 `tools/mod_icons.py` (`SG_STAR`), `patch/pcmodel.c` (`pq_filter`, the music-only Favourites statement).
 
 ## What the user sees
@@ -11,7 +11,7 @@ A favourite song shows a small grey star right after its title in the list rows.
 - **The star**: Lucide `star` filled solid, `FS_STAR` 10 px square, `#8E8E93` (`FS_STAR_RGB`). It is always this grey and never takes the accent.
 - **Where**: `FS_STAR_GAP` 6 px after the last drawn pixel of the title (after the ellipsis when the title is cut). Its centre is `FS_STAR_DY` -1 px from the middle of the title's text box (1 px above it): on the middle of the capitals and digits, which sit 2 px above it, within half a pixel.
 - **Room**: a favourite's title has `FS_STAR_ROOM` 16 px (star plus gap) less room, so only favourite rows are cut earlier. Other rows are unchanged, pixel for pixel.
-- **Where it shows**: every list of the Songs page (the library, playlists, genre and artist songs, Recently Added / Played, Most Played, Hi-Res) the album page, the Queue page (Up Next and the earlier tracks of folder playback, never the playing track's header), Folders (audio files only: no folder, playlist file or storage) and Search (song rows). Not in the Favorites list itself (every
+- **Where it shows**: every list of the Songs page (the library, playlists, genre and artist songs, Recently Added / Played, Most Played, Hi-Res) the album page, Daily Mix, the Queue page (Up Next and the earlier tracks of folder playback, never the playing track's header), Folders (audio files only: no folder, playlist file or storage) and Search (song rows). Not in the Favorites list itself (every
   row would have it), stock's or a source's. A source's row (Subsonic) shows it from `ls_row_t.fav`, the server's star, not from the set; the Queue page has no such flag, so a server track there has none.
 - **Which songs**: music favourites only (the Queue page also skips a server track by `qp_srv`). Podcast episodes and audiobook parts saved in the same table are not favourites here.
 - **When it changes**: a star toggled from the row sheet (`rm_favorite`) appears or disappears on that row when the sheet closes. A star toggled elsewhere (Now Playing's own star, the pull-down card, the picker's Favourites) shows when the page is in front again.
@@ -26,30 +26,19 @@ A favourite song shows a small grey star right after its title in the list rows.
 - **Storage**: an open-addressing table of `FS_SLOTS` 8192 entries of two words (64 KB, from the heap on the first read, kept). Each song is two independent 32-bit hashes of its key (FNV-1a, and a rotate-xor-multiply of its own),
   so a wrong star needs two different songs with the same 64-bit pair. Lookups are O(1)-ish and run no SQL.
 - **Cap**: `FS_MAX` 4096 songs. Rows past that, in the table's order, have no star. A failed query, or no memory, leaves the set empty (no stars) and is not asked again until the next `fs_dirty`.
-- **Freshness**: `fs_dirty()` marks the set stale; the next `fs_has` reads it again (once). It is called after each of our writers (`rm_favorite`, the pull-down card's star `cc2_on_fav`, the picker's Favourites add and remove) and in
-  each page's open and foreground handlers (Songs, album page, Queue, Folders, Search), which covers stock's Now Playing star: the set outlives the pages, and a newly opened window gets no foreground event. Nothing reads the set per paint: a paint after the read is a hash lookup per visible row.
-- **Interface**: `fs_has(name, path, cue_start, cue_end)` (needs only those four values), `fs_has_rec(rec)` for a stock record, `fs_dirty()`, and `fs_star_after(canvas, win, tile, x, y, h, view_h)` which draws the star
-  (`sg_star` as a bitmap whose alpha is the image's coverage and whose colour is `FS_STAR_RGB`, the handle's way; made once at the first paint).
+- **Freshness**: `fs_dirty()` marks the set stale; the next `fs_has` reads it again (once). It is called after each of our writers (`rm_favorite`, the Control Center's star `LVCC_MEDIA_FAV` in `patch/lvcc.c`, the picker's Favourites add and remove) and in
+  each page's opening and return to the front (`lvk_open`, `lvse_begin` / `lvse_front`, etc.), which covers stock's Now Playing star: the set outlives the pages, and a newly opened window gets no foreground event. Nothing reads the set per paint: a paint after the read is a hash lookup per visible row.
+- **Interface**: `fs_has(name, path, cue_start, cue_end)` (needs only those four values), `fs_has_rec(rec)` for a stock record, and `fs_dirty()`.
 
 ## How a row is cut
 
-The page asks for each visible row's room before it fits the title: `fw = FS_STAR_ROOM` for a favourite, else 0. The tile keeps the last `fw` in `grid_tile_t.favw`; when the answer differs the title is cut again from the record
-(`sg_title_room`, or `grid_set` and `fit = 0` on the album, Queue and Search pages; Folders uses `fo_prep`, which its narrow-row test already did), then `grid_text` gets `room - fw` and `fs_star_after` draws the star after the fitted title (it measures the drawn text with the canvas's title style).
-The pages that have a stock record call `fs_has_rec(rec)` on the row's record: Folders' rows are the folder's stock records (REC_NAME, REC_PATH, CUE times), the same record stock's own star is called on, so the key is the song's. Search asks a source's `row` reader for `ls_row_t.fav`. The tile comparison is what makes a toggle take effect at once; there is no generation number.
+A favourite's title is cut for `FS_STAR_ROOM` less, and the star is placed `FS_STAR_GAP` px after the drawn title,
+vertically centred on the title box offset by `FS_STAR_DY`.
 
-## Geometry per page
+- **LVGL pages:** each page's row reader sets its star flag (`lvl_item.star`, `lyq_row.star` in `lvk_row`, `lvsr_row.star` via `se_star_w`, or the album page's track mark) from `fs_has_rec` on the row's stock record, or from
+  a source's `ls_row_t.fav`; the LVGL view draws it.
 
-The star is at `x = title_x + width(drawn title) + FS_STAR_GAP`, `top = box_y + box_h // 2 - FS_STAR // 2 + FS_STAR_DY`; a favourite's title is cut for `room - FS_STAR_ROOM`. Per page (row top `y`):
-
-| Page | title x | title box y | h | room |
-|---|---|---|---|---|
-| Songs | `LIST_TEXT_X` (+ `SG_SEL_COL` in select mode) | `y + LIST_TITLE_Y` | `LIST_TITLE_H` | `sg_text_end() - tx` (the "..." zone or the rail edge) |
-| Album page | `AB_NUM_X` + number width + `AB_NUM_GAP` | `y + AB_TEXT_Y` | `AB_TEXT_H` | `AB_TEXT_END` (or the "..." edge) `- title_x` less the marks |
-| Queue | `LIST_TEXT_X` | `y + LIST_TITLE_Y` | `LIST_TITLE_H` | `QP_TEXT_END - LIST_TEXT_X` (the "..." edge in edit mode) |
-| Folders | `FO_TEXT_X` (folders.c, 56) | `y + (row_h - LIST_TITLE_H) // 2` | `LIST_TITLE_H` | `FO_TEXT_END - FO_TEXT_X` (folders.c; 256 for a file row) |
-| Search | `SE_TEXT_LEFT` (search.h) | `y + SE_TITLE_Y` (search.h) | `LIST_TITLE_H` | `SE_END_PLAIN - SE_TEXT_LEFT` (search.h) |
-
-Folders' key is the row's stock record (`REC_NAME`, `REC_PATH`, `REC_CUE_START`, `REC_CUE_END`) via `fs_has_rec`, the same record stock's favourite call takes on a file of that list.
+Folders' key is the row's stock record (`REC_NAME`, `REC_PATH`, `REC_CUE_START`, `REC_CUE_END`), the same record stock's favourite call takes on a file of that list.
 
 ## Limits
 

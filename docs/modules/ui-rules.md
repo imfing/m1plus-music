@@ -119,7 +119,7 @@ Connecting line).
   groups, none inside a group. A destructive row (Remove from Playlist / Queue, Delete Book, Remove
   from My Stations) has the red label `RED_RGB` and a red glyph (`pod_ic_*_red`, in `ACCENT_GLYPH_NOT`).
   A long press or a row's "..." opens a bottom sheet; a navbar "..." opens a floating card under the
-  button (the view-sort card's look, the popup form; Select first, as on the view-sort cards) unless its rows
+  button (the view-sort card's look; Select first) unless its rows
   do not fit there.
 
 ## Segmented control

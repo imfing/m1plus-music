@@ -3,7 +3,7 @@
 **Sources:** `patch/palette.c`, `patch/palette.h`, `tools/palette.py` (the model),
 `tools/palette_audit.py`, `tools/pod.py` (`STYLE_COLOR`, `IMAGE_ADD`, `STYLE_GRADIENT`,
 `LIGHT_PINS`), `patch/offsets.inc` (`ROLE_*`, `ACC_*`, `LIGHT_*`).
-The user picks a system accent colour and a page background (Black or Tinted). Both go through **one
+The user picks a system accent colour and a page background (Black, Tinted, Light or Auto). Both go through **one
 palette layer**: every colour the painter gets passes `pal_map(colour)`, which knows the
 background and the accent. Black + Neutral is the identity: every hook is a pass-through and the
 device renders as stock. Based on q2-pod's Light Mode and accents.
@@ -25,8 +25,8 @@ Settings > Appearance (a link row, glyph `palette`) opens `m1plus_appearance`: a
 - The Accent picker `m1plus_accent` has one check row per accent with a round swatch (`pod_sw<i>`;
   Neutral `#EEEEEC`). A tap calls `pal_accent_set`: saved atomically, applied at once. A failed save
   changes nothing. The swatches are never flipped or tinted.
-- The Background picker `m1plus_background` offers Black and Tinted. Light is reachable only by
-  editing the file.
+- The Background picker `m1plus_background` offers Black, Tinted, Light and Auto (Light 07:00 to
+  18:59 by the device clock, else Black).
 - Both files are written through `home_write_atomic`.
 
 ## Accents
@@ -159,10 +159,11 @@ the Show page's Latest Episode pill, Now Playing's and Radio's transport buttons
 | Index rail selected-letter disc | `pal_fill()`; the letter on it stays black (the rule of every accent fill) |
 | Cover Flow Slider swell (dragged) | the ticks turn from the ink to `pal_fill()` by the swell's Gaussian (the peak tick is the accent); the needle stays the ink, the far ticks, the dot and the resting ticks grey |
 | Per-row select mark (Songs, album page, Folders, Playlists, Podcasts) | tinted when baked: white becomes the accent, the black tick stays; follows at the next open |
-| EQ value parts (10-Band thumbs, band slider fill, graph curve and fill) | baked with the accent (`tb_acc()`); tracks, grid, cards, value pill stay; not followed under an open page |
-| Listening Stats chart's highlighted bar (the most heard or the selected day) | `pal_fill()` under an accent (`tb_acc()`, `lsp_hot`), white under Neutral, baked with each chart bake (the next load, a tap); grey bars, stubs, the segmented thumb, text and chevrons stay ([listens](listens.md#page)) |
+| EQ value parts (10-Band thumbs, band slider fill, graph curve and fill) | drawn with `pal_fill()` (`lvu_pal.accent`); tracks, grid, cards, value pill stay |
+| Listening Stats chart's highlighted bar (the most heard or the selected day) | `pal_fill()` (`lvu_pal.accent`) under an accent, white/dark under Neutral ([listens](listens.md#page)) |
 | Home's Listening Stats card, the most heard day's bar | the same rule, baked when the card's week lands or Home returns to the front with it ([listens](listens.md#home-card)) |
 | Lock screen clock and date | `pal_fill()` as their own text colour at the page's init (`lk_tint`); Neutral keeps the asset's white; a change shows at the next lock |
+| Now Playing active Favorite star / Saved bookmark (`np_fav`, `np_save`) and Control Center Page 2 active Favorite star | tinted to the accent via `ACCENT_GLYPH_STOCK` (subtle tinted translucent disc on Now Playing; Control Center keeps its neutral disc behind the accented star); Neutral stays white/dark |
 | Podcasts progress ring and Navidrome download ring | the arc is tinted in our own RGBA copy, not by name; the marks inside it stay |
 
 Stock pages using `btn_tab_style` / `btn_tablerow_style` press in the accent.
@@ -209,31 +210,30 @@ lyrics, the Wi-Fi bars and spinner, the stock pages' 40 px icons, the EQ cards' 
 - Limits: the global `nb_fade` is a tinted black over the cover tone on a cover page; slider and
   progress tracks (`#333`) stay neutral.
 
-## Light background (hidden)
+## Light background
 
-Light is the former Light Mode, hidden from the UI; only the file can set it (`2` On, `3` Auto:
-light 07:00 to 18:59 by the device clock). The UI is dark by construction, so Light flips colours
+The UI is dark by construction, so Light flips colours
 at the three places the painter gets them instead of editing assets.
 
 - **The flip:** a neutral colour (channels within `LIGHT_SPREAD` 16) flips per channel, black to
-  `LIGHT_PAPER` `#F4F4F4`, white to `LIGHT_INK` `#161616`, linearly between. A coloured colour stays
+  `LIGHT_PAPER` `#FFFFFF`, white to `LIGHT_INK` `#161616`, linearly between. A coloured colour stays
   and a clear one stays clear.
 - **`style_get_color`** (hook 10) maps every style colour. Only the outermost call maps, because the
   flip is not idempotent. `selected_text_color` is never mapped. **`style_get_gradient`** maps the
   gradient stops. **`image_manager_add`** (hook 12) maps a decoded theme image: `KEEP` names stay;
-  `WHOLE` names (settings cards, sheets, the mini player's glass, fades) flip every neutral pixel;
+  `WHOLE` names (settings cards, sheets, the mini player's glass, fades, and `bar_wifi` / `bar_synclink` status icons) flip every neutral pixel;
   any other image flips whole if it has no colour and is mostly glyph, so white marks turn dark and
   a grey disc keeps its white glyph.
 - The payload's own drawing goes through `ui_ink`; the Cover Flow shelf is composited over paper.
   Album art, covers, wallpapers, photos and videos never change.
-- **Cover-tinted pages have no tint in Light:** the tone becomes the page's neutral colour, which
+- **AWTK's cover-tinted pages have no tint in Light** (LVGL's have a pale one, [lvgl](lvgl.md#host)): the tone becomes the page's neutral colour, which
   the style hook flips to a light grey, and the black fades become paper fades. A pastel tint would
   need a marker the hooks respect.
 - Stock pages with colours of their own (Tidal, Hi-Res store, guides) keep their hues; their
   neutral parts flip. The mini player's blur and the Daily Mix card's text over art draw from white
   label styles, so their text is ink over art in Light.
 - `tools/preview/preview_settings.py` draws the Settings pages in Light; other pages have no light
-  preview. Light with an accent is not supported (the pressed card piece mixes with the dark card).
+  preview. Under an accent a pressed row, pill or card is the turned-over surface tinted.
 
 ## The timer
 

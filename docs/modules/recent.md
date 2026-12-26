@@ -1,34 +1,29 @@
 # Recently Played
 
-**Sources:** `patch/recent.c` (recording, file, shelf), `patch/grid.c` / `grid.h` (cells),
-`patch/menu.c` (`menu_shelf`), `tools/pod_ui.py` (`shelf()`), constants `SH_*`, `RC_*`, `GRID_*` in
-`offsets.inc`, file model `tools/pod_recent.py`.
+**Sources:** `patch/recent.c` (recording, file, tiles), `patch/grid.c` / `grid.h` (cells),
+`patch/menu.c` (`menu_home`, `mn_sections`), `patch/lvhome.c` + `patch/lvgl/lvhom.c` (LVGL Home rendering),
+constants `SH_*`, `RC_*`, `GRID_*` in `offsets.inc`, file model `tools/pod_recent.py`.
 The Home menu shows up to six recent albums in a two-column shelf below Daily Mix by default (the Sections page can reorder them). The covers use
-the shared Albums grid, with album and artist labels. The shelf scrolls with the menu and is absent
-from the normal menu instance. No stock hook or address: it uses its own window, widgets, events
+the shared Albums grid, with album and artist labels. The shelf scrolls with LVGL Home. No stock hook or address: it uses Home's own window events
 and one page timer.
 
 ## Layout
 
-`pod_shelf` is a `view` 310 wide (`SH_W`), a child of `pod_scrollview` after the last shown row
-(Settings) and before the mini bar's spacer. It is hidden and insensitive in the asset. Its height
-depends on the albums: `ceil(albums / 2)` rows, `SH_H(n)` = 234, 434 or 634 for 1, 2 or 3 rows.
-The asset has the largest (`SH_HMAX`); the payload sets the real one with `widget_resize` before
-the rows are arranged, and `menu.c` sums it into `virtual_h`.
+In LVGL Home (`patch/lvgl/lvhom.c`), the shelf sits at `hom.albums_y`, sized to `ceil(albums / 2)`
+rows (`SH_TOP` + row pitch `GRID_CELL_H` 190 + `GRID_ROW_GAP` 10).
 
 | part | geometry |
 |---|---|
-| header `pod_sh_head` | label at (10, 17), 300 x 22, 20 px white, never scrolls (ellipsis), insensitive; text key `Recently Played`, so all 13 languages follow. Ink 20..36: 20 px of air above, 8 px below |
+| header | "Recently Played" (`m->albums_head`), 20 px white, never scrolls (ellipsis), in all 13 languages |
 | cell | the Albums grid's own: `GRID_COVER` 144 at x 12 and 164 (`GRID_GAP` 8), first row at y 44 (`SH_TOP`), pitch `GRID_CELL_H` 190 + `GRID_ROW_GAP` 10 |
-| cover | 144 x 144, four 8 px (`GRID_R`) corners blended into black, tile opaque |
-| album line | 4 px under the cover, 144 x 22, 18 px white, one line, ellipsis (style from hidden label `pod_sh_title`) |
-| artist line | directly under, 144 x 20, 15 px `#AAAAAA`, one line, ellipsis (`pod_sh_sub`) |
+| cover | 144 x 144, four 8 px (`GRID_R`) corners cut in the alpha (a held cover lies on others) |
+| album line | 4 px under the cover, 144 x 22, 18 px white, one line, ellipsis |
+| artist line | directly under, 144 x 20, 15 px `#AAAAAA`, one line, ellipsis |
 | below | none (`SH_BOTTOM` 0): scrolled to the end with the bar up, the last line is `MB_GAP` (8) above the pill |
 
 Cells fill row by row. `SH_TILES` = `GRID_COLS` x `SH_ROWS` (3) = `RC_MAX` = 6, so the shelf shows every
-album the file keeps (`recent.c` `#error`s if they differ). The header is a stock label; the
-covers and text lines are painted by the shelf itself. The widest header translation fits the
-label in all 13 languages.
+album the file keeps (`recent.c` `#error`s if they differ). LVGL Home draws the header, covers and text lines
+from `recent_home` and `recent_home_pic`. The widest header translation fits the label in all 13 languages.
 
 ## The list file
 
@@ -57,8 +52,8 @@ One line per album, most recent first, at most 6.
 
 ## Recording
 
-`recent_note(track)` is the shared helper. Callers are the mini bar's `mb_work` (Home menu in
-front, every 500 ms) and Now Playing's `np_work`. It compares the album key with the most recent
+`recent_note(track)` is the shared helper. Callers are the mini bar's `mb_work` (`patch/minibar.c`, Home in
+front, every 500 ms) and LVGL Now Playing's `lvp_look` / `lvp_work` (`patch/lvplay.c`, every `LVP_NOTE_MS`). It compares the album key with the most recent
 one held in RAM first and returns without touching a file or calling stock.
 
 - An empty album tag is not recorded.
@@ -76,64 +71,52 @@ one held in RAM first and returns without touching a file or calling stock.
 `home_menu_opened` (`patch/home.c`) calls `recent_start(win)` after `minibar_start`, for the Home
 instance only.
 
-- **Start:** looks up `pod_shelf`, `pod_scrollview` and the two style labels, registers the window
-  and shelf events, arms a one-shot `RC_FIRST_MS` (150 ms) and `EVT_SCROLL` on the list, makes the
-  grid, then reads the file and the setting. If there is an album and the switch is on, it sizes
-  and shows the shelf (`menu_shelf`). Nothing is decoded at first paint. Any missing widget,
-  refused registration or timer means the shelf is never shown and nothing moves.
+- **Start:** registers `EVT_DESTROY`, `EVT_WINDOW_TO_BG` and `EVT_WINDOW_TO_FG` on `win`, arms a one-shot
+  `RC_FIRST_MS` (30 ms), initializes the grid (`grid_init` + `grid_shape` with alpha corners), then reads the
+  file and the setting and notifies LVGL Home (`lvhome_changed`). Nothing is decoded at first paint (LVGL Home
+  can pre-warm cached tiles within a short budget via `recent_home_warm`). Any refused registration or timer
+  means the shelf is not shown.
 - **Cells** (`patch/grid.c`, shared with the Albums page): 144 x 144 RGBA bitmaps, 81 KB each,
   plus one shared placeholder when some tile has no picture. The cover is the Cover Flow
   cache file of the entry's cover key, box-reduced to 144 px, corners blended once. No file or
   undecodable picture gives the shared disc.
 - **Resolving the cover key** (`rc_resolve`): `cc_albums()` loads the stock album list and matches
   the row by title (NOCASE; "Unknown Album" never), then by the recorded path. It runs only from
-  the menu's to-foreground, one unresolved entry per event, at least `RC_RESOLVE_MS` (5000 ms)
-  after the menu opened. It never runs at boot, in a tick or in paint, and never from Now Playing's
+  Home's to-foreground, one unresolved entry per event, at least `RC_RESOLVE_MS` (5000 ms)
+  after Home opened. It never runs at boot, in a tick or in paint, and never from Now Playing's
   tick: the query leaves the album list in `*pdeq_showlist`, which a stock song list under Now
   Playing would then draw (folder icons, wrong playback). An album the library has no row for is
   asked once and stays unresolved.
 - **Re-keying** (`recent_rekey`): the Home cover build ([homecover.md](homecover.md)) hands over its
   album list, and every entry takes its row's key and artist again, so the tile never keeps a disc
   for a key the builder does not make.
-- **Lazy decode:** a cell is made only when its top is less than one row (`POD_ROW_H` 52) below
-  the viewport's bottom. Cells go row by row, top first, one cover per `RC_TICK_MS` (30 ms) tick,
-  never in paint. `EVT_SCROLL` and the to-foreground re-check. At the top of the default menu only
-  row 0 is resident. `EVT_WINDOW_TO_BG` removes the timer; destroy frees the grid.
-- **Paint** (`rc_on_paint`, the shelf's `EVT_AFTER_PAINT`): resident bitmaps, then the album and
-  artist texts, cut with an ellipsis once. It allocates and decodes nothing. The scroll view
-  clips the shelf like any row, and the mini bar's pill paints over it.
-- **Refresh:** `EVT_WINDOW_TO_FG` re-reads the file and the switch and rebuilds the tiles. A tile
+- **Lazy decode:** `rc_tick` decodes one pending cover per `RC_TICK_MS` (16 ms) tick via `rc_make`,
+  calling `lvhome_changed()` as each cover lands, never in paint. `EVT_WINDOW_TO_BG` removes the timer;
+  destroy frees the grid.
+- **Paint:** `patch/lvhome.c` populates `lve_model` via `recent_home` and exposes pixels via `recent_home_pic`;
+  `patch/lvgl/lvhom.c` draws the resident covers and text lines without allocating or decoding.
+- **Refresh:** `EVT_WINDOW_TO_FG` re-reads the file and the switch and rebuilds the tiles (`rc_tiles`). A tile
   whose album moved to another cell keeps its cover; the rest are made again.
 
 ## Touch
 
-The shelf is one `view` with its own hit areas. A cell is its cover and two text lines
-(`grid_cell_at`); the header, margins, gaps and empty places are dead.
+`patch/lvgl/lvhom.c` hit-tests each recent-album cell (`LVE_ALBUMS + i`) and routes taps and holds through `patch/lvhome.c`:
 
-- The shelf never consumes an event, takes no grab and draws no pressed look. The scroll view
-  takes every drag (it grabs at 10 px and sends `EVT_POINTER_ABORT`).
-- A press on a tile released closer than `RC_TAP_PX` (10) on both axes, on the same tile, opens
-  that album. Ten pixels is the scroll view's own drag threshold, so a press taken as a drag
-  never opens an album.
-- **Long press** (`RM_LONG_MS`, `rowmenu_hold_start` from `rc_on_down`; drift of `SC_DRAG_PX`, an abort or an early release cancels it): `pins_album_sheet` opens the Home pins' sheet (`rm_scrim` / `rm_card`, owned by `patch/pins.c`) for the tile's album: the album sheet, **Play**, **Shuffle** | **Pin Album** / **Unpin Album**, **Add to Playlist** | **Play Next**, **Play After** ([pins](pins.md)). The hold forgets the press, so the release opens no album. Without the pins' widgets (or the card's pins unavailable) nothing opens and a tap still opens the album.
-- A touch that stops a coasting list presses nothing (`sc_down` in `patch/scroll.c` swallows it).
-- The menu going to the background forgets a press.
+- **Tap** (`LVE_OPEN` -> `recent_home_open` -> `rc_open`): opens that album. A drag scrolls Home instead of opening a cell.
+- **Long press** (`RM_LONG_MS`, `LVE_HOLD` -> `lhe_hold` in `patch/lvhome.c`): queries `recent_home_rows` (`rowmenu_album_rows`) and opens the LVGL sheet (`lvm_sheet_held`) for the tile's album: **Play**, **Shuffle** | **Pin Album** / **Unpin Album**, **Add to Playlist** | **Play Next**, **Play After** ([pins](pins.md)). Choosing a row runs `recent_home_act` -> `pins_album_act` (`patch/pins.c`).
+- A touch that stops a coasting list presses nothing (`lvu_scroll_settled`).
 
 **Opening** (`rc_open`, on a tap only): `cc_albums()` loads the stock album list. The row is found
 by the entry's cover key, else by album title (NOCASE; "Unknown Album" never), else by the
-recorded track path. Then `cc_open_album(NULL, row)` runs the Albums grid's own sequence. If the
+recorded track path. Then `cc_open_album(NULL, 0, row)` runs the Albums grid's own sequence. If the
 album is gone, nothing happens and there is no toast.
 
 ## Menu order (`patch/menu.c`)
 
-Stock's `list_view` layouter stacks visible children in child order and sums their heights into
-`virtual_h`. The scroll view's children are: the shown rows (menu items, Extras, Settings), the
-Daily Mix section `pod_daily` ([dailymix.md](dailymix.md)), the shelf, the Listening Stats card
-`pod_lsweek` ([listens.md](listens.md#home-card)), the hidden rows, the spacer `pod_pad`. `mn_arrange` restacks them with `widget_restack`.
-
-`menu_shelf(win, on)` shows, hides or re-arranges the shelf and keeps `yoffset` (clamped), so a
-list at the top does not jump. A hidden shelf (no album, switch off) is skipped by layout and hit
-test, so the menu is exactly the plain one. If the asset is not ours it puts the visibility back.
+`menu_home` reads `SECTIONS_FILE` (`mn_sections`) into `lve_model.sec_order`, ordering the Home
+sections (Daily Mix [dailymix.md](dailymix.md), Recent Albums, Listening Stats [listens.md](listens.md#home-card))
+below the menu rows; `patch/lvgl/lvhom.c` lays them out in that order. When the shelf is hidden (no album or
+switch off), `recent_home` sets `m->albums = 0` so it takes no height or hit area.
 
 ## Setting
 

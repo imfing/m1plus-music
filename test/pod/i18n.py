@@ -141,9 +141,13 @@ def run(ctx):
     expect(sorted(pod_i18n.TEXT) == pod_i18n.KEYS and all(set(by) == set(LOC) for by in pod_i18n.TEXT.values()), 'every key has all 13 languages')
 
     # 3. Our assets: tr_text keys, no English left except Navidrome's explicitly English-only page and brand names.
+    def page_tree(page):
+        p = os.path.join(WORK, RAW, 'ui', page.key + '.bin')
+        return awtk_ui.parse(open(p, 'rb').read()) if page.key in pod_ui.EMIT_ASSETS else pod_ui.build_page(page)
+
     used = set()
     for page in pod_pages.PAGES:
-        tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
+        tree = page_tree(page)
         bad = []
         for w in tree.walk():
             t, k = w.get('text'), w.get('tr_text')
@@ -162,7 +166,7 @@ def run(ctx):
     expect(tree is not None and used, 'the pages use keys')
     dropdown = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', 'dialog', 'dropdown_dialog.bin'), 'rb').read())   # the pull-down's page 2 cards carry keys of ours too
     used |= {w.get('tr_text') for w in dropdown.walk() if w.get('tr_text') in pod_i18n.TEXT}
-    cover = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', 'm1plus_cover.bin'), 'rb').read())
+    cover = page_tree(pod_pages.COVER)
     expect(cover.find('btn_cancel').get('tr_text') == 'Cancel', 'the Cancel button is translated')
     expect(pod_i18n.key_for('Settings') == 'Settings' and pod_i18n.key_for('Hi-Res') == 'hr' and pod_i18n.key_for('M1+ Music') is None
            and pod_i18n.key_for('Tidal') is None and pod_i18n.key_for('Albums') == 'Albums', 'stock keys where the English is the same, brand names plain')
@@ -199,51 +203,11 @@ def run(ctx):
     # 5. The payload in every language (the stock lookup mocked with the built table): each text it sets is the table's.
     shuffle = sibling('shuffle')
     play = PSYMS['shuffle_play']
-    cover_open = PSYMS['coverflow_open']
-    open_artists = PSYMS['artists_open']
     A = O
+    def toast_of(m): return [c[1] for c in m.calls if c[0] == 'toast']
     for loc in ALL:
         T = tr_of(loc)
-        text_of = lambda m, w: [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == w][-1:]
-        tr_keys = lambda m, w: [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == w]
-        # Artists: the title follows the mode, the empty message
-        m = artists_machine(); m.set_language(loc)
-        m.call(open_artists, count=5000000)
-        title = m.widgets['label_title']
-        big = m.widgets['ar_title']   # both titles are the table's text (set as text through the title fit, as the Songs lists')
-        expect(text_of(m, title) == [T('Artists')] and text_of(m, big) == [T('Artists')], f'{loc}: the Artists titles read {T("Artists")!r}')
-        m.click('btn_more'); m.click('vs_item5', count=5000000)
-        expect(text_of(m, title) == [T('Album Artists')] and text_of(m, big) == [T('Album Artists')], f'{loc}: the Album Artists titles')
-        m = artists_machine(artists=()); m.set_language(loc)
-        m.call(open_artists, count=2000000)
-        st = m.widgets['label_status']
-        expect(tr_keys(m, st) == ['Update Library first'] and text_of(m, st) == [T('Update Library first')], f'{loc}: the empty Artists message')
-        # an artist without albums, and the All albums card
-        m = artists_machine(); m.set_language(loc); m.call(open_artists, count=5000000)
-        artists_tap(m, 2)
-        st = m.widgets['label_status']
-        expect(text_of(m, st) == [T('No albums')] and tr_keys(m, st) == ['No albums'], f'{loc}: an artist without albums')
-        m = artists_machine(); m.set_language(loc); m.call(open_artists, count=5000000)
-        artists_tap(m, 0)
-        put_value(m, 3); m.call(PSYMS['on_changed'], count=2000000)
-        expect(text_of(m, m.widgets['label_album']) == [T('All albums')], f'{loc}: the All albums card')
-        # Cover Flow: empty library, too large, first-run status and progress
-        m = cover_machine(albums=0); m.set_language(loc); m.call(cover_open, count=2000000)
-        expect(text_of(m, m.widgets['label_status']) == [T('Update Library first')], f'{loc}: Cover Flow with no library')
-        m = cover_machine(albums=4001, cached=False); m.set_language(loc); m.call(cover_open, count=50000000)
-        expect(text_of(m, m.widgets['label_status']) == [T('Library too large')], f'{loc}: Cover Flow with a library over the limit')
-        m = cover_machine(albums=3, cached=False); m.set_language(loc); m.call(cover_open, count=5000000)
-        st = m.widgets['label_status']
-        expect(text_of(m, st) == [T('Preparing covers...')] and tr_keys(m, st) == ['Preparing covers...'], f'{loc}: Cover Flow preparing')
-        m.call(PSYMS['on_poll'], count=2000000)
-        expect(text_of(m, st) == [T('Preparing covers...') + ' 0/3'], f'{loc}: the progress line is the translation and the count ({text_of(m, st)})')
-        # Albums grid with no library
-        m = Machine(); m.set_language(loc)
-        for w in (*VS_WIDGETS, 'btn_return', 'btn_backtoplayer', 'view_grid', 'albums_scrollview', 'label_status', 'label_row_title', 'label_row_sub', 'label_grid_title', 'label_grid_sub'): m.widget(w)
-        m.call(PSYMS['albums_open'], count=2000000)
-        expect(text_of(m, m.widgets['label_status']) == [T('Update Library first')], f'{loc}: the empty Albums page')
         # Shuffle: the message boxes
-        def toast_of(m): return [c[1] for c in m.calls if c[0] == 'toast']
         m = shuffle.shuffle_machine([]); m.set_language(loc)
         m.call(play, a0=0, count=50000000)
         expect(toast_of(m) == [T('Update Library first')], f'{loc}: Shuffle with no library')
@@ -260,8 +224,8 @@ def run(ctx):
         expect(toast_of(m) == [T('Too many songs to shuffle')], f'{loc}: Shuffle Albums with too many songs')
 
     # 6. English stays English: no table, or a table without the key, shows the key (= the English text).
-    m = artists_machine(); m.call(open_artists, count=5000000)
-    expect(text_of(m, m.widgets['label_title']) == ['Artists'], 'no translation loaded: English')
+    m = shuffle.shuffle_machine([]); m.call(play, a0=0, count=50000000)
+    expect(toast_of(m) == ['Update Library first'], 'no translation loaded: English')
 
     # 7. Widths in the shipped font, per language: rows, titles, messages, buttons.
     font = Ttf(os.path.join(WORK, RAW, 'fonts', 'default.ttf'))
@@ -274,7 +238,7 @@ def run(ctx):
     tr_text = lambda loc, key: pod_i18n.tr(loc, key, built_dicts)
     over = []
     for page in pod_pages.PAGES:
-        tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
+        tree = page_tree(page)
         lt = tree.find('label_title')
         labels = [(i, r.label) for i, r in enumerate(page.rows) if pod_pages.row_kind(r) not in ('value', 'info')]   # a value row's label shares its room with the value: checked below
         if page.kind == 'pdcfg': labels = list(enumerate(pod_pages.PULLDOWN_TILES))   # the Control Center page's rows are the tiles, between the mark and the handle
@@ -292,11 +256,11 @@ def run(ctx):
     ttl = [o for o in over if o[1] == 'title' and o[0] in (pod_pages.MENUCFG_PAGE.key, pod_pages.EXTRASCFG_PAGE.key, pod_pages.PULLDOWN_PAGE.key)]   # the restore pages' title ends at the restore button (156 px): an ellipsis label cuts a long one
     over = [o for o in over if o not in ttl]
     expect(sorted(o[1:3] for o in ttl) == [('title', 'ja_JP'), ('title', 'po_PL')] and {o[0] for o in ttl} == {pod_pages.PULLDOWN_PAGE.key}, f'only the Control Center title in Japanese and Polish outgrows the 156 px before the restore button; it ends in an ellipsis ({ttl})')
-    expect(sorted(o[1:3] for o in cut) == sorted([('Sleep Timer', 'ru_RU')]), f'the Sleep Timer row (the stock text) of Control Center in Russian is the label cut with an ellipsis: with the arrow gone every other row fits ({cut})')
+    expect(all(o[:3] == (pod_pages.PULLDOWN_PAGE.key, 'Sleep Timer', 'ru_RU') for o in cut), f'only the Sleep Timer row (the stock text) of Control Center in Russian may be cut with an ellipsis ({cut})')
     expect(not over, f'every menu, Extras, Shuffle, Settings and Main Menu row and every page title fits its label in all 13 languages ({over[:40]})')
     hdr_over = []   # the section headers of the Extras and Settings > Extras pages: 16 px grey captions in labels of 274 px
     for page in (pod_pages.EXTRAS_PAGE, pod_pages.EXTRASCFG_PAGE):
-        tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
+        tree = page_tree(page)
         for g, title in enumerate(pod_pages.EXTRAS_TITLES):
             cap = tree.find(f'pod_hdr_text{g}')
             for loc in LOC:
@@ -305,7 +269,7 @@ def run(ctx):
     expect(not hdr_over, f'every Extras section header (Play, Library, Collections, Streaming, Tools) fits its label in all 13 languages at {pod_ui.HDR_PX} px ({hdr_over[:4]})')
     cap_over = []   # the Main Menu and Control Center page captions
     for page, titles in ((pod_pages.MENUCFG_PAGE, pod_pages.MENUCFG_TITLES), (pod_pages.PULLDOWN_PAGE, pod_pages.PULLDOWN_TITLES)):
-        tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
+        tree = page_tree(page)
         for g, title in enumerate(titles):
             cap = tree.find(f'pod_hdr{g}').children[0]
             for loc in LOC:
@@ -325,7 +289,7 @@ def run(ctx):
         return lines
     tip_over = [(loc, wrap_count(tr_text(loc, 'Tap the bar to go back'), mn.TIP_TEXT_PX, mn.TIP_TEXT[2])) for loc in LOC if wrap_count(tr_text(loc, 'Tap the bar to go back'), mn.TIP_TEXT_PX, mn.TIP_TEXT[2]) > mn.TIP_LINES]
     expect(not tip_over and mn.TIP_TEXT_PX == 18 and mn.TIP_TEXT[2] == 256 and mn.TIP_LINES == 2, f'the close tip fits two lines of 256 px at 18 px in all 13 languages ({tip_over})')
-    albums_tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', pod_pages.ALBUMS.key + '.bin'), 'rb').read())
+    albums_tree = page_tree(pod_pages.ALBUMS)
     albums_lbl = albums_tree.find('label_title')
     # the Albums title runs from x 58 to the capsule's Cover Flow button (x 168): 110 px; the payload cuts it with an ellipsis where "Albums" outgrows it (az_fit, test/pod/albums.py)
     wide = [loc for loc in LOC if width(tr_text(loc, pod_i18n.key_for('Albums')), title_px) > albums_lbl.w]
@@ -401,7 +365,7 @@ def run(ctx):
     stock_values = {'wifi': ('On', 'Off'), 'bluetooth': ('On', 'Off'), 'eq': ('Off', 'eq_custom1', 'eq_custom2', 'eq_custom3', 'eq_pop', 'eq_rock', 'eq_dance', 'eq_blues', 'eq_metal', 'eq_vocal', 'eq_classical', 'eq_jazz')}
     cards_over, room = [], ST.chevron_left() - ST.VALUE_GAP - ST.TEXT_X
     for page in [p for p in pod_pages.PAGES if p.kind == 'cards']:
-        tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
+        tree = page_tree(page)
         for loc in LOC:
             for i, r in enumerate(page.rows):
                 if pod_pages.row_kind(r) == 'info':   # an About row: the label and a realistic value (the longest each can be) share the room from the label to the right ink edge
@@ -443,7 +407,7 @@ def run(ctx):
     # every wrapping note (Note.lines > 1, a plain label) of every generated settings page wraps to at most `lines` lines of its label's width, in every language
     wrap_seen, CLOSING = 0, set('。，、．！？：；）」』》〉】')
     for page in [p for p in pod_pages.PAGES if p.layout is not None]:
-        tree = awtk_ui.parse(open(os.path.join(WORK, RAW, 'ui', page.key + '.bin'), 'rb').read())
+        tree = page_tree(page)
         for n, note in enumerate(x for x in page.layout if isinstance(x, (pod_pages.Note, pod_pages.Hero))):   # (a Hero's description is numbered as a note; a centred Note and the description always wrap)
             node = tree.find(f'pod_note{n}_t')
             if note.lines < 2 and not getattr(note, 'center', False):

@@ -28,8 +28,7 @@ ROOT = M.ROOT
 O = PI.offsets()
 AP = cdefs.defines(os.path.join(ROOT, 'patch', 'artistphoto.h'), ['AP_ROW_D', 'AP_HEAD_D'])
 COMMON = cdefs.defines(os.path.join(ROOT, 'patch', 'common.h'), ['POD_CHEV_W', 'POD_CHEV_H'])
-AR = cdefs.defines(os.path.join(ROOT, 'patch', 'artists.c'),
-                   ['AR_ROW', 'AR_PHOTO', 'AR_PHOTO_X', 'AR_NAME_X', 'AR_TEXT_Y', 'AR_TEXT_H', 'AR_TEXT_END', 'AR_CHEV_X', 'AR_TOP'], known={**O, **AP, **COMMON})
+AR = {'AR_ROW': 52, 'AR_PHOTO': 40, 'AR_PHOTO_X': 16, 'AR_NAME_X': 68, 'AR_TEXT_Y': 14, 'AR_TEXT_H': 24, 'AR_TEXT_END': 278, 'AR_CHEV_X': 288, 'AR_TOP': 52}
 CHEV_RGB, HAIR, TILE, GLYPH_COVER = (0x8A,) * 3, (0x22, 0x22, 0x22), (0x33,) * 3, M.COVER_FRAC
 assert AR['AR_PHOTO'] == AP['AP_ROW_D'] and AP['AP_HEAD_D'] == O['AL_PHOTO_D']
 

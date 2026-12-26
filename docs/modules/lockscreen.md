@@ -2,8 +2,10 @@
 
 **Sources:** `tools/mod_lockscreen.py` (asset, `patch_cover_src`, `patch_date_names`, `MINI_RECT`,
 `apply_mini`), `tools/mod_wallpaper.py`, `tools/wallpaper_prepare.py`, `patch/lockscreen.c`
-(`lk_*`, `lkwp_*`), `patch/relnotes.c` (instructions page); pins `LOCKSCREEN_PINS`, `LOCKROW_PINS` in
-`tools/pod_pins.py`.
+(`lk_*`, `lkwp_*`), `patch/lvset.c` + `patch/lvgl/lvcard.c` (LVGL Lock Screen settings),
+`patch/lvextra_pages.c` (`lvlockwp_open`, `lvtext_open`) + `patch/lvgl/lvcard_extra.c`
+(`LVC_CUST_LOCKWP`, LVGL wallpaper picker & instructions), `patch/relnotes.c` (AWTK fallback
+instructions); pins `LOCKSCREEN_PINS`, `LOCKROW_PINS` in `tools/pod_pins.py`.
 
 Our own lock screen: a restyled stock page (large glass card, or a mini player like Home's), a short
 localised date, a wallpaper picker and a Lock Screen settings page that replaces stock's. Payload
@@ -12,7 +14,7 @@ Display page's Lock Screen row.
 
 ## Page asset
 
-`ui/screensaver_page.bin` (fullscreen 320x480), the page theme `styles/screensaver_page.bin`, the
+`ui/screensaver_page.bin` (fullscreen 320x480, `close_anim_hint = fade(duration=220,easing=cubic_out)`), the page theme `styles/screensaver_page.bin`, the
 three `screens_*` battery images, `screens_rightslide.png` (premultiplied Lanczos) and four words of
 `demo`. Every property is set absolutely, so the layout does not depend on earlier edits, and
 applying it twice is refused.
@@ -189,21 +191,22 @@ only user is the unused file browser; years 2022..2050 keep two digits.
 
 ## Settings
 
-A **Lock Screen** link row on [our Display page](display.md), under Screen Timeout, opens our page
-`m1plus_lockscreen` (`LOCK_PAGE`), which replaces stock's `systemset/screensaver_page` completely.
-Four cards:
+A **Lock Screen** link row on [our Display page](display.md), under Screen Timeout, opens our Lock
+Screen page (`POD_LOCK_PAGE`, rendered by LVGL via `lvset_open` in `patch/lvset.c` +
+`patch/lvgl/lvcard.c`, with AWTK `m1plus_lockscreen` as fallback), which replaces stock's
+`systemset/screensaver_page` completely. Four cards:
 
 1. **Enable**: a switch, `ACT_LOCKON` 79.
 2. **Wallpaper** (`ACT_LOCKWP` 84, opens [the picker](#wallpaper)) and **Show Time** (`ACT_LOCKTIME`
    86, a switch).
 3. **Player Style** (`ACT_LOCKSTYLE` 85): the value is Large Cover or Mini Player; opens the picker
-   `m1plus_lockstyle` (`ACT_LOCKSET` 88, arg 0 / 1) with a check and the note "Applies the next time
+   (`m1plus_lockstyle`, `ACT_LOCKSET` 88, arg 0 / 1) with a check and the note "Applies the next time
    the lock screen opens."
-4. **Custom Wallpaper** (`ACT_LOCKINFO` 87): the instructions page `m1plus_lockinfo`, a Release Notes
-   page in every respect ([update](update.md): same asset and painter via `rn_open`; text 20 px
-   `#E6E6E6` on a 27 px pitch for this page only). It has a heading "Add Your Own Pictures" and three
-   paragraphs: the folder `lockscreenimage` at the top level of the card; JPG or PNG exactly 320x480
-   under 1 MB; at most 5 pictures, chosen in Wallpaper.
+4. **Custom Wallpaper** (`ACT_LOCKINFO` 87): opens the instructions reader via `lvtext_open`
+   (`patch/lvextra_pages.c` on `patch/lvgl/lvcard.c`), with AWTK `m1plus_lockinfo` (`rn_open` in
+   `patch/relnotes.c`, [update](update.md)) as fallback. It has a heading "Add Your Own Pictures" and
+   three paragraphs: the folder `lockscreenimage` at the top level of the card; JPG or PNG exactly
+   320x480 under 1 MB; at most 5 pictures, chosen in Wallpaper.
 
 Show Time and Custom Wallpaper have our own short labels in 13 languages (stock's texts did not fit
 their rows). The rows are not dimmed when Enable is off: a wallpaper chosen now applies the next time
@@ -255,9 +258,11 @@ committed file and pins the stock file's hash. The swap saves about 389 KB of ro
 
 ### Wallpaper picker
 
-`m1plus_lockwall` (`LOCKWALL_PAGE`, built by `build_lockwall_page`; opened by `lkwp_open`) is stock's
-wallpaper grid under our navbar. It **writes what stock writes, in stock's order**, so stock's page,
-stock's lock screen and ours always agree; there is no file of ours.
+`lkwp_open` opens the LVGL wallpaper picker (`lvlockwp_open` in `patch/lvextra_pages.c` on
+`patch/lvgl/lvcard.c` + `LVC_CUST_LOCKWP` in `patch/lvgl/lvcard_extra.c`,
+[lvgl](lvgl.md#settings-and-grouped-cards)), with AWTK `m1plus_lockwall` (`LOCKWALL_PAGE`, built by
+`build_lockwall_page`) as fallback. It **writes what stock writes, in stock's order**, so stock's
+page, stock's lock screen and ours always agree; there is no file of ours.
 
 What it relies on in stock (pins in `LOCKSCREEN_PINS`):
 

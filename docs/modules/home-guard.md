@@ -29,10 +29,15 @@ Memory Playback. See [payload safety](safety.md).
    6. **arm**: a one-shot UI timer (5 s, `CLEAR_MS`) removes the marker and fsyncs the directory;
       with no timer the marker is removed at once;
    7. **add the "M1+ Music" icon** to the grid (`hm_add_icon`; any failure adds nothing), register
-      a Home `EVT_WINDOW_TO_FOREGROUND` handler, and, when the setting is M1+ Music, hide the grid
-      content (`app_gesture`: icon pages and bottom strip, after the marker is durable) and schedule
-      the first menu open (10 ms, `OPEN_FIRST_MS`). Before the open, `fr_boot` points the font at the
-      UI language's CJK cmap ([fonts](fonts.md)); any mismatch leaves the font as it is.
+      a Home `EVT_WINDOW_TO_FOREGROUND` handler, run `fr_boot` (CJK cmap, [fonts](fonts.md)) and
+      `kp_seek_boot` (hold-to-seek, [keyspower](keyspower.md)), and run `hm_swap_player`: if Memory
+      Playback or Car Mode opened stock `playing_page` during `stock_home_init_trampoline` (when
+      `home_ready()` was still false) and playback is not AirPlay or DLNA, open standalone LVGL Now
+      Playing (`lvplay_open_page` / `lvplay_open_radio`) under the now-durable crash marker and close
+      stock `playing_page` (immediately if opened, else on `EVT_WINDOW_OPEN`). Finally, when the
+      setting is M1+ Music, hide the grid content (`app_gesture`: icon pages and bottom strip, after
+      the marker is durable) and schedule the first menu open (10 ms, `OPEN_FIRST_MS`; if Now Playing
+      is on top, `hm_open` yields until Back returns Home to the foreground).
 
 Only one-shot UI-thread timers and plain file calls through demo's own GOT. No thread, no polling,
 nothing in paint or the main loop.

@@ -1,23 +1,24 @@
 # Artists
 
-**Sources:** `patch/artists.c` (the page), `patch/artsplit.c` (split index), `patch/genresplit.c` (genre split), `patch/artistphoto.c`
-(photos), `cc_build_add_artist` in `patch/covercache.c`, the artist stage of `hc_on_start` in
-`patch/homecover.c`, `tools/pod_ui.py` `build_artists_page`.
+**Sources:** `patch/artists.c` (rows, order, sections, pins), `patch/lvartists.c` (the page), `patch/artsplit.c` (split
+index), `patch/genresplit.c` (genre split), `patch/artistphoto.c` (photos), `cc_build_add_artist` in
+`patch/covercache.c`, the artist stage of `hc_on_start` in `patch/homecover.c`.
 
-Our Artists page, with Genres and Composers on the same code. No hook; if the window will not open
-the Home dispatcher opens the tile's stock `localclass_page`.
+The Artists page, with Album Artists, Genres and Composers on the same code, drawn by LVGL
+([lvgl](lvgl.md#artists)). No hook. `artists_open` falls back to the Home dispatcher's stock page when LVGL
+cannot open (the row's tile, or `HOME_MYMUSIC` for Artists); a source's list (`artists_open_src`) then opens
+nothing.
 
 ## Genres and Composers are the same page
 
 `ACT_ARTISTS` with the row's Home tile as argument: `artists_open(0)` Artists, `HOME_GENRE` 7,
-`HOME_COMPOSER` 8. `ar.cls` is the stock class listed: `0xf004`, `0xf006` `getAllGenre`, `0xf005`
+`HOME_COMPOSER` 8. The stock class listed is `0xf004`, `0xf006` `getAllGenre` or `0xf005`
 `getAllComposer`.
 
-- Rows, copy and the empty line ("Update Library first") are shared. The title is the menu row's
-  text.
+- Rows, copy and the empty line ("Update Library first") are shared. The title is "Genres" or "Composers".
 - The "..." card has Name alone: no Search row (`search_open_in` has no genre or composer scope) and
   no Show group.
-- The `ar_sort` name keys are **not** applied. A-Z is stock's own order (sort 1 with comparator
+- The name keys are **not** applied. A-Z is stock's own order (sort 1 with comparator
   `0x5e44d8`; the "Unknown Genre / Composer" row, id -1, last) and Z-A is that reversed with the
   Unknown row still last.
 - A **genre's tap** is `songs_open_genre(name, unknown)` ([songs](songs.md) "A genre's songs"). A
@@ -26,42 +27,27 @@ the Home dispatcher opens the tile's stock `localclass_page`.
 
 ## The page
 
-The Songs page's structure ([songs](songs.md); shared furniture below). `ui/m1plus_artists.bin`: the
-navbar (Back, small title, "..." `btn_more` as the capsule's left cap at x 214, Now Playing), the
-"..." card, a stock `artists_listview` > `artists_scrollview` (310 wide) with **one content view**
-that paints the rows, section letters and pinned header itself, the large title `ar_title`, and the
-rail `sg_rail` and bubble `sg_bubble`. No widget per artist, so `MAX_ARTISTS` is 20,000.
-
-- **Large title and collapse**: the large title is first in the content (`AR_TOP` = `SG_TITLE_H`
-  52 px). The small title (156 px before the "...") shows from `SG_COLLAPSE` 46 (`m1_title_gone`).
-  Both are cut with an ellipsis (`az_fit`); of the 13 languages only "Album Artists" is cut (ja, pl,
-  ru, uk).
-- **Rows** (`AR_ROW` 52): name 21 px white (`AR_TEXT_Y` 14), cut at x 252 (`AR_TEXT_END`),
-  chevron at x 262 (`AR_CHEV_X`, 10 x 16, grey bitmap the page makes at open), `#222222` hairline to
-  x 296, pressed row `#333333`. No playing marker.
-  - **Artists and Album Artists** (`ar.photo`): a 40 px circle (`AR_PHOTO` = `AP_ROW_D`) at x 16, the
-    name and hairline from x 68. **Genres and Composers** have no circle and keep name and hairline
-    at x 24. The circle is the ring tile's bitmap ([Showing the photos](#showing-the-photos)).
-  - A tap (within `SC_DRAG_PX` on the same row) calls `ar_open`: `albums_open_artist(list,
-    ar_stock(i), scope)` for an artist or composer (`coverflow_artist` if that returns -1),
-    `songs_open_genre` for a genre. The title block, headers (the pinned band too, `az_pin_hit`) and
-    the air under the last row open nothing. The last 36 px (x 284) belong to the rail.
-- **Sections**: `ar_sections` gives each display position the rank of `cc_name_initial(name)` (the
+- **Rows**: the name and a chevron. Artists and Album Artists have a 40 px round photo (`AP_ROW_D`) or its
+  placeholder ([Showing the photos](#showing-the-photos)); Genres and Composers have none. No playing marker.
+- A tap calls `artists_tap`: `albums_open_artist(list, row, scope)` for an artist or composer
+  (`coverflow_artist` if that returns -1), `songs_open_genre` for a genre (`songs_open_genre_split` for a row of
+  the [genre split](#split-genres)). A source's artist opens with `albums_open_src`.
+- **Sections** (`artists_sections`): each display position takes the rank of `cc_name_initial(name)` (the
   first byte of the text the sort compares: white space and a leading "The " dropped, a CJK
   character its pinyin initial, a kana its romaji initial, an accented Latin letter its base
   letter), then `az_rank_of` (A..Z; digits, symbols and scripts with no initial are "#") and
   `az_sections` ([songs](songs.md) "Sections").
-  - Artists are sorted by `ar_sort` so they are in letter order but for "Unknown Artist" and
-    "#" names. Genres and Composers keep the stock order and take the same labelling.
-  - **Name Z-A** (`ar.rev`) reverses all three. Unknown rows keep their stock (last) positions and
+  - Artists are sorted so they are in letter order but for "Unknown Artist" and "#" names. Genres and
+    Composers keep the stock order and take the same labelling.
+  - **Name Z-A** reverses all three. Unknown rows keep their stock (last) positions and
     ranks are mirrored (Z 0 .. A 25, "#" 26), so headers and rail run Z to A with "#" last.
   - **The "Unknown ..." row (id -1) takes the rank of the row before it.** As the last row of a run
     of one-row sections it could otherwise swallow the section of the row before it.
-  - The rail is always there while there are sections; with no memory the list has none.
+  - The rail shows with two or more sections; with no memory the list has none.
 
 ### Order and the album Artist rule
 
-The order is the album Artist order's name rule, applied by `ar_sort`. Stock sorts in memory
+The order is the album Artist order's name rule, applied by `artists_order`. Stock sorts in memory
 (`toolsQueryDbTable`, comparator `0x5e44d8`): digit runs as numbers, `strcasecmp`, digits and symbols
 before letters, a CJK name through `utf8_to_pinyin`.
 
@@ -82,24 +68,21 @@ by stock position (`cc_heapsort`, no libc callback). Stock's second key for equa
 pinyin) is not reproduced. `cc_name_cmp` (Radio, podcast and country lists, which have no keys pass)
 takes the same class rule.
 
-`ar.order[]` (stock row at each display position) is built over the copy, so no stock row moves.
-Every row but "Unknown Artist" (id -1) is sorted as one set; Unknown rows keep their stock
-positions. A failed allocation leaves `order` NULL (stock order). `ar_stock` maps a display
-position to the stock row handed to `coverflow_artist`. The sort re-runs at every `ar_load`. Our
-sort is a small fraction of stock's own, which always runs first.
+`artists_order` returns the stock row at each display position, over the page's own copy of the rows, so no
+stock row moves. Every row but "Unknown Artist" (id -1) is sorted as one set; Unknown rows keep their stock
+positions. A failed allocation gives NULL (stock order). The sort runs at every read of the list. Our sort is
+a small fraction of stock's own, which always runs first.
 
 ### The "..." card
 
-`btn_more`, `ar_on_more`, the shared `patch/viewsort.c` ([albums](albums.md) "View sort card").
-
-- **Artists**: `Search Artists` (closes the card, `search_open_in(SEARCH_ARTISTS)`, the library
-  search if that returns -1), the **Show** group `Artists` / `Album Artists` (glyphs
-  `pod_ic_vsartist`, `pod_ic_vsalbumartist`; the tick follows `artist_type`) and the **Name** sort
-  with its grey line A-Z / Z-A: four rows, `vs_glass4`.
-- **Genres and Composers**: Name alone, `vs_glass1`, no hairline.
-- A tap on the ticked Name row reverses the order, saved first (`home_write_atomic`; a failed save
-  changes nothing), then the list is built again from the top.
-- The Show rows do what the stock switch handler does (`ar_set_type`): set `artist_type`, write
+- **Artists**: `Search Artists` (`search_open_in(SEARCH_ARTISTS)`, the library search if that returns -1),
+  the **Show** group `Artists` / `Album Artists` (the tick follows `artist_type`) and the **Name** sort with
+  its line A-Z / Z-A.
+- **Genres and Composers**: Name alone.
+- **A source**: Search, where it has it, and Name.
+- A tap on Name reverses the order, saved first (`home_write_atomic`; a failed save changes nothing), then the
+  list is built again.
+- The Show rows do what the stock switch handler does (`artists_set_type`): set `artist_type`, write
   `PLAYSET/ARTISTTYPE`, set the stock page's reload flag; then the list is queried and rebuilt. The
   stock toast and style swap are skipped.
 - **Order files** (`/mnt/data/m1plus/`): `artists-sort`, `genres-sort`, `composers-sort`; one
@@ -107,34 +90,32 @@ sort is a small fraction of stock's own, which always runs first.
 - **No count sorts**: stock rows are one representative song each, carry no counts, and a counts
   query would need its own statement, callback and the podcast filter.
 
-Statics are prefixed `ar_`. Memory: the copy of the stock rows, `order` 4 bytes, `rank` 1 byte and
-(Artists) the photo state 2 bits per artist, the 13 text tiles (6.4 KB each with circles), the
-placeholder, the rail disc and chevron, all freed with the window. A tile ring that cannot be made
-closes the page.
-
 ### Long press
 
-On the library's Artists and Album Artists page (not a source, Genres or Composers) a row held `RM_LONG_MS` opens the three-row sheet Play / Shuffle / Pin Artist (Unpin Artist when pinned) (`ar_on_hold`, `ar_sheet`, `ar_pin_rec`: not the Unknown Artist row); the release opens nothing. Play and Shuffle are `songs_play_artist`. `artists_find(name)` is the one-row deque for a name as the page lists it (the split's first name, else the stock row), shared with Look up artist and the Home pins ([pins](pins.md)).
+On the library's Artists and Album Artists page (not a source, Genres or Composers) a held row opens the
+three-row sheet Play / Shuffle / Pin Artist (Unpin Artist when pinned). The Unknown Artist row has none
+(`artists_pinnable`). Play and Shuffle are `songs_play_artist_to`. `artists_find(name)` is the one-row deque
+for a name as the page lists it (the split's first name, else the stock row), shared with Look up artist and
+the Home pins ([pins](pins.md)).
 
 ## Shared furniture, `patch/azlist.c`
 
-Moved out of `patch/songs.c`. The Songs page owns the design ([songs](songs.md) "The A-Z rail").
+The Songs page owns the design ([songs](songs.md) "The A-Z rail").
 
-- `az_sections` (the labelling), the geometry of a list with headers (`az_hdr_y`, `az_row_y`,
-  `az_row_from`, `az_at`, `az_span`, `az_max_scroll`), `az_paint_heads`, the rail (`az_rail_*`) and
-  `az_fit` (a title cut with an ellipsis).
-- A page owns an `az_t` (`sg.al`, `ar.al`, the Albums list's `al.az`, Radio countries) and fills the
-  fields its comment marks `(page)`: widgets, the three label styles, the top of the first header,
-  row height and count, content height. `tools/pod_ui.py` shares the asset side (`azlist_labels`,
-  `azlist_rail`).
+- `az_sections` (the labelling) and `az_flip_letters`, used by the lists' section headings.
+  `az_year_sections` and `az_year_key` give the Albums list its years (`patch/lvalbums.c`).
+- For the AWTK pages with A-Z sections or a rail (Navidrome folders, Radio): the geometry of a list with
+  headers (`az_hdr_y`, `az_row_y`, `az_row_from`, `az_at`, `az_span`, `az_max_scroll`), `az_paint_heads` and
+  the rail (`az_rail_*`). Their owner fills the `az_t` fields the header marks `(page)`. `tools/pod_ui.py`
+  has the asset side (`azlist_labels`, `azlist_rail`).
+- `az_fit` cuts a title with an ellipsis.
 - **The two switches** (Settings > Library): `az_prefs` reads `appearance-index-rail` (Index Rail,
   on unless the file is `0`) and `appearance-headers` (Section Headers, on unless `0`). Rail off:
-  none drawn or touchable, rows keep the full list-row width (chevron 288, text to 278, hairline to
-  310). Headers off: `hdr_h` 0 and no header band. Each page reads them once at open.
+  none drawn or touchable. Headers off: `hdr_h` 0 and no header band. Each page reads them once at open.
 
 ## A tap opens the Albums page scoped to the artist
 
-`albums_open_artist` (`patch/albums.c`, [albums](albums.md) "Scoped to an artist"): the page in the
+`albums_open_artist` (`patch/albums.c`, [albums](albums.md) "Scoped to an artist"): the Albums list in the
 last chosen grid or list mode, the artist's name as title, their albums and, with two or more, the
 All Songs tile last (our Songs page on every song). Its Cover Flow button calls
 `coverflow_artist(list, index, scope)` for the same artist (`CLASS_ARTISTS`, or `CLASS_COMPOSERS`:
@@ -148,7 +129,7 @@ Title), and so does the scoped Cover Flow. Everything below holds for a composer
   (caption "All albums" over the artist, placeholder art, no cache file) and dropped with one.
 - **Covers**: each album takes the cache key of the library album of the same name, so the page
   shows the main page's files and builds only covers the library lacks. Below `IDX_MIN` 24 albums the
-  match is a scan per album (first library row of a name wins); from 24 up `load_artist` builds a
+  match is a scan per album (first library row of a name wins); from 24 up `albums_for_artist` builds a
   temporary case-insensitive hash index of the library's album names (FNV-1a over ASCII-folded
   bytes, first row wins) and frees it after. A refused allocation falls back to the scan. Below 24
   the index costs more than the scans it saves.
@@ -173,9 +154,8 @@ automatically), or one picked online for one artist: **Find Artist Photo** on th
 
 A library source's Artists and artist pages ([subsonic](subsonic.md)) never look for a photo file of
 the library. Their picture is the file `src->cover` names for the artist record (Subsonic: the
-server's artist image in its own cover folder). A row with it decodes into the same 40 px circle
-(`ar_src_row`; a portrait file is cut from its top third, as `pv_square` cuts the library's). While
-it is fetched the circle is the placeholder with the cover spinner; with none it is the placeholder.
+server's artist image in its own cover folder). A row with it decodes into the same 40 px circle;
+while it is fetched, or with none, the circle is the placeholder.
 
 ### Discovery (worker, per artist)
 
@@ -239,7 +219,7 @@ first 4096 bytes, read once per build or tap.
   **The first spelling seen** is the row's name. A blank field or one that splits to nothing is the
   "Unknown Artist" row (id -1, last). Rows are page-owned records (`REC_ID` 1.., type 4, **`REC_CLASS`
   = `AS_MARK`** `0x41535031`, which stock rows leave 0: `as_is_row`), up to `MAX_ARTISTS` names.
-  `ar_sort`, sections, rail, Z-A, photos and the card work on them as on stock rows. Without songs or
+  Order, sections, rail, Z-A, photos and the card work on them as on stock rows. Without songs or
   memory the page falls back to the stock query.
 - **An artist's albums** (`as_albums`, reached through `coverflow_artist_albums`, so the Albums page,
   Cover Flow and the All Songs tile all use it): library album rows whose album name is the album of
@@ -250,7 +230,7 @@ first 4096 bytes, read once per build or tap.
 - **An artist's songs** (`as_fill`, `as_load`): copies of the library records whose field splits to
   the name, in library order, handed over as stock hands a class query's rows. `songs_artist_list`
   calls `as_load`, which first runs the two stock queries on the name so the browsing record is what
-  the stock artist songs page leaves (class `0xff11`). Our Songs page (`sg.split`) reads with
+  the stock artist songs page leaves (class `0xff11`). Our Songs page (`songs_list_t.split`) reads with
   `as_fill` in place of `loadLocalClassList(0xff11)`, so the stock query never decides which songs
   show. Delete and Add to Playlist work unchanged on these records (the generic class `0xff11`
   paths).
@@ -264,7 +244,7 @@ first 4096 bytes, read once per build or tap.
   same.
 - **Search** (`se_load`): with the setting on (and not Album Artists) the artist list is `as_rows`, so
   a name that occurs only inside another's field is found and a tap opens that name's scoped page.
-- **Look up artist** (`pm_on_lookup_artist`): the artist is the first name of the playing track's
+- **Look up artist** (`pm_goto(1)`): the artist is the first name of the playing track's
   field (`as_first_row`) and the scoped page opens on it, never the joined name's empty page. There
   is no chooser. The row menu has no artist action.
 - **Photos** (`cc_build_add_artist`, the artist stage of `hc_on_start`): the Home pass opens a
@@ -276,8 +256,8 @@ first 4096 bytes, read once per build or tap.
   turning it on or off. The pass walks albums, not songs, so names only on some tracks of an album
   are not looked at.
 - **Design**: a small branch in the stock path, not a `lib_src_t`. A non-NULL source means Navidrome
-  in many places (`ar.src`, `al.src`, `sg.src`: no cover-cache worker, no Select / Cover Flow caps,
-  synthetic ids), and a wrapper would have to switch each of those off again. The row marker keeps
+  in many places (a page with a source has no cover-cache worker, no Select / Cover Flow caps,
+  and synthetic ids), and a wrapper would have to switch each of those off again. The row marker keeps
   the local library's covers, workers, select, sheet and Cover Flow and replaces only the four calls
   keyed on the whole field (`coverflow_artist_albums`, `songs_artist_list`, `cc_open_album`, the
   Songs page's read and play). Nothing is stored: every answer is computed from the library when
@@ -326,7 +306,7 @@ gives `R&B` and `Soul` with the slash on):
   A-Z sections the page cuts by `cc_name_initial` stay in order; the "Unknown Genre"
   row (id -1) comes last, and exists when the stock list has its row or a tag names nothing. Rows are
   page-owned records (`REC_ID` 1.., type 4, **`REC_CLASS` = `GS_MARK`** `0x47535031`: `gs_is_row`). The
-  page keeps them in `ar.split` (so the foreground check reads `gs_rows` again, and Z-A, sections and
+  page's `split` flag is set (so the foreground check reads `gs_rows` again, and Z-A, sections and
   the rail work as for stock rows). Without the list or memory the page falls back to the stock rows.
 - **A genre's songs** (`gs_fill`, `gs_tracks`): the stock genre list is read again; every tag that
   splits to the name (a cheap substring test first) is replayed through the stock query, the browsing
@@ -338,12 +318,12 @@ gives `R&B` and `Soul` with the slash on):
   `style='<tag, quotes doubled>' COLLATE NOCASE and <podcast filter>` instead: `Rock; 80s_` never returns
   `Rock; 80sX`, and a 130-byte tag answers in full. The Unknown row's stock query is left as it is. A song has one tag, so nothing is listed twice. The Unknown Genre row asks
   the stock Unknown row and every tag that names nothing, each as its own row would be. At most 512
-  tags answer one name. Our Songs page (`sg.gsplit`, opened by `songs_open_genre_split`, no fallback to
+  tags answer one name. Our Songs page (`songs_list_t.gsplit`, opened by `songs_open_genre_split`, no fallback to
   the stock page: the stock query on a split name finds nothing) reads with `gs_fill` in place of
   `loadLocalClassList(0xff09)`.
 - **Play**: as the artist split: `so_play_own`, class All Songs `0xf001`.
 - **Delete and Add to Playlist** (Select, and a row's menu): on a split page they pass the generic
-  songtable class `0xf001` (`sg_op_cls`), never `0xff09` keyed on the split name; both loops work from
+  songtable class `0xf001` (`lsg_cls`), never `0xff09` keyed on the split name; both loops work from
   the selected records of the page's list, which are the real songs of every tag. The page reads its
   list again through `gs_fill`.
 - **Limits**: names beyond 20,000 are dropped; a name beyond 255 bytes (`GS_NAME`, the Songs page's
@@ -446,11 +426,10 @@ job (`CC_RECHECK_JOB`, `ap_recheck_job`), per artist key:
   full pass can still find a photo in a parent folder. With the map, a miss becomes the marker.
 - A result that made, replaced or removed a photo bumps `ap_epoch()`.
 
-The open artist page polls its own set (`al_on_build`, 500 ms) and, when it is over, switches the
-circle in place or reads a replaced photo again. The Artists page behind learns on
-`EVT_WINDOW_TO_FG` (`ar_on_fg`): when `ap_epoch` moved the tiles and 2-bit states are dropped and
-every circle decoded again. Rows still unknown are retried while a set runs (`cc_build_active`,
-every 1 s, `ar_on_retry`) and once when it ends.
+The open artist page (`patch/lvalbums.c`) asks once its own covers are built (`albums_recheck`), polls the
+set and, when it is over, reads the photo again. The Artists page behind learns when it is in front again: when
+`ap_epoch` moved, every circle is decoded again. A row whose file was missing while a set ran
+(`cc_build_active`) is looked at again once the set ends.
 
 ### Showing the photos
 
@@ -462,25 +441,16 @@ there yet). The lead is the text before the earliest of `" feat. "`, `" ft. "`, 
 `" & "`, `" x "`, `", "`, `"; "` (ASCII case folded); none when there is no separator, the lead is
 empty or over 260 bytes, or its key equals the name's.
 
-**Rows.** `ar.photo` sizes the text ring's `grid_t` as 40 px circles (corners cut in the bitmap's
-alpha so the press fill shows behind). Each tile's `art` is 0 not looked at, 1 the circle bitmap, 2
-placeholder. `ar.pst` keeps 2 bits per display position (`AP_UNKNOWN` 0, `AP_PHOTO` 1, `AP_NONE` 2,
-`AP_LEAD` 3), so a row that scrolls out of the 13-tile ring and back is not looked at again when its
-answer was "none". The "Unknown Artist" row is never looked up. Paint opens no file and decodes
-nothing.
+**Rows.** A circle is looked up and decoded as its row comes near the view, one a tick, nearest the middle
+first, and nothing while the list moves (`ap_lookup`, then the -44 file cut to a circle). The "Unknown Artist"
+row is never looked up. **The decode is on the UI thread**, because the stock image loader is not thread safe
+and the cover worker owns no UI objects. The cache files themselves are made on the worker.
 
-**Loader** (`ar_on_photo`, 16 ms): one row a tick, nearest the middle first: `ap_lookup` then
-`grid_art_url` (the centred square of the -44 file box-reduced to 40 px). Nothing happens while the
-list moves. **The decode is on the UI thread**, one 44 px JPEG a tick like the Albums and Search
-covers, because the stock image loader is not thread safe and the cover worker owns no UI objects.
-The cache files themselves are made on the worker.
-
-**Placeholder** (`ap_placeholder(win, d)`, made at open and after every list rebuild; also 88 px for
-the artist page): a `#333333` circle with the Lucide `mic-vocal` glyph in `#8C8C8C` at 0.52 of the
+**Placeholder** (`ap_placeholder(win, d)`): a `#333333` circle with the Lucide `mic-vocal` glyph in `#8C8C8C` at 0.52 of the
 diameter (`pod_ic_ar_art`, `mod_icons.ARTIST_ART`), edge cut by `ap_circle`.
 
-**The artist page's header**: [albums](albums.md) "Scoped to an artist". With no photo the page has
-the same header without the circle (no placeholder there), the name and pills `PH_SHIFT` 96 higher.
+**The artist page's header**: [albums](albums.md) "Scoped to an artist". With no photo the header has no
+circle and no placeholder.
 
 **Developer > Cache > Artist Photos** card (`INFO_APHOTOS` / `INFO_ANONE`): **Photos** counts
 `a<8 hex>-44.jpg` files with a picture, **None** the empty ones, read in the Cache page's bounded
@@ -488,8 +458,7 @@ steps (`CP_ADIR`).
 
 ## Returning to the page
 
-The local list (Artists, Album Artists, Genres, Composers) is read once at open and again when the
-page returns to the foreground (`ar_on_fg`, `ar_local_changed`): the stock query is compared with the
-page's rows (`ls_same_list`) and a different or now-empty list is read again with the scroll position
-kept (`ar_load(1)`). Songs deleted on an album page above leave an artist that has none, and a row
-never opens a stale one. The same list is not copied again.
+The local list (Artists, Album Artists, Genres, Composers) is read at open and asked again when the page is in
+front again (`artists_changed`): the stock query, or the split's rows, is compared with the page's rows
+(`ls_same_list`) and a different or now-empty list is read again. Songs deleted on an album page above leave an
+artist that has none, and a row never opens a stale one. An unchanged list is not copied again.

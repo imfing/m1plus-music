@@ -1,25 +1,24 @@
 # Vinyl Mode
 
-**Sources:** `patch/vinyl.c`, `tools/vinyl_art.py` (design drawing code and installed layers),
-`tools/pod_ui.py` (`build_vinyl_page`), `tools/mod_icons.py` (pictures and the `pod_ic_vinyl` glyph),
+**Sources:** `patch/vinyl.c`, `patch/lvgl/lvpix.c` (LVGL fullscreen pixel view), `tools/vinyl_art.py`
+(design drawing code and installed layers), `tools/mod_icons.py` (pictures and the `pod_ic_vinyl` glyph),
 `VN_*` in `offsets.inc`.
-A fullscreen portrait turntable Now Playing page, opened from the More sheet's Display Mode page or
-by the Idle Display timer ([bigcover](bigcover.md)). The record lies off the left edge, its label is
+A fullscreen portrait turntable Now Playing page, opened from LVGL Now Playing's More sheet Display Mode
+page (`lvp_more_act`) or by the Idle Display timer (`lvp_idle`, [bigcover](bigcover.md)). The record lies off the left edge, its label is
 the playing track's cover and turns at 33 1/3 rpm while playing. A tonearm on a raised plate rests
 on the groove (outer to inner as the track plays) and parks straight down when paused. Three round
 keys at the bottom right: previous, play / pause, next. Tap the record to pause or resume, the
-top-left chevron to close. No hook, no boot work, one page timer. Neutral greys only; no brand marks.
+top-left chevron to close. No hook, no boot work, hosted by `lvpix_view` (`lvh_open_fullscreen`). Neutral greys only; no brand marks.
 
 ## The page
 
-- **Window:** fullscreen, one view `vinyl_view` (320 x 480, the touch target, painted by the payload
-  in its `EVT_AFTER_PAINT`) and ordinary AWTK labels over it: `vn_title` (22 px, #F4F4F6; drawn once, in the
-  bold `lyrics` face when its code points are all in `lyrics.ttf`, else in the default font: see
-  "Title face"), `vn_artist` (15), `vn_times` (12, `m:ss  -m:ss`),
-  `vn_status` (10, `VOL 42 | FLAC | 21:07`). They are insensitive `hscroll_label`s that never scroll
-  and end in an ellipsis, placed from `vinyl_art.TEXT`. Portrait, so no rotated-text path.
-- **Frame:** a 320 x 480 RGBA bitmap the page owns, composed from the layers below. The paint blits it
-  1:1 and the timer invalidates only what changed.
+- **Window:** fullscreen LVGL host (`lvh_open_fullscreen(&vn_page)` on `lvpix_view` in `patch/lvgl/lvpix.c`),
+  displaying the 320 x 480 RGBA frame buffer (`vn.frame`) and four LVGL text overlays (`vn.lv.label[0..3]`,
+  geometry `vn_lab_geo` from `vinyl_art.TEXT`, colours `vn_lab_rgb`): title (22 px, bold `lyrics` face when
+  `ly_latin` holds), artist (15), times (12, `m:ss  -m:ss`) and status (10, `VOL 42 | FLAC | 21:07`). Portrait,
+  so no rotated-text path.
+- **Frame:** a 320 x 480 RGBA buffer the page owns, composed from the layers below; `vn_flush` marks only what
+  changed dirty via `lvpix_dirty`.
 
 | Picture | Holds |
 | --- | --- |
@@ -106,41 +105,41 @@ designs are `vinyl_art.THEMES` (`use(theme)`).
 - A theme changes six pictures: `vinyl_base`, `vinyl_lid`, `vinyl_arm`, `vinyl_armsh`, `vinyl_cap`,
   `vinyl_keys`. Snow's names end in `_white` (`vinyl_art.tname`, `vn_names`). `vinyl_label` and
   `vinyl_rec` are shared.
-- Label colours live in the page asset: `m1plus_vinyl` (Graphite), `m1plus_vinyl_white` (Snow,
-  `vinyl_art.text_rgb`; `vn_pages` opens the saved one). No stock call is needed to recolour.
+- Label colours live in `vn_lab_rgb[VN_THEMES][4]` (`vinyl_art.text_rgb`), selected by `vn.theme` in `vn_begin`. No separate page asset or stock call is needed.
 - No run-time cost: the page loads its theme's pictures instead of Graphite's.
 
 ## Touch
 
-Taps only. The view binds pointer DOWN, UP and ABORT: no MOVE handler, no `widget_grab`, every handler
-returns `RET_OK`, so the stock pull-down works (see [tape](tape.md) "Touch"). What a touch began on
-decides; it must end on the same thing.
+Taps only, delivered by `lvpix_view` to `vn_act` (`LVPIX_DOWN`, `LVPIX_UP`, `LVPIX_ABORT`), so the
+pull-down works (see [tape](tape.md) "Touch"). What a touch began on (`vn_hit`) decides; it must end on
+the same thing.
 
 | Began and ended on | Does |
 | --- | --- |
-| the chevron, (0, 0)..(52, 44) | `navigator_back()` |
+| the chevron, (0, 0)..(52, 44) | `lvh_back()` |
 | the play key's column (x 223..269, y 420..480) | `playpause_quick_click()` |
-| the previous / next column (170..223 / 269..318) | `prev_quick_click(e, 0)` / `next_quick_click(e, 0)` with the UP event (stock ignores a click within 1 s of the last) |
+| the previous / next column (170..223 / 269..318) | `prev_quick_click(e, 0)` / `next_quick_click(e, 0)` (stock ignores a click within 1 s of the last) |
 | the record (radius 162, above the band), moving under 14 px, opened from the More sheet | `playpause_quick_click()` |
-| the same tap, page opened by Now Playing's timer (`vinyl_open_idle`) | `navigator_back()`, like the chevron |
+| the same tap, page opened by Now Playing's timer (`vinyl_open_idle`) | `lvh_back()`, like the chevron |
 | anything else, a drag, an abort | nothing |
 
-`vinyl_open_idle` (called only by `bc_timed_open`) is `vinyl_open` plus `vn.idle = 1`. The flag lives
-in the page state, so destroy clears it. A timed open on an existing page leaves its flag as it was.
+`vinyl_open_idle` (called by `lvp_idle` in `patch/lvplay.c`) is `vinyl_open` with `vn.idle = 1`. The flag lives
+in the page state, so `vn_end` clears it. A timed open on an existing page leaves its flag as it was.
 
-A key is drawn pressed from DOWN until the touch ends, and only its cell is invalidated. After an
+A key is drawn pressed from `LVPIX_DOWN` until the touch ends, and only its cell is invalidated. After an
 action the page looks again at once. Previous / next are the stock functions the Now Playing buttons
 call (`IPOD_PINS`). No click sound.
 
 ## Timer and idle power
 
-`vn_first` (a 50 ms one-shot) makes the first full draw and starts `vn_tick` at 50 ms while anything
-moves (playing, the record slowing, the arm swinging) and 500 ms at rest, changed in place with
-`timer_modify`. It is removed on `EVT_WINDOW_TO_BG` and added again on `TO_FG`; destroy removes it
-and frees the bitmaps. While the screen is off (`m1_screen_lit`) a tick draws nothing and the interval
-is `POD_DARK_MS` (1 s); the first lit tick catches up, its step capped at `VN_DT_MAX` (100 ms). A page
-opened dark waits for the light. Stock's screen-off runs unless Settings > Now Playing > Display Mode > Keep Screen
-On is on while playing ([bigcover](bigcover.md#keep-screen-on)).
+`vn_begin` loads the layers and registers `vn.lv` with `lvpix_give`. `vn_work` makes the first full draw
+(`vn.first_done`) and paces subsequent `vn_update` calls at `VN_PLAY_MS` (50 ms) while anything moves
+(playing, the record slowing, the arm swinging) and `VN_IDLE_MS` (500 ms) at rest. `vn_front` triggers
+a fresh draw on return to the foreground, `vn_park` releases any held key, and `vn_end` frees the frame
+and bitmaps. While the screen is off, the LVGL host pauses `vn_work` and calls `vn_dark` (noting scrobble
+progress only); the first lit `vn_work` catches up with its step capped at `VN_DT_MAX` (100 ms). Stock's
+screen-off runs unless Settings > Now Playing > Display Mode > Keep Screen On is on while playing
+(`idle_keep_awake`, [bigcover](bigcover.md#keep-screen-on)).
 
 **Cost.** `vn_arm_draw` composes each row once over the
 columns the old or new arm can touch, so arm swings stay under the 50 ms tick.
@@ -151,10 +150,8 @@ can draw during it. `VN_DT_MAX` keeps the tick after it from leaping.
 ## Safety and fallbacks
 
 - No hook, no patched word, no new pin: every stock call is already pinned.
-- A page that fails to open (no window, widget or picture, wrong size, no memory) frees what it made,
-  goes back with `navigator_back` and returns -1. The More sheet closes only after the page is up
-  (`pm_on_vinyl`).
-- The labels are insensitive; the only visible, sensitive widget is `vinyl_view`.
+- A page that fails to open in `vn_begin` frees its resources in `vn_end` and returns -1. `lvp_more_act`
+  (`patch/lvplay.c`) opens `vinyl_open()` from the Display Mode sheet.
 
 ## Limits
 

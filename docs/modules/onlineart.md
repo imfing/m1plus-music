@@ -1,8 +1,9 @@
 # Find Cover & Lyrics
 
-**Sources:** `patch/onlineart.c`, "Find Cover & Lyrics" in `patch/pcnet.c`, `patch/pcjson.c`,
-`patch/artistphoto.c`; page asset `ui/m1plus_onlineart.bin` (`build_onlineart_page` in
-`tools/pod_ui.py`). **Sources of data:**
+**Sources:** `patch/lvonlineart.c` / `lvonlineart.h` + `patch/lvgl/lvlist.c` (LVGL page),
+`patch/onlineart.c` (entries, shared helpers, AWTK fallback), "Find Cover & Lyrics" in `patch/pcnet.c`,
+`patch/pcjson.c`, `patch/artistphoto.c`; AWTK fallback asset `ui/m1plus_onlineart.bin`
+(`build_onlineart_page` in `tools/pod_ui.py`). **Sources of data:**
 iTunes Search API and Deezer (covers), LRCLIB (lyrics), Deezer and NetEase (artist photos).
 
 An online lookup for the playing track: the album's cover from iTunes, then Deezer, and the
@@ -17,18 +18,21 @@ the Podcasts worker's libcurl client ([network](network.md)).
 - **The row** (More sheet, page 2, between A-B repeat and Delete): glyph `pod_ic_art` and
   **Cover & Lyrics**. With Wi-Fi off (checked each time page 2 shows) it is dimmed and
   insensitive. For a server track ([subsonic](subsonic.md)) it is always dimmed:
-  `onlineart_open` refuses it (`oa_track`), as there is no local album key to write a cover
+  `lvonlineart_open` refuses it (`lvoa_open_track`), as there is no local album key to write a cover
   under and no file beside which `.lrc` and `folder.jpg` go. A podcast episode or audiobook part
   has no such row: its More page leaves it out.
 - **The lyrics page's link**: under "No lyrics" on Now Playing's lyrics page, with the Wi-Fi on, an
   underlined **Find Lyrics** opens the same page on its Lyrics tab (`onlineart_open_lyrics`; both
   lookups start as ever). `onlineart_can()` tells the link whether the page takes the playing
   track ([lyrics](lyrics.md) "Find Lyrics link").
-- **The page** has the Search page's frame, 6 px lower (`OA_DY`: under the 50 px navbar, not under
-  the field, so the line is at y 88 and the list from y 90): chip row **Covers** / **Lyrics** (opens on Covers),
-  a state line, and a scrolling list. Both lookups start when the page opens; each tab keeps its
-  scroll position. The lookup runs once, on open. Back (or Now Playing) cancels what is running;
-  Back inside a detail or confirmation returns to the tabs first.
+- **The page:** `onlineart_open`, `onlineart_open_lyrics` and `onlineart_open_artist` open the
+  single-window LVGL controller (`lvonlineart_open`, `lvonlineart_open_lyrics`,
+  `lvonlineart_open_artist` in `patch/lvonlineart.c` on `lvl_view` in `patch/lvgl/lvlist.c`,
+  [lvgl](lvgl.md#settings-and-grouped-cards)), with **Covers | Lyrics** segmented control, 3-column
+  cover grid, lyrics list, full-resolution preview and stripped lyrics detail; `patch/onlineart.c`
+  (`ui/m1plus_onlineart.bin`, chip row under the 50 px navbar at `OA_DY`) stays as AWTK fallback.
+  Both lookups start when the page opens; each tab keeps its scroll position. Back (or Now Playing)
+  cancels what is running; Back inside a detail or confirmation returns to the tabs first.
 - **Covers**: thumbnails (88 px, three a row): the first six iTunes albums that have a picture,
   then Deezer's, twelve in all. **A tap saves nothing.** It opens the **confirmation**: the
   larger picture (600 px iTunes, 500 px Deezer, fetched by `pn_art_fetch`, never an upscaled
@@ -116,9 +120,9 @@ off. The user agent is `M1PlusMusic/1.0 (https://github.com/imfing/m1plus-mod)`.
   save of the playing track's file (the name less its extension still matches the playing path)
   the page does what stock does after its own lyric download: `mclLoadExLyric()` (clears the
   lyric deque, reads the file; safe on the UI thread, `start_playqueue` runs it there) and
-  `force_refreshflag` = 1, so Now Playing's next 500 ms tick rebuilds the `scroll_lrc` rows
-  (also from none to some). It then calls `ly_reload`, because the [lyrics page](lyrics.md)'s
-  row signature has no text and cannot see same-shaped replacement lyrics. A track change while the page is open skips the reload; a failed save does neither.
+  `force_refreshflag` = 1, so Now Playing's next tick rebuilds its lyrics view; on return to LVGL
+  Now Playing, `lvp_front` calls `lvly_look(&lvp.m.ly, 1)` to force a fresh reload even for
+  same-shaped replacement lyrics. A track change while the page is open skips the reload; a failed save does neither.
 - Scratch in `/mnt/mmc/.m1plus/art/` (thumbnails, `pick.src`, `full.*`, `l<n>.txt`) is removed by
   the next lookup and by the page's destroy when no worker runs.
 

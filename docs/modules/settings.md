@@ -1,6 +1,6 @@
 # Settings and launcher
 
-**Sources:** `patch/m1plus.c`, `patch/home.c`, `patch/setfiles.c`, `patch/keyspower.c`,
+**Sources:** `patch/m1plus.c`, `patch/lvset.c`, `patch/lvgl/lvcard.c`, `patch/home.c`, `patch/setfiles.c`, `patch/keyspower.c`,
 `patch/datetime.c`, `patch/playset.c`, `patch/battery.c`, `patch/pcregion.c`, `tools/pod_settings.py`,
 `tools/pod_ui.py`, `tools/pod_pages.py`. User instructions are in
 the [settings guide](../settings-guide.md).
@@ -18,7 +18,7 @@ settings-file table and the stock pages we open; a page with its own doc is a po
 | | Network Services | AirPlay and DLNA switches, SyncLink, Wi-Fi Transfer; stock's page stays under All System Settings | [wifi-transfer](wifi-transfer.md) |
 | | Home Screen | Main Menu / Sections / Extras, Regenerate Daily Mix | [dailymix](dailymix.md), [menu](menu.md) |
 | | Library | [Update Library](libupdate.md), Rebuild rows, Split Artists, Split Genres, List Navigation, Folders, Cover Flow, Podcasts, Scrobbling | [albums](albums.md), [podcasts](podcasts.md), [scrobble](scrobble.md) |
-| | Now Playing | Display Mode (Keep Screen On, Cassette Theme, Vinyl Record / Base), Idle Display, Lyrics Text Size, Cover Shrink, Center Info | [tape](tape.md), [bigcover](bigcover.md) |
+| | Now Playing | Display Mode (Keep Screen On, Cassette Theme, Vinyl Record / Base), Idle Display, Lyrics Text Size, Cover Shrink, Status Bar, Center Info | [tape](tape.md), [bigcover](bigcover.md) |
 | **Playback** | EQ | our Equalizer page | [peq](peq.md) |
 | | Playback Settings | our hub `m1plus_playset` (modes) with sub-pages `m1plus_psvolume` (Volume & Sound) and `m1plus_psoutput` (Output) | [playset](playset.md), [crossfade](crossfade.md), [nextalbum](nextalbum.md) |
 | (card) | General | About, Software Update; Date & Time, Keyboards, Language | [General](#general) |
@@ -31,55 +31,33 @@ settings-file table and the stock pages we open; a page with its own doc is a po
 | | Keyboards | three switch rows | [Keyboards](#keyboards) |
 | | Language | value row (the language's own name), our picker | [language](language.md) |
 | | About | our page | [About](#about) |
-| (last card) | All System Settings | stock's list (its Theme row is removed), the fallback to every stock page, incl. Firmware Update, Regulatory, Format Storage and Reset | [theme](theme.md) |
+| (last card) | All System Settings | stock's list (no Theme row), the fallback to every stock page, incl. Firmware Update, Regulatory, Format Storage and Reset | [theme](theme.md) |
 | **Developer** | Startup | Boot to M1+ Music, Open Shanling Home | [home guard](home-guard.md) |
 | | Tools | Screenshot, Cache, Settings Files, Card Script | [screenshot](screenshot.md), [Cache](#cache), [Settings Files](#settings-files), [Card Script](cardrun.md#developer-page) |
 | | Reset | Reset All Settings | [Reset All Settings](#reset-all-settings) |
 
 ## Cards
 
-The design is `tools/preview/preview_settings.py` (it draws the built tree's own assets). The numbers are
-in `tools/pod_settings.py`, shared by `tools/pod_ui.py build_cards_page`, the preview and the tests. A
-page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of kind `cards`.
+Declarative `cards` pages (`Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py`, compiled
+into `POD_LVSET_PAGES[]` in `lvpages.h` by `tools/pod.py`) are rendered by LVGL (`lvset_open` in
+`patch/lvset.c` + `lvc_view` in `patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)) in
+one 10-level stack with collapsing large titles, switches, capsule sliders, pickers, QR/Hero cards
+and left-edge swipe back. Dedicated LVGL controllers handle custom cards and editors (`patch/lvedit.c`,
+`patch/lvextra_pages.c`, `patch/lvpeq.c`, `patch/lvwifi.c`, `patch/lvbt.c`, `patch/lvndsrv.c`,
+`patch/lvstats.c`). When `lvset_open` cannot open (or for the Home entry instance), `open_page` falls
+back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_ui.py`, preview
+`tools/preview/preview_settings.py`):
 
-- The list is the stock `list_view` > `scroll_view` (310 wide) + `scroll_bar_m`; rows are stock
-  `list_item`s.
-- **The layouter stacks the children.** Stock's `list_view` layouter ignores a child's `y`: it puts every
-  visible child at the running y in child order and sums the heights into `virtual_h`. So a page is only a
-  column of full-width items in display order: a 10 px spacer (`pod_top`), the rows, headers
-  (`pod_sec<n>`, 40), notes (`pod_note<n>`, 34), gaps (`pod_gap<n>`, 20) and a 10 px spacer (`pod_end`).
-  Nothing relies on an asset's own x, y or width.
-- **A card is drawn by its rows.** Each row's background is a picture piece, `pod_cd_single`, `_top`,
-  `_mid` or `_bot` (320 x 52): the card (x 10..310, `#1C1C1E`, radius 12 on the corners the piece has) is
-  baked in and the rest is transparent. `pod_cd_<piece>_down` is the pressed grey `#2C2C2E`. A piece
-  depends only on the rows around it in the layout, so a hidden neighbour never breaks a card.
-- Row children are row-relative: glyph at x 22, label at 58 (24 without glyph), a `#333333` hairline from
-  the label to x 310 on every row but a card's last.
-- **Right side, by ink:**
-
-  | Kind | Look |
-  |---|---|
-  | link | chevron `pod_chev` (10 x 16, `#8A8A8A`) at x 288, label ending at 278 |
-  | value | grey `#AAAAAA` 18 px text 8 px left of the chevron; the payload sizes it and gives the label the rest (`value_fit`) |
-  | switch | stock `sset_on` / `sset_off` image |
-  | picker row | no glyph; a check on the chosen row |
-  | action | nothing (Update Library, Regenerate Daily Mix, Rebuild rows, Open Shanling Home, Screenshot) |
-
-  `pod_pages.row_kind` says which a row is.
-- **Headers and notes.** Headers are `#AAAAAA` 18 px, notes 15 px. Their grey label box starts at x 21 and
-  the text ink at x 24, flush with the row glyphs' ink. The Now Playing navbar button is `ah_nav_np`; the
-  navbar fade stays hidden because the first card sits 10 px under the bar.
-- **Hidden** is `visible=false` and `sensitive=false` (the layouter then skips the item). Headers, notes,
-  spacers, glyphs and accessories are never sensitive.
-- **Wrapping notes.** A `Note` with `lines > 1`, a centred note or a `Hero` description is a plain label
-  and wraps only after `label_set_line_wrap`. `tools/pod.py` writes `Page.wrap_notes()` as the page's
-  `wrap_notes` field and `open_page` turns the wrap on, so no page or note number is hardcoded. Five layout
-  items serve the Wi-Fi Transfer page ([wifi-transfer](wifi-transfer.md)): `Hero(glyph, title, text)` (a
-  rounded tile with a white glyph, a 22 px title and a wrapping 14 px grey description, all centred),
-  `QrCard(hero)` (a hidden view as high as the hero, placed at its y and adding no height: the payload shows
-  one of the two), `BigCard()` (one tall card with a large centred label the payload fills),
-  `Note(center=True)` (a centred wrapping footer at the note size) and `QrPill(text)` (a small flat pill the
-  payload sizes to its label).
+- **AWTK layout:** stock `list_view > scroll_view` (310 wide) + `scroll_bar_m` stacking full-width
+  items in child order: 10 px `pod_top` / `pod_end` spacers, 52 px `list_item` rows (baked card pieces
+  `pod_cd_single/_top/_mid/_bot`, `#1C1C1E`, radius 12; pressed `_down` `#2C2C2E`; glyph x 22, label
+  x 58 or 24, `#333333` hairline except card bottom), 40 px headers (`pod_sec<n>`), 34 px notes
+  (`pod_note<n>`) and 20 px gaps (`pod_gap<n>`).
+- **Right side (`pod_pages.row_kind`):** link (`pod_chev` at x 288), value (`#AAAAAA` 18 px via
+  `value_fit` + chevron), switch (`sset_on` / `sset_off`), picker check, or plain action.
+- **Hidden & wrapping:** hidden items set `visible=false` and `sensitive=false`. `Page.wrap_notes()`
+  enables line wrap in `open_page` on multi-line notes and Wi-Fi Transfer items (`Hero`, `QrCard`,
+  `BigCard`, `Note(center=True)`, `QrPill`; [wifi-transfer](wifi-transfer.md)).
 
 ## Page notes
 
@@ -137,9 +115,8 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
   "Applies the next time Cassette Mode opens"; [tape](tape.md)) and under the Vinyl Mode header **Record**
   and **Base**; **Idle Display** (Off, Album Cover, Cassette, Vinyl, Lyrics or VU Meter; note "Shown after
   10 seconds on Now Playing."; [bigcover](bigcover.md)); **Lyrics Text Size** (Small / Medium / Large;
-  [lyrics](lyrics.md)); the **Cover Shrink** switch (on by default; note "Shrinks the cover while
-  paused."); and last **Center Info** (Off / Track Position / Audio Quality, picker with the note "For
-  example 5/10, or FLAC 24/96."; row note "Shown between the elapsed and remaining times.";
+  [lyrics](lyrics.md)); the switches **Cover Shrink** (on by default) and **Status Bar** (off by
+  default); and last **Center Info** (Off / Track Position / Audio Quality, picker;
   [nowplaying](nowplaying.md)).
 - **Display, Buttons & Power, Sleep Timer, Language, Equalizer.** Own docs: [display](display.md),
   [keyspower](keyspower.md), [sleeptimer](sleeptimer.md), [language](language.md), [peq](peq.md). Each reads
@@ -202,7 +179,8 @@ page is a `Page(layout=[Row, Hdr, Note, GAP ...])` in `tools/pod_pages.py` of ki
 | `lockscreen-layout` | Lock Screen > Player Style | `1` Mini Player; missing/other Large Cover (the default); applies the next time the lock screen opens ([lockscreen](lockscreen.md)) |
 | `nowplaying-idle` | Idle Display | `1` Cassette, `2` Vinyl, `3` Lyrics; missing/other Album Cover (Off is stock's Cover mode byte) ([bigcover](bigcover.md) "Idle view") |
 | `nowplaying-position` | Center Info | `1` Track Position, `2` Audio Quality; missing/other Off (the default) ([nowplaying](nowplaying.md) "Center info") |
-| `nowplaying-shrink` | Cover Shrink | `0` off (the cover stays full size); missing/other on (the default) ([nowplaying](nowplaying.md) "Paused cover") |
+| `nowplaying-shrink` | Cover Shrink | `0` off; else on (the default) ([nowplaying](nowplaying.md) "Paused cover") |
+| `nowplaying-bar` | Status Bar | `1` on; else off (the default) ([nowplaying](nowplaying.md#status-bar)) |
 | `nowplaying-awake` | Keep Screen On | `1` on (keeps the screen on while playing in a display mode); missing/other off (the default) ([bigcover](bigcover.md#keep-screen-on)) |
 | `nowplaying-tip` | (none: Now Playing's close tip) | one digit: missing/`0` the tip is still to come, anything else shown ([nowplaying](nowplaying.md) "Close tip") |
 | `nowplaying-lyrics-size` | Lyrics Text Size | `0` Small (22 px), `1` Medium (26), `2` Large (30); missing/other Large (the default) ([lyrics](lyrics.md) "Text size") |
@@ -397,7 +375,7 @@ saved layer (`keyboard-last`).
 ## Settings Files
 
 Settings > Developer > Tools > **Settings Files** opens `m1plus_files`: the payload's own files as raw
-values. Labels are the file names (identifiers, untranslated). Everything is read once by `setfiles_open`
+values. Labels are the file names (untranslated). Everything is read once by `setfiles_open`
 as the page opens; a refresh on coming back reads nothing, and there is no timer.
 
 - **Card 1:** the guard files in `/mnt/data` (`m1plus-start` its character; `m1plus-run`, `m1plus-bad`,

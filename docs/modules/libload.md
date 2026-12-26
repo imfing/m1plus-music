@@ -1,7 +1,6 @@
 # Library list hand-over
 
-**Sources:** `patch/libload.c`, `patch/covercache.c` (`cc_class_copy`), `patch/artists.c`
-(`ar_load`), `patch/dailymix.c` (`dm_ph_copy`).
+**Sources:** `patch/libload.c`, `patch/covercache.c` (`cc_class_copy`), `patch/dailymix.c` (`dm_ph_copy`).
 Every local list (Songs, Albums, Artists, Most Played, Recently Played, Favourites, a playlist's
 or an album's songs) is read by stock's `loadLocalClassList(cls)`. Payload hook 29
 ([payload](payload.md)) removes the copies that function made, and the pages no longer keep a
@@ -43,7 +42,7 @@ For a local list of N records read over M old ones, peak records fall from `max(
 - `*pdeq_showlist` is empty afterwards. A page that shows the stock list checks it
   (`grid_list_same`: pointer, size, first record) and reads again.
 - Lists read for one scan are freed after it: the Albums page's Recently Added / Year scan
-  (`so_stats`) and the Artists page's foreground comparison (`ar_local_changed`).
+  (`so_stats`).
 - Daily Mix copies its picks from the library list read while it is still the show list, and
   reads the library a second time only when another query came between.
 

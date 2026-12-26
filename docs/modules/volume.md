@@ -1,16 +1,20 @@
 # Volume page
 
-**Sources:** `patch/volume.c`, `tools/pod_pages.py` (`VOLUME_PAGE`, `VolumeCard`), `tools/pod_ui.py`
-(`cards_volume`), `tools/pod_settings.py` (`VOLUME_*`), `tools/mod_icons.py` (`VOLBAR_*`,
-`vol_capsule`, `vol_ink`, `VOLHUD_*`), `tools/pod_pins.py` (`VOLUME_PINS`, `VOLKEY_PINS`), `tools/pod.py` (hooks 33 and 46); stock
-`dialog_volume_dialog_init` (`0x47ee7c`) and its handlers `0x47e0c4` .. `0x47ed90`, `on_wm_tsup_fun`
-(`0x4cdb7c`). **Tests:** `test/pod/volume.py`.
+**Sources:** `patch/volume.c` (hooks, Key HUD, AWTK fallback), `patch/lvset.c` +
+`patch/lvgl/lvcard.c` (LVGL Volume page), `tools/pod_pages.py` (`VOLUME_PAGE`, `VolumeCard`),
+`tools/pod_ui.py` (`cards_volume`), `tools/pod_settings.py` (`VOLUME_*`), `tools/mod_icons.py`
+(`VOLBAR_*`, `vol_capsule`, `vol_ink`, `VOLHUD_*`), `tools/pod_pins.py` (`VOLUME_PINS`,
+`VOLKEY_PINS`), `tools/pod.py` (hooks 33 and 46); stock `dialog_volume_dialog_init` (`0x47ee7c`) and
+its handlers `0x47e0c4` .. `0x47ed90`, `on_wm_tsup_fun` (`0x4cdb7c`).
 
-Our own page (`m1plus_volume`, window `m1plus_volume_page`, title Volume) replaces stock's full-page
-volume screen (`dialog/volume_dialog`) when the status bar is tapped. Stock's volume logic is not
-repeated: the page holds stock's widgets by stock's names and binds stock's own handlers to them with
-the window as context, as the [Max Volume page](playset.md#loudness-pages) does. Stock's dialog stays
-the fallback. The hardware volume keys have their own HUD ([Key HUD](#key-hud)), not stock's strip.
+Our own Volume page (`POD_VOLUME_PAGE`, title Volume) replaces stock's full-page volume screen
+(`dialog/volume_dialog`) when the status bar is tapped. `open_page(POD_VOLUME_PAGE)` renders it in
+LVGL (`lvset_open` / `lvset_open_rooted` in `patch/lvset.c` + `LVP_VOLUME` capsule slider in
+`patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), forwarding hardware volume keys
+and +/-/slider changes through stock's own handlers. When LVGL cannot open, `m1plus_volume`
+(`patch/volume.c`) serves as AWTK fallback (holding stock's widgets by stock's names and handlers,
+as the [Max Volume page](playset.md#loudness-pages) does), and stock's dialog stays the final
+fallback. The hardware volume keys have their own HUD ([Key HUD](#key-hud)), not stock's strip.
 
 ## Page
 
@@ -49,7 +53,8 @@ the fallback. The hardware volume keys have their own HUD ([Key HUD](#key-hud)),
   (opener table, [pulldown](pulldown.md)): a window above or below it that another route opened is
   never closed, so Back returns to where the user came from.
 - **Entry:** a tap on the top 42 px of any page (stock's window-manager pointer-up handler, x 80 ..
-  269) calls `vol_tap_open` (hook 33, tap only, never reads the kill switch). Our page in front: left
+  269) calls `vol_tap_open` (hook 33, tap only, never reads the kill switch), which does nothing while a page draws
+  in the bar's place (`lvh_own_top`). Our page in front: left
   alone; in the stack: the windows it opened (its Max Volume / Equalizer / Volume & Sound pages and their
   pickers) are closed and it is restacked, whatever else is above it; else opened (rooted: no
   opener). Stock's

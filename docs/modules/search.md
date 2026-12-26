@@ -1,9 +1,8 @@
 # Search
 
-**Sources:** `patch/search.c`, `patch/search.h` (entry points, page geometry), `patch/keyboard.c`
-(`keyboard_attach`), `patch/songs.c` `sg_on_search`; asset `ui/m1plus_search.bin`
-(`tools/pod_ui.py` `build_search_page`, `keyboard_pad_widgets`), `tools/pod_pages.py` `SEARCH`;
-layout model `tools/pod_search.py` (parses the `#define`s of `patch/search.h`, shared by the builder,
+**Sources:** `patch/search.c`, `patch/search.h` (engine, folding, pinyin initials, ranking, recent history,
+title matcher), `patch/lvsearch.c` + `patch/lvgl/lvsrch.c` (LVGL page), `patch/lvkb.c` + `patch/lvgl/lvkb.c`
+(LVGL keyboard); layout model `tools/pod_search.py` (parses the `#define`s of `patch/search.h`, shared by
 the preview and the tests).
 Our own library search in the Apple Music manner: a rounded field, a row of chips (Top Results,
 Artists, Albums, Songs, Playlists; exactly one selected), rows with a thumbnail, a title and a grey
@@ -15,37 +14,32 @@ No hook, no new import, no thread. One page-scoped timer; nothing runs outside t
 
 ## The page
 
-Window 320 x 450 (numbers in `patch/search.h`).
+Drawn exclusively by LVGL (`lvsearch_open` in `patch/lvsearch.c` + `patch/lvgl/lvsrch.c`, with
+embedded LVGL keyboard `patch/lvkb.c` + `patch/lvgl/lvkb.c`, [lvgl](lvgl.md#keyboard-and-search);
+the retired AWTK Search UI was removed from `patch/search.c`). Window 320 x 450 (numbers in
+`patch/search.h`).
 
-- **Field** (x 12, y 8, 250 x 36, radius 18, `#1C1C1E`): the keyboard's own field widgets (`kb_*`)
-  with the page's text x and room, so the keyboard code measures, cuts and moves the caret as on its
-  own page. Placeholder `Search`. A tap on the field shows the keyboard.
-- **X** (`btn_return`, x 270): a flat 36 px disc in the field's grey with a white x, drawn about the disc's own centre (`clear_disc`, as the field's clear button). Back, as the
-  hardware Back key.
+- **Field** (x 12, y 8, 250 x 36, radius 18): rendered with `lvkb` (`lvkb_config`, `lvkb_text`,
+  `lvkb_set_text`). Placeholder `Search`. A tap on the field shows the keyboard (`lvkb_show(1)`).
+- **X** (x 270): a 36 px glass disc with a white x. Back, as the hardware Back key.
 - **Chips** (row y 48, 30 high; pills 26 high, 6 px under the field and 6 px over the line): each as
-  wide as its text plus 12 px a side, 6 px apart, measured at open. Five English chips are wider
-  than the screen, so the row scrolls sideways (drag of 6 px; a tap selects). Every chip is a
-  pill: `#1C1C1E` (the field's grey, `SE_CHIP_RGB`) with white text, painted by `m1_capsule` in
-  the row's paint; the selected one light grey (`se_chip_hl`, a view) with dark text. No accent
-  colour. The Find Cover & Lyrics page's chips are the same ([onlineart](onlineart.md)).
-- **List** (y 84 down, under a `#2C2C2E` line): a stock `list_view` with one content view that
-  paints the rows itself. With the keyboard up the content is padded by the pad's height.
+  wide as its text plus 12 px a side, 6 px apart. Five English chips are wider than the screen, so
+  the row scrolls sideways (a tap selects). Every chip is a pill with neutral highlighting for the
+  selected chip.
+- **List** (y 84 down): LVGL scrollable result list (`patch/lvgl/lvsrch.c`), padded by the keyboard
+  height while the keyboard is shown.
 - **Rows** (60 px, no headers): 44 px thumbnail at x 12 (round for an artist, 4 px corners
-  otherwise), title 21 px white and grey line 18 px `#AAAAAA` from x 68, chevron at x 288 on
-  artists, albums and playlists (none on songs), hairline x 68..310. Grey line: `Artist`,
-  `Album · <artist>`, `Song · <artist>`, `Playlist`.
+  otherwise), title 21 px and grey line 18 px from x 68, chevron on artists, albums and playlists
+  (none on songs). Grey line: `Artist`, `Album · <artist>`, `Song · <artist>`, `Playlist`.
 - **Empty state**: keyboard up, the recent searches or a blank list. `No Results` for a query with
   no match.
 
-**Thumbnails** use the cover cache, loaded lazily through the Albums grid's ring (`patch/grid.c`).
+**Thumbnails** use the cover cache, decoded lazily in `patch/lvsearch.c` (168 px cache file
+box-reduced to 44 px, one per tick while idle).
 
 - Album and song: the cache file of artist + album (`cc_album_key`); a song without one takes the
   library album's (`cc_cover_key`). Artist: the first of their albums that has a cover. Playlist
   or no file: the placeholder.
-- Texts are made on first paint. The cover key is resolved by the loader, never in a paint.
-- One cover is decoded per timer tick, never while a query waits and never while the list moves
-  (`grid_moving`). A paint that finds a tile without its picture restarts the ended timer.
-- The only source size is the 168 px cache file, box-reduced to 44 px.
 
 ## Recent searches
 
@@ -66,23 +60,21 @@ keyboard's action key with a non-empty field. Typing saves nothing.
 
 ## Live search
 
-`keyboard_attach` puts the keyboard's pad, strip and pop-up on this window, so nothing flashes when
-the page opens or the user types.
+`lvsearch_open` embeds the LVGL keyboard (`patch/lvkb.c`) directly in the page's window, so nothing
+flashes when the page opens or the user types.
 
-1. `search_open()` opens the page, attaches the keyboard and starts the timer. It returns -1 when
-   a Search page exists or the window is missing; callers then open the stock page.
-2. `se_on_text` runs on every change of the committed text and sets a debounce of 5 ticks. Pinyin
-   still being composed is not searched until a candidate is taken.
-3. One timer (`se_tick`, 40 ms, started on demand) counts down and applies the text 200 ms after the
-   last keystroke. Between queries it loads one cover.
-4. The library is read once, by the first tick: artists (`0xf004`), albums (`cc_albums`),
-   playlists (`0xf00b`), copied; songs (`0xf001`) left in `*pdeq_showlist`, not copied. The songs
-   query is last and `g_class_type` is set back to `0xf001`, because the stock album page under
-   this page re-runs its query when the class differs. Search never touches the cover-task list.
-5. Another page's query replaces `*pdeq_showlist`. `se_valid` is checked on return, on a song tap
-   and on paint; a stale list is re-read and searched again. A song tap that found it stale is lost.
-6. The keyboard hides on a list drag and on the action key (reads `Search` here); a tap on the
-   field shows it. Hidden, the pad is invisible and insensitive.
+1. `search_open()` calls `lvsearch_open` (`se_eng_open` loads the matcher state). It returns -1 when
+   LVGL cannot open; callers then fall back to stock's `search_page`.
+2. Committed text changes set a 200 ms debounce; Pinyin still being composed is not searched until a
+   candidate is taken.
+3. The page tick applies pending queries after debounce and decodes one cover per idle tick.
+4. The library is read once at open: artists (`0xf004`), albums (`cc_albums`), playlists (`0xf00b`),
+   copied; songs (`0xf001`) left in `*pdeq_showlist`, not copied. The songs query is last and
+   `g_class_type` is set back to `0xf001`. Search never touches the cover-task list.
+5. Another page's query replaces `*pdeq_showlist`. Validity is checked on return and on song tap; a
+   stale list is re-read and searched again.
+6. The keyboard hides on a list drag and on the action key (`Search`); tapping the field shows it
+   again.
 
 ## Matching
 
@@ -144,19 +136,16 @@ A favourite song's row has a grey star after its title ([favset](favset.md)).
 
 | Row | Tap |
 |---|---|
-| artist | `albums_reopen_artist(copy, row, CLASS_ARTISTS)`: the Artists page's tap, and with an Albums page in the stack (the global Search from a Songs page above an artist's page) that one closes and the tapped artist's opens after its destroy ([albums](albums.md)) |
+| artist | `albums_open_artist`: the Artists page's tap ([albums](albums.md)) |
 | album | `cc_open_album(NULL, 0, stock row)`, our album page |
-| playlist | `songs_open_playlist(id, name)`; opened from a Songs page, `sg_stack` sets that page aside |
-| song | the tapped song alone as the queue (`se_play`): its record copied into a temporary deque and played by `so_play_own` at index 0 (class `0xf001`, no `loadSongList`, mode kept), the same under every chip; a missing file toasts `Storage unavailable`. A restart resumes the track in library order |
+| playlist | `songs_open_playlist(id, name)` |
+| song | the tapped song alone as the queue (`lvse_play_start`): its record copied into a temporary deque and played by `so_play_own` at index 0 (class `0xf001`, no `loadSongList`, mode kept), the same under every chip; a missing file toasts `Storage unavailable`. A restart resumes the track in library order |
 
 A tap is a press and lift within `SC_DRAG_PX` on the same row. Back returns to Search.
 
-**Long press.** A press held `RM_LONG_MS` on a result row opens that row's sheet over the page (the
-keyboard may stay up under it); the release afterwards opens nothing. There is no "..." glyph.
-Only the library's page has it: no hold in the recent searches, none on a source's results (the
-sheet is bound only when `se.src` is unset; `se.sheet`, the `row_menu()` widgets last in
-`build_search_page`). A drift of `SC_DRAG_PX`, an abort, a release or the page going to the
-background stops the hold or closes the sheet.
+**Long press.** A press held `RM_LONG_MS` on a result row opens an LVGL `lvm_sheet` with compact
+cover header over the page (only on local library results, never on recent searches or a server
+source's results); the release afterwards opens nothing. There is no "..." glyph.
 
 | Row | Sheet |
 |---|---|
@@ -171,23 +160,17 @@ a stale song list (`se_valid`) leaves Add to Playlist doing nothing.
 
 ## `keyboard_attach` (`patch/keyboard.c`)
 
-`keyboard_open` is unchanged for its callers (Playlists New, the Developer Keyboard page). Its body
-is split: `kb_init` finds and binds the widgets, `keyboard_open` adds the window, title, `KB_DONE`
-and Back.
-
-`keyboard_attach(win, placeholder, text_x, text_w, caret_y, flags, on_change, on_go)` runs
-`kb_init` on another page's window (`kb.embedded`). The field geometry is the caller's,
-`on_change` gets the text after every refresh, the action key calls `on_go` (no page closes), and
-the page's destroy handler calls `keyboard_detach`. Also `keyboard_show`, `keyboard_shown`,
-`keyboard_text`, `keyboard_set_text`. One keyboard at a time: an attach or open refuses while one
-exists. The asset side is `keyboard_pad_widgets()`, shared by both pages under the same names.
+`keyboard_open` and `keyboard_attach` in `patch/keyboard.c` remain for AWTK pages (Playlists New /
+Rename, Tidal Search, and AWTK fallbacks), while LVGL Search uses `patch/lvkb.c` +
+`patch/lvgl/lvkb.c` ([keyboard](keyboard.md)).
 
 ## Entry points
 
 - **`search_open_in(scope)`**: `SEARCH_ALL`, `_ARTISTS`, `_ALBUMS`, `_SONGS`, `_PLAYLISTS` (0..4,
-  the chip order); another value returns -1. A scoped page shows only that chip and matches only
-  that type; recent searches are shared. The Albums and Artists "..." cards use it.
-- **Songs page**: `sg_on_search` calls `search_open()`; the stock page opens when it returns < 0.
+  the chip order); another value returns -1. All five scope chips stay visible with `scope`
+  pre-selected so the user can switch tabs at any time; recent searches are shared. The Albums,
+  Artists, Songs and Playlists pull-downs and "..." cards use it.
+- **Songs page**: its Search calls `search_open()`; the stock page opens when it returns < 0.
   Other lists on that page search the whole library.
 - **Menu and Extras**: the Search item (ID 21, `ACT_SEARCH`; hidden by default, listed on Extras, movable to the Main Menu in Settings)
   calls `search_open()`, falling back to the stock page. Back returns to the menu at the same place.
@@ -199,7 +182,7 @@ exists. The asset side is `keyboard_pad_widgets()`, shared by both pages under t
 search; Navidrome: [subsonic](subsonic.md) "What the user sees") keep the page but let the server match.
 
 - The debounced text (480 ms) calls `sba_search`; rows are the cached `LS_SEARCH_*` lists in the
-  server's order, all one quality. `se_tick` loads them when the request leaves LOAD.
+  server's order, all one quality. `lvse_work` loads them when the request leaves LOAD.
 - A spinner (`se_spin`, the shared `ls_spin` timer) shows while a request is out. An empty answer
   says `No Results`, offline (`SBA_NOWIFI`) "Connect to Wi-Fi first", a failure the source's line.
 - Taps: artist `albums_open_src`, album `album_open_src`, song `so_play_src` (an undownloaded DSD

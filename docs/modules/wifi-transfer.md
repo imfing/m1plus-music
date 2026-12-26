@@ -1,8 +1,9 @@
 # Wi-Fi Transfer
 
-**Sources:** `patch/netservice.c` (pages), `patch/qr.c` and its model `tools/qr.py` (the QR code),
-`patch/webapi.c` (`api.cgi`), `assets/webapp/index.html`, `tools/mod_webapp.py`, `tools/pod_pins.py`
-`NETSERVICE_PINS`.
+**Sources:** `patch/netservice.c` (state, server lifecycle, AWTK fallback), `patch/lvset.c` +
+`patch/lvgl/lvcard.c` (LVGL Network Services and Wi-Fi Transfer pages), `patch/qr.c` and its model
+`tools/qr.py` (the QR code), `patch/webapi.c` (`api.cgi`), `assets/webapp/index.html`,
+`tools/mod_webapp.py`, `tools/pod_pins.py` `NETSERVICE_PINS`.
 
 Stock runs `thttpd -C /etc/thttpd.conf` when Wi-Fi Transfer is on (port 8888, `dir=/usr/share/web`,
 `cgipat=**.cgi`, `user=root`). The mod leaves the player binary, thttpd and its configuration alone and
@@ -11,9 +12,13 @@ nothing at boot or paint. The device side is Settings > Network Services and its
 
 ## Network Services and the device page
 
-Settings > Network Services (`m1plus_netservice`) and its Wi-Fi Transfer page (`m1plus_wifitransfer`)
-replace stock's `systemset/netservice_page` and `systemset/wifitransport_page`. All System Settings keeps
-stock's own pages. The state is stock's own bytes; nothing of ours is saved.
+Settings > Network Services (`POD_NETSERVICE_PAGE`) and its Wi-Fi Transfer page
+(`POD_WIFITRANSFER_PAGE`) replace stock's `systemset/netservice_page` and
+`systemset/wifitransport_page`. `open_page` renders both in LVGL (`lvset_open` in `patch/lvset.c` +
+`patch/lvgl/lvcard.c`, including the Hero/QR toggle and address card,
+[lvgl](lvgl.md#settings-and-grouped-cards)), with AWTK `m1plus_netservice` / `m1plus_wifitransfer`
+as fallback. All System Settings keeps stock's own pages. The state is stock's own bytes; nothing of
+ours is saved.
 
 | Page | Rows |
 |---|---|

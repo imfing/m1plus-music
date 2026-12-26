@@ -1,57 +1,26 @@
-"""The pull-down's tiles (patch/pulldown.c, docs/modules/pulldown.md): the hook on dialog_dropdown_dialog_init, the saved file and the Settings > Appearance > Control Center page.
-
-The hook runs the real compiled payload under the harness machine with the stock init mocked at its resume point (the dialog's handlers
-and the tiles' clicks are bound by stock code, which the hook never touches); the dialog's geometry is the built asset's own
-(ui/dialog/dropdown_dialog.bin). The page is the Main Menu page's twin and is tested the way menu.py tests that one."""
+"""The pull-down's hooks and headless helpers (patch/pulldown.c, docs/modules/pulldown.md): the hook on dialog_dropdown_dialog_init,
+the saved tile order and labels parsers, headless actions, inside-settings flag reconciliation, swipe gates and slide-timer close guard."""
 import os, random, struct
 from unicorn import UC_HOOK_MEM_WRITE, UC_HOOK_CODE
 from unicorn.mips_const import UC_MIPS_REG_S0
-import palette
 import cdefs
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 FILE, TMP = '/mnt/data/m1plus/pulldown-tiles', '/mnt/data/m1plus/pulldown-tiles.tmp'
 LABELS_FILE, LABELS_TMP = '/mnt/data/m1plus/pulldown-labels', '/mnt/data/m1plus/pulldown-labels.tmp'
-IMG = ('img_wifiswitch', 'img_btswitch', 'img_keylockswitch', 'img_gainswitch', 'img_usbmode', 'img_outputswitch', 'img_playset', 'img_sysset', 'pod_tile_sleep', 'pod_tile_settings', 'pod_tile_eq', 'pod_tile_power', 'pod_tile_airplay', 'pod_tile_dlna', 'pod_tile_transfer', 'pod_tile_shot')
-LAB = ('label_wifi', 'label_bt', 'label_lock', 'label_gain', 'label_usbmode', 'label_outputway', 'label_playset', 'label_sysset', 'pod_cap_sleep', 'pod_cap_settings', 'pod_cap_eq', 'pod_cap_power', 'pod_cap_airplay', 'pod_cap_dlna', 'pod_cap_transfer', 'pod_cap_shot')
 UI = os.path.join('rootfs', 'release/assets/default/raw/ui/dialog/dropdown_dialog.bin')
 N = 8    # the stock tiles (and the slots: the pull-down holds eight)
-PAGE1, PAGE2 = ('view_switchs', 'view_backlight'), ('pod_cc2', 'pod_cc2_dot0', 'pod_cc2_dot1')   # page 1's containers; page 2's container and the dots
-CARD = ('pod_cc2_top', 'pod_cc2_title', 'pod_cc2_artist', 'pod_cc2_elapsed', 'pod_cc2_remain', 'pod_cc2_fav', 'pod_cc2_prev', 'pod_cc2_play', 'pod_cc2_next')   # page 2's Now Playing card (inside the container)
-LOWER = ('pod_cc2_playmode', 'pod_cc2_upnext', 'pod_cc2_artistgo', 'pod_cc2_albumgo', 'pod_cc2_right1', 'pod_cc2_right2', 'pod_cc2_eqdisc', 'pod_cc2_eqtitle', 'pod_cc2_eqsub', 'pod_cc2_sleepdisc', 'pod_cc2_sleepsub')   # page 2's lower cards (the discs, the two cards and their sub lines)
-RADIO = ('pod_cc2_live_l', 'pod_cc2_live_r', 'pod_cc2_live')   # what a station adds: the LIVE divider
 NT = 16  # every tile: the stock ones and the eight of ours
 
 
-def geometry():
-    """name -> (x, y, w, h) of the built dialog's tiles and captions."""
-    tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    return {n: (tree.find(n).x, tree.find(n).y, tree.find(n).w, tree.find(n).h) for n in IMG + LAB}
-
-
 class PD(Machine):
-    """The dialog's thirty widgets (the tiles and captions, at the built asset's places; ours hidden and insensitive as the asset has them) and the stock init's resume point."""
+    """The pull-down dialog init hook harness: stock init mocked at its resume point."""
 
-    def __init__(self, fs=None, gone=(), pages=False):
+    def __init__(self, fs=None):
         super().__init__()
         self.handlers[pod.PULLDOWN_INIT + 12] = 'stock_pulldown_resume'
-        self.geo = geometry()
         self.dlg = self.alloc(0x80)
-        for n, (x, y, w, h) in self.geo.items():
-            if n in gone: continue
-            hd = self.widget(n); self.props[(hd, 'x')], self.props[(hd, 'y')] = x, y
-            if n.startswith(('pod_tile_', 'pod_cap_')): self.props[(hd, 'visible')] = self.props[(hd, 'sensitive')] = 0
         if fs is not None: self.fs[FILE] = fs
-        if pages:   # the two pages' widgets (the asset: the containers of page 1 shown, page 2 and the dots hidden and insensitive; the containers at the asset's places)
-            tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-            for n in PAGE1 + PAGE2:
-                if n not in gone: self.widget(n); self.props[(self.widgets[n], 'visible')] = self.props[(self.widgets[n], 'sensitive')] = int(n in PAGE1)
-            for n in PAGE1 + PAGE2[:1]:
-                if n not in gone: self.props[(self.widgets[n], 'x')], self.props[(self.widgets[n], 'y')] = tree.find(n).x, tree.find(n).y
-            for n in CARD + LOWER + RADIO:
-                if n not in gone: self.widget(n); self.props[(self.widgets[n], 'sensitive')] = 1
-            for n in RADIO:   # (the LIVE divider: hidden and insensitive in the asset)
-                if n not in gone: self.props[(self.widgets[n], 'visible')] = self.props[(self.widgets[n], 'sensitive')] = 0
 
     def _hook(self, u, address, size, _):
         if self.handlers.get(address) == 'stock_pulldown_resume':
@@ -62,34 +31,12 @@ class PD(Machine):
     def open(self, dlg=None):
         return self.call(PSYMS['m1plus_pulldown_init'], a0=self.dlg if dlg is None else dlg, a1=0, count=3000000)
 
-    def pos(self, n): return (self.props[(self.widgets[n], 'x')], self.props[(self.widgets[n], 'y')])
-    def hidden(self, n): return self.props.get((self.widgets[n], 'visible'), 1) == 0 and self.props.get((self.widgets[n], 'sensitive'), 1) == 0
-    def touched(self): return [c for c in self.calls if c[0] in ('widget_move', 'widget_set_visible', 'widget_set_sensitive', 'widget_restack', 'widget_resize', 'widget_destroy')]
-
-
-def want(geo, shown):
-    """The layout the saved order calls for, from the stock places: name -> (x, y) of the shown tiles and captions, and the set of hidden names."""
-    pos, hide = {}, set()
-    for k, t in enumerate(shown):
-        ix, iy = geo[IMG[k]][:2]
-        pos[IMG[t]] = (ix, iy)
-        pos[LAB[t]] = (ix + geo[LAB[t]][0] - geo[IMG[t]][0], iy + geo[LAB[t]][1] - geo[IMG[t]][1])
-    for t in range(NT):
-        if t not in shown: hide |= {IMG[t], LAB[t]}
-    return pos, hide
-
-
-def check_layout(m, shown):
-    """None, or what differs: the shown tiles and captions at the slots (captions at their stock offset), the others hidden and insensitive, nothing else moved."""
-    pos, hide = want(m.geo, shown)
-    for n in IMG + LAB:
-        if n in hide:
-            if not m.hidden(n): return f'{n} is not hidden and insensitive'
-            if m.pos(n) != m.geo[n][:2]: return f'{n} was moved'
-        else:
-            if m.pos(n) != pos[n]: return f'{n} at {m.pos(n)}, wanted {pos[n]}'
-            if m.props.get((m.widgets[n], 'visible'), 1) != 1 or m.props.get((m.widgets[n], 'sensitive'), 1) != 1: return f'{n} lost its visibility or sensitivity'
-    return None
+    def load_order(self):
+        """Call pd_load_order(buf) directly and return the shown tile ids."""
+        buf = self.alloc(NT)
+        self.u.mem_write(buf, bytes([0xff] * NT))
+        n = self.call(PSYMS['pd_load_order'], a0=buf, count=3000000)
+        return list(self.u.mem_read(buf, n)) if n else []
 
 
 def hook_tests(ctx):
@@ -113,70 +60,10 @@ def hook_tests(ctx):
     m.open()
     expect(gp == [pod.GP], f'the trampoline restores $gp before the stock body ({[hex(g) for g in gp]})')
     expect(m.calls[0] == ('stock_pulldown_resume', m.dlg, 0), 'the stock init runs first, with its arguments')
-
-    # -- 1. the assets: the eight tiles on the stock grid, the captions at one offset from their tile --------------------
-    g = geometry()
-    slots = [g[n][:2] for n in IMG]
-    expect(slots[:N] == [(21, 11), (95, 11), (169, 11), (243, 11), (21, 111), (95, 111), (169, 111), (243, 111)]
-           and all(g[n][2:] == (56, 56) for n in IMG), 'the tiles are 56 x 56 round the stock centres: four columns 74 px apart (x 21 ..), rows at y 11 and 111 (stock 50 x 50, rows 14 and 114)')
-    offs = {(g[LAB[t]][0] - g[IMG[t]][0], g[LAB[t]][1] - g[IMG[t]][1]) for t in range(NT)}
-    expect(offs == {(-7, 61)} and all(g[n][2:] == (71, 36) for n in LAB), f'every caption is 71 x 36, centred 5 px under its tile\'s disc, at the same offset ({offs})')
-    caps = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    marg = {(n, p[0].split(':')[-1], p[1]) for n in LAB for p in caps.find(n).props if p[0].split(':')[-1].startswith('margin')}
-    expect(marg == {(n, m, '0') for n in LAB for m in ('margin_left', 'margin_right', 'margin_bottom')},
-           f'every caption draws two 16 px rows: AWTK wraps to the box less its left / right margins (0) and drops a row ending under the bottom margin (0); top margin 2 + 16 + spacer 2 + 16 = 36 ({sorted(marg)[:4]})')
-    cards = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read()); v = cards.find('view_switchs'); grab = cards.find('pod_grabber')
-    expect(cards.find('pod_card') is None and not [c for c in v.children if c.name.startswith('pod_card')], 'no card under the tiles: the discs sit on the panel')
-    expect(cards.children[-1] is grab and (grab.x, grab.y, grab.w, grab.h) == (142, 328, 36, 5) and grab.get('sensitive') == 'false' and grab.type == 'image' and grab.get('image') == 'drop_grabber' and grab.get('style:normal:bg_color') is None, 'the grabber is the dialog\'s last child, an image of the baked pill (drop_grabber, 36 x 5) at the bottom centre, insensitive')
-    bl = cards.find('view_backlight')
-    expect((bl.x, bl.y, bl.w, bl.h) == (10, 265, 300, 52) and cards.get('style:normal:bg_color') == '#000000EB' and (cards.w, cards.h) == (320, 340) and 40 + max(g[LAB[t]][1] for t in range(NT)) + 2 + 16 + 2 + 16 <= bl.y - 17 and bl.y + bl.h + 8 <= grab.y,
-           'the panel is black at 92 % (#000000EB), 340 high; the brightness card is 300 x 52 at y 265 .. 317 with room above (the last row of a two-row caption ends 17 px or more over it: top margin 2, rows 16 + 2 + 16) and below (the grabber at 328)')
-    sl, lo, hi = bl.find('slider_backlight'), bl.find('image0'), bl.find('image1')
-    expect(bl.children == [lo, hi, sl] and all(bl.get(f'style:{st}:bg_color') == '#1C1C1E' and bl.get(f'style:{st}:round_radius') == '26' and bl.get(f'style:{st}:bg_image') is None for st in ('normal', 'disable', 'focused'))
-           and bl.get('style:normal:border_width') == '0', 'view_backlight is the brightness card: flat #1C1C1E, radius 26, no pill image')
-    expect((lo.x, lo.y, lo.w, lo.h) == (14, 16, 20, 20) and (hi.x, hi.y, hi.w, hi.h) == (266, 16, 20, 20) and (sl.x, sl.y, sl.w, sl.h) == (48, 1, 200, 50) and bl.y + sl.y == 266 and bl.y + sl.y + sl.h == 316
-           and sl.get('bar_size') == '6' and sl.get('max') is None and sl.get('value') == '60' and {v for k, v in sl.props if k.endswith(':icon')} == {'pod_sl_thumb'}
-           and sl.get('style:normal:bg_image') == 'drop_bg' and sl.get('style:normal:fg_image') == 'drop_fg',
-           'the stock slider (name, value, no range of its own) keeps its screen y 266 .. 316 and is laid out as the Display page\'s: suns at x 14 and 266, slider x 48 .. 248 in the card, 6 px track and fill, the capsule thumb')
-    expect(all(cards.find(n).get(f'style:{st}:font_size') == '16' and cards.find(n).get(f'style:{st}:text_color') == ('#555555' if st == 'disable' else '#AAAAAA') and cards.find(n).get(f'style:{st}:text_align_v') == 'top' for n in LAB[:8] for st in ('normal', 'disable', 'focused')),
-           'every stock caption is 16 px #AAAAAA (disabled #555555), top aligned')
-
-    # -- 2. the stock layout: no file, a bad file, the default, a missing widget, a failed stock init ------
-    default = list(range(N))
-    for name, fs in (('no file', None), ('the default file', b'01234567\n'), ('without the newline', b'01234567'), ('the default with an empty hidden part', b'01234567-\n'), ('the default with ours listed as hidden', b'01234567-89abcdef\n')):
-        m = PD(fs=fs); ret = m.open()
-        expect(ret == 0 and m.touched() == [] and check_layout(m, default) is None, f'{name}: the stock layout, nothing moved, hidden or restacked (stock\'s result {ret})')
-    for name, fs in (('an unknown character', b'0123456x\n'), ('an id twice', b'0120\n'), ('an id twice across the parts', b'01-1\n'), ('a second dash', b'0-1-2\n'),
-                     ('an empty file', b''), ('too long', b'01234567-0123\n'), ('upper case', b'ABC\n'), ('a character out of range', b'g\n'), ('nine tiles shown', b'012345678\n'), ('nine shown, the rest listed', b'012345678-9a\n'), ('a space', b'01 2\n'), ('a second line', b'01\n23\n')):
-        m = PD(fs=fs); m.open()
-        expect(m.touched() == [] and check_layout(m, default) is None, f'{name} ({fs!r}): the stock layout')
-    m = PD(fs=b'3210\n'); m.init_ret = 0x10; ret = m.open()
-    expect(ret == 0x10 and m.touched() == [] and ('widget_lookup', IMG[0]) not in m.calls, 'a stock init that fails: its result is returned and nothing is arranged')
-    m = PD(fs=b'3210\n'); ret = m.open(dlg=0)
-    expect(ret == 0 and m.touched() == [] and not [c for c in m.calls if c[0] == 'widget_lookup'], 'a null dialog: the stock result, nothing looked up')
-    for gone in IMG + LAB:
-        m = PD(fs=b'3210\n', gone=(gone,)); ret = m.open()
-        expect(ret == 0 and m.touched() == [], f'no {gone} in the asset: the stock layout, nothing moved or hidden')
-
-    # -- 3. an order, hidden tiles, all hidden --------------------------------------------------------------------------
-    cases = [('reversed', b'76543210\n', list(range(7, -1, -1))), ('two swapped', b'10234567\n', [1, 0, 2, 3, 4, 5, 6, 7]),
-             ('the second row first', b'45670123\n', [4, 5, 6, 7, 0, 1, 2, 3]), ('some hidden, the rest in the file\'s order', b'5130-2467\n', [5, 1, 3, 0]),
-             ('hidden tiles listed in any order', b'6-5740132\n', [6]), ('without the hidden part', b'72\n', [7, 2]), ('one tile', b'3\n', [3]),
-             ('the default order with the hidden part empty and tile 7 hidden', b'0123456-7\n', [0, 1, 2, 3, 4, 5, 6]), ('no newline', b'201', [2, 0, 1])]
-    for name, fs, order in cases:
-        m = PD(fs=fs); ret = m.open()
-        err = check_layout(m, order)
-        expect(ret == 0 and err is None and P.parse_pulldown(fs) == order, f'{name} ({fs!r}): {order} shown in that order at the first places ({err})')
-    for name, fs in (('a bare newline', b'\n'), ('a bare dash', b'-'), ('all listed as hidden', b'-01234567\n'), ('all hidden, any order', b'-76543210')):
-        m = PD(fs=fs); m.open()
-        expect(check_layout(m, []) is None and all(m.hidden(n) for n in IMG + LAB) and P.parse_pulldown(fs) == [], f'{name} ({fs!r}): all eight tiles and captions hidden and insensitive, none moved')
-    m = PD(fs=b'3-0\n'); m.open()
-    expect(check_layout(m, [3]) is None and [c[1] for c in m.calls if c[0] == 'widget_set_visible'] == [m.widgets[n] for n in (IMG[0], LAB[0], IMG[1], LAB[1], IMG[2], LAB[2], IMG[4], LAB[4], IMG[5], LAB[5], IMG[6], LAB[6], IMG[7], LAB[7], IMG[8], LAB[8], IMG[9], LAB[9], IMG[10], LAB[10], IMG[11], LAB[11], IMG[12], LAB[12], IMG[13], LAB[13], IMG[14], LAB[14], IMG[15], LAB[15])]
-           and all(c[2] == 0 for c in m.calls if c[0] in ('widget_set_visible', 'widget_set_sensitive')),
-           'every tile not listed is hidden, ours too (a listed hidden id adds nothing)')
-    lookups = {c[1] for c in m.calls if c[0] == 'widget_lookup'}
-    expect(lookups - {'view_bar_left', 'pod_sleep', 'bar_dclock', *PAGE1, *PAGE2} == set(IMG + LAB) and not any(c[0] in ('widget_destroy_children', 'widget_set_prop_str', 'widget_set_text_utf8', 'widget_set_tr_text') for c in m.calls),
-           'only the thirty tiles and captions (and the bar refresh: view_bar_left, pod_sleep; the 12 h clock: bar_dclock) are looked up; nothing is renamed, destroyed or re-labelled')
+    m = PD(); m.init_ret = 0x10; ret = m.open()
+    expect(ret == 0x10 and not [c for c in m.calls if c[0] in ('widget_on', 'widget_lookup')], 'a stock init that fails: its result is returned and nothing else runs')
+    m = PD(); ret = m.open(dlg=0)
+    expect(ret == 0 and not [c for c in m.calls if c[0] in ('widget_on', 'widget_lookup')], 'a null dialog: the stock result, nothing bound or looked up')
 
     # -- 3b. the bar copy at the dialog's init: the Battery Percentage and the EQ mark are there in the first frame, not one timer tick later ---------
     bp, lo = (cdefs.defines(os.path.join(ROOT, 'patch', f), strings=True) for f in ('battery.h', 'lineout.h'))
@@ -221,7 +108,27 @@ def hook_tests(ctx):
            and len(sets) == 1 and sets[0][2] == C['PD_CLOCK_12H'] == 'HH:TT', '24-Hour Time off: the bar copy\'s clock takes the real bar\'s 12 h format "HH:TT", once')
     expect(not clocked(1) and not clocked(0, kill=True) and not clocked(0, widget=False), '24-Hour Time on, the kill switch, or no clock widget: the asset\'s "hh:mm" stays')
 
-    # -- 4. the parser: the payload against the Python model on random files --------------------------------------------
+    # -- 4. the parser (pd_load_order): explicit cases and 600-case fuzz against pod_pages.parse_pulldown ---------------
+    default = list(range(N))
+    for name, fs in (('no file', None), ('the default file', b'01234567\n'), ('without the newline', b'01234567'), ('the default with an empty hidden part', b'01234567-\n'), ('the default with ours listed as hidden', b'01234567-89abcdef\n')):
+        m = PD(fs=fs); got = m.load_order()
+        expect(got == default and P.parse_pulldown(fs) == default, f'{name}: pd_load_order returns the default stock order ({got})')
+    for name, fs in (('an unknown character', b'0123456x\n'), ('an id twice', b'0120\n'), ('an id twice across the parts', b'01-1\n'), ('a second dash', b'0-1-2\n'),
+                     ('an empty file', b''), ('too long', b'01234567-0123\n'), ('upper case', b'ABC\n'), ('a character out of range', b'g\n'), ('nine tiles shown', b'012345678\n'), ('nine shown, the rest listed', b'012345678-9a\n'), ('a space', b'01 2\n'), ('a second line', b'01\n23\n')):
+        m = PD(fs=fs); got = m.load_order()
+        expect(got == default and P.parse_pulldown(fs) == default, f'{name} ({fs!r}): pd_load_order returns the default ({got})')
+    cases = [('reversed', b'76543210\n', list(range(7, -1, -1))), ('two swapped', b'10234567\n', [1, 0, 2, 3, 4, 5, 6, 7]),
+             ('the second row first', b'45670123\n', [4, 5, 6, 7, 0, 1, 2, 3]), ('some hidden, the rest in the file\'s order', b'5130-2467\n', [5, 1, 3, 0]),
+             ('hidden tiles listed in any order', b'6-5740132\n', [6]), ('without the hidden part', b'72\n', [7, 2]), ('one tile', b'3\n', [3]),
+             ('the default order with the hidden part empty and tile 7 hidden', b'0123456-7\n', [0, 1, 2, 3, 4, 5, 6]), ('no newline', b'201', [2, 0, 1]),
+             ('our tile Sleep', b'8\n', [8]), ('our tiles EQ + Settings', b'a9\n', [10, 9]), ('seven stock + EQ', b'0123456a\n', [0, 1, 2, 3, 4, 5, 6, 10]),
+             ('mixed stock and ours', b'9831a-0\n', [9, 8, 3, 1, 10]), ('AirPlay + DLNA + Transfer + Shot', b'cdef\n', [12, 13, 14, 15])]
+    for name, fs, order in cases:
+        m = PD(fs=fs); got = m.load_order()
+        expect(got == order and P.parse_pulldown(fs) == order, f'{name} ({fs!r}): pd_load_order returns {order} ({got})')
+    for name, fs in (('a bare newline', b'\n'), ('a bare dash', b'-'), ('all listed as hidden', b'-01234567\n'), ('all hidden, any order', b'-76543210')):
+        m = PD(fs=fs); got = m.load_order()
+        expect(got == [] and P.parse_pulldown(fs) == [], f'{name} ({fs!r}): pd_load_order returns [] ({got})')
     rnd = random.Random(11)
     for _ in range(600):
         n = rnd.choice((0, 1, 2, 3, 5, 8, 9, 10, 11, 12, 13, 15, 16, 17, 19, 20))
@@ -231,175 +138,20 @@ def hook_tests(ctx):
             ids = list(b'0123456789abcdef'); rnd.shuffle(ids); ids = ids[:rnd.randrange(0, 17)]
             if rnd.random() < 0.8: ids.insert(rnd.randrange(0, len(ids) + 1), ord('-'))
             data = bytes(ids) + rnd.choice((b'', b'\n'))
-        m = PD(fs=data); m.open()
+        m = PD(fs=data); got = m.load_order()
         order = P.parse_pulldown(data)
-        err = check_layout(m, order)
-        if err: expect(False, f'parser model differs for {data!r}: {err}'); break
-    else: expect(True, 'the payload reads 600 random files as the Python model does (shown tiles in order at the slots, the rest hidden; more than eight shown is the default)')
+        if got != order: expect(False, f'parser model differs for {data!r}: got {got}, wanted {order}'); break
+    else: expect(True, 'pd_load_order reads 600 random files as the Python model does (shown tiles in order; more than eight shown is the default)')
     expect(P.parse_pulldown(None) == default and P.parse_pulldown(b'') == default and P.parse_pulldown(b'01234567\n') == default and P.parse_pulldown(b'\n') == [] and P.parse_pulldown(b'-') == []
            and P.parse_pulldown(b'20-1') == [2, 0] and P.parse_pulldown(b'0-0') == default and P.parse_pulldown(b'0-1-2') == default and P.parse_pulldown(b'8') == [8]
            and P.parse_pulldown(b'a') == [10] and P.parse_pulldown(b'a98-01234567') == [10, 9, 8] and P.parse_pulldown(b'b') == [11] and P.parse_pulldown(b'c') == [12] and P.parse_pulldown(b'dc') == [13, 12] and P.parse_pulldown(b'e') == [14] and P.parse_pulldown(b'g') == default and P.parse_pulldown(b'0123456-7890') == default and P.parse_pulldown('31\n') == [3, 1]
            and P.parse_pulldown(b'01234567a') == default and P.parse_pulldown(b'0123456a') == [0, 1, 2, 3, 4, 5, 6, 10] and P.parse_pulldown(b'01234567-89a\n') == default
            and P.parse_pulldown(b'-0123456789abcdef') == [] and P.parse_pulldown(b'0123456789abcdef-') == default and P.parse_pulldown(b'a' * 16) == default,
-           'the Python model: "<shown>[-<hidden>]" over the ids 0-9 and a-e, a bare newline or dash hides all, an invalid file (or more than eight shown) is the default')
+           'the Python model: "<shown>[-<hidden>]" over the ids 0-9 and a-f, a bare newline or dash hides all, an invalid file (or more than eight shown) is the default')
     expect(P.format_pulldown(default) == '01234567-89abcdef\n' and P.format_pulldown([]) == '-0123456789abcdef\n' and P.format_pulldown([3, 1]) == '31-02456789abcdef\n' and P.format_pulldown([10, 8]) == 'a8-012345679bcdef\n'
            and all(P.parse_pulldown(P.format_pulldown(o)) == o for o in ([], [0], [7, 6], [4, 0, 2], list(range(7, -1, -1)), [10, 9, 8, 0, 1, 2, 3, 4], [8], [11, 10, 9, 8, 7, 6, 5, 4], [13, 12, 11, 10, 9, 8, 7, 6])) and len(P.format_pulldown([3, 1])) < P.PULLDOWN_FILE_MAX
            and P.PULLDOWN_FILE_MAX == 20 and len(P.format_pulldown([])) < P.PULLDOWN_FILE_MAX and P.PULLDOWN_SLOTS == 8 and len(P.PULLDOWN_TILES) == 16 and P.PULLDOWN_CHARS == '0123456789abcdef',
            'what the page saves is what the parser reads, and fits the file cap')
-
-
-# ---------------------------------------------------------------------------------------------------------------------------------
-# The Settings > Appearance > Control Center page (patch/pulldown.c pulldown_page_opened), tested as menu.py tests the Main Menu page
-
-def page_tests(ctx):
-    expect, P = ctx.expect, pod_pages
-    n, S = NT, N   # fourteen tiles, eight slots
-    DEF_ON = [True] * S + [False] * (n - S)   # the marks and the handles of the default page; the veils are the opposite
-    HDR_H = P.HDR_H
-    ROW_H = pod_ui.ROW_H
-    items = list(P.PULLDOWN_TILES)
-    rows_s = PSYMS[f'pod_rows_{P.APPEARANCE_PAGE_INDEX}']
-    s_i = next(i for i, r in enumerate(P.APPEARANCE_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.PULLDOWN_PAGE_INDEX)
-    sysrows = [r.label for r in P.SETTINGS_PAGE.rows]
-    a_i = next(i for i, r in enumerate(P.SETTINGS_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.APPEARANCE_PAGE_INDEX)
-    expect(P.SETTINGS_PAGE.rows[a_i].label == 'Appearance' and sysrows[sysrows.index('Display') + 1] == 'Appearance' and sysrows[sysrows.index('Display') + 2] == 'Buttons & Power'
-           and P.PAGES[P.APPEARANCE_PAGE_INDEX] is P.APPEARANCE_PAGE and P.APPEARANCE_PAGE.title == 'Appearance' and [r.label for r in P.APPEARANCE_PAGE.rows] == ['Background', 'Accent', 'Control Center', 'Control Labels']
-           and P.PAGES[P.PULLDOWN_PAGE_INDEX] is P.PULLDOWN_PAGE and P.PULLDOWN_PAGE.title == 'Control Center' and P.PULLDOWN_PAGE.rows == [] and P.PULLDOWN_PAGE.kind == 'pdcfg',
-           'Settings has an Appearance link row after Display; its page has Background and Accent, then Control Center and Control Labels in the second card (Lock Screen is on Display)')
-
-    def open_page(data=None):
-        m = Machine()
-        names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview', 'pod_hdr0', 'pod_hdr1'] + [f'pod_{k}{i}' for k in ('row', 'mark', 'handle', 'dim') for i in range(n)]
-        m.widgets = {x: 0x30000000 + 0x100 * i for i, x in enumerate(names)}
-        m.widgets['pod_scrollview'] = m.alloc(0x180)
-        for nm in ['pod_hdr0', 'pod_hdr1'] + [f'pod_row{i}' for i in range(n)]:   # real memory: a zeroed widget_t, widget_to_local is the identity
-            m.widgets[nm] = m.alloc(0x180); m.u.mem_write(m.widgets[nm], bytes(0x180))
-        m.props[(m.widgets['pod_scrollview'], 'h')] = 398
-        if data is not None: m.fs[FILE] = data
-        m.call(PSYMS['on_row'], a0=rows_s + 12 * s_i, count=3000000)
-        m.log = list(m.calls)
-        return m
-
-    def state(m):
-        """(labels top to bottom, mark flags, handle flags, veil flags) as the page was left."""
-        pos = sorted((m.props.get((m.widgets[f'pod_row{i}'], 'y'), i * ROW_H), i) for i in range(n))
-        mk = lambda i: [c[2] for c in m.log if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_mark{i}']]
-        vis = lambda k, i: bool(m.props.get((m.widgets[f'pod_{k}{i}'], 'visible'), 0))
-        return ([items[i] for _, i in pos], [mk(i)[-1] == 'selected' if mk(i) else None for _, i in pos], [vis('handle', i) for _, i in pos], [vis('dim', i) for _, i in pos])
-
-    def run(m, fn):
-        log = getattr(m, 'log', [])
-        fn()
-        m.log = log + m.calls
-
-    m = open_page()
-    expect(('window_open', P.PULLDOWN_PAGE.key) in m.calls, 'the Control Center row opens m1plus_pulldown')
-    labels, on, hd, dim = state(m)
-    expect(labels == items and on == DEF_ON and hd == DEF_ON and dim == [not x for x in DEF_ON], f'default: the eight stock tiles in stock order on (mark, handle), ours after them off (veil, no handle) ({labels}, {on})')
-    y = {items[i]: m.props.get((m.widgets[f'pod_row{i}'], 'y')) for i in range(n)}
-    expect([y[l] for l in items[:S]] == [HDR_H + k * ROW_H for k in range(S)] and y[items[S]] == HDR_H + S * ROW_H + HDR_H and m.props[(m.widgets['pod_hdr0'], 'y')] == 0 and m.props[(m.widgets['pod_hdr1'], 'y')] == HDR_H + S * ROW_H,
-           'Included Controls at y 0, the shown rows under it, More Controls after them, the hidden rows under that')
-    expect(all(m.props[(m.widgets[f'pod_hdr{k}'], 'visible')] == 1 and m.props[(m.widgets[f'pod_hdr{k}'], 'sensitive')] == 0 for k in (0, 1))
-           and all(m.props[(m.widgets[f'pod_{k}{i}'], 'sensitive')] == 0 for k in ('handle', 'dim') for i in range(n)),
-           'both captions shown and never touch targets; the handles and the veils are pictures (insensitive)')
-    expect(all(('widget_on', m.widgets['pod_row3'], O[e]) in [c[:3] for c in m.calls] for e in ('EVT_CLICK', 'EVT_POINTER_DOWN'))
-           and all(('widget_on', m.widgets['pod_scrollview'], O[e]) in [c[:3] for c in m.calls] for e in ('EVT_POINTER_MOVE', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT'))
-           and m.names().count('widget_on') == 2 + 2 * n + 3 + 1, 'each row is bound (click, pointer down); the list takes the lift\'s moves, release and abort (test/pod/menutap.py); the window destroy')
-    expect([c[2] for c in m.calls if c[0] == 'widget_restack'] == list(range(n + 2)), 'the children are restacked in page order (the captions in their places)')
-    m = open_page(b'6502-1347\n')
-    labels, on, hd, dim = state(m)
-    expect(labels == [items[i] for i in (6, 5, 0, 2, 1, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15)] and on == [True] * 4 + [False] * 12 and hd == on,
-           f'a saved file is laid out as saved: the shown tiles first, the hidden after them ({labels}, {on})')
-    for bad in (b'xx', b'0120\n', b'012345678\n', b''):
-        m = open_page(bad)
-        expect(state(m)[0] == items and state(m)[1] == DEF_ON, f'an invalid file ({bad!r}): the default')
-    m = open_page(b'8a\n')
-    expect(state(m)[0][:2] == [items[8], items[10]] and state(m)[1][:3] == [True, True, False] and state(m)[2][:3] == [True, True, False], 'a file with ours: Sleep Timer and Equalizer shown first, a handle on both')
-    m = open_page(b'\n')
-    expect(state(m)[1] == [False] * n and not any(state(m)[2]) and all(state(m)[3]) and state(m)[0] == items and m.props[(m.widgets['pod_hdr1'], 'y')] == HDR_H, 'a bare newline: every tile off, no handle, both captions stay')
-
-    # a row's tap shows or hides; saved atomically; shown joins the end
-    m = open_page()
-    run(m, lambda: m.click('pod_row1'))
-    expect(m.fs.get(FILE) == b'0234567-189abcdef\n' and ('rename', TMP, FILE) in m.calls and TMP not in m.fs, f'hide Bluetooth: saved atomically ({m.fs.get(FILE)!r})')
-    labels, on, hd, dim = state(m)
-    expect(labels == [items[i] for i in (0, 2, 3, 4, 5, 6, 7, 1, 8, 9, 10, 11, 12, 13, 14, 15)] and on == [True] * 7 + [False] * 9 and hd == on and dim == [not x for x in on], f'it moves to the hidden group: mark off, veil, no handle ({labels}, {on})')
-    run(m, lambda: m.click('pod_row1'))
-    expect(m.fs.get(FILE) == b'02345671-89abcdef\n' and state(m)[0][7] == 'Bluetooth' and state(m)[1][7] is True, 'and shown again it joins the end')
-    for i in range(n): run(m, lambda i=i: m.click(f'pod_row{i}') if P.PULLDOWN_CHARS[i].encode() in m.fs[FILE].split(b'-')[0] else None)
-    expect(m.fs.get(FILE) == b'-0123456789abcdef\n' and state(m)[1] == [False] * n and not any(state(m)[2]), 'every tile can be hidden: "-0123456789abcdef", no handle shows')
-    for i in (7, 3, 0): run(m, lambda i=i: m.click(f'pod_row{i}'))
-    expect(m.fs.get(FILE) == b'730-1245689abcdef\n' and state(m)[0][:3] == [items[7], items[3], items[0]], f'shown again in the order tapped ({m.fs.get(FILE)!r})')
-    m = open_page(); m.fail.add(('write', TMP))
-    run(m, lambda: m.click('pod_row1'))
-    expect(FILE not in m.fs and state(m)[0] == items and state(m)[1] == DEF_ON and TMP not in m.fs, 'a failed save is undone: the file, the order and the marks are as they were')
-    m = open_page(); m.fail.add(('rename', FILE))
-    run(m, lambda: m.click('pod_row1'))
-    expect(FILE not in m.fs and state(m)[0] == items and state(m)[1] == DEF_ON, 'a failed rename is undone too')
-
-    # ours: shown at the end like any tile; the ninth is refused with a toast, nothing saved or moved
-    m = open_page(b'0123456-789abcdef\n')
-    run(m, lambda: m.click('pod_row10'))
-    expect(m.fs.get(FILE) == b'0123456a-789bcdef\n' and state(m)[0][7] == items[10] and state(m)[1][7] is True, f'Equalizer is shown at the end (the eighth) ({m.fs.get(FILE)!r})')
-    for i in (8, 9): run(m, lambda i=i: m.click(f'pod_row{i}'))
-    toasts = [c[1] for c in m.log if c[0] == 'toast']
-    expect(toasts == ['Up to 8 controls'] * 2 and m.fs.get(FILE) == b'0123456a-789bcdef\n' and state(m)[1] == [True] * 8 + [False] * 8,
-           f'turning on a ninth tile (Sleep Timer, then Settings) is refused with the toast "Up to 8 controls": the file, the order and the marks stay ({toasts})')
-    nine = P.format_pulldown([8, 9, 10, 0, 1, 2, 3, 4]).encode()
-    m = open_page(nine)
-    run(m, lambda: m.click('pod_row5'))
-    expect(m.fs.get(FILE) == nine and [c[1] for c in m.log if c[0] == 'toast'] == ['Up to 8 controls'], 'eight shown, ours among them: a ninth is refused there too')
-    run(m, lambda: m.click('pod_row9'))
-    expect(P.parse_pulldown(m.fs[FILE]) == [8, 10, 0, 1, 2, 3, 4], 'a tile of ours is hidden like any other')
-    run(m, lambda: m.click('pod_row5'))
-    expect(P.parse_pulldown(m.fs[FILE]) == [8, 10, 0, 1, 2, 3, 4, 5], 'and the room it frees is usable: Playback joins the end of the eight')
-    run(m, lambda: m.click('pod_row6'))
-    expect(len([c for c in m.log if c[0] == 'toast']) == 2 and P.parse_pulldown(m.fs[FILE]) == [8, 10, 0, 1, 2, 3, 4, 5], 'a failed turn-on saves nothing')
-    m = open_page(nine); m.fail.add(('write', TMP))
-    run(m, lambda: m.click('pod_row9'))
-    expect(m.fs.get(FILE) == nine, 'a failed save of a tile of ours is undone like any other')
-
-    # a failed save: the page is not touched
-    m = open_page(); m.fail.add(('write', TMP)); m.click('pod_row3')
-    expect(m.names().count('widget_move') == 0 and 'image_base_set_image' not in m.names() and 'widget_invalidate_force' not in m.names(), 'a failed save: the page is not touched')
-
-    # what the page saved is what the hook shows
-    m = open_page()
-    run(m, lambda: m.click('pod_row2')); run(m, lambda: m.click('pod_row8')); run(m, lambda: m.click('pod_row6')); saved = m.fs[FILE]
-    pm = PD(fs=saved); pm.open()
-    expect(P.parse_pulldown(saved) == [0, 1, 3, 4, 5, 7, 8] and check_layout(pm, [0, 1, 3, 4, 5, 7, 8]) is None, f'the pull-down after the page ({saved!r}): the saved tiles in the saved order, Buttons lock hidden')
-    again = open_page(saved)
-    expect(state(again)[0][:7] == [items[i] for i in P.parse_pulldown(saved)], 'and the page opens with it again')
-
-    # a page that is not ours is left as it is
-    for gone in ('pod_scrollview', 'pod_row3', 'pod_handle10', 'pod_mark0', 'pod_dim5', 'pod_hdr1'):
-        m = Machine()
-        names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview', 'pod_hdr0', 'pod_hdr1'] + [f'pod_{k}{i}' for k in ('row', 'mark', 'handle', 'dim') for i in range(n)]
-        m.widgets = {x: 0x30000000 + 0x100 * i for i, x in enumerate(names) if x != gone}
-        m.call(PSYMS['on_row'], a0=rows_s + 12 * s_i, count=3000000)
-        expect(('window_open', P.PULLDOWN_PAGE.key) in m.calls and (gone == 'pod_scrollview' or not any(c[0] in ('widget_move', 'widget_set_visible', 'image_base_set_image') for c in m.calls)),
-               f'no {gone}: the page opens as the asset has it, nothing moved or bound')
-
-    # -- the assets -----------------------------------------------------------------------------------------------------
-    path = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui', P.PULLDOWN_PAGE.key + '.bin')
-    tree = awtk_ui.parse(open(path, 'rb').read())
-    rows = [w for w in tree.walk() if w.type == 'list_item']
-    expect([r.name for r in rows] == [f'pod_row{i}' for i in range(n)] and [pod_i18n.shown_english(next(c for c in r.children if c.type == 'hscroll_label')) for r in rows] == items,
-           'fourteen rows pod_row0..13: the tiles in id order (the stock ones in stock order, then ours), captioned with their short texts')
-    HX, CX = O['SG_HANDLE_X'], O['SG_HANDLE_CX']
-    for i, r in enumerate(rows):
-        mk, hd, dim = r.find(f'pod_mark{i}'), r.find(f'pod_handle{i}'), r.find(f'pod_dim{i}')
-        lab = next(c for c in r.children if c.type == 'hscroll_label')
-        expect(mk.get('image') == ('selected' if i < S else 'unselect') and hd.get('image') == 'sg_cfghandle' and hd.x + hd.w // 2 == CX and dim.get('visible') == 'false'
-               and all(w.get('sensitive') == 'false' for w in (mk, hd, dim)) and lab.x + lab.w == HX and not [w for w in r.walk() if w.name.startswith(('pod_switch', 'pod_up'))],
-               f'row {i}: the mark (on for the stock tiles), the handle centred at x {CX} and the hidden veil, all insensitive; no switch, no arrow; the label ends where the handle zone starts')
-    hdrs = [tree.find(f'pod_hdr{k}') for k in (0, 1)]
-    expect([pod_i18n.shown_english(h.children[0]) for h in hdrs] == P.PULLDOWN_TITLES == ['Included Controls', 'More Controls']
-           and all(h.h == HDR_H and h.get('visible') == 'false' and h.get('sensitive') == 'false' for h in hdrs),
-           'two captions Included Controls and More Controls: hidden and insensitive in the asset (the payload shows them), HDR_H high')
-    keys = {pod_i18n.key_for(t) or t for t in items}   # (AirPlay and DLNA are brands: no key, the same text in every language)
-    expect(keys == {'Wi-Fi', 'Bluetooth', 'Button Lock', 'Gain', 'USB Mode', 'Output', 'Playback', 'System', 'powerm_sleep', 'Settings', 'Equalizer', 'Power Off', 'AirPlay', 'DLNA', 'Transfer', 'Screenshot'} and len(keys) == n,
-           f'the row labels are our own short texts (Sleep Timer: the stock powerm_sleep), one per tile: {sorted(keys)}')
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -435,10 +187,12 @@ STOCK_LIFE = {'bluetooth_page': {'init': (('bt_search', 'bt_timer'), ()), 'bg': 
 class SF(PD):
     """The window manager's children as a stack of named windows (the name at +0x10, as the payload reads it), the two flags, and the stock calls the page opening makes."""
 
-    def __init__(self, stack=(), sys=0, play=0, **kw):
+    def __init__(self, stack=(), sys=0, play=0, lv_ok=False, **kw):
         super().__init__(**kw)
         self.stack, self.nav_fail, self.switch_fail, self.seen = [], False, False, None
         self.open_fail = True   # our own page (window_open) will not open: the older tests below run the stock route; playtile_tests opens it (SFO)
+        self.lv_ok = lv_ok
+        if lv_ok: self.handlers[PSYMS['lvh_open']] = 'lvh_open'
         self.run, self.life, self.bt_on, self.wifi_on = set(), [], False, True   # what the stock pages have started (STOCK_LIFE), the events they got, Bluetooth and Wi-Fi enabled
         self.did = []   # every resource start, in order: what init does per open ('wifi_scan', 'bt_search') shows up once per open
         for n in stack: self.push(n)
@@ -483,6 +237,12 @@ class SF(PD):
                 self.stack.remove(ent); self.stack.append(ent); self.sync(); ret = 0
                 self.event(old, 'bg')   # window_manager_switch_to with a3 0 (0x67cc04): EVT_WINDOW_TO_BG (0x12c) to the window left, then the old window is not closed
                 self.calls.append(('to_fg', ent[0])); self.event(ent[0], 'fg')   # and EVT_WINDOW_TO_FG (0x12d) (0x67cbe8) to the restacked window
+        elif name == 'lvh_open':
+            self.calls.append(('window_open', 'm1plus_lvgl'))
+            if self.open_fail or self.windows.get('m1plus_lvgl', 1) == 0:
+                ret = 0xffffffff
+            else:
+                self.push('m1plus_lvgl'); ret = 0
         elif name == 'window_open' and self.read_cstr(a0).startswith(('m1plus_playset', 'm1plus_ps')):   # (other assets: the base machine's)
             asset = self.read_cstr(a0); self.calls.append(('window_open', asset)); ret = 0
             if not self.open_fail:   # a Playback Settings page of ours: its window is named by the asset's root (<asset>_page), stacked on top
@@ -621,18 +381,18 @@ def flags_tests(ctx):
 
 
 def playtile_tests(ctx):
-    """The Playback tile opens our Playback Settings page (m1plus_playset_page), not stock's list; the flag follows our page, its sub-pages and stock's list; the System tile is as before."""
+    """The Playback tile opens our Playback Settings page (LVGL), not stock's list; the flag follows our page, its sub-pages and stock's list; the System tile is as before."""
     expect = ctx.expect
 
     def SFO(*a, **kw):
-        m = SF(*a, **kw); m.open_fail = False; return m
+        m = SF(*a, lv_ok=True, **kw); m.open_fail = False; return m
     P, S, R, H, O = 'playing_page', 'sysset_page', 'playset_page', 'home_page', 'm1plus_playset_page'
     own = lambda m: [c for c in m.calls if c[0] in ('window_open', 'navigator_to', 'switch_to')]
     seen = lambda stack, **kw: (lambda m: (m.pulldown(), m))(SFO(stack, **kw))
 
     m = SFO([H]); r = m.tap(R)
-    expect(r == 0 and own(m) == [('window_open', 'm1plus_playset')] and m.names_() == [H, O] and m.word(PLAY) == 1,
-           f'no page open: the Playback tile opens our page, stock\'s list is not asked for ({own(m)}, {m.names_()}, {m.word(PLAY)})')
+    expect(r == 0 and own(m) == [('window_open', 'm1plus_lvgl')] and m.names_() == [H, 'm1plus_lvgl'] and m.word(PLAY) == 1,
+           f'no page open: the Playback tile opens LVGL Playback Settings, stock\'s list is not asked for ({own(m)}, {m.names_()}, {m.word(PLAY)})')
     m.back()
     m = SFO([H, O, P]); r = m.tap(R)
     expect(r == 0 and own(m) == [('switch_to', P, O, 0)] and m.names_() == [H, P, O] and m.word(PLAY) == 1,
@@ -653,12 +413,12 @@ def playtile_tests(ctx):
     m = SFO([H, S, 'display_page', P]); r = m.tap(S)
     expect(closed(m) == [] and m.names_() == [H, 'display_page', P, S], f'System: stock\'s sub-pages are left as before ({closed(m)}, {m.names_()})')
     m = SFO([H]); m.open_fail = True; r = m.tap(R)
-    expect(r == 0 and own(m) == [('window_open', 'm1plus_playset'), ('navigator_to', NAV[R])] and m.names_() == [H, R] and m.word(PLAY) == 1,
+    expect(r == 0 and own(m) == [('window_open', 'm1plus_lvgl'), ('navigator_to', NAV[R])] and m.names_() == [H, R] and m.word(PLAY) == 1,
            f'our page that will not open: the stock call, as before ({own(m)})')
     m = SFO([H]); m.open_fail = True; m.nav_fail = True; r = m.tap(R)
     expect(r == 0x10 and m.word(PLAY) == 0, f'neither opens: the failure is returned and the flag is not left at 2 ({r:#x}, {m.word(PLAY)})')
     m = SFO([H, R, P]); r = m.tap(R)
-    expect(r == 0 and own(m) == [('window_open', 'm1plus_playset')] and m.names_() == [H, R, P, O],
+    expect(r == 0 and own(m) == [('window_open', 'm1plus_lvgl')] and m.names_() == [H, R, P, 'm1plus_lvgl'],
            f'stock\'s list left behind the player (reached from stock Home): the tile opens ours ({m.names_()})')
 
     # -- the flag
@@ -703,251 +463,267 @@ def playtile_tests(ctx):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
-# The tiles of ours (Sleep Timer, Settings, Equalizer): the widgets in the asset, their place, and what a tap does (docs/modules/pulldown.md "Tiles of ours")
+# Headless actions (pd_exec_action, pd_toggle_net, pd_is_blocked, pd_open_dialog) and their stock pins
 
-OWN = (('pod_tile_sleep', 'pod_cap_sleep', 'drop_sleep', 'Sleep Timer', 8), ('pod_tile_settings', 'pod_cap_settings', 'drop_settings', 'Settings', 9), ('pod_tile_eq', 'pod_cap_eq', 'drop_equalizer', 'Equalizer', 10), ('pod_tile_power', 'pod_cap_power', 'drop_power', 'Power Off', 11), ('pod_tile_transfer', 'pod_cap_transfer', 'drop_transfer', 'Wi-Fi Transfer', 14), ('pod_tile_shot', 'pod_cap_shot', 'drop_shot', 'Screenshot', 15))
+PD_SLEEP, PD_SETTINGS, PD_EQ, PD_POWER, PD_AIRPLAY, PD_DLNA, PD_TRANSFER, PD_SHOT = range(8, 16)
+PD_ACT_WIFI, PD_ACT_BT, PD_ACT_NP, PD_ACT_QUEUE, PD_ACT_ARTIST, PD_ACT_ALBUM = 16, 17, 18, 19, 20, 21
+PD_ACT_PODS, PD_ACT_BOOKS, PD_ACT_NOTES = 23, 24, 26
+PD_ACT_RD_NP, PD_ACT_RD_MY, PD_ACT_RD_RECENT, PD_ACT_RD_INFO, PD_ACT_RD_SEARCH = 36, 37, 38, 39, 40
 QUIT = 0xd
 
 
 class PT(SF):
-    """A pull-down with a tap: dialog_quit and airplayGetFlag are mocked, and the modal navigator_to of the dialog returns dialog_ret (0xd: a tile quit it)."""
+    """Headless pull-down action harness: mocks lvcc_open/lvcc_is_open, airplay/dlna switches, poweroff helpers, and page-2 action targets."""
 
     def __init__(self, *a, **kw):
+        kw.setdefault('lv_ok', True)
         super().__init__(*a, **kw)
-        self.quit_ret, self.airplay, self.dialog_ret = 0, 0, QUIT
+        self.airplay, self.dialog_ret = 0, QUIT
+        self.lvcc_ret, self.lvcc_opened = 0xffffffff, 0
         self.open_fail = False
+        self.goto_ret, self.sinfo_ret = 1, 0
+        self.lvh_player_ret, self.lvh_queue_ret, self.lvh_radio_ret = 0, 0, 0
+        self.u.mem_write(pod.DATA['WIFI_FLAG'][0], b'\0')
+        self.u.mem_write(pod.DATA['BT_FLAG'][0], b'\0')
+        for n in ('lvcc_open', 'lvcc_is_open', 'lvh_player', 'lvh_queue', 'lvh_player_radio', 'pm_goto', 'podcasts_goto', 'books_goto', 'radio_open_at', 'sinfo_open', 'rn_open'):
+            self.handlers[PSYMS[n]] = n
 
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address)
-        a0 = u.reg_read(UC_MIPS_REG_A0)
-        if name == 'dialog_quit':
-            self.calls.append(('dialog_quit', a0, u.reg_read(UC_MIPS_REG_A1))); ret = self.quit_ret
+        a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
+        if name == 'lvcc_open':
+            self.calls.append(('lvcc_open',)); ret = self.lvcc_ret
+        elif name == 'lvcc_is_open': ret = self.lvcc_opened
+        elif name == 'lvh_player': ret = self.lvh_player_ret
+        elif name == 'lvh_queue': self.calls.append(('lvh_queue',)); ret = self.lvh_queue_ret
+        elif name == 'lvh_player_radio': ret = self.lvh_radio_ret
+        elif name == 'pm_goto': self.calls.append(('pm_goto', a0)); ret = self.goto_ret
+        elif name == 'podcasts_goto': self.calls.append(('podcasts_goto', self.read_cstr(a0) if a0 else None, a1)); ret = 0
+        elif name == 'books_goto': self.calls.append(('books_goto', self.read_cstr(a0) if a0 else None)); ret = 0
+        elif name == 'radio_open_at': self.calls.append(('radio_open_at', a0)); ret = 0
+        elif name == 'sinfo_open': self.calls.append(('sinfo_open',)); ret = self.sinfo_ret
+        elif name == 'rn_open': self.calls.append(('rn_open',)); ret = 0
         elif name == 'airplayGetFlag': ret = self.airplay
-        elif name in ('stop_player', 'switch_wifitransport'): self.calls.append((name, a0)); ret = 0   # (the Wi-Fi Transfer page's init: wt_opened)
+        elif name in ('stop_player', 'switch_wifitransport'): self.calls.append((name, a0)); ret = 0
         elif name in ('airplay_switch', 'dlna_switch'):   # stock's own switch: flip the setting byte (the ini write is its tail call, not modelled)
             addr = pod.DATA['AIRPLAY_FLAG' if name == 'airplay_switch' else 'DLNA_FLAG'][0]
             self.calls.append((name,)); self.u.mem_write(addr, bytes([self.u.mem_read(addr, 1)[0] ^ 1])); ret = 0
         elif name == 'awake_screen': self.calls.append(('awake_screen', self.word(pod.DATA['STANDBY_MODE'][0]))); ret = 0   # (standby_mode as it is when the screen is lit)
         elif name == 'getFormatString':
-            self.calls.append(('getFormatString', self.read_cstr(a0), u.reg_read(UC_MIPS_REG_A2))); self.u.mem_write(u.reg_read(UC_MIPS_REG_A1), b'Confirm Shutdown?\0'); ret = 0
+            self.calls.append(('getFormatString', self.read_cstr(a0), u.reg_read(UC_MIPS_REG_A2))); self.u.mem_write(a1, b'Confirm Shutdown?\0'); ret = 0
         elif name == 'navigator_to' and self.read_cstr(a0) == 'dialog/dropdown_dialog':
             self.calls.append(('navigator_to', 'dialog/dropdown_dialog')); ret = self.dialog_ret
         else: return super()._hook(u, address, size, _)
         u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 
-    def swipe(self, shown):
-        """The pull-down built with the file `shown` saved."""
-        self.fs[FILE] = shown; self.pulldown()
+    def exec_action(self, act):
+        self.call(PSYMS['pd_exec_action'], a0=act, count=6000000)
+        return list(self.calls)
 
-    def tap(self, name):
-        """The click on the tile's image, as AWTK runs the handler the payload bound: the calls of the handler alone."""
-        self.click(name); return list(self.calls)
+    def toggle_net(self, tid):
+        self.call(PSYMS['pd_toggle_net'], a0=tid, count=3000000)
+        return list(self.calls)
 
-    def modal(self):
-        """What on_wm_tsmove_fun's navigator_to("dialog/dropdown_dialog") now runs: the stock call, then the pending action. Its calls and result."""
-        ret = self.call(PSYMS['pd_open_dialog'], a0=self.cstr('dialog/dropdown_dialog'), count=3000000); return ret, list(self.calls)
+    def is_blocked(self):
+        return self.call(PSYMS['pd_is_blocked'], count=1000000)
+
+    def open_dialog(self):
+        ret = self.call(PSYMS['pd_open_dialog'], a0=self.cstr('dialog/dropdown_dialog'), count=3000000)
+        return ret, list(self.calls)
 
 
 def own_tests(ctx):
-    expect, P = ctx.expect, pod_pages
-    # -- the asset: ours are in view_switchs, hidden and insensitive, in the stock tile's size and the caption's look
-    tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    view, ref = tree.find('view_switchs'), tree.find('label_playset')
-    for img, cap, pic, key, _ in OWN:
-        wi, wc = tree.find(img), tree.find(cap)
-        smaller = key == 'Screenshot'   # (15 px: the word is 74 px wide at 16 in the 71 px text width, tools/mod_pulldown.py CAPTION_OWN_PX)
-        skip = lambda p: p[0].endswith(':font_size') and smaller
-        same = [p for p in ref.props if p[0] != 'name' and not skip(p)] == [p for p in wc.props if p[0] not in ('name', 'tr_text', 'text', 'visible', 'sensitive') and not skip(p)]
-        if smaller: expect({p[1] for p in wc.props if p[0].endswith(':font_size')} == {'15'}, 'the Screenshot caption is 15 px')
-        expect(wi in view.children and wc in view.children and (wi.w, wi.h) == (56, 56) and wi.get('image') == pic and wi.get('clickable') == 'true' and (wi.get('visible'), wi.get('sensitive')) == ('false', 'false')
-               and (wc.w, wc.h) == (71, 36) and (wc.x - wi.x, wc.y - wi.y) == (-7, 61) and (wc.get('visible'), wc.get('sensitive')) == ('false', 'false') and wc.get('tr_text') == pod_i18n.key_for(key) and same,
-               f'{img}: a hidden, insensitive 56 x 56 clickable image of {pic} and a caption {key!r} (71 x 36, -7 / +61, the style of the stock captions) in view_switchs')
-        expect(asset_image(pic).size == (56, 56), f'{pic}.png is a 56 x 56 disc image')
-    expect({pod_i18n.key_for(t) for t in ('Sleep Timer', 'Settings', 'Equalizer', 'Power Off')} == {'powerm_sleep', 'Settings', 'Equalizer', 'Power Off'}, 'the captions are keys of ours (Sleep Timer: the stock powerm_sleep): translated in every language')
-
-    # -- the slots: a shown tile of ours takes its slot with its caption, is visible, sensitive and bound; the others of ours stay hidden
-    for fs, order in ((b'8\n', [8]), (b'a9\n', [10, 9]), (b'0123456a\n', [0, 1, 2, 3, 4, 5, 6, 10]), (b'a-01234567\n', [10]), (b'9831a-0\n', [9, 8, 3, 1, 10]), (b'7654321a-089\n', [7, 6, 5, 4, 3, 2, 1, 10])):
-        m = PD(fs=fs); m.open()
-        err = check_layout(m, order)
-        bound = {n for n in IMG[8:] if (m.widgets[n], O['EVT_CLICK']) in m.bound}
-        expect(err is None and bound == {IMG[t] for t in order if t >= 8}, f'{fs!r}: {order} shown at the slots, ours visible and bound, the others of ours hidden ({err}, {sorted(bound)})')
-        expect(not any(c[0] == 'widget_on' and c[1] == m.widgets[IMG[t]] for c in m.calls for t in range(2, 8)), f'{fs!r}: no stock tile besides Wi-Fi/BT hold is bound again (stock bound them)')
-    m = PD(fs=None); m.open()
-    expect(m.touched() == [] and {c[1] for c in m.calls if c[0] == 'widget_on' and c[2] == O['EVT_CLICK']} == {m.widgets[IMG[0]], m.widgets[IMG[1]]},
-           'the default: nothing moved, ours stay hidden as the asset has them, only Wi-Fi and Bluetooth get the hold click guard')
-    m = PD(fs=b'9\n'); m.widget_on_fail = frozenset({O['EVT_CLICK']}); m.open()
-    expect(m.hidden(IMG[9]) and m.hidden(LAB[9]), 'a tile of ours whose tap cannot be bound is hidden, not shown dead')
-    for gone in ('pod_tile_eq', 'pod_cap_settings'):
-        m = PD(fs=b'a\n', gone=(gone,)); m.open()
-        expect(m.touched() == [], f'an asset without {gone} (not our dialog): the stock layout, nothing moved')
-
-    # -- a tap quits the dialog the way stock's tile handlers do (dialog_quit(dialog, 0xd)); the page opens after the modal call returns
-    H, P_, SET, PEQ, SL = 'home_page', 'playing_page', 'm1plus_settings_page', 'm1plus_peq_page', 'm1plus_sleeptimer_page'
+    expect = ctx.expect
+    H, P_, SET, PEQ, SL, WT = 'home_page', 'playing_page', 'm1plus_settings_page', 'm1plus_peq_page', 'm1plus_sleeptimer_page', 'm1plus_wifitransfer_page'
+    WIFI, BT = 'm1plus_wifi_page', 'm1plus_bluetooth_page'
     pages = lambda c: [x for x in c if x[0] in ('window_open', 'navigator_to', 'switch_to', 'window_close')]
-    for img, _, _, _, tid in OWN:
-        m = PT([H]); m.swipe(b'0123456' + P.PULLDOWN_CHARS[tid].encode() + b'\n')
-        calls = m.tap(img)
-        expect(calls == [('dialog_quit', m.dlg, QUIT)], f'{img}: the tap quits the dialog with 0xd and opens nothing itself ({calls})')
-    m = PT([H]); m.swipe(b'8\n'); m.tap('pod_tile_sleep'); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', 'm1plus_sleeptimer')],
-           f'Sleep: after the modal call our Sleep Timer page opens (open_page(POD_SLEEPTIMER_PAGE)), never the stock Power page ({pages(calls)})')
-    # Sleep Timer tile lit art: drop_sleepopen while a timer runs (sleepflag != 0 and sleep_time > 0), drop_sleep otherwise; still opens the page on tap
-    expect(asset_image('drop_sleepopen').size == (56, 56) and 'drop_sleepopen' in palette.ACCENT_DISC and 'drop_sleep' not in palette.ACCENT_DISC,
-           'drop_sleepopen.png is a 56 x 56 disc image and takes the accent disc like the other lit tiles')
-    a = asset_image('drop_sleepopen').convert('RGBA'); b = asset_image('drop_sleep').convert('RGBA')
-    expect(a.getpixel((28, 4))[:3] == (255, 255, 255) and a.getpixel((28, 4))[3] == 255 and b.getpixel((28, 4))[:3] == (0x3A, 0x3A, 0x3C) and b.getpixel((28, 4))[3] == 255,
-           'drop_sleepopen: flat white disc; drop_sleep: flat #3A3A3C disc')
-    for flag, secs, want_pic in ((0, 0, 'drop_sleep'), (1, 0, 'drop_sleep'), (0, 900, 'drop_sleep'), (1, 900, 'drop_sleepopen')):
-        m = PT([H]); m.u.mem_write(pod.DATA['SLEEP_FLAG'][0], bytes([flag])); m.setword(pod.DATA['SLEEP_TIME'][0], secs)
-        m.swipe(b'8\n')
-        art = [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets['pod_tile_sleep']]
-        expect(art == [want_pic], f'Sleep Timer ({flag}, {secs}): tile image is {want_pic} ({art})')
-    ret, calls = m.modal()   # (still an action: tapping the lit tile opens the Sleep Timer page)
-    m = PT([H]); m.u.mem_write(pod.DATA['SLEEP_FLAG'][0], b'\1'); m.setword(pod.DATA['SLEEP_TIME'][0], 900); m.swipe(b'8\n'); m.tap('pod_tile_sleep'); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', 'm1plus_sleeptimer')], 'tapping the lit Sleep Timer tile still opens the Sleep Timer page')
-    ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')], 'the action runs once: the next modal call (a stock tile) opens nothing of ours')
-    m = PT([H, SL, P_]); m.swipe(b'8\n'); m.tap('pod_tile_sleep'); ret, calls = m.modal()
-    expect(pages(calls)[1:] == [('switch_to', P_, SL, 0)] and m.names_() == [H, P_, SL], f'a Sleep Timer page left behind the player is brought to the front, not stacked twice ({pages(calls)})')
-    m = PT([H, SL]); m.swipe(b'8\n'); m.tap('pod_tile_sleep'); ret, calls = m.modal()
-    expect(pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')] and m.names_() == [H, SL], 'the Sleep Timer page already in front is left alone')
-    m = PT([H]); m.swipe(b'8\n'); m.windows = {'m1plus_sleeptimer': 0}; m.tap('pod_tile_sleep'); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', 'm1plus_sleeptimer')] and m.names_() == [H], 'a Sleep Timer page that will not open: nothing else happens, the result is the dialog\'s')
-    WT = 'm1plus_wifitransfer_page'
-    m = PT([H]); m.swipe(b'e\n'); m.net = 1; m.tap('pod_tile_transfer'); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', 'm1plus_wifitransfer')], f'Wi-Fi Transfer: with Wi-Fi up our Wi-Fi Transfer page opens, its init stops the player and starts the server once ({pages(calls)})')
-    expect([c[0] for c in calls if c[0] in ('stop_player', 'switch_wifitransport')] == ['stop_player', 'switch_wifitransport'], f'the page init ran once ({calls})')
-    m = PT([H]); m.swipe(b'e\n'); m.net = 0; m.tap('pod_tile_transfer'); ret, calls = m.modal()
-    expect(pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')] and toasts(m) == ['Connect to Wi-Fi first'], f'Wi-Fi Transfer without Wi-Fi: the toast, no page ({pages(calls)})')
-    m = PT([H, WT, P_]); m.swipe(b'e\n'); m.net = 1; m.tap('pod_tile_transfer'); ret, calls = m.modal()
-    expect(pages(calls)[1:] == [('switch_to', P_, WT, 0)] and m.names_() == [H, P_, WT], f'a Wi-Fi Transfer page left behind the player is brought to the front, not stacked twice ({pages(calls)})')
-    expect(not [c for c in calls if c[0] == 'stop_player'], 'a restacked page does not run wt_opened (stop_player) again')
-    m = PT([H, WT]); m.swipe(b'e\n'); m.net = 1; m.tap('pod_tile_transfer'); ret, calls = m.modal()
-    expect(pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')], 'the Wi-Fi Transfer page already in front is left alone')
-    m = PT([H]); m.swipe(b'f\n'); m.tap('pod_tile_shot'); ret, calls = m.modal()
-    expect(ret == QUIT and ('confirm', 'Take a screenshot?', 5) in calls and [c for c in calls if c[0] == 'navigator_to_with_context'] and not [c for c in pages(calls) if c[0] == 'window_open'], f'Screenshot: shot_start asks "Take a screenshot?", the Developer row\'s confirm, and opens no page ({calls})')
-    # the Network Services row and the tile share one window: the tile opens it, Now Playing comes in front (the server stops), the row restacks it (no second open, wt_opened once) and the server is up again
-    m = PT([H]); m.swipe(b'e\n'); m.net = 1; m.widgets['btn_backtoplayer'] = 0x31000000; m.tap('pod_tile_transfer'); m.modal(); log = list(m.calls)
-    m.push(WT)   # (the harness's window_open does not stack the page: an entry of that name stands for it)
-    m.click('btn_backtoplayer'); log += m.calls; m.push(P_)   # Now Playing: wt_on_player stops the server
-    row = m.alloc(12); m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, pod_pages.ACT_NETTRANS); m.setword(row + 8, pod_pages.WIFITRANSFER_PAGE_INDEX)
-    m.call(PSYMS['on_row'], a0=row, count=6000000); calls = list(m.calls); log += calls   # (each call starts a fresh list)
-    expect(m.names_().count(WT) == 1 and m.names_() == [H, P_, WT] and ('window_open', 'm1plus_wifitransfer') not in calls and ('switch_to', P_, WT, 0) in pages(calls),
-           f'Network Services > Wi-Fi Transfer with the page behind the player: restacked, never a second window ({pages(calls)}, {m.names_()})')
-    expect([c[0] for c in log].count('stop_player') == 1 and not [c for c in calls if c[0] in ('stop_player', 'switch_wifitransport')], 'wt_opened ran once (the player is not stopped again by the restack)')
-    m.fire(0x12d, m.window); log += m.calls   # the window manager's EVT_WINDOW_TO_FG to the restacked page
-    sw = [c for c in log if c[0] == 'switch_wifitransport']
-    expect(sw == [('switch_wifitransport', 1), ('switch_wifitransport', 0), ('switch_wifitransport', 1)], f'the file server is up again after the restack (wt_front) ({sw})')
-    m = PT([H]); m.swipe(b'9\n'); m.tap('pod_tile_settings'); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', 'm1plus_settings')], f'Settings: our Settings page is opened (open_page(POD_SETTINGS_PAGE)) ({pages(calls)})')
-    m = PT([H, SET, 'm1plus_display_page', P_]); m.swipe(b'9\n'); m.tap('pod_tile_settings'); ret, calls = m.modal()
-    expect(pages(calls)[1:] == [('window_close', 'm1plus_display_page'), ('switch_to', P_, SET, 0)] and m.names_() == [H, P_, SET],
-           f'Settings already in the stack: its sub-pages are closed, then it is brought to the front (never a second instance) ({pages(calls)})')
-    m = PT([H, SET]); m.swipe(b'9\n'); m.tap('pod_tile_settings'); ret, calls = m.modal()
-    expect(pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')], 'Settings already in front: left alone')
-    m = PT([H]); m.swipe(b'a\n'); m.tap('pod_tile_eq'); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', 'm1plus_peq')], f'Equalizer: the Equalizer page the All Playback Settings row opens ({pages(calls)})')
-    m = PT([H, PEQ, 'm1plus_peqp_page', P_]); m.swipe(b'a\n'); m.tap('pod_tile_eq')
-    h = {n: w for n, w in m.stack}; m.call(PSYMS['pd_note_opener'], a0=h['m1plus_peqp_page'], a1=h[PEQ])   # (opened from the Equalizer page, as open_page notes it)
-    ret, calls = m.modal()
-    expect(pages(calls)[1:] == [('window_close', 'm1plus_peqp_page'), ('switch_to', P_, PEQ, 0)], f'Equalizer already in the stack: the sub-pages it opened are closed, brought to the front ({pages(calls)})')
-    m = PT([H, PEQ, 'm1plus_peqp_page', P_]); m.swipe(b'a\n'); m.tap('pod_tile_eq'); ret, calls = m.modal()
-    expect(pages(calls)[1:] == [('switch_to', P_, PEQ, 0)] and 'm1plus_peqp_page' in m.names_(), f'a window above the Equalizer that it did not open is not closed ({pages(calls)})')
-    m = PT([H]); m.swipe(b'a\n'); m.windows = {'m1plus_peq': 0}; m.tap('pod_tile_eq'); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', 'm1plus_peq')], 'a page of ours that will not open: no further call, no crash')
-    # the same conditions as stock's tile handlers (0x475ad8): a tile does nothing while they hold
-    for what, setup in (('DROPDOWN_BUSY is 2', lambda m: m.setword(pod.DATA['DROPDOWN_BUSY'][0], 2)), ('POWER_USBSTATE is 2', lambda m: m.setword(pod.DATA['POWER_USBSTATE'][0], 2)),
-                        ('AirPlay is 2', lambda m: setattr(m, 'airplay', 2))):
-        m = PT([H]); m.swipe(b'9\n'); setup(m); calls = m.tap('pod_tile_settings'); ret, c2 = m.modal()
-        expect(calls == [] and pages(c2) == [('navigator_to', 'dialog/dropdown_dialog')], f'{what}: the tap does nothing, the dialog stays')
-    m = PT([H]); m.swipe(b'9\n'); m.quit_ret = 1; calls = m.tap('pod_tile_settings'); ret, c2 = m.modal()
-    expect(calls == [('dialog_quit', m.dlg, QUIT)] and pages(c2) == [('navigator_to', 'dialog/dropdown_dialog')], 'a dialog that cannot be quit: no action is left pending')
-    m = PT([H]); m.swipe(b'9\n'); m.tap('pod_tile_settings'); m.dialog_ret = 0; ret, calls = m.modal()
-    expect(ret == 0 and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')], 'a dialog that ended any other way than a tile (0xd): nothing opens, and the pending tap is dropped')
-    m.dialog_ret = QUIT; ret, calls = m.modal()
-    expect(pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')], 'dropped for good')
-    m = PT([H]); ret, calls = m.modal()
-    expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')], 'a stock tile (no pending action): the stock result, nothing else')
 
-    # -- Power Off: what the power key's long press does (on_wm_keylong_fun 0x4ce03c), after the dialog is gone; shutdown itself is stock's poweroff_page
+    # -- pd_is_blocked: matches stock tile guards (DROPDOWN_BUSY == 2, POWER_USBSTATE == 2, airplayGetFlag() == 2)
+    m = PT([H])
+    expect(m.is_blocked() == 0, 'pd_is_blocked is 0 by default')
+    for what, setup, want in (
+        ('DROPDOWN_BUSY is 2', lambda m: m.setword(pod.DATA['DROPDOWN_BUSY'][0], 2), 1),
+        ('DROPDOWN_BUSY is 1', lambda m: m.setword(pod.DATA['DROPDOWN_BUSY'][0], 1), 0),
+        ('POWER_USBSTATE is 2', lambda m: m.setword(pod.DATA['POWER_USBSTATE'][0], 2), 1),
+        ('POWER_USBSTATE is 1', lambda m: m.setword(pod.DATA['POWER_USBSTATE'][0], 1), 0),
+        ('AirPlay is 2', lambda m: setattr(m, 'airplay', 2), 1),
+        ('AirPlay is 1', lambda m: setattr(m, 'airplay', 1), 0),
+    ):
+        m = PT([H]); setup(m)
+        expect(m.is_blocked() == want, f'pd_is_blocked with {what}: {want}')
+
+    # -- Sleep Timer, Wi-Fi Transfer, Screenshot, Settings, Equalizer via pd_exec_action
+    m = PT([H]); calls = m.exec_action(PD_SLEEP)
+    expect(pages(calls) == [('window_open', 'm1plus_lvgl')], f'Sleep: opens our LVGL Sleep Timer page, never the stock Power page ({pages(calls)})')
+    m = PT([H, SL, P_]); calls = m.exec_action(PD_SLEEP)
+    expect(pages(calls) == [('switch_to', P_, SL, 0)] and m.names_() == [H, P_, SL], f'a Sleep Timer page left behind the player is brought to the front, not stacked twice ({pages(calls)})')
+    m = PT([H, SL]); calls = m.exec_action(PD_SLEEP)
+    expect(pages(calls) == [] and m.names_() == [H, SL], 'the Sleep Timer page already in front is left alone')
+    m = PT([H]); m.windows = {'m1plus_lvgl': 0}; calls = m.exec_action(PD_SLEEP)
+    expect(pages(calls) == [('window_open', 'm1plus_lvgl')] and m.names_() == [H], 'a Sleep Timer page that will not open: nothing else happens')
+
+    m = PT([H]); m.net = 1; calls = m.exec_action(PD_TRANSFER)
+    expect(pages(calls) == [('window_open', 'm1plus_lvgl')], f'Wi-Fi Transfer: with Wi-Fi up our LVGL Wi-Fi Transfer page opens ({pages(calls)})')
+    m = PT([H]); m.net = 0; calls = m.exec_action(PD_TRANSFER)
+    expect(pages(calls) == [] and toasts(m) == ['Connect to Wi-Fi first'], f'Wi-Fi Transfer without Wi-Fi: the toast, no page ({pages(calls)})')
+    m = PT([H, WT, P_]); m.net = 1; calls = m.exec_action(PD_TRANSFER)
+    expect(pages(calls) == [('switch_to', P_, WT, 0)] and m.names_() == [H, P_, WT], f'a Wi-Fi Transfer page left behind the player is brought to the front, not stacked twice ({pages(calls)})')
+    m = PT([H, WT]); m.net = 1; calls = m.exec_action(PD_TRANSFER)
+    expect(pages(calls) == [], 'the Wi-Fi Transfer page already in front is left alone')
+
+    m = PT([H]); calls = m.exec_action(PD_SHOT)
+    expect(('confirm', 'Take a screenshot?', 5) in calls and [c for c in calls if c[0] == 'navigator_to_with_context'] and not [c for c in pages(calls) if c[0] == 'window_open'],
+           f'Screenshot: shot_start asks "Take a screenshot?", the Developer row\'s confirm, and opens no page ({calls})')
+
+    m = PT([H]); calls = m.exec_action(PD_SETTINGS)
+    expect(pages(calls) == [('window_open', 'm1plus_lvgl')], f'Settings: our LVGL Settings page is opened ({pages(calls)})')
+    m = PT([H, SET, 'm1plus_display_page', P_]); calls = m.exec_action(PD_SETTINGS)
+    expect(pages(calls) == [('window_close', 'm1plus_display_page'), ('switch_to', P_, SET, 0)] and m.names_() == [H, P_, SET],
+           f'Settings already in the stack: its sub-pages are closed, then it is brought to the front (never a second instance) ({pages(calls)})')
+    m = PT([H, SET]); calls = m.exec_action(PD_SETTINGS)
+    expect(pages(calls) == [], 'Settings already in front: left alone')
+
+    m = PT([H]); calls = m.exec_action(PD_EQ)
+    expect(pages(calls) == [('window_open', 'm1plus_lvgl')], f'Equalizer: the LVGL Equalizer page opens ({pages(calls)})')
+    m = PT([H, PEQ, 'm1plus_peqp_page', P_])
+    h = {n: w for n, w in m.stack}; m.call(PSYMS['pd_note_opener'], a0=h['m1plus_peqp_page'], a1=h[PEQ])
+    calls = m.exec_action(PD_EQ)
+    expect(pages(calls) == [('window_close', 'm1plus_peqp_page'), ('switch_to', P_, PEQ, 0)], f'Equalizer already in the stack: the sub-pages it opened are closed, brought to the front ({pages(calls)})')
+    m = PT([H, PEQ, 'm1plus_peqp_page', P_]); calls = m.exec_action(PD_EQ)
+    expect(pages(calls) == [('switch_to', P_, PEQ, 0)] and 'm1plus_peqp_page' in m.names_(), f'a window above the Equalizer that it did not open is not closed ({pages(calls)})')
+    m = PT([H]); m.windows = {'m1plus_lvgl': 0}; calls = m.exec_action(PD_EQ)
+    expect(pages(calls) == [('window_open', 'm1plus_lvgl')], 'a page of ours that will not open: no further call, no crash')
+
+    # -- Power Off: what the power key's long press does (on_wm_keylong_fun 0x4ce03c); shutdown itself is stock's poweroff_page
     STANDBY, KEYBLK = pod.DATA['STANDBY_MODE'][0], pod.DATA['POWERKEY_BLOCK'][0]
     opened = lambda c: [x for x in c if x[0] in ('awake_screen', 'getFormatString', 'confirm', 'navigator_to', 'system', 'reboot')]
 
     def power(answer=None, setup=None, nav_fail=False):
-        m = PT([H]); m.swipe(b'b\n'); m.confirm_yes = answer == 'yes'
+        m = PT([H]); m.confirm_yes = answer == 'yes'
         if answer == 'back': m.confirm_answer = 4
         m.nav_fail = nav_fail
         if setup: setup(m)
-        m.tap('pod_tile_power'); ret, calls = m.modal()
-        return m, ret, opened(calls)
-    DLG = ('navigator_to', 'dialog/dropdown_dialog')
-    m, ret, c = power('yes')
-    expect(ret == QUIT and c == [DLG, ('awake_screen', 0), ('getFormatString', 'msg_poweroff', 0x200), ('confirm', 'Confirm Shutdown?', 1), ('navigator_to', 'poweroff_page')] and m.word(STANDBY) == 1 and m.names_() == [H, 'poweroff_page'],
+        calls = m.exec_action(PD_POWER)
+        return m, opened(calls)
+
+    m, c = power('yes')
+    expect(c == [('awake_screen', 0), ('getFormatString', 'msg_poweroff', 0x200), ('confirm', 'Confirm Shutdown?', 1), ('navigator_to', 'poweroff_page')] and m.word(STANDBY) == 1 and m.names_() == [H, 'poweroff_page'],
            f'Power Off, Yes: the screen is lit, the confirm asks the text of msg_poweroff (kind 1, as the key), then poweroff_page opens; standby_mode stays 1 for it to take over ({c}, {m.word(STANDBY)})')
     expect(not any(x[0] in ('system', 'reboot', 'device_reboot') for x in m.calls), 'nothing powers the player off from our code (poweroff_page does it, after the resume record is saved)')
     for how in ('no', 'back'):
-        m, ret, c = power(how)
-        expect(c == [DLG, ('awake_screen', 0), ('getFormatString', 'msg_poweroff', 0x200), ('confirm', 'Confirm Shutdown?', 1)] and m.word(STANDBY) == 0 and m.names_() == [H],
+        m, c = power(how)
+        expect(c == [('awake_screen', 0), ('getFormatString', 'msg_poweroff', 0x200), ('confirm', 'Confirm Shutdown?', 1)] and m.word(STANDBY) == 0 and m.names_() == [H],
                f'Power Off, {how}: nothing is opened and standby_mode is back to 0 ({c}, {m.word(STANDBY)})')
-    m, ret, c = power('yes', nav_fail=True)
+    m, c = power('yes', nav_fail=True)
     expect(c[-1] == ('navigator_to', 'poweroff_page') and m.word(STANDBY) == 0 and m.names_() == [H], 'a poweroff_page that will not open: standby_mode is released (the player is not left ignoring the key)')
     for what, setup in (('standby_mode 1 (a confirm is up)', lambda m: m.setword(STANDBY, 1)), ('standby_mode 2 (poweroff_page ran)', lambda m: m.setword(STANDBY, 2)), ('the key block word 2', lambda m: m.setword(KEYBLK, 2))):
-        m, ret, c = power('yes', setup)
-        expect(c == [DLG] and m.names_() == [H], f'Power Off with {what}: ignored, as the key is (no light, no dialog, no page)')
-    m, ret, c = power('yes', lambda m: m.setword(KEYBLK, 1))
+        m, c = power('yes', setup)
+        expect(c == [] and m.names_() == [H], f'Power Off with {what}: ignored, as the key is (no light, no dialog, no page)')
+    m, c = power('yes', lambda m: m.setword(KEYBLK, 1))
     expect(c[-1] == ('navigator_to', 'poweroff_page'), 'the key block word is only checked for 2')
-    for what, setup in (('DROPDOWN_BUSY is 2', lambda m: m.setword(pod.DATA['DROPDOWN_BUSY'][0], 2)), ('POWER_USBSTATE is 2', lambda m: m.setword(pod.DATA['POWER_USBSTATE'][0], 2)), ('AirPlay is 2', lambda m: setattr(m, 'airplay', 2))):
-        m = PT([H]); m.swipe(b'b\n'); setup(m); calls = m.tap('pod_tile_power'); ret, c2 = m.modal()
-        expect(calls == [] and opened(c2) == [DLG], f'Power Off, {what}: the tap does nothing, the dialog stays')
-    m, ret, c = power('yes'); ret, c2 = m.modal(); m.setword(STANDBY, 0)
-    expect(opened(c2) == [DLG], 'the action runs once: the next modal call (a stock tile) does not ask again')
-    m = PT([H]); m.swipe(b'b\n'); m.confirm_yes = True; m.tap('pod_tile_power'); m.dialog_ret = 0; ret, c = m.modal(); c = opened(c)
-    expect(c == [DLG] and m.word(STANDBY) == 0, 'a dialog that ended any other way than a tile (0xd): no confirm, and the pending tap is dropped')
 
-    # -- AirPlay and DLNA (ids c and d): switches, not actions. The tap calls stock's own switch and the picture follows the byte; the dialog stays open
-    SW = (('pod_tile_airplay', 'pod_cap_airplay', 'drop_airplay', 'drop_airplayopen', 'AirPlay', 12, 'AIRPLAY_FLAG', 'airplay_switch'), ('pod_tile_dlna', 'pod_cap_dlna', 'drop_dlna', 'drop_dlnaopen', 'DLNA', 13, 'DLNA_FLAG', 'dlna_switch'))
+    # -- Wi-Fi and Bluetooth long-press actions (PD_ACT_WIFI / PD_ACT_BT) and shared window with Settings rows
+    for act, label, page_win, stock_nav, sub_win, stock_arg in (
+        (PD_ACT_WIFI, 'Wi-Fi', WIFI, 'systemset/wifi_page', 'm1plus_wifiinfo_page', pod_pages.STOCK_WIFI),
+        (PD_ACT_BT, 'Bluetooth', BT, 'systemset/bluetooth_page', 'm1plus_btdevice_page', pod_pages.STOCK_BLUETOOTH),
+    ):
+        m = PT([H]); calls = m.exec_action(act)
+        expect(pages(calls) == [('window_open', 'm1plus_lvgl')] and m.names_() == [H, 'm1plus_lvgl'], f'{label} hold action: opens our LVGL page, not stock ({pages(calls)})')
+        m = PT([H, page_win]); calls = m.exec_action(act)
+        expect(pages(calls) == [] and m.names_() == [H, page_win], f'{label}: {page_win} already in front is left alone ({pages(calls)})')
+        m = PT([H, page_win, sub_win, P_])
+        h = {n: w for n, w in m.stack}; m.call(PSYMS['pd_note_opener'], a0=h[sub_win], a1=h[page_win])
+        calls = m.exec_action(act)
+        expect(pages(calls) == [('window_close', sub_win), ('switch_to', P_, page_win, 0)] and m.names_() == [H, P_, page_win],
+               f'{label}: behind player with {sub_win}, closes sub-page and restacks {page_win} ({pages(calls)}, {m.names_()})')
+        m = PT([H]); m.windows = {'m1plus_lvgl': 0}; calls = m.exec_action(act)
+        expect(pages(calls) == [('window_open', 'm1plus_lvgl'), ('navigator_to', stock_nav)], f'{label}: failed LVGL open falls back to stock {stock_nav} ({pages(calls)})')
+        m = PT([H]); m.present.add('/mnt/mmc/m1plus-off'); calls = m.exec_action(act)
+        expect(pages(calls) == [('navigator_to', stock_nav)], f'{label}: kill switch opens stock {stock_nav}, not LVGL ({pages(calls)})')
+        m = PT([H, page_win, P_])
+        row = m.alloc(12); m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, pod_pages.ACT_STOCK); m.setword(row + 8, stock_arg)
+        m.calls.clear(); m.call(PSYMS['on_row'], a0=row, count=6000000)
+        expect(m.names_() == [H, P_, page_win] and ('switch_to', P_, page_win, 0) in pages(m.calls) and ('window_open', 'm1plus_lvgl') not in m.calls,
+               f'{label}: Settings row restacks {page_win} behind player instead of opening a second ({pages(m.calls)}, {m.names_()})')
+
+    # -- Page 2 headless actions (Now Playing, Queue, Artist/Album, Podcasts/Books/Notes, Radio)
+    m = PT([H]); calls = m.exec_action(PD_ACT_NP)
+    expect(('on_backtoplayer_onclick',) in calls, f'PD_ACT_NP falls back to m1_open_now_playing when lvh_player returns 0 ({calls})')
+    m = PT([H]); m.lvh_player_ret = 1; calls = m.exec_action(PD_ACT_NP)
+    expect(('on_backtoplayer_onclick',) not in calls, 'PD_ACT_NP does not call stock player when lvh_player handles it')
+    m = PT([H]); calls = m.exec_action(PD_ACT_QUEUE)
+    expect([c for c in calls if c[0] in ('lvh_queue', 'navigator_to')] == [('lvh_queue',), ('navigator_to', 'dialog/playqueue_dialog')],
+           f'PD_ACT_QUEUE falls back to stock drawer when lvh_queue returns 0 ({calls})')
+    m = PT([H]); m.lvh_queue_ret = 1; calls = m.exec_action(PD_ACT_QUEUE)
+    expect([c for c in calls if c[0] in ('lvh_queue', 'navigator_to')] == [('lvh_queue',)],
+           f'PD_ACT_QUEUE skips stock drawer when lvh_queue handles it ({calls})')
+    for act, arg in ((PD_ACT_ARTIST, 1), (PD_ACT_ALBUM, 0)):
+        m = PT([H]); calls = m.exec_action(act)
+        expect(('pm_goto', arg) in calls and toasts(m) == [], f'action {act} calls pm_goto({arg}) ({calls})')
+        m = PT([H]); m.goto_ret = 0; calls = m.exec_action(act)
+        expect(('pm_goto', arg) in calls and toasts(m) == ['Not found'], f'action {act} toasts Not found when pm_goto returns 0 ({toasts(m)})')
+    m = PT([H]); calls = m.exec_action(PD_ACT_PODS)
+    expect(('podcasts_goto', None, 0) in calls, f'PD_ACT_PODS calls podcasts_goto(NULL, 0) ({calls})')
+    m = PT([H]); calls = m.exec_action(PD_ACT_BOOKS)
+    expect(('books_goto', None) in calls, f'PD_ACT_BOOKS calls books_goto(NULL) ({calls})')
+    EP, BKP = '/mnt/mmc/Podcasts/Hardcore History/ep2.mp3', '/mnt/mmc/Audiobooks/Moby Dick/part03.mp3'
+    m = PT([H]); t = m.record(title='Ep', artist='Show', path=EP, name='ep2.mp3'); m.play([t], 0); calls = m.exec_action(PD_ACT_NOTES)
+    expect(('podcasts_goto', EP, 1) in calls, f'PD_ACT_NOTES on podcast calls podcasts_goto(path, 1) ({calls})')
+    m = PT([H]); t = m.record(title='Ch3', artist='Book', path=BKP, name='part03.mp3'); m.play([t], 0); calls = m.exec_action(PD_ACT_NOTES)
+    expect(('books_goto', BKP) in calls, f'PD_ACT_NOTES on audiobook calls books_goto(path) ({calls})')
+    m = PT([H]); calls = m.exec_action(PD_ACT_NOTES)
+    expect(toasts(m) == ['Not found'], f'PD_ACT_NOTES with no spoken track toasts Not found ({toasts(m)})')
+    m = PT([H]); calls = m.exec_action(PD_ACT_RD_NP)
+    expect(('rn_open',) in calls, f'PD_ACT_RD_NP calls rn_open when lvh_player_radio returns 0 ({calls})')
+    m = PT([H]); m.lvh_radio_ret = 1; calls = m.exec_action(PD_ACT_RD_NP)
+    expect(('rn_open',) not in calls, 'PD_ACT_RD_NP skips rn_open when lvh_player_radio handles it')
+    for act, at in ((PD_ACT_RD_MY, 0), (PD_ACT_RD_RECENT, 1), (PD_ACT_RD_SEARCH, 2)):
+        m = PT([H]); calls = m.exec_action(act)
+        expect(('radio_open_at', at) in calls, f'radio action {act} calls radio_open_at({at}) ({calls})')
+    m = PT([H]); calls = m.exec_action(PD_ACT_RD_INFO)
+    expect(('sinfo_open',) in calls and toasts(m) == [], f'PD_ACT_RD_INFO calls sinfo_open ({calls})')
+    m = PT([H]); m.sinfo_ret = 1; calls = m.exec_action(PD_ACT_RD_INFO)
+    expect(('sinfo_open',) in calls and toasts(m) == ['Not found'], 'PD_ACT_RD_INFO toasts Not found when sinfo_open fails')
+
+    # -- AirPlay and DLNA (pd_toggle_net): calls stock's switch, toasts when turned on without Wi-Fi
+    SW = (('AirPlay', PD_AIRPLAY, 'AIRPLAY_FLAG', 'airplay_switch'), ('DLNA', PD_DLNA, 'DLNA_FLAG', 'dlna_switch'))
     expect(pod.FUNCTIONS['airplay_switch'][2] == 0x507d78 and pod.FUNCTIONS['dlna_switch'][2] == 0x507d44 and pod.DATA['AIRPLAY_FLAG'][0] == 0xa0a1dd and pod.DATA['DLNA_FLAG'][0] == 0xa0a1de
            and pod_pages.PULLDOWN_TILES[12:14] == ('AirPlay', 'DLNA') and pod_pages.PULLDOWN_CHARS[12:14] == 'cd', 'the switches and setting bytes are stock\'s (0x507d78 / 0xa0a1dd, 0x507d44 / 0xa0a1de); ids c and d are AirPlay and DLNA')
-    for img, cap, off, on, label, tid, flag, fn in SW:
-        wi, wc = tree.find(img), tree.find(cap)
-        expect(wi in view.children and wc in view.children and (wi.w, wi.h) == (56, 56) and wi.get('image') == off and wi.get('clickable') == 'true' and (wi.get('visible'), wi.get('sensitive')) == ('false', 'false')
-               and (wc.w, wc.h) == (71, 36) and (wc.x - wi.x, wc.y - wi.y) == (-7, 61) and wc.get('text') == label and wc.get('tr_text') is None and (wc.get('visible'), wc.get('sensitive')) == ('false', 'false'),
-               f'{img}: a hidden, insensitive 56 x 56 clickable image of {off} and a caption {label!r} (a brand: the same text in every language) in view_switchs')
-        expect(asset_image(off).size == (56, 56) and asset_image(on).size == (56, 56) and on in palette.ACCENT_DISC and off not in palette.ACCENT_DISC,
-               f'{off}.png and {on}.png are 56 x 56 disc images; the lit one takes the accent disc like the stock lit tiles')
-        a = asset_image(on).convert('RGBA'); b = asset_image(off).convert('RGBA')
-        expect(a.getpixel((28, 4))[:3] == (255, 255, 255) and a.getpixel((28, 4))[3] == 255 and b.getpixel((28, 4))[:3] == (0x3A, 0x3A, 0x3C) and b.getpixel((28, 4))[3] == 255 and b.getpixel((0, 0))[3] == 0, f'{on}: a flat white disc, {off} a flat #3A3A3C disc (no ring)')
+    for label, tid, flag, fn in SW:
         addr = pod.DATA[flag][0]
-        for byte in (0, 1):
-            m = PT([H]); m.u.mem_write(addr, bytes([byte])); m.swipe(P.PULLDOWN_CHARS[tid].encode() + b'\n')
-            art = [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[img]]
-            expect(art == [on if byte else off] and (m.widgets[img], O['EVT_CLICK']) in m.bound and not m.hidden(img), f'{label}, setting byte {byte}: the tile is built {"lit" if byte else "unlit"} ({art})')
-        m = PT([H]); m.net = 1; m.swipe(P.PULLDOWN_CHARS[tid].encode() + b'\n'); m.calls.clear()
-        calls = m.tap(img)
-        expect([c for c in calls if c[0] in ('dialog_quit', 'navigator_to', 'window_open')] == [] and calls[:1] == [(fn,)] and m.u.mem_read(addr, 1)[0] == 1
-               and [c[2] for c in calls if c[0] == 'image_base_set_image'] == [on] and ('widget_invalidate_force', m.widgets[img]) in calls and toasts(m) == [],
-               f'{label}: a tap calls stock\'s {fn}, the byte is 1 and the tile is lit again in place; the dialog is not quit, no page is opened, no toast with Wi-Fi up ({calls})')
-        m.calls.clear(); calls = m.tap(img)
-        expect(calls[:1] == [(fn,)] and m.u.mem_read(addr, 1)[0] == 0 and [c[2] for c in calls if c[0] == 'image_base_set_image'] == [off] and toasts(m) == [], f'{label}: the second tap turns it off and unlit, no toast')
-        ret, c2 = m.modal()
-        expect(ret == QUIT and pages(c2) == [DLG] and not [c for c in c2 if c[0] in (fn, 'toast')], f'{label}: nothing is pending after a tap (the modal call opens nothing and runs nothing)')
-        m = PT([H]); m.net = 0; m.swipe(P.PULLDOWN_CHARS[tid].encode() + b'\n'); m.calls.clear(); calls = m.tap(img)
-        expect(m.u.mem_read(addr, 1)[0] == 1 and [c[2] for c in calls if c[0] == 'image_base_set_image'] == [on] and toasts(m) == ['Connect to Wi-Fi first'],
-               f'{label}: turned on with no Wi-Fi the preference is kept (lit) and the toast says to connect first ({toasts(m)})')
-        m.calls.clear(); m.tap(img)
+        m = PT([H]); m.net = 1; calls = m.toggle_net(tid)
+        expect([c for c in calls if c[0] in ('navigator_to', 'window_open')] == [] and calls[:1] == [(fn,)] and m.u.mem_read(addr, 1)[0] == 1 and toasts(m) == [],
+               f'{label}: pd_toggle_net calls stock\'s {fn}, sets the byte to 1, no toast with Wi-Fi up ({calls})')
+        calls = m.toggle_net(tid)
+        expect(calls[:1] == [(fn,)] and m.u.mem_read(addr, 1)[0] == 0 and toasts(m) == [], f'{label}: second toggle turns it off, no toast')
+        m = PT([H]); m.net = 0; calls = m.toggle_net(tid)
+        expect(m.u.mem_read(addr, 1)[0] == 1 and toasts(m) == ['Connect to Wi-Fi first'],
+               f'{label}: turned on with no Wi-Fi keeps preference on and toasts to connect first ({toasts(m)})')
+        calls = m.toggle_net(tid)
         expect(m.u.mem_read(addr, 1)[0] == 0 and toasts(m) == [], f'{label}: turned off with no Wi-Fi: no toast')
-        for what, setup in (('DROPDOWN_BUSY is 2', lambda m: m.setword(pod.DATA['DROPDOWN_BUSY'][0], 2)), ('POWER_USBSTATE is 2', lambda m: m.setword(pod.DATA['POWER_USBSTATE'][0], 2)), ('an AirPlay session is playing', lambda m: setattr(m, 'airplay', 2))):
-            m = PT([H]); m.swipe(P.PULLDOWN_CHARS[tid].encode() + b'\n'); setup(m); m.calls.clear(); calls = m.tap(img)
-            expect(calls == [] and m.u.mem_read(addr, 1)[0] == 0, f'{label}, {what}: the tap does nothing (the guard of stock\'s tiles), the setting is not changed')
-    m = PT([H]); m.swipe(b'cd\n'); both = m.tap('pod_tile_airplay') + m.tap('pod_tile_dlna')
+    m = PT([H]); m.net = 1; both = m.toggle_net(PD_AIRPLAY) + m.toggle_net(PD_DLNA)
     expect([c[0] for c in both if c[0] in ('airplay_switch', 'dlna_switch')] == ['airplay_switch', 'dlna_switch'] and m.u.mem_read(pod.DATA['AIRPLAY_FLAG'][0], 1)[0] == 1 == m.u.mem_read(pod.DATA['DLNA_FLAG'][0], 1)[0],
-           f'both switches shown together each flip their own byte ({both})')
+           f'both switches flip their own byte ({both})')
     expect(not any(c[0] in ('system', 'airplay_start', 'dmr_serverstart', 'popen') for c in both), 'our code starts and stops no service: the stock network-status timer does, to match the byte')
+    m = PT([H]); calls = m.toggle_net(PD_SLEEP)
+    expect(not [c for c in calls if c[0] in ('airplay_switch', 'dlna_switch')] and toasts(m) == [], 'pd_toggle_net ignores non-network ids')
     # the stock timer that follows the byte (on_wm_timer_networkstatus 0x4d009c) is as the tile relies on it (pinned)
     d = built_demo_bytes(); image = bytearray(d)
     expect(all(struct.unpack_from('<I', d, pod.fileoff(image, a))[0] == w for a, w in ((0x507d84, 0x8f82afc4), (0x507da0, 0x38840001), (0x507da8, 0xa0440000), (0x507d50, 0x8f82afc0), (0x507d6c, 0x38840001), (0x507d74, 0xa0440000), (0x4d00ec, 0x8f99b494), (0x4d00f0, 0x0320f809), (0x4d0120, 0x8f99b498), (0x4d0124, 0x0320f809)))
            and all(a in [x for x, _, _ in pod.PULLDOWN_PINS] for a in (0x507d84, 0x507da0, 0x507da8, 0x507d50, 0x507d6c, 0x507d74, 0x4d00ec, 0x4d00f0, 0x4d0120, 0x4d0124)),
            'airplay_switch and dlna_switch flip one byte each; the network-status timer calls airplay_start and dmr_serverstart (pinned)')
+
+    # -- pd_open_dialog: tries lvcc_open first, falls back to stock navigator_to on failure or kill switch, guards re-entry and modal dialogs
+    m = PT([H]); m.lvcc_ret = 0; ret, calls = m.open_dialog()
+    expect(ret == 0 and ('lvcc_open',) in calls and ('navigator_to', 'dialog/dropdown_dialog') not in calls, f'pd_open_dialog uses lvcc_open when available ({ret}, {calls})')
+    m = PT([H]); m.lvcc_ret = 0xffffffff; ret, calls = m.open_dialog()
+    expect(ret == QUIT and ('lvcc_open',) in calls and ('navigator_to', 'dialog/dropdown_dialog') in calls, f'pd_open_dialog falls back to stock dropdown_dialog when lvcc_open fails ({ret}, {calls})')
+    m = PT([H]); m.lvcc_ret = 0; m.present.add('/mnt/mmc/m1plus-off'); ret, calls = m.open_dialog()
+    expect(ret == QUIT and ('lvcc_open',) not in calls and ('navigator_to', 'dialog/dropdown_dialog') in calls, f'pd_open_dialog skips lvcc_open under kill switch ({ret}, {calls})')
+    m = PT([H]); m.lvcc_opened = 1; ret, calls = m.open_dialog()
+    expect(ret == 0 and ('lvcc_open',) not in calls and ('navigator_to', 'dialog/dropdown_dialog') not in calls, 'pd_open_dialog returns 0 when LVCC is already open')
+    m = PT([H, 'volume_dialog']); m.lvcc_ret = 0; ret, calls = m.open_dialog()
+    expect(ret == 0 and ('lvcc_open',) not in calls and ('navigator_to', 'dialog/dropdown_dialog') not in calls, 'pd_open_dialog returns 0 when a modal dialog sits above the top main window')
 
     # -- the build: the call that opens the dialog is the hook's, the words around it are stock's
     d = built_demo_bytes(); image = bytearray(d); stock = stock_demo_bytes()
@@ -966,6 +742,9 @@ def own_tests(ctx):
            'the power key\'s long press (on_wm_keylong_fun) is as the Power Off tile copies it: its guards, the light, the confirm\'s context, the strings and Yes -> poweroff_page (pinned)')
     expect(pod.FUNCTIONS['dialog_quit'][2] == 0x653578 and pod.FUNCTIONS['airplayGetFlag'][2] == 0x5d1834 and pod.DATA['DROPDOWN_BUSY'][0] == 0xa0a120
            and all(word(a) == old for a, old, _ in pod.PULLDOWN_PINS), 'the stock functions and word the tap uses are the ones the tile handlers use (pinned)')
+    p = [(a, old) for a, old, _ in pod.PULLDOWN_PINS if 0x4cdac8 <= a <= 0x4cdad4]
+    expect(pod.DATA['PRESSDOWN_Y'][0] == 0xa0a150 and len(p) == 4 and all(sw(a) == old and word(a) == old for a, old in p),
+           f'pressdown_y (0xa0a150) and the < 81 threshold words in on_wm_tsmove_fun are pinned and stock ({p})')
 
 
 def stockopen_tests(ctx):
@@ -1462,195 +1241,8 @@ def close_tests(ctx):
     expect(word(stock, 0x4765a4) == 0x2405012e and word(stock, 0x4765c0) == 0x24c60000 | 0x56fc, 'init binds 0x4756fc to 0x12e')
 
 
-class PH(PT):
-    """Pull-down with Wi-Fi and Bluetooth tile long press: supports opening our Wi-Fi and Bluetooth pages and dispatching pointer / click events on their tiles."""
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self.u.mem_write(pod.DATA['WIFI_FLAG'][0], b'\0')
-        self.u.mem_write(pod.DATA['BT_FLAG'][0], b'\0')
-
-    def _hook(self, u, address, size, _):
-        name = self.handlers.get(address)
-        a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
-        if name == 'window_open' and self.read_cstr(a0) in ('m1plus_wifi', 'm1plus_bluetooth'):
-            asset = self.read_cstr(a0); self.calls.append(('window_open', asset))
-            if self.windows.get(asset, 1) == 0:
-                ret = 0
-            else:
-                self.push(asset + '_page'); ret = self.stack[-1][1]
-        elif name == 'widget_lookup' and a0 != self.dlg:
-            nm = self.read_cstr(a1); self.calls.append(('widget_lookup', nm))
-            ret = self.lookups.get((a0, nm)) or self.widgets.get(nm) or self.widget(nm)
-        elif name == 'widget_get_prop':
-            ret = 1   # no slide timer_idex in PH (close_tests covers the slide timer)
-        else:
-            return super()._hook(u, address, size, _)
-        u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
-
-    def send(self, name, ev, x=49, y=65):
-        """Dispatch event `ev` (pointer or click) to the payload listener on widget `name`; returns the listener's return code."""
-        w = self.widgets[name]
-        fn, ctx = self.bound[(w, ev)]
-        e = self.alloc(0x28); self.u.mem_write(e, bytes(0x28))
-        self.setword(e, ev); self.setword(e + O['PE_X'], x); self.setword(e + O['PE_Y'], y)
-        return self.call(fn, a0=ctx, a1=e, count=3000000)
-
-    def fire_hold(self):
-        """Fire the armed long-press timer callback (pd_on_hold_fire)."""
-        return self.call(PSYMS['pd_on_hold_fire'], a0=0, count=3000000)
-
-
-def hold_tests(ctx):
-    """Long press on the Wi-Fi and Bluetooth pull-down tiles (patch/pulldown.c, docs/modules/pulldown.md): same RM_LONG_MS hold and SC_DRAG_PX move limit as Home Screen pins."""
-    expect = ctx.expect
-    H, P_ = 'home_page', 'playing_page'
-    WIFI, BT = 'm1plus_wifi_page', 'm1plus_bluetooth_page'
-    PDOWN_Y = pod.DATA['PRESSDOWN_Y'][0]
-    pages = lambda c: [x for x in c if x[0] in ('window_open', 'navigator_to', 'switch_to', 'window_close')]
-    EVS = (O['EVT_POINTER_DOWN'], O['EVT_POINTER_MOVE'], O['EVT_POINTER_UP'], O['EVT_POINTER_ABORT'], O['EVT_CLICK'])
-
-    # -- bindings: only shown Wi-Fi / BT tiles; failed early bind skips DOWN so no timer can start
-    m = PD(fs=None); m.open()
-    for t in (0, 1):
-        expect(all((m.widgets[IMG[t]], ev) in m.bound for ev in EVS), f'default layout: {IMG[t]} binds hold pointer + click events')
-    for fs, want_t in ((b'0\n', {0}), (b'1\n', {1}), (b'2345\n', set()), (b'910\n', {0, 1})):
-        m = PD(fs=fs); m.open()
-        got_t = {t for t in (0, 1) if (m.widgets[IMG[t]], O['EVT_POINTER_DOWN']) in m.bound}
-        expect(got_t == want_t, f'{fs!r}: hold bound only on shown Wi-Fi/BT tiles ({got_t} == {want_t})')
-    for fail_ev in (O['EVT_POINTER_MOVE'], O['EVT_POINTER_UP'], O['EVT_POINTER_ABORT'], O['EVT_CLICK']):
-        m = PD(fs=None); m.widget_on_fail = frozenset({fail_ev}); m.open()
-        expect(all((m.widgets[IMG[t]], O['EVT_POINTER_DOWN']) not in m.bound for t in (0, 1)),
-               f'when bind of {fail_ev:#x} fails, DOWN is not bound (no un-cancellable timer)')
-
-    # -- short tap: DOWN arms RM_LONG_MS timer, UP removes it, CLICK returns RET_OK so stock's toggle runs
-    for img in ('img_wifiswitch', 'img_btswitch'):
-        m = PH([H]); m.swipe(b'01234567\n'); m.calls.clear()
-        m.send(img, O['EVT_POINTER_DOWN'], 49, 65)
-        armed = [c for c in m.calls if c[0] == 'timer_add']
-        expect(armed == [('timer_add', PSYMS['pd_on_hold_fire'], O['RM_LONG_MS'])], f'{img}: DOWN arms {O["RM_LONG_MS"]} ms hold timer ({armed})')
-        m.calls.clear()
-        m.send(img, O['EVT_POINTER_UP'], 49, 65)
-        expect([c for c in m.calls if c[0] in ('timer_remove', 'dialog_quit')] == [('timer_remove', 0x777)], f'{img}: early UP cancels timer without quitting')
-        r = m.send(img, O['EVT_CLICK'], 49, 65)
-        expect(r == O['RET_OK'], f'{img}: CLICK after short tap returns RET_OK so stock toggle runs ({r})')
-
-    # -- drag cancellation (SC_DRAG_PX): move < 10 px keeps timer; move >= 10 px on x or y cancels it; ABORT and close cancel it
-    for dx, dy, cancel in ((9, 0, False), (0, 9, False), (10, 0, True), (0, 10, True), (-10, 0, True), (0, -10, True)):
-        m = PH([H]); m.swipe(b'01234567\n')
-        m.send('img_wifiswitch', O['EVT_POINTER_DOWN'], 49, 65); m.calls.clear()
-        m.send('img_wifiswitch', O['EVT_POINTER_MOVE'], 49 + dx, 65 + dy)
-        removed = [c for c in m.calls if c[0] == 'timer_remove']
-        expect((len(removed) == 1) == cancel, f'move ({dx},{dy}): {"cancels" if cancel else "keeps"} hold timer ({removed})')
-    m = PH([H]); m.swipe(b'01234567\n')
-    m.send('img_btswitch', O['EVT_POINTER_DOWN'], 123, 65); m.calls.clear()
-    m.send('img_btswitch', O['EVT_POINTER_ABORT'], 123, 65)
-    expect([c for c in m.calls if c[0] == 'timer_remove'] == [('timer_remove', 0x777)], 'ABORT cancels armed hold timer')
-    m = PH([H]); m.swipe(b'01234567\n')
-    m.send('img_wifiswitch', O['EVT_POINTER_DOWN'], 49, 65); m.calls.clear()
-    fn, ctx_c = m.bound[(m.dlg, O['EVT_WINDOW_CLOSE'])]
-    m.call(fn, a0=ctx_c, a1=0, count=3000000)
-    expect([c for c in m.calls if c[0] == 'timer_remove'] == [('timer_remove', 0x777)], 'dialog EVT_WINDOW_CLOSE cancels armed hold timer')
-
-    # -- long press fires: quits dialog with 0xd, resets PRESSDOWN_Y >= 81, suppresses stock CLICK with RET_STOP, opens our page after modal returns
-    for img, asset, page_win, stock_nav, sub_win in (
-        ('img_wifiswitch', 'm1plus_wifi', WIFI, 'systemset/wifi_page', 'm1plus_wifiinfo_page'),
-        ('img_btswitch', 'm1plus_bluetooth', BT, 'systemset/bluetooth_page', 'm1plus_btdevice_page'),
-    ):
-        m = PH([H]); m.swipe(b'01234567\n'); m.setword(PDOWN_Y, 65); m.calls.clear()
-        m.send(img, O['EVT_POINTER_DOWN'], 49, 65)
-        m.calls.clear()
-        m.fire_hold()
-        expect([c for c in m.calls if c[0] == 'dialog_quit'] == [('dialog_quit', m.dlg, QUIT)] and m.word(PDOWN_Y) >= 81,
-               f'{img}: hold quits dialog with 0xd and resets pressdown_y >= 81 ({m.calls}, {m.word(PDOWN_Y)})')
-        r_click = m.send(img, O['EVT_CLICK'], 49, 65)
-        expect(r_click == O['RET_STOP'], f'{img}: CLICK on release after hold returns RET_STOP so stock toggle does not run ({r_click})')
-        ret, calls = m.modal()
-        expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', asset)] and m.names_() == [H, page_win],
-               f'{img}: modal return opens our {asset} page, not stock ({pages(calls)}, {m.names_()})')
-        ret2, calls2 = m.modal()
-        expect(ret2 == QUIT and pages(calls2) == [('navigator_to', 'dialog/dropdown_dialog')], f'{img}: pending action runs once')
-
-        # already in front: left alone
-        m = PH([H, page_win]); m.swipe(b'01234567\n')
-        m.send(img, O['EVT_POINTER_DOWN'], 49, 65); m.fire_hold()
-        ret, calls = m.modal()
-        expect(ret == QUIT and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')] and m.names_() == [H, page_win],
-               f'{img}: {page_win} already in front is left alone ({pages(calls)})')
-
-        # behind playing_page with a sub-page opened from it: sub-page closed, main page restacked (never opened twice)
-        m = PH([H, page_win, sub_win, P_]); m.swipe(b'01234567\n')
-        h = {n: w for n, w in m.stack}; m.call(PSYMS['pd_note_opener'], a0=h[sub_win], a1=h[page_win])
-        m.send(img, O['EVT_POINTER_DOWN'], 49, 65); m.fire_hold()
-        ret, calls = m.modal()
-        expect(pages(calls)[1:] == [('window_close', sub_win), ('switch_to', P_, page_win, 0)] and m.names_() == [H, P_, page_win],
-               f'{img}: behind player with {sub_win}, closes sub-page and restacks {page_win} ({pages(calls)}, {m.names_()})')
-
-        # our page fails to open: falls back to stock page
-        m = PH([H]); m.swipe(b'01234567\n'); m.windows = {asset: 0}
-        m.send(img, O['EVT_POINTER_DOWN'], 49, 65); m.fire_hold()
-        ret, calls = m.modal()
-        expect(pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('window_open', asset), ('navigator_to', stock_nav)],
-               f'{img}: failed open of {asset} falls back to stock {stock_nav} ({pages(calls)})')
-
-        # kill switch: falls back to stock page without opening ours
-        m = PH([H]); m.present.add('/mnt/mmc/m1plus-off'); m.swipe(b'01234567\n')
-        m.send(img, O['EVT_POINTER_DOWN'], 49, 65); m.fire_hold()
-        ret, calls = m.modal()
-        expect(pages(calls) == [('navigator_to', 'dialog/dropdown_dialog'), ('navigator_to', stock_nav)],
-               f'{img}: kill switch opens stock {stock_nav}, not {asset} ({pages(calls)})')
-
-    # -- shared window across Control Center long press and Settings > Wi-Fi / Bluetooth rows
-    for img, asset, page_win, stock_arg in (
-        ('img_wifiswitch', 'm1plus_wifi', WIFI, pod_pages.STOCK_WIFI),
-        ('img_btswitch', 'm1plus_bluetooth', BT, pod_pages.STOCK_BLUETOOTH),
-    ):
-        m = PH([H]); m.swipe(b'01234567\n')
-        m.send(img, O['EVT_POINTER_DOWN'], 49, 65); m.fire_hold(); m.modal()
-        m.push(P_)
-        row = m.alloc(12); m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, pod_pages.ACT_STOCK); m.setword(row + 8, stock_arg)
-        m.calls.clear()
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        expect(m.names_() == [H, P_, page_win] and ('switch_to', P_, page_win, 0) in pages(m.calls) and ('window_open', asset) not in m.calls,
-               f'{img}: Settings row restacks the {page_win} opened by long press instead of opening a second ({pages(m.calls)}, {m.names_()})')
-
-    # -- guards: DROPDOWN_BUSY == 2, POWER_USBSTATE == 2, airplayGetFlag() == 2 block hold both at DOWN and at fire
-    for what, setup in (('DROPDOWN_BUSY is 2', lambda m: m.setword(pod.DATA['DROPDOWN_BUSY'][0], 2)),
-                        ('POWER_USBSTATE is 2', lambda m: m.setword(pod.DATA['POWER_USBSTATE'][0], 2)),
-                        ('AirPlay is 2', lambda m: setattr(m, 'airplay', 2))):
-        m = PH([H]); m.swipe(b'01234567\n'); setup(m); m.calls.clear()
-        m.send('img_wifiswitch', O['EVT_POINTER_DOWN'], 49, 65)
-        expect(not [c for c in m.calls if c[0] == 'timer_add'], f'hold DOWN with {what}: no timer armed')
-        m = PH([H]); m.swipe(b'01234567\n')
-        m.send('img_btswitch', O['EVT_POINTER_DOWN'], 123, 65); setup(m); m.calls.clear()
-        m.fire_hold(); ret, calls = m.modal()
-        expect(not [c for c in m.calls if c[0] == 'dialog_quit'] and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')],
-               f'hold fire with {what}: no quit, no page opened')
-
-    # -- dialog_quit failure: pending action cleared, CLICK still suppressed (RET_STOP) so release does not toggle
-    m = PH([H]); m.swipe(b'01234567\n'); m.quit_ret = 1; m.setword(PDOWN_Y, 65)
-    m.send('img_wifiswitch', O['EVT_POINTER_DOWN'], 49, 65); m.fire_hold()
-    r_click = m.send('img_wifiswitch', O['EVT_CLICK'], 49, 65)
-    ret, calls = m.modal()
-    expect(r_click == O['RET_STOP'] and m.word(PDOWN_Y) == 65 and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')],
-           f'failed dialog_quit: pending dropped, pressdown_y untouched, release CLICK still suppressed ({r_click}, {pages(calls)})')
-
-    # -- dialog ended without 0xd: pending action dropped
-    m = PH([H]); m.swipe(b'01234567\n')
-    m.send('img_btswitch', O['EVT_POINTER_DOWN'], 123, 65); m.fire_hold()
-    m.dialog_ret = 0; ret, calls = m.modal()
-    expect(ret == 0 and pages(calls) == [('navigator_to', 'dialog/dropdown_dialog')], 'non-0xd dialog end drops pending hold')
-
-    # -- pins: on_wm_tsmove_fun pressdown_y < 81 check is pinned in PULLDOWN_PINS
-    stock, built = stock_demo_bytes(), built_demo_bytes()
-    word = lambda b, a: struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
-    p = [(a, old) for a, old, _ in pod.PULLDOWN_PINS if 0x4cdac8 <= a <= 0x4cdad4]
-    expect(pod.DATA['PRESSDOWN_Y'][0] == 0xa0a150 and len(p) == 4 and all(word(stock, a) == old and word(built, a) == old for a, old in p),
-           f'pressdown_y (0xa0a150) and the < 81 threshold words in on_wm_tsmove_fun are pinned and stock ({p})')
-
-
 def labels_tests(ctx):
-    """Settings > Appearance > Control Labels (ACT_PDLABELS, /mnt/data/m1plus/pulldown-labels): on by default; off hides every tile caption while keeping the discs in place."""
+    """Settings > Appearance > Control Labels (ACT_PDLABELS, /mnt/data/m1plus/pulldown-labels): pd_labels_setting() / pd_labels_toggle() and switch backend."""
     expect, P = ctx.expect, pod_pages
     A = P.APPEARANCE_PAGE
     li = next(i for i, r in enumerate(A.rows) if r.action == P.ACT_PDLABELS)
@@ -1661,632 +1253,39 @@ def labels_tests(ctx):
     src = open(os.path.join(ROOT, 'patch', 'setfiles.c')).read()
     expect('{PDLABELS_FILE, K_CHAR}' in src, 'patch/setfiles.c lists PDLABELS_FILE as K_CHAR')
 
-    # -- pull-down init with stock order: off hides the 8 stock captions without moving any disc; default/1/invalid keeps labels shown
-    for name, val in (('0 with newline', b'0\n'), ('bare 0', b'0')):
-        m = PD(); m.fs[LABELS_FILE] = val; ret = m.open()
-        expect(ret == 0 and not [c for c in m.calls if c[0] == 'widget_move']
-               and all(m.hidden(n) for n in LAB)
-               and all(m.pos(n) == m.geo[n][:2] and not m.hidden(n) for n in IMG[:N])
-               and all(m.hidden(n) for n in IMG[N:]),
-               f'stock order, labels off ({name}): all captions hidden and insensitive, stock discs unmoved and visible')
-    for name, val in (('missing', None), ('1', b'1\n'), ('invalid', b'x\n'), ('empty', b'')):
-        m = PD()
-        if val is not None: m.fs[LABELS_FILE] = val
-        ret = m.open()
-        expect(ret == 0 and m.touched() == [] and check_layout(m, list(range(N))) is None,
-               f'stock order, labels on ({name}): stock layout untouched')
-
-    # -- custom order including our tiles: discs move to slots and show; all 16 captions stay hidden and unmoved
-    order = [8, 10, 0, 1]
-    m = PD(fs=b'8a01\n'); m.fs[LABELS_FILE] = b'0\n'; ret = m.open()
-    want_pos = {IMG[t]: m.geo[IMG[k]][:2] for k, t in enumerate(order)}
-    expect(ret == 0
-           and all(m.pos(IMG[t]) == want_pos[IMG[t]] and m.props.get((m.widgets[IMG[t]], 'visible'), 1) == 1 and m.props.get((m.widgets[IMG[t]], 'sensitive'), 1) == 1 for t in order)
-           and all(m.hidden(IMG[t]) and m.pos(IMG[t]) == m.geo[IMG[t]][:2] for t in range(NT) if t not in order)
-           and all(m.hidden(n) and m.pos(n) == m.geo[n][:2] for n in LAB),
-           'custom order with our tiles, labels off: shown discs moved and visible, hidden discs and all 16 captions hidden and unmoved')
-
-    # -- Appearance page switch row: default on, saved off, toggle off/on atomically, failed save keeps state
-    def open_appearance(saved=None):
+    # -- direct pd_labels_setting() / pd_labels_toggle() checks
+    lbl_get = lambda m: m.call(PSYMS['pd_labels_setting'], count=2000000)
+    lbl_tog = lambda m: m.call(PSYMS['pd_labels_toggle'], count=2000000)
+    for name, val, want in (('missing', None, 1), ('0 with newline', b'0\n', 0), ('bare 0', b'0', 0), ('1', b'1\n', 1), ('invalid', b'x\n', 1), ('empty', b'', 1)):
         m = Machine()
-        names = ['btn_return', 'btn_backtoplayer'] + [f'pod_{k}{i}' for k in ('row', 'value', 'label', 'switch') for i in range(len(A.rows))]
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(names)}
-        if saved is not None: m.fs[LABELS_FILE] = saved
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.APPEARANCE_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
+        if val is not None: m.fs[LABELS_FILE] = val
+        expect(lbl_get(m) == want, f'pd_labels_setting ({name}): {want}')
+    m = Machine()
+    expect(lbl_tog(m) == 0 and m.fs.get(LABELS_FILE) == b'0\n' and LABELS_TMP not in m.fs and ('rename', LABELS_TMP, LABELS_FILE) in m.calls and lbl_get(m) == 0,
+           'pd_labels_toggle turns labels off atomically')
+    expect(lbl_tog(m) == 1 and m.fs.get(LABELS_FILE) == b'1\n' and LABELS_TMP not in m.fs and lbl_get(m) == 1,
+           'pd_labels_toggle again turns labels back on')
+    m = Machine(); m.fs[LABELS_FILE] = b'0\n'; m.fail.add(('write', LABELS_TMP))
+    expect(lbl_tog(m) == 0xffffffff and m.fs.get(LABELS_FILE) == b'0\n' and LABELS_TMP not in m.fs and lbl_get(m) == 0,
+           'pd_labels_toggle: failed write leaves file and setting unchanged')
+    m = Machine(); m.fs[LABELS_FILE] = b'0\n'; m.fail.add(('rename', LABELS_FILE))
+    expect(lbl_tog(m) == 0xffffffff and m.fs.get(LABELS_FILE) == b'0\n' and lbl_get(m) == 0,
+           'pd_labels_toggle: failed rename leaves file and setting unchanged')
 
-    sw_img = lambda m: [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_switch{li}']]
-    m = open_appearance()
-    expect(sw_img(m)[-1:] == ['sset_on'] and LABELS_FILE not in m.fs, 'Appearance opens with Control Labels on by default, writing nothing')
-    m = open_appearance(b'0\n')
-    expect(sw_img(m)[-1:] == ['sset_off'], 'Appearance shows Control Labels off when file has 0')
-    m = open_appearance()
-    m.click(f'pod_row{li}')
-    expect(m.fs.get(LABELS_FILE) == b'0\n' and LABELS_TMP not in m.fs and ('rename', LABELS_TMP, LABELS_FILE) in m.calls and sw_img(m)[-1:] == ['sset_off'],
-           'tapping Control Labels turns it off atomically')
-    m.click(f'pod_row{li}')
-    expect(m.fs.get(LABELS_FILE) == b'1\n' and LABELS_TMP not in m.fs and sw_img(m)[-1:] == ['sset_on'],
-           'tapping again turns it back on')
-    m = open_appearance(b'0\n'); m.fail.add(('write', LABELS_TMP))
-    m.click(f'pod_row{li}')
-    expect(m.fs.get(LABELS_FILE) == b'0\n' and LABELS_TMP not in m.fs and sw_img(m) == [], 'failed save leaves file and switch unchanged')
-
-
-def pages_tests(ctx):
-    """The pull-down's second page (patch/pulldown.c "the two pages", docs/modules/pulldown.md): the asset's containers, the swipe read on the dialog's before-children pointer events, the swap and the fallback."""
-    expect = ctx.expect
-    DOWN, MOVE, UP, ABORT = (O[n] for n in ('EVT_POINTER_DOWN_BEFORE', 'EVT_POINTER_MOVE_BEFORE', 'EVT_POINTER_UP_BEFORE', 'EVT_POINTER_ABORT'))
-    STOP, OK = O['RET_STOP'], O['RET_OK']
-    expect((DOWN, MOVE, UP) == (0x100, 0x102, 0x104) and ABORT == 0x107, 'the before-children pointer events are 0x100, 0x102, 0x104 (widget_on_pointer_down / _move / _up @0x6754e4, @0x675868, @0x675af0)')
-
-    # -- the asset
-    tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    box, d0, d1, grab = (tree.find(n) for n in ('pod_cc2', 'pod_cc2_dot0', 'pod_cc2_dot1', 'pod_grabber'))
-    hidden = lambda w: w.get('visible') == 'false' and w.get('sensitive') == 'false'
-    cards = {c.name: (c.x, c.y, c.w, c.h, c.get('style:normal:round_radius'), c.get('style:normal:bg_color')) for c in box.children if c.name in ('pod_cc2_top', 'pod_cc2_left', 'pod_cc2_right1', 'pod_cc2_right2')}
-    expect((box.x, box.y, box.w, box.h) == (10, 44, 300, 274) and hidden(box) and box in tree.children and tree.children[-1] is grab,
-           'pod_cc2 covers x 10 .. 309, y 44 .. 317 of the dialog, hidden and insensitive; the grabber stays the last child')
-    expect(cards == {'pod_cc2_top': (0, 0, 300, 120, '26', '#1C1C1E'), 'pod_cc2_left': (0, 129, 144, 145, '26', '#1C1C1E'),
-                     'pod_cc2_right1': (152, 129, 148, 68, '22', '#1C1C1E'), 'pod_cc2_right2': (152, 206, 148, 68, '22', '#1C1C1E')},
-           f'the cards are the four opaque #1C1C1E ones in the container ({cards})')
-    expect([(d.x, d.y, d.w, d.h, d.get('image')) for d in (d0, d1)] == [(153, 320, 4, 4, 'drop_dot_off'), (163, 320, 4, 4, 'drop_dot_off')] and hidden(d0) and hidden(d1)
-           and d0.type == d1.type == 'image', 'the dots are 4 px images centred at x 155 and 165, y 320 .. 323, hidden and insensitive')
-    expect(not hidden(tree.find('view_switchs')) and not hidden(tree.find('view_backlight')) and not hidden(tree.find('view_sysbar')) and not hidden(grab),
-           'page 1 (the tiles, the brightness card), the status bar copy and the grabber are as before')
-    for n, alpha in (('drop_dot_on', 0xEB), ('drop_dot_off', 0x46)):
-        im = asset_image(n); px = im.getpixel((1, 1))
-        expect(im.size == (4, 4) and px[:3] == (255, 255, 255) and abs(px[3] - alpha) <= 3 and im.getpixel((0, 0))[3] < px[3], f'{n} is Now Playing\'s 4 px white page dot at alpha {alpha:#x}: {px}')
-
-    # -- the machine
-    def opened(**kw):
-        m = PD(pages=True, **kw); m.open(); return m
-    vis = lambda m, n: (m.props[(m.widgets[n], 'visible')], m.props[(m.widgets[n], 'sensitive')])
-    dots = lambda m: [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] in (m.widgets['pod_cc2_dot0'], m.widgets['pod_cc2_dot1'])]
-    state = lambda m: {n: vis(m, n) for n in PAGE1 + PAGE2}
-    ON, OFF = (1, 1), (0, 0)
-    P1 = {'view_switchs': ON, 'view_backlight': ON, 'pod_cc2': OFF, 'pod_cc2_dot0': ON, 'pod_cc2_dot1': ON}
-    P2 = {'view_switchs': OFF, 'view_backlight': OFF, 'pod_cc2': ON, 'pod_cc2_dot0': ON, 'pod_cc2_dot1': ON}
-
-    def ev(m, kind, x, y):
-        if kind == MOVE: m.clock += 16   # a move every 16 ms: the finger's speed
-        fn, ctx_ = m.bound[(m.dlg, kind)]
-        e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e, kind); m.setword(e + 0x18, x); m.setword(e + 0x1c, y)
-        r = m.call(fn, a0=ctx_, a1=e, count=2000000); m.seen = getattr(m, 'seen', []) + m.calls   # (call() keeps only its own calls)
-        return r
-
-    def gesture(m, path, up=True):
-        """Press at path[0], move along the rest, release at the last point: the handlers' results, and the releases's."""
-        res = [ev(m, DOWN, *path[0])] + [ev(m, MOVE, *p) for p in path[1:]]
-        if up: res.append(ev(m, UP, *path[-1])); settle(m)
-        return res
-
-    def settle(m):
-        """Run the slide's frames (16 ms apart) until it lands; m.calls keeps the release's calls and the frames'."""
-        acc = list(m.calls)
-        for n in range(1, 100):   # (a frame with no slide running answers RET_OK at once)
-            m.clock += 16; r = m.call(PSYMS['pd_slide_frame'], a0=0, count=2000000); acc += m.calls
-            if r != O['RET_REPEAT']: break
-        m.calls = acc; return n
-
-    m = opened()
-    expect(state(m) == P1 and dots(m) == ['drop_dot_on', 'drop_dot_off'], f'the dialog opens on page 1 with the dots shown (the first lit): {state(m)}')
-    expect(all((m.dlg, k) in m.bound for k in (DOWN, MOVE, UP, ABORT)) and [c[2] for c in m.calls if c[0] == 'widget_on' and c[1] == m.dlg].count(DOWN) == 1, 'the swipe is bound on the dialog: down, move, up and abort (before children)')
-
-    # a left swipe on page 1: undecided moves pass, the deciding move and everything after are swallowed, the release swaps the page
-    r = gesture(m, [(250, 100), (240, 101), (225, 103), (150, 105), (120, 105)])
-    expect(r == [OK, OK, STOP, STOP, STOP, STOP] and state(m) == P2 and dots(m)[-2:] == ['drop_dot_off', 'drop_dot_on'], f'a left swipe on page 1 swaps to page 2, swallowing the gesture from the 20 px on ({r}, {state(m)})')
-    expect(vis(m, 'pod_cc2_dot0') == ON and vis(m, 'pod_cc2_dot1') == ON, 'the dots follow the page and stay shown')
-    r = gesture(m, [(100, 100), (90, 100), (60, 100)])
-    expect(state(m) == P2 and r[-1] == STOP, 'a left swipe on page 2 does nothing (the release is still swallowed)')
-    r = gesture(m, [(100, 120), (110, 119), (140, 118), (200, 118)])
-    expect(r == [OK, OK, STOP, STOP, STOP] and state(m) == P1 and dots(m)[-2:] == ['drop_dot_on', 'drop_dot_off'], f'a right swipe on page 2 returns to page 1, exactly as the hook left it ({r}, {state(m)})')
-    r = gesture(m, [(100, 120), (140, 118), (200, 118)])
-    expect(state(m) == P1 and r[-1] == STOP, 'a right swipe on page 1 does nothing')
-    r = gesture(m, [(250, 100), (200, 100), (240, 100)])
-    expect(state(m) == P1 and r[-1] == STOP, 'a swipe whose finger came back within 20 px of the press leaves the page')
-    r = gesture(m, [(250, 100), (200, 100)], up=False); ev(m, ABORT, 0, 0); settle(m)
-    r = gesture(m, [(250, 100), (240, 100)])
-    expect(r == [OK, OK, OK] and state(m) == P1, 'an abort ends a swipe: the next press starts clean')
-
-    # not a swipe: vertical, small, or from stock's zone (a press at y >= 280)
-    for name, path in (('vertical', [(160, 100), (162, 130), (165, 200)]), ('diagonal, more vertical', [(160, 100), (190, 140)]), ('a tap with small moves', [(160, 100), (165, 104), (158, 99)]),
-                       ('a drag up from the grabber', [(160, 330), (150, 300), (140, 200)]), ('a horizontal move from y 280', [(250, 280), (150, 281), (100, 281)]), ('from the dots', [(250, 320), (100, 320)])):
-        m = opened(); r = gesture(m, path)
-        expect(STOP not in r and state(m) == P1, f'{name}: stock keeps the whole gesture ({r})')
-    m = opened(); r = gesture(m, [(160, 100), (162, 130), (260, 135), (330, 135)])
-    expect(STOP not in r and state(m) == P1, 'a gesture that went vertical first stays stock\'s, whatever it does after')
-    m = opened(); r = gesture(m, [(250, 279), (150, 279)])
-    expect(r[-2:] == [STOP, STOP] and state(m) == P2, 'a press at y 279 is still watched')
-
-    # the slide: the pages follow the finger, a release slides them (ease-out, NP_FRAME_MS frames) to the page a flick or the nearer half picks
-    sx = lambda v: v - (1 << 32) if v >= 1 << 31 else v
-    spos = lambda m, n: tuple(sx(v) for v in m.pos(n))
-    m = opened(); base = {n: spos(m, n) for n in ('view_switchs', 'view_backlight', 'pod_cc2')}
-    at = lambda m, off: {n: (base[n][0] + off + (320 if n == 'pod_cc2' else 0), base[n][1]) for n in base}
-    places = lambda m: {n: spos(m, n) for n in base}
-    expect(base == {'view_switchs': base['view_switchs'], 'view_backlight': (10, 265), 'pod_cc2': (10, 44)}, f'the containers start at the asset\'s places ({base})')
-    r = gesture(m, [(250, 100), (225, 100), (150, 100)], up=False)
-    expect(places(m) == at(m, -100) and state(m) == {**P1, 'pod_cc2': ON}, f'mid-swipe both pages show, page 2 320 px right of page 1, both 100 px left with the finger ({places(m)}, {state(m)})')
-    m.clock += 500; ev(m, UP, 150, 100)
-    expect(dots(m) == ['drop_dot_on', 'drop_dot_off'] and (PSYMS['pd_slide_frame'], O['NP_FRAME_MS']) in m.timers, 'a slow release short of half: the dots stay on page 1 and a frame timer starts')
-    xs = []
-    for _ in range(40):
-        m.clock += 16; rr = m.call(PSYMS['pd_slide_frame'], a0=0, count=2000000); xs.append(spos(m, 'view_switchs')[0] - base['view_switchs'][0])
-        if rr != O['RET_REPEAT']: break
-    steps = [b - a for a, b in zip(xs, xs[1:])]
-    expect(xs[-1] == 0 and all(d >= 0 for d in steps) and steps[0] >= steps[-1] and len(xs) == -(-120 // 16), f'it slides back in 120 ms (PD_SLIDE_MIN_MS) (100 px: under the shortest slide), fast then slow, and lands on page 1 ({xs})')
-    expect(state(m) == P1 and places(m) == at(m, 0), 'landed: page 2 hidden again, everything at its place')
-    m = opened(); gesture(m, [(250, 100), (225, 100), (60, 100)], up=False); m.clock += 500; ev(m, UP, 60, 100); settle(m)
-    expect(state(m) == P2 and places(m) == at(m, -320), f'a slow release past half lands on page 2 ({places(m)})')
-    m = opened(); gesture(m, [(100, 100), (130, 100), (190, 100)], up=False)
-    expect(places(m) == at(m, 30), f'past the first page the pages move a third as far ({places(m)})')
-    ev(m, UP, 190, 100); settle(m)
-    expect(state(m) == P1 and places(m) == at(m, 0), 'and spring back')
-    # a press on sliding pages catches them: swallowed, no tile under it; its release picks the page again
-    m = opened(); gesture(m, [(250, 100), (225, 100), (200, 100)], up=False); ev(m, UP, 200, 100)
-    for _ in range(3): m.clock += 16; m.call(PSYMS['pd_slide_frame'], a0=0, count=2000000)
-    mid = spos(m, 'view_switchs')
-    r = [ev(m, DOWN, 160, 100)]
-    expect(r == [STOP] and ('timer_remove', 0x777) in m.calls and spos(m, 'view_switchs') == mid, f'a press mid-slide stops the slide where it is and is swallowed ({r})')
-    m.clock += 16; r.append(ev(m, MOVE, 150, 100))
-    expect(r[-1] == STOP and spos(m, 'view_switchs')[0] == mid[0] - 10, 'its moves drag the pages from there at once (no 20 px wait)')
-    m.clock += 500; r.append(ev(m, UP, 150, 100)); settle(m)
-    expect(r[-1] == STOP and state(m) in (P1, P2), 'its release settles on a page')
-    # a refused frame timer: the release lands at once; the dialog's end stops a slide
-    m = opened(); m.timer_fail = True; gesture(m, [(250, 100), (225, 100), (150, 100)], up=False); ev(m, UP, 150, 100)
-    expect(state(m) == P2 and places(m) == at(m, -320), 'no frame timer: the pages land at once')
-    m = opened(); gesture(m, [(250, 100), (225, 100), (150, 100)], up=False); ev(m, UP, 150, 100)
-    fn, c = m.bound[(m.dlg, O['EVT_DESTROY'])]; m.calls = []; m.call(fn, a0=c, a1=0, count=2000000)
-    expect(('timer_remove', 0x777) in m.calls and m.call(PSYMS['pd_slide_frame'], a0=0, count=2000000) == OK and not [x for x in m.calls if x[0] == 'widget_move'], 'the dialog\'s destroy stops the slide: no frame after it')
-
-    # a swipe that starts on a tile does not click or hold it: its moves never reach the tile, and the hold timer of the Wi-Fi tile stops
-    m = opened(); m.call(PSYMS['m1plus_pulldown_init'], a0=m.dlg, a1=0, count=3000000); m.calls.clear()
-    fn, c = m.bound[(m.widgets['img_wifiswitch'], O['EVT_POINTER_DOWN'])]
-    e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e, O['EVT_POINTER_DOWN']); m.setword(e + 0x18, 49); m.setword(e + 0x1c, 65); m.call(fn, a0=c, a1=e, count=2000000)
-    expect([x for x in m.calls if x[0] == 'timer_add'] == [('timer_add', PSYMS['pd_on_hold_fire'], O['RM_LONG_MS'])], 'the press on the Wi-Fi tile armed its hold timer')
-    m.seen = []; r = gesture(m, [(49, 65), (20, 66)])
-    expect(r == [OK, STOP, STOP] and ('timer_remove', 0x777) in m.seen and state(m) == P2, f'the swipe from the tile stops the hold timer and is swallowed whole: no tile click reaches it ({r})')
-
-    # a refused bind or a missing widget: the dialog as it was
-    for what, kw in (('a refused move bind', dict(widget_on_fail=frozenset({MOVE}))), ('a refused up bind', dict(widget_on_fail=frozenset({UP}))), ('a refused abort bind', dict(widget_on_fail=frozenset({ABORT}))),
-                     ('a refused down bind', dict(widget_on_fail=frozenset({DOWN}))), ('no page 2 container', dict(gone=('pod_cc2',))), ('no dot', dict(gone=('pod_cc2_dot1',))),
-                     ('no view_backlight', dict(gone=('view_backlight',))), ('no view_switchs', dict(gone=('view_switchs',)))):
-        m = PD(pages=True, gone=kw.get('gone', ())); m.widget_on_fail = kw.get('widget_on_fail', frozenset()); m.open()
-        gone = kw.get('gone', ())
-        expect(all(vis(m, n) == OFF for n in PAGE2 if n not in gone) and not dots(m), f'{what}: the dots and page 2 stay hidden')
-        expect((m.dlg, DOWN) not in m.bound, f'{what}: the down is not bound, no gesture can start')
-    m = PD(pages=True); m.present.add('/mnt/mmc/m1plus-off'); m.open()
-    expect(state(m) == {**P1, 'pod_cc2_dot0': OFF, 'pod_cc2_dot1': OFF} and not any((m.dlg, k) in m.bound for k in (DOWN, MOVE, UP, ABORT)) and not {*PAGE1, *PAGE2} & {c[1] for c in m.calls if c[0] == 'widget_lookup'},
-           'kill switch: no bind, the dots stay hidden, page 2 is never shown, nothing looked up')
-
-    # -- the remembered page: the next open starts on the page the last slide landed on; a power-on (a fresh machine) on page 1
-    def reopen(m):
-        """The dialog built again from the asset (page 1 in place, page 2 and the dots hidden), then the hook."""
-        for n in PAGE1 + PAGE2:
-            m.props[(m.widgets[n], 'visible')] = m.props[(m.widgets[n], 'sensitive')] = int(n in PAGE1)
-        for n in PAGE1 + PAGE2[:1]:
-            m.props[(m.widgets[n], 'x')], m.props[(m.widgets[n], 'y')] = tree.find(n).x, tree.find(n).y
-        m.open()
-    m = opened(); gesture(m, [(250, 100), (200, 100), (120, 100)])
-    expect(state(m) == P2, 'a left swipe lands on page 2')
-    reopen(m)
-    expect(state(m) == P2 and places(m) == at(m, -320) and dots(m)[-2:] == ['drop_dot_off', 'drop_dot_on'], f'reopened after page 2: on page 2 at once, the second dot lit ({state(m)}, {places(m)})')
-    expect(not any(c[0] == 'timer_add' and c[1] == PSYMS['pd_slide_frame'] for c in m.calls) and ('timer_add', PSYMS['cc2_tick'], 500) in m.calls, 'no slide at the open; page 2\'s card timer runs')
-    r = gesture(m, [(100, 120), (140, 118), (200, 118)])
-    expect(r[-1] == STOP and state(m) == P1, 'a right swipe from the remembered page 2 returns to page 1')
-    reopen(m)
-    expect(state(m) == P1 and places(m) == base and dots(m) == ['drop_dot_on', 'drop_dot_off'], f'reopened after page 1: on page 1, as the asset has it ({state(m)}, {places(m)}, {dots(m)})')
-    m = opened(); gesture(m, [(250, 100), (200, 100), (210, 100)], up=False); m.clock += 500; ev(m, UP, 210, 100); settle(m)
-    reopen(m)
-    expect(state(m) == P1, 'a slide that springs back to page 1 is remembered as page 1')
-    m = opened(); gesture(m, [(250, 100), (200, 100), (120, 100)]); m = opened()
-    expect(state(m) == P1 and dots(m)[:2] == ['drop_dot_on', 'drop_dot_off'], 'a power-on (a fresh machine) opens on page 1')
-    m = PD(pages=True); m.open(); gesture(m, [(250, 100), (200, 100), (120, 100)]); m.present.add('/mnt/mmc/m1plus-off'); reopen(m)
-    expect(not {*PAGE1, *PAGE2} & {c[1] for c in m.calls if c[0] == 'widget_lookup'} and vis(m, 'pod_cc2') == OFF, 'kill switch: page 2 is not restored')
+    # -- Appearance switch backend: default on, saved off, toggle off/on atomically, failed save keeps state
+    sw_get = lambda m: m.call(PSYMS['pod_switch_get'], a0=P.ACT_PDLABELS, count=2000000)
+    sw_tog = lambda m: m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_PDLABELS, count=2000000)
+    m = Machine()
+    expect(sw_get(m) == 1 and LABELS_FILE not in m.fs, 'Control Labels is on by default, writing nothing')
+    m = Machine(); m.fs[LABELS_FILE] = b'0\n'
+    expect(sw_get(m) == 0, 'Control Labels reads off when file has 0')
+    m = Machine()
+    expect(sw_tog(m) == 0 and m.fs.get(LABELS_FILE) == b'0\n' and LABELS_TMP not in m.fs and ('rename', LABELS_TMP, LABELS_FILE) in m.calls,
+           'toggling Control Labels turns it off atomically')
+    expect(sw_tog(m) == 1 and m.fs.get(LABELS_FILE) == b'1\n' and LABELS_TMP not in m.fs,
+           'toggling again turns it back on')
+    m = Machine(); m.fs[LABELS_FILE] = b'0\n'; m.fail.add(('write', LABELS_TMP))
+    expect(sw_tog(m) == 0xffffffff and m.fs.get(LABELS_FILE) == b'0\n' and LABELS_TMP not in m.fs and sw_get(m) == 0, 'failed save leaves file and switch unchanged')
 
 
-class CC(PT):
-    """The pull-down over page 2's Now Playing card: the player's quick clicks are recorded (a click toggles pause, as mclSetPause / mclSetResume store the status at once)."""
-
-    def __init__(self, **kw):
-        super().__init__(pages=True, **kw)
-        self.cmds, self.play_status = [], 1
-        self.pmode, self.queue_ret, self.goto_ret, self.eq_name, self.sbtrack = 0, 0, 1, 'Flat', {}   # the play mode, queue_open's and pm_goto's answers, the Equalizer's name, server track REC_ID -> track id
-        for n in ('pod_play_mode', 'pod_set_mode', 'queue_open', 'pm_goto', 'pod_toast', 'peq_playing_name', 'sba_rec_track', 'np_spoken_seek', 'np_speed_step', 'podcasts_goto', 'books_goto'): self.handlers[PSYMS[n]] = n
-        for n in ('radio_open_at', 'sinfo_open', 'rn_open'): self.handlers[PSYMS[n]] = n   # the radio pages a station's discs open: recorded, not run
-        self.RADIO_C = ('strlen', 'strstr', 'strchr', 'strrchr', 'strncasecmp', 'rd_logo_running', 'rd_logo_start', 'mclStop', 'mcl_tidalStartPlayer', 'stop_player', 'set_outputchannel', 'mclSetPcmMode', 'mclSetMute', 'set_devicevolume', 'mclSetDacPwr', 'mclGetHciplayerStatus', 'mclGetOutputWay')
-        self.favs = set()   # My Stations' addresses: rd_fav_has / rd_fav_toggle are mocked (the card file is tested in radio.py)
-        for n in ('rd_fav_has', 'rd_fav_toggle', 'rd_logo_running', 'rd_logo_start'): self.handlers[PSYMS[n]] = n   # the radio engine's own calls (a station's play / stop tap, its list parser): as the mini bar's test machine has them
-
-    def _hook(self, u, address, size, _):
-        name = self.handlers.get(address)
-        if name in ('playpause_quick_click', 'next_quick_click', 'prev_quick_click'):
-            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
-            self.cmds.append((name, self.word(a0 + 8) if name != 'playpause_quick_click' else None, a1)); self.calls.append((name,))
-            if name == 'playpause_quick_click': self.play_status = 3 if self.play_status == 2 else 2
-            u.reg_write(UC_MIPS_REG_V0, 1); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        elif name in self.RADIO_C:
-            a0, a1, a2 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2)); ret = 1
-            if name == 'strlen': ret = len(self.read_cstr(a0).encode('latin-1'))
-            elif name == 'strstr': h, n = self.read_cstr(a0), self.read_cstr(a1); i = h.find(n); ret = a0 + i if i >= 0 else 0
-            elif name in ('strchr', 'strrchr'):
-                h = self.read_cstr(a0); f = h.find if name == 'strchr' else h.rfind; i = f(chr(a1 & 0xff)) if a1 & 0xff else len(h); ret = a0 + i if i >= 0 else 0
-            elif name == 'strncasecmp': x, y = self.read_cstr(a0)[:a2].lower(), self.read_cstr(a1)[:a2].lower(); ret = (x > y) - (x < y)
-            elif name in ('rd_logo_running', 'mclGetHciplayerStatus', 'mclGetOutputWay'): ret = 0
-            elif name == 'rd_logo_start': self.calls.append(('rd_logo_start', self.read_cstr(a0)))
-            elif name == 'mclStop': self.calls.append(('mclStop',)); ret = 0
-            elif name == 'mcl_tidalStartPlayer': self.calls.append(('mcl_tidalStartPlayer', self.read_cstr(a0)))
-            u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        elif name in ('rd_fav_has', 'rd_fav_toggle'):
-            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
-            if name == 'rd_fav_has': ret = int(self.read_cstr(a0) in self.favs)
-            else:
-                url = self.read_cstr(self.word(a0) + self.word(a0 + 16 + 301 * 4 + 4 * a1)); ret = 0 if url in self.favs else 1
-                self.favs ^= {url}; self.calls.append(('rd_fav_toggle', url))
-            u.reg_write(UC_MIPS_REG_V0, ret); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        elif name in ('radio_open_at', 'sinfo_open', 'rn_open'):
-            self.calls.append((name, u.reg_read(UC_MIPS_REG_A0)) if name == 'radio_open_at' else (name,)); u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        elif name in ('pod_play_mode', 'pod_set_mode', 'queue_open', 'pm_goto', 'pod_toast', 'peq_playing_name', 'sba_rec_track', 'np_spoken_seek', 'np_speed_step', 'podcasts_goto', 'books_goto'):
-            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
-            if name == 'pod_play_mode': ret = self.pmode
-            elif name == 'np_spoken_seek': self.calls.append((name, a0)); ret = 1   # (Now Playing's seek: patch/nowplaying.c, tested in nowplaying)
-            elif name == 'np_speed_step': self.calls.append((name,)); self.setword(pod.DATA['PLAYSPEED_MODE'][0], (self.word(pod.DATA['PLAYSPEED_MODE'][0]) + 1) % 4); ret = 1
-            elif name == 'podcasts_goto': self.calls.append((name, self.read_cstr(a0) if a0 else None, a1)); ret = 0
-            elif name == 'books_goto': self.calls.append((name, self.read_cstr(a0) if a0 else None)); ret = 0
-            elif name == 'pod_set_mode': self.calls.append((name, a0)); self.pmode = a0; ret = 0
-            elif name == 'queue_open': self.calls.append((name,)); ret = self.queue_ret
-            elif name == 'pm_goto': self.calls.append((name, a0)); ret = self.goto_ret
-            elif name == 'pod_toast': self.calls.append((name, self.read_cstr(a0))); ret = 0
-            elif name == 'peq_playing_name': self.u.mem_write(a0, self.eq_name.encode() + b'\0'); ret = 1
-            else: rid = a0 - (1 << 32) if a0 >= 1 << 31 else a0; ret = self.cstr(self.sbtrack.get(rid, ''))
-            u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        super()._hook(u, address, size, _)
-
-    def fire(self, name, kind=None, e=0):
-        fn, ctx_ = self.bound[(self.widgets[name], O['EVT_CLICK'] if kind is None else kind)]
-        return self.call(fn, a0=ctx_, a1=e, count=40000000)
-
-    def swipe_to(self, page):
-        """The page swap by a swipe (left for page 2, right for page 1)."""
-        pts = [(250, 100), (240, 101), (225, 103), (150, 105)] if page else [(100, 120), (110, 119), (140, 118), (200, 118)]
-        acc = list(self.calls)
-        for kind, (x, y) in zip([O['EVT_POINTER_DOWN_BEFORE']] + [O['EVT_POINTER_MOVE_BEFORE']] * (len(pts) - 1) + [O['EVT_POINTER_UP_BEFORE']], pts + [pts[-1]]):
-            fn, c = self.bound[(self.dlg, kind)]
-            e = self.alloc(0x30); self.u.mem_write(e, bytes(0x30)); self.setword(e, kind); self.setword(e + 0x18, x); self.setword(e + 0x1c, y)
-            if kind == O['EVT_POINTER_MOVE_BEFORE']: self.clock += 16
-            self.call(fn, a0=c, a1=e, count=2000000); acc += self.calls
-        for _ in range(100):   # the slide's frames, until it lands
-            self.clock += 16; r = self.call(PSYMS['pd_slide_frame'], a0=0, count=2000000); acc += self.calls
-            if r != O['RET_REPEAT']: break
-        self.calls = acc
-
-    def ctext(self, name): return [c[2] for c in self.calls if c[0] == 'widget_set_text_utf8' and c[1] == self.widgets[name]]
-    def cimg(self, name): return ([c[2] for c in self.calls if c[0] == 'image_base_set_image' and c[1] == self.widgets[name]] or [None])[-1]
-    def csens(self, name): return self.props.get((self.widgets[name], 'sensitive'))
-    def ctimers(self): return [c for c in self.calls if c[0] in ('timer_add', 'timer_remove') and c[1:] != (PSYMS['pd_slide_frame'], O['NP_FRAME_MS'])]   # (not the slide's frame timer)
-
-
-def card_tests(ctx):
-    """Page 2's Now Playing card (patch/pulldown.c "page 2's Now Playing card", docs/modules/pulldown.md): the asset, what each player state shows, the stock calls the buttons make, the timer's life."""
-    expect = ctx.expect
-    tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    box = tree.find('pod_cc2')
-    kids = {c.name: c for c in box.children}
-    top = kids['pod_cc2_top']
-    expect(top.type == 'button' and (top.x, top.y, top.w, top.h) == (0, 0, 300, 120) and top.get('style:pressed:bg_color') == '#1C1C1E' and top.get('style:normal:round_radius') == '26',
-           'the card is a button over the dialog\'s (10, 44)-(309, 163), flat #1C1C1E, radius 26, with the same look pressed')
-    geo = {n: (kids[n].type, kids[n].x, kids[n].y, kids[n].w, kids[n].h) for n in CARD[1:]}
-    expect(geo == {'pod_cc2_title': ('hscroll_label', 120, 11, 134, 22), 'pod_cc2_artist': ('hscroll_label', 120, 33, 134, 20), 'pod_cc2_elapsed': ('hscroll_label', 120, 99, 80, 16),
-                   'pod_cc2_remain': ('hscroll_label', 207, 99, 80, 16), 'pod_cc2_fav': ('image', 256, 10, 32, 32), 'pod_cc2_prev': ('image', 138, 47, 44, 44),
-                   'pod_cc2_play': ('image', 182, 47, 44, 44), 'pod_cc2_next': ('image', 226, 47, 44, 44)}, f'the card\'s widgets sit where the mock has them ({geo})')
-    expect(10 + 256 + 16 == 282 and 44 + 10 + 16 == 70 and [10 + kids[n].x + 22 for n in ('pod_cc2_prev', 'pod_cc2_play', 'pod_cc2_next')] == [170, 214, 258]
-           and 44 + 47 + 22 == 113,
-           'the star disc is centred at (282, 70), the transport at x 170 / 214 / 258, y 113 of the dialog')
-    style = lambda n, k: kids[n].get(f'style:normal:{k}')
-    expect([(style(n, 'font_size'), style(n, 'text_color'), style(n, 'text_align_h')) for n in CARD[1:5]] == [('18', '#FFFFFF', 'left'), ('15', '#8A8A8E', 'left'), ('12', '#8A8A8E', 'left'), ('12', '#8A8A8E', 'right')]
-           and all(kids[n].get('ellipses') == 'true' and kids[n].get('sensitive') == 'false' for n in CARD[1:5]), 'title 18 px white, artist 15 px and the times 12 px #8A8A8E, ellipsis, insensitive')
-    for n, size in (('drop_cc_fav', 32), ('drop_cc_fav_on', 32), ('drop_cc_fav_off', 32), ('drop_cc_prev', 44), ('drop_cc_prev_off', 44), ('drop_cc_play', 44), ('drop_cc_play_off', 44), ('drop_cc_pause', 44),
-                    ('drop_cc_next', 44), ('drop_cc_next_off', 44)):
-        im = asset_image(n)
-        expect(im.size == (size, size) and im.getchannel('A').getbbox() is not None and im.getpixel((0, 0))[3] == 0, f'{n} is a {size} px image with a clear corner')
-    star = lambda n: asset_image(n).getpixel((16, 16))
-    expect(star('drop_cc_fav_on')[:3] == (255, 255, 255) and star('drop_cc_fav')[:3] == (0x3A, 0x3A, 0x3C), 'a favourite is a filled white star on the disc, else the outline')
-
-    # -- nothing queued
-    rec = lambda m, **kw: m.record(**kw)
-
-    def page2(m):
-        m.calls = []; m.swipe_to(1)
-
-    m = CC(); m.open(); page2(m)
-    expect(m.ctext('pod_cc2_title') == ['Not Playing'] and m.ctext('pod_cc2_artist') == [''], f'nothing queued: the title says Not Playing, no artist ({m.ctext("pod_cc2_title")})')
-    expect([m.cimg(n) for n in ('pod_cc2_prev', 'pod_cc2_play', 'pod_cc2_next', 'pod_cc2_fav')] == ['drop_cc_prev_off', 'drop_cc_play_off', 'drop_cc_next_off', 'drop_cc_fav_off']
-           and [m.csens(n) for n in ('pod_cc2_prev', 'pod_cc2_play', 'pod_cc2_next', 'pod_cc2_fav')] == [0, 0, 0, 0], 'nothing queued: the transport and the star are greyed and insensitive')
-    expect(m.ctext('pod_cc2_elapsed') == [] and m.ctext('pod_cc2_remain') == [], 'nothing queued: no times')
-    expect(m.ctimers() == [('timer_add', PSYMS['cc2_tick'], 500)], f'page 2 starts one 500 ms timer ({m.ctimers()})')
-
-    # -- the timer lives on page 2 only
-    m.calls = []; m.swipe_to(0)
-    expect(m.ctimers() == [('timer_remove', 0x777)], f'page 1: the timer stops ({m.ctimers()})')
-    m.calls = []; m.swipe_to(1)
-    expect(m.ctimers() == [('timer_add', PSYMS['cc2_tick'], 500)], 'page 2 again: one timer')
-    m.calls = []; fn, c = m.bound[(m.dlg, O['EVT_DESTROY'])]; m.call(fn, a0=c, a1=0, count=2000000)
-    expect(m.ctimers() == [('timer_remove', 0x777)], 'the dialog\'s destroy stops the timer')
-    m.calls = []; m.call(fn, a0=c, a1=0, count=2000000)
-    expect(not m.ctimers(), 'a second destroy has nothing left to stop')
-    m = CC(); m.open(); page2(m); m.calls = []
-    m.dialog_ret = 0; ret, calls = m.modal()
-    expect([c for c in calls if c[0] == 'timer_remove'] == [('timer_remove', 0x777)], 'the dialog\'s return stops the timer too (pd_open_dialog)')
-    m = CC(); m.open()
-    expect(not m.ctimers(), 'the dialog opens on page 1 with no timer')
-    m = CC(); m.timer_fail = True; m.open(); page2(m)
-    expect(m.ctext('pod_cc2_title') == ['Not Playing'], 'a refused timer leaves the card made once')
-
-    # -- a local track
-    m = CC(); m.open(); t = rec(m, title='Blue in Green', artist='Miles Davis', album='Kind of Blue'); m.play([t], 0); m.play_status = 2; m.pt = (107, 193, 1); m.calls = []; m.swipe_to(1)
-    expect(m.ctext('pod_cc2_title') == ['Blue in Green'] and m.ctext('pod_cc2_artist') == ['Miles Davis'], f'the track\'s title and artist ({m.ctext("pod_cc2_title")})')
-    expect(m.ctext('pod_cc2_elapsed') == ['1:47'] and m.ctext('pod_cc2_remain') == ['-1:26'], f'the times: elapsed and the remaining ({m.ctext("pod_cc2_elapsed")}, {m.ctext("pod_cc2_remain")})')
-    expect([m.cimg(n) for n in ('pod_cc2_prev', 'pod_cc2_play', 'pod_cc2_next', 'pod_cc2_fav')] == ['drop_cc_prev', 'drop_cc_pause', 'drop_cc_next', 'drop_cc_fav']
-           and [m.csens(n) for n in ('pod_cc2_prev', 'pod_cc2_play', 'pod_cc2_next', 'pod_cc2_fav')] == [1, 1, 1, 1], 'playing: pause glyph, prev, next and the star live')
-    made = [c for c in m.calls if c[0] == 'bitmap_create_ex']
-    expect(len(made) == 1 and [c for c in m.calls if c[0] == 'checkFavExist'], f'the cover bitmap and the star are made once when the card comes up ({len(made)})')
-    m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(not m.ctext('pod_cc2_title') and not m.ctext('pod_cc2_elapsed') and not [c for c in m.calls if c[0] in ('bitmap_create_ex', 'checkFavExist', 'widget_load_image')],
-           'a tick with nothing changed sets no text, makes no cover and asks no favourite')
-    m.pt = (108, 193, 1); m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(m.ctext('pod_cc2_elapsed') == ['1:48'] and m.ctext('pod_cc2_remain') == ['-1:25'] and not m.ctext('pod_cc2_title'), 'a second later only the times change')
-    m.pt = (0, 0, 0); m.play_status = 3; m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(m.ctext('pod_cc2_elapsed') == [''] and m.cimg('pod_cc2_play') == 'drop_cc_play', 'paused with no time: the play glyph, no times')
-    m.setword(pod.DATA['PLAY_QUEUE'][0], 0); m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(m.ctext('pod_cc2_title') == ['Not Playing'] and m.cimg('pod_cc2_prev') == 'drop_cc_prev_off', 'the queue emptied: back to Not Playing, greyed')
-
-    # -- the buttons
-    m = CC(); m.open(); t = rec(m, title='A', artist='B'); m.play([t], 0); m.play_status = 2; m.pt = (5, 100, 1); page2(m); m.clock = 5000; m.calls = []
-    m.fire('pod_cc2_play')
-    expect(m.cmds == [('playpause_quick_click', None, 0)] and m.cimg('pod_cc2_play') == 'drop_cc_play', f'play / pause calls playpause_quick_click and the glyph follows ({m.cmds})')
-    m.cmds = []; m.fire('pod_cc2_next')
-    expect(len(m.cmds) == 1 and m.cmds[0][0] == 'next_quick_click' and m.cmds[0][1] == 5000 and m.cmds[0][2] == 0, f'next calls next_quick_click with an event stamped with the time ({m.cmds})')
-    m.cmds = []; m.fire('pod_cc2_prev')
-    expect(len(m.cmds) == 1 and m.cmds[0][0] == 'prev_quick_click' and m.cmds[0][1] == 5000, f'prev calls prev_quick_click the same way ({m.cmds})')
-    m.cmds = []; e = m.alloc(16); m.u.mem_write(e, bytes(16)); m.setword(e + 8, 777); m.fire('pod_cc2_next', e=e)
-    expect(m.cmds == [('next_quick_click', 777, 0)], 'the click\'s own event is what stock gets')
-    m.calls = []; m.fire('pod_cc2_fav')
-    expect(len(m.fav_rows) == 1 and m.cimg('pod_cc2_fav') == 'drop_cc_fav_on', f'the star adds the track to the favourites and fills ({m.fav_rows})')
-    m.calls = []; m.fire('pod_cc2_fav')
-    expect(not m.fav_rows and m.cimg('pod_cc2_fav') == 'drop_cc_fav', 'the star again takes it out')
-    m = CC(); m.open(); t = rec(m, title='A', artist='B'); m.fav_rows.append((m.read_cstr(m.word(t + O['REC_NAME'])), m.read_cstr(m.word(t + O['REC_PATH'])), 'A')); m.play([t], 0); m.play_status = 2; page2(m)
-    expect(m.cimg('pod_cc2_fav') == 'drop_cc_fav_on', 'a favourite shows the filled star when the card comes up')
-    m = CC(); m.open(); page2(m); m.cmds = []
-    for n in ('pod_cc2_play', 'pod_cc2_next', 'pod_cc2_prev', 'pod_cc2_fav'): m.fire(n)
-    expect(not m.cmds and not m.fav_rows, 'nothing queued: no button calls the player')
-
-    # -- the lower cards (page 2, local music)
-    discs = {n: (kids[n].type, kids[n].x, kids[n].y, kids[n].w, kids[n].h, kids[n].get('image'), kids[n].get('clickable')) for n in LOWER[:4] + ('pod_cc2_eqdisc', 'pod_cc2_sleepdisc')}
-    expect(discs == {'pod_cc2_playmode': ('image', 9, 138, 54, 54, 'drop_cc_pm_order', 'true'), 'pod_cc2_upnext': ('image', 80, 138, 54, 54, 'drop_cc_upnext', 'true'),
-                     'pod_cc2_artistgo': ('image', 9, 210, 54, 54, 'drop_cc_artist', 'true'), 'pod_cc2_albumgo': ('image', 80, 210, 54, 54, 'drop_cc_album', 'true'),
-                     'pod_cc2_eqdisc': ('image', 164, 141, 44, 44, 'drop_cc_eq', None), 'pod_cc2_sleepdisc': ('image', 164, 218, 44, 44, 'drop_cc_sleep', None)}, f'the discs sit where the mock has them ({discs})')
-    expect([(10 + kids[n].x + 27, 44 + kids[n].y + 27) for n in LOWER[:4]] == [(46, 209), (117, 209), (46, 281), (117, 281)]
-           and [(10 + kids[n].x + 22, 44 + kids[n].y + 22) for n in ('pod_cc2_eqdisc', 'pod_cc2_sleepdisc')] == [(196, 207), (196, 284)], 'the four discs are centred at (46, 209) (117, 209) (46, 281) (117, 281), the cards\' at x 196 (12 px in from the card)')
-    expect(kids['pod_cc2_right1'].type == kids['pod_cc2_right2'].type == 'button' and kids['pod_cc2_left'].type == 'view', 'the two right cards are buttons (a tap anywhere on them), the left card a plain view')
-    sub = {n: (kids[n].x, kids[n].y, kids[n].w, kids[n].h, kids[n].get('style:normal:font_size'), kids[n].get('style:normal:text_color'), kids[n].get('sensitive')) for n in ('pod_cc2_eqtitle', 'pod_cc2_eqsub', 'pod_cc2_sleeptitle', 'pod_cc2_sleepsub')}
-    expect(sub == {'pod_cc2_eqtitle': (218, 142, 74, 22, '17', '#FFFFFF', 'false'), 'pod_cc2_eqsub': (218, 166, 74, 18, '14', '#8A8A8E', 'false'),
-                   'pod_cc2_sleeptitle': (218, 219, 74, 22, '17', '#FFFFFF', 'false'), 'pod_cc2_sleepsub': (218, 243, 74, 18, '14', '#8A8A8E', 'false')}, f'title 17 px white and sub line 14 px grey, 74 px wide ({sub})')
-    expect(10 + 218 == 228 and 162 + 66 == 228 and 44 + 142 + 11 == 197 and 44 + 129 + 34 - 10 == 197, 'the texts start at the card\'s x + 66, the title centred 10 px above the card\'s middle')
-    for n, size, disc, ink in (('drop_cc_pm_order', 54, (0x3A, 0x3A, 0x3C), 'white'), ('drop_cc_pm_one', 54, (255, 255, 255), 'dark'), ('drop_cc_pm_shuffle', 54, (255, 255, 255), 'dark'), ('drop_cc_pm_all', 54, (255, 255, 255), 'dark'),
-                               ('drop_cc_pm_off', 54, (0x2C, 0x2C, 0x2E), 'grey'), ('drop_cc_upnext', 54, (0x3A, 0x3A, 0x3C), 'white'), ('drop_cc_upnext_off', 54, (0x2C, 0x2C, 0x2E), 'grey'), ('drop_cc_artist', 54, (0x3A, 0x3A, 0x3C), 'white'),
-                               ('drop_cc_artist_off', 54, (0x2C, 0x2C, 0x2E), 'grey'), ('drop_cc_album', 54, (0x3A, 0x3A, 0x3C), 'white'), ('drop_cc_album_off', 54, (0x2C, 0x2C, 0x2E), 'grey'),
-                               ('drop_cc_eq', 44, (0x3A, 0x3A, 0x3C), 'white'), ('drop_cc_eq_on', 44, (255, 255, 255), 'dark'), ('drop_cc_sleep', 44, (0x3A, 0x3A, 0x3C), 'white'), ('drop_cc_sleep_on', 44, (255, 255, 255), 'dark')):
-        im = asset_image(n).convert('RGBA'); px = {p[:3] for p in im.getdata() if p[3] == 255}
-        want = {'white': (255, 255, 255), 'dark': (0x14, 0x14, 0x14), 'grey': (0x63, 0x63, 0x66)}[ink]
-        expect(im.size == (size, size) and im.getpixel((0, 0))[3] == 0 and im.getpixel((size // 2, 2))[:3] == disc and disc in px and any(abs(a - b) < 40 for q in px if q != disc for a, b in zip(q, want)),
-               f'{n} is a {size} px disc {disc} with the {ink} glyph, round corners')
-
-    LB = ('pod_cc2_playmode', 'pod_cc2_upnext', 'pod_cc2_artistgo', 'pod_cc2_albumgo')
-    live = lambda m: ([m.cimg(n) for n in LB], [m.csens(n) for n in LB])
-    m = CC(); m.open(); page2(m)
-    expect(live(m) == (['drop_cc_pm_off', 'drop_cc_upnext_off', 'drop_cc_artist_off', 'drop_cc_album_off'], [0, 0, 0, 0]), f'nothing queued: the four discs are greyed and insensitive ({live(m)})')
-    expect(m.cimg('pod_cc2_eqdisc') == 'drop_cc_eq' and m.cimg('pod_cc2_sleepdisc') == 'drop_cc_sleep' and m.csens('pod_cc2_eqdisc') == 0 and m.csens('pod_cc2_sleepdisc') == 0 and m.ctext('pod_cc2_eqsub') == ['Off'] and m.ctext('pod_cc2_sleepsub') == ['Off'],
-           'nothing queued: Equalizer and Sleep stay live, both Off; the cards\' discs are pictures (insensitive): a tap on them reaches the card')
-    m.calls = []; m.fire('pod_cc2_playmode'); m.fire('pod_cc2_upnext'); m.fire('pod_cc2_artistgo'); m.fire('pod_cc2_albumgo')
-    expect(not [c for c in m.calls if c[0] in ('pod_set_mode', 'dialog_quit')], 'nothing queued: the four discs do nothing')
-
-    m = CC(); m.open(); t = rec(m, title='A', artist='B'); m.play([t], 0); m.play_status = 2; page2(m)
-    expect(live(m) == (['drop_cc_pm_order', 'drop_cc_upnext', 'drop_cc_artist', 'drop_cc_album'], [1, 1, 1, 1]), f'a local track: the four discs are live, List play unlit ({live(m)})')
-    for mode, img in ((1, 'drop_cc_pm_one'), (2, 'drop_cc_pm_shuffle'), (3, 'drop_cc_pm_all'), (0, 'drop_cc_pm_order')):
-        m.calls = []; m.fire('pod_cc2_playmode')
-        expect([c for c in m.calls if c[0] == 'pod_set_mode'] == [('pod_set_mode', mode)] and m.cimg('pod_cc2_playmode') == img and not [c for c in m.calls if c[0] == 'dialog_quit'],
-               f'Play Mode: the next mode {mode} is set, the glyph is {img}, the pull-down stays ({[c for c in m.calls if c[0] in ("pod_set_mode", "dialog_quit")]})')
-    m.pmode = 2; m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(m.cimg('pod_cc2_playmode') == 'drop_cc_pm_shuffle', 'a mode changed elsewhere shows at the next tick')
-    def playing(**kw):
-        mm = CC(); mm.open(); tt = rec(mm, title='A', artist='B'); mm.play([tt], 0); mm.play_status = 2
-        for k, v in kw.items(): setattr(mm, k, v)
-        page2(mm); return mm   # (a dialog that has been quit is over: each tap below has its own)
-    for disc, act, want in (('pod_cc2_upnext', 'queue', [('queue_open',)]), ('pod_cc2_artistgo', 'artist', [('pm_goto', 1)]), ('pod_cc2_albumgo', 'album', [('pm_goto', 0)])):
-        m = playing(); m.fire(disc)
-        expect([c for c in m.calls if c[0] == 'dialog_quit'] == [('dialog_quit', m.dlg, QUIT)] and not [c for c in m.calls if c[0] in ('queue_open', 'pm_goto')], f'{act}: the tap quits the dialog and opens nothing itself')
-        m.calls = []; ret, calls = m.modal()
-        expect(ret == QUIT and [c for c in calls if c[0] in ('queue_open', 'pm_goto', 'pod_toast', 'navigator_to')] == [('navigator_to', 'dialog/dropdown_dialog')] + want, f'{act}: after the dialog it calls {want} ({calls})')
-    m = playing(goto_ret=0); m.fire('pod_cc2_artistgo'); m.calls = []; ret, calls = m.modal()
-    expect(('pod_toast', 'Not found') in calls, 'a Go to that opened nothing says Not found')
-    m = playing(queue_ret=-2); m.fire('pod_cc2_upnext'); m.calls = []; ret, calls = m.modal()
-    expect(('navigator_to', 'dialog/playqueue_dialog') in calls, 'Up Next falls back to the stock drawer when our page will not open')
-    m = playing(queue_ret=-1); m.fire('pod_cc2_upnext'); m.calls = []; ret, calls = m.modal()
-    expect(('navigator_to', 'dialog/playqueue_dialog') not in calls, 'Up Next does nothing when the queue page is not to open')
-    m = playing(quit_ret=-1); m.fire('pod_cc2_albumgo'); m.quit_ret = 0; m.calls = []; ret, calls = m.modal()
-    expect(not [c for c in calls if c[0] == 'pm_goto'], 'a dialog that cannot be quit leaves nothing pending')
-
-    # -- Equalizer and Sleep
-    m = CC(); m.open(); m.u.mem_write(pod.DATA['EQ_FLAG'][0], b'\1'); m.u.mem_write(pod.DATA['SLEEP_FLAG'][0], b'\1'); m.setword(pod.DATA['SLEEP_TIME'][0], 1500); m.eq_name = 'Harman'; page2(m)
-    expect(m.cimg('pod_cc2_eqdisc') == 'drop_cc_eq_on' and m.ctext('pod_cc2_eqsub') == ['Harman'] and m.cimg('pod_cc2_sleepdisc') == 'drop_cc_sleep_on' and m.ctext('pod_cc2_sleepsub') == ['25m left'],
-           f'EQ on: lit with the preset\'s name; a sleep timer: lit with the minutes left ({m.ctext("pod_cc2_eqsub")}, {m.ctext("pod_cc2_sleepsub")})')
-    m.setword(pod.DATA['SLEEP_TIME'][0], 1439); m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(m.ctext('pod_cc2_sleepsub') == ['24m left'] and not m.ctext('pod_cc2_eqsub'), 'the minutes follow the countdown, the unchanged name is not set again')
-    m.u.mem_write(pod.DATA['EQ_FLAG'][0], b'\0'); m.u.mem_write(pod.DATA['SLEEP_FLAG'][0], b'\0'); m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(m.cimg('pod_cc2_eqdisc') == 'drop_cc_eq' and m.cimg('pod_cc2_sleepdisc') == 'drop_cc_sleep' and m.ctext('pod_cc2_eqsub') == ['Off'] and m.ctext('pod_cc2_sleepsub') == ['Off'], 'both off: unlit, Off')
-    for card, tile, want in (('pod_cc2_right1', 'a', ('window_open', 'm1plus_peq')), ('pod_cc2_right2', '8', ('window_open', 'm1plus_sleeptimer'))):
-        m = CC(stack=['home_page']); m.open(); page2(m); m.calls = []; m.fire(card)
-        expect([c for c in m.calls if c[0] == 'dialog_quit'] == [('dialog_quit', m.dlg, QUIT)], f'{card}: the tap quits the dialog')
-        m.calls = []; ret, calls = m.modal()
-        expect(ret == QUIT and want in calls, f'{card}: the page opens as page 1\'s tile {tile} does ({[c for c in calls if c[0] == "window_open"]})')
-
-    # -- a server track: no star at all
-    m = CC(); m.open(); t = rec(m, title='A', artist='B', rid=7); m.sbtrack[7] = 'tr-1'; m.play([t], 0); m.play_status = 2; page2(m)
-    expect(m.hidden('pod_cc2_fav') and live(m)[1] == [1, 1, 1, 1], 'a server track: the star is hidden (not greyed), the discs are live')
-    m = CC(); m.open(); t = rec(m, title='A', artist='B'); m.play([t], 0); m.play_status = 2; page2(m)
-    expect(not m.hidden('pod_cc2_fav'), 'a local track: the star shows')
-
-    # -- an episode and a book part: Now Playing's spoken-audio controls
-    for n, size in (('drop_cc_back15', 44), ('drop_cc_fwd30', 44), ('drop_cc_speed', 44), ('drop_cc_speed_on', 44), ('drop_cc_podhome', 54), ('drop_cc_bkhome', 54), ('drop_cc_queue', 54), ('drop_cc_notes', 54), ('drop_cc_nextep', 54)):
-        im = asset_image(n)
-        expect(im.size == (size, size) and im.getpixel((0, 0))[3] == 0, f'{n} is a {size} px image with a clear corner')
-    bb = asset_image('drop_cc_back15').getchannel('A').getbbox()
-    expect(bb and 22 <= bb[2] - bb[0] <= 30 and 22 <= bb[3] - bb[1] <= 30, f'the skip glyphs fill a 30 px box (ink 24 px or more, music glyphs are 19) on the 44 px target ({bb})')
-    EP, BKP = '/mnt/mmc/Podcasts/Hardcore History/ep2.mp3', '/mnt/mmc/Audiobooks/Moby Dick/part03.mp3'
-    PS = pod.DATA['PLAYSPEED_MODE'][0]
-    def spoken(path, title, artist, speed=0, **kw):
-        mm = CC(**kw); mm.open(); tt = rec(mm, title=title, artist=artist, path=path, name=os.path.basename(path)); mm.play([tt], 0); mm.play_status = 2; mm.setword(PS, speed); page2(mm); return mm
-    TR3 = ('pod_cc2_prev', 'pod_cc2_play', 'pod_cc2_next')
-    m = spoken(EP, 'The Long Game', 'Hardcore History')
-    expect(m.ctext('pod_cc2_title') == ['The Long Game'] and m.ctext('pod_cc2_artist') == ['Hardcore History'], f'an episode: its title and the show ({m.ctext("pod_cc2_title")}, {m.ctext("pod_cc2_artist")})')
-    expect([m.cimg(n) for n in TR3] == ['drop_cc_back15', 'drop_cc_pause', 'drop_cc_fwd30'] and [m.csens(n) for n in TR3] == [1, 1, 1] and m.hidden('pod_cc2_fav'), 'an episode: back 15 s, pause, forward 30 s, no star')
-    expect(live(m) == (['drop_cc_podhome', 'drop_cc_queue', 'drop_cc_notes', 'drop_cc_nextep'], [1, 1, 1, 1]) and m.cimg('pod_cc2_eqdisc') == 'drop_cc_speed' and m.csens('pod_cc2_eqdisc') == 0 and m.csens('pod_cc2_sleepdisc') == 0 and m.ctext('pod_cc2_eqtitle') == ['Speed'] and m.ctext('pod_cc2_eqsub') == ['1\xc3\x97'],
-           f'an episode: Podcasts, the show, its notes, the next episode; the Equalizer card is Speed, unlit at 1x ({live(m)}, {m.ctext("pod_cc2_eqsub")})')
-    seeks = []
-    for n in ('pod_cc2_prev', 'pod_cc2_next'): m.fire(n); seeks += [c for c in m.calls if c[0] in ('np_spoken_seek', 'dialog_quit')]
-    expect(seeks == [('np_spoken_seek', 0), ('np_spoken_seek', 1)] and not m.cmds, f'the transport seeks 15 s back and 30 s on and stays ({m.cmds}, {seeks})')
-    m.calls = []; m.fire('pod_cc2_albumgo')
-    expect(m.cmds == [('next_quick_click', m.clock, 0)] and not [c for c in m.calls if c[0] == 'dialog_quit'], f'the next-episode disc skips as the key does and the pull-down stays ({m.cmds})')
-    m.calls = []; m.fire('pod_cc2_right1')
-    expect([c for c in m.calls if c[0] in ('np_speed_step', 'dialog_quit')] == [('np_speed_step',)] and m.cimg('pod_cc2_eqdisc') == 'drop_cc_speed_on' and m.ctext('pod_cc2_eqsub') == ['1.25\xc3\x97'],
-           f'the Speed card steps the speed, lights and stays ({m.ctext("pod_cc2_eqsub")})')
-    for disc, want in (('pod_cc2_playmode', ('podcasts_goto', None, 0)), ('pod_cc2_artistgo', ('podcasts_goto', EP, 1))):
-        m = spoken(EP, 'T', 'S'); m.fire(disc)
-        expect([c for c in m.calls if c[0] == 'dialog_quit'] == [('dialog_quit', m.dlg, QUIT)] and not [c for c in m.calls if c[0] == 'podcasts_goto'], f'{disc}: the tap quits the dialog first')
-        m.calls = []; ret, calls = m.modal()
-        expect(ret == QUIT and [c for c in calls if c[0] in ('podcasts_goto', 'books_goto', 'navigator_to')] == [('navigator_to', 'dialog/dropdown_dialog'), want], f'{disc}: then {want} ({calls})')
-    for path in (EP, BKP):
-        m = spoken(path, 'T', 'S'); m.fire('pod_cc2_upnext'); m.calls = []; ret, calls = m.modal()
-        expect([c for c in calls if c[0] in ('queue_open', 'podcasts_goto', 'books_goto')] == [('queue_open',)], f'{path}: the top-right disc is Up Next, the queue page ({calls})')
-    m = spoken(EP, 'T', 'S'); m.fire('pod_cc2_right2')
-    expect([c for c in m.calls if c[0] == 'dialog_quit'] == [('dialog_quit', m.dlg, QUIT)], 'Sleep stays the Sleep card for an episode')
-    m = spoken(BKP, 'Chapter 3', 'Moby-Dick', speed=2)
-    expect(m.ctext('pod_cc2_title') == ['Moby-Dick'] and m.ctext('pod_cc2_artist') == ['Chapter 3'] and [m.cimg(n) for n in TR3] == ['drop_cc_back15', 'drop_cc_pause', 'drop_cc_fwd30'], f'a part: the book, then the part ({m.ctext("pod_cc2_title")}, {m.ctext("pod_cc2_artist")})')
-    expect(live(m)[0] == ['drop_cc_bkhome', 'drop_cc_queue', 'drop_cc_notes', 'drop_cc_nextep'] and m.cimg('pod_cc2_eqdisc') == 'drop_cc_speed_on' and m.ctext('pod_cc2_eqsub') == ['1.5\xc3\x97'], 'a part: Audiobooks, the book, its info, the next part; Speed lit at 1.5x')
-    for disc, want in (('pod_cc2_playmode', ('books_goto', None)), ('pod_cc2_artistgo', ('books_goto', BKP))):
-        m = spoken(BKP, 'T', 'B'); m.fire(disc); m.calls = []; ret, calls = m.modal()
-        expect([c for c in calls if c[0] in ('podcasts_goto', 'books_goto')] == [want], f'a part, {disc}: {want} ({calls})')
-    m = spoken(EP, 'T', 'S'); m.setword(PS, 0); m.pmode = 2
-    t2 = rec(m, title='Song', artist='Artist'); m.play([t2], 0); m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect([m.cimg(n) for n in TR3] == ['drop_cc_prev', 'drop_cc_pause', 'drop_cc_next'] and live(m)[0] == ['drop_cc_pm_shuffle', 'drop_cc_upnext', 'drop_cc_artist', 'drop_cc_album'] and m.ctext('pod_cc2_eqtitle') == ['Equalizer']
-           and not m.hidden('pod_cc2_fav') and m.cimg('pod_cc2_eqdisc') in ('drop_cc_eq', 'drop_cc_eq_on'), f'music after an episode: the music layout is back at the next tick ({[m.cimg(n) for n in TR3]}, {live(m)})')
-    m.calls = []; m.fire('pod_cc2_next'); m.fire('pod_cc2_albumgo')
-    expect([c[0] for c in m.cmds] == ['next_quick_click'] and not [c for c in m.calls if c[0] == 'np_spoken_seek'], 'music again: next skips the track (no seek)')
-    m = spoken(EP, 'T', 'S'); t3 = m.record(title='B', artist='A', path=BKP, name='b.mp3'); m.play([t3], 0); m.calls = []; m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-    expect(live(m)[0][0] == 'drop_cc_bkhome' and m.ctext('pod_cc2_title') == ['A'], 'an episode, then a part: the book layout at the next tick')
-
-    # -- a tap on the card quits the dialog and opens Now Playing
-    m = CC(); m.open(); t = rec(m, title='A', artist='B'); m.play([t], 0); page2(m); m.calls = []
-    m.fire('pod_cc2_top')
-    expect([c for c in m.calls if c[0] == 'dialog_quit'] == [('dialog_quit', m.dlg, QUIT)], f'a tap on the card quits the dialog with 0xd ({[c[0] for c in m.calls]})')
-    m.calls = []; ret, calls = m.modal()
-    expect(ret == QUIT and ('on_backtoplayer_onclick',) in calls, f'and Now Playing opens once the dialog is gone ({calls})')
-    m = CC(); m.open(); page2(m); m.quit_ret = -1; m.calls = []; m.fire('pod_cc2_top'); m.calls = []; ret, calls = m.modal()
-    expect(('on_backtoplayer_onclick',) not in calls, 'a dialog that cannot be quit leaves nothing pending')
-
-    # -- fallback: a missing card widget or a refused bind leaves page 2 unreachable
-    for what, kw in (('no title', dict(gone=('pod_cc2_title',))), ('no card', dict(gone=('pod_cc2_top',))), ('no play button', dict(gone=('pod_cc2_play',)))):
-        m = CC(gone=kw['gone']); m.open()
-        expect((m.dlg, O['EVT_POINTER_DOWN_BEFORE']) not in m.bound and m.hidden('pod_cc2') and m.hidden('pod_cc2_dot0'), f'{what}: no swipe, the dots and page 2 stay hidden')
-    for ev in ('EVT_CLICK', 'EVT_AFTER_PAINT', 'EVT_DESTROY'):
-        m = CC(); m.widget_on_fail = frozenset({O[ev]}); m.open()
-        expect((m.dlg, O['EVT_POINTER_DOWN_BEFORE']) not in m.bound and m.hidden('pod_cc2'), f'a refused {ev} bind: no swipe, page 2 stays hidden')
-
-
-def radio_tests(ctx):
-    """Page 2 for a radio station (patch/pulldown.c "a station on page 2", docs/modules/pulldown.md "Radio"): the card, LIVE, the four discs, the Station card, the switch from and to music."""
-    expect = ctx.expect
-    ST_ = dict(IDLE=0, CONNECTING=1, PLAYING=2, ERROR=3, STOPPED=4, PAUSED=5)
-    STAT = '#EXTM3U\n#EXTINF:-1,Alpha FM\n#M1+:DE\tMP3\t128\thttp://logo.example/a.png\nhttp://one.example/a\n#EXTINF:-1,Beta\nhttp://two.example/b\n'
-
-    def radio(m, st, at=0, err='', own=1):
-        l = m.call(PSYMS['rd_list']); rd = l - 36
-        b = m.alloc(len(STAT) + 1); m.u.mem_write(b, STAT.encode() + b'\0')
-        if not m.word(l + 8): m.call(PSYMS['rd_list_set'], a0=l, a1=b, a2=len(STAT), a3=0, count=40000000)
-        m.setword(rd, st); m.setword(rd + 4, at); m.u.mem_write(l + 3628, err.encode().ljust(72, b'\0')); m.setword(l + 3628 + 72, own); m.play_status = 3 if st == ST_['PAUSED'] else 2   # (a paused stream: stock's status 3)
-
-    def page2(m):
-        m.calls = []; m.swipe_to(1)
-
-    def tick(m):
-        m.call(PSYMS['cc2_tick'], a0=0x777, count=40000000)
-
-    def shown(m, *names): return [m.props.get((m.widgets[n], 'visible'), 1) == 1 for n in names]
-    DISCS = ('pod_cc2_playmode', 'pod_cc2_upnext', 'pod_cc2_artistgo', 'pod_cc2_albumgo')
-    LIVE = ('pod_cc2_live_l', 'pod_cc2_live_r', 'pod_cc2_live')
-
-    # -- the asset: the LIVE divider where the progress bar is, the capsules at Radio Now Playing's look
-    tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    kids = {c.name: c for c in tree.find('pod_cc2').children}
-    geo = {n: (kids[n].type, kids[n].x, kids[n].y, kids[n].w, kids[n].h, kids[n].get('visible'), kids[n].get('sensitive')) for n in LIVE}
-    expect(geo == {'pod_cc2_live_l': ('image', 120, 90, 54, 4, 'false', 'false'), 'pod_cc2_live_r': ('image', 234, 90, 54, 4, 'false', 'false'), 'pod_cc2_live': ('label', 182, 84, 44, 16, 'false', 'false')},
-           f'LIVE: two 54 px capsules and a 44 px label across the bar\'s x 130 .. 297, hidden and insensitive in the asset ({geo})')
-    expect(10 + 120 == 130 and 10 + 234 + 54 == 298 and 10 + 182 + 22 == 214 and 44 + 90 + 2 == 136 and kids['pod_cc2_live'].get('style:normal:font_size') == '13' and kids['pod_cc2_live'].get('style:normal:text_color') == '#FFFFFF',
-           'the divider spans the bar, centred on x 214 and y 136, a 13 px white LIVE')
-    for n, size in (('drop_cc_live_l', (54, 4)), ('drop_cc_live_r', (54, 4)), ('drop_cc_stop', (44, 44)), ('drop_cc_rd_my', (54, 54)), ('drop_cc_rd_recent', (54, 54)), ('drop_cc_rd_info', (54, 54)), ('drop_cc_rd_search', (54, 54)),
-                    ('drop_cc_station', (44, 44)), ('drop_cc_station_on', (44, 44))):
-        im = asset_image(n)
-        expect(im.size == size and im.getchannel('A').getbbox() is not None, f'{n} is a {size[0]} x {size[1]} image')
-    expect(asset_image('drop_cc_station_on').getpixel((22, 3))[:3] == (255, 255, 255) and asset_image('drop_cc_station').getpixel((22, 3))[:3] == (0x3A, 0x3A, 0x3C), 'the Station disc is white when saved, else #3A3A3C')
-    # -- a station playing
-    m = CC(); m.open(); radio(m, ST_['PLAYING']); page2(m)
-    expect(m.ctext('pod_cc2_title') == ['Alpha FM'] and m.ctext('pod_cc2_artist') == ['Live'], f'the station and its line as the Home bar shows them ({m.ctext("pod_cc2_title")}, {m.ctext("pod_cc2_artist")})')
-    expect(m.cimg('pod_cc2_play') == 'drop_cc_stop' and m.csens('pod_cc2_play') == 1 and shown(m, 'pod_cc2_prev', 'pod_cc2_next', 'pod_cc2_fav') == [False] * 3 and m.hidden('pod_cc2_prev') and m.hidden('pod_cc2_next') and m.hidden('pod_cc2_fav'),
-           'playing: the stop square, no previous / next, no star')
-    expect(m.ctext('pod_cc2_elapsed') == [] and m.ctext('pod_cc2_remain') == [] and shown(m, *LIVE) == [True] * 3, 'no times; LIVE shows in the bar\'s place')
-    expect([m.cimg(n) for n in DISCS] == ['drop_cc_rd_my', 'drop_cc_rd_recent', 'drop_cc_rd_info', 'drop_cc_rd_search'] and [m.csens(n) for n in DISCS] == [1] * 4, 'the four discs: My Stations, Recently Played, Station Info, Search')
-    expect(m.ctext('pod_cc2_eqtitle') == ['Station'] and m.ctext('pod_cc2_eqsub') == ['Not Saved'] and m.cimg('pod_cc2_eqdisc') == 'drop_cc_station' and m.csens('pod_cc2_eqdisc') == 0 and m.ctext('pod_cc2_sleepsub') == ['Off'] and m.cimg('pod_cc2_sleepdisc') == 'drop_cc_sleep',
-           f'the Equalizer card is the Station card, not saved and unlit; Sleep is as for music ({m.ctext("pod_cc2_eqtitle")}, {m.ctext("pod_cc2_eqsub")})')
-    # -- LIVE follows the state: connecting and playing show it, stopped and paused do not
-    m = CC(); m.open(); radio(m, ST_['PLAYING']); page2(m); radio(m, ST_['PAUSED']); tick(m)
-    expect(shown(m, *LIVE) == [False] * 3 and m.cimg('pod_cc2_play') == 'drop_cc_play', 'a station paused while page 2 shows: LIVE goes at the next tick, the play glyph')
-    for st, lv, glyph in (('CONNECTING', True, 'drop_cc_stop'), ('PAUSED', False, 'drop_cc_play'), ('PLAYING', True, 'drop_cc_stop'), ('STOPPED', False, 'drop_cc_play')):
-        m = CC(); m.open(); radio(m, ST_[st]); page2(m)
-        expect(shown(m, *LIVE) == [lv] * 3 and m.cimg('pod_cc2_play') == glyph, f'{st}: LIVE {"shown" if lv else "hidden"}, the {glyph[8:]} glyph ({shown(m, *LIVE)}, {m.cimg("pod_cc2_play")})')
-    # -- taps
-    m = CC(); m.open(); radio(m, ST_['PLAYING']); page2(m); m.cmds = []; m.calls = []; m.fire('pod_cc2_play')
-    expect(m.call(PSYMS['rd_state']) == ST_['STOPPED'] and not [c for c in m.calls if c[0] == 'dialog_quit'], 'the stop button stops the station and stays on the pull-down')
-    m.calls = []; m.fire('pod_cc2_play')
-    expect(m.call(PSYMS['rd_state']) == ST_['CONNECTING'], 'and play starts it again')
-    m = CC(); m.open(); radio(m, ST_['PLAYING']); page2(m); m.fire('pod_cc2_top'); m.calls = []; ret, calls = m.modal()
-    expect(ret == QUIT and ('rn_open',) in calls and ('on_backtoplayer_onclick',) not in calls, f'the card opens Radio Now Playing ({[c for c in calls if c[0] in ("rn_open", "on_backtoplayer_onclick")]})')
-    for disc, want in (('pod_cc2_playmode', ('radio_open_at', 0)), ('pod_cc2_upnext', ('radio_open_at', 1)), ('pod_cc2_artistgo', ('sinfo_open',)), ('pod_cc2_albumgo', ('radio_open_at', 2))):
-        m = CC(); m.open(); radio(m, ST_['PLAYING']); page2(m); m.calls = []; m.fire(disc)
-        expect([c for c in m.calls if c[0] == 'dialog_quit'] == [('dialog_quit', m.dlg, QUIT)] and not [c for c in m.calls if c[0] in ('radio_open_at', 'sinfo_open', 'pod_set_mode')], f'{disc}: the tap quits the dialog and opens nothing itself')
-        m.calls = []; ret, calls = m.modal()
-        expect(ret == QUIT and [c for c in calls if c[0] in ('radio_open_at', 'sinfo_open', 'queue_open', 'pm_goto')] == [want], f'{disc}: after the dialog it calls {want} ({calls})')
-    m = CC(); m.open(); radio(m, ST_['PLAYING']); page2(m); m.fire('pod_cc2_right2'); m.calls = []; ret, calls = m.modal()
-    expect(ret == QUIT and ('window_open', 'm1plus_sleeptimer') in calls, 'Sleep opens its page as for music')
-    # -- the Station card: Saved follows My Stations, a tap toggles with Radio Now Playing's toasts and the pull-down stays
-    m = CC(); m.open(); radio(m, ST_['PLAYING']); page2(m); m.calls = []; m.fire('pod_cc2_right1')
-    expect(not [c for c in m.calls if c[0] == 'dialog_quit'] and ('pod_toast', 'Added to My Stations') in m.calls and m.favs == {'http://one.example/a'}, f'Not Saved: a tap adds the station and says so ({[c for c in m.calls if c[0] == "pod_toast"]})')
-    expect(m.ctext('pod_cc2_eqsub') == ['Saved'] and m.cimg('pod_cc2_eqdisc') == 'drop_cc_station_on', 'at once: Saved, the disc lit')
-    m.calls = []; m.fire('pod_cc2_right1')
-    expect(('pod_toast', 'Removed from My Stations') in m.calls and not m.favs and m.ctext('pod_cc2_eqsub') == ['Not Saved'] and m.cimg('pod_cc2_eqdisc') == 'drop_cc_station', 'a second tap removes it: Not Saved, unlit')
-    m = CC(); m.favs = {'http://one.example/a'}; m.open(); radio(m, ST_['PLAYING']); page2(m)
-    expect(m.ctext('pod_cc2_eqsub') == ['Saved'] and m.cimg('pod_cc2_eqdisc') == 'drop_cc_station_on', 'a saved station shows Saved with the lit disc when the card comes up')
-    # -- music <-> radio while page 2 shows
-    m = CC(); m.open(); t = m.record(title='A', artist='B'); m.play([t], 0); m.play_status = 2; page2(m)
-    expect(m.cimg('pod_cc2_playmode') == 'drop_cc_pm_order' and m.ctext('pod_cc2_eqsub') == ['Off'] and shown(m, *LIVE) == [False] * 3, 'a local track first: the music layout')
-    radio(m, ST_['PLAYING']); tick(m)
-    expect(m.ctext('pod_cc2_title')[-1:] == ['Alpha FM'] and [m.cimg(n) for n in DISCS] == ['drop_cc_rd_my', 'drop_cc_rd_recent', 'drop_cc_rd_info', 'drop_cc_rd_search'] and m.ctext('pod_cc2_eqtitle')[-1:] == ['Station']
-           and shown(m, *LIVE) == [True] * 3 and m.hidden('pod_cc2_fav') and m.hidden('pod_cc2_prev'), 'a station starts: the radio layout at the next tick')
-    m.setword(m.call(PSYMS['rd_list']) - 36, ST_['STOPPED']); m.setword(m.call(PSYMS['rd_list']) + 3628 + 72, 0)   # (stopped, and local music is back)
-    m.calls = []; m.setword(pod.DATA['PLAY_QUEUE'][0], 0); m.setword(m.call(PSYMS['rd_list']) - 36, ST_['IDLE']); tick(m)
-    expect(m.ctext('pod_cc2_title')[-1:] == ['Not Playing'] and m.ctext('pod_cc2_eqtitle')[-1:] == ['Equalizer'] and shown(m, *LIVE) == [False] * 3 and [m.cimg(n) for n in DISCS] == ['drop_cc_pm_off', 'drop_cc_upnext_off', 'drop_cc_artist_off', 'drop_cc_album_off'],
-           f'the station ends: back to the greyed music layout, Equalizer again ({m.ctext("pod_cc2_title")}, {m.ctext("pod_cc2_eqtitle")})')
-
-
-SECTIONS = [hook_tests, pages_tests, card_tests, radio_tests, page_tests, labels_tests, files_tests, own_tests, hold_tests, flags_tests, playtile_tests, stockopen_tests, gate_tests, close_tests]
+SECTIONS = [hook_tests, labels_tests, files_tests, own_tests, flags_tests, playtile_tests, stockopen_tests, gate_tests, close_tests]

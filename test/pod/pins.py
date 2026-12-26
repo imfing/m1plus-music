@@ -1,6 +1,6 @@
-"""The Home pins (patch/pins.c, patch/pins.h, tools/pod_pins_home.py, docs/modules/pins.md): the constants shared with patch/offsets.inc, the menu asset's section and long press
-sheet, the playlist card's rows, the strings and glyphs, the file model (round trip, malformed files), the pin and unpin calls against the model (order, cap of six, the toast, no
-twice, cut names) and the section in the Home list under demo's own layouter (hidden: the plain menu; shown: first, the rows below it)."""
+"""The Home pins (patch/pins.c, patch/pins.h, tools/pod_pins_home.py, docs/modules/pins.md): the constants shared with patch/offsets.inc, the playlist card's rows, the strings and glyphs,
+the file model (round trip, malformed files), the pin and unpin calls against the model (order, cap of six, the toast, no twice, cut names) and the headless Home API (pins_start, pins_home*,
+cover decode timers, sheet rows/actions, reorder)."""
 import os, random, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import mod_icons, pod_pins_home as H
@@ -8,6 +8,63 @@ recent = sibling('recent')
 
 PINS, PINS_TMP = '/mnt/mmc/.m1plus/home-pins', '/mnt/mmc/.m1plus/home-pins.tmp'
 PIN_KEYS = ('Pin Album', 'Unpin Album', 'Pin Playlist', 'Unpin Playlist', 'Pin Song', 'Unpin Song', 'Pin Artist', 'Unpin Artist', 'Unpin an item first')
+RMA_PLAY, RMA_SHUFFLE, RMA_PIN, RMA_ADD, RMA_NEXT, RMA_AFTER = 0, 1, 2, 3, 4, 5
+
+
+def pic_px(m, ptr, x, y, side=O['PIN_COVER']):
+    return struct.unpack('<I', m.u.mem_read(ptr + (y * side + x) * 4, 4))[0]
+
+
+def home_model(m):
+    buf = m.alloc(600); m.u.mem_write(buf, bytes(600))
+    m.call(PSYMS['pins_home'], a0=buf, count=4000000)
+    n = m.word(buf + 4)
+    names = [m.read_cstr(m.word(buf + 268 + 12 * i)) for i in range(n)]
+    named = [m.word(buf + 268 + 12 * i + 8) for i in range(n)]
+    return n, names, named
+
+
+def home_pic(m, i): return m.call(PSYMS['pins_home_pic'], a0=i, count=4000000)
+def home_kind(m, i): v = m.call(PSYMS['pins_home_kind'], a0=i, count=4000000); return chr(v) if v else ''
+
+
+def home_open(m, i):
+    m.calls = []
+    m.call(PSYMS['pins_home_open'], a0=i, count=900000000)
+    return list(m.calls)
+
+
+def _read_rows(m, sym, i):
+    cap = O['RM_ROWS'] + O['RM_HAIRS']
+    buf = m.alloc(cap * 12); m.u.mem_write(buf, bytes(cap * 12))
+    n = m.call(PSYMS[sym], a0=i, a1=buf, count=900000000)
+    out = []
+    for k in range(n):
+        t, g, a = m.word(buf + 12 * k), m.word(buf + 12 * k + 4), m.s32(buf + 12 * k + 8)
+        out.append((m.read_cstr(t) if t else None, m.read_cstr(g) if g else None, a))
+    return out
+
+
+def home_rows(m, i): return _read_rows(m, 'pins_home_rows', i)
+def recent_rows(m, i): return _read_rows(m, 'recent_home_rows', i)
+
+
+def home_act(m, i, act):
+    m.calls = []
+    m.call(PSYMS['pins_home_act'], a0=i, a1=act, count=900000000)
+    return list(m.calls)
+
+
+def recent_act(m, i, act):
+    m.calls = []
+    m.call(PSYMS['recent_home_act'], a0=i, a1=act, count=900000000)
+    return list(m.calls)
+
+
+def home_move(m, src, dst):
+    m.calls = []
+    m.call(PSYMS['pins_home_move'], a0=src, a1=dst, count=900000000)
+    return list(m.calls)
 
 
 def u(s): return s.encode('utf-8').decode('latin-1')   # the model keeps a file's bytes as latin-1 characters
@@ -84,13 +141,12 @@ def has_playlist(m, e): return m.call(PSYMS['pins_has_playlist'], a0=e[1], a1=m.
 
 
 def constants_and_asset_tests(ctx):
-    """The numbers, the asset, the strings, the glyphs."""
+    """The numbers, the assets, the strings, the glyphs."""
     expect = ctx.expect
     raw = os.path.join(WORK, 'rootfs', 'release/assets/default/raw')
-    ui = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_menu.bin'), 'rb').read())
 
     names = ('PIN_W', 'PIN_COLS', 'PIN_MARGIN', 'PIN_GAP', 'PIN_COVER', 'PIN_R', 'PIN_TOP', 'PIN_TGAP', 'PIN_TH', 'PIN_TEXT_PX', 'PIN_ROW_GAP', 'PIN_PITCH', 'PIN_BOTTOM', 'PIN_MAX', 'PIN_ROWS')
-    expect([O[k] for k in names] == [310, 3, 12, 8, 90, 6, 6, 6, 20, 15, 10, 126, 8, 6, 2], f'the tiles: 3 columns of 90 px covers (x 12, 8 apart), 6 px corners, 6 px on top, name line 20 px 6 px under, rows 126 apart ({[O[k] for k in names]})')
+    expect([O[k] for k in names] == [310, 3, 12, 8, 90, 8, 6, 6, 20, 15, 10, 126, 8, 6, 2], f'the tiles: 3 columns of 90 px covers (x 12, 8 apart), 8 px corners, 6 px on top, name line 20 px 6 px under, rows 126 apart ({[O[k] for k in names]})')
     expect(O['PIN_COVER'] == (O['PIN_W'] - 2 * O['PIN_MARGIN'] - (O['PIN_COLS'] - 1) * O['PIN_GAP']) // O['PIN_COLS'] and O['PIN_PITCH'] == O['PIN_COVER'] + O['PIN_TGAP'] + O['PIN_TH'] + O['PIN_ROW_GAP']
            and O['PIN_MAX'] == O['PIN_COLS'] * O['PIN_ROWS'] and O['PIN_W'] == O['SH_W'], 'the cover is what the 310 px list leaves for three columns; the pitch is cover + 6 + 20 + 10; six pins fill two rows')
     heights = [pod_ui.PIN_H(n) for n in (1, 2)]
@@ -99,44 +155,9 @@ def constants_and_asset_tests(ctx):
     expect(O['PIN_FIRST_MS'] > 0 and O['PIN_TICK_MS'] > 0 and O['PIN_CHECK_MS'] == O['RC_RESOLVE_MS'], 'a one-shot before the first decode, a tick per cover, the library check after the same 5 s as Recently Played\'s resolve')
     expect(O['PIN_MARGIN'] + O['PIN_COLS'] * O['PIN_COVER'] + (O['PIN_COLS'] - 1) * O['PIN_GAP'] + O['PIN_MARGIN'] == 310, 'the margins are equal on both sides')
 
-    sv = ui.find('pod_scrollview')
-    kids = [c.name for c in sv.children]
-    expect(kids[-5:] == ['pod_pins', 'pod_daily', 'pod_shelf', 'pod_lsweek', 'pod_pad'], f'the pins are a child of the list\'s scroll view (the payload stacks them first) ({kids[-5:]})')
-    sec = sv.find('pod_pins')
-    expect(sec.type == 'view' and (sec.x, sec.y, sec.w, sec.h) == (0, 0, 310, 256) and sec.get('visible') == 'false' and sec.get('sensitive') == 'false' and sec.get('style:normal:bg_color') == '#000000',
-           'pod_pins is a 310 x 256 black view, hidden and insensitive in the asset')
-    lab = sec.find('pod_pin_title')
-    expect([c.name for c in sec.children] == ['pod_pin_title'] and lab.type == 'label' and lab.get('visible') == 'false' and lab.get('sensitive') == 'false'
-           and lab.get('style:normal:font_size') == '15' and lab.get('style:normal:text_color') == '#FFFFFF' and lab.get('style:normal:text_align_h') == 'center',
-           'no header: its one child is the hidden, insensitive label with the name style (15 px white, centred)')
-    others = [p.key for p in pod_pages.PAGES if p is not pod_pages.MENU and any(w.name in pod_ui.PIN_NAMES for w in awtk_ui.parse(open(os.path.join(raw, 'ui', p.key + '.bin'), 'rb').read()).walk())]
-    expect(not others, f'only the menu page carries the section ({others})')
-    tree = asset_tree(os.path.join(raw, 'ui', 'm1plus_menu.bin'))
-    expect(node(tree, 'pod_pins').flags & (F_VISIBLE | F_SENSITIVE) == 0 and node(tree, 'pod_pins').flags & F_ENABLE, 'asset_tree reads the section hidden and insensitive')
+    others = [p.key for p in pod_ui._emit_pages(pod_pages.PAGES) if any(w.name in pod_ui.PIN_NAMES for w in awtk_ui.parse(open(os.path.join(raw, 'ui', p.key + '.bin'), 'rb').read()).walk())]
+    expect(not others, f'no emitted AWTK page carries the old pins section ({others})')
 
-    # the long press sheet: six rows for albums (Play, Shuffle, Unpin Album, Add to Playlist, Play Next, Play After) on the six-row glass, the window's last two children
-    kids = [c.name for c in ui.children]
-    expect(kids[-2:] == ['rm_scrim', 'rm_card'], f'the sheet is the window\'s last two children, over the bar ({kids})')
-    card = ui.find('rm_card')
-    labs = [card.find(f'rm_label{i}').get('tr_text') for i in range(6)]
-    icons = [card.find(f'rm_icon{i}').get('image') for i in range(6)]
-    expect(labs == ['Play', 'Shuffle', 'Unpin Album', 'Add to Playlist', 'Play Next', 'Play After']
-           and icons == ['rm_ic_pplay', 'rm_ic_pshuffle', 'rm_ic_unpin', 'rm_ic_add', 'rm_ic_next', 'rm_ic_after']
-           and (card.x, card.y, card.w, card.h) == (0, 450 - 300, 320, 300)
-           and card.get('style:normal:bg_image') == 'pc_sheet6' and card.get('visible') == 'false' and card.get('sensitive') == 'false' and ui.find('rm_scrim').get('visible') == 'false',
-           'the Home sheet: Play, Shuffle, Unpin Album, Add to Playlist, Play Next, Play After on the six-row glass, hidden')
-    al_ui = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_albums.bin'), 'rb').read())
-    al_card = al_ui.find('rm_card')
-    expect([al_card.find(f'rm_label{i}').get('tr_text') for i in range(6)] == labs
-           and [al_card.find(f'rm_icon{i}').get('image') for i in range(6)] == icons
-           and al_card.get('style:normal:bg_image') == 'pc_sheet6' and (al_card.x, al_card.y, al_card.w, al_card.h) == (0, 150, 320, 300)
-           and [c.name for c in al_card.children][-2:] == ['rm_hair0', 'rm_hair1'],
-           'the Albums page sheet matches the six-row album sheet, hairlines last')
-    ar_ui = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_artists.bin'), 'rb').read())
-    ar_card = ar_ui.find('rm_card')
-    expect([ar_card.find(f'rm_label{i}').get('tr_text') for i in range(3)] == ['Play', 'Shuffle', 'Unpin Album']
-           and ar_card.find('rm_item3') is None and ar_card.get('style:normal:bg_image') == 'pc_sheet3',
-           'the Artists page keeps the three-row sheet')
     expect(mod_icons.RM_PIN_ICONS == (('rm_ic_pplay', 'play'), ('rm_ic_pshuffle', 'shuffle'), ('rm_ic_unpin', 'pin-off'))
            , 'the sheet\'s glyphs are Lucide play, shuffle and pin-off')
     xx = os.path.join(raw, 'images', 'xx')
@@ -149,12 +170,6 @@ def constants_and_asset_tests(ctx):
 
     expect(all(k in pod_i18n.TEXT and len(pod_i18n.TEXT[k]) == 13 and all(pod_i18n.TEXT[k].values()) for k in PIN_KEYS), 'the pin strings are in all 13 languages')
     expect('Pin to Home' not in pod_i18n.TEXT and 'Unpin from Home' not in pod_i18n.TEXT, 'the words are Apple Music\'s per type (Pin Album, Pin Playlist)')
-    exp = ui_find_songs()
-    expect(exp.find('vs_label9').get('tr_text') == 'Pin Playlist' and exp.find('vs_glyph9').get('image') == 'pod_ic_vspin', 'the Songs page\'s card has the pin row in slot 9')
-
-
-def ui_find_songs():
-    return awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/m1plus_songs.bin'), 'rb').read())
 
 
 def file_and_api_tests(ctx):
@@ -277,18 +292,11 @@ def pod_mix_fnv(path):
 
 
 class PH(recent.ST):
-    """The Home instance as real widget structs with the pins' section first-to-be in the asset's order (rows, pins, shelf, spacer)."""
+    """Headless Home machine for pins_start and pins_home* (with trapped page/queue hooks)."""
 
     def __init__(self, entries=None, **kw):
         kw['start'] = False
         super().__init__(**kw)
-        self.pins = self.widget(self.zv, 0, 0, pod_ui.PIN_W, pod_ui.PIN_HMAX, self.sv, emitter=True)
-        self.u.mem_write(self.pins + 0x24, struct.pack('<H', 0x1))
-        self.plab = self.widget(self.zv, 0, 0, 10, 10, self.pins)
-        self.u.mem_write(self.plab + 0x24, struct.pack('<H', 0x1))
-        self.kids(self.pins, [self.plab])
-        self.kids(self.sv, self.rows + [self.pins, self.shelf, self.pad])
-        self.widgets.update({'pod_pins': self.pins, 'pod_pin_title': self.plab})
         self.ret = {}   # what the trapped pages answer (patch/albums.c, patch/songs.c and patch/coverflow.c are tested in their own modules)
         for n in ('albums_open_artist', 'coverflow_artist', 'songs_play_artist', 'so_play', 'folders_open_pin', 'folders_pin_files', 'folders_play_pin', 'podcasts_open_show', 'podcasts_play_latest', 'pc_show_cover'): self.handlers[PSYMS[n]] = n   # (patch/podcasts.c is tested in pcshow)
         self.cover_looks = []
@@ -297,7 +305,6 @@ class PH(recent.ST):
         self.album_tracks, self.cur_album, self.plays, self.type_seen = {}, None, [], []   # album title -> its track rows (loadAlbumdetailList / loadLocalClassList); so_play's (class, [(path, cue start)], from, how); artist_type seen by songs_play_artist
         self.up_calls, self.up_ret = [], 1
         if entries is not None: self.fs[PINS] = H.dump(entries) if not isinstance(entries, bytes) else entries
-        self.arrange(); self.relayout()
 
     def trap_upnext(self, ret=1):
         self.up_calls, self.up_ret = [], ret
@@ -364,89 +371,70 @@ class PH(recent.ST):
             self.calls.append((name, tuple(rows), a1, a2))
             u.reg_write(UC_MIPS_REG_V0, self.ret.get(name, 0) & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
             return
-        if self.handlers.get(address) == 'widget_get_prop_int':
-            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
-            prop = self.read_cstr(a1)
-            if a0 == getattr(self, 'pins', None) and prop in ('y', 'h'):
-                u.reg_write(UC_MIPS_REG_V0, self.word(self.pins + {'y': 4, 'h': 0xc}[prop])); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
-                return
         super()._hook(u, address, size, _)
 
     def begin(self):
         self.calls = []
         self.call(PSYMS['pins_start'], a0=self.root, count=8000000)
-
-    def order(self):
-        arr = self.word(self.sv + 0x58); elms = self.word(arr + 8)
-        names = {self.pins: 'pins', self.shelf: 'shelf', self.pad: 'pad'}
-        return [names.get(c) or self.rows.index(c) for c in (self.word(elms + 4 * i) for i in range(self.word(arr)))]
+        return list(self.calls)
 
 
 def section_tests(ctx):
-    """The section in the Home list: hidden it is the plain menu; shown it is the first child, 130 or 256 px high, and the rows sit below it."""
+    """Headless pins_start, pins_home model, foreground reload, fallbacks and playlist rename."""
     expect = ctx.expect
     m = PH(entries=None)
-    base_vh = m.vh()
-    ys0 = m.row_ys()
-    m.begin()
-    expect(not m.is_shown(m.pins) and m.row_ys() == ys0 and m.vh() == base_vh, 'nothing pinned: the section stays hidden and insensitive and the menu is exactly the plain one')
-    expect(('widget_on', m.root, O['EVT_DESTROY'], PSYMS['pn_on_destroy'], m.root) in m.calls and PSYMS['pn_first'] in [t[0] for t in m.timers], 'start registers the window\'s events and arms the one-shot')
+    calls = m.begin()
+    expect(home_model(m)[:2] == (0, []), 'nothing pinned: pins_home reports zero pins')
+    ons = [(c[1], c[2], c[3]) for c in calls if c[0] == 'widget_on']
+    expect(ons == [(m.root, O['EVT_DESTROY'], PSYMS['pn_on_destroy']), (m.root, O['EVT_WINDOW_TO_BG'], PSYMS['pn_on_background']), (m.root, O['EVT_WINDOW_TO_FG'], PSYMS['pn_on_foreground'])]
+           and PSYMS['pn_first'] in [t[0] for t in m.timers], f'start registers only the three window events and arms the one-shot ({ons})')
 
-    for n, h in ((1, 130), (2, 130), (3, 130), (4, 256), (6, 256)):
+    for n in (1, 2, 3, 4, 6):
         m = PH(entries=ENTRIES[:n])
-        ys = m.row_ys()
         m.begin()
-        shown = m.is_shown(m.pins)
-        expect(shown and m.s32(m.pins + 0xc) == h and m.s32(m.pins + 4) == 0, f'{n} pins: the section is shown, {h} px high, at the top')
-        expect(m.order()[0] == 'pins' and all(m.row_ys()[i] == ys[i] + h for i in ys) and m.vh() == base_vh + h,
-               f'{n} pins: the first child, every row {h} px lower, virtual_h grows by {h} ({sorted(m.row_ys().items())[:2]})')
-    # tile x: 1 or 2 pins are one row centred in the section, 3 or more start at the margin (a partial last row from the left)
+        got_n, got_names, _ = home_model(m)
+        expect(got_n == n and got_names == [e[3] for e in ENTRIES[:n]] and [home_kind(m, i) for i in range(n)] == [e[0] for e in ENTRIES[:n]],
+               f'{n} pins: pins_home reports {n} pins with names and kinds ({got_n}, {got_names})')
+    # tile x in Python layout model: 1 or 2 pins centred, 3 or more left-aligned
     for n, xs in ((1, [110]), (2, [61, 159]), (3, [12, 110, 208]), (4, [12, 110, 208, 12]), (5, [12, 110, 208, 12, 110]), (6, [12, 110, 208, 12, 110, 208])):
-        m = PH(entries=ENTRIES[:n]); m.begin()
-        got = [m.call(PSYMS['pn_x'], a0=i, count=100000) for i in range(n)]
-        expect(got == xs and [pod_ui.pin_x(i, n) for i in range(n)] == xs, f'{n} pins: tile x {xs} (centred row for 1 and 2, left-aligned otherwise), got {got}')
+        expect([pod_ui.pin_x(i, n) for i in range(n)] == xs, f'{n} pins: tile x {xs}')
     # a pin of stock's first playlist (id 0) is a pin like any other
     m = PH(entries=[playlist(0, 'First', (11,))]); m.begin()
-    expect(m.is_shown(m.pins) and m.s32(m.pins + 0xc) == 130, 'a file whose playlist pin has id 0 shows its section')
-    # a bad file is no section
+    expect(home_model(m)[:2] == (1, ['First']) and home_kind(m, 0) == 'p', 'a file whose playlist pin has id 0 shows its pin')
+    # a bad file is no pins
     m = PH(entries=b'junk'); m.begin()
-    expect(not m.is_shown(m.pins) and m.vh() == base_vh, 'a malformed file shows nothing')
-    # an asset without the section or the label: the menu is as it was
-    m = PH(entries=ENTRIES[:2]); m.widgets.pop('pod_pin_title'); m.begin()
-    expect(not m.is_shown(m.pins) and m.vh() == base_vh and not [t for t in m.timers if t[0] == PSYMS['pn_first']], 'a missing widget: nothing is shown or moved, no timer')
-    # a pin removed from the file while the menu is behind another page disappears when the menu is in front again
+    expect(home_model(m)[:2] == (0, []), 'a malformed file shows nothing')
+    # refused widget_on or timer_add: pins_start cleans up and reports zero pins
+    for ev in (O['EVT_DESTROY'], O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG']):
+        m = PH(entries=ENTRIES[:2]); m.on_fail = frozenset({ev}); m.begin()
+        expect(home_model(m)[:2] == (0, []) and not [t for t in m.timers if t[0] == PSYMS['pn_first']], f'refused widget_on {ev:#x}: no pins, no timer')
+    m = PH(entries=ENTRIES[:2]); m.timer_fail = True; m.begin()
+    expect(home_model(m)[:2] == (0, []), 'refused timer_add: no pins')
+    # a pin removed from the file while Home is behind another page disappears when Home is in front again
     m = PH(entries=ENTRIES[:4]); m.begin()
     m.fs[PINS] = H.dump([])
     m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=8000000)
-    expect(not m.is_shown(m.pins) and m.vh() == base_vh and m.row_ys() == ys0, 'the to-foreground reads the file again: with nothing pinned the section goes and the rows are back at the top')
-    # a pin whose name alone changed in the file (a renamed playlist: same id, same cover keys) keeps its tile and shows the new name
-    def names(m):
-        e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], 0x22220000)
-        m.texts.clear()
-        m.call(PSYMS['pn_on_paint'], a0=0, a1=e, count=40000000)
-        return [t[0] for t in m.texts]
+    expect(home_model(m)[:2] == (0, []), 'the to-foreground reads the file again: with nothing pinned pins_home reports zero')
+    # pins_home_over pauses on 1 and reloads on 0
+    m.fs[PINS] = H.dump(ENTRIES[:2])
+    m.call(PSYMS['pins_home_over'], a0=1, count=4000000)
+    m.call(PSYMS['pins_home_over'], a0=0, count=8000000)
+    expect(home_model(m)[:2] == (2, [e[3] for e in ENTRIES[:2]]), 'pins_home_over(0) reloads the pins')
+    # a pin whose name alone changed in the file (a renamed playlist: same id, same cover keys) keeps its tile bitmap and shows the new name
     m = PH(entries=[playlist(3, 'Jazz', (11, 22, 33)), album('Homogenic', 'Bjork')]); m.begin()
-    first = names(m)
+    tiles_decode(m)
+    first_names, pic0 = home_model(m)[1], home_pic(m, 0)
     m.fs[PINS] = H.dump([playlist(3, 'Evening', (11, 22, 33)), album('Homogenic', 'Bjork')])
     m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=8000000)
-    expect(first == ['Jazz', 'Homogenic'] and names(m) == ['Evening', 'Homogenic'], f'a renamed playlist\'s pin shows its new name at the next to-foreground ({first}, {names(m)})')
-
-def tr(m, name):
-    """The last translation key the payload set on the widget."""
-    return ([c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets[name]] or [None])[-1]
-
-
-SHEET_WIDGETS = ('rm_scrim', 'rm_card') + tuple(f'rm_item{i}' for i in range(7)) + tuple(f'rm_label{i}' for i in range(7)) + tuple(f'rm_icon{i}' for i in range(7)) + ('rm_hair0', 'rm_hair1')
+    expect(first_names == ['Jazz', 'Homogenic'] and home_model(m)[1] == ['Evening', 'Homogenic'] and home_pic(m, 0) == pic0,
+           f'a renamed playlist\'s pin shows its new name at the next to-foreground and keeps its tile ({first_names}, {home_model(m)[1]})')
 
 
 def sheet_tests(ctx):
-    """Home grid long-press sheets: a song opens 2 rows (Play | Unpin Song), a playlist or an album 6 (Play, Shuffle | Unpin Playlist / Unpin Album, Add to Playlist | Play Next, Play After), the groups apart by a hairline; switching between them restores labels, icons and visibility; Play Next and Play After queue every track of the album or playlist in order via upnext_add; Add to Playlist marks every track for the picker."""
+    """Home pins sheet rows and actions (pins_home_rows, pins_home_act): song (2 rows), playlist and album (6 rows with 2 group breaks); Play Next and Play After queue every track in order via upnext_add; Add to Playlist marks every track for the picker; Unpin removes the line."""
     expect = ctx.expect
-    RM = sibling('rowmenu')
     S = song('/mnt/mmc/Artist/Album/01 Track.flac', 'Track', 'Artist', 'Album')
     m = PH(entries=[S, ENTRIES[1], ENTRIES[0]])
-    for n in SHEET_WIDGETS: Machine.widget(m, n)
-    m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
     t1 = m.record(album='Kind of Blue', artist='Miles Davis', path='/mnt/mmc/Miles Davis/Kind of Blue/1.flac', title='So What', rid=1)
     t2 = m.record(album='Kind of Blue', artist='Miles Davis', path='/mnt/mmc/Miles Davis/Kind of Blue/2.flac', title='Freddie', rid=2)
     t3 = m.record(album='Kind of Blue', artist='Miles Davis', path='/mnt/mmc/Miles Davis/Kind of Blue/3.flac', title='Blue in Green', rid=3)
@@ -459,105 +447,82 @@ def sheet_tests(ctx):
     pl_paths = [f'/mnt/mmc/Mix/{i}.flac' for i in range(4)]
     m.trap_upnext(1)
     m.begin()
-    expect(m.is_shown(m.pins) and m.s32(m.pins + 0xc) == 130, 'three pins: one row of tiles')
-    card = m.widgets['rm_card']
-    def moved(m):
-        return {n: m.s32(m.widgets[n] + 4) for n in [f'rm_item{i}' for i in range(7)] + ['rm_hair0', 'rm_hair1'] if (m.is_visible if 'hair' in n else m.is_shown)(m.widgets[n])}
-    # 1. song (2 rows) -> 2. playlist (6 rows) -> 3. album (6 rows, restoring labels/icons/rows after song & playlist)
-    for tile, rows in ((0, 2), (1, 6), (2, 6)):
-        m.calls = []
-        m.call(PSYMS['pn_open_sheet'], a0=tile, count=900000000)
-        placed = [(m.s32(card + 4), m.s32(card + 8), m.s32(card + 0xc))]
-        glass = m.props.get((card, 'style:normal:bg_image'))
-        expect(placed == [(450 - 50 * rows, 320, 50 * rows)] and glass == f'pc_sheet{rows}' and m.is_shown(card),
-               f'tile {tile}: the sheet opens {rows} rows high on pc_sheet{rows} ({placed}, {glass})')
-        if rows == 2:
-            expect(not m.is_shown(m.widgets['rm_item2']) and not m.is_shown(m.widgets['rm_item3']) and not m.is_shown(m.widgets['rm_item4'])
-                   and tr(m, 'rm_label1') == 'Unpin Song' and m.props.get((m.widgets['rm_icon1'], 'image')) == 'rm_ic_unpin'
-                   and moved(m) == {'rm_item0': 0, 'rm_hair0': 50, 'rm_item1': 50} and not m.is_visible(m.widgets['rm_hair1']),
-                   f'a song\'s sheet: Play | Unpin Song, a hairline at 50; rows 2..4 hidden ({moved(m)})')
-            m.click('rm_scrim', count=900000000)
-        else:
-            expect(all(m.is_shown(m.widgets[f'rm_item{i}']) for i in range(6)) and not m.is_shown(m.widgets['rm_item6'])
-                   and tr(m, 'rm_label1') == 'Shuffle' and m.props.get((m.widgets['rm_icon1'], 'image')) == 'rm_ic_pshuffle'
-                   and tr(m, 'rm_label2') == ('Unpin Playlist' if tile == 1 else 'Unpin Album') and m.props.get((m.widgets['rm_icon2'], 'image')) == 'rm_ic_unpin'
-                   and tr(m, 'rm_label3') == 'Add to Playlist' and m.props.get((m.widgets['rm_icon3'], 'image')) == 'rm_ic_add'
-                   and tr(m, 'rm_label4') == 'Play Next' and m.props.get((m.widgets['rm_icon4'], 'image')) == 'rm_ic_next'
-                   and tr(m, 'rm_label5') == 'Play After' and m.props.get((m.widgets['rm_icon5'], 'image')) == 'rm_ic_after'
-                   and moved(m) == {'rm_item0': 0, 'rm_item1': 50, 'rm_hair0': 100, 'rm_item2': 100, 'rm_item3': 150, 'rm_hair1': 200, 'rm_item4': 200, 'rm_item5': 250},
-                   f'tile {tile}\'s sheet restores its words: Play, Shuffle | Unpin {"Playlist" if tile == 1 else "Album"}, Add to Playlist | Play Next, Play After on pc_sheet6, hairlines at 100 and 200 ({moved(m)})')
-            m.click('rm_scrim', count=900000000)
+    expect(home_model(m)[0] == 3, 'three pins loaded')
+    # 1. song (2 rows + 1 hairline) -> 2. playlist (6 rows + 2 hairlines) -> 3. album (6 rows + 2 hairlines)
+    expect(home_rows(m, 0) == [('Play', 'rm_ic_pplay', RMA_PLAY), (None, None, -1), ('Unpin Song', 'rm_ic_unpin', RMA_PIN)],
+           f'a song\'s sheet: Play | Unpin Song ({home_rows(m, 0)})')
+    expect(home_rows(m, 1) == [('Play', 'rm_ic_pplay', RMA_PLAY), ('Shuffle', 'rm_ic_pshuffle', RMA_SHUFFLE), (None, None, -1),
+                               ('Unpin Playlist', 'rm_ic_unpin', RMA_PIN), ('Add to Playlist', 'rm_ic_add', RMA_ADD), (None, None, -1),
+                               ('Play Next', 'rm_ic_next', RMA_NEXT), ('Play After', 'rm_ic_after', RMA_AFTER)],
+           f'a playlist\'s sheet: Play, Shuffle | Unpin Playlist, Add to Playlist | Play Next, Play After ({home_rows(m, 1)})')
+    expect(home_rows(m, 2) == [('Play', 'rm_ic_pplay', RMA_PLAY), ('Shuffle', 'rm_ic_pshuffle', RMA_SHUFFLE), (None, None, -1),
+                               ('Unpin Album', 'rm_ic_unpin', RMA_PIN), ('Add to Playlist', 'rm_ic_add', RMA_ADD), (None, None, -1),
+                               ('Play Next', 'rm_ic_next', RMA_NEXT), ('Play After', 'rm_ic_after', RMA_AFTER)],
+           f'an album\'s sheet: Play, Shuffle | Unpin Album, Add to Playlist | Play Next, Play After ({home_rows(m, 2)})')
+    expect(home_rows(m, 3) == [] and home_rows(m, -1) == [], 'out-of-range slot has no sheet rows')
     # Play Next and Play After on the pinned album queue all three tracks in order and toast
     want_paths = ['/mnt/mmc/Miles Davis/Kind of Blue/1.flac', '/mnt/mmc/Miles Davis/Kind of Blue/2.flac', '/mnt/mmc/Miles Davis/Kind of Blue/3.flac']
-    for item, after, toast in (('rm_item4', 0, 'Playing Next'), ('rm_item5', 1, 'Added to Queue')):
-        m.up_calls = []; m.calls = []
-        m.call(PSYMS['pn_open_sheet'], a0=2, count=900000000)
-        m.click(item, count=900000000)
-        expect(not m.is_shown(card) and m.up_calls == [(want_paths, after)] and toasts(m) == [toast],
+    for act, after, toast in ((RMA_NEXT, 0, 'Playing Next'), (RMA_AFTER, 1, 'Added to Queue')):
+        m.up_calls = []
+        home_act(m, 2, act)
+        expect(m.up_calls == [(want_paths, after)] and toasts(m) == [toast],
                f'pinned album {toast}: upnext_add gets all 3 tracks in order ({m.up_calls}, {toasts(m)})')
     # UPNEXT_STARTED: no toast; refusals: translated toast
-    m.up_ret = 2; m.up_calls = []; m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=2, count=900000000); m.click('rm_item4', count=900000000)
+    m.up_ret = 2; m.up_calls = []
+    home_act(m, 2, RMA_NEXT)
     expect(m.up_calls == [(want_paths, 0)] and not toasts(m), 'UPNEXT_STARTED shows no toast')
     for code, say in ((-2, 'Not available while streaming'), (-6, 'Queue is full'), (-8, 'Not available while DLNA is on')):
-        m.up_ret = code; m.calls = []
-        m.call(PSYMS['pn_open_sheet'], a0=2, count=900000000); m.click('rm_item5', count=900000000)
+        m.up_ret = code
+        home_act(m, 2, RMA_AFTER)
         expect(toasts(m) == [say], f'refusal {code} toasts {say} ({toasts(m)})')
     # Add to Playlist: the picker opens for the album's tracks, every one marked; a picker that will not open says so
-    m.pk_calls = []; m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=2, count=900000000); m.click('rm_item3', count=900000000)
-    expect(not m.is_shown(card) and len(m.pk_calls) == 1 and m.pk_calls[0][1] == 3 and m.pk_calls[0][2][0] & 7 == 7 and not toasts(m), f'pinned album Add to Playlist: the picker gets the 3 tracks, all marked ({m.pk_calls}, {toasts(m)})')
-    m.pk_ret = -1; m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=2, count=900000000); m.click('rm_item3', count=900000000)
+    m.pk_calls = []
+    home_act(m, 2, RMA_ADD)
+    expect(len(m.pk_calls) == 1 and m.pk_calls[0][1] == 3 and m.pk_calls[0][2][0] & 7 == 7 and not toasts(m), f'pinned album Add to Playlist: the picker gets the 3 tracks, all marked ({m.pk_calls}, {toasts(m)})')
+    m.pk_ret = -1
+    home_act(m, 2, RMA_ADD)
     expect(toasts(m) == ['Adding Failed'], f'a picker that cannot open: Adding Failed ({toasts(m)})')
     m.pk_ret = 0
     # the pinned playlist (tile 1): the same rows act on its songs
     m.up_ret = 1
-    for item, after, toast in (('rm_item4', 0, 'Playing Next'), ('rm_item5', 1, 'Added to Queue')):
-        m.up_calls = []; m.calls = []
-        m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000); m.click(item, count=900000000)
-        expect(not m.is_shown(card) and m.up_calls == [(pl_paths, after)] and toasts(m) == [toast],
+    for act, after, toast in ((RMA_NEXT, 0, 'Playing Next'), (RMA_AFTER, 1, 'Added to Queue')):
+        m.up_calls = []
+        home_act(m, 1, act)
+        expect(m.up_calls == [(pl_paths, after)] and toasts(m) == [toast],
                f'pinned playlist {toast}: upnext_add gets its 4 songs in order ({m.up_calls}, {toasts(m)})')
-    m.pk_calls = []; m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000); m.click('rm_item3', count=900000000)
-    expect(not m.is_shown(card) and len(m.pk_calls) == 1 and m.pk_calls[0][0] == O['CLASS_PLAYLIST_SONGS'] and m.pk_calls[0][1] == 4 and m.pk_calls[0][2][0] & 15 == 15 and not toasts(m),
+    m.pk_calls = []
+    home_act(m, 1, RMA_ADD)
+    expect(len(m.pk_calls) == 1 and m.pk_calls[0][0] == O['CLASS_PLAYLIST_SONGS'] and m.pk_calls[0][1] == 4 and m.pk_calls[0][2][0] & 15 == 15 and not toasts(m),
            f'pinned playlist Add to Playlist: the picker gets the 4 songs, all marked ({m.pk_calls}, {toasts(m)})')
-    m.plays.clear(); m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000); m.click('rm_item0', count=900000000)
-    expect(not m.is_shown(card) and len(m.plays) == 1 and m.plays[0][0] == O['CLASS_PLAYLIST_SONGS'] and len(m.plays[0][1]) == 4 and not toasts(m), f'pinned playlist Play plays its songs ({m.plays})')
+    m.plays.clear()
+    home_act(m, 1, RMA_PLAY)
+    expect(len(m.plays) == 1 and m.plays[0][0] == O['CLASS_PLAYLIST_SONGS'] and len(m.plays[0][1]) == 4 and not toasts(m), f'pinned playlist Play plays its songs ({m.plays})')
     m.playlists = []; m.up_calls = []; m.pk_calls = []
-    for item in ('rm_item4', 'rm_item3'):
-        m.calls = []
-        m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000); m.click(item, count=900000000)
+    for act in (RMA_NEXT, RMA_ADD):
+        home_act(m, 1, act)
         expect(not m.up_calls and not m.pk_calls and toasts(m) == ['Not found'] and len(H.parse(m.fs[PINS])) == 3,
-               f'missing playlist ({item}): Not found, no upnext_add, no picker, pin stays ({toasts(m)})')
-    m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000); m.click('rm_item0', count=900000000)
+               f'missing playlist (act {act}): Not found, no upnext_add, no picker, pin stays ({toasts(m)})')
+    home_act(m, 1, RMA_PLAY)
     expect(toasts(m) == ['Can\'t play'], f'missing playlist Play: Can\'t play ({toasts(m)})')
     # Album not in the library: "Not found", upnext_add and the picker not called, pin stays
     m.showlist = []; m.up_ret = 1; m.up_calls = []; m.pk_calls = []
-    for item in ('rm_item4', 'rm_item3'):
-        m.calls = []
-        m.call(PSYMS['pn_open_sheet'], a0=2, count=900000000); m.click(item, count=900000000)
+    for act in (RMA_NEXT, RMA_ADD):
+        home_act(m, 2, act)
         expect(not m.up_calls and not m.pk_calls and toasts(m) == ['Not found'] and len(H.parse(m.fs[PINS])) == 3,
-               f'missing album ({item}): Not found, no upnext_add, no picker, pin stays ({toasts(m)})')
-    # Unpin Song (rm_item1) and Unpin Album (rm_item2)
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item1', count=900000000)
-    expect(H.parse(m.fs[PINS]) == [ENTRIES[1], ENTRIES[0]] and not m.is_shown(card), 'Unpin Song removes the song\'s line')
-    m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000); m.click('rm_item2', count=900000000)
-    expect(H.parse(m.fs[PINS]) == [ENTRIES[1]] and not m.is_shown(card), 'Unpin Album on slot 2 removes the album\'s line')
+               f'missing album (act {act}): Not found, no upnext_add, no picker, pin stays ({toasts(m)})')
+    # Unpin Song (tile 0) and Unpin Album (now tile 1)
+    home_act(m, 0, RMA_PIN)
+    expect(H.parse(m.fs[PINS]) == [ENTRIES[1], ENTRIES[0]] and home_model(m)[0] == 2, 'Unpin Song removes the song\'s line')
+    home_act(m, 1, RMA_PIN)
+    expect(H.parse(m.fs[PINS]) == [ENTRIES[1]] and home_model(m)[0] == 1, 'Unpin Album removes the album\'s line')
 
 
 def recent_sheet_tests(ctx):
-    """A Recently Played tile on Home held RM_LONG_MS opens the six-row album sheet (Play, Shuffle | Pin Album / Unpin Album by the pins file, Add to Playlist | Play Next, Play After) and its release opens no album; a drift, an abort or an early release cancels
-    the hold; Pin Album writes the album's line (the tile's title, cover key and track path), Unpin Album removes it; Play Next / Play After queue the album via upnext_add; Play and Shuffle read the stock album list."""
+    """Recently Played tile sheet rows and actions (recent_home_rows, recent_home_act): six rows (Play, Shuffle | Pin Album / Unpin Album by the pins file, Add to Playlist | Play Next, Play After); Pin Album writes the album's line and refreshes pins immediately, Unpin Album removes it; Play Next / Play After queue via upnext_add; Play and Shuffle read the stock album list."""
     expect = ctx.expect
-    RM = sibling('rowmenu')
     tiles = recent.ents(2)
     m = PH(entries=[ENTRIES[1]])
     m.fs[recent.RECENT] = recent.pod_recent.dump(tiles)
-    for n in SHEET_WIDGETS: Machine.widget(m, n)
-    m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
     t = tiles[1]
     tname = t[3].encode('latin-1').decode()
     tr1 = m.record(album=tname, artist='A', path='/mnt/mmc/A/t1.flac', title='T1', rid=1)
@@ -568,191 +533,75 @@ def recent_sheet_tests(ctx):
     recent.covered(m, 2)
     m.begin()
     m.start()
-    x, y = recent.cx(1), recent.sy(60)   # the second tile's cover
-    timers = lambda: [c for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['rm_on_hold']]
-    m.calls = []
-    m.gesture([('d', x, y, 0)])
-    expect(len(timers()) == 1 and timers()[0][2] == O['RM_LONG_MS'] and not m.is_shown(m.widgets['rm_card']), f'a press on a Recently Played tile arms the one {O["RM_LONG_MS"]} ms hold, nothing is open yet')
-    m.call(PSYMS['rm_on_hold'], count=900000000)
-    card = m.widgets['rm_card']
-    expect(m.is_shown(card) and m.props.get((card, 'style:normal:bg_image')) == 'pc_sheet6'
-           and tr(m, 'rm_label1') == 'Shuffle' and tr(m, 'rm_label4') == 'Play Next' and m.props.get((m.widgets['rm_icon4'], 'image')) == 'rm_ic_next'
-           and tr(m, 'rm_label2') == 'Pin Album' and m.props.get((m.widgets['rm_icon2'], 'image')) == 'rm_ic_pin' and tr(m, 'rm_label3') == 'Add to Playlist'
-           and all(m.is_shown(m.widgets[f'rm_item{i}']) for i in range(6)),
-           'held: the six-row sheet opens with Play, Shuffle | Pin Album, Add to Playlist | Play Next, Play After')
-    got = m.gesture([('u', x, y, 600)])
-    expect(m.is_shown(card) and not [c for c in got if c[0] == 'navigator_to_with_context'] and m.opened() == [], 'the release afterwards opens no album and leaves the sheet open')
-    m.u.mem_write(m.pins + 0xc, struct.pack('<i', 0))   # a stale height: only a redone section is 130 again
-    m.click('rm_item2', count=900000000)
+    expect(recent_rows(m, 1) == [('Play', 'rm_ic_pplay', RMA_PLAY), ('Shuffle', 'rm_ic_pshuffle', RMA_SHUFFLE), (None, None, -1),
+                                 ('Pin Album', 'rm_ic_pin', RMA_PIN), ('Add to Playlist', 'rm_ic_add', RMA_ADD), (None, None, -1),
+                                 ('Play Next', 'rm_ic_next', RMA_NEXT), ('Play After', 'rm_ic_after', RMA_AFTER)],
+           f'recent_home_rows: Play, Shuffle | Pin Album, Add to Playlist | Play Next, Play After ({recent_rows(m, 1)})')
+    expect(recent_rows(m, 2) == [] and recent_rows(m, -1) == [], 'out-of-range recent tile has no sheet rows')
+    recent_act(m, 1, RMA_PIN)
     want = H.parse(m.fs.get(PINS, b''))
-    expect(m.s32(m.pins + 0xc) == 130 and m.is_shown(m.pins), 'Pin Album redoes the section at once (Home stays in front: no to-foreground does it)')
-    expect(not m.is_shown(card) and want[-1][0] == 'a' and want[-1][3] == t[3] and want[-1][1] == H.identity(tname) and want[-1][2][0] == t[1] and want[-1][4] == t[5] and len(want) == 2,
-           f'Pin Album writes the tile\'s album (title, cover key, track path) at the end and closes the sheet ({want})')
-    m.gesture([('d', x, y, 1000)]); m.call(PSYMS['rm_on_hold'], count=900000000)
-    expect(tr(m, 'rm_label2') == 'Unpin Album' and m.props.get((m.widgets['rm_icon2'], 'image')) == 'rm_ic_unpin', 'a pinned album reads Unpin Album with the pin-off glyph')
-    m.gesture([('u', x, y, 600)])
-    m.u.mem_write(m.pins + 0xc, struct.pack('<i', 0))
-    m.click('rm_item2', count=900000000)
-    expect([e[3] for e in H.parse(m.fs.get(PINS, b''))] == [ENTRIES[1][3]] and m.s32(m.pins + 0xc) == 130, 'Unpin Album removes the line and redoes the section')
-    for item, after, toast in (('rm_item4', 0, 'Playing Next'), ('rm_item5', 1, 'Added to Queue')):
-        m.gesture([('d', x, y, 1000)]); m.call(PSYMS['rm_on_hold'], count=900000000); m.gesture([('u', x, y, 600)])
-        m.up_calls = []; m.calls = []
-        m.click(item, count=900000000)
-        expect(not m.is_shown(card) and m.up_calls == [(['/mnt/mmc/A/t1.flac', '/mnt/mmc/A/t2.flac'], after)] and toasts(m) == [toast],
+    expect(home_model(m)[0] == 2, 'Pin Album refreshes pins at once via pins_home_over(0)')
+    expect(want[-1][0] == 'a' and want[-1][3] == t[3] and want[-1][1] == H.identity(tname) and want[-1][2][0] == t[1] and want[-1][4] == t[5] and len(want) == 2,
+           f'Pin Album writes the tile\'s album (title, cover key, track path) at the end ({want})')
+    expect(recent_rows(m, 1)[3] == ('Unpin Album', 'rm_ic_unpin', RMA_PIN), 'a pinned album reads Unpin Album with the pin-off glyph')
+    recent_act(m, 1, RMA_PIN)
+    expect([e[3] for e in H.parse(m.fs.get(PINS, b''))] == [ENTRIES[1][3]] and home_model(m)[0] == 1, 'Unpin Album removes the line and refreshes pins')
+    for act, after, toast in ((RMA_NEXT, 0, 'Playing Next'), (RMA_AFTER, 1, 'Added to Queue')):
+        m.up_calls = []
+        recent_act(m, 1, act)
+        expect(m.up_calls == [(['/mnt/mmc/A/t1.flac', '/mnt/mmc/A/t2.flac'], after)] and toasts(m) == [toast],
                f'Recently Played {toast}: queues both tracks in order ({m.up_calls}, {toasts(m)})')
-    for item, name in (('rm_item0', 'Play'), ('rm_item1', 'Shuffle')):
-        m.gesture([('d', x, y, 1000)]); m.call(PSYMS['rm_on_hold'], count=900000000); m.gesture([('u', x, y, 600)])
-        m.calls = []
-        m.click(item, count=900000000)
-        expect(not m.is_shown(card) and 'loadAlbumList' in [c[0] for c in m.calls], f'{name} closes the sheet and reads the stock album list')
-    # cancelled: a drift, an abort, an early release (the tap still opens the album)
-    m.gesture([('d', x, y, 1000)]); m.calls = []
-    m.gesture([('m', x + 20, y, 100)])
-    expect(any(c[0] == 'timer_remove' for c in m.calls), 'a drift of 20 px stops the hold')
-    m.gesture([('a', x, y)]); m.calls = []
-    m.gesture([('d', x, y, 1000), ('a', x, y)])
-    expect(any(c[0] == 'timer_remove' for c in m.calls) and not m.is_shown(card), 'an abort stops the hold')
-    m.calls = []
-    m.gesture([('d', x, y, 1000), ('u', x, y, 60)])
-    expect(any(c[0] == 'timer_remove' for c in m.calls) and not m.is_shown(card), 'a release before the time stops the hold and opens no sheet')
+    for act, name in ((RMA_PLAY, 'Play'), (RMA_SHUFFLE, 'Shuffle')):
+        recent_act(m, 1, act)
+        expect('loadAlbumList' in [c[0] for c in m.calls], f'{name} reads the stock album list')
 
 
 def reorder_tests(ctx):
-    """Hold and drag on Home (patch/pins.c pn_on_hold / pn_follow / pn_drop_lift / pn_commit): the held tile lifts (the touch grabbed, the list's yslidable off); released where it was it opens the sheet; dragged SC_DRAG_PX it
-    reorders (the others close up around the slot under it) and the release saves the order; a quick drag is the list's; an abort, a release outside or a failed save change nothing; yslidable is always back."""
+    """Pin reorder (patch/pins.c pins_home_move -> pn_commit): moves tile from -> to, saves atomically, clamps out-of-range target, no-ops on same slot or bad source, restores on failed save."""
     expect = ctx.expect
-    RM = sibling('rowmenu')
     n = 4
 
     def mk(fail=False):
         m = PH(entries=ENTRIES[:n])
-        for nm in SHEET_WIDGETS: Machine.widget(m, nm)
-        m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
         m.begin()
         if fail: m.fail.add(('rename', PINS))
         return m
 
-    def at(m, i, dx=0, dy=0):
-        """The window point on tile i's cover (its centre, moved by dx, dy)."""
-        return (pod_ui.pin_x(i, n) + O['PIN_COVER'] // 2 + dx, O['HOME_PAD'] + m.y_of(m.pins) - m.yoff() + O['PIN_TOP'] + i // O['PIN_COLS'] * O['PIN_PITCH'] + O['PIN_COVER'] // 2 + dy)
-
-    def hold(m, i):
-        m.gesture([('d', *at(m, i), 0)])
-        m.calls = []
-        m.call(PSYMS['rm_on_hold'], count=900000000)
-        return m.calls
-
-    grabbed = lambda m: m.word(m.sv + 0x4c) == m.pins   # widget_t.grab (@0x4c): stock's widget_grab / widget_ungrab run for real (a grab is refused when the widget has another)
-    slide = lambda m: m.props.get((m.sv, 'yslidable'))
     order = lambda m: [e[1] for e in H.parse(m.fs[PINS])]
     keys = [e[1] for e in ENTRIES[:n]]
-    vis = lambda m, nm: m.is_visible(m.widgets[nm])
-    sens = lambda m, nm: bool(m.flags(m.widgets[nm]) & 8)   # the sensitive bit (is_shown = visible and sensitive)
-    relaid = lambda m: m.u.mem_write(m.sv + 0x91, bytes([1]))   # the device's next frame after the sheet shows or hides: widget_set_visible marks the window for layout and stock's list_view layouter sets yslidable again (scroll_view_set_yslidable(sv, 1) @0x60f3e4; the machine's list has no scroll bar, so its layout does not)
 
-    # held and released where it was: the lift, then the sheet
     m = mk()
-    got = hold(m, 1)
-    card = m.widgets['rm_card']
-    label = tr(m, 'rm_label2')
-    expect(grabbed(m) and slide(m) == 0 and vis(m, 'rm_card') and vis(m, 'rm_scrim'), 'the hold lifts the tile and opens the sheet at once: the touch is grabbed, the list\'s yslidable is off')
-    expect([m.call(PSYMS['pn_tile_in'], a0=p, count=100000) for p in range(n)] == [0, 1, 2, 3], 'lifted, not dragged: every tile is in its own slot')
-    got = m.gesture([('m', *at(m, 1, 4, 3), 20), ('u', *at(m, 1, 4, 3), 30)])
-    expect(m.is_shown(card) and label == 'Unpin Playlist' and not grabbed(m) and slide(m) == 1 and order(m) == keys and not [c for c in got if c[0] == 'navigator_to_with_context'],
-           'released within SC_DRAG_PX: the sheet stays open (tile 1, a playlist: Unpin Playlist), the grab and the sliding are given back, the file and the order are as they were, nothing opens')
-    m.click('rm_item2', count=900000000)
-    expect(not m.is_shown(card) and order(m) == [k for k in keys if k != keys[1]], 'after the release a sheet row still works (Unpin)')
-    m = mk(); hold(m, 1)
-    m.gesture([('m', *at(m, 1, 0, 40), 20)])
-    expect(not vis(m, 'rm_card') and not sens(m, 'rm_scrim') and not sens(m, 'rm_card') and slide(m) == 0 and grabbed(m), 'a drag closes the sheet; the scrim and card are hidden and insensitive')
-    # the layout that follows the sheet (shown at the hold, hidden at the drag) turns the list's sliding back on: the list still never moves, during the drag or at the release
-    for dy in (-60, 60, 120):
-        m = mk(); m.setword(m.sv + 0x84, 0); hold(m, 1); relaid(m)
-        ys = []
-        for k in range(1, 5):
-            m.gesture([('m', *at(m, 1, 0, dy * k // 4), 20)]); ys.append(m.yoff()); relaid(m)
-        m.gesture([('m', *at(m, 1, 0, dy), 20), ('u', *at(m, 1, 0, dy), 20)])
-        expect(ys == [0] * 4 and m.yoff() == 0 and not m.wa() and not m.anims and slide(m) == 1 and not grabbed(m),
-               f'yslidable set again by the layout, dragged {dy} px: the list does not scroll with the finger and does not fling at the release ({ys}, {m.yoff()}, animator {m.wa():#x})')
-    m = mk(); m.setword(m.sv + 0x84, 0); hold(m, 0); relaid(m)
-    m.gesture([('u', *at(m, 3), 30)])
-    expect(order(m) == [keys[1], keys[2], keys[3], keys[0]] and m.yoff() == 0 and not m.wa() and not m.is_shown(m.widgets['rm_card']),
-           f'held, the layout ran, released a row below with no move event: the list hook sends no abort, the pin drops there ({order(m)})')
-    m = mk(); hold(m, 1)
-    m.gesture([('a', *at(m, 1))])
-    expect(not vis(m, 'rm_card') and not vis(m, 'rm_scrim') and not grabbed(m) and slide(m) == 1 and order(m) == keys, 'an abort after the hold (before any drag) closes the sheet too')
-    m = mk(); hold(m, 1)
-    m.call(PSYMS['pn_on_background'], a0=m.root, a1=0, count=8000000)
-    expect(not vis(m, 'rm_card') and not sens(m, 'rm_scrim'), 'the window going to the background closes the sheet, nothing left sensitive')
-    m = mk(); hold(m, 1); m.gesture([('u', *at(m, 1), 30)]); m.click('rm_scrim', count=900000000)
-    expect(not m.is_shown(m.widgets['rm_card']) and order(m) == keys, 'after the release a scrim tap closes the sheet')
-    # the release reports the displacement alone (no move event): a drag, not a hold on the wrong tile
-    m = mk(); hold(m, 0)
-    m.gesture([('u', *at(m, 1), 30)])
-    expect(not m.is_shown(m.widgets['rm_card']) and order(m) == [keys[1], keys[0], keys[2], keys[3]] and slide(m) == 1 and not grabbed(m),
-           'held on tile 0, released over tile 1 with no move event: the sheet closes, the pin moves to slot 1')
-
-    # held, dragged to the last slot, released: reordered and saved
+    home_move(m, 0, 3)
+    expect(order(m) == [e[1] for e in H.move(ENTRIES[:n], 0, 3)] and PINS_TMP not in m.fs
+           and home_model(m)[1] == [e[3] for e in H.move(ENTRIES[:n], 0, 3)], f'move 0 -> 3 saves atomically and updates pins_home ({order(m)})')
+    home_move(m, 3, 0)
+    expect(order(m) == keys and home_model(m)[1] == [e[3] for e in ENTRIES[:n]], 'move 3 -> 0 restores the original order')
+    # target beyond grid clamps to last slot
     m = mk()
-    hold(m, 0)
-    m.gesture([('m', *at(m, 0, 30, 0), 20), ('m', *at(m, 3), 20)])
-    expect(not m.is_shown(m.widgets['rm_card']) and slide(m) == 0 and [m.call(PSYMS['pn_tile_in'], a0=p, count=100000) for p in range(n)] == [1, 2, 3, 0],
-           'dragging: the sheet closed, the list still off, the other tiles close up (slots 0..3 show tiles 1, 2, 3 and the lifted one)')
-    m.gesture([('m', *at(m, 2), 20)])
-    expect([m.call(PSYMS['pn_tile_in'], a0=p, count=100000) for p in range(n)] == [1, 2, 0, 3], 'over slot 2 they reflow live: 1, 2, lifted, 3')
-    m.calls = []
-    got = m.gesture([('m', *at(m, 3), 20), ('u', *at(m, 3), 30)])
-    expect(order(m) == [e[1] for e in H.move(ENTRIES[:n], 0, 3)] and PINS_TMP not in m.fs and not m.is_shown(m.widgets['rm_card']) and slide(m) == 1 and not grabbed(m)
-           and [m.call(PSYMS['pn_tile_in'], a0=p, count=100000) for p in range(n)] == [0, 1, 2, 3], f'the release saves the new order (atomically), no sheet, the list slides again ({order(m)})')
-    hold(m, 3)
-    m.gesture([('m', *at(m, 3, 0, 0), 20), ('m', *at(m, 0), 20), ('u', *at(m, 0), 30)])
-    expect(order(m) == [keys[0], keys[1], keys[2], keys[3]], 'dragged back to the first slot: the order is the original again')
-    # a point beyond the grid is its nearest cell (clamped to the pins there are); a drag that ends on its own slot writes nothing
-    m = mk(); hold(m, 0)
-    m.gesture([('m', *at(m, 3, 60, 0), 20), ('u', *at(m, 3, 60, 0), 30)])
-    expect(order(m) == [keys[1], keys[2], keys[3], keys[0]], 'right of the last tile: the last slot')
-    m = mk(); before = m.fs[PINS]; hold(m, 1); m.calls = []
-    m.gesture([('m', *at(m, 1, 25, 5), 20), ('u', *at(m, 1, 25, 5), 30)])
-    expect(m.fs[PINS] == before and not [c for c in m.calls if c[0] == 'rename'] and not m.is_shown(m.widgets['rm_card']) and slide(m) == 1, 'dragged but dropped on its own slot: nothing is written, no sheet')
-
-    # a quick drag never lifts: the hold is cancelled and the list scrolls
+    home_move(m, 0, 9)
+    expect(order(m) == [keys[1], keys[2], keys[3], keys[0]], 'target past the last slot clamps to the last slot')
+    # same slot writes nothing
     m = mk(); before = m.fs[PINS]
-    m.gesture([('d', *at(m, 0), 0)]); m.calls = []
-    m.gesture([('m', *at(m, 0, 0, 30), 20)])
-    expect(any(c[0] == 'timer_remove' for c in m.calls_all), 'a move of 30 px before the hold stops it')
-    m.gesture([('u', *at(m, 0, 0, 30), 30)])
-    expect(m.fs[PINS] == before and not grabbed(m) and slide(m) in (None, 1) and not m.is_shown(m.widgets['rm_card']), 'no lift, no grab, the list untouched, no reorder, no sheet')
-
-    # abort / release outside / failed save: the old order, the list slides again
-    m = mk(); before = m.fs[PINS]; hold(m, 0)
-    m.gesture([('m', *at(m, 0, 20, 0), 20), ('m', *at(m, 3), 20)])
-    got = m.gesture([('a', *at(m, 3))])
-    expect(m.fs[PINS] == before and slide(m) == 1 and not grabbed(m) and not m.is_shown(m.widgets['rm_card'])
-           and [m.call(PSYMS['pn_tile_in'], a0=p, count=100000) for p in range(n)] == [0, 1, 2, 3], 'an abort mid-drag: the old order, nothing saved, the touch and the sliding given back')
-    m = mk(); before = m.fs[PINS]; hold(m, 0)
-    m.gesture([('m', *at(m, 0, 20, 0), 20), ('m', *at(m, 3), 20), ('u', *at(m, 3, 0, 300), 30)])
-    expect(m.fs[PINS] == before and slide(m) == 1, 'released far below the section: cancelled, nothing saved')
-    m = mk(fail=True); before = m.fs[PINS]; hold(m, 0)
-    m.gesture([('m', *at(m, 0, 20, 0), 20), ('m', *at(m, 3), 20), ('u', *at(m, 3), 30)])
-    expect(m.fs[PINS] == before and PINS_TMP not in m.fs and slide(m) == 1 and [m.call(PSYMS['pn_tile_in'], a0=p, count=100000) for p in range(n)] == [0, 1, 2, 3], 'a failed save leaves the file and the order as they were')
-    m = mk(); hold(m, 0)
-    m.call(PSYMS['pn_on_background'], a0=m.root, a1=0, count=8000000)
-    expect(slide(m) == 1 and not grabbed(m), 'the window going to the background ends a lift')
-    m = mk(); hold(m, 0)
-    m.call(PSYMS['pn_on_destroy'], a0=m.root, a1=0, count=8000000)
-    expect(slide(m) == 1, 'the window\'s end gives the sliding back')
-
+    got = home_move(m, 1, 1)
+    expect(m.fs[PINS] == before and not [c for c in got if c[0] == 'rename'], 'move to same slot writes nothing')
+    # out-of-range source does nothing
+    for bad in (-1, 4, 6):
+        got = home_move(m, bad, 0)
+        expect(m.fs[PINS] == before and not [c for c in got if c[0] == 'rename'], f'out-of-range source {bad} does nothing')
+    # failed save leaves file and pins_home order intact
+    m = mk(fail=True); before = m.fs[PINS]
+    home_move(m, 0, 3)
+    expect(m.fs[PINS] == before and PINS_TMP not in m.fs and home_model(m)[1] == [e[3] for e in ENTRIES[:n]], 'a failed save leaves the file and pins_home as they were')
 
 
 ARTISTS = ('Miles Davis', 'Nina Simone', 'The Beatles')
 
 
 def artist_tests(ctx):
-    """Artist pins (kind r): the model, the calls (identity by name, the photo's cache key, no path), the circle tiles (photo, or the Artists page's placeholder, corners black), a tap opens the artist's Albums page, the sheet
+    """Artist pins (kind r): the model, the calls (identity by name, the photo's cache key, no path), the circle tiles (photo, or the Artists page's placeholder, transparent corners), pins_home_open opens the artist's Albums page, the sheet
     (Play, Shuffle, Unpin Artist), and the library check."""
     expect = ctx.expect
     A = sibling('artists')
-    RM = sibling('rowmenu')
     me, ns, bt = (artist(n) for n in ARTISTS)
     pin_a = lambda m, n: struct.unpack('<i', struct.pack('<I', m.call(PSYMS['pins_pin_artist'], a0=m.cstr(n), count=4000000)))[0]
     has_a = lambda m, n: m.call(PSYMS['pins_has_artist'], a0=m.cstr(n), count=4000000)
@@ -769,77 +618,57 @@ def artist_tests(ctx):
     m = machine(H.dump(ENTRIES)); m.calls = []
     expect(pin_a(m, 'Nina Simone') == -1 and toasts(m) == ['Unpin an item first'], 'a seventh pin is refused with the toast')
 
-    # ---- the tiles: a photo as a circle, else the Artists page's placeholder circle, both cut in the alpha (transparent corners: a lifted tile drawn over its neighbours shows no black)
+    # ---- the tiles: a photo as a circle, else the Artists page's placeholder circle, both cut in the alpha (transparent corners)
     def mk(entries, photos=('Miles Davis',), library=ARTISTS):
         m = PH(entries=entries)
-        for n in SHEET_WIDGETS: Machine.widget(m, n)
-        m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
         A.seed_photos(m, photos, color=(200, 40, 40))
         m.showlist = [m.record(title=n, artist=n, rid=i + 1) for i, n in enumerate(library)]
         m.begin()
         return m
 
-    def decode(m):
-        m.call(PSYMS['pn_first'], count=40000000)
-        n = 0
-        while m.call(PSYMS['pn_tick'], a0=0, count=40000000) == O['RET_REPEAT'] and n < 12: n += 1
-
-    def paint(m):
-        e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], 0x22220000)
-        m.blits.clear()
-        m.call(PSYMS['pn_on_paint'], a0=0, a1=e, count=40000000)
-        return [b for b in m.blits if b[2][2:] == (90, 90)]
-
-    px = lambda m, bmp, x, y: A.bmp_px(m, bmp, x, y)
+    px = pic_px
     m = mk([me, ENTRIES[0], ns])
-    decode(m)
-    tiles = paint(m)
-    expect(len(tiles) == 3, f'three tiles are painted ({len(tiles)})')
-    a, b, c = tiles
-    expect(px(m, a[0], 0, 0) >> 24 == 0 and px(m, a[0], 89, 89) >> 24 == 0 and px(m, a[0], 45, 45) >> 24 == 255 and abs((px(m, a[0], 45, 45) & 255) - 200) <= 3 and px(m, a[0], 45, 1) & 0xffffff != 0,
-           f'the photo is cut to a circle: transparent corners, the red picture inside ({px(m, a[0], 0, 0):#x}, {px(m, a[0], 45, 45):#x})')
-    expect(px(m, c[0], 45, 8) == 0xff333333 and px(m, c[0], 1, 1) >> 24 == 0, f'no photo: the Artists page\'s #333333 circle placeholder with transparent corners ({px(m, c[0], 45, 8):#x})')
-    expect(px(m, b[0], 0, 0) >> 24 == 0 and px(m, b[0], 45, 45) >> 24 == 255 and px(m, b[0], 45, 45) != px(m, a[0], 45, 45), 'an album tile beside them keeps its rounded square, its corners cut in the alpha too')
+    tiles_decode(m)
+    a, b, c = (home_pic(m, i) for i in range(3))
+    expect(a and b and c, f'three tiles have pixel buffers ({a:#x}, {b:#x}, {c:#x})')
+    expect(px(m, a, 0, 0) >> 24 == 0 and px(m, a, 89, 89) >> 24 == 0 and px(m, a, 45, 45) >> 24 == 255 and abs((px(m, a, 45, 45) & 255) - 200) <= 3 and px(m, a, 45, 1) & 0xffffff != 0,
+           f'the photo is cut to a circle: transparent corners, the red picture inside ({px(m, a, 0, 0):#x}, {px(m, a, 45, 45):#x})')
+    expect(px(m, c, 45, 8) == 0xff333333 and px(m, c, 1, 1) >> 24 == 0, f'no photo: the Artists page\'s #333333 circle placeholder with transparent corners ({px(m, c, 45, 8):#x})')
+    expect(px(m, b, 0, 0) >> 24 == 0 and px(m, b, 45, 45) >> 24 == 255 and px(m, b, 45, 45) != px(m, a, 45, 45), 'an album tile beside them keeps its rounded square, its corners cut in the alpha too')
     # the photo arrives later: the to-foreground looks again and the tile becomes the picture
     A.seed_photos(m, ('Nina Simone',), color=(40, 200, 90))
     m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=8000000)
-    decode(m)
-    c = paint(m)[2]
-    expect(px(m, c[0], 45, 45) >> 8 & 255 > 180 and px(m, c[0], 0, 0) >> 24 == 0, 'a photo that appears while the menu is behind replaces the placeholder at the next to-foreground')
+    tiles_decode(m)
+    c = home_pic(m, 2)
+    expect(px(m, c, 45, 45) >> 8 & 255 > 180 and px(m, c, 0, 0) >> 24 == 0, 'a photo that appears while the menu is behind replaces the placeholder at the next to-foreground')
 
-    # ---- tap: the artist's Albums page (as the Artists row); an artist the library does not list says "Not found" and the pin stays
-    def tap(m, i, n=2):
-        """A tap on tile i's cover (the first row of n tiles); the calls of the pages it asked for."""
-        x, y = pod_ui.pin_x(i, n) + O['PIN_COVER'] // 2, O['HOME_PAD'] + m.y_of(m.pins) - m.yoff() + O['PIN_TOP'] + O['PIN_COVER'] // 2
-        m.calls_all.clear()
-        m.gesture([('d', x, y, 0), ('u', x, y, 60)])
-        return [c for c in m.calls_all if c[0] in ('albums_open_artist', 'coverflow_artist')]
+    # ---- open: the artist's Albums page (as the Artists row); an artist the library does not list says "Not found" and the pin stays
+    def open_art(m, i):
+        return [c for c in home_open(m, i) if c[0] in ('albums_open_artist', 'coverflow_artist')]
 
     m = mk([me, ns])
-    got = tap(m, 1)
-    expect(got == [('albums_open_artist', ('Nina Simone',), 0, 0xf004)], f'a tap opens the artist\'s Albums page on its row, class artists ({got})')
+    got = open_art(m, 1)
+    expect(got == [('albums_open_artist', ('Nina Simone',), 0, 0xf004)], f'open opens the artist\'s Albums page on its row, class artists ({got})')
     m.ret['albums_open_artist'] = -1
-    expect([c[0] for c in tap(m, 0)] == ['albums_open_artist', 'coverflow_artist'], 'a window that will not open falls back to Cover Flow, as the Artists page does')
+    expect([c[0] for c in open_art(m, 0)] == ['albums_open_artist', 'coverflow_artist'], 'a window that will not open falls back to Cover Flow, as the Artists page does')
     m = mk([me, ns], library=('Nina Simone',))
-    m.calls = []
-    expect(not tap(m, 0) and [e[3] for e in H.parse(m.fs[PINS])] == ['Miles Davis', 'Nina Simone'] and toasts(m) == ['Not found'], 'an artist the library does not list opens nothing, says Not found and keeps the pin')
+    expect(not open_art(m, 0) and [e[3] for e in H.parse(m.fs[PINS])] == ['Miles Davis', 'Nina Simone'] and toasts(m) == ['Not found'], 'an artist the library does not list opens nothing, says Not found and keeps the pin')
     m = mk([me, ns], library=())
-    tap(m, 0)
+    open_art(m, 0)
     expect(len(H.parse(m.fs[PINS])) == 2, 'an empty or failed artist list tells nothing: the pin stays')
 
-    # ---- the sheet: Play, Shuffle, Unpin Artist
+    # ---- the sheet: Play, Shuffle | Unpin Artist
     m = mk([me, ns])
-    m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000)
-    card = m.widgets['rm_card']
-    expect(m.is_shown(card) and tr(m, 'rm_label2') == 'Unpin Artist' and tr(m, 'rm_label1') == 'Shuffle' and m.props.get((card, 'style:normal:bg_image')) == 'pc_sheet3', 'the sheet: Play, Shuffle, Unpin Artist on the three-row glass')
-    m.calls = []; m.click('rm_item1', count=900000000)
+    expect(home_rows(m, 1) == [('Play', 'rm_ic_pplay', RMA_PLAY), ('Shuffle', 'rm_ic_pshuffle', RMA_SHUFFLE), (None, None, -1), ('Unpin Artist', 'rm_ic_unpin', RMA_PIN)],
+           f'the sheet: Play, Shuffle | Unpin Artist ({home_rows(m, 1)})')
+    home_act(m, 1, RMA_SHUFFLE)
     got = [c for c in m.calls if c[0] == 'songs_play_artist']
-    expect(got == [('songs_play_artist', ('Nina Simone',), 0xf004, 2)] and not m.is_shown(card), f'Shuffle plays all the artist\'s songs in the shuffle mode ({got})')
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.calls = []; m.click('rm_item0', count=900000000)
+    expect(got == [('songs_play_artist', ('Nina Simone',), 0xf004, 2)], f'Shuffle plays all the artist\'s songs in the shuffle mode ({got})')
+    home_act(m, 0, RMA_PLAY)
     expect([c[1:] for c in m.calls if c[0] == 'songs_play_artist'] == [(('Miles Davis',), 0xf004, 1)], 'Play plays them in order')
-    m.ret['songs_play_artist'] = -1; m.calls = []; m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item0', count=900000000)
+    m.ret['songs_play_artist'] = -1; home_act(m, 0, RMA_PLAY)
     expect(toasts(m) == ["Can't play"], 'nothing to play: the toast')
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item2', count=900000000)
+    home_act(m, 0, RMA_PIN)
     expect([e[3] for e in H.parse(m.fs[PINS])] == ['Nina Simone'], 'Unpin Artist removes the line')
 
     # ---- the library check never drops an artist, even one a non-empty list lacks (a library mid-scan lists fewer)
@@ -848,14 +677,6 @@ def artist_tests(ctx):
         m.clock = O['PIN_CHECK_MS'] + 1000
         m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
         expect(m.fs[PINS] == H.dump([me, ns, bt]), f'the check keeps every artist pin ({why})')
-
-
-def tap_tile(m, i, n=2):
-    """A tap on tile i's cover (the first row of n tiles); the calls it made."""
-    x, y = pod_ui.pin_x(i, n) + O['PIN_COVER'] // 2, O['HOME_PAD'] + m.y_of(m.pins) - m.yoff() + O['PIN_TOP'] + O['PIN_COVER'] // 2
-    m.calls_all.clear()
-    m.gesture([('d', x, y, 0), ('u', x, y, 60)])
-    return list(m.calls_all)
 
 
 def read_error_tests(ctx):
@@ -884,25 +705,23 @@ def read_error_tests(ctx):
     # the section's own writes: a reorder commit and the library check
     m = PH(entries=ENTRIES[:3]); m.begin()
     m.fail.add(('open', PINS))
-    pt = lambda i, dx=0: (pod_ui.pin_x(i, 3) + O['PIN_COVER'] // 2 + dx, O['HOME_PAD'] + m.y_of(m.pins) - m.yoff() + O['PIN_TOP'] + O['PIN_COVER'] // 2)
-    m.gesture([('d', *pt(0), 0)]); m.call(PSYMS['rm_on_hold'], count=900000000)
-    m.gesture([('m', *pt(0, 30), 20), ('m', *pt(2), 20), ('u', *pt(2), 30)])
-    expect(m.fs[PINS] == H.dump(ENTRIES[:3]), 'a drop to reorder while the file cannot be read writes nothing')
+    home_move(m, 0, 2)
+    expect(m.fs[PINS] == H.dump(ENTRIES[:3]), 'a reorder commit while the file cannot be read writes nothing')
     m = PH(entries=ENTRIES[:3]); m.showlist = [m.record(album='Nothing', artist='Else', rid=3)]; m.begin()
     m.clock = O['PIN_CHECK_MS'] + 1000; m.fail.add(('open', PINS))
     m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
     expect(m.fs[PINS] == H.dump(ENTRIES[:3]), 'the library check on a file that cannot be read writes nothing')
     m.fail.clear(); m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
     expect(m.fs[PINS] == H.dump(ENTRIES[:3]), 'and it runs at the next to-foreground: the albums the library lacks stay')
-    # a tap on a song never drops its pin: a file that is gone says File not found, one that fails to open otherwise Can't play
+    # opening a song never drops its pin: a file that is gone says File not found, one that fails to open otherwise Can't play
     S = song('/mnt/mmc/Artist/Album/01 Track.flac', 'Track', 'Artist', 'Album')
     path = '/mnt/mmc/Artist/Album/01 Track.flac'
     for why, fail, say in (('EIO', True, "Can't play"), ('not there', False, 'File not found')):
         m = PH(entries=[S, ENTRIES[0]]); m.present.add('/tmp/mmc_add')   # (the card is in: so_card)
         if fail: m.fs[path] = b'x'; m.fail.add(('open', path))
-        m.begin(); m.calls = []
-        tap_tile(m, 0)
-        expect([e[0] for e in H.parse(m.fs[PINS])] == ['s', 'a'] and toasts(m) == [say], f'a song file that fails to open ({why}) keeps its pin on a tap and says {say} ({toasts(m)})')
+        m.begin()
+        home_open(m, 0)
+        expect([e[0] for e in H.parse(m.fs[PINS])] == ['s', 'a'] and toasts(m) == [say], f'a song file that fails to open ({why}) keeps its pin on open and says {say} ({toasts(m)})')
     m = PH(entries=[S, ENTRIES[0]]); m.present.add('/tmp/mmc_add'); m.fs[path] = b'x'; m.fail.add(('open', path)); m.showlist = [m.record(album='Kind of Blue', artist='Miles Davis', path='/mnt/mmc/Miles Davis/Kind of Blue/1.flac', rid=2)]; m.begin()
     m.clock = O['PIN_CHECK_MS'] + 1000; m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
     expect([e[0] for e in H.parse(m.fs[PINS])] == ['s', 'a'], 'the library check keeps a song whose file fails to open for another reason than "not there"')
@@ -938,8 +757,6 @@ def artist_scope_tests(ctx):
 
     def mk(entries, artists_list, album_artists, type_=0, cls=PH):
         m = cls(entries=entries)
-        for n in SHEET_WIDGETS: Machine.widget(m, n)
-        RM = sibling('rowmenu'); m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
         m.showlist = [m.record(title=n, artist=n, rid=i + 1) for i, n in enumerate(artists_list)]
         m.album_artists = [m.record(title=n, artist=n, rid=i + 1) for i, n in enumerate(album_artists)]
         m.setword(AT, type_)
@@ -949,18 +766,18 @@ def artist_scope_tests(ctx):
     guest = artist('Guest', '0')
     # Album Artists is shown; the guest is an Artist only
     m = mk([guest, artist('Host', '1')], ('Guest', 'Host'), ('Host',), 1)
-    got = [c for c in tap_tile(m, 0) if c[0] in ('albums_open_artist', 'coverflow_artist', 'write_int_config')]
+    got = [c for c in home_open(m, 0) if c[0] in ('albums_open_artist', 'coverflow_artist', 'write_int_config')]
     expect(('albums_open_artist', ('Guest',), 0, 0xf004) in got and m.word(AT) == 0 and ('write_int_config', 0, 'PLAYSET', 'ARTISTTYPE') in got and len(H.parse(m.fs[PINS])) == 2,
-           f'a tap on a guest pinned in Artists opens it with Artists as the list (saved, as the Show group does), and the pin stays ({got}, {m.word(AT)})')
+           f'open on a guest pinned in Artists opens it with Artists as the list (saved, as the Show group does), and the pin stays ({got}, {m.word(AT)})')
     m = mk([guest, artist('Host', '1')], ('Guest', 'Host'), ('Host',), 0)
-    got = [c for c in tap_tile(m, 1) if c[0] in ('albums_open_artist', 'coverflow_artist', 'write_int_config')]
+    got = [c for c in home_open(m, 1) if c[0] in ('albums_open_artist', 'coverflow_artist', 'write_int_config')]
     expect(('albums_open_artist', ('Host',), 0, 0xf004) in got and m.word(AT) == 1 and ('write_int_config', 1, 'PLAYSET', 'ARTISTTYPE') in got, f'and the other way: a pin from Album Artists opens in it ({got})')
     m = mk([guest, artist('Host', '0')], ('Guest', 'Host'), ('Host',), 0)
-    tap_tile(m, 0)
-    expect(m.word(AT) == 0 and not [c for c in m.calls_all if c[0] == 'write_int_config'], 'a pin from the list shown changes no setting')
+    got = home_open(m, 0)
+    expect(m.word(AT) == 0 and not [c for c in got if c[0] == 'write_int_config'], 'a pin from the list shown changes no setting')
     # Play and Shuffle read the pinned list and give the setting back
     m = mk([guest, artist('Host', '1')], ('Guest', 'Host'), ('Host',), 1)
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.calls = []; m.click('rm_item0', count=900000000)
+    home_act(m, 0, RMA_PLAY)
     expect([c[1:] for c in m.calls if c[0] == 'songs_play_artist'] == [(('Guest',), 0xf004, 1)] and m.type_seen == [0] and m.word(AT) == 1 and len(H.parse(m.fs[PINS])) == 2,
            f'Play reads the guest in the Artists list and puts Album Artists back ({m.type_seen}, {m.word(AT)})')
     # the library check never drops an artist pin, in any list
@@ -978,36 +795,36 @@ def artist_scope_tests(ctx):
         expect([e[3] for e in got] == want, f'check, {why}: {[e[3] for e in got]}')
         expect(m.word(AT) == type_, f'check, {why}: the stock artist_type is as it was ({m.word(AT)})')
 
-    # Split Artists off after the pin was made with it on: the unsplit list has no row "Guest". Whether or not a field credits it, a tap says Not found and the pin stays, and the check keeps it
+    # Split Artists off after the pin was made with it on: the unsplit list has no row "Guest". Whether or not a field credits it, open says Not found and the pin stays, and the check keeps it
     for why, lists in (('credited in a field', (('Lead; Guest', 'Host'), ('Host',))), ('credited, other case', (('LEAD feat. GUEST',), ())), ('credited by no one', (('Lead', 'Host'), ('Host',)))):
         m = mk([guest, artist('Host', '1')], *lists)
-        got = tap_tile(m, 0)
+        got = home_open(m, 0)
         say = [c[1] for c in got if c[0] == 'toast']
         opened = [c for c in got if c[0] in ('albums_open_artist', 'coverflow_artist')]
-        expect(len(H.parse(m.fs[PINS])) == 2 and not opened and say == ['Not found'], f'tap, {why}: the pin stays and the tap says Not found ({say}, {len(H.parse(m.fs[PINS]))})')
+        expect(len(H.parse(m.fs[PINS])) == 2 and not opened and say == ['Not found'], f'open, {why}: the pin stays and open says Not found ({say}, {len(H.parse(m.fs[PINS]))})')
         m = PH(entries=[guest]); m.showlist = [m.record(title=n, rid=i + 1) for i, n in enumerate(lists[0])]; m.album_artists = [m.record(title=n, rid=i + 1) for i, n in enumerate(lists[1])]
         m.begin(); m.clock = O['PIN_CHECK_MS'] + 1000
         m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
         expect(len(H.parse(m.fs[PINS])) == 1, f'check, {why}: the pin stays')
 
-    # Split Artists turned on after "Lead; Guest" was pinned with it off: the tile still reads "Lead; Guest", so a tap must not open Lead's albums (artists_find splits the name and takes the first one). No exact row: the pin stays and the tap says "Not found"; Play / Shuffle keep it too
+    # Split Artists turned on after "Lead; Guest" was pinned with it off: the tile still reads "Lead; Guest", so open must not open Lead's albums (artists_find splits the name and takes the first one). No exact row: the pin stays and says "Not found"; Play / Shuffle keep it too
     joined = artist('Lead; Guest', '0')
     m = mk([joined], ('Lead', 'Guest'), ('Lead',), cls=PHS); m.fs['/mnt/data/m1plus/library-artist-split'] = b'm23\n'
-    got = tap_tile(m, 0, 1)
+    got = home_open(m, 0)
     expect(not [c for c in got if c[0] in ('albums_open_artist', 'coverflow_artist')] and [c[1] for c in got if c[0] == 'toast'] == ['Not found'] and len(H.parse(m.fs[PINS])) == 1,
-           f'split on, pinned "Lead; Guest": a tap opens no other artist, says Not found and keeps the pin ({[c for c in got if c[0] != "toast"][:3]})')
+           f'split on, pinned "Lead; Guest": open opens no other artist, says Not found and keeps the pin ({[c for c in got if c[0] != "toast"][:3]})')
     m = mk([joined], ('Lead', 'Guest'), ('Lead',), cls=PHS); m.fs['/mnt/data/m1plus/library-artist-split'] = b'm23\n'
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.calls = []; m.click('rm_item0', count=900000000)
+    home_act(m, 0, RMA_PLAY)
     expect(not [c for c in m.calls if c[0] == 'songs_play_artist'] and len(H.parse(m.fs[PINS])) == 1, 'split on, pinned "Lead; Guest": Play plays no other artist and keeps the pin')
     m = mk([artist('Lead', '0')], ('Lead', 'Guest'), ('Lead',), cls=PHS); m.fs['/mnt/data/m1plus/library-artist-split'] = b'm23\n'
-    expect(('albums_open_artist', ('Lead',), 0, 0xf004) in tap_tile(m, 0, 1), 'split on, pinned "Lead": the tap still opens Lead')
+    expect(('albums_open_artist', ('Lead',), 0, 0xf004) in home_open(m, 0), 'split on, pinned "Lead": open still opens Lead')
 
 
 CUE_IMG = '/mnt/mmc/Album/image.flac'
 
 
 def cue_and_album_tests(ctx):
-    """A CUE image's tracks share one file: each is its own pin (the path and the CUE start), and a tap plays from that track. A song's album is found from its own library record, so a changed representative track or cover key
+    """A CUE image's tracks share one file: each is its own pin (the path and the CUE start), and open plays from that track. A song's album is found from its own library record, so a changed representative track or cover key
     of the album does not break it."""
     expect = ctx.expect
     # ---- the model and the calls
@@ -1036,17 +853,17 @@ def cue_and_album_tests(ctx):
 
     for cue, at in ((0, 0), (90000, 1), (180000, 2)):
         m = PH(entries=[song(CUE_IMG, 'T', 'Y', 'Album', cue)]); lib(m, CUE_IMG, 'Y'); m.begin()
-        tap_tile(m, 0, 1)
-        expect(m.plays and m.plays[-1][2] == at and len(m.plays[-1][1]) == 4, f'a tap on the CUE track at {cue} plays the album from track {at} ({m.plays[-1:] and m.plays[-1][2]})')
+        home_open(m, 0)
+        expect(m.plays and m.plays[-1][2] == at and len(m.plays[-1][1]) == 4, f'open on the CUE track at {cue} plays the album from track {at} ({m.plays[-1:] and m.plays[-1][2]})')
     # the album's representative track and cover key changed since the pin: the song's own record still names its album
     m = PH(entries=[song('/mnt/mmc/Album/04.flac', 'Four', 'X', 'Album')]); lib(m, '/mnt/mmc/Other/1.flac', 'Z'); m.begin()
-    calls = tap_tile(m, 0, 1)
+    calls = home_open(m, 0)
     expect(m.plays and m.plays[-1][2] == 3 and not [c for c in calls if c[0] == 'toast'], f'the album\'s row has another cover key and representative path: the song still plays its album from its track ({m.plays[-1:] and m.plays[-1][2]}, {[c for c in calls if c[0] == "toast"]})')
     m = PH(entries=[song('/mnt/mmc/Album/04.flac', 'Four', 'X', 'Album')]); lib(m, '/mnt/mmc/Other/1.flac', 'Z'); m.class_lists[0xf001] = []; m.begin()
-    calls = tap_tile(m, 0, 1)
+    calls = home_open(m, 0)
     expect(not m.plays and [c[1] for c in calls if c[0] == 'toast'] == ["Can't play"], 'a song the library has no record of, and no album found by key or path, is "Can\'t play"')
     m = PH(entries=[song('/mnt/mmc/Album/04.flac', 'Four', 'X', 'Album')]); lib(m, '/mnt/mmc/Album/04.flac', 'Z'); m.class_lists[0xf001] = []; m.begin()
-    tap_tile(m, 0, 1)
+    home_open(m, 0)
     expect(m.plays and m.plays[-1][2] == 3, 'no record of the song: the album\'s representative track path still finds it as before')
 
     # ---- a long album tag compares whole (a 96 byte title used to be cut to 95 and match nothing); an untagged song's album is the Unknown Album row
@@ -1062,38 +879,35 @@ def cue_and_album_tests(ctx):
     for n in (95, 96, 255):
         tag = 'L' * n
         m = PH(entries=[song(P4, 'Four', 'X', tag)]); lib2(m, tag, [(tag, '/mnt/mmc/Other/1.flac', 9)]); m.begin()
-        calls = tap_tile(m, 0, 1)
+        calls = home_open(m, 0)
         expect(m.plays and m.plays[-1][2] == 0 and not [c for c in calls if c[0] == 'toast'], f'a {n} byte album tag finds its album ({m.plays[-1:]}, {[c for c in calls if c[0] == "toast"]})')
     m = PH(entries=[song(P4, 'Four', 'X', '')]); lib2(m, '', [('Other', '/mnt/mmc/Other/1.flac', 9), ('Unknown Album', '', -1)]); m.begin()
-    calls = tap_tile(m, 0, 1)
-    expect(m.plays and m.plays[-1][2] == 0 and ('loadAlbumdetailList', 'Unknown Album') in m.calls_all and not [c for c in calls if c[0] == 'toast'],
+    calls = home_open(m, 0)
+    expect(m.plays and m.plays[-1][2] == 0 and ('loadAlbumdetailList', 'Unknown Album') in calls and not [c for c in calls if c[0] == 'toast'],
            f'a song with no album tag plays from the Unknown Album row ({m.plays[-1:]}, {[c for c in calls if c[0] == "toast"]})')
     m = PH(entries=[song(P4, 'Four', 'X', '')]); lib2(m, '', [('Other', '/mnt/mmc/Other/1.flac', 9)]); m.begin()
-    expect(not m.plays and [c[1] for c in tap_tile(m, 0, 1) if c[0] == 'toast'] == ["Can't play"], 'no Unknown Album row and nothing else to find it by: "Can\'t play"')
+    expect(not m.plays and [c[1] for c in home_open(m, 0) if c[0] == 'toast'] == ["Can't play"], 'no Unknown Album row and nothing else to find it by: "Can\'t play"')
 
 
 def pin_write_tests(ctx):
     """A write that fails leaves the list in memory as the file has it (Unpin on the sheet, the API's pin and unpin, the library check): the tile stays and "Can't update pins" is said. A playlist pin is its id and its name: a replacement
     playlist (the stock ids are reused) is not pinned by the deleted one's pin, and pinning it replaces the stale pin."""
     expect = ctx.expect
-    RM = sibling('rowmenu')
 
     def mk(entries, showlist=None):
         m = PH(entries=entries)
-        for nm in SHEET_WIDGETS: Machine.widget(m, nm)
-        m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
         if showlist: m.showlist = [m.record(album=a, artist='Else', rid=i + 1) for i, a in enumerate(showlist)]
         m.begin()
         return m
 
     # ---- the sheet's Unpin with a write that fails
-    m = mk(ENTRIES[:4]); before = m.fs[PINS]; m.fail.add(('rename', PINS)); m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item2', count=900000000)
-    expect(m.fs[PINS] == before and PINS_TMP not in m.fs and toasts(m) == ["Can't update pins"] and m.is_shown(m.pins) and m.s32(m.pins + 0xc) == 256 and m.call(PSYMS['pn_tile_in'], a0=0, count=100000) == 0,
-           f'Unpin with a failing write: the file and the tile stay, "Can\'t update pins" ({toasts(m)}, h {m.s32(m.pins + 0xc)})')
-    m.fail.clear(); m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item2', count=900000000)
-    expect(H.parse(m.fs[PINS]) == ENTRIES[1:4] and m.s32(m.pins + 0xc) == 130 and not toasts(m), 'and once the card writes again the same Unpin removes it and the section shrinks')
+    m = mk(ENTRIES[:4]); before = m.fs[PINS]; m.fail.add(('rename', PINS))
+    home_act(m, 0, RMA_PIN)
+    expect(m.fs[PINS] == before and PINS_TMP not in m.fs and toasts(m) == ["Can't update pins"] and home_model(m)[0] == 4 and home_model(m)[1][0] == ENTRIES[0][3],
+           f'Unpin with a failing write: the file and the tile stay, "Can\'t update pins" ({toasts(m)}, n {home_model(m)[0]})')
+    m.fail.clear()
+    home_act(m, 0, RMA_PIN)
+    expect(H.parse(m.fs[PINS]) == ENTRIES[1:4] and home_model(m)[0] == 3 and not toasts(m), 'and once the card writes again the same Unpin removes it')
     # ---- the API
     m = machine(H.dump(ENTRIES[:3])); m.fail.add(('rename', PINS)); m.calls = []
     expect(m.call(PSYMS['pins_unpin_album'], a0=m.cstr('Homogenic'), count=4000000) == 0 and m.fs[PINS] == H.dump(ENTRIES[:3]) and toasts(m) == ["Can't update pins"], f'the API\'s Unpin answers 0 and says so ({toasts(m)})')
@@ -1102,21 +916,21 @@ def pin_write_tests(ctx):
     # ---- the library check: albums the list lacks stay; an album whose row has another cover key takes it, and a re-key that cannot be written leaves the file
     m = mk(ENTRIES[:4], showlist=('Nothing',)); m.clock = O['PIN_CHECK_MS'] + 1000
     m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
-    expect(m.fs[PINS] == H.dump(ENTRIES[:4]) and m.s32(m.pins + 0xc) == 256, f'the check keeps the albums the library does not list (h {m.s32(m.pins + 0xc)})')
+    expect(m.fs[PINS] == H.dump(ENTRIES[:4]) and home_model(m)[0] == 4, f'the check keeps the albums the library does not list (n {home_model(m)[0]})')
     stale = [(e[0], e[1], (0x1234, 0, 0, 0), e[3], e[4]) if i == 0 else e for i, e in enumerate(ENTRIES[:4])]
     m = mk(stale, showlist=('Kind of Blue',)); m.fail.add(('rename', PINS)); m.clock = O['PIN_CHECK_MS'] + 1000
     m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
-    expect(m.fs[PINS] == H.dump(stale) and m.s32(m.pins + 0xc) == 256, f'a re-key that cannot be written leaves the file and the tiles (h {m.s32(m.pins + 0xc)})')
+    expect(m.fs[PINS] == H.dump(stale) and home_model(m)[0] == 4, f'a re-key that cannot be written leaves the file and the tiles (n {home_model(m)[0]})')
     m = mk(stale, showlist=('Kind of Blue',)); m.clock = O['PIN_CHECK_MS'] + 1000
     m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000)
     got = H.parse(m.fs[PINS])
     expect(len(got) == 4 and got[0][2][0] not in (0x1234, 0) and got[1:] == stale[1:], f'the check re-keys the album to its row\'s cover key and keeps the rest ({got[0][2] if got else None})')
-    # an empty (or failed) album or playlist list: the tap says Not found, Play says Can't play, the pins stay
+    # an empty (or failed) album or playlist list: open says Not found, Play says Can't play, the pins stay
     m = mk(ENTRIES[:2]); m.showlist = []
     for i, what in ((0, 'album'), (1, 'playlist')):
-        tap_tile(m, i)
-        expect([c[1] for c in m.calls_all if c[0] == 'toast'] == ['Not found'] and m.fs[PINS] == H.dump(ENTRIES[:2]), f'no {what} list: a tap says Not found and the pin stays')
-        m.call(PSYMS['pn_open_sheet'], a0=i, count=900000000); m.calls = []; m.click('rm_item0', count=900000000)
+        got = home_open(m, i)
+        expect([c[1] for c in got if c[0] == 'toast'] == ['Not found'] and m.fs[PINS] == H.dump(ENTRIES[:2]), f'no {what} list: open says Not found and the pin stays')
+        home_act(m, i, RMA_PLAY)
         expect(toasts(m) == ["Can't play"] and not m.plays and m.fs[PINS] == H.dump(ENTRIES[:2]), f'no {what} list: Play says Can\'t play and the pin stays ({toasts(m)})')
 
     # ---- playlists by id and name
@@ -1157,20 +971,11 @@ def tiles_decode(m):
     while m.call(PSYMS['pn_tick'], a0=0, count=40000000) == O['RET_REPEAT'] and n < 12: n += 1
 
 
-def tiles_paint(m):
-    e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], 0x22220000)
-    m.blits.clear()
-    m.call(PSYMS['pn_on_paint'], a0=0, a1=e, count=40000000)
-    return [b for b in m.blits if b[2][2:] == (90, 90)]
-
-
 def folder_tests(ctx):
     """Folder pins (kind f): the model (key = FNV-1a of the path, cover keys like a playlist's, a path of three components or more), the calls (pin, has, unpin, label, the storage refused, the cap, the strict read), the cover keys from ONE album-list query
-    over the folder's range of paths (distinct, four at most, zeros after, none on a failed query), the tile (the mosaic, one cover, the folder placeholder), a tap (folders_open_pin, Not found) and the sheet (with files, without)."""
+    over the folder's range of paths (distinct, four at most, zeros after, none on a failed query), the tile (the mosaic, one cover, the folder placeholder), open (folders_open_pin, Not found) and the sheet (with files, without)."""
     expect = ctx.expect
-    A = sibling('artists')
-    RM = sibling('rowmenu')
-    px = lambda m, bmp, x, y: A.bmp_px(m, bmp, x, y)
+    px = pic_px
     near = lambda p, rgb: all(abs((p >> (8 * k) & 255) - c) <= 3 for k, c in enumerate(rgb))
     fq = lambda path: f"{pod.ALBUM_HEAD} where fileurl>='{path.replace(chr(39), chr(39) * 2)}/' and fileurl<'{path.replace(chr(39), chr(39) * 2)}0'{pod.ALBUM_GROUP}"
 
@@ -1246,8 +1051,6 @@ def folder_tests(ctx):
     # ---- the tiles: the mosaic of its albums (a quarter a tick), one cover alone, no cover = p_folder (the tile's own bitmap); every corner cut in the alpha
     def mk(entries, folder_img=True):
         m = PH(entries=entries)
-        for n in SHEET_WIDGETS: Machine.widget(m, n)
-        m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
         if folder_img: m.images['p_folder'] = (16, 16, bytes((70, 60, 50, 255)) * 256)
         m.trap_upnext(1)
         m.begin()
@@ -1259,67 +1062,60 @@ def folder_tests(ctx):
     none = folder('/mnt/mmc/Music/Rock')
     m = mk([four, one, none, ENTRIES[2]]); folder_world(m)
     tiles_decode(m)
-    tiles = tiles_paint(m)
-    expect(len(tiles) == 4, f'four tiles are painted ({len(tiles)})')
+    tiles = [home_pic(m, i) for i in range(4)]
+    expect(all(tiles), f'four tiles have pixel buffers ({tiles})')
     t4, t1, t0, ta = tiles
-    expect([near(px(m, t4[0], x, y), rgb) for (x, y), rgb in zip(((20, 20), (70, 20), (20, 70), (70, 70)), ((200, 40, 40), (40, 200, 90), (40, 90, 220), (200, 200, 40)))] == [True] * 4 and px(m, t4[0], 0, 0) >> 24 == 0,
+    expect([near(px(m, t4, x, y), rgb) for (x, y), rgb in zip(((20, 20), (70, 20), (20, 70), (70, 70)), ((200, 40, 40), (40, 200, 90), (40, 90, 220), (200, 200, 40)))] == [True] * 4 and px(m, t4, 0, 0) >> 24 == 0,
            'four keys: the 2 x 2 mosaic, in the keys\' order, the corners cut in the alpha')
-    expect(near(px(m, t1[0], 45, 45), (40, 90, 220)) and near(px(m, t1[0], 5, 5), (40, 90, 220)) and px(m, t1[0], 0, 0) >> 24 == 0, 'one key: that cover alone')
-    expect(near(px(m, t0[0], 45, 45), (70, 60, 50)) and px(m, t0[0], 0, 0) >> 24 == 0 and px(m, t0[0], 45, 45) != px(m, ta[0], 45, 45) and 'p_folder' in m.loads,
-           f'no key: the p_folder image on the tile\'s own bitmap, rounded ({px(m, t0[0], 45, 45):#x})')
-    expect(tiles[0][0] != tiles[2][0] and len({t[0] for t in tiles}) == 4, 'every tile has its own bitmap')
+    expect(near(px(m, t1, 45, 45), (40, 90, 220)) and near(px(m, t1, 5, 5), (40, 90, 220)) and px(m, t1, 0, 0) >> 24 == 0, 'one key: that cover alone')
+    expect(near(px(m, t0, 45, 45), (70, 60, 50)) and px(m, t0, 0, 0) >> 24 == 0 and px(m, t0, 45, 45) != px(m, ta, 45, 45) and 'p_folder' in m.loads,
+           f'no key: the p_folder image on the tile\'s own bitmap, rounded ({px(m, t0, 45, 45):#x})')
+    expect(len(set(tiles)) == 4, 'every tile has its own bitmap')
     # saved keys whose cache files are gone: none decodes, the folder placeholder (was a solid grey square); one that decodes keeps the mosaic
     gone = folder('/mnt/mmc/Music/Gone', (0x0badf00d, 0x0badf11d))
     half = folder('/mnt/mmc/Music/Half', (keys['Alpha'], 0x0badf00d))
     m = mk([gone, half]); folder_world(m); tiles_decode(m)
-    tg, th = tiles_paint(m)
-    expect(near(px(m, tg[0], 45, 45), (70, 60, 50)) and near(px(m, tg[0], 20, 20), (70, 60, 50)), f'two keys, no cache file: p_folder, not grey ({px(m, tg[0], 20, 20):#x})')
-    expect(near(px(m, th[0], 20, 20), (200, 40, 40)) and not near(px(m, th[0], 70, 20), (70, 60, 50)), 'one of two decodes: the mosaic, the missing quarter grey')
+    tg, th = home_pic(m, 0), home_pic(m, 1)
+    expect(near(px(m, tg, 45, 45), (70, 60, 50)) and near(px(m, tg, 20, 20), (70, 60, 50)), f'two keys, no cache file: p_folder, not grey ({px(m, tg, 20, 20):#x})')
+    expect(near(px(m, th, 20, 20), (200, 40, 40)) and not near(px(m, th, 70, 20), (70, 60, 50)), 'one of two decodes: the mosaic, the missing quarter grey')
     m = mk([none, ENTRIES[2]], folder_img=False); folder_world(m); tiles_decode(m)
-    t0, ta = tiles_paint(m)
-    expect(near(px(m, t0[0], 45, 45), (90, 90, 90)), 'p_folder does not decode: the shared p_default placeholder')
-    # the name under the tile is the folder's own name
+    t0 = home_pic(m, 0)
+    expect(near(px(m, t0, 45, 45), (90, 90, 90)), 'p_folder does not decode: the shared p_default placeholder')
+    # the name is the folder's own name
     m = mk([four, none]); folder_world(m); tiles_decode(m)
-    e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], 0x22220000); m.texts.clear()
-    m.call(PSYMS['pn_on_paint'], a0=0, a1=e, count=40000000)
-    expect([t[0] for t in m.texts] == ['Jazz', 'Rock'], f'the name line is the folder\'s own name ({[t[0] for t in m.texts]})')
+    expect(home_model(m)[1] == ['Jazz', 'Rock'], f'the name line is the folder\'s own name ({home_model(m)[1]})')
 
-    # ---- tap: folders_open_pin with the path; -1 says Not found and the pin stays
+    # ---- open: folders_open_pin with the path; -1 says Not found and the pin stays
     m = mk([four, none])
-    got = tap_tile(m, 1)
-    expect([c for c in got if c[0] == 'folders_open_pin'] == [('folders_open_pin', '/mnt/mmc/Music/Rock')] and not [c for c in got if c[0] == 'toast'], f'a tap opens the Folders page at the folder\'s path ({[c for c in got if c[0] == "folders_open_pin"]})')
+    got = home_open(m, 1)
+    expect([c for c in got if c[0] == 'folders_open_pin'] == [('folders_open_pin', '/mnt/mmc/Music/Rock')] and not [c for c in got if c[0] == 'toast'], f'open opens the Folders page at the folder\'s path ({[c for c in got if c[0] == "folders_open_pin"]})')
     m.ret['folders_open_pin'] = -1
-    got = tap_tile(m, 0)
+    got = home_open(m, 0)
     expect([c for c in got if c[0] == 'folders_open_pin'] == [('folders_open_pin', JAZZ)] and [c[1] for c in got if c[0] == 'toast'] == ['Not found'] and H.parse(m.fs[PINS]) == [four, none], 'a folder that is not there: Not found, the pin stays')
 
     # ---- the sheet: Play, Shuffle | Unpin Folder | Play Next, Play After when the folder has files; the one row Unpin Folder when not
     m = mk([four, none, ENTRIES[0]])
     m.folder_files = {JAZZ: [f'{JAZZ}/a1.flac', f'{JAZZ}/e1.flac']}
-    card = m.widgets['rm_card']
-    m.calls = []; m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000)
-    labs = [tr(m, f'rm_label{i}') for i in range(5)]
-    icons = [m.props.get((m.widgets[f'rm_icon{i}'], 'image')) for i in range(5)]
-    expect(m.is_shown(card) and labs == ['Play', 'Shuffle', 'Unpin Folder', 'Play Next', 'Play After'] and icons == ['rm_ic_pplay', 'rm_ic_pshuffle', 'rm_ic_unpin', 'rm_ic_next', 'rm_ic_after']
-           and m.props.get((card, 'style:normal:bg_image')) == 'pc_sheet5' and m.is_visible(m.widgets['rm_hair0']) and m.is_visible(m.widgets['rm_hair1']) and not m.is_shown(m.widgets['rm_item5']),
-           f'a folder with files: five rows in three groups on the five-row glass ({labs}, {icons})')
-    m.click('rm_item0', count=900000000)
-    expect([c for c in m.calls if c[0] == 'folders_play_pin'] == [('folders_play_pin', JAZZ, 0)] and not m.is_shown(card), 'Play: folders_play_pin in order')
-    m.calls = []; m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item1', count=900000000)
+    expect(home_rows(m, 0) == [('Play', 'rm_ic_pplay', RMA_PLAY), ('Shuffle', 'rm_ic_pshuffle', RMA_SHUFFLE), (None, None, -1),
+                               ('Unpin Folder', 'rm_ic_unpin', RMA_PIN), (None, None, -1),
+                               ('Play Next', 'rm_ic_next', RMA_NEXT), ('Play After', 'rm_ic_after', RMA_AFTER)],
+           f'a folder with files: five rows in three groups ({home_rows(m, 0)})')
+    home_act(m, 0, RMA_PLAY)
+    expect([c for c in m.calls if c[0] == 'folders_play_pin'] == [('folders_play_pin', JAZZ, 0)], 'Play: folders_play_pin in order')
+    home_act(m, 0, RMA_SHUFFLE)
     expect([c for c in m.calls if c[0] == 'folders_play_pin'] == [('folders_play_pin', JAZZ, 1)], 'Shuffle: folders_play_pin shuffled')
-    m.ret['folders_play_pin'] = -1; m.calls = []; m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item0', count=900000000)
+    m.ret['folders_play_pin'] = -1; home_act(m, 0, RMA_PLAY)
     expect(toasts(m) == ["Can't play"] and H.parse(m.fs[PINS]) == [four, none, ENTRIES[0]], 'nothing to play: the toast, the pin stays')
-    for item, after in ((3, 0), (4, 1)):
-        m.calls = []; m.up_calls = []; m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click(f'rm_item{item}', count=900000000)
-        expect(m.up_calls == [([f'{JAZZ}/a1.flac', f'{JAZZ}/e1.flac'], after)] and [c for c in m.calls if c[0] == 'folders_pin_files'] and not m.is_shown(card),
+    for act, after in ((RMA_NEXT, 0), (RMA_AFTER, 1)):
+        m.up_calls = []; home_act(m, 0, act)
+        expect(m.up_calls == [([f'{JAZZ}/a1.flac', f'{JAZZ}/e1.flac'], after)] and [c for c in m.calls if c[0] == 'folders_pin_files'],
                f'{"Play After" if after else "Play Next"}: the folder\'s files in order via upnext_add ({m.up_calls})')
     expect([c[1] for c in m.calls if c[0] == 'toast'] == ['Added to Queue'], 'and the outcome is toasted')
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item2', count=900000000)
+    home_act(m, 0, RMA_PIN)
     expect(H.parse(m.fs[PINS]) == [none, ENTRIES[0]], 'Unpin Folder removes the line')
     m = mk([four, none])   # no files (folders_pin_files answers NULL)
-    m.calls = []; m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000)
-    expect(m.is_shown(card := m.widgets['rm_card']) and tr(m, 'rm_label0') == 'Unpin Folder' and m.props.get((m.widgets['rm_icon0'], 'image')) == 'rm_ic_unpin' and m.props.get((card, 'style:normal:bg_image')) == 'pc_sheet1'
-           and not m.is_shown(m.widgets['rm_item1']) and not m.is_visible(m.widgets['rm_hair0']), 'a folder without files: the single row Unpin Folder on the one-row glass')
-    m.click('rm_item0', count=900000000)
+    expect(home_rows(m, 1) == [('Unpin Folder', 'rm_ic_unpin', RMA_PIN)], f'a folder without files: the single row Unpin Folder ({home_rows(m, 1)})')
+    home_act(m, 1, RMA_PIN)
     expect(H.parse(m.fs[PINS]) == [four], 'and it unpins')
 
 
@@ -1328,12 +1124,10 @@ POD = '/mnt/mmc/Podcasts'
 
 def show_tests(ctx):
     """Show pins (kind c): the model (key = pc_hash of the folder name, no cover key, a folder name for a path), the calls (pin, has, unpin, label, names that cannot be pinned, the cap), the tile (the show's own picture, the
-    placeholder without one or when it does not decode), a tap (podcasts_open_show by the key, Not found) and the sheet (Play Latest | Unpin Show)."""
+    placeholder without one or when it does not decode), open (podcasts_open_show by the key, Not found) and the sheet (Play Latest | Unpin Show)."""
     expect = ctx.expect
-    A = sibling('artists')
-    RM = sibling('rowmenu')
     PCP = sibling('podcasts')
-    px = lambda m, bmp, x, y: A.bmp_px(m, bmp, x, y)
+    px = pic_px
     near = lambda p, rgb: all(abs((p >> (8 * k) & 255) - c) <= 3 for k, c in enumerate(rgb))
 
     # ---- the model
@@ -1370,8 +1164,6 @@ def show_tests(ctx):
     # ---- the tiles: the show's own picture (cover.jpg of its folder), else the shared placeholder; the name is the show's title
     def mk(entries, cover=True):
         m = PH(entries=entries)
-        for n in SHEET_WIDGETS: Machine.widget(m, n)
-        m.images['rm_dots'] = (RM.DOTS, RM.DOTS, RM.dots_pixels())
         m.images['p_default'] = (16, 16, bytes((90, 90, 90, 255)) * 256)
         m.listing[POD] = [(d, 4) for d in ('Alpha Show', 'bravo', 'broken')]   # (pc_root: opendir over the Podcasts folder)
         if cover:
@@ -1385,21 +1177,17 @@ def show_tests(ctx):
     broken = show('broken', 'Broken')
     m = mk([s1, s2, broken, ENTRIES[2]]); tiles_decode(m)
     looked = list(m.cover_looks)
-    tiles = tiles_paint(m)
-    expect(len(tiles) == 4, f'four tiles are painted ({len(tiles)})')
-    ta, tb, tg, tc = tiles
-    expect(near(px(m, ta[0], 45, 45), (200, 40, 40)) and px(m, ta[0], 0, 0) >> 24 == 0, 'a show with a picture: that picture, the corners cut in the alpha')
-    expect(near(px(m, tb[0], 45, 45), (90, 90, 90)) and near(px(m, tg[0], 45, 45), (90, 90, 90)), 'a show with no picture, or one that does not decode: the shared placeholder')
+    ta, tb, tg, tc = (home_pic(m, i) for i in range(4))
+    expect(ta and tb and tg and tc, f'four tiles have pixel buffers ({ta:#x}, {tb:#x}, {tg:#x}, {tc:#x})')
+    expect(near(px(m, ta, 45, 45), (200, 40, 40)) and px(m, ta, 0, 0) >> 24 == 0, 'a show with a picture: that picture, the corners cut in the alpha')
+    expect(near(px(m, tb, 45, 45), (90, 90, 90)) and near(px(m, tg, 45, 45), (90, 90, 90)), 'a show with no picture, or one that does not decode: the shared placeholder')
     expect(looked == [f'{POD}/Alpha Show/x', f'{POD}/bravo/x', f'{POD}/broken/x'], 'the picture is looked for inside the show\'s own folder, once a tile')
-    e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], 0x22220000); m.texts.clear()
-    m.call(PSYMS['pn_on_paint'], a0=0, a1=e, count=40000000)
-    expect([t[0] for t in m.texts][:3] == ['Alpha Pod', 'bravo', 'Broken'], f'the name line is the show\'s title ({[t[0] for t in m.texts]})')
+    expect(home_model(m)[1][:3] == ['Alpha Pod', 'bravo', 'Broken'], f'the name line is the show\'s title ({home_model(m)[1]})')
     # a picture that arrives later is picked up the next time Home is in front; a tile that has one keeps it
     m = mk([s2]); tiles_decode(m)
     m.show_covers[f'{POD}/bravo'] = f'{POD}/bravo/cover.jpg'; m.images[f'file://{POD}/bravo/cover.jpg'] = (600, 600, bytes((40, 40, 200, 255)) * 600 * 600)
     m.calls = []; m.call(PSYMS['pn_on_foreground'], a0=m.root, a1=0, count=900000000); tiles_decode(m)
-    t, = tiles_paint(m)
-    expect(near(px(m, t[0], 45, 45), (40, 40, 200)), 'a show that had no picture looks again when Home comes back to the front')
+    expect(near(px(m, home_pic(m, 0), 45, 45), (40, 40, 200)), 'a show that had no picture looks again when Home comes back to the front')
 
     # ---- the feed's hash is kept at pin time; a pin whose folder was renamed follows the feed (pins_heal_shows)
     F, F2 = 'https://feed.example/a.rss', 'https://feed.example/b.rss'
@@ -1418,10 +1206,10 @@ def show_tests(ctx):
     old = show('tmp-host', 'Tmp', F)
     new = show('Real Name', 'Real Title', F)
     m = mk([old, ENTRIES[0]]); card(m, [('Real Name', 'Real Title', F)])
-    got = tap_tile(m, 0)
-    expect([c for c in got if c[0] == 'podcasts_open_show'] == [('podcasts_open_show', new[1])] and H.parse(m.fs[PINS]) == [new, ENTRIES[0]], f'the folder was renamed: a tap heals the pin (new key, folder, title; the feed hash kept) and opens the show by the new key ({got})')
-    m = mk([old]); card(m, [('Real Name', 'Real Title', F)]); m.calls = []
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item0', count=900000000)
+    got = home_open(m, 0)
+    expect([c for c in got if c[0] == 'podcasts_open_show'] == [('podcasts_open_show', new[1])] and H.parse(m.fs[PINS]) == [new, ENTRIES[0]], f'the folder was renamed: open heals the pin (new key, folder, title; the feed hash kept) and opens the show by the new key ({got})')
+    m = mk([old]); card(m, [('Real Name', 'Real Title', F)])
+    home_act(m, 0, RMA_PLAY)
     expect([c for c in m.calls if c[0] == 'podcasts_play_latest'] == [('podcasts_play_latest', new[1])] and H.parse(m.fs[PINS]) == [new], 'Play Latest heals first and plays by the new key')
     m = mk([old]); card(m, [('tmp-host', 'Tmp', F)]); before = m.fs[PINS]
     expect(heal(m) == 0 and m.fs[PINS] == before, 'a folder still there: nothing changes')
@@ -1442,27 +1230,23 @@ def show_tests(ctx):
     m.fail.discard(('rename', PINS))
     expect(heal(m) == 1 and H.parse(m.fs[PINS]) == [new], 'the next call heals it')
 
-    # ---- tap: podcasts_open_show with the key; -1 says Not found and the pin stays
+    # ---- open: podcasts_open_show with the key; -1 says Not found and the pin stays
     m = mk([s1, s2])
-    got = tap_tile(m, 1)
-    expect([c for c in got if c[0] == 'podcasts_open_show'] == [('podcasts_open_show', s2[1])] and not [c for c in got if c[0] == 'toast'], f'a tap opens the Podcasts page at the show by its key ({[c for c in got if c[0] == "podcasts_open_show"]})')
+    got = home_open(m, 1)
+    expect([c for c in got if c[0] == 'podcasts_open_show'] == [('podcasts_open_show', s2[1])] and not [c for c in got if c[0] == 'toast'], f'open opens the Podcasts page at the show by its key ({[c for c in got if c[0] == "podcasts_open_show"]})')
     m.ret['podcasts_open_show'] = -1
-    got = tap_tile(m, 0)
+    got = home_open(m, 0)
     expect([c for c in got if c[0] == 'podcasts_open_show'] == [('podcasts_open_show', s1[1])] and [c[1] for c in got if c[0] == 'toast'] == ['Not found'] and H.parse(m.fs[PINS]) == [s1, s2], 'a show that is not on the card: Not found, the pin stays')
 
     # ---- the sheet: Play Latest | Unpin Show
     m = mk([s1, s2, ENTRIES[0]])
-    card = m.widgets['rm_card']
-    m.calls = []; m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000)
-    labs = [tr(m, f'rm_label{i}') for i in range(2)]
-    icons = [m.props.get((m.widgets[f'rm_icon{i}'], 'image')) for i in range(2)]
-    expect(m.is_shown(card) and labs == ['Play Latest', 'Unpin Show'] and icons == ['rm_ic_pplay', 'rm_ic_unpin'] and m.props.get((card, 'style:normal:bg_image')) == 'pc_sheet2' and m.is_visible(m.widgets['rm_hair0']) and not m.is_shown(m.widgets['rm_item2']),
-           f'a show: Play Latest, then Unpin Show after a hairline, on the two-row glass ({labs}, {icons})')
-    m.click('rm_item0', count=900000000)
-    expect([c for c in m.calls if c[0] == 'podcasts_play_latest'] == [('podcasts_play_latest', s1[1])] and not m.is_shown(card) and not toasts(m), 'Play Latest: podcasts_play_latest with the key')
-    m.ret['podcasts_play_latest'] = -1; m.calls = []; m.call(PSYMS['pn_open_sheet'], a0=1, count=900000000); m.click('rm_item0', count=900000000)
+    expect(home_rows(m, 0) == [('Play Latest', 'rm_ic_pplay', RMA_PLAY), (None, None, -1), ('Unpin Show', 'rm_ic_unpin', RMA_PIN)],
+           f'a show: Play Latest, then Unpin Show after a hairline ({home_rows(m, 0)})')
+    home_act(m, 0, RMA_PLAY)
+    expect([c for c in m.calls if c[0] == 'podcasts_play_latest'] == [('podcasts_play_latest', s1[1])] and not toasts(m), 'Play Latest: podcasts_play_latest with the key')
+    m.ret['podcasts_play_latest'] = -1; home_act(m, 1, RMA_PLAY)
     expect(toasts(m) == ["Can't play"] and H.parse(m.fs[PINS]) == [s1, s2, ENTRIES[0]], 'no episode on the card: the toast, the pin stays')
-    m.call(PSYMS['pn_open_sheet'], a0=0, count=900000000); m.click('rm_item1', count=900000000)
+    home_act(m, 0, RMA_PIN)
     expect(H.parse(m.fs[PINS]) == [s2, ENTRIES[0]], 'Unpin Show removes the line')
 
 

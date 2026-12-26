@@ -9,21 +9,22 @@ Copy the precedent; read only the feature's module doc. Symbols, not line number
 |---|---|
 | Page registry: `Page`, `Row`, `PAGE_ORDER`, `*_PAGE_INDEX`, `ACT_*`, `*_ACTIONS`, `VALUE_INIT`, `SETTING_FILES`, `INFO_*` | `tools/pod_pages.py` |
 | Card and row geometry (`ROW_H`, `*_CARD_H`); card types to widgets | `tools/pod_settings.py`; `tools/pod_ui.py` |
-| Page builder: `SOURCES`, `FUNCTIONS`, `DATA`, `POD_<X>_PAGE` macros (`gen_stock_h`), `--undefined=` (`compile_payload`), hook writes and `check_pins` (`patch_demo`), `hook_*` keys (`main`) | `tools/pod.py` |
+| Page builder: `SOURCES`, `FUNCTIONS`, `DATA`, `POD_<X>_PAGE` (`gen_stock_h`), `--undefined=`, hooks & `check_pins` (`patch_demo`), `hook_*` | `tools/pod.py` |
 | Pinned sites and words (`<X>_SITE`, `<X>_PINS`) | `tools/pod_pins.py` |
-| Crossfade decoder calls, the kept output (`AO_SLOTS`, `UNINIT_CALLS`) | `patch/xfade.c`, `patch/xfsrc.c`, `tools/mod_player.py` `PINS`; [Crossfade](modules/crossfade.md) |
+| Crossfade decoder calls (`AO_SLOTS`, `UNINIT_CALLS`) | `patch/xfade.c`, `patch/xfsrc.c`, `tools/mod_player.py`; [Crossfade](modules/crossfade.md) |
 | Our strings, all languages (`_t('English', zh_CN, ...)`) | `tools/pod_i18n.py` |
 | Row icons (label to Lucide name) | `tools/mod_icons.py` `CARD_GLYPHS` |
-| Row dispatch (`acts.h` is generated from `pod_pages.py`): `on_row`, the `pod_switch` table, `open_page`, `pod_open_*` | `patch/m1plus.c` |
+| Row dispatch (`acts.h` generated): `on_row`, `pod_switch`, `open_page`, `pod_open_*` | `patch/m1plus.c` |
 | Shared declarations: setting file paths (`*_FILE`), `pod_open_*` | `patch/home.h` |
-| Payload entry points called across files, hook functions; stock offsets and shared C constants | `patch/entries.h`; `patch/offsets.inc` |
+| Payload entry points & hooks; stock offsets & constants | `patch/entries.h`; `patch/offsets.inc` |
 | Settings Files list (every persisted file) | `patch/setfiles.c` |
 | Emulator harness, stubbed calls; subprocess test list (`SUBPROC_MODS`) | `test/pod/harness.py`; `tools/check.py` |
 | Settings layout tests, the full page list | `test/pod/settings.py` |
 | Settings previews (`STATE` dict) | `tools/preview/preview_settings.py` |
 | Hook inventory (numbered); stock addresses table | [payload](modules/payload.md) "Hook sites"; [addresses](modules/addresses.md) |
 | Stock-to-stock address map between two firmware builds | `tools/stockmap.py` |
-| Multi-select on a list page (`m1_sel_*`); drag to reorder in an Edit mode (`m1_lift_*`) | `patch/selmode.c`, `patch/lift.c`; [select mode](modules/selmode.md) |
+| Multi-select (`m1_sel_*`) | `patch/selmode.c`; [select mode](modules/selmode.md) |
+| LVGL cards, settings, Control Center | `patch/lvgl/lvcard.c`, `patch/lvset.c`, `patch/lvcc.c`; [lvgl](modules/lvgl.md) |
 | Module doc index | [architecture](architecture.md) |
 
 `uv run python -I tools/check.py --list` lists every test section; run the ones named below.

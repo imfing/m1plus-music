@@ -99,7 +99,6 @@ def shuffle_tests(ctx):
     # 26. The rows: one per kind, stock-styled, no chevron (they play, as Now Playing's row), and the payload's
     #     own row table binds them to ACT_SHUFFLE and the kind. Stage H: the menu has one Shuffle row, with a
     #     chevron, opening the Shuffle page, whose rows are the three, in that order.
-    import awtk_ui
     at = [i for i, r in enumerate(page.rows) if r.action == pod_pages.ACT_SHUFFLE]
     if spi == 0:
         cover = next(i for i, r in enumerate(page.rows) if r.action == pod_pages.ACT_COVER)
@@ -109,14 +108,7 @@ def shuffle_tests(ctx):
         shuffle_page_tests(expect, menu, spi, page)
         expect(at == [0, 1, 2] and [page.rows[i].arg for i in at] == sorted(K) and len(page.rows) == 3,
                f'the Shuffle page lists Shuffle Songs, Albums, Folders ({at})')
-    tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', f'release/assets/default/raw/ui/{page.key}.bin'), 'rb').read())
-    items = {w.name: w for w in tree.walk() if w.type == 'list_item'}
     for i in at:
-        w = items.get(f'pod_row{i}')
-        labs = [pod_i18n.shown_english(c) for c in w.children if c.type == 'hscroll_label'] if w else []
-        expect(labs == [page.rows[i].label] and not any(c.type == 'image' and c.name != 'pod_icon' for c in w.children) and
-               all(c.get('sensitive') == 'false' for c in w.children if c.name == 'pod_icon'),
-               f'{page.key} row {i} reads "{page.rows[i].label}", no chevron ({labs})')
         m = Machine()
         name, action, arg = (m.word(rows0 + 12 * i + o) for o in (0, 4, 8))
         expect((m.read_cstr(name), action, arg) == (f'pod_row{i}', pod_pages.ACT_SHUFFLE, page.rows[i].arg),
@@ -785,58 +777,23 @@ def apple_tests(ctx):
 
 def shuffle_page_tests(expect, menu, spi, page):
     """Stage H: the menu's one Shuffle row (q2-pod's Library > Shuffle) opens the Shuffle page."""
-    import awtk_ui
     rows0 = PSYMS['pod_rows_0']
     i = next(k for k, r in enumerate(menu.rows) if r.action == pod_pages.ACT_PAGE and r.arg == spi)
     expect(menu.rows[i].label == 'Shuffle' and not any(r.action == pod_pages.ACT_SHUFFLE for r in menu.rows),
            f'the menu has one Shuffle row (row {i} of the default order, after Playlists), opening the page, and no shuffle rows of its own')
-    tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/m1plus_menu.bin'), 'rb').read())
-    w = next((x for x in tree.walk() if x.type == 'list_item' and x.name == f'pod_row{i}'), None)
-    labs = [pod_i18n.shown_english(c) for c in w.children if c.type == 'hscroll_label'] if w else []
-    expect(labs == ['Shuffle'] and any(c.type == 'image' and c.get('image') == 'right_arrow' for c in w.children),
-           f'the Shuffle menu row reads "Shuffle" and has the chevron ({labs})')
     m = Machine()
     name, action, arg = (m.word(rows0 + 12 * i + o) for o in (0, 4, 8))
     expect((m.read_cstr(name), action, arg) == (f'pod_row{i}', pod_pages.ACT_PAGE, spi),
            f'the payload row table binds pod_row{i} to ACT_PAGE {spi}')
-    # a tap opens the page by name and binds its navbar and its three rows to their table entries
-    m = Machine()
-    m.widgets = {n: 0x30000000 + k for k, n in enumerate(['btn_return', 'btn_backtoplayer'] +
-                                                          [f'pod_row{k}' for k in range(len(page.rows))])}
-    m.call(PSYMS['on_row'], a0=rows0 + 12 * i, count=200000)
-    ons = [c for c in m.calls if c[0] == 'widget_on']
-    expect(('window_open', page.key) in m.calls and 'stock_resume' not in m.names(),
-           f'the Shuffle row opens {page.key}')
-    srows = PSYMS[f'pod_rows_{spi}']
-    expect(len(ons) == 2 + len(page.rows) and
-           [(c[1], c[2], c[4]) for c in ons[2:]] == [(m.widgets[f'pod_row{k}'], O['EVT_CLICK'], srows + 12 * k)
-                                                    for k in range(len(page.rows))],
-           f'it binds Back, Now Playing and pod_row0..{len(page.rows) - 1} to the Shuffle page\'s row table')
-    back = next((c for c in ons if c[1] == m.widgets['btn_return']), None)
-    if back:
-        m2 = Machine(); m2.call(back[3], count=200000)
-        expect(m2.names() == ['navigator_back'], 'Back on the Shuffle page is navigator_back (to the menu)')
-    else:
-        expect(False, 'Back on the Shuffle page is bound')
-    # the page: the M1+ Music navbar titled Shuffle, stock-styled rows exactly like the menu's, no chevrons
-    st = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', f'release/assets/default/raw/ui/{page.key}.bin'), 'rb').read())
-    title = next((x for x in st.walk() if x.name == 'label_title'), None)
-    items = [x for x in st.walk() if x.type == 'list_item']
-    menu_item = next(x for x in tree.walk() if x.type == 'list_item')
-    sig = lambda x: (x.get('style'), x.h, [(c.type, c.get('style'), c.x, c.y, c.h) for c in x.children if c.type == 'hscroll_label'])
-    expect(title is not None and pod_i18n.shown_english(title) == 'Shuffle' and
-           any(x.name == 'btn_return' for x in st.walk()) and any(x.name == 'btn_backtoplayer' for x in st.walk()),
-           'the Shuffle page has the M1+ Music navbar: Shuffle, Back, Now Playing')
-    expect([x.name for x in items] == ['pod_row0', 'pod_row1', 'pod_row2'] and
-           [[pod_i18n.shown_english(c) for c in x.children if c.type == 'hscroll_label'] for x in items] ==
-           [['Shuffle Songs'], ['Shuffle Albums'], ['Shuffle Folders']] and
-           all(sig(x) == sig(menu_item) for x in items) and not any(c.type == 'image' and c.name != 'pod_icon' for x in items for c in x.children) and
-           all(c.get('sensitive') == 'false' for x in items for c in x.children if c.name == 'pod_icon'),
-           'its rows: Shuffle Songs / Albums / Folders, styled as the menu rows, no chevrons')
-    root = asset_tree(os.path.join(WORK, 'rootfs', f'release/assets/default/raw/ui/{page.key}.bin'))
-    hits = [stock_target(Machine(), root, x, pod_ui.NAVBAR_H + k * pod_ui.ROW_H + pod_ui.ROW_H // 2)
-            for k in range(3) for x in (160, 32)]   # 32: on the row icon, when it has one
-    expect(all(f'pod_row{i // 2}' in h for i, h in enumerate(hits)), f'a tap on each row (and on its icon) reaches that row ({hits})')
+    # a tap opens LVGL Settings on POD_SHUFFLE_PAGE (m1plus_lvgl via lvset_open)
+    LVSET = sibling('lvset').LVSET
+    m = LVSET(); m.auto_top = True
+    m.call(PSYMS['on_row'], a0=rows0 + 12 * i, count=200000000)
+    m.settle()
+    expect(('window_open', 'm1plus_lvgl') in m.ops and 'stock_resume' not in m.names(),
+           'the Shuffle row opens LVGL m1plus_lvgl')
+    expect(m.active() == spi, f'lvset_open activates POD_SHUFFLE_PAGE ({m.active()} vs {spi})')
+    expect(m.call(PSYMS['lvset_active_page'], count=200000) == spi, 'lvset_active_page reports POD_SHUFFLE_PAGE')
 
 
 def mixed_machine(pos=3, n=12, flag=None):

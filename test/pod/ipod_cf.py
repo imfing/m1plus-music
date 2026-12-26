@@ -32,14 +32,14 @@ def machine(n=12, art=True, **kw):
             m.images['file://' + path] = (ART, ART, bytes(colour(i) + (255,)) * (ART * ART))
     m.open(); m.timers = []
     m.clock = 5000
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)   # the 50 ms one-shot: the 500 ms tick is armed
+    m.first()   # the 50 ms first tick: the 500 ms / 40 ms pace is armed
     m.timers = []
     return m
 
 
 def enter(m):
-    m.tap(CX, CY)
-    m.tap(CX, CY)
+    m.tap(CX, CY); c0 = list(m.calls)
+    m.tap(CX, CY); m.calls = c0 + list(m.calls)
     return m
 
 
@@ -47,11 +47,9 @@ def paint(m):
     """One paint of the screen: (texts, fills, blits, the names of the calls it made)."""
     if m.call(PSYMS['ip_render_active']):
         m.clock += 301
-        m.call(PSYMS['ip_tick'], count=80000000)
-    ev = m.paint_event()
-    m.texts, m.fills, m.blits, m.text_styles = [], [], [], []
-    m.call(PSYMS['ip_on_paint'], a0=0, a1=ev, count=80000000)
-    return list(m.texts), list(m.fills), list(m.blits), m.names()
+        m.tick(0)
+    texts, fills, blits = m.paint(animated=True)
+    return texts, fills, blits, m.names()
 
 
 def album_px(m, x, y=MID):
@@ -88,8 +86,7 @@ def tick(m, n=1):
     """n timer callbacks, 33 ms apart on the clock; the calls of all of them, and the last return value."""
     calls, ret = [], None
     for _ in range(n):
-        m.clock += 33
-        ret = m.call(PSYMS['ip_tick'], a0=0, count=60000000)
+        ret = m.tick(33)
         calls += m.calls
     m.calls = calls
     return ret
@@ -149,7 +146,7 @@ def enter_tests(ctx):
     expect(O['IPCF_BG'] == 0xffffff and not any(f[0] == 0xff000000 and f[3] > 100 for f in fills), 'the shelf is white: no black fill of the screen')
     expect(not [t for t, r in texts if r[1] < BARH], 'no title bar while the page opens: it drops in after')
     m2 = enter(machine())
-    for _ in range(2): m2.clock += 301; m2.call(PSYMS['ip_tick'], count=80000000)   # the split, then the title bar's drop
+    for _ in range(2): m2.tick(301)   # the split, then the title bar's drop
     t2, f2, _, _ = paint(m2)
     expect(['Cover Flow'] == [t for t, r in t2 if r[1] < BARH] and any(f[1:] == (0, BARH - 1, 320, 1) for f in f2), 'then the iPod title bar: "Cover Flow" (no clock)')
     body = [(t, r, s) for (t, r), s in zip(texts, m.text_styles) if r[1] >= BARH]
@@ -305,9 +302,9 @@ def anim_tests(ctx):
     paint(m); a = bytes(m.u.mem_read(frame(m)[0], 320 * FH * 4))
     paint(m); b = bytes(m.u.mem_read(frame(m)[0], 320 * FH * 4))
     expect(a == b and 'bitmap_lock_buffer_for_write' not in m.names(), 'an unchanged position reuses the frame (no render)')
-    m.turn(0, STEP_DEG + 3); tick(m)
+    m.turn(0, STEP_DEG + 3); tick(m); tick_names = m.names()
     paint(m); c = bytes(m.u.mem_read(frame(m)[0], 320 * FH * 4))
-    expect(c != a and 'bitmap_lock_buffer_for_write' in m.names(), 'a slide tick renders a new frame')
+    expect(c != a and 'bitmap_lock_buffer_for_write' in tick_names + m.names(), 'a slide tick renders a new frame')
     # a long jump is near its target at once; decoding follows the slide, one cover a tick
     m = machine(60); enter(m); settle(m)
     for _ in range(10): tick(m)
@@ -330,7 +327,7 @@ def anim_tests(ctx):
 def track_tests(ctx):
     expect = ctx.expect
     m = machine(); enter(m)
-    m.canvas = m.canvas_mem = m.alloc(0x80)   # a canvas in memory: the card's face reads the font the styles put there
+    m.fm, m.font = 0x24400000, 0x24400100   # font manager for the card's rasterised track titles
     m.turn(0, STEP_DEG * 2 + 3); settle(m)
     for _ in range(12): tick(m)
     m.calls = []
@@ -527,11 +524,11 @@ def life_tests(ctx):
     m = machine(); enter(m)
     for _ in range(3): tick(m)
     m.calls = []; m.fire(O['EVT_WINDOW_TO_BG'], ip.WIN)
-    expect(('timer_remove', 0x777) in m.calls, 'to the background (a window above, the screen off): the timer goes')
+    expect(('lvh_retime', 250) in m.calls, 'to the background (a window above, the screen off): host slows')
     m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'], ip.WIN)
-    expect(('timer_add', PSYMS['ip_first'], O['IP_FIRST_MS']) in m.calls and ('loadLocalClassList', O['CLASS_ALBUMS']) in m.calls, 'back in front: the albums are read again and the timer is armed again')
-    m.timers = []; m.call(PSYMS['ip_first'], a0=0, count=40000000)
-    expect(any(c[:2] == ('timer_add', PSYMS['ip_tick']) and c[2] in (TICK, FAST) for c in m.calls), 'the 50 ms one-shot starts the tick again (at the pace Cover Flow wants)')
+    expect(('loadLocalClassList', O['CLASS_ALBUMS']) in m.calls, 'back in front: the albums are read again')
+    m.timers = []; m.first()
+    expect(any(c[:2] == ('timer_modify', 0x777) and c[2] in (TICK, FAST) for c in m.calls), 'the first tick sets the pace Cover Flow wants')
     tick(m, 4)
     texts = [t for t, r in paint(m)[0] if r[1] >= BARH]
     expect(texts == ['Album 0', 'Artist 0'], 'and the screen paints again')
@@ -579,7 +576,6 @@ def order_tests(ctx):
     expect(centre_album(m) == 'Album 11', f'the shelf in the saved order: Artist Z-A starts on the last artist ({centre_album(m)})')
     m.turn(0, STEP_DEG + 3); settle(m)
     expect(centre_album(m) == 'Album 10', f'and a step goes on in that order ({centre_album(m)})')
-    m.canvas = m.canvas_mem = m.alloc(0x80)
     m.calls = []; m.tap(CX, CY)
     expect(('loadAlbumdetailList', O['CLASS_ALBUMS'], 'Album 10') in m.calls, 'the centre button flips the album in the centre: the reordered row is its record')
     m = opened(sort=b'1\n')

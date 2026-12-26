@@ -1,5 +1,5 @@
 """The boot guard and the launcher: M1+ Music as Home."""
-import os, struct
+import struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 
@@ -27,53 +27,52 @@ def writes_atomically(m, path, tmp, data):
 
 
 SETTINGS, HOMESET = pod_pages.SETTINGS_PAGE, pod_pages.DEVELOPER_PAGE
-NAVBAR, LISTVIEW, SCROLLVIEW, SCROLLBAR = 'navigationbar_view', 'pod_listview', 'pod_scrollview', 'scroll_bar_m'
 ICON_STYLE = 'home_m1plus_style'
 ICON_NAME = str(pod_pages.HOME_ENTRY)
 
 
+class HM(Machine):
+    """Machine where LVGL Home opens via m1plus_lvgl (controlled by self.window / self.lvh_ok)."""
+    def __init__(self):
+        super().__init__()
+        self.lvh_ok = True
+        self.handlers[PSYMS['lvh_home']] = 'lvh_home'
+
+    def _hook(self, u, address, size, _):
+        name = self.handlers.get(address, '')
+        if name == 'window_open':
+            nm = self.read_cstr(u.reg_read(UC_MIPS_REG_A0))
+            if nm == 'm1plus_lvgl' and nm not in self.windows:
+                self.calls.append(('window_open', nm))
+                u.reg_write(UC_MIPS_REG_V0, self.window & 0xffffffff)
+                u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                return
+        elif name == 'lvh_home':
+            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
+            self.calls.append(('lvh_home', a0, a1))
+            u.reg_write(UC_MIPS_REG_V0, 0 if self.lvh_ok else 0xffffffff)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
+        return super()._hook(u, address, size, _)
+
+
 def menu_machine(page, icons=(6, 6, 5)):
-    """A machine with the pod menu's widgets (and the Settings page's: the Start-in row lives there) and the
-    stock Home grid (home_sview > pages of 6, 6, 5 icons, as English Home)."""
-    m = Machine()
-    names = ['btn_return', 'btn_backtoplayer', 'label_info'] + [f'pod_row{i}' for i in range(len(page.rows))]
-    names += ['label_title', GRID, NAVBAR, LISTVIEW, SCROLLVIEW, SCROLLBAR, 'home_sview', 'home_sindicator']
-    names += [f'pod_switch{i}' for i, r in enumerate(HOMESET.rows) if r.action in pod_pages.SWITCH_ACTIONS]   # the Home Screen page's switch image
+    """A machine with the stock Home grid (home_sview > pages of 6, 6, 5 icons, as English Home)."""
+    m = HM()
+    names = [GRID, 'home_sview', 'home_sindicator']
     m.widgets = {n: 0x30000000 + i for i, n in enumerate(names)}
-    m.widgets[SCROLLVIEW] = m.alloc(0x180)   # real memory: menu_arrange reads the scroll_view's vtable word and paint hook
     m.types[m.widgets['home_sview']] = 'slide_view'
-    for n in (LISTVIEW, SCROLLVIEW, SCROLLBAR): m.types[m.widgets[n]] = n
-    m.props[(m.widgets[SCROLLVIEW], 'w')], m.props[(m.widgets[SCROLLBAR], 'w')] = 310, 10
     m.children[m.widgets['home_sview']] = pages = []
     for n in icons:
         p = m.alloc(0x80); m.types[p] = 'view'; pages.append(p)
         m.children[p] = [m.alloc(0x80) for _ in range(n)]
-    # the real rows of the built assets, children in their real order and types (the icon image comes
-    # first since V2.1iM: the label is not child 0, which is how "Start in" got a ghost text)
-    for pg in (page, SETTINGS):
-        ui = awtk_ui.parse(open(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui', pg.key + '.bin'), 'rb').read())
-        for i, r in enumerate(pg.rows):
-            if pg is page and i < len(SETTINGS.rows): continue   # pod_rowN of the Settings page wins for N < 4
-            row = next(w for w in ui.walk() if w.name == f'pod_row{i}')
-            kids = [m.alloc(0x80) for _ in row.children]
-            for k, c in zip(kids, row.children): m.types[k] = c.type
-            m.children[m.widgets[f'pod_row{i}']] = kids
     return m
-
-
-def switch_image(m, i): return m.widgets[f'pod_switch{i}']
-
-
-def switch_shows(m, i):
-    """The state of the Home Screen page's switch image i, from the last image_base_set_image call on it (None: untouched)."""
-    img = [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == switch_image(m, i)]
-    return {'sset_on': True, 'sset_off': False}[img[-1]] if img else None
 
 
 def home_tests(expect, page):
     ALLOWED = {'stock_init_resume', 'access', 'open', 'write', 'fsync', 'close', 'rename', 'unlink', 'read', 'timer_add', 'widget_on'}
     ALLOWED |= {'widget_lookup', 'widget_set_visible', 'widget_set_sensitive'}   # the grid is hidden (after the marker)
-    ALLOWED |= {'locale_info_on'}   # patch/fontregion.c fr_boot: the language and theme change handlers (test/pod/fontregion.py)
+    ALLOWED |= {'locale_info_on', 'get_top_main_window'}   # patch/fontregion.c fr_boot; hm_swap_player checks if Memory Playback / Car Mode opened playing_page
     clear_cb, open_cb, fg_cb = PSYMS['hm_clear'], PSYMS.get('hm_open'), PSYMS.get('hm_fg')
 
     # -- the hook itself: two words over home_page_init's PIC prologue, the third and the rest untouched
@@ -196,9 +195,7 @@ def home_tests(expect, page):
            and not [r for r in page.rows if r.action in (pod_pages.ACT_GRID, pod_pages.ACT_STARTUP)],
            'the menu keeps the grouped rows, a Settings row and the Extras row last, which opens the Settings page (no launcher rows left on it)')
 
-    def own(m, c): return c[1] not in {h for n, h in m.widgets.items() if n.startswith('pod_row')}   # not one of the menu's rows (patch/menu.c arranges those)
-    def hid(m): return [c for c in m.calls if c[0] in ('widget_set_visible', 'widget_set_sensitive') and c[2] == 0 and own(m, c)]
-    def moved(m): return [c for c in m.calls if c[0] in ('widget_move', 'widget_resize') and own(m, c)]
+    def grid_hidden(m): return ('widget_set_visible', m.widgets[GRID], 0) in m.calls
 
     def armed(startfile=None):
         m = menu_machine(page)
@@ -207,14 +204,8 @@ def home_tests(expect, page):
         return m
 
     def settings_row(m, i):
-        """Tap row i of the Home Screen page, opening the Settings page over the menu and that page over it first (once)."""
-        if not getattr(m, 'sopen', False):
-            m.window = 0x20002000
-            m.call(on_row, a0=rowsM + 12 * settings_i)
-            m.window = 0x20003000
-            m.call(on_row, a0=rowsS + 12 * homeset_i)
-            m.window = 0x20001000; m.sopen = True
-        if HOMESET.rows[i].action in pod_pages.SWITCH_ACTIONS: m.click(f'pod_row{i}')
+        """Run row i of the Developer page (Boot to M1+ Music switch or Open Shanling Home action)."""
+        if HOMESET.rows[i].action in pod_pages.SWITCH_ACTIONS: m.call(PSYMS['home_toggle'])
         else: m.call(on_row, a0=rowsH + 12 * i)
 
     def tap_icon(m): m.call(entry, a0=m.icon(ICON_NAME))
@@ -256,9 +247,9 @@ def home_tests(expect, page):
     order = [c[0] for c in m.calls if c[0] in ('rename', 'view_create', 'image_create', 'label_create', 'widget_set_visible')]
     expect(order == ['rename', 'view_create', 'image_create', 'label_create', 'widget_set_visible'],
            f'created after the marker is durable and before the grid is hidden ({order})')
-    # tap -> the menu, through the stock dispatcher's hook
+    # tap -> LVGL Home, through the stock dispatcher's hook
     m.call(entry, a0=img)
-    expect(('window_open', page.key) in m.calls and 'stock_resume' not in m.names(), 'tapping the icon opens the pod menu')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and 'stock_resume' not in m.names(), 'tapping the icon opens LVGL Home')
     expect(('widget_set_visible', m.widgets[GRID], 0) not in m.calls, 'a tap does not hide anything on its own')
     # the hit test, by demo's own code: the icon's image is the target of a touch on it (an enabled, sensitive child of its cell)
     def chain(m):
@@ -328,49 +319,21 @@ def home_tests(expect, page):
     m = armed(); m.widgets.pop(ICON_NAME); m.present.add(KILL_SD); m.call(fg_cb, a0=HOME_WIN)
     expect('view_create' not in m.names(), 'not with the kill switch')
 
-    # 8. the first open: the stock Home is the topmost normal window and opened -> the pod menu as Home
+    # 8. the first open: the stock Home is the topmost normal window and opened -> LVGL Home as Home
     m = armed(); m.top_main = HOME_WIN
     m.call(open_cb)
-    expect(('window_open', page.key) in m.calls, 'the pod menu opens when Home is the topmost normal window')
-    nb, lv, sv_, bar = (m.widgets[n] for n in (NAVBAR, LISTVIEW, SCROLLVIEW, SCROLLBAR))
-    expect(('widget_set_visible', nb, 0) in m.calls and ('widget_set_sensitive', nb, 0) in m.calls,
-           'the Home instance has no top bar: the navbar view is hidden and insensitive (visible=false alone still takes touches)')
-    pad = O['HOME_PAD']; room = 450 - 2 * pad
-    expect(6 <= pad <= 12, f'a slight top padding ({pad})')
-    expect(('widget_move', lv, 0, pad) in m.calls and ('widget_resize', lv, 320, room) in m.calls and
-           ('widget_resize', sv_, 310, room) in m.calls and ('widget_resize', bar, 10, room) in m.calls,
-           'the stock list starts HOME_PAD below the status bar and ends HOME_PAD above the screen edge (the scroll view and its bar follow, widths kept)')
-    expect(not [c for c in m.calls if c[:2] in (('widget_set_visible', m.widgets['btn_return']), ('widget_set_visible', m.widgets['label_title']))],
-           'Back and the title are not touched one by one: they go with their navbar')
-    expect(('widget_set_visible', m.widgets[GRID], 0) in m.calls, 'and the stock grid content stays hidden')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and any(c[0] == 'lvh_home' for c in m.calls),
+           'LVGL Home opens when stock Home is the topmost normal window')
+    expect(('widget_set_visible', m.widgets[GRID], 0) in m.calls and ('widget_set_sensitive', m.widgets[GRID], 0) in m.calls,
+           'and the stock grid content stays hidden and insensitive')
     expect(m.names().count('window_open') == 1 and ('get_top_main_window', m.wm) in m.calls,
            'one window, after asking the window manager what is on top')
-    expect(not [c for c in m.calls if c[0] == 'widget_set_text_utf8'], 'the menu has no Start-in row to relabel: it lives on the Settings page')
-    # the Home instance with a tree that lacks the navbar or the list: nothing is hidden or moved
-    for gone in (NAVBAR, LISTVIEW):
-        m = armed(); m.top_main = HOME_WIN; m.widgets.pop(gone); m.call(open_cb)
-        expect(('window_open', page.key) in m.calls and not moved(m) and
-               ('widget_set_visible', m.widgets.get(NAVBAR, -1), 0) not in m.calls, f'no {gone}: the page opens as it is, nothing moved or hidden')
-    # the touches: the rows reach the top of the screen, the hidden navbar takes none (demo's own hit test)
-    m = armed(); m.top_main = HOME_WIN; m.call(open_cb)
-    tree = asset_tree(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui', page.key + '.bin'))
-    for nm in (NAVBAR, LISTVIEW, SCROLLVIEW, SCROLLBAR):
-        nd, h = node(tree, nm), m.widgets[nm]
-        for k in 'xywh':
-            if (h, k) in m.props: setattr(nd, k, m.props[(h, k)])
-        if (h, 'visible') in m.props: nd.flags = nd.flags & ~F_VISIBLE | (F_VISIBLE if m.props[(h, 'visible')] else 0)
-        if (h, 'sensitive') in m.props: nd.flags = nd.flags & ~F_SENSITIVE | (F_SENSITIVE if m.props[(h, 'sensitive')] else 0)
-    for x, y, want in ((160, 26 + pad, 'pod_row0'), (278, 25 + pad, 'pod_row0'), (32, pad, 'pod_row0'), (160, 78 + pad, 'pod_row1'), (160, 430, 'pod_row8')):
-        got = stock_target(m, tree, x, y)
-        expect(want in got and 'pod_scrollview' in got and NAVBAR not in got and 'btn_backtoplayer' not in got,
-               f'Home instance: a touch at ({x}, {y}) hits {want}, not the hidden navbar ({got})')
-    for y in (0, pad - 1, 450 - pad, 449):   # the padding strips are not rows (and not the hidden navbar)
-        got = stock_target(m, tree, 160, y)
-        expect(not any(n.startswith('pod_row') for n in got) and NAVBAR not in got and 'btn_backtoplayer' not in got,
-               f'Home instance: a touch in the padding (y {y}) hits no row and no hidden navbar ({got})')
-    plain = asset_tree(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui', page.key + '.bin'))
-    expect('btn_backtoplayer' in stock_target(m, plain, 290, 25),
-           'the menu opened from the icon keeps its navbar (and the bars icon takes its touch)')
+    # lvh_home fails: lvhome_open closes the window via navigator_back and hm_open shows the stock grid again
+    m = armed(); m.top_main = HOME_WIN; m.lvh_ok = False
+    m.call(open_cb)
+    expect(('window_open', 'm1plus_lvgl') in m.calls and 'navigator_back' in m.names()
+           and ('widget_set_visible', m.widgets[GRID], 1) in m.calls,
+           'a failed lvh_home backs out of the window and shows the stock grid again')
 
     # 9. something else on top (resumed Now Playing, the guide, another window): nothing opens
     m = armed(); m.top_main = 0x24000000; m.timers = []
@@ -389,7 +352,7 @@ def home_tests(expect, page):
         m.call(open_cb)
     expect('window_open' not in m.names() and n == MAX_TRIES - 1, f'a Home that never opens: {MAX_TRIES - 1} retries, then stop ({n})')
     m = armed(); m.top_main = HOME_WIN; m.home_opened = 0; m.call(open_cb); m.home_opened = 1; m.call(open_cb)
-    expect(('window_open', page.key) in m.calls, 'a Home that opens late gets the menu')
+    expect(('window_open', 'm1plus_lvgl') in m.calls, 'a Home that opens late gets LVGL Home')
 
     # 11. the go-home paths: each ends with Home coming to the foreground (0x12d) -> reopen
     m = armed(); m.top_main = HOME_WIN; m.call(open_cb)            # the menu is up
@@ -399,38 +362,32 @@ def home_tests(expect, page):
     m.timers = []
     m.call(fg_cb, a0=HOME_WIN); expect(not m.timers, 'a second foreground event while one is pending schedules nothing')
     m.top_main = HOME_WIN; m.call(open_cb)
-    expect(('window_open', page.key) in m.calls, 'and the menu comes back')
+    expect(('window_open', 'm1plus_lvgl') in m.calls, 'and LVGL Home comes back')
+    m.timers = []
     m.call(fg_cb, a0=HOME_WIN)
     expect(m.timers == [(open_cb, OPEN_MS)], 'the pending flag is cleared by the open, so the next return schedules again')
 
-    # 12. the navbar is hidden on the Home instance only; the menu the icon opens (the stock grid is behind it) keeps it
+    # 12. icon open, failed open, Settings/Developer rows, Back
     m = armed()
     tap_icon(m)
-    expect(('window_open', page.key) in m.calls and not hid(m) and not moved(m),
-           'the icon opens the menu with its navbar (Back, title, bars icon) and the list where it is')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and not grid_hidden(m),
+           'the icon opens LVGL Home without touching the stock grid when not restoring')
     m = armed(); m.top_main = HOME_WIN; m.window = 0; m.call(open_cb)
-    expect(('window_open', page.key) in m.calls and not hid(m), 'a failed open hides nothing')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and not grid_hidden(m), 'a failed open hides nothing')
     expect(('widget_set_visible', m.widgets[GRID], 1) in m.calls, 'and a failed open shows the stock grid again (it was hidden at boot)')
     m.window = 0x20001000
     tap_icon(m)
-    expect(not hid(m), 'and a later icon open still has its navbar (the failed attempt left no flag)')
-    # the Settings page shows the settings when it opens: its switch images, by name
+    expect(('window_open', 'm1plus_lvgl') in m.calls and not grid_hidden(m), 'and a later icon open does not inherit a stale as_home flag')
+    # the Settings and Developer rows open LVGL Settings; Boot to M1+ Music starts on
     m = armed(); m.top_main = HOME_WIN; m.call(open_cb); m.window = 0x20002000
     m.call(on_row, a0=rowsM + 12 * settings_i)
-    expect(('window_open', SETTINGS.key) in m.calls and switch_shows(m, start_i) is None,
-           "the menu's Settings row opens the Settings page (no switch on it any more)")
-    expect(not hid(m) and not moved(m), 'the Settings page keeps its navbar and list')
-    expect([c[0] for c in m.calls].count('widget_on') == 2 + len(SETTINGS.rows) + 2, 'its Back, its bars icon and its rows are bound, and the foreground and destroy events of the values')
+    expect(('window_open', 'm1plus_lvgl') in m.calls, "the menu's Settings row opens LVGL Settings")
     m.window = 0x20003000
     m.call(on_row, a0=rowsS + 12 * homeset_i)
-    expect(('window_open', HOMESET.key) in m.calls and switch_shows(m, start_i) is True,
-           "the Developer row opens the Developer page; Boot to M1+ Music is on")
-    expect(m.types.get(switch_image(m, start_i)) is None and not [c for c in m.calls if c[0] == 'widget_set_text_utf8'],
-           'the switches are images (sset_on / sset_off): no text is set anywhere (the V2.1iM ghost text cannot come back)')
-    expect(not hid(m) and not moved(m), 'the Developer page keeps its navbar and list')
-    expect([c[0] for c in m.calls].count('widget_on') == 2 + len(HOMESET.rows) + 2,'its Back, its bars icon and its rows are bound (and the switch refresh events)')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and m.call(PSYMS['home_start']) == 1,
+           "the Developer row opens LVGL Settings; Boot to M1+ Music is on")
     m.call(PSYMS['m1_on_back'])
-    expect(m.names() == ['navigator_back'], 'Back goes back to the Settings page')
+    expect(m.names() == ['navigator_back'], 'Back goes back to the previous page')
 
     # 13. kill switches are honoured later too
     for kill in (KILL_SD, KILL_DATA):
@@ -442,102 +399,98 @@ def home_tests(expect, page):
     m = Machine(); m.call(entry, a0=m.icon('1'))
     expect(('stock_resume', '1') in m.calls and 'window_open' not in m.names(), 'Tidal (id 1) is Tidal again: stock, no page')
 
-    # 13b. recovery: while the bad note exists there is no grid icon, so Tidal (id 1) opens the menu (with Back)
-    m = Machine(); m.fs[BAD] = b'1\n'; m.call(entry, a0=m.icon('1'))
-    expect(('window_open', page.key) in m.calls and 'stock_resume' not in m.names(),
-           'the bad note: a tap on Tidal opens the M1+ Music menu')
-    expect(('widget_set_visible', m.widgets.get(NAVBAR, -1), 0) not in m.calls and 'widget_move' not in m.names(),
-           'and it is the normal instance (navbar and Back kept, not the Home layout)')
-    m = Machine(); m.fs[BAD] = b'1\n'; m.call(entry, a0=m.icon('3'))
+    # 13b. recovery: while the bad note exists there is no grid icon, so Tidal (id 1) opens LVGL Home (as_home=0)
+    m = HM(); m.fs[BAD] = b'1\n'; m.call(entry, a0=m.icon('1'))
+    expect(('window_open', 'm1plus_lvgl') in m.calls and 'stock_resume' not in m.names(),
+           'the bad note: a tap on Tidal opens LVGL Home')
+    expect('widget_set_visible' not in m.names(), 'and it opens with as_home=0 (stock grid untouched)')
+    m = HM(); m.fs[BAD] = b'1\n'; m.call(entry, a0=m.icon('3'))
     expect(('stock_resume', '3') in m.calls and 'window_open' not in m.names(), 'the bad note: other icons stay stock')
-    m = Machine(); m.fs[BAD] = b'1\n'; m.window = 0; m.call(entry, a0=m.icon('1'))
+    m = HM(); m.fs[BAD] = b'1\n'; m.window = 0; m.call(entry, a0=m.icon('1'))
     expect(('stock_resume', '1') in m.calls, 'the bad note, the page cannot open: Tidal falls back to stock')
+    m = HM(); m.fs[BAD] = b'1\n'; m.lvh_ok = False; m.call(entry, a0=m.icon('1'))
+    expect(('stock_resume', '1') in m.calls and 'navigator_back' in m.names(), 'the bad note, lvh_home fails: backs out and Tidal falls back to stock')
     for kill in (KILL_SD, KILL_DATA):
-        m = Machine(); m.fs[BAD] = b'1\n'; m.present.add(kill); m.call(entry, a0=m.icon('1'))
+        m = HM(); m.fs[BAD] = b'1\n'; m.present.add(kill); m.call(entry, a0=m.icon('1'))
         expect(('stock_resume', '1') in m.calls and 'window_open' not in m.names(), f'the bad note and {kill}: Tidal stays stock')
 
     # 14. Shanling Home: the stock grid for this session
     m = armed(); m.top_main = HOME_WIN; m.call(open_cb)
     settings_row(m, grid_i)
-    expect(m.names() == ['widget_lookup', 'widget_set_visible', 'widget_set_sensitive', 'window_close', 'window_close', 'navigator_back'] and
-           m.calls[1:3] == [('widget_set_visible', m.widgets[GRID], 1), ('widget_set_sensitive', m.widgets[GRID], 1)] and
-           m.calls[3:5] == [('window_close', 0x20001000), ('window_close', 0x20002000)],
-           f'the row shows the stock grid again, closes the menu and the Settings page under the Home Screen page, then that page with navigator_back ({m.names()})')
+    expect(m.names() == ['widget_lookup', 'widget_set_visible', 'widget_set_sensitive', 'navigator_back'] and
+           m.calls[1:3] == [('widget_set_visible', m.widgets[GRID], 1), ('widget_set_sensitive', m.widgets[GRID], 1)],
+           f'the row shows the stock grid again and falls back to navigator_back when Home is not in the wm stack ({m.names()})')
     m.timers = []
     m.call(fg_cb, a0=HOME_WIN); expect(not m.timers, 'the grid stays: Home in the foreground schedules nothing')
     m.call(open_cb); expect('window_open' not in m.names(), 'and a stale timer does not open the menu either')
     tap_icon(m)
-    expect(('window_open', page.key) in m.calls and ('widget_set_visible', m.widgets[NAVBAR], 0) in m.calls and
-           ('widget_set_visible', m.widgets[GRID], 0) in m.calls and ('widget_move', m.widgets[LISTVIEW], 0, O['HOME_PAD']) in m.calls,
-           'the icon on the grid restores M1+ Music as Home: no navbar, list up, grid hidden')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and grid_hidden(m),
+           'the icon on the grid restores M1+ Music as Home: LVGL Home opens and hides the grid')
     m.timers = []; m.call(fg_cb, a0=HOME_WIN)
-    expect(m.timers == [(open_cb, OPEN_MS)], 'and Home in the foreground reopens the menu again (pod Home for the session)')
-    # a Home Screen page without a menu below it (cannot happen from the UI): just the back
-    m = armed(); m.top_main = HOME_WIN; m.call(open_cb); m.call(on_row, a0=rowsH + 12 * grid_i)
-    expect(m.names() == ['widget_lookup', 'widget_set_visible', 'widget_set_sensitive', 'navigator_back'], 'no Settings window known: one navigator_back, no window_close')
-    # Settings opened from the Extras page (menu > Extras > Settings > Home Screen): that page is closed too, by handle
-    rowsE = PSYMS[f'pod_rows_{pod_pages.EXTRAS_PAGE_INDEX}']
-    extras_i = next(i for i, r in enumerate(page.rows) if r.action == pod_pages.ACT_PAGE and r.arg == pod_pages.EXTRAS_PAGE_INDEX)
-    cust_e = next(i for i, r in enumerate(pod_pages.EXTRAS_PAGE.rows) if r.action == pod_pages.ACT_PAGE and r.arg == pod_pages.SETTINGS_PAGE_INDEX)
-    def via_extras():
+    expect(m.timers == [(open_cb, OPEN_MS)], 'and Home in the foreground reopens LVGL Home again (pod Home for the session)')
+    # LVGL lost fallback: lhe_lost calls home_to_grid
+    m = armed(); m.top_main = HOME_WIN; m.call(open_cb)
+    m.call(PSYMS['lhe_lost'])
+    expect(('widget_set_visible', m.widgets[GRID], 1) in m.calls and m.call(PSYMS['home_restore']) == 1,
+           'lhe_lost falls back to Shanling Home (home_to_grid shows grid and sets hs.grid)')
+    # LVGL Settings stacks (hs.menu is NULL): home_to_grid uncovers hs.home via window_manager stack
+    SYSBAR = 0x23009000
+    for label, above in (
+            ('Home > LVGL Settings', [0x20001000, 0x20005000]),
+            ('Home > Extras > LVGL Settings', [0x20001000, 0x20002000, 0x20005000]),
+            ('Home > Settings > CC > Settings', [0x20001000, 0x20005000, 0x20006000])):
         m = armed(); m.top_main = HOME_WIN; m.call(open_cb)
-        m.window = 0x20002000; m.call(on_row, a0=rowsM + 12 * extras_i)
-        m.destroy = [c for c in m.calls if c[0] == 'widget_on' and c[1] == 0x20002000 and c[2] == O['EVT_DESTROY']]
-        m.window = 0x20003000; m.call(on_row, a0=rowsE + 12 * cust_e)
-        m.window = 0x20004000; m.call(on_row, a0=rowsS + 12 * homeset_i)
-        return m
-    m = via_extras(); m.call(on_row, a0=rowsH + 12 * grid_i)
-    expect(m.names() == ['widget_lookup', 'widget_set_visible', 'widget_set_sensitive', 'window_close', 'window_close', 'window_close', 'navigator_back']
-           and m.calls[3:6] == [('window_close', 0x20001000), ('window_close', 0x20002000), ('window_close', 0x20003000)],
-           f'menu > Extras > Settings > Home Screen: Shanling Home closes the menu, the Extras page and the Settings page, then the Home Screen page ({m.names()})')
-    m = via_extras()
-    destroy = m.destroy
-    expect(len(destroy) == 1, 'the Extras page registers its destroy')
-    m.call(destroy[0][3], a0=destroy[0][4]); m.call(on_row, a0=rowsH + 12 * grid_i)
-    expect(m.calls[3:5] == [('window_close', 0x20001000), ('window_close', 0x20003000)] and m.names().count('window_close') == 2,
-           'an Extras page that was destroyed is forgotten: it is not closed again')
+        m.children[m.wm] = [HOME_WIN] + above + [SYSBAR]
+        for w in above: m.types[w] = 'window'
+        m.types[SYSBAR] = 'system_bar'
+        m.call(on_row, a0=rowsH + 12 * grid_i)
+        closed = [c[1] for c in m.calls if c[0] == 'window_close']
+        expect(closed == list(reversed(above)) and 'navigator_back' not in m.names()
+               and ('widget_set_visible', m.widgets[GRID], 1) in m.calls
+               and ('widget_set_sensitive', m.widgets[GRID], 1) in m.calls,
+               f'{label}: home_to_grid closes every window above Home top-first and shows grid ({closed}, {m.names()})')
+        m.timers = []; m.call(fg_cb, a0=HOME_WIN)
+        expect(not m.timers, f'{label}: hs.grid == 1 keeps stock Home on foreground')
+        expect(m.call(PSYMS['home_restore']) == 1, f'{label}: home_restore sees hs.grid == 1')
     # the restoring open fails: back to the grid state it was in, a later tap tries again
     m = armed(); m.top_main = HOME_WIN; m.call(open_cb); settings_row(m, grid_i)
     m.window = 0
     tap_icon(m)
-    expect(m.names().count('window_open') == 1 and 'stock_resume' in m.names() and not hid(m), 'a failing restore falls to stock and hides nothing')
+    expect(m.names().count('window_open') == 1 and 'stock_resume' in m.names() and not grid_hidden(m), 'a failing restore falls to stock and hides nothing')
     m.timers = []; m.call(fg_cb, a0=HOME_WIN); expect(not m.timers, 'and the grid state is kept (nothing reopens)')
     m.window = 0x20001000
     tap_icon(m)
-    expect(('widget_set_visible', m.widgets[NAVBAR], 0) in m.calls, 'the next tap restores Home')
-    # setting Shanling: the icon's menu is a normal one
+    expect(('window_open', 'm1plus_lvgl') in m.calls and grid_hidden(m), 'the next tap restores Home')
+    # setting Shanling: the icon opens LVGL Home without hiding the grid
     m = armed(); m.top_main = HOME_WIN; m.call(open_cb); settings_row(m, start_i)
     settings_row(m, grid_i)
     tap_icon(m)
-    expect(('window_open', page.key) in m.calls and not hid(m), 'with Start in: Shanling the icon opens a normal menu, with its navbar')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and not grid_hidden(m), 'with Start in: Shanling the icon opens LVGL Home without hiding the grid')
     m = menu_machine(page); m.fs[START] = b'0\n'; boot(m)
     expect(not any(c[0] == 'widget_set_visible' for c in m.calls), 'a Shanling start never hides the grid')
     tap_icon(m)
-    expect(('window_open', page.key) in m.calls and not hid(m), 'and its icon opens the menu with the navbar (there is no pod Home to restore)')
+    expect(('window_open', 'm1plus_lvgl') in m.calls and not grid_hidden(m), 'and its icon opens LVGL Home without hiding the grid (there is no pod Home to restore)')
     for kill in (KILL_SD, KILL_DATA):
         m = armed(); m.top_main = HOME_WIN; m.call(open_cb); settings_row(m, grid_i); m.present.add(kill)
         tap_icon(m)
         expect('window_open' not in m.names(), f'{kill}: no restore')
-    # 15. Boot to M1+ Music: the persistent switch, written atomically, the switch image following
+    # 15. Boot to M1+ Music: the persistent switch, written atomically, home_start following
     m = armed(); m.top_main = HOME_WIN; m.call(open_cb)
     settings_row(m, start_i)
     expect(m.fs.get(START) == b'0\n' and writes_atomically(m, START, START + '.tmp', b'0\n'),
            'switch off -> Shanling: the setting is written atomically')
-    expect(switch_shows(m, start_i) is False, 'the switch shows off')
+    expect(m.call(PSYMS['home_start']) == 0, 'home_start reports off')
     m.fs[BAD] = b'1\n'; m.timers = []
     m.call(fg_cb, a0=HOME_WIN); expect(not m.timers, 'with Shanling chosen Home in the foreground no longer reopens the menu')
     settings_row(m, start_i)
-    expect(m.fs.get(START) == b'1\n' and switch_shows(m, start_i) is True, 'switch on -> M1+ Music: written, the switch shows on')
+    expect(m.fs.get(START) == b'1\n' and m.call(PSYMS['home_start']) == 1, 'switch on -> M1+ Music: written, home_start reports on')
     expect(BAD not in m.fs, 're-enabling M1+ Music removes the sticky bad note')
     m.fail.add(('write', START + '.tmp'))
-    settings_row(m, start_i)
-    expect(m.fs.get(START) == b'1\n' and switch_shows(m, start_i) is None and START + '.tmp' not in m.fs,
-           'a failed write changes neither the file nor the switch image')
-    m = menu_machine(page); m.fs[START] = b'0\n'; boot(m); m.top_main = HOME_WIN; m.window = 0x20002000
-    m.call(on_row, a0=rowsM + 12 * settings_i)
-    m.window = 0x20003000
-    m.call(on_row, a0=rowsS + 12 * homeset_i)
-    expect(switch_shows(m, start_i) is False, 'with Shanling saved the Home Screen page opens with the switch off')
+    r = m.call(PSYMS['home_toggle'])
+    expect(r == 0xffffffff and m.fs.get(START) == b'1\n' and m.call(PSYMS['home_start']) == 1 and START + '.tmp' not in m.fs,
+           'a failed write changes neither the file nor home_start')
+    m = menu_machine(page); m.fs[START] = b'0\n'; boot(m)
+    expect(m.call(PSYMS['home_start']) == 0, 'with Shanling saved home_start is off')
     # 15b. never a blank Home (audit): the menu is Home (grid hidden), then Start in is switched to Shanling without
     #      "Shanling Home": the go-home path closes the menus and Home comes to the foreground with no menu to follow
     def grid_shown(m): return ('widget_set_visible', m.widgets[GRID], 1) in m.calls and ('widget_set_sensitive', m.widgets[GRID], 1) in m.calls
@@ -594,6 +547,97 @@ def home_tests(expect, page):
     # 16. the menu's other rows are unchanged by all this
     m = armed(); m.call(on_row, a0=rowsM + 12 * next(i for i, r in enumerate(page.rows) if r.action == pod_pages.ACT_PLAYER))
     expect('on_backtoplayer_onclick' in m.names(), 'Now Playing still goes to the player')
+
+    # 17. boot resume swap (Memory Playback / Car Mode): after hm_arm() writes the marker, if stock home_page_init
+    # left playing_page on top (and not AirPlay / DLNA), swap it to standalone LVGL Now Playing and close stock playing_page.
+    class SwapHM(HM):
+        def __init__(self):
+            super().__init__()
+            self.lv_page_rc, self.lv_radio_rc, self.play_type, self.radio_on, self.playing_rec = 0, 0, 0, 0, 0x25000000
+            for sym in ('lvplay_open_page', 'lvplay_open_radio', 'rd_running', 'cc_playing', 'mclGetPlayType'):
+                addr = PSYMS.get(sym) or (pod.FUNCTIONS[sym][2] if sym in pod.FUNCTIONS else 0)
+                if addr: self.handlers[addr] = sym
+
+        def _hook(self, u, address, size, _):
+            name = self.handlers.get(address, '')
+            if name == 'lvplay_open_page':
+                self.calls.append(('lvplay_open_page', u.reg_read(UC_MIPS_REG_A0)))
+                ret = self.lv_page_rc
+            elif name == 'lvplay_open_radio':
+                self.calls.append(('lvplay_open_radio',))
+                ret = self.lv_radio_rc
+            elif name == 'rd_running':
+                ret = self.radio_on
+            elif name == 'cc_playing':
+                ret = self.playing_rec
+            elif name == 'mclGetPlayType':
+                ret = self.play_type
+            else:
+                return super()._hook(u, address, size, _)
+            u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+
+    def make_swap(win_name='playing_page', opened=1, pt=0, rec=0x25000000, lv_rc=0, radio=0):
+        m = SwapHM()
+        w = m.alloc(0x80)
+        m.setword(w + O['W_NAME'], m.cstr(win_name))
+        m.top_main = w
+        m.home_opened = opened
+        m.play_type = pt
+        m.playing_rec = rec
+        m.lv_page_rc = lv_rc
+        m.radio_on = radio
+        return m, w
+
+    # Opened stock playing_page with active local track -> marker first, then lvplay_open_page(0), then window_close
+    m, pw = make_swap(opened=1)
+    boot(m)
+    ir = next(i for i, c in enumerate(m.calls) if c[0] == 'rename' and c[2] == RUN)
+    il = next((i for i, c in enumerate(m.calls) if c == ('lvplay_open_page', 0)), -1)
+    ic = next((i for i, c in enumerate(m.calls) if c == ('window_close', pw)), -1)
+    expect(RUN in m.fs and 0 <= ir < il < ic,
+           f'boot resume (opened playing_page): marker written before lvplay_open_page(0), then stock closed ({m.calls})')
+
+    # Unopened stock playing_page -> defers window_close to EVT_WINDOW_OPEN
+    m, pw = make_swap(opened=0)
+    boot(m)
+    open_bind = [c for c in m.calls if c[0] == 'widget_on' and c[1] == pw and c[2] == O['EVT_WINDOW_OPEN']]
+    expect(('lvplay_open_page', 0) in m.calls and ('window_close', pw) not in m.calls and len(open_bind) == 1,
+           f'boot resume (unopened playing_page): opens LVGL and defers close to EVT_WINDOW_OPEN ({m.calls})')
+    m.calls = []
+    m.call(open_bind[0][3], a0=open_bind[0][4], a1=0)
+    expect(('window_close', pw) in m.calls, 'deferred EVT_WINDOW_OPEN handler closes stock playing_page')
+
+    # AirPlay / DLNA / HiFi / Tidal -> stay on stock playing_page
+    for pt, label in ((O['QP_STREAM_A'], 'AirPlay'), (O['QP_STREAM_B'], 'DLNA'),
+                      (O['QP_STREAM_C'], 'HiFi'), (O['QP_STREAM_D'], 'Tidal')):
+        m, pw = make_swap(pt=pt)
+        boot(m)
+        expect(('lvplay_open_page', 0) not in m.calls and ('window_close', pw) not in m.calls,
+               f'boot resume under {label} stays on stock playing_page')
+
+    # lvplay_open_page fails -> keep stock playing_page open
+    m, pw = make_swap(lv_rc=-1)
+    boot(m)
+    expect(('lvplay_open_page', 0) in m.calls and ('window_close', pw) not in m.calls,
+           'boot resume: failed LVGL open keeps stock playing_page open')
+
+    # No playing track / other top window / crash guard tripped (BAD_NOTE) / kill switch -> no swap
+    m, pw = make_swap(rec=0)
+    boot(m)
+    expect(('lvplay_open_page', 0) not in m.calls and ('window_close', pw) not in m.calls,
+           'boot resume with cc_playing()==NULL stays on stock playing_page')
+    m, pw = make_swap(win_name='guide_page')
+    boot(m)
+    expect(('lvplay_open_page', 0) not in m.calls and ('window_close', pw) not in m.calls,
+           'non-playing_page top window is left untouched')
+    for label, setup in (('BAD_NOTE (crash fallback)', lambda m: m.fs.__setitem__(BAD, b'1\n')),
+                         ('kill switch', lambda m: m.present.add(KILL_SD))):
+        m, pw = make_swap()
+        setup(m)
+        boot(m)
+        expect(('lvplay_open_page', 0) not in m.calls and ('window_close', pw) not in m.calls,
+               f'boot resume with {label} does not open LVGL or close stock playing_page')
 
 
 def run(ctx):

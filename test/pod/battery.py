@@ -278,31 +278,20 @@ def run(ctx):
            f'the Battery page lists the Battery Percentage switch row and its note, then Charge Limit and the Battery History row (its page: test/pod/batthist.py) ({layout})')
     expect(not any(r.action == P.ACT_BATTPCT for r in P.HOMESET_PAGE.rows) and 'Hdr:Status Bar' not in lay(P.HOMESET_PAGE) and lay(P.HOMESET_PAGE)[-2:] == ['Row:Regenerate Daily Mix', 'Note:A new mix the next time Home opens'],
            'the Home Screen page has no Status Bar header or Battery Percentage row; Regenerate Daily Mix stays last')
-    S = P.SETTINGS_PAGE
-    hs_i = next(i for i, r in enumerate(S.rows) if r.action == P.ACT_PAGE and r.arg == P.BATTERY_PAGE_INDEX)
-    rows_s = PSYMS[f'pod_rows_{P.SETTINGS_PAGE_INDEX}']; on_row = PSYMS['on_row']
-
-    def open_home(saved=None):
+    def sw_get(saved=None):
         m = Machine()
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(len(S.rows))] + [f'pod_switch{bp_i}'])}
         if saved is not None: m.fs[FILE] = saved
-        m.call(on_row, a0=rows_s + 12 * hs_i, count=3000000)
-        return m
+        return m, m.call(PSYMS['pod_switch_get'], a0=P.ACT_BATTPCT, count=2000000)
 
-    def images(m): return [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_switch{bp_i}']]
-
-    m = open_home()
-    expect(('window_open', H.key) in m.calls and images(m) == ['sset_off'] and FILE not in m.fs, 'the page opens with nothing saved: the switch is off and nothing is written (the default)')
+    m, st = sw_get()
+    expect(st == 0 and FILE not in m.fs, 'with nothing saved: the switch is off and nothing is written (the default)')
     for data, on in ((b'1\n', 1), (b'0\n', 0), (b'', 0)):
-        expect(images(open_home(data)) == [('sset_on' if on else 'sset_off')], f'saved {data!r}: the switch opens {"on" if on else "off"}')
-    m = open_home()
-    m.click(f'pod_row{bp_i}')
-    expect(m.fs.get(FILE) == b'1\n' and images(m)[-1] == 'sset_on', 'a tap on the row turns it on (saved, the switch on)')
-    m.click(f'pod_row{bp_i}')
-    expect(m.fs.get(FILE) == b'0\n' and images(m)[-1] == 'sset_off', 'and off again')
-    m = open_home(b'1\n'); m.fail.add(('write', FILE + '.tmp'))
-    m.click(f'pod_row{bp_i}')
-    expect(m.fs.get(FILE) == b'1\n' and images(m) == [], 'a failed save changes neither the file nor the switch')
+        expect(sw_get(data)[1] == on, f'saved {data!r}: the switch reads {"on" if on else "off"}')
+    m = Machine()
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_BATTPCT, count=3000000) == 1 and m.fs.get(FILE) == b'1\n', 'toggle turns it on (saved, returns 1)')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_BATTPCT, count=3000000) == 0 and m.fs.get(FILE) == b'0\n', 'and off again')
+    m = Machine(); m.fs[FILE] = b'1\n'; m.fail.add(('write', FILE + '.tmp'))
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_BATTPCT, count=3000000) == 0xffffffff and m.fs.get(FILE) == b'1\n', 'a failed save changes neither the file nor the switch')
     for loc in pod_i18n.LOCALES:
         expect(all(pod_i18n.TEXT[k][pod_i18n.table_for(loc)] for k in ('Battery Percentage', 'The exact charge beside the battery icon')), f'the row and note have a text in {loc}')
 
@@ -346,7 +335,7 @@ def run(ctx):
         expect(lab.type == 'label' and lab.get('visible') == 'false' and lab.get('sensitive') == 'false' and (lab.x, lab.y, lab.w, lab.h) == (img.x + body[0], img.y + body[1] + statusbar.PCT_DY, body[2], statusbar.PCT_PX)
                and all(v == (statusbar.PCT_RGB, str(statusbar.PCT_PX), statusbar.PCT_FACE, 'center', 'middle') for v in sty.values()) and statusbar.PCT_RGB == '#000000' and statusbar.PCT_FACE == 'lyrics',
                f'{what}: pod_pct{sfx} is a hidden, insensitive label over the battery body ({body[2]} px wide, PCT_PX high, PCT_DY below its top), black {statusbar.PCT_PX} px {statusbar.PCT_FACE} text, centred in every state')
-    expect({n.name for n in stock_bar.walk()} == {n.name for n in bar.walk()} - {'pod_bat_bg', 'pod_pct_bg', 'pod_pct', LEVEL, BOLT, BOLT_S, 'pod_shot', 'pod_lo', 'pod_sync', 'pod_sleep', 'pod_eq'},
+    expect({n.name for n in stock_bar.walk()} == {n.name for n in bar.walk()} - {'pod_bat_bg', 'pod_pct_bg', 'pod_pct', LEVEL, BOLT, BOLT_S, 'pod_shot', 'pod_lo', 'pod_sync', 'pod_sleep', 'pod_eq', 'pod_shuf'},
            'no stock widget is renamed or removed (the battery\'s three widgets and the other marks are the only additions)')
     # layout: the group is right-aligned from its right edge (4 px before the outline); the number is inside the battery, so it takes no room in the group. Every icon's ink must stay clear of the clock.
     from PIL import Image

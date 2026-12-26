@@ -6,8 +6,7 @@ from harness import *   # noqa: F401,F403  (test/patch.py initialises the harnes
 
 PCN = sibling('pcnet')
 PCP = PCN.PCP
-PSH = sibling('pcshow')
-DL = PSH.DL
+DL = sibling('pcdl')
 RD, PN = PCN.ROOT_DIR, dict(PCN.PN, CANCELLED=12)
 ARCH_MAX, ARCH_BYTES = 2000, 1572864
 AR = dict(IDLE=0, RUNNING=1, DONE=2, FAILED=3)
@@ -283,32 +282,6 @@ def keep_tests(ctx):
 def reads_of(m, name): return [c for c in m.calls if c[0] in ('open', 'fopen') and isinstance(c[1], str) and c[1].endswith(name)]
 
 
-def markall_tests(ctx):
-    """Mark All as Played on a list longer than the old ring (512 places): every mark is kept, the places of other shows too, and the ring is written once."""
-    expect = ctx.expect
-    RP, DEEP = PSH.RP, PSH.DEEP
-    N = 520
-
-    def card(mm):
-        PSH.deep_card(mm)
-        mm.put(f'{RP}/{DEEP}/.archive', eps_text(*[dict(g=f'z{i}', p=1000 + i, f=f'z{i}.mp3', t=f'Z {i}', u=f'https://cdn.example/z{i}.mp3') for i in range(N - 1, -1, -1)]))
-    m = PSH.machine(card=card); PSH.open_show(m)
-    PCP.tap(m, 150, PCP.hdr(m) + 8 * PCP.CELL + O['PS_MORE_H'] // 2, off=max(0, m.props[(m.sv, 'virtual_h')] - 400))   # (See All (528): the page with every episode)
-    other = PCP.pc_hash(f'{RP}/Alpha Show/ep1.mp3')
-    m.call(PSYMS['pc_mark'], a0=other, a1=1, count=2000000)   # (another show's mark, the ring's oldest slot after the marks below)
-    h_z = lambda i: PCP.pc_hash(f'{RP}/{DEEP}/z{i}.mp3')
-    RING = sibling('podcasts').RING
-    before = m.fs.get(RING)
-    PCP.click(m, 'btn_more')
-    m.calls = []
-    PCP.click(m, 'pg_sh_markall')
-    writes = [c for c in m.calls if c[0] == 'rename' and c[2] == RING]
-    st = [m.state(h_z(i))[0] for i in range(N)]
-    expect(all(s == 2 for s in st), f'{N} episodes of an archive: every one is played after Mark All as Played on the All Episodes page ({st.count(2)} of {N})')
-    expect(m.state(other)[0] == 2, 'the mark another show had is kept')
-    expect(m.fs.get(RING) != before and len(writes) == 1, f'the ring is written once, not once a mark ({len(writes)} renames)')
-    expect(O['PC_RING_SLOTS'] >= 2 * ARCH_MAX, 'the ring holds two lists of the longest show')
-
 
 def refresh_tests(ctx):
     """A refresh writes the newest 20 into .episodes as before and merges the items its archive lacks into .archive (no full fetch): newest first, no duplicates, at most 2000 lines and 1.5 MiB, a failure of the
@@ -379,27 +352,6 @@ def refresh_tests(ctx):
            'Unsubscribe with no file left removes .archive with .episodes and .show')
 
 
-def select_tests(ctx):
-    """Select mode on a list longer than the old 300: the marks, Select All and Delete reach the last row."""
-    expect = ctx.expect
-    SEL = sibling('pcsel')
-    RP, DEEP = PSH.RP, PSH.DEEP
-
-    def card(mm):
-        PSH.deep_card(mm)
-        mm.put(f'{RP}/{DEEP}/.archive', eps_text(*[dict(g=f'z{i}', p=1000 + (999 - i), f=f'z{i}.mp3', t=f'Z {i}', u=f'https://cdn.example/z{i}.mp3') for i in range(1000)]))
-        mm.put(f'{RP}/{DEEP}/z0.mp3', b'audio')      # the oldest episode of 1008: its row is the last
-    m = PSH.machine(card=card); PSH.open_show(m)
-    n = len(episodes(m, show_addr(m, DEEP), ARCH_MAX))
-    expect(n == 1008, f'the list holds the .episodes entries and the 1000 of the archive ({n})')
-    SEL.start_select(m)
-    m.calls = []
-    PCP.click(m, 'btn_selall')
-    expect(('widget_set_text_utf8', m.widgets['label_title'], '5 Selected') in m.calls, 'Select All marks the five episodes with a file (three, a .part and the archive\'s oldest)')
-    m.confirm_yes = True; m.calls = []
-    PCP.click(m, 'pg_del')
-    expect(f'{RP}/{DEEP}/z0.mp3' not in m.fs and f'{RP}/{DEEP}/e0.mp3' not in m.fs, 'Delete removes the file of the last row (row 1007) as well as the first')
-
 
 def download_tests(ctx):
     expect = ctx.expect
@@ -418,33 +370,6 @@ def download_tests(ctx):
     m.call(PSYMS['pc_mark'], a0=got['Old']['hash'], a1=1, count=2000000)
     expect(m.state(got['Old']['hash'])[0] == 2, 'a played mark keys on its file as for any episode')
 
-
-def row_tests(ctx):
-    expect = ctx.expect
-    tx = lambda m, off, style='label_ps_ctitle': [(t, r) for (t, r), s in zip(*PCP.paint(m, off)[1:3]) if s == style]
-    bottom = lambda m: max(0, m.props[(m.sv, 'virtual_h')] - 400)
-    m = PSH.machine(); PSH.open_show(m)
-    h = m.props[(m.sv, 'virtual_h')]
-    rows = [t for t, _ in tx(m, bottom(m)) if t == 'See All']
-    expect(rows == ['See All'] and h == PSH.pod_show.content_height(PCP.hdr(m), 8, more=True), f'a subscribed show with no archive: the row under the last cell ({rows}, content {h})')
-    # the tap starts the job; the row reads Loading... while it runs
-    feed_xml = feed([item(i) for i in range(40, 0, -1)])
-    m.curl_site = lambda url, o: {'body': feed_xml}
-    m.thread = None
-    y = PCP.hdr(m) + 8 * PCP.CELL + 20
-    PCP.tap(m, 150, y, off=bottom(m))
-    expect(m.thread and m.thread[0] == PSYMS['pn_armain'] and state(m)[0] == AR['RUNNING'], 'a tap on the row starts the job')
-    expect([t for t, _ in tx(m, bottom(m), 'label_ps_cdim') if t == 'Loading…'] and not [t for t, _ in tx(m, bottom(m)) if t == 'See All'], 'the row reads Loading… while it runs')
-    m.call(m.thread[0], a0=m.thread[1], count=1 << 40)
-    m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    expect(state(m)[0] == AR['IDLE'] and f'{PSH.RP}/{PSH.DEEP}/.archive' in m.fs, 'the tick forgets the finished job; .archive is there')
-    expect(m.props[(m.sv, 'virtual_h')] > h + 20 * PCP.CELL and not [t for t, _ in tx(m, bottom(m)) if t in ('See All', 'Loading…')], 'the list now holds the archive (a longer list) and the row is gone')
-    # not for a show with no feed, a show that has an archive, a preview
-    m = PSH.machine(feed=False); PSH.open_show(m)
-    expect(not [t for t, _ in tx(m, bottom(m)) if t == 'See All'] and m.props[(m.sv, 'virtual_h')] == PSH.pod_show.content_height(PCP.hdr(m), 8), 'a show of copied files (no feed): no row')
-    m = PSH.machine(card=lambda mm: (PSH.deep_card(mm), mm.put(f'{PSH.RP}/{PSH.DEEP}/.archive', eps_text(dict(g='a', p=1, f='a.mp3', t='A', u='u')))))
-    PSH.open_show(m)
-    expect(not [t for t, _ in tx(m, bottom(m)) if t == 'See All'], 'a show that has an archive: no row')
 
 
 SE = sibling('pcsearch')
@@ -538,184 +463,4 @@ def retry_tests(ctx):
     expect(st == (AR['FAILED'], PN['CANCELLED']) and f'{RD}/A/.archive' not in m.fs, 'a cancel that comes with the last byte still leaves no archive')
 
 
-def page_tests(ctx):
-    """The row and the page around the job: the count, the failure that stays, leaving and returning, a cancel, the page closed or in the background."""
-    expect = ctx.expect
-    tx = lambda m, style='label_ps_ctitle': [t for (t, r), s in zip(*PCP.paint(m, bottom(m))[1:3]) if s == style][-1:]   # (the last text of the style: the row under the cells)
-    bottom = lambda m: max(0, m.props[(m.sv, 'virtual_h')] - 400)
-    row_y = lambda m: PCP.hdr(m) + 8 * PCP.CELL + 20
-    toasted = lambda m, word: word in str(m.calls)
-    tick = lambda m, fn='pg_tick': m.call(PSYMS[fn], a0=0, count=40000000)
-    dead = lambda u, o: {'rc': 6}
-    feed_xml = feed([item(i) for i in range(40, 0, -1)])
-
-    def shown(site):
-        m = PSH.machine(); PSH.open_show(m)
-        m.curl_site = site
-        m.thread = None
-        PCP.tap(m, 150, row_y(m), off=bottom(m))
-        return m
-
-    # 1. The count: Loading… at first, then Loading… and the items so far, refreshed by the page's tick; a tap while it loads does nothing
-    m = shown(lambda u, o: {'body': feed_xml})
-    th = m.thread
-    expect(tx(m, 'label_ps_cdim') == ['Loading…'], f'the row reads Loading… before the first item ({tx(m, "label_ps_cdim")})')
-    m.setword(count_addr(m), 340)
-    tick(m)
-    expect(tx(m, 'label_ps_cdim') == ['Loading… 340'], f'with 340 items written: Loading… 340 ({tx(m, "label_ps_cdim")})')
-    m.thread = None
-    PCP.tap(m, 150, row_y(m), off=bottom(m))
-    expect(m.thread is None and state(m)[0] == AR['RUNNING'], 'a tap on the row while it loads does nothing')
-    PCN.work(m, th)
-    tick(m)
-    expect(state(m)[0] == AR['IDLE'] and tx(m) not in (['See All'], ['Loading…']), 'the job ended: the row is gone with the long list')
-
-    # 2. A failure: toast on that show, the reason and the hint stay on the row, leaving and returning keeps them, a tap retries
-    m = shown(dead)
-    PCN.work(m, m.thread)
-    tick(m)
-    expect(toasted(m, "Can't connect") and state(m)[0] == AR['IDLE'] and tx(m) == ["Can't connect \u00b7 Tap to Retry"], f'a failure: the toast, then the reason and the hint on the row ({tx(m)})')
-    PCP.click(m, 'btn_return')
-    PSH.open_show(m)
-    expect(tx(m) == ["Can't connect \u00b7 Tap to Retry"], 'leaving the show and coming back: the row still says why')
-    m.curl_site = lambda u, o: {'body': feed_xml}; m.thread = None
-    PCP.tap(m, 150, row_y(m), off=bottom(m))
-    expect(m.thread and m.thread[0] == PSYMS['pn_armain'] and tx(m, 'label_ps_cdim') == ['Loading…'], 'a tap on it retries: Loading… again')
-    PCN.work(m, m.thread)
-    tick(m)
-    expect(f'{PSH.RP}/{PSH.DEEP}/.archive' in m.fs and 'Retry' not in str(tx(m)), 'the retry succeeded: the archive, no hint')
-
-    # 3. The job ends while the user is on another page of Podcasts: no toast, the hint is on the row when the show is opened again
-    m = shown(dead)
-    th = m.thread
-    PCP.click(m, 'btn_return')
-    PCN.work(m, th)
-    tick(m)
-    expect(not toasted(m, "Can't connect") and state(m)[0] == AR['IDLE'], 'a failure while the Shows level is open: no toast, the finished job is forgotten')
-    PSH.open_show(m)
-    expect(tx(m) == ["Can't connect \u00b7 Tap to Retry"], 'opening the show: the reason and the hint')
-    # (the job that runs on while the user is elsewhere: coming back shows the live count)
-    m = shown(lambda u, o: {'body': feed_xml})
-    PCP.click(m, 'btn_return'); PSH.open_show(m); m.setword(count_addr(m), 12); tick(m)
-    expect(state(m)[0] == AR['RUNNING'] and tx(m, 'label_ps_cdim') == ['Loading… 12'], 'leaving the show while the job runs and coming back: the job went on, the row shows the count')
-
-    # 4. Another job takes the worker (the page's way: a job that runs is cancelled): the archive job stops, leaves nothing, shows no toast; the downloads that ran beside it go on
-    m = shown(lambda u, o: {'body': feed_xml})
-    th = m.thread
-    r, dth = DL.add(m, 'e5.mp3', PSH.DEEP)
-    expect(r == 0 and dth and dth[0] == PSYMS['pn_dmain'] and m.call(PSYMS['pn_dl_running'], count=2000) == 1 and m.call(PSYMS['pn_job_busy'], count=2000) == 1, 'a download queued while the job runs starts its own thread at once')
-    m.call(PSYMS['pg_srch_leave'], count=2000000)
-    m.curl_site = lambda u, o: dict({'body': feed_xml, 'chunk': 200}, xfer=lambda url, sent, total: None)
-    PCN.work(m, th)
-    m.calls = []; m.thread = None
-    tick(m)
-    expect(state(m)[0] == AR['IDLE'] and not toasted(m, 'connect') and f'{PSH.RP}/{PSH.DEEP}/.archive' not in m.fs and f'{PSH.RP}/{PSH.DEEP}/.archive.tmp' not in m.fs
-           and m.thread is None and m.call(PSYMS['pn_dl_running'], count=2000) == 1 and tx(m) == ['See All'],
-           'cancelled by another job: no archive, no temp file, no toast, the row as before; the tick starts no second download thread, the first one still runs')
-    m.curl_site = DL.server(DL.DATA)
-    DL.work(m, dth)
-    expect(m.call(PSYMS['pn_dl_running'], count=2000) == 0 and m.call(PSYMS['pn_dl_count'], count=2000) == 0 and m.fs.get(f'{PSH.RP}/{PSH.DEEP}/e5.mp3') == DL.DATA, 'and the download then finishes: the episode is a file')
-
-    # 5. The device is kept awake while the job runs; the end is seen by that timer when the page's own is stopped (another page in front)
-    m = shown(lambda u, o: {'body': feed_xml})
-    th = m.thread
-    expect(('timer_add', PSYMS['pg_awake_tick'], 1000) in m.calls or any(c[0] == 'timer_add' and c[1] == PSYMS['pg_awake_tick'] for c in m.calls), 'the job armed the downloads\' timer')
-    m.calls = []
-    r = tick(m, 'pg_awake_tick')
-    expect(r == O['RET_REPEAT'] and [c for c in m.calls if c[0] == 'reset_poweroptions_timer'] == [('reset_poweroptions_timer', 1, 1, 0)], 'while the job runs the timer calls reset_poweroptions_timer(1, 1, 0) and goes on, as for a download')
-    fn, c = m.bound[(m.window, O['EVT_WINDOW_TO_BG'])]; m.call(fn, a0=c, a1=0, count=4000000)
-    r, dth = DL.add(m, 'e5.mp3', PSH.DEEP)
-    PCN.work(m, th)
-    m.thread = None
-    tick(m, 'pg_awake_tick')
-    expect(state(m)[0] == AR['IDLE'] and m.thread is None and m.call(PSYMS['pn_dl_running'], count=2000) == 1, 'the page in the background: the downloads\' timer forgets the finished job; the download thread that ran beside it still runs, none is started')
-
-    # 6. The page is closed while the job runs: the job is cancelled, a timer with no page forgets it once the worker is free; the downloads run beside it
-    m = shown(lambda u, o: {'body': feed_xml})
-    th = m.thread
-    r, dth = DL.add(m, 'e5.mp3', PSH.DEEP)
-    fn, c = m.bound[(m.window, O['EVT_DESTROY'])]
-    m.call(fn, a0=c, a1=0, count=20000000)
-    expect(any(c[0] == 'timer_add' and c[1] == PSYMS['pg_resume_tick'] for c in m.calls), 'closing the page: a resume timer is armed')
-    m.thread = None
-    r = tick(m, 'pg_resume_tick')
-    expect(r == O['RET_REPEAT'] and m.thread is None, 'the worker is still busy: the resume timer waits')
-    PCN.work(m, th)
-    r = tick(m, 'pg_resume_tick')
-    expect(r == 0 and state(m)[0] == AR['IDLE'] and f'{PSH.RP}/{PSH.DEEP}/.archive' not in m.fs and m.thread is None and m.call(PSYMS['pn_dl_running'], count=2000) == 1 and dth and dth[0] == PSYMS['pn_dmain'],
-           'the job ended cancelled: the timer ends, no archive, no download thread started (the one beside the job still runs)')
-
-
-def spin_tests(ctx):
-    """The See All row's spinner (patch/podcasts.c pg_spin_*): the Wi-Fi page's 14 px frame left of the dim text while the job runs, turned by its own 250 ms timer, gone (and the timer with it) when the row is idle,
-    failed, ended, left, or the page is closed."""
-    expect = ctx.expect
-    bottom = lambda m: max(0, m.props[(m.sv, 'virtual_h')] - 400)
-    row_y = lambda m: PCP.hdr(m) + 8 * PCP.CELL + 20
-    tick = lambda m, fn='pg_tick': m.call(PSYMS[fn], a0=0, count=40000000)
-    dead = lambda u, o: {'rc': 6}
-    feed_xml = feed([item(i) for i in range(40, 0, -1)])
-    spin = lambda m: [b for b in PCP.paint(m, bottom(m))[0] if m.bitmaps[b[0]][1:] == (14, 14)]
-    adds = lambda m: [t for t in m.timers if t[0] == PSYMS['pg_spin_tick']]   # (every timer_add of the machine, in order)
-    dim = lambda m: [r for (t, r), st in zip(*PCP.paint(m, bottom(m))[1:3]) if st == 'label_ps_cdim']
-    RR = O['RET_REPEAT']
-
-    def shown(site, tap=True):
-        m = PSH.machine()
-        for i in range(8): m.images[f'wf_spin{i}'] = (14, 14, bytes((0x55, 0x55, 0x55, 255)) * 196)   # (the Wi-Fi page's frames as cc_decode flattens them over black)
-        PSH.open_show(m)
-        m.curl_site = site
-        m.thread = None
-        if tap: PCP.tap(m, 150, row_y(m), off=bottom(m))
-        return m
-
-    # 1. Idle: no spinner, no timer; the job starts: one spinner at the text's left edge, the text after it, one 250 ms timer
-    m = shown(lambda u, o: {'body': feed_xml}, tap=False)
-    expect(spin(m) == [] and not adds(m) and dim(m) == [], 'the idle row ("See All"): no spinner, no timer')
-    PCP.tap(m, 150, row_y(m), off=bottom(m))
-    th = m.thread
-    sp = spin(m)
-    expect(len(sp) == 1 and sp[0][2][0] == O['PS_CELL_X'] and sp[0][2][2:] == (14, 14) and dim(m)[0][0] == O['PS_CELL_X'] + 14 + O['PS_SPIN_GAP'],
-           f'the job runs: one 14 px spinner at x {O["PS_CELL_X"]}, the dim text after it ({[b[2] for b in sp]}, {dim(m)})')
-    expect(len(adds(m)) == 1 and (PSYMS['pg_spin_tick'], O['PS_SPIN_MS']) in m.timers and O['PS_SPIN_MS'] == 250, 'one timer of 250 ms')
-    # 2. The frame advances with the timer (eight frames, then round)
-    seen = [sp[0][0]]
-    for _ in range(8):
-        expect(tick(m, 'pg_spin_tick') == RR, 'the timer goes on while the row is busy')
-        seen.append(spin(m)[0][0])
-    expect(len(set(seen[:8])) == 8 and seen[8] == seen[0] and seen[1] != seen[0], f'each tick shows the next frame, eight of them ({len(set(seen[:8]))} different)')
-    expect(len(adds(m)) == 1, 'the page tick does not add a second timer while one runs')
-    tick(m)
-    expect(len(adds(m)) == 1, 'the page tick does not add a second timer')
-    # 3. The job ends: no spinner, the timer ends itself (RET_OK) and its handle is forgotten, so the next job arms another
-    PCN.work(m, th)
-    tick(m)
-    expect(state(m)[0] == AR['IDLE'] and tick(m, 'pg_spin_tick') != RR and spin(m) == [], 'the job ended: the timer ends and no spinner is drawn')
-    # 4. A failure: no spinner, the reason on the row at the text's own place
-    m = shown(dead)
-    expect(len(spin(m)) == 1, 'a second show: the spinner while it loads')
-    PCN.work(m, m.thread)
-    tick(m)
-    expect(spin(m) == [] and dim(m) == [] and tick(m, 'pg_spin_tick') != RR, 'a failure: no spinner, the timer ended')
-    expect(any(r[0] == O['PS_CELL_X'] for (t, r), st in zip(*PCP.paint(m, bottom(m))[1:3]) if st == 'label_ps_ctitle' and t.endswith('Tap to Retry')), 'the failure text starts at the cell edge, not after a spinner')
-    # 5. Leaving the show ends the timer; coming back while the job runs arms it again
-    m = shown(lambda u, o: {'body': feed_xml})
-    PCP.click(m, 'btn_return')
-    expect(tick(m, 'pg_spin_tick') != RR, 'the Shows level: the timer ends')
-    PSH.open_show(m)
-    tick(m)
-    expect(len(adds(m)) == 2 and len(spin(m)) == 1, 'back on the show with the job still running: the spinner and a new timer')
-    # 6. The page closes: the spinner timer is removed (one timer_remove more than for a page whose spinner timer has ended)
-    def removes(m):
-        m.calls = []
-        fn, c = m.bound[(m.window, O['EVT_DESTROY'])]
-        m.call(fn, a0=c, a1=0, count=40000000)
-        return len([c for c in m.calls if c[0] == 'timer_remove'])
-    live = removes(shown(lambda u, o: {'body': feed_xml}))
-    m = shown(lambda u, o: {'body': feed_xml})
-    PCP.click(m, 'btn_return')
-    tick(m, 'pg_spin_tick')
-    expect(live == removes(m) + 1, 'closing the page removes the spinner timer')
-
-
-SECTIONS = [job_tests, retry_tests, model_tests, recent_tests, keep_tests, refresh_tests, download_tests, row_tests, page_tests, spin_tests, select_tests, markall_tests]
+SECTIONS = [job_tests, retry_tests, model_tests, recent_tests, keep_tests, refresh_tests, download_tests]

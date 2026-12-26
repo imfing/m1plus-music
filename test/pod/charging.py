@@ -3,7 +3,6 @@ lower, stock's USB DAC choice, unplug, kill switch, bad gauge, failed writes, th
 import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import cdefs
-import awtk_ui
 
 DEFS = cdefs.defines(os.path.join(ROOT, 'patch', 'charging.h'), strings=True)
 BDEFS = cdefs.defines(os.path.join(ROOT, 'patch', 'battery.h'), strings=True)
@@ -231,42 +230,26 @@ def settings_tests(ctx):
     for loc in pod_i18n.LOCALES:
         expect(all(pod_i18n.TEXT[k][loc] for k in ('Battery', 'Charge Limit', B.layout[1].text, B.layout[3].text, L.layout[-1].text)), f'the page texts have a translation in {loc}')
 
-    def page(index, saved, nrows, value=False):
+    def checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_CHGLIMSET, a1=r.arg, count=2000000) for r in L.rows]
+
+    def value(saved):
         m = CM()
         if saved is not None: m.fs[FILE] = saved
-        kinds = ['pod_value', 'pod_label'] if value else ['pod_check', 'pod_label']
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ['pod_row'] + kinds for i in range(nrows)])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, index)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        ok = m.call(PSYMS['pod_value_str'], a0=P.ACT_CHGLIM, a1=P.CHGLIMIT_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        return ok, m.read_cstr(buf)
 
-    def checks(m):
-        out = []
-        for i in range(5):
-            v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-            out.append(v[-1] if v else None)
-        return out
     for saved, want in ((None, [0, 0, 0, 0, 1]), (b'0\n', [1, 0, 0, 0, 0]), (b'3\n', [0, 0, 0, 1, 0]), (b'z', [0, 0, 0, 0, 1])):
-        m = page(P.CHGLIMIT_PAGE_INDEX, saved, 5)
-        expect(('window_open', L.key) in m.calls and checks(m) == want, f'saved {saved!r}: the picker\'s check {checks(m)}')
-    m = page(P.CHGLIMIT_PAGE_INDEX, None, 5)
-    m.click('pod_row1')
-    expect(m.fs.get(FILE) == b'1\n' and checks(m) == [0, 1, 0, 0, 0], 'a tap on 85%: saved, the check follows')
-    m.fail.add(('write', FILE + '.tmp')); m.calls = []; m.click('pod_row0')
-    expect(m.fs.get(FILE) == b'1\n' and not any(c[0] == 'widget_set_visible' for c in m.calls), 'a failed save: neither the file nor the check change')
+        m = CM()
+        if saved is not None: m.fs[FILE] = saved
+        expect(checks(m) == want, f'saved {saved!r}: the picker\'s check {checks(m)}')
+    m = CM()
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_CHGLIMSET, a1=85, count=3000000) != 0xffffffff and m.fs.get(FILE) == b'1\n' and checks(m) == [0, 1, 0, 0, 0], 'choosing 85%: saved, the check follows')
+    m.fail.add(('write', FILE + '.tmp'))
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_CHGLIMSET, a1=80, count=3000000) == 0xffffffff and m.fs.get(FILE) == b'1\n' and checks(m) == [0, 1, 0, 0, 0], 'a failed save: neither the file nor the check change')
     for saved, want in ((None, '100%'), (b'0\n', '80%'), (b'2\n', '90%')):
-        m = page(P.BATTERY_PAGE_INDEX, saved, 2, value=True)
-        got = [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == m.widgets['pod_value1']]
-        expect(got == [want], f'saved {saved!r}: the Charge Limit row shows {got}')
-    raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
-    tree = awtk_ui.parse(open(os.path.join(raw, 'm1plus_chargelimit.bin'), 'rb').read())
-    expect(all(tree.find(f'pod_check{i}').get('visible') == 'false' and tree.find(f'pod_check{i}').get('sensitive') == 'false' for i in range(5))
-           and tree.find('label_title').get('tr_text') == 'Charge Limit', 'the picker asset: five rows, a hidden insensitive check each')
-    bt = awtk_ui.parse(open(os.path.join(raw, 'm1plus_battery.bin'), 'rb').read())
-    st = awtk_ui.parse(open(os.path.join(raw, 'm1plus_settings.bin'), 'rb').read())
-    expect(bt.find('pod_row0').find('pod_icon').get('image') == 'pod_ci_battery_charging' and bt.find('pod_row1').find('pod_icon').get('image') == 'pod_ci_battery_medium' and bt.find('label_title').get('tr_text') == 'Battery'
-           and st.find(f'pod_row{labels.index("Battery")}').find('pod_icon').get('image') == 'pod_ci_battery_full', 'the glyphs: battery-full on Settings, battery-charging on Battery Percentage, battery-medium on Charge Limit')
+        expect(value(saved) == (1, want), f'saved {saved!r}: the Charge Limit row shows {value(saved)}')
 
 
 SECTIONS = [limit_tests, hold_tests, release_tests, settings_tests]

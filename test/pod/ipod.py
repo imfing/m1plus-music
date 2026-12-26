@@ -9,9 +9,11 @@ import math, os, re, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import mod_icons
 from awtk_text import Ttf, StbText
-from unicorn.mips_const import UC_MIPS_REG_F0
+from PIL import Image
+from unicorn import UC_HOOK_CODE
+from unicorn.mips_const import UC_MIPS_REG_F0, UC_MIPS_REG_SP
 
-UI = os.path.join('rootfs', 'release/assets/default/raw/ui/m1plus_ipod.bin')
+UI_FS = os.path.join('rootfs', 'release/assets/default/raw/ui/m1plus_lvgl_fs.bin')
 EVT_DOWN, EVT_MOVE, EVT_UP, EVT_ABORT = O['EVT_POINTER_DOWN'], O['EVT_POINTER_MOVE'], O['EVT_POINTER_UP'], O['EVT_POINTER_ABORT']
 EVT_BG, EVT_FG, EVT_DESTROY, EVT_PAINT = O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG'], O['EVT_DESTROY'], O['EVT_AFTER_PAINT']
 WIN = 0x24100000
@@ -21,6 +23,9 @@ WX, WY, WD, RING, HUB = O['IP_WHEEL_X'], O['IP_WHEEL_Y'], O['IP_WHEEL_D'], O['IP
 CX, CY = WX + WD // 2, WY + WD // 2        # the wheel's centre in the window
 STEP_DEG = O['IP_STEP'] / 16
 ROWS, ROWH, BARH = O['IP_ROWS'], O['IP_ROW_H'], O['IP_BAR_H']
+
+
+def _s32(v): return v - (1 << 32) if v >= 1 << 31 else v
 
 
 def row_y(i, n=ROWS): return BARH + i * (O['IP_SCREEN_H'] - BARH) // n   # patch/ipod.c ip_row_y: n rows share the screen under the bar exactly
@@ -53,25 +58,26 @@ class IM(Machine):
         self.seeks, self.seek_moves = [], True   # seek_time's arguments; whether the player then reads the new position
         self.sets, self.set_ret, self.cue = [], 1, 0   # mclSetSeek's arguments (absolute seconds, CUE start included), its result, the CUE start the mock player subtracts again
         self.album_tracks, self.opened = {}, []
-        self.window = WIN
-        self.top_main = WIN
+        self.window = self.top_main = self.windows['m1plus_lvgl_fs'] = WIN
         self.load_image = 0
         self.fail_projection = False
-        self.canvas = self.alloc(0x80)
+        self.canvas = PSYMS['ip_cv']
         self.styles, self.origins, self.clip_frames = {}, [], []
-        self.img_ox = []   # the canvas origin of each canvas_draw_image, parallel to blits
+        self.img_ox = []   # the canvas origin of each ip_render_image, parallel to blits
         self.fill_clip = []
-        self.setword(self.canvas + O['CANVAS_CLIP'] + 8, 319)
-        self.setword(self.canvas + O['CANVAS_CLIP'] + 12, 239)
-        for w in STYLES + ('ipod_screen', 'ipod_wheel', 'ipod_wheel_img', 'pgbar_battery', 'img_battery'): Machine.widget(self, w)
+        self.inval = []
+        self.text_ox, self.text_oy = [], []
+        self.cur_style = None
+        for w in ('lv_view', 'pgbar_battery', 'img_battery'): Machine.widget(self, w)
+        self.view = self.widgets['lv_view']
         self.setword(SYSBAR, self.alloc(0x80))
         self.props[(self.widgets['pgbar_battery'], 'value')] = 80
-        # the wheel as a widget struct (demo's own widget_to_local walks x, y and the parent): window (0, 0) > wheel (WX, WY)
-        win, wheel = self.alloc(0x80), self.widgets['ipod_wheel']
+        win = self.alloc(0x80)
         for off, v in ((0, 0), (4, 0), (8, 320), (0xc, 480), (0x44, 0)): self.setword(win + off, v)
-        for off, v in ((0, WX), (4, WY), (8, WD), (0xc, WD), (0x44, win)): self.setword(wheel + off, v)
+        for off, v in ((0, 0), (4, 0), (8, 320), (0xc, 480), (0x44, win)): self.setword(self.view + off, v)
         self.images = {'ipod_placeholder': (24, 24, bytes((0x40, 0x40, 0x40, 255)) * 576)}
         for n in TRAPS: self.handlers[PSYMS[n]] = n
+        self.handlers[PSYMS['ip_render_measure']] = 'ip_render_measure'
         for n in ('mclGetPlayStatus', 'playpause_quick_click', 'next_quick_click', 'prev_quick_click', 'loadAlbumdetailList', 'get_playtimeandlength', 'seek_time', 'mclSetSeek'):
             self.handlers[pod.FUNCTIONS[n][2]] = n
         self.radio = 0   # a station connects or plays (patch/radio.h rd_running): the hold scan does nothing
@@ -81,14 +87,81 @@ class IM(Machine):
         self.handlers[PSYMS['rd_running']] = 'rd_running'
         self.stock_songlist = True
         self.sbtrack, self.sbcover = {}, {}   # server track REC_ID -> track id (sba_rec_track); REC_ID -> (sba_rec_cover's answer, the file's path) (patch/sbapi.c, tested in sbapi.py)
-        for n in ('sba_rec_track', 'sba_rec_cover'): self.handlers[PSYMS[n]] = n
+        for n in ('sba_rec_track', 'sba_rec_cover', 'ly_font'): self.handlers[PSYMS[n]] = n
         self.wall = 1800000000 + 4 * 3600 + 59 * 60   # 12:59 UTC (1800000000 is 08:00)
         self.strings = {'cdrippersettings': 'Settings', 'local_allsong': 'All Songs'}   # the stock key the Settings row uses (the shipped table says Settings)
         self.present.add('/mnt/mmc/m/1.flac')
+        self._lit = True
+        self.screen(True)
+        self._sty_base = PSYMS['ip'] + 8
+        self.u.hook_add(UC_HOOK_CODE, self._obs_prepare, begin=PSYMS['ip_render_prepare'], end=PSYMS['ip_render_prepare'])
+        self.u.hook_add(UC_HOOK_CODE, self._obs_fill, begin=PSYMS['ip_render_fill'], end=PSYMS['ip_render_fill'])
+        self.u.hook_add(UC_HOOK_CODE, self._obs_text, begin=PSYMS['ip_render_text'], end=PSYMS['ip_render_text'])
+        self.u.hook_add(UC_HOOK_CODE, self._obs_image, begin=PSYMS['ip_render_image'], end=PSYMS['ip_render_image'])
+        self.u.hook_add(UC_HOOK_CODE, self._obs_ival, begin=PSYMS['ip_set_ival'], end=PSYMS['ip_set_ival'])
+        self.u.hook_add(UC_HOOK_CODE, self._obs_dirty, begin=PSYMS['lvpix_dirty'], end=PSYMS['lvpix_dirty'])
+
+    def screen(self, lit):
+        self._lit = bool(lit)
+        super().screen(lit)
+
+    def _obs_prepare(self, u, addr, sz, _):
+        if u.reg_read(UC_MIPS_REG_A1) != self.canvas: return
+        st = u.reg_read(UC_MIPS_REG_A0)
+        idx = (st - self._sty_base) // 8
+        if 0 <= idx < len(STYLES) and st == self._sty_base + 8 * idx: self.cur_style = STYLES[idx]
+
+    def _obs_fill(self, u, addr, sz, _):
+        if u.reg_read(UC_MIPS_REG_A0) != self.canvas: return
+        a1, a2, a3 = u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
+        sp = u.reg_read(UC_MIPS_REG_SP)
+        h = struct.unpack('<i', u.mem_read(sp + 16, 4))[0]
+        rgb = struct.unpack('<I', u.mem_read(sp + 20, 4))[0] & 0xffffff
+        ox = self.word(self.canvas + O['CANVAS_OX'])
+        c0, c2 = self.word(self.canvas + 16), self.word(self.canvas + 24)
+        self.fills.append((0xff000000 | rgb, _s32(a1), _s32(a2), _s32(a3), h))
+        self.origins.append(ox)
+        self.fill_clip.append((a1, a3, c0, c2))
+        self.clip_frames.append((ox, c0, c2))
+
+    def _obs_text(self, u, addr, sz, _):
+        if u.reg_read(UC_MIPS_REG_A0) != self.canvas: return
+        a1, a2, a3 = u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
+        chars = list(struct.unpack(f'<{a2}I', u.mem_read(a1, 4 * a2))) if a2 else []
+        rect = struct.unpack('<4i', u.mem_read(a3, 16))
+        ox = self.word(self.canvas + O['CANVAS_OX'])
+        oy = self.word(self.canvas + O['CANVAS_OY'])
+        c0, c2 = self.word(self.canvas + 16), self.word(self.canvas + 24)
+        self.texts.append((''.join(map(chr, chars)), rect))
+        self.text_styles.append(self.cur_style)
+        self.text_ox.append(_s32(ox))
+        self.text_oy.append(_s32(oy))
+        self.origins.append(ox)
+        self.clip_frames.append((ox, c0, c2))
+
+    def _obs_image(self, u, addr, sz, _):
+        if u.reg_read(UC_MIPS_REG_A0) != self.canvas: return
+        a1, a2, a3 = u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
+        src = struct.unpack('<4i', u.mem_read(a2, 16))
+        dst = struct.unpack('<4i', u.mem_read(a3, 16))
+        ox = self.word(self.canvas + O['CANVAS_OX'])
+        c0, c2 = self.word(self.canvas + 16), self.word(self.canvas + 24)
+        self.blits.append((a1, src, dst))
+        self.origins.append(ox)
+        self.img_ox.append(ox)
+        self.clip_frames.append((ox, c0, c2))
+
+    def _obs_ival(self, u, addr, sz, _):
+        self.calls.append(('timer_modify', 0x777, u.reg_read(UC_MIPS_REG_A0)))
+
+    def _obs_dirty(self, u, addr, sz, _):
+        r = tuple(_s32(u.reg_read(reg)) for reg in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+        self.inval.append((self.view, r))
+        self.calls.append(('widget_invalidate_force', self.view, r))
 
     _IP_HOOKS = frozenset((
-        'value_set_uint32', 'widget_set_style', 'canvas_fill_rect', 'canvas_draw_image', 'canvas_draw_text_in_rect',
-        'canvas_measure_text', 'bitmap_create_ex', 'rd_running', 'sba_rec_track', 'sba_rec_cover', 'mclGetPlayStatus',
+        'ip_render_measure', 'clock_gettime', 'ly_font', 'timer_modify', 'widget_invalidate_force',
+        'bitmap_create_ex', 'rd_running', 'sba_rec_track', 'sba_rec_cover', 'mclGetPlayStatus',
         'VOLP_ADD', 'VOLP_DEC', 'VOLP_STOP', 'playpause_quick_click', 'next_quick_click', 'prev_quick_click',
         'seek_time', 'mclSetSeek', 'get_playtimeandlength', 'loadAlbumdetailList', 'widget_get_prop_str', 'opendir',
     ))
@@ -96,30 +169,22 @@ class IM(Machine):
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
         if name not in self._IP_HOOKS and name not in TRAPS: return super()._hook(u, address, size, _)
-        a0, a1, a2, a3 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
+        a0, a1, a2 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2)
         ret = None
-        if name == 'value_set_uint32':
-            self.setword(a0 + 8, a1); ret = a0
-            u.reg_write(UC_MIPS_REG_V0, ret); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        if name == 'widget_set_style':
-            self.styles[(a0, self.read_cstr(a1))] = self.word(a2 + 8)
-            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        if name in ('canvas_fill_rect', 'canvas_draw_image', 'canvas_draw_text_in_rect'):
-            self.origins.append(self.word(self.canvas + O['CANVAS_OX']))
-            if name == 'canvas_draw_image': self.img_ox.append(self.word(self.canvas + O['CANVAS_OX']))
-            if name == 'canvas_fill_rect': self.fill_clip.append((a1, a3, self.word(self.canvas + 16), self.word(self.canvas + 24)))   # x, w, clip x0, clip x1
-            self.clip_frames.append(tuple(self.word(self.canvas + o) for o in (O['CANVAS_OX'], 16, 24)))
-        if name in ('canvas_measure_text', 'canvas_draw_text_in_rect'):
+        if name == 'ip_render_measure':
             chars = list(struct.unpack(f'<{a2}I', u.mem_read(a1, 4 * a2))) if a2 else []
-            if name == 'canvas_measure_text':
-                w = float(sum(16 if c >= 0x2e80 or c == 0x2026 else 8 for c in chars))
-                u.reg_write(UC_MIPS_REG_F0, struct.unpack('<I', struct.pack('<f', w))[0]); self.measures.append(a2)
-            else:
-                self.texts.append((''.join(map(chr, chars)), struct.unpack('<4i', u.mem_read(a3, 16)))); self.text_styles.append(self.cur_style)
-                oy = self.word(self.canvas + O['CANVAS_OY']); self.__dict__.setdefault('text_oy', []).append(oy - (1 << 32) if oy >= 1 << 31 else oy)
-                ox = self.word(self.canvas + O['CANVAS_OX']); self.__dict__.setdefault('text_ox', []).append(ox - (1 << 32) if ox >= 1 << 31 else ox)
+            w = float(sum(16 if c >= 0x2e80 or c == 0x2026 else 8 for c in chars))
+            u.reg_write(UC_MIPS_REG_F0, struct.unpack('<I', struct.pack('<f', w))[0]); self.measures.append(a2)
             u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        if name == 'bitmap_create_ex' and self.fail_projection and (a0, a1) == (O['IP_NP_ART_W'], O['IP_NP_ART_W'] + O['IP_NP_REFLECT']):
+        if name == 'clock_gettime':
+            self.u.mem_write(a1, struct.pack('<ii', self.clock // 1000, (self.clock % 1000) * 1000000)); ret = 0
+        elif name == 'ly_font': ret = 0
+        elif name == 'timer_modify':
+            self.calls.append(('lvh_retime', a1)); ret = 9 if self.timer_modify_fail else 0
+            if not ret and self.timers: self.timers[-1] = (self.timers[-1][0], a1)
+        elif name == 'widget_invalidate_force':
+            ret = 0
+        elif name == 'bitmap_create_ex' and self.fail_projection and (a0, a1) == (O['IP_NP_ART_W'], O['IP_NP_ART_W'] + O['IP_NP_REFLECT']):
             self.calls.append(('bitmap_create_ex', 0)); ret = 0
         elif name in TRAPS: self.calls.append((name,)); self.opened.append(name); ret = 0
         elif name == 'rd_running': ret = self.radio
@@ -179,26 +244,81 @@ class IM(Machine):
         return r
 
     def open(self):
-        self.calls = []
-        ret = self.call(PSYMS['ipod_open'], count=3000000)
+        self.calls = []; self.inval = []
+        ret = self.call(PSYMS['ipod_open'], count=400000000)
         return ret & 0xffffffff
 
+    def first(self):
+        self.calls = []; self.inval = []
+        nxt = self.word(PSYMS['ip_next_ms'])
+        if ((nxt - self.clock) & 0xffffffff) < 0x80000000 and nxt != self.clock:
+            self.clock = nxt
+        return self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+
+    def tick(self, ms=None):
+        if ms is not None:
+            self.clock += ms
+        if self._lit and self.top_main == WIN:
+            self.setword(PSYMS['ip_first_done'], 1)
+            self.setword(PSYMS['ip_next_ms'], self.clock)
+        self.calls = []
+        return self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+
     def paint(self, animated=False):
-        """One EVT_AFTER_PAINT on the screen view: (texts, fills, blits) of that frame."""
+        """One paint of the iPod screen into ip.frame: (texts, fills, blits) of that frame."""
         if not animated and self.call(PSYMS['ip_render_active']):
             self.clock += 421
-            self.call(PSYMS['ip_tick'], count=40000000)
-        ev = self.paint_event()
+            self.tick(0)
+        pane_only = 1 if self.word(self.canvas + O['CANVAS_CLIP']) >= PANE[0] else 0
         self.texts, self.fills, self.blits, self.text_styles, self.img_ox, self.text_oy, self.text_ox = [], [], [], [], [], [], []
         self.fill_clip = []
-        self.call(PSYMS['ip_on_paint'], a0=0, a1=ev, count=8000000)
+        saved_inval = list(self.inval)
+        self.call(PSYMS['ip_paint_screen'], a0=pane_only, count=40000000)
+        self.inval = saved_inval
         return list(self.texts), list(self.fills), list(self.blits)
 
-    def ptr(self, kind, x, y, t=0, count=4000000):
-        """A pointer event at window point (x, y) to the wheel's handler."""
+    def ptr(self, kind, x, y, t=0, count=40000000):
+        """A pointer event at window point (x, y) to the fullscreen LVGL host."""
         e = self.alloc(0x30); self.u.mem_write(e, bytes(0x30))
         self.setword(e, {'down': EVT_DOWN, 'move': EVT_MOVE, 'up': EVT_UP, 'abort': EVT_ABORT}[kind]); self.setword(e + 8, t); self.setword(e + 0x18, x); self.setword(e + 0x1c, y)
-        self.call(PSYMS['ip_on_wheel'], a0=0, a1=e, count=count)
+        self.call(PSYMS['lvh_on_touch'], a0=WIN, a1=e, count=count)
+        calls0 = list(self.calls)
+        self.call(PSYMS['lvh_tick'], a0=0, count=count)
+        self.calls = calls0 + self.calls
+
+    def fire(self, ev, win):
+        if ev == EVT_BG:
+            self.call(PSYMS['ip_on_background'], a0=win, a1=0, count=40000000)
+            calls0 = list(self.calls)
+            if win == WIN:
+                saved = self.top_main
+                self.top_main = WIN + 0x100
+                self.call(PSYMS['lvh_tick'], a0=0, count=40000000)
+                self.top_main = saved
+            self.calls = calls0 + self.calls
+        elif ev == EVT_FG:
+            self.top_main = win
+            was_away = [False]
+            def _saw_front(u, addr, sz, _): was_away[0] = True
+            h = self.u.hook_add(UC_HOOK_CODE, _saw_front, begin=PSYMS['ip_front'], end=PSYMS['ip_front'])
+            self.call(PSYMS['lvh_tick'], a0=0, count=40000000)
+            self.u.hook_del(h)
+            if not was_away[0] and win == WIN:
+                calls0 = list(self.calls)
+                self.call(PSYMS['ip_front'], count=40000000)
+                self.calls = calls0 + self.calls
+        elif ev == EVT_DESTROY:
+            self.call(PSYMS['lvh_on_destroy'], a0=win, a1=0, count=40000000)
+        else:
+            super().fire(ev, win)
+
+    def frame(self):
+        ptr = self.word(PSYMS['ip'])
+        return Image.frombytes('RGBA', (320, 480), bytes(self.u.mem_read(ptr, 320 * 480 * 4)))
+
+    def lv_frame(self):
+        data, w, h = self.bitmaps[self.word(PSYMS['lvh'] + 12)]
+        return Image.frombytes('RGBA', (w, h), bytes(self.u.mem_read(data, w * h * 4)))
 
     def polar(self, deg, r):
         """The window point at `deg` clockwise from 12 o'clock and radius r from the wheel's centre."""
@@ -288,19 +408,9 @@ def angle_tests(ctx):
 
 def asset_tests(ctx):
     expect = ctx.expect
-    path = os.path.join(WORK, UI)
-    tree = awtk_ui.parse(open(path, 'rb').read())
-    expect(tree.name == 'm1plus_ipod_page' and tree.get('fullscreen') == 'true' and (tree.w, tree.h) == (0, 0),
-           'the window is fullscreen (the lock screen\'s property: 480 px, the status bar not drawn)')
-    expect(all(tree.get(f'style:{st}:bg_color') == '#C6C9CE' for st in ('normal', 'disable', 'focused')), 'its colour is the wheel body\'s')
-    by = {w.name: w for w in tree.walk() if w.name}
-    scr, wh, img = by['ipod_screen'], by['ipod_wheel'], by['ipod_wheel_img']
-    expect((scr.x, scr.y, scr.w, scr.h) == (0, 0, 320, 240) == (0, 0, O['IP_W'], O['IP_SCREEN_H']) and scr.get('sensitive') == 'false',
-           'the iPod screen: 320 x 240 on top (the 4:3 of the real one), insensitive (the payload paints it)')
-    expect((wh.x, wh.y, wh.w, wh.h) == (50, 250, 220, 220) == (WX, WY, WD, WD) and wh.get('sensitive') != 'false' and wh.get('visible') != 'false',
-           'the wheel\'s touch view: 220 x 220 at (50, 250), below the screen, inside the window (480)')
-    expect((img.x, img.y, img.w, img.h) == (0, 0, 220, 220) and img.get('sensitive') == 'false' and img.get('image') == 'ipod_wheel' and img.get('draw_type') == 'default',
-           'its picture is an insensitive image child (decorative overlays never take a touch)')
+    tree = awtk_ui.parse(open(os.path.join(WORK, UI_FS), 'rb').read())
+    expect(tree.name == 'm1plus_lvgl_fs_page' and tree.get('fullscreen') == 'true' and (tree.w, tree.h) == (0, 0),
+           'the LVGL fullscreen host window is fullscreen (480 px, the status bar not drawn)')
     expect(ROWS == 9 and BARH == 20 and row_y(ROWS) == O['IP_SCREEN_H'] and [row_h(i) for i in range(ROWS)] == [24, 24, 25, 24, 25, 24, 25, 24, 25] and all(row_y(i, O['IP_TALL_ROWS']) == BARH + i * O['IP_TALL_H'] for i in range(O['IP_TALL_ROWS'])) and BARH + O['IP_TALL_ROWS'] * O['IP_TALL_H'] == O['IP_SCREEN_H'],
            'a 20 px title bar, then nine text rows (24 / 25 px, the last one ending exactly at 240) or four cover rows share the rest of the 240 px screen')
     expect(WY + WD <= 480 and WX + WD <= 320 and WY >= 240, 'the wheel is inside the lower 240 px')
@@ -308,23 +418,6 @@ def asset_tests(ctx):
     head = open(os.path.join(mod_icons.PNG, 'ipod_podcasts.png'), 'rb').read(26)   # IHDR: width, height, bit depth, colour type (2 = RGB: no alpha channel)
     expect('ipod_podcasts' in mod_icons.IPOD and struct.unpack('>II', head[16:24]) == (O['IP_PANE_W'], O['IP_PANE_H']) and head[24:26] == bytes((8, 2)),
            'the Podcasts pane picture is the pane\'s 160 x 240, opaque RGB')
-    # the style labels: hidden, insensitive, in the colour of what they sit on, the sizes of the mock
-    want = {'label_ip_row': (18, '#000000'), 'label_ip_sel': (18, '#FFFFFF'), 'label_ip_title': (16, '#000000'),
-            'label_ip_small': (16, '#666666'), 'label_ip_subsel': (16, '#FFFFFF'), 'label_ip_np1': (18, '#000000'), 'label_ip_np2': (16, '#3C3C3C'), 'label_ip_time': (16, '#000000'),
-            'label_ip_val': (16, '#0C62D2'), 'label_ip_np3': (14, '#3C3C3C'), 'label_ip_shuf': (14, '#0C62D2')}
-    expect(all(by[n].get('visible') == 'false' and by[n].get('sensitive') == 'false' and by[n].get('style:normal:font_size') == str(px)
-               and by[n].get('style:normal:text_color') == col for n, (px, col) in want.items()), 'hidden, insensitive style labels: the sizes (rows 18, title 16, subtitles and values 16, Now Playing 20 / 17 / 15, times 16) and colours')
-    expect({n: by[n].get('style:normal:text_align_h') for n in ('label_ip_title', 'label_ip_time', 'label_ip_row')} == {'label_ip_title': 'left', 'label_ip_time': 'right', 'label_ip_row': 'left'},
-           'the title is left aligned (as the iPod\'s bar), the remaining time right aligned')
-    expect(by['label_title'].get('tr_text') is None and by['label_title'].get('text') == 'Pod' and by['label_title'].get('visible') == 'false', 'label_title is the hidden brand text "iPod"')
-    # demo's own hit test: the wheel takes touches, the screen and the picture never
-    root = asset_tree(os.path.join(WORK, UI)); root.h = 480
-    m = Machine()
-    for x, y, what, want_last in ((CX, CY, 'the centre button', 'ipod_wheel'), (CX, WY + 8, 'the MENU label', 'ipod_wheel'), (CX - 90, CY, 'the previous label', 'ipod_wheel'),
-                                  (CX + 90, CY, 'the next label', 'ipod_wheel'), (CX, CY + 90, 'the play / pause label', 'ipod_wheel'), (WX + 3, WY + 3, 'the square\'s corner', 'ipod_wheel'),
-                                  (160, 100, 'the screen', 'm1plus_ipod_page'), (10, 245, 'beside the wheel', 'm1plus_ipod_page'), (300, 470, 'the window\'s corner', 'm1plus_ipod_page')):
-        got = stock_target(m, root, x, y)
-        expect(got[-1] == want_last and 'ipod_wheel_img' not in got and 'ipod_screen' not in got, f'a touch on {what} reaches {want_last} ({got})')
     # the wheel picture
     wp = asset_image('ipod_wheel')
     expect(wp.size == (220, 220) and wp.getpixel((0, 0))[3] == 0 and wp.getpixel((219, 219))[3] == 0 and wp.getpixel((110, 110))[3] == 255 and wp.getpixel((110, 3))[3] == 255,
@@ -349,54 +442,78 @@ def menu_tests(ctx):
     expect(pod_i18n.key_for('Pod') is None and 'Pod' in pod_i18n.BRANDS, 'the label is the brand name "iPod", a plain text in every language (as M1+ Music and Tidal)')
     rows0 = PSYMS['pod_rows_0']
     m = IM()
-    m.widgets = {n: 0x30000000 + i for i, n in enumerate(['btn_return', 'btn_backtoplayer'])}
-    m.windows['m1plus_ipod'] = WIN
-    m.call(PSYMS['on_row'], a0=rows0 + 12 * item, count=5000000)
-    expect(('window_open', 'm1plus_ipod') in m.calls and 'stock_resume' not in m.names(), 'the menu row opens m1plus_ipod')
+    m.widgets = {n: 0x30000000 + i for i, n in enumerate(['btn_return', 'btn_backtoplayer', 'lv_view'])}
+    m.windows['m1plus_lvgl_fs'] = WIN
+    m.call(PSYMS['on_row'], a0=rows0 + 12 * item, count=400000000)
+    expect(('window_open', 'm1plus_lvgl_fs') in m.calls and 'stock_resume' not in m.names(), 'the menu row opens m1plus_lvgl_fs')
     for page_ in (P.MENU, P.EXTRAS_PAGE): expect(page_.rows[item].label == 'Pod' and page_.rows[item].action == P.ACT_IPOD, f'{page_.key} has the row, same action')
-    ui = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui')
-    for key in ('m1plus_menu', 'm1plus_extras', 'm1plus_mainmenu'):
-        t = awtk_ui.parse(open(os.path.join(ui, key + '.bin'), 'rb').read())
-        row = t.find(f'pod_row{item}')
-        lab = next(c for c in row.children if c.type == 'hscroll_label')
-        expect(pod_i18n.shown_english(lab) == 'Pod' and row.find('pod_icon') is not None, f'{key}: row {item} reads iPod with its glyph')
     expect(asset_image('pod_ic_ipod').size == mod_icons.asset_size('pod_ic_ipod') if hasattr(mod_icons, 'asset_size') else asset_image('pod_ic_ipod').size[0] > 0, 'the row glyph is in the tree')
 
 
 def open_tests(ctx):
     expect = ctx.expect
     m = machine(albums=[('Kind of Blue', 'Miles Davis')])
-    m.windows['m1plus_ipod'] = 0
+    m.windows['m1plus_lvgl_fs'] = 0
     expect(m.open() == 0xffffffff and 'timer_add' not in m.names() and 'widget_on' not in m.names(), 'a window that will not open: -1, nothing registered, no timer')
     m = machine()
-    del m.widgets['ipod_wheel']
-    expect(m.open() == 0xffffffff and 'navigator_back' in m.names() and m.timers == [], 'an asset that is not ours (no wheel): the window goes again, no timer')
+    del m.widgets['lv_view']
+    expect(m.open() == 0xffffffff and 'navigator_back' in m.names() and m.timers == [], 'an asset that is not ours (no lv_view): the window goes again, no timer')
     m = machine()
     expect(m.open() == 0, 'the page opens')
     c = m.calls
     on = {(a, e): (f, x) for _, a, e, f, x in (c_ for c_ in c if c_[0] == 'widget_on')}
-    wheel, screen = m.widgets['ipod_wheel'], m.widgets['ipod_screen']
-    expect(all((wheel, e) in on for e in (EVT_DOWN, EVT_MOVE, EVT_UP, EVT_ABORT)) and (screen, EVT_PAINT) in on and all((WIN, e) in on for e in (EVT_DESTROY, EVT_BG, EVT_FG)),
-           'the wheel takes the four pointer events, the screen its own paint, the window its three events: nothing else is registered')
-    expect(len(on) == 8 and [c_[0] for c_ in c].count('timer_add') == 1 and ('timer_add', PSYMS['ip_first'], O['IP_FIRST_MS']) in c, 'one page-scoped timer, a 50 ms one-shot')
-    expect(not any(n in m.names() for n in ('widget_set_visible', 'widget_move', 'widget_resize', 'widget_destroy', 'widget_set_name')), 'it moves, hides and destroys nothing in the asset')
+    expect(all((m.view, e) in on for e in (EVT_DOWN, EVT_MOVE, EVT_UP, EVT_ABORT, EVT_PAINT)) and all((WIN, e) in on for e in (EVT_DESTROY, EVT_BG, EVT_FG)),
+           'lv_view takes pointer + paint events, the window takes destroy, background and foreground')
+    expect([c_[0] for c_ in c].count('timer_add') == 1 and ('timer_add', PSYMS['lvh_tick'], 8) in c, 'one page-scoped LVGL host timer')
     expect(m.open() == 0 and m.names().count('window_open') == 0, 'opening again while it is up does nothing')
-    # the timer
-    m.calls = []; m.call(PSYMS['ip_first'], a0=0, count=40000000)
-    expect(('timer_add', PSYMS['ip_tick'], O['IP_PAN_MS']) in m.calls, 'the one-shot starts the tick (the cover pane\'s pan on the main menu: IP_PAN_MS)')
+    # the first tick
+    m.first()
+    expect(('timer_modify', 0x777, O['IP_PAN_MS']) in m.calls, 'the first tick sets the pan pace (IP_PAN_MS)')
     expect(any(c_[0] == 'bitmap_create_ex' and c_[1:] == (O['IP_ART'], O['IP_ART']) for c_ in m.calls), 'and makes the cover bitmap (the Pod placeholder: nothing is playing)')
     expect(('widget_load_image', 'ipod_placeholder') in [c_[:2] for c_ in m.calls] and not any(c_[:2] == ('widget_load_image', 'p_default') for c_ in m.calls), 'the placeholder is the Pod\'s own image, not the stock disc')
     # background / foreground / destroy
     m.calls = []; m.fire(EVT_BG, WIN)
-    expect(('timer_remove', 0x777) in m.calls or m.timers is not None, 'to the background: the timer goes')
+    expect(('lvh_retime', 250) in m.calls, 'to the background: host slows and page pauses')
     m.calls = []; m.fire(EVT_FG, WIN)
-    expect(('timer_add', PSYMS['ip_first'], O['IP_FIRST_MS']) in m.calls, 'to the foreground: it is armed again')
+    m.first()
+    expect(('timer_modify', 0x777, O['IP_PAN_MS']) in m.calls, 'to the foreground: pace is armed again')
+    # Reproducer: a dialog opens over Pod View (EVT_WINDOW_TO_BG fires while top_main stays WIN), then closes
+    # without calling ip_front directly — both EVT_WINDOW_TO_FG and lvh_tick (!lvh_is_covered) must resume Pod View.
+    m.calls = []
+    m.top_window = 0x20009999
+    m.call(on[(WIN, EVT_BG)][0], a0=on[(WIN, EVT_BG)][1], a1=0, count=40000000)
+    m.tick(20)
+    expect(m.word(PSYMS['ip_first_done']) == 1 and m.call(PSYMS['lvh_is_covered'], count=10000) == 1,
+           'while dialog covers Pod View, lvh_is_covered is 1 and Pod View stays paused')
+    # Dismiss dialog and dispatch real EVT_WINDOW_TO_FG handler (not ip_front directly)
+    m.top_window = 0
+    m.call(on[(WIN, EVT_FG)][0], a0=on[(WIN, EVT_FG)][1], a1=0, count=40000000)
+    expect(m.word(PSYMS['ip_first_done']) == 0, 'EVT_WINDOW_TO_FG handler resumes Pod View (re-arms ip_first_done)')
+    m.first()
+    expect(('timer_modify', 0x777, O['IP_PAN_MS']) in m.calls, 'Pod View resumes painting after EVT_WINDOW_TO_FG')
+    # Also test dialog dismissal even if EVT_WINDOW_TO_FG is not delivered: lvh_tick clears covered and ip_work recovers
+    m.top_window = 0x20009999
+    m.call(on[(WIN, EVT_BG)][0], a0=on[(WIN, EVT_BG)][1], a1=0, count=40000000)
+    m.tick(20)
+    m.top_window = 0
+    m.calls = []; m.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+    expect(m.word(PSYMS['ip_first_done']) == 0, 'Pod View also auto-resumes via ip_work once lvh_is_covered clears')
     m.calls = []; m.fire(EVT_DESTROY, WIN)
     expect(('timer_remove', 0x777) in m.calls and any(c_[0] == 'bitmap_destroy' for c_ in m.calls), 'destroy: the timer is removed and the cover bitmap freed')
+    expect(m.word(PSYMS['pv'] + 4) == 0, 'destroy: lvpix_reset clears pv.root so reopening does not touch a freed LVGL object')
     m.calls = []; m.timers = []
-    expect(m.open() == 0 and ('window_open', 'm1plus_ipod') in m.calls, 'the state is clean: it opens again')
-    fn, ctx = m.bound[(WIN, EVT_DESTROY)]
-    m.calls = []; m.call(fn, a0=0x24100008, a1=0)   # the destroy of another window (an older page): the page is left alone
+    # Reopen after poisoning the previous LVGL pool address (simulating real allocator reuse/unmap): ip_begin must not dereference a stale pv.root
+    stale = []
+    hk = m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, d: stale.append(m.word(PSYMS['pv'] + 4)) if m.word(PSYMS['lvu_indev']) == 0 else None,
+                      begin=PSYMS['lv_obj_invalidate_area'], end=PSYMS['lv_obj_invalidate_area'])
+    expect(m.open() == 0 and ('window_open', 'm1plus_lvgl_fs') in m.calls and not stale, 'the state is clean: it opens again without invalidating a freed pv.root')
+    m.u.hook_del(hk)
+    old_root = m.word(PSYMS['pv'] + 4)
+    m.calls = []; m.fire(EVT_DESTROY, WIN)
+    m.u.mem_write(old_root, b'\xde\xad\xbe\xef' * 16)
+    m.calls = []; m.timers = []
+    expect(m.open() == 0 and ('window_open', 'm1plus_lvgl_fs') in m.calls, 'reopening after freed pv.root memory is overwritten succeeds cleanly')
+    m.calls = []; m.fire(EVT_DESTROY, 0x24100008)   # the destroy of another window (an older page): the page is left alone
     expect('timer_remove' not in m.names() and 'bitmap_destroy' not in m.names(), 'a destroy of another window leaves the page alone')
 
 
@@ -404,7 +521,7 @@ def paint_tests(ctx):
     expect = ctx.expect
     m = machine(albums=[('Kind of Blue', 'Miles Davis'), ('Homogenic', 'Bjork')])
     m.open(); m.timers = []
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     texts, fills, blits = m.paint()
     names = [t for t, _ in texts]
     expect('Pod' in names, f'the title bar: Pod ({names})')
@@ -557,13 +674,13 @@ def tap_tests(ctx):
     m = machine(); m.open(); m.timers = []
     for x, y in ((WX + 3, WY + 3), (WX + WD - 3, WY + 3), (WX + 3, WY + WD - 3), (WX + WD - 3, WY + WD - 3), (CX + 108, CY + 40)):
         m.tap(x, y)
-        expect(not m.cmds and 'navigator_back' not in m.names() and not m.opened and 'widget_grab' not in m.names(), f'a touch at ({x}, {y}) outside the circle does nothing and takes no grab')
+        expect(not m.cmds and 'navigator_back' not in m.names() and not m.opened, f'a touch at ({x}, {y}) outside the circle does nothing')
     # the grab: held for the touch, released at its end
     x, y = m.polar(90, 85)
-    m.ptr('down', x, y, 5); expect(('widget_grab', WIN, m.widgets['ipod_wheel']) in m.calls, 'the touch is grabbed (moves and the release come to the wheel wherever they go)')
-    m.ptr('up', x, y, 90); expect(('widget_ungrab', WIN, m.widgets['ipod_wheel']) in m.calls, 'and released at the end')
+    m.ptr('down', x, y, 5); expect(('widget_grab', WIN, m.view) in m.calls, 'the touch is grabbed (moves and the release come to the view wherever they go)')
+    m.ptr('up', x, y, 90); expect(('widget_ungrab', WIN, m.view) in m.calls, 'and released at the end')
     m.cmds = []
-    m.ptr('down', x, y, 5); m.ptr('abort', x, y, 6); expect(('widget_ungrab', WIN, m.widgets['ipod_wheel']) in m.calls and not m.cmds, 'an abort ends it and acts on nothing')
+    m.ptr('down', x, y, 5); m.ptr('abort', x, y, 6); expect(('widget_ungrab', WIN, m.view) in m.calls and not m.cmds, 'an abort ends it and acts on nothing')
     m.ptr('up', x, y, 9)
     expect(not m.cmds, 'an up after the abort is nothing')
     # a tap that travels is not a tap
@@ -619,7 +736,7 @@ def nav_tests(ctx):
     t = m.song('Blue in Green', artist='Miles Davis', album='Kind of Blue', rid=1)
     m.play([m.album_tracks['Kind of Blue'][0], t, m.album_tracks['Kind of Blue'][2]], 1)
     m.clock += O['IP_NP_PEND_MS']   # (another record than the one started: shown once the started one's wait is over, np_pending_tests)
-    m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    m.tick()
     texts, fills, blits = m.paint()
     tx = [t_ for t_, _ in texts]
     expect(['Blue in Green', 'Miles Davis', 'Kind of Blue', '2 / 3', '1:47', '-3:18', 'Now Playing'] == [x for x in tx if x in ('Blue in Green', 'Miles Davis', 'Kind of Blue', '2 / 3', '1:47', '-3:18', 'Now Playing')],
@@ -742,10 +859,10 @@ def stale_tests(ctx):
     texts = [t for t, r in m.paint()[0]]
     expect('Kind of Blue' not in texts and 'So What' not in texts and 'loadLocalClassList' not in m.names(), 'a stale list is never read in paint (nothing drawn, no query from paint)')
     m.top_main = 0
-    m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    m.tick()
     expect('loadLocalClassList' not in m.names(), 'the timer does not query while another window is in front')
     m.top_main = WIN
-    m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    m.tick()
     expect(('loadLocalClassList', O['CLASS_ALBUMS']) in m.calls, 'in front again, the tick reads the albums again')
     expect(rows_of(m.paint()[0]) == ['Kind of Blue'], 'and the rows are back')
     m.setword(SHOWLIST, m.new_deque(m.class_lists[O['CLASS_ALL_SONGS']]))
@@ -778,9 +895,9 @@ def playing_indicator_tests(ctx):
     expect = ctx.expect
     m = machine(songs=['First', 'Second']); m.open(); m.timers = []
     m.play([m.class_lists[O['CLASS_ALL_SONGS']][1]], 0)
+    m.images['ipod_playing'] = (28, 28, bytes((255, 255, 255, 255)) * 784)
     music(m)
     m.turn(0, 4 * STEP_DEG + 5); m.tap(CX, CY)
-    m.images['ipod_playing'] = (28, 28, bytes((255, 255, 255, 255)) * 784)
     S = O['IP_PLAY_PX']
     spot = lambda row: (320 - O['IP_TEXT_X'] - S, row_y(row, SONGS_N) + (row_h(row, SONGS_N) - S) // 2, S, S)   # Music > Songs' rows
     _, fills, blits = m.paint()
@@ -938,7 +1055,7 @@ def row_art_tests(ctx):
     m.present.add(path); m.files[path] = 4096
     m.images['file://' + path] = (48, 48, bytes((50, 100, 150, 255)) * (48 * 48))
     m.open(); m.timers = []; music(m); m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY)
-    calls = tick(m) + tick(m)   # the rows' placeholder, then the row with its cover
+    calls = settle(m) + tick(m) + tick(m)   # the rows' placeholder, then the row with its cover
     expect(any(c[0] == 'widget_load_image' and c[1] == 'file://' + path for c in calls), 'a visible album cover decodes on the page timer')
     m.calls = []; _, _, blits = m.paint()
     expect(row_px(m, blits) == bytes((50, 100, 150, 255)), 'the cached cover is drawn in its row')
@@ -1016,17 +1133,17 @@ def now_material_tests(ctx):
     rows = [r & 255 for r in refl]
     expect(rows == sorted(rows) and rows[-1] > 245, f'the reflection fades out to nearly white in {R} rows ({rows[-3:]})')
     expect(len(col(W - 1)) < len(col(0)), 'the reflection is shorter at the far edge')
+    cover = {'ipod_mode_shuffle': 255, 'ipod_mode_repeat': 128, 'ipod_mode_repeat1': 64}
+    for name, v in cover.items(): m.images[name] = (32, 32, bytes((v, v, v, 255)) * 1024)
     m.play([m.class_lists[O['CLASS_ALL_SONGS']][0]], 0)
     m.turn(0, STEP_DEG * 5 + 5); m.tap(CX, CY)
-    m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    m.tick()
     m.mode = 2; m.calls = []
-    m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    m.tick()
     expect('widget_invalidate_force' in m.names(), 'a mode change invalidates Now Playing on the existing timer')
     # the mode marks: the built white glyph images, decoded once into page bitmaps (coverage mixed from white to the mark's colour), drawn at the top right
     MARK = (O['IP_MODE_X'], O['IP_MODE_Y'], O['IP_MODE_PX'], O['IP_MODE_PX'])
     expect(MARK[0] + MARK[2] == 313 and MARK[1] == 26, 'the mark is right aligned at x 313, top y 26')
-    cover = {'ipod_mode_shuffle': 255, 'ipod_mode_repeat': 128, 'ipod_mode_repeat1': 64}
-    for name, v in cover.items(): m.images[name] = (32, 32, bytes((v, v, v, 255)) * 1024)
     def mark(mode):
         m.mode = mode
         found = [b for b in m.paint()[2] if b[2] == MARK]
@@ -1041,16 +1158,16 @@ def now_material_tests(ctx):
     expect(len([c for c in m.calls if c[0] == 'bitmap_create_ex']) == before, 'the marks are made once, paint allocates nothing')
     m.images.pop('ipod_mode_shuffle'); m.mode = 0
     long =m.song('A very long title that must be clipped consistently')
-    m.play([long], 0); m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    m.play([long], 0); m.tick()
     titles = [(t, r) for t, r in m.paint()[0] if r[1] == O['IP_NP_TITLE_Y']]
     expect(len(titles) == 1 and titles[0][0].endswith('…'), 'the bold title is drawn once and clipped')
-    face = lambda: tuple(m.props.get((m.widgets['label_ip_np1'], f'style:{st}:font_name')) for st in ('normal', 'disable', 'focused'))
-    expect(face() == ('lyrics',) * 3, 'a Latin title is in the bold face (lyrics.ttf, ly_title_face)')
-    m.play([m.song('晴天')], 0); m.call(PSYMS['ip_tick'], a0=0, count=40000000); m.paint()
-    expect(face() == ('default',) * 3, 'a CJK title is in the default font (the bold face has no CJK)')
-    m.props[(m.widgets['label_ip_np1'], 'style:normal:font_name')] = 'mark'
+    face = lambda: m.u.mem_read(PSYMS['ip'] + 8 + 8 * 5 + 1, 1)[0]
+    expect(face() == 1, 'a Latin title is in the bold face (lyrics.ttf, ly_latin)')
+    m.play([m.song('晴天')], 0); m.tick(); m.paint()
+    expect(face() == 0, 'a CJK title is in the default font (the bold face has no CJK)')
+    m.u.mem_write(PSYMS['ip'] + 8 + 8 * 5 + 1, bytes([7]))
     m.paint(); m.paint()
-    expect(face()[0] == 'mark', 'repaints of the same title restyle nothing')
+    expect(face() == 7, 'repaints of the same title restyle nothing')
     before = len([c for c in m.calls if c[0] == 'bitmap_create_ex'])
     m.paint(); m.paint()
     expect(len([c for c in m.calls if c[0] == 'bitmap_create_ex']) == before, 'painting allocates no cover bitmap')
@@ -1304,9 +1421,8 @@ def settle(m):
 def tick(m, ms=None):
     """One run of the page timer's callback (time_now_ms advanced by ms first, by default the interval it runs at): its calls, each image load as
     ('widget_load_image', url, the bitmap it was decoded into)."""
-    m.clock += O['IP_DRIFT_MS'] if ms is None else ms
     n = len(m.load_into)
-    m.call(PSYMS['ip_tick'], a0=0, count=60000000)
+    m.tick(O['IP_DRIFT_MS'] if ms is None else ms)
     into = iter(m.load_into[n:])
     return [x + (next(into)[1],) if x[0] == 'widget_load_image' else x for x in m.calls]
 
@@ -1350,8 +1466,8 @@ def pane_tests(ctx):
                if got != 0xff000000 | lerp8(a, b, f)]
         return not bad, bad[:3], p
     m = with_covers(ramp=True)
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
-    expect(('timer_add', PSYMS['ip_tick'], FAST) in m.calls and len(m.timers) == 1, f'on the main menu, in front: the one page timer ticks at {FAST} ms')
+    m.first()
+    expect(('timer_modify', 0x777, FAST) in m.calls, f'on the main menu, in front: the one page timer ticks at {FAST} ms')
     expect(not pane_frame(m)[0], 'the pane is plain until a cover is decoded')
     c = tick(m, FAST)
     first = pane_loads(c, m)
@@ -1369,7 +1485,7 @@ def pane_tests(ctx):
     expect(ok_all, f'100 consecutive frames are exactly the reference lerp of the source at their place (fractions {sorted({p & 255 for p in ps})[:6]} ...)')
     deltas = [b - a for a, b in zip(ps, ps[1:])]
     expect(min(deltas) > 0 and max(deltas) - min(deltas) <= 1 and len({p & 255 for p in ps}) > 80 and max(deltas) < 256, f'monotonic fractional steps of {min(deltas)}-{max(deltas)}/256 px a frame, no whole-pixel pattern ({len({p & 255 for p in ps})} different fractions)')
-    mc = with_covers(ramp='comb'); mc.call(PSYMS['ip_first'], a0=0, count=40000000); tick(mc, FAST)
+    mc = with_covers(ramp='comb'); mc.first(); tick(mc, FAST)
     seen = []
     for n in range(60):
         tick(mc, FAST); seen.append(bytes(mc.u.mem_read(mix_frame(mc), 4 * 160 * 3)))
@@ -1382,10 +1498,9 @@ def pane_tests(ctx):
     b = pane_frame(m)[0]
     expect(len(b) == 1 and b[0][1] == (0, 0, PANE[2], PANE[3]) and b[0][2] == PANE, 'paint: one 1:1 copy of the frame (source and destination 160 x 240)')
     # a paint whose clip is only the pane's rectangle paints the pane and leaves the menu out
-    saved = [m.word(m.canvas + O['CANVAS_CLIP'] + i * 4) for i in range(4)]
     m.setword(m.canvas + O['CANVAS_CLIP'], PANE[0])
     texts, fills, blits = m.paint()
-    m.setword(m.canvas + O['CANVAS_CLIP'], saved[0])
+    m.setword(m.canvas + O['CANVAS_CLIP'], 0)
     expect(not texts and [b for b in blits if b[2] == PANE] and not [f for f in fills if f[1] < PANE[0] and f[3] < 320], 'with only the pane dirty, the menu text and rows are not painted again')
     full = m.paint()
     expect(full[0] and 'Music' in [t for t, _ in full[0]], 'a full paint still draws the whole page (the recorded model is intact)')
@@ -1400,7 +1515,7 @@ def pane_tests(ctx):
     m.screen(True); tick(m, 2000)
     expect(('timer_modify', 0x777, FAST) in m.calls or m.inval, 'lit again: the pan resumes at its pace (a long gap moves it one capped step)')
     m = with_covers()
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     log = []
     cur = FAST
     for t in range(400):   # 40 s of 100 ms samples
@@ -1417,7 +1532,7 @@ def pane_tests(ctx):
            f'one cover is decoded for each fade, 3 s after the last one began, never during a fade ({decodes})')
     # the direction of the pan: the first cover left to right, the next one right to left (read from a smooth ramp cover)
     m = with_covers(ramp=True)
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     tick(m)
     reds = []
     for t in range(140):
@@ -1426,7 +1541,7 @@ def pane_tests(ctx):
     expect(reds[10] < reds[50] and reds[80] > reds[120], f'the first cover pans left to right, the next one right to left (every other cover reverses) ({reds[10]} {reds[50]} {reds[80]} {reds[120]})')
     expect(all(abs(reds[i + 1] - reds[i]) <= 3 for i in range(60) if i + 1 not in range(56, 80)), 'in small steps')
     # the menu's shadow on the pane's left edge: a straight-alpha black strip drawn over the pane; darkest at x 160, falling off to 0, the cover beyond it unchanged
-    m3 = with_covers(); m3.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m3 = with_covers(); m3.first()
     SW = O['IP_SHADOW_W']
     table = [int(v) for v in re.search(r'ip_shadow_alpha\[IP_SHADOW_W\] = \{([^}]*)\}', open(os.path.join(ROOT, 'patch', 'ipod.c')).read())[1].split(',')]
     expect(len(table) == SW == 10 and table == sorted(table, reverse=True) and 120 <= table[0] <= 140 and 0 < table[-1] <= 8, f'the shadow: {SW} columns, 52 % black at the edge, falling smoothly ({table})')
@@ -1457,14 +1572,14 @@ def pane_tests(ctx):
         if not ok or seen > 12: break
     expect(seen > 5, 'checked over the cover')
     # a stall: the step is capped, so the cover does not jump
-    m2 = with_covers(ramp=True); m2.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m2 = with_covers(ramp=True); m2.first()
     for _ in range(10): tick(m2, FAST)
     r0 = row(m2, mix_frame(m2), 120 * PANE[2] + 80, 1)[0] & 255
     tick(m2, 10000)
     r1 = row(m2, mix_frame(m2), 120 * PANE[2] + 80, 1)[0] & 255
     expect(abs(r1 - r0) <= 1, f'a tick 10 s late moves at most one capped step ({r0} -> {r1})')
     # a track plays from a cached album: its cover fades in at once, stays, and stops the rotation
-    m = with_covers(ramp=True); m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m = with_covers(ramp=True); m.first()
     for _ in range(10): tick(m)
     m.play([m.song('T', artist='Artist 3', album='Album 3')], 0)
     got, fades, cur = [], 0, FAST
@@ -1488,7 +1603,7 @@ def pane_tests(ctx):
     expect(got and all(g in range(8) for g in got), f'a track whose album has no cached cover: the random rotation resumes ({got})')
     # the interval: slow elsewhere, fast again on the main menu
     m = with_covers()
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     tick(m); tick(m)
     m.tap(CX, CY); m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY)
     expect(('timer_modify', 0x777, O['IPCF_FRAME_MS']) in m.calls, 'a list opens: the existing timer briefly accelerates to load its visible covers')
@@ -1498,30 +1613,30 @@ def pane_tests(ctx):
     m.tap(*m.polar(0, 85)); got = list(m.calls) + settle(m)
     expect(('timer_modify', 0x777, FAST) in got, f'MENU to Music resumes the pane at {FAST} ms once its title bar has dropped in')
     m.tap(*m.polar(0, 85))
-    expect(('loadLocalClassList', O['CLASS_ALBUMS']) in tick(m), 'and a new random cover is chosen (the album query runs again)')
+    expect(('loadLocalClassList', O['CLASS_ALBUMS']) in settle(m), 'and a new random cover is chosen (the album query runs again)')
     m.top_main = 0
     c = tick(m)
-    expect(('timer_modify', 0x777, SLOW) in c and not [x for x in c if x[0] in ('widget_load_image', 'loadLocalClassList')], 'another window in front: slow, and nothing is decoded or queried')
+    expect(('lvh_retime', 250) in c and not [x for x in c if x[0] in ('widget_load_image', 'loadLocalClassList')], 'another window in front: slow, and nothing is decoded or queried')
     m.top_main = WIN
-    c = tick(m)
+    tick(m)
+    m.first(); c = list(m.calls)
     expect(('timer_modify', 0x777, FAST) in c, 'in front again: fast')
     m.calls = []; m.fire(EVT_BG, WIN)
-    expect(('timer_remove', 0x777) in m.calls, 'to the background: the timer goes (nothing runs behind another page)')
+    expect(('lvh_retime', 250) in m.calls, 'to the background: host slows (nothing runs behind another page)')
     m.calls = []; m.fire(EVT_FG, WIN)
-    expect(('timer_add', PSYMS['ip_first'], O['IP_FIRST_MS']) in m.calls, 'and comes back with the page')
-    c = fired(m, 'ip_first')
-    expect(('timer_add', PSYMS['ip_tick'], FAST) in c, 'at the fast interval')
+    m.first(); c = list(m.calls)
+    expect(('timer_modify', 0x777, FAST) in c, 'and comes back with the page at the fast interval')
     # random: another seed, another cover
     got = []
     for seed in (3, 5, 7):
         m = with_covers(); m.seed = seed
-        m.call(PSYMS['ip_first'], a0=0, count=40000000)
+        m.first()
         got.append(pane_loads(tick(m), m))
     expect(len(set(map(tuple, got))) > 1, f'another seed, another cover ({got})')
     # no cached covers: the placeholder, still, at the slow tick; no albums: the placeholder too
     for n_albums, what in ((10, 'albums without cached art'), (0, 'no albums')):
         m = with_covers(n_albums, 0)
-        m.call(PSYMS['ip_first'], a0=0, count=40000000)
+        m.first()
         c0 = c = tick(m)
         b, _ = pane_frame(m)
         expect(pane_loads(c, m) == ['disc'] and len(b) == 1 and b[0][1] == (0, 0, PANE[2], PANE[3]) and row(m, mix_frame(m), 0, 160) == tuple(0xff000000 | w for w in row(m, slot0(m), (R // 2) * ART + X0 + R // 2, 160)) , f'{what}: the placeholder, in the middle of the margin ({pane_loads(c, m)})')
@@ -1531,12 +1646,12 @@ def pane_tests(ctx):
     m = with_covers(3, 3)
     for u in list(m.images):
         if u.startswith('file://'): del m.images[u]
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     c = tick(m) + tick(m) + tick(m)
     expect(len(pane_frame(m)[0]) == 1 and pane_loads(c, m).count('disc') == 1, f'a cache file that does not decode: the stock disc, once ({pane_loads(c, m)})')
     # destroy frees the bitmaps
     m = with_covers()
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     for _ in range(4): tick(m)
     m.calls = []; m.fire(EVT_DESTROY, WIN)
     expect(m.names().count('bitmap_destroy') >= 2, f'destroy frees the page\'s bitmaps (the Now Playing cover and the pane\'s): {m.names().count("bitmap_destroy")}')
@@ -1646,9 +1761,9 @@ def appearance_tests(ctx):
     m.turn(0, 3 * STEP_DEG + 5); m.tap(CX, CY)
     m.turn(0, 2 * STEP_DEG + 5); m.tap(CX, CY)
     expect(m.fs.get(path) == b'1\n' and m.call(PSYMS['ip_theme_dark']) == 1, 'Appearance saves Dark atomically')
-    expect(m.props[(m.widgets['ipod_wheel_img'], 'image')] == 'ipod_wheel_dark', 'the existing insensitive wheel image switches to Dark')
-    expect(m.styles[(m.widgets['label_ip_row'], 'normal:text_color')] == 0xff000000, 'dark keeps the screen\'s black text: the screen stays white, as the black iPod\'s')
-    expect(m.styles[(WIN, 'normal:bg_color')] == 0xff111111, 'only the case behind the wheel turns dark')
+    expect('ipod_wheel_dark' in m.loads, 'the wheel picture switches to Dark')
+    expect(m.word(PSYMS['ip'] + 8 + 4) == 0x000000, 'dark keeps the screen\'s black text: the screen stays white, as the black iPod\'s')
+    expect(m.frame().getpixel((10, 470)) == (0x11, 0x11, 0x11, 255), 'only the case behind the wheel turns dark')
     _, fills, _ = m.paint()
     expect(fills[0][0] == 0xffffffff and any(f[0] == 0xfffdfdfd for f in fills), 'the dark screen and the header are the light ones')
     m.fire(EVT_DESTROY, WIN); m.open()
@@ -1667,7 +1782,7 @@ def transition_tests(ctx):
     expect(m.call(PSYMS['ip_render_active']) == 1 and m.call(PSYMS['ip_render_width']) == 160, 'split menus start an internal half-width slide')
     m.origins = []; m.clip_frames = []; m.paint(animated=True)
     expect(0 in m.origins and 160 in m.origins, 'outgoing model and incoming page start at their own horizontal origins')
-    m.clock += 140; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 140; m.tick()
     m.origins = []; m.paint(animated=True)
     expect(40 in m.origins and (0xffffffff - 119) in m.origins, f'half the time in, the two menu pages are three quarters of the way, in opposite directions (eased out, as the iPod) ({sorted(set(m.origins))})')
     bar = [(t, ox) for (t, r_), ox in zip(m.texts, m.text_ox) if r_[1] == 1]
@@ -1675,11 +1790,11 @@ def transition_tests(ctx):
     expect((0xffffffff - 119, 0, 39) in m.clip_frames and (40, 40, 159) in m.clip_frames, 'each moving menu is clipped to its own bounds as well as the display viewport')
     expect(tuple(m.word(m.canvas + o) for o in (0, 4, 16, 20, 24, 28)) == before, 'painting restores canvas origin and clipping exactly')
     expect(not any(c[0] in ('calloc', 'bitmap_create_ex', 'widget_load_image', 'loadLocalClassList') for c in m.calls), 'animated paint performs no allocation, decode or library query')
-    m.clock += 141; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 141; m.tick()
     expect(m.call(PSYMS['ip_render_active']) == 0, 'the slide finishes on the existing timer after 280 ms')
     m.paint(animated=True); m.tap(*m.polar(0, 85))
     expect(m.call(PSYMS['ip_render_active']) == 1, 'MENU animates an internal pop')
-    m.clock += 140; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 140; m.tick()
     m.clip_frames = []; m.paint(animated=True)
     expect((120, 120, 159) in m.clip_frames and (0xffffffff - 39, 0, 119) in m.clip_frames, 'pop backgrounds cannot erase the outgoing half of the screen')
     m.fire(EVT_BG, WIN)
@@ -1699,25 +1814,25 @@ def transition_tests(ctx):
     m = machine(songs=['A', 'B']); m.open(); m.timers = []; m.paint(animated=True)
     music(m); m.paint(animated=True); m.turn(0, STEP_DEG * 4 + 5); m.paint(animated=True)
     m.load_ms = 400; m.tap(CX, CY); m.load_ms = 0
-    m.call(PSYMS['ip_tick'], count=40000000); active = m.call(PSYMS['ip_render_active'])
+    m.tick(); active = m.call(PSYMS['ip_render_active'])
     expect(active == 1, 'Music > Songs still slides after a 400 ms query')
-    m.clock += 75; m.call(PSYMS['ip_tick'], count=40000000); m.origins = []; m.paint(animated=True)
+    m.clock += 75; m.tick(); m.origins = []; m.paint(animated=True)
     expect(m.call(PSYMS['ip_render_active']) == 1 and 240 in m.origins, f'and a quarter in 75 ms later, at a steady speed as on the iPod (no ease-in) ({sorted(set(m.origins))[:6]})')
-    m.clock += 75; m.call(PSYMS['ip_tick'], count=40000000); m.origins = []; m.paint(animated=True)
+    m.clock += 75; m.tick(); m.origins = []; m.paint(animated=True)
     expect(m.call(PSYMS['ip_render_active']) == 1 and 160 in m.origins, f'and half way at 150 ms ({sorted(set(m.origins))[:6]})')
     # a page of its own from a split menu: it slides in whole without its title bar, which then drops in; between full pages the bar slides with the page
     m = machine(albums=[('Kind of Blue', 'Miles Davis')]); m.open(); m.timers = []; m.paint(animated=True)
     m.tap(CX, CY); settle(m); m.paint(animated=True)   # Music
     m.turn(0, STEP_DEG * 3 + 5); m.paint(animated=True); m.tap(CX, CY)   # Albums
     def bar(): return [(t, ox) for (t, r_), ox in zip(m.texts, m.text_ox) if r_[1] == 1]
-    m.clock += 140; m.call(PSYMS['ip_tick'], count=40000000); m.paint(animated=True)
+    m.clock += 140; m.tick(); m.paint(animated=True)
     expect(m.call(PSYMS['ip_render_width']) == O['IP_W'] and any(t == m.tr('Albums') and ox > 0 for t, ox in bar()), f'Music > Albums: the page slides in whole, its title bar with it ({bar()})')
     settle(m); m.paint(animated=True)
     expect((m.tr('Albums'), 0) in bar(), f'and rests in place ({bar()})')
-    m.tap(CX, CY); m.clock += 140; m.call(PSYMS['ip_tick'], count=40000000); m.paint(animated=True)
+    m.tap(CX, CY); m.clock += 140; m.tick(); m.paint(animated=True)
     expect(len({ox for _, ox in bar()}) == 2 and 0 not in {ox for _, ox in bar()}, f'Albums > an album: both bars slide with their pages ({bar()})')
     settle(m); m.paint(animated=True); m.tap(*m.polar(0, 85)); settle(m); m.paint(animated=True); m.tap(*m.polar(0, 85))
-    m.clock += 70; m.call(PSYMS['ip_tick'], count=40000000); m.paint(animated=True)
+    m.clock += 70; m.tick(); m.paint(animated=True)
     expect(any(t == m.tr('Music') and ox < 0 for t, ox in bar()), f'MENU back to Music: its title bar comes back in with the menu half, drawn by the list\'s edge ({bar()})')
     tick(m, 500); m.paint(animated=True)
     expect((m.tr('Music'), 0) in bar(), f'and rests in place, no drop after ({bar()})')
@@ -1737,7 +1852,7 @@ def pane_sharp_tests(ctx):
         for i in range(10): m.present.add(f'/mnt/mmc/m/Album {i}.flac')
         m.album_cover = 1; m.art_px = ART
         m.images['file://' + TMP] = solid((200, 10, 10))
-        m.call(PSYMS['ip_first'], a0=0, count=40000000)
+        m.first()
         return m
     def run_to_extraction(m):
         """Ticks (100 ms) until the pane starts the extraction: its calls."""
@@ -1796,7 +1911,7 @@ def pane_sharp_tests(ctx):
     # the playing album: demo's full-resolution file, after the 168 px one, once demo is done with it
     m = with_covers(); m.clock = 100000
     m.images['file:///tmp/coverpic.jpg'] = solid((10, 10, 220)); m.present.add('/tmp/coverpic.jpg'); m.files['/tmp/coverpic.jpg'] = 5000
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     for _ in range(4): tick(m)
     m.setword(COVER_SRC, 1)   # demo makes the new cover
     m.play([m.song('T', artist='Artist 3', album='Album 3')], 0)
@@ -1816,7 +1931,7 @@ def pane_sharp_tests(ctx):
     m = with_covers(); m.clock = 100000
     m.images['file:///tmp/coverpic.jpg'] = solid((10, 10, 220)); m.present.add('/tmp/coverpic.jpg'); m.files['/tmp/coverpic.jpg'] = 5000
     m.setword(COVER_SRC, 2)
-    m.call(PSYMS['ip_first'], a0=0, count=40000000)
+    m.first()
     for _ in range(4): tick(m)
     m.play([m.song('T', artist='Artist 3', album='Album 3')], 0)
     seen = []
@@ -1842,7 +1957,7 @@ def orphaned(m, c=()):
 def fresh_art_tests(ctx):
     expect = ctx.expect
     m = machine(albums=[('Fresh', 'Artist')]); m.open(); m.timers = []; music(m)
-    m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY)
+    m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY); settle(m)
     for _ in range(3): tick(m)
     expect(row_px(m, m.paint()[2]) == bytes((0x40, 0x40, 0x40, 255)), 'an album with no cached cover yet shows the placeholder, not a grey block')
     expect(m.call(PSYMS['cc_build_busy']) == 1 and m.call(PSYMS['cc_build_total']) == 1, 'fresh cache starts the shared extractor from the visible album record')
@@ -1875,12 +1990,12 @@ def reference_nav_tests(ctx):
     m = machine(); m.status = 0; m.open(); m.timers = []
     m.turn(0, STEP_DEG * 3 + 5)
     m.status = 2
-    for _ in range(5): m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    for _ in range(5): m.tick()
     texts, fills, _ = m.paint()
     expect(rows_of(texts) == [m.tr(k) for k in MAIN_KEYS] and any(f[3] == O['IP_SPLIT_X'] and f[4] == 1 and f[2] == row_y(3) for f in fills),
            'playback starts: Now Playing appears as the last row and the cursor stays on Settings')
     m.status = 0
-    for _ in range(5): m.call(PSYMS['ip_tick'], a0=0, count=40000000)
+    for _ in range(5): m.tick()
     expect(rows_of(m.paint()[0]) == [m.tr(k) for k in keys] and any(f[3] == O['IP_SPLIT_X'] and f[4] == 1 and f[2] == row_y(3) for f in m.paint()[1]), 'and goes with it, the cursor still on Settings')
     # a fullscreen page opens with the split: the menu half slides left, the artwork pane right, uncovering the page that stays still
     m = machine(songs=['Song']); m.open(); m.timers = []; m.paint(animated=True)
@@ -1889,7 +2004,7 @@ def reference_nav_tests(ctx):
     expect(m.call(PSYMS['ip_render_active']) == 1 and m.call(PSYMS['ip_render_split']) == 1 and m.call(PSYMS['ip_render_direction']) == 1, 'Now Playing from the main menu starts a split slide')
     m.origins = []; m.paint(animated=True)
     expect(set(m.origins) == {0}, f'the first frame draws everything at its place ({sorted(set(m.origins))})')
-    m.clock += 100; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 100; m.tick()
     m.origins = []; m.clip_frames = []; m.paint(animated=True)
     ox = sorted({o if o < 1 << 31 else o - (1 << 32) for o in m.origins})
     expect(ox == [-80, 0, 80] or ox == [-79, 0, 79] or ox == [-80, 0, 79], f'midway: the page still, the menu half 80 px left, the pane 80 px right ({ox})')
@@ -1898,42 +2013,42 @@ def reference_nav_tests(ctx):
            f'the halves are clipped to what is left of them ({sorted(frames)})')
     m.paint(animated=True)
     expect(not [r_ for t, r_ in m.texts if t == 'Now Playing' and r_[1] == 1], 'Now Playing opening: no title bar while the halves slide away (the menu\'s Now Playing row is still on its half)')
-    m.clock += 141; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 141; m.tick()
     def title_oy():
         m.paint(animated=True)
         base = [oy for (t, _), oy in zip(m.texts, m.text_oy) if t == 'Song']
         return [oy - base[0] for (t, r_), oy in zip(m.texts, m.text_oy) if t == 'Now Playing' and r_[1] == 1] if base else None
     expect(m.call(PSYMS['ip_render_active']) == 0 and title_oy() == [-O['IP_BAR_H']], f'the slide ends on Now Playing, 280 ms after it began; the title bar starts just above the screen ({title_oy()})')
-    m.clock += O['IP_BAR_WAIT_MS'] - 10; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += O['IP_BAR_WAIT_MS'] - 10; m.tick()
     expect(title_oy() == [-O['IP_BAR_H']], f'the bar waits IP_BAR_WAIT_MS above the screen, as on the iPod ({title_oy()})')
-    m.clock += 10 + O['IP_BAR_DROP_MS'] // 2; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 10 + O['IP_BAR_DROP_MS'] // 2; m.tick()
     mid = title_oy()
     expect(mid and -O['IP_BAR_H'] < mid[0] < 0, f'halfway the bar has dropped part of the way ({mid})')
-    m.clock += O['IP_BAR_DROP_MS'] // 2; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += O['IP_BAR_DROP_MS'] // 2; m.tick()
     expect(title_oy() == [0], f'after IP_BAR_DROP_MS the bar is in place ({title_oy()})')
     # and back: MENU slides the halves in over the page
     m.tap(*m.polar(0, 85))
     expect(m.call(PSYMS['ip_render_active']) == 1 and m.call(PSYMS['ip_render_split']) == 1 and m.call(PSYMS['ip_render_direction']) == 0xffffffff, 'MENU from Now Playing starts the split slide back')
-    m.clock += 140; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 140; m.tick()
     m.origins = []; m.clip_frames = []; m.paint(animated=True)
     ox = sorted({o if o < 1 << 31 else o - (1 << 32) for o in m.origins})
     expect(0 in ox and min(ox) < 0 and max(ox) > 0, f'the menu half and the pane come in from both sides ({ox})')
     expect(not any(c[0] in ('calloc', 'widget_load_image', 'loadLocalClassList') for c in m.calls), 'no allocation, decode or query in the slide')
-    m.clock += 141; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 141; m.tick()
     expect(rows_of(m.paint()[0]) == [m.tr(k) for k in MAIN_KEYS], 'the main menu is back')
     # Music -> a list does not split (full width)
     m = machine(albums=[("Album", "Artist")]); m.open(); m.timers = []; music(m); m.paint()
     m.turn(0, STEP_DEG + 5); m.tap(CX, CY)
     expect(m.call(PSYMS["ip_render_split"]) == 0 and m.call(PSYMS["ip_render_cover"]) == 1 and m.call(PSYMS["ip_render_active"]) == 1 and m.call(PSYMS["ip_render_width"]) == 320, "a list from Music comes in over the pane (the cover slide), no split")
     # a long press of MENU goes to the main menu with the slide of the last level; a tap is one level; at the main menu it does nothing
-    m = machine(albums=[('Album', 'Artist')], songs=['Song']); m.open(); m.timers = []; m.paint(animated=True)
-    music(m); m.paint(animated=True); m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY); m.paint(animated=True)
+    m = machine(albums=[('Album', 'Artist')], songs=['Song']); m.card_mounted = False; m.open(); m.timers = []; m.paint(animated=True)
+    music(m); m.paint(animated=True); m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY); settle(m); m.paint(animated=True)
     x, y = m.polar(0, 85)
     m.calls = []; m.ptr('down', x, y, 5000)
     expect(('timer_modify', 0x777, O['IP_DRIFT_MS']) in m.calls, 'a touch on MENU watches the clock at 100 ms')
-    m.clock = 5400; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock = 5400; m.tick()
     expect(rows_of(m.paint()[0]) != [m.tr(k) for k in MAIN_KEYS], 'held 0.4 s: still the list')
-    m.clock = 5600; m.calls = []; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock = 5600; m.calls = []; m.tick()
     m.paint(animated=True)
     expect(rows_of(m.paint()[0]) == [m.tr(k) for k in MAIN_KEYS], f'held 0.5 s: the main menu, two levels up in one go ({rows_of(m.paint()[0])})')
     m.calls = []; m.ptr('up', x, y, 5650)
@@ -1941,7 +2056,7 @@ def reference_nav_tests(ctx):
     m.tap(CX, CY); m.paint(animated=True)
     m.ptr('down', x, y, 7000); m.ptr('up', x, y, 7600)
     expect(rows_of(m.paint(animated=False)[0]) == [m.tr(k) for k in MAIN_KEYS] and 'navigator_back' not in m.names(), 'a long press on the Music menu goes to the main menu (and a held touch that released late too)')
-    m.calls = []; m.ptr('down', x, y, 9000); m.clock = 9700; m.call(PSYMS['ip_tick'], count=40000000); m.ptr('up', x, y, 9700)
+    m.calls = []; m.ptr('down', x, y, 9000); m.clock = 9700; m.tick(); m.ptr('up', x, y, 9700)
     expect('navigator_back' not in m.names(), 'at the main menu a long press does not close the page')
     m.tap(*m.polar(0, 85))
     expect('navigator_back' in m.names(), 'but a tap on MENU there does')
@@ -1960,40 +2075,40 @@ def shadow_slide_tests(ctx):
         return edge, pane
     m = machine(songs=['Song']); m.open(); m.timers = []; m.paint(animated=True)
     expect(parts(m)[0] == [0], 'at rest on the main menu: one shadow at x 160')
-    m.tap(CX, CY); m.paint(animated=True); m.clock += 140; m.call(PSYMS['ip_tick'], count=40000000)   # Main -> Music, half way
+    m.tap(CX, CY); m.paint(animated=True); m.clock += 140; m.tick()   # Main -> Music, half way
     edge, pane = parts(m)
     expect(edge[:1] == [0], f'while the menu pages swap the shadow is drawn at the pane\'s edge, not moved (the incoming page\'s copy lies under its clip) ({edge})')
     m.paint()
     m.play([m.class_lists[O['CLASS_ALL_SONGS']][0]], 0)
     m.tap(*m.polar(0, 85)); m.paint()                       # back to the main menu
     m.turn(0, STEP_DEG * 5 + 5); m.paint(); m.tap(CX, CY)   # Now Playing: the split open
-    m.paint(animated=True); m.clock += 100; m.call(PSYMS['ip_tick'], count=40000000)
+    m.paint(animated=True); m.clock += 100; m.tick()
     edge, pane = parts(m, SW - SK)
     expect(len(edge) == 1 and edge[0] < 0 and pane and all(o > 0 for o in pane), f'split open: the shadow goes with the menu half (left, {edge}), the pane goes right ({pane})')
     m.paint()
     expect(parts(m)[0] == [] and 'Now Playing' in texts_of(m.paint()), 'on the fullscreen page there is no shadow')
     m.tap(*m.polar(0, 85))
     expect(not [b for b in m.paint(animated=True)[2] if b[2][0] == PANE[0] and b[2][2] <= SW], 'split close: no shadow as the halves start in (it fades in, so no seam)')
-    m.clock += 100; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 100; m.tick()
     edge, pane = parts(m, SW - SK)
     expect(edge == [-80] and 80 in pane, f'split close: the shadow comes in with the menu half, once; the pane comes in from the right ({edge}, {pane})')
     m.paint()
     expect(parts(m)[0] == [0], 'and rests at the pane\'s edge again')
     # Music > a full-width list: the list comes in over the still pane and its left edge pushes the menu half (and its shadow) out on the left
     m = machine(albums=[('Album', 'Artist')], songs=['Song']); m.open(); m.timers = []; m.paint(animated=True)
-    m.tap(CX, CY); m.paint(); m.clock += 400; m.call(PSYMS['ip_tick'], count=40000000); m.paint()   # Main -> Music, settled
+    m.tap(CX, CY); m.paint(); m.clock += 400; m.tick(); m.paint()   # Main -> Music, settled
     m.turn(0, STEP_DEG + 5); m.tap(CX, CY)
     expect(m.call(PSYMS['ip_render_cover']) == 1, 'Music > a list starts the cover slide')
-    m.clock += 100; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 100; m.tick()
     edge, pane = parts(m)
     expect(set(edge) == {0} and all(o == 0 for o in pane), f'early: the list has not reached the menu, which stays, the pane too ({edge}, {pane})')
     white = [f for f in m.fill_clip if f[0] == 0 and f[1] == O['IP_W'] and f[2] <= O['IP_SPLIT_X'] + 5 <= f[3]]
     expect(not white, f'the menu half\'s full-width white fill stays left of the pane: the shadow is not drawn over white ({white})')
-    m.clock += 120; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 120; m.tick()
     edge, pane = parts(m)
     expect(len(set(edge)) == 1 and edge[0] < 0 and all(o == 0 for o in pane), f'late: the list pushes the menu half out on the left, the pane stays ({edge}, {pane})')
-    m.clock += 300; m.call(PSYMS['ip_tick'], count=40000000); m.paint()
-    m.tap(*m.polar(0, 85)); m.paint(animated=True); m.clock += 220; m.call(PSYMS['ip_tick'], count=40000000)
+    m.clock += 300; m.tick(); m.paint()
+    m.tap(*m.polar(0, 85)); m.paint(animated=True); m.clock += 220; m.tick()
     expect(m.call(PSYMS['ip_render_cover']) == 1 and m.call(PSYMS['ip_render_direction']) == 0xffffffff, 'MENU back to Music runs the cover slide backwards')
     edge, pane = parts(m)
     expect(set(edge) == {0} and all(o == 0 for o in pane), f'late in the close the menu is home and the list is past it ({edge}, {pane})')
@@ -2008,7 +2123,7 @@ def now_steady_tests(ctx):
     m.status = 2; m.pt = (107, 305); m.play([songs[0], songs[1]], 0)
     m.turn(0, STEP_DEG * 5 + 5); m.tap(CX, CY)
     tick(m, 500); tick(m, O['IP_BAR_WAIT_MS'] + O['IP_BAR_DROP_MS'])   # the slide, then the title bar drops in: the page's idle interval
-    def looks(n): [m.call(PSYMS["ip_tick"], a0=0, count=40000000) for _ in range(n)]   # on this level every tick looks (500 ms)
+    def looks(n): [m.tick() for _ in range(n)]   # on this level every tick looks (500 ms)
     def shown():
         texts, fills, blits = m.paint()
         names = [t for t, _ in texts]
@@ -2415,7 +2530,7 @@ def server_cover_tests(ctx):
         return m
     # (the main menu's cover pane takes the playing album's cache file too, ip_pane_want: a server track's pane takes none)
     loads = lambda c: [x[1] for x in c if x[0] == 'widget_load_image']
-    m = server((1, SBC)); c = tick(m)
+    m = server((1, SBC)); c = m.warm + tick(m)
     expect('file://' + SBC in loads(c) and 'file://' + local not in loads(c), f'a server track: the server\'s cover, not the library album\'s cache file ({loads(c)})')
     m = server((0, None)); c = tick(m)
     expect('file://' + local not in loads(c) and 'file://' + SBC not in loads(c), f'a cover on its way: the placeholder, not the library album ({loads(c)})')

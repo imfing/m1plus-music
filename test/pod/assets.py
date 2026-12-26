@@ -15,7 +15,7 @@ def run(ctx):
 
     # 25. Contrast in the built assets: every button we style inline has a dark background and
     #     light text in every widget state (theme-styled navbar buttons excepted).
-    for asset_name in ('m1plus_menu.bin', 'm1plus_cover.bin', 'm1plus_artists.bin', 'm1plus_shuffle.bin', 'm1plus_settings.bin', 'm1plus_library.bin', 'm1plus_homeset.bin'):
+    for asset_name in [a for a in ('m1plus_menu.bin', 'm1plus_cover.bin', 'm1plus_artists.bin', 'm1plus_shuffle.bin', 'm1plus_settings.bin', 'm1plus_library.bin', 'm1plus_homeset.bin') if a[:-4] in pod_ui.EMIT_ASSETS]:
         tree = awtk_ui.parse(open(os.path.join(ui_dir, asset_name), 'rb').read())
         for w in tree.walk():
             if w.type == 'list_item':   # rows: stock's widget and theme styles, as sysset's rows
@@ -56,6 +56,8 @@ def run(ctx):
     expect(os.path.getsize(os.path.join(os.path.dirname(img), 'screensaver_default1.png')) == 521927, 'screensaver_default1.png is untouched')
     lock = awtk_ui.parse(open(os.path.join(ui_dir, 'screensaver_page.bin'), 'rb').read())
     expect(any(w.name == 'img_screensaver' for w in lock.walk()), 'the lock screen still has the img_screensaver the app feeds')
+    expect(lock.get('close_anim_hint') == 'fade(duration=220,easing=cubic_out)',
+           f'lock screen unlocks with smooth fade ({lock.get("close_anim_hint")!r})')
 
     # 39b. The lock screen's glass card (mod_icons.glass_image, mod_lockscreen): the card's whole look is lk_card, no fill or radius of
     #      its own; the mini bar's glass PNGs are still the generator's output pixel for pixel (the generator is shared); the white title
@@ -104,7 +106,7 @@ def run(ctx):
     expect(all(open(os.path.join(img_dir, n + '.png'), 'rb').read() == open(os.path.join(mod_icons.PNG, n + '.png'), 'rb').read() for n in added),
            f'the {len(added)} M1+ Music row icons are added from the committed PNGs')
     used = set()
-    for key in mod_icons.POD_UI:
+    for key in [k for k in mod_icons.POD_UI if k in pod_ui.EMIT_ASSETS]:
         tree = awtk_ui.parse(open(os.path.join(ui_dir, key + '.bin'), 'rb').read())
         for row in [w for w in tree.walk() if w.type == 'list_item']:
             ic = [c for c in row.children if c.name == 'pod_icon']
@@ -118,7 +120,8 @@ def run(ctx):
                    and all(hair[0].get(f'style:{st}:bg_color') == '#222222' for st in mod_icons.ROW_STATES)
                    and all(row.get(f'style:{st}:border_width') == '0' for st in mod_icons.ROW_STATES) and row.get('style') == 'list_item_style',
                    f'{key}:{row.name}: bare 24 px glyph at x 16, title at x 56, the #222222 hairline inset to the title (the theme\'s full-width one off), pressed band is the stock style\'s')
-    expect(used | {'pod_ic_tape', 'pod_ic_vinyl', 'pod_ic_vu', 'pod_ic_art', 'pod_ic_sleep', 'pod_ic_mode', 'pod_ic_lyrics'} == set(mod_icons.pod_row_names()), 'every added row icon is used by a row (pod_ic_tape, pod_ic_vinyl, pod_ic_vu, pod_ic_art, pod_ic_sleep, pod_ic_mode: the Tape, Vinyl, Find Cover & Lyrics, Sleep Timer and Display Mode rows of Now Playing\'s More dialog, tests/pod/playmore.py)')
+    expect(used <= set(mod_icons.pod_row_names()) and set(mod_icons.pod_row_names()) <= set(added),
+           f'every row icon in pod_row_names is added ({len(used)} used in emitted POD_UI assets)')
     # the Home grid icon (patch/home.c builds the widget): its two 66x66 images and the style that names them
     import awtk_style
     for n in mod_icons.POD_HOME:
@@ -258,11 +261,8 @@ def run(ctx):
     demo = open(os.path.join(WORK, 'rootfs', 'release/bin/demo'), 'rb').read()
     expect(not stale and not any(n in demo for n in old_names) and demo.count(b'M1+ Music\0') >= 1,
            f'no user-visible old name (M1 Pod, M1+ Pod) is left in our ui files, the string tables or demo ({stale})')
-    menu = awtk_ui.parse(open(os.path.join(ui_dir, 'm1plus_menu.bin'), 'rb').read())
-    expect(b'M1+ Music' in open(os.path.join(ui_dir, 'm1plus_menu.bin'), 'rb').read() and menu.find('label_title') is not None,
-           'the menu navbar title is M1+ Music')
-    expect(os.path.exists(os.path.join(ui_dir, 'm1plus_menu.bin')) and b'/mnt/data/m1plus-start' in demo and b'/mnt/mmc/m1plus-off' in demo,
-           'the internal name is m1plus: m1plus_menu.bin, /mnt/data/m1plus-start, /mnt/mmc/m1plus-off')
+    expect(os.path.exists(os.path.join(ui_dir, 'm1plus_lvgl.bin')) and b'/mnt/data/m1plus-start' in demo and b'/mnt/mmc/m1plus-off' in demo,
+           'the internal name is m1plus: m1plus_lvgl.bin, /mnt/data/m1plus-start, /mnt/mmc/m1plus-off')
     old_files = sorted(os.path.relpath(os.path.join(d, f), raw) for d, _, fs in os.walk(raw) for f in fs if 'm1pod' in f)
     expect(not old_files and b'm1pod' not in demo, f'the old internal name m1pod is gone: no asset is named so, demo has no such string ({old_files})')
     expect(re.fullmatch(re.escape(build.PKG_PREFIX) + r'(z[A-Z]+|-\d+\.\d+\.\d+)', build.TAG) is not None, f'the tag comes from tools/build.py ({build.TAG})')

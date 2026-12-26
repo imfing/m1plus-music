@@ -1,7 +1,7 @@
 # Continue Playing: Next Albums
 
-**Sources:** `patch/nextalbum.c` / `nextalbum.h` (prefix `na_`), `patch/albumpage.c`, `albums.c`,
-`coverflow.c`, `shuffle.c`, `m1plus.c`, `setfiles.c`, `tools/pod.py` (`NEXTALBUM_SITE`,
+**Sources:** `patch/nextalbum.c` / `nextalbum.h` (prefix `na_`), `patch/lvalbum.c`,
+`lvalbums.c`, `coverflow.c`, `shuffle.c`, `m1plus.c`, `setfiles.c`, `tools/pod.py` (`NEXTALBUM_SITE`,
 `NEXTALBUM_PINS`), `tools/pod_pages.py`, `pod_i18n.py`, `mod_icons.py` (`skip-forward`).
 Settings > Playback > **Continue Playing** is a value row (Off by default, or Albums) that opens a
 picker with **Off** and **Next Albums** and the hint "Plays the next album in the order of Albums,
@@ -35,10 +35,10 @@ leaves no source.
 
 | step | caller | effect |
 |---|---|---|
-| note | `al_on_up` (Albums page, library and scoped, grid and list) and `open_album` (Cover Flow) call `na_note_albums(...)` before `cc_open_album` | keys of the shown order; the All Songs card and Unknown Album (`REC_ID` -1) left out; replaces the previous note |
-| drop | same callers, after `cc_open_album` | `na_note_drop` frees a note that `album_open` did not take |
-| take | `album_open` after its window is up: `na_page_open(key)` | the note becomes the page's order when the opened key is in it. `ab_on_destroy` calls `na_page_close` |
-| arm | `ab_play_at` (Play, Shuffle pill, a track row) brackets `so_play` with `na_arm()` / `na_disarm()` | arm makes the page's order the active source; disarm restores the previous one if no load happened |
+| note | the Albums page (library and scoped, grid and list) and Cover Flow call `na_note_albums(...)` before `cc_open_album` | keys of the shown order; the All Songs card and Unknown Album (`REC_ID` -1) left out; replaces the previous note |
+| drop | same callers, after `cc_open_album` | `na_note_drop` frees a note that no page took |
+| take | the album page once its tracks are read: `na_page_open(key)` | the note becomes the page's order when the opened key is in it. Its end calls `na_page_close` |
+| arm | `lvt_start` (Play, Shuffle, a track row) brackets `so_play` with `na_arm()` / `na_disarm()` | arm makes the page's order the active source; disarm restores the previous one if no load happened |
 | load | `sh_load_playlist` (hook 14) calls `na_on_load()` first | armed: the source is kept. Not armed (Songs, playlist, folder, Daily Mix, podcast, radio, DLNA, boot resume, Pod, playmore): the active source is dropped |
 
 The Queue page drops the active source with `na_drop_source` (UI thread, outside the payload lock)
@@ -55,7 +55,7 @@ and Pod mode are not sources: they stop at the end of the queue as stock does.
 
 ## Constraints
 
-- The armed flag works because `ab_play_at` to `mclLoadPlayList` runs on the UI thread inside one
+- The armed flag works because `lvt_start` to `mclLoadPlayList` runs on the UI thread inside one
   call (`so_play_with` destroys its queue after `open()` returns).
 - No lock: the flags are single bytes touched on the UI thread. A DLNA or refresh load on another
   thread can drop the source, which is right because it is a different queue.

@@ -54,7 +54,7 @@ def run(ctx):
     lab, pill = m.label, m.pill
     expect(m.names()[0] == 'widget_set_text_utf8' and log(m, 'widget_set_text_utf8') == [(lab, 'LO')], 'stock\'s widget_set_text_utf8 runs first, with the text unchanged')
     expect(log(m, 'widget_set_visible') == [(lab, 0), (pill, 1)] and log(m, 'widget_set_sensitive') == [(lab, 0), (pill, 1)], 'LO: label_volume hidden and insensitive, the pill visible and sensitive')
-    expect(sorted(c[1] for c in m.calls if c[0] == 'widget_lookup') == sorted([PILL, DEFS['SLEEP_SHOT'], DEFS['SYNC_IND'], DEFS['SLEEP_IND'], DEFS['EQ_IND']]), 'the pill, the camera, the sync icon, the sleep icon and the EQ mark are looked up by name (once each)')
+    expect(sorted(c[1] for c in m.calls if c[0] == 'widget_lookup') == sorted([PILL, DEFS['SLEEP_SHOT'], DEFS['SYNC_IND'], DEFS['SLEEP_IND'], DEFS['SHUF_IND'], DEFS['EQ_IND']]), 'the pill, the camera, the sync icon, the sleep icon, the shuffle icon and the EQ mark are looked up by name (once each)')
     expect(m.icount < 1000, f'cost: {m.icount} instructions')
 
     # 3. A number, or anything else: stock's label, the pill hidden.
@@ -95,7 +95,7 @@ def run(ctx):
                and kids.index(PILL) == kids.index('label_volume') + 1 and sum(c.name == PILL for c in bar.walk()) == 1 and statusbar.LO_WIDGET == PILL,
                f'{what}: {PILL} is one hidden, insensitive image right after label_volume ({kids})')
     stock_bar = awtk_ui.parse(open(os.path.join(paths.find_stock(paths.ZIP), 'rootfs', 'release/assets/default/raw/ui/system_bar.bin'), 'rb').read())
-    expect({n.name for n in stock_bar.walk()} == {n.name for n in bars[0][1].walk()} - {PILL, 'pod_shot', 'pod_bat_bg', 'pod_pct_bg', 'pod_pct', 'pod_chg_lvl', 'pod_chg_bolt', 'pod_chg_bolts', 'pod_sync', 'pod_sleep', 'pod_eq'}, 'no stock widget is renamed or removed')
+    expect({n.name for n in stock_bar.walk()} == {n.name for n in bars[0][1].walk()} - {PILL, 'pod_shot', 'pod_bat_bg', 'pod_pct_bg', 'pod_pct', 'pod_chg_lvl', 'pod_chg_bolt', 'pod_chg_bolts', 'pod_sync', 'pod_sleep', 'pod_eq', 'pod_shuf'}, 'no stock widget is renamed or removed')
 
     # 7. The image: amber, not the Accent Orange, a full pill, and no tint or flip touches it.
     png = os.path.join(rootfs, 'release/assets/default/raw/images/xx', statusbar.LO_IMAGE + '.png')
@@ -228,8 +228,58 @@ def run(ctx):
                and all(e.get(f'style:{st}:{k}') == vol.get(f'style:{st}:{k}') for st in statusbar.STATES for k in ('text_color', 'text_align_v')) and e.get('style:normal:font_size') == str(statusbar.EQ_PX) == '16',
                f'{what}: {EQ} is one hidden, insensitive label after the pill, before the digital-out glyph, white like the volume number, at 16 px like the volume number ({kids})')
         expect(e.w >= StbText(font, statusbar.EQ_PX).layout('EQ')[1], f'{what}: the box holds "EQ" at 16 px ({e.w})')
-        end = statusbar.EDGE + sum(c.w + statusbar.GAP for c in left.children if c.name not in (PILL, DEFS['EQ_DIGITAL'])) - statusbar.GAP
+        end = statusbar.EDGE + sum(c.w + statusbar.GAP for c in left.children if c.name not in (PILL, DEFS['EQ_DIGITAL'], DEFS['SHUF_IND'])) - statusbar.GAP
         expect(end + 3 <= clock_start, f'{what}: play state, volume and the mark end at x {end}, 3 px clear of the clock\'s ink ({clock_start})')
+
+    # 9b. The Shuffle icon: pod_shuf right after img_playstate in view_bar_left, visible iff Shuffle mode is active,
+    # digital-out is hidden and kill switch is absent; when shown, pod_eq yields so view_bar_left never overflows.
+    SHUF = DEFS['SHUF_IND']
+
+    def shuf_machine(mode, eq_flag=0, digital=None):
+        m = machine(); m.shuf = m.widget(SHUF); m.props[(m.shuf, 'visible')] = 0
+        m.eq = m.widget(EQ); m.props[(m.eq, 'visible')] = 0
+        if digital is not None: m.dig = m.widget(DEFS['EQ_DIGITAL']); m.props[(m.dig, 'visible')] = digital
+        m.u.mem_write(pod.DATA['EQ_FLAG'][0], bytes([eq_flag]))
+        if mode == O['MODE_SHUFFLE']:
+            m.call(PSYMS['pod_set_mode_for_queue'], a0=O['MODE_SHUFFLE'], count=200000)
+        else:
+            m.call(PSYMS['pod_set_in_order_for_queue'], count=200000)
+        m.calls = []
+        return m
+
+    def shuf_log(m): return [(c[0], c[2]) for c in m.calls if c[0] in ('widget_set_visible', 'widget_set_sensitive') and c[1] == m.shuf]
+
+    m = shuf_machine(0); tick(m, '50')
+    expect(not shuf_log(m), 'in-order mode: pod_shuf stays hidden')
+    m = shuf_machine(O['MODE_SHUFFLE']); tick(m, '50')
+    expect(shuf_log(m) == [('widget_set_visible', 1), ('widget_set_sensitive', 1)], 'Shuffle mode: pod_shuf is visible and sensitive')
+    m.calls = []; tick(m, '50')
+    expect(not shuf_log(m), 'steady Shuffle sets nothing again')
+    m = shuf_machine(O['MODE_SHUFFLE'], eq_flag=1); tick(m, '50')
+    expect(shuf_log(m) == [('widget_set_visible', 1), ('widget_set_sensitive', 1)] and not eq_log(m),
+           'Shuffle + EQ on: pod_shuf shows and pod_eq yields')
+    m.call(PSYMS['pod_set_in_order_for_queue'], count=200000); m.calls = []; tick(m, '50')
+    expect(shuf_log(m) == [('widget_set_visible', 0), ('widget_set_sensitive', 0)] and eq_log(m) == [('widget_set_visible', 1), ('widget_set_sensitive', 1)],
+           'Shuffle off: pod_shuf hides and pod_eq returns')
+    m = shuf_machine(O['MODE_SHUFFLE'], digital=1); tick(m, '50')
+    expect(not shuf_log(m), 'digital-out visible: pod_shuf yields')
+    m = shuf_machine(O['MODE_SHUFFLE']); m.present.add(KILL); tick(m, '50')
+    expect(not shuf_log(m), 'kill switch: pod_shuf stays hidden')
+    m = shuf_machine(O['MODE_SHUFFLE']); m.widget(DEFS['LO_GROUP']); m.call(PSYMS['lo_bar_refresh'], a0=m.alloc(0x80), count=20000)
+    expect(shuf_log(m) == [('widget_set_visible', 1), ('widget_set_sensitive', 1)], 'lo_bar_refresh sets pod_shuf on pull-down first frame')
+    for what, bar in bars:
+        left = bar.find('view_bar_left'); kids = [c.name for c in left.children]; sh = bar.find(SHUF)
+        expect(sh is not None and sh.type == 'image' and sh.get('visible') == 'false' and sh.get('sensitive') == 'false'
+               and sh.get('image') == statusbar.SHUF_IMAGE == 'pod_bar_shuf' and sh.w == statusbar.SHUF_W == 14
+               and kids.index(SHUF) == kids.index('img_playstate') + 1 and sum(c.name == SHUF for c in bar.walk()) == 1,
+               f'{what}: {SHUF} is one hidden, insensitive 14 px image right after img_playstate ({kids})')
+        end_s = statusbar.EDGE + sum(c.w + statusbar.GAP for c in left.children if c.name not in (PILL, EQ, DEFS['EQ_DIGITAL'])) - statusbar.GAP
+        expect(end_s + 3 <= clock_start and end_s <= left.w, f'{what}: play + shuffle + volume end at x {end_s} <= {left.w}, clear of clock ({clock_start})')
+    png = os.path.join(rootfs, 'release/assets/default/raw/images/xx', statusbar.SHUF_IMAGE + '.png')
+    expect(open(png, 'rb').read() == open(os.path.join(mod_icons.PNG, statusbar.SHUF_IMAGE + '.png'), 'rb').read()
+           and statusbar.SHUF_IMAGE in mod_icons.pod_names(), 'pod_bar_shuf is added from the committed PNG')
+    expect(statusbar.SHUF_IMAGE not in palette.ACCENT_ALL and not statusbar.SHUF_IMAGE.startswith(palette.ACCENT_GLYPH)
+           and not statusbar.SHUF_IMAGE.startswith(palette.WHOLE), 'pod_bar_shuf is neutral white (Light Mode flips it)')
 
     # 10. The Sleep Timer icon (hook 20's fourth job): pod_sleep in view_bar_right right after pod_sync, visible and sensitive iff sleepflag != 0 and sleep_time > 0 and the kill switch is absent; set only on a change.
     SLEEP = DEFS['SLEEP_IND']

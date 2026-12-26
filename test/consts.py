@@ -226,9 +226,9 @@ def enum_rows():
     src = os.path.join(ROOT, 'patch', 'm1plus.c')
     tab = re.search(r'sw_tab\[\] = \{(.*?)\n\};', open(src, encoding='utf-8').read(), re.S)
     c_sw = sorted(getattr(pod_pages, n) for n in re.findall(r'\{(ACT_\w+),', tab.group(1))) if tab else None
-    p_sw = sorted(a for a in pod_pages.SWITCH_ACTIONS if a != pod_pages.ACT_PEQ_SWITCH)
+    p_sw = sorted(a for a in pod_pages.SWITCH_ACTIONS if a not in (pod_pages.ACT_PEQ_SWITCH, pod_pages.ACT_COVNAME))
     if c_sw == p_sw: return 1, []
-    return 0, [f'switch rows: patch/m1plus.c sw_tab {c_sw} vs tools/pod_pages.py SWITCH_ACTIONS (less ACT_PEQ_SWITCH) {p_sw}']
+    return 0, [f'switch rows: patch/m1plus.c sw_tab {c_sw} vs tools/pod_pages.py SWITCH_ACTIONS (less ACT_PEQ_SWITCH, ACT_COVNAME) {p_sw}']
 
 
 def main():

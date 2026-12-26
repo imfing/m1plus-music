@@ -3,18 +3,17 @@
 end at once (404, a web page, a full card, the 32 MB margin), Cancel and the pause for a refresh, the refresh and the downloads never running together, the keep-awake call (only from the page's
 timer, only while a download runs), the rows' state lines and their widths in the 13 languages, and malformed answers. The compiled payload runs under Unicorn; the card is a dict of paths."""
 import os
-import pod_show
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-PCN, PF = sibling('pcnet'), sibling('pcshows')
+PCN = sibling('pcnet')
 PCP = PCN.PCP
 PN, RP, CA = PCN.PN, PCN.ROOT_DIR, PCN.CA
 PN.update(CARDFULL=13, NOTAUDIO=14, QFULL=15)
 ROW = PCP.ROW
-NOW = PF.NOW
+NOW = 1800000000
 SHOW = f'{RP}/Show'
 O_APPEND_FLAGS = 1 | 0x100 | 0x8      # O_WRONLY | O_CREAT | O_APPEND
 O_TRUNC_FLAGS = 1 | 0x100 | 0x200     # O_WRONLY | O_CREAT | O_TRUNC
@@ -953,194 +952,36 @@ def refresh_tests(ctx):
     expect(sum(e['state'] == O['PC_LOCAL'] for e in eps) == 1 and m.fs[f'{SHOW}/{lines[2]["f"]}'] == DATA, 'a downloaded episode is a local file after the next refresh')
 
 
-def card(m):
-    """Sub One: two episodes not on the card (urls), Sub Two: a third; the .part of one."""
-    PF.card(m)
-    m.put(f'{RP}/Sub One/.episodes', (PCP.EPS_HEAD + f'g=s1\tp={NOW - 5000}\td=600\tl={len(DATA)}\tf=a.mp3\tt=Remote A\tu=https://e.example/a.mp3\ng=s2\tp={NOW - 9000}\td=1200\tl=0\tf=b.mp3\tt=Remote B\tu=https://e.example/b.mp3\n'
-                                      f'g=s3\tp={NOW - 9500}\td=60\tf=c.mp3\tt=Remote C\tu=https://e.example/c.mp3\n').encode())
-
-
-def page(extra=None):
-    m = PCP.opened(lambda mm: (card(mm), extra(mm) if extra else None), PCN.NM)
-    m.curl_site = server(DATA)
-    return m
-
-
-def open_sub_one(m):
-    PCP.tap_show(m, 'Sub One')
-
-def lines(m):
-    """[(cell, label)] of the Show page's state pills in the frames that show its cells."""
-    return sorted((i, c['pill']) for i, c in PCP.all_cells(m).items())
-
-
-def dates(m):
-    return sorted((i, c['date']) for i, c in PCP.all_cells(m).items())
-
-
-def titles(m):
-    """[(cell, title, style)]: a played episode's title is in the grey style."""
-    return sorted((i, ' '.join(c['title']), 'label_ps_cdim' if c['played'] else 'label_ps_ctitle') for i, c in PCP.all_cells(m).items())
-
-
-def tick(m, name='pg_tick'):
-    m.screen(True)
-    return m.call(PSYMS[name], a0=0, count=40000000)
-
-
-def page_tests(ctx):
-    """The Show level opened from Feeds: a tap queues, a tap cancels, the lines say what is going on; the Downloads row; the refresh pausing the downloads."""
-    expect = ctx.expect
-    m = page()
-    open_sub_one(m)
-    before = [t for _, t in lines(m)]
-    expect(dates(m)[0][1] == '1h ago · 10m' and before == [f'{(len(DATA) + 1048575) >> 20} MB', 'Download', 'Download'], f'a plain remote episode: its date line with the length and a download pill with the feed\'s size, "Download" without one ({dates(m)[0]}, {before})')
-    m.calls = []; m.thread = None
-    PCP.act(m, 0)
-    expect(m.thread and m.thread[0] == PSYMS['pn_dmain'] and toasts(m) == [] and ('timer_add', PSYMS['pg_awake_tick'], 1000) in m.calls and fn(m, 'pn_dl_count') == 1,
-           'a tap on an episode that is not on the card queues it: the worker starts and the page arms its 1 s downloads timer')
-    expect(dict(lines(m))[0] == 'Waiting' and dict(lines(m))[1] == before[1], 'its pill says Waiting (the ring at 0); the others are unchanged')
-    expect(titles(m)[0][2] == 'label_ps_ctitle', 'the title stays bright: an episode not on the card is unplayed')
-    bl, *_ = PCP.paint(m)
-    expect(not [b for b in bl if tuple(b[2][2:]) == (O['PA_BADGE_PX'], O['PA_BADGE_PX'])], 'and it has no on-the-card badge')
-    m.calls = []
-    PCP.act(m, 0)
-    expect(fn(m, 'pn_dl_count') == 0 and dict(lines(m))[0] == before[0] and 'pthread_create' not in [c[0] for c in m.calls],
-           'a tap on a queued cell\'s pill takes it out of the queue; the pill is the size again (there is no .part)')
-    PCP.act(m, 0)
-    th = m.thread
-    # running: the status record says it
-    key_a = key_of('Sub One', 'a.mp3')
-    poke_slot(m, 0, 'Sub One', 'a.mp3', 2)
-    m.setword(pn_at(DKEY), key_a); m.setword(pn_at(DGOT), len(DATA) * 42 // 100); m.setword(pn_at(DTOTAL), len(DATA)); m.setword(pn_at(DGEN), 5); m.setword(pn_at(DBUSY), 1)
-    tick(m)
-    expect(dict(lines(m))[0] == '42%', f'a running download: the ring and "42%" ({dict(lines(m))[0]})')
-    m.setword(pn_at(DTOTAL), 0); m.setword(pn_at(DGOT), 12 * 1048576 + 5); m.setword(pn_at(DGEN), 6)
-    tick(m)
-    expect(dict(lines(m))[0] == '12 MB', 'the length unknown: "12 MB"')
-    m.setword(pn_at(DTOTAL), 1000); m.setword(pn_at(DGOT), 5000); m.setword(pn_at(DGEN), 7)
-    tick(m)
-    expect(dict(lines(m))[0].endswith('MB'), 'a length that is smaller than the bytes got was wrong: read as unknown (MB)')
-    m.setword(pn_at(DGOT), 100); m.setword(pn_at(DTOTAL), len(DATA)); m.setword(pn_at(DGEN), 8)
-    tick(m)
-    expect(dict(lines(m))[0] == '0%', 'under one percent: 0%')
-    m.setword(pn_at(DGOT), len(DATA)); m.setword(pn_at(DGEN), 9)
-    tick(m)
-    expect(dict(lines(m))[0] == '100%', '100%')
-    m.screen(False); m.setword(pn_at(DGOT), len(DATA) // 2); m.setword(pn_at(DGEN), 11); m.calls = []
-    m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    expect(not [c for c in m.calls if c[0] in ('widget_invalidate_force', 'widget_set_text_utf8', 'grid_drop')],
-           'screen off: a step of progress does no visual work (the first lit tick paints it)')
-    tick(m)
-    expect(dict(lines(m))[0] == '49%', 'the screen is back: the pill is right again')
-    m.setword(pn_at(DWAIT), 1); m.setword(pn_at(DGEN), 10)
-    tick(m)
-    expect(dict(lines(m))[0] == 'Waiting', 'waiting for a retry: Waiting')
-    m.setword(pn_at(DWAIT), 0)
-    # a failure, with the .part kept
-    m.setword(pn_at(DBUSY), 0); poke_slot(m, 0, 'Sub One', 'a.mp3', 0)
-    words = {PN['NOWIFI']: 'No Wi-Fi', PN['NOCLOCK']: 'Set the date first', PN['NOCERT']: 'Certificates missing', PN['CERT']: 'Certificate problem', PN['NET']: "Can't connect",
-             PN['GONE']: 'Not found', PN['HTTP']: 'Server error', PN['STORAGE']: 'Storage unavailable', PN['MEM']: 'Not enough memory', PN['CARDFULL']: 'Card is full', PN['NOTAUDIO']: 'Not audio'}
-    for gen, (code, word) in enumerate(words.items(), 20):
-        poke_fail(m, 0, 'Sub One', 'a.mp3', code); m.setword(pn_at(0 + 12), gen)
-        tick(m)
-        expect(dict(lines(m))[0] == 'Retry', f'failure {code} ({word}): the pill reads Retry ({dict(lines(m))[0]}); the reason is on the Downloads level')
-    # Paused: a .part with no state of the queue
-    poke_fail(m, 0, 'Sub One', 'a.mp3', 0); m.setword(pn_at(12), 60)
-    m.put(f'{RP}/Sub One/b.mp3.part', b'x' * 100)
-    tick(m)
-    expect(dict(lines(m))[1] == 'Paused', 'an incomplete .part and nothing queued (after a reboot): Paused')
-    PCP.act(m, 1)
-    expect(fn(m, 'pn_dl_count') >= 1 and state(m, 'b.mp3', 'Sub One')[0] == DL_STATE['WAIT'] and dict(lines(m))[1] == 'Waiting', 'a tap on a Paused row queues it again (it resumes from the .part)')
-    # a tap with no Wi-Fi: the toast, nothing queued
-    m = page(); open_sub_one(m); m.wifi = -1; m.calls = []; m.thread = None
-    PCP.act(m, 0)
-    expect(toasts(m) == ['No Wi-Fi'] and m.thread is None and fn(m, 'pn_dl_count') == 0, 'a tap with no Wi-Fi: the toast says so, nothing is queued')
-    m.wifi = 4; m.wall = 1700000000; m.calls = []
-    PCP.act(m, 0)
-    expect(toasts(m) == ['Set the date first'], 'a clock that was never set: "Set the date first"')
-    # the whole thing through the real worker: the tap, the thread, the page's tick, the local row
-    m = page(); open_sub_one(m); m.thread = None
-    PCP.act(m, 0)
-    th = m.thread
-    work(m, th)
-    tick(m)
-    expect(f'{RP}/Sub One/a.mp3' in m.fs and dates(m)[0][1] == '1h ago' and dict(lines(m))[0] == '10m', f'the download ends: the page reads the episodes again, the cell is a local episode (its pill {dict(lines(m))[0]})')
-    t = titles(m)
-    expect(t[0][2] == 'label_ps_ctitle' and t[1][2] == 'label_ps_ctitle', 'the titles are all unplayed (bright)')
-    bl, *_ = PCP.paint(m)
-    expect(len([b for b in bl if tuple(b[2][2:]) == (O['PA_BADGE_PX'], O['PA_BADGE_PX'])]) == 1, 'and the finished one has the on-the-card badge')
-    m.calls = []
-    PCP.act(m, 0)
-    q, idx = m.played
-    paths = [m.read_cstr(m.word(rec + O['REC_PATH'])) for rec in q]
-    expect(paths == [f'{RP}/Sub One/a.mp3'] and idx == 0, f'a tap on it plays it like any local episode, the queue of the files only ({paths})')
-    # a second, on the Shows level: the Downloads row
-    m = page(); open_sub_one(m)
-    PCP.act(m, 0); PCP.act(m, 1)
-    PCP.click(m, 'btn_return')
-    _, texts, styles, _ = PCP.paint_bottom(m)
-    got = sorted(((t, s) for (t, (x, y, w, h)), s in zip(texts, styles)))
-    expect(('Downloaded', 'label_row_title') in got and ('2 waiting', 'label_row_sub') in got, f'the Shows level: the Downloads row, in the plain title style, says "2 waiting" ({got[:6]})')
-    expect(m.props.get((m.sv, 'virtual_h')) == pod_show.shows_layout(4, True, 0)['h'], 'the row is always there: the content is the same height as with nothing queued')
-    poke_slot(m, 0, 'Sub One', 'a.mp3', 2); m.setword(pn_at(DKEY), key_a); m.setword(pn_at(DGOT), len(DATA) // 4); m.setword(pn_at(DTOTAL), len(DATA)); m.setword(pn_at(DGEN), 77)
-    tick(m)
-    _, texts, styles, _ = PCP.paint_bottom(m)
-    got = sorted((t for (t, (x, y, w, h)), s in zip(texts, styles)))
-    expect('Downloading 24%' in got, f'the Downloads row shows the one running ({got})')
-    poke_slot(m, 0, 'Sub One', 'a.mp3', 0); poke_slot(m, 1, 'Sub One', 'b.mp3', 0); m.setword(pn_at(DKEY), 0); m.setword(pn_at(12), 90)
-    tick(m)
-    expect(m.props.get((m.sv, 'virtual_h')) == pod_show.shows_layout(4, True, 0)['h'] and 'Downloading 24%' not in [t for (t, _), s in zip(*PCP.paint(m)[1:3])], 'when nothing is queued the row stays and the running line goes')
-
-
-def refresh_page_tests(ctx):
-    """Refresh All while downloads run: the refresh starts at once beside the download thread, nothing pauses or restarts."""
-    expect = ctx.expect
-    m = page(lambda mm: mm.put(f'{RP}/Sub One/a.mp3.part', DATA[:1000])); open_sub_one(m)   # (it had begun: the refresh keeps the line of an episode with a .part)
-    PCP.act(m, 0)
-    th = m.thread
-    PCP.click(m, 'btn_return')
-    m.calls = []; m.thread = None
-    PCP.refresh_all(m)   # Refresh All
-    rthr = m.thread
-    _, texts, styles, _ = PCP.paint(m)
-    got = {t for (t, r) in texts}
-    expect(rthr and rthr[0] == PSYMS['pn_main'] and rthr != th and fn(m, 'pn_busy') == 1 and fn(m, 'pn_dl_running') == 1 and fn(m, 'pn_dl_waiting') + fn(m, 'pn_dl_count') >= 1
-           and PF.flags(m, 'pod_pd_scrim') == (1, 1) and PF.flags(m, 'pod_pd_cancel') == (1, 1),
-           'Refresh All while a download runs: the refresh thread is created in the same tap, the download thread keeps running, the queue is untouched, the dialog opens at once')
-    expect('Waiting' not in got and any(t.startswith('Refreshing') for t in got), 'the refresh line says Refreshing, never Waiting')
-    m.thread = None; m.calls = []
-    tick(m)
-    expect(m.thread is None and 'pthread_create' not in [c[0] for c in m.calls] and fn(m, 'pn_dl_running') == 1, 'the next tick starts nothing more: no second refresh, no restart of the downloads')
-    m.curl_site = lambda url, o: {'body': PCN.feed_bytes('headlines-3items.xml')} if 'f.example' in url else server(DATA)(url, o)
-    work(m, th)
-    expect(fn(m, 'pn_dl_running') == 0 and fn(m, 'pn_dl_count') == 0 and m.fs.get(f'{RP}/Sub One/a.mp3') == DATA and fn(m, 'pn_busy') == 1, 'the download thread runs to its end beside the pending refresh: the episode is a file (resumed from its .part)')
-    work(m, rthr)
-    expect(fn(m, 'pn_busy') == 0 and fn(m, 'pn_dl_running') == 0 and fn(m, 'pn_dl_count') == 0 and m.fs.get(f'{RP}/Sub One/a.mp3') == DATA, 'then the refresh ends too: both results are there')
-    m.thread = None; m.calls = []
-    m.call(PSYMS['pg_dlg_tick'], a0=0, count=40000000)
-    expect(m.thread is None and 'pthread_create' not in [c[0] for c in m.calls], 'when the dialog closes no download is restarted (none was stopped)')
-    # the screen off or the page away while a download runs: the refresh is not held up for it, the downloads go on
-    m = page(); open_sub_one(m); PCP.act(m, 0); th = m.thread
-    PCP.click(m, 'btn_return')
-    m.screen(False); m.thread = None; m.calls = []
-    m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
-    expect(m.thread is None and 'pthread_create' not in [c[0] for c in m.calls] and fn(m, 'pn_dl_running') == 1, 'screen off with a download running: the timer starts nothing (the thread is there)')
-    work(m, th)
-    expect(fn(m, 'pn_dl_running') == 0, 'and the thread finishes its queue')
-
-
 def awake_tests(ctx):
-    """reset_poweroptions_timer: only from the page's timer on the UI thread, only while a download runs, with (1, 1, 0)."""
+    """reset_poweroptions_timer: only from pg_awake_tick on the UI thread, only while a download runs, with (1, 1, 0)."""
     expect = ctx.expect
     addr = pod.FUNCTIONS['reset_poweroptions_timer'][2]
     expect(addr == 0x4d816c and pod.FUNCTIONS['reset_poweroptions_timer'][1] == 'int, int, int' and any(a == 0x4d816c for a, *_ in pod.PODCAST_PINS), 'reset_poweroptions_timer is stock 0x4d816c, pinned')
-    m = page(); open_sub_one(m)
+
+    def awake_machine():
+        m = machine(site=server(DATA))
+        m.lv_up = 0x20009000
+        m.handlers[PSYMS['lvpods_up']] = 'stub_lvpods_up'
+        orig = m._hook
+
+        def hook(u, address, size, user):
+            if m.handlers.get(address) == 'stub_lvpods_up':
+                u.reg_write(UC_MIPS_REG_V0, m.lv_up & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return orig(u, address, size, user)
+        m._hook = hook
+        return m
+
+    m = awake_machine()
     m.calls = []
     r = m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
     expect(r == 0 and not [c for c in m.calls if c[0] == 'reset_poweroptions_timer'], 'the timer with nothing queued: no call, and it ends')
-    PCP.act(m, 0)
-    th = m.thread
+    _, th = add(m)
+    m.calls = []
+    m.call(PSYMS['pg_awake_arm'], count=40000000)
+    expect(('timer_add', PSYMS['pg_awake_tick'], 1000) in m.calls, 'pg_awake_arm arms the 1 s downloads timer while LVGL Podcasts is up')
+    m.calls = []
+    m.call(PSYMS['pg_awake_arm'], count=40000000)
+    expect('timer_add' not in [c[0] for c in m.calls], 'pg_awake_arm is idempotent: at most one timer')
     m.calls = []
     r = m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
     expect(r == O['RET_REPEAT'] and [c for c in m.calls if c[0] == 'reset_poweroptions_timer'] == [('reset_poweroptions_timer', 1, 1, 0)],
@@ -1150,48 +991,27 @@ def awake_tests(ctx):
     m.calls = []
     r = m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
     expect(r == 0 and not [c for c in m.calls if c[0] == 'reset_poweroptions_timer'], 'the download is done: no call, the timer ends')
-    # a queue that waits (no thread running): no call
-    m = page(); open_sub_one(m)
-    PCP.act(m, 0)
-    m.setword(pn_at(DBUSY), 0)   # the thread could not be created
-    m.thread = None; m.calls = []
+    # a queue that waits (no thread running): restarts worker, no keep-awake yet
+    m = awake_machine(); add(m)
+    m.setword(pn_at(DBUSY), 0); m.thread = None; m.calls = []
     m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
-    expect(not [c for c in m.calls if c[0] == 'reset_poweroptions_timer'] and m.thread and m.thread[0] == PSYMS['pn_dmain'], 'a queue with no thread: the timer starts the worker (a tap that raced its end); it keeps nothing awake before it runs')
-    # the refresh's thread does not keep the device awake
-    m = page(); open_sub_one(m)
-    m.setword(pn_at(KIND), 1); m.setword(pn_at(0), 1)   # a refresh's job thread runs, no download
-    m.calls = []
+    expect(not [c for c in m.calls if c[0] == 'reset_poweroptions_timer'] and m.thread and m.thread[0] == PSYMS['pn_dmain'],
+           'a queue with no thread: the timer starts the worker and keeps nothing awake before it runs')
+    # the refresh thread alone does not keep the device awake; a download beside it does
+    m = awake_machine()
+    m.setword(pn_at(KIND), 1); m.setword(pn_at(0), 1); m.calls = []
     m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
-    expect(not [c for c in m.calls if c[0] == 'reset_poweroptions_timer'], 'only a download thread keeps the device awake (a job running alone, the refresh dialog, is its own thing)')
-    m.setword(pn_at(DBUSY), 1)   # a download beside the job
-    m.calls = []
+    expect(not [c for c in m.calls if c[0] == 'reset_poweroptions_timer'], 'only a download thread keeps the device awake')
+    m.setword(pn_at(DBUSY), 1); m.calls = []
     m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
-    expect([c for c in m.calls if c[0] == 'reset_poweroptions_timer'] == [('reset_poweroptions_timer', 1, 1, 0)], 'a download thread beside a job: kept awake (the job does not matter)')
-    # screen off: the same call, no widget work; in the background too
-    m = page(); open_sub_one(m)
-    PCP.act(m, 0)
-    m.screen(False); m.calls = []
-    m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
-    expect([c[0] for c in m.calls if c[0] == 'reset_poweroptions_timer'] == ['reset_poweroptions_timer'] and not [c for c in m.calls if c[0].startswith(('widget', 'canvas', 'grid', 'label', 'toast'))],
-           'screen off: the call is made, nothing visual is touched')
-    fn_, ctx_ = m.bound[(m.window, O['EVT_WINDOW_TO_BG'])]
-    m.calls = []; m.call(fn_, a0=ctx_, a1=0, count=4000000)
-    m.calls = []
+    expect([c for c in m.calls if c[0] == 'reset_poweroptions_timer'] == [('reset_poweroptions_timer', 1, 1, 0)], 'a download thread beside a job: kept awake')
+    # closed page: timer ends cleanly without touching power options
+    m = awake_machine(); add(m); m.lv_up = 0; m.calls = []
     r = m.call(PSYMS['pg_awake_tick'], a0=0, count=40000000)
-    expect(r == O['RET_REPEAT'] and [c[0] for c in m.calls if c[0] == 'reset_poweroptions_timer'], 'in the background the downloads timer keeps going (the window still exists)')
-    expect(m.props.get((m.widgets['pod_pd_scrim'], 'visible'), 0) == 0, 'no dialog')
-    # destroy: its timer goes, the download goes on
-    m2 = page(); open_sub_one(m2)
-    m2.calls = []; fn_, ctx_ = m2.bound[(m2.window, O['EVT_DESTROY'])]; m2.call(fn_, a0=ctx_, a1=0, count=4000000)
-    n0 = len([c for c in m2.calls if c[0] == 'timer_remove'])
-    m2 = page(); open_sub_one(m2); PCP.act(m2, 0)
-    m2.calls = []; fn_, ctx_ = m2.bound[(m2.window, O['EVT_DESTROY'])]; m2.call(fn_, a0=ctx_, a1=0, count=4000000)
-    n1 = len([c for c in m2.calls if c[0] == 'timer_remove'])
-    expect(n1 == n0 + 1 and fn(m2, 'pn_dl_count') == 1 and fn(m2, 'pn_dl_running') == 1, 'destroying the window removes the downloads timer and nothing else is done: the queue and the thread are left alone (the device may sleep; the next start resumes from the .part)')
-    m2.calls = []
-    expect(m2.call(PSYMS['podcasts_open'], count=40000000) == 0 and ('timer_add', PSYMS['pg_awake_tick'], 1000) in m2.calls, 'opening the page again while a download is queued arms the timer')
-    # one hook per download timer: no global timer, no hook (this payload adds only the page's timer)
-    expect(sum(1 for c in m2.calls if c[0] == 'timer_add' and c[1] == PSYMS['pg_awake_tick']) == 1, 'exactly one downloads timer')
+    expect(r == 0 and not [c for c in m.calls if c[0] == 'reset_poweroptions_timer'], 'LVGL Podcasts closed: the timer ends without calling reset_poweroptions_timer')
+    m.calls = []
+    m.call(PSYMS['pg_awake_arm'], count=40000000)
+    expect('timer_add' not in [c[0] for c in m.calls], 'closed page: pg_awake_arm does not arm the timer')
 
 
 def width_tests(ctx):
@@ -1217,4 +1037,4 @@ def width_tests(ctx):
     expect(not over, f'every state line fits 274 px in every language ({over})')
 
 
-SECTIONS = [queue_tests, transfer_tests, resume_tests, failure_tests, control_tests, sweep_tests, refresh_tests, page_tests, refresh_page_tests, awake_tests, width_tests]
+SECTIONS = [queue_tests, transfer_tests, resume_tests, failure_tests, control_tests, sweep_tests, refresh_tests, awake_tests, width_tests]

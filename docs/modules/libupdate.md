@@ -1,11 +1,14 @@
 # Update Library
 
-**Sources:** `patch/libupdate.c`, `patch/m1plus.c` (`home_open`, `m1plus_home_click`, `info_text`),
-`tools/pod_pages.py` (`LIBUPDATE_PAGE`), `tools/pod_pins.py` (`LIBUPDATE_PINS`, `LIBUPDATE_SITE`),
-`tools/pod_i18n.py`. **Tests:** `test/pod/libupdate.py`, `test/demo_diff.py`, `test/pod/rows.py`.
+**Sources:** `patch/libupdate.c`, `patch/lvset.c` + `patch/lvgl/lvcard.c` (LVGL Update Library page),
+`patch/lvedit.c` (`lvlupick_open`, LVGL Choose Folders), `patch/lupick.c` (entry wrapper),
+`patch/m1plus.c` (`home_open`, `m1plus_home_click`, `pod_info_str`), `tools/pod_pages.py` (`LIBUPDATE_PAGE`),
+`tools/pod_pins.py` (`LIBUPDATE_PINS`, `LIBUPDATE_SITE`), `tools/pod_i18n.py`.
 
-Our own page `m1plus_libupdate` ("Update Library") replaces stock's `systemset/updatemusic_page`.
-The scan itself stays stock's: the scan dialog and its two workers; Choose Folders is our own picker. The page adds the
+Our own page ("Update Library", `POD_LIBUPDATE_PAGE`) replaces stock's `systemset/updatemusic_page`.
+`open_page` renders it in LVGL (`lvset_open` in `patch/lvset.c` + `patch/lvgl/lvcard.c`,
+[lvgl](lvgl.md#settings-and-grouped-cards)), falling back to stock's page only if LVGL cannot open. The scan itself
+stays stock's: the scan dialog and its two workers; Choose Folders is our own picker. The page adds the
 library's size, the time of the last completed scan, and a clearer layout.
 
 ## The page
@@ -20,9 +23,7 @@ Cards page, no glyphs on any row (`NOGLYPH_ACTIONS`):
 | 2 | Choose Folders (`ACT_LUFOLDERS` 194) | link | Stock's check `0x4afc54` (`toolsCheckMount("/mnt/mmc")`, else `msg_nottf`), then [the folder picker](#the-folder-picker-choose-folders). |
 | 3 | Auto Update (`ACT_LUAUTO` 195) | switch | Stock's toggle `0x4afb1c`: the byte `autoscan_flag` (`0xa0a1c9`, `[SYSSET] AUTOSCAN`) is stored as its xor, then `write_int_config`. The generic switch shows the byte. |
 
-The page keeps its window in the shared refresh slot (`pod_fg`). If a second Update Library window opens (Home tile, then
-Settings > Library after Now Playing), the first is remembered (`pod_fg_prev`) and takes the slot back when the second
-closes, so the remaining window keeps refreshing Songs and Last Updated.
+On every return to the front (`lvs_front` in `patch/lvset.c`), the page re-reads `pod_info_str` for Songs and Last Updated so it follows any completed scan.
 
 Notes: under card 2 "Choose Folders only adds new music. To remove deleted songs, use Update Now."; under the
 switch "Updates after a card is inserted or USB transfer ends." (both two lines, checked in all 13
@@ -87,42 +88,42 @@ go through the same callback.
 
 ## The folder picker (Choose Folders)
 
-**Sources:** `patch/lupick.c`, `tools/pod_ui.py` (`build_lupick_page`), `tools/pod_pages.py` (`LUPICK_PAGE`, key `m1plus_lupick`, last in
-`PAGE_ORDER`). **Tests:** `test/pod/libupdate.py` (`picker_tests`, `picker_asset_tests`). No `ACT_` id: the page has no settings rows.
+**Sources:** `patch/lvedit.c` (`lvlupick_open`, `lvlupick_scan_done`) + `patch/lvgl/lvlist.c` (LVGL picker),
+`patch/lupick.c` (`lupick_open`, `lp_scan_done` wrappers). No `ACT_` id: the page has no settings rows.
 
-`lu_folders()` keeps stock's card check (`toolsCheckMount("/mnt/mmc")`, else `msg_nottf`), then `lupick_open()`; stock's
-`systemset/specfolder_page` is only the fallback when the window will not open (`-1`).
+`lu_folders()` keeps stock's card check (`toolsCheckMount("/mnt/mmc")`, else `msg_nottf`), then opens
+the LVGL folder picker (`lvlupick_open` in `patch/lvedit.c`,
+[lvgl](lvgl.md#settings-and-grouped-cards)), falling back to stock's `systemset/specfolder_page`.
 
-The page is the Folders page's structure ([folders](folders.md)): glass navbar, a stock list holding one view the payload paints (a
-rounded card of 52 px rows: select circle, name, chevron; hairlines; the grey caption MUSIC CARD at the root), no widget per row.
-Title: Choose Folders at the root, else the folder's name. Navbar: Back, the select mode's Select All glass pill
-(its label is what a tap does, see Selection), Now Playing hidden (as in the select mode). Bottom bar: one pill.
+The page uses the shared LVGL list (`lvl_view`): glass navbar, 52 px rows (select circle, name, chevron;
+hairlines). Title: Choose Folders at the root, else the folder's
+name. Navbar: Back, the select mode's Select All glass pill (its label is what a tap does, see Selection),
+Now Playing hidden (as in select mode). Bottom bar: one pill.
 
 - **Listing.** `opendir` / `readdir` of the level on the UI thread, folders only, as stock's `toolsLoadDirectory` (0x5ec414):
   `d_type` 4 (a link or unknown type by one `opendir`), no name starting with `.`, and not `lost+found`, `System Volume
   Information`, `RECYCLER`, `$RECYCLE.BIN`, `lockscreenimage`; `/mnt/mmc/Android/data` lists nothing (0x5ec508). Order is the
-  lists' name order (`cc_key_cmp`), not stock's own comparator (`algo_sort_if`, not read). At most `LP_MAX` (1500) folders a level,
-  names in 256 KB, a path under 512 bytes; depth is unbounded (offsets kept for 24 levels).
-- **Chevron.** A timer (16 ms) probes one row in view per tick; the first folder found ends the probe. A probe that reads 4000 entries
+  lists' name order (`lve_lp_cmp` / `cc_key_cmp`), not stock's own comparator. At most `LVE_LP_MAX` (1500) folders a level,
+  names in 256 KB (`LVE_LP_NAMES_MAX`), a path under 512 bytes (`LVE_LP_PATH`); depth is unbounded (offsets kept for 24 levels, `LVE_LP_DEPTH`).
+- **Chevron.** `lve_lp_work` probes one row in view per turn (`lve_lp_probe`); the first folder found ends the probe. A probe that reads 4000 entries (`LVE_LP_PROBE_MAX`)
   without an answer counts the row as holding a folder (chevron, tap opens; an empty level shows No folders). A row
   not probed has no chevron; a tap on it probes it first.
-- **Selection.** A set of full paths (at most 256, kept for this visit across levels). A selected folder covers what is under it:
+- **Selection.** A set of full paths (at most 256, `LVE_LP_SELMAX`, kept for this visit across levels). A selected folder covers what is under it:
   those rows show ticked, dimmed, and the circle does nothing; selecting a folder drops its selected descendants, and the limit is checked on the size after that drop (size - dropped + 1).
   The circle toggles; the rest of a row opens the folder if it holds one, else toggles. Select All toggles the uncovered rows of the
   current level (all ticked: clears them). Otherwise it adds every unticked row, each dropping its selected descendants; the limit is
   on the size after that, so when the result is over 256 it adds as many as fit, the rows that hold selected descendants (they free
   room) first, then the rest in the order shown, and says "You can choose up to 256 folders."; a tap that can add none, with some of
   the level's rows in the set, clears them. A path that cannot be allocated stops Select All and keeps the set (no message,
-  no clear). One function (`lp_selall_action`) decides the tap, and the button shows it: "Select All" when it adds (or only tells
+  no clear). One function (`lve_lp_selall_action`) decides the tap, and the button shows it: "Select All" when it adds (or only tells
   the limit), "Deselect All" when it clears (also once the limit stopped an add), and "Deselect All" dimmed and inert when it does
   nothing (every row covered by a chosen folder above). Back pops a level (offset restored); at the root it closes the page. The hardware Back
   key closes the page at any level.
-- **Pill.** "Scan N Folders" ("Scan 1 Folder"); with none, "Scan Folders", dimmed: not sensitive and not enabled (the style's disable state follows the enable flag). Live: light grey, black text;
-  dimmed: dark grey, grey text.
-- **Scan.** Stock's `btn_startscan` (0x4ad458): `stop_player`, a `char*` deque of the full paths, `navigator_back`, then
+- **Pill.** "Scan N Folders" ("Scan 1 Folder"); with none, "Scan Folders", dimmed and inert.
+- **Scan.** Stock's `btn_startscan` (0x4ad458): `stop_player`, a `char*` deque of the full paths, `lvh_back`, then
   `navigator_to_with_context("dialog/scanmusic_dialog", {deque, 0, 1, 0})` (`scanSpecFolder(deque, 0)`, add only). The picker is
   gone before the dialog opens, so the dialog returns to Update Library, whose Songs and Last Updated are read when it is in front.
   Stock destroys the deque right after that call while the dialog's worker thread reads it; the picker keeps it and
-  `lu_scan_finish` (`lp_scan_done`) destroys it at the first finished tick, when the worker has returned.
+  `lu_scan_finish` (`lvlupick_scan_done` / `lp_scan_done`) destroys it at the first finished tick, when the worker has returned.
 
-Constants: `LP_*` in `patch/lupick.c`. Texts (all 13 languages): Scan %d Folders, Scan 1 Folder, Scan Folders, MUSIC CARD, No folders, You can choose up to 256 folders.
+Constants: `LVE_LP_*` in `patch/lvedit.c`. Texts (all 13 languages): Scan %d Folders, Scan 1 Folder, Scan Folders, No folders, You can choose up to 256 folders.

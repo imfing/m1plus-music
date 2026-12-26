@@ -1,16 +1,13 @@
-"""The mini player bar of the menu's Home instance (patch/minibar.c, tools/pod_ui.py minibar()): the asset, the constants shared with
-patch/offsets.inc, the glyph images, the page timer's lifecycle, what it shows (labels, cover, glyph), the stock player calls the buttons
-make, hit tests with demo's own widget_find_target, the contrast of the text on the pill, and the fall-backs to the plain menu."""
+"""The mini player bar of Home (patch/minibar.c): headless model & timer lifecycle, cover decoding, radio state/controls,
+the shared blur & art helpers, constants shared with patch/offsets.inc, glass/glyph images, and failure fallbacks."""
 import os, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 WIN = 0x24000000
 S = O['MB_ART']
-EVT_DESTROY, EVT_AFTER_PAINT, EVT_CLICK = O['EVT_DESTROY'], O['EVT_AFTER_PAINT'], O['EVT_CLICK']
+EVT_DESTROY = O['EVT_DESTROY']
 EVT_BG, EVT_FG = O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG']
 PLAYPAUSE, NEXT, STATUS = (pod.FUNCTIONS[n][2] for n in ('playpause_quick_click', 'next_quick_click', 'mclGetPlayStatus'))
-LISTS = ('pod_listview', 'pod_scrollview', 'scroll_bar_m')
-HOME_LIST_H = 450 - 2 * O['HOME_PAD']
 
 
 class BM(Machine):
@@ -24,23 +21,21 @@ class BM(Machine):
         self.blobs, self.pos = {}, {}
         self.next_ret = 1
         self.on_fail = set()      # event types whose widget_on returns 0
-        self.cmds = []            # ('playpause',) / ('next', time word) / the radio's ('mclSetPause',), ('mclSetResume',), ('mclStop',), ('start', url)
+        self.cmds = []            # ('playpause',) / ('next', ...) / ('prev', ...) / radio cmds
         self.hs = 0               # mclGetHciplayerStatus
         self.logo_busy = 0        # rd_logo_running, when a test hooks the logo worker's entry points
-        names = list(pod_ui.MB_NAMES if bar else ()) + ['pod_listview', 'pod_scrollview', 'pod_pad'] + (['scroll_bar_m'] if sb else [])
-        for n in names: self.widget(n)
-        for n in ('pod_minibar', 'pod_mb_card') if bar else (): self.types[self.widgets[n]] = 'view' if n == 'pod_minibar' else 'button'
-        self.props[(self.widgets['pod_scrollview'], 'w')] = 310
-        if sb: self.props[(self.widgets['scroll_bar_m'], 'w')] = 10
-        self.props[(self.widgets['pod_scrollview'], 'virtual_h')] = 9 * 52
-        self.props[(self.widgets['pod_scrollview'], 'h')] = HOME_LIST_H
-        self.props[(self.widgets['pod_scrollview'], 'yoffset')] = 0
-        self.props[(self.widgets['pod_pad'], 'visible')] = 0   # the asset's pod_pad is hidden
         self.present.add('/tmp/ignored')
         self.sbtrack, self.sbcover = {}, {}   # server track REC_ID -> track id (sba_rec_track); REC_ID -> (sba_rec_cover's answer, the file's path) (patch/sbapi.c, tested in sbapi.py)
-        for n in ('sba_rec_track', 'sba_rec_cover', 'sba_now_cover'): self.handlers[PSYMS[n]] = n
+        for n in ('sba_rec_track', 'sba_rec_cover', 'sba_now_cover', 'home_ready'): self.handlers[PSYMS[n]] = n
+        self.watch[PSYMS['lvhome_changed']] = 'lvhome_changed'
+        self.watch[PSYMS['lvplay_open_radio']] = 'lvplay_open_radio'
+        self.watch[PSYMS['mb_words']] = 'mb_words'
 
     def _hook(self, u, address, size, _):
+        if address == PSYMS['mb_words']:
+            a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
+            self.calls.append(('mb_words', self.read_cstr(a0), self.read_cstr(a1)))
+            return
         name = self.handlers.get(address, '')
         a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
         ret = None
@@ -48,6 +43,8 @@ class BM(Machine):
             v = self.word(a2 + 8); self.calls.append(('widget_set_style', a0, self.read_cstr(a1), v)); self.styles.append((a0, self.read_cstr(a1), v)); ret = 0
         elif name == 'value_set_uint32':
             self.setword(a0, 7); self.setword(a0 + 8, a1); ret = a0
+        elif name == 'home_ready':
+            ret = 1
         elif name == 'sba_rec_track':
             rid = a0 - (1 << 32) if a0 >= 1 << 31 else a0; ret = self.cstr(self.sbtrack.get(rid, ''))
         elif name in ('sba_rec_cover', 'sba_now_cover'):   # (the record, path, cap): 1 and the path, 0 on its way, -1 none; sba_now_cover: the path or NULL
@@ -84,6 +81,8 @@ class BM(Machine):
         elif name == 'mcl_tidalStartPlayer': self.cmds.append(('start', self.read_cstr(a0))); self.calls.append(('mcl_tidalStartPlayer',)); ret = 1
         elif name == 'next_quick_click':
             self.calls.append(('next_quick_click', a1)); self.cmds.append(('next', self.word(a0 + 8), self.word(a0 + 12), a1)); ret = self.next_ret
+        elif name == 'prev_quick_click':
+            self.calls.append(('prev_quick_click', a1)); self.cmds.append(('prev', self.word(a0 + 8), self.word(a0 + 12), a1)); ret = self.next_ret
         elif name == 'widget_on' and a1 in self.on_fail:
             self.calls.append(('widget_on', a0, a1, a2, a3)); ret = 0
         elif name == 'fopen' and self.read_cstr(a0) in self.blobs:
@@ -110,9 +109,24 @@ class BM(Machine):
     def first(self): return self.call(PSYMS['mb_first'], count=40000000)
     def tick(self): return self.call(PSYMS['mb_tick'], count=40000000)
 
-    def click(self, name, e=0):
-        fn, ctx = self.bound[(self.widgets[name], EVT_CLICK)]
-        return self.call(fn, a0=ctx, a1=e, count=40000000)
+    def home_model(self):
+        """Read minibar_home(lve_model*) without disturbing self.calls or self._icount."""
+        buf = getattr(self, '_mb_model_buf', 0)
+        if not buf: buf = self._mb_model_buf = self.alloc(544)
+        self.u.mem_write(buf, bytes(544))
+        calls, ic = self.calls, self._icount
+        self.call(PSYMS['minibar_home'], a0=buf, count=20000)
+        self.calls, self._icount = calls, ic
+        tp, ap = self.word(buf + 472), self.word(buf + 476)
+        return dict(bar=self.word(buf + 456), playing=self.word(buf + 460), stop=self.word(buf + 464),
+                    no_next=self.word(buf + 468), title=self.read_cstr(tp) if tp else '',
+                    artist=self.read_cstr(ap) if ap else '')
+
+    def home_card(self): return self.call(PSYMS['minibar_home_card'], count=40000000)
+    def home_play(self): return self.call(PSYMS['minibar_home_play'], count=40000000)
+    def home_skip(self, back=0): return self.call(PSYMS['minibar_home_skip'], a0=back, count=40000000)
+    def words_set(self): return [(c[1], c[2]) for c in self.calls if c[0] == 'mb_words']
+    def dirty_count(self): return self.names().count('lvhome_changed')
 
     def track(self, title='Song', artist='Artist', album='Album', path='/mnt/mmc/a/1.flac', name='1.flac', pos=0):
         t = self.record(album=album, artist=artist, path=path, title=title, name=name)
@@ -139,7 +153,7 @@ class BM(Machine):
         self.images['p_default'] = (16, 16, bytes(rgb + (255,)) * 256)
 
     def setup(self, tick=True, **kw):
-        """The bar started, its first timer fired (the repeating one is armed); optionally one tick run (the bar's first work)."""
+        """The bar started, its first timer fired (the repeating one is armed)."""
         self.start()
         self.first()
         return self
@@ -148,18 +162,6 @@ class BM(Machine):
         b = next(iter(self.bitmaps)) if self.bitmaps else 0
         data, w, h = self.bitmaps[b]
         return b, w, h, bytes(self.u.mem_read(data, w * h * 4))
-
-    def visible(self, name): return self.props.get((self.widgets[name], 'visible'))
-    def sensitive(self, name): return self.props.get((self.widgets[name], 'sensitive'))
-    def shown(self, name): return bool(self.visible(name)) and bool(self.sensitive(name))
-    def texts_set(self): return [(c[1], c[2]) for c in self.calls if c[0] == 'widget_set_text_utf8']
-    def resizes(self): return [c[1:] for c in self.calls if c[0] in ('widget_resize', 'widget_move')]   # the list is never moved or resized by the bar
-
-    def paint(self):
-        e = self.alloc(0x40); self.u.mem_write(e, bytes(0x40)); self.setword(e + O['EVENT_PAINT_CANVAS'], 0x22220000)
-        self.blits = []
-        self.call(PSYMS['mb_on_paint'], a0=0, a1=e, count=2000000)
-        return self.blits
 
 
 
@@ -186,7 +188,6 @@ def word_of(rgb): return 0xff000000 | rgb[0] | rgb[1] << 8 | rgb[2] << 16
 def run(ctx):
     expect = ctx.expect
     raw = os.path.join(WORK, 'rootfs', 'release/assets/default/raw')
-    menu_asset = os.path.join(raw, 'ui', 'm1plus_menu.bin')
 
     # ------------------------------------------------------------------ constants: patch/offsets.inc and tools/pod_ui.py agree
     pairs = {'MB_X': pod_ui.MB_X, 'MB_Y': pod_ui.MB_Y, 'MB_W': pod_ui.MB_W, 'MB_H': pod_ui.MB_H, 'MB_R': pod_ui.MB_R, 'MB_GAP': pod_ui.MB_GAP,
@@ -210,21 +211,7 @@ def run(ctx):
            f'glyph centres {c_next - c_play:.0f} px apart (0.92 h), the next centre {O["MB_W"] - c_next:.0f} px from the right end (0.62 h), the text 10 px (0.18 h) right of the cover')
     expect(O['MB_TITLE_Y'] + O['MB_TITLE_H'] <= O['MB_ARTIST_Y'] and O['MB_ARTIST_Y'] + O['MB_ARTIST_H'] <= O['MB_H'], 'title over artist, inside the pill')
 
-    # ------------------------------------------------------------------ the asset
-    ui = awtk_ui.parse(open(menu_asset, 'rb').read())
-    kids = [c.name for c in ui.children]
-    expect(kids == ['navigationbar_view', 'pod_listview', 'img_nb_fade', 'pod_cache_pill', 'pod_minibar', 'rm_scrim', 'rm_card'], f'the menu window: navbar, list, the fade, the cache pill, the bar, then the Home pins\' long press sheet over everything ({kids})')
-    bar = ui.find('pod_minibar')
-    expect((bar.x, bar.y, bar.w, bar.h) == (O['MB_X'], O['MB_Y'], O['MB_W'], O['MB_H']) and bar.get('visible') == 'false' and bar.get('sensitive') == 'false',
-           'pod_minibar is the card rectangle, hidden and insensitive in the asset')
-    expect([c.name for c in bar.children] == ['pod_mb_card', 'pod_mb_title', 'pod_mb_artist', 'pod_mb_play', 'pod_mb_pause', 'pod_mb_next'],
-           'card first (below), then the labels and the buttons')
-    card, title, artist, play, pause, nxt = (ui.find(n) for n in pod_ui.MB_NAMES[1:])
-    states = ('normal', 'pressed', 'over', 'focused', 'disable', 'selected')
-    expect(card.type == 'button' and (card.x, card.y, card.w, card.h) == (0, 0, O['MB_W'], O['MB_H']) and card.get('visible') is None and card.get('sensitive') is None
-           and all(card.get(f'style:{st}:bg_image') == ('mb_glass_down' if st == 'pressed' else 'mb_glass') and card.get(f'style:{st}:bg_color') == '#00000000'
-                   and card.get(f'style:{st}:border_width') == '0' and card.get(f'style:{st}:round_radius') is None for st in states),
-           'the card is a button whose look is the glass image (mb_glass, pressed mb_glass_down), no fill, border or radius of its own, in every state')
+    # ------------------------------------------------------------------ glass & glyph images
     from PIL import Image
     dim = lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
     gl = {n: Image.open(os.path.join(raw, 'images/xx', n + '.png')).convert('RGBA') for n in ('mb_glass', 'mb_glass_down')}
@@ -253,21 +240,9 @@ def run(ctx):
     expect(worst_w >= 7 and worst_a >= 4.5, f'over the worst case behind the glass (white): the white title {worst_w:.2f}:1 (>= 7), the artist {worst_a:.2f}:1 (>= 4.5)')
     over_black = [contrast(dim(pod_ui.MB_ARTIST_RGB), over(n_, x, 28, 0)) for x in range(60, 190, 10)]
     expect(min(over_black) > 9, f'and on black the artist has {min(over_black):.1f}:1')
-    expect(title.type == artist.type == 'hscroll_label' and title.get('only_parent_focus') == 'true' and artist.get('only_parent_focus') == 'true'
-           and title.get('ellipses') == 'true' and artist.get('ellipses') == 'true' and title.get('sensitive') == 'false' and artist.get('sensitive') == 'false',
-           'title and artist are insensitive hscroll_labels that never scroll (their parent is never focused) and end in an ellipsis')
-    expect((title.x, title.y, title.w, title.h) == (O['MB_TEXT_X'], O['MB_TITLE_Y'], O['MB_TEXT_W'], O['MB_TITLE_H'])
-           and (artist.x, artist.y, artist.w, artist.h) == (O['MB_TEXT_X'], O['MB_ARTIST_Y'], O['MB_TEXT_W'], O['MB_ARTIST_H']), 'text boxes as the constants')
-    expect(title.get('style:normal:font_size') == '17' and title.get('style:normal:text_color') == '#FFFFFF' and artist.get('style:normal:font_size') == '16'
-           and artist.get('style:normal:text_color') == pod_ui.MB_ARTIST_RGB, 'title 17 px white, artist 16 px light grey')
-    expect((play.x, play.w, play.h) == (O['MB_PLAY_X'], O['MB_BTN_W'], O['MB_H']) and (pause.x, pause.w) == (play.x, play.w) and (nxt.x, nxt.w) == (O['MB_NEXT_X'], O['MB_BTN_W'])
-           and play.get('visible') is None and pause.get('visible') == 'false' and pause.get('sensitive') == 'false',
-           'play and pause share one place (one shows), next beside it; pause starts hidden and insensitive')
-    for b, icon in ((play, 'mb_play'), (pause, 'mb_pause'), (nxt, 'mb_next')):
-        expect(b.get('style:normal:icon') == icon and b.get('style:pressed:icon') == icon + '_down'
-               and all(os.path.exists(os.path.join(raw, 'images/xx', n + '.png')) for n in (icon, icon + '_down')),
-               f'{b.name}: the {icon} glyph and its pressed image exist in the tree')
-    from PIL import Image
+    for icon in ('mb_play', 'mb_pause', 'mb_next'):
+        expect(all(os.path.exists(os.path.join(raw, 'images/xx', n + '.png')) for n in (icon, icon + '_down')),
+               f'{icon}: the glyph and its pressed image exist in the tree')
     def ink(name):
         im = Image.open(os.path.join(raw, 'images/xx', name + '.png')).convert('RGBA'); bb = im.getchannel('A').point(lambda v: 255 if v > 100 else 0).getbbox()
         return im, bb, (bb[2] - bb[0], bb[3] - bb[1])
@@ -275,83 +250,65 @@ def run(ctx):
     expect(sa == (22, 22) and abs(sx[0] - 30) <= 1 and abs(sx[1] - 17) <= 1 and abs(sp[1] - sa[1]) <= 1 and sp[0] < sp[1],
            f'glyph ink: pause 22 px tall ({sa}), next about 30 x 17 ({sx}), play as tall as the pause ({sp}, a triangle: narrower than tall)')
     expect(all(abs((b[0] + b[2]) / 2 - im.width / 2) <= 1.5 and abs((b[1] + b[3]) / 2 - im.height / 2) <= 1 for im, b in ((ip, bp), (ia, ba), (ix, bx_))),
-           'each glyph is centred in its image (the button centres the image): the pause and next centres are the targets\' centres')
+           'each glyph is centred in its image: the pause and next centres are the targets\' centres')
     white = all(set(px[:3] for px in im.getdata() if px[3] > 250) <= {(255, 255, 255)} for im in (ip, ia, ix))
     down = [ink(n + '_down')[0] for n in ('mb_play', 'mb_pause', 'mb_next')]
     expect(white and all(max(d.getchannel('A').getdata()) in range(135, 145) for d in down), 'bare white glyphs (no disc), pressed = 55 % alpha')
-    others = [p.key for p in pod_pages.PAGES if p is not pod_pages.MENU
-              and any(w.name in pod_ui.MB_NAMES for w in awtk_ui.parse(open(os.path.join(raw, 'ui', p.key + '.bin'), 'rb').read()).walk())]
-    expect(not others, f'only the menu page carries the bar ({others})')
-    tree = asset_tree(menu_asset)
-    expect(node(tree, 'pod_minibar').flags & (F_VISIBLE | F_SENSITIVE) == 0 and node(tree, 'pod_mb_play').flags & F_SENSITIVE
-           and node(tree, 'pod_mb_pause').flags & (F_VISIBLE | F_SENSITIVE) == 0, 'asset_tree reads the container and the pause button hidden and insensitive')
 
-    # ------------------------------------------------------------------ start: nothing runs in the menu's first paint
+    # ------------------------------------------------------------------ start: headless, nothing runs in Home's first paint
     m = BM(); calls = m.start()
-    wl = [c[1] for c in calls if c[0] == 'widget_lookup']
-    expect(sorted(wl) == sorted(list(pod_ui.MB_NAMES) + ['img_nb_fade', 'pod_scrollview', 'pod_pad']), f'start looks up the fade under the (hidden) bar, the seven bar widgets, the list\'s scroll view and its spacer row ({wl})')
-    expect(set(c[0] for c in calls) <= {'access', 'widget_lookup', 'widget_on', 'timer_add', 'calloc'}, f'start only looks up, registers and arms ({sorted(set(c[0] for c in calls))})')
+    expect(set(c[0] for c in calls) <= {'widget_on', 'timer_add'}, f'headless start only registers window events and arms the timer ({sorted(set(c[0] for c in calls))})')
     ons = [(c[1], c[2], c[3]) for c in calls if c[0] == 'widget_on']
-    want = [(WIN, EVT_DESTROY, PSYMS['mb_on_destroy']), (WIN, EVT_BG, PSYMS['mb_on_background']), (WIN, EVT_FG, PSYMS['mb_on_foreground']),
-            (m.widgets['pod_mb_card'], EVT_AFTER_PAINT, PSYMS['mb_on_paint']), (m.widgets['pod_mb_card'], EVT_CLICK, PSYMS['mb_on_card']),
-            (m.widgets['pod_mb_play'], EVT_CLICK, PSYMS['mb_on_play']), (m.widgets['pod_mb_pause'], EVT_CLICK, PSYMS['mb_on_play']),
-            (m.widgets['pod_mb_next'], EVT_CLICK, PSYMS['mb_on_next'])]
-    blur_ons = [(m.widgets['pod_mb_card'], O['EVT_BEFORE_PAINT'], PSYMS['mb_on_before_paint']), (m.widgets['pod_scrollview'], O['EVT_SCROLL'], PSYMS['mb_on_scroll'])] + [(m.widgets[n], O[e], PSYMS['mb_on_touch']) for n in ('pod_mb_play', 'pod_mb_pause', 'pod_mb_next', 'pod_scrollview') for e in ('EVT_POINTER_DOWN', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT')]
-    expect(ons == want + blur_ons, f'window destroy, to-background, to-foreground, the card paint, the four clicks, then the blur: before-paint on the card, press, release and abort on the buttons ({len(ons)})')
+    want = [(WIN, EVT_DESTROY, PSYMS['mb_on_destroy']), (WIN, EVT_BG, PSYMS['mb_on_background']), (WIN, EVT_FG, PSYMS['mb_on_foreground'])]
+    expect(ons == want, f'window destroy, to-background and to-foreground ({ons})')
     expect(m.timers == [(PSYMS['mb_first'], O['MB_FIRST_MS'])] and 0 < O['MB_FIRST_MS'] <= 250, f'one short one-shot, nothing else is armed at start ({m.timers})')
-    expect(not [c for c in calls if c[0] in ('widget_set_visible', 'widget_set_sensitive', 'widget_resize', 'widget_move', 'widget_set_style', 'bitmap_create_ex', 'mclGetPlayPos')],
-           'start shows, moves, decodes and reads the player nothing')
+    expect(not [c for c in calls if c[0] in ('widget_lookup', 'bitmap_create_ex', 'mclGetPlayPos', 'calloc')],
+           'start looks up, decodes and reads the player nothing')
 
-    # ------------------------------------------------------------------ patch/home.c starts the bar on the Home instance only
+    # ------------------------------------------------------------------ lvhome_open starts the bar on m1plus_lvgl
     HOME_WIN = 0x23000000
     def home_machine():
         m = BM()
-        for n in ['navigationbar_view', 'img_nb_fade', 'btn_return', 'btn_backtoplayer', 'app_gesture', 'home_sview', 'home_sindicator'] + [f'pod_row{i}' for i in range(len(pod_pages.MENU.rows))]:
-            m.widget(n)
+        m.windows['m1plus_lvgl'] = m.window
+        m.handlers[PSYMS['lvh_home']] = 'lvh_home_ok'
+        base = m._hook
+        def hook(u, addr, sz, d):
+            if addr == PSYMS['lvh_home']:
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return base(u, addr, sz, d)
+        m._hook = hook
+        for n in ('app_gesture', 'home_sview', 'home_sindicator'): m.widget(n)
         return m
     m = home_machine()
     m.call(PSYMS['m1plus_home_init'], a0=HOME_WIN, a1=0x55, count=3000000)
     m.top_main = HOME_WIN; m.timers = []
     m.call(PSYMS['hm_open'], count=3000000)
-    expect(m.names().count('window_open') == 1 and (PSYMS['mb_first'], O['MB_FIRST_MS']) in m.timers
+    expect(m.names().count('window_open') == 1 and ('window_open', 'm1plus_lvgl') in m.calls
+           and (PSYMS['mb_first'], O['MB_FIRST_MS']) in m.timers
            and ('widget_on', m.window, EVT_DESTROY, PSYMS['mb_on_destroy'], m.window) in m.calls,
-           'the menu opened as Home starts the bar: the short one-shot is armed, nothing is shown yet')
-    expect(('widget_resize', m.widgets['pod_listview'], 320, HOME_LIST_H) in m.calls, 'the list took the whole window (430 px), as before, and keeps it: the bar never resizes it')
-    m = home_machine()
-    m.call(PSYMS['m1plus_home_init'], a0=HOME_WIN, a1=0x55, count=3000000)
-    m.top_main = HOME_WIN; m.timers = []; m.widgets.pop('navigationbar_view')
-    m.call(PSYMS['hm_open'], count=3000000)
-    expect(m.names().count('window_open') == 1 and (PSYMS['mb_first'], O['MB_FIRST_MS']) not in m.timers,
-           'a Home instance whose list could not be laid out (no navbar to hide) gets no bar')
-    m = home_machine(); m.fs['/mnt/data/m1plus-bad'] = b'1\n'     # recovery: Tidal opens the normal instance, with its navbar
-    m.call(PSYMS['m1plus_home_click'], a0=m.icon('1'), count=3000000)
-    expect(m.names().count('window_open') == 1 and (PSYMS['mb_first'], O['MB_FIRST_MS']) not in m.timers and PSYMS['mb_first'] not in [t[0] for t in m.timers]
-           and 'timer_add' not in m.names(), 'the normal instance (grid icon, recovery): no bar, no timer')
+           'LVGL Home starts the bar: the short one-shot is armed, nothing is shown yet')
 
-    # ------------------------------------------------------------------ nothing queued: the menu is exactly as it was
+    # ------------------------------------------------------------------ nothing queued: model stays hidden
     m = BM(); m.start(); m.timers = []; m.play_pos = -1
     m.first()
     expect(m.timers == [(PSYMS['mb_tick'], O['MB_TICK_MS'])], 'the one-shot arms the repeating tick')
-    expect(not [c for c in m.calls if c[0] in ('widget_set_visible', 'widget_set_sensitive', 'widget_resize', 'widget_move', 'widget_set_style', 'bitmap_create_ex')],
-           'with nothing queued the first work changes nothing (bar hidden, list as it was)')
+    expect(m.home_model()['bar'] == 0 and not m.dirty_count() and 'bitmap_create_ex' not in m.names(),
+           'with nothing queued the first work changes nothing (bar hidden)')
     m.tick()
-    expect(m.names().count('mclGetPlayPos') == 1 and not m.resizes(), 'a tick with nothing queued only asks the player')
+    expect(m.names().count('mclGetPlayPos') == 1 and m.home_model()['bar'] == 0, 'a tick with nothing queued only asks the player')
     m = BM(); m.play([], 0); m.start(); m.first()
-    expect(not m.resizes(), 'an empty queue: nothing shown')
+    expect(m.home_model()['bar'] == 0, 'an empty queue: nothing shown')
     m = BM(); m.play_pos = 5; m.track(); m.play_pos = 5; m.start(); m.first()
-    expect(not m.resizes() and not m.props.get((m.widgets['pod_minibar'], 'visible')), 'a position past the queue: nothing shown')
+    expect(m.home_model()['bar'] == 0, 'a position past the queue: nothing shown')
 
-    # ------------------------------------------------------------------ a track is queued: bar up, list shortened
+    # ------------------------------------------------------------------ a track is queued: model up, labels and cover ready
     m = BM(); m.placeholder(); m.status = 2
     m.track(title='Blue in Green', artist='Miles Davis', album='Kind of Blue')
     key = m.cover('Miles Davis', 'Kind of Blue', rgb=(200, 40, 40))
     m.start(); m.timers = []; m.first()
-    bw, sw, pw = (m.widgets[n] for n in ('pod_minibar', 'pod_scrollview', 'pod_pad'))
-    expect(m.shown('pod_minibar') and ('widget_set_visible', bw, 1) in m.calls and ('widget_set_sensitive', bw, 1) in m.calls,
-           'the bar is shown (visible and sensitive)')
-    expect(('widget_set_visible', pw, 1) in m.calls and ('widget_set_sensitive', pw, 1) not in m.calls and ('widget_set_prop_int', sw, 'virtual_h', 9 * 52 + O['MB_PAD']) in m.calls
-           and not m.resizes(), f'the list keeps its place and size: its spacer row is shown (visible only, it stays insensitive) and virtual_h grows by MB_PAD ({m.resizes()})')
-    expect(m.texts_set() == [(m.widgets['pod_mb_title'], 'Blue in Green'), (m.widgets['pod_mb_artist'], 'Miles Davis')], f'title and artist set ({m.texts_set()})')
+    hm = m.home_model()
+    expect(hm == dict(bar=1, playing=1, stop=0, no_next=0, title='Blue in Green', artist='Miles Davis'),
+           f'minibar_home reports bar up, playing, local controls, title and artist ({hm})')
     expect(len(m.bitmaps) == 1, 'one cover bitmap')
     b, bw_, bh_, px = m.pixels()
     expect((bw_, bh_) == (S, S), 'the cover bitmap is MB_ART square')
@@ -367,43 +324,41 @@ def run(ctx):
     mirrored = all(struct.unpack_from('<I', px, 4 * (y * S + x))[0] >> 24 == struct.unpack_from('<I', px, 4 * ((S - 1 - y) * S + (S - 1 - x)))[0] >> 24
                    for y in range(O['MB_ART_R']) for x in range(O['MB_ART_R']))
     expect(mirrored, 'the four corners are symmetric')
-    expect(not m.styles and not [c for c in m.calls if c[0] in ('widget_set_style', 'value_set_uint32')],
-           'the pill is not tinted by the album: the payload never sets a style or a colour')
     expect(('widget_load_image', 'file://' + art_file(key)) in m.calls and 'file:///tmp/coverpic.jpg' not in m.loads, 'the cover came from the album\'s cache file')
-    expect(m.shown('pod_mb_pause') and not m.visible('pod_mb_play'), 'playing: the pause glyph shows')
     expect(m.timers == [(PSYMS['mb_tick'], O['MB_TICK_MS'])], 'the repeating tick is armed once')
-    got = m.paint()
-    expect(got == [(b, (0, 0, S, S), (O['MB_ART_X'], O['MB_ART_Y'], S, S))], f'paint draws the resident cover at (14, 10), 36 x 36, nothing else ({got})')
-    expect(not [c for c in m.calls if c[0] in ('widget_load_image', 'bitmap_create_ex', 'fopen', 'cc_decode')], 'paint decodes and creates nothing')
+    expect(m.call(PSYMS['minibar_home_radio']) == 0, 'minibar_home_radio is 0 for local tracks')
+    # shared mb_art_paint (used by lock screen): draws the resident cover bitmap at (MB_ART_X, MB_ART_Y) without decoding
+    art_st = m.alloc(80); m.u.mem_write(art_st, bytes(80)); m.setword(art_st, b)
+    m.blits = []; m.call(PSYMS['mb_art_paint'], a0=art_st, a1=0x22220000, count=2000000)
+    expect(m.blits == [(b, (0, 0, S, S), (O['MB_ART_X'], O['MB_ART_Y'], S, S))], f'mb_art_paint draws the resident cover at (14, 10), 36 x 36, nothing else ({m.blits})')
+    expect(not [c for c in m.calls if c[0] in ('widget_load_image', 'bitmap_create_ex', 'fopen', 'cc_decode')], 'mb_art_paint decodes and creates nothing')
 
     # a second tick on the same track: only the player is asked
     loads = len(m.loads)
     m.calls = []; m.tick()
-    expect(not m.texts_set() and not m.styles and len(m.loads) == loads and not m.resizes() and 'bitmap_create_ex' not in m.names(),
-           'an unchanged track: no label, decode, style or layout work')
-    expect(m.names().count('mclGetPlayStatus') == 1 and not [c for c in m.calls if c[0] == 'widget_set_visible'], 'and the glyph stays when the state does')
+    expect(not m.words_set() and not m.dirty_count() and len(m.loads) == loads and 'bitmap_create_ex' not in m.names(),
+           'an unchanged track: no label, decode or dirty notification work')
+    expect(m.names().count('mclGetPlayStatus') == 1, 'and the glyph stays when the state does')
     # pause from outside (hardware key, Now Playing): the glyph follows at the next tick
     m.status = 3; m.calls = []; m.tick()
-    expect(m.shown('pod_mb_play') and not m.visible('pod_mb_pause') and not m.sensitive('pod_mb_pause'), 'paused: the play glyph shows, pause is hidden and insensitive')
-    expect(len([c for c in m.calls if c[0] == 'widget_set_visible']) == 2, 'two visibility calls, once')
+    expect(m.home_model()['playing'] == 0 and m.dirty_count() == 1, 'paused: playing becomes 0 and notifies Home once')
     m.status = 0; m.calls = []; m.tick()
-    expect(not [c for c in m.calls if c[0] == 'widget_set_visible'], 'stopped counts as not playing: no change from paused')
+    expect(m.home_model()['playing'] == 0 and not m.dirty_count(), 'stopped counts as not playing: no change from paused')
 
-    # the track changes: labels, cover and colour again
+    # the track changes: labels and cover again
     m.track(title='So What', artist='Miles Davis', album='Kind of Blue', path='/mnt/mmc/a/2.flac', name='2.flac')
     m.calls = []; m.tick()
-    expect(m.texts_set() == [(m.widgets['pod_mb_title'], 'So What'), (m.widgets['pod_mb_artist'], 'Miles Davis')], 'a new track: new labels')
+    expect(m.words_set() == [('So What', 'Miles Davis')] and m.home_model()['title'] == 'So What', 'a new track: new labels')
     expect(len(m.bitmaps) == 1 and 'bitmap_create_ex' not in m.names(), 'the one cover bitmap is reused')
     # another album: its cover
     m.track(title='Roygbiv', artist='Boards of Canada', album='Music Has the Right', path='/mnt/mmc/b/1.flac', name='1.flac')
     m.cover('Boards of Canada', 'Music Has the Right', rgb=(40, 200, 90))
     m.calls = []; m.tick()
-    expect(centre_rgb(m) == (40, 200, 90) and not m.styles, 'another album: its own cover in the same bitmap, no colour change')
-    m.paint()
+    expect(centre_rgb(m) == (40, 200, 90), 'another album: its own cover in the same bitmap')
     # an untitled track: the file name; an artist-less one: an empty line
     m.track(title='', artist='', album='', path='/mnt/mmc/c/x.flac', name='x.flac')
     m.calls = []; m.tick()
-    expect(m.texts_set() == [(m.widgets['pod_mb_title'], 'x.flac'), (m.widgets['pod_mb_artist'], '')], f'no tag title: the file name; no artist: empty ({m.texts_set()})')
+    expect(m.words_set() == [('x.flac', '')] and (m.home_model()['title'], m.home_model()['artist']) == ('x.flac', ''), f'no tag title: the file name; no artist: empty ({m.words_set()})')
 
     # ------------------------------------------------------------------ the /tmp picture of a track without a cache file
     m = BM(); m.placeholder(); m.status = 2
@@ -425,7 +380,7 @@ def run(ctx):
     m = BM(); m.placeholder(); m.status = 2
     m.track(title='Live', artist='', album=''); m.setword(pod.DATA['COVER_SRC'][0], 1)
     m.start(); m.first()
-    expect(m.shown('pod_minibar') and 'fopen' not in m.names() and ('widget_load_image', 'p_default') in m.calls,
+    expect(m.home_model()['bar'] == 1 and 'fopen' not in m.names() and ('widget_load_image', 'p_default') in m.calls,
            'the file being made: the bar shows with the placeholder, nothing read')
     m.tmp_cover(); m.calls = []; m.tick()
     expect(('widget_load_image', 'file:///tmp/coverpic.jpg') in m.calls, 'and the picture is taken when it is complete')
@@ -478,25 +433,15 @@ def run(ctx):
     m = server_bar('/mnt/mmc/Music/1.flac', (1, SBC)); m.sbtrack.clear(); m.start(); m.first()
     expect(centre_rgb(m) == (200, 40, 40), 'a local track: the album\'s cache file as before')
 
-    # ------------------------------------------------------------------ nothing queued again: the bar goes, the list is back
+    # ------------------------------------------------------------------ nothing queued again: the bar goes
     m = BM(); m.placeholder(); m.status = 2; m.track(); m.cover()
     m.start(); m.first()
-    sw, pw = m.widgets['pod_scrollview'], m.widgets['pod_pad']
-    m.props[(sw, 'yoffset')] = 9 * 52 + O['MB_PAD'] - HOME_LIST_H   # scrolled to the end of the padded list
     m.play_pos = -1; m.calls = []; m.tick()
-    bw = m.widgets['pod_minibar']
-    expect(not m.visible('pod_minibar') and not m.sensitive('pod_minibar') and ('widget_set_visible', bw, 0) in m.calls,
-           'the queue emptied: the bar is hidden and insensitive')
-    expect(('widget_set_visible', pw, 0) in m.calls and ('widget_set_prop_int', sw, 'virtual_h', 9 * 52) in m.calls and not m.resizes(),
-           'and the spacer row is hidden again: virtual_h is as it was, the list was never moved or resized')
-    expect(('widget_set_prop_int', sw, 'yoffset', 9 * 52 - HOME_LIST_H) in m.calls, 'a list scrolled past the new end is brought back to it')
+    expect(m.home_model()['bar'] == 0 and m.dirty_count() == 1, 'the queue emptied: the bar hides and notifies Home')
     m.calls = []; m.tick()
-    expect(not m.resizes() and 'widget_set_visible' not in m.names(), 'and nothing more happens while nothing is queued')
+    expect(m.home_model()['bar'] == 0 and not m.dirty_count(), 'and nothing more happens while nothing is queued')
     m.track(); m.calls = []; m.tick()
-    expect(m.shown('pod_minibar') and ('widget_set_visible', pw, 1) in m.calls and m.texts_set(), 'a track again: the bar is back, labelled anew, the spacer shown')
-    m.props[(sw, 'yoffset')] = 30; m.props[(sw, 'virtual_h')] = 9 * 52 + O['MB_PAD']; m.play_pos = -1; m.calls = []; m.tick()
-    expect(('widget_set_prop_int', sw, 'yoffset', 9 * 52 - HOME_LIST_H) not in m.calls and not [c for c in m.calls if c[:3] == ('widget_set_prop_int', sw, 'yoffset')],
-           'a list within its new range keeps its position')
+    expect(m.home_model()['bar'] == 1 and m.words_set(), 'a track again: the bar is back, labelled anew')
 
     # ------------------------------------------------------------------ the timer's lifecycle
     m = BM(); m.status = 2; m.track(); m.start(); m.first()
@@ -515,15 +460,15 @@ def run(ctx):
     m.first()
     expect(m.timers == [(PSYMS['mb_tick'], O['MB_TICK_MS'])], 'the one-shot re-arms the tick')
     m.status = 3; m.calls = []; m.first()
-    expect(m.shown('pod_mb_play'), 'back in front the state is read again (paused from elsewhere)')
+    expect(m.home_model()['playing'] == 0, 'back in front the state is read again (paused from elsewhere)')
     m.calls = []; m.call(PSYMS['mb_on_destroy'], a0=WIN + 0x100, a1=0)
     expect(not m.calls, 'another window\'s destroy is ignored')
     bmp = next(iter(m.bitmaps))
     m.call(PSYMS['mb_on_destroy'], a0=WIN, a1=0)
     expect(('timer_remove', 0x777) in m.calls and ('bitmap_destroy', bmp) in m.calls, 'destroy removes the timer and frees the cover')
+    expect(m.home_model()['bar'] == 0, 'after destroy minibar_home reports hidden')
     m.tick(); a = m.names(); m.first(); a += m.names()
     expect(a == [], f'late callbacks do nothing ({a})')
-    expect(not m.paint(), 'no paint after destroy')
     nt = len(m.timers)
     m.call(PSYMS['mb_on_background'], a0=WIN, a1=0); a = m.names(); m.call(PSYMS['mb_on_foreground'], a0=WIN, a1=0)
     expect(a + m.names() == [] and len(m.timers) == nt, 'and the window events of a finished page are ignored')
@@ -531,7 +476,7 @@ def run(ctx):
     m = BM(); m.status = 2; m.track(); m.start(); m.first()
     dlg = 0x25000000; m.types[dlg] = 'dialog'; m.top_window = dlg; m.fire(EVT_BG)
     m.track('Another'); m.calls = []
-    expect(m.tick() == O['RET_REPEAT'] and (m.widgets['pod_mb_title'], 'Another') in m.texts_set(), f'under a dialog: the tick goes on and the next track shows ({m.texts_set()})')
+    expect(m.tick() == O['RET_REPEAT'] and m.home_model()['title'] == 'Another', f'under a dialog: the tick goes on and the next track shows ({m.home_model()})')
     m.timers = []; m.fire(EVT_FG)
     expect(not m.timers, 'the dialog closed: the running tick is kept, no second one-shot')
     m.top_window = 0x25000100; m.types[0x25000100] = 'window'; m.fire(EVT_BG)
@@ -544,22 +489,21 @@ def run(ctx):
     m = BM(); m.track(); m.start(); m.fire(EVT_BG); m.timers = []; m.first()
     expect(not m.timers, 'a late one-shot after to-background arms nothing')
 
-    # ------------------------------------------------------------------ the buttons call the stock player functions
+    # ------------------------------------------------------------------ the Home callbacks call the stock player functions
     m = BM(); m.placeholder(); m.status = 3; m.track(); m.cover(); m.start(); m.first()
-    expect(m.shown('pod_mb_play'), 'paused: play shows')
-    m.calls = []; m.click('pod_mb_play')
-    expect(m.cmds == [('playpause',)] and ('playpause_quick_click', 0) in m.calls, 'play calls playpause_quick_click()')
-    expect(m.shown('pod_mb_pause') and not m.visible('pod_mb_play'), 'and the glyph follows at once (status 2 now)')
-    m.cmds = []; m.click('pod_mb_pause')
-    expect(m.cmds == [('playpause',)] and m.shown('pod_mb_play') and not m.sensitive('pod_mb_pause'), 'pause calls the same function and swaps back')
-    e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e + 8, 123456); m.setword(e + 12, 7)
-    m.cmds = []; m.calls = []; m.click('pod_mb_next', e=e)
-    expect(m.cmds == [('next', 123456, 7, 0)] and ('next_quick_click', 0) in m.calls, 'next calls next_quick_click(the click event, 0): the event\'s time is what stock reads')
+    expect(m.home_model()['playing'] == 0, 'paused: playing is 0')
+    m.calls = []; m.home_play()
+    expect(m.cmds == [('playpause',)] and ('playpause_quick_click', 0) in m.calls, 'minibar_home_play calls playpause_quick_click()')
+    expect(m.home_model()['playing'] == 1, 'and playing follows at once (status 2 now)')
+    m.cmds = []; m.home_play()
+    expect(m.cmds == [('playpause',)] and m.home_model()['playing'] == 0, 'minibar_home_play again swaps back')
+    m.clock = 4242; m.cmds = []; m.calls = []; m.home_skip(0)
+    expect(m.cmds == [('next', 4242, 0, 0)] and ('next_quick_click', 0) in m.calls, 'minibar_home_skip(0) calls next_quick_click with a clock-timestamped event')
     expect(m.names().count('mclGetPlayPos') >= 1, 'and the bar looks at the player again at once')
-    m.clock = 4242; m.cmds = []; m.click('pod_mb_next')
-    expect(m.cmds == [('next', 4242, 0, 0)], 'without an event it hands stock one made from the clock')
-    m.calls = []; m.click('pod_mb_card')
-    expect(m.names() == ['on_backtoplayer_onclick'] and not m.cmds[1:], 'a tap on the card opens Now Playing as the menu row does')
+    m.clock = 5353; m.cmds = []; m.calls = []; m.home_skip(1)
+    expect(m.cmds == [('prev', 5353, 0, 0)] and ('prev_quick_click', 0) in m.calls, 'minibar_home_skip(1) calls prev_quick_click')
+    m.calls = []; m.home_card()
+    expect(m.names() == ['on_backtoplayer_onclick'], 'minibar_home_card opens Now Playing as the menu row does')
     expect(O['COVER_SRC_BUSY'] == 1, 'sanity')
 
     # ------------------------------------------------------------------ the radio owns the output: the bar shows the station (patch/minibar.c mb_radio)
@@ -572,53 +516,46 @@ def run(ctx):
         if not m.word(l + 8): m.call(PSYMS['rd_list_set'], a0=l, a1=b, a2=len(text), a3=0, count=40000000)
         m.setword(l - 36, st); m.setword(l - 32, at); m.u.mem_write(l + 3628, err.encode() + b'\0'); m.setword(l + 3700, own)   # own: rd.owns, after the 72-byte error text
         expect(m.call(PSYMS['rd_state']) == st and m.call(PSYMS['rd_at']) == at and m.read_cstr(m.call(PSYMS['rd_error'])) == err, f'(the engine state {st} at {at} is in place)')
+    def u8(x):
+        for _ in range(2):
+            try: x = x.encode('latin-1').decode('utf-8')
+            except (UnicodeError, AttributeError): break
+        return x
     def texts(m):
-        t = dict(m.texts_set())
-        def u(x):   # the payload's own strings come back twice over from the mocked translation (radio.py u8)
-            for _ in range(2):
-                try: x = x.encode('latin-1').decode('utf-8')
-                except (UnicodeError, AttributeError): break
-            return x
-        return u(t.get(m.widgets['pod_mb_title'])), u(t.get(m.widgets['pod_mb_artist']))
-    def nxt(m):   # 'live': visible, sensitive, the white glyphs (the asset's own until the radio changes them); 'grey': visible, insensitive, mb_next_off in all three styles
-        w = m.widgets['pod_mb_next']; vis, sens = bool(m.props.get((w, 'visible'), 1)), bool(m.props.get((w, 'sensitive'), 1))
-        ic = tuple(m.props.get((w, f'style:{s}:icon')) for s in ('normal', 'over', 'pressed'))
-        if vis and sens and ic in ((None,) * 3, ('mb_next', 'mb_next', 'mb_next_down')): return 'live'
-        if vis and not sens and ic == ('mb_next_off',) * 3: return 'grey'
-        return f'wrong ({vis}, {sens}, {ic})'
-    def pic(m): return tuple(m.props.get((m.widgets['pod_mb_pause'], f'style:{s}:icon')) for s in ('normal', 'over', 'pressed'))   # the pause button's icons: None = the asset's own (mb_pause)
+        hm = m.home_model()
+        return u8(hm['title']), u8(hm['artist'])
     def started(): m = BM(); m.placeholder(); m.status = 2; m.hs = 1; m.track(title='Stale Song'); m.cover(); m.start(); m.first(); return m
     m = started()
-    expect(texts(m) == ('Stale Song', 'Artist') and nxt(m) == 'live', 'the local track first')
+    expect(texts(m) == ('Stale Song', 'Artist') and m.home_model()['no_next'] == 0, 'the local track first')
     for st, line in ((ST_['CONNECTING'], 'Connecting…'), (ST_['PLAYING'], 'Live'), (ST_['PAUSED'], 'Paused')):
         m = started(); radio(m, st); m.status = 3 if st == ST_['PAUSED'] else 2; m.calls = []; m.tick()
-        t = texts(m)
-        expect(t == ('Alpha FM', line) and m.shown('pod_minibar'), f'state {st}: the station and "{line}" instead of the stale song ({t})')
-        expect(nxt(m) == 'grey' and (m.shown('pod_mb_pause') if st != ST_['PAUSED'] else m.shown('pod_mb_play')), f'state {st}: the next button stays, greyed and insensitive ({nxt(m)}); Stop glyph (mb_stop) while connecting or playing, play when paused')
-        if st != ST_['PAUSED']: expect(pic(m) == ('mb_stop', 'mb_stop', 'mb_stop_down'), f'state {st}: the button\'s icons are the stop square ({pic(m)})')
+        t, hm = texts(m), m.home_model()
+        expect(t == ('Alpha FM', line) and hm['bar'] == 1, f'state {st}: the station and "{line}" instead of the stale song ({t})')
+        expect(hm['no_next'] == 1 and hm['stop'] == 1 and hm['playing'] == (0 if st == ST_['PAUSED'] else 1),
+               f'state {st}: stop/no_next flags set, playing={hm["playing"]}')
     m = started(); radio(m, ST_['ERROR'], err='No response'); m.status = 1; m.hs = 0; m.tick()
-    expect(texts(m) == ('Alpha FM', "Can't play: No response") and m.shown('pod_mb_play') and nxt(m) == 'grey', f'Error after a session: the error text, play glyph (retry) ({texts(m)})')
+    expect(texts(m) == ('Alpha FM', "Can't play: No response") and m.home_model()['playing'] == 0 and m.home_model()['no_next'] == 1, f'Error after a session: the error text, play glyph (retry) ({texts(m)})')
     m = started(); radio(m, ST_['ERROR'], err='No response'); m.status = 2; m.hs = 1; m.tick()
-    expect(texts(m) == (None, None) and nxt(m) == 'live', 'an Error left standing while a local song really plays: the song stays, nothing is relabelled')
+    expect(not m.words_set() and m.home_model()['no_next'] == 0, 'an Error left standing while a local song really plays: the song stays, nothing is relabelled')
     for st in (ST_['IDLE'], ST_['STOPPED']):   # Idle: nothing played this session; Stopped with a local track started since (the hook cleared the flag)
         m = started(); radio(m, st, own=0); m.tick()
-        expect(texts(m) == (None, None) and nxt(m) == 'live' and m.shown('pod_minibar'), f'state {st}: the local logic is unchanged (the song stays, nothing relabelled)')
+        expect(not m.words_set() and m.home_model()['no_next'] == 0 and m.home_model()['bar'] == 1, f'state {st}: the local logic is unchanged (the song stays, nothing relabelled)')
     m = started(); radio(m, ST_['STOPPED']); m.status = 1; m.hs = 0; m.tick()
-    expect(texts(m) == ('Alpha FM', 'Stopped') and m.shown('pod_mb_play') and nxt(m) == 'grey', f'Stopped by the radio: the station stays, "Stopped", play glyph, grey next ({texts(m)})')
+    expect(texts(m) == ('Alpha FM', 'Stopped') and m.home_model()['playing'] == 0 and m.home_model()['no_next'] == 1, f'Stopped by the radio: the station stays, "Stopped", play glyph, no_next ({texts(m)})')
     m = started(); radio(m, ST_['STOPPED']); m.status = 2; m.hs = 1; m.tick()
-    expect(texts(m) == (None, None) and nxt(m) == 'live', 'Stopped, but a local song really plays (a key resumed stock): the song shows')
+    expect(not m.words_set() and m.home_model()['no_next'] == 0, 'Stopped, but a local song really plays (a key resumed stock): the song shows')
     # no change, no redo; a change of state redoes the labels; another station the cover too
     m = started(); radio(m, ST_['PLAYING']); m.tick(); m.calls = []; m.tick()
-    expect(not [c for c in m.calls if c[0] in ('widget_set_text_utf8', 'bitmap_create_ex', 'widget_load_image')], 'a second tick in the same state redoes nothing')
+    expect(not m.words_set() and not [c for c in m.calls if c[0] in ('bitmap_create_ex', 'widget_load_image')], 'a second tick in the same state redoes nothing')
     radio(m, ST_['PAUSED']); m.calls = []; m.tick()
     expect(texts(m)[1] == 'Paused' and not [c for c in m.calls if c[0] in ('bitmap_create_ex', 'widget_load_image')], 'Playing to Paused: the labels, not the cover')
     radio(m, ST_['PAUSED'], at=1); m.calls = []; m.tick()
     expect(texts(m) == ('Beta', 'Paused') and [c for c in m.calls if c[0] == 'widget_load_image'], 'another station: its name and a new cover')
-    # back to local: the track, next visible again
+    # back to local: the track, next live again
     radio(m, ST_['STOPPED'], at=1); m.status = 1; m.hs = 0; m.calls = []; m.tick()
-    expect(texts(m) == ('Beta', 'Stopped') and nxt(m) == 'grey', f'the radio stopped by its Stop: the station stays, grey next ({texts(m)})')
+    expect(texts(m) == ('Beta', 'Stopped') and m.home_model()['no_next'] == 1, f'the radio stopped by its Stop: the station stays, no_next ({texts(m)})')
     radio(m, ST_['STOPPED'], at=1, own=0); m.tick()   # a local track started: the mclStartPlayer hook cleared rd.owns
-    expect(texts(m) == ('Stale Song', 'Artist') and nxt(m) == 'live' and pic(m) == ('mb_pause', 'mb_pause', 'mb_pause_down'), f'a local track started: the track and the next button come back, white and sensitive ({nxt(m)}), the pause button its bars again ({pic(m)})')
+    expect(texts(m) == ('Stale Song', 'Artist') and m.home_model()['no_next'] == 0 and m.home_model()['stop'] == 0, 'a local track started: the track and local controls come back')
     # the cover: the glyph without a logo (card grey), the logo when cached
     m = started(); radio(m, ST_['PLAYING'], text='#EXTM3U\n#EXTINF:-1,Plain\nhttp://p.example/a\n'); m.images['pod_ic_rd_art'] = (16, 16, bytes((255, 255, 255, 255)) * 256); m.tick()
     _, w_, h_, px_ = m.pixels(); corner = struct.unpack_from('<I', px_, 0)[0]; mid = rgb_of(struct.unpack_from('<I', px_, 4 * (h_ // 2 * w_ + w_ // 2))[0]); edge = rgb_of(struct.unpack_from('<I', px_, 4 * (h_ // 2 * w_ + 3))[0])
@@ -637,138 +574,64 @@ def run(ctx):
     m.logo_busy = 0; m.calls = []; m.tick()
     expect([c for c in m.calls if c[0] == 'rd_logo_start'] == [('rd_logo_start', 'http://logo.example/a.png')], f'the worker idle: the next tick asks for the pending logo ({[c for c in m.calls if c[0] == "rd_logo_start"]})')
     # the controls
-    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.cmds = []; m.calls = []; m.click('pod_mb_pause')
+    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.cmds = []; m.calls = []; m.home_play()
     expect(m.cmds == [('mclStop',)] and m.call(PSYMS['rd_state']) == ST_['STOPPED'] and not [c for c in m.cmds if c[0] == 'mclSetPause'], f'Playing: the button stops the station, no pause ({m.cmds})')
-    m = started(); radio(m, ST_['PAUSED']); m.status = 3; m.tick(); m.cmds = []; m.click('pod_mb_play')
-    expect(m.cmds == [('mclSetResume',)] and m.shown('pod_mb_pause') and pic(m) == ('mb_stop', 'mb_stop', 'mb_stop_down'), f'Paused: play is mclSetResume, then the stop glyph ({m.cmds})')
-    m = started(); radio(m, ST_['PAUSED']); m.tick(); m.cmds = []; m.wifi = -1; m.click('pod_mb_play')
+    m = started(); radio(m, ST_['PAUSED']); m.status = 3; m.tick(); m.cmds = []; m.home_play()
+    expect(m.cmds == [('mclSetResume',)] and m.home_model()['playing'] == 1 and m.home_model()['stop'] == 1, f'Paused: play is mclSetResume, then the stop state ({m.cmds})')
+    m = started(); radio(m, ST_['PAUSED']); m.tick(); m.cmds = []; m.wifi = -1; m.home_play()
     expect(m.cmds == [('mclStop',)] and m.call(PSYMS['rd_state']) == ST_['ERROR'] and m.call(PSYMS['rd_error']) != 0, f'Paused without Wi-Fi: play stops the dead stream and says No Wi-Fi, no resume ({m.cmds})')
-    m = started(); radio(m, ST_['CONNECTING']); m.tick(); m.cmds = []; m.click('pod_mb_pause')
+    m = started(); radio(m, ST_['CONNECTING']); m.tick(); m.cmds = []; m.home_play()
     expect(m.cmds == [('mclStop',)] and m.call(PSYMS['rd_state']) == ST_['STOPPED'], f'Connecting: the button stops too ({m.cmds})')
-    m = started(); radio(m, ST_['ERROR'], err='No response'); m.status = 1; m.hs = 0; m.tick(); m.cmds = []; m.click('pod_mb_play'); tx = texts(m)
+    m = started(); radio(m, ST_['ERROR'], err='No response'); m.status = 1; m.hs = 0; m.tick(); m.cmds = []; m.home_play(); tx = texts(m)
     expect(m.cmds[-1:] == [('start', 'http://one.example/a')] and m.call(PSYMS['rd_state']) == ST_['CONNECTING'] and tx == ('Alpha FM', 'Connecting…'),
            f'Error: play retries the same station ({m.cmds}, {tx})')
-    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.cmds = []; m.click('pod_mb_pause'); m.status = 1; m.hs = 0; m.calls = []; m.tick(); tx = texts(m)
-    expect(m.call(PSYMS['rd_state']) == ST_['STOPPED'] and tx == ('Alpha FM', 'Stopped') and m.shown('pod_mb_play') and nxt(m) == 'grey', f'Stop from the bar: the bar keeps the station, Stopped, play glyph, grey next ({tx})')
-    m.cmds = []; m.click('pod_mb_play'); tx = texts(m)
+    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.cmds = []; m.home_play(); m.status = 1; m.hs = 0; m.calls = []; m.tick(); tx = texts(m)
+    expect(m.call(PSYMS['rd_state']) == ST_['STOPPED'] and tx == ('Alpha FM', 'Stopped') and m.home_model()['playing'] == 0 and m.home_model()['no_next'] == 1, f'Stop from the bar: the bar keeps the station, Stopped, play glyph, no_next ({tx})')
+    m.cmds = []; m.home_play(); tx = texts(m)
     expect(m.cmds[-1:] == [('start', 'http://one.example/a')] and m.call(PSYMS['rd_state']) == ST_['CONNECTING'] and tx == ('Alpha FM', 'Connecting…'), f'Stopped: play starts the same station again ({m.cmds}, {tx})')
-    m.click('pod_mb_pause'); m.status = 1; m.hs = 0; m.tick(); m.calls = []; m.click('pod_mb_card')
-    expect(any(c[0] == 'window_open' and 'm1plus_radionp' in str(c) for c in m.calls), 'the card opens radio Now Playing while Stopped')
-    m = started(); radio(m, ST_['STOPPED']); m.status = 1; m.hs = 0; m.tick(); m.cmds = []; m.wifi = -1; m.click('pod_mb_play')
+    m.home_play(); m.status = 1; m.hs = 0; m.tick(); m.calls = []; m.home_card()
+    expect('lvplay_open_radio' in m.names() and ('window_open', 'm1plus_lvgl') in m.calls, 'the card opens LVGL radio Now Playing while Stopped')
+    m = started(); radio(m, ST_['STOPPED']); m.status = 1; m.hs = 0; m.tick(); m.cmds = []; m.wifi = -1; m.home_play()
     expect(m.call(PSYMS['rd_state']) == ST_['ERROR'] and not [c for c in m.cmds if c[0] == 'start'], 'Stopped without Wi-Fi: play says No Wi-Fi, no start')
-    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.cmds = []; m.click('pod_mb_next')
-    expect(m.cmds == [] and nxt(m) == 'grey', 'next does nothing for a station (and stays grey)')
-    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.calls = []; m.click('pod_mb_card')
-    expect(any(c[0] == 'window_open' and 'm1plus_radionp' in str(c) for c in m.calls), f'the card opens radio Now Playing ({[c for c in m.calls if c[0] == "window_open"]})')
-    m = started(); radio(m, ST_['ERROR'], err='x'); m.status = 1; m.hs = 0; m.tick(); m.calls = []; m.click('pod_mb_card')
-    expect(any(c[0] == 'window_open' and 'm1plus_radionp' in str(c) for c in m.calls), 'also in Error (stock\'s entry hook only takes a running station)')
+    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.cmds = []; m.home_skip(0)
+    expect(m.cmds == [] and m.home_model()['no_next'] == 1, 'next does nothing for a station')
+    m = started(); radio(m, ST_['PLAYING']); m.tick(); m.calls = []; m.home_card()
+    expect('lvplay_open_radio' in m.names() and ('window_open', 'm1plus_lvgl') in m.calls, f'the card opens LVGL radio Now Playing ({[c for c in m.calls if c[0] in ("lvplay_open_radio", "window_open")]})')
+    m = started(); radio(m, ST_['ERROR'], err='x'); m.status = 1; m.hs = 0; m.tick(); m.calls = []; m.home_card()
+    expect('lvplay_open_radio' in m.names() and ('window_open', 'm1plus_lvgl') in m.calls, 'also in Error (stock\'s entry hook only takes a running station)')
 
-    # ------------------------------------------------------------------ hit tests with demo's own widget_find_target
-    m = BM(); m.placeholder(); m.status = 3; m.track(); m.cover(); m.start(); m.first()
-    def world(m):
-        t = asset_tree(menu_asset)
-        lv_, sv_, sb_ = (node(t, n) for n in LISTS)   # patch/home.c hm_fill_window: the list from HOME_PAD, 430 px (then the bar may shorten it)
-        lv_.y = O['HOME_PAD']
-        for nd in (lv_, sv_, sb_): nd.h = HOME_LIST_H
-        names = {m.widgets[n]: n for n in list(pod_ui.MB_NAMES) + list(LISTS) + ['navigationbar_view', 'img_nb_fade', 'pod_pad'] if n in m.widgets}
-        for h, n in names.items():
-            nd = node(t, n)
-            if not nd: continue
-            for k in 'xywh':
-                if (h, k) in m.props: setattr(nd, k, m.props[(h, k)])
-            if (h, 'visible') in m.props: nd.flags = nd.flags & ~F_VISIBLE | (F_VISIBLE if m.props[(h, 'visible')] else 0)
-            if (h, 'sensitive') in m.props: nd.flags = nd.flags & ~F_SENSITIVE | (F_SENSITIVE if m.props[(h, 'sensitive')] else 0)
-        nb = node(t, 'navigationbar_view'); nb.flags &= ~(F_VISIBLE | F_SENSITIVE)
-        # the arranged rows (patch/menu.c): a menu long enough to scroll (Cover Flow ... Shuffle, Settings, then Extras: eight rows; the default menu is shorter),
-        # 52 px apart from y 0 (the Home list's first row is HOME_PAD down); the others are hidden and parked; the spacer row follows the shown rows (visible while the bar shows)
-        sv = node(t, 'pod_scrollview')
-        shown = [1, 2, 3, 4, 5, 6, pod_pages.SETTINGS_ID, len(pod_pages.ITEMS)]
-        for i, r in enumerate(c for c in sv.children if c.name.startswith('pod_row')):
-            r.y = shown.index(i) * 52 if i in shown else 0
-            if i not in shown: r.flags &= ~(F_VISIBLE | F_SENSITIVE)
-        node(t, 'pod_pad').y = len(shown) * 52
-        return t
-    def target(m, x, y, t=None):
-        return stock_target(m, t or world(m), x, y)
-    bx, by = O['MB_X'], O['MB_Y']
-    for name, cx in (('pod_mb_play', O['MB_PLAY_X'] + O['MB_BTN_W'] // 2), ('pod_mb_next', O['MB_NEXT_X'] + O['MB_BTN_W'] // 2)):
-        for cy in (by + O['MB_H'] // 2, by + 14, by + O['MB_H'] - 14):
-            p = target(m, bx + cx, cy)
-            expect(p[-1] == name and p[-2] == 'pod_minibar', f'{name} is reached at ({bx + cx}, {cy}) ({p})')
-    for x, y, what in ((bx + 100, by + 29, 'the title'), (bx + 30, by + 29, 'the cover'), (bx + 4, by + 4, 'the corner'), (bx + 191, by + 29, 'the gap before play'),
-                       (bx + 120, by + 52, 'under the artist')):
-        p = target(m, x, y)
-        expect(p[-1] == 'pod_mb_card', f'{what}: the card takes the tap ({p})')
-    p = target(m, 160, by + O['MB_H'] + 4)
-    expect('pod_minibar' not in p, f'under the card nothing of the bar ({p})')
-    # the last menu row above the card
-    rows_end = O['HOME_PAD'] + 7 * 52   # the 7th row's bottom
-    p = target(m, 160, O['HOME_PAD'] + 6 * 52 + 26)
-    expect('pod_row18' in p, f'the 7th row (Settings) (y {O["HOME_PAD"] + 6 * 52}..{rows_end}) above the card is hit ({p})')
-    p = target(m, 160, O['MB_Y'] - 2)
-    expect('pod_minibar' not in p and p[-1] != 'pod_mb_card', f'the strip above the card is not the card ({p})')
-    last_row_bottom = O['HOME_PAD'] + HOME_LIST_H - O['MB_PAD']   # the list scrolled to the end of its padded content
-    expect(last_row_bottom + O['MB_GAP'] == O['MB_Y'], 'scrolled to the end, the last row ends exactly MB_GAP above the pill')
-    # the list runs to the window's bottom under the pill: a row is under it, and the pill (the later sibling) takes the touch there; the row above is reached
-    p = target(m, 160, O['MB_Y'] + 14)
-    expect(p[-1] == 'pod_mb_card' and f'pod_row{len(pod_pages.ITEMS)}' not in p, f'where Extras lies under the pill the pill takes the touch ({p})')
-    p = target(m, 160, O['MB_Y'] - 4)
-    expect(f'pod_row{len(pod_pages.ITEMS)}' in p, f'the Extras row just above the pill is reached ({p})')
-    # hidden bar: the full-height list takes everything
-    m = BM(); m.start(); m.first()
-    t = world(m)
-    p = stock_target(m, t, bx + O['MB_PLAY_X'] + 24, by + 29)
-    expect('pod_minibar' not in p and 'pod_mb_play' not in p and 'pod_mb_card' not in p, f'with nothing queued the bar takes no touch ({p})')
-    p = stock_target(m, t, 160, by + 29)
-    expect('pod_scrollview' in p, f'and the list is under that place ({p})')
-    # playing: the hidden pause button takes no touch where play is
-    m = BM(); m.placeholder(); m.status = 2; m.track(); m.cover(); m.start(); m.first()
-    p = target(m, bx + O['MB_PLAY_X'] + 24, by + 29)
-    expect(p[-1] == 'pod_mb_pause', f'playing: the pause button is the target at that place ({p})')
-    m.status = 3; m.tick()
-    p = target(m, bx + O['MB_PLAY_X'] + 24, by + 29)
-    expect(p[-1] == 'pod_mb_play', f'paused: the play button is ({p})')
-
-    # ------------------------------------------------------------------ every failure falls back to the plain menu
-    for gone in list(pod_ui.MB_NAMES) + ['pod_scrollview', 'pod_pad']:
-        m = BM(); m.track()
-        m.widgets.pop(gone)
-        calls = m.start()
-        expect(not m.timers and not [c for c in calls if c[0] in ('widget_on', 'timer_add')], f'no {gone}: no handler, no timer, no bar')
-        m.first(); a = list(m.calls); m.tick(); a += m.calls
-        expect(not [c for c in a if c[0] in ('widget_set_visible', 'widget_resize', 'widget_set_style')], f'no {gone}: later callbacks change nothing')
-    m = BM(sb=False); m.placeholder(); m.status = 2; m.track(); m.cover(); m.start(); m.first()
-    expect(m.shown('pod_minibar'), 'a menu without a scroll bar (a short list) still gets its bar')
-    for ev in (EVT_DESTROY, EVT_BG, EVT_FG, EVT_AFTER_PAINT, EVT_CLICK):
+    # ------------------------------------------------------------------ every failure leaves the bar cleanly inactive
+    m = BM(); m.track(); m.start(win=0)
+    expect(not m.timers and m.home_model()['bar'] == 0, 'null window: no timer, no bar')
+    for ev in (EVT_DESTROY, EVT_BG, EVT_FG):
         m = BM(); m.track(); m.on_fail = {ev}
         m.start()
         expect(not m.timers, f'a widget_on of event {ev:#x} refused: no timer')
-        m.first(); a = list(m.calls); m.tick(); a += m.calls
-        expect(not [c for c in a if c[0] in ('widget_set_visible', 'widget_resize', 'widget_set_style')], f'event {ev:#x} refused: the bar never shows')
+        m.first(); m.tick()
+        expect(m.home_model()['bar'] == 0, f'event {ev:#x} refused: the bar never shows')
     m = BM(); m.track(); m.timer_fail = True; m.start()
-    expect(not m.timers and not m.props.get((m.widgets['pod_minibar'], 'visible')), 'no timer: no bar')
+    expect(not m.timers and m.home_model()['bar'] == 0, 'no timer: no bar')
     m.first()
-    expect(not m.resizes(), 'and a stale callback does not show it')
+    expect(m.home_model()['bar'] == 0, 'and a stale callback does not show it')
     m = BM(); m.status = 2; m.track(); m.bitmap_ok = False; m.cover(); m.start(); m.first()
-    expect(m.shown('pod_minibar') and not m.paint(), 'no bitmap: the bar shows without a cover, paint draws nothing')
+    expect(m.home_model()['bar'] == 1 and not m.bitmaps, 'no bitmap: the bar still reports up without a cover')
     m = BM(); m.status = 2; m.track(); m.placeholder(); m.load_image = 1; m.images = {}
     m.start(); m.first()
-    expect(m.shown('pod_minibar') and centre_rgb(m) == rgb_of(O['MB_GREY']), 'a cover that does not decode: flat grey')
+    expect(m.home_model()['bar'] == 1 and centre_rgb(m) == rgb_of(O['MB_GREY']), 'a cover that does not decode: flat grey')
     # a second window before the first one's destroy: the old one's timer goes
     m = BM(); m.track(); m.start(); m.first(); m.calls = []; m.start(win=WIN + 0x100)
     expect(('timer_remove', 0x777) in m.calls and m.timers[-1:] == [(PSYMS['mb_first'], O['MB_FIRST_MS'])], 'a window started over a live one replaces the old timer')
     m.calls = []; m.call(PSYMS['mb_on_destroy'], a0=WIN, a1=0)
     expect(not m.calls, 'the earlier window\'s late destroy leaves the new one alone')
 
-    # ------------------------------------------------------------------ the backdrop blur (experimental: guarded, tools/pod_blur.py is the model)
+    # ------------------------------------------------------------------ the shared backdrop blur (mb_blur_*, used by lock screen; tools/pod_blur.py is the model)
     import random, pod_blur
     FBW, FBH, OX, OY = 320, 480, O['MB_X'], 30 + O['MB_Y']     # the screen, and the pill's place on it (the window is under the 30 px system bar)
     MW, MH = O['MB_W'], O['MB_H']
     expect(pod_blur.W == MW and pod_blur.H == MH and (pod_blur.HW, pod_blur.HH) == (O['MB_HW'], O['MB_HH']) and MW == 2 * O['MB_HW'] and MH == 2 * O['MB_HH'],
            'the blur model and the payload agree on the pill and its half-resolution plane')
 
-    # the pinned stock offsets, proved against demo's own code (offsets.inc has the addresses): canvas_translate adds to ox, oy; canvas_get_clip_rect reads
-    # the clip at 0x10..0x1c; canvas_get_width goes canvas -> lcd (0x30) -> lcd_get_width (0xb0); lcd_get_height reads 0xb4; the 565 lcd's set_line_length writes 0x120
+    # the pinned stock offsets, proved against demo's own code (offsets.inc has the addresses)
     m = Machine()
     cv = m.alloc(0x40); m.u.mem_write(cv, bytes(0x40)); lcd = m.alloc(0x160); m.u.mem_write(lcd, bytes(0x160))
     m.setword(cv + O['CANVAS_OX'], 10); m.setword(cv + O['CANVAS_OY'], 20); m.setword(cv + O['CANVAS_LCD'], lcd)
@@ -791,12 +654,12 @@ def run(ctx):
             (0x671f98, 0x2405011f, 'widget_paint passes 0x11f (EVT_BEFORE_PAINT) to paint_event_init'), (0x67203c, 0x24050120, 'and 0x120 (EVT_AFTER_PAINT) after the children'))
     for a, w, what in pins: expect(word(a) == w, f'pinned {a:#x} = {w:#010x}: {what} (got {word(a):#010x})')
 
-    def blur_world(m, ox=OX, oy=OY, clip='all', pitch=2 * FBW, begin=O['LCD_565_BEGIN'], w=FBW, h=FBH, null_fb=False, seed=1, fbw=None):
-        """A canvas translated to the card, in front of an lcd with a drawing buffer full of noise: returns (event, buffer address, the original bytes)."""
+    def blur_world(m, ox=OX, oy=OY, clip='all', pitch=2 * FBW, begin=O['LCD_565_BEGIN'], w=FBW, h=FBH, null_fb=False, seed=1):
+        """A canvas translated to the card, in front of an lcd with a drawing buffer full of noise: returns (canvas, buffer address, the original bytes)."""
         rnd = random.Random(seed)
-        raw = bytes(rnd.randrange(256) for _ in range(pitch * FBH))
-        fb = m.alloc(len(raw) + 8); fb = (fb + 3) & ~3
-        m.u.mem_write(fb, raw)
+        raw_ = bytes(rnd.randrange(256) for _ in range(pitch * FBH))
+        fb = m.alloc(len(raw_) + 8); fb = (fb + 3) & ~3
+        m.u.mem_write(fb, raw_)
         lcd = m.alloc(0x160); m.u.mem_write(lcd, bytes(0x160))
         for off, v in ((O['LCD_BEGIN'], begin), (O['LCD_W'], w), (O['LCD_H'], h), (O['LCD_FB'], 0 if null_fb else fb), (O['LCD_LINE'], pitch)): m.setword(lcd + off, v)
         cv = m.alloc(0x40); m.u.mem_write(cv, bytes(0x40))
@@ -804,145 +667,83 @@ def run(ctx):
                       'short': (ox, oy, ox + MW - 1, oy + MH - 2)}[clip]
         for off, v in ((O['CANVAS_OX'], ox), (O['CANVAS_OY'], oy), (O['CANVAS_CLIP'], l), (O['CANVAS_CLIP'] + 4, t), (O['CANVAS_CLIP'] + 8, r), (O['CANVAS_CLIP'] + 12, b), (O['CANVAS_LCD'], lcd)):
             m.setword(cv + off, v)
-        e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], cv)
-        return e, fb, raw
+        return cv, fb, raw_
 
-    def shown_bar(**kw):
-        m = BM(**kw); m.placeholder(); m.status = 2; m.track(); m.cover(); m.start(); m.first()
-        return m
-    def paint_before(m, e): m.count().call(PSYMS['mb_on_before_paint'], a0=0, a1=e, count=5000000); return m.icount
+    def make_blur(enable=True, noblur=False, calloc_fail=False):
+        m = BM()
+        if noblur: m.present.add('/mnt/mmc/m1plus-noblur')
+        if calloc_fail: m.calloc_fail = True
+        bl = m.alloc(48); m.u.mem_write(bl, bytes(48))
+        ok = m.call(PSYMS['mb_blur_alloc'], a0=bl, count=500000)
+        plane = [c for c in m.calls if c[0] == 'calloc']
+        if ok and enable: m.call(PSYMS['mb_blur_enable'], a0=bl, count=500000)
+        return m, bl, ok, plane
+
+    def paint_blur(m, bl, cv): m.count().call(PSYMS['mb_blur_paint'], a0=bl, a1=cv, count=5000000); return m.icount
     def readfb(m, fb, n): return bytes(m.u.mem_read(fb, n))
-    def expected(raw, pitch=2 * FBW, ox=OX, oy=OY):
-        out = bytearray(raw)
-        px = lambda x, y: struct.unpack_from('<H', raw, (oy + y) * pitch + (ox + x) * 2)[0]
+    def expected(raw_, pitch=2 * FBW, ox=OX, oy=OY):
+        out = bytearray(raw_)
+        px = lambda x, y: struct.unpack_from('<H', raw_, (oy + y) * pitch + (ox + x) * 2)[0]
         for (x, y), v in pod_blur.blur(px).items(): struct.pack_into('<H', out, (oy + y) * pitch + (ox + x) * 2, v)
         return bytes(out)
 
-    m = shown_bar()
-    e, fb, raw = blur_world(m)
-    n = paint_before(m, e)
-    got = readfb(m, fb, len(raw)); want = expected(raw)
-    changed = sum(got[i] != raw[i] for i in range(len(raw)))
+    m, bl, ok, plane = make_blur()
+    expect(ok == 1 and len(plane) == 1 and plane[0][1] == 4 * O['MB_HW'] * O['MB_HH'] and plane[0][2], f'the half-resolution plane is allocated once ({plane})')
+    cv, fb, raw_ = blur_world(m)
+    n = paint_blur(m, bl, cv)
+    got = readfb(m, fb, len(raw_)); want = expected(raw_)
+    changed = sum(got[i] != raw_[i] for i in range(len(raw_)))
     expect(got == want, f'the compiled blur equals the model bit for bit over the whole {FBW}x{FBH} frame ({changed} bytes changed)')
-    corner = struct.unpack_from('<H', got, (OY + 1) * 2 * FBW + (OX + 1) * 2)[0] == struct.unpack_from('<H', raw, (OY + 1) * 2 * FBW + (OX + 1) * 2)[0]
-    expect(corner and got[:OY * 2 * FBW] == raw[:OY * 2 * FBW] and got[(OY + MH) * 2 * FBW:] == raw[(OY + MH) * 2 * FBW:],
+    corner = struct.unpack_from('<H', got, (OY + 1) * 2 * FBW + (OX + 1) * 2)[0] == struct.unpack_from('<H', raw_, (OY + 1) * 2 * FBW + (OX + 1) * 2)[0]
+    expect(corner and got[:OY * 2 * FBW] == raw_[:OY * 2 * FBW] and got[(OY + MH) * 2 * FBW:] == raw_[(OY + MH) * 2 * FBW:],
            'the pill\'s rounded ends and everything outside its rectangle are untouched')
-    inside_changed = sum(got[(OY + y) * 2 * FBW + (OX + x) * 2:(OY + y) * 2 * FBW + (OX + x) * 2 + 2] != raw[(OY + y) * 2 * FBW + (OX + x) * 2:(OY + y) * 2 * FBW + (OX + x) * 2 + 2]
+    inside_changed = sum(got[(OY + y) * 2 * FBW + (OX + x) * 2:(OY + y) * 2 * FBW + (OX + x) * 2 + 2] != raw_[(OY + y) * 2 * FBW + (OX + x) * 2:(OY + y) * 2 * FBW + (OX + x) * 2 + 2]
                          for y in range(MH) for x in range(0, MW, 4))
     expect(inside_changed > 0.9 * (MH * MW // 4) * 0.85, f'the pill\'s inside is blurred ({inside_changed} of {MH * MW // 4} sampled pixels changed)')
-    # smoothness: noise in, a low-pass out: the mean absolute difference of neighbouring pixels falls by a lot
     def roughness(buf):
         return sum(abs(buf[(OY + 28) * 2 * FBW + (OX + x) * 2 + 1] - buf[(OY + 28) * 2 * FBW + (OX + x + 1) * 2 + 1]) for x in range(60, 240)) / 180
-    expect(roughness(got) * 4 < roughness(raw), f'the noise behind the pill is smoothed ({roughness(raw):.0f} -> {roughness(got):.0f} per pixel)')
+    expect(roughness(got) * 4 < roughness(raw_), f'the noise behind the pill is smoothed ({roughness(raw_):.0f} -> {roughness(got):.0f} per pixel)')
     print(f'  minibar blur: {n} instructions for one {MW}x{MH} pill (about {n / 1.2e9 * 1e3 / 0.8:.2f} ms at 1.2 GHz, IPC 0.8)')
     expect(n < 700000, f'one full-pill blur is {n} instructions (< 700k: well under a millisecond on the 1.2 GHz core)')
-    # the second frame of a still picture: the same function on already blurred pixels runs and changes nothing structural
-    n2 = paint_before(m, e)
-    expect(abs(n2 - n) < 2000 and 'mclGetPlayStatus' not in m.names(), 'every frame costs the same: no allocation, no stock call')
-    expect(not [c for c in m.calls if c[0] in ('calloc', 'free', 'malloc')], 'and allocates nothing per frame')
+    n2 = paint_blur(m, bl, cv)
+    expect(abs(n2 - n) < 2000 and not [c for c in m.calls if c[0] in ('calloc', 'free', 'malloc')], 'every frame costs the same and allocates nothing per frame')
+    m.call(PSYMS['mb_blur_free'], a0=bl, count=500000)
+    expect(('free', plane[0][2]) in m.calls and m.word(bl) == 0 and m.word(bl + 4) == 0, 'mb_blur_free releases the plane and clears the struct')
 
     # a flat grey stays grey (rounding: without it every pass lost a little and the 5-bit red and blue fell behind the 6-bit green: a green cast)
     for level in (0x10, 0x22, 0x40, 0x80, 0xe0):
         r5, g6 = level >> 3, level >> 2
-        m = shown_bar(); e, fb, raw = blur_world(m)
-        flat = struct.pack('<H', r5 << 11 | g6 << 5 | r5) * (len(raw) // 2); m.u.mem_write(fb, flat); paint_before(m, e)
-        p = struct.unpack_from('<H', readfb(m, fb, len(raw)), (OY + 28) * 2 * FBW + (OX + 152) * 2)[0]
+        m, bl, _, _ = make_blur(); cv, fb, raw_ = blur_world(m)
+        flat = struct.pack('<H', r5 << 11 | g6 << 5 | r5) * (len(raw_) // 2); m.u.mem_write(fb, flat); paint_blur(m, bl, cv)
+        p = struct.unpack_from('<H', readfb(m, fb, len(raw_)), (OY + 28) * 2 * FBW + (OX + 152) * 2)[0]
         r_, g_, b_ = p >> 11, p >> 5 & 63, p & 31
         expect(abs(r_ - b_) <= 0 and abs(g_ - 2 * r_) <= 1 and abs(r_ - (r5 - (r5 >> 3))) <= 1, f'flat grey {level:#x}: still grey, a little darker ({r5},{g6},{r5}) -> ({r_},{g_},{b_})')
 
     # the clip is the pill exactly, or more: the same result
-    m = shown_bar(); e, fb, raw = blur_world(m, clip='pill'); paint_before(m, e)
-    expect(readfb(m, fb, len(raw)) == expected(raw), 'a clip that is exactly the pill\'s rectangle blurs it')
+    m, bl, _, _ = make_blur(); cv, fb, raw_ = blur_world(m, clip='pill'); paint_blur(m, bl, cv)
+    expect(readfb(m, fb, len(raw_)) == expected(raw_), 'a clip that is exactly the pill\'s rectangle blurs it')
 
-    # guards: each refusal leaves the buffer as it was; a structural one also switches the blur off for the page
-    cases = [('another lcd type (not the 565 memory lcd)', dict(begin=0x699eb4), True), ('no drawing buffer', dict(null_fb=True), True),
-             ('a pitch that is not a multiple of 4', dict(pitch=642), True), ('a pitch below the width', dict(pitch=600), True),
-             ('an odd x origin', dict(ox=OX + 1), True), ('the pill off the right of the screen', dict(ox=40), True), ('the pill below the screen', dict(oy=FBH - 20), True),
-             ('a screen narrower than the pill', dict(w=300), True), ('a screen of 5000 rows', dict(h=5000), True), ('a negative origin', dict(ox=-8), True)]
-    for what, kw, structural in cases:
-        m = shown_bar(); e, fb, raw = blur_world(m, **kw); paint_before(m, e)
-        same = readfb(m, fb, len(raw)) == raw
-        e2, fb2, raw2 = blur_world(m); paint_before(m, e2)
+    # guards: each structural refusal leaves the buffer untouched and clears bl->on
+    cases = [('another lcd type (not the 565 memory lcd)', dict(begin=0x699eb4)), ('no drawing buffer', dict(null_fb=True)),
+             ('a pitch that is not a multiple of 4', dict(pitch=642)), ('a pitch below the width', dict(pitch=600)),
+             ('an odd x origin', dict(ox=OX + 1)), ('the pill off the right of the screen', dict(ox=40)), ('the pill below the screen', dict(oy=FBH - 20)),
+             ('a screen narrower than the pill', dict(w=300)), ('a screen of 5000 rows', dict(h=5000)), ('a negative origin', dict(ox=-8))]
+    for what, kw in cases:
+        m, bl, _, _ = make_blur(); cv, fb, raw_ = blur_world(m, **kw); paint_blur(m, bl, cv)
+        same = readfb(m, fb, len(raw_)) == raw_
+        cv2, fb2, raw2 = blur_world(m); paint_blur(m, bl, cv2)
         expect(same, f'{what}: nothing is read or written')
-        expect(readfb(m, fb2, len(raw2)) == raw2, f'{what}: and the blur stays off for the page')
+        expect(m.word(bl + 4) == 0 and readfb(m, fb2, len(raw2)) == raw2, f'{what}: and the blur stays off for the page')
     for what, clip in (('a partial repaint (the left half of the pill)', 'half'), ('a clip one row short', 'short')):
-        m = shown_bar(); e, fb, raw = blur_world(m, clip=clip); paint_before(m, e)
-        expect(readfb(m, fb, len(raw)) == raw, f'{what}: not blurred (the pixels outside the clip are the last frame\'s blurred ones: no seam)')
-        m.tick()
-        inv = [c for c in m.calls if c[0] == 'widget_invalidate_force' and c[1] == m.widgets['pod_mb_card']]
-        expect(len(inv) == 1, f'{what}: the next tick invalidates the whole pill once')
-        m.tick()
-        expect(not [c for c in m.calls if c[0] == 'widget_invalidate_force'], f'{what}: and not again')
-        e, fb, raw = blur_world(m); paint_before(m, e)
-        expect(readfb(m, fb, len(raw)) == expected(raw), f'{what}: the blur is still on for the repaint of all of it')
-    m = BM(); m.placeholder(); m.track(); m.start(); m.first(); m.play_pos = -1; m.tick()
-    e, fb, raw = blur_world(m); paint_before(m, e)
-    expect(readfb(m, fb, len(raw)) == raw, 'a hidden bar (nothing queued) blurs nothing')
-    m = BM(); m.status = 2; m.track(); m.start()
-    e, fb, raw = blur_world(m); paint_before(m, e)
-    expect(readfb(m, fb, len(raw)) == raw, 'before the bar is first shown: nothing')
-    e0 = m.alloc(0x40); m.u.mem_write(e0, bytes(0x40)); m.call(PSYMS['mb_on_before_paint'], a0=0, a1=e0, count=100000); a = m.names()
-    m.call(PSYMS['mb_on_before_paint'], a0=0, a1=0, count=100000)
-    expect(a == [] and m.names() == [], 'a null canvas or event is ignored')
-
-    # a press, a release or an abort on a button, a glyph swap, new labels and a new cover invalidate the whole pill (a partial frame would not be blurred)
-    m = shown_bar()
-    for n_ in ('pod_mb_play', 'pod_mb_next'):
-        for ev in ('EVT_POINTER_DOWN', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT'):
-            fn, ctx = m.bound[(m.widgets[n_], O[ev])]
-            m.call(fn, a0=ctx, a1=0, count=100000)
-            expect(m.calls == [('widget_invalidate_force', m.widgets['pod_mb_card'])], f'{n_} {ev}: the whole pill is invalidated, the event is not consumed')
-    m.status = 3; m.tick()
-    expect(('widget_invalidate_force', m.widgets['pod_mb_card']) in m.calls, 'a glyph swap invalidates the whole pill')
-    m.track(title='Other', album='Other album', path='/mnt/mmc/z/9.flac', name='9.flac'); m.tick()
-    expect(('widget_invalidate_force', m.widgets['pod_mb_card']) in m.calls, 'new labels and a new cover invalidate the whole pill')
-
-    # a scroll frame as it happens on the device: the scroll view invalidates its own rectangle (screen coordinates: the window is 30 px down, the list at window
-    # y 10..440, x 0..309 beside the 10 px scroll bar), the dirty rectangle of the frame is the bounding box of everything invalidated, and the clip the card
-    # sees is that box. The window manager paints the dirty rectangle only.
-    def union(*rs): return (min(r[0] for r in rs), min(r[1] for r in rs), max(r[2] for r in rs), max(r[3] for r in rs))
-    sv_rect = (0, 30 + 10, 309, 30 + 440 - 1)
-    pill_at = lambda y: (OX, 30 + y, OX + MW - 1, 30 + y + MH - 1)
-    expect(pill_at(O['MB_Y'])[3] == sv_rect[3] and pill_at(O['MB_Y'])[3] + 1 == 30 + O['HOME_PAD'] + 430, 'the pill ends exactly where the list does (window y 440, screen 470)')
-    expect(pill_at(386)[3] > sv_rect[3], 'regression check: the old geometry (the pill at y 386) ended below the list, so the list\'s own rectangle never covered it')
-    expect(pill_at(O['MB_Y'])[2] > sv_rect[2], 'and beside the 10 px scroll bar the list\'s rectangle (x 0..309) ends left of the pill (x 8..311): it never covers the pill alone')
-    # without the handler (the dirty rectangle is the list's alone): a partial clip, not blurred
-    m = shown_bar(); e, fb, raw = blur_world(m, clip=sv_rect); paint_before(m, e)
-    expect(readfb(m, fb, len(raw)) == raw, 'a scroll frame whose dirty rectangle is the list\'s alone is a partial clip for the pill: not blurred (the old behaviour: sharp for the whole scroll)')
-    # with the handler: EVT_SCROLL on the scroll view invalidates the pill, the dirty rectangle is the union, the clip covers the pill, the blur runs
-    m = shown_bar(); fn, ctx = m.bound[(m.widgets['pod_scrollview'], O['EVT_SCROLL'])]
-    m.call(fn, a0=ctx, a1=0, count=100000)
-    expect(m.calls == [('widget_invalidate_force', m.widgets['pod_mb_card'])], 'EVT_SCROLL on the list invalidates the whole pill, nothing else, and does not consume the event')
-    for what, sv in (('with the scroll bar beside it (x 0..309)', sv_rect), ('a list that runs the full width (x 0..319)', (0, 40, 319, 469))):
-        m = shown_bar(); e, fb, raw = blur_world(m, clip=union(sv, pill_at(O['MB_Y']))); paint_before(m, e)
-        expect(readfb(m, fb, len(raw)) == expected(raw), f'a scroll frame {what}: the dirty rectangle (list + pill) covers the pill, the blur runs, bit for bit')
-    # the event is not sent while the bar is hidden or the blur is off
-    m = BM(); m.placeholder(); m.track(); m.start(); m.first(); m.play_pos = -1; m.tick(); fn, ctx = m.bound[(m.widgets['pod_scrollview'], O['EVT_SCROLL'])]
-    m.call(fn, a0=ctx, a1=0, count=100000)
-    expect(m.calls == [], 'a scroll with the bar hidden does nothing')
-    # a press on the visible part of a row that is partly under the pill: the list gets the pointer events first and invalidates the pill with the row
-    m = shown_bar()
-    for ev in ('EVT_POINTER_DOWN', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT'):
-        fn, ctx = m.bound[(m.widgets['pod_scrollview'], O[ev])]; m.call(fn, a0=ctx, a1=0, count=100000)
-        expect(m.calls == [('widget_invalidate_force', m.widgets['pod_mb_card'])], f'{ev} on the list invalidates the whole pill (the row\'s highlight rectangle then merges with it)')
-    # the row under the pill: its highlight (310 wide, window y 374..426 for Settings) lies inside the pill's rows and its left part beyond the pill
-    row = (0, 30 + 374, 309, 30 + 425)
-    m = shown_bar(); e, fb, raw = blur_world(m, clip=union(row, pill_at(O['MB_Y']))); paint_before(m, e)
-    expect(readfb(m, fb, len(raw)) == expected(raw), 'a row press frame (row rectangle + pill): blurred, not a sharp flash')
-
-    # the setup: the plane is allocated once and freed with the page; every way it cannot be there leaves the glass over the sharp rows
-    m = BM(); m.placeholder(); m.status = 2; m.track(); m.cover(); m.start()
-    plane = [c for c in m.calls if c[0] == 'calloc']
-    expect(len(plane) == 1 and plane[0][1] == 4 * O['MB_HW'] * O['MB_HH'] and plane[0][2], f'the half-resolution plane is allocated once at start ({plane})')
-    m.first(); bmp = next(iter(m.bitmaps)); m.call(PSYMS['mb_on_destroy'], a0=WIN, a1=0)
-    expect(('free', plane[0][2]) in m.calls and ('bitmap_destroy', bmp) in m.calls, 'and freed with the page, with the cover bitmap')
-    m = BM(); m.placeholder(); m.status = 2; m.track(); m.cover(); m.present.add('/mnt/mmc/m1plus-noblur'); m.start(); m.first()
-    expect(not [c for c in m.calls if c[0] == 'calloc'] and m.shown('pod_minibar'), 'the SD file m1plus-noblur: no plane, no blur, the bar as before')
-    e, fb, raw = blur_world(m); paint_before(m, e)
-    expect(readfb(m, fb, len(raw)) == raw and not [c for c in m.calls if c[0] == 'widget_invalidate_force'], 'and a before-paint (should it come) changes nothing')
-    m = BM(); m.placeholder(); m.status = 2; m.track(); m.cover(); m.calloc_fail = True; m.start(); m.first()
-    expect(m.shown('pod_minibar') and not [c for c in m.calls if c[0] == 'widget_on' and c[2] == O['EVT_BEFORE_PAINT']], 'no memory for the plane: no blur, the bar works')
-    for ev in ('EVT_BEFORE_PAINT', 'EVT_POINTER_DOWN', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT'):
-        m = BM(); m.placeholder(); m.status = 2; m.track(); m.cover(); m.on_fail = {O[ev]}; m.start(); m.first()
-        e, fb, raw = blur_world(m); paint_before(m, e)
-        expect(readfb(m, fb, len(raw)) == raw and m.shown('pod_minibar'), f'{ev} refused: the bar works, the pixels are untouched')
+        m, bl, _, _ = make_blur(); cv, fb, raw_ = blur_world(m, clip=clip); paint_blur(m, bl, cv)
+        expect(readfb(m, fb, len(raw_)) == raw_ and m.word(bl + 8) == 1 and m.word(bl + 4) == 1, f'{what}: not blurred, bl->fix set, blur stays enabled')
+        cv2, fb2, raw2 = blur_world(m); paint_blur(m, bl, cv2)
+        expect(readfb(m, fb2, len(raw2)) == expected(raw2), f'{what}: the blur still runs for the full repaint')
+    m, bl, _, _ = make_blur(enable=False); cv, fb, raw_ = blur_world(m); paint_blur(m, bl, cv)
+    expect(readfb(m, fb, len(raw_)) == raw_, 'before mb_blur_enable: nothing blurred')
+    m, bl, _, _ = make_blur(); paint_blur(m, bl, 0)
+    expect(m.word(bl + 4) == 1, 'a null canvas is ignored')
+    m, bl, ok, plane = make_blur(noblur=True)
+    expect(ok == 0 and not plane, 'the SD file m1plus-noblur: no plane, mb_blur_alloc returns 0')
+    m, bl, ok, _ = make_blur(calloc_fail=True)
+    expect(ok == 0 and m.word(bl + 4) == 0, 'no memory for the plane: mb_blur_alloc returns 0, blur stays off')

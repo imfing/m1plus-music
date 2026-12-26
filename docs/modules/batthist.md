@@ -128,8 +128,8 @@ bad file and the setting off clear it (`bh_clear`).
 zeroed when the setting is off or no bucket is open. The ring is copied under a spin lock (a few
 instructions, no I/O inside; the thread's end reads the setting file under it). The view has the
 96 buckets oldest first (`b[95]` is the open one, `head` its number) and the run: `unplug_at`, `unplug_lvl`, `level`
-(the gauge now, the open bucket's), `since_on`, `sc_play` / `sc_on` / `sc_total` and `sc_d_on` / `sc_d_play` / `sc_d_idle`. `bhpage_show`
-(patch/bhpage.c) is its caller. `unsigned bh_seq(void)` is the number of samples taken (a plain read).
+(the gauge now, the open bucket's), `since_on`, `sc_play` / `sc_on` / `sc_total` and `sc_d_on` / `sc_d_play` / `sc_d_idle`. `lvbh_refresh`
+(`patch/lvextra_pages.c`) is its caller. `unsigned bh_seq(void)` is the number of samples taken (a plain read).
 
 ## Cost
 
@@ -139,81 +139,48 @@ Setting off: one cached compare per status bar tick. On: the thread's wakeup eve
 
 ## History page
 
-**Sources:** `patch/bhpage.c`, `tools/batthist_model.py` (the Python model), `tools/pod_ui.py`
-`cards_hist` / `cards_summary`.
+**Sources:** `patch/lvextra_pages.c` (`lvbh_open`) + `patch/lvgl/lvcard.c` + `patch/lvgl/lvcard_extra.c`
+(`LVC_CUST_BHSUM`, `LVC_CUST_BHLVL`, `LVC_CUST_BHACT`).
 
-The page is `BATTHIST_PAGE` (`tools/pod_pages.py`), opened by the Battery page's Battery History row (a value row
-like Charge Limit: `row_value` writes On or Off, and the Battery page refreshes as it comes back in front), after
-the switch's note. The items are in the asset (hidden and insensitive) and `bhpage_show` shows the ones that belong
-to the state; it runs from `page_refresh` (patch/m1plus.c: the page opening, back in front) and from the switch's
-click (`pod_page_refresh(POD_BATTHIST_PAGE)`). The list_view layouter skips hidden items, so the page closes up and
-grows in place. It reads `bh_snapshot` each time and never touches the ring.
-
-The page keeps itself current like the Sleep Timer page ([sleeptimer](sleeptimer.md)): `bhpage_opened`
-(from `open_page`, `patch/m1plus.c`) and `bhpage_front` (the window's foreground event) call `bh_request`, so the
-recorder takes a fresh sample for what is on screen, and a 1 s timer (`BHP_MS`, added on open, removed in the
-background by `EVT_WINDOW_TO_BG` and with the window by `bhpage_gone`) compares `bh_seq` with the count of the
-last draw and calls `pod_page_refresh` only when a sample landed: so right after the requested sample, then at most
-every 15 s. No widget is touched from the recorder thread.
+The page (`POD_BATTHIST_PAGE`) is opened by the Battery page's Battery History row (a value row like
+Charge Limit: `row_value` writes On or Off, and the Battery page refreshes as it comes back in front).
+`lvbh_open` opens the LVGL grouped-card page ([lvgl](lvgl.md#settings-and-grouped-cards)), which draws
+the Since Last Charge summary card (`LVC_CUST_BHSUM`), the interactive 48-bar level chart
+(`LVC_CUST_BHLVL`) and the 24-bar activity chart (`LVC_CUST_BHACT`) from `bh_snapshot`, calling
+`bh_request()` on open/foreground and polling `bh_seq()`. No widget is touched from the recorder thread.
 
 | State | Shown |
 |---|---|
-| Setting off | the switch's long note |
-| On, no closed bucket with data (`b[0..94]`; the open one does not count) | the switch's short note and the note "Battery history appears after the first 15 minutes." (no header) |
+| Setting off | the switch and long explanation note |
+| On, no closed bucket with data (`b[0..94]`; the open one does not count) | the switch, short note and "Battery history appears after the first 15 minutes." |
 | On, data | everything below; the Since Last Charge header, card and note only with an `unplug_at` |
 
-Items, in page order (widget names, heights from `tools/pod_settings.py`): the switch `pod_row0` and its two notes, the long
-one while the switch is off (`pod_note0`, 2 lines) and "Turning it off deletes the history." while it is on
-(`pod_note1`; `bhpage_show` toggles both); header "Since Last Charge" (`pod_sec0`), its card (`pod_hist0`, 302) and the note
-"Estimated from the battery gauge." (`pod_note2`, shown exactly when the card is); "Last 24 Hours" (`pod_sec1`) and the level chart (`pod_hist1`,
-150); "Activity" (`pod_sec2`) and the activity chart with its legend (`pod_hist2`, 150); the empty note (`pod_note3`).
+Items, in page order: the switch row and its note; header "Since Last Charge", its custom summary
+card (`LVC_CUST_BHSUM`, 256 px) and note "Estimated from the battery gauge." (only when `unplug_at`
+is set); "Last 24 Hours" and the 48-bar level chart (`LVC_CUST_BHLVL`, 166 px, press/drag inspects
+a 30-minute bucket with clock and percentage); "Activity" and the 24-bar stacked hourly chart
+(`LVC_CUST_BHACT`, 176 px, with translated `TR("%dm")` 60m / 30m right-axis labels and press/drag
+hourly inspection).
 
-**Bitmaps, not widgets, for the bars.** Each of the three items is a transparent view the list's width whose
-`EVT_BEFORE_PAINT` blits a 300 px wide RGBA bitmap at x 10 (`peq_blit`, as the preset page's graph,
-[peq](peq.md)); the bitmaps are made when data first shows (the card's only with an `unplug_at`) and destroyed with
-the window. The card (`#1C1C1E`, 12 px corners in the alpha, nothing under its height), the dotted gridlines at the
-plot's top, middle and bottom, the hour ticks, the bars, the charger band and the marks are drawn in `bhpage.c`;
-`batthist_model.py` is the same drawing in Python and the test compares them pixel for pixel. Offsets are `BHC_*`,
-`BHL_*`, `BHA_*`, `BHS_*` in `patch/offsets.inc` (read by `tools/pod_ui.py`, asserted against `pod_settings.py`).
-Axis labels, hour labels, legend names, captions, durations and rows are real labels (language and font).
+**The three kinds** (Screen On, Playing / Screen Off, Standby) are exclusive everywhere: light,
+mid/accent and dark fills in the summary bar, legend and hourly bars. Standby is the rest:
+`sc_total - sc_on - sc_play` (awake idle counts as standby, as in the ring).
 
-**The three kinds** (Screen On, Playing / Screen Off, Standby) are exclusive everywhere and always the same marks:
-10 px squares with radius 4 (antialiased over the card), light `#E6E6E6`, mid `#78787C`, dark `#58585C`; in the
-activity chart's legend and in the card's rows. Standby is the rest: `sc_total - sc_on - sc_play` (awake idle counts as standby, as in the ring).
+**Since Last Charge card:** caption ("Unplugged …", "Recording since …" or "Charging …"), total on
+battery `sc_total` formatted via `TR("%d h %d min")` / `TR("%d h")` / `TR("%d min")`, right-aligned
+battery remaining (`%s left`), stacked horizontal breakdown bar, and three breakdown rows (Screen On,
+Playing / Screen Off, Standby) showing duration and estimated gauge drop (`~%u%%`).
 
-**Since Last Charge card** (`BHS_CARD` 292, in a 302 px item): a grey 15 px caption, the total on battery `sc_total` in the
-bold face (28 px, `ly_title_face`), right aligned grey 18 px "58% left" (the gauge now, empty when unknown), a stacked bar
-(276 x 10, rounded ends: screen on / playing with the screen off / standby, edges `(276 * s + t / 2) / t` with the
-seconds halved until `t` is under 2^20; all standby with no time) and three rows of 60 px (`BHS_ROW_H`) with hairlines between. In a row the
-mark and the name (18 px white) are centred on 20 under the row's top (`BHS_MARK_CY`), the duration (rounded to the minute: `%d h %d min`, `%d h`,
-`%d min`; 16 px grey, left) on 42 (`BHS_SUB_CY`) and, vertically centred on 30 (`BHS_PCT_CY`) at the right padding, the bold white
-"~12%" (17 px, `ly_title_face`): the percent the gauge fell in that kind since `unplug_at` (`sc_d_on`, `sc_d_play`, `sc_d_idle`). The name and
-duration boxes end before the percent's. Order: Screen On, Playing / Screen Off, Standby.
-
-While the last sample says external power (`bh_view.chg`) the caption is "Charging, 72%" (the gauge now; "Charging" when it is
-`BH_NONE`) and the rest of the card stays as the frozen last run. Otherwise the caption is "Unplugged 21:25, 100%", or "Recording since 14:05, 85%" when `since_on` is 1; ", N%" is dropped when `unplug_lvl` is
-`BH_NONE`. The time is `unplug_at`'s local clock by 24-Hour Time when it is on the local day of the wall clock at `bhpage_show`,
-"yesterday 21:25" (`yesterday %s`) when it was the previous local day (the date 12 hours before the local midnight by the clock, so a DST step does not move it), else the month and day, zero padded, then the clock ("11-14 21:25").
-The local dates are read from `localtime` one at a time (its buffer is shared); the previous day is the date one second before the
-local midnight.
+While the last sample says external power (`bh_view.chg`) the caption is "Charging, 72%" (or
+"Charging" when `BH_NONE`) and the rest of the card stays as the frozen last run. Otherwise the
+caption is "Unplugged 21:25, 100%" or "Recording since 14:05, 85%" (`since_on == 1`). Local clocks
+follow 24-Hour Time, using "yesterday %s" for the previous local day and `MM-DD` earlier.
 
 | Chart | Bars | Colours |
 |---|---|---|
-| Level | 48 of two buckets (`b[2j]`, `b[2j+1]`), 5 px apart, 3 wide; height `level` px of 100 (`(level * 100 + 50) / 100`); the later bucket's level, else the earlier's; none without a level or in a gap | grey 165; `#34C759` when either bucket has `BH_F_CHG`; `#FF1448` at 20 % or less (on battery) |
-| Activity | 24 of four buckets, 10 px apart, 8 wide; seconds with the screen on at the bottom (`#E6E6E6`), playing with the screen off above it (`#78787C`); each `(s * 76 + 1800) / 3600` px of 76, the second capped to the room left | charging buckets count |
+| Level | 48 of two buckets (`b[2j]`, `b[2j+1]`), 5 px apart, 3 wide; later bucket's level, else earlier's | neutral grey; green when charging (`BH_F_CHG`); red at 20 % or less on battery |
+| Activity | 24 of four buckets, 10 px apart, 8 wide; Screen On bottom, Playing Screen Off top | charging buckets count |
 
-On the activity chart a bucket with `BH_F_CHG` (and data) has a faint `#2A2A2C` band behind the bars (the level chart's green bars already say it): its 2.5 px slice of the
-plot (bucket i from `BHC_PX0 + 5 i / 2` to `BHC_PX0 + 5 (i + 1) / 2`), the plot's height, not below the axis.
-
-The bars' tops are rounded as on iOS, the bottoms flat: radius 1.5 (half the width) on the level chart, 3
-(`BHA_BAR_R`) on the activity chart, where the whole stack has one rounded top; the corners are antialiased over
-the card, the gridlines and the band.
-
-Axis: level 100% / 50% / 0% (fixed text); activity "60 min" / "30 min" / "0" (`%d min` through the language's table).
-Hour labels: four bucket boundaries (0..95) fall on local multiples of six hours; the zone's offset is read once, from
-`localtime` at the open bucket (UTC quarter hours are quarter hours in every picker zone; a DST change inside the 24
-hours is not followed). Label text (both charts) is `HH:00` in 24-hour time and `6 PM` in 12-hour time; the
-label is centred on the boundary's x (`10 + 12 + 5 * i / 2`) with `widget_move`.
-
-The page does not refresh while it stays open (it is read when it opens, comes back in front, or the switch turns); no
-timer.
+Axis labels: level 100% / 50% / 0%; activity `TR("%dm")` for 60 and 30 plus `0`. Four evenly spaced
+hour ticks (`0, 24, 48, 72`) use local clock labels (`HH:MM` or `h:mm AM/PM`). The page refreshes on
+open, foreground, toggle, and whenever `bh_seq()` advances.

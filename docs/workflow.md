@@ -9,7 +9,8 @@ brew install uv squashfs llvm lld ffmpeg
 make setup
 cp "M1 Plus Firmware V2.3.bin" firmware/
 uv run python -I tools/mod_font.py --fetch
-uv run python -I tools/mod_wpa.py --fetch   # hostap sources for the Wi-Fi supplicant ([wifi](modules/wifi.md))
+uv run python -I tools/mod_wpa.py --fetch   # hostap for the supplicant ([wifi](modules/wifi.md))
+uv run python -I tools/lvgl.py --fetch   # [LVGL](modules/lvgl.md)
 make doctor
 ```
 
@@ -39,11 +40,11 @@ make doctor
 
 ```sh
 make test TEST=albums/toggle_tests   # selected sections; comma-separated, module or module/section
-make dev                       # dev tag, one tree, full tests, verified package; reuses an identical passing build
+make dev                       # dev tag, one tree, full tests, package; reuses a passing build
 make dev FRESH=1               # force a full run
-make dev PERF=1                # plus instruction budgets and stress-scale inputs
+make dev PERF=1                # plus instruction budgets, stress inputs
 make preview                   # approximate render of that dev tree
-make flash                     # verified SD copy, then eject
+make flash                     # SD copy, then eject
 make ota                       # push that build to the local update server (make ota-serve; see update)
 ```
 

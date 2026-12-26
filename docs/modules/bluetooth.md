@@ -1,14 +1,15 @@
 # Bluetooth
 
-**Sources:** `patch/btset.c` / `btset.h` (control layer), `patch/btpage.c` (pages), `tools/pod_ui.py`
+**Sources:** `patch/btset.c` / `btset.h` (control layer), `patch/lvbt.c` / `lvbt.h` +
+`patch/lvgl/lvcard.c` (LVGL suite), `patch/btpage.c` (entry and AWTK fallback), `tools/pod_ui.py`
 (`build_bluetooth_page`, `build_btdevice_page`), `tools/pod_pages.py` (`BLUETOOTH_PAGE`,
 `BTCODEC_PAGE`, `BTDEVICE_PAGE`), `tools/pod_pins.py` `BLUETOOTH_PINS`, `tools/mod_bluealsa.py`.
 Settings > Bluetooth is our own page on stock's own state and calls, as [Wi-Fi](wifi.md) and
 [Buttons & Power](keyspower.md) are. Three layers:
 
 - **Control layer** (`btset.c`): repeats stock's handler sequences without widgets, in stock's order.
-- **The page** (`btpage.c`): Bluetooth switch, Audio Codec picker, My / Other Devices.
-- **The device page**: Connect / Disconnect, Headset Volume, Forget.
+- **The page** (`lvbt.c` + `lvgl/lvcard.c`; fallback `btpage.c`): Bluetooth switch, Audio Codec picker, My / Other Devices.
+- **The device page** (`BT_DEVICE` sub-view in `lvbt.c`; fallback `btpage.c`): Connect / Disconnect, Headset Volume, Forget.
 
 The radio itself is stock's (`libbtctl`, `bluetoothd`, `bluealsa`); we add no backend and change no
 capability ([AAC at 48 kHz](#aac-at-48-khz)). One hook
@@ -97,11 +98,15 @@ and the codec table; a different stock build fails the build. `tools/coex.py` tu
 
 ## The page
 
-`ui/m1plus_bluetooth.bin` (`Page` `BLUETOOTH_PAGE`) and the Audio Codec picker `m1plus_btcodec`
-(`BTCODEC_PAGE`). It is the [Wi-Fi page](wifi.md)'s look and numbers (cards, 52 px rows, hairlines, check,
-spinner `wf_spin0..7`, info glyph `wf_info`), and uses its card-list helpers (`wp_put`, `wp_vis`,
-`wp_piece`, `wp_pos`, `wp_clamp`, `wf_on_scroll`, `wk_subst`; declared in `patch/entries.h`). The page
-only lays out and calls the control layer. It touches no Bluetooth word.
+`btpage_open()` opens the single-window LVGL Bluetooth suite (`lvbt_open` in `patch/lvbt.c` on
+`lvc_view` in `patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), handling the main
+list (`BT_LIST`), paired device detail (`BT_DEVICE`) and Audio Codec picker (`BT_CODEC`) as internal
+sub-views over the same `btset.c` control layer and 200 ms / 500 ms poll cadence. If LVGL cannot open,
+`btpage_open()` falls back to the AWTK pages (`ui/m1plus_bluetooth.bin` `BLUETOOTH_PAGE`,
+`m1plus_btcodec` `BTCODEC_PAGE`, `ui/m1plus_btdevice.bin` `BTDEVICE_PAGE` in `patch/btpage.c`), and
+then to stock's `systemset/bluetooth_page`. The AWTK fallback uses the [Wi-Fi page](wifi.md)'s look
+and card-list helpers (`wp_put`, `wp_vis`, `wp_piece`, `wp_pos`, `wp_clamp`, `wf_on_scroll`,
+`wk_subst`; declared in `patch/entries.h`). Neither UI touches Bluetooth state words directly.
 
 | Row | Shown | Content |
 |---|---|---|
@@ -115,14 +120,13 @@ only lays out and calls the control layer. It touches no Bluetooth word.
 
 - **Empty states.** While scanning with no device found there is only the header and its spinner. Off: the
   switch row alone.
-- **Pools.** 8 paired rows (`BP_MY`), 16 other rows (`BP_OTH`), 32 devices read (`BP_DEVS`, paired
-  first). Devices past a pool are dropped. The page state is about 10 KB of `.scratch`.
+- **Capacity.** Up to 32 devices read (`LVBT_DEVS`, paired first) into `lvbt_s.dev` in `.scratch`.
 - **Actions.** Every action is followed by a full read and layout; a tap hands the device's MAC (copied
   first) to `bs_link`. The info glyph (a tap at x >= 264 on a paired row) opens the device page. Taps are
   ignored while `bs_modal()`.
-- **Timer.** One 200 ms timer. `bp_tick` does nothing while the page is not in front or `bs_modal()`.
-  Otherwise it calls `bs_tick` and lays out again on `BS_T_REBUILD`, or when Bluetooth on / starting /
-  scanning differs from what the layout shows; else it only moves the spinners.
+- **Polling.** `lvbt_work` polls every 200 ms while the page is in front and not under a modal dialog,
+  calling `bs_tick` and rebuilding on `BS_T_REBUILD` or when Bluetooth on / starting / scanning state
+  changes.
 - **Life.** `btpage_open()` starts the timer, runs `bs_open()` (the search starts as the page opens) and
   lays out. `EVT_WINDOW_WILL_OPEN` lays out again (names are measured in the resolved style),
   `EVT_WINDOW_TO_FG` reads everything again. `bs_close()` runs on Back, Now Playing, to-background, close
@@ -147,9 +151,10 @@ Audio Codec; Forget and Headset Volume are on the device page.
 
 ## The device page
 
-`ui/m1plus_btdevice.bin` (`BTDEVICE_PAGE`, `bd_*` in `btpage.c`; no action id, no hook), opened by the
-info glyph. It has the [Wi-Fi info page](wifi.md)'s look. The page keeps the device's MAC (no index) and
-reads the device from the show list by it every time.
+Rendered in LVGL as the `BT_DEVICE` sub-view of `patch/lvbt.c` (pushed in place from a paired row's
+info glyph), with `ui/m1plus_btdevice.bin` (`BTDEVICE_PAGE`, `bd_*` in `btpage.c`; no action id, no
+hook) as AWTK fallback. It keeps the device's MAC (no index) and reads the device from the show list
+by it every time.
 
 | Widget | Shown | Content |
 |---|---|---|
@@ -160,9 +165,9 @@ reads the device from the show list by it every time.
 
 - **Decision:** Headset Volume is on the device page for the connected device only. Stock has a row on
   the Bluetooth page that opens `btvolume_page`.
-- **Reading.** One 500 ms timer runs `bd_refresh` only while the page is in front and not under a dialog.
-  It reads `bs_devices` (the link list and `bt_connectstatus` that stock's idle handler keeps current), so a
-  link that completes by itself shows without a tap. The page never calls `bs_tick` and never reads or
+- **Reading.** While the device sub-view is open in front, `lvbt_work` refreshes from `bs_devices`
+  (the link list and `bt_connectstatus` that stock's idle handler keeps current), so a link that
+  completes by itself shows without a tap. The sub-view never calls `bs_tick` and never reads or
   clears `wifiset_refreshflag`, so the Bluetooth page's own re-read is not starved. `EVT_WINDOW_TO_FG` reads
   at once. The layout changes only when what it shows changed.
 - **Closing.** When the device is gone or unpaired, or Bluetooth went off (the tile), the page closes once

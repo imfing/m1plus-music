@@ -156,15 +156,6 @@ def run(ctx):
     expect([c[1:] for c in m.calls if c[0] == 'confirm'] == [(ASK1, O['CONFIRM_KIND_WRAP']), (ASK, O['CONFIRM_KIND_WRAP'])] and ('timer_add', TICK, tick_ms) in m.calls
            and 'toast' not in m.names() and 'window_open' not in m.names() and 'stock_resume' not in m.names(),
            'tapping the row asks in the stock confirm dialog (kind 5, wrapped); Yes starts the countdown: a 1 s timer, no toast, no page opens')
-    ui = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui')
-    tree = awtk_ui.parse(open(os.path.join(ui, 'm1plus_developer.bin'), 'rb').read())
-    row = tree.find(f'pod_row{item}')
-    expect(row is not None and pod_i18n.shown_english(next(c for c in row.children if c.type == 'hscroll_label')) == 'Screenshot'
-           and next(c for c in row.children if c.name == 'pod_icon').get('image') == 'pod_ci_camera', 'the Developer row reads Screenshot, with the camera glyph')
-    for key in ('m1plus_extras', 'm1plus_menu', 'm1plus_mainmenu', 'm1plus_settings'):
-        t = awtk_ui.parse(open(os.path.join(ui, key + '.bin'), 'rb').read())
-        expect(not [w for w in t.walk() if w.type == 'hscroll_label' and pod_i18n.shown_english(w) == 'Screenshot'],
-               f'{key} has no Screenshot row')
 
     # 3. The status bar camera: a hidden, insensitive image at the end of the right-aligned icon group, the image the icon step adds.
     bar = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/system_bar.bin'), 'rb').read())
@@ -175,7 +166,7 @@ def run(ctx):
            'the stock icons of the group are untouched and in order, then the camera; the battery percentage is not in the group (it is inside the battery, test/pod/battery.py)')
     expect(os.path.isfile(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/images/xx/pod_bar_shot.png')), 'the camera image is in the tree')
     stock_bar = awtk_ui.parse(open(os.path.join(paths.find_stock(paths.ZIP), 'rootfs', 'release/assets/default/raw/ui/system_bar.bin'), 'rb').read())
-    expect({w.name for w in stock_bar.walk()} == {w.name for w in bar.walk()} - {'pod_shot', 'pod_bat_bg', 'pod_pct_bg', 'pod_pct', 'pod_chg_lvl', 'pod_chg_bolt', 'pod_chg_bolts', 'pod_lo', 'pod_sync', 'pod_sleep', 'pod_eq'}, 'no stock widget is renamed or removed')
+    expect({w.name for w in stock_bar.walk()} == {w.name for w in bar.walk()} - {'pod_shot', 'pod_bat_bg', 'pod_pct_bg', 'pod_pct', 'pod_chg_lvl', 'pod_chg_bolt', 'pod_chg_bolts', 'pod_lo', 'pod_sync', 'pod_sleep', 'pod_eq', 'pod_shuf'}, 'no stock widget is renamed or removed')
     # layout: the group's icons are laid out right-aligned from its right edge, the camera last, 4 px between; in the worst case
     # (Bluetooth 47, SyncLink 16, Wi-Fi 24 and the camera 16 at 4 px) the boxes start 111 px before the battery gap, but the
     # Bluetooth image is right-aligned art (its ink is the right 11 of 47 px), so every icon's ink starts right of the clock's text

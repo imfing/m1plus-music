@@ -108,11 +108,11 @@ A plain fwtool rebuild of stock is 16 KB under the stock size, which fwtool enfo
 | fwtool rebuild, no change | 55,869,440 | | 16,384 |
 | + `mksquashfs -tailends` (`fwtool repack --tailends`) | 55,844,864 | 24,576 | 40,960 |
 | + `.pdr` zeroed in `demo` | 55,783,424 | 61,440 | 102,400 |
-| + 10 unused files removed (**default result**) | 53,284,864 | 2,498,560 | 2,600,960 |
+| + 13 unused files removed (**default result**) | 49,811,456 | 5,971,968 | 6,074,368 |
 
 (mksquashfs pads to 4 KiB.) The release step also deletes stock's whole `release/assets/theme1` tree
 (271 files, 1.7 MB uncompressed; `remove_theme1`, safe only with the `config_init` clamp of
-[theme](modules/theme.md)), which shrinks the rootfs.squashfs of that last row by 389,120 bytes (53,284,864 -> 52,895,744).
+[theme](modules/theme.md)), which shrinks the rootfs.squashfs of that last row by 401,408 bytes (49,811,456 -> 49,410,048).
 
 - **-tailends** packs the last partial block of every file into fragments. Data layout only; names,
   modes, owners and times are unchanged. Directory sizes in a listing change (squashfs directory-table
@@ -125,8 +125,9 @@ A plain fwtool rebuild of stock is 16 KB under the stock size, which fwtool enfo
   disk. File size, section headers and every other byte are unchanged (cross-checked with
   pyelftools). `demo` is pinned by its stock SHA-256.
 - **removed**, each pinned by SHA-256: `usr/bin/strace`, `strace-log-merge`, `sqlite3`, `hcidump`;
-  `usr/lib/libdbus-1.so.3.19.8`; `usr/lib/lib{gio,glib,gmodule,gobject,gthread}-2.0.so.0.5400.3`
-  (6,438,409 bytes). Nothing on the rootfs references them: the sonames resolve to newer copies,
+  `usr/lib/libdbus-1.so.3.19.8`; `usr/lib/lib{gio,glib,gmodule,gobject,gthread}-2.0.so.0.5400.3`;
+  `release/bin/libawtk.so`, `libtkc.so`, `libtable_view.so` (14,603,053 bytes). `demo` links AWTK
+  statically: only `libtable_view.so` needs `libawtk.so`, and no file names the other two. Nothing on the rootfs references them: the sonames resolve to newer copies,
   and no script or binary invokes the tools. fwtool accepts the missing inodes only via an
   explicit `--allow-removed PATH` list.
 

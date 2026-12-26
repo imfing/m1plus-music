@@ -1,8 +1,8 @@
 # VU Meter Mode
 
 **Sources:** `patch/peq_player.c` and `patch/vu.c` (the level tap), `patch/vu.h` (the shared level record),
-`patch/vupage.c` (the page), `tools/vu_art.py` (the art: drawing code shared by the preview and the build,
-the reference needle), `tools/pod_ui.py` (`build_vu_page`), `VU_*` in `offsets.inc`.
+`patch/vupage.c` (the page), `patch/lvgl/lvpix.c` (LVGL fullscreen pixel view), `tools/vu_art.py` (the art:
+drawing code shared by the preview and the build, the reference needle), `VU_*` in `offsets.inc`.
 
 A fullscreen portrait Now Playing page: two needle VU meters (left above right) that follow the playing
 audio. Opened from the More sheet's Display Mode page (**VU Meter Mode**, between Vinyl Mode and Lyrics
@@ -88,7 +88,7 @@ Drawn at 3x and reduced; `images()` makes the pictures, `tools/mod_icons.py` ins
   (`ly_title_face`, [vinyl](vinyl.md) "Title face"); `text` draws it that way.
 - **Layout constants** (all in `vu_art.py`): `BOXES`, `WINDOWS` (286 x 144 dials at (17, 31) and (17,
   193): what a needle is clipped to), `PIVOTS` (160, 211) and (160, 373), `R0` / `R1` (20 / 151: the
-  radius range drawn), `HW_ROOT` / `HW_TIP` (half widths 1.1 / 0.5), `SHADOW_*` (offset (4, 5), sigma 1.6,
+  radius range drawn), `HW_ROOT` / `HW_TIP` (half widths 1.1 / 0.5), `SHADOW_DX` / `SHADOW_DY` / `SHADOW_SIGMA` / `SHADOW_ALPHA` (offset (4, 5), sigma 1.6,
   alpha 120), `SWEEP` 46 degrees, `REST` (-48.5 degrees), `HOOD_RECT` / `HOOD_AT`, `LAMP_RECT` /
   `LAMP_AT` (meter 1 is `METER_DY` 162 lower), `KEYS`, `KEY_Y`, `CHEVRON`, `CLOSE_RECT` (the Vinyl
   page's).
@@ -101,22 +101,21 @@ Drawn at 3x and reduced; `images()` makes the pictures, `tools/mod_icons.py` ins
 
 ## The page (`patch/vupage.c`)
 
-The Vinyl page's structure (`vp_*` for `vn_*`): page asset `m1plus_vu` (`pod_pages.VU_PAGE`,
-`build_vu_page`: the window, `vu_view`, labels `vu_title`, `vu_artist`, `vu_times`,
-`vu_status` from `vu_art.TEXT`, window background the faceplate colour), five bitmaps (frame, `vu_base`,
-`vu_keys`, `vu_hood`, `vu_lamp`), one view that takes DOWN, UP and ABORT and paints the frame, one timer
-(`vp_first` after `VN_FIRST_MS`, then `vp_tick` at `VU_TICK_MS` (33 ms, 30 fps) while anything moves (the player plays, a needle is not at its target or at rest, a lamp is lit or fading), `VN_IDLE_MS` at rest, `POD_DARK_MS` with
-the screen off and then nothing is read or drawn). The Vinyl page's `VN_PLAY_MS` is not used. Key band, chevron rectangle, tap distance,
-`VN_DT_MAX` and the key cells are the Vinyl page's `VN_*`. The page is in `PAGE_ORDER` just before
-`m1plus_general`; no row holds its index: the payload opens it by name.
+The Vinyl page's LVGL structure (`vp_*` on `lvpix_view`, `lvh_open_fullscreen(&vp_page)`): a 320 x 480
+RGBA frame buffer (`vu.frame`), four LVGL text overlays (`vu.lv.label[0..3]`, `vp_lab_geo` from `vu_art.TEXT`),
+four loaded bitmaps (`vu_base`, `vu_keys`, `vu_hood`, `vu_lamp`), touch callbacks in `vp_act` (`LVPIX_DOWN`,
+`LVPIX_UP`, `LVPIX_ABORT`), and `vp_work` pacing `vp_update` at `VU_TICK_MS` (33 ms, 30 fps) while anything
+moves (the player plays, a needle is not at its target or at rest, a lamp is lit or fading) and `VN_IDLE_MS`
+at rest; while the screen is off, the host runs `vp_dark` (unlinking the mark and doing no visual work). The
+Vinyl page's `VN_PLAY_MS` is not used. Key band, chevron rectangle, tap distance, `VN_DT_MAX` and the key
+cells are the Vinyl page's `VN_*`.
 
 - **Entries.** `vupage_open()` and `vupage_open_idle()` (`patch/entries.h`) return 0 once the page is up
-  (or already open) and -1 when it could not open. The Display Mode row calls the first (the page first,
-  then the sheet closes, as Vinyl); the Idle Display dispatcher calls the second.
-- **The mark.** `vp_watch` keeps `VU_FILE` (holding `VU_MAGIC`, `vp_mark`) in step with "in front and lit", acting only on a change: open, `vp_first`, each `vp_tick` and the
-  window's foreground event call it; a dark tick or the background event `unlink`s it (a window such as the lock screen
-  can cover the page as the screen goes dark, and no tick runs behind it), the first lit tick creates it
-  again before `vp_update`; destroy `unlink`s it. A mark that cannot be created is tried again by the next
+  (or already open) and -1 when it could not open. The Display Mode row calls the first (`lvp_more_act`);
+  the Idle Display dispatcher (`lvp_idle`) calls the second.
+- **The mark.** `vp_watch` keeps `VU_FILE` (holding `VU_MAGIC`, `vp_mark`) in step with "in front and lit", acting only on a change: `vp_begin`, `vp_work`, `vp_front` and `vp_wake` call it; `vp_dark`, `vp_park` and `EVT_WINDOW_TO_BG` `unlink` it (a window such as the lock screen
+  can cover the page as the screen goes dark, and no tick runs behind it), the first lit `vp_work` creates it
+  again before `vp_update`; `vp_end` `unlink`s it. A mark that cannot be created is tried again by the next
   call. A new mark holds only the magic, which reads as no
   signal, so the needles settle towards rest until the player writes a record.
   `vupage_boot` unlinks a stale one and is called from `home_boot` (the existing Home init hook).
@@ -183,11 +182,10 @@ the screen off and then nothing is read or drawn). The Vinyl page's `VN_PLAY_MS`
 
 ## Wiring
 
-- **Display Mode row** (`pod_vu`, the seventeenth row of the More sheet's asset, label key "VU Meter
-  Mode", glyph `pod_ic_vu` = Lucide `gauge`): handler `pm_on_vu` in `patch/playmore.c`, shown fourth of
-  the Display Mode page's five rows (250 px, `pc_sheet5`).
+- **Display Mode row** (label key "VU Meter Mode", glyph `pod_ic_vu` = Lucide `gauge`): opened from
+  LVGL Now Playing's Display Mode sheet (`lvp_more_act` in `patch/lvplay.c` -> `vupage_open()`).
 - **Idle Display:** picker row "VU Meter" (`ACT_IDLESET` arg 5); the saved value in
-  `nowplaying-idle` is `4\n`; `bc_timed_open` calls `vupage_open_idle`. No new setting file or action
+  `nowplaying-idle` is `4\n`; `lvp_idle` (`patch/lvplay.c`) calls `vupage_open_idle()`. No new setting file or action
   id.
 - **Strings:** "VU Meter Mode" (row and page title) and "VU Meter" (picker, value) in `tools/pod_i18n.py`,
   all 13 languages.

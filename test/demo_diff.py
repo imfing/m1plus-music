@@ -14,7 +14,6 @@ import json, os, struct, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(ROOT, 'tools'))
-import mod_nowplaying as mn
 import autotime, coex, plorder, plrows, savepower, themeoff, timezones
 import mod_lockscreen as ml
 import pod   # the Shuffle hooks and display sites (tools/pod.py SETMODE, LOADPL, MODE_SITES)
@@ -25,6 +24,7 @@ BIGCOVER = (0x52b624, 8)    # bigcover_page_init: the timed cover page hook (pat
 LOCKSCREEN = (0x541944, 8)  # screensaver_page_init: the lock screen's mini player layout hook (patch/lockscreen.c)
 CHECK_CPUMEM = (pod.CHECK_CPUMEM, 8)  # check_cpumem: drop_caches=3 thread hook (patch/power.c, docs/modules/payload.md hook 41)
 PLAYMORE = (0x47a2d4, 8)    # dialog_playmore_dialog_init: the More menu hook (patch/playmore.c)
+CONFIRMINFO = (pod.CONFIRMINFO_INIT, 8)  # dialog_confirminfo_dialog_init: the Liquid Glass confirm hook (patch/lvconfirm.c, hook 57)
 PULLDOWN = (0x476514, 8)    # dialog_dropdown_dialog_init: the pull-down tile hook (patch/pulldown.c)
 BACKTOPLAYER = (0x4cd82c, 8)   # on_backtoplayer_onclick: Radio Now Playing from stock pages (patch/radionp.c rn_backtoplayer)
 START_PLAYER = (0x5d791c, 8)   # mclStartPlayer: the hand-over hook (patch/radio.c rd_start_player, docs/modules/radio.md)
@@ -110,6 +110,7 @@ def main():
     allow(va_to_off(s, LOCKSCREEN[0]), LOCKSCREEN[1], 'lock screen init hook')
     allow(va_to_off(s, CHECK_CPUMEM[0]), CHECK_CPUMEM[1], 'check_cpumem hook')
     allow(va_to_off(s, PLAYMORE[0]), PLAYMORE[1], 'more dialog init hook')
+    allow(va_to_off(s, CONFIRMINFO[0]), CONFIRMINFO[1], 'confirm dialog init hook')
     allow(va_to_off(s, PULLDOWN[0]), PULLDOWN[1], 'pull-down init hook')
     allow(va_to_off(s, START_PLAYER[0]), START_PLAYER[1], 'start player hook')
     allow(va_to_off(s, SAVE_STOP[0]), SAVE_STOP[1], 'save stop hook')
@@ -168,8 +169,6 @@ def main():
     for q in QUERY: allow(va_to_off(s, q), 8, 'library query hook')
     for q in LIGHT: allow(va_to_off(s, q), 8, 'Light Mode hook')
     allow(va_to_off(s, SCROLL_SLOT[0]), SCROLL_SLOT[1], 'scroll vtable slot')
-    markers = mn.marker_edits()
-    for va in markers: allow(va_to_off(s, va), 4, 'markers')
     rows = rows_words()
     for va in rows: allow(va_to_off(s, va), 4, 'rows')
     for va in COVER_IMM: allow(va_to_off(s, va), 4, 'cover')
@@ -219,6 +218,9 @@ def main():
     ok = ok and s[o:o + 8] != m[o:o + 8] and s[o + 8:o + 16] == m[va_to_off(m, h) + 8:va_to_off(m, h) + 16]
     h = PLAYMORE[0]; o = va_to_off(s, h)
     print(f'More dialog hook {h:#x}: {s[o:o + 8].hex()} -> {m[o:o + 8].hex()}', 'changed' if s[o:o + 8] != m[o:o + 8] else 'UNCHANGED')
+    ok = ok and s[o:o + 8] != m[o:o + 8] and s[o + 8:o + 16] == m[va_to_off(m, h) + 8:va_to_off(m, h) + 16]
+    h = CONFIRMINFO[0]; o = va_to_off(s, h)
+    print(f'Confirm dialog hook {h:#x}: {s[o:o + 8].hex()} -> {m[o:o + 8].hex()}', 'changed' if s[o:o + 8] != m[o:o + 8] else 'UNCHANGED')
     ok = ok and s[o:o + 8] != m[o:o + 8] and s[o + 8:o + 16] == m[va_to_off(m, h) + 8:va_to_off(m, h) + 16]
     h = START_PLAYER[0]; o = va_to_off(s, h)
     print(f'start player hook {h:#x}: {s[o:o + 8].hex()} -> {m[o:o + 8].hex()}', 'changed' if s[o:o + 8] != m[o:o + 8] else 'UNCHANGED')
@@ -449,11 +451,6 @@ def main():
     good = sw == 0 and 0xb00000 <= mw < 0xb00000 + (len(m) - len(s)) and mw % 4 == 0   # an empty slot, now a word inside the payload
     print(f'scroll_view before-children slot {SCROLL_SLOT[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
     ok = ok and good
-    for va, (old, new) in markers.items():   # the A-B markers: the stock word in stock, the new one in the build
-        o = va_to_off(s, va); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
-        good = (sw, mw) == (old, new)
-        print(f'marker {va:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
-        ok = ok and good
     print('OK (1 passed, 0 failed)' if ok else 'FAIL (0 passed, 1 failed)')
     return 0 if ok else 1
 

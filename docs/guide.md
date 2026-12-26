@@ -73,8 +73,7 @@ unpin it: if its item is no longer in the library, tapping it says "Not found".
 
 ### Find a song
 
-Open **Songs** and use the A–Z rail to jump through the list. To search, tap the magnifying glass
-in the Songs page's top bar and type a title, artist or album.
+Open **Songs** and use the A–Z rail to jump through the list. To search from a library list (Albums, Artists, Songs or Playlists), pull down from the top or open **… → Search**; Search opens with that list's tab selected and lets you switch tabs at any time.
 
 <!-- shots: songs, search | From left: Songs with the A–Z rail, and Search. -->
 
@@ -117,7 +116,7 @@ Tap the mini player's cover on Home, or tap the Now Playing button in a page's t
 - Drag along the progress bar to move through the song; the bar grows thicker under your finger and the times show where you will land.
 - Tap the bar at the top to go back to the previous page. A short tip points it out the first time.
 - Swipe across the cover to see lyrics, then swipe again for song details. Lyrics come from a `.lrc` file beside the track or, when there is none, from the lyrics saved in the track's own tags (MP3, FLAC and M4A files); a `.lrc` file always wins. Lyrics without timings (a plain-text `.lrc`, or plain lyrics saved from Cover & Lyrics) show from the top as a page you scroll yourself. Tap the expand button in the lyrics page's bottom-right corner for full-screen lyrics; tap anywhere to return. When a song has no lyrics and Wi-Fi is connected, an underlined **Find Lyrics** appears under "No lyrics": tap it to search online (it opens Cover & Lyrics on the Lyrics tab). While a podcast episode or an audiobook plays, the first swipe shows the episode's notes instead of lyrics (scroll them with a finger); the file details are on the next page. The page dots sit between the two times; while that spot shows the track's place in the queue, the dots appear there for a moment after each swipe.
-- Tap **…** for more options, including display modes and the Sleep Timer (a moon icon appears in the status bar while a timer is running, when the bar has room for it).
+- Tap **…** for more options. For music, the sheet has two swipeable pages (with page dots under the top bar): page 1 holds album, artist, **Add to Playlist**, **Display Mode** (Cassette, Vinyl, VU Meter and Lyrics Mode) and **Sleep Timer** (a moon icon appears in the status bar while a timer is running, when the bar has room for it); swipe left for **Playback Speed** (tap to step through **1×**–**2×** in place; files below 48 kHz only), **AB Repeat** (tap to mark A, tap again to mark B and start looping, tap a third time to clear — the loop keeps running even if you leave Now Playing or turn off the screen), **Cover & Lyrics**, **Get Info** and **Delete**.
 
 ### Control Center
 
@@ -152,13 +151,18 @@ On **Folders**, tap a song to play the folder in order from it, even with Shuffl
 
 <!-- shots: queue | Up Next. -->
 
-To see the order, tap the queue button at the bottom right of Now Playing. In **Up Next**, tap a
-song's **…** to move or remove it. Removing a song from the queue doesn't delete its file.
+To see the order, tap the queue button at the bottom right of Now Playing. The playing song sits at
+the top with its favourite star and **…** menu; tap the cover or title (or the top handle) to close
+the queue. In **Up Next**, drag a song's right-hand handle to reorder it, swipe left to remove it,
+swipe right to move it to **Play Next**, or touch and hold a row for more actions (**Play Next**,
+**Play After**, **Favorite**, **Add to Playlist**, **Go to Album**, **Go to Artist**, or **Remove
+from Queue**). Removing a song from the queue doesn't delete its file, and an **Undo** banner lets
+you put removed or cleared songs back.
 **Clear** removes every song after the playing one; playback then stops after it, even with **Continue Playing** on.
 The two buttons above the list turn Shuffle and Repeat on and off separately. With Shuffle and Repeat track both on, the song repeats and the mode shows as Repeat track.
 During folder playback the page also keeps the folder's earlier songs: pull the page down to see them and tap one to play it. The place in the folder ("5 of 17") is next to **Queue**.
 With **Memory Playback** or **Car Mode** on, a custom queue, **Up Next** and the Shuffle order survive power-off and restart: the player comes back with the same songs in the same order at the same place. This covers songs on the card only; a queue of streams or Radio is not kept, and songs deleted meanwhile are skipped.
-Otherwise the Queue page keeps a **History** of the songs you played before: pull the page down to see it, with the newest next to the playing song. Tap a song to play it now, and Up Next goes on after it. **Clear** on the History line empties it. The song that is playing, and podcasts, audiobooks and server songs, are not in it.
+Otherwise the Queue page keeps a **History** of the songs you played before: pull the page down to see it, with the newest next to the playing song. Tap a song to play it now (Up Next goes on after it), or touch and hold it to queue, favourite, add to a playlist, or jump to its album or artist without interrupting the playing song. **Clear** on the History line empties it (with an **Undo** banner). The song that is playing, and podcasts, audiobooks and server songs, are not in it.
 
 ## Connect to Wi-Fi or Bluetooth
 

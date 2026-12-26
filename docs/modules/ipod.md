@@ -23,10 +23,9 @@ integration are specific to this firmware.
 
 ## Layout (320 x 480)
 
-The window is fullscreen (as the lock screen's `screensaver_page`; the stock status bar is not
-drawn), colour `#C6C9CE`. The screen `ipod_screen` (320 x 240, insensitive) is painted by
-`ip_on_paint`; the wheel view `ipod_wheel` (220 x 220 at (50, 250)) is the touch target with a
-decorative insensitive picture over it.
+The window is fullscreen (`m1plus_lvgl_fs`; the stock status bar is not drawn), colour `#C6C9CE`,
+driven by LVGL (`lvpix_view`, `patch/ipod.c`). The screen (320 x 240) is rendered via `ip_paint_current`
+into the pixel buffer; the wheel (220 x 220 at (50, 250)) receives touch input directly.
 
 | Part | Rule |
 |---|---|
@@ -313,9 +312,8 @@ The page timer runs at 33 ms during a slide; cover work pauses.
 - **Entry:** `ACT_IPOD`, menu item id 19, hidden by default (Settings > Main Menu shows it; the
   Extras page lists it).
 - **Exit:** MENU on the main menu (`navigator_back`). There is no hardware back key in the payload.
-- **Timer:** `ip_first` (50 ms one-shot) starts `ip_tick`. Its interval is set in one place
-  (`ip_want_ms`) and changed in place with `timer_modify`, never removed or added while the page
-  lives. The tick steps the pane and checks battery, play state and mode, the playing track, the
+- **Polling:** `ip_work` drives `ip_tick` on LVGL's host cadence. `ip_want_ms` governs the step
+  interval; the tick steps the pane and checks battery, play state and mode, the playing track, the
   position and the queue size; a change repaints. The timer stops on `EVT_WINDOW_TO_BG` and returns
   on `TO_FG`, which also re-reads the list. State is one struct in `.scratch`.
 

@@ -87,10 +87,8 @@ Max Volume, Default Volume and Channel Balance (Volume & Sound) open slider page
 - **Volume Memory** (`ps_bootmem_toggle`) is the one control without stock's code: stock's click needs
   its switch image and hidden `bootvol_view`, so the payload repeats the byte xor 1 and the save and
   dims the cards itself (60 % opacity, insensitive, while the byte is set).
-- **The number alone:** Max Volume and Default Volume show "80", not "VOL: 80". Stock's `label_vol`
-  stays hidden for stock's code to write into, and `pod_vsnum` shows the word (`ps_vol_num`). Our
-  handler is bound before stock's, so it runs after (the emitter runs the newest first) and reads the
-  word as stock stored it. Channel Balance keeps stock's text (`L3`, `0`, `R2`).
+- **The number alone:** Max Volume and Default Volume show the bare number (e.g. "80", not "VOL: 80")
+  in the LVGL settings slider card (`patch/lvset.c`). Channel Balance keeps stock's text (`L3`, `0`, `R2`).
 - **Saving:** every control writes at once (nothing on release or leaving). A slider drag saves on
   every changing event, as stock's does. Max Volume's slider and dec button lower `volume` to the new
   max when it is above (device call unless Bluetooth, `VOLUME` saved, then `MAXVOLUME`); add and a

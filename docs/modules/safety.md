@@ -38,11 +38,12 @@ Adding a hook:
   - AVRCP metadata hooks (`sendBtHeadsetPlayInfo`, `sendBtHeadsetPlayStatus`, boot-reachable): pass straight
     through to stock with no I/O while Bluetooth is off or unlinked, the receiver page is active or the kill
     switch is present ([btavrcp](btavrcp.md)). Its tick runs on hook 8 (one compare while Bluetooth is off).
-  - Now Playing paint work: cover widget only. More work: init, More and back taps, covering-dialog
-    handling.
-  - Pull-down hook: runs stock's init first, then moves/shows/hides tiles and captions once. Before
-    stock's init it writes the "inside settings" flags (`syssetinto_flag`, `playsetinto_flag`) from
-    the window stack.
+  - Now Playing entry hooks (`playing_page_init`, `on_backtoplayer_onclick`): gated on `home_ready()`
+    and `!home_off()`; AirPlay, DLNA, pre-boot Memory Playback / Car Mode, tripped crash guard, kill
+    switch and LVGL open failures run pure stock `playing_page` with stock layouts and styles.
+  - Pull-down hook: runs stock's init first (fallback when LVGL Control Center is unavailable or kill
+    switch is on), after writing the "inside settings" flags (`syssetinto_flag`, `playsetinto_flag`)
+    from the window stack.
 
 ## Kill switch
 

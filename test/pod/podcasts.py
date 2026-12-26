@@ -2,8 +2,7 @@
 will write, newest first), the resume ring, the jump to a saved place, the played marks, the speed per show, Shuffle's queue without podcasts, the page (two levels,
 covers, rows, taps, play) and the menu item. The compiled payload runs under Unicorn with the stock calls mocked; the card is a dict of paths."""
 import datetime, os, random, struct
-import mod_icons, paths, pod_show
-import pod_pins_home as H_
+import mod_icons, paths
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 ROOT = '/mnt/mmc/Podcasts'
@@ -50,6 +49,9 @@ class PM(ListMachine):
 
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
+        if name == 'lvpods_open':
+            u.reg_write(UC_MIPS_REG_V0, 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
         if name not in self._PC_HOOKS: return super()._hook(u, address, size, _)
         a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
         ret = None
@@ -825,6 +827,7 @@ def atlas_image(name='pc_atlas'):
 def page_machine(card=page_card, cls=None):
     m = (cls or PM)()
     m.nav_asset = ui_asset('m1plus_podcasts')
+    m.handlers[PSYMS['lvpods_open']] = 'lvpods_open'   # (the AWTK page: what Light Mode and a failed LVGL open; test/pod/lvpods.py has the LVGL one)
     if card: card(m)
     for n in PG_WIDGETS: m.widget(n)
     win, lv, sv, view = m.alloc(0x80), m.widgets['podcasts_listview'], m.alloc(0x180), m.widgets['view_grid']
@@ -847,12 +850,6 @@ def page_machine(card=page_card, cls=None):
     return m
 
 
-def opened(card=page_card, cls=None):
-    m = page_machine(card, cls)
-    assert m.call(PSYMS['podcasts_open'], count=40000000) == 0
-    return m
-
-
 def paint(m, off=0):
     """One EVT_AFTER_PAINT of the content view at scroll offset off: (blits, texts, styles, fills)."""
     m.setword(m.sv + SC_YOFF, off & 0xffffffff)
@@ -864,789 +861,86 @@ def paint(m, off=0):
     return list(m.blits), list(m.texts), list(m.text_styles), list(m.fills)
 
 
-def hint(m, off=0):
-    """The empty page's hint as painted in the content (its wrapped lines in the dim 20 px grey style, joined), '' for none."""
-    return ' '.join(' '.join(t.split()) for t, _ in drawn(m, off, 'label_ps_cdim'))
-
-
-def paint_bottom(m):
-    """A frame scrolled to the bottom of the Shows level, where the Library rows are (the page's 400 px view)."""
-    return paint(m, max(0, m.props.get((m.sv, 'virtual_h'), 0) - 400))
-
-
-def drawn(m, off=0, style=None):
-    """[(text, (x, y, w, h))] of a frame, one text style or all."""
-    _, texts, styles, _ = paint(m, off)
-    return [t for t, s in zip(texts, styles) if style in (None, s)]
-
-
-def tap(m, x, y, off=0, dt=80, move=0):
-    """A touch at content point (x, y) of the list scrolled to off: down, up (the handlers the payload bound)."""
-    m.setword(m.sv + SC_YOFF, off & 0xffffffff); m.setword(m.view + 4, -off & 0xffffffff)   # (the scroll_view moves its child up by the offset)
-    sy = SCREEN_Y0 + y - off
-    m.touch('down', x, sy, 1000, fn='pg_on_down')
-    m.touch('up', x, sy + move, 1000 + dt, fn='pg_on_up', count=80000000)
-
-
-def show_at(m, title):
-    """(x, y, off) of a point on the cover of the show whose title starts with `title` on the Shows level: its caption is looked for in frames scrolled 100 px apart (a text is drawn only wholly in view);
-    y is the content y, off the offset of the frame that showed it (tap it with that offset)."""
-    for off in range(0, 6000, 100):
-        for (t, r), s in zip(*paint(m, off)[1:3]):
-            if s == 'label_ps_gtitle' and t.startswith(title):
-                return r[0] + 10, r[1] + off - O['GRID_TITLE_GAP'] - O['GRID_COVER'] // 2, off
-    raise AssertionError(f'no show {title!r} on the Shows level')
-
-
-def lib_row_at(m, name):
-    """(content y of the middle, offset) of the Shows level's Library row called name: the rows close the page, so the frames are scrolled 100 px apart until its title is drawn (a text is drawn only wholly in view)."""
-    for off in range(0, 6000, 100):
-        for (t, r), s in zip(*paint(m, off)[1:3]):
-            if s == 'label_row_title' and t.startswith(name):
-                return r[1] + r[3] // 2 + off, off
-    raise AssertionError(f'no {name} row on the Shows level')
-
-
-def tap_downloads(m, **kw):
-    """A tap on the Shows level's Downloads row (found by its title, scrolled into view)."""
-    y, off = lib_row_at(m, 'Downloaded')
-    return tap(m, 150, y, off=off, **kw)
-
-
-def tap_discover(m, **kw):
-    """A tap on the Shows level's Discover row (found by its title, scrolled into view)."""
-    y, off = lib_row_at(m, 'Discover')
-    return tap(m, 150, y, off=off, **kw)
-
-
-def refresh_all(m):
-    """Refresh All: the Shows level's "..." and the sheet's first row."""
-    click(m, 'btn_more')
-    return click(m, 'pg_sh_refresh')
-
-
-def tap_show(m, title, **kw):
-    """A tap on a show's cover on the Shows level: its Show page opens."""
-    x, y, off = show_at(m, title)
-    tap(m, x, y, off=off, **kw)
-
-
 def click(m, name):
     fn, ctx = m.bound[(m.widgets[name], O['EVT_CLICK'])]
     return m.call(fn, a0=ctx, a1=0, count=40000000)
 
 
-def title_text(m):
-    """The page's title now: the navbar's title label while it shows (a Show page scrolled, select mode's "N Selected"), else the large heading (the Shows, Downloads and Subscriptions levels; the navbar has no title there), else the label's text (set by widget_set_text_utf8)."""
-    big, nav = m.widgets['pg_big'], m.widgets['label_title']
-    t = m.wtext.get(big) if m.props.get((big, 'visible'), 1) and not m.props.get((nav, 'visible'), 0) else m.wtext.get(nav)
-    return t.encode('latin-1').decode('utf-8') if t is not None else None
-
-
-def hdr(m):
-    """Where the Show level's cells start (content y): the Episodes header's top and its height, read from a frame scrolled 100 px (a text is drawn only wholly in view: at the top a tall header hides it)."""
-    _, texts, styles, _ = paint(m, 100)
-    return next((r[1] for (t, r), s in zip(texts, styles) if s == 'label_ps_head'), -100 - O['PS_HEAD_H']) + 100 + O['PS_HEAD_H']   # (the All Episodes page has no header: its cells start at 0)
-
-
-def cell_y(m, i): return hdr(m) + i * CELL
-
-
-def body(m, i, **kw):
-    """A tap on the date line of cell i: its body."""
-    tap(m, 150, cell_y(m, i) + 12, **kw)
-
-
-def act(m, i, **kw):
-    """A tap on cell i's state pill: what the cell does (play it, download it, pause, resume, retry)."""
-    tap(m, 30, cell_y(m, i) + O['PS_PILL_Y'] + O['PS_PILL_H'] // 2, **kw)
-
-
-def dots(m, i, **kw):
-    tap(m, O['PS_DOTS_CX'], cell_y(m, i) + O['PS_PILL_Y'] + O['PS_PILL_H'] // 2, **kw)
-
-
-def latest(m, **kw):
-    """A tap on the Latest Episode pill."""
-    _, texts, styles, _ = paint(m, 0)
-    r = next(r for (t, r), s in zip(texts, styles) if s in ('label_ps_latest', 'label_ps_latestw'))
-    tap(m, r[0] + 20, r[1] + r[3] // 2, **kw)
-
-
-def all_cells(m):
-    """cells() of every cell of the open show: frames scrolled 120 px apart from the first cell (a cell's texts are drawn only while wholly in view)."""
-    h = hdr(m)
-    n = (m.props.get((m.sv, 'virtual_h')) - h - 20) // CELL
-    out = {}
-    for k in range(n * CELL // 120 + 2):
-        for i, c in cells(m, h + 120 * k).items():
-            if i not in out and 0 <= i < n and c['title'] and c['pill']: out[i] = c
-    return out
-
-
-def cells(m, off=0):
-    """{index: {date, title: [lines], desc: [lines], pill, played}} of the cells in a frame (the texts by style and place)."""
-    h = hdr(m)
-    _, texts, styles, _ = paint(m, off)
-    out = {}
-    for (t, r), s in zip(texts, styles):
-        if not s.startswith('label_ps_') or s in ('label_ps_name', 'label_ps_sec', 'label_ps_meta', 'label_ps_head', 'label_ps_latest', 'label_ps_latestw'): continue
-        i = (r[1] + off - h) // CELL
-        c = out.setdefault(i, dict(date='', title=[], desc=[], pill='', played=False))
-        if s == 'label_ps_date': c['date'] = t
-        elif s in ('label_ps_ctitle', 'label_ps_cdim'): c['title'].append(t); c['played'] = s == 'label_ps_cdim'
-        elif s == 'label_ps_cdesc': c['desc'].append(t)
-        elif s == 'label_ps_pill': c['pill'] = t
-    return out
-
-
-def open_tests(ctx):
-    """The page opens on the shows: no widget per row, the handlers, the covers one a tick, the empty states."""
+def shared_tests(ctx):
+    """Shared settings, formatting rules, sheet row rules, and LVGL delegation in patch/podcasts.c."""
     expect = ctx.expect
-    m = page_machine()
-    expect(m.call(PSYMS['podcasts_open'], count=40000000) == 0, 'podcasts_open returns 0')
-    calls = list(m.calls)
-    expect(('window_open', 'm1plus_podcasts') in calls and not [c for c in calls if c[0] in ('list_item_create', 'hscroll_label_create', 'image_create', 'image_base_set_image')],
-           'the window opens; no widget is made per show or episode (the content view paints the rows)')
-    H2 = pod_show.shows_layout(2, False, 0)
-    expect(m.props.get((m.sv, 'virtual_h')) == H2['h'] == 520 and ('widget_resize', m.view, 320, H2['h']) in calls and m.props.get((m.sv, 'yoffset')) == 0,
-           f'the content is the large title, the Shows header, the grid of two shows (bravo, Alpha Show), then the Discover, Downloads and Saved Library rows (no feed: no Subscriptions row) and the air under them ({H2["h"]} px), at the top')
-    expect(title_text(m) == 'Podcasts' and m.props.get((m.widgets['label_status'], 'visible'), 1) == 0 and m.props.get((m.widgets['label_title'], 'visible')) == 0
-           and m.props.get((m.widgets['pg_big'], 'visible'), 1) == 1, 'the large title shows, the navbar\'s small one is hidden at rest; the empty-state line is hidden')
-    for ev in ('EVT_AFTER_PAINT', 'EVT_POINTER_DOWN', 'EVT_POINTER_UP', 'EVT_POINTER_ABORT'):
-        expect((m.view, O[ev]) in m.bound, f'the content view handles {ev}')
-    expect((m.sv, O['EVT_SCROLL']) in m.bound and (m.sv, O['EVT_SCROLL_END']) in m.bound and (m.window, O['EVT_WINDOW_TO_BG']) in m.bound and (m.window, O['EVT_WINDOW_TO_FG']) in m.bound
-           and (m.window, O['EVT_DESTROY']) in m.bound, 'the scroll events, the window\'s background, foreground and destroy are bound')
-    expect([(c[1], c[2]) for c in calls if c[0] == 'timer_add'] == [(PSYMS['pg_tick'], 1000), (PSYMS['pg_on_load'], 16)],
-           f'a 1 s page timer is armed (the place is noted from it), then the cover loader\'s 16 ms one ({[c for c in calls if c[0] == "timer_add"]})')
-    expect([c for c in calls if c[0] == 'bitmap_create_ex'][:2] == [('bitmap_create_ex', O['SG_MARK'], O['SG_MARK'])] * 2, 'only the two select marks are made at open (26 px): there is no unplayed dot bitmap any more')
-    expect(('window_open', 'm1plus_podcasts') in m.calls and m.call(PSYMS['podcasts_open'], count=4000000) == 0xffffffff, 'a second open while the page is up is refused')
-    # the rows
-    bl, texts, styles, fills = paint(m)
-    cells = [pod_show.grid_cell(i, H2['y_grid']) for i in range(2)]
-    want = [(t, (cx, ty, O['GRID_COVER'], O['GRID_TITLE_H']), 'label_ps_gtitle') for t, (cx, cy, ty, sy) in zip(('bravo', 'Alpha Show'), cells)] + \
-           [(t, (cx, sy, O['GRID_COVER'], O['GRID_SUB_H']), 'label_ps_gsub') for t, (cx, cy, ty, sy) in zip(('Local · 3 episodes', 'Local · 2 episodes'), cells)] + \
-           [('Discover', (O['PP_DL_TEXT_X'], H2['y_srch'] + O['LIST_TITLE_Y'], O['PP_DL_TEXT_W'], O['LIST_TITLE_H']), 'label_row_title'), ('Apple Podcasts', (O['PP_DL_TEXT_X'], H2['y_srch'] + O['LIST_SUB_Y'], O['PP_DL_TEXT_W'], O['LIST_SUB_H']), 'label_row_sub'),
-            ('Shows', (O['PP_SHOWS_X'], H2['y_shows'], 320 - 2 * O['PP_SHOWS_X'], O['PP_HEAD_H']), 'label_ps_sech')]
-    expect(sorted((t, r, s) for (t, r), s in zip(texts, styles)) == sorted(want),
-           f'a show: its name (18 px) and "N episodes" (15 px grey; no feed: the marker) in the Albums grid\'s places, the most recently updated first: {[(t, r, s) for (t, r), s in zip(texts, styles)]}')
-    covers = [b for b in bl if tuple(b[2][2:]) == (O['GRID_COVER'], O['GRID_COVER'])]
-    expect([tuple(b[2]) for b in covers] == [(cx, cy, O['GRID_COVER'], O['GRID_COVER']) for cx, cy, ty, sy in cells], 'a 144 px cover (the placeholder at first) at the grid\'s place in each cell')
-    expect(not [f for f in fills if f[0] == O['LIST_HAIR'] and f[1] != O['PP_DL_TEXT_X']] and not [b for b in bl if tuple(b[2][2:]) == (O['LIST_ART'], O['LIST_ART'])], 'no list row: no full-width hairline, no 52 px cover (the Library row has its own hairline from its text)')
-    # the covers: one a tick, the nearest to the top first; a cover only when its header is small
-    placeholder = covers[0][0]
-    n = 0
-    while any(c[0] == 'timer_add' and c[1] == PSYMS['pg_on_load'] for c in (m.calls if n else calls)) and n < 10:
-        m.call(PSYMS['pg_on_load'], a0=0, count=40000000); n += 1
-        if not any(c[0] == 'timer_add' for c in m.calls): break
-    loads = [u for u in m.loads if u.startswith('file://')]
-    expect(loads == [f'file://{ROOT}/Alpha Show/cover.jpg'], f'the cover file is decoded (bravo has none; nothing else is loaded) ({loads})')
-    bl, _, _, _ = paint(m)
-    covers = [b for b in bl if tuple(b[2][2:]) == (O['GRID_COVER'], O['GRID_COVER'])]
-    expect(covers[1][0] != placeholder and covers[0][0] == placeholder, 'Alpha Show shows its picture now, bravo the placeholder')
-    data, w, h = m.bitmaps[covers[1][0]]
-    px = struct.unpack('<I', m.u.mem_read(data + (72 * w + 72) * 4, 4))[0]
-    expect((w, h) == (O['GRID_COVER'], O['GRID_COVER']) and px & 0xffffff == 0x2828c8, f'the cover is the 600 px picture reduced to 144 ({px:08x})')
-    expect(not [c for c in m.calls if c[0] == 'widget_load_image'] and not any(c[0] == 'widget_load_image' for c in paint_calls(m)), 'painting decodes nothing')
-    # a picture that is too large is never decoded
-    m2 = page_machine(lambda mm: (page_card(mm), mm.put(f'{ROOT}/Alpha Show/cover.jpg', jpeg(3000, 3000))))
-    m2.call(PSYMS['podcasts_open'], count=40000000)
-    for _ in range(6): m2.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    expect(not [u for u in m2.loads if u.startswith('file://')], 'a 3000 x 3000 picture is not decoded (the stock loader would hold 36 MB)')
-    # the empty states
-    m3 = page_machine(lambda mm: mm.folder('/mnt/mmc/Music'))
-    m3.call(PSYMS['podcasts_open'], count=40000000)
-    st = m3.widgets['label_status']
-    expect(('widget_set_tr_text', st, EMPTY_HINT) in m3.calls and m3.props.get((st, 'visible')) == 1 and m3.props.get((m3.view, 'visible')) == 0
-           and ('label_set_line_wrap', st, 1) in m3.calls and m3.props.get((m3.widgets['label_title'], 'visible')) == 0, 'no Podcasts folder: the hint shows, the list (and the large title) is hidden, the navbar has no title')
-    m4 = page_machine(lambda mm: mm.folder(ROOT))
-    m4.call(PSYMS['podcasts_open'], count=40000000)
-    expect(m4.props.get((m4.widgets['label_status'], 'visible')) == 1, 'an empty Podcasts folder: the same hint')
-    m5 = page_machine(); m5.calloc_fail_size = (O['PC_MAX_SHOWS'] + 1) * O['PC_SHOW_SIZE']
-    m5.call(PSYMS['podcasts_open'], count=40000000)
-    expect(('widget_set_tr_text', m5.widgets['label_status'], 'Not enough memory') in m5.calls, 'no memory for the shows: "Not enough memory"')
-    # an asset that is not ours
-    for gone in ('view_grid', 'label_ps_name', 'podcasts_scrollview', 'label_title'):
-        m6 = page_machine(); m6.widgets.pop(gone)
-        r = m6.call(PSYMS['podcasts_open'], count=40000000)
-        expect(r == 0xffffffff and 'navigator_back' in m6.names() and not any(c[0] == 'timer_add' for c in m6.calls), f'without {gone} the page leaves again and arms nothing')
-    m7 = page_machine(); m7.windows['m1plus_podcasts'] = 0
-    expect(m7.call(PSYMS['podcasts_open'], count=4000000) == 0xffffffff, 'a window that will not open: -1')
-    # a lot of shows
-    m8 = page_machine(lambda mm: [mm.put(f'{ROOT}/S{i:02}/a.mp3') for i in range(45)])
-    m8.call(PSYMS['podcasts_open'], count=200000000)
-    expect(m8.props.get((m8.sv, 'virtual_h')) == pod_show.shows_layout(40, False, 0)['h'], 'at most 40 shows are listed')
+    m = PM()
+    SETTING = '/mnt/data/m1plus/podcast-online-search'
+    expect(m.call(PSYMS['pcsearch_setting'], count=2000000) == 1
+           and m.call(PSYMS['pcsearch_toggle'], count=4000000) == 0 and m.fs[SETTING] == b'0\n'
+           and m.call(PSYMS['pcsearch_setting'], count=2000000) == 0
+           and m.call(PSYMS['pcsearch_toggle'], count=4000000) == 1 and m.fs[SETTING] == b'1\n',
+           'pcsearch_setting defaults on and pcsearch_toggle flips and persists it')
+    out = m.alloc(96)
+    for kb, want in ((0, '0 MB'), (1024, '1 MB'), (1500 << 10, '1.5 GB'), (12 << 20, '12 GB')):
+        m.call(PSYMS['pg_kb_text'], a0=out, a1=96, a2=kb, count=2000000)
+        expect(m.read_cstr(out) == want, f'pg_kb_text({kb}) == {want!r} ({m.read_cstr(out)!r})')
+    expect(m.read_cstr(m.call(PSYMS['pg_order_name'], a0=0, count=2000000)) == 'Newest First'
+           and m.read_cstr(m.call(PSYMS['pg_order_name'], a0=1, count=2000000)) == 'Oldest First',
+           'pg_order_name')
+    expect([m.read_cstr(m.call(PSYMS['pg_filter_name'], a0=i, count=2000000)) for i in range(3)] == ['All', 'Unplayed', 'Downloaded'],
+           'pg_filter_name')
+    # entry points delegate to LVGL (lvpods_open / lvpods_up)
+    class StubLV(PM):
+        def __init__(self):
+            super().__init__()
+            self.lv_win = 0
+            self.lv_opens = []
+            self.lv_gotos = []
+            self.handlers[PSYMS['lvpods_open']] = 'stub_lvpods_open'
+            self.handlers[PSYMS['lvpods_goto']] = 'stub_lvpods_goto'
+            self.handlers[PSYMS['lvpods_up']] = 'stub_lvpods_up'
 
+        def _hook(self, u, address, size, _):
+            nm = self.handlers.get(address, '')
+            if nm == 'stub_lvpods_up':
+                u.reg_write(UC_MIPS_REG_V0, self.lv_win & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            if nm == 'stub_lvpods_open':
+                self.lv_opens.append(u.reg_read(UC_MIPS_REG_A0))
+                self.lv_win = 0x20009000
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            if nm == 'stub_lvpods_goto':
+                pa = u.reg_read(UC_MIPS_REG_A0)
+                self.lv_gotos.append((self.read_cstr(pa) if pa else None, u.reg_read(UC_MIPS_REG_A1)))
+                self.lv_win = 0x20009000
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return super()._hook(u, address, size, _)
 
-def paint_calls(m): return m.calls
-
-
-def level_tests(ctx):
-    """A tap on a show opens its page in place: the header and the cells, the states, Back goes up a level."""
-    expect = ctx.expect
-    m = opened()
-    for _ in range(4): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    x, y, _ = show_at(m, 'bravo')
-    tap(m, x, y, off=30)   # (the list scrolled 30 px: Back finds it there)
-    shown = title_text(m)
-    h = hdr(m)
-    expect(shown == 'bravo' and m.props.get((m.sv, 'virtual_h')) == h + 3 * CELL + 20 and m.props.get((m.sv, 'yoffset')) == 0,
-           f'a tap on bravo: the navbar title is the show, the content a header ({h} px), three cells and the air under them ({m.props.get((m.sv, "virtual_h"))}), at the top')
-    d = lambda t: when_model(t, 1800000000)   # (the machine's clock: 2027-01-15)
-    c = all_cells(m)
-    expect([c[i]['title'] for i in range(3)] == [['Bravo 3'], ['Bravo 2'], ['Bravo 1']] and not any(c[i]['played'] for i in range(3)),
-           f'the episodes newest first, the titles from the metadata, bright ({[c[i]["title"] for i in range(3)]})')
-    expect([c[i]['date'] for i in range(3)] == [d(T0 + 3 * DAY), d(T0 + 2 * DAY), d(T0 + DAY)], f'the date lines ({[c[i]["date"] for i in range(3)]})')
-    expect([c[i]['pill'] for i in range(3)] == ['60m', '20m', '10m'], f'the state pills say the length ({[c[i]["pill"] for i in range(3)]})')
-    # state: played; a place
-    h2, h3 = pc_hash(f'{ROOT}/bravo/b2.mp3'), pc_hash(f'{ROOT}/bravo/b3.mp3')
-    m.call(PSYMS['pc_mark'], a0=h2, a1=1, count=30000000)
-    m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    c = all_cells(m)
-    expect([c[i]['played'] for i in range(3)] == [False, True, False], 'a played episode\'s title is in the grey style (and the others bright: the brightness tells them apart)')
-    m.call(PSYMS['pc_mark'], a0=h2, a1=0, count=30000000)
-    m.pt = (360, 3600, 1); m.status = 2
-    m.play([m.record(path=f'{ROOT}/bravo/b3.mp3')], 0); m.clock += 40000
-    m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    c = all_cells(m)
-    expect(c[0]['pill'] == '54m left' and m.state(h3) == (1, 360, 3600) and not c[0]['played'], f'an episode in progress (the page\'s timer noted its place): "54m left" ({c[0]["pill"]})')
-    # Back goes up a level
-    m.calls = []
-    click(m, 'btn_return')
-    expect('navigator_back' not in m.names() and title_text(m) == 'Podcasts' and m.props.get((m.sv, 'virtual_h')) == pod_show.shows_layout(2, False, 1)['h'] and m.props.get((m.sv, 'yoffset')) == 30,
-           'Back from the episodes: the shows again (with Continue Listening now: bravo\'s episode is partly played), the list where it was (30), the page stays')
-    m.calls = []
-    click(m, 'btn_return')
-    expect('navigator_back' in m.names(), 'Back from the shows leaves the page')
-    # the header's cover and Alpha Show
-    m = opened()
-    for _ in range(4): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    m.loads.clear()
-    tap_show(m, 'Alpha Show')
-    for _ in range(4): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    bl, _, _, _ = paint(m)
-    big = [b for b in bl if tuple(b[2][2:]) == (O['PS_ART'], O['PS_ART'])]
-    expect([tuple(b[2]) for b in big] == [(O['PS_ART_X'], 0, O['PS_ART'], O['PS_ART'])] and f'file://{ROOT}/Alpha Show/cover.jpg' in m.loads, 'the Show header: the 160 px cover (decoded from the picture) at x 80, flush with the list\'s top')
-    c = all_cells(m)
-    expect([c[i]['title'] for i in range(2)] == [['ep2'], ['ep1']], f'the files\' names are the titles when there is no metadata ({[c[i]["title"] for i in range(2)]})')
-    # a show with nothing downloaded
-    m = opened(lambda mm: (page_card(mm), mm.put(f'{ROOT}/MetaOnly/.episodes', (EPS_HEAD + 'g=m1\tp=9\tf=m1.mp3\tt=Not yet\tu=https://e.example/m1\n').encode())))
-    x, y, off = show_at(m, 'MetaOnly')
-    expect([t for t, _ in drawn(m, off, style='label_ps_gsub')][-1:] == ['Local · 0 episodes'] and m.props.get((m.sv, 'virtual_h')) == pod_show.shows_layout(3, False, 0)['h'],
-           'a show with metadata and no file is on the Shows level too (no Feeds level: every show is here)')
-    tap(m, x, y, off=off)
-    expect(title_text(m) == 'MetaOnly' and all_cells(m)[0]['pill'] == 'Download', 'and it opens: its episode that is not on the card is a download cell')
-    click(m, 'btn_return')
-    expect(m.props.get((m.widgets['label_status'], 'visible')) == 0 and m.props.get((m.view, 'visible')) == 1, 'Back brings the shows back')
-
-
-def touch_tests(ctx):
-    """Taps: a show opens, a cell plays (with the ones after it); stray touches do nothing."""
-    expect = ctx.expect
-    m = opened()
-    h2 = pc_hash(f'{ROOT}/bravo/b2.mp3')
-    H2 = pod_show.shows_layout(2, False, 0)
-    gx, gy = pod_show.grid_cell(0, H2['y_grid'])[:2]
-    opens = lambda mm: mm.props.get((mm.sv, 'virtual_h')) != H2['h']   # (a Show page has another height)
-    for what, x, y, dy in (('a drag past the threshold', gx + 10, gy + 10, 14), ('the air below the last row', gx + 10, H2['h'] - 5, 0), ('the gap between two covers', gx + O['GRID_COVER'] + 3, gy + 10, 0),
-                           ('the large title', 30, 20, 0), ('the margin left of the first cover', 4, gy + 10, 0)):
-        mm = opened(); tap(mm, x, y, move=dy)
-        expect(not opens(mm), f'a touch on {what} opens nothing')
-    mm = opened(); mm.touch('down', gx + 10, SCREEN_Y0 + gy + 10, 1000, fn='pg_on_down'); mm.touch('up', gx + O['GRID_COVER'] + O['GRID_GAP'] + 10, SCREEN_Y0 + gy + 10, 1080, fn='pg_on_up', count=40000000)
-    expect(not opens(mm), 'a press on one cover released on another opens nothing')
-    m.touch('down', gx + 10, SCREEN_Y0 + gy + 10, 1000, fn='pg_on_down')
-    _, _, _, fills = paint(m)
-    expect(not [f for f in fills if f[0] == O['LIST_PRESS']], 'a show has no pressed fill (only the Downloads row presses)')
-    m.touch('abort', gx + 10, SCREEN_Y0 + gy + 10, 1010, fn='pg_on_abort')
-    # play
-    tap_show(m, 'bravo')
-    m.calls = []
-    act(m, 1)   # Bravo 2: the second cell's pill
-    nav = [c for c in m.calls if c[0] == 'navigator_to_with_context']
-    expect(len(nav) == 1 and nav[0][1] == 'playing_page' and nav[0][2:] == (1, O['CLASS_ALL_SONGS'], O['PLAY_MODE']), f'a tap on an episode opens Now Playing with the queue: index 1, the All Songs class (not folder play), mode 2 ({nav})')
-    q, idx = m.played
-    field = lambda r, off: m.read_cstr(m.word(r + off))
-    expect([field(r, O['REC_PATH']) for r in q] == [f'{ROOT}/bravo/b3.mp3', f'{ROOT}/bravo/b2.mp3', f'{ROOT}/bravo/b1.mp3'] and idx == 1,
-           'the queue is the show\'s episodes in the list\'s order, from the first cell; the tapped one starts (the ones after it play next)')
-    r = q[1]
-    expect((field(r, O['REC_NAME']), field(r, O['REC_TITLE']), field(r, O['REC_ALBUM']), field(r, O['REC_ARTIST'])) == ('b2.mp3', 'Bravo 2', 'bravo', 'bravo')
-           and m.word(r + O['REC_TYPE']) == 8 and m.word(r + O['REC_CLASS']) == O['CLASS_ALL_SONGS'], 'a record: the file name, the title, the show as album and artist, a song (type 8), the All Songs class')
-    expect(m.word(pod.DATA['G_CLASS_TYPE'][0]) == O['CLASS_ALL_SONGS'], 'the browsing class is All Songs (not folder playback: no rebuild at the end, Clear works)')
-    m.mode = O['MODE_SHUFFLE']; m.calls = []; act(m, 0)
-    expect(m.mode == O['MODE_ORDER'] and ('mclSetPlayMode', O['MODE_ORDER']) in m.calls, 'a tap on a cell\'s pill plays it in order: a shuffle mode is turned off')
-    expect(('deque_destroy',) in m.calls and not [c for c in m.calls if c[0] == 'loadSongList'], 'the queue is the page\'s own: no stock list query is made, the page frees its copy')
-    # a played episode starts again; a missing file does not start
-    m.call(PSYMS['pc_mark'], a0=h2, a1=1, count=30000000)
-    m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    m.calls = []; act(m, 1); played = any(c[0] == 'navigator_to_with_context' and c[1] == 'playing_page' for c in m.calls)
-    expect(m.state(h2)[0] == 0 and played, 'a played episode is new again when it is started (it plays from the beginning)')
-    del m.fs[f'{ROOT}/bravo/b1.mp3']
-    m.calls = []; act(m, 2)
-    expect(not [c for c in m.calls if c[0] == 'navigator_to_with_context' and c[1] == 'playing_page'] and any(c[0] == 'toast' and c[1] == 'Storage unavailable' for c in m.calls),
-           'an episode whose file has gone: "Storage unavailable", nothing starts')
-    m.fs[f'{ROOT}/bravo/b1.mp3'] = b''
-    # a tap on the left edge of a cell is the cell (no dot column)
-    m.calls = []; tap(m, 4, cell_y(m, 0) + 12)
-    h3 = pc_hash(f'{ROOT}/bravo/b3.mp3')
-    expect(not [c for c in m.calls if c[0] == 'navigator_to_with_context'] and m.state(h3)[0] != 2 and [t for (t, r), s in zip(*paint(m, 0)[1:3]) if s == 'label_ps_head'], 'a tap at the left edge of a cell opens its episode page and marks nothing (the body no longer plays: the pill does)')
-    click(m, 'btn_return')
-    m.call(PSYMS['pc_mark'], a0=h3, a1=0, count=3000000)
-    m.calls = []; tap(m, 200, 30)
-    expect(not [c for c in m.calls if c[0] == 'navigator_to_with_context'], 'a tap on the header\'s cover or name does nothing')
-    hold_tests(ctx)
-
-
-def hold_down(m, x, y, off=0):
-    """A press at content point (x, y) of the list scrolled to off: the long press timers the page armed (patch/rowmenu.c rm_on_hold)."""
-    m.setword(m.sv + SC_YOFF, off & 0xffffffff); m.setword(m.view + 4, -off & 0xffffffff)
-    m.calls.clear()
-    m.touch('down', x, SCREEN_Y0 + y - off, 1000, fn='pg_on_down')
-    return [c for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['rm_on_hold']]
-
-
-def hold_fire(m):
-    m.call(PSYMS['rm_on_hold'], count=900000000)
-
-
-def hold(m, x, y, off=0):
-    """A press held on the point: the timer fires while the finger is down."""
-    t = hold_down(m, x, y, off)
-    hold_fire(m)
-    return t
-
-
-def release(m, x, y, off=0, dt=1100):
-    m.touch('up', x, SCREEN_Y0 + y - off, 1000 + dt, fn='pg_on_up', count=80000000)
-
-
-def sheet_rows_of(m):
-    """The rows of the sheet that is open, top to bottom (from the moves since the calls were cleared)."""
-    ys = {c[1]: c[3] for c in m.calls if c[0] == 'widget_move'}
-    return sorted((r for r in SHEET_ROWS if m.props.get((m.widgets[f'pg_sh_{r}'], 'visible')) == 1), key=lambda r: ys.get(m.widgets[f'pg_sh_{r}'], 0))
-
-
-def sheet_shown(m): return m.props.get((m.widgets['pg_sh_card'], 'visible')) == 1
-
-
-def sheet_glass(m): return m.props.get((m.widgets['pg_sh_card'], 'style:normal:bg_image'))
-
-
-def hold_tests(ctx):
-    """The long press (docs/modules/podcasts.md "Pages and controls"): an episode's cell opens the cell sheet, an In Progress row its sheet, a Downloaded row, a Saved row and a Continue Listening item the episode-file
-    sheet and its acts; none in select mode, on the episode page, with a sheet open, on a Library row, a show or a Subscriptions row; a drift, a release, an abort, a reload and the page going behind end a pending one."""
-    expect = ctx.expect
-    LONG = O['RM_LONG_MS']
-    navs = lambda m: [c for c in m.calls if c[0] == 'navigator_to_with_context' and c[1] == 'playing_page']
-    path_of = lambda m, r: m.read_cstr(m.word(r + O['REC_PATH']))
-    label = lambda m, row: m.wtext.get(m.widgets[f'pg_sh_{row}_tx'])
-    removed = lambda m: any(c[0] == 'timer_remove' for c in m.calls)
-    # --- the Show page: an episode's cell, anywhere on it
-    m = opened(); tap_show(m, 'bravo')
-    y = cell_y(m, 1)
-    pill_y = O['PS_PILL_Y'] + O['PS_PILL_H'] // 2
-    for what, x, dy in (('body', 150, 12), ('state pill', 30, pill_y), ('"..."', O['PS_DOTS_CX'], pill_y)):
-        t = hold_down(m, x, y + dy)
-        expect(len(t) == 1 and t[0][2] == LONG and not sheet_shown(m), f'a press on a cell\'s {what} arms one {LONG} ms timer; nothing is open yet')
-        hold_fire(m)
-        expect(sheet_shown(m) and sheet_rows_of(m) == ['play', 'rm', 'save', 'mark'] and sheet_glass(m) == 'pc_sheet4', f'held on a cell\'s {what}: the cell sheet, Play first ({sheet_rows_of(m)})')
-        m.calls.clear(); release(m, x, y + dy)
-        expect(sheet_shown(m) and not navs(m), 'the release afterwards plays nothing; the sheet stays')
-        click(m, 'pg_sh_scrim')
-    hold(m, 150, y + 12); m.calls.clear(); click(m, 'pg_sh_play')
-    q, idx = m.played
-    expect(len(navs(m)) == 1 and [path_of(m, r) for r in q] == [f'{ROOT}/bravo/b3.mp3', f'{ROOT}/bravo/b2.mp3', f'{ROOT}/bravo/b1.mp3'] and idx == 1 and not sheet_shown(m),
-           'Play on the cell sheet is the cell\'s pill: the show\'s queue from the first cell, the held episode starting')
-    m.calls.clear(); dots(m, 1)
-    expect(sheet_rows_of(m) == ['play', 'rm', 'save', 'mark'], f'the "..." tap shows Play too ({sheet_rows_of(m)})')
-    click(m, 'pg_sh_scrim')
-    m.calls.clear(); body(m, 1)   # the episode page: a body tap
-    for x_, y_ in ((150, 200), (30, 300), (150, 120)):
-        expect(hold_down(m, x_, y_) == [], f'the episode page has no long press ({x_}, {y_})')
-    click(m, 'btn_return')
-    m.calls.clear(); dots(m, 0)
-    expect(hold_down(m, 150, cell_y(m, 1) + 12) == [], 'a press with a sheet open arms nothing')
-    click(m, 'pg_sh_scrim')
-    _, texts, styles, _ = paint(m, 0)
-    r = next(r for (t, r), s in zip(texts, styles) if s in ('label_ps_latest', 'label_ps_latestw'))
-    expect(hold_down(m, r[0] + 20, r[1] + r[3] // 2) == [], 'the Latest Episode pill has no long press')
-    # a drift, a release, an abort, a reload, the page going behind
-    x, y = 150, cell_y(m, 1) + 12
-    hold_down(m, x, y); m.touch('move', x, SCREEN_Y0 + y + 5, 1200, fn='pg_on_move')
-    expect(not removed(m), 'a move under SC_DRAG_PX keeps the hold')
-    m.touch('move', x, SCREEN_Y0 + y + 12, 1300, fn='pg_on_move')
-    expect(removed(m) and not sheet_shown(m), 'a drift of SC_DRAG_PX or more removes the timer')
-    hold_down(m, x, y); release(m, x, y, dt=100)
-    expect(removed(m) and not sheet_shown(m), 'a release before the time removes the timer (and is a tap: the episode page opens)')
-    click(m, 'btn_return')
-    hold_down(m, x, y); m.touch('abort', x, SCREEN_Y0 + y, 1100, fn='pg_on_abort')
-    expect(removed(m), 'an abort (a scroll took the drag) removes the timer')
-    hold_down(m, x, y); m.call(PSYMS['pg_reload_eps'], count=40000000)
-    expect(removed(m), 'the episodes read again remove the timer')
-    hold_down(m, x, y); m.call(PSYMS['pg_on_bg'], a0=0, a1=0, count=4000000)
-    expect(removed(m), 'the page going behind another removes the timer')
-    # select mode
-    DLP = sibling('pcdlpage'); PCS = DLP.PCS; PCP_ = DLP.PCP
-    m = DLP.page(); tap_show(m, 'bravo'); click(m, 'btn_more'); click(m, 'pg_sh_select')
-    expect(hold_down(m, 150, cell_y(m, 1) + 12) == [] and m.props.get((m.widgets['pg_bar'], 'visible')) == 1, 'select mode: no hold (a tap still marks)')
-    # an episode that is not on the card: Download and Mark as Played
-    m = opened(lambda mm: (page_card(mm), mm.put(f'{ROOT}/MetaOnly/.episodes', (EPS_HEAD + 'g=m1\tp=9\tf=m1.mp3\tt=Not yet\tu=https://e.example/m1\n').encode())))
-    x_, y_, off_ = show_at(m, 'MetaOnly'); tap(m, x_, y_, off=off_)
-    hold(m, 150, cell_y(m, 0) + 12)
-    expect(sheet_rows_of(m) == ['dl', 'mark'], f'a remote episode\'s sheet has no Play ({sheet_rows_of(m)})')
-    # the Shows level: a show, a Library row
-    m = opened()
-    x_, y_, off_ = show_at(m, 'bravo')
-    expect(len(hold_down(m, x_, y_, off_)) == 1, 'a show\'s cover arms the timer (tile_hold_tests)')
-    for name in ('Downloaded', 'Saved'):
-        y_, off_ = lib_row_at(m, name)
-        expect(hold_down(m, 150, y_, off_) == [], f'the {name} Library row has no long press')
-    # --- the Downloaded page: In Progress -> its sheet; Downloaded -> the episode-file sheet
-    at = lambda i, n_ip=1, n_dl=7: (150, DLP.lay(n_ip, n_dl)['rows'][i] + 20, max(0, DLP.lay(n_ip, n_dl)['rows'][i] - 150))
-    m = DLP.page(); DLP.to_page(m)
-    hold(m, *at(0))
-    expect(sheet_shown(m) and sheet_rows_of(m) == ['dlresume', 'dlcancel'], f'held on an In Progress row: its sheet ({sheet_rows_of(m)})')
-    click(m, 'pg_sh_scrim')
-    hold(m, *at(1))
-    expect(sheet_shown(m) and sheet_rows_of(m) == ['play', 'save', 'mark', 'goshow', 'rm'] and sheet_glass(m) == 'pc_sheet5' and label(m, 'save') == 'Save Episode',
-           f'held on a Downloaded row: Play, Save Episode, Mark as Played, Go to Show, Remove Download ({sheet_rows_of(m)})')
-    m.calls.clear(); release(m, *at(1))
-    expect(sheet_shown(m) and not navs(m) and DLP.title(m) == 'Downloaded', 'the release afterwards opens no episode page and plays nothing')
-    m.calls.clear(); click(m, 'pg_sh_play')
-    q, idx = m.played
-    expect(len(navs(m)) == 1 and [path_of(m, r) for r in q] == [DLP.SA, DLP.SB] and idx == 0 and DLP.title(m) == 'Downloaded',
-           f'Play: the show\'s queue from the held episode, the page stays on the Downloaded list ({[path_of(m, r) for r in q]}, {idx})')
-    B3h = PCP_.pc_hash(DLP.B3)
-    hold(m, *at(2)); click(m, 'pg_sh_mark')
-    expect(m.state(B3h)[0] == 2 and len(DLP.rows(m)) == 8 and not sheet_shown(m), 'Mark as Played: the row stays, the episode is played')
-    hold(m, *at(2))
-    expect(sheet_rows_of(m)[2] == 'unmark', 'a played episode offers Mark as Unplayed')
-    click(m, 'pg_sh_unmark')
-    expect(m.state(B3h)[0] == 0 and len(DLP.rows(m)) == 8, 'Mark as Unplayed')
-    hold(m, *at(3)); click(m, 'pg_sh_save')
-    expect([r[:2] for r in m.fav_rows] == [('ep1.mp3', DLP.A1)] and toasts(m)[-1:] == ['Saved'] and len(DLP.rows(m)) == 8, f'Save Episode: stock\'s star calls on the episode, the row stays ({m.fav_rows})')
-    hold(m, *at(3))
-    expect(label(m, 'save') == 'Unsave Episode', 'a saved episode offers Unsave Episode')
-    click(m, 'pg_sh_save')
-    expect(m.fav_rows == [] and len(DLP.rows(m)) == 8, 'Unsave Episode on the Downloaded page: the row stays')
-    before = DLP.rows(m)
-    x_, y_, off_ = at(6)
-    off_ = 200   # (inside the page's scroll range)
-    hold(m, x_, y_, off_); click(m, 'pg_sh_goshow')
-    expect(DLP.title(m) == 'bravo', f'Go to Show: the show\'s page ({DLP.title(m)})')
-    click(m, 'btn_return')
-    expect(DLP.title(m) == 'Downloaded' and [t for t, _ in DLP.rows(m)] == [t for t, _ in before] and m.props.get((m.sv, 'yoffset')) == off_, f'Back returns to the Downloaded list at its offset ({m.props.get((m.sv, "yoffset"))} against {off_}; {len(before)} rows)')
-    # Remove Download: the playing one is kept; another leaves at once, its resume place and played mark forgotten
-    m.track(DLP.B3); m.calls.clear()
-    hold(m, *at(2)); click(m, 'pg_sh_rm')
-    expect(DLP.B3 in m.fs and toasts(m)[-1:] == ['The playing episode was kept'] and not DLP.unlinks(m) and len(DLP.rows(m)) == 8, 'Remove Download on the playing episode: kept, with the toast, the row stays')
-    SBh = PCP_.pc_hash(DLP.SB)
-    m.call(PSYMS['pc_mark'], a0=SBh, a1=1, count=2000000); m.calls.clear()
-    hold(m, *at(7)); click(m, 'pg_sh_rm')
-    expect(DLP.SB not in m.fs and sorted(DLP.unlinks(m)) == ['Sub One/b.mp3', 'Sub One/b.mp3.part'] and DLP.confirms(m) == [] and len(DLP.rows(m)) == 7 and m.state(SBh)[0] == 0,
-           f'Remove Download: the file goes, no confirm, the row leaves at once, the played mark is forgotten ({DLP.unlinks(m)})')
-    hold_down(m, *at(1)); m.call(PSYMS['pg_load_downloads'], a0=1, count=40000000)
-    expect(removed(m), 'the list made again removes the timer')
-    m = DLP.page(); DLP.to_page(m); DLP.start_select(m)
-    expect(hold_down(m, *at(1)) == [], 'select mode: no hold on the Downloaded page')
-    m = DLP.page(); PCS.tap_row(m, 'Subscriptions'); PCS.settle(m)
-    expect(len(hold_down(m, 150, O['PP_TITLE_H'] + 20)) == 1, 'a Subscriptions row arms the timer (tile_hold_tests)')
-    # --- the Saved page: the same sheet; Unsave takes the row away at once
-    SV = sibling('pcsaved')
-    m = SV.machine(SV.A1, SV.A2); PCS.tap_row(m, 'Saved'); PCS.settle(m)
-    ttl = SV.titles(m)
-    row = lambda i: (150, SV.TOP + i * SV.ROW + 20)
-    hold(m, *row(0))
-    expect(sheet_rows_of(m) == ['play', 'save', 'mark', 'goshow', 'rm'] and label(m, 'save') == 'Unsave Episode', f'held on a Saved row: the episode-file sheet, Unsave Episode ({sheet_rows_of(m)})')
-    m.calls.clear(); click(m, 'pg_sh_save')
-    expect(SV.titles(m) == ttl[1:] and [r[1] for r in m.fav_rows] == [SV.A1] and not sheet_shown(m), f'Unsave: the row leaves the page at once ({SV.titles(m)})')
-    hold(m, *row(0)); click(m, 'pg_sh_goshow')
-    expect(DLP.title(m) == 'Alpha Show', 'Go to Show from the Saved page')
-    click(m, 'btn_return'); PCS.settle(m)
-    expect(DLP.title(m) == 'Saved' and SV.titles(m) == ttl[1:], 'Back returns to the Saved page')
-    hold(m, *row(0)); click(m, 'pg_sh_mark')
-    expect(m.state(PCP_.pc_hash(SV.A1))[0] == 2 and len(SV.titles(m)) == 1, 'Mark as Played on a Saved row: the row stays')
-    hold(m, *row(0)); m.calls.clear(); click(m, 'pg_sh_rm'); gone = sorted(DLP.unlinks(m))
-    expect(SV.A1 not in m.fs and SV.titles(m) == [] and gone == ['Alpha Show/ep1.mp3', 'Alpha Show/ep1.mp3.part'], f'Remove Download on a Saved row: the row leaves, the file goes ({SV.titles(m)}, {gone})')
-    # --- Continue Listening: the episode-file sheet too
-    m = PCS.opened()
-    ep = PCS.EP
-    PCS.progress(m, ep('Alpha Show', 'ep1.mp3'), 300); PCS.progress(m, DLP.B2, 600, 1200); PCS.refg(m)   # the items: Bravo 2, ep1
-    shelf = lambda: [t for t, _ in PCS.texts_of(m, 'label_ps_stitle')]
-    item = lambda i, n=2: (O['PP_SHELF_X'] + i * O['PP_SHELF_PITCH'] + 10, PCS.lay(m, cont=n)['y_shelf'] + O['PP_HEAD_PITCH'] + 10)
-    expect(shelf() == ['Bravo 2', 'ep1'], f'the shelf ({shelf()})')
-    t = hold_down(m, *item(0))
-    expect(len(t) == 1, 'a press on an item arms the timer')
-    hold_fire(m)
-    expect(sheet_rows_of(m) == ['play', 'save', 'mark', 'goshow', 'rm'], f'held on a Continue Listening item: the episode-file sheet ({sheet_rows_of(m)})')
-    m.calls.clear(); release(m, *item(0))
-    expect(not navs(m) and sheet_shown(m), 'the release afterwards resumes nothing')
-    click(m, 'pg_sh_play')
-    q, idx = m.played
-    expect(len(navs(m)) == 1 and [path_of(m, r) for r in q] == [DLP.B3, DLP.B2, DLP.B1] and idx == 1 and DLP.title(m) == 'Podcasts', 'Play resumes the item as a tap does')
-    hold(m, *item(0)); click(m, 'pg_sh_goshow')
-    expect(DLP.title(m) == 'bravo', 'Go to Show: the show\'s page')
-    click(m, 'btn_return')
-    expect(DLP.title(m) == 'Podcasts' and shelf() == ['Bravo 2', 'ep1'], 'Back returns to the Shows level')
-    hold(m, *item(0)); click(m, 'pg_sh_mark')
-    expect(m.state(PCP_.pc_hash(DLP.B2))[0] == 2 and shelf() == ['ep1'], f'Mark as Played: the item leaves the shelf at once ({shelf()})')
-    n_ = 1
-    hold(m, *item(0, n_)); m.calls.clear(); click(m, 'pg_sh_rm')
-    expect(shelf() == [] and ep('Alpha Show', 'ep1.mp3') not in m.fs and DLP.confirms(m) == [], 'Remove Download on an item: the file goes, no confirm, the shelf is made again')
-    tile_hold_tests(ctx)
-
-
-def tile_hold_tests(ctx):
-    """The long press on a show's tile (the Shows level) and on a Subscriptions row: Play Latest | Refresh Feed, Mark All as Played | Unsubscribe, each act the Show sheet's on that show, the page staying where it is, the
-    show named by its key (a list read again under the sheet or its confirm moves the rows, not the act)."""
-    expect = ctx.expect
-    PCS = sibling('pcshows'); SUBS = sibling('pcsubs')
-    RP_, F_ = PCS.RP, PCS.F
-    LONG = O['RM_LONG_MS']
-    navs = lambda m: [c for c in m.calls if c[0] == 'navigator_to_with_context' and c[1] == 'playing_page']
-    path_of = lambda m, r: m.read_cstr(m.word(r + O['REC_PATH']))
-    removed = lambda m: any(c[0] == 'timer_remove' for c in m.calls)
-    played_ = lambda m, show, f: m.state(pc_hash(f'{RP_}/{show}/{f}'))[0] == 2
-    title = lambda m: title_text(m)
-    grid_titles = lambda m: [t for t, _ in PCS.grid(m)]
-    def fresh():
-        m = PCS.opened(); m.confirm_yes = True
-        return m
-    def tile(m, name):
-        x_, y_, off_ = show_at(m, name)
-        return hold(m, x_, y_, off_)
-    def subs_page():
-        m = fresh(); PCS.tap_row(m, 'Subscriptions'); PCS.settle(m)
-        return m
-    row_at = lambda i: (150, O['PP_TITLE_H'] + i * ROW + 10)
-    def new_show(mm):   # a subscription that sorts first by title and is the newest by date: every row and tile below it moves down one
-        mm.put(f'{RP_}/Aaa New/.show', 'M1PLUS-SHOW 1\ntitle=Aaa New\nfeed=https://f.example/new\nimage=\nchecked=0\n'.encode())
-        mm.put(f'{RP_}/Aaa New/.episodes', (EPS_HEAD + f'g=n1\tp={PCS.NOW + 100}\td=60\tf=n.mp3\tt=New\tu=https://e/n.mp3\n').encode())
-    fg = lambda mm: mm.nested(*mm.bound[(mm.window, O['EVT_WINDOW_TO_FG'])], 0)
-    # --- the rows of each show's sheet, from a tile
-    m = fresh()
-    for name, rows, glass in (('Alpha Show', ['playlatest', 'refresh', 'markall', 'pin', 'unsub'], 'pc_sheet5'), ('bravo', ['playlatest', 'markall', 'pin'], 'pc_sheet3'),
-                              ('Sub One', ['refresh', 'markall', 'pin', 'unsub'], 'pc_sheet4'), ('Sub Two', ['refresh', 'pin', 'unsub'], 'pc_sheet3')):
-        x_, y_, off_ = show_at(m, name)
-        t = hold_down(m, x_, y_, off_)
-        expect(len(t) == 1 and t[0][2] == LONG and not sheet_shown(m), f'a press on {name}\'s tile arms one {LONG} ms timer')
-        hold_fire(m)
-        expect(sheet_shown(m) and sheet_rows_of(m) == rows and sheet_glass(m) == glass, f'held on {name}\'s tile: {rows} ({sheet_rows_of(m)})')
-        if name == 'Alpha Show':
-            expect(m.wtext.get(m.widgets['pg_sh_refresh_tx']) == 'Refresh Feed' and m.wtext.get(m.widgets['pg_sh_refresh_vl']) == '1h ago', 'the Refresh row says Refresh Feed, its value the show\'s age')
-            m.calls.clear(); release(m, x_, y_, off_)
-            expect(sheet_shown(m) and not navs(m) and title(m) == 'Podcasts', 'the release afterwards opens no page and plays nothing; the sheet stays')
-        click(m, 'pg_sh_scrim')
-    # --- Pin Show / Unpin Show: the words and glyph follow the pins file; the show is pinned by its folder, the page stays; Unsubscribe takes the pin away
-    PINS_ = '/mnt/mmc/.m1plus/home-pins'
-    pins_ = lambda mm: H_.parse(mm.fs.get(PINS_, b''))
-    ic_ = lambda mm: mm.props.get((mm.widgets['pg_sh_pin_ic'], 'image'))
-    m = fresh()
-    tile(m, 'Alpha Show')
-    expect(m.wtext.get(m.widgets['pg_sh_pin_tx']) == 'Pin Show' and ic_(m) == 'rm_ic_pin', 'the tile sheet\'s row says Pin Show with the pin glyph')
-    click(m, 'pg_sh_pin')
-    feed_ = next(l for l in m.fs[f'{RP_}/Alpha Show/.show'].decode().split('\n') if l.startswith('feed='))[5:]
-    expect(pins_(m) == [('c', H_.show_key('Alpha Show'), (H_.show_key(feed_), 0, 0, 0), 'Alpha Show', 'Alpha Show')] and not sheet_shown(m) and title(m) == 'Podcasts', f'Pin Show: the line of the show, the page stays ({pins_(m)})')
-    tile(m, 'Alpha Show')
-    expect(m.wtext.get(m.widgets['pg_sh_pin_tx']) == 'Unpin Show' and ic_(m) == 'rm_ic_unpin', 'pinned: Unpin Show with the unpin glyph')
-    click(m, 'pg_sh_pin')
-    expect(pins_(m) == [], 'Unpin Show removes the line')
-    tile(m, 'Alpha Show'); click(m, 'pg_sh_pin'); tile(m, 'Sub One'); click(m, 'pg_sh_pin')
-    expect([e[4] for e in pins_(m)] == ['Alpha Show', 'Sub One'], 'a second show joins the end')
-    tile(m, 'Alpha Show'); click(m, 'pg_sh_unsub')
-    expect([e[4] for e in pins_(m)] == ['Sub One'], 'Unsubscribe from a tile removes that show\'s pin only')
-    m = subs_page(); m.call(PSYMS['pins_pin_show'], a0=m.cstr('Sub One'), a1=m.cstr('Sub One'), a2=0, count=4000000)
-    hold(m, *row_at(1))
-    expect(m.wtext.get(m.widgets['pg_sh_pin_tx']) == 'Unpin Show' and sheet_rows_of(m) == ['refresh', 'markall', 'pin', 'unsub'], 'a Subscriptions row\'s sheet: pinned, Unpin Show')
-    click(m, 'pg_sh_unsub')
-    expect(pins_(m) == [], 'Unsubscribe from a Subscriptions row removes the pin')
-    # --- Play Latest: the newest episode on the card, whatever the show's order; the page stays
-    m = fresh(); m.calls.clear()
-    tile(m, 'Alpha Show'); click(m, 'pg_sh_playlatest')
-    q, idx = m.played
-    expect(len(navs(m)) == 1 and path_of(m, q[idx]) == f'{RP_}/Alpha Show/ep2.mp3' and not sheet_shown(m) and title(m) == 'Podcasts', f'Play Latest on Alpha Show: ep2, its newest; the page stays ({[path_of(m, r) for r in q]}, {idx})')
-    m.call(PSYMS['pc_order_set'], a0=pc_hash('bravo'), a1=1, count=30000000)   # Oldest First: the newest is the last row
-    m.calls.clear(); tile(m, 'bravo'); click(m, 'pg_sh_playlatest')
-    q, idx = m.played
-    expect(len(navs(m)) == 1 and path_of(m, q[idx]) == f'{RP_}/bravo/b3.mp3', f'under Oldest First the newest is still the one that plays ({[path_of(m, r) for r in q]}, {idx})')
-    # --- Refresh Feed: that show alone, through the dialog; the page stays
-    m = fresh(); urls = []
-    m.curl_site = lambda url, o: (urls.append(url), {'rc': 6})[1]
-    m.thread = None; tile(m, 'Sub One'); click(m, 'pg_sh_refresh')
-    expect(m.thread and m.thread[0] == PSYMS['pn_main'] and not sheet_shown(m) and m.wtext.get(m.widgets['pod_pd_count']) == '1 of 1' and title(m) == 'Podcasts', 'Refresh Feed: the worker starts on one show, the progress dialog opens, the page stays')
-    m.call(m.thread[0], a0=m.thread[1], count=1 << 40)
-    expect(urls == [F_['one']], f'only Sub One\'s feed was fetched ({urls})')
-    # --- Mark All as Played: every episode the show knows, on the card or not; the others untouched; the row leaves the sheet
-    m = fresh()
-    tile(m, 'bravo'); click(m, 'pg_sh_markall')
-    expect(all(played_(m, 'bravo', f'b{i}.mp3') for i in (1, 2, 3)) and not played_(m, 'Alpha Show', 'ep1.mp3') and not sheet_shown(m) and title(m) == 'Podcasts', 'Mark All as Played: bravo\'s episodes are played, Alpha Show\'s are not; the page stays')
-    tile(m, 'bravo')
-    expect(sheet_rows_of(m) == ['playlatest', 'pin'], f'nothing unplayed: the row is gone ({sheet_rows_of(m)})')
-    click(m, 'pg_sh_scrim')
-    tile(m, 'Sub One'); click(m, 'pg_sh_markall')
-    expect(played_(m, 'Sub One', 'a.mp3') and played_(m, 'Sub One', 'b.mp3'), 'episodes that are not on the card are marked too (the mark belongs to the path)')
-    # --- Unsubscribe: the confirm, the Show sheet's semantics; the page stays
-    m = fresh(); m.confirm_yes = False; m.calls.clear()
-    tile(m, 'Alpha Show'); click(m, 'pg_sh_unsub')
-    expect([c[1] for c in m.calls if c[0] == 'confirm'] == ['Unsubscribe from this show?'] and b'feed=http' in m.fs[f'{RP_}/Alpha Show/.show'] and title(m) == 'Podcasts', 'Unsubscribe asks first; No changes nothing')
-    m.confirm_yes = True
-    tile(m, 'Alpha Show'); click(m, 'pg_sh_unsub')
-    expect(b'feed=http' not in m.fs[f'{RP_}/Alpha Show/.show'] and f'{RP_}/Alpha Show/ep1.mp3' in m.fs and b'feed=http' in m.fs[f'{RP_}/Sub One/.show'] and title(m) == 'Podcasts' and 'Alpha Show' in grid_titles(m),
-           'a show with files left: no longer a subscription, its files stay, the others stay subscribed, the page stays and lists it')
-    tile(m, 'Sub One'); click(m, 'pg_sh_unsub')
-    expect(f'{RP_}/Sub One/.show' not in m.fs and f'{RP_}/Sub One' not in m.dirs and 'Sub One' not in grid_titles(m) and title(m) == 'Podcasts', f'a show with nothing on the card goes with its folder; the page stays on the Shows level ({grid_titles(m)})')
-    # a list read again while the question is up: the act stays on the held show
-    m = fresh(); m.calls.clear()
-    tile(m, 'Sub One')
-    m.on_confirm = lambda mm: (new_show(mm), fg(mm))
-    click(m, 'pg_sh_unsub'); m.on_confirm = None
-    expect(f'{RP_}/Sub One/.show' not in m.fs and b'feed=https://f.example/new' in m.fs[f'{RP_}/Aaa New/.show'] and b'feed=http' in m.fs[f'{RP_}/Alpha Show/.show'] and 'Aaa New' in grid_titles(m),
-           f'Unsubscribe: the show held is found again by its key after the question; the one that moved into its place is untouched ({grid_titles(m)})')
-    # --- a drift, an abort, a reload and a changed tile end the press; a changed tile opens nothing
-    m = fresh(); x_, y_, off_ = show_at(m, 'Alpha Show')
-    hold_down(m, x_, y_, off_); m.touch('move', x_, SCREEN_Y0 + y_ - off_ + 5, 1200, fn='pg_on_move')
-    expect(not removed(m), 'a move under SC_DRAG_PX keeps the hold')
-    m.touch('move', x_, SCREEN_Y0 + y_ - off_ + 12, 1300, fn='pg_on_move')
-    expect(removed(m) and not sheet_shown(m), 'a drift of SC_DRAG_PX or more removes the timer')
-    hold_down(m, x_, y_, off_); release(m, x_, y_, off_, dt=100)
-    expect(removed(m) and not sheet_shown(m) and title(m) == 'Alpha Show', 'a release before the time is a tap: the show\'s page opens, no sheet')
-    m = fresh(); x_, y_, off_ = show_at(m, 'Alpha Show')
-    hold_down(m, x_, y_, off_); m.touch('abort', x_, SCREEN_Y0 + y_ - off_, 1100, fn='pg_on_abort')
-    expect(removed(m), 'an abort removes the timer')
-    hold_down(m, x_, y_, off_); m.call(PSYMS['pg_load_shows'], a0=1, count=40000000)
-    expect(removed(m), 'the list made again removes the timer')
-    hold_down(m, x_, y_, off_); new_show(m); m.call(PSYMS['pg_scan'], count=40000000)   # the tile under the finger is another show now (the model is read again, no reload: nothing stops the press)
-    hold_fire(m)
-    expect(not sheet_shown(m), 'the tile under the finger changed before the timer fired: nothing opens')
-    # --- the Subscriptions page: the same sheet on a row, the page staying where it is
-    m = subs_page()
-    for i, name, rows in ((0, 'Alpha Show', ['playlatest', 'refresh', 'markall', 'pin', 'unsub']), (1, 'Sub One', ['refresh', 'markall', 'pin', 'unsub']), (2, 'Sub Two', ['refresh', 'pin', 'unsub'])):
-        t = hold_down(m, *row_at(i))
-        expect(len(t) == 1 and not sheet_shown(m), f'a press on the Subscriptions row of {name} arms the timer')
-        hold_fire(m)
-        expect(sheet_shown(m) and sheet_rows_of(m) == rows, f'held on {name}\'s row: {rows} ({sheet_rows_of(m)})')
-        if i == 0:
-            m.calls.clear(); release(m, *row_at(0))
-            expect(sheet_shown(m) and title(m) == 'Subscriptions' and not navs(m), 'the release afterwards opens no show page')
-        click(m, 'pg_sh_scrim')
-    m.calls.clear(); hold(m, *row_at(0)); click(m, 'pg_sh_playlatest')
-    q, idx = m.played
-    expect(len(navs(m)) == 1 and path_of(m, q[idx]) == f'{RP_}/Alpha Show/ep2.mp3' and title(m) == 'Subscriptions', 'Play Latest from a Subscriptions row; the page stays')
-    m = subs_page(); urls = []
-    m.curl_site = lambda url, o: (urls.append(url), {'rc': 6})[1]
-    m.thread = None; hold(m, *row_at(2)); click(m, 'pg_sh_refresh')
-    m.call(m.thread[0], a0=m.thread[1], count=1 << 40)
-    expect(urls == [F_['two']] and title(m) == 'Subscriptions', f'Refresh Feed from a row: that show alone ({urls})')
-    m = subs_page()
-    hold(m, *row_at(1)); click(m, 'pg_sh_markall')
-    expect(played_(m, 'Sub One', 'a.mp3') and not played_(m, 'Alpha Show', 'ep1.mp3') and title(m) == 'Subscriptions', 'Mark All as Played from a row: that show\'s episodes only')
-    m = subs_page(); m.calls.clear()
-    hold(m, *row_at(1)); click(m, 'pg_sh_unsub')
-    expect(f'{RP_}/Sub One/.show' not in m.fs and [t for t, _ in SUBS.lines(m)] == ['Alpha Show', 'Sub Two'] and title(m) == 'Subscriptions', f'Unsubscribe from a row: the confirm, the row leaves, the page stays ({SUBS.lines(m)})')
-    m = subs_page(); hold(m, *row_at(1))
-    m.on_confirm = lambda mm: (new_show(mm), fg(mm))
-    click(m, 'pg_sh_unsub'); m.on_confirm = None
-    expect(f'{RP_}/Sub One/.show' not in m.fs and b'feed=http' in m.fs[f'{RP_}/Alpha Show/.show'] and b'feed=http' in m.fs[f'{RP_}/Sub Two/.show'] and [t for t, _ in SUBS.lines(m)] == ['Aaa New', 'Alpha Show', 'Sub Two'],
-           f'a list read again under the confirm: Sub One goes, the row that moved into its place stays ({SUBS.lines(m)})')
-    m = subs_page(); hold_down(m, *row_at(0)); new_show(m); m.call(PSYMS['pg_scan'], count=40000000)
-    hold_fire(m)
-    expect(not sheet_shown(m), 'a Subscriptions row that changed under the finger opens nothing')
-    m = SUBS.page(); SUBS.to_subs(m); PCS.settle(m); click(m, 'btn_more'); click(m, 'pg_sh_select')
-    expect(hold_down(m, *row_at(0)) == [], 'select mode: no hold on a Subscriptions row')
-
-def lifecycle_tests(ctx):
-    """The page timer, the window's events, the places noted from the page, the destroy."""
-    expect = ctx.expect
-    m = opened()
-    rec = m.track(f'{ROOT}/bravo/b3.mp3'); m.pt = (400, 3600, 1); m.clock += 40000
-    r = m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    expect(r == O['RET_REPEAT'] and m.state(pc_hash(f'{ROOT}/bravo/b3.mp3')) == (1, 400, 3600), 'the page\'s timer notes the playing episode\'s place and goes on')
-    m.screen(False); m.pt = (500, 3600, 1); m.calls = []
-    r = m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    expect(r == O['RET_REPEAT'] and m.state(pc_hash(f'{ROOT}/bravo/b3.mp3'))[1] == 500, 'with the screen off the place is still noted (the repaint waits)')
-    m.screen(True)
-    # background: timers go, the ring is written
-    m.clock += 40000; m.pt = (600, 3600, 1); m.note(rec)
-    m.calls = []; fn, ctx_ = m.bound[(m.window, O['EVT_WINDOW_TO_BG'])]; m.call(fn, a0=ctx_, a1=0, count=4000000)
-    expect(len([c for c in m.calls if c[0] == 'timer_remove']) >= 1 and m.ring()[1][0][1] == 600, 'to the background: the timers are removed and the ring is written')
-    r = m.call(PSYMS['pg_tick'], a0=0, count=4000000)
-    expect(r == 0 and not [c for c in m.calls if c[0] == 'get_playtimeandlength'], 'a stray tick after that does nothing')
-    m.calls = []; fn, ctx_ = m.bound[(m.window, O['EVT_WINDOW_TO_FG'])]; m.call(fn, a0=ctx_, a1=0, count=4000000)
-    expect(any(c[0] == 'timer_add' and c[2] == 1000 for c in m.calls), 'to the foreground: the timer again')
-    # the bar of the other pages: recent_note notes the place, and an episode is no album of the shelf
-    m2 = PM(); m2.dirs.add('/mnt/data')
-    rec = m2.track(f'{ROOT}/bravo/b3.mp3'); m2.pt = (400, 3600, 1)
-    r = m2.call(PSYMS['recent_note'], a0=rec, count=40000000)
-    expect(r == 0 and m2.state(pc_hash(f'{ROOT}/bravo/b3.mp3')) == (1, 400, 3600) and '/mnt/mmc/.m1plus/recently-played' not in m2.fs, 'recent_note (the Now Playing and mini bar timers): the place is noted; the shelf does not take an episode')
-    music = m2.record(album='Alb', artist='Art', path='/mnt/mmc/Music/a.flac')
-    expect(m2.call(PSYMS['recent_note'], a0=music, count=40000000) == 1 and '/mnt/mmc/.m1plus/recently-played' in m2.fs, 'music is recorded on the shelf as before')
-    # destroy
-    m = opened()
-    for _ in range(3): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    m.calls = []
-    fn, ctx_ = m.bound[(m.window, O['EVT_DESTROY'])]; m.call(fn, a0=ctx_, a1=0, count=4000000)
-    expect(any(c[0] == 'timer_remove' for c in m.calls) and sum(1 for c in m.calls if c[0] == 'bitmap_destroy') >= 2, 'destroy: the timers and the bitmaps (the dot, the tiles) go')
-    m.calls = []
-    expect(m.call(PSYMS['pg_tick'], a0=0, count=4000000) == 0 and m.call(PSYMS['podcasts_open'], count=40000000) == 0, 'afterwards nothing runs, and the page opens again')
-    # the date lines are made again when the page comes back to the front (no timer for it)
-    m = page_machine(); m.mtime[f'{ROOT}/Alpha Show/ep1.mp3'] = 1800000000 - 3600; m.mtime[f'{ROOT}/Alpha Show/ep2.mp3'] = 1800000000 - 30
-    m.call(PSYMS['podcasts_open'], count=40000000)
-    tap_show(m, 'Alpha Show')
-    lines = lambda: [all_cells(m)[i]['date'] for i in range(2)]
-    expect(lines() == ['Just now', '1h ago'], f'the lines read as of the clock when the page opens ({lines()})')
-    m.wall += 7200; fn, ctx_ = m.bound[(m.window, O['EVT_WINDOW_TO_BG'])]; m.call(fn, a0=ctx_, a1=0, count=4000000)
-    fn, ctx_ = m.bound[(m.window, O['EVT_WINDOW_TO_FG'])]; m.call(fn, a0=ctx_, a1=0, count=4000000)
-    expect(lines() == ['2h ago', '3h ago'], f'back in front two hours later: made again ({lines()})')
-    # a stray event after the shows changed on the card
-    m = opened()
-    m.put(f'{ROOT}/Zeta/z1.mp3', b'', T0)
-    tap_show(m, 'bravo'); click(m, 'btn_return')
-    expect(m.props.get((m.sv, 'virtual_h')) == pod_show.shows_layout(3, False, 0)['h'], 'Back to the shows reads the card again (a show that came meanwhile is there)')
+    sm = StubLV(); page_card(sm)
+    expect(sm.call(PSYMS['podcasts_open'], count=4000000) == 0 and sm.lv_opens == [0], 'podcasts_open delegates to lvpods_open(0)')
+    expect(sm.call(PSYMS['podcasts_open'], count=4000000) == 0xffffffff, 'podcasts_open refuses when lvpods_up() is non-zero')
+    sm.calls = []
+    expect(sm.call(PSYMS['podcasts_go'], count=4000000) == 0 and sm.lv_opens == [0], 'podcasts_go uncovers an open LVGL Podcasts window')
+    sm = StubLV(); page_card(sm)
+    expect(sm.call(PSYMS['podcasts_go'], count=4000000) == 0 and sm.lv_opens == [0], 'podcasts_go opens LVGL Podcasts when closed')
+    sm = StubLV(); page_card(sm)
+    expect(sm.call(PSYMS['podcasts_open_show'], a0=pc_hash('Nowhere'), count=4000000) == 0xffffffff and sm.lv_opens == [],
+           'podcasts_open_show returns -1 when the show is not on the card')
+    expect(sm.call(PSYMS['podcasts_open_show'], a0=pc_hash('bravo'), count=4000000) == 0 and sm.lv_opens == [pc_hash('bravo')],
+           'podcasts_open_show delegates to lvpods_open(hash)')
+    sm = StubLV(); page_card(sm)
+    expect(sm.call(PSYMS['podcasts_goto'], a0=0, a1=0, count=4000000) == 0 and sm.lv_gotos == [(None, 0)], 'podcasts_goto(NULL, 0) delegates to lvpods_goto')
+    sm = StubLV(); page_card(sm)
+    p = sm.cstr(f'{ROOT}/bravo/b1.mp3')
+    expect(sm.call(PSYMS['podcasts_goto'], a0=p, a1=1, count=4000000) == 0 and sm.lv_gotos == [(f'{ROOT}/bravo/b1.mp3', 1)],
+           'podcasts_goto(path, 1) delegates path and notes=1 to lvpods_goto')
 
 
 def asset_tests(ctx):
-    """The page's asset: the Albums list's structure, the hidden labels, the menu's item."""
+    """The Podcasts menu item, Extras placement, i18n and icon."""
     expect, P = ctx.expect, pod_pages
-    path = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/m1plus_podcasts.bin')
-    tree = awtk_ui.parse(open(path, 'rb').read())
-    lv = tree.find('podcasts_listview')
-    expect(lv is not None and lv.y == pod_ui.NAVBAR_H and lv.y + lv.h == 450 and [c.type for c in lv.children] == ['scroll_view', 'scroll_bar_m'], 'list_view (50-450) > scroll_view + scroll_bar_m, as stock')
-    sv = lv.children[0]
-    expect(sv.name == 'podcasts_scrollview' and [c.name for c in sv.children] == ['view_grid'] and sv.w == 310, 'the scroll_view holds the one content view')
-    big = tree.find('pg_big')
-    expect(sv.children[0].name == 'view_grid' and [c.name for c in sv.children[0].children] == ['pg_big', 'ps_field'] and big.get('tr_text') == 'Podcasts' and big.get('sensitive') == 'false' and big.x == O['SG_TITLE_X'] and big.y == 0 and big.h == O['PP_TITLE_H']
-           and big.get('style:normal:font_size') == str(O['PP_TITLE_PX']), 'the content view holds the large title (a label, as the Songs page\'s: it scrolls and is clipped with the content), insensitive')
-    for name in ('label_status', 'img_nb_fade', 'label_row_title', 'label_row_sub', 'img_ah_tint', *[n for n, *_ in pod_ui.PS_STYLES]):
-        w = tree.find(name)
-        expect(w is not None and w.get('visible') == 'false' and w.get('sensitive') == 'false', f'{name} starts hidden and insensitive')
-    nav = tree.find('navigationbar_view')
-    expect([c.name for c in nav.children] == ['label_title', 'btn_return', 'btn_backtoplayer', 'btn_more', 'btn_globe', 'btn_search', 'btn_selall'] and tree.find('label_title').get('tr_text') == 'Podcasts',
-           'the navbar: title, Back, Now Playing, "..." (the Show level, and the Shows level when Import is possible), the globe (the Shows level, while Podcast Discover is on) and the magnifier (the Discover level) on the same slot, and Select All: no Feeds button')
-    mb, npb = tree.find('btn_more'), tree.find('btn_backtoplayer')
-    expect(mb.x == pod_ui.NAV_VIEW_X and mb.get('style:normal:icon') == 'pod_nav_more' and npb.get('style:normal:icon') == 'ah_nav_np' and tree.find('label_title').x + tree.find('label_title').w <= mb.x,
-           'the "..." is the left cap of the capsule that ends in Now Playing; the title stops at its left edge')
-    img_dir = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/images/xx')
-    expect(not os.path.exists(os.path.join(img_dir, 'pod_nav_feeds.png')) and not os.path.exists(os.path.join(img_dir, 'pod_nav_feeds_down.png')) and 'pod_nav_feeds' not in mod_icons.NAV_VIEW, 'the Feeds glyph is gone from the tree')
-    expect(tree.find('label_status').h >= 60, 'the hint has room for three lines')
-    # the item
     item = next(i for i, r in enumerate(P.ITEMS) if r.label == 'Podcasts')
     expect(item == 20 == len(P.ITEMS) - 5 and P.ITEMS[item].action == P.ACT_PODCASTS == 23 and P.ID_CHARS[item] == 'l' and item not in P.DEFAULT_MENU
-           and P.PODCASTS.kind == 'podcasts', 'Podcasts is item 20 (saved as "l"), before Audiobooks, Radio and Search, hidden from the menu by default; its page follows the Pod (the Tape pages come after it)')
+           and P.PODCASTS.kind == 'podcasts', 'Podcasts is item 20 (saved as "l"), before Audiobooks, Radio and Search, hidden from the menu by default')
     expect(P.EXTRAS_GROUPS[1][1][-4] == 'Podcasts' and P.EXTRAS_GROUP_OF[item] == 1 and P.EXTRAS_GROUPS[0][1] == ('Now Playing', 'Shuffle', 'Pod')
            and P.parse_menu_full(b'123456l\n') == ([1, 2, 3, 4, 5, 6, 20], []) and P.format_menu([1, 2, 20]) == '12l\n', 'Extras lists it in the Library group, before Audiobooks, Radio and Search; the saved list carries it as l')
     expect(pod_i18n.key_for('Podcasts') == 'Podcasts' and 'Podcasts' in pod_i18n.TEXT and 'Podcasts' not in pod_i18n.BRANDS, 'the label is a translated key (13 languages)')
-    # the menu row opens the page; a window that will not open does nothing
-    on_row = PSYMS['on_row']
-    rows0 = PSYMS['pod_rows_0']
-    m = Machine(); m.call(on_row, a0=rows0 + 12 * item, count=5000000)
-    expect(('window_open', 'm1plus_podcasts') in m.calls and 'stock_resume' not in m.names(), 'the Podcasts row opens m1plus_podcasts, not a stock page')
-    m = Machine(); m.windows['m1plus_podcasts'] = 0; m.call(on_row, a0=rows0 + 12 * item, count=5000000)
-    expect('stock_resume' not in m.names() and 'navigator_back' not in m.names(), 'a window that will not open: nothing else happens')
-    rows_x = PSYMS[f'pod_rows_{P.EXTRAS_PAGE_INDEX}']
-    m = Machine(); m.call(on_row, a0=rows_x + 12 * item, count=5000000)
-    expect(('window_open', 'm1plus_podcasts') in m.calls, 'the same from the Extras page')
-    # the images: the Extras icon (the row's glyph, tools/mod_icons.py POD_ROWS)
     expect(os.path.isfile(os.path.join(mod_icons.PNG, 'pod_ic_podcasts.png')) and mod_icons.POD_ROWS['Podcasts'][0] == 'pod_ic_podcasts', 'the row\'s icon is committed (a Lucide podcast glyph)')
-
 
 def integration_tests(ctx):
     """Shuffle without podcasts."""
@@ -1764,7 +1058,9 @@ class ID3(PM):
             self.handlers[a] = n
         self.tags = dict(title='', artist='', album='')   # what toolsGetMusicInfo finds in the file
         self.cue = 0
-        if stock: self.setword(ID3_SITE_VA, 0x0320f809)   # the stock word: no payload at the site
+        if stock:
+            self.setword(ID3_SITE_VA, 0x0320f809)   # the stock word: no payload at the site
+            self.u.ctl_flush_tb()
 
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
@@ -1864,11 +1160,16 @@ def tag_tests(ctx):
     m.u.mem_write(pod.DATA['PLAYSONG_ID3INFO'][0], bytes(0xa9c)); m.play([rec], 0)
     ret = m.call(PSYMS['pc_id3_path'], a0=i, a1=m.cstr(p), count=200000)
     expect(ret == i and m.read_cstr(i + 0x504) == 'WSJ Show' and m.read_cstr(i + 0x684) == '', 'a playing record with another path is ignored')
-    # the page's own record carries what the hook wants
-    mm = opened(); tap_show(mm, 'Alpha Show'); mm.calls = []
-    act(mm, 0)
-    q, idx = mm.played
-    expect(mm.read_cstr(mm.word(q[0] + O['REC_ARTIST'])) == 'Alpha Show' and mm.read_cstr(mm.word(q[0] + O['REC_TITLE'])) == 'ep2', 'a record queued by the page carries the episode title and the show as artist')
+    # pg_episode_queue builds records carrying the episode title and the show as artist
+    mm = PM(); page_card(mm)
+    shows, arr = mm.shows()
+    sp = arr + O['PC_SHOW_SIZE'] * [s['dir'] for s in shows].index('Alpha Show')
+    ep_ptr = mm.call(PSYMS['pc_load_recent'], a0=sp, a1=mm.alloc(4), count=4000000)
+    idx_p = mm.alloc(4)
+    q = sibling('coverflow')._call_stack(mm, 'pg_episode_queue', mm.cstr(ROOT), sp, ep_ptr, 1, (0, idx_p), count=4000000)
+    rows = mm.deques.get(q, [])
+    expect(rows and mm.read_cstr(mm.word(rows[0] + O['REC_ARTIST'])) == 'Alpha Show' and mm.read_cstr(mm.word(rows[0] + O['REC_TITLE'])) == 'ep2',
+           'a record queued by pg_episode_queue carries the episode title and the show as artist')
 
 
 def book_tests(ctx):
@@ -1955,4 +1256,4 @@ def memtype_tests(ctx):
     expect(save_type(0xf001) == 0xf001, 'an empty queue: 0xf001')
 
 
-SECTIONS = [when_tests, width_tests, tag_tests, text_tests, scan_tests, ring_tests, resume_tests, autodel_tests, speed_tests, order_tests, strip_tests, book_tests, memtype_tests, cover_tests, open_tests, level_tests, touch_tests, lifecycle_tests, asset_tests, integration_tests]
+SECTIONS = [when_tests, width_tests, tag_tests, text_tests, scan_tests, ring_tests, resume_tests, autodel_tests, speed_tests, order_tests, strip_tests, book_tests, memtype_tests, cover_tests, shared_tests, asset_tests, integration_tests]

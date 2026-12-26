@@ -84,8 +84,8 @@ empties History. The file is read into one block and freed before the call retur
 
 ## Reader (the Queue page)
 
-[queue](queue.md) "History" is the only reader. It calls `qhist_load` when the page reads the queue
-(`qp_load`), keeps the block until the next read or the page's close (`qhist_free`), and calls
+[queue](queue.md) "History" is the only reader. It calls `qhist_load` when the queue loads
+(`lvk_load`), keeps the block until the next read or close (`qhist_free`), and calls
 `qhist_clear` from its own "Clear" on the History line.
 
 - `qh_entry *qhist_load(int *n)`: `n` entries, newest first, or `NULL` with `*n` 0. An entry holds

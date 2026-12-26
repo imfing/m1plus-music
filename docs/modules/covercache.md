@@ -87,9 +87,9 @@ A cover that hangs the worker must not hang the boot or the pages.
 
 - A page owns its set only while it started it (Cover Flow: `cf.owns`); its progress timer failing
   stops the worker and shows the cached covers.
-- Cover Flow's own build (`start_build`) is one synchronous pass before its Preparing screen: that
+- Cover Flow's own build (`lcf_start_build`) runs a synchronous scan before its Preparing screen: that
   screen has no scan state, and the wait is the expected one. When the open is refused only because
-  an orphan is finishing, `on_retry` asks again every `POLL_MS` until it is free or 10 s have passed.
+  an orphan is finishing, `lcf_work` retries until it is free or 10 s have passed.
 - Leaving a page stops its worker; the Preparing screen's Cancel resumes later.
 
 ## Cover resampling

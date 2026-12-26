@@ -380,65 +380,47 @@ def setting_tests(ctx):
     expect(not any(c[0] == 'open' for c in m.calls), 'the chosen theme again: nothing written')
     for bad in (-1, 6, 10):
         expect(m.call(PSYMS['tl_theme_set'], a0=bad & 0xffffffff, count=4000000) == 0xffffffff and m.fs[FILE] == b'4\n', f'theme {bad}: refused')
-    # the pickers on the device: LED Light's Dynamic row saves and shows the Theme row, which opens the theme page; a theme row moves the check
-    def page(index, nrows, saved):
-        m = machine(saved=saved)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer', 'pod_note0_t'] + [f'{k}{i}' for k in ('pod_row', 'pod_check', 'pod_label', 'pod_value') for i in range(nrows)])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, index)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
+    # the pickers' backend (shared with LVGL Settings): checks, value strings and dynamic note text
+    led_act = P.LED_PAGE.rows[0].action
+    theme_row = P.LED_PAGE.rows[5]
 
-    def checks(m, n):
-        out = []
-        for i in range(n):
-            v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-            out.append(v[-1] if v else None)
-        return out
+    def led_checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=led_act, a1=r.arg, count=2000000) for r in P.LED_PAGE.rows[:4]]
 
-    def row_state(m, i):
-        vis = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_row{i}']]
-        sens = [c[2] for c in m.calls if c[0] == 'widget_set_sensitive' and c[1] == m.widgets[f'pod_row{i}']]
-        return (vis[-1] if vis else None, sens[-1] if sens else None)
-
-    def note(m):
-        t = [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets['pod_note0_t']]
-        return t[-1] if t else None
+    def theme_checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_RGBTHEME, a1=r.arg, count=2000000) for r in T.rows]
 
     def theme_value(m):
-        t = [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets['pod_value5']]
-        return t[-1] if t else None
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_value_str'], a0=theme_row.action, a1=theme_row.arg, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
 
-    m = page(P.LED_PAGE_INDEX, 6, b'0\n')
-    expect(checks(m, 4) == [1, 0, 0, 0], 'the LED Light picker with the setting off: the check is on Off')
-    expect(row_state(m, 5) == (0, 0), 'the Theme row is hidden and insensitive while Dynamic is not chosen')
-    m.click('pod_row3')
-    expect(m.fs[FILE] == b'1\n' and checks(m, 4) == [0, 0, 0, 1] and ('window_open', T.key) not in m.calls, 'a tap on Dynamic: saved, checked, and no page opens')
-    expect(row_state(m, 5) == (1, 1) and theme_value(m) == 'Reference', 'the Theme row appears at once, with the theme\'s name')
-    m.click('pod_row0')
-    expect(m.fs[FILE] == b'0\n' and row_state(m, 5) == (0, 0), 'a tap on Off: the Theme row goes away at once')
-    m.click('pod_row3')
-    m.click('pod_row5')
-    expect(('window_open', T.key) in m.calls, 'a tap on the Theme row opens the Theme page')
-    m = page(P.LED_PAGE_INDEX, 6, b'5\n')
-    expect(row_state(m, 5) == (1, 1) and theme_value(m) == 'Candle', 'opening with Dynamic on and Candle: the Theme row shows Candle')
-    m = page(P.LED_PAGE_INDEX, 6, b'2\n')
-    expect(checks(m, 4) == [0, 0, 0, 1], 'with the setting on: the check is on Dynamic')
+    def note(m):
+        return m.read_cstr(m.call(PSYMS['pod_rgb_note_text'], count=400000))
+
+    m = machine(saved=b'0\n')
+    expect(led_checks(m) == [1, 0, 0, 0], 'the LED Light picker with the setting off: the check is on Off')
+    expect(m.call(PSYMS['pod_pick_choose'], a0=led_act, a1=3, count=4000000) != 0xffffffff and m.fs[FILE] == b'1\n' and led_checks(m) == [0, 0, 0, 1] and theme_value(m) == 'Reference',
+           'choosing Dynamic: saved, checked, Theme value is Reference')
+    expect(m.call(PSYMS['pod_pick_choose'], a0=led_act, a1=0, count=4000000) != 0xffffffff and m.fs[FILE] == b'0\n' and led_checks(m) == [1, 0, 0, 0], 'choosing Off: saved, checked')
+    m = machine(saved=b'5\n')
+    expect(led_checks(m) == [0, 0, 0, 1] and theme_value(m) == 'Candle', 'with Dynamic on and Candle: Dynamic checked and Theme value shows Candle')
+    m = machine(saved=b'2\n')
+    expect(led_checks(m) == [0, 0, 0, 1], 'with the setting on: the check is on Dynamic')
     for saved, at in ((b'1\n', 2), (b'5\n', 0)):
-        m = page(P.RGB_THEME_PAGE_INDEX, 6, saved)
-        expect(('window_open', T.key) in m.calls and checks(m, 6) == [int(i == at) for i in range(6)], f'the theme page with the file {saved}: the check is on row {at}')
-    m.click('pod_row4')
-    expect(m.fs[FILE] == b'3\n' and checks(m, 6) == [0, 0, 0, 0, 1, 0], 'a tap on Heartbeat: saved as 3, the check follows')
-    expect(note(m) == P.RGB_NOTES[1], 'a tap on Heartbeat: the note says rose, lavender, lime')
-    m.click('pod_row0')
-    expect(note(m) == P.RGB_NOTES[2], 'a tap on Candle: the note says warm amber')
-    m.click('pod_row1')
-    expect(note(m) == P.RGB_NOTES[3], 'a tap on Wave: the note says all colors in turn')
-    m.click('pod_row5')
-    expect(note(m) == P.RGB_NOTES[0], 'a tap on Lighthouse: the note says red to blue to green')
+        m = machine(saved=saved)
+        expect(theme_checks(m) == [int(i == at) for i in range(6)], f'the theme picker with the file {saved}: the check is on row {at}')
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_RGBTHEME, a1=T.rows[4].arg, count=4000000) != 0xffffffff and m.fs[FILE] == b'3\n' and theme_checks(m) == [0, 0, 0, 0, 1, 0], 'choosing Heartbeat: saved as 3, the check follows')
+    expect(note(m) == P.RGB_NOTES[1], 'Heartbeat: the note says rose, lavender, lime')
+    m.call(PSYMS['pod_pick_choose'], a0=P.ACT_RGBTHEME, a1=T.rows[0].arg, count=4000000)
+    expect(note(m) == P.RGB_NOTES[2], 'Candle: the note says warm amber')
+    m.call(PSYMS['pod_pick_choose'], a0=P.ACT_RGBTHEME, a1=T.rows[1].arg, count=4000000)
+    expect(note(m) == P.RGB_NOTES[3], 'Wave: the note says all colors in turn')
+    m.call(PSYMS['pod_pick_choose'], a0=P.ACT_RGBTHEME, a1=T.rows[5].arg, count=4000000)
+    expect(note(m) == P.RGB_NOTES[0], 'Lighthouse: the note says red to blue to green')
     for saved, text in ((None, 0), (b'1\n', 0), (b'2\n', 0), (b'3\n', 1), (b'4\n', 0), (b'5\n', 2), (b'6\n', 3)):
-        m = page(P.RGB_THEME_PAGE_INDEX, 6, saved)
-        expect(note(m) == P.RGB_NOTES[text], f'the theme page opened with the file {saved}: the note is {P.RGB_NOTES[text]!r}')
+        m = machine(saved=saved)
+        expect(note(m) == P.RGB_NOTES[text], f'saved {saved}: pod_rgb_note_text is {P.RGB_NOTES[text]!r}')
     expect(display is not None, 'Display\'s own tests cover Off, Green and Blue')
 
 

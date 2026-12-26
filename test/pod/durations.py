@@ -1,13 +1,13 @@
-"""Track durations (patch/durations.c, patch/covercache.c CC_DURATIONS, patch/homecover.c, patch/albumpage.c; docs/modules/album-page.md "Album length"): the table file (format, lookup by
+"""Track durations (patch/durations.c, patch/covercache.c CC_DURATIONS, patch/homecover.c, patch/lvalbum.c; docs/modules/album-page.md "Album length"): the table file (format, lookup by
 bisection, corrupt files, merge, prune, a changed size), the CUE math, the TagLib measurement through the worker, the duration text, the album page's total (known, measured in the
 background, worker busy, unreadable) and Home's "Measuring tracks" line (phases, saves, stop, resume). The compiled payload runs under Unicorn."""
-import os, struct
+import os, re, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-HC, AP = sibling('homecover'), sibling('albumpage')
+HC = sibling('homecover')
 DUR, TMP = '/mnt/mmc/.m1plus/durations', '/mnt/mmc/.m1plus/durations.tmp'
 MAGIC = 0x4e4c314d
 
@@ -193,11 +193,6 @@ def card_tests(ctx):
     fn(m, 'dur_clear')
     expect(not touched(m) and DUR in m.fs, 'and Clear deletes nothing under the mount point')
     fn(m, 'dur_release')
-    # the album page: no card, no duration and no measuring
-    m = album_with_files(); known(m); m.card_mounted = False
-    AP.open_album(m)
-    expect(foot(m) == '' and 'pthread_create' not in m.names() and not [c for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['ab_on_dur']], 'the album page without the card shows no duration and measures nothing')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
     # Clear: the card's table and its .tmp
     m = Machine(); m.fs[DUR] = table(rows); m.fs[TMP] = b'x'
     fn(m, 'dur_clear')
@@ -295,209 +290,88 @@ def text_tests(ctx):
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 SIZES = [10_000_000 + 1000 * i for i in range(8)]
 SECS = [200, 300, 400, 500, 250, 350, 450, 291]   # 2745 s = 45.75 minutes = 46
+TRACKS = [f'/mnt/mmc/m/2/{i + 1}.flac' for i in range(8)]
 
 
-def album_with_files(n=8, cover='file', **kw):
-    m = AP.album_machine(n=n, cover=cover, **kw)
-    for i in range(n):
-        m.files[f'/mnt/mmc/m/{i}.flac'] = SIZES[i]
-    return m
+def album(rows=None, n=8, secs=None, spoil=None, **attrs):
+    """The album page drawn by LVGL (test/pod/lvgl.py LVD) on album 2 with n tracks of SIZES bytes, once it has stood for a while. rows: the table on the card; secs: what the tag reader finds."""
+    L = sibling('lvgl')
+    m = L.LVD(tracks=n, files={**({DUR: table(rows)} if rows is not None else {})})
+    for i, p in enumerate(TRACKS[:n]): m.files[p] = SIZES[i]
+    m.durations = dict(zip(TRACKS, secs or [0] * 8)); m.tracks = next(v for v in m.album_tracks.values() if m.read_cstr(m.word(v[0] + O['REC_PATH'])) == TRACKS[0])
+    for k, v in attrs.items(): setattr(m, k, v)
+    if spoil: spoil(m)
+    m.seen = []
+    assert m.call(PSYMS['cc_open_album'], a0=0, a1=0, a2=2, count=L.BIG) == 0
+    stand(m); return m
 
 
-def known(m, secs=SECS, n=8):
-    m.fs[DUR] = table([(f'/mnt/mmc/m/{i}.flac', SIZES[i], secs[i]) for i in range(n)])
+def stand(m, n=60):
+    for _ in range(n): m.tick(); m.seen += m.calls
 
 
-def meta(m): return AP.utf(m.wtext[m.widgets['ab_meta']])
+def work(m): m.call(PSYMS['cc_worker'], count=40000000); stand(m)
+def known(secs=SECS): return [(p, SIZES[i], secs[i]) for i, p in enumerate(TRACKS)]
+def started(m): return 'pthread_create' in [c[0] for c in m.seen]
 
 
 def foot(m):
-    """The footer's text while it is shown ('' when hidden)."""
-    w = m.widgets['ab_foot']
-    return AP.utf(m.wtext.get(w, '')) if m.props.get((w, 'visible'), 1) else ''
-
-
-def both(m): return f'{meta(m)}|{foot(m)}'
+    """The line under the tracks (patch/lvalbum.c lvt.foot), '' while there is none."""
+    found = re.search(rb'(\d+ tracks?, [^\0]+)\0', bytes(m.u.mem_read(PSYMS['lvt'], 4096)))
+    return found[1].decode() if found else ''
 
 
 def album_tests(ctx):
     """5. The album page: the total when every length is known, the missing ones measured by the worker in the background, the worker busy, an unreadable track."""
     expect = ctx.expect
-    DURS = PSYMS['ab_on_dur']
-
-    # every length known: the total is in the line at once, no worker
-    m = album_with_files(); known(m)
-    AP.open_album(m)
-    expect(both(m) == '1959 · 8 tracks|8 tracks, 46 minutes', f'known durations: "year · N tracks, M minutes" ({both(m)})')
-    expect('pthread_create' not in m.names() and build_state(m)['jobs'] == 0 and not [c for c in m.calls if c[0] == 'timer_add' and c[1] == DURS], 'and nothing is measured')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-    # a long album: hours; one track: singular
-    m = album_with_files(); known(m, secs=[1300] * 8)
-    m.measure = lambda t: 6 * len(t)
-    AP.open_album(m); expect(both(m) == '1959 · 8 tracks|8 tracks, 2 hours, 53 minutes', f'10400 s: hours and minutes ({both(m)})'); m.call(PSYMS['ab_on_destroy'], count=4000000)
-    m = album_with_files(n=1); known(m, n=1)
-    AP.open_album(m); expect(both(m) == '1959 · 1 track|1 track, 3 minutes', f'one track: singular ({both(m)})'); m.call(PSYMS['ab_on_destroy'], count=4000000)
-    m = album_with_files(year=0); known(m)
-    AP.open_album(m); expect(both(m) == '8 tracks|8 tracks, 46 minutes', f'no year: "{both(m)}"'); m.call(PSYMS['ab_on_destroy'], count=4000000)
+    m = album(known())
+    expect(foot(m) == '8 tracks, 46 minutes' and not started(m) and build_state(m)['jobs'] == 0, f'every length known: the line, nothing measured ({foot(m)})')
+    m = album(known([1300] * 8)); expect(foot(m) == '8 tracks, 2 hours, 53 minutes', f'10400 s: hours and minutes ({foot(m)})')
+    m = album(known(), n=1); expect(foot(m) == '1 track, 3 minutes', f'one track: singular ({foot(m)})')
 
     # CUE tracks with both ends add up without the table; the last one is the file's length less its start
-    m = album_with_files(n=3)
-    for i, (s, e) in enumerate(((0, 600), (600, 1500), (1500, 0))): m.setword(m.songs[i] + O['REC_CUE_START'], s); m.setword(m.songs[i] + O['REC_CUE_END'], e); m.setword(m.songs[i] + O['REC_PATH'], m.cstr('/mnt/mmc/m/0.flac'))
-    m.files['/mnt/mmc/m/0.flac'] = 777
-    m.fs[DUR] = table([('/mnt/mmc/m/0.flac', 777, 2100)])
-    AP.open_album(m)
-    expect(both(m) == '1959 · 3 tracks|3 tracks, 35 minutes', f'CUE image of 2100 s in three tracks: 600 + 900 + 600 s = 35 minutes ({both(m)})')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-    m = album_with_files(n=3)
-    for i, (s, e) in enumerate(((0, 600), (600, 1500), (1500, 0))): m.setword(m.songs[i] + O['REC_CUE_START'], s); m.setword(m.songs[i] + O['REC_CUE_END'], e); m.setword(m.songs[i] + O['REC_PATH'], m.cstr('/mnt/mmc/m/0.flac'))
-    m.files['/mnt/mmc/m/0.flac'] = 777; m.durations['/mnt/mmc/m/0.flac'] = 2100
-    AP.open_album(m)
-    jobs = build_durs(m)
-    expect(build_state(m)['mode'] == 2 and len(jobs) == 1 and jobs[0][0] == '/mnt/mmc/m/0.flac', f'only the last CUE track needs the file: one job for the image ({jobs})')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
+    def cue(m):
+        for r, (s, e) in zip(m.tracks, ((0, 600), (600, 1500), (1500, 0))): m.setword(r + O['REC_CUE_START'], s); m.setword(r + O['REC_CUE_END'], e); m.setword(r + O['REC_PATH'], m.cstr(TRACKS[0]))
+        m.files[TRACKS[0]] = 777
+    m = album([(TRACKS[0], 777, 2100)], n=3, spoil=cue); expect(foot(m) == '3 tracks, 35 minutes', f'a CUE image of 2100 s in three tracks ({foot(m)})')
+    m = album(n=3, spoil=cue, durations={TRACKS[0]: 2100}); jobs = build_durs(m)
+    expect(build_state(m)['mode'] == 2 and [j[0] for j in jobs] == [TRACKS[0]], f'only the last CUE track needs the file: one job ({jobs})')
 
-    # nothing known: one durations set for this album, polled; the line has no duration until all are measured
-    m = album_with_files(); m.durations = {f'/mnt/mmc/m/{i}.flac': SECS[i] for i in range(8)}
-    AP.open_album(m)
-    s, jobs = build_state(m), build_durs(m)
-    expect(s['mode'] == 2 and s['running'] == 1 and s['total'] == 8 and [(j[0], j[2]) for j in jobs] == [(f'/mnt/mmc/m/{i}.flac', SIZES[i]) for i in range(8)], f'a CC_DURATIONS set with the 8 files and their sizes ({s}, {jobs[:2]})')
-    expect(both(m) == '1959 · 8 tracks|' and any(c[0] == 'timer_add' and c[1] == DURS and c[2] == 400 for c in m.calls), 'no duration yet; polled every 400 ms')
-    new = fired(m, 'ab_on_dur')
-    expect([c for c in new if c[0] == 'timer_add' and c[1] == DURS] and not [c for c in new if c[0] == 'pthread_join'] and both(m) == '1959 · 8 tracks|', 'a poll with the worker running re-arms itself and changes nothing')
-    m.call(PSYMS['cc_worker'], count=40000000)
-    new = fired(m, 'ab_on_dur', 80000000)
-    expect([c for c in new if c[0] == 'pthread_join'] and build_state(m)['jobs'] == 0 and not [c for c in new if c[0] == 'timer_add' and c[1] == DURS], 'the worker done: joined, the set freed, no more polls')
-    expect(both(m) == '1959 · 8 tracks|8 tracks, 46 minutes', f'the line now has the total ({both(m)})')
-    ents = parse(m.fs[DUR])
-    expect(ents is not None and len(ents) == 8 and sorted((k, sz, t) for k, sz, t in ents) == sorted((key(f'/mnt/mmc/m/{i}.flac'), SIZES[i], SECS[i]) for i in range(8)), 'and the measured durations were saved to the table')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-    # the next visit finds them: no worker
-    m.present |= set(); m.calls = []
-    m2 = album_with_files(); m2.fs[DUR] = m.fs[DUR]
-    AP.open_album(m2)
-    expect(both(m2) == '1959 · 8 tracks|8 tracks, 46 minutes' and 'pthread_create' not in m2.names(), 'opened again: the total at once, nothing measured')
-    m2.call(PSYMS['ab_on_destroy'], count=4000000)
+    # nothing known: one durations set for this album; no line until all are measured
+    m = album(secs=SECS); s, jobs = build_state(m), build_durs(m)
+    expect(s['mode'] == 2 and s['running'] == 1 and [(j[0], j[2]) for j in jobs] == list(zip(TRACKS, SIZES)) and not foot(m), f'a CC_DURATIONS set of the 8 files, no line yet ({s})')
+    m.seen = []; stand(m); expect('pthread_join' not in [c[0] for c in m.seen] and not foot(m), 'the worker still running: nothing')
+    work(m)
+    expect('pthread_join' in [c[0] for c in m.seen] and build_state(m)['jobs'] == 0 and foot(m) == '8 tracks, 46 minutes', f'done: joined, the set freed, the line ({foot(m)})')
+    expect(sorted(parse(m.fs[DUR])) == sorted((key(p), z, t) for p, z, t in known()), 'and the measured lengths are in the table on the card')
 
     # only the missing tracks are measured; a track whose size changed is missing
-    m = album_with_files(); m.durations = {f'/mnt/mmc/m/{i}.flac': SECS[i] for i in range(8)}
-    m.fs[DUR] = table([(f'/mnt/mmc/m/{i}.flac', SIZES[i] + (1 if i == 3 else 0), SECS[i] + 99) for i in range(8) if i != 5])
-    AP.open_album(m)
-    jobs = build_durs(m)
-    expect(sorted(j[0] for j in jobs) == ['/mnt/mmc/m/3.flac', '/mnt/mmc/m/5.flac'], f'one track absent, one with another size: just those two ({[j[0] for j in jobs]})')
-    m.call(PSYMS['cc_worker'], count=40000000); fired(m, 'ab_on_dur', 80000000)
-    ents = {k: (sz, t) for k, sz, t in parse(m.fs[DUR])}
-    expect(both(m) == f'1959 · 8 tracks|8 tracks, {(sum(SECS[i] + (99 if i not in (3, 5) else 0) for i in range(8)) + 30) // 60} minutes' and ents[key('/mnt/mmc/m/3.flac')] == (SIZES[3], SECS[3]) and ents[key('/mnt/mmc/m/0.flac')] == (SIZES[0], SECS[0] + 99),
-           f'the two were measured, the others kept ({both(m)})')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
+    m = album([(p, SIZES[i] + (i == 3), SECS[i] + 99) for i, p in enumerate(TRACKS) if i != 5], secs=SECS)
+    expect(sorted(j[0] for j in build_durs(m)) == [TRACKS[3], TRACKS[5]], f'one track absent, one with another size: just those two ({build_durs(m)})')
+    work(m); total = sum(SECS) + 99 * 6
+    expect(foot(m) == f'8 tracks, {(total + 30) // 60} minutes' or foot(m) == f'8 tracks, 1 hour, {(total + 30) // 60 - 60} minutes', f'the two were measured, the others kept ({foot(m)})')
 
-    # the worker busy (another page's set): no duration, nothing started, nothing left behind
-    m = album_with_files(); m.durations = {f'/mnt/mmc/m/{i}.flac': SECS[i] for i in range(8)}
-    fn(m, 'cc_build_open', 3, 0)
-    AP.open_album(m)
-    expect(both(m) == '1959 · 8 tracks|' and 'pthread_create' not in m.names() and not [c for c in m.calls if c[0] == 'timer_add' and c[1] == DURS] and build_state(m)['total'] == 0, 'the worker is held by another set: the duration is omitted, the held set is untouched')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-    expect(build_state(m)['jobs'] != 0, 'closing the page leaves the other owner\'s set alone')
-    fn(m, 'cc_build_stop')
+    # the worker busy (another page's set): waited for
+    m = album(secs=SECS, spoil=lambda m: fn(m, 'cc_build_open', 3, 0))
+    expect(not foot(m) and not started(m) and build_state(m)['total'] == 0, 'the worker is held by another set: nothing started')
+    fn(m, 'cc_build_stop'); stand(m, 120); work(m); expect(foot(m) == '8 tracks, 46 minutes', f'free again: measured ({foot(m)})')
 
-    # an unreadable track: the total is omitted for good (and the file is not measured again while its size is the same)
-    m = album_with_files(); m.durations = {f'/mnt/mmc/m/{i}.flac': SECS[i] for i in range(8)}; m.durations['/mnt/mmc/m/6.flac'] = 0
-    AP.open_album(m); m.call(PSYMS['cc_worker'], count=40000000); fired(m, 'ab_on_dur', 80000000)
-    expect(both(m) == '1959 · 8 tracks|' and build_state(m)['jobs'] == 0 and dict((k, t) for k, _, t in parse(m.fs[DUR]))[key('/mnt/mmc/m/6.flac')] == 0, 'one track TagLib cannot read: no duration, and its 0 is in the table')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-    m2 = album_with_files(); m2.fs[DUR] = m.fs[DUR]
-    AP.open_album(m2)
-    expect(both(m2) == '1959 · 8 tracks|' and 'pthread_create' not in m2.names(), 'opened again: still no duration, and nothing is measured again')
-    m2.call(PSYMS['ab_on_destroy'], count=4000000)
-    # a track without a file (storage unplugged): nothing to measure, no duration
-    m = album_with_files(); del m.files['/mnt/mmc/m/2.flac']
-    AP.open_album(m)
-    expect(both(m) == '1959 · 8 tracks|' and 'pthread_create' not in m.names(), 'a track whose file cannot be opened: no duration, nothing started')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
+    # an unreadable track: no total, and it is not measured again while its size is the same
+    m = album(secs=SECS[:6] + [0] + SECS[7:]); work(m); rows = dict((k, t) for k, _, t in parse(m.fs[DUR]))
+    expect(not foot(m) and build_state(m)['jobs'] == 0 and rows[key(TRACKS[6])] == 0, 'one track TagLib cannot read: no line, its 0 is in the table')
+    again = album(known(SECS[:6] + [0] + SECS[7:])); expect(not foot(again) and not started(again), 'opened again: nothing is measured again')
+    m = album(secs=SECS, spoil=lambda m: m.files.pop(TRACKS[2])); expect(not foot(m) and not started(m), 'a track whose file is gone: no line, nothing started')
+    m = album(known(), card_mounted=False)
+    expect(not foot(m) and not started(m), 'no card: neither')
 
-    # the cover first: the worker makes the cover, then (the poll that sees it done) the durations
-    m = album_with_files(cover=None); m.durations = {f'/mnt/mmc/m/{i}.flac': SECS[i] for i in range(8)}
-    AP.open_album(m)
-    expect(build_state(m)['mode'] == 0 and build_state(m)['total'] == 1 and not [c for c in m.calls if c[0] == 'timer_add' and c[1] == DURS], 'a missing cover is the worker\'s first job; durations wait')
-    m.present.add(m.cover_path); m.files[m.cover_path] = 4096
-    m.images['file://' + m.cover_path] = (168, 168, bytes(AP.RED + (255,)) * (168 * 168))
-    m.setword(PSYMS['cb'] + 4 * 5, 1)
-    new = fired(m, 'ab_on_cover', 200000000)
-    expect(build_state(m)['mode'] == 2 and build_state(m)['total'] == 8 and [c for c in new if c[0] == 'timer_add' and c[1] == DURS], 'the cover done: the durations set starts at once')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # leaving the page mid-measurement: the worker is cancelled without a join (it keeps the set until it exits); what finished is not saved by the page (the next visit measures again)
-    m = album_with_files(); m.durations = {f'/mnt/mmc/m/{i}.flac': SECS[i] for i in range(8)}
-    AP.open_album(m)
-    m.call(PSYMS['ab_on_destroy'], count=8000000)
-    expect(build_state(m)['orphan'] == 1 and 'pthread_join' not in m.names(), 'destroyed mid-measurement: cancelled, orphaned, not joined')
-    expect(not [c for c in fired(m, 'ab_on_dur') if c[0] in ('timer_add', 'widget_set_text_utf8')], 'a late poll does nothing')
+    # leaving mid-measurement: the worker is cancelled without a join (it keeps the set until it exits)
+    m = album(secs=SECS); m.calls = []; m.destroy()
+    expect(build_state(m)['orphan'] == 1 and 'pthread_join' not in m.names(), 'closed mid-measurement: cancelled, orphaned, not joined')
 
 
-def footer_tests(ctx):
-    """6. The footer under the last row: asset, geometry, scroll height, hidden while unknown, appearing without moving the list, inert in select mode, the same grey as the header, fit and wording in every language."""
+def wording_tests(ctx):
+    """6. The line under the tracks in every language, with the built font."""
     expect = ctx.expect
-    HDR, ROW = O['AH_HDR_H'], O['AB_ROW_H']
-    # the asset: a hidden, insensitive 15 px #AAAAAA left-aligned label in the content view
-    tree = AP.ui()
-    node = tree.find('ab_foot')
-    expect(node is not None and node.type == 'label' and node.get('visible') == 'false' and node.get('sensitive') == 'false' and node.get('style:normal:font_size') == '15'
-           and node.get('style:normal:text_color') == '#AAAAAA' and node.get('style:normal:text_align_h') == 'left' and node.get('style:normal:text_align_v') == 'middle', 'ab_foot: a hidden and insensitive 15 px #AAAAAA label')
-    expect(tree.find('ab_foot_date') is None, 'there is no year label')
-    expect(tree.find('ab_meta').get('style:normal:text_color') == '#9C9C9C' and O['AB_FOOT_PX'] == 15 and O['AB_FOOT_GAP'] + O['AB_FOOT_TEXT_H'] + O['AB_FOOT_PAD'] == 52, 'the header\'s line is as it was; the footer is 14 + 20 + 18 = 52 px of content')
-    rows_end = HDR + 8 * ROW
-    GAP, LINE, PAD, X = O['AB_FOOT_GAP'], O['AB_FOOT_TEXT_H'], O['AB_FOOT_PAD'], O['AB_NUM_X']
-    vh = lambda m: m.props[(m.sv, 'virtual_h')]
-
-    # known: the count line from the number column's left edge (x 12), 14 px under the last row; the content is 52 px longer
-    m = album_with_files(); known(m)
-    AP.open_album(m)
-    f = m.widgets['ab_foot']
-    expect(foot(m) == '8 tracks, 46 minutes' and meta(m) == '1959 · 8 tracks', f'the footer reads "8 tracks, 46 minutes", the header line is as before ({foot(m)!r}, {meta(m)!r})')
-    expect(('widget_move', f, X, rows_end + GAP) in m.calls and ('widget_resize', f, 320 - X - 10, LINE) in m.calls, f'at x {X} (the number column), {GAP} px under the last row, {LINE} px high')
-    expect(vh(m) == rows_end + GAP + LINE + PAD, f'the scroll height includes it and the {PAD} px under it ({vh(m)})')
-    expect(('widget_set_sensitive', f, 1) not in m.calls and m.props.get((f, 'visible')) == 1, 'it is shown and never made sensitive')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # three digit numbers do not move it
-    m = AP.album_machine(n=130)
-    for i in range(130): m.files[f'/mnt/mmc/m/{i}.flac'] = 10_000_000 + i
-    m.fs[DUR] = table([(f'/mnt/mmc/m/{i}.flac', 10_000_000 + i, 200) for i in range(130)])
-    AP.open_album(m)
-    expect(('widget_move', m.widgets['ab_foot'], X, HDR + 130 * ROW + GAP) in m.calls and foot(m) == '130 tracks, 7 hours, 13 minutes', f'130 tracks: the footer is still at x {X} ({foot(m)!r})')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # unknown (the worker is held by another owner): no footer, no band
-    m = album_with_files()
-    fn(m, 'cc_build_open', 3, 0)
-    AP.open_album(m)
-    expect(foot(m) == '' and m.props.get((m.widgets['ab_foot'], 'visible'), 0) == 0 and vh(m) == rows_end, 'duration unknown: the footer is hidden and the content ends at the last row (no empty band)')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-    fn(m, 'cc_build_stop')
-
-    # it appears when the background measurement ends, without moving the list
-    m = album_with_files(); m.durations = {f'/mnt/mmc/m/{i}.flac': SECS[i] for i in range(8)}
-    AP.open_album(m)
-    AP.scroll_to(m, 120)
-    m.call(PSYMS['cc_worker'], count=40000000)
-    fired(m, 'ab_on_dur', 80000000)
-    expect(foot(m) == '8 tracks, 46 minutes' and AP.off_of(m) == 120 and vh(m) == rows_end + GAP + LINE + PAD, 'measured in the background: the footer appears, the content grows, the scroll offset stays')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # select mode: the footer takes no touch, no mark, no press, is not counted by All, and does not shift
-    m = album_with_files(); known(m)
-    AP.open_album(m)
-    AP.enter_select(m)
-    AP.scroll_to(m, 150)
-    AP.tap(m, 30, rows_end + GAP + 10 - 150); AP.tap(m, 60, rows_end + 3 - 150)
-    blits, texts, fills = AP.paint(m)
-    marks = [b for b in blits if b[2][2] == O['SG_MARK']]
-    expect(marks and len({b[0] for b in marks}) == 1 and not any(f_[0] == O['AB_PRESS'] for f_ in fills), 'a tap on the footer or the air above it marks nothing and presses nothing')
-    AP.click(m, 'btn_selall')
-    calls = AP.click(m, 'sg_add')
-    expect([c[1] for c in calls if c[0] == 'set_selectindex'] == list(range(8)), f'All selects the eight tracks and nothing else ({[c[1] for c in calls if c[0] == "set_selectindex"]})')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # fit and wording, every language, with the built font: the footer's label is 268 px wide from x 42 (258 from x 52)
     import awtk_strings
     from awtk_text import Ttf, StbText
     raw = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw')
@@ -575,15 +449,15 @@ def home_tests(ctx):
     # 2. The poll shows n/m; the end saves, hides, restores, joins
     m.setword(PSYMS['cb'] + 4 * 5, 3)
     new = fired(m, 'hc_on_dpoll')
-    expect(HC.texts(m, new) == ['Measuring tracks 3/6'] and [c for c in new if c[0] == 'timer_add' and c[1] == LPOLL] and not HC.shown_calls(m, new), 'part way: "3/6", the poll re-arms')
-    expect(not [c for c in fired(m, 'hc_on_dpoll') if c[0] == 'widget_set_text_utf8'], 'a poll with no advance rewrites nothing')
+    expect(HC.texts(m, new) == ['Measuring tracks 3/6'] and [c for c in new if c[0] == 'timer_add' and c[1] == LPOLL] and HC.pill_up(m), 'part way: "3/6", the poll re-arms')
+    expect(not HC.texts(m, fired(m, 'hc_on_dpoll')), 'a poll with no advance rewrites nothing')
     m.setword(PSYMS['cb'] + 4 * 5, 0)
     finish(m, 6)
     new = fired(m, 'hc_on_dpoll', 80000000)
     ents = parse(m.fs[DUR])
     expect(ents is not None and sorted(ents) == sorted((key(p), 5_000_000 + i, 100 + i) for i, p in enumerate(paths(6))), 'done: every measured length was merged into the table and written')
-    expect(HC.shown_calls(m, new) == [('widget_set_visible', 0), ('widget_set_sensitive', 0)] and ('widget_move', HC.lv(m), 0, O['HOME_PAD']) in new and build_state(m)['jobs'] == 0 and 'pthread_join' in [c[0] for c in new]
-           and not [c for c in new if c[0] == 'timer_add'], 'the line is hidden and insensitive, the list is back, the worker joined, the set freed, no more timers')
+    expect(not HC.pill_up(m) and build_state(m)['jobs'] == 0 and 'pthread_join' in [c[0] for c in new]
+           and not [c for c in new if c[0] == 'timer_add'], 'the line is hidden, the worker joined, the set freed, no more timers')
 
     # 3. A complete table: nothing is queued, nothing is shown, and the next foreground does not read the library again
     m = machine(6, seed=[(p, 5_000_000 + i, 100 + i) for i, p in enumerate(paths(6))])
@@ -641,14 +515,14 @@ def home_tests(ctx):
     new = HC.hook(m, 'hc_on_background', count=80000000)
     ents = parse(m.fs[DUR])
     expect(ents is not None and sorted(e[0] for e in ents) == sorted(key(p) for p in paths(6)[:2]), 'to the background: the two finished durations are saved')
-    expect([c for c in new if c[0] == 'pthread_join'] and build_state(m)['jobs'] == 0 and HC.shown_calls(m, new) == [('widget_set_visible', 0), ('widget_set_sensitive', 0)], 'and the worker is joined, the set freed, the line hidden')
+    expect([c for c in new if c[0] == 'pthread_join'] and build_state(m)['jobs'] == 0 and not HC.pill_up(m), 'and the worker is joined, the set freed, the line hidden')
     new = HC.hook(m, 'hc_on_foreground')
     expect([c for c in new if c[0] == 'timer_add' and c[1] == START], 'the next foreground offers the scan again')
     HC.scan(m); lscan(m)
     expect([j[0] for j in build_durs(m)] == paths(6)[2:], f'and only the four songs not yet measured are queued ({[j[0] for j in build_durs(m)]})')
     HC.hook(m, 'hc_on_destroy', count=80000000)
     expect(build_state(m)['orphan'] == 1 and 'pthread_join' not in m.names(), 'destroy stops the worker too (orphaned, not joined)')
-    expect(not [c for c in fired(m, 'hc_on_dpoll') if c[0] in ('timer_add', 'widget_set_text_utf8')], 'a late poll does nothing')
+    expect(not [c for c in fired(m, 'hc_on_dpoll') if c[0] in ('timer_add', 'hc_words')], 'a late poll does nothing')
 
     # 8. Saved as it goes: every HC_LSAVE finished songs
     n = 700
@@ -672,7 +546,7 @@ def home_tests(ctx):
     expect(build_state(m)['mode'] == 0 and build_state(m)['total'] == 1, 'covers missing: the cover worker comes first')
     HC.finish_worker(m, (1,))
     new = fired(m, 'hc_on_poll', 80000000)
-    expect([c for c in new if c[0] == 'timer_add' and c[1] == LSCAN] and HC.shown_calls(m, new) == [('widget_set_visible', 0), ('widget_set_sensitive', 0)], 'the cover set done: the cover line is hidden and the song scan armed')
+    expect([c for c in new if c[0] == 'timer_add' and c[1] == LSCAN] and not HC.pill_up(m), 'the cover set done: the cover line is hidden and the song scan armed')
     new = lscan(m)
     expect(HC.texts(m, new) == ['Measuring tracks 0/4'] and build_state(m)['mode'] == 2, 'then "Measuring tracks 0/4"')
     HC.hook(m, 'hc_on_background')
@@ -685,7 +559,7 @@ def home_tests(ctx):
     m = machine(4)
     fn(m, 'cc_build_open', 5, 0)
     new = HC.scan(m)
-    expect(not [c for c in new if c[0] == 'timer_add' and c[1] == LSCAN] and not HC.shown_calls(m, new), 'a held worker: nothing starts (the next foreground offers again)')
+    expect(not [c for c in new if c[0] == 'timer_add' and c[1] == LSCAN] and not HC.pill_up(m), 'a held worker: nothing starts (the next foreground offers again)')
     m = machine(0); new = HC.scan(m)
     expect(not [c for c in new if c[0] == 'timer_add' and c[1] == LSCAN], 'no albums, no songs: nothing')
     m = machine(4); m.card_mounted = False; m.free_mb = 1
@@ -713,12 +587,10 @@ def clear_tests(ctx):
     m.set_language('zh_CN')
     expect(m.tr('Track durations cleared') != 'Track durations cleared' and m.tr(CONFIRM) != CONFIRM and m.tr('Clear Track Durations') != 'Clear Track Durations', 'the three texts are translated')
     # the table held by an open album page is emptied too, and a later merge starts over
-    m = album_with_files(); known(m)
-    AP.open_album(m)
-    expect(both(m).endswith('46 minutes'), 'the page has its total')
+    m = album(known()); expect(foot(m).endswith('46 minutes'), 'the page has its total')
     fn(m, 'dur_clear')
-    expect(lookup(m, '/mnt/mmc/m/0.flac', SIZES[0]) == -1 and DUR not in m.fs, 'cleared while held: the lookups miss and the file is gone')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
+    expect(lookup(m, TRACKS[0], SIZES[0]) == -1 and DUR not in m.fs, 'cleared while held: the lookups miss and the file is gone')
+    m.destroy()
     expect(fn(m, 'dur_epoch') == 1, 'the clear is counted (Home reads the library again)')
 
 
@@ -758,4 +630,4 @@ def measured_tests(ctx):
     expect(stat(m) == '0' and DUR not in m.fs, 'Clear Track Durations, Yes: the file is gone and Measured Tracks reads 0')
 
 
-SECTIONS = [table_tests, card_tests, cue_tests, probe_tests, text_tests, album_tests, footer_tests, home_tests, clear_tests, measured_tests]   # tools/check.py runs each as its own task
+SECTIONS = [table_tests, card_tests, cue_tests, probe_tests, text_tests, album_tests, wording_tests, home_tests, clear_tests, measured_tests]   # tools/check.py runs each as its own task

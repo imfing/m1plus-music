@@ -31,9 +31,9 @@ def stamp_text(n, covers=True, tracks=True, h=None, artists=True):
 
 
 def home_machine(n=8, missing=(), empty=(), rebuild=False, stamp='stale', start=True, songs=False):
-    """The Home instance's widgets (plain ones: the line, the list_view, the scroll view and its bar) and n albums in the stock list, each with a cache
-    file unless it is in missing (no file) or empty (the zero-length 'no art' marker). stamp: the card's stamp text; 'stale' (the default) a stamp of another library, so the pill
-    shows when the scan begins (the first open since the boot reads the library); None: no stamp (the waiting pill shows at once)."""
+    """A headless Home machine with n albums in the stock list, each with a cache file unless it is in missing (no file) or
+    empty (the zero-length 'no art' marker). stamp: the card's stamp text; 'stale' (the default) a stamp of another library;
+    None: no stamp (the waiting pill shows at once)."""
     m = Machine()
     m.fs[SORT_FILE] = b'0\n'
     if stamp == 'stale': stamp = stamp_text(n, h=hash_of(n) ^ 0x10)
@@ -42,9 +42,15 @@ def home_machine(n=8, missing=(), empty=(), rebuild=False, stamp='stale', start=
     m.db = {DB: [100, 0, 4096]}
     if rebuild: m.fs[REQ] = b'1\n'   # Settings > Library > Rebuild Covers was confirmed
     m.window = m.widget('home_window')
-    for w in ('pod_cache_pill', 'pod_cover_prog', 'pod_cache_fill', 'pod_cache_x', 'pod_listview', 'pod_scrollview', 'scroll_bar_m'): m.widget(w)
-    m.props[(m.widgets['pod_scrollview'], 'w')] = 310
-    m.props[(m.widgets['scroll_bar_m'], 'w')] = 10
+    base_hook = m._hook
+    def watch_hc(u, address, size, d):
+        if address == PSYMS['hc_words']:
+            m.calls.append(('hc_words', m.read_cstr(u.reg_read(UC_MIPS_REG_A0))))
+            return
+        return base_hook(u, address, size, d)
+    m._hook = watch_hc
+    m.watch[PSYMS['lvhome_changed']] = 'lvhome_changed'
+    m.watch[PSYMS['hc_words']] = 'hc_words'
     song = m.record(path='/mnt/mmc/m/0/1.cue', rid=1000); m.setword(song + O['REC_CUE_START'], 1); m.setword(song + O['REC_CUE_END'], 2)
     m.class_lists[O['CLASS_ALL_SONGS']] = [song] if songs else []   # songs: one CUE track with both ends (nothing to measure); else the list is empty, which with albums reads as a failed query (the song pass writes no tracks line)
     m.showlist = [m.record(album=f'Album {i}', artist=f'Artist {i}', path=f'/mnt/mmc/m/{i}/1.flac', rid=i + 1) for i in range(n)]
@@ -60,31 +66,37 @@ def home_machine(n=8, missing=(), empty=(), rebuild=False, stamp='stale', start=
     return m
 
 
-def label(m): return m.widgets['pod_cover_prog']
-def pill(m): return m.widgets['pod_cache_pill']
-def lv(m): return m.widgets['pod_listview']
-
-
-def shown_calls(m, calls=None):
-    """[(visible, sensitive)] changes of the pill in the given calls."""
-    calls = m.calls if calls is None else calls
-    return [(c[0], c[2]) for c in calls if c[0] in ('widget_set_visible', 'widget_set_sensitive') and c[1] == pill(m)]
+def hc_model(m):
+    """Call homecover_home(lve_model*) without disturbing m.calls or m._icount; returns (pill_text_or_None, pill_w)."""
+    buf = getattr(m, '_hc_model_buf', 0)
+    if not buf: buf = m._hc_model_buf = m.alloc(544)
+    m.u.mem_write(buf, bytes(544))
+    calls, ic = m.calls, m._icount
+    m.call(PSYMS['homecover_home'], a0=buf, count=20000)
+    m.calls, m._icount = calls, ic
+    p = m.word(buf + 480)
+    return (m.read_cstr(p) if p else None), m.word(buf + 484)
 
 
 def pill_up(m, calls=None):
-    """The pill is shown now (the last visibility change on it was to visible; m.calls holds only the last call's, so the stored property is read)."""
-    return bool(m.props.get((pill(m), 'visible'), 0))
+    """The pill is shown now (homecover_home reports a non-null pill string)."""
+    return hc_model(m)[0] is not None
 
 
-def list_down(m, calls=None):
-    """The list was last moved down by the pill (a move to HOME_PAD + HC_H after the last move back)."""
-    v = [c[3] for c in (m.calls if calls is None else calls) if c[0] == 'widget_move' and c[1] == lv(m)]
-    return bool(v and v[-1] != HOME_PAD)
+def pill_width(m):
+    """The progress fill width from homecover_home (0 when waiting or hidden)."""
+    return hc_model(m)[1]
 
 
 def texts(m, calls=None, waiting=False):
-    """The pill's text changes; the waiting texts ("Checking library." and its dots) only when asked (a count never ends in a dot)."""
-    return [c[2] for c in (m.calls if calls is None else calls) if c[0] == 'widget_set_text_utf8' and c[1] == label(m) and (waiting or not c[2].endswith('.'))]
+    """The pill's text changes via hc_words; the waiting texts ("Checking library." and its dots) only when asked."""
+    return [c[1] for c in (m.calls if calls is None else calls) if c[0] == 'hc_words' and (waiting or not c[1].endswith('.'))]
+
+
+def stop_pill(m, count=6000000):
+    """Press the pill's x via homecover_home_stop(); returns the calls made."""
+    m.call(PSYMS['homecover_home_stop'], count=count)
+    return list(m.calls)
 
 
 def adds(calls):
@@ -117,42 +129,36 @@ def tests(ctx):
     expect = ctx.expect
     START, POLL = PSYMS['hc_on_start'], PSYMS['hc_on_poll']
 
-    # 1. Start: the window's events are bound and one one-shot is armed HC_START_MS out; nothing is scanned, shown or moved yet.
+    # 1. Start: the window's events are bound and one one-shot is armed HC_START_MS out; nothing is scanned or shown yet.
     m = home_machine(6, missing={2, 4})
     binds = {c[2] for c in m.calls if c[0] == 'widget_on' and c[1] == m.window}
     expect({O['EVT_DESTROY'], O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG']} <= binds, 'destroy, to-background and to-foreground are bound')
     expect(adds(m.calls) == [('timer_add', START, START_MS)], f'one start timer, {START_MS} ms out')
-    expect(not shown_calls(m) and build_state(m)['jobs'] == 0 and 'pthread_create' not in m.names(), 'the line is hidden and nothing is scanned at start')
+    expect(not pill_up(m) and build_state(m)['jobs'] == 0 and 'pthread_create' not in m.names(), 'the line is hidden and nothing is scanned at start')
     expect(not [c for c in m.calls if c[0] == 'access' and '.m1plus' in str(c[1])], 'start stats no cache file')
 
-    # 2. The scan queues the albums with neither a picture nor the marker, in the list's order; the worker starts after the last step; the line shows 0/2
-    #    and the list makes room for it.
+    # 2. The scan queues the albums with neither a picture nor the marker, in the list's order; the worker starts after the last step; the line shows 0/2.
     new = scan(m)
     s = build_state(m)
     expect(s['running'] == 1 and s['mode'] == 0 and s['total'] == 2 and [t for t, _ in build_jobs(m)] == ['/mnt/mmc/m/2/1.flac', '/mnt/mmc/m/4/1.flac'],
            f'one CC_MISSING worker, the jobs are the missing albums in the list order ({s})')
-    expect(shown_calls(m, new) == [('widget_set_visible', 1), ('widget_set_sensitive', 1)], 'the line is shown: visible and sensitive together')
+    expect(pill_up(m) and hc_model(m) == ('Preparing covers 0/2', O['HC_BH']), f'the model shows "Preparing covers 0/2" with initial fill width ({hc_model(m)})')
     expect(texts(m, new) == ['Preparing covers 0/2'], f'the line reads "Preparing covers 0/2" ({texts(m, new)})')
-    expect(('widget_move', lv(m), 0, HOME_PAD + HC_H) in new and ('widget_resize', lv(m), 320, WIN_H - 2 * HOME_PAD - HC_H) in new,
-           'the list moves down by the line and shrinks by it')
-    expect(('widget_resize', m.widgets['pod_scrollview'], 310, WIN_H - 2 * HOME_PAD - HC_H) in new and ('widget_resize', m.widgets['scroll_bar_m'], 10, WIN_H - 2 * HOME_PAD - HC_H) in new,
-           'and so do its scroll view and bar')
-    expect(HC_Y == HOME_PAD and O['HC_PH'] + 8 == HC_H and HC_X == 12 and HC_W == 296, 'the pill lies above the first row; the list starts a pill and 8 px of air lower')
+    expect(HC_Y == HOME_PAD and O['HC_PH'] + 8 == HC_H and HC_X == 12 and HC_W == 296, 'the pill geometry constants match offsets.inc')
     expect([c for c in new if c[0] == 'timer_add' and c[1] == POLL] == [('timer_add', POLL, POLL_MS)], 'the poll runs every 500 ms')
 
-    # 3. The poll shows n/m as the done counter advances and lets the Recently Played tiles retry; the end hides the line, restores the list and stops the worker.
+    # 3. The poll shows n/m as the done counter advances and lets the Recently Played tiles retry; the end hides the line and stops the worker.
     m.setword(PSYMS['cb'] + 4 * 5, 1)
     new = fired(m, 'hc_on_poll')
-    expect(texts(m, new) == ['Preparing covers 1/2'] and not shown_calls(m, new) and [c for c in new if c[0] == 'timer_add' and c[1] == POLL], 'half done: "1/2", the line stays, the poll re-arms')
+    expect(texts(m, new) == ['Preparing covers 1/2'] and pill_up(m) and [c for c in new if c[0] == 'timer_add' and c[1] == POLL], 'half done: "1/2", the line stays, the poll re-arms')
     new = fired(m, 'hc_on_poll')
     expect(not texts(m, new), 'a poll with no advance rewrites nothing')
     finish_worker(m, (2, 4))
     new = fired(m, 'hc_on_poll', 40000000)
     s = build_state(m)
-    expect(shown_calls(m, new) == [('widget_set_visible', 0), ('widget_set_sensitive', 0)], 'done: the line is hidden and insensitive')
-    expect(('widget_move', lv(m), 0, HOME_PAD) in new and ('widget_resize', lv(m), 320, WIN_H - 2 * HOME_PAD) in new, 'the list is back where it was')
+    expect(not pill_up(m), 'done: the line is hidden')
     expect(s['jobs'] == 0 and [c for c in new if c[0] == 'pthread_join'] and not adds(new), f'the worker is joined, the set freed, the poll ends ({s})')
-    expect(not [c for c in fired(m, 'hc_on_poll', 1000000) if c[0] in ('timer_add', 'widget_set_text_utf8')], 'a late poll does nothing')
+    expect(not [c for c in fired(m, 'hc_on_poll', 1000000) if c[0] in ('timer_add', 'hc_words')], 'a late poll does nothing')
 
     # 3b. Recently Played's albums are queued first, most recent first (the shelf's placeholders go first); a stale shelf key is corrected from the list.
     m = home_machine(6, missing={1, 3, 5})
@@ -166,11 +172,11 @@ def tests(ctx):
     scan(m)
     expect([t for t, _ in build_jobs(m)][0] == '/mnt/mmc/m/3/1.flac' and build_state(m)['total'] == 3, f'with the artist order too ({build_jobs(m)})')
 
-    # 4. Nothing missing (a picture or the marker for every album): never shown, no worker, no list move; the next foreground scans again.
+    # 4. Nothing missing (a picture or the marker for every album): never shown, no worker; the next foreground scans again.
     m = home_machine(8, empty={3}, stamp=stamp_text(8, covers=False))
     new = scan(m)
-    expect(not pill_up(m, new) and not texts(m, new) and 'pthread_create' not in [c[0] for c in new] and build_state(m)['jobs'] == 0
-           and not list_down(m, new), 'a complete cache: the waiting pill is gone, no count, no worker, the list back')
+    expect(not pill_up(m, new) and not texts(m, new) and 'pthread_create' not in [c[0] for c in new] and build_state(m)['jobs'] == 0,
+           'a complete cache: the waiting pill is gone, no count, no worker')
     expect(m.fs.get(STAMP, b'').decode().startswith('covers 8 ') and 'tracks 8 ' in m.fs[STAMP].decode(), 'and the covers line is written beside the tracks one')
     expect(not [c for c in hook(m, 'hc_on_foreground') if c[0] == 'timer_add' or (c[0] == 'access' and '.m1plus/covers' in str(c[1]))], 'the next foreground (stamp current, database untouched) arms nothing and looks at no cache file')
     # an empty library
@@ -192,12 +198,12 @@ def tests(ctx):
     hook(m, 'hc_on_destroy')
     expect(build_state(m)['jobs'] == 0 and ('timer_remove', 0x777) in m.calls and 'pthread_create' not in m.names(), 'destroy mid-scan: the timer is removed, the set freed')
 
-    # 6. Background: the worker is cancelled and joined, the line hidden, the list restored, the timer gone; the foreground offers the build again.
+    # 6. Background: the worker is cancelled without joining, the line hidden, the timer gone; the foreground offers the build again.
     m = home_machine(6, missing={2, 4}); scan(m)
     hook(m, 'hc_on_background')
     s = build_state(m)
     expect(count_of(m, 'pthread_join') == 0 and s['orphan'] == 1 and s['cancelled'] == 1 and ('timer_remove', 0x777) in m.calls, f'background cancels the worker without joining it and removes the poll ({s})')
-    expect(shown_calls(m)[-2:] == [('widget_set_visible', 0), ('widget_set_sensitive', 0)] and ('widget_move', lv(m), 0, HOME_PAD) in m.calls, 'and hides the line and restores the list')
+    expect(not pill_up(m), 'and hides the line')
     expect(not [c for c in fired(m, 'hc_on_poll', 1000000) + fired(m, 'hc_on_start', 1000000) if c[0] in ('timer_add', 'pthread_create', 'access')], 'late timers in the background do nothing')
     new = hook(m, 'hc_on_foreground')
     expect(adds(new) == [('timer_add', START, RESUME_MS)], 'the foreground arms the start again (1 s: the pill was up when Home left)')
@@ -214,10 +220,10 @@ def tests(ctx):
     # 7. Destroy: cancelled and joined, line hidden; a late callback does nothing.
     m = home_machine(6, missing={2, 4}); scan(m)
     hook(m, 'hc_on_destroy')
-    expect(count_of(m, 'pthread_join') == 0 and build_state(m)['orphan'] == 1 and ('timer_remove', 0x777) in m.calls, 'destroy cancels the worker without joining and removes the poll')
+    expect(count_of(m, 'pthread_join') == 0 and build_state(m)['orphan'] == 1 and ('timer_remove', 0x777) in m.calls and not pill_up(m), 'destroy cancels the worker without joining, removes the poll and hides the line')
     expect(not [c for c in fired(m, 'hc_on_poll', 1000000) + fired(m, 'hc_on_start', 1000000) if c[0] in ('timer_add', 'pthread_create', 'access')], 'late callbacks after destroy do nothing')
     m = home_machine(6, missing={2}); hook(m, 'hc_on_destroy')
-    expect(('timer_remove', 0x777) in m.calls and not shown_calls(m), 'destroy before the start fired removes the one-shot')
+    expect(('timer_remove', 0x777) in m.calls and not pill_up(m), 'destroy before the start fired removes the one-shot')
     m = home_machine(6, missing={2}); hook(m, 'hc_on_destroy', win=0x1234)
     expect(('timer_remove', 0x777) not in m.calls, 'another window\'s destroy is ignored')
 
@@ -225,25 +231,25 @@ def tests(ctx):
     m = home_machine(6, missing={2, 4})
     m.call(PSYMS['cc_build_open'], a0=6, a1=0, count=2000000)
     new = fired(m, 'hc_on_start', 4000000)
-    expect(not shown_calls(m, new) and not [c for c in new if c[0] in ('pthread_create', 'timer_add', 'widget_move')] and build_state(m)['jobs'] != 0, 'a held worker: nothing starts')
+    expect(not pill_up(m) and not [c for c in new if c[0] in ('pthread_create', 'timer_add')] and build_state(m)['jobs'] != 0, 'a held worker: nothing starts')
     hook(m, 'hc_on_background')
     expect(build_state(m)['jobs'] != 0 and not [c for c in m.calls if c[0] == 'pthread_join'], 'background does not stop a set Home does not own')
     expect([c for c in hook(m, 'hc_on_foreground') if c[0] == 'timer_add'], 'and the foreground offers again')
 
-    # 9. No space, no thread, no timer: Home unchanged, nothing held.
+    # 9. No space, no thread, no timer, null window, refused event: Home unchanged, nothing held.
     m = home_machine(6, missing={2}); m.free_mb = 2; new = scan(m)
-    expect(not pill_up(m, new) and 'pthread_create' not in [c[0] for c in new] and build_state(m)['jobs'] == 0 and not list_down(m, new), 'a full card: the pill hides, no worker')
+    expect(not pill_up(m, new) and 'pthread_create' not in [c[0] for c in new] and build_state(m)['jobs'] == 0, 'a full card: the pill hides, no worker')
     expect(f'covers 6 {hash_of(6):08x}' not in m.fs[STAMP].decode(), 'and the covers line is not written (Home asks again)')
     m = home_machine(6, missing={2}); m.thread_ok = False; new = scan(m)
-    expect(not pill_up(m, new) and build_state(m)['jobs'] == 0 and not list_down(m, new), 'a refused thread: the pill hides, the set freed')
+    expect(not pill_up(m, new) and build_state(m)['jobs'] == 0, 'a refused thread: the pill hides, the set freed')
     m = home_machine(6, missing={2}); m.timer_fail = True; fired(m, 'hc_on_start', 400000000)
-    expect(build_state(m)['orphan'] == 1 and count_of(m, 'pthread_join') == 0 and shown_calls(m)[-2:] == [('widget_set_visible', 0), ('widget_set_sensitive', 0)], 'a poll timer that cannot be made: stopped, hidden')
-    m = Machine(); m.widget('home_window'); m.window = m.widgets['home_window']
-    m.call(PSYMS['homecover_start'], a0=m.window, count=2000000)
-    expect('timer_add' not in m.names(), 'an asset without the line (not ours): nothing is armed')
+    expect(build_state(m)['orphan'] == 1 and count_of(m, 'pthread_join') == 0 and not pill_up(m), 'a poll timer that cannot be made: stopped, hidden')
+    m = Machine(); m.call(PSYMS['homecover_start'], a0=0, count=2000000)
+    expect('timer_add' not in m.names() and not pill_up(m), 'null window: nothing is armed')
+    m = Machine(); m.widget_on_fail = frozenset({O['EVT_DESTROY']}); m.call(PSYMS['homecover_start'], a0=m.widget('home_window'), count=2000000)
+    expect('timer_add' not in m.names() and not pill_up(m), 'refused event registration: nothing is armed')
     m = Machine(); m.timer_fail = True
-    for w in ('home_window', 'pod_cache_pill', 'pod_cover_prog', 'pod_cache_fill', 'pod_cache_x', 'pod_listview'): m.widget(w)
-    m.call(PSYMS['homecover_start'], a0=m.widgets['home_window'], count=2000000)
+    m.call(PSYMS['homecover_start'], a0=m.widget('home_window'), count=2000000)
     new = fired(m, 'hc_on_start', 4000000)
     expect(not [c for c in new if c[0] in ('pthread_create', 'access')], 'a start timer that cannot be made: Home never builds')
 
@@ -278,7 +284,7 @@ def rebuild_tests(ctx):
     expect([c[2] for c in renames] == dst[1:] and all(c[1] == c[2] + '.tmp' for c in renames) and m.files[dst[0]] == OLD and all(m.files[p] == 4096 for p in dst[1:]),
            'each cover is extracted to a temp file and renamed over the old one, the marker replaced by the new picture')
     new = fired(m, 'hc_on_poll', 40000000)
-    expect(REQ not in m.fs and ('unlink', REQ) in new and [c for c in new if c[0] == 'pthread_join'] and shown_calls(m, new)[-2:] == [('widget_set_visible', 0), ('widget_set_sensitive', 0)],
+    expect(REQ not in m.fs and ('unlink', REQ) in new and [c for c in new if c[0] == 'pthread_join'] and not pill_up(m),
            'done: the request file is removed, the worker joined, the line hidden')
     m2 = home_machine(3)
     scan(m2)
@@ -289,7 +295,7 @@ def rebuild_tests(ctx):
     m.setword(PSYMS['cb'] + 4 * 13, key_of(0)); m.setword(PSYMS['cb'] + 4 * 15, 1)   # album 0 hangs inside its extraction (cur, began)
     m.clock += 10000
     new = fired(m, 'hc_on_poll', 40000000)
-    expect(REQ in m.fs and ('unlink', REQ) not in new and build_state(m)['orphan'] == 1 and m.call(PSYMS['cc_build_stalled']) == 1 and shown_calls(m, new)[-2:] == [('widget_set_visible', 0), ('widget_set_sensitive', 0)],
+    expect(REQ in m.fs and ('unlink', REQ) not in new and build_state(m)['orphan'] == 1 and m.call(PSYMS['cc_build_stalled']) == 1 and not pill_up(m),
            'a stall during Rebuild Covers keeps the request; the line ends')
     m.call(PSYMS['cc_worker'], count=5000000)       # the hung job returns
     for mode in (2, 0):   # other sets come and go before the foreground
@@ -379,7 +385,7 @@ def resume_tests(ctx):
     expect(starts(hook(m, 'hc_on_foreground')) == [('timer_add', START, START_MS)], 'silent probe left and back: still 5 s')
     # 4. After the x: no restart.
     m = home_machine(6, missing={2}, stamp=None); scan(m)
-    hook(m, 'hc_on_stop')
+    stop_pill(m)
     hook(m, 'hc_on_background')
     expect(not starts(hook(m, 'hc_on_foreground')) and not pill_up(m), 'after the x: no restart')
     # 5. A finished build hides the pill: a later leave and return is the 5 s path (a changed database arms the silent probe).
@@ -606,14 +612,13 @@ def cache_tests(ctx):
 
 
 def covlist_tests(ctx):
-    """The No art / Missing rows of the Cache page open a plain list (patch/covlist.c): tappable only when counted and not zero, the rows are the albums with an empty marker /
-    with no file in the album list's order, a tap opens that album, the empty state, everything freed with the window."""
+    """The No art / Missing rows of the Cache page: tappable only when counted and not zero; homecover_list_open delegates to covlist_open -> lvcovlist_open with the matching album indices."""
     expect = ctx.expect
     ART = '/mnt/mmc/.m1plus/covers'
     PAGE = 29
 
     def world(albums=8, marker=(3, 5), have=(0, 1), folder=True, sort=None):
-        """A Home machine with `albums` albums; albums in `have` have a picture, those in `marker` an empty marker; the rest are missing. The cache folder lists exactly those files."""
+        """A Home machine with `albums` albums; albums in `have` have a picture, those in `marker` an empty marker; the rest are missing. Traps lvcovlist_open to inspect arguments."""
         m = home_machine(albums, missing=set(range(albums)))
         if sort: m.fs[SORT_FILE] = sort
         files = [(f'r{key_of(i):08x}-168.jpg', 4096) for i in have] + [(f'r{key_of(i):08x}-168.jpg', 0) for i in marker]
@@ -621,19 +626,16 @@ def covlist_tests(ctx):
             m.present.add(f'{ART}/{nm}'); m.files[f'{ART}/{nm}'] = size
         if folder: m.listing[ART] = [('.', 4), ('..', 4)] + [(nm, 8) for nm, _ in files]
         m.watch[PSYMS['pod_page_refresh']] = 'pod_page_refresh'
-        # the list page's widgets as the Albums page's are: real widget structs for widget_to_local (window > list_view > scroll_view > view_grid)
-        win, lv, sv = m.alloc(0x80), m.alloc(0x80), m.alloc(0x180)
-        m.u.mem_write(sv, bytes(0x180))
-        for w, y, h, parent in ((win, 30, 450, 0), (lv, 50, 400, win), (sv, 0, 400, lv)):
-            for off, v in ((4, y), (8, 320), (0xc, h), (0x44, parent)): m.setword(w + off, v)
-        m.setword(sv + 0x70, SV_VT); m.setword(sv + 8, 310)
-        m.windows = {'m1plus_covlist': win}
-        for w in ('btn_return', 'btn_backtoplayer', 'label_title', 'label_status', 'label_row_title', 'label_row_sub', 'view_grid'): m.widget(w)
-        m.widgets['covlist_scrollview'] = sv
-        view = m.widgets['view_grid']
-        for off, v in ((4, 0), (8, 320), (0xc, 400), (0x44, sv)): m.setword(view + off, v)
-        m.mem_geometry, m.live_scroll = True, frozenset({sv})
-        m.cl_win = win
+        m.opened_lists = []
+        base_hook = m._hook
+        def hook(u, address, size, d):
+            if address == PSYMS['lvcovlist_open']:
+                kind, ptr, n = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2)
+                idxs = list(struct.unpack(f'<{n}H', u.mem_read(ptr, 2 * n))) if ptr and n else []
+                m.opened_lists.append((kind, idxs, n))
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return base_hook(u, address, size, d)
+        m._hook = hook; m.handlers[PSYMS['lvcovlist_open']] = 'lvcovlist_open'
         return m
 
     def count(m):
@@ -645,83 +647,40 @@ def covlist_tests(ctx):
     def tappable(m, idx):
         return bool(m.call(PSYMS['homecover_tappable'], a0=idx, count=100000))
 
-    def paint(m):
-        e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], m.alloc(0x80))
-        m.texts.clear()
-        m.call(PSYMS['cv_on_paint'], a0=0, a1=e, count=40000000)
-        return [t for t, _ in m.texts]
-
     def open_list(m, idx):
-        m.call(PSYMS['homecover_list_open'], a0=idx, count=6000000)
-        return list(m.calls)
+        m.opened_lists.clear()
+        return m.call(PSYMS['homecover_list_open'], a0=idx, count=6000000)
 
     # 1. Tappable only once counted and not zero: not while the page shows an ellipsis; the zero rows do nothing.
     m = world()
     m.call(PSYMS['homecover_cache_open'], a0=m.window, a1=PAGE, count=3000000)
     expect(not tappable(m, 2) and not tappable(m, 3), 'while counting neither row is tappable')
     open_list(m, 3)
-    expect('window_open' not in m.names(), 'a tap while counting opens nothing')
+    expect(m.opened_lists == [], 'a tap while counting opens nothing')
     while True:
         new = fired(m, 'cp_tick', 40000000)
         if not [c for c in new if c[0] == 'timer_add' and c[1] == PSYMS['cp_tick']]: break
     expect(tappable(m, 2) and tappable(m, 3), 'counted and not zero: both rows are tappable')
     m = world(marker=(), folder=True); count(m)
     open_list(m, 2)
-    expect(not tappable(m, 2) and tappable(m, 3) and 'window_open' not in m.names(), 'no art 0: that row does nothing; Missing 6 still opens')
+    expect(not tappable(m, 2) and tappable(m, 3) and m.opened_lists == [], 'no art 0: that row does nothing; Missing 6 still opens')
     m = world(have=(0, 1, 2, 3, 4, 5, 6, 7), marker=()); count(m)
     expect(not tappable(m, 2) and not tappable(m, 3), 'nothing missing, no marker: neither row opens')
 
-    # 2. The lists: No Art = the albums with an empty marker, Missing = no file at all; each in the album list's order (stock order here and the Artist order below).
+    # 2. The lists: No Art = the albums with an empty marker (kind 0), Missing = no file at all (kind 1).
     m = world(); count(m)
-    new = open_list(m, 3)
-    expect(('window_open', 'm1plus_covlist') in new and ('widget_set_tr_text', m.widgets['label_title'], 'Missing Covers') in new, 'Missing Covers opens the plain list page with its title')
-    texts = paint(m)
-    expect(texts == ['Album 2', 'Album 4', 'Album 6', 'Album 7', 'Artist 2', 'Artist 4', 'Artist 6', 'Artist 7'], f'the missing albums in order, titles then artists ({texts})')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
-    m = world(); count(m)
-    new = open_list(m, 2)
-    expect(('widget_set_tr_text', m.widgets['label_title'], 'No Art') in new and paint(m) == ['Album 3', 'Album 5', 'Artist 3', 'Artist 5'], 'No Art lists the albums with an empty marker only (3 and 5)')
-    # a tap on a row opens that album, as the Albums page does
-    SCREEN_Y0 = 30 + 50
-
-    def tap(m, x, y):
-        for kind, t in (('down', 1000), ('up', 1080)):
-            m.touch(kind, x, SCREEN_Y0 + y, t, fn='cv_on_' + kind)
-        return list(m.calls)
-    calls = tap(m, 100, 64 + 20)
-    expect(('navigator_to_with_context', 'albuminfo_page', O['CLASS_ALBUMS'], 5) in calls, 'a tap on the second row opens that album (stock row 5)')
-    m.touch('down', 100, SCREEN_Y0 + 20, 1000, fn='cv_on_down'); m.touch('up', 100, SCREEN_Y0 + 20 + 40, 1080, fn='cv_on_up')
-    expect(not [c for c in m.calls if c[0] == 'navigator_to_with_context'], 'a release far from the press (a drag) opens nothing')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
-    # the Artist order: display position d is stock row order[d]
-    m = world(sort=b'1\n'); count(m)
-    open_list(m, 2)
-    rows = paint(m)
-    m.touch('down', 100, SCREEN_Y0 + 20, 1000, fn='cv_on_down'); m.touch('up', 100, SCREEN_Y0 + 20, 1080, fn='cv_on_up')
-    opened = [c for c in m.calls if c[0] == 'navigator_to_with_context' and c[1] == 'albuminfo_page']
-    expect(len(rows) == 4 and opened and opened[0][3] == int(rows[0][len('Album '):]), f'in the Artist order the tap opens the stock row of the album shown ({rows}, {opened})')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
-
-    # 3. Empty after all (the list page opened with nothing: the build made them meanwhile): No albums, no view.
-    m = world(); count(m)
-    m.call(PSYMS['covlist_open'], a0=1, a1=0, a2=0, count=6000000)
-    expect(('widget_set_tr_text', m.widgets['label_status'], 'No albums') in m.calls and ('widget_set_visible', m.widgets['view_grid'], 0) in m.calls, 'an empty list shows "No albums" and hides the view')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
-
-    # 4. Memory: the album copy, the order and the rows are freed with the window; a second open after the destroy works; a second open while one is up is refused.
-    m = world(); count(m)
-    open_list(m, 3)
-    expect(m.call(PSYMS['homecover_list_open'], a0=3, count=6000000) == 0xffffffff, 'a second list while one is up is refused')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
-    freed = [c for c in m.calls if c[0] in ('free', 'deque_destroy')]
-    expect([c[0] for c in freed] == ['deque_destroy', 'free', 'free'], f'destroy frees the album copy, the order and the rows ({[c[0] for c in freed]})')
-    open_list(m, 3)
-    expect(('window_open', 'm1plus_covlist') in m.calls, 'a list can be opened again after the first closed')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
+    r = open_list(m, 3)
+    expect(r == 0 and m.opened_lists == [(1, [2, 4, 6, 7], 4)], f'Missing Covers opens lvcovlist_open(1, [2,4,6,7], 4) ({m.opened_lists})')
+    r = open_list(m, 2)
+    expect(r == 0 and m.opened_lists == [(0, [3, 5], 2)], f'No Art opens lvcovlist_open(0, [3,5], 2) ({m.opened_lists})')
+    # 3. Direct covlist_open delegates straight to lvcovlist_open (including empty list)
+    m.opened_lists.clear()
+    r = m.call(PSYMS['covlist_open'], a0=1, a1=0, a2=0, count=3000000)
+    expect(r == 0 and m.opened_lists == [(1, [], 0)], f'covlist_open delegates directly to lvcovlist_open ({m.opened_lists})')
 
 
 def files_tests(ctx):
-    """Settings > Developer > Tools > Settings Files (patch/setfiles.c): opens from Developer, every row's label, the values of a seeded file system, and no file read after the page opened."""
+    """Settings > Developer > Tools > Settings Files (patch/setfiles.c): every row's label, the values of a seeded file system, cached snapshot, and per-row delete."""
     expect, P = ctx.expect, pod_pages
     FP = P.FILES_PAGE
     d_i = next(i for i, r in enumerate(P.DEVELOPER_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.FILES_PAGE_INDEX)
@@ -734,60 +693,63 @@ def files_tests(ctx):
     expect(sorted(r.arg for r in FP.rows if r.action in (P.ACT_INFO, P.ACT_SFDEL)) == list(range(P.INFO_SF, P.INFO_SF + 5 + n_set)), 'their kinds are unique and consecutive')
     D = '/mnt/data/'
     S = D + 'm1plus/'
+    ix = {r.label: i for i, r in enumerate(FP.rows)}
+
+    def info(m, label):
+        r = FP.rows[ix[label]]
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_info_str'], a0=r.action, a1=r.arg, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
+
     m = Machine()
-    for n in ['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(len(FP.rows))] + [f'pod_value{i}' for i in range(len(FP.rows))] + [f'pod_label{i}' for i in range(len(FP.rows))]:
-        m.widget(n)
     m.fs[D + 'm1plus-start'], m.fs[D + 'm1plus-bad'] = b'1\n', b''
     m.present.add(S.rstrip('/'))
     m.fs.update({S + 'albums-view': b'1', S + 'playlists-view': b'0\n', S + 'recently-added-view': b'1\n', S + 'home-menu': b'6502\n', S + 'pulldown-tiles': b'2013-4567\n', S + 'cassette-theme': b'12', S + 'search-history': b'a\nb\nc\n',
                  S + 'covers-rebuild': b'1\n', S + 'battery-percentage': b'1', S + 'playback-eq': b'M1PEQ01\0', S + 'coverflow-volume-keys': b'1\n'})
-    m.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{P.DEVELOPER_PAGE_INDEX}'] + 12 * d_i, count=6000000)
-    expect(('window_open', FP.key) in m.calls, 'the link row opens m1plus_files')
+    m.call(PSYMS['setfiles_open'], count=6000000)
     want = {'m1plus-start': '1', 'm1plus-run': 'missing', 'm1plus-bad': 'present', 'm1plus-off': 'missing', P.FOLDER_LABEL: 'present', 'albums-view': '1', 'playlists-view': '0', 'recently-added-view': '1',
             'albums-sort': 'missing', 'cassette-theme': 'other', 'home-menu': '6502', 'pulldown-tiles': '2013-4567', 'battery-percentage': '1', 'search-history': '3', 'covers-rebuild': 'present',
             'keyboard-pinyin': 'missing', 'playback-eq': 'present', 'coverflow-volume-keys': '1', 'coverflow-landscape': 'missing'}
-    got = {r.label: next((c[2] for c in reversed(m.calls) if c[0] == 'widget_set_text_utf8' and c[1] == m.widgets[f'pod_value{i}']), None) for i, r in enumerate(FP.rows)}
+    got = {r.label: info(m, r.label) for r in FP.rows if r.action in (P.ACT_INFO, P.ACT_SFDEL)}
     expect('album-order' not in got, 'the retired Album Order file has no row')
     expect(all(got[k] == v for k, v in want.items()), f'the seeded values: {[(k, got[k], v) for k, v in want.items() if got[k] != v]}')
     del m.fs[S + 'albums-view']
-    m.call(PSYMS['on_page_fg'], a0=P.FILES_PAGE_INDEX, a1=0, count=3000000)
-    expect(not [c for c in m.calls if c[0] in ('open', 'read', 'access', 'timer_add')] and any(c[0] == 'widget_set_text_utf8' for c in m.calls),
-           'a refresh of the page (foreground) shows the values it read at open and reads no file, adds no timer')
+    m.calls.clear()
+    v_cached = info(m, 'albums-view')
+    expect(v_cached == '1' and not [c for c in m.calls if c[0] in ('open', 'read', 'access', 'timer_add')],
+           'reading values after setfiles_open uses the cached snapshot: reads no file, adds no timer')
 
-    # a setting row deletes its file after a confirm; a missing one takes no tap; the guard files and the folder never go
+    # a setting row deletes its file after a confirm; a missing one is not present; the guard files and the folder never go
     CONFIRM = 'Delete this settings file?'
-    ix = {r.label: i for i, r in enumerate(FP.rows)}
-    sens = lambda m, label: m.props.get((m.widgets[f'pod_row{ix[label]}'], 'sensitive'))
-    shown = lambda m, label: [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == m.widgets[f'pod_value{ix[label]}']][-1]
+    present = lambda m, label: m.call(PSYMS['setfiles_present'], a0=FP.rows[ix[label]].arg - P.INFO_SF, count=1000000)
 
     def open_files():
         m = Machine()
-        for n in ['btn_return', 'btn_backtoplayer'] + [f'{p}{i}' for p in ('pod_row', 'pod_value', 'pod_label') for i in range(len(FP.rows))]:
-            m.widget(n)
         m.fs[D + 'm1plus-start'] = b'1\n'
         m.present.add(S.rstrip('/'))
         m.fs.update({S + 'albums-view': b'1', S + 'home-menu': b'6502\n'})
-        m.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{P.DEVELOPER_PAGE_INDEX}'] + 12 * d_i, count=6000000)
+        m.call(PSYMS['setfiles_open'], count=6000000)
         return m
 
     def tap(m, label):
         m.calls.clear()
-        m.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{P.FILES_PAGE_INDEX}'] + 12 * ix[label], count=3000000)
+        m.call(PSYMS['pod_row_exec'], a0=P.FILES_PAGE_INDEX, a1=ix[label], count=3000000)
 
     m = open_files()
-    expect(sens(m, 'playlists-view') == 0 and sens(m, 'albums-view') == 1 and sens(m, 'home-menu') == 1,
-           'a missing setting row is insensitive, a present one takes the tap')
+    expect(present(m, 'playlists-view') == 0 and present(m, 'albums-view') == 1 and present(m, 'home-menu') == 1,
+           'a missing setting row is not present, a present one is')
     m.confirm_yes = False
     tap(m, 'home-menu')
     expect([c[1] for c in m.calls if c[0] == 'confirm'] == [CONFIRM] and S + 'home-menu' in m.fs and not [c for c in m.calls if c[0] == 'unlink'] and not toasts(m),
            'No: the confirm is asked, nothing is unlinked, no toast, the file stays')
     m.confirm_yes = True
     tap(m, 'albums-view')
+    ts = toasts(m)
     expect([c[1] for c in m.calls if c[0] == 'unlink'] == [S + 'albums-view'] and S + 'albums-view' not in m.fs and S + 'home-menu' in m.fs,
            f'Yes: exactly that path is unlinked ({[c for c in m.calls if c[0] == "unlink"]})')
-    expect(shown(m, 'albums-view') == 'missing' and sens(m, 'albums-view') == 0 and toasts(m) == ['Settings file deleted'],
-           f'its row reads missing, insensitive, and the toast says the file is deleted ({shown(m, "albums-view")}, {toasts(m)})')
-    expect(shown(m, 'home-menu') == '6502', f'the other rows keep their values ({shown(m, "home-menu")})')
+    expect(info(m, 'albums-view') == 'missing' and present(m, 'albums-view') == 0 and ts == ['Settings file deleted'],
+           f'its row reads missing, not present, and the toast says the file is deleted ({info(m, "albums-view")}, {ts})')
+    expect(info(m, 'home-menu') == '6502', f'the other rows keep their values ({info(m, "home-menu")})')
     for guard in (0, 4):   # the m1plus-start file and the settings folder: refused by setfiles_delete itself (-1 in the emulator's register)
         expect(m.call(PSYMS['setfiles_delete'], a0=guard) == 0xffffffff and not [c for c in m.calls if c[0] == 'unlink'], f'setfiles_delete({guard}) refuses a guard file or the folder')
     expect(m.call(PSYMS['setfiles_delete'], a0=99) == 0xffffffff and D + 'm1plus-start' in m.fs, 'an index out of range is refused')
@@ -841,7 +803,7 @@ def dots_tests(ctx):
     m = home(); hook(m, 'hc_on_destroy')
     expect(removes(m) == 2, 'destroy removes both timers')
     # 4. The x ends the wait and the timer; a pill that hides at 5 s with nothing to do (a complete cache) leaves the timer to end itself on its next tick.
-    m = home(); hook(m, 'hc_on_stop')
+    m = home(); stop_pill(m)
     expect(removes(m) == 2, 'the x removes the start timer and the dot timer')
     m = home_machine(6, stamp=stamp_text(6), start=False); m.db = {DB: [100, 0, 4096]}
     m.call(PSYMS['homecover_start'], a0=m.window, count=2000000)
@@ -849,58 +811,42 @@ def dots_tests(ctx):
 
 
 def pill_tests(ctx):
-    """The cache pill: its widgets in the asset, the bar fill, the x (stops Home's pass, suppresses it until Rebuild Covers), the worker's niceness."""
+    """The cache pill: the stop icon assets, the progress width via homecover_home, the x (stops Home's pass, suppresses it until Rebuild Covers), and the worker's niceness."""
     expect = ctx.expect
-    import os, awtk_ui
     O_ = O
-    ui = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/m1plus_menu.bin'), 'rb').read())
-    p = ui.find('pod_cache_pill')
-    expect(p is not None and (p.x, p.y, p.w, p.h) == (12, 10, 296, 40) and p.get('visible') == 'false' and p.get('sensitive') == 'false' and ui.find('pod_cover_prog') is not None
-           and [c.name for c in p.children] == ['pod_cover_prog', 'pod_cache_track', 'pod_cache_fill', 'pod_cache_x'], 'the pill is a hidden, insensitive 296 x 40 capsule at (12, 10) with the label, the track, the fill and the x')
-    expect(all(p.get(f'style:{s}:bg_color') == '#1C1C1E' and p.get(f'style:{s}:round_radius') == '20' for s in ('normal', 'pressed', 'disable')), 'fill #1C1C1E, fully rounded')
-    lab, tr, fl, x = p.children
-    expect(lab.get('style:normal:font_size') == '15' and lab.get('style:normal:text_color') == '#AAAAAA' and tr.get('style:normal:bg_color') == '#FFFFFF33' and fl.get('style:normal:bg_color') == '#EBEBEC'
-           and (tr.w, tr.h, fl.h, fl.x, fl.y) == (O_['HC_BW'], 4, 4, tr.x, tr.y) and x.type == 'button' and x.get('style:normal:icon') == 'pod_cache_x' and x.get('style:pressed:icon') == 'pod_cache_x_down'
-           and x.x + x.w == p.w and tr.x + tr.w <= x.x, '15 px #AAAAAA text, a 4 px bar (track #FFFFFF33, fill #EBEBEC, the accent role), the x button at the right end clear of the bar')
     for n in ('pod_cache_x', 'pod_cache_x_down'):
         expect(os.path.isfile(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/images/xx', n + '.png')), f'{n}.png is in the tree')
 
-    # the fill follows done/total (at least 4 px), the pill stays until the end
-    m = home_machine(6, missing={2, 4}); new = scan(m)
-    fill, x = m.widgets['pod_cache_fill'], m.widgets['pod_cache_x']
-    resizes = lambda calls: [c[2:] for c in calls if c[0] == 'widget_resize' and c[1] == fill]
-    expect(resizes(new) == [(4, 4)], f'0/2: the fill is 4 px ({resizes(new)})')
+    # the fill width follows done/total (at least HC_BH = 4 px), the pill stays until the end
+    m = home_machine(6, missing={2, 4}); scan(m)
+    expect(pill_width(m) == 4, f'0/2: the fill is 4 px ({pill_width(m)})')
     m.setword(PSYMS['cb'] + 4 * 5, 1)
-    expect(resizes(fired(m, 'hc_on_poll')) == [(O_['HC_BW'] // 2, 4)], '1/2: half of the track')
-    expect(m.bound.get((x, O['EVT_CLICK'])) is not None, 'the x is bound to a click')
+    fired(m, 'hc_on_poll')
+    expect(pill_width(m) == O_['HC_BW'] // 2, f'1/2: half of the track ({pill_width(m)})')
 
-    # the x: Home's pass stops (the worker is cancelled, not joined), the pill and the poll go, nothing starts again this boot
-    new = hook(m, 'hc_on_stop')
+    # the x (homecover_home_stop): Home's pass stops (the worker is cancelled, not joined), the pill and the poll go, nothing starts again this boot
+    new = stop_pill(m)
     s = build_state(m)
-    expect(shown_calls(m, new)[-2:] == [('widget_set_visible', 0), ('widget_set_sensitive', 0)] and s['orphan'] == 1 and s['cancelled'] == 1 and count_of(m, 'pthread_join') == 0 and ('timer_remove', 0x777) in new,
+    expect(not pill_up(m) and s['orphan'] == 1 and s['cancelled'] == 1 and count_of(m, 'pthread_join') == 0 and ('timer_remove', 0x777) in new,
            f'x: pill hidden, worker cancelled without a join, poll removed ({s})')
-    expect(('widget_move', lv(m), 0, HOME_PAD) in new, 'the list is back')
     m.call(PSYMS['cc_worker'], count=5000000)   # the orphan exits
     expect(not [c for c in hook(m, 'hc_on_foreground') if c[0] == 'timer_add'], 'the next foreground arms nothing')
     expect(not [c for c in fired(m, 'hc_on_start', 4000000) if c[0] in ('timer_add', 'pthread_create', 'access')], 'a start that is still due does nothing')
-    # a Home rebuilt later (the menu destroyed and opened again) builds nothing either
+    # a Home rebuilt later (the window destroyed and opened again) builds nothing either
     m.call(PSYMS['homecover_start'], a0=m.window, count=2000000)
     expect(not adds(m.calls), 'a new Home window arms nothing after the x')
     # Rebuild Covers (explicit) clears it
     m.call(PSYMS['homecover_rebuild_asked'])
     m.fs[REQ] = b'1\n'
     m.call(PSYMS['homecover_start'], a0=m.window, count=2000000)
-    new = scan(m)
-    expect(build_state(m)['running'] == 1 and build_state(m)['mode'] == 1 and pill_up(m), 'after Rebuild Covers the pass runs again (CC_REBUILD) and the pill shows')
-    # a window that is not ours is ignored; a press before the start stops it from starting
-    m = home_machine(6, missing={2}); hook(m, 'hc_on_stop', win=0x1234)
     scan(m)
-    expect(build_state(m)['running'] == 1, 'a click bound to another window changes nothing')
-    m = home_machine(6, missing={2}); hook(m, 'hc_on_stop')
+    expect(build_state(m)['running'] == 1 and build_state(m)['mode'] == 1 and pill_up(m), 'after Rebuild Covers the pass runs again (CC_REBUILD) and the pill shows')
+    # a press before the start stops it from starting
+    m = home_machine(6, missing={2}); stop_pill(m)
     expect(not [c for c in fired(m, 'hc_on_start', 4000000) if c[0] in ('pthread_create', 'access')], 'x before the start: it does not start')
     # the x also ends the durations pass
     m = home_machine(0); m.fs['/mnt/mmc/.m1plus/durations'] = b''
-    hook(m, 'hc_on_stop')
+    stop_pill(m)
     expect(not [c for c in fired(m, 'hc_on_start', 4000000) if c[0] in ('pthread_create', 'cc_build_open')], 'no pass of either kind after the x')
 
     # the worker lowers its own priority: setpriority(PRIO_PROCESS, 0, 10), once, before the first job
@@ -919,14 +865,14 @@ def check_tests(ctx):
     def reads_nothing(calls):
         return not [c for c in calls if c[0] in ('loadLocalClassList', 'timer_add', 'pthread_create') or (c[0] == 'access' and '.m1plus/covers' in str(c[1]))]
 
-    # 1. No stamp: the waiting pill shows at once (text, no count, empty bar), the list makes room; the scan starts only at HC_START_MS.
+    # 1. No stamp: the waiting pill shows at once (text, no count, empty bar); the scan starts only at HC_START_MS.
     m = home_machine(6, missing={2}, stamp=None)
-    expect(pill_up(m) and texts(m, waiting=True) == [WAIT] and ('widget_move', lv(m), 0, HOME_PAD + HC_H) in m.calls, 'no stamp: the pill is up at once, "Checking library…", the list moved down')
-    expect(('widget_set_visible', m.widgets['pod_cache_fill'], 0) in m.calls and adds(m.calls) == [('timer_add', START, START_MS)], 'the bar is empty (the fill hidden) and the start is still 5 s out')
+    expect(pill_up(m) and texts(m, waiting=True) == [WAIT], 'no stamp: the pill is up at once, "Checking library…"')
+    expect(pill_width(m) == 0 and adds(m.calls) == [('timer_add', START, START_MS)], 'the bar is empty (width 0) and the start is still 5 s out')
     expect(not [c for c in m.calls if c[0] in ('loadLocalClassList', 'pthread_create') or (c[0] == 'access' and '.m1plus/covers' in str(c[1]))], 'nothing is queried, scanned or started yet')
     expect(not any(c[0] == 'sync_icon' for c in m.calls), 'the sync icon is the worker\'s: not touched by the waiting state')
     new = scan(m)
-    expect(texts(m, new) == ['Preparing covers 0/1'] and pill_up(m) and ('widget_set_visible', m.widgets['pod_cache_fill'], 1) in new, 'at 5 s the scan and the worker run: the real count and the bar take over')
+    expect(texts(m, new) == ['Preparing covers 0/1'] and pill_up(m) and pill_width(m) == O['HC_BH'], 'at 5 s the scan and the worker run: the real count and the bar take over')
     # only the tracks line missing: the waiting text names the tracks
     m = home_machine(6, stamp=stamp_text(6, tracks=False))
     expect(pill_up(m) and texts(m, waiting=True) == [WAIT], 'only the tracks line missing: the same general "Checking library…"')
@@ -979,12 +925,12 @@ def check_tests(ctx):
 
     # 6. The x in the waiting state cancels the pending timer, hides the pill and suppresses until Rebuild Covers; no stamp is written.
     m = home_machine(6, missing={2}, stamp=None)
-    new = hook(m, 'hc_on_stop')
-    expect(('timer_remove', 0x777) in new and not pill_up(m) and STAMP not in m.fs and ('widget_move', lv(m), 0, HOME_PAD) in new, 'x while waiting: the 5 s timer is removed, the pill hides, the list is back, no stamp')
+    new = stop_pill(m)
+    expect(('timer_remove', 0x777) in new and not pill_up(m) and STAMP not in m.fs, 'x while waiting: the 5 s timer is removed, the pill hides, no stamp')
     expect(not [c for c in hook(m, 'hc_on_foreground') if c[0] in ('timer_add', '__xstat')] and not pill_up(m), 'and the next foreground waits for nothing')
     # x during the build: no stamp either
     m = home_machine(6, missing={2}, stamp=None); scan(m)
-    hook(m, 'hc_on_stop')
+    stop_pill(m)
     expect(STAMP not in m.fs, 'x during the build writes no stamp (the pill comes back after a reboot)')
 
     # 7. A stalled set: the hung album has its .bad but the rest of the pass may not have been looked at: no covers line (the next foreground scans again).
@@ -1138,9 +1084,8 @@ def check_tests(ctx):
 
     # 10. No card: nothing is expected.
     m = Machine(); m.card_mounted = False
-    for w in ('home_window', 'pod_cache_pill', 'pod_cover_prog', 'pod_cache_fill', 'pod_cache_x', 'pod_listview'): m.widget(w)
-    m.call(PSYMS['homecover_start'], a0=m.widgets['home_window'], count=2000000)
-    expect(not [c for c in m.calls if c[0] in ('timer_add', 'widget_set_visible')], 'no card: no pill, no timer')
+    m.call(PSYMS['homecover_start'], a0=m.widget('home_window'), count=2000000)
+    expect(not [c for c in m.calls if c[0] == 'timer_add'] and not pill_up(m), 'no card: no pill, no timer')
 
     # 11. Clear Cover Cache forgets the covers line, Clear Track Durations the tracks line; the pill is waiting at the next Home open.
     m = home_machine(3, stamp=stamp_text(3), start=False)
@@ -1159,21 +1104,22 @@ def check_tests(ctx):
 
 def unsupported_tests(ctx):
     """Settings Files' Unsupported Files (patch/setfiles.c, patch/covlist.c kind 2, patch/m1plus.c; docs/modules/settings.md "Settings Files"): the fixed table of retired
-    files is the list of tools/pod_pages.py RETIRED_FILES, named nowhere else in patch/, never a guard file or a setting file; the count row and its chevron; the list of the
-    present files, a tap deletes one after a confirm; Delete Unsupported Files deletes them all after a confirm, and says so when there are none."""
+    files is the list of tools/pod_pages.py RETIRED_FILES, named nowhere else in patch/, never a guard file or a setting file; setfiles_old_* count/present/delete;
+    Delete Unsupported Files deletes them all after a confirm, and says so when there are none."""
     expect, P = ctx.expect, pod_pages
     FP = P.FILES_PAGE
     D, S = '/mnt/data/', '/mnt/data/m1plus/'
-    d_i = next(i for i, r in enumerate(P.DEVELOPER_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.FILES_PAGE_INDEX)
     ix = {r.label: i for i, r in enumerate(FP.rows)}
     confirms = lambda m: [c[1] for c in m.calls if c[0] == 'confirm']
     unlinks = lambda m: [c[1] for c in m.calls if c[0] == 'unlink']
-    shown = lambda m, label: [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == m.widgets[f'pod_value{ix[label]}']][-1]
-    sens = lambda m, label: m.props.get((m.widgets[f'pod_row{ix[label]}'], 'sensitive'))
-    chevron = lambda m: [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets['pod_chevron']][-1]
     COUNT, DELETE = 'Unsupported Files', 'Delete Unsupported Files'
     ASK_ONE = 'Delete this unsupported file?'
     ASK_ALL = 'Delete all unsupported files?'
+
+    def count_str(m):
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_info_str'], a0=P.ACT_SFOLD, a1=P.INFO_SFOLD, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
 
     # 1. The table: the C list and the Python list are the same; no other source names one of them; none is a guard file, a setting file or the folder.
     src = open(os.path.join(ROOT, 'patch', 'setfiles.c'), encoding='utf-8').read()
@@ -1189,96 +1135,59 @@ def unsupported_tests(ctx):
     expect(not set(P.RETIRED_FILES) & current, 'no retired file is a guard file, the folder or a current setting file')
     expect(FP.rows[-2].label == COUNT and FP.rows[-1].label == DELETE, 'the page ends with the Unsupported Files card')
 
-    RET =[D + 'm1plus-albums', D + 'm1plus-albums.tmp', D + 'm1plus-kbzh', S + 'recently-played']   # table order: albums, its .tmp, kbzh, recently-played
+    RET = [D + 'm1plus-albums', D + 'm1plus-albums.tmp', D + 'm1plus-kbzh', S + 'recently-played']   # table order: albums, its .tmp, kbzh, recently-played
     CUR = {S + 'albums-view': b'1', S + 'home-menu': b'6502\n', S + 'radio-view': b'0', S + 'appearance-accent': b'3\n', D + 'm1plus-start': b'1\n'}
 
-    def files_machine(retired=(), extra_fs=None):
+    def files_machine(retired=()):
         m = Machine()
-        for n in ['btn_return', 'btn_backtoplayer', 'pod_chevron'] + [f'{p}{i}' for p in ('pod_row', 'pod_value', 'pod_label') for i in range(len(FP.rows))]:
-            m.widget(n)
         m.present.add(S.rstrip('/'))
         m.fs.update(CUR)
         for p in retired: m.fs[p] = b'x'
-        m.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{P.DEVELOPER_PAGE_INDEX}'] + 12 * d_i, count=6000000)
+        m.opened_lists = []
+        base_hook = m._hook
+        def hook(u, address, size, d):
+            if address == PSYMS['lvcovlist_open']:
+                m.opened_lists.append((u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1), u.reg_read(UC_MIPS_REG_A2)))
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return base_hook(u, address, size, d)
+        m._hook = hook; m.handlers[PSYMS['lvcovlist_open']] = 'lvcovlist_open'
+        m.call(PSYMS['setfiles_open'], count=6000000)
         return m
 
     def tap(m, label, yes):
         m.confirm_yes = yes
         m.calls.clear()
-        m.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{P.FILES_PAGE_INDEX}'] + 12 * ix[label], count=3000000)
+        m.call(PSYMS['pod_row_exec'], a0=P.FILES_PAGE_INDEX, a1=ix[label], count=3000000)
 
-    def list_geometry(m):
-        """The list page's widgets as covlist_tests builds them (window > list_view > scroll_view > view_grid), so rows can be painted and tapped."""
-        for n in ['label_title', 'label_status', 'label_row_title', 'label_row_sub', 'view_grid', 'covlist_scrollview']: m.widget(n)
-        win, lv, sv = m.alloc(0x80), m.alloc(0x80), m.alloc(0x180)
-        m.u.mem_write(sv, bytes(0x180))
-        for w, y, h, parent in ((win, 30, 450, 0), (lv, 50, 400, win), (sv, 0, 400, lv)):
-            for off, v in ((4, y), (8, 320), (0xc, h), (0x44, parent)): m.setword(w + off, v)
-        m.setword(sv + 0x70, SV_VT); m.setword(sv + 8, 310); m.props[(sv, 'h')] = 400   # the view's height, read by widget_get_prop_int "h"
-        m.windows = {'m1plus_covlist': win}
-        m.widgets['covlist_scrollview'] = sv
-        view = m.widgets['view_grid']
-        for off, v in ((4, 0), (8, 320), (0xc, 400), (0x44, sv)): m.setword(view + off, v)
-        m.mem_geometry, m.live_scroll = True, frozenset({sv})
-        m.cl_win = win
+    def old_names(m):
+        out, buf = [], m.alloc(128)
+        for k in range(2 * len(P.RETIRED_FILES)):
+            if m.call(PSYMS['setfiles_old_present'], a0=k, count=200000):
+                m.u.mem_write(buf, bytes(128))
+                m.call(PSYMS['setfiles_old_name'], a0=k, a1=buf, a2=128, count=200000)
+                out.append((k, m.read_cstr(buf)))
+        return out
 
-    def paint(m):
-        e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], m.alloc(0x80))
-        m.texts.clear()
-        m.call(PSYMS['cv_on_paint'], a0=0, a1=e, count=40000000)
-        return [t for t, _ in m.texts]
-
-    SCREEN_Y0 = 30 + 50
-
-    def tap_row(m, r, t0):
-        m.touch('down', 100, SCREEN_Y0 + 64 * r + 20, t0, fn='cv_on_down'); m.touch('up', 100, SCREEN_Y0 + 64 * r + 20, t0 + 80, fn='cv_on_up')
-
-    # 2. The count row: its value is the number of retired files there at the open; a chevron and the tap only while it is not zero.
+    # 2. The count: number of retired files present at open.
     m = files_machine(RET)
-    expect(shown(m, COUNT) == '4' and sens(m, COUNT) == 1 and chevron(m) == 1, f'four retired files: the count is 4, tappable, with a chevron ({shown(m, COUNT)})')
+    expect(count_str(m) == '4' and m.call(PSYMS['setfiles_old_count'], count=200000) == 4, f'four retired files: the count is 4 ({count_str(m)})')
     m = files_machine(())
-    expect(shown(m, COUNT) == '0' and sens(m, COUNT) == 0 and chevron(m) == 0, 'none: the count is 0, the row takes no tap, no chevron')
+    expect(count_str(m) == '0' and m.call(PSYMS['setfiles_old_count'], count=200000) == 0, 'none: the count is 0')
     m = files_machine([D + 'm1plus-albums', D + 'm1plus-mix.art'])
-    expect(shown(m, COUNT) == '2', 'the count is of the files that are there')
+    expect(count_str(m) == '2', 'the count is of the files that are there')
 
-    # 3. The list: the present files in table order, the name and under it the folder; a tap asks, No deletes nothing, Yes deletes that file and its row.
+    # 3. Opening the Unsupported Files row delegates to lvcovlist_open(kind=2), and setfiles_old_* lists/deletes single entries.
     m = files_machine(RET)
-    list_geometry(m)
     tap(m, COUNT, True)
-    expect(('widget_set_tr_text', m.widgets['label_title'], 'Unsupported Files') in m.calls and ('window_open', 'm1plus_covlist') in m.calls, 'a tap on the count opens the list, titled Unsupported Files')
-    titles = ['m1plus-albums', 'm1plus-albums.tmp', 'm1plus-kbzh', 'recently-played']
-    folders = ['/mnt/data', '/mnt/data', '/mnt/data', '/mnt/data/m1plus']
-    expect(paint(m) == titles + folders, f'the rows are the present files in table order: name, then folder ({paint(m)})')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
-    m = files_machine(RET)
-    list_geometry(m)
-    tap(m, COUNT, True)
-    m.confirm_yes = False
+    expect(m.opened_lists == [(2, 0, 0)], f'Unsupported Files row calls lvcovlist_open(2, 0, 0) ({m.opened_lists})')
+    entries = old_names(m)
+    expect([p for _, p in entries] == RET, f'present entries in table order ({entries})')
     m.calls.clear()
-    tap_row(m, 1, 1000)
-    expect(confirms(m) == [ASK_ONE] and not unlinks(m) and D + 'm1plus-albums.tmp' in m.fs, 'a tap on a row asks; No unlinks nothing')
-    m.confirm_yes = True
-    m.calls.clear()
-    tap_row(m, 1, 2000)
-    expect(unlinks(m) == [D + 'm1plus-albums.tmp'] and D + 'm1plus-albums.tmp' not in m.fs and D + 'm1plus-albums' in m.fs, 'Yes: exactly that file is unlinked')
-    expect(paint(m) == ['m1plus-albums', 'm1plus-kbzh', 'recently-played'] + ['/mnt/data', '/mnt/data', '/mnt/data/m1plus'], 'its row is gone, the others are redrawn in order')
-    m.calls.clear()
-    m.call(PSYMS['on_page_fg'], a0=P.FILES_PAGE_INDEX, a1=0, count=3000000)
-    expect(shown(m, COUNT) == '3' and chevron(m) == 1, 'back on Settings Files the count reads 3 (no file is read again)')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
+    expect(m.call(PSYMS['setfiles_old_delete'], a0=entries[1][0], count=2000000) == 0 and unlinks(m) == [D + 'm1plus-albums.tmp']
+           and D + 'm1plus-albums.tmp' not in m.fs and D + 'm1plus-albums' in m.fs and count_str(m) == '3',
+           'setfiles_old_delete unlinks exactly that file and updates the count to 3')
 
-    # 4. Emptying the list: the last file goes, the status says No unsupported files and the view hides.
-    m = files_machine([D + 'm1plus-kbzh'])
-    list_geometry(m)
-    tap(m, COUNT, True)
-    m.confirm_yes = True
-    m.calls.clear()
-    tap_row(m, 0, 3000)
-    expect(unlinks(m) == [D + 'm1plus-kbzh'] and ('widget_set_tr_text', m.widgets['label_status'], 'No unsupported files') in m.calls and ('widget_set_visible', m.widgets['view_grid'], 0) in m.calls,
-           'the last file: deleted, the status says No unsupported files, the list view hides')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
-
-    # 5. Delete Unsupported Files: a confirm; Yes unlinks every retired file that is there and none else, then the count reads 0 and a toast says so.
+    # 4. Delete Unsupported Files: a confirm; Yes unlinks every retired file that is there and none else, then the count reads 0 and a toast says so.
     m = files_machine(RET + [D + 'm1plus-cfsort'])
     tap(m, DELETE, False)
     expect(confirms(m) == [ASK_ALL] and not unlinks(m) and all(p in m.fs for p in RET), 'No: the confirm is asked, nothing is unlinked')
@@ -1286,27 +1195,11 @@ def unsupported_tests(ctx):
     table = set(P.RETIRED_FILES) | {p + '.tmp' for p in P.RETIRED_FILES}
     expect(set(RET + [D + 'm1plus-cfsort']) <= set(unlinks(m)) <= table, f'Yes: every retired file that is there is unlinked, and only retired paths ({sorted(unlinks(m))})')
     expect(not any(p in m.fs for p in RET) and all(p in m.fs for p in CUR), 'the files are gone, the settings and the guard file stay')
-    expect(toasts(m) == ['Unsupported files deleted'] and shown(m, COUNT) == '0' and sens(m, COUNT) == 0 and chevron(m) == 0,
-           f'the toast, and the count reads 0 with no tap or chevron ({toasts(m)}, {shown(m, COUNT)})')
+    expect(toasts(m) == ['Unsupported files deleted'] and count_str(m) == '0',
+           f'the toast, and the count reads 0 ({toasts(m)}, {count_str(m)})')
     m = files_machine(())
     tap(m, DELETE, True)
     expect(not confirms(m) and toasts(m) == ['No unsupported files'] and not unlinks(m), 'none there: the toast No unsupported files, no confirm, nothing deleted')
-
-    # 6. A delete while scrolled to the bottom: the offset moves back to the new bottom (rows x 64 less the 400 px view), and to 0 once the rows fit.
-    m = files_machine(P.RETIRED_FILES[:9])
-    list_geometry(m)
-    tap(m, COUNT, True)
-    sv = m.widgets['covlist_scrollview']
-    def tap_at(r, off, t0):   # row r as it is drawn at scroll offset off (the press lands on it through widget_to_local)
-        y = SCREEN_Y0 + 64 * r + 20 - off
-        m.touch('down', 100, y, t0, fn='cv_on_down'); m.touch('up', 100, y, t0 + 80, fn='cv_on_up')
-    m.setword(sv + O['SC_YOFF'], 9 * 64 - 400)
-    for r, off, want_off in ((8, 176, 112), (7, 112, 48), (6, 48, 0)):
-        m.calls.clear()
-        tap_at(r, off, 1000 * (r + 1))
-        expect(unlinks(m) and m.word(sv + O['SC_YOFF']) == want_off and ('widget_set_prop_int', sv, 'yoffset', want_off) in m.calls,
-               f'delete at offset {off}: the offset is {want_off} (rows {r}) ({m.word(sv + O["SC_YOFF"])})')
-    m.call(PSYMS['cv_on_destroy'], a0=0, a1=0, count=3000000)
 
     m.set_language('zh_CN')
     expect(all(m.tr(k) != k for k in ('Unsupported Files', 'Delete Unsupported Files', ASK_ONE, ASK_ALL, 'Unsupported files deleted', 'No unsupported files')), 'the new texts are translated')

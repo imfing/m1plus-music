@@ -1,9 +1,9 @@
 # Parametric EQ
 
 **Sources:** `patch/peq.c` / `peq.h` (engine, parser, record), `patch/peq_player.c` (hciplayer
-filter), `patch/peq_ui.c` (Equalizer page), `patch/peqlib.c` (Presets page), `patch/peqpage.c`
-(Preset page), `patch/peqband.c` (band page), `patch/autoeq.c` and `AutoEq` in `patch/pcnet.c`
-(download), `patch/tenband.c` (10-Band editor), `patch/peqout.c` (per-output EQ);
+filter), `patch/lvpeq.c` / `lvpeq.h` + `patch/lvgl/lvcard.c` + `patch/lvgl/lvpeq_draw.c` (LVGL EQ
+suite), `patch/peq_ui.c` / `peqlib.c` / `peqpage.c` / `peqband.c` / `autoeq.c` / `tenband.c` (shared
+helpers and AWTK fallback), `AutoEq` in `patch/pcnet.c` (download), `patch/peqout.c` (per-output EQ);
 `tools/mod_player.py` (hciplayer patch), `tools/peq_graph.py` and `tools/tenband_model.py`
 (page models), `build_peq_page` / `build_peqpage_page` in `tools/pod_ui.py`.
 User instructions: [equalizer guide](../equalizer-guide.md).
@@ -107,7 +107,8 @@ from `raw.githubusercontent.com` (about 0.85 MB, 22 sources), and a result's
 source, and the grey line says which. The request layer and job slot are in
 [network](network.md); `PN_KIND_EQ` uses the one job slot.
 
-- **Page:** its own window `m1plus_autoeq`, built like Radio's search level: Back, the title
+- **Page:** pushed inside the LVGL EQ suite (`patch/lvpeq.c` + `patch/lvkb.c`) with an embedded
+  keyboard and live result list; AWTK fallback window `m1plus_autoeq` (`patch/autoeq.c`): Back,
   "AutoEq", Now Playing's disc, a search field, a keyboard, and one list of two-line rows (name,
   `Source · Kind[ · Target]`) with a trailing download arrow, a spinning ring or a white check.
 - **The list on the card:** `/mnt/mmc/.m1plus/autoeq/index.md` plus an `updated` stamp. A list that
@@ -255,11 +256,16 @@ headphone EQ.
   names the file (a deleted file's slots point at the 10-Band EQ with the switch off). Open pages
   reload when the output changes.
 
-## Equalizer page (`patch/peq_ui.c`)
+## Equalizer page (`patch/lvpeq.c`, `patch/lvgl/lvpeq_draw.c`)
 
 **Settings > Playback > EQ** (its value is Off, the preset that plays, or the 10-Band curve name)
-and stock's All Playback Settings > Equalizer open it. It is a [Settings cards](settings.md) page,
-neutral white and grey.
+and stock's All Playback Settings > Equalizer open the single-window LVGL Equalizer suite
+(`lvpeq_open` / `lvpeq_tenband_open` in `patch/lvpeq.c` on `lvc_view` in `patch/lvgl/lvcard.c` +
+`patch/lvgl/lvpeq_draw.c` + `patch/lvkb.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), which hosts
+Equalizer, 10-Band EQ (`LVC_CUST_TENBAND`, 0.5 dB steps), Curve/Preamp pickers, Presets, Preset detail
+(`LVC_CUST_PEQGRAPH`, 252-column log response curve), Band editor (with `lvc_numpad_open` and Prev/Next
+band navigation) and AutoEq (with scroll-to-top on query change and drag-to-dismiss keyboard) in one
+internal view stack.
 
 - **Card 1:** the Equalizer switch (stock's own handler) and the grey output line.
 - **Card 2:** the picker: **10-Band EQ**, then every APO / AutoEq `.txt` in `/mnt/mmc/EQ` sorted by

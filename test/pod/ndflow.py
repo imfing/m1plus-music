@@ -9,11 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 SS = sibling('sbsrc')
-AP = sibling('albumpage')
 SA = SS.SA
-SG = AP.SG
-AL = sibling('albums')
-AR = sibling('artists')
 DATA = os.path.join(os.path.dirname(HERE), 'data', 'navidrome')
 LS_ALBUMS, LS_SONGS = SS.LS_ALBUMS, SS.LS_SONGS
 ALBUM_INDEX = 34   # "netBloc Vol. 42", 11 songs: its row in the album list fixture
@@ -30,10 +26,6 @@ def fixture(name):
 def cover_file(cover=COVER_ID): return '%s/%08x-168.jpg' % (SA.COVERS, SA.fnv(cover))
 
 
-class NAM(AP.AM, SS.SM):
-    """The album page's machine (stock lists, widgets) with the Navidrome card machine of sbsrc (the stock deque copy, the scripted libcurl, the cache dir)."""
-
-
 def demo_site(**routes):
     base = dict(getAlbumList2={'body': fixture('albumlist.json')}, getArtists={'body': SA.ok_json(artists={'index': []})}, getPlaylists={'body': SA.ok_json(playlists={})},
                 getStarred2={'body': fixture('starred.json')}, getAlbum={'body': fixture('album.json')}, getCoverArt={'body': SA.JPEG})
@@ -43,86 +35,9 @@ def demo_site(**routes):
     return site
 
 
-class NSM(SG.SongsMachine, SS.SM):
-    """The Songs page's machine with the Navidrome card machine of sbsrc."""
-
-
-def songs_page_machine(site=None):
-    """The Songs page's machine (the stock lists' widgets) with a saved server, the card, Wi-Fi and the demo site."""
-    saved = SG.SongsMachine
-    SG.SongsMachine = NSM
-    try:
-        m = SG.list_machine(['Stock'])
-    finally:
-        SG.SongsMachine = saved
-    m.dirs.update({'/mnt/mmc', '/mnt/mmc/.m1plus'})
-    m.present.add(SA.PCN.CA)
-    m.reuse_heap = True
-    m.fs['/dev/urandom'] = bytes(range(1, 65))
-    m.put(SA.CONF, b'http://nd.example:4533|alice|secret')
-    m.curl_site = site or demo_site()
-    m.card_mounted = True
-    m.wifi = 4
-    m.heap_cost = {}
-    m.top_main = m.window
-    return m
-
-
-class NARM(SS.SM, ListMachine):
-    """The Artists page's machine with the Navidrome card machine of sbsrc."""
-
-
-def artists_page_machine(site=None):
-    """The Artists page's machine (with the Albums page's widgets, so a tap opens the artist's albums) with a saved server, the card, Wi-Fi and the demo site."""
-    m = artists_machine(cls=NARM, albums_page=True)
-    m.dirs.update({'/mnt/mmc', '/mnt/mmc/.m1plus'})
-    m.present.add(SA.PCN.CA)
-    m.reuse_heap = True
-    m.fs['/dev/urandom'] = bytes(range(1, 65))
-    m.put(SA.CONF, b'http://nd.example:4533|alice|secret')
-    m.curl_site = site or demo_site()
-    m.card_mounted = True
-    m.wifi = 4
-    m.heap_cost = {}
-    m.fs[AL.ALBUMS_FILE] = b'1\n'
-    return m
-
-
-def albums_page_machine(site=None):
-    """The Albums page's machine (also an artist's albums) with a saved server, the card, Wi-Fi and the demo site."""
-    m = AL.albums_machine(30, cls=SS.SM)
-    m.dirs.update({'/mnt/mmc', '/mnt/mmc/.m1plus'})
-    m.present.add(SA.PCN.CA)
-    m.reuse_heap = True
-    m.fs['/dev/urandom'] = bytes(range(1, 65))
-    m.put(SA.CONF, b'http://nd.example:4533|alice|secret')
-    m.curl_site = site or demo_site()
-    m.card_mounted = True
-    m.wifi = 4
-    m.heap_cost = {}
-    m.fs[AL.ALBUMS_FILE] = b'1\n'
-    return m
-
-
 def page_machine(site=None):
-    """An album page machine with a saved server (conf, card, Wi-Fi) and the demo site."""
-    saved = AP.AM
-    AP.AM = NAM
-    try:
-        m = AP.album_machine(n=1, cover=None)
-    finally:
-        AP.AM = saved
-    m.dirs.update({'/mnt/mmc', '/mnt/mmc/.m1plus'})
-    m.present.add(SA.PCN.CA)
-    m.reuse_heap = True
-    m.fs['/dev/urandom'] = bytes(range(1, 65))
-    m.put(SA.CONF, b'http://nd.example:4533|alice|secret')
-    m.curl_site = site or demo_site()
-    m.card_mounted = True
-    m.wifi = 4
-    m.heap_cost = {}
-    m.images['file://' + cover_file()] = (168, 168, bytes(RED + (255,)) * (168 * 168))   # (what the decoder makes of the JPEG the server sent)
-    return m
+    """The card machine with a saved server (conf, card, Wi-Fi) and the demo site."""
+    return SS.machine(site or demo_site())
 
 
 def synced(m):
@@ -137,29 +52,6 @@ def album_row(m, index=ALBUM_INDEX):
     return m.deques[h][index]
 
 
-def open_nd(m, row):
-    """The Albums page's tap: album_open_src(&lib_nd, ...) on the row; the worker thread it started is kept in m.thread."""
-    m.thread = None
-    m.calls = []
-    return m.call(PSYMS['album_open_src'], a0=SS.LIB, a1=AP.ALBUMS, a2=row, count=900000000)
-
-
-def tick(m):
-    """The page's gen timer once; the worker thread a request started is kept in m.thread."""
-    m.thread = None
-    m.top_main = m.window   # m1_is_top: the page re-reads its list only while it is in front
-    m.call(PSYMS['ab_on_gen'], count=900000000)
-
-
-def shows(m): return AP.vis(m, 'view_grid')[0], AP.vis(m, 'label_status')[0]   # (the track list, the "No songs" line)
-def meta(m): return AP.utf(m.wtext[m.widgets['ab_meta']])
-
-
-def titles(m):
-    texts = AP.paint(m)[1]
-    return [t for (t, r), st in texts if st == 'label_row_title']
-
-
 def views(m, name): return m.curl_site.views().count(name)
 
 
@@ -168,102 +60,56 @@ def drain_all(m, th):
 
 
 def album(ctx):
+    """An album's tracks: what a page reads when it opens and each time the source's gen moves (patch/lvsrc.c lsrc_poll)."""
     expect = ctx.expect
-    # 1. the realistic sequence: the Albums page queued its covers (the queue takes six), then a tap
-    m = page_machine()
-    synced(m)
-    row = album_row(m)
+    KEY = '6dGMsiesuYw9lti9yGIGWY'
+    read = lambda m, row: SS.listing(m, LS_SONGS, row, run=False)[1]
+    gen_ = lambda m: SS.call(m, SS.F_GEN, SS.LIB)
+    state_ = lambda m: SA.state(m, SA.K['ALBUM'], KEY)[0]
+    # 1. the Albums page queued its covers (the queue takes six), then a tap
+    m = page_machine(); synced(m); row = album_row(m)
     m.thread = None
-    asked = [SA.call(m, 'sba_cover', f'cv-{i}') for i in range(10)]
-    th0 = m.thread
-    expect(asked == [0] * 6 + [SA.R['QFULL']] * 4 and th0, f'the Albums page\'s covers fill six queue slots, the rest are refused ({asked})')
-    r = open_nd(m, row)
-    th = m.thread or th0
-    expect(r == 0 and shows(m) == (1, 0) and AP.vis(m, 'ab_spin')[0] == 1, f'the page opens with its header and the spinner, not "No songs", while the album is on its way ({r}, {shows(m)})')
-    expect(SA.state(m, SA.K['ALBUM'], '6dGMsiesuYw9lti9yGIGWY')[0] == SA.ST['LOAD'], 'getAlbum is queued behind the covers')
+    asked = [SA.call(m, 'sba_cover', f'cv-{i}') for i in range(10)]; th = m.thread
+    expect(asked == [0] * 6 + [SA.R['QFULL']] * 4 and th, f'the covers fill six queue slots, the rest are refused ({asked})')
+    g = gen_(m)
+    expect(read(m, row) == [] and state_(m) == SA.ST['LOAD'], 'getAlbum is queued behind the covers, no rows yet')
     drain_all(m, th)
     expect(m.curl_site.views().index('getAlbum') < m.curl_site.views().index('getCoverArt'), f'the worker takes the list before the covers ({m.curl_site.views()[-9:]})')
-    tick(m)
-    expect(shows(m) == (1, 0) and meta(m) == '2013 \xb7 11 tracks', f'the album page lists the 11 tracks of the demo album ({shows(m)}, {meta(m)!r})')
-    expect('Feij\xe3o' in titles(m), f'the first track is drawn ({titles(m)[:3]})')
-    expect(views(m, 'getAlbum') == 1, 'one request for the album')
-    # 2. the header cover: the file the source names is decoded (a demo cover id, the Navidrome folder)
-    expect(cover_file() not in m.fs and SA.state(m, SA.K['COVER'], COVER_ID)[0] == SA.ST['LOAD'] and m.thread, 'the page\'s own cover (refused behind the six covers) was asked for when the page read again')
-    drain_all(m, m.thread)
-    m.top_main = m.window   # m1_is_top: the shared cover poll only runs for the page in front
-    m.call(PSYMS['ls_cover_tick'], count=80000000)
-    expect(cover_file() in m.fs, f'the cover was fetched into the Navidrome folder ({cover_file()})')
-    blits = AP.paint(m)[0]
-    expect(any(b[2][2] == O['AH_ART'] and b[0] in m.bitmaps for b in blits) and m.win_colors(), 'the header shows the cover picture and the page is tinted from it')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # 3. a request that failed once is made again 10 seconds later, without anything else moving the generation
+    rs = read(m, row)
+    expect(gen_(m) != g and len(rs) == 11 and utf8(rs[0]['title']) == 'Feij\xe3o' and views(m, 'getAlbum') == 1, f'the gen moved: the 11 tracks, one request ({len(rs)})')
+    # 2. a request that failed is made again 10 seconds later, without anything else moving the gen
     calls = [0]
 
     def flaky(url, o):
         calls[0] += 1
         return {'rc': 6} if calls[0] == 1 else {'body': fixture('album.json')}
-    m = page_machine(demo_site(getAlbum=flaky))
-    synced(m)
-    open_nd(m, album_row(m))
-    drain_all(m, m.thread)
-    tick(m)
-    expect(shows(m) == (0, 1) and views(m, 'getAlbum') == 1 and SA.state(m, SA.K['ALBUM'], '6dGMsiesuYw9lti9yGIGWY')[0] == SA.ST['FAIL'], 'the first request failed: "No songs", the status is FAIL')
-    tick(m)
-    expect(m.thread is None, 'not asked again at once')
+    m = page_machine(demo_site(getAlbum=flaky)); synced(m); row = album_row(m)
+    m.thread = None; read(m, row); drain_all(m, m.thread)
+    expect(read(m, row) == [] and state_(m) == SA.ST['FAIL'] and m.thread is None, 'the first request failed: not asked again at once')
+    g = gen_(m); expect(gen_(m) == g, 'nor does the gen move')
     m.clock += 11000
-    tick(m)
-    expect(m.thread is not None, 'ten seconds on the page reads again and asks again')
-    drain_all(m, m.thread)
-    tick(m)
-    expect(shows(m) == (1, 0) and meta(m) == '2013 \xb7 11 tracks' and views(m, 'getAlbum') == 2, f'and the tracks appear ({shows(m)}, {meta(m)!r})')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # 4. a full queue refuses the request: it is asked for again a moment later
-    m = page_machine()
-    synced(m)
-    row = album_row(m)
+    expect(gen_(m) != g, 'ten seconds on it does'); read(m, row); expect(m.thread is not None, 'and the read asks again')
+    drain_all(m, m.thread); expect(len(read(m, row)) == 11 and views(m, 'getAlbum') == 2, 'the tracks')
+    # 3. a full queue refuses the request: it is asked for again a moment later
+    m = page_machine(); synced(m); row = album_row(m)
+    m.thread = None
     for i in range(8): SA.call(m, 'sba_fetch_album', f'other{i}')
     th = m.thread
-    open_nd(m, row)
-    expect(SA.state(m, SA.K['ALBUM'], '6dGMsiesuYw9lti9yGIGWY')[0] == SA.ST['NONE'] and shows(m) == (1, 0), 'eight requests wait: the album is refused (QFULL), asked again at the next read: the spinner, not "No songs"')
-    drain_all(m, th)
-    m.clock += 2000
-    tick(m)
-    expect(m.thread is not None, 'a second and a half on, the page reads again and asks')
-    drain_all(m, m.thread)
-    tick(m)
-    expect(shows(m) == (1, 0) and meta(m) == '2013 \xb7 11 tracks', f'the tracks appear ({shows(m)})')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # 5. no Wi-Fi when the album was tapped: the guard refuses it; when the Wi-Fi is back the next read asks
-    m = page_machine()
-    synced(m)
-    row = album_row(m)
-    m.wifi = -1
-    open_nd(m, row)
-    expect(m.thread is None and shows(m) == (0, 1), 'no Wi-Fi: nothing asked, "No songs"')
-    m.wifi = 4
-    m.clock += 11000
-    tick(m)
-    expect(m.thread is not None, 'the Wi-Fi is back: the next read asks')
-    drain_all(m, m.thread)
-    tick(m)
-    expect(shows(m) == (1, 0), 'and the tracks appear')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
-
-    # 6. an album the server answers with no songs is final: it is not asked for again and again
-    empty = json.loads(fixture('album.json'))
-    empty['subsonic-response']['album']['song'] = []
-    m = page_machine(demo_site(getAlbum={'body': json.dumps(empty).encode()}))
-    synced(m)
-    open_nd(m, album_row(m))
-    drain_all(m, m.thread)
-    tick(m)
-    m.clock += 60000
-    for _ in range(4): tick(m)
-    expect(shows(m) == (0, 1) and views(m, 'getAlbum') == 1, f'an answer with no songs is not asked for again ({views(m, "getAlbum")} requests)')
-    m.call(PSYMS['ab_on_destroy'], count=4000000)
+    expect(read(m, row) == [] and state_(m) == SA.ST['NONE'], 'eight requests wait: refused')
+    drain_all(m, th); g = gen_(m); m.clock += 2000
+    expect(gen_(m) != g, 'a second and a half on the gen moves'); m.thread = None; read(m, row); drain_all(m, m.thread)
+    expect(len(read(m, row)) == 11, 'the tracks')
+    # 4. no Wi-Fi when the album was tapped
+    m = page_machine(); synced(m); row = album_row(m)
+    m.wifi = -1; m.thread = None; expect(read(m, row) == [] and m.thread is None, 'no Wi-Fi: nothing asked'); g = gen_(m)
+    m.wifi = 4; m.clock += 11000
+    expect(gen_(m) != g, 'back: the gen moves'); read(m, row); drain_all(m, m.thread); expect(len(read(m, row)) == 11, 'the tracks')
+    # 5. an album the server answers with no songs is final
+    empty = json.loads(fixture('album.json')); empty['subsonic-response']['album']['song'] = []
+    m = page_machine(demo_site(getAlbum={'body': json.dumps(empty).encode()})); synced(m); row = album_row(m)
+    m.thread = None; read(m, row); drain_all(m, m.thread); m.clock += 60000
+    for _ in range(4): gen_(m); read(m, row)
+    expect(views(m, 'getAlbum') == 1, f'not asked for again and again ({views(m, "getAlbum")} requests)')
 
 
 def gen(ctx):
@@ -355,41 +201,6 @@ def artist_pl(ctx):
         expect(SA.state(m, SA.K['ARTIST'], ARTIST_ID)[0] == SA.ST['OK'] and SA.call(m, 'sba_gen') != g0, f'covers={covers}: the answer was stored and moved the gen ({SA.state(m, SA.K["ARTIST"], ARTIST_ID)})')
         h, rs, asked = SS.listing(m, LS_ALBUMS, arow)
         expect(len(rs) == 4 and rs[3]['id'] == -2, f'covers={covers}: three albums and the All Songs row ({[r["title"] for r in rs]})')
-        # the Artists page on the real list, a tap on the artist's row
-        m = artists_page_machine(site())
-        synced(m)
-        m.call(PSYMS['artists_open_src'], a0=SS.LIB, count=60000000)
-        names = AR.shown(m)
-        expect('Back On Earth' in names, f'covers={covers}: the Artists page lists the real artists ({len(names)}, {names[:3]})')
-        m.thread = None
-        for i in range(covers): SA.call(m, 'sba_cover', f'cv-{i}')
-        th0 = m.thread
-        m.thread = None
-        AR.artists_tap(m, names.index('Back On Earth'), starts=[st for st, _ in AR.Model(names).secs])
-        th = m.thread or th0
-        expect(('window_open', 'm1plus_albums') in m.calls and th, f'covers={covers}: the tap opens the albums page and starts getArtist ({m.names()[-6:]}, {th})')
-        drain_all(m, th)
-        m.call(PSYMS['al_on_gen'], count=900000000)
-        expect(AL.vis(m, 'view_grid')[0] == 1 and AL.vis(m, 'label_status')[0] == 0 and AL.content_h(m) == O['AL_HEAD_END'] - O['PH_SHIFT'] + AL.RGAP + 2 * AL.PITCH,
-               f'covers={covers}: three albums and All Songs (two grid rows) under the artist header (name, pills; a source artist has no circle) from the Artists page\'s tap ({AL.vis(m, "view_grid")}, {AL.vis(m, "label_status")}, {AL.content_h(m)})')
-        # the artist's albums page (the Artists page's tap): opened empty, the worker runs, the page's gen timer reads it again
-        m = albums_page_machine(site())
-        synced(m)
-        arow = row_named(m, SS.LS_ARTISTS, 'Back On Earth')
-        m.thread = None
-        for i in range(covers): SA.call(m, 'sba_cover', f'cv-{i}')
-        th0 = m.thread
-        m.thread = None
-        r = m.call(PSYMS['albums_open_src'], a0=SS.LIB, a1=arow, count=900000000)
-        th = m.thread or th0
-        expect(r == 0 and AL.vis(m, 'label_status')[0] == 0, f'covers={covers}: the artist page opens with the sync\'s albums of the artist, no empty line ({r})')
-        drain_all(m, th)
-        m.call(PSYMS['al_on_gen'], count=900000000)
-        blits, texts = AL.settle(m)
-        titles_, _ = AL.grid_texts(m, texts)
-        expect(len(titles_) == 4,
-               f'covers={covers}: the page shows three albums and All Songs after the gen timer ({sorted(titles_)}, {AL.vis(m, "label_status")})')
-        m.call(PSYMS['al_on_destroy'], count=4000000)
         # a playlist's tap
         m = page_machine(site())
         synced(m)
@@ -403,21 +214,6 @@ def artist_pl(ctx):
         expect(SA.state(m, SA.K['PLAYLIST'], PL_ID)[0] == SA.ST['OK'], f'covers={covers}: getPlaylist stored ({SA.state(m, SA.K["PLAYLIST"], PL_ID)}, {m.curl_site.views()[-4:]})')
         h, rs, asked = SS.listing(m, SS.LS_PLAYLISTS, prow)
         expect(len(rs) == 40, f'covers={covers}: the playlist lists its 40 tracks ({len(rs)})')
-        # the playlist's Songs page (the Playlists page's tap): opened empty, the worker runs, the page's gen timer reads it again
-        m = songs_page_machine(site())
-        synced(m)
-        prow = row_named(m, SS.LS_PLAYLISTS, 'On Repeat')
-        m.thread = None
-        for i in range(covers): SA.call(m, 'sba_cover', f'cv-{i}')
-        th0 = m.thread
-        m.thread = None
-        r = m.call(PSYMS['songs_open_src_in'], a0=SS.LIB, a1=SS.LS_PLAYLISTS, a2=prow, a3=m.cstr('On Repeat'), count=900000000)
-        th = m.thread or th0
-        expect(r == 0 and SG.vis(m, 'label_status')[0] == 0 and SG.vis(m, 'view_grid')[0] == 1 and SG.vis(m, 'sg_spin')[0] == 1, f'covers={covers}: the playlist page opens with the spinner, not the empty line ({r})')
-        drain_all(m, th)
-        m.call(PSYMS['sg_on_gen'], count=900000000)
-        expect(SG.vis(m, 'view_grid')[0] == 1 and m.word(m.sv + SG.SC_VH) > 40 * SG.ROW, f'covers={covers}: the page shows the 40 tracks after the gen timer ({SG.vis(m, "view_grid")}, {m.word(m.sv + SG.SC_VH)})')
-        m.call(PSYMS['sg_on_destroy'], count=4000000)
     # sbn_urlenc leaves no terminator: with a dirty stack (the request URL is a stack buffer) the id-only requests must still be exactly the expected URLs
     site_ = site()
     m = page_machine(site_)
@@ -430,31 +226,16 @@ def artist_pl(ctx):
         drain_all(m, m.thread)
     ids = [(u.split('/rest/')[1].split('.view')[0], u.split('&id=')[1]) for u in site_.urls if '&id=' in u]
     expect(('getArtist', ARTIST_ID) in ids and ('getPlaylist', PL_ID) in ids, f'a dirty stack: getArtist and getPlaylist URLs end with exactly the id ({ids})')
-    # the artist page's All Songs tile hands the source its own record (ID_ALL_SONGS, the artist's id in the path): the artist's songs, never getAlbum(artist id)
-    site_ = site()
-    m = albums_page_machine(site_)
-    synced(m)
+    # the artist's All Songs row (ID_ALL_SONGS, the artist's id in the path) is its own scope: the artist's songs, never getAlbum(artist id)
+    site_ = site(); m = page_machine(site_); synced(m)
     arow = row_named(m, SS.LS_ARTISTS, 'Back On Earth')
-    m.thread = None
-    r = m.call(PSYMS['albums_open_src'], a0=SS.LIB, a1=arow, count=900000000)
-    th = m.thread
-    drain_all(m, th)
-    m.call(PSYMS['al_on_gen'], count=900000000)
-    AL.settle(m)
-    scopes = []
-    m.u.hook_add(UC_HOOK_CODE, lambda u, a, sz, _: scopes.append(u.reg_read(UC_MIPS_REG_A2)), begin=PSYMS['songs_open_src_in'], end=PSYMS['songs_open_src_in'])
+    SS.listing(m, LS_ALBUMS, arow); h, rs, _ = SS.listing(m, LS_ALBUMS, arow)
+    rec = m.deques[h][-1]
+    expect((rs[-1]['id'], rs[-1]['path']) == (-2, 'nd://' + ARTIST_ID), f'the All Songs row ({rs[-1]})')
     n0 = len(site_.urls)
-    m.thread = None
-    AL.tap_at(m, 250, AL.TOP + AL.RGAP + AL.PITCH + 10)
-    rec = scopes[0] if scopes else 0
-    got = (m.word(rec + O['REC_ID']) - (1 << 32), m.read_cstr(m.word(rec + O['REC_PATH']))) if rec else None
-    expect(got == (-2, 'nd://' + ARTIST_ID), f'the All Songs tile opens the Songs page on its own record, ID_ALL_SONGS with the artist\'s id in the path ({got})')
-    drain_all(m, m.thread or th)
-    SS.listing(m, SS.LS_SONGS, rec)
-    drain_all(m, m.thread or th)
+    for _ in range(4): SS.listing(m, SS.LS_SONGS, rec)
     asked = [(u.split('/rest/')[1].split('.view')[0], u.split('&id=')[1] if '&id=' in u else '') for u in site_.urls[n0:] if 'getCoverArt' not in u]
-    expect(len(asked) == 3 and ('getAlbum', ARTIST_ID) not in asked and all(v == 'getAlbum' for v, _ in asked),
-           f'the artist\'s songs are the albums\' tracks (getAlbum of each album), never getAlbum(artist id) ({asked})')
+    expect(len(asked) == 3 and ('getAlbum', ARTIST_ID) not in asked and all(v == 'getAlbum' for v, _ in asked), f'getAlbum of each album ({asked})')
 
 
 def state(ctx):

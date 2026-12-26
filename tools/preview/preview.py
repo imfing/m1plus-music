@@ -337,105 +337,111 @@ def main():
         out = a.out or os.path.join(build.ROOT, 'out/preview/release-preview.png')
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     raw = os.path.join(work, RAW)
+    has_ui = lambda name: os.path.exists(os.path.join(raw, 'ui', name))
+    outdir = os.path.dirname(os.path.abspath(out))
     s = PI.Side(work, True); s.mark = lambda *a: None   # no C/K markers here
-    PI.eq_bars(s).save(os.path.join(os.path.dirname(os.path.abspath(out)), 'eqmark.png'))   # the EQ mark: off, on, on with Line Out, the pull-down's bar
-    PI.sleep_bars(s).save(os.path.join(os.path.dirname(os.path.abspath(out)), 'sleepbar.png'))   # the Sleep Timer icon: off, on, on with EQ and Line Out, the pull-down's bar
-    PI.lineout_bars(s).save(os.path.join(os.path.dirname(os.path.abspath(out)), 'lineout.png'))   # the Line Out pill: bar off / on, then the pull-down's bar copies on
-    run('preview_recent_albums.py', work, os.path.dirname(os.path.abspath(out)))   # recent-songs-view.png, recent-album-view.png: Recently Added's two views (docs/modules/recent-albums.md)
-    run('preview_ndserver.py', work, os.path.dirname(os.path.abspath(out)))   # nd-server.png, nd-signin-*.png: the Navidrome Server page and its Sign In page (docs/modules/subsonic.md)
-    run('preview_ndroot.py', work, os.path.dirname(os.path.abspath(out)))   # nd-root-*.png: the Subsonic root page (status glyphs, footer, collapse, the Search + "..." capsule and its card)
-    run('preview_ndfolders.py', work, os.path.dirname(os.path.abspath(out)))   # nd-folders-*.png: the Subsonic Folders browser (docs/modules/subsonic.md)
-    run('preview_batthist.py', work, os.path.join(os.path.dirname(os.path.abspath(out)), 'batthist.png'))   # batthist.png: Settings > Battery with Battery History off, empty and with a day of data (docs/modules/batthist.md)
-    run('preview_split.py', work, os.path.dirname(os.path.abspath(out)))   # split-*.png: Settings > Library > Split Artists (the row, the page off and on; docs/modules/settings.md)
-    run('preview_accent.py', work, os.path.dirname(os.path.abspath(out)))   # accent-black/picker/tinted/tints.png and uic2/: the Accent + Background palette (docs/modules/accent.md)
+    PI.eq_bars(s).save(os.path.join(outdir, 'eqmark.png'))   # the EQ mark: off, on, on with Line Out, the pull-down's bar
+    PI.sleep_bars(s).save(os.path.join(outdir, 'sleepbar.png'))   # the Sleep Timer icon: off, on, on with EQ and Line Out, the pull-down's bar
+    PI.lineout_bars(s).save(os.path.join(outdir, 'lineout.png'))   # the Line Out pill: bar off / on, then the pull-down's bar copies on
+    if has_ui('m1plus_albums.bin'): run('preview_recent_albums.py', work, outdir)
+    if has_ui('m1plus_ndserver.bin'): run('preview_ndserver.py', work, outdir)
+    if has_ui('m1plus_ndroot.bin'): run('preview_ndroot.py', work, outdir)
+    if has_ui('m1plus_ndfolders.bin'): run('preview_ndfolders.py', work, outdir)
+    if has_ui('m1plus_battery.bin'): run('preview_batthist.py', work, os.path.join(outdir, 'batthist.png'))
+    if has_ui('m1plus_artistsplit.bin'): run('preview_split.py', work, outdir)
+    if has_ui('m1plus_settings.bin') and has_ui('m1plus_menu.bin'): run('preview_accent.py', work, outdir)
     with tempfile.TemporaryDirectory() as t:
         p = lambda n: os.path.join(t, n)
         run('preview_lockscreen.py', raw, p('lock.png'), f'release={raw}/ui/screensaver_page.bin',
             f'release={raw}/ui/screensaver_page.bin,idle,charging,pct=40', '--wallpaper', 'stock')
-        outdir = os.path.dirname(os.path.abspath(out))   # lock-mini.png: the Lock Screen "Mini Player" layout (setting lockscreen-layout = 1): playing over the stock and a busy wallpaper, nothing queued
         run('preview_lockscreen.py', raw, os.path.join(outdir, 'lock-mini.png'), f'large={raw}/ui/screensaver_page.bin', f'mini={raw}/ui/screensaver_page.bin,mini',
             f'mini idle={raw}/ui/screensaver_page.bin,mini,idle', '--wallpaper', 'stock')
         run('preview_lockscreen.py', raw, os.path.join(outdir, 'lock-mini-busy.png'), f'mini={raw}/ui/screensaver_page.bin,mini', '--wallpaper', 'busy')
-        run('preview_cover.py', work, p('cf.png'), p('land.png'))
+        cf = land = None
+        if has_ui('m1plus_cover.bin'):
+            run('preview_cover.py', work, p('cf.png'), p('land.png'))
+            cf, land = Image.open(p('cf.png')).convert('RGB'), Image.open(p('land.png')).convert('RGB')
         run('preview_battery.py', work, p('bat.png'))
-        lock, cf, bat, land = (Image.open(p(n + '.png')).convert('RGB') for n in ('lock', 'cf', 'bat', 'land'))
+        lock, bat = (Image.open(p(n + '.png')).convert('RGB') for n in ('lock', 'bat'))
     panel = lambda im, i, n: im.crop((i * im.width // n, 0, (i + 1) * im.width // n, im.height))
     home, home3 = PI.home(s, 0).convert('RGB'), PI.home(s, 2).convert('RGB')
-    menu = menu_page(s, None, home=True)
-    bar1 = minibar_page(s, 'Blue in Green (Remastered, Mono Version)', 'Miles Davis', (70, 110, 190), scroll=0)
-    bar3 = minibar_page(s, 'Blue in Green (Remastered, Mono Version)', 'Miles Davis', (70, 110, 190), scroll=0, blur=False)
-    bar2 = minibar_page(s, 'Gloomy Sunday', 'Billie Holiday', None, playing=False, scroll=0)
-    bar_args = ('Blue in Green (Remastered, Mono Version)', 'Miles Davis', (70, 110, 190))
-    sh6top = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS,), scroll=0)
-    sh6 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS,), scroll=None)
-    sh5 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS[:5],), scroll=None)
-    sh3 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS[:3],), scroll=None)
-    sh1 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS[:1],), scroll=None)
-    for name, panel_im in (('shelf-home-top', sh6top), ('shelf-6-albums-end', sh6), ('shelf-5-albums-end', sh5), ('shelf-3-albums-end', sh3), ('shelf-1-album-end', sh1)):   # the panels alone, for tools/peek.py crops
-        panel_im.save(os.path.join(os.path.dirname(os.path.abspath(out)), name + '.png'))
-    sett = PS.draw_page(s, 'm1plus_settings').convert('RGB')
-    homeset = PS.draw_page(s, 'm1plus_homeset').convert('RGB')
-    cfset = PS.draw_page(s, 'm1plus_library').convert('RGB')
-    shuf = PI.pod_page(s, 'm1plus_shuffle', 3).convert('RGB')
-    ctl = controls(s, work).convert('RGB')
     bars, bars_same = PI.bars_compare(s); bars = bars.convert('RGB')
-    custom = b'2301458j-6a\n'   # Albums, Artists, Now Playing, Cover Flow, Songs, Playlists, Folders, Settings: Shuffle and Genres are hidden; Shuffle and Favorites are turned off Extras
-    mm_def, mm_cust = mainmenu_page(s, None), mainmenu_page(s, custom)
-    pd_def, pd_cust = pulldown_page(s, None), pulldown_page(s, b'2063-1457\n')
-    xc_def, xc_cust = extrascfg_page(s, None), extrascfg_page(s, custom)
-    menu_cust = menu_page(s, custom)
-    extras = extras_page(s, None)
-    extras_cust = extras_page(s, custom)
-    art0, art1 = artists_page(s).convert('RGB'), artists_page(s, True).convert('RGB')
-    art2 = artists_page(s, to='K', touched='K').convert('RGB')
-    gen, comp = artists_page(s, other='Genres').convert('RGB'), artists_page(s, other='Composers').convert('RGB')
-    art_card, art_card_z, gen_card = artists_page(s, card=True).convert('RGB'), artists_page(s, rev=True, card=True).convert('RGB'), artists_page(s, other='Genres', card=True).convert('RGB')
-    art_z, art_z_k = artists_page(s, rev=True).convert('RGB'), artists_page(s, rev=True, to='K', touched='K').convert('RGB')
-    for name, panel_im in (('artists-top', art0), ('artists-jump-K', art2), ('artists-album', art1), ('artists-genres', gen), ('artists-card', art_card), ('artists-card-za', art_card_z), ('genres-card', gen_card), ('artists-za', art_z)):   # the panels alone, for tools/peek.py crops
-        panel_im.save(os.path.join(os.path.dirname(os.path.abspath(out)), name + '.png'))
-    import preview_songs as PSG   # the Songs page's Sort card (patch/viewsort.c): Title A-Z, Recently Added Oldest First, Title Z-A over the reversed list
-    keep = PSG.SONGS
-    songs_cards = [('songs-top', PSG.page(s)), ('songs-card', PSG.page(s, menu=True)), ('songs-card-recent', PSG.page(s, menu=True, order=(3, True))),
-                   ('songs-recent-card', PSG.page(s, title=PSG.tr(s, 'Recently Added'), menu='recent')), ('songs-recent-albums-card', PSG.page(s, title=PSG.tr(s, 'Recently Added'), menu='albums')),
-                   ('songs-list-card', PSG.page(s, title=PSG.tr(s, 'Favorites'), menu='list')), ('songs-genre-card', PSG.page(s, scroll=200, title='Alternative & Punk', menu='select', search=False)),
-                   ('songs-artist', PSG.page(s, scroll=200, title='Miles Davis', artist=True))]
-    PSG.SONGS = keep[::-1]
-    songs_cards.append(('songs-card-za', PSG.page(s, menu=True, order=(0, True))))
-    songs_cards.append(('songs-za', PSG.page(s)))
-    PSG.SONGS = keep
-    for name, panel_im in songs_cards:
-        panel_im.convert('RGB').save(os.path.join(os.path.dirname(os.path.abspath(out)), name + '.png'))
-    for name, panel_im in (('albums-artist-grid', PI.albums_grid(s, artist=True)), ('albums-artist-list', PI.albums_list(s, pressed=-1, artist=True))):   # the panels alone, for tools/peek.py crops
-        panel_im.convert('RGB').save(os.path.join(os.path.dirname(os.path.abspath(out)), name + '.png'))
+    cols = [('Home page 1', home), ('Home page 3: the M1+ Music icon', home3)]
+    if has_ui('m1plus_menu.bin') and has_ui('m1plus_settings.bin') and has_ui('m1plus_albums.bin'):
+        menu = menu_page(s, None, home=True)
+        bar1 = minibar_page(s, 'Blue in Green (Remastered, Mono Version)', 'Miles Davis', (70, 110, 190), scroll=0)
+        bar3 = minibar_page(s, 'Blue in Green (Remastered, Mono Version)', 'Miles Davis', (70, 110, 190), scroll=0, blur=False)
+        bar2 = minibar_page(s, 'Gloomy Sunday', 'Billie Holiday', None, playing=False, scroll=0)
+        bar_args = ('Blue in Green (Remastered, Mono Version)', 'Miles Davis', (70, 110, 190))
+        sh6top = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS,), scroll=0)
+        sh6 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS,), scroll=None)
+        sh5 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS[:5],), scroll=None)
+        sh3 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS[:3],), scroll=None)
+        sh1 = minibar_page(s, *bar_args, shelf=(SHELF_ALBUMS[:1],), scroll=None)
+        for name, panel_im in (('shelf-home-top', sh6top), ('shelf-6-albums-end', sh6), ('shelf-5-albums-end', sh5), ('shelf-3-albums-end', sh3), ('shelf-1-album-end', sh1)):
+            panel_im.save(os.path.join(outdir, name + '.png'))
+        sett = PS.draw_page(s, 'm1plus_settings').convert('RGB')
+        homeset = PS.draw_page(s, 'm1plus_homeset').convert('RGB')
+        cfset = PS.draw_page(s, 'm1plus_library').convert('RGB')
+        shuf = PI.pod_page(s, 'm1plus_shuffle', 3).convert('RGB')
+        ctl = controls(s, work).convert('RGB')
+        custom = b'2301458j-6a\n'
+        mm_def, mm_cust = mainmenu_page(s, None), mainmenu_page(s, custom)
+        pd_def, pd_cust = pulldown_page(s, None), pulldown_page(s, b'2063-1457\n')
+        xc_def, xc_cust = extrascfg_page(s, None), extrascfg_page(s, custom)
+        menu_cust = menu_page(s, custom)
+        extras = extras_page(s, None)
+        extras_cust = extras_page(s, custom)
+        art0, art1 = artists_page(s).convert('RGB'), artists_page(s, True).convert('RGB')
+        art2 = artists_page(s, to='K', touched='K').convert('RGB')
+        gen, comp = artists_page(s, other='Genres').convert('RGB'), artists_page(s, other='Composers').convert('RGB')
+        art_card, art_card_z, gen_card = artists_page(s, card=True).convert('RGB'), artists_page(s, rev=True, card=True).convert('RGB'), artists_page(s, other='Genres', card=True).convert('RGB')
+        art_z, art_z_k = artists_page(s, rev=True).convert('RGB'), artists_page(s, rev=True, to='K', touched='K').convert('RGB')
+        for name, panel_im in (('artists-top', art0), ('artists-jump-K', art2), ('artists-album', art1), ('artists-genres', gen), ('artists-card', art_card), ('artists-card-za', art_card_z), ('genres-card', gen_card), ('artists-za', art_z)):
+            panel_im.save(os.path.join(outdir, name + '.png'))
+        import preview_songs as PSG
+        keep = PSG.SONGS
+        songs_cards = [('songs-top', PSG.page(s)), ('songs-card', PSG.page(s, menu=True)), ('songs-card-recent', PSG.page(s, menu=True, order=(3, True))),
+                       ('songs-recent-card', PSG.page(s, title=PSG.tr(s, 'Recently Added'), menu='recent')), ('songs-recent-albums-card', PSG.page(s, title=PSG.tr(s, 'Recently Added'), menu='albums')),
+                       ('songs-list-card', PSG.page(s, title=PSG.tr(s, 'Favorites'), menu='list')), ('songs-genre-card', PSG.page(s, scroll=200, title='Alternative & Punk', menu='select', search=False)),
+                       ('songs-artist', PSG.page(s, scroll=200, title='Miles Davis', artist=True))]
+        PSG.SONGS = keep[::-1]
+        songs_cards.append(('songs-card-za', PSG.page(s, menu=True, order=(0, True))))
+        songs_cards.append(('songs-za', PSG.page(s)))
+        PSG.SONGS = keep
+        for name, panel_im in songs_cards:
+            panel_im.convert('RGB').save(os.path.join(outdir, name + '.png'))
+        for name, panel_im in (('albums-artist-grid', PI.albums_grid(s, artist=True)), ('albums-artist-list', PI.albums_list(s, pressed=-1, artist=True))):
+            panel_im.convert('RGB').save(os.path.join(outdir, name + '.png'))
+        cols += [('M1+ Music menu as Home (no top bar)', menu),
+                 ('Mini player bar: playing, long title', bar1), ('Mini player bar: paused, no cover', bar2), ('Mini player bar: backdrop blur off', bar3),
+                 ('Home menu with the Recently Played shelf below the rows (list at the top)', sh6top), ('Scrolled to the end: the shelf above the bar, 6 albums (one with no cache file)', sh6), ('Scrolled to the end: 5 albums', sh5), ('Scrolled to the end: 3 albums', sh3),
+                 ('Scrolled to the end: 1 album', sh1),
+                 ('Settings page', sett), ('Settings > Library', cfset), ('Settings > Home Screen', homeset), ('Shuffle page', shuf),
+                 ('Settings > Main Menu (default: Cover Flow ... Playlists shown, the rest hidden)', mm_def), ('Main Menu after customising (Shuffle, Genres hidden)', mm_cust),
+                 ('Settings > Appearance > Control Center (default: all eight tiles)', pd_def), ('Control Center: Button Lock, Wi-Fi, Playback, Gain shown; the rest hidden', pd_cust),
+                 ('Settings > Extras (default: every hidden item listed, under the headers)', xc_def), ('Settings > Extras: Shuffle and Favorites turned off', xc_cust),
+                 ('The menu with that list', menu_cust), ('Extras (default menu: Play, Library, Collections, Tools under their headers)', extras),
+                 ('Extras with Shuffle, Genres hidden, Shuffle and Favorites off', extras_cust), ('Artists: Artist mode (navbar: "..." | Now Playing)', art0), ('Artists: the "..." card (Search Artists, Show: Artists ticked, Name A–Z)', art_card), ('Artists: the card with Name Z–A', art_card_z), ('Artists: Name Z–A (sections Z to A, # last)', art_z), ('Artists: Z–A, the rail jumps to K', art_z_k), ('Genres: the card (Name alone)', gen_card), ('Artists: the rail jumps to K (bubble, pinned header, the small title)', art2), ('Artists: Album Artist mode', art1), ('Genres (the Artists page on class 0xf006: no toggle)', gen), ('Composers (class 0xf005)', comp),
+                 ('Albums: grid view (navbar: Cover Flow, "...", Now Playing)', PI.albums_grid(s).convert('RGB')),
+                 ('Albums: list mode (row 2 pressed)', PI.albums_list(s).convert('RGB')),
+                 ("An artist's albums: grid, Play / Shuffle under the large title, the year under each album", PI.albums_grid(s, artist=True).convert('RGB')),
+                 ("An artist's albums: list mode", PI.albums_list(s, pressed=-1, artist=True).convert('RGB')),
+                 ('Albums: grid scrolled past the large title (the small title in the navbar)', PI.albums_grid(s, scroll=120).convert('RGB')),
+                 ('Albums: list scrolled past the large title (the small title in the navbar)', PI.albums_list(s, scroll=120).convert('RGB')),
+                 ('Albums: the "..." card (Search Albums first; Grid and Artist ticked, A–Z)', PI.albums_card(s).convert('RGB')),
+                 ('Albums: the "..." card over the list (List and Recently Added ticked, Oldest First)', PI.albums_card(s, list_mode=True, current=2, rev=True).convert('RGB')),
+                 ('Albums, one artist: the "..." card (no Artist row, 288 px; Title ticked)', PI.albums_card(s, current=0, scoped=True).convert('RGB')),
+                 ('Playlists: a 2x2 mosaic of each playlist\'s albums (4, 2, 3, 1, 0 and 7 albums)', PI.playlists_grid(s).convert('RGB')),
+                 ('Playlists: the list-plus button\'s card (New Playlist, Import, Export, Delete Playlists)', PI.playlists_grid(s, menu='actions').convert('RGB')),
+                 ('Playlists: the "..." card (Grid, List, Name)', PI.playlists_grid(s, menu='more', pressed=-1).convert('RGB')),
+                 ('Playlists: list mode (row 2 pressed)', PI.playlists_grid(s, list_mode=True).convert('RGB')),
+                 ('Pull-down, toggles and sliders', ctl)]
+    if cf is not None: cols.append(('Artist Cover Flow', panel(cf, 2, 3)))
+    cols += [('Status bar: real (top), pull-down; below, their difference x16 (' + ('identical' if bars_same else 'DIFFER') + ')', bars),
+             ('Lock screen over the default wallpaper (playing, idle + charging)', lock)]
+    if land is not None: cols.append(('Cover Flow landscape (Settings > Library > Landscape; player held turned counter-clockwise)', land))
     pad, lab = 12, 20
-    cols = [('Home page 1', home), ('Home page 3: the M1+ Music icon', home3), ('M1+ Music menu as Home (no top bar)', menu),
-            ('Mini player bar: playing, long title', bar1), ('Mini player bar: paused, no cover', bar2), ('Mini player bar: backdrop blur off', bar3),
-            ('Home menu with the Recently Played shelf below the rows (list at the top)', sh6top), ('Scrolled to the end: the shelf above the bar, 6 albums (one with no cache file)', sh6), ('Scrolled to the end: 5 albums', sh5), ('Scrolled to the end: 3 albums', sh3),
-            ('Scrolled to the end: 1 album', sh1),
-            ('Settings page', sett), ('Settings > Library', cfset), ('Settings > Home Screen', homeset),('Shuffle page', shuf),
-            ('Settings > Main Menu (default: Cover Flow ... Playlists shown, the rest hidden)', mm_def), ('Main Menu after customising (Shuffle, Genres hidden)', mm_cust),
-            ('Settings > Appearance > Control Center (default: all eight tiles)', pd_def), ('Control Center: Button Lock, Wi-Fi, Playback, Gain shown; the rest hidden', pd_cust),
-            ('Settings > Extras (default: every hidden item listed, under the headers)', xc_def), ('Settings > Extras: Shuffle and Favorites turned off', xc_cust),
-            ('The menu with that list', menu_cust), ('Extras (default menu: Play, Library, Collections, Tools under their headers)', extras),
-            ('Extras with Shuffle, Genres hidden, Shuffle and Favorites off', extras_cust), ('Artists: Artist mode (navbar: "..." | Now Playing)', art0), ('Artists: the "..." card (Search Artists, Show: Artists ticked, Name A–Z)', art_card), ('Artists: the card with Name Z–A', art_card_z), ('Artists: Name Z–A (sections Z to A, # last)', art_z), ('Artists: Z–A, the rail jumps to K', art_z_k), ('Genres: the card (Name alone)', gen_card), ('Artists: the rail jumps to K (bubble, pinned header, the small title)', art2), ('Artists: Album Artist mode', art1), ('Genres (the Artists page on class 0xf006: no toggle)', gen), ('Composers (class 0xf005)', comp),
-            ('Artist Cover Flow', panel(cf, 2, 3)),
-            ('Albums: grid view (navbar: Cover Flow, "...", Now Playing)', PI.albums_grid(s).convert('RGB')),
-            ('Albums: list mode (row 2 pressed)', PI.albums_list(s).convert('RGB')),
-            ("An artist's albums: grid, Play / Shuffle under the large title, the year under each album", PI.albums_grid(s, artist=True).convert('RGB')),
-            ("An artist's albums: list mode", PI.albums_list(s, pressed=-1, artist=True).convert('RGB')),
-            ('Albums: grid scrolled past the large title (the small title in the navbar)', PI.albums_grid(s, scroll=120).convert('RGB')),
-            ('Albums: list scrolled past the large title (the small title in the navbar)', PI.albums_list(s, scroll=120).convert('RGB')),
-            ('Albums: the "..." card (Search Albums first; Grid and Artist ticked, A–Z)', PI.albums_card(s).convert('RGB')),
-            ('Albums: the "..." card over the list (List and Recently Added ticked, Oldest First)', PI.albums_card(s, list_mode=True, current=2, rev=True).convert('RGB')),
-            ('Albums, one artist: the "..." card (no Artist row, 288 px; Title ticked)', PI.albums_card(s, current=0, scoped=True).convert('RGB')),
-            ('Playlists: a 2x2 mosaic of each playlist\'s albums (4, 2, 3, 1, 0 and 7 albums)', PI.playlists_grid(s).convert('RGB')),
-            ('Playlists: the list-plus button\'s card (New Playlist, Import, Export, Delete Playlists)', PI.playlists_grid(s, menu='actions').convert('RGB')),
-            ('Playlists: the "..." card (Grid, List, Name)', PI.playlists_grid(s, menu='more', pressed=-1).convert('RGB')),
-            ('Playlists: list mode (row 2 pressed)', PI.playlists_grid(s, list_mode=True).convert('RGB')),
-            ('Pull-down, toggles and sliders', ctl),
-            ('Status bar: real (top), pull-down; below, their difference x16 (' + ('identical' if bars_same else 'DIFFER') + ')', bars),
-            ('Lock screen over the default wallpaper (playing, idle + charging)', lock),
-            ('Cover Flow landscape (Settings > Library > Landscape; player held turned counter-clockwise)', land)]
     # rows of panels, packed left to right
     rows = [cols[i:i + 3] for i in range(0, len(cols), 3)]
     wid = max(sum(i.width for _, i in r) + pad * (len(r) + 1) for r in rows)

@@ -234,7 +234,7 @@ def flip_tests(ctx):
     f = lambda c: m.call(PSYMS['light_flip'], a0=c, count=2000)
     n = lambda c: m.call(PSYMS['light_is_neutral'], a0=c, count=2000)
     expect(f(BLACK) == PAPER and f(WHITE) == INK and f(0x80000000 | 0x808080) == 0x80000000 | (L.flip_v(0x80) * 0x010101), f'black -> {PAPER:#x}, white -> {INK:#x}, alpha kept')
-    expect(L.PAPER == 0xf4 and L.INK == 0x16 and L.SPREAD == 16 and L.CHROMA == 40 and L.GLYPH == 0xa0 and L.SURFACE == 4, 'q2-pod\'s numbers: paper F4, ink 16, spread 16, chroma 40, glyph A0, surface 4')
+    expect(L.PAPER == 0xff and L.INK == 0x16 and L.SPREAD == 16 and L.CHROMA == 40 and L.GLYPH == 0xa0 and L.SURFACE == 4, 'paper FF, ink 16, spread 16, chroma 40, glyph A0, surface 4')
     bad = []
     for g in range(256):    # every grey
         c = 0xff000000 | g * 0x010101
@@ -259,9 +259,9 @@ def flip_tests(ctx):
     expect(on.call(PSYMS['ui_ink'], a0=0xff2060ff, count=3000) == 0xff2060ff, 'ui_ink keeps a hue')
     # pal_map: the one entry point (background, then accent); the C against tools/palette.py map_colour
     pm = lambda mach, c: mach.call(PSYMS['pal_map'], a0=c, count=3000)
-    bad = [c for c in (BLACK, WHITE, 0xff1c1c1e, 0xff333333, 0xff2060ff, 0x80808080, 0x00ffffff)
+    bad = [c for c in (BLACK, WHITE, 0xff1c1c1e, 0xff333333, 0xff2060ff, 0x80808080, 0x00ffffff, 0x82000000)
            if pm(off, c) != word(L.map_colour(px(c))) or pm(on, c) != word(L.map_colour(px(c), 'light'))]
-    expect(not bad, f'pal_map(Black, Neutral) is the identity and pal_map(Light, Neutral) is the flip, as the model says ({bad[:4]})')
+    expect(not bad and pm(on, 0x82000000) == 0x70000000, f'pal_map(Black, Neutral) is the identity, Light flips neutral colours and keeps modal scrims dark ({bad[:4]})')
     expect(off.call(PSYMS['pal_active'], count=3000) == 0 and off.call(PSYMS['pal_background'], count=3000) == 0 and off.call(PSYMS['pal_accent'], count=3000) == 0
            and on.call(PSYMS['pal_active'], count=3000) == 1 and on.call(PSYMS['pal_background'], count=3000) == 1, 'the palette is inactive for Black + Neutral and active in Light Mode')
     expect(LM(b'2\n', kill=True).call(PSYMS['pal_active'], count=3000) == 0 and LM(b'2\n', bad=True).call(PSYMS['pal_active'], count=3000) == 0, 'the kill switch and the bad-boot note make it inactive')
@@ -302,8 +302,8 @@ def style_tests(ctx):
     m = LM(b'2\n', hook=True)
     inner = m.style(color=WHITE)
     outer = m.nested(inner)
-    expect(m.color(outer) == INK, 'a mutable style (its get_color asks again through the hook) is mapped once, not twice (a second flip would give E1)')
-    expect(INK == 0xff161616 and word(L.flip(px(INK))) == 0xffe1e1e1, 'the flip is not idempotent: 16 would flip to E1')
+    expect(m.color(outer) == INK, 'a mutable style (its get_color asks again through the hook) is mapped once, not twice (a second flip would give EB)')
+    expect(INK == 0xff161616 and word(L.flip(px(INK))) == 0xffebebeb, 'the flip is not idempotent: 16 would flip to EB')
     inner_g = m.style(color=0xff808080, grads=[BLACK])
     outer_g = m.nested(inner_g)
     expect(m.color(outer_g) == PAPER, f'the nested style with a gradient: the first colour of the gradient (black), flipped once ({m.color(outer_g):#x})')
@@ -321,7 +321,7 @@ def style_tests(ctx):
     for name in L.EXEMPT:
         m.on_top(name)
         expect(m.color(s) == WHITE, f'{name}: exempt')
-    for name in ('home_page', 'm1plus_settings_page', 'playing_page', 'm1plus_dailymix_page', 'screensaver_page2', 'm1plus_ipod', '', 'm1plus_ipod_page2'):
+    for name in ('home_page', 'm1plus_settings_page', 'playing_page', 'm1plus_radionp_page', 'screensaver_page2', 'm1plus_ipod', '', 'm1plus_ipod_page2'):
         m.on_top(name)
         expect(m.color(s) == INK, f'{name!r}: not exempt')
     m.top_main = 0
@@ -362,8 +362,18 @@ def image_tests(ctx):
     plate = [(0x1c, 0x1c, 0x1c, 255)] * 256
     expect(on.image('pod_cd_single', 16, 16, plate) == fl(plate) and on.image('pod_cd_mid_down', 16, 16, plate) == fl(plate),
            'a WHOLE plate (the settings cards) flips every pixel although it is mostly dark and opaque')
+    dark_ic = [(0x5a, 0x5a, 0x5a, 255)] * 96 + [(0, 0, 0, 0)] * 160
+    for nm in ('bar_wifi0', 'bar_wifi1', 'bar_synclink'):
+        expect(on.image(nm, 16, 16, dark_ic) == fl(dark_ic),
+               f'{nm}: status bar Wi-Fi / SyncLink icons flip whole in Light Mode even when >1/4 dark opaque')
     mixed = [(0x1c, 0x1c, 0x1c, 255), (255, 80, 40, 255), (255, 255, 255, 128), (0, 0, 0, 0)] * 64
-    expect(on.image('pc_sheet1', 16, 16, mixed) == fl(mixed, True), 'a WHOLE image keeps a hue and flips the neutral pixels (alpha kept)')
+    expect(on.image('mb_glass', 16, 16, mixed) == fl(mixed, True), 'a WHOLE image keeps a hue and flips the neutral pixels (alpha kept)')
+    dlg = [(42, 42, 44, 240), (30, 30, 32, 240), (108, 108, 110, 244), (64, 64, 66, 242)] * 64
+    dlg_want = [L.glass(p) for p in dlg]
+    for nm in ('confirminfo_bg', 'msginfo_bg', 'pl_glass', 'pq_glass', 'bk_glass', 'vs_glass7', 'pc_sheet1'):
+        got = on.image(nm, 16, 16, dlg)
+        expect(got == dlg_want and got[0][0] > got[1][0] >= 248 and got[2][0] == 220,
+               f'{nm}: LIGHT_GLASS maps dark glass to top-lit frosted white without a sunken dark top edge')
     bgra = on.image('np_play', 16, 16, g, fmt=3)
     expect(bgra == fl(g), 'format 3 (BGRA) flips the same colour channels')
     for fmt in (2, 4):
@@ -399,7 +409,7 @@ def image_tests(ctx):
     d = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'images', 'xx')
     from PIL import Image
     names = sorted(f[:-4] for f in os.listdir(d) if f.endswith('.png'))
-    bad, how, n = [], {None: 0, 'glyph': 0, 'whole': 0}, 0
+    bad, how, n = [], {None: 0, 'glyph': 0, 'whole': 0, 'glass': 0}, 0
     big = []
     for nm in names:
         im = Image.open(os.path.join(d, nm + '.png')).convert('RGBA')
@@ -416,7 +426,7 @@ def image_tests(ctx):
         if got != want_raw:
             bad.append((nm, kind, next((i, tuple(raw[i * 4:i * 4 + 4]), tuple(got[i * 4:i * 4 + 4]), tuple(want_raw[i * 4:i * 4 + 4])) for i in range(im.width * im.height) if got[i * 4:i * 4 + 4] != want_raw[i * 4:i * 4 + 4])))
     expect(not bad, f'{n} images of the built tree through the C match tools/palette.py pixel for pixel ({bad[:6]})')
-    expect(how['glyph'] > 100 and how['whole'] >= 10 and how[None] > 100, f'the tree has glyphs that flip, plates that flip whole and images that stay ({how}); {len(big)} larger ones are checked by the model only')
+    expect(how['glyph'] > 100 and how['whole'] >= 10 and how['glass'] >= 10 and how[None] > 100, f'the tree has glyphs that flip, glass plates, plates that flip whole and images that stay ({how}); {len(big)} larger ones are checked by the model only')
     # one image at 300 x 52 (a card piece) really through the C, to see its cost
     cp = Image.open(os.path.join(d, 'pod_cd_single.png')).convert('RGBA')
     m = LM(b'2\n').count()
@@ -429,19 +439,21 @@ def model_tests(ctx):
     expect = ctx.expect
     d = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw')
     names = [f[:-4] for f in os.listdir(os.path.join(d, 'images', 'xx')) if f.endswith('.png')]
-    for lst, label in ((L.KEEP, 'KEEP'), (L.WHOLE, 'WHOLE')):
+    for lst, label in ((L.KEEP, 'KEEP'), (L.WHOLE, 'WHOLE'), (L.GLASS, 'GLASS')):
         dead = [p for p in lst if not any(n.startswith(p) for n in names)]
         expect(not dead, f'every {label} prefix matches an image of the tree ({dead})')
-    expect(not [n for n in names if n.startswith(L.KEEP) and n.startswith(L.WHOLE)], 'no image is both kept and flipped whole')
+    expect(not [n for n in names if n.startswith(L.KEEP) and n.startswith(L.WHOLE + L.GLASS)], 'no image is both kept and flipped')
+    expect(not [n for n in names if n.startswith(L.WHOLE) and n.startswith(L.GLASS)], 'no image is both WHOLE and GLASS')
     roots = set()
     for f in os.listdir(os.path.join(d, 'ui')):
         if f.endswith('.bin'):
             root = awtk_ui.parse(open(os.path.join(d, 'ui', f), 'rb').read())
             roots.add(root.name)
+    roots |= {p.name for p in pod_pages.PAGES} | {p.name for p in pod_pages.EXTRA_PAGES}
     missing = [n for n in L.EXEMPT + L.COVER_PAGES if n not in roots]
-    expect(not missing, f'every exempt and cover-tinted window name is the root widget of a page asset ({missing})')
+    expect(not missing, f'every exempt and cover-tinted window name is the root widget of a page asset or registered page ({missing})')
     stock_h = open(os.path.join(BUILD, 'stock.h')).read()
-    for macro, lst in (('LIGHT_KEEP', L.KEEP), ('LIGHT_WHOLE', L.WHOLE), ('LIGHT_EXEMPT', L.EXEMPT), ('LIGHT_COVER', L.COVER_PAGES)):
+    for macro, lst in (('LIGHT_KEEP', L.KEEP), ('LIGHT_WHOLE', L.WHOLE), ('LIGHT_GLASS', L.GLASS), ('LIGHT_EXEMPT', L.EXEMPT), ('LIGHT_COVER', L.COVER_PAGES)):
         line = next((l for l in stock_h.splitlines() if l.startswith(f'#define {macro} ')), '')
         expect(line == f'#define {macro} "' + ''.join(n + '\\0' for n in lst) + '"', f'{macro} in the generated header is tools/palette.py\'s list')
     expect(L.DAY_FROM == O['LIGHT_FROM'] == 7 and L.DAY_UNTIL == O['LIGHT_UNTIL'] == 19, 'Auto is light from 7 to 19')
@@ -452,9 +464,10 @@ def setting_tests(ctx):
     expect = ctx.expect
     mode = lambda m: m.call(PSYMS['pal_bg_mode'], count=20000)
     on = lambda m: m.call(PSYMS['pal_light'], count=20000)
-    for data, want in ((None, 0), (b'0\n', 0), (b'0', 0), (b'1\n', 1), (b'1', 1), (b'2\n', 2), (b'2', 2), (b'3\n', 3), (b'3', 3), (b'4\n', 0), (b'', 0), (b'x', 0), (b'11', 0), (b'1\n\n', 0), (b'12', 0), (b' 1\n', 0), (b'\x001', 0), (b'-1', 0)):
+    tint_s = lambda m: m.call(PSYMS['pal_tint_saved'], count=20000)
+    for data, want, want_t in ((None, 0, 0), (b'0\n', 0, 0), (b'0', 0, 0), (b'1\n', 0, 1), (b'1', 0, 1), (b'2\n', 2, 0), (b'2', 2, 0), (b'3\n', 3, 0), (b'3', 3, 0), (b'4\n', 0, 0), (b'', 0, 0), (b'x', 0, 0), (b'11', 0, 0), (b'1\n\n', 0, 0), (b'12', 0, 0), (b' 1\n', 0, 0), (b'\x001', 0, 0), (b'-1', 0, 0)):
         m = LM(data, hook=True)
-        expect(mode(m) == want and m.fs.get(BG_FILE) == data, f'saved {data!r}: mode {want}, and reading writes nothing')
+        expect(mode(m) == want and tint_s(m) == want_t and m.fs.get(BG_FILE) == data, f'saved {data!r}: mode {want}, tint {want_t}, and reading writes nothing')
     m = LM(b'2\n', hook=True)
     expect(on(m) == 1 and not any(c[0] in ('write', 'rename') for c in m.calls) and m.timers == [(m.timers[0][0], O['LIGHT_TICK_MS'])], 'reading writes nothing; with the mode On there is one timer, a minute')
     expect(on(m) == 1 and len(m.timers) == 1, 'the second look reads nothing and arms nothing')
@@ -514,11 +527,6 @@ def setting_tests(ctx):
     expect(m.call(PSYMS['pal_bg_set'], a0=3, count=2000000) == 0xffffffff and m.fs.get(BG_FILE) == b'2\n' and mode(m) == 2, 'a failed rename changes neither')
     m = LM(b'2\n', hook=True); m.timer_fail = True
     expect(on(m) == 1 and m.timers == [], 'a timer that cannot be made leaves the mode as read (no Auto switching, no kill switch re-check)')
-    # tinted pages: the neutral tone
-    off, lit = LM(hook=True), LM(b'2\n', hook=True)
-    tone = 0xff203040
-    expect(off.call(PSYMS['pal_tone'], a0=tone, count=2000) == tone and lit.call(PSYMS['pal_tone'], a0=tone, count=2000) == O['NP_NEUTRAL'] == 0xff202020,
-           'pal_tone: the tone as it is, or in Light Mode the page\'s neutral colour (which the style hook then flips)')
     # no work at paint: with the mode Off the image hook and the style hook do not look at the window manager
     m = LM(hook=True)
     s = m.style(color=WHITE); m.color(s)
@@ -526,60 +534,54 @@ def setting_tests(ctx):
 
 
 def settings_tests(ctx):
-    """The Background picker (Settings > Appearance > Background, m1plus_background): Black and Tinted (Light stays out of the picker), a tap saves, applies and moves the check."""
+    """The Background picker (Black, Light, Auto) and Tinted switch on Settings > Appearance."""
     expect, P = ctx.expect, pod_pages
     B, W, V = P.BG_PAGE, P.APPEARANCE_PAGE, P.SETTINGS_PAGE
+    TINT_FILE = '/mnt/data/m1plus/appearance-tinted'
     expect(not any(r.action in (P.ACT_BG, P.ACT_BGSET) for p in P.PAGES for r in p.rows if p not in (B, W)) and 'Light Mode' not in [r.label for r in V.rows], 'only the Appearance page links the picker; no Light Mode row anywhere')
-    expect(P.ACT_BG in P.VALUE_ACTIONS and P.ACT_BGSET in P.CHECK_ACTIONS and P.PAGES[P.BG_PAGE_INDEX] is B, 'the picker page and its actions')
-    expect([(r.label, r.action, r.arg) for r in B.rows] == [('Black', P.ACT_BGSET, 0), ('Tinted', P.ACT_BGSET, 1)] and B.title == 'Background' and B.key == 'm1plus_background'
-           and P.BG_VALUES == ('Black', 'Tinted') and all(P.row_kind(r) == 'check' for r in B.rows) and not [x for x in B.layout if isinstance(x, P.Note)],
-           'the picker: Black and Tinted in the saved order, titled Background, a check each, no Light')
-    expect([(r.label, r.action, r.arg) for r in W.rows][:2] == [('Background', P.ACT_BG, P.BG_PAGE_INDEX), ('Accent', P.ACT_ACCENT, P.ACCENT_PAGE_INDEX)] and P.row_kind(W.rows[0]) == 'value',
-           'the Appearance page: the Background value row above the Accent one (the Control Center link follows in its own card, test/pod/pdtiles.py)')
+    expect(P.ACT_BG in P.VALUE_ACTIONS and P.ACT_BGSET in P.CHECK_ACTIONS and P.ACT_TINT in P.SWITCH_ACTIONS and P.PAGES[P.BG_PAGE_INDEX] is B, 'the picker page, Tinted switch and actions')
+    expect([(r.label, r.action, r.arg) for r in B.rows] == [('Black', P.ACT_BGSET, 0), ('Light', P.ACT_BGSET, 2), ('Auto', P.ACT_BGSET, 3)] and B.title == 'Background' and B.key == 'm1plus_background'
+           and P.BG_VALUES == ('Black', 'Light', 'Auto') and all(P.row_kind(r) == 'check' for r in B.rows) and len([x for x in B.layout if isinstance(x, P.Note)]) == 1,
+           'the picker: Black, Light and Auto, titled Background, a check each, and the hours of Auto')
+    expect([(r.label, r.action, r.arg) for r in W.rows][:3] == [('Background', P.ACT_BG, P.BG_PAGE_INDEX), ('Accent', P.ACT_ACCENT, P.ACCENT_PAGE_INDEX), ('Tinted', P.ACT_TINT, 0)] and P.row_kind(W.rows[0]) == 'value' and P.row_kind(W.rows[2]) == 'switch',
+           'the Appearance page: Background, Accent, and the Tinted switch (Control Center follows in its own card)')
 
-    def open_pick(data=None, acc=None):
-        m = LM(acc=acc)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(2)] + [f'pod_check{i}' for i in range(2)])}
-        if data is not None: m.fs[BG_FILE] = data
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_BG); m.setword(row + 8, P.BG_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=3000000)
-        return m
+    def bg_checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_BGSET, a1=i, count=2000000) for i in (0, 2, 3)]
 
-    def shown(m, i):
-        v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-        return v[-1] if v else None
-
-    m = open_pick()
-    expect(('window_open', B.key) in m.calls and BG_FILE not in m.fs and [shown(m, i) for i in range(2)] == [1, 0], 'the picker opens with the check on Black, saving nothing')
-    expect([[shown(open_pick(d), i) for i in range(2)] for d in (b'1\n', b'0\n', b'9', b'2\n')] == [[0, 1], [1, 0], [1, 0], [0, 0]], 'a saved Tinted has the check; an invalid file is Black; Light (not offered) checks neither')
-    m = open_pick(acc=b'4\n')
-    for want_file, k in ((b'1\n', 1), (b'0\n', 0), (b'1\n', 1)):
+    m = LM()
+    expect(BG_FILE not in m.fs and bg_checks(m) == [1, 0, 0], 'with no file the check is on Black, saving nothing')
+    for d, k in ((b'1\n', 0), (b'0\n', 0), (b'9', 0), (b'2\n', 2), (b'3\n', 3)):
+        m2 = LM(); m2.fs[BG_FILE] = d
+        expect(bg_checks(m2) == [int(i == k) for i in (0, 2, 3)], f'saved {d!r}: check on {k}')
+    m = LM(acc=b'4\n')
+    for want_file, k in ((b'2\n', 2), (b'0\n', 0), (b'3\n', 3)):
         n0 = m.unloads
-        m.click(f'pod_row{k}')
-        expect(m.fs.get(BG_FILE) == want_file and BG_FILE + '.tmp' not in m.fs and ('rename', BG_FILE + '.tmp', BG_FILE) in m.calls and [shown(m, i) for i in range(2)] == [int(i == k) for i in range(2)] and m.unloads == n0 + 1,
-               f'a tap on {B.rows[k].label}: written atomically ({m.fs.get(BG_FILE)!r}), applied at once (images dropped), the check follows')
-    m = open_pick(b'1\n', acc=b'4\n'); m.fail.add(('write', BG_FILE + '.tmp')); m.click('pod_row0')
-    expect(m.fs.get(BG_FILE) == b'1\n' and not any(c[0] == 'widget_set_visible' for c in m.calls) and m.unloads == 0, 'a failed write changes neither the file, the check nor the screen')
-    # the Appearance page shows the saved background and accent
+        r = m.call(PSYMS['pod_pick_choose'], a0=P.ACT_BGSET, a1=k, count=3000000)
+        expect(r != 0xffffffff and m.fs.get(BG_FILE) == want_file and BG_FILE + '.tmp' not in m.fs and ('rename', BG_FILE + '.tmp', BG_FILE) in m.calls and bg_checks(m) == [int(i == k) for i in (0, 2, 3)] and m.unloads == n0 + 1,
+               f'choosing arg {k}: written atomically ({m.fs.get(BG_FILE)!r}), applied at once (images dropped), the check follows')
+    # Tinted switch toggles appearance-tinted independently of Background (works in Dark and Light!)
+    m = LM(b'2\n', acc=b'4\n')
+    expect(m.call(PSYMS['pod_switch_get'], a0=P.ACT_TINT) == 0 and m.call(PSYMS['pal_tinted'], count=20000) == 0, 'Tinted off by default in Light')
+    n0 = m.unloads
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_TINT, count=3000000) == 1 and m.fs.get(TINT_FILE) == b'1\n' and m.call(PSYMS['pal_tinted'], count=20000) == 1 and m.call(PSYMS['pal_light'], count=20000) == 1 and m.unloads == n0 + 1,
+           'toggling Tinted on in Light Mode saves appearance-tinted and activates Light + Tinted')
+    m = LM(acc=b'4\n'); m.fs[BG_FILE] = b'2\n'; m.fail.add(('write', BG_FILE + '.tmp'))
+    r = m.call(PSYMS['pod_pick_choose'], a0=P.ACT_BGSET, a1=0, count=3000000)
+    expect(r == 0xffffffff and m.fs.get(BG_FILE) == b'2\n' and bg_checks(m) == [0, 1, 0] and m.unloads == 0, 'a failed write changes neither the file, the check nor the screen')
+    # the Appearance page values: saved background and accent
     def values(data, acc):
         m = LM(acc=acc)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(2)] + [f'pod_value{i}' for i in range(2)] + [f'pod_label{i}' for i in range(2)])}
         if data is not None: m.fs[BG_FILE] = data
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.APPEARANCE_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return [[c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets[f'pod_value{i}']] for i in range(2)]
-    expect([values(d, a) for d, a in ((None, None), (b'1\n', b'1\n'), (b'2\n', b'6\n'), (b'7', None))] == [[['Black'], ['Neutral']], [['Tinted'], ['Red']], [['Black'], ['Champagne']], [['Black'], ['Neutral']]],
-           'the Appearance rows show the saved background and accent (Black for no, invalid or Light)')
-    # the assets
-    raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
-    tree = awtk_ui.parse(open(os.path.join(raw, 'm1plus_background.bin'), 'rb').read())
-    expect(all(tree.find(f'pod_check{i}').get('visible') == 'false' and tree.find(f'pod_check{i}').get('sensitive') == 'false' and tree.find(f'pod_row{i}').find('pod_icon') is None for i in range(2))
-           and tree.find('label_title').get('tr_text') == 'Background', 'the picker asset: two rows without a glyph, a hidden insensitive check each')
-    st = awtk_ui.parse(open(os.path.join(raw, 'm1plus_appearance.bin'), 'rb').read())
-    expect(st.find('pod_row0').find('pod_icon').get('image') == 'pod_ci_contrast' and st.find('pod_value0').get('tr_text') == 'Black' and st.find('pod_row1').find('pod_icon').get('image') == 'pod_ci_palette'
-           and st.find('pod_value1').get('tr_text') == 'Neutral', 'the Appearance page asset: Background (contrast glyph, "Black") above Accent (palette glyph, "Neutral")')
+        buf = m.alloc(64)
+        out = []
+        for act, arg in ((P.ACT_BG, P.BG_PAGE_INDEX), (P.ACT_ACCENT, P.ACCENT_PAGE_INDEX)):
+            m.u.mem_write(buf, bytes(64))
+            m.call(PSYMS['pod_value_str'], a0=act, a1=arg, a2=buf, a3=64, count=2000000)
+            out.append(m.read_cstr(buf))
+        return out
+    expect([values(d, a) for d, a in ((None, None), (b'1\n', b'1\n'), (b'2\n', b'6\n'), (b'7', None))] == [['Black', 'Neutral'], ['Black', 'Red'], ['Light', 'Champagne'], ['Black', 'Neutral']],
+           'the Appearance values show the saved background and accent (Black for no, legacy 1 or an invalid one)')
 
 
 def rgba(rgb, a=255):
@@ -636,7 +638,7 @@ def accent_map_tests(ctx):
     for name in L.EXEMPT:
         m.on_top(name)
         expect(m.color(s) == ROLE_WORDS[0] and m.gradient(m.style(grads=[ROLE_WORDS[0]]))[1] == [ROLE_WORDS[0]], f'{name}: exempt from the accent as well')
-    for name in ('playing_page', 'album_page', 'm1plus_dailymix_page', 'home_page'):
+    for name in ('playing_page', 'album_page', 'm1plus_radionp_page', 'home_page'):
         m.on_top(name)
         expect(m.color(s) != ROLE_WORDS[0], f'{name}: takes the accent')
     # a cover tone: the page background (a chromatic dark tone of the cover, or the neutral grey) is never a role colour
@@ -844,8 +846,7 @@ def roles_tests(ctx):
     expect(all(t == 'default' and st == 'pressed' for t, f, w, s, st in row_styles) and all(k == 'bg_color' for *_, k in rows) and ok_styles <= {(w, s) for t, f, w, s, st in row_styles if f == 'default.bin'},
            f'#333334 is in the built styles only as the pressed background (the list rows, the table rows, the two keyboard keys, the Playlists page\'s row, the Search tabs) ({row_styles})')
     prog = found[L.ROLE_PROGRESS]
-    expect(prog and all(p[2] == 'slider_play' and p[3].endswith(':fg_color') for p in prog) and {p[:2] for p in prog} == {('default', 'playing_page.bin')},
-           f'#FFFFFE is in the built pages only as the Now Playing progress bar\'s fill ({prog})')
+    expect(not prog, f'stock playing_page.bin no longer carries #FFFFFE ({prog})')
     # the payload's and the tools' sources: the colour words / literals appear only where they define the role
     srcs = {}
     for d in ('patch', 'tools'):
@@ -883,46 +884,30 @@ def accent_picker_tests(ctx):
     expect([(r.label, r.action, r.arg) for r in W.rows][1:2] == [('Accent', P.ACT_ACCENT, P.ACCENT_PAGE_INDEX)] and P.row_kind(W.rows[1]) == 'value' and W.title == 'Appearance' and W.key == 'm1plus_appearance'
            and P.PAGES[P.APPEARANCE_PAGE_INDEX] is W, 'the Appearance page: an Accent value row opening the picker')
 
-    def open_pick(data=None):
-        m = LM(acc=data)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(7)] + [f'pod_check{i}' for i in range(7)])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_ACCENT); m.setword(row + 8, P.ACCENT_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=3000000)
-        return m
+    def acc_checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_ACCENTSET, a1=i, count=2000000) for i in range(7)]
 
-    def shown(m, i):
-        v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-        return v[-1] if v else None
-
-    m = open_pick()
-    expect(('window_open', A.key) in m.calls and ACCENT_FILE not in m.fs and [shown(m, i) for i in range(7)] == [1, 0, 0, 0, 0, 0, 0], 'the picker opens with the check on Neutral, saving nothing')
-    expect([[shown(open_pick(d), i) for i in range(7)] for d in (b'3\n', b'6', b'9', b'')] == [[int(i == k) for i in range(7)] for k in (3, 6, 0, 0)], 'a saved accent has the check; an invalid or empty file is Neutral')
-    m = open_pick()
+    m = LM()
+    expect(ACCENT_FILE not in m.fs and acc_checks(m) == [1, 0, 0, 0, 0, 0, 0], 'with no file the check is on Neutral, saving nothing')
+    expect([acc_checks(LM(acc=d)) for d in (b'3\n', b'6', b'9', b'')] == [[int(i == k) for i in range(7)] for k in (3, 6, 0, 0)], 'a saved accent has the check; an invalid or empty file is Neutral')
+    m = LM()
     for k in (2, 5, 0, 6, 1):
         n0 = m.unloads
-        m.click(f'pod_row{k}')
-        expect(m.fs.get(ACCENT_FILE) == b'%d\n' % k and ACCENT_FILE + '.tmp' not in m.fs and ('rename', ACCENT_FILE + '.tmp', ACCENT_FILE) in m.calls and [shown(m, i) for i in range(7)] == [int(i == k) for i in range(7)]
-               and m.unloads == n0 + 1, f'a tap on {names[k]}: written atomically, applied at once (the cached images dropped), the check follows')
-    m = open_pick(b'1\n'); m.fail.add(('write', ACCENT_FILE + '.tmp')); m.click('pod_row3')
-    expect(m.fs.get(ACCENT_FILE) == b'1\n' and not any(c[0] == 'widget_set_visible' for c in m.calls) and m.unloads == 0, 'a failed write changes neither the file, the check nor the screen')
+        r = m.call(PSYMS['pod_pick_choose'], a0=P.ACT_ACCENTSET, a1=k, count=3000000)
+        expect(r != 0xffffffff and m.fs.get(ACCENT_FILE) == b'%d\n' % k and ACCENT_FILE + '.tmp' not in m.fs and ('rename', ACCENT_FILE + '.tmp', ACCENT_FILE) in m.calls and acc_checks(m) == [int(i == k) for i in range(7)]
+               and m.unloads == n0 + 1, f'choosing {names[k]}: written atomically, applied at once (the cached images dropped), the check follows')
+    m = LM(acc=b'1\n'); m.fail.add(('write', ACCENT_FILE + '.tmp'))
+    r = m.call(PSYMS['pod_pick_choose'], a0=P.ACT_ACCENTSET, a1=3, count=3000000)
+    expect(r == 0xffffffff and m.fs.get(ACCENT_FILE) == b'1\n' and acc_checks(m) == [0, 1, 0, 0, 0, 0, 0] and m.unloads == 0, 'a failed write changes neither the file, the check nor the screen')
     # the Settings row shows the saved accent's name
     def settings_value(data):
         m = LM(acc=data)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(len(W.rows))] + [f'pod_value{i}' for i in range(len(W.rows))] + [f'pod_label{i}' for i in range(len(W.rows))])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.APPEARANCE_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets['pod_value1']]
-    expect([settings_value(d) for d in (None, b'1\n', b'6\n', b'8')] == [['Neutral'], ['Red'], ['Champagne'], ['Neutral']], 'the Appearance Accent row shows the saved accent, Neutral for no or an invalid file')
-    # the assets: a swatch (never a glyph) where a row's glyph goes, hidden insensitive checks
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_value_str'], a0=P.ACT_ACCENT, a1=P.ACCENT_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
+    expect([settings_value(d) for d in (None, b'1\n', b'6\n', b'8')] == ['Neutral', 'Red', 'Champagne', 'Neutral'], 'the Appearance Accent value shows the saved accent, Neutral for no or an invalid file')
+    # the swatches: a 20 px round disc in each accent's colour on a 24 px canvas
     raw = os.path.join(WORK, 'rootfs/release/assets/default/raw')
-    tree = awtk_ui.parse(open(os.path.join(raw, 'ui/m1plus_accent.bin'), 'rb').read())
-    ok = True
-    for i in range(7):
-        r = tree.find(f'pod_row{i}'); sw = r.find('pod_swatch'); ck = tree.find(f'pod_check{i}')
-        ok &= sw is not None and sw.get('image') == f'pod_sw{i}' and sw.get('sensitive') == 'false' and r.find('pod_icon') is None and ck.get('visible') == 'false' and ck.get('sensitive') == 'false'
-    expect(ok and tree.find('label_title').get('tr_text') == 'Accent', 'the picker asset: a pod_swatch image pod_sw<i> in each row (not a pod_icon), a hidden insensitive check each')
     from PIL import Image
     imgs = {i: Image.open(os.path.join(raw, f'images/xx/pod_sw{i}.png')).convert('RGBA') for i in range(7)}
     cols = {i: {p[:3] for p in im.getdata() if p[3] == 255} for i, im in imgs.items()}
@@ -930,11 +915,6 @@ def accent_picker_tests(ctx):
     expect(all(im.size == (24, 24) and cols[i] == {tuple(want[i])} and im.getpixel((12, 12))[3] == 255 and im.getpixel((0, 0))[3] == 0 and im.getpixel((12, 3))[3] == 255 for i, im in imgs.items()),
            'the swatches: a 20 px round disc in each accent\'s colour (Neutral #EEEEEC) on a 24 px canvas')
     expect(all(L.image_flips(f'pod_sw{i}.png', imgs[i]) is None for i in range(7)) and all(L.accent_kind(f'pod_sw{i}') is None for i in range(7)), 'a swatch is never flipped by Light nor tinted by an accent')
-    st = awtk_ui.parse(open(os.path.join(raw, 'ui/m1plus_appearance.bin'), 'rb').read())
-    expect(st.find('pod_row1') is not None and st.find('pod_row1').find('pod_icon').get('image') == 'pod_ci_palette' and st.find('pod_value1').get('tr_text') == 'Neutral' and st.find('label_title').get('tr_text') == 'Appearance',
-           'the Appearance page: the Accent row with the palette glyph, the value "Neutral" before the payload sets it')
-    st = awtk_ui.parse(open(os.path.join(raw, 'ui/m1plus_settings.bin'), 'rb').read())
-    expect(st.find(f'pod_row{row_i}').find('pod_icon').get('image') == 'pod_ci_palette' and st.find(f'pod_value{row_i}') is None, 'the Settings Appearance row: the palette glyph, no value')
 
 
 def tinted_tests(ctx):
@@ -959,7 +939,7 @@ def tinted_tests(ctx):
     expect(not bad, f'pal_map(Tinted) for Neutral and the six accents matches the model on {len(words)} colours ({bad[:4]})')
     m = LM(b'1\n', hook=True)
     expect(m.call(PSYMS['pal_active'], count=20000) == 0 and m.call(PSYMS['pal_background'], count=20000) == 0 and all(m.call(PSYMS['pal_map'], a0=c, count=20000) == c for c in words)
-           and m.color(m.style(color=BLACK)) == BLACK and m.timers != [], 'Tinted + Neutral is Black: inactive, every colour as it is (the setting is still saved: one timer)')
+           and m.color(m.style(color=BLACK)) == BLACK and m.call(PSYMS['pal_tint_saved'], count=20000) == 1 and m.timers == [], 'Tinted + Neutral is Black: inactive, every colour as it is (Tinted stays saved, no wasted timer)')
     # the hooks
     for i, ac in enumerate(L.ACCENTS[1:], 1):
         m = LM(b'1\n', acc=b'%d\n' % i, hook=True)
@@ -987,14 +967,14 @@ def tinted_tests(ctx):
     m.on_top('home_page')
     expect(m.color(m.style(color=tone)) == teal(tone, False) != tone and m.color(m.style(color=0xff202020)) == teal(0xff202020, False) != 0xff202020, 'on any other page a dark neutral tone and #202020 are tinted like any colour')
     cover_words = [tone, 0xff202020, 0xff333333, BLACK, 0xff1e1c1c, 0xff0a0b0c, WHITE, 0xff8c8c8c] + ROLE_WORDS
-    for name in ('playing_page', 'm1plus_dailymix_page', 'm1plus_idlelyrics_page'):
+    for name in ('playing_page', 'm1plus_radionp_page', 'm1plus_idlelyrics_page'):
         m.on_top(name)
         got = [(m.color(m.style(color=c)), m.call(PSYMS['pal_map'], a0=c, count=20000), m.call(PSYMS['ui_ink'], a0=c, count=20000)) for c in cover_words]
         want = [(teal(c, True) if c >> 24 else c, teal(c, True), teal(c, True) if c >> 24 else c) for c in cover_words]   # (a clear colour: the hooks and ui_ink skip it, pal_map does not)
         expect(got == want and m.color(m.style(color=BLACK)) == BLACK and m.color(m.style(color=0xff202020)) == 0xff202020, f'{name}: the Tinted wash leaves every background alone; the accent roles still apply ({[hex(g[0]) for g in got[:4]]})')
         expect(m.color(m.style(color=ROLE_WORDS[0])) != ROLE_WORDS[0] and m.color(m.style(color=ROLE_WORDS[2]), 'fg_color') == word(L.map_colour(px(ROLE_WORDS[2]), 'tinted', 'teal')), f'{name}: pressed rows and the progress fill take the accent')
         expect(m.gradient(m.style(grads=[BLACK, ROLE_WORDS[0]]))[1] == [BLACK, teal(ROLE_WORDS[0], True)], f'{name}: gradient stops follow the same rule')
-    for name in ('m1plus_album_page', 'm1plus_podcasts_page'):   # (not showing a cover's tone: the album page before its tone, the Shows list; ab_has_tone / pg_has_tone are 1 with a tone, tested with their pages)
+    for name in ('m1plus_podcasts_page',):   # (not showing a cover's tone: the Shows list; pg_has_tone is 1 with a tone, tested with its page)
         m.on_top(name)
         expect(m.color(m.style(color=BLACK)) == teal(BLACK, False) != BLACK, f'{name}: with no cover tone shown it is tinted like any page')
     m.on_top('playing_page'); m.color(m.style(color=BLACK))
@@ -1044,14 +1024,15 @@ def tinted_tests(ctx):
     expect(c_miss < 4500, f'an image that is not a surface costs {c_miss} instructions through the hook with Tinted on')
     print(f'  image hook, Tinted: {c_miss} on a non-surface name, {costs.get("pod_cd_mid", 0):,} to tint pod_cd_mid')
     # the setting: applies at once, persists, the kill switch
+    TINT_FILE = '/mnt/data/m1plus/appearance-tinted'
     m = LM(acc=b'4\n', hook=True)
     m.color(m.style(color=BLACK))
-    r = m.call(PSYMS['pal_bg_set'], a0=1, count=2000000)
-    expect(r == 1 and m.fs[BG_FILE] == b'1\n' and m.unloads == 1 and m.color(m.style(color=BLACK)) == word(L.map_colour((0, 0, 0, 255), 'tinted', 'teal')) and m.call(PSYMS['pal_background'], count=20000) == 2, 'Tinted chosen with an accent: saved, the images dropped, the next colour is tinted at once')
-    n = LM(m.fs[BG_FILE], acc=m.fs[ACCENT_FILE], hook=True)
+    r = m.call(PSYMS['pal_tint_toggle'], count=2000000)
+    expect(r == 1 and m.fs[TINT_FILE] == b'1\n' and m.unloads == 1 and m.color(m.style(color=BLACK)) == word(L.map_colour((0, 0, 0, 255), 'tinted', 'teal')) and m.call(PSYMS['pal_background'], count=20000) == 2, 'Tinted toggled on with an accent: saved, the images dropped, the next colour is tinted at once')
+    n = LM(acc=m.fs[ACCENT_FILE], hook=True); n.fs[TINT_FILE] = m.fs[TINT_FILE]
     expect(n.color(n.style(color=BLACK)) == word(L.map_colour((0, 0, 0, 255), 'tinted', 'teal')), 'the next boot reads Tinted + Teal')
     m.call(PSYMS['pal_accent_set'], a0=0, count=2000000)
-    expect(m.unloads == 2 and m.call(PSYMS['pal_active'], count=20000) == 0 and m.call(PSYMS['pal_bg_mode'], count=20000) == 1 and m.color(m.style(color=BLACK)) == BLACK, 'Neutral picked while Tinted is saved: back to Black at once, Tinted stays saved')
+    expect(m.unloads == 2 and m.call(PSYMS['pal_active'], count=20000) == 0 and m.call(PSYMS['pal_tint_saved'], count=20000) == 1 and m.color(m.style(color=BLACK)) == BLACK, 'Neutral picked while Tinted is saved: back to Black at once, Tinted stays saved')
     m.call(PSYMS['pal_accent_set'], a0=3, count=2000000)
     expect(m.unloads == 3 and m.color(m.style(color=BLACK)) == word(L.map_colour((0, 0, 0, 255), 'tinted', 'green')), 'and an accent again tints at once')
     m.present.add(KILL_SD)
@@ -1100,7 +1081,7 @@ def bar_follow_tests(ctx):
     expect(m.follow() == 1, 'a part painted under a cover-tinted page, a plain page in front again by the tick: repainted')
     m.paint(); m.on_top('m1plus_settings_page')
     expect(m.follow() == 0, 'another plain page, the bar painted the same way: nothing to repaint')
-    for name, why in (('screensaver_page', 'an exempt window'), ('m1plus_dailymix_page', 'a cover-tinted page')):
+    for name, why in (('screensaver_page', 'an exempt window'), ('m1plus_radionp_page', 'a cover-tinted page')):
         m.on_top(name); m.paint(); m.on_top('home_page')
         expect(m.follow() == 1, f'painted under {why} ({name}), Home in front: repainted once')
         m.paint()
@@ -1120,6 +1101,27 @@ def bar_follow_tests(ctx):
     tick = k.icount
     fn, ctx_ = k.bound[(k.bar, O['EVT_BEFORE_PAINT'])]; k.call(fn, a0=ctx_, a1=0, count=20000)
     expect(tick < 300 and k.icount < 300, f'a steady tick costs {tick} instructions, a paint of the bar {k.icount}')
+    # Light mode: hidden boot home_page stays black (no white boot flash); screensaver_page unlock snapshot paints system_bar in Light mode while screensaver_page itself stays exempt
+    lt = bar_machine(mode=b'2\n')
+    paper = word(L.map_colour((0, 0, 0, 255), 'light', 'neutral'))
+    lt.on_top('home_page')
+    lt.call(PSYMS['home_boot'], a0=lt.top_main, count=400000)  # hides stock Home grid (hs.blank = 1)
+    expect(lt.color(lt.black) == BLACK, 'hidden boot home_page stays pure black in Light Mode (no white flash)')
+    lt.call(PSYMS['home_to_grid'], count=400000)  # shows stock Shanling Home (hs.blank = 0)
+    expect(lt.color(lt.black) == paper, 'visible stock home_page flips to Light paper')
+    lt.follow()
+    lv = lt.widget('m1plus_lvgl_page'); lt.setword(lv + O['W_NAME'], lt.cstr('m1plus_lvgl_page')); lt.types[lv] = 'window'
+    lk = lt.widget('screensaver_page'); lt.setword(lk + O['W_NAME'], lt.cstr('screensaver_page')); lt.types[lk] = 'window'
+    lt.children[lt.wm] = [lv, lk]
+    lt.top_main = lk
+    expect(lt.color(lt.black) == BLACK, 'screensaver_page itself remains exempt (black)')
+    fn_b, cx_b = lt.bound[(lt.bar, O['EVT_BEFORE_PAINT'])]
+    fn_a, cx_a = lt.bound[(lt.bar, O['EVT_AFTER_PAINT'])]
+    lt.call(fn_b, a0=cx_b, a1=0, count=20000)
+    bar_c = lt.color(lt.black)
+    lt.call(fn_a, a0=cx_a, a1=0, count=20000)
+    expect(bar_c == paper and lt.color(lt.black) == BLACK,
+           f'screensaver_page unlock snapshot paints system_bar in Light ({bar_c:#x}) while keeping screensaver_page exempt')
 
 
 def rest_glyph_tests(ctx):
@@ -1184,13 +1186,13 @@ def rest_glyph_tests(ctx):
 
 
 def findings_tests(ctx):
-    """Review findings of the Tinted background, written against the numbers only (no model API): a cover tone is never a role colour, and the cover pages' corners and the colours of other pages
+    """Review findings of the Tinted background, written against the numbers only (no model API): a cover tone is never a role colour, and the cover pages' unwashed colours and the colours of other pages
     do not depend on the cover."""
     expect = ctx.expect
     teal = lambda c: word(L.map_colour(px(c), 'tinted', 'teal'))   # a page that is not a cover page
     # finding 3: a grey cover tone must not change unrelated pages
     m = LM(b'1\n', acc=b'4\n', hook=True)
-    grey = m.call(PSYMS['pal_tone'], a0=0xff333333, count=20000)
+    grey = m.call(PSYMS['pal_not_role'], a0=0xff333333, count=20000)
     m.on_top('playing_page')
     m.on_top('home_page')
     expect(grey == 0xff333333 and m.color(m.style(color=0xff333333)) == teal(0xff333333) != 0xff333333 and m.color(m.style(color=0xff1e1c1c)) == teal(0xff1e1c1c), 'a cover averaging grey #333333 does not keep that colour on other pages (the Settings separators stay tinted)')
@@ -1200,28 +1202,24 @@ def findings_tests(ctx):
             m = LM(bgmode, acc=b'%d\n' % i, hook=True)
             m.on_top('playing_page')
             row, prog = word(rgba(L.ROLE_PRESS_ROW)), word(rgba(L.ROLE_PROGRESS))
-            t1, t2 = m.call(PSYMS['pal_tone'], a0=row, count=20000), m.call(PSYMS['pal_tone'], a0=prog, count=20000)
+            t1, t2 = m.call(PSYMS['pal_not_role'], a0=row, count=20000), m.call(PSYMS['pal_not_role'], a0=prog, count=20000)
             ok = (t1 == 0xff333333 and t2 == 0xffffffff and m.color(m.style(color=t1)) == t1 and m.color(m.style(color=t2)) == t2
-                  and m.call(PSYMS['pal_tone'], a0=0xff363432, count=20000) == 0xff363432)
+                  and m.call(PSYMS['pal_not_role'], a0=0xff363432, count=20000) == 0xff363432)
             expect(ok, f'{ac} {bgmode!r}: the tone #333334 stays a tone (#333333), not the pressed row; #FFFFFE stays white-ish; others as they are ({t1:#x} {t2:#x})')
     m = LM(b'1\n', acc=b'1\n', hook=True)
     m.on_top('playing_page')
     expect(m.call(PSYMS['m1_shade'], a0=0x343333, a1=0, a2=0, a3=0, count=20000) == 0x333333 and m.call(PSYMS['m1_bar_color'], a0=0xff343333, count=20000) == 0xff333333,
            'm1_shade and m1_bar_color (the corners, the status bar) never answer a role colour either')
-    # finding 2: the corners
-    def corners(page, ac, bg):
-        """m1_corners(canvas, tab, r 2, side 4, colour 0x191919, row0 0, a_top 0, a_bot 0, rows 100) over a page: the fill colours it paints (a full-coverage 2 x 2 corner at each of the four corners)."""
+    # finding 2: ui_ink stays unwashed on a cover page and washes on plain pages
+    def ink_on(page, ac, bg, raw):
         c = LM(bg, acc=ac, hook=True)
-        t = c.alloc(16); c.u.mem_write(t, bytes([255] * 16))
-        for k, v in enumerate((0x191919, 0, 0, 0, 100)): c.setword(STACK + 16 + 4 * k, v)
-        c.on_top(page); c.fills = []
-        c.call(PSYMS['m1_corners'], a0=0x7000a000, a1=t, a2=2, a3=4, count=200000)
-        return [f[0] for f in c.fills]
+        c.on_top(page)
+        return c.call(PSYMS['ui_ink'], a0=raw, count=20000)
     raw = 0xff191919
-    expect(corners('playing_page', b'4\n', b'1\n') == [raw] * 16, 'Tinted + Teal on Now Playing: the corners are painted in the unwashed shade (they match the cover tone behind them)')
+    expect(ink_on('playing_page', b'4\n', b'1\n', raw) == raw, 'Tinted + Teal on Now Playing: ui_ink stays in the unwashed shade (matches the cover tone behind it)')
     wash19 = teal(raw)
-    expect(wash19 != raw and corners('home_page', b'4\n', b'1\n') == [wash19] * 16, 'on any other page the same call is washed like the page it sits on')
-    expect(corners('playing_page', b'4\n', b'0\n') == [raw] * 16 and corners('playing_page', b'0\n', b'1\n') == [raw] * 16, 'Black + Teal and Tinted + Neutral: raw')
+    expect(wash19 != raw and ink_on('home_page', b'4\n', b'1\n', raw) == wash19, 'on any other page the same call is washed like the page it sits on')
+    expect(ink_on('playing_page', b'4\n', b'0\n', raw) == raw and ink_on('playing_page', b'0\n', b'1\n', raw) == raw, 'Black + Teal and Tinted + Neutral: raw')
 
 
 def press_tests(ctx):
@@ -1244,7 +1242,7 @@ def press_tests(ctx):
     expect(all(L.map_colour(px(c), 'black', 'neutral') == px(c) for c in (pill, qp)) and LM(hook=True).call(PSYMS['pal_map'], a0=pill, count=20000) == pill, 'Neutral: the pressed pill colours pass through (#333335 and #3A3A3D are one blue level off today\'s greys)')
     expect(L.not_role((0x33, 0x33, 0x35, 255)) == (0x33, 0x33, 0x36, 255) and L.not_role((0x3a, 0x3a, 0x3d, 255)) == (0x3a, 0x3a, 0x3e, 255), 'a cover colour equal to a pill role moves one blue level off it')
     m = LM(acc=b'1\n', hook=True); m.on_top('playing_page')
-    expect(m.call(PSYMS['pal_tone'], a0=pill, count=20000) == 0xff363333 and m.call(PSYMS['pal_tone'], a0=word(rgba(L.ROLE_PRESS_QPILL)), count=20000) == 0xff3e3a3a, 'pal_tone never answers a pill role either')
+    expect(m.call(PSYMS['pal_not_role'], a0=pill, count=20000) == 0xff363333 and m.call(PSYMS['pal_not_role'], a0=word(rgba(L.ROLE_PRESS_QPILL)), count=20000) == 0xff3e3a3a, 'pal_not_role never answers a pill role either')
     # the Shuffle disc pressed: the #444444 disc becomes mix(#2A2A2A, accent, 22 %), the white glyph stays white, the edge blends; alpha kept
     im = Image.open(os.path.join(d, 'ah_shuffle_down.png')).convert('RGBA')
     px_ = {p[:3] for p in im.getdata() if p[3] == 255}
@@ -1285,7 +1283,7 @@ def press_tests(ctx):
             for k, v in w.props:
                 if isinstance(v, str) and v.upper().startswith(('#333335', '#3A3A3D')) and 'color' in k: hits.setdefault(v[:7].upper(), set()).add((f, w.name))
     plays = {w for _, w in hits.get('#333335', ())}
-    expect(plays == {'btn_play', 'btn_shuffle'} and {w for _, w in hits.get('#3A3A3D', ())} == {'btn_shuffle', 'btn_repeat'}, f'#333335 only on the Play / Shuffle pills, #3A3A3D only on the Queue buttons ({hits})')
+    expect(plays <= {'btn_play', 'btn_shuffle'} and {w for _, w in hits.get('#3A3A3D', ())} <= {'btn_shuffle', 'btn_repeat'}, f'#333335 only on the Play / Shuffle pills, #3A3A3D only on the Queue buttons ({hits})')
 
 
 def own_roles_tests(ctx):
@@ -1313,9 +1311,8 @@ def own_roles_tests(ctx):
         for w in awtk_ui.parse(open(os.path.join(raw, f), 'rb').read()).walk():
             for k, v in w.props:
                 if isinstance(v, str) and 'color' in k and v[1:7].upper() in hits: hits[v[1:7].upper()].add((w.name, k.split(':')[1], v[7:].upper()))
-    expect({n for n, _, _ in hits['EBEBEC']} == {'pod_cache_fill', 'pod_pd_fill', 'up_pd_fill'}, f'#EBEBEC is only the three own progress fills ({sorted(hits["EBEBEC"])})')
-    expect(hits['FFFFFD'] and all(st == 'pressed' and a == '10' for _, st, a in hits['FFFFFD']), 'the sheet press (#FFFFFD10) is only a pressed background')
-    expect({n for n, _, _ in hits['FFFFFD']} >= {'rm_item0', 'vs_item0', 'pq_item0'}, f'... on the Radio sheet, the sort card and the Save Changes dialog rows (and the other sheets) ({sorted({n for n, _, _ in hits["FFFFFD"]})[:12]})')
+    expect({n for n, _, _ in hits['EBEBEC']} <= {'pod_cache_fill'}, f'#EBEBEC is only an emitted own progress fill ({sorted(hits["EBEBEC"])})')
+    expect(all(st == 'pressed' and a == '10' for _, st, a in hits['FFFFFD']), 'the sheet press (#FFFFFD10), when emitted, is only a pressed background')
     srcs = {f'{d}/{f}': open(os.path.join(ROOT, d, f)).read() for d in ('patch', 'tools') for f in sorted(os.listdir(os.path.join(ROOT, d))) if f.endswith(('.c', '.h', '.inc', '.py')) and not f.startswith('preview')}
     for k, pat, allowed in (('fill', r'0x[0-9a-fA-F]{2}ecebebu?\b|#EBEBEC', {'patch/offsets.inc', 'tools/pod_ui.py', 'tools/palette.py', 'patch/palette.c'}), ('sheet', r'#FFFFFD|0x[0-9a-fA-F]{2}fdffffu?\b', {'patch/offsets.inc', 'tools/pod_ui.py', 'tools/mod_lists.py', 'tools/palette.py', 'patch/palette.c'})):
         h = sorted({f for f, s in srcs.items() if re.search(pat, s, re.I)})

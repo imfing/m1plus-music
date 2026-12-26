@@ -2,7 +2,6 @@
 import os, signal, stat, subprocess, tempfile, time
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import mod_cardrun as mc
-import awtk_ui
 import paths
 
 
@@ -94,7 +93,7 @@ def run(ctx):
            and set(P.NOGLYPH_ACTIONS) >= {210, 212, 214} and P.ACT_CRRUN in P.ACTION_ACTIONS and not hasattr(P, 'ACT_CRSTOP') and P.ACT_CRLOG not in P.ACTION_ACTIONS,
            'cards: Status, [Run Now], [View Script, View Log], then one note; no glyphs; Run Now has no chevron')
     expect(not hasattr(P, 'ACT_CRBOOT') and 'cardrun-boot' not in P.SETTING_FILES and 'cr_boot_setting' not in PSYMS and 'cr_boot_toggle' not in PSYMS, 'no Run at Boot: no switch, no setting file, no payload code')
-    expect(P.PAGE_ORDER[-12:-9] == ['m1plus_cardrun', 'm1plus_cardlog', 'm1plus_cardsrc'] and P.PAGES[-11] is logpage and P.PAGES[-10] is P.CARDSRC_PAGE and logpage.kind == P.CARDSRC_PAGE.kind == 'relnotes' and logpage.title == 'Card Script Log' and P.CARDSRC_PAGE.title == 'm1plus-run.sh',
+    expect(P.PAGE_ORDER[-13:-10] == ['m1plus_cardrun', 'm1plus_cardlog', 'm1plus_cardsrc'] and P.PAGES[-12] is logpage and P.PAGES[-11] is P.CARDSRC_PAGE and logpage.kind == P.CARDSRC_PAGE.kind == 'relnotes' and logpage.title == 'Card Script Log' and P.CARDSRC_PAGE.title == 'm1plus-run.sh',
            'both pages are at the end of PAGE_ORDER (before m1plus_psxfade, m1plus_plcover, m1plus_cfstart, m1plus_tapwake, m1plus_dispmode and m1plus_npcentre); the log is a Release Notes page')
     tools = [x.label for x in P.DEVELOPER_PAGE.layout if hasattr(x, 'label')]
     expect(tools[tools.index('Settings Files') + 1] == 'Card Script' and P.DEVELOPER_PAGE.rows[tools.index('Card Script')].arg == P.CARDRUN_PAGE_INDEX
@@ -131,25 +130,20 @@ def run(ctx):
     expect([status_at(mk(pid=4300), 1012, 1000), status_at(mk(pid=4300, exit_=3), 1000, 1000), status_at(mk(pid=4300), 1000 + 754, 1000), status_at(mk(pid=4300), 990, 1000), status_at(mk(pid=4300), 1000, None), status_at(mk(script=False, pid=4300), 1005, 1000)]
            == ['Running 0:12', 'Running 0:00', 'Running 12:34', 'Running 0:00', 'Running 0:00', 'Running 0:05'],
            'Running m:ss from the pid file\'s mtime, never negative, 0:00 when it cannot be read; a run beats the old exit status')
-    # the page: values and dims follow the state
-    def open_page(m):
-        n = len(page.rows)
-        m.widgets = {nm: 0x30000000 + 0x100 * i for i, nm in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ('pod_row', 'pod_value', 'pod_switch', 'pod_check', 'pod_label') for i in range(n)])}
-        row = m.alloc(12); m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.CARDRUN_PAGE_INDEX)
-        m.mtimes = {PIDF: 1000}; m.wall = 1012; m.calls = []
-        m.call(PSYMS['on_row'], a0=row, count=20000000)
-        return m
+    # the page backend: status info and watcher timer
+    def info_status(m):
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_info_str'], a0=P.ACT_INFO, a1=P.INFO_CRSTATUS, a2=buf, a3=64, count=3000000)
+        return m.read_cstr(buf)
 
-    def run_label(m):
-        t = [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == m.widgets['pod_label1']]
-        return t[-1] if t else None
-    for case, m, want in (('no script', mk(script=False), 'Run Now'), ('a script', mk(), 'Run Now'), ('a run', mk(pid=4300, log=b''), 'Stop'), ('a run, no script', mk(script=False, pid=4300, log=b''), 'Stop')):
-        open_page(m)
-        expect(run_label(m) == want, f'{case}: the Run Now row reads {want}: {run_label(m)}')
-        expect(not [c for c in m.calls if c[0] in ('widget_set_opacity', 'widget_set_sensitive') and c[1] in [m.widgets[f'pod_row{i}'] for i in range(len(page.rows))]], f'{case}: no Card Script row is dimmed or made insensitive')
-    m = open_page(mk(pid=4300, log=b'')); vals = [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == m.widgets['pod_value0']]
-    expect(vals and vals[-1] == 'Running 0:12' and [c for c in m.calls if c[0] == 'timer_add'], f'the page shows the status with the elapsed time and, with a run alive, starts the 500 ms tick: {vals}')
-    m = open_page(mk()); expect(not [c for c in m.calls if c[0] == 'timer_add'], 'no run: the page starts no timer')
+    for case, m, want_pid in (('no script', mk(script=False), 0), ('a script', mk(), 0), ('a run', mk(pid=4300, log=b''), 4300), ('a run, no script', mk(script=False, pid=4300, log=b''), 4300)):
+        expect(m.call(PSYMS['cardrun_pid'], count=2000000) == want_pid, f'{case}: cardrun_pid is {want_pid}')
+    m = mk(pid=4300, log=b''); m.mtimes = {PIDF: 1000}; m.wall = 1012
+    m.call(PSYMS['cardrun_watch'], count=3000000)
+    watched = [c for c in m.calls if c[0] == 'timer_add']
+    expect(info_status(m) == 'Running 0:12' and watched, 'status shows elapsed time and cardrun_watch starts the 500 ms tick with a run alive')
+    m = mk(); m.call(PSYMS['cardrun_watch'], count=3000000)
+    expect(not [c for c in m.calls if c[0] == 'timer_add'], 'no run: cardrun_watch starts no timer')
     # Run Now
     m = mk(); tap(m, 1)
     expect(toasts_(m) == [] and ('fork',) in m.calls and [c for c in m.calls if c[0] == 'timer_add'], 'Run Now: starts the runner and the tick, no toast')
@@ -224,41 +218,29 @@ def run(ctx):
     m = mk(); m.fs[WANT] = b''; m.calls = []; m.call(PSYMS['cr_ext_yield'], count=6000000)
     expect(YIELD in m.fs and [c for c in m.calls if c[0] == 'usleep'] == [('usleep', 20000)] * 100, 'a script that never lets go: the wait ends after 2 s')
 
-    # the log page
-    RW = 0x24500000
+    # the log and script pages open via LVGL lvtext_open (patch/relnotes.c cardlog_open, cardsrc_open)
+    class TM(Machine):
+        def _hook(self, u, address, size, _):
+            if self.handlers.get(address) == 'lvtext_open':
+                a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+                self.calls.append(('lvtext_open', self.read_cstr(a0), self.read_cstr(a1), self.read_cstr(a2), a3))
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return super()._hook(u, address, size, _)
 
-    def log_page(log=None):
-        m = mk(log=log); m.windows['m1plus_cardlog'] = RW
-        for n in ('btn_return', 'btn_backtoplayer', 'rn_scrollview', 'rn_view', 'label_head', 'label_line'): m.widget(n)
-        m.sv = m.alloc(0x100); m.widgets['rn_scrollview'] = m.sv; m.canvas = m.alloc(0x80)
+    def trap_text(m):
+        m.__class__ = TM; m.handlers[PSYMS['lvtext_open']] = 'lvtext_open'; return m
+
+    def log_open(log=None):
+        m = trap_text(mk(log=log))
         tap(m, 3)
-        return m
-
-    def paint(m, off=0):
-        m.setword(m.sv + 0x84, off); ev = m.paint_event(); m.texts, m.text_styles = [], []
-        fn_, ctx_ = m.bound[(m.widgets['rn_view'], O['EVT_AFTER_PAINT'])]
-        m.call(fn_, a0=ctx_, a1=ev, count=60000000)
-        return list(zip(m.text_styles, [t for t, r in m.texts], [r for t, r in m.texts]))
+        return [c for c in m.calls if c[0] == 'lvtext_open']
 
     def tail(m, n=16385):
         buf = m.alloc(n); m.u.mem_write(buf, bytes(n)); r = m.call(PSYMS['cardrun_log'], a0=buf, a1=n, count=80000000); return r, bytes(m.u.mem_read(buf, r)).decode()
 
-    m = log_page()
-    expect(('window_open', 'm1plus_cardlog') in m.calls and m.bound[(m.widgets['btn_return'], O['EVT_CLICK'])][0] == PSYMS['m1_on_back'], 'View Log opens our page m1plus_cardlog; Back goes back')
-    tx = paint(m)
-    expect([t[:2] for t in tx] == [('label_line', 'No log yet')] and tx[0][2][1] == 12, f'no log: "No log yet" alone, no heading, at the top ({tx})')
-    expect([t[1] for t in paint(log_page(b''))] == ['No log yet'], 'an empty log reads the same')
-    tx = paint(log_page(b'first\nsecond\n\nthird\n'))
-    lines = [t for t in tx if t[0] == 'label_line']
-    expect([t[1] for t in lines] == ['first', 'second', 'third'] and all(t[2][0] == 16 and t[2][2] == 288 and t[2][3] == 20 for t in lines) and [t[2][1] for t in lines] == [12, 32, 64], f'a short log: its lines in order, 20 px apart from y 12, a gap at the empty line ({lines})')
-    # long lines wrap inside the 288 px column; nothing leaves the 400 px view
-    longlog = b''.join(b'%03d ' % i + b'abcdefghij klmnopqrstuvwxyz 0123456789 ' * 4 + b'end\n' for i in range(60))
-    m = log_page(longlog)
-    tx = paint(m)
-    lines = [t for t in tx if t[0] == 'label_line']
-    expect(len(lines) > 12 and all(t[2][2] == 288 and t[2][1] + t[2][3] <= 400 for t in tx) and lines[0][1].startswith('000 abcdefghij'), f'170-character lines wrap in the column and stay in the view ({len(lines)} lines)')
-    far = paint(m, 400)
-    expect(far and far != tx and not [t for t in tx if t[0] == 'label_head'], 'scrolled down, the page shows later lines; no page paints a heading')
+    expect(log_open() == [('lvtext_open', 'Card Script Log', '', 'No log yet', 3)], 'View Log with no log opens lvtext_open with "No log yet" and mono+tail (3)')
+    expect(log_open(b'') == [('lvtext_open', 'Card Script Log', '', 'No log yet', 3)], 'an empty log reads the same')
+    expect(log_open(b'first\nsecond\n\nthird\n') == [('lvtext_open', 'Card Script Log', '', 'first\nsecond\n\nthird', 3)], 'a short log passes its lines to lvtext_open')
     # the text: the tail, from a line start
     m = mk(log=b'')
     expect(tail(m) == (0, ''), 'an empty log: nothing')
@@ -275,28 +257,21 @@ def run(ctx):
     expect(t == cut.decode().rstrip('\n') and r < 16384 and len(t.split('\n')) < 300, f'the 16 KiB cut leaves whole lines ({r} bytes, {len(t.split(chr(10)))} lines)')
     m = mk(log=b'x' * 40000); r, t = tail(m)
     expect(r == 16384 - 0 and set(t) == {'x'}, 'a log with no newline at all: the last 16 KiB as it is')
-    ml = log_page(b'z\n' * 5000)
-    expect(len([t for t in paint(ml) if t[0] == 'label_line']) > 5, 'thousands of short lines open the page too')
 
     # the script page: the start of the card's own file (not the copy in /tmp)
-    def src_page(script):
-        m = mk(script=False); m.windows['m1plus_cardsrc'] = RW
+    def src_open(script):
+        m = trap_text(mk(script=False))
         if script is not None: m.fs[SCRIPT] = script
         m.fs['/tmp/m1plus-run.sh'] = b'the copy in /tmp\n'
-        for n in ('btn_return', 'btn_backtoplayer', 'rn_scrollview', 'rn_view', 'label_head', 'label_line'): m.widget(n)
-        m.sv = m.alloc(0x100); m.widgets['rn_scrollview'] = m.sv; m.canvas = m.alloc(0x80)
         tap(m, 2)
-        return m
+        return [c for c in m.calls if c[0] == 'lvtext_open']
 
     def head(script, n=16385):
         m = mk(script=False); m.fs[SCRIPT] = script
         buf = m.alloc(n); m.u.mem_write(buf, bytes(n)); r = m.call(PSYMS['cardrun_src'], a0=buf, a1=n, count=80000000); return r, bytes(m.u.mem_read(buf, r)).decode()
 
-    m = src_page(None); opened = ('window_open', 'm1plus_cardsrc') in m.calls
-    tx = paint(m)
-    expect(opened and [t[:2] for t in tx] == [('label_line', 'No m1plus-run.sh on the card')], f'no script on the card: the page says so ({tx})')
-    tx = paint(src_page(b'#!/bin/sh\necho hi\n'))
-    expect([t[1] for t in tx if t[0] == 'label_line'] == ['#!/bin/sh', 'echo hi'], 'a short script: its lines, read from the card (not the copy in /tmp)')
+    expect(src_open(None) == [('lvtext_open', 'm1plus-run.sh', '', 'No m1plus-run.sh on the card', 1)], 'no script on the card: lvtext_open says so (mono 1)')
+    expect(src_open(b'#!/bin/sh\necho hi\n') == [('lvtext_open', 'm1plus-run.sh', '', '#!/bin/sh\necho hi', 1)], 'a short script: its lines, read from the card (not the copy in /tmp)')
     expect(head(b'if x; then\n\techo y\n\t\tz\nfi\n') == (len('if x; then\n    echo y\n        z\nfi'), 'if x; then\n    echo y\n        z\nfi'), 'tabs are four spaces')
     expect(head(b'') == (0, '') and head(b'one\r\n') == (4, 'one '), 'an empty script: nothing; a CR is a space')
     big = b''.join(b'line %05d %s\n' % (i, b'x' * (i % 90)) for i in range(2000))
@@ -311,23 +286,3 @@ def run(ctx):
     expect(0 < r <= 16384 and t.endswith('x') and {len(l) for l in t.split('\n')} == {27}, f'tabs that grow the text past 16 KiB: still whole lines ({r} bytes)')
     m = mk(script=False); m.fs[SCRIPT] = b'x' * 40000; buf = m.alloc(16385); r = m.call(PSYMS['cardrun_src'], a0=buf, a1=16385, count=80000000)
     expect(r == 16384, 'no newline at all: the first 16 KiB as it is')
-
-    # the log page's navbar: the stock one, as on the other text pages
-    RAWD = os.path.join('rootfs', 'release', 'assets', 'default', 'raw', 'ui')
-    def navbar_of(key):
-        tree = awtk_ui.parse(open(os.path.join(WORK, RAWD, key + '.bin'), 'rb').read())
-        return {w.name: w for w in tree.walk() if w.name}
-    lg, ls, lk, rn = (navbar_of(k) for k in ('m1plus_cardlog', 'm1plus_cardsrc', 'm1plus_lockinfo', 'm1plus_relnotes'))
-    expect(all('btn_refresh' not in d and d['btn_backtoplayer'].get('visible') != 'false' and d['btn_backtoplayer'].get('sensitive') != 'false' and d['btn_backtoplayer'].get('style:normal:icon') == 'ah_nav_np' for d in (lg, ls, lk, rn)),
-           'the log, script, Custom Wallpaper and Release Notes pages all keep the stock Now Playing button, no refresh button')
-
-    sz = lambda d: d['label_line'].get('style:normal:font_size') or d['label_line'].get('font_size')
-    expect(str(sz(lg)) == str(sz(ls)) == '15' and str(sz(lk)) == '20' and str(sz(rn)) == '18', f'label sizes: card pages 15, Custom Wallpaper 20, Release Notes 18 ({sz(lg)}, {sz(ls)}, {sz(lk)}, {sz(rn)})')
-
-    # the log is read once when the page opens
-    def yoffsets(m): return [c for c in m.calls if c[0] == 'widget_set_prop_int' and c[2] == 'yoffset']
-    m = log_page(b'first\n')
-    expect(('widget_set_prop_int', m.sv, 'virtual_h', 400) in m.calls and not yoffsets(m), 'a short log opens at the top (nothing to scroll)')
-    m = log_page(b''.join(b'line %03d\n' % i for i in range(60)))
-    ys = yoffsets(m)
-    expect(len(ys) == 1 and ys[0][3] > 0, f'a long log opens scrolled to its end ({ys})')

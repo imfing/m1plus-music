@@ -144,12 +144,12 @@ def files_tests(ctx):
 
 
 def string_tests(ctx):
-    """The strings of the Region row in 13 languages: a text each; the key of the Discover line keeps its %s."""
+    """The strings of the Region row in 13 languages: a text each."""
     expect = ctx.expect
     for loc in pod_i18n.LOCALES:
         t = pod_i18n.table_for(loc)
-        expect(all(pod_i18n.TEXT[k][t] for k in ('Podcast Region', 'Automatic', 'Top 25 Shows in %s', 'Top 25 Episodes in %s')) and all(pod_i18n.TEXT[k][t].count('%s') == 1 for k in ('Top 25 Shows in %s', 'Top 25 Episodes in %s')),
-               f'{loc}: Podcast Region, Automatic and the two Discover lines have a text (the lines one %s)')
+        expect(all(pod_i18n.TEXT[k][t] for k in ('Podcast Region', 'Automatic')),
+               f'{loc}: Podcast Region and Automatic have a text')
     expect(all(n in pod_i18n.BRANDS for n in pcregion.NAMES) and 'Podcast Search' not in pod_i18n.TEXT and all(pod_i18n.TEXT['Podcast Discover']), 'the storefront names are shown as they are; Podcast Search\'s key is gone, Podcast Discover has its own')
 
 

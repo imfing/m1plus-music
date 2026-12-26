@@ -2,8 +2,9 @@
 
 **Sources:** `patch/listens.c`, `patch/listens.h` (the writer), `patch/scrobble.c` (the listen, the
 setting), `patch/lsstats.c`, `patch/lsstats.h` (the stats reader), `tools/listens_model.py` (the
-reader's model), `patch/lspage.c` (the page and the Home card), `tools/lspage_model.py` (their bitmaps and texts);
-constants `LS_PATH`, `LS_LINE`, `LS_RETRY`, `LSS_*` and `LSH_*` / `LSC_*` / `LSR_*` / `LHC_*` in `offsets.inc`.
+reader's model), `patch/lspage.c` (shared helpers and Home card), `patch/lvstats.c` + `patch/lvgl/lvst.c`
+(LVGL page), `tools/lspage_model.py` (their bitmaps and texts); constants `LS_PATH`, `LS_LINE`,
+`LS_RETRY`, `LSS_*` and `LSH_*` / `LSC_*` / `LSR_*` / `LHC_*` in `offsets.inc`.
 
 Every listen of a local song is kept on the card, with the seconds actually heard, as the raw
 data for listening stats. The page shows a calendar week's or month's totals, time per day and
@@ -61,7 +62,7 @@ M1L1\n
 
 - **start:** the play's second 0 in Unix time (scrobble's pinned start; a clock set later is
   back-computed). **zone offset:** minutes east of UTC at the start, from `localtime` (the day
-  difference plus the time of day, no `tm_gmtoff`), so a reader can rebuild the local hour.
+  difference plus the time of day, without relying on tm_gmtoff), so a reader can rebuild the local hour.
 - **The line** is written at the listen with the seconds heard so far. **A `+` line** adds the
   seconds heard since the line or the last `+` line. It is written at the first look that no
   longer sees the player playing (a pause, a stop, no track at the queue's end: `sc_still`) and
@@ -154,149 +155,76 @@ writer it returns -1 (nothing read) without a card or with the kill switch.
 
 ## Page
 
-`m1plus_listens` (`tools/pod_pages.py` `LISTENS_PAGE`, `patch/lspage.c`), a cards page of three
-own card types (`LsHead`, `LsChart`, `LsRow`; geometry `LSH_*`, `LSC_*`, `LSR_*`). Stats only: the
-recording switch is on Settings > Library. Opened by the [Home card](#home-card)
-(`pod_open_listens`) and by Settings > Library > View Stats, always on Week, this week, whether
-recording is on or off; no menu item or Extras row opens it. Back returns to where it was opened
-from (`open_page`'s stack).
+Drawn exclusively by LVGL (`lvstats_open` in `patch/lvstats.c` + `patch/lvgl/lvst.c`,
+[lvgl](lvgl.md#listening-stats); opened from `open_page(POD_LISTENS_PAGE)` via the
+[Home card](#home-card) or Settings > Library > View Stats; the retired AWTK page UI in
+`patch/lspage.c` was removed, leaving shared formatting helpers and the Home card). One LVGL window
+hosts both the Dashboard and the Most Played ranking (pushed in place). Stats only: the recording
+switch is on Settings > Library. Always opens on Week, this week, whether recording is on or off; no
+menu item or Extras row opens it.
 
-- **Large title:** the layout's first item is `BigTitle` (`tools/pod_pages.py`; `TITLE_ITEM_H` 60 in
-  `tools/pod_settings.py`, in place of the top spacer): the view `pod_title` holding
-  "Listening Stats" (`pod_title_t`, `pod_ui.large_title`, the Songs page's heading). The cards
-  builder hides the navbar's small title when a page starts with it. `lsp_title_update` (bound to
-  the scroll view's `EVT_SCROLL` / `EVT_SCROLL_END` by `grid_scroll_bind`) shows the small title from
-  `SG_COLLAPSE` on (`m1_title_gone`) and the fade while the list is scrolled; without the scroll
-  events the small title stays shown. The ranking page keeps its small title.
-
-- **Head** (`pod_lshead`, a sensitive view that takes its own touch): Week | Month
-  (`m1_segmented`, painted in its `EVT_BEFORE_PAINT`), the stepper (chevrons from
-  `m1_make_chevron`, the left one mirrored, `#3A3A3C` and inert when the arrow cannot move) round the
-  period's name, then the total (bold numbers, grey units: the translated `%d h %d min` cut at its
-  `%d`s, the minutes two digits; `%d min` under an hour), the counts line ("96 plays · 41 songs ·
-  17 artists") and the difference to the period before ("… more / less than the week before",
-  "The same as …" within a minute, nothing when the period before has no listen).
-- **Total's baseline:** the head's `EVT_BEFORE_PAINT` draws the total's runs itself
-  (`canvas_draw_text_in_rect` in the styles of the hidden labels `pod_ls_n0/u0/n1/u1`, the numbers'
-  face from `ly_title_face`). Each run's rect is its px high, so the label's middle alignment adds
-  nothing, and its top is `LSH_NUM_ASC` / `LSH_UNIT_ASC` above `LSH_BASE`. Those are the fonts'
-  `trunc(ascender * px / (ascender - descender))`, the same in `default.ttf` and `lyrics.ttf`.
-  Labels of two sizes placed by their centres do not share a baseline: a label centres its line
-  box, which puts the baseline `trunc(0.769 px) - px / 2` below the centre (+12 at 46 px, +5 at
-  20 px).
+- **Large title:** collapsing large title "Listening Stats" on the Dashboard, transitioning into the
+  navbar's small title on scroll; the Ranking sub-view keeps a compact small title.
+- **Head:** Week | Month segmented control, period stepper chevrons round the period's name, hero
+  total (bold numbers, grey units), counts line ("96 plays · 41 songs · 17 artists") and difference
+  to the period before ("… more / less than the week before", "The same as …" within a minute,
+  nothing when the period before has no listen).
 - **Period's name:** a month from `January %d` … (the year in the language's order); a week from the
   Podcasts dates' `Nov %d` keys: in one month the month text once round both days ("Nov 23 – 29",
   "11月23日 – 29日", "23. – 29. Nov."), else both dates.
-- **Chart** (`pod_lschart`): a card bitmap with one bar a day (a week 22 px bars 38 apart, a month
-  6 px bars 9 apart, centred), the most heard day in the accent fill (white under Neutral), the others `#8A8A8A`, a day without a listen
-  a 2 px `#3A3A3C` stub; "Daily average" (the period's seconds over its days) and the weekdays
-  (`Mon` …) or 1, 8, 15, 22, 29 under the bars.
-- **A day's bar** (a week only; the chart is a sensitive view; `lsp_chart_down` / `_move` / `_up`,
-  `EVT_POINTER_ABORT` too): a press arms a `LSP_HOLD_MS` (150 ms) timer and changes nothing, so a
-  scroll that starts on the chart does not flash. When it fires (`lsp_hold_tick`), or at once when
-  the finger slides sideways past `SC_DRAG_PX`, the bar under the finger is selected: the nearest by
-  x anywhere on the card (each bar owns its 38 px pitch; beside the bars the first or last;
-  `lsp_bar_at`), following the finger as it slides. While a day is selected, its bar is in the
-  accent fill (white under Neutral; a stub too) and every other bar `#8A8A8A` (stubs `#3A3A3C`).
-  "Daily average" and its value become the day's date (the lock screen's `W, MMM D` format as
-  translated, with the `Sun` and `Nov` names: "Sun, Nov 29", "11月29日 周日") and its time heard
-  ("0 min" without a listen). The release, an abort, a mostly vertical move (`SC_DRAG_PX`, the
-  list's scroll), the window going to the background (`lsp_on_background`) and every load clear it
-  back to the overview (`lsp_chart_end`). Only the header line's two labels and the chart bitmap
-  change. A month's chart takes no touch: a press on it only scrolls the list.
-- **Most Played** (`pod_sec0`, `pod_lsrow0..2`): song, artist, album, the first of each ranking:
-  its 44 px art, the kind over the name, the figure it ranks by (the song's plays, "%d plays";
-  the artist's and the album's time heard) and a chevron. A kind with no
-  entry hides its row; each row's bitmap has the card's corners where it is the first or last row
-  shown and a hairline unless it is the last. A tap opens the ranking page on that kind (below).
-- **Pressed row:** from the press to the release, an abort (the list takes the drag) or the
-  background, the row's bitmap is baked again (`lsp_press`, `lsp_bake_row`) with the card fill
-  `RAISED_RGB` `#2C2C2E` (`LSP_PRESS_GREY`, blue 2 above; the Settings cards' pressed piece and
-  `patch/lupick.c`'s), its corners in the alpha and its hairline as at rest. The rows' art is kept
-  for the bake in a heap buffer (`lsp.arts`, 3 x 44 px squares, the window's) with each row's
-  corners and art result (`rtop`, `rbot`, `rart`). No accent.
-- **Art** (UI thread, as a load lands): a song's album from its path (`ls_stats_path` on the worker,
-  then `fo_album_of`), then the cover cache (`cc_key_of` the line's artist and album, else
-  `cc_album_rep_key`), box-decoded to 44 px and cut with a 4 px radius; the artist's photo from the
-  Artists page's `-44` file (`ap_lookup`), cut to a circle in the bitmap's alpha (`ap_circle`), else
-  `ap_placeholder`. Without a cover, `albumcover_s` decoded the same way.
-- **States:** loading (the layout kept, the period's name, no numbers, a blank chart, rows emptied,
-  both arrows dim); data; an empty period (the chart stays with a stub a day and a 0 min average,
-  over "No listening this week" / "… this month", `pod_note0` / `pod_note1`, in place of Most
-  Played; the total reads 0). The page opens on Week, on
-  today's period; the choice is not kept. Week | Month keeps the day shown when its period holds
-  today, else its first day.
-- **Load:** `lspage_show` (from `page_refresh`: the open and each return to the front) starts a job:
-  a `calloc`'d struct (the `ls_stats`, the top song's and album's paths, a generation, two references)
-  and a detached `pthread`. The worker fills it, sets `done` and lets go of its reference; a 100 ms
-  timer of the page takes the newest job when `done`, renders it and keeps it as the shown one. A
-  newer start, or the window's destroy, lets go of the page's reference: whoever is last frees the
-  job, so a worker that outlives the page frees its own and touches nothing else. The worker never
-  touches a widget. No worker (`pthread_create` failed) leaves the loading state.
-- **Bitmaps:** `tools/lspage_model.py` (`chart` with its held day, `bar_at`, `row` with its
-  pressed fill, `PRESS`, `HOLD_MS`, and the texts: `name`, `day_name`, `total`, `dur`, `delta`,
-  `days_labels`); `test/pod/lspage.py` compares the payload with it (`title_tests` the large title).
-  Preview: `preview_settings.py` (`out/preview/listens/page.png`: week with the large title, month,
-  a held day, a pressed row, loading, empty).
+- **Chart:** one bar a day (a week 22 px bars 38 apart, a month 6 px bars 9 apart, centred), the
+  most heard day in the accent fill (white under Neutral), the others `#8A8A8A`, a day without a
+  listen a 2 px `#3A3A3C` stub; "Daily average" and the weekdays (`Mon` …) or 1, 8, 15, 22, 29 under
+  the bars. Holding or sliding sideways on the Week chart selects the bar under the finger and
+  replaces "Daily average" with that day's date and time heard; releasing clears it back to the
+  overview. Month charts take no bar inspection.
+- **Most Played:** grouped card of Top Song, Top Artist and Top Album (44 px art, kind over name,
+  figure ranked by, chevron; empty kinds omitted). Tapping a row pushes the Ranking sub-view in
+  place on that kind.
+- **States:** loading (layout kept, arrows dim), data, or empty period ("No listening this week" /
+  "… this month"). Week | Month keeps the day shown when its period holds today, else its first day.
+- **Load:** runs `ls_stats_load` on a page-owned worker thread (reference-counted job freed by
+  whichever of worker or page finishes last, never touching UI off the main thread).
+- **Model:** `tools/lspage_model.py` (`chart`, `bar_at`, `row`, `name`, `day_name`, `total`, `dur`,
+  `delta`, `days_labels`, `rank_rows`, `rank_queue`).
 
-### Ranking page
+### Ranking sub-view
 
-`m1plus_lsrank` (`LSRANK_PAGE`, the `lk_*` part of `patch/lspage.c`), titled "Most Played"; a Most
-Played row's tap opens it (`lsp_open_rank`, `pod_open_lsrank`; `open_page` calls `lsrank_show`).
+Pushed in place inside `patch/lvstats.c` + `patch/lvgl/lvst.c` ("Most Played") from any Most Played
+row; Back pops back to the Dashboard.
 
-- **Head** (`pod_lkhead`, `LKH_*`): the period's name as the dashboard writes it (grey, a group
-  caption's size), under it Songs | Artists | Albums (`m1_segmented`, the dashboard's look, at
-  `LKH_SEG_Y`), opening on the tapped kind.
-- **Rows** (`pod_lklist`, `LKR_*`): the ranking as the reader returns it (up to
-  `LSS_TOP`), on black: the rank (the first three in ink, the others grey), the 44 px art, the name
-  and the sub line (a song's or an album's artist; an artist's name alone, centred), each cut to the
-  room the row's two figures leave: the one its kind ranks by in ink (a song's plays, "%d plays";
-  an artist's or an album's time heard) and the other grey under it; a `#333333` hairline
-  under each row but the last. No progress bar, no accent colour.
-- **Tap:** a release on a row, within `SC_DRAG_PX` of the press (`m1_tap_near`; an abort cancels it), on the row the press began on (`lsk_row_at`, the scroll offset included); no pressed look, no sheet, no long press. A song plays the shown ranking as the queue in ranked order from it (`dailymix_play_paths`, the Daily Mix's start: songs whose file or library row is gone are left out; the paths are the worker's, so a tap before they are read does nothing). An artist opens the library's Albums page of that artist (`artists_find`, `albums_open_artist`, Cover Flow if that window will not open; a joined name Split Artists cuts is not matched). An album opens the library album of that name (`cc_find_album`, `cc_open_album`; the library lists one album a name, so the artist is not used). No match (the tapped song's file gone or never read, a name the library lacks): the toast "Not in Library" and nothing opens.
-- **Data:** the tap copies the dashboard's shown `ls_stats` into a job of the page's own (the
-  dashboard's job goes with its window). A worker reads the songs' paths again (`ls_stats_path`,
-  for their albums' covers); the job is shared as the dashboard's is (two references, the last
-  frees it). Switching the kind reads nothing again.
-- **Paint:** one view sized to its rows (`virtual_h` set to the visible items' sum, the scroll
-  position back at the top on a switch); its `EVT_BEFORE_PAINT` paints only the rows in view, one
-  pass per text style (`LK_STYLES`, hidden labels). Names and sub lines are the grid's tiles
-  (`grid_set` / `grid_text`: cut once).
-- **Art:** `lsp_art` (the dashboard's lookup) on a 30 ms timer, one row a tick, the rows in view
-  first, none while the list moves; a song's waits for its path. A song's or album's art is cut
-  with a `LSR_ART_R` radius in the alpha (`lsk_round`), an artist's comes round. At most `LSS_TOP`
-  bitmaps of 44 px (some 190 KB); a kind's are dropped when another is shown, and made again.
-- **Empty kind:** "No listening this week" / "… this month" (`pod_note0` / `pod_note1`) in place
-  of the rows.
-- **Model and preview:** `rank_alpha`, `rank_rows`, `rank_row_at`, `rank_queue` in `tools/lspage_model.py`;
-  `test/pod/lspage.py` `rank_tests`; `out/preview/listens/rank.png`.
+- **Head:** period's name over the **Songs | Artists | Albums** segmented control, opening on the
+  tapped kind.
+- **Rows:** up to `LSS_TOP` entries with rank (first three in ink), lazily decoded 44 px art
+  (rounded for songs/albums, circular for artists), name, artist sub-line and primary/secondary
+  figures.
+- **Tap:** a song plays the shown ranking as the queue in ranked order from that song directly into
+  LVGL Now Playing (`dailymix_play_paths`); an artist opens its library Albums page
+  (`artists_find`, `albums_open_artist`); an album opens the library album page (`cc_find_album`,
+  `cc_open_album`). A missing library match toasts "Not in Library".
+- **Empty kind:** "No listening this week" / "… this month".
 
 ## Home card
 
-A "Last 7 Days" card (the seven days ending today, today the rightmost bar; not the calendar week the page opens on), a section of Home's list, by default the last (the `lhc_*` part of `patch/lspage.c`; the
-section `pod_lsweek`, `tools/pod_ui.py` `lsweek`, after the Recently Played shelf unless the Sections page ordered it elsewhere; `LHC_*`).
+A "Last 7 Days" card (the seven days ending today, today the rightmost bar; not the calendar week the
+page opens on), a section of Home's list, by default the last. Drawn exclusively by LVGL via
+`lshome_home` (`patch/lspage.c`) and `put_stats` (`patch/lvgl/lvhom.c`), ordered by `SECTIONS_FILE`
+(`menu_home`).
 
-- **Look:** the heading "Stats" (`pod_lw_head`, the Recently Played shelf's label: 20 px
-  ink at `SH_HEAD_X`, `SH_HEAD_TOP`, painted by stock in the player's language) in the first
-  `LHC_TOP` (44) px, then a 72 px settings card (`#1C1C1E`, `BHC_X` / `BHC_W` /
-  `BHC_R`): "Last 7 Days" (15 px grey, `pod_lw_cap`) over their total (22 px, the bold face from
-  `ly_title_face`, `pod_lw_total`, the page's `lsp_dur` format: "8 h 53 min"); at the right seven
-  bars (8 px, 14 apart from x 168 in the card, 40 px at most, radius 2; the most heard day in the
-  accent fill, white under Neutral, the others `#8A8A8A`, a day without a listen a 2 px `#3A3A3C`
-  stub) and the shared chevron at `LIST_CHEV_X`. The card and the bars are one `BHC_W` x 72 bitmap
-  (`lhc_bake`, the chart's `lsp_daybars`), blitted with the chevron in the section's
-  `EVT_BEFORE_PAINT`; the section's background is clear. Under the card 8 px of air (`LHC_SEC_H`
-  124), the Daily Mix section's.
-- **Pressed:** a press on the card bakes it again in the pressed card fill (`lhc_press`, the
-  page's rows' `#2C2C2E`, corners in the alpha, the bars as they were) until the release, an abort
-  (the list's scroll) or Home going to the background.
+- **Look:** the heading "Stats" (`m->stats_head`, 20 px ink) in the first `LHC_TOP` (44) px, then a
+  72 px (`LHC_H`) settings card (`BHC_X` / `BHC_W` / `BHC_R`): "Last 7 Days" (15 px grey, `m->stats_cap`)
+  over their total (22 px, `m->stats_total`, formatted by `lsp_dur`: "8 h 53 min"); at the right seven
+  bars (8 px, 14 apart, 40 px at most, radius 2; the most heard day in the accent fill, white under Neutral,
+  the others `#8A8A8A`, a day without a listen a 2 px `#3A3A3C` stub) and the shared chevron. Under the card
+  8 px of air (`LHC_SEC_H` 124), the Daily Mix section's.
+- **Pressed:** a press on `HIT_STATS` draws the card in `lvu_pal.press` until release, scroll drag, or
+  Home going to the background.
 - **Shown** when Settings > Home Screen > Sections > Listening Stats (below) is on
-  and the history has a listen, whether recording is on or off, in the last 7 days or before them (`LSS_EARLIER`): an empty window shows 0 min
-  with a stub a day. Otherwise hidden and insensitive (`menu_lsweek`, the shelf's `mn_section`),
-  so it takes no height.
-- **Tap:** a press and a release within `SC_DRAG_PX` (`m1_tap_near`), both on the card, open the
-  page (`pod_open_listens`), which opens on Week, this week. Never consumed: the list takes every
-  drag.
+  and the history has a listen, whether recording is on or off, in the last 7 days or before them
+  (`LSS_EARLIER`): an empty window shows 0 min with a stub a day. `lhc_apply` updates `lhc.shown` and
+  calls `lvhome_changed()`; otherwise `lshome_home` sets `m->stats = 0`, so it takes no height.
+- **Tap:** a tap on `HIT_STATS` emits `LVE_STATS` (`patch/lvhome.c`), opening the page
+  (`pod_open_listens`) on Week, this week. A drag scrolls Home instead.
 - **Data:** `ls_stats_load(LSS_LAST7, today)` on a worker of the card's own, never on the UI
   thread. The section's `LHC_MS` (100 ms) timer starts it (so Home's open never waits) and takes
   the result when done. The worker `calloc`s the `ls_stats` (about 20 KB; the reader's own 176 KB
@@ -343,9 +271,7 @@ section `pod_lsweek`, `tools/pod_ui.py` `lsweek`, after the Recently Played shel
 - `Unknown` artists and albums are not ranked.
 - A listen over midnight counts all its seconds on the day it started.
 - The week starts on Monday (`LSS_WEEK_FIRST`), whatever the language.
-- Ranking rows take no tap.
 
 ### Possible improvements
 
-- A ranking row's tap: play the song, or open its album or the artist.
 - Albums by album and artist rather than by folder.

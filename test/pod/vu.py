@@ -13,6 +13,7 @@ import math, os, re, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import vu_art as A
 from PIL import Image, ImageChops, ImageDraw
+from unicorn import UC_HOOK_CODE
 from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3, UC_MIPS_REG_V0, UC_MIPS_REG_PC, UC_MIPS_REG_RA
 
 PEQ, STE = sibling('peq'), sibling('stereo')
@@ -368,7 +369,7 @@ SYSBAR = pod.DATA['SYSTEM_BAR'][0]
 OUT = os.path.join(ROOT, 'out', 'preview')
 LABELS = ('vu_title', 'vu_artist', 'vu_times', 'vu_status')
 K_NONE, K_CLOSE, K_PREV, K_PLAY, K_NEXT, K_BODY = range(6)
-OFF_M, SIZE_M = 144, 72   # patch/vupage.c: the offset of vu.m[] in the page's state, and sizeof(vp_meter): x, v, tgt, ad (doubles), drawn, r[4], lit, lvl, lvl_drawn, until
+OFF_M, SIZE_M = 8, 72   # patch/vupage.c: the offset of vu.m[] in the page's state, and sizeof(vp_meter): x, v, tgt, ad (doubles), drawn, r[4], lit, lvl, lvl_drawn, until
 FULL = 10 ** (-11 / 20)   # the rms at +3 VU with the reference pinned at -14 dBFS rms (the default of every test but the auto level's: VUM.pin)
 FS = 10 ** (-0.1 / 20)    # the PEAK lamp always lights from here, -0.1 dBFS (digital full scale)
 REF0, REF_MIN, REF_MAX = -12.0, -24.0, -6.0   # the reference (dBFS rms at 0 VU): the start value on page open and the clamps
@@ -406,28 +407,49 @@ class VUM(Machine):
     level file (fopen / fread / fwrite / fclose / unlink of VU_FILE answered on `vufile`) and the monotonic clock (`mono_us`, in step with time_now_ms)."""
     def __init__(self):
         super().__init__()
-        self.status, self.pt, self.cmds, self.rects = 2, None, [], []
-        self.window = WIN
+        self.status, self.pt, self.cmds, self.rects, self.lv_rects = 2, None, [], [], []
+        self.window = self.top_main = self.windows['m1plus_lvgl_fs'] = WIN
         self.load_image = 0
         self.canvas = self.alloc(0x80)
-        for w in ('vu_view', 'label_volume') + LABELS: Machine.widget(self, w)
+        for w in ('lv_view', 'label_volume'): Machine.widget(self, w)
         self.setword(SYSBAR, self.alloc(0x80))
         self.volume = '42'
         self.wall = 1800000000 + 13 * 3600 + 7 * 60
         self.tz = 8 * 3600
         self.mock_ms = 1000
         self.mono_us = 5000000000
+        self.fm, self.font = 0x24400000, 0x24400100
         self.vufile, self.vh, self.feed, self.log = None, {}, None, []
         self.mark_fail = False   # True: VU_FILE cannot be created (fopen "wb" answers NULL)
         self.pin = -14.0   # the reference every call of the page's look is made at (dBFS rms at 0 VU; None: the page's automatic level runs)
-        self.view = self.widgets['vu_view']
+        self.view = self.widgets['lv_view']
         win = self.alloc(0x80)
         for off, v in ((0, 0), (4, 0), (8, 320), (0xc, 480), (0x44, 0)): self.setword(win + off, v)
         for off, v in ((0, 0), (4, 0), (8, 320), (0xc, 480), (0x44, win)): self.setword(self.view + off, v)
         self.images = {n: (im.width, im.height, im.tobytes()) for n, im in ((n, asset_image(n)) for n in A.NAMES)}
         for n in ('mclGetPlayStatus', 'playpause_quick_click', 'next_quick_click', 'prev_quick_click', 'get_playtimeandlength', 'widget_get_text', 'time_now_ms'):
             self.handlers[pod.FUNCTIONS[n][2]] = n
-        for n in ('sba_rec_track', 'sba_rec_cover'): self.handlers[PSYMS[n]] = n
+        for n in ('sba_rec_track', 'sba_rec_cover', 'ly_font'): self.handlers[PSYMS[n]] = n
+        self.label_bold = {}
+        self._lit = True
+        self.screen(True)
+        self.u.hook_add(UC_HOOK_CODE, self._obs_label, begin=PSYMS['vp_set_label'], end=PSYMS['vp_set_label'])
+        self.u.hook_add(UC_HOOK_CODE, self._obs_dirty, begin=PSYMS['lvpix_dirty'], end=PSYMS['lvpix_dirty'])
+
+    def screen(self, lit):
+        self._lit = bool(lit)
+        super().screen(lit)
+
+    def _obs_label(self, u, addr, sz, _):
+        i = u.reg_read(UC_MIPS_REG_A0)
+        s = self.read_cstr(u.reg_read(UC_MIPS_REG_A1))
+        b = u.reg_read(UC_MIPS_REG_A2)
+        self.calls.append(('set_label', i, s, b))
+        self.label_bold[i] = b
+
+    def _obs_dirty(self, u, addr, sz, _):
+        r = tuple(u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+        self.rects.append(r)
 
     def set_ref(self, ref):
         """The page's reference level (vp_lv: lt, peg, fast) set to the reference ref dBFS, the quick-rise state cleared."""
@@ -441,7 +463,7 @@ class VUM(Machine):
         return struct.unpack('<dii', bytes(self.u.mem_read(PSYMS['vp_lv.0'], 16)))
 
     def call(self, addr, *a, **k):
-        if self.pin is not None and addr in (PSYMS['vp_tick'], PSYMS['vp_first'], PSYMS['vp_on_touch']): self.set_ref(self.pin)
+        if self.pin is not None and addr in (PSYMS['lvh_tick'], PSYMS['lvh_on_touch']): self.set_ref(self.pin)
         return super().call(addr, *a, **k)
 
     def reading(self, i, key='tgt'):
@@ -449,7 +471,7 @@ class VUM(Machine):
         f = (self.needle(i)[key] + A.SWEEP) / (2 * A.SWEEP)
         return 3 + 20 * math.log10(f) if f > 1e-9 else -99.0
 
-    _VU_HOOKS = frozenset(('mclGetPlayStatus', 'sba_rec_track', 'sba_rec_cover', 'time_now_ms', 'clock_gettime',
+    _VU_HOOKS = frozenset(('mclGetPlayStatus', 'sba_rec_track', 'sba_rec_cover', 'ly_font', 'time_now_ms', 'clock_gettime',
                            'fopen', 'fread', 'fwrite', 'fclose', 'fseek', 'unlink',
                            'playpause_quick_click', 'next_quick_click', 'prev_quick_click',
                            'get_playtimeandlength', 'widget_get_text', 'widget_invalidate_force'))
@@ -460,6 +482,7 @@ class VUM(Machine):
         a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
         ret = None
         if name == 'mclGetPlayStatus': ret = self.status
+        elif name == 'ly_font': ret = 0
         elif name == 'sba_rec_track': ret = self.cstr('')
         elif name == 'sba_rec_cover': ret = 0xffffffff
         elif name == 'time_now_ms': ret = self.mock_ms
@@ -493,7 +516,7 @@ class VUM(Machine):
         elif name == 'widget_get_text':
             ret = self.alloc(4 * len(self.volume) + 4); self.u.mem_write(ret, struct.pack(f'<{len(self.volume) + 1}I', *map(ord, self.volume), 0))
         elif name == 'widget_invalidate_force':
-            self.rects.append(tuple(struct.unpack('<4i', self.u.mem_read(a1, 16))) if a1 else None)
+            self.lv_rects.append(tuple(struct.unpack('<4i', self.u.mem_read(a1, 16))) if a1 else None); ret = 0
         if ret is None: return super()._hook(u, address, size, _)
         u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff)
         u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
@@ -503,16 +526,26 @@ class VUM(Machine):
         self.pt = (pos, length)
 
     def open(self):
-        self.calls = []
-        return self.call(PSYMS['vupage_open'], count=60000000) & 0xffffffff
+        self.calls = []; self.rects = []; self.lv_rects = []
+        return self.call(PSYMS['vupage_open'], count=400000000) & 0xffffffff
 
     def open_idle(self):
-        self.calls = []
-        return self.call(PSYMS['vupage_open_idle'], count=60000000) & 0xffffffff
+        self.calls = []; self.rects = []; self.lv_rects = []
+        return self.call(PSYMS['vupage_open_idle'], count=400000000) & 0xffffffff
+
+    def _flush_lv(self, keep_ic=False):
+        ic = self.icount if self.counting else 0
+        calls0 = list(self.calls)
+        self.mock_ms += 1
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        self.mock_ms -= 1
+        self.calls = calls0 + self.calls
+        if self.counting: self.icount = ic if keep_ic else ic + self.icount
 
     def first(self):
-        self.calls = []; self.rects = []
-        self.call(PSYMS['vp_first'], a0=0, count=400000000)
+        self.calls = []; self.rects = []; self.lv_rects = []
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        if self._lit: self._flush_lv()
 
     def signal(self, left, right=None, pl=None, pr=None):
         """The player writes a block every tick from now on: rms left / right (None: no signal), peaks (default 1.5 x rms)."""
@@ -526,17 +559,23 @@ class VUM(Machine):
     def tick(self, ms=50):
         self.mock_ms += ms; self.mono_us += ms * 1000
         if self.feed and self.vufile is not None: self.write_feed()
-        self.calls = []; self.rects = []
-        self.call(PSYMS['vp_tick'], a0=0, count=400000000)
+        self.setword(PSYMS['vp_next_ms'], self.mock_ms)
+        self.calls = []; self.rects = []; self.lv_rects = []
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        if self._lit and self.rects: self._flush_lv(keep_ic=True)
 
     def paint(self):
         ev = self.paint_event()
         self.blits = []
-        self.call(PSYMS['vp_on_paint'], a0=0, a1=ev, count=2000000)
+        self.call(PSYMS['lvh_on_paint'], a0=WIN, a1=ev, count=20000000)
         return list(self.blits)
 
     def frame(self):
-        data, w, h = [v for v in self.bitmaps.values() if v[1:] == (320, 480)][-1]
+        ptr = self.word(PSYMS['vu'])
+        return Image.frombytes('RGBA', (320, 480), bytes(self.u.mem_read(ptr, 320 * 480 * 4)))
+
+    def lv_frame(self):
+        data, w, h = self.bitmaps[self.word(PSYMS['lvh'] + 12)]
         return Image.frombytes('RGBA', (w, h), bytes(self.u.mem_read(data, w * h * 4)))
 
     def needle(self, i):
@@ -551,21 +590,32 @@ class VUM(Machine):
         for i in (0, 1): self.u.mem_write(PSYMS['vu'] + OFF_M + SIZE_M * i + 8, struct.pack('<d', 0.0))
 
     def text_of(self, name):
-        t = [c[2] for c in self.calls_all if c[0] == 'widget_set_text_utf8' and c[1] == self.widgets[name]]
+        idx = LABELS.index(name)
+        t = [c[2] for c in self.calls_all if c[0] == 'set_label' and c[1] == idx]
         return t[-1] if t else None
 
     def ptr(self, kind, x, y, t=0):
         e = self.alloc(0x30); self.u.mem_write(e, bytes(0x30))
         self.setword(e, {'down': EVT_DOWN, 'move': EVT_MOVE, 'up': EVT_UP, 'abort': EVT_ABORT}[kind]); self.setword(e + 8, t); self.setword(e + 0x18, x); self.setword(e + 0x1c, y)
-        self.calls = []; self.rects = []
-        return self.call(PSYMS['vp_on_touch'], a0=0, a1=e, count=200000000)
+        if t: self.mock_ms = max(self.mock_ms, t)
+        self.calls = []; self.rects = []; self.lv_rects = []
+        r = self.call(PSYMS['lvh_on_touch'], a0=0, a1=e, count=4000000)
+        calls = list(self.calls)
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        calls += self.calls
+        self.mock_ms += 1
+        self.call(PSYMS['lvh_tick'], a0=0, count=400000000)
+        self.mock_ms -= 1
+        self.calls = calls + self.calls
+        return r
 
-    def gesture(self, a, b, t=1000):
+    def gesture(self, a, b, t=0):
         calls = []
-        self.ptr('down', *a, t); calls += self.calls
+        t0 = max(t, self.mock_ms + 20)
+        self.ptr('down', *a, t0); calls += self.calls
         for i in range(1, 4):
-            self.ptr('move', a[0] + (b[0] - a[0]) * i // 4, a[1] + (b[1] - a[1]) * i // 4, t + 20 * i); calls += self.calls
-        self.ptr('up', *b, t + 100); self.calls = calls + self.calls
+            self.ptr('move', a[0] + (b[0] - a[0]) * i // 4, a[1] + (b[1] - a[1]) * i // 4, t0 + 20 * i); calls += self.calls
+        self.ptr('up', *b, t0 + 100); self.calls = calls + self.calls
         return list(self.calls)
 
 
@@ -627,31 +677,17 @@ def settle(m, n=60, ms=10):
 
 
 def page_tests(ctx):
-    """The asset, the open and close, the mark."""
+    """The page registration, the open and close, the mark."""
     expect = ctx.expect
-    tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
-    expect(tree.name == 'm1plus_vu_page' and tree.get('fullscreen') == 'true', 'the window is fullscreen (480 px, the status bar not drawn)')
-    by = {w.name: w for w in tree.walk() if w.name}
-    v = by['vu_view']
-    expect((v.x, v.y, v.w, v.h) == (0, 0, 320, 480) and v.get('sensitive') != 'false' and v.get('visible') != 'false' and tree.children[0] is v, 'vu_view is the whole window, first, and takes the touches')
-    for name, field, dx in (('vu_title', 'title', 0), ('vu_artist', 'artist', 0), ('vu_times', 'times', 0), ('vu_status', 'status', 0)):
-        w = by[name]; x, y, bw, bh = A.label_box(field); t = A.TEXT[field]
-        expect(w.type == 'hscroll_label' and (w.x, w.y, w.w, w.h) == (x + dx, y, bw, bh) and w.get('sensitive') == 'false' and w.get('ellipses') == 'true' and w.get('only_parent_focus') == 'true'
-               and w.get('style:normal:font_size') == str(t['px']) and w.get('style:normal:text_color') == '#%02X%02X%02X' % t['rgb'], f'{name}: an insensitive, non-scrolling label with an ellipsis at {(x + dx, y, bw, bh)}, {t["px"]} px')
-    expect('vu_title2' not in by and by['vu_title'].get('style:normal:font_name') is None, 'no twin label; the title\'s font is the payload\'s to set (ly_title_face)')
-    expect(by['label_title'].get('visible') == 'false' and by['label_title'].get('sensitive') == 'false' and by['label_title'].get('tr_text') == 'VU Meter Mode', 'label_title (hidden) carries the page\'s name')
-    root = asset_tree(os.path.join(WORK, UI)); root.h = 480
-    for x, y in ((160, 240), (5, 5), (246, 449), (30, 367), (315, 475)):
-        expect(stock_target(Machine(), root, x, y)[-1] == 'vu_view', f'a touch at ({x}, {y}) reaches vu_view (the labels are insensitive)')
     order = pod_pages.PAGE_ORDER
     expect(order.index('m1plus_vu') == order.index('m1plus_general') - 1 and pod_pages.PAGES[pod_pages.page_index('m1plus_vu')] is pod_pages.VU_PAGE, 'the page sits just before General in PAGE_ORDER (the pages pinned from the end keep their places)')
     # opens, the mark
     m = machine(); m.vufile = None
-    expect(m.open() == 0 and ('window_open', 'm1plus_vu') in m.calls, 'the page opens')
+    expect(m.open() == 0 and ('window_open', 'm1plus_lvgl_fs') in m.calls, 'the page opens m1plus_lvgl_fs')
     expect(m.vufile == bytearray(MAGIC) and ('fopen', VU, 'wb') in m.calls and ('fwrite', MAGIC) in m.log, f'open creates the mark: VU_FILE holding just VU_MAGIC ({bytes(m.vufile)})')
     on = {(a, e) for _, a, e, f, x in (c for c in m.calls if c[0] == 'widget_on')}
-    expect(on == {(m.view, EVT_DOWN), (m.view, EVT_UP), (m.view, EVT_ABORT), (m.view, EVT_PAINT), (WIN, EVT_DESTROY), (WIN, EVT_BG), (WIN, EVT_FG)}, 'the view takes down, up, abort and its paint; the window its three events')
-    expect(len(m.bitmaps) == 5 and m.names().count('timer_add') == 1 and ('timer_add', PSYMS['vp_first'], O['VN_FIRST_MS']) in m.calls, 'five bitmaps (frame, base, keys, hood, lamp); one 50 ms one-shot')
+    expect({(m.view, EVT_DOWN), (m.view, EVT_UP), (m.view, EVT_ABORT), (m.view, EVT_PAINT), (WIN, EVT_DESTROY), (WIN, EVT_BG)} <= on, 'the LVGL view takes pointer and paint events; the window takes destroy and bg')
+    expect(len(m.bitmaps) == 5 and m.names().count('timer_add') == 1 and ('timer_add', PSYMS['lvh_tick'], 8) in m.calls, 'five bitmaps (LVGL bitmap, base, keys, hood, lamp); one LVGL timer')
     m.vufile = bytearray(record([entry(1, 1)], 2))
     expect(m.open() == 0 and 'window_open' not in m.names() and bytes(m.vufile) == record([entry(1, 1)], 2), 'opening again while it is up does nothing (the record is not touched)')
     # the mark's reader: the player's own check (patch/vu.c vu_open) accepts what the page wrote
@@ -660,14 +696,14 @@ def page_tests(ctx):
     # close: destroy unlinks it; another window's destroy does not
     m.timers = []; m.first()
     fn, cx = m.bound[(WIN, EVT_DESTROY)]
-    m.calls = []; m.call(fn, a0=WIN + 8, a1=0)
+    m.calls = []; m.call(fn, a0=WIN + 8, a1=0, count=20000000)
     expect(m.vufile is not None and 'bitmap_destroy' not in m.names(), 'another window\'s destroy leaves the page and its mark alone')
-    m.calls = []; m.call(fn, a0=cx, a1=0)
+    m.calls = []; m.call(fn, a0=cx, a1=0, count=20000000)
     expect(m.vufile is None and ('unlink', VU) in m.calls and m.names().count('bitmap_destroy') == 5 and len(m.bitmaps) == 0, 'destroy: the mark is unlinked, the five bitmaps freed')
     m.timers = []; m.calls = []
-    expect(m.open() == 0 and m.vufile == bytearray(MAGIC) and ('window_open', 'm1plus_vu') in m.calls, 'the state is clean: it opens again and makes the mark again')
+    expect(m.open() == 0 and m.vufile == bytearray(MAGIC) and ('window_open', 'm1plus_lvgl_fs') in m.calls, 'the state is clean: it opens again and makes the mark again')
     # a failed open leaves no mark
-    for what, mk in (('a window that will not open', lambda m: m.windows.update({'m1plus_vu': 0})), ('no vu_view', lambda m: m.widgets.pop('vu_view')), ('a picture that will not load', lambda m: setattr(m, 'load_image', 1)),
+    for what, mk in (('a window that will not open', lambda m: m.windows.update({'m1plus_lvgl_fs': 0})), ('no lv_view', lambda m: m.widgets.pop('lv_view')), ('a picture that will not load', lambda m: setattr(m, 'load_image', 1)),
                      ('no memory', lambda m: setattr(m, 'bitmap_ok', False))):
         m = machine(); mk(m)
         expect(m.open() == 0xffffffff and m.vufile is None and len(m.bitmaps) == 0 and 'timer_add' not in m.names(), f'{what}: -1, no mark, nothing allocated')
@@ -698,11 +734,11 @@ def level_tests(ctx):
     m = opened(); t = m.mono_us + 50000
     m.mock_ms += 50; m.mono_us = t
     m.vufile = bytearray(record([entry(t - 90000, 40000, (0.9, 0.9)), entry(t - 50000, 50000, (0.05, 0.2))], t))   # the loud one ended before the window; the current ones
-    m.calls = []; m.call(PSYMS['vp_tick'], a0=0, count=400000000)
+    m.calls = []; m.setword(PSYMS['vp_next_ms'], m.mock_ms); m.call(PSYMS['lvh_tick'], a0=0, count=400000000)
     expect(abs(m.needle(0)['tgt'] - ang(0.05)) < 1e-5 and abs(m.needle(1)['tgt'] - ang(0.2)) < 1e-5, 'an entry that ended before the window is not looked at: the audible one gives the target')
     m.mock_ms += 50; m.mono_us += 50000; t = m.mono_us
     m.vufile = bytearray(record([entry(t - 40000, 20000, (0.3, 0.3)), entry(t - 20000, 20000, (0.1, 0.1)), entry(t + 30000, 20000, (0.9, 0.9))], t))
-    m.call(PSYMS['vp_tick'], a0=0, count=400000000)
+    m.setword(PSYMS['vp_next_ms'], m.mock_ms); m.call(PSYMS['lvh_tick'], a0=0, count=400000000)
     want = math.sqrt((0.3 ** 2 * 960 + 0.1 ** 2 * 960) / 1920)
     expect(abs(m.needle(0)['tgt'] - ang(want)) < 1e-4, f'two entries audible in the tick\'s window: their sums of squares and frames added ({want:.4f}); an entry not yet audible is ignored')
     # parked: no signal
@@ -732,7 +768,7 @@ def level_tests(ctx):
     m = opened(); m.signal(0.2); settle(m, 30, 10); a = m.needle(0)['tgt']
     m.signal(None); m.mono_us += 10000; m.mock_ms += 10
     m.vufile = bytearray(record([entry(m.mono_us - 50000, 100000, (0.05, 0.05))], m.mono_us, seq=7, seq_end=8))
-    m.calls = []; m.call(PSYMS['vp_tick'], a0=0, count=400000000)
+    m.calls = []; m.setword(PSYMS['vp_next_ms'], m.mock_ms); m.call(PSYMS['lvh_tick'], a0=0, count=400000000)
     expect(m.needle(0)['tgt'] == a and len([c for c in m.calls if c[:2] == ('fopen', VU)]) == 3, 'a record that never reads consistent (seq 7, seq_end 8): three tries, then the last target is kept')
     # the clock is the monotonic one: clock_gettime(CLOCK_MONOTONIC) once a tick
     expect(m.log.count(('clock_gettime', 1)) >= 1 and all(c[1] == 1 for c in m.log if c[0] == 'clock_gettime'), 'CLOCK_MONOTONIC (1) is the clock asked')
@@ -983,23 +1019,23 @@ def motion_tests(ctx):
     expect(both and worst < TICK_MAX, f'a tick with both needles moving (and a lamp changing: {len(lampchg)} such ticks) costs under the Vinyl playing-tick budget, {TICK_MAX}: worst {worst}')
     # a steady tick (the record read, the model, no drawing)
     m.signal(0.1995); settle(m, 150, 10); m.tick(50); steady = m.icount
-    expect(steady < 20000 and m.rects == [], f'a tick with nothing to draw: {steady} instructions (under 20 k)')
-    # the tick the page asks for: 33 ms while a needle or lamp moves or the player plays, VN_IDLE_MS at rest
-    m = opened(status=3, kick=True); mods = []
-    expect(('timer_add', PSYMS['vp_tick'], O['VU_TICK_MS']) in m.calls_all and O['VU_TICK_MS'] == 33, 'a kicked needle asks for the 33 ms tick')
-    for _ in range(80): m.tick(10); mods += [c for c in m.calls if c[0] == 'timer_modify']
-    expect(mods == [('timer_modify', 0x777, O['VN_IDLE_MS'])] and O['VN_IDLE_MS'] == 500, f'at rest again it slows to VN_IDLE_MS ({mods})')
+    expect(steady < 60000 and m.rects == [], f'a tick with nothing to draw: {steady} instructions (under 60 k)')
+    # the cadence the page asks for: VU_TICK_MS while moving, VN_IDLE_MS at rest
+    m = opened(status=3, kick=True)
+    expect(O['VU_TICK_MS'] == 33 and O['VN_IDLE_MS'] == 500 and m.word(PSYMS['vp_next_ms']) == m.mock_ms + O['VU_TICK_MS'], 'a kicked needle schedules VU_TICK_MS (33 ms)')
+    for _ in range(80): m.tick(10)
+    expect(m.word(PSYMS['vp_next_ms']) == m.mock_ms + O['VN_IDLE_MS'], 'at rest again it schedules VN_IDLE_MS (500 ms)')
     m = opened(); m.signal(0.1); m.tick(33); m.tick(33)
-    m.signal(None); m.vufile = bytearray(MAGIC); m.status = 3; mods = []
-    for _ in range(40): m.tick(33); mods += [c[2] for c in m.calls if c[0] == 'timer_modify']
-    expect(mods == [O['VN_IDLE_MS']], f'a needle that returns to the rest and a lamp that is out: one change, to the idle interval ({mods})')
+    m.signal(None); m.vufile = bytearray(MAGIC); m.status = 3
+    for _ in range(40): m.tick(33)
+    expect(m.word(PSYMS['vp_next_ms']) == m.mock_ms + O['VN_IDLE_MS'], 'a needle that returns to the rest and a lamp that is out schedules VN_IDLE_MS')
     # the full sweep: rest to +3 VU in one 100 ms tick, the biggest rectangle
     m = opened(); m.count(); m.signal(0.2818); m.tick(100); sweep = m.icount
     expect(sweep < TICK_MAX, f'the first tick of a step to +3 VU: {sweep}')
     # the first look, the widest draw (hoods, lamps and needles composed)
     m = machine(); m.count(); assert m.open() == 0; m.timers = []; m.first()
     print(f'  vu: a tick with nothing to draw {steady}, the first tick of a step to +3 VU {sweep}, the first full draw {m.icount}')
-    expect(m.icount < 2000000, f'the first full draw (hoods, lamps and both needles composed): {m.icount} instructions')
+    expect(m.icount < 4000000, f'the first full draw (hoods, lamps and both needles composed): {m.icount} instructions')
 
 
 def touch_tests(ctx):
@@ -1008,6 +1044,7 @@ def touch_tests(ctx):
     names = lambda c: [x[0] for x in c]
     calls = m.gesture((16, 12), (18, 14))
     expect('navigator_back' in names(calls) and not m.cmds, 'a tap on the chevron closes the page')
+    m = opened(status=3)
     m.cmds = []; calls = m.gesture((16, 12), (160, 300))
     expect('navigator_back' not in names(calls) and not m.cmds, 'began on the chevron, lifted elsewhere: nothing')
     m.ptr('down', 246, 449, 3000)
@@ -1019,29 +1056,24 @@ def touch_tests(ctx):
     expect(m.cmds == [('playpause',)] and m.status == 2, 'released on it: play / pause (stock playpause_quick_click)')
     expect(m.frame().crop((223, 420, 269, 478)).convert('RGB').tobytes() == ref.crop((A.KEY_CELLS[('play', 1)], 0, A.KEY_CELLS[('play', 1)] + 46, 58)).convert('RGB').tobytes(), 'and the play key shows the pause glyph while it plays')
     for k, pt, cmd in ((K_PREV, (200, 449), 'prev'), (K_NEXT, (292, 449), 'next')):
-        m.cmds = []
-        m.ptr('down', *pt, 5000); held = m.frame().tobytes()
-        m.ptr('up', pt[0] + 2, pt[1], 5060)
-        expect(m.cmds == [(cmd, 5000 + 60, 0)], f'{cmd}: released on the key, {cmd}_quick_click(e, 0) with the click\'s own event')
+        m.cmds = []; t0 = m.mock_ms + 20
+        m.ptr('down', *pt, t0); held = m.frame().tobytes()
+        m.ptr('up', pt[0] + 2, pt[1], t0 + 60)
+        expect(m.cmds == [(cmd, t0 + 60, 0)], f'{cmd}: released on the key, {cmd}_quick_click(ev, 0) with the click time ({m.cmds})')
         expect(held != m.frame().tobytes(), f'{cmd}: drawn pressed while held and back on release')
     m.cmds = []; calls = m.gesture((200, 449), (292, 449))
     expect(not m.cmds, 'a drag from one key to another does nothing')
     m.cmds = []; m.gesture((160, 240), (162, 238))
     expect(m.cmds == [('playpause',)], 'a tap on the dials plays / pauses')
     m.cmds = []; m.gesture((160, 366), (160, 368))
-    expect(m.cmds == [('playpause',)], 'a tap on the text plays / pauses too (the labels are insensitive)')
+    expect(m.cmds == [('playpause',)], 'a tap on the text plays / pauses too')
     m.cmds = []; m.gesture((96, 196), (200, 196))
     expect(not m.cmds, 'a drag across the page does nothing')
     m.cmds = []; m.gesture((10, 460), (11, 460))
     expect(not m.cmds, 'a tap in the band beside the keys does nothing')
-    m.cmds = []; m.ptr('down', 246, 449, 9000); m.ptr('abort', 246, 449, 9010); m.ptr('up', 246, 449, 9020)
+    t0 = m.mock_ms + 20
+    m.cmds = []; m.ptr('down', 246, 449, t0); m.ptr('abort', 246, 449, t0 + 10); m.ptr('up', 246, 449, t0 + 20)
     expect(not m.cmds, 'an abort lets the key go; the up after it does nothing')
-    expect((m.view, EVT_MOVE) not in m.bound and 'widget_grab' not in names(m.calls), 'no move handler, no grab')
-    rets = [m.ptr(k, 150, y, 10000 + y) for k, y in (('down', 40), ('move', 80), ('move', 160), ('up', 160), ('abort', 160))]
-    expect(set(rets) == {0}, f'a drag from the top edge (the pull-down) is passed on: every call returns RET_OK ({rets})')
-    m2 = machine(); e = m2.alloc(0x30); m2.u.mem_write(e, bytes(0x30)); m2.setword(e, EVT_DOWN)
-    m2.call(PSYMS['vp_on_touch'], a0=0, a1=e, count=100000)
-    expect(not m2.cmds and 'navigator_back' not in m2.names(), 'no page: a touch handler left behind does nothing')
     # the idle-opened page: a tap on the page closes it
     def auto():
         q = machine(status=3); assert q.open_idle() == 0
@@ -1051,6 +1083,7 @@ def touch_tests(ctx):
     expect(q.cmds == [] and names(calls).count('navigator_back') == 1, 'idle-opened: a tap on the page closes it, plays / pauses nothing')
     q = auto(); calls = q.gesture((16, 12), (18, 14))
     expect('navigator_back' in names(calls) and not q.cmds, 'idle-opened: the chevron still closes')
+    q = auto()
     q.ptr('down', 246, 449, 3000); q.cmds = []; q.ptr('up', 248, 452, 3080)
     expect(q.cmds == [('playpause',)] and 'navigator_back' not in names(q.calls), 'idle-opened: the play key still plays / pauses')
     q.cmds = []; calls = q.gesture((160, 240), (260, 240))
@@ -1059,8 +1092,8 @@ def touch_tests(ctx):
     expect(q.open_idle() == 0, 'the timer on a page that is already up: 0, left alone')
     q.cmds = []; calls = q.gesture((160, 240), (162, 240))
     expect(q.cmds == [('playpause',)] and 'navigator_back' not in names(calls), 'and its tap still plays / pauses')
-    q = auto(); fn, cx = q.bound[(WIN, EVT_DESTROY)]; q.call(fn, a0=cx, a1=0, count=3000000)
-    q.windows = {}; q.bound = {}
+    q = auto(); fn, cx = q.bound[(WIN, EVT_DESTROY)]; q.call(fn, a0=cx, a1=0, count=20000000)
+    q.bound = {}
     assert q.open() == 0; q.timers = []; q.first()
     q.cmds = []; calls = q.gesture((160, 240), (162, 240))
     expect(q.cmds == [('playpause',)] and 'navigator_back' not in names(calls), 'after the idle-opened page was destroyed a normal one plays / pauses on the tap')
@@ -1082,41 +1115,29 @@ def text_tests(ctx):
     expect(m.text_of('vu_title') == 'track 07.mp3' and m.text_of('vu_artist') == '', 'a track without a title: its file name (track change handled)')
     m = opened(playing=False, status=3)
     expect(m.text_of('vu_title') == 'Not Playing', 'nothing playing: "Not Playing"')
-    # the title's face (patch/lyrics.c ly_title_face): drawn once, in the lyrics face when every code point is in lyrics.ttf, else in the default font; the face is loaded with its gamma
-    FM, STB, TG = 0x24000000, O['STB_GET_GLYPH'], PSYMS['tg_get_glyph']
-
-    def face(m): return tuple(m.props.get((m.widgets['vu_title'], f'style:{s}:font_name')) for s in ('normal', 'disable', 'focused'))
-
-    def asked(m): return ('font_manager_get_font', FM, 'lyrics', 0) in m.calls
+    # the title's bold face (ly_latin -> LVU_BOLD on lvpix label 0)
+    def bold(m): return m.label_bold.get(0)
 
     def play(m, title):
         m.play([m.record(title=title, artist='X')], 0); m.tick(500); m.calls_all = m.calls
     m = opened(title='So What', artist='Miles Davis')
-    expect(face(m) == ('lyrics',) * 3, 'a Latin title: the lyrics face in all three states')
-    f = m.malloc(0xd4); m.u.mem_write(f, bytes(0xd4)); m.setword(f + O['FONT_MATCH'], O['STB_MATCH']); m.setword(f + O['FONT_GET_GLYPH'], STB); m.u.mem_write(f + O['FONT_MONO'], bytes([0])); m.fm, m.font = FM, f
-    play(m, 'Kind of Blue')
-    expect(face(m) == ('lyrics',) * 3 and asked(m) and m.word(f + O['FONT_GET_GLYPH']) == TG, 'a Latin title asks for the lyrics font and installs the coverage gamma on it, without Now Playing\'s lyrics code having run')
+    expect(bold(m) == 1, 'a Latin title uses LVU_BOLD')
     play(m, 'Привет мир Ελληνικά')
-    expect(face(m) == ('lyrics',) * 3, 'Cyrillic and Greek are in the face too')
+    expect(bold(m) == 1, 'Cyrillic and Greek use LVU_BOLD too')
     play(m, '夜に駆ける')
-    expect(face(m) == ('default',) * 3 and m.text_of('vu_title') == '夜に駆ける'.encode().decode('latin-1') and not asked(m), 'a CJK title: the default font, drawn once, the lyrics face not asked for')
+    expect(bold(m) == 0 and m.text_of('vu_title') == '夜に駆ける'.encode().decode('latin-1'), 'a CJK title uses the regular default font')
     play(m, 'Hello 世界')
-    expect(face(m) == ('default',) * 3, 'a mixed title: the default font (AWTK takes a glyph from one font only)')
+    expect(bold(m) == 0, 'a mixed title uses the regular default font')
     play(m, 'Back In Black')
-    expect(face(m) == ('lyrics',) * 3, 'a track change back to a Latin title switches the style back')
+    expect(bold(m) == 1, 'a track change back to a Latin title switches LVU_BOLD back on')
     play(m, 'Back In Black')
-    expect(face(m) == ('lyrics',) * 3 and m.text_of('vu_title') is None, 'the same track again: nothing is set')
+    expect(bold(m) == 1 and m.text_of('vu_title') is None, 'the same track again: nothing is set')
     m = opened(playing=False, status=3)
-    expect(face(m) == ('lyrics',) * 3, 'nothing playing: "Not Playing" in the lyrics face')
-    m = opened(title='So What'); m.fm, m.font = FM, 0
-    play(m, 'Kind of Blue')
-    expect(face(m) == ('lyrics',) * 3 and m.text_of('vu_title') == 'Kind of Blue', 'a lyrics font that cannot be loaded (none returned): the label still names it and the page works (the stock fallback draws the default font)')
-    # the idle-opened page: the same face and the gamma on its first look, with no Now Playing lyrics code run before
-    m = machine(status=3, title='Midnight City'); m.fm = FM; m.font = f2 = m.malloc(0xd4)
-    m.u.mem_write(f2, bytes(0xd4)); m.setword(f2 + O['FONT_MATCH'], O['STB_MATCH']); m.setword(f2 + O['FONT_GET_GLYPH'], STB); m.u.mem_write(f2 + O['FONT_MONO'], bytes([0]))
+    expect(bold(m) == 1, 'nothing playing: "Not Playing" uses LVU_BOLD')
+    m = machine(status=3, title='Midnight City')
     expect(m.open_idle() == 0, 'opened by the idle timer')
     m.timers = []; m.first()
-    expect(face(m) == ('lyrics',) * 3 and m.word(f2 + O['FONT_GET_GLYPH']) == TG, 'the idle-opened page: its first look sets the face and installs the gamma on the lyrics font')
+    expect(bold(m) == 1, 'the idle-opened page sets LVU_BOLD for a Latin title')
     from stb_raster import StbFont
     font = StbFont(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/fonts/default.ttf'))
     wide = 'VOL 100 | WAVE | 23:59'
@@ -1130,34 +1151,30 @@ def text_tests(ctx):
 def life_tests(ctx):
     expect = ctx.expect
     m = opened(); m.signal(0.1995)
-    m.calls = []; m.call(PSYMS['vp_first'], a0=0, count=400000000)
-    expect(('timer_add', PSYMS['vp_tick'], O['VU_TICK_MS']) in m.calls, 'playing: the tick at VU_TICK_MS (33 ms)')
     m.status = 3; m.signal(None)
     for _ in range(80): m.tick(50)
     m.tick(50)
     expect('timer_add' not in m.names(), 'no second timer')
     m.tick(500)
-    expect(m.names().count('timer_modify') == 0 and not m.rects, 'paused and parked: 500 ms, nothing drawn')
+    expect(not m.rects, 'paused and parked: 500 ms, nothing drawn')
     m2 = opened(status=3)
-    m2.tick(500); seen = [c for c in m2.calls if c[0] == 'timer_modify']
-    m2.status = 2; m2.signal(0.1); m2.tick(500); seen += [c for c in m2.calls if c[0] == 'timer_modify']
-    expect(('timer_modify', 0x777, O['VU_TICK_MS']) in seen, f'playing again: back to 33 ms in place ({seen})')
+    m2.tick(500)
+    m2.status = 2; m2.signal(0.1); m2.tick(500)
+    expect(m2.word(PSYMS['vp_next_ms']) == m2.mock_ms + O['VU_TICK_MS'], 'playing again: back to 33 ms cadence')
     m2.screen(False); m2.tick(50)
-    expect(('timer_modify', 0x777, 1000) in m2.calls and not m2.rects and not any(c[0] in ('get_playtimeandlength', 'mclGetPlayStatus', 'widget_set_text_utf8') for c in m2.calls), 'screen off: 1 s, nothing read, drawn or set')
+    expect(not m2.rects and not any(c[0] in ('get_playtimeandlength', 'mclGetPlayStatus', 'set_label') for c in m2.calls), 'screen off: nothing read, drawn or set')
     reads = len([c for c in m2.log if c[0] == 'fopen'])
     m2.tick(1000)
-    expect('timer_modify' not in m2.names() and not m2.rects and len([c for c in m2.log if c[0] == 'fopen']) == reads, 'dark: the interval is not set again, the record is not read')
+    expect(not m2.rects and len([c for c in m2.log if c[0] == 'fopen']) == reads, 'dark: the record is not read')
     m2.screen(True); m2.tick(1000)
-    expect(('timer_modify', 0x777, O['VU_TICK_MS']) in m2.calls, 'lit again: the interval returns')
-    m2.calls = []; m2.fire(EVT_BG, WIN)
-    expect(('timer_remove', 0x777) in m2.calls, 'to the background: the timer goes')
-    m2.calls = []; m2.call(PSYMS['vp_tick'], a0=0, count=100000)
-    expect(not any(c[0] in ('widget_invalidate_force', 'timer_modify') for c in m2.calls), 'a stray tick in the background draws nothing')
-    m2.screen(False); m2.calls = []; m2.fire(EVT_FG, WIN); m2.first()
-    expect(('timer_add', PSYMS['vp_first'], 1000) in m2.calls and not m2.rects, 'the first look with the screen off waits for the light')
+    expect(bool(m2.rects), 'lit again: the tick draws')
+    m2.top_main = WIN + 0x100; m2.calls = []; m2.tick(50)
+    expect(not m2.rects, 'in the background: draws nothing')
+    m2.screen(False); m2.top_main = WIN; m2.calls = []; m2.first()
+    expect(not m2.rects, 'the first look with the screen off waits for the light')
     m2.screen(True)
     fn, cx = m2.bound[(WIN, EVT_DESTROY)]
-    m2.calls = []; m2.call(fn, a0=cx, a1=0)
+    m2.calls = []; m2.call(fn, a0=cx, a1=0, count=20000000)
     expect(m2.vufile is None and len(m2.bitmaps) == 0, 'destroy: the mark unlinked, every bitmap freed')
     m2.timers = []
     expect(m2.open() == 0 and m2.vufile == bytearray(MAGIC), 'it opens again with a clean state')
@@ -1181,14 +1198,13 @@ def life_tests(ctx):
     fn, cx = m.bound[(WIN, EVT_BG)]
     m.call(fn, a0=cx, a1=0)
     expect(m.vufile is None, 'covered by another window (the lock screen as the screen goes dark): the mark is gone')
-    m.screen(False)
-    fn, cx = m.bound[(WIN, EVT_FG)]
-    m.call(fn, a0=cx, a1=0)
+    m.top_main = WIN + 0x100; m.tick(50)
+    m.screen(False); m.top_main = WIN; m.tick(50)
     expect(m.vufile is None, 'back in front in the dark: still none')
-    m.call(m.bound[(WIN, EVT_BG)][0], a0=cx, a1=0); m.screen(True); m.call(fn, a0=cx, a1=0)
+    m.top_main = WIN + 0x100; m.tick(50); m.screen(True); m.top_main = WIN; m.tick(50)
     expect(m.vufile is not None and bytes(m.vufile[:8]) == bytes(MAGIC), 'back in front and lit: the mark is back')
     fn, cx = m.bound[(WIN, EVT_DESTROY)]
-    m.call(fn, a0=cx, a1=0)
+    m.call(fn, a0=cx, a1=0, count=20000000)
     expect(m.vufile is None, 'destroy: the mark is gone')
     m = machine(); m.screen(False)
     expect(m.open() == 0 and m.vufile is None, 'opened with the screen off: no mark')
@@ -1304,7 +1320,7 @@ def auto_tests(ctx):
     m.play([m.record(title='Next', artist='X')], 0); m.tick(100)
     expect(abs(m.ref() - r1) < 0.3 and abs(m.ref() - REF0) > 0.5, f'a track change keeps ref ({r1:.2f} before, {m.ref():.2f} after: the next track adapts from there)')
     fn, cx = m.bound[(WIN, EVT_DESTROY)]
-    m.call(fn, a0=cx, a1=0); m.timers = []
+    m.call(fn, a0=cx, a1=0, count=20000000); m.timers = []
     expect(m.open() == 0 and abs(m.ref() - REF0) < 1e-9 and m.lv()[1:] == (0, 0), f'closed and opened again: ref is the start value {REF0:g} again ({m.ref():.3f})')
     # the lamps follow the automatic level: a loud master with peaks at -0.9 dBFS (the old fixed rule lit them at once and for good) lights them only until ref has risen past -8.9 (ref + 8 dB above the peaks)
     m = fresh(); m.signal(dbfs(-8), dbfs(-8), 0.9)

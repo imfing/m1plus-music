@@ -1,14 +1,16 @@
 # Generated playlist covers
 
-**Sources:** `patch/plcover.c` and `patch/plcover.h` (`plc_art`, `plc_get` and the rest of the stored choice), `patch/plcpage.c` (the Cover page), `grid_plc` in `patch/grid.c`, `patch/dmart.h` (the Daily Mix art
-pieces it shares, defined in `patch/dailymix.c`), `tools/pod_plcover.py` (the integer model, the
-tables), `tools/preview/preview_plcover.py` (the preview), `PLC_*` in `offsets.inc`,
-`test/pod/plcover.py`.
+**Sources:** `patch/plcover.c` and `patch/plcover.h` (`plc_art`, `plc_get` and the rest of the stored
+choice), `patch/lvextra_pages.c` (`lvplcover_open`) + `patch/lvgl/lvcard.c` +
+`patch/lvgl/lvcard_extra.c` (`LVC_CUST_PLCOV`, LVGL Cover page), `patch/plcpage.c` (entry wrapper),
+`grid_plc` in `patch/grid.c`, `patch/dmart.h` (the Daily Mix art pieces it shares, defined
+in `patch/dailymix.c`), `tools/pod_plcover.py` (the integer model, the tables),
+`tools/preview/preview_plcover.py` (the preview), `PLC_*` in `offsets.inc`, `test/pod/plcover.py`.
 
 A playlist cover drawn from colours taken from the playlist's albums, the Daily Mix way: a style, a
 palette and for Mesh a seed. `plc_art` is a pure function of its arguments: it reads no file, touches no
 widget and allocates nothing. The rest of `patch/plcover.c` is the stored choice (below); the Cover page that
-chooses a style is `patch/plcpage.c` (last section).
+chooses a style is `lvplcover_open` in `patch/lvextra_pages.c` (last section).
 
 ## Interface
 
@@ -53,7 +55,7 @@ style has a hard curved edge, so nothing is anti-aliased.
   `0.12 + 0.70 rays (1 - 0.45 far) + 0.18 (1 - near)`, where `far` and `near` are smoothsteps of
   `d^2 / R^2` (R = 1.0 and 0.4 of the side, a multiply by a per-call reciprocal; no sqrt).
 - **Stripes:** column `i` holds `x * 5 / side`, its edges pixel aligned; position
-  `0.12 + 0.78 smoothstep(v - level_i + 0.5)`, levels 0.50, 0.36, 0.60, 0.44, 0.30.
+  0.12 + 0.78 smoothstep(v - level + 0.5), levels 0.50, 0.36, 0.60, 0.44, 0.30.
 - **Band:** per row, ramp position `0.15 + 0.35 v` mixed toward L by `0.95 (1 - d^2 / R^2)^2`, `d`
   the distance from 0.6 of the height, R = 0.26 (the polynomial stands for exp(-x^2), no exp).
 
@@ -99,28 +101,27 @@ int plc_forget(int id, const char *name);
 words, the first three; flags one byte) and returns 0, or -1 for a bad argument, no card, a full file or a failed write; style 0
 removes the entry; the seed is made once from the id and the name (`make_seed` in the model) and kept; a stale entry of the same
 id under another name is replaced. `plc_rename` and `plc_forget` answer 1 when they changed the file. `plc_rename` is called next to
-`pins_rename_playlist` in `sg_renamed`, `plc_move(id, name, to)` next to `pins_move_playlist` when Import made the playlist again under another id; `plc_forget` runs in the Playlists page's Delete for the selected playlists the stock list no
+`pins_rename_playlist` in `songs_rename`, `plc_move(id, name, to)` next to `pins_move_playlist` when Import made the playlist again under another id; `plc_forget` runs in the Playlists page's Delete for the selected playlists the stock list no
 longer has (the stock list is read again after `batch_delete_file`).
 
 ## Where it is drawn
 
-`grid_plc(g, t, c)` (`patch/grid.c`) is the whole tile in one call: `plc_art` at `g->side`, `grid_round`, `art` 1 (at most about 6
+The LVGL pages call `plc_art` on the pixels of their own tile and round it. For a Home pin and the Cover page `grid_plc(g, t, c)` (`patch/grid.c`) is the whole tile in one call: `plc_art` at `g->side`, `grid_round`, `art` 1 (at most about 6
 million instructions at 160 px, one tile a tick). It replaces the mosaic in the three places that draw it:
 
-- the Playlists page (`pl_art` from `pl_on_load`, grid and list): the scan still runs for the counts;
-- the playlist's Songs header (`sg_head_prep`, `sg_on_load`; 160 px);
+- the Playlists page (`patch/lvplaylists.c`, grid and list): the scan still runs for the counts;
+- the playlist's Songs header (`patch/lvsongs.c`; 160 px);
 - a playlist's Home pin (`pn_make`; the pin's own size, corners in the alpha).
 
-`grid_tile_t.cov` holds the `sig` a tile was made for (0: the mosaic). Each owner compares it with the file's at its
-refresh (`pl_load` when the database is unchanged, `sg_head_prep`, `pn_tiles`), so a set, a removal or a change of name shows at
-the next return to the front without a stale tile, and an unchanged cover keeps its bitmap.
+Each owner keeps the `sig` a tile was made for (0: the mosaic; `grid_tile_t.cov` on the pins) and compares it with the file's when
+it is read again, so a set, a removal or a change of name shows at the next return to the front without a stale tile, and an unchanged
+cover keeps its bitmap.
 
-**Name on Cover.** A tile made with the flag (`grid_plc` sets `grid_tile_t.nm`, `grid_free_art` clears it) has the playlist's name drawn over it by
-`grid_plc_name(canvas, g, t, name, x, y, view_h)`, called by the owner right after the tile's blit with the name it has now (a rename needs no new
-tile: the sig is kept and the next paint shows the new name): the Songs header (`sg_paint_rows`, and `sg_paint_add` for an empty playlist; not a source's), the Playlists grid (`pl_on_paint`, not
-the list rows), a Home pin (`pn_on_paint`, the lifted tile too) and the Cover page's thumbnails 1..5 (`pc_paint`, while the switch is on; never Albums).
-The text is white (the grid's own text style `g->st_title`: `label_grid_title` 18 px on the header and the grid, `pod_pin_title` 15 px on the pins,
-`pod_covname` 14 px on the thumbnails), top left, inset 8 % of the side, lines 22 px apart (18 below a 120 px side), at most two lines wrapped by `pw_wrap`
+**Name on Cover.** With the flag the playlist's name is drawn over the cover with the name it has now (a rename needs no new
+tile): the Songs header (not a source's), the Playlists grid (not the list rows) and Home pins
+(`pins_home` sets `m->cell[LVE_PINS + i].named`) by `put_name` in the LVGL views (`patch/lvgl/lvlist.c`,
+`patch/lvgl/lvhom.c`), matching `grid_plc_name`.
+The text is white, top left, inset 8 % of the side, lines 22 px apart (18 below a 120 px side), at most two lines wrapped
 (latin at spaces, CJK between characters, a last line cut with an ellipsis) into the side less both insets. It is not drawn when the side is under
 `GRID_NAME_MIN` (64 px: the Playlists list rows' 52 px show none), without the style label, or for a line not wholly in the view. No shadow: the
 styles' tops are dark enough for white text. `tools/preview/preview_plcover.py` renders the styles with a short, a long and a CJK name
@@ -128,26 +129,34 @@ styles' tops are dark enough for white text. `tools/preview/preview_plcover.py` 
 
 ## Cover page
 
-A local stock playlist's cover is chosen on its own page (`m1plus_plcover`, title "Playlist Cover", `PLCOVER_PAGE` in `tools/pod_pages.py`), reached from
-the Songs page's Edit mode ([songs](songs.md) "Edit mode"). It is not a Settings row, so it has no place in the page tree.
+A local stock playlist's cover is chosen on its own page (title "Playlist Cover"), reached from
+the Songs page's Edit mode ([songs](songs.md) "Edit mode"). `plcpage_open(id, name, keys, nk)` opens
+the LVGL page (`lvplcover_open` in `patch/lvextra_pages.c` on `lvc_view` in `patch/lvgl/lvcard.c` +
+`LVC_CUST_PLCOV` in `patch/lvgl/lvcard_extra.c`, [lvgl](lvgl.md#settings-and-grouped-cards)). It is not a
+Settings row, so it has no place in the page tree.
 
-- **Layout.** A card (`CoverCard`, the view `pod_cover`, `COVER_ITEM_H` high) with six `PLP_T` (88) px thumbnails in two rows of three,
-  `PLP_PX` / `PLP_PY` apart, each with its name under it (`pod_covl<k>`: Albums, Solid, Mesh, Sunburst, Stripes, Band, the style numbers). The chosen
-  one has the ring (`pod_covring`, a baked white ring with a black gap, `PLP_GROW` px outside the thumbnail) and a white name; the others are grey.
-  Under the card the generic switch row Name on Cover (`ACT_COVNAME`: `PLC_FLAG_NAME`; dimmed and inert while Albums is chosen, for which nothing is
-  stored) and the note "Colours come from the albums in this playlist.".
-- **Hand-over.** `sg_cover` (the Songs page, a tap on the header cover in Edit) calls `plcpage_open(id, name, keys, nk)` with the keys of
-  `grid_mosaic_keys` and opens the page; the page reads the stored choice with `plc_get`. The Songs page sets `cover_due`, and when it is back in the
-  front (`sg_on_fg`) `sg_head_prep` makes the header again: in Edit the tile stays only while its `cov` is the stored `sig`.
-- **Thumbnails.** One a 30 ms tick, in order (`pc_tick`): the tones first (the first three non-zero keys, each from `m1_tone_get` or its cache file
-  reduced to one pixel with `cc_decode`, then `m1_tone_put`; the full `m1_tone` word is kept), then Albums (the grid's `grid_mosaic`, a source a
-  tick; the placeholder with no keys), then Solid to Band with `grid_plc` at the thumbnail size and `plc_seed`, so each shows what a tap would store.
-  Grey until drawn. No keys: no tones, `plc_art` greys it.
-- **Taps.** A tap on a thumbnail (or its name) calls `plc_set(id, name, style, flags, tones, nt)` at once; Albums (style 0) removes the entry and
-  clears the flags; the styles are then drawn again with `plc_seed` of the name as it is now (`pc_reseed`: a rename kept the old seed, which the
-  entry took with it). The chosen one stored again takes the colours the playlist has now. The ring and names move and the page stays open. A
-  `plc_set` that returns -1 (no card, a failed write) toasts "Can't change cover" and moves nothing. The switch (`plcpage_name_toggle`) stores the
-  stored entry with the flag flipped, its tones and seed kept (an emptied playlist would grey them), and repaints the card (the switch row repaints only itself).
+- **Layout.** A custom card (`LVC_CUST_PLCOV`, drawn by `vce_plcov_draw`) with six `PLP_T` (88) px thumbnails
+  in two rows of three, each rounded to `PLP_R` with its style name under it (Albums, Solid, Mesh, Sunburst,
+  Stripes, Band). The chosen thumbnail gets a 3 px ring (`vce_put_ring`) and a white name; the others are grey.
+  Under the card sits the switch row **Name on Cover** (`PLC_FLAG_NAME`; dimmed and inert while Albums is
+  chosen, for which nothing is stored) and the note "Colours come from the albums in this playlist.".
+- **Hand-over.** The Songs page (`patch/lvsongs.c`, a tap on the header cover in Edit) calls `plcpage_open(id, name, keys, nk)` with the keys of
+  `grid_mosaic_keys` and opens the page; `lvpc_begin` reads the stored choice with `plc_get`. Back in front,
+  the Songs page makes the header again when the stored `sig` is another.
+- **Thumbnails.** Built progressively in `lvpc_work`: `lvpc_collect` gathers the tones first (the first three
+  non-zero keys, each from `m1_tone_get` or its cache file reduced to one pixel with `cc_decode`, then
+  `m1_tone_put`; the full `m1_tone` word is kept), then Albums (placeholder, single cover, or 2x2 mosaic one
+  quadrant per turn via `grid_quad`), then Solid to Band with `plc_art` at `PLP_T`, rounded via `lvh_round`
+  with `plc_seed`, so each shows what a tap would store. Surface-grey placeholder until drawn; no keys means
+  no tones, and `plc_art` greys it.
+- **Taps.** `lvpc_act` handles thumbnail taps (`LVC_CUSTOM_TAP` -> `lvpc_store` -> `plc_set(id, name, style,
+  flags, tones, nt)`) at once; Albums (style 0) removes the entry, clears the flags, and if `plc_seed` for the
+  current name differs from the stored seed, invalidates styles 1..5 and resets `lvpc.gen_k` to regenerate them
+  (a rename kept the old seed, which the entry took with it). The chosen one stored again takes the colours
+  the playlist has now. The ring and names move and the page stays open. A `plc_set` that returns -1 (no card,
+  a failed write) toasts "Can't change cover" and moves nothing. Tapping the Name on Cover switch (`LVC_TAP`)
+  stores the entry with `PLC_FLAG_NAME` flipped, keeping its tones and seed (an emptied playlist would grey
+  them), and redraws.
 
 ## Cost
 

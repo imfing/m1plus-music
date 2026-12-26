@@ -98,10 +98,12 @@ candidate in `preview_aa.py`). The 256-byte table `TEXT_GAMMA_LUT` is written in
   A glyph-cache hit returns stock's copy untouched, because its mask was mapped when it was
   rasterised. A miss lets stock rasterise and cache the glyph, then maps the bitmap in place, so
   no glyph is mapped twice. Installing empties the glyph cache and repaints.
-- The Pod (`patch/ipod.c`) draws dark text on white, where 1.45 reads heavy and blocky: while it is
-  in front (open, foreground) `tg_soften(1)` maps new masks through `TEXT_GAMMA_SOFT_LUT`
-  (**G = 1.15**, `SOFT_GAMMA`); its background and destroy call `tg_soften(0)`. The cache key has no
-  gamma, so each change empties the glyph cache.
+- Dark text on white (the Pod in `patch/ipod.c` and Light Mode via `pal_light()`) reads heavy and
+  blocky at 1.45, so masks rasterised while the Pod is in front (`tg_soften(1)`) or while Light Mode
+  is active take `TEXT_GAMMA_SOFT_LUT` (**G = 1.15**, `SOFT_GAMMA`). Leaving the Pod in Light Mode
+  keeps 1.15. Because the glyph cache key has no gamma, every effective change (`tg_soften` or a
+  Light/Dark switch in `pal_apply`) empties both AWTK's cache (`font_manager_shrink_cache`) and
+  LVGL's glyph store (`lvu_glyph_clear`).
 - Mono fonts, fonts that are not stb fonts, a foreign get_glyph slot and the kill switch leave
   stock. No hook and no per-paint work.
 - `lyrics.ttf` is covered too: `ly_start` applies it on each Now Playing open, and `ly_title_face` (the Vinyl, VU and Pod Now Playing titles) on each Latin title. The first open loads

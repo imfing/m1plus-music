@@ -208,7 +208,7 @@ def asset_tests(ctx):
     print('  Search Tidal widths:', ws)
     expect(max(ws.values()) <= D['TK_TEXT_W'], f'"Search Tidal" fits TK_TEXT_W {D["TK_TEXT_W"]} px at {D["TK_PX"]} px in all 13 languages (widest {max(ws.items(), key=lambda kv: kv[1])}; {ws})')
     # the pad at the bottom of the window (the 450 px client area), the same widgets as the keyboard page's
-    kbt = {w.name: w for w in awtk_ui.parse(open(os.path.join(KB.RAW, 'ui', 'm1plus_keyboard.bin'), 'rb').read()).walk() if w.name}
+    kbt = {w.name: w for w in KB.tree().walk() if w.name}
     same = [n for n in kbt if n.startswith('kb_') and n not in ('kb_field', 'kb_capsule', 'kb_card', 'kb_mag', 'kb_hint', 'kb_text', 'kb_caret', 'kb_clear')]
     expect(all(n in by and (by[n].x, by[n].y, by[n].w, by[n].h) == (kbt[n].x, kbt[n].y, kbt[n].w, kbt[n].h) and by[n].props == kbt[n].props for n in same), 'the pad, the strip and the pop-up are the keyboard page\'s own widgets, byte for byte')
     pad = by['kb_pad']
@@ -351,7 +351,7 @@ def fallback_tests(ctx):
         m = page(); del m.widgets[gone]; bind(m)
         untouched(m, f'an asset without {gone}')
     # a keyboard already up: stock (the page does not take it over)
-    m = page(); assert KB.kopen(m, ph='x') == 0; bind(m)
+    m = page(); assert KB.attach(m, ph='x') == 0; bind(m)
     # (not ours_hidden: the mock looks widgets up by name, so this page's lookup is the other keyboard's pad; in AWTK it is this window's own)
     expect(t9(m) == [('t9', m.edit)] and (m.bar, EVT_CLICK) not in m.bound and not m.timers and m.props.get((m.edit, 'visible'), 1) == 1 and m.props.get((m.widgets['kb_pad'], 'visible')) == 0, 'another keyboard is up: stock\'s T9, that keyboard is left alone')
     # a handler that cannot be bound: the keyboard is let go again, stock

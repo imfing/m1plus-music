@@ -124,7 +124,6 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-
 PINYIN_INITIAL = {'周': 'z', '杰': 'j', '伦': 'l', '孙': 's', '燕': 'y', '姿': 'z', '陈': 'c', '奕': 'y', '迅': 'x', '王': 'w', '菲': 'f', '米': 'm', '津': 'j', '玄': 'x', '師': 's'}   # (the stock table's, for the characters the tests use)
 
 
@@ -496,7 +495,7 @@ def _base_spec():
         for a in native_map: handlers.pop(a, None)
         for a in math_map: handlers.pop(a, None)
         for a in fast_mem_map: handlers.pop(a, None)
-        watch = {PSYMS[n]: n for n in ('set_value', 'set_offset') if n in PSYMS}
+        watch = {PSYMS[n]: n for n in ('set_value', 'set_offset', 'lvh_toast_show') if n in PSYMS}
         base_hooked = frozenset(handlers) | frozenset(watch)
         _BASE_CACHE[DEMO] = (handlers, watch, base_hooked, stub_bytes, native_map, math_map, fast_mem_map)
     return _BASE_CACHE[DEMO]
@@ -516,13 +515,13 @@ class _UcSlot:
         _, _, base_hooked, stub_bytes, native_map, math_map, fast_mem_map = _base_spec()
         fuc = _fast_uc()
         u = fast_regs(Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN))
+        u.mem_map(HEAP, HEAP_SIZE)
         for v, o, f, m, _ in loads:
             start = v & ~0xfff
             u.mem_map(start, ((v + m + 0xfff) & ~0xfff) - start)
             u.mem_write(v, data[o:o + f])
         u.mem_map(_STACK_LO, _STACK_HI - _STACK_LO)
         u.mem_map(SCRATCH, 0x100000)
-        u.mem_map(HEAP, HEAP_SIZE)
         u.mem_map(_STUB_BASE, _STUB_SIZE)
         u.mem_write(_STUB_BASE, stub_bytes)
         for addr, target in native_map.items():
@@ -680,10 +679,7 @@ def _acquire_uc(machine):
             slot.hi_scratch = slot.mem_state.hi_scratch = SCRATCH
         hi_h = max(slot.hi_heap, slot.mem_state.hi_heap)
         if hi_h > HEAP:
-            if hi_h - HEAP <= 0x400000:
-                _zero_mem(u, HEAP, hi_h - HEAP)
-            else:
-                slot._orig_mem_unmap(HEAP, HEAP_SIZE); slot._orig_mem_map(HEAP, HEAP_SIZE)
+            _zero_mem(u, HEAP, min(hi_h, HEAP + HEAP_SIZE) - HEAP)
             slot.hi_heap = slot.mem_state.hi_heap = HEAP
         if slot.extra_writes:
             for a, sz in slot.extra_writes: _zero_mem(u, a, sz)
@@ -762,7 +758,7 @@ class Machine:
         self.images = {}            # url -> (w, h, RGBA bytes) widget_load_image decodes when it succeeds
         self.parent = {}            # widget handle -> parent handle
         self.hooked = set(self._slot.hooked_addrs)
-        self.real_album = False     # patch/albumpage.c album_open: trapped (it returns -1, the stock page opens) unless a test runs it
+        self.real_album = False     # patch/lvalbum.c album_open: trapped (it returns -1, the stock page opens) unless a test runs it
         self.handlers = Traps(self)
         dict.update(self.handlers, base_handlers)
         # Cover Flow's shelf commits and moves (noinline in patch/coverflow.c): ('set_value', album), ('set_offset', off)
@@ -990,8 +986,16 @@ class Machine:
         name = self.handlers.get(address)
         if not name:
             w = self.watch.get(address)   # a payload function of our own: recorded, then run for real
-            if w: self.calls.append((w, struct.unpack('<i', struct.pack('<I', u.reg_read(UC_MIPS_REG_A0)))[0]))
+            if w == 'lvh_toast_show':
+                txt = self.read_cstr(u.reg_read(UC_MIPS_REG_A0))
+                ms = struct.unpack('<i', struct.pack('<I', u.reg_read(UC_MIPS_REG_A1)))[0]
+                self.calls.append(('toast', txt, 1, ms))
+                self.calls.append(('lvgl_toast', txt, ms))
+            elif w:
+                self.calls.append((w, struct.unpack('<i', struct.pack('<I', u.reg_read(UC_MIPS_REG_A0)))[0]))
             return
+        if name == 'refused':   # (a test's own: a payload function that fails)
+            u.reg_write(UC_MIPS_REG_V0, 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
         if name in HOT_MOCKS:   # the mocks called by the million (a path joined, a curve's points): answered here, before the long chain below
             if name in ('memcpy', 'memmove'):   # (the bytes are read before they are written: an overlap is safe)
                 a0, a1, a2, ra = u.reg_read_batch(_COPY_REGS); u.mem_write(a0, bytes(u.mem_read(a1, a2)))
@@ -1087,11 +1091,13 @@ class Machine:
             if st is not None:
                 self.u.mem_write(a2, bytes(144)); mt, ns, sz = st
                 self.setword(a2 + 0x40, mt); self.setword(a2 + 0x44, ns); self.setword(a2 + 0x30, sz); ret = 0
-        elif name == 'album_open':   # patch/albumpage.c, trapped: the callers' tests (the Albums grid, Cover Flow, Artists, Recently Played) see the stock album page open; test/pod/albumpage.py runs it for real (real_album)
+        elif name == 'album_open':   # patch/lvalbum.c, trapped: the callers' tests (the Albums grid, Cover Flow, Artists, Recently Played) see the stock album page open; test/pod/albumpage.py runs it for real (real_album)
             if self.real_album: return
             self.calls.append(('album_open', a0, self.word(a1 + O['REC_ID']))); ret = -1
+        elif name == 'lvsearch_open':
+            ret = -1
         elif name == 'window_open':
-            nm = self.read_cstr(a0); self.calls.append(('window_open', nm)); ret = self.windows.get(nm, self.window)
+            nm = self.read_cstr(a0); self.calls.append(('window_open', nm)); ret = self.windows.get(nm, 0 if nm == 'm1plus_lvgl' else self.window)   # (the album pages' tests are of patch/lvalbum.c: test/pod/lvgl.py opens LVGL's)
         elif name == 'widget_get_window':   # the page window of a widget (a test sets page_window; none: the widget is in no window)
             ret = self.page_window
         elif name == 'widget_lookup':
@@ -1827,6 +1833,11 @@ class Machine:
         elif name == 'strcasecmp':
             x, y = self.read_cstr(a0).lower(), self.read_cstr(a1).lower(); ret = (x > y) - (x < y)
         elif name == '_deque_push_back':
+            pq = self.word(pod.DATA['PLAY_QUEUE'][0])
+            if pq and a0 != pq and a1 in self.deques.get(pq, ()):
+                dup = self.alloc(0x58)
+                self.u.mem_write(dup, bytes(self.u.mem_read(a1, 0x58)))
+                a1 = dup
             self.deques.setdefault(a0, []).append(a1); self.calls.append(('_deque_push_back', a0, a1))
         elif name == 'strdup':
             s = self.read_cstr(a0); a = self.malloc(len(s) + 1)
@@ -2657,6 +2668,7 @@ def ui_asset(name):
 def capsule_breaks(m, asset):
     """[(button, icon, side)] for the visible navbar buttons of the page (its built ui/*.bin) whose glass piece is cut on `side` with no visible piece flush against it that is cut
     on the facing side: a capsule shown in part (a lone right cap is a "|)" pill). Placement, visibility and icon are the payload's (widget_move, widget_set_visible, grid_icons)."""
+    if not asset or not os.path.exists(asset): return []
     pos, buttons = _navbar_buttons(asset)
     shown = []
     for name, x, w, vis, icon in buttons:
@@ -2823,10 +2835,6 @@ def fired(m, fn, count=40000000):
     return list(m.calls)
 
 
-def artists_row(page):
-    return next((i for i, r in enumerate(page.rows) if r.action == pod_pages.ACT_ARTISTS), None)
-
-
 def artist_rec(m, name, rid):
     """An Artists row as getAllArtist / GetAllAlbumArtist leave it: the name in REC_TITLE."""
     return m.record(album='', artist=name, path='', title=name, name='', rid=rid)
@@ -2835,79 +2843,41 @@ def artist_rec(m, name, rid):
 COMPOSER_ALBUMS = {'Bach': ['Cello Suites', 'Goldberg Variations'], 'Mozart': ['Requiem'], 'Unknown Composer': []}
 
 
-AR_WIDGETS = ('artists_listview', 'view_grid', 'sg_rail', 'sg_bubble', 'sg_bubble_letter', 'ar_title', 'label_hdr', 'label_rail', 'label_rail_on', 'label_row_title',
-              'img_nb_fade', 'ar_spin')
+def artists_shown(m, cls=None, rev=0):
+    """The names of the Artists page's rows in display order (patch/artists.c artists_rows, artists_order); m.ar_rows: the page's list, its order (stock rows) and whether the split made it."""
+    cls, split = cls or O['CLASS_ARTISTS'], m.alloc(4)
+    rows = m.call(PSYMS['artists_rows'], a0=cls, a1=split, count=2000000000)
+    n = len(m.deques.get(rows, ()))
+    order = m.call(PSYMS['artists_order'], a0=rows, a1=n, a2=cls, a3=rev, count=2000000000) if rows else 0
+    m.ar_rows = rows, [m.word(order + 4 * i) if order else i for i in range(n)], m.word(split), order
+    return [m.read_cstr(m.word(m.deques[rows][i] + O['REC_TITLE'])).encode('latin-1').decode() for i in m.ar_rows[1]]
 
 
-def artists_row_y(i, starts=(0, 1)):
-    """The y (from the list's top, the scroll offset not included) of the middle of display row i of the Artists page, the sections starting at the rows `starts`."""
-    return O['SG_TITLE_H'] + sum(1 for s in starts if s <= i) * O['SG_HDR_H'] + i * 52 + 26
-
-
-def artists_tap(m, i, starts=(0, 1), dx=0, dy=0, count=30000000):
-    """A tap on display row i of the Artists page (a press and a release at the row's middle; dx, dy: the finger moves between them)."""
-    y = 80 + artists_row_y(i, starts)
-    m.touch('down', 100, y, 1000, fn='ar_on_down', count=count)
-    calls = list(m.calls)
-    m.touch('up', 100 + dx, y + dy, 1080, fn='ar_on_up', count=count)
-    m.calls = calls + m.calls
+def artists_tap(m, i, cls=None, count=900000000):
+    """A tap on display row i (artists_tap)."""
+    cls = cls or O['CLASS_ARTISTS']
+    artists_shown(m, cls)
+    m.calls = []
+    return m.call(PSYMS['artists_tap'], a0=m.ar_rows[0], a1=m.ar_rows[1][i], a2=cls, count=count)
 
 
 # the Albums page's navbar buttons and "..." card (patch/viewsort.c): rows 0..3 the sorts, 4 Grid, 5 List, 6 Search, 7 Select (no tick); a tick on each but Search, a glyph on the view rows and Search, vs_hair between Search and Grid, a second line on the sorts
 VS_WIDGETS = ('btn_more', 'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7') + tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))
 
 
-AR_WIDGETS += VS_WIDGETS   # the Artists page's "..." card is the Albums page's (patch/viewsort.c)
-
-
-def forget_card(m):
-    """The "..." card's widgets as an asset leaves them: what a page's vs_bind hid or restyled is forgotten (a Machine has one set of named widgets for every page)."""
-    ids = {m.widgets[n] for n in VS_WIDGETS if n in m.widgets}
-    for k in [k for k in m.props if k[0] in ids and k[1] != 'x']: del m.props[k]
-
-
-def view_switch(m, count):
-    """A tap on the View row of the view the page is not in (the ticked one is Grid or List; a tap on it does nothing)."""
-    list_now = m.fs.get('/mnt/data/m1plus/albums-view') == b'0\n'   # the saved mode is the page's (a missing file is the grid): the payload writes it at every switch
-    m.call(PSYMS['al_on_item'], a0=O['VS_SORTS'] + (0 if list_now else 1), count=count)
-
-
 def utf8(s):
     """A text the harness read from payload memory (latin-1 of the UTF-8 bytes) as the text it is."""
     return s.encode('latin-1').decode('utf-8')
-ALBUMS_PAGE_WIDGETS = ('btn_coverflow', 'btn_play', 'btn_shuffle', 'label_row_sub', 'label_grid_title', 'label_grid_sub', 'al_title', 'al_name', 'img_nb_fade') + VS_WIDGETS
 
 
-def artists_machine(artists=('Miles Davis', 'Nina Simone', 'Unknown Artist'), composers=(), genres=(), albums_page=False, cls=ListMachine):
-    """A machine with the Artists page's widgets, the stock artist list (class 0xf004), each
+def artists_machine(artists=('Miles Davis', 'Nina Simone', 'Unknown Artist'), composers=(), genres=(), cls=ListMachine):
+    """A machine with Cover Flow's widgets, the stock artist list (class 0xf004), each
     artist's albums (loadAlbumList) and the library album list (getAllAlbum). Miles Davis has
     three albums, one of them (Jazz Hits) filed under Various Artists in the library list; Nina
     Simone has one; Unknown Artist none. Every library album is cached under its library key.
-    A row's tap opens our Albums page scoped to the artist when albums_page is set (its widgets exist);
-    otherwise that window will not open and the tap falls back to Cover Flow on the artist, which
-    the Cover Flow tests of this module drive."""
+    The LVGL pages' window will not open (m.windows), so a row's tap falls back to Cover Flow on the artist."""
     m = cover_machine(albums=0, cls=cls)
-    m.nav_asset = ui_asset('m1plus_artists')
-    m.fs[AZRAIL_FILE] = b'1\n'   # Index Rail on: the rail tests of this page (the switch defaults on)
-    for n in AR_WIDGETS: m.widget(n)
-    if albums_page:
-        for n in ALBUMS_PAGE_WIDGETS: m.widget(n)
-    else:
-        m.windows['m1plus_albums'] = 0
-    # the page's widgets as widget structs (window > list_view > scroll_view > view_grid, and the rail), for demo's own widget_to_local (as songs_machine)
-    win, lv, sv, view, rail = m.alloc(0x80), m.widgets['artists_listview'], m.alloc(0x180), m.widgets['view_grid'], m.widgets['sg_rail']
-    m.u.mem_write(sv, bytes(0x180)); m.u.mem_write(lv, bytes(0x80)); m.u.mem_write(view, bytes(0x80)); m.u.mem_write(rail, bytes(0x80))
-    for w, y, h, parent in ((win, 30, 450, 0), (lv, 50, O['GRID_VIEW_H'], win), (sv, 0, O['GRID_VIEW_H'], lv), (view, 0, O['GRID_VIEW_H'], sv)):
-        for off, v in ((4, y), (8, 320), (0xc, h), (0x44, parent)): m.setword(w + off, v)
-    m.setword(sv + 8, 310)
-    for off, v in ((0, O['SG_RAIL_X']), (4, 50), (8, O['SG_RAIL_W']), (0xc, O['GRID_VIEW_H']), (0x44, win)): m.setword(rail + off, v)
-    m.widgets['artists_scrollview'] = sv
-    if albums_page: m.widgets['albums_scrollview'] = sv   # the Albums page's stock list, the same geometry
-    m.mem_geometry, m.live_scroll = True, frozenset({sv, rail})
-    m.sv, m.rail, m.view, m.lv = sv, rail, view, lv
-    m.canvas = m.alloc(0x80); m.oy_canvas = m.canvas
-    m.measure = lambda t: 0   # no title is cut (test/pod/artists.py measures in the real font)
-    for n, w in (('label_title', O['NAV_VIEW_X'] - O['NAV_TITLE_X']), ('ar_title', O['SG_TITLE_W'])): m.setword(m.widgets[n] + 8, w)
+    m.windows['m1plus_lvgl'] = 0
     m.album_artists = [artist_rec(m, a, i + 1) for i, a in enumerate(('Various Artists', 'Miles Davis'))]
     m.class_lists[O['CLASS_ARTISTS']] = [artist_rec(m, a, -1 if a == 'Unknown Artist' else i + 1)
                                          for i, a in enumerate(artists)]

@@ -709,19 +709,14 @@ def settings_tests(ctx):
     cv = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_REBUILD)
     rb = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_AREBUILD)
     expect(rb == cv + 1 and C.rows[rb].label == 'Rebuild Artist Photos' and P.row_kind(C.rows[rb]) == 'action' and P.ACT_AREBUILD == 92, 'the row is directly under Rebuild Covers and acts in place (no chevron)')
-    on_row, rows_s = PSYMS['on_row'], PSYMS[f'pod_rows_{P.SETTINGS_PAGE_INDEX}']
-    cf_i = next(i for i, r in enumerate(P.SETTINGS_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.LIBRARY_PAGE_INDEX)
     KEY, AREQ, REQ = 'Rebuild all artist photos? This may take a few minutes.', '/mnt/data/m1plus/artists-rebuild', '/mnt/data/m1plus/covers-rebuild'
 
     def machine(language=None, yes=False, fail=False):
         m = cover_machine(albums=3)
-        for n in ['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(len(P.SETTINGS_PAGE.rows))] + [f'pod_switch{i}' for i in range(len(C.rows))]:
-            if n not in m.widgets: m.widget(n)
         if language: m.set_language(language)
         m.confirm_yes = yes
         if fail: m.fail.add(('write', AREQ + '.tmp'))
-        m.call(on_row, a0=rows_s + 12 * cf_i, count=3000000)
-        m.click(f'pod_row{rb}', count=6000000)
+        m.call(PSYMS['pod_row_exec'], a0=P.LIBRARY_PAGE_INDEX, a1=rb, count=6000000)
         return m
     m = machine()
     confirms = [c for c in m.calls if c[0] == 'confirm']
@@ -749,31 +744,31 @@ def settings_tests(ctx):
 def counts_tests(ctx):
     """Settings > Developer > Cache: the Artist Photos card counts the pictures (non-empty a<key>-44.jpg) and the artists with none (empty ones) in the artists cache."""
     expect, P = ctx.expect, pod_pages
-    CP, D = P.CACHE_PAGE, P.DEVELOPER_PAGE
+    CP = P.CACHE_PAGE
     shape = [x.text if isinstance(x, P.Hdr) else 'gap' if x == P.GAP else x.label for x in CP.layout]
     i = shape.index('Artist Photos')
     expect(shape[i:i + 3] == ['Artist Photos', 'Photos', 'None'] and shape[i - 1] == 'Clear Cover Cache' and shape[i + 3] == 'Track Durations', f'the card sits between the Covers and Track Durations sections ({shape})')
     ph = next(r for r in CP.rows if r.label == 'Photos')
     no = next(r for r in CP.rows if r.label == 'None')
     expect(ph.action == no.action == P.ACT_INFO and (ph.arg, no.arg) == (P.INFO_DUR + 1, P.INFO_DUR + 2) and P.INFO_APHOTOS == P.INFO_DUR + 1, 'two info rows with kinds after Measured Tracks (frozen ids: appended)')
-    ph_i, no_i = CP.rows.index(ph), CP.rows.index(no)
-    cc_i = next(i for i, r in enumerate(D.rows) if r.action == P.ACT_PAGE and r.arg == P.CACHE_PAGE_INDEX)
     m = cover_machine(albums=4, cached=False)
-    for n in ['btn_return', 'btn_backtoplayer', 'pod_chevron'] + [f'pod_row{k}' for k in range(len(CP.rows))] + [f'pod_value{k}' for k in range(len(CP.rows))]:
-        if n not in m.widgets: m.widget(n)
     names = [f'a{k:08x}-44.jpg' for k in (0x11, 0x22, 0x33, 0x44)]
     ents = [('.', 4)] + [(n, 8) for n in names] + [('a00000011-168.jpg', 8), ('a00000011.src', 8), ('a00000055-44.jpg.tmp', 8), ('purity', 8), ('r00000001-44.jpg', 8), ('a1234-44.jpg', 8)]
     m.listing[AP] = ents
     for n, size in zip(names, (900, 0, 1200, 0)): m.files[f'{AP}/{n}'] = size; m.present.add(f'{AP}/{n}')
     for n in ('a00000011-168.jpg', 'a00000011.src', 'a00000055-44.jpg.tmp', 'purity', 'r00000001-44.jpg', 'a1234-44.jpg'): m.files[f'{AP}/{n}'] = 77; m.present.add(f'{AP}/{n}')
-    m.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{P.DEVELOPER_PAGE_INDEX}'] + 12 * cc_i, count=6000000)
-    first = list(m.calls)
-    expect(('widget_set_text_utf8', m.widgets[f'pod_value{ph_i}'], '\xe2\x80\xa6') in first and ('widget_set_text_utf8', m.widgets[f'pod_value{no_i}'], '\xe2\x80\xa6') in first, 'while counting: an ellipsis')
-    seen = []
+
+    def info(arg):
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_info_str'], a0=P.ACT_INFO, a1=arg, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
+
+    m.call(PSYMS['homecover_cache_open'], a0=m.window, a1=P.CACHE_PAGE_INDEX, count=6000000)
+    expect(info(ph.arg) == '\xe2\x80\xa6' and info(no.arg) == '\xe2\x80\xa6', 'while counting: an ellipsis')
     for _ in range(60):
-        seen += fired(m, 'cp_tick', 40000000)
+        fired(m, 'cp_tick', 40000000)
         if not [c for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['cp_tick']]: break
-    expect(('widget_set_text_utf8', m.widgets[f'pod_value{ph_i}'], '2') in seen and ('widget_set_text_utf8', m.widgets[f'pod_value{no_i}'], '2') in seen,
+    expect(info(ph.arg) == '2' and info(no.arg) == '2',
            'counted: two pictures and two empty markers; the 168 file, .src, temporary files, the map and strangers are not counted')
 
 

@@ -13,7 +13,7 @@ live in `tools/pod.py` / `tools/pod_pins.py` and the stock addresses in [address
 to overlap any segment, and the ELF still parses.
 
 - No `.bss`: writable state is a zero-filled `PROGBITS` `.scratch` section, so `memsz == filesz`;
-  `pod.py` rejects a non-empty `.bss` / `.sbss`.
+  `pod.py` rejects a non-empty `.bss` / `.sbss`. LVGL's goes into `.scratch` ([lvgl](lvgl.md)).
 - Anything large (Cover Flow's frame and textures, job arrays, album copies) is heap, allocated
   when the page opens and freed on close.
 - Compilation is non-PIC MIPS32r2 (`-Oz`, `-Wall -Wextra -Werror`), linked by `patch/link.ld` at
@@ -58,12 +58,12 @@ stock's own behaviour.
 | # | Site | Owner | Fallback |
 |---|---|---|---|
 | 1 | Home icon click dispatcher `0x535780` | [menu](menu.md), this page | stock click; opens the menu for icon id 99, and for id 1 (Tidal) while `/mnt/data/m1plus-bad` exists |
-| 2 | `home_page_init` `0x5368d4` (boot guard) | [home-guard](home-guard.md) | stock init (boot) |
-| 3 | `playing_page_init` `0x53ede4` | [nowplaying](nowplaying.md), [queue](queue.md) | stock page; stock runs first |
+| 2 | `home_page_init` `0x5368d4` (boot guard) | [home-guard](home-guard.md) | stock init (boot); after arming, swaps boot-resumed stock `playing_page` (non-AirPlay/DLNA) to LVGL Now Playing |
+| 3 | `playing_page_init` `0x53ede4` | [nowplaying](nowplaying.md), [lvgl-player](lvgl-player.md) | redirects non-AirPlay/DLNA playback to standalone LVGL Now Playing when `home_ready() && !home_off()`; AirPlay, DLNA, pre-boot/tripped guard, kill switch and open failure run pure stock `playing_page` |
 | 4 | `get_id3info` tag copy, call site `0x4e07b8` | [podcasts](podcasts.md), [scrobble](scrobble.md) | stock copy (boot); podcast path only under `/mnt/mmc/Podcasts/` |
 | 5 | library scan folder test, call site `0x5ee4f4`: a directory whose name starts with `.` is neither listed nor walked (so `/mnt/mmc/.m1plus/` audio stays out of Songs); files unaffected | `patch/common.c` `m1_scan_dir` | stock `strcmp`; one first-byte compare, no I/O |
 | 6 | `toolsQueryDbTable` `0x5f29a4` and `toolsQueryDbTableAndSort` `0x5f2bd4` | [songs](songs.md), [albums](albums.md), [podcasts](podcasts.md) | stock SQL (boot); rewrite over 1 KB goes to stock |
-| 7 | `dialog_playmore_dialog_init` `0x47a2d4` | [playmore](playmore.md) | stock rows; stock runs first |
+| 7 | `dialog_playmore_dialog_init` `0x47a2d4` | [playmore](playmore.md) | pass-through to stock `dialog_playmore_dialog_init` |
 | 8 | status bar battery call, call site `0x546cf8` | [battery](battery.md), [charging](charging.md), [scrobble](scrobble.md#automatic-upload), [btsync](btsync.md), [btavrcp](btavrcp.md) | stock value; a cached flag when off |
 | 9 | `select_timezone` `0x4d7424` | [datetime](datetime.md) | stock function (boot) |
 | 10 | `style_get_color` `0x65e1cc` | [accent](accent.md) | stock answer; pass-through while the palette is inactive |
@@ -73,7 +73,7 @@ stock's own behaviour.
 | 14 | `mclLoadPlayList` `0x5d4798` | [shuffle](shuffle.md) | queue as loaded (boot) |
 | 15 | `dialog_dropdown_dialog_init` `0x476514` | [pulldown](pulldown.md) | stock tiles; stock runs first |
 | 16 | `mclStartPlayer` `0x5d791c` | [radio](radio.md), [queue](queue.md) | one comparison and a store, then stock (boot) |
-| 17 | `on_backtoplayer_onclick` `0x4cd82c` | [radio](radio.md) | stock handler |
+| 17 | `on_backtoplayer_onclick` `0x4cd82c` | [radio](radio.md), [nowplaying](nowplaying.md) | stock handler; routes radio and active non-AirPlay/DLNA playback to standalone LVGL Now Playing when `home_ready() && !home_off()` |
 | 18 | `save_stop_player` `0x4e2b70` / `save_start_player` `0x4e2c54` | [radio](radio.md) | one comparison, then stock |
 | 19 | `toolsGetFileCreateTime` `0x5e85d4` | [songs](songs.md) | stock date (boot) |
 | 20 | Line Out text, call sites `0x546b90` / `0x4760e8` | [lineout](lineout.md) | stock text |
@@ -113,6 +113,7 @@ stock's own behaviour.
 | 54 | `createPlayListItem`'s two tests against 100, `0x4ef430` (two words, asm stub `pod_plid_site`) | [playlists](playlists.md#create) | stock's lowest free id below 100; then the table's highest id + 1, up to `PL_MAX` playlists; -1 is stock's "full" (a tap, not boot) |
 | 55 | `sendBtHeadsetPlayInfo` `0x4d3774` (`btavrcp_play_info`) | [btavrcp](btavrcp.md) | stock function (boot); pushes MPRIS `Metadata` + `Peer.Ping` barrier to `bluetoothd` before stock only while Bluetooth is on and linked, no receiver page and no kill switch |
 | 56 | `sendBtHeadsetPlayStatus` `0x4d36f8` (`btavrcp_play_status`) | [btavrcp](btavrcp.md) | stock function (boot); runs stock first, then pushes MPRIS `PlaybackStatus` under the same guard |
+| 57 | `dialog_confirminfo_dialog_init` `0x4732fc` (`lvconfirm_init`) | [lvgl](lvgl.md) | stock confirm dialog (not boot); concentric Liquid Glass modal with Light/Dark/Tinted palettes, falling back to stock on `/mnt/mmc/m1plus-off`, unknown kinds, or allocation failure |
 
 Sites without a number:
 

@@ -11,9 +11,20 @@ FM, KILL = 0x24000000, '/mnt/mmc/m1plus-off'
 STB, TG = O['STB_GET_GLYPH'], None   # TG: the wrapper's address (a payload symbol), set in run()
 
 
+class TGMachine(Machine):
+    def _hook(self, u, address, size, _):
+        name = self.handlers.get(address)
+        if name in ('image_manager', 'image_manager_unload_all'):
+            self.calls.append((name,))
+            u.reg_write(UC_MIPS_REG_V0, 0x24001000 if name == 'image_manager' else 0)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+        else:
+            super()._hook(u, address, size, _)
+
+
 def font_machine(stb=True, mono=0):
     """The default font object as font_stb_create leaves it (match, get_glyph, mono flag), with an empty glyph cache."""
-    m = Machine()
+    m = TGMachine()
     m.fm = FM
     f = m.malloc(0xd4); m.u.mem_write(f, bytes(0xd4))
     m.setword(f + O['FONT_MATCH'], O['STB_MATCH'] if stb else 0x650000)
@@ -107,3 +118,16 @@ def run(ctx):
     m.call(PSYMS['tg_soften'], a0=0); emptied = ('font_manager_shrink_cache', FM, 0) in m.calls
     rc, pix, _ = draw(m, 0x43)
     expect(emptied and pix == bytes(lut[v] for v in m.glyph_raw[(0x43, 18)]), 'tg_soften(0) empties the cache again and new glyphs take the usual table')
+
+    # 9. Light Mode uses the soft 1.15 table too; entering/leaving the Pod keeps it; switching back to Dark flushes cache and restores 1.45.
+    m = font_machine(); m.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'; apply(m); m.calls = []
+    rc, pix, _ = draw(m, 0x44)
+    expect(rc == 0 and pix == bytes(soft[v] for v in m.glyph_raw[(0x44, 18)]), 'Light Mode uses the soft 1.15 table without tg_soften')
+    m.calls = []; m.call(PSYMS['tg_soften'], a0=1); m.call(PSYMS['tg_soften'], a0=0)
+    expect(not m.calls, 'entering and leaving the Pod in Light Mode keeps 1.15 without flushing cache')
+    rc, pix, _ = draw(m, 0x45)
+    expect(rc == 0 and pix == bytes(soft[v] for v in m.glyph_raw[(0x45, 18)]), 'after Pod exit in Light Mode, glyphs still take 1.15')
+    m.calls = []; m.call(PSYMS['pal_bg_set'], a0=0, count=2000000)
+    expect(('font_manager_shrink_cache', FM, 0) in m.calls, 'switching Light -> Dark empties the glyph cache')
+    rc, pix, _ = draw(m, 0x46)
+    expect(rc == 0 and pix == bytes(lut[v] for v in m.glyph_raw[(0x46, 18)]), 'back on Dark, new glyphs restore 1.45')

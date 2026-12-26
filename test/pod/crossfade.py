@@ -6,7 +6,6 @@ import math, os, re, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 from unicorn import UC_HOOK_CODE
 from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3, UC_MIPS_REG_F0, UC_MIPS_REG_PC, UC_MIPS_REG_RA, UC_MIPS_REG_SP, UC_MIPS_REG_V0
-import awtk_ui
 import mod_player
 
 PEQ = sibling('peq')
@@ -1103,55 +1102,37 @@ def ui_tests(ctx):
     kinds = [type(x).__name__ for x in XF.layout]
     expect(kinds == ['Row', 'Hdr', 'XfadeCard', 'Row', 'Note', 'Note'] and XF.layout[-1].lines == 4 and not getattr(XF.layout[0], 'start_hidden', 0) and all(x.start_hidden for x in XF.layout[1:]) and XF.layout[1].text == 'Crossfade Duration',
            'm1plus_psxfade: the switch card, then the header, the duration card, Keep Albums Gapless and the two notes (the second four lines), hidden until the switch is on')
-    # Asset structure
-    raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui/m1plus_psxfade.bin')
-    t = awtk_ui.parse(open(raw, 'rb').read())
-    hid = lambda n: t.find(n).get('visible') == 'false' and t.find(n).get('sensitive') == 'false'
-    sl = t.find('pod_xf_slider')
-    expect(t.find('label_title').get('tr_text') == 'Crossfade' and t.find('pod_switch0') is not None and t.find('pod_switch1') is not None and t.find('pod_row0').find('pod_icon') is None
-           and all(hid(n) for n in ('pod_sec0', 'pod_xfcard', 'pod_row1', 'pod_note0', 'pod_note1')) and not t.find('pod_row0').get('visible'),
-           'm1plus_psxfade.bin: two switches with no icons; the header, card, Keep Albums Gapless and note start hidden and insensitive')
-    expect(sl.get('min') == '1' and sl.get('max') == '12' and sl.get('step') == '1' and sl.get('bar_size') == '6' and sl.get('slide_with_bar') == 'true'
-           and {v for k, v in sl.props if k.endswith(':icon')} == {'pod_sl_thumb'} and sl.get('style:normal:bg_image') == 'drop_bg' and sl.get('style:normal:fg_image') == 'drop_fg'
-           and t.find('pod_xfcard').h == 96 + 20 and t.find('pod_xf_dots').get('image') == 'pod_xf_dots' and t.find('pod_xf_lo').get('tr_text') == '1 s' and t.find('pod_xf_hi').get('tr_text') == '12 s',
-           'the duration card: the Display slider look, 1 .. 12 step 1, the end labels and the dots')
     # Settings Files entries
     expect('playback-crossfade' in P.SETTING_FILES and 'playback-crossfade-auto' in P.SETTING_FILES,
            'Settings Files lists playback-crossfade and playback-crossfade-auto')
 
-    # Interactive UI test: open m1plus_psxfade, the card hidden while off, the switch shows it, the slider saves, the switch hides it again
+    # Settings backend (shared with LVGL Settings): switches, duration and value string
     m = XM()
-    nrows = 2
-    m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(
-        ['btn_return', 'btn_backtoplayer', 'pod_sec0', 'pod_xfcard', 'pod_note0', 'pod_note1', 'pod_xf_slider', 'pod_xf_val']
-        + [f'{k}{i}' for k in ('pod_row', 'pod_label', 'pod_switch') for i in range(nrows)])}
-    row = m.alloc(12)
-    m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.PSXFADE_PAGE_INDEX)
-    m.call(PSYMS['on_row'], a0=row, count=6000000)
-    names = ('pod_sec0', 'pod_xfcard', 'pod_row1', 'pod_note0', 'pod_note1')
+    buf = m.alloc(64)
+    def val():
+        m.u.mem_write(buf, bytes(64))
+        ok = m.call(PSYMS['pod_value_str'], a0=P.ACT_XFADE, a1=P.PSXFADE_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        return ok, m.read_cstr(buf)
 
-    def shown(m_):
-        return [([c[2] for c in m_.calls if c[0] == 'widget_set_visible' and c[1] == m_.widgets[n]][-1:], [c[2] for c in m_.calls if c[0] == 'widget_set_sensitive' and c[1] == m_.widgets[n]][-1:]) for n in names]
-    def sw_img(m_, r_):
-        return [c[2] for c in m_.calls if c[0] == 'image_base_set_image' and c[1] == m_.widgets[f'pod_switch{r_}']][-1]
-    def text(m_):
-        return [m_.read_cstr(c[2]) if isinstance(c[2], int) else c[2] for c in m_.calls if c[0] == 'widget_set_text_utf8' and c[1] == m_.widgets['pod_xf_val']][-1:]
-
-    expect(shown(m) == [([0], [0])] * 5 and sw_img(m, 0) == 'sset_off' and sw_img(m, 1) == 'sset_on' and m.props.get((m.widgets['pod_xf_slider'], 'value')) == 5 and text(m) == ['5 seconds'],
-           'm1plus_psxfade when off: the header, card, Keep Albums Gapless and note hidden and insensitive; the slider at 5, "5 seconds"')
-    m.calls = []; m.click('pod_row0')
-    expect(shown(m) == [([1], [1])] * 5 and sw_img(m, 0) == 'sset_on' and m.fs[SET_FILE] == b'e\n',
-           'tap Crossfade: on, saved, the five items shown and sensitive')
-    w = m.widgets['pod_xf_slider']
-    fn, ctx = m.bound[(w, O['EVT_VALUE_CHANGING'])]
-    m.calls = []; m.props[(w, 'value')] = 1; m.call(fn, a0=ctx, a1=0, count=2000000)
-    expect(m.fs[SET_FILE] == b'a\n' and text(m) == ['1 second'], 'the slider at 1: saved as "a", "1 second"')
-    m.calls = []; m.props[(w, 'value')] = 12; m.call(fn, a0=ctx, a1=0, count=2000000)
-    expect(m.fs[SET_FILE] == b'l\n' and text(m) == ['12 seconds'], 'the slider at 12: saved as "l", "12 seconds"')
-    m.calls = []; m.click('pod_row1')   # toggle Keep Albums Gapless off
-    expect(sw_img(m, 1) == 'sset_off' and m.fs[AUTO_FILE] == b'0\n', 'tap Keep Albums Gapless: switch flips to sset_off and saves 0')
-    m.calls = []; m.click('pod_row0')   # back to off
-    expect(shown(m) == [([0], [0])] * 5 and m.fs[SET_FILE] == b'L\n', 'tap Crossfade again: off, the duration kept ("L"), the five items hidden again')
+    expect(m.call(PSYMS['pod_switch_get'], a0=P.ACT_XFADESET, count=2000000) == 0
+           and m.call(PSYMS['pod_switch_get'], a0=P.ACT_XFADEAUTO, count=2000000) == 1
+           and m.call(PSYMS['xfade_sec'], count=2000000) == 5 and val() == (1, 'Off'),
+           'defaults: Crossfade off, Keep Albums Gapless on, duration 5 s, value "Off"')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_XFADESET, count=2000000) == 1
+           and m.fs[SET_FILE] == b'e\n' and val() == (1, '5 s'),
+           'toggle Crossfade: on, saved as "e", value "5 s"')
+    expect(m.call(PSYMS['xfade_sec_set'], a0=1, count=2000000) == 1
+           and m.fs[SET_FILE] == b'a\n' and val() == (1, '1 s'),
+           'duration 1 s: saved as "a", value "1 s"')
+    expect(m.call(PSYMS['xfade_sec_set'], a0=12, count=2000000) == 12
+           and m.fs[SET_FILE] == b'l\n' and val() == (1, '12 s'),
+           'duration 12 s: saved as "l", value "12 s"')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_XFADEAUTO, count=2000000) == 0
+           and m.fs[AUTO_FILE] == b'0\n',
+           'toggle Keep Albums Gapless: off, saved as "0"')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_XFADESET, count=2000000) == 0
+           and m.fs[SET_FILE] == b'L\n' and val() == (1, 'Off'),
+           'toggle Crossfade off: duration kept ("L"), value "Off"')
 
 
 # ---- 8. The sticky output format: the end-of-track cleanup's wrapper, the chain's rate request, the continuous conversion

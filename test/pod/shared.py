@@ -129,34 +129,9 @@ def tone_cache_tests(expect):
 
 
 def cover_flow_tests(expect):
-    # the artist's Cover Flow starts on its first album; the main one keeps its last album
-    m = artists_machine(); m.load_image = 0; m.stock_songlist = True
-    m.call(PSYMS['artists_open'], count=5000000)
-    artists_tap(m, 0)
-    expect(shelf_value(m) == 0,
-           "the artist's Cover Flow starts on its first (leftmost) album, not the stock slide_menu's item 1")
-    expect(('widget_set_text_utf8', m.widgets['label_album'], 'Bitches Brew') in m.calls
-           and ('widget_set_text_utf8', m.widgets['label_artist'], 'Miles Davis') in m.calls, 'and its captions are set')
-    m.tap(O['CF_CX'], count=60000000)
-    expect(('navigator_to_with_context', 'albuminfo_page', O['CLASS_ARTIST_ALBUMS'], 0) in m.calls,
-           "a tap on that album opens the stock album page with the artist page's class")
-    # one album: the captions are there as soon as the page opens
-    m = artists_machine(); m.call(PSYMS['artists_open'], count=5000000)
-    artists_tap(m, 1)
-    expect(('widget_set_text_utf8', m.widgets['label_album'], 'Pastel Blues') in m.calls
-           and ('widget_set_text_utf8', m.widgets['label_artist'], 'Nina Simone') in m.calls and shelf_value(m) == 0,
-           'an artist with one album shows its captions on open')
-    for last in (0, 2):
-        m = cover_machine(albums=3)
-        key = fnv(fnv(O['FNV_SEED'], f'Artist {last}'), f'Album {last}') or 1
-        m.fs['/mnt/mmc/.m1plus/coverflow-position'] = b'%08x\n' % key
-        m.call(PSYMS['coverflow_open'], count=5000000)
-        expect(shelf_value(m) == last
-               and ('widget_set_text_utf8', m.widgets['label_album'], f'Album {last}') in m.calls,
-               f'the main Cover Flow reopens on its last album ({last})')
-    m = cover_machine(albums=1); m.call(PSYMS['coverflow_open'], count=5000000)
-    expect(('widget_set_text_utf8', m.widgets['label_album'], 'Album 0') in m.calls, 'a library with one album shows its captions on open')
-    tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/m1plus_cover.bin'), 'rb').read())
+    path = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/m1plus_cover.bin')
+    expect(not os.path.exists(path), 'm1plus_cover.bin is no longer emitted (LVGL Cover Flow)')
+    tree = pod_ui.build_page(pod_pages.COVER)
     expect('view_tracks' not in [x.name for x in tree.walk()], 'the Cover Flow asset has no track list view any more')
 
 

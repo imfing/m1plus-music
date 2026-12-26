@@ -1,10 +1,10 @@
 # Cassette Mode
 
-**Sources:** `patch/tape.c`, `tools/tape_art.py`, `tools/pod_ui.py` (`build_tape_page`),
+**Sources:** `patch/tape.c`, `patch/lvgl/lvpix.c` (LVGL fullscreen pixel view), `tools/tape_art.py`,
 `tools/mod_icons.py`, `TP_*` in `offsets.inc`.
-A fullscreen 480 x 320 cassette-style Now Playing page, opened from the More sheet's Display Mode
-page or by the Idle Display timer ([bigcover](bigcover.md)). Tap the cassette to pause/resume, tap
-the top-left screw to close. No hook or boot work, one page timer. The art is generic, without brand
+A fullscreen 480 x 320 cassette-style Now Playing page, opened from LVGL Now Playing's More sheet
+Display Mode page (`lvp_more_act`) or by the Idle Display timer (`lvp_idle`, [bigcover](bigcover.md)). Tap the cassette to pause/resume, tap
+the top-left screw to close. No hook or boot work, hosted by `lvpix_view` (`lvh_open_fullscreen`). The art is generic, without brand
 names or logos; the visual references are Sony's NW-A100/NW-ZX500 cassette screen and FiiO Tape mode.
 
 ## Themes and assets
@@ -30,23 +30,19 @@ stock size (`fwtool` enforces it).
 
 The panel is portrait 320 x 480; the page is drawn landscape 480 x 320 and turned 90 degrees
 clockwise into the framebuffer (the player is held with its right edge up). **Landscape pixel (x, y) is framebuffer row x, column 319 - y**
-(`tp_pix`; `tools/tape_art.py` `rot`). Touch maps back the same way: portrait (column c, row r) is
-landscape (r, 319 - c) (`tp_local`). The cassette is 470 x 300 at (5, 10) on a #111 surface with a
+(`tp_pix`; `tools/tape_art.py` `rot`). Touch maps back the same way in `tp_act`: portrait (column c, row r) is
+landscape (r, 319 - c). The cassette is 470 x 300 at (5, 10) on a #111 surface with a
 soft shadow.
 
-**Rotated text.** AWTK text drawing cannot rotate. The page blends the font's own glyph bitmaps
-(`font_get_glyph`, `font_get_vmetrics`, already pinned for Cover Flow's landscape captions) into its
-own frame through `tp_pix`, using AWTK's advance and vertical metrics. The font object comes from a
-hidden label (`label_tp_font`), so no new stock function is needed.
+**Rotated text.** `tp_draw_text` blends the device font's glyph bitmaps
+(`font_manager_get_font`, `font_get_glyph`, `font_get_vmetrics`, already pinned for Cover Flow's landscape captions) into its
+own frame through `tp_pix`, using the font's advance and vertical metrics.
 
 ## The page
 
-- **Window:** fullscreen, colour #111112, one view `tape_view` (320 x 480, the touch target, painted
-  by the payload in its `EVT_AFTER_PAINT`) and a hidden, insensitive holder with `label_tp_font` and
-  `label_title`.
-- **Frame:** a 320 x 480 RGBA bitmap the page owns (the turned picture, freed on destroy). It starts as
-  the shell, and only what changes is drawn. The paint blits it 1:1 and the timer invalidates only the
-  changed rectangle (`widget_invalidate_force`, `TAPE_PINS`).
+- **Window:** fullscreen LVGL host (`lvh_open_fullscreen(&tp_page)` on `lvpix_view` in `patch/lvgl/lvpix.c`),
+  displaying the 320 x 480 RGBA frame buffer (`tp.frame`, freed in `tp_end`). It starts as
+  the shell, and only what changes is drawn; `tp_flush` marks the changed rectangle dirty via `lvpix_dirty`.
 - **Pictures** are built by `tools/tape_art.py`, installed as PNGs and decoded once at open. A missing
   or wrong-size picture fails the open.
 
@@ -107,45 +103,42 @@ the test's reference).
 
 ## Touch
 
-Taps only. The page binds pointer DOWN, UP and ABORT of its view: no MOVE handler, no `widget_grab`,
-no swipe detection, and every handler returns `RET_OK`, so the stock pull-down from the top edge sees
-every drag ([home-guard](home-guard.md)). The decision is made on UP from where the touch began:
+Taps only, delivered by `lvpix_view` to `tp_act` (`LVPIX_DOWN`, `LVPIX_UP`, `LVPIX_ABORT`), so the
+pull-down from the top edge sees every drag ([home-guard](home-guard.md)). The decision is made on
+`LVPIX_UP` from where the touch began:
 
 | Touch (landscape) | Does |
 | --- | --- |
-| began on the top-left screw (50 x 50 area) and ends in it | `navigator_back()` |
+| began on the top-left screw (50 x 50 area) and ends in it | `lvh_back()` |
 | began on the screw and left it before lifting | nothing |
 | a move under 14 px anywhere else, page opened from the More sheet | `playpause_quick_click` |
-| the same tap, page opened by Now Playing's timer (`tape_open_idle`) | `navigator_back()`; nothing plays or pauses |
+| the same tap, page opened by Now Playing's timer (`tape_open_idle`) | `lvh_back()`; nothing plays or pauses |
 | anything else, an abort | nothing |
 
-`tape_open_idle` (called only by `bc_timed_open`) is `tape_open` plus `tp.idle = 1`. The flag lives
-in the page state, so destroy clears it. A timed open on a page that already exists leaves its flag as
+`tape_open_idle` (called by `lvp_idle` in `patch/lvplay.c`) is `tape_open` with `tp.idle = 1`. The flag lives
+in the page state, so `tp_end` clears it. A timed open on a page that already exists leaves its flag as
 it was. While the finger is on the screw it is drawn darker and turned (`tape_screw`). The screw's
 corner is inside the pull-down zone, so a drag down from it opens the control centre. There is no
 click sound (`hciplayer` owns the PCM).
 
 ## Timer and the page's life
 
-`tp_first` (a 50 ms one-shot at open) starts `tp_tick` at 70 ms while playing, 500 ms paused
-(`TP_PLAY_MS`, `TP_IDLE_MS`). `tp_retime` changes the one timer's interval in place with
-`timer_modify`. The timer is removed on `EVT_WINDOW_TO_BG` and added again on `TO_FG`; destroy removes
-it, frees the bitmaps and the distance table and clears the state.
+`tp_begin` loads the layers and registers `tp.lv` with `lvpix_give`. `tp_work` runs the first full draw
+(`tp.first_done`) and paces subsequent `tp_update` calls at `TP_PLAY_MS` (70 ms) while playing and
+`TP_IDLE_MS` (500 ms) while paused. `tp_front` triggers a fresh draw on return to the foreground, `tp_park`
+releases any held touch, and `tp_end` frees the frame, bitmaps and distance table and clears state.
 
-**Idle power.** While the screen is off (`m1_screen_lit()`), `tp_tick` does no visual work and the
-timer runs at `POD_DARK_MS` (1 s). The first tick after the light returns catches up without a jump
-(the reel step is capped at 250 ms). A page opened with the screen off waits for the light before its
-first full draw. Stock's screen-off runs unless Settings > Now Playing > Display Mode > Keep Screen On is on while
-playing ([bigcover](bigcover.md#keep-screen-on)): no wake lock, no input read but the page's
+**Idle power.** While the screen is off, the LVGL host pauses `tp_work` and calls `tp_dark` (which only
+notes scrobble progress, doing no visual work). The first lit `tp_work` catches up without a jump
+(the reel step is capped at 250 ms). Stock's screen-off runs unless Settings > Now Playing > Display Mode > Keep Screen On is on while
+playing (`idle_keep_awake`, [bigcover](bigcover.md#keep-screen-on)): no wake lock, no input read but the page's
 own touches.
 
 ## Safety and fallbacks
 
-- No hook, no patched word. `TAPE_PINS` pins the stock words the page newly relies on; every other
-  stock call is already pinned by the payload.
-- A page that fails to open frees what it made, goes back with `navigator_back` and returns -1. The
-  More sheet closes only after the page is up (`pm_on_tape`).
-- The only visible, sensitive widget is `tape_view`; the picture is painted, not widgets.
+- No hook, no patched word: every stock call is already pinned by the payload.
+- A page that fails to open in `tp_begin` frees its resources in `tp_end` and returns -1. `lvp_more_act`
+  (`patch/lvplay.c`) opens `tape_open()` from the Display Mode sheet.
 
 ## Quality
 

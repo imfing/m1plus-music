@@ -1,17 +1,18 @@
 # Shuffle
 
-**Sources:** `patch/shuffle.c`, `tools/pod_pins.py` (`SETMODE`, `LOADPL`, `MODE_SITES`,
-`SHUFFLE_PINS`).
+**Sources:** `patch/shuffle.c`, `patch/lvset.c` + `patch/lvgl/lvcard.c` (LVGL Shuffle page),
+`tools/pod_pins.py` (`SETMODE`, `LOADPL`, `MODE_SITES`, `SHUFFLE_PINS`).
 Shuffle is a payload flag, not stock's mode 2, and owns the queue's locking. Two hooks
 (`mclSetPlayMode`, `mclLoadPlayList`) keep stock's mode word at 0, 1 or 3. The Shuffle page
-(`ui/m1plus_shuffle.bin`, one Shuffle row in the menu, as in q2-pod's Library) has three rows:
+(rendered in LVGL via `lvset_open` in `patch/lvset.c` + `patch/lvgl/lvcard.c`, with AWTK
+`ui/m1plus_shuffle.bin` as fallback; one Shuffle row in the menu, as in q2-pod's Library) has three rows:
 **Shuffle Songs** (the library as the queue, flag on, random first song), **Shuffle Albums**
 (albums in random order, each in track order) and **Shuffle Folders** (folders in random order,
 each in file-name order). One call `shuffle_play(kind)`, no timer or thread left behind.
 
 Every row takes the stock Songs path with class `0xf001`: `loadLocalClassList`, `loadSongList`
 (copies the list, stamps the class), Albums and Folders reorder the queue, the first file is checked
-with `access` (a missing one: Songs draws again, Albums and Folders take the next present song, at most `SO_SKIP_MAX` tries, [queue](queue.md)), then `navigator_to_with_context("playing_page", ...)` starts it.
+with `access` (a missing one: Songs draws again, Albums and Folders take the next present song, at most `SO_SKIP_MAX` tries, [queue](queue.md)), then starts playback (opening LVGL Now Playing when called from an LVGL page, else `navigator_to_with_context("playing_page", ...)`).
 
 ## Apple-style Shuffle
 

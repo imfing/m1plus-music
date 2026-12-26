@@ -1,7 +1,6 @@
 # Daily Mix
 
-**Sources:** `patch/dailymix.c`, `patch/menu.c` (`menu_daily`), `tools/pod_ui.py` (`daily()`,
-`build_dailymix_page`), `tools/pod_pages.py` (`ACT_DAILY`, `ACT_REGEN`), `tools/mod_icons.py`
+**Sources:** `patch/dailymix.c`, `patch/menu.c` (`menu_daily`), `patch/lvmix.c`, `tools/pod_ui.py` (`daily()`), `tools/pod_pages.py` (`ACT_DAILY`, `ACT_REGEN`), `tools/mod_icons.py`
 (`DAILY`), models `tools/pod_dailymix.py` and `tools/pod_mix.py`, constants `DM_*`, `MIX_*`, `DP_*`
 in `offsets.inc`, texts in `pod_i18n.py`.
 
@@ -94,9 +93,10 @@ test compares the pixels.
 5. **RGB565** with a 4 x 4 Bayer dither.
 
 The art seed is `seed ^ FNV(path of the first song)`, so the card changes daily and on Regenerate,
-not on each visit. Tones come from the three top albums by song count: the cover key of the
-album's stock row, then the tone cache (`m1_tone_get`) or one cover decode per tick. A cover that
-cannot be read adds no tone, and fewer than two tones are completed from a fixed palette (blue,
+not on each visit. Tones come from up to eight top albums by song count: the cover key of the
+album's stock row, then the tone cache (`m1_tone_get`) or one cover decode per tick. Grey or
+low-saturation covers (saturation <= 0.10) and unreadable covers are skipped until three colourful
+tones are found; fewer than two colourful tones are completed to three from a fixed palette (blue,
 rose, teal, brown) starting at `seed % 4`.
 
 ## The mix
@@ -207,8 +207,8 @@ and never at boot:
 
 ## Card taps
 
-- The card (`dm_on_down` / `up` / `abort`, never consuming, `RC_TAP_PX` 10 as the shelf) opens the
-  Daily Mix page. A drag or an aborted press opens nothing. With no song of the mix left in the
+- Tapping the Home card (`patch/lvgl/lvhom.c` / `patch/lvhome.c`) opens the Daily Mix page
+  (`lvmix_open`). A drag or an aborted press opens nothing. With no song of the mix left in the
   library and on the card, the "Storage unavailable" message shows.
 - The disc plays from the first song with `dm_play_at`. The play mode is the user's.
 
@@ -251,26 +251,20 @@ these names occur in no other function, see [playlists](playlists.md).
 
 ## The page
 
-An Apple-style playlist page ("Heavy Rotation"), opened by a tap on the card. Own window
-`ui/m1plus_dailymix.bin`, no navbar, no hook, no boot-path code: the stock `list_view` >
-`scroll_view` over the whole 450 px, one content view `view_dm` that paints the art, lines and
-songs in its after-paint, a floating glass back disc (`btn_return`) and, inside the content view,
-the Shuffle disc, the Play pill and the Add disc. Everything is freed on destroy. Window, list,
-scroll view and content view get the same solid tint.
+Opened by a tap on the card and drawn by LVGL ([LVGL pages](lvgl.md#daily-mix): `patch/lvmix.c`; the list's head
+`LVL_ART`). `patch/dailymix.c` has its songs, art, colours, lines, play call and playlist (`dp_*`). No navbar: the whole
+page on one tint, a floating back disc, and in the content the art, the lines, Play, Shuffle and the Add disc.
 
-| part | geometry (window px, content scrolls) |
+| part | geometry (`DP_*`, content scrolls) |
 |---|---|
-| art | 320 x 180 from y 0, RGBA bitmap, the last 60 rows (`DP_FADE`) fade into the tint. No text on it |
-| back disc | 44 px touch square at (8, 8), 40 px glass chevron, the only control outside the list |
-| title / subtitle / updated | centred in x 16..304, boxes 24 / 17 / 14 px high at y 193 / 218 / 239 |
-| buttons | Shuffle disc, Play pill, Add disc, symmetric about x 160, at y 263 |
-| Shuffle disc | 44 x 44 touch at (32, 263), 40 px drawn at x 34..74 (the album page's `ah_shuffle`) |
-| Play pill | 148 x 44 touch at (86, 263), white 148 x 40, pressed `#D6D6D8`, 16 px glyph + 8 px + text centred, ink `#141414`; the widest "Play" is 88 px |
-| Add disc | `btn_dp_add` 44 x 44 touch at (244, 263), 40 px drawn at x 246..286: Shuffle's disc (`#2A2A2A`, pressed `#444444`) with a `plus`, or a `check` once saved |
+| art | 320 x 180 from y 0, the last 60 rows (`DP_FADE`, 110 rows in Light Mode) fade into the tint. No text on it |
+| back disc | 44 px touch square at (8, 8), 40 px glass chevron |
+| title / subtitle / updated | centred, 24 / 17 / 14 px at y 193 / 218 / 239 |
+| buttons | Shuffle disc, Play pill, Add disc, symmetric about x 160, at y 263 (44 px touch, 40 px drawn); the Add disc is a `plus`, or a `check` once saved |
 | description | up to 2 lines of 288 px at y 317 and 337 (15 px), the second ends in an ellipsis if longer. Rows start at 371 |
-| rows | 64 px, the Albums list's numbers (`LIST_*`): cover 52 px at x 10 with 4 px corners, text at x 74 (234 wide: 21 px title, 18 px artist), hairline 13% white, pressed row 20% white. Content is 371 + n x 64 + 16 |
+| rows | the song lists' |
 
-Vertical rhythm follows the album page's method (`tools/ah_ink.py`, asserted by the test): art
+Vertical rhythm follows the album page's method (`tools/ah_ink.py`): art
 bottom to the title's capitals 16, title baseline to the subtitle's capitals 9, subtitle baseline
 to the Updated digits 9, Updated baseline to the pill's top 16, the pill's bottom to the
 description's capitals 16.
@@ -279,40 +273,31 @@ description's capitals 16.
   tones, so the page looks like the card), its brightest channel lifted to 48, darkened until its
   luminance is at most 0.07, snapped to the 565 grid. White text is at least 8.8:1 and grey at
   least 5.15:1 over the tested palettes.
-- **Status bar:** takes the colour of the art's top row (`dp.barc`, darkened until white glyphs
-  keep 4.5:1) while the page is in front, with `m1_bar_tint` / `m1_bar_black`
-  ([nowplaying](nowplaying.md) "Status bar"). Black returns on background and destroy, only while
-  the bar is still the page's.
 - **Art:** made once at open, row by row straight into the bitmap, 230 KB resident. It is
   pixel-identical to `pod_dailymix.page_art`; the card's generator is the same code at the card's
   size.
 - **Songs:** the mix file's songs that are in the library and on the card, in the mix's order
   (`dp_songs`: one `dm_rows` query, `dm_mix_find`, `access`, each record copied by `dm_rec_copy`).
-  No favourites star. Cover keys: the album's stock row matched by title, else the song's own
-  artist + album. Covers load one per 16 ms tick, nothing while the list moves, no background
-  cache build, a missing cache file shows the placeholder.
-- **Playing:** a row tap, Play and Shuffle all go through `dm_play_at`. The library is read again
+  Cover keys (`dp_keys`): the album's stock row matched by title, else the song's own
+  artist + album. A missing cache file shows the placeholder.
+- **Playing:** a row tap, Play and Shuffle all go through `dp_play` (the card's disc through `dm_play_at`, the same rules). The library is read again
   and the mix found in it, the file is checked (missing shows the "Storage unavailable" toast and
-  the page stays), then `pod_open_player` opens Now Playing. **Play** is in order from the first
+  the page stays), then Now Playing opens. **Play** is in order from the first
   song (`pod_set_in_order`: Shuffle and Repeat one become List play, other modes are kept; a row tap
   keeps the mode). **Shuffle** is the stock Shuffle mode (`pod_set_mode`, see [shuffle](shuffle.md))
   and a random start; the queue is the whole mix.
-- **No Regenerate disc:** the job runs on the Home page's timer and needs Home in front.
 - **Updated line:** the made time against the clock, worded like the Podcasts dates (`pc_when`):
   `Updated just now` within a minute either way, `Updated 5m ago` / `3h ago` / `2d ago` under a
   week, else `Updated Oct 23` (`Oct 23, 2025` in another year; also for a made time over a minute
   ahead of the clock). An M1X2 file falls back to its day against today (`dm_today`): `Updated
   today`, `Updated yesterday`, else `Updated 2026-10-26`. Keys: `Updated today`, `Updated
   yesterday`, `Updated just now`, `Updated %s` (shared with the Podcasts captions), `Play`, and
-  the description line. While the page is in front a timer (`dp_on_age`) fires just past the
-  age's next whole minute and redraws the header only when the line reads differently; it stops at
-  the back and is armed again in front.
-- A page that cannot open does nothing: no song left shows "Storage unavailable", a missing
-  widget goes back, no memory for bitmaps opens the page on its tint without art or covers.
+  the description line. The page looks at the line once a second and redraws the header only when it reads differently.
+- No song of the mix left: a tap on the card shows "Storage unavailable". When LVGL cannot open, a tap does nothing.
 
 ### The Add disc
 
-`dp_save`, `dp_on_add`, `dp_look`, `dp_mark`. One tap makes a new stock playlist, once per mix,
+`dp_save`, `dp_exists`. One tap makes a new stock playlist, once per mix,
 with no dialog. The name is the translated "Daily Mix" plus a space plus the mix's own day as
 `YYYY-MM-DD` (at most 96 bytes), for example `Daily Mix 2026-10-29`.
 
@@ -332,10 +317,9 @@ Why not `batch_add_file`: it walks the selection in library order, the mix needs
 needs a stock selection vector over the whole library deque. The mix file is not touched, and the
 playlist is a row of `/mnt/data/database.db`.
 
-**Saved is a check.** `dp_look` reads the stock playlist list when the page opens and each time it
+**Saved is a check.** `dp_exists` reads the stock playlist list when the page opens and each time it
 returns to the front, and looks for a row whose `REC_TITLE` is exactly the name. Found, or made by
-a tap, the disc shows `dp_added`, and another tap only shows `msg_playlistexist`. A full table
+a tap, the disc shows a check, and another tap only shows `msg_playlistexist`. A full table
 leaves the plus.
 
-**Stock has no playlist rename**, so the only way to another name is a new playlist
-([playlists](playlists.md)).
+The playlist is one like any other: it can be renamed ([playlists](playlists.md)), and then the disc is a plus again.

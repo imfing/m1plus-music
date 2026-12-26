@@ -31,13 +31,13 @@ def run(ctx):
     screen = renderer.Screen(d)
     canvas, width, height = screen.canvas, renderer.W, renderer.H
     raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
-    tree = awtk_ui.parse(open(os.path.join(raw, 'm1plus_albums.bin'), 'rb').read())
+    tree = pod_ui.build_page(pod_pages.ALBUMS)
     nav = next(c for c in tree.children if c.name == 'navigationbar_view')
     buttons = [c for c in nav.children if c.name in ('btn_coverflow', 'btn_albumview', 'btn_backtoplayer')]
     ctx.expect(pod_ui.NAV_ICON_OVERFLOW == 7, 'navbar icons extend 7 px beyond their 46 px touch slots')
     # Hidden controls can be shown/moved later (Songs, Cover Flow and Podcasts).
     bad = []
-    for page in pod_pages.PAGES:
+    for page in pod_ui._emit_pages(pod_pages.PAGES):
         root = awtk_ui.parse(open(os.path.join(raw, page.key + '.bin'), 'rb').read())
         for w in root.walk():
             if w.type == 'button' and w.h == 50 and w.w == 46 and w.get('style') == 'img_btn_style':

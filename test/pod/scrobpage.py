@@ -8,12 +8,10 @@ watched, collected silently when it is over, never toasted); the Auto Upload swi
 the timer's life (only with a page and a job, nothing but the poll with the screen dark, removed on destroy); Sign Out behind its confirm; the strings in 13 languages."""
 import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import awtk_ui
 import pod_pages as P, pod_i18n, mod_icons
 import pod_settings as ST
 
 SU = sibling('scrobup')   # noqa: F821
-UI = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'ui')   # noqa: F821
 EVT_DESTROY, EVT_CLICK, EVT_FG = O['EVT_DESTROY'], O['EVT_CLICK'], O['EVT_WINDOW_TO_FG']   # noqa: F821
 TOKEN, INI, LOG = SU.TOKEN, SU.INI, SU.LOG
 LIB_ROWS = len(P.SCROBBLING_PAGE.rows)
@@ -48,10 +46,16 @@ def run(m, fn, **kw):
     return r
 
 
+PAGE_ID = {'m1plus_scrobbling': 0, 'm1plus_listenbrainz': 1, 'm1plus_lastfm': 2}
+
+
 def open_page(m, page):
-    row = m.alloc(12)
-    m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.PAGES.index(page))
-    run(m, PSYMS['on_row'], a0=row)   # noqa: F821
+    m.last_page = page
+    pid = PAGE_ID.get(page.key)
+    if pid is not None:
+        run(m, PSYMS['lb_opened'], a0=0, a1=pid)   # noqa: F821
+    else:
+        m.calls = []
     return list(m.calls)
 
 
@@ -62,7 +66,7 @@ def library(**kw):
 
 
 def lbpage(lib=True, **kw):
-    """The ListenBrainz page (over the Library page, as on the device, or alone)."""
+    """The ListenBrainz page (over the Scrobbling page, as on the device, or alone)."""
     m = library(**kw) if lib else machine(**kw)
     m.opened = open_page(m, P.LB_PAGE)
     return m
@@ -76,8 +80,16 @@ def retoken(m, token=TOKEN):
 
 
 def click(m, i):
-    fn_, ctx = m.bound[(m.widgets[f'pod_row{i}'], EVT_CLICK)]
-    run(m, fn_, a0=ctx, a1=0)
+    if i == R_UP:
+        run(m, PSYMS['lb_upload_tap'])   # noqa: F821
+    elif i == R_SW:
+        run(m, PSYMS['pod_switch_toggle'], a0=P.ACT_SCROBBLE)   # noqa: F821
+    elif i == R_AUTO:
+        run(m, PSYMS['pod_switch_toggle'], a0=P.ACT_LBAUTO)   # noqa: F821
+    else:
+        row = m.alloc(12)
+        m.setword(row, m.cstr(f'pod_row{i}')); m.setword(row + 4, P.ACT_SCROBPAGE); m.setword(row + 8, P.SCROBBLING_PAGE_INDEX)
+        run(m, PSYMS['on_row'], a0=row)   # noqa: F821
     return list(m.calls)
 
 
@@ -94,13 +106,41 @@ def work(m):
 
 
 def event(m, win, evt):
-    fn_, ctx = m.bound[(m.windows[win], evt)]
-    run(m, fn_, a0=ctx, a1=0)
+    pid = PAGE_ID.get(win)
+    if evt == EVT_DESTROY and pid is not None:
+        run(m, PSYMS['lb_closed'], a0=pid)   # noqa: F821
+    elif evt == EVT_FG and pid is not None:
+        run(m, PSYMS['lb_on_front'])   # noqa: F821
+    else:
+        m.calls = []
+
+
+def _cstr_call(m, sym, *args):
+    keep = m.calls
+    buf = m.alloc(256)
+    kw = {f'a{k}': v for k, v in enumerate(args)}
+    kw[f'a{len(args)}'] = buf
+    kw[f'a{len(args) + 1}'] = 256
+    SU.call(m, PSYMS[sym], count=1 << 24, **kw)   # noqa: F821
+    m.calls = keep
+    return undo(m.read_cstr(buf))   # noqa: F821
 
 
 def toasts(m, calls=None): return [undo(c[1]) for c in (m.calls if calls is None else calls) if c[0] == 'toast']   # noqa: F821
-def text(m, n): return undo(m.wtext.get(m.widgets[n], ''))   # noqa: F821
-def value(m, i): return text(m, f'pod_value{i}')
+
+
+def value(m, i, acct=None):
+    if acct == 'lf' or (i == R_ACCT and getattr(m, 'last_page', None) is P.LF_PAGE):
+        return _cstr_call(m, 'lf_account_text')
+    if i == R_ACCT:
+        return _cstr_call(m, 'lb_account_text')
+    if i == R_LB:
+        return _cstr_call(m, 'lb_row_text')
+    if i == R_LF:
+        return _cstr_call(m, 'lf_row_text')
+    return _cstr_call(m, 'pod_value_str', P.ACT_SCROBPAGE, P.SCROBBLING_PAGE_INDEX)
+
+
 def lbs(m, n): return SU.s32(m.word(PSYMS['lbs'] + LBS[n]))   # noqa: F821
 def timers(m): return [(c[1], c[2]) for c in m.calls if c[0] == 'timer_add']
 
@@ -111,18 +151,17 @@ def invalid(m):
     return r
 
 
-def sens(m, i): return m.props.get((m.widgets[f'pod_row{i}'], 'sensitive'), 1)
 def token_file(m): return m.fs.get(INI)
 def ini(token=TOKEN, name=None): return SU.ini(token, name).encode()
 def log_text(n): return SU.HEADER + ''.join(SU.line(i) for i in range(n))
 
 
 def pages_tests(ctx):
-    """The rows, the ids, the pages and the built assets."""
+    """The rows, the ids, and the pages."""
     expect = ctx.expect
     L, S, B, F = P.LIBRARY_PAGE, P.SCROBBLING_PAGE, P.LB_PAGE, P.LF_PAGE
-    expect((P.ACT_LB, P.ACT_SCROBUP, P.ACT_LBAUTO, P.ACT_LF, P.ACT_SCROBPAGE) == (108, 109, 112, 113, 139) and max(P._ACTS) == 229 and 110 not in P._ACTS and 111 not in P._ACTS and not hasattr(P, 'ACT_LBTOKEN') and not hasattr(P, 'ACT_LBOUT')
-           and (P.INFO_LBACCT, P.INFO_LFACCT) == (P.INFO_DUR + 3, P.INFO_DUR + 4) == (97, 98),
+    expect((P.ACT_LB, P.ACT_SCROBUP, P.ACT_LBAUTO, P.ACT_LF, P.ACT_SCROBPAGE) == (108, 109, 112, 113, 139) and max(P._ACTS) == 232 and 110 not in P._ACTS and 111 not in P._ACTS and not hasattr(P, 'ACT_LBTOKEN') and not hasattr(P, 'ACT_LBOUT')
+           and (P.INFO_LBACCT, P.INFO_LFACCT) == (P.INFO_DUR + 3, P.INFO_DUR + 4) == (99, 100),
            'the actions 108, 109, 112, 113 and 139 (110 was the Token row, 111 Sign Out: gone, their ids not reused); the Account rows are INFO_DUR + 3 and + 4')
     expect(P.PAGES[P.LB_PAGE_INDEX] is B and P.PAGES[P.LF_PAGE_INDEX] is F and P.PAGES[P.SCROBBLING_PAGE_INDEX] is S
            and (B.key, B.name, B.title) == ('m1plus_listenbrainz', 'm1plus_listenbrainz_page', 'ListenBrainz') and (F.key, F.name, F.title) == ('m1plus_lastfm', 'm1plus_lastfm_page', 'Last.fm')
@@ -145,44 +184,6 @@ def pages_tests(ctx):
                f'the {G.title} page: one card of one row, Account (no Token row, no Sign Out: the account is the card\'s file), and the wrapping note under it')
     expect(P.LB_AUTO_NOTE == 'Uploads when Wi-Fi is connected.' and P.ACT_LBAUTO in P.SWITCH_ACTIONS and P.ACT_SCROBBLE in P.SWITCH_ACTIONS, 'both switches are switch rows')
     expect([mod_icons.CARD_GLYPHS[k] for k in ('Scrobbling', 'ListenBrainz', 'Last.fm', 'Upload Scrobbles', 'Auto Upload')] == ['list-music', '+musicbrainz:filled', '+lastdotfm:filled', 'upload', 'clock'], 'the glyphs: list-music, the MusicBrainz and Last.fm marks (filled, one colour), upload and clock')
-    lt = awtk_ui.parse(open(os.path.join(UI, L.key + '.bin'), 'rb').read())
-    r_sc = lt.find(f'pod_row{len(L.rows) - 1}')
-    expect(r_sc.find('pod_icon').get('image') == 'pod_ci_list_music' and r_sc.find('pod_chevron') is not None and r_sc.find(f'pod_value{len(L.rows) - 1}').get('tr_text') == 'Off'
-           and r_sc.find(f'pod_label{len(L.rows) - 1}').get('tr_text') == 'Scrobbling' and r_sc.find(f'pod_switch{len(L.rows) - 1}') is None,
-           'the Library asset: the Scrobbling row has its glyph, a value (Off at rest) and the chevron, no switch')
-    st = awtk_ui.parse(open(os.path.join(UI, S.key + '.bin'), 'rb').read())
-    r_sw, r_lb, r_lf, r_au, r_up = (st.find(f'pod_row{i}') for i in range(5))
-    expect(r_sw.find('pod_icon').get('image') == 'pod_ci_list_music' and r_sw.find(f'pod_switch{R_SW}') is not None and r_sw.find('pod_chevron') is None and r_sw.find(f'pod_label{R_SW}').get('tr_text') == 'Scrobbling',
-           'the Scrobbling switch: its glyph and the switch, no chevron')
-    for r, i, label, glyph in ((r_lb, R_LB, 'ListenBrainz', 'musicbrainz'), (r_lf, R_LF, 'Last.fm', 'lastdotfm')):
-        expect(r.find('pod_icon').get('image') == 'pod_ci_' + glyph and r.find('pod_chevron') is not None and r.find(f'pod_value{i}').get('tr_text') == 'Not Set'
-               and r.find(f'pod_label{i}').get('tr_text') == label, f'the Scrobbling asset: the {label} row has its glyph, a value (Not Set at rest) and the chevron')
-    expect(r_up.find('pod_icon').get('image') == 'pod_ci_upload' and r_up.find('pod_chevron') is None and r_up.find(f'pod_value{R_UP}') is None and r_up.find(f'pod_label{R_UP}').get('tr_text') == 'Upload Scrobbles',
-           'the Upload Scrobbles row has its glyph and no accessory')
-    expect(r_au.find('pod_icon').get('image') == 'pod_ci_clock' and r_au.find(f'pod_switch{R_AUTO}') is not None and r_au.find('pod_chevron') is None and r_au.find(f'pod_value{R_AUTO}') is None
-           and r_au.find(f'pod_label{R_AUTO}').get('tr_text') == 'Auto Upload', 'Auto Upload: its glyph and the switch, no value, no chevron')
-    expect({r.h for r in (r_lb, r_lf, r_up, r_au)} == {ST.ROW_H} and r_lf.y - r_lb.y == r_up.y - r_au.y == ST.ROW_H and r_au.y - r_lf.y > ST.ROW_H and r_lb.y - r_sw.y > ST.ROW_H,
-           'the account rows are one card and Auto Upload with Upload Scrobbles another, a row apart; the switch is a card of its own above')
-    notes = [w.get('tr_text') for w in st.walk() if w.name.startswith('pod_note') and w.name.endswith('_t')]
-    expect(notes == ['Saved to .scrobbler.log on the card.', P.LB_AUTO_NOTE], f'the two notes ({notes})')
-    expect(all(r.get('sensitive') != 'false' for r in (r_sw, r_lb, r_lf, r_au, r_up)), 'no row of the page is dimmed in the asset (a log already on the card can be uploaded with Scrobbling off)')
-    for G, note, lines in ((B, P.LB_NOTE, 3), (F, P.LF_NOTE, 5)):
-        bt = awtk_ui.parse(open(os.path.join(UI, G.key + '.bin'), 'rb').read())
-        row = bt.find('pod_row0')
-        expect(row is not None and row.h == ST.ROW_H and row.find('pod_icon') is None and bt.find('pod_row1') is None and bt.find('label_title').get('tr_text') == G.title, f'the {G.title} asset: one row, no glyph, the title')
-        expect(row.find('pod_chevron') is None and row.get('sensitive') == 'false' and row.find('pod_value0').get('text') in ('', None) and not [w for w in bt.walk() if w.name == 'pod_chevron']
-               and row.find('pod_label0').get('tr_text') == 'Account' and row.find('pod_label0').x == ST.CM + ST.PAD and not {'Token', 'Sign Out'} & {w.get('tr_text') for w in bt.walk()},
-               'Account: a value, no chevron, no touch; nothing on the page opens anything; no Token and no Sign Out label')
-        nt = bt.find('pod_note0_t')
-        expect(nt is not None and nt.get('tr_text') == note and nt.h >= lines * 16 and bt.find('pod_note1_t') is None, f'the note under the card, {lines} lines high ({nt.h if nt is not None else None})')
-        colours = {v.upper() for w in bt.walk() for k, v in w.props if k.endswith('_color') and isinstance(v, str) and v.startswith('#')}
-        expect(colours <= {'#000000', '#FFFFFF', '#00000000', ST.GREY.upper(), '#1C1C1E', '#333333'} | {c.upper() for c in (ST.CARD_RGB, ST.CARD_HAIR_RGB)}, f'neutral colours only ({sorted(colours)})')
-    png = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'images', 'xx', 'pod_ci_upload.png')   # noqa: F821
-    from PIL import Image
-    im = Image.open(png).convert('RGBA')
-    ref = Image.open(os.path.join(os.path.dirname(png), 'pod_ci_headphones.png'))
-    ink = {p[:3] for p in im.getdata() if p[3]}
-    expect(im.size == ref.size and ink <= {(255, 255, 255)}, f'the upload glyph: a white card glyph of the set\'s size ({im.size})')
 
 
 def strings_tests(ctx):
@@ -223,14 +224,9 @@ def value_tests(ctx):
     expect(not [c for c in m.log if c[0] == 'pthread_create'] and not m.site.reqs, 'opening the pages without Wi-Fi checks nothing')
     m = lbpage(name='rob')
     expect((value(m, R_LB), value(m, R_ACCT)) == ('rob', 'rob'), f'a checked token: the user name on both pages ({value(m, R_LB)!r}, {value(m, R_ACCT)!r})')
-    shown = [c[2] for c in m.log if c[0] == 'widget_set_text_utf8']
-    expect(not any(TOKEN in undo(t) or TOKEN[:8] in undo(t) for t in shown), 'the token itself is never put in a widget')   # noqa: F821
+    expect(TOKEN not in value(m, R_LB) and TOKEN[:8] not in value(m, R_LB) and TOKEN not in value(m, R_ACCT), 'the token itself is never returned by the row/account text helpers')
     m = lbpage(name='ロブ' * 9)
     expect(value(m, R_ACCT) == 'ロブ' * 9 == value(m, R_LB), 'a name that is not ASCII is shown as it is')
-    # the value fits beside its label: the Library row from the glyph column
-    m = library(name='rob')
-    lw = [c for c in m.log if c[0] == 'widget_resize' and c[1] == m.widgets[f'pod_label{R_LB}']]
-    expect(lw and lw[-1][2] > 0, 'the Library row fits its value and gives the label the rest')
     # Invalid Token is remembered in RAM, the token kept
     m = lbpage(name='rob', answers=[SU.answer(valid=False)])
     retoken(m, TOKEN + 'x')
@@ -323,7 +319,7 @@ def library_tests(ctx):
     expect(value(m, R) == 'Off' and not [c for c in m.opened if c[0] == 'timer_add'] and lbs(m, 'pages') == 0 and not m.site.reqs and getattr(m, 'job', None) is None,
            'the Library page: Off at rest; it starts no timer and no check (the accounts are the Scrobbling page\'s)')
     calls = click(m, R)
-    expect(('window_open', P.SCROBBLING_PAGE.key) in calls, 'a tap on the row opens the Scrobbling page')
+    expect(('window_open', 'm1plus_lvgl') in calls, 'a tap on the row opens LVGL Scrobbling')
     m.opened = open_page(m, P.SCROBBLING_PAGE)
     expect(lbs(m, 'pages') == 1 and value(m, R_LB) == 'rob', 'the Scrobbling page registers with the scrobble timer logic and shows the account')
     click(m, R_SW)   # (the switch is bound to the page's row 0)
@@ -337,10 +333,9 @@ def library_tests(ctx):
     event(m, 'm1plus_scrobbling', EVT_DESTROY)
     event(m, 'm1plus_library', EVT_FG)
     expect(value(m, R) == 'Off' and m.fs.get('/mnt/data/m1plus/scrobbling') == b'0\n', 'and Off again after the switch is turned off')
-    # Scrobbling off: the rows below stay active
+    # Scrobbling off: Upload Scrobbles still uploads the log
     m = machine(name='rob', log=log_text(2)); m.opened = open_page(m, P.SCROBBLING_PAGE)
-    expect(all(sens(m, i) == 1 for i in (R_LB, R_LF, R_AUTO, R_UP)), 'with Scrobbling off the account rows, Auto Upload and Upload Scrobbles are not dimmed')
-    expect(start_upload(m) == ['Uploading scrobbles'], 'and Upload Scrobbles still uploads the log')
+    expect(start_upload(m) == ['Uploading scrobbles'], 'with Scrobbling off Upload Scrobbles still uploads the log')
 
 
 def front_tests(ctx):
@@ -575,26 +570,26 @@ def owner_tests(ctx):
 
 
 def auto_tests(ctx):
-    """The Auto Upload switch (the Scrobbling page's second card, for both services): off by default, a tap saves it; it starts nothing and says nothing. Its Settings Files row."""
+    """The Auto Upload switch (the Scrobbling page's second card, for both services): off by default, a toggle saves it; it starts nothing and says nothing. Its Settings Files row."""
     expect = ctx.expect
 
-    def images(m, calls): return [undo(c[2]) if isinstance(c[2], str) else c[2] for c in calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_switch{R_AUTO}']]   # noqa: F821
+    sw_get = lambda m: run(m, PSYMS['pod_switch_get'], a0=P.ACT_LBAUTO)   # noqa: F821
     m = library(name='rob', log=log_text(3))
-    expect(images(m, m.opened)[-1:] == ['sset_off'] and AUTO_FILE not in m.fs, f'off by default: the switch shows off, no file ({images(m, m.opened)})')
+    expect(sw_get(m) == 0 and AUTO_FILE not in m.fs, 'off by default: the switch is off, no file')
     calls = click(m, R_AUTO)
-    expect(images(m, calls) == ['sset_on'] and m.fs.get(AUTO_FILE) == b'1\n' and ('rename', AUTO_FILE + '.tmp', AUTO_FILE) in calls, f'a tap: on, saved atomically as "1" ({images(m, calls)}, {m.fs.get(AUTO_FILE)!r})')
-    expect(not toasts(m, calls) and m.thread is None and not [c for c in calls if c[0] in ('timer_add', 'get_wifisignal', 'pthread_create')] and SU.log_of(m) == log_text(3), 'the tap starts nothing and says nothing: the uploads come from the poll of the playing track')
+    expect(sw_get(m) == 1 and m.fs.get(AUTO_FILE) == b'1\n' and ('rename', AUTO_FILE + '.tmp', AUTO_FILE) in calls, f'a toggle: on, saved atomically as "1" ({m.fs.get(AUTO_FILE)!r})')
+    expect(not toasts(m, calls) and m.thread is None and not [c for c in calls if c[0] in ('timer_add', 'get_wifisignal', 'pthread_create')] and SU.log_of(m) == log_text(3), 'the toggle starts nothing and says nothing: the uploads come from the poll of the playing track')
     calls = click(m, R_AUTO)
-    expect(images(m, calls) == ['sset_off'] and m.fs.get(AUTO_FILE) == b'0\n', 'again: off, saved as "0"')
+    expect(sw_get(m) == 0 and m.fs.get(AUTO_FILE) == b'0\n', 'again: off, saved as "0"')
     m = machine(name='rob'); m.fs[AUTO_FILE] = b'1\n'
     m.opened = open_page(m, P.SCROBBLING_PAGE)
-    expect(images(m, m.opened)[-1:] == ['sset_on'], 'the page opens with the saved state')
+    expect(sw_get(m) == 1, 'the switch reads the saved state')
     m = lbpage(token=None)
     calls = click(m, R_AUTO)
-    expect(images(m, calls) == ['sset_on'] and sens(m, R_AUTO) == 1 and not toasts(m, calls), 'without an account the switch still works (it waits for a token)')
+    expect(sw_get(m) == 1 and not toasts(m, calls), 'without an account the switch still works (it waits for a token)')
     m = lbpage(name='rob'); m.fail.add(('write', AUTO_FILE + '.tmp'))
     calls = click(m, R_AUTO)
-    expect('sset_on' not in images(m, calls) and AUTO_FILE not in m.fs, 'a save that fails: the switch stays off')
+    expect(sw_get(m) == 0 and AUTO_FILE not in m.fs, 'a save that fails: the switch stays off')
     # Settings Files: one row after the account's, showing the character
     S = P.SETTING_FILES
     idx = 5 + S.index('scrobble-auto')
@@ -701,7 +696,7 @@ def last_tests(ctx):
     UP = SU.UPLOADS
     BASE = P.LB_AUTO_NOTE
     # (the clock: 2027-01-16 11:46:40 UTC)
-    def note(m): return text(m, 'pod_note1_t')
+    def note(m): return _cstr_call(m, 'lb_note_str')
     def rec(when='2027-01-16T09:32:05Z', res='ok', lb=12, lf=12, mode='auto', rej=0):
         return f'{when} {mode} {res}' + (f' listenbrainz={lb}' if lb is not None else '') + (f' lastfm={lf}' if lf is not None else '') + f' rejected={rej}\n'
     m = library(); expect(note(m) == BASE, f'no record: only the note ({note(m)!r})')
@@ -740,6 +735,48 @@ def last_tests(ctx):
     expect(note(m) == BASE, 'before the upload: only the note')
     start_upload(m); work(m); tick(m)
     expect(note(m) == BASE + ' Last upload: Today 11:46 \u00b7 3 sent to ListenBrainz', f'a job that ended while the page is up: its line is shown ({note(m)!r})')
+
+    # buffer safety: long multi-byte UTF-8 notes (Thai, Russian, >96 bytes, >256 bytes) never overrun out or stack
+    long_rec = rec('2027-01-15T09:10:00Z', 'fail', 123, 456).encode()
+    for loc in (None, 'ru_RU', 'th_TH'):
+        m = machine()
+        if loc: m.set_language(loc)
+        m.fs[UP] = long_rec
+        m.opened = open_page(m, P.SCROBBLING_PAGE)
+        for n in (0, 1, 96, 256):
+            buf = m.alloc(320)
+            m.u.mem_write(buf, b'\xa5' * 320)
+            SU.call(m, PSYMS['lb_note_str'], a0=buf, a1=n, count=1 << 24)
+            raw = bytes(m.u.mem_read(buf, 320))
+            expect(raw[n:] == b'\xa5' * (320 - n), f'lb_note_str({loc or "en"}, n={n}): zero bytes written past n')
+            if n > 0:
+                expect(0 in raw[:n], f'lb_note_str({loc or "en"}, n={n}): NUL-terminated within buffer')
+        # English >96-byte full note fits untruncated in 256 bytes
+        if loc is None:
+            buf = m.alloc(256)
+            SU.call(m, PSYMS['lb_note_str'], a0=buf, a1=256, count=1 << 24)
+            got = undo(m.read_cstr(buf))
+            want_en = BASE + ' Last upload: Yesterday 09:10 \u00b7 Failed, 123 sent to ListenBrainz, 456 sent to Last.fm'
+            expect(len(got.encode()) > 96 and got == want_en, f'en note >96 bytes fits untruncated in 256 bytes ({len(got.encode())}, {got!r})')
+    # artificially oversized >256-byte multi-byte UTF-8 translation: clamped at 255 bytes, zero overrun
+    m = machine()
+    m.strings = {
+        BASE: 'ก' * 60,
+        'Last upload': 'ข' * 40,
+        'Yesterday': 'ค' * 30,
+        'Failed': 'ง' * 30,
+        '%d sent to ListenBrainz': '%d ' + 'จ' * 40,
+        '%d sent to Last.fm': '%d ' + 'ฉ' * 40,
+    }
+    m.fs[UP] = long_rec
+    m.opened = open_page(m, P.SCROBBLING_PAGE)
+    for n in (96, 256):
+        buf = m.alloc(320)
+        m.u.mem_write(buf, b'\xa5' * 320)
+        SU.call(m, PSYMS['lb_note_str'], a0=buf, a1=n, count=1 << 24)
+        raw = bytes(m.u.mem_read(buf, 320))
+        expect(raw[n:] == b'\xa5' * (320 - n) and raw[n - 1] == 0,
+               f'oversized >256B UTF-8 note with n={n}: clamped cleanly with zero overrun')
 
 
 SECTIONS = [last_tests, library_tests, front_tests, pages_tests, strings_tests, value_tests, open_tests, upload_tests, owner_tests, auto_tests, lastfm_tests]   # tools/check.py runs each as its own task

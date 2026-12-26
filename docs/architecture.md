@@ -42,6 +42,8 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | Module | Contents |
 |---|---|
 | [Cover Flow](modules/coverflow.md) | Renderer, gestures, landscape mode |
+| [LVGL pages](modules/lvgl.md) | Home, library, media, Search, Cover Flow, Listening Stats, Settings, Control Center and system pages drawn by LVGL |
+| [LVGL Now Playing](modules/lvgl-player.md) | Now Playing, its lyrics and information, and the queue drawn by LVGL |
 | [Cover cache](modules/covercache.md) | Shared cover builder, resampling, .bad retry |
 | [Home cover build](modules/homecover.md) | Background cover build and progress pill |
 | [Albums](modules/albums.md) | Grid/list page, sorts, view card |

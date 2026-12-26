@@ -1,8 +1,6 @@
 """Settings > General > Date & Time (patch/datetime.c, docs/modules/datetime.md): our page for stock's Set Automatically, Time Zone, manual date and time and 24-Hour Time. Every state is stock's own and is written the way
 stock's own handlers write it, which the tests check by running stock's click handlers under the emulator on the same state and comparing the stored words, the saves and the calls, in order, with ours."""
-import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import awtk_ui
 import timezones as tzmod
 
 AUTO, NEED, H24, TZ = (pod.DATA[n][0] for n in ('AUTO_TIME', 'SYNC_NEED', 'TIME_24H', 'TIME_ZONE'))
@@ -213,87 +211,35 @@ def settings_tests(ctx):
     expect(all(pod_i18n.key_for(t) is None for t in tzmod.TIMEZONES[0][:1] + ('2026', '07', '31')), 'zone names and numbers are plain texts')
     expect([mod_icons.CARD_GLYPHS[k] for k in ('Date & Time', 'Set Automatically', 'Time Zone', 'Date', 'Time', '24-Hour Time')] == ['calendar-clock', 'refresh-cw', 'globe', 'calendar', 'clock', 'sun-moon'], 'the glyphs')
 
-    def open_on(m, index, kinds=('pod_value', 'pod_switch', 'pod_check', 'pod_label')):
-        n = len(P.PAGES[index].rows)
-        m.widgets = {nm: 0x30000000 + 0x100 * i for i, nm in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ('pod_row',) + tuple(kinds) for i in range(n)])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, index)
-        m.call(PSYMS['on_row'], a0=row, count=8000000)
-        return m
-
-    def page(index, **state): return open_on(DM(**state), index)
-
-    def value(m, i):
-        return [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == m.widgets[f'pod_value{i}']]
-
-    def dim(m, i):
-        o = [c[2] for c in m.calls if c[0] == 'widget_set_opacity' and c[1] == m.widgets[f'pod_row{i}']]
-        s = [c[2] for c in m.calls if c[0] == 'widget_set_sensitive' and c[1] == m.widgets[f'pod_row{i}']]
-        return (o[-1], s[-1]) if o and s else None
-
-    def sw(m, i): return [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_switch{i}']]
+    def val_str(m, act, arg=0):
+        buf = m.alloc(64); m.call(PSYMS['pod_value_str'], a0=act, a1=arg, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
 
     def saves(m): return [c for c in m.calls if c[0] in ('write_int_config', 'select_timezone', 'change_time24h_12h', 'set_systime')]
-    m = page(P.DATETIME_PAGE_INDEX, auto=1, tz=40, h24=1, clock=(2026, 11, 5, 9, 7))
-    expect(('window_open', D.key) in m.calls and value(m, 1)[-1] == 'GMT+5:30 Kolkata' and value(m, 2)[-1] == '2026-11-05' and value(m, 3)[-1] == '09:07' and sw(m, 0) == ['sset_on'] and sw(m, 4) == ['sset_on'] and not saves(m),
-           f'auto on: the zone\'s label, the date, the time, both switches on, nothing written ({[value(m, i) for i in (1, 2, 3)]})')
-    expect(dim(m, 1) in (None, (255, 1)) and dim(m, 2)[1] == 0 and dim(m, 3)[1] == 0 and dim(m, 2)[0] < 255, f'auto on: Time Zone is live (never touched), Date and Time are dimmed and take no tap ({dim(m, 1)}, {dim(m, 2)}, {dim(m, 3)})')
-    m = page(P.DATETIME_PAGE_INDEX, auto=0, tz=22, h24=0, clock=(2026, 11, 5, 21, 7))
-    expect(value(m, 1)[-1] == 'GMT+8 Shanghai' and value(m, 3)[-1] == '9:07 PM' and sw(m, 0) == ['sset_off'] and sw(m, 4) == ['sset_off'] and dim(m, 1) in (None, (255, 1)) and dim(m, 2) == (255, 1) and dim(m, 3) == (255, 1),
-           'auto off: Time Zone, Date and Time all live; 12-hour time')
-    m = page(P.DATETIME_PAGE_INDEX, auto=0, need=0)
-    m.calls = []; m.click('pod_row0')
-    expect(m.state()[:2] == (1, 1) and saves(m) == [('write_int_config', 1, 'SYSSET', 'AUTOSYNCTIME')] and sw(m, 0)[-1] == 'sset_on' and dim(m, 1) in (None, (255, 1)) and dim(m, 2)[1] == 0 and dim(m, 3)[1] == 0,
-           'a tap turns Set Automatically on: the byte, the sync request, the save; the switch and the dimming follow at once')
-    m.click('pod_row0')
-    expect(m.state()[:2] == (0, 0) and sw(m, 0)[-1] == 'sset_off' and dim(m, 1) in (None, (255, 1)) and dim(m, 2)[1] == 1, 'and off again')
-    m.calls = []; m.click('pod_row4')
-    expect(m.byte(H24) == 0 and saves(m) == [('change_time24h_12h', 0), ('write_int_config', 0, 'SYSSET', 'TIME24H')] and sw(m, 4)[-1] == 'sset_off', '24-Hour Time off: stock\'s two calls')
-    m = page(P.DATETIME_PAGE_INDEX, auto=1, tz=22, h24=1, clock=(2026, 11, 5, 21, 7))
-    m.u.mem_write(AUTO, b'\0'); m.setword(TZ, 0); m.clock = (2026, 12, 25, 1, 2); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(value(m, 1)[-1] == 'GMT-12 Baker Island' and value(m, 2)[-1] == '2026-12-25' and value(m, 3)[-1] == '01:02' and sw(m, 0) == ['sset_off'] and dim(m, 2)[1] == 1 and not saves(m),
-           'back in front: the zone, the clock and the switch follow stock\'s pages (a change under All System Settings shows)')
-    # the zone picker: the check follows the word, a tap saves as stock's row does
-    m = page(P.TIMEZONE_PAGE_INDEX, tz=40)
-    checks = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] in [m.widgets[f'pod_check{i}'] for i in range(43)]]
-    visible = {i: [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']][-1] for i in range(43)}
-    expect(('window_open', Z.key) in m.calls and [i for i in visible if visible[i]] == [tzmod.ORDER.index(40)] and checks and not saves(m), 'the picker checks the saved zone\'s row (Kolkata), nothing written')
-    m.calls = []; m.click('pod_row0')
-    expect(m.word(TZ) == tzmod.ORDER[0] and saves(m) == [('write_int_config', tzmod.ORDER[0], 'SYSSET', 'TIMEZONE'), ('select_timezone', tzmod.ORDER[0])], 'the top row (the westernmost zone) is chosen: the word, the save, select_timezone')
-    for auto in (0, 1):   # stock's zone click tests no auto byte: the zone is chosen with Set Automatically off as well as on
-        m = page(P.TIMEZONE_PAGE_INDEX, auto=auto, tz=40)
-        m.calls = []; m.click('pod_row5')
-        z = tzmod.ORDER[5]
-        expect(m.word(TZ) == z and saves(m) == [('write_int_config', z, 'SYSSET', 'TIMEZONE'), ('select_timezone', z)], f'a zone is chosen with auto={auto}: exactly stock\'s zone-click writes')
-    # the Date page and a field picker
-    m = page(P.DTDATE_PAGE_INDEX, auto=0, clock=(2026, 11, 15, 14, 5))
-    expect([value(m, i)[-1] for i in range(3)] == ['2026', '11', '15'], 'the Date page starts from the clock')
-    m.calls = []; m.click('pod_row0')
-    expect([c[1] for c in m.calls if c[0] == 'window_open'] == [P.PAGES[P.DTFIELD_PAGES[0]].key] and 'navigator_to' not in m.names(), 'Year opens our picker')
-    m = open_on(page(P.DTDATE_PAGE_INDEX, auto=0, clock=(2026, 1, 31, 14, 5)), P.DTFIELD_PAGES[1])
-    shown = lambda n: [i for i in range(n) if [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']][-1]]
-    expect(shown(12) == [0], 'the Month picker checks January')
-    m.calls = []; m.click('pod_row1')
-    expect(shown(12) == [1] and not saves(m), 'February: the check moves, nothing is written (the date is typed in memory)')
-    m = open_on(m, P.DTFIELD_PAGES[2])
-    expect(shown(31) == [27], 'the Day picker: the 31st became the 28th with February')
-    m.calls = []; m.click('pod_row30')
-    expect(shown(31) == [27], 'the 31st of February is refused: the check stays')
-    m = page(P.DTDATE_PAGE_INDEX, auto=0, clock=(2026, 11, 15, 14, 5))
-    m.calls = []; m.click('pod_row3')
-    expect([c for c in m.calls if c[0] == 'set_systime'] == [('set_systime', 2026, 11, 15, 14, 5)] and 'navigator_back' in m.names(), 'Set Date: stock\'s set_systime with the typed date and the clock\'s time, then back')
-    m = page(P.DTTIME_PAGE_INDEX, auto=0, clock=(2026, 11, 15, 14, 5))
-    expect([value(m, i)[-1] for i in range(2)] == ['14', '05'], 'the Time page starts from the clock')
-    m.calls = []; m.click('pod_row2')
-    expect([c for c in m.calls if c[0] == 'set_systime'] == [('set_systime', 2026, 11, 15, 14, 5)] and 'navigator_back' in m.names(), 'Set Time: the same call with the clock\'s own minute')
-    # the assets
-    raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
-    dtree = awtk_ui.parse(open(os.path.join(raw, 'm1plus_datetime.bin'), 'rb').read())
-    se = awtk_ui.parse(open(os.path.join(raw, 'm1plus_general.bin'), 'rb').read())
-    expect([dtree.find(f'pod_row{i}').find('pod_icon').get('image') for i in range(5)] == ['pod_ci_refresh_cw', 'pod_ci_globe', 'pod_ci_calendar', 'pod_ci_clock', 'pod_ci_sun_moon'] and dtree.find('label_title').get('tr_text') == 'Date & Time'
-           and se.find(f'pod_row{di}').find('pod_icon').get('image') == 'pod_ci_calendar_clock', 'the page asset: the glyphs and the title; the General row\'s glyph')
-    zt = awtk_ui.parse(open(os.path.join(raw, 'm1plus_timezone.bin'), 'rb').read())
-    expect([zt.find(f'pod_label{i}').get('text') for i in range(43)] == [tzmod.TIMEZONES[i][0] for i in tzmod.ORDER] and all(zt.find(f'pod_check{i}').get('visible') == 'false' for i in range(43)), 'the zone picker asset: our labels as plain texts, a hidden check each')
+    m = DM(auto=1, tz=40, h24=1, clock=(2026, 11, 5, 9, 7))
+    expect(val_str(m, P.ACT_DTZONE, P.TIMEZONE_PAGE_INDEX) == 'GMT+5:30 Kolkata' and val_str(m, P.ACT_DTDATE, P.DTDATE_PAGE_INDEX) == '2026-11-05'
+           and val_str(m, P.ACT_DTTIME, P.DTTIME_PAGE_INDEX) == '09:07' and m.call(PSYMS['pod_switch_get'], a0=P.ACT_DTAUTO, count=200000) == 1
+           and m.call(PSYMS['pod_switch_get'], a0=P.ACT_DT24, count=200000) == 1 and not saves(m),
+           'auto on: zone label, date, time, both switches via shared Settings backend, nothing written')
+    m = DM(auto=0, tz=22, h24=0, clock=(2026, 11, 5, 21, 7))
+    expect(val_str(m, P.ACT_DTZONE, P.TIMEZONE_PAGE_INDEX) == 'GMT+8 Shanghai' and val_str(m, P.ACT_DTTIME, P.DTTIME_PAGE_INDEX) == '9:07 PM'
+           and m.call(PSYMS['pod_switch_get'], a0=P.ACT_DTAUTO, count=200000) == 0 and m.call(PSYMS['pod_switch_get'], a0=P.ACT_DT24, count=200000) == 0,
+           'auto off: 12-hour time and switches off')
+    m = DM(auto=0, need=0)
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_DTAUTO, count=2000000) == 1 and m.state()[:2] == (1, 1) and saves(m) == [('write_int_config', 1, 'SYSSET', 'AUTOSYNCTIME')], 'toggle Set Automatically on')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_DTAUTO, count=2000000) == 0 and m.state()[:2] == (0, 0), 'and off again')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_DT24, count=2000000) == 0 and m.byte(H24) == 0 and saves(m) == [('change_time24h_12h', 0), ('write_int_config', 0, 'SYSSET', 'TIME24H')], 'toggle 24-Hour Time off')
+    m = DM(tz=40)
+    expect([i for i in range(43) if m.call(PSYMS['pod_pick_checked'], a0=P.ACT_DTZONESET, a1=tzmod.ORDER[i], count=200000)] == [tzmod.ORDER.index(40)], 'zone picker checks Kolkata')
+    z0 = tzmod.ORDER[0]
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_DTZONESET, a1=z0, count=2000000) == 0 and m.word(TZ) == z0 and saves(m) == [('write_int_config', z0, 'SYSSET', 'TIMEZONE'), ('select_timezone', z0)], 'choosing a zone saves and calls select_timezone')
+    m = DM(auto=0, clock=(2026, 11, 15, 14, 5)); m.call(PSYMS['dt_edit_start'], count=200000)
+    expect([val_str(m, P.ACT_DTFIELD, P.DTFIELD_PAGES[i]) for i in range(5)] == ['2026', '11', '15', '14', '05'], 'field value strings reflect edit state')
+    m.call(PSYMS['pod_row_exec'], a0=P.DTDATE_PAGE_INDEX, a1=3, count=2000000)
+    expect([c for c in m.calls if c[0] == 'set_systime'] == [('set_systime', 2026, 11, 15, 14, 5)] and 'navigator_back' in m.names(), 'Set Date executes set_systime and navigates back')
+    m = DM(auto=0, clock=(2026, 11, 15, 14, 5)); m.call(PSYMS['dt_edit_start'], count=200000)
+    m.call(PSYMS['pod_row_exec'], a0=P.DTTIME_PAGE_INDEX, a1=2, count=2000000)
+    expect([c for c in m.calls if c[0] == 'set_systime'] == [('set_systime', 2026, 11, 15, 14, 5)] and 'navigator_back' in m.names(), 'Set Time executes set_systime and navigates back')
 
 
 SECTIONS = [auto_tests, h24_tests, zone_tests, clock_tests, settings_tests]

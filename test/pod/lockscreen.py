@@ -465,7 +465,7 @@ def setting_tests(ctx):
            and A_.rows[ai].action == P.ACT_PAGE and A_.rows[ai].arg == P.LOCK_PAGE_INDEX and P.row_kind(A_.rows[ai]) == 'link' and A_.rows[ai - 1].label == 'Screen Timeout',
            'the Lock Screen link row (Display, a plain page row under Screen Timeout, no value) opens the Lock Screen page')
     lay = [x.label if hasattr(x, 'label') else x for x in P.APPEARANCE_PAGE.layout]
-    expect(lay == ['Background', 'Accent', P.GAP, 'Control Center', 'Control Labels'], f'Appearance cards: Background + Accent, Control Center + Control Labels; Lock Screen is on Display ({lay})')
+    expect(lay == ['Background', 'Accent', 'Tinted', P.GAP, 'Control Center', 'Control Labels'], f'Appearance cards: Background + Accent + Tinted, Control Center + Control Labels; Lock Screen is on Display ({lay})')
     expect(mod_icons.CARD_GLYPHS['Lock Screen'] == 'lock' and mod_icons.card_name('lock') in mod_icons.CARD_IMAGES, 'the Lock Screen row has the lock glyph')
     SP = P.LOCKSTYLE_PAGE
     expect([(r.label, r.action, r.arg) for r in L.rows] == [('Enable', P.ACT_LOCKON, 0), ('Wallpaper', P.ACT_LOCKWP, 0), ('Show Time', P.ACT_LOCKTIME, 0), ('Player Style', P.ACT_LOCKSTYLE, P.LOCKSTYLE_PAGE_INDEX),
@@ -487,72 +487,56 @@ def setting_tests(ctx):
            'glyphs: clock, square-play, info')
     expect(pod_i18n.key_for('Show Time') == 'Show Time' and pod_i18n.key_for('Custom Wallpaper') == 'Custom Wallpaper' and pod_i18n.key_for('Player Style') == 'Player Style' and 'screenlock_about' not in pod_i18n.STOCK, 'Show Time and Custom Wallpaper are our own short keys (stock\'s texts did not fit)')
     expect(P.SETTING_FILES.index('lockscreen-layout') == P.SETTING_FILES.index('appearance-background') + 1 and P.SETTING_FILES.count('lockscreen-layout') == 1, 'the Settings Files page lists lockscreen-layout after appearance-background')
-    rows_a = PSYMS[f'pod_rows_{P.DISPLAY_PAGE_INDEX}']   # the page that has the Lock Screen row
-    rows_l = PSYMS[f'pod_rows_{P.LOCK_PAGE_INDEX}']
-    LOCK_W = ['btn_return', 'btn_backtoplayer'] + [f'pod_row{i}' for i in range(5)] + ['pod_switch0', 'pod_switch2', 'pod_value3', 'pod_label3']
-    STYLE_W = ['btn_return', 'btn_backtoplayer', 'pod_row0', 'pod_row1', 'pod_check0', 'pod_check1']
-    ps = lambda names: {n: 0x30000000 + 0x100 * i for i, n in enumerate(names)}
-
-    def open_lock(m=None, byte_on=None, byte_time=None):
-        m = m or Machine()
-        m.widgets = ps(LOCK_W)
+    def mk_lock(data=None, byte_on=None, byte_time=None, loc=None):
+        m = Machine()
+        if data is not None: m.fs[FILE] = data
         if byte_on is not None: m.u.mem_write(pod.DATA['LOCK_ON'][0], bytes([byte_on]))
         if byte_time is not None: m.u.mem_write(pod.DATA['LOCK_TIMESHOW'][0], bytes([byte_time]))
-        m.call(PSYMS['on_row'], a0=rows_a + 12 * ai, count=3000000)
+        if loc: m.set_language(loc)
         return m
 
-    def open_pick(data=None):
-        m = Machine()
-        m.widgets = ps(STYLE_W)
-        if data is not None: m.fs[FILE] = data
-        m.call(PSYMS['on_row'], a0=rows_l + 12 * 3, count=3000000)   # the Lock Screen page's Player Style row (its arg is the picker's page index)
-        return m
+    def style_checks(m):
+        return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_LOCKSET, a1=i, count=2000000) for i in range(2)]
 
-    def shown(m, i):
-        v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-        return v[-1] if v else None
-
-    expect(('window_open', 'm1plus_lockstyle') in open_pick().calls, 'the Player Style row opens the picker page')
-    expect([[shown(open_pick(d), i) for i in range(2)] for d in (None, b'1\n', b'0\n', b'9', b'')] == [[1, 0], [0, 1], [1, 0], [1, 0], [1, 0]], 'the picker opens with the check on the saved layout; a missing or invalid file is Large Cover')
-    m = open_pick()
-    for k in (1, 0, 1):
-        m.click(f'pod_row{k}')
-        expect(m.fs.get(FILE) == b'%d\n' % k and FILE + '.tmp' not in m.fs and ('rename', FILE + '.tmp', FILE) in m.calls and ('fsync', '/mnt/data/m1plus') in m.calls
-               and [shown(m, i) for i in range(2)] == [int(i == k) for i in range(2)], f'a tap on {SP.rows[k].label}: written atomically ({m.fs.get(FILE)!r}), the check follows')
-    m = open_pick(b'1\n'); m.fail.add(('write', FILE + '.tmp')); m.click('pod_row1')
-    expect(m.fs.get(FILE) == b'1\n' and not any(c[0] == 'widget_set_visible' for c in m.calls), 'a failed write changes neither the file nor the check')
-    # the Player Style value row on the Lock Screen page: the saved layout's name, read when the page opens and each time it is back in front
     def style_value(m):
-        v = [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets['pod_value3']]
-        return v[-1] if v else None
-    expect([style_value(open_lock(Machine())) for _ in (0,)] == ['Large Cover'], 'the Player Style row shows Large Cover with no file')
+        buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+        m.call(PSYMS['pod_value_str'], a0=P.ACT_LOCKSTYLE, a1=P.LOCKSTYLE_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
+
+    expect([style_checks(mk_lock(d)) for d in (None, b'1\n', b'0\n', b'9', b'')] == [[1, 0], [0, 1], [1, 0], [1, 0], [1, 0]],
+           'the check follows the saved layout; a missing or invalid file is Large Cover')
+    m = mk_lock()
+    for k in (1, 0, 1):
+        r = m.call(PSYMS['pod_pick_choose'], a0=P.ACT_LOCKSET, a1=k, count=3000000)
+        expect(r != 0xffffffff and m.fs.get(FILE) == b'%d\n' % k and FILE + '.tmp' not in m.fs and ('rename', FILE + '.tmp', FILE) in m.calls and ('fsync', '/mnt/data/m1plus') in m.calls
+               and style_checks(m) == [int(i == k) for i in range(2)], f'choosing {SP.rows[k].label}: written atomically ({m.fs.get(FILE)!r}), the check follows')
+    m = mk_lock(b'1\n'); m.fail.add(('write', FILE + '.tmp'))
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_LOCKSET, a1=0, count=3000000) == 0xffffffff and m.fs.get(FILE) == b'1\n' and style_checks(m) == [0, 1],
+           'a failed write changes neither the file nor the check')
+    # the Player Style value row on the Lock Screen page: the saved layout's name
+    expect(style_value(mk_lock()) == 'Large Cover', 'the Player Style value shows Large Cover with no file')
     for data, want in ((b'1\n', 'Mini Player'), (b'0\n', 'Large Cover'), (b'7', 'Large Cover')):
-        m = Machine(); m.fs[FILE] = data; open_lock(m)
-        expect(style_value(m) == want, f'Player Style reads {data!r}: {want}')
-    m = open_lock(Machine()); m.fs[FILE] = b'1\n'; m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(style_value(m) == 'Mini Player', 'back in front after the picker the value follows the saved layout')
+        expect(style_value(mk_lock(data)) == want, f'Player Style reads {data!r}: {want}')
     # Enable: stock's own state, the byte screensaver_mode (LOCK_ON) and [SYSSET] SCREENSAVER, written byte first then the key, as stock's click handler 0x4ac494 does
     ON = pod.DATA['LOCK_ON'][0]
     expect(pod.DATA['LOCK_ON'][1] == 'screensaver_mode', 'LOCK_ON is stock\'s screensaver_mode (checked against demo\'s dynsym by the build)')
 
     def byte(m): return m.u.mem_read(ON, 1)[0]
 
-    def sw_images(m, k=0): return [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_switch{k}']]
-
     def cfg(m): return [c for c in m.calls if c[0] in ('write_int_config',)]
 
-    for st, img in ((1, 'sset_on'), (0, 'sset_off'), (2, 'sset_on')):
-        m = open_lock(byte_on=st)
-        expect(sw_images(m) == [img] and byte(m) == st and not cfg(m), f'the page opens with stock\'s byte {st}: the switch {img}, nothing written')
-    m = open_lock(byte_on=1)
-    m.click('pod_row0')
-    expect(byte(m) == 0 and [c[:4] for c in cfg(m)] == [('write_int_config', 0, 'SYSSET', 'SCREENSAVER')] and sw_images(m)[-1] == 'sset_off' and FILE not in m.fs, 'a tap turns stock\'s lock screen off: byte 0, [SYSSET] SCREENSAVER 0, the switch off, no file of ours')
-    m.click('pod_row0')
-    expect(byte(m) == 1 and [c[1] for c in cfg(m)] == [1] and sw_images(m) == ['sset_on'], 'and on again')
-    # the Wallpaper and Show Time rows stay usable whatever the switch says (no dimming)
-    m.u.mem_write(ON, b'\x00'); m.click('pod_row2')
-    expect(byte(m) == 0 and [c[:4] for c in cfg(m)] == [('write_int_config', 1, 'SYSSET', 'SSAVERTIMESHOW')], 'with the lock screen off the Show Time row still works')
-    expect(not [c for c in m.calls if c[0] in ('widget_set_opacity', 'widget_set_sensitive')], 'and no row is dimmed')
+    for st, want in ((1, 1), (0, 0), (2, 1)):
+        m = mk_lock(byte_on=st)
+        expect(m.call(PSYMS['pod_switch_get'], a0=P.ACT_LOCKON, count=2000000) == want and byte(m) == st and not cfg(m),
+               f'stock\'s byte {st}: Enable reads {want}, nothing written')
+    m = mk_lock(byte_on=1)
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_LOCKON, count=3000000) == 0 and byte(m) == 0 and [c[:4] for c in cfg(m)] == [('write_int_config', 0, 'SYSSET', 'SCREENSAVER')] and FILE not in m.fs,
+           'toggling turns stock\'s lock screen off: byte 0, [SYSSET] SCREENSAVER 0, no file of ours')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_LOCKON, count=3000000) == 1 and byte(m) == 1 and [c[1] for c in cfg(m)] == [1], 'and on again')
+    # Show Time stays usable whatever Enable says
+    m.u.mem_write(ON, b'\x00'); m.u.mem_write(pod.DATA['LOCK_TIMESHOW'][0], b'\x00')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_LOCKTIME, count=3000000) == 1 and byte(m) == 0 and [c[:4] for c in cfg(m)] == [('write_int_config', 1, 'SYSSET', 'SSAVERTIMESHOW')],
+           'with the lock screen off Show Time still works')
 
     # Show Time: stock's byte screensaver_timeshow (LOCK_TIMESHOW) and [SYSSET] SSAVERTIMESHOW, the byte first, then the key (stock's handler 0x4ac3e4 stores it xor 1 in the delay slot of write_int_config)
     TS = pod.DATA['LOCK_TIMESHOW'][0]
@@ -575,77 +559,42 @@ def setting_tests(ctx):
                and [c[:4] for c in mo.calls if c[0] == 'write_int_config'] == [c[:4] for c in ms.calls if c[0] == 'write_int_config'] == [('write_int_config', 1 - st, 'SYSSET', 'SSAVERTIMESHOW')],
                f'Show Time from {st}: our toggle writes what stock\'s handler writes (byte {1 - st} before the save, [SYSSET] SSAVERTIMESHOW {1 - st}), the same calls')
     for st in (0, 1):
-        m = open_lock(byte_time=st)
-        expect(sw_images(m, 2) == ['sset_on' if st else 'sset_off'] and not cfg(m) and m.u.mem_read(TS, 1)[0] == st, f'the page reads the switch from stock\'s byte ({st}), writes nothing')
-    m = open_lock(byte_time=0); m.click('pod_row2')
-    expect(m.u.mem_read(TS, 1)[0] == 1 and sw_images(m, 2)[-1] == 'sset_on' and [c[:4] for c in cfg(m)] == [('write_int_config', 1, 'SYSSET', 'SSAVERTIMESHOW')] and FILE not in m.fs and byte(m) == m.u.mem_read(ON, 1)[0],
-           'a tap turns Show Time on: byte 1, [SYSSET] SSAVERTIMESHOW 1, the switch on, no file of ours, Enable\'s byte untouched')
-    m.click('pod_row2')
-    expect(m.u.mem_read(TS, 1)[0] == 0 and sw_images(m, 2)[-1] == 'sset_off' and [c[:4] for c in cfg(m)] == [('write_int_config', 0, 'SYSSET', 'SSAVERTIMESHOW')], 'and off again')
-    m = open_lock(byte_time=0); m.u.mem_write(ON, b'\x01'); keys = []
-    for row in ('pod_row0', 'pod_row2', 'pod_row0'): m.click(row); keys += [c[3] for c in cfg(m)]
+        m = mk_lock(byte_time=st)
+        expect(m.call(PSYMS['pod_switch_get'], a0=P.ACT_LOCKTIME, count=2000000) == st and not cfg(m) and m.u.mem_read(TS, 1)[0] == st, f'Show Time reads from stock\'s byte ({st}), writes nothing')
+    m = mk_lock(byte_on=1, byte_time=0)
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_LOCKTIME, count=3000000) == 1 and m.u.mem_read(TS, 1)[0] == 1 and [c[:4] for c in cfg(m)] == [('write_int_config', 1, 'SYSSET', 'SSAVERTIMESHOW')] and FILE not in m.fs and byte(m) == 1,
+           'toggling turns Show Time on: byte 1, [SYSSET] SSAVERTIMESHOW 1, no file of ours, Enable\'s byte untouched')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_LOCKTIME, count=3000000) == 0 and m.u.mem_read(TS, 1)[0] == 0 and [c[:4] for c in cfg(m)] == [('write_int_config', 0, 'SYSSET', 'SSAVERTIMESHOW')], 'and off again')
+    m = mk_lock(byte_on=1, byte_time=0); keys = []
+    for act in (P.ACT_LOCKON, P.ACT_LOCKTIME, P.ACT_LOCKON):
+        m.call(PSYMS['pod_switch_toggle'], a0=act, count=3000000); keys += [c[3] for c in cfg(m)]
     expect(keys == ['SCREENSAVER', 'SSAVERTIMESHOW', 'SCREENSAVER'], 'Enable and Show Time save under their own keys')
-    m = open_lock(byte_time=1); m.u.mem_write(TS, b'\x00'); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(sw_images(m, 2) == ['sset_off'], 'back in front the switch is read again from the byte (stock\'s page may have changed it)')
 
-    # the instructions row opens our own page, a Release Notes page (asset and painter shared with patch/relnotes.c)
-    tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui', IP.key + '.bin'), 'rb').read())
-    rtree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui', P.RELNOTES.key + '.bin'), 'rb').read())
-    expect(P.ACT_LOCKINFO == 87 and P.row_kind(L.rows[4]) == 'link' and tree.get('style:normal:bg_color') == '#000000' and tree.find('label_title').get('tr_text') == 'Custom Wallpaper'
-           and tree.find('btn_return') is not None and tree.find('btn_backtoplayer') is not None and tree.find('label_info1') is None,
-           'the page has our navbar (Custom Wallpaper, Back, Now Playing) and no static label')
-    expect([(w.name, w.type, w.x, w.y, w.w, w.h) for w in tree.walk() if w.name in ('rn_listview', 'rn_scrollview', 'rn_view')] == [(w.name, w.type, w.x, w.y, w.w, w.h) for w in rtree.walk() if w.name in ('rn_listview', 'rn_scrollview', 'rn_view')],
-           'the same stock list, scroll view and content view as Release Notes')
-    expect(tree.find('label_head').get('style:normal:font_size') == rtree.find('label_head').get('style:normal:font_size') == '22' and tree.find('label_head').get('style:normal:text_color') == '#FFFFFF'
-           and tree.find('label_line').get('style:normal:font_size') == '20' and rtree.find('label_line').get('style:normal:font_size') == '18'
-           and tree.find('label_line').get('style:normal:text_color') == rtree.find('label_line').get('style:normal:text_color') == '#E6E6E6', 'heading 22 px white as Release Notes; the text 20 px (Release Notes keeps 18 px) #E6E6E6')
+    # the instructions row opens LVGL text reader via lockinfo_open -> lvtext_open (patch/relnotes.c)
+    expect(P.ACT_LOCKINFO == 87 and P.row_kind(L.rows[4]) == 'link', 'Custom Wallpaper is a link (ACT_LOCKINFO 87)')
 
-    RW = 0x24500000
     PARAS = ['Copy pictures to a folder named lockscreenimage at the top level of the card.', 'JPG or PNG, exactly 320 x 480 pixels, under 1 MB each.', 'Up to 5 pictures. Choose one in Wallpaper.']
 
-    def info_page(loc=None, win=RW, names=('rn_scrollview', 'rn_view', 'label_head', 'label_line')):
-        m = open_lock()
-        if loc: m.set_language(loc)
-        m.windows['m1plus_lockinfo'] = win
-        for n in names: m.widget(n)
-        m.sv = m.alloc(0x100); m.widgets['rn_scrollview'] = m.sv
-        m.canvas = m.alloc(0x80); m.calls = []
-        m.click('pod_row4')
-        return m
+    def info_call(loc=None):
+        m = mk_lock(loc=loc)
+        got = []
+        base = m._hook
+        def hook(u, address, size, d):
+            if address == PSYMS['lvtext_open']:
+                a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
+                got.append(tuple(m.read_cstr(x).encode('latin-1').decode('utf-8') for x in (a0, a1, a2)) + (a3,))
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return base(u, address, size, d)
+        m._hook = hook; m.handlers[PSYMS['lvtext_open']] = 'lvtext_open'
+        m.call(PSYMS['pod_row_exec'], a0=P.LOCK_PAGE_INDEX, a1=4, count=3000000)
+        return m, got
 
-    def paint(m, off=0):
-        m.setword(m.sv + 0x84, off)
-        ev = m.paint_event()
-        m.texts, m.text_styles = [], []
-        fn_, ctx = m.bound[(m.widgets['rn_view'], O['EVT_AFTER_PAINT'])]
-        m.call(fn_, a0=ctx, a1=ev, count=40000000)
-        return list(zip(m.text_styles, [t for t, r in m.texts], [r for t, r in m.texts]))
-
-    m = info_page()
-    expect(('window_open', 'm1plus_lockinfo') in m.calls and not [c for c in m.calls if c[0] in ('navigator_to', 'navigator_to_with_context')], 'the instructions row opens our page m1plus_lockinfo, no stock page')
-    expect(m.bound[(m.widgets['btn_return'], O['EVT_CLICK'])][0] == PSYMS['m1_on_back'] and m.bound[(m.widgets['btn_backtoplayer'], O['EVT_CLICK'])][0] == PSYMS['m1_on_player'], 'Back goes back, Now Playing is the player')
-    texts = paint(m)
-    head = [t for t in texts if t[0] == 'label_head']
-    lines = [t for t in texts if t[0] == 'label_line']
-    expect(head == [('label_head', 'Add Your Own Pictures', (16, 12, 288, 30))], f'the heading at the top, Release Notes\' place and size ({head})')
-    ys = [r[1] for _, _, r in lines]
-    expect(len(lines) >= 3 and all(r[0] == 16 and r[2] == 288 and r[3] == 27 for _, _, r in lines) and ys[0] == 12 + 30 + 12 and all(r[1] + r[3] <= 400 for _, _, r in texts), f'the text below it, 288 px wide, 27 px lines inside the view ({ys})')
-    steps = [b - a for a, b in zip(ys, ys[1:])]
-    joined = ' '.join(t for _, t, _ in lines)
-    expect(all(s in (27, 27 + 12) for s in steps) and steps.count(39) == 2 and all(w in joined for p in PARAS for w in p.split()[:3]), f'27 px between lines, a 12 px gap between the three paragraphs ({steps})')
-    expect(lines[0][1].startswith('Copy pictures') and any(t.startswith('JPG or PNG') for _, t, _ in lines) and any(t.startswith('Up to 5') for _, t, _ in lines), 'the three paragraphs in order')
-    m.calls = []; m.click('btn_return')
-    expect(('navigator_back',) in m.calls, 'Back goes back to the Lock Screen page')
-    m = info_page('zh_CN')
-    texts = paint(m)
-    expect([t for t in texts if t[0] == 'label_head'][0][1] == '添加自己的图片' and any(t.startswith('将图片复制到') for s_, t, _ in texts if s_ == 'label_line'), 'in Chinese the heading and the paragraphs are the translations')
-    m = info_page(win=0)
-    expect(('window_open', 'm1plus_lockinfo') in m.calls and ('navigator_back',) not in m.calls, 'a window that will not open: nothing happens')
-    m = info_page(names=('rn_scrollview', 'rn_view', 'label_head'))
-    expect(('navigator_back',) in m.calls, 'an asset without a widget the painter needs: the page goes again')
-    m = info_page()
-    m.calls = []; m.call(PSYMS['lockinfo_open'], count=1000000)
-    expect(('window_open', 'm1plus_lockinfo') not in m.calls, 'a second open while it is up does nothing')
+    m, got = info_call()
+    expect(got == [('Custom Wallpaper', 'Add Your Own Pictures', '\n\n'.join(PARAS), 0)] and not [c for c in m.calls if c[0] in ('navigator_to', 'navigator_to_with_context')],
+           f'Custom Wallpaper row calls lvtext_open with the heading and three paragraphs ({got})')
+    _, got_zh = info_call('zh_CN')
+    expect(got_zh and got_zh[0][1] == '添加自己的图片' and got_zh[0][2].startswith('将图片复制到'),
+           f'in Chinese the heading and paragraphs are translated ({got_zh})')
     # the lock screen reads what the picker wrote at its next init
     m = LK(setting=None); m.fs[FILE] = b'1\n'; m.open()
     expect(m.nc('widget_move') == 6, 'a saved 1 gives the mini layout at the next lock screen init')
@@ -662,76 +611,15 @@ def setting_tests(ctx):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-# The Wallpaper picker (patch/lockscreen.c lkwp_*, docs/modules/lockscreen.md "Wallpaper picker")
-LW_WIN = 0x24100000
-LW_DIR = '/mnt/mmc/lockscreenimage/'
-DEFAULT = 'screensaver_default'
-CONF = ('/mnt/data/config.ini', 'SYSSET', 'SCREENSAVERPATH')
-PICT, LIST = pod.DATA['LOCK_PICTURE'][0], pod.DATA['LOCK_LIST'][0]
+# The Wallpaper picker entry (patch/lockscreen.c lkwp_open -> patch/lvextra_pages.c lvlockwp_open)
 GRID = ((12, 0), (115, 0), (218, 0), (12, 143), (115, 143), (218, 143))
 
 
-class WP(Machine):
-    """The picker's world: stock's picture list builder get_screensaver_image (0x4d7e1c) as a model (the deque pdeq_screensaverlist = the Default name, then what toolsGetScreenSaverPic accepted, at most `limit`; an
-    unreadable chosen picture is set back to the default and written), stock's config writer toolsWriteConfig, and the globals screensaver_picture / pdeq_screensaverlist. accepted: the paths stock's folder scan
-    accepts (the filter itself, 0x5e8670, is stock code); a path is readable when it is in fs."""
-    def __init__(self, accepted=(), chosen=DEFAULT, limit=5, readable=True):
-        super().__init__()
-        self.windows['m1plus_lockwall'] = LW_WIN
-        for n in ['btn_return', 'btn_backtoplayer'] + [f'imgcover{i}' for i in range(6)] + [f'img_choice{i}' for i in range(6)]: self.widget(n)
-        self.accepted, self.limit = list(accepted), limit
-        self.list_h = self.new_deque()
-        self.setword(LIST, self.list_h)
-        self.set_picture(chosen)
-        if readable: self.fs.update({p: b'x' for p in self.accepted})
-
-    def set_picture(self, s):
-        self.u.mem_write(PICT, bytes(256)); self.u.mem_write(PICT, s.encode())
-
-    def picture(self): return self.read_cstr(PICT)
-
-    def _hook(self, u, address, size, _):
-        name = self.handlers.get(address)
-        if name == 'get_screensaver_image':
-            self.calls.append(('get_screensaver_image',))
-            self.deques[self.list_h] = [self.cstr(DEFAULT)] + [self.cstr(p) for p in self.accepted[:self.limit]]
-            pic = self.picture()
-            if pic != DEFAULT and pic not in self.fs and pic not in self.present:
-                self.set_picture(DEFAULT); self.calls.append(('toolsWriteConfig',) + CONF + (DEFAULT, DEFAULT))
-            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        if name == 'toolsWriteConfig':
-            self.calls.append(('toolsWriteConfig',) + tuple(self.read_cstr(u.reg_read(r)) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3)) + (self.picture(),))
-            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
-        return super()._hook(u, address, size, _)
-
-    def open(self): return self.call(PSYMS['lkwp_open'], count=4000000)
-
-    def cell(self, i): return self.widgets[f'imgcover{i}']
-
-    def mark(self, i): return self.widgets[f'img_choice{i}']
-
-    def tick(self): return self.call(PSYMS['lw_tick'], count=4000000)
-
-    def sets(self, h): return [c[2] for c in self.calls if c[0] == 'image_base_set_image' and c[1] == h]
-
-    def border(self, i): return self.props.get((self.cell(i), 'style:normal:border_color'))
-
-    def writes(self): return [c for c in self.calls if c[0] == 'toolsWriteConfig']
-
-    def stock_tap(self, i):
-        """Stock's own tap handler 0x4abf8c (window, cell index), run for real: its libc calls (GOT slots of deque_size, deque_at, memset, strcmp) go to the harness's mocks, tk_snprintf is snprintf."""
-        for off, nm in ((-0xc84, 'deque_size'), (-0xa24, 'deque_at'), (-0xa74, 'memset'), (-0xa2c, 'strcmp')):
-            self.setword(pod.GP + off, PSYMS[f'pod_lib_{nm}'])   # (the payload's own libc stubs, trapped already)
-        self.handlers[0x713ad8] = 'snprintf'
-        return self.call(0x4abf8c, a0=LW_WIN, a1=i, count=400000)
-
-
 def wallpaper_tests(ctx):
-    """Settings > Lock Screen > Wallpaper: stock's wallpaper grid as our page (entries, marks, the writes of a tap and their order, refusals)."""
+    """Settings > Lock Screen > Wallpaper: metadata, asset geometry against stock's pinned numbers, and lkwp_open delegating to lvlockwp_open."""
     expect, P = ctx.expect, pod_pages
     pins = {a: w for a, w, _ in pod.LOCKSCREEN_PINS}
     imm = lambda a: pins[a] & 0xffff
-    # -- the row, the page, its asset (geometry equal to the stock page's, which the pins hold)
     L = P.LOCK_PAGE
     expect(P.ACT_LOCKWP == 84 and P.PAGES[P.LOCKWALL_PAGE_INDEX] is P.LOCKWALL_PAGE and P.LOCKWALL_PAGE.kind == 'lockwall'
            and P.LOCKWALL_PAGE.key == 'm1plus_lockwall' and P.LOCKWALL_PAGE.title == 'Wallpaper' and (L.rows[1].label, L.rows[1].action) == ('Wallpaper', P.ACT_LOCKWP) and P.row_kind(L.rows[1]) == 'link'
@@ -743,122 +631,24 @@ def wallpaper_tests(ctx):
     cells = [covers.find(f'imgcover{i}') for i in range(6)]
     expect([c.name for c in covers.children] == [f'imgcover{i}' for i in range(6)] and [(c.x, c.y) for c in cells] == list(GRID) and all((c.w, c.h) == (90, 135) for c in cells)
            and all(c.get('draw_type') == 'scale_auto' and c.get('clickable') == 'true' and c.get('visible') == 'false' and c.get('sensitive') == 'false' for c in cells),
-           'six cells, three to a row (x 12, 115, 218; y 0, 143), 90 x 135, scale_auto, clickable, hidden and insensitive until the payload shows them')
+           'six cells, three to a row (x 12, 115, 218; y 0, 143), 90 x 135, scale_auto, clickable, hidden and insensitive')
     expect(imm(0x4ac934) == 90 and imm(0x4ac930) == 135 and imm(0x4ac96c) == 103 and imm(0x4ac998) == 12 == imm(0x4ac970) and imm(0x4ac95c) == 143 and imm(0x4ac634) == 4 and imm(0x4ac6a8) == 26
            and [c.x for c in cells[:3]] == [12, 12 + imm(0x4ac96c), 12 + 2 * imm(0x4ac96c)] and cells[3].y == imm(0x4ac95c), 'the grid numbers are the ones the pinned stock code uses (90 x 135, + 103, y 143, draw type 4 = scale_auto, 26 px marks)')
-    ok = True
-    for i, c in enumerate(cells):
-        mk = c.find(f'img_choice{i}')
-        ok = ok and mk is not None and (mk.x, mk.y, mk.w, mk.h) == (4, 4, 26, 26) and mk.get('image') == 'screensaver_unselect' and mk.get('sensitive') == 'false'
-        ok = ok and all(c.get(f'style:{st}:border_width') == '2' and c.get(f'style:{st}:border_color') == '#00000000' for st in ('normal', 'disable', 'focused'))
-        ic = c.find('img_defaulticon')
-        ok = ok and ((ic is None) if i else (ic is not None and (ic.x, ic.y, ic.w, ic.h) == (0, 111, 24, 24) and ic.get('image') == 'screensaver_defaulticon'))
-    expect(ok, 'each cell has its 26 px mark at 4,4 (screensaver_unselect) and a 2 px transparent border; cell 0 also the 24 px default icon at 0,111')
 
-    # -- open: stock's list first, the entries shown, the marks, thumbnails one per tick
-    A, B, C = LW_DIR + 'a.jpg', LW_DIR + 'b.png', LW_DIR + 'c.jpeg'
-    m = WP([A, B, C], chosen=B)
-    r = m.open()
-    names = m.names()
-    expect(r == 0 and m.calls[0] == ('window_open', 'm1plus_lockwall') and names.count('get_screensaver_image') == 1 and names.index('get_screensaver_image') < names.index('widget_set_visible'), 'open: the page window, then stock\'s list builder (once), then the cells')
-    expect([(c[1], c[2]) for c in m.calls if c[0] == 'widget_set_visible'] == [(m.cell(i), 1) for i in range(4)] and [c[1] for c in m.calls if c[0] == 'widget_set_sensitive'] == [m.cell(i) for i in range(4)]
-           and not any(m.cell(i) in c[1:2] for c in m.calls if c[0] in ('widget_set_visible', 'widget_set_sensitive') for i in (4, 5)), 'the Default entry and three pictures are shown and sensitive; the other two cells are left hidden')
-    expect([m.sets(m.mark(i))[-1] for i in range(4)] == ['screensaver_unselect', 'screensaver_unselect', 'screensaver_selected', 'screensaver_unselect'] and [m.border(i) for i in range(4)] == ['#00000000', '#00000000', '#EEEEEC', '#00000000']
-           and all(m.props.get((m.cell(2), f'style:{st}:border_color')) == '#EEEEEC' for st in ('normal', 'disable', 'focused')), 'the mark is on the chosen picture (the accent border, Neutral here, and screensaver_selected), the others unselected')
-    expect(m.sets(m.cell(0)) == [DEFAULT] and not any(m.sets(m.cell(i)) for i in (1, 2, 3)) and m.timers == [(PSYMS['lw_tick'], 40)] and all((m.cell(i), O['EVT_CLICK']) in m.bound for i in range(4))
-           and not any((m.cell(i), O['EVT_CLICK']) in m.bound for i in (4, 5)), 'Default is set at once (a resource); the pictures wait for the timer (40 ms); a tap handler on each shown cell only')
-    # the selected border is the accent (stock's is orange #FE7E40): every saved accent, and Neutral under the kill switch
-    import palette as PAL
-    for idx, ac in enumerate(PAL.ACCENTS[1:], 1):
-        for kill in (False, True):
-            m = WP([A, B, C], chosen=B); m.fs['/mnt/data/m1plus/appearance-accent'] = b'%d\n' % idx
-            if kill: m.fs['/mnt/mmc/m1plus-off'] = b''
-            m.open()
-            want = '#EEEEEC' if kill else '#%02X%02X%02X' % PAL.ACCENT_RGB[ac]
-            expect(m.border(2) == want and [m.border(i) for i in (0, 1, 3)] == ['#00000000'] * 3, f'accent {ac}{" (kill switch)" if kill else ""}: the chosen picture\'s border is {want} ({m.border(2)})')
-    rets, got = [], {}
-    for _ in range(3):
-        rets.append(m.tick())
-        for i in (1, 2, 3): got.setdefault(i, []).extend(m.sets(m.cell(i)))
-    expect(rets == [8, 8, 0] and [got.get(i) for i in (1, 2, 3)] == [['file://' + A], ['file://' + B], ['file://' + C]], f'one picture per tick as file://<path>, the timer ends after the last ({rets})')
-    m.calls = []; expect(m.tick() == 0 and not m.calls, 'a late tick does nothing')
-
-    # -- a tap: the writes stock makes, in stock's order
-    m = WP([A, B, C], chosen=B); m.open(); m.calls = []
-    m.click('imgcover1')
-    seq = [c for c in m.calls if c[0] in ('image_base_set_image', 'toolsWriteConfig')]
-    expect(seq == [('image_base_set_image', m.mark(2), 'screensaver_unselect'), ('image_base_set_image', m.mark(1), 'screensaver_selected'), ('toolsWriteConfig',) + CONF + (A, A)],
-           f'a tap on another picture: the old mark off, the new mark on, then toolsWriteConfig(config.ini, SYSSET, SCREENSAVERPATH, path), the global already the path ({seq})')
-    expect(m.picture() == A and [m.border(i) for i in range(4)] == ['#00000000', '#EEEEEC', '#00000000', '#00000000'] and not {'write_int_config', 'fopen', 'rename', 'open', 'write'} & set(m.names())
-           and len(m.writes()) == 1, 'screensaver_picture is the path, the border follows, the only write is that one config key')
-    m.calls = []; m.click('imgcover1')
-    expect(not [c for c in m.calls if c[0] in ('image_base_set_image', 'toolsWriteConfig', 'widget_use_style')] and m.picture() == A, 'a tap on the chosen picture again does nothing')
-    m.calls = []; m.click('imgcover0')
-    expect(m.writes() == [('toolsWriteConfig',) + CONF + (DEFAULT, DEFAULT)] and m.picture() == DEFAULT and m.border(0) == '#EEEEEC' and m.border(1) == '#00000000' and m.sets(m.mark(0)) == ['screensaver_selected'],
-           'a tap on Default writes the resource name')
-    m.calls = []; m.click('imgcover3')
-    expect(m.writes() == [('toolsWriteConfig',) + CONF + (C, C)] and m.picture() == C, 'and on the last picture')
-    long_path = LW_DIR + 'x' * (200 - len(LW_DIR) - 4) + '.jpg'
-    m = WP([long_path]); m.open(); m.click('imgcover1')
-    expect(len(long_path) == 200 and m.picture() == long_path and m.writes()[0][4] == long_path, 'a path of stock\'s longest length (200) is written whole')
-    m = WP([A, B]); m.open(); m.deques[m.list_h] = [m.cstr(DEFAULT), m.cstr(LW_DIR + 'other.jpg')]; m.click('imgcover2')
-    expect(m.picture() == B and m.writes()[0][4] == B, 'the entries are copied when the page opens: a stock page that rebuilds the list later does not change what a tap writes')
-
-    # -- stock's own tap handler (0x4abf8c) run on the same state: the same global, the same config write, the same marks (stock restyles the cell with a style name where ours sets the border colour)
-    for chosen, tap in ((DEFAULT, 2), (B, 1), (A, 0), (C, 3), (B, 3), (DEFAULT, 0), (A, 1)):
-        ours, stock = WP([A, B, C], chosen=chosen), WP([A, B, C], chosen=chosen)
-        ours.open(); stock.open()
-        ours.calls = []; stock.calls = []
-        ours.click(f'imgcover{tap}'); stock.stock_tap(tap)
-        marks = lambda mm: [(i, mm.sets(mm.mark(i))) for i in range(4)]
-        styles = [(i, c[2]) for c in stock.calls if c[0] == 'widget_use_style' for i in range(4) if c[1] == stock.cell(i)]
-        want = [(i, 'picture_selected_style' if ours.border(i) != '#00000000' else 'picture_unselect_style') for i in range(4) if (i, 'picture_unselect_style') in styles or (i, 'picture_selected_style') in styles]
-        expect(ours.picture() == stock.picture() and ours.writes() == stock.writes() and marks(ours) == marks(stock) and sorted(styles) == sorted(want) and (ours.picture() != chosen) == bool(stock.writes()),
-               f'stock\'s handler and ours agree for a tap on {tap} with {chosen.rsplit("/", 1)[-1]} chosen: global {stock.picture().rsplit("/", 1)[-1]}, writes {len(stock.writes())}, marks, styles')
-
-    # -- the list as stock builds it
-    m = WP([A], chosen=LW_DIR + 'zzz.jpg'); m.fs[LW_DIR + 'zzz.jpg'] = b'x'; m.open()
-    expect([m.sets(m.mark(i))[-1] for i in range(2)] == ['screensaver_unselect', 'screensaver_unselect'] and [m.border(i) for i in range(2)] == ['#00000000'] * 2, 'a readable chosen picture stock\'s list no longer has: no cell is marked')
-    m.calls = []; m.click('imgcover0')
-    expect(m.picture() == DEFAULT and len(m.writes()) == 1 and m.sets(m.mark(0)) == ['screensaver_selected'] and m.sets(m.mark(1)) == [], 'Default can then be chosen (stock\'s handler takes cell 0 for the old one and returns without writing)')
-    m = WP([]); m.open()
-    expect(m.sets(m.mark(0))[-1] == 'screensaver_selected' and m.timers == [] and [c[1] for c in m.calls if c[0] == 'widget_set_visible'] == [m.cell(0)] and m.sets(m.cell(0)) == [DEFAULT],
-           'an empty or missing folder: Default alone, marked, no timer')
-    m.calls = []; m.click('imgcover0')
-    expect(not m.writes(), 'its tap (the chosen one) writes nothing')
-    m = WP([A, B], chosen=LW_DIR + 'gone.jpg', readable=True); m.open()
-    expect(m.writes() == [('toolsWriteConfig',) + CONF + (DEFAULT, DEFAULT)] and m.picture() == DEFAULT and m.sets(m.mark(0))[-1] == 'screensaver_selected' and m.sets(m.mark(1))[-1] == 'screensaver_unselect',
-           'a chosen picture that can no longer be read: stock\'s builder sets Default (its one write), the picker shows Default marked and writes nothing itself')
-    m = WP([LW_DIR + f'p{i}.jpg' for i in range(8)], limit=9); m.open()
-    expect(len([c for c in m.calls if c[0] == 'widget_set_visible']) == 6 and m.sets(m.cell(5)) == [] and m.deques[m.list_h].__len__() == 9, 'more entries than cells: six shown')
-
-    # -- refusals
-    m = WP([A]); m.windows['m1plus_lockwall'] = 0; r = m.open()
-    expect(r == 0xffffffff and not any(c[0] in ('widget_lookup', 'get_screensaver_image', 'navigator_back') for c in m.calls), 'a window that will not open: -1, nothing else')
-    m = WP([A]); m.widgets.pop('imgcover3'); r = m.open()
-    expect(r == 0xffffffff and ('navigator_back',) in m.calls and not any(c[0] in ('get_screensaver_image', 'timer_add') for c in m.calls), 'a missing widget: back, -1, no list built')
-    m.widget('imgcover3'); m.calls = []; r = m.open()
-    expect(r == 0 and ('window_open', 'm1plus_lockwall') in m.calls, 'and the next open starts clean')
-    m = WP([A]); m.widget_on_fail = frozenset([O['EVT_DESTROY']]); r = m.open()
-    expect(r == 0xffffffff and ('navigator_back',) in m.calls and not any(c[0] == 'get_screensaver_image' for c in m.calls), 'a refused destroy handler: back, -1')
-    m = WP([A]); m.open(); n0 = m.names().count('window_open'); r = m.open()
-    expect(r == 0 and m.names().count('window_open') == 0 and n0 == 1, 'opening again while it is open does nothing')
-    m = WP([A, B]); m.timer_fail = True; m.open()
-    expect(m.sets(m.cell(1)) == ['file://' + A] and m.sets(m.cell(2)) == ['file://' + B], 'a refused timer: every picture is set at once')
-    m = WP([A, B, C], chosen=A); m.open()
-    m.fire(O['EVT_WINDOW_TO_BG'], LW_WIN)
-    expect(('timer_remove', 0x777) in m.calls and m.tick() == 0, 'to the background the timer is removed, a late tick does nothing')
-    m.set_picture(B); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'], LW_WIN)
-    expect([m.border(i) for i in range(4)] == ['#00000000', '#00000000', '#EEEEEC', '#00000000'] and any(c[0] == 'timer_add' for c in m.calls) and not m.writes(), 'back in front: the marks follow the choice (stock\'s page may have changed it), the timer picks up the rest, nothing is written')
-    m.calls = []; m.fire(O['EVT_DESTROY'], LW_WIN)
-    expect(('timer_remove', 0x777) in m.calls and m.tick() == 0, 'destroy: the timer is removed')
-    m.calls = []; m.open()
-    expect(('window_open', 'm1plus_lockwall') in m.calls, 'and the picker opens again afterwards')
-    # -- the Lock Screen page's row opens it
-    m = WP([A]); m.widgets.update({f'pod_row{i}': 0x30000000 + 0x100 * i for i in range(5)}); m.widgets['pod_switch0'] = 0x30001000
-    m.call(PSYMS['on_row'], a0=PSYMS[f'pod_rows_{P.DISPLAY_PAGE_INDEX}'] + 12 * next(i for i, r in enumerate(P.DISPLAY_PAGE.rows) if r.label == 'Lock Screen'), count=3000000)
-    m.calls = []; m.click('pod_row1')
-    expect(('window_open', 'm1plus_lockwall') in m.calls and any(c[0] == 'get_screensaver_image' for c in m.calls), 'the Lock Screen page\'s Wallpaper row opens the picker')
+    # lkwp_open and the Lock Screen page's Wallpaper row both delegate to LVGL lvlockwp_open
+    m = Machine()
+    called = []
+    base = m._hook
+    def hook(u, address, size, d):
+        if address == PSYMS['lvlockwp_open']:
+            called.append('lvlockwp_open')
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        return base(u, address, size, d)
+    m._hook = hook; m.handlers[PSYMS['lvlockwp_open']] = 'lvlockwp_open'
+    expect(m.call(PSYMS['lkwp_open'], count=400000) == 0 and called == ['lvlockwp_open'], 'lkwp_open delegates to lvlockwp_open')
+    called.clear()
+    m.call(PSYMS['pod_row_exec'], a0=P.LOCK_PAGE_INDEX, a1=1, count=400000)
+    expect(called == ['lvlockwp_open'], 'the Lock Screen page\'s Wallpaper row calls lvlockwp_open')
 
 
 def redirect_tests(ctx):
@@ -879,6 +669,17 @@ def redirect_tests(ctx):
     # the string's other reference is the navigator's page-init dispatcher (strcmp), not a caller
     expect(w(built, 0x4d17dc) == w(stock, 0x4d17dc) and w(built, 0x4d17e8) == w(stock, 0x4d17e8), 'the page-init dispatcher\'s strcmp "systemset/screensaver_page" (@0x4d17dc) is untouched: stock\'s page still exists')
 
+    def lv_allow(m):
+        """Allow lvset_open -> lvh_open to succeed in redirect tests (records ('window_open', 'm1plus_lvgl'))."""
+        base = m._hook
+        def hook(u, address, size, d):
+            if address == PSYMS['lvh_open']:
+                m.calls.append(('window_open', 'm1plus_lvgl'))
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return base(u, address, size, d)
+        m._hook = hook; m.handlers[PSYMS['lvh_open']] = 'lvh_open'
+        return m
+
     def row(m, idx):
         """The row's click handler 0x4a6670 run for real (a0 = the list item; its name is the row number, atoi'd)."""
         item = m.alloc(0x40); m.u.mem_write(item, bytes(0x40)); m.setword(item + 0x10, m.cstr(str(idx)))
@@ -888,25 +689,25 @@ def redirect_tests(ctx):
     def navs(m): return [c[1] for c in m.calls if c[0] == 'navigator_to']
     def opened(m): return [c[1] for c in m.calls if c[0] == 'window_open']
 
-    m = Machine(); r = row(m, 2)
-    expect(r == 0 and opened(m) == ['m1plus_lockscreen'] and navs(m) == [], 'the Lock Screen row opens our page (window m1plus_lockscreen), not systemset/screensaver_page; the handler returns 0')
+    m = lv_allow(Machine()); r = row(m, 2)
+    expect(r == 0 and opened(m) == ['m1plus_lvgl'] and navs(m) == [], 'the Lock Screen row opens our LVGL page (m1plus_lvgl), not systemset/screensaver_page; the handler returns 0')
     for idx, page in ((0, 'systemset/brightness_page'), (1, 'systemset/lighttime_page'), (3, 'systemset/atmosphereled_page')):
-        m = Machine(); r = row(m, idx)
+        m = lv_allow(Machine()); r = row(m, idx)
         expect(r == 0 and navs(m) == [page] and opened(m) == [], f'row {idx} is still stock\'s: {page}')
-    m = Machine(); m.present.add(KILL); r = row(m, 2)
+    m = lv_allow(Machine()); m.present.add(KILL); r = row(m, 2)
     expect(r == 0 and navs(m) == ['systemset/screensaver_page'] and opened(m) == [], 'the kill switch: stock\'s page opens exactly as before')
-    m = Machine(); m.window = 0; r = row(m, 2)
-    expect(r == 0 and opened(m) == ['m1plus_lockscreen'] and navs(m) == ['systemset/screensaver_page'], 'our page refused (window_open fails): stock\'s page opens')
+    m = Machine(); m.windows['m1plus_lvgl'] = 0; r = row(m, 2)
+    expect(r == 0 and opened(m) == ['m1plus_lvgl'] and navs(m) == ['systemset/screensaver_page'], 'our LVGL page refused (window_open fails): stock\'s page opens')
     # the Display page opened fresh or restacked (the Now Playing button put the player over it): the same row, the same result
     SF = sibling('pdtiles').SF
     for label, stack in (('fresh', ['home_page']), ('restacked', ['home_page', 'display_page', 'playing_page'])):
         for kill in (False, True):
-            m = SF(stack)
+            m = lv_allow(SF(stack))
             if kill: m.present.add(KILL)
             m.call(PSYMS['m1_open_stock'], a0=m.cstr('systemset/display_page'), a1=m.cstr('display_page'), count=3000000)
             on_top = m.names_()[-1] == 'display_page' and m.names_().count('display_page') == 1
             m.calls = []; r = row(m, 2)
-            want = (['systemset/screensaver_page'], []) if kill else ([], ['m1plus_lockscreen'])
+            want = (['systemset/screensaver_page'], []) if kill else ([], ['m1plus_lvgl'])
             expect(on_top and r == 0 and (navs(m), opened(m)) == want, f'Display {label}, kill switch {"on" if kill else "off"}: one Display window in front, then the Lock Screen row gives {want[0] or want[1]}')
 
 

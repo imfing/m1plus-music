@@ -47,6 +47,7 @@ Every prologue hook pins `$gp` and three words: `0x3c1c....`, `0x279c....` and `
 | 53 | `device_reboot` | `0x4e78c8` | `0x3c1c0052, 0x279c0c88` | `0x4e78d4`; Restart (`QSAVE_PINS`) |
 | 54 | `sendBtHeadsetPlayInfo` | `0x4d3774` | `0x3c1c0053, 0x279c4ddc` | `0x4d3780`; AVRCP metadata (`BTAVRCP_PINS`) |
 | 55 | `sendBtHeadsetPlayStatus` | `0x4d36f8` | `0x3c1c0053, 0x279c4e58` | `0x4d3704`; AVRCP play status (`BTAVRCP_PINS`) |
+| 57 | `dialog_confirminfo_dialog_init` | `0x4732fc` | `0x3c1c0059, 0x279c5254` | `0x473308`; confirm dialog (`CONFIRMINFO_PINS`) |
 
 Other hook sites (call-site words and two-word stubs):
 
@@ -118,7 +119,7 @@ hciplayer (`$gp` `0xb17950`, payload `0xe20000`): equalizer `af_info` `0x895058`
 | More sheet handlers | `0x479bdc` (Look up album), `0x4799bc` (Look up artist), `0x479f00` (Add to playlist: `player_addplayList` `0x4f0494`, then `playlist_page` `0x2f001`) | binder `0x479154`; `patch/playmore.c` replaces the album one |
 
 Pins by page: `LYRICS_PINS` (`scroll_lrc` `0x7564ec`, `lrc_time` `0x756530`, the online timer
-`0x539bec` and the lyric deque `*0xa0aa08`), `IDLE_PINS`, `TAPE_PINS`, `PLAYLIST_PINS`
+`0x539bec`, the local lyric deque `*0xa0f254` with its readers `mclGetLyricSize` `0x5d4ae4`, `mclGetLyricBuffer` `0x5d4978` and `mclGetLyricTime` `0x5d4a40`; `*0xa0aa08` is the online lyrics' deque), `IDLE_PINS`, `TAPE_PINS`, `PLAYLIST_PINS`
 (`createPlayListItem` `0x4ef370`, `getPlayListMaxId` `0x4ee84c`, `checkPlayListExist` `0x4ee870`,
 `addPlayList` `0x4ee894`, the name columns in `createPlayListItem` and `toolsInsertDbTable` `0x5f2524`, `nagvation_title` `0xa09a5c`, `navigation_status` `0xa0a144`, `*pdeq_playlist`
 `0xa08cf0`), `SHUFFLE_PINS`, `NEXTALBUM_PINS`, `TSDOWN_PINS`, `LOCKSCREEN_PINS`, `RADIO_PINS`,

@@ -70,7 +70,7 @@ def status_bar(s, im, y0=0, bg=(0, 0, 0), vol='50', pct='86%'):
     im.alpha_composite(s.img('bar_btcon'), (173, y0 + 5)); im.alpha_composite(s.img('bar_wifi3'), (224, y0 + 7))
     s.text(im, 292, y0 + BAR / 2, pct, 16, anchor='r'); im.alpha_composite(s.img('bar_power'), (296, y0 + 8))
 
-def asset_bar(s, bar, im, y0=0, vol='100', clock='12:59 PM', lo=False, eq=False, sleep=False):
+def asset_bar(s, bar, im, y0=0, vol='100', clock='12:59 PM', lo=False, eq=False, sleep=False, shuf=False):
     """A status bar drawn from its asset widgets (the system_bar window or the pull-down's view_sysbar): the left group
     stacked from its children_layout, the clock centred in its box, the right group right-aligned to its view's edge, the
     battery outline over its fill; the bar's own bg_color (black when it has none). Same images, fonts and offsets as the
@@ -80,12 +80,12 @@ def asset_bar(s, bar, im, y0=0, vol='100', clock='12:59 PM', lo=False, eq=False,
     ImageDraw.Draw(im).rectangle((0, y0, W - 1, y0 + BAR - 1), fill=tuple(int(bg[i:i + 2], 16) for i in (0, 2, 4)))
     def group(view, right):
         m = re.search(r'x=(\d+)', view.get('children_layout') or ''); sp = int(re.search(r's=(\d+)', view.get('children_layout')).group(1))
-        kids = [c for c in view.children if c.name not in ('img_synclink', 'pod_shot', 'pod_pct', 'pod_pct_dd', 'pod_sync', '' if sleep else 'pod_sleep', 'img_digital' if eq else 'pod_eq', 'pod_lo' if not lo else 'label_volume')]      # SyncLink is only drawn while connected; the Screenshot camera while it counts down, the Battery Percentage when it is on (preview.shot_bars), the sync icon while a build runs, the sleep icon while a Sleep Timer runs
+        kids = [c for c in view.children if c.name not in ('img_synclink', 'pod_shot', 'pod_pct', 'pod_pct_dd', 'pod_sync', '' if shuf else 'pod_shuf', '' if sleep else 'pod_sleep', 'img_digital' if eq else 'pod_eq', 'pod_lo' if not lo else 'label_volume')]      # SyncLink is only drawn while connected; the Screenshot camera while it counts down, the Battery Percentage when it is on (preview.shot_bars), the sync icon while a build runs, the shuffle icon while Shuffle is on, the sleep icon while a Sleep Timer runs
         total = sum(c.w for c in kids) + sp * (len(kids) - 1)
         x = view.x + view.w - total if right else view.x + int(m.group(1)) if m else view.x
         for c in kids:
             if c.type == 'image':
-                name = {'pod_lo': 'pod_bar_lo', 'pod_sleep': 'pod_bar_sleep', 'img_playstate': 'bar_play', 'img_volume': 'bar_vol3', 'img_digital': 'bar_digital', 'img_btclass': 'bar_btcon', 'img_wifi': 'bar_wifi3'}[c.name]
+                name = {'pod_lo': 'pod_bar_lo', 'pod_shuf': 'pod_bar_shuf', 'pod_sleep': 'pod_bar_sleep', 'img_playstate': 'bar_play', 'img_volume': 'bar_vol3', 'img_digital': 'bar_digital', 'img_btclass': 'bar_btcon', 'img_wifi': 'bar_wifi3'}[c.name]
                 ic = s.img(name); im.alpha_composite(ic, (x + (c.w - ic.width) // 2 if c.get('draw_type') in ('icon', 'center') else x, y0 + (BAR - ic.height) // 2))
             elif c.name == 'pod_eq':   # the EQ mark (patch/lineout.c lo_eq): shown while the Equalizer is on, the digital-out glyph hidden
                 s.text(im, x + c.w / 2, y0 + BAR / 2, c.get('text'), int(c.get('style:normal:font_size')), anchor='m')
@@ -258,7 +258,7 @@ def offsets():
     return cdefs.defines(os.path.join(M.ROOT, 'patch', 'offsets.inc'))
 
 def fav_star(s, im, x, title, px, box_y, box_h):
-    """A favourite's star (patch/favset.c fs_star_after): sg_star tinted FS_STAR_RGB, FS_STAR_GAP after the drawn title (x its left edge), centred FS_STAR_DY px from the middle of the title's box."""
+    """A favourite's star (patch/favset.h): sg_star tinted FS_STAR_RGB, FS_STAR_GAP after the drawn title (x its left edge), centred FS_STAR_DY px from the middle of the title's box."""
     o = offsets(); g = s.img('sg_star')
     star = Image.new('RGBA', g.size, (0x8E, 0x8E, 0x93, 0)); star.putalpha(g.getchannel('A'))
     im.alpha_composite(star, (int(x + s.font.width(title, px) + o['FS_STAR_GAP']), box_y + box_h // 2 - o['FS_STAR'] // 2 + o['FS_STAR_DY']))

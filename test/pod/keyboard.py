@@ -37,8 +37,22 @@ RET_REPEAT = 8
 def width(t, px=18): return StbText(FONT, px).layout(t)[1]   # (pure: the font is fixed)
 
 
+@functools.lru_cache(maxsize=1)
 def tree():
-    return awtk_ui.parse(open(os.path.join(RAW, 'ui', 'm1plus_keyboard.bin'), 'rb').read())
+    return pod_ui.build_page(next(p for p in pod_pages.PAGES if p.key == 'm1plus_keyboard'))
+
+
+def tree_nodes():
+    """A fresh Node tree built in memory from tree() (same flags as asset_tree)."""
+    def conv(w):
+        f = F_ENABLE | F_VISIBLE | F_SENSITIVE
+        if w.get('visible') == 'false': f &= ~F_VISIBLE
+        if w.get('sensitive') == 'false': f &= ~F_SENSITIVE
+        if w.get('enable') == 'false': f &= ~F_ENABLE
+        return Node(w.name or w.type, w.x, w.y, w.w, w.h, f, [conv(c) for c in w.children])
+    root = conv(tree())
+    root.w, root.h = 320, CLIENT_H
+    return root
 
 
 class ZhMachine(PY.Engine, ListMachine):
@@ -72,18 +86,32 @@ DONE = lambda: PSYMS['pod_lib_atoi']                          # on_done: records
 CANCEL = pod.FUNCTIONS['on_backtoplayer_onclick'][2]          # on_cancel: records ('on_backtoplayer_onclick',)
 
 
-def kopen(m, title=None, ph='Type here', initial=None, done=True, cancel=True, flags=0):
-    """keyboard_open(title, placeholder, initial, on_done, on_cancel, flags); the last two arguments are on the stack."""
-    m.setword(STACK + 16, CANCEL if cancel else 0)
-    m.setword(STACK + 20, flags)
-    s = lambda v: m.cstr(v) if v is not None else 0
-    r = m.call(PSYMS['keyboard_open'], a0=s(title), a1=s(ph), a2=s(initial), a3=DONE() if done else 0, count=40000000)
-    return r - (1 << 32) if r >= 1 << 31 else r
+def attach(m, flags=0, ph='Type here', tx=30, tw=228, cy=7, initial=None, on_change=True, on_go=True, win=None):
+    """keyboard_attach(win, placeholder, text_x, text_w, caret_y, flags, on_change, on_go): on_change records ('atoi', text), on_go ('on_backtoplayer_onclick',)."""
+    m.setword(STACK + 16, cy); m.setword(STACK + 20, flags)
+    m.setword(STACK + 24, DONE() if on_change else 0); m.setword(STACK + 28, CANCEL if on_go else 0)
+    r = m.call(PSYMS['keyboard_attach'], a0=m.window if win is None else win, a1=m.cstr(ph) if ph is not None else 0, a2=tx, a3=tw, count=40000000)
+    r = r - (1 << 32) if r >= 1 << 31 else r
+    if r == 0 and initial is not None:
+        m.call(PSYMS['keyboard_set_text'], a0=m.cstr(initial), count=40000000)
+        if initial and shown(m, 'kb_shifton') == (1, 1):
+            press(m, 'kb_shifton')
+        m.calls = []
+    return r
+
+
+def detach(m):
+    m.call(PSYMS['keyboard_detach'], count=4000000)
+
+
+def raw_text(m):
+    """keyboard_text(): the committed text as the payload holds it (UTF-8)."""
+    return m.read_cstr(m.call(PSYMS['keyboard_text'], count=100000)).encode('latin-1').decode('utf-8')
 
 
 def opened(**kw):
     m = keyboard_machine()
-    assert kopen(m, **kw) == 0
+    assert attach(m, **kw) == 0
     return m
 
 
@@ -227,34 +255,39 @@ def base_tests(ctx):
            and node('kb_mag').get('image') == 'qk_mag' and node('kb_clear').get('style:normal:icon') == 'qk_clear', 'the glyph images are in the tree and the widgets name them (not the stock kb_* names)')
     expect(len({w.name for w in t.walk() if w.name}) == len([w for w in t.walk() if w.name]), 'every widget name is unique')
 
-    # 2. Opening: the page, the field, shift on for the empty field
+    # 2. Attaching: the embedded pad, the field, shift on for the empty field, busy / show / set_text / detach
     m = keyboard_machine()
-    expect(kopen(m, title='Search', ph='Shows') == 0 and ('window_open', 'm1plus_keyboard') in m.calls, 'keyboard_open opens ui/m1plus_keyboard')
-    expect(said(m, 'label_title') == 'Search' and said(m, 'kb_hint') == 'Shows' and shown(m, 'kb_hint')[0] == 1, 'the title and the placeholder are set')
+    expect(attach(m, ph='Shows') == 0 and m.call(PSYMS['keyboard_busy']) == 1 and m.call(PSYMS['keyboard_shown']) == 1, 'keyboard_attach attaches the embedded pad')
+    expect(said(m, 'kb_hint') == 'Shows' and shown(m, 'kb_hint')[0] == 1, 'the placeholder is set')
     expect(field(m) == '' and shown(m, 'kb_clear') == (0, 0) and caret_x(m) == 30, 'an empty field: no text, no clear button, the caret at the text start')
     expect(keys(m)[:3] == ['Q', 'W', 'E'] and shown(m, 'kb_shifton') == (1, 1) and shown(m, 'kb_shift') == (0, 0) and said(m, 'kb_mode') == '123', 'an empty field starts on the uppercase page, shift on')
     expect(not layout_ok(m, 'ABC') and not [c for c in m.calls if c[0] in ('widget_move', 'widget_resize') and c[1] in [m.widgets[f'kb_k{i}'] for i in range(26)]], 'the uppercase page keeps the lowercase geometry: no key moves')
+    m.call(PSYMS['keyboard_show'], a0=0, count=4000000)
+    expect(m.call(PSYMS['keyboard_shown']) == 0 and shown(m, 'kb_pad') == (0, 0) and shown(m, 'kb_caret')[0] == 0, 'keyboard_show(0) hides the pad and caret')
+    m.call(PSYMS['keyboard_show'], a0=1, count=4000000)
+    expect(m.call(PSYMS['keyboard_shown']) == 1 and shown(m, 'kb_pad') == (1, 1) and shown(m, 'kb_caret')[0] == 1, 'keyboard_show(1) shows the pad and caret again')
     m = keyboard_machine()
-    kopen(m, ph=None)
-    expect(said(m, 'label_title') is None and said(m, 'kb_hint') == '', 'no title: the page\'s own stays; no placeholder: an empty hint')
-    m = keyboard_machine()
-    kopen(m, initial='Hello')
+    attach(m, ph=None)
+    expect(said(m, 'kb_hint') == '', 'no placeholder: an empty hint')
+    m = opened()
+    press(m, 'kb_mode')
+    m.call(PSYMS['keyboard_set_text'], a0=m.cstr('Hello'), count=40000000)
     expect(field(m) == 'Hello' and keys(m)[0] == 'q' and shown(m, 'kb_shift') == (1, 1) and shown(m, 'kb_hint')[0] == 0 and shown(m, 'kb_clear') == (1, 1) and caret_x(m) == 30 + width('Hello') + CG,
-           'an initial text: lowercase page, the clear button, the caret after the text')
-    m = keyboard_machine()
-    kopen(m, initial='a' * 80)
-    expect(len(field(m).replace('…', '')) <= 63 + 0 and field(m).startswith('…'), 'an initial text over 63 bytes is cut')
-    m = keyboard_machine()
-    kopen(m, initial='é' * 40)
+           'keyboard_set_text from 123: lowercase page, the clear button, the caret after the text')
+    m = opened(initial='a' * 80)
+    expect(len(raw_text(m)) == 63 and field(m).startswith('…'), 'text over 63 bytes is cut')
+    m = opened(initial='é' * 40)
     expect(len(said(m, 'kb_text').replace('…', '').encode()) <= 63 and not said(m, 'kb_text').endswith('�'), 'the cut is on a character boundary')
     m = keyboard_machine()
-    expect(kopen(m, ph=None) == 0 and kopen(m) == -1 and [c for c in m.calls if c[0] == 'window_open'] == [], 'a second keyboard while one is up is refused, without opening a window')
+    expect(attach(m, ph=None) == 0 and attach(m) == -1, 'a second keyboard while one is attached is refused')
+    detach(m)
+    expect(m.call(PSYMS['keyboard_busy']) == 0 and attach(m) == 0, 'keyboard_detach frees the keyboard for the next attach')
     m = keyboard_machine()
     del m.widgets['kb_k7']
-    expect(kopen(m) == -1 and ('navigator_back',) in m.calls, 'an asset that is not ours (a key missing): the window is closed and -1 comes back')
-    m = keyboard_machine(); m.windows['m1plus_keyboard'] = 0
-    expect(kopen(m) == -1 and 'widget_on' not in m.names(), 'a window that will not open: -1')
-    expect((m.widgets['kb_k0'], O['EVT_CLICK']) not in m.bound, 'nothing is bound on a window that did not open')
+    expect(attach(m) == -1 and m.call(PSYMS['keyboard_busy']) == 0, 'an asset that is not ours (a key missing): -1, not busy')
+    m = keyboard_machine()
+    expect(attach(m, win=0) == -1 and 'widget_on' not in m.names(), 'NULL window: -1, nothing bound')
+    expect((m.widgets['kb_k0'], O['EVT_CLICK']) not in m.bound, 'nothing is bound when attach fails')
 
     # 3. Every page's layout in the payload against the geometry
     m = opened()
@@ -305,22 +338,20 @@ def base_tests(ctx):
     m = opened()
     typ(m, 'A')
     for _ in range(69): typ(m, 'a')
-    full = [c for c in press(m, 'kb_go') if c[0] == 'atoi']
-    expect(PK.KB_MAX == 63 and full and full[0][1] == 'A' + 'a' * 62, f'70 letters typed: 63 bytes of text and not a byte more reach on_done ({len(full[0][1]) if full else None})')
+    expect(PK.KB_MAX == 63 and raw_text(m) == 'A' + 'a' * 62, f'70 letters typed: 63 bytes of text and not a byte more ({len(raw_text(m))})')
 
-    # KB_LONG (the podcast search field takes a feed address): up to 255 bytes, a long initial text kept whole, the field still shows the end of what does not fit
-    m = opened(flags=4)
+    # keyboard_set_max(255): up to 255 bytes, a long text kept whole, the field still shows the end of what does not fit
+    m = opened()
+    m.call(PSYMS['keyboard_set_max'], a0=255, count=100000)
     typ(m, 'A')
     for _ in range(299): typ(m, 'a')
-    full = [c for c in press(m, 'kb_go') if c[0] == 'atoi']
-    expect(full and full[0][1] == 'A' + 'a' * 254 and len(full[0][1]) == 255, f'with KB_LONG 300 letters typed: 255 bytes reach on_done ({len(full[0][1]) if full else None})')
-    m = opened(flags=4, initial='h' * 300)
-    expect(field(m).startswith('…') and field(m).endswith('h'), 'a long initial text is cut at 255 bytes and the field shows the end of it')
-    full = [c for c in press(m, 'kb_go') if c[0] == 'atoi']
-    expect(full and len(full[0][1]) == 255, 'and returns all 255 bytes')
+    expect(raw_text(m) == 'A' + 'a' * 254 and len(raw_text(m)) == 255, f'with max 255, 300 letters typed: 255 bytes ({len(raw_text(m))})')
+    m = opened()
+    m.call(PSYMS['keyboard_set_max'], a0=255, count=100000)
+    m.call(PSYMS['keyboard_set_text'], a0=m.cstr('h' * 300), count=40000000)
+    expect(field(m).startswith('…') and field(m).endswith('h') and len(raw_text(m)) == 255, 'a long text is cut at 255 bytes and the field shows its end')
     m = opened(initial='h' * 300)
-    full = [c for c in press(m, 'kb_go') if c[0] == 'atoi']
-    expect(full and len(full[0][1]) == 63, 'without the flag the limit is still 63 bytes')
+    expect(len(raw_text(m)) == 63, 'without keyboard_set_max the limit is still 63 bytes')
 
     # 5. Delete: on touch down, repeating while held
     m = opened(initial='abcdefgh')
@@ -388,9 +419,8 @@ def base_tests(ctx):
     press(m, 'kb_del')
     expect(width(field(m)) <= PK.FIELD_TEXT_W and caret_x(m) <= 30 + PK.FIELD_TEXT_W + CG, 'after a delete it still fits')
     ptr(m, 'kb_del', 'up', 0, 0)
-    press(m, 'kb_go')
-    done = [c for c in m.calls if c[0] == 'atoi']
-    expect(done and done[0][1] == 'W' + 'm' * 38, 'the whole text, not the shown end, goes to on_done')
+    out = press(m, 'kb_go')
+    expect(('on_backtoplayer_onclick',) in out and raw_text(m) == 'W' + 'm' * 38, 'the whole text, not the shown end, stays in keyboard_text() and on_go fires')
 
     # 8. The pop-up
     m = opened(initial='x')
@@ -422,48 +452,24 @@ def base_tests(ctx):
         expect(shown(m, 'kb_pop')[0] == 0, f'no balloon for {name}')
         ptr(m, name, 'up', *centre(m, name))
 
-    # 9. Search and Back
-    m = opened(initial='  All in  ')
+    # 9. Embedded Search (kb_go / keyboard_go) and detach
+    m = opened(initial='All in')
     out = press(m, 'kb_go')
-    names_ = [c[0] for c in out]
-    expect(names_.index('navigator_back') < names_.index('atoi') and [c[1] for c in out if c[0] == 'atoi'] == ['All in'], 'Search closes the page, then calls on_done with the text, spaces at both ends removed')
-    expect(not [c for c in out if c[0] == 'on_backtoplayer_onclick'], 'on_cancel is not called after Search')
-    press(m, 'kb_go')
-    expect(not [c for c in m.calls if c[0] == 'atoi'], 'a second Search tap while the page closes does nothing')
-    fn, ctx_ = m.bound[(m.window, DESTROY)]
-    m.call(fn, a0=ctx_, a1=0, count=4000000)
-    expect(not [c for c in m.calls if c[0] == 'on_backtoplayer_onclick'] and kopen(m) == 0, 'the destroy after Search calls nothing and frees the keyboard for the next one')
-    m = opened()
-    press(m, 'kb_go')
-    expect(not [c for c in m.calls if c[0] in ('navigator_back', 'atoi')], 'Search with an empty field does nothing')
-    typ(m, 'H'); press(m, 'kb_space'); press(m, 'kb_go')
-    expect([c[1] for c in m.calls if c[0] == 'atoi'] == ['H'], 'Search with a text and a trailing space gives the trimmed text')
-    m = opened()
-    run_evt(m, 'btn_return', O['EVT_CLICK'])
-    expect([c[0] for c in m.calls if c[0] in ('navigator_back', 'on_backtoplayer_onclick', 'atoi')] == ['navigator_back', 'on_backtoplayer_onclick'], 'Back closes the page and calls on_cancel, never on_done')
-    m = opened()
-    typ(m, 'H')
-    fn, ctx_ = m.bound[(m.window, DESTROY)]
-    m.call(fn, a0=ctx_, a1=0, count=4000000)
-    expect([c[0] for c in m.calls if c[0] in ('navigator_back', 'on_backtoplayer_onclick', 'atoi')] == ['on_backtoplayer_onclick'], 'the page destroyed some other way (the hardware Back key) is a cancel too')
-    expect(kopen(m) == 0, 'and the keyboard is free again')
+    expect(('on_backtoplayer_onclick',) in out and ('navigator_back',) not in out and raw_text(m) == 'All in', 'Search fires on_go without closing the window')
+    m.calls = []
+    m.call(PSYMS['keyboard_go'], count=4000000)
+    expect(('on_backtoplayer_onclick',) in m.calls, 'keyboard_go() invokes on_go programmatically')
+    detach(m)
+    expect(m.call(PSYMS['keyboard_busy']) == 0 and raw_text(m) == '' and attach(m) == 0, 'detach clears state and frees the keyboard for re-attach')
     m = keyboard_machine()
-    kopen(m, done=False, cancel=False)
+    attach(m, on_change=False, on_go=False)
     typ(m, 'H')
     out = press(m, 'kb_go')
-    expect(('navigator_back',) in out and not [c for c in out if c[0] in ('atoi', 'on_backtoplayer_onclick')], 'no callbacks: Search and Back just close')
-    m = opened()
-    typ(m, 'H')
-    run_evt(m, 'btn_backtoplayer', O['EVT_CLICK'])
-    expect(('on_backtoplayer_onclick',) in m.calls and field(m) == 'H', 'the Now Playing button goes to the player and leaves the keyboard as it is')
-    m = opened()
-    fn, ctx_ = m.bound[(m.window, DESTROY)]
-    m.call(fn, a0=m.alloc(8), a1=0, count=4000000)
-    expect(kopen(m) == -1, 'a destroy event of another window changes nothing')
+    expect(not [c for c in out if c[0] in ('atoi', 'on_backtoplayer_onclick', 'navigator_back')], 'no callbacks: typing and Search are safe no-ops')
 
     # 12. Touches, by demo's own hit test: a key takes a touch inside it, a gap lands on the pad, the pop-up takes none, what is hidden takes none
     def hit_tree(m):
-        root = asset_tree(os.path.join(RAW, 'ui', 'm1plus_keyboard.bin'))
+        root = tree_nodes()
         root.y = WIN_Y
         def sync(n):
             h = m.widgets.get(n.name)
@@ -590,9 +596,9 @@ def gap_tests(ctx):
     expect(calls_of(m, 'timer_remove') and field(m) == 'ab' and ('widget_set_state', m.widgets['kb_del'], 'normal') in m.calls, 'lifting stops it; it deletes nothing more')
     m = opened(initial='Hi')
     ptr(m, 'kb_pad', 'down', 319, WIN_Y + PAD_Y + 179, 400)       # the very corner: Search
-    expect(field(m) == 'Hi' and [c for c in m.calls if c[0] == 'atoi'] == [], 'a touch in the corner (the pad\'s margin) is Search; nothing happens before the finger lifts')
+    expect(field(m) == 'Hi' and [c for c in m.calls if c[0] == 'on_backtoplayer_onclick'] == [], 'a touch in the corner (the pad\'s margin) is Search; nothing happens before the finger lifts')
     ptr(m, 'kb_pad', 'up', 319, WIN_Y + PAD_Y + 179, 480)
-    expect([c[1] for c in m.calls if c[0] == 'atoi'] == ['Hi'] and ('navigator_back',) in m.calls, 'and lifting searches')
+    expect(('on_backtoplayer_onclick',) in m.calls and raw_text(m) == 'Hi', 'and lifting invokes on_go')
     m = opened(initial='x')
     ptr(m, 'kb_pad', 'down', 0, WIN_Y + PAD_Y + 2, 500); ptr(m, 'kb_pad', 'up', 0, WIN_Y + PAD_Y + 2, 560)
     expect(field(m) == 'xq', 'a touch in the pad\'s corner margin goes to the nearest key, Q')
@@ -675,7 +681,7 @@ def zh_machine(setting=True, dictionary=True):
 
 def zh_opened(setting=True, dictionary=True, **kw):
     m = zh_machine(setting, dictionary)
-    assert kopen(m, **kw) == 0
+    assert attach(m, **kw) == 0
     return m
 
 
@@ -691,7 +697,7 @@ def setting_tests(ctx):
     expect(shown(m, 'kb_lang') == (0, 0) and not layout_ok(m, 'ABC') and m.word(ENG) == 0 and geo(m, 'kb_space')[0] == 79, 'the dictionary there but the setting off: the same')
     for data in (b'0\n', b'', b'x', b'\n1', b'1x', b'11'):
         m = keyboard_machine(); m.fs[KBZH] = data; m.present.add(PY.SYS_PATH)
-        kopen(m)
+        attach(m)
         expect(shown(m, 'kb_lang') == (0, 0), f'the file {data!r}: off')
 
     # 2. Chinese on: the language key, space gives it the room; the engine is not opened until the layer is used
@@ -729,34 +735,32 @@ def setting_tests(ctx):
     expect(said(m, 'kb_k0') == 'q' and shown(m, 'kb_shift') == (1, 1) and said(m, 'kb_lang') == '中', 'back to English with text in the field: the lowercase page')
     press(m, 'kb_lang'); typ(m, 'ni'); press(m, 'kb_lang')
     expect(field(m) == '你5你' and said(m, 'kb_lang') == '中', 'the language key with pinyin pending commits it (the first candidate) and then switches')
-    fn, ctx_ = m.bound[(m.window, DESTROY)]
-    m.call(fn, a0=ctx_, a1=0, count=4000000)
-    expect(m.engine() == (0, None), 'the page closing closes the engine: the global is NULL, the megabyte is back')
+    detach(m)
+    expect(m.engine() == (0, None), 'detaching closes the engine: the global is NULL, the megabyte is back')
 
     # 4. The layer is kept for the session
     m = zh_opened()
     press(m, 'kb_lang')
-    fn, ctx_ = m.bound[(m.window, DESTROY)]
-    m.call(fn, a0=ctx_, a1=0, count=4000000)
-    assert kopen(m) == 0
+    detach(m)
+    assert attach(m) == 0
     expect(said(m, 'kb_lang') == 'EN' and keys(m)[0] == 'q' and m.engine()[1] == 1 and shown(m, 'kb_shift') == (0, 0), 'the next keyboard starts on the Chinese layer the last one ended on (engine open again)')
     press(m, 'kb_lang')
-    m.call(*m.bound[(m.window, DESTROY)][:1], a0=m.bound[(m.window, DESTROY)][1], count=4000000)
-    assert kopen(m) == 0
+    detach(m)
+    assert attach(m) == 0
     expect(said(m, 'kb_lang') == '中' and keys(m)[0] == 'Q' and m.word(ENG) == 0, 'and on English when that is where it ended (no engine opened)')
     press(m, 'kb_lang')
     m.fs[KBZH] = b'0\n'
-    m.call(*m.bound[(m.window, DESTROY)][:1], a0=m.bound[(m.window, DESTROY)][1], count=4000000)
-    assert kopen(m) == 0
+    detach(m)
+    assert attach(m) == 0
     expect(shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'Q' and m.word(ENG) == 0 and geo(m, 'kb_space')[0] == 79, 'with the setting turned off meanwhile: English, no key, the dictionary untouched')
 
     # 5. Turning the setting off in Settings forgets the layer
     m = zh_opened()
     press(m, 'kb_lang')
-    m.call(*m.bound[(m.window, DESTROY)][:1], a0=m.bound[(m.window, DESTROY)][1], count=4000000)
+    detach(m)
     expect(m.call(PSYMS['kb_zh_toggle'], count=4000000) == 0 and m.fs[KBZH] == b'0\n', 'the setting toggled off (saved)')
     expect(m.call(PSYMS['kb_zh_toggle'], count=4000000) == 1, 'and on again')
-    assert kopen(m) == 0
+    assert attach(m) == 0
     expect(said(m, 'kb_lang') == '中' and keys(m)[0] == 'Q', 'turned on again: the keyboard starts on English')
 
     # 6. The engine that will not open: the key goes away, English stays, nothing crashes
@@ -765,7 +769,7 @@ def setting_tests(ctx):
     typ(m, 'H'); typ(m, 'i')
     expect(field(m) == 'Hi', 'and typing works')
     m = keyboard_machine(); m.fs[KBZH] = b'1\n'; m.present.add(PY.SYS_PATH); m.py_open_ok = False
-    kopen(m)
+    attach(m)
     expect(shown(m, 'kb_lang') == (1, 1), 'a dictionary that is there: the key shows')
     press(m, 'kb_lang')
     names_ = [c[0] for c in m.calls]
@@ -776,17 +780,26 @@ def setting_tests(ctx):
     m = zh_machine()
     m.run(PY.IM['im_open_decoder'], m.cstr('/usr/dict_pinyin.dat'), m.cstr('/usr/dict/dict_pinyin_user.dat'))   # stock's keyboard was opened once: a dead object sits there
     expect(m.engine()[0] and m.engine()[1] == 0, 'setup: stock\'s failed init left an object that is not initialised')
-    kopen(m); press(m, 'kb_lang')
+    attach(m); press(m, 'kb_lang')
     typ(m, 'nihao')
     expect(m.engine()[1] == 1 and said(m, 'kb_c0') == '你好', 'with stock\'s dead object in the way ours replaces it and works')
-    m.call(*m.bound[(m.window, DESTROY)][:1], a0=m.bound[(m.window, DESTROY)][1], count=4000000)
-    expect(m.engine() == (0, None), 'and closes it with the page')
+    detach(m)
+    expect(m.engine() == (0, None), 'and closes it on detach')
     m = zh_machine()
     m.open_engine(); live = m.word(ENG)
-    kopen(m); press(m, 'kb_lang'); typ(m, 'nihao')
+    attach(m); press(m, 'kb_lang'); typ(m, 'nihao')
     expect(m.word(ENG) == live and said(m, 'kb_c0') == '你好', 'an engine somebody else opened and initialised is used as it is')
-    m.call(*m.bound[(m.window, DESTROY)][:1], a0=m.bound[(m.window, DESTROY)][1], count=4000000)
-    expect(m.word(ENG) == live and m.engine()[1] == 1, 'and left open when the page closes')
+    detach(m)
+    expect(m.word(ENG) == live and m.engine()[1] == 1, 'and left open on detach')
+
+    # 7. pinyin_hold / pinyin_release: keeps the engine open across attach/detach and closes it on release
+    m = zh_machine()
+    expect(m.call(PSYMS['pinyin_hold'], count=40000000) == 0 and m.engine()[1] == 1, 'pinyin_hold opens and initialises the engine')
+    held = m.word(ENG)
+    attach(m); press(m, 'kb_lang'); typ(m, 'nihao'); detach(m)
+    expect(m.word(ENG) == held and m.engine()[1] == 1, 'held engine stays open across keyboard_detach')
+    m.call(PSYMS['pinyin_release'], count=4000000)
+    expect(m.engine() == (0, None), 'pinyin_release closes the engine it opened')
     expect('hook_pinyin' not in MANIFEST and all(n in pod.FUNCTIONS for n in ('im_get_spl_start_pos', 'im_get_fixed_len')) and len(pod.PINYIN_PINS) >= 26, 'no new hook; the two extra engine functions are declared and pinned')
     stock_demo = stock_demo_bytes()
     wd = lambda b, a: struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
@@ -828,9 +841,9 @@ def tap_item(m, k, t=2000):
 
 
 def searched(m):
-    """Search: the text on_done got (None when it was not called)."""
-    got = [c[1].encode('latin-1').decode('utf-8') for c in press(m, 'kb_go') if c[0] == 'atoi']
-    return got[0] if got else None
+    """Search: presses kb_go and returns committed text if on_go fired."""
+    out = press(m, 'kb_go')
+    return raw_text(m) if ('on_backtoplayer_onclick',) in out else None
 
 
 def expected(word, n=12):
@@ -929,7 +942,7 @@ def zh_search_tests(ctx):
     m = zh_opened(); press(m, 'kb_lang')
     typ(m, 'nihao')
     out = press(m, 'kb_go')
-    expect([c[1].encode('latin-1').decode('utf-8') for c in out if c[0] == 'atoi'] == ['你好'] and ('navigator_back',) in out, 'Search with nihao pending searches for 你好 (the first candidate; the engine\'s best, as space)')
+    expect(('on_backtoplayer_onclick',) in out and raw_text(m) == '你好', 'Search with nihao pending commits 你好 (the first candidate) and invokes on_go')
     m = zh_opened(); press(m, 'kb_lang')
     typ(m, 'woxihuantingboke')
     expect(searched(m) == '我喜欢听博客', 'a long sentence goes in whole')
@@ -941,14 +954,12 @@ def zh_search_tests(ctx):
     typ(m, 'nihaov'); press(m, 'kb_space')
     expect(field(m) == '你好v', f'space with a tail the engine cannot read commits what it can and the tail as typed ({field(m)!r})')
     m = zh_opened(); press(m, 'kb_lang')
-    out = press(m, 'kb_go')
-    expect(not [c for c in out if c[0] == 'atoi'], 'Search with nothing at all does nothing')
     typ(m, 'ni'); press(m, 'kb_lang')
     typ(m, 'ok')
     expect(searched(m) == '你ok', 'English after Chinese in one text')
     m = zh_opened(); press(m, 'kb_lang')
-    typ(m, 'nihao'); run_evt(m, 'btn_return', O['EVT_CLICK'])
-    expect(not [c for c in m.calls if c[0] == 'atoi'] and ('navigator_back',) in m.calls, 'Back with pinyin pending cancels: nothing is committed or searched')
+    typ(m, 'nihao'); detach(m)
+    expect(not [c for c in m.calls if c[0] in ('atoi', 'on_backtoplayer_onclick')], 'detach with pinyin pending cancels: nothing is committed or searched')
 
     # 6. Clear and the delete key's repeat
     m = zh_opened(); press(m, 'kb_lang')
@@ -1084,7 +1095,7 @@ def hit_tests(ctx):
     expect = ctx.expect
 
     def hit_tree(m):
-        root = asset_tree(os.path.join(RAW, 'ui', 'm1plus_keyboard.bin'))
+        root = tree_nodes()
         root.y = WIN_Y
         def sync(n):
             h = m.widgets.get(n.name)
@@ -1153,98 +1164,24 @@ def lang_gap_tests(ctx):
     expect(py_text(m) == 'q' and strip_on(m), 'on the Chinese layer a gap touch between Q and W composes a q')
 
 
-def name_tests(ctx):
-    """The New playlist consumer (patch/playlists.c pl_create / pl_named): title, placeholder, the Done label (KB_DONE), the name through createPlayListItem after the page was told to close,
-    nothing for an empty name (the keyboard stays), Back, the two messages, the 63 byte limit under stock's 127."""
-    expect = ctx.expect
-    def create(**kw):
-        m = keyboard_machine()
-        m.setword(STACK + 16, 0); m.setword(STACK + 20, DEFS['KB_DONE'])
-        assert DEFS['KB_DONE'] == 2
-        r = m.call(PSYMS['keyboard_open'], a0=m.cstr('New playlist'), a1=m.cstr('Enter a playlist name'), a2=0, a3=PSYMS['pl_named'], count=40000000)
-        assert r == 0
-        for k, v in kw.items(): setattr(m, k, v)
-        return m
-    def made(m): return [c for c in m.calls if c[0] == 'createPlayListItem']
-    def toast_calls(m): return [c for c in m.calls if c[0] == 'toast']
-    m = create()
-    expect(said(m, 'label_title') == 'New playlist' and said(m, 'kb_hint') == 'Enter a playlist name' and said(m, 'kb_go') == 'Done' and field(m) == '',
-           f'New playlist: the keyboard has the stock title and hint and the action key reads Done ({said(m, "label_title")}, {said(m, "kb_hint")}, {said(m, "kb_go")})')
-    expect(not [c for c in m.calls if c[0] in ('navigator_to_with_context', 'createPlayListItem')], 'opening creates nothing and opens no stock dialog')
-    def rowgeo(m):
-        f = geo(m, 'kb_field')
-        return f[:4], geo(m, 'kb_clear')[:2], geo(m, 'kb_caret')[:2], shown(m, 'kb_card'), shown(m, 'kb_capsule'), shown(m, 'kb_mag'), shown(m, 'kb_field')
-    f, cl, car, card, cap, mag, fld = rowgeo(m)
-    expect(card == (1, 1) and cap == (0, 0) and fld[1] == 1 and f == (DEFS['KB_NAME_X'] - DEFS['KB_TEXT_X'], DEFS['KB_NAME_Y'] + DEFS['KB_NAME_DY'], DEFS['KB_NAME_FIELD_W'] + DEFS['KB_TEXT_X'], DEFS['KB_FIELD_H'])
-           and f[0] + DEFS['KB_TEXT_X'] == 24 and f[0] + f[2] - DEFS['KB_CLEAR_W'] + DEFS['KB_CLEAR_W'] // 2 == 287 and cl == (f[2] - DEFS['KB_CLEAR_W'], 0) and car[0] == DEFS['KB_TEXT_X'],
-           f'a name entry: the card row shown, the capsule hidden and insensitive, the field on the row (text at x 24, 6 px down), the clear button at its right end, the caret at the text origin ({rowgeo(m)})')
-    mt = create(); typ(mt, 'M')
-    expect(shown(mt, 'kb_clear') == (1, 1) and caret_x(mt) == 30 + width('M') + CG, 'typing in the row: the clear button shows, the caret follows the text')
-    mn = opened()
-    f, cl, car, card, cap, mag, fld = rowgeo(mn)
-    expect(f == (10, 58, 300, 36) and cl == (264, 0) and card == (0, 0) and cap[0] == 1 and fld[1] == 1, f'a search entry keeps the capsule and the old field geometry ({rowgeo(mn)})')
-    m0 = opened()
-    expect(said(m0, 'kb_go') is None and not [c for c in m0.calls if c[0] == 'widget_set_tr_text' and c[1] == m0.widgets['kb_go']], 'without KB_DONE the action key is the asset\'s Search')
-    expect(shown(m, 'btn_backtoplayer') == (0, 0) and shown(m0, 'btn_backtoplayer') == (1, 1), f'a name entry hides Now Playing (hidden and insensitive), a search entry keeps it ({shown(m, "btn_backtoplayer")}, {shown(m0, "btn_backtoplayer")})')
-    m.calls = []
-    press(m, 'kb_go')
-    expect(shown(m, 'kb_go') == (1, 1) and not made(m) and ('navigator_back',) not in m.calls, 'Done with an empty field does nothing and the keyboard stays')
-    press(m, 'kb_space'); press(m, 'kb_go')
-    expect(not made(m) and ('navigator_back',) not in m.calls, 'a field of spaces is empty as well')
-    typ(m, 'Mix'); press(m, 'kb_space'); m.calls = []
-    press(m, 'kb_go')
-    order = [c[0] for c in m.calls if c[0] in ('navigator_back', 'loadLocalClassList', 'createPlayListItem')]
-    expect(order == ['navigator_back', 'loadLocalClassList', 'createPlayListItem'] and made(m) == [('createPlayListItem', 'Mix', 0)] and not toast_calls(m),
-           f'Done: the page is told to close, the stock list is read, createPlayListItem gets the trimmed name ({order}, {made(m)})')
-    for ret, key in ((-1, 'msg_playlistfull'), (-2, 'msg_playlistexist')):
-        m = create(create_ret=ret); typ(m, 'Mix'); m.calls = []
-        press(m, 'kb_go')
-        expect(toast_calls(m) == [('toast', key, 1, 2000)] and [c[0] for c in m.calls if c[0] in ('navigator_back', 'toast')] == ['navigator_back', 'toast'],
-               f'{key} is shown in the stock message box after the keyboard closed ({toast_calls(m)})')
-    m = create(); typ(m, 'Mix'); m.calls = []
-    run_evt(m, 'btn_return', O['EVT_CLICK'])
-    expect(not made(m) and ('navigator_back',) in m.calls and not toast_calls(m), 'Back creates nothing')
-    m = create(); typ(m, 'A' + 'a' * 69); m.calls = []
-    press(m, 'kb_go')
-    expect(len(made(m)) == 1 and made(m)[0][1] == 'A' + 'a' * 62, 'the keyboard\'s own 63 bytes are the name\'s limit (stock\'s edit took 127)')
-    m = create(); typ(m, 'Ab'); m.calls = []
-    press(m, 'kb_go')
-    expect(made(m)[0][1] == 'Ab', 'the name is what the field shows')
-    for loc in pod_i18n.LOCALES:   # the Done key's text fits its 74 px
-        t = pod_i18n.TEXT['Done'][loc]
-        expect(width(t, 15) <= PK.KB_MODE_W - 8, f'Done fits the action key in {loc} ({t}: {width(t, 15)} px)')
-
-
-def attach(m, flags=0, ph=None, tx=0, tw=130, cy=15):
-    """keyboard_attach(win, placeholder, text_x, text_w, caret_y, flags, on_change, on_go): on_change records ('atoi', text), on_go ('on_backtoplayer_onclick',)."""
-    m.setword(STACK + 16, cy); m.setword(STACK + 20, flags); m.setword(STACK + 24, DONE()); m.setword(STACK + 28, CANCEL)
-    r = m.call(PSYMS['keyboard_attach'], a0=m.window, a1=m.cstr(ph) if ph else 0, a2=tx, a3=tw, count=40000000)
-    return r - (1 << 32) if r >= 1 << 31 else r
-
-
-def raw_text(m):
-    """keyboard_text(): the committed text as the payload holds it (UTF-8)."""
-    return m.read_cstr(m.call(PSYMS['keyboard_text'], count=100000)).encode('latin-1').decode('utf-8')
-
-
 def password_tests(ctx):
-    """KB_PASSWORD (keyboard_attach flags): one letter layer (English unless it is off), a lowercase page, spaces anywhere, the text as typed, dots with an eye, the action key's label and its dimmed state."""
+    """KB_PASSWORD (keyboard_attach flags): one letter layer (English unless it is off), a lowercase page, spaces anywhere, the text as typed, dots, 127-byte limit, wipe on detach."""
     expect = ctx.expect
     PW = DEFS['KB_PASSWORD']
     # 1. Chinese on and the dictionary there: a password field has no language key and no composition, a plain one has both
     m = zh_machine()
-    expect(attach(m) == 0 and shown(m, 'kb_lang') == (1, 1), 'the same machine without the flag: the language key (the setting is on)')
+    expect(attach(m, tx=0, tw=130, cy=15) == 0 and shown(m, 'kb_lang') == (1, 1), 'the same machine without the flag: the language key (the setting is on)')
     m = zh_machine()
-    expect(attach(m, PW, tw=130) == 0 and shown(m, 'kb_lang') == (0, 0) and geo(m, 'kb_space')[0] == 79 and geo(m, 'kb_space')[2] == 163 and not [c for c in m.calls if c[0] in ('im_open_decoder', 'access')],
+    expect(attach(m, PW, tx=0, tw=130, cy=15) == 0 and shown(m, 'kb_lang') == (0, 0) and geo(m, 'kb_space')[0] == 79 and geo(m, 'kb_space')[2] == 163 and not [c for c in m.calls if c[0] in ('im_open_decoder', 'access')],
            'KB_PASSWORD with Chinese on: no language key, space is as wide as with one keyboard, the dictionary is never looked at')
     typ(m, 'nihao')
     expect(raw_text(m) == 'nihao' and not strip_on(m) and m.word(PY.ENGINE_PTR) == 0 and not [c for c in m.calls if c[0] in ('im_search', 'im_open_decoder')], 'letters are typed as they are: no pinyin, no candidate strip, no engine')
     # a remembered Chinese layer does not carry over either
     m = zh_machine(); m.fs[KBLAST] = b'1\n'
-    expect(attach(m, PW) == 0 and shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'q', 'a remembered Chinese layer does not make a password field Chinese')
+    expect(attach(m, PW, tx=0, tw=130, cy=15) == 0 and shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'q', 'a remembered Chinese layer does not make a password field Chinese')
     # 2. Lowercase start, no capital after the field was emptied, spaces anywhere, backtick
     m = keyboard_machine(); m.fs[KBZH] = b'1\n'
-    attach(m, PW)
+    attach(m, PW, tx=0, tw=130, cy=15)
     expect(keys(m)[0] == 'q' and shown(m, 'kb_shift') == (1, 1) and shown(m, 'kb_shifton') == (0, 0) and said(m, 'kb_mode') == '123', 'the pad starts on the lowercase page (an empty search field starts on capitals)')
     typ(m, 'a'); press(m, 'kb_del')
     expect(raw_text(m) == '' and keys(m)[0] == 'q' and shown(m, 'kb_shifton') == (0, 0), 'emptying the field does not turn capitals on')
@@ -1258,14 +1195,14 @@ def password_tests(ctx):
     expect(raw_text(m).endswith('B`'), 'and types')
     press(m, 'kb_mode')
     expect(keys(m)[0] == 'q', 'ABC from a symbol page returns to lowercase')
-    m2 = keyboard_machine(); attach(m2, PW); press(m2, 'kb_mode'); press(m2, 'kb_mode')
+    m2 = keyboard_machine(); attach(m2, PW, tx=0, tw=130, cy=15); press(m2, 'kb_mode'); press(m2, 'kb_mode')
     expect(keys(m2)[0] == 'q', 'and for an empty field too')
     # a search field is as before: no leading space, no double space
-    m3 = keyboard_machine(); attach(m3)
+    m3 = keyboard_machine(); attach(m3, tx=0, tw=130, cy=15)
     press(m3, 'kb_space'); typ(m3, 'A'); press(m3, 'kb_space'); press(m3, 'kb_space')
     expect(raw_text(m3) == 'A ', 'a field without the flag: no space at the start, none after a space')
-    # 3. The text is dots; the eye shows it; the caret follows what is shown
-    m = keyboard_machine(); attach(m, PW, tw=130)
+    # 3. The text is dots; the caret follows what is shown
+    m = keyboard_machine(); attach(m, PW, tx=0, tw=130, cy=15)
     expect(said(m, 'kb_text') in (None, '') and shown(m, 'kb_hint')[0] == 1 and shown(m, 'kb_clear') == (0, 0), 'empty: no text; there is no clear button in a password field')
     typ(m, 'ab')
     dot = '•'
@@ -1273,120 +1210,28 @@ def password_tests(ctx):
     expect(FONT.glyph(dot) != 0, 'the shipped font has the dot')
     press(m, 'kb_space')
     expect(said(m, 'kb_text') == dot * 3, 'a space is a dot too')
-    m.call(PSYMS['keyboard_set_mask'], a0=0, count=2000000)
-    expect(said(m, 'kb_text') == 'ab ' and caret_x(m) == width('ab ') + CG and raw_text(m) == 'ab ', 'the eye open: the text, the caret on its width')
-    typ(m, 'c')
-    expect(said(m, 'kb_text') == 'ab c' and caret_x(m) == width('ab c') + CG, 'typing while it is shown')
-    m.call(PSYMS['keyboard_set_mask'], a0=1, count=2000000)
-    expect(said(m, 'kb_text') == dot * 4 and caret_x(m) == width(dot * 4) + CG, 'and hidden again')
-    typ(m, 'defghijklmnopqrstuvwxyz')
+    typ(m, 'cdefghijklmnopqrstuvwxyz')
     t = said(m, 'kb_text')
     expect(t.startswith('…') and set(t[1:]) == {dot} and width(t) <= 130 and caret_x(m) == width(t) + CG and raw_text(m) == 'ab cdefghijklmnopqrstuvwxyz', f'a long password: dots cut with an ellipsis to the field ({width(t)} px, {len(t)} chars), the caret at its end, the text whole')
-    m.call(PSYMS['keyboard_set_mask'], a0=0, count=2000000)
-    t = said(m, 'kb_text')
-    expect(t.startswith('…') and width(t) <= 130 and t.endswith('xyz') and caret_x(m) == width(t) + CG, f'shown, the end of the text after an ellipsis ({t!r})')
     for _ in range(40): press(m, 'kb_del')
     expect(raw_text(m) == '' and said(m, 'kb_text') in (None, '') and caret_x(m) == 0, 'delete empties it, the caret goes back to the text start')
-    typ(m, 'x')
-    expect(said(m, 'kb_text') == 'x', 'with the eye open: the text is shown as typed')
-    # 4. The text limit of a password field is KB_PASS_MAX (127: a WPA3 password; a 64 digit raw PSK needs more than 63); a plain field keeps 63
-    m = keyboard_machine(); attach(m, PW)
+    # 4. The text limit of a password field is KB_PASS_MAX (127); a plain field keeps 63
+    m = keyboard_machine(); attach(m, PW, tx=0, tw=130, cy=15)
     for _ in range(140): typ(m, 'a')
     expect(DEFS['KB_PASS_MAX'] == 127 and len(raw_text(m)) == 127, f'a password field takes 127 characters and not one more ({len(raw_text(m))})')
     t = said(m, 'kb_text')
     expect(t.startswith('…') and set(t[1:]) == {'•'} and width(t) <= 130 and caret_x(m) == width(t) + CG, 'and shows dots for them, cut to the field')
-    m.call(PSYMS['keyboard_set_mask'], a0=0, count=2000000)
-    expect(said(m, 'kb_text').endswith('aaa') and len(raw_text(m)) == 127, 'with the eye open too')
-    m = keyboard_machine(); attach(m, 0)
+    m = keyboard_machine(); attach(m, 0, tx=0, tw=130, cy=15)
     typ(m, 'A')
     for _ in range(70): typ(m, 'a')
     expect(len(raw_text(m)) == 63, 'a plain embedded field keeps 63 bytes')
-    # 5. The action key: its label, dimmed and inert, enabled
-    m = keyboard_machine(); attach(m, PW)
-    m.calls = []
-    m.call(PSYMS['keyboard_set_go'], a0=m.cstr('Join'), a1=0, count=2000000)
-    expect(('widget_set_tr_text', m.widgets['kb_go'], 'Join') in m.calls and shown(m, 'kb_go')[1] == 0 and ('widget_set_state', m.widgets['kb_go'], 'disable') in m.calls, 'Join, dimmed (the disable style) and insensitive')
+    # 5. on_go and detach wipe
+    m = keyboard_machine(); attach(m, PW, tx=0, tw=130, cy=15)
     typ(m, 'password')
     press(m, 'kb_go')
-    expect(not [c for c in m.calls if c[0] == 'on_backtoplayer_onclick'], 'a dimmed key does nothing: on_go does not fire')
-    gx, gy, gw, gh = geo(m, 'kb_go')
-    ptr(m, 'kb_pad', 'down', gx + gw // 2, WIN_Y + PAD_Y + gy - 4, 3000)
-    seen = list(m.calls)
-    ptr(m, 'kb_pad', 'up', gx + gw // 2, WIN_Y + PAD_Y + gy - 4, 3080)
-    seen += m.calls
-    expect(any(c[0] == 'widget_set_state' for c in seen) is False and not [c for c in seen if c[0] == 'on_backtoplayer_onclick'], 'a touch between the keys that the gap rule gives the dimmed key: no pressed look, nothing')
-    m.calls = []
-    m.call(PSYMS['keyboard_set_go'], a0=0, a1=1, count=2000000)
-    expect(('widget_set_state', m.widgets['kb_go'], 'normal') in m.calls and shown(m, 'kb_go')[1] == 1 and not [c for c in m.calls if c[0] == 'widget_set_tr_text'], 'enabled again, the label as it was set (NULL keeps it)')
-    press(m, 'kb_go')
-    expect([c for c in m.calls if c[0] == 'on_backtoplayer_onclick'] == [('on_backtoplayer_onclick',)] and ('navigator_back',) not in m.calls, 'enabled: on_go fires once, no page is closed')
-    m.call(PSYMS['keyboard_detach'], count=2000000)
+    expect([c for c in m.calls if c[0] == 'on_backtoplayer_onclick'] == [('on_backtoplayer_onclick',)] and ('navigator_back',) not in m.calls, 'on_go fires once, no page is closed')
+    detach(m)
     expect(b'password' not in bytes(m.u.mem_read(PSYMS['kb'], 0x1400)), 'keyboard_detach wipes the typed text from the keyboard\'s state')
-
-
-def refocus(m, ph, tw, flags, text):
-    """keyboard_refocus(placeholder, text_w, flags, text, on_change, on_go): another field of the page takes the pad."""
-    m.setword(STACK + 16, DONE()); m.setword(STACK + 20, CANCEL)
-    r = m.call(PSYMS['keyboard_refocus'], a0=m.cstr(ph) if ph else 0, a1=tw, a2=flags, a3=m.cstr(text) if text is not None else 0, count=40000000)
-    return r - (1 << 32) if r >= 1 << 31 else r
-
-
-def refocus_tests(ctx):
-    """keyboard_refocus: one embedded keyboard serving the page's fields in turn (patch/wifipage.c Join Wi-Fi Network): the mode, text, text room and placeholder of the new field, the pending state of the old one dropped."""
-    expect = ctx.expect
-    PW = DEFS['KB_PASSWORD']
-    dot = '•'
-    m = keyboard_machine()
-    expect(refocus(m, 'x', 100, 0, 'a') == -1, 'no keyboard: -1')
-    # a plain field and a password field in turn: the mode, the text each holds, the dots, the hint, the text room
-    m = zh_machine()
-    expect(attach(m, 0, 'Network Name', tw=156) == 0 and shown(m, 'kb_lang') == (1, 1) and said(m, 'kb_hint') == 'Network Name' and keys(m)[0] == 'Q', 'a plain field with Chinese on: the language key, capitals, the placeholder')
-    typ(m, 'H')
-    r = refocus(m, None, 118, PW, 'hunter22')
-    calls = list(m.calls)
-    expect(r == 0 and raw_text(m) == 'hunter22' and said(m, 'kb_text') == dot * 8 and shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'q' and shown(m, 'kb_clear') == (0, 0) and said(m, 'kb_hint') in (None, ''),
-           'the password field: its text as dots, no language key, lowercase, no clear button, no placeholder')
-    expect(('atoi', 'hunter22') in calls, 'on_change got the new field\'s text')
-    typ(m, 'x')
-    expect(raw_text(m) == 'hunter22x' and said(m, 'kb_text') == dot * 9, 'typing goes into the password')
-    m.call(PSYMS['keyboard_set_mask'], a0=0, count=2000000)
-    expect(said(m, 'kb_text') == 'hunter22x', 'the eye shows it')
-    expect(refocus(m, 'Network Name', 156, 0, 'Home') == 0 and raw_text(m) == 'Home' and said(m, 'kb_text') == 'Home' and shown(m, 'kb_lang') == (1, 1) and said(m, 'kb_hint') == 'Network Name' and shown(m, 'kb_clear') == (1, 1),
-           'back to the plain field: its text as typed (not masked), the language key, the clear button')
-    typ(m, 'x')
-    expect(raw_text(m) == 'Homex', 'and it types')
-    # a layer the plain field had stays open for it; the password field is English; a pending composition does not travel
-    m = zh_machine()
-    attach(m, 0, 'N', tw=156)
-    press(m, 'kb_lang'); typ(m, 'ni')
-    expect(strip_on(m) and said(m, 'kb_lang') == 'EN', 'the Chinese layer with pinyin pending: the candidate strip')
-    refocus(m, None, 118, PW, '')
-    expect(not strip_on(m) and raw_text(m) == '' and shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'q' and shown(m, 'kb_shift') == (1, 1), 'the password field: no composition, no strip, English letters')
-    typ(m, 'nihao')
-    expect(raw_text(m) == 'nihao' and not strip_on(m), 'letters are typed as they are')
-    refocus(m, 'N', 156, 0, 'abc')
-    expect(said(m, 'kb_lang') == 'EN' and shown(m, 'kb_lang') == (1, 1) and raw_text(m) == 'abc' and m.opened.count(PY.SYS_PATH) == 1, 'the plain field is on the Chinese layer again, the engine opened once')
-    typ(m, 'ni')
-    expect(strip_on(m), 'and composes')
-    # the 123 page of one field does not leak a wrong geometry into the next
-    m = keyboard_machine()
-    attach(m, 0, None, tw=156)
-    press(m, 'kb_mode')
-    expect(keys(m)[0] == '1', 'the 123 page')
-    refocus(m, None, 118, PW, 'ab')
-    expect(keys(m)[0] == 'q' and not layout_ok(m, 'abc'), 'the new field starts on the lowercase page, the keys where the model puts them')
-    typ(m, 'c')
-    expect(raw_text(m) == 'abc', 'and types')
-    # the limit follows the field: 127 in a password field, 63 in a plain one (a longer text handed over is cut to it)
-    refocus(m, None, 118, PW, 'p' * 140)
-    expect(len(raw_text(m)) == 127, 'a password field is cut to 127 bytes')
-    refocus(m, 'N', 156, 0, 'n' * 100)
-    expect(len(raw_text(m)) == 63, 'and the plain field after it to 63')
-    refocus(m, None, 118, PW, '')
-    for _ in range(140): typ(m, 'a')
-    expect(len(raw_text(m)) == 127, 'typing into the password field again stops at 127')
-    m.call(PSYMS['keyboard_detach'], count=2000000)
-    expect(b'abc' not in bytes(m.u.mem_read(PSYMS['kb'], 0x1400)), 'detach wipes it')
 
 
 KBFR = '/mnt/data/m1plus/keyboard-french'
@@ -1400,8 +1245,8 @@ def fr_machine(fr=True, zh=False, dictionary=True):
 
 
 def reopen(m):
-    m.call(*m.bound[(m.window, DESTROY)][:1], a0=m.bound[(m.window, DESTROY)][1], count=4000000)
-    assert kopen(m) == 0
+    detach(m)
+    assert attach(m) == 0
 
 
 def french_tests(ctx):
@@ -1414,7 +1259,7 @@ def french_tests(ctx):
            and lay['fn'] == PK.layout('abc', lang=True)['fn'] and PK.layout('123', lang=True, fr=True) == PK.layout('123', lang=True), 'layout(fr=True): the AZERTY keys, the function keys and the symbol pages as English')
 
     # 1. French only on: the key appears, EN -> FR -> EN
-    m = fr_machine(); kopen(m)
+    m = fr_machine(); attach(m)
     x, y, w = lay['fn']['lang']
     expect(shown(m, 'kb_lang') == (1, 1) and geo(m, 'kb_lang') == (x, y, w, 36) and said(m, 'kb_lang') == 'FR' and geo(m, 'kb_space')[:3] == lay['fn']['space'] and not layout_ok(m, 'ABC', lang=True),
            'French on: the language key (row-four geometry of two keyboards) reads FR on the English layer')
@@ -1437,7 +1282,7 @@ def french_tests(ctx):
     expect(not [c for c in m.calls if c[0] in ('im_open_decoder', 'access')], 'no engine through all of it')
 
     # 2. All three on: EN -> FR -> 中 -> EN
-    m = fr_machine(zh=True); kopen(m)
+    m = fr_machine(zh=True); attach(m)
     expect(said(m, 'kb_lang') == 'FR' and shown(m, 'kb_lang') == (1, 1), 'EN: the key reads FR')
     press(m, 'kb_lang')
     expect(said(m, 'kb_lang') == '中' and keys(m)[0] == 'A' and m.word(PY.ENGINE_PTR) == 0, 'FR: the key reads 中, the engine is not open')
@@ -1453,7 +1298,7 @@ def french_tests(ctx):
     expect(said(m, 'kb_lang') == '中' and keys(m)[0] == 'a', 'three taps are a full turn')
 
     # 3. Chinese and French on but no dictionary: EN <-> FR only
-    m = fr_machine(zh=True, dictionary=False); kopen(m)
+    m = fr_machine(zh=True, dictionary=False); attach(m)
     press(m, 'kb_lang')
     expect(said(m, 'kb_lang') == 'EN' and keys(m)[0] == 'A', 'no dictionary: the Chinese layer is not offered, FR')
     press(m, 'kb_lang')
@@ -1461,7 +1306,7 @@ def french_tests(ctx):
 
     # 4. The Chinese engine fails to open when tapped: it is dropped, the others keep cycling
     m = keyboard_machine(); m.fs[KBZH] = b'1\n'; m.fs[KBFR] = b'1\n'; m.present.add(PY.SYS_PATH); m.py_open_ok = False
-    kopen(m)
+    attach(m)
     names_ = [c[0] for k in range(2) for c in press(m, 'kb_lang')]
     expect(names_.count('im_open_decoder') == 1 and said(m, 'kb_lang') == 'FR' and keys(m)[0] == 'Q' and shown(m, 'kb_lang') == (1, 1) and geo(m, 'kb_space')[0] == 122 and m.word(PY.ENGINE_PTR) == 0,
            'FR -> 中 fails: the engine closed, the cycle goes on to English, the key stays (it reads FR)')
@@ -1469,22 +1314,22 @@ def french_tests(ctx):
     expect(said(m, 'kb_lang') == 'FR' and 'im_open_decoder' not in names_, 'and Chinese is not tried again')
     m = keyboard_machine(); m.fs[KBZH] = b'1\n'; m.fs[KBFR] = b'1\n'; m.present.add(PY.SYS_PATH); m.py_open_ok = False
     m.fs[KBLAST] = b'1\n'
-    kopen(m)
+    attach(m)
     expect(said(m, 'kb_lang') == 'FR' and keys(m)[0] == 'Q' and shown(m, 'kb_lang') == (1, 1) and KBLAST not in m.fs, 'a remembered Chinese layer that will not open: English, the French key still there')
 
     # 5. The remembered layer; a setting turned off meanwhile
-    m = fr_machine(); kopen(m); press(m, 'kb_lang'); reopen(m)
+    m = fr_machine(); attach(m); press(m, 'kb_lang'); reopen(m)
     expect(said(m, 'kb_lang') == 'EN' and keys(m)[0] == 'A' and not layout_ok(m, 'ABC', lang=True, fr=True), 'the next keyboard starts on the French layer the last one ended on')
     m.fs[KBFR] = b'0\n'; reopen(m)
     expect(shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'Q' and geo(m, 'kb_space')[0] == 79 and KBLAST not in m.fs, 'French turned off meanwhile: English, no key, memo not left on French')
     m.fs[KBFR] = b'1\n'; reopen(m)
     expect(said(m, 'kb_lang') == 'FR' and keys(m)[0] == 'Q', 'turned on again: English first')
-    m = fr_machine(zh=True); kopen(m); press(m, 'kb_lang'); press(m, 'kb_lang'); reopen(m)
+    m = fr_machine(zh=True); attach(m); press(m, 'kb_lang'); press(m, 'kb_lang'); reopen(m)
     expect(said(m, 'kb_lang') == 'EN' and keys(m)[0] == 'q' and m.engine()[1] == 1, 'the Chinese layer is remembered too')
     m.fs[KBZH] = b'0\n'; reopen(m)
     expect(said(m, 'kb_lang') == 'FR' and keys(m)[0] == 'Q' and KBLAST not in m.fs, 'Chinese off meanwhile (French on): English, the key now goes to FR')
-    m = fr_machine(zh=True); kopen(m); press(m, 'kb_lang')
-    m.call(*m.bound[(m.window, DESTROY)][:1], a0=m.bound[(m.window, DESTROY)][1], count=4000000)
+    m = fr_machine(zh=True); attach(m); press(m, 'kb_lang')
+    detach(m)
     expect(m.call(PSYMS['kb_fr_setting']) == 1 and m.call(PSYMS['kb_fr_toggle'], count=4000000) == 0 and m.fs[KBFR] == b'0\n' and KBLAST not in m.fs, 'kb_fr_toggle turns it off (saved) and forgets a French layer')
     expect(m.call(PSYMS['kb_fr_toggle'], count=4000000) == 1 and m.fs[KBFR] == b'1\n', 'and on again')
     m.fs[KBLAST] = b'1\n'
@@ -1501,11 +1346,11 @@ def french_tests(ctx):
     m = fr_machine(zh=True); m.fs[KBLAST] = b'2\n'
     expect(attach(m, DEFS['KB_PASSWORD']) == 0 and shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'q' and geo(m, 'kb_space')[2] == 163 and not [c for c in m.calls if c[0] in ('im_open_decoder', 'access')],
            'KB_PASSWORD with French remembered: English, no language key')
-    refocus(m, 'N', 156, 0, '')
+    detach(m); attach(m, 0, ph='N', tw=156)
     expect(said(m, 'kb_lang') == '中' and keys(m)[0] == 'A' and shown(m, 'kb_lang') == (1, 1), 'the plain field after it: the remembered French layer is back, the key reads 中')
 
     # 7. The touch model with French (a gap goes to the nearest AZERTY key)
-    m = fr_machine(); kopen(m); press(m, 'kb_lang')   # (an empty field: delete acts on touch down, so the capitals page stays)
+    m = fr_machine(); attach(m); press(m, 'kb_lang')   # (an empty field: delete acts on touch down, so the capitals page stays)
     by_handle = {h: n for n, h in m.widgets.items()}
     lay = PK.layout('ABC', lang=True, fr=True)
     fn_widget = {'shift': 'kb_shifton', 'sym': 'kb_sym', 'del': 'kb_del', 'mode': 'kb_mode', 'lang': 'kb_lang', 'space': 'kb_space', 'go': 'kb_go'}
@@ -1535,10 +1380,10 @@ def primary_tests(ctx):
         expect(m.call(PSYMS['kb_en_setting']) == on, f'the English file {data!r}: {"on" if on else "off"} (only "0" is off)')
 
     # 1. English off, French on: one keyboard, no language key, AZERTY from the start; a password field too
-    m = fr_machine(); m.fs[KBEN] = b'0\n'; kopen(m)
+    m = fr_machine(); m.fs[KBEN] = b'0\n'; attach(m)
     expect(shown(m, 'kb_lang') == (0, 0) and keys(m)[:10] == list('AZERTYUIOP') and geo(m, 'kb_space')[:3] == PK.layout('ABC')['fn']['space'] and not layout_ok(m, 'ABC', fr=True),
            'English off, French on: AZERTY capitals at once, no language key, space as wide as with one keyboard')
-    m = fr_machine(zh=True); m.fs[KBEN] = b'0\n'; kopen(m)
+    m = fr_machine(zh=True); m.fs[KBEN] = b'0\n'; attach(m)
     expect(said(m, 'kb_lang') == '中' and keys(m)[0] == 'A' and m.word(PY.ENGINE_PTR) == 0, 'French and Chinese on: French first, the key reads 中')
     press(m, 'kb_lang')
     expect(said(m, 'kb_lang') == 'FR' and keys(m)[0] == 'q' and m.engine()[1] == 1, 'and the key cycles FR <-> 中 (no English)')
@@ -1547,27 +1392,27 @@ def primary_tests(ctx):
            'KB_PASSWORD with English off: the French layer (lowercase), no key, the dictionary never looked at')
 
     # 2. Only Chinese on: the pinyin layer from the start; English where Chinese cannot be (a password, no dictionary, an engine that will not open)
-    m = zh_machine(); m.fs[KBEN] = b'0\n'; kopen(m)
+    m = zh_machine(); m.fs[KBEN] = b'0\n'; attach(m)
     expect(shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'q' and shown(m, 'kb_shift') == (0, 0) and said(m, 'kb_sym') == "'" and m.engine()[1] == 1,
            'only Chinese on: the Chinese layer at once (engine open, the separator where shift was), no language key')
     typ(m, 'ni'); press(m, 'kb_space')
     expect(field(m) == '你', 'and it composes')
     m = zh_machine(); m.fs[KBEN] = b'0\n'
     expect(attach(m, DEFS['KB_PASSWORD']) == 0 and keys(m)[0] == 'q' and shown(m, 'kb_shift') == (1, 1) and m.word(PY.ENGINE_PTR) == 0, 'only Chinese on, a password field: English')
-    m = zh_machine(dictionary=False); m.fs[KBEN] = b'0\n'; kopen(m)
+    m = zh_machine(dictionary=False); m.fs[KBEN] = b'0\n'; attach(m)
     expect(shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'Q' and m.word(PY.ENGINE_PTR) == 0, 'only Chinese on but no dictionary: English')
-    m = keyboard_machine(); m.fs[KBZH] = b'1\n'; m.fs[KBEN] = b'0\n'; m.present.add(PY.SYS_PATH); m.py_open_ok = False; kopen(m)
+    m = keyboard_machine(); m.fs[KBZH] = b'1\n'; m.fs[KBEN] = b'0\n'; m.present.add(PY.SYS_PATH); m.py_open_ok = False; attach(m)
     expect(shown(m, 'kb_lang') == (0, 0) and keys(m)[0] == 'Q' and m.word(PY.ENGINE_PTR) == 0 and KBLAST not in m.fs, 'only Chinese on and the engine will not open: English')
 
     # 3. The last layer is kept in keyboard-last, so a restart (a new machine over the same files) starts there
-    m = fr_machine(); kopen(m); press(m, 'kb_lang')
+    m = fr_machine(); attach(m); press(m, 'kb_lang')
     expect(m.fs.get(KBLAST) == b'2\n' and KBLAST + '.tmp' not in m.fs and ('rename', KBLAST + '.tmp', KBLAST) in m.calls, 'the language key saves the layer it chose (atomically)')
     press(m, 'kb_lang')
     expect(m.fs.get(KBLAST) == b'0\n', 'English again: saved too')
-    m = fr_machine(); m.fs[KBLAST] = b'2\n'; kopen(m)
+    m = fr_machine(); m.fs[KBLAST] = b'2\n'; attach(m)
     expect(said(m, 'kb_lang') == 'EN' and keys(m)[0] == 'A', 'after a restart the keyboard starts on the saved French layer')
     for data in (b'9\n', b'x', b''):
-        m = fr_machine(); m.fs[KBLAST] = data; kopen(m)
+        m = fr_machine(); m.fs[KBLAST] = data; attach(m)
         expect(said(m, 'kb_lang') == 'FR' and keys(m)[0] == 'Q', f'keyboard-last {data!r}: the first keyboard on')
     m = fr_machine(); m.fs[KBLAST] = b'2\n'
     attach(m, DEFS['KB_PASSWORD'])
@@ -1692,9 +1537,9 @@ def accent_tests(ctx):
     expect(not acc_up(m), 'the page going to the background lets the strip go')
     ptr(m, name, 'up', x, y, 1700)
     expect(field(m) == 'x', 'and the lift after it types nothing')
-    m = opened(initial='x'); x, y, _ = hold(m, 'e'); fn_d = m.bound[(m.window, DESTROY)]
-    m.call(fn_d[0], a0=fn_d[1], count=4000000)
-    expect(m.call(m.acc_fn, a0=0, count=4000000) == 0, 'destroy with the strip up is safe (a late tick does nothing)')
+    m = opened(initial='x'); x, y, _ = hold(m, 'e')
+    detach(m)
+    expect(m.call(m.acc_fn, a0=0, count=4000000) == 0, 'detach with the strip up is safe (a late tick does nothing)')
 
     # 6. Byte limit
     m = opened(initial='x' * 62); name = f'kb_k{key_at(m, "e")}'; x, y, _ = hold(m, 'e')
@@ -1740,9 +1585,9 @@ def accent_tests(ctx):
     m = opened(initial='x'); x, y, nm = hold(m, 'e', gap=True); m.calls = []
     m.call(m.bound[(m.window, TO_BG)][0], a0=m.bound[(m.window, TO_BG)][1], count=4000000)
     expect(not acc_up(m) and ('widget_ungrab', m.window, m.widgets['kb_pad']) in m.calls, 'the page going to the background lets go of the grab')
-    m = opened(initial='x'); x, y, nm = hold(m, 'e', gap=True); m.calls = []; fn_d = m.bound[(m.window, DESTROY)]
-    m.call(fn_d[0], a0=fn_d[1], count=4000000)
-    expect(('widget_ungrab', m.window, m.widgets['kb_pad']) in m.calls, 'destroy lets go of the grab')
+    m = opened(initial='x'); x, y, nm = hold(m, 'e', gap=True); m.calls = []
+    m.call(PSYMS['keyboard_show'], a0=0, count=4000000)
+    expect(('widget_ungrab', m.window, m.widgets['kb_pad']) in m.calls, 'hiding the pad lets go of the grab')
     m = opened(initial='x'); kx, ky, kw, _ = geo(m, f'kb_k{key_at(m, "w")}'); wx, wy = centre(m, f'kb_k{key_at(m, "w")}')
     ptr(m, 'kb_pad', 'down', kx + kw + 1, wy, 1000)
     expect(not [c for c in m.calls if c[0] == 'widget_grab'], 'a gap touch on a key without accents takes no grab')
@@ -1753,7 +1598,7 @@ def accent_tests(ctx):
     expect(not acc_timers(m), 'no accents on the 123 page')
     m = zh_opened(initial='x'); press(m, 'kb_lang'); ptr(m, f'kb_k{key_at(m, "e")}', 'down', *centre(m, f'kb_k{key_at(m, "e")}'))
     expect(said(m, 'kb_lang') == 'EN' and not acc_timers(m) and not acc_up(m), 'no accents on the Chinese layer')
-    m = keyboard_machine(); kopen(m, flags=8)
+    m = keyboard_machine(); attach(m, flags=8)
     x, y, _ = hold(m, 'e'); ptr(m, f'kb_k{key_at(m, "e")}', 'up', x, y, 1700)
     expect(raw_text(m) == 'é', 'a password field takes the strip')
 
@@ -1761,7 +1606,7 @@ def accent_tests(ctx):
     for fr in (False, True):
         for page_shift in (False, True):
             m = fr_machine(fr=True) if fr else keyboard_machine()
-            kopen(m, initial='x')
+            attach(m, initial='x')
             if fr: press(m, 'kb_lang')
             if page_shift: press(m, 'kb_shift')
             lay = PK.layout('ABC' if page_shift else 'abc', lang=fr, fr=fr)['keys']
@@ -1939,7 +1784,7 @@ def caret_tests(ctx):
     expect(t.startswith('…') and rest(m) == between(t[:2]), f'in a text cut at the left the tap counts from what shows ({t!r}, {rest(m)})')
 
     # 7. Embedded (the field starts at its text's x): a caret move is no change of the text; a hidden pad's field keeps its caret; a masked field
-    m = keyboard_machine(); attach(m, tw=130); typ(m, 'H'); typ(m, 'ello')
+    m = keyboard_machine(); attach(m, tx=0, tw=130); typ(m, 'H'); typ(m, 'ello')
     name, x, y = trk_hold(m); m.calls = []
     d = W('Hello') - W('Hel')
     ptr(m, name, 'move', x - d, y, 1600)
@@ -1953,7 +1798,7 @@ def caret_tests(ctx):
     m.call(PSYMS['keyboard_show'], a0=1, count=400000)
     ptr(m, 'kb_field', 'down', fx + 2, WIN_Y + fy + fh // 2, 6000); ptr(m, 'kb_field', 'up', fx + 2, WIN_Y + fy + fh // 2, 6060)
     expect(rest(m) == (0, 1), 'with the pad up it does (a field that starts at its text: the caret is on its first px)')
-    m = keyboard_machine(); attach(m, DEFS['KB_PASSWORD'], tw=130); typ(m, 'abcd')
+    m = keyboard_machine(); attach(m, DEFS['KB_PASSWORD'], tx=0, tw=130); typ(m, 'abcd')
     dot = '•'
     name, x, y = trk_hold(m); d = W(dot * 4) - W(dot * 2); ptr(m, name, 'move', x - d, y, 1600); lift(m, name, x - d, y, 1700); typ(m, 'x')
     expect(raw_text(m) == 'abxcd' and field(m) == dot * 5 and rest(m) == between(dot * 3, 0), f'a masked field: the caret goes over dots, the letter goes in between ({raw_text(m)!r})')
@@ -1964,9 +1809,9 @@ def caret_tests(ctx):
     expect(keys(m) == lower and rest(m) == at_end('hello') and box(m)[1::2] == (CY, CH), 'the page going to the background brings the labels back and the caret down')
     ptr(m, name, 'move', x - 30, y, 1600); ptr(m, name, 'up', x - 30, y, 1700)
     expect(field(m) == 'hello' and rest(m) == at_end('hello'), 'and the moves and the lift after it do nothing')
-    m = opened(initial='hello'); ptr(m, 'kb_space', 'down', *centre(m, 'kb_space')); fn = acc_timers(m)[0][1]; fn_d = m.bound[(m.window, DESTROY)]
-    m.call(fn_d[0], a0=fn_d[1], count=4000000)
-    expect(m.call(fn, a0=0, count=4000000) == 0, 'destroy with space down is safe (a late tick does nothing)')
+    m = opened(initial='hello'); ptr(m, 'kb_space', 'down', *centre(m, 'kb_space')); fn = acc_timers(m)[0][1]
+    detach(m)
+    expect(m.call(fn, a0=0, count=4000000) == 0, 'detach with space down is safe (a late tick does nothing)')
 
     # 9. The Chinese layer: space takes the first candidate of a pinyin being typed (no hold); the words offered go when the caret moves
     m = zh_opened(); press(m, 'kb_lang'); typ(m, 'nihao')
@@ -2033,4 +1878,4 @@ def caret_tests(ctx):
     expect(not seen and Sets.n == n and box(m)[0] == X0 + W('…') - 1 + 40, 'the moves after it measure nothing again, on the new table')
 
 
-SECTIONS = [base_tests, name_tests, password_tests, refocus_tests, gap_tests, asset_tests, setting_tests, zh_tests, zh_search_tests, zh_limit_tests, strip_tests, hit_tests, lang_gap_tests, french_tests, primary_tests, accent_tests, caret_tests]   # tools/check.py runs each as its own task
+SECTIONS = [base_tests, password_tests, gap_tests, asset_tests, setting_tests, zh_tests, zh_search_tests, zh_limit_tests, strip_tests, hit_tests, lang_gap_tests, french_tests, primary_tests, accent_tests, caret_tests]   # tools/check.py runs each as its own task

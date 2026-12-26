@@ -232,6 +232,7 @@ def rows_tests(expect):
     allowed |= {pod.fileoff(built, pod.LOCKSCREEN_INIT), pod.fileoff(built, pod.LOCKSCREEN_INIT) + 4}     # the lock screen init hook (patch/lockscreen.c)
     allowed |= {pod.fileoff(built, pod.CHECK_CPUMEM), pod.fileoff(built, pod.CHECK_CPUMEM) + 4}           # check_cpumem hook (patch/power.c, hook 41)
     allowed |= {pod.fileoff(built, pod.PLAYMORE_INIT), pod.fileoff(built, pod.PLAYMORE_INIT) + 4}         # the More dialog init hook
+    allowed |= {pod.fileoff(built, pod.CONFIRMINFO_INIT), pod.fileoff(built, pod.CONFIRMINFO_INIT) + 4}   # the confirm dialog init hook (patch/lvconfirm.c, hook 57)
     allowed |= {pod.fileoff(built, pod.PULLDOWN_INIT), pod.fileoff(built, pod.PULLDOWN_INIT) + 4}         # the pull-down init hook
     allowed |= {pod.fileoff(built, pod.TSDOWN), pod.fileoff(built, pod.TSDOWN) + 4}                       # the touch-down hook (patch/pulldown.c m1plus_tsdown)
     allowed |= {pod.fileoff(built, pod.START_PLAYER), pod.fileoff(built, pod.START_PLAYER) + 4}           # the mclStartPlayer hook (Internet Radio's hand-over)
@@ -285,9 +286,6 @@ def rows_tests(expect):
     allowed.add(pod.fileoff(built, pod.SCROLL_SLOT))                                                   # the scroll_view vtable slot (patch/scroll.c)
     allowed |= {pod.fileoff(built, a) + k for a in (pod.STYLE_COLOR, pod.IMAGE_ADD, pod.STYLE_GRADIENT) for k in (0, 4)}   # Light Mode's three hooks: two words each (patch/palette.c)
     allowed.add(pod.fileoff(built, pod.SCROLL_SLOT))                                                     # the scroll_view vtable slot (patch/scroll.c)
-    import mod_nowplaying   # the A-B marker immediates (five pinned words, disjoint from the row edits)
-    expect(not {hex(a) for a in mod_nowplaying.MARKER_WORDS} & {e[0] for e in edits}, 'the 5 A-B marker sites are not among the row edits')
-    allowed |= {pod.fileoff(built, a) for a in mod_nowplaying.MARKER_WORDS}
     import mod_lockscreen
     allowed |= {pod.fileoff(built, a) + k & ~3 for _, addrs, olds, _ in mod_lockscreen.DATE_NAMES for a, old in zip(addrs, olds) for k in range(len(old))}   # and its shortened weekday and month names
     allowed.add(pod.fileoff(built, mod_lockscreen.HOUR12_VA))                                            # the 12-hour hour without a leading zero (mod_lockscreen.HOUR12_VA)

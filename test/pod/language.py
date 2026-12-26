@@ -3,7 +3,6 @@ language page changes it, which the tests check by running stock's row handler (
 import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import awtk_strings
-import awtk_ui
 import paths
 
 WORD, CHANGED, HOMEMENU = (pod.DATA[n][0] for n in ('LANGUAGE_WORD', 'LANGUAGE_CHANGED', 'HOMEMENU_CHANGED'))
@@ -128,51 +127,17 @@ def settings_tests(ctx):
     stock_rows = pod_pages.STOCK_PAGES
     expect(all(not n.endswith('language_page') for n, *_ in stock_rows), 'stock\'s Language page is only under All System Settings')
 
-    def page(index, nrows, kinds=('pod_check', 'pod_label'), **state):
-        m = LM(**state)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ('pod_row',) + tuple(kinds) for i in range(nrows)])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, index)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
-
-    def checks(m, n):
-        out = []
-        for i in range(n):
-            v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-            out.append(v[-1] if v else None)
-        return out
-    for w in range(13):
-        m = page(P.LANGUAGE_PAGE_INDEX, 13, word=w)
-        expect(('window_open', L.key) in m.calls and checks(m, 13) == [int(i == w) for i in range(13)] and not traced(m), f'the word {w}: the picker checks row {w} and writes nothing')
-    # a tap: stock's handler's changes, then Home; the picker's own refresh is the page's (it is closed by the navigation)
-    m = page(P.LANGUAGE_PAGE_INDEX, 13, word=2)
-    m.calls = []; m.snap = []; m.click('pod_row5')
-    expect(m.state() == (5, 1, 2) and traced(m) == [('write_int_config', 5, 'SYSSET', 'LANGUAGE'), ('switch_language', 5), ('navigator_back_to_home',)] and 'navigator_to' not in m.names() and 'navigator_back' not in m.names()
-           and [c for c in m.calls if c[0] == 'window_open'] == [], f'a tap on Français: stock\'s changes, then Home, nothing else opened ({traced(m)})')
-    m.calls = []; m.snap = []; m.click('pod_row5')
-    expect(not traced(m), 'a tap on the language that is loaded does nothing')
-    # the Settings row: the loaded language's own name, read as the page opens and each time it is back in front
-    SV = ('pod_value', 'pod_label')
-
-    def value(m, i): return [c[2] for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets[f'pod_value{i}']]
-    nrows = len(V.rows)
     for w in range(13):
         m = LM(word=w)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ('pod_row',) + SV for i in range(nrows)])}
-        row = m.alloc(12); m.setword(row, m.cstr(f'pod_row{li}')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.GENERAL_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=8000000)
-        expect(value(m, li) == [P.LANGUAGE_KEYS[w]] and not traced(m), f'the word {w}: the Language row shows {P.LANGUAGE_KEYS[w]}')
-        m.u.mem_write(WORD, (4 if w != 4 else 5).to_bytes(4, 'little')); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-        expect(value(m, li) == [P.LANGUAGE_KEYS[4 if w != 4 else 5]] and not traced(m), f'back in front after stock\'s page changed the word: the row follows (from {w})')
-    # the assets
-    raw = os.path.join(WORK, RAW, 'ui')
-    se = awtk_ui.parse(open(os.path.join(raw, 'm1plus_general.bin'), 'rb').read())
-    lt = awtk_ui.parse(open(os.path.join(raw, 'm1plus_language.bin'), 'rb').read())
-    expect(se.find(f'pod_row{li}').find('pod_icon').get('image') == 'pod_ci_languages' and se.find(f'pod_label{li}').get('tr_text') == 'system_language' and se.find(f'pod_value{li}') is not None,
-           'the General page row: the glyph, stock\'s label, a value')
-    expect(lt.find('label_title').get('tr_text') == 'system_language' and [lt.find(f'pod_label{i}').get('tr_text') for i in range(13)] == list(P.LANGUAGE_KEYS)
-           and all(lt.find(f'pod_check{i}').get('visible') == 'false' and lt.find(f'pod_check{i}').get('sensitive') == 'false' for i in range(13)), 'the picker asset: stock\'s title and keys, a hidden insensitive check per row')
+        buf = m.alloc(64); m.call(PSYMS['pod_value_str'], a0=P.ACT_LANG, a1=P.LANGUAGE_PAGE_INDEX, a2=buf, a3=64, count=2000000)
+        expect([m.call(PSYMS['pod_pick_checked'], a0=P.ACT_LANGSET, a1=i, count=200000) for i in range(13)] == [int(i == w) for i in range(13)]
+               and m.read_cstr(buf) == P.LANGUAGE_KEYS[w] and not traced(m), f'the word {w}: picker check and value string match, nothing written')
+    m = LM(word=2)
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_LANGSET, a1=5, count=2000000) == 0 and m.state() == (5, 1, 2)
+           and traced(m) == [('write_int_config', 5, 'SYSSET', 'LANGUAGE'), ('switch_language', 5), ('navigator_back_to_home',)],
+           f'pod_pick_choose(ACT_LANGSET, 5): stock\'s changes, then Home ({traced(m)})')
+    m.calls = []; m.snap = []
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_LANGSET, a1=5, count=2000000) == 0 and not traced(m), 'choosing the loaded language does nothing')
 
 
 SECTIONS = [get_tests, set_tests, settings_tests]

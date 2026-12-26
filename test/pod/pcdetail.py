@@ -9,12 +9,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tools'))
 
 
-PF, PCS = sibling('pcfeed'), sibling('pcshow')
-PCP, DL = PCS.PCP, PCS.DL
+PF, PCP = sibling('pcfeed'), sibling('podcasts')
 import pod_show, pod_i18n   # noqa: E402
 
-O = PCS.O
-RP, DEEP, NOW = PCS.RP, PCS.DEEP, PCS.NOW
 NOTE_MAX = 4096
 PD = pod_show.PD
 BOUNDARY_NOT_TD = PF.BOUNDARY - {'td'}
@@ -204,7 +201,7 @@ def notes_file_tests(ctx):
 
     def read(guid, cap=NOTE_MAX + 1, pth=path):
         out = m.alloc(cap + 8)
-        n = F.call('pno_read', m.cstr(pth), PCS.PCP.guid_hash(guid), out, cap)
+        n = F.call('pno_read', m.cstr(pth), PCP.guid_hash(guid), out, cap)
         return n, utf8(m.read_cstr(out)) if n else ''
 
     items = [(f'guid-{i}', email_date(i), f'<description><![CDATA[Item {i}: back\\slash and <p>paragraph two of {i}</p><p>汉字 {i}</p>]]></description>') for i in range(24)]
@@ -269,367 +266,24 @@ def notes_file_tests(ctx):
 
 
 # ---------------------------------------------------------------------------
-# The page
-
-NOTE_EN = '\n'.join([
-    'Chamath, Jason, Sacks and Friedberg break down the week\'s biggest stories: the market\'s reaction to the Fed, what the next move means for tech valuations, and why the shutdown is dragging on.',
-    'Topics: 0:00 intro; 4:10 Nvidia hits five trillion; 22:45 the AI bubble debate; 41:30 tariffs and the supreme court; 58:00 closing thoughts and what we are watching next week in the markets.',
-    'Follow the besties on social media, subscribe to the newsletter and send us your questions for the next episode. Thank you for listening, and see you next week.'])
-NOTE_ZH = '\n'.join([
-    '本期节目中，几位主持人讨论了本周最重要的新闻：市场对美联储降息的反应、科技股估值的变化，以及政府停摆为何迟迟没有结束。他们还谈到了关税、人工智能泡沫和英伟达的五万亿美元时刻。',
-    '时间线：0:00 开场；4:10 英伟达市值突破五万亿美元（这是一个历史性的时刻）；22:45 人工智能泡沫之争；41:30 关税与最高法院；58:00 结语。',
-    '欢迎在社交媒体上关注我们，订阅新闻简报，并把您的问题发给我们！“谢谢收听”，下周再见。'])
-
-
-def notes_blob(pairs):
-    out = 'M1PLUS-NOTES 1\n'
-    for g, t in pairs: out += f'g={g}\t' + t.replace('\\', '\\\\').replace('\n', '\\n') + '\n'
-    return out.encode()
-
-
-def mark(m, cell_h=None):
-    """Remember the list's geometry while the list is showing: where its cells start and the content's height (the page is the other height)."""
-    m.hdr_h, m.list_h, m.cell_h = PCP.hdr(m), m.props[(m.sv, 'virtual_h')], cell_h or O['PS_CELL_H']
-    return m
-
-
-def shown_with_notes(pairs=(('g0', NOTE_EN), ('g3', NOTE_ZH)), **kw):
-    m = PCS.shown(**kw)
-    if pairs: m.put(f'{RP}/{DEEP}/.notes', notes_blob(pairs))
-    return mark(m)
-
-
-def delta(got, want):
-    """What differs between two sets of drawn texts, for a failure's message."""
-    return f'extra {sorted(got - want)[:3]} missing {sorted(want - got)[:3]}'
-
-
-def page_texts(m):
-    """{(style, text, x, content y)} of the whole episode page: frames 100 px apart (a text is drawn only wholly inside the view)."""
-    h = m.props[(m.sv, 'virtual_h')]
-    seen = set()
-    for off in range(0, max(h - O['GRID_VIEW_H'], 0) + 100, 100):
-        _, texts, styles, _ = PCP.paint(m, off)
-        for (t, r), s in zip(texts, styles): seen.add((s, t, r[0], r[1] + off))
-    return seen
-
-
-def open_ep(m, i, off=0, **kw):
-    """A tap on the date line (the body) of cell i of the list."""
-    PCP.tap(m, 150, m.hdr_h + i * m.cell_h + 12, off=off, **kw)
-
-
-def is_page(m):
-    return m.props[(m.sv, 'virtual_h')] != m.list_h
-
-
-def expected_page(m, i, desc, has_pill=True, hint=False):
-    """pod_show.detail_layout for episode i of the Deep show as the page should have it: (layout, the set of texts it should draw)."""
-    L = pod_show.detail_layout(PCS.font(), (PF.cut_utf8(PCS.LONG_TITLE, 95) if i == 0 else f'Episode {i}'), PCS.SHOW_TITLE, desc, has_pill=has_pill)
-    want = {('label_ps_head', t, PD['PD_X'], L['y_title'] + k * PD['PD_TITLE_PITCH']) for k, t in enumerate(L['title'])}
-    want.add(('label_ps_meta', L['show'], PD['PD_SHOW_TEXT_X'], L['y_show'] + (PD['PD_SHOW_H'] - PD['PD_SHOW_TEXT_H']) // 2))
-    want |= {('label_ps_meta' if L['hint'] else 'label_ps_sec', t, PD['PD_X'], y) for t, y in L['desc']}
-    return L, want
-
-
-def page_tests(ctx):
-    """The page from a subscribed show: the layout against the model, the grey line, the date's badges, the pill and the sheet, Back."""
-    expect = ctx.expect
-    m = shown_with_notes()
-    expect(not is_page(m), 'the list first')
-    m.calls = []
-    open_ep(m, 0)
-    expect(is_page(m) and not [c for c in m.calls if c[0] in ('navigator_to_with_context', 'pthread_create')], 'a tap on a cell\'s body opens the page (nothing plays, nothing is queued)')
-    L, want = expected_page(m, 0, NOTE_EN)
-    seen = page_texts(m)
-    got = {t for t in seen if t[0] in ('label_ps_head', 'label_ps_meta', 'label_ps_sec')}
-    expect(got == want and m.props.get((m.sv, 'virtual_h')) == L['h'], f'the title ({len(L["title"])} lines), the show name "{L["show"]}" and the description ({len(L["desc"])} lines) are where tools/pod_show.py puts them; the content is {L["h"]} px ({delta(got, want)})')
-    expect(len(L['title']) >= 3 and len(L['desc']) > 12 and L['h'] > O['GRID_VIEW_H'] + 150, f'the page scrolls as a whole: {L["h"]} px of content for a 400 px view')
-    expect(L['show'].startswith('All-In') and PCS.font().width(L['show'], 15) <= PD['PD_SHOW_TEXT_W'], f'the show row\'s name fits its room: {L["show"]!r}')
-    date = [t for t in seen if t[0] == 'label_ps_date']
-    expect(len(date) == 1 and date[0][3] == L['y_date'] and date[0][2] == PD['PD_X'] + O['PS_BADGE_DISC_W'] and date[0][1].endswith('ago · 72m · 48 MB') and L['y_date'] == PD['PD_TOP'], f'the date line is the first thing: the downloaded badge, the cell\'s date, the length and the size ({date})')
-    bl, texts, styles, _ = PCP.paint(m, 0)
-    ry = L['y_show'] + (PD['PD_SHOW_H'] - PD['PD_COVER']) // 2
-    expect(not [b for b in bl if tuple(b[2][2:]) == (O['PS_ART'], O['PS_ART'])] and [tuple(b[2]) for b in bl if tuple(b[2][2:]) == (PD['PD_COVER'], PD['PD_COVER'])] == [(PD['PD_X'], ry, 32, 32)], 'no big cover: the show row has the show\'s cover, 32 px at the text edge')
-    chev = [b for b in bl if tuple(b[1]) == (0, 0, 10, 16)]   # the shared chevron bitmap (POD_CHEV_W x POD_CHEV_H)
-    expect(len(chev) == 1 and tuple(chev[0][2]) == (PD['PD_CHEV_X'], L['y_show'] + (PD['PD_SHOW_H'] - 16) // 2, 10, 16) and PD['PD_CHEV_X'] == O['LIST_CHEV_X'] and PD['PD_SHOW_TEXT_X'] + PD['PD_SHOW_TEXT_W'] == O['LIST_CHEV_X'] - 10, 'and the shared chevron at the row\'s right (x 288, the name ends at 278)')
-    expect(L['y_title'] == L['y_date'] + PD['PD_DATE_H'] + PD['PD_GAP_DATE'] and L['y_pill'] == L['y_show'] + PD['PD_SHOW_H'] + PD['PD_GAP_SHOW'] and L['y_desc'] == L['y_pill'] + PD['PD_PILL_ROW'] + PD['PD_GAP_PILL'], 'top to bottom: the date line, the title, the show row, the pill row, the description')
-    ypill = L['y_pill']
-    pill = [(t, r) for (t, r), s in zip(texts, styles) if s == 'label_ps_pill']
-    expect(pill and pill[0][0] == '72m' and pill[0][1][1] == ypill and pill[0][1][0] == PD['PD_X'] + O['PS_PILL_PADL'] + O['PA_G_PX'] + O['PS_PILL_GAP'], f'the state pill of the cell (the play pill with the length) at the page\'s pill row ({pill})')
-    dots = [b for b in bl if tuple(b[1]) == (0, O['PA_DOTS_Y'], O['PA_DOTS_PX'], O['PA_DOTS_PX'])]
-    expect(len(dots) == 1 and tuple(dots[0][2][:2]) == (O['PS_DOTS_CX'] - 10, ypill + 5), 'and the cell\'s "..." at its right')
-    expect(flags(m, 'btn_more') == (0, 0) and m.props[(m.widgets['btn_backtoplayer'], 'style:normal:icon')] == 'ah_nav_np' and m.props.get((m.widgets['label_title'], 'visible'), 0) == 0,
-           'the navbar: Back and the Now Playing disc (no "...", no title)')
-    # the second paragraph of the zh note, a remote episode: another page
-    PCP.click(m, 'btn_return')
-    expect(not is_page(m), 'Back: the list')
-    open_ep(m, 3)
-    L3, want3 = expected_page(m, 3, NOTE_ZH)
-    got3 = {t for t in page_texts(m) if t[0] in ('label_ps_head', 'label_ps_meta', 'label_ps_sec')}
-    expect(got3 == want3, f'a remote episode with a Chinese note: {len(L3["desc"])} lines, wrapped between any two characters, as the model has them ({delta(got3, want3)})')
-    ls = [t for t, y in L3['desc']]
-    bad_start = [l for l in ls if l[0] in '，。、！？；：）”’》」』】…—,.!?;:)']
-    bad_end = [l for l in ls if l[-1] in '“‘（《「『【(']
-    expect(not bad_start and not bad_end and any('）' in l or '”' in l for l in ls), f'kinsoku: no line starts with closing punctuation or ends with an opening bracket ({bad_start} {bad_end})')
-    f = PCS.font()
-    expect(all(f.width(l, 16) <= PD['PD_W'] for l in ls), f'every line fits {PD["PD_W"]} px')
-    ds = [t for t in page_texts(m) if t[0] == 'label_ps_date']
-    expect(len(ds) == 1 and ds[0][2] == PD['PD_X'], 'a remote episode has no badge: the date starts at the text edge')
-    PCP.click(m, 'btn_return')
-
-
-def flags(m, n): return m.props.get((m.widgets[n], 'visible'), 1), m.props.get((m.widgets[n], 'sensitive'), 1)
-
-
-def tap_show_row(m, off=0):
-    """A tap in the middle of the page's show row (its name is drawn at y_show + 9 in a 22 px line)."""
-    y = next(r[1] for (t, r), s in zip(*PCP.paint(m, off)[1:3]) if s == 'label_ps_meta' and r[0] == PD['PD_SHOW_TEXT_X'])
-    PCP.tap(m, 150, y + PD['PD_SHOW_TEXT_H'] // 2, off=off)
-
-
-def show_row_tests(ctx):
-    """The show row: a tap opens the show's own page (the list, at the offset it had; Back goes on to the Shows level); in a search preview it goes back to that preview (see preview_tests)."""
-    expect = ctx.expect
-    m = shown_with_notes()
-    open_ep(m, 5, off=800)
-    expect(is_page(m), 'an episode page, opened from the list scrolled to 800')
-    m.calls = []
-    tap_show_row(m)
-    expect(not is_page(m) and m.props.get((m.sv, 'yoffset')) == 800 and m.props[(m.sv, 'virtual_h')] == m.list_h and not [c for c in m.calls if c[0] in ('navigator_to_with_context', 'pthread_create')],
-           'a tap on the show row: the show\'s page, the list at the offset it had (from the Show page that is going back to it)')
-    expect(flags(m, 'btn_more') == (1, 1), 'its navbar is the list\'s again ("..." | Now Playing)')
-    PCP.click(m, 'btn_return')
-    expect(PCP.title_text(m) == 'Podcasts', 'Back from the list: the Shows level, as before')
-    # a tap above the row (the title) or below it (the description) does nothing
-    m = shown_with_notes()
-    open_ep(m, 0)
-    L, _ = expected_page(m, 0, NOTE_EN)
-    PCP.tap(m, 150, L['y_title'] + 10)
-    PCP.tap(m, 150, L['y_show'] - 3)
-    PCP.tap(m, 150, L['y_show'] + PD['PD_SHOW_H'] + 1)
-    expect(is_page(m), 'a tap on the title, just above or just below the row: the page stays')
-
-
-def tint_page_tests(ctx):
-    """The page is plain black: no cover tint, the status bar black, the plain fade under the navbar; Back brings the Show page's tint and the bar's colour back; the window's events do not tint it."""
-    expect = ctx.expect
-    import mod_nowplaying as mn
-    word, tone = PCS.tone_word(PCS.RED), mn.tone(*PCS.RED)
-    BG, FG = O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG']
-    m = PCS.machine()
-    m.with_bar()
-    for _ in range(4): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    m.put(f'{RP}/{DEEP}/.notes', notes_blob([('g0', NOTE_EN), ('g3', NOTE_ZH)]))
-    PCS.open_show(m)
-    for _ in range(6): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    mark(m)
-    img = m.widgets['img_ah_tint']
-    win = lambda: [s for s in m.styled if s[0] == m.window and s[1] == 'normal:bg_color']
-    expect(win()[-1][2] == word and m.props.get((img, 'visible')) == 1 and m.bar_styles()[-1] == PCS.bar_model(tone), 'the Show page is tinted: the window, the gradient and the status bar')
-    open_ep(m, 0)
-    for _ in range(3): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    expect(win()[-1][2] == 0xff000000 and m.props.get((img, 'visible')) == 0 and m.bar_styles()[-1] == PCS.BAR_BLACK, 'the episode page: the window is black, the gradient hidden and the status bar black')
-    fn_ev = lambda ev: m.call(m.bound[(m.window, ev)][0], a0=m.bound[(m.window, ev)][1], a1=0, count=2000000)
-    fn_ev(BG); fn_ev(FG)
-    expect(m.bar_styles()[-1] == PCS.BAR_BLACK and win()[-1][2] == 0xff000000, 'the window to the background and back: the bar stays black, the page is not tinted')
-    fn_, ctx_ = m.bound[(m.sv, O['EVT_SCROLL'])]
-    fade = m.widgets['img_nb_fade']
-    expect(m.props.get((fade, 'visible'), 0) == 0 and not [f for f in PCP.paint(m, 0)[3] if f[1] == 0 and f[3] == 320 and f[4] == 1 and f[2] < 20], 'at rest: no fade')
-    m.props[(m.sv, 'yoffset')] = 200; m.setword(m.sv + PCP.SC_YOFF, 200)
-    m.call(fn_, a0=ctx_, a1=0, count=4000000)
-    expect(m.props.get((fade, 'visible')) == 1 and not [f for f in PCP.paint(m, 200)[3] if f[1] == 0 and f[3] == 320 and f[4] == 1 and f[2] < 20] and m.props.get((m.widgets['label_title'], 'visible'), 0) == 0,
-           'scrolled: the plain black fade of our other pages (the stock fade shows), not the page\'s tinted one; still no navbar title')
-    PCP.click(m, 'btn_return')
-    expect(win()[-1][2] == word and m.props.get((img, 'visible')) == 1 and m.bar_styles()[-1] == PCS.bar_model(tone) and m.props.get((fade, 'visible'), 0) == 0,
-           'Back: the Show page\'s tint, the gradient and the status bar colour are back, the stock fade hidden')
-    # the page opened before the tint was known (a cover still loading): the tint arrives under the page without showing
-    m = PCS.machine()
-    m.with_bar()
-    for _ in range(4): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    m.put(f'{RP}/{DEEP}/.notes', notes_blob([('g0', NOTE_EN)]))
-    PCS.open_show(m)
-    mark(m)
-    open_ep(m, 0)
-    for _ in range(6): m.call(PSYMS['pg_on_load'], a0=0, count=40000000)
-    win = [s for s in m.styled if s[0] == m.window and s[1] == 'normal:bg_color']
-    expect(is_page(m) and (not win or win[-1][2] == 0xff000000) and not [b for b in m.bar_styles() if b != PCS.BAR_BLACK] and m.props.get((m.widgets['img_ah_tint'], 'visible'), 0) == 0,
-           'the cover finishes loading under the page: the tone is kept but nothing is tinted')
-    PCP.click(m, 'btn_return')
-    win = [s for s in m.styled if s[0] == m.window and s[1] == 'normal:bg_color']
-    expect(win and win[-1][2] == word and m.bar_styles()[-1] == PCS.bar_model(tone), 'Back: the tint that arrived meanwhile shows')
-
-
-def pill_tests(ctx):
-    """The pill and the "..." of the page do what the cell's do; Back closes the sheet first and keeps the list's place."""
-    expect = ctx.expect
-    m = shown_with_notes()
-    def pill_of(mm):
-        return [t for (t, r), s in zip(*PCP.paint(mm, 0)[1:3]) if s == 'label_ps_pill']
-
-    def tap_pill(mm):
-        PCP.tap(mm, 30, page_y(mm) + O['PS_PILL_H'] // 2)
-
-    # local: the pill plays it with the queue of the files
-    open_ep(m, 0)
-    m.calls = []
-    tap_pill(m)
-    nav = [c for c in m.calls if c[0] == 'navigator_to_with_context']
-    q, idx = m.played
-    expect(len(nav) == 1 and idx == 0 and [m.read_cstr(m.word(r + O['REC_PATH'])) for r in q] == [f'{RP}/{DEEP}/e{i}.mp3' for i in range(3)], 'the page\'s play pill plays the episode with the files that follow')
-    PCP.click(m, 'btn_return')
-    # remote: a tap downloads, the pill shows Waiting, a second tap takes it out of the queue
-    open_ep(m, 3)
-    m.thread = None
-    expect(pill_of(m) == ['48 MB'], f'a remote episode: the download pill ({pill_of(m)})')
-    tap_pill(m)
-    expect(DL.state(m, 'e3.mp3', DEEP)[0] == 1 and pill_of(m) == ['Waiting'], f'the pill queues the download; the page paints Waiting ({pill_of(m)})')
-    tap_pill(m)
-    expect(DL.state(m, 'e3.mp3', DEEP)[0] == 0 and pill_of(m) == ['48 MB'], 'a second tap takes it out of the queue')
-    # the "..." opens the cell's sheet: Download and Mark as Played
-    PCP.tap(m, O['PS_DOTS_CX'], page_y(m) + O['PS_PILL_H'] // 2)
-    rows = [r for r in PCP.SHEET_ROWS if flags(m, f'pg_sh_{r}')[0] == 1]
-    expect(flags(m, 'pg_sh_card') == (1, 1) and rows == ['dl', 'mark'], f'the "..." opens the cell\'s sheet: Download and Mark as Played ({rows})')
-    PCP.click(m, 'btn_return')
-    expect(flags(m, 'pg_sh_card')[0] == 0 and is_page(m), 'Back closes the sheet first and stays on the page')
-    PCP.tap(m, O['PS_DOTS_CX'], page_y(m) + O['PS_PILL_H'] // 2)
-    PCP.click(m, 'pg_sh_dl')
-    expect(DL.state(m, 'e3.mp3', DEEP)[0] == 1 and flags(m, 'pg_sh_card')[0] == 0 and pill_of(m) == ['Waiting'], 'Download in the sheet queues it')
-    PCP.tap(m, O['PS_DOTS_CX'], page_y(m) + O['PS_PILL_H'] // 2)
-    PCP.click(m, 'pg_sh_mark')
-    bl = PCP.paint(m, 0)[0]
-    expect([b for b in bl if tuple(b[1]) == (O['PA_CHECK'] * O['PA_G_PX'], O['PA_G_Y'], O['PA_G_PX'], O['PA_G_PX'])], 'Mark as Played: the date line has the check badge')
-    PCP.click(m, 'btn_return')
-    # a started and a failed episode, on the page
-    open_ep(m, 2)
-    expect(pill_of(m) == ['35m left'], f'a started episode: the resume pill ({pill_of(m)})')
-    PCP.click(m, 'btn_return')
-    open_ep(m, 7)
-    m.thread = None
-    expect(pill_of(m) == ['Retry'], 'a failed episode: Retry')
-    tap_pill(m)
-    expect(DL.state(m, 'e7.mp3', DEEP)[0] == 1, 'Retry tries again')
-    PCP.click(m, 'btn_return')
-    # Remove Download on the page: the page stays, the episode is a download cell again
-    open_ep(m, 1)
-    expect(pill_of(m) and pill_of(m)[0].endswith('m'), 'a played episode on the card')
-    PCP.tap(m, O['PS_DOTS_CX'], page_y(m) + O['PS_PILL_H'] // 2)
-    PCP.click(m, 'pg_sh_rm')
-    expect(is_page(m) and f'{RP}/{DEEP}/e1.mp3' not in m.fs and pill_of(m) == ['48 MB'], f'Remove Download on the page: the file goes, the page stays on its episode ({pill_of(m)})')
-    PCP.click(m, 'btn_return')
-    # Back keeps the list's place
-    off = 800
-    open_ep(m, 5, off=off)
-    expect(is_page(m) and m.props.get((m.sv, 'yoffset')) == 0, 'opened from a list scrolled to 800: the page starts at its top')
-    PCP.click(m, 'btn_return')
-    expect(not is_page(m) and m.props.get((m.sv, 'yoffset')) == off and m.props[(m.sv, 'virtual_h')] == m.hdr_h + 8 * O['PS_CELL_H'] + O['PS_MORE_H'] + 20, 'Back: the list at the same scroll offset (800)')
-    # a drag or a tap off the cell opens nothing
-    m.calls = []
-    open_ep(m, 5, off=off, move=40)
-    expect(not is_page(m), 'a drag on a cell opens nothing')
-
-
-def page_y(m):
-    """The content y of the open page's pill row: where the pill's label is drawn."""
-    return next(y for (s, t, x, y) in sorted(page_texts(m)) if s == 'label_ps_pill')
-
-
-def local_tests(ctx):
-    """A local show and a feed refreshed before the notes existed: x= (or the hint)."""
-    expect = ctx.expect
-    # x= for a feed with no .notes
-    m = mark(PCS.shown())
-    open_ep(m, 1)
-    L, want = expected_page(m, 1, 'About episode 1.')
-    got = {t for t in page_texts(m) if t[0] in ('label_ps_head', 'label_ps_meta', 'label_ps_sec')}
-    expect(got == want, f'no .notes file (a feed refreshed before this change): the description is x= until the next refresh ({delta(got, want)})')
-    PCP.click(m, 'btn_return')
-    # a note for another guid only: x= again
-    m.put(f'{RP}/{DEEP}/.notes', notes_blob([('other', NOTE_EN)]))
-    open_ep(m, 1)
-    got = {t for t in page_texts(m) if t[0] in ('label_ps_head', 'label_ps_meta', 'label_ps_sec')}
-    expect(got == want, 'a .notes with no line for the episode: x=')
-    PCP.click(m, 'btn_return')
-    # a local show: no feed, no guids; x= when the folder has it, else the hint
-    es = [PCS.entry(i, g='') for i in range(3)]
-    es[1]['x'] = ''
-    m = mark(PCS.shown(feed=False, entries=es, files=(0, 1, 2)))
-    open_ep(m, 0)
-    L, want = expected_page(m, 0, 'About episode 0.')
-    expect(is_page(m) and not [t for t in page_texts(m) if t[0] == 'label_ps_head' and t[1] == 'x'], 'a local show\'s page opens')
-    got = {t for t in page_texts(m) if t[0] in ('label_ps_meta', 'label_ps_sec')}
-    expect(any(t[0] == 'label_ps_sec' and t[1] == 'About episode 0.' for t in got), 'a local show with x= in its .episodes: that text')
-    PCP.click(m, 'btn_return')
-    open_ep(m, 1)
-    seen = page_texts(m)
-    expect([t[1] for t in seen if t[0] == 'label_ps_meta' and t[1] == 'No description'] == ['No description'] and not [t for t in seen if t[0] == 'label_ps_sec'], 'no note, no x=: "No description" in the grey line\'s style')
-    PCP.click(m, 'btn_return')
-
-
-def preview_tests(ctx):
-    """A search preview's episode: the page from the held feed's notes (no pill, no \"...\"); Back to the preview; Subscribe writes the .notes an import and a refresh write."""
-    expect = ctx.expect
-    import json
-    SU = sibling('pcsearchui')
-    first = json.loads(SU.ALL_IN)['results'][0]['feedUrl']
-    site = SU.site_for(**{first: {'body': SU.WSJ}})
-    m = SU.opened(site=site)
-    SU.stage(m, 'all in')
-    L0 = pod_show.search_layout(25)
-    PCP.tap(m, 150, L0['rows'][0] + 30)
-    SU.work(m); SU.tick(m)
-    mark(m, O['PS_PCELL_H'])
-    open_ep(m, 0)
-    expect(is_page(m) and not [t for (t, r), s in zip(*PCP.paint(m, 0)[1:3]) if s == 'label_ps_pill'] and flags(m, 'btn_more') == (0, 0), 'a tap on a preview cell opens the page: no pill, no "...", no "..." in the navbar')
-    p = N_wsj()
-    seen = page_texts(m)
-    desc = [t for t in seen if t[0] == 'label_ps_sec']
-    note0 = p['notes'][0]
-    L = pod_show.detail_layout(PCS.font(), p['titles'][0], 'WSJ Minute Briefing', note0, has_pill=False)
-    expect(sorted((t[1], t[3]) for t in desc) == sorted(L['desc']) and m.props[(m.sv, 'virtual_h')] == L['h'], f'the description is the held feed\'s note for that item ({len(L["desc"])} lines) {sorted((t[1][:12], t[3]) for t in desc)[:2]} {sorted((t[:12], y) for t, y in L["desc"])[:2]} {m.props[(m.sv, "virtual_h")]} {L["h"]}')
-    m.thread = None
-    PCP.tap(m, 30, 200); PCP.tap(m, O['PS_DOTS_CX'], 300)
-    chev = [b for b in PCP.paint(m, 0)[0] if tuple(b[1]) == (0, 0, 10, 16)]
-    expect(not m.thread and m.props.get((m.widgets['pg_sh_card'], 'visible'), 0) == 0 and is_page(m) and len(chev) == 1 and tuple(chev[0][2])[0] == PD['PD_CHEV_X'],
-           'nothing on the page starts a download or a sheet; the show row has the list chevron')
-    tap_show_row(m)
-    expect(not is_page(m) and [t for (t, r), s in zip(*PCP.paint(m, 0)[1:3]) if s == 'label_ps_latest'], 'a tap on the show row: back to the preview\'s list with its Subscribe pill')
-    open_ep(m, 0)
-    expect(is_page(m), 'the episode page again')
-    PCP.click(m, 'btn_return')
-    expect(not is_page(m) and [t for (t, r), s in zip(*PCP.paint(m, 0)[1:3]) if s == 'label_ps_latest'], 'Back: the preview\'s list with its Subscribe pill')
-    open_ep(m, 1)
-    expect(is_page(m), 'the second episode too')
-    PCP.click(m, 'btn_return')
-    # Subscribe: .notes beside .episodes, the same bytes an import and a refresh write
-    _, texts, styles, _ = PCP.paint(m, 0)
-    y_latest = [r[1] for (t, r), s in zip(texts, styles) if s == 'label_ps_latest'][0]
-    PCP.tap(m, 160, y_latest + 10)
-    folder = f'{RP}/WSJ Minute Briefing'
-    notes = m.fs.get(f'{folder}/.notes', b'')
-    expect(notes.startswith(b'M1PLUS-NOTES 1\ng=') and notes.count(b'\n') == 1 + len(p['notes']) - p['notes'].count(''), f'Subscribe writes .notes ({notes.count(b"\n") - 1} lines)')
-    # the real page of the new show reads it
-    mark(m)
-    open_ep(m, 0)
-    seen = page_texts(m)
-    expect(is_page(m) and sorted((t[1], t[3]) for t in seen if t[0] == 'label_ps_sec') == sorted(pod_show.detail_layout(PCS.font(), p['titles'][0], 'WSJ Minute Briefing', note0, has_pill=True)['desc']),
-           'the subscribed show\'s page reads the note from the file')
-
-
-def N_wsj():
-    """The WSJ fixture's three items as the oracle has them: titles, durations, lengths and notes."""
-    raw = PCS.PCN.feed_bytes('wsj-3items.xml')
-    _, _, kept, _ = PF.oracle(raw)
-    root = PF.ET.fromstring(raw)
-    its = {}
-    for it in root.find('channel').findall('item'):
-        enc = it.find('enclosure')
-        guid = PF.norm(it.findtext('guid') or '', PF.GUID) or PF.norm(PF.norm(enc.get('url'), PF.URL), PF.GUID)
-        its[guid] = it
-    return dict(titles=[k[5] for k in kept], dur=[k[2] for k in kept], len=[k[3] for k in kept], notes=[item_note(its[k[0]]) for k in kept])
-
-
 # ---------------------------------------------------------------------------
+
+def detail_tests(ctx):
+    """Shared text helper in patch/pcdetail.c: pd_date."""
+    expect = ctx.expect
+    m = PCP.PM()
+    out = m.alloc(96)
+    for when, dur, length, want in (
+        ('Oct 28', 2880, 48 << 20, 'Oct 28 · 48m · 48 MB'),
+        ('Oct 28', 0, 48 << 20, 'Oct 28 · 48 MB'),
+        ('', 600, 0, '10m'),
+        ('', 0, 0, ''),
+    ):
+        m.setword(STACK + 16, length)
+        m.call(PSYMS['pd_date'], a0=out, a1=96, a2=m.cstr(when), a3=dur, count=4000000)
+        got = utf8(m.read_cstr(out))
+        expect(got == want, f'pd_date({when!r}, {dur}, {length}) == {want!r} ({got!r})')
+
 
 def width_tests(ctx):
     """The date line (the longest date, a year, the length and the size, after both badges) and the hint in the 13 languages, in the real font: one line each."""
@@ -655,56 +309,4 @@ def _fmt(s, nums):
     return s
 
 
-def screen_off_tests(ctx):
-    """The page does no visual work in the dark: the tick that reads the episodes again, the loader; no timer of its own."""
-    expect = ctx.expect
-    m = shown_with_notes()
-    open_ep(m, 3)
-    timers = [c for c in m.calls if c[0] == 'timer_add']
-    m.calls = []
-    m.screen(False)
-    DL.poke_slot(m, 0, DEEP, 'e5.mp3', 2, seq=1)
-    m.setword(DL.pn_at(12), 4242); m.setword(DL.pn_at(DL.DGEN), 4242)
-    m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    expect(not [c for c in m.calls if c[0] in ('widget_invalidate_force', 'widget_set_text_utf8', 'widget_set_visible', 'widget_resize', 'widget_move', 'widget_set_style', 'bitmap_create_ex', 'widget_load_image')] and is_page(m) is not None,
-           'screen off: a tick with the worker moved on does no widget, bitmap or style work with the page open')
-    m.screen(True)
-    m.calls = []
-    m.call(PSYMS['pg_tick'], a0=0, count=40000000)
-    expect(is_page(m) and any(c[0] == 'widget_invalidate_force' for c in m.calls), 'the screen is back: the first tick reads the episodes again and the page is still on its episode')
-    expect(not [c for c in m.calls if c[0] == 'timer_add'] and not timers, 'the page adds no timer of its own')
-
-
-def goto_tests(ctx):
-    """Go to Podcasts (Now Playing's More sheet, patch/podcasts.c podcasts_go): no Podcasts page in the stack: it opens at the Shows level; one below Now Playing: Now Playing is closed over it and no
-    second page opens (V2.1zCQUGAAAE closed the old page and refused while AWTK had not destroyed it yet: the row did nothing)."""
-    expect = ctx.expect
-    def go(m): return m.call(PSYMS['podcasts_go'], count=80000000)
-    m = PCS.machine(up=False)
-    expect(go(m) == 0 and ('window_open', 'm1plus_podcasts') in m.calls and PCP.title_text(m) == 'Podcasts', 'Go to Podcasts: the page opens at the Shows level')
-    m = PCS.machine(); hs = m.cover('playing_page', 'm1plus_queue'); m.calls = []
-    expect(go(m) == 0 and [c for c in m.calls if c[0] == 'window_close'] == [('window_close', hs[1]), ('window_close', hs[0])] and ('window_open', 'm1plus_podcasts') not in m.calls,
-           f'a Podcasts page below Now Playing and the Queue over it: both are closed (top first), the page is kept as it was ({m.calls})')
-    m = PCS.machine(); m.calls = []
-    expect(go(m) == 0 and not [c for c in m.calls if c[0] in ('navigator_close', 'window_open')], 'a Podcasts page in front already: nothing is closed or opened')
-
-
-def shortcut_tests(ctx):
-    """The Control Center's Podcasts shortcuts (patch/podcasts.c podcasts_goto): the Shows level, the Show page of the playing episode, the episode's own page; a page already in the stack is used."""
-    expect = ctx.expect
-    path = f'{RP}/{DEEP}/e0.mp3'
-    def go(m, p, notes=0): return m.call(PSYMS['podcasts_goto'], a0=m.cstr(p) if p else 0, a1=notes, count=80000000)
-    m = PCS.machine(up=False)
-    expect(go(m, None) == 0 and ('window_open', 'm1plus_podcasts') in m.calls and PCP.title_text(m) == 'Podcasts', 'Podcasts disc: the page opens at the Shows level')
-    m = PCS.machine(up=False)
-    expect(go(m, path) == 0 and PCP.title_text(m).startswith(PCS.SHOW_TITLE[:6]), f'the show disc: the Show page of the playing episode ({PCP.title_text(m)!r})')
-    h_show = m.props[(m.sv, 'virtual_h')]
-    m = PCS.machine(up=False); go(m, path, 1)
-    expect(m.props[(m.sv, 'virtual_h')] != h_show, 'the notes disc: the episode\'s own page')
-    m = PCS.machine(); hs = m.cover('playing_page'); PCS.open_show(m); h0 = m.props[(m.sv, 'virtual_h')]; m.calls = []
-    expect(go(m, path, 1) == 0 and ('window_close', hs[0]) in m.calls and ('window_open', 'm1plus_podcasts') not in m.calls and m.props[(m.sv, 'virtual_h')] != h0, 'a Podcasts page below Now Playing, in a show: Now Playing is closed and the page goes to the episode')
-    m = PCS.machine(up=False); go(m, f'{RP}/Gone/x.mp3')
-    expect(PCP.title_text(m) == 'Podcasts', 'a show that is not on the card leaves the Shows level')
-
-
-SECTIONS = [parser_tests, notes_file_tests, page_tests, pill_tests, show_row_tests, tint_page_tests, local_tests, preview_tests, width_tests, screen_off_tests, goto_tests, shortcut_tests]
+SECTIONS = [parser_tests, notes_file_tests, detail_tests, width_tests]

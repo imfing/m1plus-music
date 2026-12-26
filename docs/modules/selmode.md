@@ -50,28 +50,19 @@ its own "count changed" (head, redraw). `m1_sel_all_can` (common.c) is the Selec
 
 ## Pages on it
 
-Songs (`sg.sel`), Folders (`fo.sel`, `fo_can`: folder or audio file, not a dot name), Playlists
-(`pl.sel`, pill `pl_del`; list rows get the fill, grid cells keep `pl_mark`), Podcasts (`pg.msel`
-bound on `pg.pick` with `m1_sel_bind`; `can` reads the `pg.can` cache `pg_sel_scan` fills; `pill[0]`
-is set at each `pg_select` to Delete or Unsubscribe), Radio's My Stations (`rp.ms`, pill `rd_del`; Edit is the list only, the grid gets no marks), the album page (`ab.sel`, view_h `AH_WIN_H`; its bar is in the page's tone, see [album-page](album-page.md): colour set at run time).
+The LVGL lists (Songs, a playlist's Edit, Folders, Playlists, Podcasts, My Stations) keep their marks in an
+`m1_sel_t` with no AWTK widgets: `m1_sel_reset`, `m1_sel_toggle`, `m1_sel_toggle_all`, `m1_sel_every`,
+`m1_sel_move`; the chrome is rendered by LVGL ([lvgl](lvgl.md#select-mode)).
 
-The Update Library folder picker (`patch/lupick.c`) uses the same Select All / Deselect All glass pill (`m1_selall_fit`; inert: the glass stays, the label dims to `SELECT_DIM`), marks and bar style, but keeps its own path set (folders across levels; a chosen folder covers its children) rather than `m1_sel_t`.
+The Update Library folder picker (`patch/lupick.c`, `patch/lvedit.c`) keeps its own path set (folders across
+levels; a chosen folder covers its children) rather than `m1_sel_t`.
 
 ## Reorder
 
-`patch/lift.c` / `lift.h` is the row lift of an Edit mode: a press on a row's handle (`m1_lift_zone`, x
-`SG_HANDLE_X` 262 .. 310) lifts the row at once (`m1_lift_start`: touch grabbed at the list, `yslidable` off,
-`m1_lift_sv` keeps it off, [gestures](gestures.md)). `m1_lift_follow` moves it with the finger and finds the
-slot under its middle; within `SG_EDGE` of the list's top or the bar a timer (`lf_on_edge`) scrolls the list.
-`m1_lift_drop` returns the slot on release (1 when the row changed place), `m1_lift_end` gives everything back
-(safe at any time).
-
-The page fills `m1_lift_t`: `row` (pitch), `top` (row 0's content y), `count`, `max` (the list's largest
-offset). It paints through `m1_lift_vrow` (the position of row r, the lifted row's own being the empty slot)
-and `m1_lift_row_at`, draws the lifted row last at `m1_lift_y` on `SG_FLOAT_BG`, and writes the new order at
-the drop, then calls `m1_sel_move` so the marks follow. Users: a playlist's Edit ([songs](songs.md)
-"Reorder", patch/songs.c) and My Stations' Edit ([radio](radio.md), patch/radiopage.c) paint their rows; the Main Menu page ([menu](menu.md)
-"Main Menu page", patch/menu.c) and the Control Center page ([pulldown](pulldown.md), patch/pulldown.c) lift widget rows through the shared `m1_wl_*` code in `patch/lift.c`, which places them itself (`m1_lift_t.moved` is its hook for the edge timer).
+Reorder on playlists, My Stations and settings editors is handled natively by LVGL ([lvgl](lvgl.md)).
+`patch/lift.h` provides the `static inline int m1_moved(int r, int from, int to)` index-remapping helper
+used by `patch/lvedit.c`, `patch/radio.c` and `patch/songs.c` (computing where row `r` lands after moving
+`from` to `to`).
 
 ## Notes
 

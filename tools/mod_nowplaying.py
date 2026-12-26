@@ -37,17 +37,16 @@ Files (every image is new and referenced only from these two files):
 Usage: mod_nowplaying.py SRC_WORKDIR OUT_WORKDIR
   OUT_WORKDIR == SRC_WORKDIR edits in place.
 """
-import os, shutil, struct, sys
+import os, shutil, sys
 from math import erf, sqrt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import awtk_ui, awtk_style, mod_icons
-from modlib import clone_workdir, edit_ui, write_keep_mode
+import mod_icons
+from modlib import clone_workdir
 
 from awtk_ui import RAW
 UI = f'{RAW}/ui/playing_page.bin'
 STYLE = f'{RAW}/styles/playing_page.bin'
 IMAGES = f'{RAW}/images/xx'
-DEMO = 'rootfs/release/bin/demo'
 IMG_MODE, IMG_MTIME = 0o755, 1750924035     # most stock images are 755; a stock asset mtime, fixed for determinism
 
 W, H = 320, 450                  # normal window under the 30 px status bar
@@ -467,366 +466,29 @@ def write_images(rootfs_xx):
         p = os.path.join(rootfs_xx, name + '.png')
         assert not os.path.exists(p), p
         if name == 'np_tint': tint_gradient().save(p, optimize=True)     # PIL PNG output has no timestamp
-        elif name == 'np_tint_idle': tint_gradient(IH).save(p, optimize=True)
         elif name == 'np_scrim': scrim_image().save(p, optimize=True)
-        elif name == 'np_scrim_lyrics': scrim_image(True).save(p, optimize=True)
-        elif name == 'np_scrim_idle': scrim_image(idle=True).save(p, optimize=True)
-        elif name == 'np_dot': dot_image().save(p, optimize=True)
         elif name.startswith('np_i_badge_'): badge_image(*(('HI-RES', I_BADGE_W['HI-RES']) if name.endswith('hires') else ('DSD', I_BADGE_W['DSD']))).save(p, optimize=True)
         elif name == 'np_shadow': shadow_image().save(p, optimize=True)
-        elif name == 'np_tip': tip_image().save(p, optimize=True)
         elif name in ('rn_live_l', 'rn_live_r'): live_bar_image(LIVE_BAR_W, name.endswith('r')).save(p, optimize=True)
         else: shutil.copyfile(os.path.join(mod_icons.PNG, name + '.png'), p)
         os.chmod(p, IMG_MODE); os.utime(p, (IMG_MTIME, IMG_MTIME))
     return list(NP_IMAGES)
 
-NP_IMAGES = sorted(mod_icons.np_names() + ['np_tint', 'np_tint_idle', 'np_scrim', 'np_scrim_lyrics', 'np_scrim_idle', 'np_dot', 'np_shadow', 'rn_live_l', 'rn_live_r', 'np_i_badge_hires', 'np_i_badge_dsd', 'np_tip'])
+NP_IMAGES = sorted(mod_icons.np_names() + ['np_tint', 'np_scrim', 'np_shadow', 'rn_live_l', 'rn_live_r', 'np_i_badge_hires', 'np_i_badge_dsd'])
 
 def added_rels(stock_rootfs=None):
     """Rootfs-relative paths of the added images (for fwtool --allow-added; all new in any tree)."""
     return [f'{IMAGES.removeprefix("rootfs/")}/{n}.png' for n in NP_IMAGES]
 
-# ---------------------------------------------------------------------------------------------- ui
-
 def each(w, states, prop, value):
     for st in states: w.set(f'style:{st}:{prop}', value)
 
 def text_style(w, px, rgb, align):
-    """Font, colour and alignment in every state: some labels on this page paint in the disable state
-    (q2-pod found the same on the Q2), so a lone normal value would not apply."""
     each(w, STATES, 'font_size', str(px)); each(w, STATES, 'text_color', rgb); each(w, STATES, 'text_align_h', align)
 
 def img_button(w, normal, pressed):
     w.set('style', 'img_btn_style')
     for st in BTN_STATES: w.set(f'style:{st}:bg_image', pressed if st == 'pressed' else normal)
-
-def move(w, x, y, ww, hh): w.x, w.y, w.w, w.h = x, y, ww, hh
-
-def hide(w):
-    """Kept in the tree (the app looks it up), shown by nobody: visible=false does not stop hit testing, so it is also insensitive."""
-    move(w, 0, 0, 0, 0); w.set('visible', 'false'); w.set('sensitive', 'false')
-
-def find(root, name):
-    w = root.find(name); assert w is not None, f'playing_page: no widget {name!r}'; return w
-
-def parent_of(root, child):
-    for w in root.walk():
-        if child in w.children: return w
-
-def apply_ui(root):
-    names = [w.name for w in root.walk() if w.name]
-    gesture, local = find(root, 'app_gesture'), find(root, 'view_local')
-    svv, sv = find(root, 'slide_view_view'), find(root, 'slide_view')
-    page1, lyr, info = (find(root, n) for n in ('view', 'view_lyrics', 'view_info'))
-    assert sv.children == [page1, lyr, info] and parent_of(root, sv) is svv and parent_of(root, svv) is local, 'unexpected playing_page layout'
-
-    root.set('style:normal:bg_color', BG)
-    # the gesture/content area fills the 450 px window (stock: 438, centred)
-    gesture.set('self_layout', f'default(x=c,y=m,w={W},h={H})'); move(gesture, 0, 0, W, H)
-    move(local, 0, 0, W, H)
-    # the gradient first: it is painted before everything else of the page and never takes a touch
-    tint = awtk_ui.Widget('image', 0, 0, W, H, [('name', 'img_np_tint'), ('image', 'np_tint'), ('draw_type', 'default'),
-                          ('clickable', 'false'), ('sensitive', 'false')])
-    local.children.insert(0, tint)
-
-    # the scrim behind the text of the lyrics and info pages (the first child: painted under the lines, never takes a touch)
-    for page, box, img in ((lyr, LSCRIM, 'np_scrim_lyrics'), (info, SCRIM, 'np_scrim')):
-        page.children.insert(0, awtk_ui.Widget('image', *box, [('name', 'img_np_scrim_' + page.name.removeprefix('view_')), ('image', img), ('draw_type', 'default'),
-                                                       ('clickable', 'false'), ('sensitive', 'false')]))
-
-    # slide_view_view spans the window down to the times row so the controls it parents (times, dots) stay
-    # inside it; later siblings (btn_return, slider, buttons) sit on top for touch
-    move(svv, 0, 0, W, SVV_H)
-    sv.set('self_layout', f'default(x=0,y=0,w=100%,h={SLIDE_H})'); move(sv, 0, 0, W, SLIDE_H)
-
-    # ---- the grabber is Back; the index, the Hi-Res tag and the album line are not on the art page
-    ret = find(root, 'btn_return'); move(ret, *RETURN); img_button(ret, 'np_grabber', 'np_grabber_down')
-    # the close tip: hidden and insensitive, in btn_return's parent just under btn_return, which becomes that parent's last child (the grabber takes the tap above the tip). Stock finds its widgets by name.
-    rp = parent_of(root, ret); assert rp is local and root.find('np_tip') is None
-    tip = awtk_ui.Widget('button', *TIP, [('name', 'np_tip'), ('enable', 'true'), ('visible', 'false'), ('sensitive', 'false')], [   # a button: a view never turns a tap into EVT_CLICK (pod_ui.modal_scrim)
-        awtk_ui.Widget('image', *TIP, [('name', 'img_np_tip'), ('image', 'np_tip'), ('draw_type', 'default'), ('clickable', 'false'), ('sensitive', 'false')]),
-        awtk_ui.Widget('label', *TIP_TEXT, [('name', 'np_tip_text'), ('sensitive', 'false')])])
-    for k, v in (('bg_color', '#00000000'), ('border_width', '0'), ('border_color', '#00000000')): each(tip, ('normal', 'pressed', 'over', 'focused', 'disable', 'selected'), k, v)   # every button state (pod_ui.modal_scrim)
-    text_style(tip.children[1], TIP_TEXT_PX, TIP_TEXT_RGB, 'center'); each(tip.children[1], STATES, 'text_align_v', 'middle')
-    each(tip.children[1], STATES, 'bg_color', TIP_CARD_RGB)   # the card's own colour behind the black text (the contrast audit needs an opaque light ground; the box lies inside the card, so nothing shows)
-    rp.children.remove(ret); rp.children += [tip, ret]
-    hide(find(root, 'img_hr'))
-    fav = find(root, 'btn_fav'); move(fav, FAV_X, BTN_Y, BTN, BTN); fav.set('style:pressed:icon', 'np_unfav_down')
-    more = find(root, 'btn_more'); move(more, MORE_X, BTN_Y, BTN, BTN); img_button(more, 'np_more', 'np_more_down')
-
-    # ---- page 1: cover, mask, title and artist under it
-    cover = find(root, 'img_playcover'); move(cover, ART_X, ART_Y, ART, ART)
-    title, artist = find(root, 'scrlabel_title'), find(root, 'scrlabel_artist')
-    for w in (title, artist): parent_of(root, w).children.remove(w)
-    move(title, M, TITLE_Y, TEXT_W, TITLE_H); text_style(title, TITLE_PX, TITLE_RGB, 'left')
-    move(artist, M, ARTIST_Y, TEXT_W, ARTIST_H); text_style(artist, META_PX, GREY, 'left')
-    page1.children += [title, artist]
-    # the star and More sit on page 1 too (same place: the page starts at the window's origin), so they slide away with the title; on top of the text for touch
-    for w in (fav, more): parent_of(root, w).children.remove(w)
-    page1.children += [fav, more]
-    # the cover's shadow: right over the cover (its hole is the art), under the title and artist; a child of page 1, so it slides away with the art.
-    # Drawn scaled to its box (1:1 here): the payload shrinks it with the cover while paused (patch/nowplaying.c np_art_place)
-    shadow = awtk_ui.Widget('image', ART_X - SHADOW_PAD, ART_Y - SHADOW_PAD, SHADOW_SIZE, SHADOW_SIZE, [('name', 'img_np_shadow'), ('image', 'np_shadow'),
-                            ('draw_type', 'scale'), ('clickable', 'false'), ('sensitive', 'false')])
-    assert cover in page1.children, 'the cover is not on page 1'
-    page1.children.insert(page1.children.index(cover) + 1, shadow)
-
-    # ---- page 2: lyrics (below the grabber, above the progress bar); page 3: info (album, genre, year, size, location)
-    lrc = find(root, 'view_lrc'); move(lrc, M, *STOCK_LRC)   # the stock list (shown only without the payload) keeps its place under the grabber's touch area
-    # our own lyrics (patch/lyrics.c, docs/modules/lyrics.md): a scroll_view (it clips its children) on the stock list's rectangle, empty in the asset, sensitive (it takes the touches: patch/lyrics.c listeners; neither axis slidable, so it never scrolls itself); the
-    # payload fills it with a pool of labels and hides view_lrc. Without the payload the stock list shows and this box is empty.
-    assert lrc in lyr.children and root.find('np_lyrics') is None
-    lyr.children.insert(lyr.children.index(lrc) + 1, awtk_ui.Widget('scroll_view', M, LYR_Y, W - 2 * M, LYR_H, [('name', 'np_lyrics'), ('floating', 'false')]))
-    # the full-screen button (patch/lyrics.c): where the cover page's More sits, over the lines for touch (right after np_lyrics: np_n_scroll stays the last child); hidden and insensitive in the asset, the payload shows it while the track has lyric rows
-    full = awtk_ui.Widget('button', MORE_X, BTN_Y, BTN, BTN, [('name', 'np_lyrics_full'), ('visible', 'false'), ('sensitive', 'false')]); img_button(full, 'np_lyrfull', 'np_lyrfull_down')
-    lyr.children.insert(lyr.children.index(root.find('np_lyrics')) + 1, full)
-    msg = find(root, 'label_lyricmsg'); move(msg, 0, LYR_Y + (LYR_H - 28) // 2, W, 28); text_style(msg, META_PX, GREY, 'center')
-    # the Find Lyrics link (patch/lyrics.c): an underlined text button right under the message, in its grey; over np_lyrics for touch (after the full-screen button). Hidden and insensitive in the asset:
-    # the payload shows it while the track has no lyric rows and the Wi-Fi is on, shrinks the button to its text plus FIND_PAD each side and sets the underline to the text's width
-    assert msg.y + msg.h == FIND_Y and root.find('np_lyrics_find') is None
-    link = awtk_ui.Widget('button', M, FIND_Y, W - 2 * M, FIND_H, [('name', 'np_lyrics_find'), ('enable', 'true'), ('visible', 'false'), ('sensitive', 'false')], [
-        awtk_ui.Widget('label', 0, 0, W - 2 * M, FIND_H, [('name', 'np_lyrics_find_text'), ('sensitive', 'false')]),
-        awtk_ui.Widget('view', FIND_PAD, FIND_LINE_Y, W - 2 * M - 2 * FIND_PAD, 1, [('name', 'np_lyrics_find_line'), ('sensitive', 'false')])])
-    for k, v in (('bg_color', '#00000000'), ('border_width', '0'), ('border_color', '#00000000')): each(link, ('normal', 'pressed', 'over', 'focused', 'disable', 'selected'), k, v)
-    text_style(link.children[0], FIND_PX, GREY, 'center'); each(link.children[0], STATES, 'text_align_v', 'middle'); each(link.children[1], STATES, 'bg_color', GREY)
-    lyr.children.insert(lyr.children.index(full) + 1, link)
-    mqa = find(root, 'img_mqa'); move(mqa, mqa.x, 22, mqa.w, mqa.h)
-    # ---- the info page (patch/nowplaying.c np_header / np_quality / np_row): stock's six labels stay as the data source, at the place their line has, 16 / 17 px, left aligned, so the page
-    # without the payload still reads; the payload hides them (hidden and insensitive) and shows its own labels, moved by measured text. Text and hairlines only, no card.
-    cy = lambda y: y - I_TOP                       # page y -> the scroll_view's
-    ty = lambda r: i_row_text_y(r)
-    li = find(root, 'label_info'); move(li, I_X, cy(ty(0) - I_PAD), I_W, I_ROW_PX + 2 * I_PAD); text_style(li, I_ROW_PX, TITLE_RGB, 'left'); li.set('sensitive', 'false')
-    album = find(root, 'label_album'); move(album, I_TEXT_X, cy(I_ALBUM_Y - I_PAD), I_TEXT_W, I_META_PX + 2 * I_PAD); text_style(album, I_META_PX, GREY, 'left')
-    for r, n in ((4, 'label_genre'), (5, 'label_year'), (6, 'label_size'), (7, 'label_location')):
-        w = find(root, n); move(w, I_X, cy(ty(r) - I_PAD), I_W, I_ROW_PX + 2 * I_PAD); text_style(w, I_ROW_PX, GREY, 'left')
-    own = []
-    def label(name, x, y, w, px, rgb, align, to=None):       # a plain label: the payload cuts a long text itself (m1_fit, np_loc_fit), an hscroll_label's clip does not follow the sliding page
-        y0, h = i_box(cy(y), px)
-        wd = awtk_ui.Widget('label', x, y0, w, h, [('name', name), ('visible', 'false'), ('sensitive', 'false')])
-        text_style(wd, px, rgb, align); each(wd, STATES, 'margin_left', '0'); each(wd, STATES, 'margin_right', '0'); (own if to is None else to).append(wd)
-    def solid(name, x, y, w, h, rgb, shown, to=None):
-        wd = awtk_ui.Widget('view', x, cy(y), w, h, [('name', name), ('sensitive', 'false')] + ([] if shown else [('visible', 'false')])); each(wd, STATES, 'bg_color', rgb); (own if to is None else to).append(wd)
-    hairs, _, _, _ = flow([True] * I_ROWS)
-    for r in range(I_ROWS): solid(f'np_i_h{r}', I_X, hairs[r], I_W, 1, HAIR, True)
-    art = awtk_ui.Widget('view', I_X, cy(I_ART_Y), I_ART, I_ART, [('name', 'np_i_art'), ('sensitive', 'false')]); each(art, STATES, 'bg_color', '#00000000'); own.append(art)
-    label('np_i_title', I_TEXT_X, I_TITLE_Y, I_TEXT_W, I_TITLE_PX, TITLE_RGB, 'left')
-    label('np_i_title2', I_TEXT_X, I_TITLE_Y + I_TITLE_LH, I_TEXT_W, I_TITLE_PX, TITLE_RGB, 'left')
-    label('np_i_artist', I_TEXT_X, I_ARTIST_Y, I_TEXT_W, I_META_PX, GREY, 'left')
-    label('np_i_album', I_TEXT_X, I_ALBUM_Y, I_TEXT_W, I_META_PX, GREY, 'left')
-    for text, name in (('HI-RES', 'np_i_badge_hires'), ('DSD', 'np_i_badge_dsd')):
-        own.append(awtk_ui.Widget('image', I_R - I_BADGE_W[text], cy(ty(0) - 1), I_BADGE_W[text], I_BADGE_H, [('name', name), ('image', name), ('draw_type', 'default'), ('visible', 'false'), ('sensitive', 'false')]))
-    for r in range(I_ROWS): label(f'np_i_k{r}', I_X, ty(r), 100, I_ROW_PX, GREY, 'left')
-    for r in range(I_ROWS):
-        if r == I_LOC_ROW: label(f'np_i_v{r}', I_X, ty(r) + I_LOC_Y - I_ROW_TEXT, I_W, I_ROW_PX, TITLE_RGB, 'left')
-        else: label(f'np_i_v{r}', I_X + 100, ty(r), I_W - 100, I_ROW_PX, TITLE_RGB, 'right')
-    label(f'np_i_v{I_ROWS}', I_X, ty(I_LOC_ROW) + I_LOC_Y - I_ROW_TEXT + I_LOC_LH, I_W, I_ROW_PX, TITLE_RGB, 'left')
-    # all of it in one scroll_view over the text area (it clips its children; not slidable, sensitive: it takes the touches, the payload moves the children and scrolls on a vertical drag, patch/nowplaying.c np_on_info_touch): the page's children but the scrim
-    scrim = info.children[0]; assert scrim.name == 'img_np_scrim_info'
-    kids = info.children[1:] + own
-    info.children[1:] = [awtk_ui.Widget('scroll_view', 0, I_TOP, W, I_BOTTOM - I_TOP, [('name', 'np_i_scroll'), ('floating', 'false')], kids)]
-
-    # ---- the notes page (patch/nowplaying.c np_notes_layout): while an episode or a book part plays it replaces the lyrics page; in the asset it is hidden and insensitive, so without the payload the lyrics page is as ever.
-    # The info page's scrim and header over one scroll_view of the same rectangle (the payload scrolls it as the info page's); the notes are one painted label np_n_body, the hint a label.
-    nk = []
-    lyr.children.insert(1, awtk_ui.Widget('image', *SCRIM, [('name', 'img_np_scrim_notes'), ('image', 'np_scrim'), ('draw_type', 'default'), ('clickable', 'false'), ('sensitive', 'false'), ('visible', 'false')]))
-    nart = awtk_ui.Widget('view', I_X, cy(I_ART_Y), I_ART, I_ART, [('name', 'np_n_art'), ('sensitive', 'false')]); each(nart, STATES, 'bg_color', '#00000000'); nk.append(nart)
-    label('np_n_title', I_TEXT_X, I_TITLE_Y, I_TEXT_W, I_TITLE_PX, TITLE_RGB, 'left', nk)
-    label('np_n_title2', I_TEXT_X, I_TITLE_Y + I_TITLE_LH, I_TEXT_W, I_TITLE_PX, TITLE_RGB, 'left', nk)
-    label('np_n_artist', I_TEXT_X, I_ARTIST_Y, I_TEXT_W, I_META_PX, GREY, 'left', nk)
-    label('np_n_album', I_TEXT_X, I_ALBUM_Y, I_TEXT_W, I_META_PX, GREY, 'left', nk)
-    solid('np_n_hair', I_X, I_ROW_Y, I_W, 1, HAIR, True, nk)
-    label('np_n_hint', I_X, I_ROW_Y + N_GAP, I_W, N_PX, GREY, 'left', nk)
-    nbody = awtk_ui.Widget('label', 0, 0, W, I_BOTTOM - I_TOP, [('name', 'np_n_body'), ('sensitive', 'false')])
-    text_style(nbody, N_PX, N_RGB, 'left'); each(nbody, STATES, 'margin_left', '0'); each(nbody, STATES, 'margin_right', '0'); nk.append(nbody)
-    lyr.children.append(awtk_ui.Widget('scroll_view', 0, I_TOP, W, I_BOTTOM - I_TOP, [('name', 'np_n_scroll'), ('floating', 'false'), ('visible', 'false'), ('sensitive', 'false')], nk))
-
-    # ---- progress bar, times, page dots
-    sl = find(root, 'slider_play'); move(sl, *SLIDER); sl.set('bar_size', str(BAR))
-    each(sl, BTN_STATES, 'bg_color', TRACK); each(sl, BTN_STATES, 'fg_color', FILL)
-    each(sl, BTN_STATES, 'round_radius', str(BAR // 2 + 1))   # the slider paint reads it for both bars; if this build ignores it the bar is square (device)
-    each(sl, BTN_STATES, 'icon', '')                          # no thumb (drag works anywhere on the bar)
-    pt, pl = find(root, 'label_playtime'), find(root, 'label_playlen')
-    move(pt, M, TIMES_Y, TIMES_W, TIMES_H); text_style(pt, TIMES_PX, GREY, 'left')
-    move(pl, W - M - TIMES_W, TIMES_Y, TIMES_W, TIMES_H); text_style(pl, TIMES_PX, GREY, 'right')
-    rem = awtk_ui.Widget('label', pl.x, pl.y, pl.w, pl.h, [('name', 'np_remaining'), ('visible', 'false')])
-    text_style(rem, TIMES_PX, GREY, 'right')
-    el = awtk_ui.Widget('label', pt.x, pt.y, pt.w, pt.h, [('name', 'np_elapsed'), ('visible', 'false')])
-    text_style(el, TIMES_PX, GREY, 'left')
-    svv.children += [rem, el]
-    idx = find(root, 'label_index'); parent_of(root, idx).children.remove(idx)   # stock's "%d/%d": stays hidden so stock's track-change write never flashes over Center Info
-    move(idx, M + TIMES_W, TIMES_Y, W - 2 * (M + TIMES_W), TIMES_H); text_style(idx, TIMES_PX, GREY, 'center')
-    idx.set('visible', 'false'); idx.set('sensitive', 'false'); svv.children.append(idx)
-    ctr = awtk_ui.Widget('label', idx.x, idx.y, idx.w, idx.h, [('name', 'np_center'), ('visible', 'false'), ('sensitive', 'false')])   # Center Info (Track Position or Audio Quality's numbers), ours alone
-    text_style(ctr, TIMES_PX, GREY, 'center'); svv.children.append(ctr)
-    qc = awtk_ui.Widget('label', idx.x, idx.y, idx.w, idx.h, [('name', 'label_qcodec'), ('visible', 'false'), ('sensitive', 'false')])   # Audio Quality's codec, dim, left of the numbers (np_center)
-    text_style(qc, TIMES_PX, QDIM, 'left'); svv.children.append(qc)
-    for w in (pt, pl, rem, el): w.set('sensitive', 'false')   # decoration; patch/nowplaying.c swaps the stock times and ours
-    dots = find(root, 'slide_indicator'); move(dots, *DOTS)
-    dots.set('size', str(DOTS[3])); dots.set('spacing', '10')
-    dots.set('style:normal:selected_fg_color', DOT_ON); dots.set('style:normal:fg_color', DOT_OFF)
-
-    # ---- transport row
-    vb = find(root, 'view_buttons'); move(vb, 0, ROW_Y, W, ROW_H)
-    for n, (x, w) in SLOTS.items():
-        b = find(root, n); b.set('self_layout', f'default(x={x},y=0,w={w},h=100%)'); move(b, x, 0, w, ROW_H)
-    img_button(find(root, 'btn_prev'), 'np_prev', 'np_prev_down')
-    img_button(find(root, 'btn_next'), 'np_next', 'np_next_down')
-    img_button(find(root, 'btn_queue'), 'np_playqueue', 'np_playqueue_down')
-    wait = find(root, 'image_wait'); x, w = SLOTS['btn_play']; move(wait, x + (w - 50) // 2, (ROW_H - 50) // 2, 50, 50)
-    # decorative widgets on top of controls: this AWTK hit-tests hidden widgets too, so they must not take
-    # touches (stock: the spinner covers the play button's centre, the A-B markers lie over the slider)
-    for n in ('image_wait', 'img_repeata', 'img_repeatb'): find(root, n).set('sensitive', 'false')
-    for n in ('img_repeata', 'img_repeatb'): w = find(root, n); move(w, SLIDER[0], SLIDER[1] + SLIDER[3] // 2 + 7, w.w, w.h)
-
-    after = [w.name for w in root.walk() if w.name]
-    assert sorted(set(names)) == sorted(set(after) - {'img_np_tint', 'np_remaining', 'np_elapsed', 'img_np_scrim_lyrics', 'img_np_scrim_info', 'img_np_shadow', 'np_lyrics', 'np_lyrics_full', 'np_lyrics_find', 'np_lyrics_find_text', 'np_lyrics_find_line', 'np_i_scroll', 'np_tip', 'img_np_tip', 'np_tip_text', 'np_center', 'label_qcodec'} - set(N_NAMES) - {w.name for w in own}), 'a widget name was lost'
-    assert album in find(root, 'np_i_scroll').children
-    return root
-
-# ---------------------------------------------------------------------------------------------- the A-B markers (demo)
-
-def marker_edits():
-    """address -> (stock word, new word)."""
-    bar_centre = SLIDER[1] + SLIDER[3] // 2
-    new = {MARKER_X_SCALE: (MARKER_WORDS[MARKER_X_SCALE] & 0xffff0000) | SLIDER[2],
-           MARKER_X_OFFSET: (MARKER_WORDS[MARKER_X_OFFSET] & 0xffff0000) | SLIDER[0],
-           **{a: (MARKER_WORDS[a] & 0xffff0000) | (bar_centre + 7) for a in MARKER_Y}}
-    return {a: (MARKER_WORDS[a], w) for a, w in new.items()}
-
-def patch_markers(out):
-    from mod_lockscreen import va_to_off
-    path = os.path.join(out, DEMO); b = bytearray(open(path, 'rb').read())
-    for va, want in {**MARKER_PINS, **MARKER_WORDS}.items():
-        got = struct.unpack_from('<I', b, va_to_off(b, va))[0]
-        if got != want: raise SystemExit(f'{DEMO}: {va:#x} = {got:#010x}, expected the stock {want:#010x} (A-B marker code)')
-    for va, (_, new) in marker_edits().items():
-        assert new & 0xffff0000 == MARKER_WORDS[va] & 0xffff0000 and 0 < new & 0xffff < 0x8000
-        struct.pack_into('<I', b, va_to_off(b, va), new)
-    write_keep_mode(path, bytes(b))
-
-# ---------------------------------------------------------------------------------------------- touch check
-
-# view_dlna (full-size, last child) is shown/hidden *and* enabled/disabled by playing_choiceshowpage; in local
-# playback it is disabled, so the model leaves it out as the device does.
-RUNTIME_DISABLED = {'view_dlna'}
-PROBES = ['btn_return', 'btn_more', 'btn_fav', 'slider_play', *SLOTS]
-
-def _rect(w, parent_rect, dx=0):
-    px, py, pw, ph = parent_rect
-    sl = w.get('self_layout', '')
-    ww = pw if 'w=100%' in sl else w.w
-    hh = ph if 'h=100%' in sl else w.h
-    return (px + w.x + dx, py + w.y, ww, hh)
-
-def hit(w, rect, x, y):
-    """demo's widget_find_target_default (docs/architecture.md): children from the top, the first with enable and
-    sensitive set that contains the point; `visible` is not looked at."""
-    for i, c in reversed(list(enumerate(w.children))):
-        if c.get('sensitive') == 'false' or c.get('enable') == 'false' or c.name in RUNTIME_DISABLED: continue
-        r = _rect(c, rect, i * rect[2] if w.type == 'slide_view' else 0)      # slide_view: page i at x = i * width
-        if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]:
-            return hit(c, r, x, y)
-    return w
-
-def check_touch(root):
-    """Every control's centre must reach that control; the cover and the title rows must reach the slide_view (swipe)."""
-    rects = {}
-    def collect(w, rect):
-        for i, c in enumerate(w.children):
-            r = _rect(c, rect, i * rect[2] if w.type == 'slide_view' else 0); rects[c.name] = r; collect(c, r)
-    collect(root, (0, 0, W, H))
-    sv = find(root, 'slide_view')
-    def inside(t, anc): return t is anc or any(inside(t, c) for c in anc.children)
-    for n in PROBES:
-        x, y, w, h = rects[n]; t = hit(root, (0, 0, W, H), x + w // 2, y + h // 2)
-        assert inside(t, find(root, n)), f'touch at the centre of {n} lands on {t.name or t.type}'
-        assert w >= 44 and h >= 30 and (n == 'slider_play' or h >= 44), f'{n}: touch target {w}x{h} too small'
-    hr = find(root, 'img_hr'); assert hr.w == 0 and hr.h == 0 and hr.get('sensitive') == 'false' and hr.get('visible') == 'false', 'img_hr must stay out of the way'
-    li = find(root, 'label_index'); assert (li.x, li.y, li.w, li.h) == (M + TIMES_W, TIMES_Y, W - 2 * (M + TIMES_W), TIMES_H) and li.get('sensitive') == 'false' and li.get('visible') == 'false', 'label_index sits between the times, invisible and insensitive'
-    ct = find(root, 'np_center'); assert (ct.x, ct.y, ct.w, ct.h) == (li.x, li.y, li.w, li.h) and ct.get('sensitive') == 'false' and ct.get('visible') == 'false', 'np_center has label_index\'s box, invisible and insensitive'
-    qc = find(root, 'label_qcodec'); assert (qc.x, qc.y, qc.w, qc.h) == (li.x, li.y, li.w, li.h) and qc.get('sensitive') == 'false' and qc.get('visible') == 'false', 'label_qcodec has label_index\'s box, invisible and insensitive'
-    for x, y in ((W // 2, ART_Y + ART // 2), (ART_X + 8, ART_Y + ART - 8), (M + 20, TITLE_Y + TITLE_H // 2), (M + 20, ARTIST_Y + ARTIST_H // 2)):
-        t = hit(root, (0, 0, W, H), x, y)
-        assert inside(t, sv), f'touch at ({x},{y}) on the cover page lands on {t.name or t.type}, not the slide_view'
-    # the decoration never takes a touch
-    tip = find(root, 'np_tip'); kids = parent_of(root, tip).children
-    assert tip.get('visible') == 'false' and tip.get('sensitive') == 'false' and kids[-2:] == [tip, find(root, 'btn_return')], 'np_tip is hidden and insensitive, just under btn_return, the last child: the grabber takes the tap above the tip'
-    for n in ('img_np_tint', 'img_np_tip', 'np_tip_text', 'img_np_scrim_lyrics', 'img_np_scrim_info', 'img_np_shadow', 'np_remaining', 'np_elapsed', 'label_info', 'label_playtime', 'label_playlen', 'img_repeata', 'img_repeatb', 'image_wait'):
-        assert find(root, n).get('sensitive') == 'false', f'{n} must be insensitive'
-    for w in find(root, 'view_info').walk():
-        if w.name and w.name.startswith(('np_i_', 'img_np_hair')) and w.name != 'np_i_scroll': assert w.get('sensitive') == 'false', f'{w.name} must be insensitive'
-    for n in N_NAMES: assert find(root, n).get('sensitive') == 'false', f'{n} must be insensitive in the asset (the payload makes the scroll_view sensitive while the notes page shows)'
-    for n in ('np_n_scroll', 'img_np_scrim_notes'): assert find(root, n).get('visible') == 'false', f'{n} is hidden in the asset: without the payload the lyrics page is as ever'
-    assert find(root, 'view_lyrics').children[0].name == 'img_np_scrim_lyrics' and find(root, 'view_lyrics').children[1].name == 'img_np_scrim_notes' and find(root, 'view_lyrics').children[-1].name == 'np_n_scroll', 'the notes page lies over the lyrics page'
-    sc = find(root, 'np_i_scroll'); assert sc.get('sensitive') != 'false', 'np_i_scroll takes the touches'
-    assert all(sc.get(k, 'false') == 'false' for k in ('xslidable', 'yslidable')), 'np_i_scroll never scrolls itself'
-    assert [c.name for c in sv.children].index('view_info') == I_PAGE, 'the info page is the third page of the slide_view'
-    for x, y in ((W // 2, I_TOP + 10), (W // 2, I_BOTTOM - 10), (I_X + 4, I_TOP + 120)):
-        t = hit(find(root, 'view_info'), (0, 0, W, H), x, y)      # (the page alone: hit() reaches the slide_view's first page only from the root)
-        assert inside(t, sc), f'touch at ({x},{y}) on the info page lands on {t.name or t.type}, not np_i_scroll'
-    return [(n, rects[n]) for n in PROBES]
-
-# ---------------------------------------------------------------------------------------------- page theme
-
-ICONS = {'btn_imgrandom_style': 'np_random', 'btn_imgcycle_style': 'np_cycle', 'btn_imgcycle1_style': 'np_cycle1',
-         'btn_imgorder_style': 'np_order', 'btn_imgfav_style': 'np_fav', 'btn_imgunfav_style': 'np_unfav'}
-# The page theme's styles btn_imgsave_style / btn_imgunsave_style are the fav / unfav ones with the bookmark icons (patch/nowplaying.c np_fav_sync swaps them in while an episode plays, and the widget's
-# own pressed icon, stock's inline style:pressed:icon which the page sets above, to np_unsave_down).
-SAVE = {'btn_imgfav_style': ('btn_imgsave_style', 'np_save'), 'btn_imgunfav_style': ('btn_imgunsave_style', 'np_unsave')}
-# play/pause: the app swaps btn_play between these default.bin styles; page-local copies win (the window
-# theme is searched first) and leave default.bin, and every other page's play button, untouched.
-SPEED_STYLES = 4   # PC_SPEEDS (patch/offsets.inc): btn_imgspeed0_style .. 3, icons np_speed0 .. 3
-PLAY = {'btn_imgplay_style': ('np_play', 'np_play_down'), 'btn_imgpause_style': ('np_pause', 'np_pause_down')}
-
-def apply_style(th):
-    for name, icon in ICONS.items():
-        ss = th.find('button', name); assert len(ss) == 5, name
-        for s in ss: s.set('icon', icon)
-    for name, (new, icon) in SAVE.items():
-        assert not th.find(style=new), f'{new} already in the page theme'
-        for t in th.find('button', name):
-            s = awtk_style.Item('button', new, t.state, list(t.props))
-            s.set('icon', icon); th.items.append(s)
-    template = th.find('button', 'btn_imgrandom_style')
-    for i in range(SPEED_STYLES):   # the play mode button as an episode's or a book's speed button (patch/nowplaying.c np_mode_sync): the mode styles with the speed's text image
-        name = f'btn_imgspeed{i}_style'; assert not th.find(style=name), f'{name} already in the page theme'
-        for t in template:
-            s = awtk_style.Item('button', name, t.state, list(t.props)); s.set('icon', f'np_speed{i}'); th.items.append(s)
-    for name, (icon, down) in PLAY.items():
-        assert not th.find(style=name), f'{name} already in the page theme'
-        for t in template:
-            s = awtk_style.Item('button', name, t.state, list(t.props))
-            s.set('icon', down if t.state == 'pressed' else icon); th.items.append(s)
-    # lyrics: other lines quiet grey, the current one off-white (stock: white / orange #FE7E40)
-    for name, rgb in (('listitem_lyric_style', LYR_DIM), ('listitem_sellyric_style', FG)):
-        assert not th.find(style=name)
-        for st in BTN_STATES:
-            s = awtk_style.Item('list_item', name, st)
-            s.set('text_align_h', 1, awtk_style.T_INT32)       # as default.bin (centre)
-            s.set_color('bg_color', '#00000000'); s.set_color('border_color', '#00000000')
-            s.set('font_size', 18); s.set_color('text_color', rgb); th.items.append(s)
-    # our lyrics page's labels (patch/lyrics.c np_lyric_style, bold face / np_lyric_cjk_style, default font): white, as label styles (a style is found by widget type and name)
-    for name, (face, px, spacer) in LYRIC_SIZE_STYLES.items():
-        assert not th.find(style=name)
-        for st in BTN_STATES:
-            s = awtk_style.Item('label', name, st)
-            s.set('text_align_h', LYR_LEFT, awtk_style.T_INT32)       # left, the Apple Music lyrics look (the hidden stock list_item styles stay centred)
-            s.set_color('bg_color', '#00000000'); s.set_color('border_color', '#00000000')
-            s.set('font_size', px); s.set('spacer', spacer, awtk_style.T_INT32); s.set_color('text_color', LYR_WHITE)
-            if face: s.set('font_name', face)
-            s.set('margin_left', LYR_MARGIN_L, awtk_style.T_INT32); s.set('margin_right', LYR_MARGIN_R, awtk_style.T_INT32)
-            if lyr_vmargin(spacer) != LYR_DEFAULT_MARGIN:
-                s.set('margin_top', lyr_vmargin(spacer), awtk_style.T_INT32); s.set('margin_bottom', lyr_vmargin(spacer), awtk_style.T_INT32)
-            th.items.append(s)
-    return th
-
-def edit_style(path):
-    old = open(path, 'rb').read()
-    th = awtk_style.parse(old)
-    assert awtk_style.serialize(th) == old, f'{path}: style round trip is not byte-exact'
-    new = awtk_style.serialize(apply_style(th))
-    write_keep_mode(path, new)
-    return old, new
 
 # ---------------------------------------------------------------------------------------------- main
 
@@ -839,13 +501,8 @@ def main():
     xx = os.path.join(out, IMAGES)
     clash = [n for n in added_rels() if os.path.exists(os.path.join(out, 'rootfs', n))]
     assert not clash, f'np_* images already present (tree already modded?): {clash}'
-    old, new, root = edit_ui(os.path.join(out, UI), lambda r: check_touch(apply_ui(r)))
-    sold, snew = edit_style(os.path.join(out, STYLE))
     imgs = write_images(xx)
-    patch_markers(out)
     size = sum(os.path.getsize(os.path.join(xx, n + '.png')) for n in imgs)
-    print(f'nowplaying: {UI} {len(old)} -> {len(new)} bytes; {STYLE} {len(sold)} -> {len(snew)} bytes; '
-          f'{len(imgs)} images added ({size} bytes); {DEMO}: A-B markers x {SLIDER[0]} + pos * {SLIDER[2]} / len, y '
-          f'{SLIDER[1] + SLIDER[3] // 2 + 7} ({len(marker_edits())} immediates)')
+    print(f'nowplaying: {len(imgs)} images added ({size} bytes); stock {UI}, {STYLE} and A-B markers kept')
 
 if __name__ == '__main__': main()

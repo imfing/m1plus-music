@@ -135,20 +135,6 @@ def brightness_tests(ctx):
     pins = {a: w for a, w, _ in pod.LOCKSCREEN_PINS}
     expect(pins.get(0x4a4e0c) == 0x2405011d and pins.get(0x4a4e1c) == 0x24c651a4 and pins.get(0x4a4e20) == 0x2405011c and pins.get(0x4a4e30) == 0x24c650d8 and all(a in pins for a in (B_REFRESH, B_CHANGED, B_CHANGING, 0x4a5118, 0x4a51e0)),
            'stock\'s own bindings (0x11d -> 0x4a51a4, 0x11c -> 0x4a50d8), the three entries and the 0 .. 100 tests are pinned')
-    # the payload: refresh first, then the two handlers on the slider with the window as their context, as stock's page binds them
-    m = DM(); s = m.widget('slider_brightness'); m.widget('label_brightness'); m.setword(LIGHTNESS, 42)
-    m.call(PSYMS['disp_opened'], a0=WIN, count=2000000)
-    seq = [c for c in m.calls if c[0] in ('slider_set_value', 'widget_on')]
-    expect(seq == [('slider_set_value', s, 42.0), ('widget_on', s, 0x11d, B_CHANGING, WIN), ('widget_on', s, 0x11c, B_CHANGED, WIN)] and not saves(m), f'the page opens: stock\'s refresh (the slider at 42), then stock\'s handlers bound; nothing saved ({seq})')
-    m.setword(LIGHTNESS, 80); m.call(PSYMS['disp_refresh'], a0=WIN, count=2000000)
-    expect([c for c in m.calls if c[0] == 'slider_set_value'] == [('slider_set_value', s, 80.0)], 'back in front: stock\'s refresh again, the slider follows the word (the pull-down changes it)')
-    for missing in ('slider_brightness', 'label_brightness'):
-        m = DM(); m.widget('label_brightness' if missing == 'slider_brightness' else 'slider_brightness')
-        m.call(PSYMS['disp_opened'], a0=WIN, count=2000000); m.call(PSYMS['disp_refresh'], a0=WIN, count=2000000)
-        expect(not [c for c in m.calls if c[0] in ('slider_set_value', 'widget_on')], f'a page without {missing}: nothing bound, nothing called')
-    m = DM(); m.call(PSYMS['disp_opened'], a0=0, count=200000)
-    expect(not m.calls, 'no window: nothing')
-
     # stock's code on our widget names: the refresh sets our slider from the word; a drag stores the word and the pending flag only; the release sets the backlight and saves
     def real(lightness):
         m = DM(); m.setword(LIGHTNESS, lightness)
@@ -211,106 +197,40 @@ def settings_tests(ctx):
     expect(all(pod_i18n.key_for(t) is None for t in TEXTS[1:]) and pod_i18n.key_for('Never') == 'Never', '15s .. 5min are plain texts, Never is a key')
     expect([mod_icons.CARD_GLYPHS[k] for k in ('Screen Timeout', 'Lock Screen', 'LED Light')] == ['timer', 'lock', 'lightbulb'] and 'Follow Screen' not in mod_icons.CARD_GLYPHS, 'the glyphs (Follow Screen has none on the LED Light page)')
 
-    def page(index, nrows, kinds=('pod_check', 'pod_label'), **state):
-        m = machine(**state)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ('pod_row',) + tuple(kinds) for i in range(nrows)])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, index)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
+    def val_str(m, act, arg=0):
+        buf = m.alloc(64); m.call(PSYMS['pod_value_str'], a0=act, a1=arg, a2=buf, a3=64, count=2000000)
+        return m.read_cstr(buf)
 
-    def checks(m, n):
-        out = []
-        for i in range(n):
-            v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-            out.append(v[-1] if v else None)
-        return out
-    # the Screen Timeout picker
     for mode in range(5):
-        m = page(P.LIGHTTIME_PAGE_INDEX, 5, mode=mode)
-        expect(('window_open', L.key) in m.calls and checks(m, 5) == [int(i == mode) for i in range(5)] and not saves(m), f'the word {mode}: the picker\'s check {checks(m, 5)}, nothing written')
-    m = page(P.LIGHTTIME_PAGE_INDEX, 5, mode=2)
-    m.click('pod_row4')
-    expect(m.word(MODE) == 4 and saves(m) == [('write_int_config', 4, 'SYSSET', 'LIGHTTIME'), ('reset_poweroptions_timer', 0, 0, 1)] and checks(m, 5) == [0, 0, 0, 0, 1], 'a tap on 5min: stock\'s word, save and countdown, the check follows')
-    m.calls = []; m.click('pod_row4')
-    expect(m.word(MODE) == 4 and not saves(m), 'a tap on the chosen row writes nothing')
-    m.click('pod_row0')
-    expect(m.word(MODE) == 0 and saves(m)[-2:] == [('write_int_config', 0, 'SYSSET', 'LIGHTTIME'), ('reset_poweroptions_timer', 0, 0, 1)] and checks(m, 5) == [1, 0, 0, 0, 0], 'Never: index 0')
-    # the LED Light picker
-    for led in range(3):
-        m = page(P.LED_PAGE_INDEX, 4, led=led)
-        expect(('window_open', E.key) in m.calls and checks(m, 4) == [int(i == led) for i in range(4)] and not saves(m), f'the byte {led}: the LED picker\'s check {checks(m, 4)}, nothing written')
-    m = page(P.LED_PAGE_INDEX, 4, led=0)
-    m.click('pod_row2')
-    expect(m.byte(LED) == 2 and saves(m) == [('write_int_config', 2, 'SYSSET', 'ATMOSPHERELEDMODE'), ('reset_atmosphereled_rgb', 2)] and checks(m, 4) == [0, 0, 1, 0], 'a tap on Blue: stock\'s byte, save and lamp call, the check follows')
-    m.click('pod_row0')
-    expect(m.byte(LED) == 0 and saves(m) == [('write_int_config', 0, 'SYSSET', 'ATMOSPHERELEDMODE'), ('reset_atmosphereled_rgb', 0)] and checks(m, 4) == [1, 0, 0, 0], 'Off: the lamp call with the byte 0')
-    # the Display page: the two values, the switch, the Lock Screen row, the brightness card
-    DK = ('pod_value', 'pod_label', 'pod_switch')
-
-    def value(m, i):
-        got = [(c[0], c[2]) for c in m.calls if c[0] in ('widget_set_text_utf8', 'widget_set_tr_text') and c[1] == m.widgets[f'pod_value{i}']]
-        return got, [t for n, t in got if n == 'widget_set_tr_text']   # (the machine records a translated text as a plain one too)
-    for mode in range(5):
-        got, tr = value(page(P.DISPLAY_PAGE_INDEX, 4, DK, mode=mode), 0)
-        expect(tr == (['Never'] if mode == 0 else []) and got[-1][1] == TEXTS[mode] and len(got) == 1 + len(tr), f'the word {mode}: the Screen Timeout row shows {got}')
+        m = machine(mode=mode)
+        expect(val_str(m, P.ACT_LIGHT, P.LIGHTTIME_PAGE_INDEX) == TEXTS[mode]
+               and [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_LIGHTSET, a1=i, count=200000) for i in range(5)] == [int(i == mode) for i in range(5)] and not saves(m),
+               f'the word {mode}: Screen Timeout value and picker check match, nothing written')
+    m = machine(mode=2)
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_LIGHTSET, a1=4, count=2000000) == 0 and m.word(MODE) == 4
+           and saves(m) == [('write_int_config', 4, 'SYSSET', 'LIGHTTIME'), ('reset_poweroptions_timer', 0, 0, 1)], 'pod_pick_choose(ACT_LIGHTSET, 4): stock\'s word, save and countdown')
     for led, want in ((0, 'Off'), (1, 'Green'), (2, 'Blue'), (7, 'Off')):
-        got, tr = value(page(P.DISPLAY_PAGE_INDEX, 4, DK, led=led), 3)
-        expect(tr == [want], f'the byte {led}: the LED Light row shows {tr}')
-
-    def sw_images(m): return [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets['pod_switch4']]
-    for st, img in ((0, 'sset_off'), (1, 'sset_on')):
-        m = page(P.LED_PAGE_INDEX, 6, DK, follow=st)
-        expect(sw_images(m) == [img] and not saves(m), f'Follow Screen opens {img} with the byte {st}, nothing written')
-    m = page(P.LED_PAGE_INDEX, 6, DK, follow=0)
-    m.click('pod_row4')
-    expect(m.byte(FOLLOW) == 1 and saves(m) == [('write_int_config', 1, 'SYSSET', 'LEDFOLLOWSCREEN')] and sw_images(m) == ['sset_on'], 'a tap turns Follow Screen on: the byte, the save, the switch')
-    m.click('pod_row4')
-    expect(m.byte(FOLLOW) == 0 and saves(m) == [('write_int_config', 0, 'SYSSET', 'LEDFOLLOWSCREEN')] and sw_images(m) == ['sset_off'], 'and off again')
-    m = page(P.DISPLAY_PAGE_INDEX, 4, DK); m.calls = []
-    m.click('pod_row1')
-    expect([c[1] for c in m.calls if c[0] == 'window_open'] == [P.LOCK_PAGE.key] and 'navigator_to' not in m.names(), 'the Lock Screen row opens our Lock Screen page')
-    m = machine(); m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer', 'slider_brightness', 'label_brightness'])}
-    row = m.alloc(12); m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.DISPLAY_PAGE_INDEX)
-    m.call(PSYMS['on_row'], a0=row, count=6000000)
-    s = m.widgets['slider_brightness']
-    expect([c[1:4] for c in m.calls if c[0] == 'widget_on' and c[1] == s] == [(s, 0x11d, B_CHANGING), (s, 0x11c, B_CHANGED)] and 'slider_set_value' in m.names(), 'opening the Display page binds stock\'s handlers to the slider and refreshes it')
-    # the assets
-    raw = os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
-    dt = awtk_ui.parse(open(os.path.join(raw, 'm1plus_display.bin'), 'rb').read())
-    pt = awtk_ui.parse(open(os.path.join(raw, 'm1plus_lighttime.bin'), 'rb').read())
-    et = awtk_ui.parse(open(os.path.join(raw, 'm1plus_ledlight.bin'), 'rb').read())
-    st = awtk_ui.parse(open(os.path.join(raw, 'm1plus_settings.bin'), 'rb').read())
-    pd = awtk_ui.parse(open(os.path.join(raw, 'dialog/dropdown_dialog.bin'), 'rb').read())
-    expect([dt.find(f'pod_row{i}').find('pod_icon').get('image') for i in range(4)] == ['pod_ci_timer', 'pod_ci_lock', 'pod_ci_rotate_ccw_square', 'pod_ci_lightbulb'] and dt.find('label_title').get('tr_text') == 'Display'
-           and st.find(f'pod_row{di}').find('pod_icon').get('image') == 'pod_ci_sun', 'the page asset: the four glyphs and the title')
-    fr = et.find('pod_row4')
-    expect(fr is not None and fr.find('pod_icon') is None and fr.find('pod_switch4') is not None and fr.find('pod_label4').x == et.find('pod_label5').x == et.find('pod_label0').x,
-           'the LED Light asset: Follow Screen is a glyph-less switch row, its label where the Theme row\'s and the choices\' are')
-    sl, lab, ps = dt.find('slider_brightness'), dt.find('label_brightness'), pd.find('slider_backlight')
-    look = lambda w: {k: v for k, v in w.props if (k.startswith('style:') and not k.endswith(':icon')) or k in ('slide_with_bar', 'dragger_size', 'dragger_adapt_to_icon')}
-    expect(sl is not None and sl.type == 'slider' and sl.get('max') == '100' and sl.get('step') == '1' and (sl.w, sl.h) == (ps.w, ps.h) and look(sl) == look(ps),
-           'the slider: stock\'s name and its 0 .. 100 range, the size, the track and the fill of the pull-down\'s brightness slider')
+        m = machine(led=led)
+        expect(val_str(m, P.ACT_LED, P.LED_PAGE_INDEX) == want
+               and [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_LEDSET, a1=i, count=200000) for i in range(4)] == [int(i == (led if led < 3 else 0)) for i in range(4)] and not saves(m),
+               f'the byte {led}: LED Light value and picker check match')
+    for st in (0, 1):
+        m = machine(follow=st)
+        expect(m.call(PSYMS['pod_switch_get'], a0=P.ACT_LEDFOLLOW, count=200000) == st and not saves(m), f'Follow Screen state {st}')
+    m = machine(follow=0)
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_LEDFOLLOW, count=2000000) == 1 and m.byte(FOLLOW) == 1 and saves(m) == [('write_int_config', 1, 'SYSSET', 'LEDFOLLOWSCREEN')], 'Follow Screen toggle on')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_LEDFOLLOW, count=2000000) == 0 and m.byte(FOLLOW) == 0 and saves(m) == [('write_int_config', 0, 'SYSSET', 'LEDFOLLOWSCREEN')], 'Follow Screen toggle off')
+    # slider thumb PNG asset
     from PIL import Image
     img = lambda n: Image.open(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', n + '.png')).convert('RGBA')
     th, track = img('pod_sl_thumb'), img('drop_bg')
     box = th.getchannel('A').point(lambda a: 255 if a >= 250 else 0).getbbox()
-    expect({v for k, v in sl.props if k.endswith(':icon')} == {'pod_sl_thumb'} and sl.get('bar_size') == str(track.height) == '6' and mod_icons.SLIDER_THUMB == ('pod_sl_thumb', 38, 24, 38, 34) and th.size == (38, 34)
+    expect(track.height == 6 and mod_icons.SLIDER_THUMB == ('pod_sl_thumb', 38, 24, 38, 34) and th.size == (38, 34)
            and (box[2] - box[0], box[3] - box[1]) in ((38, 24), (38, 22)) and th.getpixel((19, 17)) == (255, 255, 255, 255) and th.getpixel((0, 0))[3] == 0 and 0 < th.getpixel((19, 31))[3] < 255,
            f'the thumb: our white capsule (38 x 24 in a 38 x 34 canvas, a soft shadow under it) on a bar as high as the track image ({box})')
     expect(th.getpixel((0, 17))[3] == th.getpixel((th.width - 1, 17))[3] == 255,
            'the capsule reaches both sides of its canvas: AWTK\'s dragger is the icon\'s width and travels 0 .. slider w - icon w over a track drawn 0 .. slider w, '
            'so a side margin left track showing past the thumb at the minimum and the maximum (the slider looked as if it could go further)')
-    expect(lab is not None and lab.get('visible') == 'false' and lab.get('sensitive') == 'false', 'label_brightness (stock\'s refresh needs it) is hidden and insensitive')
-    card = dt.find('pod_bright')
-    expect(card.h == dt.find('pod_row0').h and [card.find(n).get('image') for n in ('pod_bright_lo', 'pod_bright_hi')] == ['drop_lighticon0', 'drop_lighticon1']
-           and card.find('pod_bright_lo').x == dt.find('pod_row0').find('pod_icon').x + 2 and sl.x == dt.find('pod_label0').x and card.find('pod_bright_hi').x + card.find('pod_bright_hi').w == 296,
-           'the card: a row high, the small sun in the glyph column, the slider from the label column, the large sun at the card\'s right padding')
-    for tree, n, title, first in ((pt, 5, 'Screen Timeout', 'Never'), (et, 4, 'LED Light', 'Off')):
-        expect(all(tree.find(f'pod_check{i}').get('visible') == 'false' and tree.find(f'pod_check{i}').get('sensitive') == 'false' for i in range(n)) and tree.find('label_title').get('tr_text') == title
-               and tree.find('pod_label0').get('tr_text') == first, f'the {title} picker asset: {n} rows, a hidden insensitive check each')
-    expect([pt.find(f'pod_label{i}').get('text') for i in range(1, 5)] == list(TEXTS[1:]) and [et.find(f'pod_label{i}').get('tr_text') for i in range(4)] == ['Off', 'Green', 'Blue', 'Dynamic'],
-           'the times as stock writes them; the lamp modes translated')
 
 
 class RM(DM):
@@ -362,24 +282,12 @@ def rotate_tests(ctx):
     expect(pod_i18n.key_for('Screen Rotation') == 'Screen Rotation' and all(pod_i18n.TEXT['Screen Rotation'][loc] for loc in pod_i18n.LOCALES) and mod_icons.CARD_GLYPHS['Screen Rotation'] == 'rotate-ccw-square',
            'the label is our short key (stock\'s system_scrotate is 190 px in Spanish, a switch row has 173), the glyph rotate-ccw-square')
 
-    def page(**state):
-        m = RM(**state)
-        m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ('pod_row', 'pod_value', 'pod_label', 'pod_switch') for i in range(4)])}
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.DISPLAY_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
-
-    def images(m): return [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets['pod_switch2']]
-    for word, img in ((0, 'sset_off'), (1, 'sset_on')):
-        m = page(word=word)
-        expect(images(m) == [img] and not rot_calls(m), f'the word {word}: the switch opens {img}, nothing written')
-    m = page(word=0); m.calls = []; m.click('pod_row2')
-    expect(m.state() == (1, 1) and rot_calls(m) == [('write_int_config', 1, 'SYSSET', 'ROTATEMODE'), ('tk_set_lcd_orientation', 180)] and images(m)[-1] == 'sset_on', f'a tap turns 180 degrees on: the word, the save, the orientation, the flag, the switch ({rot_calls(m)})')
-    m.calls = []; m.click('pod_row2')
-    expect(m.state() == (0, 1) and rot_calls(m) == [('write_int_config', 0, 'SYSSET', 'ROTATEMODE'), ('tk_set_lcd_orientation', 0)] and images(m)[-1] == 'sset_off', 'and back to 0 degrees')
-    m = page(word=0); m.setword(ROT, 1); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(images(m)[-1] == 'sset_on' and not rot_calls(m), 'back in front: the switch shows the word stock\'s page set, nothing written')
+    for word in (0, 1):
+        m = RM(word=word)
+        expect(m.call(PSYMS['pod_switch_get'], a0=P.ACT_ROTATE, count=200000) == word and not rot_calls(m), f'the word {word}: pod_switch_get(ACT_ROTATE) is {word}, nothing written')
+    m = RM(word=0)
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_ROTATE, count=2000000) == 1 and m.state() == (1, 1) and rot_calls(m) == [('write_int_config', 1, 'SYSSET', 'ROTATEMODE'), ('tk_set_lcd_orientation', 180)], f'toggle turns 180 degrees on ({rot_calls(m)})')
+    expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_ROTATE, count=2000000) == 0 and m.state() == (0, 1) and rot_calls(m) == [('write_int_config', 0, 'SYSSET', 'ROTATEMODE'), ('tk_set_lcd_orientation', 0)], 'and back to 0 degrees')
 
 
 SECTIONS = [timeout_tests, led_tests, brightness_tests, settings_tests, rotate_tests]

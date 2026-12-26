@@ -1,8 +1,10 @@
 # Subsonic (Navidrome)
 
 **Sources:** `patch/sbnet.c`, `patch/sbparse.c`, `patch/sbapi.c`, `patch/sbdl.c`,
-`patch/libsrc.c`, `patch/sbsrc.c`, `patch/ndroot.c`, `patch/ndserver.c`; builders
-`tools/pod_nd.py`, `tools/pod_ndserver.py`.
+`patch/libsrc.c`, `patch/sbsrc.c`, `patch/ndroot.c` / `patch/ndfolders.c` (entries), `patch/lvnd.c` +
+`patch/lvgl/lvlist.c` (LVGL root and folders pages), `patch/lvndsrv.c` + `patch/lvgl/lvcard.c` +
+`patch/lvkb.c` (LVGL Server and Sign In pages), `patch/ndserver.c` (entries and AWTK fallback);
+AWTK fallback builders `tools/pod_nd.py`, `tools/pod_ndserver.py`.
 
 Subsonic (Navidrome, Gonic, Airsonic and any Subsonic-compatible server) is a **library
 source**: the root page is a menu, and the library pages are our own Albums, album, Artists,
@@ -24,17 +26,21 @@ after a download.
   re-read every 4 s. Rows: Albums, Artists, Songs, Playlists, Favorites, Downloaded, then a grey
   footer with the song total. The large title collapses like every large-title page.
 - The navbar is [Search | "..." | Now Playing]; Search shows only with `LS_CAP_SEARCH` and a
-  saved server. The "..." opens the shared view-sort card ([albums](albums.md)) with **Sync Now**
+  saved server. The "..." opens an LVGL floating card ([lvgl](lvgl.md#menus)) with **Sync Now**
   (no question; a refusal is the toast "Connect to Wi-Fi first") and **Server Settings**. Signed
   out, the card holds Server Settings alone.
 - **No server saved**: the list is hidden and an empty state shows "Not Connected", a grey line
   naming the supported servers, an **Add Server** pill (opens the Sign In page, then syncs) and a
   **Downloaded** pill, because downloads and their manifest stay on the card after Sign Out.
-- **Server page**: URL (no "Server" prefix in any language), Username and Password (shown as dots), each opening the Sign In page on
-  that row; **Sync Now** (shows Syncing… then "Synced just now"); **Sign Out** (red, asks first,
-  returns to the root). Sync Now and Sign Out are hidden while no server is saved.
-- **Sign In page** (the Join Wi-Fi Network design, [wifi](wifi.md)): one card of URL, Username
-  and Password with our keyboard embedded; empty rows show a grey placeholder naming the row.
+- **Server page** (`nd_server_open` -> `lvndsrv_open` in `patch/lvndsrv.c` on `lvc_view` in
+  `patch/lvgl/lvcard.c`, with `patch/ndserver.c` as AWTK fallback): URL (no "Server" prefix in any
+  language), Username and Password (shown as dots), each opening the Sign In page on that row;
+  **Sync Now** (shows Syncing… then "Synced just now"); **Sign Out** (red, asks first, returns to
+  the root). Sync Now and Sign Out are hidden while no server is saved.
+- **Sign In page** (`nd_signin_open` -> `lvndlogin_open` in `patch/lvndsrv.c` on `lvc_view` +
+  embedded `lvkb`, with `patch/ndserver.c` as AWTK fallback; same layout as [Wi-Fi](wifi.md) Join
+  Network): one card of URL, Username and Password with embedded keyboard; empty rows show a grey
+  placeholder naming the row.
   The URL starts as `http://` (its clear button leaves that scheme); the password has an eye
   while one is being typed; an empty password keeps the saved one ("Leave empty to keep"), but
   one typed and emptied does not. Address and password are English-layout fields of up to 127
@@ -137,12 +143,14 @@ sbnet  ->  sbparse  ->  sbapi / sbdl  ->  sbsrc (lib_nd)  ->  pages, through lib
 | `patch/sbdl.c` | download worker, manifest `dl.idx`, queue `dlq.idx`, stall and free-space rules |
 | `patch/libsrc.c` | `lib_src_t` (the seam) and `lib_stock`, the stock library as a source; shared page helpers |
 | `patch/sbsrc.c` | `lib_nd`: records from `sba_*`, the queue builder, row state, row-menu actions, `ls_dsd_confirm` |
-| `patch/ndroot.c`, `patch/ndserver.c` | root page and empty state; Server page, Sign In page, Sync Now, Sign Out |
-| existing pages | `src` plumbing in `albums.c`, `albumpage.c`, `artists.c`, `songs.c`, `playlists.c`, `songops.c`, `rowmenu.c`, `search.c`, `songinfo.c` |
+| `patch/lvnd.c`, `patch/lvndsrv.c` | LVGL root and Folders pages (`lvnd_root_open`, `lvnd_folders_open`); LVGL Server and Sign In pages (`lvndsrv_open`, `lvndlogin_open`) |
+| `patch/ndroot.c`, `patch/ndfolders.c`, `patch/ndserver.c` | entries (`nd_root_open`, `nd_folders_open`, `nd_server_open`, `nd_signin_open`); AWTK fallback for Server and Sign In |
+| existing pages | `src` plumbing in `albums.c`, `lvalbum.c`, `artists.c`, `songs.c`, `playlists.c`, `songops.c`, `rowmenu.c`, `search.c`, `songinfo.c`, `lvsrc.c` |
 
 Entry points take a source argument (`albums_open_src`, `album_open_src`, `artists_open_src`,
 `songs_open_src`, `playlists_open_src`, `search_open_src`); the existing entries pass NULL, the
-unchanged stock path. Asset pages: `m1plus_ndroot`, `m1plus_ndserver`, `m1plus_ndlogin`.
+unchanged stock path. Root and Folders are LVGL-only (their retired AWTK page UIs were removed);
+Server and Sign In keep AWTK fallback assets (`m1plus_ndserver`, `m1plus_ndlogin`).
 
 ### The seam
 
@@ -434,7 +442,8 @@ and an after-transfer observer through `sbn_init`.
 
 ## Folders
 
-**Sources:** `patch/ndfolders.c` (the page), `patch/sbsrc.c` (`sbs_folder_list`, `LS_FOLDERS`), `tools/pod_nd.py` `build_folders`.
+**Sources:** `patch/lvnd.c` (`lvnd_folders_open`) + `patch/lvgl/lvlist.c`, `patch/ndfolders.c`
+(`nd_folders_open`), `patch/sbsrc.c` (`sbs_folder_list`, `LS_FOLDERS`).
 A **Folders** row after Playlists on the Subsonic root (every server type, Navidrome included: its tree
 is tag-built, artist, album, songs) opens a folder browser over the Subsonic API. On Gonic, Airsonic and
 LMS the levels are the real directories. A directory child has `isDir`, `title`, `coverArt` and
@@ -499,9 +508,14 @@ Page-facing API (`patch/sbapi.h`):
   written by the worker (tmp, fsync, rename). Sign Out and a changed user or address remove `nd/dir`
   and `nd` with the rest of the cache.
 
-### The page (`patch/ndfolders.c`)
+### The page (`patch/lvnd.c`)
 
-A standalone page (`m1plus_ndfolders`, last in `PAGE_ORDER`), not a source list page: rows mix directories with covers and song rows, which no existing list page paints. It still goes through the source seam: `lib_nd.list(LS_FOLDERS, scope)` (scope NULL = root, a directory record = that level) and `sbs_folder_list(key)` / `sbs_folder_state(key)` give records (directory: type 4, REC_TITLE, REC_ALBUM = index letter on index levels, cover in the row data `d\t<cover>`; song: type 8 as every track list), so play (`so_play_src`: list order, `SBA_QUEUE_MAX` window, DSD "Download to Play?"), marks (`lib_nd.row`), covers (`lib_nd.cover`, shared `ls_cover_poll`) and the row "..." sheet (`rowmenu_open_src`) are the source's own. The refresh is asked once a run per level (`nl_ask`), as albums.
+Rendered exclusively by LVGL (`lvnd_folders_open` on `lvl_view` in `patch/lvgl/lvlist.c`,
+[lvgl](lvgl.md#subsonic-root-and-folders); the retired AWTK UI was removed from `patch/ndfolders.c`).
+Rows mix directories with covers and song rows through the source seam (`sbs_folder_list(key)` /
+`sbs_folder_state(key)`): play (`so_play_src`: list order, `SBA_QUEUE_MAX` window, DSD "Download to
+Play?"), marks (`lib_nd.row`), covers (`lib_nd.cover`) and the row "..." sheet (`lvm_sheet`) are the
+source's own. The refresh is asked once a run per level, as albums.
 
 - One window; a stack of (key, name, offset): a directory tap pushes, Back pops with the offset kept, at the root it closes. Navbar: Back and Now Playing's disc only; the large title is "Folders" at the root, else the directory's name; the small title takes over once scrolled.
 - Rows are the local Folders page's: 52 px, 24 px glyph or 40 px cover (LIST_R corners) at x 8, name at x 56 cut at 256, chevron on directories. Songs: file glyph, title, marks ending at the text end, and the row "..." (the Songs page's zone; the text then ends before it). Pills only when the level holds a song; the rows then start at `SG_TOP`, also on an index level with loose songs (sections below the pills). A directory's cover not yet ready shows the folder glyph. Play queues the level's songs only (directories are left out before the `SBA_QUEUE_MAX` window).

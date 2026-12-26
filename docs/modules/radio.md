@@ -2,10 +2,12 @@
 
 **Sources:** `patch/radio.c` / `radio.h` (parsers, card files, playback state machine, directory
 worker), `patch/icy.h` / `patch/icy.c` (read-only hciplayer ICY metadata tap), `patch/radiopage.c`
-(stations page), `patch/radionp.c` (Now Playing), `patch/radioinfo.c` (Station Info);
-`build_radio_page`, `build_radionp_page`, `build_radioinfo_page` in `tools/pod_ui.py`; hooks
-`START_PLAYER`, `SAVE_STOP`, `SAVE_START` in `tools/pod.py`;
-`ICY_CALLS` in `tools/mod_player.py`; pins `RADIO_PINS`, `AUTOCHANGE_SITE`, `NOTICE_SITES` in `tools/pod_pins.py`.
+(shared helpers and entries), `patch/lvradio.c` + `patch/lvgl/lvlist.c` + `patch/lvkb.c` (LVGL
+stations page), `patch/lvplay.c` + `patch/lvgl/lvnow.c` (LVGL Radio Now Playing), `patch/radionp.c`
+(AWTK fallback Now Playing), `patch/lvextra_pages.c` (`lvradioinfo_open`) + `patch/lvgl/lvcard.c`
+(LVGL Station Info), `patch/radioinfo.c` (AWTK fallback Station Info); hooks `START_PLAYER`,
+`SAVE_STOP`, `SAVE_START` in `tools/pod.py`; `ICY_CALLS` in `tools/mod_player.py`; pins `RADIO_PINS`,
+`AUTOCHANGE_SITE`, `NOTICE_SITES` in `tools/pod_pins.py`.
 
 Internet radio: My Stations (one saved list, with Import from Card), Recently Played and the
 [radio-browser.info](https://api.radio-browser.info) directory (top stations, countries, genres,
@@ -23,7 +25,10 @@ while the radio owns the player, by hooks 16, 36 and 37 ([Hand-over](#hand-over)
 
 ## Stations page
 
-One window with the Folders page's structure (glass navbar, large title, rows in `view_grid`).
+Drawn exclusively by LVGL (`lvradio_open` / `lvradio_open_at` in `patch/lvradio.c` on `lvl_view` in
+`patch/lvgl/lvlist.c` + embedded `lvkb` in `patch/lvkb.c`, [lvgl](lvgl.md#radio); the retired AWTK
+stations UI was removed from `patch/radiopage.c`). One LVGL window holds every level with a glass
+navbar and collapsing large title.
 
 | Level | Rows |
 |---|---|
@@ -54,49 +59,33 @@ One window with the Folders page's structure (glass navbar, large title, rows in
   glyph.
 - **Navbar:** the magnifier shows only on Radio Browser, its countries, genres and the online
   station lists (Top Stations, a country's, a genre's); never on the root, My Stations or Recently
-  Played. My Stations and Recently Played have the "..." alone on the 214 slot (the capsule's left
-  cap, as the Artists page) and no toggle; it opens the shared floating view-sort card
-  ([albums](albums.md) "View sort card", `rp_card`), right edge and width as there.
+  Played. My Stations and Recently Played have the "..." button opening an LVGL floating card
+  ([lvgl](lvgl.md#menus)).
 - **My Stations** lists `favourites.m3u` in file order; new stations are appended. Add to and
-  Remove from My Stations are on Now Playing. The level's "..." card has, top to bottom, **Edit**
-  (pencil glyph `pod_ic_vsrename`; with a station and the mode's widgets), **Add by URL** and
-  **Import from Card** (slots 6..8), a hairline, then **Grid** and
-  **List** (tick on the current one; only with rows in view). A long
-  press on a station (`rowmenu_hold_start`, list or grid) opens a one-row sheet, **Remove from My
-  Stations** (toast "Removed from My Stations").
-- **Edit** is the shared select mode ([select mode](selmode.md)) in the manner of a playlist's Edit
-  ([songs](songs.md) "Reorder"): the check (`ah_nav_done`, Done) instead of the x on Back, Select All, a mark
-  per row, one Delete pill (`rd_bar`, `rd_del`), and a reorder handle (`sg_handle`, centred at x 286, touch
-  zone x 262..310, texts end at 262) on every row. Edit is always the list: with the grid shown, Edit shows
-  the list and Done returns to the grid; the view file is not written (`rp.egrid`, `rp_view_as`). Grid cells
-  get no marks.
-- **Reorder.** A press on a handle lifts the row at once (the shared lift, [select mode](selmode.md)
-  "Reorder"; `m1_lift_*` in patch/radiopage.c). The row floats at the finger on `SG_FLOAT_BG`, the others close
-  up around its slot, the list scrolls near the top or the bar. The drop writes `favourites.m3u` at once
-  (`rd_fav_move`, patch/radio.c): it checks the file still equals the shown list, rewrites it in the new order
-  keeping each station's info, then moves the rows in memory. The marks follow the row (`m1_sel_move`); the
-  logos stay on their rows. A failed write toasts "Could not save My Stations" and the row is back.
+  Remove from My Stations are on Now Playing. The level's "..." card has **Edit**, **Add by URL**,
+  **Import from Card**, then **Grid** and **List** (tick on the current one; only with rows in
+  view). A long press on a station (list or grid) opens a one-row sheet, **Remove from My Stations**
+  (toast "Removed from My Stations").
+- **Edit** uses LVGL [select mode](lvgl.md#select-mode) with `m1_sel_t` ([selmode](selmode.md)):
+  Done check on Back, Select All, a mark per row, a Delete pill and a reorder grip on every row.
+  Edit always switches to the list view and returns to grid on Done without writing the view file.
+- **Reorder.** Dragging a grip lifts the row in `lvlist.c` (`LVL_DROP`); dropping writes
+  `favourites.m3u` at once (`rd_fav_move`, `patch/radio.c`): it checks the file still equals the
+  shown list, rewrites it in the new order keeping each station's info, then moves the rows in
+  memory. A failed write toasts "Could not save My Stations" and restores the row.
 - **Delete** asks "Remove N stations from My Stations?" and then `rd_fav_remove` takes out, per marked row,
   the file row of the same name, address and info and the same occurrence of them (an unmarked twin stays). A
   failed write toasts "Could not save My Stations" and the mode stays. A file replaced whose folder sync failed
-  (`m1_card_write` 1) counts as written. While stations remain, Edit stays on with nothing marked
-  (`rp_edit_reload`); removing the last one ends the mode (the hint). A list read again from outside (Now
+  (`m1_card_write` 1) counts as written. While stations remain, Edit stays on with nothing marked;
+  removing the last one ends the mode (the hint). A list read again from outside (Now
   Playing's sheet changed the file) ends the mode.
-- **Add by URL** is the Sign In page's card ([subsonic](subsonic.md)): two 48 px rows, Stream URL and
-  Station Name, under a navbar with Now Playing as the lone disc. The page's one `kb_field` has no fill
-  and its text at x 0; the search capsule's fill and magnifier are `rd_capsule` under it, and
-  `rp_field_at` moves the field onto the capsule (x 48) or onto a card row (x 24, 6 px down), with its
-  clear button at its right end (`keyboard_refocus` sets the text room). The row not typed in shows
-  its value (`rd_add_v<i>`, cut with an ellipsis) or its grey name (`rd_add_h<i>`). A tap on the name
-  row goes on as Next; a tap on the address row goes back to it, keeping the typed name. A name
-  left as the old host follows a new address. First the address: the Sign In
-  page's field (English, no capitals, starts at `http://`, up to `KB_MAX_LONG` bytes). Next is dimmed
-  until it is an address `rd_play` takes (`rd_playable`: `http://` or `https://`, no `|` or `}`)
-  with a host (after any `user@`; `[v6]` in brackets) and no space; `rp_url_host` parses it once for
-  this check and for the name's start (the host alone, an IPv6 one without brackets). Then the name, which starts as the
-  host; Done is dimmed while it is empty. `rd_fav_add` appends the station with no info.
-  Toasts: "Added to My Stations", "Already in My Stations" (same address), "My Stations is full" (300
-  stations, or a file that would pass `RD_FETCH_MAX`, the most read back), "Could not save My Stations". Back leaves with nothing written.
+- **Add by URL** is a 2-row form (Stream URL and Station Name) with embedded LVGL keyboard (`lvkb`):
+  first the address (English, no capitals, starts at `http://`, up to `KB_MAX_LONG` bytes), where
+  Next stays dimmed until `rd_playable` (`http://` or `https://`, no `|` or `}`, valid host, no
+  space); then the name (defaulting to the host), where Done stays dimmed while empty. `rd_fav_add`
+  appends the station with no info. Toasts: "Added to My Stations", "Already in My Stations" (same
+  address), "My Stations is full" (300 stations, or a file past `RD_FETCH_MAX`), "Could not save My
+  Stations". Back leaves with nothing written.
 - **Import from Card** reads every `.m3u`, `.m3u8` and `.pls` in `/mnt/mmc/Radio` (at most 64
   files) and appends the stations not yet listed, up to 300, writing the file once. The user's
   files are never modified, so importing again adds nothing. Toasts say "Added N stations" / "Added 1 station", or why not ("No new stations", "No playlists in the Radio folder", "Stations is full", "Could not
@@ -285,7 +274,9 @@ itself open its own screen (local music stops the radio first).
 
 ## Radio Now Playing
 
-`ui/m1plus_radionp.bin` is the Now Playing page's layout for radio:
+Runs inside LVGL Now Playing (`lvp_radio` / `LVN_RADIO` in `patch/lvplay.c` + `patch/lvgl/lvnow.c`,
+[lvgl-player](lvgl-player.md#now-playing)), with `patch/radionp.c` (`ui/m1plus_radionp.bin`) as AWTK
+fallback when LVGL cannot open (or from stock pages):
 
 - grabber, a 264 px art card (the station's logo on white, else a grey card with the broadcast
   glyph), the window tinted from the logo (neutral grey without one);
@@ -304,10 +295,11 @@ playing.
 
 ## Station Info
 
-`ui/m1plus_radioinfo.bin`, opened by the Now Playing sheet's Station Info row. A plain text page
-built like Release Notes: the stock navbar over one content view the payload paints, black and
-neutral. The heading is the station's name, then label / value pairs in this order, a pair with
-an empty value left out:
+Opened by the Now Playing sheet's Station Info row (`sinfo_open`): LVGL renders it via
+`lvradioinfo_open` (`patch/lvextra_pages.c` on `patch/lvgl/lvcard.c`,
+[lvgl](lvgl.md#settings-and-grouped-cards)), with `patch/radioinfo.c` (`ui/m1plus_radioinfo.bin`, a
+plain text painter like Release Notes) as AWTK fallback. The heading is the station's name, then
+label / value pairs in this order, a pair with an empty value left out:
 
 | Label | Value |
 |---|---|

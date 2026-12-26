@@ -1,10 +1,10 @@
 # Audiobooks
 
 **Sources:** `patch/bkmodel.c` (books, parts, progress, MP4 guard), `patch/books.h` (API and page
-geometry), `patch/bkpage.c` / `bkpage.h` (window, Library and Book levels), `patch/bkfind.c`
-(LibriVox, search and Preview levels), `patch/bknet.c` (LibriVox catalog), `patch/bkdl.c`
-(manifest, folder, download queue), `pc_recent_rank` in `patch/pcmodel.c`; `tools/pod_books.py`
-(layout model), `build_books_page` in `tools/pod_ui.py`.
+geometry), `patch/bkpage.c` / `bkpage.h` (shared helpers, entries, play/queue acts), `patch/bkfind.c`
+(LibriVox text helpers), `patch/lvbooks.c` (LVGL page, all levels), `patch/bknet.c` (LibriVox catalog),
+`patch/bkdl.c` (manifest, folder, download queue), `pc_recent_rank` in `patch/pcmodel.c`;
+`tools/pod_books.py` (layout model).
 The Extras item **Audiobooks** lists the books in `/mnt/mmc/Audiobooks`, plays them with progress
 and resume, and can find and download public-domain books from LibriVox (Internet Archive) into
 the same folder. Progress lives in the Podcasts resume ring, so no new state file exists. No hook:
@@ -66,9 +66,10 @@ I/O, refusal of malformed input and fail-closed estimate are ours.
 ## The page
 
 **Item:** Audiobooks is menu item 24 (`ACT_BOOKS` 144), hidden by default, on Extras in the
-Library group after Podcasts. `books_open()` opens `m1plus_books` and does nothing when the kill
-switch `/mnt/mmc/m1plus-off` exists. The asset is the Podcasts page's structure: one content view
-painted in `EVT_AFTER_PAINT`, the plain navbar, hidden label styles.
+Library group after Podcasts. `books_open()` and `books_goto()` open the [LVGL page](lvgl.md#audiobooks)
+(`lvbooks_open` in `patch/lvbooks.c` on `patch/lvgl/lvlist.c` + `patch/lvkb.c`) for all levels,
+including LibriVox; the retired AWTK page UI was removed. It does nothing when the kill switch
+`/mnt/mmc/m1plus-off` exists.
 
 Levels switch in place; Back goes up a level, and the Library returns at its offset.
 

@@ -1,6 +1,9 @@
 # Card script runner
 
-**Sources:** `tools/mod_cardrun.py`, `assets/cardrun/m1plus-run`, `patch/cardrun.c`, `patch/radio.c` (`rd_dac_take`, `cr_ext_yield` calls), `patch/relnotes.c`.
+**Sources:** `tools/mod_cardrun.py`, `assets/cardrun/m1plus-run`, `patch/cardrun.c`,
+`patch/lvset.c` + `patch/lvgl/lvcard.c` (LVGL Card Script page), `patch/lvextra_pages.c`
+(`lvtext_open`, LVGL script/log viewer), `patch/radio.c` (`rd_dac_take`, `cr_ext_yield` calls),
+`patch/relnotes.c` (AWTK fallback viewer).
 
 The stock rootfs has no network shell (no `telnetd`, `nc`, `tcpsvd` or dropbear) and the UART pads are
 not located ([firmware](../firmware.md)). A look at the running system is therefore a shell script on
@@ -27,10 +30,12 @@ again after the exec) and the shell still writes `143` and removes the pid file.
 
 ## Developer page
 
-Settings > Developer > Tools > **Card Script** (`m1plus_cardrun`, `patch/cardrun.c`) runs and stops
-the runner by hand. Cards: **Status**; **Run Now** and **Stop**; **View Script** and **View Log**; then one note.
-No row has a glyph. The page is a Developer tool: it is not in the Control Center or elsewhere. Strings are
-`tools/pod_i18n.py`; `m1plus-run.sh` is a file name.
+Settings > Developer > Tools > **Card Script** (`POD_CARDRUN_PAGE`, rendered in LVGL via `lvset_open`
+in `patch/lvset.c` + `patch/lvgl/lvcard.c`, with AWTK `m1plus_cardrun` as fallback; logic in
+`patch/cardrun.c`) runs and stops the runner by hand. Cards: **Status**; **Run Now** and **Stop**;
+**View Script** and **View Log**; then one note. No row has a glyph. The page is a Developer tool: it
+is not in the Control Center or elsewhere. Strings are `tools/pod_i18n.py`; `m1plus-run.sh` is a file
+name.
 
 - **Live page**: while a run is alive the 500 ms timer (`cr_tick`, started by Run Now and by the page when it opens during a run)
   refreshes the page (`cardrun_refresh`, a no-op when the page is not open), and once more when the run ends.
@@ -47,15 +52,13 @@ No row has a glyph. The page is a Developer tool: it is not in the Control Cente
   `/usr/bin/m1plus-run`. It is its own session and group leader, so its pid is its group. No toast on success
   (the status shows it); `Storage unavailable` when the fork fails; the toast `No m1plus-run.sh on the card` when there is no script.
 - **Stop** (the Run Now row during a run): `kill(-pid, SIGTERM)`, then `kill(pid, SIGTERM)`; the tick shows the end.
-- **View Script**: `m1plus_cardsrc` (`cardsrc_open`, `cardrun_src`), titled `m1plus-run.sh` (no painted heading), the same painter, text 15 px on a 20 px pitch (`RN_PITCH_CARD`): the first 16 KiB of the card's own `/mnt/mmc/m1plus-run.sh` (not the copy in `/tmp`), cut at a line end, at most the first 300 lines, with the log's ASCII cleanup; `No m1plus-run.sh on the card` when it is missing. Read once when the page opens. One reader (`cr_text`) serves both pages.
-- **View Log**: `m1plus_cardlog`, a Release Notes page (`cardlog_open`, `rn_open`, the painter shared
-  with the update notes and the Lock Screen instructions; body 15 px, 20 px pitch, no painted
-  heading, the text starts at y 12). Text: the last 16 KiB of `/tmp/m1plus-run.log`, cut to start at a line
-  boundary, at most the last 300 lines, plain ASCII (a tab becomes four spaces, another control byte a space, a byte above
-  0x7e a `?`), or `No log yet` when the file is missing or empty. It is read once when the page
-  opens (the stock navbar, Now Playing's button as on the script page); the page also opens scrolled to the end (`yoffset` set to the content height minus the 400 px view). The script and Release Notes pages keep their Now Playing button. The painter wraps lines at 288 px (a source line is cut at 600
-  characters, 40 wrapped lines at most), so a 170-character line takes about five lines; a whole
-  16 KiB tail fits the painter's tables (`RN_WIDE`, `RN_LINES`).
+- **View Script** (`cardsrc_open`) and **View Log** (`cardlog_open`): open the LVGL monospaced text
+  reader (`lvtext_open` in `patch/lvextra_pages.c` on `patch/lvgl/lvcard.c`), with AWTK
+  `m1plus_cardsrc` / `m1plus_cardlog` (`rn_open`, `RN_PITCH_CARD`, 15 px on 20 px pitch) as fallback.
+  View Script reads the first 16 KiB of `/mnt/mmc/m1plus-run.sh` (at most 300 lines, ASCII cleanup,
+  `No m1plus-run.sh on the card` if missing); View Log reads the last 16 KiB of `/tmp/m1plus-run.log`
+  (at most 300 lines, `No log yet` if missing or empty) and opens scrolled to the end. One reader
+  (`cr_text`) serves both pages.
 
 Limits:
 

@@ -1,10 +1,12 @@
 # Sleep Timer
 
-**Sources:** `patch/sleeptimer.c`, `tools/pod_pages.py` (`SLEEP_PAGE`), `tools/pod_pins.py`
-(`SLEEPTIMER_PINS`), `tools/pod_i18n.py`.
-Our own Sleep Timer page (`m1plus_sleeptimer`) replaces the two routes that opened stock's Power
+**Sources:** `patch/sleeptimer.c`, `patch/lvset.c` + `patch/lvgl/lvcard.c` (LVGL page),
+`tools/pod_pages.py` (`SLEEP_PAGE`), `tools/pod_pins.py` (`SLEEPTIMER_PINS`), `tools/pod_i18n.py`.
+Our own Sleep Timer page (`POD_SLEEPTIMER_PAGE`) replaces the two routes that opened stock's Power
 page (`systemset/powermanager_page`, `view_sleep`): Now Playing's More sheet row
-([playmore](playmore.md)) and the Control Center Sleep Timer tile ([pulldown](pulldown.md)). It is
+([playmore](playmore.md)) and the Control Center Sleep Timer tile ([pulldown](pulldown.md)).
+`open_page` renders it in LVGL (`lvset_open` in `patch/lvset.c` + `patch/lvgl/lvcard.c`,
+[lvgl](lvgl.md#settings-and-grouped-cards)), with AWTK `m1plus_sleeptimer` as fallback. It is
 built like [Buttons & Power](keyspower.md): it writes stock's own state words the way stock's
 handlers do, saves nothing of its own, has no hook and nothing boot-reachable. Stock's Power page
 stays under All System Settings and shows the same state.
@@ -42,8 +44,8 @@ stock's page.
 - `page_refresh` shows the row and its card only while the byte is on and the word is above 0. Else
   it hides them (visible and sensitive off, so the page closes up).
 - The value is read when the page opens, on every return to the front, right after a choice, and by
-  a 4 s page timer. `st_opened` adds it; `st_front` adds it again after a background (never twice);
-  `st_on_background` and `st_gone` remove it. The tick only calls `pod_page_refresh`. Nothing is on
+  a 4 s page timer. `st_opened` adds it; `st_front` adds it again after returning to front (never twice);
+  `st_gone` removes it on close. The tick only calls `pod_page_refresh`. Nothing is on
   the main loop or a global timer.
 
 **Entries.** `pm_on_sleep` (More sheet) restacks an opened page with `m1_restack_window`, else

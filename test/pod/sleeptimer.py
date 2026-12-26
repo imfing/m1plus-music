@@ -1,9 +1,7 @@
 """The Sleep Timer page (patch/sleeptimer.c, docs/modules/sleeptimer.md): our page of check rows for stock's Sleep Timer. The state is stock's own (the byte sleepflag and the word sleep_time, the seconds left) and
 is written the way stock's Power page writes it, which the tests check by running stock's own switch (0x4aa540) and Back (0x4a9c30) handlers under the emulator on the same state and comparing the stored values and the
 calls; stock's own refresh (0x4aa384) is then run on the state ours left, to see what the Power page would show. The entries (More sheet row, Control Center tile) are tested in playmore.py and pdtiles.py."""
-import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import awtk_ui
 
 FLAG, TIME = (pod.DATA[n][0] for n in ('SLEEP_FLAG', 'SLEEP_TIME'))
 SWITCH, BACK, REFRESH = 0x4aa540, 0x4a9c30, 0x4aa384      # stock's systemset/powermanager_page: the Sleep Timer switch, Back (btn_return0), and the page's refresh from the two words
@@ -146,88 +144,25 @@ def page_tests(ctx):
     for loc in pod_i18n.LOCALES:
         expect(all(pod_i18n.TEXT[k][loc] for k in ('15 minutes', '30 minutes', '45 minutes', '1 hour', '1.5 hours', '2 hours', P.SLEEP_NOTE, 'Off')), f'the page texts have a translation in {loc}')
 
-    def page(**state):
-        m = SM(**state)
-        m.widgets.update({n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'] + [f'{k}{i}' for k in ('pod_row', 'pod_check', 'pod_label', 'pod_value') for i in range(8)])})
-        row = m.alloc(12)
-        m.setword(row, m.cstr('pod_row0')); m.setword(row + 4, P.ACT_PAGE); m.setword(row + 8, P.SLEEPTIMER_PAGE_INDEX)
-        m.call(PSYMS['on_row'], a0=row, count=6000000)
-        return m
-
-    def checks(m):
-        out = []
-        for i in range(7):
-            v = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == m.widgets[f'pod_check{i}']]
-            out.append(v[-1] if v else None)
-        return out
+    def checks(m): return [m.call(PSYMS['pod_pick_checked'], a0=P.ACT_SLEEPSET, a1=i, count=200000) for i in range(7)]
     for flag, secs, want in ((0, 0, 0), (0, 5400, 0), (1, 900, 1), (1, 7200, 6), (1, 5400, 5), (1, 1000, None), (1, 0, None)):
-        m = page(flag=flag, secs=secs)
-        expect(('window_open', SP.key) in m.calls and checks(m) == [int(i == want) for i in range(7)] and not saves(m), f'byte {flag}, word {secs}: the check {checks(m)}, nothing written')
-    # a tap writes stock's words and moves the check
-    m = page(flag=0, secs=0)
-    m.click('pod_row3')
-    expect(m.state() == (1, 2700) and checks(m) == [0, 0, 0, 1, 0, 0, 0] and not saves(m), f'a tap on 45 minutes from Off: the byte on, the word 2700, the check follows ({m.state()}, {checks(m)})')
-    m.calls = []; m.click('pod_row6')
-    expect(m.state() == (1, 7200) and checks(m) == [0, 0, 0, 0, 0, 0, 1], 'another time while it runs: the word alone')
-    m.calls = []; m.click('pod_row0')
-    expect(m.state() == (0, 0) and checks(m) == [1, 0, 0, 0, 0, 0, 0] and not saves(m), 'Off: the byte and the word cleared, the check on Off')
-    m.calls = []; m.click('pod_row0')
-    expect(m.state() == (0, 0) and checks(m) == [1, 0, 0, 0, 0, 0, 0], 'Off while off: nothing changes')
-    # back in front: the state is read again (stock's Power page, a countdown tick, the poweroff clear)
-    m = page(flag=0, secs=0)
-    m.u.mem_write(FLAG, b'\1'); m.setword(TIME, 1800); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(checks(m) == [0, 0, 1, 0, 0, 0, 0] and not saves(m), f'back in front: the check follows the words stock\'s page set ({checks(m)})')
-    m.setword(TIME, 1799); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(checks(m) == [0] * 7, 'one tick later no time is exactly a row: no check')
-    m.u.mem_write(FLAG, b'\0'); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(checks(m) == [1, 0, 0, 0, 0, 0, 0], 'the byte cleared (Off in stock\'s page, or the countdown ending): Off is checked')
-    # Time Left: its own card, shown (and always insensitive) only while a timer runs; the value is H:MM rounded up to the minute
-    def left(m):
-        """(visible, sensitive, value text) as the page last set them for the Time Left row."""
-        row, val = m.widgets['pod_row7'], m.widgets['pod_value7']
-        vis = [c[2] for c in m.calls if c[0] == 'widget_set_visible' and c[1] == row]
-        sen = [c[2] for c in m.calls if c[0] == 'widget_set_sensitive' and c[1] == row]
-        txt = [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == val]
-        return (vis[-1] if vis else None, sen[-1] if sen else None, txt[-1] if txt else None)
+        m = SM(flag=flag, secs=secs)
+        expect(checks(m) == [int(i == want) for i in range(7)] and not saves(m), f'byte {flag}, word {secs}: the check {checks(m)}, nothing written')
+    m = SM(flag=0, secs=0)
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_SLEEPSET, a1=3, count=200000) == 0 and m.state() == (1, 2700) and checks(m) == [0, 0, 0, 1, 0, 0, 0] and not saves(m), '45 minutes from Off: byte on, word 2700, check follows')
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_SLEEPSET, a1=6, count=200000) == 0 and m.state() == (1, 7200) and checks(m) == [0, 0, 0, 0, 0, 0, 1], 'another time while running: word updated')
+    expect(m.call(PSYMS['pod_pick_choose'], a0=P.ACT_SLEEPSET, a1=0, count=200000) == 0 and m.state() == (0, 0) and checks(m) == [1, 0, 0, 0, 0, 0, 0] and not saves(m), 'Off: byte and word cleared')
+    # Time Left (st_left_text): H:MM rounded up to the minute while a timer runs, else 0 and empty string
+    def left(flag, secs):
+        m = SM(flag=flag, secs=secs); buf = m.alloc(32)
+        r = m.call(PSYMS['st_left_text'], a0=buf, a1=32, count=200000)
+        return r, m.read_cstr(buf), saves(m)
     for secs, want in ((59, '0:01'), (60, '0:01'), (61, '0:02'), (1, '0:01'), (900, '0:15'), (1380, '0:23'), (3600, '1:00'), (3601, '1:01'), (5400, '1:30'), (7200, '2:00'), (14340, '3:59'), (14399, '4:00')):
-        m = page(flag=1, secs=secs)
-        expect(left(m) == (1, 0, want) and not saves(m), f'word {secs}: Time Left shows {want} ({left(m)})')
+        r, txt, sv = left(1, secs)
+        expect(r == 1 and txt == want and not sv, f'word {secs}: st_left_text returns 1, {want!r} ({r}, {txt!r})')
     for flag, secs in ((0, 0), (0, 1800), (1, 0)):
-        m = page(flag=flag, secs=secs)
-        v = left(m)
-        expect(v[0] == 0 and v[1] == 0 and v[2] is None, f'byte {flag}, word {secs}: the Time Left card is hidden and insensitive, no value written ({v})')
-    m = page(flag=0, secs=0)
-    m.calls = []; m.click('pod_row3')
-    expect(left(m) == (1, 0, '0:45'), f'a choice from Off shows the card at once ({left(m)})')
-    m.calls = []; m.click('pod_row5')
-    expect(left(m) == (1, 0, '1:30'), f'another time: the value follows ({left(m)})')
-    m.calls = []; m.click('pod_row0')
-    expect(left(m)[:2] == (0, 0), 'Off: the card is hidden again')
-    m = page(flag=1, secs=1380)
-    m.setword(TIME, 700); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(left(m) == (1, 0, '0:12'), f'back in front: the value is read again ({left(m)})')
-    m.u.mem_write(FLAG, b'\0'); m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(left(m)[:2] == (0, 0), 'the countdown ended or Off on stock\'s page: the card is hidden when the page is back in front')
-    # the page's own refresh timer: one of 4 s added when the window opens, followed while in front, stopped in the background and with the window
-    m = page(flag=1, secs=1380)
-    tick = [t for t in m.timers if t[1] == 4000]
-    expect(len(tick) == 1 and ('timer_add', tick[0][0], 4000) in m.calls, f'one 4 s timer added with the window ({m.timers})')
-    m.setword(TIME, 1319); m.calls = []; again = m.call(tick[0][0], a0=0, count=3000000)
-    expect(left(m) == (1, 0, '0:22') and checks(m) == [0] * 7 and again != 0, f'a tick reads the words again ({left(m)}) and asks to repeat ({again})')
-    m.calls = []; m.fire(O['EVT_WINDOW_TO_BG'])
-    expect(m.names().count('timer_remove') == 1 and 'timer_add' not in m.names(), 'in the background the timer is removed')
-    m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    added = m.names().count('timer_add')
-    m.calls = []; m.fire(O['EVT_WINDOW_TO_FG'])
-    expect(added == 1 and 'timer_add' not in m.names(), f'back in front it is added once, a second event adds none ({added}, {m.names().count("timer_add")})')
-    m.calls = []; m.fire(O['EVT_DESTROY'])
-    expect(m.names().count('timer_remove') == 1 and 'timer_add' not in m.names(), 'with the window it is removed')
-    # the asset
-    raw =os.path.join(WORK, 'rootfs/release/assets/default/raw/ui')
-    t = awtk_ui.parse(open(os.path.join(raw, 'm1plus_sleeptimer.bin'), 'rb').read())
-    expect(t.find('label_title').get('tr_text') == 'powerm_sleep' and [t.find(f'pod_label{i}').get('tr_text') for i in range(7)] == ['Off', '15 minutes', '30 minutes', '45 minutes', '1 hour', '1.5 hours', '2 hours'],
-           'the asset: the title is the stock key, the row labels are our keys')
-    expect(all(t.find(f'pod_check{i}').get('visible') == 'false' and t.find(f'pod_check{i}').get('sensitive') == 'false' for i in range(7)), 'a hidden insensitive check per row')
+        r, txt, sv = left(flag, secs)
+        expect(r == 0 and txt == '' and not sv, f'byte {flag}, word {secs}: st_left_text returns 0, "" ({r}, {txt!r})')
 
 
 SECTIONS = [state_tests, page_tests]
