@@ -138,7 +138,7 @@ status bar.
 ### Cover and lyrics lookup
 
 **Cover & Lyrics** (Now Playing → … → More → Cover & Lyrics, needs Wi-Fi) looks up the playing
-album's covers (iTunes, then Deezer) and its lyrics (LRCLIB). It is not offered for podcast episodes or audiobooks. Tap a cover to use it for the album
+album's covers (iTunes, Deezer, NetEase Cloud Music and Kugou) and its lyrics (LRCLIB; when that has none that fit, NetEase Cloud Music and Kugou). It is not offered for podcast episodes or audiobooks. Tap a cover to use it for the album
 everywhere; Save Lyrics writes `<song>.lrc` next to the song (Replace Lyrics when one is there).
 The playing song shows saved lyrics at once.
 

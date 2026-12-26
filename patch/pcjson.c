@@ -217,9 +217,10 @@ static int pj_nested_name(pj_t *p, char *dst, unsigned cap) {
     }
 }
 
-/* The object whose '{' is at p->s into r. dz 0: the store's (collectionId, collectionName, artistName, feedUrl, artworkUrl100, artworkUrl600); 1: Deezer's album (id, title, artist.name, cover_medium as art); 2: Deezer's artist (name, whole in feed too, picture_medium as art, nb_fan as id); 3: NetEase's artist (name likewise, img1v1Url as art, picUrl as art6, fansSize as id).
+/* The object whose '{' is at p->s into r. dz 0: the store's (collectionId, collectionName, artistName, feedUrl, artworkUrl100, artworkUrl600); 1: Deezer's album (id, title, artist.name, cover_medium as art); 2: Deezer's artist (name, whole in feed too, picture_medium as art, nb_fan as id); 3: NetEase's artist (name likewise, img1v1Url as art, picUrl as art6, fansSize as id); 4: NetEase's album (id, name, artist.name, picUrl as art); 5: Kugou's album (albumid, albumname, singername, imgurl as art).
  * 1 when its '}' was reached, 0 when the text ended (or it was not an object): then r is not an answer. */
 static int pj_obj(pj_t *p, pj_result_t *r, int dz) {
+    int nested = dz == 1 || dz == 4; /* the artist is an object with a name */
     r->id = 0;
     r->name[0] = r->author[0] = r->feed[0] = r->art[0] = r->art6[0] = 0;
     ++p->s;
@@ -247,6 +248,18 @@ static int pj_obj(pj_t *p, pj_result_t *r, int dz) {
                     : pj_is("img1v1Url", key) ? 5
                     : pj_is("picUrl", key)    ? 6
                                               : 0;
+        else if (dz == 4)
+            which = pj_is("id", key)       ? 1
+                    : pj_is("name", key)   ? 2
+                    : pj_is("artist", key) ? 3
+                    : pj_is("picUrl", key) ? 5
+                                           : 0;
+        else if (dz == 5)
+            which = pj_is("albumid", key)      ? 1
+                    : pj_is("albumname", key)  ? 2
+                    : pj_is("singername", key) ? 3
+                    : pj_is("imgurl", key)     ? 5
+                                               : 0;
         else if (dz)
             which = pj_is("id", key)             ? 1
                     : pj_is("title", key)        ? 2
@@ -263,9 +276,9 @@ static int pj_obj(pj_t *p, pj_result_t *r, int dz) {
                                                    : 0;
         if (which == 1 && *p->s >= '0' && *p->s <= '9')
             r->id = pj_num(p);
-        else if (dz == 1 && which == 3 && *p->s == '{') {
+        else if (nested && which == 3 && *p->s == '{') {
             if (!pj_nested_name(p, r->author, PJ_AUTHOR)) return 0;
-        } else if (which >= 2 && *p->s == '"' && !(dz == 1 && which == 3)) {
+        } else if (which >= 2 && *p->s == '"' && !(nested && which == 3)) {
             char *dst = which == 2   ? r->name
                         : which == 3 ? r->author
                         : which == 4 ? r->feed
@@ -274,7 +287,7 @@ static int pj_obj(pj_t *p, pj_result_t *r, int dz) {
             if (!pj_val(p, dst, which == 2 ? PJ_NAME : which == 3 ? PJ_AUTHOR : which == 4 ? PC_URL : PJ_ART, &cut))
                 return 0;
             if (cut && which >= 4) dst[0] = 0; /* a cut address is no address */
-            if (dz >= 2 && which == 4) { /* (an artist's name: whole in feed, cut as any name in name) */
+            if ((dz == 2 || dz == 3) && which == 4) { /* (an artist's name: whole in feed, cut as any name in name) */
                 unsigned k = 0, j;
                 while (dst[k] && k < PJ_NAME - 1) ++k;
                 if (dst[k])
@@ -312,7 +325,7 @@ static int pj_array(pj_t *p, pj_result_t *out, int max, int dz) {
     }
 }
 
-/* The members of the object whose '{' has been passed, up to the one called want whose value opens with open ('[' or '{'): 1 with p after that character, 0 when the object ends without it, -1 when it is not well
+/* The members of the object whose '{' has been passed, up to the one called want whose value opens with open ('[', '{' or '"'): 1 with p after that character, 0 when the object ends without it, -1 when it is not well
  * formed or the text ends. */
 static int pj_find(pj_t *p, const char *want, unsigned open) {
     for (;;) {
@@ -355,16 +368,30 @@ int pj_deezer_artists(const char *json, unsigned n, pj_result_t *out, int max) {
     return pj_top(json, n, out, max, "data", 2);
 }
 
-int pj_netease_artists(const char *json, unsigned n, pj_result_t *out, int max) {
+/* The objects of the array called want in the top-level object's object called outer. 0 for an outer without the array (nothing was found); -1 when there is no outer. */
+static int pj_inner(const char *json, unsigned n, pj_result_t *out, int max, const char *outer, const char *want,
+                    int dz) {
     pj_t p;
     int r;
     p.s = (const unsigned char *)json, p.e = p.s + n;
     pj_ws(&p);
     if (p.s >= p.e || *p.s != '{' || max <= 0) return -1;
     ++p.s;
-    if (pj_find(&p, "result", '{') != 1) return -1;
-    r = pj_find(&p, "artists", '[');
-    return r == 1 ? pj_array(&p, out, max, 3) : r; /* (a "result" with no "artists": nothing was found) */
+    if (pj_find(&p, outer, '{') != 1) return -1;
+    r = pj_find(&p, want, '[');
+    return r == 1 ? pj_array(&p, out, max, dz) : r;
+}
+
+int pj_netease_artists(const char *json, unsigned n, pj_result_t *out, int max) {
+    return pj_inner(json, n, out, max, "result", "artists", 3);
+}
+
+int pj_netease(const char *json, unsigned n, pj_result_t *out, int max) {
+    return pj_inner(json, n, out, max, "result", "albums", 4);
+}
+
+int pj_kugou(const char *json, unsigned n, pj_result_t *out, int max) {
+    return pj_inner(json, n, out, max, "data", "info", 5);
 }
 
 /* The digits of s, nothing else in it, 1 to 15 of them and not all zeros, into out (16 bytes); 1 when they are an Apple id. */
@@ -617,6 +644,17 @@ int pj_episodes(const char *json, unsigned n, pj_ep_t *out, int max) {
     }
 }
 
+/* The lyrics text at p->s (a string) into dst (cap + 1 bytes): line feeds stay, carriage returns are dropped, a text that does not fit ends at its last whole line. 0 when the answer ends first. */
+static int pj_lines(pj_t *p, char *dst, unsigned cap) {
+    pj_out_t vo;
+    vo.out = dst, vo.cap = cap, vo.n = vo.cut = vo.alt = 0, vo.nl = 1;
+    if (!pj_str(p, &vo)) return 0;
+    if (vo.cut)
+        while (vo.n && dst[vo.n - 1] != '\n') --vo.n;
+    dst[vo.n] = 0;
+    return 1;
+}
+
 /* One LRCLIB record at p->s ('{') into r (trackName, artistName, albumName, duration in whole seconds) and the texts s (syncedLyrics) and pl (plainLyrics), each at most cap, a null or a missing one is "";
  * a cut text ends at its last whole line. 1 when the '}' was reached. */
 static int pj_lrc_obj(pj_t *p, pj_lrc_t *r, char *s, char *pl, unsigned cap) {
@@ -640,13 +678,7 @@ static int pj_lrc_obj(pj_t *p, pj_lrc_t *r, char *s, char *pl, unsigned cap) {
         }
         if (c != '"' || !pj_key(p, key, sizeof key)) return 0;
         if (*p->s == '"' && (pj_is("syncedLyrics", key) || pj_is("plainLyrics", key))) {
-            char *dst = pj_is("syncedLyrics", key) ? s : pl;
-            pj_out_t vo;
-            vo.out = dst, vo.cap = cap, vo.n = vo.cut = 0, vo.nl = 1;
-            if (!pj_str(p, &vo)) return 0;
-            if (vo.cut)
-                while (vo.n && dst[vo.n - 1] != '\n') --vo.n;
-            dst[vo.n] = 0;
+            if (!pj_lines(p, pj_is("syncedLyrics", key) ? s : pl, cap)) return 0;
         } else if (*p->s == '"' && (pj_is("trackName", key) || pj_is("artistName", key) || pj_is("albumName", key))) {
             char *dst = pj_is("trackName", key) ? r->title : pj_is("artistName", key) ? r->artist : r->album;
             if (!pj_val(p, dst, dst == r->artist ? PJ_AUTHOR : PJ_NAME, (int *)0)) return 0;
@@ -698,6 +730,133 @@ int pj_lrc_each(const char *json, unsigned n, unsigned cap, char *a, char *b,
             return -1;
     }
     return count;
+}
+
+/* The name of the first object of the array at p->s ('['), the others skipped. 0 when the text ends. */
+static int pj_first_name(pj_t *p, char *dst, unsigned cap) {
+    int first = 1;
+    ++p->s;
+    for (;;) {
+        pj_ws(p);
+        if (p->s >= p->e) return 0;
+        if (*p->s == ']') {
+            ++p->s;
+            return 1;
+        }
+        if (*p->s == ',')
+            ++p->s;
+        else if (first && *p->s == '{') {
+            if (!pj_nested_name(p, dst, cap)) return 0;
+            first = 0;
+        } else if (!pj_skip(p))
+            return 0;
+    }
+}
+
+/* A song's id at p->s, a number or a string: letters and digits only (it goes into an address), "" for anything else. 0 when the text ends. */
+static int pj_song_id(pj_t *p, char *out) {
+    unsigned i = 0;
+    int cut = 0;
+    out[0] = 0;
+    if (*p->s >= '0' && *p->s <= '9') { /* (as written: it may pass 32 bits) */
+        while (p->s < p->e && *p->s >= '0' && *p->s <= '9') {
+            if (i < PJ_SONG_ID - 1)
+                out[i++] = (char)*p->s;
+            else
+                cut = 1;
+            ++p->s;
+        }
+        out[cut ? 0 : i] = 0; /* (part of a number is another song's) */
+        return p->s < p->e;
+    }
+    if (*p->s != '"') return pj_skip(p);
+    if (!pj_val(p, out, PJ_SONG_ID, &cut)) return 0;
+    for (; out[i]; ++i)
+        if (!((out[i] >= '0' && out[i] <= '9') || ((out[i] | 32) >= 'a' && (out[i] | 32) <= 'z'))) cut = 1;
+    if (cut) out[0] = 0;
+    return 1;
+}
+
+/* The song whose '{' is at p->s into s. 1 when the '}' was reached. */
+static int pj_song_obj(pj_t *p, pj_song_t *s, int kugou) {
+    s->id[0] = s->r.title[0] = s->r.artist[0] = s->r.album[0] = 0;
+    s->r.secs = 0, s->r.synced = 0;
+    ++p->s;
+    for (;;) {
+        char key[16];
+        unsigned c;
+        int ok;
+        pj_ws(p);
+        if (p->s >= p->e) return 0;
+        c = *p->s;
+        if (c == '}') {
+            ++p->s;
+            return 1;
+        }
+        if (c == ',') {
+            ++p->s;
+            continue;
+        }
+        if (c != '"' || !pj_key(p, key, sizeof key)) return 0;
+        c = *p->s;
+        if (pj_is(kugou ? "hash" : "id", key))
+            ok = pj_song_id(p, s->id);
+        else if (c == '"' && pj_is(kugou ? "songname" : "name", key))
+            ok = pj_val(p, s->r.title, PJ_NAME, (int *)0);
+        else if (kugou && c == '"' && pj_is("singername", key))
+            ok = pj_val(p, s->r.artist, PJ_AUTHOR, (int *)0);
+        else if (kugou && c == '"' && pj_is("album_name", key))
+            ok = pj_val(p, s->r.album, PJ_NAME, (int *)0);
+        else if (!kugou && c == '[' && pj_is("artists", key))
+            ok = pj_first_name(p, s->r.artist, PJ_AUTHOR);
+        else if (!kugou && c == '{' && pj_is("album", key))
+            ok = pj_nested_name(p, s->r.album, PJ_NAME);
+        else if (c >= '0' && c <= '9' && pj_is("duration", key)) {
+            s->r.secs = pj_num(p);
+            if (!kugou) s->r.secs = s->r.secs / 1000 + (s->r.secs % 1000 >= 500);
+            ok = 1;
+        } else
+            ok = pj_skip(p);
+        if (!ok) return 0;
+    }
+}
+
+int pj_songs(const char *json, unsigned n, int kugou, pj_song_t *out, int max) {
+    pj_t p;
+    int k = 0, r;
+    p.s = (const unsigned char *)json, p.e = p.s + n;
+    pj_ws(&p);
+    if (p.s >= p.e || *p.s != '{' || max <= 0) return -1;
+    ++p.s;
+    if (pj_find(&p, kugou ? "data" : "result", '{') != 1) return -1;
+    r = pj_find(&p, kugou ? "info" : "songs", '[');
+    if (r != 1) return r;
+    while (k < max) {
+        pj_ws(&p);
+        if (p.s >= p.e || *p.s == ']') break;
+        if (*p.s == ',')
+            ++p.s;
+        else if (*p.s == '{') {
+            if (!pj_song_obj(&p, &out[k], kugou)) break; /* cut short: not kept */
+            if (out[k].id[0] && out[k].r.title[0]) ++k;
+        } else if (!pj_skip(&p))
+            break;
+    }
+    return k;
+}
+
+int pj_lyric(const char *json, unsigned n, char *dst, unsigned cap) {
+    pj_t p;
+    dst[0] = 0;
+    p.s = (const unsigned char *)json, p.e = p.s + n;
+    pj_ws(&p);
+    if (p.s >= p.e || *p.s != '{') return 0;
+    ++p.s;
+    if (pj_find(&p, "lyric", '"') != 1) return 0;
+    --p.s; /* (pj_find is past the quote) */
+    if (pj_lines(&p, dst, cap)) return dst[0] != 0;
+    dst[0] = 0;
+    return 0;
 }
 
 int pj_member(const char *json, unsigned n, const char *want, char *dst, unsigned cap) {

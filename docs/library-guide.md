@@ -132,7 +132,7 @@ A mixed-artist folder such as `Music/` or `Various Artists/` is not used; disc f
 1. Connect to Wi-Fi and open the artist's page.
 2. Choose **… → Find Artist Photo**, tap a result, then **Use This Photo**.
 
-Results come from Deezer and NetEase Cloud Music. Your choice stays until you pick another;
+Results come from Deezer and NetEase Cloud Music; if one is down, the other's are shown. Your choice stays until you pick another;
 rebuilding photos or adding a card image does not replace it. A Subsonic server supplies its own
 artist photos, loaded in the background after a sync.
 

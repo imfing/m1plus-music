@@ -24,7 +24,7 @@ Swipe left across the album cover to open **Lyrics** (or episode/book notes for 
 - **Find Lyrics:** When a song has no lyrics and Wi-Fi is connected, an underlined **Find Lyrics** appears under "No lyrics". Tap it to open **Cover & Lyrics** on its Lyrics tab.
 - **Lyrics Text Size:** Choose **Small**, **Medium** or **Large** (default) under **Settings → Now Playing → Lyrics Text Size**.
 - **Track Details:** Displays format, sample rate, bit depth, bitrate, duration, file size and full path on the card. Drag to scroll; the page resets to the top the next time you open it.
-- **Online Cover & Lyrics lookup:** With Wi-Fi connected, open **Now Playing → … → More → Cover & Lyrics** to search for album artwork (iTunes, then [Deezer](https://www.deezer.com)) and synchronized or plain lyrics ([LRCLIB](https://lrclib.net)). Tap a cover to apply it everywhere for that album; tap **Save Lyrics** (or **Replace Lyrics**) to write `<song>.lrc` next to the audio file and show it immediately. (Not offered for podcasts or audiobooks.)
+- **Online Cover & Lyrics lookup:** With Wi-Fi connected, open **Now Playing → … → More → Cover & Lyrics** to search for album artwork (iTunes, [Deezer](https://www.deezer.com), [NetEase Cloud Music](https://music.163.com) and [Kugou](https://www.kugou.com)) and synchronized or plain lyrics ([LRCLIB](https://lrclib.net), or NetEase Cloud Music and Kugou when it has none that fit). Tap a cover to apply it everywhere for that album; tap **Save Lyrics** (or **Replace Lyrics**) to write `<song>.lrc` next to the audio file and show it immediately. (Not offered for podcasts or audiobooks.)
 
 ## Volume and output controls
 

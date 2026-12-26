@@ -103,15 +103,16 @@ static void lvoa_clock(char *out, unsigned size, unsigned secs) {
 static void lvoa_lyr_sub(char *out, unsigned size, const pn_lyr_t *c, int prefix_badge, int is_saved) {
     char clk[16];
     unsigned o = 0;
-    const char *part[4];
+    const char *part[5];
     int p;
     lvoa_clock(clk, sizeof clk, c->secs);
     part[0] = prefix_badge ? (is_saved ? TR("Saved") : c->synced ? TR("Synced") : "") : "";
     part[1] = c->artist;
     part[2] = c->album;
     part[3] = c->secs ? clk : "";
+    part[4] = prefix_badge ? "" : c->src == PN_SRC_NETEASE ? TR("NetEase") : c->src == PN_SRC_KUGOU ? TR("Kugou") : "";
     out[0] = 0;
-    for (p = 0; p < 4; ++p) {
+    for (p = 0; p < 5; ++p) {
         if (!part[p][0]) continue;
         o += (unsigned)snprintf(out + o, o < size ? size - o : 0, "%s%s", o ? " \xc2\xb7 " : "", part[p]);
         if (o >= size) break;
@@ -146,7 +147,7 @@ static void lvoa_es_fail(lvoa_es_t *s, int code, int lyr) {
         s->title = lyr ? TR("Lyrics Service Busy") : lvoa.ar ? TR("Photo Service Busy") : TR("Cover Service Busy");
         s->text = lyr       ? TR("LRCLIB is under heavy load. Try again in a moment.")
                   : lvoa.ar ? TR("The photo service is busy. Try again in a moment.")
-                            : TR("iTunes and Deezer are busy. Try again in a moment.");
+                            : TR("The cover services are busy. Try again in a moment.");
         break;
     case PN_NOWIFI:
         s->glyph = "pod_es_wifi";
@@ -218,7 +219,7 @@ static int lvoa_tab_state(lvoa_es_t *s) {
         if (pn_art_count() > 0) return 0;
         s->glyph = "pod_es_image";
         s->title = lvoa.ar ? TR("No Photos Found") : TR("No Covers Found");
-        s->text = lvoa.ar ? TR("No photos online for this artist.") : TR("Nothing on iTunes or Deezer for this album.");
+        s->text = lvoa.ar ? TR("No photos online for this artist.") : TR("No covers online for this album.");
         return 2;
     }
     if ((lvoa.want & PN_PART_LYRICS) || pn_lyr_state() == 0) {
@@ -231,7 +232,7 @@ static int lvoa_tab_state(lvoa_es_t *s) {
     if (code == PN_NOLYRICS) {
         s->glyph = "pod_es_music";
         s->title = TR("No Lyrics Found");
-        s->text = TR("LRCLIB has no lyrics for this song.");
+        s->text = TR("No lyrics online for this song.");
         return 2;
     }
     lvoa_es_fail(s, code, 1);
@@ -449,7 +450,10 @@ static void lvoa_sync_model(void) {
         const char *name = pn_art_name(lvoa.di);
         const char *artist = pn_art_artist(lvoa.di);
         int src = pn_art_source(lvoa.di);
-        const char *sname = src == PN_SRC_NETEASE ? TR("NetEase") : src == PN_SRC_DEEZER ? "Deezer" : "iTunes";
+        const char *sname = src == PN_SRC_NETEASE  ? TR("NetEase")
+                            : src == PN_SRC_KUGOU  ? TR("Kugou")
+                            : src == PN_SRC_DEEZER ? "Deezer"
+                                                   : "iTunes";
         if (artist && *artist)
             snprintf(lvoa.line_buf, sizeof lvoa.line_buf, "%s \xc2\xb7 %s", artist, sname);
         else

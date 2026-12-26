@@ -1,6 +1,6 @@
 """Find Cover & Lyrics, the network side (patch/pcnet.c "Find Cover & Lyrics", patch/pcjson.c pj_deezer / pj_lrc_each, patch/covercache.c's .pick marker; docs/modules/onlineart.md): the three
 services' answers taken apart (fixtures in test/data/onlineart, Python's json module as the oracle), the requests (URL-encoded UTF-8 with spaces, & and CJK; the libcurl options; the user agent
-LRCLIB asks for), the order of the job (iTunes, Deezer, the thumbnails, LRCLIB's get and search), the lyrics candidates (the exact match first, the rest by the closeness of their length, repeats dropped, the cap,
+LRCLIB asks for), the order of the job (iTunes, Deezer, NetEase, Kugou, the thumbnails, LRCLIB's get and search), the lyrics candidates (the exact match first, the rest by the closeness of their length, repeats dropped, the cap,
 their files), every failure, Cancel and the single-thread rule, the larger picture fetched for the confirmation and the picked cover (the larger picture's address, the cache files, the .pick marker,
 the folder picture), a lyrics candidate's save, and Rebuild Covers leaving a picked cover alone."""
 import json, os
@@ -26,10 +26,14 @@ PN = dict(PCN.PN, CANCELLED=12, NOFEED=16, NOLYRICS=17, OVERLOAD=18)
 ART_DIR, COVERS = '/mnt/mmc/.m1plus/art', '/mnt/mmc/.m1plus/covers'
 ITUNES = 'https://itunes.apple.com/search?media=music&entity=album&limit=8&term='
 DEEZER = 'https://api.deezer.com/search/album?limit=8&q='
+NETEASE = 'https://music.163.com/api/search/get?type=10&limit=6&s='
+KUGOU = 'https://msearch.kugou.com/api/v3/search/album?format=json&page=1&pagesize=6&keyword='
+NETEASE_NO_ALBUM = b'{"result":{"albums":[],"albumCount":0},"code":200}'   # the two sites' answers when they find nothing: the scripted server's, unless a test says otherwise
+KUGOU_NO_ALBUM = b'{"status":1,"errcode":0,"data":{"total":0,"info":[]},"error":""}'
 LRCLIB = 'https://lrclib.net/api/'
 JPG = open(os.path.join(SEARCH_DATA, 'art100.jpg'), 'rb').read()
 DEFS = {**cdefs.defines(os.path.join(ROOT, 'patch', 'artistphoto.h'), strings=True), **cdefs.defines(os.path.join(ROOT, 'patch', 'pcnet.h'), strings=True)}
-PN_SRC = dict(ITUNES=0, DEEZER=1, NETEASE=2)   # patch/pcnet.h PN_SRC_*
+PN_SRC = dict(ITUNES=0, DEEZER=1, NETEASE=2, KUGOU=3)   # patch/pcnet.h PN_SRC_*
 
 
 def data(name): return open(os.path.join(DATA, name), 'rb').read()
@@ -38,6 +42,11 @@ def data(name): return open(os.path.join(DATA, name), 'rb').read()
 def enc(s):
     from urllib.parse import quote
     return quote(s, safe='-_.~')
+
+
+def every(reply):
+    """The same reply from the four cover services."""
+    return {k: reply for k in (ITUNES, DEEZER, NETEASE, KUGOU)}
 
 
 class Rec:
@@ -106,11 +115,11 @@ def cstr(raw): return raw.split(b'\0')[0].decode('utf-8')
 
 
 def cands(m):
-    """The lyrics candidates in display order, as pn_lyr_t lays them out (title 80, artist 56, album 80, secs, synced)."""
+    """The lyrics candidates in display order, as pn_lyr_t lays them out (title 80, artist 56, album 80, secs, synced, src)."""
     out = []
     for i in range(fn(m, 'pn_lyr_count')):
-        raw = bytes(m.u.mem_read(fn(m, 'pn_lyr_get', i), 224))
-        out.append(dict(title=cstr(raw[:80]), artist=cstr(raw[80:136]), album=cstr(raw[136:216]), secs=int.from_bytes(raw[216:220], 'little'), synced=int.from_bytes(raw[220:224], 'little')))
+        raw = bytes(m.u.mem_read(fn(m, 'pn_lyr_get', i), 228))
+        out.append(dict(title=cstr(raw[:80]), artist=cstr(raw[80:136]), album=cstr(raw[136:216]), secs=int.from_bytes(raw[216:220], 'little'), synced=int.from_bytes(raw[220:224], 'little'), src=int.from_bytes(raw[224:228], 'little')))
     return out
 
 
@@ -127,7 +136,7 @@ def info(m, i):
 
 
 class Site:
-    """The three services on one scripted server: every request is logged; each service can be told to fail."""
+    """The services on one scripted server: every request is logged; each service can be told to fail."""
     def __init__(self, **over):
         self.reqs, self.over = [], over
 
@@ -140,7 +149,9 @@ class Site:
         if url.startswith(LRCLIB + 'get?'): return {'body': data('lrclib_get.json')}
         if url.startswith(LRCLIB + 'search?'): return {'body': data('lrclib_search.json')}
         if url.startswith(NETEASE_ARTIST): return {'body': NETEASE_NONE}
-        if 'mzstatic' in url or 'dzcdn' in url or 'music.126.net' in url: return {'body': JPG, 'chunk': 5500}
+        if url.startswith(NETEASE): return {'body': NETEASE_NO_ALBUM}
+        if url.startswith(KUGOU): return {'body': KUGOU_NO_ALBUM}
+        if 'mzstatic' in url or 'dzcdn' in url or 'music.126.net' in url or 'imge.kugou.com' in url: return {'body': JPG, 'chunk': 5500}
         return {'rc': 22, 'code': 404}
 
     def urls(self): return [u for u, _ in self.reqs]
@@ -176,16 +187,18 @@ def job_tests(ctx):
     urls = site.urls()
     expect(urls[0] == ITUNES + 'Radiohead%20OK%20Computer%20%26%20Co', f'the first request is the store\'s with "artist album" URL-encoded (space %20, & %26): {urls[0]}')
     expect(urls[1] == DEEZER + 'Radiohead%20OK%20Computer%20%26%20Co', f'then Deezer\'s with the same term: {urls[1]}')
-    expect(urls[2:2 + N] == want_art, 'the thumbnails are fetched one by one in order: the store\'s albums that have a picture, then Deezer\'s until there are twelve in all')
-    expect(urls[2 + N] == LRCLIB + 'get?track_name=Karma%20Police&artist_name=Radiohead&album_name=OK%20Computer%20%26%20Co&duration=261', f'then LRCLIB\'s get with the track, artist, album and length: {urls[2 + N]}')
-    expect(urls[3 + N] == LRCLIB + 'search?track_name=Karma%20Police&artist_name=Radiohead' and len(urls) == 4 + N, f'and its search for the title and artist, always (the candidates): {len(urls)} requests')
+    term = 'Radiohead%20OK%20Computer%20%26%20Co'
+    expect(urls[2:4] == [NETEASE + term, KUGOU + term], f'then NetEase\'s and Kugou\'s: {urls[2:4]}')
+    expect(urls[4:4 + N] == want_art, 'the thumbnails are fetched one by one in order: the store\'s albums that have a picture, then Deezer\'s until there are twelve in all')
+    expect(urls[4 + N] == LRCLIB + 'get?track_name=Karma%20Police&artist_name=Radiohead&album_name=OK%20Computer%20%26%20Co&duration=261', f'then LRCLIB\'s get with the track, artist, album and length: {urls[4 + N]}')
+    expect(urls[5 + N] == LRCLIB + 'search?track_name=Karma%20Police&artist_name=Radiohead' and len(urls) == 6 + N, f'and its search for the title and artist, always (the candidates): {len(urls)} requests')
     for u, o in site.reqs:
         expect(o[10065] == PCN.CA and o[52] == 1 and o[68] == 16 and o[181] == 3 and o[182] == 3 and o[45] == 1 and o[99] == 1 and o[78] == 20 and 64 not in o and 81 not in o, f'{u[:40]}: the firmware CA bundle, verification never switched off, 16 redirects limited to http(s), fail on HTTP error')
     ua = site.reqs[0][1][10018]
     expect(ua.startswith('M1PlusMusic/') and 'github.com/imfing/m1plus-mod' in ua, f'a user agent that names the app and its address (LRCLIB asks for it): {ua}')
     paths = [thumb_path(m, i) for i in range(N)]
     expect(paths == [f'{ART_DIR}/a{i}.jpg' for i in range(N)] and all(m.fs.get(p) == JPG for p in paths), 'each thumbnail is a<n>.jpg in the art directory, whole')
-    expect(thumb_path(m, N) is None and thumb_path(m, -1) is None and fn(m, 'pn_art_thumb_state', 0) == 1 and fn(m, 'pn_art_thumb_state', 12) == 0, 'no thumbnail past the last')
+    expect(thumb_path(m, N) is None and thumb_path(m, -1) is None and fn(m, 'pn_art_thumb_state', 0) == 1 and fn(m, 'pn_art_thumb_state', DEFS['PN_ART_MAX']) == 0, 'no thumbnail past the last')
     expect(not [p for p in m.fs if p.endswith(('.src', '.tmp'))] and len(m.curl) == 0, 'no temp file, every handle cleaned up')
     expect(ART_DIR in m.dirs and '/mnt/mmc/.m1plus' in m.dirs, 'the directories are made')
     # each cover's text: album, artist, source
@@ -365,11 +378,129 @@ def lyrics_tests(ctx):
     expect(fn(m, 'pn_lyr_save', 1, m.cstr(lrc + '6')) == 0, 'its file gone: nothing to save')
 
 
+NE_SONG, NE_TEXT = 'https://music.163.com/api/search/get?type=1&limit=5&s=', 'https://music.163.com/api/song/media?id='
+KG_SONG, KG_TEXT = 'https://msearch.kugou.com/api/v3/search/song?format=json&page=1&pagesize=5&keyword=', 'https://m.kugou.com/app/i/krc.php?cmd=100&hash='
+
+
+def site_lyrics_tests(ctx):
+    """NetEase's and Kugou's lyrics (pj_songs, pj_lyric, pn_lyr_site, pn_song_rank, pn_lrc_clean, pn_lrc_kind; docs/modules/onlineart.md "Lyrics services"): the answers taken apart, when the two are asked, which songs are taken, what their texts become, and failures."""
+    expect = ctx.expect
+    nraw, kraw = data('netease_song.json'), data('kugou_song.json')
+    m = Machine()
+    for base in (0x30000000, 0x30100000): m.u.mem_map(base, 0x40000)
+    SZ = 40 + 80 + 56 + 80 + 8
+
+    def songs(text, kugou, mx=5):
+        src, dst = 0x30000000 + 0x40000 - len(text), 0x30100000
+        m.u.mem_write(src, text)
+        n = fn(m, 'pj_songs', src, len(text), kugou, dst, mx)
+        n = n - (1 << 32) if n >= 1 << 31 else n
+        raw = bytes(m.u.mem_read(dst, SZ * mx))
+        rows = [raw[i * SZ:(i + 1) * SZ] for i in range(max(n, 0))]
+        return n, [(cstr(r[:40]), cstr(r[40:120]), cstr(r[120:176]), cstr(r[176:256]), int.from_bytes(r[256:260], 'little')) for r in rows]
+    n, got = songs(nraw, 0)
+    expect(n == 5 and got == [(str(r['id']), r['name'], r['artists'][0]['name'], r['album']['name'], (r['duration'] + 500) // 1000) for r in json.loads(nraw)['result']['songs']], f'NetEase\'s songs: id, name, the first artist, the album and the length in whole seconds ({n})')
+    n, got = songs(kraw, 1)
+    expect(n == 2 and got == [(r['hash'], r['songname'], r['singername'], r['album_name'], r['duration']) for r in json.loads(kraw)['data']['info']], f'Kugou\'s: hash, songname, singername, album_name, duration; its nested groups have the same members and are passed over ({n})')
+    expect([songs(t, k)[0] for t, k in ((nraw, 1), (kraw, 0), (b'<html>', 0), (b'', 1), (b'{"code":-460}', 0), (b'{"result":{"songCount":0},"code":200}', 0))] == [-1, -1, -1, -1, -1, 0], 'the other\'s answer, a page, nothing and an error are not one; no songs is 0')
+    expect(songs(b'{"data":{"info":[{"hash":"ab&x=1","songname":"T"},{"hash":"","songname":"T"},{"hash":"AB12","songname":""},{"hash":"Ab12","songname":"T"}]}}', 1)[1] == [('Ab12', 'T', '', '', 0)], 'an id with anything but letters and digits, an empty one and a song without a title are left out')
+    expect(songs(b'{"result":{"songs":[{"id":99999999999,"name":"T","artists":[]}]}}', 0)[1][0][0] == '99999999999', 'an id past 32 bits is whole')
+    expect([r[0] for r in songs(b'{"result":{"songs":[{"id":' + b'1' * 39 + b',"name":"T"},{"id":' + b'2' * 40 + b',"name":"T"}]}}', 0)[1]] == ['1' * 39], 'a number too long to be kept whole is no id, as a string is')
+    for raw, k in ((nraw, 0), (kraw, 1)): expect(all(-1 <= songs(raw[:c], k)[0] <= 5 for c in range(0, len(raw), 61)), 'an answer cut anywhere is taken as far as it goes')
+
+    LRC = '[00:26.71]In the next world war\n[00:32.42]In a jackknifed juggernaut\n'
+    NONE = {LRCLIB + 'get?': {'rc': 22, 'code': 404}, LRCLIB + 'search?': {'body': b'[]'}}
+
+    def ne(rows): return {'body': json.dumps({'result': {'songs': [{'id': 100 + i, 'name': t, 'artists': [{'name': a}, {'name': 'feat'}], 'album': {'name': 'Alb'}, 'duration': s * 1000} for i, (t, a, s) in enumerate(rows)]}}, ensure_ascii=False).encode()}
+
+    def kg(rows): return {'body': json.dumps({'data': {'info': [{'hash': f'ab{i}', 'songname': t, 'singername': a, 'album_name': 'Alb', 'duration': s} for i, (t, a, s) in enumerate(rows)]}}, ensure_ascii=False).encode()}
+
+    def text(t): return {'body': json.dumps({'lyric': t}, ensure_ascii=False).encode()}
+
+    def run(over, artist='Radiohead', title='Airbag', secs=287):
+        site = Site(**{**NONE, **over})
+        mm = machine(site=site)
+        r, th = start(mm, artist, 'OK Computer', title, secs); PCN.work(mm, th)
+        return mm, [u for u in site.urls() if u.startswith((LRCLIB, NE_SONG, NE_TEXT, KG_SONG, KG_TEXT))], site
+    N, K, L = PN_SRC['NETEASE'], PN_SRC['KUGOU'], DEFS.get('PN_SRC_LRCLIB', 4)
+    track = [('Airbag', 'Radiohead', 287)]
+    both = {NE_SONG: ne(track), NE_TEXT: text(LRC), KG_SONG: kg(track), KG_TEXT: {'body': LRC.encode()}}
+    # when they are asked
+    good = json.dumps(rec('Airbag', 285, synced=LRC, artist='Radiohead')).encode()
+    mm, urls, _ = run({**both, LRCLIB + 'get?': {'body': good}})
+    expect(len(urls) == 2 and [c['src'] for c in cands(mm)] == [L], f'LRCLIB has a synced text of the track\'s length: nobody else is asked ({len(urls)} requests)')
+    mm, urls, _ = run({**both, LRCLIB + 'get?': {'body': json.dumps(rec('Airbag', 300, synced=LRC, artist='Radiohead')).encode()}})
+    expect([(c['src'], c['secs']) for c in cands(mm)] == [(L, 300), (N, 287)] and not [u for u in urls if 'kugou' in u], f'LRCLIB\'s is 13 s off: NetEase is asked and fits, Kugou is not asked: {cands(mm)}')
+    mm, urls, _ = run({**both, LRCLIB + 'get?': {'body': json.dumps(rec('Airbag', 287, plain='words', artist='Radiohead')).encode()}})
+    expect([(c['src'], c['synced']) for c in cands(mm)] == [(L, 0), (N, 1)], 'LRCLIB\'s is plain: a synced one is looked for')
+    for label, bad in (('busy', {'rc': 22, 'code': 503}), ('out of reach', {'rc': 7}), ('hanging', {'rc': 28}), ('gone', {'rc': 22, 'code': 500})):
+        mm, urls, _ = run({**both, LRCLIB + 'get?': bad, LRCLIB + 'search?': bad})
+        expect(state(mm)['lcode'] == 0 and [c['src'] for c in cands(mm)] == [N], f'LRCLIB {label}: NetEase\'s lyrics, no error ({state(mm)["lcode"]})')
+    # the requests and the candidate
+    mm, urls, site = run({**both, NE_SONG: {'rc': 7}})
+    expect(urls[2:] == [NE_SONG + 'Radiohead%20Airbag', KG_SONG + 'Radiohead%20Airbag', KG_TEXT + 'ab0&timelength=287000'], f'the search for artist and title, then the text: {urls[2:]}')
+    c = cands(mm)[0]
+    expect((c['title'], c['artist'], c['album'], c['secs'], c['synced'], c['src']) == ('Airbag', 'Radiohead', 'Alb', 287, 1, K) and ltext(mm, 0) == LRC, f'Kugou\'s candidate and its text: {c}')
+    lim = {u: o[13] for u, o in site.reqs}
+    expect(lim[urls[0]] == DEFS['PN_LYR_TIMEOUT'] == 20 and all(lim[u] == DEFS['PN_ART_TIMEOUT'] for u in urls[2:]), 'LRCLIB has 20 seconds, the two 15')
+    expect(all(o[52] == 1 and o[10065] == PCN.CA and 64 not in o and u.startswith('https://') for u, o in site.reqs), 'over https with the certificate checked')
+    mm, urls, _ = run({**both, NE_TEXT: text('')})
+    expect([c['src'] for c in cands(mm)] == [K] and urls[3] == NE_TEXT + '100', 'NetEase knows the song but not its words: Kugou\'s')
+    # which songs
+    def asked(rows, *q): return [int(u[len(NE_TEXT):]) - 100 for u in run({NE_SONG: ne(rows), NE_TEXT: text('plain words')}, *q)[1] if u.startswith(NE_TEXT)]
+    expect(asked([('Airbag (Live)', 'Radiohead', 320), ('Airbag', 'Radiohead', 287), ('Creep', 'Radiohead', 287), ('Airbag', 'Someone', 287)]) == [1, 0], 'the track\'s length first, then its other recordings; another song of the artist and another artist\'s song of that name are not taken')
+    expect(asked([('晴天 (原唱 周杰伦)', 'RyaVocal', 270), ('晴天', 'Jay', 112)], '周杰伦', '晴天', 269) == [0], 'a cover version of the track\'s length has the original\'s words; one of another length does not fit')
+    expect(asked([('팔레트', 'IU', 217), ('잘 지내', 'IU', 227)], 'IU', 'Palette', 217) == [0], 'the title in another script: the artist\'s song of the very length')
+    expect(asked([('夜曲', '周杰伦', 226), ('發如雪', '別人', 226)], '周杰倫', '夜曲', 226) == [0], 'the artist in another script')
+    expect(asked([('4', 'X', 200), ('44', 'X', 287), ('4', 'x', 287), ('4', 'XX', 287)], 'X', '4') == [2, 0], 'a title and an artist of one letter: the same ones only')
+    expect(asked([('Airbag', 'Radiohead', 200 + i) for i in range(5)], 'Radiohead', 'Airbag', 0) == [0, 1], 'no length for the track: in the site\'s order, two candidates at most')
+    mm, urls, _ = run({NE_SONG: ne([('Airbag', 'Radiohead', 287)] * 5), NE_TEXT: text('')})
+    expect(len([u for u in urls if u.startswith(NE_TEXT)]) == DEFS['PN_LYR_TRIES'] == 3, 'three songs without words: no more are asked for')
+    # what the texts become
+    def kept(raw):
+        mm = run({KG_SONG: kg(track), KG_TEXT: {'body': raw}})[0]
+        return ltext(mm, 0), state(mm)['lcode']
+    expect(kept(b'\xef\xbb\xbf[id:$00000000]\r\n[00:01.00]\xe8\xaf\x8d\r\n') == ('[id:$00000000]\n[00:01.00]词\n', 0), 'Kugou\'s text without its byte order mark and carriage returns, the rest as given')
+    for label, raw in (('a page', b'<html>x</html>'), ('nothing', b''), ('GBK bytes', '[00:01.00]词词'.encode('gbk')), ('a cut character', b'[00:01.00]\xe8\xaf'), ('a byte UTF-8 never has', b'[00:01.00]\xf5\x80\x80\x80'), ('numbered lines, no time', b'[1] error\n[2] try later\n'), ('headers only', b'[ti:Airbag]\n[ar:Radiohead]\n'),
+                       ('empty lines', b'[00:01.00]\n[00:02.00] \n'), ('the note for a song without words', '[ti:x]\n[00:00.00]纯音乐，请欣赏\n'.encode())):
+        expect(kept(raw) == (None, PN['NOLYRICS']), f'Kugou: {label}: no lyrics')
+    long = ''.join(f'[00:{i % 60:02d}.00]行{i}\n' for i in range(4000))
+    t = kept(long.encode())[0]
+    expect(t and 40000 < len(t.encode()) <= 49152 and t.endswith('\n') and long.startswith(t), 'a text over 48 KB ends at its last whole line')
+    mm = run({NE_SONG: ne(track), NE_TEXT: text('[00:00.00] 作曲 : X\n[00:01.000]纯音乐，请欣赏')})[0]
+    expect(state(mm)['lcode'] == PN['NOLYRICS'], 'NetEase\'s note after a credit line: no lyrics')
+    song = ''.join(f'[00:{i:02d}.00]line {i}\n' for i in range(10, 20)) + '[00:30.00]像一首纯音乐\n'
+    mm = run({NE_SONG: ne(track), NE_TEXT: text(song)})[0]
+    expect(ltext(mm, 0) == song, 'real words that have the note\'s word in them are lyrics')
+    mm = run({NE_SONG: ne(track), NE_TEXT: text('One\nTwo')})[0]
+    expect([c['synced'] for c in cands(mm)] == [0] and ltext(mm, 0) == 'One\nTwo', 'NetEase\'s plain text is a plain candidate')
+    # room beside a full LRCLIB
+    many = {LRCLIB + 'search?': {'body': body(*[rec(f'T{i}', 400 + i, plain=f'p{i}') for i in range(25)])}}
+    mm = run({**both, **many, NE_TEXT: text('plain')})[0]
+    cs = cands(mm)
+    expect(len(cs) == 22 and [c['src'] for c in cs[:2]] == [K, N] and all(ltext(mm, i) for i in range(22)), f'twenty of LRCLIB\'s, none of the track\'s length: NetEase\'s and Kugou\'s have room and stand first, the synced one before ({len(cs)})')
+    # failures: LRCLIB's word stands
+    for label, bad in (('refuse', {'rc': 22, 'code': 403}), ('hang', {'rc': 28}), ('send a page', {'body': b'<html>'})):
+        dead = {k: bad for k in (NE_SONG, KG_SONG)}
+        mm, urls, _ = run(dead)
+        expect(state(mm)['lcode'] == PN['NOLYRICS'] and len(urls) == 4 and state(mm)['busy'] == 0, f'both sites {label}: no lyrics, not an error ({state(mm)["lcode"]})')
+        mm = run({**dead, LRCLIB + 'get?': {'rc': 22, 'code': 503}})[0]
+        expect(state(mm)['lcode'] == PN['OVERLOAD'], f'both sites {label} and LRCLIB is busy: the busy state ({state(mm)["lcode"]})')
+    # Cancel during NetEase's search ends the lookup
+    hit = []
+    def site(u, o):
+        if u.startswith((NE_SONG, KG_SONG)): hit.append(u); PCS.cancel(mc)
+        return Site(**{**NONE, **both})(u, o)
+    mc = machine(site=site)
+    r, th = start(mc, 'Radiohead', 'OK Computer', 'Airbag', 287); PCN.work(mc, th)
+    expect(len(hit) == 1 and state(mc)['lcode'] == PN['CANCELLED'] and state(mc)['lcount'] == 0 and state(mc)['busy'] == 0, f'cancelled during NetEase\'s search: Kugou is not asked, the worker ended ({len(hit)})')
+
+
 def failure_tests(ctx):
     expect = ctx.expect
-    for label, over, code in (('no connection', {ITUNES: {'rc': 6}, DEEZER: {'rc': 6}}, PN['NET']), ('a certificate error', {ITUNES: {'rc': 60}, DEEZER: {'rc': 60}}, PN['CERT']),
-                              ('both HTTP 500', {ITUNES: {'rc': 22, 'code': 500}, DEEZER: {'rc': 22, 'code': 500}}, PN['HTTP']),
-                              ('an HTML page from both', {ITUNES: {'body': b'<html>x</html>'}, DEEZER: {'body': b'<html>x</html>'}}, PN['HTTP'])):
+    for label, over, code in (('no connection', every({'rc': 6}), PN['NET']), ('a certificate error', every({'rc': 60}), PN['CERT']),
+                              ('all HTTP 500', every({'rc': 22, 'code': 500}), PN['HTTP']),
+                              ('an HTML page from each', every({'body': b'<html>x</html>'}), PN['HTTP'])):
         m = machine(site=Site(**over))
         r, th = start(m); PCN.work(m, th)
         st = state(m)
@@ -435,12 +566,12 @@ def cancel_tests(ctx):
 
     def site(u, o):
         got.append(u)
-        if len(got) == 4: cancel(m2)
+        if len(got) == 6: cancel(m2)
         return Site()(u, o)
     m2 = machine(site=site)
     r, th = start(m2); PCN.work(m2, th)
     st = state(m2)
-    expect(len(got) == 4 and st['count'] == 7 and st['busy'] == 0 and fn(m2, 'pn_art_thumb_state', 0) == 1 and fn(m2, 'pn_art_thumb_state', 1) == 2 and fn(m2, 'pn_art_thumb_state', 2) == 0 and st['lcode'] == PN['CANCELLED'] and st['lcount'] == 0,
+    expect(len(got) == 6 and st['count'] == 7 and st['busy'] == 0 and fn(m2, 'pn_art_thumb_state', 0) == 1 and fn(m2, 'pn_art_thumb_state', 1) == 2 and fn(m2, 'pn_art_thumb_state', 2) == 0 and st['lcode'] == PN['CANCELLED'] and st['lcount'] == 0,
            f'cancelled during the second thumbnail (it is cut off), no more are asked for ({len(got)} requests), the lyrics are not asked for, the worker ended ({st})')
     expect(fn(m2, 'pn_dl_start') == 0 and fn(m2, 'pn_job_busy') == 0, 'afterwards the downloads may start again')
 
@@ -462,7 +593,7 @@ def pick_tests(ctx):
     expect(r == 0 and m.thread and m.thread[0] == PSYMS['pn_kmain'] and fn(m, 'pn_pick_state') == 1 and fn(m, 'pn_job_busy') == 1, 'a fetch starts the worker (the pick job, state 1)')
     expect(fn(m, 'pn_art_fetch', 1) == PN['BUSY'] and fn(m, 'pn_art_pick', 1, m.cstr(folder), key0, 0) == PN['BUSY'], 'a second fetch or a pick while one runs: PN_BUSY')
     PCN.work(m, m.thread)
-    big = site.urls()[2].replace('100x100bb', '600x600bb')
+    big = site.urls()[4].replace('100x100bb', '600x600bb')
     expect(site.urls()[n0:] == [big] and fn(m, 'pn_pick_state') == 2 and fn(m, 'pn_pick_code') == 0 and fn(m, 'pn_job_busy') == 0, f'the larger picture (600x600bb) is fetched: OK ({site.urls()[n0:]})')
     expect(fn(m, 'pn_art_full_path', 0, buf, 200) == 1 and m.read_cstr(buf) == f'{ART_DIR}/full.jpg' and m.fs.get(f'{ART_DIR}/full.jpg') == JPG and fn(m, 'pn_art_full_path', 1, buf, 200) == 0 and fn(m, 'pn_art_full_path', 99, buf, 200) == 0,
            'full.jpg holds it, for cover 0 only')
@@ -488,7 +619,7 @@ def pick_tests(ctx):
     n2 = len(site.reqs)
     m.thread = None
     fn(m, 'pn_art_pick', 2, m.cstr(folder), key0, 0); PCN.work(m, m.thread)
-    expect(site.urls()[n2:] == [site.urls()[4].replace('100x100bb', '600x600bb')] and fn(m, 'pn_pick_code') == 0, 'a pick of a cover other than the fetched one downloads its own picture')
+    expect(site.urls()[n2:] == [site.urls()[6].replace('100x100bb', '600x600bb')] and fn(m, 'pn_pick_code') == 0, 'a pick of a cover other than the fetched one downloads its own picture')
     expect(fn(m, 'pn_art_full_path', 1, buf, 200) == 0, 'and the fetched picture is dropped (the held one is of the cover the fetch was for, and that was replaced)')
     # an existing folder picture is replaced (stock reads folder.jpg before cover.jpg); an existing folder.png is left alone
     site = Site()
@@ -497,7 +628,7 @@ def pick_tests(ctx):
     m.fs[f'{folder}/folder.jpg'] = b'old'; m.fs[f'{folder}/cover.jpg'] = b'older'
     r, th = start(m); PCN.work(m, th)
     r = fn(m, 'pn_art_pick', 4, m.cstr(folder), key0, 0); PCN.work(m, m.thread)
-    expect(site.urls()[-1] == site.urls()[6].replace('250x250-', '500x500-') and m.fs[f'{folder}/folder.jpg'] == JPG and m.fs[f'{folder}/cover.jpg'] == b'older', 'Deezer\'s cover: its 500 px picture; the existing folder.jpg (the one stock reads first) is replaced, cover.jpg untouched')
+    expect(site.urls()[-1] == site.urls()[8].replace('250x250-', '500x500-') and m.fs[f'{folder}/folder.jpg'] == JPG and m.fs[f'{folder}/cover.jpg'] == b'older', 'Deezer\'s cover: its 500 px picture; the existing folder.jpg (the one stock reads first) is replaced, cover.jpg untouched')
     expect(f'{COVERS}/r{key0:08x}-168.jpg' in m.fs and f'{COVERS}/{0:08x}-168.jpg' not in m.fs, 'a zero key is no key: one cache file')
     # no folder: cache only; the card root is never made a folder
     site = Site(); m = machine(site=site); m.dirs.add(COVERS)
@@ -615,13 +746,13 @@ def busy_tests(ctx):
     r, th = start(m); PCN.work(m, th)
     st = state(m)
     expect(st['code'] == 0 and st['count'] == 3 and any(u.startswith(DEEZER) for u in site.urls()) and not sleeps(m), f'only the store busy: Deezer\'s covers are offered, no error, one request to the store ({st})')
-    for label, over in (('503', {ITUNES: BUSY, DEEZER: BUSY}), ('429', {ITUNES: {'rc': 22, 'code': 429}, DEEZER: {'rc': 22, 'code': 429}})):
+    for label, over in (('503', every(BUSY)), ('429', every({'rc': 22, 'code': 429}))):
         site = Site(**over)
         m = machine(site=site)
         r, th = start(m); PCN.work(m, th)
         st = state(m)
-        cv = [u for u in site.urls() if u.startswith(ITUNES) or u.startswith(DEEZER)]
-        expect(st['code'] == PN['OVERLOAD'] and st['count'] == 0 and st['state'] == 3 and st['lcode'] == 0 and len(cv) == 2 and not sleeps(m), f'covers, both {label}: PN_OVERLOAD from one request each, the lyrics ran ({st})')
+        cv = [u for u in site.urls() if u.startswith((ITUNES, DEEZER, NETEASE, KUGOU))]
+        expect(st['code'] == PN['OVERLOAD'] and st['count'] == 0 and st['state'] == 3 and st['lcode'] == 0 and len(cv) == 4 and not sleeps(m), f'covers, all four {label}: PN_OVERLOAD from one request each, the lyrics ran ({st})')
     # one part again: pn_art_again looks up only that part, with the query of the last pn_art; the other part's results stay
     site = Site()
     m = machine(site=site)
@@ -653,6 +784,114 @@ DEEZER_ARTIST = 'https://api.deezer.com/search/artist?limit=25&q='
 AP = '/mnt/mmc/.m1plus/artists'
 NETEASE_ARTIST = 'https://music.163.com/api/search/get?type=100&limit=10&s='
 NETEASE_NONE = b'{"result":{"hasMore":false,"artistCount":0},"code":200}'   # NetEase's answer when it finds nothing: the scripted server's, unless a test says otherwise
+
+
+# The ways a service may go away: a refusal, an answer that is not one (Deezer reports its errors with HTTP 200), a page, no such address, a request that hangs until the time limit
+CLOSED = [('refuses (403)', {'rc': 22, 'code': 403}), ('is gone (410)', {'rc': 22, 'code': 410}), ('wants a login', {'body': b'{"error":{"type":"OAuthException","message":"An active access token must be used","code":300}}'}),
+          ('sends a page', {'body': b'<!DOCTYPE html><html></html>'}), ('sends nothing', {'body': b''}), ('has no address', {'rc': 6}), ('hangs', {'rc': 28})]
+
+
+def service_tests(ctx):
+    """The cover services together (pj_netease, pj_kugou, pn_art_take, pn_art_covers; docs/modules/onlineart.md "Cover services"): NetEase's and Kugou's answers, their pictures' addresses, which of their albums are offered, the marks, and a service that goes away."""
+    expect = ctx.expect
+    nraw, kraw = data('netease_album.json'), data('kugou_album.json')
+    nd, kd = json.loads(nraw)['result']['albums'], json.loads(kraw)['data']['info']
+    m = Machine()
+    for base in (0x30000000, 0x30100000): m.u.mem_map(base, 0x40000)
+
+    def call(name, text, mx=8):
+        src, dst = 0x30000000 + 0x40000 - len(text), 0x30100000
+        m.u.mem_write(src, text)
+        n = fn(m, name, src, len(text), dst, mx)
+        n = n - (1 << 32) if n >= 1 << 31 else n
+        return n, Rec.parse(bytes(m.u.mem_read(dst, mx * Rec.SIZE)), max(n, 0))
+    n, got = call('pj_netease', nraw)
+    expect(n == len(nd) == 5 and got == [(r['id'], r['name'], r['artist']['name'], '', r['picUrl']) for r in nd], f'NetEase\'s album answer: id, name, artist.name (a nested object) and picUrl ({n})')
+    n, got = call('pj_kugou', kraw)
+    expect(n == len(kd) == 6 and got == [(r['albumid'], r['albumname'], r['singername'], '', r['imgurl']) for r in kd], f'Kugou\'s: albumid, albumname, singername and imgurl ({n})')
+    expect(call('pj_netease', NETEASE_NO_ALBUM)[0] == 0 and call('pj_netease', b'{"result":{},"code":200}')[0] == 0 and call('pj_kugou', KUGOU_NO_ALBUM)[0] == 0, 'nothing found: 0 albums')
+    for name, other in (('pj_netease', kraw), ('pj_kugou', nraw)):
+        expect([call(name, t)[0] for t in (other, b'<html>', b'', b'{"code":-460,"msg":"Cheating"}', b'{"status":0,"data":""}')] == [-1] * 5, f'{name}: the other\'s answer, a page, nothing and an error are not one')
+        raw = nraw if name == 'pj_netease' else kraw
+        expect(all(-1 <= call(name, raw[:k])[0] <= 6 for k in range(0, len(raw), 97)), f'{name}: an answer cut anywhere is taken as far as it goes')
+
+    def run(over, artist='Radiohead', album='OK Computer', title='Airbag'):
+        site = Site(**over)
+        mm = machine(site=site)
+        r, th = start(mm, artist, album, title); PCN.work(mm, th)
+        return mm, site
+
+    def offered(mm): return [(info(mm, i)[0], info(mm, i)[2]) for i in range(state(mm)['count'])]
+    I, D, N, K = (PN_SRC[k] for k in ('ITUNES', 'DEEZER', 'NETEASE', 'KUGOU'))
+    none = {ITUNES: {'body': b'{"results":[]}'}, DEEZER: {'body': b'{"data":[]}'}}
+
+    def ne(rows): return {'body': json.dumps({'result': {'albums': [{'id': i + 1, 'name': a, 'artist': {'name': b}, 'picUrl': f'http://p1.music.126.net/x==/{i}.jpg'} for i, (a, b) in enumerate(rows)]}}, ensure_ascii=False).encode()}
+
+    def kg(rows): return {'body': json.dumps({'data': {'info': [{'albumid': i + 1, 'albumname': a, 'singername': b, 'imgurl': f'http://imge.kugou.com/stdmusic/{{size}}/20200912/{i}.jpg'} for i, (a, b) in enumerate(rows)]}}, ensure_ascii=False).encode()}
+
+    # the real answers: the artist's albums only, over https at the thumbnail's size
+    mm, site = run({**none, NETEASE: {'body': nraw}, KUGOU: {'body': kraw}})
+    expect(offered(mm) == [(r['name'], N) for r in nd[:2]] + [(r['albumname'], K) for r in kd[:4]], f'Radiohead\'s own albums of each, not the tributes: {offered(mm)}')
+    thumbs = site.urls()[4:10]
+    expect(thumbs[0] == nd[0]['picUrl'].replace('http:', 'https:') + '?param=250y250' and thumbs[2] == kd[0]['imgurl'].replace('http:', 'https:').replace('{size}', '240'), f'the thumbnails: {thumbs[0]} {thumbs[2]}')
+    expect(all(u.startswith('https://') for u in site.urls()), 'every request is over https')
+    expect(all(o[13] == DEFS['PN_ART_TIMEOUT'] == 15 for u, o in site.reqs if not u.startswith(LRCLIB)), 'a cover service and a thumbnail have 15 seconds')
+    for i, big in ((0, thumbs[0].replace('250y250', '500y500')), (2, thumbs[2].replace('/240/', '/480/'))):
+        mm.thread = None
+        fn(mm, 'pn_art_fetch', i); PCN.work(mm, mm.thread)
+        expect(site.urls()[-1] == big and fn(mm, 'pn_pick_code') == 0, f'the larger picture: {site.urls()[-1]}')
+    # which albums are offered, for both
+    for src, svc, make in ((N, NETEASE, ne), (K, KUGOU, kg)):
+        def pick(rows, *q): return [nm for nm, _ in offered(run({**none, svc: make(rows)}, *q)[0])]
+        got = pick([('Tripping with Nils Frahm', 'Nils Frahm'), ('Other', 'X'), ('All Melody', 'NILS FRAHM'), ('All Melody', 'Y')], 'Nils Frahm', 'All Melody (Deluxe)')
+        expect(got == ['All Melody', 'Tripping with Nils Frahm'], f'the artist\'s album of that name (any case, an edition in brackets) first, then the artist\'s others: {got}')
+        got = pick([('Palette', 'IU'), ('Junk', 'Z')], 'Lee Ji-eun', 'Palette')
+        expect(got == ['Palette'], f'no such artist: the albums of that name: {got}')
+        got = pick([('12345', 'A'), ('Junk', 'Z')], 'Nobody Here', 'No Such Album')
+        expect(got == [], f'nothing alike: nothing is offered, not whatever the site answers: {got}')
+        got = pick([('叶惠美', '周杰伦'), ('吉他翻唱版', '涛李'), ('精选', '夜归人')], '周杰倫', '葉惠美')
+        expect(got == ['叶惠美', '吉他翻唱版'], f'the same names in another script: the site\'s first two: {got}')
+        got = pick([('Airbag', 'Radiohead')], 'Radiohead', '', 'Airbag')
+        expect(got == ['Airbag'], f'no album tag: the title is looked for: {got}')
+        got = pick([('1 Night', 'Tribute'), ('x', 'V'), ('1', 'v')], 'V', '1')
+        expect(got == ['1', 'x'], f'names of one letter: the same one matches in any case, not a longer name that has it: {got}')
+        got = pick([('X', 'Radiohead')], '', 'OK Computer')
+        expect(got == [], f'no artist tag matches no artist: {got}')
+    long = json.dumps({'data': {'info': [{'albumid': 1, 'albumname': 'OK Computer', 'singername': 'Radiohead', 'imgurl': 'http://' + 'a' * 312}]}}).encode()
+    expect(offered(run({**none, KUGOU: {'body': long}})[0]) == [], 'an address that does not fit with its s: not offered')
+    # the marks: 6, 12, 15 and 18; what an earlier service leaves is the later ones'
+    it = {'body': json.dumps({'results': [{'collectionId': i + 1, 'collectionName': f'S{i}', 'artistName': 'X', 'artworkUrl100': f'https://is1-ssl.mzstatic.com/{i}/100x100bb.jpg'} for i in range(8)]}).encode()}
+    dz = {'body': json.dumps({'data': [{'id': i + 1, 'title': f'D{i}', 'artist': {'name': 'Y'}, 'cover_medium': f'https://cdns-images.dzcdn.net/images/cover/{i}/250x250-000000-80-0-0.jpg'} for i in range(8)]}).encode()}
+    six = [('OK Computer', 'Radiohead')] * 6
+    full = {ITUNES: it, DEEZER: dz, NETEASE: ne(six), KUGOU: kg(six)}
+    count = lambda mm: [[s for _, s in offered(mm)].count(k) for k in (I, D, N, K)]
+    mm, site = run(full)
+    expect(count(mm) == [6, 6, 3, 3] and [s for _, s in offered(mm)] == [N] * 3 + [K] * 3 + [I] * 6 + [D] * 6 and all(thumb_path(mm, i) for i in range(18)), f'all four answer in full: 6, 6, 3 and 3, each with its thumbnail; the two whose albums fit come first: {count(mm)}')
+    # the best fits first, whichever service they are from; equal ones in the services' order, each with its own thumbnail
+    def st_(rows): return {'body': json.dumps({'results': [{'collectionId': i + 1, 'collectionName': a, 'artistName': b, 'artworkUrl100': f'https://is1-ssl.mzstatic.com/{i}/100x100bb.jpg'} for i, (a, b) in enumerate(rows)]}, ensure_ascii=False).encode()}
+
+    def dz_(rows): return {'body': json.dumps({'data': [{'id': i + 1, 'title': a, 'artist': {'name': b}, 'cover_medium': f'https://cdns-images.dzcdn.net/images/cover/{i}/250x250-000000-80-0-0.jpg'} for i, (a, b) in enumerate(rows)]}, ensure_ascii=False).encode()}
+    mm, site = run({ITUNES: st_([('Junk', 'Z'), ('Lullaby Lemonade', 'Babies'), ('Homecoming', 'Beyoncé')]), DEEZER: dz_([('Other', 'Y'), ('Lemonade', 'Beyoncé')]), NETEASE: ne([('Renaissance', 'Beyoncé'), ('LEMONADE', 'Beyoncé')]), KUGOU: kg([('Lemonade', 'Someone')])}, 'Beyoncé', 'Lemonade')
+    want = [('Lemonade', D), ('LEMONADE', N), ('Homecoming', I), ('Renaissance', N), ('Lullaby Lemonade', I), ('Lemonade', K), ('Junk', I), ('Other', D)]
+    expect(offered(mm) == want, f'the artist\'s album of that name, the artist\'s others, others\' of that name, the rest: {offered(mm)}')
+    expect([u.split('/')[-2 if 'dzcdn' in u or 'mzstatic' in u else -1].split('?')[0] for u in site.urls()[4:12]] == ['1', '1.jpg', '2', '0.jpg', '1', '0.jpg', '0', '0'], f'the pictures are fetched in that order: {site.urls()[4:12]}')
+    junk = [(f'Classics {i}', 'Various Artists') for i in range(8)]
+    mm, site = run({**none, ITUNES: st_(junk), KUGOU: kg([('十一月的萧邦', '周杰伦'), ('翻唱', '别人'), ('精选', '别人')])}, '周杰倫', '十一月的蕭邦')
+    expect(offered(mm) == [('十一月的萧邦', K), ('翻唱', K)] + [(a, I) for a, _ in junk[:6]], f'Chinese names: Kugou\'s first two before the store\'s unrelated albums: {offered(mm)}')
+    mm, site = run({**none, ITUNES: st_(junk[:7] + [('OK Computer', 'Radiohead')])})
+    expect(offered(mm) == [('OK Computer', I)] + [(a, I) for a, _ in junk[:5]], f'the store\'s eighth answer is the album: it is first, not cut by the mark: {offered(mm)}')
+    # Deezer goes away: the others' covers, no error, no request to it but the one
+    for label, bad in CLOSED:
+        mm, site = run({**full, DEEZER: bad})
+        st = state(mm)
+        expect(count(mm) == [6, 0, 6, 6] and st['code'] == 0 and st['state'] == 3 and st['lstate'] == 1 and st['lcount'] == 3 and st['busy'] == 0 and len([u for u in site.urls() if 'deezer' in u]) == 1,
+               f'Deezer {label}: six covers of each other service, OK, the lyrics too ({count(mm)}, {st})')
+        mm, site = run({**every(bad), ITUNES: {'body': b'{"results":[]}'}})
+        expect(state(mm)['code'] == 0 and state(mm)['count'] == 0, f'only iTunes answers, with nothing ({label}): no covers, not an error')
+    mm, site = run({**every({'rc': 22, 'code': 403}), KUGOU: {'rc': 22, 'code': 503}})
+    expect(state(mm)['code'] == PN['OVERLOAD'], f'three refuse, one is busy: the busy state ({state(mm)["code"]})')
+    mm, site = run({**every({'rc': 6}), DEEZER: {'rc': 22, 'code': 403}})
+    expect(state(mm)['code'] == PN['NET'], f'no connection, whatever Deezer says ({state(mm)["code"]})')
 
 
 def artist_tests(ctx):
@@ -904,6 +1143,18 @@ def source_tests(ctx):
         expect(o[10065] == PCN.CA and o[52] == 1 and o[10018].startswith('M1PlusMusic/'), 'NetEase is asked as the other services: the CA bundle, verification on, the app\'s user agent')
     # the real answer
     mm, site = run('The Beatles', dz([]), raw)
-    expect(offered(mm) == [('The Beatles', N)] and site.urls()[2] == d[0]['img1v1Url'] + THUMB, f'the fixture: the one entry of the very name: {offered(mm)}')
+    others = [r['name'] for r in d[1:] if not r['img1v1Url'].endswith(DEFS['PN_NETEASE_BLANK']) or r['picUrl']][:DEFS['PN_ARTIST_OTHER']]
+    expect(offered(mm) == [(nm, N) for nm in ['The Beatles'] + others] and site.urls()[2] == d[0]['img1v1Url'] + THUMB, f'the fixture, Deezer with nobody: the entry of the very name, then NetEase\'s others: {offered(mm)}')
+    # Deezer closed (its open API ends in January 2027): NetEase's artists fill the page, the very name first
+    eason = ne([('陈奕迅', pic(1)), ('Eason Chan', pic(2)), ('Eason Chan', pic(3)), ('Eason Chan', pic(4)), ('A', pic(5)), ('B', pic(6)), ('C', pic(7)), ('D', pic(8))])
+    blank = [{'name': 'Eason Chan', 'nb_fan': 9, 'picture_medium': u} for u in ('https://cdn-images.dzcdn.net/images/artist//250x250-000000-80-0-0.jpg', '')]
+    for label, bad in CLOSED + [('has the name without a picture', {'body': json.dumps({'data': blank}).encode()})]:
+        mm, site = run('Eason Chan', bad, eason)
+        expect(offered(mm) == [(nm, N) for nm in ('Eason Chan', 'Eason Chan', '陈奕迅', 'A', 'B', 'C')] and state(mm)['code'] == 0, f'Deezer {label}: two of the very name, then four others (the same artist in another script among them), OK: {offered(mm)}')
+    mm, site = run('The Beatles', {'rc': 22, 'code': 403}, {'rc': 22, 'code': 429})
+    expect(state(mm)['code'] == PN['OVERLOAD'], f'Deezer refuses for good and NetEase is busy: the busy state, not Deezer\'s refusal ({state(mm)["code"]})')
+    mm, site = run('The Beatles', {'rc': 22, 'code': 403}, {'rc': 7})
+    expect(state(mm)['code'] == PN['NET'], f'... and NetEase out of reach: no connection ({state(mm)["code"]})')
+    expect(all(o[13] == DEFS['PN_ART_TIMEOUT'] for _, o in site.reqs), 'a photo service has 15 seconds')
 
-SECTIONS = [json_tests, job_tests, lyrics_tests, failure_tests, busy_tests, cancel_tests, pick_tests, rebuild_tests, artist_tests, source_tests]
+SECTIONS = [json_tests, job_tests, lyrics_tests, site_lyrics_tests, failure_tests, busy_tests, cancel_tests, pick_tests, rebuild_tests, service_tests, artist_tests, source_tests]

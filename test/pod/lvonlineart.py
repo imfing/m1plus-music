@@ -47,7 +47,7 @@ TILE = 94
 
 def thumb_rgb(i):
     """Distinct opaque RGBA bytes for synthetic thumbnail i."""
-    return bytes((40 + 18 * i, 100 + 9 * i, 210 - 12 * i, 255))
+    return bytes((40 + 12 * i, 100 + 9 * i, 210 - 12 * i, 255))
 
 
 class LVOA(L.LVM, PCN.NM):
@@ -68,7 +68,7 @@ class LVOA(L.LVM, PCN.NM):
             if p.startswith(('ah_nav_', 'pod_es_', 'pod_ic_', 'pod_chev', 'p_default')) and p.endswith('.png'):
                 with Image.open(os.path.join(XX, p)) as im:
                     self.images.setdefault(p[:-4], (*im.size, im.convert('RGBA').tobytes()))
-        for i in range(12):
+        for i in range(int(OA.DEFS['PN_ART_MAX'])):
             self.images[f'file://{OA.ART_DIR}/a{i}.jpg'] = (TILE, TILE, thumb_rgb(i) * (TILE * TILE))
         self.images[f'file://{OA.ART_DIR}/full.jpg'] = (
             240, 240, bytes((90, 150, 220, 255)) * (240 * 240),
@@ -256,7 +256,7 @@ def open_and_tabs_tests(ctx):
     m.ready()
     urls = site.urls()
     expect(urls[0] == OA.ITUNES + 'Radiohead%20OK%20Computer'
-           and urls[2 + NCOV] == OA.LRCLIB + 'get?track_name=Karma%20Police&artist_name=Radiohead&album_name=OK%20Computer&duration=261',
+           and urls[4 + NCOV] == OA.LRCLIB + 'get?track_name=Karma%20Police&artist_name=Radiohead&album_name=OK%20Computer&duration=261',
            f'worker queried playing track metadata + 261s duration ({urls[0][-30:]})')
     expect(m.mword(M_SHAPE) == LVL_GRID and m.mword(M_COLS) == 3 and m.mword(M_SIDE) == TILE
            and m.mword(M_COUNT) == NCOV and m.mword(M_SPIN) == 0,
@@ -354,15 +354,14 @@ def status_and_retry_tests(ctx):
 
     # 2. Independent empty & error states across tabs
     m = LVOA(OA.Site(**{
-        OA.ITUNES: {'rc': 22, 'code': 500},
-        OA.DEEZER: {'rc': 22, 'code': 500},
+        **OA.every({'rc': 22, 'code': 500}),
         OA.LRCLIB + 'get?': {'rc': 22, 'code': 404},
         OA.LRCLIB + 'search?': {'body': b'[]'},
     }))
     m.open_track()
     m.ready()
     expect(m.mstr(M_LINE) == 'Server error' and m.mword(M_COUNT) == 1 and m.items()[0][0] == 'Try Again',
-           f'both cover services 500: Server error + Try Again ({m.mstr(M_LINE)!r})')
+           f'every cover service 500: Server error + Try Again ({m.mstr(M_LINE)!r})')
     m.seg(1)
     expect(m.mstr(M_LINE) == 'No Lyrics Found' and m.mword(M_COUNT) == 0,
            f'Lyrics 404/empty: No Lyrics Found with no Try Again ({m.mstr(M_LINE)!r})')
@@ -415,9 +414,10 @@ def status_and_retry_tests(ctx):
     expect(m.mword(M_SHAPE) == LVL_GRID and m.mword(M_COUNT) == NCOV, 'Covers tab stayed intact after lyrics retry')
     m.destroy()
 
-    # 4. Try Again on Covers tab retries only iTunes/Deezer while Lyrics stay intact
+    # 4. Try Again on Covers tab retries only the cover services while Lyrics stay intact
     live2 = {'busy': True}
     site2 = OA.Site(**{
+        **OA.every(BUSY),
         OA.ITUNES: lambda u, o: BUSY if live2['busy'] else {'body': OA.data('itunes_album.json')},
         OA.DEEZER: lambda u, o: BUSY if live2['busy'] else {'body': OA.data('deezer_album.json')},
     })
@@ -434,7 +434,7 @@ def status_and_retry_tests(ctx):
     new_urls = [u for u, _ in site2.reqs[n0:]]
     expect(new_urls and new_urls[0].startswith(OA.ITUNES) and not any(u.startswith(OA.LRCLIB) for u in new_urls)
            and m.mword(M_SHAPE) == LVL_GRID and m.mword(M_COUNT) == NCOV,
-           f'Covers retry queried only iTunes/Deezer and loaded {NCOV} covers')
+           f'Covers retry queried only the cover services and loaded {NCOV} covers')
     m.seg(1)
     expect(m.mword(M_SHAPE) == LVL_ROWS and m.mword(M_COUNT) == 3, 'Lyrics tab stayed intact after covers retry')
     m.destroy()
@@ -508,7 +508,7 @@ def cover_save_tests(ctx):
            and m.thread and m.thread[0] == PSYMS['pn_kmain'],
            f'tile 1 opens cover preview ({m.mstr(M_TITLE)!r}, {m.mstr(M_LINE)!r}, pill={m.mstr(M_PILL0)!r})')
     m.work()
-    expect(site.urls()[n_before:] == [site.urls()[3].replace('100x100bb', '600x600bb')],
+    expect(site.urls()[n_before:] == [site.urls()[5].replace('100x100bb', '600x600bb')],
            f'fetched 600x600 picture ({site.urls()[n_before:]})')
     expect(not [p for p in m.fs if p.startswith(OA.COVERS)]
            and FOLDER + '/cover.jpg' not in m.fs
@@ -571,7 +571,7 @@ def cover_save_tests(ctx):
     expect(m.mstr(M_LINE).endswith('· Deezer'), f'Deezer cover line ends with Deezer ({m.mstr(M_LINE)!r})')
     m.work()
     m.poll()
-    expect(site.urls()[-1] == site.urls()[6].replace('250x250-', '500x500-'), 'Deezer fetches 500x500 picture')
+    expect(site.urls()[-1] == site.urls()[8].replace('250x250-', '500x500-'), 'Deezer fetches 500x500 picture')
     m.tap_pill()
     m.work()
     m.poll()
@@ -703,6 +703,17 @@ def cover_save_tests(ctx):
     expect(m.mstr(M_PILL0) == 'Use This Cover', 'deferred cover fetch completes')
     m.destroy()
 
+    # iTunes and Deezer refuse: Kugou's covers, no word of a failure, and the preview names the service
+    m = LVOA(OA.Site(**{OA.ITUNES: {'rc': 22, 'code': 500}, OA.DEEZER: {'rc': 22, 'code': 403},
+                        OA.KUGOU: {'body': OA.data('kugou_album.json')}}))
+    m.open_track()
+    m.ready()
+    expect(m.mword(M_SHAPE) == LVL_GRID and m.mword(M_COUNT) == 4, f"only Kugou has covers: its four ({m.mword(M_COUNT)})")
+    m.tap_tile(0)
+    expect(m.mstr(M_LINE) == 'Radiohead · Kugou', f'a Kugou cover says Kugou ({m.mstr(M_LINE)!r})')
+    m.work()
+    m.destroy()
+
 
 def lyrics_save_tests(ctx):
     """Lyrics preview strips tags, nothing written before Save/Replace Lyrics pill, atomic save with timestamps,
@@ -761,6 +772,19 @@ def lyrics_save_tests(ctx):
     m.ready()
     m.tap_row(0)
     expect(m.mstr(M_PILL0) == 'Replace Lyrics', 'uppercase .LRC counts as existing')
+    m.destroy()
+
+    # LRCLIB has none: NetEase's lyrics, the preview names the service, the row does not
+    song = {'result': {'songs': [{'id': 7, 'name': 'Karma Police', 'artists': [{'name': 'Radiohead'}], 'album': {'name': 'OK Computer'}, 'duration': 261000}]}}
+    m = LVOA(OA.Site(**{OA.LRCLIB + 'get?': {'rc': 22, 'code': 404}, OA.LRCLIB + 'search?': {'body': b'[]'},
+                        OA.NE_SONG: {'body': json.dumps(song).encode()}, OA.NE_TEXT: {'body': json.dumps({'lyric': TXT_SYNCED}).encode()}}))
+    m.open_lyrics_tab()
+    m.ready()
+    expect([r[1] for r in m.items()] == ['Synced · Radiohead · OK Computer · 4:21'], f"NetEase's candidate row ({m.items()})")
+    m.tap_row(0)
+    expect('Radiohead · OK Computer · 4:21 · NetEase' in (m.mstr(M_NOTES) or ''), f'the preview names NetEase ({(m.mstr(M_NOTES) or "")[:80]!r})')
+    m.tap_pill()
+    expect(m.fs.get(LRC) == TXT_SYNCED.encode(), "NetEase's text is saved as given")
     m.destroy()
 
     # Extension rules: no extension, dots in folder/filename

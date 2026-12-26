@@ -226,43 +226,68 @@ int pn_chart_thumb(int kind, int i, char *path,
 int pn_chart_pending(int kind); /* rows of a held chart whose artwork has not been tried */
 void pn_chart_clean(void); /* remove the artwork files and forget that any was tried (the answers stay) */
 
-/* ---- Find Cover & Lyrics (docs/modules/onlineart.md): album covers from the iTunes Search API then Deezer, lyrics from LRCLIB. One job at a time, never beside a refresh (a download goes on);
+/* ---- Find Cover & Lyrics (docs/modules/onlineart.md): album covers from the iTunes Search API, Deezer, NetEase Cloud Music and Kugou, lyrics from LRCLIB, else from the last two. One job at a time, never beside a refresh (a download goes on);
  * the same guards, libcurl options and thread rules as the search. All of these run on the UI thread; the worker only writes the record they read. */
-#define PN_ART_MAX 12 /* covers offered: iTunes' first (at most PN_ART_ITUNES_MAX), Deezer's after them */
+#define PN_ART_MAX \
+    18 /* covers offered, service after service: each fills the list up to its own mark, Kugou up to this */
 #define PN_ART_ITUNES_MAX 6
+#define PN_ART_DEEZER_MAX 12
+#define PN_ART_NETEASE_MAX 15
+#define PN_ART_LOOSE 2 /* NetEase and Kugou: albums offered when none has the artist's or the album's name */
+#define PN_ART_TIMEOUT \
+    15 /* seconds a cover or photo service, and each thumbnail, may take: one that hangs must not hold back the others */
 #define PN_ARTIST_MAX 6 /* photos offered for an artist: those under the very name first */
-#define PN_ARTIST_OTHER 4 /* of them, at most this many of Deezer's under another name */
-#define PN_ARTIST_NETEASE 2 /* ... and at most this many of NetEase's */
+#define PN_ARTIST_OTHER 4 /* of them, at most this many under another name */
+#define PN_ARTIST_NETEASE 2 /* ... and at most this many of NetEase's under the very name */
 #define PN_NETEASE_MAX 10 /* NetEase's artists read (the request asks for 10) */
 #define PN_ART_Q \
     96 /* a query field (artist, album, title), UTF-8 bytes with the NUL; longer is cut on a character boundary */
-#define PN_LYR_MAX 20 /* lyrics candidates kept: the exact match, then LRCLIB's search results */
+#define PN_LYR_LRCLIB 20 /* lyrics candidates kept of LRCLIB's: the exact match, then its search results */
+#define PN_LYR_SITE 2 /* ... and of NetEase's and of Kugou's each */
+#define PN_LYR_MAX (PN_LYR_LRCLIB + 2 * PN_LYR_SITE)
+#define PN_LYR_TRIES 3 /* songs of one of the two whose lyrics are asked for */
+#define PN_LYR_NEAR 3 /* seconds a recording's length may be off for its time tags to fit the track */
+#define PN_LYR_TIMEOUT 20 /* seconds for an LRCLIB request (it was seen to take 10) */
 #define PN_LRC_CAP 49152u /* lyrics kept: a text that goes on ends at its last whole line */
 #define PN_PICK_CAP 3145728u /* a cover picture larger than this is refused while it downloads */
 #define PN_ART_DIR \
     "/mnt/mmc/.m1plus/art" /* scratch: the thumbnails a<n>.jpg|png, the larger picture full.jpg|png / pick.src and the lyrics l<n>.txt (until the page saves one) */
 #define PN_ART_ITUNES "https://itunes.apple.com/search?media=music&entity=album&limit=8&term="
 #define PN_ART_DEEZER "https://api.deezer.com/search/album?limit=8&q="
+#define PN_ART_NETEASE "https://music.163.com/api/search/get?type=10&limit=6&s="
+#define PN_ART_KUGOU "https://msearch.kugou.com/api/v3/search/album?format=json&page=1&pagesize=6&keyword="
 #define PN_ART_LRCLIB "https://lrclib.net/api/"
+#define PN_LYR_NETEASE "https://music.163.com/api/search/get?type=1&limit=5&s="
+#define PN_LYR_NETEASE_TEXT "https://music.163.com/api/song/media?id="
+#define PN_LYR_KUGOU "https://msearch.kugou.com/api/v3/search/song?format=json&page=1&pagesize=5&keyword="
+#define PN_LYR_KUGOU_TEXT "https://m.kugou.com/app/i/krc.php?cmd=100&hash="
 #define PN_ART_DEEZER_ARTIST "https://api.deezer.com/search/artist?limit=25&q="
 #define PN_ART_NETEASE_ARTIST "https://music.163.com/api/search/get?type=100&limit=10&s="
 #define PN_NETEASE_BLANK "/5639395138885805.jpg" /* the picture NetEase gives an artist that has none */
 #define PN_NETEASE_THUMB "?param=250y250" /* NetEase's picture at 250 px (pn_art_full asks for 500y500) */
 
 enum { PN_A_IDLE = 0, PN_A_COVERS = 1, PN_A_THUMBS = 2, PN_A_DONE = 3 };
-enum { PN_SRC_ITUNES = 0, PN_SRC_DEEZER = 1, PN_SRC_NETEASE = 2 };
+enum {
+    PN_SRC_ITUNES = 0,
+    PN_SRC_DEEZER = 1,
+    PN_SRC_NETEASE = 2,
+    PN_SRC_KUGOU = 3,
+    PN_SRC_COUNT = 4,
+    PN_SRC_LRCLIB = 4
+};
 
-/* A lyrics candidate (LRCLIB record with lyrics): the texts are UTF-8, cut on a character boundary. */
+/* A lyrics candidate (an LRCLIB record, or a song of NetEase's or Kugou's, with lyrics): the texts are UTF-8, cut on a character boundary. */
 typedef struct {
     char title[80], artist[56], album[80];
     unsigned secs; /* the record's length in seconds, 0 = unknown */
-    int synced; /* it has syncedLyrics (else plain) */
+    int synced; /* the text has time tags (else plain) */
+    int src; /* PN_SRC_LRCLIB, PN_SRC_NETEASE or PN_SRC_KUGOU */
 } pn_lyr_t;
 
-/* Start the lookup for artist, album and title (UTF-8; album may be empty: the title is then searched with the artist; seconds: the track's length, 0 = unknown) : the guards, the old files removed, one worker (iTunes,
- * Deezer, the thumbnails one by one, then the lyrics). 0 when it runs; PN_BUSY when a worker runs (the page waits and asks again); PN_MEM when a query does not fit. */
+/* Start the lookup for artist, album and title (UTF-8; album may be empty: the title is then searched with the artist; seconds: the track's length, 0 = unknown) : the guards, the old files removed, one worker (the
+ * four cover services, the thumbnails one by one, then the lyrics). 0 when it runs; PN_BUSY when a worker runs (the page waits and asks again); PN_MEM when a query does not fit. */
 int pn_art(const char *artist, const char *album, const char *title, unsigned seconds);
-/* A lookup fails fast: every request is made once. A busy answer (HTTP 503 or 429) is PN_OVERLOAD at once; a busy LRCLIB get skips the search, a busy iTunes still lets Deezer run. The page's Try Again asks again. */
+/* A lookup fails fast: every request is made once. A busy answer (HTTP 503 or 429) is PN_OVERLOAD at once; a busy LRCLIB get skips the search, a cover service that fails or hangs (PN_ART_TIMEOUT) is left out and the others are still asked. The page's Try Again asks again. */
 enum { PN_PART_COVERS = 1, PN_PART_LYRICS = 2 };
 /* Look up one part again with the query of the last pn_art (the other part's results stay as they are): PN_PART_COVERS or PN_PART_LYRICS. Same returns as pn_art. */
 int pn_art_again(int part);
@@ -279,7 +304,7 @@ int pn_art_thumb_state(int i); /* 0 not yet, 1 the picture is there, 2 it could 
 const char *pn_art_name(int i);
 const char *pn_art_artist(int i);
 int pn_art_source(int i);
-/* The address of the larger picture for a thumbnail's url: the store's 100x100bb becomes 600x600bb, Deezer's 250x250 becomes 500x500; any other address is returned as it is. 1 when it fits out. */
+/* The address of the larger picture for a thumbnail's url: the store's 100x100bb becomes 600x600bb, Deezer's and NetEase's 250x250 becomes 500x500, Kugou's 240 becomes 480; any other address is returned as it is. 1 when it fits out. */
 int pn_art_full(const char *thumb, char *out, unsigned size);
 /* Download cover i's larger picture for the confirmation page (the job slot; checked as a picture the loader takes: JPEG or PNG within pc_cover_ok). 0 when the worker runs; PN_BUSY, or a guard's code.
  * The result is pn_pick_state / pn_pick_code; the file is pn_art_full_path. */
@@ -289,10 +314,10 @@ int pn_art_full_path(
     unsigned
         size); /* 1 and the path of the downloaded larger picture of cover i, when pn_art_fetch has completed for it */
 void pn_art_full_drop(void); /* remove the downloaded larger picture (no worker must run) */
-/* Lyrics: pn_lyr_state 0: the lookup has not answered, 1: it has (pn_lyr_code, pn_lyr_count). The candidates are in display order: LRCLIB's exact match (api/get) first, then api/search's records by how close their
- * length is to the track's (a synced one first among equals). */
+/* Lyrics: pn_lyr_state 0: the lookup has not answered, 1: it has (pn_lyr_code, pn_lyr_count). The candidates are in display order: LRCLIB's exact match (api/get) first, then the others by how close their
+ * length is to the track's (a synced one first among equals). NetEase and then Kugou are asked only while no candidate is synced and of the track's length. */
 int pn_lyr_state(void);
-int pn_lyr_code(void); /* PN_OK (candidates), PN_NOLYRICS (no record has any), or the failure's PN_* */
+int pn_lyr_code(void); /* PN_OK (candidates), PN_NOLYRICS (no record has any), or LRCLIB's failure's PN_* */
 int pn_lyr_count(void);
 const pn_lyr_t *pn_lyr_get(int i); /* candidate i, NULL when out of range */
 /* The lyrics text of candidate i: malloc'd (the caller frees), NUL-terminated, at most PN_LRC_CAP bytes; NULL when there is none or no memory. *n: its length. */
@@ -304,7 +329,7 @@ int pn_lyr_save(int i, const char *path);
  * downloaded now. 0 when the worker runs; PN_BUSY, or a guard's code. */
 int pn_art_pick(int i, const char *dir, unsigned key0, unsigned key1);
 /* Find Artist Photo (docs/modules/onlineart.md "Artist photos"): the same lookup for an artist's name alone. The covers part is the artist search of Deezer, then NetEase's: Deezer's artists
- * under the very name, then NetEase's (those of the very name, else its first; at most PN_ARTIST_NETEASE), then at most PN_ARTIST_OTHER of Deezer's others, the most followed first in each, PN_ARTIST_MAX in all, each with a picture
+ * under the very name, then NetEase's (those of the very name, else its first; at most PN_ARTIST_NETEASE), then at most PN_ARTIST_OTHER of Deezer's others (NetEase's others when Deezer has none), the most followed first in each, PN_ARTIST_MAX in all, each with a picture
  * of its own; pn_art_name is the artist, pn_art_artist "", the source PN_SRC_DEEZER or PN_SRC_NETEASE. A service that fails while the other answers is left out without a word. There is no lyrics part (pn_art_again takes
  * PN_PART_COVERS only). Thumbnails, pn_art_fetch and the larger picture as for a cover. Same returns as pn_art. */
 int pn_artist(const char *name);

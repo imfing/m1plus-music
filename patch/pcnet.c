@@ -83,7 +83,7 @@ static struct {
     volatile unsigned char sthumb[PJ_MAX], sext[PJ_MAX];
     pf_parser_t *volatile prev;
     /* Find Cover & Lyrics (docs/modules/onlineart.md; new fields go below). astate: PN_A_*; acode: the cover lookup's result; an: covers (written before astate leaves PN_A_COVERS); agen: moves with every step; athumb / aext as sthumb /
-     * sext; ares: iTunes' results first, then Deezer's (art: the picture the thumbnail is made from); asrc: PN_SRC_* of each; lstate: 0 not yet, 1 answered; lcode, ln (candidates, written before lstate is 1), lcand / lslot (the display order: slot of display index i; the text of slot s is PN_ART_DIR/l<s>.txt);
+     * sext; ares: the services' results, the best fits first (art: the picture the thumbnail is made from); asrc: PN_SRC_* of each; lstate: 0 not yet, 1 answered; lcode, ln (candidates, written before lstate is 1), lcand / lslot (the display order: slot of display index i; the text of slot s is PN_ART_DIR/l<s>.txt);
      * pkstate: 0 none, 1 running, 2 done, pkcode; pkmode: 0 fetch the larger picture only, 1 save it; fidx / fext: the cover whose larger picture is held as full.jpg|png (fidx + 1, 0 none; fext 1 jpg, 2 png);
      * the query and the pick's targets are copied here by the UI thread before the worker starts. */
     volatile int astate, acode, an, lstate, lcode, ln, pkstate, pkcode, pkidx, pkmode, fidx, fext;
@@ -414,7 +414,7 @@ static unsigned pn_fwrite(char *d, unsigned size, unsigned nmemb, void *user) {
 
 /* The answer at url into the file path (a plain file), at most cap bytes: PN_OK when the whole answer was written; else the PN_* why (PN_NOTFEED: longer than cap, PN_STORAGE: the file cannot be written) and no
  * file. */
-static int pn_fetch_file_code(const char *url, const char *path, unsigned cap) {
+static int pn_fetch_file_in(const char *url, const char *path, unsigned cap, int timeout) {
     net_file_t c;
     char err[160];
     net_req_t r;
@@ -424,6 +424,7 @@ static int pn_fetch_file_code(const char *url, const char *path, unsigned cap) {
     c.cap = cap;
     if (c.fd < 0) return PN_STORAGE;
     pn_req(&r, url, pn_fwrite, &c, err, (void *)0);
+    if (timeout) r.total_s = timeout;
     rc = net_perform(&r);
     code = rc == NET_NOHANDLE   ? PN_MEM
            : rc == 0            ? PN_OK
@@ -434,6 +435,10 @@ static int pn_fetch_file_code(const char *url, const char *path, unsigned cap) {
     if (code == PN_OK && !c.written) code = PN_NET;
     if (code != PN_OK) unlink(path);
     return code;
+}
+
+static int pn_fetch_file_code(const char *url, const char *path, unsigned cap) {
+    return pn_fetch_file_in(url, path, cap, 0);
 }
 
 /* The picture at url into the file path (a plain file, not yet a cover), at most cap bytes. 1 when the whole answer was written; else 0 and no file. */
@@ -1335,10 +1340,10 @@ static int pn_fetch_json_raw(const char *url, char *buf, unsigned *got) {
 }
 
 /* The answer at url of a lookup service, one request, never repeated (a failure shows at once and the page's Try Again asks again). A busy answer (HTTP 503 or 429: LRCLIB under load answers uncached queries so) is
- * PN_OVERLOAD. The other codes as pn_fetch_json_raw (a 404 is PN_GONE). */
-static int pn_fetch_json_api(const char *url, char *buf, unsigned *got) {
+ * PN_OVERLOAD. The other codes as pn_fetch_json_raw (a 404 is PN_GONE). timeout: seconds, 0 the client's own limit. */
+static int pn_fetch_json_api(const char *url, char *buf, unsigned *got, int timeout) {
     long http = 0;
-    int code = pn_fetch_json_once(url, buf, got, &http, 0);
+    int code = pn_fetch_json_once(url, buf, got, &http, timeout);
     return code == PN_HTTP && (http == 503 || http == 429) ? PN_OVERLOAD : code;
 }
 
@@ -1722,13 +1727,13 @@ int pn_art_full_path(int i, char *path, unsigned size) {
 }
 
 int pn_art_full(const char *thumb, char *out, unsigned size) {
-    static const char *const from[3] = {"100x100bb", "250x250-", "250y250"},
-                             *const to[3] = {"600x600bb", "500x500-", "500y500"}; /* iTunes, Deezer, NetEase */
+    static const char *const from[PN_SRC_COUNT] = {"100x100bb", "250x250-", "250y250", "/240/"},
+                             *const to[PN_SRC_COUNT] = {"600x600bb", "500x500-", "500y500", "/480/"}; /* by PN_SRC_* */
     unsigned n = strlen(thumb), i;
     int k;
     if (n + 1 > size) return 0;
     memcpy(out, thumb, n + 1);
-    for (k = 0; k < 3; ++k)
+    for (k = 0; k < PN_SRC_COUNT; ++k)
         for (i = 0; i < n; ++i)
             if (pn_starts(thumb + i, from[k])) {
                 memcpy(out + i, to[k], strlen(to[k])); /* the same length: the address is changed in place */
@@ -1737,21 +1742,97 @@ int pn_art_full(const char *thumb, char *out, unsigned size) {
     return 1;
 }
 
-/* The covers' query into url (after its base): "artist album", else "artist title". */
-static int pn_art_term(char *url, unsigned size) {
+/* A search's query into url (after its base): the artist, a space and what (the album or the title). */
+static int pn_art_term(char *url, unsigned size, const char *what) {
     char term[PN_ART_Q * 2 + 2];
     term[0] = 0;
     m1_cat(term, sizeof term, pn.aq[0]);
     if (term[0]) m1_cat(term, sizeof term, " ");
-    m1_cat(term, sizeof term, pn.aq[1][0] ? pn.aq[1] : pn.aq[2]);
+    m1_cat(term, sizeof term, what);
     return pn_urlenc(url, size, term);
 }
 
-/* Both stores' answers into pn.ares: the first PN_ART_ITUNES_MAX albums of the iTunes Search API that have a picture, then Deezer's up to PN_ART_MAX in all. The code is PN_OK when an answer came (even with
- * no result); else the first failure. */
+/* a contains b, in any (ASCII) case. */
+static int pn_has_ci(const char *a, const char *b) {
+    for (; *a; ++a) {
+        const char *s = a, *p = b;
+        while (*p && pn_ci((unsigned char)*s) == pn_ci((unsigned char)*p)) ++s, ++p;
+        if (!*p) return 1;
+    }
+    return 0;
+}
+
+/* Two names (an album's or an artist's) that may be the same: one contains the other ("OK Computer (Deluxe)", "A / B"). A name of one byte ("4", "X") is in too many others: only the same one will do. */
+static int pn_like(const char *a, const char *b) {
+    if (!a[0] || !b[0]) return 0;
+    if (!a[1] || !b[1]) return !a[1] && !b[1] && pn_ci((unsigned char)a[0]) == pn_ci((unsigned char)b[0]);
+    return pn_has_ci(a, b) || pn_has_ci(b, a);
+}
+
+/* A result's picture address as it is fetched: NetEase's and Kugou's over https, at the thumbnail's size. 0 when it has none or it does not fit. */
+static int pn_art_addr(pj_result_t *r, int src) {
+    char *u = r->art;
+    unsigned n = strlen(u), i;
+    if (!pn_starts(u, "http://") && !pn_starts(u, "https://")) return 0;
+    if (src != PN_SRC_NETEASE && src != PN_SRC_KUGOU) return 1;
+    if (u[4] == ':') {
+        if (n + 2 > PJ_ART) return 0;
+        memmove(u + 5, u + 4, n - 4 + 1);
+        u[4] = 's', ++n;
+    }
+    if (src == PN_SRC_NETEASE) return m1_cat(u, PJ_ART, PN_NETEASE_THUMB) != 0;
+    for (i = 0; i < n; ++i)
+        if (pn_starts(u + i, "{size}")) {
+            memcpy(u + i, "240", 3);
+            memmove(u + i + 3, u + i + 6, n - i - 6 + 1);
+            return 1;
+        }
+    return 1;
+}
+
+/* How an album fits the tags: 0 the artist's album of that name, 1 another of the artist's, 2 an album of that name, 3 neither. */
+static int pn_art_rank(const pj_result_t *r) {
+    int same = pn_like(r->name, pn.aq[1][0] ? pn.aq[1] : pn.aq[2]);
+    return pn_like(r->author, pn.aq[0]) ? !same : same ? 2 : 3;
+}
+
+/* Service src's m albums (r) into pn.ares, which holds n: the best fits (pn_art_rank), up to top in all, each after those held that fit as well (rank: of each held). iTunes and Deezer offer the rest of their answer too, last of all.
+ * NetEase and Kugou answer anything with something: an album of that name counts only when they have none of the artist's, and with none either their first PN_ART_LOOSE do when the query is not plain ASCII (the same names in
+ * another script: 周杰倫 / 周杰伦). Returns the new count. */
+static int pn_art_take(pj_result_t *r, int m, int src, int n, int top, unsigned char *rank) {
+    const char *s;
+    int loose = src == PN_SRC_NETEASE || src == PN_SRC_KUGOU, was = n, other = 0, pass, i, j;
+    for (s = pn.aq[0]; *s; ++s) other |= (unsigned char)*s >= 0x80;
+    for (s = pn.aq[1][0] ? pn.aq[1] : pn.aq[2]; *s; ++s) other |= (unsigned char)*s >= 0x80;
+    for (pass = 0; pass < 4; ++pass) {
+        int at = pass == 3 && !loose ? 4 : pass;
+        if (loose && ((pass >= 2 && n > was) || (pass == 3 && !other))) break;
+        for (i = 0; i < m && n < top && (!loose || pass < 3 || n < was + PN_ART_LOOSE); ++i) {
+            if (pn_art_rank(&r[i]) != pass || !pn_art_addr(&r[i], src)) continue;
+            for (j = n++; j > 0 && rank[j - 1] > at; --j) {
+                memcpy(&pn.ares[j], &pn.ares[j - 1], sizeof pn.ares[j]);
+                pn.asrc[j] = pn.asrc[j - 1];
+                rank[j] = rank[j - 1];
+            }
+            memcpy(&pn.ares[j], &r[i], sizeof pn.ares[j]);
+            pn.asrc[j] = (unsigned char)src;
+            rank[j] = (unsigned char)at;
+        }
+    }
+    return n;
+}
+
+/* The word for a lookup no service answered: the first failure, but a refusal (PN_HTTP: a service that is closed says so for good) gives way to another one's. */
+static int pn_art_bad(int bad, int c) { return !bad || bad == PN_HTTP ? c : bad; }
+
+/* The services' answers into pn.ares, asked in turn, each up to its mark: iTunes, Deezer, NetEase, Kugou; the best fits first (pn_art_take). A service that fails is left out without a word: the code is PN_OK when any answered (even with no result); else pn_art_bad's. */
 static int pn_art_covers(char *buf) {
+    static const char *const base[PN_SRC_COUNT] = {PN_ART_ITUNES, PN_ART_DEEZER, PN_ART_NETEASE, PN_ART_KUGOU};
+    static const unsigned char top[PN_SRC_COUNT] = {PN_ART_ITUNES_MAX, PN_ART_DEEZER_MAX, PN_ART_NETEASE_MAX,
+                                                    PN_ART_MAX};
     char *url = calloc(PN_ART_URL, 1);
     pj_result_t *tmp = calloc(PJ_MAX, sizeof *tmp);
+    unsigned char rank[PN_ART_MAX];
     int n = 0, k, bad = 0, ok = 0;
     if (!url || !tmp) {
         free(url);
@@ -1759,37 +1840,31 @@ static int pn_art_covers(char *buf) {
         pn.an = 0;
         return PN_MEM;
     }
-    for (k = 0; k < 2 && !pn.cancel; ++k) {
+    for (k = 0; k < PN_SRC_COUNT && !pn.cancel; ++k) {
         unsigned got = 0;
-        int c, m, i;
+        int c = PN_MEM, m = 0;
         url[0] = 0;
-        if (!m1_cat(url, PN_ART_URL, k ? PN_ART_DEEZER : PN_ART_ITUNES) || !pn_art_term(url, PN_ART_URL)) {
-            if (!bad) bad = PN_MEM;
-            continue;
+        if (m1_cat(url, PN_ART_URL, base[k]) && pn_art_term(url, PN_ART_URL, pn.aq[1][0] ? pn.aq[1] : pn.aq[2])) {
+            c = pn_fetch_json_api(url, buf, &got, PN_ART_TIMEOUT);
+            if (c == PN_GONE) c = PN_HTTP;
         }
-        c = pn_fetch_json_api(url, buf, &got);
-        if (c == PN_GONE) c = PN_HTTP;
         if (c == PN_OK) {
-            m = k ? pj_deezer(buf, got, tmp, PJ_MAX) : pj_results(buf, got, tmp, PJ_MAX);
-            if (m < 0)
-                c = PN_HTTP; /* not an answer of that service */
-            else {
-                ok = 1;
-                for (i = 0; i < m && n < (k ? PN_ART_MAX : PN_ART_ITUNES_MAX); ++i)
-                    if (pn_starts(tmp[i].art, "https://") || pn_starts(tmp[i].art, "http://")) {
-                        memcpy(&pn.ares[n], &tmp[i], sizeof pn.ares[n]);
-                        pn.asrc[n] = (unsigned char)k;
-                        ++n;
-                    }
-            }
+            m = k == PN_SRC_ITUNES    ? pj_results(buf, got, tmp, PJ_MAX)
+                : k == PN_SRC_DEEZER  ? pj_deezer(buf, got, tmp, PJ_MAX)
+                : k == PN_SRC_NETEASE ? pj_netease(buf, got, tmp, PJ_MAX)
+                                      : pj_kugou(buf, got, tmp, PJ_MAX);
+            if (m < 0) c = PN_HTTP; /* not an answer of that service */
         }
-        if (c != PN_OK && !bad) bad = c;
+        if (c == PN_OK)
+            ok = 1, n = pn_art_take(tmp, m, k, n, top[k], rank);
+        else
+            bad = pn_art_bad(bad, c);
     }
     free(url);
     free(tmp);
     pn.an = n;
     if (pn.cancel) return PN_CANCELLED;
-    return ok || n ? PN_OK : bad ? bad : PN_OK;
+    return ok ? PN_OK : bad;
 }
 
 /* part occurs in s. */
@@ -1804,22 +1879,22 @@ static int pn_artist_ask(char *url, const char *base, char *buf, unsigned *got) 
     int c;
     url[0] = 0;
     if (!m1_cat(url, PN_ART_URL, base) || !pn_urlenc(url, PN_ART_URL, pn.aq[0])) return PN_MEM;
-    c = pn_fetch_json_api(url, buf, got);
+    c = pn_fetch_json_api(url, buf, got, PN_ART_TIMEOUT);
     return c == PN_GONE ? PN_HTTP : c;
 }
 
-/* NetEase's artists (nt, m of them, in the service's order: the best match first) that are offered, into ne (PN_ARTIST_NETEASE): those of the very name that have a picture of their own (an artist without one is
- * given PN_NETEASE_BLANK), else the first one (the name in another script or with a suffix, "BTS (...)"; the ones after it are other people). art becomes the square picture's address at 250 px. Returns how many. */
-static int pn_netease_take(pj_result_t *nt, int m, pj_result_t *ne) {
+/* NetEase's artists (nt, m of them, in the service's order: the best match first) that are offered, into ne (PN_ARTIST_MAX): those of the very name that have a picture of their own (an artist without one is
+ * given PN_NETEASE_BLANK), else the first one (the name in another script or with a suffix, "BTS (...)"; the ones after it are other people). alone (Deezer has nobody to show): then up to PN_ARTIST_OTHER of the others too, as Deezer's would be. art becomes the square picture's address at 250 px. Returns how many. */
+static int pn_netease_take(pj_result_t *nt, int m, pj_result_t *ne, int alone) {
     unsigned key = pn.akey;
-    int n = 0, i, pass;
-    for (pass = 0; pass < 2 && !n; ++pass)
-        for (i = 0; i < (pass ? m > 0 : m) && n < PN_ARTIST_NETEASE; ++i) {
+    int n = 0, top = PN_ARTIST_NETEASE, i, pass;
+    for (pass = 0; pass < 2 && (alone || !n); ++pass, top = n + (alone ? PN_ARTIST_OTHER : 1))
+        for (i = 0; i < (pass && !alone ? m > 0 : m) && n < top; ++i) {
             pj_result_t *r = &nt[i];
             const char *pic = r->art[0] && !pn_has(r->art, PN_NETEASE_BLANK)
                                   ? r->art
                                   : r->art6; /* (the square one, else the other) */
-            if (!pass && !(key && ap_key(r->feed) == key)) continue;
+            if ((key && ap_key(r->feed) == key) == pass) continue;
             if ((!pn_starts(pic, "https://") && !pn_starts(pic, "http://")) || pn_has(pic, PN_NETEASE_BLANK)) continue;
             if (pic != r->art) memcpy(r->art, pic, PJ_ART);
             if (!m1_cat(r->art, PJ_ART, PN_NETEASE_THUMB)) continue;
@@ -1828,14 +1903,17 @@ static int pn_netease_take(pj_result_t *nt, int m, pj_result_t *ne) {
     return n;
 }
 
+/* Deezer's artist has a picture of its own. */
+static int pn_deezer_pic(const pj_result_t *r) { return pn_starts(r->art, "https://") && !pn_has(r->art, "/artist//"); }
+
 /* The artists for the name in pn.aq[0] into pn.ares, from Deezer's answer, then NetEase's.
  * Deezer's: those that have a picture of their own (an artist without one is given the service's blank, whose address has an empty picture id: ".../artist//250x250..."), the most followed first (the service lists a
  * name's duplicates, most of them empty shells, in no useful order), a picture once. The search is a loose one (other artists with a like name, the more followed of them above the one asked for), so the artists of
  * that very name (ap_key of the whole names, before either is cut: the case, a leading "The ") come first, then NetEase's (pn_netease_take), then at most PN_ARTIST_OTHER of Deezer's others (the same artist under another
- * spelling or script is among them), PN_ARTIST_MAX in all. The code is PN_OK when a service answered (even with no artist); else the first failure. */
+ * spelling or script is among them), PN_ARTIST_MAX in all. The code is PN_OK when a service answered (even with no artist); else pn_art_bad's. */
 static int pn_artist_covers(char *buf) {
     char *url = calloc(PN_ART_URL, 1);
-    pj_result_t *tmp = calloc(PJ_MAX + PN_NETEASE_MAX + PN_ARTIST_NETEASE, sizeof *tmp), *nt = tmp + PJ_MAX,
+    pj_result_t *tmp = calloc(PJ_MAX + PN_NETEASE_MAX + PN_ARTIST_MAX, sizeof *tmp), *nt = tmp + PJ_MAX,
                 *ne = nt + PN_NETEASE_MAX;
     unsigned char ord[PJ_MAX], same[PJ_MAX];
     unsigned got = 0, key = pn.akey;
@@ -1853,13 +1931,14 @@ static int pn_artist_covers(char *buf) {
     else
         bad = c;
     if (!pn.cancel) {
-        int k = 0;
+        int k = 0, shown = 0;
+        for (i = 0; i < m; ++i) shown |= pn_deezer_pic(&tmp[i]);
         c = pn_artist_ask(url, PN_ART_NETEASE_ARTIST, buf, &got);
         if (c == PN_OK && (k = pj_netease_artists(buf, got, nt, PN_NETEASE_MAX)) < 0) c = PN_HTTP, k = 0;
         if (c == PN_OK)
-            ok = 1, nn = pn_netease_take(nt, k, ne);
-        else if (!bad)
-            bad = c;
+            ok = 1, nn = pn_netease_take(nt, k, ne, !shown);
+        else
+            bad = pn_art_bad(bad, c);
     }
     for (i = 0; i < m; ++i) { /* (stable: equal counts keep the service's order) */
         same[i] = key && ap_key(tmp[i].feed) == key; /* (the whole name: name is cut at PJ_NAME) */
@@ -1875,7 +1954,7 @@ static int pn_artist_covers(char *buf) {
         for (i = 0; i < m && n < PN_ARTIST_MAX - (pass ? 0 : nn); ++i) {
             const pj_result_t *r = &tmp[ord[i]];
             if (same[ord[i]] == pass) continue;
-            if (!pn_starts(r->art, "https://") || pn_has(r->art, "/artist//")) continue;
+            if (!pn_deezer_pic(r)) continue;
             for (j = 0; j < n && strcmp(pn.ares[j].art, r->art); ++j);
             if (j < n) continue;
             if (pass && others++ >= PN_ARTIST_OTHER) break;
@@ -1903,7 +1982,7 @@ static void pn_art_thumb_get(int i) {
     int kind;
     const char *url = pn.ares[i].art;
     if ((pn_starts(url, "http://") || pn_starts(url, "https://")) && pn_art_path(i, "src", src, sizeof src) &&
-        pn_fetch_file(url, src, PN_THUMB_CAP)) {
+        pn_fetch_file_in(url, src, PN_THUMB_CAP, PN_ART_TIMEOUT) == PN_OK) {
         kind = pc_pic_info(src, &w, &h, &sof);
         if (kind && pc_cover_ok(src) && pn_art_path(i, kind == 2 ? "png" : "jpg", dst, sizeof dst) &&
             !rename(src, dst)) {
@@ -1918,17 +1997,23 @@ static void pn_art_thumb_get(int i) {
     ++pn.agen;
 }
 
-/* Lyrics candidates: every LRCLIB record that has lyrics, its text in PN_ART_DIR/l<slot>.txt (slots in arrival order, written atomically) and its fields in pn.lcand[slot]. A record equal to one held (the same
- * fields and kind: api/search repeats what api/get gave) is skipped. *ctx counts the texts that could not be written. */
+/* Lyrics candidates: every record that has lyrics, its text in PN_ART_DIR/l<slot>.txt (slots in arrival order, written atomically) and its fields in pn.lcand[slot]. A record equal to one held (the same
+ * fields and kind: api/search repeats what api/get gave) is skipped. */
+struct pn_lyr_ctx {
+    int fail; /* the texts that could not be written */
+    int top, src; /* candidates to stop at; PN_SRC_* of the records */
+};
+
 _Static_assert(sizeof(((pn_lyr_t *)0)->title) == PJ_NAME && sizeof(((pn_lyr_t *)0)->artist) == PJ_AUTHOR &&
                    sizeof(((pn_lyr_t *)0)->album) == PJ_NAME,
                "pn_lyr_t holds a pj_lrc_t's strings");
 
 static int pn_lyr_add(void *ctx, const pj_lrc_t *r, const char *text) {
+    struct pn_lyr_ctx *x = ctx;
     char path[PN_PATH];
     unsigned n = strlen(text);
     int i, slot = pn.ln;
-    if (slot >= PN_LYR_MAX) return 0;
+    if (slot >= x->top) return 0;
     for (i = 0; i < slot; ++i) {
         const pn_lyr_t *c = &pn.lcand[i];
         if (c->secs == r->secs && c->synced == r->synced && !strcmp(c->title, r->title) &&
@@ -1937,13 +2022,13 @@ static int pn_lyr_add(void *ctx, const pj_lrc_t *r, const char *text) {
     }
     pn_art_dir();
     if (!pn_lyr_path(slot, path, sizeof path) || !m1_save_as(path, PN_ART_DIR "/lyrics.tmp", 0644, text, n)) {
-        ++*(int *)ctx;
+        ++x->fail;
         return 1;
     }
     memcpy(pn.lcand[slot].title, r->title, sizeof r->title);
     memcpy(pn.lcand[slot].artist, r->artist, sizeof r->artist);
     memcpy(pn.lcand[slot].album, r->album, sizeof r->album);
-    pn.lcand[slot].secs = r->secs, pn.lcand[slot].synced = r->synced;
+    pn.lcand[slot].secs = r->secs, pn.lcand[slot].synced = r->synced, pn.lcand[slot].src = x->src;
     ++pn.ln;
     return 1;
 }
@@ -1973,11 +2058,136 @@ static void pn_lyr_order(int nex) {
     for (i = 0; i < n; ++i) pn.lslot[i] = ord[i];
 }
 
-/* LRCLIB's records for the track: api/get (the artist, title, album and length: the exact match) and api/search (the title and artist) as candidates. Sets lcode and the candidates. buf: the answer's buffer. */
+/* Whether a candidate fits the track: synced, and of its length when that is known. */
+static int pn_lyr_enough(void) {
+    int i;
+    for (i = 0; i < pn.ln; ++i)
+        if (pn.lcand[i].synced && pn_lyr_dist(&pn.lcand[i]) <= PN_LYR_NEAR) return 1;
+    return 0;
+}
+
+static int pn_ascii(const char *s) {
+    for (; *s; ++s)
+        if ((unsigned char)*s >= 0x80) return 0;
+    return 1;
+}
+
+/* How well a song of a site's answer is the track, 0 the best, -1 not at all. Title and artist, of the track's length or not; of its length only, one of the two when the other may be the same name in another script
+ * (팔레트 / Palette, 周杰倫 / 周杰伦) or, for the title alone, the original's words sung by somebody else: never for names in plain ASCII, where another title is another song. */
+static int pn_song_rank(const pj_lrc_t *r) {
+    int title = pn_like(r->title, pn.aq[2]), artist = pn_like(r->artist, pn.aq[0]);
+    int near = pn.adur && r->secs && (r->secs > pn.adur ? r->secs - pn.adur : pn.adur - r->secs) <= PN_LYR_NEAR;
+    if (title && artist) return near ? 0 : 1;
+    if (!near || (pn_ascii(r->title) && pn_ascii(r->artist) && pn_ascii(pn.aq[0]) && pn_ascii(pn.aq[2]))) return -1;
+    return title ? 2 : artist ? 3 : -1;
+}
+
+/* Kugou's text s, made what LRCLIB's is, into dst (PN_LRC_CAP + 1 bytes): no byte order mark, no carriage return, whole lines. "" when it is not UTF-8. */
+static void pn_lrc_clean(const char *s, char *dst) {
+    unsigned k = 0;
+    if (pn_starts(s, "\xef\xbb\xbf")) s += 3;
+    for (; *s && k < PN_LRC_CAP; ++s)
+        if (*s != '\r') dst[k++] = *s;
+    if (*s)
+        while (k && dst[k - 1] != '\n') --k;
+    dst[k] = 0;
+    for (s = dst; *s; ++s) {
+        unsigned c = (unsigned char)*s, more = c < 0x80    ? 0
+                                               : c > 0xf4  ? 9
+                                               : c >= 0xf0 ? 3
+                                               : c >= 0xe0 ? 2
+                                               : c >= 0xc2 ? 1
+                                                           : 9;
+        while (more) {
+            if (more == 9 || !m1_utf8_cont(s, 1)) {
+                dst[0] = 0;
+                return;
+            }
+            ++s, --more;
+        }
+    }
+}
+
+/* What a text is: 2 lines with time tags, 1 plain text, 0 no lyrics: blank, or no more than a few credits and the note the sites give a song without words. */
+static int pn_lrc_kind(const char *t) {
+    static const char *const note[3] = {"纯音乐", "没有填词", "暂无歌词"};
+    int timed = 0, words = 0, none = 0, i;
+    while (*t) {
+        const char *line = t, *p = t;
+        int head = 0, seen = 0;
+        while (*t && *t != '\n') ++t;
+        while (p < t && *p == '[') { /* the tags at the front */
+            const char *d = p + 1;
+            while (d < t && *d >= '0' && *d <= '9') ++d;
+            if (d > p + 1 && d < t && *d == ':') head = 1; /* (a time, not "[1]") */
+            while (p < t && *p != ']') ++p;
+            if (p < t) ++p;
+            seen = 1;
+        }
+        while (p < t && (*p == ' ' || *p == '\t')) ++p;
+        if (p < t && (head || !seen)) {
+            for (i = 0; i < 3; ++i) {
+                const char *q;
+                for (q = line; q < t; ++q) none |= pn_starts(q, note[i]);
+            }
+            ++words, timed += head;
+        }
+        if (*t) ++t;
+    }
+    if (none && words <= 5) return 0;
+    return timed ? 2 : words ? 1 : 0;
+}
+
+/* NetEase's or Kugou's lyrics (src) as candidates: the song search, then the texts of its best matches, until one fits the track. A failure is silent: LRCLIB's word stands. a: PN_LRC_CAP + 1 bytes. */
+static void pn_lyr_site(int src, char *url, char *buf, char *a, struct pn_lyr_ctx *x) {
+    int kugou = src == PN_SRC_KUGOU, m, rank, i, tries = 0;
+    unsigned got = 0;
+    pj_song_t *s = calloc(PJ_SONGS, sizeof *s);
+    if (!s) return;
+    x->src = src, x->top = pn.ln + PN_LYR_SITE;
+    url[0] = 0;
+    if (!m1_cat(url, PN_ART_URL, kugou ? PN_LYR_KUGOU : PN_LYR_NETEASE) || !pn_art_term(url, PN_ART_URL, pn.aq[2]) ||
+        pn_fetch_json_api(url, buf, &got, PN_ART_TIMEOUT) != PN_OK)
+        goto out;
+    m = pj_songs(buf, got, kugou, s, PJ_SONGS);
+    for (rank = 0; rank < 4; ++rank)
+        for (i = 0; i < m && tries < PN_LYR_TRIES && pn.ln < x->top && !pn.cancel; ++i) {
+            int kind;
+            if (pn_song_rank(&s[i].r) != rank) continue;
+            ++tries;
+            url[0] = 0;
+            m1_cat(url, PN_ART_URL, kugou ? PN_LYR_KUGOU_TEXT : PN_LYR_NETEASE_TEXT);
+            m1_cat(url, PN_ART_URL, s[i].id);
+            if (kugou) {
+                char num[32];
+                pc_fmt(num, sizeof num, "&timelength=%d", s[i].r.secs * 1000);
+                m1_cat(url, PN_ART_URL, num);
+            }
+            got = 0;
+            if (pn_fetch_json_api(url, buf, &got, PN_ART_TIMEOUT) != PN_OK) continue;
+            buf[got] = 0;
+            if (kugou)
+                pn_lrc_clean(buf, a);
+            else
+                pj_lyric(buf, got, a, PN_LRC_CAP);
+            kind = pn_lrc_kind(a);
+            if (!kind || (kugou && kind != 2))
+                continue; /* (Kugou's is a bare text: without a time tag it may be anything) */
+            s[i].r.synced = kind == 2;
+            pn_lyr_add(x, &s[i].r, a);
+            if (pn_lyr_enough()) goto out;
+        }
+out:
+    free(s);
+}
+
+/* The lyrics candidates. LRCLIB's records for the track: api/get (the artist, title, album and length: the exact match) and api/search (the title and artist). While none fits the track, or LRCLIB does not answer, NetEase's and then
+ * Kugou's. Sets lcode and the candidates. buf: the answer's buffer. */
 static void pn_lyrics(char *buf) {
     char *url = calloc(PN_ART_URL, 1), *a = calloc(2 * (PN_LRC_CAP + 1), 1);
+    struct pn_lyr_ctx x = {0, PN_LYR_LRCLIB, PN_SRC_LRCLIB};
     unsigned got = 0;
-    int code = PN_MEM, code2 = PN_OK, nex = 0, fail = 0;
+    int code = PN_MEM, code2 = PN_OK, nex = 0;
     pn.ln = 0;
     if (!url || !a) goto out;
     url[0] = 0;
@@ -1989,8 +2199,8 @@ static void pn_lyrics(char *buf) {
             pc_fmt(num, sizeof num, "&duration=%d", pn.adur);
             m1_cat(url, PN_ART_URL, num);
         }
-        code = pn_fetch_json_api(url, buf, &got);
-        if (code == PN_OK) pj_lrc_each(buf, got, PN_LRC_CAP, a, a + PN_LRC_CAP + 1, pn_lyr_add, &fail);
+        code = pn_fetch_json_api(url, buf, &got, PN_LYR_TIMEOUT);
+        if (code == PN_OK) pj_lrc_each(buf, got, PN_LRC_CAP, a, a + PN_LRC_CAP + 1, pn_lyr_add, &x);
     }
     nex = pn.ln;
     if (!pn.cancel &&
@@ -1998,17 +2208,19 @@ static void pn_lyrics(char *buf) {
         url[0] = 0;
         if (m1_cat(url, PN_ART_URL, PN_ART_LRCLIB "search?track_name=") && pn_urlenc(url, PN_ART_URL, pn.aq[2]) &&
             m1_cat(url, PN_ART_URL, "&artist_name=") && pn_urlenc(url, PN_ART_URL, pn.aq[0])) {
-            code2 = pn_fetch_json_api(url, buf, &got);
-            if (code2 == PN_OK) pj_lrc_each(buf, got, PN_LRC_CAP, a, a + PN_LRC_CAP + 1, pn_lyr_add, &fail);
+            code2 = pn_fetch_json_api(url, buf, &got, PN_LYR_TIMEOUT);
+            if (code2 == PN_OK) pj_lrc_each(buf, got, PN_LRC_CAP, a, a + PN_LRC_CAP + 1, pn_lyr_add, &x);
         } else
             code2 = PN_MEM;
         if (!pn.ln) code = code2;
     }
+    if (!pn.cancel && !pn_lyr_enough()) pn_lyr_site(PN_SRC_NETEASE, url, buf, a, &x);
+    if (!pn.cancel && !pn_lyr_enough()) pn_lyr_site(PN_SRC_KUGOU, url, buf, a, &x);
     if (pn.cancel)
         code = PN_CANCELLED;
     else if (pn.ln)
         code = PN_OK;
-    else if (fail)
+    else if (x.fail)
         code = PN_STORAGE;
     else if (code == PN_OK || code == PN_GONE)
         code = PN_NOLYRICS; /* answered, and no record has any */

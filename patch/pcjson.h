@@ -65,6 +65,12 @@ int pj_episodes(const char *json, unsigned n, pj_ep_t *out, int max);
 int pj_deezer(const char *json, unsigned n, pj_result_t *out, int max);
 /* The same for Deezer's artist search (https://api.deezer.com/search/artist): name as name and, not cut, as feed ("" for one longer than the field: the match of a name is made on it), picture_medium (250 px) as art and nb_fan (the artist's followers) as id; author is "". -1: no "data" array. */
 int pj_deezer_artists(const char *json, unsigned n, pj_result_t *out, int max);
+/* The same for NetEase Cloud Music's album search (https://music.163.com/api/search/get?type=10, not a documented service): the objects of the "albums" array of the top-level "result" object, with name, artist.name as author,
+ * picUrl (any size, over http) as art and id. 0 for a "result" with no "albums"; -1: no "result" object (an error answer). */
+int pj_netease(const char *json, unsigned n, pj_result_t *out, int max);
+/* The same for Kugou's album search (https://msearch.kugou.com/api/v3/search/album, not a documented service): the objects of the "info" array of the top-level "data" object, with albumname as name, singername as author,
+ * imgurl (over http, "{size}" where the pixels go) as art and albumid as id. 0 for a "data" with no "info"; -1: no "data" object. */
+int pj_kugou(const char *json, unsigned n, pj_result_t *out, int max);
 /* The same for NetEase Cloud Music's artist search (https://music.163.com/api/search/get?type=100, not a documented service): the objects of the "artists" array of the top-level "result" object, with name as name and feed
  * (as Deezer's artist), img1v1Url (the square picture) as art, picUrl as art6 and fansSize as id. 0 for a "result" with no "artists" (the answer when nothing is found); -1: no "result" object (an error answer). */
 int pj_netease_artists(const char *json, unsigned n, pj_result_t *out, int max);
@@ -81,6 +87,21 @@ typedef struct {
  * records passed to fn, or -1 when the answer is not an object or an array. An object cut short by the end of the text is not passed. */
 int pj_lrc_each(const char *json, unsigned n, unsigned cap, char *a, char *b,
                 int (*fn)(void *, const pj_lrc_t *, const char *), void *ctx);
+
+#define PJ_SONGS 5 /* songs read from a lyrics service's search (the request asks for 5) */
+#define PJ_SONG_ID 40
+
+typedef struct {
+    char id[PJ_SONG_ID]; /* what its lyrics are asked with: NetEase's id, Kugou's hash (letters and digits only) */
+    pj_lrc_t r; /* synced is not known yet: 0 */
+} pj_song_t;
+
+/* A song search's answer: NetEase's (https://music.163.com/api/search/get?type=1: "songs" of "result"; id, name, the first of artists, album.name, duration in ms) or, kugou 1, Kugou's
+ * (https://msearch.kugou.com/api/v3/search/song: "info" of "data"; hash, songname, singername, album_name, duration in s): the songs with an id and a title, at most max, in order, into out. Returns how many; -1: not an answer of
+ * that service. */
+int pj_songs(const char *json, unsigned n, int kugou, pj_song_t *out, int max);
+/* The top-level "lyric" string (NetEase's https://music.163.com/api/song/media) into dst (cap + 1 bytes) as pj_lrc_each decodes a text. 1, or 0 with "" when there is none. */
+int pj_lyric(const char *json, unsigned n, char *dst, unsigned cap);
 
 #define PJ_M_NONE 0 /* no such member, or the text is not one whole object */
 #define PJ_M_STRING 1 /* a string: decoded into dst */
