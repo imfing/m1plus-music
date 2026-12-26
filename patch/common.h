@@ -168,6 +168,11 @@ int m1_is_top(void *win);
  * every page scrim instead of m1_show. m1_bar_scrim: the bar's part alone, for a scrim that is shown otherwise (patch/m1plus.c pod_confirm_dialog's view). */
 void m1_scrim(void *scrim, int on);
 void m1_bar_scrim(void *win, void *scrim, int on);
+/* The status bar covered while win is in front: `paint` draws over all of it, w x h, under the scrims. Called again when that
+ * changes; NULL: win's cover is off. m1_bar_under draws behind the clock and icons (EVT_BEFORE_PAINT with clear bar bg). */
+typedef void (*m1_bar_paint_t)(void *canvas, int w, int h);
+void m1_bar_over(void *win, m1_bar_paint_t paint);
+void m1_bar_under(void *win, m1_bar_paint_t paint);
 /* The status bar's 1 s tick (patch/lineout.c, the real bar): repaints the bar once when its paints drew another number of scrim layers than the window in front has now.
  * Nothing until a scrim has been shown. */
 void m1_bar_scrim_tick(void *bar);
@@ -177,10 +182,10 @@ void *m1_bind(void *win, const char *name, int (*fn)(void *, void *), const void
 void m1_centre_pill(void *btn, int pw);
 /* A pill pw x ph: its glyph (glyph px) and label (tw px) centred as a pair gap apart (the styles m1_centre_pill sets, for any pill size). */
 void m1_pill_styles(void *btn, int pw, int ph, int glyph, int gap, int tw);
-/* The header's Play pill, the album page's design (patch/albumpage.c, a playlist's page): the pill is a picture (the button), the glyph an image over it and
+/* The header's Play pill, the album page's design (the Podcasts and Audiobooks pages'): the pill is a picture (the button), the glyph an image over it and
  * the text painted by the page's content view; glyph and text are centred as a pair for the language (AH_PILL_*). ptext is the hidden label with the text style and the translated
  * text. m1_pill_place puts the glyph and measures the text for a button whose top is y (AH_PLAY_X, AH_BTN_H high; one that cannot be measured, or does not fit, is centred as
- * the English one); m1_pill_paint draws the text for that y less the scroll offset, over the picture. */
+ * the English one). */
 typedef struct {
     void *glyph, *ptext;
     int tx, tw;
@@ -188,7 +193,6 @@ typedef struct {
 void m1_pill_place(m1_pill_t *p, int y);
 /* The centring m1_pill_place does, for a pill whose touch rectangle is x0, w0: glyph and gap px wide, a text tw px wide. Returns the glyph's x; *tx is the text's x and *twide its paint width (tw + AB_TEXT_SLACK). */
 int m1_pill_pair(int x0, int w0, int glyph, int gap, int tw, int *tx, int *twide);
-void m1_pill_paint(const m1_pill_t *p, void *canvas, int y);
 /* A bottom sheet's n rows (1 .. 6; their row widgets rows[] and hairlines hrs[], in order) PM_ROW_H each from the card's top, the first without its hairline, the card w px wide over the window's bottom edge, with the glass picture of its
  * height (pc_sheet<n>); the rows, the card and the scrim shown. */
 void m1_sheet_rows(void *scrim, void *card, int w, void *const *rows, void *const *hrs, int n);

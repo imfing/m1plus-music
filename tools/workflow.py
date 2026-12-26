@@ -54,7 +54,7 @@ def lock(name):
         finally: fcntl.flock(f, fcntl.LOCK_UN)
 
 
-SLOTS = max(2, min(8, (os.cpu_count() or 4) // 2))
+SLOTS = max(2, min(14, (os.cpu_count() or 4) - 4))
 
 
 @contextlib.contextmanager

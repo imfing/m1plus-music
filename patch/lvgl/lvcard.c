@@ -1,0 +1,1503 @@
+/* The LVGL Settings / Grouped Cards view (docs/modules/lvgl.md, docs/modules/settings.md):
+ *   Renders iOS-style grouped cards, animated pill switches, smooth 60 FPS capsule sliders
+ *   (Brightness, Volume, Max/Boot Vol, Channel Balance, Crossfade), pickers, Hero/QR cards,
+ *   progress bars, segmented controls, form fields with embedded LVGL keyboard, scrollable
+ *   text readers, and extensible custom cards (Battery History, Playlist Cover, Lock Wallpaper,
+ *   PEQ response graph, 10-Band vertical faders).
+ *
+ * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
+ */
+#include "lvcore.h"
+
+#define C_VIEW_Y LVU_NAV_H
+#define C_VIEW_H (LVU_H - C_VIEW_Y)
+#define C_CARD_X 10
+#define C_CARD_W 300
+#define C_CARD_R LVU_R_CARD
+#define C_ROW_H 52
+#define C_ROW2_H 60
+#define C_HDR_H 34
+#define C_GAP_H 16
+#define C_TOP_PAD 10
+#define C_BOT_PAD 24
+#define C_PRESS_MS 55
+#define C_SW_MS 150
+#define C_SLIDE_MS 190
+#define C_MAX_ITEMS 160
+#define C_MAX_LINES 16
+#define C_EDGE_W 18
+
+/* Custom card renderers registered by Wave 2 modules (weak/optional dispatch in lvcard.c). */
+typedef void (*lvc_cust_draw_fn)(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it);
+typedef int (*lvc_cust_touch_fn)(int kind, int rx, int ry, int w, int h, const lvc_item *it, int *out_sub);
+
+static struct {
+    lvc_cust_draw_fn draw;
+    lvc_cust_touch_fn touch;
+} c_cust[16];
+
+void lvc_register_custom(int custom_kind, lvc_cust_draw_fn draw, lvc_cust_touch_fn touch) {
+    if (custom_kind > 0 && custom_kind < 16) c_cust[custom_kind].draw = draw, c_cust[custom_kind].touch = touch;
+}
+
+/* Switch animation slot (tracks up to 32 visible switches smoothly). */
+#define C_SW_SLOTS 32
+typedef struct {
+    int idx;
+    int target;
+    int pos; /* 0..256 */
+} c_sw_anim;
+
+typedef struct {
+    int y, h;
+    unsigned char kind, card_pos; /* card_pos: 0 none, 1 top, 2 mid, 4 bot, 5 single */
+    unsigned char hidden;
+} c_lay;
+
+static struct {
+    const lvc_model *m;
+    lv_obj_t *view, *chrome, *navbox, *rpill, *navhit;
+    lvu_roll title_roll;
+    unsigned roll_ms;
+    lvu_nav nav[2];
+    int nnav;
+    lvu_scroll s;
+    c_lay lay[C_MAX_ITEMS];
+    int nlay, rev, content, drawn, small_opa, bar, first_off;
+    /* Touch / drag state */
+    int pressed,
+        press_part; /* 0 body, 1 info, 2 eye, 3 dec, 4 add, 5 valtap, 6 slider, 7 custom, 8..10 seg0..2, 12 pending slider */
+    int lit, x0, y0, last_x, sl_val;
+    int edge_drag, edge_x, edge_last, edge_was;
+    unsigned press_at, then, edge_ms, edge_before;
+    /* Switch animations */
+    c_sw_anim sw[C_SW_SLOTS];
+    int nsw;
+    /* Spinner presence */
+    unsigned spin_at;
+    int has_spin;
+    /* Embedded keyboard state */
+    int kb_on, kb_h;
+} vc;
+
+/* ---------------------------------------------------------------------------
+ * Palette helpers (iOS Settings grouped style in Dark, Tinted and Light)
+ */
+static int vc_area_intersect(lv_area_t *res, const lv_area_t *a, const lv_area_t *b) {
+    res->x1 = LV_MAX(a->x1, b->x1);
+    res->y1 = LV_MAX(a->y1, b->y1);
+    res->x2 = LV_MIN(a->x2, b->x2);
+    res->y2 = LV_MIN(a->y2, b->y2);
+    return res->x1 <= res->x2 && res->y1 <= res->y2;
+}
+
+static unsigned c_canvas(void) { return lvu_host.light ? lvu_pal.surface : lvu_pal.bg; }
+static unsigned c_card_bg(void) { return lvu_host.light ? lvu_pal.bg : lvu_pal.surface; }
+static unsigned c_card_press(void) { return lvu_host.light ? lvu_pal.surface2 : lvu_pal.press; }
+
+static int vc_small_opa(void) {
+    if (!vc.m || !vc.m->large_title) return 255;
+    return LV_CLAMP(0, (vc.s.off - (SG_COLLAPSE - 24)) * 255 / 24, 255);
+}
+
+static const char *vc_eye_word(int show) {
+    const char *w = show ? lvu_host.hide_word : lvu_host.show_word;
+    return (w && *w) ? w : (show ? "Hide" : "Show");
+}
+
+static int vc_eye_x(const lvc_item *it) {
+    const char *eye = vc_eye_word((it->flags & LVC_F_PASS_SHOW) != 0);
+    int ew = LV_CLAMP(44, lvu_text_w(eye, 13) + 10, 72);
+    return C_CARD_X + C_CARD_W - ew - 6;
+}
+
+static void vc_field_geom(const lvc_item *it, int y, int h, int *fx, int *fy, int *fw, int *fh, int *tx, int *tw,
+                          int *caret_y) {
+    int pass = (it->flags & LVC_F_PASS) != 0;
+    int lx = C_CARD_X + 16;
+    int rx = pass ? vc_eye_x(it) : (C_CARD_X + C_CARD_W - 8);
+    if (it->title && *it->title) {
+        int lw = lvu_text_w(it->title, 16) + 10;
+        if (lw > 104) lw = 104;
+        lx += lw;
+    }
+    *fx = lx;
+    *fy = y;
+    *fw = LV_MAX(rx - lx, 40);
+    *fh = h;
+    *tx = 2;
+    *tw = LV_MAX(*fw - *tx - 38, 20);
+    *caret_y = (h - 22) / 2;
+}
+
+static int vc_is_card(const lvc_item *it) {
+    if (it->flags & LVC_F_HIDDEN) return 0;
+    if (it->kind == LVC_ROW || it->kind == LVC_SLIDER || it->kind == LVC_BIGCARD || it->kind == LVC_FIELD ||
+        it->kind == LVC_PROGRESS)
+        return 1;
+    if (it->kind == LVC_CUSTOM && (it->flags & LVC_F_CARD)) return 1;
+    return 0;
+}
+
+/* Measure wrapped text line count into `lines` (optional out buffers omitted for fast sizing). */
+static int vc_wrap_measure(const char *text, unsigned px, int max_w, int max_lines) {
+    const char *p = text;
+    int n = 0;
+    if (!p || !*p) return 0;
+    while (*p && n < max_lines) {
+        const char *line_start = p, *last_sp = NULL;
+        char buf[160];
+        int bi = 0;
+        while (*p && *p != '\n' && bi < (int)sizeof buf - 5) {
+            const char *next = p;
+            unsigned char c = (unsigned char)*p;
+            int clen = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
+            if (bi + clen >= (int)sizeof buf - 1) break;
+            for (int k = 0; k < clen && *next; ++k) buf[bi++] = *next++;
+            buf[bi] = 0;
+            if (c == ' ') last_sp = p;
+            if (lvu_text_w(buf, px) > max_w) {
+                if (last_sp && last_sp > line_start) {
+                    p = last_sp + 1;
+                } else if (p == line_start) {
+                    p = next;
+                }
+                break;
+            }
+            p = next;
+        }
+        if (*p == '\n') ++p;
+        while (*p == ' ' && p != line_start) ++p;
+        ++n;
+    }
+    return n > 0 ? n : 1;
+}
+
+static void vc_put_wrapped(lv_layer_t *l, const char *text, int x, int y, int w, unsigned px, int line_h,
+                           unsigned colour, lv_text_align_t align, int max_lines) {
+    const char *p = text;
+    int n = 0;
+    if (!p || !*p) return;
+    while (*p && n < max_lines) {
+        const char *line_start = p, *last_sp = NULL;
+        char buf[160];
+        int bi = 0, last_sp_bi = -1;
+        while (*p && *p != '\n' && bi < (int)sizeof buf - 5) {
+            const char *next = p;
+            unsigned char c = (unsigned char)*p;
+            int clen = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
+            int prev_bi = bi;
+            if (bi + clen >= (int)sizeof buf - 1) break;
+            for (int k = 0; k < clen && *next; ++k) buf[bi++] = *next++;
+            buf[bi] = 0;
+            if (c == ' ') last_sp = p, last_sp_bi = prev_bi;
+            if (lvu_text_w(buf, px) > w) {
+                if (last_sp && last_sp > line_start) {
+                    buf[last_sp_bi] = 0;
+                    p = last_sp + 1;
+                } else if (prev_bi > 0) {
+                    buf[prev_bi] = 0;
+                } else {
+                    p = next;
+                }
+                break;
+            }
+            p = next;
+        }
+        if (*p == '\n') ++p;
+        while (*p == ' ' && p != line_start) ++p;
+        lvu_put_text(l, buf, x, y + n * line_h, w, line_h, px, colour, align, 1);
+        ++n;
+    }
+}
+
+static int vc_item_h(const lvc_item *it) {
+    if (it->flags & LVC_F_HIDDEN) return 0;
+    switch (it->kind) {
+    case LVC_ROW:
+    case LVC_FIELD:
+        return it->sub && *it->sub ? C_ROW2_H : C_ROW_H;
+    case LVC_HDR:
+        return C_HDR_H;
+    case LVC_GAP:
+        return C_GAP_H;
+    case LVC_NOTE: {
+        int w = C_CARD_W - 24;
+        unsigned px = 15;
+        int lh = (it->flags & LVC_F_CENTER) ? 18 : 21;
+        int nl = vc_wrap_measure(it->title, px, w, 8);
+        return 6 + nl * lh + 10;
+    }
+    case LVC_SLIDER:
+        if (it->tail == LVC_SL_BRIGHT) return 54;
+        if (it->tail == LVC_SL_STEPPER) return 104;
+        if (it->tail == LVC_SL_VOLUME) return 168;
+        return (it->flags & LVC_F_TICKS) ? 98 : 76; /* LVC_SL_PLAIN */
+    case LVC_HERO:
+        if (it->qr && it->qr_size > 0) return 192;
+        return 118 + vc_wrap_measure(it->sub, 14, C_CARD_W - 28, 4) * 18 + 14;
+    case LVC_BIGCARD:
+        return 60;
+    case LVC_PILL:
+        return 52;
+    case LVC_PROGRESS:
+        return 66;
+    case LVC_SEG:
+        return 48;
+    case LVC_TEXT: {
+        int h = 0;
+        if (it->title && *it->title) h += 32;
+        if (it->sub && *it->sub) {
+            unsigned px = (it->flags & LVC_F_MONO) ? 15 : 18;
+            int lh = (it->flags & LVC_F_MONO) ? 20 : 24;
+            int nl = vc_wrap_measure(it->sub, px, C_CARD_W - 20, C_MAX_LINES);
+            h += nl * lh + 10;
+        }
+        return h > 0 ? h : 20;
+    }
+    case LVC_CUSTOM:
+        return it->max_v > 0 ? it->max_v : 100;
+    }
+    return C_ROW_H;
+}
+
+static int vc_view_h(void) { return C_VIEW_H - (vc.kb_on ? vc.kb_h : 0); }
+
+static void vc_layout(void) {
+    const lvc_model *m = vc.m;
+    const lvc_update_data *up_d = NULL;
+    int i, n, y;
+    vc.nlay = 0, vc.has_spin = 0;
+    if (!m) {
+        lvc_update_sync(NULL, NULL);
+        vc.content = 0, vc.s.view = vc_view_h(), vc.s.end = 0;
+        return;
+    }
+    n = m->count > C_MAX_ITEMS ? C_MAX_ITEMS : m->count;
+    y = m->large_title ? SG_TITLE_H + C_TOP_PAD : C_TOP_PAD;
+    for (i = 0; i < n; ++i) {
+        lvc_item it;
+        lv_memzero(&it, sizeof it);
+        m->item(i, &it);
+        vc.lay[i].kind = it.kind;
+        vc.lay[i].hidden = (it.flags & LVC_F_HIDDEN) ? 1 : 0;
+        vc.lay[i].y = y;
+        vc.lay[i].h = vc_item_h(&it);
+        vc.lay[i].card_pos = vc_is_card(&it) ? 1 : 0;
+        if (!vc.lay[i].hidden &&
+            ((it.kind == LVC_ROW && (it.tail == LVC_TAIL_SPINNER || (it.tail == LVC_TAIL_WIFI && (it.val & 64)))) ||
+             (it.flags & LVC_F_SPIN)))
+            vc.has_spin = 1;
+        if (!vc.lay[i].hidden && it.kind == LVC_CUSTOM && it.tail == LVC_CUST_UPDATE)
+            up_d = (const lvc_update_data *)it.extra;
+        y += vc.lay[i].h;
+    }
+    lvc_update_sync(up_d, vc.chrome);
+    vc.nlay = n;
+    /* Assign top/mid/bot/single card roles across visible card runs. */
+    for (i = 0; i < n; ++i) {
+        int prev_card = 0, next_card = 0, j;
+        if (!vc.lay[i].card_pos) continue;
+        for (j = i - 1; j >= 0; --j) {
+            if (vc.lay[j].hidden) continue;
+            prev_card = vc.lay[j].card_pos != 0;
+            break;
+        }
+        for (j = i + 1; j < n; ++j) {
+            if (vc.lay[j].hidden) continue;
+            next_card = vc.lay[j].card_pos != 0;
+            break;
+        }
+        vc.lay[i].card_pos = (unsigned char)((!prev_card && !next_card) ? 5 : !prev_card ? 1 : !next_card ? 4 : 2);
+    }
+    vc.content = y + C_BOT_PAD;
+    vc.s.view = vc_view_h();
+    vc.s.end = LV_MAX(vc.content - vc.s.view, m->large_title ? SG_TITLE_H : 0);
+    vc.s.tap_v = 0.2f;
+    if (vc.s.off > vc.s.end) lvu_scroll_to(&vc.s, vc.s.end);
+    if (vc.title_roll.o && m->title && lvu_roll_set(&vc.title_roll, m->title)) vc.roll_ms = 0;
+    vc.rev = m->rev;
+}
+
+/* ---------------------------------------------------------------------------
+ * Switch animations
+ */
+static int sw_pos_for(int idx, int val, int snap) {
+    int i;
+    for (i = 0; i < vc.nsw; ++i)
+        if (vc.sw[i].idx == idx) {
+            if (snap)
+                vc.sw[i].target = val ? 1 : 0, vc.sw[i].pos = val ? 256 : 0;
+            else
+                vc.sw[i].target = val ? 1 : 0;
+            return vc.sw[i].pos;
+        }
+    if (vc.nsw < C_SW_SLOTS) {
+        vc.sw[vc.nsw].idx = idx;
+        vc.sw[vc.nsw].target = val ? 1 : 0;
+        vc.sw[vc.nsw].pos = val ? 256 : 0;
+        ++vc.nsw;
+    }
+    return val ? 256 : 0;
+}
+
+static int sw_step(unsigned dt) {
+    int i, moved = 0, step = (int)(dt * 256 / C_SW_MS);
+    if (step < 1) step = 1;
+    for (i = 0; i < vc.nsw; ++i) {
+        int want = vc.sw[i].target ? 256 : 0;
+        if (vc.sw[i].pos == want) continue;
+        if (vc.sw[i].pos < want)
+            vc.sw[i].pos = LV_MIN(want, vc.sw[i].pos + step);
+        else
+            vc.sw[i].pos = LV_MAX(want, vc.sw[i].pos - step);
+        moved = 1;
+    }
+    return moved;
+}
+
+static int sw_moving(void) {
+    int i;
+    for (i = 0; i < vc.nsw; ++i)
+        if (vc.sw[i].pos != (vc.sw[i].target ? 256 : 0)) return 1;
+    return 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Primitives: animated iOS switch, checkmark, chevron, spinner, Wi-Fi bars, slider, QR
+ */
+static unsigned mix_rgb(unsigned a, unsigned b, int t) {
+    int r = (int)((a >> 16) & 0xFF) + ((int)((b >> 16) & 0xFF) - (int)((a >> 16) & 0xFF)) * t / 256;
+    int g = (int)((a >> 8) & 0xFF) + ((int)((b >> 8) & 0xFF) - (int)((a >> 8) & 0xFF)) * t / 256;
+    int bl = (int)(a & 0xFF) + ((int)(b & 0xFF) - (int)(a & 0xFF)) * t / 256;
+    return ((unsigned)r << 16) | ((unsigned)g << 8) | (unsigned)bl;
+}
+
+static void put_switch(lv_layer_t *l, int x, int y, int pos, int opa) {
+    const int w = 54, h = 24, r = 12, kw = 32, kh = 20, kr = 10;
+    unsigned off_bg =
+        lvu_host.light ? (lvu_host.tinted && lvu_pal.accent ? lvu_pal.surface2 : 0xDDDDE0) : lvu_ink(0x39393D);
+    unsigned on_bg = lvu_pal.accent ? lvu_pal.accent : (lvu_host.light ? 0x262628 : 0xEEEEEC);
+    unsigned off_kb = 0xFFFFFF;
+    unsigned on_kb = lvu_pal.accent ? 0xFFFFFF : (lvu_host.light ? 0xFFFFFF : 0x141414);
+    unsigned bg = mix_rgb(off_bg, on_bg, pos);
+    unsigned kb = off_kb == on_kb ? off_kb : (pos < 128 ? off_kb : mix_rgb(off_kb, on_kb, (pos - 128) * 2));
+    int kx = x + 2 + (w - kw - 4) * pos / 256;
+    lvu_put_fill(l, x, y, w, h, bg, opa, r);
+    lvu_put_fill(l, kx, y + 2, kw, kh, kb, opa, kr);
+}
+
+static void put_check(lv_layer_t *l, int cx, int cy, int opa) {
+    const lv_image_dsc_t *ck = lvu_pic_of("pod_check");
+    if (ck) {
+        lvu_put_image(l, ck, cx - (int)ck->header.w / 2, cy - (int)ck->header.h / 2, 256, opa);
+        return;
+    }
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = lvu_rgb(lvu_accent(lvu_pal.text));
+    d.width = 2;
+    d.opa = (lv_opa_t)opa;
+    d.round_start = 1;
+    d.round_end = 1;
+    d.p1.x = cx - 6, d.p1.y = cy;
+    d.p2.x = cx - 2, d.p2.y = cy + 5;
+    lv_draw_line(l, &d);
+    d.p1.x = cx - 2, d.p1.y = cy + 5;
+    d.p2.x = cx + 7, d.p2.y = cy - 5;
+    lv_draw_line(l, &d);
+}
+
+static void put_chevron(lv_layer_t *l, int cx, int cy, int opa) {
+    const lv_image_dsc_t *g = lvu_pic_of("pod_chev");
+    if (g) {
+        lvu_put_image(l, g, cx - (int)g->header.w / 2, cy - (int)g->header.h / 2, 256, opa);
+        return;
+    }
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = lvu_rgb(lvu_pal.text3);
+    d.width = 2, d.opa = (lv_opa_t)opa, d.round_start = 1, d.round_end = 1;
+    d.p1.x = cx - 3, d.p1.y = cy - 5, d.p2.x = cx + 3, d.p2.y = cy;
+    lv_draw_line(l, &d);
+    d.p1.x = cx + 3, d.p1.y = cy, d.p2.x = cx - 3, d.p2.y = cy + 5;
+    lv_draw_line(l, &d);
+}
+
+static void put_wifi_tail(lv_layer_t *l, int cy, int val, int opa) {
+    static const char *const sig_name[4] = {"wf_sig0", "wf_sig1", "wf_sig2", "wf_sig3"};
+    int bars = val & 3, has_sig = (val >> 2) & 1, locked = (val >> 3) & 1, has_info = (val >> 4) & 1;
+    const lv_image_dsc_t *g;
+    if (has_info) {
+        if ((g = lvu_pic_of("wf_info")) != NULL) {
+            lvu_put_image(l, g, 274 + (22 - (int)g->header.w) / 2, cy - (int)g->header.h / 2, 256, opa);
+        } else {
+            lv_draw_arc_dsc_t a;
+            lv_draw_arc_dsc_init(&a);
+            a.center.x = 285, a.center.y = cy, a.radius = 10, a.width = 1;
+            a.color = lvu_rgb(lvu_accent(lvu_pal.text2));
+            a.opa = (lv_opa_t)opa, a.start_angle = 0, a.end_angle = 360;
+            lv_draw_arc(l, &a);
+            lvu_put_text(l, "i", 275, cy - 9, 20, 18, 13, lvu_accent(lvu_pal.text2), LV_TEXT_ALIGN_CENTER, 1);
+        }
+    }
+    if (has_sig) {
+        if ((g = lvu_pic_of(sig_name[bars])) != NULL) {
+            lvu_put_image(l, g, 242 + (20 - (int)g->header.w) / 2, cy - (int)g->header.h / 2, 256, opa);
+        } else {
+            for (int b = 0; b < 3; ++b) {
+                int bh = 5 + b * 4;
+                unsigned col = (b < bars) ? lvu_pal.text : lvu_pal.text3;
+                lvu_put_fill(l, 244 + b * 5, cy + 7 - bh, 3, bh, col, opa * (b < bars ? 220 : 90) / 255, 1);
+            }
+        }
+    }
+    if (locked) {
+        if ((g = lvu_pic_of("wf_lock")) != NULL) {
+            lvu_put_image(l, g, 216 + (16 - (int)g->header.w) / 2, cy - (int)g->header.h / 2, 256, opa);
+        } else {
+            lvu_put_fill(l, 219, cy, 9, 7, lvu_pal.text2, opa * 200 / 255, 2);
+            lv_draw_arc_dsc_t a;
+            lv_draw_arc_dsc_init(&a);
+            a.center.x = 223, a.center.y = cy, a.radius = 3, a.width = 1;
+            a.color = lvu_rgb(lvu_pal.text2);
+            a.opa = (lv_opa_t)(opa * 200 / 255), a.start_angle = 180, a.end_angle = 360;
+            lv_draw_arc(l, &a);
+        }
+    }
+}
+
+static void put_card_bg(lv_layer_t *l, int y, int h, unsigned char pos, int lit) {
+    unsigned bg = lit ? c_card_press() : c_card_bg();
+    int r = C_CARD_R;
+    if (pos == 5) {
+        lvu_put_fill(l, C_CARD_X, y, C_CARD_W, h, bg, 255, r);
+    } else if (pos == 1) {
+        lvu_put_fill(l, C_CARD_X, y, C_CARD_W, h, bg, 255, r);
+        lvu_put_fill(l, C_CARD_X, y + h - r, C_CARD_W, r, bg, 255, 0);
+    } else if (pos == 4) {
+        lvu_put_fill(l, C_CARD_X, y, C_CARD_W, h, bg, 255, r);
+        lvu_put_fill(l, C_CARD_X, y, C_CARD_W, r, bg, 255, 0);
+    } else {
+        lvu_put_fill(l, C_CARD_X, y, C_CARD_W, h, bg, 255, 0);
+    }
+}
+
+static void put_slider_bar(lv_layer_t *l, int x, int y, int w, int val, int min_v, int max_v, int center, int active,
+                           int opa) {
+    lvu_put_slider(l, x, y, w, val, min_v, max_v, center, active, opa);
+}
+
+static void put_slider_item(lv_layer_t *l, int idx, int y, int h, const lvc_item *it, int opa) {
+    int active = vc.pressed == idx && vc.press_part == 6;
+    int val = active ? vc.sl_val : it->val;
+    int min_v = it->min_v, max_v = it->max_v > it->min_v ? it->max_v : 100;
+    if (it->tail == LVC_SL_BRIGHT) {
+        lvu_put_sun(l, C_CARD_X + 22, y + h / 2, 0, opa);
+        lvu_put_sun(l, C_CARD_X + C_CARD_W - 22, y + h / 2, 1, opa);
+        put_slider_bar(l, C_CARD_X + 44, y + h / 2, C_CARD_W - 88, val, min_v, max_v, 0, active, opa);
+    } else if (it->tail == LVC_SL_STEPPER) {
+        int dim = (it->flags & LVC_F_DIM) != 0;
+        char vbuf[24];
+        const char *vl = it->value && *it->value ? it->value : vbuf;
+        if (!it->value || !*it->value) lv_snprintf(vbuf, sizeof vbuf, "%d", val);
+        lvu_put_text(l, vl, C_CARD_X + 16, y + 10, C_CARD_W - 32, 34, 24, dim ? lvu_pal.text3 : lvu_pal.text,
+                     LV_TEXT_ALIGN_CENTER, 1);
+        /* - and + glass step buttons flanking slider */
+        const char *lbtn = (it->flags & LVC_F_CENTER) ? "L" : "\xe2\x88\x92";
+        const char *rbtn = (it->flags & LVC_F_CENTER) ? "R" : "+";
+        int dec_lit = vc.pressed == idx && vc.press_part == 3;
+        int add_lit = vc.pressed == idx && vc.press_part == 4;
+        int by = y + 54;
+        lvu_put_fill(l, C_CARD_X + 12, by, 36, 36, dec_lit ? lvu_pal.pill_down : lvu_pal.surface2, opa, 18);
+        lvu_put_text(l, lbtn, C_CARD_X + 12, by, 36, 36, 22, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        lvu_put_fill(l, C_CARD_X + C_CARD_W - 48, by, 36, 36, add_lit ? lvu_pal.pill_down : lvu_pal.surface2, opa, 18);
+        lvu_put_text(l, rbtn, C_CARD_X + C_CARD_W - 48, by, 36, 36, 22, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        put_slider_bar(l, C_CARD_X + 60, by + 18, C_CARD_W - 120, val, min_v, max_v, (it->flags & LVC_F_CENTER) != 0,
+                       active, opa);
+    } else if (it->tail == LVC_SL_VOLUME) {
+        /* Original Volume card layout (168 px): 60 px bold left readout, top-right -/+ round buttons,
+         * left-aligned output subtitle, full-width 276x52 capsule bar with subtle grey Max tick and
+         * official pod_ci_volume / pod_vol_ink 24 px speaker icon split at the fill edge. */
+        char vbuf[16];
+        int bx = C_CARD_X + 12, by = y + 104, bw = C_CARD_W - 24, bh = 52;
+        int dec_lit = vc.pressed == idx && vc.press_part == 3;
+        int add_lit = vc.pressed == idx && vc.press_part == 4;
+        int dec_x = C_CARD_X + 202, add_x = C_CARD_X + 252, btny = y + 27;
+        int span = max_v > min_v ? max_v - min_v : 100;
+        int fw = LV_CLAMP(0, val - min_v, span) * bw / span;
+        unsigned track = lvu_host.light ? 0xD8D8DE : 0x3A3A3C;
+        unsigned fill = lvu_accent(lvu_host.light ? 0x1C1C1E : 0xFFFFFF);
+        const lv_image_dsc_t *ic_fill = lvu_pic_of("pod_vol_ink");
+        const lv_image_dsc_t *ic_track = lvu_pic_of("pod_ci_volume");
+        lv_snprintf(vbuf, sizeof vbuf, "%d", val);
+        lvu_put_text(l, vbuf, bx, y + 12, 150, 66, 60 | LVU_BOLD, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+        if (it->sub && *it->sub) lvu_put_text(l, it->sub, bx, y + 78, bw, 22, 16, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
+        lvu_put_fill(l, dec_x, btny, 36, 36, dec_lit ? lvu_pal.pill_down : lvu_pal.surface2, opa, 18);
+        lvu_put_text(l, "\xe2\x88\x92", dec_x, btny, 36, 36, 24, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        lvu_put_fill(l, add_x, btny, 36, 36, add_lit ? lvu_pal.pill_down : lvu_pal.surface2, opa, 18);
+        lvu_put_text(l, "+", add_x, btny, 36, 36, 24, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        lvu_put_fill(l, bx, by, bw, bh, track, opa, bh / 2);
+        if (fw > 0) {
+            int fdraw = fw < bh ? bh : fw;
+            lv_area_t old_clip = l->_clip_area, clip;
+            lv_area_set(&clip, bx, by, bx + fw - 1, by + bh - 1);
+            if (vc_area_intersect(&clip, &clip, &old_clip)) {
+                l->_clip_area = clip;
+                lvu_put_fill(l, bx, by, fdraw, bh, fill, opa, bh / 2);
+                l->_clip_area = old_clip;
+            }
+        }
+        /* Subtle grey Max volume tick mark shortened in the end caps so it stays inside the capsule outline */
+        if (it->step > 0 && it->step < max_v) {
+            int mx = LV_CLAMP(0, it->step * bw / span - 1, bw - 2);
+            int r = bh / 2, half = r - 12, d = mx < bw - 1 - mx ? mx : bw - 1 - mx;
+            int d2 = (mx + 1) < bw - 2 - mx ? (mx + 1) : bw - 2 - mx;
+            if (d2 < d) d = d2;
+            if (d < r) {
+                int dx2 = 2 * r - (2 * d + 1), v = r * r - dx2 * dx2 / 4, ch = 0;
+                while ((ch + 1) * (ch + 1) <= v) ++ch;
+                if (ch - 1 < half) half = ch - 1;
+            }
+            if (half > 0)
+                lvu_put_fill(l, bx + mx, by + r - half, 2, 2 * half, lvu_host.light ? 0x8E8E93 : 0x6A6A6E, opa, 0);
+        }
+        /* Official 24 px speaker icon centred 26 px from left end, split at fill edge */
+        {
+            int ix = bx + 26 - 12, iy = by + (bh - 24) / 2;
+            lv_area_t old_clip = l->_clip_area, clip;
+            if (ic_fill && fw > ix - bx) {
+                lv_area_set(&clip, bx, by, bx + fw - 1, by + bh - 1);
+                if (vc_area_intersect(&clip, &clip, &old_clip)) {
+                    l->_clip_area = clip;
+                    lvu_put_image(l, ic_fill, ix, iy, 256, opa);
+                    l->_clip_area = old_clip;
+                }
+            }
+            if (ic_track && fw < ix - bx + 24) {
+                lv_area_set(&clip, bx + fw, by, bx + bw - 1, by + bh - 1);
+                if (vc_area_intersect(&clip, &clip, &old_clip)) {
+                    l->_clip_area = clip;
+                    lvu_put_image(l, ic_track, ix, iy, 256, opa);
+                    l->_clip_area = old_clip;
+                }
+            }
+        }
+    } else {
+        /* LVC_SL_PLAIN: title + right value + horizontal slider */
+        int valtap = (it->flags & LVC_F_VALTAP) != 0;
+        int vlit = valtap && vc.lit && vc.pressed == idx && vc.press_part == 5;
+        if (vlit) lvu_put_fill(l, C_CARD_X + 8, y + 4, C_CARD_W - 16, 30, c_card_press(), opa, 8);
+        lvu_put_text(l, it->title ? it->title : "", C_CARD_X + 16, y + 8, 160, 24, 18, lvu_pal.text, LV_TEXT_ALIGN_LEFT,
+                     1);
+        if (it->value && *it->value)
+            lvu_put_text(l, it->value, C_CARD_X + C_CARD_W - 126, y + 8, 110, 24, 18,
+                         valtap ? lvu_accent(lvu_pal.text2) : lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
+        put_slider_bar(l, C_CARD_X + 20, y + 50, C_CARD_W - 40, val, min_v, max_v, 0, active, opa);
+        if (it->flags & LVC_F_TICKS) {
+            int sx = C_CARD_X + 20, sw = C_CARD_W - 40;
+            int span = max_v > min_v ? max_v - min_v : 1;
+            int travel = sw > LVU_SL_W ? sw - LVU_SL_W : 1, k;
+            char lo[16], hi[16];
+            for (k = 0; k <= span && k <= 24; ++k) {
+                int dx = sx + LVU_SL_HALF + (k * travel + span / 2) / span;
+                unsigned tc = (min_v + k == val) ? lvu_accent(lvu_pal.text) : lvu_pal.text3;
+                lvu_put_fill(l, dx - 1, y + 67, 3, 3, tc, opa, 1);
+            }
+            lv_snprintf(lo, sizeof lo, "%d s", min_v);
+            lv_snprintf(hi, sizeof hi, "%d s", max_v);
+            lvu_put_text(l, lo, sx, y + 74, 48, 18, 13, lvu_pal.text3, LV_TEXT_ALIGN_LEFT, 1);
+            lvu_put_text(l, hi, sx + sw - 48, y + 74, 48, 18, 13, lvu_pal.text3, LV_TEXT_ALIGN_RIGHT, 1);
+        }
+    }
+}
+
+static void put_qr(lv_layer_t *l, int cx, int cy, const unsigned char *bits, int n) {
+    int mod = 148 / (n + 4);
+    if (mod < 3) mod = 3;
+    int quiet = 2, side = (n + 2 * quiet) * mod;
+    int x0 = cx - side / 2, y0 = cy - side / 2, r, c;
+    lvu_put_fill(l, x0 - 4, y0 - 4, side + 8, side + 8, 0xFFFFFF, 255, 12);
+    for (r = 0; r < n; ++r)
+        for (c = 0; c < n;) {
+            int i = r * n + c, run = 0;
+            while (c + run < n && ((bits[(i + run) >> 3] >> (7 - ((i + run) & 7))) & 1)) ++run;
+            if (run) lvu_put_fill(l, x0 + (quiet + c) * mod, y0 + (quiet + r) * mod, run * mod, mod, 0x111111, 255, 0);
+            c += run ? run : 1;
+        }
+}
+
+/* ---------------------------------------------------------------------------
+ * Main draw callback
+ */
+static void vc_put_item(lv_layer_t *l, int i, int oy) {
+    const lvc_model *m = vc.m;
+    lvc_item it;
+    int y = oy + vc.lay[i].y, h = vc.lay[i].h, opa;
+    unsigned char cpos = vc.lay[i].card_pos;
+    if (vc.lay[i].hidden || y + h <= C_VIEW_Y || y >= C_VIEW_Y + vc_view_h()) return;
+    lv_memzero(&it, sizeof it);
+    m->item(i, &it);
+    opa = (it.flags & LVC_F_DIM) ? 115 : 255;
+
+    if (cpos) {
+        int lit = vc.lit && vc.pressed == i && vc.press_part == 0 && !(it.flags & (LVC_F_DIM | LVC_F_NOTAP)) &&
+                  it.kind != LVC_SLIDER && it.kind != LVC_BIGCARD && it.kind != LVC_PROGRESS &&
+                  it.tail != LVC_TAIL_SWITCH && it.tail != LVC_TAIL_STEP && it.kind != LVC_CUSTOM;
+        put_card_bg(l, y, h, cpos, lit);
+    }
+
+    switch (it.kind) {
+    case LVC_ROW: {
+        int has_ic = (it.glyph && *it.glyph) || (it.flags & LVC_F_SWATCH);
+        int lx = C_CARD_X + (has_ic ? 48 : 16);
+        int rx = C_CARD_X + C_CARD_W - 14;
+        int tw;
+        unsigned tcol = (it.flags & LVC_F_RED)      ? lvu_pal.red
+                        : (it.flags & LVC_F_ACCENT) ? lvu_accent(lvu_pal.text)
+                                                    : lvu_pal.text;
+        char fit[96];
+
+        /* Leading icon or swatch */
+        if (it.flags & LVC_F_SWATCH) {
+            int sy = y + h / 2;
+            lvu_put_fill(l, C_CARD_X + 16, sy - 10, 20, 20, it.swatch_rgb, opa, 10);
+            lv_draw_arc_dsc_t a;
+            lv_draw_arc_dsc_init(&a);
+            a.center.x = C_CARD_X + 26, a.center.y = sy, a.radius = 10, a.width = 1;
+            a.color = lvu_rgb(lvu_pal.hair), a.opa = (lv_opa_t)opa, a.start_angle = 0, a.end_angle = 360;
+            lv_draw_arc(l, &a);
+        } else if (it.glyph && *it.glyph) {
+            const lv_image_dsc_t *g = lvu_pic_of(it.glyph);
+            if (g)
+                lvu_put_image(l, g, C_CARD_X + 14 + (24 - (int)g->header.w) / 2, y + (h - (int)g->header.h) / 2, 256,
+                              opa);
+        }
+
+        /* Right accessory & reserve width */
+        if (it.tail == LVC_TAIL_SWITCH) {
+            int pos = sw_pos_for(i, it.val, 0);
+            put_switch(l, rx - 54, y + (h - 24) / 2, pos, opa);
+            rx -= 64;
+        } else if (it.tail == LVC_TAIL_CHECK) {
+            if (it.val) put_check(l, rx - 8, y + h / 2, opa);
+            rx -= 24;
+        } else if (it.tail == LVC_TAIL_CHEVRON) {
+            put_chevron(l, rx - 4, y + h / 2, opa);
+            rx -= 18;
+        } else if (it.tail == LVC_TAIL_SPINNER) {
+            lvu_put_spinner(l, rx - 10, y + h / 2, 8, lvu_host.now_ms(), opa);
+            rx -= 26;
+        } else if (it.tail == LVC_TAIL_WIFI) {
+            /* Original iOS Wi-Fi / Bluetooth column layout: left check/spinner at x=24, name at x=54, fixed right glyphs. */
+            lx = 54;
+            if (it.val & 64) {
+                lvu_put_spinner(l, 34, y + h / 2, 7, lvu_host.now_ms(), opa);
+            } else if (it.val & 32) {
+                const lv_image_dsc_t *ck = lvu_pic_of("pod_check");
+                if (ck)
+                    lvu_put_image(l, ck, 24 + (20 - (int)ck->header.w) / 2, y + (h - (int)ck->header.h) / 2, 256, opa);
+                else
+                    put_check(l, 34, y + h / 2, opa);
+            }
+            put_wifi_tail(l, y + h / 2, it.val, opa);
+            if (it.val & 4)
+                rx = 212;
+            else if (it.val & 16)
+                rx = 266;
+        } else if (it.tail == LVC_TAIL_PLUS) {
+            lvu_put_text(l, "+", rx - 20, y + h / 2 - 12, 20, 24, 22, lvu_accent(lvu_pal.text2), LV_TEXT_ALIGN_CENTER,
+                         1);
+            rx -= 24;
+        } else if (it.tail == LVC_TAIL_STEP) {
+            int up_x = rx - 38, dn_x = up_x - 10 - 38, py = y + (h - 34) / 2, cy = y + h / 2;
+            int dn_lit = vc.pressed == i && vc.press_part == 13, up_lit = vc.pressed == i && vc.press_part == 14;
+            unsigned rest = lvu_host.light ? lvu_pal.surface2 : 0x3A3A3C;
+            unsigned down = lvu_host.light ? lvu_pal.pill_down : 0x555558;
+            unsigned ink = lvu_host.light ? 0x1C1C1E : 0xFFFFFF;
+            lvu_put_fill(l, dn_x, py, 38, 34, dn_lit ? down : rest, opa, 17);
+            lvu_put_fill(l, dn_x + 13, cy - 1, 12, 2, ink, opa, 1);
+            lvu_put_fill(l, up_x, py, 38, 34, up_lit ? down : rest, opa, 17);
+            lvu_put_fill(l, up_x + 13, cy - 1, 12, 2, ink, opa, 1);
+            lvu_put_fill(l, up_x + 18, cy - 6, 2, 12, ink, opa, 1);
+            rx = dn_x - 10;
+        } else if (it.tail == LVC_TAIL_VALUE || it.tail == LVC_TAIL_INFO) {
+            int chev = it.tail == LVC_TAIL_VALUE;
+            unsigned vpx = chev ? 18 : 16;
+            if (chev) put_chevron(l, rx - 4, y + h / 2, opa), rx -= 16;
+            if (it.value && *it.value) {
+                int vw = lvu_text_w(it.value, vpx) + 4;
+                int vmax = chev ? 140 : 186;
+                if (vw > vmax) vw = vmax;
+                lvu_fit(fit, sizeof fit, it.value, vpx, vw);
+                lvu_put_text(l, fit, rx - vw, y, vw, h, vpx, lvu_pal.text2 | ((unsigned)(255 - opa) << 24),
+                             LV_TEXT_ALIGN_RIGHT, 1);
+                rx -= vw + 8;
+            }
+        }
+
+        tw = rx - lx;
+        if (tw < 20) tw = 20;
+        if (it.sub && *it.sub) {
+            lvu_fit(fit, sizeof fit, it.title ? it.title : "", 20, tw);
+            lvu_put_text(l, fit, lx, y + 7, tw, 24, 20, tcol | ((unsigned)(255 - opa) << 24), LV_TEXT_ALIGN_LEFT, 1);
+            lvu_fit(fit, sizeof fit, it.sub, 16, tw);
+            lvu_put_text(l, fit, lx, y + 33, tw, 20, 16, lvu_pal.text2 | ((unsigned)(255 - opa) << 24),
+                         LV_TEXT_ALIGN_LEFT, 1);
+        } else {
+            lvu_fit(fit, sizeof fit, it.title ? it.title : "", 21, tw);
+            lvu_put_text(l, fit, lx, y, tw, h, 21, tcol | ((unsigned)(255 - opa) << 24), LV_TEXT_ALIGN_LEFT, 1);
+        }
+
+        /* Hairline between adjacent card rows */
+        if ((cpos == 1 || cpos == 2) && !(it.flags & LVC_F_NOSEP))
+            lvu_put_fill(l, lx, y + h - 1, C_CARD_X + C_CARD_W - lx, 1, lvu_pal.hair, 255, 0);
+        break;
+    }
+
+    case LVC_HDR: {
+        char fit[96];
+        lvu_fit(fit, sizeof fit, it.title ? it.title : "", 18, C_CARD_W - 44);
+        lvu_put_text(l, fit, C_CARD_X + 14, y + h - 24, C_CARD_W - 44, 22, 18, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
+        if (it.flags & LVC_F_SPIN) {
+            int sx = C_CARD_X + 14 + lvu_text_w(fit, 18) + 12;
+            if (sx > C_CARD_X + C_CARD_W - 18) sx = C_CARD_X + C_CARD_W - 18;
+            lvu_put_spinner(l, sx, y + h - 13, 6, lvu_host.now_ms(), 255);
+        }
+        break;
+    }
+
+    case LVC_NOTE: {
+        int center = (it.flags & LVC_F_CENTER) != 0;
+        vc_put_wrapped(l, it.title, C_CARD_X + 14, y + 6, C_CARD_W - 28, 15, center ? 18 : 21, lvu_pal.text2,
+                       center ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 8);
+        break;
+    }
+
+    case LVC_SLIDER:
+        put_slider_item(l, i, y, h, &it, opa);
+        if ((cpos == 1 || cpos == 2) && !(it.flags & LVC_F_NOSEP))
+            lvu_put_fill(l, C_CARD_X + 16, y + h - 1, C_CARD_W - 16, 1, lvu_pal.hair, 255, 0);
+        break;
+
+    case LVC_HERO:
+        if (it.qr && it.qr_size > 0) {
+            put_qr(l, LVU_W / 2, y + h / 2, it.qr, it.qr_size);
+        } else {
+            int tile = 64, tx = (LVU_W - tile) / 2, ty = y + 8;
+            lvu_put_fill(l, tx, ty, tile, tile, lvu_host.light ? lvu_pal.bg : lvu_pal.surface2, 255, 16);
+            if (it.glyph && *it.glyph) {
+                const lv_image_dsc_t *g = lvu_pic_of(it.glyph);
+                if (g)
+                    lvu_put_image(l, g, tx + (tile - (int)g->header.w) / 2, ty + (tile - (int)g->header.h) / 2, 256,
+                                  255);
+            }
+            if (it.title && *it.title)
+                lvu_put_text(l, it.title, C_CARD_X + 8, ty + tile + 10, C_CARD_W - 16, 30, 22, lvu_pal.text,
+                             LV_TEXT_ALIGN_CENTER, 1);
+            if (it.sub && *it.sub)
+                vc_put_wrapped(l, it.sub, C_CARD_X + 14, ty + tile + 42, C_CARD_W - 28, 14, 18, lvu_pal.text2,
+                               LV_TEXT_ALIGN_CENTER, 4);
+        }
+        break;
+
+    case LVC_BIGCARD: {
+        char fit[80];
+        lvu_fit(fit, sizeof fit, it.title ? it.title : "", 22, C_CARD_W - 24);
+        lvu_put_text(l, fit, C_CARD_X + 12, y, C_CARD_W - 24, h, 22, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        break;
+    }
+
+    case LVC_PILL: {
+        int lit = vc.lit && vc.pressed == i && !(it.flags & LVC_F_DIM);
+        int accent = (it.flags & LVC_F_ACCENT) != 0;
+        const char *tx = it.title ? it.title : "";
+        int pw = lvu_text_w(tx, 18) + 38;
+        if (pw < 120) pw = 120;
+        if (pw > C_CARD_W) pw = C_CARD_W;
+        int px = (LVU_W - pw) / 2, py = y + (h - 40) / 2;
+        unsigned bg = accent ? lvu_accent(lvu_host.light ? 0x1C1C1E : 0xFFFFFF)
+                             : (lit ? lvu_pal.pill_down : (lvu_host.light ? lvu_pal.bg : lvu_pal.surface2));
+        unsigned fg = accent ? lvu_on_rgb(bg) : lvu_pal.text;
+        lvu_put_fill(l, px, py, pw, 40, bg, lit && accent ? 200 : opa, 20);
+        lvu_put_text(l, tx, px + 8, py, pw - 16, 40, 18, fg, LV_TEXT_ALIGN_CENTER, 1);
+        break;
+    }
+
+    case LVC_PROGRESS: {
+        int pct = LV_CLAMP(0, it.val, 1000);
+        int bx = C_CARD_X + 16, bw = C_CARD_W - 32, by = y + 20, bh = 8;
+        int fw = pct * bw / 1000;
+        lvu_put_fill(l, bx, by, bw, bh, lvu_host.light ? lvu_pal.surface2 : 0x3A3A3C, opa, 4);
+        if (fw > 0) lvu_put_fill(l, bx, by, fw, bh, lvu_accent(lvu_host.light ? 0x1C1C1E : 0xFFFFFF), opa, 4);
+        if (it.sub && *it.sub) lvu_put_text(l, it.sub, bx, y + 36, bw, 22, 15, lvu_pal.text2, LV_TEXT_ALIGN_CENTER, 1);
+        break;
+    }
+
+    case LVC_SEG: {
+        const char *labs[3] = {it.title, it.sub, it.value};
+        int n = (it.value && *it.value) ? 3 : 2;
+        int sx = C_CARD_X, sy = y + 6, sw = C_CARD_W, sh = 36;
+        int at = LV_CLAMP(0, it.val, n - 1);
+        lvu_put_seg(l, sx, sy, sw, sh, labs, n, at);
+        break;
+    }
+
+    case LVC_FIELD: {
+        int active = (it.flags & LVC_F_ACTIVE) != 0;
+        int pass = (it.flags & LVC_F_PASS) != 0;
+        int show = (it.flags & LVC_F_PASS_SHOW) != 0;
+        int fx, fy, fw, fh, tx, tw, caret_y;
+        vc_field_geom(&it, y, h, &fx, &fy, &fw, &fh, &tx, &tw, &caret_y);
+        if (it.title && *it.title) {
+            int lw = lvu_text_w(it.title, 16) + 10;
+            if (lw > 104) lw = 104;
+            lvu_put_text(l, it.title, C_CARD_X + 16, y, lw, h, 16, active ? lvu_accent(lvu_pal.text) : lvu_pal.text2,
+                         LV_TEXT_ALIGN_LEFT, 1);
+        }
+        if (active && vc.kb_on) {
+            lvkb_draw_field(l, fx, fy, fw, fh, tx, tw, caret_y);
+        } else {
+            const char *val = it.value ? it.value : "";
+            char masked[64];
+            if (pass && !show && *val) {
+                int n = 0;
+                for (const char *p = val; *p && n < 24; ++p)
+                    if (((unsigned char)*p & 0xC0) != 0x80) masked[n++] = '*';
+                masked[n] = 0;
+                val = masked;
+            }
+            if (*val) {
+                char fit[80];
+                lvu_fit(fit, sizeof fit, val, 18, fw - tx);
+                lvu_put_text(l, fit, fx + tx, y, fw - tx, h, 18, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+            } else if (it.sub && *it.sub) {
+                lvu_put_text(l, it.sub, fx + tx, y, fw - tx, h, 18, lvu_pal.text3, LV_TEXT_ALIGN_LEFT, 1);
+            }
+        }
+        if (pass) {
+            int ex = vc_eye_x(&it), ew = C_CARD_X + C_CARD_W - 6 - ex;
+            const lv_image_dsc_t *eg = lvu_pic_of(show ? "wf_eye" : "wf_eyeoff");
+            if (eg) {
+                lvu_put_image(l, eg, ex + (ew - (int)eg->header.w) / 2, y + (h - (int)eg->header.h) / 2, 256, 255);
+            } else {
+                const char *eye = vc_eye_word(show);
+                char efit[32];
+                lvu_fit(efit, sizeof efit, eye, 13, ew);
+                lvu_put_text(l, efit, ex, y, ew, h, 13, lvu_accent(lvu_pal.text2), LV_TEXT_ALIGN_CENTER, 1);
+            }
+        }
+        if ((cpos == 1 || cpos == 2) && !(it.flags & LVC_F_NOSEP))
+            lvu_put_fill(l, C_CARD_X + 16, y + h - 1, C_CARD_W - 16, 1, lvu_pal.hair, 255, 0);
+        break;
+    }
+
+    case LVC_TEXT: {
+        int ty = y;
+        if (it.title && *it.title) {
+            lvu_put_text(l, it.title, C_CARD_X + 10, ty, C_CARD_W - 20, 30, 22, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+            ty += 32;
+        }
+        if (it.sub && *it.sub) {
+            unsigned px = (it.flags & LVC_F_MONO) ? 15 : 18;
+            int lh = (it.flags & LVC_F_MONO) ? 20 : 24;
+            vc_put_wrapped(l, it.sub, C_CARD_X + 10, ty, C_CARD_W - 20, px, lh, lvu_pal.text, LV_TEXT_ALIGN_LEFT,
+                           C_MAX_LINES);
+        }
+        break;
+    }
+
+    case LVC_CUSTOM:
+        if (it.tail > 0 && it.tail < 16 && c_cust[it.tail].draw) c_cust[it.tail].draw(l, C_CARD_X, y, C_CARD_W, h, &it);
+        if (cpos && (cpos == 1 || cpos == 2) && !(it.flags & LVC_F_NOSEP))
+            lvu_put_fill(l, C_CARD_X + 16, y + h - 1, C_CARD_W - 16, 1, lvu_pal.hair, 255, 0);
+        break;
+    }
+}
+
+static void vc_on_draw(lv_event_t *e) {
+    lv_layer_t *l = lv_event_get_layer(e);
+    const lvc_model *m = vc.m;
+    int i, oy, vh = vc_view_h();
+    if (!m) return;
+
+    /* Canvas */
+    lvu_put_fill(l, 0, 0, LVU_W, LVU_H, c_canvas(), 255, 0);
+
+    /* Clip content below navbar and above keyboard */
+    {
+        lv_area_t old_clip = l->_clip_area, clip;
+        lv_area_set(&clip, 0, C_VIEW_Y, LVU_W - 1, C_VIEW_Y + vh - 1);
+        if (vc_area_intersect(&clip, &clip, &old_clip)) {
+            l->_clip_area = clip;
+            oy = C_VIEW_Y - vc.s.off;
+            if (m->large_title && oy + SG_TITLE_H > C_VIEW_Y) {
+                char fit[96];
+                lvu_fit(fit, sizeof fit, m->title ? m->title : "", 32, SG_TITLE_W);
+                lvu_put_text(l, fit, SG_TITLE_X, oy, SG_TITLE_W, SG_TITLE_H, 32, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+            }
+            for (i = 0; i < vc.nlay; ++i) vc_put_item(l, i, oy);
+            l->_clip_area = old_clip;
+        }
+    }
+
+    /* Soft top fade mask below navbar so scrolling content fades smoothly behind chrome */
+    lvu_put_top_fade(l, C_VIEW_Y, 20, c_canvas(), vc.s.off - (m->large_title ? SG_TITLE_H : 0), 255);
+
+    /* Scrollbar */
+    if (vc.s.end > 0) {
+        int bo = lvu_scroll_bar(&vc.s);
+        if (bo > 0) {
+            int bh = LV_MAX(28, vh * vh / LV_MAX(vc.content, vh));
+            int by = C_VIEW_Y + 4 + (vh - bh - 8) * LV_CLAMP(0, vc.s.off, vc.s.end) / vc.s.end;
+            lvu_put_fill(l, LVU_W - 5, by, 3, bh, lvu_pal.scroll, bo, 2);
+        }
+    }
+
+    /* Embedded LVGL keyboard at bottom */
+    if (vc.kb_on) lvkb_draw(l);
+}
+
+/* ---------------------------------------------------------------------------
+ * Touch handling
+ */
+static int slider_val_at(const lvc_item *it, int x) {
+    int sx, sw, min_v = it->min_v, max_v = it->max_v > it->min_v ? it->max_v : 100;
+    if (it->tail == LVC_SL_VOLUME) {
+        sx = C_CARD_X + 12, sw = C_CARD_W - 24;
+    } else {
+        if (it->tail == LVC_SL_BRIGHT)
+            sx = C_CARD_X + 44, sw = C_CARD_W - 88;
+        else if (it->tail == LVC_SL_STEPPER)
+            sx = C_CARD_X + 60, sw = C_CARD_W - 120;
+        else
+            sx = C_CARD_X + 20, sw = C_CARD_W - 40;
+        if (sw > LVU_SL_W) sx += LVU_SL_HALF, sw -= LVU_SL_W;
+    }
+    int t = LV_CLAMP(0, x - sx, sw);
+    return min_v + (t * (max_v - min_v) + sw / 2) / sw;
+}
+
+static int item_at_y(int cy) {
+    int i;
+    for (i = 0; i < vc.nlay; ++i)
+        if (!vc.lay[i].hidden && cy >= vc.lay[i].y && cy < vc.lay[i].y + vc.lay[i].h) return i;
+    return -1;
+}
+
+static void vc_on_touch(lv_event_t *e) {
+    lv_event_code_t code = lv_event_get_code(e);
+    const lvc_model *m = vc.m;
+    lv_point_t p;
+    int cy, idx;
+    if (!m) return;
+    lvu_point(&p);
+
+    /* Forward to embedded keyboard first when visible */
+    if (vc.kb_on) {
+        int kh = lvkb_bar_h();
+        int fx = 0, fy = 0, fw = 0, fh = 0, tx = 0, tw = 0, cy_ign = 0, has_f = 0, i;
+        for (i = 0; i < vc.nlay; ++i) {
+            lvc_item it;
+            if (vc.lay[i].hidden || vc.lay[i].kind != LVC_FIELD) continue;
+            lv_memzero(&it, sizeof it);
+            m->item(i, &it);
+            if (it.flags & LVC_F_ACTIVE) {
+                int iy = C_VIEW_Y - vc.s.off + vc.lay[i].y;
+                vc_field_geom(&it, iy, vc.lay[i].h, &fx, &fy, &fw, &fh, &tx, &tw, &cy_ign);
+                has_f = 1;
+                break;
+            }
+        }
+        int in_field =
+            has_f && p.y >= C_VIEW_Y && p.y < LVU_H - kh && p.x >= fx && p.x < fx + fw && p.y >= fy && p.y < fy + fh;
+        if (code == LV_EVENT_PRESS_LOST) {
+            lvkb_cancel();
+        } else if (p.y >= LVU_H - kh || in_field || code != LV_EVENT_PRESSED) {
+            int tk = code == LV_EVENT_PRESSED ? LVU_DOWN : code == LV_EVENT_PRESSING ? LVU_MOVE : LVU_UP;
+            if (lvkb_touch(tk, p.x, p.y, fx, fy, fw, fh, tx, tw)) {
+                lv_obj_invalidate(vc.view);
+                return;
+            }
+        }
+    }
+
+    if (code == LV_EVENT_PRESSED) {
+        if (p.y < C_VIEW_Y) return;
+        vc.x0 = vc.last_x = p.x, vc.y0 = p.y;
+        vc.pressed = -1, vc.press_part = 0, vc.lit = 0, vc.edge_drag = 0;
+        if (m->can_edge_pop && p.x < C_EDGE_W) {
+            unsigned now = lvu_host.now_ms();
+            vc.edge_drag = 1, vc.edge_x = 0, vc.edge_last = vc.edge_was = p.x, vc.edge_ms = vc.edge_before = now;
+            return;
+        }
+        cy = p.y - C_VIEW_Y + vc.s.off;
+        idx = item_at_y(cy);
+        if (idx >= 0) {
+            lvc_item it;
+            lv_memzero(&it, sizeof it);
+            m->item(idx, &it);
+            if (!(it.flags & LVC_F_DIM)) {
+                if (it.kind == LVC_SLIDER) {
+                    int ry = cy - vc.lay[idx].y;
+                    if (it.tail == LVC_SL_STEPPER && ry >= 48) {
+                        if (p.x < C_CARD_X + 54) {
+                            vc.pressed = idx, vc.press_part = 3, vc.lit = 1;
+                            lv_obj_invalidate(vc.view);
+                            return;
+                        }
+                        if (p.x > C_CARD_X + C_CARD_W - 54) {
+                            vc.pressed = idx, vc.press_part = 4, vc.lit = 1;
+                            lv_obj_invalidate(vc.view);
+                            return;
+                        }
+                    }
+                    if (it.tail == LVC_SL_VOLUME) {
+                        if (ry < 94) {
+                            if (p.x >= C_CARD_X + 195 && p.x < C_CARD_X + 245) {
+                                vc.pressed = idx, vc.press_part = 3, vc.lit = 1;
+                                lv_obj_invalidate(vc.view);
+                                return;
+                            }
+                            if (p.x >= C_CARD_X + 245 && p.x <= C_CARD_X + C_CARD_W - 4) {
+                                vc.pressed = idx, vc.press_part = 4, vc.lit = 1;
+                                lv_obj_invalidate(vc.view);
+                                return;
+                            }
+                            goto start_scroll;
+                        }
+                    }
+                    if (it.tail == LVC_SL_PLAIN && (it.flags & LVC_F_VALTAP) && ry < 34) {
+                        vc.pressed = idx, vc.press_part = 5;
+                        vc.press_at = lvu_host.now_ms();
+                        goto start_scroll;
+                    }
+                    /* Pending slider: wait for horizontal vs vertical disambiguation before capturing */
+                    vc.pressed = idx, vc.press_part = 12;
+                    goto start_scroll;
+                }
+                if (it.kind == LVC_CUSTOM && it.tail > 0 && it.tail < 16 && c_cust[it.tail].touch) {
+                    int sub = 0;
+                    int r = c_cust[it.tail].touch(LVU_DOWN, p.x - C_CARD_X, cy - vc.lay[idx].y, C_CARD_W, vc.lay[idx].h,
+                                                  &it, &sub);
+                    if (r > 0) {
+                        vc.pressed = idx, vc.press_part = 7;
+                        if (r == 2) lvu_ask(LVC_CUSTOM_TAP, (idx << 12) | (sub & 0xFFF));
+                        lvu_scroll_press(&vc.s, p.y);
+                        lv_obj_invalidate(vc.view);
+                        return;
+                    }
+                }
+                if (it.kind == LVC_SEG && p.x >= C_CARD_X && p.x < C_CARD_X + C_CARD_W) {
+                    int n = (it.value && *it.value) ? 3 : 2;
+                    int seg = LV_CLAMP(0, (p.x - C_CARD_X) * n / C_CARD_W, n - 1);
+                    vc.pressed = idx, vc.press_part = 8 + seg;
+                } else if (it.kind == LVC_ROW && it.tail == LVC_TAIL_WIFI && (it.val & 16) &&
+                           p.x >= C_CARD_X + C_CARD_W - 44) {
+                    vc.pressed = idx, vc.press_part = 1;
+                } else if (it.kind == LVC_ROW && it.tail == LVC_TAIL_STEP) {
+                    int up_x = C_CARD_X + C_CARD_W - 14 - 38, dn_x = up_x - 10 - 38;
+                    if (p.x >= dn_x - 4 && p.x < dn_x + 42)
+                        vc.pressed = idx, vc.press_part = 13, vc.lit = 1, lv_obj_invalidate(vc.view);
+                    else if (p.x >= up_x - 4 && p.x < up_x + 42)
+                        vc.pressed = idx, vc.press_part = 14, vc.lit = 1, lv_obj_invalidate(vc.view);
+                } else if (it.kind == LVC_FIELD && (it.flags & LVC_F_PASS) && p.x >= vc_eye_x(&it)) {
+                    vc.pressed = idx, vc.press_part = 2;
+                } else if ((it.kind == LVC_ROW && !(it.flags & LVC_F_NOTAP)) || it.kind == LVC_PILL ||
+                           it.kind == LVC_FIELD) {
+                    vc.pressed = idx, vc.press_part = 0;
+                }
+                vc.press_at = lvu_host.now_ms();
+            }
+        }
+    start_scroll:
+        lvu_scroll_press(&vc.s, p.y);
+        return;
+    }
+
+    if (code == LV_EVENT_PRESSING) {
+        if (vc.edge_drag) {
+            unsigned now = lvu_host.now_ms();
+            int dx = p.x - vc.x0, dy = LV_ABS(p.y - vc.y0);
+            if (vc.edge_drag == 1 && (dx > 10 || dy > 10)) {
+                if (dx > dy)
+                    vc.edge_drag = 2;
+                else {
+                    vc.edge_drag = 0;
+                    lvu_scroll_press(&vc.s, p.y);
+                }
+            }
+            if (vc.edge_drag == 2) {
+                vc.edge_before = vc.edge_ms, vc.edge_was = vc.edge_last;
+                vc.edge_ms = now, vc.edge_last = p.x;
+                vc.edge_x = dx > 0 ? dx : 0;
+                if (lvu_host.edge) lvu_host.edge(vc.edge_x);
+            }
+            return;
+        }
+        if (vc.pressed >= 0 && vc.press_part == 12) {
+            int dx = LV_ABS(p.x - vc.x0), dy = LV_ABS(p.y - vc.y0);
+            if (dx >= 8 || dy >= 8) {
+                if (dy > dx) {
+                    vc.pressed = -1, vc.press_part = 0;
+                } else {
+                    lvc_item it;
+                    lv_memzero(&it, sizeof it);
+                    m->item(vc.pressed, &it);
+                    vc.press_part = 6;
+                    vc.s.down = 0, vc.s.drag = 0;
+                    vc.sl_val = slider_val_at(&it, p.x);
+                    lvu_ask(LVC_SLIDE, (vc.pressed << 12) | (vc.sl_val & 0xFFF));
+                    lv_obj_invalidate(vc.view);
+                    return;
+                }
+            } else {
+                return;
+            }
+        }
+        if (vc.pressed >= 0 && vc.press_part == 6) {
+            lvc_item it;
+            lv_memzero(&it, sizeof it);
+            m->item(vc.pressed, &it);
+            int nv = slider_val_at(&it, p.x);
+            if (nv != vc.sl_val) {
+                vc.sl_val = nv;
+                lvu_ask(LVC_SLIDE, (vc.pressed << 12) | (nv & 0xFFF));
+                lv_obj_invalidate(vc.view);
+            }
+            return;
+        }
+        if (vc.pressed >= 0 && vc.press_part == 7) {
+            lvc_item it;
+            int sub = 0;
+            lv_memzero(&it, sizeof it);
+            m->item(vc.pressed, &it);
+            if (it.tail > 0 && it.tail < 16 && c_cust[it.tail].touch) {
+                int r;
+                cy = p.y - C_VIEW_Y + vc.s.off;
+                r = c_cust[it.tail].touch(LVU_MOVE, p.x - C_CARD_X, cy - vc.lay[vc.pressed].y, C_CARD_W,
+                                          vc.lay[vc.pressed].h, &it, &sub);
+                if (r < 0) {
+                    if (r == -2) lvu_ask(LVC_CUSTOM_TAP, (vc.pressed << 12) | (sub & 0xFFF));
+                    vc.pressed = -1, vc.press_part = 0;
+                    lvu_scroll_move(&vc.s, p.y);
+                    lv_obj_invalidate(vc.view);
+                    return;
+                }
+                if (r == 2) lvu_ask(LVC_CUSTOM_TAP, (vc.pressed << 12) | (sub & 0xFFF));
+                lv_obj_invalidate(vc.view);
+            }
+            return;
+        }
+        if (vc.pressed >= 0 && (vc.press_part == 3 || vc.press_part == 4)) return;
+        if (lvu_scroll_move(&vc.s, p.y)) {
+            if (vc.lit) vc.lit = 0, lv_obj_invalidate(vc.view);
+            vc.pressed = -1;
+            if (vc.kb_on && lvkb_shown()) lvkb_show(0);
+        }
+        return;
+    }
+
+    /* Released / press lost */
+    if (vc.edge_drag) {
+        if (vc.edge_drag == 2) {
+            unsigned now = lvu_host.now_ms();
+            int speed = (vc.edge_last - vc.edge_was) * 1000 /
+                        (int)(vc.edge_ms > vc.edge_before ? vc.edge_ms - vc.edge_before : 12);
+            int pop = code == LV_EVENT_RELEASED &&
+                      (vc.edge_x > LVU_W / 3 || (now - vc.edge_ms < 100 && speed > 300 && vc.edge_x > 24));
+            vc.edge_drag = 0, vc.edge_x = 0;
+            if (lvu_host.edge) lvu_host.edge(pop ? -2 : -1);
+            if (pop) lvu_ask(LVC_BACK_POP, 0);
+        } else {
+            vc.edge_drag = 0;
+        }
+        return;
+    }
+    if (vc.pressed >= 0 && vc.press_part == 12) {
+        int pi = vc.pressed, ok = !vc.s.drag && !vc.s.caught && code == LV_EVENT_RELEASED;
+        lvu_scroll_release(&vc.s);
+        vc.pressed = -1, vc.press_part = 0;
+        if (ok) {
+            lvc_item it;
+            lv_memzero(&it, sizeof it);
+            m->item(pi, &it);
+            vc.sl_val = slider_val_at(&it, p.x);
+            lvu_ask(LVC_SLIDE_END, (pi << 12) | (vc.sl_val & 0xFFF));
+            lv_obj_invalidate(vc.view);
+        }
+        return;
+    }
+    if (vc.pressed >= 0 && vc.press_part == 6) {
+        int pi = vc.pressed, v = vc.sl_val;
+        vc.pressed = -1, vc.press_part = 0;
+        lvu_ask(LVC_SLIDE_END, (pi << 12) | (v & 0xFFF));
+        lv_obj_invalidate(vc.view);
+        return;
+    }
+    if (vc.pressed >= 0 && vc.press_part == 7) {
+        lvc_item it;
+        int pi = vc.pressed, sub = 0;
+        vc.pressed = -1, vc.press_part = 0;
+        vc.s.down = 0, vc.s.drag = 0;
+        lv_memzero(&it, sizeof it);
+        m->item(pi, &it);
+        if (it.tail > 0 && it.tail < 16 && c_cust[it.tail].touch) {
+            cy = p.y - C_VIEW_Y + vc.s.off;
+            if (c_cust[it.tail].touch(LVU_UP, p.x - C_CARD_X, cy - vc.lay[pi].y, C_CARD_W, vc.lay[pi].h, &it, &sub) ==
+                    2 &&
+                (code == LV_EVENT_RELEASED || sub == 0xFF))
+                lvu_ask(LVC_CUSTOM_TAP, (pi << 12) | (sub & 0xFFF));
+        }
+        lv_obj_invalidate(vc.view);
+        return;
+    }
+    if (vc.pressed >= 0 && (vc.press_part == 3 || vc.press_part == 4)) {
+        int pi = vc.pressed, part = vc.press_part;
+        vc.pressed = -1, vc.press_part = 0, vc.lit = 0;
+        lv_obj_invalidate(vc.view);
+        if (code == LV_EVENT_RELEASED) {
+            lvc_item it;
+            lv_memzero(&it, sizeof it);
+            m->item(pi, &it);
+            int step = it.tail == LVC_SL_VOLUME ? 1 : (it.step > 0 ? it.step : 1);
+            int nv = LV_CLAMP(it.min_v, it.val + (part == 4 ? step : -step), it.max_v > it.min_v ? it.max_v : 100);
+            lvu_ask(LVC_SLIDE_END, (pi << 12) | (nv & 0xFFF));
+        }
+        return;
+    }
+
+    int tap = lvu_scroll_release(&vc.s) && code == LV_EVENT_RELEASED;
+    int pi = vc.pressed, part = vc.press_part;
+    vc.pressed = -1, vc.press_part = 0;
+    if (vc.lit) vc.lit = 0, lv_obj_invalidate(vc.view);
+    if (!tap || pi < 0) return;
+
+    if (part == 13) {
+        lvu_ask(LVC_TAP, pi);
+    } else if (part == 14) {
+        lvu_ask(LVC_TAP, pi | LVC_INFO_BIT);
+    } else if (part >= 8) {
+        lvu_ask(LVC_SEG_ACT, (pi << 8) | (part - 8));
+    } else if (part == 1) {
+        lvu_ask(LVC_TAP, pi | LVC_INFO_BIT);
+    } else if (part == 2) {
+        lvu_ask(LVC_TAP, pi | LVC_EYE_BIT);
+    } else if (part == 5) {
+        lvu_ask(LVC_TAP, pi | LVC_VAL_BIT);
+    } else {
+        lvu_ask(LVC_TAP, pi);
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * Navbar & lifecycle
+ */
+static void vc_on_nav_tap(int ask) { lvu_ask(ask, 0); }
+
+static void vc_on_title_tap(lv_event_t *e) {
+    (void)e;
+    if (vc.s.off > 0) lvu_scroll_top(&vc.s);
+}
+
+static void vc_on_rpill(lv_event_t *e) {
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_REFR_EXT_DRAW_SIZE) {
+        lv_event_set_ext_draw_size(e, 16);
+        return;
+    }
+    if (c == LV_EVENT_DRAW_MAIN) {
+        lv_obj_t *o = lv_event_get_target_obj(e);
+        lv_area_t a;
+        int lit = lv_obj_has_state(o, LV_STATE_PRESSED);
+        const char *tx = vc.m && vc.m->right_text ? vc.m->right_text : "";
+        lv_obj_get_coords(o, &a);
+        lvu_put_glass(lv_event_get_layer(e), a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a), 18,
+                      lvu_host.light ? 236 : 216, lit, 0, 10, 2, lvu_host.light ? 24 : 50);
+        lvu_put_text(lv_event_get_layer(e), tx, a.x1 + 8, a.y1, lv_area_get_width(&a) - 16, lv_area_get_height(&a), 14,
+                     lvu_accent(lvu_pal.text), LV_TEXT_ALIGN_CENTER, 1);
+        return;
+    }
+    if (c == LV_EVENT_PRESSED || c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST)
+        lv_obj_invalidate(lv_event_get_target_obj(e));
+    if (c == LV_EVENT_CLICKED) lvu_ask(LVC_RIGHT, 0);
+}
+
+static void vc_build_nav(void) {
+    const lvc_model *m = vc.m;
+    int tx = NAV_TITLE_X, tw = 260 - NAV_TITLE_X - 8;
+    if (vc.navbox) lv_obj_delete(vc.navbox), vc.navbox = NULL;
+    if (vc.rpill) lv_obj_delete(vc.rpill), vc.rpill = NULL;
+    if (vc.navhit) lv_obj_delete(vc.navhit), vc.navhit = NULL;
+    if (!m || !vc.chrome) return;
+    vc.navbox = lvu_box(vc.chrome, 0, 0, LVU_W, LVU_NAV_H + 20);
+    if (m->nav && m->nnav > 0) {
+        lvu_nav_build(vc.navbox, m->nav, m->nnav, vc_on_nav_tap);
+        if (m->title_end > tx + 24) tw = m->title_end - tx - 8;
+    } else {
+        vc.nav[0] = (lvu_nav){7, 44, LVC_BACK, "ah_nav_back", "ah_nav_back_down"};
+        vc.nnav = 1;
+        if (m->right_kind == 1) {
+            vc.nav[1] = (lvu_nav){LVU_W - 60, 60, LVC_RIGHT, "ah_nav_np", "ah_nav_np_down"};
+            vc.nnav = 2;
+        }
+        lvu_nav_build(vc.navbox, vc.nav, vc.nnav, vc_on_nav_tap);
+        if (m->right_kind == 2 && m->right_text && *m->right_text) {
+            int pw = lvu_text_w(m->right_text, 14) + 24;
+            if (pw < 56) pw = 56;
+            if (pw > 108) pw = 108;
+            vc.rpill = lvu_box(vc.chrome, LVU_W - pw - 10, 7, pw, 36);
+            lv_obj_set_clickable(vc.rpill, true);
+            lv_obj_add_event_cb(vc.rpill, vc_on_rpill, LV_EVENT_ALL, NULL);
+            tw = LVU_W - tx - pw - 18;
+        } else if (m->right_kind == 0) {
+            tw = LVU_W - tx - 14;
+        }
+    }
+    if (vc.title_roll.o) {
+        int lh = lvu_font_of(20)->line_height;
+        lv_obj_set_pos(vc.title_roll.o, tx, (LVU_NAV_H - lh) / 2);
+        lv_obj_set_size(vc.title_roll.o, tw, lh);
+        lvu_roll_room(&vc.title_roll, tw);
+        if (lvu_roll_set(&vc.title_roll, m->title ? m->title : "")) vc.roll_ms = 0;
+        vc.small_opa = vc_small_opa();
+        vc.title_roll.opa = vc.small_opa;
+        lv_obj_move_foreground(vc.title_roll.o);
+        lv_obj_invalidate(vc.title_roll.o);
+    }
+    vc.navhit = lvu_box(vc.chrome, tx, 0, tw, LVU_NAV_H);
+    lv_obj_set_clickable(vc.navhit, true);
+    lv_obj_add_event_cb(vc.navhit, vc_on_title_tap, LV_EVENT_CLICKED, NULL);
+}
+
+static void vc_sync_kb(void) {
+    if (vc.m && vc.m->kb) {
+        if (!vc.kb_on) lvkb_init(vc.m->kb);
+        vc.kb_on = 1;
+        vc.kb_h = lvkb_bar_h();
+    } else {
+        vc.kb_on = 0, vc.kb_h = 0;
+    }
+}
+
+static void vc_build(void) {
+    lv_obj_t *scr = lv_screen_active();
+    int lh = lvu_font_of(20)->line_height;
+    vc.view = lvu_box(scr, 0, 0, LVU_W, LVU_H);
+    lv_obj_set_clickable(vc.view, true);
+    lv_obj_add_event_cb(vc.view, vc_on_draw, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(vc.view, vc_on_touch, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(vc.view, vc_on_touch, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(vc.view, vc_on_touch, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(vc.view, vc_on_touch, LV_EVENT_PRESS_LOST, NULL);
+
+    vc.chrome = lvu_box(scr, 0, 0, LVU_W, LVU_NAV_H + 20);
+    lvu_roll_build(&vc.title_roll, vc.chrome, NAV_TITLE_X, (LVU_NAV_H - lh) / 2, 260 - NAV_TITLE_X - 8, 20,
+                   lvu_pal.text, LV_TEXT_ALIGN_LEFT);
+    vc.roll_ms = 0;
+
+    vc.pressed = -1, vc.lit = 0, vc.nsw = 0, vc.then = lvu_host.now_ms(), vc.drawn = -1, vc.bar = 0;
+    vc_sync_kb();
+    vc_layout();
+    lvu_scroll_to(
+        &vc.s, LV_CLAMP(0, vc.first_off < 0 ? (vc.m && vc.m->large_title ? SG_TITLE_H : 0) : vc.first_off, vc.s.end));
+    vc_build_nav();
+    lvn_build();
+    lvm_build();
+    lvc_numpad_reset();
+}
+
+static void vc_step(void) {
+    unsigned now = lvu_host.now_ms(), dt = now - vc.then;
+    int dirty = 0;
+    vc.then = now;
+    lvn_step();
+    if (!vc.m) return;
+    if (vc.m->rev != vc.rev) vc_layout(), dirty = 1;
+    if (vc.kb_on) {
+        int old_h = vc.kb_h;
+        lvkb_step(dt);
+        vc.kb_h = lvkb_bar_h();
+        if (vc.kb_h != old_h) vc_layout(), dirty = 1;
+        if (lvkb_moving()) dirty = 1;
+    }
+    lvu_scroll_step(&vc.s, dt);
+    if (vc.s.off != vc.drawn) vc.drawn = vc.s.off, dirty = 1;
+    if (vc.pressed >= 0 && (vc.press_part == 0 || vc.press_part == 5) && !vc.lit && now - vc.press_at >= C_PRESS_MS)
+        vc.lit = 1, dirty = 1;
+    if (sw_step(dt)) dirty = 1;
+    if (lvc_peq_step(dt)) dirty = 1;
+    if (vc.has_spin && now - vc.spin_at >= LVU_SPIN_STEP) {
+        vc.spin_at = now;
+        lvu_ambient();
+        dirty = 1;
+    }
+    {
+        int opa = vc_small_opa();
+        if (opa != vc.small_opa) {
+            vc.small_opa = opa;
+            vc.title_roll.opa = opa;
+            if (vc.title_roll.o) lv_obj_invalidate(vc.title_roll.o);
+        }
+        if (vc.title_roll.o && vc.small_opa == 255 && vc.title_roll.len > vc.title_roll.w && !vc.s.down &&
+            !vc.s.coast) {
+            vc.roll_ms += dt;
+            if (!lvu_roll_step(&vc.title_roll, vc.roll_ms)) vc.roll_ms = 0;
+            lvu_ambient();
+        }
+    }
+    {
+        int b = lvu_scroll_bar(&vc.s);
+        if (b != vc.bar) vc.bar = b, dirty = 1;
+    }
+    if (dirty && vc.view) lv_obj_invalidate(vc.view);
+}
+
+static int vc_moving(void) {
+    return lvn_moving() || lvm_moving() || lvc_numpad_moving() || vc.s.drag || vc.s.coast || vc.edge_drag == 2 ||
+           sw_moving() || lvc_peq_moving() || (vc.kb_on && lvkb_moving()) || vc.bar > 0 ||
+           (vc.pressed >= 0 && (vc.press_part == 6 || vc.press_part == 7));
+}
+
+static void vc_player(int item, const lvn_model *m) {
+    (void)item;
+    lvn_show(m, NULL, NULL);
+}
+
+const lvu_view lvc_view = {vc_build, vc_step, NULL, vc_moving, NULL, vc_player, NULL};
+
+void lvc_give(const lvc_model *m, int off) {
+    lv_memzero(&vc, sizeof vc);
+    lvc_peq_reset();
+    vc.m = m;
+    vc.first_off = off;
+}
+
+void lvc_reload(const lvc_model *m, int off, int slide_dir) {
+    if (!lvu_indev || lvu_host.view != &lvc_view) return;
+    if (slide_dir && lvu_host.slide) lvu_host.slide(slide_dir);
+    vc.m = m;
+    vc.pressed = -1, vc.lit = 0, vc.nsw = 0, vc.edge_drag = 0;
+    vc_sync_kb();
+    vc_layout();
+    lvu_scroll_to(&vc.s, LV_CLAMP(0, off < 0 ? (m && m->large_title ? SG_TITLE_H : 0) : off, vc.s.end));
+    vc.drawn = -1;
+    vc_build_nav();
+    if (vc.view) lv_obj_invalidate(vc.view);
+}
+
+void lvc_redraw(void) {
+    if (!lvu_indev || lvu_host.view != &lvc_view) return;
+    if (vc.m && vc.m->rev != vc.rev) vc_layout();
+    if (vc.view) lv_obj_invalidate(vc.view);
+}
+
+int lvc_off(void) { return vc.s.off; }
+
+void lvc_scroll_to(int off) {
+    if (!lvu_indev || lvu_host.view != &lvc_view) return;
+    lvu_scroll_to(&vc.s, LV_CLAMP(0, off, vc.s.end));
+    if (vc.view) lv_obj_invalidate(vc.view);
+}
+
+int lvc_custom_busy(void) { return vc.pressed >= 0 && (vc.press_part == 6 || vc.press_part == 7); }

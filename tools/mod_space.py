@@ -8,7 +8,7 @@ Stock rebuilt with fwtool leaves ~12 KB headroom. This step frees room without c
            lies outside every program header, so the loader never maps it; it is there for
            debuggers (gdb). File size, headers and every other byte stay identical.
   remove   delete files nothing on the rootfs references (debug tools, orphaned old library
-           versions whose soname symlinks point at the newer copy). Evidence: docs/firmware.md.
+           versions whose soname symlinks point at the newer copy, the shared AWTK demo does not load). Evidence: docs/firmware.md.
   theme1   delete the whole stock `release/assets/theme1` tree (2.3 MB). Stock System > Theme is
            gone and demo reads a stored THEME=1 as 0 (tools/themeoff.py, docs/modules/theme.md);
            the tree is unreachable only together with that clamp.
@@ -39,6 +39,10 @@ REMOVE = {
     'usr/lib/libgmodule-2.0.so.0.5400.3': 'adf0cb303c0e19ed0381833f01b2c22dd3e87ce689c921fec1c2c788cccf3216',
     'usr/lib/libgobject-2.0.so.0.5400.3': '1473980eb06ce41477346b8a7ef3509a5e03045eeffa7a97707d64f0c80827b9',
     'usr/lib/libgthread-2.0.so.0.5400.3': '4c3628a06f1ee3cf4e36972a40cd7ba42214600b22a3910bd84e1c3a2ae4043a',
+    # demo links AWTK statically; only libtable_view.so needs libawtk.so, and nothing needs the other two
+    'release/bin/libawtk.so':             'cea933f3cf81abc038b7358355ce31d6b2d015d43a00eee1bc40429156ed4d99',
+    'release/bin/libtkc.so':              '2bc5bd873f54d8782d27ba802ff5869e2551323609e6d59466f8645a9c65abc2',
+    'release/bin/libtable_view.so':       'ba5a7e150356180c9a9799bcbb728d8add123999cc46d6721b65ad16c3b1d5e7',
 }
 
 THEME1 = 'release/assets/theme1'

@@ -69,6 +69,7 @@ static const struct sf_file sf_files[] = {
     {NPPOS_FILE, K_CHAR},
     {NPSHRINK_FILE, K_CHAR},
     {NPAWAKE_FILE, K_CHAR},
+    {NPBAR_FILE, K_CHAR},
     {IP_THEME_FILE, K_CHAR},
     {ACCENT_FILE, K_CHAR},
     {BG_FILE, K_CHAR},
@@ -118,6 +119,7 @@ static const struct sf_file sf_files[] = {
     {BTSYNC_FILE, K_CHAR},
     {NPTIP_FILE, K_CHAR},
     {LSHOME_FILE, K_CHAR},
+    {TINT_FILE, K_CHAR},
 };
 #define SF_FILES (sizeof sf_files / sizeof sf_files[0])
 #define SF_SETTING 5 /* the first setting file's row: the rows before it (guard files, folder) are never deleted */

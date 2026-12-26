@@ -1013,10 +1013,7 @@ static void kb_stop(void) {
 
 /* ---- events ---- */
 static void kb_finish(int ok) {
-    kb_done_fn done = kb.done;
-    kb_cancel_fn cancel = kb.cancel;
-    char text[KB_MAX_LONG + 1];
-    unsigned a = 0, b, i;
+    (void)ok;
     if (kb.finished) return;
     if (kb.embedded) { /* the action key of an embedded pad: what is pending is committed, the page decides what follows (hides the pad) */
         if (kb.go_off) return; /* dimmed: nothing happens */
@@ -1026,31 +1023,6 @@ static void kb_finish(int ok) {
         if (kb.on_go) kb.on_go();
         return;
     }
-    if (ok && kb_layer_of(kb.layer)->flush)
-        kb_layer_of(kb.layer)->flush(); /* the pinyin still pending is committed as its first candidate */
-    b = kb.len;
-    while (a < b && kb.buf[a] == ' ') a++;
-    while (b > a && kb.buf[b - 1] == ' ') b--;
-    if (ok && a == b) return; /* nothing to search for */
-    for (i = a; i < b; ++i) text[i - a] = kb.buf[i];
-    text[b - a] = 0;
-    kb.finished = 1;
-    kb_unpop();
-    kb_stop();
-    if (ok) {
-        navigator_back();
-        if (done) done(text); /* the page is closing: kb may already be reset, only locals from here */
-    } else {
-        navigator_back();
-        if (cancel) cancel();
-    }
-}
-
-static int kb_on_back(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    if (kb.win) kb_finish(0);
-    return RET_OK;
 }
 
 static void kb_type(const char *s) { /* a letter (or an accented one) into the field; a capital is used up */
@@ -1400,20 +1372,6 @@ static int kb_on_bg(void *ctx, void *e) {
     return RET_OK;
 }
 
-static int kb_on_destroy(void *ctx, void *e) {
-    kb_cancel_fn cancel;
-    (void)e;
-    if (ctx != kb.win) return RET_OK;
-    cancel = kb.finished ? (kb_cancel_fn)0 : kb.cancel; /* the hardware Back key, or a page replaced: that is Cancel */
-    kb_ungrab();
-    kb_stop();
-    zh_leave(); /* the engine's megabyte goes back with the page */
-    memset(&zh, 0, sizeof zh);
-    memset(&kb, 0, sizeof kb);
-    if (cancel) cancel();
-    return RET_OK;
-}
-
 static void *kb_find(const char *name) { return widget_lookup(kb.win, name, 1); }
 
 /* Bind the touch events (down, up, abort) and the click of a key widget. */
@@ -1545,48 +1503,7 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
     return 0;
 }
 
-/* A name entry: the search fill and magnifier (kb_capsule) hidden, the card row shown, the field on the row with its clear button at the row's right end. The text origin stays KB_TEXT_X in the
- * field, so the field starts that far left of KB_NAME_X. */
-static void kb_name_row(void) {
-    int w = KB_NAME_FIELD_W + KB_TEXT_X;
-    m1_show(kb_find("kb_capsule"), 0);
-    m1_show(kb_find("kb_card"), 1);
-    widget_move(kb_find("kb_field"), KB_NAME_X - KB_TEXT_X, KB_NAME_Y + KB_NAME_DY);
-    widget_resize(kb_find("kb_field"), w, KB_FIELD_H);
-    widget_move(kb.clear, w - KB_CLEAR_W, 0);
-}
-
 int keyboard_busy(void) { return kb.win != 0; }
-
-int keyboard_open(const char *title, const char *placeholder, const char *initial, kb_done_fn on_done,
-                  kb_cancel_fn on_cancel, unsigned flags) {
-    if (kb.win) return -1;
-    memset(&kb, 0, sizeof kb);
-    memset(&zh, 0, sizeof zh);
-    kb.win = pd_window_open("m1plus_keyboard"); /* (the page in front is its opener, patch/pulldown.c) */
-    if (!kb.win) return -1;
-    kb.done = on_done, kb.cancel = on_cancel, kb.flags = flags;
-    kb.max = flags & KB_PASSWORD ? KB_PASS_MAX
-             : flags & KB_LONG   ? KB_MAX_LONG
-                                 : KB_MAX; /* before kb_init, which cuts the initial text to it */
-    kb.mask = (flags & KB_PASSWORD) != 0; /* a password: one dot a character (the Server page's) */
-    kb.clear_to = flags & KB_PASSWORD ? (const char *)0 : "";
-    kb.tx = KB_TEXT_X, kb.tw = flags & KB_DONE ? KB_NAME_TW : KB_TEXT_W, kb.cy = KB_CARET_Y;
-    if (kb_init(placeholder, initial, 0) != 0) {
-        navigator_back();
-        return -1;
-    }
-    if (flags & KB_DONE) kb_name_row();
-    widget_on(kb.win, EVT_DESTROY, kb_on_destroy, kb.win);
-    m1_bind(kb.win, "btn_return", kb_on_back, (void *)0);
-    m1_show(
-        m1_bind(kb.win, "btn_backtoplayer", m1_on_player, (void *)0),
-        !(flags &
-          KB_DONE)); /* a name entry has no Now Playing button: its Done key ends it, nothing at the top right leaves it */
-    if (title && title[0]) widget_set_text_utf8(kb.title, title);
-    if (flags & KB_DONE) widget_set_tr_text(kb.go, "Done");
-    return 0;
-}
 
 /* The pad, the candidate strip and the field of ANOTHER page's window (the same widget names; ui/m1plus_search.bin has them, built from the same pieces as the keyboard page: tools/pod_ui.py
  * keyboard_pad_widgets). The text goes to on_change whenever it may have changed (the page ignores a repeat), the action key to on_go (the page hides the pad); the page's own Back closes the
@@ -1605,56 +1522,7 @@ int keyboard_attach(void *win, const char *placeholder, int text_x, int text_w, 
     return 0;
 }
 
-/* Another field of the same page takes the pad (a page with several fields moves the field widgets itself): the flags, the text room, the placeholder, the text and the callbacks of the new field, the
- * widgets and their bindings kept. What was pending (a pinyin composition, a held key, a pop-up) is dropped, the layers and the first page are chosen again for the flags (a password field is English only;
- * the Chinese engine stays open for the plain field that comes back), the action key's label and dimming are the page's to set again (keyboard_set_go), and on_change gets the new text. -1 when there is no
- * embedded keyboard. */
-int keyboard_refocus(const char *placeholder, int text_w, unsigned flags, const char *text, kb_change_fn on_change,
-                     kb_go_fn on_go) {
-    if (!kb.win || !kb.embedded) return -1;
-    kb_gap_end(0);
-    kb_unpop();
-    kb_stop();
-    zh_reset();
-    kb.layer = L_EN;
-    kb.flags = flags;
-    kb.max = flags & KB_PASSWORD ? KB_PASS_MAX : KB_MAX; /* before kb_load, which cuts the text to it */
-    kb.mask = (flags & KB_PASSWORD) != 0;
-    kb.clear_to = flags & KB_PASSWORD ? (const char *)0 : "";
-    kb.tw = text_w;
-    kb.on_change = on_change, kb.on_go = on_go;
-    widget_set_text_utf8(kb.hint, placeholder ? placeholder : "");
-    kb_load(text);
-    kb_start();
-    return 0;
-}
-
-/* The clear button of the embedded field leaves `leave` (a string that outlives the field; "" for nothing) and shows while the text differs from it; NULL: no button. A KB_PASSWORD field
- * has none until this says so (the Sign In page's address is cleared to its scheme). */
-void keyboard_set_clear(const char *leave) {
-    if (!kb.win || !kb.embedded) return;
-    kb.clear_to = leave;
-    kb_clear_show();
-}
-
-/* A password field's eye: dots or the text. The caret is measured on what is shown. */
-void keyboard_set_mask(int on) {
-    if (!kb.win || !kb.embedded || kb.mask == !!on) return;
-    kb.mask = !!on;
-    kb_refresh();
-}
-
-/* The action key's label (a string key of tools/pod_i18n.py; NULL keeps it) and whether it works: dimmed (the "disable" style) and insensitive while not, so neither a touch on it nor one that
- * the gap rule resolves to it does anything. */
-void keyboard_set_go(const char *key, int enabled) {
-    if (!kb.win || !kb.embedded) return;
-    if (key) widget_set_tr_text(kb.go, key);
-    kb.go_off = !enabled;
-    widget_set_sensitive(kb.go, enabled);
-    widget_set_state(kb.go, enabled ? "normal" : "disable");
-}
-
-/* An embedded field that takes more than KB_MAX bytes (the stock Tidal edit takes 127, patch/tidalkb.c): right after keyboard_attach, at most KB_MAX_LONG (the buffer); keyboard_refocus sets the default again. */
+/* An embedded field that takes more than KB_MAX bytes (the stock Tidal edit takes 127, patch/tidalkb.c): right after keyboard_attach, at most KB_MAX_LONG (the buffer). */
 void keyboard_set_max(unsigned bytes) {
     if (kb.win && kb.embedded && bytes && bytes <= KB_MAX_LONG) kb.max = bytes;
 }
@@ -1664,55 +1532,8 @@ void keyboard_go(void) {
     if (kb.win && kb.embedded) kb_finish(1);
 }
 
-/* An embedded keyboard set aside (keyboard_park): its state and the Chinese layer's, one allocation. */
-static struct kb_parked {
-    __typeof__(kb) kb;
-    __typeof__(zh) zh;
-} *kb_park_st __attribute__((section(".scratch")));
-
-/* A page over the embedded keyboard's page that may open the keyboard page (the Add to Playlist picker's New Playlist over the Search page, patch/picker.c): the embedded keyboard set aside,
- * so keyboard_open finds the keyboard free. What is in the air (a held key, a pop-up, a pinyin composition) is dropped; the text, the layer and the pad's shown state are kept. The engine stays
- * open (the keyboard page's layer uses it as one somebody else opened). 0 when set aside; -1 when there is no embedded keyboard or one is set aside already. */
-int keyboard_park(void) {
-    if (!kb.win || !kb.embedded || kb_park_st) return -1;
-    kb_park_st = calloc(1, sizeof *kb_park_st);
-    if (!kb_park_st) return -1;
-    kb_gap_end(0);
-    kb_unpop();
-    kb_stop();
-    zh_reset();
-    memcpy(&kb_park_st->kb, &kb, sizeof kb);
-    memcpy(&kb_park_st->zh, &zh, sizeof zh);
-    memset(&zh, 0, sizeof zh);
-    memset(&kb, 0, sizeof kb);
-    return 0;
-}
-
-/* The page over it has gone: the keyboard set aside is back, once the keyboard is free again (a keyboard page still up keeps it aside; the page's destroy, keyboard_detach, drops it). */
-void keyboard_unpark(void) {
-    if (!kb_park_st || kb.win) return;
-    memcpy(&kb, &kb_park_st->kb, sizeof kb);
-    memcpy(&zh, &kb_park_st->zh, sizeof zh);
-    free(kb_park_st);
-    kb_park_st = (struct kb_parked *)0;
-    kb_refresh();
-}
-
 /* The page's window is going: the timer, the engine's megabyte and the state go with it. */
 void keyboard_detach(void) {
-    if (kb_park_st &&
-        (!kb.win ||
-         !kb.embedded)) { /* the page of a keyboard set aside: the engine it opened goes with it, or to a keyboard page using it now */
-        if (kb_park_st->zh.ready && kb_park_st->zh.own) {
-            if (kb.win && zh.ready)
-                zh.own = 1;
-            else
-                im_close_decoder();
-        }
-        free(kb_park_st);
-        kb_park_st = (struct kb_parked *)0;
-        return;
-    }
     if (!kb.win || !kb.embedded) return;
     kb_stop();
     zh_leave();

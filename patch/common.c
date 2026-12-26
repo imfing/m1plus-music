@@ -513,10 +513,10 @@ void *m1_bind(void *win, const char *name, int (*fn)(void *, void *), const void
     return w;
 }
 
-/* The cover tint (Now Playing's, patch/nowplaying.c, and the album page's, patch/albumpage.c). Value: NP_V_MIN + v *
+/* The cover tint (Now Playing's, patch/nowplaying.c, and the album page's, patch/lvalbum.c). Value: NP_V_MIN + v *
  * (NP_V_MAX - NP_V_MIN) / 255 for the brightest channel v; every channel keeps NP_SAT_NUM / NP_SAT_DEN of its distance
  * from v (a grey stays grey). A black cover is the neutral tone. With NP_V_MAX 192 white text keeps 4.5:1 under the
- * gradients of both pages (test/pod/nowplaying.py, test/pod/albumpage.py). */
+ * gradients of both pages (test/pod/nowplaying.py). */
 __attribute__((noinline)) unsigned m1_tone(unsigned r, unsigned g, unsigned b) {
     unsigned v = r > g ? r : g, c[3], i, vt;
     if (b > v) v = b;
@@ -533,9 +533,9 @@ __attribute__((noinline)) unsigned m1_tone(unsigned r, unsigned g, unsigned b) {
 #define POD_LUM(r, g, b) (2126u * (r) * (r) + 7152u * (g) * (g) + 722u * (b) * (b))
 static void *bar_owner __attribute__((section(".scratch")));
 
-__attribute__((noinline)) unsigned m1_bar_color(unsigned color) {
+__attribute__((noinline)) unsigned m1_bar_color(unsigned color) { /* (Light: the icons are dark) */
     unsigned r = color & 255, g = color >> 8 & 255, b = color >> 16 & 255;
-    while (POD_LUM(r, g, b) > NP_BAR_LUM_MAX) r = r * 15 >> 4, g = g * 15 >> 4, b = b * 15 >> 4;
+    while (!pal_light() && POD_LUM(r, g, b) > NP_BAR_LUM_MAX) r = r * 15 >> 4, g = g * 15 >> 4, b = b * 15 >> 4;
     return pal_not_role(0xff000000u | r | g << 8 | b << 16);
 }
 
@@ -561,14 +561,22 @@ static int bar_set(unsigned color) {
     return 1;
 }
 
+static struct {
+    void *bar;
+    void *win;
+    m1_bar_paint_t paint;
+} bu __attribute__((section(".scratch"))); /* m1_bar_under's (drawn before children with clear bg) */
+
 __attribute__((noinline)) int m1_bar_tint(void *win, unsigned color) {
     if (!win || !bar_set(m1_bar_color(color))) return 0; /* a failed call keeps what the bar has (and owes) */
+    bu.win = (void *)0, bu.paint = (m1_bar_paint_t)0;
     bar_owner = win;
     return 1;
 }
 
 __attribute__((noinline)) void m1_bar_black(void *win) {
     if (!win || bar_owner != win) return;
+    bu.win = (void *)0, bu.paint = (m1_bar_paint_t)0;
     bar_owner = (void *)0;
     bar_set(NP_BAR_STOCK);
 }
@@ -602,12 +610,60 @@ static int bar_scrim_layers(void) {
     return n;
 }
 
+static struct {
+    void *win;
+    m1_bar_paint_t paint;
+} bo __attribute__((section(".scratch"))); /* m1_bar_over's */
+
+/* What the bar's paint has over or under it now, a bit of bs.seen. */
+static unsigned bar_over_state(void) {
+    return 1u << (bar_scrim_layers() + (bo.win && m1_is_top(bo.win) ? 8 : 0) + (bu.win && m1_is_top(bu.win) ? 16 : 0));
+}
+
+static int bar_win_active(void *win) {
+    void *wm, *top;
+    const char *name;
+    unsigned i;
+    int seen = 0;
+    if (!win) return 0;
+    if (m1_is_top(win)) return 1;
+    wm = window_manager();
+    top = wm ? window_manager_get_top_main_window(wm) : (void *)0;
+    name = top ? *(const char **)((char *)top + W_NAME) : (const char *)0;
+    if (!name || strcmp(name, "screensaver_page") != 0) return 0;
+    for (i = widget_count_children(wm); i--;) {
+        void *c = widget_get_child(wm, i);
+        if (!c) continue;
+        if (!seen) {
+            if (c == top) seen = 1;
+            continue;
+        }
+        if (m1_is_type(c, "window")) return c == win;
+    }
+    return 0;
+}
+
+static int bar_under_paint(void *ctx, void *e) {
+    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
+    (void)ctx;
+    if (!canvas || !bu.bar) return RET_OK;
+    if (bu.win && bar_win_active(bu.win)) {
+        bu.paint(canvas, *(int *)((char *)bu.bar + W_W), *(int *)((char *)bu.bar + W_H));
+    } else if (bu.win && bar_owner == bu.win) {
+        ui_fill_color(canvas, NP_BAR_STOCK);
+        canvas_fill_rect(canvas, 0, 0, *(int *)((char *)bu.bar + W_W), *(int *)((char *)bu.bar + W_H));
+    }
+    return RET_OK;
+}
+
 static int bar_scrim_paint(void *ctx, void *e) {
     void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
     int n = bar_scrim_layers();
     (void)ctx;
-    bs.seen |= 1u << n;
+    bs.seen |= bar_over_state();
     if (!canvas || !bs.bar) return RET_OK;
+    if (bo.win && bar_win_active(bo.win))
+        bo.paint(canvas, *(int *)((char *)bs.bar + W_W), *(int *)((char *)bs.bar + W_H));
     while (n-- > 0) {
         ui_fill_color(canvas, M1_SCRIM_COLOR); /* through the palette as the scrim's style colour is */
         canvas_fill_rect(canvas, 0, 0, *(int *)((char *)bs.bar + W_W), *(int *)((char *)bs.bar + W_H));
@@ -625,6 +681,34 @@ static void bar_scrim_repaint(void) {
     }
     bs.seen = 0;
     widget_invalidate_force(bar, (void *)0);
+}
+
+void m1_bar_over(void *win, m1_bar_paint_t paint) {
+    if (!win || (!paint && bo.win != win)) return;
+    bo.win = paint ? win : (void *)0, bo.paint = paint;
+    bar_scrim_repaint();
+}
+
+void m1_bar_under(void *win, m1_bar_paint_t paint) {
+    void *bar;
+    if (!win) return;
+    if (!paint) {
+        if (bu.win == win) {
+            bu.win = (void *)0, bu.paint = (m1_bar_paint_t)0;
+            m1_bar_black(win);
+        }
+        return;
+    }
+    bar = bar_find();
+    if (!bar) return;
+    if (bar != bu.bar) {
+        if (!widget_on(bar, EVT_BEFORE_PAINT, bar_under_paint, (void *)0)) return;
+        bu.bar = bar;
+    }
+    bu.win = win, bu.paint = paint;
+    bar_owner = win;
+    bar_set(0);
+    bar_scrim_repaint();
 }
 
 /* Remove scrim entry i, the later ones moved up. */
@@ -685,7 +769,7 @@ __attribute__((noinline)) void m1_scrim(void *scrim, int on) {
 
 void m1_bar_scrim_tick(void *bar) {
     if (!bar || bar != bs.bar) return; /* no scrim has been shown on this bar: nothing listens */
-    if (bs.seen & ~(1u << bar_scrim_layers())) {
+    if (bs.seen & ~bar_over_state()) {
         bs.seen = 0;
         widget_invalidate_force(bar, (void *)0);
     }
@@ -910,16 +994,6 @@ void m1_sheet_value(void *label, void *value, const char *text) {
     widget_resize(label, PS_SHEET_VALUE_R - PS_SHEET_TEXT_X - vw - (vw ? PS_SHEET_GAP : 0), PM_ROW_H);
 }
 
-void m1_pill_paint(const m1_pill_t *p, void *canvas, int y) {
-    const unsigned *text = widget_get_text(p->ptext);
-    unsigned n = 0;
-    int rect[4];
-    while (text && text[n]) ++n;
-    rect[0] = p->tx, rect[1] = y + (AH_BTN_H - AB_TEXT_H) / 2, rect[2] = p->tw, rect[3] = AB_TEXT_H;
-    widget_prepare_text_style(p->ptext, canvas);
-    if (n) canvas_draw_text_in_rect(canvas, text, n, rect);
-}
-
 static const char *const pill_key[5] = {"normal:", "pressed:", "over:", "focused:", "disable:"};
 
 /* A pill pw x ph whose glyph (glyph px) and label (tw px) are centred as a pair gap apart: AWTK puts the glyph in a square as high as the button at margin_left and the
@@ -990,7 +1064,7 @@ void *m1_make_mark(void *win, const char *name) {
         bitmap_destroy(b);
         return (void *)0;
     }
-    ok = cc_decode(win, name, 1, SG_MARK, 1, px);
+    ok = cc_decode(win, name, 1, SG_MARK, pal_light() ? 3 : 1, px); /* (Light has the image dark: its alpha) */
     for (y = 0; ok && y < SG_MARK; ++y)
         for (x = 0; x < SG_MARK; ++x) {
             for (n = 0, i = 0; i < 8; ++i)
@@ -1003,7 +1077,8 @@ void *m1_make_mark(void *win, const char *name) {
                 unsigned v = px[y * SG_MARK + x] & 255, s;
                 px[y * SG_MARK + x] = 0;
                 for (s = 0; s < 24; s += 8) px[y * SG_MARK + x] |= ((acc >> s & 255) * v + 127) / 255 << s;
-            }
+            } else if (pal_light()) /* a dark ring or disc, paper inside and as the tick */
+                px[y * SG_MARK + x] = light_flip(px[y * SG_MARK + x]);
             px[y * SG_MARK + x] = (px[y * SG_MARK + x] & 0xffffff) | ((n * 255 + 32) / 64) << 24;
         }
     bitmap_unlock_buffer(b);

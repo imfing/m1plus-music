@@ -44,7 +44,7 @@ STEPS = [('mod_theme', []), ('mod_lists', []), ('mod_nowplaying', []), ('mod_boo
          ('mod_icons', []), ('mod_strings', []), ('mod_polish', []), ('mod_overlays', []),
          ('mod_cacerts', []), ('mod_cardrun', []), ('mod_webapp', []), ('mod_wpa', []), ('mod_player', []),
          ('mod_bluealsa', []), ('mod_watchdog', [])]
-DEMO_STEPS = frozenset(('mod_nowplaying', 'mod_lockscreen'))   # steps that patch stock immediates in release/bin/demo; run directly so dev tags don't bust or bloat the step cache
+DEMO_STEPS = frozenset(('mod_lockscreen',))   # steps that patch stock immediates in release/bin/demo; run directly so dev tags don't bust or bloat the step cache
 BASE = ('mod_battery', 'mod_font', 'mod_space')     # stock tree -> battery art, font, space (cached as one stage)
 
 def sha256(p):

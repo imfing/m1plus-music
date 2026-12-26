@@ -65,6 +65,8 @@ int keyboard_busy(
     void); /* a keyboard page is up or not destroyed yet (keyboard_open would return -1 for that reason, not for a failure to open) */
 int keyboard_open(const char *title, const char *placeholder, const char *initial, kb_done_fn on_done,
                   kb_cancel_fn on_cancel, unsigned flags);
+int lvkb_prompt_open(const char *title, const char *hint, const char *initial, const char *done_word, int max_len,
+                     kb_done_fn done);
 
 #define KB_W 320
 #define KB_H 180 /* the pad's height; its top is at 450 - KB_H in the window */

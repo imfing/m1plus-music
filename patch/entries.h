@@ -17,6 +17,8 @@ void *songs_artist_list(
 int songs_play_artist(
     void *artist, unsigned scope,
     int how); /* Play (SO_IN_ORDER) / Shuffle (SO_SHUFFLE) on the artist's (or composer's) songs; -1 when nothing plays */
+int songs_play_artist_to(void *artist, unsigned scope, int how,
+                         void (*open)(void *queue, int idx, int cls)); /* the same, the queue handed to open */
 int songs_open_src(const lib_src_t *src, int which, const char *title);
 int songs_open_src_in(
     const lib_src_t *src, int which, void *scope,
@@ -34,57 +36,41 @@ int songs_open_playlist(int id, const char *name); /* our Songs page on a playli
 int folders_open(
     int home); /* Folders, the card's folders and audio files; a window that will not open leaves the stock folder_page through the Home tile home */
 
-/* patch/albumpage.c */
+/* patch/albums.c: the album page */
 int album_open_src(const lib_src_t *src, unsigned cls, void *row); /* the album page of a source's album */
 int album_open(
     unsigned cls,
     void *
         row); /* our album page on an album row; 0 opened, -1 not tried, -2 tried and left (the tracks' query replaced the list) */
-int album_page_up(void); /* its window is not destroyed yet */
-void ab_relight(
-    void); /* the open cover-tinted pages tint again (patch/albumpage.c, nowplaying.c, podcasts.c; the Daily Mix page, whose art is made once, keeps what it was opened with) */
-int ab_has_tone(
-    void); /* the page shows a cover's tone now (the album page when tinted; the Show page, not the shows list or an episode) */
 
 /* patch/nowplaying.c */
 /* "file://" and any path np_cover_file answers (a book's cover: the Audiobooks root, a folder and a file name of BK_FILE each) */
 #define NP_COVER_URL 320
 const char *
 np_cover_file(int *busy); /* demo's cover file of the playing track, NULL for none; busy while demo makes it */
+int np_cover_parsed(const char *path); /* demo is done with the playing track's cover; path: that track's */
+unsigned np_cover_sig(const char *path,
+                      int src); /* a cheap look at it: source, length and track; 0 when it cannot be opened */
 /* the book's cover file of the playing audiobook part (a plain path), NULL for another track or a book with none; np_cover_file answers it when stock has no picture */
 const char *np_book_cover(void);
 unsigned np_file_key(const char *path); /* a hash of the picture file, 0 if unreadable */
-void np_relight(void);
-void *np_window(void); /* Now Playing's window, 0 when it has none (patch/idlelyrics.c) */
 /* An episode's or a part's skip and speed buttons (the Control Center's page 2 uses them too): np_spoken_seek(fwd) seeks 30 s on / 15 s back as Now Playing's buttons do (1 when the player had a length to seek in); np_speed_step()
  * saves and applies the show's or the book's next speed (the player restarts at its place as stock's Multiple Speed handlers do), 0 when it could not be saved (the toast is shown) */
 int np_spoken_seek(int fwd);
+int np_speed_set(int mode);
 int np_speed_step(void);
-unsigned np_idle_color(void); /* the window's colour (a color_t word) after the cover's tone is looked at again */
-void np_on_dark(
-    void); /* screen off (patch/battery.c bp_light_off): pause stock's 500 ms timer and title/artist marquees */
-void np_on_wake(
-    void); /* screen on (patch/battery.c bp_light_on): refresh and resume stock's timer and marquees before paint */
-
-/* patch/idlelyrics.c */
-int idlelyrics_open_idle(
-    void); /* Now Playing's idle timer: 0 once the page is up (or already open), -1 when it could not open (nothing left of it) */
-int idlelyrics_up(void); /* 1 while the page is open */
 
 /* patch/playmore.c */
 int pm_goto(
     int artist); /* the Control Center's Go to Artist (1) / Go to Album (0) for the playing track: 1 once a page was opened or the Subsonic miss was told, 0 nothing opened */
-
-/* patch/queuepage.c */
-int queue_open(void); /* our Queue page; 0 once it is open, else the stock drawer should open */
+int pm_goto_names(const char *album, const char *artist_name,
+                  int go_artist); /* Go to Artist (1) / Album (0) for any local track by album/artist name */
 
 /* patch/bigcover.c */
 int idle_choice(
     void); /* Idle Display: 0 Off (stock's Cover mode byte off), 1 Album Cover, 2 Cassette, 3 Vinyl, 4 Lyrics, 5 VU Meter; read live */
 int idle_set(
     int choice); /* choose it, saved (the byte through stock's save, the destination atomically); the choice or -1 */
-void bc_on_dark(void); /* screen off (patch/battery.c bp_light_off): slow bigcover timer while dark */
-void bc_on_wake(void); /* screen on (patch/battery.c bp_light_on): refresh bigcover synchronously before paint */
 void idle_keep_awake(
     void); /* reset stock's screen-off countdown while Keep Screen On is enabled, the screen is lit and music is playing */
 
@@ -97,6 +83,8 @@ int tape_theme_set(int theme); /* choose it, saved atomically; the theme or -1 *
 int tape_badge(
     void *
         rec); /* the sticker the playing record's quality earns (the cassette's rule, one mclGetInfo): 0 none, 1 HI-RES, 2 DSD; Now Playing's info page shows it too */
+int np_resampled(const char *v, int out, char full[48],
+                 char alt[24]); /* patch/nowplaying.c: the rates of a converted track */
 int tape_lossless(const char *fmt); /* 1 for a lossless format name ("FLAC", "WAV", "DSF"...: the cassette's list) */
 
 /* patch/vinyl.c */
@@ -126,6 +114,10 @@ int ft_statx(int dirfd, const char *path, int flags, unsigned mask,
 /* patch/ipod.c */
 int ipod_open(void); /* the virtual iPod Classic, a fullscreen page with a touch click wheel */
 int books_open(void); /* patch/bkpage.c: the books in Audiobooks on the card and their parts */
+int books_librivox(void); /* the same page at LibriVox, over patch/lvbooks.c's */
+/* patch/lvbooks.c (docs/modules/lvgl.md "Audiobooks"): 0 up at the Library (key 0) or at that book, -1 not. */
+int lvbooks_open(unsigned key);
+int lvbooks_up(void);
 int books_goto(
     const char *
         path); /* the Control Center's shortcut: the Library (path 0) or the Book level of the book path is in; 0 once the page is up, -1 when it could not open */
@@ -218,10 +210,12 @@ int bp_codec_set(
 
 /* patch/ndroot.c */
 int nd_root_open(void); /* the Navidrome root page; -1 when it did not open */
+int lvnd_root_open(void); /* LVGL Subsonic root page; -1 fallback */
 void nd_synced_line(char *out, unsigned size); /* "Synced 5m ago" / "Synced just now" / "Not synced yet" */
 
 /* patch/ndfolders.c */
 int nd_folders_open(void); /* the Subsonic Folders browser (the root's Folders row); -1 when it did not open */
+int lvnd_folders_open(void); /* LVGL Subsonic Folders page; -1 fallback */
 
 /* patch/ndserver.c */
 int nd_server_open(void);
@@ -251,6 +245,7 @@ void volpage_go(
     int k); /* the Volume page's second card: row k (0 Max Volume, 1 Equalizer, 2 Volume & Sound) opens its page without a second window */
 int vol_tap_open(const char *name, int ctx); /* payload hook 33: the status bar tap's open of the volume dialog */
 int vol_key_open(void *event, int ctx); /* payload hook 46: a volume key's open of the volume dialog (the Key HUD) */
+void vol_relight(void); /* theme / accent changed (patch/palette.c): reload cached Key HUD bitmaps on next press */
 void *ly_lrc_open(const char *path, const char *mode); /* payload hook 43: the stock local .lrc reader's fopen */
 int ly_lrc_access(
     char *path,
@@ -278,6 +273,9 @@ int qsave_reboot(void); /* payload hook 53: device_reboot's prologue (Restart) *
 /* patch/btavrcp.c */
 int btavrcp_play_info(void); /* payload hook 55: sendBtHeadsetPlayInfo's prologue */
 int btavrcp_play_status(void); /* payload hook 56: sendBtHeadsetPlayStatus's prologue */
+
+/* patch/lvconfirm.c */
+int lvconfirm_init(void *dlg, void *info); /* payload hook 57: dialog_confirminfo_dialog_init's prologue */
 
 /* patch/lineout.c */
 int lo_link_show(
@@ -450,3 +448,44 @@ int dt_apply(int which); /* Set Date (0) / Set Time (1) */
 void lspage_show(void *win);
 /* ... and its ranking page (a Most Played row's tap) shows the rankings that row's load held (open_page, once a window) */
 void lsrank_show(void *win);
+/* patch/lvstats.c: LVGL Listening Stats & Ranking page; -1 fallback */
+int lvstats_open(void);
+/* shared formatting and art helpers from patch/lspage.c */
+struct ls_rank;
+void lsp_dur(char *out, unsigned size, unsigned secs);
+void lsp_name(char *out, unsigned size, int kind, long first, int days);
+void lsp_dayname(char *out, unsigned size, long day);
+int lsp_art(void *win, const struct ls_rank *r, int k, const char *path, unsigned *out);
+
+/* patch/lvfolders.c (docs/modules/lvgl.md "Folders"): folders_open's and the pins' way to the LVGL page. */
+int lvfolders_open(const char *pin); /* at the root, or walked to the pinned path; -1: not open, nothing changed */
+int lvfolders_play_pin(int shuffle); /* 1: it is in front, at the pin, and has done it */
+void lvfolders_relisted(void); /* the stock folder deque was used: the level is read again */
+/* patch/lvpods.c (docs/modules/lvgl.md "Podcasts"). */
+int lvpods_open(unsigned show); /* at the shows, or at the show with that folder hash (a Home pin); -1: not open */
+void *lvpods_up(void); /* its window, NULL: not open */
+/* patch/lvalbums.c (docs/modules/lvgl.md): the library's Albums page. 0 once the page is up (or already open), -1 */
+int lvalbums_open(void);
+int lvplaylists_open(void); /* patch/lvplaylists.c: patch/playlists.c tries it first */
+int lvalbums_artist_open(void *artist_row, unsigned scope); /* one artist's albums; 0 up, -1 not (row is copied) */
+int lvextras_open(void); /* patch/lvextras.c: 0 up, -1 not */
+int lvartists_open(int home); /* patch/lvartists.c, artists_open's argument; 0 up, -1 not */
+/* patch/albums.c, for its LVGL form: an artist's photo file as "file://..." in url (80 bytes); whether Find Artist Photo
+ * and Pin Artist go with that artist; the cover worker's second look for its photo (1: a job set was started). */
+int albums_photo_url(void *artist_row, char *url);
+int albums_can_find(void *artist_row);
+int albums_recheck(void *albums, void *artist_row);
+int lvalbum_open(unsigned cls,
+                 void *row); /* patch/lvalbum.c: 0 up; -1 not tried; -2 did not open, the list is replaced */
+/* The same pages over a server's lists (patch/lvsrc.h): 0 up, -1 not. */
+int lvalbum_open_src(const lib_src_t *src, void *row);
+int lvalbums_open_src(const lib_src_t *src);
+int lvalbums_artist_open_src(const lib_src_t *src, void *artist_row);
+int lvartists_open_src(const lib_src_t *src);
+int lvplaylists_open_src(const lib_src_t *src);
+int lvsongs_open_src(const lib_src_t *src, int which, void *scope, const char *title);
+int lvh_player(void); /* patch/lvhost.c: LVGL Now Playing over the front LVGL page (1 opened, 0 fall back) */
+/* patch/lvcover.c (docs/modules/coverflow.md): LVGL Cover Flow (main and per-artist); -1: fall back to AWTK. */
+int lvcover_open(void);
+int lvcover_artist(void *artists, unsigned index, unsigned scope);
+void *lvcover_artist_page(void);

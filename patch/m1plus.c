@@ -128,19 +128,24 @@ static const char HOME_NAMES[18][3] = {"0", "1",  "2",  "3",  "4",  "5",  "6",  
 #include "entries.h"
 #include "coverflow.h"
 #include "lyrics.h"
-#include "peqlib.h"
 #include "peqpage.h"
+#include "palette.h"
 #include "playlists.h"
 #include "plcover.h"
 #include "podcasts.h"
 #include "radio.h"
 #include "search.h"
 #include "shot.h"
-#include "tenband.h"
 #include "tracklamp.h"
 #include "scrobble.h"
 #include "artsplit.h" /* Split Artists */
 #include "genresplit.h" /* Split Genres */
+#include "lvhost.h"
+#include "lvhome.h"
+#include "lvset.h"
+#include "lvextra_pages.h"
+#include "lvedit.h"
+#include "lvpeq.h"
 #include "scrobpage.h"
 static int pod_off(void) { return home_off(); } /* the SD file and the flash one */
 
@@ -157,22 +162,8 @@ static int home_open(int id) {
     return stock_home_click_trampoline(&icon, (void *)0);
 }
 
-/* A stock Home destination through the dispatcher (the Albums toggle opens the stock list this way). */
+/* The stock Home destination through the dispatcher (the Albums toggle opens the stock list this way). */
 int pod_home_open(int id) { return home_open(id); }
-
-/* The Extras page's Settings button: the page a Settings row opens (ACT_PAGE), over the Extras page (patch/home.c knows it for the Shanling Home exit). */
-static int on_settings(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    open_page(POD_SETTINGS_PAGE, 0);
-    return RET_OK;
-}
-
-static int on_menu_fg(void *ctx, void *e) {
-    (void)e;
-    menu_arrange(ctx, 0);
-    return RET_OK;
-}
 
 /* Whether win is still a window of the window manager. Only pointers are compared: a window that closed is never read. */
 static int pod_window_open(void *wm, void *win) {
@@ -182,14 +173,14 @@ static int pod_window_open(void *wm, void *win) {
     return 0;
 }
 
-/* The confirm dialog over the page. The stock dialog's highlighter does not dim the window below on the device, so while the modal
- * dialog is up a full-window scrim (#00000082, our popups' colour) is a view on the top main window: its last child, insensitive, and
- * removed when the call returns (or never touched when that window has closed meanwhile). Pinned stock functions only. The result is
- * the dialog's raw result (CONFIRM_YES for Yes). */
-int pod_confirm_dialog(void *info) {
+static int pod_scrim_depth __attribute__((section(".scratch")));
+
+int pod_scrim_active(void) { return pod_scrim_depth > 0; }
+
+void *pod_scrim_push(void **win_out) {
     void *wm = window_manager(), *win = wm ? window_manager_get_top_main_window(wm) : (void *)0, *scrim = (void *)0;
-    unsigned v[4], i, n;
-    int r;
+    unsigned v[4];
+    if (win_out) *win_out = win;
     if (win) {
         scrim = view_create(win, 0, 0, *(int *)((char *)win + W_W), *(int *)((char *)win + W_H));
         if (scrim) {
@@ -198,11 +189,18 @@ int pod_confirm_dialog(void *info) {
             widget_set_style(scrim, "normal:bg_color", v);
             widget_set_sensitive(scrim, 0);
             m1_bar_scrim(win, scrim, 1); /* the status bar dimmed with it */
+            ++pod_scrim_depth;
         }
     }
-    r = navigator_to_with_context("dialog/confirminfo_dialog", info);
+    return scrim;
+}
+
+void pod_scrim_pop(void *win, void *scrim) {
+    void *wm = window_manager();
+    unsigned i, n;
+    if (scrim && pod_scrim_depth > 0) --pod_scrim_depth;
     m1_bar_scrim((void *)0, scrim, 0); /* (pointers compared only: safe after the window closed) */
-    if (scrim && pod_window_open(wm, win))
+    if (scrim && wm && pod_window_open(wm, win))
         for (n = widget_count_children(win), i = 0; i < n; ++i)
             if (widget_get_child(win, i) == scrim) {
                 widget_set_visible(scrim, 0, 0);
@@ -210,6 +208,17 @@ int pod_confirm_dialog(void *info) {
                 widget_destroy(scrim);
                 break;
             }
+}
+
+/* The confirm dialog over the page. The stock dialog's highlighter does not dim the window below on the device, so while the modal
+ * dialog is up a full-window scrim (#00000082, our popups' colour) is a view on the top main window: its last child, insensitive, and
+ * removed when the call returns (or never touched when that window has closed meanwhile). Pinned stock functions only. The result is
+ * the dialog's raw result (CONFIRM_YES for Yes). */
+int pod_confirm_dialog(void *info) {
+    void *win = (void *)0, *scrim = pod_scrim_push(&win);
+    int r = navigator_to_with_context("dialog/confirminfo_dialog", info);
+    pod_scrim_pop(win, scrim);
+    lvh_after_modal();
     return r;
 }
 
@@ -310,8 +319,6 @@ __attribute__((noinline)) static void reset_all_ask(void) {
         pod_toast(TR("Storage unavailable"));
 }
 
-static void pick_choose(const struct pod_row *row);
-
 /* The value rows (act: a row showing the value of vk and opening its picker page) and the pickers' check rows (set_act: a row that sets and checks
  * a choice with set, and shows it with get). An action in neither does nothing here. */
 static const struct pick_def {
@@ -386,10 +393,8 @@ static const struct pick_def *pick_set_of(int act) {
     return (const struct pick_def *)0;
 }
 
-static int is_pick(const struct pod_row *row) { return pick_set_of(row->action) != (const struct pick_def *)0; }
-
-static void *stock_front __attribute__((section(
-    ".scratch"))); /* the window an ACT_STOCK row opened; forgotten when a Settings page is back in front (page_refresh) */
+static void *stock_front __attribute__((
+    section(".scratch"))); /* the window an ACT_STOCK row opened; forgotten when a Settings page is back in front */
 
 /* The pages the Volume page's rows and the Settings rows both open: the window once, restacked when it is in the stack (pd_open_page, patch/pulldown.c). 1 when page is one of them. */
 static int open_shared(int page) {
@@ -444,9 +449,9 @@ static int on_row(void *ctx, void *e) {
     } else if (row->action == ACT_PAGE || pick_value_of(row->action)) { /* the value rows open their picker page */
         /* Gain, Equalizer and Volume & Sound are also opened by the Volume page's rows: one window each, restacked when it is in the stack (patch/volume.c) */
         if (!open_shared(row->arg)) open_page(row->arg, 0);
-    } else if (row->action == ACT_PLAYER)
-        m1_open_now_playing();
-    else if (row->action == ACT_COVER)
+    } else if (row->action == ACT_PLAYER) {
+        if (!lvh_player()) m1_open_now_playing();
+    } else if (row->action == ACT_COVER)
         coverflow_open(); /* patch/coverflow.c; its own page */
     else if (row->action == ACT_ARTISTS)
         artists_open(row->arg);
@@ -524,49 +529,14 @@ static int on_row(void *ctx, void *e) {
             top = wm ? window_manager_get_top_main_window(wm) : (void *)0;
             stock_front = top;
         }
-    } else if (is_pick(row))
-        pick_choose(ctx); /* a picker row */
+    }
     return RET_OK;
 }
-
-/* The Settings pages' rows (docs/modules/settings.md): switches, rows with a value at the right, and the pickers' check rows. The pages are generic (tools/pod_ui.py build_cards_page): a row is bound
- * by name (pod_row<i>), its switch image is pod_switch<i>, its value label pod_value<i> (the row's own label pod_label<i>), a picker row's check pod_check<i>. page_refresh sets all of them from
- * the saved or stock state when the page opens and each time it is back in front (a stock page or a picker may have changed what it shows). */
-static void *pod_fg[POD_PAGE_COUNT] __attribute__((section(".scratch")));
-/* The window pod_fg[i] replaced when a second window of the same page opened (Home tile, then Settings by the Control Center: two Update Library windows): it takes the slot back when the newer one closes. */
-static void *pod_fg_prev[POD_PAGE_COUNT] __attribute__((section(".scratch")));
-
-static void switch_show(void *img, int on) {
-    if (img) image_base_set_image(img, on ? "sset_on" : "sset_off");
-}
-
-/* Settings > Home Screen > Regenerate Daily Mix: its row and its note are hidden (not visible, not sensitive: the list_view layouter skips them and the rows below close up, though
- * there are none) while no mix can be made (Daily Mix off on the Sections page, or a library under MIX_MIN_LIB songs); the page follows when it is back in front (page_refresh). The row is a card of its own
- * (a single piece) at the end of the page, so nothing else changes with it. They are the page's last row and fourth note (pod_note3; tools/pod_pages.py HOMESET_PAGE, pinned by test). */
-static void *regen_row __attribute__((section(".scratch"))), *regen_note __attribute__((section(".scratch")));
-#define KB_EN_DIM \
-    153 /* 60 %: a dimmed row that takes no tap (first: Settings > General > Keyboards, the only keyboard on) */
 
 static int kb_only_on(
     int action) { /* Settings > General > Keyboards: the row's keyboard is the only one on (patch/keyboard.c kb_toggle) */
     int en = kb_en_setting(), fr = kb_fr_setting(), zh = kb_zh_setting();
     return (action == ACT_KB_EN ? en : action == ACT_KB_FR ? fr : zh) && en + fr + zh == 1;
-}
-
-/* Settings > Library > Podcasts: the Directory and Podcast Region rows are dimmed and take no tap while Podcast Discover is off (there is then no search to ask and no Discover to show). */
-static void *pcdir_row __attribute__((section(".scratch"))), *pcreg_row __attribute__((section(".scratch")));
-static void pcdir_show(void) {
-    int on = pcsearch_setting();
-    if (pcdir_row) widget_set_opacity(pcdir_row, on ? 255 : KB_EN_DIM), widget_set_sensitive(pcdir_row, on);
-    if (pcreg_row) widget_set_opacity(pcreg_row, on ? 255 : KB_EN_DIM), widget_set_sensitive(pcreg_row, on);
-}
-
-static void regen_show(void) {
-    int on = dailymix_can_regen();
-    if (regen_row) widget_set_visible(regen_row, on, 0), widget_set_sensitive(regen_row, on);
-    if (regen_note)
-        widget_set_visible(regen_note, on, 0),
-            widget_set_sensitive(regen_note, 0); /* the note is never a touch target */
 }
 
 /* The switch rows, the one list of them (tools/pod_pages.py SWITCH_ACTIONS but the Equalizer's, which its own page binds): the action, its state (1 on) and its toggle (the new
@@ -607,6 +577,7 @@ static const struct pod_switch {
     {ACT_BATTPCT, battpct_setting, battpct_toggle},
     {ACT_BATTHIST, bh_setting, bh_toggle},
     {ACT_NPSHRINK, np_shrink_setting, np_shrink_toggle},
+    {ACT_NPBAR, np_bar_setting, np_bar_toggle},
     {ACT_NPAWAKE, idle_awake_setting, idle_awake_toggle},
     {ACT_AZRAIL, azrail_setting, azrail_toggle},
     {ACT_AZHEAD, azhead_setting, azhead_toggle},
@@ -619,6 +590,7 @@ static const struct pod_switch {
     {ACT_SEEKKEYS, kp_seek_on, kp_seek_toggle},
     {ACT_VOLTAP, vol_tap_on, vol_tap_toggle},
     {ACT_PDLABELS, pd_labels_setting, pd_labels_toggle},
+    {ACT_TINT, pal_tint_saved, pal_tint_toggle},
     {ACT_STANDBY, kp_standby, kp_standby_toggle},
     {ACT_ROTATE, disp_rotate, disp_rotate_toggle},
     {ACT_CARMODE, kp_car, kp_car_toggle},
@@ -656,14 +628,8 @@ static const struct pod_switch {
     {ACT_MONO, stereo_mono, stereo_mono_toggle},
     {ACT_DTAUTO, dt_auto, dt_auto_toggle},
     {ACT_DT24, dt_24h, dt_24h_toggle},
-    {ACT_COVNAME, plcpage_name_on, plcpage_name_toggle}, /* the Cover page (patch/plcpage.c) */
 };
 #define SW_N ((int)(sizeof sw_tab / sizeof *sw_tab))
-struct swctx {
-    const struct pod_switch *sw;
-    void *img;
-};
-static struct swctx sw_slot[sizeof sw_tab / sizeof *sw_tab] __attribute__((section(".scratch")));
 
 /* The switch of a row's action: its place in sw_tab, -1 for a row that is not a switch. */
 static int switch_of(int action) {
@@ -671,44 +637,6 @@ static int switch_of(int action) {
     for (k = 0; k < SW_N; k++)
         if (sw_tab[k].action == action) return k;
     return -1;
-}
-
-void pod_page_refresh(int index);
-
-static int on_switch(void *ctx, void *e) {
-    const struct swctx *s = ctx;
-    int on;
-    (void)e;
-    if (!s || !s->sw) return RET_OK;
-    on = s->sw->toggle();
-    if (on >= 0) switch_show(s->img, on);
-    if (s->sw->action == ACT_PCSEARCH) pcdir_show();
-    if (s->sw->action == ACT_BATTHIST)
-        pod_page_refresh(POD_BATTHIST_PAGE); /* the charts show and hide with the switch */
-    if (s->sw->action == ACT_ASPLIT)
-        pod_page_refresh(POD_ASPLIT_PAGE); /* the separators dim and wake with the switch */
-    if (s->sw->action == ACT_GSPLIT) pod_page_refresh(POD_GSPLIT_PAGE);
-    if (s->sw->action == ACT_XFADESET)
-        pod_page_refresh(POD_PSXFADE_PAGE); /* the duration card shows and hides with the switch */
-    if (on >= 0 && (s->sw->action == ACT_KB_EN || s->sw->action == ACT_KB_FR || s->sw->action == ACT_KB_ZH))
-        pod_page_refresh(POD_KEYBOARDS_PAGE); /* the only keyboard left on is dimmed */
-    if (s->sw->action == ACT_STANDBY) pod_page_refresh(POD_KEYSPOWER_PAGE); /* turning it on turned Auto-Shutdown off */
-    if (s->sw->action == ACT_BOOTMEM) pod_page_refresh(POD_PSBOOTVOL_PAGE); /* the slider's cards follow the switch */
-    if (s->sw->action == ACT_DTAUTO || s->sw->action == ACT_DT24)
-        pod_page_refresh(
-            POD_DATETIME_PAGE); /* Date and Time are dimmed by Set Automatically, Time Zone never; the Time reads in 12 or 24 hours */
-    return RET_OK;
-}
-
-static void bind_switch(void *win, unsigned i, const struct pod_row *row) {
-    char name[24];
-    void *r = widget_lookup(win, row->name, 1);
-    int k = switch_of(row->action);
-    if (k < 0) return;
-    snprintf(name, sizeof name, "pod_switch%u", i);
-    sw_slot[k].sw = &sw_tab[k];
-    sw_slot[k].img = widget_lookup(win, name, 1);
-    if (r) widget_on(r, EVT_CLICK, on_switch, &sw_slot[k]);
 }
 
 /* The values (tr keys of the stock tables where the value is stock's own, so they follow Settings > General > Language): Wi-Fi and Bluetooth On / Off (the flags the status bar reads), the EQ (Off, or the preset's name from stock's own lookup), the album order and the
@@ -721,207 +649,13 @@ static const char *const nppos_key[3] = {"Off", "Track Position",
 static const char *const tape_theme_key[4] = {"Normal", "Chrome", "Metal", "Auto"};
 static const char *const record_key[VN_RECS] = {"Black", "Cover"};
 static const char *const vtheme_key[VN_THEMES] = {"Graphite", "Snow"};
+static const char *const bg_key[4] = {"Black", "Black", "Light", "Auto"}; /* tools/pod_pages.py BG_VALUES */
 static const char *const accent_key[PAL_ACCENTS] = {
     "Neutral", "Red", "Orange", "Green", "Teal", "Purple", "Champagne"}; /* tools/pod_pages.py ACCENT_VALUES */
 
-static void value_text(void *label, int kind) {
-    char buf[64]; /* a preset name: PEQ_NAME */
-    const char *key = "";
-    if (kind == VK_WIFI)
-        key = *(volatile unsigned char *)WIFI_FLAG ? "On" : "Off";
-    else if (kind == VK_BLUETOOTH)
-        key = *(volatile unsigned char *)BT_FLAG ? "On" : "Off";
-    else if (
-        kind ==
-        VK_EQ) /* Off, the APO / AutoEQ preset that plays (a file name: no key, shown as it is), or the 10-Band EQ's curve (Flat, Rock, Custom: keys) */
-        key = !*(volatile unsigned char *)EQ_FLAG ? "Off" : peq_playing_name(buf, sizeof buf) ? buf : "Off";
-    else if (kind == VK_THEME)
-        key = tape_theme_key[tape_theme()];
-    else if (kind == VK_IDLE)
-        key = idle_key[idle_choice()];
-    else if (kind == VK_LYRSIZE)
-        key = lyrsize_key[ly_size()];
-    else if (kind == VK_CFSTART)
-        key = cfstart_key[coverflow_start()];
-    else if (kind == VK_NPPOS)
-        key = nppos_key[np_pos_setting()];
-    else if (kind == VK_RECORD)
-        key = record_key[vinyl_record()];
-    else if (kind == VK_VTHEME)
-        key = vtheme_key[vinyl_theme()];
-    else if (kind == VK_BG)
-        key = pal_bg_mode() == 1 ? "Tinted" : "Black"; /* (Light, 2 and 3, is not in the picker) */
-    else if (kind == VK_ACCENT)
-        key = accent_key[pal_accent_saved()];
-    else if (kind == VK_REGION) { /* the storefront's name (English in every language), or Automatic */
-        pcregion_value(buf, sizeof buf);
-        widget_set_text_utf8(label, buf);
-        return;
-    } else if (kind == VK_PCDIR) { /* the two directories are names, the same in every language */
-        key = pcdir_setting() == PCDIR_INDEX ? "Podcast Index" : "Apple Podcasts";
-    } else if (kind == VK_LOCKSTYLE) {
-        key = lk_layout() == 1 ? "Mini Player" : "Large Cover";
-    } else if (
-        kind ==
-        VK_NA) { /* Off, Albums (the picker says Next Albums: the full text does not fit beside the label in English) */
-        key = na_setting() == NA_ALBUMS ? "Albums" : "Off";
-    } else if (kind == VK_LIGHT) { /* Never, or stock's own plain texts (the same in every language) */
-        static const char *const light[] = {"Never", "15s", "30s", "1min", "5min"};
-        int v = disp_light();
-        if (v) {
-            widget_set_text_utf8(label, light[v]);
-            return;
-        }
-        key = light[0];
-    } else if (kind == VK_LED) {
-        key = tl_led() == 3 ? "Dynamic" : disp_led() == 1 ? "Green" : disp_led() == 2 ? "Blue" : "Off";
-    } else if (kind == VK_RGBTHEME) {
-        static const char *const theme[] = {"Reference", "Gentle Breathe", "Heartbeat", "Lighthouse", "Candle", "Wave"};
-        key = theme[tl_theme()];
-    } else if (kind == VK_KEYLOCK) {
-        static const char *const lock[] = {"Off", "Volume", "Buttons", "Both"};
-        key = lock[kp_lock()];
-    } else if (kind == VK_TAPWAKE) {
-        static const char *const tap[] = {"Off", "Single", "Double"};
-        key = tap[kp_tap()];
-    } else if (kind == VK_SHUTDOWN) { /* Off, or plain texts as stock writes its four (the same in every language) */
-        static const char *const off[] = {"Off", "1min", "3min", "5min", "10min", "20min", "30min", "60min"};
-        int v = kp_shutdown();
-        if (v) {
-            widget_set_text_utf8(label, off[v]);
-            return;
-        }
-        key = off[0];
-    } else if (kind == VK_LANG) { /* the language's own name: stock's key, the same text in every table */
-        key = lang_key(lang_get());
-    } else if (kind == VK_DTZONE) { /* our table's English label of stock's saved zone */
-        widget_set_text_utf8(label, tz_label_of((unsigned)dt_zone()));
-        return;
-    } else if (kind == VK_DTDATE || kind == VK_DTTIME) {
-        dt_text(kind == VK_DTTIME, buf, sizeof buf);
-        widget_set_text_utf8(label, buf);
-        return;
-    } else if (kind >= VK_DTF0 && kind <= VK_DTF4) { /* the date being typed (patch/datetime.c) */
-        dt_field_text(kind - VK_DTF0, buf, sizeof buf);
-        widget_set_text_utf8(label, buf);
-        return;
-    } else if (kind == VK_BATTHIST) {
-        key = bh_setting() ? "On" : "Off";
-    } else if (kind == VK_SCROB) {
-        key = scrobble_setting() ? "On" : "Off";
-    } else if (kind == VK_ASPLIT) {
-        key = as_setting() ? "On" : "Off";
-    } else if (kind == VK_GSPLIT) {
-        key = gs_setting() ? "On" : "Off";
-    } else if (kind == VK_LB ||
-               kind == VK_LF) { /* a scrobble account (patch/scrobpage.c): already translated, or a user name */
-        if (kind == VK_LB)
-            lb_row_text(buf, sizeof buf);
-        else
-            lf_row_text(buf, sizeof buf);
-        widget_set_text_utf8(label, buf);
-        return;
-    } else if (
-        kind >= VK_PSMODE &&
-        kind <=
-            VK_PSBAL) { /* Playback Settings: stock's own state, as its picker names it (the loudness rows: a number) */
-        if (ps_value_text(kind - VK_PSMODE, buf, sizeof buf)) {
-            widget_set_text_utf8(label, buf);
-            return;
-        }
-        key = ps_value_key(kind - VK_PSMODE);
-    } else if (
-        kind ==
-        VK_XFEED) { /* the level the user chose (the player's own may be off for the output: patch/stereoset.c) */
-        static const char *const xfeed[] = {"Off", "Low", "Medium", "High"};
-        key = xfeed[stereo_crossfeed()];
-    } else if (kind == VK_XFADE) { /* Playback Settings > Crossfade: Off, or N s (the same in every language) */
-        if (xfade_on()) {
-            snprintf(buf, sizeof buf, "%d s", xfade_sec());
-            widget_set_text_utf8(label, buf);
-            return;
-        }
-        key = "Off";
-    } else if (kind == VK_CHGLIM) { /* "80%" .. "100%" (100: no limit) */
-        snprintf(buf, sizeof buf, "%d%%", chg_limit());
-        widget_set_text_utf8(label, buf);
-        return;
-    }
-    widget_set_tr_text(label, key);
-}
-
-/* The value takes the room its text needs (at most POD_VALUE_MAX), right aligned at the same edge, and the row's label gets the rest. */
-static void value_fit(void *win, unsigned i, void *val, int right, int max, int label_x) {
-    char name[24];
-    const unsigned *text = widget_get_text(val);
-    void *lab;
-    int vw = text && *text ? m1_text_w(val, text) + 6 : 8;
-    if (vw > max) vw = max;
-    snprintf(name, sizeof name, "pod_label%u", i);
-    lab = widget_lookup(win, name, 1);
-    widget_move(val, right - vw, widget_get_prop_int(val, "y", 0));
-    widget_resize(val, vw, widget_get_prop_int(val, "h", 0));
-    if (lab) widget_resize(lab, right - vw - POD_VALUE_GAP - label_x, widget_get_prop_int(lab, "h", 0));
-}
-
-/* The About page's values (docs/modules/settings.md "About"), read the way the stock About page's widget walk does (the callback of systemset_about_page_init, @0x4a1ca0..0x4a216c): the model and
- * the firmware version are demo's own literals (so the firmware row follows stock), the serial number and the Wi-Fi MAC are the strings product_sncode and wifi_mac, the IP address is
- * networkGetIPAddr while networkGetConnectStatus says connected, and the card's capacity and free space come from getDiskMemoryInfo("/mnt/mmc") once /tmp/mmc_add says a card is in
- * (an empty one reads as stock's 0). Gigabytes with two decimals as stock's "%.2fG", made with integers (no float printf). An empty value reads "-". */
 static void disk_gb(float *cap, float *rem) {
     *cap = *rem = 0.0f;
     if (access("/tmp/mmc_add", 4) == 0) getDiskMemoryInfo("/mnt/mmc", cap, rem);
-}
-
-static void info_text(void *label, int kind) {
-    char buf[64];
-    const char *s = buf;
-    float cap, rem;
-    buf[0] = 0;
-    if (kind == INFO_LBACCT || kind == INFO_LFACCT) { /* a scrobble account's user name or state, or nothing (no "-") */
-        if (kind == INFO_LBACCT)
-            lb_account_text(buf, sizeof buf);
-        else
-            lf_account_text(buf, sizeof buf);
-        widget_set_text_utf8(label, buf);
-        return;
-    }
-    if (kind == INFO_CRSTATUS)
-        cardrun_status_text(buf, sizeof buf);
-    else if (kind == INFO_LUSONGS)
-        lu_songs_text(buf, sizeof buf);
-    else if (kind == INFO_LUWHEN)
-        lu_when_text(buf, sizeof buf);
-    else if (kind == INFO_APHOTOS || kind == INFO_ANONE)
-        homecover_stat(kind == INFO_APHOTOS ? 7 : 8, buf, sizeof buf);
-    else if (kind == INFO_DUR)
-        dur_stat(buf, sizeof buf);
-    else if (kind == INFO_SFOLD)
-        snprintf(buf, sizeof buf, "%d", setfiles_old_count());
-    else if (kind >= INFO_SF)
-        setfiles_stat(kind - INFO_SF, buf, sizeof buf);
-    else if (kind >= INFO_CC)
-        homecover_stat(kind - INFO_CC, buf, sizeof buf);
-    else if (kind == INFO_TAG)
-        s = M1PLUS_TAG;
-    else if (kind == INFO_FW)
-        s = (const char *)ABOUT_FW;
-    else if (kind == INFO_MODEL)
-        s = (const char *)ABOUT_MODEL;
-    else if (kind == INFO_SN)
-        s = (const char *)PRODUCT_SN;
-    else if (kind == INFO_MAC)
-        s = (const char *)WIFI_MAC;
-    else if (kind == INFO_IP) {
-        memset(buf, 0, sizeof buf);
-        if (networkGetConnectStatus() > 0) networkGetIPAddr(0, buf);
-    } else if (kind == INFO_CAP || kind == INFO_FREE) {
-        int g;
-        disk_gb(&cap, &rem);
-        g = (int)((kind == INFO_CAP ? cap : rem) * 100.0f + 0.5f);
-        snprintf(buf, sizeof buf, "%d.%02d GB", g / 100, g % 100);
-    }
-    widget_set_text_utf8(label, s[0] ? s : "-");
 }
 
 static int row_value(const struct pod_row *row) {
@@ -942,160 +676,221 @@ static int pick_chosen(const struct pod_row *row) {
     return d && row->arg == d->get();
 }
 
-/* LED Light > Theme: the note above the cards describes the chosen theme's colours (the page starts with the first; tools/pod_pages.py RGB_NOTES). */
-static void rgb_note(void *win) {
+void pod_stock_front_clear(void) { stock_front = (void *)0; }
+
+/* A page whose values changed on their own (the Cache page's counts and status): read them again. */
+void pod_page_refresh(int index) {
+    stock_front = (void *)0;
+    lvset_refresh(index);
+}
+
+/* Shared Settings backend helpers for LVGL Settings (patch/lvset.c). */
+int pod_switch_get(int action) {
+    int k = switch_of(action);
+    return k >= 0 ? sw_tab[k].state() : -1;
+}
+
+int pod_switch_toggle(int action) {
+    int k = switch_of(action);
+    return k >= 0 ? sw_tab[k].toggle() : -1;
+}
+
+int pod_pick_is(int action) { return pick_set_of(action) != (const struct pick_def *)0; }
+
+int pod_pick_checked(int action, int arg) {
+    struct pod_row r = {(const char *)0, action, arg};
+    return pick_chosen(&r);
+}
+
+int pod_pick_choose(int action, int arg) {
+    const struct pick_def *d = pick_set_of(action);
+    return d ? d->set(arg) : -1;
+}
+
+int pod_kb_only_on(int action) { return kb_only_on(action); }
+
+const char *pod_rgb_note_text(void) {
     static const char *const note[] = {"Red to blue to green as the sample rate rises",
                                        "Red to blue to green as the sample rate rises",
                                        "Rose to lavender to lime as the sample rate rises",
                                        "Red to blue to green as the sample rate rises",
                                        "Warm amber, the same for every file",
                                        "All colors in turn, the same for every file"};
-    void *w = widget_lookup(win, "pod_note0_t", 1);
-    if (w) widget_set_tr_text(w, note[tl_theme()]);
+    return note[tl_theme()];
 }
 
-static void page_refresh(void *win, const struct pod_page *page) {
-    char name[24];
-    int i;
-    stock_front = (void *)0;
-    if (page == &POD_PAGES[POD_DISPLAY_PAGE]) disp_refresh(win); /* the slider follows the pull-down's */
-    if (page == &POD_PAGES[POD_RGB_THEME_PAGE]) rgb_note(win);
-    if (page == &POD_PAGES[POD_PSXFADE_PAGE])
-        xfade_show(win); /* the duration card and Keep Albums Gapless follow the switch */
-    if (page == &POD_PAGES[POD_BATTHIST_PAGE])
-        bhpage_show(win); /* Battery History's charts: shown while the switch is on */
-    if (page == &POD_PAGES[POD_LISTENS_PAGE]) lspage_show(win); /* Listening Stats: the period shown loaded again */
-    if (page == &POD_PAGES[POD_CARDRUN_PAGE]) cardrun_watch(); /* the status and rows follow a run in progress */
-    if (page == &POD_PAGES[POD_SCROBBLING_PAGE]) lb_note(win); /* the note under Upload Scrobbles: the last upload */
-    if (page == &POD_PAGES[POD_PSMAXVOL_PAGE])
-        ps_vol_refresh(win, PS_VOL_MAX); /* stock's refresh: the label and the slider from the word */
-    if (page == &POD_PAGES[POD_PSBOOTVOL_PAGE])
-        ps_vol_refresh(win, PS_VOL_BOOT); /* ... and the cards dimmed under Volume Memory */
-    if (page == &POD_PAGES[POD_PSBAL_PAGE]) ps_vol_refresh(win, PS_VOL_BAL);
-    for (i = 0; i < page->count; i++) {
-        const struct pod_row *row = &page->rows[i];
-        void *w;
-        int kind = row_value(row);
-        if (row->action == ACT_REGEN) regen_show();
-        if (row->action == ACT_PCDIR)
-            pcdir_show(); /* Podcast Discover's state, each time the Podcasts page is back in front */
-        if (row->action >= ACT_ASSEP0 &&
-            row->action <=
-                ACT_ASSEP9) { /* Split Artists: the separators are dimmed and inert while the switch is off */
-            void *item = widget_lookup(win, row->name, 1);
-            int on = as_setting();
-            if (item) widget_set_opacity(item, on ? 255 : KB_EN_DIM), widget_set_sensitive(item, on);
+static void value_str_of(int kind, char *out, unsigned size) {
+    char buf[64];
+    const char *key = "";
+    out[0] = 0;
+    if (kind == VK_WIFI)
+        key = *(volatile unsigned char *)WIFI_FLAG ? "On" : "Off";
+    else if (kind == VK_BLUETOOTH)
+        key = *(volatile unsigned char *)BT_FLAG ? "On" : "Off";
+    else if (kind == VK_EQ)
+        key = !*(volatile unsigned char *)EQ_FLAG ? "Off" : peq_playing_name(buf, sizeof buf) ? buf : "Off";
+    else if (kind == VK_THEME)
+        key = tape_theme_key[tape_theme()];
+    else if (kind == VK_IDLE)
+        key = idle_key[idle_choice()];
+    else if (kind == VK_LYRSIZE)
+        key = lyrsize_key[ly_size()];
+    else if (kind == VK_CFSTART)
+        key = cfstart_key[coverflow_start()];
+    else if (kind == VK_NPPOS)
+        key = nppos_key[np_pos_setting()];
+    else if (kind == VK_RECORD)
+        key = record_key[vinyl_record()];
+    else if (kind == VK_VTHEME)
+        key = vtheme_key[vinyl_theme()];
+    else if (kind == VK_BG)
+        key = bg_key[pal_bg_mode()];
+    else if (kind == VK_ACCENT)
+        key = accent_key[pal_accent_saved()];
+    else if (kind == VK_REGION) {
+        pcregion_value(out, size);
+        return;
+    } else if (kind == VK_PCDIR) {
+        snprintf(out, size, "%s", pcdir_setting() == PCDIR_INDEX ? "Podcast Index" : "Apple Podcasts");
+        return;
+    } else if (kind == VK_LOCKSTYLE)
+        key = lk_layout() == 1 ? "Mini Player" : "Large Cover";
+    else if (kind == VK_NA)
+        key = na_setting() == NA_ALBUMS ? "Albums" : "Off";
+    else if (kind == VK_LIGHT) {
+        static const char *const light[] = {"Never", "15s", "30s", "1min", "5min"};
+        int v = disp_light();
+        if (v) {
+            snprintf(out, size, "%s", light[v]);
+            return;
         }
-        if (row->action == ACT_CRRUN) { /* Card Script: one row, Run Now or Stop while a run is alive */
-            char name[24];
-            void *lab;
-            snprintf(name, sizeof name, "pod_label%d", i);
-            lab = widget_lookup(win, name, 1);
-            if (lab) widget_set_text_utf8(lab, cardrun_pid() ? TR("Stop") : TR("Run Now"));
+        key = light[0];
+    } else if (kind == VK_LED)
+        key = tl_led() == 3 ? "Dynamic" : disp_led() == 1 ? "Green" : disp_led() == 2 ? "Blue" : "Off";
+    else if (kind == VK_RGBTHEME) {
+        static const char *const theme[] = {"Reference", "Gentle Breathe", "Heartbeat", "Lighthouse", "Candle", "Wave"};
+        key = theme[tl_theme()];
+    } else if (kind == VK_KEYLOCK) {
+        static const char *const lock[] = {"Off", "Volume", "Buttons", "Both"};
+        key = lock[kp_lock()];
+    } else if (kind == VK_TAPWAKE) {
+        static const char *const tap[] = {"Off", "Single", "Double"};
+        key = tap[kp_tap()];
+    } else if (kind == VK_SHUTDOWN) {
+        static const char *const off[] = {"Off", "1min", "3min", "5min", "10min", "20min", "30min", "60min"};
+        int v = kp_shutdown();
+        if (v) {
+            snprintf(out, size, "%s", off[v]);
+            return;
         }
-        if (row->action >= ACT_GSSEP0 && row->action <= ACT_GSSEP7) { /* Split Genres: the same */
-            void *item = widget_lookup(win, row->name, 1);
-            int on = gs_setting();
-            if (item) widget_set_opacity(item, on ? 255 : KB_EN_DIM), widget_set_sensitive(item, on);
+        key = off[0];
+    } else if (kind == VK_LANG)
+        key = lang_key(lang_get());
+    else if (kind == VK_DTZONE) {
+        snprintf(out, size, "%s", tz_label_of((unsigned)dt_zone()));
+        return;
+    } else if (kind == VK_DTDATE || kind == VK_DTTIME) {
+        dt_text(kind == VK_DTTIME, out, size);
+        return;
+    } else if (kind >= VK_DTF0 && kind <= VK_DTF4) {
+        dt_field_text(kind - VK_DTF0, out, size);
+        return;
+    } else if (kind == VK_BATTHIST)
+        key = bh_setting() ? "On" : "Off";
+    else if (kind == VK_SCROB)
+        key = scrobble_setting() ? "On" : "Off";
+    else if (kind == VK_ASPLIT)
+        key = as_setting() ? "On" : "Off";
+    else if (kind == VK_GSPLIT)
+        key = gs_setting() ? "On" : "Off";
+    else if (kind == VK_LB || kind == VK_LF) {
+        if (kind == VK_LB)
+            lb_row_text(out, size);
+        else
+            lf_row_text(out, size);
+        return;
+    } else if (kind >= VK_PSMODE && kind <= VK_PSBAL) {
+        if (ps_value_text(kind - VK_PSMODE, out, size)) return;
+        key = ps_value_key(kind - VK_PSMODE);
+    } else if (kind == VK_XFEED) {
+        static const char *const xfeed[] = {"Off", "Low", "Medium", "High"};
+        key = xfeed[stereo_crossfeed()];
+    } else if (kind == VK_XFADE) {
+        if (xfade_on()) {
+            snprintf(out, size, "%d s", xfade_sec());
+            return;
         }
-        if (row->action ==
-            ACT_GAIN) { /* stock greys the Gain row and ignores its click while Line Out is on (the Line Out byte) */
-            void *item = widget_lookup(win, row->name, 1);
-            int off = ps_gain_locked();
-            if (item) widget_set_opacity(item, off ? KB_EN_DIM : 255), widget_set_sensitive(item, !off);
-        }
-        if (row->action ==
-            ACT_RGBROW) { /* LED Light > Theme: its own card, there only while Dynamic is the chosen lamp (hidden rows close up, as Regenerate Daily Mix) */
-            void *item = widget_lookup(win, row->name, 1);
-            int on = tl_led() == 3;
-            if (item) widget_set_visible(item, on, 0), widget_set_sensitive(item, on);
-        }
-        if (row->action ==
-            ACT_COVNAME) { /* the Cover page: Albums stores nothing, so Name on Cover is dimmed and inert for it */
-            void *item = widget_lookup(win, row->name, 1);
-            int on = plcpage_style() != 0;
-            if (item) widget_set_opacity(item, on ? 255 : KB_EN_DIM), widget_set_sensitive(item, on);
-        }
-        if (row->action == ACT_KB_EN || row->action == ACT_KB_FR ||
-            row->action ==
-                ACT_KB_ZH) { /* Keyboards: the only one on cannot be turned off: its row is dimmed and takes no tap */
-            void *item = widget_lookup(win, row->name, 1);
-            int on = !kb_only_on(row->action);
-            if (item) widget_set_opacity(item, on ? 255 : KB_EN_DIM), widget_set_sensitive(item, on);
-        }
-        if (row->action == ACT_DTDATE || row->action == ACT_DTTIME) {
-            /* stock disables its Manual (date and time) row while Set Automatically is on: Date and Time are dimmed and take no tap then
-               (Time Zone is always live: stock's zone list is only a layout choice, its click handler tests nothing) */
-            void *item = widget_lookup(win, row->name, 1);
-            int on = !dt_auto();
-            if (item) widget_set_opacity(item, on ? 255 : KB_EN_DIM), widget_set_sensitive(item, on);
-        }
-        if (row->action == ACT_SLEEPLEFT) { /* Sleep Timer > Time Left: its own card, there only while a timer runs */
-            void *item = widget_lookup(win, row->name, 1);
-            char left[16];
-            int on = st_left_text(left, sizeof left);
-            snprintf(name, sizeof name, "pod_value%d", i);
-            w = widget_lookup(win, name, 1);
-            if (item) widget_set_visible(item, on, 0), widget_set_sensitive(item, 0);
-            if (w && on)
-                widget_set_text_utf8(w, left),
-                    value_fit(win, (unsigned)i, w, POD_INFO_RIGHT, POD_INFO_MAX, POD_INFO_LABEL_X);
-        } else if (switch_of(row->action) >= 0) {
-            snprintf(name, sizeof name, "pod_switch%d", i);
-            switch_show(widget_lookup(win, name, 1), sw_tab[switch_of(row->action)].state());
-        } else if (row->action == ACT_CCLIST || row->action == ACT_SFOLD) {
-            /* Cache's No art / Missing, and Unsupported Files: a value; the chevron and the tap only while there is a list to open */
-            int on = row->action == ACT_SFOLD ? setfiles_old_count() > 0 : homecover_tappable(row->arg - INFO_CC);
-            void *item = widget_lookup(win, row->name, 1),
-                 *chev = item ? widget_lookup(item, "pod_chevron", 1) : (void *)0;
-            snprintf(name, sizeof name, "pod_value%d", i);
-            w = widget_lookup(win, name, 1);
-            if (chev) widget_set_visible(chev, on, 0);
-            if (item) widget_set_sensitive(item, on);
-            if (w) {
-                info_text(w, row->arg);
-                if (on)
-                    value_fit(win, (unsigned)i, w, POD_VALUE_RIGHT, POD_VALUE_MAX, POD_INFO_LABEL_X);
-                else
-                    value_fit(win, (unsigned)i, w, POD_INFO_RIGHT, POD_INFO_MAX, POD_INFO_LABEL_X);
-            }
-        } else if (row->action == ACT_INFO || row->action == ACT_SFDEL) {
-            snprintf(name, sizeof name, "pod_value%d", i);
-            w = widget_lookup(win, name, 1);
-            if (w)
-                info_text(w, row->arg), value_fit(win, (unsigned)i, w, POD_INFO_RIGHT, POD_INFO_MAX, POD_INFO_LABEL_X);
-            if (row->action == ACT_SFDEL) { /* a setting file's row takes the tap only while its file is there */
-                void *item = widget_lookup(win, row->name, 1);
-                if (item) widget_set_sensitive(item, setfiles_present(row->arg - INFO_SF));
-            }
-        } else if (kind) {
-            snprintf(name, sizeof name, "pod_value%d", i);
-            w = widget_lookup(win, name, 1);
-            if (w)
-                value_text(w, kind),
-                    value_fit(
-                        win, (unsigned)i, w, POD_VALUE_RIGHT, POD_VALUE_MAX,
-                        (row->action == ACT_REGION || row->action == ACT_PCDIR || row->action == ACT_RGBROW)
-                            ? POD_INFO_LABEL_X
-                            : POD_LABEL_X); /* (the Podcast Region, Podcast Directory and LED Light Theme rows have no glyph) */
-        } else if (is_pick(row)) {
-            snprintf(name, sizeof name, "pod_check%d", i);
-            w = widget_lookup(win, name, 1);
-            if (w) widget_set_visible(w, pick_chosen(row), 0);
-            if (row->action == ACT_REGIONSET && row->arg == 0) { /* Automatic names the storefront it gives */
-                char label[64];
-                snprintf(name, sizeof name, "pod_label%d", i);
-                w = widget_lookup(win, name, 1);
-                pcregion_auto_label(label, sizeof label);
-                if (w) widget_set_text_utf8(w, label);
-            }
-        }
+        key = "Off";
+    } else if (kind == VK_CHGLIM) {
+        snprintf(out, size, "%d%%", chg_limit());
+        return;
     }
+    snprintf(out, size, "%s", key[0] ? TR(key) : "");
 }
 
-/* A page whose values changed on their own (the Cache page's counts and status): read them again. */
-void pod_page_refresh(int index) {
-    if (index >= 0 && index < POD_PAGE_COUNT && pod_fg[index]) page_refresh(pod_fg[index], &POD_PAGES[index]);
+int pod_value_str(int action, int arg, char *buf, unsigned size) {
+    struct pod_row r = {(const char *)0, action, arg};
+    int kind = row_value(&r);
+    if (!kind) return 0;
+    value_str_of(kind, buf, size);
+    return 1;
+}
+
+void pod_info_str(int action, int arg, char *out, unsigned size) {
+    char buf[64];
+    const char *s = buf;
+    float cap, rem;
+    (void)action;
+    buf[0] = 0;
+    if (arg == INFO_LBACCT || arg == INFO_LFACCT) {
+        if (arg == INFO_LBACCT)
+            lb_account_text(out, size);
+        else
+            lf_account_text(out, size);
+        return;
+    }
+    if (arg == INFO_CRSTATUS)
+        cardrun_status_text(buf, sizeof buf);
+    else if (arg == INFO_LUSONGS)
+        lu_songs_text(buf, sizeof buf);
+    else if (arg == INFO_LUWHEN)
+        lu_when_text(buf, sizeof buf);
+    else if (arg == INFO_APHOTOS || arg == INFO_ANONE)
+        homecover_stat(arg == INFO_APHOTOS ? 7 : 8, buf, sizeof buf);
+    else if (arg == INFO_DUR)
+        dur_stat(buf, sizeof buf);
+    else if (arg == INFO_SFOLD)
+        snprintf(buf, sizeof buf, "%d", setfiles_old_count());
+    else if (arg >= INFO_SF)
+        setfiles_stat(arg - INFO_SF, buf, sizeof buf);
+    else if (arg >= INFO_CC)
+        homecover_stat(arg - INFO_CC, buf, sizeof buf);
+    else if (arg == INFO_TAG)
+        s = M1PLUS_TAG;
+    else if (arg == INFO_FW)
+        s = (const char *)ABOUT_FW;
+    else if (arg == INFO_MODEL)
+        s = (const char *)ABOUT_MODEL;
+    else if (arg == INFO_SN)
+        s = (const char *)PRODUCT_SN;
+    else if (arg == INFO_MAC)
+        s = (const char *)WIFI_MAC;
+    else if (arg == INFO_IP) {
+        memset(buf, 0, sizeof buf);
+        if (networkGetConnectStatus() > 0) networkGetIPAddr(0, buf);
+    } else if (arg == INFO_CAP || arg == INFO_FREE) {
+        int g;
+        disk_gb(&cap, &rem);
+        g = (int)((arg == INFO_CAP ? cap : rem) * 100.0f + 0.5f);
+        snprintf(buf, sizeof buf, "%d.%02d GB", g / 100, g % 100);
+    }
+    snprintf(out, size, "%s", s[0] ? s : "-");
+}
+
+void pod_row_exec(int page_index, int row_index) {
+    if (page_index < 0 || page_index >= POD_PAGE_COUNT) return;
+    if (!POD_PAGES[page_index].rows || row_index < 0 || row_index >= POD_PAGES[page_index].count) return;
+    on_row((void *)&POD_PAGES[page_index].rows[row_index], (void *)0);
 }
 
 void cardrun_refresh(void) { pod_page_refresh(POD_CARDRUN_PAGE); }
@@ -1107,213 +902,38 @@ void pod_lb_refresh(void) {
     pod_page_refresh(POD_LF_PAGE);
 }
 
-/* A picker row (Cassette Theme, Record, Background, Accent): choose it (saved first: a failed save leaves the old choice and its check), then the checks follow. */
-static void pick_choose(const struct pod_row *row) {
-    void *win = (void *)0;
-    int i;
-    for (i = 0; i < POD_PAGE_COUNT; i++)
-        if (POD_PAGES[i].rows && row >= POD_PAGES[i].rows && row < POD_PAGES[i].rows + POD_PAGES[i].count) {
-            const struct pick_def *d = pick_set_of(row->action);
-            if (d && d->set(row->arg) >= 0) {
-                win = pod_fg[i];
-                if (win) page_refresh(win, &POD_PAGES[i]);
-            }
-            return;
-        }
-}
-
-/* Each of our pages with rows to refresh keeps its window here (the page is open once: a settings page opens over its parent, never twice), for the window's
- * foreground event and for pick_choose. */
-static int on_page_fg(void *ctx, void *e) {
-    long i = (long)ctx;
-    (void)e;
-    if (pod_fg[i]) page_refresh(pod_fg[i], &POD_PAGES[i]);
-    if (i == POD_SCROBBLING_PAGE || i == POD_LB_PAGE || i == POD_LF_PAGE)
-        lb_on_front(); /* the scrobble.ini watch (patch/scrobpage.c) */
-    if (i == POD_BATTHIST_PAGE)
-        bhpage_front(); /* a fresh sample, and the page's refresh timer again (patch/bhpage.c) */
-    if (i == POD_SLEEPTIMER_PAGE) st_front(); /* the page's refresh timer runs again (patch/sleeptimer.c) */
-    if (i == POD_WIFITRANSFER_PAGE)
-        wt_front(); /* the file server again after the player was in front (patch/netservice.c) */
-    return RET_OK;
-}
-
-static int on_page_gone(void *ctx, void *e) {
-    void *win = ctx;
-    long i;
-    int k;
-    (void)e;
-    for (i = 0; i < POD_PAGE_COUNT && pod_fg[i] != win; i++) {
-    }
-    if (i == POD_PAGE_COUNT) { /* not the slot's window: the older one of two, or one that never had a slot */
-        for (i = 0; i < POD_PAGE_COUNT; i++)
-            if (pod_fg_prev[i] == win) pod_fg_prev[i] = (void *)0;
-        return RET_OK;
-    }
-    pod_fg[i] = pod_fg_prev[i]; /* the older window of the page keeps refreshing */
-    pod_fg_prev[i] = (void *)0;
-    if (pod_fg[i]) return RET_OK;
-    if (i == POD_BATTHIST_PAGE) bhpage_gone(); /* its refresh timer goes with the window */
-    if (i == POD_SLEEPTIMER_PAGE) st_gone(); /* its refresh timer goes with the window */
-    for (k = 0; k < POD_PAGES[i].count; k++)
-        if (POD_PAGES[i].rows[k].action == ACT_PCDIR)
-            pcdir_row = pcreg_row = (void *)0; /* the Podcasts page: its rows go with the window */
-    return RET_OK;
-}
-
-/* Open POD_PAGES[index]; 0 once its window is up, -1 if AWTK could not open the asset. as_home: the entry
- * page as the Home instance (no navbar); 0 gives the normal instance with Back. */
+/* Open POD_PAGES[index]; 0 once its window is up, -1 if it could not open. as_home: the entry
+ * page as the Home instance; 0 gives the normal instance. */
 static int open_page(int index, int as_home) {
-    const struct pod_page *page;
-    void *win;
-    int i, refresh = 0, pcrows = 0;
     if (index < 0 || index >= POD_PAGE_COUNT) return -1;
-    page = &POD_PAGES[index];
-    win = pd_window_open(
-        page->asset); /* opened from the page in front: pd_open_page closes it with that page (patch/pulldown.c) */
-    if (!win) return -1;
-    for (i = 0; i < page->count; i++)
-        if (page->rows[i].action == ACT_PCDIR)
-            pcdir_row = pcreg_row = (void *)0; /* the rows of its last window are gone */
-    if (index == POD_FILES_PAGE) setfiles_open(); /* the files, read once as the page opens */
-    if (index == POD_DTDATE_PAGE || index == POD_DTTIME_PAGE)
-        dt_edit_start(); /* the date being typed starts from the clock */
-    for (i = 0; i < 32; i++)
-        if (page->wrap_notes >> i & 1) { /* a note of more than one line is a plain label: its wrap is on at run time */
-            char nm[16];
-            void *note;
-            snprintf(nm, sizeof nm, "pod_note%d_t", i);
-            note = widget_lookup(win, nm, 1);
-            if (note) { /* break at spaces, as the lyrics lines (a character break cut a word in two) */
-                label_set_line_wrap(note, 1);
-                widget_set_prop_bool(note, "word_wrap", 1);
-            }
-        }
-    if (index == POD_CACHE_PAGE) dur_stat_open(); /* the track table's header, read once as the page opens */
-    if (index !=
-        POD_PEQBAND_PAGE) { /* the band page asks about unsaved changes first: it binds both itself (patch/peqband.c) */
-        m1_bind(win, "btn_return", m1_on_back, (void *)0);
-        m1_bind(win, "btn_backtoplayer", m1_on_player, (void *)0);
-    }
-    for (i = 0; i < page->count; i++) {
-        const struct pod_row *row = &page->rows[i];
-        if (switch_of(row->action) >= 0)
-            bind_switch(win, i, row), refresh = 1;
-        else {
-            if (row->action != ACT_INFO && row->action != ACT_SLEEPLEFT)
-                m1_bind(win, row->name, on_row, row); /* an information row takes no tap */
-            if (row->action == ACT_INFO || row->action == ACT_SLEEPLEFT || row->action == ACT_SFDEL ||
-                row->action == ACT_CCLIST || row->action == ACT_SFOLD || row_value(row) || is_pick(row))
-                refresh = 1;
-        }
-        if (row->action == ACT_PCDIR) pcdir_row = widget_lookup(win, row->name, 1), pcrows = 1;
-        if (row->action == ACT_REGION) pcreg_row = widget_lookup(win, row->name, 1), pcrows = 1;
-        if (row->action == ACT_REGEN) {
-            regen_row = widget_lookup(win, row->name, 1);
-            regen_note = widget_lookup(win, "pod_note3", 1);
-            regen_show();
-            refresh = 1; /* back in front from the Sections page: the row follows Daily Mix */
-        }
-    }
-    if (pcrows) pcdir_show(); /* once both rows are this window's: never through a row of the page's last window */
-    if (index >= POD_PSMAXVOL_PAGE && index <= POD_PSBAL_PAGE)
-        refresh = 1; /* the loudness pages follow stock's words when they are back in front */
-    if (index == POD_SCROBBLING_PAGE || index == POD_LB_PAGE || index == POD_LF_PAGE)
-        refresh = 1; /* back in front: the page's rows and the scrobble.ini watch (on_page_fg) */
-    if (index == POD_WIFITRANSFER_PAGE)
-        refresh =
-            1; /* back in front: the address and the file server again (on_page_fg, patch/netservice.c wt_front) */
-    if (index == POD_LISTENS_PAGE)
-        refresh = 1; /* a page without rows: its period is loaded as it opens and again back in front (lspage_show) */
-    if (refresh) { /* the state the page shows, now and each time it is back in front */
-        pod_fg_prev[index] = pod_fg[index] == win ? pod_fg_prev[index] : pod_fg[index];
-        pod_fg[index] = win;
-        page_refresh(win, page);
-        widget_on(win, EVT_WINDOW_TO_FG, on_page_fg, (void *)(long)index);
-        widget_on(win, EVT_DESTROY, on_page_gone, win);
-    }
-    if (index == POD_LSRANK_PAGE)
-        lsrank_show(win); /* Listening Stats' ranking: the tapped row's rankings (patch/lspage.c) */
-    if (index == POD_WIFITRANSFER_PAGE)
-        wt_opened(win); /* stock's page init: the player stops, the file server starts (patch/netservice.c) */
-    if (index == POD_SLEEPTIMER_PAGE && refresh)
-        st_opened(win, index); /* Time Left follows the countdown while the page is in front (patch/sleeptimer.c) */
-    if (index == POD_BATTHIST_PAGE && refresh)
-        bhpage_opened(win,
-                      index); /* the History charts follow the recorder while the page is in front (patch/bhpage.c) */
-    if (index == POD_CACHE_PAGE)
-        homecover_cache_open(win, index); /* counts the cache folder in steps while the page is open */
-    if (index == POD_MENU_PAGE) {
-        menu_arrange(win, 0);
-        widget_on(win, EVT_WINDOW_TO_FG, on_menu_fg, win); /* back in front after the Main Menu page: arrange again */
-    } else if (index == POD_EXTRAS_PAGE) {
-        menu_arrange(win, 1);
-        home_extras_opened(win);
-        m1_bind(win, "btn_settings", on_settings,
-                (void *)0); /* the navbar's Settings button (a missing one: stock-safe, nothing happens) */
-    } else if (index == POD_MENUCFG_PAGE)
-        menu_custom_opened(win);
-    else if (index == POD_PULLDOWN_PAGE)
-        pulldown_page_opened(win);
-    else if (index == POD_EXTRASCFG_PAGE)
-        menu_extras_opened(win);
-    else if (index == POD_SECTIONS_PAGE)
-        menu_sections_opened(win);
-    else if (index == POD_PEQ_PAGE)
-        peq_opened(win);
-    else if (index == POD_PEQP_PAGE)
-        peqpage_opened(win);
-    else if (index == POD_PEQLIB_PAGE)
-        peqlib_opened(win);
-    else if (index == POD_TENBAND_PAGE)
-        tenband_opened(win);
-    else if (index == POD_TENCURVE_PAGE)
-        tencurve_opened(win);
-    else if (index == POD_TENPREAMP_PAGE)
-        tenpreamp_opened(win);
-    else if (index == POD_PEQBAND_PAGE)
-        peqband_opened(win);
-    else if (index == POD_DISPLAY_PAGE)
-        disp_opened(win); /* the brightness card: stock's slider handlers */
-    else if (index == POD_SCROBBLING_PAGE || index == POD_LB_PAGE || index == POD_LF_PAGE)
-        lb_opened(
-            win,
-            index == POD_LB_PAGE ? 1
-            : index == POD_LF_PAGE
-                ? 2
-                : 0); /* the card's scrobble.ini read again, and the upload's or a check's result while the page is up */
-    else if (index == POD_PSMAXVOL_PAGE)
-        ps_vol_opened(win, PS_VOL_MAX); /* stock's own slider and button handlers, bound to our widgets */
-    else if (index == POD_PSBOOTVOL_PAGE)
-        ps_vol_opened(win, PS_VOL_BOOT);
-    else if (index == POD_PSBAL_PAGE)
-        ps_vol_opened(win, PS_VOL_BAL);
-    else if (index == POD_PSXFADE_PAGE)
-        xfade_opened(win); /* the duration slider's handlers (after the refresh: setting it is not a change to save) */
-    else if (index == POD_VOLUME_PAGE)
-        volpage_opened(win); /* stock's volume handlers, bound to our widgets */
-    else if (index == POD_PLCOVER_PAGE)
-        plcpage_opened(win, index); /* the thumbnails and their taps */
-    { /* the Settings page is the way out to the grid; the menu may be the Home instance (no navbar) */
-        int entry = as_home && index == POD_ENTRY_PAGE;
-        if (index == POD_SETTINGS_PAGE || entry) home_menu_opened(win, index == POD_SETTINGS_PAGE, entry);
-    }
-    return 0;
+    if (index == POD_MENU_PAGE) return lvhome_open(as_home);
+    if (index == POD_EXTRAS_PAGE) return lvextras_open();
+    if (index == POD_LISTENS_PAGE) return lvstats_open();
+    if (index == POD_BATTHIST_PAGE) return lvbh_open();
+    if (index == POD_MENUCFG_PAGE) return lvedit_mainmenu_open();
+    if (index == POD_EXTRASCFG_PAGE) return lvedit_extras_open();
+    if (index == POD_SECTIONS_PAGE) return lvedit_sections_open();
+    if (index == POD_PULLDOWN_PAGE) return lvedit_pulldown_open();
+    if (index == POD_PEQ_PAGE) return lvpeq_open();
+    if (index == POD_TENBAND_PAGE) return lvpeq_tenband_open();
+    if (!as_home && lvset_handles(index)) return lvset_open(index);
+    return -1;
 }
+
+/* Home drawn by LVGL (patch/lvhome.c): the menu page's rows without their widgets. */
+const char *pod_menu_word(unsigned id, const char **icon) {
+    *icon = POD_MENU_ICONS[id];
+    return TR(POD_MENU_WORDS[id]);
+}
+void pod_menu_tap(unsigned id) { on_row((void *)&POD_PAGES[POD_MENU_PAGE].rows[id], (void *)0); }
 
 int m1plus_open_entry(void) { return open_page(POD_ENTRY_PAGE, 1); }
 
 /* The Lock Screen page, for stock's Display page Lock Screen row (patch/lockscreen.c lk_redirect): the normal instance, with Back. */
 int pod_open_lock(void) { return open_page(POD_LOCK_PAGE, 0); }
 
-/* Listening Stats' ranking, for a Most Played row (patch/lspage.c lsp_open_rank): the normal instance, with Back. */
-int pod_open_lsrank(void) { return open_page(POD_LSRANK_PAGE, 0); }
-
 /* Listening Stats, for the Home card (patch/lspage.c lhc_*): the normal instance, with Back; it opens on Week, this week. */
 int pod_open_listens(void) { return open_page(POD_LISTENS_PAGE, 0); }
-
-/* The preset page, for the Presets page's rows (patch/peqpage.c): the normal instance, with Back. */
-int pod_open_peqpage(void) { return open_page(POD_PEQP_PAGE, 0); }
 
 /* The Playback Settings page, for the pull-down's Playback tile (patch/pulldown.c): the normal instance, with Back. */
 int pod_open_playset(void) { return open_page(POD_PLAYSET_PAGE, 0); }
@@ -1321,8 +941,8 @@ int pod_open_playset(void) { return open_page(POD_PLAYSET_PAGE, 0); }
 /* The Settings root page, for the pull-down's Settings tile (patch/pulldown.c): the normal instance, with Back. */
 int pod_open_settings(void) { return open_page(POD_SETTINGS_PAGE, 0); }
 
-/* The Equalizer page, for the All Playback Settings Equalizer row (patch/peq_ui.c peq_open): the normal instance, with Back. */
-int pod_open_peq(void) { return open_page(POD_PEQ_PAGE, 0); }
+/* The Equalizer page: opens LVGL Equalizer directly. */
+int pod_open_peq(void) { return lvpeq_open(); }
 
 /* The Sleep Timer page, for Now Playing's More sheet row and the pull-down's Sleep Timer tile (patch/playmore.c, patch/pulldown.c): the normal instance, with Back. */
 int pod_open_sleeptimer(void) { return open_page(POD_SLEEPTIMER_PAGE, 0); }
@@ -1333,9 +953,6 @@ int pod_open_wifitransfer(void) { return open_page(POD_WIFITRANSFER_PAGE, 0); }
 /* The Volume page, for the status bar tap (patch/volume.c vol_tap_open): the normal instance, with Back. */
 int pod_open_volume(void) { return open_page(POD_VOLUME_PAGE, 0); }
 
-/* The Cover page, for the Songs page's Edit mode (patch/plcpage.c plcpage_open): the normal instance, with Back. */
-int pod_open_plcover(void) { return open_page(POD_PLCOVER_PAGE, 0); }
-
 /* The Gain picker, Max Volume and Volume & Sound, for open_shared and the Volume page's rows (patch/volume.c volpage_go): the normal instance, with Back. */
 int pod_open_psgain(void) { return open_page(POD_PSGAIN_PAGE, 0); }
 int pod_open_psmaxvol(void) { return open_page(POD_PSMAXVOL_PAGE, 0); }
@@ -1344,16 +961,8 @@ int pod_open_psvolume(void) { return open_page(POD_PSVOLUME_PAGE, 0); }
 /* The Audio Codec picker, for the Bluetooth page's codec row (patch/btpage.c): the normal instance, with Back. */
 int pod_open_btcodec(void) { return open_page(POD_BTCODEC_PAGE, 0); }
 
-/* The 10-Band editor and its Curve and Preamp pages (patch/tenband.c): the normal instance, with Back. */
-int pod_open_tenband(void) { return open_page(POD_TENBAND_PAGE, 0); }
-int pod_open_tencurve(void) { return open_page(POD_TENCURVE_PAGE, 0); }
-int pod_open_tenpreamp(void) { return open_page(POD_TENPREAMP_PAGE, 0); }
-
-/* The band page of a preset (patch/peqband.c): the normal instance, with Back. */
-int pod_open_peqband(void) { return open_page(POD_PEQBAND_PAGE, 0); }
-
-/* The Presets page, for the Equalizer page's Presets card (patch/peqlib.c): the normal instance, with Back. */
-int pod_open_peqlib(void) { return open_page(POD_PEQLIB_PAGE, 0); }
+/* The 10-Band editor: opens LVGL 10-Band EQ directly. */
+int pod_open_tenband(void) { return lvpeq_tenband_open(); }
 
 /* Recovery: while the boot guard's bad note exists the grid has no M1+ Music icon (it is boot-created), so the
  * Tidal icon (id 1) opens the menu (normal instance, with Back) to reach Settings > Developer > Boot to M1+ Music (Settings is

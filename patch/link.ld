@@ -11,7 +11,8 @@ SECTIONS {
   /* Writable state (Cover Flow's page and renderer): explicitly sectioned, so the compiler emits
    * it as zero-filled PROGBITS inside the file image rather than .bss. The segment stays
    * file-backed with memsz == filesz, so the loader maps it from demo like the code. */
-  .scratch : { *(.scratch*) }
+  /* LVGL's own state (tools/lvgl.py) goes the same way: a .bss placed here is written out as zeros. */
+  .scratch : { *(.scratch*) *liblvgl.a:*(.bss* .sbss* COMMON) }
   .bss : { *(.bss*) *(.sbss*) *(COMMON) }
   /DISCARD/ : { *(.comment) *(.note*) *(.pdr) *(.mdebug*) *(.MIPS.abiflags) *(.reginfo) *(.gnu.attributes) }
 }

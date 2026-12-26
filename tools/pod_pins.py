@@ -608,6 +608,7 @@ PODCAST_PINS = (   # (address, stock word, what it proves)
     (0x4e05c4, 0x3c1c0052, 'get_id3info prologue'), (0x4e05c8, 0x279c7f8c, 'get_id3info prologue'), (0x4e05cc, 0x0399e021, 'get_id3info prologue'),
     (0x4e0864, 0x26250404, 'get_id3info: addiu a1, s1, 0x404: toolsGetMusicInfo(0, id3 + 0x404, path) fills album / artist / title from the tags'),
     (0x4e086c, 0x0320f809, 'get_id3info: jalr toolsGetMusicInfo'),
+    (0x53ba20, 0x80430604, 'the information page: lb v1, 0x604(v0): the genre in playsong_id3info (patch/lvinfo.c)'), (0x53baa4, 0x8c420a84, 'the information page: lw v0, 0xa84(v0): the year'),
     (0x4e07ac, 0x8f99f384, 'get_id3info: lw t9, GOT strcpy (the call site the tag hook replaces)'), (0x4e07b0, 0x8f84aa5c, 'get_id3info: lw a0, GOT playsong_id3info'),
     (0x4e07b4, 0xae220400, 'get_id3info: sw v0, 0x400(s1): the CUE start into the struct'), (ID3_SITE, 0x0320f809, 'get_id3info: jalr strcpy(info, path): every fresh parse passes it, after toolsGetMusicInfo and the fallbacks of the fields'),
     (0x4e07bc, 0x8e05000c, 'get_id3info: lw a1, 0xc(s0) (delay slot): the record\'s path; s0 = the record, s1 = the struct'), (0x4e07c4, 0x8f99f58c, 'get_id3info: lw t9, GOT memset: song_name / song_artist are built after the site'),
@@ -686,6 +687,11 @@ TAPE_PINS = (   # (address, stock word, what it proves): the Tape page invalidat
     (0x66d014, 0x24060010, 'widget_invalidate: the rectangle is 16 bytes (rect_init, copied with memcpy 0x10): four 32 bit words x, y, w, h'),
 )
 LYRICS_PINS = (   # (address, stock word, what it proves): the stock lyric rows patch/lyrics.c reads (docs/modules/lyrics.md)
+    # the local lyric deque as patch/lvlyr.c reads it, through stock's own locked readers: entries of (second, text) at *0xa0f254
+    (0x5d4ae4, 0x3c1c0043, 'mclGetLyricSize prologue'), (0x5d4b24, 0x8c44f254, 'mclGetLyricSize: deque_size(*0xa0f254), between a lock and an unlock of 0xa0f260'),
+    (0x5d4978, 0x3c1c0043, 'mclGetLyricBuffer(i, buf, size) prologue'), (0x5d49b8, 0x0320f809, 'mclGetLyricBuffer: jalr pthread_mutex_lock'), (0x5d4a00, 0x8c470004, 'mclGetLyricBuffer: the text is the entry\'s word +4, snprintf "%s" into buf'),
+    (0x5d4a40, 0x3c1c0043, 'mclGetLyricTime(i) prologue'), (0x5d4a70, 0x0320f809, 'mclGetLyricTime: jalr pthread_mutex_lock'), (0x5d4ae0, 0x8c500000, 'mclGetLyricTime: the second is the entry\'s word 0'),
+    (0x5d7b2c, 0x0411f409, 'mclStartPlayer: bal mclLoadExLyric: the deque holds the started track\'s lines'), (0x5d7ef4, 0x0411f317, 'mclNextSong: bal mclLoadExLyric'),
     (0x4e0b50, 0x3c1c0052, 'get_playtime prologue'), (0x4e0b54, 0x279c7a00, 'get_playtime prologue'), (0x4e0b58, 0x0399e021, 'get_playtime prologue'),
     (0x7564ec, 0x6f726373, 'the string "scroll_lrc" (the list the stock timers fill)'), (0x7564f0, 0x6c5f6c6c, '"scroll_lrc"'), (0x7564f4, 0x00006372, '"scroll_lrc"'),
     (0x756530, 0x5f63726c, 'the string "lrc_time" (the int property of every lyric row)'), (0x756534, 0x656d6974, '"lrc_time"'),
@@ -1834,4 +1840,20 @@ BTAVRCP_PINS = (   # (address, stock word, what it proves)
     (0x4d3708, 0x8f82a9cc, 'sendBtHeadsetPlayStatus: lw v0, GOT bt_linkstatus (0xa07fa0)'),
     (0x4d3758, 0x8f99f180, 'sendBtHeadsetPlayStatus: lw t9, GOT btctl_notify_playback_status_changed'),
     (0x4d375c, 0x0320f809, 'sendBtHeadsetPlayStatus: jalr btctl_notify_playback_status_changed'),
+)
+# Shared Liquid Glass confirmation dialog (patch/lvconfirm.c, payload hook 57):
+#   - dialog_confirminfo_dialog_init (0x4732fc): replaces stock confirminfo_dialog with concentric pill-button Liquid Glass modal; falls back to stock on /mnt/mmc/m1plus-off or error.
+CONFIRMINFO_INIT = 0x4732fc
+CONFIRMINFO_INIT_PROLOGUE = (0x3c1c0059, 0x279c5254, 0x0399e021)
+CONFIRMINFO_PINS = (   # (address, stock word, what it proves)
+    (0x473308, 0x27bdff80, 'dialog_confirminfo_dialog_init: addiu sp, sp, -0x80 (the trampoline resumes here)'),
+    (0x473324, 0x10800039, 'dialog_confirminfo_dialog_init: beqz a0'),
+    (0x473338, 0x0320f809, 'dialog_confirminfo_dialog_init: jalr set_dialog_highlight'),
+    (0x473164, 0x24050004, 'btn_cancel click handler: dialog_quit(dlg, 4)'),
+    (0x4732dc, 0x24050014, 'btn_enter click handler: dialog_quit(dlg, 0x14) when checked'),
+    (0x4732e0, 0x2405000a, 'btn_enter click handler: dialog_quit(dlg, 0xa)'),
+    (0x4d1d20, 0x0320f809, 'page-init dispatcher: jalr strcmp(name, "dialog/confirminfo_dialog")'),
+    (0x4d1d24, 0x24a58840, 'its delay slot: a1 = "dialog/confirminfo_dialog"'),
+    (0x4d1d30, 0x8f99b690, 'page-init dispatcher: lw t9, GOT dialog_confirminfo_dialog_init'),
+    (0x4d1d38, 0x0320f809, 'page-init dispatcher: jalr dialog_confirminfo_dialog_init(window, ctx)'),
 )

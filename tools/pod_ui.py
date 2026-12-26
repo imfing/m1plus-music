@@ -314,6 +314,20 @@ def scroll_caption(name, y, h, size, colour):
     return w
 
 
+def build_lvgl_page(page, fullscreen=False):
+    """The window of the pages drawn by LVGL (patch/lvhost.c): one view, the window's size, that the payload paints and that takes every touch;
+    LVGL draws the navbar too. label_title is never seen (it names the page, as on every page)."""
+    props = [('name', page.name)] + ([('fullscreen', 'true')] if fullscreen else [])
+    root = Widget('window', 0, 0, 0, 0, props)
+    styled(root, STATES, 'bg_color', '#000000')
+    view = Widget('view', 0, 0, SCREEN_W, SCREEN_H if fullscreen else OFFSETS['WIN_H'], [('name', 'lv_view')])
+    styled(view, ('normal',), 'bg_color', '#000000')
+    title = hidden(Widget('label', 36, 14, 200, 22, [('name', 'label_title'), ('style', 'navbar_label_white'), pod_i18n.text_prop(page.title)]))
+    for st in ('normal', 'disable', 'focused'): styled(title, (st,), 'text_color', INK_RGB)
+    root.children = [view, title]
+    return root
+
+
 def build_cover_page(page):
     """Cover Flow's page: the covers frame, the scrolling album and artist captions under the
     covers, and the first-run cache build's progress label and Cancel button. patch/coverflow.c
@@ -1007,7 +1021,7 @@ def row_menu(queue=False, pins=False, album=False):
 
 
 def popup_menu():
-    """(scrim, card): an item's actions as a floating card under a navbar "..." (patch/rowmenu.c rowmenu_bind_popup; the library album page's "..."): the view-sort card's look (its glass vs_glass<n>
+    """(scrim, card): an item's actions as a floating card under a navbar "..." (patch/lvgl/lvmenu.c; the library album page's "..."): the view-sort card's look (its glass vs_glass<n>
     patch3_x, PL_CARD_RIGHT / PL_CARD_Y, 50 px rows, a 20 px glyph at the tick column's x and the 18 px label after it, as that card's action-only form) with the row menu's groups (rp_hair0..1, one
     hairline between two groups). RM_POPUP_ROWS rows; the payload words them, packs them, fits the width to the language and sizes the glass. Hidden AND insensitive until shown."""
     rows, rh = OFFSETS['RM_POPUP_ROWS'], VS_ROW_H
@@ -1459,7 +1473,7 @@ def build_songs_page(page):
     return root
 
 
-# The album page (patch/albumpage.c, docs/modules/album-page.md; the numbers are patch/offsets.inc AH_* and AB_*): the stock album page's design with our own glass controls. The list is the
+# The album page (patch/lvalbum.c, docs/modules/album-page.md; the numbers are patch/offsets.inc AH_* and AB_*): the stock album page's design with our own glass controls. The list is the
 # whole 450 px window (list_view > scroll_view + the mobile scroll bar, the library lists' structure) holding one content view, view_grid, that paints the cover, the tracks and
 # their press fill itself and holds the header's widgets: the title, the artist and the "year . N tracks" line (centred hscroll_labels that scroll a long text), the Shuffle disc (a
 # button, its picture the disc), the Play pill (a button, its picture the pill) with its glyph (an image) and its text (a label) over it, which the payload centres as a pair.
@@ -1488,7 +1502,7 @@ def album_navbar(page):
     title = hidden(Widget('label', NAV_TITLE_X, 14, NAV_VIEW_X - NAV_TITLE_X, 22, [('name', 'label_title'), ('style', 'navbar_label_white'), pod_i18n.text_prop(page.title)]))   # shown only in select mode (patch/selmode.c)
     return [title,
             ab_nav_button('btn_return', NAV_BACK_X, NAV_BACK_W, 'ah_nav_back', 'ah_nav_back_down'),
-            ab_nav_button('btn_more', NAV_VIEW_X, NAV_VIEW_W, 'pod_nav_more', 'pod_nav_more_down', hide=True),   # the capsule's left cap on the 214 slot: a source's page: the "..." card below (Download Album); the library's: the popup below (Pin Album, Add to Playlist, Play Next, Play After, Select; patch/albumpage.c ab_on_more)
+            ab_nav_button('btn_more', NAV_VIEW_X, NAV_VIEW_W, 'pod_nav_more', 'pod_nav_more_down', hide=True),   # the capsule's left cap on the 214 slot: a source's page: the "..." card below (Download Album); the library's: the popup below (Pin Album, Add to Playlist, Play Next, Play After, Select; patch/lvalbum.c)
             ab_nav_button('btn_backtoplayer', NAV_PLAY_X, NAV_PLAY_W, 'ah_nav_play', 'ah_nav_play_down'),
             selall_button()]
 
@@ -1517,7 +1531,7 @@ def build_album_page(page):
                 styled(lab, (st,), 'margin_left', '0')
                 styled(lab, (st,), 'margin_right', '0')
         kids.append(lab)
-        if name == 'ab_title':   # the title's second line (patch/albumpage.c ab_head_place: shown, and the lines under it moved down AH_TITLE_LH, when the title takes two)
+        if name == 'ab_title':   # the title's second line (patch/lvalbum.c: shown, and the lines under it moved down AH_TITLE_LH, when the title takes two)
             lab2 = Widget('hscroll_label', o['AH_TEXT_X'], o[y] + o['AH_TITLE_LH'], o['AH_TEXT_W'], o[h], [(k, 'ab_title2' if k == 'name' else v) for k, v in lab.props])
             kids.append(hidden(lab2))
     kids.append(ab_button('btn_shuffle', o['AH_SHUF_X'], o['AH_SHUF_W'], 'ah_shuffle', 'ah_shuffle_down'))
@@ -1537,8 +1551,8 @@ def build_album_page(page):
     root.children += style_labels(AB_STYLES)
     root.children.append(select_bar('sg_bar', [('sg_add', 'add'), ('sg_del', 'del')]))   # the select mode's capsule over the rows
     root.children.extend(album_navbar(page))   # the glass controls paint and take touches over the list
-    root.children.extend(view_sort_card(sort_keys=('Name',) * len(VS_SORT_KEYS), act_keys=('Download Album', 'Select'), act_glyphs=('pod_ic_vsdownload', 'pod_ic_vsselect')))   # a source's "..." card (patch/albumpage.c: Download Album, the first row)
-    root.children.extend(popup_menu())   # the library's "...": Pin Album, Add to Playlist, Play Next, Play After, Select (patch/albumpage.c ab_on_more)
+    root.children.extend(view_sort_card(sort_keys=('Name',) * len(VS_SORT_KEYS), act_keys=('Download Album', 'Select'), act_glyphs=('pod_ic_vsdownload', 'pod_ic_vsselect')))   # a source's "..." card (patch/lvalbum.c: Download Album, the first row)
+    root.children.extend(popup_menu())   # the library's "...": Pin Album, Add to Playlist, Play Next, Play After, Select (patch/lvalbum.c)
     root.children.extend(row_menu())   # last: the track rows' "..." menu (patch/rowmenu.c) covers the navbar too
     return root
 
@@ -3834,6 +3848,10 @@ def build_page(page):
         return build_radionp_page(page)
     if page.kind == 'folders':
         return build_folders_page(page)
+    if page.kind == 'lvgl':
+        return build_lvgl_page(page)
+    if page.kind == 'lvgl_fs':
+        return build_lvgl_page(page, fullscreen=True)
     if page.kind == 'lupick':
         return build_lupick_page(page)
     if page.kind == 'cards':
@@ -3930,9 +3948,20 @@ def build_page(page):
     return root
 
 
+# Only emit AWTK ui/*.bin assets that are still opened at runtime (the rest moved to LVGL).
+EMIT_ASSETS = frozenset({
+    'm1plus_lvgl',
+    'm1plus_lvgl_fs',
+})
+
+
+def _emit_pages(pages):
+    return [p for p in list(pages) + list(pod_pages.EXTRA_PAGES) if p.key in EMIT_ASSETS]
+
+
 def write_assets(rootfs, pages):
     out = []
-    for page in pages:
+    for page in _emit_pages(pages):
         root = build_page(page)
         data = awtk_ui.serialize(root)
         assert awtk_ui.parse(data).name == page.name, 'round-trip name mismatch'
@@ -4004,7 +4033,7 @@ def add_tidal_keyboard(rootfs):
 
 
 def asset_rels(pages):
-    return [f'{UI}/{p.key}.bin' for p in pages]
+    return [f'{UI}/{p.key}.bin' for p in _emit_pages(pages)]
 
 
 def main():
