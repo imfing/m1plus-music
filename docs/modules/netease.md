@@ -471,7 +471,7 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
   lyrics; list cache 1 MiB/file, 256 files, 16 MiB; page stack 8 frames.
 - Likes: max 8192 ids (hash table 16384 slots; ids beyond the cap are ignored), not persisted;
   Favorites resolves only page 0 of `/api/user/playlist` (a liked playlist beyond it is not found);
-  loading/failure shows no liked marks.
+  loading/failure shows no liked marks; risk-controlled songs can still fail Like (`524/405`).
 - Offline cache: see Offline cache for limits (8 GiB shared with download `.part`, 512 MiB/file,
   2048 entries, 2 MiB index, 32 MiB reserve; downloads cap 500 entries); files stay out of the
   library and survive Sign Out.
@@ -494,6 +494,5 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
   throughput/Bluetooth timing; lyrics line-synced, downloads serial, stream rows out of gapless
   preload, queues capped at 500.
 
-**Known gaps:** caches and resumes are verified only with mocked stock calls in Unicorn;
-partial downloads resume only while the app runs and after boot reload, list cache trims by
-mtime, liked set is memory-only per account.
+**Known gaps:** partial downloads resume only while the app runs and after boot reload, list
+cache trims by mtime, liked set is memory-only per account.
