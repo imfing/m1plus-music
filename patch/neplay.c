@@ -32,6 +32,8 @@ extern int stock_start_playqueue_trampoline(int idx);
 #define NE_SCROBBLE_GAP_MS 10000u
 #define NE_APPLY_MAX 4
 #define NE_LIKES_MAX 8
+#define NE_LIKES_TABLE 16384
+#define NE_LIKES_RETRY_MS 30000u
 #define NE_REC_FIRST 0x04
 #define NE_REC_RESERVED_A 0x1c
 #define NE_REC_RESERVED_B 0x20
@@ -107,6 +109,12 @@ static struct {
         unsigned char old;
     } blikes[NE_LIKES_MAX];
     int nblikes;
+    unsigned long long *liked_set;
+    unsigned likes_pending, likes_loaded;
+    unsigned likes_req_gen, likes_req_seq, like_edit_seq, likes_ver;
+    char likes_uid[NE_ID];
+    unsigned likes_auth;
+    unsigned likes_retry_ms;
     unsigned auth_gen_seen;
 } ne __attribute__((section(".scratch")));
 
@@ -141,6 +149,110 @@ static void ne_lock(void) { pthread_mutex_lock(ne.mu); }
 static void ne_unlock(void) { pthread_mutex_unlock(ne.mu); }
 static void toast_key(const char *key) { pod_toast(TR(key)); }
 
+static int like_key(const char *s, unsigned long long *out) {
+    if (!s || !s[0] || !out) return 0;
+    unsigned i = 0;
+    while (s[i] == '0') ++i;
+    if (!s[i]) return 0;
+    unsigned n = 0;
+    while (s[i + n]) {
+        if (s[i + n] < '0' || s[i + n] > '9') return 0;
+        ++n;
+    }
+    if (n > 20) return 0;
+    if (n == 20) {
+        static const char umax[] = "18446744073709551615";
+        for (unsigned k = 0; k < 20; ++k) {
+            if (s[i + k] != umax[k]) {
+                if (s[i + k] > umax[k]) return 0;
+                break;
+            }
+        }
+    }
+    unsigned long long x = 0;
+    for (unsigned k = 0; k < n; ++k) x = x * 10 + (unsigned)(s[i + k] - '0');
+    if (!x) return 0;
+    *out = x;
+    return 1;
+}
+
+static unsigned like_hash(unsigned long long k) {
+    unsigned h = (unsigned)(k ^ (k >> 32));
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return h & (NE_LIKES_TABLE - 1);
+}
+
+static int like_set_has_locked(unsigned long long key) {
+    if (!key || !ne.liked_set) return 0;
+    unsigned idx = like_hash(key);
+    for (unsigned n = 0; n < NE_LIKES_TABLE; ++n) {
+        unsigned long long v = ne.liked_set[idx];
+        if (!v) return 0;
+        if (v == key) return 1;
+        idx = (idx + 1) & (NE_LIKES_TABLE - 1);
+    }
+    return 0;
+}
+
+static int like_set_put_locked(unsigned long long key, int present) {
+    if (!key || !ne.liked_set) return 0;
+    unsigned idx = like_hash(key);
+    int tomb = -1;
+    for (unsigned n = 0; n < NE_LIKES_TABLE; ++n) {
+        unsigned long long v = ne.liked_set[idx];
+        if (v == key) {
+            if (present) return 0;
+            ne.liked_set[idx] = ~0ULL;
+            return 1;
+        }
+        if (!v) {
+            if (!present) return 0;
+            ne.liked_set[tomb >= 0 ? (unsigned)tomb : idx] = key;
+            return 1;
+        }
+        if (v == ~0ULL && tomb < 0) tomb = (int)idx;
+        idx = (idx + 1) & (NE_LIKES_TABLE - 1);
+    }
+    return 0;
+}
+
+/* Set the visible liked state of one song in the hash set, browse entries and active slots; 1 when it changed. */
+static int like_apply_locked(const char *sid, int liked) {
+    if (!sid || !sid[0]) return 0;
+    int changed = 0;
+    unsigned long long key;
+    if (like_key(sid, &key) && like_set_put_locked(key, liked)) changed = 1;
+    for (int i = 0; i < ne.nbrowse; ++i)
+        if (!strcmp(ne.browse[i].song_id, sid) && ne.browse[i].liked != (unsigned char)liked) {
+            ne.browse[i].liked = (unsigned char)liked;
+            changed = 1;
+        }
+    if (ne.active && ne.slots)
+        for (int i = 0; i < ne.nslots; ++i)
+            if (!strcmp(ne.slots[i].song_id, sid) && ne.slots[i].liked != (unsigned char)liked) {
+                ne.slots[i].liked = (unsigned char)liked;
+                changed = 1;
+            }
+    if (changed) ne.likes_ver++;
+    return changed;
+}
+
+static void like_reset_locked(void) {
+    if (ne.liked_set) memset(ne.liked_set, 0, NE_LIKES_TABLE * sizeof *ne.liked_set);
+    ne.likes_pending = 0;
+    ne.likes_loaded = 0;
+    ne.likes_req_gen = 0;
+    ne.likes_req_seq = 0;
+    ne.likes_uid[0] = 0;
+    ne.likes_auth = 0;
+    ne.likes_retry_ms = 0;
+    ne.likes_ver++;
+}
+
 /* Browse like state belongs to the signed-in account: clear it and abandon its pending likes when auth_gen changes. */
 static void ne_browse_sync(void) {
     unsigned g = ne_auth_gen();
@@ -153,6 +265,7 @@ static void ne_browse_sync(void) {
         ne.nbrowse = 0;
         memset(ne.blikes, 0, sizeof ne.blikes);
         ne.nblikes = 0;
+        like_reset_locked();
     }
     ne_unlock();
 }
@@ -457,7 +570,6 @@ static void prep_finish(unsigned now) {
         active[out].rec_id = base + out;
         active[out].resolved_ms = now;
         active[out].live_idx = -1;
-        active[out].liked = 0;
         active[out].dirty = 0;
         active[out].queued = 0;
         active[out].has_url = s->has_url;
@@ -489,6 +601,10 @@ static void prep_finish(unsigned now) {
     ne.slots = active;
     ne.nslots = (int)out;
     ne.base = base;
+    for (int i = 0; i < (int)out; ++i) {
+        unsigned long long key;
+        active[i].liked = (unsigned char)(like_key(active[i].song_id, &key) && like_set_has_locked(key) ? 1 : 0);
+    }
     ne.gen = gen;
     ne.active = 1;
     ne.seen = 0;
@@ -772,10 +888,13 @@ static void process_like_result(ne_result_t *r) {
     ne_lock();
     for (int i = 0; i < ne.nlikes; ++i)
         if (ne.likes[i].gen == r->gen) {
-            if (fail) {
+            char sid[NE_ID];
+            nl_copy(sid, sizeof sid, ne.likes[i].song_id, n_len(ne.likes[i].song_id));
+            if (!sid[0]) {
                 ne_slot_t *s = slot_of(ne.likes[i].rec_id);
-                if (s) s->liked = ne.likes[i].old;
+                if (s) nl_copy(sid, sizeof sid, s->song_id, n_len(s->song_id));
             }
+            if (fail && sid[0]) like_apply_locked(sid, ne.likes[i].old);
             for (int k = i + 1; k < ne.nlikes; ++k) ne.likes[k - 1] = ne.likes[k];
             ne.nlikes--;
             found = 1;
@@ -784,13 +903,7 @@ static void process_like_result(ne_result_t *r) {
     if (!found)
         for (int i = 0; i < ne.nblikes; ++i)
             if (ne.blikes[i].gen == r->gen) {
-                if (fail) {
-                    for (int b = 0; b < ne.nbrowse; ++b)
-                        if (!strcmp(ne.browse[b].song_id, ne.blikes[i].song_id)) {
-                            ne.browse[b].liked = ne.blikes[i].old;
-                            break;
-                        }
-                }
+                if (fail) like_apply_locked(ne.blikes[i].song_id, ne.blikes[i].old);
                 for (int k = i + 1; k < ne.nblikes; ++k) ne.blikes[k - 1] = ne.blikes[k];
                 ne.nblikes--;
                 found = 1;
@@ -798,6 +911,38 @@ static void process_like_result(ne_result_t *r) {
             }
     ne_unlock();
     if (fail && found) toast_key("Try Again");
+}
+
+static void process_likes_result(ne_result_t *r) {
+    ne_browse_sync();
+    unsigned now = (unsigned)time_now_ms();
+    ne_lock();
+    if (ne.likes_pending && r->gen == ne.likes_req_gen && ne.likes_auth == ne.auth_gen_seen) {
+        ne.likes_pending = 0;
+        if (r->code != NE_OK) {
+            ne.likes_retry_ms = now + NE_LIKES_RETRY_MS;
+        } else if (ne.likes_req_seq != ne.like_edit_seq) {
+            ne.likes_retry_ms = now;
+        } else if (ne.liked_set) {
+            memset(ne.liked_set, 0, NE_LIKES_TABLE * sizeof *ne.liked_set);
+            int n = r->nlikes;
+            if (n > NE_LIKES_SET_MAX) n = NE_LIKES_SET_MAX;
+            if (n < 0) n = 0;
+            for (int i = 0; i < n; ++i)
+                if (r->likes[i]) like_set_put_locked(r->likes[i], 1);
+            ne.likes_loaded = 1;
+            ne.likes_retry_ms = 0;
+            if (ne.active && ne.slots)
+                for (int i = 0; i < ne.nslots; ++i) {
+                    unsigned long long key;
+                    ne.slots[i].liked =
+                        (unsigned char)(like_key(ne.slots[i].song_id, &key) && like_set_has_locked(key) ? 1 : 0);
+                }
+            ne.likes_ver++;
+        } else
+            ne.likes_retry_ms = now;
+    }
+    ne_unlock();
 }
 
 static void apply_pending(unsigned now, int *jump_idx) {
@@ -1114,20 +1259,86 @@ static const char *like_song(void *rec) {
     return s && s[0] && strlen(s) < NE_ID ? s : (const char *)0;
 }
 
+int ne_liked(const char *song_id) {
+    unsigned long long key;
+    if (!like_key(song_id, &key)) return 0;
+    ne_browse_sync();
+    ne_lock();
+    int r = like_set_has_locked(key);
+    ne_unlock();
+    return r;
+}
+
+unsigned ne_likes_gen(void) {
+    ne_lock();
+    unsigned g = ne.likes_ver;
+    ne_unlock();
+    return g;
+}
+
+static int ne_uid_ok(const char *s) {
+    if (!s || !s[0]) return 0;
+    for (unsigned i = 0; s[i]; ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (i + 1 >= NE_ID) return 0;
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+void ne_likes_need(const char *uid) {
+    ne_browse_sync();
+    if (!ne_uid_ok(uid) || home_off()) return;
+    unsigned now = (unsigned)time_now_ms();
+    unsigned gen = 0;
+    int send = 0;
+    ne_lock();
+    if (ne.likes_uid[0] && strcmp(ne.likes_uid, uid) != 0) like_reset_locked();
+    if (!ne.likes_loaded && !ne.likes_pending && ne.nlikes + ne.nblikes == 0 &&
+        (!ne.likes_retry_ms || (int)(now - ne.likes_retry_ms) >= 0)) {
+        if (!ne.liked_set) ne.liked_set = (unsigned long long *)calloc(NE_LIKES_TABLE, sizeof *ne.liked_set);
+        if (ne.liked_set) {
+            nl_copy(ne.likes_uid, sizeof ne.likes_uid, uid, n_len(uid));
+            ne.likes_auth = ne.auth_gen_seen;
+            ne.likes_pending = 1;
+            ne.likes_req_seq = ne.like_edit_seq;
+            gen = ++ne.req_seq;
+            ne.likes_req_gen = gen;
+            send = 1;
+        }
+    }
+    ne_unlock();
+    if (!send) return;
+    int r = ne_api_likes(uid, gen);
+    if (r != NE_OK) {
+        ne_lock();
+        if (ne.likes_pending && ne.likes_req_gen == gen) {
+            ne.likes_pending = 0;
+            ne.likes_retry_ms = (unsigned)time_now_ms() + NE_LIKES_RETRY_MS;
+        }
+        ne_unlock();
+    }
+}
+
 int ne_rec_liked(void *rec) {
     if (!rec) return 0;
     unsigned id = unsigned_at(rec, REC_ID);
     if (id == NE_LIKE_REC_ID) {
         const char *song = like_song(rec);
-        int r = 0;
         if (!song) return 0;
         ne_browse_sync();
         ne_lock();
+        int r = -1;
         for (int i = 0; i < ne.nbrowse; ++i)
             if (!strcmp(ne.browse[i].song_id, song)) {
                 r = ne.browse[i].liked;
                 break;
             }
+        if (r < 0) {
+            unsigned long long key;
+            r = like_key(song, &key) ? like_set_has_locked(key) : 0;
+        }
         ne_unlock();
         return r;
     }
@@ -1143,6 +1354,8 @@ static int like_toggle_browse(void *rec) {
     if (!song) return -1;
     char sid[NE_ID];
     nl_copy(sid, sizeof sid, song, n_len(song));
+    unsigned long long key;
+    int valid = like_key(sid, &key);
     ne_lock();
     int idx = -1;
     for (int i = 0; i < ne.nbrowse; ++i)
@@ -1159,18 +1372,17 @@ static int like_toggle_browse(void *rec) {
         memset(&ne.browse[idx], 0, sizeof ne.browse[idx]);
         nl_copy(ne.browse[idx].song_id, sizeof ne.browse[idx].song_id, sid, n_len(sid));
     }
-    unsigned char old = ne.browse[idx].liked, want = (unsigned char)!old;
-    ne.browse[idx].liked = want;
+    if (valid && !ne.liked_set) ne.liked_set = (unsigned long long *)calloc(NE_LIKES_TABLE, sizeof *ne.liked_set);
+    unsigned char old = valid && ne.liked_set ? (unsigned char)like_set_has_locked(key) : ne.browse[idx].liked;
+    unsigned char want = (unsigned char)!old;
+    ne.like_edit_seq++;
+    like_apply_locked(sid, want);
     unsigned gen = ++ne.req_seq;
     ne_unlock();
     int r = ne_api_like(sid, want ? 1 : 0, gen);
     if (r != NE_OK) {
         ne_lock();
-        for (int i = 0; i < ne.nbrowse; ++i)
-            if (!strcmp(ne.browse[i].song_id, sid) && ne.browse[i].liked == want) {
-                ne.browse[i].liked = old;
-                break;
-            }
+        like_apply_locked(sid, old);
         ne_unlock();
         toast_key("Try Again");
         return -1;
@@ -1211,15 +1423,18 @@ int ne_like_toggle(void *rec) {
     }
     old = s->liked;
     want = (unsigned char)!old;
-    s->liked = want;
     nl_copy(song, sizeof song, s->song_id, n_len(s->song_id));
+    unsigned long long key;
+    if (like_key(song, &key) && !ne.liked_set)
+        ne.liked_set = (unsigned long long *)calloc(NE_LIKES_TABLE, sizeof *ne.liked_set);
+    ne.like_edit_seq++;
+    like_apply_locked(song, want);
     gen = ++ne.req_seq;
     ne_unlock();
     int r = ne_api_like(song, want ? 1 : 0, gen);
     if (r != NE_OK) {
         ne_lock();
-        ne_slot_t *s2 = slot_of(id);
-        if (s2 && s2->liked == want) s2->liked = old;
+        like_apply_locked(song, old);
         ne_unlock();
         toast_key("Try Again");
         return -1;
@@ -1229,7 +1444,7 @@ int ne_like_toggle(void *rec) {
     if (s && ne.nlikes < NE_LIKES_MAX) {
         ne.likes[ne.nlikes].gen = gen;
         ne.likes[ne.nlikes].rec_id = id;
-        ne.likes[ne.nlikes].song_id[0] = 0;
+        nl_copy(ne.likes[ne.nlikes].song_id, NE_ID, song, n_len(song));
         ne.likes[ne.nlikes].old = old;
         ne.likes[ne.nlikes].browse = 0;
         ne.nlikes++;
@@ -1641,6 +1856,10 @@ static void ne_play_step_inner(unsigned now_ms) {
     }
     while (ne_api_take_kind(NE_KIND_LIKE, &r)) {
         process_like_result(&r);
+        ne_result_free(&r);
+    }
+    while (ne_api_take_kind(NE_KIND_LIKES, &r)) {
+        process_likes_result(&r);
         ne_result_free(&r);
     }
     while (ne_api_take_kind(NE_KIND_SCROBBLE, &r)) ne_result_free(&r);

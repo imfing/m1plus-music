@@ -999,6 +999,116 @@ def likes_api_tests(ctx):
                f'likes {label}: code {want} and freed ({res})')
 
 
+def likes_state_tests(ctx):
+    """Liked-songs state in neplay: fetch/retry/stale/rollback, slot initialization and auth reset."""
+    expect = ctx.expect
+    JAR = 'MUSIC_U=token; __csrf=csrf'
+
+    def liked(m, sid):
+        return _s32(m.call(PSYMS['ne_liked'], a0=m.cstr(sid), count=1_000_000))
+
+    def need(m, uid='42'):
+        m.call(PSYMS['ne_likes_need'], a0=m.cstr(uid), count=5_000_000)
+
+    def step(m, now=1000):
+        m.call(PSYMS['ne_play_step'], a0=now, count=80_000_000)
+
+    m = api_m([_body({'code': 200, 'ids': [1001, '1002']})], jar=JAR)
+    need(m)
+    expect(liked(m, '1001') == 0, 'likes are unliked before the fetch result is consumed')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the likes fetch runs')
+    step(m)
+    expect(liked(m, '1001') == 1 and liked(m, '1002') == 1 and liked(m, '1003') == 0 and liked(m, 'abc') == 0,
+           'the consumed likes fetch fills the set (unknown and non-numeric ids are unliked)')
+    expect(len(m.site.reqs) == 1, 'one likes request was sent')
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and len(m.site.reqs) == 1,
+           'a loaded likes set queues no second request')
+
+    # failed fetch: back off 30 s before retrying
+    m = api_m([{'rc': 0, 'code': 500, 'body': b''}, _body({'code': 200, 'ids': [1001]})], jar=JAR)
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the failing likes fetch runs')
+    step(m)
+    expect(liked(m, '1001') == 0, 'a failed fetch leaves the set empty')
+    m.clock += 29999
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=1_000_000) == 0 and len(m.site.reqs) == 1,
+           'a failed fetch is not retried before NE_LIKES_RETRY_MS')
+    m.clock += 1
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1 and len(m.site.reqs) == 2, 'the fetch retries at 30 s')
+    step(m)
+    expect(liked(m, '1001') == 1, 'the retried fetch fills the set')
+
+    # a stale fetch must not overwrite an optimistic toggle made while it was in flight
+    m = api_m([_body({'code': 200, 'ids': [1001]}), _body({'code': 200}), _body({'code': 200, 'ids': [1001, 1003]})], jar=JAR)
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the first likes fetch runs')
+    like_rec = m.record(rid=0x7e000000, name='1003')
+    expect(_s32(m.call(PSYMS['ne_like_toggle'], a0=like_rec, count=5_000_000)) == 1, 'a like starts before the stale fetch is consumed')
+    step(m, 1000)
+    expect(liked(m, '1001') == 0 and liked(m, '1003') == 1,
+           'the stale fetch is discarded and the optimistic like stays')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the like job runs')
+    step(m, 1100)
+    need(m)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the replacement likes fetch runs')
+    step(m, 1200)
+    expect(liked(m, '1001') == 1 and liked(m, '1003') == 1, 'the replacement fetch loads the new set')
+
+    # failed unlike rolls the set back and toasts
+    m = api_m([_body({'code': 200, 'ids': [1001]}), {'rc': 0, 'code': 500, 'body': b''}], jar=JAR)
+    need(m)
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    step(m)
+    rec = m.record(rid=0x7e000000, name='1001')
+    expect(liked(m, '1001') == 1 and m.call(PSYMS['ne_rec_liked'], a0=rec, count=1_000_000) == 1,
+           'a loaded like is visible on a browse record')
+    expect(_s32(m.call(PSYMS['ne_like_toggle'], a0=rec, count=5_000_000)) == 0, 'unlike is optimistic')
+    expect(liked(m, '1001') == 0 and m.call(PSYMS['ne_rec_liked'], a0=rec, count=1_000_000) == 0, 'unlike clears the optimistic state')
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    step(m, 1100)
+    tt = toasts(m)
+    lk, rl = liked(m, '1001'), m.call(PSYMS['ne_rec_liked'], a0=rec, count=1_000_000)
+    expect(lk == 1 and rl == 1 and 'Try Again' in tt,
+           f'a failed unlike restores the set and browse state and toasts ({lk}, {rl}, {tt})')
+
+    # playback slots initialize their liked flag from the loaded set
+    m = play_m([_body({'code': 200, 'ids': [1001]}), _url_answer(['1001', '1002'])], jar=JAR)
+    need(m)
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    step(m)
+    rows = _rows_buf(m, _specs([1001, 1002]))
+    expect(_s32(m.call(PSYMS['ne_play_start'], a0=rows, a1=2, a2=0, a3=0, count=20_000_000)) == 0, 'the session starts')
+    expect(_prep_run(m, 1000) and m.played is not None, 'the session prepares')
+    recs, _ = m.played
+    expect(m.call(PSYMS['ne_rec_liked'], a0=recs[0], count=1_000_000) == 1
+           and m.call(PSYMS['ne_rec_liked'], a0=recs[1], count=1_000_000) == 0,
+           'slots initialize liked from the loaded set')
+    m.site.answers = [_body({'code': 200})]
+    expect(_s32(m.call(PSYMS['ne_like_toggle'], a0=recs[1], count=5_000_000)) == 1
+           and liked(m, '1002') == 1 and m.call(PSYMS['ne_rec_liked'], a0=recs[1], count=1_000_000) == 1,
+           'toggling a slot updates the set and the slot')
+
+    # logout/auth generation change clears the set; a new account does not inherit it
+    m = api_m([_body({'code': 200, 'ids': [1001]})], jar=JAR)
+    need(m)
+    m.call(PSYMS['ne_api_step'], count=100_000_000)
+    step(m)
+    expect(liked(m, '1001') == 1, 'likes loaded before logout')
+    m.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    m.call(PSYMS['ne_api_logout'], a0=50, count=2_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'logout runs')
+    step(m, 1500)
+    expect(liked(m, '1001') == 0, 'auth reset clears the liked set')
+    m.site.answers = [_body({'code': 200, 'ids': [2001]})]
+    need(m, '77')
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the new account likes fetch runs')
+    step(m, 1600)
+    expect(liked(m, '1001') == 0 and liked(m, '2001') == 1, 'a new account does not inherit the old liked set')
+
+
 def login_tests(ctx):
     """QR login flows, cookie persistence/403 handling, manual cookie import and guards."""
     expect = ctx.expect
@@ -9406,6 +9516,6 @@ def audit2_fix_tests(ctx):
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
-            likes_api_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
+            likes_api_tests, likes_state_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
             cached_group_tests, audit_fix_tests, audit2_fix_tests]
