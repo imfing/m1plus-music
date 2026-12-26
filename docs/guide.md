@@ -171,7 +171,9 @@ Out** in the account view removes it and stops NetEase playback.
 Browse **Recommendations** (recommended playlists and daily songs), **Charts** (official main
 charts and other charts), **Artists** (filter by area, type and initial; open an artist for
 **Hot Songs** and **Albums**), **Podcasts** (your subscriptions and popular shows) and **My Music**
-(recently played, created and saved playlists, and albums). On **Artists**, pick an area (All,
+(**Favorites**, recently played, created and saved playlists, and albums). Liked NetEase songs show
+a small grey star after their title in lists and on the Queue page; **My Music → Favorites** opens
+your liked playlist. On **Artists**, pick an area (All,
 Chinese, Western, Japanese, Korean, Other), type (All, Male, Female, Group) and initial (Popular
 by default, A–Z or #); tapping an artist shows **Hot Songs** and **Albums** (with release years;
 tap an album to open its songs). On an album opened from an artist, tap **...** and **Add to My
@@ -179,6 +181,7 @@ Albums** to save it under **My Music → Albums**; in an album opened from My Al
 **Remove from My Albums** and confirm to remove it. Tapping a track
 plays it directly over the internet; playlist, album and artist hot-song pages also have **Play**
 and **Shuffle**. Tap **...** on a track for **Play Now** or **Like / Unlike**.
+Like state follows your NetEase account and is not saved on the card.
 Choose **Audio Quality** in **NetEase Cloud Music → “...” → Settings**: Standard, Higher, Very
 High, Lossless (default), Hi-Res or Master. The service may return a lower quality for a track;
 the actual level is shown in the track details.

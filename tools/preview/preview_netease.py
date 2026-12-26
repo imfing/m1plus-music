@@ -5,9 +5,9 @@
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
 with a long Chinese nickname and six rows, the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
-the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1, the chart category page,
+the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1 (Favorites first), the chart category page,
 a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
-Quality and NetEase Cache pickers in English and Chinese, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
+Quality and NetEase Cache pickers in English and Chinese, the liked-row stars and Favorites list (no stars) plus Cached Songs tracks, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
 import argparse, os, sys
 from PIL import Image, ImageDraw
@@ -64,7 +64,12 @@ def _cover(s, im, color, x, y, side):
     im.alpha_composite(PI.rounded(PI.sample_cover(PI.ALBUMS[color][2], side), O['LIST_R']), (x, y))
 
 
-def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), dots=False):
+def _star(s, im, x, title, y):
+    """The grey 10 px liked star after a fitted title (patch/favset.c fs_star_after)."""
+    PI.fav_star(s, im, x, title, 20, y + TITLE_Y, TITLE_H)
+
+
+def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), dots=False, fav=False):
     d = ImageDraw.Draw(im)
     if art:
         ic = s.img(art)
@@ -93,7 +98,9 @@ def _row(s, im, y, h, title, sub, art=None, cover=None, chev=True, badge=(), dot
         text_r = right
     d.rectangle((TEXT_X, y + h - 1, TEXT_END, y + h - 1), fill=HAIR)
     if sub is not None:
-        s.text(im, TEXT_X, y + TITLE_Y + TITLE_H / 2, s.clip(title, 20, text_r - TEXT_X), 20, INK)
+        shown = s.clip(title, 20, text_r - TEXT_X - (O['FS_STAR_ROOM'] if fav else 0))
+        s.text(im, TEXT_X, y + TITLE_Y + TITLE_H / 2, shown, 20, INK)
+        if fav: _star(s, im, TEXT_X, shown, y)
         s.text(im, TEXT_X, y + SUB_Y + SUB_H / 2, s.clip(sub, 18, text_r - TEXT_X), 18, GREY)
     else:
         s.text(im, TEXT_X, y + (h - TITLE_H) / 2 + TITLE_H / 2, s.clip(title, 20, text_r - TEXT_X), 20, INK)
@@ -214,7 +221,7 @@ def _artist_albums(s):
 def _mymusic(s):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
     _title(s, im, tr(s, 'My Music'))
-    for i, (key, art) in enumerate((('Recently Played', 'pod_ic_recent'), ('Created Playlists', 'pod_ic_playlists'), ('Subscribed Playlists', 'pod_ic_fav'), ('Albums', 'pod_ic_albums'))):
+    for i, (key, art) in enumerate((('Favorites', 'pod_ic_fav'), ('Recently Played', 'pod_ic_recent'), ('Created Playlists', 'pod_ic_playlists'), ('Subscribed Playlists', 'pod_ic_fav'), ('Albums', 'pod_ic_albums'))):
         _row(s, im, MENU_TOP + i * ROW, ROW, tr(s, key), None, art=art)
     return im
 
@@ -236,9 +243,9 @@ def _charts(s):
     return im
 
 
-def _tracks(s):
+def _tracks(s, favorites=False):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
-    _title(s, im, 'Chill Favorites')
+    _title(s, im, tr(s, 'Favorites') if favorites else 'Chill Favorites')
     for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
         PS.pill(s, im, x, NAV + O['SG_PILL_Y'], tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
     tracks = [
@@ -248,7 +255,8 @@ def _tracks(s):
         ('Trial Track', 'New Band', 4, ('TRIAL',)),
     ]
     for i, (title, sub, color, badges) in enumerate(tracks):
-        _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, badge=badges, dots=True)
+        _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, badge=badges, dots=True,
+             fav=(not favorites and i in (0, 2)))
     y = TRACK_TOP + len(tracks) * TRACK + 4
     s.text(im, TEXT_X, y + 10, tr(s, 'Showing first 1000 tracks'), 18, GREY)
     return im
@@ -265,6 +273,18 @@ def _cached(s):
     for i, (title, sub, art, _) in enumerate(rows):
         _row(s, im, top + i * TRACK, TRACK, title, sub, art=art)
     s.text(im, TEXT_X, top + len(rows) * TRACK + 4 + 10, '8 songs · 12 MB', 18, GREY)
+    return im
+
+
+def _cached_tracks(s):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    _title(s, im, 'Kind of Blue')
+    for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
+        PS.pill(s, im, x, NAV + O['SG_PILL_Y'], tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
+    tracks = [('So What', 'Miles Davis', 0, (), True), ('Freddie Freeloader', 'Miles Davis', 0, (), False),
+              ('Blue in Green', 'Miles Davis', 0, (), True), ('All Blues', 'Miles Davis', 0, (), False)]
+    for i, (title, sub, color, badges, fav) in enumerate(tracks):
+        _row(s, im, TRACK_TOP + i * TRACK, TRACK, title, sub, cover=color, badge=badges, dots=True, fav=fav)
     return im
 
 
@@ -324,7 +344,9 @@ def main():
         ('netease-chart-categories', _chart_categories(s)),
         ('netease-charts', _charts(s)),
         ('netease-tracks', _tracks(s)),
+        ('netease-favorites', _tracks(s, favorites=True)),
         ('netease-cached', _cached(s)),
+        ('netease-cached-tracks', _cached_tracks(s)),
         ('netease-settings-en', settings_en),
         ('netease-settings-zh', settings_zh),
         ('netease-quality-en', picker_en),

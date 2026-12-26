@@ -40,7 +40,7 @@ When the block above the header is there (folder playback: "Earlier tracks"; a l
 with History: "History") every y here is the block's height further down, and the page opens
 scrolled to the header.
 
-- **Up Next** is the tracks after the play position in queue order, which is the real play order. A favourite's row has a grey star after its title, also on the earlier tracks of folder playback ([favset](favset.md)).
+- **Up Next** is the tracks after the play position in queue order, which is the real play order. A favourite's row has a grey star after its title, also on the earlier tracks of folder playback ([favset](favset.md)); NetEase Up Next rows take theirs from `ne_rec_liked` (the playing header, History and Subsonic rows keep their rules).
   The playing track is only in the header. Row text follows the stock drawer (CUE track or no
   title: file name). Empty: "No upcoming songs".
 - **Decision: no Shuffle placeholder.** Turning Shuffle on shuffles the queue in place
