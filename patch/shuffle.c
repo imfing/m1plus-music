@@ -40,9 +40,9 @@
 #include "nextalbum.h"
 #include "songops.h"
 #include "qsave.h"
+#include "lvhost.h"
 
 #define P(r, off) (*(char **)((char *)(r) + (off)))
-#define I(r, off) (*(int *)((char *)(r) + (off)))
 
 enum { SHUFFLE_SONGS = 0, SHUFFLE_ALBUMS = 1, SHUFFLE_FOLDERS = 2 }; /* tools/pod_pages.py */
 
@@ -65,13 +65,14 @@ static const char *str(void *r, int field) {
     return s ? s : "";
 }
 
-/* The stock one-line message box, as the Songs page shows "file not found" (@0x52758c). */
+/* Non-blocking LVGL floating toast when an LVGL window is active; stock one-line message box otherwise. */
 static void toast_ms(const char *text, int ms) {
     struct {
         int kind, ms;
         char text[MSGINFO_TEXT], text2[MSGINFO_TEXT];
     } info;
     unsigned i;
+    if (lvh_toast(text, ms)) return;
     memset(&info, 0, sizeof info);
     info.kind = MSGINFO_KIND;
     info.ms = ms;
@@ -853,7 +854,7 @@ int shuffle_play(int kind) {
     return 0;
 }
 
-/* The album page's and the Songs page's Play and Shuffle buttons (patch/albumpage.c, patch/songs.c)
+/* The album page's and the Songs page's Play and Shuffle buttons (patch/lvalbum.c, patch/lvsongs.c)
  * use the same generator, message box and play-mode setters as the rows above: Shuffle turns the
  * flag on, Play turns it off (and Repeat one into List play), so Now Playing plays what was asked for. */
 unsigned pod_rand(unsigned n) { return rand_below(n); }

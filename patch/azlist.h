@@ -30,28 +30,21 @@ typedef struct {
     unsigned sec_start[SG_MAX_SEC]; /* the first row of each section */
     unsigned char sec_letter[SG_MAX_SEC];
     /* Sections that are years (az_year_sections: the Albums page's Year order): sec_year[s] is section s's year (0: the last section, "Unknown"; years 2: its decade or century key); the rail has nrail entries (decades from 1900, centuries before), each a first
-     * section (rail_sec) and a four-digit label (rail_label); fewer than two entries: no rail (az_rail_on). 0 years: letters. */
+     * section (rail_sec) and a four-digit label (rail_label); fewer than two entries: no rail. 0 years: letters. */
     int years, nrail;
     unsigned short sec_year[SG_MAX_SEC];
     unsigned char rail_sec[SG_RAIL_ITEMS];
     unsigned short rail_label[SG_RAIL_ITEMS];
-    int bub_small; /* the bubble's letter label is at the smaller year size */
     int grab, rail_on,
         rail_i; /* a finger holds the rail; it has set a letter (the disc and the bubble show); the letter's section */
     int hdr_h; /* the section header's height: SG_HDR_H, 0 with Section Headers off (az_prefs sets it: the page calls it when it opens) */
     int norail; /* Index Rail off (az_prefs): no rail, no bubble; the rows keep the full list-row width (az_inset 0) */
-    /* A page whose sections are named, not lettered (the Downloaded page: Downloading / Downloaded): sec_text[s] is section s's header as a TR key, drawn in place of the letter (NULL: letters; such a
-     * page sets norail). sec_act, with it, is a TR key drawn at the right end of section 0's header in st_act's style (a text button: az_act_hit is its touch test). */
-    const char *const *sec_text;
-    const char *sec_act;
-    void *st_act;
 } az_t;
 
 /* The rail's footprint on the rows: SG_RAIL_INSET while the rail is shown (sections and the Index Rail switch on), else 0. Every row of an A-Z page subtracts it from the list-row spec's
  * right side (hairline end LIST_HAIR_END, chevron x LIST_CHEV_X, text end LIST_TEXT_X + LIST_TEXT_W[_CHEV], the "..." zone's right edge RM_MORE_RIGHT); az_end is the hairline's end. */
 int az_inset(const az_t *az);
-int az_rail_on(
-    const az_t *az); /* the rail is shown: sections, the Index Rail switch on and, for years, two or more entries */
+int az_rail_on(const az_t *az); /* the rail is shown: sections and the Index Rail switch on */
 int az_end(const az_t *az);
 
 /* The two switches of Settings > Library (appearance-index-rail, appearance-headers), read when a page opens: az_prefs sets hdr_h and norail. */
@@ -79,7 +72,6 @@ void az_sections(az_t *az, const unsigned char *rank, unsigned stride);
 /* The sections of az->count rows whose years (year[i], 0 or outside 1000..2999 = none, last) are in runs: a section per run, the Unknown one last; the rail's decades. No section past SG_MAX_SEC: a plain list. */
 void az_year_sections(az_t *az, const unsigned short *year);
 /* The Albums grid's sections in the Year order: years grouped by az_year_key, each on a new row of per albums; az counts grid rows (az->row is the caller's row pitch), start[] the first album of each section. */
-void az_decade_sections(az_t *az, const unsigned short *year, int n, int per, unsigned *start);
 int az_year_key(int year); /* a year's rail entry: its decade from 1900, its century before, 0 for none */
 
 /* Geometry. */
@@ -98,8 +90,6 @@ void az_fill(void *canvas, int x, int y0, int y1, int w, unsigned c);
 void az_fill_h(void *canvas, int x, int y0, int y1, int w, unsigned c,
                int view_h); /* the same in a window view_h rows high (the album page's list is the whole 450 px) */
 void az_paint_heads(az_t *az, void *canvas);
-/* Whether content point (x, y) is on section 0's text button (sec_act), where its header is drawn now: in the flow, or pinned at the window's top. */
-int az_act_hit(const az_t *az, int x, int y);
 /* Whether content point y is inside the pinned header's band as drawn now (the headers on, the window's top past the first header): a touch there is the band's, not the row's under it. */
 int az_pin_hit(const az_t *az, int y);
 

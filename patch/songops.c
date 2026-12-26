@@ -12,6 +12,8 @@
 #include "songops.h"
 #include "libsrc.h"
 #include "picker.h"
+#include "lvhome.h"
+#include "lvhost.h"
 #include "fnv.h"
 
 static int so_marked(const unsigned char *sel, unsigned i) { return sel[i >> 3] >> (i & 7) & 1; }
@@ -50,7 +52,7 @@ static void so_ask(const char *text, int kind, int *answer) {
  * batch_delete_file on the shown list and the selection; the message. The stock handler leaves the list as it was (the page rebuilds on its next show): the pages read it again.
  * The class is the list's, as the stock handler passes g_class_type: batch_delete_file removes the songs from the library (the generic loop: the library, Hi-Res,
  * Recently Added, an album's tracks), from myfav, oftenplay, recentplay or the playlist (its jump tables @0x74fda0, @0x74fdc4; docs/modules/addresses.md), and the files when asked. */
-int so_delete(int cls, void *list, unsigned count, const unsigned char *sel, unsigned nsel, int valid) {
+int so_delete(int cls, void *list, unsigned count, const unsigned char *sel, unsigned nsel, int (*valid)(void)) {
     int r;
     if (!nsel) {
         pod_toast(TR("msg_delsongfailed"));
@@ -58,7 +60,7 @@ int so_delete(int cls, void *list, unsigned count, const unsigned char *sel, uns
     }
     so_ask(TR("msg_delsong"), CONFIRM_KIND_DELETE, &r);
     if (r != CONFIRM_DELETE_LIBRARY && r != CONFIRM_DELETE_FILE) return 0;
-    if (!valid || !so_selection(count, sel)) return -1;
+    if (!valid || !valid() || !so_selection(count, sel)) return -1;
     batch_delete_file(cls, list, *(void **)SEL_VEC, 0, r == CONFIRM_DELETE_FILE);
     pod_toast(TR("msg_delsongsuccess"));
     return 1;
@@ -375,6 +377,8 @@ void pod_start_player(void *queue, int idx, int cls) {
         void *dq;
         int idx, cls, mode;
     } context;
+    if (lvhome_play(queue, idx, cls)) return;
+    if (lvh_play_queue(queue, idx, cls)) return;
     context.dq = queue, context.idx = idx, context.cls = cls, context.mode = PLAY_MODE;
     navigator_to_with_context("playing_page", &context);
 }
@@ -387,6 +391,8 @@ void pod_start_player(void *queue, int idx, int cls) {
  * a bound of POP_MAX turns that trust into a limit, after which the page is opened over what is left. */
 void pod_open_player(void *queue, int idx,
                      int cls) { /* (the album page's so_open_fn; also the Daily Mix card's play disc) */
+    if (lvhome_play(queue, idx, cls)) return;
+    if (lvh_play_queue(queue, idx, cls)) return;
     if (*(unsigned char *)SONGER_FLAG && navigator_window_is_exist("playing_page")) {
         void *wm = window_manager();
         int i;

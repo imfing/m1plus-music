@@ -327,9 +327,10 @@ int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsi
     data = format < 4 && iw && ih && iw <= 4096 && ih <= 4096 ? bitmap_lock_buffer_for_read(bitmap)
                                                               : (const unsigned char *)0;
     if (data) {
+        const unsigned char a = at[format][3], mask[4] = {a, a, a, 4}; /* (4: past the pixel, so taken as opaque) */
         (box == 2 ? cc_box_top
          : box    ? cc_box
-                  : cc_sample)(data, iw, ih, bitmap_get_line_length(bitmap), at[format], size, out);
+                  : cc_sample)(data, iw, ih, bitmap_get_line_length(bitmap), box == 3 ? mask : at[format], size, out);
         bitmap_unlock_buffer(bitmap);
     }
     if (unload) widget_unload_image(w, bitmap);
@@ -416,15 +417,15 @@ void *cc_songs(void) { return cc_class_copy(CLASS_ALL_SONGS); }
 int cc_list_failed(void) { return cc_lfail; }
 
 /* The stock album list the album page is opened from (the Albums rows, or an artist's / composer's): into *pdeq_showlist, the browsing record set. */
-static void cc_album_list(void *artist_row, unsigned scope) {
+void cc_album_list(void *artist_row, unsigned scope) {
     if (artist_row)
         loadAlbumList(scope == CLASS_COMPOSERS ? CLASS_COMPOSERS : CLASS_ARTISTS, deque_at(artist_row, 0));
     else
         loadAlbumList(CLASS_ALBUMS, (void *)0);
 }
 
-/* Open the album page on row `index` of the album list the page was built from, the way a stock Albums row does. Ours first (patch/albumpage.c: album_open takes the album row,
- * runs loadAlbumdetailList on it and opens ui/m1plus_album.bin); when it cannot (the All albums card, a window that will not open) the plain stock albuminfo_page, below:
+/* Open the album page on row `index` of the album list the page was built from, the way a stock Albums row does. Ours first (patch/lvalbum.c: album_open takes the album row,
+ * runs loadAlbumdetailList on it); when it cannot (the All albums card, a window that will not open) the plain stock albuminfo_page, below:
  * the stock list the page's own copy was made from goes back into
  * *pdeq_showlist (albuminfo_page_init reads the album row from it), the cover-task list is rebuilt
  * from it (album_page_init's albumcoverinfo_init, which add_albumcover_task indexes) and released, and
@@ -451,7 +452,7 @@ int cc_open_album(void *artist_row, unsigned scope, int index) {
     cc_album_list(artist_row, scope);
     list = *(void **)PDEQ_SHOWLIST;
     if (!list || (unsigned)index >= deque_size(list)) return -1;
-    r = album_open(cls, deque_at(list, (unsigned)index)); /* our page (patch/albumpage.c) */
+    r = album_open(cls, deque_at(list, (unsigned)index)); /* our page (patch/lvalbum.c) */
     if (r == 0) return 0;
     if (r < -1) { /* it queried the tracks: the album list again for the stock page */
         cc_album_list(artist_row, scope);
@@ -1735,6 +1736,10 @@ int cc_build_add(const char *track, unsigned key) {
     if ((cb.mode == CC_MISSING && !access(cc_path(path, sizeof path, key, ""), F_OK)) ||
         !access(cc_path(path, sizeof path, key, ".bad"), F_OK))
         return 0;
+    if (cb.mode == CC_MISSING && cb.cap <= 2 * SG_BUILD_N + 1) /* (a list of songs names an album at many of its rows;
+                                                                * its set is small, a list of albums needs no look) */
+        for (int i = 0; i < cb.total; ++i)
+            if (cb.jobs[i].key == key) return 0;
     if ((unsigned)cb.total >= cb.cap) return -1;
     j = &cb.jobs[cb.total];
     j->track = strdup(track);

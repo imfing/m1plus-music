@@ -1,0 +1,56 @@
+/* The Songs page's rules (patch/songs.c, docs/modules/songs.md), for the page drawn by LVGL over the same local lists
+ * (patch/lvsongs.c).
+ *
+ * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+#pragma once
+
+#define SONGS_RV_MAX 60 /* albums kept in Recently Added's albums view */
+
+/* A local list: its class and what the stock query of the class needs. */
+typedef struct {
+    int cls, pl_id; /* pl_id: a playlist's id; a genre's or an artist split's: its Unknown row */
+    int split, gsplit; /* an artist split's or a genre split's list */
+    const char *name; /* a playlist's or a genre's; an artist split's */
+    const unsigned char *ci; /* an artist's or composer's browsing record */
+    void *album; /* an album's tracks, for Select: its row (stock's loadAlbumdetailList) */
+    unsigned from; /* the class of the list that row is of */
+} songs_list_t;
+
+void songs_classinfo(const songs_list_t *l); /* the browsing record put back */
+int songs_query(const songs_list_t *l); /* the class query into *pdeq_showlist; > 0: there is a list */
+const char *songs_name(void *rec); /* the title, or the file name */
+/* The row's grey line in class cls; buf: room for one that is made. */
+const char *songs_sub(void *rec, int cls, char *buf, unsigned size);
+unsigned char songs_rank(void *rec, int flipped); /* the section rank in Title order */
+void songs_reverse(void *list); /* Z-A */
+/* Song `at` (-1: a random one) and the list as the queue, then `open`; 0 when it started. */
+int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(void *queue, int idx, int cls),
+               int flipped);
+/* The library's card row k (0..3) was taken; sort: the flag now, *rev: Z-A. 1 when the order changed. */
+int songs_sort_pick(int k, int sort, int *rev);
+/* The albums of the newest songs as rows of `albums` (cc_albums), at most SONGS_RV_MAX; how many. */
+unsigned songs_recent_albums(void *albums, int cls, unsigned *rows);
+int songs_remove(int pl_id, const char *name, void *rec); /* Remove from Playlist, one row; 1 when it left */
+void songs_pin(int pl_id, const char *name, void *list, unsigned count, void *albums); /* Pin / Unpin Playlist */
+
+/* Clean Up Playlist, for a page's own list. */
+typedef struct {
+    int pl_id;
+    const char *name;
+    /* the list, its size and a cleared bit per row; 0: none. */
+    int (*get)(void **list, unsigned *count, unsigned char **bits);
+    void (*reload)(void); /* read the list again */
+} songs_clean_t;
+void songs_clean(const songs_clean_t *c);
+
+/* patch/lvsongs.c: the page of a local list drawn by LVGL. 0 once it is up, -1: not. */
+int lvsongs_open(const songs_list_t *l, const char *key);
+int lvsongs_select(const songs_list_t *l); /* that page on an album's tracks, in select mode; it closes with the mode */
+
+/* A stock playlist's Edit mode, for both pages (each says what it did). */
+/* Remove from Playlist, the marked rows, after a confirm. 1: done with the marks. */
+int songs_remove_marked(int pl_id, const char *name, void *list, unsigned count, const unsigned char *bits, unsigned n,
+                        int valid);
+int songs_reorder(int pl_id, const char *name, void *list, int from, int to); /* row from to to; 1: written */
+/* name (room: size) is the playlist's: renamed to `to`, with its times, pin and cover. 1: renamed. */
+int songs_rename(int pl_id, char *name, unsigned size, const char *to);

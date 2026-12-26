@@ -1,4 +1,4 @@
-/* What a page that lists stock songs does with them, shared by the Songs page (patch/songs.c) and the album page (patch/albumpage.c).
+/* What a page that lists stock songs does with them, shared by the Songs page (patch/lvsongs.c) and the album page (patch/lvalbum.c).
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Moved from patch/songs.c (docs/modules/songs.md "Select mode: stock delete and add" has the stock code read): the page keeps its marks in a bitset of its
@@ -41,9 +41,9 @@ int so_selection(unsigned count, const unsigned char *sel);
 int so_add_row(int cls, void *list, unsigned count, unsigned row, int playlist);
 
 /* The Delete button (the stock handler's sequence, @0x529b50): nothing marked is a message; the confirm dialog (the library only, or the files too); batch_delete_file(cls, list,
- * the selection); the message. 0: nothing was deleted (nothing marked, or the dialog said no); 1: deleted; -1: the selection could not be made (valid 0: the stock list is not
- * the page's any more). The caller leaves select mode and reads the list again for 1 and -1. */
-int so_delete(int cls, void *list, unsigned count, const unsigned char *sel, unsigned nsel, int valid);
+ * the selection); the message. 0: nothing was deleted (nothing marked, or the dialog said no); 1: deleted; -1: the selection could not be made (valid() returned 0 after the modal
+ * dialog: the stock list is not the page's any more). The caller leaves select mode and reads the list again for 1 and -1. */
+int so_delete(int cls, void *list, unsigned count, const unsigned char *sel, unsigned nsel, int (*valid)(void));
 
 /* The card is in (/tmp/mmc_add, as the stock About page reads it). */
 int so_card(void);

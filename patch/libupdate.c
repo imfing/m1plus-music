@@ -15,6 +15,7 @@
 #include "home.h"
 #include "common.h"
 #include "entries.h"
+#include "lvedit.h"
 
 #define autoscan_flag (*(volatile unsigned char *)AUTOSCAN_FLAG)
 #define scan_state (*(volatile int *)SCAN_STATE)
@@ -49,6 +50,7 @@ void lu_update_now(void) {
 /* Choose Folders, as stock's row handler (0x4afc54): the card must be mounted, else stock's message box. With the card, our picker (patch/lupick.c); stock's page only where that will not open. */
 void lu_folders(void) {
     if (toolsCheckMount("/mnt/mmc")) {
+        if (lvlupick_open() == 0) return;
         if (lupick_open() == -1) navigator_to("systemset/specfolder_page");
     } else {
         char msg[256];
@@ -163,6 +165,7 @@ int lu_scan_finish(void *win, int done) {
     int r = scan_refresh(win, done);
     if (done && scan_state == 1) {
         lp_scan_done(); /* the folder picker's deque: the worker has returned */
+        lvlupick_scan_done();
         if (!toolsGetUserStop() && lu_committed && !lu_failed) lu_record();
         lu_committed = 0;
         lu_failed = 0;

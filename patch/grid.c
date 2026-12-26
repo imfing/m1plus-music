@@ -8,7 +8,6 @@
 #include "covercache.h"
 #include "common.h"
 #include "grid.h"
-#include "azlist.h"
 #include "pcwrap.h"
 #include "palette.h"
 
@@ -19,27 +18,9 @@ void grid_shape(grid_t *g, int side, int round, int blend) {
     if (round) m1_corner_fill(g->corner, (unsigned)round);
 }
 
-/* The cell geometry of `cols` a row (2: GRID_*; 3, 4: the wall); the covers' shape is grid_shape's. */
-static void grid_geo(grid_t *g, int cols) {
-    if (cols == 3 || cols == 4) {
-        int gap = GRID_WALL_GAP(cols), side = GRID_WALL_SIDE(cols);
-        g->cols = cols, g->colp = side + gap, g->rgap = gap, g->cell_h = side, g->pitch = side + gap, g->text = 0;
-        g->margin = (GRID_LIST_W - cols * side - (cols - 1) * gap) / 2;
-    } else {
-        g->cols = GRID_COLS, g->colp = GRID_COL_PITCH, g->margin = GRID_MARGIN, g->rgap = GRID_ROW_GAP;
-        g->cell_h = GRID_CELL_H, g->pitch = GRID_PITCH, g->text = 1;
-    }
-}
-
-void grid_wall(grid_t *g, int cols) {
-    grid_geo(g, cols);
-    grid_shape(g, g->text ? GRID_COVER : GRID_WALL_SIDE(cols), g->text ? GRID_R : GRID_WALL_R, 0);
-}
-
 int grid_init(grid_t *g, void *win, int n, int side, int round) {
     memset(g, 0, sizeof *g);
     g->win = win, g->n = n;
-    grid_geo(g, 2);
     grid_shape(g, side, round, 0);
     g->tiles = calloc((unsigned)n, sizeof(grid_tile_t));
     return g->tiles != (grid_tile_t *)0;
@@ -236,15 +217,28 @@ void grid_art_res(grid_t *g, grid_tile_t *t, const char *name) {
     if (!t->bmp) bitmap_destroy(b);
 }
 
-void grid_mosaic(grid_t *g, grid_tile_t *t, unsigned *tmp) {
+int grid_quad(void *win, const char *file, unsigned *px, int side, int nq, int i, unsigned *tmp) {
     static const unsigned char QUAD[5][4] = {{0, 0, 0, 0},
                                              {0, 0, 0, 0},
                                              {0, 1, 1, 0},
                                              {0, 1, 2, 0},
                                              {0, 1, 2, 3}}; /* the source in each quadrant (row-major) */
-    int half = g->side / 2, side = g->side, q, r, i = t->qi;
+    int half = side / 2, q, r, ok = 0;
+    if (!file || !cc_decode(win, file, 1, (unsigned)half, 1, tmp))
+        for (r = 0; r < half * half; ++r) tmp[r] = GRID_GREY;
+    else
+        ok = 1;
+    for (q = 0; q < 4; ++q) {
+        if (QUAD[nq][q] != i) continue;
+        for (r = 0; r < half; ++r)
+            memcpy(px + ((q >> 1) * half + r) * side + (q & 1) * half, tmp + r * half, (unsigned)half * 4);
+    }
+    return ok;
+}
+
+void grid_mosaic(grid_t *g, grid_tile_t *t, unsigned *tmp) {
+    int side = g->side, r, i = t->qi;
     char url[80];
-    const char *file;
     unsigned *px;
     if (t->nq < 2) { /* no cover: the placeholder; one: the cover itself */
         t->ckey = t->nq ? t->qkey[0] : 0;
@@ -263,16 +257,8 @@ void grid_mosaic(grid_t *g, grid_tile_t *t, unsigned *tmp) {
         t->qok = 0;
     } else
         px = (unsigned *)bitmap_lock_buffer_for_write(t->bmp);
-    file = grid_url(g, url, t->qkey[i]);
-    if (!file || !cc_decode(g->win, file, 1, (unsigned)half, 1, tmp))
-        for (r = 0; r < half * half; ++r) tmp[r] = GRID_GREY;
-    else
-        ++t->qok;
-    for (q = 0; q < 4; ++q) {
-        if (QUAD[t->nq][q] != i) continue;
-        for (r = 0; r < half; ++r)
-            memcpy(px + ((q >> 1) * half + r) * side + (q & 1) * half, tmp + r * half, (unsigned)half * 4);
-    }
+    r = grid_quad(g->win, grid_url(g, url, t->qkey[i]), px, side, t->nq, i, tmp);
+    t->qok += r;
     t->qi = ++i;
     if (i >= t->nq) {
         grid_round(g, px);
@@ -331,30 +317,8 @@ void grid_plc_name(void *canvas, grid_t *g, const grid_tile_t *t, const char *na
     grid_name_at(canvas, g, s, n, x, y, view_h);
 }
 
-void grid_wall_name(void *canvas, grid_t *g, const grid_tile_t *t, int x, int y) {
-    unsigned s[GRID_TEXT];
-    int n;
-    if (g->text || t->art != 2 || t->load || g->side < GRID_NAME_MIN || !g->st_title) return;
-    memcpy(s, t->title, sizeof s); /* (the wrap may cut the copy with an ellipsis: the tile's text stays whole) */
-    for (n = 0; n < GRID_TEXT - 1 && s[n]; ++n) {
-    }
-    if (n) grid_name_at(canvas, g, s, n, x, y, 0);
-}
-
 int grid_cell_x(int i) { return GRID_MARGIN + i % GRID_COLS * GRID_COL_PITCH; }
 int grid_cell_y(int i, int origin_y) { return origin_y + i / GRID_COLS * GRID_PITCH; }
-
-int grid_x(const grid_t *g, int i) { return g->margin + i % g->cols * g->colp; }
-int grid_y(const grid_t *g, int i, int origin_y) { return origin_y + i / g->cols * g->pitch; }
-
-int grid_hit(const grid_t *g, int x, int y, int origin_y, int count) {
-    int cy = y - origin_y, cx = x - g->margin, row, col, a;
-    if (cy < 0 || cx < 0) return -1;
-    row = cy / g->pitch, col = cx / g->colp;
-    if (cy % g->pitch >= g->cell_h || cx % g->colp >= g->side || col >= g->cols) return -1;
-    a = row * g->cols + col;
-    return a < count ? a : -1;
-}
 
 int grid_cell_at(int x, int y, int origin_y, int count) {
     int cy = y - origin_y, cx = x - GRID_MARGIN, row, col, a;
@@ -380,9 +344,9 @@ static void *grid_spin_frame(grid_t *g, const char *prefix, int px, int i) {
         return (void *)0;
     }
     snprintf(name, sizeof name, "%s%d", prefix, i);
-    ok = cc_decode(g->win, name, 1, (unsigned)px, 1, d);
+    ok = cc_decode(g->win, name, 1, (unsigned)px, pal_light() ? 3 : 1, d);
     for (k = 0; ok && k < (unsigned)(px * px); ++k) {
-        unsigned a = (d[k] & 0xff) * 255 / 0xaa;
+        unsigned a = (d[k] & 0xff) * 255 / (pal_light() ? 255 : 0xaa);
         d[k] = (a > 255 ? 255 : a) << 24 | 0xaaaaaau;
     }
     bitmap_unlock_buffer(b);
@@ -483,9 +447,9 @@ void *grid_wave_make(void *win) {
         bitmap_destroy(b);
         return (void *)0;
     }
-    ok = cc_decode(win, "ah_wave", 1, AB_WAVE, 1, px);
+    ok = cc_decode(win, "ah_wave", 1, AB_WAVE, pal_light() ? 3 : 1, px);
     col = pal_fill() & 0xffffffu;
-    for (i = 0; ok && i < AB_WAVE * AB_WAVE; ++i) px[i] = (px[i] & 0xff) * 255 / 0xee << 24 | col;
+    for (i = 0; ok && i < AB_WAVE * AB_WAVE; ++i) px[i] = (px[i] & 0xff) * 255 / (pal_light() ? 255 : 0xee) << 24 | col;
     bitmap_unlock_buffer(b);
     if (!ok) {
         bitmap_destroy(b);
@@ -527,30 +491,20 @@ void grid_text(void *canvas, grid_tile_t *t, int pass, int x, int y, int w, int 
     if (*len && (view_h <= 0 || (y >= 0 && y + h <= view_h))) canvas_draw_text_in_rect(canvas, s, (unsigned)*len, rect);
 }
 
-void grid_paint_base(void *canvas, grid_t *g, int first, int last, int base, int origin_y, int view_h,
-                     grid_tile_t *(*tile_of)(void *, int), void *ctx) {
+void grid_paint(void *canvas, grid_t *g, int first, int last, int origin_y, int view_h,
+                grid_tile_t *(*tile_of)(void *, int), void *ctx) {
     int a, pass;
     for (a = first; a < last; ++a)
-        grid_blit(canvas, g, tile_of(ctx, a), grid_x(g, a - base), grid_y(g, a - base, origin_y), view_h);
-    if (!g->text) { /* the wall: no lines under the covers, the title on a cover that has none */
-        for (a = first; a < last; ++a)
-            grid_wall_name(canvas, g, tile_of(ctx, a), grid_x(g, a - base), grid_y(g, a - base, origin_y));
-        return;
-    }
+        grid_blit(canvas, g, tile_of(ctx, a), grid_cell_x(a), grid_cell_y(a, origin_y), view_h);
     for (
         pass = 0; pass < 2;
         ++pass) { /* albums, then artists: one text style at a time, cut at the view's edges by the scroll_view's clip */
         widget_prepare_text_style(pass ? g->st_sub : g->st_title, canvas);
         for (a = first; a < last; ++a)
-            grid_text(canvas, tile_of(ctx, a), pass, grid_x(g, a - base),
-                      grid_y(g, a - base, origin_y) + GRID_COVER + GRID_TITLE_GAP + (pass ? GRID_TITLE_H : 0),
-                      GRID_COVER, pass ? GRID_SUB_H : GRID_TITLE_H, 0);
+            grid_text(canvas, tile_of(ctx, a), pass, grid_cell_x(a),
+                      grid_cell_y(a, origin_y) + GRID_COVER + GRID_TITLE_GAP + (pass ? GRID_TITLE_H : 0), GRID_COVER,
+                      pass ? GRID_SUB_H : GRID_TITLE_H, 0);
     }
-}
-
-void grid_paint(void *canvas, grid_t *g, int first, int last, int origin_y, int view_h,
-                grid_tile_t *(*tile_of)(void *, int), void *ctx) {
-    grid_paint_base(canvas, g, first, last, 0, origin_y, view_h, tile_of, ctx);
 }
 
 /* Fills x0..x1 of the rows [y0, y1) of the window with colour c (cut to the window by hand). */
@@ -562,26 +516,18 @@ static void grid_fill(void *canvas, int x0, int x1, int y0, int y1, unsigned c, 
     canvas_fill_rect(canvas, x0, y0, x1 - x0, y1 - y0);
 }
 
-/* The y of list row r in the content: after the section headers above it when the page has them (g->az), else r * LIST_ROW_H. */
-static int grid_row_y(const grid_t *g, int r) { return g->az ? az_row_y((const az_t *)g->az, r) : r * LIST_ROW_H; }
-
 void grid_list_paint(void *canvas, grid_t *g, void *st_title, void *st_sub, int r0, int r1, int off, int view_h,
                      int press, int shift, int chev, grid_tile_t *(*tile_of)(void *, int), void *ctx) {
-    int r, pass,
-        inset =
-            g->az
-                ? az_inset((const az_t *)g->az)
-                : 0; /* the A-Z rail's footprint (patch/azlist.c): hairline end, chevron and text end move left by it */
+    int r, pass;
     if (chev && !g->chev) g->chev = m1_make_chevron();
     for (r = r0; r <= r1; ++r) {
         grid_tile_t *t = tile_of(ctx, r);
-        int y = grid_row_y(g, r) - off;
+        int y = r * LIST_ROW_H - off;
         if (press == t->album) grid_fill(canvas, 0, GRID_LIST_W, y, y + LIST_ROW_H - 1, LIST_PRESS, view_h);
         grid_blit(canvas, g, t, LIST_ART_X + shift, y + LIST_ART_Y, view_h);
-        grid_fill(canvas, LIST_TEXT_X + shift, LIST_HAIR_END - inset, y + LIST_ROW_H - 1, y + LIST_ROW_H, LIST_HAIR,
-                  view_h);
+        grid_fill(canvas, LIST_TEXT_X + shift, LIST_HAIR_END, y + LIST_ROW_H - 1, y + LIST_ROW_H, LIST_HAIR, view_h);
         if (chev && !t->nochev && g->chev) { /* centred on the row above its hairline, cut to the window by hand */
-            grid_blit_from(canvas, g->chev, 0, 0, POD_CHEV_W, POD_CHEV_H, LIST_CHEV_X - inset,
+            grid_blit_from(canvas, g->chev, 0, 0, POD_CHEV_W, POD_CHEV_H, LIST_CHEV_X,
                            y + (LIST_ROW_H - 1 - POD_CHEV_H) / 2, view_h);
         }
     }
@@ -591,14 +537,14 @@ void grid_list_paint(void *canvas, grid_t *g, void *st_title, void *st_sub, int 
         widget_prepare_text_style(pass ? st_sub : st_title, canvas);
         for (r = r0; r <= r1; ++r)
             grid_text(canvas, tile_of(ctx, r), pass, LIST_TEXT_X + shift + (pass ? tile_of(ctx, r)->subx : 0),
-                      grid_row_y(g, r) - off +
+                      r * LIST_ROW_H - off +
                           (pass                   ? LIST_SUB_Y
                            : tile_of(ctx, r)->mid ? (LIST_ROW_H - LIST_TITLE_H) / 2
                                                   : LIST_TITLE_Y),
                       (chev && !tile_of(ctx, r)->nochev ? LIST_TEXT_W_CHEV
                        : tile_of(ctx, r)->markw         ? tile_of(ctx, r)->markw
                                                         : LIST_TEXT_W) -
-                          shift - inset - (pass ? tile_of(ctx, r)->subx : 0),
+                          shift - (pass ? tile_of(ctx, r)->subx : 0),
                       pass ? LIST_SUB_H : LIST_TITLE_H, 0);
     }
 }

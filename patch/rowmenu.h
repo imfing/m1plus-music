@@ -1,7 +1,7 @@
 /* The track rows' "..." menu: Play Next, Play After, Add to Playlist, Favorite, Get Info (patch/rowmenu.c, docs/modules/rowmenu.md).
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * Shared by the album page (patch/albumpage.c) and the Songs page (patch/songs.c). A page paints the "..." in its own row painter (rowmenu_paint), hit-tests the zone itself
+ * Shared by the pages of songs. A page paints the "..." in its own row painter (rowmenu_paint), hit-tests the zone itself
  * with its own press and drag rules (rowmenu_zone_x) and calls rowmenu_open_src for the row; the scrim, the bottom sheet and its five rows are widgets of the page's asset
  * (tools/pod_ui.py row_menu, last in z-order); nothing here adds a widget per row.
  */
@@ -47,17 +47,23 @@ struct rowmenu_slot {
     int k; /* 0 Play Next, 1 Play After, 2 Add to Playlist, 3 Favorite, 4 Get Info, 5 Pin Song, 6 Remove from Playlist */
 };
 
+#define RM_RED_GLYPH "pod_ic_remove_red" /* Remove from Playlist: its words are red too */
+
+/* A page that has no widgets for the menu shows it itself (rowmenu_bind_view): n rows, translated, and RM_GROUP breaks, as the popup or as the sheet; rows NULL: the menu closes. A row tapped is
+ * rowmenu_tap with its act; one closed by a touch beside it rowmenu_close. */
+typedef void (*rowmenu_show_fn)(const rowmenu_row_t *rows, int n, int popup);
+
 struct rowmenu {
     void *win, *scrim, *card;
+    rowmenu_show_fn show; /* rowmenu_bind_view; the rows' words and glyphs are then in text[] and glyph[] */
+    const char *text[RM_ROWS], *glyph[RM_ROWS];
     void *item[RM_ROWS];
     void *hair
         [RM_HAIRS]; /* the hairlines between groups (rm_hair0..1), placed at every open; NULL: an asset without them (no lines) */
     void *label[RM_ROWS]; /* the rows' labels (the popup measures them) */
-    int nitems; /* the rows the asset has (RM_ROWS, RM_QUEUE_ROWS, RM_ALBUM_ROWS or RM_POPUP_ROWS) */
-    int popup; /* bound by rowmenu_bind_popup: the rp_* widgets, a floating card under the navbar instead of the sheet */
+    int nitems; /* the rows the asset has (RM_ROWS, RM_QUEUE_ROWS, RM_ALBUM_ROWS) */
+    int popup; /* rowmenu_bind_view: shown as the popup, not as the sheet */
     signed char act[RM_ROWS]; /* what row i calls back with (rowmenu_open_rows; i itself for the Queue / pins sheets) */
-    void *fav_label,
-        *fav_icon; /* the Favorite row's label and glyph: "Favorite" / "Undo Favorite" and the outline / filled star, set at every open */
     void *
         dots; /* the "..." as a RGBA bitmap (RM_DOTS_PX square, RM_DOTS_RGB with the image's coverage as alpha); NULL: the page has no "..." */
     void *
@@ -73,9 +79,6 @@ struct rowmenu {
     struct rowmenu_slot slot[RM_ROWS];
     /* A source's row (rowmenu_open_src): the third row is Download / Cancel Download / Remove Download in place of Add to Playlist, Favorite and its toast go through the source. */
     const lib_src_t *src; /* NULL: the stock library */
-    void *dl_label, *dl_icon; /* the third row's label and glyph, set at every open */
-    void *pin_label,
-        *pin_icon; /* the sixth row's label and glyph (Pin Song / Unpin Song, rm_ic_pin / rm_ic_unpin), set at every open; NULL: the page's asset has no such row */
     int pin; /* the open menu has the Pin Song row: a song of the card (no source), the asset has the row */
     rowmenu_remove_fn remove; /* the page's Remove from Playlist (rowmenu_set_remove), NULL: the page has no such row */
     int rm_row; /* the open menu has the Remove from Playlist row */
@@ -93,9 +96,9 @@ int rowmenu_bind_queue(rowmenu_t *rm, void *win);
 /* The album long-press sheet's widgets: RM_ALBUM_ROWS (6) rows (tools/pod_ui.py row_menu(album=True)), opened with rowmenu_open_album or rowmenu_open_rows. */
 int rowmenu_bind_album(rowmenu_t *rm, void *win);
 
-/* The popup form (rp_scrim, rp_card, rp_item0..4, rp_hair0..1; tools/pod_ui.py popup_menu): an item's actions under a navbar "..." in the view-sort card's look, opened with rowmenu_open_rows
- * (the same groups and hairlines; the card fitted to the language at PL_CARD_RIGHT / PL_CARD_Y). 1 when its widgets are there. */
-int rowmenu_bind_popup(rowmenu_t *rm, void *win);
+/* The track sheet, or the popup, that the page shows itself. */
+void rowmenu_bind_view(rowmenu_t *rm, void *win, int popup, rowmenu_show_fn show);
+void rowmenu_tap(rowmenu_t *rm, int act);
 
 /* Opens the three-row Queue or pins sheet (rows 0 and 1, a hairline, row 2) for its row `row`; `fn(row, act)` with act the row's index (RMQ_* / RMP_*) runs after the sheet has closed, when a
  * row of it is tapped. 1 when open. */
@@ -108,12 +111,19 @@ int rowmenu_open_rows(rowmenu_t *rm, int row, const rowmenu_row_t *rows, int n, 
 /* The toast of upnext_add's return status (`r`, with `after` 0 Play Next / 1 Play After): UPNEXT_ADDED -> "Playing Next" / "Added to Queue", refusal -> translated reason, UPNEXT_STARTED -> none. */
 void rowmenu_upnext_toast(int r, int after);
 
+/* The track sheet's Play Next and Favorite / Undo Favorite for a card song, with their toasts, without the sheet. */
+void rowmenu_song_next(void *rec);
+void rowmenu_song_favorite(void *rec);
+
 /* The album sheet (Play, Shuffle | Pin Album / Unpin Album by `pinned`, Add to Playlist | Play Next, Play After) through rowmenu_open_rows, on the album asset or the track sheet's (rowmenu_open_src
  * puts the track words back). `fn(row, act)` with act RMA_* runs after the sheet has closed. 1 when open. */
 int rowmenu_open_album(rowmenu_t *rm, int row, int pinned, rowmenu_queue_fn fn);
 
 /* The playlist sheet: the album sheet's six rows with Pin Playlist / Unpin Playlist (by `pinned`), on the album asset. `fn(row, act)` with act RMA_* runs after the sheet has closed. 1 when open. */
 int rowmenu_open_playlist(rowmenu_t *rm, int row, int pinned, rowmenu_queue_fn fn);
+#define RM_PLAYLIST_ROWS 8 /* its rows and group breaks */
+int rowmenu_playlist_rows(int pinned, rowmenu_row_t out[RM_PLAYLIST_ROWS]);
+int rowmenu_album_rows(int pinned, rowmenu_row_t out[RM_PLAYLIST_ROWS]); /* the album sheet's */
 
 /* Frees the bitmap and the row copy (the window's destroy). */
 void rowmenu_free(rowmenu_t *rm);
@@ -137,9 +147,7 @@ void rowmenu_hold_move(const m1_tap_t *t, void *e);
 /* The "..." of a row whose top is at y (the page's paint coordinates) in the zone whose right edge is `right`, cut to [0, view_h) like the chevrons. `flush` 0: centred in the
  * zone; `flush` 1: its bitmap's right edge on `right` (the Songs page beside the A-Z rail). */
 void rowmenu_paint(void *canvas, const rowmenu_t *rm, int right, int flush, int y, int row_h, int view_h);
-/* The same for a bitmap of the "..."'s size (RM_DOTS_PX square) in its place (the Add Songs page's marks, patch/songs.c). */
-void rowmenu_paint_bmp(void *canvas, void *bmp, int right, int flush, int y, int row_h, int view_h);
-/* Such a bitmap from a white-on-transparent image of that size (the "...": rm_dots; the picker's tick: sg_pdone), its colour rgb (A<<24 | B<<16 | G<<8 | R, the alpha the
+/* A bitmap of the "..."'s size from a white-on-transparent image of that size (the "...": rm_dots; the picker's tick: sg_pdone), its colour rgb (A<<24 | B<<16 | G<<8 | R, the alpha the
  * image's coverage). NULL where it cannot be made. The caller destroys it. */
 void *rowmenu_make_glyph(void *win, const char *image, unsigned rgb);
 /* The same from an image `size` px square (an Edit mode's reorder handle, sg_handle: SG_HANDLE_PX). */

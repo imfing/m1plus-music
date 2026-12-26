@@ -30,7 +30,6 @@ void vs_offer(vs_t *v, unsigned mask) {
     int i;
     v->sorts = mask & (VS_ALL_SORTS | VS_WITH_VIEWS | VS_WITH_SEARCH | VS_WITH_SELECT | VS_WITH_ACT2 | VS_WITH_ACT3);
     v->tail = v->sorts >> VS_ACT3 & 1 && mask & VS_TAIL;
-    v->selfirst = (mask & VS_SELECT_FIRST) != 0;
     for (i = 0, v->rows = 0; i < VS_ROWS; ++i) v->rows += vs_has(v, i);
     for (i = 0; i < VS_ROWS; ++i)
         m1_show(v->item[i], vs_has(v, i)); /* a row the page does not offer: hidden and insensitive, the widgets stay */
@@ -80,7 +79,6 @@ int vs_bind(vs_t *v, void *win, int (*item)(void *, void *), int (*scrim)(void *
     }
     for (i = 0; i < VS_SORTS; ++i)
         if (!(v->sub[i] = widget_lookup(win, SUBS[i], 1))) return -1;
-    v->gsub = widget_lookup(win, "vs_sub4", 1); /* (optional: the Albums card's Grid row) */
     for (i = 0; i < VS_VIEWS + 4; ++i) {
         v->glyph[i] = widget_lookup(win, GLYPHS[i], 1);
         if (!v->glyph[i] && i < VS_VIEWS + 2) return -1;
@@ -104,13 +102,8 @@ static const char *vs_dir(const vs_t *v, int sort, int rev) {
 
 void vs_dated(vs_t *v, unsigned rows) { v->dated = rows & VS_ALL_SORTS; }
 
-void vs_cols(vs_t *v, int cols) { v->cols = cols >= 2 && cols <= 4 ? cols : 0; }
-
-/* The grey line under the ticked row k: a sort row's direction, or the Grid row's size; NULL for a row with one line. */
-static void *vs_line(const vs_t *v, int k) {
-    if (k == v->sort && k < VS_SORTS) return v->sub[k];
-    return k == VS_SORTS && v->gshow ? v->gsub : (void *)0;
-}
+/* The grey direction line under the ticked sort row; NULL for a row with one line. */
+static void *vs_line(const vs_t *v, int k) { return k == v->sort && k < VS_SORTS ? v->sub[k] : (void *)0; }
 
 /* The width of a text in a widget's own font; 0 when it cannot be measured. */
 static int vs_text_w(void *w) {
@@ -131,7 +124,7 @@ static void vs_fit(vs_t *v) {
         int tw, x0 = i >= VS_SORTS ? lx : VS_LABEL_X;
         if (!vs_has(v, i)) continue;
         tw = vs_text_w(v->label[i]);
-        if (vs_line(v, i)) { /* (the ticked sort row's direction line, the Grid row's size line too) */
+        if (vs_line(v, i)) { /* (the ticked sort row's direction line) */
             int sw = vs_text_w(vs_line(v, i));
             if (sw <= 0)
                 tw = 0;
@@ -158,8 +151,6 @@ static void vs_fit(vs_t *v) {
     }
     for (i = 0, y = 0; i <= VS_ROWS; ++i) {
         int k = i == VS_ROWS ? VS_ACT3 : VS_ORDER[i], x0, two;
-        if (v->selfirst && (k == VS_SEARCH || k == VS_SELECT))
-            k = k == VS_SEARCH ? VS_SELECT : VS_SEARCH; /* (Select above slot 6: VS_SELECT_FIRST) */
         x0 = k >= VS_SORTS ? lx : VS_LABEL_X, two = vs_line(v, k) != (void *)0;
         if (!vs_has(v, k) || (i == VS_ROWS ? !v->tail : v->tail && k == VS_ACT3))
             continue; /* (the tail row last, in the extra pass) */
@@ -189,15 +180,6 @@ void vs_menu(vs_t *v, int on, int sort, int rev, int list) {
             widget_set_visible(v->sub[i], i == sort, 0);
         }
         widget_set_tr_text(v->sub[sort], vs_dir(v, sort, rev));
-        v->gshow = v->gsub && v->cols && !list;
-        if (v->gsub) {
-            widget_set_visible(v->gsub, v->gshow, 0);
-            if (v->gshow) {
-                char line[40];
-                m1_fmt(line, sizeof line, TR("%d Columns"), v->cols);
-                widget_set_text_utf8(v->gsub, line);
-            }
-        }
         vs_view(v, list);
         vs_fit(v);
     }

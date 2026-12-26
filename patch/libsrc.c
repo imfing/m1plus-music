@@ -48,7 +48,7 @@ static void *ls_list(const lib_src_t *s, int which, void *scope) {
         return ls_copy_show();
     case LS_PLAYLISTS:
         if (!scope) return ls_class(CLASS_PLAYLISTS, PDEQ_PLAYLIST);
-        *(int *)(CLASSINFO + CLASSINFO_ARG) = I(scope, REC_DISC); /* pl_scan's query: classinfo[1] = the playlist id */
+        *(int *)(CLASSINFO + CLASSINFO_ARG) = I(scope, REC_DISC); /* classinfo[1] = the playlist id */
         loadLocalClassList(CLASS_PLAYLIST_SONGS);
         return ls_copy_show();
     }
@@ -207,6 +207,34 @@ static void ls_ring_draw(void *canvas, void *bmp, int cell, int x, int y_mid, in
     src[0] = cell % PA_DL_COLS * PA_DL_PX, src[1] = LS_MK_H + cell / PA_DL_COLS * PA_DL_PX, src[2] = src[3] = PA_DL_PX;
     dst[0] = x, dst[1] = top, dst[2] = dst[3] = PA_DL_PX;
     canvas_draw_image(canvas, bmp, src, dst);
+}
+
+static void ls_mark_copy(unsigned *out, int w, int x, const unsigned *s, int sx, int sy, int cw, int ch) {
+    int i, j, top = (PA_DSD_H - ch) / 2;
+    for (j = 0; j < ch; ++j)
+        for (i = 0; i < cw; ++i) {
+            unsigned p = s[(sy + j) * LS_MK_BW + sx + i];
+            if (p >> 24) out[(top + j) * w + x + i] = p;
+        }
+}
+
+int ls_marks_px(void *win, const ls_row_t *r, unsigned *out) {
+    int w = ls_marks_w(r), x = 0, ring = ls_ring_step(r), k;
+    void *bmp = w ? ls_marks_get(win) : (void *)0;
+    const unsigned *s = bmp ? (const unsigned *)bitmap_lock_buffer_for_read(bmp) : (const unsigned *)0;
+    if (!s) return 0;
+    if (r->dl == LS_DL_DONE) ls_mark_copy(out, w, x, s, 0, 0, PA_BADGE_PX, LS_MK_H), x += PA_BADGE_PX + LS_MK_GAP;
+    if (ring >= 0) {
+        for (k = 0; k < 2; ++k) {
+            int cell = !k ? ring : r->dl == LS_DL_ACTIVE ? PA_DL_STOP : PA_DL_ARROW;
+            ls_mark_copy(out, w, x, s, cell % PA_DL_COLS * PA_DL_PX, LS_MK_H + cell / PA_DL_COLS * PA_DL_PX, PA_DL_PX,
+                         PA_DL_PX);
+        }
+        x += PA_DL_PX + LS_MK_GAP;
+    }
+    if (r->dsd) ls_mark_copy(out, w, x, s, LS_MK_DSD_X, 0, PA_DSD_W, LS_MK_H);
+    bitmap_unlock_buffer(bmp);
+    return 1;
 }
 
 void ls_marks_draw(void *canvas, void *win, const ls_row_t *r, int x, int y_mid, int view_h) {

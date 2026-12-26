@@ -26,6 +26,21 @@ int picker_add(int playlist, const char *name);
  * A playlist that lost a row is stamped as updated. Returns 1 only when every matching row was removed (and Favourites no longer holds any marked row), 0 otherwise. Playlists page only. */
 int picker_remove(int playlist, const char *name);
 
+/* What a picker's row shows: has songs of the picker's are in the playlist, want is what the user asked (-1, 0, 1).
+ * 0 empty, 1 some, 2 all. */
+int picker_state(int has, int want);
+/* A tap on the row (fresh: it had not been read, and only shows what it holds if it holds some). */
+void picker_flip(int has, signed char *want, int fresh);
+typedef struct {
+    int id; /* a playlist's, or PICKER_FAVOURITES */
+    const char *name;
+    int *has;
+    signed char *want;
+} picker_ref;
+/* Done: rows 0 .. n - 1 that `ref` answers are applied. 1: the picker is over (said); 0: some failed (said), they keep
+ * what was asked, and `rescan` read them again after a failed removal. */
+int picker_done(int n, int (*ref)(int i, picker_ref *r), void (*rescan)(int i));
+
 /* How many songs the picker adds (the marked rows, a song marked twice once); 0 with no picker. */
 unsigned picker_count(void);
 

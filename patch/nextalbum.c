@@ -132,6 +132,19 @@ void na_page_close(void) {
     na.page = (struct na_src *)0;
 }
 
+void *na_page_detach(void) {
+    struct na_src *s = na.page;
+    na.page = (struct na_src *)0;
+    return s;
+}
+
+void na_page_attach(void *saved) {
+    release(na.page);
+    na.page = (struct na_src *)saved;
+}
+
+void na_src_release(void *saved) { release((struct na_src *)saved); }
+
 void na_arm(void) {
     if (na.armed) na_disarm();
     na.prev = na.active;

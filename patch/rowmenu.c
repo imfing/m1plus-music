@@ -12,6 +12,7 @@
 #include "home.h"
 #include "common.h"
 #include "covercache.h"
+#include "palette.h"
 #include "i18n.h"
 #include "upnext.h"
 #include "songinfo.h"
@@ -69,7 +70,8 @@ void *rowmenu_make_bmp(void *win, const char *image, unsigned size, unsigned rgb
         bitmap_destroy(b);
         return (void *)0;
     }
-    ok = cc_decode(win, image, 1, size, 1, px);
+    if (pal_light()) rgb = light_flip(rgb);
+    ok = cc_decode(win, image, 1, size, pal_light() ? 3 : 1, px); /* (Light has the image dark: its alpha) */
     for (i = 0; ok && i < size * size; ++i) px[i] = (px[i] & 0xff) << 24 | rgb;
     bitmap_unlock_buffer(b);
     if (!ok) {
@@ -85,6 +87,7 @@ void *rowmenu_make_glyph(void *win, const char *image, unsigned rgb) {
 
 void rowmenu_close(rowmenu_t *rm) {
     rowmenu_hold_stop();
+    if (rm->show && rm->open) rm->show((const rowmenu_row_t *)0, 0, rm->popup);
     rm->open = 0;
     rm->add = (rowmenu_add_fn)0;
     rm->queue = (rowmenu_queue_fn)0;
@@ -121,6 +124,33 @@ static int rm_on_scrim(void *ctx, void *e) {
     return RET_OK;
 }
 
+/* The stock star of a record turned over; returns how it was. */
+static int rm_star(void *rec) {
+    int was = checkFavExist(rec) != 0;
+    if (was)
+        deleteMusicFromFav(rec);
+    else
+        addMyFav(rec);
+    fs_dirty(); /* (the page's row shows or loses its star) */
+    return was;
+}
+
+static void rm_star_toast(int was, int now) {
+    pod_toast(TR(now == was ? "msg_addfailed" : now ? "Added to Favorites" : "Removed from Favorites"));
+}
+
+void rowmenu_song_favorite(void *rec) {
+    int was = rm_star(rec);
+    rm_star_toast(was, checkFavExist(rec) != 0);
+}
+
+void rowmenu_song_next(void *rec) {
+    void *rows = so_row_deque(rec);
+    int r = rows ? upnext_add(rows, 0) : UPNEXT_EMPTY;
+    if (rows) deque_destroy(rows);
+    rowmenu_upnext_toast(r, 0);
+}
+
 /* Favorite / Undo Favorite: stock's own star calls (manage_myfav 0x4eff4c: checkFavExist, then deleteMusicFromFav or addMyFav, on the record; Now Playing's star and the Playlists page's Favorites
  * list read the same myfav table) on the row's copy. The answer is read again: a call that changed nothing is "Adding Failed". */
 static void rm_favorite(rowmenu_t *rm) {
@@ -141,15 +171,10 @@ static void rm_favorite(rowmenu_t *rm) {
         deque_destroy(rows);
         return;
     }
-    was = checkFavExist(rec) != 0;
-    if (was)
-        deleteMusicFromFav(rec);
-    else
-        addMyFav(rec);
+    was = rm_star(rec);
     now = checkFavExist(rec) != 0;
-    fs_dirty(); /* (the page's row shows or loses its star when the sheet is gone) */
     rowmenu_close(rm);
-    pod_toast(TR(now == was ? "msg_addfailed" : now ? "Added to Favorites" : "Removed from Favorites"));
+    rm_star_toast(was, now);
 }
 
 /* The third row of a source's sheet: Download, Cancel Download, Remove Download through the source (the row's state changes with its gen). */
@@ -262,20 +287,20 @@ static int rm_on_item(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* A widget of the menu: "<prefix>_<what><k>" (k < 0: no index), rm_* for the sheet, rp_* for the popup. */
+/* A widget of the menu: "rm_<what><k>" (k < 0: no index). */
 static void *rm_widget(const rowmenu_t *rm, const char *what, int k) {
     char name[24];
     if (k < 0)
-        snprintf(name, sizeof name, "%s_%s", rm->popup ? "rp" : "rm", what);
+        snprintf(name, sizeof name, "rm_%s", what);
     else
-        snprintf(name, sizeof name, "%s_%s%d", rm->popup ? "rp" : "rm", what, k);
+        snprintf(name, sizeof name, "rm_%s%d", what, k);
     return widget_lookup(rm->win, name, 1);
 }
 
-static int rm_bind(rowmenu_t *rm, void *win, int rows, int popup) {
+static int rm_bind(rowmenu_t *rm, void *win, int rows) {
     int i, ok;
     memset(rm, 0, sizeof *rm);
-    rm->win = win, rm->popup = popup;
+    rm->win = win;
     rm->scrim = rm_widget(rm, "scrim", -1);
     if (rm->scrim) widget_on(rm->scrim, EVT_CLICK, rm_on_scrim, rm);
     rm->card = rm_widget(rm, "card", -1);
@@ -289,20 +314,6 @@ static int rm_bind(rowmenu_t *rm, void *win, int rows, int popup) {
         ok = ok && rm->item[i];
     }
     for (i = 0; i < RM_HAIRS; ++i) rm->hair[i] = rm_widget(rm, "hair", i);
-    if (popup) { /* (no "..." of its own: the page's navbar button opens it) */
-        m1_scrim(rm->scrim, 0);
-        m1_show(rm->card, 0);
-        rm->on = ok, rm->queued = 1;
-        return ok;
-    }
-    if (rows == RM_ROWS) {
-        rm->fav_label = widget_lookup(win, "rm_label3", 1);
-        rm->fav_icon = widget_lookup(win, "rm_icon3", 1);
-        rm->dl_label = widget_lookup(win, "rm_label2", 1);
-        rm->dl_icon = widget_lookup(win, "rm_icon2", 1);
-        rm->pin_label = widget_lookup(win, "rm_label5", 1);
-        rm->pin_icon = widget_lookup(win, "rm_icon5", 1);
-    }
     m1_scrim(rm->scrim, 0);
     m1_show(rm->card, 0);
     if (!ok) return 0;
@@ -316,44 +327,18 @@ static int rm_bind(rowmenu_t *rm, void *win, int rows, int popup) {
  * (pc_sheet<n>, 1..7). */
 #define RM_BREAK (-1)
 
-/* The popup's place and width (rowmenu_bind_popup): the view-sort card's (patch/viewsort.c vs_fit, its action-only form): under the navbar at PL_CARD_RIGHT / PL_CARD_Y, as wide as the widest label
- * from its x plus the slack and the margin, VS_CARD_MIN..PL_CARD_MAX (a label that cannot be measured: PL_CARD_MAX), the rows, labels and hairlines that wide, the glass of n rows (vs_glass<n>). */
-static void rm_popup_fit(rowmenu_t *rm, const signed char *seq, int len, int h, int n) {
-    int i, w = 0, ok = 1, lx = VS_TICK_X + VS_LABEL_X_GLYPH - VS_GLYPH_X;
-    char glass[16];
-    for (i = 0; i < len && ok; ++i) {
-        const unsigned *t;
-        int k = seq[i], tw;
-        if (k < 0 || k >= rm->nitems || !rm->label[k]) continue;
-        t = widget_get_text(rm->label[k]);
-        tw = t && *t ? m1_text_w(rm->label[k], t) : 0;
-        if (tw <= 0)
-            ok = 0;
-        else if (lx + tw > w)
-            w = lx + tw;
-    }
-    if (ok) {
-        w += VS_TEXT_SLACK + VS_LABEL_R; /* (the slack: a label exactly as wide as its text gets an ellipsis) */
-        if (w < VS_CARD_MIN) w = VS_CARD_MIN;
-        if (w > PL_CARD_MAX) w = PL_CARD_MAX;
-    } else
-        w = PL_CARD_MAX;
-    for (i = 0; i < rm->nitems; ++i) {
-        if (rm->item[i]) widget_resize(rm->item[i], w, PM_ROW_H);
-        if (rm->label[i]) widget_resize(rm->label[i], w - lx - VS_LABEL_R, PM_ROW_H);
-    }
-    for (i = 0; i < RM_HAIRS; ++i)
-        if (rm->hair[i]) widget_resize(rm->hair[i], w, 1);
-    widget_move(rm->card, PL_CARD_RIGHT - w, PL_CARD_Y);
-    widget_resize(rm->card, w, h);
-    snprintf(glass, sizeof glass, VS_GLASS_FMT, n);
-    widget_set_prop_str(rm->card, "style:normal:bg_image", glass);
-}
-
 static void rm_layout(rowmenu_t *rm, const signed char *seq, int len) {
     static const char *const glass[] = {"",          "pc_sheet1", "pc_sheet2", "pc_sheet3",
                                         "pc_sheet4", "pc_sheet5", "pc_sheet6", "pc_sheet7"};
     int i, y = 0, n = 0, h = 0, brk = 0;
+    if (rm->show) {
+        rowmenu_row_t rows[2 * RM_ROWS] = {{(const char *)0, (const char *)0, 0}};
+        for (i = 0; i < len; ++i)
+            if (seq[i] != RM_BREAK)
+                rows[i] = (rowmenu_row_t){TR(rm->text[(int)seq[i]]), rm->glyph[(int)seq[i]], seq[i]};
+        rm->show(rows, len, rm->popup);
+        return;
+    }
     for (i = 0; i < rm->nitems; ++i) m1_show(rm->item[i], 0);
     for (i = 0; i < RM_HAIRS; ++i)
         if (rm->hair[i]) widget_set_visible(rm->hair[i], 0, 0);
@@ -377,18 +362,19 @@ static void rm_layout(rowmenu_t *rm, const signed char *seq, int len) {
         y += PM_ROW_H, ++n;
     }
     if (!rm->card || n < 1 || n >= (int)(sizeof glass / sizeof glass[0])) return;
-    if (rm->popup) {
-        rm_popup_fit(rm, seq, len, y, n);
-        return;
-    }
     widget_move(rm->card, 0, AH_WIN_H - y);
     widget_resize(rm->card, PM_DIALOG_W, y);
     widget_set_prop_str(rm->card, "style:normal:bg_image", glass[n]);
 }
 
-/* Row k's words and glyph (the widgets <prefix>_label<k> / <prefix>_icon<k>). */
+/* Row k's words and glyph (the widgets rm_label<k> / rm_icon<k>). */
 static void rm_words(rowmenu_t *rm, int k, const char *text, const char *glyph) {
-    void *l = rm_widget(rm, "label", k), *g = rm_widget(rm, "icon", k);
+    void *l, *g;
+    if (rm->show) {
+        rm->text[k] = text, rm->glyph[k] = glyph;
+        return;
+    }
+    l = rm_widget(rm, "label", k), g = rm_widget(rm, "icon", k);
     if (l) widget_set_tr_text(l, text);
     if (g) widget_set_prop_str(g, "image", glyph);
 }
@@ -420,43 +406,60 @@ int rowmenu_open_rows(rowmenu_t *rm, int row, const rowmenu_row_t *rows, int n, 
     return 1;
 }
 
+static int rm_item_rows(const char *pin, int pinned, rowmenu_row_t out[RM_PLAYLIST_ROWS]) {
+    const rowmenu_row_t rows[RM_PLAYLIST_ROWS] = {{"Play", "rm_ic_pplay", RMA_PLAY},
+                                                  {"Shuffle", "rm_ic_pshuffle", RMA_SHUFFLE},
+                                                  RM_GROUP,
+                                                  {pin, pinned ? "rm_ic_unpin" : "rm_ic_pin", RMA_PIN},
+                                                  {"Add to Playlist", "rm_ic_add", RMA_ADD},
+                                                  RM_GROUP,
+                                                  {"Play Next", "rm_ic_next", RMA_NEXT},
+                                                  {"Play After", "rm_ic_after", RMA_AFTER}};
+    memcpy(out, rows, sizeof rows);
+    return RM_PLAYLIST_ROWS;
+}
+
+int rowmenu_album_rows(int pinned, rowmenu_row_t out[RM_PLAYLIST_ROWS]) {
+    return rm_item_rows(pinned ? "Unpin Album" : "Pin Album", pinned, out);
+}
+
+int rowmenu_playlist_rows(int pinned, rowmenu_row_t out[RM_PLAYLIST_ROWS]) {
+    return rm_item_rows(pinned ? "Unpin Playlist" : "Pin Playlist", pinned, out);
+}
+
 int rowmenu_open_album(rowmenu_t *rm, int row, int pinned, rowmenu_queue_fn fn) {
-    const rowmenu_row_t rows[] = {{"Play", "rm_ic_pplay", RMA_PLAY},
-                                  {"Shuffle", "rm_ic_pshuffle", RMA_SHUFFLE},
-                                  RM_GROUP,
-                                  {pinned ? "Unpin Album" : "Pin Album", pinned ? "rm_ic_unpin" : "rm_ic_pin", RMA_PIN},
-                                  {"Add to Playlist", "rm_ic_add", RMA_ADD},
-                                  RM_GROUP,
-                                  {"Play Next", "rm_ic_next", RMA_NEXT},
-                                  {"Play After", "rm_ic_after", RMA_AFTER}};
-    return rowmenu_open_rows(rm, row, rows, (int)(sizeof rows / sizeof rows[0]), fn);
+    rowmenu_row_t rows[RM_PLAYLIST_ROWS];
+    return rowmenu_open_rows(rm, row, rows, rowmenu_album_rows(pinned, rows), fn);
 }
 
 int rowmenu_open_playlist(rowmenu_t *rm, int row, int pinned, rowmenu_queue_fn fn) {
-    const rowmenu_row_t rows[] = {
-        {"Play", "rm_ic_pplay", RMA_PLAY},
-        {"Shuffle", "rm_ic_pshuffle", RMA_SHUFFLE},
-        RM_GROUP,
-        {pinned ? "Unpin Playlist" : "Pin Playlist", pinned ? "rm_ic_unpin" : "rm_ic_pin", RMA_PIN},
-        {"Add to Playlist", "rm_ic_add", RMA_ADD},
-        RM_GROUP,
-        {"Play Next", "rm_ic_next", RMA_NEXT},
-        {"Play After", "rm_ic_after", RMA_AFTER}};
-    return rowmenu_open_rows(rm, row, rows, (int)(sizeof rows / sizeof rows[0]), fn);
+    rowmenu_row_t rows[RM_PLAYLIST_ROWS];
+    return rowmenu_open_rows(rm, row, rows, rowmenu_playlist_rows(pinned, rows), fn);
 }
 
-int rowmenu_bind(rowmenu_t *rm, void *win) { return rm_bind(rm, win, RM_ROWS, 0); }
+int rowmenu_bind(rowmenu_t *rm, void *win) { return rm_bind(rm, win, RM_ROWS); }
 
-int rowmenu_bind_popup(rowmenu_t *rm, void *win) { return rm_bind(rm, win, RM_POPUP_ROWS, 1); }
+void rowmenu_bind_view(rowmenu_t *rm, void *win, int popup, rowmenu_show_fn show) {
+    int i;
+    memset(rm, 0, sizeof *rm);
+    rm->win = win, rm->show = show, rm->popup = rm->queued = popup, rm->nitems = RM_ROWS;
+    rm->on = rm->alt = 1; /* (alt: the track sheet's words are set as it first opens) */
+    for (i = 0; i < RM_ROWS; ++i) rm->slot[i].rm = rm, rm->slot[i].k = i;
+    rm->text[RM_REMOVE_ROW] = "Remove from Playlist", rm->glyph[RM_REMOVE_ROW] = RM_RED_GLYPH;
+}
+
+void rowmenu_tap(rowmenu_t *rm, int act) {
+    if (act >= 0 && act < rm->nitems) rm_on_item(&rm->slot[act], (void *)0);
+}
 
 int rowmenu_bind_queue(rowmenu_t *rm, void *win) {
-    int on = rm_bind(rm, win, RM_QUEUE_ROWS, 0);
+    int on = rm_bind(rm, win, RM_QUEUE_ROWS);
     rm->queued = 1;
     return on;
 }
 
 int rowmenu_bind_album(rowmenu_t *rm, void *win) {
-    int on = rm_bind(rm, win, RM_ALBUM_ROWS, 0);
+    int on = rm_bind(rm, win, RM_ALBUM_ROWS);
     rm->queued = 1;
     return on;
 }
@@ -479,17 +482,13 @@ void rowmenu_free(rowmenu_t *rm) {
     memset(rm, 0, sizeof *rm);
 }
 
-void rowmenu_paint_bmp(void *canvas, void *bmp, int right, int flush, int y, int row_h, int view_h) {
+void rowmenu_paint(void *canvas, const rowmenu_t *rm, int right, int flush, int y, int row_h, int view_h) {
     int cy = y + (row_h - 1 - RM_DOTS_PX) / 2, top = cy < 0 ? -cy : 0,
         bottom = cy + RM_DOTS_PX > view_h ? view_h - cy : RM_DOTS_PX, src[4], dst[4];
-    if (!bmp || bottom <= top) return;
+    if (!rm->on || !rm->dots || bottom <= top) return;
     src[0] = 0, src[1] = top, src[2] = RM_DOTS_PX, src[3] = bottom - top;
     dst[0] = rm_glyph_x(right, flush), dst[1] = cy + top, dst[2] = RM_DOTS_PX, dst[3] = bottom - top;
-    canvas_draw_image(canvas, bmp, src, dst);
-}
-
-void rowmenu_paint(void *canvas, const rowmenu_t *rm, int right, int flush, int y, int row_h, int view_h) {
-    if (rm->on) rowmenu_paint_bmp(canvas, rm->dots, right, flush, y, row_h, view_h);
+    canvas_draw_image(canvas, rm->dots, src, dst);
 }
 
 /* The third row's words and glyph: Add to Playlist for the stock library; for a source Download, Cancel Download (waiting or running) or Remove Download (on the card). */
@@ -503,9 +502,10 @@ static void rm_third(rowmenu_t *rm, const ls_row_t *x) {
         else
             text = "Download", icon = "rm_ic_dl", rm->dl = LS_ACT_DOWNLOAD;
     }
-    if (rm->dl_label) widget_set_tr_text(rm->dl_label, text);
-    if (rm->dl_icon) widget_set_prop_str(rm->dl_icon, "image", icon);
+    rm_words(rm, 2, text, icon);
 }
+
+static int rm_has(const rowmenu_t *rm, int k) { return rm->show || rm->item[k]; } /* the menu can show row k */
 
 /* The track sheet's rows in three groups: Pin Song / Unpin Song (a song of the card: no source, a path the pins can hold), Add to Playlist (a source's Download row), Favorite, Get Info | Play Next,
  * Play After (left out when the page sets no_next) | Remove from Playlist (a page that has it, rowmenu_set_remove, for a playlist song record: PL_SONG_ROW). The glass is as many rows high as are shown. */
@@ -513,15 +513,13 @@ static void rm_track_rows(rowmenu_t *rm, void *rec) {
     const char *path = cc_str(rec, REC_PATH);
     signed char seq[2 * RM_ROWS];
     int len = 0;
-    rm->pin =
-        !rm->src && rm->pin_label && rm->pin_icon && rm->item[RM_PIN_ROW] && pins_song_ok(path, I(rec, REC_CUE_START));
+    rm->pin = !rm->src && rm_has(rm, RM_PIN_ROW) && pins_song_ok(path, I(rec, REC_CUE_START));
     if (rm->pin) {
         int has = pins_has_song(path, I(rec, REC_CUE_START));
-        widget_set_tr_text(rm->pin_label, has ? "Unpin Song" : "Pin Song");
-        widget_set_prop_str(rm->pin_icon, "image", has ? "rm_ic_unpin" : "rm_ic_pin");
+        rm_words(rm, RM_PIN_ROW, has ? "Unpin Song" : "Pin Song", has ? "rm_ic_unpin" : "rm_ic_pin");
         seq[len++] = RM_PIN_ROW;
     }
-    rm->rm_row = !rm->src && rm->remove && rm->item[RM_REMOVE_ROW] && PL_SONG_ROW(rec);
+    rm->rm_row = !rm->src && rm->remove && rm_has(rm, RM_REMOVE_ROW) && PL_SONG_ROW(rec);
     seq[len++] = 2, seq[len++] = 3, seq[len++] = 4;
     if (!rm->no_next) seq[len++] = RM_BREAK, seq[len++] = 0, seq[len++] = 1;
     if (rm->rm_row) seq[len++] = RM_BREAK, seq[len++] = RM_REMOVE_ROW;
@@ -552,8 +550,7 @@ int rowmenu_open_src(rowmenu_t *rm, int row, void *rec, rowmenu_add_fn add, cons
     rm->src = src;
     rm->fav = src ? x.fav != 0 : checkFavExist(rec) != 0; /* (the sheet shows the state of this row now) */
     rm_third(rm, &x);
-    if (rm->fav_label) widget_set_tr_text(rm->fav_label, rm->fav ? "Undo Favorite" : "Favorite");
-    if (rm->fav_icon) widget_set_prop_str(rm->fav_icon, "image", rm->fav ? "rm_ic_unfav" : "rm_ic_fav");
+    rm_words(rm, 3, rm->fav ? "Undo Favorite" : "Favorite", rm->fav ? "rm_ic_unfav" : "rm_ic_fav");
     rm_track_rows(rm, rec);
     rm->rows = d, rm->row = row, rm->add = add, rm->open = 1;
     m1_scrim(rm->scrim, 1);

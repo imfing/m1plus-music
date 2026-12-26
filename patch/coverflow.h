@@ -1,4 +1,4 @@
-/* Cover Flow's depth renderer, shared by the Cover Flow page (patch/coverflow.c) and the iPod page's Cover Flow screen (patch/ipod_cf.c).
+/* Cover Flow's depth renderer, shared by the Cover Flow page (patch/lvcover.c) and the iPod page's Cover Flow screen (patch/ipod_cf.c).
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE). The renderer follows q2-pod's design, after Rockbox PictureFlow (see coverflow.c).
  */
@@ -27,6 +27,10 @@ typedef struct {
     int fold, spread, deck,
         dir; /* fold 0 .. 256 towards the glide's flat deck: covers spread px apart at depth deck, dir's side on top */
 } cfg_t;
+
+extern const cfg_t cf_portrait; /* the Cover Flow page's shelf */
+extern const cfg_t cf_land; /* the landscape shelf */
+int coverflow_side_far(const cfg_t *g); /* 16 * |dx| threshold beyond the first side cover's outer edge */
 
 void coverflow_render(const cfg_t *g, unsigned *d, int pitch, int frac, const unsigned *const ring[CF_RING]);
 /* The centre cover going to Now Playing's turned cover (u 0 the shelf .. 256: near edge at column xl hl px tall, far edge
@@ -57,7 +61,7 @@ int coverflow_bar(
 int coverflow_bar_toggle(void); /* flip it; the new state, or -1 when it could not be saved */
 unsigned coverflow_position(void); /* the key of the album last centred (the card's coverflow-position file), 0 none */
 void coverflow_position_save(unsigned key); /* save it (a zero key is not saved) */
-/* coverflow_artist on the first row of artist_row (NULL: coverflow_open); a Cover Flow page in the stack is closed first and the open follows its destroy (m1_reopen): 0 up, 1 pending, -1 failure. */
+/* coverflow_artist on the first row of artist_row (NULL: coverflow_open): 0 up, -1 failure. */
 int coverflow_reopen(void *artist_row, unsigned scope);
 int coverflow_open(void); /* the menu's Cover Flow row, opened over this page */
 int coverflow_artist(void *artists, unsigned index,

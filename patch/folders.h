@@ -4,6 +4,44 @@
  * A pinned folder is its full path (under PIN_PATH bytes, no trailing slash). The calls take the path alone: the Folders page need not be open.
  */
 #pragma once
+#include "rowmenu.h"
+
+enum { T_LIST = 1, T_SD = 2, T_OTG = 3, T_DIR = 4, T_FILE = 8 }; /* a record's type (+0x34) */
+
+/* The stock list as a page shows it (patch/folders.c), for patch/lvfolders.c. */
+typedef struct {
+    void *list; /* the stock list the index is of (*pdeq_showlist when valid) */
+    void *first; /* its first record: with the size, tells a list another query replaced */
+    unsigned count; /* its records */
+    int *vis; /* the records shown, in order: the stock list without the dot names */
+    unsigned nvis;
+    int nfile; /* audio files among them */
+    int first_file; /* the record of the first one in the order shown, -1 for none */
+    int sort, rev; /* the saved order (FOLDERS_SORT_FILE): 0 Name, 1 Date Modified, 2 Type; rev = Z-A / Oldest First */
+    int eff, eff_rev; /* the order this level is shown in: the saved one, or Name when it cannot show that */
+    int *mt; /* the modification times by record while Date Modified shows (count ints), else NULL */
+} fo_level_t;
+
+int fol_index(fo_level_t *l); /* of *pdeq_showlist, in the saved order; 0 without memory (then it is empty) */
+void fol_free(fo_level_t *l);
+int fol_valid(const fo_level_t *l); /* the list is still the one indexed */
+int fol_root(void), fol_m3u(void); /* the stock level: the storages; a playlist file's tracks */
+const char *fol_title(void);
+void fol_sort_load(fo_level_t *l);
+int fol_sort_pick(fo_level_t *l, int sort); /* the card's row: saved, 1 when the level is to be indexed again */
+unsigned fol_offers(const fo_level_t *l); /* the card's rows, as vs_offer takes them */
+int fol_level_path(const fo_level_t *l, char *out, unsigned size); /* 1: the level's folder can be pinned */
+void fol_pin_toggle(const char *path);
+const char *fol_glyph(const fo_level_t *l, int rec); /* the row's image */
+int fol_playing(const fo_level_t *l, int rec);
+int fol_play(const fo_level_t *l, int rec, int how, void (*open)(void *queue, int idx, int cls)); /* 0: started */
+int fol_random(const fo_level_t *l); /* an audio file's record, -1 none */
+int fol_enter(const fo_level_t *l, int rec, int off); /* 1 entered, -1 to be read again, 0 */
+int fol_walk(const fo_level_t *l, const char *path, int (*enter)(int rec));
+void *fol_listed_files(const char *url, unsigned *n);
+#define FOL_DIR_ROWS 8
+int fol_dir_rows(const char *url, int no_next, rowmenu_row_t *rows);
+int fol_delete(const fo_level_t *l, const unsigned char *bits, unsigned nsel); /* 1: the mode ends, read again */
 
 /* Opens the Folders page at `path` (the folder's own listing): the stock state walked from the root by the stock enter. Back at that level leaves to Home. 0 once the page opened (a level the walk could not enter says why
  * and the page stays on the deepest one reached); -1 with no window when the folder is not there (gone, or the card is out): the caller says "Not found" and the pin stays. */

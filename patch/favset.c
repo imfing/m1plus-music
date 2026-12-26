@@ -15,7 +15,6 @@
 #include "stock.h"
 #include "common.h"
 #include "covercache.h"
-#include "rowmenu.h"
 #include "favset.h"
 
 #define FS_SLOTS 8192 /* a power of two, twice FS_MAX: a probe finds a free slot soon */
@@ -30,9 +29,6 @@ static struct {
     fs_ent_t *tab; /* FS_SLOTS slots, heap; 0 until the first read */
     unsigned n; /* songs in the table */
     int ok; /* the table is what myfav holds (it was read since the last fs_dirty) */
-    void *
-        star; /* the star as a bitmap (sg_star: alpha the coverage, colour FS_STAR_RGB), made at the first paint; 0: none */
-    void *star_win; /* the window the last failed try to make it was for: not tried again for the same one */
 } fs __attribute__((section(".scratch")));
 
 /* One byte into both hashes: FNV-1a, and a rotate-xor-multiply of its own. */
@@ -106,22 +102,4 @@ int fs_has(const char *name, const char *path, int cue_start, int cue_end) {
 
 int fs_has_rec(void *rec) {
     return rec && fs_has(cc_str(rec, REC_NAME), cc_str(rec, REC_PATH), I(rec, REC_CUE_START), I(rec, REC_CUE_END));
-}
-
-void fs_star_after(void *canvas, void *win, const grid_tile_t *t, int x, int y, int h, int view_h) {
-    int top = y + h / 2 - FS_STAR / 2 + FS_STAR_DY, cut = top < 0 ? -top : 0, end = FS_STAR, sx, src[4], dst[4];
-    float w;
-    if (!t->tw) return;
-    if (!fs.star && win != fs.star_win) {
-        fs.star = rowmenu_make_bmp(win, "sg_star", FS_STAR, FS_STAR_RGB);
-        if (!fs.star) fs.star_win = win;
-    }
-    if (!fs.star) return;
-    if (view_h > 0 && top + end > view_h) end = view_h - top;
-    if (end <= cut) return;
-    w = canvas_measure_text(canvas, t->title, (unsigned)t->tw);
-    sx = x + (int)(w + 0.999f) + FS_STAR_GAP;
-    src[0] = 0, src[1] = cut, src[2] = FS_STAR, src[3] = end - cut;
-    dst[0] = sx, dst[1] = top + cut, dst[2] = FS_STAR, dst[3] = end - cut;
-    canvas_draw_image(canvas, fs.star, src, dst);
 }

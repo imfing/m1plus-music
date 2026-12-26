@@ -56,7 +56,7 @@ int search_open_src_in(const lib_src_t *src, int scope);
 #define SE_LIST_H 366
 #define SE_ROW_H 60 /* every result row */
 #define SE_ART 44 /* the thumbnail: round for an artist, SE_ART_R px corners otherwise */
-#define SE_ART_R 4
+#define SE_ART_R 5
 #define SE_ART_X 12
 #define SE_ART_Y 8
 #define SE_TITLE_Y \
@@ -97,3 +97,29 @@ void search_titles_hold(void);
 int search_titles_hanzi(const char *title);
 int search_titles_query(const char *text);
 int search_titles_match(const char *title);
+
+/* Shared search engine state for patch/lvsearch.c (no duplicate folding/initials/history logic). */
+int lvsearch_open(int scope, const lib_src_t *src);
+int se_eng_open(int scope, const lib_src_t *src);
+void se_eng_close(void);
+void se_eng_apply(const char *typed);
+int se_eng_poll(void);
+void se_eng_chip(int k);
+int se_eng_valid(void);
+void se_eng_rec_add(const char *text);
+void se_eng_rec_remove(int at);
+int se_eng_nrec(void);
+const char *se_eng_rec(int i);
+int se_eng_nrows(void);
+int se_eng_nterms(void);
+int se_eng_srch(void);
+int se_eng_rc(void);
+int se_eng_lo(void);
+int se_eng_hi(void);
+int se_eng_chip_now(void);
+const char *se_eng_query(void);
+void *se_eng_row(int r, int *kind, unsigned *idx, char title[160], char sub[160], int *star);
+int se_eng_cover(int r, char url[80], int *asked);
+void *se_eng_list(int kind);
+int se_eng_artist_pinnable(void *rec);
+void se_eng_sheet_act(int kind, int idx, int act);

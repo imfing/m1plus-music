@@ -13,11 +13,6 @@
 #include "azlist.h"
 #include "i18n.h"
 
-#define AZ_TEXT 48 /* wide characters of a named header or its text button, the NUL included */
-#define AZ_TEXT_W 200 /* a named header's text box */
-#define AZ_ACT_PAD \
-    16 /* the text button takes a touch this far left of its text (and to the screen's edge on the right) */
-
 #define P(w, off) (*(void **)((char *)(w) + (off)))
 
 #define SG_RANKS 27
@@ -120,28 +115,7 @@ void az_year_sections(az_t *az, const unsigned short *year) {
     }
 }
 
-/* The Albums grid's sections in the Year order: the same albums (year[i], 0 = none, last) grouped by az_year_key (a decade from 1900, a century before, the Unknown ones last), each section starting a
- * new grid row of per albums. az counts grid rows (count; sec_start[s] is section s's first row, sec_year[s] its key, years 2: the headers read "2020s"), start[s] is its first album (SG_MAX_SEC entries).
- * Rows are az->row apart (the caller's). More sections than SG_MAX_SEC (not reachable with the keys' 23 values): none, a plain grid. */
-void az_decade_sections(az_t *az, const unsigned short *year, int n, int per, unsigned *start) {
-    int i, rows = 0;
-    az->nsec = az->years = az->count = 0;
-    for (i = 0; i < n; ++i) {
-        int key = az_year_key(year[i]);
-        if (i && key == az->sec_year[az->nsec - 1]) continue;
-        if (az->nsec >= SG_MAX_SEC) {
-            az->nsec = 0;
-            return;
-        }
-        if (i) rows += (i - (int)start[az->nsec - 1] + per - 1) / per;
-        start[az->nsec] = (unsigned)i, az->sec_start[az->nsec] = (unsigned)rows, az->sec_letter[az->nsec] = 0,
-        az->sec_year[az->nsec++] = (unsigned short)key;
-    }
-    if (n) rows += (n - (int)start[az->nsec - 1] + per - 1) / per;
-    az->count = rows, az->years = 2;
-}
-
-int az_rail_on(const az_t *az) { return az->nsec > 0 && !az->norail && (!az->years || az->nrail > 1); }
+int az_rail_on(const az_t *az) { return az->nsec > 0 && !az->norail; }
 
 /* ---------------------------------------------------------------------------
  * The two switches of Settings > Library, read when a page opens (set_read: one character). Index Rail and Section Headers are
@@ -241,63 +215,10 @@ void az_fill(void *canvas, int x, int y0, int y1, int w, unsigned c) {
 }
 
 /* The header letter of section s with its top at window y (only when it lies wholly inside the window, as every text). */
-/* A TR key as wide text; the characters. */
-static unsigned az_wide(const char *key, unsigned *w, unsigned cap) {
-    const char *t = TR(key);
-    unsigned n = 0, len = 0;
-    w[0] = 0;
-    if (!t) return 0;
-    while (t[len]) ++len;
-    tk_utf8_to_utf16_ex(t, len, w, cap - 1);
-    while (n < cap - 1 && w[n]) ++n;
-    w[n] = 0;
-    return n;
-}
-
-/* The text button's width (its text measured in st_act's style, 0 for none). */
-static int az_act_w(const az_t *az) {
-    unsigned w[AZ_TEXT];
-    if (!az->sec_text || !az->sec_act || !az->st_act || !az_wide(az->sec_act, w, AZ_TEXT)) return 0;
-    return m1_text_w(az->st_act, w);
-}
-
-/* A year's four digits as wide text, or the language's "Unknown" for 0; the characters. */
-static unsigned az_year_wide(int year, unsigned *w) {
-    unsigned i;
-    if (!year) return az_wide("Unknown", w, AZ_TEXT);
-    for (i = 0; i < 4; ++i, year /= 10) w[3 - i] = (unsigned)('0' + year % 10);
-    w[4] = 0;
-    return 4;
-}
-
-/* A decade (or century) key as wide text with its "s" ("2020s"), or "Unknown" for 0. */
-static unsigned az_decade_wide(int key, unsigned *w) {
-    unsigned n = az_year_wide(key, w);
-    if (key) w[n++] = 's', w[n] = 0;
-    return n;
-}
-
 static void az_letter_text(const az_t *az, void *canvas, int s, int y) {
-    unsigned w[AZ_TEXT], n = 1;
-    int rect[4], aw;
-    if (y < 0 || y + az->hdr_h > GRID_VIEW_H) return;
-    w[0] = az->sec_letter[s], w[1] = 0;
-    rect[0] = SG_HDR_X, rect[1] = y, rect[2] = 100, rect[3] = az->hdr_h - 1;
-    if (az->years) {
-        n = az->years == 2 ? az_decade_wide(az->sec_year[s], w) : az_year_wide(az->sec_year[s], w);
-        rect[2] = AZ_TEXT_W;
-    } else if (az->sec_text)
-        n = az_wide(az->sec_text[s], w, AZ_TEXT), rect[2] = AZ_TEXT_W;
-    canvas_draw_text_in_rect(canvas, w, n, rect);
-    if (s == 0 &&
-        (aw = az_act_w(az)) >
-            0) { /* the text button, right aligned at the rows' end; the header style is put back for the headers that follow */
-        n = az_wide(az->sec_act, w, AZ_TEXT);
-        widget_prepare_text_style(az->st_act, canvas);
-        rect[0] = az_end(az) - aw, rect[2] = aw;
-        canvas_draw_text_in_rect(canvas, w, n, rect);
-        widget_prepare_text_style(az->st_hdr, canvas);
-    }
+    unsigned w[2] = {az->sec_letter[s], 0};
+    int rect[4] = {SG_HDR_X, y, 100, az->hdr_h - 1};
+    if (y >= 0 && y + az->hdr_h <= GRID_VIEW_H) canvas_draw_text_in_rect(canvas, w, 1, rect);
 }
 
 /* The pinned header: the section the window's top is in, at the top; the next header, as it arrives, pushes it up. Returns its section (-1 for none)
@@ -309,13 +230,6 @@ static int az_pinned(const az_t *az, int *y) {
     if (k < 0) return -1;
     *y = k + 1 < az->nsec && az_hdr_y(az, k + 1) - s < az->hdr_h ? az_hdr_y(az, k + 1) - s - az->hdr_h : 0;
     return k;
-}
-
-int az_act_hit(const az_t *az, int x, int y) {
-    int aw = az_act_w(az), py = 0, top;
-    if (aw <= 0 || !az->nsec || !az->hdr_h) return 0;
-    top = az_pinned(az, &py) == 0 ? az_off(az) + py : az_hdr_y(az, 0);
-    return x >= az_end(az) - aw - AZ_ACT_PAD && y >= top && y < top + az->hdr_h;
 }
 
 int az_pin_hit(const az_t *az, int y) {
@@ -347,15 +261,8 @@ void az_redraw_rail(const az_t *az) { widget_invalidate_force(az->rail, (void *)
  * and how many (the return). At most SG_RAIL_ITEMS items fit: the sections' own letters when there are that few, else every k-th section (k from 2 up, until the
  * letters with a dot between each pair fit) with the first and the last always there (a multiple of k within half a step of the last gives way to it). A rail with
  * fewer letters than sections (the return < az->nsec) has a dot between two letters: item 2j is letter j, item 2j + 1 a dot. */
-/* Dots sit between two letters when the plan skips sections; the years' entries are every one drawn. */
-static int az_dots(const az_t *az, int letters) { return !az->years && letters < az->nsec; }
-
 int az_rail_plan(const az_t *az, int *sec) {
     int n = az->nsec, k, m, i;
-    if (az->years) { /* the decades' entries, each at its first section: all fit (az_year_sections), no dots */
-        for (i = 0; i < az->nrail; ++i) sec[i] = az->rail_sec[i];
-        return az->nrail;
-    }
     if (n <= SG_RAIL_ITEMS) {
         for (i = 0; i < n; ++i) sec[i] = i;
         return n;
@@ -369,7 +276,7 @@ int az_rail_plan(const az_t *az, int *sec) {
 }
 
 int az_rail_span(const az_t *az, int letters) {
-    return (az_dots(az, letters) ? 2 * letters - 1 : letters) * SG_RAIL_PITCH;
+    return (letters < az->nsec ? 2 * letters - 1 : letters) * SG_RAIL_PITCH;
 } /* the drawn height */
 
 /* The rail widget is the drawn span plus SG_RAIL_PAD above and below, centred on the list of rail_h px (the bar of select mode leaves less than the window; a touch
@@ -387,30 +294,9 @@ void az_rail_fit(az_t *az, int rail_h) {
 }
 
 static void az_bubble(az_t *az, int i) { /* the bubble shows section i's letter, or hides */
-    char s[8];
-    int k, small = az->years;
-    if (i < 0) {
-        widget_set_visible(az->bubble, 0, 0);
-        return;
-    }
-    if (small != az->bub_small) { /* four digits are set smaller than a letter to fit the bubble */
-        static const char *const key[3] = {"normal:font_size", "disable:font_size", "focused:font_size"};
-        unsigned v[4];
-        for (k = 0; k < 3; ++k) {
-            memset(v, 0, sizeof v);
-            value_set_uint32(v, small ? SG_BUBBLE_PX_YEAR : SG_BUBBLE_PX);
-            widget_set_style(az->bubble_letter, key[k], v);
-        }
-        az->bub_small = small;
-    }
-    if (az->years) {
-        int y = az_year_key(az->sec_year[i]);
-        for (k = 0; k < 4; ++k, y /= 10) s[3 - k] = (char)('0' + y % 10);
-        s[4] = 0;
-    } else
-        s[0] = (char)az->sec_letter[i], s[1] = 0;
-    widget_set_text_utf8(az->bubble_letter, s);
-    widget_set_visible(az->bubble, 1, 0);
+    char s[2] = {i < 0 ? 0 : (char)az->sec_letter[i], 0};
+    if (i >= 0) widget_set_text_utf8(az->bubble_letter, s);
+    widget_set_visible(az->bubble, i >= 0, 0);
 }
 
 /* Section i's header at the window's top (clamped); a coasting list stops first. */
@@ -461,11 +347,6 @@ void az_rail_event(az_t *az, void *e) {
     l = az_rail_plan(
         az,
         sec); /* the drawn span, however many letters it shows, is split into the sections: every one is reachable */
-    if (az->years) { /* each entry's own item: its first section */
-        i = pt[1] < SG_RAIL_PAD ? 0 : (pt[1] - SG_RAIL_PAD) / SG_RAIL_PITCH;
-        az_rail_set(az, sec[i > l - 1 ? l - 1 : i]);
-        return;
-    }
     i = pt[1] < SG_RAIL_PAD ? 0
                             : (pt[1] - SG_RAIL_PAD) * az->nsec /
                                   az_rail_span(az, l); /* (the span starts SG_RAIL_PAD down the widget) */
@@ -484,24 +365,15 @@ static const signed char az_rail_dx[27] = SG_RAIL_DX; /* "#", A..Z */
 #define SG_RAIL_DISC_Y \
     (-((SG_RAIL_DISC - SG_RAIL_INK2 + 1) / 2)) /* floor((INK2 - DISC) / 2), negative: the disc starts above the item */
 
-/* The pill behind the touched entry j: its label's width and 10 px, inside the touch column. */
-static int az_rail_label_w(const az_t *az, int j) {
-    unsigned w[8];
-    int pw;
-    az_year_wide(az->rail_label[j], w);
-    pw = m1_text_w(az->st_rail, w) + 10;
-    return pw > SG_RAIL_W ? SG_RAIL_W : pw < SG_RAIL_DISC ? SG_RAIL_DISC : pw;
-}
-
 /* The rail (its own EVT_AFTER_PAINT, the rail's coordinates, the span from SG_RAIL_PAD): the plan's letters, a dot between two of them when the plan skips sections,
  * the touched letter (when it is a drawn one) on its disc with a black letter. */
 void az_rail_paint(az_t *az, void *e) {
     void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
     int j, k, l, y0 = SG_RAIL_PAD, step, dots, pass, rect[4], sec[SG_MAX_SEC];
-    unsigned w[8];
+    unsigned w[2];
     if (!canvas || !az_rail_on(az)) return;
     l = az_rail_plan(az, sec);
-    dots = az_dots(az, l);
+    dots = l < az->nsec;
     step = dots ? 2 : 1; /* the items a letter takes with the dot after it */
     if (dots) {
         int x = SG_RAIL_CX - SG_RAIL_X - SG_RAIL_DOT / 2;
@@ -519,16 +391,7 @@ void az_rail_paint(az_t *az, void *e) {
                 src[0] = src[1] = 0, src[2] = src[3] = SG_RAIL_DISC;
                 dst[0] = SG_RAIL_CX - SG_RAIL_X - SG_RAIL_DISC / 2,
                 dst[1] = y0 + step * j * SG_RAIL_PITCH + SG_RAIL_DISC_Y, dst[2] = dst[3] = SG_RAIL_DISC;
-                if (az->years) { /* the disc stretched to a pill behind the four digits: its two halves, the middle column between them */
-                    int pw = az_rail_label_w(az, j), h = SG_RAIL_DISC / 2, x0 = SG_RAIL_W / 2 - pw / 2;
-                    src[2] = h, dst[0] = x0, dst[2] = h;
-                    canvas_draw_image(canvas, az->disc, src, dst);
-                    src[0] = h, src[2] = h, dst[0] = x0 + pw - h;
-                    canvas_draw_image(canvas, az->disc, src, dst);
-                    src[0] = h - 1, src[2] = 1, dst[0] = x0 + h, dst[2] = pw - 2 * h;
-                    if (dst[2] > 0) canvas_draw_image(canvas, az->disc, src, dst);
-                } else
-                    canvas_draw_image(canvas, az->disc, src, dst);
+                canvas_draw_image(canvas, az->disc, src, dst);
             }
         }
     }
@@ -537,11 +400,6 @@ void az_rail_paint(az_t *az, void *e) {
         widget_prepare_text_style(pass ? az->st_rail_on : az->st_rail, canvas);
         for (j = 0; j < l; ++j) {
             if ((sec[j] == az->rail_i && az->rail_on) != pass) continue;
-            if (az->years) { /* the decade's four digits centred in the touch column (SG_RAIL_W): the rows have left it (SG_RAIL_INSET) */
-                rect[0] = 0, rect[1] = y0 + j * SG_RAIL_PITCH, rect[2] = SG_RAIL_W, rect[3] = SG_RAIL_PITCH;
-                canvas_draw_text_in_rect(canvas, w, az_year_wide(az->rail_label[j], w), rect);
-                continue;
-            }
             w[0] = az->sec_letter[sec[j]], w[1] = 0;
             k = w[0] >= 'A' && w[0] <= 'Z' ? (int)w[0] - 'A' + 1 : 0;
             rect[0] = SG_RAIL_CX - SG_RAIL_X - SG_RAIL_TEXT_W / 2 + az_rail_dx[k],

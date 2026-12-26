@@ -7,7 +7,7 @@
  * The page reads every playlist (loadLocalClassList(0xff13) for its count and mosaic), and each read replaces *pdeq_showlist, the list the add needs. So the picker
  * copies the list (cc_copy_list) and the marks when it opens, and the add runs on the copy: the stock selection vector is filled from the marks at that moment (as
  * so_selection does for the stock picker) and batch_add_file takes the list as an argument. The browsing class, classinfo[0..1] and the navigation title that those
- * queries change are put back after each of them and when the page goes (the caller's own restore, patch/songs.c and patch/albumpage.c, then finds them as they were).
+ * queries change are put back after each of them and when the page goes (the caller's own restore, patch/lvsongs.c and patch/lvalbum.c, then finds them as they were).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -50,7 +50,6 @@ void picker_release(void) {
     free(pk.keys);
     free(pk.seen);
     memset(&pk, 0, sizeof pk);
-    keyboard_unpark();
 }
 
 static int pk_less(const unsigned *a, const unsigned *b) { return a[0] != b[0] ? a[0] < b[0] : a[1] < b[1]; }
@@ -138,7 +137,6 @@ static int pk_open(int cls, void *list, unsigned count, const unsigned char *sel
     pk.cls0 = *(int *)G_CLASS_TYPE;
     memcpy(pk.ci, (void *)CLASSINFO, sizeof pk.ci);
     memcpy(pk.title, (void *)NAV_TITLE, sizeof pk.title);
-    keyboard_park(); /* a page under it with the keyboard embedded (Search): New Playlist opens the keyboard page; picker_release gives it back */
     if (playlists_pick() < 0) {
         picker_release();
         return -1;
@@ -216,4 +214,69 @@ int picker_remove(int playlist, const char *name) {
     free(ids);
     if (done) plm_updated(playlist, name);
     return m > 0 && done == m;
+}
+
+int picker_state(int has, int want) {
+    unsigned n = picker_count();
+    if (want) return want > 0 ? 2 : 0;
+    if (!n || has <= 0) return 0;
+    return (unsigned)has >= n ? 2 : 1;
+}
+
+void picker_flip(int has, signed char *want, int fresh) {
+    unsigned n = picker_count();
+    /* A row not read before that already holds some or all of the songs shows its real mark first, instead of queueing a removal. */
+    if (fresh && n && has > 0) return;
+    if (n && has > 0 && (unsigned)has >= n)
+        *want = *want < 0 ? 0 : -1;
+    else if (n && has > 0)
+        *want = *want == 0 ? 1 : *want > 0 ? -1 : 0;
+    else
+        *want = *want > 0 ? 0 : 1;
+}
+
+int picker_done(int count, int (*ref)(int i, picker_ref *r), void (*rescan)(int i)) {
+    unsigned n = picker_count();
+    int i, ok_add = 0, ok_rem = 0, fail_add = 0, fail_rem = 0;
+    int last_fav = 0, last_have = 0, fail_fav = 0;
+    char msg[96];
+    for (i = 0; i < count; ++i) {
+        picker_ref r;
+        int fav;
+        if (!ref(i, &r) || !*r.want) continue;
+        fav = r.id == PICKER_FAVOURITES;
+        if (*r.want > 0) {
+            if (picker_add(r.id, r.name)) {
+                last_fav = fav, last_have = *r.has;
+                *r.has = (int)n, *r.want = 0;
+                ++ok_add;
+            } else {
+                fail_fav = fav;
+                ++fail_add;
+            }
+        } else if (picker_remove(r.id, r.name)) {
+            last_fav = fav;
+            *r.has = 0, *r.want = 0;
+            ++ok_rem;
+        } else {
+            rescan(i); /* refresh has / songs after partial deletions while retaining want */
+            fail_fav = fav;
+            ++fail_rem;
+        }
+    }
+    if (fail_add + fail_rem > 0) {
+        pod_toast(TR(fail_rem > 0 && !fail_add && !fail_fav ? "Can't remove from playlist" : "msg_addfailed"));
+        return 0;
+    }
+    if (ok_add == 1 && ok_rem == 0) {
+        if (last_have > 0 && (unsigned)last_have < n) {
+            snprintf(msg, sizeof msg, TR("Added %d of %d songs"), (int)n - last_have, (int)n);
+            pod_toast(msg);
+        } else
+            pod_toast(TR(last_fav ? "msg_addfavsuccess" : "msg_addplaylistsuccess"));
+    } else if (ok_add == 0 && ok_rem == 1)
+        pod_toast(TR(last_fav ? "Removed from Favorites" : "Removed from Playlist"));
+    else
+        pod_toast(TR("Playlists updated"));
+    return 1;
 }

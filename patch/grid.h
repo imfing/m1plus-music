@@ -1,4 +1,5 @@
-/* The album grid, shared by the Albums page (patch/albums.c) and the Recently Played shelf of the menu (patch/recent.c).
+/* The album grid of the AWTK pages: the Recently Played shelf of the menu (patch/recent.c), Radio's stations
+ * (patch/radiopage.c), the Podcasts shows (patch/podcasts.c). Its tiles, loader and blits also serve the lists of those and other pages.
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  *
@@ -9,13 +10,12 @@
  *            loader made once from the Cover Flow cache file (cc_url; box-reduced by cc_decode) or the placeholder.
  *   ring     grid_tile / grid_find: the tiles are a fixed ring keyed by the user's album number; the least recently used one outside the
  *            window the user protects is replaced (the shelf has as many tiles as cells, so its ring never replaces).
- *   loader   grid_art makes ONE cover (the user decides when: the Albums page one per 16 ms tick for the cell nearest the middle of its
- *            view, the shelf one per tick once it is in view). Paint never decodes.
+ *   loader   grid_art makes ONE cover (the user decides when: the shelf one per tick once it is in view). Paint never decodes.
  *   paint    grid_paint: the covers, then the album pass and the artist pass (one text style at a time, widget_prepare_text_style on the
- *            user's two hidden labels), for cells first..last in one view's EVT_AFTER_PAINT; grid_blit / grid_text for the Albums list mode.
+ *            user's two hidden labels), for cells first..last in one view's EVT_AFTER_PAINT; grid_blit / grid_text for a list's rows.
  *   hit      grid_cell_at: the cell under a point: the cover or its two lines; the gaps and margins are dead.
- *   corners  g->round: the radius of the cover's corners in px (GRID_R for both grids, 0 for the Albums list's small covers), blended into black in the pixels: the tiles stay opaque.
- * The user supplies the albums (the Albums page its sorted stock list, the shelf its recent entries with their cover keys) and the position
+ *   corners  g->round: the radius of the cover's corners in px (GRID_R for the grids), blended into black in the pixels: the tiles stay opaque.
+ * The user supplies the albums (the shelf its recent entries with their cover keys) and the position
  * (origin y of the first row in the view); the scrolling, the timers and the touch stay with the user.
  */
 #pragma once
@@ -52,8 +52,7 @@ typedef struct {
         [4]; /* a mosaic tile (grid_mosaic): the distinct cover keys, nq of them (0..4), qi of them already placed in bmp */
     int nq, qi, qok; /* qok: how many of the qi placed decoded */
     int mid; /* list mode: the title alone in the row, centred vertically (the picker's New playlist row) */
-    int xw; /* a source's row: the width its marks / state value take from the text (the text was cut for it; patch/albumpage.c, patch/songs.c cut it again when it changes) */
-    int favw; /* a favourite's row: FS_STAR_ROOM, the width its star takes from the title (the title was cut for it; the page cuts it again when it changes; patch/favset.h) */
+    int xw; /* a source's row: the width its marks / state value take from the text (the text was cut for it; the page cuts it again when it changes) */
     int load; /* a source's cover on its way (the page sets it; with art not 1 the grid draws the spinner on the disc) */
     int subx; /* list mode: the grey line starts this far right of the text (a download ring sits before it); the owner clears GRID_FIT_ARTIST when it changes */
     unsigned
@@ -75,17 +74,12 @@ typedef struct {
     int n;
     void *placeholder; /* bitmap of the disc */
     void *chev; /* the list rows' chevron (m1_make_chevron), made on first use; freed by grid_free */
-    const void *
-        az; /* the Albums list's az_t (patch/azlist.h): grid_list_paint takes a row's y from az_row_y (the section headers between the rows); NULL: row r at r * LIST_ROW_H */
     unsigned clock;
     void *spin[8]; /* the cover spinner's frames (grid_spin_open), spin_px square; spin_n the current one */
     int spin_px, spin_n;
     int person; /* 1: the pictures are artists' (the Artists page): a portrait file is cut as pv_square cuts it, from the top third (cc_decode box 2) */
     /* the file of a cover key as "file://<path>" into out (80 bytes), NULL when there is none; NULL here: the Cover Flow cache file (cc_url). A source's page sets it. */
     const char *(*url)(char *out, unsigned key);
-    /* The cell geometry, the Albums grid's GRID_* from grid_init (every page but the Albums page keeps it); grid_wall changes it: cols covers a row colp apart from x margin,
-     * rows pitch apart, the first row rgap under the origin, a cell cell_h high (the cover, and with text the two lines under it); text 0: the wall, covers only. */
-    int cols, colp, margin, rgap, cell_h, pitch, text;
 } grid_t;
 
 /* n tiles on the heap; 0 when there is no memory (the grid is then unusable: grid_free it). side and round as above. */
@@ -132,6 +126,8 @@ void grid_art_res(grid_t *g, grid_tile_t *t, const char *name);
  * art 1; 0 keys, or a bitmap that cannot be made, give art 2 (the placeholder). A source that does not decode leaves its quadrants grey; when none
  * decoded the last call drops the bitmap and gives art 2 too (a grey square is no cover). */
 void grid_mosaic(grid_t *g, grid_tile_t *t, unsigned *tmp);
+/* Source i of a mosaic of nq (2..4) into its quadrants of px (side squared), grey where it does not decode; 1 when it did. */
+int grid_quad(void *win, const char *file, unsigned *px, int side, int nq, int i, unsigned *tmp);
 /* A playlist's chosen cover (patch/plcover.h) as the whole tile in one call: plc_art at the grid's side, the rounded corners, art 1 (art 2 without memory). */
 void grid_plc(grid_t *g, grid_tile_t *t, const plc_t *c);
 /* The name (UTF-8, the owner's current one) in white on the tile's cover at (x, y), top left, up to two lines (g->st_title, wrapped by pw_wrap, a last line cut with an ellipsis), when the tile has
@@ -143,17 +139,6 @@ int grid_cell_x(int i);
 int grid_cell_y(int i, int origin_y);
 /* The cell under view point (x, y) among count cells, or -1: the cover and the two lines, not the gaps, margins or air. */
 int grid_cell_at(int x, int y, int origin_y, int count);
-/* The same for a grid's own geometry (g->cols .. g->pitch: the Albums page, which has the wall): the cover alone is a cell of the wall. */
-int grid_x(const grid_t *g, int i);
-int grid_y(const grid_t *g, int i, int origin_y);
-int grid_hit(const grid_t *g, int x, int y, int origin_y, int count);
-/* The geometry and the covers' shape of `cols` a row: 2 the GRID_* grid with its two text lines (GRID_COVER, GRID_R), 3 and 4 the wall (GRID_WALL_*: covers only, GRID_WALL_R). Call grid_drop first when tiles exist. */
-void grid_wall(grid_t *g, int cols);
-
-/* The wall's name on a tile that has no cover (art 2, none on its way): the album's title in white on the placeholder at (x, y), top left, as grid_plc_name draws a playlist's; nothing in a grid with text,
- * on a cover or while the cover is on its way. The canvas' clip cuts the lines at the view's edges. Sets the canvas' text style. */
-void grid_wall_name(void *canvas, grid_t *g, const grid_tile_t *t, int x, int y);
-
 /* A cover of the tile (its bitmap, else the placeholder) at (x, y) in the view; rows beyond view_h (> 0) are cut by hand. */
 void grid_blit(void *canvas, grid_t *g, grid_tile_t *t, int x, int y, int view_h);
 /* The playing marker (ah_wave, AB_WAVE px) as a bitmap in the accent or Neutral fill, the album page's: NULL when it did not decode; the caller destroys it. grid_wave_draw: at (x, top) of the window, only when wholly inside 0..view_h (a NULL wave draws nothing). */
@@ -169,7 +154,7 @@ void grid_text(void *canvas, grid_tile_t *t, int pass, int x, int y, int w, int 
 /* The list mode's rows [r0, r1] (row r is tile_of(ctx, r)) of a view scrolled `off` px: the pressed fill (row press - 1, 0 none), the cover, the hairline,
  * then the titles (style label st_title) and the subtitles (st_sub), cut at the view's edges by the scroll_view's canvas clip (the callers paint inside one). Shared by the Albums and Playlists lists. shift: the
  * cover, the texts (and their width) and the hairline's start move right by it (the Playlists page's select mode makes room for the mark; 0 elsewhere); the pressed fill stays.
- * The hairline runs from the text to LIST_HAIR_END (Apple's inset). A grid whose `az` is set (the Albums list) moves the hairline end, the chevron and the text end left by az_inset while the A-Z rail is shown. chev: the row opens a page: the shared grey chevron (m1_make_chevron) at LIST_CHEV_X and the texts end LIST_TEXT_W_CHEV after LIST_TEXT_X (0: no chevron, the texts to LIST_TEXT_W). */
+ * The hairline runs from the text to LIST_HAIR_END (Apple's inset). chev: the row opens a page: the shared grey chevron (m1_make_chevron) at LIST_CHEV_X and the texts end LIST_TEXT_W_CHEV after LIST_TEXT_X (0: no chevron, the texts to LIST_TEXT_W). */
 void grid_list_paint(void *canvas, grid_t *g, void *st_title, void *st_sub, int r0, int r1, int off, int view_h,
                      int press, int shift, int chev, grid_tile_t *(*tile_of)(void *, int), void *ctx);
 
@@ -183,11 +168,6 @@ int grid_mosaic_keys(void *songs, void *albums, unsigned *key, int *miss);
 /* Cells [first, last): the covers, then the albums, then the artists. tile_of(ctx, a) gives cell a's tile. */
 void grid_paint(void *canvas, grid_t *g, int first, int last, int origin_y, int view_h,
                 grid_tile_t *(*tile_of)(void *, int), void *ctx);
-/* The same for a run of cells that starts a row of its own: cell a sits at the position a - base of the run (column, row) from origin_y (the Albums grid's sections). The grid's own geometry (g->cols ...);
- * the wall draws no text, only the names of the tiles without a cover (grid_wall_name). */
-void grid_paint_base(void *canvas, grid_t *g, int first, int last, int base, int origin_y, int view_h,
-                     grid_tile_t *(*tile_of)(void *, int), void *ctx);
-
 /* Page helpers of the list pages (the stock calls their copies made, in the same order). */
 #define GRID_NAV_TITLE_H 22 /* the navbar's small title's height */
 

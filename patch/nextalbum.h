@@ -15,7 +15,7 @@ int na_set(
     int mode); /* choose NA_OFF or NA_ALBUMS, saved atomically; the mode, or -1 when it is not one or could not be saved */
 
 /* The order an album page was opened from. na_note_albums (called by the Albums page and Cover Flow just before cc_open_album) records the shown album keys,
- * album_open takes the note (na_page_open), ab_play_at arms it (na_arm .. na_disarm) around the load, and the mclLoadPlayList hook (na_on_load) keeps the
+ * album_open takes the note (na_page_open), the album page's play arms it (na_arm .. na_disarm) around the load, and the mclLoadPlayList hook (na_on_load) keeps the
  * source for the armed load and drops it for every other one. */
 void na_note(const unsigned *keys, unsigned n, unsigned scope,
              void *artist_row); /* keys: the shown order; artist_row copied (NULL: the library) */
@@ -27,6 +27,9 @@ void na_page_open(
     unsigned
         key); /* album_open: the note becomes the page's order when it holds that album, else it is dropped; the page's own key */
 void na_page_close(void); /* the album page is gone */
+void *na_page_detach(void); /* parked album page keeps its order across sleep/wake */
+void na_page_attach(void *saved);
+void na_src_release(void *saved);
 void na_arm(void); /* Play / Shuffle / a track: the page's order becomes the source for the load that follows */
 void na_disarm(void); /* the play call is over: no load happened = the previous source stays */
 void na_drop_source(

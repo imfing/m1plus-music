@@ -189,6 +189,8 @@ int ls_marks_w(const ls_row_t *r);
 void ls_marks_draw(void *canvas, void *win, const ls_row_t *r, int x, int y_mid, int view_h);
 /* The download ring's step of a row (0..PA_DL_N - 1: the arc is step / PA_DL_N of the circle; 0 for a queued track or an unknown progress), -1 when the row is not downloading. The ring is drawn by ls_marks_draw, before the DSD tag. */
 int ls_ring_step(const ls_row_t *r);
+/* The same marks as R,G,B,A pixels, ls_marks_w(r) x PA_DSD_H, for a page drawn by LVGL; 0 without the pictures. */
+int ls_marks_px(void *win, const ls_row_t *r, unsigned *out);
 
 /* The stock library as a source (list = the stock queries and copies, play = so_play, cover and seconds = today's workers; patch/libsrc.c). Pages use NULL for it; this exists so a
  * source-neutral helper can be handed a pointer. */
