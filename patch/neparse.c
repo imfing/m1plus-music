@@ -67,7 +67,8 @@ static int ne_bool_member(const char *j, unsigned n, const char *key, int *out) 
 int ne_scope_paged(int scope) {
     return scope == NE_SCOPE_PLAYLISTS || scope == NE_SCOPE_ALBUMS || scope == NE_SCOPE_DJ_SUB ||
            scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_DJ_PROGRAMS || scope == NE_SCOPE_ARTISTS ||
-           scope == NE_SCOPE_ARTIST_ALBUMS || scope == NE_SCOPE_SEARCH;
+           scope == NE_SCOPE_ARTIST_ALBUMS || scope == NE_SCOPE_SEARCH || scope == NE_SCOPE_SEARCH_PLAYLISTS ||
+           scope == NE_SCOPE_SEARCH_ALBUMS || scope == NE_SCOPE_SEARCH_ARTISTS;
 }
 
 /* A id-like field: a JSON string decoded, or a number's exact digits as text. Keeps ids beyond 32/53 bits. */
@@ -410,6 +411,24 @@ static int ne_playlist_row(const char *o, unsigned ol, ne_row_t *r, int personal
     return 1;
 }
 
+/* A playlist search result: creator nickname (or the track count fallback) as sub, coverImgUrl/picUrl cover. */
+static int ne_search_playlist_row(const char *o, unsigned ol, ne_row_t *r) {
+    memset(r, 0, sizeof *r);
+    r->kind = NE_ROW_PLAYLIST;
+    if (!ne_id(o, ol, "id", r->id, sizeof r->id)) return 0;
+    ne_str(o, ol, "name", r->title, sizeof r->title);
+    const char *cr;
+    unsigned crl;
+    if (ne_obj(o, ol, "creator", &cr, &crl)) ne_str(cr, crl, "nickname", r->sub, sizeof r->sub);
+    if (!r->sub[0]) {
+        unsigned count = ne_uint(o, ol, "trackCount");
+        if (count) ne_u2s(count, r->sub, sizeof r->sub);
+    }
+    if (!ne_cover_url(o, ol, "coverImgUrl", r->art, sizeof r->art))
+        ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art);
+    return 1;
+}
+
 static int ne_album_row(const char *o, unsigned ol, ne_row_t *r) {
     memset(r, 0, sizeof *r);
     r->kind = NE_ROW_ALBUM;
@@ -433,7 +452,8 @@ static int ne_album_row(const char *o, unsigned ol, ne_row_t *r) {
             }
         }
     }
-    if (!r->art[0]) ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art);
+    if (!r->art[0] && !ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art))
+        ne_cover_url(o, ol, "coverImgUrl", r->art, sizeof r->art);
     return 1;
 }
 
@@ -566,7 +586,11 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
             ok = ne_song_row(ev, el, &r);
         else if (scope == NE_SCOPE_PERSONALIZED || scope == NE_SCOPE_PLAYLISTS)
             ok = ne_playlist_row(ev, el, &r, scope == NE_SCOPE_PERSONALIZED, a->uid);
+        else if (scope == NE_SCOPE_SEARCH_PLAYLISTS)
+            ok = ne_search_playlist_row(ev, el, &r);
         else if (scope == NE_SCOPE_ALBUMS)
+            ok = ne_album_row(ev, el, &r);
+        else if (scope == NE_SCOPE_SEARCH_ALBUMS)
             ok = ne_album_row(ev, el, &r);
         else if (scope == NE_SCOPE_ARTIST_ALBUMS)
             ok = ne_artist_album_row(ev, el, &r);
@@ -576,7 +600,7 @@ static int ne_parse_array(int scope, const char *arr, unsigned al, ne_acc_t *a) 
             ok = ne_program_row(ev, el, &r);
         else if (scope == NE_SCOPE_TOPLIST)
             ok = ne_chart_row(ev, el, &r);
-        else if (scope == NE_SCOPE_ARTISTS)
+        else if (scope == NE_SCOPE_ARTISTS || scope == NE_SCOPE_SEARCH_ARTISTS)
             ok = ne_artist_row(ev, el, &r);
         if (!ok) continue;
         if (ne_add(a, &r) < 0) return 0;
@@ -792,10 +816,15 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
         if (ne_arr(j, n, "hotSongs", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
     } else if (scope == NE_SCOPE_ARTIST_ALBUMS) {
         if (ne_arr(j, n, "hotAlbums", &arr, &al)) ok = ne_parse_array(scope, arr, al, &a) > 0;
-    } else if (scope == NE_SCOPE_SEARCH) {
+    } else if (scope == NE_SCOPE_SEARCH || scope == NE_SCOPE_SEARCH_PLAYLISTS || scope == NE_SCOPE_SEARCH_ALBUMS ||
+               scope == NE_SCOPE_SEARCH_ARTISTS) {
         const char *res;
         unsigned rl;
-        if (ne_obj(j, n, "result", &res, &rl) && ne_arr(res, rl, "songs", &arr, &al))
+        const char *key = scope == NE_SCOPE_SEARCH             ? "songs"
+                          : scope == NE_SCOPE_SEARCH_PLAYLISTS ? "playlists"
+                          : scope == NE_SCOPE_SEARCH_ALBUMS    ? "albums"
+                                                               : "artists";
+        if (ne_obj(j, n, "result", &res, &rl) && ne_arr(res, rl, key, &arr, &al))
             ok = ne_parse_array(scope, arr, al, &a) > 0;
     }
     if (!ok) {
@@ -805,7 +834,9 @@ int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, cons
     if (ne_scope_paged(scope)) {
         out->raw_n = a.raw;
         int m;
-        if (scope == NE_SCOPE_SEARCH) {
+        int search = scope == NE_SCOPE_SEARCH || scope == NE_SCOPE_SEARCH_PLAYLISTS ||
+                     scope == NE_SCOPE_SEARCH_ALBUMS || scope == NE_SCOPE_SEARCH_ARTISTS;
+        if (search) {
             const char *res;
             unsigned rl;
             if (ne_obj(j, n, "result", &res, &rl) &&

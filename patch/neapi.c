@@ -575,6 +575,9 @@ static int ne_id_list_ok(const char *s) {
 static int ne_rows_id_ok(int scope, const char *id) {
     switch (scope) {
     case NE_SCOPE_SEARCH:
+    case NE_SCOPE_SEARCH_PLAYLISTS:
+    case NE_SCOPE_SEARCH_ALBUMS:
+    case NE_SCOPE_SEARCH_ARTISTS:
         return ne_text_ok(id, 256);
     case NE_SCOPE_SONG_DETAILS:
         return ne_id_list_ok(id);
@@ -695,7 +698,14 @@ static int ne_rows_page_limit(int scope) {
     return scope == NE_SCOPE_DJ_HOT || scope == NE_SCOPE_ARTISTS || scope == NE_SCOPE_ARTIST_ALBUMS ? 30 : 50;
 }
 
-static int ne_scope_known(int scope) { return scope >= NE_SCOPE_PERSONALIZED && scope <= NE_SCOPE_SEARCH; }
+static int ne_scope_known(int scope) { return scope >= NE_SCOPE_PERSONALIZED && scope <= NE_SCOPE_SEARCH_ARTISTS; }
+
+static const char *ne_search_type(int scope) {
+    if (scope == NE_SCOPE_SEARCH_PLAYLISTS) return "1000";
+    if (scope == NE_SCOPE_SEARCH_ALBUMS) return "10";
+    if (scope == NE_SCOPE_SEARCH_ARTISTS) return "100";
+    return "1";
+}
 
 static int ne_artist_area_ok(int area) {
     return area == -1 || area == 0 || area == 7 || area == 8 || area == 16 || area == 96;
@@ -841,11 +851,15 @@ static int ne_rows_request(ne_job_t *job, ne_result_t *res) {
         if (!ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first)) return NE_ERR;
         break;
     }
-    case NE_SCOPE_SEARCH: {
+    case NE_SCOPE_SEARCH:
+    case NE_SCOPE_SEARCH_PLAYLISTS:
+    case NE_SCOPE_SEARCH_ALBUMS:
+    case NE_SCOPE_SEARCH_ARTISTS: {
         ne_copy(path, sizeof path, "/api/search/get", ne_strlen("/api/search/get"));
         int first = 1;
         form[0] = 0;
-        if (!ne_form_add(form, sizeof form, "s", id, &first) || !ne_form_add(form, sizeof form, "type", "1", &first) ||
+        if (!ne_form_add(form, sizeof form, "s", id, &first) ||
+            !ne_form_add(form, sizeof form, "type", ne_search_type(job->scope), &first) ||
             !ne_rows_form_page(form, sizeof form, job->scope, job->offset, &first))
             return NE_ERR;
         break;

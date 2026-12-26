@@ -121,6 +121,7 @@ NE_SCOPE_RECENT, NE_SCOPE_ALBUMS, NE_SCOPE_ALBUM_TRACKS, NE_SCOPE_DJ_SUB = 5, 6,
 NE_SCOPE_DJ_HOT, NE_SCOPE_DJ_PROGRAMS, NE_SCOPE_SONG_DETAILS = 9, 10, 11
 NE_SCOPE_TOPLIST = 12
 NE_SCOPE_ARTISTS, NE_SCOPE_ARTIST_SONGS, NE_SCOPE_ARTIST_ALBUMS, NE_SCOPE_SEARCH = 13, 14, 15, 16
+NE_SCOPE_SEARCH_PLAYLISTS, NE_SCOPE_SEARCH_ALBUMS, NE_SCOPE_SEARCH_ARTISTS = 17, 18, 19
 ROW_SIZE, URL_SIZE, ROWS_SIZE = 684, 588, 20
 O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR, O_PLAY = 0, 1, 2, 34, 162, 290, 418, 676, 680
 
@@ -5662,6 +5663,71 @@ def search_tests(ctx):
     expect(_s32(m0.call(PSYMS['ne_parse_rows'], a0=NE_SCOPE_SEARCH, a1=m0.cstr('{"code":200}'), a2=12, a3=out, count=5_000_000)) == 0
            and _s32(m0.call(PSYMS['ne_parse_rows'], a0=NE_SCOPE_SEARCH, a1=m0.cstr('{"code":200,"result":{"songs":[]}}'), a2=36, a3=out, count=5_000_000)) == 1,
            'search requires result.songs and allows an empty song list')
+
+    # search categories: request type, result array, row fields and paging metadata
+    pl_payload = {'code': 200, 'result': {'playlists': [
+        {'id': 501, 'name': 'Road Trip', 'coverImgUrl': 'http://p1.music.126.net/pl.jpg', 'trackCount': 42, 'creator': {'nickname': 'Alice'}},
+        {'id': '502', 'name': 'No Cover', 'picUrl': 'https://p1.music.126.net/pl2.jpg', 'trackCount': 7},
+        {'name': 'bad'}], 'hasMore': True}}
+    mm = api_m([_body(pl_payload)])
+    rr = _s32(mm.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_SEARCH_PLAYLISTS, a1=mm.cstr('周 杰伦'), a2=50, a3=9, count=2_000_000))
+    expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'search playlist rows request queues and runs')
+    res = api_take(mm)
+    expect(res and res['kind'] == K_ROWS and res['code'] == NE_OK and res['more'] == 1 and res['raw_n'] == 3 and res['next_offset'] == 53
+           and [x['kind'] for x in res['rows']] == [NE_ROW_PLAYLIST, NE_ROW_PLAYLIST]
+           and [x['id'] for x in res['rows']] == ['501', '502'] and res['rows'][0]['title'] == 'Road Trip'
+           and res['rows'][0]['sub'] == 'Alice' and res['rows'][1]['sub'] == '7'
+           and res['rows'][0]['art'] == 'https://p1.music.126.net/pl.jpg' and res['rows'][1]['art'] == 'https://p1.music.126.net/pl2.jpg'
+           and res['rows'][0]['flags'] == 0,
+           f'search Playlists parses coverImgUrl, creator/trackCount sub and skips invalid rows ({res})')
+    req = mm.site.reqs[0]
+    expect(req['url'] == 'https://interface.music.163.com/api/search/get'
+           and form_dict(req) == {'s': '周 杰伦', 'type': '1000', 'limit': '50', 'offset': '50'},
+           f'search Playlists is a form POST with type 1000 ({req["form"]})')
+
+    album_payload = {'code': 200, 'result': {'albums': [
+        {'id': 601, 'name': 'Album A', 'coverImgUrl': 'http://p1.music.126.net/al.jpg', 'artist': {'name': 'Artist A'}},
+        {'id': 602, 'name': 'Album B', 'picUrl': 'https://p1.music.126.net/al2.jpg', 'artists': [{'name': 'Artist B'}]},
+        {'name': 'bad'}], 'more': True}}
+    mm = api_m([_body(album_payload)])
+    rr = _s32(mm.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_SEARCH_ALBUMS, a1=mm.cstr('周 杰伦'), a2=0, a3=9, count=2_000_000))
+    expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'search album rows request queues and runs')
+    res = api_take(mm)
+    expect(res and res['kind'] == K_ROWS and res['code'] == NE_OK and res['more'] == 1 and res['raw_n'] == 3 and res['next_offset'] == 3
+           and [x['kind'] for x in res['rows']] == [NE_ROW_ALBUM, NE_ROW_ALBUM]
+           and [x['id'] for x in res['rows']] == ['601', '602'] and [x['title'] for x in res['rows']] == ['Album A', 'Album B']
+           and [x['sub'] for x in res['rows']] == ['Artist A', 'Artist B']
+           and res['rows'][0]['art'] == 'https://p1.music.126.net/al.jpg' and res['rows'][1]['art'] == 'https://p1.music.126.net/al2.jpg',
+           f'search Albums parses coverImgUrl/picUrl, artist and paging metadata ({res})')
+    req = mm.site.reqs[0]
+    expect(form_dict(req) == {'s': '周 杰伦', 'type': '10', 'limit': '50', 'offset': '0'},
+           f'search Albums is a form POST with type 10 ({req["form"]})')
+
+    artist_payload = {'code': 200, 'result': {'artists': [
+        {'id': 701, 'name': 'Artist A', 'alias': ['Alias A', 'AA'], 'img1v1Url': 'http://p2.music.126.net/ar.jpg'},
+        {'id': 702, 'name': 'Artist B', 'picUrl': 'https://p1.music.126.net/ar2.jpg'},
+        {'name': 'bad'}], 'hasMore': False}}
+    mm = api_m([_body(artist_payload)])
+    rr = _s32(mm.call(PSYMS['ne_api_rows'], a0=NE_SCOPE_SEARCH_ARTISTS, a1=mm.cstr('周 杰伦'), a2=0, a3=9, count=2_000_000))
+    expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'search artist rows request queues and runs')
+    res = api_take(mm)
+    expect(res and res['kind'] == K_ROWS and res['code'] == NE_OK and res['more'] == 0 and res['raw_n'] == 3 and res['next_offset'] == 3
+           and [x['kind'] for x in res['rows']] == [NE_ROW_ARTIST, NE_ROW_ARTIST]
+           and [x['id'] for x in res['rows']] == ['701', '702'] and [x['title'] for x in res['rows']] == ['Artist A', 'Artist B']
+           and res['rows'][0]['sub'] == 'Alias A, AA' and res['rows'][1]['sub'] == ''
+           and res['rows'][0]['art'] == 'https://p2.music.126.net/ar.jpg' and res['rows'][1]['art'] == 'https://p1.music.126.net/ar2.jpg',
+           f'search Artists parses alias, artwork and paging metadata ({res})')
+    req = mm.site.reqs[0]
+    expect(form_dict(req) == {'s': '周 杰伦', 'type': '100', 'limit': '50', 'offset': '0'},
+           f'search Artists is a form POST with type 100 ({req["form"]})')
+
+    for scope, key in ((NE_SCOPE_SEARCH, 'songs'), (NE_SCOPE_SEARCH_PLAYLISTS, 'playlists'),
+                       (NE_SCOPE_SEARCH_ALBUMS, 'albums'), (NE_SCOPE_SEARCH_ARTISTS, 'artists')):
+        p = Machine(); out = p.alloc(ROWS_SIZE)
+        missing, empty = '{"code":200}', '{"code":200,"result":{"%s":[]}}' % key
+        expect(_s32(p.call(PSYMS['ne_parse_rows'], a0=scope, a1=p.cstr(missing), a2=len(missing), a3=out, count=5_000_000)) == 0
+               and _s32(p.call(PSYMS['ne_parse_rows'], a0=scope, a1=p.cstr(empty), a2=len(empty), a3=out, count=5_000_000)) == 1,
+               f'search scope {scope} requires result.{key} and allows an empty list')
 
     def route(req):
         if req['url'].endswith('/api/search/get'):
