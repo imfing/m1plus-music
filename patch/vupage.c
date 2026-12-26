@@ -28,6 +28,7 @@
 #include "scrobble.h"
 #include "lyrics.h"
 #include "vu.h"
+#include "lvhost.h"
 
 enum { K_NONE, K_CLOSE, K_PREV, K_PLAY, K_NEXT, K_BODY };
 
@@ -81,11 +82,24 @@ typedef struct {
     unsigned until; /* time_now_ms at which a lit lamp goes out and starts to fade */
 } vp_meter;
 
+/* tools/vu_art.py TEXT: title, artist, times, status */
+static const struct {
+    short x, y, w, h;
+    unsigned char px;
+    unsigned rgb;
+} vp_lab_geo[4] = {{16, 354, 288, 26, 22, 0x1A1A1Cu},
+                   {16, 382, 288, 19, 15, 0x3C3C40u},
+                   {16, 441, 140, 16, 12, 0x4E4E52u},
+                   {34, 5, 200, 14, 10, 0x4E4E52u}};
+
 static struct {
-    void *win, *view, *title, *artist, *times, *status;
-    void *frame, *base, *keys, *hood, *lamp; /* RGBA8888 bitmaps: the frame and the pictures */
-    unsigned timer, ival;
-    int fg;
+    unsigned *frame; /* VN_W x VN_H RGBA8888 pixel buffer displayed by lvpix */
+    void *win;
+    vp_meter m[2];
+    lvpix_model lv;
+    char txt[4][96]; /* title, artist, times, status */
+    void *base, *keys, *hood, *lamp; /* RGBA8888 bitmaps: the pictures */
+    int first_done;
     unsigned key; /* the playing track (a hash), 0 none, ~0 not looked at yet */
     int playing, pos, len;
     char fmt[8];
@@ -96,7 +110,6 @@ static struct {
     int dx0, dy0, dx1, dy1; /* the rectangle changed since the last invalidate (empty: dx1 <= dx0) */
     int touch, down, sx, sy; /* a touch is down; what it began on; where */
     int idle; /* opened by Now Playing's timer (vupage_open_idle): a tap on the page closes it; cleared with the rest at destroy */
-    vp_meter m[2];
     long long t_prev; /* CLOCK_MONOTONIC us up to which the record's entries were taken */
     int sig; /* the last fresh record had a signal */
     double rms[2], pk[2]; /* its levels */
@@ -231,12 +244,23 @@ static void vp_dirty(int x0, int y0, int x1, int y1) {
     }
 }
 
-static void vp_flush(void) {
-    int r[4];
-    if (vu.dx1 <= vu.dx0 || !vu.view) return;
-    r[0] = vu.dx0, r[1] = vu.dy0, r[2] = vu.dx1 - vu.dx0, r[3] = vu.dy1 - vu.dy0;
+static int vp_flush(void) {
+    int x, y, w, h;
+    if (vu.dx1 <= vu.dx0) return 0;
+    x = vu.dx0, y = vu.dy0, w = vu.dx1 - vu.dx0, h = vu.dy1 - vu.dy0;
     vu.dx0 = vu.dy0 = vu.dx1 = vu.dy1 = 0;
-    widget_invalidate_force(vu.view, r);
+    lvpix_dirty(x, y, w, h);
+    return 1;
+}
+
+__attribute__((noinline)) static void vp_set_label(int i, const char *s, int bold) {
+    lvpix_label *lab = &vu.lv.label[i];
+    unsigned n = 0;
+    while (s[n] && n + 1 < sizeof vu.txt[i]) vu.txt[i][n] = s[n], ++n;
+    while (n && ((unsigned char)s[n] & 0xc0) == 0x80 && s[n]) --n;
+    vu.txt[i][n] = 0;
+    lab->bold = (unsigned char)(bold != 0);
+    vp_dirty(lab->x, lab->y, lab->x + lab->w, lab->y + lab->h);
 }
 
 /* The pictures a draw reads and the frame it writes, locked once for a whole look. */
@@ -245,7 +269,7 @@ static struct {
 } vl __attribute__((section(".scratch")));
 
 static int vp_lock(void) {
-    vl.f = (unsigned *)bitmap_lock_buffer_for_write(vu.frame);
+    vl.f = vu.frame;
     vl.base = (unsigned *)bitmap_lock_buffer_for_read(vu.base);
     vl.hood = (unsigned *)bitmap_lock_buffer_for_read(vu.hood);
     vl.lamp = (unsigned *)bitmap_lock_buffer_for_read(vu.lamp);
@@ -253,7 +277,6 @@ static int vp_lock(void) {
 }
 
 static void vp_unlock(void) {
-    if (vl.f) bitmap_unlock_buffer(vu.frame);
     if (vl.base) bitmap_unlock_buffer(vu.base);
     if (vl.hood) bitmap_unlock_buffer(vu.hood);
     if (vl.lamp) bitmap_unlock_buffer(vu.lamp);
@@ -365,13 +388,13 @@ static void vp_union(int *d, const int *r) {
 
 /* Meter m, if its needle moved visibly (VP_SEE; one that has come to rest is drawn where it stopped), its lamp changed or force (the first look): the rectangle (the needle's old and new, the lamp's, with force the hood's) restored from vu_base,
  * then, as tools/vu_art.py compose, the lit lamp, the needle and the hood over what they touch; invalidated. The layers are locked. */
-static void vp_meter_draw(int m, int force) {
+static int vp_meter_draw(int m, int force) {
     vp_meter *vm = &vu.m[m];
     int moved = force || !vm->drawn || __builtin_fabs(vm->x - vm->ad) >= VP_SEE || (!vm->v && vm->x != vm->ad),
         lamp = force || vm->lvl != vm->lvl_drawn;
     int d[4] = {0, 0, 0, 0}, nr[4], lr[4], hr[4], c[4], y;
     double a = moved ? vm->x : vm->ad;
-    if (!moved && !lamp) return;
+    if (!moved && !lamp) return 0;
     lr[0] = VU_LAMP_X, lr[1] = VU_LAMP_Y + m * VU_METER_DY, lr[2] = lr[0] + VU_LAMP_W, lr[3] = lr[1] + VU_LAMP_H;
     hr[0] = VU_HOOD_X, hr[1] = VU_HOOD_Y + m * VU_METER_DY, hr[2] = hr[0] + VU_HOOD_W, hr[3] = hr[1] + VU_HOOD_H;
     vp_rect(m, a, nr);
@@ -391,13 +414,12 @@ static void vp_meter_draw(int m, int force) {
     vm->ad = a, vm->drawn = 1, vm->lvl_drawn = vm->lvl;
     memcpy(vm->r, nr, 16);
     vp_dirty(d[0], d[1], d[2], d[3]);
-    vp_flush();
+    return vp_flush();
 }
 
 /* A key's cell of the band: the play key in its look (the glyph, pressed), previous and next pressed from vu_keys, at rest from the base (the Vinyl page's vn_key). */
 static void vp_key(int k) {
-    unsigned *f = (unsigned *)bitmap_lock_buffer_for_write(vu.frame),
-             *base = (unsigned *)bitmap_lock_buffer_for_read(vu.base),
+    unsigned *f = vu.frame, *base = (unsigned *)bitmap_lock_buffer_for_read(vu.base),
              *keys = (unsigned *)bitmap_lock_buffer_for_read(vu.keys);
     int x0 = k == K_PREV   ? VN_PREV_X0
              : k == K_PLAY ? VN_PLAY_X0
@@ -416,19 +438,8 @@ static void vp_key(int k) {
                 f[y * VN_W + x] = cell < 0 ? base[y * VN_W + x] : keys[(y - VN_BAND_Y0) * VN_KEYS_W + cell + x - x0];
         vp_dirty(x0, VN_BAND_Y0, x1, VN_BAND_Y1);
     }
-    if (f) bitmap_unlock_buffer(vu.frame);
     if (base) bitmap_unlock_buffer(vu.base);
     if (keys) bitmap_unlock_buffer(vu.keys);
-}
-
-static int vp_on_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    int src[4];
-    (void)ctx;
-    if (!canvas || !vu.win || !vu.frame) return RET_OK;
-    src[0] = 0, src[1] = 0, src[2] = VN_W, src[3] = VN_H;
-    canvas_draw_image(canvas, vu.frame, src, src);
-    return RET_OK;
 }
 
 /* ---------------------------------------------------------------------------
@@ -486,9 +497,9 @@ static int vp_moving(void) {
 }
 
 /* One look at everything: the text, the record, the needles, the lamps, the keys; draws what changed and invalidates it. */
-static void vp_update(int force) {
+static int vp_update(int force) {
     void *t = cc_playing();
-    int pos = 0, len = 0, vol, playing = mclGetPlayStatus() == 2, status = force, fresh = 0, i;
+    int pos = 0, len = 0, vol, playing = mclGetPlayStatus() == 2, status = force, fresh = 0, i, drew = 0;
     double full;
     unsigned key = t ? vp_track_key(t) : 0, now = time_now_ms(), dt = now - vu.t_last;
     long secs = time((long *)0);
@@ -508,23 +519,22 @@ static void vp_update(int force) {
         if (t && !*s) s = cc_str(t, REC_NAME);
         vu.key = key;
         vp_copy(line, sizeof line, t ? s : TR("Not Playing"));
-        ly_title_face(vu.title, line);
-        widget_set_text_utf8(vu.title, line);
+        vp_set_label(0, line, ly_latin(line));
         vp_copy(line, sizeof line, t ? cc_str(t, REC_ARTIST) : "");
-        widget_set_text_utf8(vu.artist, line);
+        vp_set_label(1, line, 0);
         vp_format(vu.fmt, t ? cc_str(t, REC_PATH) : "");
         vu.pos = -1, status = 1;
     }
     if (pos != vu.pos || len != vu.len) {
         vu.pos = pos, vu.len = len;
         snprintf(line, sizeof line, "%d:%02d  -%d:%02d", pos / 60, pos % 60, (len - pos) / 60, (len - pos) % 60);
-        widget_set_text_utf8(vu.times, line);
+        vp_set_label(2, line, 0);
     }
     vol = vp_volume();
     if (status || vol != vu.vol || hh != vu.hh || mm != vu.mm) {
         vu.vol = vol, vu.hh = hh, vu.mm = mm;
         vp_status(line, sizeof line);
-        widget_set_text_utf8(vu.status, line);
+        vp_set_label(3, line, 0);
     }
     vu.playing = playing;
     /* the levels: only a player that plays has any; a torn read (the player writing as it was read) keeps the last */
@@ -557,71 +567,24 @@ static void vp_update(int force) {
         vp_level(p0 > p1 ? p0 : p1, dt);
     }
     if (vp_lock()) {
-        vp_meter_draw(0, force);
-        vp_meter_draw(1, force);
+        drew |= vp_meter_draw(0, force);
+        drew |= vp_meter_draw(1, force);
     }
     vp_unlock();
     if (force || playing != vu.playkey) {
         vu.playkey = playing;
         for (i = force ? K_PREV : K_PLAY; i <= (force ? K_NEXT : K_PLAY); ++i) vp_key(i);
     }
-    vp_flush();
-}
-
-/* ---------------------------------------------------------------------------
- * The timer, the window's events
- */
-static unsigned vp_want_ms(void) {
-    return !m1_screen_lit() ? POD_DARK_MS : vp_moving() ? VU_TICK_MS : VN_IDLE_MS;
-} /* screen off: a slow check, no visual work (docs/modules/vinyl.md "Timer and idle power") */
-
-static void vp_retime(void) {
-    unsigned want = vp_want_ms();
-    if (vu.timer && want != vu.ival) {
-        timer_modify(vu.timer, want);
-        vu.ival = want;
-    }
-}
-
-static int vp_tick(const void *timer) {
-    (void)timer;
-    if (!vu.win || !vu.fg) {
-        vu.timer = 0;
-        return RET_OK;
-    }
-    scrobble_note(cc_playing()); /* lit or dark (patch/scrobble.c) */
-    vp_watch(m1_screen_lit());
-    if (m1_screen_lit()) {
-        vp_update(0); /* dark: nothing drawn, nothing read, no mark; the first lit tick catches up (dt is capped) */
-        idle_keep_awake();
-    }
-    vp_retime();
-    return RET_REPEAT;
-}
-
-static int vp_first(const void *timer) {
-    (void)timer;
-    vu.timer = 0;
-    if (!vu.win || !vu.fg) return RET_OK;
-    vp_watch(m1_screen_lit());
-    if (!m1_screen_lit()) { /* opened with the screen off: the first full draw waits for the light */
-        vu.timer = timer_add(vp_first, (void *)0, POD_DARK_MS);
-        return RET_OK;
-    }
-    vp_update(1);
-    vu.ival = vp_want_ms();
-    vu.timer = timer_add(vp_tick, (void *)0, vu.ival);
-    return RET_OK;
+    return vp_flush() || drew;
 }
 
 static void vp_free(void) {
-    void **b[5] = {&vu.frame, &vu.base, &vu.keys, &vu.hood, &vu.lamp};
+    void **b[4] = {&vu.base, &vu.keys, &vu.hood, &vu.lamp};
     int i;
-    for (i = 0; i < 5; ++i)
+    if (vu.frame) free(vu.frame), vu.frame = (unsigned *)0;
+    for (i = 0; i < 4; ++i)
         if (*b[i]) bitmap_destroy(*b[i]), *b[i] = (void *)0;
 }
-
-static void vp_unarm(void) { m1_timer_stop(&vu.timer); }
 
 static void vp_release(void) { /* the touch is over (or never was): a key held is let go */
     int was = vu.pressed;
@@ -629,45 +592,17 @@ static void vp_release(void) { /* the touch is over (or never was): a key held i
     if (was && vu.frame) vp_key(was), vp_flush();
 }
 
-static int vp_on_background(void *ctx, void *e) {
+static int vp_on_bg(void *ctx, void *e) {
     (void)e;
     if (!vu.win || ctx != vu.win) return RET_OK;
-    vu.fg = 0;
-    vp_unarm();
-    vp_watch(0); /* covered (another page, or the lock screen as the screen goes dark: no tick runs then) */
+    vp_watch(0); /* covered (another page, or the lock screen as the screen goes dark) */
     vp_release();
     return RET_OK;
 }
 
-static int vp_on_foreground(void *ctx, void *e) {
-    (void)e;
-    if (!vu.win || ctx != vu.win) return RET_OK;
-    vu.fg = 1;
-    vp_watch(m1_screen_lit()); /* (before the first look, so the player has a block measured by then) */
-    if (!vu.timer) vu.timer = timer_add(vp_first, (void *)0, VN_FIRST_MS);
-    return RET_OK;
-}
-
-static int vp_on_destroy(void *ctx, void *e) {
-    (void)e;
-    if (ctx != vu.win) return RET_OK; /* an earlier window's end leaves a newer page alone */
-    vp_unarm();
-    vp_free();
-    unlink(VU_FILE); /* nobody watches: the player stops measuring at its next block */
-    memset(&vu, 0, sizeof vu);
-    return RET_OK;
-}
-
 /* ---------------------------------------------------------------------------
- * Touch
+ * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
  */
-static void vp_local(void *e, int *x, int *y) {
-    int pt[2];
-    pt[0] = *(int *)((char *)e + PE_X), pt[1] = *(int *)((char *)e + PE_Y);
-    widget_to_local(vu.view, pt);
-    *x = pt[0], *y = pt[1];
-}
-
 __attribute__((noinline)) int vp_hit(int x, int y) {
     if (x >= 0 && x < VN_CLOSE_X1 && y >= 0 && y < VN_CLOSE_Y1) return K_CLOSE;
     if (y >= VN_BAND_Y0 && y < VN_H && x >= VN_PREV_X0 && x < VN_NEXT_X1)
@@ -676,47 +611,90 @@ __attribute__((noinline)) int vp_hit(int x, int y) {
     return K_NONE;
 }
 
-/* DOWN, UP and ABORT of the view; nothing else is bound and nothing is grabbed (a MOVE is never consumed here: the stock pull-down from the top edge reads the drag itself). */
-static int vp_on_touch(void *ctx, void *e) {
-    int type, x, y;
-    (void)ctx;
-    if (!e || !vu.win) return RET_OK;
-    type = *(int *)e;
-    if (type == EVT_POINTER_DOWN) {
+static unsigned vp_next_ms __attribute__((section(".scratch")));
+
+static void vp_act(int what, int arg) {
+    int x = (short)(arg & 0xffff), y = (short)((arg >> 16) & 0xffff);
+    if (!vu.win) return;
+    if (what == LVPIX_DOWN) {
         vp_release();
-        vp_local(e, &x, &y);
         vu.touch = 1, vu.sx = x, vu.sy = y, vu.down = vp_hit(x, y);
         if (vu.down >= K_PREV && vu.down <= K_NEXT) vu.pressed = vu.down, vp_key(vu.down), vp_flush();
-    } else if (type == EVT_POINTER_UP && vu.touch) {
-        int dx, dy, down = vu.down, hit;
-        vp_local(e, &x, &y);
-        dx = x - vu.sx, dy = y - vu.sy, hit = vp_hit(x, y);
+    } else if (what == LVPIX_UP && vu.touch) {
+        int dx = x - vu.sx, dy = y - vu.sy, down = vu.down, hit = vp_hit(x, y);
+        unsigned ev[4] = {0, 0, time_now_ms(), 0};
         vp_release();
-        if (hit != down) return RET_OK; /* the finger left what it began on: nothing */
+        if (hit != down) return; /* the finger left what it began on: nothing */
         if (down == K_CLOSE) {
-            navigator_back();
-            return RET_OK;
+            lvh_back();
+            return;
         }
-        if (down == K_BODY && ((dx < 0 ? -dx : dx) >= VN_TAP_PX || (dy < 0 ? -dy : dy) >= VN_TAP_PX)) return RET_OK;
+        if (down == K_BODY && ((dx < 0 ? -dx : dx) >= VN_TAP_PX || (dy < 0 ? -dy : dy) >= VN_TAP_PX)) return;
         if (down == K_BODY && vu.idle) {
-            navigator_back();
-            return RET_OK;
+            lvh_back();
+            return;
         }
         if (down == K_PLAY || down == K_BODY)
             playpause_quick_click();
         else if (down == K_NEXT)
-            next_quick_click(
-                e, 0); /* the click's own event: stock reads its time and ignores a click within 1 s of the last */
+            next_quick_click(ev, 0);
         else if (down == K_PREV)
-            prev_quick_click(e, 0);
+            prev_quick_click(ev, 0);
         else
-            return RET_OK;
-        vp_update(0); /* the page looks again at once: the key's glyph follows without waiting a tick */
-        vp_retime();
-    } else if (type == EVT_POINTER_ABORT) {
+            return;
+        vp_update(0); /* the key's glyph follows without waiting a tick */
+        vp_next_ms = time_now_ms() + (vp_moving() ? VU_TICK_MS : VN_IDLE_MS);
+    } else if (what == LVPIX_ABORT) {
         vp_release();
     }
-    return RET_OK;
+}
+
+static int vp_work(void) {
+    unsigned now = time_now_ms();
+    int drew;
+    if (!vu.win) return 0;
+    if (!vu.first_done) {
+        vu.first_done = 1;
+        vp_watch(1);
+        vp_update(1);
+        vp_next_ms = now + (vp_moving() ? VU_TICK_MS : VN_IDLE_MS);
+        return 1;
+    }
+    if ((int)(now - vp_next_ms) < 0) return vp_moving();
+    scrobble_note(cc_playing());
+    vp_watch(1);
+    drew = vp_update(0);
+    idle_keep_awake();
+    vp_next_ms = now + (vp_moving() ? VU_TICK_MS : VN_IDLE_MS);
+    return vp_moving() || drew;
+}
+
+static void vp_dark(void) {
+    vp_watch(0);
+    scrobble_note(cc_playing());
+}
+
+static void vp_front(void) {
+    vu.first_done = 0;
+    vp_next_ms = time_now_ms();
+    vp_watch(m1_screen_lit());
+}
+
+static int vp_park(void) {
+    vp_watch(0);
+    vp_release();
+    return 1;
+}
+
+static void vp_wake(void) {
+    lvpix_give(&vu.lv);
+    vp_watch(m1_screen_lit());
+}
+
+static void vp_end(void) {
+    vp_free();
+    unlink(VU_FILE); /* nobody watches: the player stops measuring at its next block */
+    memset(&vu, 0, sizeof vu);
 }
 
 /* ---------------------------------------------------------------------------
@@ -746,70 +724,58 @@ static void vp_watch(int on) {
 /* Demo starts: a mark left by an earlier run (the page closed by a crash, the player kept measuring) goes; /tmp is empty after a reboot anyway. Called from home_boot. */
 void vupage_boot(void) { unlink(VU_FILE); }
 
-/* Open: the page. 0 once it is up (or already open); -1 when it could not open (nothing is left of it). */
-int vupage_open(void) {
-    if (vu.win) return 0;
+static int vp_want_idle __attribute__((section(".scratch")));
+
+static int vp_begin(void *win) {
+    const unsigned *b;
+    int i;
     memset(&vu, 0, sizeof vu);
     /* the reference starts again at every open, and stays over track changes */
     vp_lv.lt = VP_LT0;
     vp_lv.peg = vp_lv.fast = 0;
-    vu.win = window_open("m1plus_vu");
-    if (!vu.win) {
-        memset(&vu, 0, sizeof vu);
-        return -1;
+    vu.win = win;
+    vu.idle = vp_want_idle;
+    vu.base = m1_asset_rgba(vu.win, "vu_base", VN_W, VN_H, 0);
+    vu.keys = m1_asset_rgba(vu.win, "vu_keys", VN_KEYS_W, VN_BAND_Y1 - VN_BAND_Y0, 0);
+    vu.hood = m1_asset_rgba(vu.win, "vu_hood", VU_HOOD_W, VU_HOOD_H, 0);
+    vu.lamp = m1_asset_rgba(vu.win, "vu_lamp", VU_LAMP_W, VU_LAMP_H, 0);
+    vu.frame = (unsigned *)calloc((unsigned)VN_W * VN_H, 4);
+    if (!vu.frame || !vu.base || !vu.keys || !vu.hood || !vu.lamp) return -1;
+    b = (const unsigned *)bitmap_lock_buffer_for_read(vu.base);
+    if (!b) return -1;
+    memcpy(vu.frame, b, (unsigned)VN_W * VN_H * 4);
+    bitmap_unlock_buffer(vu.base);
+    vu.key = ~0u;
+    vu.playkey = -1;
+    for (i = 0; i < 2; ++i) vu.m[i].x = vu.m[i].tgt = VP_REST, vu.m[i].v = VP_KICK;
+    vu.lv.frame = vu.frame, vu.lv.w = VN_W, vu.lv.h = VN_H, vu.lv.n_labels = 4;
+    for (i = 0; i < 4; ++i) {
+        vu.lv.label[i].x = vp_lab_geo[i].x, vu.lv.label[i].y = vp_lab_geo[i].y;
+        vu.lv.label[i].w = vp_lab_geo[i].w, vu.lv.label[i].h = vp_lab_geo[i].h;
+        vu.lv.label[i].px = vp_lab_geo[i].px, vu.lv.label[i].rgb = vp_lab_geo[i].rgb;
+        vu.lv.label[i].text = vu.txt[i];
     }
-    widget_on(vu.win, EVT_DESTROY, vp_on_destroy, vu.win);
-    vu.view = widget_lookup(vu.win, "vu_view", 1);
-    vu.title = widget_lookup(vu.win, "vu_title", 1);
-    vu.artist = widget_lookup(vu.win, "vu_artist", 1);
-    vu.times = widget_lookup(vu.win, "vu_times", 1);
-    vu.status = widget_lookup(vu.win, "vu_status", 1);
-    if (vu.view && vu.title && vu.artist && vu.times && vu.status) {
-        unsigned *f;
-        vu.base = m1_asset_rgba(vu.win, "vu_base", VN_W, VN_H, 0);
-        vu.keys = m1_asset_rgba(vu.win, "vu_keys", VN_KEYS_W, VN_BAND_Y1 - VN_BAND_Y0, 0);
-        vu.hood = m1_asset_rgba(vu.win, "vu_hood", VU_HOOD_W, VU_HOOD_H, 0);
-        vu.lamp = m1_asset_rgba(vu.win, "vu_lamp", VU_LAMP_W, VU_LAMP_H, 0);
-        vu.frame = bitmap_create_ex(VN_W, VN_H, VN_W * 4, BITMAP_RGBA8888);
-        f = vu.frame && vu.base && vu.keys && vu.hood && vu.lamp ? (unsigned *)bitmap_lock_buffer_for_write(vu.frame)
-                                                                 : (unsigned *)0;
-        if (f) {
-            const unsigned *b = (const unsigned *)bitmap_lock_buffer_for_read(vu.base);
-            if (b) {
-                memcpy(f, b, (unsigned)VN_W * VN_H * 4);
-                bitmap_unlock_buffer(vu.base);
-            }
-            bitmap_unlock_buffer(vu.frame);
-            if (!b) f = (unsigned *)0;
-        }
-        if (f) {
-            int i;
-            vu.fg = 1;
-            vu.key = ~0u;
-            vu.playkey = -1;
-            for (i = 0; i < 2; ++i) vu.m[i].x = vu.m[i].tgt = VP_REST, vu.m[i].v = VP_KICK;
-            widget_on(vu.win, EVT_WINDOW_TO_BG, vp_on_background, vu.win);
-            widget_on(vu.win, EVT_WINDOW_TO_FG, vp_on_foreground, vu.win);
-            widget_on(vu.view, EVT_POINTER_DOWN, vp_on_touch, (void *)0);
-            widget_on(vu.view, EVT_POINTER_UP, vp_on_touch, (void *)0);
-            widget_on(vu.view, EVT_POINTER_ABORT, vp_on_touch, (void *)0);
-            widget_on(vu.view, EVT_AFTER_PAINT, vp_on_paint, (void *)0);
-            vp_watch(
-                m1_screen_lit()); /* the player's tap measures from here while the screen is lit, until the page is destroyed */
-            vu.timer = timer_add(vp_first, (void *)0, VN_FIRST_MS);
-            return 0;
-        }
-    }
-    vp_free(); /* an asset that is not ours, or no memory: the window goes again */
-    vu.win = (void *)0; /* (its destroy handler leaves a newer page alone) */
-    navigator_back();
-    memset(&vu, 0, sizeof vu);
-    return -1;
+    vp_next_ms = 0;
+    lvpix_give(&vu.lv);
+    widget_on(vu.win, EVT_WINDOW_TO_BG, vp_on_bg, vu.win);
+    vp_watch(m1_screen_lit());
+    return 0;
+}
+
+static const lvh_page vp_page = {"vu",      &lvpix_view, vp_begin,  vp_act,    vp_work, vp_front,
+                                 (void *)0, (void *)0,   vp_end,    (void *)0, vp_dark, vp_park,
+                                 vp_wake,   (void *)0,   (void *)0, 0,         0};
+
+/* Open: the page. 0 once it is up (or already open); -1 when it could not open (nothing is left of it). */
+int vupage_open(void) {
+    if (vu.win) return 0;
+    vp_want_idle = 0;
+    return lvh_open_fullscreen(&vp_page);
 }
 
 /* Open for Now Playing's idle timer: as vupage_open, and a tap on the page then closes it like the chevron. A page that is already open is left as it is, flag included. */
 int vupage_open_idle(void) {
-    int was = vu.win != (void *)0, r = vupage_open();
-    if (!was && r == 0) vu.idle = 1;
-    return r;
+    if (vu.win) return 0;
+    vp_want_idle = 1;
+    return lvh_open_fullscreen(&vp_page);
 }

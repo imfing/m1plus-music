@@ -1,5 +1,6 @@
 /* Pod-only appearance. Copyright (c) 2026 Xin. MIT licence, see LICENSE. */
 #pragma once
+#include "ipod_render.h"
 
 #define IP_THEME_FILE "/mnt/data/m1plus/pod-appearance"
 
@@ -14,5 +15,5 @@ int ip_theme_dark(void);
 /* Persist atomically before changing the live theme. -1 leaves the live theme unchanged. */
 int ip_theme_toggle(void);
 const struct ip_theme_palette *ip_theme_colors(void);
-/* Update the existing window, style labels and insensitive wheel image; no new widget or timer. */
-void ip_theme_apply(void *win, void *wheel_img);
+/* Fill the 12 Pod text styles (row, sel, title, small, subsel, np1, np2, time, val, np3, shuf, selb). */
+void ip_theme_styles(ip_style out[12]);

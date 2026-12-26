@@ -108,7 +108,7 @@ def edit_jumplist(root):
 
 
 def edit_albuminfo(root):
-    """The plain stock album page (the fallback of our own, patch/albumpage.c): only its navbar sits as allmusic_page's does, the shared
+    """The plain stock album page (the fallback of our own, patch/lvalbum.c): only its navbar sits as allmusic_page's does, the shared
     builder's NAV_H high buttons centred in the 50 px bar (see edit_allmusic). Nothing else is touched."""
     center_navbar(root, 'albuminfo_page')
 

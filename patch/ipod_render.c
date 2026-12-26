@@ -1,5 +1,5 @@
-/* A display model owns strings and (only while moving) cloned images. Paint never allocates.
- * The stock framebuffer is not sampled. No borrowed library record survives a query.
+/* A display model owns strings and (only while moving) cloned images, and renders directly into the Pod's
+ * 320 x 480 RGBA8888 LVGL pixel buffer via ip_canvas. Paint never allocates. No borrowed library record survives a query.
  * MIT, Copyright (c) 2026 Xin. */
 #include "stock.h"
 #include "offsets.inc"
@@ -34,6 +34,28 @@ static struct {
     unsigned nimages, start, elapsed, ms;
     int recording, overflow, active, direction, width, split, cover, dry;
 } render __attribute__((section(".scratch")));
+
+typedef struct {
+    short x, y;
+    unsigned short w, h, advance;
+    unsigned char format, pitch;
+    const unsigned char *data;
+} raster_glyph;
+
+static unsigned mix(unsigned v, unsigned c, unsigned a) {
+    unsigned k = a + (a >> 7);
+    return 0xff000000u | (((v & 0xff00ffu) * (256 - k) + (c & 0xff00ffu) * k) >> 8 & 0xff00ffu) |
+           (((v & 0xff00u) * (256 - k) + (c & 0xff00u) * k) >> 8 & 0xff00u);
+}
+
+void ip_canvas_init(ip_canvas *c, unsigned *fb, int w, int h, int x0, int y0, int x1, int y1) {
+    void *fm = font_manager();
+    memset(c, 0, sizeof *c);
+    c->clip[0] = x0, c->clip[1] = y0, c->clip[2] = x1, c->clip[3] = y1;
+    c->fb = fb, c->fb_w = w, c->fb_h = h;
+    c->font_reg = fm ? font_manager_get_font(fm, "default", 0) : (void *)0;
+    c->font_bold = fm ? font_manager_get_font(fm, "lyrics", 0) : (void *)0;
+}
 
 static void clear_old(void) {
     unsigned i;
@@ -214,21 +236,185 @@ static struct command *append(int kind, const int *rect) {
     return c;
 }
 
-void ip_render_prepare(void *style, void *canvas) {
-    render.style = style;
-    widget_prepare_text_style(style, canvas);
+/* ---------------------------------------------------------------------------
+ * Software RGBA8888 canvas drawing primitives (into ip_canvas->fb)
+ */
+static void fb_fill(const ip_canvas *cv, int x, int y, int w, int h, unsigned rgb) {
+    int x0, y0, x1, y1, r, k;
+    unsigned px;
+    if (!cv || !cv->fb || w <= 0 || h <= 0) return;
+    x0 = x + cv->ox, y0 = y + cv->oy, x1 = x0 + w, y1 = y0 + h;
+    if (x0 < cv->clip[0]) x0 = cv->clip[0];
+    if (y0 < cv->clip[1]) y0 = cv->clip[1];
+    if (x1 > cv->clip[2] + 1) x1 = cv->clip[2] + 1;
+    if (y1 > cv->clip[3] + 1) y1 = cv->clip[3] + 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > cv->fb_w) x1 = cv->fb_w;
+    if (y1 > cv->fb_h) y1 = cv->fb_h;
+    if (x0 >= x1 || y0 >= y1) return;
+    px = 0xff000000u | rgb;
+    for (r = y0; r < y1; ++r) {
+        unsigned *row = cv->fb + r * cv->fb_w;
+        for (k = x0; k < x1; ++k) row[k] = px;
+    }
 }
 
-void ip_render_fill(void *canvas, int x, int y, int w, int h, unsigned rgb) {
+static void *style_font(const ip_canvas *cv, const ip_style *st) {
+    return st && st->bold && cv->font_bold ? cv->font_bold : cv->font_reg;
+}
+
+static void fb_text(const ip_canvas *cv, const unsigned *text, unsigned n, const int *rect, unsigned rgb_override,
+                    int use_override) {
+    const ip_style *st;
+    void *font;
+    unsigned size, rgb, i;
+    int cx0, cy0, cx1, cy1, pen, top, r, k;
+    short vm[4] = {0, 0, 0, 0};
+    raster_glyph g;
+    if (!cv || !cv->fb || !n || rect[2] <= 0 || rect[3] <= 0) return;
+    st = cv->style;
+    font = style_font(cv, st);
+    if (!font) return;
+    size = st ? st->px : 16u;
+    rgb = use_override ? rgb_override : (st ? st->rgb : 0u);
+    cx0 = rect[0] + cv->ox, cy0 = rect[1] + cv->oy;
+    cx1 = cx0 + rect[2] - 1, cy1 = cy0 + rect[3] - 1;
+    if (cx0 < cv->clip[0]) cx0 = cv->clip[0];
+    if (cy0 < cv->clip[1]) cy0 = cv->clip[1];
+    if (cx1 > cv->clip[2]) cx1 = cv->clip[2];
+    if (cy1 > cv->clip[3]) cy1 = cv->clip[3];
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx1 >= cv->fb_w) cx1 = cv->fb_w - 1;
+    if (cy1 >= cv->fb_h) cy1 = cv->fb_h - 1;
+    if (cx0 > cx1 || cy0 > cy1) return;
+    pen = rect[0] + cv->ox;
+    if (st && st->align) {
+        int tw = 0;
+        for (i = 0; i < n; ++i) tw += font_get_glyph(font, text[i], size, &g) ? 4 : g.advance + 1;
+        pen = rect[0] + cv->ox + rect[2] - tw;
+    }
+    font_get_vmetrics(vm, font, size);
+    top = rect[1] + cv->oy + ((rect[3] - (int)size) >> 1) + vm[0];
+    for (i = 0; i < n; ++i) {
+        if (font_get_glyph(font, text[i], size, &g)) {
+            pen += 4;
+            continue;
+        }
+        if (g.data && g.format == GLYPH_FORMAT_ALPHA) {
+            for (r = 0; r < g.h; ++r) {
+                int y = top + g.y + r;
+                unsigned *row;
+                if (y < cy0 || y > cy1) continue;
+                row = cv->fb + y * cv->fb_w;
+                for (k = 0; k < g.w; ++k) {
+                    int x = pen + g.x + k;
+                    unsigned a;
+                    if (x < cx0 || x > cx1) continue;
+                    a = g.data[r * g.w + k];
+                    if (a) row[x] = mix(row[x], rgb, a);
+                }
+            }
+        }
+        pen += g.advance + 1;
+    }
+}
+
+static void fb_image(const ip_canvas *cv, void *bitmap, const int *src, const int *dst) {
+    static const unsigned char at[4][4] = BITMAP_RGBA_AT;
+    unsigned format, pitch;
+    int bw, bh, dx0, dy0, cx0, cy0, cx1, cy1, x, y;
+    const unsigned char *data, *o;
+    if (!cv || !cv->fb || !bitmap || dst[2] <= 0 || dst[3] <= 0 || src[2] <= 0 || src[3] <= 0) return;
+    format = (unsigned)(*(unsigned short *)((char *)bitmap + BITMAP_FORMAT)) - 1u;
+    if (format >= 4) return;
+    bw = I(bitmap, 0), bh = I(bitmap, 4);
+    if (bw <= 0 || bh <= 0) return;
+    dx0 = dst[0] + cv->ox, dy0 = dst[1] + cv->oy;
+    cx0 = dx0, cy0 = dy0, cx1 = dx0 + dst[2] - 1, cy1 = dy0 + dst[3] - 1;
+    if (cx0 < cv->clip[0]) cx0 = cv->clip[0];
+    if (cy0 < cv->clip[1]) cy0 = cv->clip[1];
+    if (cx1 > cv->clip[2]) cx1 = cv->clip[2];
+    if (cy1 > cv->clip[3]) cy1 = cv->clip[3];
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx1 >= cv->fb_w) cx1 = cv->fb_w - 1;
+    if (cy1 >= cv->fb_h) cy1 = cv->fb_h - 1;
+    if (cx0 > cx1 || cy0 > cy1) return;
+    pitch = bitmap_get_line_length(bitmap);
+    data = bitmap_lock_buffer_for_read(bitmap);
+    if (!data) return;
+    o = at[format];
+    if (src[2] == dst[2] && src[3] == dst[3] && format == BITMAP_RGBA8888 - 1) {
+        for (y = cy0; y <= cy1; ++y) {
+            int sy = src[1] + y - dy0;
+            const unsigned *srow;
+            unsigned *drow;
+            if ((unsigned)sy >= (unsigned)bh) continue;
+            srow = (const unsigned *)(data + (unsigned)sy * pitch);
+            drow = cv->fb + y * cv->fb_w;
+            for (x = cx0; x <= cx1; ++x) {
+                int sx = src[0] + x - dx0;
+                unsigned p, a;
+                if ((unsigned)sx >= (unsigned)bw) continue;
+                p = srow[sx], a = p >> 24;
+                if (a == 255)
+                    drow[x] = p;
+                else if (a)
+                    drow[x] = mix(drow[x], p, a);
+            }
+        }
+    } else {
+        for (y = cy0; y <= cy1; ++y) {
+            int sy = src[1] + (y - dy0) * src[3] / dst[3];
+            const unsigned char *srow;
+            unsigned *drow;
+            if ((unsigned)sy >= (unsigned)bh) continue;
+            srow = data + (unsigned)sy * pitch;
+            drow = cv->fb + y * cv->fb_w;
+            for (x = cx0; x <= cx1; ++x) {
+                int sx = src[0] + (x - dx0) * src[2] / dst[2];
+                const unsigned char *sp;
+                unsigned a, p;
+                if ((unsigned)sx >= (unsigned)bw) continue;
+                sp = srow + sx * 4;
+                a = sp[o[3]];
+                if (!a) continue;
+                p = (unsigned)sp[o[0]] | (unsigned)sp[o[1]] << 8 | (unsigned)sp[o[2]] << 16 | 0xff000000u;
+                drow[x] = a == 255 ? p : mix(drow[x], p, a);
+            }
+        }
+    }
+    bitmap_unlock_buffer(bitmap);
+}
+
+__attribute__((noinline)) void ip_render_prepare(void *style, void *canvas) {
+    render.style = style;
+    if (canvas) ((ip_canvas *)canvas)->style = (const ip_style *)style;
+}
+
+__attribute__((noinline)) float ip_render_measure(void *canvas, const unsigned *text, unsigned n) {
+    const ip_canvas *cv = (const ip_canvas *)canvas;
+    const ip_style *st = cv ? cv->style : (const ip_style *)0;
+    void *font = cv ? style_font(cv, st) : (void *)0;
+    unsigned size = st ? st->px : 16u, i;
+    int w = 0;
+    raster_glyph g;
+    if (!font) return (float)(n * 8u);
+    for (i = 0; i < n; ++i) w += font_get_glyph(font, text[i], size, &g) ? 4 : g.advance + 1;
+    return (float)w;
+}
+
+__attribute__((noinline)) void ip_render_fill(void *canvas, int x, int y, int w, int h, unsigned rgb) {
     int rect[4] = {x, y, w, h};
     struct command *c = append(DRAW_FILL, rect);
     if (c) c->color = rgb;
     if (render.dry) return;
-    canvas_set_fill_color(canvas, 0xff000000u | rgb);
-    canvas_fill_rect(canvas, x, y, w, h);
+    fb_fill((const ip_canvas *)canvas, x, y, w, h, rgb);
 }
 
-void ip_render_text(void *canvas, const unsigned *text, unsigned n, const int *rect) {
+__attribute__((noinline)) void ip_render_text(void *canvas, const unsigned *text, unsigned n, const int *rect) {
     struct command *c = append(DRAW_TEXT, rect);
     if (c) {
         if (n > TEXT_WORDS - render.rec->used) {
@@ -241,10 +427,10 @@ void ip_render_text(void *canvas, const unsigned *text, unsigned n, const int *r
         }
     }
     if (render.dry) return;
-    canvas_draw_text_in_rect(canvas, text, n, rect);
+    fb_text((const ip_canvas *)canvas, text, n, rect, 0, 0);
 }
 
-void ip_render_image(void *canvas, void *bitmap, const int *src, const int *dst) {
+__attribute__((noinline)) void ip_render_image(void *canvas, void *bitmap, const int *src, const int *dst) {
     struct command *c = append(DRAW_IMAGE, dst);
     if (c) {
         c->bitmap = bitmap;
@@ -252,7 +438,7 @@ void ip_render_image(void *canvas, void *bitmap, const int *src, const int *dst)
         memcpy(c->src, src, 4 * sizeof(int));
     }
     if (render.dry) return;
-    canvas_draw_image(canvas, bitmap, src, dst);
+    fb_image((const ip_canvas *)canvas, bitmap, src, dst);
 }
 
 void ip_render_out(void *canvas, int half) {
@@ -262,121 +448,54 @@ void ip_render_out(void *canvas, int half) {
         const struct command *c = &render.old->commands[i];
         if (half < 2 && (!c->edge && c->rect[0] >= IP_SPLIT_X) != half) continue;
         if (c->kind == DRAW_FILL) {
-            canvas_set_fill_color(canvas, 0xff000000u | c->color);
-            canvas_fill_rect(canvas, c->rect[0], c->rect[1], c->rect[2], c->rect[3]);
+            ip_render_fill(canvas, c->rect[0], c->rect[1], c->rect[2], c->rect[3], c->color);
         } else if (c->kind == DRAW_TEXT) {
-            widget_prepare_text_style(c->style, canvas);
-            canvas_draw_text_in_rect(canvas, render.old->text + c->text, c->n, c->rect);
+            ip_render_prepare(c->style, canvas);
+            ip_render_text(canvas, render.old->text + c->text, c->n, c->rect);
         } else if (c->edge && render.split) { /* the split's fading shadow: its outer columns only */
             int skip = ip_render_shadow_skip();
             int src[4] = {c->src[0] + skip, c->src[1], c->src[2] - skip, c->src[3]};
             int dst[4] = {c->rect[0], c->rect[1], c->rect[2] - skip, c->rect[3]};
-            if (skip < c->src[2]) canvas_draw_image(canvas, c->bitmap, src, dst);
+            if (skip < c->src[2]) ip_render_image(canvas, c->bitmap, src, dst);
         } else
-            canvas_draw_image(canvas, c->bitmap, c->src, c->rect);
+            ip_render_image(canvas, c->bitmap, c->src, c->rect);
     }
-}
-
-/* ---------------------------------------------------------------------------
- * Pixels from a paint: what paint(canvas) would draw, recorded (dry: the canvas is not drawn on) and laid into d, the w x h
- * rectangle at (x, y) of the screen (pitch w). Fills and images as the canvas draws them; text from the font the canvas
- * takes for the style (widget_prepare_text_style puts font and size there), each glyph's 8-bit alpha blended in ink(style), as
- * canvas_draw_text_in_rect places it: left in the rect, the line top at rect.y + (rect.h - size) / 2 (text_align_v middle),
- * x + glyph.x, top + glyph.y + ascent, advancing by the glyph's advance + 1 (4 for a missing glyph). */
-typedef struct {
-    short x, y;
-    unsigned short w, h, advance;
-    unsigned char format, pitch;
-    const unsigned char *data;
-} raster_glyph;
-
-static unsigned mix(unsigned v, unsigned c, unsigned a) {
-    unsigned k = a + (a >> 7);
-    return 0xff000000u | (((v & 0xff00ffu) * (256 - k) + (c & 0xff00ffu) * k) >> 8 & 0xff00ffu) |
-           (((v & 0xff00u) * (256 - k) + (c & 0xff00u) * k) >> 8 & 0xff00u);
-}
-
-static void raster_text(unsigned *d, int w, int h, const struct command *c, const unsigned *text, void *canvas,
-                        unsigned rgb) {
-    void *font = *(void **)((char *)canvas + CANVAS_FONT);
-    unsigned size = *(unsigned short *)((char *)canvas + CANVAS_FONT_SIZE), i;
-    int pen = c->rect[0], top, r, k;
-    short vm[4];
-    raster_glyph g;
-    if (!font) return;
-    font_get_vmetrics(vm, font, size);
-    top = c->rect[1] + ((c->rect[3] - (int)size) >> 1) + vm[0];
-    for (i = 0; i < c->n; ++i) {
-        if (font_get_glyph(font, text[i], size, &g)) {
-            pen += 4;
-            continue;
-        }
-        if (g.data && g.format == GLYPH_FORMAT_ALPHA)
-            for (r = 0; r < g.h; ++r) {
-                int y = top + g.y + r;
-                if ((unsigned)y >= (unsigned)h) continue;
-                for (k = 0; k < g.w; ++k) {
-                    int x = pen + g.x + k;
-                    unsigned a = g.data[r * g.w + k];
-                    if (a && (unsigned)x < (unsigned)w) d[y * w + x] = mix(d[y * w + x], rgb, a);
-                }
-            }
-        pen += g.advance + 1;
-    }
-}
-
-static void raster_image(unsigned *d, int w, int h, const struct command *c) {
-    const unsigned char *src;
-    unsigned pitch;
-    int x, y;
-    if (*(unsigned short *)((char *)c->bitmap + BITMAP_FORMAT) != BITMAP_RGBA8888 || c->rect[2] <= 0 || c->rect[3] <= 0)
-        return;
-    pitch = bitmap_get_line_length(c->bitmap);
-    src = bitmap_lock_buffer_for_read(c->bitmap);
-    if (!src) return;
-    for (y = 0; y < c->rect[3]; ++y) {
-        int dy = c->rect[1] + y, sy = c->src[1] + y * c->src[3] / c->rect[3];
-        if ((unsigned)dy >= (unsigned)h) continue;
-        for (x = 0; x < c->rect[2]; ++x) {
-            int dx = c->rect[0] + x, sx = c->src[0] + x * c->src[2] / c->rect[2];
-            unsigned p;
-            if ((unsigned)dx >= (unsigned)w) continue;
-            p = *(const unsigned *)(src + sy * pitch + sx * 4);
-            if (p >> 24) d[dy * w + dx] = mix(d[dy * w + dx], p, p >> 24);
-        }
-    }
-    bitmap_unlock_buffer(c->bitmap);
 }
 
 int ip_render_raster(void (*paint)(void *), void *canvas, unsigned *d, int x, int y, int w, int h,
                      unsigned (*ink)(const void *style)) {
     struct picture *rec = render.rec, *cap = render.cap;
     void *style = render.style;
+    const ip_canvas *src_cv = (const ip_canvas *)canvas;
     int recording = render.recording, overflow = render.overflow, ok;
     unsigned i;
-    if (!cap || !d) return 0;
+    if (!cap || !d || !src_cv) return 0;
     cap->count = cap->used = 0;
     render.rec = cap, render.recording = 1, render.overflow = 0, render.dry = 1;
-    paint(canvas);
+    {
+        ip_canvas dry_cv = *src_cv;
+        dry_cv.fb = (unsigned *)0;
+        paint(&dry_cv);
+    }
     ok = !render.overflow;
     render.rec = rec, render.recording = recording, render.overflow = overflow, render.dry = 0;
-    if (ok)
+    if (ok) {
+        ip_canvas tmp = *src_cv;
+        tmp.fb = d, tmp.fb_w = w, tmp.fb_h = h;
+        tmp.ox = -x, tmp.oy = -y;
+        tmp.clip[0] = 0, tmp.clip[1] = 0, tmp.clip[2] = w - 1, tmp.clip[3] = h - 1;
         for (i = 0; i < cap->count; ++i) {
-            struct command c = cap->commands[i];
-            c.rect[0] -= x, c.rect[1] -= y;
-            if (c.kind == DRAW_FILL) {
-                int x0 = c.rect[0] < 0 ? 0 : c.rect[0], x1 = c.rect[0] + c.rect[2] > w ? w : c.rect[0] + c.rect[2];
-                int y0 = c.rect[1] < 0 ? 0 : c.rect[1], y1 = c.rect[1] + c.rect[3] > h ? h : c.rect[1] + c.rect[3], r,
-                    k;
-                for (r = y0; r < y1; ++r)
-                    for (k = x0; k < x1; ++k) d[r * w + k] = 0xff000000u | c.color;
-            } else if (c.kind == DRAW_TEXT) {
-                widget_prepare_text_style(c.style, canvas);
-                raster_text(d, w, h, &c, cap->text + c.text, canvas, ink(c.style));
+            const struct command *c = &cap->commands[i];
+            if (c->kind == DRAW_FILL) {
+                fb_fill(&tmp, c->rect[0], c->rect[1], c->rect[2], c->rect[3], c->color);
+            } else if (c->kind == DRAW_TEXT) {
+                tmp.style = (const ip_style *)c->style;
+                fb_text(&tmp, cap->text + c->text, c->n, c->rect, ink(c->style), 1);
             } else
-                raster_image(d, w, h, &c);
+                fb_image(&tmp, c->bitmap, c->src, c->rect);
         }
+    }
     render.style = style;
-    if (style) widget_prepare_text_style(style, canvas); /* the canvas back in the style the paint had */
+    if (style) ((ip_canvas *)canvas)->style = (const ip_style *)style;
     return ok;
 }

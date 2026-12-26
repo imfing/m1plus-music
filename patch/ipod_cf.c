@@ -26,9 +26,11 @@
 #undef widget_prepare_text_style
 #undef canvas_draw_text_in_rect
 #undef canvas_draw_image
+#undef canvas_measure_text
 #define widget_prepare_text_style ip_render_prepare
 #define canvas_draw_text_in_rect ip_render_text
 #define canvas_draw_image ip_render_image
+#define canvas_measure_text ip_render_measure
 
 #define IPCF_SLOTS (CF_RING + 1)
 #define TEXELS (ART_SIZE * ART_SIZE)

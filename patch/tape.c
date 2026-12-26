@@ -26,6 +26,7 @@
 #include "covercache.h"
 #include "entries.h"
 #include "scrobble.h"
+#include "lvhost.h"
 
 #define FRAME_W 320 /* the frame is TP_H wide (columns) and TP_W tall (rows) */
 
@@ -87,14 +88,15 @@ typedef struct {
 } tp_glyph;
 
 static struct {
-    void *win, *view, *st_font;
+    unsigned *frame; /* TP_H x TP_W RGBA8888 pixel buffer displayed by lvpix */
+    void *win;
     int theme; /* the theme shown (0 .. 2): the saved one when the page opened, or the playing track's when that is TP_THEME_AUTO */
     int automatic; /* the saved theme was TP_THEME_AUTO: the theme follows the track */
-    void *frame, *base, *top, *hubs, *marks, *screw,
+    void *base, *top, *hubs, *marks, *screw,
         *sticker; /* RGBA8888 bitmaps in the frame's orientation (the images are made turned); sticker (tape_badge) may be missing: then no sticker is shown */
     unsigned short *lut; /* sqrt(d2h) * 8 for d2h < TP_LUT_N: a distance in 1/16 px */
-    unsigned timer, ival;
-    int fg;
+    lvpix_model lv;
+    int first_done;
     /* what the page shows now */
     unsigned key; /* the playing track (a hash), 0 none, ~0 not looked at yet */
     int playing, repeat, pos, len;
@@ -185,9 +187,10 @@ static void tp_finish(void *bmp) {
 }
 
 static void tp_free(void) {
-    void **b[7] = {&tp.frame, &tp.base, &tp.top, &tp.hubs, &tp.marks, &tp.screw, &tp.sticker};
+    void **b[6] = {&tp.base, &tp.top, &tp.hubs, &tp.marks, &tp.screw, &tp.sticker};
     int i;
-    for (i = 0; i < 7; ++i)
+    if (tp.frame) free(tp.frame), tp.frame = (unsigned *)0;
+    for (i = 0; i < 6; ++i)
         if (*b[i]) bitmap_destroy(*b[i]), *b[i] = (void *)0;
     if (tp.lut) free(tp.lut), tp.lut = (unsigned short *)0;
 }
@@ -206,12 +209,13 @@ static void tp_dirty(int x0, int y0, int x1, int y1) {
     }
 }
 
-static void tp_flush(void) {
-    int r[4];
-    if (tp.dx1 <= tp.dx0 || !tp.view) return;
-    r[0] = TP_H - tp.dy1, r[1] = tp.dx0, r[2] = tp.dy1 - tp.dy0, r[3] = tp.dx1 - tp.dx0;
+static int tp_flush(void) {
+    int x, y, w, h;
+    if (tp.dx1 <= tp.dx0) return 0;
+    x = TP_H - tp.dy1, y = tp.dx0, w = tp.dy1 - tp.dy0, h = tp.dx1 - tp.dx0;
     tp.dx0 = tp.dy0 = tp.dx1 = tp.dy1 = 0;
-    widget_invalidate_force(tp.view, r);
+    lvpix_dirty(x, y, w, h);
+    return 1;
 }
 
 /* ---------------------------------------------------------------------------
@@ -314,9 +318,8 @@ static void tp_reel_rect(unsigned *f, int pitch, const unsigned *base, const uns
 
 /* Redraw the reel window area (all = 1: the whole of tape_top's rectangle) or just the two hub squares; marks the change dirty. */
 static void tp_reels(int all) {
-    unsigned *f, *base, *top, *hubs;
+    unsigned *f = tp.frame, *base, *top, *hubs;
     int pitch = FRAME_W, k;
-    f = (unsigned *)bitmap_lock_buffer_for_write(tp.frame);
     base = (unsigned *)bitmap_lock_buffer_for_read(tp.base);
     top = (unsigned *)bitmap_lock_buffer_for_read(tp.top);
     hubs = (unsigned *)bitmap_lock_buffer_for_read(tp.hubs);
@@ -332,7 +335,6 @@ static void tp_reels(int all) {
             }
         }
     }
-    if (f) bitmap_unlock_buffer(tp.frame);
     if (base) bitmap_unlock_buffer(tp.base);
     if (top) bitmap_unlock_buffer(tp.top);
     if (hubs) bitmap_unlock_buffer(tp.hubs);
@@ -340,7 +342,7 @@ static void tp_reels(int all) {
 
 /* The printed play / pause mark, the repeat arrow and the close screw (pressed: its darker, turned sprite): the band restored under them, the sprite over it. */
 static void tp_marks(unsigned which) { /* which: bit 0 the play / pause mark, 1 the repeat arrow, 2 the close screw */
-    unsigned *f = (unsigned *)bitmap_lock_buffer_for_write(tp.frame);
+    unsigned *f = tp.frame;
     const unsigned *base = (const unsigned *)bitmap_lock_buffer_for_read(tp.base),
                    *m = (const unsigned *)bitmap_lock_buffer_for_read(tp.marks),
                    *sc = (const unsigned *)bitmap_lock_buffer_for_read(tp.screw);
@@ -370,7 +372,6 @@ static void tp_marks(unsigned which) { /* which: bit 0 the play / pause mark, 1 
             tp_dirty(mx, my, mx + TP_MARK_PX, my + TP_MARK_PX);
         }
     }
-    if (f) bitmap_unlock_buffer(tp.frame);
     if (base) bitmap_unlock_buffer(tp.base);
     if (m) bitmap_unlock_buffer(tp.marks);
     if (sc) bitmap_unlock_buffer(tp.screw);
@@ -473,61 +474,53 @@ static void tp_status(void *font, char *out, unsigned size, unsigned *px) {
         }
 }
 
-static int tp_on_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    int src[4], i;
-    (void)ctx;
-    if (!canvas || !tp.win || !tp.frame) return RET_OK;
-    if (tp.pending) {
-        unsigned *f = (unsigned *)bitmap_lock_buffer_for_write(tp.frame);
-        const unsigned *base = (const unsigned *)bitmap_lock_buffer_for_read(tp.base);
-        void *font;
-        widget_prepare_text_style(tp.st_font, canvas);
-        font = *(void **)((char *)canvas + CANVAS_FONT);
-        if (f && base && font) {
-            char line[64];
-            unsigned px;
-            for (i = 0; i < F_N; ++i) {
-                if (!(tp.pending >> i & 1)) continue;
-                switch (i) {
-                case F_TITLE:
-                    tp_field(f, base, font, i, tp.title, fields[i].px);
-                    break;
-                case F_ARTIST:
-                    tp_field(f, base, font, i, tp.artist, fields[i].px);
-                    break;
-                case F_ALBUM:
-                    tp_field(f, base, font, i, tp.album, fields[i].px);
-                    break;
-                case F_TIMES:
-                    tp_field(f, base, font, i, tp.times, fields[i].px);
-                    break;
-                case F_BIG:
-                    tp_field(f, base, font, i, "A", fields[i].px);
-                    break;
-                case F_MODEL:
-                    tp_field(f, base, font, i, theme_model[tp.theme], fields[i].px);
-                    break;
-                case F_SPEC:
-                    tp_field(f, base, font, i, theme_spec[tp.theme], fields[i].px);
-                    break;
-                case F_BADGE:
-                    tp_field(f, base, font, i, tp.sticker ? badge_text[tp.badge] : "", fields[i].px);
-                    break;
-                default:
-                    tp_status(font, line, sizeof line, &px);
-                    tp_field(f, base, font, i, line, px);
-                }
+static void tp_draw_text(void) {
+    unsigned *f = tp.frame;
+    const unsigned *base;
+    void *fm, *font;
+    int i;
+    if (!tp.pending || !f || !tp.base) return;
+    fm = font_manager();
+    font = fm ? font_manager_get_font(fm, "default", 0) : (void *)0;
+    base = font ? (const unsigned *)bitmap_lock_buffer_for_read(tp.base) : (const unsigned *)0;
+    if (base) {
+        char line[64];
+        unsigned px;
+        for (i = 0; i < F_N; ++i) {
+            if (!(tp.pending >> i & 1)) continue;
+            switch (i) {
+            case F_TITLE:
+                tp_field(f, base, font, i, tp.title, fields[i].px);
+                break;
+            case F_ARTIST:
+                tp_field(f, base, font, i, tp.artist, fields[i].px);
+                break;
+            case F_ALBUM:
+                tp_field(f, base, font, i, tp.album, fields[i].px);
+                break;
+            case F_TIMES:
+                tp_field(f, base, font, i, tp.times, fields[i].px);
+                break;
+            case F_BIG:
+                tp_field(f, base, font, i, "A", fields[i].px);
+                break;
+            case F_MODEL:
+                tp_field(f, base, font, i, theme_model[tp.theme], fields[i].px);
+                break;
+            case F_SPEC:
+                tp_field(f, base, font, i, theme_spec[tp.theme], fields[i].px);
+                break;
+            case F_BADGE:
+                tp_field(f, base, font, i, tp.sticker ? badge_text[tp.badge] : "", fields[i].px);
+                break;
+            default:
+                tp_status(font, line, sizeof line, &px);
+                tp_field(f, base, font, i, line, px);
             }
-            tp.pending = 0;
-            tp.dx0 = tp.dy0 = tp.dx1 = tp.dy1 = 0; /* the fields' rectangles were asked for by tp_update */
         }
-        if (f) bitmap_unlock_buffer(tp.frame);
-        if (base) bitmap_unlock_buffer(tp.base);
+        tp.pending = 0;
+        bitmap_unlock_buffer(tp.base);
     }
-    src[0] = 0, src[1] = 0, src[2] = TP_H, src[3] = TP_W;
-    canvas_draw_image(canvas, tp.frame, src, src);
-    return RET_OK;
 }
 
 /* ---------------------------------------------------------------------------
@@ -648,7 +641,6 @@ static void tp_quality(void *t, int look, struct tp_q *q) {
 static int tp_theme_load(int theme) {
     char name[32];
     void *b[3], **old[3] = {&tp.base, &tp.hubs, &tp.marks};
-    unsigned *f = (unsigned *)0;
     const unsigned *s = (const unsigned *)0;
     int i;
     snprintf(name, sizeof name, "tape_shell_%s", theme_name[theme]);
@@ -659,10 +651,8 @@ static int tp_theme_load(int theme) {
     b[2] = m1_asset_rgba(tp.win, name, TP_MARK_PX, TP_MARK_PX * 3, 0);
     if (b[0] && b[1] && b[2] && tp.frame) {
         tp_finish(b[0]);
-        f = (unsigned *)bitmap_lock_buffer_for_write(tp.frame);
-        s = f ? (const unsigned *)bitmap_lock_buffer_for_read(b[0]) : s;
-        if (s) memcpy(f, s, (unsigned)TP_H * TP_W * 4), bitmap_unlock_buffer(b[0]);
-        if (f) bitmap_unlock_buffer(tp.frame);
+        s = (const unsigned *)bitmap_lock_buffer_for_read(b[0]);
+        if (s) memcpy(tp.frame, s, (unsigned)TP_H * TP_W * 4), bitmap_unlock_buffer(b[0]);
     }
     for (i = 0; i < 3; ++i) {
         void *drop = s ? *old[i] : b[i];
@@ -729,12 +719,12 @@ __attribute__((noinline)) void tp_radii(int pos, int len, int *rs, int *rt) {
     *rs = (int)m1_isqrt((TP_PACK_MAX * TP_PACK_MAX + TP_PACK_MIN * TP_PACK_MIN) * 256u - take2);
 }
 
-/* One look at everything: updates the state, draws what is not text into the frame, marks the text to redraw and what to invalidate. */
-static void tp_update(int force) {
+/* One look at everything: updates the state, draws reels, marks and rotated text into the frame, and invalidates. */
+static int tp_update(int force) {
     void *t = cc_playing();
     int pos = 0, len = 0, charging, batt, vol, playing = mclGetPlayStatus() == 2, mode = mclGetPlayMode(),
         repeat = mode == MODE_REPEAT_ONE || mode == MODE_REPEAT_ALL;
-    int rs, rt, k, all = 0, hubs = 0, marks = 0, i, held = 0;
+    int rs, rt, k, all = 0, hubs = 0, marks = 0, held = 0;
     unsigned key = t ? tp_track_key(t) : 0, now = time_now_ms(), dt = now - tp.t_last;
     long secs = time((long *)0);
     const int *tm = secs > 1577836800L ? localtime(&secs) : (const int *)0;
@@ -810,136 +800,125 @@ static void tp_update(int force) {
         }
     if (all || hubs) tp_reels(all);
     if (marks) tp_marks(7);
-    for (i = 0; i < F_N; ++i) /* the text is drawn by the paint (it has the font); its rectangles are asked for now */
-        if (tp.pending >> i & 1) tp_dirty(fields[i].x0, fields[i].y0, fields[i].x1, fields[i].y1);
-    tp_flush();
+    tp_draw_text();
+    return tp_flush();
 }
 
 /* ---------------------------------------------------------------------------
- * The timer, the window's events
+ * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
  */
-static unsigned tp_want_ms(void) {
-    return !m1_screen_lit() ? POD_DARK_MS : tp.playing ? TP_PLAY_MS : TP_IDLE_MS;
-} /* screen off: a slow check, no visual work (docs/modules/tape.md "Idle power") */
-
-static void tp_retime(void) {
-    unsigned want = tp_want_ms();
-    if (tp.timer && want != tp.ival) {
-        timer_modify(tp.timer, want);
-        tp.ival = want;
-    }
-}
-
-static int tp_tick(const void *timer) {
-    (void)timer;
-    if (!tp.win || !tp.fg) {
-        tp.timer = 0;
-        return RET_OK;
-    }
-    scrobble_note(cc_playing()); /* lit or dark (patch/scrobble.c) */
-    if (m1_screen_lit()) {
-        tp_update(
-            0); /* dark: no reels, no text, no invalidation; the first lit tick looks at everything (dt is capped, the text compares with what it shows) */
-        idle_keep_awake();
-    }
-    tp_retime();
-    return RET_REPEAT;
-}
-
-static int tp_first(const void *timer) {
-    (void)timer;
-    tp.timer = 0;
-    if (!tp.win || !tp.fg) return RET_OK;
-    if (!m1_screen_lit()) { /* opened with the screen off: the first full draw waits for the light */
-        tp.timer = timer_add(tp_first, (void *)0, POD_DARK_MS);
-        return RET_OK;
-    }
-    tp_update(1);
-    tp.ival = tp_want_ms();
-    tp.timer = timer_add(tp_tick, (void *)0, tp.ival);
-    return RET_OK;
-}
-
-static void tp_unarm(void) { m1_timer_stop(&tp.timer); }
-
 static void tp_release(void) { /* the touch is over (or never was): the close screw is let go */
     int was = tp.pressed;
     tp.touch = tp.pressed = 0;
     if (was && tp.frame) tp_marks(4), tp_flush();
 }
 
-static int tp_on_background(void *ctx, void *e) {
-    (void)e;
-    if (!tp.win || ctx != tp.win) return RET_OK;
-    tp.fg = 0;
-    tp_unarm();
-    tp_release();
-    return RET_OK;
-}
-
-static int tp_on_foreground(void *ctx, void *e) {
-    (void)e;
-    if (!tp.win || ctx != tp.win) return RET_OK;
-    tp.fg = 1;
-    if (!tp.timer) tp.timer = timer_add(tp_first, (void *)0, TP_FIRST_MS);
-    return RET_OK;
-}
-
-static int tp_on_destroy(void *ctx, void *e) {
-    (void)e;
-    if (ctx != tp.win) return RET_OK; /* an earlier window's end leaves a newer page alone */
-    tp_unarm();
-    tp_free();
-    memset(&tp, 0, sizeof tp);
-    return RET_OK;
-}
-
-/* ---------------------------------------------------------------------------
- * Touch: frame coordinates (the view is the window) back to landscape (x, y) = (row, 319 - column)
- */
-static void tp_local(void *e, int *x, int *y) {
-    int pt[2];
-    pt[0] = *(int *)((char *)e + PE_X), pt[1] = *(int *)((char *)e + PE_Y);
-    widget_to_local(tp.view, pt);
-    *x = pt[1], *y = TP_H - 1 - pt[0];
-}
-
 static int tp_in_close(int x, int y) {
     return x >= TP_CLOSE_X0 && x < TP_CLOSE_X1 && y >= TP_CLOSE_Y0 && y < TP_CLOSE_Y1;
 }
 
-/* DOWN, UP and ABORT of the view; nothing else is bound and nothing is grabbed (a MOVE is never consumed here: the stock pull-down from the top edge reads the drag itself). */
-static int tp_on_touch(void *ctx, void *e) {
-    int type, x, y;
-    (void)ctx;
-    if (!e || !tp.win) return RET_OK;
-    type = *(int *)e;
-    if (type == EVT_POINTER_DOWN) {
+static unsigned tp_next_ms __attribute__((section(".scratch")));
+
+static void tp_act(int what, int arg) {
+    int px = (short)(arg & 0xffff), py = (short)((arg >> 16) & 0xffff);
+    int x = py, y = TP_H - 1 - px; /* portrait to landscape (x, y) = (row, 319 - column) */
+    if (!tp.win) return;
+    if (what == LVPIX_DOWN) {
         tp_release();
-        tp_local(e, &x, &y);
         tp.touch = 1, tp.sx = x, tp.sy = y;
         if (tp_in_close(x, y)) tp.pressed = 1, tp_marks(4), tp_flush();
-    } else if (type == EVT_POINTER_UP && tp.touch) {
-        int dx, dy, close = tp.pressed;
-        tp_local(e, &x, &y);
-        dx = x - tp.sx, dy = y - tp.sy;
+    } else if (what == LVPIX_UP && tp.touch) {
+        int dx = x - tp.sx, dy = y - tp.sy, close = tp.pressed;
         tp_release();
         if (close) { /* began on the screw: ends on it, it closes; the finger left it, nothing */
-            if (tp_in_close(x, y)) navigator_back();
+            if (tp_in_close(x, y)) lvh_back();
         } else if ((dx < 0 ? -dx : dx) < TP_TAP_PX && (dy < 0 ? -dy : dy) < TP_TAP_PX) {
             if (tp.idle) {
-                navigator_back();
-                return RET_OK;
+                lvh_back();
+                return;
             }
             playpause_quick_click();
             tp_update(0);
-            tp_retime();
+            tp_next_ms = time_now_ms() + (tp.playing ? TP_PLAY_MS : TP_IDLE_MS);
         }
-    } else if (type == EVT_POINTER_ABORT) {
+    } else if (what == LVPIX_ABORT) {
         tp_release();
     }
-    return RET_OK;
 }
+
+static int tp_work(void) {
+    unsigned now = time_now_ms();
+    int drew;
+    if (!tp.win) return 0;
+    if (!tp.first_done) {
+        tp.first_done = 1;
+        tp_update(1);
+        tp_next_ms = now + (tp.playing ? TP_PLAY_MS : TP_IDLE_MS);
+        return 1;
+    }
+    if ((int)(now - tp_next_ms) < 0) return tp.playing;
+    scrobble_note(cc_playing());
+    drew = tp_update(0);
+    idle_keep_awake();
+    tp_next_ms = now + (tp.playing ? TP_PLAY_MS : TP_IDLE_MS);
+    return tp.playing || drew;
+}
+
+static void tp_dark(void) { scrobble_note(cc_playing()); }
+
+static void tp_front(void) {
+    tp.first_done = 0;
+    tp_next_ms = time_now_ms();
+}
+
+static int tp_park(void) {
+    tp_release();
+    return 1;
+}
+
+static void tp_wake(void) { lvpix_give(&tp.lv); }
+
+static void tp_end(void) {
+    tp_free();
+    memset(&tp, 0, sizeof tp);
+}
+
+static int tp_want_idle __attribute__((section(".scratch")));
+
+static int tp_begin(void *win) {
+    unsigned d2;
+    int theme = tape_theme(); /* read once: a change in Settings shows the next time the page opens */
+    memset(&tp, 0, sizeof tp);
+    tp.win = win;
+    tp.idle = tp_want_idle;
+    tp.automatic = theme == TP_THEME_AUTO;
+    if (tp.automatic) { /* the playing track's tape at once (nothing playing: Normal), so the open loads one shell */
+        struct tp_q q;
+        void *t = cc_playing();
+        tp_quality(t, 1, &q);
+        theme = t ? q.theme : 0;
+    }
+    tp.frame = (unsigned *)calloc((unsigned)TP_H * TP_W, 4);
+    tp.top = m1_asset_rgba(tp.win, "tape_top", TP_TOP_H, TP_TOP_W, 0);
+    tp.screw = m1_asset_rgba(tp.win, "tape_screw", TP_MARK_PX, TP_MARK_PX, 0);
+    tp.sticker = m1_asset_rgba(tp.win, "tape_badge", TP_BADGE_H, TP_BADGE_W,
+                               0); /* missing: the page opens without the sticker */
+    tp.lut = (unsigned short *)calloc(TP_LUT_N, sizeof(unsigned short));
+    if (!tp.frame || !tp.top || !tp.screw || !tp.lut || !tp_theme_load(theme)) return -1;
+    for (d2 = 0; d2 < TP_LUT_N; ++d2) tp.lut[d2] = (unsigned short)m1_isqrt(d2 << 6);
+    tp.ang[1] = 400, tp.hub[1] = 400 / 80; /* the reels do not start in step */
+    tp.rs = tp.rt = -1;
+    tp.key = ~0u;
+    tp.pending = (1u << F_N) - 1;
+    tp.lv.frame = tp.frame, tp.lv.w = TP_H, tp.lv.h = TP_W;
+    tp_next_ms = 0;
+    lvpix_give(&tp.lv);
+    return 0;
+}
+
+static const lvh_page tp_page = {"tape",    &lvpix_view, tp_begin,  tp_act,    tp_work, tp_front,
+                                 (void *)0, (void *)0,   tp_end,    (void *)0, tp_dark, tp_park,
+                                 tp_wake,   (void *)0,   (void *)0, 0,         0};
 
 /* ---------------------------------------------------------------------------
  * The saved theme (Settings > Now Playing > Theme): "1" Chrome, "2" Metal, "3" by the track's quality (TP_THEME_AUTO; each with an optional newline), anything else or no
@@ -958,59 +937,14 @@ int tape_theme_set(int theme) { return home_set_digit(TAPETHEME_FILE, theme, TP_
  */
 int tape_open(void) {
     if (tp.win) return 0;
-    memset(&tp, 0, sizeof tp);
-    tp.win = window_open("m1plus_tape");
-    if (!tp.win) {
-        memset(&tp, 0, sizeof tp);
-        return -1;
-    }
-    widget_on(tp.win, EVT_DESTROY, tp_on_destroy, tp.win);
-    tp.view = widget_lookup(tp.win, "tape_view", 1);
-    tp.st_font = widget_lookup(tp.win, "label_tp_font", 1);
-    if (tp.view && tp.st_font) {
-        unsigned d2;
-        int theme = tape_theme(); /* read once: a change in Settings shows the next time the page opens */
-        tp.automatic = theme == TP_THEME_AUTO;
-        if (tp.automatic) { /* the playing track's tape at once (nothing playing: Normal), so the open loads one shell */
-            struct tp_q q;
-            void *t = cc_playing();
-            tp_quality(t, 1, &q);
-            theme = t ? q.theme : 0;
-        }
-        tp.frame = bitmap_create_ex(TP_H, TP_W, TP_H * 4, BITMAP_RGBA8888);
-        tp.top = m1_asset_rgba(tp.win, "tape_top", TP_TOP_H, TP_TOP_W, 0);
-        tp.screw = m1_asset_rgba(tp.win, "tape_screw", TP_MARK_PX, TP_MARK_PX, 0);
-        tp.sticker = m1_asset_rgba(tp.win, "tape_badge", TP_BADGE_H, TP_BADGE_W,
-                                   0); /* missing: the page opens without the sticker */
-        tp.lut = (unsigned short *)calloc(TP_LUT_N, sizeof(unsigned short));
-        if (tp.frame && tp.top && tp.screw && tp.lut && tp_theme_load(theme)) {
-            for (d2 = 0; d2 < TP_LUT_N; ++d2) tp.lut[d2] = (unsigned short)m1_isqrt(d2 << 6);
-            tp.ang[1] = 400, tp.hub[1] = 400 / 80; /* the reels do not start in step */
-            tp.fg = 1;
-            tp.rs = tp.rt = -1;
-            tp.key = ~0u;
-            widget_on(tp.win, EVT_WINDOW_TO_BG, tp_on_background, tp.win);
-            widget_on(tp.win, EVT_WINDOW_TO_FG, tp_on_foreground, tp.win);
-            widget_on(tp.view, EVT_POINTER_DOWN, tp_on_touch, (void *)0);
-            widget_on(tp.view, EVT_POINTER_UP, tp_on_touch, (void *)0);
-            widget_on(tp.view, EVT_POINTER_ABORT, tp_on_touch, (void *)0);
-            widget_on(tp.view, EVT_AFTER_PAINT, tp_on_paint, (void *)0);
-            tp.pending = (1u << F_N) - 1;
-            tp.timer = timer_add(tp_first, (void *)0, TP_FIRST_MS);
-            return 0;
-        }
-    }
-    tp_free(); /* an asset that is not ours, or no memory: the window goes again */
-    tp.win = (void *)0; /* (its destroy handler leaves a newer page alone) */
-    navigator_back();
-    memset(&tp, 0, sizeof tp);
-    return -1;
+    tp_want_idle = 0;
+    return lvh_open_fullscreen(&tp_page);
 }
 
-/* Open for Now Playing's idle timer (patch/bigcover.c bc_timed_open): as tape_open, and a tap anywhere (the screw included) then closes the page, as stock's Album Cover page does, instead of
- * pausing. A page that is already open is left as it is, flag included. The flag lives in the page's state, which destroy clears. */
+/* Open for Now Playing's idle timer: as tape_open, and a tap anywhere (the screw included) then closes the page, as stock's Album Cover page does, instead of
+ * pausing. A page that is already open is left as it is, flag included. The flag lives in the page's state, which end clears. */
 int tape_open_idle(void) {
-    int was = tp.win != (void *)0, r = tape_open();
-    if (!was && r == 0) tp.idle = 1;
-    return r;
+    if (tp.win) return 0;
+    tp_want_idle = 1;
+    return lvh_open_fullscreen(&tp_page);
 }

@@ -29,29 +29,17 @@ int ip_theme_toggle(void) {
 
 const struct ip_theme_palette *ip_theme_colors(void) { return &palettes[dark != 0]; }
 
-static void color(void *widget, const char *property, unsigned rgb) {
-    unsigned value[4];
-    if (!widget) return;
-    memset(value, 0, sizeof value);
-    value_set_uint32(value, 0xff000000u | rgb);
-    widget_set_style(widget, property, value);
-}
-
-void ip_theme_apply(void *win, void *wheel_img) {
-    static const char *const labels[] = {"label_ip_row",    "label_ip_sel", "label_ip_title", "label_ip_small",
-                                         "label_ip_subsel", "label_ip_np1", "label_ip_np2",   "label_ip_time",
-                                         "label_ip_val",    "label_ip_np3", "label_ip_shuf",  "label_ip_selb"};
+/* Order: st_row, st_sel, st_title, st_small, st_subsel, st_np1, st_np2, st_time, st_val, st_np3, st_shuf, st_selb. */
+void ip_theme_styles(ip_style out[12]) {
+    static const unsigned char px[12] = {18, 18, 16, 16, 16, 18, 16, 16, 16, 14, 14, 18};
     const struct ip_theme_palette *p = ip_theme_colors();
-    unsigned colors[12];
     unsigned i;
-    if (!win) return;
-    color(win, "normal:bg_color", p->body);
-    color(widget_lookup(win, "ipod_screen", 1), "normal:bg_color", p->bg);
-    colors[0] = colors[2] = colors[5] = p->fg;
-    colors[1] = colors[4] = colors[11] = 0xffffffu;
-    colors[3] = p->sub;
-    colors[6] = colors[9] = p->np_text, colors[7] = p->fg, colors[8] = colors[10] = 0xd2620cu;
-    for (i = 0; i < 12; ++i) color(widget_lookup(win, labels[i], 1), "normal:text_color", colors[i]);
-    if (wheel_img) widget_set_prop_str(wheel_img, "image", dark ? "ipod_wheel_dark" : "ipod_wheel");
-    widget_invalidate_force(win, (void *)0);
+    for (i = 0; i < 12; ++i)
+        out[i].px = px[i], out[i].bold = (unsigned char)(i == 11), out[i].align = (unsigned char)(i == 7);
+    out[0].rgb = out[2].rgb = out[5].rgb = p->fg;
+    out[1].rgb = out[4].rgb = out[11].rgb = 0xffffffu;
+    out[3].rgb = p->sub;
+    out[6].rgb = out[9].rgb = p->np_text;
+    out[7].rgb = p->fg;
+    out[8].rgb = out[10].rgb = 0xd2620cu;
 }

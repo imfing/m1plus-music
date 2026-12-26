@@ -28,12 +28,15 @@
 #include "ipod_render.h"
 #include "textgamma.h"
 #include "entries.h"
+#include "lvhost.h"
 #undef widget_prepare_text_style
 #undef canvas_draw_text_in_rect
 #undef canvas_draw_image
+#undef canvas_measure_text
 #define widget_prepare_text_style ip_render_prepare
 #define canvas_draw_text_in_rect ip_render_text
 #define canvas_draw_image ip_render_image
+#define canvas_measure_text ip_render_measure
 #include "common.h"
 #include "i18n.h"
 #include "podcasts.h"
@@ -118,9 +121,12 @@ struct row_art {
 };
 
 static struct {
-    void *win, *screen, *wheel;
+    unsigned *frame; /* 320 x 480 RGBA8888 pixel buffer displayed by lvpix */
+    void *win;
+    ip_style sty[12]; /* offset 8: row, sel, title, small, subsel, np1, np2, time, val, np3, shuf, selb */
+    lvpix_model lv;
     void *st_row, *st_sel, *st_title, *st_small, *st_subsel, *st_np1, *st_np2, *st_time, *st_val, *st_np3, *st_shuf,
-        *st_selb; /* hidden labels: the text styles */
+        *st_selb; /* pointers into sty[0..11] */
     struct lvl st[IP_DEPTH];
     pc_show_t *
         pc_shows; /* the Podcasts level's shows (those with an episode file; compacted) and the open show's local episodes: malloc'd while their levels are in the stack */
@@ -131,8 +137,7 @@ static struct {
     void *first;
     unsigned count;
     int cls; /* the class of the tracks listed (stock: classinfo[0] after the query) */
-    unsigned timer;
-    int fg;
+    int fg, dirty, first_done;
     /* the wheel */
     int touch; /* R_NONE, R_CENTRE, R_RING */
     int sx, sy, lx, ly; /* the start and the last point, wheel coordinates relative to the centre */
@@ -279,15 +284,12 @@ static void ip_header(void *canvas, int w) {
 static void ip_pc_pane_look(void);
 static void ip_redraw(void) {
     ip_pc_pane_look();
-    if (ip.screen) widget_invalidate_force(ip.screen, (void *)0);
+    ip.dirty = 2;
 }
 
-/* Only the cover pane's rectangle (x IP_PANE_X .., the pane's height: the menu's shadow lies inside it): widget_invalidate_force ends in widget_invalidate with the rectangle it is
- * given (the widget's own coordinates, 16 bytes x, y, w, h: docs/modules/addresses.md). A pan or fade frame repaints no menu text. */
+/* Only the cover pane's rectangle (x IP_PANE_X .., the pane's height: the menu's shadow lies inside it). A pan or fade frame repaints no menu text. */
 static void ip_redraw_pane(void) {
-    int r[4];
-    r[0] = IP_PANE_X, r[1] = 0, r[2] = IP_PANE_W, r[3] = IP_PANE_H;
-    if (ip.screen) widget_invalidate_force(ip.screen, r);
+    if (!ip.dirty) ip.dirty = 1;
 }
 
 /* The main menu's Now Playing row is there only while something plays or is paused (the reference's). Rows after it move up when it is hidden. */
@@ -1427,12 +1429,18 @@ static unsigned ip_want_ms(void) {
                : IP_TICK_MS;
 }
 
+static unsigned ip_next_ms __attribute__((section(".scratch")));
+static int ip_first_done __attribute__((section(".scratch")));
+
+__attribute__((noinline)) static void ip_set_ival(unsigned want) {
+    unsigned now = time_now_ms();
+    ip.ival = want;
+    if ((int)(ip_next_ms - (now + want)) > 0) ip_next_ms = now + want;
+}
+
 static void ip_retime(void) {
     unsigned want = ip_want_ms();
-    if (ip.timer && want != ip.ival) {
-        timer_modify(ip.timer, want);
-        ip.ival = want;
-    }
+    if (want != ip.ival) ip_set_ival(want);
 }
 
 /* The battery as the real status bar shows it: pgbar_battery's value (0 .. 100) and whether img_battery is the charging picture. -1: no bar. */
@@ -2183,7 +2191,7 @@ static void ip_lyr_paint(void *canvas, int dx) {
     }
     ip_text(canvas, ip.np_text[2], IP_LY_TEXT_X + dx, y0 + IP_LY_ALBUM_DY, IP_W - IP_LY_TEXT_X - 12, 20);
     if (ly_latin(ip.np_text[1]) + 1 != ip.np_face) { /* the artist in the bold face when it is all in it */
-        ly_title_face(ip.st_np1, ip.np_text[1]);
+        ip.sty[5].bold = (unsigned char)ly_latin(ip.np_text[1]);
         ip.np_face = ly_latin(ip.np_text[1]) + 1;
     }
     widget_prepare_text_style(ip.st_np1, canvas);
@@ -2269,7 +2277,7 @@ static void ip_paint_now(void *canvas) {
         if (ip_np_view() != IPV_LYRICS &&
             ly_latin(ip.np_text[0]) + 1 !=
                 ip.np_face) { /* the title in the bold face when it is all in it, else the default font (a style change only when that flips) */
-            ly_title_face(ip.st_np1, ip.np_text[0]);
+            ip.sty[5].bold = (unsigned char)ly_latin(ip.np_text[0]);
             ip.np_face = ly_latin(ip.np_text[0]) + 1;
         }
     } else if (!ip.np_have) {
@@ -2514,11 +2522,9 @@ static void ip_paint_cover(void *canvas, const int *saved, int page_dx) {
     }
 }
 
-static int ip_on_paint(void *ctx, void *e) {
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
+static void ip_paint_canvas(void *canvas) {
     int saved[6], i, old_dx, new_dx;
-    (void)ctx;
-    if (!canvas || !ip.win) return RET_OK;
+    if (!canvas || !ip.win) return;
     saved[0] = I(canvas, CANVAS_OX), saved[1] = I(canvas, CANVAS_OY);
     for (i = 0; i < 4; ++i) saved[i + 2] = I(canvas, CANVAS_CLIP + i * 4);
     if (!ip_render_active() && ip_split(ip_top()->kind) &&
@@ -2526,7 +2532,7 @@ static int ip_on_paint(void *ctx, void *e) {
             saved[0] +
                 IP_SPLIT_X) { /* only the pane's rectangle is dirty (a pan or fade frame): the menu is not painted again, */
         ip_paint_pane(canvas); /* and the recorded model of the whole page is left as it is */
-        return RET_OK;
+        return;
     }
     if (ip_render_split() || ip_render_cover()) {
         ip_render_offsets(&old_dx, &new_dx);
@@ -2536,7 +2542,7 @@ static int ip_on_paint(void *ctx, void *e) {
             ip_paint_cover(canvas, saved, ip_render_direction() > 0 ? new_dx : old_dx);
         I(canvas, CANVAS_OX) = saved[0], I(canvas, CANVAS_OY) = saved[1];
         for (i = 0; i < 4; ++i) I(canvas, CANVAS_CLIP + i * 4) = saved[i + 2];
-        return RET_OK;
+        return;
     }
     if (ip_render_active()) {
         int width = ip_render_width();
@@ -2557,7 +2563,51 @@ static int ip_on_paint(void *ctx, void *e) {
             ip_top()
                 ->kind); /* the iPod's title bar stays put over a slide between split menus, already titled for the new level; a full-width
                                         page (Music > Artists) slides in whole, its bar with it */
-    return RET_OK;
+}
+
+/* The lower half of the 320 x 480 frame: the iPod body and the click wheel sprite (drawn on open and Appearance toggle). */
+static void ip_paint_body(void) {
+    unsigned body, *f = ip.frame;
+    void *w;
+    int x, y;
+    if (!f || !ip.win) return;
+    body = 0xff000000u | ip_theme_colors()->body;
+    for (y = IP_SCREEN_H; y < 480; ++y)
+        for (x = 0; x < IP_W; ++x) f[y * IP_W + x] = body;
+    w = m1_asset_rgba(ip.win, ip_theme_dark() ? "ipod_wheel_dark" : "ipod_wheel", IP_WHEEL_D, IP_WHEEL_D, 0);
+    if (w) {
+        const unsigned *s = (const unsigned *)bitmap_lock_buffer_for_read(w);
+        if (s) {
+            for (y = 0; y < IP_WHEEL_D; ++y)
+                for (x = 0; x < IP_WHEEL_D; ++x) {
+                    unsigned p = s[y * IP_WHEEL_D + x], a = p >> 24;
+                    if (a)
+                        f[(IP_WHEEL_Y + y) * IP_W + IP_WHEEL_X + x] =
+                            a == 255 ? p : m1_mix(f[(IP_WHEEL_Y + y) * IP_W + IP_WHEEL_X + x], p, a);
+                }
+            bitmap_unlock_buffer(w);
+        }
+        bitmap_destroy(w);
+    }
+    lvpix_dirty(0, IP_SCREEN_H, IP_W, 480 - IP_SCREEN_H);
+}
+
+static ip_canvas ip_cv __attribute__((section(".scratch")));
+
+__attribute__((noinline)) static void ip_paint_screen(int pane_only) {
+    if (!ip.frame || !ip.win) return;
+    ip_canvas_init(&ip_cv, ip.frame, IP_W, IP_SCREEN_H, pane_only ? IP_PANE_X : 0, 0, IP_W - 1, IP_SCREEN_H - 1);
+    ip_paint_canvas(&ip_cv);
+    lvpix_dirty(pane_only ? IP_PANE_X : 0, 0, pane_only ? IP_PANE_W : IP_W, IP_SCREEN_H);
+}
+
+static int ip_paint_flush(void) {
+    int pane_only;
+    if (!ip.dirty || !ip.frame) return 0;
+    pane_only = ip.dirty == 1;
+    ip.dirty = 0;
+    ip_paint_screen(pane_only);
+    return 1;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2613,7 +2663,7 @@ static void ip_pop(void) {
     int from = ip_top()->kind;
     if (ip.depth == 0) {
         ip_render_cancel();
-        navigator_back(); /* MENU on the main menu closes the page */
+        lvh_back(); /* MENU on the main menu closes the page */
         return;
     }
     if (from == K_NOW && ip.st[ip.depth - 1].kind == K_CF && ipcf_gone()) { /* the cover that went comes back */
@@ -2860,7 +2910,9 @@ static void ip_settings_select(int row) {
                                                  : MODE_REPEAT_ONE);
     else if (row == S_APPEARANCE && ip_theme_toggle() >= 0) {
         ip_render_cancel();
-        ip_theme_apply(ip.win, widget_lookup(ip.win, "ipod_wheel_img", 1));
+        ip_theme_styles(ip.sty);
+        ip.np_face = 0;
+        ip_paint_body();
         ip.track = ~0u;
         ip.np_valid = 0;
     }
@@ -3224,15 +3276,7 @@ static void ip_np_tick(void) {
 /* ---------------------------------------------------------------------------
  * The wheel's touch
  */
-static void ip_local(void *e, int *x, int *y) {
-    int pt[2];
-    pt[0] = I(e, PE_X), pt[1] = I(e, PE_Y);
-    widget_to_local(ip.wheel, pt);
-    *x = pt[0] - IP_WHEEL_D / 2, *y = pt[1] - IP_WHEEL_D / 2;
-}
-
 static void ip_release(void) {
-    if (ip.touch != R_NONE) widget_ungrab(ip.win, ip.wheel);
     if (ip.touch == R_RING && ip_top()->kind == K_CF)
         ipcf_rush(); /* the shelf catches up quicker once the finger is off */
     ip.touch = R_NONE;
@@ -3300,114 +3344,108 @@ static void ip_turn_move(int x, int y, unsigned now) {
     if (ip.turned) ip_scan_cancel(); /* turning the wheel during a hold: no scan, no seek */
 }
 
-static int ip_on_wheel(void *ctx, void *e) {
-    int type, x, y, r2;
-    (void)ctx;
-    if (!e || !ip.win) return RET_OK;
-    type = *(int *)e;
-    if (type == EVT_POINTER_DOWN) {
-        ip_local(e, &x, &y);
+static void ip_act(int what, int arg) {
+    int px = (short)(arg & 0xffff), py = (short)((arg >> 16) & 0xffff);
+    int x = px - (IP_WHEEL_X + IP_WHEEL_D / 2), y = py - (IP_WHEEL_Y + IP_WHEEL_D / 2), r2;
+    unsigned t_ev = lvu_touch_time();
+    if (!ip.win) return;
+    if (what == LVPIX_DOWN) {
         r2 = x * x + y * y;
         ip_release();
-        if (r2 > IP_RING_R * IP_RING_R) return RET_OK; /* the square's corners are not the wheel */
+        if (r2 > IP_RING_R * IP_RING_R) return; /* the square's corners and screen are not the wheel */
         ip.touch = r2 < IP_HUB_R * IP_HUB_R ? R_CENTRE : R_RING;
         ip.sx = ip.lx = x, ip.sy = ip.ly = y;
-        ip.last = ip_angle(x, y), ip.turned = ip.far = 0, ip.lt = (unsigned)I(e, 8);
-        ip.down_t = (unsigned)I(e, 8), ip.long_done = 0;
+        ip.last = ip_angle(x, y), ip.turned = ip.far = 0, ip.lt = t_ev;
+        ip.down_t = t_ev, ip.long_done = 0;
         ip.menu_zone = ip.touch == R_RING && y < 0 && -y > (x < 0 ? -x : x);
         ip.side = ip.touch == R_RING && (y < 0 ? -y : y) <= (x < 0 ? -x : x);
         ip_wheel_reset();
-        widget_grab(ip.win, ip.wheel);
         ip_retime();
-    } else if (type == EVT_POINTER_MOVE && ip.touch != R_NONE) {
-        int dx, dy;
-        ip_local(e, &x, &y);
-        dx = x - ip.sx, dy = y - ip.sy;
+    } else if (what == LVPIX_MOVE && ip.touch != R_NONE) {
+        int dx = x - ip.sx, dy = y - ip.sy;
         if (dx * dx + dy * dy >= IP_TAP_PX * IP_TAP_PX) ip.far = 1;
-        if (ip.touch == R_RING && !ip.long_done) ip_turn_move(x, y, (unsigned)I(e, 8));
+        if (ip.touch == R_RING && !ip.long_done) ip_turn_move(x, y, t_ev);
         ip.lx = x, ip.ly = y;
-    } else if (type == EVT_POINTER_UP && ip.touch != R_NONE) {
+    } else if (what == LVPIX_UP && ip.touch != R_NONE) {
         int touch = ip.touch, turned = ip.turned, far = ip.far, sx = ip.sx, sy = ip.sy, was_long = ip.long_done,
             scan = ip.scan, side = ip.side;
-        unsigned held = (unsigned)I(e, 8) - ip.down_t;
-        ip_local(e, &x, &y);
+        unsigned held = t_ev - ip.down_t;
         if ((x - sx) * (x - sx) + (y - sy) * (y - sy) >= IP_TAP_PX * IP_TAP_PX) far = 1;
         ip_release();
         if (was_long) {
             ip_retime();
-            return RET_OK;
-        }
-        if (!turned && !far && ip.menu_zone &&
-            held >=
-                IP_LONG_MS) { /* the long press, when the timer had not seen it yet (on the main menu it closes nothing) */
+        } else if (!turned && !far && ip.menu_zone && held >= IP_LONG_MS) {
             ip_pop_root();
-            return RET_OK;
-        }
-        if (scan) { /* the scan ends: one seek to its target, no skip */
+        } else if (scan) {
             ip_scan_commit();
             ip_retime();
-            return RET_OK;
-        }
-        if (!turned && !far && side && held >= IP_LONG_MS &&
-            ip_top()->kind == K_NOW) { /* a hold with nothing to scan: no tap either */
+        } else if (!turned && !far && side && held >= IP_LONG_MS && ip_top()->kind == K_NOW) {
             ip_retime();
-            return RET_OK;
+        } else {
+            ip_retime();
+            if (turned && touch == R_RING) ip_scrub_send();
+            if (!turned && !far) {
+                if (touch == R_CENTRE)
+                    ip_select();
+                else if ((sy < 0 ? -sy : sy) > (sx < 0 ? -sx : sx)) {
+                    if (sy < 0)
+                        ip_pop(); /* MENU */
+                    else if (ip_top()->kind == K_CF && ip_valid() && ip.count)
+                        ip_cf_key();
+                    else
+                        playpause_quick_click(), ip_look(), ip_redraw();
+                } else {
+                    unsigned ev[4] = {0, 0, t_ev, 0};
+                    ip_skip(sx > 0, ev);
+                }
+            }
         }
-        ip_retime();
-        if (turned && touch == R_RING) ip_scrub_send();
-        if (turned || far) return RET_OK;
-        if (touch == R_CENTRE)
-            ip_select();
-        else if ((sy < 0 ? -sy : sy) > (sx < 0 ? -sx : sx)) {
-            if (sy < 0)
-                ip_pop(); /* MENU */
-            else if (ip_top()->kind == K_CF && ip_valid() && ip.count)
-                ip_cf_key();
-            else
-                playpause_quick_click(), ip_look(), ip_redraw();
-        } else
-            ip_skip(sx > 0, e);
-    } else if (type == EVT_POINTER_ABORT) {
+    } else if (what == LVPIX_ABORT) {
         int was = ip.scan;
         ip.sc_hold = 0;
         ip_release();
         if (was) ip_redraw(); /* an abort cancels the scan: no seek */
     }
-    return RET_OK;
+    ip_paint_flush();
 }
 
 /* ---------------------------------------------------------------------------
- * The timer, the window's events
+ * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
  */
-static int ip_tick(const void *timer) {
-    int finished = 0;
-    (void)timer;
-    if (!ip.win || !ip.fg) {
-        ip.timer = 0;
-        return RET_OK;
-    }
+__attribute__((noinline)) static void ip_first_tick(void) {
+    unsigned now = time_now_ms();
+    ip_first_done = 1;
+    ip_set_ival(ip_want_ms());
+    if (ip_look()) ip_redraw();
+    ip_paint_flush();
+    ip_next_ms = now + ip.ival;
+}
+
+__attribute__((noinline)) static int ip_step_tick(void) {
+    unsigned now = time_now_ms();
+    int finished = 0, drew = 0;
     if (ip.touch == R_RING && ip.menu_zone && !ip.long_done && !ip.turned && !ip.far && ip.depth > 0 &&
-        time_now_ms() - ip.down_t >= IP_LONG_MS) {
+        now - ip.down_t >= IP_LONG_MS) {
         ip.long_done = 1; /* MENU held: back to the main menu */
         ip_pop_root();
     }
     ip_scan_tick();
     ip_np_tick();
     scrobble_note(cc_playing()); /* lit or dark; it asks the player at most every SC_POLL_MS (patch/scrobble.c) */
-    if (!m1_screen_lit()) { /* the screen is off: no pan, no cover work, no repaint (the idle-power rule); the next lit tick looks again */
-        ip_pane_xfer_stop();
-        ip_retime();
-        return RET_REPEAT;
-    }
+    if ((ip.pane.worker || ip.pane.xfer) && !(ip_split(ip_top()->kind) && m1_is_top(ip.win)))
+        ip_pane_xfer_stop(); /* the pane is not in front: its extraction goes (cc_build_stop) */
     if (ip_render_active()) {
         if (ip_render_tick()) ip_redraw();
-        if (ip_render_active()) return RET_REPEAT;
+        if (ip_render_active()) {
+            drew |= ip_paint_flush();
+            ip_retime();
+            ip_next_ms = now + ip.ival;
+            return 1;
+        }
         finished = 1;
         ip_np_tick(); /* the slide just ended: Now Playing's bar starts to drop in this tick */
     }
-    if (!ip_valid() &&
-        m1_is_top(
-            ip.win)) { /* another query replaced the stock list under the page: read it again (the Songs page's stale timer) */
+    if (!ip_valid() && m1_is_top(ip.win)) {
         ip_load();
         ip_redraw();
     }
@@ -3418,33 +3456,44 @@ static int ip_tick(const void *timer) {
         ip_redraw(); /* Cover Flow slides, closes flips and decodes on this timer (ipod_cf.c) */
     else if (ip_top()->kind == K_CF_TRACKS && ipcf_flip_tick())
         ip_redraw(); /* the album cover flipping over to its tracklist card */
-    if ((ip.pane.worker || ip.pane.xfer) && !(ip_split(ip_top()->kind) && m1_is_top(ip.win)))
-        ip_pane_xfer_stop(); /* the pane is not in front: its extraction goes (cc_build_stop) */
     {
         int pc = ip_pc_step(); /* (first: the covers' frame is built with the picture's fade) */
         if (ip_pane_step() || pc) ip_redraw_pane();
-    } /* the cover pane of a split page: only its rectangle is invalidated */
-    if (finished || ip.bar_end || ip.ival == IP_TICK_MS ||
-        ++ip.lookn >=
-            IP_DRIFT_LOOK) { /* refresh playback as soon as a transition (the level slide, then the bar's drop) finishes */
+    }
+    if (finished || ip.bar_end || ip.ival == IP_TICK_MS || ++ip.lookn >= IP_DRIFT_LOOK) {
         ip.lookn = 0, ip.bar_end = 0;
         if (ip_look()) ip_redraw();
     }
-    ip_retime(); /* one timer, its interval changed in place (timer_modify): never removed or added while the page lives */
-    return RET_REPEAT;
+    drew |= ip_paint_flush();
+    ip_retime();
+    ip_next_ms = now + ip.ival;
+    return ip.ival < IP_TICK_MS || drew;
 }
 
-static int ip_first(const void *timer) {
-    (void)timer;
-    ip.timer = 0;
-    if (!ip.win || !ip.fg) return RET_OK;
-    ip.ival = ip_want_ms();
-    ip.timer = timer_add(ip_tick, (void *)0, ip.ival);
-    if (ip_look()) ip_redraw();
-    return RET_OK;
+static void ip_front(void);
+
+static int ip_work(void) {
+    unsigned now = time_now_ms();
+    int drew = 0;
+    if (!ip.win) return 0;
+    if (!ip.fg) {
+        if (lvh_is_covered()) return 0;
+        ip_front();
+    }
+    if (ip.dirty) drew = ip_paint_flush();
+    if ((int)(now - ip_next_ms) < 0) return ip_want_ms() < IP_TICK_MS || drew;
+    if (!ip_first_done) {
+        ip_first_tick();
+        if (!ip_render_active()) return 1;
+    }
+    return ip_step_tick() || drew;
 }
 
-static void ip_unarm(void) { m1_timer_stop(&ip.timer); }
+static void ip_dark(void) {
+    ip_pane_xfer_stop();
+    scrobble_note(cc_playing());
+    ip_retime();
+}
 
 static int ip_on_background(void *ctx, void *e) {
     (void)e;
@@ -3455,36 +3504,54 @@ static int ip_on_background(void *ctx, void *e) {
     ipcf_flip_settle();
     ip_rows_stop();
     ip_pane_xfer_stop();
-    ip_unarm();
     ip_release();
     ip.scrub = 0, ip.vol_until = 0, ip.sl_t0 = 0, ip.vs_t0 = 0,
     ip.npv = 0; /* back on the progress bar (a scrubber's unsent target is dropped) */
     return RET_OK;
 }
 
-static int ip_on_foreground(void *ctx, void *e) {
-    (void)e;
-    if (!ip.win || ctx != ip.win) return RET_OK;
+__attribute__((noinline)) static void ip_front(void) {
     ip.fg = 1;
     tg_soften(1);
     ip_render_cancel();
     ip_load(); /* another page may have queried (the Playlists a stock page opened, Cover Flow ...): the list is read again */
     if (ip.depth == 0) ip_pane_reset(); /* ... and the main menu has a new random cover */
     ip.sig[0] = ip.sig[1] = ip.sig[2] = ip.sig[3] = ip.sig[4] = ~0u; /* ... and the screen is painted fresh */
-    if (!ip.timer) ip.timer = timer_add(ip_first, (void *)0, IP_FIRST_MS);
     ip_redraw();
+    ip_first_done = 0;
+    ip.ival = IP_TICK_MS;
+    ip_next_ms = time_now_ms() + IP_FIRST_MS;
+}
+
+static int ip_on_foreground(void *ctx, void *e) {
+    (void)e;
+    if (!ip.win || ctx != ip.win || ip.fg) return RET_OK;
+    ip_front();
     return RET_OK;
 }
 
-static int ip_on_destroy(void *ctx, void *e) {
-    (void)e;
-    if (ctx != ip.win) return RET_OK; /* an earlier window's end leaves a newer page alone */
+static int ip_park(void) {
     tg_soften(0);
-    ip_unarm();
+    ip_render_cancel();
+    ipcf_flip_settle();
+    ip_rows_stop();
+    ip_pane_xfer_stop();
+    ip_release();
+    return 1;
+}
+
+static void ip_wake(void) {
+    lvpix_give(&ip.lv);
+    tg_soften(1);
+    ip_redraw();
+}
+
+static void ip_end(void) {
+    tg_soften(0);
     ip_render_close();
-    if (ip.touch != R_NONE) widget_ungrab(ip.win, ip.wheel);
     ip_pane_xfer_stop();
     ip_rows_free();
+    if (ip.frame) free(ip.frame), ip.frame = (unsigned *)0;
     if (ip.art) bitmap_destroy(ip.art);
     if (ip.np_pic) bitmap_destroy(ip.np_pic);
     if (ip.pane.bmp[0]) bitmap_destroy(ip.pane.bmp[0]);
@@ -3498,61 +3565,47 @@ static int ip_on_destroy(void *ctx, void *e) {
     ip_pend_drop();
     free(ip.lyr);
     memset(&ip, 0, sizeof ip);
-    return RET_OK;
 }
 
-/* The menu's iPod row. 0 once the page is up (or already open); -1 when it could not open (no window, an asset that is not ours): nothing happens. */
-int ipod_open(void) {
-    if (ip.win) return 0;
+static int ip_begin(void *win) {
     memset(&ip, 0, sizeof ip);
-    ip.win = window_open("m1plus_ipod");
-    if (!ip.win) {
-        memset(&ip, 0, sizeof ip);
-        return -1;
-    }
-    widget_on(ip.win, EVT_DESTROY, ip_on_destroy, ip.win);
-    ip.screen = widget_lookup(ip.win, "ipod_screen", 1);
-    ip.wheel = widget_lookup(ip.win, "ipod_wheel", 1);
-    ip.st_row = widget_lookup(ip.win, "label_ip_row", 1);
-    ip.st_sel = widget_lookup(ip.win, "label_ip_sel", 1);
-    ip.st_title = widget_lookup(ip.win, "label_ip_title", 1);
-    ip.st_small = widget_lookup(ip.win, "label_ip_small", 1);
-    ip.st_subsel = widget_lookup(ip.win, "label_ip_subsel", 1);
-    ip.st_np1 = widget_lookup(ip.win, "label_ip_np1", 1);
-    ip.st_np2 = widget_lookup(ip.win, "label_ip_np2", 1);
-    ip.st_time = widget_lookup(ip.win, "label_ip_time", 1);
-    ip.st_val = widget_lookup(ip.win, "label_ip_val", 1);
-    ip.st_np3 = widget_lookup(ip.win, "label_ip_np3", 1);
-    ip.st_shuf = widget_lookup(ip.win, "label_ip_shuf", 1);
-    ip.st_selb = widget_lookup(ip.win, "label_ip_selb", 1);
-    if (!ip.st_selb) ip.st_selb = ip.st_sel; /* the Cover Flow card's bold album style falls back to the regular one */
+    ip.win = win;
+    ip.frame = (unsigned *)calloc((unsigned)IP_W * 480u, 4);
+    if (!ip.frame) return -1;
+    ip.st_row = &ip.sty[0], ip.st_sel = &ip.sty[1], ip.st_title = &ip.sty[2], ip.st_small = &ip.sty[3];
+    ip.st_subsel = &ip.sty[4], ip.st_np1 = &ip.sty[5], ip.st_np2 = &ip.sty[6], ip.st_time = &ip.sty[7];
+    ip.st_val = &ip.sty[8], ip.st_np3 = &ip.sty[9], ip.st_shuf = &ip.sty[10], ip.st_selb = &ip.sty[11];
     ly_font(); /* the bold face is loaded before the first paint in it */
-    if (!ip.screen || !ip.wheel || !ip.st_row || !ip.st_sel || !ip.st_title || !ip.st_small || !ip.st_subsel ||
-        !ip.st_np1 || !ip.st_np2 || !ip.st_time || !ip.st_val || !ip.st_np3 || !ip.st_shuf) {
-        navigator_back(); /* an asset that is not ours: the window goes again */
-        ip.win = (void *)0; /* (its destroy handler leaves a newer page alone) */
-        memset(&ip, 0, sizeof ip);
-        return -1;
-    }
     ip.depth = 0;
     ip.now_shown = ip_now_shown();
     ip.pane.trk = ~0u;
     ip.pc_any = -1;
     ip_theme_load();
-    ip_theme_apply(ip.win, widget_lookup(ip.win, "ipod_wheel_img", 1));
+    ip_theme_styles(ip.sty);
     ip_render_open();
     ip_shadow_make();
     ip.st[0].kind = K_MAIN;
     ip.track = ~0u; /* the first look makes the cover (the placeholder when nothing plays) */
     ip.fg = 1;
+    ip_first_done = 0;
+    ip.ival = IP_TICK_MS;
+    ip_next_ms = time_now_ms() + IP_FIRST_MS;
     tg_soften(1); /* the screen's dark-on-white text in the soft gamma (patch/textgamma.c) */
+    ip.lv.frame = ip.frame, ip.lv.w = IP_W, ip.lv.h = 480, ip.lv.want_move = 1;
+    lvpix_give(&ip.lv);
+    ip_paint_body();
+    ip_paint_screen(0);
     widget_on(ip.win, EVT_WINDOW_TO_BG, ip_on_background, ip.win);
     widget_on(ip.win, EVT_WINDOW_TO_FG, ip_on_foreground, ip.win);
-    widget_on(ip.wheel, EVT_POINTER_DOWN, ip_on_wheel, (void *)0);
-    widget_on(ip.wheel, EVT_POINTER_MOVE, ip_on_wheel, (void *)0);
-    widget_on(ip.wheel, EVT_POINTER_UP, ip_on_wheel, (void *)0);
-    widget_on(ip.wheel, EVT_POINTER_ABORT, ip_on_wheel, (void *)0);
-    widget_on(ip.screen, EVT_AFTER_PAINT, ip_on_paint, (void *)0);
-    ip.timer = timer_add(ip_first, (void *)0, IP_FIRST_MS);
     return 0;
+}
+
+static const lvh_page ip_page = {"ipod",    &lvpix_view, ip_begin,  ip_act,    ip_work, ip_front,
+                                 (void *)0, (void *)0,   ip_end,    (void *)0, ip_dark, ip_park,
+                                 ip_wake,   (void *)0,   (void *)0, 0,         0};
+
+/* The menu's iPod row. 0 once the page is up (or already open); -1 when it could not open: nothing happens. */
+int ipod_open(void) {
+    if (ip.win) return 0;
+    return lvh_open_fullscreen(&ip_page);
 }

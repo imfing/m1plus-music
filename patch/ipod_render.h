@@ -1,5 +1,23 @@
-/* Bounded Pod display model and internal page slides. MIT, Copyright (c) 2026 Xin. */
+/* Bounded Pod display model, software RGBA8888 canvas and internal page slides. MIT, Copyright (c) 2026 Xin. */
 #pragma once
+
+typedef struct {
+    unsigned char px, bold, align; /* align: 0 left, 1 right */
+    unsigned rgb; /* AWTK low-24 RGB: r | g << 8 | b << 16 */
+} ip_style;
+
+/* Software canvas whose ox, oy and clip[] sit at CANVAS_OX (0), CANVAS_OY (4) and CANVAS_CLIP (16). */
+typedef struct {
+    int ox, oy;
+    int pad[2];
+    int clip[4]; /* inclusive x0, y0, x1, y1 */
+    unsigned *fb;
+    int fb_w, fb_h;
+    const ip_style *style;
+    void *font_reg, *font_bold;
+} ip_canvas;
+
+void ip_canvas_init(ip_canvas *c, unsigned *fb, int w, int h, int x0, int y0, int x1, int y1);
 void ip_render_open(void);
 void ip_render_close(void);
 void ip_render_cancel(void);
@@ -23,6 +41,7 @@ void ip_render_edge(
     void *
         bitmap); /* the bitmap of the shadow the menu half casts on the pane: its commands belong to the left half of a split */
 void ip_render_prepare(void *style, void *canvas);
+float ip_render_measure(void *canvas, const unsigned *text, unsigned n);
 void ip_render_text(void *canvas, const unsigned *text, unsigned n, const int *rect);
 void ip_render_image(void *canvas, void *bitmap, const int *src, const int *dst);
 void ip_render_fill(void *canvas, int x, int y, int w, int h, unsigned rgb);
