@@ -58,6 +58,7 @@
 #define NP_ART_PACK_PAD 4
 #define NP_ART_CHIP_GAP 2
 #define NP_CHIP_ON 0xff2e2c2cu /* #2C2C2E: the raised pill behind a selected artist filter chip */
+#define NP_SEARCH_CAT_N 4
 
 enum {
     NP_ROOT,
@@ -94,6 +95,7 @@ typedef struct {
     char id[NE_ID], title[NE_TITLE], query[KB_MAX + 1];
     int scroll;
     int area, type, initial;
+    int search_cat;
     int from_my_albums;
     int favorites;
     char cache_artist[NE_SUB], cache_album[NE_SUB];
@@ -111,6 +113,8 @@ static const char *const np_art_init_keys[NP_ART_INIT_N] = {
     "Popular", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
     "N",       "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#",
 };
+static const char *const np_search_cat_keys[NP_SEARCH_CAT_N] = {"Songs", "Playlists", "Albums", "Artists"};
+static const char *const np_search_cat_slugs[NP_SEARCH_CAT_N] = {"songs", "playlists", "albums", "artists"};
 
 static unsigned np_seq __attribute__((section(".scratch")));
 
@@ -147,7 +151,7 @@ static struct {
     int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok, cache_hit, force_refresh, cache_dirty, dark;
     unsigned cache_dirty_ms;
     char cache_key[NE_LIST_KEY_MAX];
-    int filter_down;
+    int filter_down, search_down;
     int cache_sort, cache_count;
     int art_area_x[NP_ART_AREA_N], art_area_w[NP_ART_AREA_N];
     int art_type_x[NP_ART_TYPE_N], art_type_w[NP_ART_TYPE_N];
@@ -156,6 +160,10 @@ static struct {
     unsigned char art_type_row[NP_ART_TYPE_N];
     unsigned char art_init_row[NP_ART_INIT_N];
     int art_area_rows, art_type_rows, art_init_rows, art_layout_ready;
+    int search_cat_x[NP_SEARCH_CAT_N], search_cat_w[NP_SEARCH_CAT_N];
+    unsigned char search_cat_row[NP_SEARCH_CAT_N];
+    int search_cat_rows, search_layout_ready;
+    int pill_y;
     unsigned likes_ver;
 } np __attribute__((section(".scratch")));
 
@@ -227,6 +235,17 @@ static void np_art_layout_ensure(void) {
     if (!np.art_layout_ready) np_art_layout_chips();
 }
 
+/* Measure and wrap the localized search category chips with the hidden 16 px chip style. */
+static void np_search_layout_chips(void) {
+    np.search_cat_rows = np_art_layout_group(np_search_cat_keys, 0, NP_SEARCH_CAT_N, NP_ART_PACK_PAD, 1,
+                                             np.search_cat_x, np.search_cat_w, np.search_cat_row);
+    np.search_layout_ready = 1;
+}
+
+static void np_search_layout_ensure(void) {
+    if (!np.search_layout_ready) np_search_layout_chips();
+}
+
 enum { NP_CACHE_SORT_RECENT = 0, NP_CACHE_SORT_PLAYED, NP_CACHE_SORT_AZ, NP_CACHE_SORT_N };
 
 static void np_copy(char *d, unsigned cap, const char *s) {
@@ -250,6 +269,11 @@ static int np_is_chart_list_kind(int k) { return k == NP_CHART_MAIN || k == NP_C
 static int np_is_api_menu_kind(int k) {
     return k == NP_REC_PLAYLISTS || k == NP_POD_SUB || k == NP_POD_HOT || k == NP_MY_CREATED || k == NP_MY_SUBSCRIBED ||
            k == NP_MY_ALBUMS || k == NP_ARTIST_ALBUMS;
+}
+
+static int np_search_songs(int kind) {
+    if (kind != NP_SEARCH_RESULTS) return 1;
+    return np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].search_cat == 0;
 }
 
 static int np_scope_for(int kind);
@@ -278,6 +302,11 @@ static int np_rows_top(int kind) {
     if (kind == NP_ARTISTS) {
         np_art_layout_ensure();
         return NP_ART_BAR_Y + (np.art_area_rows + np.art_type_rows + np.art_init_rows) * NP_ART_BAR_PITCH + 2;
+    }
+    if (kind == NP_SEARCH_RESULTS) {
+        np_search_layout_ensure();
+        int bottom = NP_ART_BAR_Y + np.search_cat_rows * NP_ART_BAR_PITCH;
+        return bottom + (np_search_songs(kind) ? 8 + SG_PILL_H + 12 : 2);
     }
     if (np_is_cache_kind(kind)) return NP_TOP_TRACKS;
     if (np_is_track_kind(kind)) return NP_TOP_TRACKS;
@@ -376,10 +405,23 @@ static int np_content_h(void) {
     return h;
 }
 
+static void np_place_pills(int kind) {
+    int y = SG_PILL_Y;
+    if (kind == NP_SEARCH_RESULTS && np_search_songs(kind)) {
+        np_search_layout_ensure();
+        y = NP_ART_BAR_Y + np.search_cat_rows * NP_ART_BAR_PITCH + 8;
+    }
+    if (np.pill_y == y) return;
+    np.pill_y = y;
+    if (np.btn_play) widget_move(np.btn_play, SG_PILL_X0, y);
+    if (np.btn_shuffle) widget_move(np.btn_shuffle, SG_PILL_X1, y);
+}
+
 static void np_update_layout(void) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int track = np_is_track_kind(kind);
     int h = np_content_h();
+    np_place_pills(kind);
     if (np.view) widget_resize(np.view, NP_W, h);
     if (np.sv) widget_set_prop_int(np.sv, "virtual_h", h);
     if (np.sv && !np.loading && !np.page_loading_more) {
@@ -390,6 +432,7 @@ static void np_update_layout(void) {
         }
     }
     int pills =
+        np_search_songs(kind) &&
         ((track && kind != NP_DOWNLOADS) || (np_is_cache_kind(kind) && (kind != NP_CACHED || np.cache_count > 0))) &&
         np.rows.n > 0 && !np.loading && !np.error_key;
     np_show(np.btn_play, pills);
@@ -1011,6 +1054,19 @@ static void np_build_l1_rows(int kind) {
     for (int i = 0; i < n; ++i) r[i].kind = NE_ROW_PLAYLIST;
 }
 
+static int np_search_scope(int cat) {
+    switch (cat) {
+    case 1:
+        return NE_SCOPE_SEARCH_PLAYLISTS;
+    case 2:
+        return NE_SCOPE_SEARCH_ALBUMS;
+    case 3:
+        return NE_SCOPE_SEARCH_ARTISTS;
+    default:
+        return NE_SCOPE_SEARCH;
+    }
+}
+
 static int np_scope_for(int kind) {
     switch (kind) {
     case NP_REC_PLAYLISTS:
@@ -1049,13 +1105,19 @@ static int np_scope_for(int kind) {
     return 0;
 }
 
-static const char *np_frame_id(int kind) {
-    if (np.depth < 0) return (const char *)0;
-    if (kind == NP_PLAYLIST_TRACKS || kind == NP_ALBUM_TRACKS || kind == NP_POD_PROGRAMS || kind == NP_ARTIST_SONGS ||
-        kind == NP_ARTIST_ALBUMS)
-        return np.stack[np.depth].id;
-    if (kind == NP_SEARCH_RESULTS) return np.stack[np.depth].query;
-    if (kind == NP_MY_CREATED || kind == NP_MY_SUBSCRIBED) return np.uid[0] ? np.uid : (const char *)0;
+static int np_scope_for_frame(const np_frame_t *f) {
+    if (!f) return 0;
+    if (f->kind == NP_SEARCH_RESULTS) return np_search_scope(f->search_cat);
+    return np_scope_for(f->kind);
+}
+
+static const char *np_frame_id(const np_frame_t *f) {
+    if (!f) return (const char *)0;
+    if (f->kind == NP_PLAYLIST_TRACKS || f->kind == NP_ALBUM_TRACKS || f->kind == NP_POD_PROGRAMS ||
+        f->kind == NP_ARTIST_SONGS || f->kind == NP_ARTIST_ALBUMS)
+        return f->id;
+    if (f->kind == NP_SEARCH_RESULTS) return f->query;
+    if (f->kind == NP_MY_CREATED || f->kind == NP_MY_SUBSCRIBED) return np.uid[0] ? np.uid : (const char *)0;
     return (const char *)0;
 }
 
@@ -1080,14 +1142,15 @@ static int np_cache_account_kind(int kind) {
 
 /* Stable printable key for a list frame: kind/scope/id/artist filters and the account uid only for account lists. */
 static int np_cache_key_frame(const np_frame_t *f, char *out, unsigned cap) {
-    int scope = np_scope_for(f->kind);
+    int scope = np_scope_for_frame(f);
     if (!scope) return 0;
     int acct = np_cache_account_kind(f->kind);
     if (acct && !np.uid[0]) return 0;
-    const char *id = np_frame_id(f->kind);
+    const char *id = np_frame_id(f);
     char sid[NE_ID];
     if (f->kind == NP_SEARCH_RESULTS) {
-        snprintf(sid, sizeof sid, "search-%08x", m1_fnv(FNV_SEED, f->query));
+        int cat = f->search_cat >= 0 && f->search_cat < NP_SEARCH_CAT_N ? f->search_cat : 0;
+        snprintf(sid, sizeof sid, "search-%s-%08x", np_search_cat_slugs[cat], m1_fnv(FNV_SEED, f->query));
         id = sid;
     } else if (!id)
         id = "";
@@ -1261,10 +1324,14 @@ static void np_load(int keep) {
     np.cache_dirty_ms = 0;
     np.cache_key[0] = 0;
     np.filter_down = 0;
+    np.search_down = 0;
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     np_clear_rows();
     np_frame_t *f = &np.stack[np.depth];
-    if (f->kind == NP_ARTISTS) np_art_layout_chips();
+    if (f->kind == NP_ARTISTS)
+        np_art_layout_chips();
+    else if (f->kind == NP_SEARCH_RESULTS)
+        np_search_layout_chips();
     grid_shape(&np.g, np_art_side(f->kind), np_menu_kind(f->kind) ? 0 : LIST_R, 1);
     np_set_title();
     if (f->kind == NP_ROOT) {
@@ -1352,8 +1419,8 @@ static void np_load(int keep) {
             if (f->kind == NP_ARTISTS)
                 r = ne_api_artists(f->area, f->type, f->initial, 0, np.gen);
             else {
-                int scope = np_scope_for(f->kind);
-                r = ne_api_rows(scope, np_frame_id(f->kind), 0, np.gen);
+                int scope = np_scope_for_frame(f);
+                r = ne_api_rows(scope, np_frame_id(f), 0, np.gen);
             }
             if (r != NE_OK) {
                 np.waiting_kind = 0;
@@ -1437,6 +1504,25 @@ static int np_activate_row(int r) {
     if (r < 0 || r >= np.rows.n || np.depth < 0) return 0;
     ne_row_t *row = &np.rows.v[r];
     int kind = np.stack[np.depth].kind;
+    if (kind == NP_SEARCH_RESULTS) {
+        if (row->kind == NE_ROW_PLAYLIST) {
+            np_push(NP_PLAYLIST_TRACKS, 0, row->title, row->id);
+            return 1;
+        }
+        if (row->kind == NE_ROW_ALBUM) {
+            np_push(NP_ALBUM_TRACKS, 0, row->title, row->id);
+            return 1;
+        }
+        if (row->kind == NE_ROW_ARTIST) {
+            np_push(NP_ART_L1, 0, row->title, row->id);
+            return 1;
+        }
+        if (row->kind == NE_ROW_SONG && np_search_songs(kind)) {
+            ne_play_start(np.rows.v, np.rows.n, r, 0);
+            return 1;
+        }
+        return 1;
+    }
     if (kind == NP_ROOT) {
         if (!strcmp(row->id, "downloads")) {
             np_push(NP_DOWNLOADS, 1, "Downloads", "");
@@ -1572,6 +1658,7 @@ static int np_activate_row(int r) {
 static void np_play_pill(int shuffle) {
     if (np.depth < 0 || np.depth >= NP_FRAMES) return;
     int kind = np.stack[np.depth].kind;
+    if (!np_search_songs(kind)) return;
     if (np_is_cache_kind(kind)) {
         ne_rows_t q;
         memset(&q, 0, sizeof q);
@@ -1771,6 +1858,7 @@ static void np_dl_cancel(const char *id) {
 
 static void np_download_all_rows(void) {
     if (!np.rows.v || np.rows.n <= 0) return;
+    if (np.depth >= 0 && np.depth < NP_FRAMES && !np_search_songs(np.stack[np.depth].kind)) return;
     int added = ne_dl_add(np.rows.v, np.rows.n);
     np_dl_toast_add(added, np.rows.n == 1 ? &np.rows.v[0] : (const ne_row_t *)0);
     np_dl_refresh();
@@ -1974,7 +2062,8 @@ static void np_open_popup(void) {
     }
     if (np.logged) {
         int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
-        int can_dl = np_is_track_kind(kind) && kind != NP_CACHED && kind != NP_DOWNLOADS && np.rows.n > 0;
+        int can_dl = np_is_track_kind(kind) && np_search_songs(kind) && kind != NP_CACHED && kind != NP_DOWNLOADS &&
+                     np.rows.n > 0;
         int add_album = np_is_addable_album_page();
         int remove_album = np_is_my_album_page();
         rowmenu_row_t rows[5] = {
@@ -2212,6 +2301,41 @@ static void np_paint_filter_row(void *canvas, int row, int selected, int off) {
     }
 }
 
+static void np_paint_search_chips(void *canvas, int selected, int off) {
+    void *on_style = np.st_chip_on ? np.st_chip_on : np.st_badge;
+    void *off_style = np.st_chip_off ? np.st_chip_off : np.st_badge;
+    np_search_layout_ensure();
+    for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
+        int x = np.search_cat_x[i], w = np.search_cat_w[i];
+        int y = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        if (i == selected) np_fill(canvas, x + 1, y - off + 1, w - 2, NP_ART_CHIP_H - 2, NP_CHIP_ON);
+    }
+    if (on_style) widget_prepare_text_style(on_style, canvas);
+    for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
+        if (i != selected) continue;
+        int x = np.search_cat_x[i], w = np.search_cat_w[i];
+        int y = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        np_wide_text(canvas, on_style, TR(np_search_cat_keys[i]), x, y - off, w, NP_ART_CHIP_H);
+    }
+    if (off_style) widget_prepare_text_style(off_style, canvas);
+    for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
+        if (i == selected) continue;
+        int x = np.search_cat_x[i], w = np.search_cat_w[i];
+        int y = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        np_wide_text(canvas, off_style, TR(np_search_cat_keys[i]), x, y - off, w, NP_ART_CHIP_H);
+    }
+}
+
+/* The search category index at content-view coordinates, or -1. */
+static int np_search_chip_at(int x, int y) {
+    np_search_layout_ensure();
+    for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
+        int cx = np.search_cat_x[i], cy = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        if (x >= cx && x < cx + np.search_cat_w[i] && y >= cy && y < cy + NP_ART_CHIP_H) return i;
+    }
+    return -1;
+}
+
 static void np_paint(void *canvas, int off) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int top = np_rows_top(kind), h = np_row_h(kind), n = np.rows.n, side = np_art_side(kind), ix = np_art_x(kind);
@@ -2220,6 +2344,8 @@ static void np_paint(void *canvas, int off) {
         np_paint_filter_row(canvas, 0, np.stack[np.depth].area, off);
         np_paint_filter_row(canvas, 1, np.stack[np.depth].type, off);
         np_paint_filter_row(canvas, 2, np.stack[np.depth].initial, off);
+    } else if (kind == NP_SEARCH_RESULTS) {
+        np_paint_search_chips(canvas, np.stack[np.depth].search_cat, off);
     }
     if (kind == NP_ROOT) {
         widget_prepare_text_style(np.st_sub, canvas);
@@ -2381,6 +2507,14 @@ static int np_in_footer(void *e) {
     return pt[1] >= y && pt[1] < y + NP_FOOTER_H;
 }
 
+static void np_search_cat_pick(int cat) {
+    if (np.depth < 0 || np.depth >= NP_FRAMES) return;
+    np_frame_t *f = &np.stack[np.depth];
+    if (f->kind != NP_SEARCH_RESULTS || cat < 0 || cat >= NP_SEARCH_CAT_N || f->search_cat == cat) return;
+    f->search_cat = cat;
+    np_load(0);
+}
+
 static void np_filter_pick(int field, int value) {
     if (np.depth < 0 || np.depth >= NP_FRAMES) return;
     np_frame_t *f = &np.stack[np.depth];
@@ -2417,6 +2551,7 @@ static int np_on_down(void *ctx, void *e) {
     np.down = 0;
     np.retry_down = 0;
     np.filter_down = 0;
+    np.search_down = 0;
     if (!e || !np.view) return RET_OK;
     if (np_in_footer(e)) {
         np.retry_down = 1;
@@ -2433,6 +2568,16 @@ static int np_on_down(void *ctx, void *e) {
             return RET_OK;
         }
     }
+    if (np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_SEARCH_RESULTS) {
+        int pt[2];
+        grid_ev_local(np.view, e, pt);
+        int cat = np_search_chip_at(pt[0], pt[1]);
+        if (cat >= 0) {
+            np.search_down = cat + 1;
+            m1_tap_at(&np.tap, e);
+            return RET_OK;
+        }
+    }
     int r = np_row_at(e);
     if (r >= 0) {
         np.down = r + 1;
@@ -2444,10 +2589,11 @@ static int np_on_down(void *ctx, void *e) {
 
 static int np_on_up(void *ctx, void *e) {
     (void)ctx;
-    int r = np.down - 1, retry = np.retry_down, fdown = np.filter_down;
+    int r = np.down - 1, retry = np.retry_down, fdown = np.filter_down, sdown = np.search_down;
     grid_press_end(&np.down, &np.press, np.sv);
     np.retry_down = 0;
     np.filter_down = 0;
+    np.search_down = 0;
     if (!e || !np.view) return RET_OK;
     if (retry) {
         if (np_in_footer(e) && m1_tap_near(&np.tap, e)) np_retry_more();
@@ -2459,6 +2605,15 @@ static int np_on_up(void *ctx, void *e) {
             grid_ev_local(np.view, e, pt);
             int code = np_filter_at(pt[0], pt[1]);
             if (code == fdown && np_filter_value(code, &field, &value)) np_filter_pick(field, value);
+        }
+        return RET_OK;
+    }
+    if (sdown) {
+        if (m1_tap_near(&np.tap, e)) {
+            int pt[2];
+            grid_ev_local(np.view, e, pt);
+            int cat = np_search_chip_at(pt[0], pt[1]);
+            if (cat == sdown - 1) np_search_cat_pick(cat);
         }
         return RET_OK;
     }
@@ -2483,6 +2638,7 @@ static int np_on_abort(void *ctx, void *e) {
     (void)e;
     np.retry_down = 0;
     np.filter_down = 0;
+    np.search_down = 0;
     grid_press_end(&np.down, &np.press, np.sv);
     return RET_OK;
 }
@@ -2633,6 +2789,8 @@ static int np_on_fg(void *ctx, void *e) {
             np_load(0);
     } else {
         if (np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_ARTISTS) np_art_layout_chips();
+        if (np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_SEARCH_RESULTS)
+            np_search_layout_chips();
         np.dirty = 1;
         np_update_layout();
         np_update_status();
@@ -2819,18 +2977,18 @@ static int np_request_more(void) {
     if (!np_paged_kind(kind) || !np.page_more || np.loading || np.waiting_kind || np.page_loading_more ||
         np.page_error || np.cache_stale || np.refreshing || np.rows.n >= NE_ROWS_MAX)
         return 0;
-    int scope = np_scope_for(kind);
+    np_frame_t *f = &np.stack[np.depth];
+    int scope = np_scope_for_frame(f);
     if (!scope) return 0;
     np.waiting_kind = NE_KIND_ROWS;
     np.req_gen = np.gen;
     np.wait_deadline = (unsigned)time_now_ms() + NE_PAGE_RETRY_MS;
     np.page_loading_more = 1;
     int r;
-    if (kind == NP_ARTISTS) {
-        np_frame_t *f = &np.stack[np.depth];
+    if (kind == NP_ARTISTS)
         r = ne_api_artists(f->area, f->type, f->initial, np.page_offset, np.gen);
-    } else
-        r = ne_api_rows(scope, np_frame_id(kind), np.page_offset, np.gen);
+    else
+        r = ne_api_rows(scope, np_frame_id(f), np.page_offset, np.gen);
     if (r != NE_OK) {
         np.page_loading_more = 0;
         np.waiting_kind = 0;
@@ -3198,7 +3356,7 @@ static int neg_tick(const void *timer) {
         if (kind == NP_ARTISTS)
             r = ne_api_artists(f->area, f->type, f->initial, 0, np.gen);
         else
-            r = ne_api_rows(np_scope_for(kind), np_frame_id(kind), 0, np.gen);
+            r = ne_api_rows(np_scope_for_frame(f), np_frame_id(f), 0, np.gen);
         if (r == NE_OK) {
             np.refreshing = 1;
             np.refresh_retry_at = 0;
@@ -3258,6 +3416,7 @@ int nemusic_open(void) {
     np.st_chip_off = widget_lookup(np.win, "label_chip_off", 1);
     np.st_value = widget_lookup(np.win, "label_quality_value", 1);
     np_art_layout_chips();
+    np_search_layout_chips();
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
     np.btn_shuffle = m1_bind(np.win, "ne_shuffle", np_on_shuffle, (void *)0);
     np.btn_more = m1_bind(np.win, "btn_more", np_on_more, (void *)0);

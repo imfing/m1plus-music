@@ -5641,7 +5641,7 @@ def artist_ui_tests(ctx):
 
 
 def search_tests(ctx):
-    """NetEase song search: API scope/parser, keyboard entry, results playback and cached query."""
+    """NetEase song search: API scope/parser, keyboard entry, category chips/results/navigation/cache, playback and cached query."""
     expect = ctx.expect
     songs = [
         {'id': 8801, 'name': '周杰伦 Song', 'ar': [{'name': 'Artist'}], 'al': {'name': 'Album', 'picUrl': 'https://p1.music.126.net/s'},
@@ -5787,6 +5787,221 @@ def search_tests(ctx):
     kb2 = m.trap_log[-1] if m.trap_log else ()
     expect(len(kb2) == 5 and kb2[3] != 0 and _utf8(m, kb2[3]) == '周杰伦',
            f'reopening Search pre-fills the last query ({_utf8(m, kb2[3]) if len(kb2) == 5 and kb2[3] else None})')
+
+    # search categories: chips, per-type requests, row navigation, cache keys, play pills and popup actions
+    def cat_route(state):
+        base = _page_route(state)
+        def ans(req):
+            form = form_dict(req)
+            if req['url'].endswith('/api/search/get'):
+                q, typ, off = form.get('s'), form.get('type'), int(form.get('offset', '0'))
+                state.setdefault('search_calls', []).append((q, typ, off))
+                fail = state.get('search_fail')
+                if fail and fail.get('type') == typ and fail.get('offset', 0) == off and (fail.get('once') is None or fail.get('once', 0) > 0):
+                    if fail.get('once'):
+                        fail['once'] -= 1
+                    return {'rc': 0, 'code': 500, 'body': b''}
+                if typ == '1':
+                    rows = [dict(songs[0] if i == 0 else songs[1], id=8801 + off + i, name=f'{q} Song {off + i}') for i in range(2)]
+                    return _body({'code': 200, 'result': {'songs': rows, 'hasMore': False}})
+                if typ == '1000':
+                    if state.get('more_playlists'):
+                        if off == 0:
+                            rows = [{'id': 501, 'name': 'Playlist A', 'coverImgUrl': 'https://p1.music.126.net/pa', 'trackCount': 10, 'creator': {'nickname': 'Alice'}},
+                                    {'id': 502, 'name': 'Playlist B', 'picUrl': 'https://p1.music.126.net/pb', 'trackCount': 7, 'creator': {'nickname': 'Bob'}}]
+                            return _body({'code': 200, 'result': {'playlists': rows, 'hasMore': True}})
+                        rows = [{'id': 502, 'name': 'Playlist B', 'picUrl': 'https://p1.music.126.net/pb', 'trackCount': 7, 'creator': {'nickname': 'Bob'}},
+                                {'id': 503, 'name': 'Playlist C', 'coverImgUrl': 'https://p1.music.126.net/pc', 'trackCount': 3, 'creator': {'nickname': 'Cara'}}]
+                        return _body({'code': 200, 'result': {'playlists': rows, 'hasMore': False}})
+                    rows = [{'id': 501, 'name': 'Playlist A', 'coverImgUrl': 'https://p1.music.126.net/pa', 'trackCount': 10, 'creator': {'nickname': 'Alice'}},
+                            {'id': 502, 'name': 'Playlist B', 'picUrl': 'https://p1.music.126.net/pb', 'trackCount': 7, 'creator': {'nickname': 'Bob'}}]
+                    return _body({'code': 200, 'result': {'playlists': rows, 'hasMore': False}})
+                if typ == '10':
+                    rows = [{'id': 601, 'name': 'Album A', 'coverImgUrl': 'https://p1.music.126.net/aa', 'artist': {'name': 'Artist A'}},
+                            {'id': 602, 'name': 'Album B', 'picUrl': 'https://p1.music.126.net/ab', 'artists': [{'name': 'Artist B'}]}]
+                    return _body({'code': 200, 'result': {'albums': rows, 'hasMore': False}})
+                if typ == '100':
+                    if state.get('empty_artists'):
+                        return _body({'code': 200, 'result': {'artists': [], 'hasMore': False}})
+                    rows = [{'id': 701, 'name': 'Artist A', 'alias': ['Alias A'], 'img1v1Url': 'https://p2.music.126.net/ar1'},
+                            {'id': 702, 'name': 'Artist B', 'picUrl': 'https://p1.music.126.net/ar2'}]
+                    return _body({'code': 200, 'result': {'artists': rows, 'hasMore': False}})
+            return base(req)
+        return ans
+
+    def chip_rect(m, label, off=0):
+        texts, _, _, _ = page_paint(m, off)
+        for t, (x, y, w, h) in texts:
+            if t == label and h == 26:
+                return x, y, w, h
+        raise AssertionError(f'no search chip {label!r}: {[(t, r) for t, r in texts if r[3] == 26]}')
+
+    def tap_chip(m, label):
+        x, y, w, h = chip_rect(m, label)
+        page_tap(m, y + h // 2, x=x + w // 2)
+
+    def selected_chip(m, label):
+        x, y, w, h = chip_rect(m, label)
+        _, _, _, fills = page_paint(m)
+        return (0xff2e2c2c, x + 1, y + 1, w - 2, h - 2) in fills
+
+    def open_query(m, query='Jay'):
+        m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+        page_tap(m, text_y(m, 'Search'))
+        kb = m.trap_log[-1]
+        m.call(kb[4], a0=m.cstr(query), count=80_000_000)
+        return kb
+
+    state = {}
+    m = _open_logged(cat_route(state))
+    open_query(m)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 1,
+           'a new search result waits on Loading with the spinner while its first request is queued')
+    names = ('Songs', 'Playlists', 'Albums', 'Artists')
+    rects = {n: chip_rect(m, n) for n in names}
+    expect(all(rects[n][0] >= 5 and rects[n][0] + rects[n][2] <= 315 and rects[n][3] == 26 for n in names)
+           and len({rects[n][1] for n in names}) == 1
+           and selected_chip(m, 'Songs') and not any(selected_chip(m, n) for n in names[1:]),
+           f'the search results paint one row of four chips with Songs selected ({rects})')
+    base_reqs = len(m.site.reqs)
+    tap_chip(m, 'Playlists')
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and int(m.props.get((m.widgets['ne_spin'], 'visible'))) == 1
+           and len(m.site.reqs) == base_reqs,
+           'switching category clears the old rows, drops the queued search and shows Loading')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Playlists search request runs')
+    page_tick(m)
+    texts = paint_text(m)
+    expect(state['search_calls'][0] == ('Jay', '1000', 0) and 'Playlist A' in texts and 'Alice' in texts and 'Playlist B' in texts
+           and selected_chip(m, 'Playlists') and not selected_chip(m, 'Songs')
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 0 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 0,
+           f'Playlists requests type 1000, paints playlist rows, selects its chip and hides Play/Shuffle ({texts}, {state["search_calls"]})')
+    page_click(m, 'btn_more')
+    expect(m.props.get((m.widgets['rp_card'], 'visible')) == 1 and [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(3)] == ['Account', 'Refresh Data', 'Settings']
+           and int(m.props.get((m.widgets['rp_item3'], 'visible'), 0)) == 0,
+           'the search popup stays available but has no Download action on a non-Songs category')
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Playlist A'))
+    expect(m.wtext.get(m.widgets['label_title']) == 'Playlist A' and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           'tapping a Playlists result opens its playlist tracks page')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the playlist tracks request runs')
+    page_tick(m)
+    expect('Song A' in paint_text(m), 'the playlist tracks page paints its songs')
+    reqs = len(m.site.reqs)
+    calls = len(state['search_calls'])
+    page_click(m, 'btn_return')
+    texts = paint_text(m)
+    expect(m.wtext.get(m.widgets['label_title']) == 'Jay' and 'Playlist A' in texts and selected_chip(m, 'Playlists')
+           and len(m.site.reqs) == reqs and len(state['search_calls']) == calls
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 0,
+           f'Back restores the Playlists search category from cache with no new request ({texts}, title={m.wtext.get(m.widgets["label_title"])!r}, reqs={len(m.site.reqs)}/{reqs})')
+
+    tap_chip(m, 'Albums')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Albums search request runs')
+    page_tick(m)
+    expect('Album A' in paint_text(m) and 'Artist A' in paint_text(m) and selected_chip(m, 'Albums')
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 0,
+           'Albums requests type 10 and paints album rows without Play/Shuffle')
+    page_tap(m, text_y(m, 'Album A'))
+    expect(m.wtext.get(m.widgets['label_title']) == 'Album A' and m.wtext.get(m.widgets['label_status']) == 'Loading…',
+           'tapping an Albums result opens its album tracks page')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and m.site.reqs[-1]['url'].endswith('/api/v1/album/601'),
+           'the album tracks request uses the result id')
+    page_tick(m)
+    page_click(m, 'btn_return')
+    expect('Album A' in paint_text(m) and selected_chip(m, 'Albums'), 'Back restores the Albums search category')
+
+    tap_chip(m, 'Artists')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Artists search request runs')
+    page_tick(m)
+    expect('Artist A' in paint_text(m) and 'Artist B' in paint_text(m) and selected_chip(m, 'Artists')
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 0,
+           'Artists requests type 100 and paints artist rows without Play/Shuffle')
+    page_tap(m, text_y(m, 'Artist A'))
+    expect(m.wtext.get(m.widgets['label_title']) == 'Artist A' and all(x in paint_text(m) for x in ('Hot Songs', 'Albums')),
+           'tapping an Artists result opens the existing Artist L1 page')
+    page_click(m, 'btn_return')
+    expect('Artist A' in paint_text(m) and selected_chip(m, 'Artists'), 'Back restores the Artists search category')
+
+    tap_chip(m, 'Songs')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Songs search request runs')
+    page_tick(m)
+    rx, ry, rw, rh = chip_rect(m, 'Songs')
+    expect(selected_chip(m, 'Songs') and m.props.get((m.widgets['ne_play'], 'visible')) == 1
+           and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1 and 'Jay Song 0' in paint_text(m)
+           and m.props.get((m.widgets['ne_play'], 'y')) == ry + 28 + 8
+           and m.props.get((m.widgets['ne_shuffle'], 'y')) == ry + 28 + 8
+           and text_y(m, 'Jay Song 0') > m.props.get((m.widgets['ne_play'], 'y')) + 40,
+           'Songs keeps its Play/Shuffle pills below the chip row and above the results')
+    keys = [_list_cache_info(m, p)['key'] for p in _list_files(m) if 'id=search-' in _list_cache_info(m, p)['key']]
+    expect(len(keys) == 4 and all(';uid=' not in k for k in keys)
+           and sorted(k.split('id=')[1].split(';')[0].rsplit('-', 1)[0] for k in keys) == sorted(f'search-{n.lower()}' for n in names),
+           f'each search category saves a distinct public cache key ({keys})')
+    calls_before = len(state['search_calls'])
+    reqs = len(m.site.reqs)
+    tap_chip(m, 'Playlists')
+    expect('Playlist A' in paint_text(m) and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs
+           and m.props.get((m.widgets['label_status'], 'visible')) == 0,
+           'revisiting a fresh search category restores its cache without a request')
+    expect([c for c in state['search_calls'] if c[1] == '1'][-1][2] == 0 and [c for c in state['search_calls'] if c[1] == '1000'][-1][2] == 0,
+           f'the per-category requests use offset 0 ({state["search_calls"]})')
+
+    # per-category paging appends and skips duplicate rows
+    state = {'more_playlists': True}
+    mp = _open_logged(cat_route(state))
+    open_query(mp)
+    tap_chip(mp, 'Playlists')
+    expect(mp.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'paged Playlists page 0 runs')
+    page_tick(mp)
+    expect(any(c == ('Jay', '1000', 0) for c in state['search_calls'])
+           and mp.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the short Playlists page 0 queues page 1')
+    page_tick(mp)
+    texts = paint_text(mp)
+    expect('Playlist A' in texts and 'Playlist B' in texts and 'Playlist C' in texts
+           and state['search_calls'].count(('Jay', '1000', 0)) == 1 and ('Jay', '1000', 2) in state['search_calls']
+           and texts.count('Playlist B') == 1,
+           f'Playlists paging requests the next offset with type 1000 and appends deduplicated rows ({state["search_calls"]}, {texts})')
+
+    # category errors show the mapped status and retry the same type/offset
+    state = {'search_fail': {'type': '10', 'offset': 0, 'once': 1}}
+    me = _open_logged(cat_route(state))
+    open_query(me)
+    tap_chip(me, 'Albums')
+    me.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(me)
+    expect(me.wtext.get(me.widgets['label_status']) == "Can't connect" and selected_chip(me, 'Albums')
+           and me.props.get((me.widgets['ne_play'], 'visible')) == 0,
+           'a failed Albums search shows the mapped error and keeps its category selected')
+    page_click(me, 'label_status')
+    expect(me.wtext.get(me.widgets['label_status']) == 'Loading…' and me.props.get((me.widgets['ne_spin'], 'visible')) == 1,
+           'tapping the category error retries it')
+    me.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(me)
+    expect('Album A' in paint_text(me) and state['search_calls'].count(('Jay', '10', 0)) == 2,
+           f'the retried category request repeats type 10 offset 0 ({state["search_calls"]}, {paint_text(me)}, status={me.wtext.get(me.widgets["label_status"])!r})')
+
+    # empty category shows No Results while keeping the chips
+    state = {'empty_artists': True}
+    ma = _open_logged(cat_route(state))
+    open_query(ma)
+    tap_chip(ma, 'Artists')
+    ma.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(ma)
+    expect(ma.wtext.get(ma.widgets['label_status']) == 'No Results' and all(chip_rect(ma, n) for n in names)
+           and ma.props.get((ma.widgets['ne_play'], 'visible')) == 0,
+           'an empty Artists search shows No Results and keeps the category chips')
+
+    # long localized category labels wrap chips and move the rows below the wrapped bars
+    mw = page_m(cat_route({}), logged=True)
+    mw.strings['Playlists'] = 'Long Playlist Category Name'
+    mw.measure_w = lambda w, t: len(t) * 16 if w in (mw.widgets['label_chip_on'], mw.widgets['label_chip_off']) else len(t) * 8
+    expect(page_open(mw) == 0 and mw.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the wrapped-chip page opens')
+    page_tick(mw); _drain_likes(mw)
+    open_query(mw)
+    wr = {n: chip_rect(mw, 'Long Playlist Category Name' if n == 'Playlists' else n) for n in names}
+    expect(all(x >= 5 and x + w <= 315 and h == 26 for x, y, w, h in wr.values())
+           and len({r[1] for r in wr.values()}) >= 2
+           and not [(a, b) for a in names for b in names if a < b and wr[a][0] < wr[b][0] + wr[b][2]
+                    and wr[b][0] < wr[a][0] + wr[a][2] and wr[a][1] < wr[b][1] + wr[b][3] and wr[b][1] < wr[a][1] + wr[a][3]]
+           and selected_chip(mw, 'Songs'),
+           f'long category labels wrap the chips within x 5..315 without overlap ({wr})')
 
 
 NE_AUDIO_DIR = '/mnt/mmc/.m1plus/ne-audio'
