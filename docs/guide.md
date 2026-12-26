@@ -173,7 +173,7 @@ charts and other charts), **Artists** (filter by area, type and initial; open an
 **Hot Songs** and **Albums**), **Podcasts** (your subscriptions and popular shows) and **My Music**
 (**Favorites**, recently played, created and saved playlists, and albums). Liked NetEase songs show
 a small grey star after their title in lists and on the Queue page; **My Music → Favorites** opens
-your liked playlist. On **Artists**, pick an area (All,
+your liked playlist. Unliking a song in Favorites removes it from the list. On **Artists**, pick an area (All,
 Chinese, Western, Japanese, Korean, Other), type (All, Male, Female, Group) and initial (Popular
 by default, A–Z or #); tapping an artist shows **Hot Songs** and **Albums** (with release years;
 tap an album to open its songs). On an album opened from an artist, tap **...** and **Add to My

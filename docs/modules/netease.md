@@ -145,7 +145,7 @@ follow shared asset rules.
   VIP member/Standard right-aligned), **Recommendations**, **Charts**, **Artists**, **Podcasts**,
   **My Music**, **Cached Songs** and popup **Account**, **Refresh Data** (reloads root),
   **Settings** and track-list **Download**. **Downloads** precedes Cached Songs while non-empty.
-  Account loads once per session ("Loading…" pending); login/logout resets to root.
+  Account loads once per session; login/logout resets to root.
 - **Settings** (`m1plus_neset`): both states open it; **Audio Quality** and **Cache** pickers note
   "Caches played songs on the card, up to 8 GB.".
 - **Search** (`btn_search`): our keyboard with the last query; done pushes `NP_SEARCH_RESULTS`
@@ -163,11 +163,12 @@ follow shared asset rules.
   Podcasts** (`djradio/hot/v1`); a podcast opens programs (`dj/program/byradio`), playable id
   `mainTrackId` (or `mainSong.id`), never a direct URL.
 - **My Music L1** (`NP_MY_L1`): **Favorites**, **Recently Played**, **Created Playlists**,
-  **Subscribed Playlists**, **Albums**. **Favorites** opens the account's `specialType == 5`
-  playlist: an id seen on a `/api/user/playlist` page opens its tracks directly; otherwise it shows
-  Loading, requests page 0 (`uid`) and resolves the `NE_ROW_LIKED` row, opening tracks as title
-  `Favorites`; errors show mapped status (tap retries), no flagged row shows `No Results`, and the
-  Favorites track list paints no row stars. Playlists open tracks, albums open songs.
+  **Subscribed Playlists**, **Albums**. **Favorites** opens the `specialType == 5` playlist: an id
+  seen on a `/api/user/playlist` page opens its tracks directly; otherwise it shows Loading,
+  requests page 0 (`uid`) and resolves the `NE_ROW_LIKED` row, opening tracks as title `Favorites`;
+  errors show mapped status (tap retries), no row shows `No Results`; the
+  Favorites list paints no row stars and prunes unliked rows when the liked set loaded (a failed
+  unlike rolls back). Playlists/albums open tracks/songs.
 - **Charts L1** (`NP_CHART_L1`): static **Official Charts** / **Other Charts** (no API request)
   open a non-paged `/api/toplist` list: Official keeps fixed IDs `19723756`, `3779629`, `2884035`,
   `3778678` in order; Other excludes them. A chart row opens playlist tracks (same playback/likes);
@@ -490,8 +491,8 @@ each shared surface checks `ne_rec_ours` before Subsonic/local paths:
 ## Possible improvements
 
 - Keep response compatibility/quality fallback; add hardware checks for playback, URL rotation,
-  throughput and Bluetooth timing; lyrics stay line-synced, downloads serial, stream rows out of
-  gapless preload, queues capped at 500.
+  throughput/Bluetooth timing; lyrics line-synced, downloads serial, stream rows out of gapless
+  preload, queues capped at 500.
 
 **Known gaps:** caches and resumes are verified only with mocked stock calls in Unicorn;
 partial downloads resume only while the app runs and after boot reload, list cache trims by

@@ -111,7 +111,7 @@ static struct {
     } blikes[NE_LIKES_MAX];
     int nblikes;
     unsigned long long *liked_set;
-    unsigned likes_pending, likes_loaded;
+    unsigned likes_pending, likes_loaded, likes_partial;
     unsigned likes_req_gen, likes_req_seq, like_edit_seq, likes_ver, likes_req_ms;
     char likes_uid[NE_ID];
     unsigned likes_auth;
@@ -246,6 +246,7 @@ static void like_reset_locked(void) {
     if (ne.liked_set) memset(ne.liked_set, 0, NE_LIKES_TABLE * sizeof *ne.liked_set);
     ne.likes_pending = 0;
     ne.likes_loaded = 0;
+    ne.likes_partial = 0;
     ne.likes_req_gen = 0;
     ne.likes_req_seq = 0;
     ne.likes_req_ms = 0;
@@ -935,6 +936,7 @@ static void process_likes_result(ne_result_t *r) {
             int n = r->nlikes;
             if (n > NE_LIKES_SET_MAX) n = NE_LIKES_SET_MAX;
             if (n < 0) n = 0;
+            ne.likes_partial = n >= NE_LIKES_SET_MAX ? 1u : 0u;
             for (int i = 0; i < n; ++i)
                 if (r->likes[i]) like_set_put_locked(r->likes[i], 1);
             ne.likes_loaded = 1;
@@ -1272,6 +1274,14 @@ int ne_liked(const char *song_id) {
     ne_browse_sync();
     ne_lock();
     int r = like_set_has_locked(key);
+    ne_unlock();
+    return r;
+}
+
+int ne_likes_ready(void) {
+    ne_browse_sync();
+    ne_lock();
+    int r = ne.likes_loaded && !ne.likes_partial && ne.likes_auth == ne.auth_gen_seen;
     ne_unlock();
     return r;
 }

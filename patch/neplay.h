@@ -23,6 +23,7 @@ int ne_rec_song_id(void *rec, char *out,
                    unsigned cap); /* copies the stable NetEase song id of a queue record; 1 when written */
 int ne_rec_liked(void *rec);
 int ne_liked(const char *song_id); /* the current account's liked set (0 unset/unknown/absent) */
+int ne_likes_ready(void); /* 1 once the current account's liked set loaded (0 unloaded/fetching/failed) */
 unsigned ne_likes_gen(void); /* bumps whenever the liked set or its optimistic state changes */
 void ne_likes_need(const char *uid); /* UI-thread: fetch the liked set once per account when it can */
 int ne_like_pending(void); /* queued playback + browse like requests waiting for an API result */

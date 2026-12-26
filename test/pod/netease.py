@@ -1018,9 +1018,11 @@ def likes_state_tests(ctx):
     m = api_m([_body({'code': 200, 'ids': [1001, '1002']})], jar=JAR)
     need(m)
     expect(liked(m, '1001') == 0, 'likes are unliked before the fetch result is consumed')
+    expect(m.call(PSYMS['ne_likes_ready'], count=1_000_000) == 0, 'likes are not ready before the fetch result is consumed')
     expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the likes fetch runs')
     step(m)
-    expect(liked(m, '1001') == 1 and liked(m, '1002') == 1 and liked(m, '1003') == 0 and liked(m, 'abc') == 0,
+    expect(liked(m, '1001') == 1 and liked(m, '1002') == 1 and liked(m, '1003') == 0 and liked(m, 'abc') == 0
+           and m.call(PSYMS['ne_likes_ready'], count=1_000_000) == 1,
            'the consumed likes fetch fills the set (unknown and non-numeric ids are unliked)')
     expect(len(m.site.reqs) == 1, 'one likes request was sent')
     need(m)
@@ -2809,8 +2811,63 @@ def favorites_ui_tests(ctx):
     _, _, blits, _ = page_paint(m)
     expect(not [b for b in blits if b[2][2:] == (FS, FS)], 'the Favorites list itself paints no row star blits')
 
+    # unliking a song in Favorites removes it once the like request succeeds; a failed unlike keeps it
+    m = _open_logged(_page_route({'likes': ['1001', '1002']}))
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Favorites resolution runs')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the liked playlist tracks load')
+    page_tick(m)
+    expect('Song A' in paint_text(m) and 'Song B' in paint_text(m), 'both liked tracks start in Favorites')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(m.wtext.get(m.widgets['rm_label1']) == 'Unlike', 'the Favorites track sheet offers Unlike')
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the unlike request runs')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Song A' not in texts and 'Song B' in texts,
+           f'unliking a song in Favorites removes the row without a manual refresh ({texts})')
+    # closing and reopening Favorites from the cached playlist list still hides the unliked row
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Favorites'))
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Song A' not in texts and 'Song B' in texts,
+           f'reopening Favorites from cache keeps the unliked row pruned ({texts})')
+
+    m = _open_logged(_page_route({'likes': ['1001', '1002'], 'like_fail': True}))
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing-unlike Favorites resolution runs')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing-unlike playlist tracks load')
+    page_tick(m)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing unlike request runs')
+    page_tick(m)
+    tt = toasts(m)
+    texts = paint_text(m)
+    expect('Song A' in texts and 'Song B' in texts and 'Try Again' in tt,
+           f'a failed unlike keeps the Favorites row and toasts Try Again ({texts}, {tt})')
+
+    # a like change from outside the page (e.g. Now Playing) also prunes the open Favorites list
+    m = _open_logged(_page_route({'likes': ['1001', '1002']}))
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    rec = m.record(rid=0x7e000000, name='1002')
+    expect(_s32(m.call(PSYMS['ne_like_toggle'], a0=rec, count=5_000_000)) == 0, 'an external unlike starts')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the external unlike request runs')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Song B' not in texts and 'Song A' in texts,
+           f'an external unlike prunes the open Favorites list on the next tick ({texts})')
+
     # the playlist id captured from Created Playlists avoids another /api/user/playlist request
-    m = _open_logged(_page_route({'likes': []}))
+    m = _open_logged(_page_route({'likes': ['1001', '1002']}))
     page_tap(m, text_y(m, 'My Music'))
     page_tap(m, text_y(m, 'Created Playlists'))
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and m.site.reqs[-1]['url'].endswith('/api/user/playlist'),
@@ -2829,7 +2886,7 @@ def favorites_ui_tests(ctx):
     expect('Song A' in paint_text(m), 'the cached liked playlist id opens its tracks')
 
     # a failed resolution shows Can't connect; tapping the status retries and loads the tracks
-    state = {'likes': [], 'fail_playlist': True}
+    state = {'likes': ['1001', '1002'], 'fail_playlist': True}
     base_route = _page_route(state)
     def fail_route(req):
         if req['url'].endswith('/api/user/playlist') and state.get('fail_playlist'):
@@ -2919,7 +2976,7 @@ def favorites_ui_tests(ctx):
     expect('Song A' in paint_text(m), 'the new account Favorites tracks load')
 
     # Favorites waits for the account when uid is not resolved yet, then resolves automatically
-    m = page_m([_page_route({'likes': []})], logged=True)
+    m = page_m([_page_route({'likes': ['1001', '1002']})], logged=True)
     expect(page_open(m) == 0, 'the page opens with an account request pending')
     page_tap(m, text_y(m, 'My Music'))
     page_tap(m, text_y(m, 'Favorites'))
@@ -2971,7 +3028,7 @@ def favorites_ui_tests(ctx):
     expect('Song A' in paint_text(m), 'the retried Favorites loads tracks')
 
     # Favorites reuses the cached /api/user/playlist liked row after reopening the page
-    m = _open_logged(_page_route({'likes': []}))
+    m = _open_logged(_page_route({'likes': ['1001', '1002']}))
     page_tap(m, text_y(m, 'My Music'))
     page_tap(m, text_y(m, 'Created Playlists'))
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Created Playlists fetches its list')

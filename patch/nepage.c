@@ -129,7 +129,7 @@ static struct {
     const char *error_key;
     char uid[NE_ID], nick[96];
     char fav_id[NE_ID];
-    int fav_resolve;
+    int fav_resolve, fav_prune;
     int press, down, retry_down;
     m1_tap_t tap;
     int title_on, noscroll, dirty;
@@ -160,6 +160,7 @@ static struct {
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
+static int np_favorites_prune(void);
 static int neg_tick(const void *timer);
 static void np_redraw(void);
 static void np_retry_more(void);
@@ -300,11 +301,22 @@ static void np_redraw(void) {
 
 static int np_likes_step(void) {
     if (np.logged && np.uid[0]) ne_likes_need(np.uid);
+    int changed = 0;
     unsigned v = ne_likes_gen();
-    if (v == np.likes_ver) return 0;
-    np.likes_ver = v;
-    np.dirty = 1;
-    return 1;
+    if (v != np.likes_ver) {
+        np.likes_ver = v;
+        np.fav_prune = 1;
+        changed = 1;
+    }
+    if (np_is_favorites_page() && (np.fav_prune || changed)) {
+        if (ne_likes_ready() && ne_like_pending() == 0) {
+            np.fav_prune = 0;
+            if (np_favorites_prune()) changed = 1;
+        } else
+            np.fav_prune = 1;
+    }
+    if (changed) np.dirty = 1;
+    return changed;
 }
 
 static void np_clear_rows(void) {
@@ -1359,6 +1371,7 @@ static void np_load(int keep) {
         }
         np_update_layout();
     }
+    if (np_favorites_prune()) np_update_layout();
     np_update_status();
     np_title_update();
     np.dirty = 1;
@@ -1579,6 +1592,29 @@ static int np_row_liked(const ne_row_t *row) {
     if (!row || !row->id[0]) return 0;
     np_like_record(row, rec);
     return ne_rec_liked(rec);
+}
+
+/* Drop rows a settled Favorites list no longer has in the account's liked set (unlike from here or Now Playing). */
+static int np_favorites_prune(void) {
+    if (!np_is_favorites_page() || !ne_likes_ready() || ne_like_pending() != 0 || np.rows.n <= 0) return 0;
+    int keep = 0;
+    for (int i = 0; i < np.rows.n; ++i) {
+        ne_row_t *row = &np.rows.v[i];
+        if (np_is_song_row(row) && !np_row_liked(row)) continue;
+        if (keep != i) np.rows.v[keep] = *row;
+        ++keep;
+    }
+    if (keep == np.rows.n) return 0;
+    np.rows.n = keep;
+    rowmenu_close(&np.rm);
+    np.press = np.down = 0;
+    np.like_wait = 0;
+    np.nlike_idx = 0;
+    if (np.g.tiles) {
+        grid_drop(&np.g);
+        grid_placeholder(&np.g);
+    }
+    return 1;
 }
 
 static int np_row_star_w(int kind, const ne_row_t *row) {
@@ -2551,6 +2587,7 @@ static void np_session_reset(int clear) {
     np.nick[0] = np.uid[0] = 0;
     np.fav_id[0] = 0;
     np.fav_resolve = 0;
+    np.fav_prune = 0;
     np.vip = 0;
     np.depth = 0;
     memset(&np.stack[0], 0, sizeof np.stack[0]);
