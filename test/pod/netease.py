@@ -1648,6 +1648,12 @@ def page_tick(m):
     return m.call(m.timers[-1][0], a0=0, count=120_000_000)
 
 
+def _drain_likes(m):
+    """Run the likes fetch queued after a logged account result (one worker step + one page tick)."""
+    if m.call(PSYMS['ne_api_step'], count=200_000_000) == 1:
+        page_tick(m)
+
+
 def page_paint(m, off=0):
     m.setword(m.sv + O['SC_YOFF'], off & 0xffffffff)
     m.setword(m.view + 4, (-off) & 0xffffffff)   # widget_to_local includes the scroll offset (the content view sits at -off)
@@ -1657,6 +1663,14 @@ def page_paint(m, off=0):
     m.blits.clear(); m.texts.clear(); m.text_styles.clear(); m.fills.clear()
     m.call(fn, a0=ctx, a1=ev, count=200_000_000)
     return list(m.texts), list(m.text_styles), list(m.blits), list(m.fills)
+
+
+def _install_star(m):
+    """Install the 10 px grey star bitmap (mod_icons sg_star) for the liked-row star tests."""
+    import mod_icons
+    fs = O['FS_STAR']
+    cov = mod_icons.songs_images()['sg_star'].getchannel('A').tobytes()
+    m.images['sg_star'] = (fs, fs, b''.join(struct.pack('<4B', c, c, c, 255) for c in cov))
 
 
 def page_touch(m, events, x=100, off=0):
@@ -2504,6 +2518,8 @@ def _page_route(state=None):
             if state.get('like_fail'):
                 return {'rc': 0, 'code': 500, 'body': b''}
             return _body({'code': 200})
+        if url.endswith('/api/song/like/get'):
+            return _body({'code': 200, 'ids': state.get('likes', [])})
         if url.endswith('/api/nuser/account/get'):
             return _profile()
         if url.endswith('/api/personalized/playlist'):
@@ -2573,7 +2589,150 @@ def _open_logged(answers=None):
     assert page_open(m) == 0
     assert m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
     page_tick(m)
+    _drain_likes(m)
     return m
+
+
+def favorites_ui_tests(ctx):
+    """NetEase liked stars on song rows (patch/nepage.c): Daily Recommendations, Like/rollback, Cached Songs, search, long/badge titles."""
+    expect = ctx.expect
+    FS, GAP, ROOM, DOWN = (O[k] for k in ('FS_STAR', 'FS_STAR_GAP', 'FS_STAR_ROOM', 'FS_STAR_DY'))
+    width = lambda text: sum(16 if ord(c) >= 0x2e80 or c == '…' else 8 for c in text)
+    cut = lambda text, room: text if width(text) <= room else next(text[:k] + '…' for k in range(len(text), -1, -1) if width(text[:k] + '…') <= room)
+
+    def rows(m):
+        texts, styles, blits, _ = page_paint(m)
+        stars = [b for b in blits if tuple(b[2][2:]) == (FS, FS) and tuple(b[1]) == (0, 0, FS, FS)]
+        out = {}
+        for (t, rc), st in zip(texts, styles):
+            if st != 'label_row_title': continue
+            mine = [b for b in stars if rc[1] <= b[2][1] < rc[1] + rc[3] and b[2][0] >= rc[0]]
+            out[t] = (rc, mine)
+        return out, stars, texts
+
+    def star_at(rc, title):
+        return (rc[0] + width(title) + GAP, rc[1] + O['LIST_TITLE_H'] // 2 - FS // 2 + DOWN, FS, FS)
+
+    def open_daily(state):
+        m = _open_logged(_page_route(state))
+        _install_star(m)
+        page_tap(m, text_y(m, 'Recommendations'))
+        page_tap(m, text_y(m, 'Daily Recommendations'))
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the daily recommendations request runs')
+        page_tick(m)
+        return m
+
+    # Daily Recommendations: the liked Song A has a 10 px star and gives up 16 px of its title room; Song B none
+    m = open_daily({'likes': ['1001']})
+    got, stars, texts = rows(m)
+    a, b = got.get('Song A'), got.get('Song B')
+    expect(a and b and len(a[1]) == 1 and not b[1] and len(stars) == 1,
+           f'a liked Song A row has one star, unliked Song B none ({a}, {b}, stars={len(stars)})')
+    base = b[0][2]                  # the unliked Song B row's whole title room
+    room_a = base - (30 + 42 + 4)   # VIP + TRIAL badges and the 4 px gap
+    expect(b[0][2] == base and a[0][2] == room_a - ROOM and a[0][2] + ROOM == room_a,
+           f'the liked title rect is {ROOM} px narrower than its unliked room ({a[0]}, {b[0]}, base {base})')
+    expect(tuple(a[1][0][2]) == star_at(a[0], 'Song A'), f'the star follows the drawn title ({a[1][0][2]}, want {star_at(a[0], "Song A")})')
+
+    # Like Song B from its row sheet: both rows then have stars
+    page_tap(m, text_y(m, 'Song B'), x=300)
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the like request runs')
+    page_tick(m)
+    got, stars, texts = rows(m)
+    a, b = got.get('Song A'), got.get('Song B')
+    expect(a and b and len(a[1]) == 1 and len(b[1]) == 1 and len(stars) == 2
+           and b[0][2] == base - ROOM and tuple(b[1][0][2]) == star_at(b[0], 'Song B'),
+           f'after liking Song B both rows have stars and Song B is {ROOM} px narrower ({a}, {b}, stars={len(stars)})')
+
+    # a failing Like rolls the optimistic star back
+    m = open_daily({'likes': ['1001'], 'like_fail': True})
+    page_tap(m, text_y(m, 'Song B'), x=300)
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing like request runs')
+    page_tick(m)
+    tt = toasts(m)
+    got, stars, texts = rows(m)
+    b = got.get('Song B')
+    expect(b and not b[1] and b[0][2] == base and 'Try Again' in tt,
+           f'a failed like rolls the star back and toasts ({b}, {tt}, stars={len(stars)})')
+
+    # Cached Songs: a cached liked song row shows the star
+    m = page_m([_page_route({'likes': ['7501']})], logged=True)
+    _cache_file(m, '7501', 'flac', b'fLaC' + b'c' * 40)
+    _cache_index(m, [{'id': '7501', 'title': 'Offline Cover', 'sub': 'Artist', 'album': 'Album',
+                      'art': 'https://p1.music.126.net/ui-cached-cover', 'size': 44, 'dur': 1000, 'last': 1, 'saved': 1}])
+    _install_star(m)
+    expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the logged page opens')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the likes fetch runs')
+    page_tick(m)
+    page_tap(m, text_y(m, 'Cached Songs'))
+    page_tap(m, text_y(m, 'Artist'))
+    page_tap(m, text_y(m, 'Album'))
+    got, stars, texts = rows(m)
+    row = got.get('Offline Cover')
+    expect(row and len(row[1]) == 1, f'a cached liked song row shows the star ({got})')
+
+    # search Songs results: the liked song row shows the star
+    state = {'likes': ['8801']}
+    base_route = _page_route(state)
+    def search_route(req):
+        if req['url'].endswith('/api/search/get'):
+            return _body({'code': 200, 'result': {'songs': [
+                {'id': 8801, 'name': 'Liked Hit', 'ar': [{'name': 'Artist'}], 'al': {'name': 'Album', 'picUrl': 'https://p1.music.126.net/s'}, 'dt': 1000, 'fee': 0},
+                {'id': 8802, 'name': 'Plain Hit', 'ar': [{'name': 'Artist'}], 'al': {'name': 'Other', 'picUrl': 'https://p1.music.126.net/o'}, 'dt': 1000, 'fee': 0}],
+                'hasMore': False}})
+        return base_route(req)
+    m = page_m(search_route, logged=True)
+    _install_star(m)
+    expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the logged page opens for search')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the likes fetch runs for search')
+    page_tick(m)
+    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+    page_click(m, 'btn_search')
+    kb = m.trap_log[-1]
+    m.call(kb[4], a0=m.cstr('liked'), count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the search request runs')
+    page_tick(m)
+    got, stars, texts = rows(m)
+    expect(got.get('Liked Hit') and len(got['Liked Hit'][1]) == 1 and got.get('Plain Hit') and not got['Plain Hit'][1],
+           f'a liked search Songs result has the star and an unliked one none ({got})')
+
+    # long UTF-8 title with VIP/TRIAL badges and the ... zone: cut to the smaller room, the star after it and left of the badges/zone
+    long_name = '长标题' + 'x' * 30
+    base_route = _page_route({'likes': ['1001']})
+    def long_route(req):
+        if req['url'].endswith('/api/v3/discovery/recommend/songs'):
+            return _body({'code': 200, 'data': {'dailySongs': [
+                {'id': 1001, 'name': long_name, 'ar': [{'name': 'Artist'}], 'al': {'name': 'Album', 'picUrl': 'https://p1.music.126.net/a'},
+                 'dt': 1000, 'fee': 1, 'freeTrialInfo': {'start': 0, 'end': 30}},
+                {'id': 1002, 'name': 'Plain', 'ar': [{'name': 'Solo'}], 'al': {'name': 'Album', 'picUrl': 'https://p1.music.126.net/b'},
+                 'dt': 1000, 'fee': 0}]}})
+        return base_route(req)
+    m = _open_logged(long_route)
+    _install_star(m)
+    page_tap(m, text_y(m, 'Recommendations'))
+    page_tap(m, text_y(m, 'Daily Recommendations'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the daily recommendations request runs')
+    page_tick(m)
+    got, stars, texts = rows(m)
+    labels = [t for t, _ in texts]
+    expect('VIP' in labels and 'TRIAL' in labels, f'the long row keeps its VIP and TRIAL badges ({labels})')
+    plain = got.get('Plain')
+    base_plain = plain[0][2] if plain else 0
+    room_long = base_plain - (30 + 42 + 4)
+    title = cut(long_name, room_long - ROOM)
+    row = got.get(title)
+    expect(row and plain and len(row[1]) == 1 and not plain[1] and row[0][2] == room_long - ROOM and plain[0][2] == base_plain
+           and title.endswith('…'),
+           f'the long liked title is cut to {room_long - ROOM} px with the star after it; the plain row keeps {base_plain} px ({got})')
+    vip_x = next((rc[0] for t, rc in texts if t == 'VIP'), O['RM_MORE_RIGHT'])
+    st = row[1][0][2]
+    expect(tuple(st) == star_at(row[0], title) and st[0] + st[2] <= vip_x
+           and st[0] >= row[0][0] + width(title) + GAP,
+           f'the star is after the cut title and left of the badges and ... zone ({st}, badges at {vip_x})')
 
 
 def ui_tests(ctx):
@@ -4571,6 +4730,7 @@ def artist_ui_tests(ctx):
         page_open(m)
         m.call(PSYMS['ne_api_step'], count=200_000_000)
         page_tick(m)
+        _drain_likes(m)
         page_tap(m, text_y(m, 'Artists'))
         return m
 
@@ -6617,6 +6777,7 @@ def list_cache_ui_tests(ctx):
         page_open(mm)
         expect(step_job(mm) == 1, 'the artist test account request runs')
         page_tick(mm)
+        _drain_likes(mm)
         page_tap(mm, text_y(mm, 'Artists'))
         return mm
 
@@ -7121,6 +7282,7 @@ def list_cache_ui_tests(ctx):
            f'an auth generation change returns the open browse page to root and reloads the account ({t[:8]})')
     expect(step_job(mi) == 1, 'the post-import account request runs')
     page_tick(mi)
+    _drain_likes(mi)
     expect('NewNick' in paint_text(mi), 'the browse page shows the imported account after its account response')
     enter(mi, 'Recommendations', 'Recommended Playlists')
     expect(mi.props.get((mi.widgets['label_status'], 'visible')) == 1
@@ -7155,6 +7317,7 @@ def list_cache_ui_tests(ctx):
            'a foreground auth generation change resets the browse page to the new account')
     expect(step_job(mfg) == 1, 'the foreground post-import account request runs')
     page_tick(mfg)
+    _drain_likes(mfg)
     expect('FgNew' in paint_text(mfg), 'the foreground browse page shows the imported account')
 
     mfall = _open_logged(uid_route('42'))
@@ -8596,6 +8759,7 @@ def download_ui_tests(ctx):
     m.site = ApiSite(m, [ans]); m.curl_site = m.site
     expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'download UI session opens')
     page_tick(m)
+    _drain_likes(m)
     page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_tap(m, text_y(m, 'Song A'), x=300)
@@ -8666,6 +8830,7 @@ def download_ui_tests(ctx):
         return route_(req)
     m.site = ApiSite(m, [ans2]); m.curl_site = m.site
     page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    _drain_likes(m)
     page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item2')
@@ -8755,6 +8920,7 @@ def album_add_tests(ctx):
     state = album_state()
     m = page_m([make_route(state)], logged=True)
     page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    _drain_likes(m)
     page_tap(m, text_y(m, 'My Music')); page_tap(m, text_y(m, 'Albums'))
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     expect(m.props.get((m.widgets['label_status'], 'visible')) == 1
@@ -8794,6 +8960,7 @@ def album_add_tests(ctx):
     state = album_state(); state['sub_fail'] = True
     m = page_m([make_route(state)], logged=True)
     page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    _drain_likes(m)
     to_artist_album(m)
     page_click(m, 'btn_more'); page_click(m, 'rp_item2')
     m.call(PSYMS['ne_api_step'], count=120_000_000); page_tick(m)
@@ -8860,6 +9027,7 @@ def album_remove_tests(ctx):
             state['empty_album'] = True
         m = page_m([make_route(state)], logged=True)
         page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+        _drain_likes(m)
         page_tap(m, text_y(m, 'My Music')); page_tap(m, text_y(m, 'Albums'))
         m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
         expect('Album 1' in paint_text(m) and state.get('sublist_reqs') == 1,
@@ -8964,6 +9132,7 @@ def album_remove_tests(ctx):
              'artist_albums': _artist_album_body([_artist_album(1)], False)}
     m = page_m([make_route(state)], logged=True)
     page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
+    _drain_likes(m)
     page_tap(m, text_y(m, 'Artists')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_tap(m, text_y(m, 'Artist 1'))
     page_tap(m, text_y(m, 'Albums')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
@@ -9516,6 +9685,6 @@ def audit2_fix_tests(ctx):
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
-            likes_api_tests, likes_state_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
+            likes_api_tests, likes_state_tests, favorites_ui_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
             cached_group_tests, audit_fix_tests, audit2_fix_tests]

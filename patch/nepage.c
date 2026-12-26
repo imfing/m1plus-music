@@ -7,6 +7,7 @@
 #include "home.h"
 #include "i18n.h"
 #include "grid.h"
+#include "favset.h"
 #include "libsrc.h"
 #include "keyboard.h"
 #include "rowmenu.h"
@@ -94,6 +95,7 @@ typedef struct {
     int scroll;
     int area, type, initial;
     int from_my_albums;
+    int favorites;
     char cache_artist[NE_SUB], cache_album[NE_SUB];
 } np_frame_t;
 
@@ -152,6 +154,7 @@ static struct {
     unsigned char art_type_row[NP_ART_TYPE_N];
     unsigned char art_init_row[NP_ART_INIT_N];
     int art_area_rows, art_type_rows, art_init_rows, art_layout_ready;
+    unsigned likes_ver;
 } np __attribute__((section(".scratch")));
 
 static void np_load(int keep);
@@ -251,6 +254,10 @@ static int np_scope_for(int kind);
 static int np_paged_kind(int k) { return ne_scope_paged(np_scope_for(k)); }
 
 static int np_is_song_row(const ne_row_t *r) { return r && (r->kind == NE_ROW_SONG || r->kind == NE_ROW_PROGRAM); }
+static int np_is_favorites_page(void) {
+    return np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_PLAYLIST_TRACKS &&
+           np.stack[np.depth].favorites;
+}
 static int np_is_track_row(const ne_row_t *r) { return np_is_song_row(r); }
 static int np_row_two_lines(int kind) {
     return np_is_track_kind(kind) || np_is_api_menu_kind(kind) || np_is_chart_list_kind(kind) ||
@@ -287,6 +294,16 @@ static int np_off(void) { return grid_sv_off(np.sv); }
 static void np_redraw(void) {
     np.dirty = 0;
     if (np.sv) grid_sv_redraw(np.sv);
+}
+
+static void np_likes_step(void) {
+    if (np.logged && np.uid[0]) ne_likes_need(np.uid);
+    unsigned v = ne_likes_gen();
+    if (v != np.likes_ver) {
+        np.likes_ver = v;
+        np.dirty = 1;
+        np_redraw();
+    }
 }
 
 static void np_clear_rows(void) {
@@ -1484,6 +1501,13 @@ static int np_row_liked(const ne_row_t *row) {
     return ne_rec_liked(rec);
 }
 
+static int np_row_star_w(int kind, const ne_row_t *row) {
+    if (!row || row->kind != NE_ROW_SONG || !np_is_song_row(row)) return 0;
+    if (!(np_is_track_kind(kind) || np_is_api_menu_kind(kind))) return 0;
+    if (np_is_favorites_page()) return 0;
+    return np_row_liked(row) ? FS_STAR_ROOM : 0;
+}
+
 static void np_toggle_like(int r) {
     if (r < 0 || r >= np.rows.n) return;
     ne_row_t *row = &np.rows.v[r];
@@ -2121,9 +2145,16 @@ static void np_paint(void *canvas, int off) {
             if (row->flags & NE_BADGE_TRIAL) badges += 42;
         }
         int text_r = right - (badges ? badges + 4 : 0);
+        int fw = np_row_star_w(kind, row);
+        if (t->favw != fw) {
+            grid_set(t, row->title, np_row_two_lines(kind) ? row->sub : "", 0);
+            t->fit = 0;
+            t->favw = fw;
+        }
         if (track || (np_is_song_row(row) && np_is_track_kind(kind))) {
             widget_prepare_text_style(np.st_title, canvas);
-            grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x, LIST_TITLE_H, 0);
+            grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
+            if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
             widget_prepare_text_style(np.st_sub, canvas);
             if (kind == NP_DOWNLOADS) {
                 char sub[160];
@@ -2133,12 +2164,13 @@ static void np_paint(void *canvas, int off) {
                 grid_text(canvas, t, 1, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H, 0);
         } else if (np_row_two_lines(kind)) {
             widget_prepare_text_style(np.st_title, canvas);
-            grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x, LIST_TITLE_H, 0);
+            grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
+            if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
             widget_prepare_text_style(np.st_sub, canvas);
             grid_text(canvas, t, 1, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H, 0);
         } else {
             widget_prepare_text_style(np.st_title, canvas);
-            grid_text(canvas, t, 0, x, y + (h - LIST_TITLE_H) / 2, text_r - x, LIST_TITLE_H, 0);
+            grid_text(canvas, t, 0, x, y + (h - LIST_TITLE_H) / 2, text_r - x - fw, LIST_TITLE_H, 0);
         }
         if (np_is_track_kind(kind) && np_is_song_row(row)) {
             int bx = right - badges;
@@ -2487,6 +2519,7 @@ static int np_on_fg(void *ctx, void *e) {
         np_title_update();
         np_redraw();
     }
+    np_likes_step();
     return RET_OK;
 }
 
@@ -2547,6 +2580,7 @@ static void np_handle_account(ne_result_t *r) {
     np.vip = r->vip ? 1 : 0;
     np.account_loaded = 1;
     np.error_key = 0;
+    np_likes_step();
     if (np.loading && np.depth > 0 && np.depth < NP_FRAMES && np_cache_account_kind(np.stack[np.depth].kind)) {
         np_load(0);
         return;
@@ -2945,6 +2979,7 @@ static int neg_tick(const void *timer) {
         np.auth_gen = ag;
         np_session_reset(was && !logged);
     }
+    np_likes_step();
     if (np.like_wait > 0) {
         np_sync_likes();
         --np.like_wait;
