@@ -2734,6 +2734,143 @@ def favorites_ui_tests(ctx):
            and st[0] >= row[0][0] + width(title) + GAP,
            f'the star is after the cut title and left of the badges and ... zone ({st}, badges at {vip_x})')
 
+    # My Music -> Favorites: resolve the liked playlist from /api/user/playlist page 0, then load its tracks; no row stars on Favorites
+    state = {'likes': ['1001']}
+    m = _open_logged(_page_route(state))
+    _install_star(m)
+    page_tap(m, text_y(m, 'My Music'))
+    labels = [t for t in paint_text(m) if t in ('Favorites', 'Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums')]
+    expect(labels == ['Favorites', 'Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums'],
+           f'My Music lists Favorites first with its four existing rows ({labels})')
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.props.get((m.widgets['ne_spin'], 'visible')) == 1, 'Favorites shows loading while resolving the liked playlist')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Favorites resolution request runs')
+    req = m.site.reqs[-1]
+    expect(req['url'].endswith('/api/user/playlist') and form_dict(req) == {'uid': '42', 'limit': '50', 'offset': '0'},
+           f'Favorites resolves the liked playlist from page 0 of /api/user/playlist ({req["form"]})')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the resolved playlist tracks request runs')
+    detail = m.site.reqs[-1]
+    expect(detail['url'].endswith('/api/v6/playlist/detail') and form_dict(detail).get('id') == '9',
+           f'the flagged liked playlist id opens the usual playlist tracks flow ({detail["url"]}, {detail["form"]})')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Song A' in texts and 'Song B' in texts
+           and m.wtext.get(m.widgets['label_title']) == 'Favorites' and m.wtext.get(m.widgets['nemusic_title']) == 'Favorites',
+           f'Favorites paints the liked playlist tracks under the Favorites title ({texts})')
+    _, _, blits, _ = page_paint(m)
+    expect(not [b for b in blits if b[2][2:] == (FS, FS)], 'the Favorites list itself paints no row star blits')
+
+    # the playlist id captured from Created Playlists avoids another /api/user/playlist request
+    m = _open_logged(_page_route({'likes': []}))
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Created Playlists'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and m.site.reqs[-1]['url'].endswith('/api/user/playlist'),
+           'Created Playlists fetches /api/user/playlist')
+    page_tick(m)
+    expect('Liked' in paint_text(m), 'Created Playlists lists the liked playlist row')
+    listed = len([q for q in m.site.reqs if q['url'].endswith('/api/user/playlist')])
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the known liked playlist opens directly')
+    detail = m.site.reqs[-1]
+    expect(detail['url'].endswith('/api/v6/playlist/detail') and form_dict(detail).get('id') == '9'
+           and len([q for q in m.site.reqs if q['url'].endswith('/api/user/playlist')]) == listed,
+           'Favorites reuses the playlist id captured from Created Playlists without another /api/user/playlist request')
+    page_tick(m)
+    expect('Song A' in paint_text(m), 'the cached liked playlist id opens its tracks')
+
+    # a failed resolution shows Can't connect; tapping the status retries and loads the tracks
+    state = {'likes': [], 'fail_playlist': True}
+    base_route = _page_route(state)
+    def fail_route(req):
+        if req['url'].endswith('/api/user/playlist') and state.get('fail_playlist'):
+            return {'rc': 0, 'code': 500, 'body': b''}
+        return base_route(req)
+    m = _open_logged(fail_route)
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing playlist resolution runs')
+    page_tick(m)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == "Can't connect"
+           and 'Song A' not in paint_text(m),
+           f'a failed Favorites resolution shows Can\'t connect ({m.wtext.get(m.widgets["label_status"])})')
+    state['fail_playlist'] = False
+    page_click(m, 'label_status')
+    expect(m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and m.site.reqs[-1]['url'].endswith('/api/user/playlist'),
+           'tapping the error retries the liked playlist resolution')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and m.site.reqs[-1]['url'].endswith('/api/v6/playlist/detail')
+           and form_dict(m.site.reqs[-1]).get('id') == '9', 'the retried resolution opens the liked playlist tracks')
+    page_tick(m)
+    expect('Song A' in paint_text(m), 'the retried Favorites resolves and loads tracks')
+
+    # no flagged row: No Results and no playlist detail request
+    base_route = _page_route({})
+    def empty_route(req):
+        if req['url'].endswith('/api/user/playlist'):
+            return _body({'code': 200, 'playlist': [{'id': 1, 'name': 'Mine', 'userId': 42, 'subscribed': False,
+                                                     'specialType': 0, 'trackCount': 1, 'picUrl': 'https://p1.music.126.net/c'}]})
+        return base_route(req)
+    m = _open_logged(empty_route)
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Favorites resolution request runs without a flagged row')
+    page_tick(m)
+    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'No Results'
+           and m.call(PSYMS['ne_api_step'], count=1_000_000) == 0
+           and not [q for q in m.site.reqs if q['url'].endswith('/api/v6/playlist/detail')],
+           'a missing liked playlist row shows No Results and sends no playlist detail request')
+
+    # an auth reset clears the resolved liked playlist id; the next account resolves Favorites again
+    acct = {'uid': '42'}
+    base_route = _page_route({'likes': []})
+    def acct_route(req):
+        if req['url'].endswith('/api/nuser/account/get'):
+            return _profile(uid=acct['uid'])
+        if req['url'].endswith('/api/user/playlist'):
+            return _body({'code': 200, 'playlist': [{'id': 9 if acct['uid'] == '42' else 19, 'name': 'Liked',
+                                                     'userId': int(acct['uid']), 'subscribed': False, 'specialType': 5,
+                                                     'trackCount': 2, 'picUrl': 'https://p1.music.126.net/l'}]})
+        return base_route(req)
+    m = _open_logged(acct_route)
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and m.site.reqs[-1]['url'].endswith('/api/user/playlist'),
+           'account 42 resolves Favorites')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and form_dict(m.site.reqs[-1]).get('id') == '9',
+           'account 42 opens its liked playlist')
+    page_tick(m)
+    resolved42 = len([q for q in m.site.reqs if q['url'].endswith('/api/user/playlist')])
+    m.fs[NE_IMPORT] = b'Cookie: MUSIC_U=imported; __csrf=ic\r\n'
+    acct['uid'] = '43'
+    _list_sync_dir(m)
+    expect(_s32(m.call(PSYMS['ne_api_import'], a0=11, count=2_000_000)) == NE_OK
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'importing another account while on Favorites runs')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the new account request runs after import')
+    page_tick(m)
+    _drain_likes(m)
+    page_tap(m, text_y(m, 'My Music'))
+    page_tap(m, text_y(m, 'Favorites'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the new account resolves Favorites again')
+    req = m.site.reqs[-1]
+    expect(req['url'].endswith('/api/user/playlist') and form_dict(req).get('uid') == '43'
+           and len([q for q in m.site.reqs if q['url'].endswith('/api/user/playlist')]) == resolved42 + 1,
+           f'an auth reset clears the resolved liked playlist id and resolves it for the new account ({req["form"]})')
+    page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+           and m.site.reqs[-1]['url'].endswith('/api/v6/playlist/detail')
+           and form_dict(m.site.reqs[-1]).get('id') == '19',
+           'the new account opens its own liked playlist tracks')
+    page_tick(m)
+    expect('Song A' in paint_text(m), 'the new account Favorites tracks load')
+
 
 def ui_tests(ctx):
     """NetEase main window asset, root states, levels/scroll/back, section mapping, row actions, likes, loading/empty/error and cleanup."""
@@ -2851,10 +2988,13 @@ def ui_tests(ctx):
     expect('Recommendations' in paint_text(m), 'Back returns to the root')
     page_tap(m, text_y(m, 'My Music'))
     texts = paint_text(m)
-    expect(all(k in texts for k in ('Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums')), f'My Music L1 lists its four sections ({texts})')
+    expect(all(k in texts for k in ('Favorites', 'Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums'))
+           and [texts.index(k) for k in ('Favorites', 'Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums')]
+           == sorted(texts.index(k) for k in ('Favorites', 'Recently Played', 'Created Playlists', 'Subscribed Playlists', 'Albums')),
+           f'My Music L1 lists Favorites first with its four existing sections ({texts})')
     _, _, blits, _ = page_paint(m)
     icons = [b[2] for b in blits if b[2][2:] == (24, 24)]
-    expect(len(icons) == 4 and all(b[0] == 16 for b in icons) and not [b for b in blits if b[2][2:] == (40, 40)],
+    expect(len(icons) == 5 and all(b[0] == 16 for b in icons) and not [b for b in blits if b[2][2:] == (40, 40)],
            f'My Music L1 uses the shared 24 px menu icons at x 16 ({[b[2] for b in blits]})')
     m.setword(m.sv + O['SC_YOFF'], 40)
     page_tap(m, text_y(m, 'Recently Played', off=40), off=40)
