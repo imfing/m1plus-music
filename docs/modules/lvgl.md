@@ -416,7 +416,7 @@ page's own.
 `patch/lvkb.c` + `patch/lvgl/lvkb.c` (reusable keyboard) and `patch/lvsearch.c` + `patch/lvgl/lvsrch.c` (Search page):
 
 - **Keyboard (`lvkb_*`)**: pure-LVGL iOS QWERTY / AZERTY / Pinyin keyboard matching `patch/keyboard.h` proportions, with
-  native Dark and Light palettes, smooth spring show/hide, nearest-key gap resolution, pop-up balloon, long-press accent
+  native Dark and Light palettes, smooth spring show/hide, nearest-key gap resolution, pop-up balloon, caps lock (two taps on shift), long-press accent
   strip (`a/e/i/o/u/c/n/y`), spacebar 1:1 caret trackpad, delete repeat, and stock Google Pinyin candidate/prediction strip.
 - **Search (`lvsearch_open`)**: `search_open` / `search_open_in` / `search_open_src` open LVGL Search directly, sharing
   `patch/search.c`'s folding, Pinyin-initials matching, Navidrome query and recent-search history (`se_eng_*`). Includes

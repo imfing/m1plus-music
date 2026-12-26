@@ -7,6 +7,7 @@
  *   keys     26 char keys + shift/sym, delete, 123/ABC, optional language key, space, action key; gap touches resolve to
  *            the nearest key
  *   pop-up   46 x 50 balloon + stem above the pressed char key
+ *   shift    one-shot; two quick taps lock capitals (the arrow underlined) until the next tap on it
  *   accents  500 ms hold on a/e/i/o/u/c/n/y shows the variant strip; horizontal drag picks, lift types
  *   trackpad 500 ms hold on space blanks the char keys and floats the caret 1:1 with the finger over the field
  *   pinyin   36 px candidate strip directly above the pad with segmented pinyin, horizontally scrollable candidates and
@@ -35,6 +36,7 @@
 #define K_POP_R 10
 #define K_STEM_UP 12
 #define K_ACC_MS 500
+#define K_CAPS_MS 400 /* two taps on shift this close lock capitals */
 #define K_TRK_STEP 8
 #define K_ACC_CELL 28
 #define K_ACC_H 44
@@ -106,6 +108,8 @@ static const struct {
 static struct {
     lvk_cfg cfg;
     int page, layer, nkeys;
+    int caps, tap; /* capitals are locked; a tap on shift may be the first of two, at tap_t */
+    unsigned tap_t;
     short kx[K_KEYS], ky[K_KEYS], kw[K_KEYS];
     char lab[K_KEYS][4];
     char buf[K_MAX_LONG + 1];
@@ -149,7 +153,10 @@ static int is_light(void) { return (lvu_pal.bg & 0xff) > 128; }
 static int pad_top(void) { return LVU_H - (int)(kb.p * K_H + 0.5f); }
 static int strip_on(void) { return kb.want && kb.p > 0.5f && kb.src != S_NONE; }
 
-static int letters_page(void) { return kb.layer == L_ZH || kb.len || (kb.cfg.flags & K_FLAG_PW) ? P_LOWER : P_UPPER; }
+static int letters_page(void) {
+    if (kb.layer == L_ZH) return P_LOWER;
+    return !kb.caps && (kb.len || (kb.cfg.flags & K_FLAG_PW)) ? P_LOWER : P_UPPER;
+}
 
 static void set_page(int page) {
     int letters = page <= P_UPPER, r, k = 0;
@@ -527,7 +534,7 @@ static void switch_layer(void) {
             kb.zh_ready = 1;
         }
         lvkb_flush();
-        kb.layer = to;
+        kb.layer = to, kb.caps = 0;
         if (kb.cfg.py.save_layer) kb.cfg.py.save_layer(to);
         set_page(letters_page());
         return;
@@ -537,8 +544,19 @@ static void switch_layer(void) {
 static void type_str(const char *s) {
     zh_hide();
     buf_insert(s);
-    if (kb.page == P_UPPER) set_page(P_LOWER);
+    if (kb.page == P_UPPER && !kb.caps) set_page(P_LOWER);
     notify_change();
+}
+
+/* A tap on shift: capitals on or off. A second one within K_CAPS_MS (no other touch between them) locks capitals,
+ * whichever way the first went (an empty field starts with shift on); a tap while they are locked ends that, and is not
+ * the first of two. */
+static void shift_tap(void) {
+    unsigned now = lvu_host.now_ms();
+    int was = kb.caps;
+    kb.caps = !was && kb.tap && now - kb.tap_t <= K_CAPS_MS;
+    kb.tap = !was && !kb.caps, kb.tap_t = now;
+    set_page(kb.caps || kb.page == P_LOWER ? P_UPPER : P_LOWER);
 }
 
 static void key_click(int id) {
@@ -547,7 +565,7 @@ static void key_click(int id) {
         if (kb.layer == L_ZH && kb.page == P_LOWER && zh_compose(kb.lab[id][0])) return;
         type_str(kb.lab[id]);
     } else if (id == ID_SHIFT || id == ID_SHIFTON) {
-        set_page(kb.page == P_LOWER ? P_UPPER : P_LOWER);
+        shift_tap();
     } else if (id == ID_SYM) {
         if (kb.page == P_LOWER) {
             if (kb.layer == L_ZH) zh_compose('\'');
@@ -631,7 +649,7 @@ int lvkb_moving(void) { return kb.p != (float)kb.want || kb.v != 0 || kb.down_id
 int lvkb_tracking(void) { return kb.trk == 2; }
 const char *lvkb_text(void) { return kb.buf; }
 
-void lvkb_set_text(const char *s) {
+static void load_text(const char *s) {
     char tmp[384];
     kb.raw_n = 0, kb.raw[0] = 0;
     zh_hide();
@@ -639,6 +657,11 @@ void lvkb_set_text(const char *s) {
     if (s && *s) buf_insert_fit(s);
     set_page(letters_page());
     field_fit(tmp, sizeof tmp);
+}
+
+void lvkb_set_text(const char *s) { /* a page's text: another field, capitals not locked */
+    kb.caps = kb.tap = 0;
+    load_text(s);
 }
 
 void lvkb_set_go(const char *word, int ok) {
@@ -687,7 +710,9 @@ int lvkb_touch(int kind, int x, int y, int fx, int fy, int fw, int fh, int text_
     int top = pad_top(), st_y = top - K_STRIP_H;
     kb.field_tw = text_w;
     if (kind == LVU_DOWN) {
+        int tap = kb.tap;
         lvkb_cancel();
+        kb.tap = 0; /* any touch but one on shift comes between two taps */
         if (y >= fy && y < fy + fh && x >= fx && x < fx + fw) {
             if (kb.len && x >= fx + fw - K_CLEAR_W) {
                 kb.zone = ZONE_CLEAR;
@@ -705,6 +730,7 @@ int lvkb_touch(int kind, int x, int y, int fx, int fy, int fw, int fh, int text_
         if (kb.want && kb.p > 0.5f && y >= top) {
             int id = nearest_key(x, y - top);
             kb.zone = ZONE_PAD, kb.down_id = id, kb.hold_ms = 0, kb.rep_ms = 0, kb.nclick = 0;
+            if (id == ID_SHIFT || id == ID_SHIFTON) kb.tap = tap;
             if (id == ID_DEL) do_delete();
             if (id == ID_SPACE && !(kb.layer == L_ZH && kb.raw_n)) kb.trk = 1, kb.trk_x = x;
             return 1;
@@ -726,7 +752,7 @@ int lvkb_touch(int kind, int x, int y, int fx, int fy, int fw, int fh, int text_
     /* LVU_UP */
     if (kb.zone == ZONE_CLEAR) {
         if (y >= fy && y < fy + fh && x >= fx + fw - K_CLEAR_W && x < fx + fw) {
-            lvkb_set_text(kb.cfg.clear_val ? kb.cfg.clear_val : "");
+            load_text(kb.cfg.clear_val ? kb.cfg.clear_val : "");
             notify_change();
         }
     } else if (kb.zone == ZONE_FIELD) {
@@ -869,7 +895,7 @@ void lvkb_draw(lv_layer_t *l) {
         } else if (k == ID_SHIFT) {
             draw_key_icon(l, "qk_shift", x, y, w, K_KH);
         } else if (k == ID_SHIFTON) {
-            draw_key_icon(l, "qk_shifton", x, y, w, K_KH);
+            draw_key_icon(l, kb.caps ? "qk_shiftlock" : "qk_shifton", x, y, w, K_KH);
         } else if (k == ID_DEL) {
             draw_key_icon(l, "qk_delete", x, y, w, K_KH);
         } else if (k == ID_SYM) {

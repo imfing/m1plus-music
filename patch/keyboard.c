@@ -8,7 +8,8 @@
  *
  * Typing: a char key inserts its label when the finger lifts on it (a click); while it is down a balloon with the letter stands above it (the pop-up: two insensitive
  * views, a stem over the key and a balloon over it). Shift is one-shot: the field starts on the uppercase page when it is empty, the first letter goes back to
- * lowercase, an emptied field turns shift on again; shift's key shows the state (the widget kb_shift, or kb_shifton while on). 123 and ABC switch the page, #+= and
+ * lowercase, an emptied field turns shift on again; two quick taps on shift lock capitals until the next tap on it. Shift's key shows the state (the widget kb_shift, or kb_shifton
+ * while on, its arrow underlined while locked). 123 and ABC switch the page, #+= and
  * 123 on the third row go between the two symbol pages. Delete works on touch down and repeats while held. Search (empty text: nothing) closes the page and calls
  * on_done with the text; Back closes it and calls on_cancel. Letters and delete act at the caret: space held 500 ms makes the pad a trackpad (the caret floats with the finger over
  * the text and comes down at the nearest character, the char keys blank), a tap in the field puts the caret there. A text too wide for the field shows the part around the caret, an ellipsis
@@ -103,7 +104,9 @@ static struct {
         asel /* the highlighted one */, arev /* the strip grows left: slots in reverse order */, ax /* its x */,
         nclick /* the strip was up in this touch: its click (before the lift, or after it) is not a tap */,
         grab /* the pad holds a gap touch's grab */, popped, held, hold, finished, seen_n, seen_x, seen_y, gap, layers,
-        layer, nkeys;
+        layer, nkeys, caps /* capitals are locked */, caps_ic /* shift's key shows it */,
+        tap /* a tap on shift may be the first of two, at tap_t */;
+    unsigned tap_t; /* (time_now_ms) */
     unsigned char order[L_N]; /* the layers that are on, in the language key's cycle; layers of them */
     unsigned timer, len, flags, seen_t;
     unsigned pos,
@@ -313,8 +316,9 @@ static void kb_refresh(void) { /* the field, and the page told of its text */
 static void kb_page(int page);
 
 static int kb_letters(
-    void) { /* the letter page of the layer: English starts on capitals for an empty field (not a password field), Chinese is always lowercase */
-    return kb.layer == L_ZH || kb.len || (kb.flags & KB_PASSWORD) ? P_LOWER : P_UPPER;
+    void) { /* the letter page of the layer: locked capitals stay, English starts on capitals for an empty field (not a password field), Chinese is always lowercase */
+    if (kb.layer == L_ZH) return P_LOWER;
+    return !kb.caps && (kb.len || (kb.flags & KB_PASSWORD)) ? P_LOWER : P_UPPER;
 }
 
 /* A new text: the shift rule (an empty field starts a capital, English only) then the field. */
@@ -389,6 +393,14 @@ static void kb_page(int page) {
     m1_show(kb.shift, page == P_LOWER &&
                           !zh_page); /* the Chinese letter page has no shift: the pinyin separator takes its place */
     m1_show(kb.shifton, page == P_UPPER);
+    if (kb.caps != kb.caps_ic) {
+        const char *icon = kb.caps ? "qk_shiftlock" : "qk_shifton";
+        kb.caps_ic = kb.caps;
+        widget_set_prop_str(kb.shifton, "style:normal:icon", icon);
+        widget_set_prop_str(kb.shifton, "style:over:icon", icon);
+        widget_set_prop_str(kb.shifton, "style:pressed:icon", icon);
+        widget_invalidate_force(kb.shifton, (void *)0);
+    }
     m1_show(kb.sym, !letters || zh_page);
     if (!letters)
         widget_set_text_utf8(kb.sym, page == P_NUM ? "#+=" : "123");
@@ -959,7 +971,7 @@ static void kb_layer_set(int layer) {
     const struct kb_layer *old = kb_layer_of(kb.layer);
     if (old->flush) old->flush();
     zh_hide();
-    kb.layer = layer;
+    kb.layer = layer, kb.caps = 0;
     home_set_digit(KBLAST_FILE, layer,
                    L_N - 1); /* the next keyboard starts here (a failed save: it starts on the first one on) */
     kb_page(kb_letters());
@@ -1025,10 +1037,11 @@ static void kb_finish(int ok) {
     }
 }
 
-static void kb_type(const char *s) { /* a letter (or an accented one) into the field; a capital is used up */
+static void
+kb_type(const char *s) { /* a letter (or an accented one) into the field; a capital is used up unless they are locked */
     zh_hide();
     kb_insert(s);
-    if (kb.page == P_UPPER) kb_page(P_LOWER);
+    if (kb.page == P_UPPER && !kb.caps) kb_page(P_LOWER);
     kb_refresh();
 }
 
@@ -1137,6 +1150,7 @@ static int kb_on_field(
     unsigned i, n;
     (void)ctx;
     if (!kb.win || kb.finished) return RET_OK;
+    kb.tap = 0;
     if (type == EVT_POINTER_DOWN)
         kb.ftap = !kb.hidden; /* (a tap on the field of a hidden pad only brings the pad back: the page's) */
     if (type != EVT_POINTER_UP || !kb.ftap) return RET_OK;
@@ -1155,6 +1169,16 @@ static int kb_on_field(
     return RET_OK;
 }
 
+/* A tap on shift: capitals on or off. A second one within KB_CAPS_MS (no other touch between them) locks capitals, whichever way the first went (an empty field starts with shift on); a tap while
+ * they are locked ends that, and is not the first of two. */
+static void kb_shift_tap(void) {
+    unsigned now = (unsigned)time_now_ms();
+    int was = kb.caps;
+    kb.caps = !was && kb.tap && now - kb.tap_t <= KB_CAPS_MS;
+    kb.tap = !was && !kb.caps, kb.tap_t = now;
+    kb_page(kb.caps || kb.page == P_LOWER ? P_UPPER : P_LOWER);
+}
+
 static void kb_click(int id) {
     const struct kb_layer *l = kb_layer_of(kb.layer);
     if (!kb.win || kb.finished) return;
@@ -1164,7 +1188,7 @@ static void kb_click(int id) {
         if (l->compose && kb.page == P_LOWER && l->compose(kb.lab[id][0])) return;
         kb_type(kb.lab[id]);
     } else if (id == K_SHIFT || id == K_SHIFTON) {
-        kb_page(kb.page == P_LOWER ? P_UPPER : P_LOWER);
+        kb_shift_tap();
     } else if (id == K_SYM) {
         if (kb.page == P_LOWER) { /* the Chinese layer's pinyin separator */
             if (l->compose) l->compose('\'');
@@ -1207,6 +1231,7 @@ static int kb_on_clear(void *ctx, void *e) {
     (void)e;
     if (!kb.win || kb.finished) return RET_OK;
     if (l->reset) l->reset();
+    kb.tap = 0;
     kb_empty();
     if (kb.clear_to) kb_insert_fit(kb.clear_to);
     if (kb.page >= P_NUM) kb_page(kb_letters());
@@ -1220,6 +1245,7 @@ static void kb_down(void *e, int from_pad);
 static void kb_press(int id) {
     kb_unpop();
     kb.nclick = 0;
+    if (id != K_SHIFT && id != K_SHIFTON) kb.tap = 0;
     if (id < KB_KEYS) {
         kb_pop(id);
         if (kb_variants(id)) {
@@ -1365,6 +1391,7 @@ static int kb_on_pad(
 static int kb_on_bg(void *ctx, void *e) {
     (void)ctx;
     (void)e;
+    kb.tap = 0;
     kb_gap_end(0);
     kb_ungrab();
     kb_unpop();
@@ -1413,7 +1440,7 @@ static void kb_start(void) {
         unlink(KBLAST_FILE);
         want = kb.order[0];
     }
-    kb.layer = want;
+    kb.layer = want, kb.caps = kb.tap = 0;
     kb_bottom();
     kb_lang_label();
     kb_page(kb_letters());
@@ -1560,14 +1587,16 @@ int keyboard_shown(void) { return kb.win && kb.embedded && !kb.hidden; }
 
 const char *keyboard_text(void) { return kb.win ? kb.buf : ""; }
 
-/* The field's text replaced by s (whole characters up to the limit), as if typed: a pending composition is dropped, the change is reported. */
+/* The field's text replaced by s (whole characters up to the limit), as if typed: a pending composition is dropped, locked capitals end, the change is reported. */
 void keyboard_set_text(const char *s) {
     const struct kb_layer *l;
+    int locked = kb.caps;
     if (!kb.win || kb.finished) return;
     l = kb_layer_of(kb.layer);
     if (l->reset) l->reset();
     kb_empty();
     kb_insert_fit(s);
-    if (kb.page >= P_NUM) kb_page(kb_letters());
+    kb.caps = kb.tap = 0;
+    if (locked || kb.page >= P_NUM) kb_page(kb_letters());
     kb_changed();
 }

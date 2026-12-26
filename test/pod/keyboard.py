@@ -96,6 +96,7 @@ def attach(m, flags=0, ph='Type here', tx=30, tw=228, cy=7, initial=None, on_cha
         m.call(PSYMS['keyboard_set_text'], a0=m.cstr(initial), count=40000000)
         if initial and shown(m, 'kb_shifton') == (1, 1):
             press(m, 'kb_shifton')
+            m.clock += DEFS['KB_CAPS_MS'] + 1   # (not the first of two taps)
         m.calls = []
     return r
 
@@ -247,7 +248,7 @@ def base_tests(ctx):
     def neutral(c): return len(c) < 7 or max(int(c[i:i + 2], 16) for i in (1, 3, 5)) - min(int(c[i:i + 2], 16) for i in (1, 3, 5)) <= 6   # the design's greys lean 2 to 5 levels to blue (#6E6E73, #8E8E93, #E5E5EA)
     colours = [(w.name, k, v) for w in t.walk() if w.name.startswith('kb_') for k, v in w.props if k.endswith(('bg_color', 'text_color', 'border_color')) and v.startswith('#')]
     expect(colours and all(neutral(v) for _, _, v in colours), f'no accent colour anywhere: white and grey only ({[c for c in colours if not neutral(c[2])]})')
-    for n in ('qk_shift', 'qk_shifton', 'qk_delete', 'qk_mag', 'qk_clear', 'pod_ci_keyboard'):
+    for n in ('qk_shift', 'qk_shifton', 'qk_shiftlock', 'qk_delete', 'qk_mag', 'qk_clear', 'pod_ci_keyboard'):
         im = asset_image(n)
         px = [im.getpixel((x, y)) for x in range(im.width) for y in range(im.height) if im.getpixel((x, y))[3] > 40]
         expect(px and all(neutral('#%02x%02x%02x' % p[:3]) for p in px), f'{n}.png is grey and white only')
@@ -314,9 +315,9 @@ def base_tests(ctx):
     expect(field(m) == 'Hi' and keys(m)[0] == 'q', 'then lowercase')
     press(m, 'kb_shift')
     expect(keys(m)[0] == 'Q' and shown(m, 'kb_shifton') == (1, 1) and shown(m, 'kb_shift') == (0, 0), 'a tap on shift: capitals, the key lights')
-    press(m, 'kb_shifton')
-    expect(keys(m)[0] == 'q' and shown(m, 'kb_shift') == (1, 1), 'a tap on the lit shift: lowercase again')
-    press(m, 'kb_shift'); press(m, 'kb_mode'); press(m, 'kb_mode')
+    m.clock += DEFS['KB_CAPS_MS'] + 1; press(m, 'kb_shifton')
+    expect(keys(m)[0] == 'q' and shown(m, 'kb_shift') == (1, 1), 'a (later) tap on the lit shift: lowercase again')
+    m.clock += DEFS['KB_CAPS_MS'] + 1; press(m, 'kb_shift'); press(m, 'kb_mode'); press(m, 'kb_mode')
     expect(keys(m)[0] == 'q' and field(m) == 'Hi', 'to 123 and back with text in the field: the lowercase page (shift off)')
     press(m, 'kb_mode'); typ(m, '1'); typ(m, '-')
     expect(field(m) == 'Hi1-' and said(m, 'kb_mode') == 'ABC', 'digits and symbols type as they are and the page stays')
@@ -530,10 +531,95 @@ def base_tests(ctx):
     expect(all(w <= room for (w, _), room in worst.values()), f'Search, space, the placeholder and the title fit their room in all 13 languages ({worst})')
 
 
-# ====================================================================================================================================
-# The gap rule: a touch on the pad that hits no key goes to the nearest key
-# ====================================================================================================================================
+def caps_tests(ctx):
+    """Caps lock: two quick taps on shift."""
+    expect = ctx.expect
+    W = DEFS['KB_CAPS_MS']
+    icon = lambda m: m.props.get((m.widgets['kb_shifton'], 'style:normal:icon'), 'qk_shifton')
+    def tap(m, after):
+        m.clock += after
+        press(m, 'kb_shift' if shown(m, 'kb_shift') == (1, 1) else 'kb_shifton')
+    def locked(m): return keys(m)[0] in 'QA' and shown(m, 'kb_shifton') == (1, 1) and shown(m, 'kb_shift') == (0, 0) and icon(m) == 'qk_shiftlock'
+    def lower(m): return keys(m)[0] in 'qa' and shown(m, 'kb_shift') == (1, 1) and shown(m, 'kb_shifton') == (0, 0)
+
+    m = opened(initial='x')
+    tap(m, 5000)
+    expect(keys(m)[0] == 'Q' and icon(m) == 'qk_shifton', 'one tap: capitals, not locked')
+    tap(m, W)
+    expect(locked(m), f'a second tap {W} ms after it locks capitals, the arrow underlined')
+    typ(m, 'WIFI')
+    expect(field(m) == 'xWIFI' and locked(m), 'letters type as capitals and the lock stays')
+    press(m, 'kb_mode')
+    expect(shown(m, 'kb_shifton') == (0, 0) and said(m, 'kb_k0') == '1', 'the 123 page shows no shift')
+    typ(m, '7'); press(m, 'kb_sym'); press(m, 'kb_mode')
+    expect(locked(m), 'ABC returns to locked capitals')
+    press(m, 'kb_space'); typ(m, 'Q')
+    expect(field(m) == 'xWIFI7 Q' and locked(m), 'space keeps the lock')
+    tap(m, 5000)
+    expect(lower(m) and icon(m) == 'qk_shifton', 'one tap ends it: lowercase')
+    tap(m, 50)
+    expect(keys(m)[0] == 'Q' and icon(m) == 'qk_shifton', 'the tap that ends it is not the first of two')
+    typ(m, 'A')
+    expect(lower(m), 'shift is one-shot again')
+
+    m = opened(initial='x')
+    tap(m, 5000); tap(m, W + 1)
+    expect(lower(m), f'taps more than {W} ms apart: on and off')
+    m = opened(initial='x')
+    tap(m, 5000); typ(m, 'A'); tap(m, 100); typ(m, 'B')
+    expect(field(m) == 'xAB' and lower(m), 'a letter between two quick taps: two one-shot capitals, no lock')
+    m = opened(initial='x')
+    tap(m, 5000); ptr(m, 'kb_field', 'down', 200, WIN_Y + 76); ptr(m, 'kb_field', 'up', 200, WIN_Y + 76); tap(m, 100)
+    expect(lower(m), 'a tap in the field between them: no lock')
+    m = opened(initial='x')
+    tap(m, 5000); run_evt(m, 'kb_clear', O['EVT_CLICK']); tap(m, 100)
+    expect(lower(m), 'nor with the clear button between them')
+    m = opened(initial='x')
+    tap(m, 5000); tap(m, 100)
+    m.call(PSYMS['keyboard_set_text'], a0=m.cstr('recent'), count=40000000)
+    expect(field(m) == 'recent' and lower(m) and icon(m) == 'qk_shifton', 'a text the page sets (a recent search) ends the lock')
+    m = opened(initial='x')
+    m.clock = (1 << 32) - 100; press(m, 'kb_shift'); m.clock = 100; press(m, 'kb_shifton')
+    expect(locked(m), 'the clock wraps between the taps: still two quick taps')
+
+    m = opened()
+    tap(m, 5000)
+    expect(lower(m), 'an empty field starts with shift on: the first tap turns it off')
+    tap(m, 200)
+    expect(locked(m), '... and the second locks it')
+    typ(m, 'A'); ptr(m, 'kb_del', 'down', t=9000); ptr(m, 'kb_del', 'up', t=9100)
+    expect(field(m) == '' and locked(m), 'deleting to an empty field keeps the lock')
+    typ(m, 'AB'); run_evt(m, 'kb_clear', O['EVT_CLICK'])
+    expect(field(m) == '' and locked(m), 'so does the clear button')
+    _, _, _ = hold(m, 'E')
+    ptr(m, f'kb_k{key_at(m, "E")}', 'up', t=9900)
+    expect(len(field(m)) == 1 and field(m) in 'ÉÈÊË' and locked(m), 'an accented capital keeps it')
+
+    m = opened(initial='x')
+    x, y = PK.KB_EDGE + 10, PK.row_y(2) + PK.KB_KH + 1   # the gap under shift
+    for _ in range(2):
+        m.clock += 100
+        ptr(m, 'kb_pad', 'down', x, WIN_Y + PAD_Y + y, 100 + m.clock); ptr(m, 'kb_pad', 'up', x, WIN_Y + PAD_Y + y, 150 + m.clock)
+    expect(locked(m), 'two quick touches in the gap by shift lock it too')
+
+    m = fr_machine(); attach(m, initial='x')
+    tap(m, 5000); tap(m, 100)
+    expect(locked(m), 'locked on the English layer')
+    press(m, 'kb_lang')
+    expect(keys(m)[0] == 'a' and lower(m), 'the language key ends the lock')
+    tap(m, 5000); tap(m, 100); typ(m, 'AZ')
+    expect(field(m) == 'xAZ' and locked(m) and keys(m)[0] == 'A', 'the French layer has it too')
+
+    m = keyboard_machine()
+    attach(m, DEFS['KB_PASSWORD'])
+    tap(m, 5000); tap(m, 100); typ(m, 'AB')
+    expect(raw_text(m) == 'AB' and locked(m), 'a password field has it')
+    detach(m); attach(m, DEFS['KB_PASSWORD'])
+    expect(lower(m), 'a new keyboard starts without it')
+
+
 def gap_tests(ctx):
+    """The gap rule: a touch on the pad that hits no key goes to the nearest key."""
     expect = ctx.expect
 
     def sweep(m, page, lang=False, zh=False):
@@ -1878,4 +1964,4 @@ def caret_tests(ctx):
     expect(not seen and Sets.n == n and box(m)[0] == X0 + W('…') - 1 + 40, 'the moves after it measure nothing again, on the new table')
 
 
-SECTIONS = [base_tests, password_tests, gap_tests, asset_tests, setting_tests, zh_tests, zh_search_tests, zh_limit_tests, strip_tests, hit_tests, lang_gap_tests, french_tests, primary_tests, accent_tests, caret_tests]   # tools/check.py runs each as its own task
+SECTIONS = [base_tests, caps_tests, password_tests, gap_tests, asset_tests, setting_tests, zh_tests, zh_search_tests, zh_limit_tests, strip_tests, hit_tests, lang_gap_tests, french_tests, primary_tests, accent_tests, caret_tests]   # tools/check.py runs each as its own task

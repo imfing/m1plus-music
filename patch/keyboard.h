@@ -91,6 +91,7 @@ int lvkb_prompt_open(const char *title, const char *hint, const char *initial, c
 #define KB_STEM_UP 12 /* the stem rises to this far under the balloon's bottom edge */
 #define KB_ACC_MS \
     500 /* a char key held this long shows its accent strip; space held this long makes the pad a trackpad */
+#define KB_CAPS_MS 400 /* two taps on shift this close lock capitals */
 #define KB_TRK_STEP \
     8 /* ... on which the caret floats a px for a px of the finger's way; this many px past an end where text is cut bring one more character in */
 #define KB_ACC_CELL 28 /* the strip: a variant's width, its height, its padding, the gap over the key */

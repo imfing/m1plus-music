@@ -13,6 +13,7 @@ PAD_TOP = 450 - 180
 XX = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'images', 'xx')
 SEARCH_RECENT_FILE = '/mnt/data/m1plus/search-history'
 KBZH_FILE = '/mnt/data/m1plus/keyboard-pinyin'
+KBFR_FILE = '/mnt/data/m1plus/keyboard-french'
 BG_FILE = '/mnt/data/m1plus/appearance-background'
 
 
@@ -33,7 +34,7 @@ def read_utf8(m, addr):
 
 
 class LVSearchMachine(L.LVN):
-    def __init__(self, songs=(), artists=(), albums=(), playlists=(), zh=False, light=False, recent=None):
+    def __init__(self, songs=(), artists=(), albums=(), playlists=(), zh=False, light=False, recent=None, fr=False):
         super().__init__()
         self.class_lists[O['CLASS_ARTISTS']] = [artist_rec(self, a, i + 1) for i, a in enumerate(artists)]
         self.class_lists[O['CLASS_ALBUMS']] = [self.record(album=al, artist=ar, path=f'/mnt/mmc/lib/{i}/1.flac', title=al, rid=i + 1)
@@ -55,6 +56,8 @@ class LVSearchMachine(L.LVN):
         if zh:
             self.fs[KBZH_FILE] = b'1\n'
             self.present.add(SE.PY_DICT_PATH)
+        if fr:
+            self.fs[KBFR_FILE] = b'1\n'
         if light:
             self.fs[BG_FILE] = b'2\n'
         for p in os.listdir(XX):
@@ -155,6 +158,61 @@ def keyboard_tests(ctx):
     # Emptied field turns auto-cap back on
     m.tap_key('A', page='ABC')
     expect(m.kb_text() == 'A', f'auto-cap restored after clear ({m.kb_text()!r})')
+
+
+def caps_tests(ctx):
+    """LVGL keyboard, caps lock: two quick taps on shift."""
+    expect = ctx.expect
+    def shift_ink(m):
+        """The shift key's picture: the frame's pixels inside the key."""
+        x, y = key_pos('shift')
+        f = m.frame()
+        return b''.join(f[((y + dy) * L.W + x - 12) * 4:((y + dy) * L.W + x + 12) * 4] for dy in range(-12, 12))
+    def shift(m, wait=0):
+        m.us += wait * 1000; m.tap_key('shift')
+    def typed(m, text, page, **kw):
+        for c in text: m.tap_key(c, page=page, **kw)
+        return m.kb_text()
+    for light in (False, True):
+        m = open_search(light=light)
+        typed(m, 'A', 'ABC')
+        shift(m, 1000); lit = shift_ink(m)
+        shift(m); lock = shift_ink(m)
+        expect(all(len(set(struct.unpack(f'<{len(p) // 4}I', p))) > 2 for p in (lit, lock)) and lit != lock, f'light={light}: the lit and the locked key have a glyph each, not the same')
+        expect(typed(m, 'BC', 'ABC') == 'ABC', f'two quick taps lock capitals ({m.kb_text()!r})')
+        expect(shift_ink(m) == lock, 'letters keep the lock')
+        m.tap_key('mode'); m.tap_key('5', page='123'); m.tap_key('mode', page='123')
+        m.tap_key('space')
+        expect(typed(m, 'D', 'ABC') == 'ABC5 D', f'so do the 123 page and space ({m.kb_text()!r})')
+        m.tap_at(244, 26); m.tick(2)
+        expect(typed(m, 'EF', 'ABC') == 'EF', f'and the clear button ({m.kb_text()!r})')
+        m.tap_key('del'); m.tap_key('del')
+        expect(typed(m, 'GH', 'ABC') == 'GH', f'and deleting to an empty field ({m.kb_text()!r})')
+        shift(m, 1000)
+        expect(typed(m, 'i', 'abc') == 'GHi', f'one tap ends it ({m.kb_text()!r})')
+    m = open_search()
+    shift(m, 1000); shift(m)
+    expect(typed(m, 'AB', 'ABC') == 'AB', f'an empty field, where shift is on already ({m.kb_text()!r})')
+    shift(m, 1000); shift(m)
+    expect(typed(m, 'C', 'ABC') == 'ABC' and typed(m, 'd', 'abc') == 'ABCd', f'the tap that ends it is not the first of two: one capital ({m.kb_text()!r})')
+    shift(m, 1000); shift(m, 600)
+    expect(typed(m, 'e', 'abc') == 'ABCde', f'slow taps: on and off ({m.kb_text()!r})')
+    shift(m, 1000); typed(m, 'F', 'ABC'); shift(m); typed(m, 'G', 'ABC')
+    expect(typed(m, 'h', 'abc') == 'ABCdeFGh', f'a letter between the taps: no lock ({m.kb_text()!r})')
+    shift(m, 1000); m.tap_at(200, 26); shift(m)
+    expect(typed(m, 'i', 'abc') == 'ABCdeFGhi', f'nor with a tap in the field between them ({m.kb_text()!r})')
+    shift(m, 1000); shift(m)
+    m.call(PSYMS['lvkb_set_text'], a0=m.cstr('x'), count=BIG)
+    expect(typed(m, 'y', 'abc') == 'xy', f'another text ends it ({m.kb_text()!r})')
+    m = open_search(fr=True)
+    typed(m, 'A', 'ABC', lang=True); shift(m, 1000); shift(m)
+    x, y = key_pos('E', page='ABC', lang=True)
+    m.point('down', x, y); m.tick(38); m.point('up', x, y); m.tick(2)
+    expect(typed(m, 'B', 'ABC', lang=True) == 'AÉB', f'an accented capital keeps it ({m.kb_text()!r})')
+    m.tap_key('lang', page='ABC', lang=True)
+    expect(typed(m, 'a', 'abc', lang=True, fr=True) == 'AÉBa', f'the language key ends it ({m.kb_text()!r})')
+    shift(m, 1000); shift(m)
+    expect(typed(m, 'ZA', 'ABC', lang=True, fr=True) == 'AÉBaZA', f'the French layout has it too ({m.kb_text()!r})')
 
 
 def pinyin_tests(ctx):
@@ -438,4 +496,4 @@ def regression_tests(ctx):
                f'{tag} Tinted keyboard backdrop shifts warmer than non-tinted ({px_tint:#x} vs {px_plain:#x})')
 
 
-SECTIONS = [keyboard_tests, pinyin_tests, search_flow_tests, spoken_np_tests, regression_tests]
+SECTIONS = [keyboard_tests, caps_tests, pinyin_tests, search_flow_tests, spoken_np_tests, regression_tests]

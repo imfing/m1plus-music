@@ -62,7 +62,7 @@ def keys_of(pg, page, lang=False, zh=False, go=None, fr=False, tag=None):
     return out
 
 
-def keyboard(pg, im, page, held=None, lang=False, zh=False, go=None, fr=False, tag=None, acc=None, trackpad=False):
+def keyboard(pg, im, page, held=None, lang=False, zh=False, go=None, fr=False, tag=None, acc=None, trackpad=False, caps=False):
     s = pg.s
     keys = keys_of(pg, page, lang, zh, go, fr, tag)
     top = BAR + pg.pad.y
@@ -74,7 +74,7 @@ def keyboard(pg, im, page, held=None, lang=False, zh=False, go=None, fr=False, t
     im.alpha_composite(layer(paint))
     for name, lab, x, y, w, kind in keys:
         node = pg.root.find(name)
-        icon = node.get('style:normal:icon')
+        icon = 'qk_shiftlock' if caps and name == 'kb_shifton' else node.get('style:normal:icon')
         cy = BAR + y + PK.KB_KH / 2
         if icon:
             g = s.img(icon); im.alpha_composite(g, (int(x + (w - g.width) // 2), int(cy - g.height / 2)))
@@ -147,7 +147,7 @@ def strip_bar(s, pg, im, pinyin, cands, hot=None, sx=0):
     im.alpha_composite(tmp)
 
 
-def screen(s, pg, text, page=None, held=None, hint='Shows, e.g. All-In', title='Search', lang=False, zh=False, strip=None, fr=False, tag=None, acc=None, name=False):
+def screen(s, pg, text, page=None, held=None, hint='Shows, e.g. All-In', title='Search', lang=False, zh=False, strip=None, fr=False, tag=None, acc=None, name=False, caps=False):
     """Status bar, the navbar (Back chevron, title), the field and, when page is given, the pad (lang: with the language key, zh: the Chinese layer; strip: (pinyin, candidates) above the pad).
     name: a name entry (KB_DONE), the field on the card's one row as patch/keyboard.c kb_name_row places it, no capsule or magnifier."""
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255))
@@ -179,7 +179,7 @@ def screen(s, pg, text, page=None, held=None, hint='Shows, e.g. All-In', title='
     if page:
         car = pg.root.find('kb_caret')
         ImageDraw.Draw(im).rectangle((cx, BAR + fy + car.y, cx + car.w - 1, BAR + fy + car.y + car.h - 1), fill=rgb(car.get('style:normal:bg_color')))
-        keyboard(pg, im, page, held, lang, zh, fr=fr, tag=tag, acc=acc, go=('Done', False) if name else None)
+        keyboard(pg, im, page, held, lang, zh, fr=fr, tag=tag, acc=acc, go=('Done', False) if name else None, caps=caps)
         if strip: strip_bar(s, pg, im, *strip)
     return im
 
@@ -365,6 +365,7 @@ def main():
               ('Name entry (KB_DONE): Rename Playlist, empty', screen(s, pg, '', 'ABC', hint='Enter a playlist name', title='Rename Playlist', name=True)),
               ('Name entry (KB_DONE): a name typed', screen(s, pg, 'Road Trip', 'abc', title='Rename Playlist', name=True)),
               ('Empty field, shift on', screen(s, pg, '', 'ABC')),
+              ('Capitals locked (two taps on shift)', screen(s, pg, 'WIFI', 'ABC', caps=True)),
               ('Typing, "n" held', screen(s, pg, 'all i', 'abc', held='n')),
               ('123 page', screen(s, pg, 'all in', '123')),
               ('#+= page', screen(s, pg, 'all in', '#+=')),

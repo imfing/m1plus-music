@@ -28,9 +28,16 @@ pad at the bottom of the 450 px window, `#1C1C1E`. White and grey only, no accen
 - **Pages:** lowercase, uppercase, **123** (digits, `- / : ; ( ) $ & @ "`, `. , ? ! '`) and **#+=**
   (`[ ] { } # % ^ * + =`, `_ \ | ~ < > € £ ¥ \``). Every printable ASCII character is typeable.
 - **Shift** is one-shot: an empty field starts on capitals, the first letter returns to lowercase, an
-  emptied field turns it on again. No caps lock. ABC from a symbol page returns to capitals for an
-  empty field, lowercase otherwise. Space is ignored at the start and after a space
+  emptied field turns it on again. ABC from a symbol page returns to capitals for an
+  empty field or while they are locked, lowercase otherwise. Space is ignored at the start and after a space
   (except in a password field or with `KB_LITERAL`).
+- **Caps lock:** a second tap on shift within `KB_CAPS_MS` (400 ms, no other touch between) locks
+  capitals (`kb.caps`; `shift_tap` in the LVGL keyboard, `kb_shift_tap` in the AWTK one), whichever
+  way the first tap went, so it also works on an empty field, where shift is already on. The lit
+  key then shows `qk_shiftlock` (the arrow underlined). Letters, accents, delete, clear and the
+  symbol pages keep the lock; a tap on shift, the language key, a text the page sets
+  (`lvkb_set_text`, `keyboard_set_text`: another field, a recent search, a password's Show / Hide)
+  or a new keyboard ends it. The Chinese layer has no shift, so no lock.
 - **Pop-up:** while a char key is down, `kb_stem` and `kb_pop` (46x50, `#6E6E73`) show the letter.
   Both are window children after the pad (it would clip them) and insensitive for life; only
   visibility changes. A key types when the finger lifts on it.
@@ -167,7 +174,7 @@ variants above the key; a quick tap is unchanged.
 - **Selection:** the first variant starts highlighted; a finger move picks the slot under its x
   (`acc_pick`, clamped to the ends). Lifting types the highlighted variant (UTF-8, whole or not at
   all against the byte limit); abort, background or destroy types nothing. A shifted capital is used
-  up like any letter.
+  up like any letter (not a locked one).
 - **Event order:** stock's `widget_dispatch` (0x6710c8) runs the widget's own `on_event` before the
   handlers bound with `widget_on`, and a button's `on_event` (0x6266ec) emits `EVT_CLICK` for a pointer
   up, so a key's **click arrives before its `EVT_POINTER_UP` handler**. Showing the strip sets `nclick`,
@@ -337,6 +344,6 @@ the page. Used by `se_read_hanzi` ([search](search.md)).
 
 ## Limits
 
-- No caps lock, no number-row variant (rejected), no accents on the Chinese layer or the symbol pages, no fullwidth punctuation on the Chinese layer, no Korean or Japanese
+- No number-row variant (rejected), no accents on the Chinese layer or the symbol pages, no fullwidth punctuation on the Chinese layer, no Korean or Japanese
   layers.
 - Stock's T9 popups in other stock windows are unchanged.

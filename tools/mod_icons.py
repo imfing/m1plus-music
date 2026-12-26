@@ -1017,9 +1017,10 @@ SG_CBADGE = ('sg_cbadge', 28, (0x2C, 0x2C, 0x2E))
 SG_STAR = ('sg_star', 10, 1.25)
 ALBUM += sorted(SONGS_IMAGES) + [SG_HANDLE[0], SG_CFGHANDLE] + list(SG_ADD) + [SG_CBADGE[0], SG_STAR[0]]
 
-# The keyboard page's glyphs (patch/keyboard.c, docs/modules/keyboard.md): shift (outline, white) and shift on (filled, dark on the light key), delete, the field's magnifier (grey) and its clear
-# disc (a dark x on a grey disc), exact canvases; the custom SVGs are Lucide's arrow-big-up and delete. White and grey only.
+# The keyboard page's glyphs (patch/keyboard.c, docs/modules/keyboard.md): shift (outline, white), shift on (filled, dark on the light key) and capitals locked (the same, underlined), delete, the field's magnifier (grey) and its clear
+# disc (a dark x on a grey disc), exact canvases; the custom SVGs are Lucide's arrow-big-up, arrow-big-up-dash and delete. White and grey only.
 KEYBOARD_IMAGES = {'qk_shift': ('+arrow-big-up', (255, 255, 255), 18, 18), 'qk_shifton': ('+arrow-big-up:filled', (0x1C, 0x1C, 0x1E), 18, 18),
+                   'qk_shiftlock': ('+arrow-big-up-dash:filled', (0x1C, 0x1C, 0x1E), 18, 18),
                    'qk_delete': ('+delete', (255, 255, 255), 24, 20), 'qk_mag': ('search', (0x8E, 0x8E, 0x93), 16, 16)}
 KB_CLEAR = ('qk_clear', 'x', (0x1C, 0x1C, 0x1E), 9, 16, (0x63, 0x63, 0x66))   # name, glyph, its colour, its ink px, the disc's diameter, the disc
 ALBUM += sorted(KEYBOARD_IMAGES) + [KB_CLEAR[0]]
