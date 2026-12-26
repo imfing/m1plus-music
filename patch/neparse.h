@@ -8,6 +8,7 @@
 #define NE_ART 256
 #define NE_URL_MAX 512
 #define NE_ROWS_MAX 1000
+#define NE_LIKES_SET_MAX 8192
 
 enum { NE_ROW_SONG = 1, NE_ROW_PLAYLIST, NE_ROW_PODCAST, NE_ROW_PROGRAM, NE_ROW_ALBUM, NE_ROW_ARTIST };
 enum { NE_BADGE_VIP = 1, NE_BADGE_TRIAL = 2, NE_BADGE_PLAYING = 4 };
@@ -64,6 +65,9 @@ int ne_parse_qr_key(const char *j, unsigned n, char *unikey, unsigned cap);
 int ne_parse_account(const char *j, unsigned n, char *uid, unsigned cap, char *nick, unsigned ncap, int *vip);
 /* The playlist.trackIds[] ids (or top-level trackIds[]), up to max, each as its exact text in ids[][NE_ID]; *count gets the number stored. 1 when the array exists. */
 int ne_parse_ids(const char *j, unsigned n, char ids[][NE_ID], int max, int *count);
+/* The liked-songs ids[] of /api/song/like/get into ids (max entries, numeric or digit-string ids, skipping 0 and invalid values): the number stored (0..max), or -1
+ * when the ids array is missing/malformed or ids is NULL / max < 0. */
+int ne_parse_likes(const char *j, unsigned n, unsigned long long *ids, int max);
 /* Parses a list answer of scope into dynamically allocated rows (out must not hold live memory); returns 1 when the expected array exists (even empty), 0 otherwise.
  * Lists stop at NE_ROWS_MAX and mark truncated when more rows (or trackCount > NE_ROWS_MAX) exist. Recent rows are deduplicated by id in first-seen order. */
 int ne_parse_rows(int scope, const char *j, unsigned n, ne_rows_t *out);

@@ -1173,6 +1173,40 @@ static int ne_run_like(ne_job_t *job, ne_result_t *res) {
     return NE_OK;
 }
 
+static int ne_run_likes(ne_job_t *job, ne_result_t *res) {
+    char form[128];
+    int first = 1;
+    form[0] = 0;
+    if (!ne_form_add(form, sizeof form, "uid", job->id, &first)) return NE_ERR;
+    char *body = (char *)0;
+    unsigned len = 0;
+    int e = ne_fetch(job, "/api/song/like/get", form, (const char *)0, 1, (char *)0, 0, &body, &len);
+    if (e != NE_OK) return e;
+    int biz = ne_parse_login_code(body, len);
+    if (biz != -1 && biz != 200) {
+        free(body);
+        return ne_biz_error(biz);
+    }
+    unsigned long long *likes = (unsigned long long *)calloc(NE_LIKES_SET_MAX, sizeof *likes);
+    if (!likes) {
+        free(body);
+        return NE_ERR;
+    }
+    int n = ne_parse_likes(body, len, likes, NE_LIKES_SET_MAX);
+    free(body);
+    if (n < 0) {
+        free(likes);
+        return NE_ERR;
+    }
+    if (!n) {
+        free(likes);
+        return NE_OK;
+    }
+    res->likes = likes;
+    res->nlikes = n;
+    return NE_OK;
+}
+
 static int ne_run_scrobble(ne_job_t *job, ne_result_t *res) {
     (void)res;
     static const char *const actions[2] = {"startplay", "play"};
@@ -1293,6 +1327,9 @@ static void ne_execute(const ne_job_t *job, ne_result_t *res) {
     case NE_KIND_ALBUM_UNSUB:
         e = ne_run_album_unsub((ne_job_t *)job, res);
         break;
+    case NE_KIND_LIKES:
+        e = ne_run_likes((ne_job_t *)job, res);
+        break;
     default:
         e = NE_ERR;
         break;
@@ -1301,6 +1338,7 @@ static void ne_execute(const ne_job_t *job, ne_result_t *res) {
     if (e != NE_OK) {
         if (res->rows.v) ne_rows_free(&res->rows);
         if (res->urls) free(res->urls), res->urls = (ne_url_t *)0, res->nurls = 0;
+        if (res->likes) free(res->likes), res->likes = (unsigned long long *)0, res->nlikes = 0;
     }
 }
 
@@ -1308,6 +1346,7 @@ void ne_result_free(ne_result_t *r) {
     if (!r) return;
     ne_rows_free(&r->rows);
     if (r->urls) free(r->urls);
+    if (r->likes) free(r->likes);
     memset(r, 0, sizeof *r);
 }
 
@@ -1592,6 +1631,14 @@ int ne_api_like(const char *id, int like, unsigned gen) {
     ne_make_job(&j, NE_KIND_LIKE, gen);
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
     j.like = like ? 1 : 0;
+    return ne_enqueue(&j, 1);
+}
+
+int ne_api_likes(const char *uid, unsigned gen) {
+    if (!ne_id_ok(uid, NE_ID)) return NE_ERR;
+    ne_job_t j;
+    ne_make_job(&j, NE_KIND_LIKES, gen);
+    ne_copy(j.id, sizeof j.id, uid, ne_strlen(uid));
     return ne_enqueue(&j, 1);
 }
 

@@ -674,6 +674,52 @@ int ne_parse_ids(const char *j, unsigned n, char ids[][NE_ID], int max, int *cou
     return 1;
 }
 
+int ne_parse_likes(const char *j, unsigned n, unsigned long long *ids, int max) {
+    if (!j || !ids || max < 0) return -1;
+    const char *arr;
+    unsigned al;
+    if (!ne_arr(j, n, "ids", &arr, &al)) return -1;
+    unsigned at = 0;
+    const char *ev;
+    unsigned el;
+    int count = 0;
+    while (pj_next(arr, al, &at, &ev, &el)) {
+        if (count >= max) break;
+        unsigned i = 0;
+        while (i < el && (ev[i] == ' ' || ev[i] == '\t' || ev[i] == '\n' || ev[i] == '\r')) ++i;
+        unsigned e = el;
+        while (e > i && (ev[e - 1] == ' ' || ev[e - 1] == '\t' || ev[e - 1] == '\n' || ev[e - 1] == '\r')) --e;
+        if (i < e && ev[i] == '"') {
+            if (e - i < 2 || ev[e - 1] != '"') continue;
+            ++i;
+            --e;
+        }
+        if (i >= e) continue;
+        unsigned d = i;
+        while (d < e && ev[d] >= '0' && ev[d] <= '9') ++d;
+        if (d != e) continue;
+        while (i < e && ev[i] == '0') ++i;
+        if (i >= e) continue;
+        unsigned sig = e - i;
+        int over = sig > 20;
+        if (sig == 20) {
+            static const char umax[] = "18446744073709551615";
+            for (unsigned k = 0; k < 20; ++k) {
+                if (ev[i + k] != umax[k]) {
+                    if (ev[i + k] > umax[k]) over = 1;
+                    break;
+                }
+            }
+        }
+        if (over) continue;
+        unsigned long long x = 0;
+        for (; i < e; ++i) x = x * 10 + (unsigned)(ev[i] - '0');
+        if (!x) continue;
+        ids[count++] = x;
+    }
+    return count;
+}
+
 int ne_parse_rows_uid(int scope, const char *j, unsigned n, ne_rows_t *out, const char *uid) {
     if (!out) return 0;
     out->v = (ne_row_t *)0;

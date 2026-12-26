@@ -446,8 +446,9 @@ def format_tests(ctx):
 CA = '/etc/m1plus-cacert.pem'
 NE_COOKIE = '/mnt/mmc/.m1plus/netease-cookie'
 NE_IMPORT = '/mnt/mmc/.m1plus/netease-cookie-import.txt'
-RES_SIZE = 276
+RES_SIZE = 284
 K_KEY, K_POLL, K_VERIFY, K_IMPORT, K_LOGOUT, K_ACCOUNT, K_ROWS, K_URLS, K_LIKE, K_SCROBBLE, K_ACCOUNT_LOGIN, K_LYRIC = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+K_LIKES = 16
 NE_OK, NE_ERR, NE_NOWIFI, NE_NOCLOCK, NE_NOCERT, NE_CERT, NE_AUTH, NE_BLOCKED, NE_NOLYRICS = 0, 1, 2, 3, 4, 5, 6, 7, 8
 NL_IDLE, NL_KEY_LOADING, NL_SHOW_QR, NL_SCANNED, NL_EXPIRED, NL_VERIFYING, NL_BLOCKED, NL_ERROR, NL_LOGGED_IN_VIEW = range(9)
 
@@ -495,11 +496,15 @@ def api_take(m):
     rows = [_row(m, p + i * ROW_SIZE) for i in range(n)] if p else []
     up, un = m.word(out + 232), m.word(out + 236)
     urls = [_url(m, up + i * URL_SIZE) for i in range(un)] if up else []
+    lp, ln = m.word(out + 276), m.word(out + 280)
+    likes = list(struct.unpack(f'<{ln}Q', m.u.mem_read(lp, 8 * ln))) if lp and ln else []
     res = {'kind': _s32(m.word(out)), 'gen': m.word(out + 4), 'code': _s32(m.word(out + 8)), 'login_code': _s32(m.word(out + 12)),
            'vip': _s32(m.word(out + 16)), 'unikey': code(out + 20), 'uid': code(out + 84), 'nick': code(out + 116),
-           'song_id': code(out + 240), 'next_offset': m.word(out + 272), 'rows': rows, 'truncated': trunc, 'more': more, 'raw_n': raw_n, 'urls': urls}
+           'song_id': code(out + 240), 'next_offset': m.word(out + 272), 'rows': rows, 'truncated': trunc, 'more': more, 'raw_n': raw_n, 'urls': urls,
+           'likes': likes}
     m.call(PSYMS['ne_result_free'], a0=out, count=2_000_000)
-    res['freed'] = m.word(out + 212) == 0 and m.word(out + 232) == 0
+    res['nlikes'] = ln
+    res['freed'] = m.word(out + 212) == 0 and m.word(out + 232) == 0 and m.word(out + 276) == 0 and m.word(out + 280) == 0
     return res
 
 
@@ -937,6 +942,61 @@ def artist_tests(ctx):
         {'id': 501, 'name': 'Album 1', 'picUrl': 'https://p3.music.126.net/a.jpg'}]})],
         lambda r, m: expect(r['more'] == 0 and r['raw_n'] == 1 and r['next_offset'] == 1,
                             f'artist albums short page without metadata ends ({r["more"]}, {r["next_offset"]})'))
+
+
+def likes_api_tests(ctx):
+    """Liked-songs API: `/api/song/like/get` job, result freeing and the bounded ids parser."""
+    expect = ctx.expect
+    JAR = 'MUSIC_U=token; __csrf=csrf'
+    m = Machine(); buf = m.alloc(8 * 8)
+
+    def parse(j, max_=8):
+        if max_ > 0: m.u.mem_write(buf, bytes(8 * max_))
+        r = _s32(m.call(PSYMS['ne_parse_likes'], a0=m.cstr(j), a1=len(j.encode()), a2=buf, a3=max_, count=20_000_000))
+        ids = list(struct.unpack(f'<{r}Q', m.u.mem_read(buf, 8 * r))) if r > 0 else []
+        return r, ids
+
+    expect(parse('{"code":200,"ids":[1001,"1002",1234567890123]}') == (3, [1001, 1002, 1234567890123]), 'numeric and string ids')
+    expect(parse('{"code":200,"ids":[]}') == (0, []), 'empty ids array succeeds')
+    expect(parse('{"code":200,"ids":[0,-5,12.5,"7x","",null,true,"0008",1e3]}') == (1, [8]), 'invalid ids skipped, leading-zero digits accepted')
+    expect(parse('{"code":200,"ids":[1,2,3,4,5]}', 3)[0] == 3, 'parser stops storing at max')
+    expect(all(parse(j)[0] == -1 for j in ('{"code":200}', '{"code":200,"ids":{}}', 'not json', '{"ids":[1')), 'missing/malformed ids array fails')
+    expect(parse('{"code":200,"ids":[18446744073709551616,-0,"18x"]}') == (0, []), 'overflow and malformed tokens are skipped')
+    one = '{"ids":[1]}'
+    expect(_s32(m.call(PSYMS['ne_parse_likes'], a0=m.cstr(one), a1=len(one), a2=0, a3=8, count=5_000_000)) == -1
+           and _s32(m.call(PSYMS['ne_parse_likes'], a0=m.cstr(one), a1=len(one), a2=buf, a3=-1, count=5_000_000)) == -1,
+           'NULL output and negative max are refused')
+
+    m = api_m([_body({'code': 200, 'ids': [1001, '1002']})], jar=JAR)
+    rr = s32(m.call(PSYMS['ne_api_likes'], a0=m.cstr('42'), a1=7, count=2_000_000))
+    expect(rr == NE_OK and m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'likes job runs')
+    res = api_take(m); req = m.site.reqs[0]
+    expect(res['kind'] == K_LIKES and res['gen'] == 7 and res['code'] == NE_OK and res['likes'] == [1001, 1002] and res['nlikes'] == 2 and res['freed'],
+           f'likes result carries numeric and string ids and frees them ({res})')
+    expect(req['url'] == 'https://interface.music.163.com/api/song/like/get' and form_dict(req) == {'uid': '42'}
+           and cookie_in(req).get('MUSIC_U') == 'token' and hdr(req, 'Referer') == 'https://music.163.com',
+           f'likes request shape ({req["url"]}, {req["form"]})')
+
+    for bad in ('', '1/2', '77?x', 'x' * 32):
+        mm = api_m([], jar=JAR)
+        expect(s32(mm.call(PSYMS['ne_api_likes'], a0=mm.cstr(bad), a1=7, count=2_000_000)) == NE_ERR and not mm.site.reqs
+               and 'pthread_create' not in [c[0] for c in mm.calls], f'likes refuses unsafe uid {bad[:12]!r} before queueing')
+    mm = api_m([_body({'code': 200, 'ids': [1]})], jar=JAR); mm.wifi = -1
+    expect(s32(mm.call(PSYMS['ne_api_likes'], a0=mm.cstr('42'), a1=7, count=2_000_000)) == NE_NOWIFI and not mm.site.reqs,
+           'likes needs Wi-Fi before queueing')
+
+    for label, ans, want, likes in (
+            ('auth 301', _body({'code': 301}), NE_AUTH, []),
+            ('blocked -462', _body({'code': -462}), NE_BLOCKED, []),
+            ('missing ids', _body({'code': 200}), NE_ERR, []),
+            ('HTTP 500', {'rc': 0, 'code': 500, 'body': b''}, NE_ERR, []),
+            ('empty ids', _body({'code': 200, 'ids': []}), NE_OK, [])):
+        mm = api_m([ans], jar=JAR)
+        rr = s32(mm.call(PSYMS['ne_api_likes'], a0=mm.cstr('42'), a1=7, count=2_000_000))
+        expect(rr == NE_OK and mm.call(PSYMS['ne_api_step'], count=100_000_000) == 1, f'likes {label} job runs')
+        res = api_take(mm)
+        expect(res is not None and res['kind'] == K_LIKES and res['gen'] == 7 and res['code'] == want and res['likes'] == likes and res['freed'],
+               f'likes {label}: code {want} and freed ({res})')
 
 
 def login_tests(ctx):
@@ -9346,6 +9406,6 @@ def audit2_fix_tests(ctx):
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
-            cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
+            likes_api_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
             cached_group_tests, audit_fix_tests, audit2_fix_tests]

@@ -27,7 +27,8 @@ enum {
     NE_KIND_LYRIC,
     NE_KIND_DL_URLS,
     NE_KIND_ALBUM_SUB,
-    NE_KIND_ALBUM_UNSUB
+    NE_KIND_ALBUM_UNSUB,
+    NE_KIND_LIKES
 };
 
 typedef struct {
@@ -44,6 +45,8 @@ typedef struct {
     int nurls;
     char song_id[NE_ID];
     int next_offset; /* paged row scopes: the offset of the next page */
+    unsigned long long *likes; /* NE_KIND_LIKES: the account's liked song ids (allocated, freed with the result) */
+    int nlikes;
 } ne_result_t;
 
 void ne_result_free(ne_result_t *r);
@@ -65,6 +68,7 @@ int ne_api_dl_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_album_sub(const char *id, unsigned gen);
 int ne_api_album_unsub(const char *id, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
+int ne_api_likes(const char *uid, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);
 int ne_api_lyric(const char *id, unsigned gen);
 int ne_api_take(ne_result_t *out);
