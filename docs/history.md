@@ -43,6 +43,8 @@ and [UI reference](ui.md).
   settings with Home Sections, a weighted Daily Mix, tag lyrics and podcast Auto-Delete Played.
 - **1.14.0:** NetEase Cloud Music direct streaming, search, playlists, podcasts, synced lyrics,
   cover cache and off-screen cache optimizations; Card Script and Wi-Fi Transfer fixes.
+- **1.15.0:** NetEase liked-song stars in lists and the queue, My Music Favorites with
+  liked-playlist resolution and unlike pruning.
 
 ## Device findings
 
