@@ -9508,10 +9508,13 @@ def download_ui_tests(ctx):
     page_click(m, 'rp_item3')
     expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2, 'the playlist Download queues all song rows')
     page_click(m, 'btn_return'); page_click(m, 'btn_return')
-    # root shows Downloads while the queue is non-empty
+    # root shows Downloads while the queue is non-empty (Cached Songs is below it in the scrolled list)
     texts = paint_text(m)
-    expect('Downloads' in texts and 'Cached Songs' in texts and texts.index('Downloads') < texts.index('Cached Songs'),
-           f'the root shows Downloads before Cached Songs when a download is queued ({texts})')
+    off = max(0, m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H']) - O['GRID_VIEW_H'])
+    bottom_texts = paint_text(m, off)
+    expect('Downloads' in texts and 'Cached Songs' in bottom_texts
+           and bottom_texts.index('Downloads') < bottom_texts.index('Cached Songs'),
+           f'the root shows Downloads before Cached Songs when a download is queued ({texts}, {bottom_texts})')
     page_tap(m, text_y(m, 'Downloads'))
     t = paint_text(m)
     expect('Song A' in t and 'Song B' in t and 'Waiting' in t, f'Downloads lists queued songs with their state ({t})')
