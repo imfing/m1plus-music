@@ -204,5 +204,26 @@ extern int rd_notice(const char *path, int mode);
 
 extern int radio_open(void); /* patch/radiopage.c: Radio's stations page */
 enum { RD_AT_MY, RD_AT_RECENT, RD_AT_SEARCH };
+/* What patch/radiopage.c's rules give the page drawn by LVGL (patch/lvradio.c, docs/modules/lvgl.md "Radio"). */
+enum { RR_NOW, RR_MY, RR_RECENT, RR_BROWSER, RR_TOP, RR_COUNTRY, RR_GENRE, RR_N }; /* the menu rows */
+#define RP_WAIT_LOGO 32 /* 250 ms ticks a directory fetch waits for our own logo job to end (about 8 s) */
+#define RP_WAIT_POD 80 /* and for a podcast job (about 20 s) */
+const char *rp_row_text(int row);
+const char *rp_row_icon(int row);
+int rp_menu_rows(int dir, int *rows);
+int rp_path(int row, const rd_list_t *pick, int i, int genre, char *path, unsigned n);
+void rp_pick_sort(rd_list_t *l);
+void rp_ranks(const rd_list_t *l, int n, unsigned char *rank);
+const char *rp_err_text(int e);
+int rp_remove_one(const rd_list_t *l, int i);
+int rp_import(void);
+int rp_clear_recent(void);
+unsigned rp_url_host(const char *url, char *out, unsigned n);
+int rp_url_ok(const char *s);
+void rp_art_card(void *win, unsigned *px, int s);
+int lvradio_open(void); /* 0 once it is up */
+int lvradio_open_at(int where); /* 0 once it is up or uncovered */
+void lvradio_yield(void); /* the AWTK page opens: a fetch of the LVGL page's is dropped */
+
 /* The Radio page opened on My Stations, Recently Played or the Radio Browser's search (Back returns to the root); a page already in the stack is uncovered and used from its root. 0 once it is up, -1 when it could not open. */
 extern int radio_open_at(int where);

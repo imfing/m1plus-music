@@ -30,6 +30,7 @@ static struct {
     int done, kind, res, sent, rej,
         auth; /* a result that was polled and is not shown yet (auth: scrobup_auth, the services that refused) */
     char last[SU_UP_LINE]; /* the upload record's last line, read when the page opens and when a job ended ("" none) */
+    unsigned char page_ref[3]; /* open page instances per scrobble page (supports nested LVGL Settings windows) */
 } lbs __attribute__((section(".scratch")));
 
 static int lb_tick(const void *timer);
@@ -77,17 +78,24 @@ static int lb_is(const char *p, const char *e, const char *w) {
     return p == e && !*w;
 }
 
+/* Advance cursor o inside a buffer of n bytes after snprintf returned r, clamped to n - 1. */
+static unsigned lb_adv(unsigned o, unsigned n, int r) {
+    if (r <= 0 || o >= n) return o < n ? o : (n ? n - 1 : 0);
+    return (unsigned)r < n - o ? o + (unsigned)r : n - 1;
+}
+
 /* The page's one note under Auto Upload / Upload Scrobbles: its text and, when a record exists, "Last upload: Today 14:32 · Failed, 3 sent to ListenBrainz" (local time; no time
  * for a clock that was never set). The record is "2026-11-16T14:32:05Z auto ok listenbrainz=12 lastfm=12 rejected=0". */
 static void lb_note_text(char *out, unsigned n) {
     static const char *const mon[12] = {"Jan %d", "Feb %d", "Mar %d", "Apr %d", "May %d", "Jun %d",
                                         "Jul %d", "Aug %d", "Sep %d", "Oct %d", "Nov %d", "Dec %d"};
-    char when[48], part[96], res[8];
+    char when[64], part[160], res[8];
     int y, mo, d, hh, mm, ss, cnt[2] = {-1, -1}, k, w, field = 0;
     long t, now = time((long *)0);
     const char *p = lbs.last, *e;
     const int *q;
     unsigned o;
+    if (!n) return;
     snprintf(out, n, "%s", TR("Uploads when Wi-Fi is connected."));
     if (strlen(p) < 24 || p[4] != '-' || p[7] != '-' || p[10] != 'T' || p[13] != ':' || p[16] != ':' || p[19] != 'Z')
         return;
@@ -131,7 +139,8 @@ static void lb_note_text(char *out, unsigned n) {
             else
                 snprintf(when, sizeof when, TR(mon[lt[4] < 0 || lt[4] > 11 ? 0 : lt[4]]), lt[3]);
             w = (int)strlen(when);
-            snprintf(when + w, sizeof when - (unsigned)w, " %02d:%02d", lt[2], lt[1]);
+            if ((unsigned)w + 1 < sizeof when)
+                snprintf(when + w, sizeof when - (unsigned)w, " %02d:%02d", lt[2], lt[1]);
         }
     }
     part[0] = 0;
@@ -139,35 +148,30 @@ static void lb_note_text(char *out, unsigned n) {
         snprintf(part, sizeof part, TR("%d sent to ListenBrainz and Last.fm"), cnt[0]);
     else {
         o = 0;
-        if (cnt[0] > 0) o += (unsigned)snprintf(part + o, sizeof part - o, TR("%d sent to ListenBrainz"), cnt[0]);
+        if (cnt[0] > 0)
+            o = lb_adv(o, sizeof part, snprintf(part + o, sizeof part - o, TR("%d sent to ListenBrainz"), cnt[0]));
         if (cnt[1] > 0) {
-            if (o) o += (unsigned)snprintf(part + o, sizeof part - o, ", ");
-            snprintf(part + o, sizeof part - o, TR("%d sent to Last.fm"), cnt[1]);
+            if (o && o + 1 < sizeof part) o = lb_adv(o, sizeof part, snprintf(part + o, sizeof part - o, ", "));
+            if (o + 1 < sizeof part) snprintf(part + o, sizeof part - o, TR("%d sent to Last.fm"), cnt[1]);
         }
     }
     o = (unsigned)strlen(out);
-    o += (unsigned)snprintf(out + o, n - o, " %s: ", TR("Last upload"));
-    if (when[0]) o += (unsigned)snprintf(out + o, n - o, "%s \xc2\xb7 ", when);
+    if (o + 1 < n) o = lb_adv(o, n, snprintf(out + o, n - o, " %s: ", TR("Last upload")));
+    if (when[0] && o + 1 < n) o = lb_adv(o, n, snprintf(out + o, n - o, "%s \xc2\xb7 ", when));
     if (strcmp(res, "ok")) {
         const char *w = TR("Card error");
         if (!strcmp(res, "fail"))
             w = TR("Failed");
         else if (!strcmp(res, "auth"))
             w = TR("Refused");
-        o += (unsigned)snprintf(out + o, n - o, "%s%s", w, part[0] ? ", " : "");
+        if (o + 1 < n) o = lb_adv(o, n, snprintf(out + o, n - o, "%s%s", w, part[0] ? ", " : ""));
     } else if (!part[0])
         snprintf(part, sizeof part, "%s", TR("Nothing sent"));
-    if (o < n) snprintf(out + o, n - o, "%s", part);
+    if (o + 1 < n) snprintf(out + o, n - o, "%s", part);
 }
 
-/* patch/m1plus.c page_refresh: the Scrobbling page's note (pod_note1_t) from the record read last. */
-void lb_note(void *win) {
-    char t[256];
-    void *w = widget_lookup(win, "pod_note1_t", 1);
-    if (!w) return;
-    lb_note_text(t, sizeof t);
-    widget_set_text_utf8(w, t);
-}
+/* LVGL Settings (patch/lvset.c): the Scrobbling page's note from the record read last. */
+void lb_note_str(char *out, unsigned n) { lb_note_text(out, n); }
 
 void lb_row_text(char *out, unsigned n) {
     char name[SU_NAME];
@@ -332,28 +336,26 @@ void lb_upload_tap(void) {
     pod_lb_refresh();
 }
 
-static int lb_on_destroy(void *ctx, void *e) {
-    (void)e;
-    lbs.pages &= ~(int)(long)ctx;
+void lb_closed(int page) {
+    if (page >= 0 && page < 3 && lbs.page_ref[page] > 0) --lbs.page_ref[page];
+    if (page < 0 || page >= 3 || !lbs.page_ref[page]) lbs.pages &= ~(1 << page);
     if (!lbs.pages) m1_timer_stop(&lbs.timer); /* a job that still runs is polled when a page opens again */
-    return RET_OK;
 }
 
-/* Back in front (patch/m1plus.c on_page_fg, the one EVT_WINDOW_TO_FG handler of the scrobble pages). */
+/* Back in front (patch/lvset.c lvs_front). */
 void lb_on_front(void) { lb_watch(); }
 
 /* A page opens (0 the Scrobbling page, 1 ListenBrainz, 2 Last.fm): the card's scrobble.ini is read again (a computer may have changed it; only here and at an Upload
  * Scrobbles tap, never from the timer or when a page comes back in front), and an account no check has confirmed yet is asked of the service: the page's own first, the
- * other one when that needs no check (lb_show asks Last.fm after a ListenBrainz check). */
+ * other one when that needs no check (lb_show asks Last.fm after a ListenBrainz check).
+ * The caller balances this with lb_closed(page) on page exit. */
 void lb_opened(void *win, int page) {
     char was[SU_NAME], now[SU_NAME], lwas[SU_NAME], lnow[SU_NAME];
     int had, has, bad, job, lst;
+    (void)win;
+    if (page >= 0 && page < 3) ++lbs.page_ref[page];
     lbs.pages |= 1 << page;
     lb_last_load();
-    if (!page)
-        lb_note(
-            win); /* the page's first refresh came before this read, and nothing below refreshes it when the account is as it was */
-    widget_on(win, EVT_DESTROY, lb_on_destroy, (void *)(long)(1 << page));
     lb_poll();
     had = scrobup_account(was, sizeof was), bad = scrobup_invalid(), job = lbs.job,
     lst = scrobup_lastfm(lwas, sizeof lwas);

@@ -19,7 +19,7 @@
 #define PD_GAP_TITLE 10 /* the title's last line to the show row */
 #define PD_SHOW_H 40 /* the show row: a rounded cover, the show's name, a chevron */
 #define PD_COVER 32 /* the show row's cover, at x PD_X, centred in the row */
-#define PD_COVER_R 6
+#define PD_COVER_R 5
 #define PD_SHOW_TEXT_X 58 /* the show's name: x and width (it ends at x 278, 10 px before the shared chevron) */
 #define PD_SHOW_TEXT_W 220
 #define PD_SHOW_TEXT_H 22 /* the name's line, centred in the row */
@@ -57,13 +57,6 @@ typedef struct {
 void pd_date(char *out, unsigned size, const char *when, unsigned dur, unsigned length);
 /* text (paragraphs split by newlines) wrapped to PD_W in the style label st into d->text / d->dl / d->dy / d->nl, the first line's top at y; returns the y under the last line. */
 int pd_paras(pd_t *d, void *st, const char *text, int y);
-/* The page's texts: title in st_title, the show's name in st_meta (cut with an ellipsis to PD_SHOW_TEXT_W), the date line, and the description in st_desc (empty desc: the hint text instead, in the meta
- * style). has_pill: the pill row is there (the page puts the pill and the "..." at y_pill). */
-void pd_make(pd_t *d, void *st_title, void *st_meta, void *st_desc, const char *title, const char *show,
-             const char *date, const char *desc, const char *hint, int has_pill);
 /* s (n chars) in at most maxl lines of room px in the style label st, the lines as (start, length) into s (an ellipsis closes the last line when text is left); d only holds the advances' cache
  * (Find Cover & Lyrics wraps a lyrics text line by line with it). */
 int pd_lines(pd_t *d, void *st, unsigned *s, int n, int room, int maxl, pw_line_t *out);
-/* The texts of the page at scroll offset off, each wholly inside the 400 px view or not at all (AWTK does not clip): datex is where the date starts (after the badges). */
-void pd_paint(void *canvas, const pd_t *d, int off, void *st_date, void *st_title, void *st_meta, void *st_desc,
-              int datex);

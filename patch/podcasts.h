@@ -170,6 +170,96 @@ void pc_restart(unsigned hash);
  * at *idx, the old queue destroyed. NULL when nothing but podcasts was in it (the old queue destroyed too). */
 void *pc_strip(void *queue, int *idx);
 
+/* patch/podcasts.c, shared with the LVGL page (patch/lvpods.c): the sheets' rows, the pills' kinds, the texts and the acts
+ * on a show and an episode given to them; `root` is the Podcasts folder, `dir` the show's. */
+enum {
+    SR_SPEED = 0,
+    SR_REFRESH,
+    SR_SELECT,
+    SR_MARKALL,
+    SR_UNSUB,
+    SR_DL,
+    SR_RM,
+    SR_MARK,
+    SR_UNMARK,
+    SR_IMPORT,
+    SR_DELPLAYED,
+    SR_EXPORT,
+    SR_SAVE,
+    SR_ORDER,
+    SR_FILTER,
+    SR_PAUSE,
+    SR_RESUME,
+    SR_RETRY,
+    SR_CANCEL,
+    SR_PLAY,
+    SR_GOSHOW,
+    SR_PLAYLATEST,
+    SR_PIN
+}; /* tools/pod_ui.py PS_SHEET_ROWS */
+enum {
+    PK_PLAY = 0,
+    PK_RESUME,
+    PK_DOWN,
+    PK_RING,
+    PK_PAUSED,
+    PK_RETRY,
+    PK_SUB
+}; /* a state pill's kind: the first two are filled (play-type), the others outlined (download-type); the preview's Subscribe (white) has no glyph */
+typedef struct { /* the Downloaded row's totals: the folders walked, one show a step */
+    int next, on, ok;
+    unsigned sum_kb, sum_parts, kb, parts, gen;
+} pg_tot_t;
+int pg_join_in(const char *root, char *out, unsigned size, const char *dir, const char *file); /* 0: too long */
+int pg_filter_vis(const char *root, const char *dir, const pc_ep_t *eps, int n, int f, unsigned short *vis);
+void pg_note(const char *root, const char *dir, const pc_ep_t *e, char *out); /* out: PF_NOTE + 1 bytes */
+int pg_more_text(unsigned show, const char *idle, char *out, unsigned size); /* See All's line; 1: the job is on */
+int pg_refresh_start(const char *root, const pc_show_t *shows, int nshows, int only_new, int one);
+void pg_refresh_result(char *msg, unsigned size);
+void pg_dl_progress(char *out, unsigned size, unsigned got, unsigned total);
+int pg_dl_line(unsigned key, int part, char *out, unsigned size); /* an In Progress row's */
+void pg_dl_discard(unsigned key, char *path, unsigned size, int whole);
+void pg_kb_text(char *out, unsigned size, unsigned kb);
+int pg_dld_tail(unsigned hash, unsigned dur, unsigned pub, unsigned kb, char *tail, unsigned size); /* 1: played */
+void pg_store_line(unsigned n, unsigned kb, int done, int free_ok, unsigned free_kb, int (*fits)(const char *text),
+                   char *out, unsigned size);
+void pg_deleted_toast(int n, int kept, unsigned freed, int (*fits)(const char *text));
+void pg_export_shows(const char *root, const pc_show_t *shows, int nshows);
+void pg_caption(const pc_show_t *s, char *out, unsigned size, int (*fits)(const char *text));
+void pg_line_text(const pc_show_t *shows, int n, char *out, unsigned size);
+void pg_cont_left(unsigned hash, char *out, unsigned size);
+void pg_tot_start(pg_tot_t *t, int nshows);
+int pg_tot_step(pg_tot_t *t, const char *root, const pc_show_t *shows, int nshows); /* 1: the scan has just ended */
+void pg_lib_dl_sub(const pc_show_t *shows, int n, const pg_tot_t *t, int (*fits)(const char *text), char *out,
+                   unsigned size);
+void pg_lib_subs_sub(const pc_show_t *shows, int n, char *out, unsigned size);
+void pg_lib_saved_sub(int saved, char *out, unsigned size);
+int pg_saved_read(const char *root, unsigned *h, unsigned *d); /* h, d: NULL only counts */
+const char *pg_cover_url(const char *root, const pc_show_t *s, char *url, unsigned size);
+unsigned pg_ep_key(const pc_ep_t *e);
+unsigned pg_ep_hash(const char *root, const char *dir, const pc_ep_t *e);
+int pg_ep_state(const char *root, const char *dir, const pc_ep_t *e); /* PC_NEW / PC_PROGRESS / PC_DONE */
+void pg_pill_base(const char *dir, const pc_ep_t *e, int *kind, int *ring, char *out, unsigned size);
+void pg_latest_label(const char *dir, const pc_ep_t *e, int *kind, int *ring, char *label, unsigned size);
+const char *pg_status_word(int code), *pg_dl_word(int code), *pg_order_name(int oldest), *pg_filter_name(int f);
+extern const char *const pg_speed_name[PC_SPEEDS];
+int pg_speed_next(unsigned show);
+int pg_rows_show(int *rows, int filter, int feed, int select, int unplayed, int pin);
+int pg_rows_ep(int *rows, const pc_ep_t *e, int saved, int hashed, int done, int file);
+int pg_rows_tile(int *rows, int latest, int feed, int unplayed);
+void pg_dl_label(const pc_ep_t *e, char *out, unsigned size);
+int pg_playing(const char *path);
+void pg_dl_toggle(const char *root, const char *dir, const char *file);
+int pg_remove_ep(const char *root, const char *dir, const pc_ep_t *e); /* 0: kept */
+int pg_save_state(const char *root, const pc_show_t *s, const pc_ep_t *e); /* -1: it cannot be saved */
+void pg_save_toggle(const char *root, const pc_show_t *s, const pc_ep_t *e);
+int pg_any_unplayed(const char *root, const char *dir, const pc_ep_t *eps, const unsigned short *vis, int n);
+void pg_mark_list(const char *root, const char *dir, const pc_ep_t *eps, const unsigned short *vis, int n);
+void pg_pin_toggle(const pc_show_t *s);
+int pg_unsub_ok(const pc_show_t *s);
+int pg_unsub_core(const char *root, const pc_show_t *s, pc_ep_t *eps, int neps, char *dir);
+void pg_awake_arm(void); /* the downloads' timer, while either page is up */
+
 /* patch/podcasts.c: the queue of a show's local episodes, set up as an episode start does. */
 void *pg_episode_queue(const char *root, const pc_show_t *s, const pc_ep_t *eps, int neps, int at, int *idx);
 int podcasts_open(void); /* the shows on the card and their episodes */
@@ -180,24 +270,7 @@ int podcasts_open_show(unsigned hash);
 int podcasts_play_latest(unsigned hash);
 int podcasts_goto(
     const char *path,
-    int notes); /* the Control Center's shortcuts: the Shows level (path 0), the Show page of the episode path, or (notes) its own page */
-void pg_relight(void); /* the open cover-tinted pages tint again (see ab_relight, patch/entries.h) */
-int pg_has_tone(void); /* the Show page shows a cover's tone now (not the shows list or an episode) */
-
-/* The Show page's list for the search inside the show (patch/pcfind.c): the episodes in the show's order, whether one is played, the open show's key, and the episode page of episode i opened on the
- * Show page (1; 0 when it will not: Back from it opens the search again). */
-int pg_find_count(void);
-const pc_ep_t *pg_find_ep(int i);
-int pg_find_played(int i);
-unsigned pg_find_show(void);
-int pg_find_pick(int i);
-int pg_find_more(char *out, unsigned size);
-void pg_find_more_tap(void);
-int pg_find_sync(void);
+    int notes); /* the Control Center's shortcuts: the Shows level (path 0), or the Show page of the episode path */
 
 /* The slot of a key in the resume ring: 0 the most recently played, -1 absent (patch/pcmodel.c; the Audiobooks model, patch/bkmodel.c, finds a book's current part with it). */
 int pc_recent_rank(unsigned hash);
-
-/* A named image of the theme (a w x h RGBA tile such as pod_ic_discovertile) decoded WITH its alpha into a bitmap of ours (the image manager's copy is dropped at once); NULL when it cannot be made. The caller
- * bitmap_destroy's it. The Podcasts Library rows' tiles, and the Audiobooks Library's LibriVox row (patch/bkpage.c). */
-void *pg_rgba_win(void *win, const char *name, unsigned w, unsigned h);
