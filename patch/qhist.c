@@ -230,3 +230,56 @@ int qhist_clear(void) {
     if (!m1_card_mounted() || home_off()) return -1;
     return m1_card_write(CARD_DIR, QH_FILE, QH_MAGIC, sizeof QH_MAGIC - 1, "", 0) >= 0 ? 0 : -1;
 }
+
+char *qhist_raw(unsigned *len) {
+    unsigned n = 0, m = sizeof QH_MAGIC - 1;
+    int whole = 0;
+    char *buf;
+    *len = 0;
+    buf = qh_read(&n, &whole);
+    if (!buf) return (char *)0;
+    while (n && buf[n - 1] != '\n') --n;
+    if (!n) {
+        free(buf);
+        return (char *)0;
+    }
+    if (!whole) {
+        unsigned first = 0;
+        while (first < n && buf[first] != '\n') ++first;
+        if (first + 1 >= n) {
+            free(buf);
+            return (char *)0;
+        }
+        {
+            unsigned body = n - (first + 1);
+            char *out = calloc(1, m + body);
+            if (!out) {
+                free(buf);
+                return (char *)0;
+            }
+            memcpy(out, QH_MAGIC, m);
+            memcpy(out + m, buf + first + 1, body);
+            free(buf);
+            *len = m + body;
+            return out;
+        }
+    }
+    if (n <= m || !qh_same(buf, QH_MAGIC, m)) {
+        free(buf);
+        return (char *)0;
+    }
+    *len = n;
+    return buf;
+}
+
+int qhist_restore(const char *raw, unsigned len) {
+    char *cur;
+    unsigned clen = 0, m = sizeof QH_MAGIC - 1, tail_off = 0, tail_len = 0;
+    int whole = 0, r;
+    if (!raw || !len || !m1_card_mounted() || home_off()) return -1;
+    cur = qh_read(&clen, &whole);
+    if (cur && whole && clen > m && qh_same(cur, QH_MAGIC, m)) tail_off = m, tail_len = clen - m;
+    r = m1_card_write(CARD_DIR, QH_FILE, raw, len, tail_len ? cur + tail_off : "", tail_len);
+    free(cur);
+    return r >= 0 ? 0 : -1;
+}
