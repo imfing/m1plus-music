@@ -11,44 +11,15 @@
  */
 #include "offsets.inc"
 #include "stock.h"
-#include "home.h"
 #include "common.h"
 #include "covercache.h"
 #include "durations.h"
-#include "grid.h"
-#include "i18n.h"
-#include "pcdetail.h"
 #include "songinfo.h"
 #include "sbsrc.h"
+#include "lvextra_pages.h"
 
-#define GI_X 16 /* the pairs' left edge and width */
-#define GI_W 288
-#define GI_TOP 16 /* the header: the cover's top and side, the texts beside it */
-#define GI_COVER 96
-#define GI_TX 124
-#define GI_TW 180
-#define GI_HEAD_PITCH 26 /* the title (22 px), at most two lines */
-#define GI_HEAD_LINES 2
-#define GI_SUB_PITCH 20 /* the artist and the album (16 px), one line each */
-#define GI_KEY_PITCH 18 /* a pair's label (14 px) */
-#define GI_VAL_PITCH 22 /* and its value (18 px) */
-#define GI_HEAD_GAP 16 /* under the cover */
-#define GI_PAIR_GAP 10 /* (Format to Size fit above the fold, Path's label peeks under them) */
-#define GI_BOTTOM 20
-#define GI_VIEW_H 400 /* the list under the navbar */
-#define GI_SRC 1100 /* wide chars of one text (a longer one ends there, with an ellipsis where the lines end) */
-#define GI_WIDE 3600 /* wide chars kept in all */
-#define GI_LINES 120 /* wrapped lines kept */
-#define GI_WRAP 40 /* lines one text may take */
+#define GI_SRC 1100
 #define GI_HEAD_BYTES 2048 /* the file's first bytes read, and the bytes after an ID3v2 tag */
-
-enum { K_HEAD, K_SUB, K_KEY, K_VAL };
-
-typedef struct {
-    int off; /* the line's first char in gi.lw */
-    short len, y; /* chars; top in content coordinates */
-    unsigned char kind;
-} gi_ln_t;
 
 /* What the file's first bytes say. */
 typedef struct {
@@ -57,24 +28,7 @@ typedef struct {
     int flac;
 } gi_head_t;
 
-static struct {
-    void *win, *sv, *view, *fade, *st[4]; /* st: the four text styles (title, artist and album, label, value) */
-    unsigned *lw; /* the texts, wide, one NUL after each */
-    gi_ln_t *ln;
-    pd_t *d; /* only its advances' cache */
-    grid_t g; /* the cover: one tile */
-    int nln, nw, h, fade_on;
-} gi __attribute__((section(".scratch")));
-
 #define GI_I(w, off) (*(int *)((char *)(w) + (off)))
-
-static void gi_free(void) {
-    grid_free(&gi.g);
-    free(gi.lw);
-    free(gi.ln);
-    free(gi.d);
-    gi.lw = (unsigned *)0, gi.ln = (gi_ln_t *)0, gi.d = (pd_t *)0;
-}
 
 /* ---- the file's first bytes */
 static int gi_eq(const unsigned char *b, const char *s, unsigned n) {
@@ -279,40 +233,6 @@ static void gi_format_text(char *out, const char *path) {
     if (*dot) out[0] = 0; /* (a longer one is not an extension) */
 }
 
-/* ---- the lines */
-/* One text as lines of the given kind from y; the y under it. Cut where the tables are full. */
-static int gi_put(const char *text, int kind, int y) {
-    static const short pitch[4] = {GI_HEAD_PITCH, GI_SUB_PITCH, GI_KEY_PITCH, GI_VAL_PITCH};
-    pw_line_t pl[GI_WRAP];
-    unsigned *w = gi.lw + gi.nw;
-    unsigned len = 0;
-    int n, k, nl, maxl = kind == K_HEAD ? GI_HEAD_LINES : kind == K_VAL ? GI_WRAP : 1;
-    if (!gi.lw || !gi.ln || !gi.d || gi.nw + GI_SRC + 2 >= GI_WIDE || gi.nln + GI_WRAP >= GI_LINES) return y;
-    while (text[len] && len < 4u * GI_SRC) ++len;
-    tk_utf8_to_utf16_ex(text, len, w, GI_SRC);
-    for (n = 0; n < GI_SRC && w[n]; ++n) {
-    }
-    w[n] = 0;
-    if (!n) return y;
-    nl = pd_lines(gi.d, gi.st[kind], w, n, kind <= K_SUB ? GI_TW : GI_W, maxl, pl);
-    for (k = 0; k < nl; ++k) {
-        gi.ln[gi.nln].off = gi.nw + pl[k].start, gi.ln[gi.nln].len = pl[k].len;
-        gi.ln[gi.nln].y = (short)y, gi.ln[gi.nln].kind = (unsigned char)kind;
-        ++gi.nln;
-        y += pitch[kind];
-    }
-    gi.nw += n + 1;
-    return y;
-}
-
-/* A label over its value; nothing for an empty value. */
-static int gi_pair(const char *key, const char *val, int y) {
-    if (!val[0]) return y;
-    y = gi_put(key, K_KEY, y);
-    y = gi_put(val, K_VAL, y);
-    return y + GI_PAIR_GAP;
-}
-
 typedef struct {
     char title[200], artist[200], album[200], path[GI_SRC];
     int cue_start, cue_end;
@@ -322,21 +242,41 @@ typedef struct {
     sba_track_t t;
 } gi_rec_t;
 
-/* The title, artist and album beside the cover, centred on its height, then the pairs. */
-static void gi_build(const gi_rec_t *r) {
-    char fmt[16], rate[32], bits[16], key[96], val[64], br[24], dur[16], size[24];
+static void gi_copy(char *out, unsigned n, const char *s) { snprintf(out, n, "%s", s ? s : ""); }
+
+/* Extract track strings and remote/CUE fields from rec; resolve album cover key only when want_cover != 0. */
+static void gi_extract(void *rec, gi_rec_t *r, int want_cover) {
+    char url[80];
+    gi_copy(r->path, sizeof r->path, cc_str(rec, REC_PATH));
+    gi_copy(r->title, sizeof r->title, cc_str(rec, REC_TITLE)[0] ? cc_str(rec, REC_TITLE) : cc_str(rec, REC_NAME));
+    gi_copy(r->artist, sizeof r->artist, cc_str(rec, REC_ARTIST));
+    gi_copy(r->album, sizeof r->album, cc_str(rec, REC_ALBUM));
+    r->cue_start = GI_I(rec, REC_CUE_START), r->cue_end = GI_I(rec, REC_CUE_END);
+    if (sbs_track(
+            rec, &r->t)) { /* a Navidrome track: its path is the local file (when downloaded), nothing else is a file */
+        r->remote = 1, r->ckey = 0;
+        if (!sba_dl_path(r->t.id, r->path, sizeof r->path)) r->path[0] = 0;
+        if (want_cover && sba_track_cover(r->t.album_id, r->t.cover, r->cover, sizeof r->cover, 0) != 1)
+            r->cover[0] = 0; /* (the album's file; never asks) */
+    } else if (want_cover) {
+        /* the cover: the file of the track's own artist and album, else the library album record of that name's (a collab shows the album's cover): one targeted query, none when the
+         * own file is there or the track has no album tag; a record with no file shows the placeholder like the own key */
+        r->ckey = cc_album_key(rec);
+        if (!cc_url(url, r->ckey)) {
+            unsigned rep = cc_album_rep_key(cc_str(rec, REC_ALBUM));
+            if (rep) r->ckey = rep;
+        }
+    }
+}
+
+/* Probe format, sample rate, bit depth, bitrate, duration and file size from r into formatted strings. */
+static void gi_probe_fields(const gi_rec_t *r, char fmt[16], char rate[32], char bits[16], char br[24], char dur[16],
+                            char size[24]) {
     gi_head_t h;
     unsigned sec = 0;
     long sz;
-    int y, i, whole = r->cue_start <= 0 && r->cue_end <= r->cue_start, cue_dur = r->cue_end > r->cue_start;
-    gi.nln = gi.nw = 0;
-    y = gi_put(r->title, K_HEAD, 0);
-    y = gi_put(r->artist, K_SUB, y);
-    y = gi_put(r->album, K_SUB, y);
-    for (i = 0; i < gi.nln; ++i)
-        gi.ln[i].y = (short)(gi.ln[i].y + GI_TOP + (GI_COVER - y) / 2); /* (y is the block's height: it started at 0) */
-    y = GI_TOP + GI_COVER + GI_HEAD_GAP;
-
+    int whole = r->cue_start <= 0 && r->cue_end <= r->cue_start, cue_dur = r->cue_end > r->cue_start;
+    fmt[0] = rate[0] = bits[0] = br[0] = dur[0] = size[0] = 0;
     if (r->remote) { /* the server's data; the file's own bytes only when it is on the card (what the server leaves out) */
         const sba_track_t *t = &r->t;
         unsigned k;
@@ -374,160 +314,34 @@ static void gi_build(const gi_rec_t *r) {
             sec = v > start ? (unsigned)(v - start) : 0;
         }
     }
-    gi_rate_text(rate, h.rate);
-    if (h.rate && h.bits && h.bits <= 32) {
-        *gi_s(gi_u(bits, h.bits, 0), "-bit") = 0;
-        snprintf(key, sizeof key, "%s / %s", TR("Sample Rate"), TR("Bit Depth"));
-        snprintf(val, sizeof val, "%s / %s", rate, bits);
-    } else {
-        snprintf(key, sizeof key, "%s", TR("Sample Rate"));
-        snprintf(val, sizeof val, "%s", h.rate ? rate : "");
+    if (h.rate) {
+        gi_rate_text(rate, h.rate);
+        if (h.bits && h.bits <= 32) *gi_s(gi_u(bits, h.bits, 0), "-bit") = 0;
     }
-    br[0] = 0;
     if (r->remote && r->t.bitrate)
         *gi_s(gi_u(br, r->t.bitrate, 0), " kbps") = 0; /* (the server's own figure) */
     else if (whole && sec &&
              sz) { /* the file's average: its bytes over its length (a CUE track's length is not the file's) */
         *gi_s(gi_u(br, (((unsigned)sz / sec) * 8 + 500) / 1000, 0), " kbps") = 0;
     }
-    dur[0] = size[0] = 0;
     if (sec) gi_time_text(dur, sec);
     if (sz) gi_size_text(size, (unsigned)sz);
-
-    y = gi_pair(TR("Format"), fmt, y);
-    y = gi_pair(key, val, y);
-    y = gi_pair(TR("Bitrate"), br, y);
-    y = gi_pair(TR("Duration"), dur, y);
-    y = gi_pair(TR("Size"), size, y);
-    y = gi_pair(TR("Path"), r->path, y);
-    gi.h = (y > GI_TOP + GI_COVER ? y - GI_PAIR_GAP : y) + GI_BOTTOM;
-    if (gi.h < GI_VIEW_H) gi.h = GI_VIEW_H;
-    widget_resize(gi.view, 320, gi.h);
-    widget_set_prop_int(gi.sv, "virtual_h", gi.h);
 }
 
-/* ---- paint */
-/* One text drawn wholly inside the view (AWTK does not clip texts; the same rule as every text of the payload's pages). */
-static void gi_text(void *canvas, const unsigned *s, int n, int kind, int y, int h) {
-    int rect[4];
-    if (n <= 0 || y < 0 || y + h > GI_VIEW_H) return;
-    rect[0] = kind <= K_SUB ? GI_TX : GI_X, rect[1] = y, rect[2] = kind <= K_SUB ? GI_TW : GI_W, rect[3] = h;
-    canvas_draw_text_in_rect(canvas, s, (unsigned)n, rect);
-}
-
-static int gi_on_paint(void *ctx, void *e) {
-    static const short pitch[4] = {GI_HEAD_PITCH, GI_SUB_PITCH, GI_KEY_PITCH, GI_VAL_PITCH};
-    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
-    int off, i, kind = -1;
-    (void)ctx;
-    if (!canvas || !gi.win) return RET_OK;
-    off = GI_I(gi.sv, SC_YOFF);
-    if (gi.fade && (off > 0) != gi.fade_on) {
-        gi.fade_on = off > 0;
-        grid_fade(gi.fade, gi.fade_on);
-    }
-    GI_I(canvas, CANVAS_OY) += off;
-    if (gi.g.tiles) grid_blit(canvas, &gi.g, gi.g.tiles, GI_X, GI_TOP - off, GI_VIEW_H);
-    for (i = 0; gi.lw && gi.ln && i < gi.nln; ++i) {
-        int y = gi.ln[i].y - off, k = gi.ln[i].kind;
-        if (y + pitch[k] <= 0) continue;
-        if (y >= GI_VIEW_H) break;
-        if (k != kind) widget_prepare_text_style(gi.st[kind = k], canvas);
-        gi_text(canvas, gi.lw + gi.ln[i].off, gi.ln[i].len, k, y, pitch[k]);
-    }
-    GI_I(canvas, CANVAS_OY) -= off;
-    return RET_OK;
-}
-
-/* ctx is the window the handler was bound to: a closed page is destroyed later, after songinfo_open may have opened its successor, whose state this must not clear. */
-static int gi_on_destroy(void *ctx, void *e) {
-    (void)e;
-    if (ctx != gi.win) return RET_OK;
-    gi_free();
-    memset(&gi, 0, sizeof gi);
-    return RET_OK;
-}
-
-static void gi_copy(char *out, unsigned n, const char *s) { snprintf(out, n, "%s", s ? s : ""); }
-
-int songinfo_open(void *rec) {
+int songinfo_probe(void *rec, songinfo_meta_t *out) {
     gi_rec_t *r;
-    grid_tile_t *t;
-    char url[80];
-    int fresh = 0;
-    if (!rec) return -1;
-    if (gi.win && m1_is_top(gi.win) && widget_is_window_opened(gi.win)) return 0;
+    if (!rec || !out) return -1;
+    memset(out, 0, sizeof *out);
     r = (gi_rec_t *)calloc(1, sizeof *r);
     if (!r) return -1;
-    gi_copy(r->path, sizeof r->path, cc_str(rec, REC_PATH));
-    gi_copy(r->title, sizeof r->title, cc_str(rec, REC_TITLE)[0] ? cc_str(rec, REC_TITLE) : cc_str(rec, REC_NAME));
-    gi_copy(r->artist, sizeof r->artist, cc_str(rec, REC_ARTIST));
-    gi_copy(r->album, sizeof r->album, cc_str(rec, REC_ALBUM));
-    r->cue_start = GI_I(rec, REC_CUE_START), r->cue_end = GI_I(rec, REC_CUE_END);
-    /* the cover: the file of the track's own artist and album, else the library album record of that name's (a collab shows the album's cover): one targeted query, none when the
-     * own file is there or the track has no album tag; a record with no file shows the placeholder like the own key */
-    r->ckey = cc_album_key(rec);
-    if (sbs_track(
-            rec, &r->t)) { /* a Navidrome track: its path is the local file (when downloaded), nothing else is a file */
-        r->remote = 1, r->ckey = 0;
-        if (!sba_dl_path(r->t.id, r->path, sizeof r->path)) r->path[0] = 0;
-        if (sba_track_cover(r->t.album_id, r->t.cover, r->cover, sizeof r->cover, 0) != 1)
-            r->cover[0] = 0; /* (the album's file; never asks) */
-    } else if (
-        !cc_url(url,
-                r->ckey)) { /* (main's fallback: a track's own album cover, else the library record's of that album) */
-        unsigned rep = cc_album_rep_key(cc_str(rec, REC_ALBUM));
-        if (rep) r->ckey = rep;
-    }
-    if (gi.win) { /* closing (destroyed later) or under another window: let it go, its late EVT_DESTROY finds gi.win changed */
-        if (widget_is_window_opened(gi.win)) window_close(gi.win);
-        gi_free();
-    }
-    memset(&gi, 0, sizeof gi);
-    gi.win = window_open("m1plus_songinfo");
-    if (!gi.win) {
-        free(r);
-        return -1;
-    }
-    widget_on(gi.win, EVT_DESTROY, gi_on_destroy, gi.win);
-    m1_bind(gi.win, "btn_return", m1_on_back, (void *)0);
-    m1_bind(gi.win, "btn_backtoplayer", m1_on_player, (void *)0);
-    gi.sv = widget_lookup(gi.win, "gi_scrollview", 1);
-    gi.view = widget_lookup(gi.win, "gi_view", 1);
-    gi.fade = widget_lookup(gi.win, "img_nb_fade", 1);
-    gi.st[K_HEAD] = widget_lookup(gi.win, "label_head", 1);
-    gi.st[K_SUB] = widget_lookup(gi.win, "label_sub", 1);
-    gi.st[K_KEY] = widget_lookup(gi.win, "label_key", 1);
-    gi.st[K_VAL] = widget_lookup(gi.win, "label_val", 1);
-    if (!gi.sv || !gi.view || !gi.st[K_HEAD] || !gi.st[K_SUB] || !gi.st[K_KEY] || !gi.st[K_VAL]) {
-        free(r);
-        navigator_back(); /* an asset that is not ours: the destroy handler frees what exists */
-        return -1;
-    }
-    gi.lw = calloc(GI_WIDE + 1, sizeof *gi.lw);
-    gi.ln = calloc(GI_LINES, sizeof *gi.ln);
-    gi.d = calloc(1, sizeof *gi.d);
-    if (!gi.lw || !gi.ln || !gi.d || !grid_init(&gi.g, gi.win, 1, GI_COVER, GRID_R)) { /* no memory: no page */
-        free(r);
-        navigator_back();
-        return -1;
-    }
-    t = grid_tile(&gi.g, 0, 0, 0, &fresh);
-    if (t) {
-        grid_set(t, "", "", r->ckey);
-        if (r->remote) {
-            char url[210];
-            if (r->cover[0]) {
-                snprintf(url, sizeof url, "file://%s", r->cover);
-                grid_art_url(&gi.g, t, url);
-            }
-        } else
-            grid_art(&gi.g, t);
-        if (t->art != 1) grid_placeholder(&gi.g);
-    }
-    gi_build(r);
+    gi_extract(rec, r, 0);
+    gi_copy(out->title, sizeof out->title, r->title);
+    gi_copy(out->artist, sizeof out->artist, r->artist);
+    gi_copy(out->album, sizeof out->album, r->album);
+    gi_copy(out->path, sizeof out->path, r->path);
+    gi_probe_fields(r, out->fmt, out->rate, out->bits, out->br, out->dur, out->size);
     free(r);
-    widget_on(gi.view, EVT_AFTER_PAINT, gi_on_paint, (void *)0);
-    widget_invalidate_force(gi.win, (void *)0);
     return 0;
 }
+
+int songinfo_open(void *rec) { return rec ? lvsonginfo_open(rec) : -1; }
