@@ -1061,8 +1061,7 @@ static void dl_start_transfer(dl_ent_t *e, const ne_url_t *u) {
     }
     if (cap > 0xffffffffull) cap = 0xffffffffull;
     if (known && !complete && cap > need) cap = need;
-    if (!known && cap > (unsigned long long)NE_AUDIO_FILE_MAX - got)
-        cap = (unsigned long long)NE_AUDIO_FILE_MAX - got;
+    if (!known && cap > (unsigned long long)NE_AUDIO_FILE_MAX - got) cap = (unsigned long long)NE_AUDIO_FILE_MAX - got;
     if (!complete && cap == 0) {
         dl_start_failed(e, NE_DL_ERR_SPACE);
         return;
