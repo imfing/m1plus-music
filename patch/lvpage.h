@@ -456,10 +456,18 @@ enum {
 };
 enum { LVN_IDLE_OFF, LVN_IDLE_COVER, LVN_IDLE_LYRICS };
 
+/* A timed piece of a lyric line, a word or a syllable: bytes at .. end of its text, sung from t0 to t1 (ms). */
+typedef struct {
+    unsigned short at, end;
+    int t0, t1;
+} lvn_word;
+
 /* A lyric line. The stock side gives its time and text; how it wraps is the LVGL side's. */
 typedef struct {
-    int t; /* seconds */
+    int ms; /* its start: a whole second, or its first word's */
     unsigned at; /* its text in lvn_lyrics.text */
+    unsigned word; /* its pieces in lvn_lyrics.word */
+    unsigned short words;
     unsigned char rows, bold, brk[LY_LINES_MAX];
 } lvn_line;
 
@@ -469,6 +477,7 @@ typedef struct {
     unsigned gen; /* another with every change of the lines or the size */
     int count, plain; /* plain: unsynced */
     lvn_line *line;
+    const lvn_word *word;
     const char *text; /* the lines, each NUL-terminated */
     int font, pitch, gap; /* the text size */
     int bold_font; /* this size draws Latin lines bold */

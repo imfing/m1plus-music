@@ -360,7 +360,9 @@ static void lvoa_build_lyrics(const char *text, const char *header) {
         if (o + len + 2 >= cap) len = cap - 2 - o;
         if (!len) break;
         memcpy(out + o, s, len);
-        o += len;
+        out[o + len] = 0;
+        ly_words(out + o, out + o, (int)len + 1, (lvn_word *)0, 0);
+        while (out[o]) ++o;
         out[o++] = '\n';
     }
     out[o] = 0;

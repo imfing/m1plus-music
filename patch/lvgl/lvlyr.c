@@ -39,6 +39,14 @@ static struct {
     int h; /* the view's height */
     int ms, hold, down, tapok, find,
         dirty; /* the position; a tap's seek is on its way; a finger; on the link; redraw */
+    int swept, segs; /* the timed line laid out below, plus one (0 none), and its pieces, a row each */
+    struct {
+        int t0, t1;
+        short x0, x1, row;
+    } seg[LY_WORDS + LY_LINES_MAX];
+    short row_w[LY_LINES_MAX], sung[LY_LINES_MAX]; /* its rows' widths, and how far each is sung */
+    unsigned sung_at;
+    lv_area_t box; /* what lyv_step's 2 asks to draw again */
     unsigned char dop[3];
     const char *nt_src; /* spoken-audio notes last measured */
     unsigned nt_gen;
@@ -173,8 +181,8 @@ static int nearest(int s) {
 }
 
 static int gap_ms(void) { /* the intro the dots fill */
-    int t = L->count && !L->plain && lyv.cur < 0 ? L->line[0].t : 0;
-    return t >= LY_DOT_MIN_S && t < 10000 ? t * 1000 : 0;
+    int t = L->count && !L->plain && lyv.cur < 0 ? L->line[0].ms : 0;
+    return t >= LY_DOT_MIN_S * 1000 && t < 10000000 ? t : 0;
 }
 static int want_pad(void) { return gap_ms() ? L->pitch + L->gap : 0; }
 
@@ -218,6 +226,64 @@ static void slots(void) {
     }
 }
 
+/* Where line i is in the view now. */
+static int line_y(int i) {
+    int k = i % LY_POOL;
+    return lyv.top[i] - s_now() + lyv.pad + (lyv.mv[k] == i ? off_of(k) : 0);
+}
+
+/* The pieces of line i as its rows have them: where each starts and ends, one over two rows in two parts. */
+static void sweep_lay(int i) {
+    const lvn_line *n = &L->line[i];
+    const char *t = L->text + n->at;
+    int r, k, from = 0, len = (int)lv_strlen(t), cut = n->rows > 1 ? n->brk[LY_LINES_MAX - 1] : 0;
+    unsigned px = px_of(n);
+    lyv.swept = i + 1, lyv.segs = 0;
+    for (r = 0; r < n->rows; ++r) {
+        int end = r < n->rows - 1 ? n->brk[r] : cut ? cut : len;
+        lyv.row_w[r] = (short)(span(&px, t + from, end - from) + (cut && end == cut ? lvu_text_w(LY_MARK, px) : 0));
+        for (k = 0; k < n->words && lyv.segs < LY_WORDS + LY_LINES_MAX; ++k) {
+            const lvn_word *w = &L->word[n->word + (unsigned)k];
+            int a = LV_MAX(w->at, from), b = LV_MIN(w->end, end), all = w->end - w->at, dt = w->t1 - w->t0;
+            if (a >= b) continue;
+            lyv.seg[lyv.segs].t0 = w->t0 + dt * (a - w->at) / all;
+            lyv.seg[lyv.segs].t1 = w->t0 + dt * (b - w->at) / all;
+            lyv.seg[lyv.segs].x0 = (short)span(&px, t + from, a - from);
+            lyv.seg[lyv.segs].x1 = b == end ? lyv.row_w[r] : (short)span(&px, t + from, b - from);
+            lyv.seg[lyv.segs++].row = (short)r;
+        }
+        from = end + (t[end] == ' ');
+    }
+}
+
+/* How far the current line is sung. 1: further, or less, than drawn; its box is what has changed. */
+static int sweep(void) {
+    int k, r, far = 0, x0 = LVU_W, x1 = 0, r0 = LY_LINES_MAX, r1 = 0, top;
+    short to[LY_LINES_MAX] = {0};
+    if (lyv.cur < 0 || !L->line[lyv.cur].words) return 0;
+    if (lyv.swept != lyv.cur + 1) sweep_lay(lyv.cur), lv_memzero(lyv.sung, sizeof lyv.sung);
+    for (k = 0; k < lyv.segs; ++k) {
+        int t0 = lyv.seg[k].t0, t1 = lyv.seg[k].t1, a = lyv.seg[k].x0, b = lyv.seg[k].x1;
+        if (lyv.ms < t0) continue;
+        if (lyv.ms < t1) b = a + (b - a) * (lyv.ms - t0) / (t1 - t0);
+        r = lyv.seg[k].row;
+        to[r] = (short)LV_MAX(to[r], b), far = LV_MAX(far, r);
+    }
+    for (r = 0; r < L->line[lyv.cur].rows; ++r) {
+        if (r < far) to[r] = lyv.row_w[r];
+        if (to[r] == lyv.sung[r]) continue;
+        x0 = LV_MIN(x0, LV_MIN(to[r], lyv.sung[r])), x1 = LV_MAX(x1, LV_MAX(to[r], lyv.sung[r]));
+        r0 = LV_MIN(r0, r), r1 = r + 1, lyv.sung[r] = to[r];
+    }
+    if (!r1) return 0;
+    top = LYV_Y + line_y(lyv.cur);
+    lv_area_set(&lyv.box, LYV_X + x0 - LY_SOFT, LV_MAX(top + r0 * L->pitch - 4, LYV_Y), LYV_X + x1 + LY_SOFT,
+                LV_MIN(top + r1 * L->pitch + 3, lyv_bottom() - 1));
+    return 1;
+}
+
+const lv_area_t *lyv_box(void) { return &lyv.box; }
+
 int lyv_step(unsigned dt, int shown) {
     int changed = 0, i, cur, len, off;
     if (!lyv.m) return 0;
@@ -245,10 +311,13 @@ int lyv_step(unsigned dt, int shown) {
     }
     range();
     if (lyv.hold && (int)(lyv.now - lyv.hold_until) >= 0) lyv.hold = 0;
-    lyv.ms = L->plain ? -1 : L->ms();
+    if (lyv.hold == 2)
+        lyv.hold = 1; /* LVN_SEEK has not run on the stock side yet: keep tap()'s ms for this frame */
+    else
+        lyv.ms = L->plain ? -1 : L->ms();
     if (!lyv.hold && lyv.ms >= 0) {
         cur = -1;
-        for (i = 0; i < L->count && L->line[i].t <= lyv.ms / 1000; ++i) cur = i;
+        for (i = 0; i < L->count && L->line[i].ms <= lyv.ms; ++i) cur = i;
         if (cur != lyv.cur) lyv.cur = cur, changed = 1;
     }
     lvu_scroll_step(&lyv.s, dt);
@@ -276,6 +345,10 @@ int lyv_step(unsigned dt, int shown) {
     off = lyv.s.off;
     if (off != lyv.drawn || lyv.dirty || springs()) changed = 1;
     lyv.drawn = off, lyv.dirty = 0;
+    if ((changed || lyv.now - lyv.sung_at >= LY_FRAME_MS) && sweep()) {
+        lyv.sung_at = lyv.now;
+        if (!changed && lyv.box.y1 <= lyv.box.y2) return 2;
+    }
     return changed;
 }
 
@@ -297,12 +370,6 @@ static int edge(int y, int rows) { /* ly_edge: the row nearest an edge, by its m
     return e <= 0 ? 0 : e >= LY_FADE ? 255 : e * 255 / LY_FADE;
 }
 
-/* Where line i is in the view now. */
-static int line_y(int i) {
-    int k = i % LY_POOL;
-    return lyv.top[i] - s_now() + lyv.pad + (lyv.mv[k] == i ? off_of(k) : 0);
-}
-
 static void put_link(lv_layer_t *l, int x, int y, float a) {
     unsigned grey = LVU_NP_SUB | (unsigned)(255 - (int)(a * 255)) << 24;
     int w = lvu_text_w(L->find_word, 16);
@@ -311,6 +378,35 @@ static void put_link(lv_layer_t *l, int x, int y, float a) {
                  1);
     lvu_put_fill(l, x + LY_FIND_X + (LY_FIND_W - w) / 2, y + LY_FIND_Y + LY_FIND_LINE_Y, w, 1, LVU_NP_SUB,
                  (int)(a * 255), 0);
+}
+
+/* Columns x0 .. x1 of a row of text. */
+static void put_part(lv_layer_t *l, const char *row, int x, int y, int x0, int x1, unsigned px, int op) {
+    lv_area_t was = l->_clip_area, c = {x + x0, was.y1, x + x1 - 1, was.y2};
+    if (x0 < x1 && op > 0 && lv_area_intersect(&l->_clip_area, &was, &c))
+        lvu_put_text(l, row, x, y, W_TEXT + 8, L->pitch, px, LVU_NP_FG | (unsigned)(255 - op) << 24, LV_TEXT_ALIGN_LEFT,
+                     1);
+    l->_clip_area = was;
+}
+
+/* Row k of the line that is sung, `op` strong: white up to where it is sung, dim after it, the edge between them soft. */
+static void put_sung(lv_layer_t *l, const char *row, int k, int x, int y, unsigned px, int op) {
+    int at = lyv.sung[k], w = lyv.row_w[k], soft, i, s;
+    int dim = op * (lyv.browse ? LY_BROWSE_OP : (int)L->opacity(1)) / 255;
+    if (at <= 0 || at >= w) {
+        int o = at <= 0 ? dim : op;
+        if (o > 0)
+            lvu_put_text(l, row, x, y, W_TEXT + 8, L->pitch, px, LVU_NP_FG | (unsigned)(255 - o) << 24,
+                         LV_TEXT_ALIGN_LEFT, 1);
+        return;
+    }
+    soft = LV_MIN(LV_MIN(at, w - at), LY_SOFT);
+    put_part(l, row, x, y, -4, at - soft, px, op);
+    for (i = -soft; i < soft; i = s) {
+        s = LV_MIN(i + 3, soft);
+        put_part(l, row, x, y, at + i, at + s, px, op - (op - dim) * (i + s + 2 * soft) / (4 * soft));
+    }
+    put_part(l, row, x, y, at + soft, W_TEXT + 8, px, dim);
 }
 
 static void put_line(lv_layer_t *l, int i, int x, int y, int at, int op, float a) {
@@ -323,7 +419,9 @@ static void put_line(lv_layer_t *l, int i, int x, int y, int at, int op, float a
         end = lv_strchr(row, '\n');
         if (end) *end++ = 0;
         rop = (int)((float)(op * edge(at + k * L->pitch, 1) / 255) * a);
-        if (rop)
+        if (rop && n->words && i == lyv.cur && lyv.swept == i + 1)
+            put_sung(l, row, k, x, y + k * L->pitch, px_of(n), rop);
+        else if (rop)
             lvu_put_text(l, row, x, y + k * L->pitch, W_TEXT + 8, L->pitch, px_of(n),
                          LVU_NP_FG | (unsigned)(255 - rop) << 24, LV_TEXT_ALIGN_LEFT, 1);
     }
@@ -437,12 +535,12 @@ static void tap(int y) {
         int top = line_y(i);
         if (at < top - L->gap / 2 || at >= top + L->line[i].rows * L->pitch + L->gap / 2) continue;
         lyv.browse = 0;
-        lyv.cur = i, lyv.hold = 1,
+        lyv.cur = i, lyv.hold = 2, lyv.ms = L->line[i].ms / 1000 * 1000,
         lyv.hold_until = lyv.now + LY_HOLD_MS; /* the player's old place does not pull back */
         follow(i);
         slots();
         lyv.dirty = 1;
-        lvu_ask(LVN_SEEK, L->line[i].t);
+        lvu_ask(LVN_SEEK, L->line[i].ms / 1000);
         return;
     }
 }

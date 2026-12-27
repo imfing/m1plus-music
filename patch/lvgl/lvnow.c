@@ -973,7 +973,12 @@ void lvn_step(void) {
     {
         int shown = (now.side > 0 && now.side < 2) || now.swant == 1 || now.what == ON_SIDE;
         if (inf_step(dt, now.side > 1 || now.what == ON_SIDE) && now.side > 1) redraw(LYV_Y, LYV_Y + LYV_H - 1);
-        if ((shown || (now.p >= 1 && !now.rolling)) && lyv_step(dt, shown) && shown) redraw(LYV_Y, lyv_bottom() - 1);
+        int lyr = shown || (now.p >= 1 && !now.rolling) ? lyv_step(dt, shown) : 0;
+        if (lyr == 2 && now.side == 1 && !now.sliding && now.p >= 1) {
+            lv_obj_invalidate_area(now.root, lyv_box());
+            lvu_ambient();
+        } else if (lyr && shown)
+            redraw(LYV_Y, lyv_bottom() - 1);
     }
     if (size_moves()) {
         float to = now.m->shrunk ? 0 : 1, w = now.m->shrunk ? SMALL_W : GROW_W, zeta = now.m->shrunk ? 1 : GROW_Z;

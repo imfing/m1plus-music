@@ -723,8 +723,15 @@
 #define LY_POOL 20
 #define LY_MAX 400
 #define LY_BUF 256
+#define LY_RAW_BUF 1024 /* a line as the deque has it, with its word tags (<mm:ss.xx>) */
+#define LY_WORDS 64 /* timed pieces of a line; those after go with the last */
+#define LY_WORD_MIN 350 /* the last word of a line without an end tag: its length is guessed between these (ms) */
+#define LY_WORD_MAX 1000
+#define LY_WORD_MS 600
+#define LY_SOFT 6 /* half the soft edge between the sung and the unsung part, px */
 #define LY_OUT (LY_BUF + LY_LINES_MAX + 4) /* a line with its row breaks and LY_MARK (ly_join) */
 #define LY_FRAME_MS 40
+#define LY_LATE_MS 250 /* demo asks the player for its second every 200 ms (0x5d3410) and up to 10 ms more: a new second is seen that late at most */
 #define LY_SPRING_MS 640
 #define LY_OVERSHOOT_MAX 6
 #define LY_DELAY_MS 50

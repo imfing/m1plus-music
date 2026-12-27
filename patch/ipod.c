@@ -2016,7 +2016,7 @@ static void ip_shuf_strip(void *canvas, int dx) {
 
 /* ---------------------------------------------------------------------------
  * The lyrics view (the iPod's: the track's lyrics as plain text). The .lrc beside the track (stock's file, docs/modules/onlineart.md), read when the view is chosen and on a
- * track change while it is up: [mm:ss.xx] tags dropped, tag lines ([ar:...], [ti:...]) dropped, blank lines kept single, at most IP_LY_BUF - 1 bytes (UTF-8).
+ * track change while it is up: [mm:ss.xx] and word tags (<mm:ss.xx>) dropped, tag lines ([ar:...], [ti:...]) dropped, blank lines kept single, at most IP_LY_BUF - 1 bytes (UTF-8).
  */
 
 /* The lines of text[0 .. n) cut in place: each NUL-terminated, its offset in src. 0 when no line has text. */
@@ -2041,11 +2041,14 @@ static int ip_lyr_parse(struct ip_lyr *L, int n) {
             i = c + 1;
         }
         if (tags || (k <= i && blank)) continue; /* a tag line, or a blank after a blank (or at the start) */
+        t[k] = 0;
+        ly_words(t + i, out, k - i + 1, (lvn_word *)0, 0); /* forward in place: out never passes t + i */
+        if (!*out && blank) continue; /* (word tags only) */
         L->src[L->n_src++] = (unsigned short)(out - t);
-        for (c = i; c < k;) *out++ = t[c++]; /* forward in place: out never passes t + i */
-        *out++ = 0;
-        blank = k <= i;
-        any |= k > i;
+        blank = !*out;
+        any |= !blank;
+        while (*out++) {
+        }
     }
     while (L->n_src && !L->text[L->src[L->n_src - 1]]) --L->n_src; /* no blank at the end */
     L->laid = 0, L->n_rows = 0;

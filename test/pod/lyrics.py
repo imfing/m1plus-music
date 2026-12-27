@@ -136,13 +136,22 @@ def dot_op(k, el, ln):
 
 class Clock:
     """The model of ly_clock: the player's position in ms from whole seconds and the monotonic clock."""
-    def __init__(self): self.ok, self.pos, self.pl, self.t, self.est = False, 0, False, 0, 0
+    def __init__(self): self.ok, self.pos, self.pl, self.t, self.est, self.sure = False, 0, False, 0, 0, False
 
     def update(self, pos, now, playing):
         dt = now - self.t; self.t = now
-        if not self.ok or pos < self.pos or pos > self.pos + 1: self.est = pos * 1000 + 500
-        elif pos == self.pos + 1: self.est = pos * 1000
-        elif playing and self.pl and dt > 0: self.est = min(self.est + dt, pos * 1000 + 999)
+        if not self.ok or pos < self.pos or pos > self.pos + 1: self.est, self.sure = pos * 1000 + 500, False
+        else:
+            was = self.est
+            if playing and self.pl and dt > 0: self.est += dt
+            if playing and not self.pl: self.sure = False
+            if pos == self.pos + 1:
+                if not self.sure or self.est < pos * 1000:
+                    self.est, self.sure = max(pos * 1000, was), playing
+                else:
+                    self.sure = playing and self.est <= pos * 1000 + O['LY_LATE_MS']
+            lim = pos * 1000 + 999 + (O['LY_LATE_MS'] if self.sure else 0)
+            if self.est > lim: self.est = max(lim, was)
         self.ok, self.pos, self.pl = True, pos, playing
 
 
@@ -314,7 +323,7 @@ def dots_tests(ctx):
     expect(DOT == 10 and DPAD == LINE_H + GAP and DMIN == 4 and 50 <= DMS <= 100 and DDIM == 64 and DFADE == 500 and 1500 <= DBR <= 4000 and DX + 2 * DPITCH + DOT <= W and DPITCH > DOT,
            f'{DOT} px dots, {DPITCH} px apart, {DPAD} px lower while showing, min {DMIN} s, {DMS} ms timer')
     # ly_clock: matches Clock model across init, steady play, 999 ms cap, +1 s step, pause/resume, forward/backward seeks, zero/negative dt
-    clk = mm.alloc(20); mm.u.mem_write(clk, bytes(20))
+    clk = mm.alloc(24); mm.u.mem_write(clk, bytes(24))
     mdl = Clock()
     steps = [
         (0, 5000, 1),    # first call -> 500
@@ -335,10 +344,66 @@ def dots_tests(ctx):
     for pos, now, pl in steps:
         mm.call(PSYMS['ly_clock'], a0=clk, a1=pos & 0xffffffff, a2=now & 0xffffffff, a3=pl, count=50000)
         mdl.update(pos, now, bool(pl))
-        ok, cpos, cpl, est, ct = struct.unpack('<iiiiI', bytes(mm.u.mem_read(clk, 20)))
-        c_ests.append((ok, cpos, cpl, est, ct))
-        m_ests.append((1, mdl.pos, int(mdl.pl), mdl.est, mdl.t))
+        ok, cpos, cpl, est, ct, sure = struct.unpack('<iiiiIi', bytes(mm.u.mem_read(clk, 24)))
+        c_ests.append((ok, cpos, cpl, est, ct, sure))
+        m_ests.append((1, mdl.pos, int(mdl.pl), mdl.est, mdl.t, int(mdl.sure)))
     expect(c_ests == m_ests, f'ly_clock equals the Clock model across all transitions ({c_ests[:4]} vs {m_ests[:4]})')
+    # the player as demo sees it, a look every 210 ms: the clock is never ahead, and soon within a tick or two of it, never stepping back
+    def run(first, start, ms, was=None):
+        off = []
+        for t in range(0, ms, 20):
+            true = start + t; seen = (true - (t + first) % 210) // 1000
+            mm.call(PSYMS['ly_clock'], a0=clk, a1=max(seen, 0), a2=100000 + t, a3=1, count=50000)
+            off.append(struct.unpack('<i', bytes(mm.u.mem_read(clk + 12, 4)))[0] - true)
+        return off
+    for first in (0, 50, 130, 200):
+        mm.u.mem_write(clk, bytes(24)); off = run(first, 7000, 12000)
+        late = off[6000 // 20:]
+        expect(max(off[1300 // 20:]) <= 0 and min(late) >= -60 and all(b >= a for a, b in zip(off[1300 // 20:], off[1300 // 20 + 1:])), f'the clock settles on the player\'s position, first look {first} ms late ({min(late)}..{max(late)} ms)')
+    # a seek: from the second itself
+    mm.call(PSYMS['ly_clock_at'], a0=clk, a1=40, a2=5000, count=50000); mm.call(PSYMS['ly_clock'], a0=clk, a1=40, a2=5100, a3=1, count=50000)
+    expect(struct.unpack('<i', bytes(mm.u.mem_read(clk + 12, 4)))[0] == 40100, 'after a seek it starts at the second asked for')
+    # a late poll past LY_LATE_MS and a pause/resume during overrun never step backwards
+    est_of = lambda: struct.unpack('<i', bytes(mm.u.mem_read(clk + 12, 4)))[0]
+    mm.u.mem_write(clk, bytes(24))
+    late_ests = []
+    for pos, now, pl in ((10, 1000, 1), (11, 1500, 1), (11, 2740, 1), (12, 2760, 1), (12, 3760, 1), (13, 3800, 1)):
+        mm.call(PSYMS['ly_clock'], a0=clk, a1=pos, a2=now, a3=pl, count=50000)
+        late_ests.append(est_of())
+    expect(all(b >= a for a, b in zip(late_ests, late_ests[1:])) and late_ests[-1] == 13000,
+           f'a poll past LY_LATE_MS never steps back and re-locks on the next second ({late_ests})')
+    mm.u.mem_write(clk, bytes(24))
+    pr_ests = []
+    for pos, now, pl in ((10, 1000, 1), (11, 1500, 1), (11, 2650, 1), (11, 2670, 0), (11, 5000, 1), (11, 5020, 1), (12, 5100, 1)):
+        mm.call(PSYMS['ly_clock'], a0=clk, a1=pos, a2=now, a3=pl, count=50000)
+        pr_ests.append(est_of())
+    expect(all(b >= a for a, b in zip(pr_ests, pr_ests[1:])), f'pause/resume during overrun never steps back ({pr_ests})')
+
+
+def words_tests(ctx):
+    """Word tags (<mm:ss.xx>): the clean text and its timed pieces (ly_words)."""
+    expect = ctx.expect
+    mm = Machine(); out, w = mm.alloc(1100), mm.alloc(12 * 80)
+    def words(raw, cap=256, top=64, same=False):
+        src = mm.cstr(raw); to = src if same else out
+        mm.setword(STACK + 16, top); n = mm.call(PSYMS['ly_words'], a0=src, a1=to, a2=cap, a3=w, count=2000000)
+        text = bytes(mm.u.mem_read(to, 1100)).split(b'\0')[0]
+        ps = [struct.unpack('<HHii', bytes(mm.u.mem_read(w + 12 * k, 12))) for k in range(n)]
+        return text.decode(), [(text[a:b].decode(), t0, t1) for a, b, t0, t1 in ps]
+    for same in (False, True):
+        for raw, text, want in (
+                ('<00:12.34>Hello <00:12.80>from <00:13.5>here<00:14.250>', 'Hello from here', [('Hello', 12340, 12800), ('from', 12800, 13500), ('here', 13500, 14250)]),
+                ('<00:12.34> Hello <00:12.80> from ', 'Hello from', [('Hello', 12340, 12800), ('from', 12800, -1)]),
+                ('Oh <1:02:03>Hel<1:02:50>lo', 'Oh Hello', [('Oh', -1, 62030), ('Hel', 62030, 62500), ('lo', 62500, -1)]),
+                ('<00:01>夜<00:02>晚<00:03>', '夜晚', [('夜', 1000, 2000), ('晚', 2000, 3000)]),
+                ('<00:01.0>one<00:01.5> <00:04.0>two<00:05.0>', 'one two', [('one', 1000, 1500), ('two', 4000, 5000)]),
+                ('  plain  text ', 'plain  text ', []), ('', '', []), ('<00:01.00>', '', []),
+                ('<guitar> a <3 <00:99.00> <1:2.> <00:01.00', '<guitar> a <3 <00:99.00> <1:2.> <00:01.00', [])):
+            got = words(raw, same=same); expect(got == (text, want), f'{raw!r}: {got}')
+    text, ps = words(''.join(f'<00:{k // 2:02d}.{k % 2 * 5}0>w{k:02d} ' for k in range(70)))
+    expect(len(ps) == 64 and len(text) <= 255 and ps[62][0] == 'w62' and ps[63][1] == 31500 and ps[63][0] == text[4 * 63:], f'more pieces than {64}: the last takes the rest ({len(ps)}, {ps[-1]})')
+    text, ps = words('<00:01.00>' + '夜' * 100 + '<00:02.00>晚')
+    expect(text == '夜' * 85 and len(ps) == 1, f'cut at a character ({len(text)}, {len(ps)})')
 
 
 def face_tests(ctx):
@@ -858,4 +923,4 @@ def embedded_tests(ctx):
             expect(not any(c[0] == 'open' for c in m.calls), f'{name}: audio file not opened')
 
 
-SECTIONS = [embedded_tests, plain_tests, asset_tests, size_tests, size_setting_tests, follow_tests, dots_tests, face_tests, wrap_tests, overflow_tests, font_tests]
+SECTIONS = [embedded_tests, plain_tests, asset_tests, size_tests, size_setting_tests, follow_tests, dots_tests, words_tests, face_tests, wrap_tests, overflow_tests, font_tests]

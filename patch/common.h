@@ -130,6 +130,8 @@ int m1_tap_near(const m1_tap_t *t, void *e);
 unsigned m1_sel_all_can(unsigned char *sel, unsigned count, unsigned nsel, unsigned nmark, int (*can)(void *ctx, int i),
                         void *ctx);
 static inline int m1_abs(int v) { return v < 0 ? -v : v; }
+static inline int m1_min(int a, int b) { return a < b ? a : b; }
+static inline int m1_max(int a, int b) { return a > b ? a : b; }
 void m1_title_set(void *w, int *cur, int on);
 /* The translated text f ("%d tracks") with n where it has its %d, into out (size bytes). */
 void m1_fmt(char *out, unsigned size, const char *f, int n);

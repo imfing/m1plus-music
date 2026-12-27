@@ -3,13 +3,19 @@
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
+#include "lvpage.h"
 
 typedef struct {
     int ok, pos, playing, est;
     unsigned t;
+    int sure; /* a second was seen to begin since the last start or seek */
 } ly_clk;
 void ly_clock(ly_clk *c, int pos, unsigned now, int playing);
+void ly_clock_at(ly_clk *c, int pos, unsigned now); /* a seek to the second pos */
 int ly_lead(const char *s);
+/* A line's text without its leading blanks and its word tags (<mm:ss.xx>) into out (cap bytes, may be raw), and up to max
+ * timed pieces into w: t0 is -1 for text before the first tag, t1 is -1 for a last one without an end. Their number. */
+int ly_words(const char *raw, char *out, int cap, lvn_word *w, int max);
 int ly_plain_lines(int n, int (*time)(int i));
 void ly_metrics(int size, int *font, int *pitch, int *gap);
 int ly_split(const char *s, unsigned char *bk, int (*span)(void *ctx, const char *s, int n), void *ctx);

@@ -184,6 +184,59 @@ int ly_lead(const char *s) {
     }
 }
 
+/* A word tag at s: <m:ss>, with .f or :f to six digits. Its length, 0 none; *ms its time. */
+static int ly_tag(const char *s, int *ms) {
+    const char *p = s + 1;
+    int m = 0, sec = 0, frac = 0, unit = 100, d;
+    if (*s != '<') return 0;
+    for (d = 0; d < 3 && *p >= '0' && *p <= '9'; ++d) m = m * 10 + (*p++ - '0');
+    if (!d || *p++ != ':') return 0;
+    for (d = 0; d < 2 && *p >= '0' && *p <= '9'; ++d) sec = sec * 10 + (*p++ - '0');
+    if (!d || sec > 59) return 0;
+    if (*p == '.' || *p == ':') {
+        ++p;
+        for (d = 0; d < 6 && *p >= '0' && *p <= '9'; ++d) frac += (*p++ - '0') * unit, unit /= 10;
+        if (!d) return 0;
+    }
+    if (*p != '>') return 0;
+    *ms = (m * 60 + sec) * 1000 + frac;
+    return (int)(p + 1 - s);
+}
+
+int ly_words(const char *raw, char *out, int cap, lvn_word *w, int max) {
+    int o = 0, n = 0, from = 0, t = -1, ms = 0, seen = 0, full = 0, k;
+    raw += ly_lead(raw);
+    for (;;) {
+        k = ly_tag(raw, &ms);
+        if (k || !*raw) { /* a piece ends, its blanks belong to none */
+            int a = from, b = o;
+            while (a < b && out[a] == ' ') ++a;
+            while (b > a && out[b - 1] == ' ') --b;
+            if (b > a && (k || seen) && max > 0) {
+                if (n < max) w[n].at = (unsigned short)a, w[n].t0 = t, ++n;
+                w[n - 1].end = (unsigned short)b, w[n - 1].t1 = k ? ms : -1;
+            }
+            if (!k) break;
+            raw += k, seen = 1, t = ms, from = o;
+            if (!o)
+                raw += ly_lead(raw);
+            else if (out[o - 1] == ' ') /* a tag between two blanks leaves one */
+                while (*raw == ' ') ++raw;
+            continue;
+        }
+        for (k = 1; ((unsigned char)raw[k] & 0xc0) == 0x80;) ++k;
+        if (o + k >= cap) full = 1;
+        if (full)
+            raw += k;
+        else
+            while (k--) out[o++] = *raw++;
+    }
+    if (seen)
+        while (o && out[o - 1] == ' ') --o;
+    out[o] = 0;
+    return n;
+}
+
 int ly_plain_lines(int n, int (*time)(int i)) {
     int i;
     if (!ly_plain_n || (n != ly_plain_n && !(n == LY_MAX && ly_plain_n > LY_MAX))) return 0;
@@ -322,18 +375,31 @@ __attribute__((noinline)) unsigned ly_dot_op(int k, int el, int len) {
     return (unsigned)op;
 }
 
+/* The player gives whole seconds, and a new one is seen up to LY_LATE_MS after it began: the earliest look at one is the
+ * best, so between two the monotonic clock goes on and only a second seen earlier than it says moves it. */
 void ly_clock(ly_clk *c, int pos, unsigned now, int playing) {
-    int dt = (int)(now - c->t);
+    int dt = (int)(now - c->t), at = pos * 1000, lim;
     c->t = now;
     if (!c->ok || pos < c->pos || pos > c->pos + 1)
-        c->est = pos * 1000 + 500;
-    else if (pos == c->pos + 1)
-        c->est = pos * 1000;
-    else if (playing && c->playing && dt > 0) {
-        c->est += dt;
-        if (c->est > pos * 1000 + 999) c->est = pos * 1000 + 999;
+        c->est = at + 500, c->sure = 0;
+    else {
+        int was = c->est;
+        if (playing && c->playing && dt > 0) c->est += dt;
+        if (playing && !c->playing) c->sure = 0;
+        if (pos > c->pos) {
+            if (!c->sure || c->est < at)
+                c->est = m1_max(at, was), c->sure = playing;
+            else
+                c->sure = playing && c->est <= at + LY_LATE_MS;
+        }
+        lim = at + 999 + (c->sure ? LY_LATE_MS : 0);
+        if (c->est > lim) c->est = m1_max(lim, was);
     }
     c->ok = 1, c->pos = pos, c->playing = playing;
+}
+
+void ly_clock_at(ly_clk *c, int pos, unsigned now) {
+    c->ok = 1, c->pos = pos, c->est = pos * 1000, c->t = now, c->sure = 0;
 }
 
 int ly_size(void) {

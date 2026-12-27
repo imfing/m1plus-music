@@ -198,7 +198,8 @@ void lvkb_draw_field(lv_layer_t *l, int x, int y, int w, int h, int text_x, int 
 
 /* Now Playing's lyrics (patch/lvgl/lvlyr.c), on the page's root. Places are the screen's; x: how far right of its place it is. */
 void lyv_reset(const lvn_model *m); /* a page opens */
-int lyv_step(unsigned dt, int shown); /* 1: the lyrics changed their look */
+int lyv_step(unsigned dt, int shown); /* 1: the lyrics changed their look; 2: only in lyv_box (as the line is sung) */
+const lv_area_t *lyv_box(void); /* on the screen, the page at its place */
 void lyv_draw(lv_layer_t *l, int x, int y, float a);
 void lyv_press(int x, int y);
 void lyv_move(int y); /* a vertical drag */

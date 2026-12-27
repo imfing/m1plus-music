@@ -693,6 +693,7 @@ LYRICS_PINS = (   # (address, stock word, what it proves): the stock lyric rows 
     (0x5d4a40, 0x3c1c0043, 'mclGetLyricTime(i) prologue'), (0x5d4a70, 0x0320f809, 'mclGetLyricTime: jalr pthread_mutex_lock'), (0x5d4ae0, 0x8c500000, 'mclGetLyricTime: the second is the entry\'s word 0'),
     (0x5d7b2c, 0x0411f409, 'mclStartPlayer: bal mclLoadExLyric: the deque holds the started track\'s lines'), (0x5d7ef4, 0x0411f317, 'mclNextSong: bal mclLoadExLyric'),
     (0x4e0b50, 0x3c1c0052, 'get_playtime prologue'), (0x4e0b54, 0x279c7a00, 'get_playtime prologue'), (0x4e0b58, 0x0399e021, 'get_playtime prologue'),
+    (0x5d3404, 0x3c040003, 'mclSyncPlayerStatus asks the player for its whole second ("media-info") every 200 ms (LY_LATE_MS): lui a0, 3 ...'), (0x5d340c, 0x0320f809, '... jalr usleep'), (0x5d3410, 0x24840d40, '... addiu a0, a0, 0xd40: 200000'),
     (0x7564ec, 0x6f726373, 'the string "scroll_lrc" (the list the stock timers fill)'), (0x7564f0, 0x6c5f6c6c, '"scroll_lrc"'), (0x7564f4, 0x00006372, '"scroll_lrc"'),
     (0x756530, 0x5f63726c, 'the string "lrc_time" (the int property of every lyric row)'), (0x756534, 0x656d6974, '"lrc_time"'),
     (0x53a0bc, 0x24456530, 'the online row builder 0x539bec: widget_set_prop(row, "lrc_time", time)'),

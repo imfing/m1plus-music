@@ -1677,6 +1677,52 @@ def np_lyrics_tests(ctx):
     expect(m.call(PSYMS['lvn_full'], count=1000) == 1, 'full-screen lyrics suppresses Idle Display cover timeout')
 
 
+def np_sung_tests(ctx):
+    """Lyrics with word tags: the current line turns white as it is sung (patch/lvgl/lvlyr.c)."""
+    expect = ctx.expect
+    line = lambda at: f'<00:{at}.00>MMM <00:{at + 1}.00>MMM<00:{at + 2}.00>'
+    m = lyrics([(2, 'MM'), (20, line(20)), (30, line(30).replace('MMM', 'M' * 14)), (40, 'MMMM'), (45, '<00:45.80>MMM <00:47.00>MMM')], at=17)
+    def run(to):   # the player goes on to the ms `to`: demo sees it every 208 ms
+        while run.at < to:
+            run.at += 16
+            if run.at // 16 % 13 == 0: m.pt = (run.at // 1000, 200, 1)
+            m.tick(); run.most = max(run.most, sum(w * h for _, y, w, h in m.areas if 78 <= y < 330))   # (not the times under them)
+        return current(m)
+    run.at, run.most = 17000, 0
+    run(19000); before = current(m); run(20450); a, dim = current(m), m.frame(); run(20800); b = current(m); run(21500); c = current(m); run(23000); d = current(m)
+    expect(before and 0 < a < b < c < d, f'the line is white as far as it is sung ({a}, {b}, {c}, {d})')
+    lit = lambda f, x0, x1: max(f[(y * W + x) * 4] for y in range(LY_TOP, LY_TOP + 34) for x in range(28 + x0, 28 + x1))
+    expect(60 < lit(dim, b, d) < 200, f'the rest is dim ({lit(dim, b, d)})')
+    run(24000); run.most = 0; still = [run(24400), run.most]
+    expect(still == [d, 0], f'sung to its end it draws nothing more ({still})')
+    run(29000); run(30800); row = lambda k: white(m.frame(), LY_TOP + k * O['LY_LINE_H'], LY_TOP + k * O['LY_LINE_H'] + 30)
+    one = (row(0), row(1)); run.most = 0; run(30990); small = run.most; run(31600); two = (row(0), row(1))
+    expect(one[0] and not one[1] and two[0] > one[0] and two[1], f'over two rows, one after the other ({one}, {two})')
+    expect(0 < small < 60 * 50, f'only the part that changes is drawn ({small} px a tick)')
+    run(31900); rest_p = getattr(m, '_lvh_period', 0)
+    expect(rest_p >= 20, f'the sweep keeps the host at its resting pace ({rest_p} ms)')
+    m.status = 3; m.tick(30); f = m.frame(); m.tick(40); expect(m.frame() == f, 'paused it stands still'); m.status = 2
+    run(39000); run(40600); expect(current(m) > 0 and row(0) == current(m), 'a line without tags is white at once'); plain = current(m)
+    run(45500); expect(m.frame() and current(m) == plain, f"a line begins with its first word, not at the file's whole second ({current(m)}, {plain})")
+    run(46500); part = current(m); run(48500); expect(0 < part < current(m), f'its last word ends without a tag ({part}, {current(m)})')
+    m.did.clear(); m.tap_at(100, LY_TOP - 20); m.tick(3); expect(m.did == [('seek_time', 40)], f'a tap seeks to the line ({m.did})')
+    # a tap back to a timed line: its first frame, before the seek, is as dim as the next one (a fading row, so by its peak)
+    m.pt = (40, 200, 1); m.settle(); m.did.clear(); peaks = []
+    m.point('down', 100, LY_TOP - 20); m.tick(3); m.point('up', 100, LY_TOP - 20)
+    for _ in range(2):
+        m.tick(); f = m.frame(); peaks.append(max(f[(y * W + x) * 4] for y in range(LY_TOP - 66, LY_TOP - 12) for x in range(28, 292)))
+    expect(m.did == [('seek_time', 30)] and 0 < peaks[0] <= peaks[1] + 8, f'a tap back to a timed line does not flash it ({m.did}, {peaks})')
+    m.destroy(); expect(list(m.owned.values()) == [65536], f'the words are freed too ({list(m.owned.values())})')
+    # what the page is given: words before the first tag keep the line's second, a character the raw buffer cuts is left out
+    m = lyrics([(0, 'MM <00:01.00>MMM'), (10, '<00:10.000000>夜' * 58 + 'x' * 36 + '夜'), (30, 'MM')], at=5)
+    block = m.word(PSYMS['lvly']); size = 16 + (O['LY_LINES_MAX'] + 3) // 4 * 4   # lvn_line
+    got = [struct.unpack('<iIIH', bytes(m.u.mem_read(block + i * size, 14))) for i in range(3)]
+    text = block + 3 * size + 12 * (got[2][2] + got[2][3])
+    cut = bytes(m.u.mem_read(text + got[1][1], got[2][1] - got[1][1] - 1))
+    expect([g[0] for g in got] == [0, 10000, 30000], f'untagged words first: the line starts on its second ({[g[0] for g in got]})')
+    expect(cut == ('夜' * 58 + 'x' * 36).encode(), f'a line cut in a character ends on the one before ({cut[-8:]})')
+
+
 def tagged(m, genre='Folk Rock', year=1971):
     """demo has read the playing file's tags (playsong_id3info)."""
     at = pod.DATA['PLAYSONG_ID3INFO'][0]; path = m.read_cstr(m.word(m.songs[m.play_pos] + O['REC_PATH'])).encode()
@@ -4344,4 +4390,4 @@ def fullscreen_tests(ctx):
     expect(not pm.bitmaps, f'Pod View destroy frees every bitmap ({pm.bitmaps})')
 
 
-SECTIONS = [stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]
+SECTIONS = [stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]

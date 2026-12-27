@@ -5,7 +5,7 @@
 `tools/font_inter.py`, `tools/pod_pins.py` (`LYRICS_PINS`, `LRCOPEN_PINS`, `LRCACCESS_PINS`).
 
 [LVGL Now Playing](lvgl-player.md#now-playing) shows synchronized lyrics on its second page (with a
-highlighted current line, staggered spring scrolling, drag-to-browse, tap-to-seek and intro dots) and
+highlighted current line, lit word by word when the file times its words, staggered spring scrolling, drag-to-browse, tap-to-seek and intro dots) and
 in fullscreen `LVN_IDLE_LYRICS` mode (where a tap exits back to Now Playing). Latin lines use Inter
 Bold and other scripts the default
 font. Stock still loads and parses `.lrc` files; `patch/lyrics.c` hooks `.lrc` open/access for plain
@@ -19,14 +19,15 @@ and embedded lyrics and provides the shared wrapping, spring, opacity and clock 
   `lvly_read`) copies up to `LY_MAX` (400) lines through stock's locked readers (`mclGetLyricSize`,
   `mclGetLyricTime`, `mclGetLyricBuffer`), comparing times against `get_playtime()` interpolated by
   `ly_clock`.
+- Stock keeps whole seconds and the text after a line's last `]` as it is, however long, so word tags arrive
+  in the text. `lvly_line` reads it (`LY_RAW_BUF`) and `ly_words` takes them out ([word timing](#word-timing)).
 - A signature (`lvly_sig`: line count plus first and last line timestamps) detects replacement
   lyrics; on a track change `lvly_track` schedules a settle re-read after `LVLY_SETTLE_MS` (800 ms),
   and returning to foreground (`lvp_front`) forces a re-read (`lvly_look(..., 1)`) so newly saved
   lyrics from Find Lyrics or a changed text size apply immediately.
 - `lvly_open` calls `ly_font()` to install coverage gamma on the `lyrics` font ([fonts](fonts.md))
   and resolves `font_manager_get_font(fm, "lyrics", 0)` for `lvly_glyph`.
-- Line text is read into `LY_BUF` (256) bytes, trimmed cleanly at a UTF-8 character boundary
-  (`lvly_text`). Leading blanks are dropped (`ly_lead`: space, tab, U+00A0, U+2000..U+200B, U+202F,
+- A line's text is kept in `LY_BUF` (256) bytes, cut at a UTF-8 character boundary (`ly_words`). Leading blanks are dropped (`ly_lead`: space, tab, U+00A0, U+2000..U+200B, U+202F,
   U+3000, U+FEFF) because stock keeps everything after the timestamp's `]`, so LRCLIB's
   `[00:12.34] text` indented the first row. Blanks inside and at the end stay. See
   [payload](payload.md).
@@ -42,6 +43,26 @@ and embedded lyrics and provides the shared wrapping, spring, opacity and clock 
   (`put_link`, `LY_FIND_*`) and hit-tests taps (`on_link` -> `LVN_FIND`), which `patch/lvplay.c`
   handles by calling `onlineart_open_lyrics()` ([Cover & Lyrics](onlineart.md) on its Lyrics tab).
   Saved lyrics reload when Now Playing returns to the foreground (`lvly_look(..., 1)`).
+
+## Word timing
+
+Enhanced LRC puts a time before each word or syllable: `[00:12.30]<00:12.30>Hello <00:12.80>there<00:13.40>`.
+
+- **Tags** (`ly_words`): `<m:ss>` with an optional `.f` or `:f` of up to six digits; anything else in angle
+  brackets is text. A blank on both sides of a tag becomes one, syllables and CJK characters stay joined. A
+  tag before a blank ends the word before it, so a pause stays a pause. At most `LY_WORDS` (64) pieces a
+  line, the last takes the rest. The Pod lyrics view and the Cover & Lyrics preview only take the tags out.
+- **Times** (`lvly_times`): a line with tags starts with its first word when that lies within a second or two of
+  stock's whole second; other lines start on the second. A last word without an end tag lasts 1.5 times the
+  line's average word (`LY_WORD_MIN` .. `LY_WORD_MAX`, a lone word `LY_WORD_MS`), at most to the next line.
+- **Sweep** (`sweep_lay`, `sweep`, `put_sung` in `patch/lvgl/lvlyr.c`): the current line is white up to where
+  it is sung and `ly_opacity(1)` after that, with a soft edge of `LY_SOFT` px either side. A word that wraps
+  is split between its rows by bytes. Looked at every `LY_FRAME_MS` (40 ms); `lyv_step` returns 2 and only the
+  changed columns (`lyv_box`) are drawn again. It is no movement for the host, which stays at its resting pace.
+- **Clock** (`ly_clock`): demo asks the player for its whole second every 200 ms (pinned), so a new second is
+  seen up to `LY_LATE_MS` late, each time by another amount. The clock therefore runs on over the end of a
+  second and only moves forward when one is seen earlier than it says. A start, a resume or a jump begins
+  anew; a seek starts at the second asked for (`ly_clock_at`).
 
 ## Layout and appearance
 
@@ -125,8 +146,8 @@ Three `LY_DOT` (10 px) dots appear at the anchor when the first synced line star
 `LY_DOT_PITCH` (18 px) spacing, fill by thirds, breathe over `LY_DOT_BREATH_MS` (2.4 s) and fade
 over `LY_DOT_FADE_MS` (500 ms) via `ly_dot_op`, then the lines spring into the anchor.
 
-`ly_clock` interpolates whole-second playback readings with `time_now_ms()`, bounded within the
-reported second. Pauses freeze it and seeks reset it. Dots move with the lines during a drag.
+`ly_clock` interpolates whole-second playback readings with `time_now_ms()` ([word timing](#word-timing)).
+Pauses freeze it and seeks reset it. Dots move with the lines during a drag.
 
 ## Unsynced lyrics
 
@@ -202,5 +223,6 @@ No stock code word is written except hook 43's and 49's sites; no thread or lock
 
 ## Limits
 
-Blur, line translation, per-word fill and a larger current line are not implemented. Dots between
+Blur, line translation and a larger current line are not implemented. Word timing follows the player's position,
+without the delay of Bluetooth headphones. Dots between
 lyric lines are not enabled.

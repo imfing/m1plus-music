@@ -766,6 +766,14 @@ def lyrics_save_tests(ctx):
     expect(m.fs.get(LRC) == TXT_SYNCED.encode(), 'candidate 1 saved with exact synced text')
     m.destroy()
 
+    # Word tags: not in the preview, kept in the file
+    text = '[00:01.00] <00:01.00>Word <00:01.40>by <00:01.80>word<00:02.50>\n[00:05.50] <i> stays\n'
+    m = LVOA(OA.Site(**{OA.LRCLIB + 'get?': {'body': OA.body(OA.rec('I Want to Break Free', 258, synced=text))[1:-1]}}))
+    m.open_lyrics_tab(); m.ready(); m.tap_row(0)
+    expect((m.mstr(M_NOTES) or '').endswith('Word by word\n<i> stays\n'), f'the preview has no word tags ({m.mstr(M_NOTES)!r})')
+    m.tap_pill(); expect(m.fs.get(LRC) == text.encode(), 'and the file keeps them')
+    m.destroy()
+
     m = LVOA(OA.Site())
     m.fs[FOLDER + '/02 Karma Police.LRC'] = b'upper'
     m.open_lyrics_tab()

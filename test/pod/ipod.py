@@ -2747,7 +2747,7 @@ def np_lyrics_tests(ctx):
         for _ in range(3): m.tap(CX, CY); tick(m, SL + 50)   # the scrubber, the shuffle slider, the lyrics
         return m
     lrc = ('\ufeff[ar:Someone]\r\n[ti:Alpha]\r\n[00:01.00]First line\r\n[00:02.50][00:40.00] Second line\r\n[00:03.00]\r\n\r\n[00:04.00]Third line\r\n'
-           '[00:05.00]' + ' '.join(['word%02d' % i for i in range(16)]) + '\r\n').encode()
+           '[00:05.00]' + ' '.join(['<00:%02d.50>word%02d' % (i, i) for i in range(16)]) + '\r\n').encode()   # (the last with word tags)
     m = now(lrc)
     texts = m.paint()[0]
     rows = [(t, r) for t, r in texts if r[0] == LX]
