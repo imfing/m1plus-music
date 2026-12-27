@@ -6,7 +6,7 @@
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
 with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the search result categories (the top-navbar search field between Back and Now Playing, no exterior X, the Artists / Albums / Songs / Playlists chips directly below it, rows and Songs-only pills), the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1 (Favorites first), the chart category page,
-a chart list (names, update frequencies and covers), a playlist's tracks, playlist and album Grid/List views with the navbar View & Sort button, the album Title A-Z list (section headers and rail), the shared view-sort card on playlists and song lists (Grid/List, Default/Title/Tracks/Plays or Select/Default/Title/Artist/Album with the ticked direction line), song-list selection mode (26 px marks, marked-row tint, shifted rows, "2 Selected", Select All and the Download/Like bar), the six-row song sheet (Play Now / Like | Play Next / Play After | Pause Download / Cancel Download with its two group hairlines),
+a chart list (names, update frequencies and covers), a playlist's tracks, playlist and album Grid/List views with [... | Now Playing] and the small title ending at 214, the album Title A-Z list (section headers and rail), the shared view-sort card opened by "..." on playlists/albums (Grid/List + Default/Title/Tracks/Plays or Artist/Year), song lists (Select + Download + Default/Title/Artist/Album) and album tracks (Select + Add to My Albums + Download + the four sorts) with the ticked direction line, song-list selection mode (26 px marks, marked-row tint, shifted rows, "2 Selected", Select All and the Download/Like bar), the six-row song sheet (Play Now / Like | Play Next / Play After | Pause Download / Cancel Download with its two group hairlines),
 the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, the liked-row stars and Favorites list (no stars) plus Cached Songs tracks, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
@@ -61,17 +61,16 @@ def tr(s, key):
     return PS.tr(s, key)
 
 
-def _navbar(s, im, small=None, search=False, sort=False):
+def _navbar(s, im, small=None, search=False):
     d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_back', 7, 44)
     if search:
         PS.glass(s, im, 'ah_nav_np', 260, 60)
     else:
-        if sort: PS.glass(s, im, 'pod_nav_sort', O['NAV_CF_X'])
         PS.glass(s, im, 'pod_nav_more', 214)
         PS.glass(s, im, 'ah_nav_play', 260, 60)
     if small:
-        s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), (O['NAV_CF_X'] if sort else 168) - O['NAV_TITLE_X']), PI.title_px(s.tree))
+        s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), O['NAV_VIEW_X'] - O['NAV_TITLE_X']), PI.title_px(s.tree))
 
 
 def _title(s, im, text):
@@ -323,9 +322,9 @@ def _track_sub(s, n):
 
 
 def _grid_page(s, title, rows):
-    """A playlist/album Grid page (patch/nepage.c np_paint_grid): the navbar sort button, large title, then two GRID_COVER
+    """A playlist/album Grid page (patch/nepage.c np_paint_grid): the navbar, large title, then two GRID_COVER
     covers a row (GRID_GAP apart from GRID_MARGIN), title 18 px and sub 15 px grey under each; rows GRID_PITCH apart."""
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im, sort=True)
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
     _title(s, im, tr(s, title))
     for i, (name, sub, color) in enumerate(rows):
         x = GRID_MARGIN + (i % GRID_COLS) * (GRID_COVER + GRID_GAP)
@@ -350,7 +349,7 @@ def _playlists_grid(s):
 def _playlists_list(s):
     """Playlist List view in Default order (patch/nepage.c): 64 px rows with a 40 px cover, title/sub and the chevron; no
     sections or rail outside Title order."""
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im, sort=True)
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
     _title(s, im, tr(s, 'Recommended Playlists'))
     for i, (name, n, color) in enumerate(PLAYLISTS_SAMPLE):
         _row(s, im, MENU_TOP + i * TRACK, TRACK, name, _track_sub(s, n), cover=color)
@@ -365,7 +364,7 @@ def _albums_grid(s):
 def _albums_list_az(s):
     """Album List view with Title A-Z sort (patch/nepage.c + patch/azlist.c): 28 px section headers, 64 px rows at az_row_y,
     the rows' right side inset by SG_RAIL_INSET and the compact A-Z rail beside them."""
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im); _navbar(s, im, sort=True)
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im); _navbar(s, im)
     _title(s, im, tr(s, 'Albums'))
     rows = sorted(ALBUMS_AZ, key=lambda r: r[0].casefold())
     sections = []
@@ -395,8 +394,8 @@ def _card_open(s, base, rows, glass, hairs):
 
 
 def _view_sort_playlists(s):
-    """The shared view-sort card (patch/viewsort.c) on a playlist list: Grid/List above Default, Title, Tracks, Plays, with the
-    current view and Title A-Z ticked and a hairline above the sort group."""
+    """The shared view-sort card (patch/viewsort.c) opened by "..." on a playlist/album list: Grid/List above Default,
+    Title, Tracks, Plays, with the current view and Title A-Z ticked and a hairline above the sort group."""
     rows = [('Grid', 'pod_ic_vsgrid', True, None), ('List', 'pod_ic_vslist', False, None),
             ('Default', None, False, None), ('Title', None, True, tr(s, 'A–Z')),
             ('Tracks', None, False, None), ('Plays', None, False, None)]
@@ -404,10 +403,20 @@ def _view_sort_playlists(s):
 
 
 def _view_sort_songs(s):
-    """The song-list card: Select above Default, Title, Artist, Album (no Grid/List), the shared card's action row and hairline."""
-    rows = [('Select', 'pod_ic_vsselect', False, None), ('Default', None, False, None),
+    """The song-list card (patch/nepage.c NP_LIST_SONG): Select, Download, then Default, Title, Artist, Album (no Grid/List),
+    with the action group's hairline above the sorts."""
+    rows = [('Select', 'pod_ic_vsselect', False, None), ('Download', 'pod_ic_vsdownload', False, None),
+            ('Default', None, False, None), ('Title', None, True, tr(s, 'A–Z')),
+            ('Artist', None, False, None), ('Album', None, False, None)]
+    return _card_open(s, _tracks(s), rows, 'vs_glass6', (2,))
+
+
+def _view_sort_album_tracks(s):
+    """An album's tracks card: Select, Add to My Albums (Remove inside My Music), Download, then the four sorts; seven rows."""
+    rows = [('Select', 'pod_ic_vsselect', False, None), ('Add to My Albums', 'pod_ic_vsadd', False, None),
+            ('Download', 'pod_ic_vsdownload', False, None), ('Default', None, False, None),
             ('Title', None, True, tr(s, 'A–Z')), ('Artist', None, False, None), ('Album', None, False, None)]
-    return _card_open(s, _tracks(s), rows, 'vs_glass5', (1,))
+    return _card_open(s, _tracks(s), rows, 'vs_glass7', (3,))
 
 
 def _selection(s):
@@ -551,6 +560,7 @@ def main():
         ('netease-albums-list-az', _albums_list_az(s)),
         ('netease-view-sort-card', _view_sort_playlists(s)),
         ('netease-songs-sort-card', _view_sort_songs(s)),
+        ('netease-album-tracks-sort-card', _view_sort_album_tracks(s)),
         ('netease-selection', _selection(s)),
         ('netease-row-sheet', _row_sheet(s)),
         ('netease-mymusic', _mymusic(s)),

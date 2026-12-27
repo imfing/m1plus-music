@@ -125,7 +125,7 @@ Play/Shuffle, scan/import and hidden controls follow shared asset rules.
   Cloud Music**/**Import Cookie** pills (sign-in), **Cached Songs**, popup Scan/Settings, no
   account request. Logged in: account line (nickname clipped 190 px, VIP member/Standard right),
   **Recommendations**, **Charts**, **Artists**, **Search**, **Podcasts**, **My Music**, **Cached
-  Songs**, popup **Account**/**Refresh Data**/**Settings** and track-list **Download**. Search
+  Songs**, popup **Account**/**Refresh Data**/**Settings**. Search
   opens the keyboard (no row signed out); account loads once per session; login/logout resets root.
 - **Settings** (`m1plus_neset`): both states open it; **Audio Quality** and **Cache** pickers note
   "Caches played songs on the card, up to 8 GB.".
@@ -166,9 +166,7 @@ Play/Shuffle, scan/import and hidden controls follow shared asset rules.
   static L1 (`NP_ART_L1`) **Hot Songs**/**Albums**; `ne_api_artists` refuses bad filters.
 - **Artist pages**: **Hot Songs** (`NP_ARTIST_SONGS`) non-paged `/api/artist/<id>` tracks with
   pills/badges/sheet/likes/`ne_play_start`. **Albums** (`NP_ARTIST_ALBUMS`) paged `limit=30`
-  rows name/release year (blank if absent) opening `NP_ALBUM_TRACKS`; popup offers **Add to My
-  Albums** (`/api/album/sub`) outside My Music→Albums and confirmed **Remove from My Albums**
-  (`/api/album/unsub`) inside, toasting result and clearing that cache.
+  rows name/release year (blank if absent) opening `NP_ALBUM_TRACKS`.
 - **Lists** (API levels): cache-first; miss shows `label_status` "Loading…" + `ne_spin`; empty
   "No Results", failure mapped (tap retries). >1000 rows show **Showing first 1000 tracks**
   (charts: **Showing first 1000 charts**; Official four rows no caption). Track lists show Play/
@@ -179,10 +177,12 @@ Play/Shuffle, scan/import and hidden controls follow shared asset rules.
   songs non-paged; load/Back/level changes reset offset and restore clamped scroll; stale/
   refreshing/offline cached lists suppress paging.
 - **View, sort and A-Z** (playlist/album/song lists; not Root, search, charts, podcasts, Cached
-  Songs, Downloads): navbar `btn_sort` (x 168, `pod_nav_sort`) replaces Search and fits the title
-  to 168; `...` stays. It opens the shared view-sort card (`patch/viewsort.c`): playlists/albums
-  offer Grid/List + Default, Title, Tracks, Plays (albums: Default, Title, Artist, Year;
-  Artist→Albums hides Artist); songs offer Default, Title, Artist, Album and Select (no Grid/List).
+  Songs, Downloads): `...` (x 214) opens the shared view-sort card (`patch/viewsort.c`) like local
+  pages; non-sortable pages keep its popup, and the small title always ends at 214. Playlists/
+  albums offer Grid/List + Default, Title, Tracks, Plays (albums: Default, Title, Artist, Year;
+  Artist→Albums hides Artist); song lists offer Select + Download (with rows) + Default, Title,
+  Artist, Album; album tracks keep Select, Add/Remove My Albums and Download (3 action slots, max
+  7 rows). Add/Remove uses `/api/album/sub`/`unsub`, toasts and clears that cache.
   Default is API order with no direction line; Title/Artist/Album toggle A–Z↔Z–A, Tracks/Plays
   Most↔Fewest First (missing 0), Year Newest↔Oldest First; missing text/year last both ways;
   count/year ties use Title A–Z then API order, song ties API order. View/sort per group is page
@@ -316,7 +316,7 @@ While Playing); mode changes save, disable the tap and keep files.
 
 `patch/nedl.c` owns the explicit offline download queue (`NE_DL_MAX` 500 entries). A track row
 sheet adds **Download**/**Pause Download**/**Resume Download**/**Retry**/**Cancel Download** by
-state; a track list popup **Download** queues every playable row; root **Downloads** (before
+state; a track list card **Download** queues every playable row; root **Downloads** (before
 Cached Songs while non-empty) opens `NP_DOWNLOADS` showing `Waiting`, `Downloading N%`,
 `Paused`/`Failed: <reason>` with the same actions. Adding skips cached/queued ids and toasts
 "Downloading 1 song"/"Downloading %d songs".

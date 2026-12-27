@@ -2,7 +2,7 @@
  * what they do) come first, then the View group (Grid, List, each with a glyph, a tick on the
  * current view) above the Sort group (Title, Artist, Recently Added, Year: a tick on the current one and, under its label, a grey line with the direction), 48 px rows on the card's own glass, one
  * hairline between the groups (vs_hair under the Search / Select rows, the first sort row's top border). The page owns what a row does: it passes the click handlers and the state; this file owns the widgets (found by name in the page: vs_scrim, vs_card, vs_hair, vs_item0..7,
- * vs_label0..7, vs_tick0..5, vs_glyph4..7, vs_sub0..3 (and vs_sub4, the Albums asset's); slots 0..3 are the sorts, 4 Grid, 5 List, 6 Search, 7 Select; the Playlists asset adds vs_item8 / 9 with vs_label8 / 9 and vs_glyph8 / 9: its four page actions are slots 6..9 in card order), the width that fits the language and the row texts.
+ * vs_label0..7, vs_tick0..5, vs_glyph4..7, vs_sub0..3 (and vs_sub4, the Albums asset's); slots 0..3 are the sorts, 4 Grid, 5 List, 6 Search, 7 Select; the Playlists asset adds vs_item8 / 9 with vs_label8 / 9 and vs_glyph8 / 9: its four page actions are slots 6..9 in card order; the NetEase asset adds slot 8 for its three action rows), the width that fits the language and the row texts.
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
@@ -10,7 +10,7 @@
 
 typedef struct {
     void *scrim, *card, *hair, *item[10], *label[10], *tick[6], *glyph[6],
-        *sub[4]; /* (glyph[0..5] = slots 4..9; the action rows (6..9) have no tick; slots 8 and 9 only exist in the Playlists and Songs assets: NULL elsewhere) */
+        *sub[4]; /* (glyph[0..5] = slots 4..9; the action rows (6..9) have no tick; slots 8 and 9 exist in the Playlists / Songs assets and slot 8 in the NetEase asset: NULL elsewhere) */
     int on;
     int sort, rev; /* what vs_menu last showed: the ticked sort row and its direction */
     unsigned

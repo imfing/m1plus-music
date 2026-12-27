@@ -1698,12 +1698,12 @@ class PageMachine(PlayMachine):
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
               'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'label_search_text', 'label_search_hint', 'label_search_chip', 'label_search_chip_on', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
-              'btn_sort', 'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
+              'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
               'sg_rail', 'sg_bubble', 'sg_bubble_letter', 'label_hdr', 'label_rail', 'label_rail_on',
               'ne_sfield', 'ne_sfield_text', 'ne_sfield_hint', 'ne_sfield_clear',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card',
-              'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7')
-PAGE_NAMES += tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))
+              'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7', 'vs_glyph8')
+PAGE_NAMES += tuple(f'vs_item{i}' for i in range(9)) + tuple(f'vs_label{i}' for i in range(9)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
 NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_artists', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists', 'pod_ic_search',
@@ -3115,28 +3115,29 @@ def ui_tests(ctx):
     expect(tree.name == 'm1plus_nemusic_page' and all(f(n) is not None for n in (
         'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
         'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
-        'btn_sort', 'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
+        'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
         'sg_rail', 'sg_bubble', 'sg_bubble_letter', 'label_hdr', 'label_rail', 'label_rail_on',
-        'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7',
+        'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7', 'vs_glyph8',
         'ne_sfield', 'ne_sfield_mag', 'ne_sfield_hint', 'ne_sfield_text', 'ne_sfield_clear',
         'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup, sheet and list-management controls')
-    expect(all(f(n) is not None for n in tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))),
-           'the NetEase view-sort card has all sort, view and action widgets of the shared card')
-    bs, sa, bar, dl, like = f('btn_sort'), f('btn_selall'), f('ne_bar'), f('ne_dl'), f('ne_like')
-    expect((bs.x, bs.y, bs.w, bs.h) == (168, 0, 46, 50) and bs.get('style:normal:icon') == 'pod_nav_sort'
-           and bs.get('style:pressed:icon') == 'pod_nav_sort_down' and bs.get('visible') == 'false' and bs.get('sensitive') == 'false'
-           and (sa.get('visible'), sa.get('sensitive')) == ('false', 'false') and (bar.get('visible'), bar.get('sensitive')) == ('false', 'false')
+    expect(f('btn_sort') is None and all(f(n) is not None for n in tuple(f'vs_item{i}' for i in range(9)) + tuple(f'vs_label{i}' for i in range(9)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))),
+           'the NetEase view-sort card has all sort, view and three action widgets of the shared card, and no dedicated sort button')
+    sa, bar, dl, like = f('btn_selall'), f('ne_bar'), f('ne_dl'), f('ne_like')
+    expect((sa.get('visible'), sa.get('sensitive')) == ('false', 'false') and (bar.get('visible'), bar.get('sensitive')) == ('false', 'false')
            and dl.get('style:normal:icon') == 'sg_bar_dl' and like.get('style:normal:icon') == 'sg_bar_like'
            and f('vs_scrim').get('visible') == 'false' and f('vs_card').get('visible') == 'false'
            and f('vs_sub0').get('visible') == 'false' and f('vs_label0').get('tr_text') == 'Default'
            and [f(f'vs_label{i}').get('tr_text') for i in range(4)] == ['Default', 'Title', 'Tracks', 'Plays']
+           and [f(f'vs_label{i}').get('tr_text') for i in (6, 7, 8)] == ['Select', 'Add to My Albums', 'Download']
            and f('sg_rail').get('visible') == 'false' and f('sg_bubble').get('visible') == 'false'
            and f('label_hdr').get('visible') == 'false' and f('label_rail').get('visible') == 'false' and f('label_rail_on').get('visible') == 'false'
            and f('label_grid_title').get('style:normal:font_size') == '18' and f('label_grid_title').get('style:normal:text_color') == '#FFFFFF'
            and f('label_grid_sub').get('style:normal:font_size') == '15' and f('label_grid_sub').get('style:normal:text_color') == '#AAAAAA'
            and all(os.path.isfile(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', n + '.png'))
-                   for n in ('pod_nav_sort', 'pod_nav_sort_down', 'sg_bar_dl', 'sg_bar_like')),
-           'the NetEase asset holds the hidden sort button, view-sort card, A-Z furniture, grid text styles and selection chrome with their icons')
+                   for n in ('sg_bar_dl', 'sg_bar_like', 'pod_ic_vsdownload', 'pod_ic_vsadd', 'pod_ic_vstrash', 'pod_ic_vsselect'))
+           and not any(os.path.exists(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', n + '.png'))
+                       for n in ('pod_nav_sort', 'pod_nav_sort_down')),
+           'the NetEase asset holds the view-sort card with three action rows, A-Z furniture, grid text styles and selection chrome with their icons, and no sort-button icons')
     sf, sh, st, sc = f('ne_sfield'), f('ne_sfield_hint'), f('ne_sfield_text'), f('ne_sfield_clear')
     expect(f('label_title').w == 156 and f('nemusic_title').w == 296 and f('btn_search') is None
            and f('btn_more').x == 214 and f('btn_more').get('style:normal:icon') == 'pod_nav_more'
@@ -5620,7 +5621,7 @@ def artist_ui_tests(ctx):
     texts = paint_text(m)
     expect('Album 1' in texts and '2021' in texts and 'Album 2' in texts and '2020' in texts,
            f'the artist album list paints names and release years ({texts})')
-    m.click('btn_sort'); m.click('vs_item5'); m.click('vs_scrim')   # the list view geometry and paging below
+    m.click('btn_more'); m.click('vs_item5'); m.click('vs_scrim')   # the list view geometry and paging below
     paint_text(m)
     a1 = next(r for t, r in m.texts if t == 'Album 1')
     a2 = next(r for t, r in m.texts if t == 'Album 2')
@@ -7608,9 +7609,12 @@ def list_cache_ui_tests(ctx):
     scroll_to(m, off)
     expect(step_job(m) == 0 and len(m.site.reqs) == reqs_before,
            'a cache hit within the TTL queues no background refresh')
-    page_click(m, 'btn_more'); page_click(m, 'rp_item1')
-    expect(step_job(m) == 1 and len(m.site.reqs) == reqs_before + 1,
-           'Refresh Data queues page 0 even within the TTL')
+    page_click(m, 'btn_more')
+    expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'rp_card') == (0, 0)
+           and step_job(m) == 0 and len(m.site.reqs) == reqs_before,
+           'a sortable list "..." opens the sort card, not the account popup, and keeps its cache hit quiet within the TTL')
+    page_click(m, 'vs_scrim')
+    expect(vis(m, 'vs_card') == (0, 0), 'the scrim closes the list card')
     m.props[(m.sv, 'yoffset')] = off
     scroll_to(m, off)
     page_tick(m)
@@ -9673,11 +9677,14 @@ def download_ui_tests(ctx):
     page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_click(m, 'btn_more')
-    expect(m.wtext.get(m.widgets['rp_label0']) == 'Account' and m.wtext.get(m.widgets['rp_label1']) == 'Refresh Data'
-           and m.wtext.get(m.widgets['rp_label2']) == 'Settings' and m.wtext.get(m.widgets['rp_label3']) == 'Download',
-           f'a track list popup adds Download ({m.wtext.get(m.widgets["rp_label3"])})')
-    page_click(m, 'rp_item3')
-    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2, 'the playlist Download queues all song rows')
+    expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'rp_card') == (0, 0)
+           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1)
+           and m.wtext.get(m.widgets['vs_label6']) == 'Select' and m.wtext.get(m.widgets['vs_label8']) == 'Download'
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass6',
+           f'a song list card offers Select and Download, not the account popup ({m.wtext.get(m.widgets["vs_label8"])})')
+    page_click(m, 'vs_item8')
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2 and vis(m, 'vs_card') == (0, 0),
+           'the track list Download row queues all song rows and closes the card')
     page_click(m, 'btn_return'); page_click(m, 'btn_return')
     # root shows Downloads while the queue is non-empty (Cached Songs is below it in the scrolled list)
     texts = paint_text(m)
@@ -9818,11 +9825,13 @@ def album_add_tests(ctx):
     to_artist_album(m)
     expect('Song A' in paint_text(m) and 'Song B' in paint_text(m), 'artist album page opens its songs')
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
-    expect(labels == ['Account', 'Refresh Data', 'Add to My Albums', 'Settings', 'Download']
-           and 'Remove from My Albums' not in labels,
-           f'a non-My-Music album popup offers Add to My Albums, not Remove ({labels})')
-    page_click(m, 'rp_item2')
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+    expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'rp_card') == (0, 0)
+           and labels == ['Select', 'Add to My Albums', 'Download']
+           and [vis(m, f'vs_item{i}') for i in (6, 7, 8)] == [(1, 1)] * 3
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass7',
+           f'a non-My-Music album tracks card offers Select, Add to My Albums and Download in seven rows ({labels})')
+    page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
            and state.get('sub_reqs') == [{'id': '5001', 't': '1'}],
            f'Add to My Albums POSTs the album id and t=1 ({state.get("sub_reqs")})')
@@ -9839,9 +9848,9 @@ def album_add_tests(ctx):
     # an album opened from My Music -> Albums offers Remove instead of Add
     page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
-    expect(labels == ['Account', 'Refresh Data', 'Remove from My Albums', 'Settings', 'Download']
-           and 'Add to My Albums' not in labels,
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+    expect(labels == ['Select', 'Remove from My Albums', 'Download']
+           and 'Add to My Albums' not in labels and m.props.get((m.widgets['vs_glyph7'], 'image')) == 'pod_ic_vstrash',
            f'an album opened from My Music Albums offers Remove from My Albums instead of Add ({labels})')
 
     # a failed subscribe toasts Try Again and leaves the page usable
@@ -9850,7 +9859,7 @@ def album_add_tests(ctx):
     page_open(m); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     _drain_likes(m)
     to_artist_album(m)
-    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_more'); page_click(m, 'vs_item7')
     m.call(PSYMS['ne_api_step'], count=120_000_000); page_tick(m)
     expect('Try Again' in toasts(m) and 'Song A' in paint_text(m),
            f'a failed album subscribe toasts Try Again ({toasts(m)})')
@@ -9932,15 +9941,16 @@ def album_remove_tests(ctx):
     state = {}
     m = open_my_album(state)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
-    expect(labels == ['Account', 'Refresh Data', 'Remove from My Albums', 'Settings', 'Download'],
-           f'a My Music album popup offers Remove from My Albums ({labels})')
-    m.confirm_yes = False; page_click(m, 'rp_item2')
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+    expect(labels == ['Select', 'Remove from My Albums', 'Download']
+           and m.props.get((m.widgets['vs_glyph7'], 'image')) == 'pod_ic_vstrash',
+           f'a My Music album tracks card offers Remove from My Albums ({labels})')
+    m.confirm_yes = False; page_click(m, 'vs_item7')
     expect(not state.get('unsub_reqs') and 'Song A' in paint_text(m),
            'cancelling Remove from My Albums sends no request and keeps the page')
     m.confirm_yes = True
-    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
-    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_more'); page_click(m, 'vs_item7')
+    page_click(m, 'btn_more'); page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
            and state.get('unsub_reqs') == [{'id': '5001'}]
            and m.call(PSYMS['ne_api_step'], count=120_000_000) == 0,
@@ -9961,7 +9971,7 @@ def album_remove_tests(ctx):
     state = {}
     m = open_my_album(state, fail=True)
     m.confirm_yes = True
-    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_more'); page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('unsub_reqs') == [{'id': '5001'}],
            'confirmed Remove from My Albums sends the request in the failure path')
     page_tick(m)
@@ -9976,7 +9986,7 @@ def album_remove_tests(ctx):
     state = {}
     m = open_my_album(state)
     m.confirm_yes = True
-    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_more'); page_click(m, 'vs_item7')
     page_click(m, 'btn_return')
     expect('Album 1' in paint_text(m), 'Back before the unsubscribe result shows the cached My Music Albums list')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('unsub_reqs') == [{'id': '5001'}],
@@ -9996,7 +10006,7 @@ def album_remove_tests(ctx):
     state = {}
     m = open_my_album(state)
     m.confirm_yes = False
-    page_click(m, 'btn_more'); page_click(m, 'rp_item2')
+    page_click(m, 'btn_more'); page_click(m, 'vs_item7')
     page_click(m, 'btn_return')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 0 and state.get('sublist_reqs') == 1
            and 'Album 1' in paint_text(m),
@@ -10006,11 +10016,12 @@ def album_remove_tests(ctx):
     state = {}
     m = open_my_album(state, empty=True)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(4)]
-    expect(labels == ['Account', 'Refresh Data', 'Remove from My Albums', 'Settings']
-           and m.props.get((m.widgets['rp_item4'], 'visible')) == 0,
-           f'a My Music album popup hides Download when there are no tracks ({labels})')
-    m.confirm_yes = True; page_click(m, 'rp_item2')
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+    expect(labels == ['Select', 'Remove from My Albums', 'Download']
+           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item8') == (0, 0)
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass6',
+           f'a My Music album tracks card hides Download when there are no tracks ({labels})')
+    m.confirm_yes = True; page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('unsub_reqs') == [{'id': '5001'}],
            'the compact Remove from My Albums row still unsubscribes the album')
 
@@ -10026,11 +10037,12 @@ def album_remove_tests(ctx):
     page_tap(m, text_y(m, 'Albums')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(4)]
-    expect(labels == ['Account', 'Refresh Data', 'Add to My Albums', 'Settings']
-           and m.props.get((m.widgets['rp_item4'], 'visible')) == 0,
-           f'a non-My-Music album popup hides Download when there are no tracks ({labels})')
-    page_click(m, 'rp_item2')
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+    expect(labels == ['Select', 'Add to My Albums', 'Download']
+           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item8') == (0, 0)
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass6',
+           f'a non-My-Music album tracks card hides Download when there are no tracks ({labels})')
+    page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
            and state.get('sub_reqs') == [{'id': '5001', 't': '1'}],
            'the compact Add to My Albums row still subscribes the album')
@@ -10676,12 +10688,16 @@ def view_sort_tests(ctx):
         return m
 
     def card_open(m):
-        if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+        if not vis(m, 'vs_card')[0]: m.click('btn_more')
 
     def close_card(m):
-        if vis(m, 'vs_card')[0]: m.click('btn_sort')
+        if vis(m, 'vs_card')[0]: m.click('btn_more')
 
     def labels(m): return [m.wtext.get(m.widgets[f'vs_label{i}']) for i in range(4)]
+
+    def actions(m): return [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+
+    def glass(m): return m.props.get((m.widgets['vs_card'], 'style:normal:bg_image'))
 
     def ticks(m): return [m.props.get((m.widgets[f'vs_tick{i}'], 'visible'), 0) for i in range(6)]
 
@@ -10713,36 +10729,44 @@ def view_sort_tests(ctx):
     def order(m, names, top=TOP_M, off=0):
         return rows_of(m, names, top=top, off=off)[1]
 
-    # 1. applicability: applicable lists show the View & Sort button and fit the small title to 110; excluded levels keep 156
+    # 1. applicability: sortable lists open the card from "..." and keep the 156 px title room; excluded levels keep "..." for the popup
     m = open_page({})
-    expect(vis(m, 'btn_sort') == (0, 0) and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_VIEW_X'] - O['NAV_TITLE_X'] == 156,
-           'root hides the sort button and keeps the 156 px title room')
+    expect(vis(m, 'btn_more') == (1, 1) and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_VIEW_X'] - O['NAV_TITLE_X'] == 156,
+           'root keeps "..." and the 156 px title room')
+    page_click(m, 'btn_more')
+    expect(vis(m, 'rp_card') == (1, 1) and vis(m, 'vs_card') == (0, 0), 'the root "..." still opens the account popup')
+    page_click(m, 'rp_scrim')
     page_tap(m, text_y(m, 'Cached Songs'))
-    expect(vis(m, 'btn_sort') == (0, 0) and m.props.get((m.widgets['label_title'], 'w')) == 156,
-           'Cached Songs hides the sort button and keeps the 156 px title room')
+    expect(vis(m, 'btn_more') == (1, 1) and m.props.get((m.widgets['label_title'], 'w')) == 156,
+           'Cached Songs keeps "..." and the 156 px title room')
     for kind, cfg, nav in (('pl', {}, ('My Music', 'Created Playlists')), ('rec', {}, ('Recommendations', 'Recommended Playlists')),
                           ('al', {}, ('My Music', 'Albums')), ('daily', {}, ('Recommendations', 'Daily Recommendations'))):
         m = open_page(cfg)
         enter(m, *nav); load(m)
-        expect(vis(m, 'btn_sort') == (1, 1) and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_CF_X'] - O['NAV_TITLE_X'] == 110,
-               f'{kind}: an applicable list shows btn_sort and the 110 px small title room')
+        expect(vis(m, 'btn_more') == (1, 1) and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_VIEW_X'] - O['NAV_TITLE_X'] == 156,
+               f'{kind}: an applicable list keeps "..." and the 156 px small title room')
     m = open_page({})
     m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
     page_tap(m, text_y(m, 'Search'))
     kb = next(t for t in m.trap_log if t[0] == 'kb')
     m.call(kb[4], a0=m.cstr('q'), count=80_000_000)
     load(m, want=None)
-    expect(vis(m, 'btn_sort') == (0, 0) and not shows(m, 'label_title') and shows(m, 'ne_sfield'),
-           'search results hide the sort button, the small title and keep the search field')
+    expect(vis(m, 'btn_more') == (0, 0) and not shows(m, 'label_title') and shows(m, 'ne_sfield'),
+           'search results hide "...", the small title and keep the search field')
 
-    # 2. card labels, ticks and direction lines per group
+    # 2. card labels, ticks, action rows and direction lines per group
     m = open_page({'personalized': pl_rows}); enter(m, 'Recommendations', 'Recommended Playlists'); load(m)
-    m.click('btn_sort')
-    expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'vs_scrim') == (1, 1), 'btn_sort opens the card and scrim')
+    m.click('btn_more')
+    expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'vs_scrim') == (1, 1) and vis(m, 'rp_card') == (0, 0),
+           'a sortable list "..." opens the card and scrim, not the popup')
     expect(labels(m) == ['Default', 'Title', 'Tracks', 'Plays']
            and all(vis(m, f'vs_item{i}')[0] == 1 for i in (0, 1, 2, 3, 4, 5))
-           and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_item7')[0] == 0,
-           f'the playlist card labels and offers its four sorts and Grid/List only ({labels(m)})')
+           and all(vis(m, f'vs_item{i}') == (0, 0) for i in (6, 7, 8))
+           and glass(m) == 'vs_glass6',
+           f'the playlist card labels and offers its four sorts and Grid/List only, six rows ({labels(m)}, {glass(m)})')
+    expect(actions(m) == ['Select', 'Add to My Albums', 'Download']
+           and all(m.props.get((m.widgets[f'vs_item{i}'], 'y')) == 50 * k for k, i in enumerate((4, 5, 0, 1, 2, 3))),
+           'the shared NetEase card carries Select, Add to My Albums and Download slots, hidden while Grid/List and the sorts pack in six rows')
     expect(ticks(m) == [1, 0, 0, 0, 1, 0] and all(sub_text(m, i) is None for i in range(4)),
            f'the playlist card starts on Default and Grid, with no direction line under Default ({ticks(m)})')
     m.click('vs_item2')
@@ -10757,19 +10781,20 @@ def view_sort_tests(ctx):
     expect(ticks(m) == [1, 0, 0, 0, 1, 0] and sub_text(m, 0) is None, 'Default is plain and clears the reverse')
     m.click('vs_item0'); card_open(m)
     expect(ticks(m) == [1, 0, 0, 0, 1, 0] and sub_text(m, 0) is None, 'tapping Default again keeps it plain')
-    m.click('btn_sort')
-    expect(vis(m, 'vs_card') == (0, 0), 'btn_sort again closes the card')
-    m.click('btn_sort'); m.click('vs_scrim')
+    m.click('btn_more')
+    expect(vis(m, 'vs_card') == (0, 0), '"..." again closes the card')
+    m.click('btn_more'); m.click('vs_scrim')
     expect(vis(m, 'vs_card') == (0, 0), 'the scrim closes the card')
-    m.click('btn_sort'); m.click('btn_more')
-    expect(vis(m, 'vs_card') == (0, 0) and vis(m, 'rp_card') == (1, 1), 'opening the popup closes the card first')
+    m.click('btn_more'); m.click('btn_more')
+    expect(vis(m, 'vs_card') == (0, 0) and vis(m, 'rp_card') == (0, 0), '"..." toggles its own card without opening the popup')
 
     m = open_page({'albums': al_rows}); enter(m, 'My Music', 'Albums'); load(m)
     card_open(m)
     expect(labels(m) == ['Default', 'Title', 'Artist', 'Year']
            and all(vis(m, f'vs_item{i}')[0] == 1 for i in (0, 1, 2, 3, 4, 5))
-           and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_item7')[0] == 0,
-           f'the album card labels Default/Title/Artist/Year and offers Grid/List ({labels(m)})')
+           and all(vis(m, f'vs_item{i}') == (0, 0) for i in (6, 7, 8))
+           and glass(m) == 'vs_glass6',
+           f'the album card labels Default/Title/Artist/Year and offers Grid/List ({labels(m)}, {glass(m)})')
     m.click('vs_item3'); card_open(m)
     expect(sub_text(m, 3) == 'Newest First', 'Year reads Newest First')
     m.click('vs_item3'); card_open(m)
@@ -10786,7 +10811,8 @@ def view_sort_tests(ctx):
     page_tap(m, text_y(m, 'Albums')); load(m)
     card_open(m)
     expect(vis(m, 'vs_item2') == (0, 0) and vis(m, 'vs_item0')[0] == 1 and vis(m, 'vs_item1')[0] == 1 and vis(m, 'vs_item3')[0] == 1
-           and vis(m, 'vs_item4')[0] == 1 and vis(m, 'vs_item5')[0] == 1,
+           and vis(m, 'vs_item4')[0] == 1 and vis(m, 'vs_item5')[0] == 1
+           and all(vis(m, f'vs_item{i}') == (0, 0) for i in (6, 7, 8)),
            'an artist album list hides the Artist sort row and keeps the other rows')
 
     m = open_page({'daily': song_rows}); enter(m, 'Recommendations', 'Daily Recommendations'); load(m)
@@ -10794,8 +10820,11 @@ def view_sort_tests(ctx):
     expect(labels(m) == ['Default', 'Title', 'Artist', 'Album']
            and all(vis(m, f'vs_item{i}')[0] == 1 for i in range(4))
            and vis(m, 'vs_item4')[0] == 0 and vis(m, 'vs_item5')[0] == 0
-           and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_item7')[0] == 1,
-           f'the song card labels Default/Title/Artist/Album, offers Select and no Grid/List or Search ({labels(m)})')
+           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1)
+           and actions(m) == ['Select', 'Add to My Albums', 'Download'] and glass(m) == 'vs_glass6'
+           and all(m.props.get((m.widgets[f'vs_item{i}'], 'y')) == 50 * k for k, i in enumerate((6, 8, 0, 1, 2, 3)))
+           and vis(m, 'vs_hair')[0] == 1 and m.props.get((m.widgets['vs_hair'], 'y')) == 100,
+           f'the song card offers Select and Download then the four sorts, six rows in vs_glass6 ({labels(m)}, {glass(m)})')
     m.click('vs_item2'); card_open(m)
     expect(sub_text(m, 2) == 'A–Z', 'song Artist reads A–Z')
     m.click('vs_item2'); card_open(m)
@@ -11050,10 +11079,10 @@ def az_view_tests(ctx):
         return m
 
     def card(m, row, rev=False):
-        if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+        if not vis(m, 'vs_card')[0]: m.click('btn_more')
         m.click(f'vs_item{row}')
         if rev:
-            if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+            if not vis(m, 'vs_card')[0]: m.click('btn_more')
             m.click(f'vs_item{row}')
 
     def paint_at(m, off):
@@ -11153,7 +11182,7 @@ def az_view_tests(ctx):
     fr = paint_at(m, off)
     before = [t for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_grid_title']
     expect(before[:1] == ['Aja'], f'the grid at row 1 shows Aja first ({before[:2]})')
-    if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+    if not vis(m, 'vs_card')[0]: m.click('btn_more')
     m.click('vs_item5')   # List, card stays open
     hy, ry, content = az_model(TOP_PL)
     maxs = content + CBOT - O['GRID_VIEW_H']
@@ -11224,7 +11253,7 @@ def az_view_tests(ctx):
     # 6. Settings switches: Index Rail off (headers on), Section Headers off (rail on), and both off
     def list_title(x):
         card(x, 1)
-        x.click('btn_sort'); x.click('vs_item5'); x.click('vs_scrim')   # List view, Title order
+        x.click('btn_more'); x.click('vs_item5'); x.click('vs_scrim')   # List view, Title order
 
     mr = open_group({'personalized': pl_rows}, 'pl', {AZ_RAIL: b'0\n'})
     list_title(mr)
@@ -11277,8 +11306,9 @@ def az_view_tests(ctx):
            and not [t for (t, r), s in zip(frs['texts'], frs['styles']) if s == 'label_grid_title']
            and [(t, r[1]) for (t, r), s in zip(frs['texts'], frs['styles']) if s == 'label_row_title'][:1] == [(AZ_TITLES[0], hs[1](0) + TY)],
            'song lists never paint the grid and still use the A-Z row geometry')
-    ms.calls = []; ms.click('btn_sort')
-    expect(vis(ms, 'vs_item4')[0] == 0 and vis(ms, 'vs_item5')[0] == 0, 'the song card offers no Grid/List rows')
+    ms.calls = []; ms.click('btn_more')
+    expect(vis(ms, 'vs_item4')[0] == 0 and vis(ms, 'vs_item5')[0] == 0
+           and vis(ms, 'vs_item6') == (1, 1) and vis(ms, 'vs_item8') == (1, 1), 'the song card offers Select/Download and no Grid/List rows')
     ms.click('vs_scrim')
 
     # 8. Long localized subtitles fit the cell and an empty list is safe
@@ -11291,7 +11321,7 @@ def az_view_tests(ctx):
     me = open_group({'personalized': []}, 'pl')
     fr = paint_at(me, 0)
     expect(me.props.get((me.sv, 'virtual_h')) == O['GRID_VIEW_H'] and vis(me, 'sg_rail') == (0, 0), 'an empty grid has no rail and the view height')
-    if not vis(me, 'vs_card')[0]: me.click('btn_sort')
+    if not vis(me, 'vs_card')[0]: me.click('btn_more')
     me.click('vs_item5')
     fr = paint_at(me, 0)
     expect(vis(me, 'sg_rail') == (0, 0) and not [t for (t, r), s in zip(fr['texts'], fr['styles']) if s in ('label_hdr', 'label_row_title')],
@@ -11366,10 +11396,10 @@ def selection_tests(ctx):
         return m
 
     def open_card(m):
-        if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+        if not vis(m, 'vs_card')[0]: m.click('btn_more')
 
     def select_enter(m):
-        open_card(m); m.click('vs_item7')
+        open_card(m); m.click('vs_item6')
 
     def marks(m, off=0):
         texts, styles, blits, fills = page_paint(m, off)
@@ -11378,33 +11408,43 @@ def selection_tests(ctx):
     # 1. the Select card row appears only on applicable song lists
     m = open_daily()
     open_card(m)
-    expect(vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_card')[0] == 1,
-           'a song list card offers the Select row')
+    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1)
+           and m.wtext.get(m.widgets['vs_label6']) == 'Select' and m.wtext.get(m.widgets['vs_label8']) == 'Download'
+           and vis(m, 'vs_card')[0] == 1,
+           'a song list card offers Select and Download')
     m.click('vs_scrim')
 
     m = open_logged()
     enter(m, 'Recommendations', 'Recommended Playlists'); load(m); open_card(m)
-    expect(vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item6')[0] == 0, 'a playlist list card has no Select row')
+    expect(vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (0, 0),
+           'a playlist list card has no Select or other action row')
     m.click('vs_scrim')
     m = open_logged()
     enter(m, 'My Music', 'Albums'); load(m); open_card(m)
-    expect(vis(m, 'vs_item7') == (0, 0), 'an album list card has no Select row')
+    expect(vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (0, 0), 'an album list card has no Select or album action row')
     m.click('vs_scrim')
 
     m = open_logged()
     enter(m, 'Recommendations', 'Recommended Playlists'); load(m)
     page_tap(m, text_y(m, 'PL 1')); load(m); open_card(m)
-    expect(vis(m, 'vs_item7') == (1, 1), 'a playlist tracks list offers Select')
+    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1),
+           'a playlist tracks list offers Select and Download')
     m.click('vs_scrim')
     m = open_logged()
     enter(m, 'My Music', 'Albums'); load(m)
     page_tap(m, text_y(m, 'Album 1')); load(m); open_card(m)
-    expect(vis(m, 'vs_item7') == (1, 1), 'an album tracks list offers Select')
+    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item8') == (1, 1)
+           and m.wtext.get(m.widgets['vs_label7']) == 'Remove from My Albums',
+           'an album tracks list opened from My Albums offers Select, Remove from My Albums and Download')
     m.click('vs_scrim')
 
     m = open_logged()
     page_tap(m, text_y(m, 'Cached Songs'))
-    expect(vis(m, 'btn_sort') == (0, 0), 'Cached Songs has no Select entry')
+    page_click(m, 'btn_more')
+    expect(vis(m, 'rp_card') == (1, 1) and vis(m, 'vs_card') == (0, 0)
+           and all(vis(m, f'vs_item{i}')[0] == 0 for i in (6, 7, 8)),
+           'Cached Songs keeps its popup "..." and has no Select entry')
+    page_click(m, 'rp_scrim')
 
     m = open_logged()
     m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
@@ -11412,7 +11452,8 @@ def selection_tests(ctx):
     kb = next(t for t in m.trap_log if t[0] == 'kb')
     m.call(kb[4], a0=m.cstr('q'), count=80_000_000)
     load(m, want=None)
-    expect(vis(m, 'btn_sort') == (0, 0) and not shows(m, 'label_title'), 'search results have no view-sort/select entry')
+    expect(vis(m, 'btn_more') == (0, 0) and not shows(m, 'label_title') and vis(m, 'vs_card') == (0, 0),
+           'search results have no view-sort/select entry')
 
     # 2. entering selection mode: chrome, title, bar and hidden controls
     m = open_daily()
@@ -11421,9 +11462,9 @@ def selection_tests(ctx):
     expect(not [b for b in bl if b[2][2:] == (MARK, MARK)] and all(b[2][0] == 8 for b in bl if b[2][2:] == (40, 40)),
            'outside selection there are no marks and covers sit at x 8')
     select_enter(m)
-    expect(vis(m, 'vs_card') == (0, 0) and vis(m, 'btn_sort') == (0, 0) and vis(m, 'btn_more') == (0, 0)
+    expect(vis(m, 'vs_card') == (0, 0) and vis(m, 'btn_more') == (0, 0)
            and vis(m, 'btn_backtoplayer') == (0, 0) and vis(m, 'ne_play') == (0, 0) and vis(m, 'ne_shuffle') == (0, 0),
-           f'Select closes the card and hides sort/more/Now Playing/pills ({[vis(m, n) for n in ("btn_sort", "btn_more", "btn_backtoplayer", "ne_play")]})')
+           f'Select closes the card and hides more/Now Playing/pills ({[vis(m, n) for n in ("btn_more", "btn_backtoplayer", "ne_play")]})')
     expect(vis(m, 'btn_selall') == (1, 1) and vis(m, 'ne_bar') == (1, 1)
            and m.wtext.get(m.widgets['label_title']) == 'Select Items' and shows(m, 'label_title')
            and m.props.get((m.widgets['label_title'], 'w')) == O['SG_SELALL_X'] - 58
@@ -11481,12 +11522,12 @@ def selection_tests(ctx):
     expect(m.wtext.get(m.widgets['label_title']) == '4 Selected', 'all marked before cancel')
     m.calls = []; m.click('btn_return')
     expect(not ('navigator_back',) in m.calls and vis(m, 'btn_selall') == (0, 0) and vis(m, 'ne_bar') == (0, 0)
-           and vis(m, 'btn_sort') == (1, 1) and vis(m, 'btn_more') == (1, 1) and vis(m, 'btn_backtoplayer') == (1, 1)
+           and vis(m, 'btn_more') == (1, 1) and vis(m, 'btn_backtoplayer') == (1, 1)
            and vis(m, 'ne_play') == (1, 1) and vis(m, 'ne_shuffle') == (1, 1)
            and m.props.get((m.widgets['btn_return'], 'style:normal:icon')) == 'ah_nav_back'
            and m.wtext.get(m.widgets['label_title']) == base_title
-           and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_CF_X'] - 58,
-           f'cancel stays on the list, restores the navbar controls, the back icon, the page title and its width (calls={m.calls[:4]}, vis={[vis(m, n) for n in ("btn_selall", "ne_bar", "btn_sort", "btn_more", "btn_backtoplayer", "ne_play", "ne_shuffle")]}, icon={m.props.get((m.widgets["btn_return"], "style:normal:icon"))}, title={m.wtext.get(m.widgets["label_title"])!r}, w={m.props.get((m.widgets["label_title"], "w"))})')
+           and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_VIEW_X'] - 58,
+           f'cancel stays on the list, restores the navbar controls, the back icon, the page title and its 156 px width (calls={m.calls[:4]}, vis={[vis(m, n) for n in ("btn_selall", "ne_bar", "btn_more", "btn_backtoplayer", "ne_play", "ne_shuffle")]}, icon={m.props.get((m.widgets["btn_return"], "style:normal:icon"))}, title={m.wtext.get(m.widgets["label_title"])!r}, w={m.props.get((m.widgets["label_title"], "w"))})')
     t, s, bl, fl = marks(m)
     expect(not [b for b in bl if b[2][2:] == (MARK, MARK)] and all(b[2][0] == 8 for b in bl if b[2][2:] == (40, 40))
            and all(r[0] == TX for (txt, r), st in zip(t, s) if st == 'label_row_title')
@@ -11532,7 +11573,7 @@ def selection_tests(ctx):
     m.site = ApiSite(m, [make_route({})]); m.curl_site = m.site
     expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page opens again after a selection destroy')
     page_tick(m); _drain_likes(m)
-    expect(vis(m, 'btn_sort') == (0, 0) and vis(m, 'btn_return')[1] == 1, 'the reopened root is out of select mode')
+    expect(vis(m, 'btn_more') == (1, 1) and vis(m, 'btn_return')[1] == 1, 'the reopened root is out of select mode')
 
     ma = open_daily()
     select_enter(ma)

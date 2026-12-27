@@ -82,6 +82,11 @@ enum { NP_SCAT_ARTISTS, NP_SCAT_ALBUMS, NP_SCAT_SONGS, NP_SCAT_PLAYLISTS };
 
 enum { NP_LIST_PLAYLIST, NP_LIST_ALBUM, NP_LIST_SONG, NP_LIST_N };
 enum { NP_VIEW_GRID, NP_VIEW_LIST };
+/* The NetEase card's action slots (tools/pod_ui.py build_nemusic_page): Select, Add/Remove My Albums and Download; a
+ * song list without an album row shows Select then Download, packed by patch/viewsort.c. */
+#define NP_VS_SELECT VS_SEARCH
+#define NP_VS_ALBUM VS_SELECT
+#define NP_VS_DOWNLOAD VS_ACT2
 
 enum {
     NP_ROOT,
@@ -150,7 +155,7 @@ static unsigned np_seq __attribute__((section(".scratch")));
 static struct {
     void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_chip_on,
         *st_chip_off, *st_value, *st_search, *st_search_hint, *st_schip, *st_schip_on, *st_gtitle, *st_gsub;
-    void *btn_play, *btn_shuffle, *btn_more, *btn_sort, *btn_scan, *btn_import, *np_btn;
+    void *btn_play, *btn_shuffle, *btn_more, *btn_scan, *btn_import, *np_btn;
     void *btn_return, *btn_selall, *ne_bar, *ne_dl, *ne_like;
     void *sfield, *sfield_text, *sfield_hint, *sfield_clear;
     rowmenu_t rm, popup;
@@ -236,6 +241,11 @@ static int np_sel_can(void *ctx, int i);
 static void np_batch_step(void);
 static void np_batch_cancel(void);
 static int np_row_liked(const ne_row_t *row);
+static int np_is_addable_album_page(void);
+static int np_is_my_album_page(void);
+static void np_download_all_rows(void);
+static void np_add_album(void);
+static void np_remove_album(void);
 static int np_toggle_like(int r);
 static void np_dl_toast_add(int added, const ne_row_t *row);
 static void np_dl_refresh(void);
@@ -758,7 +768,8 @@ static void np_sync_search_ui(void) {
 
 static int np_title_room(void) {
     int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
-    return np_list_group(kind) >= 0 ? NAV_CF_X - NAV_TITLE_X : NAV_VIEW_X - NAV_TITLE_X;
+    (void)kind;
+    return NAV_VIEW_X - NAV_TITLE_X;
 }
 
 static void np_card_close(void) {
@@ -766,7 +777,14 @@ static void np_card_close(void) {
     vs_menu(&np.vs, 0, np.vs.sort, np.vs.rev, 0);
 }
 
-/* The card's labels and the direction modes of its sort rows for the page's group (docs/modules/netease.md "View & Sort"). */
+static void np_vs_action(int slot, const char *label, const char *glyph) {
+    if (np.vs.label[slot]) widget_set_tr_text(np.vs.label[slot], label);
+    if (slot >= VS_SORTS && np.vs.glyph[slot - VS_SORTS])
+        widget_set_prop_str(np.vs.glyph[slot - VS_SORTS], "image", glyph);
+}
+
+/* The card's action rows, labels and the direction modes of its sort rows for the page's group (docs/modules/netease.md "View & Sort": the
+ * "..." button opens the same shared card as M1+ Music's own pages; song cards carry Select, Download and an album's Add/Remove row). */
 static void np_card_config(int kind, int group) {
     static const char *const LABELS[NP_LIST_N][4] = {
         {"Default", "Title", "Tracks", "Plays"},
@@ -774,8 +792,16 @@ static void np_card_config(int kind, int group) {
         {"Default", "Title", "Artist", "Album"},
     };
     unsigned mask, dated = 0, counts = 0;
+    int add_album = group == NP_LIST_SONG && np_is_addable_album_page();
+    int remove_album = group == NP_LIST_SONG && np_is_my_album_page();
+    int can_dl = group == NP_LIST_SONG && np_is_track_kind(kind) && np_search_songs(kind) && kind != NP_CACHED &&
+                 kind != NP_DOWNLOADS && np.rows.n > 0;
     for (int i = 0; i < 4; ++i)
         if (np.vs.label[i]) widget_set_tr_text(np.vs.label[i], LABELS[group][i]);
+    np_vs_action(NP_VS_SELECT, "Select", "pod_ic_vsselect");
+    np_vs_action(NP_VS_ALBUM, remove_album ? "Remove from My Albums" : "Add to My Albums",
+                 remove_album ? "pod_ic_vstrash" : "pod_ic_vsadd");
+    np_vs_action(NP_VS_DOWNLOAD, "Download", "pod_ic_vsdownload");
     if (group == NP_LIST_PLAYLIST) {
         mask = VS_ALL_SORTS | VS_WITH_VIEWS;
         counts = (1u << 2) | (1u << 3);
@@ -783,8 +809,11 @@ static void np_card_config(int kind, int group) {
         mask = VS_ALL_SORTS | VS_WITH_VIEWS;
         if (kind == NP_ARTIST_ALBUMS) mask &= ~(1u << 2);
         dated = 1u << 3;
-    } else
-        mask = VS_ALL_SORTS | VS_WITH_SELECT;
+    } else {
+        mask = VS_ALL_SORTS | VS_WITH_SEARCH;
+        if (add_album || remove_album) mask |= VS_WITH_SELECT;
+        if (can_dl) mask |= VS_WITH_ACT2;
+    }
     vs_counts(&np.vs, counts);
     vs_dated(&np.vs, dated);
     vs_plain(&np.vs, 0);
@@ -794,8 +823,7 @@ static void np_card_config(int kind, int group) {
 static void np_show_sort_controls(void) {
     int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
     int group = np_list_group(kind), on = group >= 0;
-    np_show(np.btn_sort, on);
-    if (np.title) grid_title_end(np.title, on ? NAV_CF_X : NAV_VIEW_X);
+    if (np.title) grid_title_end(np.title, NAV_VIEW_X);
     if (!on) {
         np_card_close();
         return;
@@ -975,17 +1003,6 @@ static void np_view_pick(int view) {
     np_redraw();
 }
 
-static int np_on_sort(void *ctx, void *e) {
-    (void)ctx;
-    (void)e;
-    if (!np.win || np.select) return RET_OK;
-    if (np.vs.on)
-        np_card_close();
-    else
-        np_card_open();
-    return RET_OK;
-}
-
 static int np_on_vs_item(void *ctx, void *e) {
     (void)e;
     if (!np.win) return RET_OK;
@@ -995,9 +1012,18 @@ static int np_on_vs_item(void *ctx, void *e) {
         np_view_pick(NP_VIEW_GRID);
     else if (k == VS_SORTS + 1)
         np_view_pick(NP_VIEW_LIST);
-    else if (k == VS_SELECT) {
+    else if (k == NP_VS_SELECT) {
         np_card_close();
         np_select_enter(1);
+    } else if (k == NP_VS_ALBUM) {
+        np_card_close();
+        if (np_is_my_album_page())
+            np_remove_album();
+        else
+            np_add_album();
+    } else if (k == NP_VS_DOWNLOAD) {
+        np_card_close();
+        np_download_all_rows();
     } else if (k >= 0 && k < VS_SORTS)
         np_sort_pick(k);
     return RET_OK;
@@ -1218,8 +1244,7 @@ static void np_select_enter(int on) {
         np.select = 1;
         np.down = np.press = 0;
         grid_press_end(&np.down, &np.press, np.sv);
-        m1_sel_enter(&np.sel, 1, NAV_CF_X);
-        np_show(np.btn_sort, 0);
+        m1_sel_enter(&np.sel, 1, NAV_VIEW_X);
         np_show(np.btn_more, 0);
         np_show(np.np_btn, 0);
         np_show(np.btn_play, 0);
@@ -1235,7 +1260,7 @@ static void np_select_enter(int on) {
         np.select = 0;
         np.down = np.press = 0;
         grid_press_end(&np.down, &np.press, np.sv);
-        m1_sel_enter(&np.sel, 0, NAV_CF_X);
+        m1_sel_enter(&np.sel, 0, NAV_VIEW_X);
         m1_sel_reset(&np.sel, 0);
         np_show(np.np_btn, 1);
         np_set_title();
@@ -2951,10 +2976,6 @@ static void np_on_popup(int row, int act) {
         np_clear_cached();
     else if (act == 4)
         np_download_all_rows();
-    else if (act == 5)
-        np_add_album();
-    else if (act == 6)
-        np_remove_album();
     else if (act >= 7 && act <= 9)
         np_cache_sort_pick(act - 7);
 }
@@ -2994,34 +3015,13 @@ static void np_open_popup(void) {
         int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
         int can_dl = np_is_track_kind(kind) && np_search_songs(kind) && kind != NP_CACHED && kind != NP_DOWNLOADS &&
                      np.rows.n > 0;
-        int add_album = np_is_addable_album_page();
-        int remove_album = np_is_my_album_page();
-        rowmenu_row_t rows[5] = {
+        rowmenu_row_t rows[4] = {
             {"Account", "pod_ic_vsserver", 0},
             {"Refresh Data", "pod_ic_vsrefresh", 1},
-            {remove_album ? "Remove from My Albums" : "Add to My Albums",
-             remove_album ? "pod_ic_remove_red" : "rm_ic_add", remove_album ? 6 : 5},
             {"Settings", "pod_ic_vssettings", 2},
             {"Download", "rm_ic_dl", 4},
         };
-        if (add_album || remove_album) {
-            /* Keep Settings and Download in their tail positions, including when Download is unavailable. */
-            if (can_dl) {
-                rowmenu_open_rows(&np.popup, 0, rows, 5, np_on_popup);
-            } else {
-                /* Hide Download by passing a 4-row slice without it: move Settings up next to Add. */
-                rowmenu_row_t compact[4] = {rows[0], rows[1], rows[2], rows[3]};
-                rowmenu_open_rows(&np.popup, 0, compact, 4, np_on_popup);
-            }
-        } else {
-            if (can_dl) {
-                rowmenu_row_t plain[4] = {rows[0], rows[1], rows[3], rows[4]};
-                rowmenu_open_rows(&np.popup, 0, plain, 4, np_on_popup);
-            } else {
-                rowmenu_row_t plain[3] = {rows[0], rows[1], rows[3]};
-                rowmenu_open_rows(&np.popup, 0, plain, 3, np_on_popup);
-            }
-        }
+        rowmenu_open_rows(&np.popup, 0, rows, can_dl ? 4 : 3, np_on_popup);
     } else {
         rowmenu_row_t rows[2] = {
             {"Scan with NetEase Cloud Music", "pod_ic_netease", 0},
@@ -3827,7 +3827,15 @@ static int np_on_import(void *ctx, void *e) {
 static int np_on_more(void *ctx, void *e) {
     (void)ctx;
     (void)e;
-    np_open_popup();
+    if (!np.win || np.select) return RET_OK;
+    int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
+    if (np_list_group(kind) >= 0) {
+        if (np.vs.on)
+            np_card_close();
+        else
+            np_card_open();
+    } else
+        np_open_popup();
     return RET_OK;
 }
 
@@ -4625,7 +4633,6 @@ int nemusic_open(void) {
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
     np.btn_shuffle = m1_bind(np.win, "ne_shuffle", np_on_shuffle, (void *)0);
     np.btn_more = m1_bind(np.win, "btn_more", np_on_more, (void *)0);
-    np.btn_sort = m1_bind(np.win, "btn_sort", np_on_sort, (void *)0);
     np.btn_scan = m1_bind(np.win, "ne_scan", np_on_scan, (void *)0);
     np.btn_import = m1_bind(np.win, "ne_import", np_on_import, (void *)0);
     np.btn_selall = m1_bind(np.win, "btn_selall", np_on_selall, (void *)0);

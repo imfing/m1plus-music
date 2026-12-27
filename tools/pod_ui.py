@@ -1132,7 +1132,7 @@ def view_sort_card(sort_keys=VS_SORT_KEYS, view_keys=VS_VIEW_KEYS, search_key=VS
     the vs_hair widget, which the payload hides with the row), pressed 6 % white. Widget slots: the sorts are vs_item0..3, Grid vs_item4, List vs_item5, Search vs_item6 (laid out Search,
     Grid, List, then the sorts; Search has a glyph and no tick). The card is at its widest (PL_CARD_MAX); the payload narrows it to the language. The Albums page's texts are the defaults; the Artists page
     (patch/artists.c) gives its own: Name for the sort (a card offers the first sort rows it needs and hides the rest), Artists / Album Artists as the two view rows (the Show group) and Search Artists.
-    The Playlists page (patch/playlists.c) gives four action rows instead of Search and Select (act_keys, with the glyph image names act_glyphs): slots 6..9, vs_item8 / 9 exist only then.
+    The Playlists page (patch/playlists.c) gives four action rows instead of Search and Select (act_keys, with the glyph image names act_glyphs): slots 6..9; the NetEase page (patch/nepage.c) gives three action rows (Select, Add/Remove My Albums, Download): slots 6..8. A page with three actions has vs_item8 but no slot 9: the card's rows pack to its seven-row glass.
     grid_sub (the Albums page): the Grid row also has the grey second line vs_sub4 ("2 Columns" .. "4 Columns" while the grid is shown, patch/viewsort.c vs_cols); no other card has it.
     red_keys: the action rows whose label is RED_RGB (a destructive row: Radio's Clear Recently Played)."""
     from mod_icons import GLASS_VIEWSORT
@@ -3843,10 +3843,6 @@ def build_nemusic_page(page):
     styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
     nb = navbar(page.title, more_left=True)   # the capsule [... | Now Playing]: "..." is its left cap at 214, as on the Artists page
     nb.children[0].set('visible', 'false')   # the small title: the payload shows it once the large title has scrolled away
-    nb.children.append(hidden(Widget('button', NAV_CF_X, 0, NAV_CF_W, NAVBAR_H, [   # the NetEase list pages' View & Sort button (payload shows it and switches ... to its middle piece)
-        ('name', 'btn_sort'), ('enable', 'true'), ('style', 'img_btn_style'),
-        ('style:pressed:icon', 'pod_nav_sort_down'), ('style:normal:icon', 'pod_nav_sort'), ('style:over:icon', 'pod_nav_sort')])))
-    nb.children[-1].set('dirty_rect_tolerance', str(NAV_ICON_OVERFLOW))   # (added after navbar's loop: its 60 px glyph paints 7 px beyond the slot)
     nb.children.append(_nemusic_search_field())
     nb.children.append(_nemusic_search_clear())
     nb.children.append(selall_button())
@@ -3887,7 +3883,8 @@ def build_nemusic_page(page):
     root.children.append(hidden(rail))
     root.children.append(bubble)
     root.children.extend(view_sort_card(sort_keys=('Default', 'Title', 'Tracks', 'Plays'), view_keys=('Grid', 'List'),
-                                        act_keys=(VS_SEARCH_KEY, 'Select'), act_glyphs=('pod_ic_vssearch', 'pod_ic_vsselect')))
+                                        act_keys=('Select', 'Add to My Albums', 'Download'),
+                                        act_glyphs=('pod_ic_vsselect', 'pod_ic_vsadd', 'pod_ic_vsdownload')))
     root.children.append(select_bar('ne_bar', [('ne_dl', 'dl'), ('ne_like', 'like')]))
     root.children.extend(row_menu(album=True))
     root.children.extend(popup_menu())

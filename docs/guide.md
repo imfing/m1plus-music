@@ -207,14 +207,16 @@ tapping a playlist, album or artist opens its page, and Back returns to the same
 Songs can be played, liked or played from the cache.
 
 To keep songs offline explicitly, tap **...** on a track and choose **Download** (or **Pause
-Download**, **Resume Download**, **Retry** and **Cancel Download**); a track list's **...** menu
+Download**, **Resume Download**, **Retry** and **Cancel Download**); a track list's **...** card
 offers **Download** for all playable rows. The root **Downloads** page shows queued songs,
 progress, pauses, cancels and retries them, and downloads resume their partial files after a
 restart. Downloads share the 8 GB cache limit and evict old cached songs when needed.
 
-On playlist, album and artist hot-song lists (not Root, search, charts, podcasts, Cached Songs or
-Downloads), tap the sort button at the top right to choose **Grid** or **List** view and a sort
-order, or **Select** on song lists. Playlists and albums open in **Grid** by default; **List** shows
+On playlist, album and song lists (not Root, search, charts, podcasts, Cached Songs or
+Downloads), tap **...** at the top right to open the shared view and sort card. Playlists and
+albums offer **Grid**/**List** and a sort order; song lists offer **Select**, **Download** and a
+sort order; an album's tracks add **Add to My Albums** (or **Remove from My Albums**) alongside
+**Select** and **Download**. Playlists and albums open in **Grid** by default; **List** shows
 rows. Playlists sort by **Default**, **Title**, **Tracks** or **Plays**; albums add **Artist** and
 **Year**; song lists offer **Default**, **Title**, **Artist** or **Album**. Tapping the selected
 sort reverses it (A–Z becomes Z–A, most plays becomes fewest); missing values go last. In **List**
@@ -222,13 +224,13 @@ view with **Title** sort, A–Z section headers, a pinned header and a letter ra
 the rail to jump to a section. View, sort and selection state last while the page stays open
 (including Back and subpages) and reset when you reopen NetEase or sign in or out.
 
-**Select** in a song list's sort menu starts selection mode: tap rows to mark them, use **Select
-All**/**Deselect All**, or **Back**/× to cancel. **Download** queues the marked rows through the
-download list; **Like**/**Unlike** applies the action across marked rows (it shows **Unlike** only
-when every marked row is liked) and sends only rows that need changing, one request at a time; a
-failed request restores that row, with one **Try Again** message if any fail. Back cancels unsent
-Like/Unlike requests while letting the current one finish. Selection covers only loaded rows and
-never affects local library items.
+**Select** in a song list's **...** card starts selection mode: tap rows to mark them, use
+**Select All**/**Deselect All**, or **Back**/× to cancel. **Download** queues the marked rows
+through the download list; **Like**/**Unlike** applies the action across marked rows (it shows
+**Unlike** only when every marked row is liked) and sends only rows that need changing, one request
+at a time; a failed request restores that row, with one **Try Again** message if any fail. Back
+cancels unsent Like/Unlike requests while letting the current one finish. Selection covers only
+loaded rows and never affects local library items.
 
 Tap **...** on a NetEase song row in a playlist, album, artist hot songs, daily songs, search
 Songs or Cached Songs to choose **Play Next** or **Play After**. With nothing playing, the song
