@@ -13,6 +13,7 @@
 #include "rowmenu.h"
 #include "covercache.h"
 #include "viewsort.h"
+#include "azlist.h"
 #include "fnv.h"
 #include "necover.h"
 #include "neaudio.h"
@@ -44,8 +45,9 @@
 #define NP_FRAMES 8
 #define NP_TILES 40
 #define NP_ROW_LIKED 0x40
-#define NP_PAGE_NEAR 160
+#define NP_PAGE_NEAR 240
 #define NP_FOOTER_H 24
+#define NP_GRID_TILES 12
 #define NP_ART_BAR_Y 54
 #define NP_ART_CHIP_H 26
 #define NP_ART_BAR_PITCH 28
@@ -139,17 +141,20 @@ static unsigned np_seq __attribute__((section(".scratch")));
 
 static struct {
     void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_chip_on,
-        *st_chip_off, *st_value, *st_search, *st_search_hint, *st_schip, *st_schip_on;
+        *st_chip_off, *st_value, *st_search, *st_search_hint, *st_schip, *st_schip_on, *st_gtitle, *st_gsub;
     void *btn_play, *btn_shuffle, *btn_more, *btn_sort, *btn_scan, *btn_import, *np_btn;
     void *sfield, *sfield_text, *sfield_hint, *sfield_clear;
     rowmenu_t rm, popup;
     vs_t vs;
+    az_t az;
+    int az_ok;
     int lview[NP_LIST_N], lsort[NP_LIST_N], lrev[NP_LIST_N];
     unsigned *order;
     int order_n;
     const char **ord_key, **ord_tkey;
     int ord_field, ord_group, ord_sort, ord_rev;
-    grid_t g;
+    grid_t g, gg;
+    int gt_lo, gt_hi;
     void *chev;
     ne_rows_t rows;
     np_frame_t stack[NP_FRAMES];
@@ -373,6 +378,18 @@ static int np_search_header_h(void) { return NP_SEARCH_LIST_Y; }
 static int np_scope_for(int kind);
 
 static int np_paged_kind(int k) { return ne_scope_paged(np_scope_for(k)); }
+static int np_sort_effective(int kind, int group) {
+    int s = np.lsort[group];
+    return group == NP_LIST_ALBUM && kind == NP_ARTIST_ALBUMS && s == 2 ? 0 : s;
+}
+static int np_is_grid_kind(int kind) {
+    int group = np_list_group(kind);
+    return (group == NP_LIST_PLAYLIST || group == NP_LIST_ALBUM) && np.lview[group] == NP_VIEW_GRID;
+}
+static int np_is_grid_active(void) {
+    int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
+    return np_is_grid_kind(kind);
+}
 
 static int np_is_song_row(const ne_row_t *r) { return r && (r->kind == NE_ROW_SONG || r->kind == NE_ROW_PROGRAM); }
 static int np_is_favorites_page(void) {
@@ -401,6 +418,72 @@ static int np_rows_top(int kind) {
     if (np_is_cache_kind(kind)) return NP_TOP_TRACKS;
     if (np_is_track_kind(kind)) return NP_TOP_TRACKS;
     return NP_TOP_MENU;
+}
+
+static void np_az_sync_geom(int kind) {
+    np.az.win = np.win;
+    np.az.sv = np.sv;
+    np.az.top = np_rows_top(kind);
+    np.az.row = np_row_h(kind);
+    np.az.count = np.rows.n;
+}
+static int np_grid_origin(void) { return SG_TITLE_H + GRID_ROW_GAP; }
+static int np_rows_end(int kind) {
+    if (np_is_grid_kind(kind)) {
+        int rows = (np.rows.n + GRID_COLS - 1) / GRID_COLS;
+        return np_grid_origin() + rows * GRID_PITCH;
+    }
+    np_az_sync_geom(kind);
+    return az_rows_end(&np.az);
+}
+static void np_rail_update(void) {
+    if (!np.az_ok) return;
+    az_rail_fit(&np.az, GRID_VIEW_H);
+    m1_show(np.az.bubble, 0);
+}
+static void np_az_rebuild(void) {
+    int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
+    int group = np_list_group(kind);
+    np_az_sync_geom(kind);
+    np.az.nsec = np.az.years = np.az.nrail = 0;
+    az_rail_end(&np.az);
+    if (np.az_ok && group >= 0 && !np_is_grid_kind(kind) && np.rows.n > 0 && np_sort_effective(kind, group) == 1) {
+        unsigned char *rank = (unsigned char *)calloc((unsigned)np.rows.n, 1);
+        if (rank) {
+            int rev = np.lrev[group];
+            for (int i = 0; i < np.rows.n; ++i) {
+                int raw = np_display_raw(i);
+                const char *title = raw >= 0 && raw < np.rows.n ? np.rows.v[raw].title : "";
+                int k = az_rank_of(cc_name_initial(title));
+                rank[i] = (unsigned char)(rev ? az_flip_rank(k) : k);
+            }
+            az_sections(&np.az, rank, 1);
+            free(rank);
+            if (rev) az_flip_letters(&np.az);
+        }
+    }
+    np_rail_update();
+}
+static int np_grid_ensure(void) {
+    if (np.gg.tiles) return 1;
+    if (!grid_init(&np.gg, np.win, NP_GRID_TILES, GRID_COVER, GRID_R)) {
+        grid_free(&np.gg);
+        return 0;
+    }
+    np.gg.st_title = np.st_gtitle ? np.st_gtitle : np.st_title;
+    np.gg.st_sub = np.st_gsub ? np.st_gsub : np.st_sub;
+    grid_placeholder(&np.gg);
+    return 1;
+}
+static void np_tiles_drop(void) {
+    if (np.g.tiles) {
+        grid_drop(&np.g);
+        grid_placeholder(&np.g);
+    }
+    if (np.gg.tiles) {
+        grid_drop(&np.gg);
+        grid_placeholder(&np.gg);
+    }
 }
 
 /* Static menu levels use the shared 24 px row glyphs at x 16; API cover pages keep 40 px tiles at x 8. */
@@ -569,15 +652,13 @@ static void np_order_sync(int reset_scroll) {
         np_order_free();
     }
     if (changed) {
-        if (np.g.tiles) {
-            grid_drop(&np.g);
-            grid_placeholder(&np.g);
-        }
+        np_tiles_drop();
         np.down = 0;
         grid_press_end(&np.down, &np.press, np.sv);
         if (rowmenu_on(&np.rm) && np.rm.open) rowmenu_close(&np.rm);
         np.dirty = 1;
     }
+    np_az_rebuild();
     if (reset_scroll && np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     if (reset_scroll) np.dirty = 1;
 }
@@ -606,7 +687,7 @@ static void np_clear_rows(void) {
     if (np.rows.v) ne_rows_free(&np.rows);
     memset(&np.rows, 0, sizeof np.rows);
     np_order_free();
-    if (np.g.tiles) grid_drop(&np.g);
+    np_tiles_drop();
 }
 
 static const char *np_err_key(int code) {
@@ -724,9 +805,7 @@ static void np_title_update(void) {
     if (np.fade) grid_fade(np.fade, off > 0);
 }
 
-static int np_footer_y(int kind) {
-    return np_rows_top(kind) + np.rows.n * np_row_h(kind) + (np.rows.truncated ? 24 : 0);
-}
+static int np_footer_y(int kind) { return np_rows_end(kind) + (np.rows.truncated ? 24 : 0); }
 
 static int np_footer_h(int kind) {
     return np_paged_kind(kind) && (np.page_loading_more || np.page_error) ? NP_FOOTER_H : 0;
@@ -735,8 +814,7 @@ static int np_footer_h(int kind) {
 static int np_content_h(void) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int h = GRID_VIEW_H;
-    int end =
-        np_rows_top(kind) + np.rows.n * np_row_h(kind) + NP_BOTTOM + (np.rows.truncated ? 24 : 0) + np_footer_h(kind);
+    int end = np_rows_end(kind) + NP_BOTTOM + (np.rows.truncated ? 24 : 0) + np_footer_h(kind);
     if (end > h) h = end;
     return h;
 }
@@ -754,6 +832,7 @@ static void np_update_layout(void) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int track = np_is_track_kind(kind);
     int h = np_content_h();
+    np.az.content = h;
     np_place_pills(kind);
     if (np.view) widget_resize(np.view, NP_W, h);
     if (np.sv) widget_set_prop_int(np.sv, "virtual_h", h);
@@ -773,11 +852,6 @@ static void np_update_layout(void) {
     int unlogged = kind == NP_ROOT && !np.logged;
     np_show(np.btn_scan, unlogged);
     np_show(np.btn_import, unlogged);
-}
-
-static int np_sort_effective(int kind, int group) {
-    int s = np.lsort[group];
-    return group == NP_LIST_ALBUM && kind == NP_ARTIST_ALBUMS && s == 2 ? 0 : s;
 }
 
 static void np_card_refresh(void) {
@@ -835,17 +909,38 @@ static void np_view_pick(int view) {
         np_card_refresh();
         return;
     }
-    int off = np_off(), top = np_rows_top(kind), h = np_row_h(kind), raw = 0;
-    int first = off > top && h > 0 ? (off - top) / h : 0;
-    if (first >= np.rows.n) first = np.rows.n > 0 ? np.rows.n - 1 : 0;
-    if (first < 0) first = 0;
-    if (np.rows.n > 0) raw = np_display_raw(first);
+    int off = np_off(), raw = 0, first = 0;
+    np_az_sync_geom(kind);
+    if (np.rows.n > 0) {
+        if (np_is_grid_kind(kind)) {
+            int row = off <= np_grid_origin() ? 0 : (off - np_grid_origin()) / GRID_PITCH;
+            first = row * GRID_COLS;
+        } else {
+            int hh = np.az.nsec ? np.az.hdr_h : 0;
+            first = az_row_from(&np.az, off + hh);
+        }
+        if (first >= np.rows.n) first = np.rows.n - 1;
+        if (first < 0) first = 0;
+        raw = np_display_raw(first);
+    }
     np.lview[group] = v;
+    az_rail_end(&np.az);
+    np_tiles_drop();
     grid_press_end(&np.down, &np.press, np.sv);
+    np_az_rebuild();
     np_update_layout();
     int idx = np.rows.n > 0 ? np_raw_display(raw) : 0;
     if (idx < 0) idx = 0;
-    int new_off = idx == 0 ? 0 : top + idx * h;
+    int new_off;
+    if (v == NP_VIEW_GRID)
+        new_off = idx / GRID_COLS == 0 ? 0 : SG_TITLE_H + (idx / GRID_COLS) * GRID_PITCH;
+    else if (idx == 0)
+        new_off = 0;
+    else {
+        int hh = np.az.nsec ? np.az.hdr_h : 0;
+        new_off = az_row_y(&np.az, idx) - hh;
+        if (new_off < 0) new_off = 0;
+    }
     int max = np_content_h() - GRID_VIEW_H;
     if (max < 0) max = 0;
     if (new_off > max) new_off = max;
@@ -886,6 +981,20 @@ static int np_on_vs_scrim(void *ctx, void *e) {
     (void)ctx;
     (void)e;
     np_card_close();
+    return RET_OK;
+}
+
+static int np_on_rail(void *ctx, void *e) {
+    (void)ctx;
+    if (!np.az_ok) return RET_OK;
+    az_rail_event(&np.az, e);
+    np_title_update();
+    return RET_OK;
+}
+
+static int np_on_rail_paint(void *ctx, void *e) {
+    (void)ctx;
+    if (np.az_ok) az_rail_paint(&np.az, e);
     return RET_OK;
 }
 
@@ -2690,7 +2799,103 @@ static grid_tile_t *np_tile(int r, int r0, int r1, int *fresh) {
     return t;
 }
 
+static void np_copy_text(char *d, unsigned cap, const char *s) {
+    unsigned n = 0;
+    if (!cap) return;
+    if (!s) s = "";
+    while (s[n] && n + 1 < cap) d[n] = s[n], ++n;
+    d[n] = 0;
+}
+/* A Grid cell's text and cover state: the title, the playlist's localized track count (or its existing sub), the album's
+ * existing sub. Paint only sets this up and queues the cover fetch; np_grid_cover_tick decodes one tile per tick. */
+static void np_prep_gtile(grid_tile_t *t, int a) {
+    if (!t || a < 0 || a >= np.rows.n || np.depth < 0 || np.depth >= NP_FRAMES) return;
+    int raw = np_display_raw(a);
+    if (raw < 0 || raw >= np.rows.n) return;
+    ne_row_t *row = &np.rows.v[raw];
+    int group = np_list_group(np.stack[np.depth].kind);
+    char sub[NE_SUB];
+    if (group == NP_LIST_PLAYLIST && row->track_count > 0)
+        m1_fmt(sub, sizeof sub, TR(row->track_count == 1 ? "%d track" : "%d tracks"), (int)row->track_count);
+    else
+        np_copy_text(sub, sizeof sub, row->sub);
+    grid_set(t, row->title, sub, 0);
+    t->load = 0;
+    t->art = 0;
+    if (row->art[0]) {
+        t->load = 1;
+        np.cover_wait = 2;
+    }
+}
+static grid_tile_t *np_gtile_of(void *ctx, int a) {
+    (void)ctx;
+    if (!np.gg.tiles) return (grid_tile_t *)0;
+    int fresh = 0;
+    grid_tile_t *t = grid_tile(&np.gg, a, np.gt_lo, np.gt_hi, &fresh);
+    if (t && fresh) np_prep_gtile(t, a);
+    return t;
+}
+static void np_grid_cover_tick(void) {
+    if (!np.gg.tiles) return;
+    int off = np_off(), origin = np_grid_origin(), n = np.rows.n;
+    if (n <= 0) return;
+    int rows = (n + GRID_COLS - 1) / GRID_COLS;
+    int r0 = off <= origin ? 0 : (off - origin) / GRID_PITCH;
+    int r1 = off + GRID_VIEW_H - 1 < origin ? -1 : (off + GRID_VIEW_H - 1 - origin) / GRID_PITCH;
+    if (r0 < 0) r0 = 0;
+    if (r1 >= rows) r1 = rows - 1;
+    int lo = r0 > 0 ? (r0 - 1) * GRID_COLS : 0, hi = (r1 + 3) * GRID_COLS - 1;
+    if (hi > n - 1) hi = n - 1;
+    for (int i = 0; i < np.gg.n; ++i) {
+        grid_tile_t *t = &np.gg.tiles[i];
+        if (!t->album || !t->load) continue;
+        int r = t->album - 1;
+        if (r < lo || r > hi) continue; /* off-screen tiles wait until they return to the window */
+        int raw = np_display_raw(r);
+        if (r < 0 || r >= np.rows.n || raw < 0 || raw >= np.rows.n) {
+            t->load = 0;
+            continue;
+        }
+        ne_row_t *row = &np.rows.v[raw];
+        if (!row->art[0]) {
+            t->load = 0;
+            continue;
+        }
+        if (np_is_icon(row->art)) {
+            grid_art_res(&np.gg, t, row->art);
+            t->load = 0;
+            np.dirty = 1;
+            np.cover_wait = 2;
+            return;
+        }
+        char path[96];
+        int c = np_cover_path(row, path, sizeof path);
+        if (c == 1) {
+            char url[112];
+            snprintf(url, sizeof url, "file://%s", path);
+            grid_art_url(&np.gg, t, url);
+            t->load = 0;
+            np.dirty = 1;
+            np.cover_wait = 2;
+            return;
+        }
+        if (c == 0 || c == -2) {
+            np.cover_wait = 2;
+            continue;
+        }
+        grid_art_res(&np.gg, t, "pod_ic_netease");
+        t->load = 0;
+        np.dirty = 1;
+        np.cover_wait = 2;
+        return;
+    }
+}
+
 static void np_cover_tick(void) {
+    if (np_is_grid_active()) {
+        np_grid_cover_tick();
+        return;
+    }
     for (int i = 0; i < np.g.n && np.g.tiles; ++i) {
         grid_tile_t *t = &np.g.tiles[i];
         if (!t->album || !t->load) continue;
@@ -2873,9 +3078,35 @@ static int np_search_chip_at(int x, int y) {
     return -1;
 }
 
+static void np_paint_grid(void *canvas, int off) {
+    int n = np.rows.n;
+    if (n <= 0 || !np_grid_ensure()) return;
+    int origin = np_grid_origin(), rows = (n + GRID_COLS - 1) / GRID_COLS;
+    int r0 = off <= origin ? 0 : (off - origin) / GRID_PITCH;
+    int r1 = off + GRID_VIEW_H - 1 < origin ? -1 : (off + GRID_VIEW_H - 1 - origin) / GRID_PITCH;
+    if (r0 < 0) r0 = 0;
+    if (r1 >= rows) r1 = rows - 1;
+    if (r1 < r0) return;
+    np.gt_lo = r0 > 0 ? (r0 - 1) * GRID_COLS : 0;
+    np.gt_hi = (r1 + 3) * GRID_COLS - 1;
+    if (np.gt_hi > n - 1) np.gt_hi = n - 1;
+    int first = r0 * GRID_COLS, last = (r1 + 1) * GRID_COLS;
+    if (last > n) last = n;
+    grid_paint(canvas, &np.gg, first, last, origin - off, GRID_VIEW_H, np_gtile_of, (void *)0);
+    for (int i = 0; i < np.gg.n; ++i)
+        if (np.gg.tiles[i].album && np.gg.tiles[i].load) {
+            int a = np.gg.tiles[i].album - 1;
+            if (a >= np.gt_lo && a <= np.gt_hi) {
+                np.cover_wait = 2;
+                break;
+            }
+        }
+}
+
 static void np_paint(void *canvas, int off) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int top = np_rows_top(kind), h = np_row_h(kind), n = np.rows.n, side = np_art_side(kind), ix = np_art_x(kind);
+    int grid = np_is_grid_kind(kind), group = np_list_group(kind);
     int x = NP_TEXT_X;
     if (kind == NP_ARTISTS) {
         np_paint_filter_row(canvas, 0, np.stack[np.depth].area, off);
@@ -2895,83 +3126,95 @@ static void np_paint(void *canvas, int off) {
             np_wide_text(canvas, np.st_sub, TR("Loading…"), SG_TITLE_X, 52 - off, SG_TITLE_W, 20);
         }
     }
-    int r0 = 0, r1 = -1;
-    if (n > 0) {
-        r0 = (off - top) / h;
-        if (r0 < 0) r0 = 0;
-        r1 = (off + GRID_VIEW_H - top) / h;
-        if (r1 >= n) r1 = n - 1;
-        if (r1 < r0) r1 = r0 - 1;
-    }
-    for (int r = r0; r <= r1; ++r) {
-        int y = top + r * h - off, fresh = 0;
-        int raw = np_display_raw(r);
-        if (raw < 0 || raw >= np.rows.n) continue;
-        ne_row_t *row = &np.rows.v[raw];
-        grid_tile_t *t = np_tile(r, r0, r1, &fresh);
-        if (!t) continue;
-        if (np.press == r + 1) np_fill(canvas, 0, y, NP_W, h - 1, LIST_PRESS);
-        grid_blit(canvas, &np.g, t, ix, y + (h - side) / 2, GRID_VIEW_H);
-        int track = np_is_track_row(row) && np_is_track_kind(kind);
-        int menu = !track && np_is_track_kind(kind);
-        (void)menu;
-        if (!np_is_track_kind(kind) || !np_is_track_row(row)) {
-            if (np.chev)
-                grid_blit_from(canvas, np.chev, 0, 0, POD_CHEV_W, POD_CHEV_H, LIST_CHEV_X, y + (h - POD_CHEV_H) / 2,
-                               GRID_VIEW_H);
-        } else if (rowmenu_on(&np.rm)) {
-            rowmenu_paint(canvas, &np.rm, RM_MORE_RIGHT, 0, y, h, GRID_VIEW_H);
+    if (grid) {
+        np_paint_grid(canvas, off);
+    } else {
+        int r0 = 0, r1 = -1, inset = 0;
+        if (n > 0) {
+            if (group >= 0) {
+                np_az_sync_geom(kind);
+                az_span(&np.az, &r0, &r1);
+                inset = az_inset(&np.az);
+            } else {
+                r0 = (off - top) / h;
+                if (r0 < 0) r0 = 0;
+                r1 = (off + GRID_VIEW_H - top) / h;
+                if (r1 >= n) r1 = n - 1;
+                if (r1 < r0) r1 = r0 - 1;
+            }
         }
-        np_fill(canvas, x, y + h - 1, (np_is_track_kind(kind) ? NP_TEXT_END : LIST_HAIR_END) - x, 1, LIST_HAIR);
-        int right = np_is_track_kind(kind) && np_is_track_row(row)
-                        ? (rowmenu_on(&np.rm) ? rowmenu_text_end(RM_MORE_RIGHT, 0) : NP_TEXT_END)
-                        : (LIST_CHEV_X - 10);
-        int badges = 0;
-        if (np_is_track_kind(kind) && np_is_song_row(row)) {
-            if (row->flags & NE_BADGE_VIP) badges += 30;
-            if (row->flags & NE_BADGE_TRIAL) badges += 42;
-        }
-        int text_r = right - (badges ? badges + 4 : 0);
-        int fw = np_row_star_w(kind, row);
-        if (t->favw != fw) {
-            grid_set(t, row->title, np_row_two_lines(kind) ? row->sub : "", 0);
-            t->fit = 0;
-            t->favw = fw;
-        }
-        if (track || (np_is_song_row(row) && np_is_track_kind(kind))) {
-            widget_prepare_text_style(np.st_title, canvas);
-            grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
-            if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
-            widget_prepare_text_style(np.st_sub, canvas);
-            if (kind == NP_DOWNLOADS) {
-                char sub[160];
-                np_dl_status(row, sub, sizeof sub);
-                np_wide_text(canvas, np.st_sub, sub, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H);
-            } else
+        for (int r = r0; r <= r1; ++r) {
+            int y = (group >= 0 ? az_row_y(&np.az, r) : top + r * h) - off, fresh = 0;
+            int raw = np_display_raw(r);
+            if (raw < 0 || raw >= np.rows.n) continue;
+            ne_row_t *row = &np.rows.v[raw];
+            grid_tile_t *t = np_tile(r, r0, r1, &fresh);
+            if (!t) continue;
+            if (np.press == r + 1) np_fill(canvas, 0, y, NP_W, h - 1, LIST_PRESS);
+            grid_blit(canvas, &np.g, t, ix, y + (h - side) / 2, GRID_VIEW_H);
+            int track = np_is_track_row(row) && np_is_track_kind(kind);
+            int menu = !track && np_is_track_kind(kind);
+            (void)menu;
+            if (!np_is_track_kind(kind) || !np_is_track_row(row)) {
+                if (np.chev)
+                    grid_blit_from(canvas, np.chev, 0, 0, POD_CHEV_W, POD_CHEV_H, LIST_CHEV_X - inset,
+                                   y + (h - POD_CHEV_H) / 2, GRID_VIEW_H);
+            } else if (rowmenu_on(&np.rm)) {
+                rowmenu_paint(canvas, &np.rm, RM_MORE_RIGHT - inset, 0, y, h, GRID_VIEW_H);
+            }
+            np_fill(canvas, x, y + h - 1, (np_is_track_kind(kind) ? NP_TEXT_END : LIST_HAIR_END) - inset - x, 1,
+                    LIST_HAIR);
+            int right = np_is_track_kind(kind) && np_is_track_row(row)
+                            ? (rowmenu_on(&np.rm) ? rowmenu_text_end(RM_MORE_RIGHT - inset, 0) : NP_TEXT_END - inset)
+                            : (LIST_CHEV_X - 10 - inset);
+            int badges = 0;
+            if (np_is_track_kind(kind) && np_is_song_row(row)) {
+                if (row->flags & NE_BADGE_VIP) badges += 30;
+                if (row->flags & NE_BADGE_TRIAL) badges += 42;
+            }
+            int text_r = right - (badges ? badges + 4 : 0);
+            int fw = np_row_star_w(kind, row);
+            if (t->favw != fw) {
+                grid_set(t, row->title, np_row_two_lines(kind) ? row->sub : "", 0);
+                t->fit = 0;
+                t->favw = fw;
+            }
+            if (track || (np_is_song_row(row) && np_is_track_kind(kind))) {
+                widget_prepare_text_style(np.st_title, canvas);
+                grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
+                if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
+                widget_prepare_text_style(np.st_sub, canvas);
+                if (kind == NP_DOWNLOADS) {
+                    char sub[160];
+                    np_dl_status(row, sub, sizeof sub);
+                    np_wide_text(canvas, np.st_sub, sub, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H);
+                } else
+                    grid_text(canvas, t, 1, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H, 0);
+            } else if (np_row_two_lines(kind)) {
+                widget_prepare_text_style(np.st_title, canvas);
+                grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
+                if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
+                widget_prepare_text_style(np.st_sub, canvas);
                 grid_text(canvas, t, 1, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H, 0);
-        } else if (np_row_two_lines(kind)) {
-            widget_prepare_text_style(np.st_title, canvas);
-            grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
-            if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
-            widget_prepare_text_style(np.st_sub, canvas);
-            grid_text(canvas, t, 1, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H, 0);
-        } else {
-            widget_prepare_text_style(np.st_title, canvas);
-            grid_text(canvas, t, 0, x, y + (h - LIST_TITLE_H) / 2, text_r - x - fw, LIST_TITLE_H, 0);
-        }
-        if (np_is_track_kind(kind) && np_is_song_row(row)) {
-            int bx = right - badges;
-            if (np.st_badge && (row->flags & NE_BADGE_VIP)) {
-                widget_prepare_text_style(np.st_badge, canvas);
-                np_wide_text(canvas, np.st_badge, "VIP", bx, y + (h - 16) / 2, 30, 16);
-                bx += 30;
+            } else {
+                widget_prepare_text_style(np.st_title, canvas);
+                grid_text(canvas, t, 0, x, y + (h - LIST_TITLE_H) / 2, text_r - x - fw, LIST_TITLE_H, 0);
             }
-            if (np.st_badge && (row->flags & NE_BADGE_TRIAL)) {
-                widget_prepare_text_style(np.st_badge, canvas);
-                np_wide_text(canvas, np.st_badge, "TRIAL", bx, y + (h - 16) / 2, 42, 16);
+            if (np_is_track_kind(kind) && np_is_song_row(row)) {
+                int bx = right - badges;
+                if (np.st_badge && (row->flags & NE_BADGE_VIP)) {
+                    widget_prepare_text_style(np.st_badge, canvas);
+                    np_wide_text(canvas, np.st_badge, "VIP", bx, y + (h - 16) / 2, 30, 16);
+                    bx += 30;
+                }
+                if (np.st_badge && (row->flags & NE_BADGE_TRIAL)) {
+                    widget_prepare_text_style(np.st_badge, canvas);
+                    np_wide_text(canvas, np.st_badge, "TRIAL", bx, y + (h - 16) / 2, 42, 16);
+                }
             }
         }
     }
+    int end_y = np_rows_end(kind);
     if (kind == NP_CACHED && np.cache_count > 0) {
         char count[48], size[32], line[96];
         unsigned long long total = ne_cache_total();
@@ -2979,21 +3222,22 @@ static void np_paint(void *canvas, int off) {
         m1_fmt(size, sizeof size, TR("%d MB"), (int)((total + 1048575ull) >> 20));
         snprintf(line, sizeof line, "%s · %s", count, size);
         widget_prepare_text_style(np.st_sub, canvas);
-        np_wide_text(canvas, np.st_sub, line, x, top + n * h + 4 - off, 260, 20);
+        np_wide_text(canvas, np.st_sub, line, x, end_y + 4 - off, 260, 20);
     }
     if (np.rows.truncated && n > 0) {
         widget_prepare_text_style(np.st_sub, canvas);
         np_wide_text(canvas, np.st_sub,
                      TR(np_is_chart_list_kind(kind) ? "Showing first 1000 charts" : "Showing first 1000 tracks"), x,
-                     top + n * h + 4 - off, 260, 20);
+                     end_y + 4 - off, 260, 20);
     }
     if (np_paged_kind(kind) && (np.page_loading_more || np.page_error)) {
         widget_prepare_text_style(np.st_sub, canvas);
         np_wide_text(canvas, np.st_sub, TR(np.page_loading_more ? "Loading…" : np_err_key(np.page_error)), x,
-                     top + n * h + 4 + (np.rows.truncated ? 24 : 0) - off, 260, 20);
+                     end_y + 4 + (np.rows.truncated ? 24 : 0) - off, 260, 20);
     }
     if (kind == NP_SEARCH_RESULTS && np.depth >= 0 && np.depth < NP_FRAMES)
         np_paint_search_header(canvas, np.stack[np.depth].search_cat);
+    if (!grid && np.az.nsec) az_paint_heads(&np.az, canvas);
 }
 
 static int np_on_paint(void *ctx, void *e) {
@@ -3015,6 +3259,12 @@ static int np_row_at(void *e) {
     if (!e || !np.view) return -1;
     grid_ev_local(np.view, e, pt);
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
+    if (np_is_grid_kind(kind)) return np.rows.n > 0 ? grid_cell_at(pt[0], pt[1], np_grid_origin(), np.rows.n) : -1;
+    if (np_list_group(kind) >= 0) {
+        np_az_sync_geom(kind);
+        if (az_pin_hit(&np.az, pt[1])) return -1;
+        return az_at(&np.az, pt[1]);
+    }
     int top = np_rows_top(kind), h = np_row_h(kind);
     int y = pt[1] - top; /* (widget_to_local includes the scroll offset) */
     if (y < 0) return -1;
@@ -3219,7 +3469,8 @@ static int np_on_up(void *ctx, void *e) {
         if (np_is_track_kind(kind) && np_is_track_row(&np.rows.v[raw])) {
             int pt[2];
             grid_ev_local(np.view, e, pt);
-            if (rowmenu_on(&np.rm) && pt[0] >= rowmenu_zone_x(RM_MORE_RIGHT)) {
+            int inset = np_list_group(kind) >= 0 ? az_inset(&np.az) : 0;
+            if (rowmenu_on(&np.rm) && pt[0] >= rowmenu_zone_x(RM_MORE_RIGHT - inset)) {
                 np_open_rowmenu(r);
                 return RET_OK;
             }
@@ -3421,6 +3672,7 @@ static int neg_on_bg(void *ctx, void *e) {
     ne_cover_cancel_queued();
     rowmenu_close(&np.rm);
     rowmenu_close(&np.popup);
+    az_rail_end(&np.az);
     grid_press_end(&np.down, &np.press, np.sv);
     np.retry_down = np.filter_down = 0;
     return RET_OK;
@@ -3441,6 +3693,8 @@ static int neg_on_destroy(void *ctx, void *e) {
     if (np.rows.v) ne_rows_free(&np.rows);
     np_order_free();
     grid_free(&np.g);
+    grid_free(&np.gg);
+    az_free(&np.az);
     if (np.chev) bitmap_destroy(np.chev);
     np_seq++;
     memset(&np, 0, sizeof np);
@@ -4020,6 +4274,8 @@ int nemusic_open(void) {
     np.fade = widget_lookup(np.win, "img_nb_fade", 1);
     np.st_title = widget_lookup(np.win, "label_row_title", 1);
     np.st_sub = widget_lookup(np.win, "label_row_sub", 1);
+    np.st_gtitle = widget_lookup(np.win, "label_grid_title", 1);
+    np.st_gsub = widget_lookup(np.win, "label_grid_sub", 1);
     np.st_badge = widget_lookup(np.win, "label_badge", 1);
     np.st_chip_on = widget_lookup(np.win, "label_chip_on", 1);
     np.st_chip_off = widget_lookup(np.win, "label_chip_off", 1);
@@ -4034,6 +4290,14 @@ int nemusic_open(void) {
     np.sfield_clear = widget_lookup(np.win, "ne_sfield_clear", 1);
     np_art_layout_chips();
     np_search_layout_chips();
+    np.az.win = np.win;
+    np.az.sv = np.sv;
+    az_prefs(&np.az);
+    np.az_ok = az_bind(&np.az, np.win);
+    if (np.az_ok) {
+        az_make_disc(&np.az);
+        az_bind_rail(&np.az, np_on_rail, np_on_rail_paint);
+    }
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
     np.btn_shuffle = m1_bind(np.win, "ne_shuffle", np_on_shuffle, (void *)0);
     np.btn_more = m1_bind(np.win, "btn_more", np_on_more, (void *)0);

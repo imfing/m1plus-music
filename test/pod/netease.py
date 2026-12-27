@@ -3265,7 +3265,7 @@ def ui_tests(ctx):
     expect(m.props.get((m.widgets['label_status'], 'visible')) == 0 and m.props.get((m.widgets['label_status'], 'sensitive')) == 0
            and m.props.get((m.widgets['ne_spin'], 'visible')) == 0, 'a finished list hides the loading line (insensitive) and the spinner')
     texts = paint_text(m)
-    expect('Daily 推荐' in texts and '编辑' in texts and 'Second List' in texts and '7' in texts, f'the recommendations list paints title/sub ({texts})')
+    expect('Daily 推荐' in texts and '12 tracks' in texts and 'Second List' in texts and '7 tracks' in texts, f'the recommendations grid paints title/count ({texts})')
     page_tap(m, text_y(m, 'Daily 推荐'))
     expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…', 'the playlist tracks request starts loading')
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
@@ -5603,6 +5603,8 @@ def artist_ui_tests(ctx):
     texts = paint_text(m)
     expect('Album 1' in texts and '2021' in texts and 'Album 2' in texts and '2020' in texts,
            f'the artist album list paints names and release years ({texts})')
+    m.click('btn_sort'); m.click('vs_item5'); m.click('vs_scrim')   # the list view geometry and paging below
+    paint_text(m)
     a1 = next(r for t, r in m.texts if t == 'Album 1')
     a2 = next(r for t, r in m.texts if t == 'Album 2')
     y1 = next(r for t, r in m.texts if t == '2020')
@@ -7620,8 +7622,8 @@ def list_cache_ui_tests(ctx):
            f'a different refresh rewrites the cache ({h2["first_n"]}, {h2["row_count"]})')
     h = m.props.get((m.sv, 'virtual_h'), 0)
     want = max(0, h - O['GRID_VIEW_H'])
-    expect(want > 0 and m.props.get((m.sv, 'yoffset')) == want,
-           f'the different refresh clamps the old scroll offset instead of forcing top ({m.props.get((m.sv, "yoffset"))} -> {want})')
+    expect(want > 0 and m.props.get((m.sv, 'yoffset')) == min(off, want),
+           f'the different refresh clamps the old scroll offset instead of forcing top ({m.props.get((m.sv, "yoffset"))} -> {min(off, want)})')
     quiet(m, label='different refresh')
 
     # ---- artist filter keys, chart list keys and My Created/Subscribed filter keys stay separate
@@ -10558,6 +10560,8 @@ def view_sort_tests(ctx):
     import calendar
     ROW, TY = O['LIST_ROW_H'], O['LIST_TITLE_Y']
     TOP_M, TOP_S = 60, O['SG_TOP']
+    AZ_RAIL, AZ_HEAD = '/mnt/data/m1plus/appearance-index-rail', '/mnt/data/m1plus/appearance-headers'
+    PLAIN_FILES = {AZ_RAIL: b'0\n', AZ_HEAD: b'0\n'}
 
     def year_ms(y): return calendar.timegm((y, 1, 1, 0, 0, 0)) * 1000
 
@@ -10622,6 +10626,13 @@ def view_sort_tests(ctx):
         return ans
 
     def open_page(cfg):
+        if cfg.get('files'):
+            m = page_m([make_route(cfg)], logged=True)
+            for k, v in cfg['files'].items(): m.fs[k] = v
+            assert page_open(m) == 0
+            expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page account request runs')
+            page_tick(m); _drain_likes(m)
+            return m
         return _open_logged(make_route(cfg))
 
     def enter(m, l1, row):
@@ -10656,6 +10667,11 @@ def view_sort_tests(ctx):
 
     def ticks(m): return [m.props.get((m.widgets[f'vs_tick{i}'], 'visible'), 0) for i in range(6)]
 
+    def to_list(m):
+        card_open(m)
+        if ticks(m)[4]: m.click('vs_item5')
+        if vis(m, 'vs_card')[0]: m.click('vs_scrim')
+
     def sub_text(m, i):
         return m.wtext.get(m.widgets[f'vs_sub{i}']) if vis(m, f'vs_sub{i}')[0] else None
 
@@ -10670,7 +10686,7 @@ def view_sort_tests(ctx):
         texts, styles, _, _ = page_paint(m, off)
         pos, order = {}, []
         for (t, rc), st in zip(texts, styles):
-            if st in style and t in names:
+            if st in style and t in names and rc[1] >= 0:
                 idx = (rc[1] + off - top - TY) // ROW
                 pos[t] = (idx, rc[1], rc[0])
                 order.append((idx, rc[0], t))
@@ -10777,7 +10793,8 @@ def view_sort_tests(ctx):
 
     # 3. playlist orders
     names = {r['name'] for r in pl_rows}
-    m = open_list({'personalized': pl_rows}, 'recommended')
+    m = open_list({'personalized': pl_rows, 'files': PLAIN_FILES}, 'recommended')
+    to_list(m)
     expect(order(m, names) == ['Zeta', 'alpha', 'Beta', 'The Delta'], 'playlist Default keeps API order')
     pick(m, 1)
     expect(order(m, names) == ['alpha', 'Beta', 'The Delta', 'Zeta'], f'playlist Title A–Z ({order(m, names)})')
@@ -10794,7 +10811,8 @@ def view_sort_tests(ctx):
 
     # 4. album orders: missing artist/year/title last in both directions, ties by Title A–Z
     anames = {r['name'] for r in al_rows if r['name']}
-    m = open_list({'albums': al_rows}, 'al')
+    m = open_list({'albums': al_rows, 'files': PLAIN_FILES}, 'al')
+    to_list(m)
     expect(order(m, anames) == ['Zeta', 'alpha', 'Beta', 'The Delta', 'Gamma'], 'album Default keeps API order')
     pick(m, 1)
     pos, o = rows_of(m, anames)
@@ -10823,7 +10841,7 @@ def view_sort_tests(ctx):
 
     # 5. song orders: missing artist/album last both ways, ties keep API order
     snames = {r['name'] for r in song_rows}
-    m = open_list({'daily': song_rows}, 'daily')
+    m = open_list({'daily': song_rows, 'files': PLAIN_FILES}, 'daily')
     expect(order(m, snames, top=TOP_S) == ['Zeta', 'Gamma', 'alpha', 'Beta', 'The Delta'], 'song Default keeps API order')
     pick(m, 1)
     expect(order(m, snames, top=TOP_S) == ['alpha', 'Beta', 'The Delta', 'Gamma', 'Zeta'], 'song Title A–Z')
@@ -10855,8 +10873,8 @@ def view_sort_tests(ctx):
     card_open(m); m.click('vs_item5')
     new_off = m.props.get((m.sv, 'yoffset'))
     shown_after = order(m, {r['name'] for r in many}, top=TOP_M, off=new_off)
-    expect(vis(m, 'vs_card') == (1, 1) and ticks(m)[4] == 0 and ticks(m)[5] == 1 and new_off == TOP_M + 3 * ROW
-           and first_before and first_before[0] == 'Item 06' and shown_after[0] == first_before[0],
+    expect(vis(m, 'vs_card') == (1, 1) and ticks(m)[4] == 0 and ticks(m)[5] == 1 and new_off == TOP_M + 2 * ROW
+           and first_before and first_before[0] == 'Item 07' and shown_after[0] == first_before[0],
            f'the view switch keeps the card open and preserves the first visible logical row ({new_off}, {shown_after[:2]})')
     close_card(m)
     # sort change resets the scroll to the top
@@ -10937,7 +10955,332 @@ def view_sort_tests(ctx):
     expect(got == ['Page End', 'ZZ New', 'P49'], f'paging append re-sorts the merged rows under Most First ({got})')
 
 
+def az_view_tests(ctx):
+    """NetEase Grid/List views and A-Z list furniture (patch/nepage.c): grid geometry/covers/hits, list switch, sections/rail/pinned header and switches."""
+    expect = ctx.expect
+    AZ_RAIL, AZ_HEAD = '/mnt/data/m1plus/appearance-index-rail', '/mnt/data/m1plus/appearance-headers'
+    COVER, COL_PITCH, ROW_GAP, GRID_PITCH = O['GRID_COVER'], O['GRID_COVER'] + O['GRID_GAP'], O['GRID_ROW_GAP'], O['GRID_COVER'] + O['GRID_TITLE_GAP'] + O['GRID_TITLE_H'] + O['GRID_SUB_H'] + O['GRID_ROW_GAP']
+    GRID_ORIGIN = O['SG_TITLE_H'] + ROW_GAP
+    ROW, TY, TX, HDR = O['LIST_ROW_H'], O['LIST_TITLE_Y'], 56, O['SG_HDR_H']
+    TOP_PL, TOP_SONG = 60, O['SG_TOP']
+    INSET, CBOT = O['SG_RAIL_INSET'], 24
+    AZ_TITLES = ['1999', 'Abbey Road', 'Aja', 'Bitches Brew', 'Blue', 'Cheap Trick', 'Dookie', 'Dookie Two', 'Zeta']
+    AZ_SECS = [(0, '#'), (1, 'A'), (3, 'B'), (5, 'C'), (6, 'D'), (8, 'Z')]
+
+    def pl(i, name, tracks=0, plays=0, sub=''):
+        return {'id': i, 'name': name, 'userId': 42, 'subscribed': False, 'specialType': 0, 'trackCount': tracks, 'playCount': plays,
+                'copywriter': sub, 'picUrl': f'https://p1.music.126.net/azp{i}'}
+
+    def al(i, name, artist=''):
+        return {'id': i, 'name': name, 'artist': {'name': artist}, 'picUrl': f'https://p1.music.126.net/aza{i}'}
+
+    def song(i, name):
+        return {'id': 5000 + i, 'name': name, 'ar': [{'name': 'Artist'}], 'al': {'name': 'Album', 'picUrl': f'https://p1.music.126.net/azs{i}'}, 'dt': 1000, 'fee': 0}
+
+    pl_rows = [pl(1, '1999', 7), pl(2, 'Abbey Road', 12), pl(3, 'Aja', 0, 0, 'Edit'), pl(4, 'Bitches Brew', 1),
+               pl(5, 'Blue', 5), pl(6, 'Cheap Trick', 3), pl(7, 'Dookie', 2), pl(8, 'Dookie Two', 4), pl(9, 'Zeta', 6)]
+    al_rows = [al(21, '1999', 'Zed'), al(22, 'Abbey Road', 'Beatles'), al(23, 'Aja', 'Steely'), al(24, 'Blue', 'Joni'),
+               al(25, 'Zeta', 'Zed')]
+    song_rows = [song(i, n) for i, n in enumerate(AZ_TITLES)]
+
+    def make_route(cfg):
+        base = _page_route(cfg.get('state', {}))
+        calls = cfg.setdefault('calls', {})
+
+        def ans(req):
+            url, form = req['url'], form_dict(req)
+            if url.endswith('/api/song/enhance/player/url/v1'):
+                return _url_answer(_url_ids(req))
+            if url.endswith('/api/personalized/playlist'):
+                return _body({'code': 200, 'result': cfg.get('personalized', pl_rows)})
+            if url.endswith('/api/album/sublist'):
+                return _body({'code': 200, 'data': cfg.get('albums', al_rows), 'more': False, 'hasMore': False})
+            if url.endswith('/api/v3/discovery/recommend/songs'):
+                return _body({'code': 200, 'data': {'dailySongs': cfg.get('daily', song_rows)}})
+            if url.endswith('/api/v6/playlist/detail'):
+                calls['pl_detail'] = calls.get('pl_detail', []) + [form.get('id', '')]
+                return _body({'code': 200, 'playlist': {'trackCount': 1, 'trackIds': [], 'tracks': []}})
+            if '/api/v1/album/' in url:
+                calls['al_detail'] = calls.get('al_detail', []) + [url.rsplit('/', 1)[1]]
+                return _body({'code': 200, 'album': {'id': 0}, 'songs': []})
+            return base(req)
+        return ans
+
+    def open_logged(cfg, files=None):
+        m = page_m([make_route(cfg)], logged=True)
+        for k, v in (files or {}).items(): m.fs[k] = v
+        assert page_open(m) == 0
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page account request runs')
+        page_tick(m)
+        _drain_likes(m)
+        return m
+
+    def load(m, want=1):
+        r = m.call(PSYMS['ne_api_step'], count=200_000_000)
+        if want is not None: expect(r == want, f'the list request returns {want} ({r})')
+        page_tick(m)
+
+    def open_group(cfg, which, files=None):
+        m = open_logged(cfg, files)
+        if which == 'pl':
+            page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Recommended Playlists'))
+        elif which == 'al':
+            page_tap(m, text_y(m, 'My Music')); page_tap(m, text_y(m, 'Albums'))
+        else:
+            page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
+        load(m)
+        return m
+
+    def card(m, row, rev=False):
+        if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+        m.click(f'vs_item{row}')
+        if rev:
+            if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+            m.click(f'vs_item{row}')
+
+    def paint_at(m, off):
+        texts, styles, blits, fills = page_paint(m, off)
+        return {'texts': texts, 'styles': styles, 'blits': blits, 'fills': fills}
+
+    def set_off(m, off, paint=False):
+        m.props[(m.sv, 'yoffset')] = off
+        if paint: page_paint(m, off)
+        else: scroll_to(m, off)
+
+    def covers_at(m, off, size=COVER):
+        fr = paint_at(m, off)
+        return [b[2] for b in fr['blits'] if b[2][2] == size and b[2][3] > 0], fr
+
+    def headers_at(m, off):
+        fr = paint_at(m, off)
+        return [(t, r) for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_hdr']
+
+    def all_headers(m):
+        h = max(0, m.props.get((m.sv, 'virtual_h'), 0) - O['GRID_VIEW_H'])
+        out = {}
+        for off in range(0, h + 100, 100):
+            set_off(m, off)
+            for t, (x, y, w, hh) in headers_at(m, off):
+                if y > 0: out[y + off] = t
+        return out
+
+    def rail_labels(m):
+        ev = m.paint_event(); m.blits.clear(); m.texts.clear(); m.text_styles.clear(); m.fills.clear()
+        m.call(PSYMS['np_on_rail_paint'], a0=0, a1=ev, count=40_000_000)
+        return [t for t, _ in m.texts]
+
+    def rail_ev(m, kind, j, t=3000):
+        ev = m.alloc(0x30); m.u.mem_write(ev, bytes(0x30))
+        m.setword(ev, {'down': 0xff, 'move': 0x101, 'up': 0x103, 'abort': 0x107}[kind])
+        m.setword(ev + 8, t)
+        m.setword(ev + 0x18, O['SG_RAIL_CX'])
+        m.setword(ev + 0x1c, O['SG_RAIL_PAD'] + int((j + 0.5) * O['SG_RAIL_PITCH']))
+        m.call(PSYMS['np_on_rail'], a0=0, a1=ev, count=80_000_000)
+        return list(m.calls)
+
+    def az_model(top, titles=AZ_TITLES, hh=HDR):
+        sec_of = lambda i: max(k for k, (s, _) in enumerate(AZ_SECS) if s <= i)
+        return (lambda s: top + s * hh + AZ_SECS[s][0] * ROW,
+                lambda i: top + (sec_of(i) + 1) * hh + i * ROW,
+                top + len(AZ_SECS) * hh + len(titles) * ROW)
+
+    # 1. Playlist Grid: two 144 px columns, localized track-count/fallback subtitles, deferred cover decode and a cell tap opening its display row
+    m = open_group({'personalized': pl_rows}, 'pl')
+    _add_ne_cover(m, pl_rows[0]['picUrl'])
+    rects, fr = covers_at(m, 0)
+    second_h = O['GRID_VIEW_H'] - (GRID_ORIGIN + GRID_PITCH)
+    want_rects = [(O['GRID_MARGIN'], GRID_ORIGIN, COVER, COVER),
+                  (O['GRID_MARGIN'] + COL_PITCH, GRID_ORIGIN, COVER, COVER),
+                  (O['GRID_MARGIN'], GRID_ORIGIN + GRID_PITCH, COVER, second_h),
+                  (O['GRID_MARGIN'] + COL_PITCH, GRID_ORIGIN + GRID_PITCH, COVER, second_h)]
+    expect(len(rects) == 4 and all(tuple(r) in want_rects for r in rects),
+           f'playlist Grid paints two 144 px columns at x 12 and 164, 200 px rows ({rects})')
+    gt = [(t, r) for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_grid_title']
+    gs = [(t, r) for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_grid_sub']
+    expect([t for t, _ in gt][:4] == ['1999', 'Abbey Road', 'Aja', 'Bitches Brew'] and all(r[2] == COVER for _, r in gt + gs)
+           and all(r[:2] == (O['GRID_MARGIN'] + (i % 2) * COL_PITCH, GRID_ORIGIN + (i // 2) * GRID_PITCH + COVER + O['GRID_TITLE_GAP']) for i, (_, r) in enumerate(gt))
+           and [t for t, _ in gs][:4] == ['7 tracks', '12 tracks', 'Edit', '1 track'],
+           f'grid paints label_grid_title/sub from the displayed rows with localized track counts and the existing sub fallback ({[t for t, _ in gt]}, {[t for t, _ in gs]})')
+    expect(not [u for u in m.loads if u.startswith('file://')], 'grid paint decodes no cover')
+    page_tick(m)
+    expect(any(u.startswith('file://') and u.endswith('-250.jpg') for u in m.loads), 'the page tick decodes the cached cover')
+    card(m, 1)   # Title sort, stays in Grid
+    fr2 = paint_at(m, 0)
+    expect(vis(m, 'sg_rail') == (0, 0) and not [t for (t, r), s in zip(fr2['texts'], fr2['styles']) if s == 'label_hdr'],
+           'Grid hides the A-Z rail and headers')
+
+    gcfg = {'personalized': pl_rows, 'calls': {}}
+    mg = open_group(gcfg, 'pl')
+    card(mg, 1)
+    page_tap(mg, 100, x=O['GRID_MARGIN'] + COL_PITCH + 50)
+    expect(mg.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and gcfg['calls'].get('pl_detail') == ['2'],
+           f'a grid cell tap opens its displayed playlist; the second cell is raw id 2 ({gcfg["calls"]})')
+
+    # 2. Album Grid: album sub stays the artist, and its cell tap opens the displayed album
+    acfg = {'albums': al_rows, 'calls': {}}
+    ma = open_group(acfg, 'al')
+    ar, afr = covers_at(ma, 0)
+    ags = [t for (t, r), s in zip(afr['texts'], afr['styles']) if s == 'label_grid_sub']
+    expect(len(ar) == 4 and ags[:4] == ['Zed', 'Beatles', 'Steely', 'Joni'], f'album Grid keeps its artist subtitles ({ags})')
+    card(ma, 1)
+    page_tap(ma, 100, x=O['GRID_MARGIN'] + 50)
+    expect(ma.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and acfg['calls'].get('al_detail') == ['21'],
+           f'an album grid cell tap opens its displayed album ({acfg["calls"]})')
+
+    # 3. Grid -> List preserves the first visible logical row and sizes the A-Z list
+    m = open_group({'personalized': pl_rows}, 'pl')
+    card(m, 1)   # Title order, Grid
+    off = GRID_ORIGIN + GRID_PITCH
+    set_off(m, off, paint=True)
+    fr = paint_at(m, off)
+    before = [t for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_grid_title']
+    expect(before[:1] == ['Aja'], f'the grid at row 1 shows Aja first ({before[:2]})')
+    if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+    m.click('vs_item5')   # List, card stays open
+    hy, ry, content = az_model(TOP_PL)
+    maxs = content + CBOT - O['GRID_VIEW_H']
+    expect(vis(m, 'vs_card') == (1, 1) and m.props.get((m.sv, 'yoffset')) == ry(2) - HDR
+           and m.props.get((m.sv, 'virtual_h')) == content + CBOT,
+           f'the Grid -> List switch keeps the card open, brings the first visible logical row ({before[:1]}) under the pinned header and sizes the A-Z list ({m.props.get((m.sv, "yoffset"))}, {m.props.get((m.sv, "virtual_h"))})')
+    m.click('vs_scrim')
+    expect(vis(m, 'sg_rail') == (1, 1) and vis(m, 'sg_bubble')[0] == 0, 'List + Title shows the rail and hides the bubble')
+
+    # 4. List + Title A-Z layout: headers, row positions, pinned band, inset/width and rail jump
+    got = all_headers(m)
+    expect(got == {hy(s): l for s, (_, l) in enumerate(AZ_SECS)}, f'headers sit at az_hdr_y for each section ({got})')
+    set_off(m, 0, paint=True)
+    fr = paint_at(m, 0)
+    titles = [(t, r) for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_row_title']
+    expect([(t, r[1]) for t, r in titles][:3] == [(AZ_TITLES[i], ry(i) + TY) for i in range(3)]
+           and all(r[0] == TX and r[2] == (O['LIST_CHEV_X'] - 10 - INSET) - TX for _, r in titles),
+           f'list rows use az_row_y and give up the rail inset on the right ({titles[:3]})')
+    hair = [f for f in fr['fills'] if f[0] == O['LIST_HAIR']]
+    expect(hair and all(f[1] == TX and f[3] == O['LIST_HAIR_END'] - INSET - TX for f in hair),
+           f'row hairlines end at LIST_HAIR_END less the rail inset ({hair[:2]})')
+    set_off(m, hy(1) + 20, paint=True)
+    fr = paint_at(m, hy(1) + 20)
+    pin = [f for f in fr['fills'] if f[0] == O['SG_HDR_BG']]
+    pin_letters = [t for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_hdr' and r[1] == 0]
+    expect(pin and pin[0][1:] == (0, 0, 320, HDR) and pin_letters == ['A'], f'the pinned header band and letter are painted at the top ({pin}, {pin_letters})')
+    set_off(m, 0)
+    m.calls = []
+    rail_ev(m, 'down', 2)
+    want = min(hy(2), maxs)
+    expect(any(c[0] == 'widget_grab' and c[2] == m.widgets['sg_rail'] for c in m.calls)
+           and any(c[0] == 'widget_set_prop_int' and c[1] == m.sv and c[2] == 'yoffset' and c[3] == want for c in m.calls),
+           'the rail touch grabs and jumps to section B')
+    expect(m.props.get((m.sv, 'yoffset')) == want and vis(m, 'sg_bubble')[0] == 1 and m.wtext.get(m.widgets['sg_bubble_letter']) == 'B',
+           f'a rail touch jumps to section B at {want} and shows its bubble ({m.props.get((m.sv, "yoffset"))}, {m.wtext.get(m.widgets["sg_bubble_letter"])})')
+    m.calls = []
+    rail_ev(m, 'move', 4, t=3040)
+    want4 = min(hy(4), maxs)
+    expect(m.props.get((m.sv, 'yoffset')) == want4 and m.wtext.get(m.widgets['sg_bubble_letter']) == 'D',
+           f'dragging the rail jumps to section D at {want4} with its bubble ({m.props.get((m.sv, "yoffset"))}, {m.wtext.get(m.widgets["sg_bubble_letter"])})')
+    rail_ev(m, 'up', 4, t=3100)
+    expect(any(c[0] == 'widget_ungrab' and c[2] == m.widgets['sg_rail'] for c in m.calls) and vis(m, 'sg_bubble')[0] == 0,
+           'releasing the rail lets go and hides the bubble')
+
+    # headers and the pinned band are dead
+    set_off(m, 0)
+    m.calls = []; page_tap(m, hy(2) + 10)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'a tap on a flowing header opens no row')
+    set_off(m, hy(2) + 5)
+    m.calls = []; page_tap(m, 10, off=hy(2) + 5)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'a tap on the pinned band opens no row')
+
+    # rail rendering includes the section letters
+    expect(rail_labels(m) == ['#', 'A', 'B', 'C', 'D', 'Z'], f'the rail draws the section letters ({rail_labels(m)})')
+
+    # 5. Z-A mirrors sections, rail and bubbles
+    set_off(m, 0)
+    card(m, 1)   # the ticked Title row flips to Z-A
+    rev_titles = AZ_TITLES[::-1]
+    expect(rail_labels(m) == ['Z', 'D', 'C', 'B', 'A', '#'], f'Z-A mirrors the rail letters ({rail_labels(m)})')
+    got_heads = [l for _, l in sorted(all_headers(m).items())]
+    expect(got_heads == ['Z', 'D', 'C', 'B', 'A', '#'], f'Z-A headers run Z..A and # last ({got_heads})')
+    set_off(m, 0, paint=True)
+    fr = paint_at(m, 0)
+    titles = [t for (t, r), s in zip(fr['texts'], fr['styles']) if s == 'label_row_title' and r[1] > 0]
+    expect(titles[:2] == rev_titles[:2], f'Z-A order paints the reversed titles ({titles[:3]})')
+
+    # 6. Settings switches: Index Rail off (headers on), Section Headers off (rail on), and both off
+    def list_title(x):
+        card(x, 1)
+        x.click('btn_sort'); x.click('vs_item5'); x.click('vs_scrim')   # List view, Title order
+
+    mr = open_group({'personalized': pl_rows}, 'pl', {AZ_RAIL: b'0\n'})
+    list_title(mr)
+    expect(vis(mr, 'sg_rail') == (0, 0) and mr.props.get((mr.sv, 'virtual_h')) == az_model(TOP_PL)[2] + CBOT,
+           'Index Rail off: the rail is hidden, headers and sectioned height remain')
+    got = all_headers(mr)
+    expect(got == {hy(s): l for s, (_, l) in enumerate(AZ_SECS)}, f'Index Rail off: headers remain ({got})')
+    set_off(mr, 0, paint=True)
+    frm = paint_at(mr, 0)
+    expect(all(r[2] == (O['LIST_CHEV_X'] - 10) - TX for (t, r), s in zip(frm['texts'], frm['styles']) if s == 'label_row_title'),
+           'Index Rail off: the rows keep the full width')
+
+    mh = open_group({'personalized': pl_rows}, 'pl', {AZ_HEAD: b'0\n'})
+    list_title(mh)
+    hh0 = az_model(TOP_PL, AZ_TITLES, 0)
+    frh = paint_at(mh, 0)
+    expect(not [t for (t, r), s in zip(frh['texts'], frh['styles']) if s == 'label_hdr']
+           and not [f for f in frh['fills'] if f[0] == O['SG_HDR_BG']]
+           and [(t, r[1]) for (t, r), s in zip(frh['texts'], frh['styles']) if s == 'label_row_title'][:3] == [(AZ_TITLES[i], hh0[1](i) + TY) for i in range(3)]
+           and mh.props.get((mh.sv, 'virtual_h')) == hh0[2] + CBOT and vis(mh, 'sg_rail') == (1, 1),
+           'Section Headers off: no headers or pinned band, the rows close up and the rail stays')
+    expect(rail_labels(mh) == ['#', 'A', 'B', 'C', 'D', 'Z'], 'headers off: the rail still plans every section')
+    mh.calls = []; rail_ev(mh, 'down', 2)
+    expect(mh.props.get((mh.sv, 'yoffset')) == min(hh0[0](2), hh0[2] + CBOT - O['GRID_VIEW_H']),
+           f'headers off: the rail jumps to section B\'s first row ({mh.props.get((mh.sv, "yoffset"))})')
+    rail_ev(mh, 'up', 2, t=3100)
+
+    mb = open_group({'personalized': pl_rows}, 'pl', {AZ_RAIL: b'0\n', AZ_HEAD: b'0\n'})
+    list_title(mb)
+    heads_mb = all_headers(mb)
+    set_off(mb, 0, paint=True)
+    frmb = paint_at(mb, 0)
+    expect(vis(mb, 'sg_rail') == (0, 0) and not heads_mb
+           and mb.props.get((mb.sv, 'virtual_h')) == az_model(TOP_PL, AZ_TITLES, 0)[2] + CBOT,
+           'both switches off: plain list, no headers, no rail')
+    expect(all(r[2] == (O['LIST_CHEV_X'] - 10) - TX for (t, r), s in zip(frmb['texts'], frmb['styles']) if s == 'label_row_title'),
+           'both switches off: rows use the full right side')
+
+    # 7. Song lists stay lists (no Grid row) and get A-Z on Title at SG_TOP
+    ms = open_group({'daily': song_rows}, 'song')
+    card(ms, 1)
+    hs = az_model(TOP_SONG)
+    heads_s = all_headers(ms)
+    expect(vis(ms, 'sg_rail') == (1, 1) and ms.props.get((ms.sv, 'virtual_h')) == hs[2] + CBOT
+           and heads_s == {hs[0](s): l for s, (_, l) in enumerate(AZ_SECS)},
+           f'a song list has sections at SG_TOP and the rail ({ms.props.get((ms.sv, "virtual_h"))})')
+    set_off(ms, 0, paint=True)
+    frs = paint_at(ms, 0)
+    expect(not [b for b in frs['blits'] if tuple(b[2][2:]) == (COVER, COVER)]
+           and not [t for (t, r), s in zip(frs['texts'], frs['styles']) if s == 'label_grid_title']
+           and [(t, r[1]) for (t, r), s in zip(frs['texts'], frs['styles']) if s == 'label_row_title'][:1] == [(AZ_TITLES[0], hs[1](0) + TY)],
+           'song lists never paint the grid and still use the A-Z row geometry')
+    ms.calls = []; ms.click('btn_sort')
+    expect(vis(ms, 'vs_item4')[0] == 0 and vis(ms, 'vs_item5')[0] == 0, 'the song card offers no Grid/List rows')
+    ms.click('vs_scrim')
+
+    # 8. Long localized subtitles fit the cell and an empty list is safe
+    ml = open_group({'personalized': pl_rows}, 'pl')
+    ml.strings['%d tracks'] = 'Tracks: ' + 'X' * 60
+    frl = paint_at(ml, 0)
+    gs = [t for (t, r), s in zip(frl['texts'], frl['styles']) if s == 'label_grid_sub']
+    expect(any(t.endswith('…') for t in gs), f'a long localized subtitle is cut inside the cell ({gs})')
+
+    me = open_group({'personalized': []}, 'pl')
+    fr = paint_at(me, 0)
+    expect(me.props.get((me.sv, 'virtual_h')) == O['GRID_VIEW_H'] and vis(me, 'sg_rail') == (0, 0), 'an empty grid has no rail and the view height')
+    if not vis(me, 'vs_card')[0]: me.click('btn_sort')
+    me.click('vs_item5')
+    fr = paint_at(me, 0)
+    expect(vis(me, 'sg_rail') == (0, 0) and not [t for (t, r), s in zip(fr['texts'], fr['styles']) if s in ('label_hdr', 'label_row_title')],
+           'an empty list has no sections or rail')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
-            likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests, view_sort_tests,
+            likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests, view_sort_tests, az_view_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
             cached_group_tests, audit_fix_tests, audit2_fix_tests]
