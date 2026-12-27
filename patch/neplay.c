@@ -118,6 +118,14 @@ static struct {
     unsigned likes_auth;
     unsigned likes_retry_ms;
     unsigned auth_gen_seen;
+    struct {
+        int active, after, n, req_n;
+        unsigned await_gen, auth, gen;
+        void *playq;
+        ne_slot_t *slots;
+        unsigned short req_idx[NE_BATCH];
+    } qpend;
+    int qres_code, qres_after;
 } ne __attribute__((section(".scratch")));
 
 static char ne_cover_now[128] __attribute__((section(".scratch")));
@@ -126,6 +134,10 @@ static int like_quiet __attribute__((section(".scratch")));
 static void ne_play_step_inner(unsigned now_ms);
 static int ne_timer_cb(const void *unused);
 static int find_rec_idx_locked(unsigned rec_id);
+static void qpend_free_locked(void) {
+    if (ne.qpend.slots) free(ne.qpend.slots);
+    memset(&ne.qpend, 0, sizeof ne.qpend);
+}
 
 static void nl_copy(char *d, unsigned cap, const char *s, unsigned n) {
     if (!cap) return;
@@ -276,6 +288,12 @@ static void ne_browse_sync(void) {
     else if (ne.auth_gen_seen != g) {
         ne.auth_gen_seen = g;
         like_reset_locked();
+        if (ne.qpend.active) {
+            int after = ne.qpend.after;
+            qpend_free_locked();
+            ne.qres_code = NE_QUEUE_FAILED;
+            ne.qres_after = after;
+        }
     }
     ne_unlock();
 }
@@ -364,6 +382,12 @@ static unsigned ne_next_base_locked(void) {
 }
 
 static void clear_session_locked(void) {
+    if (ne.qpend.active) {
+        int after = ne.qpend.after;
+        qpend_free_locked();
+        ne.qres_code = NE_QUEUE_FAILED;
+        ne.qres_after = after;
+    }
     if (ne.slots) free(ne.slots);
     ne.slots = (ne_slot_t *)0;
     ne.nslots = 0;
@@ -402,9 +426,9 @@ static void ne_timer_update(void) {
     unsigned want = NE_TICK_MS;
     int lit = m1_screen_lit();
     ne_lock();
-    need = (ne.prep.active || ne.active) && !home_off();
+    need = (ne.prep.active || ne.active || ne.qpend.active) && !home_off();
     if (need) {
-        if (ne.hook_wait || ne.prep.active)
+        if (ne.hook_wait || ne.prep.active || ne.qpend.active)
             want = NE_TICK_MS;
         else if (!lit)
             want = NE_TICK_DARK_MS;
@@ -744,6 +768,12 @@ static int ne_play_start_inner(const ne_row_t *rows, int n, int start, int shuff
         need_url = 0;
     }
     ne_lock();
+    if (ne.qpend.active) {
+        int after = ne.qpend.after;
+        qpend_free_locked();
+        ne.qres_code = NE_QUEUE_FAILED;
+        ne.qres_after = after;
+    }
     int had_active = ne.active && ne.slots != 0;
     unsigned serial0 = ne.serial;
     if (ne.prep.active) prep_clear_locked();
@@ -802,7 +832,7 @@ int ne_queue_refusal(void) {
     return 0;
 }
 
-/* Fill one appended slot from a browse row; 1 when the row is cached (0: it needs a URL request, Task 2). */
+/* Fill one appended slot from a browse row; 1 when the row is cached (0: it needs a URL request). */
 static int queue_slot_from_row(ne_slot_t *s, const ne_row_t *row) {
     memset(s, 0, sizeof *s);
     const char *title = row->title[0] ? row->title : row->id;
@@ -828,31 +858,21 @@ static int queue_slot_from_row(ne_slot_t *s, const ne_row_t *row) {
     return 1;
 }
 
-/* Play Next (after == 0) / Play After (after != 0) for NetEase rows: cached rows insert synchronously into the playing
- * queue; uncached rows are handed to the pending URL request path (Task 2). No active playing queue starts the rows. */
-int ne_queue_add(const ne_row_t *rows, int n, int after) {
-    if (!rows || n <= 0) return UPNEXT_EMPTY;
-    ne_browse_sync();
-    int ref = ne_queue_refusal();
-    if (ref) return ref;
-    void *playq = *(void **)PLAY_QUEUE;
-    unsigned qsize = playq ? deque_size(playq) : 0;
-    int pos = mclGetPlayPos();
-    if (!qsize || pos < 0 || (unsigned)pos >= qsize) {
-        int r = ne_play_start(rows, n, 0, 0);
-        return r == 0 ? UPNEXT_STARTED : UPNEXT_EMPTY;
-    }
-    if (!m1_card_mounted()) return UPNEXT_MISSING;
-    if (n > NE_QUEUE_MAX) return UPNEXT_FULL;
-    if (qsize + (unsigned)n > 1000) return UPNEXT_FULL;
-    for (int i = 0; i < n; ++i)
-        if (!rows[i].id[0]) return UPNEXT_EMPTY;
-    unsigned oldn = 0, base;
+static int queue_api_code(int r) {
+    if (r == NE_NOWIFI) return NE_QUEUE_NOWIFI;
+    if (r == NE_NOCLOCK) return NE_QUEUE_NOCLOCK;
+    if (r == NE_NOCERT || r == NE_CERT) return NE_QUEUE_NOCERT;
+    if (r == NE_AUTH) return NE_QUEUE_AUTH;
+    if (r == NE_BLOCKED) return NE_QUEUE_BLOCKED;
+    return NE_QUEUE_FAILED;
+}
+
+/* Insert prepared slots (consumes slots) into the playing queue after the current song or at its tail. */
+static int queue_insert_slots(ne_slot_t *slots, int n, int after, int *idle) {
+    if (idle) *idle = 0;
+    unsigned now = (unsigned)time_now_ms();
+    unsigned oldn, base;
     ne_lock();
-    if (ne.prep.active) {
-        ne_unlock();
-        return NE_QUEUE_BUSY;
-    }
     if (ne.active && ne.slots) {
         oldn = (unsigned)ne.nslots;
         base = ne.base;
@@ -862,41 +882,36 @@ int ne_queue_add(const ne_row_t *rows, int n, int after) {
     }
     if (oldn + (unsigned)n > NE_QUEUE_MAX) {
         ne_unlock();
+        free(slots);
         return UPNEXT_FULL;
     }
     ne_unlock();
-    ne_slot_t *news = (ne_slot_t *)calloc((unsigned)n, sizeof *news);
-    if (!news) return UPNEXT_MEMORY;
-    unsigned now = (unsigned)time_now_ms();
     for (int i = 0; i < n; ++i) {
-        if (!queue_slot_from_row(&news[i], &rows[i])) {
-            free(news);
-            return NE_QUEUE_PENDING;
-        }
-        news[i].rec_id = base + oldn + (unsigned)i;
-        news[i].resolved_ms = now;
-        news[i].live_idx = -1;
-        news[i].dirty = 0;
-        news[i].queued = 0;
+        ne_slot_t *s = &slots[i];
+        s->rec_id = base + oldn + (unsigned)i;
+        if (!s->resolved_ms) s->resolved_ms = now;
+        s->live_idx = -1;
+        s->dirty = 0;
+        s->queued = 0;
     }
     ne_slot_t *combined = (ne_slot_t *)calloc(oldn + (unsigned)n, sizeof *combined);
     if (!combined) {
-        free(news);
+        free(slots);
         return UPNEXT_MEMORY;
     }
     if (oldn) {
         ne_lock();
         if (!ne.active || !ne.slots || (unsigned)ne.nslots != oldn) {
             ne_unlock();
-            free(news);
+            free(slots);
             free(combined);
             return NE_QUEUE_BUSY;
         }
         memcpy(combined, ne.slots, oldn * sizeof *combined);
         ne_unlock();
     }
-    memcpy(combined + oldn, news, (unsigned)n * sizeof *combined);
-    free(news);
+    memcpy(combined + oldn, slots, (unsigned)n * sizeof *combined);
+    free(slots);
     void *dq = _create_deque("stSongInfo");
     if (!dq) {
         free(combined);
@@ -924,8 +939,8 @@ int ne_queue_add(const ne_row_t *rows, int n, int after) {
         if (ir == POD_INSERT_FULL) return UPNEXT_FULL;
         if (ir == POD_INSERT_MEMORY) return UPNEXT_MEMORY;
         if (ir == POD_INSERT_IDLE) {
-            int sr = ne_play_start(rows, n, 0, 0);
-            return sr == 0 ? UPNEXT_STARTED : UPNEXT_EMPTY;
+            if (idle) *idle = 1;
+            return UPNEXT_EMPTY;
         }
         return UPNEXT_EMPTY;
     }
@@ -978,6 +993,177 @@ int ne_queue_add(const ne_row_t *rows, int n, int after) {
     return UPNEXT_ADDED;
 }
 
+/* Issue the next batch of up-to-NE_BATCH URLs for the pending queue add: 0 sent, 1 all ready, <0 mapped error. */
+static int queue_issue_batch(void) {
+    char idbuf[NE_BATCH][NE_ID];
+    const char *ids[NE_BATCH];
+    unsigned short idx[NE_BATCH];
+    int cnt = 0;
+    unsigned gen = 0;
+    ne_lock();
+    if (!ne.qpend.active || !ne.qpend.slots) {
+        ne_unlock();
+        return NE_QUEUE_FAILED;
+    }
+    for (int i = 0; i < ne.qpend.n && cnt < NE_BATCH; ++i) {
+        ne_slot_t *s = &ne.qpend.slots[i];
+        if (!s->need_url || s->url_done) continue;
+        nl_copy(idbuf[cnt], NE_ID, s->song_id, n_len(s->song_id));
+        ids[cnt] = idbuf[cnt];
+        idx[cnt] = (unsigned short)i;
+        cnt++;
+    }
+    if (!cnt) {
+        ne_unlock();
+        return 1;
+    }
+    for (int i = 0; i < cnt; ++i) ne.qpend.req_idx[i] = idx[i];
+    ne.qpend.req_n = cnt;
+    gen = ++ne.req_seq;
+    if (!gen) gen = ++ne.req_seq;
+    ne.qpend.await_gen = gen;
+    ne_unlock();
+    int r = ne_api_urls(ids, cnt, ne_quality_get(), gen);
+    if (r != NE_OK) return queue_api_code(r);
+    return 0;
+}
+
+/* The refusals/guard/queue checks applied while a queue-add URL request is pending; 0 when still valid. */
+static int queue_pending_state(void) {
+    int r = ne_queue_refusal();
+    if (r) return r;
+    void *q = *(void **)PLAY_QUEUE;
+    int pos = mclGetPlayPos();
+    unsigned qs = q ? deque_size(q) : 0;
+    ne_lock();
+    int active = ne.qpend.active;
+    void *playq = ne.qpend.playq;
+    unsigned auth = ne.qpend.auth;
+    ne_unlock();
+    if (!active) return 0;
+    if (q != playq || !qs || pos < 0 || (unsigned)pos >= qs) return NE_QUEUE_FAILED;
+    if (ne_auth_gen() != auth) return NE_QUEUE_FAILED;
+    int g = ne_api_guard();
+    if (g != NE_OK) return queue_api_code(g);
+    return 0;
+}
+
+static void queue_pending_cancel_result(int code) {
+    ne_lock();
+    if (ne.qpend.active) {
+        int after = ne.qpend.after;
+        qpend_free_locked();
+        ne.qres_code = code;
+        ne.qres_after = after;
+    }
+    ne_unlock();
+}
+
+int ne_queue_take_result(int *after) {
+    ne_lock();
+    int code = ne.qres_code, af = ne.qres_after;
+    if (code) ne.qres_code = 0, ne.qres_after = 0;
+    ne_unlock();
+    if (after) *after = code ? af : 0;
+    return code;
+}
+
+/* Play Next (after == 0) / Play After (after != 0) for NetEase rows: cached rows insert synchronously into the playing
+ * queue; rows with any uncached song use one pending URL request at a time. No active playing queue starts the rows. */
+int ne_queue_add(const ne_row_t *rows, int n, int after) {
+    if (!rows || n <= 0) return UPNEXT_EMPTY;
+    ne_browse_sync();
+    int ref = ne_queue_refusal();
+    if (ref) return ref;
+    void *playq = *(void **)PLAY_QUEUE;
+    unsigned qsize = playq ? deque_size(playq) : 0;
+    int pos = mclGetPlayPos();
+    if (!qsize || pos < 0 || (unsigned)pos >= qsize) {
+        int r = ne_play_start(rows, n, 0, 0);
+        return r == 0 ? UPNEXT_STARTED : UPNEXT_EMPTY;
+    }
+    if (!m1_card_mounted()) return UPNEXT_MISSING;
+    if (n > NE_QUEUE_MAX) return UPNEXT_FULL;
+    if (qsize + (unsigned)n > 1000) return UPNEXT_FULL;
+    for (int i = 0; i < n; ++i)
+        if (!rows[i].id[0]) return UPNEXT_EMPTY;
+    ne_lock();
+    if (ne.prep.active || ne.qpend.active) {
+        ne_unlock();
+        return NE_QUEUE_BUSY;
+    }
+    unsigned oldn = ne.active && ne.slots ? (unsigned)ne.nslots : 0;
+    if (oldn + (unsigned)n > NE_QUEUE_MAX) {
+        ne_unlock();
+        return UPNEXT_FULL;
+    }
+    ne_unlock();
+    ne_slot_t *news = (ne_slot_t *)calloc((unsigned)n, sizeof *news);
+    if (!news) return UPNEXT_MEMORY;
+    int uncached = 0;
+    for (int i = 0; i < n; ++i) {
+        if (queue_slot_from_row(&news[i], &rows[i]))
+            news[i].url_done = 1;
+        else {
+            news[i].need_url = 1;
+            news[i].has_url = 0;
+            news[i].url_done = 0;
+            news[i].local = 0;
+            news[i].cached = 0;
+            uncached++;
+        }
+    }
+    if (uncached) {
+        int g = ne_api_guard();
+        if (g != NE_OK) {
+            free(news);
+            return queue_api_code(g);
+        }
+        ne_lock();
+        if (ne.prep.active || ne.qpend.active) {
+            ne_unlock();
+            free(news);
+            return NE_QUEUE_BUSY;
+        }
+        ne.qpend.active = 1;
+        ne.qpend.after = after ? 1 : 0;
+        ne.qpend.n = n;
+        ne.qpend.auth = ne_auth_gen();
+        ne.qpend.gen = ne.gen;
+        ne.qpend.playq = playq;
+        ne.qpend.slots = news;
+        ne.qpend.await_gen = 0;
+        ne.qpend.req_n = 0;
+        ne.qres_code = 0;
+        ne.qres_after = 0;
+        ne_unlock();
+        int ir = queue_issue_batch();
+        if (ir < 0) {
+            ne_lock();
+            if (ne.qpend.active) qpend_free_locked();
+            ne_unlock();
+            ne_timer_update();
+            return ir;
+        }
+        if (ir > 0) {
+            ne_lock();
+            if (ne.qpend.active) qpend_free_locked();
+            ne_unlock();
+            ne_timer_update();
+            return NE_QUEUE_FAILED;
+        }
+        ne_timer_update();
+        return NE_QUEUE_PENDING;
+    }
+    int idle = 0;
+    int r = queue_insert_slots(news, n, after, &idle);
+    if (idle) {
+        int sr = ne_play_start(rows, n, 0, 0);
+        return sr == 0 ? UPNEXT_STARTED : UPNEXT_EMPTY;
+    }
+    return r;
+}
+
 static void prep_maybe_finish(unsigned now) {
     ne_prep_t *p = &ne.prep;
     if (!p->active || !p->slots) return;
@@ -985,6 +1171,116 @@ static void prep_maybe_finish(unsigned now) {
 }
 
 static void process_urls_result(ne_result_t *r, unsigned now) {
+    if (ne.qpend.active && r->gen == ne.qpend.await_gen) {
+        int code = 0, after = 0;
+        ne_lock();
+        if (!ne.qpend.active || r->gen != ne.qpend.await_gen) {
+            ne_unlock();
+            return;
+        }
+        after = ne.qpend.after;
+        ne.qpend.await_gen = 0;
+        if (r->code != NE_OK)
+            code = queue_api_code(r->code);
+        else if (r->nurls <= 0 || r->nurls < ne.qpend.req_n)
+            code = NE_QUEUE_FAILED;
+        else {
+            for (int i = 0; i < ne.qpend.req_n && !code; ++i) {
+                unsigned idx = ne.qpend.req_idx[i];
+                if (!ne.qpend.slots || idx >= (unsigned)ne.qpend.n) {
+                    code = NE_QUEUE_FAILED;
+                    break;
+                }
+                ne_slot_t *s = &ne.qpend.slots[idx];
+                ne_url_t *u = &r->urls[i];
+                if (!u->valid || u->trial || !u->url[0] || !nl_same(u->id, s->song_id)) {
+                    code = NE_QUEUE_FAILED;
+                    break;
+                }
+                nl_copy(s->url, sizeof s->url, u->url, n_len(u->url));
+                nl_copy(s->level, sizeof s->level, u->level, n_len(u->level));
+                nl_copy(s->type, sizeof s->type, u->type, n_len(u->type));
+                s->size = u->size;
+                s->expi_sec = u->expi_sec ? u->expi_sec : 1200;
+                s->resolved_ms = now;
+                s->has_url = 1;
+                s->url_done = 1;
+                s->need_url = 0;
+                s->local = 0;
+                s->cached = 0;
+            }
+        }
+        if (code) {
+            qpend_free_locked();
+            ne.qres_code = code;
+            ne.qres_after = after;
+            ne_unlock();
+            ne_timer_update();
+            return;
+        }
+        ne_unlock();
+        int st = queue_pending_state();
+        if (st) {
+            queue_pending_cancel_result(st);
+            ne_timer_update();
+            return;
+        }
+        int more = 0;
+        ne_lock();
+        if (ne.qpend.active && ne.qpend.slots)
+            for (int i = 0; i < ne.qpend.n; ++i)
+                if (ne.qpend.slots[i].need_url && !ne.qpend.slots[i].url_done) {
+                    more = 1;
+                    break;
+                }
+        ne_unlock();
+        if (more) {
+            int ir = queue_issue_batch();
+            if (ir < 0) queue_pending_cancel_result(ir);
+            ne_timer_update();
+            return;
+        }
+        void *q = *(void **)PLAY_QUEUE;
+        int pos = mclGetPlayPos();
+        unsigned qs = q ? deque_size(q) : 0;
+        ne_lock();
+        if (!ne.qpend.active || ne.qpend.await_gen) {
+            ne_unlock();
+            return;
+        }
+        ne_slot_t *slots = ne.qpend.slots;
+        int n = ne.qpend.n;
+        int af = ne.qpend.after;
+        memset(&ne.qpend, 0, sizeof ne.qpend);
+        ne_unlock();
+        if (!qs || pos < 0 || (unsigned)pos >= qs) {
+            free(slots);
+            ne_lock();
+            ne.qres_code = NE_QUEUE_FAILED;
+            ne.qres_after = af;
+            ne_unlock();
+            ne_timer_update();
+            return;
+        }
+        if (qs + (unsigned)n > 1000) {
+            free(slots);
+            ne_lock();
+            ne.qres_code = UPNEXT_FULL;
+            ne.qres_after = af;
+            ne_unlock();
+            ne_timer_update();
+            return;
+        }
+        int idle = 0;
+        int res = queue_insert_slots(slots, n, af, &idle);
+        if (idle) res = NE_QUEUE_FAILED;
+        ne_lock();
+        ne.qres_code = res;
+        ne.qres_after = af;
+        ne_unlock();
+        ne_timer_update();
+        return;
+    }
     if (ne.prep.active && r->gen == ne.prep.await_gen) {
         ne_prep_t *p = &ne.prep;
         if (r->code != NE_OK) {
@@ -2082,6 +2378,10 @@ void ne_play_step(unsigned now_ms) { ne_play_step_inner(now_ms); }
 
 static void ne_play_step_inner(unsigned now_ms) {
     ne_browse_sync();
+    if (ne.qpend.active) {
+        int st = queue_pending_state();
+        if (st) queue_pending_cancel_result(st);
+    }
     unsigned serial0 = ne.serial;
     ne_result_t r;
     while (ne_api_take_kind(NE_KIND_URLS, &r)) {

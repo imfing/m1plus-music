@@ -11674,7 +11674,9 @@ def upnext_tests(ctx):
     ADDED, STARTED = 1, 2
     STREAM, FOLDER = -2, -3
     FULL, MEMORY, DLNA = -6, -7, -8
-    BUSY, OFF = 4, 5
+    NOWIFI, AUTH = -9, -12
+    FAILED = -14
+    PENDING, BUSY, OFF = 3, 4, 5
 
     def cache_rows(m, ids):
         entries = []
@@ -11864,6 +11866,189 @@ def upnext_tests(ctx):
     r = add(m, many, n=501, after=0)
     expect(r == FULL and qlist(m) == before and not [c for c in m.calls if c[0] == '_deque_push_back'],
            f'more rows than the 500-slot NetEase session limit are refused without partial rows ({r})')
+
+    # ------------------------------------------------------------------ Task 2: uncached URL resolution and pending lifecycle
+    def take(m):
+        af = m.alloc(4); m.setword(af, 0xdeadbeef)
+        r = _s32(m.call(PSYMS['ne_queue_take_result'], a0=af, count=2_000_000))
+        return r, m.word(af)
+
+    def run_job(m, now=1000):
+        ok = m.call(PSYMS['ne_api_step'], count=200_000_000) == 1
+        m.call(PSYMS['ne_play_step'], a0=now, count=120_000_000)
+        return ok
+
+    m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    m.site.reqs.clear(); m.thread = None; m.calls = []
+    before = qpaths(m)
+    rows = _rows_buf(m, _specs([5001], title='Remote One', sub='Remote Artist', album='Remote Album'))
+    r = add(m, rows, after=0)
+    expect(r == PENDING and qpaths(m) == before and m.thread is not None and not m.site.reqs and take(m) == (0, 0),
+           f'an uncached row queues one URL request and returns pending ({r}, {m.thread}, {m.site.reqs})')
+    r2 = add(m, _rows_buf(m, _specs([5002])), after=0)
+    expect(r2 == BUSY and qpaths(m) == before and not m.site.reqs, f'a second add while pending is busy and sends nothing ({r2})')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(m.site.reqs) == 1
+           and _url_ids(m.site.reqs[0]) == ['5001'] and form_dict(m.site.reqs[0]).get('level') == 'lossless'
+           and qpaths(m) == before and take(m) == (0, 0),
+           f'the pending request uses current quality for only the uncached id, queue still unchanged ({m.site.reqs})')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    q = qlist(m)
+    expect(qpaths(m) == ['/mnt/mmc/q/0.flac', '/mnt/mmc/q/1.flac', 'https://m7.music.126.net/5001.flac', '/mnt/mmc/q/2.flac']
+           and m.call(PSYMS['ne_rec_ours'], a0=q[2], count=1_000_000) == 1
+           and m.read_cstr(m.word(q[2] + O['REC_TITLE'])) == 'Remote One'
+           and m.read_cstr(m.word(q[2] + O['REC_ARTIST'])) == 'Remote Artist'
+           and m.read_cstr(m.word(q[2] + O['REC_ALBUM'])) == 'Remote Album'
+           and m.read_cstr(m.word(q[2] + O['REC_NAME'])) == 'Remote One.flac'
+           and m.word(q[2] + O['REC_TYPE']) == 8 and m.word(q[2] + O['REC_CLASS']) == 0
+           and m.call(PSYMS['ne_rec_size'], a0=q[2], count=1_000_000) == 501,
+           f'the URL result inserts the row at pos+1 with its metadata ({qpaths(m)})')
+    expect(take(m) == (ADDED, 0) and take(m) == (0, 0), 'the completed async add exposes one ADDED result with Play Next')
+
+    # mixed cached and uncached rows: one request for the uncached id only; both insert together in order after success
+    m = play_m([_url_answer(['5002'])], cls=QueueMachine)
+    local_q(m, 2, 0)
+    cache_rows(m, [1001])
+    m.site.reqs.clear(); m.calls = []
+    r = add(m, _rows_buf(m, _specs([1001, 5002], title='Mixed')), n=2, after=1)
+    expect(r == PENDING and len(m.site.reqs) == 0, 'mixed cached/uncached rows wait for the URL before inserting any row')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(m.site.reqs) == 1
+           and _url_ids(m.site.reqs[0]) == ['5002'], f'only the uncached mixed id is requested ({m.site.reqs and _url_ids(m.site.reqs[0])})')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    q = qlist(m)
+    expect(qpaths(m)[2:] == [f'{NE_AUDIO_DIR}/1001.flac', 'https://m7.music.126.net/5002.flac']
+           and m.read_cstr(m.word(q[2] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1001.flac'
+           and m.read_cstr(m.word(q[3] + O['REC_PATH'])) == 'https://m7.music.126.net/5002.flac'
+           and abs(m.word(q[3]) - m.word(q[2])) == 1 and take(m) == (ADDED, 1),
+           f'mixed rows insert together in order with the cached path and the fetched URL ({qpaths(m)})')
+
+    # multiple uncached rows preserve order even when the answer comes back reversed
+    m = play_m([_url_answer(['5003', '5004'], reverse=True)], cls=QueueMachine)
+    local_q(m, 2, 0)
+    r = add(m, _rows_buf(m, _specs([5003, 5004])), n=2, after=0)
+    expect(r == PENDING, 'two uncached rows start one pending request')
+    run_job(m, 1000)
+    expect(qpaths(m)[1:3] == ['https://m7.music.126.net/5003.flac', 'https://m7.music.126.net/5004.flac'] and take(m) == (ADDED, 0),
+           f'multiple uncached rows keep their row order ({qpaths(m)})')
+
+    # invalid, trial, missing URL and API errors discard the whole pending add
+    for label, ans, want in (
+            ('trial', _url_answer(['5001'], extra={'5001': {'freeTrialInfo': {'start': 0, 'end': 30}}}), FAILED),
+            ('invalid URL', _url_answer(['5001'], extra={'5001': {'url': 'https://m7.music.126.net/bad|url.flac'}}), FAILED),
+            ('missing URL', _url_answer(['5001'], urls=[]), FAILED),
+            ('HTTP error', {'rc': 0, 'code': 500, 'body': b''}, FAILED),
+            ('auth error', {'rc': 0, 'code': 200, 'body': b'{"code":301}'}, AUTH)):
+        m = play_m([ans], cls=QueueMachine)
+        local_q(m, 3, 1)
+        before = qpaths(m)
+        expect(add(m, _rows_buf(m, _specs([5001]))) == PENDING, f'{label}: pending starts')
+        run_job(m, 1000)
+        expect(qpaths(m) == before and take(m) == (want, 0) and take(m) == (0, 0),
+               f'{label}: the pending add is discarded with {want} and the queue stays unchanged ({take(m)})')
+
+    # immediate no Wi-Fi refuses before queueing; Wi-Fi on works
+    m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    m.wifi = 0; m.thread = None; before = qpaths(m); m.calls = []
+    r = add(m, _rows_buf(m, _specs([5001])))
+    expect(r == NOWIFI and qpaths(m) == before and m.thread is None and not m.site.reqs and take(m) == (0, 0),
+           f'uncached rows require Wi-Fi before queueing ({r}, {m.site.reqs})')
+    m.wifi = 4
+
+    # Wi-Fi loss while the result is queued discards it and clears pending
+    m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    before = qpaths(m)
+    expect(add(m, _rows_buf(m, _specs([5001]))) == PENDING and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1,
+           'Wi-Fi loss test queues the URL result')
+    m.wifi = 0
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    expect(qpaths(m) == before and take(m) == (NOWIFI, 0) and take(m) == (0, 0) and m.call(PSYMS['ne_play_timer_active'], count=1_000_000) == 0,
+           'Wi-Fi loss before applying the URL discards it, clears pending and stops the queue-only timer')
+    m.wifi = 4
+
+    # kill switch before the result cancels the pending add
+    m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    before = qpaths(m)
+    add(m, _rows_buf(m, _specs([5001])))
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.present.add('/mnt/mmc/m1plus-off')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    expect(qpaths(m) == before and take(m) == (OFF, 0) and take(m) == (0, 0),
+           'the kill switch before the URL result clears pending with NE_QUEUE_OFF')
+    m.present.discard('/mnt/mmc/m1plus-off')
+    m.call(PSYMS['ne_play_step'], a0=1100, count=120_000_000)
+    expect(qpaths(m) == before and take(m) == (0, 0), 'the discarded URL result stays ignored after the kill switch is removed')
+
+    # Radio and DLNA starting before the result discard it with their refusals
+    for label, prep, want in (('Radio', lambda mm: setattr(mm, 'radio', 1), STREAM),
+                              ('DLNA', lambda mm: mm.setword(pod.DATA['DMR_SERVERFLAG'][0], 1), DLNA)):
+        m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+        local_q(m, 3, 1)
+        before = qpaths(m)
+        add(m, _rows_buf(m, _specs([5001])))
+        m.call(PSYMS['ne_api_step'], count=200_000_000)
+        prep(m)
+        m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+        expect(qpaths(m) == before and take(m) == (want, 0),
+               f'{label} before the URL result clears pending with {want}')
+        m.radio = 0; m.setword(pod.DATA['DMR_SERVERFLAG'][0], 0)
+
+    # ne_play_start and ne_play_stop replace/stop the queue and cancel pending
+    m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    cache_rows(m, [1002])
+    before = qpaths(m)
+    add(m, _rows_buf(m, _specs([5001])))
+    start_rows = _rows_buf(m, _specs([1002]))
+    rs = _s32(m.call(PSYMS['ne_play_start'], a0=start_rows, a1=1, a2=0, a3=0, count=20_000_000))
+    expect(rs == 0 and qpaths(m) == before and take(m) == (FAILED, 0),
+           f'ne_play_start cancels the pending queue add with a failed result ({rs})')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    expect(qpaths(m) == before and take(m) == (0, 0), 'the stale URL result after ne_play_start is ignored')
+
+    m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    before = qpaths(m)
+    add(m, _rows_buf(m, _specs([5001])))
+    m.call(PSYMS['ne_play_stop'], count=2_000_000)
+    expect(qpaths(m) == before and take(m) == (FAILED, 0), 'ne_play_stop cancels pending with a failed result')
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    expect(qpaths(m) == before and take(m) == (0, 0), 'the stale URL result after ne_play_stop is ignored')
+
+    # auth/logout resets pending; old result cannot insert
+    m = play_m([_url_answer(['5001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    before = qpaths(m)
+    add(m, _rows_buf(m, _specs([5001])))
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    m.call(PSYMS['ne_api_logout'], a0=99, count=2_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'logout job runs before consuming the URL result')
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    expect(qpaths(m) == before and take(m) == (FAILED, 0) and take(m) == (0, 0),
+           'an auth change cancels pending and ignores the old account URL result')
+
+    # result from a previous generation while a new pending request is active is ignored
+    m = play_m([_url_answer(['5001'], host='stale.music.126.net')], cls=QueueMachine)
+    local_q(m, 3, 1)
+    before = qpaths(m)
+    add(m, _rows_buf(m, _specs([5001])))
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    m.call(PSYMS['ne_play_stop'], count=2_000_000)
+    expect(take(m) == (FAILED, 0), 'cancel consumes the first failed result')
+    m.site.answers = [_url_answer(['5002'])]
+    r = add(m, _rows_buf(m, _specs([5002])))
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    expect(r == PENDING and qpaths(m) == before and take(m) == (0, 0),
+           'the stale first result is ignored while the new pending request waits')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the new URL request runs')
+    m.call(PSYMS['ne_play_step'], a0=1100, count=120_000_000)
+    expect(qpaths(m)[2] == 'https://m7.music.126.net/5002.flac' and take(m) == (ADDED, 0),
+           f'only the new generation result inserts its row ({qpaths(m)})')
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
