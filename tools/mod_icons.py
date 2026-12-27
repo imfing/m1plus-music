@@ -146,7 +146,9 @@ VU = list(vu_art.NAMES)
 DAILY = DAILY + VU
 # The largest generated pictures are packed losslessly with png_pack to free rootfs headroom.
 PACKED = ('tape_hubs_normal', 'tape_hubs_chrome', 'tape_hubs_metal', 'usb_dac', 'usb_storage', 'btrecv_icon', 'wifits_icon',
-          'ipod_wheel', 'pc_atlas', 'ipod_wheel_dark', 'tape_top')
+          'ipod_wheel', 'pc_atlas', 'ipod_wheel_dark', 'tape_top', 'drop_cc_album', 'ah_nav_set_down', 'drop_cc_album_off',
+          'ah_nav_set', 'drop_settings', 'drop_dlna', 'drop_cc_rd_my', 'drop_cc_podhome', 'drop_cc_rd_recent', 'drop_transfer',
+          'drop_cc_rd_info', 'drop_cc_notes', 'drop_cc_rd_search', 'drop_airplay', 'drop_cc_speed', 'drop_cc_bkhome', 'drop_power')
 # The Settings pages (tools/pod_settings.py, docs/modules/settings.md "Cards"): a 20 px glyph (CARD_GLYPH_PX, stroke 2) centred in a 24 px image on each row, by the row's label; the card's
 # chevron (Lucide chevron-right fitted to 9 x 15, #777777, stroke 2) and the picker's check (20 px, white).
 CARD_GLYPH_PX, CARD_CHEVRON, CARD_CHECK = 20, ('pod_chev', 10, 16, (0x8A,) * 3), ('pod_check', 20)
