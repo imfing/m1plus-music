@@ -3,7 +3,8 @@
 [User guide](guide.md) · [Settings](settings-guide.md) · [Features and extras](features-guide.md)
 
 [Browse](#browse-your-library) · [Playback and queue](#playback-and-queue) ·
-[Artist photos](#artist-photos) · [Split Artists](#split-artists) · [Split Genres](#split-genres)
+[Artist photos](#artist-photos) · [Split Artists](#split-artists) · [Split Genres](#split-genres) ·
+[Sort tags](#sort-tags)
 
 ## Browse your library
 
@@ -168,3 +169,17 @@ names it.
 - Reopen an already open Genres page to see a change. Genres on albums and in Search are not
   split. After a restart, Memory Playback resumes the same track in the whole library, not the
   genre list.
+
+## Sort tags
+
+Artists and albums written in Chinese characters are filed by their Chinese reading, so 米津玄師 is
+under M. If your files carry sort tags, run **Update Now** once, then turn on
+**Settings → Library → Use Sort Tags**: an artist tagged `Yonezu Kenshi` or `よねづけんし` moves to Y.
+
+- The tags are `ARTISTSORT`, `ALBUMARTISTSORT` and `ALBUMSORT` (`TSOP`, `TSO2` and `TSOA` in MP3 files).
+  They change the order and the section letters in Artists, Album Artists, Albums and Cover Flow; the
+  names you see stay the same.
+- Names without a sort tag keep their usual place. Tags such as `Bowie, David` move an artist to the
+  last name's letter.
+- Songs, Genres, Composers and Subsonic libraries do not use sort tags.
+- Reopen an already open page to see a change, and run **Update Library** after you edit tags.

@@ -57,7 +57,8 @@ search, go to the album that is playing, or sort the albums (the order is shared
 Cover Flow → Start At** chooses where Cover Flow opens, and **Slider** there turns the ticks
 off. Songs tagged with several
 artists or genres can be listed under each name with **Settings → Library → Split Artists** and
-**Split Genres** ([library guide](library-guide.md#split-artists)).
+**Split Genres** ([library guide](library-guide.md#split-artists)). **Use Sort Tags** there orders
+artists and albums by the sort tags in your files ([library guide](library-guide.md#sort-tags)).
 
 ### Pin to Home
 

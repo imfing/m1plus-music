@@ -139,6 +139,7 @@ static const char HOME_NAMES[18][3] = {"0", "1",  "2",  "3",  "4",  "5",  "6",  
 #include "tracklamp.h"
 #include "scrobble.h"
 #include "artsplit.h" /* Split Artists */
+#include "sorttags.h" /* Use Sort Tags */
 #include "genresplit.h" /* Split Genres */
 #include "lvhost.h"
 #include "lvhome.h"
@@ -602,6 +603,7 @@ static const struct pod_switch {
     {ACT_LISTENS, listens_setting, listens_toggle},
     {ACT_ASPLIT, as_setting, as_toggle},
     {ACT_GSPLIT, gs_setting, gs_toggle},
+    {ACT_SORTTAGS, st_setting, st_toggle}, /* patch/sorttags.c */
     {ACT_ASSEP0, sw_as0, sw_as0_t},
     {ACT_ASSEP1, sw_as1, sw_as1_t},
     {ACT_ASSEP2, sw_as2, sw_as2_t},

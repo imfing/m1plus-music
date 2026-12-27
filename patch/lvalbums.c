@@ -15,6 +15,7 @@
 #include "common.h"
 #include "entries.h"
 #include "covercache.h"
+#include "sorttags.h"
 #include "artistphoto.h"
 #include "artsplit.h"
 #include "favset.h"
@@ -128,7 +129,9 @@ static void lvb_letters(void) {
     int i;
     if (!rank) return;
     for (i = 0; i < lvb.m.count; ++i) {
-        int k = az_rank_of(cc_name_initial(cc_str(lvb_row(i), REC_ALBUM)));
+        const char *name = cc_str(lvb_row(i), REC_ALBUM);
+        int k =
+            az_rank_of(cc_name_initial(lvb.s.src || !lvb.order ? name : st_album(name))); /* (as the order files it) */
         rank[i] = (unsigned char)(lvb.rev ? az_flip_rank(k) : k);
     }
     az_sections(&lvb.az, rank, 1);

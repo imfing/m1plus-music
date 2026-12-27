@@ -987,8 +987,8 @@ def azswitch_row_tests(ctx, on_row, rows_s):
         FILE = '/mnt/data/m1plus/' + name
         r_i = next(i for i, r in enumerate(A.rows) if r.action == act)
         layout = [type(x).__name__ + (':' + x.label if isinstance(x, P.Row) else '') for x in A.layout]
-        expect(A.rows[r_i].label == label and act in P.SWITCH_ACTIONS and P.row_kind(A.rows[r_i]) == 'switch' and name in P.SETTING_FILES and layout[3:10] == ['Hdr', 'Row:Split Artists', 'Row:Split Genres', 'Hdr', 'Row:Index Rail', 'Row:Section Headers', 'Note'] and A.layout[3].text == 'Tags',
-               f'{label}: a switch row in the List Navigation card (header and note) under the Tags card (both splits in one card) of the Library page, its file {name} among the Settings Files ({layout[3:10]})')
+        expect(A.rows[r_i].label == label and act in P.SWITCH_ACTIONS and P.row_kind(A.rows[r_i]) == 'switch' and name in P.SETTING_FILES and layout[3:12] == ['Hdr', 'Row:Split Artists', 'Row:Split Genres', 'Row:Use Sort Tags', 'Note', 'Hdr', 'Row:Index Rail', 'Row:Section Headers', 'Note'] and A.layout[3].text == 'Tags',
+               f'{label}: a switch row in the List Navigation card (header and note) under the Tags card (both splits in one card) of the Library page, its file {name} among the Settings Files ({layout[3:12]})')
 
         def mk(saved=None):
             m = Machine()
@@ -1021,7 +1021,7 @@ def library_tests(ctx, on_row):
     land_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_LANDSCAPE)
     vk_i = next(i for i, r in enumerate(C.rows) if r.action == P.ACT_VOLKEYS)
     VK = '/mnt/data/m1plus/coverflow-volume-keys'
-    expect([(r.label, r.action) for r in C.rows] == [('Update Library', P.ACT_PAGE), ('Rebuild Covers', P.ACT_REBUILD), ('Rebuild Artist Photos', P.ACT_AREBUILD), ('Split Artists', P.ACT_ASPAGE), ('Split Genres', P.ACT_GSPAGE), ('Index Rail', P.ACT_AZRAIL), ('Section Headers', P.ACT_AZHEAD), ('Folder Album Cover', P.ACT_FOLDERCOVER), ('Landscape', P.ACT_LANDSCAPE), ('Start At', P.ACT_CFSTART), ('Slider', P.ACT_CFBAR), ('Volume Buttons', P.ACT_VOLKEYS), ('Listening Stats', P.ACT_LISTENS), ('View Stats', P.ACT_PAGE), ('Podcasts', P.ACT_PAGE), ('Scrobbling', P.ACT_SCROBPAGE)]
+    expect([(r.label, r.action) for r in C.rows] == [('Update Library', P.ACT_PAGE), ('Rebuild Covers', P.ACT_REBUILD), ('Rebuild Artist Photos', P.ACT_AREBUILD), ('Split Artists', P.ACT_ASPAGE), ('Split Genres', P.ACT_GSPAGE), ('Use Sort Tags', P.ACT_SORTTAGS), ('Index Rail', P.ACT_AZRAIL), ('Section Headers', P.ACT_AZHEAD), ('Folder Album Cover', P.ACT_FOLDERCOVER), ('Landscape', P.ACT_LANDSCAPE), ('Start At', P.ACT_CFSTART), ('Slider', P.ACT_CFBAR), ('Volume Buttons', P.ACT_VOLKEYS), ('Listening Stats', P.ACT_LISTENS), ('View Stats', P.ACT_PAGE), ('Podcasts', P.ACT_PAGE), ('Scrobbling', P.ACT_SCROBPAGE)]
            and C.title == 'Library' and C.rows[0].arg == P.LIBUPDATE_PAGE_INDEX and P.row_kind(C.rows[0]) == 'link',
            'the Library page: one card of Update Library (our page, a chevron), Rebuild Covers, Rebuild Artist Photos, then the List Navigation switches (Index Rail, Section Headers), Folder Album Cover (a switch) under Folders, Landscape and Volume Buttons (switches, the second with its note) under Cover Flow, the Listening Stats switch and the View Stats link with their note, and the last card of two rows: Podcasts (a plain page link, no value) and Scrobbling (a value, On or Off)')
 
@@ -1067,8 +1067,8 @@ def library_tests(ctx, on_row):
            and P.ACT_CFSTART in P.VALUE_ACTIONS and P.ACT_CFSTARTSET in P.CHECK_ACTIONS and P.VALUE_INIT[P.ACT_CFSTART] == 'Playing Album' and 'coverflow-start' in P.SETTING_FILES,
            'Start At: a value row (221) under Landscape opening the Playing Album / Last Position / First Album picker (222), the file a Settings Files row')
     notes = [x for x in C.layout if isinstance(x, P.Note)]
-    expect(C.wrap_notes() == sum(1 << n for n, x in enumerate(notes) if x.lines > 1) and C.wrap_notes() == 0b110
-           and P.PEQ_PAGE.wrap_notes() == 0b10 and P.PEQP_PAGE.wrap_notes() == 1 and P.TENPREAMP_PAGE.wrap_notes() == 1, 'every Note with lines > 1 is a wrap bit of its page: Library notes 1 and 2 (the Cover Flow and Listening Stats notes, after the List Navigation note), the Equalizer hint, the skipped-lines note, the Preamp note')
+    expect(C.wrap_notes() == sum(1 << n for n, x in enumerate(notes) if x.lines > 1) and C.wrap_notes() == 0b1101
+           and P.PEQ_PAGE.wrap_notes() == 0b10 and P.PEQP_PAGE.wrap_notes() == 1 and P.TENPREAMP_PAGE.wrap_notes() == 1, 'every Note with lines > 1 is a wrap bit of its page: Library notes 0, 2 and 3 (the Use Sort Tags, Cover Flow and Listening Stats notes; 1 is the one-line List Navigation note), the Equalizer hint, the skipped-lines note, the Preamp note')
     expect(sw_get(mk(), P.ACT_VOLKEYS) == 0, 'Volume Buttons is off with nothing saved')
     for data, val in ((b'1\n', 1), (b'1', 1), (b'x', 0), (b'', 0), (b'0\n', 0)):
         expect(sw_get(mk(vk=data), P.ACT_VOLKEYS) == val, f'saved {data!r}: the Volume Buttons switch reads {val}')

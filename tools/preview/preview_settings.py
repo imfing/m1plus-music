@@ -60,8 +60,8 @@ STATE = {
     'm1plus_nextalbum': {'shown': {'pod_check0'}},
     'm1plus_lockscreen': {'switches': {'pod_switch0': True, 'pod_switch2': True}, 'values': {'pod_value3': 'Large Cover'}},
     'm1plus_lockstyle': {'shown': {'pod_check0'}},
-    'm1plus_library': {'values': {'pod_value3': 'On', 'pod_value4': 'Off', 'pod_value9': 'Playing Album', 'pod_value14': 'On'},   # Split Artists, Split Genres, Start At, Scrobbling
-                       'switches': {'pod_switch5': True, 'pod_switch6': False, 'pod_switch7': True, 'pod_switch8': False, 'pod_switch10': True, 'pod_switch11': True, 'pod_switch12': True}},
+    'm1plus_library': {'values': {'pod_value3': 'On', 'pod_value4': 'Off', 'pod_value10': 'Playing Album', 'pod_value16': 'On'},   # Split Artists, Split Genres, Start At, Scrobbling
+                       'switches': {'pod_switch5': False, 'pod_switch6': True, 'pod_switch7': False, 'pod_switch8': True, 'pod_switch9': False, 'pod_switch11': True, 'pod_switch12': True, 'pod_switch13': True}},
     'm1plus_npset': {'values': {'pod_value1': 'Lyrics', 'pod_value2': 'Medium', 'pod_value4': 'Audio Quality'}, 'switches': {'pod_switch3': True}},
     'm1plus_dispmode': {'values': {'pod_value1': 'Chrome', 'pod_value2': 'Black', 'pod_value3': 'Graphite'}, 'switches': {'pod_switch0': False}},
     'm1plus_idleview': {'shown': {'pod_check4'}},   # Idle Display: Lyrics

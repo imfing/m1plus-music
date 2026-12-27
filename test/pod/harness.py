@@ -127,14 +127,32 @@ def contrast(a, b):
 PINYIN_INITIAL = {'周': 'z', '杰': 'j', '伦': 'l', '孙': 's', '燕': 'y', '姿': 'z', '陈': 'c', '奕': 'y', '迅': 'x', '王': 'w', '菲': 'f', '米': 'm', '津': 'j', '玄': 'x', '師': 's'}   # (the stock table's, for the characters the tests use)
 
 
-def kana_initial(c):
-    """The Hepburn initial of a hiragana / katakana character (independently of the payload's table: from the Unicode name), else None."""
-    try: nm = unicodedata.name(c)
-    except ValueError: return None
-    m = re.match(r'(?:HIRAGANA|KATAKANA) LETTER (?:SMALL )?([A-Z]+)$', nm)
-    if not m or not ('\u3041' <= c <= '\u3096' or '\u30a1' <= c <= '\u30fa'): return None
-    syl = m.group(1)
-    return {'TI': 'C', 'DI': 'J', 'ZI': 'J', 'HU': 'F', 'DU': 'Z', 'TU': 'T', 'WI': 'I', 'WE': 'E', 'WO': 'O', 'VA': 'V', 'VI': 'V', 'VE': 'V', 'VO': 'V'}.get(syl, syl[0])
+def kana_romaji(run):
+    """A run of kana (ー allowed after the first) as Hepburn romaji, independently of the payload's table (from the Unicode names): small ya / yu / yo join the i-syllable before them, a small vowel
+    replaces the vowel before it, っ doubles the next consonant (T before CH), ー is dropped."""
+    fix = {'TI': 'CHI', 'DI': 'JI', 'ZI': 'JI', 'SI': 'SHI', 'HU': 'FU', 'DU': 'ZU', 'TU': 'TSU', 'WI': 'I', 'WE': 'E', 'WO': 'O'}
+    syl = []   # (syllable, small)
+    for c in run:
+        if c == 'ー': syl.append(('', True)); continue
+        nm = unicodedata.name(c).split(' LETTER ')[1]
+        small = nm.startswith('SMALL ')
+        s = nm.removeprefix('SMALL ')
+        s = s if 'ヷ' <= c <= 'ヺ' else fix.get(s, s)
+        syl.append((s, small))
+    out, join = [], False   # join: the last syllable is a consonant and a vowel a small kana may change
+    for i, (s, small) in enumerate(syl):
+        if not s: continue
+        if small and s == 'TSU':
+            nx = syl[i + 1][0] if i and i + 1 < len(syl) else ''
+            out.append('T' if not nx or nx[0] == 'C' else nx[0]); join = False
+        elif small and s in 'AIUEO' and join: out[-1] = out[-1][:-1] + s; join = False
+        elif small and s in ('YA', 'YU', 'YO') and join and out[-1][-1] == 'I':
+            out[-1] = out[-1][:-1] + (s[1] if out[-1] in ('SHI', 'CHI', 'JI') else s); join = False
+        else: out.append(s); join = len(s) > 1
+    return ''.join(out)
+
+
+KANA_RUN = re.compile('[\u3041-\u3096\u30a1-\u30fa][\u3041-\u3096\u30a1-\u30faー]*')
 
 
 LATIN_NO_DECOMPOSITION = dict(zip('ßæÆœŒøØðÐþÞłŁđĐıħĦŧŦŋŊĸĳĲŀĿŉſ', 'saaooooddttllddihhttnnkiilln' + 's'))   # (letters with no Unicode decomposition: ß ae oe o d th l d dotless-i h t eng kra ij l n long-s)
@@ -153,7 +171,7 @@ NAME_PUNCT = frozenset(c for c in map(chr, range(0x21, 0x7f)) if not c.isalnum()
 
 def name_sort_key(name):
     """The library name order, independently written: leading white space and a leading "The " dropped, a CJK character
-    as its pinyin initial and a kana as its Hepburn initial, then per position a digit run (by value) before a symbol
+    as its pinyin initial and a run of kana as its Hepburn romaji, then per position a digit run (by value) before a symbol
     (any non-ASCII character left, such as Hangul, Cyrillic, × or a letter outside Latin-1 / Latin Extended-A, is one); an accented
     Latin letter is its base letter (ß s, æ a, ø o ...) before a letter (ASCII case
     folded); a shorter key that is a prefix comes first."""
@@ -165,7 +183,8 @@ def name_sort_key(name):
         else: break
     if t: s = t
     if len(s) > 4 and s[:4].lower() == 'the ': s = s[4:]
-    s = ''.join(PINYIN_INITIAL.get(c) or kana_initial(c) or latin_initial(c) or c for c in s)
+    s = KANA_RUN.sub(lambda r: kana_romaji(r.group(0)), s)
+    s = ''.join(PINYIN_INITIAL.get(c) or latin_initial(c) or c for c in s)
     key = []
     for tok in re.findall(r'\d+|.', s, re.S):
         if tok.isascii() and tok.isdigit(): key.append((0, int(tok)))
@@ -2843,11 +2862,12 @@ def artist_rec(m, name, rid):
 COMPOSER_ALBUMS = {'Bach': ['Cello Suites', 'Goldberg Variations'], 'Mozart': ['Requiem'], 'Unknown Composer': []}
 
 
-def artists_shown(m, cls=None, rev=0):
+def artists_shown(m, cls=None, rev=0, tags=1):
     """The names of the Artists page's rows in display order (patch/artists.c artists_rows, artists_order); m.ar_rows: the page's list, its order (stock rows) and whether the split made it."""
     cls, split = cls or O['CLASS_ARTISTS'], m.alloc(4)
     rows = m.call(PSYMS['artists_rows'], a0=cls, a1=split, count=2000000000)
     n = len(m.deques.get(rows, ()))
+    m.setword(STACK + 16, tags and cls == O['CLASS_ARTISTS'])   # the fifth argument: 0 for a server's list
     order = m.call(PSYMS['artists_order'], a0=rows, a1=n, a2=cls, a3=rev, count=2000000000) if rows else 0
     m.ar_rows = rows, [m.word(order + 4 * i) if order else i for i in range(n)], m.word(split), order
     return [m.read_cstr(m.word(m.deques[rows][i] + O['REC_TITLE'])).encode('latin-1').decode() for i in m.ar_rows[1]]

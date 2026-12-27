@@ -44,7 +44,7 @@ OBJCOPY = os.path.join(LLVM, 'llvm-objcopy')
 LD = os.path.join(LLD, 'ld.lld')
 
 # compiled in this order, linked with --gc-sections (docs/architecture.md)
-SOURCES = ['m1plus.c', 'common.c', 'filetime.c', 'libload.c', 'menu.c', 'covercache.c', 'artistphoto.c', 'durations.c', 'coverflow.c', 'albums.c', 'artists.c', 'artsplit.c', 'genresplit.c', 'shuffle.c', 'nowplaying.c', 'bigcover.c', 'lockscreen.c', 'display.c', 'keyspower.c', 'playset.c', 'minibar.c', 'grid.c', 'pins.c', 'plmeta.c', 'favset.c', 'recent.c','dailymix.c', 'homecover.c', 'covlist.c', 'setfiles.c', 'rows.c', 'shot.c', 'home.c', 'fontregion.c', 'textgamma.c',
+SOURCES = ['m1plus.c', 'common.c', 'filetime.c', 'libload.c', 'menu.c', 'covercache.c', 'sorttags.c', 'artistphoto.c', 'durations.c', 'coverflow.c', 'albums.c', 'artists.c', 'artsplit.c', 'genresplit.c', 'shuffle.c', 'nowplaying.c', 'bigcover.c', 'lockscreen.c', 'display.c', 'keyspower.c', 'playset.c', 'minibar.c', 'grid.c', 'pins.c', 'plmeta.c', 'favset.c', 'recent.c','dailymix.c', 'homecover.c', 'covlist.c', 'setfiles.c', 'rows.c', 'shot.c', 'home.c', 'fontregion.c', 'textgamma.c',
            'scroll.c', 'playmore.c', 'pulldown.c', 'playlists.c', 'azlist.c', 'songops.c', 'selmode.c', 'libsrc.c', 'rowmenu.c', 'songs.c', 'queuepage.c', 'upnext.c', 'ipod.c', 'ipod_cf.c', 'ipod_theme.c', 'ipod_render.c', 'pcmodel.c', 'bkmodel.c', 'bknet.c', 'bkdl.c', 'pcfeed.c', 'pcjson.c', 'pcopml.c', 'pcpng.c', 'pccover.c', 'pcwrap.c', 'pcnotes.c', 'pcdetail.c', 'upver.c', 'net.c', 'netfile.c', 'pcnet.c', 'podcasts.c', 'bkpage.c', 'bkfind.c', 'radio.c', 'radiopage.c', 'radionp.c', 'radioinfo.c', 'songinfo.c', 'tape.c', 'palette.c', 'vinyl.c', 'vupage.c', 'onlineart.c', 'update.c', 'relnotes.c', 'keyboard.c', 'search.c', 'battery.c', 'power.c', 'charging.c', 'btsync.c', 'btavrcp.c', 'batthist.c', 'nextalbum.c', 'stereoset.c', 'lineout.c', 'lyrics.c', 'lyrtag.c', 'picker.c', 'folders.c', 'timezones.c', 'pcregion.c', 'viewsort.c', 'wifictl.c', 'wifipage.c', 'sbnet.c', 'sbparse.c', 'sbdl.c', 'sbapi.c', 'sbsrc.c', 'ndserver.c', 'ndroot.c', 'ndfolders.c',
            'tidalkb.c', 'tidalgen.c', 'peq.c', 'peq_ui.c', 'peqpage.c', 'peqout.c', 'scrobble.c', 'listens.c', 'lsstats.c', 'lspage.c', 'qhist.c', 'qsave.c', 'scrobup.c', 'scrobpage.c', 'tracklamp.c', 'language.c', 'datetime.c', 'sleeptimer.c', 'netservice.c', 'qr.c', 'libupdate.c', 'lupick.c', 'btset.c', 'btpage.c', 'volume.c', 'cardrun.c', 'xfadeset.c', 'plcover.c', 'plcpage.c', 'lvhost.c', 'lvlists.c', 'lvsrc.c', 'lvalbums.c', 'lvartists.c', 'lvextras.c', 'lvradio.c', 'lvpods.c', 'lvmix.c', 'lvbooks.c', 'lvplaylists.c', 'lvpick.c', 'lvalbum.c', 'lvplay.c', 'lvfolders.c', 'lvsongs.c', 'lvlyr.c', 'lvinfo.c', 'lvhome.c', 'lvqueue.c', 'lvkb.c', 'lvsearch.c', 'lvcover.c', 'lvnd.c', 'lvstats.c', 'lvset.c', 'lvextra_pages.c', 'lvedit.c', 'lvonlineart.c', 'lvwifi.c', 'lvbt.c', 'lvndsrv.c', 'lvpeq.c', 'lvcc.c', 'lvconfirm.c']
 
@@ -202,6 +202,7 @@ FUNCTIONS = {
     # Settings > Library > Update Library (patch/libupdate.c, tools/pod_pins.py LIBUPDATE_PINS): the row handlers' calls, the song count, the scan's stop flag (the dialog's refresh of its texts, 0x47bc14, is no export: patch/libupdate.c scan_refresh)
     'toolsCheckMount':         ('int', 'const char *', 0x5e5fb4),
     'toolsGetUserStop':        ('int', 'void', 0x5f1b48),
+    'toolsGetMusicInfo':       ('int', 'int, void *, const char *', 0x5f0828),   # (audio properties, the record, path): the scan's tag read, st_scan_info stands in for its call (patch/sorttags.c)
     'toolsDatabaseCommit':     ('void', 'void', 0x5f1b60),   # the scan's last call (COMMIT, sqlite3_close, the handle = 0): lu_commit stands in for its two stock call sites
     'toolsGetDbTableNumber':   ('int', 'const char *, const char *', 0x5f3d90),
     # the Lock Screen's Wallpaper picker (patch/lockscreen.c lkwp_*): stock's picture list builder (0x4d7e1c: toolsGetScreenSaverPic fills the deque pdeq_screensaverlist, the Default entry in front, an unreadable
@@ -534,6 +535,17 @@ CSTL_SHRINK = 0x3f3dc
 # container pointers (+0x124, +0x140) set to their own deque again. The payload does not call the function (it would compare the lists first, deque_equal); the pin proves the layout it repeats.
 CSTL_SWAP, CSTL_SWAP_LEN, CSTL_SWAP_SHA = 0x3ac1c, 0x148, 'fd2536c1a33b1f2834e100de1666d2aa45b070958100e9bfc78cf16932d576fc'
 CSTL_DEQUE_SIZE, CSTL_DEQUE_SELF = 0x14c, (0x124, 0x140)
+
+# Sort tags (patch/sorttags.c, docs/modules/sorttags.md): libtag_c's property calls, which demo does not import, found the same way from demo's resolved slot of taglib_file_new. The build pins the
+# library file (SHA-256, the symbols' offsets, their first words, which the payload compares again at run time).
+LIBTAGC, LIBTAGC_LINK = 'usr/lib/libtag_c.so.2.0.1', 'usr/lib/libtag_c.so.2'
+LIBTAGC_SHA = 'b00f06c20b33b1238d095fcbcd9e9e04594e715b44e8a9e1a0aa9e3962e8b2b1'
+TAGC = {   # macro stem: (symbol, offset, first words)
+    'NEW': ('taglib_file_new', 0x98e0, (0x3c1c0003, 0x279c8f00, 0x0399e021, 0x27bdffd8, 0x8f9983c0, 0xafb10020)),
+    'KEYS': ('taglib_property_keys', 0xb304, (0x3c1c0002, 0x279c74dc, 0x0399e021, 0x27bdff90, 0xafbc0010, 0xafb00048)),
+    'GET': ('taglib_property_get', 0xb4dc, (0x3c1c0002, 0x279c7304, 0x0399e021, 0x27bdff90, 0xafbc0010, 0xafb00048)),
+    'FREE': ('taglib_property_free', 0xb700, (0x3c1c0002, 0x279c70e0, 0x0399e021, 0x10800018, 0x00000000, 0x27bdffd8)),
+}
 
 # The Add to Playlist picker (patch/picker.c, docs/modules/picker.md): batch_add_file(class, 0xf00b, list, selection, playlist id) as the stock picker's row handler 0x53ef00 calls it
 FUNCTIONS['batch_add_file'] = ('int', 'int, int, void *, void *, int', 0x4db048)
@@ -1080,11 +1092,36 @@ def check_libcstl(demo_path):
     return (end + 0xfff) & ~0xfff
 
 
+def check_libtag_c_bytes(data):
+    """The pins on the bytes of libtag_c (the tests hand it a doctored copy): the four calls' offsets and first words, in a text that is mapped at its file offsets."""
+    elf = ELFFile(io.BytesIO(data))
+    syms = {s.name: s['st_value'] for s in elf.get_section_by_name('.dynsym').iter_symbols() if s.name}
+    load = next(s for s in elf.iter_segments() if s['p_type'] == 'PT_LOAD')
+    for name, at, words in TAGC.values():
+        check(syms.get(name) == at, f'libtag_c: {name} moved')
+        check(load['p_vaddr'] == load['p_offset'] == 0 and load['p_filesz'] > at + 4 * len(words), 'libtag_c: the first segment is not the text at its file offsets')
+        check(struct.unpack_from(f'<{len(words)}I', data, at) == words, f'libtag_c: {name} words differ from the pin')
+
+
+def check_libtag_c(demo_path):
+    """The sort tags' library: demo needs libtag_c.so.2, which is the pinned file."""
+    root = pathlib.Path(demo_path).parents[2]
+    lib, link = root / LIBTAGC, root / LIBTAGC_LINK
+    data = lib.read_bytes() if lib.is_file() else b''
+    check(sha(data) == LIBTAGC_SHA, f'{LIBTAGC}: not the pinned libtag_c (got {sha(data)[:16]})')
+    check(link.is_symlink() and os.path.realpath(link) == os.path.realpath(lib), f'{LIBTAGC_LINK} is not a link to {LIBTAGC}')
+    check_libtag_c_bytes(data)
+    with open(demo_path, 'rb') as f:
+        needed = [t.needed for t in ELFFile(f).get_section_by_name('.dynamic').iter_tags() if t.entry.d_tag == 'DT_NEEDED']
+    check(pathlib.Path(LIBTAGC_LINK).name in needed, 'demo no longer needs libtag_c.so.2')
+
+
 def gen_stock_h(out, demo_path):
     syms = dynsym(demo_path)
     slots = got_slots(demo_path, LIBC)
     image_end = check_libcstl(demo_path)
     check_gpio_lib(demo_path)
+    check_libtag_c(demo_path)
     h = ['/* Generated by tools/pod.py from demo .dynsym; do not edit. */', '#pragma once']
     for name, (ret, args, addr) in FUNCTIONS.items():
         check(syms.get(name) == addr, f'{name}: address {syms.get(name)} != pinned {addr:#x}')
@@ -1097,6 +1134,9 @@ def gen_stock_h(out, demo_path):
             check(syms.get(sym) == addr, f'{sym}: address {syms.get(sym)} != pinned {addr:#x}')
         h.append(f'#define {name} 0x{addr:x}u')
     h.append(f'#define GOT_DEQUE_SIZE 0x{slots["deque_size"]:x}u')   # demo's GOT slot of deque_size: the resolved address locates libcstl's deque_pop_back (patch/shuffle.c cstl_pop_back)
+    h.append(f'#define GOT_TAGLIB_FILE_NEW 0x{slots["taglib_file_new"]:x}u'); h.append(f'#define TAGC_WORDS {len(TAGC["NEW"][2])}')   # (patch/sorttags.c st_props)
+    for stem, (_, at, words) in TAGC.items():
+        h.append(f'#define TAGC_{stem}_OFF 0x{at:x}u'); h.append(f'#define TAGC_{stem}_WORDS {{' + ','.join(f'0x{w:08x}u' for w in words) + '}')
     h.append(f'#define STOCK_IMAGE_END 0x{image_end:x}u')   # the first address above demo's segments: a lazily bound slot holds a stub below it until the first call
     h.append(f'#define CSTL_DEQUE_SIZE 0x{CSTL_DEQUE_SIZE:x}u'); h.append(f'#define CSTL_DEQUE_SELF_A 0x{CSTL_DEQUE_SELF[0]:x}u'); h.append(f'#define CSTL_DEQUE_SELF_B 0x{CSTL_DEQUE_SELF[1]:x}u')
     h.append(f'#define CSTL_SIZE_OFF 0x{CSTL_SIZE:x}u'); h.append(f'#define CSTL_POP_OFF 0x{CSTL_POP:x}u')
@@ -1481,7 +1521,7 @@ def compile_payload(out, demo_path, tag=TAG):
             '--undefined=m1plus_playmore_init', '--undefined=stock_playmore_init_trampoline', '--undefined=lvconfirm_init', '--undefined=stock_confirminfo_init_trampoline', '--undefined=m1plus_pulldown_init', '--undefined=pd_open_settings', '--undefined=pd_open_dialog', '--undefined=m1plus_tsdown', '--undefined=pd_usb_poll', '--undefined=stock_tsdown_trampoline', '--undefined=stock_pulldown_init_trampoline', '--undefined=rd_start_player', '--undefined=rd_step', '--undefined=stock_start_player_trampoline', '--undefined=rd_save_stop', '--undefined=rd_save_start', '--undefined=rd_auto_change', '--undefined=rd_notice', '--undefined=stock_save_stop_trampoline', '--undefined=stock_save_start_trampoline', '--undefined=rn_backtoplayer', '--undefined=stock_backtoplayer_trampoline', '--undefined=pc_id3_path', '--undefined=pc_library_query', '--undefined=pc_sorted_query', '--undefined=stock_dbquery_trampoline', '--undefined=stock_sorted_query_trampoline',
             '--undefined=sba_parse_tracks', '--undefined=sba_parse_albums', '--undefined=sba_parse_artists', '--undefined=sba_parse_playlists', '--undefined=sba_parse_ping',   # (sbparse.c until sbapi.c calls them)
             '--undefined=m1plus_style_color', '--undefined=m1plus_style_gradient', '--undefined=m1plus_image_add', '--undefined=stock_style_color_trampoline', '--undefined=stock_image_add_trampoline', '--undefined=pal_map', '--undefined=pal_active', '--undefined=pal_background', '--undefined=pal_tinted', '--undefined=pal_tint_saved', '--undefined=pal_tint_toggle', '--undefined=pal_accent', '--undefined=pal_accent_saved', '--undefined=pal_accent_set', '--undefined=pal_accent_color', '--undefined=pal_fill',
-            '--undefined=bc_timed_open', '--undefined=m1_scan_dir', '--undefined=sh_set_mode', '--undefined=sbs_play_record', '--undefined=sh_load_playlist', '--undefined=sh_display_mode', '--undefined=sh_clear_queue', '--undefined=pod_na_site', '--undefined=pod_plid_site', '--undefined=pl_new_id', '--undefined=na_next_key', '--undefined=na_set_cur', '--undefined=na_cur', '--undefined=na_active', '--undefined=stock_setmode_trampoline', '--undefined=stock_loadplaylist_trampoline', '--undefined=ft_created', '--undefined=btsync_devicevolume', '--undefined=btsync_dispatch', '--undefined=stock_devicevolume_trampoline', '--undefined=btavrcp_play_info', '--undefined=btavrcp_play_status', '--undefined=stock_btplayinfo_trampoline', '--undefined=stock_btplaystatus_trampoline', '--undefined=qsave_restore', '--undefined=qsave_poweroff', '--undefined=qsave_reboot', '--undefined=stock_memory_trampoline', '--undefined=stock_savemem_trampoline', '--undefined=stock_reboot_trampoline', '--undefined=stock_file_created_trampoline', '--undefined=ll_load', '--undefined=ll_assign', '--undefined=stock_loadclass_trampoline', '--undefined=tz_select', '--undefined=tz_row', '--undefined=tz_label', '--undefined=stock_timezone_trampoline', '--undefined=bp_capacity', '--undefined=bp_light_on', '--undefined=bp_light_off', '--undefined=lo_set_text', '--undefined=lo_link_show', '--undefined=wifi_hub_open', '--undefined=bt_hub_open', '--undefined=lu_scan_finish', '--undefined=lu_commit', '--undefined=lu_batch_exec', '--undefined=vol_tap_open', '--undefined=vol_key_open', '--undefined=ly_lrc_open', '--undefined=ly_lrc_access', '--undefined=pwr_shutdown_image', '--undefined=tidal_genres_parse', '--undefined=pc_mem_type','--undefined=tidal_kb_focus', '--undefined=pod_eq_site', '--undefined=pod_keys_site', '--undefined=kp_tp_power', '--undefined=kp_ts_dispatch', '--undefined=pod_usb_site', '--undefined=pod_lock_site', '--undefined=pf_items', '--undefined=pf_seen', '--undefined=so_play_src', '--undefined=lib_navidrome', '--undefined=sba_songs_window', '--undefined=sbs_playing', '--undefined=sbs_track']   # (pf_items, pf_seen: accessors of the parser the tests read; so_play_src, albums_open_src: the library seam, no caller yet)
+            '--undefined=bc_timed_open', '--undefined=m1_scan_dir', '--undefined=sh_set_mode', '--undefined=sbs_play_record', '--undefined=sh_load_playlist', '--undefined=sh_display_mode', '--undefined=sh_clear_queue', '--undefined=pod_na_site', '--undefined=pod_plid_site', '--undefined=pl_new_id', '--undefined=na_next_key', '--undefined=na_set_cur', '--undefined=na_cur', '--undefined=na_active', '--undefined=stock_setmode_trampoline', '--undefined=stock_loadplaylist_trampoline', '--undefined=ft_created', '--undefined=btsync_devicevolume', '--undefined=btsync_dispatch', '--undefined=stock_devicevolume_trampoline', '--undefined=btavrcp_play_info', '--undefined=btavrcp_play_status', '--undefined=stock_btplayinfo_trampoline', '--undefined=stock_btplaystatus_trampoline', '--undefined=qsave_restore', '--undefined=qsave_poweroff', '--undefined=qsave_reboot', '--undefined=stock_memory_trampoline', '--undefined=stock_savemem_trampoline', '--undefined=stock_reboot_trampoline', '--undefined=stock_file_created_trampoline', '--undefined=ll_load', '--undefined=ll_assign', '--undefined=stock_loadclass_trampoline', '--undefined=tz_select', '--undefined=tz_row', '--undefined=tz_label', '--undefined=stock_timezone_trampoline', '--undefined=bp_capacity', '--undefined=bp_light_on', '--undefined=bp_light_off', '--undefined=lo_set_text', '--undefined=lo_link_show', '--undefined=wifi_hub_open', '--undefined=bt_hub_open', '--undefined=lu_scan_finish', '--undefined=lu_commit', '--undefined=lu_commit_folders', '--undefined=st_scan_info', '--undefined=st_tag_close', '--undefined=lu_batch_exec', '--undefined=vol_tap_open', '--undefined=vol_key_open', '--undefined=ly_lrc_open', '--undefined=ly_lrc_access', '--undefined=pwr_shutdown_image', '--undefined=tidal_genres_parse', '--undefined=pc_mem_type','--undefined=tidal_kb_focus', '--undefined=pod_eq_site', '--undefined=pod_keys_site', '--undefined=kp_tp_power', '--undefined=kp_ts_dispatch', '--undefined=pod_usb_site', '--undefined=pod_lock_site', '--undefined=pf_items', '--undefined=pf_seen', '--undefined=so_play_src', '--undefined=lib_navidrome', '--undefined=sba_songs_window', '--undefined=sbs_playing', '--undefined=sbs_track']   # (pf_items, pf_seen: accessors of the parser the tests read; so_play_src, albums_open_src: the library seam, no caller yet)
     keep += ['--undefined=' + n for n in ND_KEEP]   # (the Navidrome data layer has no caller until the pages land: patch/sbapi.h; the tests call these)
     keep += ['--undefined=' + n for n in BS_KEEP]   # (the Bluetooth control layer has no caller until the page lands: patch/btset.h; test/pod/btset.py calls these)
     keep += ['--undefined=' + n for n in BN_KEEP]   # (the LibriVox catalog has no caller until the pages land: patch/bknet.h; test/pod/bknet.py calls these)
@@ -1659,7 +1699,7 @@ def patch_demo(raw, payload, ps, demo_path):
     check_pins(patched, RADIO_PINS)
     check_pins(patched, LANGUAGE_PINS)
     patch_radio(patched, ps, len(payload))
-    check_pins(patched, LOCKROW_PINS + KEYSPOWER_PINS + PLAYSET_PINS + PLAYLIST_PINS + PLID_PINS + SONGS_PINS + IPOD_PINS + PODCAST_PINS + SETTINGS_PINS + TIDALKB_PINS + PINYIN_PINS + JPEG_PINS + COVER_PINS + TAPE_PINS + LYRICS_PINS + SCAN_PINS + QUERY_PINS + FONT_PINS + TEXTGAMMA_PINS + BATTERY_PINS + BACKLIGHT_PINS + PLAYREC_PINS + LINEOUT_PINS + SYNCLINK_PINS + SHUFFLE_PINS + NEXTALBUM_PINS + FILETIME_PINS + LCL_PINS + PICKER_PINS + FOLDER_PINS + UPDATE_PINS + TFUPDATE_PINS + LIGHT_PINS + EQ_PINS + DATETIME_PINS + SLEEPTIMER_PINS + NETSERVICE_PINS + LIBUPDATE_PINS + STOCKROWS_PINS + BLUETOOTH_PINS + VOLUME_PINS + VOLKEY_PINS + LRCOPEN_PINS + LRCACCESS_PINS + MEMTYPE_PINS + KEYS_PINS + XFADE_PINS + TAPWAKE_PINS + HOLDSEEK_PINS + BTSYNC_PINS + BTAVRCP_PINS + SHUTDOWN_PINS + GENRES_PINS + QSAVE_PINS)   # stock code the Playlists and Songs pages call: checked, not written
+    check_pins(patched, LOCKROW_PINS + KEYSPOWER_PINS + PLAYSET_PINS + PLAYLIST_PINS + PLID_PINS + SONGS_PINS + IPOD_PINS + PODCAST_PINS + SETTINGS_PINS + TIDALKB_PINS + PINYIN_PINS + JPEG_PINS + COVER_PINS + TAPE_PINS + LYRICS_PINS + SCAN_PINS + QUERY_PINS + FONT_PINS + TEXTGAMMA_PINS + BATTERY_PINS + BACKLIGHT_PINS + PLAYREC_PINS + LINEOUT_PINS + SYNCLINK_PINS + SHUFFLE_PINS + NEXTALBUM_PINS + FILETIME_PINS + LCL_PINS + PICKER_PINS + FOLDER_PINS + UPDATE_PINS + TFUPDATE_PINS + LIGHT_PINS + EQ_PINS + DATETIME_PINS + SLEEPTIMER_PINS + NETSERVICE_PINS + LIBUPDATE_PINS + SORTTAGS_PINS + STOCKROWS_PINS + BLUETOOTH_PINS + VOLUME_PINS + VOLKEY_PINS + LRCOPEN_PINS + LRCACCESS_PINS + MEMTYPE_PINS + KEYS_PINS + XFADE_PINS + TAPWAKE_PINS + HOLDSEEK_PINS + BTSYNC_PINS + BTAVRCP_PINS + SHUTDOWN_PINS + GENRES_PINS + QSAVE_PINS)   # stock code the Playlists and Songs pages call: checked, not written
     for at, text in ((0x7500c8, ALBUM_SQL.replace('songtable', '%s')), (0x75003c, 'songtable')):   # the strings getAllAlbum fills: the payload's STOCK_ALBUM_SQL is their sprintf
         want = text.encode() + b'\0'
         check(bytes(patched[fileoff(patched, at):fileoff(patched, at) + len(want)]) == want, f'{at:#x}: not the string "{text}" the album cover map reproduces')
@@ -1680,8 +1720,11 @@ def patch_demo(raw, payload, ps, demo_path):
     check(BASE <= ps['lu_scan_finish'] < BASE + len(payload) and BASE <= ps['lu_commit'] < BASE + len(payload), 'scan finish hook symbol outside payload')
     struct.pack_into('<I', patched, fileoff(patched, LIBUPDATE_SITE), jal(ps['lu_scan_finish'], LIBUPDATE_SITE))   # (LIBUPDATE_PINS checked the bal it replaces and the words around it)
     check(BASE <= ps['lu_batch_exec'] < BASE + len(payload), 'scan batch commit hook symbol outside payload')
+    for site, fn in ((SORTTAGS_SITE, 'st_scan_info'), (SORTTAGS_CLOSE_SITE, 'st_tag_close')):   # (SORTTAGS_PINS checked both sites, their delay slots and the record's layout)
+        check(BASE <= ps[fn] < BASE + len(payload), 'sort tag hook symbol outside payload')
+        struct.pack_into('<I', patched, fileoff(patched, site), jal(ps[fn], site))
     struct.pack_into('<I', patched, fileoff(patched, LIBUPDATE_BATCH_SITE), jal(ps['lu_batch_exec'], LIBUPDATE_BATCH_SITE))   # (the insert path's batch COMMIT: a0-a3 and the stack argument stay as stock set them; the GOT load and the nop pinned)
-    for site in LIBUPDATE_COMMIT_SITES: struct.pack_into('<I', patched, fileoff(patched, site), jal(ps['lu_commit'], site))   # (the `jalr t9` of toolsDatabaseCommit, its GOT load and delay slot pinned)
+    for site, fn in zip(LIBUPDATE_COMMIT_SITES, ('lu_commit', 'lu_commit_folders')): struct.pack_into('<I', patched, fileoff(patched, site), jal(ps[fn], site))   # (the `jalr t9` of toolsDatabaseCommit, its GOT load and delay slot pinned)
     check(BASE <= ps['vol_tap_open'] < BASE + len(payload), 'Volume page hook symbol outside payload')
     check(BASE <= ps['pc_mem_type'] < BASE + len(payload), 'saved play type hook symbol outside payload')
     struct.pack_into('<I', patched, fileoff(patched, MEMTYPE_SITE), jal(ps['pc_mem_type'], MEMTYPE_SITE))   # (MEMTYPE_PINS checked the site's word, its delay slot and the reads of the result)
@@ -1765,7 +1808,7 @@ def patch_demo(raw, payload, ps, demo_path):
     check(dynsym(demo_path).get('playsong_id3info') == 0xa11ffc, 'playsong_id3info moved')
     edits = patch_rows(patched, ps)
     # no row edit may touch a PIC prologue (the hooks are the only ones) or a hook site
-    check(all(not any(h <= int(a, 16) < h + 12 for h in (HOME_CLICK, HOME_INIT, PLAYING_INIT, BIGCOVER_INIT, LOCKSCREEN_INIT, CHECK_CPUMEM, PLAYMORE_INIT, CONFIRMINFO_INIT, PULLDOWN_INIT, TSDOWN, START_PLAYER, SAVE_STOP, SAVE_START, BACKTOPLAYER, QUERY_DB, QUERY_SORT, STYLE_COLOR, IMAGE_ADD, SETMODE, LOADPL, FILETIME, LCL, DEVVOL, QSAVE_MEM, QSAVE_SAVE, QSAVE_REBOOT, BTPLAYINFO, BTPLAYSTATUS, timezones.SELECT)) and int(a, 16) != LCL_ASSIGN_SITE and not STYLE_GRADIENT <= int(a, 16) < STYLE_GRADIENT + 8 and not any(int(a, 16) == s for s, _ in MODE_SITES) and int(a, 16) != CLEAR_SITE and not ID3_SITE <= int(a, 16) < ID3_SITE + 4 and not SCAN_SITE <= int(a, 16) < SCAN_SITE + 4 and not BATTERY_SITE <= int(a, 16) < BATTERY_SITE + 4 and not LIGHT_ON_SITE <= int(a, 16) < LIGHT_ON_SITE + 4 and not LIGHT_OFF_SITE <= int(a, 16) < LIGHT_OFF_SITE + 4 and not any(int(a, 16) == s for s, _ in LINEOUT_SITES) and int(a, 16) not in SYNCLINK_SITES and int(a, 16) != WIFIHUB_SITE and int(a, 16) != BTHUB_SITE and int(a, 16) != VOLUME_SITE and int(a, 16) != VOLKEY_SITE and int(a, 16) not in VOLKEY_NOPS and int(a, 16) != LRCOPEN_SITE and int(a, 16) != LRCACCESS_SITE and int(a, 16) != SHUTDOWN_SITE and int(a, 16) != GENRES_SITE and int(a, 16) != MEMTYPE_SITE and int(a, 16) != AUTOCHANGE_SITE and int(a, 16) != USBPOLL_SITE and int(a, 16) not in NOTICE_SITES and int(a, 16) != IDLE_SITE and int(a, 16) != TIDALKB_SITE and int(a, 16) not in PULLDOWN_OPEN_SITES and int(a, 16) != PULLDOWN_DIALOG_SITE and not EQ_ROW <= int(a, 16) < EQ_ROW + 8 and not NEXTALBUM_SITE <= int(a, 16) < NEXTALBUM_SITE + 8 and not KEYS_SITE <= int(a, 16) < KEYS_SITE + 8 and int(a, 16) not in (TP_OFF_SITE, TP_ON_SITE, TS_DISPATCH_SITE) and not USBTAKE_SITE <= int(a, 16) < USBTAKE_SITE + 8 and not PLID_SITE <= int(a, 16) < PLID_SITE + 8
+    check(all(not any(h <= int(a, 16) < h + 12 for h in (HOME_CLICK, HOME_INIT, PLAYING_INIT, BIGCOVER_INIT, LOCKSCREEN_INIT, CHECK_CPUMEM, PLAYMORE_INIT, CONFIRMINFO_INIT, PULLDOWN_INIT, TSDOWN, START_PLAYER, SAVE_STOP, SAVE_START, BACKTOPLAYER, QUERY_DB, QUERY_SORT, STYLE_COLOR, IMAGE_ADD, SETMODE, LOADPL, FILETIME, LCL, DEVVOL, QSAVE_MEM, QSAVE_SAVE, QSAVE_REBOOT, BTPLAYINFO, BTPLAYSTATUS, timezones.SELECT)) and int(a, 16) not in (LCL_ASSIGN_SITE, SORTTAGS_SITE, SORTTAGS_CLOSE_SITE) and not STYLE_GRADIENT <= int(a, 16) < STYLE_GRADIENT + 8 and not any(int(a, 16) == s for s, _ in MODE_SITES) and int(a, 16) != CLEAR_SITE and not ID3_SITE <= int(a, 16) < ID3_SITE + 4 and not SCAN_SITE <= int(a, 16) < SCAN_SITE + 4 and not BATTERY_SITE <= int(a, 16) < BATTERY_SITE + 4 and not LIGHT_ON_SITE <= int(a, 16) < LIGHT_ON_SITE + 4 and not LIGHT_OFF_SITE <= int(a, 16) < LIGHT_OFF_SITE + 4 and not any(int(a, 16) == s for s, _ in LINEOUT_SITES) and int(a, 16) not in SYNCLINK_SITES and int(a, 16) != WIFIHUB_SITE and int(a, 16) != BTHUB_SITE and int(a, 16) != VOLUME_SITE and int(a, 16) != VOLKEY_SITE and int(a, 16) not in VOLKEY_NOPS and int(a, 16) != LRCOPEN_SITE and int(a, 16) != LRCACCESS_SITE and int(a, 16) != SHUTDOWN_SITE and int(a, 16) != GENRES_SITE and int(a, 16) != MEMTYPE_SITE and int(a, 16) != AUTOCHANGE_SITE and int(a, 16) != USBPOLL_SITE and int(a, 16) not in NOTICE_SITES and int(a, 16) != IDLE_SITE and int(a, 16) != TIDALKB_SITE and int(a, 16) not in PULLDOWN_OPEN_SITES and int(a, 16) != PULLDOWN_DIALOG_SITE and not EQ_ROW <= int(a, 16) < EQ_ROW + 8 and not NEXTALBUM_SITE <= int(a, 16) < NEXTALBUM_SITE + 8 and not KEYS_SITE <= int(a, 16) < KEYS_SITE + 8 and int(a, 16) not in (TP_OFF_SITE, TP_ON_SITE, TS_DISPATCH_SITE) and not USBTAKE_SITE <= int(a, 16) < USBTAKE_SITE + 8 and not PLID_SITE <= int(a, 16) < PLID_SITE + 8
               for a, *_ in edits), 'row edit on a hook')
     check(all(not (SCROLL_SLOT <= int(a, 16) < SCROLL_SLOT + 4 or a in {hex(p[0]) for p in SCROLL_PINS}) for a, *_ in edits),
           'row edit on a list gesture word')
@@ -1822,7 +1865,8 @@ def main():
         'hook_format_lamp': {'addr': FORMAT_LAMP_SITE, 'target': ps['tl_play_status']},
         'hook_wifihub': {'addr': WIFIHUB_SITE, 'target': ps['wifi_hub_open']},
         'hook_bthub': {'addr': BTHUB_SITE, 'target': ps['bt_hub_open']},
-        'hook_libupdate': {'addr': LIBUPDATE_SITE, 'target': ps['lu_scan_finish']}, 'hook_libupdate_commit': {'addr': LIBUPDATE_COMMIT_SITES[0], 'target': ps['lu_commit']}, 'hook_libupdate_commit_spec': {'addr': LIBUPDATE_COMMIT_SITES[1], 'target': ps['lu_commit']}, 'hook_libupdate_batch': {'addr': LIBUPDATE_BATCH_SITE, 'target': ps['lu_batch_exec']},
+        'hook_libupdate': {'addr': LIBUPDATE_SITE, 'target': ps['lu_scan_finish']}, 'hook_libupdate_commit': {'addr': LIBUPDATE_COMMIT_SITES[0], 'target': ps['lu_commit']}, 'hook_libupdate_commit_spec': {'addr': LIBUPDATE_COMMIT_SITES[1], 'target': ps['lu_commit_folders']}, 'hook_libupdate_batch': {'addr': LIBUPDATE_BATCH_SITE, 'target': ps['lu_batch_exec']},
+        'hook_sorttags': {'addr': SORTTAGS_SITE, 'target': ps['st_scan_info']}, 'hook_sorttags_close': {'addr': SORTTAGS_CLOSE_SITE, 'target': ps['st_tag_close']},
         'hook_volume': {'addr': VOLUME_SITE, 'target': ps['vol_tap_open']}, 'hook_volume_key': {'addr': VOLKEY_SITE, 'target': ps['vol_key_open']},
         'hook_lrc_open': {'addr': LRCOPEN_SITE, 'target': ps['ly_lrc_open']}, 'hook_shutdown_logo': {'addr': SHUTDOWN_SITE, 'target': ps['pwr_shutdown_image']}, 'hook_tidal_genres': {'addr': GENRES_SITE, 'target': ps['tidal_genres_parse']},
         'hook_lrc_access': {'addr': LRCACCESS_SITE, 'target': ps['ly_lrc_access']},

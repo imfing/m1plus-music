@@ -143,7 +143,7 @@ Year newest first. Cover Flow's card saves the same file, and this page reads it
 order.
 
 - **Title**: an explicit order over album titles by the name rule (`cc_name_keys` / `cc_key_cmp`: white
-  space and "The " dropped, CJK and kana by initial, accented Latin by base letter, digit runs by value,
+  space and "The " dropped, CJK by initial, kana as romaji, accented Latin by base letter, digit runs by value,
   symbols and scripts with no initial first under "#"; ties keep the stock position; with no memory for
   the keys, the stock list, backwards for Z-A). Stock's own title comparator puts symbol-led titles after
   Z and kana after Latin, which no section labelling can show.

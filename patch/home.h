@@ -87,6 +87,8 @@
     "/mnt/data/m1plus/appearance-index-rail" /* Index Rail (patch/azlist.c): "1" = the A-Z rail and its bubble on the A-Z lists, "0" = off, anything else or missing = on (the default) */
 #define AZHEAD_FILE \
     "/mnt/data/m1plus/appearance-headers" /* Section Headers (patch/azlist.c): "0" = no section letters and no pinned header, anything else or missing = on (the default) */
+#define SORTTAGS_FILE \
+    "/mnt/data/m1plus/library-sort-tags" /* Use Sort Tags (patch/sorttags.c): "1" = artists and albums are ordered by their sort tags, anything else or missing = off (the default) */
 #define MENU_FILE \
     "/mnt/data/m1plus/home-menu" /* the menu's visible items in order, one digit (item id) each (patch/menu.c); missing or invalid = the defaults */
 #define PULLDOWN_FILE \

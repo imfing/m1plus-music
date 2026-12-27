@@ -102,14 +102,14 @@ static void *lva_src_list(void) {
 /* The list, with its order and sections. rows: a server's, read already. */
 static void lva_read(void *rows) {
     static unsigned char every[SG_RAIL_ITEMS + 7] __attribute__((section(".scratch"))); /* a letter is its own entry */
-    int i;
+    int i, tags = lva.cls == CLASS_ARTISTS && !lva.s.src;
     if (lva.rows) deque_destroy(lva.rows);
     free(lva.order);
     lva.rows = lva.s.src ? rows : artists_rows(lva.cls, &lva.split);
     lva.count = lva.rows ? deque_size(lva.rows) : 0;
-    lva.order = artists_order(lva.rows, lva.count, lva.cls, lva.rev);
+    lva.order = artists_order(lva.rows, lva.count, lva.cls, lva.rev, tags);
     lva.az.count = (int)lva.count, lva.az.nsec = 0;
-    if (lva.count) artists_sections(&lva.az, lva.rows, lva.order, lva.count, lva.rev);
+    if (lva.count) artists_sections(&lva.az, lva.rows, lva.order, lva.count, lva.rev, tags);
     for (i = 0; i < SG_RAIL_ITEMS + 7; ++i) every[i] = (unsigned char)i;
     lva.m.count = lva.art.count = (int)lva.count;
     lva.m.nsec = lva.az.nsec, lva.m.start = lva.az.sec_start, lva.m.hdr = lva.az.hdr_h;

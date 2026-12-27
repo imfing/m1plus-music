@@ -105,9 +105,9 @@ def hook_tests(ctx):
            'the callback around the site is stock\'s: the delay slot (a0 = the dialog), the state increment and the other call of the refresh (still scanning)')
     sites = pod.LIBUPDATE_COMMIT_SITES
     expect(sites == (0x4ea4b0, 0x4ea5dc) and all(w(stock_demo, a) == 0x0320f809 and w(stock_demo, a + 4) == 0 and w(stock_demo, a - 4) == 0x8f99ba78 for a in sites), 'stock: both scan functions end in `jalr t9` (toolsDatabaseCommit, GOT load before, nop after)')
-    expect(all(w(built, a) >> 26 == 3 and (w(built, a) & 0x3ffffff) << 2 == PSYMS['lu_commit'] and w(built, a + 4) == 0 and w(built, a - 4) == 0x8f99ba78 for a in sites), 'the build replaced both by `jal lu_commit`')
+    expect(all(w(built, a) >> 26 == 3 and (w(built, a) & 0x3ffffff) << 2 == PSYMS[fn] and w(built, a + 4) == 0 and w(built, a - 4) == 0x8f99ba78 for a, fn in zip(sites, ('lu_commit', 'lu_commit_folders'))), 'the build replaced them by `jal lu_commit` (the full scan) and `jal lu_commit_folders`')
     expect({0x4ea47c, 0x4ea524} <= {a for a, _, _ in pod.LIBUPDATE_PINS} and pod.DATA['DB_TX'][0] == 0xa0f7f0 and pod.DATA['DB_HANDLE'][0] == 0xa0f3e4, 'a failed toolsInitDatabase skipping the commit is pinned; the transaction word and the handle are pinned addresses')
-    expect(MANIFEST['hook_libupdate'] == {'addr': site, 'target': PSYMS['lu_scan_finish']} and MANIFEST['hook_libupdate_commit'] == {'addr': sites[0], 'target': PSYMS['lu_commit']} and MANIFEST['hook_libupdate_commit_spec'] == {'addr': sites[1], 'target': PSYMS['lu_commit']}, 'the manifest records the hooks')
+    expect(MANIFEST['hook_libupdate'] == {'addr': site, 'target': PSYMS['lu_scan_finish']} and MANIFEST['hook_libupdate_commit'] == {'addr': sites[0], 'target': PSYMS['lu_commit']} and MANIFEST['hook_libupdate_commit_spec'] == {'addr': sites[1], 'target': PSYMS['lu_commit_folders']}, 'the manifest records the hooks')
 
     def tick(state, stop=0, card=True, wall=1800000000, commit=True, rc=0, tx=3, batch_rc=None, batch_sql='COMMIT;'):
         """Stock's timer callback 0x47c0c0 on a dialog widget, with the worker's state word."""
@@ -116,7 +116,7 @@ def hook_tests(ctx):
         m.commit_calls = []
         if batch_rc is not None:   # stock's batch COMMIT (every 100 rows), through the hook, before the scan's own commit
             m.exec_rc = batch_rc; m.call(PSYMS['lu_batch_exec'], a0=0x1234, a1=m.cstr(batch_sql), count=100000); m.exec_rc = rc
-        if commit: m.call(PSYMS['lu_commit'], count=100000); m.commit_calls = list(m.calls)   # the scan function's toolsDatabaseCommit, through the hook
+        if commit: m.call(PSYMS['lu_commit'], count=100000); m.commit_calls = [c for c in m.calls if c[0] in ('sqlite3_exec', 'toolsDatabaseCommit')]   # the scan function's toolsDatabaseCommit, through the hook
         dlg = m.alloc(0x40); win = m.alloc(0x40); m.setword(win + 0x24, dlg)
         m.widget('img_animation')
         m.call(TIMER, a0=win, count=3000000)

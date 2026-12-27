@@ -12,8 +12,10 @@ int artists_open_src(
 
 /* What its LVGL form (patch/lvartists.c) shares with it; cls: CLASS_ARTISTS, CLASS_GENRES or CLASS_COMPOSERS. */
 void *artists_rows(unsigned cls, int *split); /* the library's rows, the caller's deque; split: one row per name */
-unsigned *artists_order(void *rows, unsigned count, unsigned cls, int rev); /* NULL: as they are */
-void artists_sections(az_t *al, void *rows, const unsigned *order, unsigned count, int rev); /* al->count set */
+unsigned *artists_order(void *rows, unsigned count, unsigned cls, int rev,
+                        int tags); /* NULL: as they are; tags: the library's artists, by their sort tags (sorttags.h) */
+void artists_sections(az_t *al, void *rows, const unsigned *order, unsigned count, int rev,
+                      int tags); /* al->count set */
 int artists_changed(unsigned cls, int split, void *rows, unsigned count); /* asked again, the list is another one */
 void artists_tap(void *rows, unsigned row, unsigned cls);
 const char *artists_sort_file(unsigned cls);

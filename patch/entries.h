@@ -370,6 +370,10 @@ void lu_when_text(
     unsigned n); /* the last completed scan (Today 09:41, Yesterday, Nov 14, a date); empty when none is recorded */
 int lu_scan_finish(void *win, int done); /* the hook at the scan dialog's finish branch (payload hook 34) */
 
+/* patch/sorttags.c: the sort tags read while the scan has a file open (payload hook 58) */
+int st_scan_info(int props, void *info, const char *path); /* stands in for the scan's toolsGetMusicInfo call */
+void st_tag_close(void *file); /* stands in for the taglib_file_free in toolsGetMusicInfo */
+
 /* patch/playset.c: Settings > Playback Settings. A getter answers the shown state, a setter 0 or -1 (refused), a toggle the new state. */
 enum {
     PS_CTL_MODE,

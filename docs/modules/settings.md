@@ -75,17 +75,16 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
 - **Library.**
   - Update Library (our page, a link row: [libupdate](libupdate.md)), then **Rebuild Covers** and **Rebuild Artist Photos**
     ([Rebuild rows](#rebuild-rows)).
-  - **Tags:** one card of two value rows, **Split Artists** and **Split Genres** (On / Off), each opening
-    its page (below).
+  - **Tags:** **Split Artists**, **Split Genres** (On / Off, each opens its page, below) and the
+    **Use Sort Tags** switch ([sorttags](sorttags.md)).
   - **List Navigation:** **Index Rail** and **Section Headers** switches, note "Songs, Artists, Albums and
     Radio lists" ([songs](songs.md), [artists](artists.md)).
   - **Cover Flow:** Landscape, **Start At** (value row and picker `m1plus_cfstart`: Playing Album,
     Last Position, First Album; `coverflow_start`), **Slider** (switch, on by default;
     `coverflow_bar`) and **Volume Buttons** (`coverflow_volkeys`;
     two-line note "In Cover Flow, the volume buttons move between albums.").
-  - Last card: **Podcasts** (link row, no value) and **Scrobbling** (value row On / Off, opens
-    [scrobble](scrobble.md#settings)).
-  - The album order is set on the Albums and Cover Flow "..." cards ([albums](albums.md)), not here.
+  - Last card: **Podcasts** and **Scrobbling** (On / Off, [scrobble](scrobble.md#settings)).
+  - Album order is on the Albums and Cover Flow "..." cards ([albums](albums.md)).
 - **Library > Podcasts** (`m1plus_podcastsettings`): Podcast Discover switch (on by default; off hides the
   Discover row and the search level) and Auto-Delete Played switch (off by default; note "Removes a
   downloaded episode after it has finished.") in the first card, Podcast Directory (Apple Podcasts or Podcast Index) and Podcast
@@ -174,7 +173,8 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
 | `keyboard-french` | French (AZERTY) keyboard | `1` on; missing/other off ([keyboard](keyboard.md)) |
 | `keyboard-english` | English keyboard | `0` off; missing/other on ([keyboard](keyboard.md)) |
 | `keyboard-last` | The layer the language key last chose | `0` English, `1` Chinese, `2` French; missing/other: the first keyboard on ([keyboard](keyboard.md)) |
-| `library-genre-split` | Split Genres | The same format as `library-artist-split`; `1` is on with the semicolon alone ([artists](artists.md) "Split Genres") |
+| `library-genre-split` | Split Genres | As `library-artist-split`; `1`: the semicolon alone ([artists](artists.md) "Split Genres") |
+| `library-sort-tags` | Use Sort Tags | `1` on; else off ([sorttags](sorttags.md)) |
 | `library-artist-split` | Split Artists | `0` or missing: off (the default); `1`: on with the default separators (`;` `/` `&` `feat.`); `m<decimal>`: on with that `M1_SPLIT_*` mask (bit k = the k-th separator of the page; `m0`: on, splits nothing); `o<decimal>`: off, keeping that mask (the page writes `m<mask>` and `o<mask>`, so the separators survive an off / on); anything else off ([artists](artists.md) "Split index") |
 | `lockscreen-layout` | Lock Screen > Player Style | `1` Mini Player; missing/other Large Cover (the default); applies the next time the lock screen opens ([lockscreen](lockscreen.md)) |
 | `nowplaying-idle` | Idle Display | `1` Cassette, `2` Vinyl, `3` Lyrics; missing/other Album Cover (Off is stock's Cover mode byte) ([bigcover](bigcover.md) "Idle view") |

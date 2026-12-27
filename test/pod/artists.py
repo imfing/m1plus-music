@@ -127,12 +127,12 @@ def sort_model(names):
     return [names[i if i in fixed else next(rest)] for i in range(len(names))]
 
 
-def sections(m, rev=0):
+def sections(m, rev=0, tags=1):
     """The section letters of the rows artists_shown listed last (artists_sections into an az_t: its section count at AZ_NSEC, then the first rows and the letters)."""
     al = m.alloc(0x400); m.u.mem_write(al, bytes(0x400))
     rows, order, _, ptr = m.ar_rows
     m.setword(al + 11 * 4, len(order))   # az_t.count
-    m.setword(STACK + 16, rev)   # the fifth argument
+    m.setword(STACK + 16, rev); m.setword(STACK + 20, tags)   # rev, tags
     m.call(PSYMS['artists_sections'], a0=al, a1=rows, a2=ptr, a3=len(order), count=400000000)
     n = m.word(al + AZ_NSEC)
     return bytes(m.u.mem_read(al + AZ_NSEC + 4 + 4 * AZ_MAX, n)).decode(), [m.word(al + AZ_NSEC + 4 + 4 * i) for i in range(n)]
@@ -174,12 +174,12 @@ def order_tests(ctx):
     got = shown(stock)
     expect(got == sort_model(stock), f'kana model: {got}')
     pos = got.index
-    expect(pos('123') < pos('×÷') < pos('아이유') < pos('Ångström') and pos('ガール') < pos('Zedd') and pos('Yorushika') < pos('ヨルシカ') < pos('Zedd'),
-           f'digits, then non-ASCII with no initial (米津玄師 "mjxs" is a letter), then letters; ヨルシカ "yrsk" files under Y, ガール "gr" under G: {got}')
+    expect(pos('123') < pos('×÷') < pos('아이유') < pos('Ångström') and pos('ガール') < pos('Zedd') and pos('ヨルシカ') < pos('Yorushika') < pos('Zedd'),
+           f'digits, then non-ASCII with no initial (米津玄師 "mjxs" is a letter), then letters; ヨルシカ reads "yorushika" (a tie with Yorushika: stock order), ガール "garu" under G: {got}')
     expect(pos('Ångström') < pos('Æon') < pos('Beyoncé') < pos('Éric') < pos('Eric') < pos('ガール') < pos('Łódź') < pos('Mумий Тролль') < pos('Ólafur Arnalds') < pos('Straße') < pos('Þór') < pos('Yorushika'),
            f'accented Latin letters file under their base letter (Æ a, Ł l, ß s, Þ t); Éric and Eric tie on "eric": stock order; × ÷ are symbols: {got}')
     letters, starts = sections(m)
-    expect(letters == ''.join(sorted(letters)) and letters[0] == '#' and all(l in letters for l in 'AEOSTLYZ') and got[starts[letters.index('Y')]] == 'Yorushika',
+    expect(letters == ''.join(sorted(letters)) and letters[0] == '#' and all(l in letters for l in 'AEOSTLYZ') and got[starts[letters.index('Y')]] == 'ヨルシカ',
            f'sections: an accented name has its base letter, ヨルシカ files under Y, not Z ({letters})')
     stock = ['Zed', 'Zebra', '周杰伦', 'Abc', '孙燕姿', 'Sam', 'Bob', '陈奕迅', 'Yo', 'The Chef']
     got = shown(stock)

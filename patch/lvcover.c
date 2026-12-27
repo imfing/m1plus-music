@@ -12,6 +12,7 @@
 #include "i18n.h"
 #include "entries.h"
 #include "covercache.h"
+#include "sorttags.h"
 #include "coverflow.h"
 #include "palette.h"
 #include "viewsort.h"
@@ -326,7 +327,10 @@ static void lcf_set_scrub_labels(int i, int on) {
             unsigned y = lcf.years ? lcf.years[lcf.order ? lcf.order[i] : (unsigned)i] : 0;
             if (y) snprintf(lcf.bub_txt, sizeof lcf.bub_txt, "%u", y), lcf.bub_small = lcf.bub_txt[1] != 0;
         } else if (lcf.sort != CC_SORT_RECENT) {
-            int c = cc_name_initial(cc_str(r, lcf.sort == CC_SORT_ARTIST ? REC_ARTIST : REC_ALBUM));
+            int artist = lcf.sort == CC_SORT_ARTIST, c;
+            const char *name = cc_str(r, artist ? REC_ARTIST : REC_ALBUM);
+            if (lcf.order) name = artist ? st_person(name) : st_album(name); /* (as the order files it) */
+            c = cc_name_initial(name);
             lcf.bub_txt[0] = (char)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c >= 'A' && c <= 'Z' ? c : '#');
             lcf.bub_txt[1] = 0;
         }

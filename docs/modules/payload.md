@@ -114,6 +114,7 @@ stock's own behaviour.
 | 55 | `sendBtHeadsetPlayInfo` `0x4d3774` (`btavrcp_play_info`) | [btavrcp](btavrcp.md) | stock function (boot); pushes MPRIS `Metadata` + `Peer.Ping` barrier to `bluetoothd` before stock only while Bluetooth is on and linked, no receiver page and no kill switch |
 | 56 | `sendBtHeadsetPlayStatus` `0x4d36f8` (`btavrcp_play_status`) | [btavrcp](btavrcp.md) | stock function (boot); runs stock first, then pushes MPRIS `PlaybackStatus` under the same guard |
 | 57 | `dialog_confirminfo_dialog_init` `0x4732fc` (`lvconfirm_init`) | [lvgl](lvgl.md) | stock confirm dialog (not boot); concentric Liquid Glass modal with Light/Dark/Tinted palettes, falling back to stock on `/mnt/mmc/m1plus-off`, unknown kinds, or allocation failure |
+| 58 | the scan's tag read, call site `0x5f1d9c` (`bal toolsGetMusicInfo`; `st_scan_info`) and the `taglib_file_free` in it, `0x5f0dcc` (`st_tag_close`) | [sorttags](sorttags.md) | stock's calls (the second also at boot: one comparison); no sort names when the library is not the pinned one |
 
 Sites without a number:
 

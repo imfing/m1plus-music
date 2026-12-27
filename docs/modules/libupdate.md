@@ -52,7 +52,8 @@ go through the same callback.
 
 - Commit flag: both scan functions end a successful scan with `toolsDatabaseCommit` (`0x5f1b60`: COMMIT,
   `sqlite3_close`, the handle = 0), at a `jalr t9` (`0x4ea4b0` in `scanAllMusicFile`, `0x4ea5dc` in
-  `scanSpecFolder`; GOT load before, nop after). Both become `jal lu_commit`. Stock's commit drops the COMMIT's
+  `scanSpecFolder`; GOT load before, nop after). They become `jal lu_commit` and `jal lu_commit_folders`, which differ only in
+  what they do with the [sort tags](sorttags.md) read on the way. Stock's commit drops the COMMIT's
   result, so `lu_commit` runs the COMMIT itself when the rows-since-the-last-COMMIT word (`0xa0f7f0`, which the insert
   path adds 1 to and commits at 100) is above 0: `sqlite3_exec(handle 0xa0f3e4, "COMMIT;")`, then the word = 0.
   `lu_committed` is set only when it returned `SQLITE_OK` (a busy or failed COMMIT records nothing). Stock's commit

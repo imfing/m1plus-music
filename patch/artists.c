@@ -9,6 +9,7 @@
 #include "stock.h"
 #include "home.h"
 #include "covercache.h"
+#include "sorttags.h"
 #include "common.h"
 #include "grid.h"
 #include "azlist.h"
@@ -83,19 +84,22 @@ static int ar_cmp(unsigned a, unsigned b) {
     return d ? d : a < b ? -1 : a > b;
 }
 
+/* The name a row is ordered and filed by. tags (the library's artists): the sort tag when Use Sort Tags is on (patch/sorttags.c), else the name shown. */
 static const char *ar_text(const void *ctx, unsigned i) { return ar_name(((void *const *)ctx)[i]); }
+static const char *ar_tag_text(const void *ctx, unsigned i) { return st_person(ar_text(ctx, i)); }
 
-unsigned *artists_order(void *rows, unsigned count, unsigned cls, int rev) {
+unsigned *artists_order(void *rows, unsigned count, unsigned cls, int rev, int tags) {
     unsigned i, n = 0, *v, *order;
     int keyed =
         cls == CLASS_ARTISTS; /* Genres and Composers keep stock's order (the in-memory title sort) unless reversed */
     ar_key = (const char **)0;
+    if (tags) st_begin();
     if (count < 2 || (!keyed && !rev)) return (unsigned *)0;
     order = calloc(count, sizeof *order);
     ar_rec = calloc(count, sizeof *ar_rec);
     if (order && ar_rec) {
         for (i = 0; i < count; ++i) ar_rec[i] = deque_at(rows, i);
-        if (keyed) ar_key = cc_name_keys(count, ar_text, ar_rec);
+        if (keyed) ar_key = cc_name_keys(count, tags ? ar_tag_text : ar_text, ar_rec);
     }
     if (!order || !ar_rec || (keyed && !ar_key)) {
         free(order);
@@ -123,7 +127,7 @@ unsigned *artists_order(void *rows, unsigned count, unsigned cls, int rev) {
  * initial; a digit, a symbol and a name in another script are "#"), as the Songs page's Initial. The "Unknown ..." row (id -1; stock puts it last) takes the rank of the row before it: it is a stray by
  * nature and, as the last row of a run of single rows, could else tie with the row before it and swallow that row's section. The sections are then az_sections' (the
  * non-decreasing labelling: the list keeps its order, a row out of place stays in the section around it). No memory = a plain list. */
-void artists_sections(az_t *al, void *rows, const unsigned *order, unsigned count, int rev) {
+void artists_sections(az_t *al, void *rows, const unsigned *order, unsigned count, int rev, int tags) {
     unsigned char *rank;
     unsigned i, prev = 0;
     al->nsec = 0;
@@ -131,7 +135,8 @@ void artists_sections(az_t *al, void *rows, const unsigned *order, unsigned coun
     if (!rank) return;
     for (i = 0; i < count; ++i) {
         void *r = deque_at(rows, order ? order[i] : i);
-        int k = az_rank_of(cc_name_initial(ar_name(r)));
+        const char *name = ar_name(r);
+        int k = az_rank_of(cc_name_initial(tags ? st_person(name) : name)); /* (as the order files it) */
         if (rev) k = az_flip_rank(k); /* Z-A */
         rank[i] = *(int *)((char *)r + REC_ID) == -1 && i ? (unsigned char)prev : (unsigned char)k;
         prev = rank[i];

@@ -1426,6 +1426,20 @@ NETSERVICE_PINS = (   # (address, stock word, what it proves)
 LIBUPDATE_SITE = 0x47c0fc   # the dialog timer's `bal 0x47bc14` (done = 1) becomes jal lu_scan_finish (patch/libupdate.c, docs/modules/payload.md hook 34)
 LIBUPDATE_COMMIT_SITES = (0x4ea4b0, 0x4ea5dc)   # scanAllMusicFile's and scanSpecFolder's `jalr t9` (toolsDatabaseCommit) become jal lu_commit (docs/modules/payload.md hook 34)
 LIBUPDATE_BATCH_SITE = 0x5f2280   # toolsInsertDbTable's batch COMMIT (every 100 rows inside a scan): its `jalr t9` (sqlite3_exec) becomes jal lu_batch_exec (docs/modules/payload.md hook 34)
+# Sort tags (patch/sorttags.c, docs/modules/sorttags.md): the scan's call of toolsGetMusicInfo in toolsInsertDbTable (a CUE track skips it), and the taglib_file_free at the end of toolsGetMusicInfo, where the
+# record already holds the names (album 0, artist 0x100, album artist 0x580 from s1 = the record) and the file (s3) is still open
+SORTTAGS_SITE = 0x5f1d9c        # `bal toolsGetMusicInfo` becomes jal st_scan_info (docs/modules/payload.md hook 58)
+SORTTAGS_CLOSE_SITE = 0x5f0dcc  # `jalr t9` (taglib_file_free) becomes jal st_tag_close
+SORTTAGS_PINS = (
+    (0x5f0828, 0x3c1c0041, 'toolsGetMusicInfo 0x5f0828: prologue'), (0x5f084c, 0x00a08825, 'toolsGetMusicInfo: s1 = a1, the record'), (0x5f0940, 0x0320f809, 'toolsGetMusicInfo: jalr taglib_file_new'),
+    (0x5f0a88, 0x26240100, 'toolsGetMusicInfo: the artist goes to the record + 0x100'), (0x5f0b2c, 0x0320f809, 'toolsGetMusicInfo: jalr strcpy (the album)'),
+    (0x5f0b30, 0x02202025, 'toolsGetMusicInfo: the album goes to the record + 0'), (0x5f0ce8, 0x26240580, 'toolsGetMusicInfo: the album artist goes to the record + 0x580'),
+    (0x5f0dc8, 0x8f99f5f0, 'toolsGetMusicInfo: t9 = taglib_file_free (GOT)'), (SORTTAGS_CLOSE_SITE, 0x0320f809, 'toolsGetMusicInfo: jalr taglib_file_free (the site)'),
+    (0x5f0dd0, 0x02602025, 'toolsGetMusicInfo: a0 = the file (delay slot)'),
+    (0x5f1d80, 0x1440015e, 'toolsInsertDbTable: a CUE track skips the tags'), (0x5f1d8c, 0x1440015b, 'toolsInsertDbTable: the same'), (0x5f1d94, 0x24040001, 'toolsInsertDbTable: a0 = 1 (audio properties)'),
+    (0x5f1d98, 0x8e06000c, 'toolsInsertDbTable: a2 = the path'), (SORTTAGS_SITE, 0x0411faa2, 'toolsInsertDbTable: bal toolsGetMusicInfo (the site)'), (0x5f1da0, 0x02c02825, 'toolsInsertDbTable: a1 = the record (delay slot)'),
+    (0x5f1da4, 0x8fa214ec, 'toolsInsertDbTable: the result is not used'), (0x5f1da8, 0x8fbc0058, 'toolsInsertDbTable: gp is loaded again after the call'),
+)
 LIBUPDATE_PINS = (   # (address, stock word, what it proves)
     (0x4afad0, 0x3c1c0056, 'Update Now 0x4afad0: prologue'), (0x4afaf0, 0x2484cc24, 'Update Now: a0 = "dialog/scanmusic_dialog"'), (0x4afaf8, 0xafa00018, 'Update Now: context word 0 = 0'),
     (0x4afafc, 0xafa0001c, 'Update Now: context word 1 = 0'), (0x4afb00, 0xafa00020, 'Update Now: context word 2 = 0'), (0x4afb04, 0x0320f809, 'Update Now: jalr navigator_to_with_context'),

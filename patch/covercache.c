@@ -23,6 +23,7 @@
 #include "artistphoto.h"
 #endif
 #include "covercache.h"
+#include "sorttags.h"
 #include "durations.h"
 #include "common.h"
 #include "fnv.h"
@@ -738,20 +739,67 @@ int cc_key_cmp(const char *a, const char *b) {
 int cc_name_cmp(const char *a, const char *b) { return cc_key_cmp(so_name(a), so_name(b)); }
 const char *cc_name_key(const char *s) { return so_name(s); }
 
-/* The Hepburn initial of each kana: hiragana U+3041..U+3096 (a small kana with its row: ぁ A, っ T, ゃ Y, ゎ W; ゔ V); katakana U+30A1..U+30F6 is
- * the same table (hiragana + 0x60) and U+30F7..U+30FA (ヷ..ヺ) are V. The prolonged mark ー, the iteration marks and the voicing marks have
- * none. Hepburn: し S, ち C, つ T, ふ F, じ ぢ J, づ Z, を O, ゐ I, ゑ E. */
-static const char kc_kana[] = "AAIIUUEEOO"
-                              "KGKGKGKGKG"
-                              "SZSJSZSZSZ"
-                              "TDCJTTZTDTD"
-                              "NNNNN"
-                              "HBPHBPFBPHBPHBP"
-                              "MMMMM"
-                              "YYYYYY"
-                              "RRRRR"
-                              "WWIEON"
-                              "VKK";
+/* The Hepburn syllable of each kana, three bytes padded with spaces: hiragana U+3041..U+3096 (a small kana as the large one; っ T);
+ * katakana U+30A1..U+30F6 is the same table (hiragana + 0x60), then U+30F7..U+30FA (ヷ..ヺ). The prolonged mark ー, the iteration marks and the
+ * voicing marks have none. Hepburn: し SHI, ち CHI, つ TSU, ふ FU, じ ぢ JI, づ ZU, を O, ゐ I, ゑ E. */
+static const char kc_kana[] = "A  A  I  I  U  U  E  E  O  O  "
+                              "KA GA KI GI KU GU KE GE KO GO "
+                              "SA ZA SHIJI SU ZU SE ZE SO ZO "
+                              "TA DA CHIJI T  TSUZU TE DE TO DO "
+                              "NA NI NU NE NO "
+                              "HA BA PA HI BI PI FU BU PU HE BE PE HO BO PO "
+                              "MA MI MU ME MO "
+                              "YA YA YU YU YO YO "
+                              "RA RI RU RE RO "
+                              "WA WA I  E  O  N  "
+                              "VU KA KE "
+                              "VA VI VE VO ";
+#define KC_TSU 34 /* っ */
+#define KC_YA 66 /* ゃ, ゅ + 2, ょ + 4 */
+
+/* The kana at s (3 bytes) as its place in kc_kana, else -1 (a string's end too). */
+static int kc_kana_at(const unsigned char *s) {
+    unsigned cp;
+    if (s[0] != 0xe3 || (s[1] & 0xc0) != 0x80 || (s[2] & 0xc0) != 0x80) return -1;
+    cp = (unsigned)(s[1] & 0x3f) << 6 | (s[2] & 0x3f); /* the code point - 0x3000 */
+    if (cp >= 0x41 && cp <= 0x96) return (int)cp - 0x41;
+    return cp >= 0xa1 && cp <= 0xfa ? (int)cp - 0xa1 : -1;
+}
+
+/* A run of kana from *ps as romaji at o (never more bytes than it reads); *ps moves past it, the end of the text is returned. Hepburn, for an order close to the reading's: a small ya / yu / yo
+ * joins the syllable before it (きゃ KYA, しゃ SHA), a small vowel replaces its vowel (ファ FA, ティ TI), っ doubles the consonant after it (T before CH), ー adds nothing. The first letter is always
+ * kc_initial's, so a name's section and its place agree. */
+static char *kc_romaji(char *o, const unsigned char **ps) {
+    const unsigned char *s = *ps;
+    int k, prev = -1; /* the syllable just written, when a small kana can join it */
+    for (;; s += 3) {
+        const char *y;
+        unsigned n;
+        if ((k = kc_kana_at(s)) < 0) {
+            if (s != *ps && s[0] == 0xe3 && s[1] == 0x83 && s[2] == 0xbc) continue; /* ー */
+            break;
+        }
+        y = kc_kana + 3 * k, n = y[1] == ' ' ? 1 : y[2] == ' ' ? 2 : 3;
+        if (k == KC_TSU) {
+            int next = s != *ps ? kc_kana_at(s + 3) : -1;
+            *o++ = next < 0 || kc_kana[3 * next] == 'C' ? 'T' : kc_kana[3 * next];
+            prev = -1;
+        } else if (prev >= 0 && k < 10 && !(k & 1)) {
+            o[-1] = y[0], prev = -1;
+        } else if (prev >= 0 && o[-1] == 'I' && (k == KC_YA || k == KC_YA + 2 || k == KC_YA + 4)) {
+            if (kc_kana[3 * prev + 2] != ' ' || o[-2] == 'J')
+                --o; /* SHI, CHI, JI */
+            else
+                o[-1] = 'Y';
+            *o++ = y[1], prev = -1;
+        } else {
+            memcpy(o, y, n);
+            o += n, prev = n > 1 ? k : -1;
+        }
+    }
+    *ps = s;
+    return o;
+}
 
 /* The base letter (lower case) of each Latin-1 Supplement and Latin Extended-A letter, U+00C0..U+017F, one byte per code point, ' ' = none
  * (the symbols x and / at U+00D7 and U+00F7): from the Unicode decomposition (Ó O, ç c), and by hand for a letter with none: ß s, æ Æ a,
@@ -785,10 +833,8 @@ static int kc_initial(const unsigned char *s, unsigned *len) {
     if (s[0] < 0xe3 || s[0] > 0xe9 || (s[1] & 0xc0) != 0x80 || (s[2] & 0xc0) != 0x80) return 0;
     *len = 3;
     if (s[0] == 0xe3) {
-        unsigned cp = (unsigned)(s[1] & 0x3f) << 6 | (s[2] & 0x3f); /* the code point - 0x3000 */
-        if (cp >= 0x41 && cp <= 0x96) return kc_kana[cp - 0x41];
-        if (cp >= 0xa1 && cp <= 0xf6) return kc_kana[cp - 0xa1];
-        return cp >= 0xf7 && cp <= 0xfa ? 'V' : 0;
+        int k = kc_kana_at(s);
+        return k >= 0 ? kc_kana[3 * k] : 0;
     }
     in[0] = (char)s[0], in[1] = (char)s[1], in[2] = (char)s[2], in[3] = 0;
     utf8_to_pinyin(in, out);
@@ -803,8 +849,8 @@ int cc_name_initial(const char *name) {
 }
 
 /* The keys of n names: key[i] is name(ctx, i) without white space and "The ", the text cc_key_cmp compares. A name with a kana, CJK or
- * accented Latin character has its own copy in which each such character is its initial (kc_initial: romaji for kana, pinyin for CJK, the base letter
- * for an accented one, 2 bytes to 1, so a copy never grows; other bytes as they
+ * accented Latin character has its own copy in which a run of kana is its romaji (kc_romaji) and each other such character its initial (kc_initial: pinyin for CJK, the base letter
+ * for an accented one, 2 bytes to 1; at most 3 letters for a kana's 3 bytes, so a copy never grows; other bytes as they
  * are, a character with no initial being a symbol to cc_key_cmp, so a name in another script leads the list under "#"); every other key
  * points into the name. One block (the pointers, then the copies), free()d by
  * the caller; NULL when n is 0 or there is no memory (the caller keeps the stock order). */
@@ -836,7 +882,10 @@ const char **cc_name_keys(unsigned n, const char *(*name)(const void *, unsigned
             for (; *s;) {
                 int c;
                 unsigned len = 0;
-                if ((c = kc_initial((const unsigned char *)s, &len)))
+                const unsigned char *u = (const unsigned char *)s;
+                if (kc_kana_at(u) >= 0)
+                    o = kc_romaji(o, &u), s = (const char *)u;
+                else if ((c = kc_initial((const unsigned char *)s, &len)))
                     *o++ = (char)c, s += len;
                 else
                     *o++ = *s++;
@@ -909,14 +958,18 @@ static int so_tkey_cmp(unsigned a, unsigned b) {
     return d ? (so_rev ? -d : d) : a < b ? -1 : a > b;
 }
 
-/* The key texts of the albums being sorted: even i the artist of row i / 2, odd i its title. */
+/* The key texts of the albums being sorted: even i the artist of row i / 2, odd i its title; the library's by their sort tags when Use Sort Tags is on (patch/sorttags.c). */
 static const char *so_text(const void *ctx, unsigned i) {
     void *r = ((void *const *)ctx)[i / 2];
-    return cc_str(r, i & 1 ? REC_ALBUM : REC_ARTIST);
+    const char *s = cc_str(r, i & 1 ? REC_ALBUM : REC_ARTIST);
+    return so_src ? s : i & 1 ? st_album(s) : st_person(s);
 }
 
 /* The album titles being sorted: i the title of row i. */
-static const char *so_title(const void *ctx, unsigned i) { return cc_str(((void *const *)ctx)[i], REC_ALBUM); }
+static const char *so_title(const void *ctx, unsigned i) {
+    const char *s = cc_str(((void *const *)ctx)[i], REC_ALBUM);
+    return so_src ? s : st_album(s);
+}
 
 /* One-off: the retired Settings > Library > Album Order file. When ALBUMS_SORT_FILE is missing its meaning moves there ("0" Title, anything else Artist), then
  * the old file (and its .tmp) is deleted, whether or not that write worked (a failed write leaves the default, Artist). Nothing else reads it. */
@@ -1099,6 +1152,7 @@ static unsigned *so_order(void *albums, int mode, int rev, int src, unsigned **y
     unsigned *v;
     if (!n) return (unsigned *)0;
     so_rev = rev, so_src = src;
+    if (!src && (mode == CC_SORT_ARTIST || mode == CC_SORT_TITLE)) st_begin();
     v = calloc(n, sizeof *v);
     so_rec = calloc(n, sizeof *so_rec);
     so_key = (const char **)0;

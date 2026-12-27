@@ -121,7 +121,7 @@ int cc_name_initial(
 const char **cc_name_keys(
     unsigned n, const char *(*name)(const void *ctx, unsigned i),
     const void *
-        ctx); /* the keys of n names for cc_key_cmp, CJK characters as pinyin and kana as romaji initials; one block to free(); NULL: no names or no memory (keep the stock order) */
+        ctx); /* the keys of n names for cc_key_cmp, CJK characters as pinyin initials and kana as romaji; one block to free(); NULL: no names or no memory (keep the stock order) */
 void cc_heapsort(unsigned *v, unsigned n,
                  int (*cmp)(unsigned,
                             unsigned)); /* in place, no memory; cmp must be total (break ties by the row number) */

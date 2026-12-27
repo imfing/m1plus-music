@@ -2298,3 +2298,8 @@
 #define QSAVE_PLAY_MS 30000u    /* steady-playback checkpoint interval */
 #define QSAVE_POLL_MS 5000u     /* check for unhooked stock queue edits / elapsed drift */
 #define QSAVE_RETRY_MS 30000u   /* retry interval after a failed write */
+
+/* The record toolsGetMusicInfo (@0x5f0828) fills (0x698 bytes, zeroed by the caller): the names as the scan stores them (patch/sorttags.c) */
+#define TAGINFO_ALBUM 0
+#define TAGINFO_ARTIST 0x100
+#define TAGINFO_ALBUM_ARTIST 0x580

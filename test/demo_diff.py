@@ -127,6 +127,7 @@ def main():
     allow(va_to_off(s, BTHUB_SITE[0]), BTHUB_SITE[1], 'Bluetooth hub row hook')
     allow(va_to_off(s, LIBUPDATE_SITE[0]), LIBUPDATE_SITE[1], 'scan dialog finish hook')
     for a in LIBUPDATE_COMMIT_SITES + (LIBUPDATE_BATCH_SITE,): allow(va_to_off(s, a), 4, 'scan commit hook')
+    for a in (pod.SORTTAGS_SITE, pod.SORTTAGS_CLOSE_SITE): allow(va_to_off(s, a), 4, 'sort tag hook')
     allow(va_to_off(s, VOLUME_SITE[0]), VOLUME_SITE[1], 'Volume page hook (the status bar tap)')
     allow(va_to_off(s, VOLKEY_SITE[0]), VOLKEY_SITE[1], 'Key HUD hook (the volume keys)')
     for a in pod.VOLKEY_NOPS: allow(va_to_off(s, a), 4, 'Key HUD hook: a nopped load of a0')
@@ -312,6 +313,11 @@ def main():
     good = sw == 0x0411fec5 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
     print(f'scan dialog finish hook {LIBUPDATE_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
     ok = ok and good
+    for a, old in ((pod.SORTTAGS_SITE, 0x0411faa2), (pod.SORTTAGS_CLOSE_SITE, 0x0320f809)):
+        o = va_to_off(s, a); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
+        good = sw == old and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
+        print(f'sort tag hook {a:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
+        ok = ok and good
     for a in LIBUPDATE_COMMIT_SITES + (LIBUPDATE_BATCH_SITE,):
         o = va_to_off(s, a); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
         good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))

@@ -16,6 +16,7 @@
 #include "common.h"
 #include "entries.h"
 #include "lvedit.h"
+#include "sorttags.h"
 
 #define autoscan_flag (*(volatile unsigned char *)AUTOSCAN_FLAG)
 #define scan_state (*(volatile int *)SCAN_STATE)
@@ -139,7 +140,7 @@ static void lu_record(void) {
 /* The two stock call sites of toolsDatabaseCommit (scanAllMusicFile 0x4ea4b0, scanSpecFolder 0x4ea5dc). Stock's own commit drops sqlite3_exec("COMMIT;")'s result, so the COMMIT is run here, as stock
  * does it (when the rows-since-the-last-COMMIT word is above 0, then the word is 0) with its result kept; stock's commit then only closes the handle. The scan counts as committed when the COMMIT
  * returned SQLITE_OK. A word at 0 means no transaction is open (the insert path commits itself every 100 rows), so there is nothing to commit. */
-void lu_commit(void) {
+static void lu_end(int full) {
     int rc = 0;
     if (db_tx > 0) {
         rc = sqlite3_exec(db_handle, "COMMIT;", (void *)0, (void *)0, (char **)0);
@@ -147,7 +148,10 @@ void lu_commit(void) {
     }
     lu_committed = rc == 0;
     toolsDatabaseCommit();
+    st_scan_commit(full); /* the sort tags read on the way (patch/sorttags.c) */
 }
+void lu_commit(void) { lu_end(1); } /* scanAllMusicFile: the library was rebuilt */
+void lu_commit_folders(void) { lu_end(0); } /* scanSpecFolder: songs were added */
 
 /* The batch COMMIT of stock's insert path (toolsInsertDbTable 0x5f2280: every 100 rows it runs sqlite3_exec(db, "COMMIT;", 0, 0, errmsg), drops the result and resets the transaction word): its `jalr t9`
  * becomes jal lu_batch_exec, which runs the same call and keeps a failure for lu_scan_finish. The caller's registers a0-a3 and its stack word 0x10($sp) (the fifth argument) are as stock set them, so
@@ -166,6 +170,7 @@ int lu_scan_finish(void *win, int done) {
     if (done && scan_state == 1) {
         lp_scan_done(); /* the folder picker's deque: the worker has returned */
         lvlupick_scan_done();
+        st_scan_drop(); /* (a scan without a commit) */
         if (!toolsGetUserStop() && lu_committed && !lu_failed) lu_record();
         lu_committed = 0;
         lu_failed = 0;

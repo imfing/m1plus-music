@@ -27,6 +27,8 @@ Adding a hook:
   - Library query hooks: rewrite only the documented songtable / myfav cases, pass other SQL
     untouched; album queries use track order so the first track supplies row and cover.
   - Scan hook: skips dot-folders (not on the boot path).
+  - Scan's tag read (`st_scan_info`, `st_tag_close`): stock's calls alone with the kill switch present, read once a scan;
+    outside a scan the second is one comparison, also at boot ([sorttags](sorttags.md)).
   - Scan finish hook: runs stock's refresh first, then writes one small record when the scan was not
     cancelled ([libupdate](libupdate.md)); not on the boot path.
   - Battery hook: runs stock first from the first status refresh. Only an enabled percentage setting
@@ -49,7 +51,8 @@ Adding a hook:
 
 `/mnt/mmc/m1plus-off` disables the payload only on the path rollback needs: menu entry and boot guard
 (`m1plus.c`, `home.c`), boot-reachable hooks, hooks on every screen (paint, status bar, list
-gesture; the list-gesture hook reads it once per session). Hooks on tap-only stock screens (Now
+gesture; the list-gesture hook reads it once per session) and the scan's tag read, which Auto Update runs
+unasked. Hooks on tap-only stock screens (Now
 Playing, More dialog, pull-down, library rows, Radio Now Playing) and everything reached from the
 menu do not check it; they rely on stock fallback.
 

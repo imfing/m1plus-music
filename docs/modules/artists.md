@@ -34,7 +34,7 @@ nothing.
   the [genre split](#split-genres)). A source's artist opens with `albums_open_src`.
 - **Sections** (`artists_sections`): each display position takes the rank of `cc_name_initial(name)` (the
   first byte of the text the sort compares: white space and a leading "The " dropped, a CJK
-  character its pinyin initial, a kana its romaji initial, an accented Latin letter its base
+  character its pinyin initial, a kana its romaji initial, the sort tag's text when Use Sort Tags is on, an accented Latin letter its base
   letter), then `az_rank_of` (A..Z; digits, symbols and scripts with no initial are "#") and
   `az_sections` ([songs](songs.md) "Sections").
   - Artists are sorted so they are in letter order but for "Unknown Artist" and "#" names. Genres and
@@ -55,9 +55,10 @@ before letters, a CJK name through `utf8_to_pinyin`.
 
 - The name without leading white space and a leading "The ".
 - Each CJK character becomes its pinyin initial (stock's `utf8_to_pinyin` on that character).
-- Each kana becomes its Hepburn initial (`kc_kana`; katakana is hiragana + 0x60; し S, ち C, つ T,
-  ふ F, じ ぢ J, づ Z, を O, ヴ V; a small kana by its row; ー and the iteration marks none), so ヨルシカ
-  files under Y.
+- A run of kana becomes its Hepburn romaji (`kc_romaji`, `kc_kana`; katakana is hiragana + 0x60; し SHI,
+  ち CHI, つ TSU, ふ FU, を O; a small ya, yu or yo joins the syllable before it, a small vowel replaces its vowel, っ doubles
+  the next consonant, ー adds nothing), so ヨルシカ sorts as YORUSHIKA. The first letter is always the section's.
+- With Use Sort Tags on, a name's sort tag stands in for the name ([sorttags](sorttags.md)).
 - Each accented Latin letter U+00C0..U+017F becomes its lower-case base letter (`kc_latin`; × ÷ stay
   symbols; ß s, æ œ ø ð þ ł đ ı by hand), so Ólafur Arnalds files under O and Éric ties with Eric on
   "eric" (stock order).
