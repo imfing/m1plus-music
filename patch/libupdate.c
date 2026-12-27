@@ -14,6 +14,7 @@
 #include "i18n.h"
 #include "home.h"
 #include "common.h"
+#include "utf8.h"
 #include "entries.h"
 #include "lvedit.h"
 #include "sorttags.h"
@@ -161,6 +162,72 @@ int lu_batch_exec(void *db, const char *sql, void *cb, void *arg, char **err) {
     if (rc != 0 || strcmp(sql, "COMMIT;") != 0)
         lu_failed = 1; /* the insert-error path runs ROLLBACK here: rows were lost even when it succeeds */
     return rc;
+}
+
+/* The folder being scanned, in label_scanfolder: two lines tall since tools/mod_polish.py (scan_dialog). Stock's refresh sets the whole folder ("SD:/...", "" at the finish), which ran off its one
+ * 320 px line. Its `jalr widget_set_text_utf8` (0x47bda8) becomes jal lu_scan_path: stock's call first; when the text is wider than the label (less LU_PATH_PAD for AWTK's margins), line 1 breaks after
+ * its last '/' that fits when the rest then fits line 2, else at its last space (dropped) when the rest then fits. Otherwise line 1 is the longest start that fits and line 2 the end of the rest
+ * after an ellipsis, so the folder's own name stays. Widths are
+ * the label's font, glyph by glyph (advance + 1 each, as canvas_measure_text sums them). No label, no text, a path that fits or a result too long for the buffer: stock's text. */
+#define LU_PATH_PAD 8
+#define LU_PATH_OUT 1024
+
+static int lu_cw(void *w, unsigned c) {
+    unsigned t[2] = {c, 0};
+    return m1_text_w(w, t);
+}
+
+/* c as UTF-8 at out + *o; 0 when it might not fit with the NUL after it. */
+static int lu_put(char *out, unsigned *o, unsigned c) {
+    if (*o + 4 >= LU_PATH_OUT) return 0;
+    *o += m1_utf8_put(out + *o, c);
+    return 1;
+}
+
+/* Where line 2 starts for line 1 ending at b: b when t[b..n) fits the room, else the start of the longest end that fits after the ellipsis. */
+static unsigned lu_tail(void *w, const unsigned *t, unsigned b, unsigned n, int room) {
+    unsigned s;
+    int sum = 0, cw = 0;
+    for (s = n; s > b; sum += cw, --s) {
+        cw = lu_cw(w, t[s - 1]);
+        if (sum + cw > room) break;
+    }
+    if (s > b)
+        for (cw = lu_cw(w, ELLIPSIS); s < n && sum + cw > room; ++s) sum -= lu_cw(w, t[s]);
+    return s;
+}
+
+int lu_scan_path(void *label, const char *text) {
+    char out[LU_PATH_OUT];
+    const unsigned *t;
+    int r = widget_set_text_utf8(label, text), room, w, cw;
+    unsigned n = 0, i, b, e, brk = 0, sp = 0, s, o = 0;
+    if (!label || !text || !*text || !(t = widget_get_text(label))) return r;
+    room = I(label, W_W) - LU_PATH_PAD;
+    if (room <= 0 || m1_text_w(label, t) <= room) return r;
+    while (t[n]) ++n;
+    for (i = 0, w = 0; i < n; w += cw, ++i) { /* the longest start that fits line 1, its last '/' and its last space */
+        cw = lu_cw(label, t[i]);
+        if (w + cw > room) break;
+        if (t[i] == '/') brk = i + 1;
+        if (t[i] == ' ' && i) sp = i;
+    }
+    if (i < n && t[i] == ' ') sp = i; /* a space just past the room: dropped, so it need not fit */
+    if (brk && lu_tail(label, t, brk, n, room) == brk)
+        e = b = brk; /* after a '/' */
+    else if (sp && lu_tail(label, t, sp + 1, n, room) == sp + 1)
+        e = sp, b = sp + 1; /* at a space, which is dropped */
+    else
+        e = b = i;
+    if (!e) return r;
+    s = lu_tail(label, t, b, n, room);
+    for (i = 0; i < e; ++i)
+        if (!lu_put(out, &o, t[i])) return r;
+    if (!lu_put(out, &o, '\n') || (s > b && !lu_put(out, &o, ELLIPSIS))) return r;
+    for (i = s; i < n; ++i)
+        if (!lu_put(out, &o, t[i])) return r;
+    out[o] = 0;
+    return widget_set_text_utf8(label, out);
 }
 
 /* The call site 0x47c0fc of stock's timer callback: its `bal 0x47bc14` (refresh the dialog's texts, done = 1) becomes jal lu_scan_finish. Stock's refresh runs first; at the first finished tick, when

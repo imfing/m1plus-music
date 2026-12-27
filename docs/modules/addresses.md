@@ -75,6 +75,7 @@ Other hook sites (call-site words and two-word stubs):
 | 39 USB page request | `0x4cf55c` | `lbu v1, 0x41b1(v0)`; `beqz v1, 0x4cf5d4` in `on_wm_timer_dialogresponse` `0x4cf480`; resumes `0x4cf568` (open) or `0x4cf5d4` |
 | 34 scan dialog finish refresh | `0x47c0fc` | `bal 0x47bc14` (refresh with `done = 1`) in the dialog's timer callback `0x47c0c0`; state word `0xa08150`, stop byte `0xa0f7f8`, Auto Update byte `0xa0a1c9` ([libupdate](libupdate.md)) |
 | 58 scan's tag read | `0x5f1d9c`, `0x5f0dcc` | `bal toolsGetMusicInfo` `0x5f0828` in `toolsInsertDbTable`; `jalr taglib_file_free` at its end (record: album `0`, artist `0x100`, album artist `0x580`) |
+| 34 scan dialog folder line | `0x47bda8` | the refresh's `jalr widget_set_text_utf8` on `label_scanfolder` (s4, set in the delay slot) ([libupdate](libupdate.md)) |
 | Display page Lock Screen row | `0x4a6708` (row handler `0x4a6670`) | resumes `0x4a66e8` or `0x4a66f4` |
 | Equalizer row | `0x4a0c70` | resumes epilogue `0x4a0ad0` |
 | Empty `scroll_view` event slot | `0x97e9c0` | data word |

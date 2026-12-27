@@ -56,7 +56,7 @@ def state_tests(ctx):
     expect(pod.DATA['AUTOSCAN_FLAG'][0] == 0xa0a1c9 and pod.DATA['SCAN_STATE'][0] == 0xa08150 and pod.FUNCTIONS['toolsGetDbTableNumber'][2] == 0x5f3d90 and pod.FUNCTIONS['toolsGetUserStop'][2] == 0x5f1b48
            and pod.FUNCTIONS['toolsCheckMount'][2] == 0x5e5fb4, 'the byte, the scan state word and the three stock calls are pinned addresses')
     m0 = Machine()
-    expect(all(m0.word(a) == w for a, w, _ in pod.LIBUPDATE_PINS if a != pod.LIBUPDATE_SITE and a not in pod.LIBUPDATE_COMMIT_SITES + (pod.LIBUPDATE_BATCH_SITE,)) and len(pod.LIBUPDATE_PINS) > 55, f'every pinned stock word is demo\'s ({len(pod.LIBUPDATE_PINS)} pins)')
+    expect(all(m0.word(a) == w for a, w, _ in pod.LIBUPDATE_PINS if a != pod.LIBUPDATE_SITE and a not in pod.LIBUPDATE_COMMIT_SITES + (pod.LIBUPDATE_BATCH_SITE, pod.LIBUPDATE_PATH_SITE)) and len(pod.LIBUPDATE_PINS) > 55, f'every pinned stock word is demo\'s ({len(pod.LIBUPDATE_PINS)} pins)')
     pins = {a for a, _, _ in pod.LIBUPDATE_PINS}
     expect({0x4afb04, 0x4afb60, 0x4afb64, 0x4afc74, 0x4afcac, pod.LIBUPDATE_SITE, 0x47c110, 0x47ba70, 0x47bad0, 0x5f1b44, 0x5f1b5c, 0x5f3f24, 0x47c2b0, 0x47bc14} <= pins, 'the handlers\' calls, the scan state\'s writers and readers, the stop byte and the hook site are pinned')
     # Auto Update: from both states, stock's toggle and ours leave the same byte and the same ini write, and the image follows the byte
@@ -191,6 +191,83 @@ def hook_tests(ctx):
     expect(when(b'1800000000\n', wall=1000) == '', 'a clock that is not set: no text')
 
 
+class PathM(ListMachine):
+    """The scan dialog's folder label: its text kept, widths from the built font at the label's size."""
+    def __init__(self, font, px):
+        super().__init__()
+        from awtk_text import StbText
+        st = StbText(font, px); self.measure = lambda t: st.layout(t)[1]
+
+
+def path_tests(ctx):
+    """The scan dialog's folder line (payload hook 34, lu_scan_path): the label two lines tall, a long path broken into two lines that fit, in the built font."""
+    expect = ctx.expect
+    import awtk_ui
+    from awtk_text import Ttf
+    stock_demo, built = stock_demo_bytes(), built_demo_bytes()
+    w = lambda b, a: struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
+    site = pod.LIBUPDATE_PATH_SITE
+    expect(site == 0x47bda8 and w(stock_demo, site) == 0x0320f809 and w(built, site) >> 26 == 3 and (w(built, site) & 0x3ffffff) << 2 == PSYMS['lu_scan_path']
+           and w(built, site + 4) == w(stock_demo, site + 4) == 0x02802025 and w(built, site - 4) == 0x02002825 and site in {a for a, _, _ in pod.LIBUPDATE_PINS}
+           and MANIFEST['hook_libupdate_path'] == {'addr': site, 'target': PSYMS['lu_scan_path']},
+           'the refresh\'s `jalr widget_set_text_utf8` on label_scanfolder became `jal lu_scan_path`; a0 (delay slot) and a1 stay stock\'s')
+    root = awtk_ui.parse(open(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/dialog/scanmusic_dialog.bin'), 'rb').read())
+    lab, msg, btn = root.find('label_scanfolder'), root.find('label_msg2'), root.find('btn_cancel')
+    px = int(lab.get('style:normal:font_size'))
+    expect((lab.x, lab.y, lab.w, lab.h) == (12, 326, 296, 44) and lab.get('line_wrap') == 'true' and px == 18 and msg.y + msg.h <= lab.y and lab.y + lab.h < btn.y and btn.y + btn.h <= 480 - 30
+           and all(lab.get(f'style:{st}:text_align_v') == 'top' for st in ('normal', 'disable', 'focused')),
+           'the folder label: two 18 px lines inside 12 px margins, top-aligned (line 1 stays put between one and two lines), under the message and over Cancel, which moved down')
+    font = Ttf(os.path.join(WORK, 'rootfs/release/assets/default/raw/fonts/default.ttf'))
+    room = lab.w - 8   # patch/libupdate.c LU_PATH_PAD
+
+    def run(text, label=True):
+        m = PathM(font, px)
+        lw = m.alloc(0x40) if label else 0
+        if lw: m.setword(lw + 8, lab.w)   # W_W
+        m.call(PSYMS['lu_scan_path'], a0=lw, a1=m.cstr(text), count=3000000)
+        got = m.wtext.get(lw)
+        return m, (got.encode('latin-1').decode('utf-8') if got is not None else None)
+
+    width = PathM(font, px).measure
+    m, got = run('SD:/Music/Album')
+    expect(got == 'SD:/Music/Album', 'a path that fits one line: stock\'s text')
+    m, got = run('')
+    expect(got == '', 'the finish (empty text): stock\'s text')
+    m, got = run('SD:/Music/Some Artist/Some Album', label=False)
+    expect(got == 'SD:/Music/Some Artist/Some Album', 'no label: stock\'s call alone')
+    p = 'SD:/Music/Pink Floyd/The Dark Side of the Moon/CD1'
+    m, got = run(p)
+    l1, _, l2 = got.partition('\n')
+    expect(width(p) > room and l1 + l2 == p and l1 == 'SD:/Music/Pink Floyd/' and width(l1) <= room and width(l2) <= room
+           and width(p[:len(l1) + p[len(l1):].index('/') + 1]) > room,
+           f'a path two lines wide: broken after the last "/" that fits, both lines inside {room} px ({got!r})')
+    p = 'SD:/Music/Pink Floyd/The Dark Side of the Moon (2011 Remaster)/CD1'
+    m, got = run(p)
+    l1, _, l2 = got.partition('\n')
+    expect(width(p[len('SD:/Music/Pink Floyd/'):]) > room and l1 + ' ' + l2 == p and not l1.endswith(' ') and not l2.startswith(' ') and width(l1) <= room and width(l2) <= room
+           and width(p[:p.index(' ', len(l1) + 1)]) > room,
+           f'the rest after the last "/" too wide for line 2: broken at the last space that fits, the space dropped ({got!r})')
+    p = 'SD:/Music/Johann Sebastian Bach/Goldberg Variations BWV 988 (Glenn Gould, 1981 Digital Recording)/Disc 1 - Aria and Variations'
+    m, got = run(p)
+    l1, _, l2 = got.partition('\n')
+    expect(l2.startswith('\u2026') and p.startswith(l1) and p.endswith(l2[1:]) and width(l1) <= room and width(l2) <= room
+           and width(p[:len(l1) + 1]) > room and width('\u2026' + p[len(p) - len(l2):]) > room,
+           f'a path wider than two lines: line 1 the longest start that fits, line 2 the longest end after an ellipsis ({got!r})')
+    p = 'SD:/' + 'A' * 90
+    m, got = run(p)
+    l1, _, l2 = got.partition('\n')
+    expect(len(l1) > 4 and p.startswith(l1) and l2.startswith('\u2026') and p.endswith(l2[1:]) and width(l1) <= room and width(l2) <= room,
+           f'one long folder name: line 1 is not cut to "SD:/" ({got!r})')
+    p = 'SD:/音乐/周杰伦/叶惠美 (2003)/' + '晴天' * 12
+    m, got = run(p)
+    l1, _, l2 = got.partition('\n')
+    expect('\n' in got and width(l1) <= room and width(l2) <= room and p.startswith(l1) and (p == l1 + l2 or p.endswith(l2[1:])), f'CJK: both lines fit ({got!r})')
+    p = 'SD:/' + '/'.join(['Folder %03d' % i for i in range(92)])
+    m, got = run(p)
+    l1, _, l2 = got.partition('\n')
+    expect(len(p.encode()) > 1000 and width(l1) <= room and width(l2) <= room and p.endswith(l2[1:]), 'a path near stock\'s 1 KB buffer: two lines that fit')
+
+
 def entry_tests(ctx):
     """Every way into Update Library: Settings > Library, the menu item, the Home grid's tile; and the page's rows."""
     expect, P = ctx.expect, pod_pages
@@ -254,4 +331,4 @@ def page_tests(ctx):
 
 
 
-SECTIONS = [state_tests, hook_tests, entry_tests, page_tests]
+SECTIONS = [state_tests, hook_tests, path_tests, entry_tests, page_tests]

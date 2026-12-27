@@ -1427,6 +1427,7 @@ NETSERVICE_PINS = (   # (address, stock word, what it proves)
 LIBUPDATE_SITE = 0x47c0fc   # the dialog timer's `bal 0x47bc14` (done = 1) becomes jal lu_scan_finish (patch/libupdate.c, docs/modules/payload.md hook 34)
 LIBUPDATE_COMMIT_SITES = (0x4ea4b0, 0x4ea5dc)   # scanAllMusicFile's and scanSpecFolder's `jalr t9` (toolsDatabaseCommit) become jal lu_commit (docs/modules/payload.md hook 34)
 LIBUPDATE_BATCH_SITE = 0x5f2280   # toolsInsertDbTable's batch COMMIT (every 100 rows inside a scan): its `jalr t9` (sqlite3_exec) becomes jal lu_batch_exec (docs/modules/payload.md hook 34)
+LIBUPDATE_PATH_SITE = 0x47bda8   # the refresh's `jalr t9` (widget_set_text_utf8) on label_scanfolder (the folder being scanned, "" at the finish) becomes jal lu_scan_path (docs/modules/payload.md hook 34)
 # Sort tags (patch/sorttags.c, docs/modules/sorttags.md): the scan's call of toolsGetMusicInfo in toolsInsertDbTable (a CUE track skips it), and the taglib_file_free at the end of toolsGetMusicInfo, where the
 # record already holds the names (album 0, artist 0x100, album artist 0x580 from s1 = the record) and the file (s3) is still open
 SORTTAGS_SITE = 0x5f1d9c        # `bal toolsGetMusicInfo` becomes jal st_scan_info (docs/modules/payload.md hook 58)
@@ -1456,6 +1457,10 @@ LIBUPDATE_PINS = (   # (address, stock word, what it proves)
     (0x47c104, 0x8e228150, 'scan timer: lw v0, state'), (0x47c10c, 0x24420001, 'scan timer: state + 1'), (0x47c110, 0xae228150, 'scan timer: sw state'), (0x47c114, 0x28420003, 'scan timer: slti v0, 3'),
     (0x47c190, 0x0411fea0, 'scan timer: bal 0x47bc14 with a1 = 0 (still scanning; not hooked)'), (0x47bc14, 0x3c1c0059, 'refresh 0x47bc14: prologue'), (0x47bc18, 0x279cc93c, 'refresh: prologue'),
     (0x47bc1c, 0x0399e021, 'refresh: prologue'), (0x47bce4, 0x0320f809, 'refresh: jalr widget_set_tr_text("scaning_finish") when done'),
+    (0x47bc9c, 0x24a59144, 'refresh: a1 = "label_scanfolder" (widget_lookup)'), (0x47bca0, 0x0040a025, 'refresh: s4 = label_scanfolder (may be NULL: only the two message labels are checked)'),
+    (0x47bda0, 0x8f99a864, 'refresh: t9 = widget_set_text_utf8 (GOT)'), (0x47bda4, 0x02002825, 'refresh: a1 = s0 (the folder text, or "" at the finish)'),
+    (LIBUPDATE_PATH_SITE, 0x0320f809, 'refresh: jalr widget_set_text_utf8 on label_scanfolder (the site)'), (0x47bdac, 0x02802025, 'refresh: a0 = s4, label_scanfolder (delay slot)'),
+    (0x47bdb0, 0x00001025, 'refresh: v0 = 0 after the call (no gp reload needed)'), (0x47bee4, 0x1000ffae, 'refresh: the "SD:/" path joins the call (b 0x47bda0)'),
     (0x47ba70, 0xac438150, 'full-scan worker 0x47ba20: state = 1 when scanAllMusicFile returns'), (0x47bad0, 0xac438150, 'folder-scan worker 0x47ba80: state = 1 when scanSpecFolder returns'),
     (0x47ba3c, 0x0320f809, 'full-scan worker: jalr toolsGetUserStop'), (0x47ba58, 0x0320f809, 'full-scan worker: jalr scanAllMusicFile("/mnt/mmc", 1)'), (0x47bab8, 0x0320f809, 'folder-scan worker: jalr scanSpecFolder(list, 0)'),
     (0x47bbd8, 0x8c428150, 'Cancel 0x47bbbc: lw v0, state'), (0x47bbdc, 0x28420003, 'Cancel: slti v0, 3'), (0x47bbe0, 0x14400008, 'Cancel: below 3 stops the scan, else quits'),

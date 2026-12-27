@@ -49,6 +49,7 @@ LRCOPEN_SITE = (pod.LRCOPEN_SITE, 4)  # the stock local .lrc reader's `jalr fope
 LRCACCESS_SITE = (pod.LRCACCESS_SITE, 4)  # the same reader's `jalr access` of "<track>.LRC", now jal ly_lrc_access (patch/lyrics.c, docs/modules/payload.md hook 49)
 LIBUPDATE_BATCH_SITE = pod.LIBUPDATE_BATCH_SITE  # toolsInsertDbTable's batch COMMIT call, now jal lu_batch_exec (hook 34)
 LIBUPDATE_COMMIT_SITES = pod.LIBUPDATE_COMMIT_SITES  # both scan functions' jalr toolsDatabaseCommit, now jal lu_commit (hook 34)
+LIBUPDATE_PATH_SITE = pod.LIBUPDATE_PATH_SITE  # the scan dialog refresh's jalr widget_set_text_utf8 on label_scanfolder, now jal lu_scan_path (hook 34)
 LIBUPDATE_SITE = (pod.LIBUPDATE_SITE, 4)  # the scan dialog timer's finish refresh: its bal 0x47bc14, now jal lu_scan_finish (patch/libupdate.c, docs/modules/payload.md hook 34)
 WIFIHUB_SITE = (pod.WIFIHUB_SITE, 4)  # the Wi-Fi row of the All System Settings hub: the jalr navigator_to, now jal wifi_hub_open (patch/wifipage.c, docs/modules/payload.md hook 21)
 PULLDOWN_OPEN = tuple(pod.PULLDOWN_OPEN_SITES) + (pod.PULLDOWN_DIALOG_SITE,)  # on_wm_tsmove_fun: the two `bal navigator_to` that open the page a pull-down tile chose, now jal pd_open_settings (patch/pulldown.c, docs/modules/payload.md hook 22)
@@ -128,6 +129,7 @@ def main():
     allow(va_to_off(s, LIBUPDATE_SITE[0]), LIBUPDATE_SITE[1], 'scan dialog finish hook')
     for a in LIBUPDATE_COMMIT_SITES + (LIBUPDATE_BATCH_SITE,): allow(va_to_off(s, a), 4, 'scan commit hook')
     for a in (pod.SORTTAGS_SITE, pod.SORTTAGS_CLOSE_SITE): allow(va_to_off(s, a), 4, 'sort tag hook')
+    allow(va_to_off(s, LIBUPDATE_PATH_SITE), 4, 'scan dialog folder line hook')
     allow(va_to_off(s, VOLUME_SITE[0]), VOLUME_SITE[1], 'Volume page hook (the status bar tap)')
     allow(va_to_off(s, VOLKEY_SITE[0]), VOLKEY_SITE[1], 'Key HUD hook (the volume keys)')
     for a in pod.VOLKEY_NOPS: allow(va_to_off(s, a), 4, 'Key HUD hook: a nopped load of a0')
@@ -323,6 +325,10 @@ def main():
         good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
         print(f'scan commit hook {a:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
         ok = ok and good
+    o = va_to_off(s, LIBUPDATE_PATH_SITE); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
+    good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
+    print(f'scan dialog folder line hook {LIBUPDATE_PATH_SITE:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
+    ok = ok and good
     o = va_to_off(s, IDLE_SITE[0]); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
     good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
     print(f'idle view hook {IDLE_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')

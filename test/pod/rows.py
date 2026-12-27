@@ -274,6 +274,7 @@ def rows_tests(expect):
     allowed.update(pod.fileoff(built, a) for a in (pod.SORTTAGS_SITE, pod.SORTTAGS_CLOSE_SITE))        # the scan's toolsGetMusicInfo call and the taglib_file_free in it (patch/sorttags.c)
     allowed.add(pod.fileoff(built, pod.LIBUPDATE_BATCH_SITE))                                              # toolsInsertDbTable's batch COMMIT call (patch/libupdate.c lu_batch_exec)
     allowed.update(pod.fileoff(built, a) for a in pod.LIBUPDATE_COMMIT_SITES)                              # both scan functions' toolsDatabaseCommit call (patch/libupdate.c lu_commit)
+    allowed.add(pod.fileoff(built, pod.LIBUPDATE_PATH_SITE))                                           # the scan dialog refresh's folder line call (patch/libupdate.c lu_scan_path)
     allowed.add(pod.fileoff(built, pod.LIBUPDATE_SITE))                                                # the scan dialog timer's finish refresh call (patch/libupdate.c lu_scan_finish)
     allowed.add(pod.fileoff(built, pod.BTHUB_SITE))                                                    # the All System Settings Bluetooth row's navigator_to call (patch/btpage.c bt_hub_open)
     allowed.add(pod.fileoff(built, pod.FORMAT_LAMP_SITE))                                                # on_wm_idle_status's mclGetPlayStatus call (patch/tracklamp.c tl_play_status)

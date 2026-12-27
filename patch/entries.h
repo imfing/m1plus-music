@@ -369,6 +369,7 @@ void lu_when_text(
     char *buf,
     unsigned n); /* the last completed scan (Today 09:41, Yesterday, Nov 14, a date); empty when none is recorded */
 int lu_scan_finish(void *win, int done); /* the hook at the scan dialog's finish branch (payload hook 34) */
+int lu_scan_path(void *label, const char *text); /* the scan dialog's folder line, in two lines (payload hook 34) */
 
 /* patch/sorttags.c: the sort tags read while the scan has a file open (payload hook 58) */
 int st_scan_info(int props, void *info, const char *path); /* stands in for the scan's toolsGetMusicInfo call */

@@ -3,13 +3,14 @@
 **Sources:** `patch/libupdate.c`, `patch/lvset.c` + `patch/lvgl/lvcard.c` (LVGL Update Library page),
 `patch/lvedit.c` (`lvlupick_open`, LVGL Choose Folders), `patch/lupick.c` (entry wrapper),
 `patch/m1plus.c` (`home_open`, `m1plus_home_click`, `pod_info_str`), `tools/pod_pages.py` (`LIBUPDATE_PAGE`),
-`tools/pod_pins.py` (`LIBUPDATE_PINS`, `LIBUPDATE_SITE`), `tools/pod_i18n.py`.
+`tools/pod_pins.py` (`LIBUPDATE_PINS`, `LIBUPDATE_SITE`, `LIBUPDATE_PATH_SITE`), `tools/mod_polish.py` (`edit_scan`), `tools/pod_i18n.py`.
 
 Our own page ("Update Library", `POD_LIBUPDATE_PAGE`) replaces stock's `systemset/updatemusic_page`.
 `open_page` renders it in LVGL (`lvset_open` in `patch/lvset.c` + `patch/lvgl/lvcard.c`,
 [lvgl](lvgl.md#settings-and-grouped-cards)), falling back to stock's page only if LVGL cannot open. The scan itself
 stays stock's: the scan dialog and its two workers; Choose Folders is our own picker. The page adds the
-library's size, the time of the last completed scan, and a clearer layout.
+library's size, the time of the last completed scan, and a clearer layout. The dialog's folder line is broken into
+[two lines](#the-scan-dialogs-folder-line).
 
 ## The page
 
@@ -77,6 +78,25 @@ go through the same callback.
   (calling stock's commit unchanged).
 - Bounded work: one `time`, one small file write on the UI thread, once per scan. No thread, timer or loop. Not on
   the boot path; like the other hooks on tap-only stock screens it does not read the kill switch.
+
+## The scan dialog's folder line
+
+Stock's refresh shows the folder being scanned in `label_scanfolder` (`toolsGetScanFolderPath`, `/mnt/mmc/` shown as
+`SD:/`), whole, in one 18 px line across the 320 px dialog, so a deep path ran off both edges.
+
+- Layout (`tools/mod_polish.py` `edit_scan`): the label is two lines tall, `(12, 326, 296, 44)` with `line_wrap`, under
+  the song count (`label_msg2`, y 300..320). It is top-aligned (`text_align_v`), so line 1 stays at the same height
+  when the path changes between one line and two at each 200 ms refresh. Cancel moves from y 360 to 386.
+- Text (`lu_scan_path`, hook 34): the refresh's `jalr widget_set_text_utf8` on the label (`0x47bda8`, a0 in the delay
+  slot) becomes `jal lu_scan_path`. Stock's call runs first. A path wider than the label less `LU_PATH_PAD` (8 px for
+  AWTK's margins) is set again as two lines joined by `\n`:
+  - line 1 breaks after its last `/` that fits, when the rest then fits line 2;
+  - else at its last space that fits (the space dropped), when the rest then fits;
+  - otherwise line 1 is the longest start that fits, and line 2 the longest end of the rest after `…`, so the
+    folder's own name stays.
+- Widths are measured glyph by glyph in the label's font, as `canvas_measure_text` sums them. No label, the finish's
+  empty text, a path that fits, or output over the 1 KB buffer keep stock's text.
+- Bounded work: a few hundred glyph measures per 200 ms refresh at most, only while the dialog is up.
 
 ## Entry points
 
