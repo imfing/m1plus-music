@@ -3119,7 +3119,8 @@ def build_keyboard_page(page):
                        PK.FIELD_CLEAR_X, PK.FIELD_CLEAR_W, None, True)   # sensitive: stock's hit test does not look into an insensitive parent
     root.children.append(field)
     root.children.append(hidden(kb_view('kb_cats', 0, PK.CAT_Y, SCREEN_W, PK.CAT_H, '#000000')))   # the NetEase search categories, shown by keyboard_set_categories
-    root.children += style_labels((('kb_cat_on', 16, INK_RGB, 'center'), ('kb_cat_off', 16, SUB_RGB, 'center')))
+    root.children += style_labels((('kb_cat_on', 16, SURFACE_RGB, 'center'), ('kb_cat_off', 16, INK_RGB, 'center')),
+                                  {'kb_cat_on': '#E5E5EA', 'kb_cat_off': SURFACE_RGB})
     root.children += keyboard_pad_widgets()
     return root
 
@@ -3842,7 +3843,10 @@ def build_nemusic_page(page):
     root.children.append(hidden(wf_image('ne_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))
     root.children += style_labels((('label_row_title', LIST_TITLE_PX, INK_RGB), ('label_row_sub', LIST_SUB_PX, SUB_RGB),
                                    ('label_badge', 12, SUB_RGB, 'center'), ('label_chip_on', 16, INK_RGB, 'center'),
-                                   ('label_chip_off', 16, SUB_RGB, 'center'), ('label_search_text', 18, INK_RGB, 'left')))
+                                   ('label_chip_off', 16, SUB_RGB, 'center'), ('label_search_text', 18, INK_RGB, 'left'),
+                                   ('label_search_hint', 18, PLACEHOLDER_RGB, 'left'), ('label_search_chip', 16, INK_RGB, 'center'),
+                                   ('label_search_chip_on', 16, SURFACE_RGB, 'center')),
+                                  {'label_search_chip': SURFACE_RGB, 'label_search_chip_on': '#E5E5EA'})
     val = hidden(label('label_quality_value', 0, 0, 10, 10, '', 18, SUB_RGB, 'right'))
     styled(val, ('normal',), 'text_align_v', 'middle')
     root.children.append(val)

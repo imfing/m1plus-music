@@ -215,9 +215,11 @@ def base_tests(ctx):
            'kb_card is the Sign In card\'s one row, hidden, under the field')
     cats, cat_on, cat_off = node('kb_cats'), node('kb_cat_on'), node('kb_cat_off')
     expect((cats.x, cats.y, cats.w, cats.h) == (0, PK.CAT_Y, 320, PK.CAT_H) and cats.get('visible') == 'false' and cats.get('sensitive') == 'false'
-           and cat_on.get('style:normal:font_size') == '16' and cat_on.get('style:normal:text_color') == '#FFFFFF' and cat_on.get('style:normal:text_align_h') == 'center'
-           and cat_off.get('style:normal:font_size') == '16' and cat_off.get('style:normal:text_color') == '#AAAAAA' and cat_off.get('visible') == 'false',
-           'kb_cats is the hidden NetEase category view under the field, with hidden 16 px selected/unselected text styles')
+           and cat_on.get('style:normal:font_size') == '16' and cat_on.get('style:normal:text_color') == '#1C1C1E'
+           and cat_on.get('style:normal:bg_color') == '#E5E5EA' and cat_on.get('style:normal:text_align_h') == 'center'
+           and cat_off.get('style:normal:font_size') == '16' and cat_off.get('style:normal:text_color') == '#FFFFFF'
+           and cat_off.get('style:normal:bg_color') == '#1C1C1E' and cat_off.get('visible') == 'false',
+           'kb_cats is the hidden m1plus Search-style category view: light selected pill with dark text, dark unselected pills with white text')
     expect(node('kb_text').get('style:normal:font_size') == '18' and node('kb_text').get('style:normal:text_color') == '#FFFFFF' and node('kb_hint').get('style:normal:text_color') == '#8E8E93' and node('kb_caret').get('style:normal:bg_color') == '#FFFFFF'
            and (node('kb_caret').w, node('kb_caret').h) == (2, 22), 'white 18 px text, a grey hint, a white 2 x 22 caret')
 
@@ -544,13 +546,10 @@ def category_tests(ctx):
     run_evt(m, 'kb_cats', O['EVT_AFTER_PAINT'], ev)
     texts = {t: r for t, r in m.texts}
     selected = [t for (t, _), s in zip(m.texts, m.text_styles) if s == 'kb_cat_on']
-    bars = [f for f in m.fills if f[0] == 0xff1e1c1c]
-    top_w = next((f[3] for f in bars if f[2] == 1), 0)
-    mid_w = next((f[3] for f in bars if f[2] == 13), 0)
     expect(all(k in texts for k in PK.CATS) and selected == ['Artists']
-           and len(bars) == 24 and all(f[4] == 1 for f in bars) and top_w < mid_w
+           and any(f[0] == 0xffeae5e5 for f in m.fills) and any(f[0] == 0xff1e1c1c for f in m.fills)
            and all(r[1] < PK.CAT_H for r in texts.values()),
-           f'the keyboard category chips paint all four labels with Artists in a rounded #1C1C1E pill ({m.texts}, {len(bars)})')
+           f'the keyboard category chips paint all four labels as m1plus Search pills: Artists light with dark text ({m.texts})')
     ax, ay, aw, ah = texts['Albums']
     tx, ty = ax + aw // 2, WIN_Y + PK.CAT_Y + ay + ah // 2
     ptr(m, 'kb_cats', 'down', tx, ty, 1000)
@@ -559,7 +558,7 @@ def category_tests(ctx):
     m.texts.clear(); m.text_styles.clear()
     run_evt(m, 'kb_cats', O['EVT_AFTER_PAINT'], ev)
     selected = [t for (t, _), s in zip(m.texts, m.text_styles) if s == 'kb_cat_on']
-    expect(selected == ['Albums'], f'the tapped category becomes the selected pill ({selected})')
+    expect(selected == ['Albums'], f'the tapped category becomes the selected m1plus Search pill ({selected})')
     m2 = opened()
     expect(m2.call(PSYMS['keyboard_set_categories'], a0=2, a1=0, count=10_000_000) == 0
            and shown(m2, 'kb_cats') == (1, 1),

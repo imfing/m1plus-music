@@ -1660,7 +1660,7 @@ class PageMachine(PlayMachine):
 
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
-              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'label_search_text', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
+              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'label_search_text', 'label_search_hint', 'label_search_chip', 'label_search_chip_on', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
@@ -5846,14 +5846,8 @@ def search_tests(ctx):
         page_tap(m, y + h // 2, x=x + w // 2, off=off)
 
     def selected_chip(m, label, off=0):
-        x, y, w, h = chip_rect(m, label, off)
-        _, _, _, fills = page_paint(m, off)
-        bars = [f for f in fills if f[0] == 0xff1e1c1c and y <= f[2] < y + h and x <= f[1] < x + w]
-        if len(bars) != h - 2 or any(f[4] != 1 for f in bars):
-            return False
-        top_w = next(f[3] for f in bars if f[2] == y + 1)
-        mid_w = next(f[3] for f in bars if f[2] == y + 1 + (h - 2) // 2)
-        return top_w < w - 2 and mid_w == w - 2
+        texts, styles, _, _ = page_paint(m, off)
+        return any(t == label and r[3] == 26 and s == 'label_search_chip_on' for (t, r), s in zip(texts, styles))
 
     def open_query(m, query='Jay', cat=None):
         m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'
@@ -5884,11 +5878,13 @@ def search_tests(ctx):
            'the search keyboard receives the default Artists category before the first search')
     names = ('Artists', 'Albums', 'Songs', 'Playlists')
     rects = {n: chip_rect(m, n) for n in names}
-    expect(all(rects[n][0] >= 5 and rects[n][0] + rects[n][2] <= 315 and rects[n][3] == 26 for n in names)
-           and len({rects[n][1] for n in names}) == 1
+    expect(all(rects[n][3] == 26 for n in names) and len({rects[n][1] for n in names}) == 1
+           and rects['Artists'][1] == 50 and rects['Artists'][0] == 12
            and [rects[n][0] for n in names] == sorted(rects[n][0] for n in names)
+           and all(rects[names[i + 1]][0] - (rects[names[i]][0] + rects[names[i]][2]) == 6 for i in range(3))
+           and all(rects[n][2] == len(n) * 8 + 24 for n in names)
            and selected_chip(m, 'Artists') and not any(selected_chip(m, n) for n in names if n != 'Artists'),
-           f'the search results paint one row of four chips in Artists/Albums/Songs/Playlists order with Artists selected ({rects})')
+           f'the search results paint m1plus Search-style content-width pills in one row in Artists/Albums/Songs/Playlists order with Artists selected ({rects})')
     base_reqs = len(m.site.reqs)
     tap_chip(m, 'Playlists')
     expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and int(m.props.get((m.widgets['ne_spin'], 'visible'))) == 1
@@ -5954,8 +5950,8 @@ def search_tests(ctx):
     rx, ry, rw, rh = chip_rect(m, 'Songs')
     expect(selected_chip(m, 'Songs') and m.props.get((m.widgets['ne_play'], 'visible')) == 1
            and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1 and 'Jay Song 0' in paint_text(m)
-           and m.props.get((m.widgets['ne_play'], 'y')) == ry + 28 + 8
-           and m.props.get((m.widgets['ne_shuffle'], 'y')) == ry + 28 + 8
+           and ry == 50 and m.props.get((m.widgets['ne_play'], 'y')) == 92
+           and m.props.get((m.widgets['ne_shuffle'], 'y')) == 92
            and text_y(m, 'Jay Song 0') > m.props.get((m.widgets['ne_play'], 'y')) + 40,
            'Songs keeps its Play/Shuffle pills below the chip row and above the results')
     keys = [_list_cache_info(m, p)['key'] for p in _list_files(m) if 'id=search-' in _list_cache_info(m, p)['key']]
@@ -5971,13 +5967,15 @@ def search_tests(ctx):
     expect([c for c in state['search_calls'] if c[1] == '1'][-1][2] == 0 and [c for c in state['search_calls'] if c[1] == '1000'][-1][2] == 0,
            f'the per-category requests use offset 0 ({state["search_calls"]})')
     off = 160
-    ptexts, _, pblits, _ = page_paint(m, off)
+    ptexts, _, pblits, pfills = page_paint(m, off)
     qrect = [r for t, r in ptexts if t == 'Jay' and r[3] == 36]
-    expect(chip_rect(m, 'Artists', off)[1] == 54 and selected_chip(m, 'Playlists', off)
+    expect(chip_rect(m, 'Artists', off)[1] == 50 and selected_chip(m, 'Playlists', off)
            and chip_rect(m, 'Playlists', off)[1] == chip_rect(m, 'Artists', off)[1]
-           and qrect == [(40, 8, 230, 36)]
-           and len([b for b in pblits if b[2][2:] == (16, 16) and b[2][1] == 18]) == 2,
-           f'the search box (with its query and magnifier/clear icons) and the category chips stay fixed at the top when scrolled ({qrect}, {pblits})')
+           and qrect == [(48, 8, 178, 36)]
+           and sorted((b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits if b[2][2:] == (16, 16) and b[2][1] == 18)
+               == [(24, 18, 16, 16), (236, 18, 16, 16)]
+           and any(f[0] == 0xffeae5e5 for f in pfills) and any(f[0] == 0xff1e1c1c for f in pfills),
+           f'the m1plus-style search box (with its query and magnifier/clear icons) and the category pills stay fixed at the top when scrolled ({qrect}, {pblits})')
     calls_before = len(state['search_calls'])
     reqs = len(m.site.reqs)
     tap_chip(m, 'Songs', off=off)
@@ -5992,11 +5990,11 @@ def search_tests(ctx):
     calls_before = len(state['search_calls'])
     reqs = len(m.site.reqs)
     m.trap_log = []
-    page_tap(m, 26, x=292, off=off)
+    page_tap(m, 26, x=244, off=off)
     kb_clear = next(t for t in m.trap_log if t[0] == 'kb')
     ptexts, _, _, _ = page_paint(m, off)
-    expect(kb_clear[3] == 0 and chip_rect(m, 'Songs', off)[1] == 54
-           and ('Search', (40, 8, 230, 36)) in ptexts
+    expect(kb_clear[3] == 0 and chip_rect(m, 'Songs', off)[1] == 50
+           and ('Search', (48, 8, 178, 36)) in ptexts
            and 'Jay Song 0' not in paint_text(m, off)
            and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
            'the clear icon empties the search box, keeps the fixed categories and opens the empty keyboard without a request')
@@ -6048,20 +6046,35 @@ def search_tests(ctx):
            and selected_chip(ma, 'Artists') and ma.props.get((ma.widgets['ne_play'], 'visible')) == 0,
            'the default Artists search shows No Results and keeps the category chips')
 
-    # long localized category labels wrap chips and move the rows below the wrapped bars
+    # long localized category labels stay in one horizontally scrolling row, as m1plus Search
     mw = page_m(cat_route({}), logged=True)
+    font = Ttf(os.path.join(WORK, 'rootfs/release/assets/default/raw/fonts/default.ttf'))
     mw.strings['Playlists'] = 'Long Playlist Category Name'
-    mw.measure_w = lambda w, t: len(t) * 16 if w in (mw.widgets['label_chip_on'], mw.widgets['label_chip_off']) else len(t) * 8
-    expect(page_open(mw) == 0 and mw.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the wrapped-chip page opens')
+    mw.measure_w = lambda w, t: StbText(font, 16).layout(t)[1] if w in (
+        mw.widgets['label_search_chip'], mw.widgets['label_search_chip_on']) else len(t) * 8
+    expect(page_open(mw) == 0 and mw.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the long-chip page opens')
     page_tick(mw); _drain_likes(mw)
     open_query(mw)
-    wr = {n: chip_rect(mw, 'Long Playlist Category Name' if n == 'Playlists' else n) for n in names}
-    expect(all(x >= 5 and x + w <= 315 and h == 26 for x, y, w, h in wr.values())
-           and len({r[1] for r in wr.values()}) >= 2
-           and not [(a, b) for a in names for b in names if a < b and wr[a][0] < wr[b][0] + wr[b][2]
-                    and wr[b][0] < wr[a][0] + wr[a][2] and wr[a][1] < wr[b][1] + wr[b][3] and wr[b][1] < wr[a][1] + wr[a][3]]
-           and selected_chip(mw, 'Artists'),
-           f'long category labels wrap the chips within x 5..315 without overlap ({wr})')
+    ptexts, styles, _, _ = page_paint(mw)
+    long_rect = next(r for t, r in ptexts if t == 'Long Playlist Category Name')
+    expect(all(r[1] == 50 and r[3] == 26 for t, r in ptexts if t in names or t == 'Long Playlist Category Name')
+           and long_rect[0] > 200 and selected_chip(mw, 'Artists'),
+           f'long category labels keep the m1plus pill row single-height and overflow to the right ({long_rect})')
+    # drag the chip row left: the row scrolls and the long Playlists chip becomes visible
+    def touch(evt, x, y):
+        mw.setword(mw.sv + O['SC_YOFF'], 0); mw.setword(mw.view + 4, 0)
+        e = mw.alloc(0x30); mw.u.mem_write(e, bytes(0x30)); mw.setword(e, O[evt]); mw.setword(e + 8, 1000)
+        mw.setword(e + 0x18, x); mw.setword(e + 0x1c, y)
+        fn, ctx = mw.bound[(mw.view, O[evt])]
+        mw.call(fn, a0=ctx, a1=e, count=80_000_000)
+    touch('EVT_POINTER_DOWN', 280, 60)
+    touch('EVT_POINTER_MOVE', 80, 60)
+    touch('EVT_POINTER_UP', 80, 60)
+    ptexts, styles, _, _ = page_paint(mw)
+    moved = next(r for t, r in ptexts if t == 'Long Playlist Category Name')
+    expect(moved[0] < long_rect[0] - 100 and moved[1] == 50 and selected_chip(mw, 'Artists')
+           and styles[[t for t, _ in ptexts].index('Long Playlist Category Name')] == 'label_search_chip',
+           f'dragging the chip row left scrolls the long chip into view ({moved})')
 
 
 NE_AUDIO_DIR = '/mnt/mmc/.m1plus/ne-audio'

@@ -194,24 +194,24 @@ def _artist_menu(s):
 
 
 def _search(s, cat):
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 255))
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
     _navbar(s, im)
-    PS.round_rect(im, 10, NAV + 8, 300, 36, 10, PS.PILL_RGB)
-    im.alpha_composite(s.img('qk_mag'), (10 + 8, NAV + 8 + 10))
-    s.text(im, 40, NAV + 8 + 18, 'Jay', 18, INK)
-    im.alpha_composite(s.img('qk_clear'), (10 + 300 - 36 + 10, NAV + 8 + 10))
-    items, rows = _art_group(s, SEARCH_CATS, False, ART_PACK_PAD, True)
-    for i, label, x, w, row in items:
-        y = NAV + ART_BAR_Y + row * ART_BAR_PITCH
-        if i == cat:
-            PS.round_rect(im, x + 1, y + 1, w - 2, ART_CHIP_H - 2, (ART_CHIP_H - 2) // 2, PS.PILL_RGB)
-            s.text(im, x + w / 2, y + ART_CHIP_H / 2, label, ART_FONT_PX, INK, 'm')
-        else:
-            s.text(im, x + w / 2, y + ART_CHIP_H / 2, label, ART_FONT_PX, GREY, 'm')
-    bottom = ART_BAR_Y + rows * ART_BAR_PITCH
-    top = bottom + 2
+    PS.round_rect(im, 12, NAV + 8, 250, 36, 18, PS.PILL_RGB)
+    im.alpha_composite(s.img('qk_mag'), (12 + 12, NAV + 8 + 10))
+    s.text(im, 48, NAV + 8 + 18, 'Jay', 18, INK)
+    im.alpha_composite(s.img('qk_clear'), (12 + 250 - 36 + 10, NAV + 8 + 10))
+    x = 12
+    for i, (_value, label) in enumerate(SEARCH_CATS):
+        text = tr(s, label)
+        w = s.font.width(text, 16) + 24
+        y = NAV + 50
+        PS.round_rect(im, x, y, w, 26, 13, (0xE5, 0xE5, 0xEA) if i == cat else PS.PILL_RGB)
+        s.text(im, x + w / 2, y + 13, text, 16, (0x1C, 0x1C, 0x1E) if i == cat else INK, 'm')
+        x += w + 6
+    d.rectangle((0, NAV + 82, W, NAV + 82), fill=(0x2C, 0x2C, 0x2E))
+    top = 84
     if cat == 2:
-        pill_y = bottom + 8
+        pill_y = top + 8
         for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
             PS.pill(s, im, x, NAV + pill_y, tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
         top = pill_y + O['SG_PILL_H'] + 12

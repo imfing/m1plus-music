@@ -78,8 +78,6 @@ static const char *const KB_SYMS[2][3] = {
     {"[]{}#%^*+=", "_\\|~<>€£¥`", ".,?!'"},
 };
 static const char *const KB_CAT_KEYS[KB_CAT_N] = {"Artists", "Albums", "Songs", "Playlists"};
-static const unsigned char KB_CAT_IN[12] = {9, 6, 5, 4, 3, 2,
-                                            1, 1, 1, 0, 0, 0}; /* the 24 px selected pill's rounded ends */
 
 /* A keyboard layer: the part of typing that differs per language. English has none of the hooks (letters type as they are); the Chinese layer composes pinyin. */
 struct kb_layer {
@@ -1425,12 +1423,12 @@ static void *kb_find(const char *name) { return widget_lookup(kb.win, name, 1); 
 
 /* ---- the NetEase search category chips ---- */
 static void kb_cat_layout(void) {
-    void *style = kb.cat_on ? kb.cat_on : kb.cat_off;
+    void *style = kb.cat_off ? kb.cat_off : kb.cat_on;
     int row = 0, x = KB_CAT_LEFT;
     for (int i = 0; i < KB_CAT_N; ++i) {
         const char *label = TR(KB_CAT_KEYS[i]);
         int tw = style ? m1_text_wn(style, 0, label, (unsigned)strlen(label)) : (int)strlen(label) * 8;
-        int w = tw + KB_CAT_PAD;
+        int w = tw + 2 * KB_CAT_PAD;
         if (w > KB_CAT_RIGHT - KB_CAT_LEFT) w = KB_CAT_RIGHT - KB_CAT_LEFT;
         if (w < 0) w = 0;
         if (x > KB_CAT_LEFT && x + w > KB_CAT_RIGHT) {
@@ -1441,21 +1439,6 @@ static void kb_cat_layout(void) {
         kb.cat_w[i] = w;
         kb.cat_row[i] = (unsigned char)row;
         x += w + KB_CAT_GAP;
-    }
-    for (int i = 0; i < KB_CAT_N;) {
-        int start = i, end = i;
-        while (end + 1 < KB_CAT_N && kb.cat_row[end + 1] == kb.cat_row[start]) ++end;
-        int count = end - start + 1;
-        int extra = KB_CAT_RIGHT - (kb.cat_x[end] + kb.cat_w[end]);
-        if (count > 1 && extra > 0) {
-            int base = extra / count, rem = extra % count, cx = KB_CAT_LEFT;
-            for (int j = start; j <= end; ++j) {
-                kb.cat_w[j] += base + (j - start < rem ? 1 : 0);
-                kb.cat_x[j] = cx;
-                cx += kb.cat_w[j] + KB_CAT_GAP;
-            }
-        }
-        i = end + 1;
     }
     kb.cat_rows = row + 1;
     kb.cat_layout = 1;
@@ -1473,18 +1456,6 @@ static void kb_cat_wide_text(void *canvas, void *style, const char *s, int x, in
     canvas_draw_text_in_rect(canvas, wide, n, rect);
 }
 
-static void kb_cat_pill(void *canvas, int x, int y, int w, int h, unsigned c) {
-    int r = h / 2;
-    if (r > (int)sizeof KB_CAT_IN) r = (int)sizeof KB_CAT_IN;
-    canvas_set_fill_color(canvas, c);
-    for (int i = 0; i < h; ++i) {
-        int row = i < r ? i : h - 1 - i < r ? h - 1 - i : -1;
-        int inset = row >= 0 ? KB_CAT_IN[row] : 0;
-        if (inset * 2 >= w) continue;
-        canvas_fill_rect(canvas, x + inset, y + i, w - 2 * inset, 1);
-    }
-}
-
 static int kb_cat_paint(void *ctx, void *e) {
     void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
     (void)ctx;
@@ -1492,11 +1463,11 @@ static int kb_cat_paint(void *ctx, void *e) {
     if (!kb.cat_layout) kb_cat_layout();
     canvas_set_fill_color(canvas, 0xff000000u);
     canvas_fill_rect(canvas, 0, 0, KB_W, KB_CAT_H);
-    for (int i = 0; i < KB_CAT_N; ++i)
-        if (i == kb.cat) {
-            int y = KB_CAT_PITCH * kb.cat_row[i];
-            kb_cat_pill(canvas, kb.cat_x[i] + 1, y + 1, kb.cat_w[i] - 2, KB_CAT_CHIP_H - 2, 0xff1e1c1cu);
-        }
+    for (int i = 0; i < KB_CAT_N; ++i) {
+        int y = KB_CAT_PITCH * kb.cat_row[i];
+        m1_capsule(canvas, KB_CAT_H, kb.cat_x[i], y, kb.cat_w[i], KB_CAT_CHIP_H, KB_CAT_CHIP_H / 2,
+                   i == kb.cat ? 0xffeae5e5u : 0xff1e1c1cu);
+    }
     widget_prepare_text_style(kb.cat_on, canvas);
     for (int i = 0; i < KB_CAT_N; ++i)
         if (i == kb.cat)

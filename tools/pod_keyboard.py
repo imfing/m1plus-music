@@ -58,7 +58,7 @@ NAME_Y, NAME_ROW, NAME_X, NAME_DY, NAME_FIELD_W, NAME_TW = 56, 48, 24, 6, 281, 2
 # The NetEase search category chips (keyboard_set_categories): a hidden view under the search field, four wrapped 26 px pills (16 px text, 28 px pitch, x 5..315)
 CAT_Y, CAT_H = 104, 124
 CAT_PITCH, CAT_CHIP_H = 28, 26
-CAT_LEFT, CAT_RIGHT, CAT_PAD, CAT_GAP = 5, 315, 4, 2
+CAT_LEFT, CAT_RIGHT, CAT_PAD, CAT_GAP = 12, 320, 12, 6
 CATS = ('Artists', 'Albums', 'Songs', 'Playlists')
 
 PAGES = ('abc', 'ABC', '123', '#+=')

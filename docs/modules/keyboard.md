@@ -222,11 +222,11 @@ int keyboard_busy(void);
 
 `keyboard_set_categories` shows the hidden `kb_cats` view under the search field on the keyboard
 page (not embedded keyboards): four 16 px chips **Artists** / **Albums** / **Songs** / **Playlists**
-(26 px high, 28 px pitch, x 5..315, wrapped like the NetEase list filters, selected #1C1C1E
-rounded pill with `kb_cat_on`, unselected `kb_cat_off`), initially `selected` (0 Artists .. 3
-Playlists). A chip tap paints the new selection and calls `on_cat(cat)`; the keyboard stays open
-and its text is untouched. `-1` when no keyboard page is up, the keyboard is embedded, or the
-asset has no `kb_cats` view.
+(26 px high, x 12..320, 12 px padding, 6 px gaps, wrapping when needed; selected #E5E5EA pill
+with #1C1C1E text `kb_cat_on`, unselected #1C1C1E pill with white text `kb_cat_off`, as m1plus
+Search), initially `selected` (0 Artists .. 3 Playlists). A chip tap paints the new selection and
+calls `on_cat(cat)`; the keyboard stays open and its text is untouched. `-1` when no keyboard page
+is up, the keyboard is embedded, or the asset has no `kb_cats` view.
 
 `title` and `placeholder` are UTF-8 and already translated; NULL keeps the page's title or no hint.
 Search (action key) with a non-empty trimmed text calls `navigator_back()` then `on_done(text)`;

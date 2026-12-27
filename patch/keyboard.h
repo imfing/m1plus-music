@@ -115,10 +115,10 @@ int keyboard_open(const char *title, const char *placeholder, const char *initia
 #define KB_CAT_H 124
 #define KB_CAT_PITCH 28
 #define KB_CAT_CHIP_H 26
-#define KB_CAT_LEFT 5
-#define KB_CAT_RIGHT 315
-#define KB_CAT_PAD 4
-#define KB_CAT_GAP 2
+#define KB_CAT_LEFT 12
+#define KB_CAT_RIGHT 320
+#define KB_CAT_PAD 12
+#define KB_CAT_GAP 6
 #define KB_CAT_N 4
 /* A name entry (KB_DONE) has no search field: the field sits on the one row of a card, the Sign In page's row (tools/pod_keyboard.py NAME_*; the card is kb_card, the search fill kb_capsule) */
 #define KB_NAME_Y 56 /* the card's top (the row is 48 px) */
