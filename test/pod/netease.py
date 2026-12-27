@@ -1661,6 +1661,7 @@ class PageMachine(PlayMachine):
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
               'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'label_search_text', 'label_search_hint', 'label_search_chip', 'label_search_chip_on', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
+              'ne_sfield', 'ne_sfield_text', 'ne_sfield_hint', 'ne_sfield_clear',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
@@ -1688,6 +1689,8 @@ def page_m(answers=None, logged=False):
     m.live_scroll = {m.sv}
     m.wtext[m.widgets['ne_play']] = m.tr('Play')
     m.wtext[m.widgets['ne_shuffle']] = m.tr('Shuffle')
+    m.wtext[m.widgets['ne_sfield_text']] = ''
+    m.wtext[m.widgets['ne_sfield_hint']] = ''
     return m
 
 
@@ -1751,6 +1754,12 @@ def page_tap(m, y, x=100, dx=0, dy=0, off=0):
 def page_click(m, name, count=120_000_000):
     w = m.widgets[name]
     fn, ctx = m.bound[(w, O['EVT_CLICK'])]
+    return m.call(fn, a0=ctx, a1=0, count=count)
+
+
+def page_field_tap(m, count=40_000_000):
+    w = m.widgets['ne_sfield']
+    fn, ctx = m.bound[(w, O['EVT_POINTER_UP'])]
     return m.call(fn, a0=ctx, a1=0, count=count)
 
 
@@ -3065,11 +3074,21 @@ def ui_tests(ctx):
     expect(tree.name == 'm1plus_nemusic_page' and all(f(n) is not None for n in (
         'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
         'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
+        'ne_sfield', 'ne_sfield_mag', 'ne_sfield_hint', 'ne_sfield_text', 'ne_sfield_clear',
         'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup and sheet')
+    sf, sh, st, sc = f('ne_sfield'), f('ne_sfield_hint'), f('ne_sfield_text'), f('ne_sfield_clear')
     expect(f('label_title').w == 156 and f('nemusic_title').w == 296 and f('btn_search') is None
            and f('btn_more').x == 214 and f('btn_more').get('style:normal:icon') == 'pod_nav_more'
            and f('btn_more').get('style:pressed:icon') == 'pod_nav_more_down',
            'the small title ends at "..." (156 px), the large title keeps 296 px and there is no navbar Search button')
+    expect((sf.x, sf.y, sf.w, sf.h) == (58, 7, 194, 36) and sf.get('style:normal:round_radius') == '18' and sf.get('style:normal:bg_color') == '#1C1C1E'
+           and sf.get('visible') == 'false' and sf.get('sensitive') == 'false'
+           and [c.name for c in sf.children] == ['ne_sfield_mag', 'ne_sfield_hint', 'ne_sfield_text']
+           and (f('ne_sfield_mag').x, f('ne_sfield_mag').y) == (12, 10)
+           and (sh.x, sh.w, st.x, st.w) == (36, 122, 36, 122)
+           and (sc.x, sc.y, sc.w, sc.h) == (216, 7, 36, 36) and sc.get('visible') == 'false'
+           and 'ne_search_close' not in [w.name for w in tree.walk()],
+           'the hidden NetEase search field is the m1plus Search capsule between Back and Now Playing, with an inner clear button and no exterior X')
     expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '16'
            and f('label_chip_on').get('style:normal:text_align_h') == 'center' and f('label_chip_on').get('visible') == 'false'
            and f('label_chip_on').get('sensitive') == 'false',
@@ -5760,8 +5779,12 @@ def search_tests(ctx):
     reqs_before_done = len(m.site.reqs)
     m.call(done_fn, a0=m.cstr('周杰伦'), count=80_000_000)
     expect(m.wtext.get(m.widgets['label_title']) == '周杰伦' and m.wtext.get(m.widgets['nemusic_title']) == '周杰伦'
-           and m.wtext.get(m.widgets['label_status']) == 'Loading…' and len(m.site.reqs) == reqs_before_done,
-           'the keyboard callback opens the search results level for the query')
+           and m.wtext.get(m.widgets['label_status']) == 'Loading…' and len(m.site.reqs) == reqs_before_done
+           and shows(m, 'ne_sfield') and m.wtext.get(m.widgets['ne_sfield_text']) == '周杰伦'
+           and shows(m, 'ne_sfield_text') and not shows(m, 'ne_sfield_hint') and shows(m, 'ne_sfield_clear')
+           and not shows(m, 'btn_more') and not shows(m, 'label_title')
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:normal:icon')) == 'ah_nav_np',
+           'the keyboard callback opens the search results level: the field sits in the navbar between Back and the standalone Now Playing disc, the title and ... hide, and the inner clear shows')
     sx, sy, sw, sh = next(r for t, r in page_paint(m)[0] if t == 'Songs' and r[3] == 26)
     page_tap(m, sy + sh // 2, x=sx + sw // 2)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the search request runs')
@@ -5787,7 +5810,9 @@ def search_tests(ctx):
     page_tap(m, text_y(m, '周杰伦 1'))
     expect(m.trap_log and m.trap_log[0][2:] == (2, 1, 0), 'tapping a search result starts playback at that row')
     page_click(m, 'btn_return')
-    expect('Cached Songs' in paint_text(m), 'Back returns from search results to the root')
+    expect('Cached Songs' in paint_text(m) and not shows(m, 'ne_sfield') and shows(m, 'btn_more')
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:normal:icon')) == 'ah_nav_play',
+           'Back returns from search results to the root and restores ... and the capsule Now Playing')
     m.trap_log = []
     page_tap(m, text_y(m, 'Search'))
     kb2 = m.trap_log[-1] if m.trap_log else ()
@@ -5880,7 +5905,7 @@ def search_tests(ctx):
     names = ('Artists', 'Albums', 'Songs', 'Playlists')
     rects = {n: chip_rect(m, n) for n in names}
     expect(all(rects[n][3] == 26 for n in names) and len({rects[n][1] for n in names}) == 1
-           and rects['Artists'][1] == 50 and rects['Artists'][0] == 12
+           and rects['Artists'][1] == 0 and rects['Artists'][0] == 12
            and [rects[n][0] for n in names] == sorted(rects[n][0] for n in names)
            and all(rects[names[i + 1]][0] - (rects[names[i]][0] + rects[names[i]][2]) == 6 for i in range(3))
            and all(rects[n][2] == len(n) * 8 + 24 for n in names)
@@ -5898,14 +5923,14 @@ def search_tests(ctx):
            and selected_chip(m, 'Playlists') and not selected_chip(m, 'Songs')
            and m.props.get((m.widgets['ne_play'], 'visible')) == 0 and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 0,
            f'Playlists requests type 1000, paints playlist rows, selects its chip and hides Play/Shuffle ({texts}, {state["search_calls"]})')
-    page_click(m, 'btn_more')
-    expect(m.props.get((m.widgets['rp_card'], 'visible')) == 1 and [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(3)] == ['Account', 'Refresh Data', 'Settings']
-           and int(m.props.get((m.widgets['rp_item3'], 'visible'), 0)) == 0,
-           'the search popup stays available but has no Download action on a non-Songs category')
-    page_click(m, 'btn_return')
+    expect(not shows(m, 'btn_more') and m.props.get((m.widgets['rp_card'], 'visible')) == 0
+           and shows(m, 'ne_sfield') and m.wtext.get(m.widgets['ne_sfield_text']) == 'Jay',
+           'the search results hide the ... button and show the query field in the navbar between Back and Now Playing')
     page_tap(m, text_y(m, 'Playlist A'))
-    expect(m.wtext.get(m.widgets['label_title']) == 'Playlist A' and m.wtext.get(m.widgets['label_status']) == 'Loading…',
-           'tapping a Playlists result opens its playlist tracks page')
+    expect(m.wtext.get(m.widgets['label_title']) == 'Playlist A' and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+           and shows(m, 'btn_more') and not shows(m, 'ne_sfield')
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:normal:icon')) == 'ah_nav_play',
+           'tapping a Playlists result opens its playlist tracks page with ... and the capsule Now Playing restored')
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the playlist tracks request runs')
     page_tick(m)
     expect('Song A' in paint_text(m), 'the playlist tracks page paints its songs')
@@ -5915,8 +5940,9 @@ def search_tests(ctx):
     texts = paint_text(m)
     expect(m.wtext.get(m.widgets['label_title']) == 'Jay' and 'Playlist A' in texts and selected_chip(m, 'Playlists')
            and len(m.site.reqs) == reqs and len(state['search_calls']) == calls
-           and m.props.get((m.widgets['ne_play'], 'visible')) == 0,
-           f'Back restores the Playlists search category from cache with no new request ({texts}, title={m.wtext.get(m.widgets["label_title"])!r}, reqs={len(m.site.reqs)}/{reqs})')
+           and m.props.get((m.widgets['ne_play'], 'visible')) == 0
+           and shows(m, 'ne_sfield') and m.wtext.get(m.widgets['ne_sfield_text']) == 'Jay' and not shows(m, 'btn_more'),
+           f'Back restores the Playlists search category from cache with no new request and the navbar search field ({texts}, title={m.wtext.get(m.widgets["label_title"])!r}, reqs={len(m.site.reqs)}/{reqs})')
 
     tap_chip(m, 'Albums')
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the Albums search request runs')
@@ -5951,8 +5977,8 @@ def search_tests(ctx):
     rx, ry, rw, rh = chip_rect(m, 'Songs')
     expect(selected_chip(m, 'Songs') and m.props.get((m.widgets['ne_play'], 'visible')) == 1
            and m.props.get((m.widgets['ne_shuffle'], 'visible')) == 1 and 'Jay Song 0' in paint_text(m)
-           and ry == 50 and m.props.get((m.widgets['ne_play'], 'y')) == 92
-           and m.props.get((m.widgets['ne_shuffle'], 'y')) == 92
+           and ry == 0 and m.props.get((m.widgets['ne_play'], 'y')) == 42
+           and m.props.get((m.widgets['ne_shuffle'], 'y')) == 42
            and text_y(m, 'Jay Song 0') > m.props.get((m.widgets['ne_play'], 'y')) + 40,
            'Songs keeps its Play/Shuffle pills below the chip row and above the results')
     keys = [_list_cache_info(m, p)['key'] for p in _list_files(m) if 'id=search-' in _list_cache_info(m, p)['key']]
@@ -5968,50 +5994,41 @@ def search_tests(ctx):
     expect([c for c in state['search_calls'] if c[1] == '1'][-1][2] == 0 and [c for c in state['search_calls'] if c[1] == '1000'][-1][2] == 0,
            f'the per-category requests use offset 0 ({state["search_calls"]})')
     off = 160
-    ptexts, _, pblits, pfills = page_paint(m, off)
-    qrect = [r for t, r in ptexts if t == 'Jay' and r[3] == 36]
-    expect(chip_rect(m, 'Artists', off)[1] == 50 and selected_chip(m, 'Playlists', off)
+    ptexts, _, _, pfills = page_paint(m, off)
+    expect(chip_rect(m, 'Artists', off)[1] == 0 and selected_chip(m, 'Playlists', off)
            and chip_rect(m, 'Playlists', off)[1] == chip_rect(m, 'Artists', off)[1]
-           and qrect == [(48, 8, 178, 36)]
-           and sorted((b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits if b[2][2:] == (16, 16) and b[2][1] == 18)
-               == [(24, 18, 16, 16), (236, 18, 16, 16)]
-           and [(b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits if b[2][2:] == (36, 36)] == [(275, 8, 36, 36)]
+           and shows(m, 'ne_sfield') and m.wtext.get(m.widgets['ne_sfield_text']) == 'Jay' and shows(m, 'ne_sfield_clear')
            and any(f[0] == 0xffeae5e5 for f in pfills) and any(f[0] == 0xff1e1c1c for f in pfills),
-           f'the m1plus-style search box (with its query, inner clear disc and always-present round X outside) and the category pills stay fixed at the top when scrolled ({qrect}, {pblits})')
+           f'the top-navbar search field (with its query and inner clear) and the category pills stay fixed above the scrolled list ({ptexts})')
     calls_before = len(state['search_calls'])
     reqs = len(m.site.reqs)
     tap_chip(m, 'Songs', off=off)
-    expect(selected_chip(m, 'Songs', off) and 'Jay Song 0' in paint_text(m, off)
+    expect(selected_chip(m, 'Songs', off) and 'Jay Song 1' in paint_text(m, off)
            and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
-           'a fixed category chip switches to the cached Songs category while scrolled')
+           f'a fixed category chip switches to the cached Songs category while scrolled ({chip_rect(m, "Songs", off)}, {paint_text(m, off)})')
     m.trap_log = []
-    page_tap(m, 26, x=100, off=off)
+    page_field_tap(m)
     kb_box = next(t for t in m.trap_log if t[0] == 'kb')
     expect(kb_box[3] != 0 and _utf8(m, kb_box[3]) == 'Jay',
-           'tapping the fixed search box opens the keyboard with the current query')
+           'tapping the fixed search field opens the keyboard with the current query')
     calls_before = len(state['search_calls'])
     reqs = len(m.site.reqs)
     m.trap_log = []
-    page_tap(m, 26, x=244, off=off)
+    page_click(m, 'ne_sfield_clear')
     kb_clear = next(t for t in m.trap_log if t[0] == 'kb')
-    ptexts, _, pblits, _ = page_paint(m, off)
-    expect(kb_clear[3] == 0 and chip_rect(m, 'Songs', off)[1] == 50
-           and ('Search', (48, 8, 178, 36)) in ptexts
-           and [(b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits if b[2][2:] == (36, 36)] == [(275, 8, 36, 36)]
-           and (236, 18, 16, 16) not in [(b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits]
+    expect(kb_clear[3] == 0 and chip_rect(m, 'Songs', off)[1] == 0
+           and m.wtext.get(m.widgets['ne_sfield_text']) == '' and shows(m, 'ne_sfield_hint')
+           and not shows(m, 'ne_sfield_clear') and shows(m, 'ne_sfield')
            and 'Jay Song 0' not in paint_text(m, off)
            and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
-           'the inner clear disc empties the search box, keeps the always-present round X and fixed categories, and opens the empty keyboard without a request')
+           'the inner clear disc empties the search field, hides itself, keeps the fixed categories, and opens the empty keyboard without a request')
     m.call(kb_clear[4], a0=m.cstr('New'), count=80_000_000)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the new query request runs')
     page_tick(m)
-    expect(state['search_calls'][-1] == ('New', '1', 0) and 'New Song 0' in paint_text(m, off)
-           and selected_chip(m, 'Songs', off) and m.wtext.get(m.widgets['label_title']) == 'New',
-           f'the cleared search box accepts a new query in the same search category ({state["search_calls"][-1]})')
-    calls_before, reqs = len(state['search_calls']), len(m.site.reqs)
-    page_tap(m, 26, x=293, off=off)
-    expect('Cached Songs' in paint_text(m) and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
-           'the round X after the search box leaves the results for the root, as m1plus Search\'s X does, without a request')
+    expect(state['search_calls'][-1] == ('New', '1', 0) and 'New Song 1' in paint_text(m, off)
+           and selected_chip(m, 'Songs', off) and m.wtext.get(m.widgets['label_title']) == 'New'
+           and m.wtext.get(m.widgets['ne_sfield_text']) == 'New' and shows(m, 'ne_sfield_clear'),
+           f'the cleared search field accepts a new query in the same search category ({state["search_calls"][-1]}, {paint_text(m, off)}, {m.wtext.get(m.widgets["ne_sfield_text"])!r}, {shows(m, "ne_sfield_clear")}, {m.wtext.get(m.widgets["label_title"])!r})')
 
     # per-category paging appends and skips duplicate rows
     state = {'more_playlists': True}
@@ -6065,7 +6082,7 @@ def search_tests(ctx):
     open_query(mw)
     ptexts, styles, _, _ = page_paint(mw)
     long_rect = next(r for t, r in ptexts if t == 'Long Playlist Category Name')
-    expect(all(r[1] == 50 and r[3] == 26 for t, r in ptexts if t in names or t == 'Long Playlist Category Name')
+    expect(all(r[1] == 0 and r[3] == 26 for t, r in ptexts if t in names or t == 'Long Playlist Category Name')
            and long_rect[0] > 200 and selected_chip(mw, 'Artists'),
            f'long category labels keep the m1plus pill row single-height and overflow to the right ({long_rect})')
     # drag the chip row left: the row scrolls and the long Playlists chip becomes visible
@@ -6075,12 +6092,12 @@ def search_tests(ctx):
         mw.setword(e + 0x18, x); mw.setword(e + 0x1c, y)
         fn, ctx = mw.bound[(mw.view, O[evt])]
         mw.call(fn, a0=ctx, a1=e, count=80_000_000)
-    touch('EVT_POINTER_DOWN', 280, 60)
-    touch('EVT_POINTER_MOVE', 80, 60)
-    touch('EVT_POINTER_UP', 80, 60)
+    touch('EVT_POINTER_DOWN', 280, 13)
+    touch('EVT_POINTER_MOVE', 80, 13)
+    touch('EVT_POINTER_UP', 80, 13)
     ptexts, styles, _, _ = page_paint(mw)
     moved = next(r for t, r in ptexts if t == 'Long Playlist Category Name')
-    expect(moved[0] < long_rect[0] - 100 and moved[1] == 50 and selected_chip(mw, 'Artists')
+    expect(moved[0] < long_rect[0] - 100 and moved[1] == 0 and selected_chip(mw, 'Artists')
            and styles[[t for t, _ in ptexts].index('Long Playlist Category Name')] == 'label_search_chip',
            f'dragging the chip row left scrolls the long chip into view ({moved})')
 

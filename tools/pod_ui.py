@@ -3118,9 +3118,6 @@ def build_keyboard_page(page):
     field = text_field(PK.FIELD_X, PK.FIELD_Y, PK.FIELD_W, PK.FIELD_H, '#00000000', 0, PK.FIELD_TEXT_X, tw, PK.FIELD_PX, PK.KB_GREY, PK.KB_INK, PK.CARET_Y,
                        PK.FIELD_CLEAR_X, PK.FIELD_CLEAR_W, None, True)   # sensitive: stock's hit test does not look into an insensitive parent
     root.children.append(field)
-    root.children.append(hidden(Widget('button', PK.SCLOSE_X, PK.SCLOSE_Y, PK.SCLOSE_W, PK.SCLOSE_H, [   # the NetEase search round X after the field, shown by keyboard_set_categories
-        ('name', 'kb_search_close'), ('enable', 'true'), ('style', 'img_btn_style'),
-        ('style:over:icon', 'se_close'), ('style:normal:icon', 'se_close'), ('style:pressed:icon', 'se_close_down')])))
     root.children.append(hidden(kb_view('kb_cats', 0, PK.CAT_Y, SCREEN_W, PK.CAT_H, '#000000')))   # the NetEase search categories, shown by keyboard_set_categories
     root.children += style_labels((('kb_cat_on', 16, SURFACE_RGB, 'center'), ('kb_cat_off', 16, INK_RGB, 'center')),
                                   {'kb_cat_on': '#E5E5EA', 'kb_cat_off': SURFACE_RGB})
@@ -3815,13 +3812,39 @@ def build_wifisec_page(page):
     return root
 
 
+def _nemusic_search_field():
+    """The NetEase search header's field (patch/nepage.c): m1plus Search's 194 x 36 capsule between Back and Now Playing in the
+    navbar, hidden on non-search frames; the payload shows it and sets the text, hint and inner clear button."""
+    f = hidden(Widget('view', PK.SFIELD_X, PK.SFIELD_Y, PK.SFIELD_W, PK.SFIELD_H, [('name', 'ne_sfield')]))
+    for st in STATES:
+        styled(f, (st,), 'bg_color', PK.KB_BG)
+        styled(f, (st,), 'border_width', '0')
+        styled(f, (st,), 'round_radius', str(PK.SFIELD_R))
+    mag = Widget('image', PK.SFIELD_MAG_X, PK.SFIELD_MAG_Y, 16, 16, [('name', 'ne_sfield_mag'), ('image', 'qk_mag'), ('draw_type', 'center'), ('sensitive', 'false')])
+    hint = label('ne_sfield_hint', PK.SFIELD_TEXT_X, 0, PK.SFIELD_TEXT_W, PK.SFIELD_H, '', 18, PLACEHOLDER_RGB, 'left')
+    text = label('ne_sfield_text', PK.SFIELD_TEXT_X, 0, PK.SFIELD_TEXT_W, PK.SFIELD_H, '', 18, INK_RGB, 'left')
+    for lab in (hint, text):
+        lab.set('sensitive', 'false')
+        styled(lab, ('normal',), 'text_align_v', 'middle')
+    f.children = [mag, hint, text]
+    return f
+
+
+def _nemusic_search_clear():
+    return hidden(Widget('button', PK.SFIELD_X + PK.SFIELD_CLEAR_X, PK.SFIELD_Y, PK.SFIELD_CLEAR_W, PK.SFIELD_H, [
+        ('name', 'ne_sfield_clear'), ('enable', 'true'), ('style', 'img_btn_style'),
+        ('style:pressed:icon', 'qk_clear'), ('style:normal:icon', 'qk_clear'), ('style:over:icon', 'qk_clear')]))
+
+
 def build_nemusic_page(page):
-    """NetEase Cloud Music main window (patch/nepage.c; docs/modules/netease.md): the glass navbar (Back, the small title, "..." and Now Playing; Search is a root row), a stock list holding one content view painted by the payload (large title, rows, quality value), the hidden Play / Shuffle pills and the unlogged sign-in / import pills, the status line and spinner, the hidden text styles, the six-row track sheet and the "..." account popup last."""
+    """NetEase Cloud Music main window (patch/nepage.c; docs/modules/netease.md): the glass navbar (Back, the small title, "..." and Now Playing; Search is a root row, with the fixed search field between Back and Now Playing on search frames), a stock list holding one content view painted by the payload (large title, rows, quality value), the hidden Play / Shuffle pills and the unlogged sign-in / import pills, the status line and spinner, the hidden text styles, the six-row track sheet and the "..." account popup last."""
     o = OFFSETS
     root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
     styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
     nb = navbar(page.title, more_left=True)   # the capsule [... | Now Playing]: "..." is its left cap at 214, as on the Artists page
     nb.children[0].set('visible', 'false')   # the small title: the payload shows it once the large title has scrolled away
+    nb.children.append(_nemusic_search_field())
+    nb.children.append(_nemusic_search_clear())
     root.children.append(nb)
     lv = stock_list([], True)
     lv.set('name', 'nemusic_listview')

@@ -4,7 +4,7 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
-with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the search result categories (Artists / Albums / Songs / Playlists chips, rows and Songs-only pills), the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
+with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the search result categories (the top-navbar search field between Back and Now Playing, no exterior X, the Artists / Albums / Songs / Playlists chips directly below it, rows and Songs-only pills), the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1 (Favorites first), the chart category page,
 a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, the liked-row stars and Favorites list (no stars) plus Cached Songs tracks, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
@@ -47,11 +47,14 @@ def tr(s, key):
     return PS.tr(s, key)
 
 
-def _navbar(s, im, small=None):
+def _navbar(s, im, small=None, search=False):
     d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_back', 7, 44)
-    PS.glass(s, im, 'pod_nav_more', 214)
-    PS.glass(s, im, 'ah_nav_play', 260, 60)
+    if search:
+        PS.glass(s, im, 'ah_nav_np', 260, 60)
+    else:
+        PS.glass(s, im, 'pod_nav_more', 214)
+        PS.glass(s, im, 'ah_nav_play', 260, 60)
     if small:
         s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), 168 - O['NAV_TITLE_X']), PI.title_px(s.tree))
 
@@ -195,22 +198,21 @@ def _artist_menu(s):
 
 def _search(s, cat):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
-    _navbar(s, im)
-    PS.round_rect(im, 12, NAV + 8, 250, 36, 18, PS.PILL_RGB)
-    im.alpha_composite(s.img('qk_mag'), (12 + 12, NAV + 8 + 10))
-    s.text(im, 48, NAV + 8 + 18, 'Jay', 18, INK)
-    im.alpha_composite(s.img('qk_clear'), (12 + 250 - 36 + 10, NAV + 8 + 10))
-    im.alpha_composite(s.img('se_close'), (275, NAV + 8))
+    _navbar(s, im, search=True)
+    PS.round_rect(im, 58, 7, 194, 36, 18, PS.PILL_RGB)
+    im.alpha_composite(s.img('qk_mag'), (58 + 12, 7 + 10))
+    s.text(im, 58 + 36, 7 + 18, 'Jay', 18, INK)
+    im.alpha_composite(s.img('qk_clear'), (58 + 194 - 36 + 10, 7 + 10))
     x = 12
     for i, (_value, label) in enumerate(SEARCH_CATS):
         text = tr(s, label)
         w = s.font.width(text, 16) + 24
-        y = NAV + 50
+        y = NAV
         PS.round_rect(im, x, y, w, 26, 13, (0xE5, 0xE5, 0xEA) if i == cat else PS.PILL_RGB)
         s.text(im, x + w / 2, y + 13, text, 16, (0x1C, 0x1C, 0x1E) if i == cat else INK, 'm')
         x += w + 6
-    d.rectangle((0, NAV + 82, W, NAV + 82), fill=(0x2C, 0x2C, 0x2E))
-    top = 84
+    d.rectangle((0, NAV + 32, W, NAV + 32), fill=(0x2C, 0x2C, 0x2E))
+    top = 34
     if cat == 2:
         pill_y = top + 8
         for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):

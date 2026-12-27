@@ -61,33 +61,17 @@
 #define NP_SEARCH_CHIP_BG 0xff1e1c1cu /* #1C1C1E: the search field and unselected chip pills */
 #define NP_SEARCH_CHIP_ON 0xffeae5e5u /* #E5E5EA: the selected chip pill, as m1plus Search */
 #define NP_SEARCH_SEP_BG 0xff2e2c2cu /* #2C2C2E: the line under the search chips */
-/* The NetEase search header repeats m1plus Search's geometry (patch/search.h SE_*): field 12..262, chips 48..78, line 82, list 84. */
-#define NP_SEARCH_FIELD_X 12
-#define NP_SEARCH_FIELD_Y 8
-#define NP_SEARCH_FIELD_W 250
-#define NP_SEARCH_FIELD_H 36
-#define NP_SEARCH_FIELD_R 18
-#define NP_SEARCH_TEXT_X 48
-#define NP_SEARCH_TEXT_W 178
-#define NP_SEARCH_CLEAR_X 226
-#define NP_SEARCH_CLEAR_W 36
-#define NP_SEARCH_CLOSE_X 270
-#define NP_SEARCH_CLOSE_Y 4
-#define NP_SEARCH_CLOSE_W 46
-#define NP_SEARCH_CLOSE_H 44
-#define NP_SEARCH_CLOSE_D 36
-#define NP_SEARCH_CLOSE_DX (NP_SEARCH_CLOSE_X + (NP_SEARCH_CLOSE_W - NP_SEARCH_CLOSE_D) / 2)
-#define NP_SEARCH_CLOSE_DY (NP_SEARCH_CLOSE_Y + (NP_SEARCH_CLOSE_H - NP_SEARCH_CLOSE_D) / 2)
-#define NP_SEARCH_CHIPS_Y 48
+/* The fixed NetEase search chip strip starts at the top of the content view (window y 50): pills y 0..26, line y 32, rows y 34 (window 84). */
+#define NP_SEARCH_CHIPS_Y 0
 #define NP_SEARCH_CHIPS_H 30
-#define NP_SEARCH_CHIP_Y 50
+#define NP_SEARCH_CHIP_Y 0
 #define NP_SEARCH_CHIP_H 26
 #define NP_SEARCH_CHIP_R 13
 #define NP_SEARCH_CHIP_X 12
 #define NP_SEARCH_CHIP_PAD 12
 #define NP_SEARCH_CHIP_GAP 6
-#define NP_SEARCH_SEP_Y 82
-#define NP_SEARCH_LIST_Y 84
+#define NP_SEARCH_SEP_Y 32
+#define NP_SEARCH_LIST_Y 34
 enum { NP_SCAT_ARTISTS, NP_SCAT_ALBUMS, NP_SCAT_SONGS, NP_SCAT_PLAYLISTS };
 #define NP_SEARCH_CAT_N 4
 
@@ -152,10 +136,11 @@ static unsigned np_seq __attribute__((section(".scratch")));
 static struct {
     void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_chip_on,
         *st_chip_off, *st_value, *st_search, *st_search_hint, *st_schip, *st_schip_on;
-    void *btn_play, *btn_shuffle, *btn_more, *btn_scan, *btn_import;
+    void *btn_play, *btn_shuffle, *btn_more, *btn_scan, *btn_import, *np_btn;
+    void *sfield, *sfield_text, *sfield_hint, *sfield_clear;
     rowmenu_t rm, popup;
     grid_t g;
-    void *chev, *mag, *clear, *close;
+    void *chev;
     ne_rows_t rows;
     np_frame_t stack[NP_FRAMES];
     int depth;
@@ -183,7 +168,7 @@ static struct {
     int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok, cache_hit, force_refresh, cache_dirty, dark;
     unsigned cache_dirty_ms;
     char cache_key[NE_LIST_KEY_MAX];
-    int filter_down, search_down, search_field_down;
+    int filter_down, search_down;
     int cache_sort, cache_count;
     int art_area_x[NP_ART_AREA_N], art_area_w[NP_ART_AREA_N];
     int art_type_x[NP_ART_TYPE_N], art_type_w[NP_ART_TYPE_N];
@@ -414,6 +399,34 @@ static void np_show(void *w, int on) {
     widget_set_sensitive(w, on);
 }
 
+static void np_sync_search_ui(void) {
+    int on = np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_SEARCH_RESULTS;
+    const char *q = on ? np.stack[np.depth].query : "";
+    np_show(np.sfield, on);
+    np_show(np.sfield_clear, on && q[0]);
+    if (np.sfield_text) {
+        widget_set_text_utf8(np.sfield_text, q);
+        widget_set_visible(np.sfield_text, q[0] != 0, 0);
+    }
+    if (np.sfield_hint) {
+        widget_set_text_utf8(np.sfield_hint, TR("Search"));
+        widget_set_visible(np.sfield_hint, q[0] == 0, 0);
+    }
+    np_show(np.btn_more, !on);
+    if (np.np_btn) {
+        const char *icon = on ? "ah_nav_np" : "ah_nav_play";
+        char down[40];
+        snprintf(down, sizeof down, "%s_down", icon);
+        widget_set_prop_str(np.np_btn, "style:normal:icon", icon);
+        widget_set_prop_str(np.np_btn, "style:over:icon", icon);
+        widget_set_prop_str(np.np_btn, "style:pressed:icon", down);
+    }
+    if (on && np.title) {
+        widget_set_visible(np.title, 0, 0);
+        np.title_on = 0;
+    }
+}
+
 static void np_set_title(void) {
     if (np.depth < 0 || np.depth >= NP_FRAMES) return;
     np_frame_t *f = &np.stack[np.depth];
@@ -425,12 +438,14 @@ static void np_set_title(void) {
     if (np.title) m1_fit(np.title, title, NAV_VIEW_X - NAV_TITLE_X);
     if (np.title) widget_set_visible(np.title, 0, 0);
     np.title_on = 0;
+    np_sync_search_ui();
 }
 
 static void np_title_update(void) {
     int off = np_off();
+    int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     if (np.title) {
-        int on = np.noscroll || m1_title_gone(off, 0);
+        int on = kind != NP_SEARCH_RESULTS && (np.noscroll || m1_title_gone(off, 0));
         m1_title_set(np.title, &np.title_on, on);
     }
     if (np.fade) grid_fade(np.fade, off > 0);
@@ -1370,7 +1385,6 @@ static void np_load(int keep) {
     np.cache_key[0] = 0;
     np.filter_down = 0;
     np.search_down = 0;
-    np.search_field_down = 0;
     np.search_chip_down = 0;
     np.search_chip_drag = 0;
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
@@ -1555,6 +1569,20 @@ static void np_search_clear(void) {
 
 static void np_search_cat_cb(int cat) {
     if (cat >= 0 && cat < NP_SEARCH_CAT_N) np.search_cat = cat;
+}
+
+static int np_on_sfield(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    if (np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_SEARCH_RESULTS) np_open_search();
+    return RET_OK;
+}
+
+static int np_on_sfield_clear(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    np_search_clear();
+    return RET_OK;
 }
 
 static void np_open_search(void) {
@@ -2380,30 +2408,11 @@ static void np_paint_filter_row(void *canvas, int row, int selected, int off) {
     }
 }
 
-static void np_paint_search_header(void *canvas, int selected, const char *query) {
+static void np_paint_search_header(void *canvas, int selected) {
     void *off_style = np.st_schip ? np.st_schip : (np.st_chip_on ? np.st_chip_on : np.st_badge);
     void *on_style = np.st_schip_on ? np.st_schip_on : off_style;
     np_search_layout_ensure();
     np_fill(canvas, 0, 0, NP_W, np_search_header_h(), 0xff000000u);
-    m1_capsule(canvas, GRID_VIEW_H, NP_SEARCH_FIELD_X, NP_SEARCH_FIELD_Y, NP_SEARCH_FIELD_W, NP_SEARCH_FIELD_H,
-               NP_SEARCH_FIELD_R, NP_SEARCH_CHIP_BG);
-    if (np.mag)
-        grid_blit_from(canvas, np.mag, 0, 0, 16, 16, NP_SEARCH_FIELD_X + 12, NP_SEARCH_FIELD_Y + 10, GRID_VIEW_H);
-    if (query && query[0]) {
-        void *style = np.st_search ? np.st_search : np.st_title;
-        widget_prepare_text_style(style, canvas);
-        np_wide_text(canvas, style, query, NP_SEARCH_TEXT_X, NP_SEARCH_FIELD_Y, NP_SEARCH_TEXT_W, NP_SEARCH_FIELD_H);
-        if (np.clear)
-            grid_blit_from(canvas, np.clear, 0, 0, 16, 16, NP_SEARCH_CLEAR_X + 10, NP_SEARCH_FIELD_Y + 10, GRID_VIEW_H);
-    } else {
-        void *style = np.st_search_hint ? np.st_search_hint : np.st_sub;
-        widget_prepare_text_style(style, canvas);
-        np_wide_text(canvas, style, TR("Search"), NP_SEARCH_TEXT_X, NP_SEARCH_FIELD_Y, NP_SEARCH_TEXT_W,
-                     NP_SEARCH_FIELD_H);
-    }
-    if (np.close)
-        grid_blit_from(canvas, np.close, 0, 0, NP_SEARCH_CLOSE_D, NP_SEARCH_CLOSE_D, NP_SEARCH_CLOSE_DX,
-                       NP_SEARCH_CLOSE_DY, GRID_VIEW_H);
     for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
         int x = np.search_cat_x[i] - np.search_chip_sx, w = np.search_cat_w[i];
         if (x + w <= 0 || x >= NP_W) continue;
@@ -2437,19 +2446,6 @@ static int np_search_chip_at(int x, int y) {
         if (x >= cx && x < cx + np.search_cat_w[i]) return i;
     }
     return -1;
-}
-
-/* 1 for the fixed search box, 2 for its inner clear icon when there is text, 3 for the always-present round X after it, 0 elsewhere. */
-static int np_search_field_at(int x, int y) {
-    if (np.depth < 0 || np.depth >= NP_FRAMES || np.stack[np.depth].kind != NP_SEARCH_RESULTS) return 0;
-    if (x >= NP_SEARCH_CLOSE_X && x < NP_SEARCH_CLOSE_X + NP_SEARCH_CLOSE_W && y >= NP_SEARCH_CLOSE_Y &&
-        y < NP_SEARCH_CLOSE_Y + NP_SEARCH_CLOSE_H)
-        return 3;
-    if (y < NP_SEARCH_FIELD_Y || y >= NP_SEARCH_FIELD_Y + NP_SEARCH_FIELD_H || x < NP_SEARCH_FIELD_X ||
-        x >= NP_SEARCH_FIELD_X + NP_SEARCH_FIELD_W)
-        return 0;
-    if (np.stack[np.depth].query[0] && x >= NP_SEARCH_CLEAR_X && x < NP_SEARCH_CLEAR_X + NP_SEARCH_CLEAR_W) return 2;
-    return 1;
 }
 
 static void np_paint(void *canvas, int off) {
@@ -2570,7 +2566,7 @@ static void np_paint(void *canvas, int off) {
                      top + n * h + 4 + (np.rows.truncated ? 24 : 0) - off, 260, 20);
     }
     if (kind == NP_SEARCH_RESULTS && np.depth >= 0 && np.depth < NP_FRAMES)
-        np_paint_search_header(canvas, np.stack[np.depth].search_cat, np.stack[np.depth].query);
+        np_paint_search_header(canvas, np.stack[np.depth].search_cat);
 }
 
 static int np_on_paint(void *ctx, void *e) {
@@ -2684,7 +2680,6 @@ static int np_on_down(void *ctx, void *e) {
     np.retry_down = 0;
     np.filter_down = 0;
     np.search_down = 0;
-    np.search_field_down = 0;
     np.search_chip_down = 0;
     np.search_chip_drag = 0;
     if (!e || !np.view) return RET_OK;
@@ -2707,12 +2702,6 @@ static int np_on_down(void *ctx, void *e) {
         int pt[2];
         grid_ev_local(np.view, e, pt);
         int sy = pt[1] - np_off();
-        int fh = np_search_field_at(pt[0], sy);
-        if (fh) {
-            np.search_field_down = fh;
-            m1_tap_at(&np.tap, e);
-            return RET_OK;
-        }
         if (sy >= NP_SEARCH_CHIPS_Y && sy < NP_SEARCH_CHIPS_Y + NP_SEARCH_CHIPS_H) {
             np.search_chip_down = 1;
             np.search_chip_drag = 0;
@@ -2756,12 +2745,11 @@ static int np_on_move(void *ctx, void *e) {
 static int np_on_up(void *ctx, void *e) {
     (void)ctx;
     int r = np.down - 1, retry = np.retry_down, fdown = np.filter_down, sdown = np.search_down,
-        sfdown = np.search_field_down, cdown = np.search_chip_down, cdrag = np.search_chip_drag;
+        cdown = np.search_chip_down, cdrag = np.search_chip_drag;
     grid_press_end(&np.down, &np.press, np.sv);
     np.retry_down = 0;
     np.filter_down = 0;
     np.search_down = 0;
-    np.search_field_down = 0;
     np.search_chip_down = 0;
     np.search_chip_drag = 0;
     if (!e || !np.view) return RET_OK;
@@ -2796,22 +2784,6 @@ static int np_on_up(void *ctx, void *e) {
         }
         return RET_OK;
     }
-    if (sfdown) {
-        if (m1_tap_near(&np.tap, e)) {
-            int pt[2];
-            grid_ev_local(np.view, e, pt);
-            int fh = np_search_field_at(pt[0], pt[1] - np_off());
-            if (fh == sfdown) {
-                if (sfdown == 3)
-                    np_on_back((void *)0, (void *)0);
-                else if (sfdown == 2)
-                    np_search_clear();
-                else
-                    np_open_search();
-            }
-        }
-        return RET_OK;
-    }
     if (r < 0) return RET_OK;
     if (m1_tap_near(&np.tap, e) && np_row_at(e) == r) {
         int kind = np.stack[np.depth].kind;
@@ -2834,7 +2806,6 @@ static int np_on_abort(void *ctx, void *e) {
     np.retry_down = 0;
     np.filter_down = 0;
     np.search_down = 0;
-    np.search_field_down = 0;
     np.search_chip_down = 0;
     np.search_chip_drag = 0;
     grid_press_end(&np.down, &np.press, np.sv);
@@ -3036,9 +3007,6 @@ static int neg_on_destroy(void *ctx, void *e) {
     if (np.rows.v) ne_rows_free(&np.rows);
     grid_free(&np.g);
     if (np.chev) bitmap_destroy(np.chev);
-    if (np.mag) bitmap_destroy(np.mag);
-    if (np.clear) bitmap_destroy(np.clear);
-    if (np.close) bitmap_destroy(np.close);
     np_seq++;
     memset(&np, 0, sizeof np);
     return RET_OK;
@@ -3602,7 +3570,7 @@ int nemusic_open(void) {
     widget_on(np.win, EVT_WINDOW_TO_FG, np_on_fg, (void *)0);
     widget_on(np.win, EVT_WINDOW_TO_BG, neg_on_bg, (void *)0);
     m1_bind(np.win, "btn_return", np_on_back, (void *)0);
-    m1_bind(np.win, "btn_backtoplayer", m1_on_player, (void *)0);
+    np.np_btn = m1_bind(np.win, "btn_backtoplayer", m1_on_player, (void *)0);
     np.list_w = widget_lookup(np.win, "nemusic_listview", 1);
     np.sv = widget_lookup(np.win, "nemusic_scrollview", 1);
     np.view = widget_lookup(np.win, "nemusic_view", 1);
@@ -3621,6 +3589,10 @@ int nemusic_open(void) {
     np.st_search_hint = widget_lookup(np.win, "label_search_hint", 1);
     np.st_schip = widget_lookup(np.win, "label_search_chip", 1);
     np.st_schip_on = widget_lookup(np.win, "label_search_chip_on", 1);
+    np.sfield = widget_lookup(np.win, "ne_sfield", 1);
+    np.sfield_text = widget_lookup(np.win, "ne_sfield_text", 1);
+    np.sfield_hint = widget_lookup(np.win, "ne_sfield_hint", 1);
+    np.sfield_clear = widget_lookup(np.win, "ne_sfield_clear", 1);
     np_art_layout_chips();
     np_search_layout_chips();
     np.btn_play = m1_bind(np.win, "ne_play", neg_on_play, (void *)0);
@@ -3628,6 +3600,8 @@ int nemusic_open(void) {
     np.btn_more = m1_bind(np.win, "btn_more", np_on_more, (void *)0);
     np.btn_scan = m1_bind(np.win, "ne_scan", np_on_scan, (void *)0);
     np.btn_import = m1_bind(np.win, "ne_import", np_on_import, (void *)0);
+    if (np.sfield) widget_on(np.sfield, EVT_POINTER_UP, np_on_sfield, (void *)0);
+    if (np.sfield_clear) widget_on(np.sfield_clear, EVT_CLICK, np_on_sfield_clear, (void *)0);
     if (!np.list_w || !np.sv || !np.view || !np.status || !np.title || !np.big || !np.st_title || !np.st_sub ||
         !np.btn_play || !np.btn_shuffle) {
         navigator_back();
@@ -3647,9 +3621,6 @@ int nemusic_open(void) {
     grid_shape(&np.g, NP_ICON, 0, 1);
     grid_placeholder(&np.g);
     np.chev = m1_make_chevron();
-    np.mag = m1_asset_rgba(np.win, "qk_mag", 16, 16, 0);
-    np.clear = m1_asset_rgba(np.win, "qk_clear", 16, 16, 0);
-    np.close = m1_asset_rgba(np.win, "se_close", NP_SEARCH_CLOSE_D, NP_SEARCH_CLOSE_D, 0);
     widget_on(np.view, EVT_POINTER_DOWN, np_on_down, (void *)0);
     widget_on(np.view, EVT_POINTER_MOVE, np_on_move, (void *)0);
     widget_on(np.view, EVT_POINTER_UP, np_on_up, (void *)0);

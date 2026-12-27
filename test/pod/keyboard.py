@@ -171,7 +171,6 @@ def base_tests(ctx):
            and (DEFS['KB_FIELD_H'], DEFS['KB_CLEAR_W']) == (PK.FIELD_H, PK.FIELD_CLEAR_W) and [DEFS['KB_' + n] for n in ('NAME_Y', 'NAME_ROW', 'NAME_X', 'NAME_DY', 'NAME_FIELD_W', 'NAME_TW')] == [PK.NAME_Y, PK.NAME_ROW, PK.NAME_X, PK.NAME_DY, PK.NAME_FIELD_W, PK.NAME_TW]
            and [DEFS['KB_' + n] for n in ('CAT_Y', 'CAT_H', 'CAT_CHIP_Y', 'CAT_CHIP_H', 'CAT_SEP_Y', 'CAT_LEFT', 'CAT_RIGHT', 'CAT_PAD', 'CAT_GAP')] == [PK.CAT_Y, PK.CAT_H, PK.CAT_CHIP_Y, PK.CAT_CHIP_H, PK.CAT_SEP_Y, PK.CAT_LEFT, PK.CAT_RIGHT, PK.CAT_PAD, PK.CAT_GAP]
            and [DEFS['KB_' + n] for n in ('SFIELD_X', 'SFIELD_Y', 'SFIELD_W', 'SFIELD_H', 'SFIELD_R', 'SFIELD_MAG_X', 'SFIELD_MAG_Y', 'SFIELD_TEXT_X', 'SFIELD_TEXT_W', 'SFIELD_CLEAR_X', 'SFIELD_CLEAR_W')] == [PK.SFIELD_X, PK.SFIELD_Y, PK.SFIELD_W, PK.SFIELD_H, PK.SFIELD_R, PK.SFIELD_MAG_X, PK.SFIELD_MAG_Y, PK.SFIELD_TEXT_X, PK.SFIELD_TEXT_W, PK.SFIELD_CLEAR_X, PK.SFIELD_CLEAR_W]
-           and [DEFS['KB_' + n] for n in ('SCLOSE_X', 'SCLOSE_Y', 'SCLOSE_W', 'SCLOSE_H')] == [PK.SCLOSE_X, PK.SCLOSE_Y, PK.SCLOSE_W, PK.SCLOSE_H]
            and DEFS['KB_CAT_N'] == len(PK.CATS) == 4
            and DEFS['KB_WIN_H'] == 450, 'patch/keyboard.h and tools/pod_keyboard.py agree on every number')
     pad = node('kb_pad')
@@ -215,12 +214,7 @@ def base_tests(ctx):
            'the search fill is kb_capsule under the field: a rounded #1C1C1E bar, 300 x 36, with the magnifier')
     expect((card.x, card.y, card.w, card.h) == (10, 56, 300, 48) and card.get('visible') == 'false' and card.get('sensitive') == 'false' and [c.name for c in t.children].index('kb_card') < [c.name for c in t.children].index('kb_field'),
            'kb_card is the Sign In card\'s one row, hidden, under the field')
-    sclose = node('kb_search_close')
-    expect((sclose.x, sclose.y, sclose.w, sclose.h) == (PK.SCLOSE_X, PK.SCLOSE_Y, PK.SCLOSE_W, PK.SCLOSE_H) and sclose.get('visible') == 'false' and sclose.get('sensitive') == 'false'
-           and [sclose.get(f'style:{s}:icon') for s in ('normal', 'pressed')] == ['se_close', 'se_close_down']
-           and [c.name for c in t.children].index('kb_search_close') > [c.name for c in t.children].index('kb_field')
-           and [c.name for c in t.children].index('kb_search_close') < [c.name for c in t.children].index('kb_pad'),
-           'kb_search_close is the hidden m1plus Search round X after the field: the flat 36 px se_close disc in a 46 x 44 target')
+    expect(node('kb_search_close') is None, 'the keyboard search layout has no round X button after the field: only the inner clear disc')
     cats, cat_on, cat_off = node('kb_cats'), node('kb_cat_on'), node('kb_cat_off')
     expect((cats.x, cats.y, cats.w, cats.h) == (0, PK.CAT_Y, 320, PK.CAT_H) and cats.get('visible') == 'false' and cats.get('sensitive') == 'false'
            and cat_on.get('style:normal:font_size') == '16' and cat_on.get('style:normal:text_color') == '#1C1C1E'
@@ -542,29 +536,30 @@ def base_tests(ctx):
 
 
 def category_tests(ctx):
-    """The NetEase search mode on the keyboard page: keyboard_set_categories reflows the field, shows the always-present round X and the scrolling chips."""
+    """The NetEase search mode on the keyboard page: keyboard_set_categories moves the field between Back and Now Playing, with the chips row directly below it."""
     expect = ctx.expect
     m = opened()
     m.canvas = m.alloc(0x80)
     expect(m.call(PSYMS['keyboard_set_categories'], a0=0, a1=CANCEL, count=10_000_000) == 0
            and shown(m, 'kb_cats') == (1, 1) and geo(m, 'kb_cats') == (0, PK.CAT_Y, 320, PK.CAT_H)
-           and shown(m, 'kb_search_close') == (1, 1) and geo(m, 'kb_search_close') == (PK.SCLOSE_X, PK.SCLOSE_Y, PK.SCLOSE_W, PK.SCLOSE_H)
+           and 'kb_search_close' not in m.widgets
            and geo(m, 'kb_capsule') == (PK.SFIELD_X, PK.SFIELD_Y, PK.SFIELD_W, PK.SFIELD_H)
            and geo(m, 'kb_field') == (PK.SFIELD_X, PK.SFIELD_Y, PK.SFIELD_W, PK.SFIELD_H)
            and geo(m, 'kb_mag') == (PK.SFIELD_MAG_X, PK.SFIELD_MAG_Y, 16, 16)
            and geo(m, 'kb_hint')[:3] == (PK.SFIELD_TEXT_X, 0, PK.SFIELD_TEXT_W)
            and geo(m, 'kb_text')[:3] == (PK.SFIELD_TEXT_X, 0, PK.SFIELD_TEXT_W)
            and geo(m, 'kb_clear') == (PK.SFIELD_CLEAR_X, 0, PK.SFIELD_CLEAR_W, PK.SFIELD_H)
+           and shown(m, 'label_title')[0] == 0
            and any(c == ('widget_set_prop_int', m.widgets['kb_capsule'], 'style:normal:round_radius', PK.SFIELD_R) for c in m.calls),
-           'keyboard_set_categories reflows the field to m1plus Search geometry and shows the round X after it before any search')
-    expect(shown(m, 'kb_clear') == (0, 0) and shown(m, 'kb_search_close') == (1, 1),
-           'the inner clear disc shows only with text while the round X after the field is always present')
+           'keyboard_set_categories moves the field into the navbar between Back and Now Playing and hides the title before any search')
+    expect(shown(m, 'kb_clear') == (0, 0),
+           'the inner clear disc shows only with text; there is no round X outside the field')
     typ(m, 'A')
-    expect(field(m) == 'A' and shown(m, 'kb_clear') == (1, 1) and shown(m, 'kb_search_close') == (1, 1),
-           'typing shows the inner clear disc and keeps the round X')
+    expect(field(m) == 'A' and shown(m, 'kb_clear') == (1, 1),
+           'typing shows the inner clear disc')
     run_evt(m, 'kb_clear', O['EVT_CLICK'])
-    expect(field(m) == '' and shown(m, 'kb_clear') == (0, 0) and shown(m, 'kb_search_close') == (1, 1),
-           'the inner clear disc empties the field while the round X after the field stays')
+    expect(field(m) == '' and shown(m, 'kb_clear') == (0, 0),
+           'the inner clear disc empties the field and hides again')
     ev = m.paint_event()
     m.texts.clear(); m.text_styles.clear(); m.fills.clear()
     run_evt(m, 'kb_cats', O['EVT_AFTER_PAINT'], ev)
@@ -574,7 +569,7 @@ def category_tests(ctx):
            and any(f[0] == 0xffeae5e5 for f in m.fills) and any(f[0] == 0xff1e1c1c for f in m.fills)
            and any(f[0] == 0xff2e2c2e and f[1] == 0 and f[2] == PK.CAT_SEP_Y and f[3] == 320 and f[4] == 1 for f in m.fills)
            and all(r[1] < PK.CAT_H for r in texts.values()),
-           f'the keyboard category chips paint all four labels as m1plus Search pills with the separator line: Artists light with dark text ({m.texts})')
+           f'the keyboard category chips paint all four labels directly below the search field with the separator line: Artists light with dark text ({m.texts})')
     ax, ay, aw, ah = texts['Albums']
     tx, ty = ax + aw // 2, WIN_Y + PK.CAT_Y + ay + ah // 2
     ptr(m, 'kb_cats', 'down', tx, ty, 1000)
@@ -584,13 +579,9 @@ def category_tests(ctx):
     run_evt(m, 'kb_cats', O['EVT_AFTER_PAINT'], ev)
     selected = [t for (t, _), s in zip(m.texts, m.text_styles) if s == 'kb_cat_on']
     expect(selected == ['Albums'], f'the tapped category becomes the selected m1plus Search pill ({selected})')
-    m.calls = []
-    run_evt(m, 'kb_search_close', O['EVT_CLICK'])
-    expect(('navigator_back',) in m.calls and any(c[0] == 'on_backtoplayer_onclick' for c in m.calls),
-           'the round X after the field leaves the search keyboard, as m1plus Search\'s X does')
     m2 = opened()
     expect(m2.call(PSYMS['keyboard_set_categories'], a0=2, a1=0, count=10_000_000) == 0
-           and shown(m2, 'kb_cats') == (1, 1) and shown(m2, 'kb_search_close') == (1, 1),
+           and shown(m2, 'kb_cats') == (1, 1),
            'keyboard_set_categories accepts an initial Songs selection without a callback')
 
 

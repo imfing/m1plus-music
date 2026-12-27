@@ -198,10 +198,11 @@ then album, then song; open **...** and choose **Recent / Most Played / A–Z** 
 capped at 8 GB and automatically evicts the oldest or least-recently played songs (keeping the
 playing song and current queue while possible). Changing modes stops an unfinished stream cache
 but keeps existing cache files. Choose **Search** on the NetEase Cloud Music page to search online;
-the search page has **Artists**, **Albums**, **Songs** and **Playlists** tabs under the search box,
-starting on **Artists**, so you can choose a category before searching; the search box and tabs
-stay fixed at the top before and after searching, and the selected tab is a rounded pill. Tap
-the × in the search box to clear the query and type again. Only **Songs** shows Play and Shuffle;
+the search box sits at the top between Back and Now Playing, with **Artists**, **Albums**, **Songs**
+and **Playlists** tabs directly below it, starting on **Artists**, so you can choose a category
+before searching; the search box and tabs stay fixed before and after searching, and the selected
+tab is a rounded pill. Tap the × inside the search box (shown while there is text) to clear the
+query and type again. Only **Songs** shows Play and Shuffle;
 tapping a playlist, album or artist opens its page, and Back returns to the same search category.
 Songs can be played, liked or played from the cache.
 

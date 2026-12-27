@@ -95,7 +95,7 @@ static const struct kb_layer *kb_layer_of(int layer);
 
 static struct {
     void *win, *pad, *title, *field, *text, *hint, *caret, *clear, *stem, *pop, *pop_l;
-    void *capsule, *mag, *sclose;
+    void *capsule, *mag;
     void *key[KB_KEYS];
     void *shift, *shifton, *sym, *del, *mode, *space, *go, *lang;
     void *strip, *py, *sep, *cands, *chl, *item[KB_POOL];
@@ -1632,7 +1632,6 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
     kb.cat_off = embedded ? (void *)0 : kb_find("kb_cat_off");
     kb.capsule = embedded ? (void *)0 : kb_find("kb_capsule");
     kb.mag = embedded ? (void *)0 : kb_find("kb_mag");
-    kb.sclose = embedded ? (void *)0 : kb_find("kb_search_close");
     ok = (embedded || kb.title) && kb.pad && kb.text && kb.hint && kb.caret && kb.clear && kb.stem && kb.pop &&
          kb.pop_l && kb.shift && kb.shifton && kb.sym && kb.del && kb.mode && kb.space && kb.go && kb.lang &&
          kb.strip && kb.py && kb.sep && kb.cands && kb.chl && kb.acc && kb.acch;
@@ -1686,7 +1685,6 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
         widget_on(kb.cats, EVT_POINTER_ABORT, kb_cat_event, (void *)0);
         widget_on(kb.cats, EVT_AFTER_PAINT, kb_cat_paint, (void *)0);
     }
-    if (kb.sclose) widget_on(kb.sclose, EVT_CLICK, kb_on_back, (void *)0);
     zh.hot = -1;
     widget_set_text_utf8(kb.hint, placeholder ? placeholder : "");
     kb_load(initial);
@@ -1771,11 +1769,7 @@ static void kb_search_layout(void) {
         widget_move(kb.clear, KB_SFIELD_CLEAR_X, 0);
         widget_resize(kb.clear, KB_SFIELD_CLEAR_W, KB_SFIELD_H);
     }
-    if (kb.sclose) {
-        widget_move(kb.sclose, KB_SCLOSE_X, KB_SCLOSE_Y);
-        widget_resize(kb.sclose, KB_SCLOSE_W, KB_SCLOSE_H);
-        m1_show(kb.sclose, 1);
-    }
+    if (kb.title) widget_set_visible(kb.title, 0, 0);
     kb.tx = KB_SFIELD_TEXT_X, kb.tw = KB_SFIELD_TEXT_W, kb.cy = KB_CARET_Y;
     kb_refresh();
 }
