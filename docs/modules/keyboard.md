@@ -221,9 +221,9 @@ int keyboard_busy(void);
 ```
 
 `keyboard_set_categories` turns the keyboard page (not embedded keyboards) into the NetEase search
-screen: the title hides and `kb_capsule`/`kb_field` reflow to the 194x36 radius-18 capsule at
-(58, 7) in the navbar between Back and Now Playing; the magnifier moves to (12, 10), the 18 px
-text/hint to x 36 (122 px room) and the inner clear disc to x 158 (shown only with text; no round X
+screen: the title hides and `kb_capsule`/`kb_field` reflow to the 201x36 radius-18 capsule at
+(59, 7) in the navbar between Back and Now Playing; the magnifier moves to (12, 10), the 18 px
+text/hint to x 36 (129 px room) and the inner clear disc to x 165 (shown only with text; no round X
 outside the field). `kb_cats` at (0, 50, 320, 34) holds one scrolling row of 16 px chips
 **Artists** / **Albums** / **Songs** / **Playlists** (26 px high, 12 px padding, 6 px gaps, drag
 6 px, separator at y 32 / window 82; selected #E5E5EA pill with #1C1C1E text `kb_cat_on`,

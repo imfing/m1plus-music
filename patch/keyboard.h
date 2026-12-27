@@ -112,16 +112,16 @@ int keyboard_open(const char *title, const char *placeholder, const char *initia
 #define KB_FIELD_H 36
 #define KB_CLEAR_W 36 /* the clear button's touch area at the field's right end */
 /* NetEase search mode (keyboard_set_categories): the m1plus Search field between Back and Now Playing in the navbar, and one scrolling chip row below it */
-#define KB_SFIELD_X 58
+#define KB_SFIELD_X 59
 #define KB_SFIELD_Y 7
-#define KB_SFIELD_W 194
+#define KB_SFIELD_W 201
 #define KB_SFIELD_H 36
 #define KB_SFIELD_R 18
 #define KB_SFIELD_MAG_X 12
 #define KB_SFIELD_MAG_Y 10
 #define KB_SFIELD_TEXT_X 36
-#define KB_SFIELD_TEXT_W 122
-#define KB_SFIELD_CLEAR_X 158
+#define KB_SFIELD_TEXT_W 129
+#define KB_SFIELD_CLEAR_X 165
 #define KB_SFIELD_CLEAR_W 36
 #define KB_CAT_Y 50 /* the NetEase category chips view under the navbar; pills at 50, separator at 82 */
 #define KB_CAT_H 34

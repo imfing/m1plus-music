@@ -3081,14 +3081,15 @@ def ui_tests(ctx):
            and f('btn_more').x == 214 and f('btn_more').get('style:normal:icon') == 'pod_nav_more'
            and f('btn_more').get('style:pressed:icon') == 'pod_nav_more_down',
            'the small title ends at "..." (156 px), the large title keeps 296 px and there is no navbar Search button')
-    expect((sf.x, sf.y, sf.w, sf.h) == (58, 7, 194, 36) and sf.get('style:normal:round_radius') == '18' and sf.get('style:normal:bg_color') == '#1C1C1E'
+    expect((sf.x, sf.y, sf.w, sf.h) == (59, 7, 201, 36) and sf.get('style:normal:round_radius') == '18' and sf.get('style:normal:bg_color') == '#1C1C1E'
            and sf.get('visible') == 'false' and sf.get('sensitive') == 'false'
+           and sf.x - 50 == 269 - (sf.x + sf.w) == 9
            and [c.name for c in sf.children] == ['ne_sfield_mag', 'ne_sfield_hint', 'ne_sfield_text']
            and (f('ne_sfield_mag').x, f('ne_sfield_mag').y) == (12, 10)
-           and (sh.x, sh.w, st.x, st.w) == (36, 122, 36, 122)
-           and (sc.x, sc.y, sc.w, sc.h) == (216, 7, 36, 36) and sc.get('visible') == 'false'
+           and (sh.x, sh.w, st.x, st.w) == (36, 129, 36, 129)
+           and (sc.x, sc.y, sc.w, sc.h) == (224, 7, 36, 36) and sc.get('visible') == 'false'
            and 'ne_search_close' not in [w.name for w in tree.walk()],
-           'the hidden NetEase search field is the m1plus Search capsule between Back and Now Playing, with an inner clear button and no exterior X')
+           'the hidden NetEase search field is the largest m1plus Search capsule centered between Back (50) and the standalone Now Playing disc (269), 9 px clear on both sides, with an inner clear button and no exterior X')
     expect(f('label_chip_on').get('style:normal:text_color') == '#FFFFFF' and f('label_chip_on').get('style:normal:font_size') == '16'
            and f('label_chip_on').get('style:normal:text_align_h') == 'center' and f('label_chip_on').get('visible') == 'false'
            and f('label_chip_on').get('sensitive') == 'false',

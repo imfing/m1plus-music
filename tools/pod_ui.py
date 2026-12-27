@@ -3813,7 +3813,7 @@ def build_wifisec_page(page):
 
 
 def _nemusic_search_field():
-    """The NetEase search header's field (patch/nepage.c): m1plus Search's 194 x 36 capsule between Back and Now Playing in the
+    """The NetEase search header's field (patch/nepage.c): m1plus Search's 201 x 36 capsule between Back and Now Playing in the
     navbar, hidden on non-search frames; the payload shows it and sets the text, hint and inner clear button."""
     f = hidden(Widget('view', PK.SFIELD_X, PK.SFIELD_Y, PK.SFIELD_W, PK.SFIELD_H, [('name', 'ne_sfield')]))
     for st in STATES:

@@ -151,7 +151,7 @@ asset rules.
 - **Settings** (`m1plus_neset`): both states open it; **Audio Quality** and **Cache** pickers note
   "Caches played songs on the card, up to 8 GB.".
 - **Search** (signed in): Root row opens keyboard with last query; its m1plus field sits
-  between Back and Now Playing: 194 px radius-18 capsule (18 px text/placeholder, magnifier;
+  between Back and Now Playing: 201 px radius-18 capsule (18 px text/placeholder, magnifier;
   inner clear only with text). Title and `...` hide on search frames; Now Playing is a
   standalone disc. Below the navbar, 26 px pills (pad 12, gap 6, selected #E5E5EA/dark,
   unselected #1C1C1E/white; **Artists**/**Albums**/**Songs**/**Playlists**, default Artists;

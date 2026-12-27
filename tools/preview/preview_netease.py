@@ -199,10 +199,10 @@ def _artist_menu(s):
 def _search(s, cat):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
     _navbar(s, im, search=True)
-    PS.round_rect(im, 58, 7, 194, 36, 18, PS.PILL_RGB)
-    im.alpha_composite(s.img('qk_mag'), (58 + 12, 7 + 10))
-    s.text(im, 58 + 36, 7 + 18, 'Jay', 18, INK)
-    im.alpha_composite(s.img('qk_clear'), (58 + 194 - 36 + 10, 7 + 10))
+    PS.round_rect(im, 59, 7, 201, 36, 18, PS.PILL_RGB)
+    im.alpha_composite(s.img('qk_mag'), (59 + 12, 7 + 10))
+    s.text(im, 59 + 36, 7 + 18, 'Jay', 18, INK)
+    im.alpha_composite(s.img('qk_clear'), (59 + 201 - 36 + 10, 7 + 10))
     x = 12
     for i, (_value, label) in enumerate(SEARCH_CATS):
         text = tr(s, label)
