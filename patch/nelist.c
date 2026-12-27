@@ -16,7 +16,7 @@
 #define NE_LIST_OFFSET_MAX 1000000 /* neapi's offset limit (NE_LIST_MAX * 1000) */
 #define NE_LIST_FLAGS_MASK \
     (NE_BADGE_VIP | NE_BADGE_TRIAL | NE_BADGE_PLAYING | NE_ROW_LIKED | NE_ROW_OWNED | NE_ROW_SUBSCRIBED)
-#define NE_LIST_MAGIC "M1NL2"
+#define NE_LIST_MAGIC "M1NL3"
 
 typedef struct {
     char name[NE_LIST_NAME];
@@ -203,24 +203,29 @@ static void list_put(char *d, const char *s) {
 static int list_row_field(const char *s, unsigned cap) { return list_slen(s, cap, (unsigned *)0); }
 
 static int list_row_parse(char *line, unsigned len, ne_row_t *r) {
-    char *f[8];
-    if (list_fields(line, len, f, 8) != 8) return 0;
-    unsigned kind, flags, dur;
+    char *f[11];
+    if (list_fields(line, len, f, 11) != 11) return 0;
+    unsigned kind, flags, dur, plays, tracks, year;
     if (!list_parse_u(f[0], NE_ROW_ARTIST, &kind) || kind < NE_ROW_SONG) return 0;
     if (!list_parse_u(f[1], NE_LIST_FLAGS_MASK, &flags)) return 0;
-    if (!list_parse_u(f[2], 0xffffffffu, &dur)) return 0;
-    if (!list_row_field(f[3], NE_ID) || !list_row_field(f[4], NE_TITLE) || !list_row_field(f[5], NE_SUB) ||
-        !list_row_field(f[6], NE_SUB) || !list_row_field(f[7], NE_ART))
+    if (!list_parse_u(f[2], 0xffffffffu, &dur) || !list_parse_u(f[3], 0xffffffffu, &plays) ||
+        !list_parse_u(f[4], 0xffffffffu, &tracks) || !list_parse_u(f[5], 0xffffffffu, &year))
+        return 0;
+    if (!list_row_field(f[6], NE_ID) || !list_row_field(f[7], NE_TITLE) || !list_row_field(f[8], NE_SUB) ||
+        !list_row_field(f[9], NE_SUB) || !list_row_field(f[10], NE_ART))
         return 0;
     memset(r, 0, sizeof *r);
     r->kind = (unsigned char)kind;
     r->flags = (unsigned char)flags;
     r->duration_ms = dur;
-    list_put(r->id, f[3]);
-    list_put(r->title, f[4]);
-    list_put(r->sub, f[5]);
-    list_put(r->album, f[6]);
-    list_put(r->art, f[7]);
+    r->play_count = plays;
+    r->track_count = tracks;
+    r->year = year;
+    list_put(r->id, f[6]);
+    list_put(r->title, f[7]);
+    list_put(r->sub, f[8]);
+    list_put(r->album, f[9]);
+    list_put(r->art, f[10]);
     return 1;
 }
 
@@ -548,6 +553,7 @@ static int nl_save_locked(const char *key, const ne_list_cache_t *in) {
             !list_slen(r->album, NE_SUB, &l) || !list_slen(r->art, NE_ART, &l))
             return -1;
         need += list_udigits(r->kind) + 1 + list_udigits(r->flags) + 1 + list_udigits(r->duration_ms) + 1 +
+                list_udigits(r->play_count) + 1 + list_udigits(r->track_count) + 1 + list_udigits(r->year) + 1 +
                 ls_len(r->id) + 1 + ls_len(r->title) + 1 + ls_len(r->sub) + 1 + ls_len(r->album) + 1 + ls_len(r->art) +
                 1;
         if (need > NE_LIST_FILE_MAX) return -1;
@@ -580,6 +586,12 @@ static int nl_save_locked(const char *key, const ne_list_cache_t *in) {
         list_app_u(buf, cap, &at, r->flags);
         list_app_ch(buf, cap, &at, '\t');
         list_app_u(buf, cap, &at, r->duration_ms);
+        list_app_ch(buf, cap, &at, '\t');
+        list_app_u(buf, cap, &at, r->play_count);
+        list_app_ch(buf, cap, &at, '\t');
+        list_app_u(buf, cap, &at, r->track_count);
+        list_app_ch(buf, cap, &at, '\t');
+        list_app_u(buf, cap, &at, r->year);
         list_app_ch(buf, cap, &at, '\t');
         list_app_str(buf, cap, &at, r->id);
         list_app_ch(buf, cap, &at, '\t');

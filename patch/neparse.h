@@ -39,7 +39,7 @@ enum {
 typedef struct {
     unsigned char kind, flags;
     char id[NE_ID], title[NE_TITLE], sub[NE_SUB], album[NE_SUB], art[NE_ART];
-    unsigned duration_ms, play_count;
+    unsigned duration_ms, play_count, track_count, year;
 } ne_row_t;
 
 typedef struct {

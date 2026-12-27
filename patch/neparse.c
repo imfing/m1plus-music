@@ -256,6 +256,25 @@ static int ne_song_row(const char *o, unsigned ol, ne_row_t *r) {
     return 1;
 }
 
+/* A bounded non-negative count: absent, negative, malformed or overflowing values become 0. */
+static unsigned ne_count(const char *o, unsigned ol, const char *key) {
+    const char *v;
+    unsigned len;
+    if (ne_span(o, ol, key, &v, &len) != PJ_M_OTHER || !v || !len) return 0;
+    unsigned i = 0;
+    while (i < len && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r')) ++i;
+    if (i < len && v[i] == '-') return 0;
+    unsigned st = i;
+    unsigned long long x = 0;
+    while (i < len && v[i] >= '0' && v[i] <= '9') {
+        unsigned d = (unsigned)(v[i++] - '0');
+        if (x > (0xffffffffull - d) / 10) return 0;
+        x = x * 10 + d;
+    }
+    while (i < len && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r')) ++i;
+    return i == len && i > st ? (unsigned)x : 0;
+}
+
 /* A cover URL member: http(s) only, controls/userinfo/unsafe characters refused, plain HTTP upgraded to https. */
 static int ne_cover_url(const char *o, unsigned ol, const char *key, char *dst, unsigned cap) {
     const char *v;
@@ -375,6 +394,8 @@ static int ne_chart_row(const char *o, unsigned ol, ne_row_t *r) {
     if (!ne_str(o, ol, "name", r->title, sizeof r->title) || !r->title[0]) return 0;
     ne_str(o, ol, "updateFrequency", r->sub, sizeof r->sub);
     ne_secure_art(o, ol, "coverImgUrl", r->art, sizeof r->art);
+    r->play_count = ne_count(o, ol, "playCount");
+    r->track_count = ne_count(o, ol, "trackCount");
     return 1;
 }
 
@@ -384,10 +405,9 @@ static int ne_playlist_row(const char *o, unsigned ol, ne_row_t *r, int personal
     if (!ne_id(o, ol, "id", r->id, sizeof r->id)) return 0;
     ne_str(o, ol, "name", r->title, sizeof r->title);
     ne_str(o, ol, "copywriter", r->sub, sizeof r->sub);
-    if (!r->sub[0]) {
-        unsigned count = ne_uint(o, ol, "trackCount");
-        if (count) ne_u2s(count, r->sub, sizeof r->sub);
-    }
+    r->track_count = ne_count(o, ol, "trackCount");
+    r->play_count = ne_count(o, ol, "playCount");
+    if (!r->sub[0] && r->track_count) ne_u2s(r->track_count, r->sub, sizeof r->sub);
     ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art);
     if (personalized) return 1;
     unsigned st = ne_uint(o, ol, "specialType");
@@ -420,14 +440,15 @@ static int ne_search_playlist_row(const char *o, unsigned ol, ne_row_t *r) {
     const char *cr;
     unsigned crl;
     if (ne_obj(o, ol, "creator", &cr, &crl)) ne_str(cr, crl, "nickname", r->sub, sizeof r->sub);
-    if (!r->sub[0]) {
-        unsigned count = ne_uint(o, ol, "trackCount");
-        if (count) ne_u2s(count, r->sub, sizeof r->sub);
-    }
+    r->track_count = ne_count(o, ol, "trackCount");
+    r->play_count = ne_count(o, ol, "playCount");
+    if (!r->sub[0] && r->track_count) ne_u2s(r->track_count, r->sub, sizeof r->sub);
     if (!ne_cover_url(o, ol, "coverImgUrl", r->art, sizeof r->art))
         ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art);
     return 1;
 }
+
+static int ne_release_year(const char *o, unsigned ol);
 
 static int ne_album_row(const char *o, unsigned ol, ne_row_t *r) {
     memset(r, 0, sizeof *r);
@@ -454,6 +475,8 @@ static int ne_album_row(const char *o, unsigned ol, ne_row_t *r) {
     }
     if (!r->art[0] && !ne_cover_url(o, ol, "picUrl", r->art, sizeof r->art))
         ne_cover_url(o, ol, "coverImgUrl", r->art, sizeof r->art);
+    r->play_count = ne_count(o, ol, "playCount");
+    r->year = (unsigned)ne_release_year(o, ol);
     return 1;
 }
 
@@ -494,8 +517,7 @@ static int ne_release_year(const char *o, unsigned ol) {
 static int ne_artist_album_row(const char *o, unsigned ol, ne_row_t *r) {
     if (!ne_album_row(o, ol, r)) return 0;
     r->sub[0] = 0;
-    int year = ne_release_year(o, ol);
-    if (year) ne_u2s((unsigned)year, r->sub, sizeof r->sub);
+    if (r->year) ne_u2s(r->year, r->sub, sizeof r->sub);
     return 1;
 }
 

@@ -122,8 +122,8 @@ NE_SCOPE_DJ_HOT, NE_SCOPE_DJ_PROGRAMS, NE_SCOPE_SONG_DETAILS = 9, 10, 11
 NE_SCOPE_TOPLIST = 12
 NE_SCOPE_ARTISTS, NE_SCOPE_ARTIST_SONGS, NE_SCOPE_ARTIST_ALBUMS, NE_SCOPE_SEARCH = 13, 14, 15, 16
 NE_SCOPE_SEARCH_PLAYLISTS, NE_SCOPE_SEARCH_ALBUMS, NE_SCOPE_SEARCH_ARTISTS = 17, 18, 19
-ROW_SIZE, URL_SIZE, ROWS_SIZE = 684, 588, 20
-O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR, O_PLAY = 0, 1, 2, 34, 162, 290, 418, 676, 680
+ROW_SIZE, URL_SIZE, ROWS_SIZE = 692, 588, 20
+O_KIND, O_FLAGS, O_ID, O_TITLE, O_SUB, O_ALBUM, O_ART, O_DUR, O_PLAY, O_TRACKS, O_YEAR = 0, 1, 2, 34, 162, 290, 418, 676, 680, 684, 688
 
 
 def _s32(v):
@@ -144,7 +144,9 @@ def _row(m, base):
     return {'kind': raw[O_KIND], 'flags': raw[O_FLAGS], 'id': field(O_ID, 32), 'title': field(O_TITLE, 128),
             'sub': field(O_SUB, 128), 'album': field(O_ALBUM, 128), 'art': field(O_ART, 256),
             'dur': int.from_bytes(raw[O_DUR:O_DUR + 4], 'little'),
-            'plays': int.from_bytes(raw[O_PLAY:O_PLAY + 4], 'little')}
+            'plays': int.from_bytes(raw[O_PLAY:O_PLAY + 4], 'little'),
+            'tracks': int.from_bytes(raw[O_TRACKS:O_TRACKS + 4], 'little'),
+            'year': int.from_bytes(raw[O_YEAR:O_YEAR + 4], 'little')}
 
 
 def _url(m, base):
@@ -261,10 +263,28 @@ def parse_tests(ctx):
     expect(r == 1 and [x['id'] for x in rows] == ['1001', '1003'] and rows[1]['flags'] & NE_BADGE_VIP, 'recent songs parse from data.list[].data and keep the first of duplicate ids')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
 
+    # list metadata: track/play counts and album release year, bounded defaults
+    r, rows, trunc, out, p = _rows(m, scope('PLAYLISTS'), '{"code":200,"playlist":[{"id":1,"name":"Meta","userId":42,"subscribed":false,"specialType":0,"trackCount":12,"playCount":345,"picUrl":"https://p1.music.126.net/m"}]}')
+    expect(r == 1 and len(rows) == 1 and rows[0]['tracks'] == 12 and rows[0]['plays'] == 345,
+           f'playlist rows keep trackCount and playCount ({rows})')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    r, rows, trunc, out, p = _rows(m, scope('SEARCH_PLAYLISTS'), '{"code":200,"result":{"playlists":[{"id":2,"name":"Found","trackCount":7,"playCount":88,"creator":{"nickname":"C"}}]}}')
+    expect(r == 1 and len(rows) == 1 and rows[0]['tracks'] == 7 and rows[0]['plays'] == 88,
+           f'search playlist rows keep trackCount and playCount ({rows})')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    r, rows, trunc, out, p = _rows(m, scope('PLAYLISTS'), '{"code":200,"playlist":[{"id":3,"name":"Bad","userId":42,"subscribed":false,"trackCount":-5,"playCount":"x","picUrl":"https://p1.music.126.net/m"},{"id":4,"name":"Huge","userId":42,"subscribed":false,"trackCount":99999999999999999999,"playCount":4294967296,"picUrl":"https://p1.music.126.net/m"}]}')
+    expect(r == 1 and [(x['tracks'], x['plays']) for x in rows] == [(0, 0), (0, 0)],
+           f'missing, negative and overflowing playlist counts become 0 ({rows})')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+
     # albums, album tracks
-    r, rows, trunc, out, p = _rows(m, scope('ALBUMS'), '{"code":200,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://p1.music.126.net/alb/x"}]}')
-    expect(r == 1 and len(rows) == 1 and rows[0]['kind'] == NE_ROW_ALBUM and rows[0]['id'] == '77' and rows[0]['title'] == 'Album X' and rows[0]['sub'] == 'Artist X' and rows[0]['art'] == 'https://p1.music.126.net/alb/x',
-           'album sublist rows: name, artist and cover')
+    r, rows, trunc, out, p = _rows(m, scope('ALBUMS'), '{"code":200,"data":[{"id":77,"name":"Album X","artist":{"name":"Artist X"},"picUrl":"https://p1.music.126.net/alb/x","publishTime":1577836800000,"playCount":9}]}')
+    expect(r == 1 and len(rows) == 1 and rows[0]['kind'] == NE_ROW_ALBUM and rows[0]['id'] == '77' and rows[0]['title'] == 'Album X' and rows[0]['sub'] == 'Artist X' and rows[0]['art'] == 'https://p1.music.126.net/alb/x'
+           and rows[0]['year'] == 2020 and rows[0]['plays'] == 9,
+           'album sublist rows: name, artist, cover, year and playCount')
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    r, rows, trunc, out, p = _rows(m, scope('ALBUMS'), '{"code":200,"data":[{"id":78,"name":"Future","artist":{"name":"A"},"publishTime":32503680000000,"playCount":1}]}')
+    expect(r == 1 and rows[0]['year'] == 0, 'album publishTime outside 1000..2999 becomes year 0')
     m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
     r, rows, trunc, out, p = _rows(m, scope('ALBUM_TRACKS'), '{"code":200,"album":{"id":77},"songs":[' + SONG_A + ',' + SONG_B + ']}')
     expect(r == 1 and [x['title'] for x in rows] == ['Song A', 'Song B'], 'album details parse their songs into song rows')
@@ -7013,14 +7033,14 @@ def _list_file(key):
     return f'{NE_LIST_DIR}/{_fnv1a(key):08x}.lst'
 
 
-def _list_header(first_n=0, first_more=0, more=0, offset=0, truncated=0, row_count=0, key='k', magic='M1NL2', saved=1800000000):
+def _list_header(first_n=0, first_more=0, more=0, offset=0, truncated=0, row_count=0, key='k', magic='M1NL3', saved=1800000000):
     return f'{magic}\t{first_n}\t{first_more}\t{more}\t{offset}\t{truncated}\t{row_count}\t{saved}\t{key}\n'.encode()
 
 
 def _list_line(row):
     if isinstance(row, bytes):
         return row
-    return '\t'.join(str(row.get(k, '')) for k in ('kind', 'flags', 'dur', 'id', 'title', 'sub', 'album', 'art')).encode() + b'\n'
+    return '\t'.join(str(row.get(k, '')) for k in ('kind', 'flags', 'dur', 'plays', 'tracks', 'year', 'id', 'title', 'sub', 'album', 'art')).encode() + b'\n'
 
 
 def _list_row_bytes(row):
@@ -7033,6 +7053,9 @@ def _list_row_bytes(row):
         b = val.encode('utf-8') if isinstance(val, str) else bytes(val)
         out[off:off + len(b)] = b
     out[O_DUR:O_DUR + 4] = struct.pack('<I', row.get('dur', 0) & 0xffffffff)
+    out[O_PLAY:O_PLAY + 4] = struct.pack('<I', row.get('plays', 0) & 0xffffffff)
+    out[O_TRACKS:O_TRACKS + 4] = struct.pack('<I', row.get('tracks', 0) & 0xffffffff)
+    out[O_YEAR:O_YEAR + 4] = struct.pack('<I', row.get('year', 0) & 0xffffffff)
     return bytes(out)
 
 
@@ -7106,7 +7129,7 @@ def list_cache_tests(ctx):
     dirty_title = '你好\tWorld\nLine\r\x01End\x7f'
     clean_title = '你好 World Line  End '
     rows = [
-        {'kind': NE_ROW_SONG, 'flags': NE_BADGE_VIP | NE_ROW_LIKED, 'dur': 234567, 'id': '1001',
+        {'kind': NE_ROW_SONG, 'flags': NE_BADGE_VIP | NE_ROW_LIKED, 'dur': 234567, 'plays': 345, 'tracks': 12, 'year': 2020, 'id': '1001',
          'title': dirty_title, 'sub': '歌手', 'album': '专辑', 'art': 'https://p1.music.126.net/封面?a=1&b=2'},
         {'kind': NE_ROW_PLAYLIST, 'flags': NE_ROW_SUBSCRIBED, 'dur': 0, 'id': 'p/2',
          'title': '', 'sub': '', 'album': '', 'art': ''},
@@ -7117,11 +7140,12 @@ def list_cache_tests(ctx):
     expect(_list_save(m, key, st) == 0, 'ne_list_save writes a nonempty list cache')
     path = _list_file(key)
     content = m.fs.get(path, b'')
-    expect(path in m.fs and content.startswith(b'M1NL2\t2\t1\t-1\t50\t1\t3\t' + str(m.wall).encode() + b'\t' + key.encode() + b'\n'),
+    expect(path in m.fs and content.startswith(b'M1NL3\t2\t1\t-1\t50\t1\t3\t' + str(m.wall).encode() + b'\t' + key.encode() + b'\n'),
            f'cache path is the key hash and the header carries metadata, saved time and the exact key ({content[:100]!r})')
     expect(clean_title.encode() in content
-           and content.split(b'\n')[1].split(b'\t')[4] == clean_title.encode(),
-           f'saved strings replace controls with spaces and keep UTF-8 ({content.splitlines()[1]!r})')
+           and content.split(b'\n')[1].split(b'\t')[7] == clean_title.encode()
+           and content.split(b'\n')[1].split(b'\t')[3:6] == [b'345', b'12', b'2020'],
+           f'saved strings replace controls with spaces, keep UTF-8 and carry play/track/year fields ({content.splitlines()[1]!r})')
     out = _list_out(m, 0xaa)
     expect(_list_load(m, key, out) == 1, 'ne_list_load reads the cache back')
     got = _list_read(m, out)
@@ -7131,8 +7155,9 @@ def list_cache_tests(ctx):
            and got['rows'][0]['sub'] == '歌手' and got['rows'][0]['album'] == '专辑'
            and got['rows'][0]['art'] == 'https://p1.music.126.net/封面?a=1&b=2' and got['rows'][0]['flags'] == NE_BADGE_VIP | NE_ROW_LIKED
            and got['rows'][0]['kind'] == NE_ROW_SONG and got['rows'][0]['dur'] == 234567
+           and got['rows'][0]['plays'] == 345 and got['rows'][0]['tracks'] == 12 and got['rows'][0]['year'] == 2020
            and got['rows'][1] == {'kind': NE_ROW_PLAYLIST, 'flags': NE_ROW_SUBSCRIBED, 'id': 'p/2', 'title': '',
-                                  'sub': '', 'album': '', 'art': '', 'dur': 0, 'plays': 0}
+                                  'sub': '', 'album': '', 'art': '', 'dur': 0, 'plays': 0, 'tracks': 0, 'year': 0}
            and got['rows'][2]['kind'] == NE_ROW_ARTIST and got['rows'][2]['dur'] == 987654321,
            f'loaded rows and pagination metadata match exactly after sanitization ({got})')
     ptr = got['rows_ptr']
@@ -7183,21 +7208,24 @@ def list_cache_tests(ctx):
     valid = _list_header(first_n=1, first_more=0, more=0, offset=0, truncated=0, row_count=1, key='bad') + _list_line(good_row)
     bad_files = [
         ('empty', b''),
-        ('wrong magic', _list_header(key='bad', magic='M1NL3') + _list_line(good_row)),
+        ('wrong magic', _list_header(key='bad', magic='M1NL2') + _list_line(good_row)),
         ('missing newline', _list_header(row_count=0, key='bad')[:-1]),
-        ('missing fields', b'M1NL2\t0\t0\t0\n'),
+        ('missing fields', b'M1NL3\t0\t0\t0\n'),
         ('key mismatch', valid.replace(b'bad\n', b'other\n', 1)),
         ('row count too small', _list_header(row_count=0, key='bad') + _list_line(good_row)),
         ('row count too large', _list_header(row_count=1, key='bad')),
         ('bad kind', _list_header(first_n=1, row_count=1, key='bad') + _list_line({**good_row, 'kind': 0})),
         ('bad kind high', _list_header(first_n=1, row_count=1, key='bad') + _list_line({**good_row, 'kind': 7})),
         ('bad flags', _list_header(first_n=1, row_count=1, key='bad') + _list_line({**good_row, 'flags': 0x40})),
-        ('negative duration', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t-1\t7\tok\ts\ta\tu\n')),
-        ('overflow duration', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t4294967296\t7\tok\ts\ta\tu\n')),
-        ('overlong title', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\t' + b'x' * 128 + b'\ts\ta\tu\n')),
-        ('overlong art', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\tok\ts\ta\t' + b'x' * 256 + b'\n')),
-        ('control in row', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\tok\x01\ts\ta\tu\n')),
-        ('cr in row', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t7\tok\rs\ta\tu\n')),
+        ('negative duration', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t-1\t0\t0\t0\t7\tok\ts\ta\tu\n')),
+        ('overflow duration', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t4294967296\t0\t0\t0\t7\tok\ts\ta\tu\n')),
+        ('overflow plays', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t4294967296\t0\t0\t7\tok\ts\ta\tu\n')),
+        ('negative tracks', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t0\t-1\t0\t7\tok\ts\ta\tu\n')),
+        ('overflow year', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t0\t0\t4294967296\t7\tok\ts\ta\tu\n')),
+        ('overlong title', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t0\t0\t0\t7\t' + b'x' * 128 + b'\ts\ta\tu\n')),
+        ('overlong art', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t0\t0\t0\t7\tok\ts\ta\t' + b'x' * 256 + b'\n')),
+        ('control in row', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t0\t0\t0\t7\tok\x01\ts\ta\tu\n')),
+        ('cr in row', _list_header(first_n=1, row_count=1, key='bad') + _list_line(b'1\t0\t0\t0\t0\t0\t7\tok\rs\ta\tu\n')),
         ('bad first_n', _list_header(first_n=2, row_count=1, key='bad') + _list_line(good_row)),
         ('bad first_more', _list_header(first_n=1, first_more=2, row_count=1, key='bad') + _list_line(good_row)),
         ('bad more', _list_header(first_n=1, more=-2, row_count=1, key='bad') + _list_line(good_row)),
@@ -7462,7 +7490,7 @@ def _list_files(m):
 def _list_cache_info(m, path):
     raw = bytes(m.fs[path])
     head = raw.split(b'\n', 1)[0].decode('latin-1').split('\t')
-    assert len(head) == 9 and head[0] == 'M1NL2', f'bad list cache header in {path}: {head}'
+    assert len(head) == 9 and head[0] == 'M1NL3', f'bad list cache header in {path}: {head}'
     return {'raw': raw, 'first_n': int(head[1]), 'first_more': int(head[2]), 'more': int(head[3]),
             'offset': int(head[4]), 'truncated': int(head[5]), 'row_count': int(head[6]), 'saved': int(head[7]), 'key': head[8]}
 
@@ -7890,7 +7918,7 @@ def list_cache_ui_tests(ctx):
            'a corrupt cache is a miss and the bad file is unlinked')
     expect(step_job(mcor) == 1, 'the corrupt-cache list requests fresh rows')
     page_tick(mcor)
-    expect('Rec 0' in paint_text(mcor) and pc in mcor.fs and mcor.fs[pc].startswith(b'M1NL2\t'),
+    expect('Rec 0' in paint_text(mcor) and pc in mcor.fs and mcor.fs[pc].startswith(b'M1NL3\t'),
            'the fresh response replaces the corrupt cache with a valid file')
 
     # ---- local like flag is UI-only: paging append saves cache and equal refresh keeps cached pages
