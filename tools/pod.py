@@ -1347,6 +1347,7 @@ def compile_payload(out, demo_path, tag=TAG):
     keep += ['--undefined=' + n for n in NE_KEEP]
     keep += ['--undefined=bk_mp4_index_kb', '--undefined=bk_parse_meminfo', '--undefined=bk_natcmp']   # (helpers of the Audiobooks model, patch/bkmodel.c, that test/pod/bkmodel.py calls on their own: the page reaches them through bk_load_parts and bk_mp4_fits)
     keep.append('--undefined=tl_play_status')
+    keep += ['--undefined=vs_counts', '--undefined=vs_plain']   # used by the NetEase list card; tests call them directly
     run(LD, '-m', 'elf32ltsmip', '--gc-sections', '-T', os.path.join(PATCH, 'link.ld'),
         '-e', 'm1plus_home_click', '--undefined=m1plus_home_click', '--undefined=stock_home_click_trampoline',
         # Navidrome downloads (patch/sbdl.c): kept until the pages that call them land (ND-10); the tests run them

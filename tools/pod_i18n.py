@@ -1351,6 +1351,8 @@ TEXT = dict([
     _t('Episodes', '单集', '單集', 'エピソード', '에피소드', 'Épisodes', 'Folgen', 'Episodios', 'Episodi', 'ตอน', 'Odcinki', 'Выпуски', 'Випуски'),
     _t('Playback Speed', '播放速度', '播放速度', '再生速度', '재생 속도', 'Vitesse de lecture', 'Wiedergabetempo', 'Velocidad', 'Velocità di riproduzione', 'ความเร็วในการเล่น', 'Prędkość odtwarzania', 'Скорость', 'Швидкість відтворення'),
     _t('Episode Order', '节目顺序', '節目順序', 'エピソードの順序', '에피소드 순서', 'Ordre', 'Reihenfolge', 'Orden', 'Ordine', 'ลำดับตอน', 'Kolejność', 'Порядок', 'Порядок'),   # (the row shares its line with a value: the longer wordings of fr, de, es, it, pl, ru and uk are cut to one word, as the Region row's)
+    _t('Most First', '最多优先', '最多優先', '多い順', '많은순', 'Plus nombreux', 'Meiste zuerst', 'Más primero', 'Più prima', 'มากสุดก่อน', 'Najwięcej', 'Сначала больше', 'Спочатку більше'),
+    _t('Fewest First', '最少优先', '最少優先', '少ない順', '적은순', 'Moins nombreux', 'Wenigste zuerst', 'Menos primero', 'Meno prima', 'น้อยสุดก่อน', 'Najmniej', 'Сначала меньше', 'Спочатку менше'),
     _t('Newest First', '最新优先', '最新優先', '新しい順', '최신순', 'Plus récents', 'Neueste zuerst', 'Más recientes', 'Più recenti', 'ใหม่สุดก่อน', 'Najnowsze', 'Сначала новые', 'Спочатку нові'),
     _t('Oldest First', '最早优先', '最舊優先', '古い順', '오래된순', 'Plus anciens', 'Älteste zuerst', 'Más antiguos', 'Più vecchi', 'เก่าสุดก่อน', 'Najstarsze', 'Сначала старые', 'Спочатку старі'),
     _t('Search Episodes', '搜索节目', '搜尋節目', 'エピソードを検索', '에피소드 검색', 'Chercher des épisodes', 'Folgen durchsuchen', 'Buscar episodios', 'Cerca episodi', 'ค้นหาตอน', 'Szukaj odcinków', 'Поиск выпусков', 'Пошук випусків'),   # (the field of the Show page's search inside the show, patch/pcfind.c; machine translations, unreviewed)

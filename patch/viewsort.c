@@ -66,6 +66,7 @@ int vs_bind(vs_t *v, void *win, int (*item)(void *, void *), int (*scrim)(void *
     int i;
     memset(v, 0, sizeof *v);
     v->dated = 1u << 2 | 1u << 3;
+    v->plain = -1;
     v->scrim = widget_lookup(win, "vs_scrim", 1);
     v->card = widget_lookup(win, "vs_card", 1);
     v->hair = widget_lookup(win, "vs_hair", 1);
@@ -96,19 +97,24 @@ int vs_bind(vs_t *v, void *win, int (*item)(void *, void *), int (*scrim)(void *
     return 0;
 }
 
-/* The direction line of the ticked sort row: Title and Artist read A-Z, Recently Added and Year newest first (v->dated); `rev` is the other way. */
+static const char *const VS_DIRS[6] = {"A–Z", "Z–A", "Newest First", "Oldest First", "Most First", "Fewest First"};
+
+/* The direction line of the ticked sort row: Title and Artist read A-Z, Recently Added and Year newest first (v->dated), count rows Most/Fewest First (v->counts); `rev` is the other way. */
 static const char *vs_dir(const vs_t *v, int sort, int rev) {
-    if (!(v->dated >> sort & 1)) return rev ? "Z–A" : "A–Z";
-    return rev ? "Oldest First" : "Newest First";
+    if (v->counts >> sort & 1) return VS_DIRS[4 + !!rev];
+    if (!(v->dated >> sort & 1)) return VS_DIRS[rev ? 1 : 0];
+    return VS_DIRS[rev ? 3 : 2];
 }
 
 void vs_dated(vs_t *v, unsigned rows) { v->dated = rows & VS_ALL_SORTS; }
+void vs_counts(vs_t *v, unsigned rows) { v->counts = rows & VS_ALL_SORTS; }
+void vs_plain(vs_t *v, int row) { v->plain = row >= 0 && row < VS_SORTS ? row : -1; }
 
 void vs_cols(vs_t *v, int cols) { v->cols = cols >= 2 && cols <= 4 ? cols : 0; }
 
 /* The grey line under the ticked row k: a sort row's direction, or the Grid row's size; NULL for a row with one line. */
 static void *vs_line(const vs_t *v, int k) {
-    if (k == v->sort && k < VS_SORTS) return v->sub[k];
+    if (k == v->sort && k < VS_SORTS && k != v->plain) return v->sub[k];
     return k == VS_SORTS && v->gshow ? v->gsub : (void *)0;
 }
 
@@ -186,9 +192,9 @@ void vs_menu(vs_t *v, int on, int sort, int rev, int list) {
         v->sort = sort, v->rev = rev;
         for (i = 0; i < VS_SORTS; ++i) {
             widget_set_visible(v->tick[i], i == sort, 0);
-            widget_set_visible(v->sub[i], i == sort, 0);
+            widget_set_visible(v->sub[i], i == sort && i != v->plain, 0);
         }
-        widget_set_tr_text(v->sub[sort], vs_dir(v, sort, rev));
+        if (sort != v->plain) widget_set_tr_text(v->sub[sort], vs_dir(v, sort, rev));
         v->gshow = v->gsub && v->cols && !list;
         if (v->gsub) {
             widget_set_visible(v->gsub, v->gshow, 0);

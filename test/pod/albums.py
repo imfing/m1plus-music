@@ -1783,6 +1783,23 @@ def sort_card_tests(ctx):
         m.click('vs_item5')
         expect(not [c for c in m.calls if c[0] in ('widget_resize', 'rename')] and m.fs[ALBUMS_FILE] == b'0\n' and vis(m, 'vs_card') == (0, 0),
                'a tap on the ticked List changes nothing and closes the card')
+    # plain and count direction lines: Default hides its line, count rows read Most/Fewest First, dated rows keep Newest/Oldest First
+    m = sort_machine()
+    v = m.alloc(0x100)
+    m.setword(STACK + 16, O['VS_ALL_SORTS'] | O['VS_WITH_VIEWS'] | O['VS_WITH_SELECT'])
+    expect(m.call(PSYMS['vs_bind'], a0=v, a1=0, a2=0, a3=0, count=10_000_000) == 0, 'a case card binds to the albums asset')
+    m.call(PSYMS['vs_counts'], a0=v, a1=1 << 2, count=2_000_000)
+    m.call(PSYMS['vs_plain'], a0=v, a1=0, count=2_000_000)
+    def menu(sort, rev):
+        m.setword(STACK + 16, 1)
+        m.calls = []
+        m.call(PSYMS['vs_menu'], a0=v, a1=1, a2=sort, a3=rev, count=10_000_000)
+        return [utf8(c[2]) for c in m.calls if c[0] == 'widget_set_tr_text' and c[1] == m.widgets[f'vs_sub{sort}']]
+    menu(0, 0)
+    expect(vis(m, 'vs_sub0')[0] == 0, 'the plain Default row has no direction line')
+    expect(menu(2, 0)[-1] == 'Most First' and menu(2, 1)[-1] == 'Fewest First', 'a count row reads Most First and reverses to Fewest First')
+    expect(menu(3, 0)[-1] == 'Newest First' and menu(3, 1)[-1] == 'Oldest First', 'a dated row keeps Newest/Oldest First')
+    expect(menu(1, 0)[-1] == 'A–Z' and menu(1, 1)[-1] == 'Z–A', 'an ordinary text row keeps A–Z / Z–A')
     wall_card(ctx, mk)
     # Search; a late card event after the page closed does nothing
     m = sort_machine(); open_grid(m)

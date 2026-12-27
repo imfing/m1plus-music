@@ -21,6 +21,8 @@ typedef struct {
     int bare; /* sort row 0's top border (the hairline between the groups) is off: no view rows above it */
     unsigned
         dated; /* the sort rows whose direction line reads Newest First / Oldest First (bit i = row i); the others read A-Z / Z-A. vs_bind sets rows 2 and 3 (Recently Added, Year); a page changes it with vs_dated */
+    unsigned counts; /* the sort rows whose direction line reads Most First / Fewest First (bit i = row i) */
+    int plain; /* the sort row with no direction line (Default), or -1 */
     void *
         gsub; /* the Grid row's grey line (vs_sub4, the Albums asset only; NULL elsewhere): "N Columns" while the grid is the view and the page set cols */
     int cols; /* the grid's size the page told (vs_cols): 0 none */
@@ -37,6 +39,9 @@ int vs_bind(vs_t *v, void *win, int (*item)(void *, void *), int (*scrim)(void *
 void vs_offer(vs_t *v, unsigned mask);
 /* The sort rows whose direction line is Newest First / Oldest First (bit i = sort row i; the default, rows 2 and 3, is the Albums page's). The Songs page: row 3 alone. Call after vs_bind, before the card opens. */
 void vs_dated(vs_t *v, unsigned rows);
+/* The sort rows whose direction line is Most First / Fewest First, and the plain row with no direction line (Default; -1 none). Call after vs_bind. */
+void vs_counts(vs_t *v, unsigned rows);
+void vs_plain(vs_t *v, int row);
 /* Opens (on) or closes the card: the tick on sort row `sort` with its direction line (`rev` = reversed from the order's default: Z-A, Oldest First), the tick on the current view (`list`), the width
  * fitted to the language again. */
 void vs_menu(vs_t *v, int on, int sort, int rev, int list);
