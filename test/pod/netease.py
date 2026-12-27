@@ -10552,7 +10552,392 @@ def audit2_fix_tests(ctx):
            'an overflowing import fails, keeps its file and leaves the old cookie')
 
 
+def view_sort_tests(ctx):
+    """NetEase list view/sort state and display order (patch/nepage.c): controls, card labels/directions, orders, mapping and paging."""
+    expect = ctx.expect
+    import calendar
+    ROW, TY = O['LIST_ROW_H'], O['LIST_TITLE_Y']
+    TOP_M, TOP_S = 60, O['SG_TOP']
+
+    def year_ms(y): return calendar.timegm((y, 1, 1, 0, 0, 0)) * 1000
+
+    def pl(i, name, tracks=0, plays=0, owned=True, special=0):
+        return {'id': i, 'name': name, 'userId': 42 if owned else 7, 'subscribed': not owned, 'specialType': special,
+                'trackCount': tracks, 'playCount': plays, 'picUrl': f'https://p1.music.126.net/p{i}'}
+
+    def al(i, name, artist='', year=0, plays=0):
+        d = {'id': i, 'name': name, 'artist': {'name': artist}, 'picUrl': f'https://p1.music.126.net/al{i}', 'playCount': plays}
+        if year: d['publishTime'] = year_ms(year)
+        return d
+
+    def song(i, name, artist='', album=''):
+        d = {'id': i, 'name': name, 'dt': 60000, 'fee': 0, 'al': {'name': album, 'picUrl': f'https://p1.music.126.net/s{i}'}}
+        if artist: d['ar'] = [{'name': artist}]
+        return d
+
+    pl_rows = [pl(1, 'Zeta', 5, 100), pl(2, 'alpha', 20, 50), pl(3, 'Beta', 20, 900), pl(4, 'The Delta', 0, 50)]
+    al_rows = [al(1, 'Zeta', 'Bob', 2005, 100), al(2, 'alpha', 'alice', 2010, 200), al(3, 'Beta', '', 0, 300),
+               al(4, 'The Delta', 'Carol', 1999, 400), al(5, 'Gamma', 'alice', 2010, 500), al(6, '', '', 0, 600)]
+    song_rows = [song(11, 'Zeta', 'Bob', 'b-alb'), song(12, 'Gamma', 'alice', 'a-alb'), song(13, 'alpha', 'alice', 'a-alb'),
+                 song(14, 'Beta', '', ''), song(15, 'The Delta', 'Carol', 'c-alb')]
+
+    def make_route(cfg):
+        base = _page_route(cfg.get('state', {}))
+        calls = cfg.setdefault('calls', {})
+
+        def ans(req):
+            url, form = req['url'], form_dict(req)
+            if url.endswith('/api/song/enhance/player/url/v1'):
+                return _url_answer(_url_ids(req))
+            if url.endswith('/api/personalized/playlist'):
+                calls['personalized'] = calls.get('personalized', 0) + 1
+                return _body({'code': 200, 'result': cfg.get('personalized', pl_rows)})
+            if url.endswith('/api/user/playlist'):
+                off = int(form.get('offset', '0'))
+                calls['playlists'] = calls.get('playlists', []) + [off]
+                pages = cfg.get('playlist_pages')
+                if pages is not None:
+                    if off not in pages:
+                        return _body({'code': 200, 'playlist': [], 'more': False, 'hasMore': False})
+                    rows, more = pages[off]
+                    return _body({'code': 200, 'playlist': rows, 'more': more, 'hasMore': more})
+                return _body({'code': 200, 'playlist': cfg.get('playlists', pl_rows), 'more': False, 'hasMore': False})
+            if url.endswith('/api/album/sublist'):
+                return _body({'code': 200, 'data': cfg.get('albums', al_rows), 'more': False, 'hasMore': False})
+            if url.endswith('/api/v1/artist/list'):
+                return _body({'code': 200, 'artists': [{'id': 71, 'name': 'Artist A', 'picUrl': 'https://p1.music.126.net/ar'}], 'more': False})
+            if url.endswith('/api/artist/albums/71'):
+                return _body({'code': 200, 'hotAlbums': cfg.get('artist_albums', al_rows), 'more': False, 'hasMore': False})
+            if url.endswith('/api/v3/discovery/recommend/songs'):
+                return _body({'code': 200, 'data': {'dailySongs': cfg.get('daily', song_rows)}})
+            if url.endswith('/api/v6/playlist/detail'):
+                pid = form.get('id', '')
+                tracks = cfg.get('detail', {}).get(pid, song_rows)
+                return _body({'code': 200, 'playlist': {'trackCount': len(tracks), 'trackIds': [], 'tracks': tracks}})
+            if '/api/v1/album/' in url:
+                return _body({'code': 200, 'album': {'id': 77}, 'songs': cfg.get('album_songs', song_rows)})
+            if url.endswith('/api/search/get'):
+                return _body({'code': 200, 'result': {'songs': [], 'hasMore': False}})
+            return base(req)
+        return ans
+
+    def open_page(cfg):
+        return _open_logged(make_route(cfg))
+
+    def enter(m, l1, row):
+        page_tap(m, text_y(m, l1))
+        page_tap(m, text_y(m, row))
+
+    def load(m, want=1):
+        r = m.call(PSYMS['ne_api_step'], count=200_000_000)
+        if want is not None: expect(r == want, f'the list request returns {want} ({r})')
+        page_tick(m)
+
+    def open_list(cfg, which):
+        m = open_page(cfg)
+        if which == 'pl':
+            enter(m, 'My Music', 'Created Playlists')
+        elif which == 'recommended':
+            enter(m, 'Recommendations', 'Recommended Playlists')
+        elif which == 'al':
+            enter(m, 'My Music', 'Albums')
+        else:
+            enter(m, 'Recommendations', 'Daily Recommendations')
+        load(m)
+        return m
+
+    def card_open(m):
+        if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+
+    def close_card(m):
+        if vis(m, 'vs_card')[0]: m.click('btn_sort')
+
+    def labels(m): return [m.wtext.get(m.widgets[f'vs_label{i}']) for i in range(4)]
+
+    def ticks(m): return [m.props.get((m.widgets[f'vs_tick{i}'], 'visible'), 0) for i in range(6)]
+
+    def sub_text(m, i):
+        return m.wtext.get(m.widgets[f'vs_sub{i}']) if vis(m, f'vs_sub{i}')[0] else None
+
+    def pick(m, row, rev=False):
+        card_open(m); m.click('vs_item0')
+        if row:
+            card_open(m); m.click(f'vs_item{row}')
+            if rev:
+                card_open(m); m.click(f'vs_item{row}')
+
+    def rows_of(m, names, top=TOP_M, off=0, style=('label_row_title', 'label_grid_title')):
+        texts, styles, _, _ = page_paint(m, off)
+        pos, order = {}, []
+        for (t, rc), st in zip(texts, styles):
+            if st in style and t in names:
+                idx = (rc[1] + off - top - TY) // ROW
+                pos[t] = (idx, rc[1], rc[0])
+                order.append((idx, rc[0], t))
+        return pos, [t for _, _, t in sorted(order)]
+
+    def order(m, names, top=TOP_M, off=0):
+        return rows_of(m, names, top=top, off=off)[1]
+
+    # 1. applicability: applicable lists show the View & Sort button and fit the small title to 110; excluded levels keep 156
+    m = open_page({})
+    expect(vis(m, 'btn_sort') == (0, 0) and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_VIEW_X'] - O['NAV_TITLE_X'] == 156,
+           'root hides the sort button and keeps the 156 px title room')
+    page_tap(m, text_y(m, 'Cached Songs'))
+    expect(vis(m, 'btn_sort') == (0, 0) and m.props.get((m.widgets['label_title'], 'w')) == 156,
+           'Cached Songs hides the sort button and keeps the 156 px title room')
+    for kind, cfg, nav in (('pl', {}, ('My Music', 'Created Playlists')), ('rec', {}, ('Recommendations', 'Recommended Playlists')),
+                          ('al', {}, ('My Music', 'Albums')), ('daily', {}, ('Recommendations', 'Daily Recommendations'))):
+        m = open_page(cfg)
+        enter(m, *nav); load(m)
+        expect(vis(m, 'btn_sort') == (1, 1) and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_CF_X'] - O['NAV_TITLE_X'] == 110,
+               f'{kind}: an applicable list shows btn_sort and the 110 px small title room')
+    m = open_page({})
+    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Search'))
+    kb = next(t for t in m.trap_log if t[0] == 'kb')
+    m.call(kb[4], a0=m.cstr('q'), count=80_000_000)
+    load(m, want=None)
+    expect(vis(m, 'btn_sort') == (0, 0) and not shows(m, 'label_title') and shows(m, 'ne_sfield'),
+           'search results hide the sort button, the small title and keep the search field')
+
+    # 2. card labels, ticks and direction lines per group
+    m = open_page({'personalized': pl_rows}); enter(m, 'Recommendations', 'Recommended Playlists'); load(m)
+    m.click('btn_sort')
+    expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'vs_scrim') == (1, 1), 'btn_sort opens the card and scrim')
+    expect(labels(m) == ['Default', 'Title', 'Tracks', 'Plays']
+           and all(vis(m, f'vs_item{i}')[0] == 1 for i in (0, 1, 2, 3, 4, 5))
+           and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_item7')[0] == 0,
+           f'the playlist card labels and offers its four sorts and Grid/List only ({labels(m)})')
+    expect(ticks(m) == [1, 0, 0, 0, 1, 0] and all(sub_text(m, i) is None for i in range(4)),
+           f'the playlist card starts on Default and Grid, with no direction line under Default ({ticks(m)})')
+    m.click('vs_item2')
+    expect(vis(m, 'vs_card') == (0, 0) and vis(m, 'vs_scrim') == (0, 0), 'a sort row closes the card')
+    card_open(m)
+    expect(ticks(m) == [0, 0, 1, 0, 1, 0] and sub_text(m, 2) == 'Most First', 'Tracks ticks and reads Most First')
+    m.click('vs_item2'); card_open(m)
+    expect(sub_text(m, 2) == 'Fewest First', 'tapping the ticked Tracks row reverses it to Fewest First')
+    m.click('vs_item3'); card_open(m)
+    expect(sub_text(m, 3) == 'Most First', 'Plays reads Most First')
+    m.click('vs_item0'); card_open(m)
+    expect(ticks(m) == [1, 0, 0, 0, 1, 0] and sub_text(m, 0) is None, 'Default is plain and clears the reverse')
+    m.click('vs_item0'); card_open(m)
+    expect(ticks(m) == [1, 0, 0, 0, 1, 0] and sub_text(m, 0) is None, 'tapping Default again keeps it plain')
+    m.click('btn_sort')
+    expect(vis(m, 'vs_card') == (0, 0), 'btn_sort again closes the card')
+    m.click('btn_sort'); m.click('vs_scrim')
+    expect(vis(m, 'vs_card') == (0, 0), 'the scrim closes the card')
+    m.click('btn_sort'); m.click('btn_more')
+    expect(vis(m, 'vs_card') == (0, 0) and vis(m, 'rp_card') == (1, 1), 'opening the popup closes the card first')
+
+    m = open_page({'albums': al_rows}); enter(m, 'My Music', 'Albums'); load(m)
+    card_open(m)
+    expect(labels(m) == ['Default', 'Title', 'Artist', 'Year']
+           and all(vis(m, f'vs_item{i}')[0] == 1 for i in (0, 1, 2, 3, 4, 5))
+           and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_item7')[0] == 0,
+           f'the album card labels Default/Title/Artist/Year and offers Grid/List ({labels(m)})')
+    m.click('vs_item3'); card_open(m)
+    expect(sub_text(m, 3) == 'Newest First', 'Year reads Newest First')
+    m.click('vs_item3'); card_open(m)
+    expect(sub_text(m, 3) == 'Oldest First', 'Year reverses to Oldest First')
+    m.click('vs_item2'); card_open(m)
+    expect(sub_text(m, 2) == 'A–Z', 'Artist reads A–Z')
+    m.click('vs_item2'); card_open(m)
+    expect(sub_text(m, 2) == 'Z–A', 'Artist reverses to Z–A')
+
+    # Artist -> Albums omits the Artist row
+    m = open_page({'artist_albums': al_rows})
+    page_tap(m, text_y(m, 'Artists')); load(m)
+    page_tap(m, text_y(m, 'Artist A'))
+    page_tap(m, text_y(m, 'Albums')); load(m)
+    card_open(m)
+    expect(vis(m, 'vs_item2') == (0, 0) and vis(m, 'vs_item0')[0] == 1 and vis(m, 'vs_item1')[0] == 1 and vis(m, 'vs_item3')[0] == 1
+           and vis(m, 'vs_item4')[0] == 1 and vis(m, 'vs_item5')[0] == 1,
+           'an artist album list hides the Artist sort row and keeps the other rows')
+
+    m = open_page({'daily': song_rows}); enter(m, 'Recommendations', 'Daily Recommendations'); load(m)
+    card_open(m)
+    expect(labels(m) == ['Default', 'Title', 'Artist', 'Album']
+           and all(vis(m, f'vs_item{i}')[0] == 1 for i in range(4))
+           and vis(m, 'vs_item4')[0] == 0 and vis(m, 'vs_item5')[0] == 0
+           and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_item7')[0] == 1,
+           f'the song card labels Default/Title/Artist/Album, offers Select and no Grid/List or Search ({labels(m)})')
+    m.click('vs_item2'); card_open(m)
+    expect(sub_text(m, 2) == 'A–Z', 'song Artist reads A–Z')
+    m.click('vs_item2'); card_open(m)
+    expect(sub_text(m, 2) == 'Z–A', 'song Artist reverses to Z–A')
+    m.click('vs_item0')
+
+    # Back closes an open card before leaving the level
+    m = open_page({'personalized': pl_rows}); enter(m, 'Recommendations', 'Recommended Playlists'); load(m)
+    card_open(m); m.click('btn_return')
+    expect(vis(m, 'vs_card') == (0, 0) and 'Zeta' in paint_text(m), 'Back closes the card and stays on the list')
+    m.click('btn_return')
+    expect('Recommended Playlists' in paint_text(m), 'a second Back leaves the list')
+
+    # 3. playlist orders
+    names = {r['name'] for r in pl_rows}
+    m = open_list({'personalized': pl_rows}, 'recommended')
+    expect(order(m, names) == ['Zeta', 'alpha', 'Beta', 'The Delta'], 'playlist Default keeps API order')
+    pick(m, 1)
+    expect(order(m, names) == ['alpha', 'Beta', 'The Delta', 'Zeta'], f'playlist Title A–Z ({order(m, names)})')
+    pick(m, 1, rev=True)
+    expect(order(m, names) == ['Zeta', 'The Delta', 'Beta', 'alpha'], f'playlist Title Z–A ({order(m, names)})')
+    pick(m, 2)
+    expect(order(m, names) == ['alpha', 'Beta', 'Zeta', 'The Delta'], f'playlist Tracks Most First, ties Title A–Z ({order(m, names)})')
+    pick(m, 2, rev=True)
+    expect(order(m, names) == ['The Delta', 'Zeta', 'alpha', 'Beta'], f'playlist Tracks Fewest First keeps title ties A–Z ({order(m, names)})')
+    pick(m, 3)
+    expect(order(m, names) == ['Beta', 'Zeta', 'alpha', 'The Delta'], f'playlist Plays Most First, ties Title A–Z ({order(m, names)})')
+    pick(m, 3, rev=True)
+    expect(order(m, names) == ['alpha', 'The Delta', 'Zeta', 'Beta'], f'playlist Plays Fewest First keeps title ties A–Z ({order(m, names)})')
+
+    # 4. album orders: missing artist/year/title last in both directions, ties by Title A–Z
+    anames = {r['name'] for r in al_rows if r['name']}
+    m = open_list({'albums': al_rows}, 'al')
+    expect(order(m, anames) == ['Zeta', 'alpha', 'Beta', 'The Delta', 'Gamma'], 'album Default keeps API order')
+    pick(m, 1)
+    pos, o = rows_of(m, anames)
+    expect(o == ['alpha', 'Beta', 'The Delta', 'Gamma', 'Zeta'] and all(pos[t][0] == i for i, t in enumerate(o)),
+           f'album Title A–Z with the missing title last ({pos})')
+    pick(m, 1, rev=True)
+    pos, o = rows_of(m, anames)
+    expect(o == ['Zeta', 'Gamma', 'The Delta', 'Beta', 'alpha'] and all(pos[t][0] == i for i, t in enumerate(o)),
+           f'album Title Z–A with the missing title last ({pos})')
+    pick(m, 2)
+    pos, _ = rows_of(m, anames)
+    expect([pos[t][0] for t in ('alpha', 'Gamma', 'Zeta', 'The Delta', 'Beta')] == [0, 1, 2, 3, 4],
+           f'album Artist A–Z groups ties by Title A–Z and leaves missing artists last ({pos})')
+    pick(m, 2, rev=True)
+    pos, _ = rows_of(m, anames)
+    expect([pos[t][0] for t in ('The Delta', 'Zeta', 'alpha', 'Gamma', 'Beta')] == [0, 1, 2, 3, 4],
+           f'album Artist Z–A reverses present artists, keeps title ties A–Z and missing last ({pos})')
+    pick(m, 3)
+    pos, _ = rows_of(m, anames)
+    expect([pos[t][0] for t in ('alpha', 'Gamma', 'Zeta', 'The Delta', 'Beta')] == [0, 1, 2, 3, 4],
+           f'album Year Newest First keeps ties Title A–Z and missing years last ({pos})')
+    pick(m, 3, rev=True)
+    pos, _ = rows_of(m, anames)
+    expect([pos[t][0] for t in ('The Delta', 'Zeta', 'alpha', 'Gamma', 'Beta')] == [0, 1, 2, 3, 4],
+           f'album Year Oldest First reverses present years with missing last and ties Title A–Z ({pos})')
+
+    # 5. song orders: missing artist/album last both ways, ties keep API order
+    snames = {r['name'] for r in song_rows}
+    m = open_list({'daily': song_rows}, 'daily')
+    expect(order(m, snames, top=TOP_S) == ['Zeta', 'Gamma', 'alpha', 'Beta', 'The Delta'], 'song Default keeps API order')
+    pick(m, 1)
+    expect(order(m, snames, top=TOP_S) == ['alpha', 'Beta', 'The Delta', 'Gamma', 'Zeta'], 'song Title A–Z')
+    pick(m, 1, rev=True)
+    expect(order(m, snames, top=TOP_S) == ['Zeta', 'Gamma', 'The Delta', 'Beta', 'alpha'], 'song Title Z–A')
+    pick(m, 2)
+    expect(order(m, snames, top=TOP_S) == ['Gamma', 'alpha', 'Zeta', 'The Delta', 'Beta'], f'song Artist A–Z keeps API ties and missing last ({order(m, snames, top=TOP_S)})')
+    pick(m, 2, rev=True)
+    expect(order(m, snames, top=TOP_S) == ['The Delta', 'Zeta', 'Gamma', 'alpha', 'Beta'], f'song Artist Z–A keeps API ties and missing last ({order(m, snames, top=TOP_S)})')
+    pick(m, 3)
+    expect(order(m, snames, top=TOP_S) == ['Gamma', 'alpha', 'Zeta', 'The Delta', 'Beta'], f'song Album A–Z keeps API ties and missing last ({order(m, snames, top=TOP_S)})')
+    pick(m, 3, rev=True)
+    expect(order(m, snames, top=TOP_S) == ['The Delta', 'Zeta', 'Gamma', 'alpha', 'Beta'], f'song Album Z–A keeps API ties and missing last ({order(m, snames, top=TOP_S)})')
+
+    # 6. state shared across Back and playlist pages; sort resets scroll; view switch preserves the first visible logical row
+    many = [pl(100 + i, f'Item {i:02}', i, i * 10) for i in range(10)]
+    m = open_list({'personalized': many, 'playlists': many}, 'recommended')
+    pick(m, 1); pick(m, 1, rev=True)
+    m.click('btn_return'); m.click('btn_return')
+    enter(m, 'My Music', 'Created Playlists'); load(m, want=None)
+    pos, o = rows_of(m, {r['name'] for r in many})
+    expect(o[:4] == [f'Item {i:02}' for i in range(9, 5, -1)], f'playlist Title Z–A is shared with another playlist list ({o[:4]})')
+    card_open(m)
+    expect(ticks(m)[1] == 1 and sub_text(m, 1) == 'Z–A' and ticks(m)[4] == 1, 'the playlist card keeps its sort, direction and view across Back')
+    close_card(m)
+    off = TOP_M + 3 * ROW + 10
+    m.props[(m.sv, 'yoffset')] = off; scroll_to(m, off)
+    first_before = order(m, {r['name'] for r in many}, top=TOP_M, off=off)
+    card_open(m); m.click('vs_item5')
+    new_off = m.props.get((m.sv, 'yoffset'))
+    shown_after = order(m, {r['name'] for r in many}, top=TOP_M, off=new_off)
+    expect(vis(m, 'vs_card') == (1, 1) and ticks(m)[4] == 0 and ticks(m)[5] == 1 and new_off == TOP_M + 3 * ROW
+           and first_before and first_before[0] == 'Item 06' and shown_after[0] == first_before[0],
+           f'the view switch keeps the card open and preserves the first visible logical row ({new_off}, {shown_after[:2]})')
+    close_card(m)
+    # sort change resets the scroll to the top
+    m.props[(m.sv, 'yoffset')] = 200; scroll_to(m, 200)
+    pick(m, 2)
+    expect(m.props.get((m.sv, 'yoffset')) == 0, 'changing the sort resets the scroll to the top')
+    # reopen resets state to the defaults
+    d = m.bound[(m.window, O['EVT_DESTROY'])]
+    m.call(d[0], a0=d[1], a1=0, count=10_000_000)
+    m.site = ApiSite(m, [make_route({'personalized': many})]); m.curl_site = m.site
+    expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page reopens')
+    page_tick(m); _drain_likes(m)
+    enter(m, 'Recommendations', 'Recommended Playlists'); load(m, want=None)
+    card_open(m)
+    expect(ticks(m) == [1, 0, 0, 0, 1, 0] and sub_text(m, 0) is None
+           and order(m, {r['name'] for r in many})[:4] == [f'Item {i:02}' for i in range(4)],
+           'reopening the page resets the view and sort state to the defaults')
+    close_card(m)
+
+    # login-state change resets state while staying logged in (cookie import bumps auth_gen)
+    m = open_list({'personalized': pl_rows}, 'recommended')
+    pick(m, 1)
+    card_open(m); expect(ticks(m)[1] == 1, 'Title is selected before the auth change'); close_card(m)
+    g = m.call(PSYMS['ne_auth_gen'], count=100000) + 1
+    m.fs[NE_IMPORT] = b'Cookie: MUSIC_U=imported-u; __csrf=ic\r\n'
+    m.call(PSYMS['ne_api_import'], a0=g, count=2_000_000)
+    m.call(PSYMS['ne_api_step'], count=200_000_000)
+    page_tick(m)
+    page_tick(m)
+    enter(m, 'Recommendations', 'Recommended Playlists'); load(m, want=None)
+    card_open(m)
+    expect(ticks(m)[0] == 1 and ticks(m)[1] == 0 and sub_text(m, 0) is None,
+           'a login-state change resets the view and sort state to the defaults')
+    close_card(m)
+
+    # 7. display order drives activation, Play/Shuffle queue order and the row-menu target
+    m = open_list({'daily': song_rows}, 'daily')
+    pick(m, 1)  # Title: alpha(13), Beta(14), The Delta(15), Gamma(12), Zeta(11)
+    order_ids = [13, 14, 15, 12, 11]
+
+    def started():
+        m.played = None
+        expect(_prep_run(m, 1000) and m.played is not None, 'playback prepares')
+        return [int(m.read_cstr(m.word(r + O['REC_PATH'])).rsplit('/', 1)[1].split('.')[0]) for r in m.played[0]]
+
+    page_tap(m, text_y(m, 'Beta'))
+    expect(started() == [14, 15, 12, 11, 13], 'tapping the second displayed row plays from it in display order')
+    m.played = None; m.click('ne_play')
+    expect(started() == order_ids, 'the Play pill starts the display order from the first displayed row')
+    m.played = None; m.click('ne_shuffle')
+    expect(started() == order_ids and m.fs.get('/mnt/data/m1plus/playback-shuffle') == b'1\n',
+           'the Shuffle pill starts the display order and sets shuffle mode')
+
+    # row-menu target follows the displayed row: The Delta (display row 2, raw id 15), not raw row 2 (alpha id 13)
+    m.site.reqs.clear()
+    page_tap(m, text_y(m, 'The Delta'), x=300)
+    expect(vis(m, 'rm_card') == (1, 1), 'the displayed row opens its row menu')
+    page_click(m, 'rm_item1')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the like request runs')
+    like_reqs = [q for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
+    expect(like_reqs and form_dict(like_reqs[-1]).get('trackId') == '15' and form_dict(like_reqs[-1]).get('like') == 'true',
+           f'the row menu likes the displayed row ({like_reqs and form_dict(like_reqs[-1])})')
+
+    # paging append rebuilds the display order under the active sort
+    first = [pl(200 + i, f'P{i:02}', i + 1, 1000 + i) for i in range(50)]
+    more = [pl(300, 'Page End', 1000, 1), pl(301, 'ZZ New', 999, 1)]
+    mp = open_page({'playlist_pages': {0: (first, True), 50: (more, False)}})
+    enter(mp, 'My Music', 'Created Playlists'); load(mp)
+    pick(mp, 2)  # Tracks Most First
+    h = mp.props.get((mp.sv, 'virtual_h'), 0)
+    off = max(0, h - O['GRID_VIEW_H'] - 40)
+    mp.props[(mp.sv, 'yoffset')] = off; scroll_to(mp, off)
+    mp.calls = []; page_tick(mp)
+    expect(mp.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the next playlist page runs')
+    page_tick(mp)
+    allnames = {r['name'] for r in first + more}
+    got = order(mp, allnames)[:3]
+    expect(got == ['Page End', 'ZZ New', 'P49'], f'paging append re-sorts the merged rows under Most First ({got})')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
-            likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests,
+            likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests, view_sort_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
             cached_group_tests, audit_fix_tests, audit2_fix_tests]
