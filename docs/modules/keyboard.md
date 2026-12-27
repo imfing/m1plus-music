@@ -215,8 +215,18 @@ else initialised is used as it is and left open.
 ```c
 int keyboard_open(const char *title, const char *placeholder, const char *initial,
                   kb_done_fn on_done, kb_cancel_fn on_cancel, unsigned flags);   /* patch/keyboard.h */
+typedef void (*kb_cat_fn)(int cat);
+int keyboard_set_categories(int selected, kb_cat_fn on_cat);
 int keyboard_busy(void);
 ```
+
+`keyboard_set_categories` shows the hidden `kb_cats` view under the search field on the keyboard
+page (not embedded keyboards): four 16 px chips **Artists** / **Albums** / **Songs** / **Playlists**
+(26 px high, 28 px pitch, x 5..315, wrapped like the NetEase list filters, selected #1C1C1E
+rounded pill with `kb_cat_on`, unselected `kb_cat_off`), initially `selected` (0 Artists .. 3
+Playlists). A chip tap paints the new selection and calls `on_cat(cat)`; the keyboard stays open
+and its text is untouched. `-1` when no keyboard page is up, the keyboard is embedded, or the
+asset has no `kb_cats` view.
 
 `title` and `placeholder` are UTF-8 and already translated; NULL keeps the page's title or no hint.
 Search (action key) with a non-empty trimmed text calls `navigator_back()` then `on_done(text)`;
@@ -286,6 +296,7 @@ key and makes it insensitive; a touch the gap rule resolves to it does nothing.
 | Consumer | Use |
 |---|---|
 | Library Search | embedded pad ([search](search.md)) |
+| NetEase > Search | `keyboard_open` + `keyboard_set_categories` (Artists default, chips selectable before Search; [netease](netease.md)) |
 | Radio > Search | embedded pad; `rp_on_go` fetches results ([radio](radio.md)) |
 | Podcasts > Search | `keyboard_open` with `KB_LONG`, title `Apple Podcasts`, placeholder `Search Apple Podcasts`; the callbacks only record what happened, the page handles it when back in front ([podcasts](podcasts.md)) |
 | Playlists > New playlist (also Rename Playlist, PEQ and 10-band names) | `keyboard_open` with `KB_DONE` (the card row, no magnifier), no cancel callback; `pl_named` makes the playlist ([playlists](playlists.md)). Limit 63 bytes (stock's edit allowed 127) |

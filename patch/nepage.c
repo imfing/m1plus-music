@@ -142,6 +142,7 @@ static struct {
     m1_tap_t tap;
     int title_on, noscroll, dirty;
     char search[KB_MAX + 1];
+    int search_cat;
     int like_wait, like_idx[8], nlike_idx;
     int album_sub_pending;
     unsigned album_sub_gen, album_sub_at;
@@ -1478,16 +1479,21 @@ static void np_search_done(const char *text) {
     memset(f, 0, sizeof *f);
     f->kind = NP_SEARCH_RESULTS;
     f->area = f->type = f->initial = -1;
-    f->search_cat = NP_SCAT_ARTISTS;
+    f->search_cat = np.search_cat >= 0 && np.search_cat < NP_SEARCH_CAT_N ? np.search_cat : NP_SCAT_ARTISTS;
     np_copy(f->title, sizeof f->title, text);
     np_copy(f->query, sizeof f->query, text);
     np_load(0);
 }
 
+static void np_search_cat_cb(int cat) {
+    if (cat >= 0 && cat < NP_SEARCH_CAT_N) np.search_cat = cat;
+}
+
 static void np_open_search(void) {
     if (!np.win) return;
-    (void)keyboard_open(TR("Search"), TR("Search"), np.search[0] ? np.search : (const char *)0, np_search_done,
-                        (kb_cancel_fn)0, 0);
+    if (keyboard_open(TR("Search"), TR("Search"), np.search[0] ? np.search : (const char *)0, np_search_done,
+                      (kb_cancel_fn)0, 0) == 0)
+        (void)keyboard_set_categories(np.search_cat, np_search_cat_cb);
 }
 
 static void np_open_favorites(void) {
@@ -2541,6 +2547,7 @@ static void np_search_cat_pick(int cat) {
     np_frame_t *f = &np.stack[np.depth];
     if (f->kind != NP_SEARCH_RESULTS || cat < 0 || cat >= NP_SEARCH_CAT_N || f->search_cat == cat) return;
     f->search_cat = cat;
+    np.search_cat = cat;
     np_load(0);
 }
 
@@ -2768,6 +2775,7 @@ static void np_session_reset(int clear) {
     if (np.account_pending) ne_api_drop(NE_KIND_ACCOUNT, np.account_gen);
     np.account_pending = 0;
     np.cache_sort = NP_CACHE_SORT_RECENT;
+    np.search_cat = NP_SCAT_ARTISTS;
     np.cache_count = 0;
     np.account_loaded = 0;
     np.nick[0] = np.uid[0] = 0;

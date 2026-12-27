@@ -5854,19 +5854,33 @@ def search_tests(ctx):
         mid_w = next(f[3] for f in bars if f[2] == y + 1 + (h - 2) // 2)
         return top_w < w - 2 and mid_w == w - 2
 
-    def open_query(m, query='Jay'):
-        m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+    def open_query(m, query='Jay', cat=None):
+        m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'
+        m.traps[PSYMS['keyboard_set_categories']] = 'cats'; m.handlers[PSYMS['keyboard_set_categories']] = 'cats_trap'
+        m.trap_log = []
         page_tap(m, text_y(m, 'Search'))
-        kb = m.trap_log[-1]
+        kb = next(t for t in m.trap_log if t[0] == 'kb')
+        cats = next(t for t in m.trap_log if t[0] == 'cats')
+        if cat is not None: m.call(cats[2], a0=cat, count=20_000_000)
         m.call(kb[4], a0=m.cstr(query), count=80_000_000)
-        return kb
+        return kb, cats
+
+    # the search keyboard carries the category chips before any query: default Artists, selectable first
+    state = {}
+    ms = _open_logged(cat_route(state))
+    open_query(ms, 'Jay', cat=3)
+    expect(ms.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the pre-selected Playlists search request runs')
+    page_tick(ms)
+    expect(state['search_calls'] == [('Jay', '1000', 0)] and 'Playlist A' in paint_text(ms) and selected_chip(ms, 'Playlists'),
+           f'a category chosen on the search keyboard before Search is used for the first search ({state["search_calls"]})')
 
     state = {}
     m = _open_logged(cat_route(state))
-    open_query(m)
-    expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
+    _, cats = open_query(m)
+    expect(cats[1] == 0 and cats[2] != 0
+           and m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
            and m.props.get((m.widgets['ne_spin'], 'visible')) == 1,
-           'a new search result waits on Loading with the spinner while its first request is queued')
+           'the search keyboard receives the default Artists category before the first search')
     names = ('Artists', 'Albums', 'Songs', 'Playlists')
     rects = {n: chip_rect(m, n) for n in names}
     expect(all(rects[n][0] >= 5 and rects[n][0] + rects[n][2] <= 315 and rects[n][3] == 26 for n in names)

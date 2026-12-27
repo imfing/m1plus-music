@@ -3118,6 +3118,8 @@ def build_keyboard_page(page):
     field = text_field(PK.FIELD_X, PK.FIELD_Y, PK.FIELD_W, PK.FIELD_H, '#00000000', 0, PK.FIELD_TEXT_X, tw, PK.FIELD_PX, PK.KB_GREY, PK.KB_INK, PK.CARET_Y,
                        PK.FIELD_CLEAR_X, PK.FIELD_CLEAR_W, None, True)   # sensitive: stock's hit test does not look into an insensitive parent
     root.children.append(field)
+    root.children.append(hidden(kb_view('kb_cats', 0, PK.CAT_Y, SCREEN_W, PK.CAT_H, '#000000')))   # the NetEase search categories, shown by keyboard_set_categories
+    root.children += style_labels((('kb_cat_on', 16, INK_RGB, 'center'), ('kb_cat_off', 16, SUB_RGB, 'center')))
     root.children += keyboard_pad_widgets()
     return root
 

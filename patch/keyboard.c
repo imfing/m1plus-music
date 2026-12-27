@@ -77,6 +77,9 @@ static const char *const KB_SYMS[2][3] = {
     {"1234567890", "-/:;()$&@\"", ".,?!'"},
     {"[]{}#%^*+=", "_\\|~<>€£¥`", ".,?!'"},
 };
+static const char *const KB_CAT_KEYS[KB_CAT_N] = {"Artists", "Albums", "Songs", "Playlists"};
+static const unsigned char KB_CAT_IN[12] = {9, 6, 5, 4, 3, 2,
+                                            1, 1, 1, 0, 0, 0}; /* the 24 px selected pill's rounded ends */
 
 /* A keyboard layer: the part of typing that differs per language. English has none of the hooks (letters type as they are); the Chinese layer composes pinyin. */
 struct kb_layer {
@@ -98,6 +101,10 @@ static struct {
     void *shift, *shifton, *sym, *del, *mode, *space, *go, *lang;
     void *strip, *py, *sep, *cands, *chl, *item[KB_POOL];
     void *acc, *acch, *accl[KB_ACC_MAX]; /* the accent strip, its highlight, its variant labels */
+    void *cats, *cat_on, *cat_off; /* the NetEase query categories (keyboard_set_categories) */
+    int cat, cat_layout, cat_down, cat_rows, cat_x[KB_CAT_N], cat_w[KB_CAT_N];
+    unsigned char cat_row[KB_CAT_N];
+    kb_cat_fn on_cat;
     int page, geo /* 0 QWERTY letters (the asset), 1 symbols, 2 AZERTY letters: what the char keys are placed for */,
         apress /* the char key (+ 1) held that has accents */, acc_on /* the strip is up */, an /* its variants */,
         asel /* the highlighted one */, arev /* the strip grows left: slots in reverse order */, ax /* its x */,
@@ -1416,6 +1423,125 @@ static int kb_on_destroy(void *ctx, void *e) {
 
 static void *kb_find(const char *name) { return widget_lookup(kb.win, name, 1); }
 
+/* ---- the NetEase search category chips ---- */
+static void kb_cat_layout(void) {
+    void *style = kb.cat_on ? kb.cat_on : kb.cat_off;
+    int row = 0, x = KB_CAT_LEFT;
+    for (int i = 0; i < KB_CAT_N; ++i) {
+        const char *label = TR(KB_CAT_KEYS[i]);
+        int tw = style ? m1_text_wn(style, 0, label, (unsigned)strlen(label)) : (int)strlen(label) * 8;
+        int w = tw + KB_CAT_PAD;
+        if (w > KB_CAT_RIGHT - KB_CAT_LEFT) w = KB_CAT_RIGHT - KB_CAT_LEFT;
+        if (w < 0) w = 0;
+        if (x > KB_CAT_LEFT && x + w > KB_CAT_RIGHT) {
+            ++row;
+            x = KB_CAT_LEFT;
+        }
+        kb.cat_x[i] = x;
+        kb.cat_w[i] = w;
+        kb.cat_row[i] = (unsigned char)row;
+        x += w + KB_CAT_GAP;
+    }
+    for (int i = 0; i < KB_CAT_N;) {
+        int start = i, end = i;
+        while (end + 1 < KB_CAT_N && kb.cat_row[end + 1] == kb.cat_row[start]) ++end;
+        int count = end - start + 1;
+        int extra = KB_CAT_RIGHT - (kb.cat_x[end] + kb.cat_w[end]);
+        if (count > 1 && extra > 0) {
+            int base = extra / count, rem = extra % count, cx = KB_CAT_LEFT;
+            for (int j = start; j <= end; ++j) {
+                kb.cat_w[j] += base + (j - start < rem ? 1 : 0);
+                kb.cat_x[j] = cx;
+                cx += kb.cat_w[j] + KB_CAT_GAP;
+            }
+        }
+        i = end + 1;
+    }
+    kb.cat_rows = row + 1;
+    kb.cat_layout = 1;
+}
+
+static void kb_cat_wide_text(void *canvas, void *style, const char *s, int x, int y, int w, int h) {
+    unsigned wide[160];
+    unsigned n = 0;
+    if (!canvas || !style || !s || !s[0] || w <= 0 || h <= 0) return;
+    tk_utf8_to_utf16_ex(s, strlen(s), wide, sizeof wide / sizeof wide[0] - 1);
+    while (n + 1 < sizeof wide / sizeof wide[0] && wide[n]) ++n;
+    if (!n) return;
+    int rect[4];
+    rect[0] = x, rect[1] = y, rect[2] = w, rect[3] = h;
+    canvas_draw_text_in_rect(canvas, wide, n, rect);
+}
+
+static void kb_cat_pill(void *canvas, int x, int y, int w, int h, unsigned c) {
+    int r = h / 2;
+    if (r > (int)sizeof KB_CAT_IN) r = (int)sizeof KB_CAT_IN;
+    canvas_set_fill_color(canvas, c);
+    for (int i = 0; i < h; ++i) {
+        int row = i < r ? i : h - 1 - i < r ? h - 1 - i : -1;
+        int inset = row >= 0 ? KB_CAT_IN[row] : 0;
+        if (inset * 2 >= w) continue;
+        canvas_fill_rect(canvas, x + inset, y + i, w - 2 * inset, 1);
+    }
+}
+
+static int kb_cat_paint(void *ctx, void *e) {
+    void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
+    (void)ctx;
+    if (!canvas || !kb.cats || !kb.cat_on || !kb.cat_off) return RET_OK;
+    if (!kb.cat_layout) kb_cat_layout();
+    canvas_set_fill_color(canvas, 0xff000000u);
+    canvas_fill_rect(canvas, 0, 0, KB_W, KB_CAT_H);
+    for (int i = 0; i < KB_CAT_N; ++i)
+        if (i == kb.cat) {
+            int y = KB_CAT_PITCH * kb.cat_row[i];
+            kb_cat_pill(canvas, kb.cat_x[i] + 1, y + 1, kb.cat_w[i] - 2, KB_CAT_CHIP_H - 2, 0xff1e1c1cu);
+        }
+    widget_prepare_text_style(kb.cat_on, canvas);
+    for (int i = 0; i < KB_CAT_N; ++i)
+        if (i == kb.cat)
+            kb_cat_wide_text(canvas, kb.cat_on, TR(KB_CAT_KEYS[i]), kb.cat_x[i], KB_CAT_PITCH * kb.cat_row[i],
+                             kb.cat_w[i], KB_CAT_CHIP_H);
+    widget_prepare_text_style(kb.cat_off, canvas);
+    for (int i = 0; i < KB_CAT_N; ++i)
+        if (i != kb.cat)
+            kb_cat_wide_text(canvas, kb.cat_off, TR(KB_CAT_KEYS[i]), kb.cat_x[i], KB_CAT_PITCH * kb.cat_row[i],
+                             kb.cat_w[i], KB_CAT_CHIP_H);
+    return RET_OK;
+}
+
+static int kb_cat_at(int x, int y) {
+    if (!kb.cat_layout) kb_cat_layout();
+    for (int i = 0; i < KB_CAT_N; ++i) {
+        int cx = kb.cat_x[i], cy = KB_CAT_PITCH * kb.cat_row[i];
+        if (x >= cx && x < cx + kb.cat_w[i] && y >= cy && y < cy + KB_CAT_CHIP_H) return i;
+    }
+    return -1;
+}
+
+static int kb_cat_event(void *ctx, void *e) {
+    int pt[2], type = e ? *(int *)e : 0;
+    (void)ctx;
+    if (!kb.win || kb.finished || !e || !kb.cats) return RET_OK;
+    pt[0] = *(int *)((char *)e + PE_X);
+    pt[1] = *(int *)((char *)e + PE_Y);
+    widget_to_local(kb.cats, pt);
+    if (type == EVT_POINTER_DOWN) {
+        int c = kb_cat_at(pt[0], pt[1]);
+        kb.cat_down = c >= 0 ? c + 1 : 0;
+    } else if (type == EVT_POINTER_UP) {
+        int c = kb_cat_at(pt[0], pt[1]), down = kb.cat_down;
+        kb.cat_down = 0;
+        if (c >= 0 && down == c + 1 && c != kb.cat) {
+            kb.cat = c;
+            widget_invalidate_force(kb.cats, (void *)0);
+            if (kb.on_cat) kb.on_cat(c);
+        }
+    } else if (type == EVT_POINTER_ABORT)
+        kb.cat_down = 0;
+    return RET_OK;
+}
+
 /* Bind the touch events (down, up, abort) and the click of a key widget. */
 static int kb_bind(void *w, int id) {
     if (!w) return 0;
@@ -1491,6 +1617,9 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
     kb.chl = kb_find("kb_chl");
     kb.acc = kb_find("kb_acc");
     kb.acch = kb_find("kb_acc_h");
+    kb.cats = embedded ? (void *)0 : kb_find("kb_cats");
+    kb.cat_on = embedded ? (void *)0 : kb_find("kb_cat_on");
+    kb.cat_off = embedded ? (void *)0 : kb_find("kb_cat_off");
     ok = (embedded || kb.title) && kb.pad && kb.text && kb.hint && kb.caret && kb.clear && kb.stem && kb.pop &&
          kb.pop_l && kb.shift && kb.shifton && kb.sym && kb.del && kb.mode && kb.space && kb.go && kb.lang &&
          kb.strip && kb.py && kb.sep && kb.cands && kb.chl && kb.acc && kb.acch;
@@ -1537,6 +1666,12 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
     widget_on(kb.cands, EVT_POINTER_MOVE, zh_on_strip, (void *)0);
     widget_on(kb.cands, EVT_POINTER_UP, zh_on_strip, (void *)0);
     widget_on(kb.cands, EVT_POINTER_ABORT, zh_on_strip, (void *)0);
+    if (kb.cats) {
+        widget_on(kb.cats, EVT_POINTER_DOWN, kb_cat_event, (void *)0);
+        widget_on(kb.cats, EVT_POINTER_UP, kb_cat_event, (void *)0);
+        widget_on(kb.cats, EVT_POINTER_ABORT, kb_cat_event, (void *)0);
+        widget_on(kb.cats, EVT_AFTER_PAINT, kb_cat_paint, (void *)0);
+    }
     zh.hot = -1;
     widget_set_text_utf8(kb.hint, placeholder ? placeholder : "");
     kb_load(initial);
@@ -1585,6 +1720,19 @@ int keyboard_open(const char *title, const char *placeholder, const char *initia
           KB_DONE)); /* a name entry has no Now Playing button: its Done key ends it, nothing at the top right leaves it */
     if (title && title[0]) widget_set_text_utf8(kb.title, title);
     if (flags & KB_DONE) widget_set_tr_text(kb.go, "Done");
+    return 0;
+}
+
+int keyboard_set_categories(int selected, kb_cat_fn on_cat) {
+    if (!kb.win || kb.embedded || !kb.cats || !kb.cat_on || !kb.cat_off) return -1;
+    if (selected < 0 || selected >= KB_CAT_N) selected = 0;
+    kb.cat = selected;
+    kb.on_cat = on_cat;
+    kb.cat_layout = 0;
+    kb.cat_down = 0;
+    kb_cat_layout();
+    m1_show(kb.cats, 1);
+    widget_invalidate_force(kb.cats, (void *)0);
     return 0;
 }
 

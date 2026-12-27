@@ -62,7 +62,7 @@ def keyboard_machine(m=None):
     pad, win = m.widgets['kb_pad'], m.alloc(0x80)
     for w, y, parent in ((pad, PAD_Y, win), (win, WIN_Y, 0)):
         m.setword(w, 0); m.setword(w + 4, y); m.setword(w + 8, 320); m.setword(w + 0xc, 450 if w == win else PK.KB_H); m.setword(w + 0x44, parent)
-    for n, parent in (('kb_strip', win), ('kb_cands', m.widgets['kb_strip']), ('kb_field', win)):   # the candidates view in the strip in the window, the field in the window (widget_to_local walks the parents)
+    for n, parent in (('kb_strip', win), ('kb_cands', m.widgets['kb_strip']), ('kb_field', win), ('kb_cats', win)):   # the candidates view in the strip in the window, the field and categories view in the window (widget_to_local walks the parents)
         for off, k in ((0, 'x'), (4, 'y'), (8, 'w'), (0xc, 'h')): m.setword(m.widgets[n] + off, m.props[(m.widgets[n], k)])
         m.setword(m.widgets[n] + 0x44, parent)
     return m
@@ -169,6 +169,8 @@ def base_tests(ctx):
            and DEFS['KB_EDGE'] == PK.KB_EDGE and DEFS['KB_KEYS'] == PK.KB_KEYS == 26 and DEFS['KB_MAX'] == PK.KB_MAX and DEFS['KB_POP_W'] == PK.KB_POP_W == 46 and DEFS['KB_POP_H'] == PK.KB_POP_H == 50
            and DEFS['KB_POP_GAP'] == PK.KB_POP_GAP and DEFS['KB_STEM_UP'] == PK.KB_STEM_UP and DEFS['KB_TEXT_X'] == PK.FIELD_TEXT_X and DEFS['KB_TEXT_W'] == PK.FIELD_TEXT_W and DEFS['KB_CARET_GAP'] == PK.CARET_GAP and (DEFS['KB_CARET_W'], DEFS['KB_CARET_H'], DEFS['KB_FLOAT_UP']) == (PK.CARET_W, PK.CARET_H, PK.FLOAT_UP) and DEFS['KB_CARET_Y'] == PK.CARET_Y
            and (DEFS['KB_FIELD_H'], DEFS['KB_CLEAR_W']) == (PK.FIELD_H, PK.FIELD_CLEAR_W) and [DEFS['KB_' + n] for n in ('NAME_Y', 'NAME_ROW', 'NAME_X', 'NAME_DY', 'NAME_FIELD_W', 'NAME_TW')] == [PK.NAME_Y, PK.NAME_ROW, PK.NAME_X, PK.NAME_DY, PK.NAME_FIELD_W, PK.NAME_TW]
+           and [DEFS['KB_' + n] for n in ('CAT_Y', 'CAT_H', 'CAT_PITCH', 'CAT_CHIP_H', 'CAT_LEFT', 'CAT_RIGHT', 'CAT_PAD', 'CAT_GAP')] == [PK.CAT_Y, PK.CAT_H, PK.CAT_PITCH, PK.CAT_CHIP_H, PK.CAT_LEFT, PK.CAT_RIGHT, PK.CAT_PAD, PK.CAT_GAP]
+           and DEFS['KB_CAT_N'] == len(PK.CATS) == 4
            and DEFS['KB_WIN_H'] == 450, 'patch/keyboard.h and tools/pod_keyboard.py agree on every number')
     pad = node('kb_pad')
     expect((pad.x, pad.y, pad.w, pad.h) == (0, 270, 320, 180) and pad.get('style:normal:bg_color') == '#1C1C1E', 'the pad is 180 px high at the bottom of the 450 px window (the bottom of the 480 px screen), #1C1C1E')
@@ -211,6 +213,11 @@ def base_tests(ctx):
            'the search fill is kb_capsule under the field: a rounded #1C1C1E bar, 300 x 36, with the magnifier')
     expect((card.x, card.y, card.w, card.h) == (10, 56, 300, 48) and card.get('visible') == 'false' and card.get('sensitive') == 'false' and [c.name for c in t.children].index('kb_card') < [c.name for c in t.children].index('kb_field'),
            'kb_card is the Sign In card\'s one row, hidden, under the field')
+    cats, cat_on, cat_off = node('kb_cats'), node('kb_cat_on'), node('kb_cat_off')
+    expect((cats.x, cats.y, cats.w, cats.h) == (0, PK.CAT_Y, 320, PK.CAT_H) and cats.get('visible') == 'false' and cats.get('sensitive') == 'false'
+           and cat_on.get('style:normal:font_size') == '16' and cat_on.get('style:normal:text_color') == '#FFFFFF' and cat_on.get('style:normal:text_align_h') == 'center'
+           and cat_off.get('style:normal:font_size') == '16' and cat_off.get('style:normal:text_color') == '#AAAAAA' and cat_off.get('visible') == 'false',
+           'kb_cats is the hidden NetEase category view under the field, with hidden 16 px selected/unselected text styles')
     expect(node('kb_text').get('style:normal:font_size') == '18' and node('kb_text').get('style:normal:text_color') == '#FFFFFF' and node('kb_hint').get('style:normal:text_color') == '#8E8E93' and node('kb_caret').get('style:normal:bg_color') == '#FFFFFF'
            and (node('kb_caret').w, node('kb_caret').h) == (2, 22), 'white 18 px text, a grey hint, a white 2 x 22 caret')
 
@@ -522,6 +529,41 @@ def base_tests(ctx):
         worst[key] = max((width(built[loc][key], px), loc) for loc in pod_i18n.LOCALES), room
     print('  widest keyboard texts (px, room):', worst)
     expect(all(w <= room for (w, _), room in worst.values()), f'Search, space, the placeholder and the title fit their room in all 13 languages ({worst})')
+
+
+def category_tests(ctx):
+    """The NetEase search category chips on the keyboard page: keyboard_set_categories, paint and taps before typing."""
+    expect = ctx.expect
+    m = opened()
+    m.canvas = m.alloc(0x80)
+    expect(m.call(PSYMS['keyboard_set_categories'], a0=0, a1=CANCEL, count=10_000_000) == 0
+           and shown(m, 'kb_cats') == (1, 1) and geo(m, 'kb_cats') == (0, PK.CAT_Y, 320, PK.CAT_H),
+           'keyboard_set_categories shows the category view under the field with Artists selected before any search')
+    ev = m.paint_event()
+    m.texts.clear(); m.text_styles.clear(); m.fills.clear()
+    run_evt(m, 'kb_cats', O['EVT_AFTER_PAINT'], ev)
+    texts = {t: r for t, r in m.texts}
+    selected = [t for (t, _), s in zip(m.texts, m.text_styles) if s == 'kb_cat_on']
+    bars = [f for f in m.fills if f[0] == 0xff1e1c1c]
+    top_w = next((f[3] for f in bars if f[2] == 1), 0)
+    mid_w = next((f[3] for f in bars if f[2] == 13), 0)
+    expect(all(k in texts for k in PK.CATS) and selected == ['Artists']
+           and len(bars) == 24 and all(f[4] == 1 for f in bars) and top_w < mid_w
+           and all(r[1] < PK.CAT_H for r in texts.values()),
+           f'the keyboard category chips paint all four labels with Artists in a rounded #1C1C1E pill ({m.texts}, {len(bars)})')
+    ax, ay, aw, ah = texts['Albums']
+    tx, ty = ax + aw // 2, WIN_Y + PK.CAT_Y + ay + ah // 2
+    ptr(m, 'kb_cats', 'down', tx, ty, 1000)
+    ptr(m, 'kb_cats', 'up', tx, ty, 1080)
+    expect(any(c[0] == 'on_backtoplayer_onclick' for c in m.calls), 'a category chip tap calls the keyboard category callback')
+    m.texts.clear(); m.text_styles.clear()
+    run_evt(m, 'kb_cats', O['EVT_AFTER_PAINT'], ev)
+    selected = [t for (t, _), s in zip(m.texts, m.text_styles) if s == 'kb_cat_on']
+    expect(selected == ['Albums'], f'the tapped category becomes the selected pill ({selected})')
+    m2 = opened()
+    expect(m2.call(PSYMS['keyboard_set_categories'], a0=2, a1=0, count=10_000_000) == 0
+           and shown(m2, 'kb_cats') == (1, 1),
+           'keyboard_set_categories accepts an initial Songs selection without a callback')
 
 
 # ====================================================================================================================================
@@ -2033,4 +2075,4 @@ def caret_tests(ctx):
     expect(not seen and Sets.n == n and box(m)[0] == X0 + W('…') - 1 + 40, 'the moves after it measure nothing again, on the new table')
 
 
-SECTIONS = [base_tests, name_tests, password_tests, refocus_tests, gap_tests, asset_tests, setting_tests, zh_tests, zh_search_tests, zh_limit_tests, strip_tests, hit_tests, lang_gap_tests, french_tests, primary_tests, accent_tests, caret_tests]   # tools/check.py runs each as its own task
+SECTIONS = [base_tests, name_tests, password_tests, refocus_tests, category_tests, gap_tests, asset_tests, setting_tests, zh_tests, zh_search_tests, zh_limit_tests, strip_tests, hit_tests, lang_gap_tests, french_tests, primary_tests, accent_tests, caret_tests]   # tools/check.py runs each as its own task

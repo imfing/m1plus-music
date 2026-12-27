@@ -29,6 +29,10 @@ typedef void (*kb_cancel_fn)(void);
                        * up to KB_PASS_MAX bytes */
 typedef void (*kb_change_fn)(const char *text);
 typedef void (*kb_go_fn)(void);
+typedef void (*kb_cat_fn)(int cat);
+/* Show the four NetEase search category chips under the field on the keyboard page (selected 0 Artists, 1 Albums, 2 Songs,
+ * 3 Playlists); a chip tap updates the selection and calls on_cat. -1 when no keyboard page is up or its asset has no chips. */
+int keyboard_set_categories(int selected, kb_cat_fn on_cat);
 /* The same pad embedded in another page (patch/search.c): the page's window holds the widgets kb_pad, kb_strip, kb_stem, kb_pop and a field (kb_text, kb_hint, kb_caret, kb_clear) of the
  * names of the keyboard page's; on_change gets the field's text whenever it may have changed, on_go the action key. flags: KB_PASSWORD (0 for none). -1 when a keyboard exists already or the
  * widgets are not there. */
@@ -107,6 +111,15 @@ int keyboard_open(const char *title, const char *placeholder, const char *initia
 #define KB_FLOAT_UP 3 /* the trackpad's floating caret is this much higher and lower */
 #define KB_FIELD_H 36
 #define KB_CLEAR_W 36 /* the clear button's touch area at the field's right end */
+#define KB_CAT_Y 104 /* the NetEase category chips view under the field */
+#define KB_CAT_H 124
+#define KB_CAT_PITCH 28
+#define KB_CAT_CHIP_H 26
+#define KB_CAT_LEFT 5
+#define KB_CAT_RIGHT 315
+#define KB_CAT_PAD 4
+#define KB_CAT_GAP 2
+#define KB_CAT_N 4
 /* A name entry (KB_DONE) has no search field: the field sits on the one row of a card, the Sign In page's row (tools/pod_keyboard.py NAME_*; the card is kb_card, the search fill kb_capsule) */
 #define KB_NAME_Y 56 /* the card's top (the row is 48 px) */
 #define KB_NAME_ROW 48
