@@ -152,7 +152,7 @@ asset rules.
 - **Settings** (`m1plus_neset`): both states open it; **Audio Quality** and **Cache** pickers note
   "Caches played songs on the card, up to 8 GB.".
 - **Search** (signed in): Root row opens our keyboard with the last query; done pushes
-  `NP_SEARCH_RESULTS` with chips **Songs**/**Playlists**/**Albums**/**Artists** (16 px, 26 high,
+  `NP_SEARCH_RESULTS` with chips **Artists**/**Albums**/**Songs**/**Playlists** (16 px, 26 high,
   28 pitch, x 5..315, #2C2C2E/#FFFFFF selected, #AAAAAA unselected, wrapped like Artists; default
   Songs). `/api/search/get` uses `type=1/1000/10/100` and `result.*` (50 paged, cap 1000);
   playlist row creator/track-count sub, album artist, artist alias. Categories cache publicly by

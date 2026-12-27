@@ -58,6 +58,7 @@
 #define NP_ART_PACK_PAD 4
 #define NP_ART_CHIP_GAP 2
 #define NP_CHIP_ON 0xff2e2c2cu /* #2C2C2E: the raised pill behind a selected artist filter chip */
+enum { NP_SCAT_ARTISTS, NP_SCAT_ALBUMS, NP_SCAT_SONGS, NP_SCAT_PLAYLISTS };
 #define NP_SEARCH_CAT_N 4
 
 enum {
@@ -113,8 +114,8 @@ static const char *const np_art_init_keys[NP_ART_INIT_N] = {
     "Popular", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
     "N",       "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#",
 };
-static const char *const np_search_cat_keys[NP_SEARCH_CAT_N] = {"Songs", "Playlists", "Albums", "Artists"};
-static const char *const np_search_cat_slugs[NP_SEARCH_CAT_N] = {"songs", "playlists", "albums", "artists"};
+static const char *const np_search_cat_keys[NP_SEARCH_CAT_N] = {"Artists", "Albums", "Songs", "Playlists"};
+static const char *const np_search_cat_slugs[NP_SEARCH_CAT_N] = {"artists", "albums", "songs", "playlists"};
 
 static unsigned np_seq __attribute__((section(".scratch")));
 
@@ -273,7 +274,7 @@ static int np_is_api_menu_kind(int k) {
 
 static int np_search_songs(int kind) {
     if (kind != NP_SEARCH_RESULTS) return 1;
-    return np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].search_cat == 0;
+    return np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].search_cat == NP_SCAT_SONGS;
 }
 
 static int np_scope_for(int kind);
@@ -1056,12 +1057,12 @@ static void np_build_l1_rows(int kind) {
 
 static int np_search_scope(int cat) {
     switch (cat) {
-    case 1:
-        return NE_SCOPE_SEARCH_PLAYLISTS;
-    case 2:
-        return NE_SCOPE_SEARCH_ALBUMS;
-    case 3:
+    case NP_SCAT_ARTISTS:
         return NE_SCOPE_SEARCH_ARTISTS;
+    case NP_SCAT_ALBUMS:
+        return NE_SCOPE_SEARCH_ALBUMS;
+    case NP_SCAT_PLAYLISTS:
+        return NE_SCOPE_SEARCH_PLAYLISTS;
     default:
         return NE_SCOPE_SEARCH;
     }
@@ -1149,7 +1150,7 @@ static int np_cache_key_frame(const np_frame_t *f, char *out, unsigned cap) {
     const char *id = np_frame_id(f);
     char sid[NE_ID];
     if (f->kind == NP_SEARCH_RESULTS) {
-        int cat = f->search_cat >= 0 && f->search_cat < NP_SEARCH_CAT_N ? f->search_cat : 0;
+        int cat = f->search_cat >= 0 && f->search_cat < NP_SEARCH_CAT_N ? f->search_cat : NP_SCAT_SONGS;
         snprintf(sid, sizeof sid, "search-%s-%08x", np_search_cat_slugs[cat], m1_fnv(FNV_SEED, f->query));
         id = sid;
     } else if (!id)
@@ -1474,6 +1475,7 @@ static void np_search_done(const char *text) {
     memset(f, 0, sizeof *f);
     f->kind = NP_SEARCH_RESULTS;
     f->area = f->type = f->initial = -1;
+    f->search_cat = NP_SCAT_SONGS;
     np_copy(f->title, sizeof f->title, text);
     np_copy(f->query, sizeof f->query, text);
     np_load(0);

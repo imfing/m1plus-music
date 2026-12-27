@@ -5858,12 +5858,13 @@ def search_tests(ctx):
     expect(m.props.get((m.widgets['label_status'], 'visible')) == 1 and m.wtext.get(m.widgets['label_status']) == 'Loading…'
            and m.props.get((m.widgets['ne_spin'], 'visible')) == 1,
            'a new search result waits on Loading with the spinner while its first request is queued')
-    names = ('Songs', 'Playlists', 'Albums', 'Artists')
+    names = ('Artists', 'Albums', 'Songs', 'Playlists')
     rects = {n: chip_rect(m, n) for n in names}
     expect(all(rects[n][0] >= 5 and rects[n][0] + rects[n][2] <= 315 and rects[n][3] == 26 for n in names)
            and len({rects[n][1] for n in names}) == 1
-           and selected_chip(m, 'Songs') and not any(selected_chip(m, n) for n in names[1:]),
-           f'the search results paint one row of four chips with Songs selected ({rects})')
+           and [rects[n][0] for n in names] == sorted(rects[n][0] for n in names)
+           and selected_chip(m, 'Songs') and not any(selected_chip(m, n) for n in names if n != 'Songs'),
+           f'the search results paint one row of four chips in Artists/Albums/Songs/Playlists order with Songs selected ({rects})')
     base_reqs = len(m.site.reqs)
     tap_chip(m, 'Playlists')
     expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and int(m.props.get((m.widgets['ne_spin'], 'visible'))) == 1
