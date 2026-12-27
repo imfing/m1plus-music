@@ -29,6 +29,7 @@
 int lvu_text_w(const char *text, unsigned px); /* patch/lvgl/lvcore.c: only while LVGL is up */
 
 enum { LPC_BACK = LVL_OWN, LPC_GLOBE, LPC_MORE, LPC_FIND };
+enum { LPC_PULL_DIR = SR_PIN + 1, LPC_PULL_FIND }; /* pull-to-search LVL_PICK ids, above SR_* */
 enum { LPC_SHELF, LPC_SHOWS, LPC_LIB, LPC_NSEC };
 enum { LPC_ALL, LPC_DISC, LPC_DLS, LPC_SUBS, LPC_SAVED }; /* the Library rows */
 /* The levels: Shows, Show, All Episodes, Episode, Library pages, Discover, Directory Search, In-Show Search. */
@@ -586,6 +587,7 @@ static void lpc_model_shows(void) {
     // clang-format off: a translation key stays on one line (test/pod/i18n.py reads the source)
     if (!lpc.nshows) lpc.m.notes = TR("No podcasts. Copy a folder for each show into Podcasts on the card, or put subscriptions.txt there and choose Import from Card in the menu at the top right.");
     // clang-format on
+    if (lpc.search) lpc.m.search = TR("Search"), lpc.m.search_id = LPC_PULL_DIR;
     lpc_navbar(lpc.has_line || lpc.has_import, lpc.search, 0);
 }
 
@@ -629,6 +631,7 @@ static void lpc_model_show(void) {
                  s->author);
     lpc.m.line = lpc.note;
     lpc.art.count = 0;
+    if (!lpc.preview && lpc.neps > 0) lpc.m.search = TR("Search"), lpc.m.search_id = LPC_PULL_FIND;
     lpc_navbar(!lpc.preview, 0, !lpc.preview && lpc.neps > 0);
     if (all) {
         lpc.m.head = LVL_COMPACT, lpc.m.hdr = 0, lpc.m.nsec = 0;
@@ -735,6 +738,7 @@ static void lpc_model_disc(void) {
         hint = TR("Loading…"), busy = 1;
     lpc.m.empty = hint, lpc.m.spin = busy;
     lpc.art.count = lpc.m.count;
+    if (lpc.search && !lpc.loading) lpc.m.search = TR("Search"), lpc.m.search_id = LPC_PULL_DIR;
     lpc_navbar(0, 0, 1);
 }
 
@@ -1272,6 +1276,7 @@ static void lpc_preview_fail(int code) {
         const pj_chart_t *r = pn_chart_item(lpc.dtab, lpc.dsel - 1);
         if (r) lpc.dna[lpc.ndna++] = pc_hash(r->id);
         lpc.dsel = 0;
+        lpc_model();
         lvl_redraw();
         return;
     }
@@ -2126,7 +2131,16 @@ static void lpc_mark_all(int si) {
 }
 
 static void lpc_pick(int id) {
-    int si = lpc.tl ? lpc_find(lpc.tl) : -1;
+    int si;
+    if (id == LPC_PULL_DIR) {
+        lpc_search_enter();
+        return;
+    }
+    if (id == LPC_PULL_FIND) {
+        lpc_find_enter();
+        return;
+    }
+    si = lpc.tl ? lpc_find(lpc.tl) : -1;
     if (id == SR_PAUSE || id == SR_RESUME || id == SR_RETRY || id == SR_CANCEL) {
         lpc_ip_act(id);
         return;
@@ -2227,6 +2241,7 @@ static void lpc_open_item(int i) {
         if (!r || lpc_dna(r->id) || lpc.loading) return;
         lpc.doff[lpc.dtab] = lvl_off();
         lpc.pv_disc = 1, lpc.dsel = i + 1, lpc.loading = 1, lpc.spend = LSP_PREVIEW;
+        lpc.m.search = (const char *)0;
         lpc.sp_url[0] = lpc.sp_art[0] = 0;
         snprintf(lpc.sp_id, sizeof lpc.sp_id, "%s", r->id);
         snprintf(lpc.sp_eid, sizeof lpc.sp_eid, "%s", lpc.dtab ? r->eid : "");

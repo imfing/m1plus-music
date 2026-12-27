@@ -7,7 +7,7 @@ ROOT, T0, DAY, WIN, W, H, BIG = P.ROOT, P.T0, P.DAY, L.WIN, L.W, L.H, L.BIG
 POD_WIN = 0x20001000
 BG = '/mnt/data/m1plus/appearance-background'
 OPEN, HOLD, PILL, PICK, HEAD, BACK, GLOBE, MORE, FIND, ITEM_PILL = 4, 5, 7, 8, 16, 17, 18, 19, 20, 58  # patch/lvpage.h LVL_*, patch/lvpods.c LPC_*
-ROWS_MASK, NOTE, PILL0, ICON, NNAV, NOTES = 156, 88, 96, 160, 132, 168                              # lvl_model's fields
+ROWS_MASK, NOTE, PILL0, ICON, NNAV, NOTES, KB = 156, 88, 96, 160, 132, 168, 264                       # lvl_model's fields
 GREY, WAVE = 8, 2
 
 
@@ -58,6 +58,7 @@ class LVPO(L.LVM):
 
     def title(self): return self.text(self.word_at(76))
     def notes(self): return self.text(self.word_at(NOTES))
+    def has_kb(self): return self.word_at(KB) != 0
     def off(self): return self.call(PSYMS['lvl_off'], count=1000)
     def toasts(self, calls): return [c[1] for c in calls if c[0] == 'toast']
 
@@ -1008,4 +1009,189 @@ def delete_safety_tests(ctx):
     m.destroy()
 
 
-SECTIONS = [shows_tests, level_tests, act_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests]
+def pull_search_tests(ctx):
+    """Pull-to-search on Shows, Discover, Show and All Episodes, and its guards (Discover off, preview, 0 episodes, select mode, other levels)."""
+    expect = ctx.expect
+    PCN, PCD = sibling('pcnet'), sibling('pcdiscover')
+    SEARCH_OFF = '/mnt/data/m1plus/podcast-online-search'
+
+    def pull(m, ys, release=True):
+        m.point('down', 160, ys[0]); m.tick()
+        for y in ys[1:]: m.point('move', 160, y); m.tick(3)
+        if not release: return
+        m.point('up', 160, ys[-1])
+        for _ in range(8): m.tick()
+        m.settle()
+
+    def gap_lit(m, y1=110):
+        f = m.frame()
+        return max(f[(y * W + x) * 4] for y in range(52, y1) for x in range(90, 230))
+
+    # 1. Shows (LPL_SHOWS): short pull shows dim hint without opening; full pull opens Directory Search; Back returns at off 0
+    m = machine()
+    pull(m, [150, 170, 190, 210], release=False)
+    dim = gap_lit(m, 90)
+    m.point('up', 160, 210); m.settle()
+    expect(0 < dim < 180 and m.title() == 'Podcasts' and not m.has_kb(),
+           f'Shows short pull shows dim hint and does not open search (dim={dim}, title={m.title()!r})')
+    pull(m, [150, 200, 250, 300, 340], release=False)
+    expect(gap_lit(m, 110) == 255 and m.title() == 'Podcasts', 'Shows full pull shows white hint before release')
+    m.point('up', 160, 340)
+    for _ in range(8): m.tick()
+    m.settle()
+    expect(m.title() == 'Apple Podcasts' and m.has_kb() and m.call(PSYMS['lvkb_shown'], count=1000) == 1,
+           f'Shows full pull opens Directory Search ({m.title()!r}, kb={m.has_kb()})')
+    m.act(BACK)
+    expect(m.title() == 'Podcasts' and not m.has_kb() and m.off() == 0,
+           f'Back from Directory Search returns to Shows at top ({m.title()!r}, off={m.off()})')
+    # Stale lpc.tl from a show sheet does not block pull-to-search on Shows
+    open_show(m, 'Bravo')
+    m.act(MORE); m.tap_at(160, 100); m.settle()   # open & dismiss show sheet (leaves lpc.tl set)
+    m.act(BACK)
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Apple Podcasts' and m.has_kb(),
+           f'Shows pull-to-search works even with stale lpc.tl ({m.title()!r})')
+    m.act(BACK)
+    m.destroy()
+
+    # Shows with 0 shows still allows pull-to-search when Discover is on
+    m = machine(cards=lambda mm: None)
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Apple Podcasts' and m.has_kb(),
+           f'Shows with 0 shows still opens Directory Search on pull ({m.title()!r})')
+    m.destroy()
+
+    # Shows with Podcast Discover OFF disables pull-to-search
+    m = machine(fs={SEARCH_OFF: b'0'})
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Podcasts' and not m.has_kb(),
+           f'Discover off disables pull-to-search on Shows ({m.title()!r})')
+    m.destroy()
+
+    # 2. Show page (LPL_SHOW): pull opens In-Show Search; short pull, scrolled pull, Select mode, and 0-episode show do not
+    m = machine()
+    open_show(m, 'Bravo')
+    pull(m, [150, 170, 190, 210])
+    expect(m.title() == 'Bravo' and not m.has_kb(),
+           'Show short pull does not open In-Show Search')
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Bravo' and m.has_kb() and m.call(PSYMS['lvkb_shown'], count=1000) == 1,
+           f'Show full pull opens In-Show Search ({m.title()!r}, kb={m.has_kb()})')
+    m.call(PSYMS['lvkb_set_text'], a0=m.cstr('Bravo 2'), count=BIG)
+    m.act(160)   # LVK_CHANGE
+    expect(m.titles() == ['Bravo 2', 'Search All Episodes'], f'In-Show Search opened by pull filters episodes ({m.titles()})')
+    m.act(BACK)
+    expect(m.title() == 'Bravo' and not m.has_kb() and m.off() == 0,
+           f'Back from In-Show Search returns to Show at top ({m.title()!r}, off={m.off()})')
+    # Pull starting scrolled down does not open In-Show Search
+    m.scroll()
+    expect(m.off() > 0, f'Show scrolled ({m.off()})')
+    pull(m, [150, 250, 350, 440])
+    expect(not m.has_kb(), 'Show pull from scrolled position does not open search')
+    # Scroll back to top, enter Select mode: pull must not open In-Show Search
+    m.act(BACK); open_show(m, 'Bravo')
+    m.act(MORE); m.pick('Select Episodes')
+    expect(m.call(PSYMS['lvl_selecting'], count=1000) == 1, 'Show in Select mode')
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.call(PSYMS['lvl_selecting'], count=1000) == 1 and not m.has_kb(),
+           'Show Select mode blocks pull-to-search')
+    m.act(BACK)
+    # Episode detail (LPL_EPISODE) and Library pages (Downloaded, Subscriptions, Saved) do not pull-to-search
+    m.act(OPEN, m.row('Bravo 2'))
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Bravo 2' and not m.has_kb(),
+           'Episode detail does not pull-to-search')
+    m.act(BACK); m.act(BACK)
+    for lib_row in ('Downloaded', 'Subscriptions', 'Saved'):
+        m.act(OPEN, m.row(lib_row))
+        pull(m, [150, 200, 250, 300, 340])
+        expect(m.title() == lib_row and not m.has_kb(),
+               f'{lib_row} does not pull-to-search ({m.title()!r})')
+        m.act(BACK)
+    m.destroy()
+
+    # Show with 0 episodes does not pull-to-search
+    def empty_ep_show(mm):
+        mm.put(f'{ROOT}/empty/.show', b'M1PLUS-SHOW 1\ntitle=Empty Show\nfeed=https://e.example/rss\n')
+        mm.put(f'{ROOT}/empty/.episodes', b'M1PLUS-EPISODES 1\n')
+    m = machine(cards=empty_ep_show)
+    open_show(m, 'Empty Show')
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Empty Show' and not m.has_kb(),
+           'Show with 0 episodes does not pull-to-search')
+    m.destroy()
+
+    # 3. All Episodes page (LPL_ALLEPS): pull opens In-Show Search; Select mode blocks it
+    def long_show(mm):
+        card(mm)
+        for i in range(O['PS_SHOW_MAX'] + 5):
+            mm.put(f'{ROOT}/Alpha Show/t{i:02}.mp3', b'', T0 + i)
+    m = machine(cards=long_show)
+    open_show(m, 'Alpha Show')
+    total = O['PS_SHOW_MAX'] + 7
+    m.act(OPEN, m.row(f'See All ({total})'))
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Alpha Show' and m.has_kb() and m.call(PSYMS['lvkb_shown'], count=1000) == 1,
+           f'All Episodes full pull opens In-Show Search ({m.title()!r})')
+    m.act(BACK)
+    expect(m.title() == 'Alpha Show' and not m.has_kb() and m.off() == 0,
+           'Back from In-Show Search returns to All Episodes at top')
+    m.act(MORE); m.pick('Select Episodes')
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.call(PSYMS['lvl_selecting'], count=1000) == 1 and not m.has_kb(),
+           'All Episodes Select mode blocks pull-to-search')
+    m.destroy()
+
+    # 4. Discover (LPL_DISC) & Show Preview: Discover pulls to Directory Search; Show Preview does not pull-to-search
+    m = machine(cls=PCN.NM)
+    m.u.mem_map(WIN, 0x1000)
+    m.jinit()
+    m.dirs.add('/mnt/mmc')
+    row1_id = PCD.oracle(PCD.SHOWS, 0)[1][0]
+    m.curl_site = PCD.chart_site(**{
+        PCD.LOOKUP + '1200361736&country=US': {'body': PCD.LOOKUP_DAILY},
+        PCD.LOOKUP + f'{row1_id}&country=US': {'body': b'{"resultCount":1,"results":[{"collectionName":"No Feed"}]}'},
+        PCD.FEED_DAILY: {'body': PCD.FEED_WSJ},
+    })
+    m.thread = None
+    m.act(OPEN, m.row('Discover'))
+    expect(m.thread is not None, 'Discover started chart fetch')
+    if m.thread:
+        PCN.work(m, m.thread)
+        for _ in range(60): m.us += 25000; m.tick()
+    expect(m.title() == 'Discover' and len(m.items()) == 25, f'Discover loaded 25 chart rows ({len(m.items())})')
+    # Tapping a no-feed Discover row (PN_NOFEED) marks it Not available and restores pull-to-search
+    m.thread = None
+    m.act(OPEN, 1)
+    if m.thread:
+        PCN.work(m, m.thread)
+        for _ in range(60): m.us += 25000; m.tick()
+    expect(m.title() == 'Discover' and m.items()[1][1] == 'Not available',
+           f'no-feed Discover row shows Not available ({m.items()[1]})')
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.title() == 'Apple Podcasts' and m.has_kb() and m.call(PSYMS['lvkb_shown'], count=1000) == 1,
+           f'Discover pull-to-search still works after PN_NOFEED ({m.title()!r})')
+    m.act(BACK)
+    expect(m.title() == 'Discover' and not m.has_kb(), f'Back from Directory Search returns to Discover ({m.title()!r})')
+    # Clearing m.search mid-pull (after lst.pull = 1) must not crash put_pull or trigger search on release
+    m.point('down', 160, 150); m.tick()
+    m.setword(PSYMS['lpc'] + 4 + 140, 0)   # lvl_model.search = NULL while lst.pull == 1
+    for y in (200, 250, 300, 340): m.point('move', 160, y); m.tick(3)
+    m.point('up', 160, 340)
+    for _ in range(8): m.tick()
+    m.settle()
+    expect(m.title() == 'Discover' and not m.has_kb(), 'clearing m.search mid-pull neither crashes nor opens search')
+    # Open Show Preview from chart row 0: pull must NOT open In-Show Search
+    m.thread = None
+    m.act(OPEN, 0)
+    if m.thread:
+        PCN.work(m, m.thread)
+        for _ in range(60): m.us += 25000; m.tick()
+    expect(m.pill() == 'Subscribe', f'opened Show Preview ({m.title()!r}, pill={m.pill()!r})')
+    pull(m, [150, 200, 250, 300, 340])
+    expect(m.pill() == 'Subscribe' and not m.has_kb(),
+           'Show Preview does not pull-to-search')
+    m.destroy()
+
+
+SECTIONS = [shows_tests, level_tests, act_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests]

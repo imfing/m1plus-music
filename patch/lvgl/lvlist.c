@@ -1427,7 +1427,7 @@ static void put_notes(lv_layer_t *l, int y) { notes_walk(l, y); }
 static void put_pull(lv_layer_t *l) {
     int gap = -lst.s.off, opa, tw, w, x;
     const lv_image_dsc_t *g = lvu_pic_of("pod_ic_vssearch");
-    if (!lst.pull || gap < PULL_HINT) return;
+    if (!lst.pull || !lst.m->search || gap < PULL_HINT) return;
     opa = gap > PULL_PX ? 255 : (gap - PULL_HINT + 5) * 130 / (PULL_PX - PULL_HINT + 5);
     tw = lvu_text_w(lst.m->search, 18);
     w = (g ? (int)g->header.w + 8 : 0) + tw;
@@ -2013,8 +2013,8 @@ static void on_view(lv_event_t *e) {
             lst.pressed = HIT_NONE, lst.s.down = 0;
         }
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
-        int search =
-            c == LV_EVENT_RELEASED && lst.pull && lst.s.drag && -lst.s.off > PULL_PX && lvu_touch_speed() <= PULL_BACK;
+        int search = c == LV_EVENT_RELEASED && lst.pull && lst.m->search && lst.s.drag && -lst.s.off > PULL_PX &&
+                     lvu_touch_speed() <= PULL_BACK;
         int tap = lst.s.down && lvu_scroll_release(&lst.s);
         light(0);
         if (search) {

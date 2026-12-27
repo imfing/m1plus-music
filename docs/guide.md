@@ -74,7 +74,7 @@ unpin it: if its item is no longer in the library, tapping it says "Not found".
 
 ### Find a song
 
-Open **Songs** and use the A–Z rail to jump through the list. To search from a library list (Albums, Artists, Songs or Playlists), pull down from the top or open **… → Search**; Search opens with that list's tab selected and lets you switch tabs at any time.
+Open **Songs** and use the A–Z rail to jump through the list. To search from a library list (Albums, Artists, Songs or Playlists), pull down from the top or open **… → Search**; Search opens with that list's tab selected and lets you switch tabs at any time. In **Podcasts**, pulling down from the top of **Shows** or **Discover** opens directory search (while **Podcast Discover** is on), and pulling down on a show page or **All Episodes** opens in-show episode search.
 
 <!-- shots: songs, search | From left: Songs with the A–Z rail, and Search. -->
 

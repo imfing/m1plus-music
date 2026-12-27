@@ -80,8 +80,8 @@ In-Show Search, Import from Card, and Select modes) are drawn by LVGL ([lvgl](lv
 
 ### Search level
 
-Reached from the Shows level's globe or the Discover level's magnifier; only while Podcast
-Discover is on. The Shows level's navbar is `[Globe | ... | Now Playing]`: the "..." shows while a
+Reached from the Shows level's globe, the Discover level's magnifier, or by pulling down from the
+top of Shows or Discover; only while Podcast Discover is on. The Shows level's navbar is `[Globe | ... | Now Playing]`: the "..." shows while a
 show has a feed or there is something to import. The search level accepts directory terms, feed
 URLs and Apple Podcasts links. Results open a preview (a result with no feed is dimmed "Not
 available", no chevron, no tap). Subscribe creates the show folder and metadata. Previews do not
@@ -224,8 +224,8 @@ extensions: mp3, m4a, m4b, aac, ogg, opus, flac, wav, wma. A show can supply `co
 
 ## Search inside a show
 
-A magnifier in the Show page's navbar (`[Search | ... | Now Playing]`) opens a search over that
-show's episodes. It shows on a subscribed show and on a show of copied files (with at least one
+A magnifier in the Show page's navbar (`[Search | ... | Now Playing]`), or pulling down from the
+top of the Show or All Episodes page, opens a search over that show's episodes. It shows on a subscribed show and on a show of copied files (with at least one
 episode), not on a preview, the episode page or in select mode. It is independent of Podcast
 Discover. Purely local.
 

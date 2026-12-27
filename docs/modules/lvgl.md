@@ -393,7 +393,7 @@ page's own.
   replaces them when it is done. In Progress rows show their progress ring and a sheet.
 - **Discover**, **Directory Search**, **Show Preview & Subscribe**, **In-Show Search**, **Import from Card**, and all three
   **Select** modes (Show/All Episodes, Downloaded, Subscriptions) run inside LVGL using the embedded keyboard (`lvl_model.kb`),
-  segmented control (`lvl_model.seg`) and card/row selection (`lvl_model.select`).
+  segmented control (`lvl_model.seg`) and card/row selection (`lvl_model.select`). Pulling down from the top opens Directory Search on Shows and Discover (while Discover is on) and In-Show Search on Show and All Episodes (non-preview with episodes).
 - Sheets are LVGL's; Playback Speed, Episode Order and Filter open theirs again with the new value.
 - Refresh and Refresh All run here, their progress (with spinner `line_icon`) on the refresh line; while refreshing, the
   `"..."` menu turns Refresh into red **Cancel** (`pn_cancel(PN_K_REFRESH)`, then dimmed `Cancelling…`); the result is a toast.
