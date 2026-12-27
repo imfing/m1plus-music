@@ -220,13 +220,16 @@ int keyboard_set_categories(int selected, kb_cat_fn on_cat);
 int keyboard_busy(void);
 ```
 
-`keyboard_set_categories` shows the hidden `kb_cats` view under the search field on the keyboard
-page (not embedded keyboards): four 16 px chips **Artists** / **Albums** / **Songs** / **Playlists**
-(26 px high, x 12..320, 12 px padding, 6 px gaps, wrapping when needed; selected #E5E5EA pill
-with #1C1C1E text `kb_cat_on`, unselected #1C1C1E pill with white text `kb_cat_off`, as m1plus
-Search), initially `selected` (0 Artists .. 3 Playlists). A chip tap paints the new selection and
-calls `on_cat(cat)`; the keyboard stays open and its text is untouched. `-1` when no keyboard page
-is up, the keyboard is embedded, or the asset has no `kb_cats` view.
+`keyboard_set_categories` turns the keyboard page (not embedded keyboards) into the m1plus Search
+screen: `kb_capsule` and `kb_field` reflow to the 250x36 radius-18 capsule at (12, 58), the
+magnifier to (12, 10), the 18 px text/hint to x 36 (178 px room) and the inner clear disc to
+x 214 (shown only with text); `kb_search_close` (46x44 at (270, 54), 36 px `se_close` disc) shows
+after the field for life and calls Back/cancel. `kb_cats` at (0, 98, 320, 36) holds one scrolling
+row of 16 px chips **Artists** / **Albums** / **Songs** / **Playlists** (26 px high at y 2, 12 px
+padding, 6 px gaps, drag 6 px, separator at 34; selected #E5E5EA pill with #1C1C1E text
+`kb_cat_on`, unselected #1C1C1E pill with white text `kb_cat_off`). A chip tap selects it, reveals
+it and calls `on_cat(cat)`; the keyboard stays open and its text is untouched. `-1` when no
+keyboard page is up, the keyboard is embedded, or the asset has no `kb_cats` view.
 
 `title` and `placeholder` are UTF-8 and already translated; NULL keeps the page's title or no hint.
 Search (action key) with a non-empty trimmed text calls `navigator_back()` then `on_done(text)`;

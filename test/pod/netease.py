@@ -1680,6 +1680,7 @@ def page_m(answers=None, logged=False):
     m.load_image = 0
     for n in NE_ICON_NAMES: m.images[n] = (24, 24, bytes((0xee, 0xee, 0xee, 255)) * (24 * 24))
     for n in ('qk_mag', 'qk_clear'): m.images[n] = (16, 16, bytes((0xaa, 0xaa, 0xaa, 255)) * (16 * 16))
+    m.images['se_close'] = (36, 36, bytes((0xbb, 0xbb, 0xbb, 255)) * (36 * 36))
     for n in PAGE_NAMES:
         w = m.alloc(0x180); m.u.mem_write(w, bytes(0x180)); m.widgets[n] = w   # (scroll_view and view structs are larger than 0x80: the view's y must not overlap the scroll_view)
     m.view, m.sv = m.widgets['nemusic_view'], m.widgets['nemusic_scrollview']
@@ -5974,8 +5975,9 @@ def search_tests(ctx):
            and qrect == [(48, 8, 178, 36)]
            and sorted((b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits if b[2][2:] == (16, 16) and b[2][1] == 18)
                == [(24, 18, 16, 16), (236, 18, 16, 16)]
+           and [(b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits if b[2][2:] == (36, 36)] == [(275, 8, 36, 36)]
            and any(f[0] == 0xffeae5e5 for f in pfills) and any(f[0] == 0xff1e1c1c for f in pfills),
-           f'the m1plus-style search box (with its query and magnifier/clear icons) and the category pills stay fixed at the top when scrolled ({qrect}, {pblits})')
+           f'the m1plus-style search box (with its query, inner clear disc and always-present round X outside) and the category pills stay fixed at the top when scrolled ({qrect}, {pblits})')
     calls_before = len(state['search_calls'])
     reqs = len(m.site.reqs)
     tap_chip(m, 'Songs', off=off)
@@ -5992,18 +5994,24 @@ def search_tests(ctx):
     m.trap_log = []
     page_tap(m, 26, x=244, off=off)
     kb_clear = next(t for t in m.trap_log if t[0] == 'kb')
-    ptexts, _, _, _ = page_paint(m, off)
+    ptexts, _, pblits, _ = page_paint(m, off)
     expect(kb_clear[3] == 0 and chip_rect(m, 'Songs', off)[1] == 50
            and ('Search', (48, 8, 178, 36)) in ptexts
+           and [(b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits if b[2][2:] == (36, 36)] == [(275, 8, 36, 36)]
+           and (236, 18, 16, 16) not in [(b[2][0], b[2][1], b[2][2], b[2][3]) for b in pblits]
            and 'Jay Song 0' not in paint_text(m, off)
            and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
-           'the clear icon empties the search box, keeps the fixed categories and opens the empty keyboard without a request')
+           'the inner clear disc empties the search box, keeps the always-present round X and fixed categories, and opens the empty keyboard without a request')
     m.call(kb_clear[4], a0=m.cstr('New'), count=80_000_000)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the new query request runs')
     page_tick(m)
     expect(state['search_calls'][-1] == ('New', '1', 0) and 'New Song 0' in paint_text(m, off)
            and selected_chip(m, 'Songs', off) and m.wtext.get(m.widgets['label_title']) == 'New',
            f'the cleared search box accepts a new query in the same search category ({state["search_calls"][-1]})')
+    calls_before, reqs = len(state['search_calls']), len(m.site.reqs)
+    page_tap(m, 26, x=293, off=off)
+    expect('Cached Songs' in paint_text(m) and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
+           'the round X after the search box leaves the results for the root, as m1plus Search\'s X does, without a request')
 
     # per-category paging appends and skips duplicate rows
     state = {'more_playlists': True}

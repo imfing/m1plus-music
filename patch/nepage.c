@@ -71,6 +71,13 @@
 #define NP_SEARCH_TEXT_W 178
 #define NP_SEARCH_CLEAR_X 226
 #define NP_SEARCH_CLEAR_W 36
+#define NP_SEARCH_CLOSE_X 270
+#define NP_SEARCH_CLOSE_Y 4
+#define NP_SEARCH_CLOSE_W 46
+#define NP_SEARCH_CLOSE_H 44
+#define NP_SEARCH_CLOSE_D 36
+#define NP_SEARCH_CLOSE_DX (NP_SEARCH_CLOSE_X + (NP_SEARCH_CLOSE_W - NP_SEARCH_CLOSE_D) / 2)
+#define NP_SEARCH_CLOSE_DY (NP_SEARCH_CLOSE_Y + (NP_SEARCH_CLOSE_H - NP_SEARCH_CLOSE_D) / 2)
 #define NP_SEARCH_CHIPS_Y 48
 #define NP_SEARCH_CHIPS_H 30
 #define NP_SEARCH_CHIP_Y 50
@@ -148,7 +155,7 @@ static struct {
     void *btn_play, *btn_shuffle, *btn_more, *btn_scan, *btn_import;
     rowmenu_t rm, popup;
     grid_t g;
-    void *chev, *mag, *clear;
+    void *chev, *mag, *clear, *close;
     ne_rows_t rows;
     np_frame_t stack[NP_FRAMES];
     int depth;
@@ -200,6 +207,7 @@ static void np_retry_more(void);
 static void np_search_done(const char *text);
 static void np_open_search(void);
 static void np_search_chip_reveal(int cat);
+static int np_on_back(void *ctx, void *e);
 static void np_cache_sort_pick(int value);
 
 static const char *np_art_init_label(int i) { return i == 0 ? TR(np_art_init_keys[i]) : np_art_init_keys[i]; }
@@ -2393,6 +2401,9 @@ static void np_paint_search_header(void *canvas, int selected, const char *query
         np_wide_text(canvas, style, TR("Search"), NP_SEARCH_TEXT_X, NP_SEARCH_FIELD_Y, NP_SEARCH_TEXT_W,
                      NP_SEARCH_FIELD_H);
     }
+    if (np.close)
+        grid_blit_from(canvas, np.close, 0, 0, NP_SEARCH_CLOSE_D, NP_SEARCH_CLOSE_D, NP_SEARCH_CLOSE_DX,
+                       NP_SEARCH_CLOSE_DY, GRID_VIEW_H);
     for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
         int x = np.search_cat_x[i] - np.search_chip_sx, w = np.search_cat_w[i];
         if (x + w <= 0 || x >= NP_W) continue;
@@ -2428,9 +2439,12 @@ static int np_search_chip_at(int x, int y) {
     return -1;
 }
 
-/* 1 for the fixed search box, 2 for its clear icon when there is text, 0 elsewhere. */
+/* 1 for the fixed search box, 2 for its inner clear icon when there is text, 3 for the always-present round X after it, 0 elsewhere. */
 static int np_search_field_at(int x, int y) {
     if (np.depth < 0 || np.depth >= NP_FRAMES || np.stack[np.depth].kind != NP_SEARCH_RESULTS) return 0;
+    if (x >= NP_SEARCH_CLOSE_X && x < NP_SEARCH_CLOSE_X + NP_SEARCH_CLOSE_W && y >= NP_SEARCH_CLOSE_Y &&
+        y < NP_SEARCH_CLOSE_Y + NP_SEARCH_CLOSE_H)
+        return 3;
     if (y < NP_SEARCH_FIELD_Y || y >= NP_SEARCH_FIELD_Y + NP_SEARCH_FIELD_H || x < NP_SEARCH_FIELD_X ||
         x >= NP_SEARCH_FIELD_X + NP_SEARCH_FIELD_W)
         return 0;
@@ -2788,7 +2802,9 @@ static int np_on_up(void *ctx, void *e) {
             grid_ev_local(np.view, e, pt);
             int fh = np_search_field_at(pt[0], pt[1] - np_off());
             if (fh == sfdown) {
-                if (sfdown == 2)
+                if (sfdown == 3)
+                    np_on_back((void *)0, (void *)0);
+                else if (sfdown == 2)
                     np_search_clear();
                 else
                     np_open_search();
@@ -3022,6 +3038,7 @@ static int neg_on_destroy(void *ctx, void *e) {
     if (np.chev) bitmap_destroy(np.chev);
     if (np.mag) bitmap_destroy(np.mag);
     if (np.clear) bitmap_destroy(np.clear);
+    if (np.close) bitmap_destroy(np.close);
     np_seq++;
     memset(&np, 0, sizeof np);
     return RET_OK;
@@ -3632,6 +3649,7 @@ int nemusic_open(void) {
     np.chev = m1_make_chevron();
     np.mag = m1_asset_rgba(np.win, "qk_mag", 16, 16, 0);
     np.clear = m1_asset_rgba(np.win, "qk_clear", 16, 16, 0);
+    np.close = m1_asset_rgba(np.win, "se_close", NP_SEARCH_CLOSE_D, NP_SEARCH_CLOSE_D, 0);
     widget_on(np.view, EVT_POINTER_DOWN, np_on_down, (void *)0);
     widget_on(np.view, EVT_POINTER_MOVE, np_on_move, (void *)0);
     widget_on(np.view, EVT_POINTER_UP, np_on_up, (void *)0);

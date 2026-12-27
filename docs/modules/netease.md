@@ -150,17 +150,17 @@ asset rules.
   no row. Account loads once per session; login/logout resets to root.
 - **Settings** (`m1plus_neset`): both states open it; **Audio Quality** and **Cache** pickers note
   "Caches played songs on the card, up to 8 GB.".
-- **Search** (signed in): Root row opens keyboard with the last query and chips; done
-  pushes `NP_SEARCH_RESULTS` with a fixed m1plus Search-style header: 250 px capsule field (18 px
-  text/placeholder, magnifier, clear X) and one scrolling strip of 26 px chips (12 px padding,
-  6 px gaps, selected #E5E5EA/dark, unselected #1C1C1E/white;
-  **Artists**/**Albums**/**Songs**/**Playlists**, default Artists; line 82, list 84); clear
-  clears it and opens the keyboard. `/api/search/get` uses `type=1/1000/10/100`, `result.*`
-  (50 paged, cap 1000);
-  playlist creator/count sub, album artist, artist alias. Keys are
-  `id=search-<category>-<fnv1a32(query)>`; switching clears rows/offset and drops old generation
-  (cache hit restores, else Loading); errors retry, empty shows `No Results`. Rows open pages;
-  Back restores. Only Songs shows Play/Shuffle (below), Download, sheet/likes.
+- **Search** (signed in): Root row opens keyboard with last query and m1plus Search
+  controls: 250 px radius-18 capsule field (18 px text/placeholder, magnifier; inner clear with
+  text) and an always-present X at 270,4 (46x44; Back), plus a scrolling strip of 26 px
+  chips (pad 12, gap 6, selected #E5E5EA/dark, unselected #1C1C1E/white;
+  **Artists**/**Albums**/**Songs**/**Playlists**, default Artists; line 82, list 84). Clear
+  empties query and opens keyboard. `/api/search/get` uses
+  `type=1/1000/10/100`, `result.*` (50 paged, cap 1000); playlist creator/count sub, album
+  artist, artist alias. Keys are `id=search-<category>-<fnv1a32(query)>`; switching clears
+  rows/offset and drops old generation (cache hit restores, else Loading); errors retry, empty
+  shows `No Results`. Rows open pages; Back restores. Only Songs shows Play/Shuffle (below),
+  Download, sheet/likes.
 - **Cached Songs** (`NP_CACHED` → `NP_CACHED_ALBUMS` → `NP_CACHED_TRACKS`): local artist → album
   → song groups from `ne_cache_rows`, no API/spin; **...** has **Settings** / **Clear All**
   (non-empty root) / **Recent**, **Most Played**, **A–Z** (tick; shared across levels/Back, reset

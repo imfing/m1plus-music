@@ -55,9 +55,15 @@ CARET_GAP = 2      # the caret at the text's end stands this far right of the me
 FLOAT_UP = 3       # the trackpad's floating caret is this much higher and lower (KB_FLOAT_UP)
 # A name entry (KB_DONE): the field on one card row (patch/keyboard.h KB_NAME_*), like Radio's Add by URL rows; kb_capsule (the search fill and magnifier) is hidden then
 NAME_Y, NAME_ROW, NAME_X, NAME_DY, NAME_FIELD_W, NAME_TW = 56, 48, 24, 6, 281, 232
-# The NetEase search category chips (keyboard_set_categories): a hidden view under the search field, four wrapped 26 px pills (16 px text, 28 px pitch, x 5..315)
-CAT_Y, CAT_H = 104, 124
-CAT_PITCH, CAT_CHIP_H = 28, 26
+# The NetEase search mode (keyboard_set_categories): the m1plus Search field and round X under the navbar, and one scrolling row of 26 px pills
+# (16 px text, x 12, 12 px padding, 6 px gaps, separator at 132). Hidden until keyboard_set_categories shows the chips and reflows the field.
+SFIELD_X, SFIELD_Y, SFIELD_W, SFIELD_H, SFIELD_R = 12, 58, 250, 36, 18
+SFIELD_MAG_X, SFIELD_MAG_Y = 12, 10
+SFIELD_TEXT_X, SFIELD_TEXT_W = 36, 178
+SFIELD_CLEAR_X, SFIELD_CLEAR_W = 214, 36
+SCLOSE_X, SCLOSE_Y, SCLOSE_W, SCLOSE_H = 270, 54, 46, 44
+CAT_Y, CAT_H = 98, 36
+CAT_CHIP_Y, CAT_CHIP_H, CAT_SEP_Y = 2, 26, 34
 CAT_LEFT, CAT_RIGHT, CAT_PAD, CAT_GAP = 12, 320, 12, 6
 CATS = ('Artists', 'Albums', 'Songs', 'Playlists')
 

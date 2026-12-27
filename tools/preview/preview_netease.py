@@ -200,6 +200,7 @@ def _search(s, cat):
     im.alpha_composite(s.img('qk_mag'), (12 + 12, NAV + 8 + 10))
     s.text(im, 48, NAV + 8 + 18, 'Jay', 18, INK)
     im.alpha_composite(s.img('qk_clear'), (12 + 250 - 36 + 10, NAV + 8 + 10))
+    im.alpha_composite(s.img('se_close'), (275, NAV + 8))
     x = 12
     for i, (_value, label) in enumerate(SEARCH_CATS):
         text = tr(s, label)

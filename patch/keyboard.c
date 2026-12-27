@@ -95,13 +95,14 @@ static const struct kb_layer *kb_layer_of(int layer);
 
 static struct {
     void *win, *pad, *title, *field, *text, *hint, *caret, *clear, *stem, *pop, *pop_l;
+    void *capsule, *mag, *sclose;
     void *key[KB_KEYS];
     void *shift, *shifton, *sym, *del, *mode, *space, *go, *lang;
     void *strip, *py, *sep, *cands, *chl, *item[KB_POOL];
     void *acc, *acch, *accl[KB_ACC_MAX]; /* the accent strip, its highlight, its variant labels */
     void *cats, *cat_on, *cat_off; /* the NetEase query categories (keyboard_set_categories) */
-    int cat, cat_layout, cat_down, cat_rows, cat_x[KB_CAT_N], cat_w[KB_CAT_N];
-    unsigned char cat_row[KB_CAT_N];
+    int search_layout, cat, cat_layout, cat_down, cat_end, cat_sx, cat_dx, cat_sx0, cat_drag, cat_x[KB_CAT_N],
+        cat_w[KB_CAT_N];
     kb_cat_fn on_cat;
     int page, geo /* 0 QWERTY letters (the asset), 1 symbols, 2 AZERTY letters: what the char keys are placed for */,
         apress /* the char key (+ 1) held that has accents */, acc_on /* the strip is up */, an /* its variants */,
@@ -1422,25 +1423,37 @@ static int kb_on_destroy(void *ctx, void *e) {
 static void *kb_find(const char *name) { return widget_lookup(kb.win, name, 1); }
 
 /* ---- the NetEase search category chips ---- */
+#define KB_CAT_DRAG 6
+static void kb_cat_layout(void);
+static void kb_cat_reveal(int cat) {
+    if (cat < 0 || cat >= KB_CAT_N) return;
+    if (!kb.cat_layout) kb_cat_layout();
+    int max = kb.cat_end > KB_W ? kb.cat_end - KB_W : 0;
+    int sx = kb.cat_sx;
+    if (kb.cat_x[cat] - sx < KB_CAT_LEFT)
+        sx = kb.cat_x[cat] - KB_CAT_LEFT;
+    else if (kb.cat_x[cat] + kb.cat_w[cat] - sx > KB_W - KB_CAT_LEFT)
+        sx = kb.cat_x[cat] + kb.cat_w[cat] - (KB_W - KB_CAT_LEFT);
+    if (sx < 0) sx = 0;
+    if (sx > max) sx = max;
+    kb.cat_sx = sx;
+}
+
 static void kb_cat_layout(void) {
     void *style = kb.cat_off ? kb.cat_off : kb.cat_on;
-    int row = 0, x = KB_CAT_LEFT;
+    int x = KB_CAT_LEFT;
     for (int i = 0; i < KB_CAT_N; ++i) {
         const char *label = TR(KB_CAT_KEYS[i]);
         int tw = style ? m1_text_wn(style, 0, label, (unsigned)strlen(label)) : (int)strlen(label) * 8;
         int w = tw + 2 * KB_CAT_PAD;
-        if (w > KB_CAT_RIGHT - KB_CAT_LEFT) w = KB_CAT_RIGHT - KB_CAT_LEFT;
-        if (w < 0) w = 0;
-        if (x > KB_CAT_LEFT && x + w > KB_CAT_RIGHT) {
-            ++row;
-            x = KB_CAT_LEFT;
-        }
         kb.cat_x[i] = x;
         kb.cat_w[i] = w;
-        kb.cat_row[i] = (unsigned char)row;
         x += w + KB_CAT_GAP;
     }
-    kb.cat_rows = row + 1;
+    kb.cat_end = x - KB_CAT_GAP;
+    int max = kb.cat_end > KB_W ? kb.cat_end - KB_W : 0;
+    if (kb.cat_sx > max) kb.cat_sx = max;
+    if (kb.cat_sx < 0) kb.cat_sx = 0;
     kb.cat_layout = 1;
 }
 
@@ -1464,28 +1477,32 @@ static int kb_cat_paint(void *ctx, void *e) {
     canvas_set_fill_color(canvas, 0xff000000u);
     canvas_fill_rect(canvas, 0, 0, KB_W, KB_CAT_H);
     for (int i = 0; i < KB_CAT_N; ++i) {
-        int y = KB_CAT_PITCH * kb.cat_row[i];
-        m1_capsule(canvas, KB_CAT_H, kb.cat_x[i], y, kb.cat_w[i], KB_CAT_CHIP_H, KB_CAT_CHIP_H / 2,
+        int x = kb.cat_x[i] - kb.cat_sx;
+        if (x + kb.cat_w[i] <= 0 || x >= KB_W) continue;
+        m1_capsule(canvas, KB_CAT_H, x, KB_CAT_CHIP_Y, kb.cat_w[i], KB_CAT_CHIP_H, KB_CAT_CHIP_H / 2,
                    i == kb.cat ? 0xffeae5e5u : 0xff1e1c1cu);
     }
     widget_prepare_text_style(kb.cat_on, canvas);
     for (int i = 0; i < KB_CAT_N; ++i)
         if (i == kb.cat)
-            kb_cat_wide_text(canvas, kb.cat_on, TR(KB_CAT_KEYS[i]), kb.cat_x[i], KB_CAT_PITCH * kb.cat_row[i],
-                             kb.cat_w[i], KB_CAT_CHIP_H);
+            kb_cat_wide_text(canvas, kb.cat_on, TR(KB_CAT_KEYS[i]), kb.cat_x[i] - kb.cat_sx, KB_CAT_CHIP_Y, kb.cat_w[i],
+                             KB_CAT_CHIP_H);
     widget_prepare_text_style(kb.cat_off, canvas);
     for (int i = 0; i < KB_CAT_N; ++i)
         if (i != kb.cat)
-            kb_cat_wide_text(canvas, kb.cat_off, TR(KB_CAT_KEYS[i]), kb.cat_x[i], KB_CAT_PITCH * kb.cat_row[i],
+            kb_cat_wide_text(canvas, kb.cat_off, TR(KB_CAT_KEYS[i]), kb.cat_x[i] - kb.cat_sx, KB_CAT_CHIP_Y,
                              kb.cat_w[i], KB_CAT_CHIP_H);
+    canvas_set_fill_color(canvas, 0xff2e2c2eu);
+    canvas_fill_rect(canvas, 0, KB_CAT_SEP_Y, KB_W, 1);
     return RET_OK;
 }
 
 static int kb_cat_at(int x, int y) {
     if (!kb.cat_layout) kb_cat_layout();
+    if (y < KB_CAT_CHIP_Y || y >= KB_CAT_CHIP_Y + KB_CAT_CHIP_H) return -1;
     for (int i = 0; i < KB_CAT_N; ++i) {
-        int cx = kb.cat_x[i], cy = KB_CAT_PITCH * kb.cat_row[i];
-        if (x >= cx && x < cx + kb.cat_w[i] && y >= cy && y < cy + KB_CAT_CHIP_H) return i;
+        int cx = kb.cat_x[i] - kb.cat_sx;
+        if (x >= cx && x < cx + kb.cat_w[i]) return i;
     }
     return -1;
 }
@@ -1499,17 +1516,39 @@ static int kb_cat_event(void *ctx, void *e) {
     widget_to_local(kb.cats, pt);
     if (type == EVT_POINTER_DOWN) {
         int c = kb_cat_at(pt[0], pt[1]);
-        kb.cat_down = c >= 0 ? c + 1 : 0;
+        kb.cat_down = c >= 0 ? c + 1 : -1;
+        kb.cat_dx = pt[0];
+        kb.cat_sx0 = kb.cat_sx;
+        kb.cat_drag = 0;
+    } else if (type == EVT_POINTER_MOVE) {
+        if (!kb.cat_down) return RET_OK;
+        int dx = pt[0] - kb.cat_dx;
+        if (!kb.cat_drag && (dx >= KB_CAT_DRAG || dx <= -KB_CAT_DRAG)) kb.cat_drag = 1;
+        if (kb.cat_drag) {
+            int max = kb.cat_end > KB_W ? kb.cat_end - KB_W : 0;
+            int sx = kb.cat_sx0 - dx;
+            if (sx < 0) sx = 0;
+            if (sx > max) sx = max;
+            if (sx != kb.cat_sx) {
+                kb.cat_sx = sx;
+                widget_invalidate_force(kb.cats, (void *)0);
+            }
+        }
     } else if (type == EVT_POINTER_UP) {
-        int c = kb_cat_at(pt[0], pt[1]), down = kb.cat_down;
+        int c = kb_cat_at(pt[0], pt[1]), down = kb.cat_down, drag = kb.cat_drag;
         kb.cat_down = 0;
+        kb.cat_drag = 0;
+        if (drag) return RET_OK;
         if (c >= 0 && down == c + 1 && c != kb.cat) {
             kb.cat = c;
+            kb_cat_reveal(c);
             widget_invalidate_force(kb.cats, (void *)0);
             if (kb.on_cat) kb.on_cat(c);
         }
-    } else if (type == EVT_POINTER_ABORT)
+    } else if (type == EVT_POINTER_ABORT) {
         kb.cat_down = 0;
+        kb.cat_drag = 0;
+    }
     return RET_OK;
 }
 
@@ -1591,6 +1630,9 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
     kb.cats = embedded ? (void *)0 : kb_find("kb_cats");
     kb.cat_on = embedded ? (void *)0 : kb_find("kb_cat_on");
     kb.cat_off = embedded ? (void *)0 : kb_find("kb_cat_off");
+    kb.capsule = embedded ? (void *)0 : kb_find("kb_capsule");
+    kb.mag = embedded ? (void *)0 : kb_find("kb_mag");
+    kb.sclose = embedded ? (void *)0 : kb_find("kb_search_close");
     ok = (embedded || kb.title) && kb.pad && kb.text && kb.hint && kb.caret && kb.clear && kb.stem && kb.pop &&
          kb.pop_l && kb.shift && kb.shifton && kb.sym && kb.del && kb.mode && kb.space && kb.go && kb.lang &&
          kb.strip && kb.py && kb.sep && kb.cands && kb.chl && kb.acc && kb.acch;
@@ -1639,10 +1681,12 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
     widget_on(kb.cands, EVT_POINTER_ABORT, zh_on_strip, (void *)0);
     if (kb.cats) {
         widget_on(kb.cats, EVT_POINTER_DOWN, kb_cat_event, (void *)0);
+        widget_on(kb.cats, EVT_POINTER_MOVE, kb_cat_event, (void *)0);
         widget_on(kb.cats, EVT_POINTER_UP, kb_cat_event, (void *)0);
         widget_on(kb.cats, EVT_POINTER_ABORT, kb_cat_event, (void *)0);
         widget_on(kb.cats, EVT_AFTER_PAINT, kb_cat_paint, (void *)0);
     }
+    if (kb.sclose) widget_on(kb.sclose, EVT_CLICK, kb_on_back, (void *)0);
     zh.hot = -1;
     widget_set_text_utf8(kb.hint, placeholder ? placeholder : "");
     kb_load(initial);
@@ -1694,14 +1738,60 @@ int keyboard_open(const char *title, const char *placeholder, const char *initia
     return 0;
 }
 
+static void kb_search_layout(void) {
+    if (kb.search_layout) return;
+    kb.search_layout = 1;
+    static const char *const state[5] = {"normal", "disable", "focused", "over", "pressed"};
+    char name[40];
+    if (kb.capsule) {
+        widget_move(kb.capsule, KB_SFIELD_X, KB_SFIELD_Y);
+        widget_resize(kb.capsule, KB_SFIELD_W, KB_SFIELD_H);
+        for (int i = 0; i < 5; ++i) {
+            snprintf(name, sizeof name, "style:%s:round_radius", state[i]);
+            widget_set_prop_int(kb.capsule, name, KB_SFIELD_R);
+        }
+    }
+    if (kb.mag) {
+        widget_move(kb.mag, KB_SFIELD_MAG_X, KB_SFIELD_MAG_Y);
+        widget_resize(kb.mag, 16, 16);
+    }
+    if (kb.field) {
+        widget_move(kb.field, KB_SFIELD_X, KB_SFIELD_Y);
+        widget_resize(kb.field, KB_SFIELD_W, KB_SFIELD_H);
+    }
+    if (kb.hint) {
+        widget_move(kb.hint, KB_SFIELD_TEXT_X, 0);
+        widget_resize(kb.hint, KB_SFIELD_TEXT_W, KB_SFIELD_H);
+    }
+    if (kb.text) {
+        widget_move(kb.text, KB_SFIELD_TEXT_X, 0);
+        widget_resize(kb.text, KB_SFIELD_TEXT_W, KB_SFIELD_H);
+    }
+    if (kb.clear) {
+        widget_move(kb.clear, KB_SFIELD_CLEAR_X, 0);
+        widget_resize(kb.clear, KB_SFIELD_CLEAR_W, KB_SFIELD_H);
+    }
+    if (kb.sclose) {
+        widget_move(kb.sclose, KB_SCLOSE_X, KB_SCLOSE_Y);
+        widget_resize(kb.sclose, KB_SCLOSE_W, KB_SCLOSE_H);
+        m1_show(kb.sclose, 1);
+    }
+    kb.tx = KB_SFIELD_TEXT_X, kb.tw = KB_SFIELD_TEXT_W, kb.cy = KB_CARET_Y;
+    kb_refresh();
+}
+
 int keyboard_set_categories(int selected, kb_cat_fn on_cat) {
     if (!kb.win || kb.embedded || !kb.cats || !kb.cat_on || !kb.cat_off) return -1;
     if (selected < 0 || selected >= KB_CAT_N) selected = 0;
     kb.cat = selected;
     kb.on_cat = on_cat;
+    kb_search_layout();
     kb.cat_layout = 0;
     kb.cat_down = 0;
+    kb.cat_drag = 0;
+    kb.cat_sx = 0;
     kb_cat_layout();
+    kb_cat_reveal(kb.cat);
     m1_show(kb.cats, 1);
     widget_invalidate_force(kb.cats, (void *)0);
     return 0;

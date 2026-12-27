@@ -111,10 +111,27 @@ int keyboard_open(const char *title, const char *placeholder, const char *initia
 #define KB_FLOAT_UP 3 /* the trackpad's floating caret is this much higher and lower */
 #define KB_FIELD_H 36
 #define KB_CLEAR_W 36 /* the clear button's touch area at the field's right end */
-#define KB_CAT_Y 104 /* the NetEase category chips view under the field */
-#define KB_CAT_H 124
-#define KB_CAT_PITCH 28
+/* NetEase search mode (keyboard_set_categories): the m1plus Search field and round X under the navbar, and one scrolling chip row */
+#define KB_SFIELD_X 12
+#define KB_SFIELD_Y 58
+#define KB_SFIELD_W 250
+#define KB_SFIELD_H 36
+#define KB_SFIELD_R 18
+#define KB_SFIELD_MAG_X 12
+#define KB_SFIELD_MAG_Y 10
+#define KB_SFIELD_TEXT_X 36
+#define KB_SFIELD_TEXT_W 178
+#define KB_SFIELD_CLEAR_X 214
+#define KB_SFIELD_CLEAR_W 36
+#define KB_SCLOSE_X 270
+#define KB_SCLOSE_Y 54
+#define KB_SCLOSE_W 46
+#define KB_SCLOSE_H 44
+#define KB_CAT_Y 98 /* the NetEase category chips view under the field; pills at 100, separator at 132 */
+#define KB_CAT_H 36
+#define KB_CAT_CHIP_Y 2
 #define KB_CAT_CHIP_H 26
+#define KB_CAT_SEP_Y 34
 #define KB_CAT_LEFT 12
 #define KB_CAT_RIGHT 320
 #define KB_CAT_PAD 12
