@@ -1660,7 +1660,7 @@ class PageMachine(PlayMachine):
 
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
-              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
+              'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'label_search_text', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
@@ -1679,6 +1679,7 @@ def page_m(answers=None, logged=False):
     if 'rd_running' in PSYMS: m.handlers[PSYMS['rd_running']] = 'rd_running'
     m.load_image = 0
     for n in NE_ICON_NAMES: m.images[n] = (24, 24, bytes((0xee, 0xee, 0xee, 255)) * (24 * 24))
+    for n in ('qk_mag', 'qk_clear'): m.images[n] = (16, 16, bytes((0xaa, 0xaa, 0xaa, 255)) * (16 * 16))
     for n in PAGE_NAMES:
         w = m.alloc(0x180); m.u.mem_write(w, bytes(0x180)); m.widgets[n] = w   # (scroll_view and view structs are larger than 0x80: the view's y must not overlap the scroll_view)
     m.view, m.sv = m.widgets['nemusic_view'], m.widgets['nemusic_scrollview']
@@ -5970,15 +5971,41 @@ def search_tests(ctx):
     expect([c for c in state['search_calls'] if c[1] == '1'][-1][2] == 0 and [c for c in state['search_calls'] if c[1] == '1000'][-1][2] == 0,
            f'the per-category requests use offset 0 ({state["search_calls"]})')
     off = 160
-    expect(chip_rect(m, 'Artists', off)[1] == 0 and selected_chip(m, 'Playlists', off)
-           and chip_rect(m, 'Playlists', off)[1] == chip_rect(m, 'Artists', off)[1],
-           'the category chips stay visible under the search header while the result list is scrolled')
+    ptexts, _, pblits, _ = page_paint(m, off)
+    qrect = [r for t, r in ptexts if t == 'Jay' and r[3] == 36]
+    expect(chip_rect(m, 'Artists', off)[1] == 54 and selected_chip(m, 'Playlists', off)
+           and chip_rect(m, 'Playlists', off)[1] == chip_rect(m, 'Artists', off)[1]
+           and qrect == [(40, 8, 230, 36)]
+           and len([b for b in pblits if b[2][2:] == (16, 16) and b[2][1] == 18]) == 2,
+           f'the search box (with its query and magnifier/clear icons) and the category chips stay fixed at the top when scrolled ({qrect}, {pblits})')
     calls_before = len(state['search_calls'])
     reqs = len(m.site.reqs)
     tap_chip(m, 'Songs', off=off)
     expect(selected_chip(m, 'Songs', off) and 'Jay Song 0' in paint_text(m, off)
            and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
-           'a sticky category chip switches to the cached Songs category while scrolled')
+           'a fixed category chip switches to the cached Songs category while scrolled')
+    m.trap_log = []
+    page_tap(m, 26, x=100, off=off)
+    kb_box = next(t for t in m.trap_log if t[0] == 'kb')
+    expect(kb_box[3] != 0 and _utf8(m, kb_box[3]) == 'Jay',
+           'tapping the fixed search box opens the keyboard with the current query')
+    calls_before = len(state['search_calls'])
+    reqs = len(m.site.reqs)
+    m.trap_log = []
+    page_tap(m, 26, x=292, off=off)
+    kb_clear = next(t for t in m.trap_log if t[0] == 'kb')
+    ptexts, _, _, _ = page_paint(m, off)
+    expect(kb_clear[3] == 0 and chip_rect(m, 'Songs', off)[1] == 54
+           and ('Search', (40, 8, 230, 36)) in ptexts
+           and 'Jay Song 0' not in paint_text(m, off)
+           and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
+           'the clear icon empties the search box, keeps the fixed categories and opens the empty keyboard without a request')
+    m.call(kb_clear[4], a0=m.cstr('New'), count=80_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the new query request runs')
+    page_tick(m)
+    expect(state['search_calls'][-1] == ('New', '1', 0) and 'New Song 0' in paint_text(m, off)
+           and selected_chip(m, 'Songs', off) and m.wtext.get(m.widgets['label_title']) == 'New',
+           f'the cleared search box accepts a new query in the same search category ({state["search_calls"][-1]})')
 
     # per-category paging appends and skips duplicate rows
     state = {'more_playlists': True}

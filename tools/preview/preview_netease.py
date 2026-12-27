@@ -196,7 +196,10 @@ def _artist_menu(s):
 def _search(s, cat):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255))
     _navbar(s, im)
-    _title(s, im, 'Jay')
+    PS.round_rect(im, 10, NAV + 8, 300, 36, 10, PS.PILL_RGB)
+    im.alpha_composite(s.img('qk_mag'), (10 + 8, NAV + 8 + 10))
+    s.text(im, 40, NAV + 8 + 18, 'Jay', 18, INK)
+    im.alpha_composite(s.img('qk_clear'), (10 + 300 - 36 + 10, NAV + 8 + 10))
     items, rows = _art_group(s, SEARCH_CATS, False, ART_PACK_PAD, True)
     for i, label, x, w, row in items:
         y = NAV + ART_BAR_Y + row * ART_BAR_PITCH

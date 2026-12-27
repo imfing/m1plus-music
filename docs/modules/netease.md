@@ -146,21 +146,20 @@ asset rules.
   Scan/Settings, no account request. Logged in shows the account line (nickname clipped 190 px,
   VIP member/Standard right-aligned), **Recommendations**, **Charts**, **Artists**, **Search**,
   **Podcasts**, **My Music**, **Cached Songs** and popup **Account**, **Refresh Data** (reloads
-  root), **Settings** and track-list **Download**; **Downloads** precedes Cached Songs while
-  non-empty. **Search** opens the keyboard; signed out has no row. Account loads once per
-  session; login/logout resets to root.
+  root), **Settings** and track-list **Download**. **Search** opens the keyboard; signed out has
+  no row. Account loads once per session; login/logout resets to root.
 - **Settings** (`m1plus_neset`): both states open it; **Audio Quality** and **Cache** pickers note
   "Caches played songs on the card, up to 8 GB.".
-- **Search** (signed in): Root row opens our keyboard with the last query and the same chips
-  under the field (selectable first); done pushes `NP_SEARCH_RESULTS` with sticky chips
+- **Search** (signed in): Root row opens our keyboard with the last query and chips
+  (selectable first); done pushes `NP_SEARCH_RESULTS` with a fixed search box
+  (query/placeholder, magnifier, clear X) and chips
   **Artists**/**Albums**/**Songs**/**Playlists** (16 px, 26 high, 28 pitch, x 5..315, selected
-  #1C1C1E Play/Shuffle rounded pill, #AAAAAA unselected, wrapped like Artists; default Artists).
-  `/api/search/get` uses `type=1/1000/10/100`, `result.*` (50 paged, cap 1000); playlist
-  creator/count sub, album artist, artist alias. Keys are
+  #1C1C1E Play/Shuffle pill, #AAAAAA unselected, wrapped like Artists; default Artists); clear
+  empties it and reopens the keyboard. `/api/search/get` uses `type=1/1000/10/100`, `result.*`
+  (50 paged, cap 1000); playlist creator/count sub, album artist, artist alias. Keys are
   `id=search-<category>-<fnv1a32(query)>`; switching clears rows/offset and drops old generation
-  (cache hit restores, else Loading), errors retry same type/offset, empty shows `No Results`.
-  Rows open existing pages; Back restores. Only Songs shows Play/Shuffle (below chips) and
-  Download; sheet/likes stay.
+  (cache hit restores, else Loading); errors retry, empty shows `No Results`. Rows open existing
+  pages; Back restores. Only Songs shows Play/Shuffle (below chips), Download, sheet/likes.
 - **Cached Songs** (`NP_CACHED` → `NP_CACHED_ALBUMS` → `NP_CACHED_TRACKS`): local artist → album
   → song groups from `ne_cache_rows`, no API/spin; **...** has **Settings** / **Clear All**
   (non-empty root) / **Recent**, **Most Played**, **A–Z** (tick; shared across levels/Back, reset
