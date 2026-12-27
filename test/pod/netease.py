@@ -1634,6 +1634,20 @@ def play_m(answers=None, jar=None, cls=PlayMachine):
     return m
 
 
+class QueueMachine(PlayMachine):
+    """PlayMachine plus mclGetPlayType, which ne_queue_refusal reads while a queue is playing."""
+    ptype = 0
+
+    def _hook(self, u, address, size, _):
+        name = self.handlers.get(address, '')
+        if name == 'mclGetPlayType':
+            self.calls.append(('mclGetPlayType',))
+            u.reg_write(UC_MIPS_REG_V0, getattr(self, 'ptype', 0) & 0xffffffff)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
+        return super()._hook(u, address, size, _)
+
+
 class LyricMachine(PlayMachine):
     """PlayMachine with the stock lyric reload and the lyrics engine invalidation observed instead of executed."""
     lyrics = True
@@ -11654,7 +11668,205 @@ def selection_tests(ctx):
     expect(m.call(PSYMS['nemusic_active'], count=200_000) == 0, 'destroying the page during a Like batch cleans up')
 
 
+def upnext_tests(ctx):
+    """Play Next / Play After queue insertion: idle start, cached rows into local/NetEase queues, queue-only sessions, refusals, limits and likes."""
+    expect = ctx.expect
+    ADDED, STARTED = 1, 2
+    STREAM, FOLDER = -2, -3
+    FULL, MEMORY, DLNA = -6, -7, -8
+    BUSY, OFF = 4, 5
+
+    def cache_rows(m, ids):
+        entries = []
+        for sid in ids:
+            sid = str(sid)
+            _cache_file(m, sid, 'flac', b'fLaC' + bytes([int(sid) & 0xff]) * 24)
+            entries.append({'id': sid, 'title': f'Cached {sid}', 'sub': f'Artist {sid}', 'album': f'Album {sid}',
+                            'art': f'https://p1.music.126.net/{sid}.jpg', 'size': 1000 + int(sid), 'type': 'flac'})
+        _cache_index(m, entries, next_seq=100)
+
+    def local_q(m, n=3, pos=1):
+        recs = [m.record(path=f'/mnt/mmc/q/{i}.flac', title=f'Local {i}', name=f'{i}.flac', rid=10 + i) for i in range(n)]
+        m.play(recs, pos); m.play_status = 2
+        return recs
+
+    def qlist(m):
+        return m.deques.get(m.word(pod.DATA['PLAY_QUEUE'][0]), [])
+
+    def qpaths(m):
+        return [m.read_cstr(m.word(r + O['REC_PATH'])) for r in qlist(m)]
+
+    def add(m, rows, n=1, after=0):
+        return _s32(m.call(PSYMS['ne_queue_add'], a0=rows, a1=n, a2=after, count=120_000_000))
+
+    def refusal(m):
+        return _s32(m.call(PSYMS['ne_queue_refusal'], count=5_000_000))
+
+    # 1. no active queue: starts through ne_play_start, uses the cached path and toasts nothing
+    m = play_m([], cls=QueueMachine)
+    m.calls = []
+    expect(refusal(m) == 0 and m.call(PSYMS['ne_play_timer_active'], count=1_000_000) == 0, 'empty player: refusal 0, timer off')
+    cache_rows(m, [1001])
+    rows = _rows_buf(m, _specs([1001], title='Row Title', sub='Row Artist', album='Row Album'))
+    m.calls = []
+    r = add(m, rows)
+    expect(r == STARTED and m.played is not None and len(m.played[0]) == 1 and toasts(m) == []
+           and m.read_cstr(m.word(m.played[0][0] + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1001.flac',
+           f'idle Play Next starts the cached row through ne_play_start, silent ({r}, {toasts(m)})')
+    expect(m.call(PSYMS['ne_rec_ours'], a0=m.played[0][0], count=1_000_000) == 1
+           and m.read_cstr(m.word(m.played[0][0] + O['REC_NAME'])) == 'Row Title.flac'
+           and m.read_cstr(m.word(m.played[0][0] + O['REC_TITLE'])) == 'Row Title'
+           and m.read_cstr(m.word(m.played[0][0] + O['REC_ARTIST'])) == 'Row Artist'
+           and m.read_cstr(m.word(m.played[0][0] + O['REC_ALBUM'])) == 'Row Album'
+           and m.word(m.played[0][0] + O['REC_TYPE']) == 8 and m.word(m.played[0][0] + O['REC_CLASS']) == 0,
+           'idle start record carries real metadata, type 8 and class 0')
+
+    # 2. active local queue at the middle: cached rows go after pos+1 or the tail, keep order and build queue-only slots
+    m = play_m([], cls=QueueMachine)
+    cache_rows(m, [1001, 1002, 1003])
+    loc = local_q(m, 3, 1)
+    rows = _rows_buf(m, _specs([1001, 1002], title='NE Song', sub='NE Artist', album='NE Album'))
+    m.calls = []
+    r = add(m, rows, n=2, after=0)
+    q = qlist(m)
+    expect(r == ADDED and m.played is None and not [c for c in m.calls if c[0] in ('navigator_to_with_context', 'start_player')],
+           f'active local queue Play Next inserts without starting Now Playing ({r}, {m.played})')
+    expect(qpaths(m) == ['/mnt/mmc/q/0.flac', '/mnt/mmc/q/1.flac', f'{NE_AUDIO_DIR}/1001.flac', f'{NE_AUDIO_DIR}/1002.flac',
+                         '/mnt/mmc/q/2.flac'],
+           f'Play Next places the rows at pos+1 in order and leaves the local rows ({qpaths(m)})')
+    n0, n1 = q[2], q[3]
+    expect(m.call(PSYMS['ne_rec_ours'], a0=n0, count=1_000_000) == 1 and m.call(PSYMS['ne_rec_ours'], a0=n1, count=1_000_000) == 1
+           and m.call(PSYMS['ne_rec_ours'], a0=loc[0], count=1_000_000) == 0
+           and m.word(n0) != m.word(n1) and abs(m.word(n0) - m.word(n1)) == 1 and 0x60000000 <= m.word(n0) < 0x68000000,
+           f'inserted rows get distinct contiguous NetEase REC_IDs and are owned ({m.word(n0)}, {m.word(n1)})')
+    expect(m.read_cstr(m.word(n0 + O['REC_NAME'])) == 'NE Song.flac'
+           and m.read_cstr(m.word(n0 + O['REC_TITLE'])) == 'NE Song'
+           and m.read_cstr(m.word(n0 + O['REC_ARTIST'])) == 'NE Artist'
+           and m.read_cstr(m.word(n0 + O['REC_ALBUM'])) == 'NE Album'
+           and m.read_cstr(m.word(n0 + O['REC_PATH'])) == f'{NE_AUDIO_DIR}/1001.flac'
+           and m.word(n0 + O['REC_TYPE']) == 8 and m.word(n0 + O['REC_CLASS']) == 0
+           and all(m.word(n0 + off) for off in range(4, 0x30, 4)),
+           'inserted cached record carries the row metadata, cache path, type 8, class 0 and non-NULL string fields')
+    expect(_s32(m.call(PSYMS['ne_rec_song_id'], a0=n0, a1=(p := m.alloc(32)), a2=32, count=1_000_000)) == 1
+           and m.read_cstr(p) == '1001' and _s32(m.call(PSYMS['ne_rec_size'], a0=n0, count=1_000_000)) == 2001,
+           'inserted slot keeps the song id and cached size for the shared UI')
+    lvl = m.alloc(16)
+    expect(m.call(PSYMS['ne_rec_level'], a0=n0, a1=lvl, a2=16, count=1_000_000) == 1 and m.read_cstr(lvl) == 'lossless',
+           'inserted slot keeps the cached quality level')
+
+    # Play After appends at the tail; the session stays queue-only and contiguous
+    rows2 = _rows_buf(m, _specs([1003], title='Tail Song'))
+    r = add(m, rows2, after=1)
+    q = qlist(m)
+    expect(r == ADDED and qpaths(m)[-1] == f'{NE_AUDIO_DIR}/1003.flac' and len(q) == 6
+           and m.call(PSYMS['ne_rec_ours'], a0=q[-1], count=1_000_000) == 1
+           and m.word(q[-1]) == m.word(n1) + 1,
+           f'Play After appends to the tail and the appended slot keeps the contiguous REC_ID base ({qpaths(m)})')
+    expect(m.call(PSYMS['ne_play_timer_active'], count=1_000_000) == 1, 'queue-only session arms the existing session timer')
+
+    # when all inserted rows leave the queue the queue-only session cleans up
+    m.play([loc[0]], 0)
+    m.calls = []
+    m.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    removed = any(c[0] == 'timer_remove' for c in m.calls)
+    expect(m.call(PSYMS['ne_rec_ours'], a0=n0, count=1_000_000) == 0
+           and m.call(PSYMS['ne_play_timer_active'], count=1_000_000) == 0 and removed,
+           'a queue-only session ends when its inserted rows leave the queue')
+
+    # 3. active NetEase session: append slots after the existing ones and keep the session/timer alive
+    ms = play_m([_url_answer(['1000', '1001'])], cls=QueueMachine)
+    rs = _rows_buf(ms, _specs([1000, 1001]))
+    cache_rows(ms, [1002, 1003])
+    expect(_s32(ms.call(PSYMS['ne_play_start'], a0=rs, a1=2, a2=0, a3=0, count=20_000_000)) == 0 and _prep_run(ms, 1000),
+           'NetEase session prepares for queue insertion')
+    old = ms.played[0]
+    ms.play(old, 0); ms.play_status = 2
+    ms.calls = []
+    r = add(ms, _rows_buf(ms, _specs([1002, 1003])), n=2, after=1)
+    q = qlist(ms)
+    expect(r == ADDED and qpaths(ms)[-2:] == [f'{NE_AUDIO_DIR}/1002.flac', f'{NE_AUDIO_DIR}/1003.flac']
+           and ms.word(q[-2]) - ms.word(old[0]) == 2 and ms.word(q[-1]) - ms.word(old[0]) == 3
+           and ms.call(PSYMS['ne_rec_ours'], a0=old[0], count=1_000_000) == 1
+           and ms.call(PSYMS['ne_rec_ours'], a0=q[-1], count=1_000_000) == 1
+           and not [c for c in ms.calls if c[0] in ('navigator_to_with_context', 'start_player')],
+           f'an active NetEase session appends slots with contiguous REC_IDs and no new start ({qpaths(ms)})')
+    ms.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    expect(ms.call(PSYMS['ne_rec_ours'], a0=q[-1], count=1_000_000) == 1
+           and ms.call(PSYMS['ne_play_timer_active'], count=1_000_000) == 1,
+           'appended NetEase slots survive the session step and remain owned')
+
+    # 4. likes loaded for the account initialise inserted slots
+    ml = play_m([_body({'code': 200, 'ids': [1001]})], jar='MUSIC_U=token; __csrf=csrf', cls=QueueMachine)
+    ml.call(PSYMS['ne_likes_need'], a0=ml.cstr('42'), count=5_000_000)
+    expect(ml.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'likes fetch runs before queue insertion')
+    ml.call(PSYMS['ne_play_step'], a0=1000, count=80_000_000)
+    local_q(ml, 2, 0)
+    cache_rows(ml, [1001, 1002])
+    add(ml, _rows_buf(ml, _specs([1001, 1002])), n=2, after=1)
+    q = qlist(ml)
+    expect(ml.call(PSYMS['ne_rec_liked'], a0=q[-2], count=1_000_000) == 1
+           and ml.call(PSYMS['ne_rec_liked'], a0=q[-1], count=1_000_000) == 0,
+           'inserted slots initialise liked from the account liked set')
+
+    # 5. refused states leave the queue and session untouched
+    def refused(label, prep, want):
+        m = play_m([], cls=QueueMachine)
+        cache_rows(m, [1001])
+        local_q(m, 3, 1)
+        rows = _rows_buf(m, _specs([1001]))
+        prep(m)
+        before = list(qlist(m)); before_paths = list(qpaths(m)); m.calls = []
+        rr = refusal(m); ra = add(m, rows)
+        expect(rr == want and ra == want and qlist(m) == before and qpaths(m) == before_paths
+               and not [c for c in m.calls if c[0] == '_deque_push_back'],
+               f'{label}: refusal {want} leaves queue unchanged and inserts nothing ({rr}, {ra})')
+    refused('Radio', lambda m: setattr(m, 'radio', 1), STREAM)
+    refused('stream play type', lambda m: setattr(m, 'ptype', 2), STREAM)
+    refused('stream drawer play type', lambda m: setattr(m, 'ptype', 0xf0), STREAM)
+    refused('folder play type', lambda m: setattr(m, 'ptype', 1), FOLDER)
+    refused('DLNA', lambda m: m.setword(pod.DATA['DMR_SERVERFLAG'][0], 1), DLNA)
+    refused('kill switch', lambda m: m.present.add('/mnt/mmc/m1plus-off'), OFF)
+
+    # 6. queue/session limits and memory failure: no partial rows
+    m = play_m([], cls=QueueMachine)
+    cache_rows(m, [1001])
+    one = m.record(path='/mnt/mmc/q/0.flac', title='Local', name='0.flac', rid=10)
+    m.play([one] * 1000, 5); m.play_status = 2
+    before = list(qlist(m)); m.calls = []
+    r = add(m, _rows_buf(m, _specs([1001])), after=0)
+    expect(r == FULL and qlist(m) == before and not [c for c in m.calls if c[0] == '_deque_push_back'],
+           f'a queue already at the 1000-row scan window refuses with Queue is full ({r})')
+
+    m = play_m([], cls=QueueMachine)
+    cache_rows(m, [1001])
+    local_q(m, 3, 1)
+    m.calloc_fail = True
+    before = list(qlist(m)); m.calls = []
+    r = add(m, _rows_buf(m, _specs([1001])), after=0)
+    m.calloc_fail = False
+    expect(r == MEMORY and qlist(m) == before and not [c for c in m.calls if c[0] == '_deque_push_back'],
+           f'a failed slot allocation returns Not enough memory with no partial insert ({r})')
+
+    m = play_m([_url_answer(['3001'])], cls=QueueMachine)
+    local_q(m, 3, 1)
+    cache_rows(m, [1001])
+    rstart = _s32(m.call(PSYMS['ne_play_start'], a0=_rows_buf(m, _specs([3001])), a1=1, a2=0, a3=0, count=20_000_000))
+    before = list(qlist(m))
+    r = add(m, _rows_buf(m, _specs([1001])), after=0)
+    expect(rstart == 0 and r == BUSY and qlist(m) == before,
+           f'a pending NetEase start makes queue insertion busy without changing the queue ({rstart}, {r})')
+
+    m = play_m([], cls=QueueMachine)
+    local_q(m, 3, 1)
+    cache_rows(m, [1001])
+    many = _rows_buf(m, _specs([1001] * 501))
+    before = list(qlist(m)); m.calls = []
+    r = add(m, many, n=501, after=0)
+    expect(r == FULL and qlist(m) == before and not [c for c in m.calls if c[0] == '_deque_push_back'],
+           f'more rows than the 500-slot NetEase session limit are refused without partial rows ({r})')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
             likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests, view_sort_tests, az_view_tests, selection_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
-            cached_group_tests, audit_fix_tests, audit2_fix_tests]
+            cached_group_tests, audit_fix_tests, audit2_fix_tests, upnext_tests]

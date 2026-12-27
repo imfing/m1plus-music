@@ -14,6 +14,7 @@
 #include "nequal.h"
 #include "songops.h"
 #include "radio.h"
+#include "upnext.h"
 #include "neplay.h"
 #include "nelyric.h"
 
@@ -70,7 +71,7 @@ typedef struct {
 
 static struct {
     unsigned mu[8];
-    int active;
+    int active, queue_only;
     unsigned gen, base, next_base, serial;
     int nslots;
     ne_slot_t *slots;
@@ -367,6 +368,7 @@ static void clear_session_locked(void) {
     ne.slots = (ne_slot_t *)0;
     ne.nslots = 0;
     ne.active = 0;
+    ne.queue_only = 0;
     ne.seen = 0;
     if (ne.pending) free(ne.pending);
     ne.pending = (ne_pending_t *)0;
@@ -506,6 +508,29 @@ static int slot_queued(const ne_slot_t *s) {
     return s->need_url && !s->url_done;
 }
 
+static void ne_rec_fill(char *rec, unsigned rec_id, const ne_slot_t *s, const char *name, const char *path) {
+    memset(rec, 0, REC_SIZE);
+    *(int *)(rec + REC_ID) = (int)rec_id;
+    *(char **)(rec + NE_REC_FIRST) = (char *)"";
+    *(char **)(rec + REC_NAME) = (char *)name;
+    *(char **)(rec + REC_PATH) = (char *)path;
+    *(char **)(rec + REC_TITLE) = (char *)(s->title[0] ? s->title : s->song_id);
+    *(char **)(rec + REC_ALBUM) = (char *)s->album;
+    *(char **)(rec + REC_ARTIST) = (char *)s->sub;
+    *(char **)(rec + NE_REC_RESERVED_A) = (char *)"";
+    *(char **)(rec + NE_REC_RESERVED_B) = (char *)"";
+    *(char **)(rec + NE_REC_ALBUMARTIST) = (char *)s->sub;
+    *(char **)(rec + NE_REC_META) = (char *)"";
+    *(char **)(rec + NE_REC_LAST) = (char *)"";
+    *(int *)(rec + REC_TYPE) = 8;
+    *(int *)(rec + REC_CLASS) = 0;
+    *(int *)(rec + REC_YEAR) = 0;
+    *(int *)(rec + REC_TRACK) = 0;
+    *(int *)(rec + REC_DISC) = 0;
+    *(int *)(rec + REC_TIME_CREATE) = 0;
+    *(int *)(rec + REC_INITIAL) = 0;
+}
+
 static void prep_finish(unsigned now) {
     ne_prep_t *p = &ne.prep;
     if (!p->active || !p->slots) return;
@@ -546,27 +571,8 @@ static void prep_finish(unsigned now) {
         ne_slot_t *s = &p->slots[i];
         if (!slot_queued(s)) continue;
         char rec[REC_SIZE], name[NE_TITLE + 16];
-        memset(rec, 0, sizeof rec);
         prep_build_name(name, sizeof name, s, s->type);
-        *(int *)(rec + REC_ID) = (int)(base + out);
-        *(char **)(rec + NE_REC_FIRST) = (char *)"";
-        *(char **)(rec + REC_NAME) = name;
-        *(char **)(rec + REC_PATH) = s->local ? s->cache_path : s->url;
-        *(char **)(rec + REC_TITLE) = s->title[0] ? s->title : s->song_id;
-        *(char **)(rec + REC_ALBUM) = s->album;
-        *(char **)(rec + REC_ARTIST) = s->sub;
-        *(char **)(rec + NE_REC_RESERVED_A) = (char *)"";
-        *(char **)(rec + NE_REC_RESERVED_B) = (char *)"";
-        *(char **)(rec + NE_REC_ALBUMARTIST) = s->sub;
-        *(char **)(rec + NE_REC_META) = (char *)"";
-        *(char **)(rec + NE_REC_LAST) = (char *)"";
-        *(int *)(rec + REC_TYPE) = 8;
-        *(int *)(rec + REC_CLASS) = 0;
-        *(int *)(rec + REC_YEAR) = 0;
-        *(int *)(rec + REC_TRACK) = 0;
-        *(int *)(rec + REC_DISC) = 0;
-        *(int *)(rec + REC_TIME_CREATE) = 0;
-        *(int *)(rec + REC_INITIAL) = 0;
+        ne_rec_fill(rec, base + out, s, name, s->local ? s->cache_path : s->url);
         unsigned before = deque_size(queue);
         _deque_push_back(queue, rec);
         if (deque_size(queue) <= before) {
@@ -616,6 +622,7 @@ static void prep_finish(unsigned now) {
     }
     ne.gen = gen;
     ne.active = 1;
+    ne.queue_only = 0;
     ne.seen = 0;
     ne.serial++;
     if (ne.pending) free(ne.pending);
@@ -785,6 +792,190 @@ void ne_play_stop(void) {
     ne.gen++;
     ne_unlock();
     ne_timer_update();
+}
+
+int ne_queue_refusal(void) {
+    if (home_off()) return NE_QUEUE_OFF;
+    int r = upnext_refusal();
+    if (r) return r;
+    if (*(volatile int *)DMR_SERVERFLAG == 1) return UPNEXT_DLNA;
+    return 0;
+}
+
+/* Fill one appended slot from a browse row; 1 when the row is cached (0: it needs a URL request, Task 2). */
+static int queue_slot_from_row(ne_slot_t *s, const ne_row_t *row) {
+    memset(s, 0, sizeof *s);
+    const char *title = row->title[0] ? row->title : row->id;
+    nl_copy(s->song_id, sizeof s->song_id, row->id, n_len(row->id));
+    nl_copy(s->title, sizeof s->title, title, n_len(title));
+    nl_copy(s->sub, sizeof s->sub, row->sub, n_len(row->sub));
+    nl_copy(s->album, sizeof s->album, row->album, n_len(row->album));
+    nl_copy(s->art, sizeof s->art, row->art, n_len(row->art));
+    s->dur = row->duration_ms;
+    ne_cache_ent_t ent;
+    if (!ne_cache_lookup(s->song_id, &ent)) return 0;
+    s->local = 1;
+    s->cached = 1;
+    s->has_url = 1;
+    s->need_url = 0;
+    nl_copy(s->art, sizeof s->art, ent.art, n_len(ent.art));
+    nl_copy(s->cache_path, sizeof s->cache_path, ent.path, n_len(ent.path));
+    nl_copy(s->level, sizeof s->level, ent.level, n_len(ent.level));
+    nl_copy(s->type, sizeof s->type, ent.type, n_len(ent.type));
+    s->size = ent.size;
+    if (ent.duration_ms) s->dur = ent.duration_ms;
+    if (!s->title[0]) nl_copy(s->title, sizeof s->title, ent.title, n_len(ent.title));
+    return 1;
+}
+
+/* Play Next (after == 0) / Play After (after != 0) for NetEase rows: cached rows insert synchronously into the playing
+ * queue; uncached rows are handed to the pending URL request path (Task 2). No active playing queue starts the rows. */
+int ne_queue_add(const ne_row_t *rows, int n, int after) {
+    if (!rows || n <= 0) return UPNEXT_EMPTY;
+    ne_browse_sync();
+    int ref = ne_queue_refusal();
+    if (ref) return ref;
+    void *playq = *(void **)PLAY_QUEUE;
+    unsigned qsize = playq ? deque_size(playq) : 0;
+    int pos = mclGetPlayPos();
+    if (!qsize || pos < 0 || (unsigned)pos >= qsize) {
+        int r = ne_play_start(rows, n, 0, 0);
+        return r == 0 ? UPNEXT_STARTED : UPNEXT_EMPTY;
+    }
+    if (!m1_card_mounted()) return UPNEXT_MISSING;
+    if (n > NE_QUEUE_MAX) return UPNEXT_FULL;
+    if (qsize + (unsigned)n > 1000) return UPNEXT_FULL;
+    for (int i = 0; i < n; ++i)
+        if (!rows[i].id[0]) return UPNEXT_EMPTY;
+    unsigned oldn = 0, base;
+    ne_lock();
+    if (ne.prep.active) {
+        ne_unlock();
+        return NE_QUEUE_BUSY;
+    }
+    if (ne.active && ne.slots) {
+        oldn = (unsigned)ne.nslots;
+        base = ne.base;
+    } else {
+        oldn = 0;
+        base = ne.next_base ? ne.next_base : NE_REC_ID_BASE;
+    }
+    if (oldn + (unsigned)n > NE_QUEUE_MAX) {
+        ne_unlock();
+        return UPNEXT_FULL;
+    }
+    ne_unlock();
+    ne_slot_t *news = (ne_slot_t *)calloc((unsigned)n, sizeof *news);
+    if (!news) return UPNEXT_MEMORY;
+    unsigned now = (unsigned)time_now_ms();
+    for (int i = 0; i < n; ++i) {
+        if (!queue_slot_from_row(&news[i], &rows[i])) {
+            free(news);
+            return NE_QUEUE_PENDING;
+        }
+        news[i].rec_id = base + oldn + (unsigned)i;
+        news[i].resolved_ms = now;
+        news[i].live_idx = -1;
+        news[i].dirty = 0;
+        news[i].queued = 0;
+    }
+    ne_slot_t *combined = (ne_slot_t *)calloc(oldn + (unsigned)n, sizeof *combined);
+    if (!combined) {
+        free(news);
+        return UPNEXT_MEMORY;
+    }
+    if (oldn) {
+        ne_lock();
+        if (!ne.active || !ne.slots || (unsigned)ne.nslots != oldn) {
+            ne_unlock();
+            free(news);
+            free(combined);
+            return NE_QUEUE_BUSY;
+        }
+        memcpy(combined, ne.slots, oldn * sizeof *combined);
+        ne_unlock();
+    }
+    memcpy(combined + oldn, news, (unsigned)n * sizeof *combined);
+    free(news);
+    void *dq = _create_deque("stSongInfo");
+    if (!dq) {
+        free(combined);
+        return UPNEXT_MEMORY;
+    }
+    deque_init(dq);
+    char rec[REC_SIZE], name[NE_TITLE + 16];
+    for (int i = 0; i < n; ++i) {
+        ne_slot_t *s = &combined[oldn + (unsigned)i];
+        prep_build_name(name, sizeof name, s, s->type);
+        ne_rec_fill(rec, s->rec_id, s, name, s->local ? s->cache_path : s->url);
+        unsigned before = deque_size(dq);
+        _deque_push_back(dq, rec);
+        if (deque_size(dq) <= before) {
+            deque_destroy(dq);
+            free(combined);
+            return UPNEXT_MEMORY;
+        }
+    }
+    int ir = pod_queue_insert(dq, after);
+    deque_destroy(dq);
+    if (ir != POD_INSERT_OK) {
+        free(combined);
+        if (ir == POD_INSERT_DLNA) return UPNEXT_DLNA;
+        if (ir == POD_INSERT_FULL) return UPNEXT_FULL;
+        if (ir == POD_INSERT_MEMORY) return UPNEXT_MEMORY;
+        if (ir == POD_INSERT_IDLE) {
+            int sr = ne_play_start(rows, n, 0, 0);
+            return sr == 0 ? UPNEXT_STARTED : UPNEXT_EMPTY;
+        }
+        return UPNEXT_EMPTY;
+    }
+    ne_lock();
+    if (ne.active && ne.slots) {
+        free(ne.slots);
+        ne.slots = combined;
+        ne.nslots = (int)(oldn + (unsigned)n);
+    } else if (!ne.active) {
+        ne.slots = combined;
+        ne.nslots = n;
+        ne.base = base;
+        ne.next_base = base >= NE_BASE_LAST ? NE_REC_ID_BASE : base + NE_BASE_STEP;
+        ne.active = 1;
+        ne.queue_only = 1;
+        ne.gen++;
+        ne.serial++;
+        ne.seen = 0;
+        if (ne.pending) free(ne.pending);
+        ne.pending = (ne_pending_t *)0;
+        ne.npending = ne.next_pending = 0;
+        ne.refresh_await = 0;
+        ne.refresh_req_n = 0;
+        ne.refresh_req_gen = 0;
+        ne.hook_wait = 0;
+        ne.hook_rec = 0;
+        ne.hook_deadline = 0;
+        ne.cache_rec = 0;
+        ne.nstream_watch = 0;
+        memset(ne.stream_hash, 0, sizeof ne.stream_hash);
+        ne.auth_stopped = 0;
+        ne.backoff = 0;
+        ne.last_refresh = now;
+        ne.play_rec = ne.play_ms = ne.last_scrobble = 0;
+        ne.last_now = now;
+        ne.reported = 0;
+        ne.nlikes = 0;
+    } else {
+        ne_unlock();
+        free(combined);
+        return NE_QUEUE_BUSY;
+    }
+    for (int i = 0; i < n; ++i) {
+        ne_slot_t *s = &combined[oldn + (unsigned)i];
+        unsigned long long key;
+        s->liked = (unsigned char)(like_key(s->song_id, &key) && like_set_has_locked(key) ? 1 : 0);
+    }
+    ne_unlock();
+    ne_timer_update();
+    return UPNEXT_ADDED;
 }
 
 static void prep_maybe_finish(unsigned now) {

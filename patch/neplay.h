@@ -7,9 +7,16 @@
     0x7e000000 /* a synthetic record id for liking a browse row (the song id in REC_NAME; no playback slot) */
 #define NE_QUEUE_MAX 500
 #define NE_URL_AGE_MAX 600000u
+#define NE_QUEUE_PENDING 3 /* a URL request for an uncached row is in flight */
+#define NE_QUEUE_BUSY 4 /* another start or queue-add request is pending */
+#define NE_QUEUE_OFF 5 /* the kill switch refuses new queue work */
 
 int ne_play_start(const ne_row_t *rows, int n, int start, int shuffle);
 int ne_play_start_cached(const ne_row_t *rows, int n, int start, int shuffle);
+/* Play Next (after == 0) / Play After (after != 0) for NetEase rows: 0 is refused by ne_queue_refusal(), UPNEXT_* or
+ * NE_QUEUE_* status returned; rows keep their order. */
+int ne_queue_refusal(void);
+int ne_queue_add(const ne_row_t *rows, int n, int after);
 unsigned ne_play_gen(void);
 int ne_rec_ours(void *rec);
 int ne_playing_ours(void);
