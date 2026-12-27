@@ -379,16 +379,50 @@ static void pd_run(unsigned id) {
 
 void pd_exec_action(unsigned id) { pd_run(id); }
 
+static int pd_dialog_over(void) { /* a dialog, toast or modal is over the page in front */
+    void *wm = window_manager(), *top, *main_w;
+    if (!wm) return 0;
+    top = window_manager_get_top_window(wm), main_w = window_manager_get_top_main_window(wm);
+    return top && main_w && top != main_w;
+}
+
+#define PD_WAIT_MS 16
+#define PD_WAIT_TRIES 60 /* about a second */
+#define PD_GAVE_MS 5000
+static struct {
+    unsigned timer, gave_at; /* gave_at: when a wait ran out; a pull soon after it is stock's */
+    int tries, gave;
+} pd_wait __attribute__((section(".scratch")));
+
+/* A pull that came before the page in front was up (Back to it a moment ago): Control Center once it is, or nothing. */
+static int pd_wait_cb(const void *info) {
+    int busy = lvh_unready();
+    (void)info;
+    if (busy && ++pd_wait.tries < PD_WAIT_TRIES) return RET_REPEAT;
+    pd_wait.timer = 0;
+    pd_wait.gave = busy, pd_wait.gave_at = time_now_ms();
+    if (lvcc_is_open()) return RET_OK;
+    if (busy || *(volatile int *)LOCK_PAGEFLAG || *(volatile int *)POWER_USBSTATE == 2 || !m1_screen_lit() ||
+        pd_dialog_over() || lvcc_open() != 0)
+        *(volatile int *)DROPDOWN_STATE = 0;
+    return RET_OK;
+}
+
 /* The hook at on_wm_tsmove_fun's navigator_to("dialog/dropdown_dialog") (tools/pod.py PULLDOWN_DIALOG_SITE): tries LVGL Control Center first (when the kill switch is absent), falling back to stock
  * navigator_to(name). Returning 0 skips stock's post-dialog flag checks cleanly. */
 int pd_open_dialog(const char *name) {
-    void *wm = window_manager();
-    if (lvcc_is_open()) return 0;
-    if (wm) {
-        void *top = window_manager_get_top_window(wm), *main_w = window_manager_get_top_main_window(wm);
-        if (top && main_w && top != main_w) return 0;
+    if (lvcc_is_open() || pd_dialog_over()) return 0;
+    if (access(KILL_SD, F_OK) != 0) {
+        int gave = pd_wait.gave && time_now_ms() - pd_wait.gave_at < PD_GAVE_MS;
+        if (!pd_wait.timer && !gave && lvh_unready())
+            pd_wait.tries = 0, pd_wait.timer = timer_add(pd_wait_cb, (void *)0, PD_WAIT_MS);
+        if (pd_wait.timer) {
+            *(volatile int *)PRESSDOWN_Y = 480; /* this touch is used up, as after an open */
+            return 0;
+        }
+        pd_wait.gave = 0;
+        if (lvcc_open() == 0) return 0;
     }
-    if (access(KILL_SD, F_OK) != 0 && lvcc_open() == 0) return 0;
     return navigator_to(name);
 }
 

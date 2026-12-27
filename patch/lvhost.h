@@ -52,7 +52,7 @@ void *lvh_volhud_target(void *win); /* lvh.view when win is the active LVGL wind
 void lvh_volhud(int val, int max_vol, int ms); /* non-blocking LVGL volume key HUD on lv_layer_top() */
 int lvh_is_top(void); /* an LVGL page is currently the top window */
 int lvh_is_covered(void); /* a dialog or modal currently covers the active LVGL page */
-int lvh_asleep(void); /* an LVGL page is in front but still waking (lvh.asleep != 0) */
+int lvh_unready(void); /* an overlay can open in a moment: a page is closing, or the one in front is waking */
 int lvh_busy(void); /* an LVGL page is actively handling touch, scroll, slide or fade */
 const unsigned *lvh_under_pixels(void); /* 320 x 450 XRGB8888 frame of the directly parked LVGL page, or NULL */
 int lvh_own_top(void); /* the page in front has the status bar's place too */

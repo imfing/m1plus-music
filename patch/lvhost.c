@@ -1403,7 +1403,7 @@ static void lvh_sleep(void *over, int overlay) {
         if (lvh.bar_px_on && lvh.bar_px_auto && lvh.bar_src) lvh_bar_px_set(lvh.bar_src, lvh.bar_gen, 0, 1);
     }
     lvt_shut(lvh.win);
-    lvp_sleep(overlay), lvt_sleep();
+    if (!lvh.asleep) lvp_sleep(overlay), lvt_sleep(); /* (asleep: put away before, with LVGL off they look closed) */
     bar_said = lvh.said, bar_bmp = lvh.bar_bmp, bar_px_on = lvh.bar_px_on;
     over_bar = lvh.over_bar, over_bar_on = lvh.over_bar_on;
     lvh_fade_end();
@@ -1838,7 +1838,7 @@ static int lvh_on_destroy(void *ctx, void *e) {
         lvh_log();
     }
     at = lvh_cover(); /* (closed while it still came in: from there) */
-    from_overlay = lvh.overlay && lvhs.n > 0 && !lvhs.under[lvhs.n - 1].full;
+    from_overlay = lvh.overlay && lvh.direct && lvhs.n > 0 && !lvhs.under[lvhs.n - 1].full;
     {
         int from_sheet = lvh.sheet, was_direct = lvh.direct;
         int morph_out = lvh.morph.on && lvu_morph_closing();
@@ -1889,7 +1889,7 @@ static int lvh_run(void) {
 
 int lvh_is_top(void) { return lvh.win && m1_is_top(lvh.win); }
 int lvh_is_covered(void) { return lvh.win && lvh.covered; }
-int lvh_asleep(void) { return lvh.win && lvh.asleep; }
+int lvh_unready(void) { return lvh.win && (lvh.leaving || (lvh.asleep && m1_is_top(lvh.win))); }
 int lvh_busy(void) {
     if (!lvh.win || lvh.asleep || lvh.away || lvh.covered) return 0;
     return lvh.down || lvh.contact == LVH_FIRST || lvh.contact == LVH_ON || lvh.edge.on || lvh.slide.on ||
@@ -1967,7 +1967,8 @@ static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full)
     int m_w = lvhs.morph_req.w, m_h = lvhs.morph_req.h;
     lvhs.morph_req.armed = 0;
     if (lvh.win && lvh.leaving) return -1;
-    if (lvh.win && overlay && (lvh_covered() || lvhs.acting)) return -1;
+    if (lvh.win && overlay && (lvhs.acting || (m1_is_top(lvh.win) && lvh_covered())))
+        return -1; /* (a stock page over the LVGL one does not cover the overlay) */
     if (lvh.win) { /* over the page in front, when that can wait */
         if (lvh.page == page) same = lvhs.n;
         for (i = 0; i < lvhs.n; ++i)
@@ -1992,7 +1993,7 @@ static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full)
         free(own);
         return -1;
     }
-    if (lvh.win) lvh_sleep(over, overlay || (direct && m_armed));
+    if (lvh.win) lvh_sleep(over, direct && (overlay || m_armed));
     if (own) lvh_swap(page->data, own, page->size), lvhs.under[same].own = own;
     memset(&lvh, 0, sizeof lvh);
     lvh.opened = time_now_ms(), lvh.bar = ~0u;
@@ -2002,9 +2003,9 @@ static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full)
         lvh.morph.h = m_h;
     lvh.view = widget_lookup(lvh.win, "lv_view", 1);
     if (!lvh.view || !widget_on(lvh.win, EVT_DESTROY, lvh_on_destroy, lvh.win) || lvh_begin() || lvh_run()) {
-        lvh_free((void **)0, overlay && lvhs.n > 0 && !lvhs.under[lvhs.n - 1].full);
+        lvh_free((void **)0, overlay && direct && lvhs.n > 0 && !lvhs.under[lvhs.n - 1].full);
         navigator_back();
-        if (lvhs.n) lvh_wake((void *)0, 0, overlay && !lvhs.under[lvhs.n - 1].full, 0, direct);
+        if (lvhs.n) lvh_wake((void *)0, 0, overlay && direct && !lvhs.under[lvhs.n - 1].full, 0, direct);
         return -1;
     }
     if (!overlay && !full) lvh_bar_apply();

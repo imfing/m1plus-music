@@ -63,6 +63,13 @@ Off, `c` AirPlay, `d` DLNA, `e` Wi-Fi Transfer, `f` Screenshot.
   the main window, or `/mnt/mmc/m1plus-off` exists, it opens LVGL Control Center (`lvcc_open`,
   [lvgl](lvgl.md#control-center)) and returns 0 so stock skips its post-dialog flag checks. On kill
   switch or LVGL open failure it calls `navigator_to(name)` for the stock fallback dialog.
+- **Over a stock page** that lies on an LVGL one (Home), Control Center opens over a grab of the
+  screen, and the page below stays asleep: its status bar colour is not put back over the stock page.
+- **Early pull** (`pd_wait_cb`): while a page is closing or the one in front is still waking
+  (`lvh_unready`), an overlay can not open yet. The pull then waits, 16 ms at a time for about a
+  second, and opens Control Center when the page is up; the lock page, a dialog, USB storage or a
+  dark screen drops it. If the page never comes up, a pull in the next 5 s (`PD_GAVE_MS`) opens the
+  stock dialog.
 - **Fallback init hook** (`PULLDOWN_INIT`, `m1plus_pulldown_init`, wrapping
   `dialog_dropdown_dialog_init`; pinned prologue, trampoline; never boot-reachable): runs
   `pd_reconcile()`, runs `stock_pulldown_init_trampoline`, binds `pd_on_close` to cancel stock's

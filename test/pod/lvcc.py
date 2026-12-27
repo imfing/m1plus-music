@@ -587,7 +587,7 @@ def regression_tests(ctx):
     expect(home_fb not in mh.bitmaps and set(mh.bitmaps) == base_bmps - {home_fb},
            f'Home + NP + CC frees all LVGL/CC bitmaps ({set(mh.bitmaps) - base_bmps})')
 
-    # 4. Long-pressing Wi-Fi over an LVGL page waits for !lvh_asleep() and opens LVGL Wi-Fi (not stock/AWTK fallback)
+    # 4. Long-pressing Wi-Fi over an LVGL page waits for !lvh_unready() and opens LVGL Wi-Fi (not stock/AWTK fallback)
     mw = LVCC()
     r_set = mw.call(PSYMS['lvset_open'], a0=PP.SETTINGS_PAGE_INDEX, count=BIG)
     mw.settle()
@@ -604,18 +604,18 @@ def regression_tests(ctx):
     mw.tick(36)
     mw.point('up', *TILE_XY[0]); mw.tick(4)
     expect(('navigator_back',) in mw.ops, f'Wi-Fi long-press dismisses Control Center ({mw.ops})')
-    # Destroy CC window: underlying LVGL Settings is restored asleep (lvh_asleep() == 1)
+    # Destroy CC window: underlying LVGL Settings is restored asleep (lvh_unready() == 1)
     mw.call(PSYMS['lvh_on_destroy'], a0=cc_win, a1=0, count=20000000)
     mw.window = mw.top_main = under_win
-    expect(mw.call(PSYMS['lvh_asleep'], count=10000) == 1, 'underlying LVGL page is asleep right after CC destroy')
+    expect(mw.call(PSYMS['lvh_unready'], count=10000) == 1, 'underlying LVGL page is asleep right after CC destroy')
     # Early defer_cb tick while asleep must return RET_REPEAT and NOT fall back to stock/AWTK Wi-Fi
     mw.ops = []
     r_early = mw.call(PSYMS['lvcc_defer_cb'], a0=0, count=BIG)
     expect(r_early == O['RET_REPEAT'] and not mw.ops,
-           f'lvcc_defer_cb waits while lvh_asleep()==1 (ret={r_early}, ops={mw.ops})')
-    # Wake underlying LVGL page via lvh_tick -> lvh_asleep() becomes 0
+           f'lvcc_defer_cb waits while lvh_unready()==1 (ret={r_early}, ops={mw.ops})')
+    # Wake underlying LVGL page via lvh_tick -> lvh_unready() becomes 0
     mw.tick(4)
-    expect(mw.call(PSYMS['lvh_asleep'], count=10000) == 0, 'underlying LVGL page wakes cleanly')
+    expect(mw.call(PSYMS['lvh_unready'], count=10000) == 0, 'underlying LVGL page wakes cleanly')
     # Next defer_cb tick opens LVGL Wi-Fi (m1plus_lvgl), NOT stock systemset/wifi_page or AWTK m1plus_wifi
     wifi_win = mw.alloc(0x80)
     mw.u.mem_write(wifi_win, bytes(0x80))
@@ -708,4 +708,176 @@ def regression_tests(ctx):
     expect(not ma.bitmaps, f'accented Favorite star Control Center frees bitmaps ({ma.bitmaps})')
 
 
-SECTIONS = [open_dismiss_tests, tile_bright_tests, page2_media_tests, regression_tests]
+def over_stock_tests(ctx):
+    """A stock page over LVGL Home: Control Center opens, again and again, and its close leaves the stock page, its status bar and what is open on Home alone."""
+    expect = ctx.expect
+    hm = sibling('lvhome')
+    look = '/mnt/data/m1plus/appearance-'
+    tinted = {hm.BACK: b'2\n', look + 'accent': b'1\n', look + 'tinted': b'1\n'}
+
+    def window(m):
+        win = m.alloc(0x80)
+        m.u.mem_write(win, bytes(0x80))
+        m.setword(win + 8, 320); m.setword(win + 12, 450)
+        return win
+
+    def on(m, name): return m.call(PSYMS[name], count=10000)
+
+    for what, over_home in (('Home', None), ('Now Playing on Home', 'lvp_on'), ('an album on Home', 'lvt_on')):
+        m = hm.shown(files=dict(tinted))
+        home = m.top_main
+
+        def front(win): m.window = m.top_main = m.top_window = win
+
+        front(home)
+        if over_home:
+            m.tap_at(*((100, hm.BAR_Y) if over_home == 'lvp_on' else (57, 60))); m.settle()
+            expect(on(m, over_home) == 1, f'{what} is open')
+        expect(any(c & 0xffffff for c in m.bar_styles()), f'{what}: the bar of the page below has a colour of its own')
+        before = set(m.bitmaps)
+        stock = window(m)
+        front(stock)
+        m.tick(2)   # Home sees that it is covered
+        for n in ('first', 'second'):
+            m.windows['m1plus_lvgl'] = over = window(m)
+            m.setword(DROPDOWN_STATE, 1)
+            r = m.call(PSYMS['pd_open_dialog'], a0=m.cstr('dialog/dropdown_dialog'), count=BIG)
+            expect(r == 0 and on(m, 'lvcc_is_open') == 1 and m.word(DROPDOWN_STATE) == 2,
+                   f'{what}: the {n} pull over a stock page opens Control Center ({r}, state={m.word(DROPDOWN_STATE)})')
+            front(over)
+            m.settle()
+            seen = len(m.bar_styles())
+            m.call(PSYMS['lvh_on_destroy'], a0=over, a1=0, count=20000000)
+            front(stock)
+            m.tick(2)
+            tail = m.bar_styles()[seen:]
+            expect(m.word(DROPDOWN_STATE) == 0 and all(c & 0xffffff == 0 for c in tail),
+                   f'{what}: the {n} close puts no colour of the page below on the bar ({[hex(c) for c in tail]})')
+            expect(on(m, 'lvh_unready') == 0, f'{what}: asleep under a stock page keeps no action waiting')
+        front(home)
+        m.settle()
+        expect(on(m, 'lvh_unready') == 0 and (not over_home or on(m, over_home) == 1),
+               f'{what} is there again when the stock page closes')
+        expect(len(m.bitmaps) == len(before), f'{what}: no bitmap left ({set(m.bitmaps) ^ before})')
+
+
+def early_pull_tests(ctx):
+    """A pull while the page in front is not up yet (Back to it just now) waits for it; stock's dialog only when it never comes up."""
+    expect = ctx.expect
+    import pod_pages as PP
+    stock = ('navigator_to', 'dialog/dropdown_dialog')
+
+    def window(m):
+        win = m.alloc(0x80)
+        m.u.mem_write(win, bytes(0x80))
+        m.setword(win + 8, 320); m.setword(win + 12, 450)
+        return win
+
+    def pull(m):
+        m.setword(DROPDOWN_STATE, 1); m.setword(PRESSDOWN_Y, 20)   # as on_wm_tsmove_fun does before the call
+        m.ops = []
+        return m.call(PSYMS['pd_open_dialog'], a0=m.cstr('dialog/dropdown_dialog'), count=BIG)
+
+    def waiting(m): return any(fn == PSYMS['pd_wait_cb'] for fn, _ms in m.timers)
+
+    def wait(m): return m.call(PSYMS['pd_wait_cb'], a0=0, count=BIG)
+
+    def settings_asleep():
+        """Settings in front again, LVGL not up: Control Center over it has just closed."""
+        m = LVCC()
+        assert m.call(PSYMS['lvset_open'], a0=PP.SETTINGS_PAGE_INDEX, count=BIG) == 0
+        m.settle()
+        under, over = m.window, window(m)
+        m.windows['m1plus_lvgl'] = over
+        m.open_cc()
+        m.call(PSYMS['lvh_on_destroy'], a0=over, a1=0, count=20000000)
+        m.window = m.top_main = under
+        m.windows['m1plus_lvgl'] = window(m)
+        m.timers = []
+        return m, under
+
+    def close(m, under):
+        if m.is_open():
+            m.call(PSYMS['lvh_on_destroy'], a0=m.windows['m1plus_lvgl'], a1=0, count=20000000)
+            m.window = m.top_main = under
+        m.call(PSYMS['lvh_on_destroy'], a0=under, a1=0, count=20000000)
+        return not m.bitmaps
+
+    # 1. Asleep: nothing opens at once, Control Center does once the page is up
+    m, under = settings_asleep()
+    r = pull(m)
+    expect(m.call(PSYMS['lvh_unready'], count=10000) == 1 and r == 0 and stock not in m.ops and waiting(m) and not m.is_open(),
+           f'a pull over a page that is not up waits, no stock dialog ({r}, {m.ops})')
+    expect(wait(m) == O['RET_REPEAT'] and not m.is_open(), 'it keeps waiting while the page is asleep')
+    m.tick(4)
+    r = wait(m)
+    expect(r != O['RET_REPEAT'] and m.is_open() == 1 and stock not in m.ops and m.word(DROPDOWN_STATE) == 2,
+           f'Control Center opens once the page is up ({r}, {m.ops}, {m.word(DROPDOWN_STATE)})')
+    expect(close(m, under), f'the wait leaves no bitmap ({m.bitmaps})')
+
+    # 2. The page over it is still closing (lvh.leaving)
+    m, under = LVCC(), None
+    m.call(PSYMS['lvset_open'], a0=PP.SETTINGS_PAGE_INDEX, count=BIG); m.settle()
+    under = m.window
+    m.call(PSYMS['lvh_back'], count=BIG)
+    m.timers = []
+    r = pull(m)
+    expect(r == 0 and stock not in m.ops and waiting(m), f'a pull while a page closes waits ({r}, {m.ops})')
+    m.call(PSYMS['lvh_on_destroy'], a0=under, a1=0, count=20000000)
+    m.window = m.top_main = m.windows['m1plus_lvgl'] = window(m)
+    wait(m)
+    expect(m.is_open() == 1 and stock not in m.ops, f'and opens Control Center when it is gone ({m.ops})')
+    m.destroy()
+
+    # 3. The lock page came meanwhile: the pull is dropped and the next one is not blocked
+    m, under = settings_asleep()
+    pull(m); m.tick(4)
+    m.setword(D['LOCK_PAGEFLAG'][0], 1)
+    wait(m)
+    expect(not m.is_open() and stock not in m.ops and m.word(DROPDOWN_STATE) == 0, f'the lock page drops the pull ({m.ops})')
+    m.setword(D['LOCK_PAGEFLAG'][0], 0)
+    close(m, under)
+
+    # 4. A page that never comes up: the wait ends, the next pull is stock's
+    m, under = settings_asleep()
+    pull(m)
+    n = 0
+    while wait(m) == O['RET_REPEAT'] and n < 200: n += 1
+    expect(20 < n < 200 and stock not in m.ops and m.word(DROPDOWN_STATE) == 0, f'the wait is bounded ({n}, {m.ops})')
+    m.timers = []
+    pull(m)
+    expect(stock in m.ops and not waiting(m), f'then the next pull opens the stock dialog ({m.ops})')
+    close(m, under)
+
+    # 5. The page comes up after the wait has ended: an early pull much later waits again
+    m, under = settings_asleep()
+    pull(m)
+    while wait(m) == O['RET_REPEAT']: pass
+    m.tick(4)
+    m.us += 20 * 1000000
+    m.call(PSYMS['lvh_back'], count=BIG)
+    m.timers = []
+    pull(m)
+    expect(stock not in m.ops and waiting(m), f'an old wait that ran out sends no later pull to the stock dialog ({m.ops})')
+
+    # 6. A computer took the card meanwhile: the pull is dropped, as on_wm_tsmove_fun refuses it
+    m, under = settings_asleep()
+    pull(m); m.tick(4)
+    m.setword(D['POWER_USBSTATE'][0], 2)
+    wait(m)
+    expect(not m.is_open() and stock not in m.ops and m.word(DROPDOWN_STATE) == 0, f'USB storage drops the pull ({m.ops})')
+    m.setword(D['POWER_USBSTATE'][0], 0)
+    close(m, under)
+
+    # 7. A row menu is open on the page in front: Control Center opens over it
+    m = L.album_shown(); m.settle(); m.tick(20)
+    m.tap_at(290, O['AH_HDR_H'] + O['AB_ROW_H'] + 20); m.tick(20)
+    expect(m.call(PSYMS['lvt_menu'], count=10000) == 1, "a track's row menu is open")
+    m.windows['m1plus_lvgl'] = window(m)
+    m.calls = []
+    r = m.call(PSYMS['pd_open_dialog'], a0=m.cstr('dialog/dropdown_dialog'), count=BIG)
+    expect(r == 0 and stock not in m.calls and m.call(PSYMS['lvcc_is_open'], count=10000) == 1,
+           f'a pull over a row menu opens Control Center, not the stock dialog ({r})')
+
+
+SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, page2_media_tests, regression_tests]

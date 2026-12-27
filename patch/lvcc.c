@@ -450,7 +450,7 @@ static void lvcc_exec_deferred(unsigned act) {
 static int lvcc_defer_cb(const void *info) {
     unsigned act = lvcc.pending_act;
     (void)info;
-    if (act && lvh_asleep() && lvcc.defer_tries++ < 30) return RET_REPEAT;
+    if (act && lvh_unready() && lvcc.defer_tries++ < 30) return RET_REPEAT;
     lvcc.defer_timer = 0;
     lvcc.defer_tries = 0;
     lvcc.pending_act = 0;
