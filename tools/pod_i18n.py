@@ -1351,6 +1351,9 @@ TEXT = dict([
     _t('Episodes', '单集', '單集', 'エピソード', '에피소드', 'Épisodes', 'Folgen', 'Episodios', 'Episodi', 'ตอน', 'Odcinki', 'Выпуски', 'Випуски'),
     _t('Playback Speed', '播放速度', '播放速度', '再生速度', '재생 속도', 'Vitesse de lecture', 'Wiedergabetempo', 'Velocidad', 'Velocità di riproduzione', 'ความเร็วในการเล่น', 'Prędkość odtwarzania', 'Скорость', 'Швидкість відтворення'),
     _t('Episode Order', '节目顺序', '節目順序', 'エピソードの順序', '에피소드 순서', 'Ordre', 'Reihenfolge', 'Orden', 'Ordine', 'ลำดับตอน', 'Kolejność', 'Порядок', 'Порядок'),   # (the row shares its line with a value: the longer wordings of fr, de, es, it, pl, ru and uk are cut to one word, as the Region row's)
+    _t('Default', '默认', '預設', 'デフォルト', '기본', 'Par défaut', 'Standard', 'Predeterminado', 'Predefinito', 'ค่าเริ่มต้น', 'Domyślne', 'По умолчанию', 'За замовчуванням'),
+    _t('Tracks', '曲目', '曲目', '曲', '곡', 'Titres', 'Titel', 'Pistas', 'Brani', 'เพลง', 'Utwory', 'Треки', 'Треки'),
+    _t('Plays', '播放量', '播放量', '再生数', '재생 수', 'Écoutes', 'Wiedergaben', 'Reproducciones', 'Riproduzioni', 'จำนวนเล่น', 'Odtworzenia', 'Прослушивания', 'Прослуховування'),
     _t('Most First', '最多优先', '最多優先', '多い順', '많은순', 'Plus nombreux', 'Meiste zuerst', 'Más primero', 'Più prima', 'มากสุดก่อน', 'Najwięcej', 'Сначала больше', 'Спочатку більше'),
     _t('Fewest First', '最少优先', '最少優先', '少ない順', '적은순', 'Moins nombreux', 'Wenigste zuerst', 'Menos primero', 'Meno prima', 'น้อยสุดก่อน', 'Najmniej', 'Сначала меньше', 'Спочатку менше'),
     _t('Newest First', '最新优先', '最新優先', '新しい順', '최신순', 'Plus récents', 'Neueste zuerst', 'Más recientes', 'Più recenti', 'ใหม่สุดก่อน', 'Najnowsze', 'Сначала новые', 'Спочатку нові'),

@@ -1681,8 +1681,12 @@ class PageMachine(PlayMachine):
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
               'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'label_search_text', 'label_search_hint', 'label_search_chip', 'label_search_chip_on', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
+              'btn_sort', 'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
+              'sg_rail', 'sg_bubble', 'sg_bubble_letter', 'label_hdr', 'label_rail', 'label_rail_on',
               'ne_sfield', 'ne_sfield_text', 'ne_sfield_hint', 'ne_sfield_clear',
-              'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')
+              'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card',
+              'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7')
+PAGE_NAMES += tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
 NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_artists', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists', 'pod_ic_search',
@@ -3094,8 +3098,28 @@ def ui_tests(ctx):
     expect(tree.name == 'm1plus_nemusic_page' and all(f(n) is not None for n in (
         'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
         'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
+        'btn_sort', 'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
+        'sg_rail', 'sg_bubble', 'sg_bubble_letter', 'label_hdr', 'label_rail', 'label_rail_on',
+        'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7',
         'ne_sfield', 'ne_sfield_mag', 'ne_sfield_hint', 'ne_sfield_text', 'ne_sfield_clear',
-        'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup and sheet')
+        'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup, sheet and list-management controls')
+    expect(all(f(n) is not None for n in tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))),
+           'the NetEase view-sort card has all sort, view and action widgets of the shared card')
+    bs, sa, bar, dl, like = f('btn_sort'), f('btn_selall'), f('ne_bar'), f('ne_dl'), f('ne_like')
+    expect((bs.x, bs.y, bs.w, bs.h) == (168, 0, 46, 50) and bs.get('style:normal:icon') == 'pod_nav_sort'
+           and bs.get('style:pressed:icon') == 'pod_nav_sort_down' and bs.get('visible') == 'false' and bs.get('sensitive') == 'false'
+           and (sa.get('visible'), sa.get('sensitive')) == ('false', 'false') and (bar.get('visible'), bar.get('sensitive')) == ('false', 'false')
+           and dl.get('style:normal:icon') == 'sg_bar_dl' and like.get('style:normal:icon') == 'sg_bar_like'
+           and f('vs_scrim').get('visible') == 'false' and f('vs_card').get('visible') == 'false'
+           and f('vs_sub0').get('visible') == 'false' and f('vs_label0').get('tr_text') == 'Default'
+           and [f(f'vs_label{i}').get('tr_text') for i in range(4)] == ['Default', 'Title', 'Tracks', 'Plays']
+           and f('sg_rail').get('visible') == 'false' and f('sg_bubble').get('visible') == 'false'
+           and f('label_hdr').get('visible') == 'false' and f('label_rail').get('visible') == 'false' and f('label_rail_on').get('visible') == 'false'
+           and f('label_grid_title').get('style:normal:font_size') == '18' and f('label_grid_title').get('style:normal:text_color') == '#FFFFFF'
+           and f('label_grid_sub').get('style:normal:font_size') == '15' and f('label_grid_sub').get('style:normal:text_color') == '#AAAAAA'
+           and all(os.path.isfile(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', n + '.png'))
+                   for n in ('pod_nav_sort', 'pod_nav_sort_down', 'sg_bar_dl', 'sg_bar_like')),
+           'the NetEase asset holds the hidden sort button, view-sort card, A-Z furniture, grid text styles and selection chrome with their icons')
     sf, sh, st, sc = f('ne_sfield'), f('ne_sfield_hint'), f('ne_sfield_text'), f('ne_sfield_clear')
     expect(f('label_title').w == 156 and f('nemusic_title').w == 296 and f('btn_search') is None
            and f('btn_more').x == 214 and f('btn_more').get('style:normal:icon') == 'pod_nav_more'

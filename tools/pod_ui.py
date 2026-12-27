@@ -3843,8 +3843,12 @@ def build_nemusic_page(page):
     styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
     nb = navbar(page.title, more_left=True)   # the capsule [... | Now Playing]: "..." is its left cap at 214, as on the Artists page
     nb.children[0].set('visible', 'false')   # the small title: the payload shows it once the large title has scrolled away
+    nb.children.append(hidden(Widget('button', NAV_CF_X, 0, NAV_CF_W, NAVBAR_H, [   # the NetEase list pages' View & Sort button (payload shows it and switches ... to its middle piece)
+        ('name', 'btn_sort'), ('enable', 'true'), ('style', 'img_btn_style'),
+        ('style:pressed:icon', 'pod_nav_sort_down'), ('style:normal:icon', 'pod_nav_sort'), ('style:over:icon', 'pod_nav_sort')])))
     nb.children.append(_nemusic_search_field())
     nb.children.append(_nemusic_search_clear())
+    nb.children.append(selall_button())
     root.children.append(nb)
     lv = stock_list([], True)
     lv.set('name', 'nemusic_listview')
@@ -3871,11 +3875,19 @@ def build_nemusic_page(page):
                                    ('label_badge', 12, SUB_RGB, 'center'), ('label_chip_on', 16, INK_RGB, 'center'),
                                    ('label_chip_off', 16, SUB_RGB, 'center'), ('label_search_text', 18, INK_RGB, 'left'),
                                    ('label_search_hint', 18, PLACEHOLDER_RGB, 'left'), ('label_search_chip', 16, INK_RGB, 'center'),
-                                   ('label_search_chip_on', 16, SURFACE_RGB, 'center')),
+                                   ('label_search_chip_on', 16, SURFACE_RGB, 'center'), ('label_grid_title', 18, INK_RGB, 'left'),
+                                   ('label_grid_sub', 15, SUB_RGB, 'left')),
                                   {'label_search_chip': SURFACE_RGB, 'label_search_chip_on': '#E5E5EA'})
     val = hidden(label('label_quality_value', 0, 0, 10, 10, '', 18, SUB_RGB, 'right'))
     styled(val, ('normal',), 'text_align_v', 'middle')
     root.children.append(val)
+    root.children += azlist_labels()
+    rail, bubble = azlist_rail()
+    root.children.append(hidden(rail))
+    root.children.append(bubble)
+    root.children.extend(view_sort_card(sort_keys=('Default', 'Title', 'Tracks', 'Plays'), view_keys=('Grid', 'List'),
+                                        act_keys=(VS_SEARCH_KEY, 'Select'), act_glyphs=('pod_ic_vssearch', 'pod_ic_vsselect')))
+    root.children.append(select_bar('ne_bar', [('ne_dl', 'dl'), ('ne_like', 'like')]))
     root.children.extend(row_menu(album=True))
     root.children.extend(popup_menu())
     return root
