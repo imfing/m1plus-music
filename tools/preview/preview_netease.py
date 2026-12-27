@@ -6,7 +6,8 @@
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
 with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the search result categories (the top-navbar search field between Back and Now Playing, no exterior X, the Artists / Albums / Songs / Playlists chips directly below it, rows and Songs-only pills), the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1 (Favorites first), the chart category page,
-a chart list (names, update frequencies and covers), a playlist's tracks, the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
+a chart list (names, update frequencies and covers), a playlist's tracks, playlist and album Grid/List views with the navbar View & Sort button, the album Title A-Z list (section headers and rail), the shared view-sort card on playlists and song lists (Grid/List, Default/Title/Tracks/Plays or Select/Default/Title/Artist/Album with the ticked direction line), song-list selection mode (26 px marks, marked-row tint, shifted rows, "2 Selected", Select All and the Download/Like bar),
+the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, the liked-row stars and Favorites list (no stars) plus Cached Songs tracks, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
 import argparse, os, sys
@@ -42,21 +43,35 @@ ARTISTS_CN_MALE = (('林俊杰', 0), ('周杰伦', 1), ('薛之谦', 4), ('李�
 ARTIST = '林俊杰'
 ALBUMS_SAMPLE = (('她说', '2010', 0), ('学不会', '2011', 1), ('因你而在', '2013', 4), ('新地球', '2014', 10), ('和自己对话', '2015', 8), ('伟大的渺小', '2017', 7))
 
+# NetEase list management (patch/nepage.c: patch/grid.c + patch/azlist.c): playlist/album grid cells, A-Z list rows and
+# selection marks. The geometry is the payload's (patch/offsets.inc GRID_*, SG_*, LIST_*).
+GRID_COLS, GRID_COVER, GRID_GAP, GRID_MARGIN, GRID_R = (O[k] for k in ('GRID_COLS', 'GRID_COVER', 'GRID_GAP', 'GRID_MARGIN', 'GRID_R'))
+GRID_TITLE_GAP, GRID_TITLE_H, GRID_SUB_H, GRID_ROW_GAP = (O[k] for k in ('GRID_TITLE_GAP', 'GRID_TITLE_H', 'GRID_SUB_H', 'GRID_ROW_GAP'))
+GRID_CELL_H = GRID_COVER + GRID_TITLE_GAP + GRID_TITLE_H + GRID_SUB_H
+GRID_PITCH = GRID_CELL_H + GRID_ROW_GAP
+GRID_TOP = NAV + O['SG_TITLE_H'] + GRID_ROW_GAP
+SG_TITLE_H, SG_HDR_H, SG_HDR_X = O['SG_TITLE_H'], O['SG_HDR_H'], O['SG_HDR_X']
+SEL_COL, MARK, MARK_X, BAR_H, HDR_H, RAIL_INSET = O['SG_SEL_COL'], O['SG_MARK'], O['SG_MARK_X'], O['SG_BAR_H'], SG_HDR_H, O['SG_RAIL_INSET']
+PLAYLISTS_SAMPLE = (('Road Trip', 12, 0), ('Late Night', 31, 1), ('Focus', 8, 2), ('Chill Mix', 5, 3), ('Morning', 14, 4), ('日本語のプレイリスト', 8, 10))
+ALBUMS_AZ = (('Abbey Road', 'The Beatles', 2), ('A Love Supreme', 'John Coltrane', 1), ('Blue', 'Joni Mitchell', 7),
+             ('Kind of Blue', 'Miles Davis', 0), ('Low', 'David Bowie', 11), ('Rumours', 'Fleetwood Mac', 4))
+
 
 def tr(s, key):
     return PS.tr(s, key)
 
 
-def _navbar(s, im, small=None, search=False):
+def _navbar(s, im, small=None, search=False, sort=False):
     d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_back', 7, 44)
     if search:
         PS.glass(s, im, 'ah_nav_np', 260, 60)
     else:
+        if sort: PS.glass(s, im, 'pod_nav_sort', O['NAV_CF_X'])
         PS.glass(s, im, 'pod_nav_more', 214)
         PS.glass(s, im, 'ah_nav_play', 260, 60)
     if small:
-        s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), 168 - O['NAV_TITLE_X']), PI.title_px(s.tree))
+        s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), (O['NAV_CF_X'] if sort else 168) - O['NAV_TITLE_X']), PI.title_px(s.tree))
 
 
 def _title(s, im, text):
@@ -303,6 +318,132 @@ def _tracks(s, favorites=False):
     return im
 
 
+def _track_sub(s, n):
+    return tr(s, '%d track' if n == 1 else '%d tracks').replace('%d', str(n))
+
+
+def _grid_page(s, title, rows):
+    """A playlist/album Grid page (patch/nepage.c np_paint_grid): the navbar sort button, large title, then two GRID_COVER
+    covers a row (GRID_GAP apart from GRID_MARGIN), title 18 px and sub 15 px grey under each; rows GRID_PITCH apart."""
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im, sort=True)
+    _title(s, im, tr(s, title))
+    for i, (name, sub, color) in enumerate(rows):
+        x = GRID_MARGIN + (i % GRID_COLS) * (GRID_COVER + GRID_GAP)
+        top = GRID_TOP + (i // GRID_COLS) * GRID_PITCH
+        if top >= H: continue
+        cover = PI.rounded(PI.sample_cover(PI.ALBUMS[color][2], GRID_COVER), GRID_R)
+        y1 = min(H, top + GRID_COVER)
+        im.alpha_composite(cover.crop((0, 0, GRID_COVER, y1 - top)), (x, top))
+        ty = top + GRID_COVER + GRID_TITLE_GAP
+        if ty + GRID_TITLE_H <= H:
+            s.text(im, x, ty + GRID_TITLE_H / 2, s.clip(name, 18, GRID_COVER), 18, INK)
+        if ty + GRID_TITLE_H + GRID_SUB_H <= H:
+            s.text(im, x, ty + GRID_TITLE_H + GRID_SUB_H / 2, s.clip(sub, 15, GRID_COVER), 15, GREY)
+    return im
+
+
+def _playlists_grid(s):
+    rows = [(name, _track_sub(s, n), color) for name, n, color in PLAYLISTS_SAMPLE]
+    return _grid_page(s, 'Recommended Playlists', rows)
+
+
+def _playlists_list(s):
+    """Playlist List view in Default order (patch/nepage.c): 64 px rows with a 40 px cover, title/sub and the chevron; no
+    sections or rail outside Title order."""
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im, sort=True)
+    _title(s, im, tr(s, 'Recommended Playlists'))
+    for i, (name, n, color) in enumerate(PLAYLISTS_SAMPLE):
+        _row(s, im, MENU_TOP + i * TRACK, TRACK, name, _track_sub(s, n), cover=color)
+    return im
+
+
+def _albums_grid(s):
+    rows = [(name, artist, i) for i, (name, artist, _rgb) in enumerate(PI.ALBUMS[:6])]
+    return _grid_page(s, 'Albums', rows)
+
+
+def _albums_list_az(s):
+    """Album List view with Title A-Z sort (patch/nepage.c + patch/azlist.c): 28 px section headers, 64 px rows at az_row_y,
+    the rows' right side inset by SG_RAIL_INSET and the compact A-Z rail beside them."""
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im); _navbar(s, im, sort=True)
+    _title(s, im, tr(s, 'Albums'))
+    rows = sorted(ALBUMS_AZ, key=lambda r: r[0].casefold())
+    sections = []
+    for row in rows:
+        letter = row[0][0].upper()
+        if not sections or sections[-1][0] != letter: sections.append((letter, []))
+        sections[-1][1].append(row)
+    y = MENU_TOP; hair_end = O['LIST_HAIR_END'] - RAIL_INSET; text_end = O['LIST_CHEV_X'] - 10 - RAIL_INSET
+    for letter, items in sections:
+        s.text(im, SG_HDR_X, y + (SG_HDR_H - 1) / 2, letter, 20, INK)
+        y += SG_HDR_H
+        for name, artist, color in items:
+            _cover(s, im, color, COVER_X, y + (TRACK - COVER) // 2, COVER)
+            tx = TEXT_X
+            s.text(im, tx, y + TITLE_Y + TITLE_H / 2, s.clip(name, 20, text_end - tx), 20, INK)
+            s.text(im, tx, y + SUB_Y + SUB_H / 2, s.clip(artist, 18, text_end - tx), 18, GREY)
+            im.alpha_composite(CHEV, (O['LIST_CHEV_X'] - RAIL_INSET, y + (TRACK - 16) // 2))
+            d.rectangle((tx, y + TRACK - 1, hair_end, y + TRACK - 1), fill=HAIR)
+            y += TRACK
+    PS.rail(s, im, [letter for letter, _ in sections], None, H - NAV)
+    return im
+
+
+def _card_open(s, base, rows, glass, hairs):
+    base.alpha_composite(Image.new('RGBA', base.size, (0, 0, 0, 0x82)))
+    return PI.view_card(s, base, rows, glass, hairs)
+
+
+def _view_sort_playlists(s):
+    """The shared view-sort card (patch/viewsort.c) on a playlist list: Grid/List above Default, Title, Tracks, Plays, with the
+    current view and Title A-Z ticked and a hairline above the sort group."""
+    rows = [('Grid', 'pod_ic_vsgrid', True, None), ('List', 'pod_ic_vslist', False, None),
+            ('Default', None, False, None), ('Title', None, True, tr(s, 'A–Z')),
+            ('Tracks', None, False, None), ('Plays', None, False, None)]
+    return _card_open(s, _playlists_grid(s), rows, 'vs_glass6', (2,))
+
+
+def _view_sort_songs(s):
+    """The song-list card: Select above Default, Title, Artist, Album (no Grid/List), the shared card's action row and hairline."""
+    rows = [('Select', 'pod_ic_vsselect', False, None), ('Default', None, False, None),
+            ('Title', None, True, tr(s, 'A–Z')), ('Artist', None, False, None), ('Album', None, False, None)]
+    return _card_open(s, _tracks(s), rows, 'vs_glass5', (1,))
+
+
+def _selection(s):
+    """Song-list selection mode (patch/nepage.c + patch/selmode.c): close x, "2 Selected", Select All, the bottom Download /
+    Like capsule, 26 px marks at x 8, marked rows' faint fill and the content shifted SG_SEL_COL right."""
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
+    PS.glass(s, im, 'ah_nav_close', 7, 44)
+    s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, tr(s, '%d Selected').replace('%d', '2'), PI.title_px(s.tree), O['SG_SELALL_X'] - O['NAV_TITLE_X']), PI.title_px(s.tree))
+    PS.selall(s, im, tr(s, 'Select All'))
+    _title(s, im, 'Chill Favorites')
+    tracks = [('Blue in Green', 'Miles Davis', 0, ()),
+              ('A Very Long Track Title That Must Be Truncated Before Its Badges', 'A Very Long Artist Name Too', 6, ('VIP', 'TRIAL')),
+              ('Night Drive (Live at the Opera House, 2019 Remaster)', 'Midnight Ensemble', 3, ('VIP',)),
+              ('Trial Track', 'New Band', 4, ('TRIAL',))]
+    marked = {0, 2}; on, off = s.img('selected'), s.img('unselect')
+    for i, (title, sub, color, badge) in enumerate(tracks):
+        y = TRACK_TOP + i * TRACK
+        if i in marked:
+            d.rectangle((0, y, W - 1, y + TRACK - 2), fill=(0x12, 0x12, 0x12))
+        im.alpha_composite(on if i in marked else off, (MARK_X, y + (TRACK - MARK) // 2))
+        tx = TEXT_X + SEL_COL
+        _cover(s, im, color, COVER_X + SEL_COL, y + (TRACK - COVER) // 2, COVER)
+        d.rectangle((tx, y + TRACK - 1, TEXT_END, y + TRACK - 1), fill=HAIR)
+        total = (30 if 'VIP' in badge else 0) + (42 if 'TRIAL' in badge else 0)
+        right = TEXT_END - total - (4 if badge else 0)
+        s.text(im, tx, y + TITLE_Y + TITLE_H / 2, s.clip(title, 20, right - tx), 20, INK)
+        s.text(im, tx, y + SUB_Y + SUB_H / 2, s.clip(sub, 18, right - tx), 18, GREY)
+        if badge:
+            bx = TEXT_END - total
+            if 'VIP' in badge: s.text(im, bx + 15, y + (TRACK - 16) // 2 + 8, 'VIP', 12, GREY, 'm'); bx += 30
+            if 'TRIAL' in badge: s.text(im, bx + 21, y + (TRACK - 16) // 2 + 8, 'TRIAL', 12, GREY, 'm')
+    PS.selbar(s, im, H, ('dl', 'like'), True)
+    return im
+
+
 def _cached(s):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
     _title(s, im, tr(s, 'Cached Songs'))
@@ -385,6 +526,13 @@ def main():
         ('netease-artist-menu', _artist_menu(s)),
         ('netease-artist-hot-songs', _artist_songs(s)),
         ('netease-artist-albums', _artist_albums(s)),
+        ('netease-playlists-grid', _playlists_grid(s)),
+        ('netease-playlists-list', _playlists_list(s)),
+        ('netease-albums-grid', _albums_grid(s)),
+        ('netease-albums-list-az', _albums_list_az(s)),
+        ('netease-view-sort-card', _view_sort_playlists(s)),
+        ('netease-songs-sort-card', _view_sort_songs(s)),
+        ('netease-selection', _selection(s)),
         ('netease-mymusic', _mymusic(s)),
         ('netease-chart-categories', _chart_categories(s)),
         ('netease-charts', _charts(s)),
