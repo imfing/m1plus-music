@@ -152,14 +152,14 @@ asset rules.
 - **Settings** (`m1plus_neset`): both states open it; **Audio Quality** and **Cache** pickers note
   "Caches played songs on the card, up to 8 GB.".
 - **Search** (signed in): Root row opens our keyboard with the last query; done pushes
-  `NP_SEARCH_RESULTS` with chips **Artists**/**Albums**/**Songs**/**Playlists** (16 px, 26 high,
-  28 pitch, x 5..315, #2C2C2E/#FFFFFF selected, #AAAAAA unselected, wrapped like Artists; default
-  Songs). `/api/search/get` uses `type=1/1000/10/100` and `result.*` (50 paged, cap 1000);
-  playlist row creator/track-count sub, album artist, artist alias. Categories cache publicly by
-  `id=search-<category>-<fnv1a32(query)>`; switching clears rows/offset and drops old generation
-  (fresh cache restores, else Loading), errors retry same type/offset, empty shows `No Results`.
-  Playlist/album/artist rows open existing pages; Back restores category. Only Songs shows
-  Play/Shuffle (below chips) and Download; sheet/likes and `...` stay.
+  `NP_SEARCH_RESULTS` with sticky chips **Artists**/**Albums**/**Songs**/**Playlists** (16 px, 26
+  high, 28 pitch, x 5..315, selected #1C1C1E rounded Play/Shuffle pill, #AAAAAA unselected,
+  wrapped like Artists; default Artists). `/api/search/get` uses `type=1/1000/10/100`,
+  `result.*` (50 paged, cap 1000); playlist row creator/track-count sub, album artist, artist
+  alias. Categories cache publicly by `id=search-<category>-<fnv1a32(query)>`; switching clears
+  rows/offset and drops old generation (fresh cache restores, else Loading), errors retry same
+  type/offset, empty shows `No Results`. Result rows open existing pages; Back restores
+  category. Only Songs shows Play/Shuffle (below chips) and Download; sheet/likes and `...` stay.
 - **Cached Songs** (`NP_CACHED` → `NP_CACHED_ALBUMS` → `NP_CACHED_TRACKS`): local artist → album
   → song groups from `ne_cache_rows`, no API/spin; **...** has **Settings** / **Clear All**
   (non-empty root) / **Recent**, **Most Played**, **A–Z** (tick; shared across levels/Back, reset

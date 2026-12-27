@@ -58,8 +58,11 @@
 #define NP_ART_PACK_PAD 4
 #define NP_ART_CHIP_GAP 2
 #define NP_CHIP_ON 0xff2e2c2cu /* #2C2C2E: the raised pill behind a selected artist filter chip */
+#define NP_SEARCH_CHIP_BG 0xff1e1c1cu /* #1C1C1E: the selected search category pill, as Play/Shuffle */
 enum { NP_SCAT_ARTISTS, NP_SCAT_ALBUMS, NP_SCAT_SONGS, NP_SCAT_PLAYLISTS };
 #define NP_SEARCH_CAT_N 4
+/* Rounded capsule ends for the 24 px selected-chip pill (radius 12): inset per row from the top. */
+static const unsigned char np_search_chip_in[12] = {9, 6, 5, 4, 3, 2, 1, 1, 1, 0, 0, 0};
 
 enum {
     NP_ROOT,
@@ -1475,7 +1478,7 @@ static void np_search_done(const char *text) {
     memset(f, 0, sizeof *f);
     f->kind = NP_SEARCH_RESULTS;
     f->area = f->type = f->initial = -1;
-    f->search_cat = NP_SCAT_SONGS;
+    f->search_cat = NP_SCAT_ARTISTS;
     np_copy(f->title, sizeof f->title, text);
     np_copy(f->query, sizeof f->query, text);
     np_load(0);
@@ -2210,6 +2213,25 @@ static void np_fill(void *canvas, int x, int y, int w, int h, unsigned c) {
     canvas_fill_rect(canvas, x, y, w, h);
 }
 
+/* A fully rounded capsule h px high (h - 2 rows inside the 1 px chip inset), drawn by rows. */
+static void np_fill_chip_pill(void *canvas, int x, int y, int w, int h, unsigned c) {
+    if (w <= 0 || h <= 0) return;
+    int r = h / 2;
+    if (r > (int)sizeof np_search_chip_in) r = (int)sizeof np_search_chip_in;
+    canvas_set_fill_color(canvas, c);
+    for (int i = 0; i < h; ++i) {
+        int row = i < r ? i : h - 1 - i < r ? h - 1 - i : -1;
+        int inset = row >= 0 ? np_search_chip_in[row] : 0;
+        if (inset * 2 >= w) continue;
+        canvas_fill_rect(canvas, x + inset, y + i, w - 2 * inset, 1);
+    }
+}
+
+static int np_search_chip_shift(int off) {
+    if (off < 0) off = 0;
+    return off < NP_ART_BAR_Y ? off : NP_ART_BAR_Y;
+}
+
 static void np_wide_text(void *canvas, void *style, const char *s, int x, int y, int w, int h) {
     unsigned wide[160];
     unsigned n = 0;
@@ -2307,33 +2329,38 @@ static void np_paint_search_chips(void *canvas, int selected, int off) {
     void *on_style = np.st_chip_on ? np.st_chip_on : np.st_badge;
     void *off_style = np.st_chip_off ? np.st_chip_off : np.st_badge;
     np_search_layout_ensure();
+    int top = NP_ART_BAR_Y - np_search_chip_shift(off);
+    int bottom = top + np.search_cat_rows * NP_ART_BAR_PITCH;
+    np_fill(canvas, 0, top, NP_W, bottom - top, 0xff000000u);
     for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
         int x = np.search_cat_x[i], w = np.search_cat_w[i];
-        int y = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
-        if (i == selected) np_fill(canvas, x + 1, y - off + 1, w - 2, NP_ART_CHIP_H - 2, NP_CHIP_ON);
+        int y = top + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        if (i == selected) np_fill_chip_pill(canvas, x + 1, y + 1, w - 2, NP_ART_CHIP_H - 2, NP_SEARCH_CHIP_BG);
     }
     if (on_style) widget_prepare_text_style(on_style, canvas);
     for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
         if (i != selected) continue;
         int x = np.search_cat_x[i], w = np.search_cat_w[i];
-        int y = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
-        np_wide_text(canvas, on_style, TR(np_search_cat_keys[i]), x, y - off, w, NP_ART_CHIP_H);
+        int y = top + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        np_wide_text(canvas, on_style, TR(np_search_cat_keys[i]), x, y, w, NP_ART_CHIP_H);
     }
     if (off_style) widget_prepare_text_style(off_style, canvas);
     for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
         if (i == selected) continue;
         int x = np.search_cat_x[i], w = np.search_cat_w[i];
-        int y = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
-        np_wide_text(canvas, off_style, TR(np_search_cat_keys[i]), x, y - off, w, NP_ART_CHIP_H);
+        int y = top + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        np_wide_text(canvas, off_style, TR(np_search_cat_keys[i]), x, y, w, NP_ART_CHIP_H);
     }
 }
 
-/* The search category index at content-view coordinates, or -1. */
+/* The search category index at content-view coordinates, or -1; the chip rows are sticky. */
 static int np_search_chip_at(int x, int y) {
     np_search_layout_ensure();
+    int off = np_off(), sy = y - off;
+    int top = NP_ART_BAR_Y - np_search_chip_shift(off);
     for (int i = 0; i < NP_SEARCH_CAT_N; ++i) {
-        int cx = np.search_cat_x[i], cy = NP_ART_BAR_Y + np.search_cat_row[i] * NP_ART_BAR_PITCH;
-        if (x >= cx && x < cx + np.search_cat_w[i] && y >= cy && y < cy + NP_ART_CHIP_H) return i;
+        int cx = np.search_cat_x[i], cy = top + np.search_cat_row[i] * NP_ART_BAR_PITCH;
+        if (x >= cx && x < cx + np.search_cat_w[i] && sy >= cy && sy < cy + NP_ART_CHIP_H) return i;
     }
     return -1;
 }
@@ -2346,8 +2373,6 @@ static void np_paint(void *canvas, int off) {
         np_paint_filter_row(canvas, 0, np.stack[np.depth].area, off);
         np_paint_filter_row(canvas, 1, np.stack[np.depth].type, off);
         np_paint_filter_row(canvas, 2, np.stack[np.depth].initial, off);
-    } else if (kind == NP_SEARCH_RESULTS) {
-        np_paint_search_chips(canvas, np.stack[np.depth].search_cat, off);
     }
     if (kind == NP_ROOT) {
         widget_prepare_text_style(np.st_sub, canvas);
@@ -2457,6 +2482,8 @@ static void np_paint(void *canvas, int off) {
         np_wide_text(canvas, np.st_sub, TR(np.page_loading_more ? "Loading…" : np_err_key(np.page_error)), x,
                      top + n * h + 4 + (np.rows.truncated ? 24 : 0) - off, 260, 20);
     }
+    if (kind == NP_SEARCH_RESULTS && np.depth >= 0 && np.depth < NP_FRAMES)
+        np_paint_search_chips(canvas, np.stack[np.depth].search_cat, off);
 }
 
 static int np_on_paint(void *ctx, void *e) {

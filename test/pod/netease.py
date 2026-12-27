@@ -2744,6 +2744,8 @@ def favorites_ui_tests(ctx):
     page_tap(m, text_y(m, 'Search'))
     kb = m.trap_log[-1]
     m.call(kb[4], a0=m.cstr('liked'), count=80_000_000)
+    sx, sy, sw, sh = next(r for t, r in page_paint(m)[0] if t == 'Songs' and r[3] == 26)
+    page_tap(m, sy + sh // 2, x=sx + sw // 2)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the search request runs')
     page_tick(m)
     got, stars, texts = rows(m)
@@ -5758,6 +5760,8 @@ def search_tests(ctx):
     expect(m.wtext.get(m.widgets['label_title']) == '周杰伦' and m.wtext.get(m.widgets['nemusic_title']) == '周杰伦'
            and m.wtext.get(m.widgets['label_status']) == 'Loading…' and len(m.site.reqs) == reqs_before_done,
            'the keyboard callback opens the search results level for the query')
+    sx, sy, sw, sh = next(r for t, r in page_paint(m)[0] if t == 'Songs' and r[3] == 26)
+    page_tap(m, sy + sh // 2, x=sx + sw // 2)
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the search request runs')
     page_tick(m)
     texts = paint_text(m)
@@ -5836,14 +5840,19 @@ def search_tests(ctx):
                 return x, y, w, h
         raise AssertionError(f'no search chip {label!r}: {[(t, r) for t, r in texts if r[3] == 26]}')
 
-    def tap_chip(m, label):
-        x, y, w, h = chip_rect(m, label)
-        page_tap(m, y + h // 2, x=x + w // 2)
+    def tap_chip(m, label, off=0):
+        x, y, w, h = chip_rect(m, label, off)
+        page_tap(m, y + h // 2, x=x + w // 2, off=off)
 
-    def selected_chip(m, label):
-        x, y, w, h = chip_rect(m, label)
-        _, _, _, fills = page_paint(m)
-        return (0xff2e2c2c, x + 1, y + 1, w - 2, h - 2) in fills
+    def selected_chip(m, label, off=0):
+        x, y, w, h = chip_rect(m, label, off)
+        _, _, _, fills = page_paint(m, off)
+        bars = [f for f in fills if f[0] == 0xff1e1c1c and y <= f[2] < y + h and x <= f[1] < x + w]
+        if len(bars) != h - 2 or any(f[4] != 1 for f in bars):
+            return False
+        top_w = next(f[3] for f in bars if f[2] == y + 1)
+        mid_w = next(f[3] for f in bars if f[2] == y + 1 + (h - 2) // 2)
+        return top_w < w - 2 and mid_w == w - 2
 
     def open_query(m, query='Jay'):
         m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
@@ -5863,8 +5872,8 @@ def search_tests(ctx):
     expect(all(rects[n][0] >= 5 and rects[n][0] + rects[n][2] <= 315 and rects[n][3] == 26 for n in names)
            and len({rects[n][1] for n in names}) == 1
            and [rects[n][0] for n in names] == sorted(rects[n][0] for n in names)
-           and selected_chip(m, 'Songs') and not any(selected_chip(m, n) for n in names if n != 'Songs'),
-           f'the search results paint one row of four chips in Artists/Albums/Songs/Playlists order with Songs selected ({rects})')
+           and selected_chip(m, 'Artists') and not any(selected_chip(m, n) for n in names if n != 'Artists'),
+           f'the search results paint one row of four chips in Artists/Albums/Songs/Playlists order with Artists selected ({rects})')
     base_reqs = len(m.site.reqs)
     tap_chip(m, 'Playlists')
     expect(m.wtext.get(m.widgets['label_status']) == 'Loading…' and int(m.props.get((m.widgets['ne_spin'], 'visible'))) == 1
@@ -5946,6 +5955,16 @@ def search_tests(ctx):
            'revisiting a fresh search category restores its cache without a request')
     expect([c for c in state['search_calls'] if c[1] == '1'][-1][2] == 0 and [c for c in state['search_calls'] if c[1] == '1000'][-1][2] == 0,
            f'the per-category requests use offset 0 ({state["search_calls"]})')
+    off = 160
+    expect(chip_rect(m, 'Artists', off)[1] == 0 and selected_chip(m, 'Playlists', off)
+           and chip_rect(m, 'Playlists', off)[1] == chip_rect(m, 'Artists', off)[1],
+           'the category chips stay visible under the search header while the result list is scrolled')
+    calls_before = len(state['search_calls'])
+    reqs = len(m.site.reqs)
+    tap_chip(m, 'Songs', off=off)
+    expect(selected_chip(m, 'Songs', off) and 'Jay Song 0' in paint_text(m, off)
+           and len(state['search_calls']) == calls_before and len(m.site.reqs) == reqs,
+           'a sticky category chip switches to the cached Songs category while scrolled')
 
     # per-category paging appends and skips duplicate rows
     state = {'more_playlists': True}
@@ -5983,11 +6002,10 @@ def search_tests(ctx):
     state = {'empty_artists': True}
     ma = _open_logged(cat_route(state))
     open_query(ma)
-    tap_chip(ma, 'Artists')
     ma.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(ma)
     expect(ma.wtext.get(ma.widgets['label_status']) == 'No Results' and all(chip_rect(ma, n) for n in names)
-           and ma.props.get((ma.widgets['ne_play'], 'visible')) == 0,
-           'an empty Artists search shows No Results and keeps the category chips')
+           and selected_chip(ma, 'Artists') and ma.props.get((ma.widgets['ne_play'], 'visible')) == 0,
+           'the default Artists search shows No Results and keeps the category chips')
 
     # long localized category labels wrap chips and move the rows below the wrapped bars
     mw = page_m(cat_route({}), logged=True)
@@ -6001,7 +6019,7 @@ def search_tests(ctx):
            and len({r[1] for r in wr.values()}) >= 2
            and not [(a, b) for a in names for b in names if a < b and wr[a][0] < wr[b][0] + wr[b][2]
                     and wr[b][0] < wr[a][0] + wr[a][2] and wr[a][1] < wr[b][1] + wr[b][3] and wr[b][1] < wr[a][1] + wr[a][3]]
-           and selected_chip(mw, 'Songs'),
+           and selected_chip(mw, 'Artists'),
            f'long category labels wrap the chips within x 5..315 without overlap ({wr})')
 
 

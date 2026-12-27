@@ -194,14 +194,14 @@ def _artist_menu(s):
 
 
 def _search(s, cat):
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255))
     _navbar(s, im)
     _title(s, im, 'Jay')
     items, rows = _art_group(s, SEARCH_CATS, False, ART_PACK_PAD, True)
     for i, label, x, w, row in items:
         y = NAV + ART_BAR_Y + row * ART_BAR_PITCH
         if i == cat:
-            d.rectangle((x + 1, y + 1, x + w - 2, y + ART_CHIP_H - 2), fill=ART_CHIP_ON)
+            PS.round_rect(im, x + 1, y + 1, w - 2, ART_CHIP_H - 2, (ART_CHIP_H - 2) // 2, PS.PILL_RGB)
             s.text(im, x + w / 2, y + ART_CHIP_H / 2, label, ART_FONT_PX, INK, 'm')
         else:
             s.text(im, x + w / 2, y + ART_CHIP_H / 2, label, ART_FONT_PX, GREY, 'm')
