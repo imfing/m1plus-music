@@ -14,6 +14,7 @@
 #include "covercache.h"
 #include "viewsort.h"
 #include "azlist.h"
+#include "selmode.h"
 #include "fnv.h"
 #include "necover.h"
 #include "neaudio.h"
@@ -143,8 +144,11 @@ static struct {
     void *win, *list_w, *sv, *view, *status, *spin, *title, *big, *fade, *st_title, *st_sub, *st_badge, *st_chip_on,
         *st_chip_off, *st_value, *st_search, *st_search_hint, *st_schip, *st_schip_on, *st_gtitle, *st_gsub;
     void *btn_play, *btn_shuffle, *btn_more, *btn_sort, *btn_scan, *btn_import, *np_btn;
+    void *btn_return, *btn_selall, *ne_bar, *ne_dl, *ne_like;
     void *sfield, *sfield_text, *sfield_hint, *sfield_clear;
     rowmenu_t rm, popup;
+    m1_sel_t sel;
+    int select;
     vs_t vs;
     az_t az;
     int az_ok;
@@ -216,6 +220,9 @@ static void np_update_layout(void);
 static void np_update_status(void);
 static void np_title_update(void);
 static void np_order_sync(int reset_scroll);
+static void np_select_enter(int on);
+static void np_select_toggle(int row);
+static int np_sel_can(void *ctx, int i);
 
 static const char *np_art_init_label(int i) { return i == 0 ? TR(np_art_init_keys[i]) : np_art_init_keys[i]; }
 static const char *np_art_group_label(const char *const *keys, int init, int i) {
@@ -438,7 +445,7 @@ static int np_rows_end(int kind) {
 }
 static void np_rail_update(void) {
     if (!np.az_ok) return;
-    az_rail_fit(&np.az, GRID_VIEW_H);
+    az_rail_fit(&np.az, GRID_VIEW_H - (np.select ? SG_BAR_H : 0));
     m1_show(np.az.bubble, 0);
 }
 static void np_az_rebuild(void) {
@@ -799,7 +806,7 @@ static void np_title_update(void) {
     int off = np_off();
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     if (np.title) {
-        int on = kind != NP_SEARCH_RESULTS && (np.noscroll || m1_title_gone(off, 0));
+        int on = kind != NP_SEARCH_RESULTS && (np.select || np.noscroll || m1_title_gone(off, 0));
         m1_title_set(np.title, &np.title_on, on);
     }
     if (np.fade) grid_fade(np.fade, off > 0);
@@ -814,7 +821,8 @@ static int np_footer_h(int kind) {
 static int np_content_h(void) {
     int kind = np.depth >= 0 ? np.stack[np.depth].kind : NP_ROOT;
     int h = GRID_VIEW_H;
-    int end = np_rows_end(kind) + NP_BOTTOM + (np.rows.truncated ? 24 : 0) + np_footer_h(kind);
+    int end =
+        np_rows_end(kind) + NP_BOTTOM + (np.rows.truncated ? 24 : 0) + np_footer_h(kind) + (np.select ? SG_BAR_H : 0);
     if (end > h) h = end;
     return h;
 }
@@ -844,7 +852,7 @@ static void np_update_layout(void) {
         }
     }
     int pills =
-        np_search_songs(kind) &&
+        np_search_songs(kind) && !np.select &&
         ((track && kind != NP_DOWNLOADS) || (np_is_cache_kind(kind) && (kind != NP_CACHED || np.cache_count > 0))) &&
         np.rows.n > 0 && !np.loading && !np.error_key;
     np_show(np.btn_play, pills);
@@ -863,7 +871,7 @@ static void np_card_refresh(void) {
 }
 
 static void np_card_open(void) {
-    if (!np.win || !np.vs.card) return;
+    if (!np.win || !np.vs.card || np.select) return;
     int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
     int group = np_list_group(kind);
     if (group < 0) return;
@@ -954,7 +962,7 @@ static void np_view_pick(int view) {
 static int np_on_sort(void *ctx, void *e) {
     (void)ctx;
     (void)e;
-    if (!np.win) return RET_OK;
+    if (!np.win || np.select) return RET_OK;
     if (np.vs.on)
         np_card_close();
     else
@@ -966,13 +974,15 @@ static int np_on_vs_item(void *ctx, void *e) {
     (void)e;
     if (!np.win) return RET_OK;
     int k = (int)(long)ctx;
+    if (np.select) return RET_OK;
     if (k == VS_SORTS)
         np_view_pick(NP_VIEW_GRID);
     else if (k == VS_SORTS + 1)
         np_view_pick(NP_VIEW_LIST);
-    else if (k == VS_SELECT)
+    else if (k == VS_SELECT) {
         np_card_close();
-    else if (k >= 0 && k < VS_SORTS)
+        np_select_enter(1);
+    } else if (k >= 0 && k < VS_SORTS)
         np_sort_pick(k);
     return RET_OK;
 }
@@ -1025,6 +1035,86 @@ static void np_update_status(void) {
     if (np.spin) widget_set_visible(np.spin, np.loading != 0, 0);
     if (np.view) widget_set_sensitive(np.view, 1);
     np.dirty = 1;
+}
+
+static int np_sel_can(void *ctx, int i) {
+    (void)ctx;
+    int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
+    if (np_list_group(kind) != NP_LIST_SONG || i < 0 || i >= np.rows.n) return 0;
+    int raw = np_display_raw(i);
+    return raw >= 0 && raw < np.rows.n && np_is_song_row(&np.rows.v[raw]);
+}
+
+static void np_select_count_changed(void) {
+    if (!np.select) return;
+    m1_sel_head(&np.sel);
+    np_redraw();
+}
+
+static void np_select_toggle(int row) {
+    if (!np.select || !np.sel.bits) return;
+    if (m1_sel_toggle(&np.sel, row)) np_select_count_changed();
+}
+
+static int np_on_selall(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    if (!np.select || !np.sel.bits) return RET_OK;
+    m1_sel_toggle_all(&np.sel);
+    np_select_count_changed();
+    return RET_OK;
+}
+
+/* Task 7 fills the two bar actions; the buttons are bound here so their enable state is live in selection mode. */
+static int np_on_sel_dl(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    return RET_OK;
+}
+static int np_on_sel_like(void *ctx, void *e) {
+    (void)ctx;
+    (void)e;
+    return RET_OK;
+}
+
+static void np_select_enter(int on) {
+    int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
+    if (on == np.select) return;
+    if (on) {
+        np_card_close();
+        if (np_list_group(kind) != NP_LIST_SONG || np.rows.n <= 0) return;
+        rowmenu_close(&np.rm);
+        rowmenu_close(&np.popup);
+        if (!m1_sel_reset(&np.sel, (unsigned)np.rows.n)) return;
+        np.select = 1;
+        np.down = np.press = 0;
+        grid_press_end(&np.down, &np.press, np.sv);
+        m1_sel_enter(&np.sel, 1, NAV_CF_X);
+        np_show(np.btn_sort, 0);
+        np_show(np.btn_more, 0);
+        np_show(np.np_btn, 0);
+        np_show(np.btn_play, 0);
+        np_show(np.btn_shuffle, 0);
+        np.title_on = -1;
+        np_update_layout();
+        np_rail_update();
+        np_title_update();
+        np.dirty = 1;
+        np_redraw();
+    } else {
+        np.select = 0;
+        np.down = np.press = 0;
+        grid_press_end(&np.down, &np.press, np.sv);
+        m1_sel_enter(&np.sel, 0, NAV_CF_X);
+        m1_sel_reset(&np.sel, 0);
+        np_show(np.np_btn, 1);
+        np_set_title();
+        np_update_layout();
+        np_rail_update();
+        np_title_update();
+        np.dirty = 1;
+        np_redraw();
+    }
 }
 
 static void np_build_root_rows(void) {
@@ -1840,6 +1930,7 @@ static int np_cache_same(const ne_rows_t *fresh, int more) {
 static void np_load(int keep) {
     (void)keep;
     if (np.depth < 0 || np.depth >= NP_FRAMES) return;
+    if (np.select) np_select_enter(0);
     np_cache_flush();
     int force = np.force_refresh;
     np.force_refresh = 0;
@@ -2117,7 +2208,7 @@ static int np_play_display(int start, int shuffle, int cached) {
 }
 
 static int np_activate_row(int r) {
-    if (r < 0 || r >= np.rows.n || np.depth < 0) return 0;
+    if (np.select || r < 0 || r >= np.rows.n || np.depth < 0) return 0;
     int raw = np_display_raw(r);
     if (raw < 0 || raw >= np.rows.n) return 0;
     ne_row_t *row = &np.rows.v[raw];
@@ -2543,6 +2634,7 @@ static void np_on_rowmenu(int row, int act) {
 }
 
 static void np_open_rowmenu(int r) {
+    if (np.select) return;
     np_card_close();
     if (r < 0 || r >= np.rows.n || !rowmenu_on(&np.rm)) return;
     int raw = np_display_raw(r);
@@ -2665,6 +2757,7 @@ static void np_on_popup(int row, int act) {
 }
 
 static void np_open_popup(void) {
+    if (np.select) return;
     np_card_close();
     if (!rowmenu_on(&np.popup)) return;
     if (np_is_cached_page()) {
@@ -3143,6 +3236,7 @@ static void np_paint(void *canvas, int off) {
                 if (r1 < r0) r1 = r0 - 1;
             }
         }
+        int shift = np.select ? SG_SEL_COL : 0, tx = NP_TEXT_X + shift, ixr = ix + shift;
         for (int r = r0; r <= r1; ++r) {
             int y = (group >= 0 ? az_row_y(&np.az, r) : top + r * h) - off, fresh = 0;
             int raw = np_display_raw(r);
@@ -3150,8 +3244,9 @@ static void np_paint(void *canvas, int off) {
             ne_row_t *row = &np.rows.v[raw];
             grid_tile_t *t = np_tile(r, r0, r1, &fresh);
             if (!t) continue;
-            if (np.press == r + 1) np_fill(canvas, 0, y, NP_W, h - 1, LIST_PRESS);
-            grid_blit(canvas, &np.g, t, ix, y + (h - side) / 2, GRID_VIEW_H);
+            if (np.press == r + 1 && !np.select) np_fill(canvas, 0, y, NP_W, h - 1, LIST_PRESS);
+            m1_sel_paint(&np.sel, canvas, r, y, h, NP_W, SG_MARK_X, GRID_VIEW_H);
+            grid_blit(canvas, &np.g, t, ixr, y + (h - side) / 2, GRID_VIEW_H);
             int track = np_is_track_row(row) && np_is_track_kind(kind);
             int menu = !track && np_is_track_kind(kind);
             (void)menu;
@@ -3159,13 +3254,15 @@ static void np_paint(void *canvas, int off) {
                 if (np.chev)
                     grid_blit_from(canvas, np.chev, 0, 0, POD_CHEV_W, POD_CHEV_H, LIST_CHEV_X - inset,
                                    y + (h - POD_CHEV_H) / 2, GRID_VIEW_H);
-            } else if (rowmenu_on(&np.rm)) {
+            } else if (!np.select && rowmenu_on(&np.rm)) {
                 rowmenu_paint(canvas, &np.rm, RM_MORE_RIGHT - inset, 0, y, h, GRID_VIEW_H);
             }
-            np_fill(canvas, x, y + h - 1, (np_is_track_kind(kind) ? NP_TEXT_END : LIST_HAIR_END) - inset - x, 1,
+            np_fill(canvas, tx, y + h - 1, (np_is_track_kind(kind) ? NP_TEXT_END : LIST_HAIR_END) - inset - tx, 1,
                     LIST_HAIR);
             int right = np_is_track_kind(kind) && np_is_track_row(row)
-                            ? (rowmenu_on(&np.rm) ? rowmenu_text_end(RM_MORE_RIGHT - inset, 0) : NP_TEXT_END - inset)
+                            ? (np.select            ? NP_TEXT_END - inset
+                               : rowmenu_on(&np.rm) ? rowmenu_text_end(RM_MORE_RIGHT - inset, 0)
+                                                    : NP_TEXT_END - inset)
                             : (LIST_CHEV_X - 10 - inset);
             int badges = 0;
             if (np_is_track_kind(kind) && np_is_song_row(row)) {
@@ -3181,24 +3278,24 @@ static void np_paint(void *canvas, int off) {
             }
             if (track || (np_is_song_row(row) && np_is_track_kind(kind))) {
                 widget_prepare_text_style(np.st_title, canvas);
-                grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
-                if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
+                grid_text(canvas, t, 0, tx, y + LIST_TITLE_Y, text_r - tx - fw, LIST_TITLE_H, 0);
+                if (fw) fs_star_after(canvas, np.win, t, tx, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
                 widget_prepare_text_style(np.st_sub, canvas);
                 if (kind == NP_DOWNLOADS) {
                     char sub[160];
                     np_dl_status(row, sub, sizeof sub);
-                    np_wide_text(canvas, np.st_sub, sub, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H);
+                    np_wide_text(canvas, np.st_sub, sub, tx, y + LIST_SUB_Y, text_r - tx, LIST_SUB_H);
                 } else
-                    grid_text(canvas, t, 1, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H, 0);
+                    grid_text(canvas, t, 1, tx, y + LIST_SUB_Y, text_r - tx, LIST_SUB_H, 0);
             } else if (np_row_two_lines(kind)) {
                 widget_prepare_text_style(np.st_title, canvas);
-                grid_text(canvas, t, 0, x, y + LIST_TITLE_Y, text_r - x - fw, LIST_TITLE_H, 0);
-                if (fw) fs_star_after(canvas, np.win, t, x, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
+                grid_text(canvas, t, 0, tx, y + LIST_TITLE_Y, text_r - tx - fw, LIST_TITLE_H, 0);
+                if (fw) fs_star_after(canvas, np.win, t, tx, y + LIST_TITLE_Y, LIST_TITLE_H, GRID_VIEW_H);
                 widget_prepare_text_style(np.st_sub, canvas);
-                grid_text(canvas, t, 1, x, y + LIST_SUB_Y, text_r - x, LIST_SUB_H, 0);
+                grid_text(canvas, t, 1, tx, y + LIST_SUB_Y, text_r - tx, LIST_SUB_H, 0);
             } else {
                 widget_prepare_text_style(np.st_title, canvas);
-                grid_text(canvas, t, 0, x, y + (h - LIST_TITLE_H) / 2, text_r - x - fw, LIST_TITLE_H, 0);
+                grid_text(canvas, t, 0, tx, y + (h - LIST_TITLE_H) / 2, text_r - tx - fw, LIST_TITLE_H, 0);
             }
             if (np_is_track_kind(kind) && np_is_song_row(row)) {
                 int bx = right - badges;
@@ -3391,7 +3488,7 @@ static int np_on_down(void *ctx, void *e) {
     if (r >= 0) {
         np.down = r + 1;
         m1_tap_at(&np.tap, e);
-        grid_set_press(&np.press, r + 1, np.sv);
+        if (!np.select) grid_set_press(&np.press, r + 1, np.sv);
     }
     return RET_OK;
 }
@@ -3463,6 +3560,10 @@ static int np_on_up(void *ctx, void *e) {
     }
     if (r < 0) return RET_OK;
     if (m1_tap_near(&np.tap, e) && np_row_at(e) == r) {
+        if (np.select) {
+            np_select_toggle(r);
+            return RET_OK;
+        }
         int kind = np.stack[np.depth].kind;
         int raw = np_display_raw(r);
         if (raw < 0 || raw >= np.rows.n) raw = r;
@@ -3544,6 +3645,10 @@ static int np_on_scroll(void *ctx, void *e) {
 static int np_on_back(void *ctx, void *e) {
     (void)ctx;
     (void)e;
+    if (np.select) {
+        np_select_enter(0);
+        return RET_OK;
+    }
     if (np.vs.card && np.vs.on) {
         np_card_close();
         return RET_OK;
@@ -3692,6 +3797,7 @@ static int neg_on_destroy(void *ctx, void *e) {
     rowmenu_free(&np.popup);
     if (np.rows.v) ne_rows_free(&np.rows);
     np_order_free();
+    m1_sel_free(&np.sel);
     grid_free(&np.g);
     grid_free(&np.gg);
     az_free(&np.az);
@@ -3831,7 +3937,7 @@ static int np_append_rows(ne_rows_t *add, int kind) {
 }
 
 static int np_request_more(void) {
-    if (np.depth < 0 || np.depth >= NP_FRAMES) return 0;
+    if (np.depth < 0 || np.depth >= NP_FRAMES || np.select) return 0;
     int kind = np.stack[np.depth].kind;
     if (!np_paged_kind(kind) || !np.page_more || np.loading || np.waiting_kind || np.page_loading_more ||
         np.page_error || np.cache_stale || np.refreshing || np.rows.n >= NE_ROWS_MAX)
@@ -4262,7 +4368,7 @@ int nemusic_open(void) {
     widget_on(np.win, EVT_DESTROY, neg_on_destroy, np.win);
     widget_on(np.win, EVT_WINDOW_TO_FG, np_on_fg, (void *)0);
     widget_on(np.win, EVT_WINDOW_TO_BG, neg_on_bg, (void *)0);
-    m1_bind(np.win, "btn_return", np_on_back, (void *)0);
+    np.btn_return = m1_bind(np.win, "btn_return", np_on_back, (void *)0);
     np.np_btn = m1_bind(np.win, "btn_backtoplayer", m1_on_player, (void *)0);
     np.list_w = widget_lookup(np.win, "nemusic_listview", 1);
     np.sv = widget_lookup(np.win, "nemusic_scrollview", 1);
@@ -4304,6 +4410,10 @@ int nemusic_open(void) {
     np.btn_sort = m1_bind(np.win, "btn_sort", np_on_sort, (void *)0);
     np.btn_scan = m1_bind(np.win, "ne_scan", np_on_scan, (void *)0);
     np.btn_import = m1_bind(np.win, "ne_import", np_on_import, (void *)0);
+    np.btn_selall = m1_bind(np.win, "btn_selall", np_on_selall, (void *)0);
+    np.ne_bar = widget_lookup(np.win, "ne_bar", 1);
+    np.ne_dl = m1_bind(np.win, "ne_dl", np_on_sel_dl, (void *)0);
+    np.ne_like = m1_bind(np.win, "ne_like", np_on_sel_like, (void *)0);
     if (vs_bind(&np.vs, np.win, np_on_vs_item, np_on_vs_scrim, VS_ALL_SORTS | VS_WITH_VIEWS) != 0) {
         navigator_back();
         return -1;
@@ -4311,10 +4421,14 @@ int nemusic_open(void) {
     if (np.sfield) widget_on(np.sfield, EVT_POINTER_UP, np_on_sfield, (void *)0);
     if (np.sfield_clear) widget_on(np.sfield_clear, EVT_CLICK, np_on_sfield_clear, (void *)0);
     if (!np.list_w || !np.sv || !np.view || !np.status || !np.title || !np.big || !np.st_title || !np.st_sub ||
-        !np.btn_play || !np.btn_shuffle) {
+        !np.btn_play || !np.btn_shuffle || !np.btn_return || !np.btn_selall || !np.ne_bar || !np.ne_dl || !np.ne_like) {
         navigator_back();
         return -1;
     }
+    m1_sel_init(&np.sel, np.win, np.btn_return, np.title, np.btn_selall, np.ne_bar, np.ne_dl, np.ne_like, np_sel_can,
+                (void *)0);
+    m1_show(np.btn_selall, 0);
+    m1_show(np.ne_bar, 0);
     if (np.btn_more) grid_title_end(np.title, NAV_VIEW_X);
     if (np.status) widget_on(np.status, EVT_CLICK, np_on_retry_click, (void *)0);
     m1_centre_pill(np.btn_play, SG_PILL_W);

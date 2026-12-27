@@ -11280,7 +11280,251 @@ def az_view_tests(ctx):
            'an empty list has no sections or rail')
 
 
+def selection_tests(ctx):
+    """NetEase song-list selection mode (patch/nepage.c, patch/selmode.c): Select card row, chrome, marks/tint, Select All, cancel/Back and safety."""
+    expect = ctx.expect
+    SG_TOP, ROW, MARK, MARK_X, SEL_COL = O['SG_TOP'], O['LIST_ROW_H'], O['SG_MARK'], O['SG_MARK_X'], O['SG_SEL_COL']
+    TX, END = 56, O['RM_MORE_RIGHT']
+    AZ_TITLES = ['1999', 'Abbey Road', 'Aja', 'Bitches Brew']
+
+    def song(i, name):
+        return {'id': 6000 + i, 'name': name, 'ar': [{'name': 'Artist'}], 'al': {'name': 'Album', 'picUrl': f'https://p1.music.126.net/sel{i}'}, 'dt': 1000, 'fee': 0}
+
+    def pl(i, name):
+        return {'id': i, 'name': name, 'userId': 42, 'subscribed': False, 'specialType': 0, 'trackCount': 3, 'picUrl': f'https://p1.music.126.net/selp{i}'}
+
+    songs = [song(i, f'Song {i}') for i in range(1, 5)]
+    pl_rows = [pl(1, 'PL 1'), pl(2, 'PL 2')]
+    al_rows = [{'id': 31, 'name': 'Album 1', 'artist': {'name': 'Artist'}, 'picUrl': 'https://p1.music.126.net/sela'}]
+
+    def make_route(cfg):
+        base = _page_route(cfg.get('state', {}))
+
+        def ans(req):
+            url = req['url']
+            if url.endswith('/api/song/enhance/player/url/v1'):
+                return _url_answer(_url_ids(req))
+            if url.endswith('/api/personalized/playlist'):
+                return _body({'code': 200, 'result': cfg.get('personalized', pl_rows)})
+            if url.endswith('/api/album/sublist'):
+                return _body({'code': 200, 'data': cfg.get('albums', al_rows), 'more': False, 'hasMore': False})
+            if url.endswith('/api/v3/discovery/recommend/songs'):
+                return _body({'code': 200, 'data': {'dailySongs': cfg.get('daily', songs)}})
+            if url.endswith('/api/v6/playlist/detail'):
+                return _body({'code': 200, 'playlist': {'trackCount': len(songs), 'trackIds': [], 'tracks': songs}})
+            if '/api/v1/album/' in url:
+                return _body({'code': 200, 'album': {'id': 31}, 'songs': songs})
+            if url.endswith('/api/search/get'):
+                return _body({'code': 200, 'result': {'songs': songs, 'hasMore': False}})
+            return base(req)
+        return ans
+
+    def open_logged(cfg=None, files=None):
+        m = page_m([make_route(cfg or {})], logged=True)
+        m.images['unselect'] = (MARK, MARK, struct.pack('<I', 0xff111111) * MARK * MARK)
+        m.images['selected'] = (MARK, MARK, struct.pack('<I', 0xff2222ee) * MARK * MARK)
+        for k, v in (files or {}).items(): m.fs[k] = v
+        assert page_open(m) == 0
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page account request runs')
+        page_tick(m); _drain_likes(m)
+        return m
+
+    def load(m, want=1):
+        r = m.call(PSYMS['ne_api_step'], count=200_000_000)
+        if want is not None: expect(r == want, f'the list request returns {want} ({r})')
+        page_tick(m)
+
+    def enter(m, l1, row):
+        page_tap(m, text_y(m, l1)); page_tap(m, text_y(m, row))
+
+    def open_daily(cfg=None, files=None):
+        m = open_logged(cfg, files)
+        enter(m, 'Recommendations', 'Daily Recommendations'); load(m)
+        return m
+
+    def open_card(m):
+        if not vis(m, 'vs_card')[0]: m.click('btn_sort')
+
+    def select_enter(m):
+        open_card(m); m.click('vs_item7')
+
+    def marks(m, off=0):
+        texts, styles, blits, fills = page_paint(m, off)
+        return texts, styles, blits, fills
+
+    # 1. the Select card row appears only on applicable song lists
+    m = open_daily()
+    open_card(m)
+    expect(vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_card')[0] == 1,
+           'a song list card offers the Select row')
+    m.click('vs_scrim')
+
+    m = open_logged()
+    enter(m, 'Recommendations', 'Recommended Playlists'); load(m); open_card(m)
+    expect(vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item6')[0] == 0, 'a playlist list card has no Select row')
+    m.click('vs_scrim')
+    m = open_logged()
+    enter(m, 'My Music', 'Albums'); load(m); open_card(m)
+    expect(vis(m, 'vs_item7') == (0, 0), 'an album list card has no Select row')
+    m.click('vs_scrim')
+
+    m = open_logged()
+    enter(m, 'Recommendations', 'Recommended Playlists'); load(m)
+    page_tap(m, text_y(m, 'PL 1')); load(m); open_card(m)
+    expect(vis(m, 'vs_item7') == (1, 1), 'a playlist tracks list offers Select')
+    m.click('vs_scrim')
+    m = open_logged()
+    enter(m, 'My Music', 'Albums'); load(m)
+    page_tap(m, text_y(m, 'Album 1')); load(m); open_card(m)
+    expect(vis(m, 'vs_item7') == (1, 1), 'an album tracks list offers Select')
+    m.click('vs_scrim')
+
+    m = open_logged()
+    page_tap(m, text_y(m, 'Cached Songs'))
+    expect(vis(m, 'btn_sort') == (0, 0), 'Cached Songs has no Select entry')
+
+    m = open_logged()
+    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Search'))
+    kb = next(t for t in m.trap_log if t[0] == 'kb')
+    m.call(kb[4], a0=m.cstr('q'), count=80_000_000)
+    load(m, want=None)
+    expect(vis(m, 'btn_sort') == (0, 0) and not shows(m, 'label_title'), 'search results have no view-sort/select entry')
+
+    # 2. entering selection mode: chrome, title, bar and hidden controls
+    m = open_daily()
+    base_title = m.wtext.get(m.widgets['label_title'])
+    t, s, bl, fl = marks(m)
+    expect(not [b for b in bl if b[2][2:] == (MARK, MARK)] and all(b[2][0] == 8 for b in bl if b[2][2:] == (40, 40)),
+           'outside selection there are no marks and covers sit at x 8')
+    select_enter(m)
+    expect(vis(m, 'vs_card') == (0, 0) and vis(m, 'btn_sort') == (0, 0) and vis(m, 'btn_more') == (0, 0)
+           and vis(m, 'btn_backtoplayer') == (0, 0) and vis(m, 'ne_play') == (0, 0) and vis(m, 'ne_shuffle') == (0, 0),
+           f'Select closes the card and hides sort/more/Now Playing/pills ({[vis(m, n) for n in ("btn_sort", "btn_more", "btn_backtoplayer", "ne_play")]})')
+    expect(vis(m, 'btn_selall') == (1, 1) and vis(m, 'ne_bar') == (1, 1)
+           and m.wtext.get(m.widgets['label_title']) == 'Select Items' and shows(m, 'label_title')
+           and m.props.get((m.widgets['label_title'], 'w')) == O['SG_SELALL_X'] - 58
+           and m.wtext.get(m.widgets['btn_selall']) == 'Select All'
+           and m.props.get((m.widgets['btn_return'], 'style:normal:icon')) == 'ah_nav_close'
+           and m.props.get((m.widgets['btn_return'], 'style:pressed:icon')) == 'ah_nav_close_down'
+           and vis(m, 'btn_return')[1] == 1,
+           'selection shows Select All and the bar, the close x, and the title Select Items fitted to Select All')
+    expect(m.props.get((m.widgets['ne_dl'], 'enable')) == 0 and m.props.get((m.widgets['ne_dl'], 'sensitive')) == 0
+           and m.props.get((m.widgets['ne_like'], 'enable')) == 0 and m.props.get((m.widgets['ne_like'], 'sensitive')) == 0,
+           'the bar buttons start dim and insensitive with nothing selected')
+
+    # 3. marks and the shifted row layout; a row tap toggles instead of playing or opening the menu
+    t, s, bl, fl = marks(m)
+    tmarks = [b for b in bl if b[2][2:] == (MARK, MARK)]
+    covers = [b for b in bl if b[2][2:] == (40, 40)]
+    titles = [(txt, r) for (txt, r), st in zip(t, s) if st == 'label_row_title']
+    expect(len(tmarks) == 4 and all(b[2][0] == MARK_X for b in tmarks)
+           and sorted(b[2][1] for b in tmarks) == [SG_TOP + i * ROW + (ROW - MARK) // 2 for i in range(4)]
+           and covers and all(b[2][0] == 8 + SEL_COL for b in covers)
+           and titles and all(r[0] == TX + SEL_COL and r[2] == END - (TX + SEL_COL) for _, r in titles)
+           and not [f for f in fl if f[0] == O['LIST_SEL_FILL']],
+           f'select mode paints a 26 px mark at x 8 per row, shifts covers to x 38 and text to x 86, and paints no tint yet ({tmarks[:1]}, {covers[:1]}, {titles[:1]})')
+    m.traps[PSYMS['ne_play_start']] = 'play'; m.handlers[PSYMS['ne_play_start']] = 'play_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Song 2'), x=300)
+    expect(m.wtext.get(m.widgets['label_title']) == '1 Selected' and not m.trap_log and vis(m, 'rm_card') == (0, 0),
+           'a tap on a row in select mode marks it and neither plays nor opens the menu')
+    t, s, bl, fl = marks(m)
+    tmarks = {b[2][1]: b[0] for b in bl if b[2][2:] == (MARK, MARK)}
+    off_id = tmarks[SG_TOP + (ROW - MARK) // 2]
+    sel_id = tmarks[SG_TOP + ROW + (ROW - MARK) // 2]
+    expect(sel_id != off_id and any(f[0] == O['LIST_SEL_FILL'] and f[1:] == (0, SG_TOP + ROW, 320, ROW - 1) for f in fl),
+           f'a marked row changes its mark and gets the faint selected fill ({sel_id} vs {off_id}, {fl[:3]})')
+    page_tap(m, text_y(m, 'Song 2'), x=150)
+    expect(m.wtext.get(m.widgets['label_title']) == 'Select Items' and not m.trap_log, 'tapping the marked row again unmarks it')
+    page_tap(m, text_y(m, 'Song 1'))
+    page_tap(m, text_y(m, 'Song 3'))
+    expect(m.wtext.get(m.widgets['label_title']) == '2 Selected', 'two marked rows read 2 Selected')
+
+    # 4. Select All / Deselect All and the bar buttons' enable state
+    m.calls = []; m.click('btn_selall')
+    expect(m.wtext.get(m.widgets['label_title']) == '4 Selected' and m.wtext.get(m.widgets['btn_selall']) == 'Deselect All'
+           and m.props.get((m.widgets['ne_dl'], 'enable')) == 1 and m.props.get((m.widgets['ne_dl'], 'sensitive')) == 1
+           and m.props.get((m.widgets['ne_like'], 'enable')) == 1 and m.props.get((m.widgets['ne_like'], 'sensitive')) == 1,
+           'Select All marks every row, reads Deselect All, and lights the bar buttons')
+    t, s, bl, fl = marks(m)
+    expect(sum(f[0] == O['LIST_SEL_FILL'] for f in fl) == 4, 'all four rows paint the selected fill')
+    m.click('btn_selall')
+    expect(m.wtext.get(m.widgets['label_title']) == 'Select Items' and m.wtext.get(m.widgets['btn_selall']) == 'Select All'
+           and m.props.get((m.widgets['ne_dl'], 'sensitive')) == 0 and m.props.get((m.widgets['ne_like'], 'sensitive')) == 0,
+           'Deselect All clears every mark, reads Select All and dims the bar again')
+
+    # 5. Back/cancel exits and restores chrome, title width and row layout
+    m.click('btn_selall')
+    expect(m.wtext.get(m.widgets['label_title']) == '4 Selected', 'all marked before cancel')
+    m.calls = []; m.click('btn_return')
+    expect(not ('navigator_back',) in m.calls and vis(m, 'btn_selall') == (0, 0) and vis(m, 'ne_bar') == (0, 0)
+           and vis(m, 'btn_sort') == (1, 1) and vis(m, 'btn_more') == (1, 1) and vis(m, 'btn_backtoplayer') == (1, 1)
+           and vis(m, 'ne_play') == (1, 1) and vis(m, 'ne_shuffle') == (1, 1)
+           and m.props.get((m.widgets['btn_return'], 'style:normal:icon')) == 'ah_nav_back'
+           and m.wtext.get(m.widgets['label_title']) == base_title
+           and m.props.get((m.widgets['label_title'], 'w')) == O['NAV_CF_X'] - 58,
+           f'cancel stays on the list, restores the navbar controls, the back icon, the page title and its width (calls={m.calls[:4]}, vis={[vis(m, n) for n in ("btn_selall", "ne_bar", "btn_sort", "btn_more", "btn_backtoplayer", "ne_play", "ne_shuffle")]}, icon={m.props.get((m.widgets["btn_return"], "style:normal:icon"))}, title={m.wtext.get(m.widgets["label_title"])!r}, w={m.props.get((m.widgets["label_title"], "w"))})')
+    t, s, bl, fl = marks(m)
+    expect(not [b for b in bl if b[2][2:] == (MARK, MARK)] and all(b[2][0] == 8 for b in bl if b[2][2:] == (40, 40))
+           and all(r[0] == TX for (txt, r), st in zip(t, s) if st == 'label_row_title')
+           and not [f for f in fl if f[0] == O['LIST_SEL_FILL']],
+           'leaving select mode removes marks/tint and restores cover/text positions')
+    # entering again starts with nothing marked; Back leaves the list after cancel
+    select_enter(m)
+    expect(m.wtext.get(m.widgets['label_title']) == 'Select Items', 'select mode starts with nothing marked')
+    m.click('btn_return')
+    m.click('btn_return')
+    expect('Daily Recommendations' in paint_text(m) and 'Song 1' not in paint_text(m), 'a second Back leaves the list')
+
+    # 6. A-Z headers/groups are not markable; a song row under them still toggles
+    m = open_daily({'daily': [song(i, AZ_TITLES[i - 1]) for i in range(1, 5)]})
+    open_card(m); m.click('vs_item1')   # Title order
+    base_title = m.wtext.get(m.widgets['label_title'])
+    select_enter(m)
+    hdr = [r for (txt, r), st in zip(*marks(m)[:2]) if st == 'label_hdr']
+    expect(hdr and vis(m, 'sg_rail') == (1, 1), 'selection keeps the A-Z sections and rail')
+    page_tap(m, hdr[0][1] + hdr[0][3] // 2)
+    expect(m.wtext.get(m.widgets['label_title']) == 'Select Items', 'a tap on a section header does not mark or play')
+    page_tap(m, text_y(m, 'Bitches Brew'))
+    expect(m.wtext.get(m.widgets['label_title']) == '1 Selected', 'a song row under a header still toggles a mark')
+    m.click('btn_return')
+    expect(vis(m, 'sg_rail') == (1, 1) and m.wtext.get(m.widgets['label_title']) == base_title,
+           f'exiting select mode keeps the list view and rail ({vis(m, "sg_rail")}, {m.wtext.get(m.widgets["label_title"])!r})')
+
+    # 7. paging is paused while selecting (no extra list request near the bottom)
+    m = open_daily()
+    select_enter(m)
+    m.props[(m.sv, 'yoffset')] = 9999; scroll_to(m, 9999)
+    m.calls = []; page_tick(m)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'scrolling in select mode queues no page request')
+    m.click('btn_return')
+
+    # 8. leaving the page while selecting is safe, and an auth reset exits the mode
+    m = open_daily()
+    select_enter(m)
+    page_tap(m, text_y(m, 'Song 1'))
+    d = m.bound[(m.window, O['EVT_DESTROY'])]
+    m.call(d[0], a0=d[1], a1=0, count=10_000_000)
+    expect(m.call(PSYMS['nemusic_active'], count=200_000) == 0, 'destroying the page in select mode cleans up')
+    m.site = ApiSite(m, [make_route({})]); m.curl_site = m.site
+    expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page opens again after a selection destroy')
+    page_tick(m); _drain_likes(m)
+    expect(vis(m, 'btn_sort') == (0, 0) and vis(m, 'btn_return')[1] == 1, 'the reopened root is out of select mode')
+
+    ma = open_daily()
+    select_enter(ma)
+    g = ma.call(PSYMS['ne_auth_gen'], count=100000) + 1
+    ma.fs[NE_IMPORT] = b'Cookie: MUSIC_U=sel-reset; __csrf=ic\r\n'
+    ma.call(PSYMS['ne_api_import'], a0=g, count=2_000_000)
+    ma.call(PSYMS['ne_api_step'], count=200_000_000)
+    page_tick(ma); page_tick(ma)
+    expect(vis(ma, 'btn_selall') == (0, 0) and vis(ma, 'ne_bar') == (0, 0)
+           and ma.props.get((ma.widgets['btn_return'], 'style:normal:icon')) == 'ah_nav_back'
+           and vis(ma, 'btn_backtoplayer')[0] == 1,
+           'an auth reset leaves select mode and restores the normal chrome')
+
+
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,
-            likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests, view_sort_tests, az_view_tests,
+            likes_api_tests, likes_state_tests, favorites_ui_tests, favorites_queue_tests, cover_tests, queue_tests, refresh_tests, lifecycle_tests, ui_tests, menu_integration_tests, isolation_tests, review_fix_tests, lyric_tests, paging_tests, view_sort_tests, az_view_tests, selection_tests,
             charts_tests, artist_ui_tests, search_tests, cache_tests, list_cache_tests, stream_cache_tests, stream_play_tests, dark_cache_tests, download_tests, download_ui_tests, album_add_tests, album_remove_tests,
             cached_group_tests, audit_fix_tests, audit2_fix_tests]
