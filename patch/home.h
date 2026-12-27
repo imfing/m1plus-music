@@ -173,6 +173,7 @@ extern int home_blank(void);
 extern int home_ready(void);
 /* patch/fontregion.c: the CJK forms of the UI language (default.ttf's regional cmaps), from the boot guard */
 extern void fr_boot(void);
+extern unsigned fr_changes(void);
 #define HOME_TMP_MAX 416 /* a path of up to 411 bytes (the longest stack paths are 400) plus ".tmp" and the NUL */
 extern int
 home_tmp_path(char *out,

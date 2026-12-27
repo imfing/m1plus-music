@@ -277,9 +277,12 @@ __attribute__((noinline)) int ly_latin(const char *s) {
     return 1;
 }
 
-void ly_font(void) {
+/* The gamma goes on a font object once: a glyph miss comes here, and tg_apply looks for the kill switch's files. */
+void *ly_font(void) {
     void *fm = font_manager();
-    if (fm) tg_apply(fm, font_manager_get_font(fm, "lyrics", 0));
+    unsigned char *f = fm ? font_manager_get_font(fm, "lyrics", 0) : (void *)0;
+    if (f && !tg_on(f)) tg_apply(fm, f);
+    return f;
 }
 
 void ly_metrics(int size, int *font, int *pitch, int *gap) {

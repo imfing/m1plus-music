@@ -69,7 +69,7 @@ typedef struct {
 
 static struct {
     const lvh_page *page;
-    void *win, *view, *bitmap, *font, *bold_font;
+    void *win, *view, *bitmap;
     unsigned timer, period, opened, open_us;
     int quiet, down, away, dark, covered, npics;
     lvu_pic pic[LVH_PICS];
@@ -96,7 +96,7 @@ static struct {
     struct {
         int on, open, x, y, side, w, h; /* hero cover morph from the parked page below */
     } morph;
-    unsigned look; /* the palette LVGL started with */
+    unsigned look; /* the palette and the font LVGL started with */
     unsigned said; /* lvh_bar's explicit page colour, a scrim apart */
     unsigned over_bar; /* temporary overlay colour (Now Playing / Queue); never overwrites said or bar_px */
     int over_bar_on;
@@ -193,13 +193,22 @@ static unsigned lvh_over_size(void) {
 /* ---------------------------------------------------------------------------
  * The glyphs of the UI's own font, and the theme's images.
  */
+/* Asked for each time, never kept: a language or theme change frees every font object (0x67b4dc), and the page in front
+ * goes on until an idle closes it. LVGL keeps the glyphs, so only a new one comes here. */
+static void *lvh_font(void) {
+    void *fm = font_manager();
+    return fm ? font_manager_get_font(fm, "default", 0) : (void *)0;
+}
+
 static int lvh_glyph(unsigned ch, unsigned size, lvu_glyph *out) {
+    void *font;
     lvh_glyph_t g;
     if ((ch >= 0xFE00u && ch <= 0xFE0Fu) || (ch >= 0x200Bu && ch <= 0x200Fu) || ch == 0x2060u || ch == 0xFEFFu) {
         memset(out, 0, sizeof *out);
         return 0;
     }
-    if (!lvh.font || font_get_glyph(lvh.font, ch, size, &g)) return -1;
+    font = lvh_font();
+    if (!font || font_get_glyph(font, ch, size, &g)) return -1;
     out->x = g.x, out->y = g.y, out->w = g.w, out->h = g.h, out->advance = g.advance;
     out->data = g.format == GLYPH_FORMAT_ALPHA ? g.data : (const unsigned char *)0;
     return 0;
@@ -207,12 +216,8 @@ static int lvh_glyph(unsigned ch, unsigned size, lvu_glyph *out) {
 
 static int lvh_bold_glyph(unsigned ch, unsigned size, lvu_glyph *out) {
     lvh_glyph_t g;
-    if (!lvh.bold_font) {
-        void *fm = font_manager();
-        ly_font();
-        lvh.bold_font = fm ? font_manager_get_font(fm, "lyrics", 0) : (void *)0;
-    }
-    if (!lvh.bold_font || font_get_glyph(lvh.bold_font, ch, size, &g)) return -1;
+    void *font = ly_font();
+    if (!font || font_get_glyph(font, ch, size, &g)) return -1;
     out->x = g.x, out->y = g.y, out->w = g.w, out->h = g.h, out->advance = g.advance;
     out->data = g.format == GLYPH_FORMAT_ALPHA ? g.data : (const unsigned char *)0;
     return 0;
@@ -220,7 +225,8 @@ static int lvh_bold_glyph(unsigned ch, unsigned size, lvu_glyph *out) {
 
 static void lvh_metrics(unsigned size, int *ascent, int *descent) {
     short v[4] = {0, 0, 0, 0};
-    if (lvh.font) font_get_vmetrics(v, lvh.font, size);
+    void *font = lvh_font();
+    if (font) font_get_vmetrics(v, font, size);
     *ascent = v[0] > 0 ? v[0] : (int)size;
     *descent = v[1] < 0 ? v[1] : 0;
 }
@@ -1227,7 +1233,8 @@ static void lvh_timer_end(void) {
 }
 
 static unsigned lvh_look(void) {
-    return pal_map(0xff000000u) * 31 + pal_map(LIST_PRESS) * 7 + pal_fill() + (unsigned)pal_tinted() * 131u;
+    return pal_map(0xff000000u) * 31 + pal_map(LIST_PRESS) * 7 + pal_fill() + (unsigned)pal_tinted() * 131u +
+           fr_changes() * 65537u;
 }
 
 static struct {
@@ -1338,10 +1345,7 @@ void lvh_volhud(int val, int max_vol, int ms) {
 /* LVGL on the page's bitmap: 0, or -1. */
 static int lvh_draw(void) {
     lvu_page p;
-    void *fm = font_manager();
     int r;
-    lvh.font = fm ? font_manager_get_font(fm, "default", 0) : (void *)0;
-    lvh.bold_font = (void *)0;
     memset(&p, 0, sizeof p);
     p.view = lvh.page->view;
     p.fb = (unsigned *)bitmap_lock_buffer_for_write(lvh.bitmap); /* (a heap block: the same address at every lock) */

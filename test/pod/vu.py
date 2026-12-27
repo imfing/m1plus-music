@@ -482,7 +482,7 @@ class VUM(Machine):
         a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
         ret = None
         if name == 'mclGetPlayStatus': ret = self.status
-        elif name == 'ly_font': ret = 0
+        elif name == 'ly_font': ret = getattr(self, 'font', 0)
         elif name == 'sba_rec_track': ret = self.cstr('')
         elif name == 'sba_rec_cover': ret = 0xffffffff
         elif name == 'time_now_ms': ret = self.mock_ms

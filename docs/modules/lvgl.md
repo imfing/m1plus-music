@@ -34,8 +34,9 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
   the frame needs no swap.
 - Text uses the stock font's glyphs (`font_get_glyph`): no second font file, and the same languages. They are
   kept in two stores of 1024 glyphs and 128 KB; the older one is emptied when the newer is full, so what is on
-  the screen stays however many characters go by. A size with `LVU_BOLD` added takes its glyphs from the face `lvu_bold_font` gave (the lyrics'
-  bold one). Icons are the theme's images (`lvu_icon`).
+  the screen stays however many characters go by. A size with `LVU_BOLD` added uses the face `lvu_bold_font` gave (the lyrics'
+  bold one). Icons are the theme's images (`lvu_icon`). No font pointer is kept (`lvh_font`): a language
+  change frees all fonts; `fr_changes` restarts LVGL.
 - **Palette & Light:** `lvu_open` fills `lvu_pal` (`bg`, `surface`, `surface2`, `press`, `pill_down`, `hair`,
   `text`, `text2`, `text3`, `red`, `accent`, `rail`, `rail_disc`, `scroll`). Dark surfaces come from `lvu_ink`
   (`pal_map`, [accent](accent.md)); Light uses a white palette (`#FFFFFF`, `#F2F2F7`, `#E5E5EA`, `#111111` /

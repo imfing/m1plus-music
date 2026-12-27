@@ -25,6 +25,6 @@ unsigned ly_dot_op(int k, int el, int len);
 int ly_spring(int o0, int elapsed);
 int ly_delay(int i, int c);
 int ly_latin(const char *s);
-void ly_font(void);
+void *ly_font(void); /* the bold face with its gamma, or 0; not to be kept (patch/lvhost.c lvh_font) */
 int ly_size(void);
 int ly_size_set(int size);

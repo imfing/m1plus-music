@@ -20,6 +20,7 @@ enum { FR_DEFAULT = 0, FR_JP = 1, FR_TC = 2, FR_SC = 25 }; /* the subtables' Mac
 static struct {
     int pending; /* a change timer is scheduled */
     int bound; /* the change handlers are registered */
+    unsigned changes; /* the fonts made new since the start */
 } fr __attribute__((section(".scratch")));
 
 static unsigned fr_u16(const unsigned char *p) { return (unsigned)p[0] << 8 | p[1]; }
@@ -77,6 +78,7 @@ static int fr_tick(const void *unused) {
     (void)unused;
     fr.pending = 0;
     fr_apply();
+    ++fr.changes;
     return RET_OK;
 }
 
@@ -88,6 +90,9 @@ static int fr_changed(void *ctx, void *e) {
     if (!fr.pending && timer_add(fr_tick, (void *)0, FR_DELAY_MS)) fr.pending = 1;
     return RET_OK;
 }
+
+/* Goes up when a new font is ready: LVGL, which keeps glyphs, starts again (patch/lvhost.c lvh_look). */
+unsigned fr_changes(void) { return fr.changes; }
 
 /* Every Home init (a re-created Home applies it again); the change handlers are registered once a session. */
 void fr_boot(void) {

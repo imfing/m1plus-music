@@ -178,7 +178,7 @@ class IM(Machine):
             u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
         if name == 'clock_gettime':
             self.u.mem_write(a1, struct.pack('<ii', self.clock // 1000, (self.clock % 1000) * 1000000)); ret = 0
-        elif name == 'ly_font': ret = 0
+        elif name == 'ly_font': ret = getattr(self, 'font', 0)
         elif name == 'timer_modify':
             self.calls.append(('lvh_retime', a1)); ret = 9 if self.timer_modify_fail else 0
             if not ret and self.timers: self.timers[-1] = (self.timers[-1][0], a1)

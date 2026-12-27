@@ -25,8 +25,8 @@ and embedded lyrics and provides the shared wrapping, spring, opacity and clock 
   lyrics; on a track change `lvly_track` schedules a settle re-read after `LVLY_SETTLE_MS` (800 ms),
   and returning to foreground (`lvp_front`) forces a re-read (`lvly_look(..., 1)`) so newly saved
   lyrics from Find Lyrics or a changed text size apply immediately.
-- `lvly_open` calls `ly_font()` to install coverage gamma on the `lyrics` font ([fonts](fonts.md))
-  and resolves `font_manager_get_font(fm, "lyrics", 0)` for `lvly_glyph`.
+- `lvly_glyph` asks `ly_font()` for the `lyrics` font at each new glyph and never keeps it; a new font
+  object gets the coverage gamma once ([fonts](fonts.md)).
 - A line's text is kept in `LY_BUF` (256) bytes, cut at a UTF-8 character boundary (`ly_words`). Leading blanks are dropped (`ly_lead`: space, tab, U+00A0, U+2000..U+200B, U+202F,
   U+3000, U+FEFF) because stock keeps everything after the timestamp's `]`, so LRCLIB's
   `[00:12.34] text` indented the first row. Blanks inside and at the end stay. See

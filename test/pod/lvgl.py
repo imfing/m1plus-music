@@ -52,7 +52,8 @@ class LVM(Machine):
         name = self.handlers.get(address, '')
         a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
         ret = None
-        if name in ('ly_font', 'mclGetLyricSize'): ret = 0
+        if name == 'mclGetLyricSize': ret = 0
+        elif name == 'ly_font': ret = self.font
         elif name == 'mclGetPlayType': ret = getattr(self, 'kind', 0)
         elif name == 'clock_gettime': self.u.mem_write(a1, struct.pack('<ii', self.us // 1000000, self.us % 1000000 * 1000)); ret = 0
         elif name == 'time_now_ms': ret = self.us // 1000 - UI_START   # (not the kernel's clock, which the panel's times have)

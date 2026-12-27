@@ -669,6 +669,17 @@ def font_tests(ctx):
     expect(m.word(m.font + O['FONT_GET_GLYPH']) == TG and not any(c[0] == 'font_manager_shrink_cache' for c in m.calls),
            'a second call is a no-op: the wrapper stays, the cache is not emptied again')
 
+    expect(m.call(PSYMS['ly_font'], count=400000) == m.font and not any(c[0] == 'access' for c in m.calls), 'it answers with the font, and looks for no kill switch file once the gamma is on')
+    out = m.alloc(0x40)
+    for sym in ('lvly_glyph', 'lvh_bold_glyph'):
+        calls = []
+        for ch in 'Abc': m.call(PSYMS[sym], a0=ord(ch), a1=26, a2=out, count=400000); calls += m.calls
+        n = [sum(c[0] == k for c in calls) for k in ('font_manager_get_font', 'access')]
+        expect(n == [3, 0], f'{sym}: a new glyph is one font lookup and no file check ({n} for 3)')
+    was = m.font; lyrics_face(m)   # (a language change: a new font object)
+    m.call(PSYMS['lvly_glyph'], a0=ord('A'), a1=26, a2=out, count=400000)
+    expect(m.font != was and m.word(m.font + O['FONT_GET_GLYPH']) == TG, 'a new font object gets the gamma at its first glyph')
+
     m = Machine(); lyrics_face(m); m.present.add(KILL)
     m.call(PSYMS['ly_font'], count=400000)
     expect(m.word(m.font + O['FONT_GET_GLYPH']) == STB and not any(c[0] == 'font_manager_shrink_cache' for c in m.calls),

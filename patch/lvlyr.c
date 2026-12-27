@@ -29,7 +29,6 @@ typedef struct {
 
 static struct {
     void *block; /* the lines, their words, their texts */
-    void *font; /* the bold face */
     ly_clk ck;
     int to; /* a seek's second, and when */
     unsigned sought;
@@ -172,16 +171,14 @@ static int lvly_ms(void) {
 
 static int lvly_glyph(unsigned ch, unsigned size, lvu_glyph *out) {
     lvly_glyph_t g;
-    if (!lvly.font || font_get_glyph(lvly.font, ch, size, &g)) return -1;
+    void *font = ly_font();
+    if (!font || font_get_glyph(font, ch, size, &g)) return -1;
     out->x = g.x, out->y = g.y, out->w = g.w, out->h = g.h, out->advance = g.advance;
     out->data = g.format == GLYPH_FORMAT_ALPHA ? g.data : (const unsigned char *)0;
     return 0;
 }
 
 void lvly_open(lvn_lyrics *y) {
-    void *fm = font_manager();
-    ly_font(); /* the face is loaded, with its gamma */
-    lvly.font = fm ? font_manager_get_font(fm, "lyrics", 0) : (void *)0;
     y->ms = lvly_ms, y->glyph = lvly_glyph, y->latin = ly_latin, y->split = ly_split, y->join = ly_join;
     y->spring = ly_spring, y->delay = ly_delay, y->opacity = ly_opacity, y->dot_op = ly_dot_op;
     y->none = TR("player_nolyric"), y->find_word = TR("Find Lyrics");

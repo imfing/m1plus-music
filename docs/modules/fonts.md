@@ -106,9 +106,9 @@ candidate in `preview_aa.py`). The 256-byte table `TEXT_GAMMA_LUT` is written in
   LVGL's glyph store (`lvu_glyph_clear`).
 - Mono fonts, fonts that are not stb fonts, a foreign get_glyph slot and the kill switch leave
   stock. No hook and no per-paint work.
-- `lyrics.ttf` is covered too: `ly_start` applies it on each Now Playing open, and `ly_title_face` (the Vinyl, VU and Pod Now Playing titles) on each Latin title. The first open loads
-  the file earlier than stock would and repaints once. A language or theme change recreates the font
-  with the stock slot until the next open.
+- `lyrics.ttf` is covered too: `ly_font` returns the face and puts the gamma on a font object that has none
+  yet, so the new one after a language or theme change gets it at its first glyph. The first use loads
+  the file earlier than stock would and repaints once.
 
 ## Limits
 

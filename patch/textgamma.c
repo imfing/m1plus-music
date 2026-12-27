@@ -45,6 +45,10 @@ int tg_stb_slot(const unsigned char *f) {
     return s == STB_GET_GLYPH || s == (unsigned)(unsigned long)tg_get_glyph;
 }
 
+int tg_on(const unsigned char *f) {
+    return *(const unsigned *)(f + FONT_GET_GLYPH) == (unsigned)(unsigned long)tg_get_glyph;
+}
+
 void tg_flush(void) {
     void *fm = font_manager();
     if (fm) font_manager_shrink_cache(fm, 0);

@@ -790,4 +790,53 @@ def regression_tests(ctx):
     m.destroy()
 
 
-SECTIONS = [nav_tests, control_tests, regression_tests]
+class Relocale(LVSET):
+    """switch_language as stock does it: the strings table and every font object are freed (0x65cae4, 0x67b4dc); the windows close later, from an idle."""
+    def __init__(self, word=2):
+        super().__init__()
+        self.dead, self.stale, self.drawn = set(), [], []   # (drawn: the font and the character of each glyph)
+        self.font = self.alloc(0x400)   # (no stb font: fontregion.c leaves it as it is)
+        for n in ('switch_language', 'navigator_back_to_home'): self.handlers[pod.FUNCTIONS[n][2]] = n
+        self.setword(D['LANGUAGE_WORD'][0], word)
+
+    def _hook(self, u, address, size, _):
+        name = self.handlers.get(address, '')
+        if name in ('switch_language', 'navigator_back_to_home'):
+            self.ops.append((name,))
+            if name == 'switch_language':
+                title = self.word(PSYMS['lvs_s'] + 4)
+                self.u.mem_write(title, 'Ж'.encode() * 3 + b'\0')   # (the old table's block, used again)
+                self.dead.add(self.font); self.font += 0x100
+                self.set_language('ja_JP'); self.strings['system_language'] = '言語'   # (stock's own key: not in pod_i18n.TEXT)
+            u.reg_write(L.UC_MIPS_REG_V0, 0); u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA)); return
+        if name in ('font_get_glyph', 'font_get_vmetrics'):
+            f = u.reg_read(L.UC_MIPS_REG_A0 if name == 'font_get_glyph' else L.UC_MIPS_REG_A1)
+            if f in self.dead: self.stale.append(name)
+            if name == 'font_get_glyph': self.drawn.append((f, chr(u.reg_read(L.UC_MIPS_REG_A1))))
+        super()._hook(u, address, size, _)
+
+
+def language_tests(ctx):
+    """Settings > General > Language: the picker is drawn until the idle that closes it, with the new font and table."""
+    expect = ctx.expect
+    m = Relocale()
+    r, _ = m.open_idx(P.LANGUAGE_PAGE_INDEX)
+    expect(r == 0 and m.active() == P.LANGUAGE_PAGE_INDEX, 'the picker opens in LVGL')
+    old = m.font; m.drawn = []
+    m.tap_at(160, 62 + 3 * 52 + 26); m.tick(6)
+    expect(('switch_language',) in m.ops and ('navigator_back_to_home',) in m.ops and m.word(D['LANGUAGE_WORD'][0]) == 3, f'the tap chooses Japanese ({m.word(D["LANGUAGE_WORD"][0])})')
+    expect(not m.stale, f'no freed font is used after the change ({len(m.stale)} calls)')
+    expect(m.font != old and {(m.font, '言'), (m.font, '語')} <= set(m.drawn), f'the new title is drawn with the new font ({m.drawn[-4:]})')
+    title = m.read_cstr(m.word(PSYMS['lvs_s'] + 4))
+    expect(title == m.tr('system_language'), f'the title is read again from the new table ({title!r})')
+    m.destroy()
+    expect(not m.bitmaps, 'closing the picker frees its bitmaps')
+    # a page that stays: the new font is ready (fontregion's timer), so LVGL starts again and asks for its glyphs anew
+    m = Relocale(); m.open_idx(P.LANGUAGE_PAGE_INDEX); m.glyphs.clear(); m.tick(4)
+    expect(not m.glyphs, 'at rest no glyph is asked for')
+    m.call(PSYMS['fr_tick'], count=2000000); m.tick(4); m.settle()
+    expect(len(m.glyphs) > 20 and m.active() == P.LANGUAGE_PAGE_INDEX, f'a new font: LVGL drops the old glyphs ({len(m.glyphs)} asked for)')
+    m.destroy()
+
+
+SECTIONS = [nav_tests, control_tests, regression_tests, language_tests]

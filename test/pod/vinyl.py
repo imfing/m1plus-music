@@ -93,7 +93,7 @@ class VM(Machine):
         a0, a1, a2 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2))
         ret = None
         if name == 'mclGetPlayStatus': ret = self.status
-        elif name == 'ly_font': ret = 0
+        elif name == 'ly_font': ret = getattr(self, 'font', 0)
         elif name == 'clock_gettime':
             self.u.mem_write(a1, struct.pack('<ii', self.mock_ms // 1000, self.mock_ms % 1000 * 1000000)); ret = 0
         elif name == 'sba_rec_track':

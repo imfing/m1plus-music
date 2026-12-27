@@ -632,7 +632,7 @@ static void lvs_act(int what, int arg) {
         }
         if (pod_pick_is(di->action)) {
             if (pod_pick_choose(di->action, di->arg) >= 0) {
-                ++lvs_s.m.rev;
+                lvs_sync_model(); /* (a new language frees the old title; the page stays until an idle closes it) */
                 lvc_redraw();
             }
             return;
@@ -699,7 +699,7 @@ static void lvs_front(void) {
     }
     if (p == POD_SCROBBLING_PAGE || p == POD_LB_PAGE || p == POD_LF_PAGE) lb_on_front();
     if (p == POD_CARDRUN_PAGE) cardrun_watch();
-    ++lvs_s.m.rev;
+    lvs_sync_model();
     lvc_redraw();
 }
 
