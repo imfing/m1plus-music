@@ -311,7 +311,7 @@ label / value pairs in this order, a pair with an empty value left out:
 | Status | Connecting… / Playing / Paused / Stopped, or the error text |
 | Title, Artist (or Now Playing) | live ICY track metadata while playing (split into Title and Artist when `"Artist - Title"`, else Now Playing; omitted when none) |
 
-The station is the one the engine has when the page opens. Status and live ICY metadata update while
+The two addresses are wrapped, each on a card of its own. The station is the one the engine has when the page opens. Status and live ICY metadata update while
 the page is open. Text only: nothing is copied or written. Back returns to Radio Now Playing.
 
 ## Safety

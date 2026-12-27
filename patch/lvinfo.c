@@ -10,6 +10,7 @@
 #include "podcasts.h"
 #include "sbapi.h"
 #include "sbnet.h"
+#include "songinfo.h"
 #include "xfade.h"
 #include "lvlyr.h"
 
@@ -39,9 +40,8 @@ static void lvin_row(lvn_info *i, const char *key, const char *val) {
 static const char *lvin_place(const char *path) {
     char dir[512];
     unsigned n, cut = 0;
-    const char *disk = sbn_prefix(path, "/mnt/mmc/") ? "SD:" : sbn_prefix(path, "/mnt/usb/") ? "OTG:" : "";
-    n = (unsigned)snprintf(dir, sizeof dir, "%s%s", disk, path + (*disk ? 8 : 0));
-    if (n >= sizeof dir) n = sizeof dir - 1;
+    songinfo_place(dir, sizeof dir, path);
+    n = (unsigned)strlen(dir);
     while (n && !cut)
         if (dir[--n] == '/') cut = n;
     dir[cut && dir[cut - 1] == ':' ? cut + 1 : cut] = 0;
@@ -93,7 +93,7 @@ int lvin_look(lvn_info *i, void *rec, int again) {
         k = np_resampled(t, out, full, alt);
         if (k) i->alt = lvin_put(alt), i->alt_row = i->n;
         lvin_row(i, TR("Sample Rate"), k ? full : t);
-        if (bits > 0) snprintf(t, sizeof t, "%d bit", bits), lvin_row(i, TR("Bit Depth"), t);
+        if (bits > 0) snprintf(t, sizeof t, "%d-bit", bits), lvin_row(i, TR("Bit Depth"), t);
         if (kbps > 0) snprintf(t, sizeof t, "%d kbps", kbps), lvin_row(i, TR("Bitrate"), t);
     }
     {
@@ -107,19 +107,16 @@ int lvin_look(lvn_info *i, void *rec, int again) {
         if (year > 0) snprintf(t, sizeof t, "%d", year), lvin_row(i, TR("Year"), t);
     }
     if (srv_stream) {
-        unsigned bytes = sba_rec_size(rec_id), mb = bytes >> 20,
-                 hundredths = (((bytes & 0xfffffu) * 100u) + 524288u) >> 20;
-        if (hundredths >= 100) ++mb, hundredths -= 100;
+        unsigned bytes = sba_rec_size(rec_id);
         if (bytes) {
-            snprintf(t, sizeof t, "%u.%02d MB", mb, (int)hundredths);
+            songinfo_size(t, bytes);
             lvin_row(i, TR("File Size"), t);
         } else
             lvin_row(i, TR("File Size"), TR("Unknown"));
         i->place_key = TR("player_location"), i->place = lvin_srv_host();
     } else {
         if (lvin.size > 0) {
-            unsigned kb = (unsigned)lvin.size >> 10, c = ((kb & 1023) * 100 + 512) >> 10; /* hundredths of a MB */
-            snprintf(t, sizeof t, "%u.%02d MB", (kb >> 10) + c / 100, (int)(c % 100));
+            songinfo_size(t, (unsigned)lvin.size);
             lvin_row(i, TR("File Size"), t);
         }
         if (*path == '/') i->place_key = TR("player_location"), i->place = lvin_place(path);

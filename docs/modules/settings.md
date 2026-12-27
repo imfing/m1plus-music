@@ -342,7 +342,7 @@ they are rarely used, and Software Update gets the top-level spot next to About.
 Settings > General > About (`m1plus_about`) is our cards page of the stock About page's seven values, plus
 the build tag. Stock's page stays under All System Settings.
 
-- Rows are `ACT_INFO`: a label and a grey 16 px value at the right (`value_fit`, at most 190 px), no
+- Rows are `ACT_INFO`: a label and a grey 18 px value at the right (16 px when both do not fit), no
   chevron, no glyph, insensitive. Read-only, on the UI thread when the page opens and when it is back in
   front. No hook, no query, no write.
 - No live row: Software Update is on General ([update](update.md)).

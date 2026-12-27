@@ -349,6 +349,14 @@ def radioinfo_tests(ctx):
     m.destroy()
     expect(not m.bitmaps, f'radioinfo destroy frees all bitmaps ({m.bitmaps})')
 
+    # A value wider than its room at 18 px beside a short label is written at 16
+    m = make_ri()
+    lst = R.new_list(m, csv.replace('Germany', 'Q' * 21), 1)
+    m.call(PSYMS['rd_play'], a0=lst, a1=0, count=40000000); m.glyphs = []
+    m.call(PSYMS['sinfo_open'], count=BIG); m.settle()
+    expect({px for ch, px in m.glyphs if ch == ord('Q')} >= {16}, f'a wide value steps down ({ {px for ch, px in m.glyphs if ch == ord("Q")} })')
+    m.destroy()
+
     # 4. Imported station (no directory info) -> Source Imported, no Country/Codec/Bitrate/Logo
     m = make_ri()
     lst = R.new_list(m, '#EXTM3U\n#EXTINF:-1,Indie\nhttps://indie.example/stream\n', 0)
@@ -360,6 +368,14 @@ def radioinfo_tests(ctx):
     expect(vals3.get('Source') == 'Imported' and 'Country' not in vals3 and 'Codec' not in vals3, f'imported source ({vals3})')
     m.destroy()
     expect(not m.bitmaps, 'imported radioinfo destroy frees bitmaps')
+
+
+def si_head(m):
+    """The words of Get Info's head (lvc_songhead_data): the cover, the title, the artist and the album."""
+    buf = m.alloc(64); m.u.mem_write(buf, bytes(64))
+    m.call(m.word(PSYMS['lvsi'] + 4 + 20), a0=0, a1=buf, count=2000000)
+    at = m.word(buf + 48)
+    return [m.word(at + 4 * k) for k in range(4)], struct.unpack('<i', m.u.mem_read(buf + 32, 4))[0]
 
 
 def songinfo_tests(ctx):
@@ -387,22 +403,41 @@ def songinfo_tests(ctx):
     rows = _lvc_rows(m, PSYMS['lvsi'] + 4)
     vals = {t: v for _, _, _, t, _, v in rows if t and v}
     subs = [sub for _, _, _, _, sub, _ in rows if sub]
-    expect(rows[0][3] == 'So What' and rows[0][4] == 'Miles Davis' and rows[1][3] == 'Kind of Blue',
-           f'track title/artist/album card ({rows[:2]})')
+    # The head: LVC_CUSTOM / LVC_CUST_SONGHEAD, its data the cover, title, artist and album
+    (cover, *names), head_h = si_head(m)
+    expect(rows[0][:2] == (12, 9) and [undo(m.read_cstr(p)) for p in names] == ['So What', 'Miles Davis', 'Kind of Blue'] and head_h == 96, f'the head has the title, artist and album ({rows[0]})')
+    expect(cover and m.px(64, 108) != m.px(4, 108) and m.px(16, 60) != m.px(64, 60), 'the cover stands at x 16 with cut corners')
     expect(vals.get('Format') == 'FLAC' and vals.get('Sample Rate') == '96 kHz' and vals.get('Bit Depth') == '24-bit'
-           and vals.get('Duration') == '9:22' and vals.get('Size') == '150.0 MB' and 'kbps' in vals.get('Bitrate', ''),
+           and vals.get('Duration') == '9:22' and vals.get('File Size') == '150.0 MB' and 'kbps' in vals.get('Bitrate', ''),
            f'probed FLAC details ({vals})')
-    expect(path in subs, f'full path rendered in LVC_TEXT ({subs})')
+    expect(path.replace('/mnt/mmc', 'SD:') in subs and rows[-1][2] & 1 << 11, f'the full place on a card ({subs}, {rows[-1][2]:#x})')
     # Scroll down to view wrapped Path & Back closes
     top = m.frame()
     m.point('down', 160, 380); m.tick(2)
     m.point('move', 160, 160); m.tick(2)
     m.point('up', 160, 160); m.settle()
-    expect(m.frame() != top, 'song info scrolls smoothly to Path')
+    expect(m.frame() != top, 'song info scrolls smoothly to Location')
     calls = m.tap_at(30, 25)
     expect('navigator_back' in [c[0] for c in calls], f'Back closes song info ({calls})')
     m.destroy()
     expect(not m.bitmaps, f'songinfo destroy frees all bitmaps ({m.bitmaps})')
+
+    # A long title takes a third line and the head grows; the album's cache file is the cover
+    m = LVEX()
+    rec = m.record(path=path, title='A Title That Goes On And On For Far Longer Than Two Lines', artist='Artist 98', album='B01')
+    expect(m.call(PSYMS['lvsonginfo_open'], a0=rec, count=BIG) == 0, 'a long title opens')
+    m.settle()
+    expect(si_head(m)[1] == 3 * 26 + 2 + 2 * 20, f'three lines of title and two of names ({si_head(m)[1]})')
+    expect(m.px(64, 108) == L.colour(1), f'the cover is the album cache file ({m.px(64, 108):#x})')
+    m.destroy()
+    expect(not m.bitmaps and m.owned.keys() <= {k for k, v in m.owned.items() if v == 65536}, f'the cover is freed ({list(m.owned.values())})')
+
+    # Spaces after a title that fills two lines are no third line
+    m = LVEX()
+    rec = m.record(path=path, title='A' * 20 + ' ' + 'B' * 20 + '    ', artist='Artist 98', album='B01')
+    m.call(PSYMS['lvsonginfo_open'], a0=rec, count=BIG); m.settle()
+    expect(si_head(m)[1] == 96, f'trailing spaces take no line ({si_head(m)[1]})')
+    m.destroy()
 
     # 3. CUE track -> duration from cue_end - cue_start, no average bitrate
     cue_path = '/mnt/mmc/Music/Live/disc.flac'
@@ -431,9 +466,9 @@ def songinfo_tests(ctx):
     rows = _lvc_rows(m, PSYMS['lvsi'] + 4)
     vals = {t: v for _, _, _, t, _, v in rows if t and v}
     expect(vals.get('Format') == 'FLAC' and vals.get('Sample Rate') == '96 kHz' and vals.get('Bit Depth') == '24-bit'
-           and vals.get('Bitrate') == '900 kbps' and vals.get('Duration') == '3:05' and vals.get('Size') == '30.0 MB',
+           and vals.get('Bitrate') == '900 kbps' and vals.get('Duration') == '3:05' and vals.get('File Size') == '30.0 MB',
            f'remote Navidrome metadata ({vals})')
-    expect(not any(t == 'Path' for _, _, _, t, _, _ in rows), f'un-downloaded remote track omits Path ({rows})')
+    expect(not any(kind == 11 for kind, *_ in rows), f'un-downloaded remote track omits Location ({rows})')
     m.destroy()
     expect(not m.bitmaps, 'remote songinfo destroy frees bitmaps')
 

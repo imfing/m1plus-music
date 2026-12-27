@@ -1709,7 +1709,7 @@ def np_facts_tests(ctx):
     gold = lambda f: any(f[(y * W + x) * 4] > 170 and f[(y * W + x) * 4 + 2] < 150 for y in range(LYV_Y, LYV_Y + 33) for x in range(150, 292))
     expect(gold(m.frame()) and not gold(cd), 'a hi-res track has its badge beside the format')
     m.files[m.read_cstr(m.word(m.songs[1] + O['REC_PATH']))] = 78 * 1024 * 1024 + 512 * 1024; m.play_pos = 2; m.reports(2, at=(1, 200)); m.tick(60); m.play_pos = 1; m.reports(1, at=(1, 200)); tagged(m); m.tick(60); m.settle()
-    at = PSYMS['lvin']; text = bytes(m.u.mem_read(at + 16, 1536)).split(b'\0'); expect(b'78.50 MB' in text and b'96 kHz' in text and b'24 bit' in text and b'2900 kbps' in text and b'1971' in text and any(t.startswith(b'SD:/') and b'.' not in t for t in text), f"the texts: the size in MB, the folder on the card ({[t for t in text if t][:9]})")
+    at = PSYMS['lvin']; text = bytes(m.u.mem_read(at + 16, 1536)).split(b'\0'); expect(b'82.3 MB' in text and b'96 kHz' in text and b'24-bit' in text and b'2900 kbps' in text and b'1971' in text and any(t.startswith(b'SD:/') and b'.' not in t for t in text), f"the texts: the size in MB, the folder on the card ({[t for t in text if t][:9]})")
     n = len(info_rows(m)); m.info = dict(br=0, rate=0, fmt='', bits=0); m.tick(60); m.settle(); expect(len(info_rows(m)) < n, 'a row without a value is left out')
     m.info = dict(br=320000, rate=44100, fmt='MP3', bits=0); drag(m, 160, 300, 160); m.point('up', 160, 160); m.settle(); m.play_pos = 2; m.reports(2, at=(1, 200)); m.tick(80); m.settle(); first = info_rows(m)
     expect(first and first[0] < LYV_Y + 20, f'another track begins at the top ({first})')

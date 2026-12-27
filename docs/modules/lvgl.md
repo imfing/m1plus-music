@@ -450,7 +450,7 @@ LVGL window (`lvstats_open`, called from `open_page(POD_LISTENS_PAGE)`), plus th
 ## Settings and Grouped Cards
 
 `patch/lvgl/lvcard.c` (`lvc_view`) renders grouped iOS cards in Dark, Tinted and Light themes (collapsing titles,
-switches, sliders, segmented controls, QR, progress bars, embedded `lvkb` fields, chunked text, internal push/pop,
+switches, sliders, segmented controls, QR, progress bars, embedded `lvkb` fields, chunked text (`LVC_F_CARD`: on a card), internal push/pop,
 custom cards via `lvc_register_custom`):
 
 - **Settings (`patch/lvset.c`, `lvpages.h`)**: generated from `tools/pod_pages.py` (`POD_LVSET_PAGES[]`), running the

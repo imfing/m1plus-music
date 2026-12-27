@@ -900,7 +900,7 @@ enum {
     LVC_PROGRESS, /* rounded progress bar (val 0..1000, sub = status text) */
     LVC_SEG, /* 2- or 3-option segmented control (val = active index, title/sub/value = labels) */
     LVC_FIELD, /* text input row inside a card (integrates with embedded lvkb) */
-    LVC_TEXT, /* scrollable multi-line text block (title = optional bold heading, sub = body) */
+    LVC_TEXT, /* scrollable multi-line text block (title = optional bold heading, sub = body); LVC_F_CARD: on a card */
     LVC_CUSTOM /* custom card (custom_kind in tail, height in max_v, data pointer in extra) */
 };
 
@@ -933,7 +933,8 @@ enum {
     LVC_CUST_LOCKWP, /* Lock Screen Wallpaper 3-column grid */
     LVC_CUST_UPDATE, /* Software Update fixed-position hero/pills + download modal popup */
     LVC_CUST_PEQGRAPH, /* PEQ / 10-Band frequency response curve */
-    LVC_CUST_TENBAND /* 10-Band vertical fader bank */
+    LVC_CUST_TENBAND, /* 10-Band vertical fader bank */
+    LVC_CUST_SONGHEAD /* Get Info: the cover with the title, artist and album beside it */
 };
 
 enum {
@@ -948,7 +949,7 @@ enum {
     LVC_F_ACTIVE = 1 << 8, /* focused field / active item */
     LVC_F_MONO = 1 << 9, /* tighter monospace-like text block */
     LVC_F_SWATCH = 1 << 10, /* leading colored circle swatch (color in swatch_rgb) */
-    LVC_F_CARD = 1 << 11, /* draw card surface behind LVC_CUSTOM */
+    LVC_F_CARD = 1 << 11, /* draw card surface behind LVC_CUSTOM or LVC_TEXT */
     LVC_F_NOTAP = 1 << 12, /* non-interactive row (no press highlight) */
     LVC_F_NOSEP = 1 << 13, /* suppress hairline below this item */
     LVC_F_VALTAP = 1 << 14, /* LVC_SL_PLAIN: top label/value header taps via LVC_TAP | LVC_VAL_BIT */
@@ -1075,6 +1076,15 @@ typedef struct {
     const char *pop_count;
     const char *pop_cancel;
 } lvc_update_data;
+
+#define LVC_SONGHEAD_SIDE 96
+
+typedef struct {
+    const unsigned *cover; /* LVC_SONGHEAD_SIDE square RGBA8888, corners cut; NULL: a plain tile */
+    const char *title, *artist, *album; /* the title at most three lines, the others one; "" none */
+} lvc_songhead_data;
+
+int lvc_songhead_h(const lvc_songhead_data *d); /* the card's height (lvc_item.max_v) */
 
 #define LVC_PEQ_GRAPH_MAX 256
 

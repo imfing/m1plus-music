@@ -1340,8 +1340,6 @@ TEXT = dict([
        'Profundidad de bits', 'Profondità di bit', 'ความลึกบิต', 'Głębia bitowa', 'Разрядность', 'Бітова глибина'),
     _t('Duration', '时长', '時間長度', '再生時間', '재생 시간', 'Durée', 'Dauer',
        'Duración', 'Durata', 'ระยะเวลา', 'Czas trwania', 'Длительность', 'Тривалість'),
-    _t('Path', '路径', '路徑', 'パス', '경로', 'Chemin', 'Pfad',
-       'Ruta', 'Percorso', 'เส้นทาง', 'Ścieżka', 'Путь', 'Шлях'),
     _t('Not available while streaming', '流媒体播放时不可用', '串流播放時無法使用', 'ストリーミング中は使用できません', '스트리밍 중에는 사용할 수 없음', 'Indisponible pendant le streaming', 'Beim Streamen nicht verfügbar',
        'No disponible durante la transmisión', 'Non disponibile durante lo streaming', 'ใช้ไม่ได้ขณะสตรีม', 'Niedostępne podczas strumieniowania', 'Недоступно при потоковом воспроизведении', 'Недоступно під час потокового відтворення'),
     _t('Not available for folder playback', '文件夹播放时不可用', '資料夾播放時無法使用', 'フォルダ再生中は使用できません', '폴더 재생 중에는 사용할 수 없음', 'Indisponible en lecture de dossier', 'Bei Ordnerwiedergabe nicht verfügbar',

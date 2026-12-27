@@ -4,8 +4,8 @@ import importlib.util, os, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 u8 = undo
-META_FMT = '<200s200s200s1100s16s32s16s24s16s24s'
-META_FIELDS = ('title', 'artist', 'album', 'path', 'fmt', 'rate', 'bits', 'br', 'dur', 'size')
+META_FMT = '<200s200s200s1100s16s32s16s24s16s24s208s'
+META_FIELDS = ('title', 'artist', 'album', 'path', 'fmt', 'rate', 'bits', 'br', 'dur', 'size', 'cover')
 META_SIZE = struct.calcsize(META_FMT)
 
 
@@ -64,7 +64,7 @@ def probe_tests(ctx):
     path = '/mnt/mmc/Music/Artist/Album/01 Track.flac'
     m = machine(path, flac(), size=30_000_000, title='A Long Song', artist='The Artist', album='The Album')
     ret, d = probe(m)
-    expect(ret == 0 and d['title'] == 'A Long Song' and d['artist'] == 'The Artist' and d['album'] == 'The Album' and d['path'] == path,
+    expect(ret == 0 and d['title'] == 'A Long Song' and d['artist'] == 'The Artist' and d['album'] == 'The Album' and d['path'] == path.replace('/mnt/mmc', 'SD:'),
            f'header strings and path copied ({d})')
     expect(d['fmt'] == 'FLAC' and d['rate'] == '44.1 kHz' and d['bits'] == '16-bit' and d['br'] == '1297 kbps' and d['dur'] == '3:05' and d['size'] == '30.0 MB',
            f'FLAC: 44.1 kHz / 16-bit from STREAMINFO, 3:05 from total samples, 30.0 MB, 1297 kbps ({d})')
@@ -122,12 +122,12 @@ def probe_tests(ctx):
     # Missing file, no extension, dot in folder name, empty title fallback
     m = machine('/mnt/mmc/Music/gone.flac', None)
     _, d = probe(m)
-    expect(d['fmt'] == 'FLAC' and d['rate'] == '' and d['dur'] == '' and d['size'] == '' and d['path'] == '/mnt/mmc/Music/gone.flac'
+    expect(d['fmt'] == 'FLAC' and d['rate'] == '' and d['dur'] == '' and d['size'] == '' and d['path'] == 'SD:/Music/gone.flac'
            and ('taglib_file_new', '/mnt/mmc/Music/gone.flac', 1) not in m.calls, f'missing file: Format and Path only ({d})')
     for noext in ('/mnt/mmc/Music/noext', '/mnt/mmc/Music/dir.v2/noext'):
         m = machine(noext, None)
         _, d = probe(m)
-        expect(d['fmt'] == '' and d['path'] == noext, f'{noext}: no Format ({d["fmt"]!r})')
+        expect(d['fmt'] == '' and d['path'] == noext.replace('/mnt/mmc', 'SD:'), f'{noext}: no Format ({d["fmt"]!r})')
     m = machine(path, flac(), size=1_000_000, title='', name='01 Track.flac')
     _, d = probe(m)
     expect(d['title'] == '01 Track.flac', f'empty title falls back to file name ({d["title"]!r})')
@@ -175,7 +175,7 @@ def probe_tests(ctx):
     m.fs[local] = flac(); m.files[local] = 30_000_000
     m.fs[SD.IDX] = ('M1PLUS-DL 1\n' + '\t'.join(f'{k}={v}' for k, v in (('i', 't9'), ('t', 'Nine'), ('p', SD.name_of(t)), ('w', 30_000_000), ('x', 'flac'), ('l', 185))) + '\n').encode()
     _, d = probe(m)
-    expect(d['path'] == local and d['rate'] == '44.1 kHz' and d['bits'] == '16-bit' and d['size'] == '30.0 MB',
+    expect(d['path'] == local.replace('/mnt/mmc', 'SD:') and d['rate'] == '44.1 kHz' and d['bits'] == '16-bit' and d['size'] == '30.0 MB',
            f'remote downloaded track: local path and header fields filled from file ({d})')
 
 

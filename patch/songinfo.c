@@ -1,13 +1,9 @@
-/* M1+ Music Get Info: the page behind the track rows' "..." sheet (docs/modules/songinfo.md).
+/* M1+ Music Get Info: what the page behind the track rows' "..." sheet shows (docs/modules/songinfo.md); patch/lvextra_pages.c
+ * is the page. Everything is read once when it opens: the file's first bytes (one read of 2 KB, a second after an ID3v2 tag:
+ * FLAC STREAMINFO, the WAV fmt chunk, the Ogg Vorbis identification header or the first MPEG frame), its size, and the
+ * duration (the durations table, else FLAC's own total, else TagLib's length of this one file). Nothing is written.
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * Station Info's mechanism (patch/radioinfo.c): the stock navbar over a stock list (list_view > scroll_view) holding ONE content view that this file paints in its EVT_AFTER_PAINT (the scroll offset
- * taken off the canvas), every text wrapped once by the Podcasts episode page's wrapper (pd_lines). The header is the track's cover (the Cover Flow cache file of its album, else the placeholder
- * disc; one grid tile) with the title, the artist and the album beside it; below, label / value pairs, a pair with no value left out: Format, Sample Rate / Bit Depth, Bitrate, Duration, Size, Path.
- * Everything is read once when the page opens: the file's first bytes (one read of 2 KB, a second after an ID3v2 tag: FLAC STREAMINFO, the WAV fmt chunk, the Ogg Vorbis identification header or the first
- * MPEG frame), the file's size, and the duration (the durations table, else FLAC's own total, else TagLib's length of this one file). Nothing is written, no timer runs, the memory is freed with the window.
- * Action rows (Go to Album, Go to Artist, Delete) can follow the last pair: the content ends at gi.h.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -201,7 +197,7 @@ static void gi_time_text(char *out, unsigned sec) {
 }
 
 /* Decimal units like the desktop's: "12.3 MB", "1.25 GB", "845 KB". */
-static void gi_size_text(char *out, unsigned sz) {
+void songinfo_size(char out[24], unsigned sz) {
     char *o = out;
     if (sz >= 1000000000u) {
         unsigned t = (sz + 5000000u) / 10000000u; /* hundredths of a GB */
@@ -214,6 +210,13 @@ static void gi_size_text(char *out, unsigned sz) {
     else
         o = gi_u(o, sz, 0), o = gi_s(o, " B");
     *o = 0;
+}
+
+void songinfo_place(char *out, unsigned n, const char *path) {
+    const char *disk = gi_eq((const unsigned char *)path, "/mnt/mmc/", 9)   ? "SD:"
+                       : gi_eq((const unsigned char *)path, "/mnt/usb/", 9) ? "OTG:"
+                                                                            : "";
+    snprintf(out, n, "%s%s", disk, path + (*disk ? 8 : 0));
 }
 
 /* The upper-case extension of the file name ("flac" -> "FLAC"), at most 7 letters; empty when there is none. */
@@ -236,17 +239,16 @@ static void gi_format_text(char *out, const char *path) {
 typedef struct {
     char title[200], artist[200], album[200], path[GI_SRC];
     int cue_start, cue_end;
-    unsigned ckey;
     int remote; /* a Navidrome track: t is its row, the page takes its facts from the server's data (and the local file once downloaded) */
-    char cover[200]; /* remote: the cover's cache file when it is there */
+    char cover[208]; /* the cover's cache file as an image name, "" when there is none */
     sba_track_t t;
 } gi_rec_t;
 
 static void gi_copy(char *out, unsigned n, const char *s) { snprintf(out, n, "%s", s ? s : ""); }
 
-/* Extract track strings and remote/CUE fields from rec; resolve album cover key only when want_cover != 0. */
-static void gi_extract(void *rec, gi_rec_t *r, int want_cover) {
-    char url[80];
+/* Track strings, remote/CUE fields and the cover's file from rec. */
+static void gi_extract(void *rec, gi_rec_t *r) {
+    char file[200];
     gi_copy(r->path, sizeof r->path, cc_str(rec, REC_PATH));
     gi_copy(r->title, sizeof r->title, cc_str(rec, REC_TITLE)[0] ? cc_str(rec, REC_TITLE) : cc_str(rec, REC_NAME));
     gi_copy(r->artist, sizeof r->artist, cc_str(rec, REC_ARTIST));
@@ -254,17 +256,16 @@ static void gi_extract(void *rec, gi_rec_t *r, int want_cover) {
     r->cue_start = GI_I(rec, REC_CUE_START), r->cue_end = GI_I(rec, REC_CUE_END);
     if (sbs_track(
             rec, &r->t)) { /* a Navidrome track: its path is the local file (when downloaded), nothing else is a file */
-        r->remote = 1, r->ckey = 0;
+        r->remote = 1;
         if (!sba_dl_path(r->t.id, r->path, sizeof r->path)) r->path[0] = 0;
-        if (want_cover && sba_track_cover(r->t.album_id, r->t.cover, r->cover, sizeof r->cover, 0) != 1)
-            r->cover[0] = 0; /* (the album's file; never asks) */
-    } else if (want_cover) {
+        if (sba_track_cover(r->t.album_id, r->t.cover, file, sizeof file, 0) == 1) /* (the album's file; never asks) */
+            snprintf(r->cover, sizeof r->cover, "file://%s", file);
+    } else {
         /* the cover: the file of the track's own artist and album, else the library album record of that name's (a collab shows the album's cover): one targeted query, none when the
          * own file is there or the track has no album tag; a record with no file shows the placeholder like the own key */
-        r->ckey = cc_album_key(rec);
-        if (!cc_url(url, r->ckey)) {
+        if (!cc_url(r->cover, cc_album_key(rec))) {
             unsigned rep = cc_album_rep_key(cc_str(rec, REC_ALBUM));
-            if (rep) r->ckey = rep;
+            if (!rep || !cc_url(r->cover, rep)) r->cover[0] = 0;
         }
     }
 }
@@ -325,7 +326,7 @@ static void gi_probe_fields(const gi_rec_t *r, char fmt[16], char rate[32], char
         *gi_s(gi_u(br, (((unsigned)sz / sec) * 8 + 500) / 1000, 0), " kbps") = 0;
     }
     if (sec) gi_time_text(dur, sec);
-    if (sz) gi_size_text(size, (unsigned)sz);
+    if (sz) songinfo_size(size, (unsigned)sz);
 }
 
 int songinfo_probe(void *rec, songinfo_meta_t *out) {
@@ -334,11 +335,12 @@ int songinfo_probe(void *rec, songinfo_meta_t *out) {
     memset(out, 0, sizeof *out);
     r = (gi_rec_t *)calloc(1, sizeof *r);
     if (!r) return -1;
-    gi_extract(rec, r, 0);
+    gi_extract(rec, r);
     gi_copy(out->title, sizeof out->title, r->title);
     gi_copy(out->artist, sizeof out->artist, r->artist);
     gi_copy(out->album, sizeof out->album, r->album);
-    gi_copy(out->path, sizeof out->path, r->path);
+    songinfo_place(out->path, sizeof out->path, r->path);
+    gi_copy(out->cover, sizeof out->cover, r->cover);
     gi_probe_fields(r, out->fmt, out->rate, out->bits, out->br, out->dur, out->size);
     free(r);
     return 0;

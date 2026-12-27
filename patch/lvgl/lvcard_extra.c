@@ -4,6 +4,7 @@
  *   - LVC_CUST_BHACT  : Battery History 24-bar stacked hourly activity chart (interactive press/drag)
  *   - LVC_CUST_PLCOV  : Playlist Cover 3x2 rounded thumbnail picker
  *   - LVC_CUST_LOCKWP : Lock Screen Wallpaper 3-column portrait thumbnail picker
+ *   - LVC_CUST_SONGHEAD : Get Info's cover, title, artist and album
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
@@ -770,6 +771,67 @@ static int vce_update_touch(int kind, int rx, int ry, int w, int h, const lvc_it
     return res;
 }
 
+/* ---------------------------------------------------------------------------
+ * LVC_CUST_SONGHEAD: Get Info's head, on the canvas (no card)
+ */
+#define VCE_SH_X 16
+#define VCE_SH_TX (VCE_SH_X + LVC_SONGHEAD_SIDE + 12)
+#define VCE_SH_TW (LVU_W - 12 - VCE_SH_TX)
+#define VCE_SH_LINES 3
+#define VCE_SH_TITLE_H 26
+#define VCE_SH_SUB_H 20
+
+static int vce_songhead_lines(const char *t, char line[VCE_SH_LINES][200]) {
+    char rest[200];
+    int n = 0;
+    while (n < VCE_SH_LINES - 1) {
+        int more = lvu_wrap2(line[n], rest, sizeof rest, t, 22, VCE_SH_TW);
+        t += lv_strlen(line[n++]);
+        if (!more) return n;
+        while (*t == ' ') ++t;
+        if (!*t) return n; /* (only spaces were left) */
+    }
+    lvu_fit(line[n], sizeof line[n], t, 22, VCE_SH_TW);
+    return n + 1;
+}
+
+static int vce_songhead_text_h(const lvc_songhead_data *d, int lines) {
+    int subs = (*d->artist != 0) + (*d->album != 0);
+    return lines * VCE_SH_TITLE_H + (subs ? 2 + subs * VCE_SH_SUB_H : 0);
+}
+
+int lvc_songhead_h(const lvc_songhead_data *d) {
+    char line[VCE_SH_LINES][200];
+    int h = vce_songhead_text_h(d, vce_songhead_lines(d->title, line));
+    return LV_MAX(h, LVC_SONGHEAD_SIDE);
+}
+
+static void vce_songhead_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
+    const lvc_songhead_data *d = (const lvc_songhead_data *)it->extra;
+    char line[VCE_SH_LINES][200];
+    const char *sub[2];
+    int n, k;
+    (void)x, (void)w;
+    if (!d) return;
+    if (d->cover)
+        vce_put_img_buf(l, VCE_SH_X, y, LVC_SONGHEAD_SIDE, LVC_SONGHEAD_SIDE, d->cover);
+    else
+        lvu_put_fill(l, VCE_SH_X, y, LVC_SONGHEAD_SIDE, LVC_SONGHEAD_SIDE, lvu_pal.surface2, 255,
+                     cover_radius(LVC_SONGHEAD_SIDE));
+    n = vce_songhead_lines(d->title, line);
+    y += (h - vce_songhead_text_h(d, n)) / 2;
+    for (k = 0; k < n; ++k, y += VCE_SH_TITLE_H)
+        lvu_put_text(l, line[k], VCE_SH_TX, y, VCE_SH_TW, VCE_SH_TITLE_H, 22, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+    y += 2;
+    sub[0] = d->artist, sub[1] = d->album;
+    for (k = 0; k < 2; ++k) {
+        if (!*sub[k]) continue;
+        lvu_fit(line[0], sizeof line[0], sub[k], 16, VCE_SH_TW);
+        lvu_put_text(l, line[0], VCE_SH_TX, y, VCE_SH_TW, VCE_SH_SUB_H, 16, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
+        y += VCE_SH_SUB_H;
+    }
+}
+
 void lvc_extra_init(void) {
     lvc_register_custom(LVC_CUST_BHSUM, vce_bhsum_draw, NULL);
     lvc_register_custom(LVC_CUST_BHLVL, vce_bhlvl_draw, vce_bhlvl_touch);
@@ -777,4 +839,5 @@ void lvc_extra_init(void) {
     lvc_register_custom(LVC_CUST_PLCOV, vce_plcov_draw, vce_plcov_touch);
     lvc_register_custom(LVC_CUST_LOCKWP, vce_lockwp_draw, vce_lockwp_touch);
     lvc_register_custom(LVC_CUST_UPDATE, vce_update_draw, vce_update_touch);
+    lvc_register_custom(LVC_CUST_SONGHEAD, vce_songhead_draw, NULL);
 }

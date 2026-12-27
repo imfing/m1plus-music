@@ -18,6 +18,7 @@
 #define C_ROW2_H 60
 #define C_HDR_H 34
 #define C_GAP_H 16
+#define C_TEXT_PAD 12 /* above and below a text on a card */
 #define C_TOP_PAD 10
 #define C_BOT_PAD 24
 #define C_PRESS_MS 55
@@ -135,7 +136,7 @@ static int vc_is_card(const lvc_item *it) {
     if (it->kind == LVC_ROW || it->kind == LVC_SLIDER || it->kind == LVC_BIGCARD || it->kind == LVC_FIELD ||
         it->kind == LVC_PROGRESS)
         return 1;
-    if (it->kind == LVC_CUSTOM && (it->flags & LVC_F_CARD)) return 1;
+    if ((it->kind == LVC_CUSTOM || it->kind == LVC_TEXT) && (it->flags & LVC_F_CARD)) return 1;
     return 0;
 }
 
@@ -250,8 +251,9 @@ static int vc_item_h(const lvc_item *it) {
         if (it->sub && *it->sub) {
             unsigned px = (it->flags & LVC_F_MONO) ? 15 : 18;
             int lh = (it->flags & LVC_F_MONO) ? 20 : 24;
-            int nl = vc_wrap_measure(it->sub, px, C_CARD_W - 20, C_MAX_LINES);
-            h += nl * lh + 10;
+            int card = (it->flags & LVC_F_CARD) != 0;
+            int nl = vc_wrap_measure(it->sub, px, C_CARD_W - (card ? 32 : 20), C_MAX_LINES);
+            h += nl * lh + (card ? 2 * C_TEXT_PAD : 10);
         }
         return h > 0 ? h : 20;
     }
@@ -722,12 +724,13 @@ static void vc_put_item(lv_layer_t *l, int i, int oy) {
             lvu_put_fill(l, up_x + 18, cy - 6, 2, 12, ink, opa, 1);
             rx = dn_x - 10;
         } else if (it.tail == LVC_TAIL_VALUE || it.tail == LVC_TAIL_INFO) {
-            int chev = it.tail == LVC_TAIL_VALUE;
-            unsigned vpx = chev ? 18 : 16;
+            int chev = it.tail == LVC_TAIL_VALUE, vmax = chev ? 140 : 186;
+            unsigned vpx = 18;
             if (chev) put_chevron(l, rx - 4, y + h / 2, opa), rx -= 16;
             if (it.value && *it.value) {
                 int vw = lvu_text_w(it.value, vpx) + 4;
-                int vmax = chev ? 140 : 186;
+                if (!chev && (vw > vmax || (it.title && lvu_text_w(it.title, 21) + 8 + vw > rx - lx)))
+                    vpx = 16, vw = lvu_text_w(it.value, vpx) + 4; /* both in full before the size */
                 if (vw > vmax) vw = vmax;
                 lvu_fit(fit, sizeof fit, it.value, vpx, vw);
                 lvu_put_text(l, fit, rx - vw, y, vw, h, vpx, lvu_pal.text2 | ((unsigned)(255 - opa) << 24),
@@ -901,8 +904,9 @@ static void vc_put_item(lv_layer_t *l, int i, int oy) {
         if (it.sub && *it.sub) {
             unsigned px = (it.flags & LVC_F_MONO) ? 15 : 18;
             int lh = (it.flags & LVC_F_MONO) ? 20 : 24;
-            vc_put_wrapped(l, it.sub, C_CARD_X + 10, ty, C_CARD_W - 20, px, lh, lvu_pal.text, LV_TEXT_ALIGN_LEFT,
-                           C_MAX_LINES);
+            int card = (it.flags & LVC_F_CARD) != 0, in = card ? 16 : 10;
+            vc_put_wrapped(l, it.sub, C_CARD_X + in, ty + (card ? C_TEXT_PAD : 0), C_CARD_W - 2 * in, px, lh,
+                           lvu_pal.text, LV_TEXT_ALIGN_LEFT, C_MAX_LINES);
         }
         break;
     }

@@ -5,7 +5,7 @@
  *   - lvupdate_open    : Software Update (Hero status, Check/Download/Install pill, progress bar, Release Notes)
  *   - lvtext_open      : Reusable scrollable text reader (chunked LVC_TEXT paragraphs/lines)
  *   - lvradioinfo_open : Radio Station Info (metadata cards, wrapped URLs, live Status + ICY polling)
- *   - lvsonginfo_open  : Song Info (track card, probed audio details card, wrapped Path)
+ *   - lvsonginfo_open  : Song Info (cover and names, probed audio details card, wrapped Location card)
  *   - lvcovlist_open   : Cover lists (No Art / Missing Covers) & Unsupported Files list
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
@@ -65,6 +65,13 @@ static void lvx_round_rect(unsigned *px, int w, int h, int r) {
                 unsigned *p = px + (k & 2 ? h - 1 - y : y) * w + (k & 1 ? w - 1 - x : x);
                 *p = (*p & 0xffffffu) | (255u - tab[y * r + x]) << 24;
             }
+}
+
+/* The no-cover tile, side x side. */
+static void lvx_placeholder(void *win, unsigned *buf, int side) {
+    int j;
+    if (win && cc_decode(win, GRID_PLACEHOLDER, 0, (unsigned)side, 1, buf)) return;
+    for (j = 0; j < side * side; ++j) buf[j] = GRID_GREY;
 }
 
 typedef struct {
@@ -541,12 +548,7 @@ static void lvpc_collect(void) {
     }
 }
 
-static void lvpc_fill_placeholder(unsigned *buf) {
-    int j;
-    if (!lvpc.win || !cc_decode(lvpc.win, GRID_PLACEHOLDER, 1, PLP_T, 1, buf)) {
-        for (j = 0; j < PLP_T * PLP_T; ++j) buf[j] = GRID_GREY;
-    }
-}
+static void lvpc_fill_placeholder(unsigned *buf) { lvx_placeholder(lvpc.win, buf, PLP_T); }
 
 static int lvpc_store(int style, unsigned flags) {
     lvpc_collect();
@@ -1670,11 +1672,13 @@ static void lvri_rebuild(void) {
     }
     if (lvri.url[0]) {
         lvx_push(lvri.rows, &n, LVRI_MAX_ROWS, LVC_HDR, 0, 0, TR("Stream URL"), (const char *)0, (const char *)0);
-        lvx_push(lvri.rows, &n, LVRI_MAX_ROWS, LVC_TEXT, 0, 0, (const char *)0, lvri.url, (const char *)0);
+        lvx_push(lvri.rows, &n, LVRI_MAX_ROWS, LVC_TEXT, 0, LVC_F_CARD | LVC_F_NOTAP, (const char *)0, lvri.url,
+                 (const char *)0);
     }
     if (lvri.logo[0]) {
         lvx_push(lvri.rows, &n, LVRI_MAX_ROWS, LVC_HDR, 0, 0, TR("Logo URL"), (const char *)0, (const char *)0);
-        lvx_push(lvri.rows, &n, LVRI_MAX_ROWS, LVC_TEXT, 0, 0, (const char *)0, lvri.logo, (const char *)0);
+        lvx_push(lvri.rows, &n, LVRI_MAX_ROWS, LVC_TEXT, 0, LVC_F_CARD | LVC_F_NOTAP, (const char *)0, lvri.logo,
+                 (const char *)0);
     }
     lvri.nrows = n;
     lvri.m.count = n;
@@ -1810,11 +1814,30 @@ static struct {
     lvc_model m;
     int off;
     songinfo_meta_t meta;
+    lvc_songhead_data head;
+    int head_h;
+    unsigned *cover;
     lvx_row rows[LVSI_MAX_ROWS];
     int nrows;
 } lvsi __attribute__((section(".scratch")));
 
-static void lvsi_item(int i, lvc_item *out) { lvx_emit(lvsi.rows, lvsi.nrows, i, out); }
+static void lvsi_item(int i, lvc_item *out) {
+    lvx_emit(lvsi.rows, lvsi.nrows, i, out);
+    if (out->kind != LVC_CUSTOM) return;
+    if (!lvsi.head_h) lvsi.head_h = lvc_songhead_h(&lvsi.head); /* (not in begin: the fonts are not set yet) */
+    out->max_v = lvsi.head_h, out->extra = &lvsi.head;
+}
+
+/* The head's cover: the album's cache file, else the no-cover tile. */
+static void lvsi_cover(void) {
+    enum { SIDE = LVC_SONGHEAD_SIDE };
+    unsigned *px = calloc(SIDE * SIDE, 4);
+    if (!px) return;
+    if (!lvsi.meta.cover[0] || !cc_decode(lvsi.win, lvsi.meta.cover, 1, SIDE, 1, px))
+        lvx_placeholder(lvsi.win, px, SIDE);
+    lvh_round(px, SIDE, cover_radius(SIDE));
+    lvsi.cover = px;
+}
 
 static int lvsi_begin(void *win) {
     void *rec = lvsi_want.rec;
@@ -1824,12 +1847,13 @@ static int lvsi_begin(void *win) {
     lvsi.win = win;
     if (!rec || songinfo_probe(rec, &lvsi.meta) < 0) return -1;
 
-    lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_NONE, LVC_F_NOTAP,
-             lvsi.meta.title[0] ? lvsi.meta.title : TR("Unknown"),
-             lvsi.meta.artist[0] ? lvsi.meta.artist : (const char *)0, (const char *)0);
-    if (lvsi.meta.album[0])
-        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_NONE, LVC_F_NOTAP, lvsi.meta.album, TR("album"),
-                 (const char *)0);
+    lvc_extra_init();
+    lvsi_cover();
+    lvsi.head.cover = lvsi.cover;
+    lvsi.head.title = lvsi.meta.title[0] ? lvsi.meta.title : TR("Unknown");
+    lvsi.head.artist = lvsi.meta.artist, lvsi.head.album = lvsi.meta.album;
+    lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_CUSTOM, LVC_CUST_SONGHEAD, LVC_F_NOTAP, (const char *)0, (const char *)0,
+             (const char *)0);
 
     has_det = lvsi.meta.fmt[0] || lvsi.meta.rate[0] || lvsi.meta.bits[0] || lvsi.meta.br[0] || lvsi.meta.dur[0] ||
               lvsi.meta.size[0];
@@ -1851,12 +1875,13 @@ static int lvsi_begin(void *win) {
             lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Duration"), (const char *)0,
                      lvsi.meta.dur);
         if (lvsi.meta.size[0])
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Size"), (const char *)0,
-                     lvsi.meta.size);
+            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("File Size"),
+                     (const char *)0, lvsi.meta.size);
     }
     if (lvsi.meta.path[0]) {
-        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, TR("Path"), (const char *)0, (const char *)0);
-        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_TEXT, 0, 0, (const char *)0, lvsi.meta.path, (const char *)0);
+        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, TR("player_location"), (const char *)0, (const char *)0);
+        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_TEXT, 0, LVC_F_CARD | LVC_F_NOTAP, (const char *)0, lvsi.meta.path,
+                 (const char *)0);
     }
 
     lvsi.nrows = n;
@@ -1890,10 +1915,14 @@ static int lvsi_park(void) {
     return 1;
 }
 
-static void lvsi_wake(void) { lvc_give(&lvsi.m, lvsi.off); }
+static void lvsi_wake(void) {
+    lvc_extra_init();
+    lvc_give(&lvsi.m, lvsi.off);
+}
 
 static void lvsi_end(void) {
     lvp_drop();
+    free(lvsi.cover), lvsi.cover = (unsigned *)0;
     lvsi.win = (void *)0;
 }
 

@@ -79,8 +79,8 @@ shows the remaining hours and minutes. This is the same timer as **All System Se
 
 On an album or Songs list, tap a track's **…** or long-press its row. The menu is in groups:
 **Pin Song**, **Add to Playlist**, **Favorite** and **Get Info**, then **Play Next** and **Play After**. A
-favorited track offers **Undo Favorite** instead. **Get Info** shows the track's format, quality, length,
-size and path. In a playlist, **Remove from Playlist** (in red) is the last choice.
+favorited track offers **Undo Favorite** instead. **Get Info** shows the track's cover, format, quality,
+length, size and location. In a playlist, **Remove from Playlist** (in red) is the last choice.
 
 **Add to Playlist** lists **New playlist**, **Favorites** and your playlists. A grey check marks the ones that already
 have every song you are adding; tapping one says so and adds nothing. When a playlist has only some of them, the

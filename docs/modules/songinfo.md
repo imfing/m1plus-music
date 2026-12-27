@@ -1,25 +1,20 @@
 # Get Info
 
-**Sources:** `patch/lvextra_pages.c` (`lvsonginfo_open`) + `patch/lvgl/lvcard.c` (LVGL page),
-`patch/songinfo.c` / `songinfo.h` (metadata probing and AWTK fallback), `tools/pod_ui.py`
-(`build_songinfo_page`), `pod_pages.SONGINFO`.
+**Sources:** `patch/lvextra_pages.c` (`lvsonginfo_open`, the page) on `lvc_view` (`patch/lvgl/lvcard.c`,
+[lvgl](lvgl.md#settings-and-grouped-cards)), `patch/lvgl/lvcard_extra.c` (`LVC_CUST_SONGHEAD`, the head),
+`patch/songinfo.c` / `songinfo.h` (`songinfo_probe`, the facts).
 A track's details page, opened by the Get Info row of the track rows' "..." sheet
 ([rowmenu](rowmenu.md)).
 
-`songinfo_open(rec)` opens the LVGL Song Info page (`lvsonginfo_open` in `patch/lvextra_pages.c` on
-`lvc_view` in `patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), rendering the cover
-and track header, probed audio details card and wrapped Path. If LVGL cannot open, it falls back to
-the AWTK `m1plus_songinfo` page (`patch/songinfo.c`, stock navbar over a painted content view with
-`pd_lines` wrapping and hidden style labels `label_head`, `label_sub`, `label_key`, `label_val`). Both
-paths copy the title (the file name when empty), artist, album, path and CUE start/end of the row's
-`stSongInfo`, so the caller may destroy the record at once; no timer, nothing written. It returns -1
-with no record or failed open, and a second open while the page is on top opens nothing.
+`songinfo_open(rec)` copies the title (the file name when empty), artist, album, path and CUE start/end of
+the row's `stSongInfo`, so the caller may destroy the record at once; no timer, nothing written. It returns
+-1 with no record or failed open, and a second open while the page is on top opens nothing.
 
 ## Content
 
-- **Header:** the cover, 96 px at (16, 16) with 8 px corners (one `grid_t` tile), then the title (at
-  most two lines), artist and album (one line each, left out when empty) at x 124, 180 px wide,
-  centred on the cover's height.
+- **Head** (no card): the cover, 96 px at x 16 with 8 px corners, then the title (22 px, at most three
+  lines), artist and album (16 px grey, one line each, left out when empty) at x 124, 184 px wide,
+  centred on the cover's height. With three title lines and both names the head is 120 px high.
 - **Cover:** the Cover Flow cache file of the track's own album key, else the file of the library's
   album record of that name (`cc_album_rep_key`), else the placeholder. A collab "A; B" has no
   file under its own artist, because the cache is named after the row `getAllAlbum` lists. That is
@@ -28,12 +23,14 @@ with no record or failed open, and a second open while the page is on top opens 
   nothing). The Library filter rewrites it like every album list, so the record is the one the full
   list has, whatever order SQLite scans in. No album list is loaded, `*pdeq_showlist` is untouched
   and no cache job is started.
-- **Pairs** (x 16, 288 px, a label over its value, a pair with no value left out), in order:
-  **Format** (the extension upper-cased), **Sample Rate / Bit Depth** (`44.1 kHz / 16-bit`, or just
-  **Sample Rate** when the depth is unknown), **Bitrate** (`N kbps`), **Duration** (`m:ss`,
-  `h:mm:ss`), **Size** (decimal units: `845 KB`, `36.4 MB`, `1.23 GB`), **Path** (wrapped in full).
-  Format to Size fit above the fold with Path's label peeking. The content ends at `gi.h`; nothing on the
-  page takes touches.
+- **Details card**, a label (21 px) and its value at the right (18 px grey) per row, a row with no value
+  left out, in order: **Format** (the extension upper-cased), **Sample Rate** (`44.1 kHz`), **Bit Depth**
+  (`16-bit`), **Bitrate** (`N kbps`), **Duration** (`m:ss`, `h:mm:ss`), **File Size** (decimal units:
+  `845 KB`, `36.4 MB`, `1.23 GB`).
+- **Location**, a caption over a card with the file's place, wrapped: `SD:/Music/...` or `OTG:/...`.
+
+Now Playing's track information ([lvgl-player](lvgl-player.md)) writes the size and the place with the same
+`songinfo_size` and `songinfo_place`.
 
 ## Sources
 
@@ -54,14 +51,14 @@ this file (`dur_probe`, one open on the UI thread, not stored).
   It is hidden for a CUE track.
 - Sample rate and depth of M4A/AAC/ALAC, Opus, APE, DSD, WMA and other formats are not readable, so
   their rows are hidden. The bit depth of every lossy format is hidden too.
-- A missing file shows Format and Path only.
+- A missing file shows Format and Location only.
 
 ## A Navidrome track
 
 `songinfo_open` asks `sbs_track(rec)` first. A Navidrome record (`nd://`) is not a file, so the
 page takes its facts from the source's row: Format (the suffix), Sample Rate / Bit Depth (what the
 server sent, else the downloaded file's first bytes), Bitrate (the server's figure), Duration, Size
-(the server's, else the file's), and **Path only for a downloaded track** (the local file; the
+(the server's, else the file's), and **Location only for a downloaded track** (the local file; the
 server's own path is not kept). The cover is the cached Navidrome picture, else the placeholder;
 nothing is requested. No file is read for an undownloaded track and TagLib is never used
 ([subsonic](subsonic.md)).
