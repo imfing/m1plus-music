@@ -123,6 +123,12 @@ typedef struct {
     char cache_artist[NE_SUB], cache_album[NE_SUB];
 } np_frame_t;
 
+typedef struct {
+    char id[NE_ID];
+    int raw;
+    unsigned char old_liked;
+} np_batch_item_t;
+
 /* NetEase artist filter rows (patch/nepage.c): value keys; the paint and hit tests share the measured geometry. */
 static const int np_art_areas[NP_ART_AREA_N] = {-1, 7, 96, 8, 16, 0};
 static const char *const np_art_area_keys[NP_ART_AREA_N] = {"All", "Chinese", "Western", "Japanese", "Korean", "Other"};
@@ -149,6 +155,8 @@ static struct {
     rowmenu_t rm, popup;
     m1_sel_t sel;
     int select;
+    np_batch_item_t *batch;
+    int batch_n, batch_pos, batch_done, batch_failed, batch_active, batch_target;
     vs_t vs;
     az_t az;
     int az_ok;
@@ -223,6 +231,12 @@ static void np_order_sync(int reset_scroll);
 static void np_select_enter(int on);
 static void np_select_toggle(int row);
 static int np_sel_can(void *ctx, int i);
+static void np_batch_step(void);
+static void np_batch_cancel(void);
+static int np_row_liked(const ne_row_t *row);
+static int np_toggle_like(int r);
+static void np_dl_toast_add(int added, const ne_row_t *row);
+static void np_dl_refresh(void);
 
 static const char *np_art_init_label(int i) { return i == 0 ? TR(np_art_init_keys[i]) : np_art_init_keys[i]; }
 static const char *np_art_group_label(const char *const *keys, int init, int i) {
@@ -1052,28 +1066,140 @@ static void np_select_count_changed(void) {
 }
 
 static void np_select_toggle(int row) {
-    if (!np.select || !np.sel.bits) return;
+    if (!np.select || !np.sel.bits || np.batch_active) return;
     if (m1_sel_toggle(&np.sel, row)) np_select_count_changed();
 }
 
 static int np_on_selall(void *ctx, void *e) {
     (void)ctx;
     (void)e;
-    if (!np.select || !np.sel.bits) return RET_OK;
+    if (!np.select || !np.sel.bits || np.batch_active) return RET_OK;
     m1_sel_toggle_all(&np.sel);
     np_select_count_changed();
     return RET_OK;
 }
 
-/* Task 7 fills the two bar actions; the buttons are bound here so their enable state is live in selection mode. */
+static int np_id_liked(const char *id) {
+    unsigned char rec[REC_SIZE];
+    memset(rec, 0, sizeof rec);
+    int rid = (int)NE_LIKE_REC_ID;
+    memcpy(rec + REC_ID, &rid, sizeof rid);
+    *(char **)(rec + REC_NAME) = (char *)id;
+    return ne_rec_liked(rec);
+}
+
+static void np_batch_cancel(void) {
+    if (np.batch_active) {
+        np.batch_active = 0;
+        ne_like_quiet(0);
+    }
+    free(np.batch);
+    np.batch = (np_batch_item_t *)0;
+    np.batch_n = np.batch_pos = np.batch_done = np.batch_failed = np.batch_target = 0;
+}
+
+/* One sequential Like/Unlike step, driven by the page timer: wait while a request is in flight, settle the
+ * previous row (rolling back only its own optimistic flag on failure), then send the next differing row. */
+static void np_batch_step(void) {
+    if (!np.batch_active || ne_like_pending() != 0) return;
+    if (np.batch_done < np.batch_pos) {
+        np_batch_item_t *it = &np.batch[np.batch_pos - 1];
+        int now = np_id_liked(it->id);
+        if (now != np.batch_target) np.batch_failed++;
+        if (it->raw >= 0 && it->raw < np.rows.n) {
+            ne_row_t *row = &np.rows.v[it->raw];
+            if (now)
+                row->flags |= NP_ROW_LIKED;
+            else
+                row->flags &= (unsigned char)~NP_ROW_LIKED;
+        }
+        np.batch_done++;
+        np.dirty = 1;
+    }
+    while (np.batch_pos < np.batch_n) {
+        np_batch_item_t *it = &np.batch[np.batch_pos];
+        int disp = np_raw_display(it->raw);
+        int r = disp >= 0 ? np_toggle_like(disp) : -1;
+        np.batch_pos++;
+        if (r < 0) {
+            np.batch_failed++;
+            np.batch_done++;
+            continue;
+        }
+        break;
+    }
+    if (np.batch_done >= np.batch_n && np.batch_pos >= np.batch_n) {
+        int failed = np.batch_failed;
+        np_batch_cancel();
+        if (np.select) np_select_enter(0);
+        if (failed) pod_toast(TR("Try Again"));
+    }
+}
+
 static int np_on_sel_dl(void *ctx, void *e) {
     (void)ctx;
     (void)e;
+    if (!np.select || np.batch_active) return RET_OK;
+    int cnt = 0;
+    for (int i = 0; i < np.rows.n; ++i)
+        if (m1_sel_is(&np.sel, i) && np_sel_can((void *)0, i)) ++cnt;
+    if (cnt <= 0) return RET_OK;
+    ne_row_t *q = (ne_row_t *)calloc((unsigned)cnt, sizeof *q);
+    if (!q) return RET_OK;
+    int k = 0;
+    for (int i = 0; i < np.rows.n; ++i)
+        if (m1_sel_is(&np.sel, i) && np_sel_can((void *)0, i)) {
+            int raw = np_display_raw(i);
+            if (raw >= 0 && raw < np.rows.n) q[k++] = np.rows.v[raw];
+        }
+    int added = k > 0 ? ne_dl_add(q, k) : 0;
+    np_dl_toast_add(added, k == 1 ? &q[0] : (const ne_row_t *)0);
+    free(q);
+    np_dl_refresh();
+    if (np.select) np_select_enter(0);
     return RET_OK;
 }
+
 static int np_on_sel_like(void *ctx, void *e) {
     (void)ctx;
     (void)e;
+    if (!np.select || !np.sel.bits || np.batch_active) return RET_OK;
+    int cnt = 0, all = 1;
+    for (int i = 0; i < np.rows.n; ++i) {
+        if (!m1_sel_is(&np.sel, i) || !np_sel_can((void *)0, i)) continue;
+        int raw = np_display_raw(i);
+        ++cnt;
+        if (raw < 0 || raw >= np.rows.n || !np_row_liked(&np.rows.v[raw])) all = 0;
+    }
+    if (cnt <= 0) return RET_OK;
+    int target = all ? 0 : 1;
+    np_batch_item_t *items = (np_batch_item_t *)calloc((unsigned)cnt, sizeof *items);
+    if (!items) return RET_OK;
+    int k = 0;
+    for (int i = 0; i < np.rows.n; ++i) {
+        if (!m1_sel_is(&np.sel, i) || !np_sel_can((void *)0, i)) continue;
+        int raw = np_display_raw(i);
+        if (raw < 0 || raw >= np.rows.n) continue;
+        ne_row_t *row = &np.rows.v[raw];
+        int liked = np_row_liked(row);
+        if (liked == target) continue;
+        np_copy(items[k].id, sizeof items[k].id, row->id);
+        items[k].raw = raw;
+        items[k].old_liked = (unsigned char)liked;
+        ++k;
+    }
+    if (k <= 0) {
+        free(items);
+        if (np.select) np_select_enter(0);
+        return RET_OK;
+    }
+    np.batch = items;
+    np.batch_n = k;
+    np.batch_pos = np.batch_done = np.batch_failed = 0;
+    np.batch_target = target;
+    np.batch_active = 1;
+    ne_like_quiet(1);
+    np_batch_step();
     return RET_OK;
 }
 
@@ -1081,6 +1207,7 @@ static void np_select_enter(int on) {
     int kind = np.depth >= 0 && np.depth < NP_FRAMES ? np.stack[np.depth].kind : NP_ROOT;
     if (on == np.select) return;
     if (on) {
+        if (np.batch_active) return;
         np_card_close();
         if (np_list_group(kind) != NP_LIST_SONG || np.rows.n <= 0) return;
         rowmenu_close(&np.rm);
@@ -1102,6 +1229,7 @@ static void np_select_enter(int on) {
         np.dirty = 1;
         np_redraw();
     } else {
+        np_batch_cancel();
         np.select = 0;
         np.down = np.press = 0;
         grid_press_end(&np.down, &np.press, np.sv);
@@ -2426,16 +2554,16 @@ static int np_row_star_w(int kind, const ne_row_t *row) {
     return np_row_liked(row) ? FS_STAR_ROOM : 0;
 }
 
-static void np_toggle_like(int r) {
-    if (r < 0 || r >= np.rows.n) return;
+static int np_toggle_like(int r) {
+    if (r < 0 || r >= np.rows.n) return -1;
     int raw = np_display_raw(r);
-    if (raw < 0 || raw >= np.rows.n) return;
+    if (raw < 0 || raw >= np.rows.n) return -1;
     ne_row_t *row = &np.rows.v[raw];
-    if (!np_is_song_row(row)) return;
+    if (!np_is_song_row(row)) return -1;
     unsigned char rec[REC_SIZE];
     np_like_record(row, rec);
     int v = ne_like_toggle(rec);
-    if (v < 0) return;
+    if (v < 0) return -1;
     if (v)
         row->flags |= NP_ROW_LIKED;
     else
@@ -2446,6 +2574,7 @@ static void np_toggle_like(int r) {
     if (!found && np.nlike_idx < 8) np.like_idx[np.nlike_idx++] = raw;
     np.like_wait = 20;
     np.dirty = 1;
+    return v;
 }
 
 static int np_is_cached_page(void) {
@@ -3797,6 +3926,7 @@ static int neg_on_destroy(void *ctx, void *e) {
     rowmenu_free(&np.popup);
     if (np.rows.v) ne_rows_free(&np.rows);
     np_order_free();
+    np_batch_cancel();
     m1_sel_free(&np.sel);
     grid_free(&np.g);
     grid_free(&np.gg);
@@ -4278,6 +4408,7 @@ static int neg_tick(const void *timer) {
                 np.like_wait = 2;
         }
     }
+    np_batch_step();
     if (np.cover_wait > 0) {
         np_cover_tick();
         if (--np.cover_wait == 0) np.cover_wait = 0;

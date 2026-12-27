@@ -11316,6 +11316,11 @@ def selection_tests(ctx):
                 return _body({'code': 200, 'album': {'id': 31}, 'songs': songs})
             if url.endswith('/api/search/get'):
                 return _body({'code': 200, 'result': {'songs': songs, 'hasMore': False}})
+            if url.endswith('/api/radio/like'):
+                form = form_dict(req)
+                if str(form.get('trackId', '')) in {str(x) for x in cfg.get('fail_likes', [])}:
+                    return {'rc': 0, 'code': 500, 'body': b''}
+                return _body({'code': 200})
             return base(req)
         return ans
 
@@ -11522,6 +11527,131 @@ def selection_tests(ctx):
            and ma.props.get((ma.widgets['btn_return'], 'style:normal:icon')) == 'ah_nav_back'
            and vis(ma, 'btn_backtoplayer')[0] == 1,
            'an auth reset leaves select mode and restores the normal chrome')
+
+    # 9. batch Download queues marked rows in display order, reuses toasts/duplicates and exits mode
+    PLAIN = {'/mnt/data/m1plus/appearance-index-rail': b'0\n', '/mnt/data/m1plus/appearance-headers': b'0\n'}
+    dl_songs = [song(1, 'Delta'), song(2, 'Alpha'), song(3, 'Charlie'), song(4, 'Bravo')]
+    m = open_daily({'daily': dl_songs}, PLAIN)
+    open_card(m); m.click('vs_item1')   # Title A-Z: Alpha, Bravo, Charlie, Delta (raw ids 6002, 6004, 6003, 6001)
+    select_enter(m)
+    page_tap(m, text_y(m, 'Alpha')); page_tap(m, text_y(m, 'Delta'))
+    expect(m.wtext.get(m.widgets['label_title']) == '2 Selected', 'two rows marked for Download')
+    m.calls = []
+    m.click('ne_dl'); dl_toasts = toasts(m)
+    out = m.alloc(ROWS_SIZE); m.u.mem_write(out, bytes(ROWS_SIZE))
+    n = _s32(m.call(PSYMS['ne_dl_rows'], a0=out, count=10_000_000))
+    got = [_row(m, m.word(out) + i * ROW_SIZE) for i in range(n)]
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(n == 2 and [r['id'] for r in got] == ['6002', '6001'] and 'Downloading 2 songs' in dl_toasts
+           and vis(m, 'ne_bar') == (0, 0) and vis(m, 'btn_selall') == (0, 0),
+           f'Download queues the marked rows in display order, toasts and exits select mode ({[r["id"] for r in got]}, {dl_toasts})')
+    # a second Download of the same queued rows reuses ne_dl_add and toasts Already downloaded
+    select_enter(m)
+    page_tap(m, text_y(m, 'Alpha')); page_tap(m, text_y(m, 'Delta'))
+    m.calls = []
+    m.click('ne_dl'); dup_toasts = toasts(m)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2 and 'Already downloaded' in dup_toasts
+           and vis(m, 'btn_selall') == (0, 0),
+           f'a duplicate batch adds nothing, reuses the existing toast and exits ({dup_toasts})')
+
+    # 10. mixed Like: target Like when not all marked are liked; only differing rows are sent; optimistic star, then exit
+    m = open_daily({'state': {'likes': ['6001', '6002']}})
+    _install_star(m)
+    base_title = m.wtext.get(m.widgets['label_title'])
+    select_enter(m)
+    page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 3'))
+    before_stars = sum(1 for b in page_paint(m)[2] if tuple(b[2][2:]) == (10, 10))
+    m.site.reqs.clear(); m.calls = []
+    m.click('ne_like')
+    after_stars = sum(1 for b in page_paint(m)[2] if tuple(b[2][2:]) == (10, 10))
+    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1
+           and _s32(m.call(PSYMS['ne_liked'], a0=m.cstr('6001'), count=1_000_000)) == 1
+           and _s32(m.call(PSYMS['ne_liked'], a0=m.cstr('6003'), count=1_000_000)) == 1
+           and after_stars == before_stars + 1 and vis(m, 'ne_bar') == (1, 1),
+           f'mixed marked rows target Like, optimistically star only the differing row and stay in select mode ({before_stars}->{after_stars})')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the one Like request runs')
+    page_tick(m)
+    reqs = [form_dict(q) for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
+    expect(len(reqs) == 1 and reqs[0].get('trackId') == '6003' and reqs[0].get('like') == 'true'
+           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 0
+           and vis(m, 'btn_selall') == (0, 0) and vis(m, 'ne_bar') == (0, 0)
+           and m.wtext.get(m.widgets['label_title']) == base_title,
+           f'the mixed batch sends only the unliked row, completes and exits select mode ({reqs})')
+
+    # 11. sequential Unlike batch: one request in flight, duplicate actions ignored, failure rolls back one row only, one toast
+    m = open_daily({'state': {'likes': ['6001', '6002']}, 'fail_likes': ['6002']})
+    base_title = m.wtext.get(m.widgets['label_title'])
+    select_enter(m)
+    page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2'))
+    m.site.reqs.clear(); m.calls = []
+    m.click('ne_like')
+    def lid(sid): return _s32(m.call(PSYMS['ne_liked'], a0=m.cstr(sid), count=1_000_000))
+    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1 and lid('6001') == 0 and lid('6002') == 1,
+           'all marked liked: Unlike starts with only the first row optimistically changed')
+    m.click('ne_like'); m.click('btn_selall'); page_tap(m, text_y(m, 'Song 3'))
+    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1 and m.wtext.get(m.widgets['label_title']) == '2 Selected'
+           and lid('6003') == 0, 'duplicate Like, Select All and row taps are ignored while the batch runs')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the first Unlike request runs')
+    page_tick(m)
+    r1 = [form_dict(q) for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
+    expect(len(r1) == 1 and r1[0].get('trackId') == '6001' and r1[0].get('like') == 'false'
+           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1
+           and lid('6001') == 0 and lid('6002') == 0,
+           f'the first succeeds: the second row starts only when the first result is consumed ({r1})')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the second Unlike request runs')
+    page_tick(m); tt = toasts(m)
+    reqs = [form_dict(q) for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
+    expect([r.get('trackId') for r in reqs] == ['6001', '6002'] and all(r.get('like') == 'false' for r in reqs)
+           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 0
+           and lid('6001') == 0 and lid('6002') == 1 and vis(m, 'btn_selall') == (0, 0)
+           and m.wtext.get(m.widgets['label_title']) == base_title and tt == ['Try Again'],
+           f'a failed row rolls back alone while the earlier success stays; the batch exits with one toast ({reqs}, {tt})')
+
+    # 12. Back during a pending batch cancels unsent rows, restores selection chrome, and lets the in-flight failure roll back
+    m = open_daily({'state': {'likes': ['6001', '6002', '6003']}, 'fail_likes': ['6001']})
+    base_title = m.wtext.get(m.widgets['label_title'])
+    select_enter(m)
+    page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2')); page_tap(m, text_y(m, 'Song 3'))
+    m.site.reqs.clear()
+    m.click('ne_like')
+    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1, 'the batch is pending')
+    m.click('btn_return')
+    expect(vis(m, 'btn_selall') == (0, 0) and vis(m, 'ne_bar') == (0, 0) and m.wtext.get(m.widgets['label_title']) == base_title
+           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1,
+           'Back cancels selection and leaves the in-flight request pending')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len([q for q in m.site.reqs if q['url'].endswith('/api/radio/like')]) == 1,
+           'only the already-sent row runs')
+    page_tick(m)
+    t1 = toasts(m)
+    pending_after = m.call(PSYMS['ne_like_pending'], count=1_000_000)
+    l1, l2, l3 = (_s32(m.call(PSYMS['ne_liked'], a0=m.cstr(x), count=1_000_000)) for x in ('6001', '6002', '6003'))
+    page_tick(m)
+    expect(pending_after == 0 and (l1, l2, l3) == (1, 1, 1) and 'Try Again' in t1 and not toasts(m)
+           and len([q for q in m.site.reqs if q['url'].endswith('/api/radio/like')]) == 1
+           and vis(m, 'btn_selall') == (0, 0),
+           f'cancel stops the unsent rows, the in-flight failure rolls back and toasts once ({l1},{l2},{l3},{t1})')
+
+    # 13. kill switch refuses the batch cleanly and destroying while a batch is pending stays safe
+    m = open_daily({'state': {'likes': ['6001']}})
+    base_title = m.wtext.get(m.widgets['label_title'])
+    select_enter(m)
+    page_tap(m, text_y(m, 'Song 1'))
+    m.site.reqs.clear(); m.present.add('/mnt/mmc/m1plus-off')
+    m.calls = []; m.click('ne_like'); tt = toasts(m)
+    page_tick(m); tt += toasts(m)
+    expect(not [q for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
+           and 'Try Again' in tt and vis(m, 'btn_selall') == (0, 0)
+           and _s32(m.call(PSYMS['ne_liked'], a0=m.cstr('6001'), count=1_000_000)) == 1,
+           f'the kill switch refuses the batch, leaves likes alone, exits and toasts ({tt})')
+    m.present.discard('/mnt/mmc/m1plus-off')
+
+    m = open_daily({'state': {'likes': ['6001', '6002']}})
+    select_enter(m)
+    page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2'))
+    m.click('ne_like')
+    d = m.bound[(m.window, O['EVT_DESTROY'])]
+    m.call(d[0], a0=d[1], a1=0, count=10_000_000)
+    expect(m.call(PSYMS['nemusic_active'], count=200_000) == 0, 'destroying the page during a Like batch cleans up')
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,

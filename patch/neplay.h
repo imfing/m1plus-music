@@ -27,6 +27,7 @@ int ne_likes_ready(void); /* 1 once the current account's liked set loaded (0 un
 unsigned ne_likes_gen(void); /* bumps whenever the liked set or its optimistic state changes */
 void ne_likes_need(const char *uid); /* UI-thread: fetch the liked set once per account when it can */
 int ne_like_pending(void); /* queued playback + browse like requests waiting for an API result */
+void ne_like_quiet(int on); /* suppress the per-request like failure toast (the page's batch toasts once at the end) */
 void ne_play_cache_dropped(const char *song_id); /* cache file removed/evicted: invalidate matching playback slots */
 int ne_like_toggle(void *rec);
 int ne_start_playqueue(int idx);

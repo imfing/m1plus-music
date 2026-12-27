@@ -120,6 +120,7 @@ static struct {
 } ne __attribute__((section(".scratch")));
 
 static char ne_cover_now[128] __attribute__((section(".scratch")));
+static int like_quiet __attribute__((section(".scratch")));
 
 static void ne_play_step_inner(unsigned now_ms);
 static int ne_timer_cb(const void *unused);
@@ -259,6 +260,7 @@ static void like_reset_locked(void) {
     ne.nbrowse = 0;
     memset(ne.blikes, 0, sizeof ne.blikes);
     ne.nblikes = 0;
+    like_quiet = 0;
     if (ne.active && ne.slots)
         for (int i = 0; i < ne.nslots; ++i) ne.slots[i].liked = 0;
     ne.likes_ver++;
@@ -917,7 +919,7 @@ static void process_like_result(ne_result_t *r) {
                 break;
             }
     ne_unlock();
-    if (fail && found) toast_key("Try Again");
+    if (fail && found && !like_quiet) toast_key("Try Again");
 }
 
 static void process_likes_result(ne_result_t *r) {
@@ -1419,7 +1421,7 @@ static int like_toggle_browse(void *rec) {
         ne_lock();
         like_apply_locked(sid, old);
         ne_unlock();
-        toast_key("Try Again");
+        if (!like_quiet) toast_key("Try Again");
         return -1;
     }
     ne_lock();
@@ -1439,6 +1441,12 @@ int ne_like_pending(void) {
     int n = ne.nlikes + ne.nblikes;
     ne_unlock();
     return n;
+}
+
+void ne_like_quiet(int on) {
+    ne_lock();
+    like_quiet = on ? 1 : 0;
+    ne_unlock();
 }
 
 int ne_like_toggle(void *rec) {
@@ -1471,7 +1479,7 @@ int ne_like_toggle(void *rec) {
         ne_lock();
         like_apply_locked(song, old);
         ne_unlock();
-        toast_key("Try Again");
+        if (!like_quiet) toast_key("Try Again");
         return -1;
     }
     ne_lock();
