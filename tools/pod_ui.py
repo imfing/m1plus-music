@@ -3846,6 +3846,7 @@ def build_nemusic_page(page):
     nb.children.append(hidden(Widget('button', NAV_CF_X, 0, NAV_CF_W, NAVBAR_H, [   # the NetEase list pages' View & Sort button (payload shows it and switches ... to its middle piece)
         ('name', 'btn_sort'), ('enable', 'true'), ('style', 'img_btn_style'),
         ('style:pressed:icon', 'pod_nav_sort_down'), ('style:normal:icon', 'pod_nav_sort'), ('style:over:icon', 'pod_nav_sort')])))
+    nb.children[-1].set('dirty_rect_tolerance', str(NAV_ICON_OVERFLOW))   # (added after navbar's loop: its 60 px glyph paints 7 px beyond the slot)
     nb.children.append(_nemusic_search_field())
     nb.children.append(_nemusic_search_clear())
     nb.children.append(selall_button())
