@@ -26,6 +26,8 @@ int ne_queue_refusal(void);
 int ne_queue_add(const ne_row_t *rows, int n, int after);
 /* Takes the completed async queue-add result (0: none; UPNEXT_ADDED or a refusal/error; *after gets 0 Play Next / 1 Play After). */
 int ne_queue_take_result(int *after);
+/* Drops any pending async queue add and its unconsumed result (page destroy / logout reset). */
+void ne_queue_cancel(void);
 unsigned ne_play_gen(void);
 int ne_rec_ours(void *rec);
 int ne_playing_ours(void);

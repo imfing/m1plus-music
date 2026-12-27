@@ -230,6 +230,14 @@ failed request restores that row, with one **Try Again** message if any fail. Ba
 Like/Unlike requests while letting the current one finish. Selection covers only loaded rows and
 never affects local library items.
 
+Tap **...** on a NetEase song row in a playlist, album, artist hot songs, daily songs, search
+Songs or Cached Songs to choose **Play Next** or **Play After**. With nothing playing, the song
+starts a queue; otherwise it goes right after the current song or at the end of the queue (cached
+songs work offline; uncached songs fetch a fresh URL first). Radio, streaming or folder playback,
+DLNA, the kill switch, a full queue or a pending request refuse with a message. Queued NetEase
+rows keep their NetEase cover, lyrics and likes handling and never enter the local library or
+play history.
+
 NetEase music and its cached files do not appear in your local library, Favorites, Recently
 Played, listening history, Queue History or local scrobble log, and **Find Cover & Lyrics** is
 unavailable for it. Line-synced lyrics are fetched and cached under `.m1plus/ne-lyrics/` on the

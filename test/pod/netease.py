@@ -1589,6 +1589,9 @@ class PlayMachine(ListMachine):
         if name == 'rd_running':
             self.calls.append(('rd_running',))
             u.reg_write(UC_MIPS_REG_V0, getattr(self, 'radio', 0) & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if name == 'mclGetPlayType':
+            self.calls.append(('mclGetPlayType',))
+            u.reg_write(UC_MIPS_REG_V0, getattr(self, 'ptype', 0) & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
         if name == '_deque_push_back':
             a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
             rec = bytearray(bytes(u.mem_read(a1, REC_SIZE)))
@@ -6843,10 +6846,10 @@ def cache_tests(ctx):
     expect(any(x.startswith('2 songs') and '1 MB' in x for x in t), f'the Cached Songs footer shows the entry count and total size ({t})')
     page_tap(mc, text_y(mc, 'Artist A')); page_tap(mc, text_y(mc, 'Album'))
     page_tap(mc, text_y(mc, 'Remove A'), x=300)
-    expect(mc.props.get((mc.widgets['rm_card'], 'visible')) == 1 and mc.wtext.get(mc.widgets['rm_label2']) == 'Remove'
-           and mc.props.get((mc.widgets['rm_icon2'], 'image')) == 'pod_ic_remove_red',
+    expect(mc.props.get((mc.widgets['rm_card'], 'visible')) == 1 and mc.wtext.get(mc.widgets['rm_label4']) == 'Remove'
+           and mc.props.get((mc.widgets['rm_icon4'], 'image')) == 'pod_ic_remove_red',
            'a cached row sheet adds Remove with the destructive glyph')
-    page_click(mc, 'rm_item2')
+    page_click(mc, 'rm_item4')
     t = paint_text(mc)
     expect('Remove A' not in t and f'{NE_AUDIO_DIR}/7101.flac' not in mc.fs
            and mc.wtext.get(mc.widgets['label_status']) == 'No Results',
@@ -9645,24 +9648,25 @@ def download_ui_tests(ctx):
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_tap(m, text_y(m, 'Song A'), x=300)
     expect(m.wtext.get(m.widgets['rm_label0']) == 'Play Now' and m.wtext.get(m.widgets['rm_label1']) == 'Like'
-           and m.wtext.get(m.widgets['rm_label2']) == 'Download',
-           f'the track row sheet adds Download after Play Now / Like ({m.wtext.get(m.widgets["rm_label2"])})')
-    page_click(m, 'rm_item2')
+           and m.wtext.get(m.widgets['rm_label2']) == 'Play Next' and m.wtext.get(m.widgets['rm_label3']) == 'Play After'
+           and m.wtext.get(m.widgets['rm_label4']) == 'Download',
+           f'the track row sheet adds Play Next / Play After and Download ({m.wtext.get(m.widgets["rm_label4"])})')
+    page_click(m, 'rm_item4')
     added_toasts = toasts(m)
     expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1
            and m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_QUEUED
            and 'Downloading 1 song' in added_toasts,
            f'the row Download action queues that song ({added_toasts})')
     page_tap(m, text_y(m, 'Song A'), x=300)
-    expect(m.wtext.get(m.widgets['rm_label2']) == 'Pause Download' and m.wtext.get(m.widgets['rm_label3']) == 'Cancel Download',
-           f'a queued row offers Pause Download and Cancel Download ({m.wtext.get(m.widgets["rm_label2"])}, {m.wtext.get(m.widgets["rm_label3"])})')
-    page_click(m, 'rm_item2')
+    expect(m.wtext.get(m.widgets['rm_label4']) == 'Pause Download' and m.wtext.get(m.widgets['rm_label5']) == 'Cancel Download',
+           f'a queued row offers Pause Download and Cancel Download ({m.wtext.get(m.widgets["rm_label4"])}, {m.wtext.get(m.widgets["rm_label5"])})')
+    page_click(m, 'rm_item4')
     expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_PAUSED, 'Pause Download pauses the row')
     page_tap(m, text_y(m, 'Song A'), x=300)
-    expect(m.wtext.get(m.widgets['rm_label2']) == 'Resume Download', 'a paused row offers Resume Download')
-    page_click(m, 'rm_item2')
+    expect(m.wtext.get(m.widgets['rm_label4']) == 'Resume Download', 'a paused row offers Resume Download')
+    page_click(m, 'rm_item4')
     expect(m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_QUEUED, 'Resume Download requeues the row')
-    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item3')
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item5')
     expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 0, 'Cancel Download removes the queued row')
     # playlist-level Download in the "..." popup queues all playable rows (Song A + Song B; Song A is already cached? use new queue)
     page_click(m, 'btn_return'); page_click(m, 'btn_return')
@@ -9717,7 +9721,7 @@ def download_ui_tests(ctx):
     _drain_likes(m)
     page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
-    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item2')
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item4')
     page_click(m, 'btn_return'); page_click(m, 'btn_return')
     page_tap(m, text_y(m, 'Downloads'))
     m.call(PSYMS['ne_dl_step'], a0=1000, count=80_000_000); m.call(PSYMS['ne_api_step'], count=200_000_000)
@@ -9731,7 +9735,7 @@ def download_ui_tests(ctx):
     page_click(m, 'btn_return')
     page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Daily Recommendations'))
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
-    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item2')
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item4')
     redl_toasts = toasts(m)
     expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1
            and m.call(PSYMS['ne_dl_state'], a0=m.cstr('1001'), count=1_000_000) == NE_DL_QUEUED
@@ -10204,9 +10208,9 @@ def cached_group_tests(ctx):
     expect(order(m, ['Artist A', 'Artist B', 'Artist C', 'Unknown']) == ['Artist C', 'Artist B', 'Artist A', 'Unknown'],
            'Recent keeps recency order distinct from Most Played')
     hit(m, 'Artist A'); hit(m, 'Zeta Album')
-    page_tap(m, text_y(m, 'Zeta'), x=300); page_click(m, 'rm_item2')
+    page_tap(m, text_y(m, 'Zeta'), x=300); page_click(m, 'rm_item4')
     expect('Zeta' not in paint_text(m) and 'Alpha' in paint_text(m), 'removing one song rebuilds the album song list')
-    page_tap(m, text_y(m, 'Alpha'), x=300); page_click(m, 'rm_item2')
+    page_tap(m, text_y(m, 'Alpha'), x=300); page_click(m, 'rm_item4')
     expect(paint_text(m) == []
            and m.wtext.get(m.widgets['label_status']) == 'No Results',
            'removing the last song shows sort chips and No Results on the album page')
@@ -10252,7 +10256,7 @@ def cached_group_tests(ctx):
     expect(oldmax > 0, f'the album list can scroll ({oldmax})')
     m.props[(m.sv, 'yoffset')] = oldmax; m.setword(m.sv + O['SC_YOFF'], oldmax)
     page_tap(m, text_y(m, 'Album 7', off=oldmax), off=oldmax)
-    page_tap(m, text_y(m, 'Track 7'), x=300); page_click(m, 'rm_item2')
+    page_tap(m, text_y(m, 'Track 7'), x=300); page_click(m, 'rm_item4')
     page_click(m, 'btn_return')
     newmax = m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H']) - O['GRID_VIEW_H']
     expect(newmax < oldmax and m.props.get((m.sv, 'yoffset')) == newmax,
@@ -12049,6 +12053,234 @@ def upnext_tests(ctx):
     m.call(PSYMS['ne_play_step'], a0=1100, count=120_000_000)
     expect(qpaths(m)[2] == 'https://m7.music.126.net/5002.flac' and take(m) == (ADDED, 0),
            f'only the new generation result inserts its row ({qpaths(m)})')
+
+    # ------------------------------------------------------------------ Task 3: row menu integration and page timer
+    import pod_i18n
+    import awtk_ui
+
+    def pvis(m, name):
+        return m.props.get((m.widgets[name], 'visible'), 0) == 1
+
+    def menu_labels(m):
+        return [m.wtext.get(m.widgets[f'rm_label{i}']) for i in range(6) if pvis(m, f'rm_item{i}')]
+
+    def qpage_route(state=None, url_extra=None, url_fail=False):
+        base = _page_route(state)
+        def ans(req):
+            if req['url'].endswith('/api/song/enhance/player/url/v1'):
+                ids = _url_ids(req)
+                if url_fail:
+                    return _url_answer(ids, extra={ids[0]: {'freeTrialInfo': {'start': 0, 'end': 30}}})
+                return _url_answer(ids, extra=url_extra)
+            return base(req)
+        return ans
+
+    def daily_page(state=None, cached=(), route=None):
+        m = page_m([route if route is not None else qpage_route(state)], logged=True)
+        if cached:
+            cache_rows(m, cached)
+        expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the page opens for row-menu tests')
+        page_tick(m)
+        _drain_likes(m)
+        page_tap(m, text_y(m, 'Recommendations'))
+        page_tap(m, text_y(m, 'Daily Recommendations'))
+        expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Daily Recommendations loads for the row-menu tests')
+        page_tick(m)
+        return m
+
+    def local_playing(m):
+        recs = [m.record(path=f'/mnt/mmc/q/{i}.flac', title=f'Local {i}', name=f'{i}.flac', rid=100 + i) for i in range(2)]
+        m.play(recs, 0); m.play_status = 2; m.ptype = 0
+
+    # the sheet asset has six rows and two hairlines, and the new labels exist in all 13 languages
+    tree = awtk_ui.parse(open(os.path.join(WORK, 'rootfs/release/assets/default/raw/ui/m1plus_nemusic.bin'), 'rb').read())
+    expect(all(tree.find(f'rm_item{i}') is not None for i in range(6)) and tree.find('rm_hair0') is not None and tree.find('rm_hair1') is not None
+           and tree.find('rm_card') is not None and tree.find('rm_card').get('style:normal:bg_image') == 'pc_sheet6'
+           and os.path.isfile(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx/pc_sheet6.png'))
+           and all(len(pod_i18n.TEXT[k]) == 13 for k in ('Play Now', 'Like', 'Unlike', 'Play Next', 'Play After', 'Download', 'Pause Download',
+                                                           'Resume Download', 'Cancel Download')),
+           'the NetEase sheet asset holds six rows and two hairlines, and the action labels cover all 13 languages')
+
+    # 1. browse song list: Play Now / Like | Play Next / Play After | Download, then clicks insert and toast
+    m = daily_page({'likes': ['1001']}, cached=[1001, 1002])
+    local_playing(m)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(pvis(m, 'rm_card') and menu_labels(m) == ['Play Now', 'Unlike', 'Play Next', 'Play After', 'Download']
+           and m.props.get((m.widgets['rm_icon2'], 'image')) == 'rm_ic_next'
+           and m.props.get((m.widgets['rm_icon3'], 'image')) == 'rm_ic_after'
+           and m.props.get((m.widgets['rm_card'], 'style:normal:bg_image')) == 'pc_sheet5'
+           and m.props.get((m.widgets['rm_card'], 'h')) == 250
+           and pvis(m, 'rm_hair0') and m.props.get((m.widgets['rm_hair0'], 'y')) == 100
+           and pvis(m, 'rm_hair1') and m.props.get((m.widgets['rm_hair1'], 'y')) == 200
+           and not pvis(m, 'rm_item5'),
+           f'a song row sheet groups Play Now / Like, Play Next / Play After and Download with two hairlines ({menu_labels(m)})')
+    m.calls = []
+    page_click(m, 'rm_item2')
+    q = qlist(m)
+    expect(not pvis(m, 'rm_card') and toasts(m) == ['Playing Next']
+           and qpaths(m) == ['/mnt/mmc/q/0.flac', f'{NE_AUDIO_DIR}/1001.flac', '/mnt/mmc/q/1.flac']
+           and m.call(PSYMS['ne_rec_ours'], a0=q[1], count=1_000_000) == 1
+           and m.call(PSYMS['ne_rec_liked'], a0=q[1], count=1_000_000) == 1
+           and not any(q0['url'].endswith('/api/song/enhance/player/url/v1') for q0 in m.site.reqs),
+           f'Play Next closes the sheet, inserts the cached row after the playing song and toasts Playing Next ({qpaths(m)}, {toasts(m)})')
+    page_tap(m, text_y(m, 'Song B'), x=300)
+    m.calls = []
+    page_click(m, 'rm_item3')
+    q = qlist(m)
+    expect(toasts(m) == ['Added to Queue'] and qpaths(m)[-1] == f'{NE_AUDIO_DIR}/1002.flac'
+           and m.call(PSYMS['ne_rec_ours'], a0=q[-1], count=1_000_000) == 1
+           and m.call(PSYMS['ne_rec_liked'], a0=q[-1], count=1_000_000) == 0
+           and not m.fav_rows and not m.pl_rows,
+           f'Play After appends the cached row, toasts Added to Queue and keeps account likes/isolation ({qpaths(m)}, {toasts(m)})')
+
+    # 2. Cached Songs shows the actions offline (signed out) and inserts its cached row
+    m = page_m([], logged=False)
+    cache_rows(m, [7001])
+    m.wifi = -1
+    page_open(m); page_tap(m, text_y(m, 'Cached Songs'))
+    page_tap(m, text_y(m, 'Artist 7001')); page_tap(m, text_y(m, 'Album 7001'))
+    local_playing(m)
+    page_tap(m, text_y(m, 'Cached 7001'), x=300)
+    expect(pvis(m, 'rm_card') and menu_labels(m) == ['Play Now', 'Like', 'Play Next', 'Play After', 'Remove']
+           and m.props.get((m.widgets['rm_card'], 'style:normal:bg_image')) == 'pc_sheet5'
+           and m.props.get((m.widgets['rm_hair0'], 'y')) == 100 and m.props.get((m.widgets['rm_hair1'], 'y')) == 200,
+           f'a Cached Songs row sheet offers Play Next / Play After before Remove ({menu_labels(m)})')
+    m.calls = []
+    page_click(m, 'rm_item2')
+    q = qlist(m); tt = toasts(m); ours = m.call(PSYMS['ne_rec_ours'], a0=q[1], count=1_000_000)
+    expect(tt == ['Playing Next'] and qpaths(m)[1] == f'{NE_AUDIO_DIR}/7001.flac'
+           and ours == 1 and not m.site.reqs,
+           f'Cached Songs Play Next inserts offline without a network request ({qpaths(m)}, {tt}, ours={ours}, reqs={m.site.reqs})')
+
+    # 3. Search Songs shows Play Next / Play After
+    def search_route():
+        base = _page_route()
+        def ans(req):
+            if req['url'].endswith('/api/search/get'):
+                return _body({'code': 200, 'result': {'songs': [
+                    {'id': 8801, 'name': 'Search Song', 'ar': [{'name': 'Artist'}], 'al': {'name': 'Album', 'picUrl': 'https://p1.music.126.net/s'},
+                     'dt': 1000, 'fee': 0}], 'hasMore': False}})
+            return base(req)
+        return ans
+
+    m = _open_logged(search_route())
+    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+    page_tap(m, text_y(m, 'Search'))
+    kb = m.trap_log[-1]
+    m.call(kb[4], a0=m.cstr('query'), count=80_000_000)
+    sx, sy, sw, sh = next(r for t, r in page_paint(m)[0] if t == 'Songs' and r[3] == 26)
+    page_tap(m, sy + sh // 2, x=sx + sw // 2)
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the search Songs request runs')
+    page_tick(m)
+    local_playing(m)
+    page_tap(m, text_y(m, 'Search Song'), x=300)
+    expect(pvis(m, 'rm_card') and menu_labels(m) == ['Play Now', 'Like', 'Play Next', 'Play After', 'Download'],
+           f'a search Songs row offers Play Next / Play After ({menu_labels(m)})')
+
+    # 4. Downloads has its own sheet without Play Next / After
+    m = page_m([], logged=False)
+    dlrows = _rows_buf(m, _specs([1001]))
+    expect(_s32(m.call(PSYMS['ne_dl_add'], a0=dlrows, a1=1, count=10_000_000)) == 1, 'a download queues for the Downloads row test')
+    page_open(m); page_tap(m, text_y(m, 'Downloads'))
+    page_tap(m, text_y(m, 'Song 1001'), x=300)
+    expect(pvis(m, 'rm_card') and menu_labels(m) == ['Pause Download', 'Cancel Download']
+           and not pvis(m, 'rm_item2') and m.props.get((m.widgets['rm_card'], 'style:normal:bg_image')) == 'pc_sheet2',
+           f'Downloads keeps its Download/Cancel sheet without Play Next / Play After ({menu_labels(m)})')
+
+    # 5. refused states hide Play Next / Play After, and direct calls map to the existing toast keys
+    for label, prep in (('Radio', lambda mm: setattr(mm, 'radio', 1)),
+                        ('stream play type', lambda mm: setattr(mm, 'ptype', 2)),
+                        ('folder play type', lambda mm: setattr(mm, 'ptype', 1)),
+                        ('DLNA', lambda mm: mm.setword(pod.DATA['DMR_SERVERFLAG'][0], 1)),
+                        ('kill switch', lambda mm: mm.present.add('/mnt/mmc/m1plus-off'))):
+        m = daily_page(cached=[1001])
+        local_playing(m); prep(m)
+        page_tap(m, text_y(m, 'Song A'), x=300)
+        expect(pvis(m, 'rm_card') and menu_labels(m) == ['Play Now', 'Like', 'Download']
+               and m.props.get((m.widgets['rm_card'], 'style:normal:bg_image')) == 'pc_sheet3'
+               and pvis(m, 'rm_hair0') and not pvis(m, 'rm_hair1')
+               and not pvis(m, 'rm_item3'),
+               f'{label}: refused state omits Play Next / Play After from the sheet ({menu_labels(m)})')
+
+    for label, prep, want in (('Radio', lambda mm: setattr(mm, 'radio', 1), 'Not available while streaming'),
+                              ('DLNA', lambda mm: mm.setword(pod.DATA['DMR_SERVERFLAG'][0], 1), 'Not available while DLNA is on'),
+                              ('kill switch', lambda mm: mm.present.add('/mnt/mmc/m1plus-off'), 'Try Again')):
+        m = daily_page(cached=[1001])
+        local_playing(m)
+        page_tap(m, text_y(m, 'Song A'), x=300)
+        prep(m)
+        before = qpaths(m); m.calls = []
+        page_click(m, 'rm_item2')
+        expect(not pvis(m, 'rm_card') and qpaths(m) == before and toasts(m) == [want],
+               f'{label} at click time refuses the insert and toasts {want!r} ({toasts(m)})')
+
+    # 6. async menu action: one pending request, duplicate click is busy, session timer completes, page timer toasts
+    m = daily_page()
+    local_playing(m)
+    ptick = m.timers[-1][0]
+    before = qpaths(m)
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    m.site.reqs.clear(); m.calls = []
+    page_click(m, 'rm_item2')
+    tt = toasts(m)
+    expect(not pvis(m, 'rm_card') and qpaths(m) == before and tt == [] and m.thread is not None and not m.site.reqs
+           and any(ms == 500 for _, ms in m.timers),
+           f'Play Next on an uncached row closes the sheet, waits for the session timer and sends one URL request ({tt}, {m.site.reqs})')
+    page_tap(m, text_y(m, 'Song A'), x=300)
+    expect(menu_labels(m)[:4] == ['Play Now', 'Like', 'Play Next', 'Play After'], 'the menu still opens while the URL request is pending')
+    m.calls = []
+    page_click(m, 'rm_item2')
+    expect(toasts(m) == ['Try Again'] and qpaths(m) == before, 'a duplicate Play Next while pending is refused with Try Again')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len(m.site.reqs) == 1
+           and _url_ids(m.site.reqs[0]) == ['1001'], 'only one URL request was queued for the pending action')
+    st_cb = next(cb for cb, ms in m.timers if cb != ptick and ms == 500)
+    m.call(st_cb, a0=0, count=120_000_000)
+    m.calls = []
+    m.call(ptick, a0=0, count=120_000_000)
+    expect(qpaths(m) == ['/mnt/mmc/q/0.flac', 'https://m7.music.126.net/1001.flac', '/mnt/mmc/q/1.flac']
+           and toasts(m) == ['Playing Next'],
+           f'the session timer completes the insert and the page timer toasts Playing Next ({qpaths(m)}, {toasts(m)})')
+    expect(m.call(PSYMS['ne_queue_take_result'], a0=0, count=1_000_000) == 0, 'the page timer consumed the async result')
+
+    # async failure clears pending and toasts Try Again without changing the queue
+    m = daily_page(route=qpage_route(url_fail=True))
+    local_playing(m)
+    ptick = m.timers[-1][0]
+    before = qpaths(m)
+    page_tap(m, text_y(m, 'Song A'), x=300); m.calls = []; page_click(m, 'rm_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing URL job runs')
+    st_cb = next(cb for cb, ms in m.timers if cb != ptick and ms == 500)
+    m.call(st_cb, a0=0, count=120_000_000)
+    m.calls = []
+    m.call(ptick, a0=0, count=120_000_000)
+    expect(qpaths(m) == before and toasts(m) == ['Try Again']
+           and m.call(PSYMS['ne_queue_take_result'], a0=0, count=1_000_000) == 0,
+           f'an async queue failure toasts Try Again, removes no row and clears pending ({qpaths(m)}, {toasts(m)})')
+
+    # 7. destroy and logout reset pending UI state (ne_queue_cancel)
+    m = daily_page()
+    local_playing(m)
+    before = qpaths(m)
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the pending URL job runs before destroy')
+    d = m.bound[(m.window, O['EVT_DESTROY'])]
+    m.call(d[0], a0=d[1], a1=0, count=10_000_000)
+    m.call(PSYMS['ne_play_step'], a0=1000, count=120_000_000)
+    expect(qpaths(m) == before and m.call(PSYMS['ne_queue_take_result'], a0=0, count=1_000_000) == 0,
+           'destroying the page cancels the pending queue add and drains its result')
+
+    m = daily_page()
+    local_playing(m)
+    ptick = m.timers[-1][0]
+    before = qpaths(m)
+    page_tap(m, text_y(m, 'Song A'), x=300); page_click(m, 'rm_item2')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the pending URL result is queued before logout')
+    m.site.answers = [{'rc': 0, 'code': 200, 'body': b'{"code":200}'}]
+    m.call(PSYMS['ne_api_logout'], a0=77, count=2_000_000)
+    expect(m.call(PSYMS['ne_api_step'], count=100_000_000) == 1, 'the logout job runs')
+    m.call(ptick, a0=0, count=120_000_000)
+    expect(qpaths(m) == before and m.call(PSYMS['ne_queue_take_result'], a0=0, count=1_000_000) == 0,
+           'a logout/auth reset cancels the pending queue add and clears the result')
 
 
 SECTIONS = [registry_tests, qr_tests, parse_tests, cookie_tests, format_tests, http_tests, api_tests, artist_tests, login_tests, login_ui_tests,

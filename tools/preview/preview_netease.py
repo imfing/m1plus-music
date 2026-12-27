@@ -6,7 +6,7 @@
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
 with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the search result categories (the top-navbar search field between Back and Now Playing, no exterior X, the Artists / Albums / Songs / Playlists chips directly below it, rows and Songs-only pills), the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1 (Favorites first), the chart category page,
-a chart list (names, update frequencies and covers), a playlist's tracks, playlist and album Grid/List views with the navbar View & Sort button, the album Title A-Z list (section headers and rail), the shared view-sort card on playlists and song lists (Grid/List, Default/Title/Tracks/Plays or Select/Default/Title/Artist/Album with the ticked direction line), song-list selection mode (26 px marks, marked-row tint, shifted rows, "2 Selected", Select All and the Download/Like bar),
+a chart list (names, update frequencies and covers), a playlist's tracks, playlist and album Grid/List views with the navbar View & Sort button, the album Title A-Z list (section headers and rail), the shared view-sort card on playlists and song lists (Grid/List, Default/Title/Tracks/Plays or Select/Default/Title/Artist/Album with the ticked direction line), song-list selection mode (26 px marks, marked-row tint, shifted rows, "2 Selected", Select All and the Download/Like bar), the six-row song sheet (Play Now / Like | Play Next / Play After | Pause Download / Cancel Download with its two group hairlines),
 the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, the liked-row stars and Favorites list (no stars) plus Cached Songs tracks, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
@@ -444,6 +444,25 @@ def _selection(s):
     return im
 
 
+def _row_sheet(s):
+    """The NetEase song row sheet (patch/nepage.c np_open_rowmenu + patch/rowmenu.c): the 6-row glass card with the group
+    hairlines after Like and Play After; Play Now / Like | Play Next / Play After | Pause Download / Cancel Download."""
+    im = _tracks(s)
+    im.alpha_composite(Image.new('RGBA', im.size, (0, 0, 0, 0x82)))
+    rows = (('Play Now', 'rm_ic_pplay'), ('Unlike', 'rm_ic_fav'), ('Play Next', 'rm_ic_next'),
+            ('Play After', 'rm_ic_after'), ('Pause Download', 'pod_ic_pause'), ('Cancel Download', 'rm_ic_cxdl'))
+    rh = O['PM_ROW_H']; y0 = H - len(rows) * rh
+    im.alpha_composite(s.img('pc_sheet%d' % len(rows)), (0, y0))
+    for i, (label, glyph) in enumerate(rows):
+        y = y0 + i * rh
+        if i in (2, 4):
+            im.alpha_composite(Image.new('RGBA', (W, 1), (255, 255, 255, 0x22)), (0, y))
+        g = s.img(glyph)
+        im.alpha_composite(g, (14, y + (rh - g.height) // 2))
+        s.text(im, 48, y + rh / 2, tr(s, label), 18, INK)
+    return im
+
+
 def _cached(s):
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
     _title(s, im, tr(s, 'Cached Songs'))
@@ -533,6 +552,7 @@ def main():
         ('netease-view-sort-card', _view_sort_playlists(s)),
         ('netease-songs-sort-card', _view_sort_songs(s)),
         ('netease-selection', _selection(s)),
+        ('netease-row-sheet', _row_sheet(s)),
         ('netease-mymusic', _mymusic(s)),
         ('netease-chart-categories', _chart_categories(s)),
         ('netease-charts', _charts(s)),

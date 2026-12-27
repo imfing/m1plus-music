@@ -11,6 +11,7 @@
 #include "libsrc.h"
 #include "keyboard.h"
 #include "rowmenu.h"
+#include "upnext.h"
 #include "covercache.h"
 #include "viewsort.h"
 #include "azlist.h"
@@ -183,6 +184,7 @@ static struct {
     char search[KB_MAX + 1];
     int search_cat;
     int like_wait, like_idx[8], nlike_idx;
+    int qpending;
     int album_sub_pending;
     unsigned album_sub_gen, album_sub_at;
     int album_unsub_pending;
@@ -2745,21 +2747,75 @@ static void np_clear_cached(void) {
     np_redraw();
 }
 
+enum {
+    NP_RM_PLAY = 0,
+    NP_RM_LIKE = 1,
+    NP_RM_REMOVE = 2,
+    NP_RM_DL = 3,
+    NP_RM_DLCANCEL = 4,
+    NP_RM_NEXT = 5,
+    NP_RM_AFTER = 6,
+};
+
+static void np_queue_toast(int r, int after) {
+    if (r == UPNEXT_ADDED) {
+        pod_toast(TR(after ? "Added to Queue" : "Playing Next"));
+        return;
+    }
+    if (!r || r == UPNEXT_STARTED || r == NE_QUEUE_PENDING) return;
+    if (r == NE_QUEUE_NOWIFI) {
+        pod_toast(TR("Connect to Wi-Fi first"));
+        return;
+    }
+    if (r == NE_QUEUE_NOCLOCK) {
+        pod_toast(TR("Set the date first"));
+        return;
+    }
+    if (r == NE_QUEUE_NOCERT) {
+        pod_toast(TR("Certificates missing"));
+        return;
+    }
+    if (r == NE_QUEUE_AUTH) {
+        pod_toast(TR("Could not sign in"));
+        return;
+    }
+    if (r == NE_QUEUE_BLOCKED) {
+        pod_toast(TR("NetEase requested verification. Import a cookie file."));
+        return;
+    }
+    if (r == NE_QUEUE_FAILED || r == NE_QUEUE_BUSY || r == NE_QUEUE_OFF) {
+        pod_toast(TR("Try Again"));
+        return;
+    }
+    rowmenu_upnext_toast(r, after);
+}
+
 static void np_on_rowmenu(int row, int act) {
     if (row < 0 || row >= np.rows.n) return;
     int raw = np_display_raw(row);
     if (raw < 0 || raw >= np.rows.n) return;
     ne_row_t copy = np.rows.v[raw];
-    if (act == 0)
+    if (act == NP_RM_PLAY)
         np_activate_row(row);
-    else if (act == 1)
+    else if (act == NP_RM_LIKE)
         np_toggle_like(row);
-    else if (act == 2)
+    else if (act == NP_RM_REMOVE)
         np_remove_cached_row(row);
-    else if (act == 3)
+    else if (act == NP_RM_DL)
         np_dl_toggle(&copy);
-    else if (act == 4)
+    else if (act == NP_RM_DLCANCEL)
         np_dl_cancel(copy.id);
+    else if (act == NP_RM_NEXT || act == NP_RM_AFTER) {
+        if (!np_is_song_row(&copy) || np_is_downloads_page()) return;
+        int after = act == NP_RM_AFTER ? 1 : 0;
+        int qr = ne_queue_add(&copy, 1, after);
+        if (qr == NE_QUEUE_PENDING)
+            np.qpending = 1;
+        else {
+            np.qpending = 0;
+            np_queue_toast(qr, after);
+        }
+    }
 }
 
 static void np_open_rowmenu(int r) {
@@ -2770,13 +2826,21 @@ static void np_open_rowmenu(int r) {
     if (raw < 0 || raw >= np.rows.n || !np_is_track_row(&np.rows.v[raw])) return;
     ne_row_t *cur = &np.rows.v[raw];
     int liked = np_row_liked(cur);
+    int can_queue = ne_queue_refusal() == 0 && np_is_song_row(cur);
+    rowmenu_row_t brk = RM_GROUP;
     if (np_is_cached_page()) {
-        rowmenu_row_t rows[3] = {
-            {"Play Now", "rm_ic_pplay", 0},
-            {liked ? "Unlike" : "Like", "rm_ic_fav", 1},
-            {"Remove", "pod_ic_remove_red", 2},
-        };
-        rowmenu_open_rows(&np.rm, r, rows, 3, np_on_rowmenu);
+        rowmenu_row_t rows[8];
+        int n = 0;
+        rows[n++] = (rowmenu_row_t){"Play Now", "rm_ic_pplay", NP_RM_PLAY};
+        rows[n++] = (rowmenu_row_t){liked ? "Unlike" : "Like", "rm_ic_fav", NP_RM_LIKE};
+        if (can_queue) {
+            rows[n++] = brk;
+            rows[n++] = (rowmenu_row_t){"Play Next", "rm_ic_next", NP_RM_NEXT};
+            rows[n++] = (rowmenu_row_t){"Play After", "rm_ic_after", NP_RM_AFTER};
+        }
+        rows[n++] = brk;
+        rows[n++] = (rowmenu_row_t){"Remove", "pod_ic_remove_red", NP_RM_REMOVE};
+        rowmenu_open_rows(&np.rm, r, rows, n, np_on_rowmenu);
         np.dirty = 1;
         return;
     }
@@ -2784,40 +2848,50 @@ static void np_open_rowmenu(int r) {
     if (np_is_downloads_page()) {
         const char *text = "Download", *icon = "rm_ic_dl";
         if (st == NE_DL_QUEUED || st == NE_DL_ACTIVE) {
-            text = "Pause Download", icon = "pod_ic_pause";
+            text = "Pause Download";
+            icon = "pod_ic_pause";
         } else if (st == NE_DL_PAUSED) {
-            text = "Resume Download", icon = "pod_ic_play";
+            text = "Resume Download";
+            icon = "pod_ic_play";
         } else if (st == NE_DL_FAILED) {
-            text = "Retry", icon = "rm_ic_dl";
+            text = "Retry";
+            icon = "rm_ic_dl";
         }
         rowmenu_row_t rows[2] = {
-            {text, icon, 3},
-            {"Cancel Download", "rm_ic_cxdl", 4},
+            {text, icon, NP_RM_DL},
+            {"Cancel Download", "rm_ic_cxdl", NP_RM_DLCANCEL},
         };
         rowmenu_open_rows(&np.rm, r, rows, 2, np_on_rowmenu);
         np.dirty = 1;
         return;
     }
-    rowmenu_row_t rows[4] = {
-        {"Play Now", "rm_ic_pplay", 0},
-        {liked ? "Unlike" : "Like", "rm_ic_fav", 1},
-        {"Download", "rm_ic_dl", 3},
-        {"Cancel Download", "rm_ic_cxdl", 4},
-    };
-    int n = 3;
-    if (st == NE_DL_QUEUED || st == NE_DL_ACTIVE) {
-        rows[2].text = "Pause Download";
-        rows[2].glyph = "pod_ic_pause";
-        n = 4;
-    } else if (st == NE_DL_PAUSED) {
-        rows[2].text = "Resume Download";
-        rows[2].glyph = "pod_ic_play";
-        n = 4;
-    } else if (st == NE_DL_FAILED) {
-        rows[2].text = "Retry";
-        rows[2].glyph = "rm_ic_dl";
-        n = 4;
+    rowmenu_row_t rows[8];
+    int n = 0;
+    rows[n++] = (rowmenu_row_t){"Play Now", "rm_ic_pplay", NP_RM_PLAY};
+    rows[n++] = (rowmenu_row_t){liked ? "Unlike" : "Like", "rm_ic_fav", NP_RM_LIKE};
+    if (can_queue) {
+        rows[n++] = brk;
+        rows[n++] = (rowmenu_row_t){"Play Next", "rm_ic_next", NP_RM_NEXT};
+        rows[n++] = (rowmenu_row_t){"Play After", "rm_ic_after", NP_RM_AFTER};
     }
+    rows[n++] = brk;
+    const char *text = "Download", *icon = "rm_ic_dl";
+    int downloading = 0;
+    if (st == NE_DL_QUEUED || st == NE_DL_ACTIVE) {
+        text = "Pause Download";
+        icon = "pod_ic_pause";
+        downloading = 1;
+    } else if (st == NE_DL_PAUSED) {
+        text = "Resume Download";
+        icon = "pod_ic_play";
+        downloading = 1;
+    } else if (st == NE_DL_FAILED) {
+        text = "Retry";
+        icon = "rm_ic_dl";
+        downloading = 1;
+    }
+    rows[n++] = (rowmenu_row_t){text, icon, NP_RM_DL};
+    if (downloading) rows[n++] = (rowmenu_row_t){"Cancel Download", "rm_ic_cxdl", NP_RM_DLCANCEL};
     rowmenu_open_rows(&np.rm, r, rows, n, np_on_rowmenu);
     np.dirty = 1;
 }
@@ -3811,6 +3885,8 @@ static int np_on_back(void *ctx, void *e) {
 
 static void np_session_reset(int clear) {
     np_view_reset();
+    np.qpending = 0;
+    ne_queue_cancel();
     if (clear) {
         np.cache_dirty = 0;
         np.cache_ok = 0;
@@ -3927,6 +4003,8 @@ static int neg_on_destroy(void *ctx, void *e) {
     if (np.rows.v) ne_rows_free(&np.rows);
     np_order_free();
     np_batch_cancel();
+    np.qpending = 0;
+    ne_queue_cancel();
     m1_sel_free(&np.sel);
     grid_free(&np.g);
     grid_free(&np.gg);
@@ -4292,6 +4370,15 @@ static int neg_tick(const void *timer) {
     np_retime(NE_PAGE_MS);
     unsigned now = (unsigned)time_now_ms();
     if (!ne_play_timer_active()) ne_play_step(now);
+    {
+        int qafter = 0;
+        int qr = ne_queue_take_result(&qafter);
+        if (qr) {
+            np.qpending = 0;
+            np_queue_toast(qr, qafter);
+            np.dirty = 1;
+        }
+    }
     if (np.account_pending && np.account_deadline && (int)(now - np.account_deadline) >= 0) {
         ne_api_drop(NE_KIND_ACCOUNT, np.account_gen);
         np.account_pending = 0;

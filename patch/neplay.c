@@ -1068,6 +1068,15 @@ int ne_queue_take_result(int *after) {
     return code;
 }
 
+void ne_queue_cancel(void) {
+    ne_lock();
+    if (ne.qpend.active) qpend_free_locked();
+    ne.qres_code = 0;
+    ne.qres_after = 0;
+    ne_unlock();
+    ne_timer_update();
+}
+
 /* Play Next (after == 0) / Play After (after != 0) for NetEase rows: cached rows insert synchronously into the playing
  * queue; rows with any uncached song use one pending URL request at a time. No active playing queue starts the rows. */
 int ne_queue_add(const ne_row_t *rows, int n, int after) {
