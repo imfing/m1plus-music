@@ -9,6 +9,7 @@
 typedef struct {
     void *bmp; /* NULL until the first picture (or when it could not be made) */
     unsigned char size, r; /* the picture's side and corner radius in px; 0: MB_ART / MB_ART_R */
+    unsigned char tile; /* COVER_REAL, or COVER_PLACE_* of the theme bmp's p_default was decoded in */
     unsigned char corner[MB_ART_RMAX * MB_ART_RMAX]; /* the top left corner's coverage outside the arc, 0..255 */
     unsigned fkey; /* the hash of the /tmp cover file the picture was made from, 0 when it was not */
     int settle; /* ticks left that read the /tmp file again */

@@ -1516,6 +1516,24 @@ void lvu_glyph_clear(void) {
     }
 }
 
+void lvu_relight(int light, int tinted, int accent_id, unsigned accent) {
+    lv_obj_t *scr;
+    if (!core.disp) return;
+    lvu_host.light = light;
+    lvu_host.tinted = tinted;
+    lvu_host.accent_id = accent_id;
+    lvu_host.accent = accent;
+    pal_init();
+    core.pics = 0;
+    scr = lv_screen_active();
+    if (scr) {
+        if (lv_obj_get_style_bg_opa(scr, 0) > LV_OPA_TRANSP) lv_obj_set_style_bg_color(scr, lvu_rgb(lvu_pal.bg), 0);
+        lv_obj_invalidate(scr);
+    }
+    if (tst.on && tst.obj) lv_obj_invalidate(tst.obj);
+    if (vhud.on && vhud.obj) lv_obj_invalidate(vhud.obj);
+}
+
 int lvu_open(const lvu_page *page) {
     lv_obj_t *scr;
     int i, ok = 1;

@@ -51,6 +51,8 @@ typedef struct {
     unsigned poll_at;
     unsigned *frame, *tex; /* frame: 320x276 or 320x400; tex: LCF_SLOTS + 1 (last is placeholder) */
     int slot_album[LCF_SLOTS]; /* album + 1, 0 empty */
+    unsigned char slot_blank[LCF_SLOTS]; /* it has the placeholder */
+    int light; /* the theme the placeholder was decoded in */
     int dir, seen, drawn, drawn_c, drawn_frac;
     unsigned drawn_bg;
     int scrubbing, play_at, bub_small;
@@ -190,6 +192,15 @@ static int lcf_wanted(int c, int k) {
     return lcf_around(c, (k & 1 ? d : -d) * ((k + 1) / 2));
 }
 
+/* The placeholder in the theme as it is, in the slots that show it too. */
+static void lcf_place(void) {
+    int i;
+    lcf.light = pal_light();
+    cc_decode(lcf.win, LCF_PLACEHOLDER, 0, ART_SIZE, 0, lcf_place_px());
+    for (i = 0; i < LCF_SLOTS; ++i)
+        if (lcf.slot_album[i] && lcf.slot_blank[i]) memcpy(lcf_slot_px(i), lcf_place_px(), LCF_TEXELS * 4);
+}
+
 static int lcf_resident(int a) {
     int i;
     for (i = 0; i < LCF_SLOTS; ++i)
@@ -213,8 +224,8 @@ static void lcf_decode_slot(int a, int c) {
         if (m1_abs(lcf.slot_album[i] - 1 - c) > far) far = m1_abs(lcf.slot_album[i] - 1 - c), slot = i;
     }
     if (slot < 0) return;
-    if (!file || !cc_decode(lcf.win, file, 1, ART_SIZE, 0, lcf_slot_px(slot)))
-        memcpy(lcf_slot_px(slot), lcf_place_px(), LCF_TEXELS * 4);
+    lcf.slot_blank[slot] = !file || !cc_decode(lcf.win, file, 1, ART_SIZE, 0, lcf_slot_px(slot));
+    if (lcf.slot_blank[slot]) memcpy(lcf_slot_px(slot), lcf_place_px(), LCF_TEXELS * 4);
     lcf.slot_album[slot] = a + 1;
     lcf.drawn = 0;
 }
@@ -385,7 +396,7 @@ static int lcf_enter_covers(int live) {
     if (!lcf.frame) lcf.frame = calloc((unsigned)(LVU_W * (lcf.land ? CFL_W : CF_VIEW_H)), 4);
     if (!lcf.tex) {
         lcf.tex = calloc((unsigned)((LCF_SLOTS + 1) * LCF_TEXELS), 4);
-        if (lcf.tex) cc_decode(lcf.win, LCF_PLACEHOLDER, 0, ART_SIZE, 0, lcf_place_px());
+        if (lcf.tex) lcf_place();
     }
     if (!lcf.frame || !lcf.tex) return -1;
     memset(lcf.slot_album, 0, sizeof lcf.slot_album);
@@ -640,6 +651,7 @@ static int lcf_park(void) {
 }
 
 static void lcf_wake(void) {
+    if (lcf.tex && lcf.light != pal_light()) lcf_place();
     lcf.drawn = 0;
     lcf.m.start = lcf.album;
     lvcf_give(&lcf.m);

@@ -13,6 +13,7 @@
 #include "stock.h"
 #include "common.h"
 #include "home.h"
+#include "palette.h"
 #include "i18n.h"
 #include "entries.h"
 #include "durations.h"
@@ -520,7 +521,7 @@ static struct {
     void *win;
     lvc_model m;
     int off;
-    int id, nk, style, nt, tones_done, gen_k, mos_qi, mos_ok;
+    int id, nk, style, nt, tones_done, gen_k, mos_qi, mos_ok, tile;
     unsigned flags, key[4], tones[3], seed;
     char name[PLC_NAME_MAX];
     unsigned *px[6];
@@ -548,7 +549,17 @@ static void lvpc_collect(void) {
     }
 }
 
-static void lvpc_fill_placeholder(unsigned *buf) { lvx_placeholder(lvpc.win, buf, PLP_T); }
+static void lvpc_fill_placeholder(unsigned *buf) {
+    lvx_placeholder(lvpc.win, buf, PLP_T);
+    lvpc.tile = cover_place_kind();
+}
+
+static int lvpc_relight(void) {
+    if (!lvpc.px[0] || !cover_place_stale(lvpc.tile)) return 0;
+    lvpc_fill_placeholder(lvpc.px[0]);
+    lvh_round(lvpc.px[0], PLP_T, PLP_R);
+    return 1;
+}
 
 static int lvpc_store(int style, unsigned flags) {
     lvpc_collect();
@@ -611,6 +622,10 @@ static int lvpc_begin(void *win) {
 
 static int lvpc_work(void) {
     if (lvp_on()) return lvp_work();
+    if (lvpc_relight()) {
+        lvc_redraw();
+        return 1;
+    }
     if (!lvpc.tones_done) {
         lvpc_collect();
         return 1;
@@ -627,7 +642,7 @@ static int lvpc_work(void) {
                 return 1;
             }
             for (j = 0; j < PLP_T * PLP_T; ++j) lvpc.px[0][j] = GRID_GREY;
-            lvpc.mos_qi = 0, lvpc.mos_ok = 0;
+            lvpc.mos_qi = 0, lvpc.mos_ok = 0, lvpc.tile = COVER_REAL;
         }
         if (lvpc.nk == 0) {
             lvpc_fill_placeholder(lvpc.px[0]);
@@ -726,6 +741,7 @@ static int lvpc_park(void) {
 }
 
 static void lvpc_wake(void) {
+    lvpc_relight();
     lvc_extra_init();
     lvc_give(&lvpc.m, lvpc.off);
 }
@@ -1817,6 +1833,7 @@ static struct {
     lvc_songhead_data head;
     int head_h;
     unsigned *cover;
+    int tile;
     lvx_row rows[LVSI_MAX_ROWS];
     int nrows;
 } lvsi __attribute__((section(".scratch")));
@@ -1833,10 +1850,22 @@ static void lvsi_cover(void) {
     enum { SIDE = LVC_SONGHEAD_SIDE };
     unsigned *px = calloc(SIDE * SIDE, 4);
     if (!px) return;
-    if (!lvsi.meta.cover[0] || !cc_decode(lvsi.win, lvsi.meta.cover, 1, SIDE, 1, px))
+    lvsi.tile = COVER_REAL;
+    if (!lvsi.meta.cover[0] || !cc_decode(lvsi.win, lvsi.meta.cover, 1, SIDE, 1, px)) {
         lvx_placeholder(lvsi.win, px, SIDE);
+        lvsi.tile = cover_place_kind();
+    }
     lvh_round(px, SIDE, cover_radius(SIDE));
     lvsi.cover = px;
+}
+
+static int lvsi_relight(void) {
+    enum { SIDE = LVC_SONGHEAD_SIDE };
+    if (!lvsi.cover || !cover_place_stale(lvsi.tile)) return 0;
+    lvx_placeholder(lvsi.win, lvsi.cover, SIDE);
+    lvh_round(lvsi.cover, SIDE, cover_radius(SIDE));
+    lvsi.tile = cover_place_kind();
+    return 1;
 }
 
 static int lvsi_begin(void *win) {
@@ -1906,7 +1935,14 @@ static void lvsi_act(int what, int arg) {
     }
 }
 
-static int lvsi_work(void) { return lvp_on() ? lvp_work() : 0; }
+static int lvsi_work(void) {
+    if (lvp_on()) return lvp_work();
+    if (lvsi_relight()) {
+        lvc_redraw();
+        return 1;
+    }
+    return 0;
+}
 
 static void lvsi_front(void) { lvp_front(); }
 
@@ -1916,6 +1952,7 @@ static int lvsi_park(void) {
 }
 
 static void lvsi_wake(void) {
+    lvsi_relight();
     lvc_extra_init();
     lvc_give(&lvsi.m, lvsi.off);
 }

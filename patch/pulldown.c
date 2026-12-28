@@ -41,49 +41,14 @@
 #include "lvhost.h"
 #include "lvcc.h"
 
-#define PD_N 16 /* every tile: the eight stock ones, then ours (ids '8', '9', 'a' ... 'f') */
-#define PD_STOCK 8 /* ids 0-7 are the stock tiles: the default shows them in this order */
-#define PD_SLOTS 8 /* the pull-down has room for eight tiles: a file that shows more is invalid */
-#define PD_FILE_MAX 20 /* tools/pod_pages.py PULLDOWN_FILE_MAX */
-
-enum {
-    PD_SLEEP = PD_STOCK,
-    PD_SETTINGS,
-    PD_EQ,
-    PD_POWER,
-    PD_AIRPLAY,
-    PD_DLNA,
-    PD_TRANSFER,
-    PD_SHOT
-}; /* the ids of our tiles (AirPlay and DLNA are switches, not actions) */
-
-#define PD_ACT_WIFI (PD_N + 0u) /* long press on the Wi-Fi tile */
-#define PD_ACT_BT (PD_N + 1u) /* long press on the Bluetooth tile */
-#define PD_ACT_NP (PD_N + 2u) /* a tap on page 2's Now Playing card */
-#define PD_ACT_QUEUE (PD_N + 3u) /* page 2's Up Next, Go to Artist and Go to Album discs */
-#define PD_ACT_ARTIST (PD_N + 4u)
-#define PD_ACT_ALBUM (PD_N + 5u)
-#define PD_ACT_PODS \
-    (PD_N + \
-     7u) /* page 2's podcast and audiobook discs: the Podcasts and Audiobooks pages, the episode's notes (the show's or the book's page) */
-#define PD_ACT_BOOKS (PD_N + 8u)
-#define PD_ACT_NOTES (PD_N + 10u)
-#define PD_ACT_RD_NP \
-    (PD_N + \
-     20u) /* page 2 for a radio station: its card (Radio Now Playing), the four discs (My Stations, Recently Played, Station Info, Search) */
-#define PD_ACT_RD_MY (PD_N + 21u)
-#define PD_ACT_RD_RECENT (PD_N + 22u)
-#define PD_ACT_RD_INFO (PD_N + 23u)
-#define PD_ACT_RD_SEARCH (PD_N + 24u)
-
 static const char *pd_name(void *w);
 static void pd_close_subpages(const char *name);
 static void pd_close_children(const char *name);
 static void *pd_by_name(const char *name);
 
-/* The id of a file character ('0'-'9', 'a'-'f'), or PD_N. */
+/* The id of a file character ('0'-'9', 'a'-'g'), or PD_N. */
 static unsigned pd_id(char c) {
-    return c >= '0' && c <= '9' ? (unsigned)(c - '0') : c >= 'a' && c <= 'f' ? (unsigned)(c - 'a') + 10u : PD_N;
+    return c >= '0' && c <= '9' ? (unsigned)(c - '0') : c >= 'a' && c <= 'g' ? (unsigned)(c - 'a') + 10u : PD_N;
 }
 
 /* The shown tiles in order (ord, at least PD_N long) from the saved file; the count. The default: the eight stock tiles in stock order

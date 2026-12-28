@@ -76,7 +76,8 @@ OWN = (('pod_tile_sleep', 'pod_cap_sleep', 'drop_sleep', 'Sleep Timer'), ('pod_t
        ('pod_tile_eq', 'pod_cap_eq', 'drop_equalizer', 'Equalizer'), ('pod_tile_power', 'pod_cap_power', 'drop_power', 'Power Off'),
        ('pod_tile_airplay', 'pod_cap_airplay', 'drop_airplay', 'AirPlay'), ('pod_tile_dlna', 'pod_cap_dlna', 'drop_dlna', 'DLNA'),
        ('pod_tile_transfer', 'pod_cap_transfer', 'drop_transfer', 'Wi-Fi Transfer'),
-       ('pod_tile_shot', 'pod_cap_shot', 'drop_shot', 'Screenshot'))
+       ('pod_tile_shot', 'pod_cap_shot', 'drop_shot', 'Screenshot'),
+       ('pod_tile_appearance', 'pod_cap_appearance', 'drop_appearance', 'Light'))
 CAPTION_OWN_PX = {'Screenshot': 15}   # a caption of ours set smaller than CAPTION_PX: the word is 74 px at 16 in the 71 px text width (71 at 15 fits)
 MUST_FIT = ('en_US', 'zh_CN')
 VOLUME_MAX, CLOCK_MAX = '100', '12:59 PM'

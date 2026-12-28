@@ -38,12 +38,12 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
   bold one). Icons are the theme's images (`lvu_icon`). No font pointer is kept (`lvh_font`): a language
   change frees all fonts; `fr_changes` restarts LVGL.
 - **Palette & Light:** `lvu_open` fills `lvu_pal` (`bg`, `surface`, `surface2`, `press`, `pill_down`, `hair`,
-  `text`, `text2`, `text3`, `red`, `accent`, `rail`, `rail_disc`, `scroll`). Dark surfaces come from `lvu_ink`
-  (`pal_map`, [accent](accent.md)); Light uses a white palette (`#FFFFFF`, `#F2F2F7`, `#E5E5EA`, `#111111` /
-  `#6E6E73`) while `lvu_rgb` swaps RGB to BGR. Theme icons are flipped by the image manager; `'!'` (`lvh_pic`)
-  keeps white art on dark pills (`sg_play`, `qk_shifton`). On Light, Now Playing uses frosted blur (`np_pale`),
-  artists stay pale (`amb_pale`), album headers tint into white (`lvh_ground`), and menus are frosted white glass.
-  Theme or accent changes restart LVGL in place (`lvh_look`).
+  `text`, `text2`, `text3`, `red`, `accent`, `rail`, `rail_disc`, `scroll`). Dark surfaces use `lvu_ink`
+  (`pal_map`, [accent](accent.md)); Light uses `#FFFFFF`/`#F2F2F7`/`#E5E5EA` and `#111111`/`#6E6E73`, with
+  `lvu_rgb` swapping RGB to BGR. Theme icons flip in the image manager; `'!'` (`lvh_pic`) keeps white art on
+  dark pills (`sg_play`, `qk_shifton`). On Light: frosted blur Now Playing (`np_pale`), pale artists
+  (`amb_pale`), white-tinted album headers (`lvh_ground`), frosted white menus. Look changes restart LVGL in
+  place (`lvh_look`); a parked stale page shows a plain bar until `work` and refreshes `p_default` on `wake`.
 - LVGL's callbacks only ask for an action (`lvu_ask`); `lvh_tick` makes the stock call after LVGL returned.
 - One 8 ms timer drives input, animation and drawing: the main loop sleeps in steps of up to 8 ms, and a
   longer period often misses its step. LVGL draws at every tick (`LV_DEF_REFR_PERIOD` 1): with a longer

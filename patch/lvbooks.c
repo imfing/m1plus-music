@@ -42,6 +42,7 @@ static struct {
     unsigned *shelf_pic; /* Continue Listening's 92 x 92 cover */
     unsigned shelf_hash;
     int pic_want, shelf_want;
+    int light; /* the theme their placeholders were decoded in */
     int art_own, art_done;
     unsigned art_at, at, awake;
     int sheet;
@@ -120,6 +121,15 @@ static void lbk_shelf_reset(void) {
     if (cc_decode(lbk.win, GRID_PLACEHOLDER, 0, PP_SHELF_ART, 1, lbk.shelf_pic))
         lvh_round(lbk.shelf_pic, PP_SHELF_ART, PP_SHELF_R);
     lbk.shelf_hash = 0, lbk.shelf_want = lbk.cont >= 0;
+}
+
+/* Continue Listening's cover over the placeholder. */
+static void lbk_shelf_read(void) {
+    char url[BK_FILE * 2 + 60];
+    const char *u = bk_cover_url(lbk.s, &lbk.s->books[lbk.cont], url, sizeof url);
+    lbk.shelf_want = 0, lbk.shelf_hash = lbk.s->books[lbk.cont].hash;
+    if (u && cc_decode(lbk.win, u, 1, PP_SHELF_ART, 1, lbk.shelf_pic))
+        lvh_round(lbk.shelf_pic, PP_SHELF_ART, PP_SHELF_R);
 }
 
 static const unsigned *lbk_cover(int i, int *state) {
@@ -394,6 +404,29 @@ static void lbk_go(int off) { lbk_go_slide(off, 0); }
 static void lbk_pic_reset(void) {
     if (cc_decode(lbk.win, GRID_PLACEHOLDER, 0, PH_COVER, 1, lbk.pic)) lvh_round(lbk.pic, PH_COVER, PH_COVER_R);
     lbk.pic_want = 1;
+}
+
+/* The Book or Preview level's cover over the placeholder. */
+static void lbk_pic_read(void) {
+    char path[160], url[BK_FILE * 2 + 60];
+    const char *u = (const char *)0;
+    lbk.pic_want = 0;
+    if (lbk.s->level == BL_BOOK)
+        u = bk_cover_url(lbk.s, &lbk.s->books[lbk.s->sel], url, sizeof url);
+    else if (bn_preview_cover(path, sizeof path))
+        snprintf(url, sizeof url, "file://%s", path), u = url;
+    if (u && cc_decode(lbk.win, u, 1, PH_COVER, 1, lbk.pic)) lvh_round(lbk.pic, PH_COVER, PH_COVER_R);
+}
+
+/* The placeholders again in another theme, with the covers over them at once. */
+static void lbk_relight(void) {
+    if (lbk.light == pal_light()) return;
+    lbk.light = pal_light();
+    lbk_shelf_reset();
+    if (lbk.shelf_want) lbk_shelf_read();
+    if (lbk.s->level != BL_BOOK && lbk.s->level != BL_PRE) return;
+    lbk_pic_reset();
+    lbk_pic_read();
 }
 
 /* Back to the Library (or See All), read again. */
@@ -858,30 +891,13 @@ static int lbk_work(void) {
         return 1;
     }
     lbk_step();
-    if (lbk.s->level == BL_PRE && lbk.pic_want) {
-        char path[160], url[180];
-        lbk.pic_want = 0;
-        if (bn_preview_cover(path, sizeof path)) {
-            snprintf(url, sizeof url, "file://%s", path);
-            if (cc_decode(lbk.win, url, 1, PH_COVER, 1, lbk.pic)) lvh_round(lbk.pic, PH_COVER, PH_COVER_R);
-        }
-        lvl_redraw();
-        return 1;
-    }
-    if (lbk.s->level == BL_BOOK && lbk.pic_want) {
-        char url[BK_FILE * 2 + 60];
-        const char *u = bk_cover_url(lbk.s, &lbk.s->books[lbk.s->sel], url, sizeof url);
-        lbk.pic_want = 0;
-        if (u && cc_decode(lbk.win, u, 1, PH_COVER, 1, lbk.pic)) lvh_round(lbk.pic, PH_COVER, PH_COVER_R);
+    if ((lbk.s->level == BL_PRE || lbk.s->level == BL_BOOK) && lbk.pic_want) {
+        lbk_pic_read();
         lvl_redraw();
         return 1;
     }
     if (lbk.s->level == BL_LIB && !lbk.all && lbk.cont >= 0 && lbk.shelf_want) {
-        char url[BK_FILE * 2 + 60];
-        const char *u = bk_cover_url(lbk.s, &lbk.s->books[lbk.cont], url, sizeof url);
-        lbk.shelf_want = 0, lbk.shelf_hash = lbk.s->books[lbk.cont].hash;
-        if (u && cc_decode(lbk.win, u, 1, PP_SHELF_ART, 1, lbk.shelf_pic))
-            lvh_round(lbk.shelf_pic, PP_SHELF_ART, PP_SHELF_R);
+        lbk_shelf_read();
         lvl_cover_ready(0);
         return 1;
     }
@@ -1148,6 +1164,7 @@ static int lbk_park(void) {
 }
 
 static void lbk_wake(void) {
+    lbk_relight();
     if (lbk.s->level == BL_SRCH) {
         lbk.woke = 1;
         lvkb_sync_layer(&lbk.kb);
@@ -1204,6 +1221,7 @@ static int lbk_begin(void *win) {
         !lvs_alloc(&lbk.art, LBK_TILES, LIST_ART, LIST_R, 1))
         return -1;
     bk_root(s->root);
+    lbk.light = pal_light();
     lbk_read();
     if (lbk_key && (b = bk_book_by_hash(s, lbk_key)) >= 0) lbk_load(b);
     lbk_model();

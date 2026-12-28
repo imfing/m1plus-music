@@ -70,6 +70,7 @@ void lvh_bar_px(const unsigned *px); /* 320 x LVU_OVER RGBA8888 strip behind sta
 void lvh_bar_px_gen(const unsigned *px, unsigned gen); /* same with content generation counter for in-place updates */
 void lvh_bar_px_dim(const unsigned *px, int dim); /* same with explicit 0..255 black dim (Control Center overlay) */
 void lvh_seed(const unsigned *px); /* seed overlay lvh.bitmap before first paint (eliminates black open frame) */
+void lvh_relight(void); /* refresh LVGL palette and cached theme images in place after a live theme change */
 void lvh_morph_arm(int x, int y,
                    int side); /* next direct lvh_open morphs cover from (x, y, side) if view supports it */
 void lvh_morph_arm_rect(int x, int y, int w, int h); /* same for a non-square card (e.g. Daily Mix) */

@@ -49,6 +49,7 @@
 #include "offsets.inc"
 #include "stock.h"
 #include "home.h"
+#include "palette.h"
 #include "covercache.h"
 #include "minibar.h"
 #include "common.h"
@@ -180,6 +181,9 @@ int mb_art_cover(mb_art_t *a, void *win, void *t, int first) {
         !cc_decode(win, file, 1, MBS(a), 1, px)) { /* the placeholder, as the grid's tiles have it, else flat grey */
         for (i = 0; i < (unsigned)MBS(a) * MBS(a); ++i) px[i] = MB_GREY;
         cc_decode(win, "p_default", 0, MBS(a), 1, px);
+        a->tile = (unsigned char)cover_place_kind();
+    } else {
+        a->tile = COVER_REAL;
     }
     mb_art_end(a, px);
     return 1;
@@ -432,7 +436,7 @@ int mb_radio_art(mb_art_t *a, void *win, int *pending) {
     int ok = 0, st;
     px = mb_art_begin(a);
     if (!px) return 0;
-    a->fkey = 0, a->settle = 0;
+    a->fkey = 0, a->settle = 0, a->tile = COVER_REAL;
     if (pending) *pending = 0;
     mb_fav(l, at, fav, sizeof fav);
     if (fav[0]) {
@@ -460,6 +464,7 @@ int mb_radio_art(mb_art_t *a, void *win, int *pending) {
         } else {
             for (i = 0; i < S * S; ++i) px[i] = MB_GREY;
             cc_decode(win, "p_default", 0, S, 1, px);
+            a->tile = (unsigned char)cover_place_kind();
         }
     }
     mb_art_end(a, px);
@@ -502,7 +507,7 @@ static void mb_work_radio(void) {
         pending = rd_logo_file(rd_logo_hash(fav), path, sizeof path);
         if (pending == 0 && !rd_logo_running()) rd_logo_start(fav); /* (the worker was busy when the cover was made) */
     }
-    if (!mb.shown || skey != mb.rkey || (mb.rlogo && fav[0] && pending != 0)) {
+    if (!mb.shown || skey != mb.rkey || (mb.rlogo && fav[0] && pending != 0) || cover_place_stale(mb.art.tile)) {
         mb.rkey = skey;
         mb_radio_cover();
     }
@@ -543,6 +548,8 @@ static void mb_work(void) {
         mb.key = key;
         mb_labels(t);
         mb_cover(t, 1);
+    } else if (cover_place_stale(mb.art.tile)) {
+        mb_cover(t, 0);
     } else if (mb.art.settle > 0) {
         mb_settle(t);
     }
@@ -669,6 +676,14 @@ static int mb_on_next(void *ctx, void *e) {
 
 /* Home drawn by LVGL (patch/lvhome.c). */
 void minibar_home(lve_model *m) {
+    if (mb.win && mb.shown && cover_place_stale(mb.art.tile)) {
+        if (mb.radio)
+            mb_radio_art(&mb.art, mb.win, &mb.rlogo);
+        else {
+            void *t = cc_playing();
+            if (t) mb_art_cover(&mb.art, mb.win, t, 0);
+        }
+    }
     m->bar = mb.win && mb.shown;
     m->title = mb.s_title, m->artist = mb.s_artist;
     m->playing = mb.playing > 0, m->stop = m->no_next = mb.radio;

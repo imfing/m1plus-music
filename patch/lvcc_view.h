@@ -8,8 +8,8 @@
 
 enum {
     LVCC_DISMISS = 240, /* sheet dismissed (drag up, tap outside, or after close animation) */
-    LVCC_TILE_TAP, /* arg: tile id (0..15) */
-    LVCC_TILE_HOLD, /* arg: tile id (0..15) — Wi-Fi / Bluetooth 500 ms long press */
+    LVCC_TILE_TAP, /* arg: tile id (0..16) */
+    LVCC_TILE_HOLD, /* arg: tile id (0..16) — Wi-Fi / Bluetooth 500 ms long press */
     LVCC_BRIGHT_SLIDE, /* arg: brightness 0..100 (live drag) */
     LVCC_BRIGHT_END, /* arg: brightness 0..100 (release -> save) */
     LVCC_PAGE, /* arg: 0 or 1 (remembered page changed) */
@@ -30,11 +30,14 @@ enum {
 
 enum { LVCC_SRC_NONE = 0, LVCC_SRC_MUSIC = 1, LVCC_SRC_PODCAST = 2, LVCC_SRC_BOOK = 3, LVCC_SRC_RADIO = 4 };
 
+enum { LVCC_TILE_DISC = 0, LVCC_TILE_THEME = 1 };
+
 typedef struct {
-    unsigned char id; /* 0..15 (PD_* tile id) */
+    unsigned char id; /* 0..16 (PD_* tile id) */
     unsigned char on; /* 1: active / lit */
     unsigned char off; /* 1: disabled / dimmed */
     unsigned char hold; /* 1: supports 500 ms long press (Wi-Fi, Bluetooth) */
+    unsigned char kind; /* LVCC_TILE_DISC (56 px disc) or LVCC_TILE_THEME (Sun/Moon capsule toggle) */
     const char *icon; /* theme image name (e.g. "drop_wifiopen", "drop_wifi") */
     const char *label; /* translated caption (shown when labels == 1) */
 } lvcc_tile;

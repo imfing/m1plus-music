@@ -22,6 +22,7 @@
 #include "lift.h"
 #include "lvlists.h"
 #include "lvhome.h"
+#include "lvcc.h"
 #include "lvedit.h"
 
 #define LVE_ACT_RESTORE LVL_OWN
@@ -648,26 +649,22 @@ int lvedit_sections_open(void) {
 /* ===========================================================================
  * 4. Settings > Appearance > Control Center (matches patch/pulldown.c)
  */
-#define LVE_PD_N 16
-#define LVE_PD_STOCK 8
-#define LVE_PD_SLOTS 8
-#define LVE_PD_FILE_MAX 20
-
-static const char *const lve_pd_names[LVE_PD_N] = {
-    "Wi-Fi",       "Bluetooth", "Button Lock", "Gain",      "USB Mode", "Output", "Playback", "System",
-    "Sleep Timer", "Settings",  "Equalizer",   "Power Off", "AirPlay",  "DLNA",   "Transfer", "Screenshot",
+static const char *const lve_pd_names[PD_N] = {
+    "Wi-Fi",    "Bluetooth", "Button Lock", "Gain",       "USB Mode",   "Output",
+    "Playback", "System",    "Sleep Timer", "Settings",   "Equalizer",  "Power Off",
+    "AirPlay",  "DLNA",      "Transfer",    "Screenshot", "Appearance",
 };
 
-static const char *const lve_pd_icons[LVE_PD_N] = {
-    "pod_ic_wifi",    "pod_ic_bt",     "pod_ic_lock",     "pod_ic_gain",       "pod_ic_usbmode", "pod_ic_output",
-    "pod_ic_prefs",   "pod_ic_sysset", "pod_ic_sleep",    "pod_ic_ccsettings", "pod_ic_eq",      "pod_ic_poweroff",
-    "pod_ic_airplay", "pod_ic_dlna",   "pod_ic_transfer", "pod_ic_shot",
+static const char *const lve_pd_icons[PD_N] = {
+    "pod_ic_wifi",    "pod_ic_bt",     "pod_ic_lock",     "pod_ic_gain",       "pod_ic_usbmode",    "pod_ic_output",
+    "pod_ic_prefs",   "pod_ic_sysset", "pod_ic_sleep",    "pod_ic_ccsettings", "pod_ic_eq",         "pod_ic_poweroff",
+    "pod_ic_airplay", "pod_ic_dlna",   "pod_ic_transfer", "pod_ic_shot",       "pod_ic_appearance",
 };
 
 static struct {
     void *win;
     lvl_model m;
-    unsigned char order[LVE_PD_N]; /* 0..n-1 shown in order, n..15 hidden in stock order */
+    unsigned char order[PD_N]; /* 0..n-1 shown in order, n..PD_N-1 hidden in stock order */
     unsigned start[2];
     unsigned char grp[2];
     unsigned n;
@@ -681,61 +678,26 @@ static void lve_pd_heading(int s, char out[32]) {
 static void lve_pd_sync_secs(void) {
     int nsec = 0;
     if (lve_pd.n > 0) lve_pd.start[nsec] = 0, lve_pd.grp[nsec++] = 0;
-    if (lve_pd.n < LVE_PD_N) lve_pd.start[nsec] = lve_pd.n, lve_pd.grp[nsec++] = 1;
+    if (lve_pd.n < PD_N) lve_pd.start[nsec] = lve_pd.n, lve_pd.grp[nsec++] = 1;
     lve_pd.m.nsec = nsec;
-}
-
-static unsigned lve_pd_id(char c) {
-    return c >= '0' && c <= '9' ? (unsigned)(c - '0') : c >= 'a' && c <= 'f' ? (unsigned)(c - 'a') + 10u : LVE_PD_N;
 }
 
 static char lve_pd_char(unsigned id) { return (char)(id < 10u ? '0' + id : 'a' + id - 10u); }
 
-static unsigned lve_pd_load(unsigned char *ord) {
-    char buf[LVE_PD_FILE_MAX];
-    unsigned char tmp[LVE_PD_N];
-    int fd, n;
-    unsigned i, len, part = 0, k = 0, seen = 0;
-    for (i = 0; i < LVE_PD_N; ++i) ord[i] = (unsigned char)i;
-    fd = open(PULLDOWN_FILE, 0, 0);
-    if (fd < 0) return LVE_PD_STOCK;
-    n = read(fd, buf, sizeof buf);
-    close(fd);
-    if (n <= 0 || n >= (int)sizeof buf) return LVE_PD_STOCK;
-    len = (unsigned)n - (buf[n - 1] == '\n');
-    for (i = 0; i < len; ++i) {
-        unsigned id;
-        if (buf[i] == '-') {
-            if (part) return LVE_PD_STOCK;
-            part = 1;
-            continue;
-        }
-        id = lve_pd_id(buf[i]);
-        if (id >= LVE_PD_N || (seen >> id & 1u)) return LVE_PD_STOCK;
-        seen |= 1u << id;
-        if (!part) {
-            if (k >= LVE_PD_SLOTS) return LVE_PD_STOCK;
-            tmp[k++] = (unsigned char)id;
-        }
-    }
-    for (i = 0; i < k; ++i) ord[i] = tmp[i];
-    return k;
-}
-
 static void lve_pd_rebuild(void) {
     unsigned i, k = lve_pd.n;
-    for (i = 0; i < LVE_PD_N; ++i)
+    for (i = 0; i < PD_N; ++i)
         if (!lve_has_id(lve_pd.order, lve_pd.n, i)) lve_pd.order[k++] = (unsigned char)i;
     lve_pd_sync_secs();
 }
 
 static int lve_pd_save(void) {
-    char buf[LVE_PD_N + 4];
+    char buf[PD_N + 4];
     unsigned i, k = 0;
     for (i = 0; i < lve_pd.n; ++i) buf[k++] = lve_pd_char(lve_pd.order[i]);
-    if (lve_pd.n < LVE_PD_N) {
+    if (lve_pd.n < PD_N) {
         buf[k++] = '-';
-        for (i = lve_pd.n; i < LVE_PD_N; ++i) buf[k++] = lve_pd_char(lve_pd.order[i]);
+        for (i = lve_pd.n; i < PD_N; ++i) buf[k++] = lve_pd_char(lve_pd.order[i]);
     }
     buf[k++] = '\n';
     buf[k] = 0;
@@ -757,7 +719,7 @@ static int lve_pd_mark(int item) { return item >= 0 && item < (int)lve_pd.n ? 1 
 
 static void lve_pd_item(int item, lvl_item *out) {
     unsigned id;
-    if (item < 0 || item >= LVE_PD_N) return;
+    if (item < 0 || item >= PD_N) return;
     id = lve_pd.order[item];
     out->title = TR(lve_pd_names[id]);
     out->glyph = lve_pd_icons[id];
@@ -765,16 +727,16 @@ static void lve_pd_item(int item, lvl_item *out) {
 }
 
 static void lve_pd_toggle(int item) {
-    unsigned char old[LVE_PD_N];
+    unsigned char old[PD_N];
     unsigned old_n = lve_pd.n, i, k = 0, id;
-    if (item < 0 || item >= LVE_PD_N) return;
+    if (item < 0 || item >= PD_N) return;
     id = lve_pd.order[item];
     for (i = 0; i < lve_pd.n; ++i) old[i] = lve_pd.order[i];
     if (item < (int)lve_pd.n) {
         for (i = 0; i < old_n; ++i)
             if (old[i] != id) lve_pd.order[k++] = old[i];
         lve_pd.n = k;
-    } else if (lve_pd.n < LVE_PD_SLOTS) {
+    } else if (lve_pd.n < PD_SLOTS) {
         lve_pd.order[lve_pd.n++] = (unsigned char)id;
     } else {
         pod_toast(TR("Up to 8 controls"));
@@ -787,7 +749,7 @@ static void lve_pd_toggle(int item) {
 
 static void lve_pd_drop(void) {
     int from, to, i;
-    unsigned char old[LVE_PD_N];
+    unsigned char old[PD_N];
     unsigned old_n = lve_pd.n;
     lvl_drag(&from, &to);
     if (from < 0 || from >= (int)lve_pd.n || lve_pd.n <= 1u) {
@@ -805,12 +767,12 @@ static void lve_pd_drop(void) {
 }
 
 static void lve_pd_restore(void) {
-    unsigned char old[LVE_PD_N];
+    unsigned char old[PD_N];
     unsigned old_n = lve_pd.n, i;
     if (!pod_confirm(TR("Restore the default controls?"))) return;
-    for (i = 0; i < LVE_PD_N; ++i) old[i] = lve_pd.order[i];
-    for (i = 0; i < LVE_PD_N; ++i) lve_pd.order[i] = (unsigned char)i;
-    lve_pd.n = LVE_PD_STOCK;
+    for (i = 0; i < PD_N; ++i) old[i] = lve_pd.order[i];
+    for (i = 0; i < PD_N; ++i) lve_pd.order[i] = (unsigned char)i;
+    lve_pd.n = PD_STOCK;
     lve_pd_sync_secs();
     if (lve_pd_commit(old, old_n))
         lvl_changed(0);
@@ -854,9 +816,9 @@ static void lve_pd_end(void) { memset(&lve_pd, 0, sizeof lve_pd); }
 static int lve_pd_begin(void *win) {
     lve_pd_end();
     lve_pd.win = win;
-    lve_pd.n = lve_pd_load(lve_pd.order);
+    lve_pd.n = pd_load_order(lve_pd.order);
     lve_pd_rebuild();
-    lve_pd.m.count = LVE_PD_N;
+    lve_pd.m.count = PD_N;
     lve_pd.m.shape = LVL_NAMES;
     lve_pd.m.head = LVL_COMPACT;
     lve_pd.m.text_x = LVE_TEXT_X;

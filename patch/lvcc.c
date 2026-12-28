@@ -18,6 +18,7 @@
 #include "peqpage.h"
 #include "podcasts.h"
 #include "favset.h"
+#include "palette.h"
 #include "shot.h"
 #include "fnv.h"
 #include "lvhost.h"
@@ -25,48 +26,9 @@
 #include "lvcc_view.h"
 #include "lvcc.h"
 
-#define LVCC_PD_N 16
 #define LVCC_POLL_MS 500
 #define LVCC_DEFER_STOCK_MS 1
 #define LVCC_DEFER_LVGL_MS 30
-
-/* Tile & action ids matching patch/pulldown.c */
-enum {
-    LVCC_T_WIFI = 0,
-    LVCC_T_BT = 1,
-    LVCC_T_LOCK = 2,
-    LVCC_T_GAIN = 3,
-    LVCC_T_USB = 4,
-    LVCC_T_OUTPUT = 5,
-    LVCC_T_PLAYSET = 6,
-    LVCC_T_SYSSET = 7,
-    LVCC_T_SLEEP = 8,
-    LVCC_T_SETTINGS = 9,
-    LVCC_T_EQ = 10,
-    LVCC_T_POWER = 11,
-    LVCC_T_AIRPLAY = 12,
-    LVCC_T_DLNA = 13,
-    LVCC_T_TRANSFER = 14,
-    LVCC_T_SHOT = 15
-};
-
-/* Action ids matching patch/pulldown.c PD_ACT_* plus internal Playback / System tiles */
-#define LVCC_ACT_WIFI (LVCC_PD_N + 0u)
-#define LVCC_ACT_BT (LVCC_PD_N + 1u)
-#define LVCC_ACT_NP (LVCC_PD_N + 2u)
-#define LVCC_ACT_QUEUE (LVCC_PD_N + 3u)
-#define LVCC_ACT_ARTIST (LVCC_PD_N + 4u)
-#define LVCC_ACT_ALBUM (LVCC_PD_N + 5u)
-#define LVCC_ACT_PODS (LVCC_PD_N + 7u)
-#define LVCC_ACT_BOOKS (LVCC_PD_N + 8u)
-#define LVCC_ACT_NOTES (LVCC_PD_N + 10u)
-#define LVCC_ACT_RD_NP (LVCC_PD_N + 20u)
-#define LVCC_ACT_RD_MY (LVCC_PD_N + 21u)
-#define LVCC_ACT_RD_RECENT (LVCC_PD_N + 22u)
-#define LVCC_ACT_RD_INFO (LVCC_PD_N + 23u)
-#define LVCC_ACT_RD_SEARCH (LVCC_PD_N + 24u)
-#define LVCC_ACT_PLAYSET (LVCC_PD_N + 30u)
-#define LVCC_ACT_SYSSET (LVCC_PD_N + 31u)
 
 static struct {
     void *win;
@@ -86,6 +48,7 @@ static struct {
     unsigned under_bar; /* underlying page's status bar RGB (0xRRGGBB), or 0 */
     const unsigned *under_bar_px; /* underlying page's 320 x 30 blurred status bar strip, or NULL */
     int bar_opa; /* last scrim opacity applied to the status bar */
+    int light; /* the theme it is drawn in */
     /* Media cover & state */
     mb_art_t art;
     unsigned art_gen;
@@ -134,28 +97,29 @@ static void lvcc_fill_tile(lvcc_tile *out, unsigned id) {
     out->on = 0;
     out->off = 0;
     out->hold = 0;
+    out->kind = LVCC_TILE_DISC;
     out->icon = "";
     out->label = "";
 
     switch (id) {
-    case LVCC_T_WIFI:
+    case PD_WIFI:
         out->on = *(volatile unsigned char *)WIFI_FLAG != 0;
         out->hold = 1;
         out->icon = out->on ? "drop_wifiopen" : "drop_wifi";
         out->label = TR("wifiset_wifi");
         break;
-    case LVCC_T_BT:
+    case PD_BT:
         out->on = *(volatile unsigned char *)BT_FLAG != 0;
         out->hold = 1;
         out->icon = out->on ? "drop_btopen" : "drop_bt";
         out->label = TR("wifiset_bt");
         break;
-    case LVCC_T_LOCK:
+    case PD_LOCK:
         out->on = (*(volatile unsigned char *)KEY_LOCK_FLAG & 1) != 0;
         out->icon = out->on ? "drop_keylockopen" : "drop_keylock";
         out->label = TR("system_keylock");
         break;
-    case LVCC_T_GAIN: {
+    case PD_GAIN: {
         int hi = ps_gain();
         out->off = (unsigned char)(lineout != 0);
         out->on = (unsigned char)(!lineout && hi);
@@ -164,60 +128,66 @@ static void lvcc_fill_tile(lvcc_tile *out, unsigned id) {
         out->label = TR(hi ? "gain_high" : "gain_low");
         break;
     }
-    case LVCC_T_USB: {
+    case PD_USB: {
         unsigned m = *(volatile unsigned char *)POWER_FLAG;
         out->icon = m == 2 ? "drop_usbaudio" : m == 1 ? "drop_usbdac" : "drop_usbstorage";
         out->label = TR(m == 2 ? "usbmode_audio" : m == 1 ? "usbmode_dac" : "usbmode_storge");
         break;
     }
-    case LVCC_T_OUTPUT:
+    case PD_OUTPUT:
         out->on = (unsigned char)(lineout != 0);
         out->icon = lineout ? "drop_lo" : "drop_po";
         out->label = TR("sset_outputway");
         break;
-    case LVCC_T_PLAYSET:
+    case PD_PLAYSET:
         out->icon = "drop_playset";
         out->label = TR("playset");
         break;
-    case LVCC_T_SYSSET:
+    case PD_SYSSET:
         out->icon = "drop_sysset";
         out->label = TR("sysset");
         break;
-    case LVCC_T_SLEEP:
+    case PD_SLEEP:
         out->on = (*(volatile unsigned char *)SLEEP_FLAG != 0 && *(volatile int *)SLEEP_TIME > 0);
         out->icon = out->on ? "drop_sleepopen" : "drop_sleep";
         out->label = TR("powerm_sleep");
         break;
-    case LVCC_T_SETTINGS:
+    case PD_SETTINGS:
         out->icon = "drop_settings";
         out->label = TR("Settings");
         break;
-    case LVCC_T_EQ:
+    case PD_EQ:
         out->on = *(volatile unsigned char *)EQ_FLAG != 0;
         out->icon = out->on ? "drop_eqopen" : "drop_equalizer";
         out->label = TR("Equalizer");
         break;
-    case LVCC_T_POWER:
+    case PD_POWER:
         out->icon = "drop_power";
         out->label = TR("Power Off");
         break;
-    case LVCC_T_AIRPLAY:
+    case PD_AIRPLAY:
         out->on = *(volatile unsigned char *)AIRPLAY_FLAG != 0;
         out->icon = out->on ? "drop_airplayopen" : "drop_airplay";
         out->label = "AirPlay";
         break;
-    case LVCC_T_DLNA:
+    case PD_DLNA:
         out->on = *(volatile unsigned char *)DLNA_FLAG != 0;
         out->icon = out->on ? "drop_dlnaopen" : "drop_dlna";
         out->label = "DLNA";
         break;
-    case LVCC_T_TRANSFER:
+    case PD_TRANSFER:
         out->icon = "drop_transfer";
         out->label = TR("Wi-Fi Transfer");
         break;
-    case LVCC_T_SHOT:
+    case PD_SHOT:
         out->icon = "drop_shot";
         out->label = TR("Screenshot");
+        break;
+    case PD_APPEARANCE:
+        out->on = (unsigned char)(pal_light() != 0);
+        out->kind = LVCC_TILE_THEME;
+        out->icon = "drop_appearance";
+        out->label = TR(out->on ? "Light" : "Dark");
         break;
     }
 }
@@ -412,7 +382,7 @@ static void lvcc_refresh_media(void) {
 }
 
 static void lvcc_refresh(void) {
-    unsigned char ord[LVCC_PD_N];
+    unsigned char ord[PD_N];
     unsigned n, i;
     int br = *(volatile int *)LIGHTNESS;
     n = pd_load_order(ord);
@@ -438,9 +408,9 @@ static void lvcc_push(void) {
  * Deferred post-dismiss navigation execution
  */
 static void lvcc_exec_deferred(unsigned act) {
-    if (act == LVCC_ACT_PLAYSET)
+    if (act == PD_ACT_PLAYSET)
         pd_open_settings("playset/playset_page");
-    else if (act == LVCC_ACT_SYSSET)
+    else if (act == PD_ACT_SYSSET)
         pd_open_settings("systemset/sysset_page");
     else
         pd_exec_action(act);
@@ -514,46 +484,63 @@ static void lvcc_cycle_usb(void) {
     write_int_config(next, "SYSSET", "USBMODE");
 }
 
+static void lvcc_sync_bar(int force);
+
+/* The theme changed under Control Center: its colours, the status bar's and the no-cover tile are the new one's. */
+static void lvcc_relight(void) {
+    lvcc.light = pal_light();
+    lvcc.track_key = 0;
+    lvh_relight();
+    lvh_under_bar(&lvcc.under_bar, &lvcc.under_bar_px);
+    lvcc_sync_bar(1);
+}
+
 static void lvcc_on_tile_tap(unsigned id) {
     if (pd_is_blocked()) return;
     switch (id) {
-    case LVCC_T_WIFI:
+    case PD_WIFI:
         lvcc_toggle_wifi();
         break;
-    case LVCC_T_BT:
+    case PD_BT:
         bs_toggle();
         break;
-    case LVCC_T_LOCK: {
+    case PD_LOCK: {
         unsigned char next = (*(volatile unsigned char *)KEY_LOCK_FLAG ^ 1) & 1;
         *(volatile unsigned char *)KEY_LOCK_FLAG = next;
         write_int_config(next, "SYSSET", "LOCKFLAG");
         break;
     }
-    case LVCC_T_GAIN:
+    case PD_GAIN:
         if (!ps_gain_locked()) ps_gain_set(!ps_gain());
         break;
-    case LVCC_T_USB:
+    case PD_USB:
         lvcc_cycle_usb();
         break;
-    case LVCC_T_OUTPUT:
+    case PD_OUTPUT:
         lvcc_toggle_output();
         break;
-    case LVCC_T_PLAYSET:
-        lvcc_dismiss_then(LVCC_ACT_PLAYSET);
+    case PD_PLAYSET:
+        lvcc_dismiss_then(PD_ACT_PLAYSET);
         return;
-    case LVCC_T_SYSSET:
-        lvcc_dismiss_then(LVCC_ACT_SYSSET);
+    case PD_SYSSET:
+        lvcc_dismiss_then(PD_ACT_SYSSET);
         return;
-    case LVCC_T_AIRPLAY:
-    case LVCC_T_DLNA:
+    case PD_AIRPLAY:
+    case PD_DLNA:
         pd_toggle_net(id);
         break;
-    case LVCC_T_SLEEP:
-    case LVCC_T_SETTINGS:
-    case LVCC_T_EQ:
-    case LVCC_T_POWER:
-    case LVCC_T_TRANSFER:
-    case LVCC_T_SHOT:
+    case PD_APPEARANCE: {
+        int want = pal_light() ? 0 : 2;
+        if (pal_bg_set(want) < 0) return;
+        lvcc_relight();
+        break;
+    }
+    case PD_SLEEP:
+    case PD_SETTINGS:
+    case PD_EQ:
+    case PD_POWER:
+    case PD_TRANSFER:
+    case PD_SHOT:
         lvcc_dismiss_then(id);
         return;
     default:
@@ -589,17 +576,17 @@ static void lvcc_next_raw(void) {
 static void lvcc_on_disc(int idx) {
     int src = lvcc.m.media.src;
     if (src == LVCC_SRC_RADIO) {
-        static const unsigned rd_acts[4] = {LVCC_ACT_RD_MY, LVCC_ACT_RD_RECENT, LVCC_ACT_RD_INFO, LVCC_ACT_RD_SEARCH};
+        static const unsigned rd_acts[4] = {PD_ACT_RD_MY, PD_ACT_RD_RECENT, PD_ACT_RD_INFO, PD_ACT_RD_SEARCH};
         lvcc_dismiss_then(rd_acts[idx]);
         return;
     }
     if (src == LVCC_SRC_PODCAST || src == LVCC_SRC_BOOK) {
         if (idx == 0)
-            lvcc_dismiss_then(src == LVCC_SRC_PODCAST ? LVCC_ACT_PODS : LVCC_ACT_BOOKS);
+            lvcc_dismiss_then(src == LVCC_SRC_PODCAST ? PD_ACT_PODS : PD_ACT_BOOKS);
         else if (idx == 1)
-            lvcc_dismiss_then(LVCC_ACT_QUEUE);
+            lvcc_dismiss_then(PD_ACT_QUEUE);
         else if (idx == 2)
-            lvcc_dismiss_then(LVCC_ACT_NOTES);
+            lvcc_dismiss_then(PD_ACT_NOTES);
         else if (idx == 3) {
             lvcc_next_raw();
             lvcc_refresh();
@@ -615,11 +602,11 @@ static void lvcc_on_disc(int idx) {
             lvcc_push();
             if (pod_play_mode() == next) lvh_toast(TR(ps_value_key(PS_CTL_MODE)), 1000);
         } else if (idx == 1) {
-            lvcc_dismiss_then(LVCC_ACT_QUEUE);
+            lvcc_dismiss_then(PD_ACT_QUEUE);
         } else if (idx == 2) {
-            lvcc_dismiss_then(LVCC_ACT_ARTIST);
+            lvcc_dismiss_then(PD_ACT_ARTIST);
         } else if (idx == 3) {
-            lvcc_dismiss_then(LVCC_ACT_ALBUM);
+            lvcc_dismiss_then(PD_ACT_ALBUM);
         }
     }
 }
@@ -627,7 +614,7 @@ static void lvcc_on_disc(int idx) {
 static void lvcc_on_pill(int idx) {
     int src = lvcc.m.media.src;
     if (idx == 1) {
-        lvcc_dismiss_then(LVCC_T_SLEEP);
+        lvcc_dismiss_then(PD_SLEEP);
         return;
     }
     if (src == LVCC_SRC_PODCAST || src == LVCC_SRC_BOOK) {
@@ -646,7 +633,7 @@ static void lvcc_on_pill(int idx) {
         lvcc_refresh();
         lvcc_push();
     } else {
-        lvcc_dismiss_then(LVCC_T_EQ);
+        lvcc_dismiss_then(PD_EQ);
     }
 }
 
@@ -868,7 +855,7 @@ static unsigned lvcc_sig(void) {
     for (i = 0; i < lvcc.m.ntiles; ++i) {
         const lvcc_tile *t = &lvcc.m.tiles[i];
         h = lvcc_hash_u(h, (unsigned)t->id | ((unsigned)t->on << 8) | ((unsigned)t->off << 16) |
-                               ((unsigned)t->hold << 24));
+                               ((unsigned)t->hold << 24) | ((unsigned)t->kind << 28));
         h = lvcc_hash_s(h, t->icon);
         h = lvcc_hash_s(h, t->label);
     }
@@ -919,6 +906,7 @@ static int lvcc_begin(void *win) {
     lvh_under_bar(&lvcc.under_bar, &lvcc.under_bar_px);
     lvcc.blur_bar_px = lvcc.under_bar_px ? lvcc_blur_rect(lvcc.under_bar_px, LVU_W, LVU_OVER, 3, 2) : (unsigned *)0;
     lvcc.bar_opa = -1;
+    lvcc.light = pal_light();
     mb_art_size(&lvcc.art, LVCC_COVER_PX, LVCC_COVER_R);
     lvcc_refresh();
     lvcc.last_sig = lvcc_sig();
@@ -948,15 +936,15 @@ static void lvcc_act(int what, int arg) {
         return;
     }
     if (what == LVCC_TILE_HOLD) {
-        if (arg == LVCC_T_WIFI)
-            lvcc_dismiss_then(LVCC_ACT_WIFI);
-        else if (arg == LVCC_T_BT)
-            lvcc_dismiss_then(LVCC_ACT_BT);
+        if (arg == PD_WIFI)
+            lvcc_dismiss_then(PD_ACT_WIFI);
+        else if (arg == PD_BT)
+            lvcc_dismiss_then(PD_ACT_BT);
         return;
     }
     if (what == LVCC_MEDIA_OPEN) {
         if (lvcc.over_lvgl && lvcc.m.media.cover) lvp_morph_from(LVCC_COV_SCREEN_X, LVCC_COV_SCREEN_Y, LVCC_COVER_PX);
-        lvcc_dismiss_then(lvcc.m.media.src == LVCC_SRC_RADIO ? LVCC_ACT_RD_NP : LVCC_ACT_NP);
+        lvcc_dismiss_then(lvcc.m.media.src == LVCC_SRC_RADIO ? PD_ACT_RD_NP : PD_ACT_NP);
         return;
     }
     if (what == LVCC_MEDIA_PLAY) {
@@ -1001,9 +989,11 @@ static void lvcc_act(int what, int arg) {
 /* Control Center does NOT host lvp overlay — never call lvp_work(). */
 static int lvcc_work(void) {
     unsigned now = time_now_ms(), sig;
+    int turned = lvcc.light != pal_light(); /* Auto, at 07:00 or 19:00 */
+    if (turned) lvcc_relight();
     lvcc_sync_bar(0);
     if (lvcc.modal) return 0;
-    if (now - lvcc.poll_at < LVCC_POLL_MS) return 0;
+    if (!turned && now - lvcc.poll_at < LVCC_POLL_MS) return 0;
     lvcc.poll_at = now;
     lvcc_refresh();
     sig = lvcc_sig();

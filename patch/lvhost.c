@@ -117,7 +117,9 @@ static struct {
     } slide;
     struct {
         int on, at; /* 1 while crossfading after a theme/accent switch or Home open; at: 0..256 */
-        unsigned t0, dur, bar_from, bar_to;
+        unsigned t0, dur, bar_from, bar_now; /* the status bar: the colour it left, and the one it has */
+        int bar_on; /* it fades too, to the colour the page wants by then */
+        int ask; /* the page has not said its colour in the new theme yet */
         void *old, *strip; /* old: 320x450 old-theme (or black) snapshot; strip: 320x45 blend scratch */
     } fade;
     struct {
@@ -138,7 +140,7 @@ static struct {
         void (*sleep_cb)(void);
         void *win, *view, *bitmap, *bar_bmp, *over_strip_bmp;
         const unsigned *over_strip;
-        unsigned opened, bar_said, over_bar;
+        unsigned opened, bar_said, over_bar, look;
         int direct, bar_px_on, over_bar_on, sheet, full;
         int morph_on, morph_x, morph_y, morph_side, morph_w, morph_h;
         void *own, *over; /* the page's data while it is open again above; its album's and its player's */
@@ -707,6 +709,7 @@ static void lvh_bar_apply(void) {
         if (!lvh.bar_px_bound) lvh.bar_px_bound = 1, m1_bar_under(lvh.win, lvh_bar_under_paint);
         return;
     }
+    if (lvh.fade.on && lvh.fade.bar_on) return; /* (lvh_fade_step takes the bar there; a tint would drop its strip) */
     if (lvh.over_bar_on && lvh.bar_px_bound) lvh.bar_px_bound = 0, m1_bar_under(lvh.win, (m1_bar_paint_t)0);
     eff = lvh.over_bar_on ? lvh.over_bar : lvh.said ? lvh.said : (pal_light() ? lvh_light_bg(lvh.page) : 0u);
     {
@@ -859,11 +862,14 @@ static void lvh_fade_bar(unsigned rgb) {
     m1_bar_under(lvh.win, lvh_bar_under_paint);
 }
 
+/* What the page wants on the status bar now, a scrim apart. */
+static unsigned lvh_bar_want(void) { return lvh.over_bar_on ? lvh.over_bar : lvh_bar_eff(lvh.said); }
+
 static void lvh_fade_end(void) {
     if (lvh.fade.old) bitmap_destroy(lvh.fade.old), lvh.fade.old = (void *)0;
     if (lvh.fade.strip) bitmap_destroy(lvh.fade.strip), lvh.fade.strip = (void *)0;
     if (lvh.fade.on) {
-        lvh.fade.on = 0, lvh.fade.at = 0;
+        lvh.fade.on = 0, lvh.fade.at = 0, lvh.fade.ask = 0;
         if (lvh.win && !lvh.bar_px_on) {
             m1_bar_under(lvh.win, (m1_bar_paint_t)0);
             lvh.bar = ~0u;
@@ -872,43 +878,51 @@ static void lvh_fade_end(void) {
     }
 }
 
-static void lvh_fade_start(unsigned bar_from) {
+/* Start a crossfade from `take` (ownership transferred, zero copy) or a snapshot of lvh.bitmap when take is NULL.
+ * Returns 0 on success, -1 on failure (caller still owns `take` on failure). */
+static int lvh_fade_start(unsigned bar_from, void *take) {
     void *old = lvh.fade.old, *strip = lvh.fade.strip;
-    const unsigned *src;
-    unsigned *dst;
-    if (!lvh.bitmap) return;
-    if (lvh.fade.on) bar_from = lvh_mix(lvh.fade.bar_from, lvh.fade.bar_to, (unsigned)(lvh.fade.at * LVU_SHOWN / 256));
-    if (!old) {
-        old = bitmap_create_ex(LVU_W, LVU_H, LVU_W * 4, BITMAP_RGBA8888);
-        if (!old) return;
-        *(unsigned short *)((char *)old + BITMAP_FLAGS) |= 1;
-    }
+    if (!lvh.bitmap) return -1;
+    if (lvh.fade.on && lvh.fade.bar_on) bar_from = lvh.fade.bar_now;
     if (!strip) {
         strip = bitmap_create_ex(LVU_W, LVH_FADE_ROWS, LVU_W * 4, BITMAP_RGBA8888);
-        if (!strip) {
-            if (!lvh.fade.old) bitmap_destroy(old);
-            return;
-        }
+        if (!strip) return -1;
         *(unsigned short *)((char *)strip + BITMAP_FLAGS) |= 1;
     }
-    src = lvh_pixels(lvh.bitmap);
-    dst = src ? (unsigned *)bitmap_lock_buffer_for_write(old) : (unsigned *)0;
-    if (!dst) {
-        if (!lvh.fade.old) bitmap_destroy(old);
-        if (!lvh.fade.strip) bitmap_destroy(strip);
-        return;
+    if (take) {
+        if (old) bitmap_destroy(old);
+        old = take;
+    } else {
+        const unsigned *src;
+        unsigned *dst;
+        if (!old) {
+            old = bitmap_create_ex(LVU_W, LVU_H, LVU_W * 4, BITMAP_RGBA8888);
+            if (!old) {
+                if (!lvh.fade.strip) bitmap_destroy(strip);
+                return -1;
+            }
+            *(unsigned short *)((char *)old + BITMAP_FLAGS) |= 1;
+        }
+        src = lvh_pixels(lvh.bitmap);
+        dst = src ? (unsigned *)bitmap_lock_buffer_for_write(old) : (unsigned *)0;
+        if (!dst) {
+            if (!lvh.fade.old) bitmap_destroy(old);
+            if (!lvh.fade.strip) bitmap_destroy(strip);
+            return -1;
+        }
+        memcpy(dst, src, LVU_W * LVU_H * 4);
+        bitmap_unlock_buffer(old);
     }
-    memcpy(dst, src, LVU_W * LVU_H * 4);
-    bitmap_unlock_buffer(old);
     lvh.fade.old = old, lvh.fade.strip = strip;
     lvh.fade.on = 1, lvh.fade.at = 0, lvh.fade.t0 = 0, lvh.fade.dur = LVH_FADE_MS;
-    lvh.fade.bar_from = bar_from, lvh.fade.bar_to = lvh_bar_eff(lvh.said);
+    lvh.fade.bar_from = lvh.fade.bar_now = bar_from, lvh.fade.bar_on = lvh.fade.ask = 1;
     lvh_fade_bar(bar_from);
+    return 0;
 }
 
 static void lvh_fade_black(unsigned ms) {
     void *old, *strip;
-    unsigned *dst, bar_to;
+    unsigned *dst;
     int i;
     if (!lvh.bitmap || lvh.full || lvh.overlay) return;
     old = bitmap_create_ex(LVU_W, LVU_H, LVU_W * 4, BITMAP_RGBA8888);
@@ -930,9 +944,8 @@ static void lvh_fade_black(unsigned ms) {
     bitmap_unlock_buffer(old);
     lvh.fade.old = old, lvh.fade.strip = strip;
     lvh.fade.on = 1, lvh.fade.at = 0, lvh.fade.t0 = 0, lvh.fade.dur = ms;
-    bar_to = lvh_bar_eff(lvh.said);
-    lvh.fade.bar_from = 0u, lvh.fade.bar_to = bar_to;
-    if (bar_to) lvh_fade_bar(0u);
+    lvh.fade.bar_from = lvh.fade.bar_now = 0u, lvh.fade.bar_on = lvh_bar_want() != 0;
+    if (lvh.fade.bar_on) lvh_fade_bar(0u);
 }
 
 static int lvh_fade_step(void) {
@@ -947,8 +960,10 @@ static int lvh_fade_step(void) {
     if (k < 0) k = 0;
     if (k > 256) k = 256;
     lvh.fade.at = k;
-    if (lvh.fade.bar_from != lvh.fade.bar_to)
-        lvh_fade_bar(lvh_mix(lvh.fade.bar_from, lvh.fade.bar_to, (unsigned)(k * LVU_SHOWN / 256)));
+    if (lvh.fade.bar_on) { /* (the page says its colour in the new theme at the end of the first tick) */
+        unsigned rgb = lvh_mix(lvh.fade.bar_from, lvh_bar_want(), (unsigned)(k * LVU_SHOWN / 256));
+        if (rgb != lvh.fade.bar_now) lvh.fade.bar_now = rgb, lvh_fade_bar(rgb);
+    }
     widget_invalidate_force(lvh.view, (void *)0);
     if (left) return 1;
     lvh_fade_end();
@@ -1165,12 +1180,22 @@ static int lvh_cover(void) { return lvh.slide.on ? lvh.slide.at : 1024; }
 static void lvh_paint_two(void *canvas, void *upper, void *lower, int at, int vert) {
     if (vert) {
         int top = LVU_H * (1024 - at) / 1024;
-        if (lower) lvh_put_v(canvas, lower, 0, 0, top);
+        if (lower)
+            lvh_put_v(canvas, lower, 0, 0, top);
+        else if (top > 0) {
+            canvas_set_fill_color(canvas, lvh_rgb(lvh_paper()) | 0xff000000u);
+            canvas_fill_rect(canvas, 0, 0, LVU_W, top);
+        }
         lvh_put_v(canvas, upper, 0, top, LVU_H - top);
         return;
     }
     int edge = LVU_W * (1024 - at) / 1024, back = (LVU_W - edge) / 3;
-    if (lower) lvh_put(canvas, lower, back, 0, edge);
+    if (lower)
+        lvh_put(canvas, lower, back, 0, edge);
+    else if (edge > 0) {
+        canvas_set_fill_color(canvas, lvh_rgb(lvh_paper()) | 0xff000000u);
+        canvas_fill_rect(canvas, 0, 0, edge, LVU_H);
+    }
     lvh_put(canvas, upper, 0, edge, LVU_W - edge);
 }
 
@@ -1353,6 +1378,9 @@ void lvh_volhud(int val, int max_vol, int ms) {
     }
 }
 
+/* Page i was put away in another theme or accent: its snapshot and status bar colours are stale. */
+static int lvh_under_stale(int i) { return lvhs.under[i].look != lvh_look(); }
+
 /* LVGL on the page's bitmap: 0, or -1. */
 static int lvh_draw(void) {
     lvu_page p;
@@ -1374,10 +1402,14 @@ static int lvh_draw(void) {
     p.slide = lvh_slide_local;
     p.edge = lvh_edge_local;
     if (lvh.morph.on && lvhs.n > 0 && lvh.direct) {
-        p.morph.x = lvh.morph.x, p.morph.y = lvh.morph.y, p.morph.side = lvh.morph.side;
-        p.morph.w = lvh.morph.w, p.morph.h = lvh.morph.h;
-        p.morph.under = lvh_pixels(lvhs.under[lvhs.n - 1].bitmap);
-        p.morph.start_open = lvh.morph.open;
+        if (lvh_under_stale(lvhs.n - 1)) {
+            lvh.morph.on = 0;
+        } else {
+            p.morph.x = lvh.morph.x, p.morph.y = lvh.morph.y, p.morph.side = lvh.morph.side;
+            p.morph.w = lvh.morph.w, p.morph.h = lvh.morph.h;
+            p.morph.under = lvh_pixels(lvhs.under[lvhs.n - 1].bitmap);
+            p.morph.start_open = lvh.morph.open;
+        }
     }
     lvh.look = lvh_look();
     lvh.bar_rgb = lvh_bar_eff(lvh.said);
@@ -1425,6 +1457,7 @@ static void lvh_park(int i, int overlay) {
     lvhs.under[i].bar_bmp = bar_bmp, lvhs.under[i].bar_said = bar_said, lvhs.under[i].bar_px_on = bar_px_on;
     lvhs.under[i].over_bar = over_bar, lvhs.under[i].over_bar_on = over_bar_on;
     lvhs.under[i].over_strip = over_strip, lvhs.under[i].over_strip_bmp = over_strip_bmp;
+    lvhs.under[i].look = lvh.look;
     lvhs.under[i].sheet = lvh.sheet, lvhs.under[i].full = lvh.full;
     lvhs.under[i].morph_on = lvh.morph.on, lvhs.under[i].morph_x = lvh.morph.x;
     lvhs.under[i].morph_y = lvh.morph.y, lvhs.under[i].morph_side = lvh.morph.side;
@@ -1445,6 +1478,7 @@ static void lvh_unpark(int i) {
     lvh.morph.on = lvhs.under[i].morph_on, lvh.morph.open = 1;
     lvh.morph.x = lvhs.under[i].morph_x, lvh.morph.y = lvhs.under[i].morph_y, lvh.morph.side = lvhs.under[i].morph_side;
     lvh.morph.w = lvhs.under[i].morph_w, lvh.morph.h = lvhs.under[i].morph_h;
+    lvh.look = lvhs.under[i].look;
     lvh.bar_px_auto = lvh.bar_px_on;
     lvh.asleep = lvh.away = 1, lvh.bar = ~0u;
 }
@@ -1477,20 +1511,62 @@ static void lvh_whole(int i) {
     free(lvhs.under[i].own);
 }
 
-/* The nearest page under is in front again; ghost: the frame of the one that was over it, which goes from `at`. */
-static void lvh_wake(void *ghost, int at, int from_overlay, int from_sheet, int was_direct) {
-    int i = --lvhs.n;
+static void lvh_fill_paper(void *bmp) {
+    unsigned *dst = bmp ? (unsigned *)bitmap_lock_buffer_for_write(bmp) : (unsigned *)0;
+    unsigned px = lvh_rgb(lvh_paper()) | 0xff000000u;
+    int k;
+    if (!dst) return;
+    for (k = 0; k < LVU_W * LVU_H; ++k) dst[k] = px;
+    bitmap_unlock_buffer(bmp);
+}
+
+/* The nearest page under is in front again; ghost: the frame of the one that was over it, which goes from `at`; bar: the
+ * status bar's colour on the screen. */
+static void lvh_wake(void *ghost, int at, int from_overlay, int from_sheet, int was_direct, unsigned bar) {
+    int i = --lvhs.n, stale = lvh_under_stale(i);
     lvhs.leave_bar_bmp = (void *)0;
     lvh_whole(i);
     lvh_unpark(i);
+    if (stale) lvh.said = lvh.over_bar = 0, lvh.over_bar_on = lvh.bar_px_on = lvh.bar_px_auto = 0;
     ++lvhs.turn;
     if ((from_overlay || was_direct) && !lvh.full) {
         lvh_bar_apply();
-        lvp_bar_rearm();
+        if (!stale) lvp_bar_rearm();
     }
     lvh.slide.push = 0;
-    if (ghost) lvh_slide(-1, at), lvh.slide.ghost = ghost, lvh.slide.own_ghost = 1, lvh.slide.vert = from_sheet;
+    if (stale) {
+        /* Never expose a stale old-theme snapshot: on a committed left-edge drag (0 < at < 1024), replace the lower
+         * bitmap with new-theme paper and finish sliding ghost off from `at`; on a full-screen back (at == 1024),
+         * adopt ghost directly as fade.old (zero copy) and crossfade into the freshly drawn page on the next tick. */
+        if (ghost) {
+            if (!lvh.full && lvh.bitmap && at > 0 && at < 1024) {
+                lvh_fill_paper(lvh.bitmap);
+                lvh_slide(-1, at), lvh.slide.ghost = ghost, lvh.slide.own_ghost = 1, lvh.slide.vert = from_sheet;
+            } else if (lvh.full || !lvh.bitmap || at <= 0 || lvh_fade_start(bar, ghost) != 0) {
+                bitmap_destroy(ghost);
+                if (!lvh.full && lvh.bitmap) lvh_fill_paper(lvh.bitmap);
+            }
+            ghost = (void *)0;
+        } else if (from_overlay && !lvh.full) {
+            lvh_fade_start(bar, (void *)0);
+        } else if (!lvh.full && lvh.bitmap) {
+            lvh_fill_paper(lvh.bitmap);
+        }
+    } else if (ghost) {
+        lvh_slide(-1, at), lvh.slide.ghost = ghost, lvh.slide.own_ghost = 1, lvh.slide.vert = from_sheet;
+    }
     lvh_timer();
+}
+
+void lvh_relight(void) {
+    int i;
+    if (!lvh.win || lvh.asleep) return;
+    lvh_lstack_clear();
+    for (i = 0; i < lvh.npics; ++i) free((void *)lvh.pic[i].px);
+    lvh.npics = 0;
+    lvh.look = lvh_look();
+    lvu_relight(pal_light(), pal_tinted(), pal_accent(), pal_accent() ? lvh_rgb(pal_fill()) & 0xffffff : 0);
+    widget_invalidate_force(lvh.view, (void *)0);
 }
 
 static void lvh_free(void **frame, int keep_bar);
@@ -1514,7 +1590,9 @@ void lvh_back(void) {
      * fullscreen page (Cassette, Vinyl, VU) back to Now Playing never flashes the bare white/stock status bar. */
     if (lvh.full && lvh.direct && lvhs.n > 0 && !lvhs.under[lvhs.n - 1].full) {
         int i = lvhs.n - 1;
-        if (lvhs.under[i].over_strip_bmp) {
+        if (lvh_under_stale(i)) {
+            lvh_bar_tint_win(lvhs.under[i].win, lvh_bar_eff_page(lvhs.under[i].page, 0u));
+        } else if (lvhs.under[i].over_strip_bmp) {
             lvhs.leave_bar_bmp = lvhs.under[i].over_strip_bmp;
             m1_bar_over(lvhs.under[i].win, lvh_leave_bar_paint);
         } else if (lvhs.under[i].over_bar_on) {
@@ -1565,7 +1643,8 @@ static int lvh_check_look(int animate) {
     unsigned timer, bar_from;
     if (lvh.asleep || lvh.look == lvh_look() || lvu_busy() || !lvh.page->park || !lvh.page->park()) return 0;
     bar_from = lvh.bar_rgb;
-    if (animate && !lvh.away && !lvh.overlay && !lvh.full && !lvh.slide.on && lvh.bitmap) lvh_fade_start(bar_from);
+    if (animate && !lvh.away && !lvh.overlay && !lvh.full && !lvh.slide.on && lvh.bitmap)
+        lvh_fade_start(bar_from, (void *)0);
     timer = lvh.timer; /* another accent or background since: LVGL starts again with it */
     lvp_sleep(0), lvt_sleep();
     lvhs.acting = 1, lvh_undraw(), lvhs.acting = 0;
@@ -1736,6 +1815,7 @@ static int lvh_tick(const void *unused) {
     if (lvu_busy() || what) lvh_async(1);
     if (!lvp_on() && lvh.over_bar_on) lvh.over_bar_on = 0, lvh.over_bar = 0, lvh.bar = ~0u;
     if (!lvh.overlay && !lvh.fade.on && !lvh.full) lvh_bar_apply();
+    if (lvh.fade.on && lvh.fade.ask) lvh.fade.ask = 0, lvh.page->work(); /* (it says the colour the bar fades to) */
     t = lvh_us();
     lvh.quiet =
         what || lvh.page->work() || (out & (LVU_DREW | LVU_AMBIENT)) == LVU_DREW || lvu_busy() ? 0 : lvh.quiet + 1;
@@ -1757,8 +1837,12 @@ static int lvh_on_paint(void *ctx, void *e) {
             if (ctx != lvhs.under[i].win) continue;
             ur[0] = 0, ur[1] = 0, ur[2] = LVU_W, ur[3] = lvh_under_h(i);
             if (lvh.leaving && lvh.direct && i == lvhs.n - 1 && !lvh.full && !lvhs.under[i].full)
-                lvh_paint_two(canvas, lvh.bitmap, lvhs.under[i].bitmap, lvh_cover(), lvh.sheet);
-            else
+                lvh_paint_two(canvas, lvh.bitmap, lvh_under_stale(i) ? (void *)0 : lvhs.under[i].bitmap, lvh_cover(),
+                              lvh.sheet);
+            else if (lvh_under_stale(i)) {
+                canvas_set_fill_color(canvas, lvh_rgb(lvh_paper()) | 0xff000000u);
+                canvas_fill_rect(canvas, 0, 0, ur[2], ur[3]);
+            } else
                 canvas_draw_image(canvas, lvhs.under[i].bitmap, ur, ur);
         }
         return RET_OK;
@@ -1787,7 +1871,8 @@ static int lvh_on_paint(void *ctx, void *e) {
         }
         lvh_put(canvas, lvh.bitmap, 0, edge, LVU_W - edge);
     } else
-        lvh_paint_two(canvas, lvh.bitmap, lvhs.n ? lvhs.under[lvhs.n - 1].bitmap : (void *)0, lvh.slide.at,
+        lvh_paint_two(canvas, lvh.bitmap,
+                      lvhs.n && !lvh_under_stale(lvhs.n - 1) ? lvhs.under[lvhs.n - 1].bitmap : (void *)0, lvh.slide.at,
                       lvh.slide.vert);
     lvh.part.paint_end = lvh_us();
     if (lvh.asleep) return RET_OK;
@@ -1898,8 +1983,9 @@ static int lvh_on_destroy(void *ctx, void *e) {
         int morph_out = lvh.morph.on && lvu_morph_closing();
         int can_slide = lvhs.n && lvh.direct && !lvh.asleep && !lvh.overlay && !morph_out && !lvh.full &&
                         !lvhs.under[lvhs.n - 1].full;
+        unsigned bar = lvh.bar_rgb;
         lvh_free(can_slide ? &frame : (void **)0, from_overlay);
-        if (lvhs.n) lvh_wake(frame, at, from_overlay, from_sheet, was_direct);
+        if (lvhs.n) lvh_wake(frame, at, from_overlay, from_sheet, was_direct, bar);
     }
     return RET_OK;
 }
@@ -1963,6 +2049,10 @@ void lvh_under_bar(unsigned *rgb, const unsigned **bar_px) {
     if (bar_px) *bar_px = (const unsigned *)0;
     if (!lvhs.n || !lvh.direct) return;
     top = lvhs.n - 1;
+    if (lvh_under_stale(top)) {
+        if (rgb) *rgb = lvh_bar_eff_page(lvhs.under[top].page, 0u);
+        return;
+    }
     if (lvhs.under[top].full) {
         if (bar_px) *bar_px = lvh_pixels(lvhs.under[top].bitmap);
         return;
@@ -2105,7 +2195,7 @@ static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full)
     if (!lvh.view || !widget_on(lvh.win, EVT_DESTROY, lvh_on_destroy, lvh.win) || lvh_begin() || lvh_run()) {
         lvh_free((void **)0, overlay && direct && lvhs.n > 0 && !lvhs.under[lvhs.n - 1].full);
         navigator_back();
-        if (lvhs.n) lvh_wake((void *)0, 0, overlay && direct && !lvhs.under[lvhs.n - 1].full, 0, direct);
+        if (lvhs.n) lvh_wake((void *)0, 0, overlay && direct && !lvhs.under[lvhs.n - 1].full, 0, direct, 0u);
         return -1;
     }
     if (!overlay && !full) lvh_bar_apply();

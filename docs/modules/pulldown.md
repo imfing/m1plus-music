@@ -31,8 +31,8 @@ fallback use.
 
 ## Tiles: hide, show and reorder
 
-Settings > Appearance > **Control Center** (`POD_PULLDOWN_PAGE`) edits all sixteen tiles (8 stock +
-8 ours, at most 8 shown). `open_page` opens the LVGL editor (`lvedit_pulldown_open` in
+Settings > Appearance > **Control Center** (`POD_PULLDOWN_PAGE`) edits all seventeen tiles (8 stock +
+9 ours, at most 8 shown). `open_page` opens the LVGL editor (`lvedit_pulldown_open` in
 `patch/lvedit.c` + `patch/lvgl/lvlist.c`, using `lvl_view`). Tap toggles show/hide (`lve_pd_toggle`);
 dragging a shown row's handle reorders (`lve_pd_drop`, `m1_moved`), saved atomically via
 `lve_pd_save`.
@@ -47,10 +47,10 @@ dragging a shown row's handle reorders (`lve_pd_drop`, `m1_moved`), saved atomic
 **File** `/mnt/data/m1plus/pulldown-tiles` (`PULLDOWN_FILE`): `<shown ids in order>[-<hidden ids>]`,
 optional newline. Ids `0`-`7` are the stock slots in order (Wi-Fi, Bluetooth, button lock, gain, USB
 mode, output, playback, system); ours are `8` Sleep Timer, `9` Settings, `a` Equalizer, `b` Power
-Off, `c` AirPlay, `d` DLNA, `e` Wi-Fi Transfer, `f` Screenshot.
+Off, `c` AirPlay, `d` DLNA, `e` Wi-Fi Transfer, `f` Screenshot, `g` Appearance.
 
 - Invalid or missing means the default (the eight stock tiles in stock order, ours hidden): an
-  unknown character, an id twice, a second `-`, an empty file, 20 bytes or more
+  unknown character, an id twice, a second `-`, an empty file, 21 bytes or more
   (`PULLDOWN_FILE_MAX` / `PD_FILE_MAX`) or more than eight shown. A bare newline or `-` hides every
   tile.
 - The page writes `<shown>-<hidden in id order>` (model: `pod_pages.parse_pulldown` /
@@ -96,7 +96,7 @@ set. Both tiles then stayed disabled everywhere until Home cleared the flags.
   `playing_page`, `m1plus_radionp` or `home_page` is above it; otherwise 0. So a page in front is
   stock (its tile disabled), and a page behind the player has its tile enabled.
 - **Open.** The two `navigator_to` calls in `on_wm_tsmove_fun` (and LVGL Control Center's deferred
-  `LVCC_ACT_PLAYSET` / `LVCC_ACT_SYSSET`) run `pd_open_settings` (payload hook 22). If the page's
+  `PD_ACT_PLAYSET` / `PD_ACT_SYSSET`) run `pd_open_settings` (payload hook 22). If the page's
   window is still in the stack it is brought to the front with `m1_restack_window`
   ([playmore](playmore.md)) and its flag set to 1; otherwise, or if the restack fails, stock's
   `navigator_to` runs, and a failed open clears the flag.
@@ -122,7 +122,7 @@ set. Both tiles then stayed disabled everywhere until Home cleared the flags.
 
 ## Tiles of ours
 
-Eight tiles can take any of the eight slots (hidden by default): six are actions, two are switches.
+Nine tiles can take any of the eight slots (hidden by default): six are actions, three toggle in place.
 
 | Id | Tile | Art (`mod_icons.PD_OWN`) | Action |
 |---|---|---|---|
@@ -134,6 +134,7 @@ Eight tiles can take any of the eight slots (hidden by default): six are actions
 | `d` | DLNA | `drop_dlna` / `drop_dlnaopen` (Simple Icons mark) | a switch |
 | `e` | Wi-Fi Transfer | `drop_transfer` (`folder-sync`) | Wi-Fi Transfer page ([wifi-transfer](wifi-transfer.md)): `ns_transfer_ok()` (a toast "Connect to Wi-Fi first" and nothing else when offline), then `pd_open_page` (rooted) with `pod_open_wifitransfer`, as Network Services' row does, so both open one window; a page behind the player is restacked, and its `EVT_WINDOW_TO_FG` (`wt_front`) restarts the file server without a second `wt_opened` |
 | `f` | Screenshot | `drop_shot` (`camera`) | `shot_start()` ([screenshot](screenshot.md)): the same two-step confirm as Settings > Developer > Screenshot, no page; a second tap while counting asks to cancel |
+| `g` | Appearance | `drop_cc_sun` / `drop_cc_moon` (capsule toggle, `drop_appearance` fallback) | toggles Light (`2`) and Dark (`0`) in place via `pal_bg_set` and `lvh_relight` (keeps Control Center open, slides the Sun/Moon thumb, updates the status bar, and crossfades the underlying LVGL page on dismiss); Control Center follows Auto the same way when it turns at 07:00 or 19:00 (`lvcc_relight`); overrides Auto to the opposite explicit theme |
 
 Captions are keys of ours in 13 languages; AirPlay and DLNA are brand text. Wi-Fi Transfer's caption
 is the Network Services row's full text; its row on the Control Center editor is the shorter
@@ -141,7 +142,7 @@ is the Network Services row's full text; its row on the Control Center editor is
 lines cleanly inside the 71 px box.
 
 - **Tile state & taps (`patch/lvcc.c`):** `lvcc_fill_tile` populates each shown tile's icon, label,
-  lit/disabled state and hold flag (`LVCC_T_*`). `lvcc_on_tile_tap` checks `pd_is_blocked()` (the
+  lit/disabled state and hold flag (`PD_*` in `patch/lvcc.h`). `lvcc_on_tile_tap` checks `pd_is_blocked()` (the
   three stock guards: `DROPDOWN_BUSY == 2`, `POWER_USBSTATE == 2`, `airplayGetFlag() == 2`).
   Switches and toggles act in place (`lvcc_toggle_wifi`, `bs_toggle`, `lvcc_cycle_usb`,
   `lvcc_toggle_output`, `pd_toggle_net`) and refresh the view. Page-opening tiles call
@@ -150,14 +151,15 @@ lines cleanly inside the 71 px box.
   `pd_open_settings`) once Control Center is gone.
 - Because Control Center is already gone when the action runs, **a page that will not open leaves
   nothing on screen**.
-- **Adding a tile:** an id in `pod_pages.PULLDOWN_CHARS` and `PULLDOWN_TILES`, `PD_N` and a case in
-  `pd_run` (`patch/pulldown.c`), `LVCC_T_*` and `lvcc_fill_tile` / `lvcc_on_tile_tap`
-  (`patch/lvcc.c`), `lve_pd_names` / `lve_pd_icons` (`patch/lvedit.c`), `mod_pulldown.OWN`, a
-  `drop_*` art image, a `POD_ROWS` glyph and a caption key in 13 languages.
+- **Adding a tile:** an id in `pod_pages.PULLDOWN_CHARS` and `PULLDOWN_TILES`, `PD_N` and a `PD_*`
+  id in `patch/lvcc.h`, a case in `pd_run` (`patch/pulldown.c`) if it runs after dismiss,
+  `lvcc_fill_tile` / `lvcc_on_tile_tap` (`patch/lvcc.c`), `lve_pd_names` / `lve_pd_icons`
+  (`patch/lvedit.c`), `mod_pulldown.OWN`, a `drop_*` art image, a `POD_ROWS` glyph and a caption
+  key in 13 languages.
 - **Wi-Fi and Bluetooth long press** (`patch/lvgl/lvcc.c` `vcc_step`, `VCC_HOLD_MS` 500 ms,
-  `VCC_DRAG_SLOP` 10 px, matching Home pins [pins](pins.md)): tiles with `t->hold` (`LVCC_T_WIFI`,
-  `LVCC_T_BT`) emit `LVCC_TILE_HOLD` after 500 ms without dragging. `lvcc_act` calls
-  `lvcc_dismiss_then(LVCC_ACT_WIFI / LVCC_ACT_BT)` -> `pd_run` (`PD_ACT_WIFI` / `PD_ACT_BT`), which
+  `VCC_DRAG_SLOP` 10 px, matching Home pins [pins](pins.md)): tiles with `t->hold` (`PD_WIFI`,
+  `PD_BT`) emit `LVCC_TILE_HOLD` after 500 ms without dragging. `lvcc_act` calls
+  `lvcc_dismiss_then(PD_ACT_WIFI / PD_ACT_BT)` -> `pd_run`, which
   opens or restacks our Wi-Fi / Bluetooth page via `pd_open_page` (rooted), falling back to stock's
   page on kill switch or open failure. Short taps stay toggles.
 
@@ -228,9 +230,9 @@ power-on).
   - **2×2 action discs** (`VCC_HIT_DISC` -> `lvcc_on_disc`; lit discs in `palette.ACCENT_DISC`,
     [accent](accent.md)):
     - **Music:** Play Mode (`pod_play_mode` / `pod_set_mode`, keeping Shuffle [shuffle](shuffle.md),
-      with mode toast), Up Next (`LVCC_ACT_QUEUE` -> `PD_ACT_QUEUE`: `lvh_queue()` else
+      with mode toast), Up Next (`PD_ACT_QUEUE`: `lvh_queue()` else
       `lvplay_open_queue()`, fallback `dialog/playqueue_dialog`), Go to Artist / Go to Album
-      (`LVCC_ACT_ARTIST` / `LVCC_ACT_ALBUM` -> `pm_goto`, "Not found" on miss).
+      (`PD_ACT_ARTIST` / `PD_ACT_ALBUM` -> `pm_goto`, "Not found" on miss).
     - **Podcast / Audiobook:** Podcasts / Audiobooks (`PD_ACT_PODS` / `PD_ACT_BOOKS` ->
       `podcasts_goto(0, 0)` / `books_goto(0)`), Queue (`PD_ACT_QUEUE`), Show Notes / Book Info
       (`PD_ACT_NOTES` -> `podcasts_goto(path, 1)` / `books_goto(path)`), Next Episode / Next Part
@@ -239,10 +241,10 @@ power-on).
       `PD_ACT_RD_RECENT`, `PD_ACT_RD_INFO`, `PD_ACT_RD_SEARCH` -> `radio_open_at` / `sinfo_open`).
   - **Two right status pills** (`VCC_HIT_PILL` -> `lvcc_on_pill`):
     - Top pill: **Equalizer** (`EQ_FLAG`, preset name via `peq_playing_name` refreshed every 4 ticks
-      / 2 s, tap -> `LVCC_T_EQ`); for spoken audio, **Speed** (`lvcc_speed`, `LVCC_SPEED_NAME`, tap
+      / 2 s, tap -> `PD_EQ`); for spoken audio, **Speed** (`lvcc_speed`, `LVCC_SPEED_NAME`, tap
       -> `np_speed_step` in place); for Radio, **Station** (`rd_fav_has`, tap -> `rd_fav_toggle` in
       place).
-    - Bottom pill: **Sleep** (`SLEEP_FLAG` / `SLEEP_TIME`, `pc_left_text`, tap -> `LVCC_T_SLEEP`).
+    - Bottom pill: **Sleep** (`SLEEP_FLAG` / `SLEEP_TIME`, `pc_left_text`, tap -> `PD_SLEEP`).
 - **Slide and dismiss (`patch/lvgl/lvcc.c` `vcc_on_touch`):**
   - Horizontal drag (`VCC_G_HPAGE`) slides `vcc.page_x` with 1/3 overscroll resistance; on release a
     flick faster than 300 px/s (unless stagnant > 100 ms) or crossing midpoint snaps via

@@ -48,6 +48,14 @@ int cc_stock_fit(unsigned w, unsigned h, unsigned t, unsigned *tw, unsigned *th)
 void cc_stock_dims(unsigned w0, unsigned h0, unsigned ncomp, unsigned *w, unsigned *h);
 
 #ifndef CF_HOST
+#include "palette.h"
+
+/* No-cover placeholder theme state: COVER_REAL for real art, else the theme p_default was decoded in. */
+enum { COVER_REAL = 0, COVER_PLACE_DARK = 1, COVER_PLACE_LIGHT = 2 };
+
+static inline int cover_place_kind(void) { return pal_light() ? COVER_PLACE_LIGHT : COVER_PLACE_DARK; }
+static inline int cover_place_stale(int kind) { return kind != COVER_REAL && kind != cover_place_kind(); }
+
 const char *cc_str(void *rec, int field); /* a record's string field, "" if none */
 unsigned cc_album_key(void *rec); /* FNV-1a of artist then album, never 0 */
 unsigned cc_key_of(const char *artist, const char *album); /* the same key from the two names */

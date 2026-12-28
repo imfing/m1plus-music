@@ -107,7 +107,8 @@ static struct {
     char *notes;
     unsigned *pic;
     unsigned tone;
-    int have_pic, light;
+    int have_pic;
+    int light; /* the theme `pic` and the ground were made in */
     /* All Shows, Subscriptions */
     int order[PC_MAX_SHOWS], norder;
     /* Downloaded, Saved: the rows shown and those of a scan under way (sc: the one scanning, show `scan`; 0 none) */
@@ -449,7 +450,6 @@ static void lpc_dl_heading(int s, char out[32]) {
 }
 
 static void lpc_tint(void) {
-    lpc.light = pal_light();
     if (lpc.level == LPL_SHOW && lpc.have_pic) {
         lpc.m.bg_top = lvh_ground(lpc.tone, 0, AH_TINT_A_TOP, AH_TINT_A_BOT, AH_TINT_ROWS);
         lpc.m.bg_bot = lvh_ground(lpc.tone, AH_TINT_ROWS - 1, AH_TINT_A_TOP, AH_TINT_A_BOT, AH_TINT_ROWS);
@@ -838,10 +838,15 @@ static void lpc_free_dls(void) {
     lpc.dl = lpc.spare = lpc.sc = (lpc_dls_t *)0;
 }
 
+static void lpc_blank(void) {
+    cc_decode(lpc.win, GRID_PLACEHOLDER, 0, PH_COVER, 1, lpc.pic);
+    lvh_round(lpc.pic, PH_COVER, PH_COVER_R);
+}
+
 /* The show's picture for the head, the placeholder without one. */
 static void lpc_picture(void) {
     const char *file;
-    lpc.have_pic = 0, lpc.tone = 0;
+    lpc.have_pic = 0, lpc.tone = 0, lpc.light = pal_light();
     if (lpc.level != LPL_SHOW && lpc.level != LPL_EPISODE) return;
     if (lpc.preview)
         file = pn_preview_cover() ? "file://" PN_PREVIEW_COVER : (const char *)0;
@@ -851,9 +856,19 @@ static void lpc_picture(void) {
     if (file && cc_decode(lpc.win, file, 1, PH_COVER, 1, lpc.pic)) {
         lpc.tone = lvh_tone(lpc_show()->hash, lpc.pic, PH_COVER * PH_COVER) & 0xffffffu;
         lpc.have_pic = 1;
+        lvh_round(lpc.pic, PH_COVER, PH_COVER_R);
     } else
-        cc_decode(lpc.win, GRID_PLACEHOLDER, 0, PH_COVER, 1, lpc.pic);
-    lvh_round(lpc.pic, PH_COVER, PH_COVER_R);
+        lpc_blank();
+}
+
+/* The head in another theme: its placeholder and its ground. 1 when it changed. */
+static int lpc_relight(void) {
+    if (lpc.light == pal_light()) return 0;
+    lpc.light = pal_light();
+    if ((lpc.level != LPL_SHOW && lpc.level != LPL_EPISODE) || !lpc.pic) return 0;
+    if (!lpc.have_pic) lpc_blank();
+    if (lpc.level == LPL_SHOW) lpc_tint();
+    return 1;
 }
 
 /* The covers' tiles at the level's size. 0 without memory. */
@@ -2583,7 +2598,7 @@ static int lpc_work(void) {
         lpc_apply_goto();
         return 1;
     }
-    if (lpc.level == LPL_SHOW && lpc.have_pic && lpc.light != pal_light()) lpc_tint(), lvl_redraw();
+    if (lpc_relight()) lvl_redraw();
     {
         const unsigned *bp = lvl_bar_px();
         if (bp)
@@ -2689,7 +2704,7 @@ static int lpc_park(void) {
 }
 
 static void lpc_wake(void) {
-    if (lpc.level == LPL_SHOW && lpc.have_pic && lpc.light != pal_light()) lpc_tint();
+    lpc_relight();
     if (lpc.level == LPL_SEARCH || lpc.level == LPL_FIND) {
         lpc.woke = 1;
         lvkb_sync_layer(&lpc.kb);

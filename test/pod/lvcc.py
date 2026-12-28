@@ -38,6 +38,7 @@ PLAYSPEED_MODE = D['PLAYSPEED_MODE'][0]
 
 # Tile grid screen coordinates (VCC_SX=6, VCC_SY=6, COL0=43, STEP=74, ROW0_LAB=44, ROW1_LAB=148)
 TILE_XY = [(6 + 43 + (i % 4) * 74, 6 + (44 if i < 4 else 148)) for i in range(8)]
+IMAGE_STUBS = ('image_manager', 'image_manager_unload_all', 'font_manager_shrink_cache')
 
 
 class LVCC(L.LVN):
@@ -88,6 +89,9 @@ class LVCC(L.LVN):
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
         a0, a1, a2 = (u.reg_read(r) for r in (L.UC_MIPS_REG_A0, L.UC_MIPS_REG_A1, L.UC_MIPS_REG_A2))
+        if name in IMAGE_STUBS:
+            u.reg_write(L.UC_MIPS_REG_V0, 1 if name == 'image_manager' else 0)
+            u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA)); return
         if name == 'socket':
             u.reg_write(L.UC_MIPS_REG_V0, 0xffffffff); u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA)); return
         if name == 'getFormatString':
@@ -880,4 +884,480 @@ def early_pull_tests(ctx):
            f'a pull over a row menu opens Control Center, not the stock dialog ({r})')
 
 
-SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, page2_media_tests, regression_tests]
+def theme_pill_tests(ctx):
+    """Appearance Sun/Moon pill tile ('g'): in-place Dark <-> Light switch while Control Center stays open,
+    Auto override, live LVGL relight + thumb slide animation, and underlying LVGL page wake in new theme."""
+    expect = ctx.expect
+    import pod_pages as PP
+
+    # 1. Start in Dark mode with Appearance pill ('g') in slot 0 -> tap toggles to Light in place
+    m = LVCC(light=False, tiles=b'g1234567\n')
+    m.open_cc()
+    expect(m.is_open() == 1 and m.call(PSYMS['pal_light'], count=10000) == 0, 'starts in Dark mode with CC open')
+    expect(m.call(PSYMS['lvcc_scrim_opa'], count=10000) == 112, 'Dark scrim opacity is 112')
+    f_dark = m.frame()
+    # Inside Dark pill (slot 0 at 49, 50): right half (Moon thumb, x=62, y=39 above glyph) is bright white, left half (Sun track, x=36, y=39) is dark
+    p_dark_l = m.px(36, 39)
+    p_dark_r = m.px(62, 39)
+    expect((p_dark_r & 0xff) > 200 and (p_dark_l & 0xff) < 100,
+           f'Dark pill has bright right thumb and dark left track (L={p_dark_l:#x}, R={p_dark_r:#x})')
+
+    # Tap Appearance pill -> switches to Light mode immediately while keeping Control Center open
+    m.ops = []
+    m.tap_at(*TILE_XY[0])
+    # Mid-animation (~80 ms into the 200 ms slide): capsule thumb is actively sliding between Moon and Sun
+    m.us += 80000
+    m.tick(1)
+    f_mid = m.frame()
+    expect(m.call(PSYMS['lvu_moving'], count=10000) == 1 and f_mid != f_dark,
+           'mid-animation tick shows active Sun/Moon thumb slide')
+    m.settle()
+    expect(m.is_open() == 1 and ('navigator_back',) not in m.ops,
+           f'Appearance pill keeps Control Center open ({m.is_open()}, {m.ops})')
+    expect(m.call(PSYMS['pal_light'], count=10000) == 1 and m.fs.get(BG_FILE) == b'2\n',
+           f'Dark -> Light saves BG_FILE=2 and flips pal_light() ({m.fs.get(BG_FILE)})')
+    expect(m.call(PSYMS['lvcc_scrim_opa'], count=10000) == 64,
+           f'Live relight updates scrim opacity to Light 64 ({m.call(PSYMS["lvcc_scrim_opa"], count=10000)})')
+    f_light = m.frame()
+    expect(f_light != f_dark and f_mid != f_light, 'Control Center animates through intermediate frame to settled Light theme')
+    # Light pill: left thumb (Sun, x=36, y=39 above glyph) is bright white while right track (x=62, y=39) is light grey surface2
+    p_light_l = m.px(36, 39)
+    p_light_r = m.px(62, 39)
+    expect((p_light_l & 0xff) > 240 and (p_light_r & 0xff) < (p_light_l & 0xff),
+           f'Light pill thumb moved to left Sun side (L={p_light_l:#x}, R={p_light_r:#x})')
+
+    # Tap again -> toggles Light -> Dark in place
+    m.tap_at(*TILE_XY[0])
+    m.settle()
+    expect(m.is_open() == 1 and m.call(PSYMS['pal_light'], count=10000) == 0 and m.fs.get(BG_FILE) == b'0\n',
+           f'Light -> Dark saves BG_FILE=0 and flips pal_light() ({m.fs.get(BG_FILE)})')
+    expect(m.call(PSYMS['lvcc_scrim_opa'], count=10000) == 112, 'scrim opacity returns to Dark 112')
+    m.destroy()
+    expect(not m.bitmaps, f'in-place theme toggles leak no bitmaps ({m.bitmaps})')
+
+    # 2. From Auto mode (BG_FILE == 3): tapping overrides Auto to the opposite explicit theme
+    ma = LVCC(light=False, tiles=b'g1234567\n')
+    ma.fs[BG_FILE] = b'3\n'
+    ma.open_cc()
+    was_light = ma.call(PSYMS['pal_light'], count=10000)
+    expect(ma.call(PSYMS['pal_bg_mode'], count=10000) == 3, 'starts in Auto mode')
+    ma.tap_at(*TILE_XY[0])
+    ma.settle()
+    want_mode, want_bytes = (0, b'0\n') if was_light else (2, b'2\n')
+    expect(ma.call(PSYMS['pal_bg_mode'], count=10000) == want_mode
+           and ma.call(PSYMS['pal_light'], count=10000) == (0 if was_light else 1)
+           and ma.fs.get(BG_FILE) == want_bytes,
+           f'tapping from Auto switches to opposite explicit theme ({ma.fs.get(BG_FILE)}, was_light={was_light})')
+    ma.destroy()
+    expect(not ma.bitmaps, 'Auto override teardown frees bitmaps')
+
+    # 3. Over an LVGL page (Settings): toggle Dark -> Light inside CC, dismiss CC -> Settings wakes in Light with clean teardown
+    mo = under_cc(L.LVN(), tiles=b'g1234567\n')
+    r_set = mo.call(PSYMS['lvset_open'], a0=PP.SETTINGS_PAGE_INDEX, count=BIG)
+    mo.settle()
+    under_win = mo.window
+    bg_before = mo.px(160, 420)
+    cc_over(mo)
+    expect(r_set == 0 and mo.call(PSYMS['lvcc_is_open'], count=10000) == 1, 'CC opens over Dark Settings')
+    mo.tap_at(*TILE_XY[0])
+    mo.settle()
+    expect(light_on(mo) == 1 and mo.call(PSYMS['lvcc_is_open'], count=10000) == 1, 'toggles Dark -> Light while over Settings')
+    cc_leave(mo, under_win)
+    mo.settle()
+    for _ in range(30):
+        mo.us += 16000
+        mo.tick(1)
+    bg_after = mo.px(160, 420)
+    expect((bg_before & 0xff) < 40 and (bg_after & 0xff) > 200,
+           f'underlying Settings wakes in Light theme after CC closes (before={bg_before:#x}, after={bg_after:#x})')
+    mo.call(PSYMS['lvh_on_destroy'], a0=under_win, a1=0, count=20000000)
+    expect(not mo.bitmaps, f'overlay + theme-changed wake teardown frees all bitmaps ({mo.bitmaps})')
+
+
+LUMA = lambda c: (299 * (c & 255) + 587 * (c >> 8 & 255) + 114 * (c >> 16 & 255)) // 1000
+FLAT = lambda c: [c >> s & 255 for s in (0, 8, 16)]
+
+
+def under_cc(m, tiles=b'g1234567\n'):
+    """m (any LVGL page's machine), ready for Control Center over it: the tiles, their art and what a theme change calls."""
+    base = m._hook
+
+    def hook(u, address, size, user):
+        name = m.handlers.get(address, '')
+        if name not in IMAGE_STUBS: return base(u, address, size, user)
+        u.reg_write(L.UC_MIPS_REG_V0, 1 if name == 'image_manager' else 0)
+        u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA))
+
+    m._hook = hook
+    m.fs[PD_FILE] = tiles
+    m.setword(LIGHTNESS, 50)
+    for p in os.listdir(XX):
+        if p.startswith('drop_') and p.endswith('.png'):
+            with Image.open(os.path.join(XX, p)) as im: m.images.setdefault(p[:-4], (*im.size, im.convert('RGBA').tobytes()))
+    return m
+
+
+def tile(rgb): return (16, 16, bytes((*rgb, 255)) * 256)   # p_default as patch/palette.c hands it out in one theme
+
+
+def light_on(m): return m.call(PSYMS['pal_light'], count=10000)
+
+
+def cc_over(m):
+    """Control Center over the page in front, at rest; the page's window."""
+    under, win = m.top_main, m.alloc(0x80)
+    m.u.mem_write(win, bytes(0x80))
+    m.setword(win + 8, 320); m.setword(win + 12, 450)
+    m.windows['m1plus_lvgl'] = win
+    r = m.call(PSYMS['pd_open_dialog'], a0=m.cstr('dialog/dropdown_dialog'), count=BIG)
+    assert r == 0 and m.call(PSYMS['lvcc_is_open'], count=10000) == 1, f'Control Center did not open ({r})'
+    m.window = m.top_main = win
+    m.settle()
+    return under
+
+
+def cc_leave(m, under):
+    """A tap beside the tiles closes it as on the device: its scrim goes first, then its window; the page below is not awake yet."""
+    win = m.top_main
+    m.tap_at(160, 440)
+    for _ in range(80):
+        if any(c[0] == 'navigator_back' for c in m.calls): break
+        m.tick()
+    m.call(PSYMS['lvh_on_destroy'], a0=win, a1=0, count=20000000)
+    m.window = m.top_main = under
+
+
+def toggle_under(m):
+    """Control Center over the page, its Appearance tile tapped, closed again."""
+    under = cc_over(m)
+    m.tap_at(*TILE_XY[0]); m.settle()
+    cc_leave(m, under)
+
+
+def bar_shown(m):
+    """The status bar's colour on the screen, 0xBBGGRR: what its paint puts under the icons (patch/common.c bar_under_paint), else its own colour through the palette;
+    -1 for the stock colour it fills in while the strip belongs to a window that is gone."""
+    hook = m.bound.get((m.bar, O['EVT_BEFORE_PAINT']))
+    if hook:
+        e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], 0x22000000)
+        m.fills.clear()
+        m.call(hook[0], a0=hook[1], a1=e, count=400000)
+        if m.fills: return -1
+        put = [c[1] for c in m.calls if c[0] == 'canvas_draw_image']
+        if put: return m.word(m.bitmaps[put[-1]][0] + (15 * 320 + 160) * 4) & 0xffffff
+    c = (m.bar_styles() or [0])[-1]
+    rgb = pod.palette.map_colour((*FLAT(c), 255), 'light' if light_on(m) else 'black', 'neutral')[:3]
+    return rgb[0] | rgb[1] << 8 | rgb[2] << 16
+
+
+def bar_way(m, n=40):
+    """The status bar as the page below comes to the front, a colour a tick."""
+    way = [bar_shown(m)]
+    for _ in range(n): m.tick(); way.append(bar_shown(m))
+    return way
+
+
+def theme_bar_tests(ctx):
+    """Appearance over a page with a colour of its own: the status bar has the new theme's colour at once, and goes to the page's without a flash or a jump."""
+    expect = ctx.expect
+    hx = lambda way: [hex(c) for c in way]
+    mix = sibling('lvmix')
+    import pod_pages as PP
+
+    def settings():
+        m = L.LVN(); assert m.call(PSYMS['lvset_open'], a0=PP.SETTINGS_PAGE_INDEX, count=BIG) == 0
+        m.settle(); return m
+
+    for what, make in (('Settings', settings), ('an album', lambda: L.LVN().album()), ('Now Playing', L.playing), ('Daily Mix', mix.LMX)):
+        m = under_cc(make())
+        m.settle()
+        dark = bar_shown(m)
+        expect(LUMA(dark) < 100, f'{what}: a dark bar to begin with ({dark:#x})')
+        under = cc_over(m)
+        m.tap_at(*TILE_XY[0]); m.settle()
+        now = bar_shown(m)
+        expect(light_on(m) == 1 and LUMA(now) >= 150, f'{what}: the bar is light under the dark clock while Control Center is open ({now:#x})')
+        cc_leave(m, under)
+        way = bar_way(m)
+        end = way[-1]
+        expect(-1 not in way, f'{what}: the bar is never left to the closed window ({hx(way)})')
+        expect(min(map(LUMA, way)) >= 135, f'{what}: and never dark again ({hx(way)})')
+        far = lambda c: max(abs(a - b) for a, b in zip(FLAT(c), FLAT(end)))
+        steps = [max(abs(a - b) for a, b in zip(FLAT(p), FLAT(q))) for p, q in zip(way, way[1:])]
+        if what != 'Daily Mix':   # (its strip comes whole, as when it opens)
+            expect(max(steps) <= 48 and all(far(b) <= far(a) + 6 for a, b in zip(way, way[1:])),
+                   f"{what}: it goes to the page's colour by steps, never back ({steps}, {hx(way)})")
+        # and back: the old colour is the page's own again
+        toggle_under(m); way = bar_way(m)
+        expect(light_on(m) == 0 and -1 not in way and max(map(LUMA, way)) < 100, f'{what}: Light -> Dark, a dark bar all the way ({hx(way)})')
+        expect(max(abs(a - b) for a, b in zip(FLAT(way[-1]), FLAT(dark))) <= 6, f'{what}: the colour it had ({way[-1]:#x}, {dark:#x})')
+
+    # There and back while it is open: the page's own colour is good again
+    m = under_cc(L.LVN().album()); own = bar_shown(m)
+    under = cc_over(m); first = bar_shown(m)
+    m.tap_at(*TILE_XY[0]); m.settle(); m.tap_at(*TILE_XY[0]); m.settle()
+    expect(bar_shown(m) == first, f'Dark -> Light -> Dark in place: the bar as it was ({bar_shown(m):#x}, {first:#x})')
+    cc_leave(m, under); way = bar_way(m)
+    expect(way[-1] == own and light_on(m) == 0, f'and the page is not touched ({hx(way)}, {own:#x})')
+
+
+def theme_tile_tests(ctx):
+    """Appearance and the no-cover tile: every picture of it on the screen or under Control Center is the new theme's."""
+    expect = ctx.expect
+    DARK, LIGHT = (40, 44, 48), (200, 204, 208)
+    want = {n: rgb[0] | rgb[1] << 8 | rgb[2] << 16 | 0xff000000 for n, rgb in (('dark', DARK), ('light', LIGHT))}
+
+    def flip(m):
+        m.images['p_default'] = tile(LIGHT)
+        toggle_under(m); m.tick(40); m.settle()
+
+    # Control Center's own cover
+    m = LVCC(playing=True, tiles=b'g1234567\n')
+    m.images['p_default'] = tile(DARK); m.load_image = 0
+    m.open_cc()
+    m.swipe(260, 40, 8, y=160); m.settle()
+    was = m.px(70, 70)
+    m.swipe(40, 260, 8, y=160); m.settle()
+    m.images['p_default'] = tile(LIGHT)
+    m.tap_at(*TILE_XY[0]); m.settle()
+    m.swipe(260, 40, 8, y=160); m.settle()
+    expect(was == want['dark'] and m.px(70, 70) == want['light'], f'Control Center page 2 ({was:#x}, {m.px(70, 70):#x})')
+    m.destroy(); expect(not m.bitmaps, 'and nothing is left')
+
+    # Now Playing
+    m = L.LVN(); m.images['p_default'] = tile(DARK); m.album()
+    m.setword(D['COVER_SRC'][0], 0)   # (demo found none)
+    m.tap_at(120, L.NP_ROW); m.settle(); m.play(m.songs, 1); m.status, m.pt = 2, (0, 200, 1); m.tick(400); m.settle()
+    was = m.px(160, 160); under_cc(m); flip(m)
+    expect(m.up() == 1 and was == want['dark'] and m.px(160, 160) == want['light'], f'Now Playing without a cover ({was:#x}, {m.px(160, 160):#x})')
+
+    # Cover Flow
+    cf = sibling('lvcover')
+    m = cf.LVCF(albums=6)
+    for p in [p for p in m.images if p.startswith('file://')]: m.images.pop(p)
+    m.images['p_default'] = tile(DARK); m.open_cf()
+    was = m.px(160, 150)
+    under_cc(m); flip(m)
+    expect(was == want['dark'] and m.px(160, 150) == want['light'], f'Cover Flow, an album without a cover ({was:#x}, {m.px(160, 150):#x})')
+
+    # Audiobooks: a book's page, and the shelf's cover
+    bk = sibling('lvbooks')
+    m = bk.machine(); m.images['p_default'] = tile(DARK); m.load_image = 0
+    assert m.call(PSYMS['books_open'], count=BIG) == 0
+    m.settle(); m.row('Gamma'); m.settle()
+    spot = next(((x, y) for y in range(60, 220, 8) for x in range(20, 300, 8) if m.px(x, y) == want['dark']), None)
+    under_cc(m); flip(m)
+    expect(m.level() == 1 and spot and m.px(*spot) == want['light'], f"a book's page ({spot}, {spot and hex(m.px(*spot))})")
+
+    # Podcasts: a show's and an episode's head; on Auto's turn too, with the page in front
+    po = sibling('lvpods')
+    find = lambda m: next(((x, y) for y in range(60, 260, 8) for x in range(20, 300, 8) if m.px(x, y) == want['dark']), None)
+    for name, row in (("a podcast show's head", None), ("an episode's head", 'Bravo 1')):
+        m = po.machine(); m.images['p_default'] = tile(DARK); po.open_show(m)
+        if row: m.act(po.OPEN, m.row(row)); m.settle()
+        spot = find(m); under_cc(m); flip(m)
+        expect(spot and m.px(*spot) == want['light'], f'{name} without a cover ({spot}, {spot and hex(m.px(*spot))})')
+    m.images['p_default'] = tile(DARK); m.call(PSYMS['pal_bg_set'], a0=0, count=BIG); m.tick(40); m.settle()
+    expect(m.px(*spot) == want['dark'], f'and as the theme turns in front ({m.px(*spot):#x})')
+
+    # A playlist whose songs have no covers
+    m = sibling('lvgl').LVG()
+    for p in [p for p in m.images if p.startswith('file://')]: m.images.pop(p)
+    m.images['p_default'] = tile(DARK); m.playlist()
+    spot = find(m); under_cc(m); flip(m)
+    expect(spot and m.px(*spot) == want['light'], f"a playlist's head without covers ({spot}, {spot and hex(m.px(*spot))})")
+
+    # Empty Now Playing (Not Playing): lvp.small holds p_default
+    m = L.LVN(); m.images['p_default'] = tile(DARK); m.open(); m.settle()
+    assert m.call(PSYMS['lvp_now'], a0=m.window, a1=0xffffffff, count=BIG) == 1
+    m.settle()
+    spot = find(m); under_cc(m); flip(m)
+    expect(m.up() == 1 and spot and m.px(*spot) == want['light'], f'empty Now Playing ({spot}, {spot and hex(m.px(*spot))})')
+    m.images['p_default'] = tile(DARK); m.call(PSYMS['pal_bg_set'], a0=0, count=BIG); m.tick(40); m.settle()
+    expect(m.px(*spot) == want['dark'], f'empty Now Playing on Auto turn in front ({m.px(*spot):#x})')
+
+    # Home's mini player without a cover
+    lh = sibling('lvhome')
+    m = lh.LVH(start=False)
+    for p in [p for p in m.images if p.startswith('file://')]: m.images.pop(p)
+    m.images['p_default'] = tile(DARK); m.start()
+    m.call(PSYMS['homecover_home_stop'], count=BIG); m.settle()
+    art_x, art_y = O['MB_X'] + O['MB_ART_X'] + 12, O['MB_Y'] + O['MB_ART_Y'] + 12
+    was = m.px(art_x, art_y)
+    under_cc(m); flip(m)
+    expect(was == want['dark'] and m.px(art_x, art_y) == want['light'],
+           f"Home's mini player without a cover ({was:#x}, {m.px(art_x, art_y):#x})")
+    m.images['p_default'] = tile(DARK); m.call(PSYMS['pal_bg_set'], a0=0, count=BIG); m.modules(); m.tick(40); m.settle()
+    expect(m.px(art_x, art_y) == want['dark'], f"Home's mini player on Auto turn in front ({m.px(art_x, art_y):#x})")
+
+    # Song Info without a cover
+    ex = sibling('lvextra_pages'); SI = sibling('songinfo')
+    path = '/mnt/mmc/Music/NoCover/01 Track.flac'
+    m = ex.LVEX(); m.images['p_default'] = tile(DARK)
+    m.fs[path] = SI.flac(rate=44100, bits=16, total=44100 * 180); m.files[path] = 10_000_000
+    rec = m.record(path=path, title='Track', artist='Artist', album='Album')
+    assert m.call(PSYMS['lvsonginfo_open'], a0=rec, count=BIG) == 0
+    m.settle()
+    was = m.px(64, 108); under_cc(m); flip(m)
+    expect(was == want['dark'] and m.px(64, 108) == want['light'], f'Song Info without a cover ({was:#x}, {m.px(64, 108):#x})')
+    m.images['p_default'] = tile(DARK); m.call(PSYMS['pal_bg_set'], a0=0, count=BIG); m.tick(40); m.settle()
+    expect(m.px(64, 108) == want['dark'], f'Song Info on Auto turn in front ({m.px(64, 108):#x})')
+
+    # Playlist Cover (Albums thumbnail without covers)
+    m = ex.LVEX(); m.images['p_default'] = tile(DARK)
+    assert m.call(PSYMS['lvplcover_open'], a0=9, a1=m.cstr('Empty List'), a2=0, a3=0, count=BIG) == 0
+    m.tick(18); m.settle()
+    spot = find(m); under_cc(m); flip(m)
+    expect(spot and m.px(*spot) == want['light'], f'Playlist Cover without covers ({spot}, {spot and hex(m.px(*spot))})')
+    m.images['p_default'] = tile(DARK); m.call(PSYMS['pal_bg_set'], a0=0, count=BIG); m.tick(40); m.settle()
+    expect(m.px(*spot) == want['dark'], f'Playlist Cover on Auto turn in front ({m.px(*spot):#x})')
+
+
+def theme_stack_tests(ctx):
+    """Stacked pages & morph return after theme switch:
+    1. Albums -> Radio -> CC Light -> Back button: zero-copy fade.old adopts Radio's bitmap, never flashes stale black.
+    2. Albums -> Radio -> CC Light -> left-edge drag commit at x=278: keeps gesture offset instead of snapping back to x=0.
+    3. Cover Flow -> Album Detail (hero morph) -> CC Light -> Back: stale morph disabled, never flashes black Cover Flow."""
+    expect = ctx.expect
+
+    def open_dark_stack():
+        m = under_cc(L.LVS())
+        m.settle()
+        alb_win = m.window
+        alb_bmp = m.word(PSYMS['lvh'] + 12)
+        expect(LUMA(m.px(160, 420)) < 40, f'Albums starts dark ({m.px(160, 420):#x})')
+        assert m.above() == 0
+        m.window = m.OVER
+        m.settle()
+        rad_bmp = m.word(PSYMS['lvh'] + 12)
+        under = cc_over(m)
+        t_cc = m.us // 1000 + 4
+        tx, ty = TILE_XY[0]
+        m.report(t_cc, (3, 0, tx), (3, 1, ty + 30), (3, 24, 1), (3, 24, 0))
+        m.tick(us=12000); m.tick(us=48000); m.settle()
+        cc_leave(m, under); m.tick(40); m.settle()
+        expect(light_on(m) == 1 and LUMA(m.px(160, 420)) > 200, f'Radio wakes in Light ({light_on(m)}, {m.px(160, 420):#x})')
+        return m, alb_win, alb_bmp, rad_bmp
+
+    # 1. Left-edge drag cancel + Back button tap (zero-copy fade.old adoption)
+    m, alb_win, alb_bmp, rad_bmp = open_dark_stack()
+    t0 = m.us // 1000 + 4
+    for i, x in enumerate((4, 30, 80, 140)):
+        m.report(t0 + 12 * i, (3, 0, x), (3, 1, 200), *([(3, 24, 1), (3, 24, 0)] if not i else [(3, 24, 1)] if i == 1 else []))
+        m.tick(us=12000)
+    m.fills = []
+    put = m.painted(m.OVER)
+    expect(len(put) == 1 and put[0][0] != alb_bmp and put[0][2] > 100
+           and any(LUMA(c & 0xffffff) > 200 and w == put[0][2] for c, x, y, w, h in m.fills),
+           f'left-edge drag over stale Dark Albums fills exposed strip with Light paper, not stale bitmap (put={put}, fills={[(hex(c), x, y, w, h) for c, x, y, w, h in m.fills]})')
+    # Cancel drag back to Radio
+    m.report(t0 + 60, (3, 0, 20), (3, 1, 200))
+    m.tick(us=12000)
+    m.report(t0 + 72, (3, 24, 0))
+    m.tick(40); m.settle()
+
+    # Go Back from Radio -> Albums: must adopt rad_bmp directly as fade.old (strict zero-copy check)
+    m.call(PSYMS['lvh_back'], count=BIG)
+    m.leave()
+    m.window = m.top_main = alb_win
+    pre = m.painted(alb_win)
+    expect(len(pre) == 1 and pre[0][0] == rad_bmp,
+           f'Back adopts Radio bitmap directly as fade.old without copying (painted={pre}, rad_bmp={rad_bmp}, alb_bmp={alb_bmp})')
+    fade_old_px = m.word(m.bitmaps[pre[0][0]][0] + (420 * 320 + 160) * 4)
+    expect(LUMA(fade_old_px) > 200, f'adopted fade.old holds Light outgoing frame ({fade_old_px:#x})')
+    m.tick(2)
+    expect(LUMA(m.px(160, 420)) > 200, f'Albums wakes immediately in Light mode ({m.px(160, 420):#x})')
+    for _ in range(30):
+        m.us += 16000
+        m.tick(1)
+    expect(LUMA(m.px(160, 420)) > 200, f'Albums stays Light after crossfade ({m.px(160, 420):#x})')
+    m.call(PSYMS['lvh_on_destroy'], a0=alb_win, a1=0, count=20000000)
+    expect(not m.bitmaps, f'stacked back transition leaks no bitmaps ({m.bitmaps})')
+
+    # 2. Left-edge drag COMMITTED past threshold (x=278 -> only ~42 px visible): keeps gesture offset, never snaps back to x=0
+    m, alb_win, alb_bmp, rad_bmp = open_dark_stack()
+    t0 = m.us // 1000 + 4
+    xs = (4, 60, 140, 220, 278)
+    for i, x in enumerate(xs):
+        m.report(t0 + 12 * i, (3, 0, x), (3, 1, 200), *([(3, 24, 1), (3, 24, 0)] if not i else [(3, 24, 1)] if i == 1 else []))
+        m.tick(us=12000)
+    m.report(t0 + 12 * len(xs), (3, 24, 0))
+    m.tick(us=12000)
+    m.leave()
+    m.window = m.top_main = alb_win
+    post = m.painted(alb_win)
+    # Must continue sliding rad_bmp off from x>=240 over Light-filled alb_bmp (never jump back to x=0, width=320)
+    ghost_put = [p for p in post if p[0] == rad_bmp]
+    expect(len(ghost_put) == 1 and ghost_put[0][2] >= 240 and ghost_put[0][3] <= 80,
+           f'committed left-edge drag preserves slide offset instead of snapping to full screen (post={post}, rad_bmp={rad_bmp})')
+    expect(LUMA(m.px(40, 420)) > 200, f'exposed lower bitmap under continuing slide is Light paper, not stale black ({m.px(40, 420):#x})')
+    for _ in range(40):
+        m.us += 16000
+        m.tick(1)
+    expect(LUMA(m.px(160, 420)) > 200, f'Albums wakes in Light after committed drag slide completes ({m.px(160, 420):#x})')
+    m.call(PSYMS['lvh_on_destroy'], a0=alb_win, a1=0, count=20000000)
+    expect(not m.bitmaps, f'committed drag back leaks no bitmaps ({m.bitmaps})')
+
+    # 3. Cover Flow -> Album Detail (cross-window hero morph) -> CC Light -> Back: stale morph disabled, never flashes black
+    cf = sibling('lvcover')
+    m = under_cc(cf.LVCF(albums=6))
+    m.open_cf()
+    cf_win = m.window
+    expect(LUMA(m.px(160, 420)) < 40, f'Cover Flow starts dark ({m.px(160, 420):#x})')
+    # Real LVGL Album Detail open over Cover Flow -> armed with cross-window hero morph
+    m.handlers.pop(PSYMS['cc_open_album'], None)
+    det_win = 0x24311000
+    m.windows['m1plus_lvgl'] = det_win
+    calls = m.tap_at(160, 200)
+    m.window = m.top_main = det_win
+    m.settle()
+    expect(('window_open', 'm1plus_lvgl') in calls and m.call(PSYMS['lvu_morphed'], count=50000) == 1,
+           f'Album Detail opened over Cover Flow with hero morph ({calls})')
+    # Open Control Center over Album Detail, switch Dark -> Light, dismiss CC -> Album Detail wakes in Light (stale morph cleared)
+    toggle_under(m); m.tick(40); m.settle()
+    expect(light_on(m) == 1 and m.call(PSYMS['lvu_morphed'], count=50000) == 0,
+           f'Album Detail woke in Light with stale hero morph disabled ({light_on(m)})')
+    # Tap Back on Album Detail -> must NOT morph back over stale dark Cover Flow snapshot
+    m.calls = []
+    m.point('down', 28, 25); m.tick(3); m.point('up', 28, 25)
+    min_luma = 255
+    for _ in range(30):
+        m.tick(1)
+        min_luma = min(min_luma, LUMA(m.px(315, 420)))
+        if any(c[0] == 'navigator_back' for c in m.calls):
+            break
+    expect(any(c[0] == 'navigator_back' for c in m.calls) and min_luma > 180,
+           f'Back from Album Detail over stale Cover Flow skips dark morph and stays Light (min_luma={min_luma})')
+    fn, cx = m.bound[(det_win, O['EVT_DESTROY'])]
+    m.call(fn, a0=cx, a1=0, count=L.BIG)
+    m.window = m.top_main = cf_win
+    for _ in range(30):
+        m.us += 16000
+        m.tick(1)
+        min_luma = min(min_luma, LUMA(m.px(315, 420)))
+    expect(LUMA(m.px(315, 420)) > 200 and min_luma > 180,
+           f'Cover Flow wakes in Light without flashing dark ({m.px(315, 420):#x}, min_luma={min_luma})')
+    m.destroy()
+    expect(not m.bitmaps, f'Cover Flow -> Album Detail back leaks no bitmaps ({m.bitmaps})')
+
+
+def theme_auto_tests(ctx):
+    """Auto passes 07:00 with Control Center open: it is drawn in the new theme at once, and the next tap changes it."""
+    expect = ctx.expect
+    m = LVCC(tiles=b'g1234567\n'); m.fs[BG_FILE] = b'3\n'
+    m.wall = 1800000000 // 86400 * 86400 + 6 * 3600 + 59 * 60
+    m.open_cc()
+    opa = lambda: m.call(PSYMS['lvcc_scrim_opa'], count=10000)
+    expect(light_on(m) == 0 and opa() == 112, f'06:59, Dark ({light_on(m)}, {opa()})')
+    m.wall += 120
+    m.call(PSYMS['pal_tick'], a0=0, count=1000000)
+    m.settle()
+    left, right = m.px(36, 39), m.px(62, 39)
+    expect(light_on(m) == 1 and opa() == 64, f'07:01, Light: Control Center follows ({light_on(m)}, {opa()})')
+    expect((left & 0xff) > 240 and (right & 0xff) < (left & 0xff), f'and so does the thumb ({left:#x}, {right:#x})')
+    m.tap_at(*TILE_XY[0]); m.settle()
+    expect(light_on(m) == 0 and opa() == 112 and m.fs[BG_FILE] == b'0\n', f'a tap goes to Dark ({light_on(m)}, {opa()}, {m.fs[BG_FILE]})')
+    m.destroy(); expect(not m.bitmaps, 'and nothing is left')
+
+
+SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_pill_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_auto_tests, page2_media_tests, regression_tests]

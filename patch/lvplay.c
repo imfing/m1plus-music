@@ -94,6 +94,10 @@ static struct {
     unsigned
         sheet_track; /* track key when the "..." sheet opened, so Delete never targets a track that changed under it */
     unsigned sig; /* the cover file shown (np_cover_sig), 1 for none */
+    int tile; /* COVER_REAL, or COVER_PLACE_* of the theme lvp.art's p_default was decoded in */
+    int small_tile; /* COVER_REAL, or COVER_PLACE_* of the theme lvp.small's p_default was decoded in */
+    unsigned tone; /* lvp_colour's, and the theme it was for */
+    int light;
     int saw; /* stock was seen at work on this track's cover */
     int snap_cover; /* next decoded cover snaps in place (track changed out of sight while locked/dark) */
     int tags; /* 1 once PLAYSONG_ID3INFO matched the current track */
@@ -244,6 +248,7 @@ static void lvp_notes_load(void *rec) {
 }
 
 static void lvp_colour(unsigned tone) {
+    lvp.tone = tone, lvp.light = pal_light();
     if (pal_light()) {
         unsigned c = lvh_rgb(tone & 0xffffff) & 0xffffff, hi = 64, i, v = 0;
         for (i = 0; i < 24; i += 8) hi = (c >> i & 255) > hi ? c >> i & 255 : hi;
@@ -316,6 +321,7 @@ static int lvp_same(const unsigned *a, const unsigned *b) { /* two covers */
     return i == n;
 }
 
+/* The cover of the playing track, once stock has written it (not the last track's). */
 static int lvp_cover(void *rec) {
     char url[NP_COVER_URL];
     int busy = 0, k, side = lvp.m.art;
@@ -330,18 +336,19 @@ static int lvp_cover(void *rec) {
                         : !lvp.saw && (int)(now - lvp.since) < LVP_NONE_MS))
         return 0; /* (the last track's still) */
     sig = path ? np_cover_sig(path, server ? 0 : *(volatile int *)COVER_SRC) : 1;
-    if (!sig || sig == lvp.sig) return 1;
+    if (!sig || (sig == lvp.sig && !cover_place_stale(lvp.tile))) return 1;
     k = lvp.art[0] && lvp.m.cover == lvp.art[0]; /* (not the one on the screen) */
     if (!lvp.art[k]) lvp.art[k] = calloc(NP_ART_TALL * NP_ART_TALL, 4);
     to = lvp.art[k];
     if (!to) return 0;
-    lvp.sig = sig;
+    lvp.sig = sig, lvp.tile = COVER_REAL;
     t = lvh_us();
     if (path) snprintf(url, sizeof url, "file://%s", path);
     if (path && cc_decode(lvp.win, url, 1, (unsigned)side, 1, to))
         lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, to, side * side));
     else {
         cc_decode(lvp.win, GRID_PLACEHOLDER, 0, (unsigned)side, 1, to);
+        lvp.tile = cover_place_kind();
         lvp_colour(NP_NEUTRAL);
     }
     t = lvh_us() - t;
@@ -365,6 +372,7 @@ static void lvp_first(void *rec) {
     char url[80];
     const char *file;
     unsigned key;
+    lvp.small_tile = COVER_REAL;
     if (px) {
         memcpy(lvp.small, px, AH_ART * AH_ART * 4);
         return;
@@ -372,8 +380,17 @@ static void lvp_first(void *rec) {
     file = *lvp.lent ? lvp.lent : rec && *cc_str(rec, REC_ALBUM) ? cc_url(url, cc_album_key(rec)) : (const char *)0;
     if (!file && rec && !lvp_server(rec) && (key = cc_album_rep_key(cc_str(rec, REC_ALBUM))) != 0)
         file = cc_url(url, key);
-    if (!file || !cc_decode(lvp.win, file, 1, AH_ART, 1, lvp.small))
+    if (!file || !cc_decode(lvp.win, file, 1, AH_ART, 1, lvp.small)) {
         cc_decode(lvp.win, GRID_PLACEHOLDER, 0, AH_ART, 1, lvp.small);
+        lvp.small_tile = cover_place_kind();
+    }
+}
+
+static int lvp_relight_small(void) {
+    if (!lvp.small || !cover_place_stale(lvp.small_tile)) return 0;
+    cc_decode(lvp.win, GRID_PLACEHOLDER, 0, AH_ART, 1, lvp.small);
+    lvp.small_tile = cover_place_kind();
+    return 1;
 }
 
 /* ---------------------------------------------------------------------------
@@ -391,7 +408,10 @@ static void lvp_look(void) {
     if (!wait && lvp.expect) lvp.expect = lvp.was = 0, lvp.since = now | 1; /* (stock begins on its cover now) */
     if (!wait && !rec) { /* the queue is over and gone */
         if (lvp_ab.state) lvp_ab_clear();
-        if (lvp.idle) return;
+        if (lvp.idle) {
+            if (lvp_relight_small()) lvn_changed(1);
+            return;
+        }
         lvn_close();
         return;
     }
@@ -435,6 +455,7 @@ static void lvp_look(void) {
         }
     } else if (what)
         lvn_changed(1);
+    if (lvp_relight_small()) lvn_changed(1);
     if (!wait) lvp_cover(rec);
     if (!wait && lvin_center(np_pos_setting(), lvp.idx_codec, lvp.idx_val, &lvp.m.idx_gold, &lvp.m.idx_lit))
         lvn_changed(0);
@@ -720,6 +741,8 @@ void lvp_sleep(int overlay) {
 void lvp_wake(void) {
     if (!lvp.on) return;
     lvp_mf.on = 0;
+    if (lvp.light != pal_light()) lvp_colour(lvp.tone);
+    lvp_relight_small();
     lvp_ab_sync();
     lvp_show();
     lvn_stand();
@@ -975,7 +998,9 @@ int lvp_front(void) {
         } else if (!lvp.expect && !lvp.tags)
             lvp_meta_sync(rec);
         /* A parked page can come back again after its temporary frame, without an intervening lvp_work. */
-        if (!lvp.expect && !lvp.m.cover && (!lvp.snap_cover || np_cover_parsed(cc_str(rec, REC_PATH)))) lvp_cover(rec);
+        if (!lvp.expect && ((!lvp.m.cover && (!lvp.snap_cover || np_cover_parsed(cc_str(rec, REC_PATH)))) ||
+                            (cover_place_stale(lvp.tile) && !lvp.snap_cover)))
+            lvp_cover(rec);
         if (!lvp.expect) lvin_center(np_pos_setting(), lvp.idx_codec, lvp.idx_val, &lvp.m.idx_gold, &lvp.m.idx_lit);
         if (!lvp.expect && lvp.m.kind == LVN_MUSIC)
             lvly_look(&lvp.m.ly, 1); /* (Find Lyrics saved some, or the text size changed) */

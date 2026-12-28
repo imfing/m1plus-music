@@ -71,7 +71,8 @@ static struct {
     unsigned *pic, *htmp;
     grid_t hg;
     unsigned hcov, hkey[4], htone;
-    int hnk, hdrawn, hpend, hhave, hlight;
+    int hnk, hdrawn, hpend, hhave;
+    int hblank, hlight; /* the placeholder is shown; the theme the head was made in */
     /* what is to be done once the page is in front again */
     int dirty, stale, picker, sheet, renamed, held, play_row;
     unsigned play_next;
@@ -270,7 +271,6 @@ static int lsg_shape(void) {
 }
 
 static void lsg_tint(void) {
-    lsg.hlight = pal_light();
     if (lsg.pic && !lsg.adding && lsg.hhave) {
         lsg.m.bg_top = lvh_ground(lsg.htone, 0, AH_TINT_A_TOP, AH_TINT_A_BOT, AH_TINT_ROWS);
         lsg.m.bg_bot = lvh_ground(lsg.htone, AH_TINT_ROWS - 1, AH_TINT_A_TOP, AH_TINT_A_BOT, AH_TINT_ROWS);
@@ -293,9 +293,24 @@ static int lsg_head_finish(grid_tile_t *t) {
     for (y = 0; y < PH_COVER; ++y) memcpy(lsg.pic + y * PH_COVER, s + y * line, PH_COVER * 4);
     bitmap_unlock_buffer(t->bmp);
     lsg.htone = lvh_tone(lsg.hkey[0] ^ (lsg.hkey[1] << 7) ^ 0x504c4d00u, lsg.pic, PH_COVER * PH_COVER) & 0xffffffu;
-    lsg.hhave = 1;
+    lsg.hhave = 1, lsg.hblank = 0;
     lsg_tint();
     lvh_round(lsg.pic, PH_COVER, PH_COVER_R);
+    return 1;
+}
+
+static void lsg_blank(void) {
+    cc_decode(lsg.win, GRID_PLACEHOLDER, 0, PH_COVER, 1, lsg.pic);
+    lvh_round(lsg.pic, PH_COVER, PH_COVER_R);
+    lsg.hblank = 1;
+}
+
+/* The head in another theme: its placeholder and its ground. 1 when it changed. */
+static int lsg_relight(void) {
+    if (!lsg.pic || !lsg.hdrawn || lsg.hlight == pal_light()) return 0;
+    lsg.hlight = pal_light();
+    if (lsg.hblank) lsg_blank();
+    lsg_tint();
     return 1;
 }
 
@@ -322,18 +337,18 @@ static void lsg_head(void) {
          (nk == lsg.hnk && key[0] == lsg.hkey[0] && key[1] == lsg.hkey[1] && key[2] == lsg.hkey[2] &&
           key[3] == lsg.hkey[3])))
         return;
-    lsg.hdrawn = 1, lsg.hcov = cov, lsg.hnk = nk, lsg.hpend = 0;
+    lsg.hdrawn = 1, lsg.hcov = cov, lsg.hnk = nk, lsg.hpend = 0, lsg.hlight = pal_light();
     memcpy(lsg.hkey, key, sizeof key);
     if (cov) {
         plc_art(lsg.pic, PH_COVER, c.style, c.tones, c.nt, c.seed);
         lsg.htone = lvh_tone(cov ^ 0x504c4300u, lsg.pic, PH_COVER * PH_COVER) & 0xffffffu;
-        lsg.hhave = 1;
+        lsg.hhave = 1, lsg.hblank = 0;
         lsg_tint();
+        lvh_round(lsg.pic, PH_COVER, PH_COVER_R);
     } else {
-        cc_decode(lsg.win, GRID_PLACEHOLDER, 0, PH_COVER, 1, lsg.pic);
+        lsg_blank();
         if (!nk) lsg.hhave = 0, lsg.htone = 0, lsg_tint();
     }
-    lvh_round(lsg.pic, PH_COVER, PH_COVER_R);
     if (cov || !nk) return;
     t = grid_tile(&lsg.hg, 0, 0, 0, &fresh);
     grid_free_art(t);
@@ -1059,7 +1074,7 @@ static int lsg_work(void) {
         return did;
     }
     if (lsg.pic) {
-        if (lsg.hhave && lsg.hlight != pal_light()) lsg_tint(), lvl_redraw();
+        if (lsg_relight()) lvl_redraw();
         lvh_bar(lvl_bar());
     }
     if (lsg.stale) {
@@ -1120,7 +1135,7 @@ static int lsg_park(void) {
 
 static void lsg_wake(void) {
     if (!lsg.rv && !lsg.s.src && !lvt_on() && lsg.count && !lsg_valid() && !lsg_read()) lvs_empty(&lsg.art);
-    if (lsg.hhave && lsg.hlight != pal_light()) lsg_tint();
+    lsg_relight();
     lvl_give(&lsg.m, lsg.off);
 }
 

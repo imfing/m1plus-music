@@ -2,7 +2,7 @@
    - lvedit_mainmenu_open: toggle show/hide, drag-to-reorder shown items, Restore Defaults, MENU_FILE persistence.
    - lvedit_extras_open:   grouped toggle show/hide of hidden items, Settings locked ON, MENU_FILE persistence.
    - lvedit_sections_open: toggle + drag-to-reorder + Restore Defaults, SECTIONS_FILE & individual toggle files.
-   - lvedit_pulldown_open: 16 tiles, max-8 toast ("Up to 8 controls"), toggle, drag-to-reorder, Restore Defaults,
+   - lvedit_pulldown_open: 17 tiles, max-8 toast ("Up to 8 controls"), toggle, drag-to-reorder, Restore Defaults,
                            PULLDOWN_FILE persistence.
    - lvlupick_open:        /mnt/mmc directory filtering & sorting, tap toggles checkmark, Select All, Scan pill
                            dispatching stock's dialog/scanmusic_dialog with the selected paths deque."""
@@ -170,7 +170,7 @@ def sections_tests(ctx):
 
 
 def pulldown_tests(ctx):
-    """Control Center: Included/More Controls captions, 16 tiles, max-8 toast, toggle, drag-to-reorder, and Restore Defaults."""
+    """Control Center: Included/More Controls captions, 17 tiles, max-8 toast, toggle, drag-to-reorder, and Restore Defaults."""
     expect = ctx.expect
     m = LVE()
     r, calls = m.open_sym('lvedit_pulldown_open')
@@ -188,29 +188,29 @@ def pulldown_tests(ctx):
     expect(m.toasts == ['Up to 8 controls'] and PULLDOWN_FILE not in m.fs,
            f'9th tile triggers max-8 toast and does not write ({m.toasts}, {m.fs.get(PULLDOWN_FILE)}, off={off}, y8={y8})')
 
-    # Scroll back to top, hide row 0 (id 0 = Wi-Fi) -> 7 shown: 1234567-089abcdef
+    # Scroll back to top, hide row 0 (id 0 = Wi-Fi) -> 7 shown: 1234567-089abcdefg
     m.scroll_v(120, 380, steps=16)
     m.tap_at(120, NAV_H + CAP_H + ROW_H // 2); m.settle()
-    expect(m.fs.get(PULLDOWN_FILE) == b'1234567-089abcdef\n',
+    expect(m.fs.get(PULLDOWN_FILE) == b'1234567-089abcdefg\n',
            f'hiding tile 0 updates PULLDOWN_FILE ({m.fs.get(PULLDOWN_FILE)})')
 
-    # Drag row 0 (id 1 = Bluetooth) to row 2 -> 2314567-089abcdef
+    # Drag row 0 (id 1 = Bluetooth) to row 2 -> 2314567-089abcdefg
     m.drag_row(0, 2)
-    expect(m.fs.get(PULLDOWN_FILE) == b'2314567-089abcdef\n',
+    expect(m.fs.get(PULLDOWN_FILE) == b'2314567-089abcdefg\n',
            f'reordering shown tiles persists ({m.fs.get(PULLDOWN_FILE)})')
 
-    # Scroll down gently and enable row 8 (id 8 = Sleep Timer; row 7 is hidden id 0) -> 23145678-09abcdef
+    # Scroll down gently and enable row 8 (id 8 = Sleep Timer; row 7 is hidden id 0) -> 23145678-09abcdefg
     m.scroll_v(320, 120, steps=16)
     off = m.call(PSYMS['lvl_off'], count=100000)
     y8 = NAV_H + 2 * CAP_H + 8 * ROW_H + ROW_H // 2 - off
     m.tap_at(120, y8); m.settle()
-    expect(m.fs.get(PULLDOWN_FILE) == b'23145678-09abcdef\n',
+    expect(m.fs.get(PULLDOWN_FILE) == b'23145678-09abcdefg\n',
            f'enabling 8th tile appends to shown ({m.fs.get(PULLDOWN_FILE)})')
 
-    # Restore Defaults confirms and resets to 01234567-89abcdef
+    # Restore Defaults confirms and resets to 01234567-89abcdefg
     m.confirms.clear()
     m.tap_at(236, 25); m.settle()
-    expect(m.confirms == ['Restore the default controls?'] and m.fs.get(PULLDOWN_FILE) == b'01234567-89abcdef\n',
+    expect(m.confirms == ['Restore the default controls?'] and m.fs.get(PULLDOWN_FILE) == b'01234567-89abcdefg\n',
            f'Restore Defaults resets Control Center ({m.confirms}, {m.fs.get(PULLDOWN_FILE)})')
     m.destroy()
 

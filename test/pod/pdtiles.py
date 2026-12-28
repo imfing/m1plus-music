@@ -10,7 +10,7 @@ FILE, TMP = '/mnt/data/m1plus/pulldown-tiles', '/mnt/data/m1plus/pulldown-tiles.
 LABELS_FILE, LABELS_TMP = '/mnt/data/m1plus/pulldown-labels', '/mnt/data/m1plus/pulldown-labels.tmp'
 UI = os.path.join('rootfs', 'release/assets/default/raw/ui/dialog/dropdown_dialog.bin')
 N = 8    # the stock tiles (and the slots: the pull-down holds eight)
-NT = 16  # every tile: the stock ones and the eight of ours
+NT = 17  # every tile: the stock ones and the nine of ours
 
 
 class PD(Machine):
@@ -114,7 +114,7 @@ def hook_tests(ctx):
         m = PD(fs=fs); got = m.load_order()
         expect(got == default and P.parse_pulldown(fs) == default, f'{name}: pd_load_order returns the default stock order ({got})')
     for name, fs in (('an unknown character', b'0123456x\n'), ('an id twice', b'0120\n'), ('an id twice across the parts', b'01-1\n'), ('a second dash', b'0-1-2\n'),
-                     ('an empty file', b''), ('too long', b'01234567-0123\n'), ('upper case', b'ABC\n'), ('a character out of range', b'g\n'), ('nine tiles shown', b'012345678\n'), ('nine shown, the rest listed', b'012345678-9a\n'), ('a space', b'01 2\n'), ('a second line', b'01\n23\n')):
+                     ('an empty file', b''), ('too long', b'01234567-0123\n'), ('upper case', b'ABC\n'), ('a character out of range', b'h\n'), ('nine tiles shown', b'012345678\n'), ('nine shown, the rest listed', b'012345678-9a\n'), ('a space', b'01 2\n'), ('a second line', b'01\n23\n')):
         m = PD(fs=fs); got = m.load_order()
         expect(got == default and P.parse_pulldown(fs) == default, f'{name} ({fs!r}): pd_load_order returns the default ({got})')
     cases = [('reversed', b'76543210\n', list(range(7, -1, -1))), ('two swapped', b'10234567\n', [1, 0, 2, 3, 4, 5, 6, 7]),
@@ -122,7 +122,7 @@ def hook_tests(ctx):
              ('hidden tiles listed in any order', b'6-5740132\n', [6]), ('without the hidden part', b'72\n', [7, 2]), ('one tile', b'3\n', [3]),
              ('the default order with the hidden part empty and tile 7 hidden', b'0123456-7\n', [0, 1, 2, 3, 4, 5, 6]), ('no newline', b'201', [2, 0, 1]),
              ('our tile Sleep', b'8\n', [8]), ('our tiles EQ + Settings', b'a9\n', [10, 9]), ('seven stock + EQ', b'0123456a\n', [0, 1, 2, 3, 4, 5, 6, 10]),
-             ('mixed stock and ours', b'9831a-0\n', [9, 8, 3, 1, 10]), ('AirPlay + DLNA + Transfer + Shot', b'cdef\n', [12, 13, 14, 15])]
+             ('mixed stock and ours', b'9831a-0\n', [9, 8, 3, 1, 10]), ('AirPlay + DLNA + Transfer + Shot + Appearance', b'cdefg\n', [12, 13, 14, 15, 16])]
     for name, fs, order in cases:
         m = PD(fs=fs); got = m.load_order()
         expect(got == order and P.parse_pulldown(fs) == order, f'{name} ({fs!r}): pd_load_order returns {order} ({got})')
@@ -131,11 +131,11 @@ def hook_tests(ctx):
         expect(got == [] and P.parse_pulldown(fs) == [], f'{name} ({fs!r}): pd_load_order returns [] ({got})')
     rnd = random.Random(11)
     for _ in range(600):
-        n = rnd.choice((0, 1, 2, 3, 5, 8, 9, 10, 11, 12, 13, 15, 16, 17, 19, 20))
-        pool = b'0123456789abcdef\n -x' if rnd.random() < 0.3 else b'0123456789abcdef-' if rnd.random() < 0.6 else b'01234567'
+        n = rnd.choice((0, 1, 2, 3, 5, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21))
+        pool = b'0123456789abcdefg\n -x' if rnd.random() < 0.3 else b'0123456789abcdefg-' if rnd.random() < 0.6 else b'01234567'
         data = bytes(rnd.choice(pool) for _ in range(n))
         if rnd.random() < 0.5:   # a valid-looking permutation with at most one '-'
-            ids = list(b'0123456789abcdef'); rnd.shuffle(ids); ids = ids[:rnd.randrange(0, 17)]
+            ids = list(b'0123456789abcdefg'); rnd.shuffle(ids); ids = ids[:rnd.randrange(0, 18)]
             if rnd.random() < 0.8: ids.insert(rnd.randrange(0, len(ids) + 1), ord('-'))
             data = bytes(ids) + rnd.choice((b'', b'\n'))
         m = PD(fs=data); got = m.load_order()
@@ -144,13 +144,13 @@ def hook_tests(ctx):
     else: expect(True, 'pd_load_order reads 600 random files as the Python model does (shown tiles in order; more than eight shown is the default)')
     expect(P.parse_pulldown(None) == default and P.parse_pulldown(b'') == default and P.parse_pulldown(b'01234567\n') == default and P.parse_pulldown(b'\n') == [] and P.parse_pulldown(b'-') == []
            and P.parse_pulldown(b'20-1') == [2, 0] and P.parse_pulldown(b'0-0') == default and P.parse_pulldown(b'0-1-2') == default and P.parse_pulldown(b'8') == [8]
-           and P.parse_pulldown(b'a') == [10] and P.parse_pulldown(b'a98-01234567') == [10, 9, 8] and P.parse_pulldown(b'b') == [11] and P.parse_pulldown(b'c') == [12] and P.parse_pulldown(b'dc') == [13, 12] and P.parse_pulldown(b'e') == [14] and P.parse_pulldown(b'g') == default and P.parse_pulldown(b'0123456-7890') == default and P.parse_pulldown('31\n') == [3, 1]
+           and P.parse_pulldown(b'a') == [10] and P.parse_pulldown(b'a98-01234567') == [10, 9, 8] and P.parse_pulldown(b'b') == [11] and P.parse_pulldown(b'c') == [12] and P.parse_pulldown(b'dc') == [13, 12] and P.parse_pulldown(b'e') == [14] and P.parse_pulldown(b'g') == [16] and P.parse_pulldown(b'h') == default and P.parse_pulldown(b'0123456-7890') == default and P.parse_pulldown('31\n') == [3, 1]
            and P.parse_pulldown(b'01234567a') == default and P.parse_pulldown(b'0123456a') == [0, 1, 2, 3, 4, 5, 6, 10] and P.parse_pulldown(b'01234567-89a\n') == default
-           and P.parse_pulldown(b'-0123456789abcdef') == [] and P.parse_pulldown(b'0123456789abcdef-') == default and P.parse_pulldown(b'a' * 16) == default,
-           'the Python model: "<shown>[-<hidden>]" over the ids 0-9 and a-f, a bare newline or dash hides all, an invalid file (or more than eight shown) is the default')
-    expect(P.format_pulldown(default) == '01234567-89abcdef\n' and P.format_pulldown([]) == '-0123456789abcdef\n' and P.format_pulldown([3, 1]) == '31-02456789abcdef\n' and P.format_pulldown([10, 8]) == 'a8-012345679bcdef\n'
-           and all(P.parse_pulldown(P.format_pulldown(o)) == o for o in ([], [0], [7, 6], [4, 0, 2], list(range(7, -1, -1)), [10, 9, 8, 0, 1, 2, 3, 4], [8], [11, 10, 9, 8, 7, 6, 5, 4], [13, 12, 11, 10, 9, 8, 7, 6])) and len(P.format_pulldown([3, 1])) < P.PULLDOWN_FILE_MAX
-           and P.PULLDOWN_FILE_MAX == 20 and len(P.format_pulldown([])) < P.PULLDOWN_FILE_MAX and P.PULLDOWN_SLOTS == 8 and len(P.PULLDOWN_TILES) == 16 and P.PULLDOWN_CHARS == '0123456789abcdef',
+           and P.parse_pulldown(b'-0123456789abcdefg') == [] and P.parse_pulldown(b'0123456789abcdefg-') == default and P.parse_pulldown(b'a' * 17) == default,
+           'the Python model: "<shown>[-<hidden>]" over the ids 0-9 and a-g, a bare newline or dash hides all, an invalid file (or more than eight shown) is the default')
+    expect(P.format_pulldown(default) == '01234567-89abcdefg\n' and P.format_pulldown([]) == '-0123456789abcdefg\n' and P.format_pulldown([3, 1]) == '31-02456789abcdefg\n' and P.format_pulldown([10, 8]) == 'a8-012345679bcdefg\n'
+           and all(P.parse_pulldown(P.format_pulldown(o)) == o for o in ([], [0], [7, 6], [4, 0, 2], list(range(7, -1, -1)), [10, 9, 8, 0, 1, 2, 3, 4], [8], [16], [11, 10, 9, 8, 7, 6, 5, 4], [13, 12, 11, 10, 9, 8, 7, 6])) and len(P.format_pulldown([3, 1])) < P.PULLDOWN_FILE_MAX
+           and P.PULLDOWN_FILE_MAX == 21 and len(P.format_pulldown([])) < P.PULLDOWN_FILE_MAX and P.PULLDOWN_SLOTS == 8 and len(P.PULLDOWN_TILES) == 17 and P.PULLDOWN_CHARS == '0123456789abcdefg',
            'what the page saves is what the parser reads, and fits the file cap')
 
 
@@ -465,10 +465,10 @@ def playtile_tests(ctx):
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Headless actions (pd_exec_action, pd_toggle_net, pd_is_blocked, pd_open_dialog) and their stock pins
 
-PD_SLEEP, PD_SETTINGS, PD_EQ, PD_POWER, PD_AIRPLAY, PD_DLNA, PD_TRANSFER, PD_SHOT = range(8, 16)
-PD_ACT_WIFI, PD_ACT_BT, PD_ACT_NP, PD_ACT_QUEUE, PD_ACT_ARTIST, PD_ACT_ALBUM = 16, 17, 18, 19, 20, 21
-PD_ACT_PODS, PD_ACT_BOOKS, PD_ACT_NOTES = 23, 24, 26
-PD_ACT_RD_NP, PD_ACT_RD_MY, PD_ACT_RD_RECENT, PD_ACT_RD_INFO, PD_ACT_RD_SEARCH = 36, 37, 38, 39, 40
+PD_SLEEP, PD_SETTINGS, PD_EQ, PD_POWER, PD_AIRPLAY, PD_DLNA, PD_TRANSFER, PD_SHOT, PD_APPEARANCE = range(8, 17)
+PD_ACT_WIFI, PD_ACT_BT, PD_ACT_NP, PD_ACT_QUEUE, PD_ACT_ARTIST, PD_ACT_ALBUM = (NT + i for i in range(6))
+PD_ACT_PODS, PD_ACT_BOOKS, PD_ACT_NOTES = NT + 7, NT + 8, NT + 10
+PD_ACT_RD_NP, PD_ACT_RD_MY, PD_ACT_RD_RECENT, PD_ACT_RD_INFO, PD_ACT_RD_SEARCH = (NT + 20 + i for i in range(5))
 QUIT = 0xd
 
 
