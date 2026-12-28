@@ -7,6 +7,8 @@ import struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import qsave_model as QM
 
+BK = sibling('bkmodel')
+
 QFILE = '/mnt/mmc/.m1plus/queue'
 PFILE = '/mnt/mmc/.m1plus/queue-pos'
 SHUFFLE_FILE = '/mnt/data/m1plus/playback-shuffle'
@@ -357,6 +359,41 @@ def shuffle_restore_tests(ctx):
            f'toggling Shuffle while paused preserves pending 33 s resume time at new pos 5 ({cp})')
 
 
+def put_book(m, path, samples=1000, avail=60000):
+    """An MP4 of that many samples on the card, and the memory the guard (bk_mp4_fits) finds."""
+    m.fs[path] = BK.FTYP + BK.MDAT + BK.moov(BK.stsz(samples))
+    m.fs[BK.MEMINFO] = f'MemAvailable: {avail} kB\n'.encode()
+
+
+def book_guard_tests(ctx):
+    """An audiobook file the MP4 memory guard refuses is not queued at boot, by us or by stock's resume."""
+    expect = ctx.expect
+    d = '/mnt/mmc/Audiobooks/Long'
+    small, big, last = f'{d}/1.m4b', f'{d}/2.m4a', f'{d}/3.mp3'
+    song = '/mnt/mmc/Music/long.m4a'
+
+    def boot(paths, pos, known=()):
+        b = QSaveMachine(mem=2)
+        blob, checksum = QM.encode_snapshot([(p, 0, 0) for p in paths], pos=pos, elapsed=55, play_type=0xF001)
+        b.fs[QFILE], b.fs[PFILE] = blob, QM.encode_pos(checksum, pos, 55)
+        put_book(b, small)
+        for p in (big, song): put_book(b, p, samples=4_000_000)
+        b.present.add(last)
+        b.class_lists[0xF001] = [mk_song(b, p, present=False) for p in known]
+        b.stock_memory_ret = 7
+        out = b.new_deque([])
+        r = b.call(PSYMS['qsave_restore'], a0=out, count=80000000)
+        return b, r, [p for p, _, _ in queue_tracks(b, out)], ('stock_memory', out) in b.calls
+    b, r, got, _ = boot([small, big, last], 0)
+    expect((r, got, b.start_seek) == (0, [small, last], 55), f'the refused part is left out, the rest stays ({r}, {got}, {b.start_seek})')
+    b, r, got, _ = boot([small, big, last], 1, known=[big])
+    expect((r, got, b.start_seek) == (1, [small, last], 0), f'refused while playing, though in songtable: the next one from its start ({r}, {got}, {b.start_seek})')
+    b, r, got, stock = boot([big], 0, known=[big])
+    expect((r, got, stock) == (0xFFFFFFFF, [], False), f"nothing left: nothing resumes, stock's resume is not asked for the same file ({r}, {got}, {stock})")
+    b, r, got, _ = boot([song], 0, known=[song])
+    expect((r, got) == (0, [song]), f'a song outside Audiobooks is not guarded ({r}, {got})')
+
+
 def missing_and_fallback_tests(ctx):
     """Missing files are skipped; missing playing track advances to next survivor with elapsed 0;
     unscanned folder files (toolsLoadDirectory) and synthetic fallback (.m4b) restore cleanly."""
@@ -377,7 +414,7 @@ def missing_and_fallback_tests(ctx):
     b.class_lists[0xF001] = [mk_song(b, '/mnt/mmc/Music/ok4.flac', title='OK4')]
     ep1 = mk_song(b, '/mnt/mmc/Podcasts/ShowA/ep1.mp3', title='Ep 1')
     b.dir_rows['/mnt/mmc/Podcasts/ShowA'] = [ep1]
-    b.present.add('/mnt/mmc/Audiobooks/BookB/part1.m4b')
+    put_book(b, '/mnt/mmc/Audiobooks/BookB/part1.m4b')
 
     out = b.new_deque([])
     pos = b.call(PSYMS['qsave_restore'], a0=out, count=80000000)
@@ -588,6 +625,7 @@ SECTIONS = (
     save_roundtrip_tests,
     checkpoint_and_debounce_tests,
     shuffle_restore_tests,
+    book_guard_tests,
     missing_and_fallback_tests,
     guard_and_corruption_tests,
     edit_integration_tests,

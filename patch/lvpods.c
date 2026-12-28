@@ -1342,7 +1342,8 @@ static void lpc_preview_fail(int code) {
 static void lpc_srch_apply(void) {
     int n = 0;
     if (lpc.level != LPL_SEARCH) return;
-    if (!lpc.loading && lpc.sstate == LSS_DONE && lpc.scode == PN_OK) n = pn_search_count();
+    if (lpc.sstate == LSS_DONE && lpc.scode == PN_OK)
+        n = pn_search_count(); /* (also while a preview loads: Back shows them again) */
     if (n != lpc.srn) lvs_empty(&lpc.art);
     lpc.srn = n;
     lpc_model();

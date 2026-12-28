@@ -388,13 +388,15 @@ survive restarts, Auto-Shutdown, Standby power loss and reboots.
   files, queries `songtable` in batches of `QSAVE_BATCH` (160) paths, groups unresolved files
   (Podcasts, Audiobooks, unscanned folders) by parent folder for at most `QSAVE_DIR_MAX` (32)
   `toolsLoadDirectory` scans and falls back to synthetic records beyond that, skips missing files
-  (advancing a missing playing track to the next survivor at 0 s), loads stock's memoryfile record
+  and Audiobooks files the [MP4 guard](audiobooks.md#the-mp4-memory-guard) refuses (`qs_playable`;
+  a skipped playing track advances to the next survivor at 0 s), loads stock's memoryfile record
   into `g_memory_info` the way stock does (`read_memory_from_file` `0x4e36b0`, 0xd94 bytes, kept
   only when stock's two name checks pass) so stock's own later save still writes its browse record,
   then sets `g_memory_info[0]` and `mclSetStartSeekTime` (for Location / Car Mode), and arms
   `sh_load_playlist` so the restored queue keeps its exact order (and `sh.orig` when all tracks
   survived and Shuffle is on). Any error, empty survivor set, Memory Playback Off or kill switch
-  falls back to stock `memeory_startplayer`.
+  falls back to stock `memeory_startplayer`, except that after a refused file nothing resumes:
+  stock could load the same file.
 
 ## Limits
 

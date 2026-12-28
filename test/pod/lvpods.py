@@ -1,5 +1,5 @@
 """Podcasts drawn by LVGL (patch/lvpods.c over patch/lvgl/lvlist.c), the podcasts model and the AWTK page under it (docs/modules/lvgl.md "Podcasts")."""
-import os, struct
+import json, os, struct
 from PIL import Image
 from harness import *   # noqa: F401,F403
 L, P = sibling('lvgl'), sibling('podcasts')
@@ -1265,4 +1265,41 @@ def pull_search_tests(ctx):
     m.destroy()
 
 
-SECTIONS = [shows_tests, level_tests, act_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests]
+def directory_back_tests(ctx):
+    """Directory Search keeps its results over a result's preview, and when the preview fails."""
+    expect = ctx.expect
+    PCN, SE = sibling('pcnet'), sibling('pcsearch')
+    feeds = [f'https://feeds.example/{n}' for n in ('one', 'two')]
+    found = json.dumps({'resultCount': 2, 'results': [
+        {'collectionName': f'Show {i}', 'artistName': 'A', 'feedUrl': f, 'collectionId': i + 1} for i, f in enumerate(feeds)]}).encode()
+    bodies = {SE.SEARCH + 'news': found, feeds[0]: PCN.feed_bytes('wsj-3items.xml')}
+    m = machine(cls=PCN.NM)
+    m.u.mem_map(WIN, 0x1000)
+    m.jinit()
+    m.dirs.add('/mnt/mmc')
+    m.curl_site = lambda url, o: {'body': bodies[url]} if url in bodies else {'rc': 6}
+
+    def job():
+        if m.thread: PCN.work(m, m.thread)
+        m.thread = None
+        for _ in range(60): m.us += 25000; m.tick()
+
+    def rows(): return m.word_at(0), fn('pn_search_count')
+    def fn(name): return m.call(PSYMS[name], count=100000)
+    m.thread = None
+    m.act(GLOBE)
+    m.call(PSYMS['lvkb_set_text'], a0=m.cstr('news'), count=BIG)
+    m.act(161)   # LVK_GO
+    job()
+    expect(rows() == (2, 2) and m.titles() == ['Show 0', 'Show 1'], f'the search shows its two results ({rows()})')
+    m.act(OPEN, 0); job()
+    expect(m.pill() == 'Subscribe', f'a result opens its preview ({m.title()!r}, {m.pill()!r})')
+    m.act(BACK)
+    expect(m.title() == 'Apple Podcasts' and rows() == (2, 2) and m.titles() == ['Show 0', 'Show 1'],
+           f'Back shows the two results again ({m.title()!r}, {rows()})')
+    m.act(OPEN, 1); job()
+    expect(m.title() == 'Apple Podcasts' and rows() == (2, 2), f'a preview that fails leaves the results ({m.title()!r}, {rows()})')
+    m.destroy()
+
+
+SECTIONS = [shows_tests, level_tests, act_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests, directory_back_tests]

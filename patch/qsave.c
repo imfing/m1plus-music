@@ -35,6 +35,8 @@
 #include "common.h"
 #include "radio.h"
 #include "entries.h"
+#include "podcasts.h"
+#include "books.h"
 #include "qsave.h"
 
 extern int stock_memory_trampoline(void *out);
@@ -637,8 +639,18 @@ static int qs_push_synth(void *out, const char *path, int cue_start, int cue_end
     return 1;
 }
 
+/* The file can be queued: it is there, and the audiobook guard does not refuse it (patch/bkmodel.c: its index would not
+ * fit in memory, and the player would stall on it at every boot). */
+static int qs_playable(const char *path, int *refused) {
+    if (access(path, F_OK)) return 0;
+    if (!bk_is_path(path) || bk_mp4_fits(path)) return 1;
+    *refused = 1;
+    return 0;
+}
+
+/* The play position in `out`; -1: nothing restored; -2: the same, and the guard refused a file. */
 static int qs_restore_card(void *out) {
-    int fd, ok = 0, seek;
+    int fd, ok = 0, seek, refused = 0;
     qsave_hdr_t h;
     qsave_pos_t cp;
     unsigned char *buf = (unsigned char *)0, *p, *exists = (unsigned char *)0, extra;
@@ -731,8 +743,8 @@ static int qs_restore_card(void *out) {
         }
     }
 
-    /* Check which saved files exist on disk, and query songtable in bounded batches. */
-    for (i = 0; i < h.n; ++i) exists[i] = access(paths[i], F_OK) == 0;
+    /* Check which saved files can be queued, and query songtable in bounded batches. */
+    for (i = 0; i < h.n; ++i) exists[i] = (unsigned char)qs_playable(paths[i], &refused);
     all = _create_deque("stSongInfo");
     if (!all) goto fail;
     deque_init(all);
@@ -909,7 +921,7 @@ fail:
     free(cues);
     free(paths);
     free(buf);
-    return -1;
+    return refused ? -2 : -1;
 }
 
 /* Hook 51: memeory_startplayer (0x4e390c, called once by home_page_init at 0x536aa8). */
@@ -919,6 +931,7 @@ int qsave_restore(void *out) {
     pos = qs_restore_card(out);
     if (pos >= 0) return pos;
     deque_clear(out);
+    if (pos == -2) return -1; /* (stock's own resume would load the refused file) */
     return stock_memory_trampoline(out);
 }
 

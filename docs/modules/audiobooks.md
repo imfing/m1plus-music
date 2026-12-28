@@ -56,8 +56,10 @@ same file again at boot, a boot loop. So the page asks before any play.
   too: the player would stall when it went on to part 2, and Memory Playback would retry at boot.
   A refused queue is never loaded, so Memory Playback never holds it. A first part missing from the
   card toasts `Storage unavailable`.
-- The page is the only gate: stock's folder listing and library scan do not accept `.m4b`, so a
-  single-file book reaches the player only through this page. A too-long `.m4a` played from stock
+- Boot restore asks again for each saved Audiobooks file, since the file or the free memory may have
+  changed, and leaves out a refused one ([queue](queue.md#persisted-queue)).
+- The page is the only gate to a new queue: stock's folder listing and library scan do not accept
+  `.m4b`, so a single-file book reaches the player only through this page. A too-long `.m4a` played from stock
   Folders is stock's own behaviour, unchanged.
 
 The 28 bytes and 16 MiB are borrowed from q2-pod's `chapters.c` (MIT, DiamondBond); the syscall

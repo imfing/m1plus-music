@@ -86,7 +86,7 @@ show has a feed or there is something to import. The search level accepts direct
 URLs and Apple Podcasts links. Results open a preview (a result with no feed is dimmed "Not
 available", no chevron, no tap). Subscribe creates the show folder and metadata. Previews do not
 play remote episodes. Back (and the keyboard's Back with nothing typed) returns to where it was
-entered, Shows or Discover; Back from an address's or link's preview shows the level as it was.
+entered, Shows or Discover; Back from a preview shows the level as it was, with its results.
 
 The preview's picture is the feed's channel image shrunk to a thumbnail. If that cannot be
 fetched or decoded (some feeds serve progressive JPEGs over `PC_COVER_MAX_PX`), the store's
