@@ -60,7 +60,7 @@
 #define VCC_M_BAR_X 130
 #define VCC_M_BAR_Y 102
 #define VCC_M_BAR_W 156
-#define VCC_M_BAR_H 5
+#define VCC_M_BAR_H 6 /* even: LVGL cuts the radius to a whole h / 2, so 5 px ends come out square */
 
 #define VCC_D_X 10
 #define VCC_D_Y 142
@@ -368,8 +368,8 @@ static void vcc_draw_page2(lv_layer_t *l, int ox, int sy, int opa) {
             unsigned track =
                 lvu_host.light ? (lvu_host.tinted && lvu_pal.accent ? lvu_pal.surface2 : 0xD8D8DF) : lvu_ink(0x48484A);
             unsigned fill = lvu_accent(lvu_host.light ? 0x1C1C1E : 0xF2F2F2);
-            lvu_put_fill(l, bx, by, bw, VCC_M_BAR_H, track, opa, 2);
-            if (fw >= 4) lvu_put_fill(l, bx, by, fw, VCC_M_BAR_H, fill, opa, 2);
+            lvu_put_fill(l, bx, by, bw, VCC_M_BAR_H, track, opa, VCC_M_BAR_H / 2);
+            if (fw > 0) lvu_put_fill(l, bx, by, LV_MAX(fw, VCC_M_BAR_H), VCC_M_BAR_H, fill, opa, VCC_M_BAR_H / 2);
             if (md->el_txt && *md->el_txt)
                 lvu_put_text(l, md->el_txt, bx, my + 99, 76, 16, 12, col2, LV_TEXT_ALIGN_LEFT, 1);
             if (md->rem_txt && *md->rem_txt)
