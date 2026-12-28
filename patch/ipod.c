@@ -3608,7 +3608,4 @@ static const lvh_page ip_page = {"ipod",    &lvpix_view, ip_begin,  ip_act,    i
                                  ip_wake,   (void *)0,   (void *)0, 0,         0};
 
 /* The menu's iPod row. 0 once the page is up (or already open); -1 when it could not open: nothing happens. */
-int ipod_open(void) {
-    if (ip.win) return 0;
-    return lvh_open_fullscreen(&ip_page);
-}
+int ipod_open(void) { return lvh_open_fullscreen(&ip_page); }

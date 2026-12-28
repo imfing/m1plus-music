@@ -54,6 +54,14 @@ unsigned np_cover_sig(const char *path,
 /* the book's cover file of the playing audiobook part (a plain path), NULL for another track or a book with none; np_cover_file answers it when stock has no picture */
 const char *np_book_cover(void);
 unsigned np_file_key(const char *path); /* a hash of the picture file, 0 if unreadable */
+/* The playing track's cover for a page that keeps its own copy (patch/vinyl.c, patch/tape.c) */
+typedef struct {
+    int settle; /* looks left at a cover that may still come; 0: none will */
+    unsigned fkey; /* the /tmp or server file's hash when decoded */
+} np_art_t;
+int np_art_load(np_art_t *a, void *win, void *t, int first, unsigned size,
+                unsigned *px); /* t's cover (NULL: none) reduced to size x size; 1 when px was written */
+int np_art_settle(np_art_t *a, void *t); /* another look: 1 when there is a new file to load (first 0) */
 /* An episode's or a part's skip and speed buttons (the Control Center's page 2 uses them too): np_spoken_seek(fwd) seeks 30 s on / 15 s back as Now Playing's buttons do (1 when the player had a length to seek in); np_speed_step()
  * saves and applies the show's or the book's next speed (the player restarts at its place as stock's Multiple Speed handlers do), 0 when it could not be saved (the toast is shown) */
 int np_spoken_seek(int fwd);
@@ -78,7 +86,8 @@ void idle_keep_awake(
 int tape_open(void);
 int tape_open_idle(
     void); /* 0 once the page is up (or already open), -1 when it could not open; a tap on a page it opened closes it */
-int tape_theme(void); /* the saved theme, 0 Normal (the default), 1 Chrome, 2 Metal, 3 Auto (by the track's quality) */
+int tape_theme(
+    void); /* the saved theme, 0 Normal, 1 Chrome, 2 Metal, 3 Auto (by the track's quality, the default), 4 Cover */
 int tape_theme_set(int theme); /* choose it, saved atomically; the theme or -1 */
 int tape_badge(
     void *

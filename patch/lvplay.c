@@ -112,7 +112,7 @@ static struct {
     char *notes; /* spoken-audio episode notes (heap, PF_NOTE + 1) */
     unsigned idle_at, touched; /* last user activity (ms) and lvn_touched() snapshot */
     unsigned fav_gen; /* sba_gen() when server track's m.fav was last synced */
-    int wake_side, wake_full, wake_queue, wake_qoff; /* saved across lvp_sleep/lvp_wake */
+    int wake_side, wake_full, wake_queue, wake_qoff, wake_strip; /* saved across lvp_sleep/lvp_wake */
     unsigned shows, starts, start_sum, start_max, decodes, decode_sum, decode_max; /* for the log */
 } lvp __attribute__((section(".scratch")));
 
@@ -700,6 +700,7 @@ void *lvp_data(unsigned *size) {
 }
 
 void lvp_sleep(int overlay) {
+    (void)overlay;
     if (!lvp.on) return;
     if (!lvn_open()) { /* (it was closing) */
         lvp_drop();
@@ -711,7 +712,7 @@ void lvp_sleep(int overlay) {
     lvp.wake_qoff = lvk_on() ? lyq_off() : -1;
     lvp.wake_queue = lvp.wake_qoff >= 0;
     lvk_drop();
-    if (overlay && lvp.shown && lvp.m.over) lvh_bar_px(lvp.m.over);
+    lvp.wake_strip = lvp.shown;
     m1_bar_over(lvp.win, (m1_bar_paint_t)0);
     lvp.shown = 0;
 }
@@ -724,7 +725,7 @@ void lvp_wake(void) {
     lvn_stand();
     if (lvp.wake_side || lvp.wake_full) lvn_restore(lvp.wake_side, lvp.wake_full);
     if (lvp.wake_queue && !lvk_open(lvp.win)) lyq_stand(lvp.wake_qoff);
-    lvp.wake_side = lvp.wake_full = lvp.wake_queue = 0;
+    lvp.wake_side = lvp.wake_full = lvp.wake_queue = lvp.wake_strip = 0;
     lvp.wake_qoff = -1;
     lvp.idle_at = time_now_ms();
     lvp.touched = lvn_touched();
@@ -825,6 +826,17 @@ static void lvp_bar(void) {
 void lvp_bar_sync(void) {
     if (lvp.on) lvp_bar();
 }
+
+void lvp_bar_rearm(void) {
+    if (lvp.on && lvp.wake_strip && lvp.strip && lvp.m.over) {
+        lvp.shown = 1;
+        m1_bar_over(lvp.win, lvp_strip_paint);
+    }
+}
+
+const unsigned *lvp_under_strip(void) { return lvp.on && lvp.wake_strip ? lvp.m.over : (const unsigned *)0; }
+
+void *lvp_under_strip_bmp(void) { return lvp.on && lvp.wake_strip ? lvp.strip : (void *)0; }
 
 /* Idle Display (Settings > Now Playing > Idle Display): native fullscreen Album Cover / Idle Lyrics,
  * or Cassette / Vinyl / VU Meter after LVP_IDLE_MS of uninterrupted playback. */

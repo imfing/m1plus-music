@@ -104,6 +104,55 @@ const char *np_cover_file(int *busy) {
     return *busy ? (const char *)0 : np_book_cover();
 }
 
+/* A server track's cover (the source's file, never the library's album of the same name; none until it lands, np_art_settle looks again), else the album's cached cover
+ * (/mnt/mmc/.m1plus/covers), else the playing track's /tmp cover once demo has made it. first: a new track (the /tmp file is looked at again NP_ART_SETTLE times: demo
+ * writes it a little after the change). */
+int np_art_load(np_art_t *a, void *win, void *t, int first, unsigned size, unsigned *px) {
+    char url[80], tmp[NP_COVER_URL], srv[120];
+    const char *file = (const char *)0, *path;
+    unsigned album = t && *cc_str(t, REC_ALBUM) ? cc_album_key(t) : 0;
+    int busy = 0, server = 0, sc = t ? ls_rec_cover(t, srv, sizeof srv, &server) : -1;
+    if (first) a->settle = NP_ART_SETTLE;
+    a->fkey = 0;
+    if (sc == 1 && (a->fkey = np_file_key(srv + 7)) != 0) {
+        file = srv;
+        if (first) a->settle = 0; /* the server's file is the track's own, and does not change */
+    } else if (sc == 0) {
+        a->settle = NP_ART_SETTLE; /* on its way */
+    } else {
+        file = !server && album ? cc_url(url, album) : (const char *)0;
+        if (file) {
+            if (first) a->settle = 0; /* the cache file is the album's: nothing to wait for */
+        } else if (t && (path = np_cover_file(&busy)) != (const char *)0 && !busy) {
+            a->fkey = np_file_key(path);
+            if (a->fkey) {
+                snprintf(tmp, sizeof tmp, "file://%s", path);
+                file = tmp;
+            }
+        }
+    }
+    return file && cc_decode(win, file, 1, size, 1, px);
+}
+
+int np_art_settle(np_art_t *a, void *t) {
+    int busy = 0, server = 0, sc;
+    char srv[120];
+    const char *path;
+    unsigned k;
+    sc = t ? ls_rec_cover(t, srv, sizeof srv, &server) : -1;
+    if (sc == 0) return 0; /* a server cover on its way: nothing is counted off while it is asked for */
+    if (sc == 1) { /* it landed: shown once */
+        a->settle = 0;
+        k = np_file_key(srv + 7);
+    } else {
+        path = np_cover_file(&busy);
+        if (busy) return 0; /* being replaced: not counted */
+        a->settle--;
+        k = path ? np_file_key(path) : 0;
+    }
+    return k && k != a->fkey;
+}
+
 int np_cover_parsed(const char *path) {
     if (*(volatile int *)COVER_SRC == COVER_SRC_BUSY) return 0;
     return *path != '/' || !strcmp((const char *)COVER_PARSED, path);

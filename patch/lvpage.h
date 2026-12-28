@@ -1134,6 +1134,14 @@ typedef struct {
     const unsigned *frame; /* w x h RGBA8888 (red-first, same as lvh.bitmap) */
     int w, h;
     int want_move; /* 1: also emit LVPIX_MOVE while pressed */
+    short ox, oy; /* optional blit offset in portrait px (0, 0 at rest; used by Tape cassette insert/eject) */
+    unsigned bg; /* 0xRRGGBB deck background fill shown behind a shifted frame when show_under is 0 */
+    const unsigned *under; /* optional 320 x 450 parked page pixels (rows 30..479) shown behind a shifted frame */
+    const unsigned *under_bar; /* optional 320 x 30 status bar strip (rows 0..29) */
+    unsigned under_bar_rgb; /* fallback 0xRRGGBB for rows 0..29 when under_bar is NULL */
+    unsigned char under_dim, show_under; /* black scrim 0..255 over exposed underlay; 1 to show underlay */
+    const unsigned *fade_from; /* optional w x h old frame shown beneath frame during a crossfade */
+    unsigned char fade_opa; /* 0..255 opacity of frame over fade_from when fade_from != NULL */
     int n_labels;
     lvpix_label label[LVPIX_MAX_LABELS];
 } lvpix_model;

@@ -1774,19 +1774,19 @@
 #define TP_TOP_Y 110
 #define TP_TOP_W 280
 #define TP_TOP_H 74
-#define TP_REEL_X0 132            /* the reels' centres (landscape, on a pixel boundary): supply, take-up, and their y */
-#define TP_REEL_X1 348
+#define TP_REEL_X0 138            /* the reels' centres (landscape, on a pixel boundary): supply, take-up, and their y */
+#define TP_REEL_X1 342
 #define TP_REEL_Y 147
 #define TP_HOLE_R 28
-#define TP_HUB_R 14
-#define TP_HUB_PX 30              /* a hub sprite's cell in tape_hubs: 24 stacked, 5 degrees apart (the ring has 6 teeth, the drive 3 spokes: the picture repeats every 120 degrees) */
+#define TP_HUB_R 27
+#define TP_HUB_PX 56              /* a hub sprite's cell in tape_hubs: 24 stacked, 5 degrees apart (the ring has 6 teeth, the drive 3 spokes: the picture repeats every 120 degrees) */
 #define TP_SPRITES 24
 #define TP_PACK_MIN 16            /* the tape pack's radius on an empty and on a full reel; r_supply^2 + r_takeup^2 is constant (the tape's area) */
 #define TP_PACK_MAX 66
-#define TP_CLEAR_X0 180           /* the clear window (x0, y0 inclusive, x1, y1 exclusive) and its corner radius */
-#define TP_CLEAR_Y0 112
-#define TP_CLEAR_X1 300
-#define TP_CLEAR_Y1 182
+#define TP_CLEAR_X0 184           /* the clear window (x0, y0 inclusive, x1, y1 exclusive) and its corner radius */
+#define TP_CLEAR_Y0 115
+#define TP_CLEAR_X1 296
+#define TP_CLEAR_Y1 179
 #define TP_CLEAR_R 4
 #define TP_MARK_PX 26             /* a printed mark's cell in tape_marks (play, pause, repeat stacked) and where it is on the band: the cells' top left */
 #define TP_PLAY_X 410
@@ -1798,19 +1798,61 @@
 #define TP_IDLE_MS 500
 #define TP_FIRST_MS 50
 #define TP_TAP_PX 14              /* a touch that travels less than this (landscape pixels) is a tap */
+#define TP_SWIPE_PX 56            /* a swipe let go past this (and TP_TAP_PX) changes the track (the Home bar's distance), or downwards closes the page */
+#define TP_SLIDE 396              /* how far the title, artist and album go when they leave: the title's rectangle */
+#define TP_OUT_MS 120             /* they leave, the next ones come in, an unfinished swipe goes back */
+#define TP_IN_MS 240
+#define TP_BACK_MS 180
+#define TP_DECK_IN_MS 280         /* Sony Walkman cassette insert slide-in duration (ms) */
+#define TP_DECK_SWAP_MS 220       /* cassette-to-cassette crossfade duration (ms) */
+#define TP_DECK_BOUNCE_MS 80      /* mechanical 4 px seat-press and rebound after insert (ms) */
+#define TP_DECK_RAMP_MS 300       /* reel motor spin-up ramp after cassette seats (ms) */
+#define TP_DECK_OUT_MS 240        /* screw / idle close: 50 ms unlatch nudge + 190 ms slide out (ms) */
+#define TP_UNDER_MS 1500          /* the longest wait for a track's cover before Now Playing under the page is drawn again (ms) */
+#define TP_DECK_DRAG_OUT_MS 220   /* finger-following drag-down commit slide-out duration (ms) */
+#define TP_DECK_BACK_MS 180       /* finger-following drag-down spring-back duration (ms) */
+#define TP_DECK_DIST 320          /* vertical slide distance in landscape (= TP_H portrait columns) */
+#define TP_WAIT_MS 1500           /* no other track by then: the old text comes back */
+#define TP_WIND 4                 /* the reels' speed until then, in playing speeds */
+#define TP_PULL_X 81              /* a swipe right that begins left of this is stock's pull-down, one left from TP_HOME_X on its way Home */
+#define TP_HOME_X 450
 #define TP_CLOSE_X0 0             /* the close button, the top left screw as the user sees it (landscape): a 50 x 50 touch area around it, x1 / y1 exclusive */
 #define TP_CLOSE_Y0 0
 #define TP_CLOSE_X1 50
 #define TP_CLOSE_Y1 50
-#define TP_SCREW_X 11             /* its pressed sprite tape_screw (MARK_PX square): its top left on the screen */
-#define TP_SCREW_Y 12
+#define TP_SCREW_X 9              /* its pressed sprite tape_screw (MARK_PX square): its top left on the screen */
+#define TP_SCREW_Y 9
 #define TP_LUT_N 18500            /* the distance table: sqrt(d2h) for d2h = (2 dx + 1)^2 + (2 dy + 1)^2 up to this, in 1/16 px */
 #define TP_THEME_AUTO 3           /* the saved theme "by the track's quality": lossy Normal, lossless Chrome, hi-res and DSD Metal (the page's own theme is always 0 .. 2) */
+#define TP_THEME_COVER 4          /* the saved theme "the album cover on the label"; the tape under it as with TP_THEME_AUTO */
+#define TP_HUB_BIG_PX 56          /* the hub sprite cell with a cover */
+#define TP_HUB_BIG_FRAMES 12      /* 6-tooth hub: 12 frames of 5 degrees (60 degree cycle) */
+#define TP_SLABEL_X0 34           /* full-recess label bounds with a cover (412 x 192, r 5) */
+#define TP_SLABEL_Y0 35
+#define TP_SLABEL_X1 446
+#define TP_SLABEL_Y1 227
+#define TP_SLABEL_R 5
+#define TP_PRINT_Y0 97           /* the sharp strip of the cover: the label's rows behind the reels (100 px, centred on TP_REEL_Y) .. */
+#define TP_PRINT_Y1 197
+#define TP_PRINT_TOP 138         /* .. from this row of the cover as wide as the label (a little above its middle) */
+#define TP_PRINT_FADE 12         /* top/bottom smoothstep feather rows blending the sharp strip into the blurred wash */
+#define TP_STAMP_WIN_X0 170       /* full-height concave frosted-boss smoked window (boss radius TP_STAMP_BOSS_R) */
+#define TP_STAMP_WIN_Y0 113
+#define TP_STAMP_WIN_X1 310
+#define TP_STAMP_WIN_Y1 180
+#define TP_STAMP_BOSS_R 49
+#define TP_STAMP_X 44             /* uncropped square cover stamp on the label (landscape top-left, r 3 rounded corners, 1 px frame outside) */
+#define TP_STAMP_Y 44
+#define TP_STAMP_SZ 54
+#define TP_STAMP_ARR_Y 212        /* direction arrow y with a cover (x stays TP_ARROW_X) */
+#define TP_PLAY_CENTER_Y 134      /* Play/Pause mark top y when centred on the reel axis (y 147) (a cover, without Repeat) */
 #define TP_INFO_MS 600            /* the longest the page holds the last track after a change of track, waiting for the player's record to be the new track's (then it is taken as it is) */
 #define TP_BADGE_X 33             /* the sticker tape_badge (TP_BADGE_W x TP_BADGE_H) on the shell, its top left; HI-RES or DSD is written on it */
 #define TP_BADGE_Y 237
 #define TP_BADGE_W 52
 #define TP_BADGE_H 24
+#define TP_ARROW_X 179            /* the printed direction arrow's left end */
+#define TP_WASH_N 18              /* the cover is reduced to this many cells a side before it is blurred */
 #define PLAYINFO_BITRATE 0        /* mclGetInfo's record (0x34 bytes): bit/s, Hz, the codec's name (0x20 bytes), bits a sample (1: DSD) */
 #define PLAYINFO_RATE 4
 #define PLAYINFO_POS 8            /* the position and the length: mclSyncPlayerStatus (0x5d3044) rewrites the whole record from the player's reply every 200 ms in one lock section; mclStartPlayer, */
@@ -1901,8 +1943,8 @@
 #define VN_PLAY_MS 50             /* the page timer while the label turns or the arm swings, and at rest */
 #define VN_IDLE_MS 500
 #define VN_FIRST_MS 50
-#define VN_COVER_MS 500           /* after a track change the /tmp cover is looked at again every VN_COVER_MS, VN_SETTLE times */
-#define VN_SETTLE 8
+#define NP_ART_MS 500             /* after a track change Vinyl and the cassette look at the /tmp cover again every NP_ART_MS, NP_ART_SETTLE times (np_art_settle) */
+#define NP_ART_SETTLE 8
 /* The VU Meter page (patch/vupage.c, docs/modules/vu.md; tools/vu_art.py draws the pictures from the same numbers, test/consts.py and test/pod/vu.py check them). PORTRAIT, fullscreen 320 x 480, the same
  * key band, close chevron, tap distance, timer intervals and VN_DT_MAX as the Vinyl page (VN_*). Meter 0 (LEFT) first; meter 1 lies VU_METER_DY lower. */
 #define VU_WIN_X0 17              /* a dial's window (VU_WIN_X1 - VU_WIN_X0 wide, VU_WIN_H high): what a needle is clipped to */

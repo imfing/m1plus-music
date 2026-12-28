@@ -768,7 +768,6 @@ static const lvh_page vp_page = {"vu",      &lvpix_view, vp_begin,  vp_act,    v
 
 /* Open: the page. 0 once it is up (or already open); -1 when it could not open (nothing is left of it). */
 int vupage_open(void) {
-    if (vu.win) return 0;
     vp_want_idle = 0;
     return lvh_open_fullscreen(&vp_page);
 }

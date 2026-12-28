@@ -63,9 +63,9 @@ ACT_NPSHRINK = 218  # switch row (Settings > Now Playing): Shrink on Pause, on b
 ACT_NPBAR = 231  # switch row (Settings > Now Playing): Status Bar, off by default: the bar's strip is Now Playing's own (patch/nowplaying.c np_bar_toggle, /mnt/data/m1plus/nowplaying-bar)
 ACT_NPAWAKE = 226  # switch row (Settings > Now Playing > Display Mode): Keep Screen On, off by default; on resets stock's screen-off countdown while playing in a display mode (patch/bigcover.c idle_awake_toggle, /mnt/data/m1plus/nowplaying-awake)
 ACT_KB_FR = 191  # switch row (Settings > General > Keyboards): French (AZERTY), off by default; on gives the keyboard a French layer (patch/keyboard.c kb_fr_toggle)
-ACT_CTHEME = 24  # value row: the Cassette Mode theme, Normal, Chrome, Metal or Auto; opens its picker page (arg = the page index); the payload shows the saved theme (patch/tape.c tape_theme)
+ACT_CTHEME = 24  # value row: the Cassette Mode theme, Normal, Chrome, Metal, Cover or Auto; opens its picker page (arg = the page index); the payload shows the saved theme (patch/tape.c tape_theme)
 ACT_STOCK = 29   # open a stock page by name (arg = index in STOCK_PAGES; patch/m1plus.c navigator_to, no context); some show a value of the stock state at the right
-ACT_THEMESET = 31  # picker row (Cassette Theme): choose the theme (arg 0 Normal, 1 Chrome, 2 Metal, 3 Auto); a check shows on the chosen row (patch/tape.c tape_theme_set)
+ACT_THEMESET = 31  # picker row (Cassette Theme): choose the theme (arg 0 Normal, 1 Chrome, 2 Metal, 3 Auto, 4 Cover); a check shows on the chosen row (patch/tape.c tape_theme_set)
 ACT_PEQ = 57      # value row (Settings > Playback > EQ): what the equalizer plays (Off, the 10-Band EQ's curve or the preset's name); opens the Equalizer page (arg = its page index; patch/peq_ui.c)
 ACT_INFO = 33     # an information row of the About page: a label and a grey value at the right, no chevron, not tappable (arg = INFO_*: where patch/m1plus.c reads the value; INFO_STATIC: the Row's own text)
 ACT_PCDIR = 137    # value row (Settings > Library > Podcasts): Podcast Directory, Apple Podcasts (the default) or Podcast Index, where the search and the lookup of a show's id go; opens its picker page (arg = the page index; patch/podcasts.c pcdir_setting). Dimmed and inert while Podcast Discover is off. File /mnt/data/m1plus/podcast-directory
@@ -1188,7 +1188,8 @@ THEME_PAGE = Page('m1plus_tapetheme', 'm1plus_tapetheme_page', 'Cassette Theme',
     Row('Normal', ACT_THEMESET, 0),
     Row('Chrome', ACT_THEMESET, 1),
     Row('Metal', ACT_THEMESET, 2),
-    Row('Auto', ACT_THEMESET, 3),   # by the playing track's quality: lossy Normal, lossless Chrome, hi-res and DSD Metal (patch/tape.c tp_quality)
+    Row('Cover', ACT_THEMESET, 4),         # the album cover on the label, blurred under the text and sharp behind the reels, a clear shell in its colour
+    Row('Auto', ACT_THEMESET, 3),          # by the playing track's quality: lossy Normal, lossless Chrome, hi-res and DSD Metal (patch/tape.c tp_quality)
     Note('Applies the next time Cassette Mode opens.'),
 ])
 # Settings > Now Playing > Record: the picker for Vinyl Mode's record colour (a check on the chosen row); the saved index is vinyl_art.RECORD_NAMES'.
@@ -1205,7 +1206,7 @@ VTHEME_PAGE = Page('m1plus_vinyltheme', 'm1plus_vinyltheme_page', 'Base', layout
 ])
 VTHEME_VALUES = ('Graphite', 'Snow')   # the value the Base row shows, in the order of the saved index
 RECORD_VALUES = ('Black', 'Cover')   # the value the Record row shows, in the order of the saved index (tools/vinyl_art.py RECORD_NAMES)
-CTHEME_VALUES = ('Normal', 'Chrome', 'Metal', 'Auto')   # the value shown for the setting's four states, in the order of the saved index (tools/tape_art.py THEME_NAMES, then Auto: by the track)
+CTHEME_VALUES = ('Normal', 'Chrome', 'Metal', 'Auto', 'Cover')   # the value shown for the setting's five states, in the order of the saved index (tools/tape_art.py THEME_NAMES, then Auto: by the track, and Cover)
 
 # Settings > Appearance > Background (docs/modules/accent.md): the picker, a check on the chosen row. The choice applies at once (patch/palette.c pal_bg_set: cached images dropped, the screen
 # repainted). Auto is Light by day (LIGHT_FROM to LIGHT_UNTIL) and Black by night.

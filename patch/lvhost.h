@@ -34,7 +34,8 @@ typedef struct {
 int lvh_open(const lvh_page *page); /* 0 once it is up (or already in front), -1: not, and nothing changed */
 int lvh_open_sheet(const lvh_page *page); /* same, with vertical slide-up / slide-down modal transition */
 int lvh_open_overlay(const lvh_page *page); /* floating overlay: no horizontal slide in/out, exposes lvh_under_pixels */
-int lvh_open_fullscreen(const lvh_page *page); /* 320 x 480 fullscreen window (no status bar: Tape, Vinyl, VU) */
+/* Explicit opens always go through the host, even with a live window: it may be parked under another page. */
+int lvh_open_fullscreen(const lvh_page *page); /* 320 x 480 without the status bar */
 int lvh_home(const lvh_page *page, void *win); /* over the widgets of Home's window: 0, or -1 and nothing changed */
 int lvh_uncover_match(const lvh_page *page, int (*match)(void *data, int ctx),
                       int ctx); /* uncover topmost matching open instance: 2 front awake, 1 waking/parked, 0 none */
@@ -55,6 +56,7 @@ int lvh_is_covered(void); /* a dialog or modal currently covers the active LVGL 
 int lvh_unready(void); /* an overlay can open in a moment: a page is closing, or the one in front is waking */
 int lvh_busy(void); /* an LVGL page is actively handling touch, scroll, slide or fade */
 const unsigned *lvh_under_pixels(void); /* 320 x 450 XRGB8888 frame of the directly parked LVGL page, or NULL */
+int lvh_under_refresh(void); /* draws that page again when it is Now Playing: 1 done, 0 not now, -1 cannot */
 int lvh_own_top(void); /* the page in front has the status bar's place too */
 int lvh_player(void); /* open LVGL Now Playing over the front LVGL page (1 opened, 0 fall back to stock) */
 int lvh_player_radio(void); /* open LVGL Radio Now Playing over the front LVGL page (1 opened, 0 fall back to stock) */
@@ -125,6 +127,9 @@ int lvp_has_now(void); /* 1 when a track or radio station is active */
 int lvp_over(void); /* open, without the status bar: the screen's top is its own */
 int lvp_front(void); /* in front again; 1 when it is open */
 void lvp_bar_sync(void); /* sync status bar tint & ambient strip after an immediate redraw */
+void lvp_bar_rearm(void); /* re-bind Now Playing's status-bar cover strip before the first uncovered paint */
+const unsigned *lvp_under_strip(void); /* parked Now Playing's read-only 320x30 strip, or NULL */
+void *lvp_under_strip_bmp(void); /* parked Now Playing's 320x30 strip bitmap_t for pre-destroy bar cover */
 int lvp_act(int what, int arg); /* 1 when it was its own (LVN_*) */
 void lvp_dark(void), lvp_drop(void);
 void lvp_sleep(int overlay), lvp_wake(void);

@@ -648,7 +648,7 @@ static const char *const lyrsize_key[3] = {"Small", "Medium", "Large"};
 static const char *const cfstart_key[3] = {"Playing Album", "Last Position", "First Album"};
 static const char *const nppos_key[3] = {"Off", "Track Position",
                                          "Audio Quality"}; /* tools/pod_pages.py NPPOS_VALUES */
-static const char *const tape_theme_key[4] = {"Normal", "Chrome", "Metal", "Auto"};
+static const char *const tape_theme_key[5] = {"Normal", "Chrome", "Metal", "Auto", "Cover"};
 static const char *const record_key[VN_RECS] = {"Black", "Cover"};
 static const char *const vtheme_key[VN_THEMES] = {"Graphite", "Snow"};
 static const char *const bg_key[4] = {"Black", "Black", "Light", "Auto"}; /* tools/pod_pages.py BG_VALUES */

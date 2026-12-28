@@ -20,19 +20,90 @@ static int area_hits(const lv_area_t *a, int x, int y, int w, int h) {
     return a->x2 >= x && a->x1 < x + w && a->y2 >= y && a->y1 < y + h;
 }
 
+static void pv_blit_sub(lv_layer_t *l, const unsigned *px, int stride_px, int sx, int sy, int sw, int sh, int dx,
+                        int dy) {
+    lv_image_dsc_t sub;
+    lv_draw_image_dsc_t id;
+    lv_area_t a = {dx, dy, dx + sw - 1, dy + sh - 1};
+    lvu_image_dsc(&sub, sw, sh, px + sy * stride_px + sx, 0);
+    sub.header.stride = (uint32_t)(stride_px * 4) & 0xffffu;
+    sub.data_size = (uint32_t)(stride_px * sh * 4);
+    lv_draw_image_dsc_init(&id);
+    id.src = &sub;
+    lv_draw_image(l, &id, &a);
+}
+
+static void pv_draw_bg_strip(lv_layer_t *l, const lvpix_model *m, int sx, int sw) {
+    if (sw <= 0) return;
+    if (m->show_under && m->under) {
+        if (m->under_bar)
+            pv_blit_sub(l, m->under_bar, m->w, sx, 0, sw, LVU_OVER, sx, 0);
+        else {
+            lv_draw_rect_dsc_t rd;
+            lv_area_t ba = {sx, 0, sx + sw - 1, LVU_OVER - 1};
+            lv_draw_rect_dsc_init(&rd);
+            rd.bg_color = lvu_rgb(m->under_bar_rgb);
+            rd.bg_opa = LV_OPA_COVER;
+            lv_draw_rect(l, &rd, &ba);
+        }
+        if (m->h > LVU_OVER) pv_blit_sub(l, m->under, m->w, sx, 0, sw, m->h - LVU_OVER, sx, LVU_OVER);
+        if (m->under_dim) {
+            lv_draw_rect_dsc_t rd;
+            lv_area_t da = {sx, 0, sx + sw - 1, m->h - 1};
+            lv_draw_rect_dsc_init(&rd);
+            rd.bg_color = lv_color_black();
+            rd.bg_opa = (lv_opa_t)m->under_dim;
+            lv_draw_rect(l, &rd, &da);
+        }
+        return;
+    }
+    {
+        lv_draw_rect_dsc_t rd;
+        lv_area_t bg = {sx, 0, sx + sw - 1, m->h - 1};
+        lv_draw_rect_dsc_init(&rd);
+        rd.bg_color = lvu_rgb(m->bg);
+        rd.bg_opa = LV_OPA_COVER;
+        lv_draw_rect(l, &rd, &bg);
+    }
+}
+
 static void pv_draw(lv_event_t *e) {
     lv_layer_t *l = lv_event_get_layer(e);
     const lvpix_model *m = pv.m;
     int i;
     if (!m || !m->frame || m->w <= 0 || m->h <= 0) return;
-    {
+    if (m->ox > 0) {
+        int sw = m->ox < m->w ? m->ox : m->w;
+        pv_draw_bg_strip(l, m, 0, sw);
+        if (m->ox < m->w) pv_blit_sub(l, m->frame, m->w, 0, 0, m->w - m->ox, m->h, m->ox, m->oy);
+    } else if (m->ox < 0) {
+        int pull = -m->ox;
+        int sw = pull < m->w ? pull : m->w;
+        pv_draw_bg_strip(l, m, m->w - sw, sw);
+        if (pull < m->w) pv_blit_sub(l, m->frame, m->w, pull, 0, m->w - pull, m->h, 0, m->oy);
+    } else {
         lv_image_dsc_t d;
         lv_draw_image_dsc_t id;
-        lv_area_t a = {0, 0, m->w - 1, m->h - 1};
-        lvu_image_dsc(&d, m->w, m->h, m->frame, 0);
-        lv_draw_image_dsc_init(&id);
-        id.src = &d;
-        lv_draw_image(l, &id, &a);
+        lv_area_t a = {0, m->oy, m->w - 1, m->oy + m->h - 1};
+        if (m->fade_from && m->fade_opa < 255) {
+            lvu_image_dsc(&d, m->w, m->h, m->fade_from, 0);
+            lv_draw_image_dsc_init(&id);
+            id.src = &d;
+            lv_draw_image(l, &id, &a);
+            if (m->fade_opa) {
+                lv_image_dsc_t d2;
+                lvu_image_dsc(&d2, m->w, m->h, m->frame, 0);
+                lv_draw_image_dsc_init(&id);
+                id.src = &d2;
+                id.opa = (lv_opa_t)m->fade_opa;
+                lv_draw_image(l, &id, &a);
+            }
+        } else {
+            lvu_image_dsc(&d, m->w, m->h, m->frame, 0);
+            lv_draw_image_dsc_init(&id);
+            id.src = &d;
+            lv_draw_image(l, &id, &a);
+        }
     }
     for (i = 0; i < m->n_labels && i < LVPIX_MAX_LABELS; ++i) {
         const lvpix_label *lab = &m->label[i];
@@ -109,6 +180,6 @@ static void pv_build(void) {
     lv_obj_add_event_cb(pv.root, pv_on_root, LV_EVENT_ALL, NULL);
 }
 
-static int pv_moving(void) { return 0; }
+static int pv_moving(void) { return pv.m && (pv.m->ox || pv.m->oy); }
 
 const lvu_view lvpix_view = {pv_build, NULL, NULL, pv_moving, NULL, NULL, NULL};

@@ -4390,5 +4390,120 @@ def fullscreen_tests(ctx):
     pm.call(PSYMS['lvh_on_destroy'], a0=ip_win, a1=0, count=40000000)
     expect(not pm.bitmaps, f'Pod View destroy frees every bitmap ({pm.bitmaps})')
 
+    # A stock window can cover the current LVGL page without parking it in lvhs.under.
+    for name in ('tape', 'vinyl', 'vu', 'ipod'):
+        page = sibling(name).machine()
+        assert page.open() == 0
+        first, second = page.cover('settings', 'playing_page')
+        page.top_main = second
+        expect(page.open() == 0 and [c for c in page.calls if c[0] in ('window_open', 'window_close')] ==
+               [('window_close', second), ('window_close', first)], f'{name}: reopen uncovers the same window top first')
+        page.children[page.wm].remove(page.window)   # detached, waiting for EVT_DESTROY
+        page.open()
+        expect(not any(c[0] == 'window_close' for c in page.calls), f'{name}: a missing target leaves unrelated windows alone')
 
-SECTIONS = [stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]
+def under_tests(ctx):
+    """A cassette over Now Playing: pulled away after a change of track, it uncovers that track's page (lvh_under_refresh, tape.c tp_under_sync)."""
+    expect = ctx.expect; tape = sibling('tape'); fs_win = 0x24320000; red = (200, 20, 30)
+
+    def over(theme):
+        m = playing(); del m.handlers[PSYMS['tape_open']]
+        m.fs[tape.THEME_FILE] = b'%d\n' % theme; m.fs[PANEL] = b''
+        for n in tape.tape_art.NAMES: im = tape.asset_image(n); m.images[n] = (*im.size, im.tobytes())
+        m.windows['m1plus_lvgl_fs'] = fs_win
+        expect(m.call(PSYMS['tape_open'], count=BIG) == 0, f'theme {theme}: the cassette opens over Now Playing')
+        m.top_main = fs_win; m.tick(90); return m
+    def under(m): return bytes(m.u.mem_read(m.call(PSYMS['lvh_under_pixels'], count=100000) & 0xffffffff, W * H * 4))
+    def at(f, x, y): return struct.unpack_from('<I', f, (y * W + x) * 4)[0]
+    def gone(m):   # the cassette's window ends: Now Playing is in front
+        fn, cx = m.bound[(fs_win, O['EVT_DESTROY'])]; m.call(fn, a0=cx, a1=0, count=BIG); m.top_main = WIN; m.tick()
+    # Control Center closes before its shortcut opens a page. That page has its own Now Playing layer.
+    m = over(0); original = m.word(PSYMS['lvh'] + 12)
+    cc, albums = 0x24330000, 0x24340000
+    m.windows['m1plus_lvgl'] = cc
+    expect(m.call(PSYMS['lvcc_open'], count=BIG) == 0, 'Control Center opens over Cassette')
+    m.top_main = cc
+    m.call(PSYMS['lvh_on_destroy'], a0=cc, count=BIG)
+    m.top_main = fs_win; m.tick(4)
+    del m.fs[PANEL]   # use AWTK pointer events on the new window
+    m.windows['m1plus_lvgl'] = albums
+    expect(m.open() == 0, 'Albums opens above the cassette')
+    m.children[m.wm] = [WIN, fs_win, albums]
+    for win in m.children[m.wm]: m.types[win] = 'window'
+    m.top_main = albums; m.tick(40); m.settle()
+    m.tap_at(290, 25); m.settle(); m.tick(5)
+    expect(m.up(), 'the top-right button opens Now Playing on Albums')
+    expect(m.call(PSYMS['tape_open_idle'], count=BIG) == 0 and not any(c[0] in ('window_close', 'window_open') for c in m.calls),
+           'an idle timeout cannot unwind the stack')
+    m.tap_at(276, 328); pick(m, 'Display Mode')
+    calls = pick(m, 'Cassette Mode')
+    expect([c for c in calls if c[0] in ('window_close', 'window_open')] == [('window_close', albums)],
+           'selecting Cassette again closes only the window above the original cassette')
+    m.children[m.wm].pop(); m.top_main = fs_win
+    m.call(PSYMS['lvh_on_destroy'], a0=albums, count=BIG); m.tick(40)
+    expect(m.word(PSYMS['lvh'] + 4) == fs_win and m.word(PSYMS['lvh'] + 12) == original, 'the original cassette resumes')
+    gone(m); m.tick(40); expect(m.up(), 'Back from Cassette still returns to its Now Playing')
+    m.destroy(); expect(not m.bitmaps, 'nested Cassette navigation frees all bitmaps')
+
+    for theme in (0, tape.COVER):
+        m = over(theme); was = under(m); maps, fds = len(m.bitmaps), len(m.fds)
+        expect(at(was, 160, 200) == rgba(10, 200, 30), f'theme {theme}: under it is Now Playing with the cover of then')
+        if (m.us // 1000) & 1: m.us += 1000  # P2 regression: even millisecond must not underflow now - under_t
+        m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY']); m.play(m.songs, 2); m.pt = (0, 200, 1); m.tick(20)
+        expect(under(m) == was, f'theme {theme}: another track on even ms, demo still at its cover: it waits')
+        m.us += 1280 * 1000; m.tick(5)
+        expect(under(m) == was, f'theme {theme}: after 1280 ms with cover still busy, it still waits for the 1.5 s timeout')
+        # P2 regression: consecutive skip resets under_t so the 3rd track gets its full 1.5 s cover wait
+        m.play(m.songs, 3); m.tick(20); m.us += 976 * 1000; m.tick(5)
+        expect(under(m) == was, f'theme {theme}: consecutive skip resets under_t (still waiting at 976 ms on 3rd track)')
+        m.play(m.songs, 2); m.tick(20)
+        m.reports(2, red); n = m.until(lambda: at(under(m), 160, 200) == rgba(*red), 200); m.tick(60)
+        now = under(m); expect(m.word(PSYMS['lvh']) and m.word(PSYMS['lvh'] + 4) == fs_win and m.word(PSYMS['tp']), f'theme {theme}: then the page under it has the new cover ({n} ticks), the cassette in front')
+        blocks = sorted(m.owned.values()); m.count(); costs = []
+        for i, rgb in ((3, (20, 30, 220)), (2, red)):   # (Now Playing has two cover buffers: both are there by now)
+            if theme: m.setword(m.songs[i] + O['REC_ALBUM'], m.cstr(f'Album {i + 3}'))   # another album: another cassette comes in
+            m.reports(i, rgb); was, empty = under(m), None
+            for _ in range(200):
+                m.tick(); costs.append(m.icount)
+                if empty is None and under(m) != was: m.tick(); f = m.frame(); empty = f == f[:4] * (len(f) // 4)
+            expect(empty is False, f'theme {theme}: the cassette stays (crossfades in place, deck never blank)')
+            expect(at(under(m), 160, 200) == rgba(*rgb), f'theme {theme}: and at every change after it')
+        now = under(m); print(f'  theme {theme}: the longest ticks {sorted(costs)[-6:]} instructions')
+        expect(max(costs) < 60000000, f'theme {theme}: in one tick, as long as Now Playing takes to come back ({max(costs)} instructions)')
+        expect((sorted(m.owned.values()), len(m.bitmaps), len(m.fds)) == (blocks, maps, fds), f'theme {theme}: nothing is left behind ({len(m.owned)}/{len(blocks)}, {len(m.bitmaps)}/{maps}, {len(m.fds)}/{fds})')
+        m.pt = (0, 200, 1); gone(m)
+        expect(m.up() and m.frame()[:W * 330 * 4] == now[:W * 330 * 4], f'theme {theme}: and Now Playing comes back as the cassette uncovered it')
+        m.settle(); m.destroy(); expect(not m.bitmaps, f'theme {theme}: every bitmap is freed')
+    # Regression: Now Playing (bare, no status bar) over a host page without bar_px -> Cassette -> dismiss Cassette
+    # (bar strip re-arms synchronously on EVT_DESTROY, no status-bar flash) -> dismiss Now Playing (host page's
+    # m1_bar_under must stay clear, never leaking Now Playing's dragger strip behind the clock).
+    def under_bar_img(m):
+        hook = m.bound.get((m.bar, O['EVT_BEFORE_PAINT']))
+        if not hook: return False
+        m.canvas = m.oy_canvas = getattr(m, 'canvas', 0) or m.alloc(0x80); m.calls = []
+        m.call(hook[0], a0=hook[1], a1=m.paint_event(), count=400000)
+        return any(c[0] == 'canvas_draw_image' for c in m.calls)
+    m = playing(bare=True); m.settle(); del m.handlers[PSYMS['tape_open']]
+    m.fs[tape.THEME_FILE] = b'0\n'
+    for n in tape.tape_art.NAMES: im = tape.asset_image(n); m.images[n] = (*im.size, im.tobytes())
+    m.windows['m1plus_lvgl_fs'] = fs_win
+    expect(over_page(m) is not None and not under_bar_img(m), 'bare Now Playing paints bar_over strip and leaves host bar_under clear')
+    expect(m.call(PSYMS['tape_open'], count=BIG) == 0, 'Cassette opens over bare Now Playing')
+    m.top_main = fs_win; m.tick(40)
+    rgb_p = m.alloc(4); bar_p = m.alloc(4)
+    m.call(PSYMS['lvh_under_bar'], a0=rgb_p, a1=bar_p, count=100000)
+    expect(m.word(bar_p) != 0, 'lvh_under_bar supplies parked Now Playing strip during Cassette slide')
+    m.call(PSYMS['lvh_back'], count=BIG); m.top_main = WIN
+    expect(over_page(m) is not None, 'lvh_back pre-arms Now Playing bar_over before deferred EVT_DESTROY (no white status-bar flash)')
+    fn, cx = m.bound[(fs_win, O['EVT_DESTROY'])]; m.call(fn, a0=cx, a1=0, count=BIG)
+    expect(over_page(m) is not None, 'dismissing Cassette keeps Now Playing bar_over armed on EVT_DESTROY')
+    m.tick(5); m.settle()
+    m.point('down', 160, 200); m.tick()
+    for y in (260, 330, 420): m.point('move', 160, y); m.tick()
+    m.point('up', 160, 440); m.settle(); m.tick(5)
+    expect(m.up() == 0 and over_page(m) is None and not under_bar_img(m),
+           f'dismissing Now Playing after Cassette leaves host status bar clean ({m.up()}, {over_page(m) is not None}, {under_bar_img(m)})')
+    m.destroy(); expect(not m.bitmaps, 'bare Now Playing + Cassette lifecycle frees every bitmap')
+
+
+SECTIONS = [under_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]

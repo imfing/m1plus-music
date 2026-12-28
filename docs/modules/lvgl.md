@@ -59,11 +59,8 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 
 ## One page over another
 
-- `lvh_open` over an LVGL page: when that page's `park` says it can wait, LVGL goes down in it (`lvh_sleep`), its data
-  and its last frame stay, and the new page gets a window of its own. The open fails when `park` says no and when
-  `LVH_UNDER` pages wait already.
-- A page that names its state (`lvh_page.data`, `size`: the song lists, albums, artists, playlists, the album page) can be open more than once:
-  the lower one's state is set aside (`lvh_swap`) until the upper one closes. Opening any other page that is open closes what covers it.
+- `lvh_open` opens a new window unless `park` refuses or `LVH_UNDER` wait; `lvh_sleep` pauses LVGL and keeps the page's data and frame.
+- Pages with `lvh_page.data`/`size` can stack (`lvh_swap` saves each instance). Singletons (including manual `lvh_open_fullscreen`) use `m1_uncover` to close windows above a live target top-first; Idle Display does not unwind.
 - The new page slides in from the right over the old one, which moves a third of the way. This is done as the
   window is painted (`lvh_paint_two`): two pieces of finished frames, as many pixels as one frame, nothing is drawn again.
 - When the page in front closes, its last frame slides away over the one under it. LVGL starts there after that
@@ -75,6 +72,7 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
   past a third of the screen, or quickly, it leaves; else it goes back. A contact that turns out to be a tap or a
   scroll is given to the page. It needs the panel's own events, and an LVGL page underneath.
 - Home closes the windows in any order; each one that waits frees its own data.
+- `lvh_under_refresh` lends LVGL to Now Playing underneath for one frame (34 M instructions + cover decode) while the panel queues touches.
 - What the page asks for in a tick (`lvu_ask`) is a queue of 8, done in order; it ends when an action opens another page or
   leaves this one. A page closes itself with `lvh_back`, not `navigator_back`, so that no frame of the lower one shows.
 

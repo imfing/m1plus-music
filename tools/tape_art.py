@@ -21,37 +21,49 @@ import math, os
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 W, H, K = 480, 320, 3            # landscape screen; supersampling factor of the shape layer
-CASS = (5, 10, 475, 310)         # the cassette
-LABEL = (37, 37, 443, 220)       # centred on x 240 like the cassette, the panel, the window and the reels: 32 px of shell each side
-PANEL = (84, 106, 396, 188)      # the black inner panel
-CLEAR = (180, 112, 300, 182)     # the clear window between the reel holes
+CASS = (4, 4, 476, 316)          # the cassette (472 x 312, 4 px uniform bezel for the 480 x 320 3:2 panel)
+LABEL = (37, 37, 443, 220)       # centred on x 240 like the cassette, the panel, the window and the reels: 33 px of shell each side
+PANEL = (94, 109, 386, 185)      # the black inner panel
+CLEAR = (184, 115, 296, 179)     # the clear window between the reel holes
 BG = (0x11, 0x11, 0x12)
 GOLD = (0xD9, 0xB2, 0x5E)
 TOP_RECT = (100, 110, 380, 184)  # the window overlay's rectangle (landscape): holes with their rings, the clear window
 MARK_PX = 26                     # a printed mark's cell
 PLAY_AT, REPEAT_AT = (423, 128), (423, 166)   # the marks' centres on the band
 ARROW_AT = (179, 206)
-SCREW_AT = (24, 25)              # the top left screw (landscape): the close button; its pressed look is tape_screw
+SCREW_AT = (22, 22)              # the top left screw (landscape): the close button; its pressed look is tape_screw
 CLOSE_RECT = (0, 0, 50, 50)      # its touch area (landscape, x0, y0, x1, y1 exclusive): 50 x 50 around the screw
 PRESSED = dict(dim=0.4, turn=45)
-SCREWS = ((24, 25), (456, 25), (24, 295), (456, 295), (240, 257))   # four corners and the bottom centre
-SCREW_TURN = {(456, 25): 52, (24, 295): -28, (456, 295): 17, (240, 257): 71}   # each screw's slot angle (degrees); the close screw stays at 0, its pressed look turns it 45
+SCREWS = ((22, 22), (458, 22), (22, 298), (458, 298), (240, 259))   # four corners and the bottom centre
+SCREW_TURN = {(458, 22): 52, (22, 298): -28, (458, 298): 17, (240, 259): 71}   # each screw's slot angle (degrees); the close screw stays at 0, its pressed look turns it 45
 
 # ---- the tape ----------------------------------------------------------------------------------------------------------
-HUB_R, HOLE_R, PACK_MIN, PACK_MAX = 14, 28, 16, 66   # px: hub, reel hole, empty-reel and full-reel tape pack
-HUB_PX = 30                                          # the hub sprite's cell (2 * HUB_R + 2)
-REEL_CX, REEL_CY = (132, 348), 147                   # supply (left), take-up (right)
+HUB_R, HOLE_R, PACK_MIN, PACK_MAX = 27, 28, 16, 66   # px: hub, reel hole, empty-reel and full-reel tape pack
+HUB_PX = 56                                          # full-size Walkman 6-tooth + 3-spoke hub sprite cell (24 frames of 5 deg)
+HUB_BIG_PX, HUB_BIG_FRAMES = 56, 12                    # crisp concept-style 6-tooth hub, 12 frames of 5 deg
+STYLE_LABEL, STYLE_LABEL_R = (34, 35, 446, 227), 5   # full-recess label bounds with a cover (412 x 192, r 5)
+PRINT_STRIP, PRINT_TOP, PRINT_FADE = (97, 197), 138, 12  # the sharp strip of the cover (100 px, centred on REEL_Y) with 12 px top/bottom smoothstep feather
+PRINT_FADE_LUT = (1, 11, 29, 52, 81, 112, 143, 174, 203, 226, 244, 254)
+STAMP_WIN = (170, 113, 310, 180)                     # full-height concave window between top/bottom glass rims
+STAMP_BOSS_R = 49                                    # exact outer radius of v3's circular molded frosted bosses
+STAMP_ARROW_Y = 212                                  # direction arrow vertical centre with a cover
+PLAY_CENTER_Y = 134                                  # Play/Pause mark top y when centred on the reel axis (y 147) (a cover, without Repeat)
+STYLE_PACK = ((0x34, 0x24, 0x1A), (0x6E, 0x52, 0x3E))  # warm espresso-walnut magnetic tape pack visible inside the smoked window
+REEL_CX, REEL_CY = (138, 342), 147                   # supply (left), take-up (right)
 TEETH, SPRITES = 6, 24                               # the ring has 6 teeth (60 degrees), the drive 3 spokes (120): the picture repeats every 120 degrees, 24 frames of 5
 
 THEMES = {   # the user's choice (Settings > Now Playing > Theme, saved as the index in THEME_NAMES); more themes can be added as data
     'normal': dict(shell=(0x3A, 0x3D, 0x42), paper=((0xF3, 0xF1, 0xE8), (0xE6, 0xE3, 0xD7)), ink=(0x1B, 0x1F, 0x2A), sub=(0x4A, 0x52, 0x62),
                    band=(0x3C, 0x78, 0xBE), band_ink=(255, 255, 255), print=(0x3C, 0x78, 0xBE), hub=(0xE9, 0xE7, 0xDF),
+                   hub_3d=((0xF6, 0xF3, 0xEA), (0xD6, 0xD2, 0xC6), (0x82, 0x7E, 0x76), (0xEE, 0xF0, 0xF4), (0x6E, 0x72, 0x78)),
                    model='TYPE I NORMAL', spec='NORMAL BIAS · 120µs EQ', pack=((0x22, 0x15, 0x0E), (0x6C, 0x4F, 0x38)), rule_a=0.20, tone_mix=0.30),
     'chrome': dict(shell=(0x24, 0x27, 0x2C), paper=((0xDF, 0xE2, 0xE6), (0xC4, 0xC8, 0xCE)), ink=(0x12, 0x14, 0x18), sub=(0x3A, 0x3E, 0x48),
                    band=(0xC0, 0x3A, 0x3A), band_ink=(255, 255, 255), print=(0xC0, 0x3A, 0x3A), hub=(0xD6, 0xDA, 0xDF),
+                   hub_3d=((0xEC, 0xF0, 0xF6), (0xBA, 0xC0, 0xCA), (0x5C, 0x62, 0x6C), (0xEC, 0xF0, 0xF6), (0x62, 0x68, 0x72)),
                    model='TYPE II CHROME', spec='HIGH BIAS · 70µs EQ', pack=((0x1A, 0x14, 0x12), (0x5A, 0x4C, 0x46)), rule_a=0.25, tone_mix=0.30),
     'metal': dict(shell=(0x1E, 0x18, 0x12), paper=((0x26, 0x20, 0x18), (0x16, 0x12, 0x0D)), ink=GOLD, sub=(0xA8, 0x88, 0x48),
                   band=(0x2A, 0x24, 0x1A), band_ink=GOLD, print=GOLD, hub=(0xDD, 0xD6, 0xC4),
+                  hub_3d=((0xF6, 0xE0, 0xA2), (0xD4, 0xAE, 0x5C), (0x74, 0x58, 0x26), (0xF0, 0xDC, 0xA0), (0x6C, 0x56, 0x2C)),
                   model='TYPE IV METAL', spec='METAL BIAS · 70µs EQ', pack=((0x12, 0x12, 0x15), (0x50, 0x50, 0x58)), rule_a=0.30, tone_mix=0.0),
 }
 
@@ -136,44 +148,64 @@ def sprite_index(angle):
     return int((angle % (360 / 3)) // (360 / 3 / SPRITES)) % SPRITES
 
 _SPRITES = {}
-def hub_sprite(angle, rgb):
-    """The hub (HUB_R px radius, supersampled RGBA) turned by `angle` degrees: a white translucent plastic ring with six teeth pointing inward round a dark opening,
-    a pale disc in the middle with a dark 3-spoke drive and its pin. Quantised to the 5 degree frame sprite_index() gives (24 frames, a 120 degree cycle)."""
+def hub_sprite(angle, pal):
+    """Full-size 56 x 56 Walkman 3D 6-tooth + 3-spoke hub (1:1 RGBA, rendered at 3x and downsampled), quantised to 5 degree steps (24 frames, 120 degree cycle)."""
     i = sprite_index(angle)
-    if (i, rgb) in _SPRITES: return _SPRITES[i, rgb]
-    a0 = i * (360 / 3 / SPRITES); n = S(2 * HUB_R + 2); c = n / 2; R = S(HUB_R)
-    im = Image.new('RGBA', (n, n), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    d.ellipse((c - R, c - R, c + R, c + R), fill=rgb + (236,), outline=mix(rgb, (0, 0, 0), 0.5) + (255,), width=1)
-    d.arc((c - R + K, c - R + K, c + R - K, c + R - K), 200, 250, fill=(255, 255, 255, 190), width=K)   # the plastic's specular edge
-    hole = R * 0.70
-    d.ellipse((c - hole, c - hole, c + hole, c + hole), fill=(0x0B, 0x0B, 0x0C, 255))
-    for k in range(TEETH):   # a tooth: a small rectangle from the ring inward
-        a = math.radians(a0 + k * 360 / TEETH); ux, uy = math.cos(a), math.sin(a); vx, vy = -uy, ux
-        r_out, r_in, hw = hole + K, R * 0.56, R * 0.07
-        d.polygon([(c + ux * r_out + vx * hw, c + uy * r_out + vy * hw), (c + ux * r_out - vx * hw, c + uy * r_out - vy * hw),
-                   (c + ux * r_in - vx * hw, c + uy * r_in - vy * hw), (c + ux * r_in + vx * hw, c + uy * r_in + vy * hw)], fill=rgb + (255,))
-    disc = R * 0.46
-    d.ellipse((c - disc, c - disc, c + disc, c + disc), fill=mix(rgb, (0, 0, 0), 0.12) + (215,))
-    for k in range(3):   # the dark 3-spoke drive
-        a = math.radians(a0 + 90 + k * 120); ux, uy = math.cos(a), math.sin(a); vx, vy = -uy, ux; hw = R * 0.095
-        d.polygon([(c + vx * hw, c + vy * hw), (c + ux * disc * 0.92 + vx * hw, c + uy * disc * 0.92 + vy * hw),
-                   (c + ux * disc * 0.92 - vx * hw, c + uy * disc * 0.92 - vy * hw), (c - vx * hw, c - vy * hw)], fill=(0x16, 0x16, 0x18, 255))
-    d.ellipse((c - R * 0.13, c - R * 0.13, c + R * 0.13, c + R * 0.13), fill=(0x16, 0x16, 0x18, 255))
-    im = lit_hub(im)
-    _SPRITES[i, rgb] = im
-    return im
-
-def lit_hub(sp):
-    """The hub lit from the top left (the light is static: applied to each frame after its turn) with a soft shadow under it on the tape."""
-    sp = sp.copy(); n = sp.width; px = sp.load()
-    for y in range(n):
-        for x in range(n):
-            r, g, b, a = px[x, y]
-            if not a: continue
-            f = 1.14 - 0.46 * (x + y) / (2 * (n - 1))
-            px[x, y] = (min(255, int(r * f)), min(255, int(g * f)), min(255, int(b * f)), a)
-    sh = ImageChops.offset(sp.getchannel('A'), K, int(1.5 * K)).filter(ImageFilter.GaussianBlur(K * 0.9)).point(lambda v: v * 170 // 255)
-    out = Image.new('RGBA', sp.size, (0, 0, 0, 0)); out.putalpha(sh); out.alpha_composite(sp)
+    key = (i, pal)
+    if key in _SPRITES: return _SPRITES[key]
+    hub_hi, hub_mid, hub_lo, sp_hi, sp_lo = pal
+    def lerp(a, b, t):
+        t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
+        return (int(round(a[0] + (b[0] - a[0]) * t)), int(round(a[1] + (b[1] - a[1]) * t)), int(round(a[2] + (b[2] - a[2]) * t)))
+    sz = HUB_PX * K; cx = cy = sz / 2.0
+    im = Image.new('RGBA', (sz, sz), (0, 0, 0, 0)); px = im.load()
+    ang0 = math.radians(i * (360 / 3 / SPRITES))
+    r_max, r_out, r_col, r_val, r_tip = 27.6 * K, 25.4 * K, 21.6 * K, 19.8 * K, 15.0 * K
+    r_cup, r_spk, r_pin, r_hole = 11.4 * K, 8.4 * K, 3.6 * K, 1.6 * K
+    pi3, pi6, tau3 = math.pi / 3, math.pi / 6, 2 * math.pi / 3
+    for y in range(sz):
+        dy = y + 0.5 - cy
+        for x in range(sz):
+            dx = x + 0.5 - cx; r = math.hypot(dx, dy)
+            if r > r_max: continue
+            lit = (-dx * 0.7071 - dy * 0.7071) / (r if r > 1.0 else 1.0)
+            theta = math.atan2(dy, dx) - ang0
+            a6 = (theta % pi3) - pi6
+            if r >= r_out:
+                t = (r - r_out) / (r_max - r_out)
+                col = lerp(lerp((16, 16, 18), hub_lo, 1.0 - 0.75 * t), hub_mid, max(0.0, 0.26 + 0.20 * lit))
+                px[x, y] = col + (int(255 * max(0.0, min(1.0, (r_max - r) / K))),)
+            elif r >= r_col:
+                t = (r - r_col) / (r_out - r_col)
+                a6_rib = ((theta + pi6) % pi3) - pi6
+                sh = 0.52 + 0.34 * lit + 0.20 * math.sin(t * math.pi)
+                if abs(a6_rib) < 0.055 and 0.18 < t < 0.85: sh += 0.10
+                if t < 0.16: sh += 0.12 * (0.5 + 0.5 * lit)
+                px[x, y] = lerp(hub_lo, hub_hi, sh) + (255,)
+            elif r >= r_val:
+                px[x, y] = lerp(hub_lo, hub_mid, 0.35 + 0.26 * lit) + (255,)
+            elif r >= r_tip and abs(a6) < 0.16:
+                edge = 1.0 - abs(a6) / 0.16; tr = (r - r_tip) / (r_val - r_tip)
+                px[x, y] = lerp(hub_lo, hub_hi, 0.54 + 0.32 * lit + 0.16 * edge - 0.08 * (1.0 - tr)) + (255,)
+            else:
+                a3 = ((theta + pi6) % tau3) - pi3
+                if r < r_spk and r >= r_hole and (abs(a3) < (0.14 if r > 4.5 * K else 0.24) or r < r_pin):
+                    sh = (0.55 + 0.30 * lit + 0.15 * math.sin((r - r_hole) / (r_pin - r_hole) * math.pi)) if r < r_pin else (0.58 + 0.30 * lit + 0.14 * (1.0 - abs(a3) / 0.14))
+                    px[x, y] = lerp(sp_lo, sp_hi, sh) + (255,)
+                elif r < r_hole:
+                    px[x, y] = (14, 14, 16, 255)
+                elif abs(r - r_cup) < 1.2 * K:
+                    v = int(28 + 14 * (0.5 + 0.5 * lit)); px[x, y] = (v, v, v + 2, 255)
+                elif r < r_cup:
+                    v = int(17 + 7 * (0.5 + 0.5 * lit)); px[x, y] = (v, v, v + 1, 255)
+                else:
+                    v = int(9 + 6 * (0.5 + 0.5 * lit) * max(0.0, (r - r_cup) / (r_val - r_cup))); px[x, y] = (v, v, v + 1, 255)
+    out = im.resize((HUB_PX, HUB_PX), Image.LANCZOS)
+    op = out.load(); hc = HUB_PX / 2.0
+    for y in range(HUB_PX):
+        for x in range(HUB_PX):
+            if math.hypot(x + 0.5 - hc, y + 0.5 - hc) > 27.8: op[x, y] = (0, 0, 0, 0)
+    _SPRITES[key] = out
     return out
 
 PK_BASE, PK_HI = (0x22, 0x15, 0x0E), (0x6C, 0x4F, 0x38)
@@ -309,6 +341,11 @@ def draw_base(im, t, tone=None):
     fill_mask(im, poly_mask(sz, [(x + 1.5, y + 3) for x, y in tz]), mix(shell, (0, 0, 0), 0.6))
     fill_mask(im, tm, mix(shell, (255, 255, 255), 0.05))
     overlay(im, noise(2, 14), tm); bevel(im, tm, light, dark, 1.8)
+    # Paired moulded grip ribs flank the centre screw.
+    for x in (115, 275):
+        for y in range(242, 262, 4):
+            hline(d, x, x + 90, y, dark)
+            hline(d, x, x + 90, y + 1, mix(shell, light, .32))
     for x in (150, 330): round_hole(im, x, 290, 9.5)
     for x in (192, 288): square_hole(im, (x - 5, 279, x + 5, 289))
     square_hole(im, (222, 272, 258, 298))
@@ -325,65 +362,58 @@ def draw_base(im, t, tone=None):
             hm = Image.new('L', sz, 0); ImageDraw.Draw(hm).rectangle(box((lx0, y, lx1, y + 1)), fill=255); foil(im, hm, GOLD, (lx0, y, lx1, y + 1))
     pap = t['paper'][1]; ruled = mix(pap, t['ink'], t['rule_a'])
     for y in (61, 80, 99): hline(d, lx0 + 6, lx1 - 6, y, ruled)
-    # the inner panel with the reel holes and the clear window: the window is smoked glass (a dark gradient; its reflection and inner shadow are in tape_top)
+    # the inner panel with the reel holes and the clear window: the window is dark smoked glass, set in (its inner shadow and lip are in tape_top)
     pm = rr_mask(sz, PANEL, 7); fill_mask(im, pm, (0x0A, 0x0A, 0x0C)); overlay(im, noise(4, 22), pm)
     bevel(im, pm, (0x70, 0x70, 0x74), (0x00, 0x00, 0x00), 1.4, raised=False, a=200)
+    # A fixed bevel outside the moving pack, with a highlight on the machined edge.
+    for cx in REEL_CX:
+        for radius, gain in ((33.5, .18), (32, .36), (30.5, .15)):
+            rim = box((cx - radius, REEL_CY - radius, cx + radius, REEL_CY + radius))
+            d.ellipse(rim, outline=mix((0, 0, 0), t['hub'], gain), width=K)
+            if radius == 32:
+                for start in (25, 205):
+                    d.arc(rim, start, start + 45, fill=mix((0, 0, 0), t['hub'], .46), width=K)
     cm = rr_mask(sz, CLEAR, 4)
-    gradient_in(im, cm, CLEAR, (0x3E, 0x40, 0x44), (0x14, 0x15, 0x18))
+    gradient_in(im, cm, CLEAR, (0x1B, 0x1C, 0x1F), (0x0D, 0x0E, 0x10))
     fill_mask(im, holes_mask(sz), (0x0C, 0x0C, 0x0E))
     arrow(im, ARROW_AT[0], ARROW_AT[1], t['print'])
     # the screws: four corners and the bottom centre
     screws = SCREWS
     for x, y in screws: screw(im, x, y, turn=SCREW_TURN.get((x, y), 0))
     # where the shell is knurled: inside the flat rim band, on the raised section, not under the label, the screws or the holes
-    km = rr_mask(sz, (14, 19, 466, 301), 5); km.paste(255, (0, 0), tm)
+    km = rr_mask(sz, (12, 12, 468, 308), 6); km.paste(255, (0, 0), tm)
     kd = ImageDraw.Draw(km); kd.rectangle(box((LABEL[0] - 4, LABEL[1] - 4, LABEL[2] + 4, LABEL[3] + 4)), fill=0)
-    for x, y in screws: kd.ellipse((S(x - 11), S(y - 11), S(x + 11), S(y + 11)), fill=0)
-    for x in (150, 330): kd.ellipse((S(x - 11), S(290 - 11), S(x + 11), S(290 + 11)), fill=0)
-    for b in ((187, 274, 197, 294), (283, 274, 293, 294), (217, 267, 263, 303)): kd.rectangle(box(b), fill=0)
+    for x, y in screws: kd.ellipse((S(x - 13), S(y - 13), S(x + 13), S(y + 13)), fill=0)
+    for x in (132, 348): kd.ellipse((S(x - 14), S(290 - 14), S(x + 14), S(290 + 14)), fill=0)
+    for b in ((163, 273, 189, 299), (291, 273, 317, 299), (213, 282, 267, 316)): kd.rectangle(box(b), fill=0)
     return km
 
 def draw_packs(im, f):
-    """The tape packs at the position f['pos'] / f['len'], clipped to the holes and the clear window."""
-    sz = im.size; vis = ImageChops.lighter(holes_mask(sz), rr_mask(sz, CLEAR, 4))
+    """The tape packs at the position f['pos'] / f['len'], clipped to the clear window."""
+    sz = im.size; vis = rr_mask(sz, CLEAR, 4)
     pk = packs(sz, f['pos'] / f['len'], THEMES[f['theme']]['pack'] if f.get('theme') in THEMES else (PK_BASE, PK_HI)); pk.putalpha(ImageChops.multiply(pk.getchannel('A'), vis)); im.alpha_composite(pk)
 
 def draw_top(im):
-    """What lies over the tape: the holes' gear rings and lips (the lip casts a shadow on the tape; lit lower right, shaded upper left), the smoked window's reflection (fading
-    top to bottom, soft edge), three hairline scratches, inner shadow and the printed scale with its shadow a pixel right and down."""
-    d = ImageDraw.Draw(im); sz = im.size; R = HOLE_R; hm = holes_mask(sz); blur = ImageFilter.GaussianBlur
+    """What lies over the tape: clean recessed socket lips round the two reel cutouts, the smoked centre window's top overhang shadow, lower lip and crisp scale."""
+    d = ImageDraw.Draw(im); sz = im.size; R = HOLE_R - 1; blur = ImageFilter.GaussianBlur
     for cx in REEL_CX:
         ring = (S(cx - R), S(REEL_CY - R), S(cx + R), S(REEL_CY + R))
-        sh = Image.new('L', sz, 0); sd = ImageDraw.Draw(sh)   # the lip's shadow: the hole's disc minus itself moved down and right, blurred, only where the tape is
-        sd.ellipse(ring, fill=255); sd.ellipse((S(cx - R + 3), S(REEL_CY - R + 4.5), S(cx + R + 3), S(REEL_CY + R + 4.5)), fill=0)
-        fill_mask(im, ImageChops.multiply(sh.filter(blur(S(1.4))), hm), (0, 0, 0), 190)
-        d.ellipse(ring, outline=(0x5E, 0x60, 0x66, 255), width=int(1.6 * K))
-        d.arc(ring, 15, 100, fill=(0xA6, 0xA8, 0xAE, 255), width=int(1.6 * K))     # the lit lower-right lip
-        d.arc(ring, 190, 280, fill=(0x2C, 0x2D, 0x31, 255), width=int(1.6 * K))    # the shaded upper-left lip
-        d.ellipse((S(cx - HOLE_R - 2), S(REEL_CY - HOLE_R - 2), S(cx + HOLE_R + 2), S(REEL_CY + HOLE_R + 2)), outline=(0x1C, 0x1C, 0x1F, 255), width=K)
-        for k in range(24):
-            a = math.radians(k * 15); c, s_ = math.cos(a), math.sin(a)
-            d.line((S(cx + c * (HOLE_R - 3.5)), S(REEL_CY + s_ * (HOLE_R - 3.5)), S(cx + c * (HOLE_R - 0.8)), S(REEL_CY + s_ * (HOLE_R - 0.8))), fill=(0x6A, 0x6C, 0x72, 255), width=K)
+        d.ellipse(ring, outline=(0x24, 0x26, 0x2A, 255), width=int(1.6 * K))
+        d.arc(ring, 15, 100, fill=(0x5E, 0x62, 0x68, 255), width=int(1.4 * K))
+        d.arc(ring, 190, 280, fill=(0x12, 0x13, 0x16, 255), width=int(1.4 * K))
     C = CLEAR; cm = rr_mask(sz, C, 4)
-    fade = Image.new('L', sz, 0); fade.paste(vgrad((S(C[2] - C[0]), S(C[3] - C[1])), (255,) * 3, (40,) * 3).convert('L'), (S(C[0]), S(C[1])))   # the reflection fades top to bottom
-    for pts, a in (([(C[0] + 14, C[3]), (C[0] + 46, C[3]), (C[0] + 92, C[1]), (C[0] + 60, C[1])], 52),
-                   ([(C[0] + 52, C[3]), (C[0] + 62, C[3]), (C[0] + 108, C[1]), (C[0] + 98, C[1])], 26)):   # a soft diagonal reflection
-        refl = ImageChops.multiply(ImageChops.multiply(poly_mask(sz, pts).filter(blur(S(2.5))), cm), fade); fill_mask(im, refl, (255, 255, 255), a)
-    scr = Image.new('L', sz, 0); sd = ImageDraw.Draw(scr)   # three hairline scratches on the window, one supersampled pixel wide
-    for xa, ya, xb, yb, a in ((190, 124, 216, 121, 15), (232, 172, 262, 175, 12), (262, 131, 288, 136, 13)):
-        sd.line((S(xa), S(ya), S(xb), S(yb)), fill=a * 3, width=1)
-    fill_mask(im, ImageChops.multiply(scr, cm), (255, 255, 255))
-    bevel(im, cm, (0x56, 0x58, 0x5E), (0x00, 0x00, 0x00), 2.4, raised=False, a=200)   # the inner shadow at the frame edge
-    ym = (C[1] + C[3]) // 2   # the scale: a fine centre line with ticks, on whole pixels, printed on the window: its shadow falls a pixel right and down
-    # (opaque colours: that is how the approved picture looks; layer() solves the alpha from a drawing on black and on white, and ImageDraw's alpha is not blended)
-    for off, col in ((1, (0, 0, 0, 255)), (0, (0xD8, 0xDA, 0xDE, 255))):
-        d.rectangle((S(C[0] + 6 + off), S(ym + off), S(C[2] - 6 + off) - 1, S(ym + off) + K - 1), fill=col)
-        for x in range(C[0] + 12, C[2] - 8, 12):
-            h = 8 if x == 240 else 4; d.rectangle((S(x + off), S(ym - h + off), S(x + off) + K - 1, S(ym + h + 1 + off) - 1), fill=col)
+    inner = ImageChops.multiply(ImageChops.subtract(cm, ImageChops.offset(cm, S(1.2), S(3.5))).filter(blur(S(1.8))), cm); fill_mask(im, inner, (0, 0, 0), 140)
+    fill_mask(im, ImageChops.subtract(cm, ImageChops.offset(cm, 0, -K)), (0x4C, 0x50, 0x56), 130)
+    ym = (C[1] + C[3]) // 2   # crisp 1 px scale (tinted warm champagne gold on Metal at run time)
+    d.rectangle((S(C[0] + 8), S(ym), S(C[2] - 8) - 1, S(ym) + K - 1), fill=(0x9A, 0x9E, 0xA4, 255))
+    for x in range(240 - 48, 240 + 49, 12):
+        h = 10 if x == 240 else 7 if abs(x - 240) == 48 else 4
+        d.rectangle((S(x), S(ym - h), S(x) + K - 1, S(ym + h + 1) - 1), fill=(0xC4, 0xC8, 0xCE, 255))
 
 def draw_hubs(im, f, t):
     for cx, ang in zip(REEL_CX, (f['ang_s'], f['ang_t'])):
-        sp = hub_sprite(ang, t['hub']); im.alpha_composite(sp, (S(cx) - sp.width // 2, S(REEL_CY) - sp.height // 2))
+        sp = hub_sprite(ang, t['hub_3d']).resize((S(HUB_PX), S(HUB_PX)), Image.LANCZOS)
+        im.alpha_composite(sp, (S(cx) - sp.width // 2, S(REEL_CY) - sp.height // 2))
 
 def draw_marks(im, f, t):
     """The printed play / pause mark and the repeat arrow."""
@@ -494,9 +524,7 @@ def finish(shell, tex):
             g, a = tx[x, y][:2]
             if not (g or a): continue
             c = px[x, y]
-            if a:
-                n = ((y * w + x + 1) * 0x9E3779B1) & 0xFFFFFFFF; n ^= n >> 16; n = (n * 0x85EBCA6B) & 0xFFFFFFFF; n = (n ^ n >> 13) >> 8 & 255
-                k = abs(n - 128) * a >> 7; c = tuple(blend_to(v, k, n >= 128) for v in c)
+            if a: c = grain(c, y * w + x, a)
             if g:
                 u, v_ = y & 3, ~x & 3
                 ka, kc = KNURL[0 if u == 3 or v_ == 3 else 1 if u == 0 or v_ == 0 else 2 if u == 2 or v_ == 2 else 3]
@@ -504,21 +532,210 @@ def finish(shell, tex):
             px[x, y] = c
     return out
 
+# ---- the cover on the label ----------------------------------------------------------------------------------------------------------
+WASH_SRC = 168                                          # the cover as it is loaded: the cover cache's own size
+WASH_N = 18                                             # the cover's cells a side before the blur
+# a dark label, and a light one (patch/tape.c wash_base ..):
+WASH_BASE, WASH_TINT = (12, 134), (118, 122)             # the level under the blurred cover and its strength (of 256)
+COVER_MODEL = {'normal': 'DIGITAL AUDIO', 'chrome': 'LOSSLESS AUDIO', 'metal': 'HI-RES AUDIO'}
+WASH_INK = (dict(ink=(0xFF, 0xFD, 0xF8), sub=(0xE1, 0xE3, 0xE4), band_ink=(0xFF, 0xFA, 0xF3), print=(0xF6, 0xF2, 0xEC)),
+            dict(ink=(0x1C, 0x1C, 0x22), sub=(0x46, 0x46, 0x50), band_ink=(0x20, 0x20, 0x28), print=(0x3A, 0x3A, 0x44)))
+WASH_ARROW = ((0xDC, 0xDC, 0xDC), (0x50, 0x50, 0x5A))    # the arrow
+STAMP_X, STAMP_Y, STAMP_SZ = 44, 44, 54                 # the uncropped square cover stamp on the label (landscape top-left, r 3 rounded corners, 1 px frame outside)
+_WASH_G = (72, 55, 27, 8, 2)                            # a Gaussian of 1.45 cells, of 256
+
+def _luma(c): return (c[0] * 77 + c[1] * 150 + c[2] * 29) >> 8
+
+def _samples(test): return sum(test(i, j) for i in (1, 3, 5, 7) for j in (1, 3, 5, 7))
+
+def _round_cov(x, y, b, r):
+    """How much of pixel (x, y) the rounded rectangle b covers, in 1/16 (tp_round)."""
+    x0, y0, x1, y1 = b
+    if not (x0 <= x < x1 and y0 <= y < y1): return 0
+    if x0 + r <= x < x1 - r or y0 + r <= y < y1 - r: return 16
+    cx = 8 * (x0 + r if x < x0 + r else x1 - r); cy = 8 * (y0 + r if y < y0 + r else y1 - r)
+    return _samples(lambda i, j: (8 * x + i - cx) ** 2 + (8 * y + j - cy) ** 2 <= 64 * r * r)
+
+def _arrow_cov(x, y, ax=ARROW_AT[0], ay=ARROW_AT[1]):
+    if not (ax <= x < ax + 34 and ay - 9 <= y < ay + 9): return 0
+    def inside(i, j):
+        u, v = 8 * (x - ax) + i, abs(8 * (y - ay) + j); return v < 32 if u < 160 else v * 14 < 9 * (272 - u)
+    return _samples(inside)
+
+def wash_cells(px, light=0):
+    """The cover's WASH_N x WASH_N (r, g, b) cells blurred, in 1/16 levels (tp_blur): vividness-boosted and luminance-shaped for system Dark (capped at 128) or Light (paled to 196)."""
+    n = WASH_N; cl = lambda i: max(0, min(n - 1, i)); g = _WASH_G; src = []
+    for c in px:
+        ch = list(c[:3]); hi = max(ch)
+        if light:
+            den = max(128, hi)
+            ch = [max(0, hi - ((hi - v) * 304 >> 8)) * 255 // den for v in ch]; l = _luma(ch)
+            src.append([v + (255 - v) * (196 - l) // (256 - l) if l < 196 else v for v in ch]); continue
+        if hi: ch = [max(0, hi - ((hi - v) * 316 >> 8)) for v in ch]
+        l = _luma(ch); src.append([v * (128 + (l - 128) // 6) // l if l > 128 else v for v in ch])
+    h = [[[(src[j * n + i][a] * g[0] + sum(g[k] * (src[j * n + cl(i - k)][a] + src[j * n + cl(i + k)][a]) for k in range(1, 5))) >> 4 for a in range(3)] for i in range(n)] for j in range(n)]
+    return [[[(h[j][i][a] * g[0] + sum(g[k] * (h[cl(j - k)][i][a] + h[cl(j + k)][i][a]) for k in range(1, 5))) >> 8 for a in range(3)] for i in range(n)] for j in range(n)]
+
+def _cubic(i, n):
+    u = (2 * i + 1) * WASH_N * 128 // n - 128; f = u & 255
+    w0 = (-f * 65536 + 512 * f * f - f ** 3) >> 15; w2 = (f * 65536 + 1024 * f * f - 3 * f ** 3) >> 15; w3 = (f ** 3 - 256 * f * f) >> 15
+    return [(max(0, min(WASH_N - 1, (u >> 8) - 1 + k)), w) for k, w in enumerate((w0, 1024 - w0 - w2 - w3, w2, w3))]
+
+def grain(c, i, a):
+    """The paper's grain on pixel i of the turned picture, amplitude a (tp_grain)."""
+    n = ((i + 1) * 0x9E3779B1) & 0xFFFFFFFF; n ^= n >> 16; n = (n * 0x85EBCA6B) & 0xFFFFFFFF; n = (n ^ n >> 13) >> 8 & 255
+    k = abs(n - 128) * a >> 7; return tuple(blend_to(v, k, n >= 128) for v in c)
+
+def _mix(a, b, f):
+    """b over a by f of 255 (m1_mix)."""
+    w = f + (f >> 7); return tuple((p * (256 - w) + q * w) >> 8 for p, q in zip(a, b))
+
+def reduce_cells(px, k=WASH_N):
+    """The loaded cover's k x k area averages, exact (cc_box)."""
+    n = WASH_SRC; part = [[(i, w) for i in range(n) if (w := min((i + 1) * k, (c + 1) * n) - max(i * k, c * n)) > 0] for c in range(k)]
+    rows = [[[sum(w * px[j * n + i][a] for i, w in p) for a in range(3)] for p in part] for j in range(n)]
+    return [[(sum(w * rows[j][c][a] for j, w in p) + n * n // 2) // (n * n) for a in range(3)] for p in part for c in range(k)]
+
+# ---- the shell: a material picture, tinted ------------------------------------------------------------------------------------
+def cover_hue(cells):
+    """Normalized chroma-capped hue around neutral 128 from the cover's WASH_N x WASH_N cells (tp_cover_hue)."""
+    ch = [max(c) - min(c) for c in cells]; ws = [(k * k >> 4) + 1 for k in ch]; n = sum(ws); k = min(256, sum(min(v, 64) for v in ch) * 4 // 81)
+    c = [(sum(q[a] for q in cells) // len(cells) * (256 - k) + sum(w * q[a] for w, q in zip(ws, cells)) // n * k) >> 8 for a in range(3)]
+    l = _luma(c)
+    if l < 12: c = [v + 12 - l for v in c]; l = 12
+    c = [min(255, v * 128 // l) for v in c]; l = _luma(c)
+    dev = max(abs(v - l) for v in c)
+    if dev > 34: c = [l + (v - l) * 34 // dev if v >= l else l - (l - v) * 34 // dev for v in c]
+    return tuple(max(0, min(255, v)) for v in c)
+
+def colorize_luma(l, hue128, sat=256):
+    """Non-destructive preserve-luminance colouriser (tp_colorize): keeps 100% of the extracted frame's highlight/shadow curve, rolling top highlights softly toward white."""
+    h = tuple(128 + ((v - 128) * sat >> 8) for v in hue128) if sat < 256 else hue128
+    base = tuple(min(255, l * v >> 7) for v in h)
+    if l <= 184: return base
+    t = (l - 184) * 255 // 71
+    return _mix(base, (l, l, l), t * 140 >> 8)
+
+def adaptive_ink(hue128, light):
+    """Inks and arrow (tp_style_inks): warms gently toward champagne gold on warm covers in Dark mode."""
+    if light: return dict(WASH_INK[1]), WASH_ARROW[1]
+    warm = max(0, hue128[0] - hue128[2])
+    if warm <= 18: return dict(WASH_INK[0]), WASH_ARROW[0]
+    w = min(255, (warm - 18) * 6)
+    ink = {
+        'ink': _mix((0xFF, 0xFD, 0xF8), (0xF2, 0xDE, 0xB4), w * 140 >> 8),
+        'sub': _mix((0xE1, 0xE3, 0xE4), (0xD4, 0xBC, 0x8E), w * 160 >> 8),
+        'band_ink': _mix((0xFF, 0xFA, 0xF3), (0xE8, 0xCC, 0x96), w * 180 >> 8),
+        'print': _mix((0xF6, 0xF2, 0xEC), (0xDF, 0xC4, 0x90), w * 180 >> 8),
+    }
+    return ink, _mix((0xDC, 0xDC, 0xDC), (0xDF, 0xC4, 0x90), w * 180 >> 8)
+
+def cover_style_mode(cells, sys_light=0):
+    """System-theme label & shell lightness (tp_cover_mode): returns (style_light, shell_light, boost).
+    Follows the system Light/Dark theme like Now Playing's ambient backdrop."""
+    _ = cells
+    style_light = 1 if sys_light else 0
+    shell_light = style_light
+    boost = 260 if shell_light else 188
+    return style_light, shell_light, boost
+
+def tint_mat(mat, hue128, shell_light, boost=256):
+    """Tint a turned 320 x 480 lossless material frame (R=orig luma, G=neutral luma / pill cov, B=mode/mask, A=255) into a turned 320 x 480 RGB image (tp_tint_mat)."""
+    mp = mat.convert('RGBA').load(); out = Image.new('RGB', mat.size); op = out.load()
+    sat = 176 if shell_light else 208
+    p1_sat = 152 if shell_light else 180
+    for y in range(mat.height):
+        for x in range(mat.width):
+            l, g, b, _ = mp[x, y]
+            if b == 255: op[x, y] = (g, g, g); continue
+            if b == 1: op[x, y] = colorize_luma(min(255, l * boost >> 8), hue128, p1_sat); continue
+            p = colorize_luma(min(255, l * boost >> 8), hue128, sat)
+            if b > 1: p = _mix(p, (g, g, g), b)
+            op[x, y] = p
+    return out
+
+def print_strip(px, n=WASH_SRC):
+    """The sharp strip, {(x, y): rgb} in landscape: the rows PRINT_TOP .. of the n x n picture `px` made as wide as the label, bilinear (tp_strip_scale)."""
+    x0, _, x1, _ = STYLE_LABEL; lw = x1 - x0; ya, yb = PRINT_STRIP; out = {}
+    at = lambda i: max(0, min((n - 1) * 256, (2 * i + 1) * n * 128 // lw - 128))
+    for x in range(lw):
+        u = at(x); i, i1 = u >> 8, min(n - 1, (u >> 8) + 1)
+        for y in range(yb - ya):
+            v = at(y + PRINT_TOP); j, j1 = (v >> 8) * n, min(n - 1, (v >> 8) + 1) * n
+            out[x0 + x, ya + y] = _mix(_mix(px[j + i], px[j + i1], u & 255), _mix(px[j1 + i], px[j1 + i1], u & 255), v & 255)
+    return out
+
+def strip_ink(strip, box_):
+    """The ink that reads on the strip in the landscape box (tp_strip_ink): the A on (46, 128, 84, 166), the marks on their own cell."""
+    ls = [_luma(strip[x, y]) for x in range(box_[0], box_[2], 2) for y in range(box_[1], box_[3], 2)]
+    return WASH_INK[sum(ls) // len(ls) >= 122]['band_ink']
+
+def shade_ink(ink):
+    """The thin shade right below an ink on the strip (tp_shade): the other ink."""
+    return WASH_INK[0 if _luma(ink) < 128 else 1]['band_ink']
+
+def cover_label(mat, px, strip=None, sys_light=0):
+    """The shell tinted by the cover and its label, turned (tp_tint_mat, tp_label): the cover blurred evenly under the text, its sharp strip (`strip`, else print_strip of `px`) behind the reels, the rounded square stamp."""
+    strip = strip or print_strip(px)
+    small = reduce_cells(px); hue128 = cover_hue(small)
+    style_light, shell_light, boost = cover_style_mode(small, sys_light)
+    _, arr_col = adaptive_ink(hue128, style_light)
+    stamp = reduce_cells(px, STAMP_SZ)
+    out = tint_mat(mat, hue128, shell_light, boost); po = out.load(); mp = mat.convert('RGBA').load()
+    x0, y0, x1, y1 = STYLE_LABEL; lw = x1 - x0
+    tint_ = tuple(min(255, v * (196 if style_light else 64) >> 7) for v in hue128)
+    border_col = _mix((164, 160, 152), tint_, 32) if style_light else _mix((72, 74, 80), tint_, 40)
+    cells = wash_cells(small, style_light); rows = [_cubic(y, y1 - y0) for y in range(y1 - y0)]; base, tint = WASH_BASE[style_light], WASH_TINT[style_light]
+    sx0, sy0, sx1, sy1 = STAMP_X, STAMP_Y, STAMP_X + STAMP_SZ, STAMP_Y + STAMP_SZ
+    for x in range(x0, x1):
+        cw = _cubic(x - x0, lw); col = [[sum(w * cells[j][i][a] for i, w in cw) >> 10 for a in range(3)] for j in range(WASH_N)]
+        for y in range(y0, y1):
+            lcov = _round_cov(x, y, STYLE_LABEL, STYLE_LABEL_R)
+            if lcov <= 0: continue
+            ml, mg, mb, _ = mp[H - 1 - y, x]
+            if mb == 255 or (mb == 1 and mg == 255): continue
+            scov = _round_cov(x, y, (sx0, sy0, sx1, sy1), 3)
+            bcov = _round_cov(x, y, (sx0 - 1, sy0 - 1, sx1 + 1, sy1 + 1), 4)
+            fa = 0
+            if (x, y) in strip:
+                d = min(y - PRINT_STRIP[0], PRINT_STRIP[1] - 1 - y)
+                fa = PRINT_FADE_LUT[d] if d < PRINT_FADE else 255
+            if fa == 255:
+                c = strip[x, y]
+            else:
+                c = tuple(max(0, min(255, base + (((sum(w * col[j][a] for j, w in rows[y - y0 & ~1]) >> 10) * tint + 2048) >> 12))) for a in range(3))
+                if y < y0 + 2: c = tuple(q * (234 + (y - y0) * 11) >> 8 for q in c)
+                if x < x0 + 2: c = tuple(q * (238 + (x - x0) * 9) >> 8 for q in c)
+                if fa: c = _mix(c, strip[x, y], fa)
+                k = _arrow_cov(x, y, ARROW_AT[0], STAMP_ARROW_Y) * 255 // 16
+                if k: c = _mix(c, arr_col, k)
+                c = grain(c, x * H + H - 1 - y, 3)
+                if bcov > 0: c = _mix(c, border_col, bcov * 255 // 16)
+                if scov > 0:
+                    spix = tuple(stamp[(y - sy0) * STAMP_SZ + (x - sx0)])
+                    c = spix if scov == 16 else _mix(c, spix, scov * 255 // 16)
+            if mb == 1 and mg > 0: c = _mix(c, po[H - 1 - y, x], mg)
+            if lcov < 16: c = _mix(po[H - 1 - y, x], c, lcov * 255 // 16)
+            po[H - 1 - y, x] = c
+    return out
+
 _TEXIM = []
 def tex_image():
-    """tape_tex (turned, RGBA): red the knurl's strength, green the grain's amplitude, the same for every theme (the Normal theme's: the themes share the geometry; Metal's two foil
-    hairlines take the band's grain)."""
+    """tape_tex (turned, RGBA): green the non-periodic matte grain's amplitude (red is 0: no periodic 4 x 4 grid knurl, preventing Moire interference on scaled views and the LCD)."""
     if not _TEXIM:
-        _, gain, amp = shell_parts(THEMES['normal'])
+        _, _, amp = shell_parts(THEMES['normal'])
+        gain = Image.new('L', (W, H), 0)
+        amp = amp.point(lambda v: round(v * .42))
         _TEXIM.append(rot(Image.merge('RGBA', (gain, amp, Image.new('L', (W, H), 0), Image.new('L', (W, H), 255)))))
     return _TEXIM[0]
 
 def static_land(t):
-    """The static cassette as the page shows it, landscape RGB at 1:1: the smooth lit shell with the grain and the knurl the page adds (finish)."""
-    return finish(rot(shell_parts(t)[0]), tex_image()).transpose(Image.ROTATE_90)
+    """The static cassette as the page shows it, landscape RGB at 1:1: the smooth shell with the grain and the knurl the page adds (finish)."""
+    name = next(k for k, v in THEMES.items() if v is t)
+    return finish(shell_image(name), tex_image()).transpose(Image.ROTATE_90)
 
 def shell_image(name):
-    return rot(shell_parts(THEMES[name])[0]).convert('RGBA')   # the smooth lit shell (the page adds grain and knurl: finish); RGBA with alpha 255 everywhere: the device's decoder gives 32 bit pixels for it (as for the other pictures)
+    return mat_image(f'tape_shell_{name}')   # the smooth 3:2 shell (the page adds grain and knurl: finish); RGBA with alpha 255 everywhere
 
 def top_image():
     return rot(layer(draw_top, TOP_RECT))
@@ -527,10 +744,8 @@ def hubs_image(name):
     t = THEMES[name]
     sheet = Image.new('RGBA', (HUB_PX, SPRITES * HUB_PX), (0, 0, 0, 0))
     for i in range(SPRITES):
-        def draw(big, i=i):
-            sp = hub_sprite(i * 360 / 3 / SPRITES, t['hub']); big.alpha_composite(sp, (S(HUB_PX // 2) - sp.width // 2, S(HUB_PX // 2) - sp.height // 2))
-        sheet.paste(rot(layer(draw, (0, 0, HUB_PX, HUB_PX))), (0, i * HUB_PX))
-    return sheet
+        sheet.paste(rot(hub_sprite(i * 360 / 3 / SPRITES, t['hub_3d'])), (0, i * HUB_PX))
+    return sheet.quantize(colors=128, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert('RGBA')
 
 def marks_image(name):
     t = THEMES[name]
@@ -558,14 +773,46 @@ def draw_badge(im):
 def badge_image():
     return rot(layer(draw_badge, (0, 0, BADGE_W, BADGE_H)))
 
+def draw_top_pill(im):
+    """Refined center scale + soft concave top glass overhang shadow ONLY (clean light-grey scale, no harsh black shadow line) (with a cover)."""
+    d = ImageDraw.Draw(im); sz = im.size; blur = ImageFilter.GaussianBlur
+    cm = Image.new('L', sz, 0)
+    ImageDraw.Draw(cm).rectangle(box(STAMP_WIN), fill=255)
+    bosses = Image.new('L', sz, 0)
+    bd = ImageDraw.Draw(bosses)
+    for cx in REEL_CX: bd.ellipse(box((cx - STAMP_BOSS_R, REEL_CY - STAMP_BOSS_R, cx + STAMP_BOSS_R, REEL_CY + STAMP_BOSS_R)), fill=255)
+    cm = ImageChops.subtract(cm, bosses)
+    inner = ImageChops.multiply(ImageChops.subtract(cm, ImageChops.offset(cm, 0, S(5))).filter(blur(S(2.2))), cm)
+    fill_mask(im, inner, (0, 0, 0), 95)
+    ym = REEL_CY
+    col = (0xC6, 0xC8, 0xCC, 185)
+    d.rectangle((S(240 - 48), S(ym), S(240 + 48), S(ym) + K - 1), fill=col)
+    for x in range(240 - 48, 240 + 49, 12):
+        h = 10 if x == 240 else 7 if abs(x - 240) == 48 else 4.5
+        d.rectangle((S(x), S(ym - h), S(x) + K - 1, S(ym + h)), fill=col)
+
+def top_pill_image():
+    return rot(layer(draw_top_pill, TOP_RECT))
+
+MAT_NAMES = ('tape_mat_clear_d', 'tape_mat_clear_l')
+_ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'icons')
+
+def mat_image(name):
+    return Image.open(os.path.join(_ASSETS, name + '.png')).convert('RGBA')
+
+def hubs_big_image():
+    return mat_image('tape_hubs_big')
+
 THEME_NAMES = tuple(THEMES)     # the order of the saved value: 0 Normal, 1 Chrome, 2 Metal
-SHARED = ('tape_top', 'tape_screw', 'tape_tex', 'tape_badge')                                                 # the same in every theme
+SHARED = ('tape_top', 'tape_top_pill', 'tape_screw', 'tape_tex', 'tape_badge', 'tape_hubs_big') + MAT_NAMES   # the same in every theme
 PER_THEME = ('tape_shell', 'tape_hubs', 'tape_marks')                               # one picture a theme: <name>_<theme>
 NAMES = SHARED + tuple(f'{n}_{t}' for t in THEME_NAMES for n in PER_THEME)
 
 def images():
     """name -> PIL image of every installed Tape picture: the shared ones once, the shell, the hub frames and the marks (the band's ink) for each theme."""
-    out = {'tape_top': top_image(), 'tape_screw': screw_image(), 'tape_tex': tex_image(), 'tape_badge': badge_image()}
+    out = {'tape_top': top_image(), 'tape_top_pill': top_pill_image(), 'tape_screw': screw_image(), 'tape_tex': tex_image(),
+           'tape_badge': badge_image(), 'tape_hubs_big': hubs_big_image()}
+    for m in MAT_NAMES: out[m] = mat_image(m)
     for t in THEME_NAMES: out.update({f'tape_shell_{t}': shell_image(t), f'tape_hubs_{t}': hubs_image(t), f'tape_marks_{t}': marks_image(t)})
     return out
 

@@ -110,7 +110,7 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
   The account pages are read-only; the accounts live in `scrobble.ini` on the card, not in the settings
   folder.
 - **Now Playing.** In order: **Display Mode**, its own subpage (`m1plus_dispmode`) with **Keep Screen On**,
-  then under the Cassette Mode header **Theme** (Normal / Chrome / Metal / Auto, picker with the note
+  then under the Cassette Mode header **Theme** (Normal / Chrome / Metal / Cover / Auto, picker with the note
   "Applies the next time Cassette Mode opens"; [tape](tape.md)) and under the Vinyl Mode header **Record**
   and **Base**; **Idle Display** (Off, Album Cover, Cassette, Vinyl, Lyrics or VU Meter; note "Shown after
   10 seconds on Now Playing."; [bigcover](bigcover.md)); **Lyrics Text Size** (Small / Medium / Large;
@@ -152,7 +152,7 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
 | `battery-history` | Battery History | `1` on; missing/other off (the default); the data file `battery-history.bin` (820 bytes) is deleted when it goes off ([batthist](batthist.md)) |
 | `battery-percentage` | Battery Percentage | `1` on; missing/other off (the default) ([battery](battery.md)) |
 | `bluetooth-sync-volume` | Bluetooth > Sync Volume | `0` off; missing/other on (the default) ([btsync](btsync.md)) |
-| `cassette-theme` | Cassette Theme | `0` Normal, `1` Chrome, `2` Metal, `3` Auto (by the track's quality); missing/other Auto (the default) ([tape](tape.md)) |
+| `cassette-theme` | Cassette Theme | `0` Normal, `1` Chrome, `2` Metal, `3` Auto (by the track's quality), `4` Cover; missing/other Auto (the default) ([tape](tape.md)) |
 | `covers-rebuild` | Rebuild Covers request | exists while requested; written as `1\n`; removed when Home's cover build completes ([homecover](homecover.md#rebuild-covers)) |
 | `coverflow-landscape` | Cover Flow Landscape | `1` landscape; missing/other portrait ([coverflow](coverflow.md)) |
 | `coverflow-volume-keys` | Cover Flow Volume Buttons | `1` the volume buttons step Cover Flow; missing/other off (the default) ([coverflow](coverflow.md) "Volume buttons") |

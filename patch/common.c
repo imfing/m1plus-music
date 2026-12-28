@@ -372,11 +372,15 @@ void *m1_restack_window(const char *name) {
  * the Queue over it, ..). */
 void m1_uncover(void *win) {
     void *wm = window_manager();
-    unsigned n;
+    unsigned n, above;
     if (!wm || !win) return;
-    for (n = widget_count_children(wm); n--;) {
-        void *w = widget_get_child(wm, n);
-        if (w == win) return;
+    /* A close can detach the target before EVT_DESTROY clears its handle. Find it before closing anything. */
+    n = widget_count_children(wm);
+    above = n;
+    while (above && widget_get_child(wm, above - 1) != win) --above;
+    if (!above || !widget_is_window_opened(win)) return;
+    while (n > above) {
+        void *w = widget_get_child(wm, --n);
         if (w && m1_is_type(w, "window") && widget_is_window_opened(w)) window_close(w);
     }
 }

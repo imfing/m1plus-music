@@ -133,6 +133,21 @@ static void cc_box_cut(const unsigned char *data, unsigned w, unsigned h, unsign
     const unsigned char *base = data + (h - side) / up * stride + (w - side) / 2 * 4;
     box_out_t o;
     o.out = out, o.size = size;
+    if (side == size && !at[0] && at[1] == 1 && at[2] == 2 && at[3] == 3) { /* already that size: its own pixels */
+        for (y = 0; y < side; ++y, base += stride) {
+            const unsigned *px = (const unsigned *)base, *end = px + side;
+            for (; px < end; ++px, ++out) {
+                unsigned r = 0, g = 0, b = 0;
+                if (*px >> 24 == 255)
+                    *out = *px;
+                else {
+                    over_black((const unsigned char *)px, 0, 1, 2, 3, &r, &g, &b);
+                    *out = 0xff000000u | r | g << 8 | b << 16;
+                }
+            }
+        }
+        return;
+    }
     if (!ar_init(&a, side, side, size, size)) {
         cc_sample(data, w, h, stride, at, size, out);
         return;

@@ -60,8 +60,9 @@ static struct {
     int retint, tinted; /* Cover: the cover may have changed; the base holds a tinted record */
     int rim_saved; /* vr.rim holds the installed base's rim pixels */
     unsigned char tst[5][3]; /* the tint's ramp stops it holds */
-    int has_cover, settle; /* the label is the cover (else vinyl_label); /tmp looks left */
-    unsigned fkey, cover_t; /* the /tmp file's hash when decoded; the next look at it */
+    int has_cover; /* the label is the cover (else vinyl_label) */
+    np_art_t art; /* the looks at a cover that may still come */
+    unsigned cover_t; /* the next one */
     int spin; /* the label's speed, 0 .. 256 of 33 1/3 rpm */
     unsigned acc; /* the turn not yet drawn (ms x spin; 80 make 1/16 degree) */
     int ang, lc, ls; /* the label's turn and its cosine and sine */
@@ -511,69 +512,18 @@ static unsigned vn_track_key(void *t) {
     return h | !h;
 }
 
-/* A server track's cover (ls_rec_cover: the file Now Playing shows, asked for when missing); *server 1 when the track is one, -1 when it is not or there is no track. */
-static int vn_server_cover(void *t, char *url, unsigned cap, int *server) {
-    *server = 0;
-    return t ? ls_rec_cover(t, url, cap, server) : -1;
-}
-
-/* The label: a server track's cover (the source's file, never the library's album of the same name; a placeholder until it lands, vn_settle looks again), else the album's cached cover
- * (/mnt/mmc/.m1plus/covers), else the playing track's /tmp cover once demo has made it, reduced to VN_LAB_PX; else vinyl_label.
- * first: a new track (the /tmp file is looked at again VN_SETTLE times: demo writes it a little after the change). */
+/* The label: the playing track's cover (np_art_load) reduced to VN_LAB_PX, else vinyl_label. first: a new track. */
 static void vn_cover(void *t, int first) {
-    char url[80], tmp[NP_COVER_URL], srv[120];
-    const char *file = (const char *)0, *path;
-    unsigned album = t && *cc_str(t, REC_ALBUM) ? cc_album_key(t) : 0, *px;
-    int busy = 0, ok = 0, server, sc = vn_server_cover(t, srv, sizeof srv, &server);
-    if (first) vn.settle = VN_SETTLE;
-    vn.fkey = 0;
-    if (sc == 1 && (vn.fkey = np_file_key(srv + 7)) != 0) {
-        file = srv;
-        if (first) vn.settle = 0; /* the server's file is the track's own, and does not change */
-    } else if (sc == 0) {
-        vn.settle = VN_SETTLE; /* on its way: vinyl_label, and vn_settle looks again */
-    } else {
-        file = !server && album ? cc_url(url, album) : (const char *)0;
-        if (file) {
-            if (first) vn.settle = 0; /* the cache file is the album's: nothing to wait for */
-        } else if (t && (path = np_cover_file(&busy)) != (const char *)0 && !busy) {
-            vn.fkey = np_file_key(path);
-            if (vn.fkey) {
-                snprintf(tmp, sizeof tmp, "file://%s", path);
-                file = tmp;
-            }
-        }
-    }
-    px = file ? (unsigned *)bitmap_lock_buffer_for_write(vn.cover) : (unsigned *)0;
-    if (px) {
-        ok = cc_decode(vn.win, file, 1, VN_LAB_PX, 1, px);
-        bitmap_unlock_buffer(vn.cover);
-    }
-    vn.has_cover = ok;
+    unsigned *px = (unsigned *)bitmap_lock_buffer_for_write(vn.cover);
+    vn.has_cover = px && np_art_load(&vn.art, vn.win, t, first, VN_LAB_PX, px);
+    if (px) bitmap_unlock_buffer(vn.cover);
     vn.retint = vn.rec == VN_REC_COVER;
-    vn.cover_t = time_now_ms() + VN_COVER_MS;
+    vn.cover_t = time_now_ms() + NP_ART_MS;
 }
 
 static int vn_settle(void *t) { /* 1 when the label changed */
-    int busy = 0, server, sc;
-    char srv[120];
-    const char *path;
-    unsigned k;
-    vn.cover_t = time_now_ms() + VN_COVER_MS;
-    sc = vn_server_cover(t, srv, sizeof srv, &server);
-    if (sc == 0) return 0; /* a server cover on its way: nothing is counted off while it is asked for */
-    if (sc == 1) { /* it landed: shown once */
-        vn.settle = 0;
-        k = np_file_key(srv + 7);
-        if (!k || k == vn.fkey) return 0;
-        vn_cover(t, 0);
-        return 1;
-    }
-    path = np_cover_file(&busy);
-    if (busy) return 0; /* being replaced: not counted */
-    vn.settle--;
-    k = path ? np_file_key(path) : 0;
-    if (!k || k == vn.fkey) return 0;
+    vn.cover_t = time_now_ms() + NP_ART_MS;
+    if (!np_art_settle(&vn.art, t)) return 0;
     vn_cover(t, 0);
     return 1;
 }
@@ -648,7 +598,7 @@ static int vn_update(int force) {
         vn_format(vn.fmt, t ? cc_str(t, REC_PATH) : "");
         vn.pos = -1, status = 1, label = 1;
         vn_cover(t, 1);
-    } else if (vn.settle > 0 && (int)(now - vn.cover_t) >= 0 && vn_settle(t))
+    } else if (vn.art.settle > 0 && (int)(now - vn.cover_t) >= 0 && vn_settle(t))
         label = 1;
     if (vn.retint) vn.retint = 0, tinted = vn_retint(); /* Cover: before the layers are locked */
     if (pos != vn.pos || len != vn.len) {
@@ -1027,7 +977,6 @@ static const lvh_page vn_page = {"vinyl",   &lvpix_view, vn_begin,  vn_act,    v
  * Open: the More dialog's Vinyl Mode row. 0 once the page is up (or already open); -1 when it could not open (nothing is left of it).
  */
 int vinyl_open(void) {
-    if (vn.win) return 0;
     vn_want_idle = 0;
     return lvh_open_fullscreen(&vn_page);
 }

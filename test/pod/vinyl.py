@@ -1096,8 +1096,8 @@ def server_cover_tests(ctx):
     assert m.open() == 0; m.first()
     expect('file://' + local not in m.loads and ('sba_rec_cover', -5) in m.calls, 'a cover on its way: the library album is not taken; the source is asked')
     asked = 0
-    for _ in range(3 * O['VN_SETTLE']): m.tick(5000); asked += m.calls.count(('sba_rec_cover', -5))
-    expect(asked >= 3 * O['VN_SETTLE'] and 'file://' + local not in m.loads, f'and it is asked again beyond the settle ticks ({asked})')
+    for _ in range(3 * O['NP_ART_SETTLE']): m.tick(5000); asked += m.calls.count(('sba_rec_cover', -5))
+    expect(asked >= 3 * O['NP_ART_SETTLE'] and 'file://' + local not in m.loads, f'and it is asked again beyond the settle ticks ({asked})')
     m.sbcover[-5] = (1, SBC); m.files[SBC] = 9000; m.images['file://' + SBC] = (168, 168, blue)
     m.tick(5000); m.tick(5000)
     expect('file://' + SBC in m.loads, 'the file landed: the label is redone with it')
