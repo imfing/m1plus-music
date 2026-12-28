@@ -917,7 +917,7 @@ static int open_page(int index, int as_home) {
     if (index == POD_SECTIONS_PAGE) return lvedit_sections_open();
     if (index == POD_PULLDOWN_PAGE) return lvedit_pulldown_open();
     if (index == POD_PEQ_PAGE) return lvpeq_open();
-    if (index == POD_TENBAND_PAGE) return lvpeq_tenband_open();
+    if (index == POD_TENBAND_PAGE) return lvpeq_open();
     if (!as_home && lvset_handles(index)) return lvset_open(index);
     return -1;
 }
@@ -962,9 +962,6 @@ int pod_open_psvolume(void) { return open_page(POD_PSVOLUME_PAGE, 0); }
 
 /* The Audio Codec picker, for the Bluetooth page's codec row (patch/btpage.c): the normal instance, with Back. */
 int pod_open_btcodec(void) { return open_page(POD_BTCODEC_PAGE, 0); }
-
-/* The 10-Band editor: opens LVGL 10-Band EQ directly. */
-int pod_open_tenband(void) { return lvpeq_tenband_open(); }
 
 /* Recovery: while the boot guard's bad note exists the grid has no M1+ Music icon (it is boot-created), so the
  * Tidal icon (id 1) opens the menu (normal instance, with Back) to reach Settings > Developer > Boot to M1+ Music (Settings is

@@ -156,7 +156,7 @@ int lo_set_text(void *label, const char *text) {
             bar); /* the real bar (not the pull-down's copy) repainted when the window in front is painted otherwise */
         m1_bar_scrim_tick(bar); /* and when it was painted dimmed (or not) under another window than the one in front */
     }
-    if (!kill) peqout_sync(1); /* the per-output EQ follows Line Out and a USB DAC within a second (patch/peqout.c) */
+    if (!kill) peqout_tick(); /* the per-output EQ follows Line Out and a USB DAC within a second (patch/peqout.c) */
     shuf = lo_shuf(parent, kill);
     lo_eq(parent, kill, shuf); /* after the sync above, which can turn the switch for the new output */
     pill = widget_lookup(parent, LO_PILL, 0);

@@ -80,6 +80,5 @@ int stereo_mono_toggle(void); /* the new state, or -1 when it could not be saved
 int stereo_crossfeed(void); /* the level as chosen: STEREO_OFF .. STEREO_HIGH (not the effective one) */
 int stereo_crossfeed_set(int level); /* the level, or -1 when it is not one or could not be saved (nothing changes) */
 int stereo_sync(
-    int output,
-    int notify); /* peqout_sync's call: the effective record for `output` (PO_*) is on disk and the player has reread it; 1 when the record was written */
+    int output); /* peqout_sync's call: the effective record for `output` (PO_*) is on disk; 1 when it was written, and a running player has to be told */
 #endif

@@ -792,7 +792,8 @@ void lvu_put_slider(lv_layer_t *l, int x, int y, int w, int val, int min_v, int 
     lvu_put_fill(l, x, y - th / 2, w, th, track, opa, th / 2);
     if (center) {
         int mid = x + w / 2;
-        lvu_put_fill(l, mid - 1, y - 6, 2, 12, lvu_pal.text3, opa, 1);
+        if (opa == 255 || LV_ABS(tx - mid) > kw / 2) /* (a dim thumb would show it) */
+            lvu_put_fill(l, mid - 1, y - 6, 2, 12, lvu_pal.text3, opa, 1);
         if (tx >= mid)
             lvu_put_fill(l, mid, y - th / 2, tx - mid, th, fill, opa, th / 2);
         else

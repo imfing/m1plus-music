@@ -17,7 +17,7 @@ Open **Extras → Settings**, then follow the path below. Grey text on the right
 | Library scan, covers, artist photos, Split Artists/Genres, Index Rail, Cover Flow | **Library** |
 | Listening Stats (recording, View Stats), Podcast discovery, Auto-Delete Played or Scrobbling | **Library → Listening Stats / Podcasts / Scrobbling** |
 | Display modes, Idle Display, Lyrics size, Cover Shrink or Center Info | **Now Playing** |
-| Equalizer, 10-Band EQ or AutoEq presets | **Playback → EQ** |
+| Bass, Treble, Equalizer or AutoEq presets | **Playback → EQ** |
 | Play Mode, Crossfade, Gapless, Continue Playing, Volume & Sound or Output | **Playback → Playback Settings** |
 | Brightness, timeout, Lock Screen, Rotation or LED Light | **Display** |
 | Button Lock, Tap to Wake, Hold to Seek, Auto-Shutdown or Car Mode | **Buttons & Power** |

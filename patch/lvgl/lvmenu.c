@@ -223,8 +223,9 @@ static void open_as(int what, int ask) {
 }
 
 static void dismiss(void) { /* closed without a choice: a list has nothing to do then */
+    int alert = mnu.up == ALERT;
     lvm_close();
-    if (mnu.ask == LVM_ROW) lvu_ask(LVM_ROW, LVM_NONE);
+    if (alert || mnu.ask == LVM_ROW) lvu_ask(mnu.ask, LVM_NONE);
 }
 
 /* ---------------------------------------------------------------------------

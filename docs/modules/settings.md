@@ -184,7 +184,7 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
 | `nowplaying-awake` | Keep Screen On | `1` on (keeps the screen on while playing in a display mode); missing/other off (the default) ([bigcover](bigcover.md#keep-screen-on)) |
 | `nowplaying-tip` | (none: Now Playing's close tip) | one digit: missing/`0` the tip is still to come, anything else shown ([nowplaying](nowplaying.md) "Close tip") |
 | `nowplaying-lyrics-size` | Lyrics Text Size | `0` Small (22 px), `1` Medium (26), `2` Large (30); missing/other Large (the default) ([lyrics](lyrics.md) "Text size") |
-| `playback-eq` | Equalizer curve | the `M1PEQ03` record ([peq](peq.md)); missing/invalid: 10-Band EQ, Flat, Auto. The switch is stock's `[PLAYSET] EQFLAG`. Per output ([peq](peq.md#per-output-eq-patchpeqoutc)): `playback-eq-headphones`, `-lineout`, `-usb` (the same record) and `playback-eq-output` (the owner and each output's switch) |
+| `playback-eq` | Equalizer curve | the `M1PEQ04` record ([peq](peq.md)): the preset, Custom, Bass and Treble; missing/invalid: Flat, Auto. The switch is stock's `[PLAYSET] EQFLAG`. Per output ([peq](peq.md#per-output-eq-patchpeqoutc)): `playback-eq-headphones`, `-lineout`, `-usb` (the same record) and `playback-eq-output` (the owner and each output's switch) |
 | `playback-mono` | Playback Settings > Mono Audio | `1` on; missing/other off ([stereo](stereo.md)) |
 | `playback-crossfeed` | Playback Settings > Crossfeed | `0` Off .. `3` High; missing/other off (the user's level; the player reads `playback-stereo`, the effective record, which is derived and not listed) |
 | `playback-crossfade` | Playback Settings > Crossfade | one character: `a`..`l` on with 1..12 s, `A`..`L` off with the duration kept; missing/other off, 5 s ([crossfade](crossfade.md)) |
@@ -316,7 +316,7 @@ pins each call site; `STOCKROWS_PINS` in `tools/pod_pins.py` pins the direct row
 | Language | our picker; stock's `language_page` shows the same word |
 | Firmware Update | not linked: stock's TF-card update page stays under All System Settings (our online update is General > Software Update) |
 | Power | not linked: the Sleep Timer page is ours ([sleeptimer](sleeptimer.md)); stock's shows the same state |
-| EQ | our [Equalizer](peq.md); stock's Playback Settings EQ row opens our 10-Band editor |
+| EQ | our [Equalizer](peq.md); stock's Playback Settings EQ row opens it too |
 
 ## General
 

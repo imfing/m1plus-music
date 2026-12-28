@@ -140,18 +140,14 @@ def scroll_and_fade_tests(ctx):
 
     # 1. Slider vertical-scroll disambiguation on PEQ Band editor (scrollable page with Frequency/Gain/Q sliders)
     m = PEQ.LVPEQ()
-    m.open_hub()
-    m.tap_at(160, 235); m.settle()   # select Studio.txt so EQ_STATE is persisted
-    m.tap_at(160, 355); m.settle()   # Hub -> Presets
-    m.tap_at(160, 176); m.settle()   # Presets -> Studio
-    m.tap_at(160, 380); m.settle()   # Studio -> Band 0
+    m.open_band(0)
     gain_before = m.state()['preset']['bands'][0][3]
     off_before = m.call(PSYMS['lvc_off'], count=10000)
-    # Start a vertical drag right over Gain slider track (item 3, track at y=370, x=160)
-    m.point('down', 160, 370); m.tick(2)
-    for y in (350, 320, 280, 240):
+    # Start a vertical drag right over Gain slider track (y=333, x=160)
+    m.point('down', 160, 333); m.tick(2)
+    for y in (313, 283, 243, 203):
         m.point('move', 160, y); m.tick(2)
-    m.point('up', 160, 240); m.settle()
+    m.point('up', 160, 203); m.settle()
     gain_after_v = m.state()['preset']['bands'][0][3]
     off_after_v = m.call(PSYMS['lvc_off'], count=10000)
     expect(abs(gain_after_v - gain_before) < 0.01 and off_after_v > off_before,
@@ -161,10 +157,10 @@ def scroll_and_fade_tests(ctx):
     for y in (230, 300, 380):
         m.point('move', 160, y); m.tick(2)
     m.point('up', 160, 380); m.settle()
-    m.point('down', 160, 370); m.tick(2)
+    m.point('down', 160, 333); m.tick(2)
     for x in (180, 210, 240):
-        m.point('move', x, 370); m.tick(2)
-    m.point('up', 240, 370); m.settle()
+        m.point('move', x, 333); m.tick(2)
+    m.point('up', 240, 333); m.settle()
     gain_after_h = m.state()['preset']['bands'][0][3]
     expect(gain_after_h > gain_before + 1.5, f'horizontal drag on slider changes gain ({gain_before}->{gain_after_h})')
     m.destroy()

@@ -2083,7 +2083,7 @@ TEXT = dict([
     _t('Edit 10-Band EQ', '编辑 10 段均衡器', '編輯 10 段等化器', '10バンドEQ編集', '10밴드 EQ 편집', 'Éditer 10 bandes', 'EQ bearbeiten',
        'Editar 10 bandas', 'Modifica EQ 10b.', 'แก้อีคิว 10 แบนด์', 'Edytuj 10 pasm.', 'Правка 10 полос', 'Змінити 10 смуг'),
     # The 10-Band EQ (docs/modules/peq.md "10-Band EQ"): the curve names (the Equalizer page's grey value, the Curve page, the Settings EQ value; the stock genre names are
-    # poor in several languages, so these are our own; Metal is the Cassette theme's existing key), Curve, Custom, the preamp's value form (the payload puts a U+2212 minus before a cut) and the Reset confirm. Reset is the stock key eq_reset.
+    # poor in several languages, so these are our own; Metal is the Cassette theme's existing key), Curve, Custom, the preamp's value form (the payload puts a U+2212 minus before a cut). Reset is the stock key eq_reset.
     # A native-speaker pass is wanted.
     _t('Curve', '曲线', '曲線', 'カーブ', '곡선', 'Courbe', 'Kurve',
        'Curva', 'Curva', 'เส้นโค้ง', 'Krzywa', 'Кривая', 'Крива'),
@@ -2110,14 +2110,12 @@ TEXT = dict([
     _t('Auto reduces the level to help prevent distortion from EQ boosts.', '自动会降低音量，帮助防止 EQ 提升造成失真。', '自動會降低音量，幫助防止 EQ 提升造成失真。', '自動は音量を下げて、EQ のブーストによる歪みを防ぎます。', '자동은 EQ 부스트로 인한 왜곡을 막도록 음량을 줄입니다.',
        'Auto réduit le niveau pour éviter la distorsion due aux boosts EQ.', 'Auto senkt den Pegel, um Verzerrungen durch EQ-Anhebungen zu vermeiden.', 'Auto reduce el nivel para evitar la distorsión por los refuerzos del EQ.', 'Auto riduce il livello per evitare la distorsione dovuta ai boost dell\'EQ.',
        'อัตโนมัติจะลดระดับเสียงเพื่อช่วยป้องกันเสียงเพี้ยนจากการเพิ่มของอีคิว', 'Auto obniża poziom, aby zapobiegać zniekształceniom przy wzmocnieniach EQ.', 'Авто снижает уровень, чтобы избежать искажений при усилении EQ.', 'Авто знижує рівень, щоб уникнути спотворень при підсиленні EQ.'),
-    _t('Reset 10-Band EQ?','重置 10 段均衡器？', '重置 10 段等化器？', '10バンドEQをリセットしますか？', '10밴드 EQ를 재설정할까요?', 'Réinitialiser l\'EQ 10 bandes ?', '10-Band-EQ zurücksetzen?',
-       '¿Restablecer el EQ de 10 bandas?', 'Reimpostare l\'EQ a 10 bande?', 'รีเซ็ตอีคิว 10 แบนด์ไหม?', 'Zresetować korektor 10-pasmowy?', 'Сбросить 10-полосный эквалайзер?', 'Скинути 10-смуговий еквалайзер?'),
     # the 10-Band editor's Save as Preset row (its name entry is the Save As entry) and the message box after the file is written
     _t('Save as Preset', '存为预设', '存為預設', 'プリセットとして保存', '프리셋으로 저장', 'Enregistrer comme préréglage', 'Als Preset speichern',
        'Guardar como preajuste', 'Salva come preset', 'บันทึกเป็นพรีเซ็ต', 'Zapisz jako preset', 'Сохранить как пресет', 'Зберегти як пресет'),
     _t('Saved as Preset', '已存为预设', '已存為預設', 'プリセットとして保存しました', '프리셋으로 저장됨', 'Enregistré comme préréglage', 'Als Preset gespeichert',
        'Guardado como preajuste', 'Salvato come preset', 'บันทึกเป็นพรีเซ็ตแล้ว', 'Zapisano jako preset', 'Сохранено как пресет', 'Збережено як пресет'),
-    # the 10-Band editor's region line under the graph (the dragged band's range; each fits 272 px at 18 px, widths_tests) and the message box when a slider move replaces a preset file
+    # the 10-Band editor's region line under the graph (the dragged band's range; each fits 272 px at 18 px, widths_tests)
     _t('Sub bass · rumble', '超低频 · 隆隆声', '超低頻 · 隆隆聲', 'サブベース · 轟き', '서브 베이스 · 울림', 'Sous-grave · grondement', 'Subbass · Grollen',
        'Subgrave · retumbo', 'Sub bassi · rimbombo', 'ซับเบส · เสียงก้อง', 'Subbas · dudnienie', 'Суббас · гул', 'Суббас · гул'),
     _t('Mid bass · punch and warmth', '中低频 · 力度与温暖', '中低頻 · 力度與溫暖', 'ミッドベース · パンチと温かみ', '미드 베이스 · 펀치와 따뜻함', 'Médiums graves · punch et chaleur', 'Tiefmitten · Punch und Wärme',
@@ -2130,8 +2128,6 @@ TEXT = dict([
        'Agudos · detalle y brillo', 'Alti · dettaglio e brillantezza', 'เสียงแหลม · รายละเอียดและประกาย', 'Wysokie tony · szczegół i blask', 'Высокие · детали и блеск', 'Високі · деталі й блиск'),
     _t('Air · openness', '空气感 · 开阔', '空氣感 · 開闊', 'エア · 開放感', '공기감 · 개방감', 'Air · ouverture', 'Luft · Offenheit',
        'Aire · amplitud', 'Aria · apertura', 'อากาศ · ความโปร่ง', 'Powietrze · otwartość', 'Воздух · открытость', 'Повітря · відкритість'),
-    _t('Switched to 10-Band EQ', '已切换到 10 段均衡器', '已切換到 10 段等化器', '10バンドEQに切り替えました', '10밴드 EQ로 전환됨', 'Passé à EQ 10 bandes', 'Zu 10-Band-EQ gewechselt',
-       'Cambiado a EQ 10 bandas', 'Passato a EQ a 10 bande', 'สลับเป็นอีคิว 10 แบนด์แล้ว', 'Przełączono na EQ 10 pasm.', 'Переключено на EQ 10 полос', 'Перемкнено на EQ 10 смуг'),
     _t('Download headphone presets in Presets, or copy APO .txt files into EQ on the card.',
        '在“预设”中下载耳机预设，或将 APO 的 .txt 文件复制到存储卡的 EQ 文件夹。', '在「預設」中下載耳機預設，或將 APO 的 .txt 檔案複製到記憶卡的 EQ 資料夾。',
        '「プリセット」でヘッドホン用プリセットをダウンロードするか、APO の .txt ファイルをカードの EQ フォルダにコピーしてください。', '프리셋에서 헤드폰 프리셋을 다운로드하거나 APO .txt 파일을 카드의 EQ 폴더에 복사하세요.',
@@ -2587,9 +2583,22 @@ TEXT.update([
        'Відновлює останній трек під час запуску. Автоочікування, автовимкнення та USB-підключення ігноруються.'),
     # LVGL Wi-Fi, Bluetooth & EQ UI labels (patch/lvwifi.c, patch/lvbt.c, patch/lvpeq.c)
     _t('Other Networks', '其他网络', '其他網路', 'その他のネットワーク', '기타 네트워크', 'Autres réseaux', 'Andere Netzwerke', 'Otras redes', 'Altre reti', 'เครือข่ายอื่นๆ', 'Inne sieci', 'Другие сети', 'Інші мережі'),
-    _t('Equalizer is off', '均衡器已关闭', '等化器已關閉', 'イコライザーはオフです', '이퀄라이저가 꺼져 있습니다', 'Égaliseur désactivé', 'Equalizer ist aus', 'Ecualizador desactivado', 'Equalizzatore disattivato', 'อีควอไลเซอร์ปิดอยู่', 'Korektor jest wyłączony', 'Эквалайзер выключен', 'Еквалайзер вимкнено'),
-    _t('No presets on card', '存储卡上无预设', '記憶卡上無預設', 'カードにプリセットがありません', '카드에 프리셋이 없습니다', 'Aucun préréglage sur la carte', 'Keine Presets auf der Karte', 'No hay preajustes en la tarjeta', 'Nessun preset sulla scheda', 'ไม่มีพรีเซ็ตบนการ์ด', 'Brak presetów na karcie', 'На карте нет пресетов', 'На картці немає пресетів'),
-    _t('Use Preset', '使用预设', '使用預設', 'プリセットを使用', '프리셋 사용', 'Utiliser le préréglage', 'Preset verwenden', 'Usar preajuste', 'Usa preset', 'ใช้พรีเซ็ต', 'Użyj presetu', 'Использовать пресет', 'Використати пресет'),
+    _t('Preset', '预设', '預設', 'プリセット', '프리셋', 'Préréglage', 'Preset', 'Preajuste', 'Preset', 'พรีเซ็ต', 'Preset', 'Пресет', 'Пресет'),
+    _t('Bass', '低音', '低音', '低音', '저음', 'Graves', 'Bässe', 'Graves', 'Bassi', 'เสียงทุ้ม', 'Basy', 'Низкие', 'Низькі'),
+    _t('Treble', '高音', '高音', '高音', '고음', 'Aigus', 'Höhen', 'Agudos', 'Alti', 'เสียงแหลม', 'Soprany', 'Высокие', 'Високі'),
+    _t('Edit Bands', '编辑频段', '編輯頻段', 'バンドを編集', '밴드 편집', 'Régler les bandes', 'Bänder bearbeiten', 'Editar bandas', 'Modifica bande', 'แก้ไขแบนด์', 'Edytuj pasma', 'Полосы', 'Смуги'),
+    _t('%d band', '%d 个频段', '%d 個頻段', '%d バンド', '밴드 %d개', '%d bande', '%d Band', '%d banda', '%d banda', '%d แบนด์', '%d pasmo', '%d полоса', '%d смуга'),
+    _t('%d bands', '%d 个频段', '%d 個頻段', '%d バンド', '밴드 %d개', '%d bandes', '%d Bänder', '%d bandas', '%d bande', '%d แบนด์', 'Pasma: %d', 'Полос: %d', 'Смуг: %d'),
+    _t('New Preset', '新建预设', '新增預設', '新規プリセット', '새 프리셋', 'Nouveau préréglage', 'Neues Preset', 'Nuevo preajuste', 'Nuovo preset', 'พรีเซ็ตใหม่', 'Nowy preset', 'Новый пресет', 'Новий пресет'),
+    _t('My Presets', '我的预设', '我的預設', 'マイプリセット', '내 프리셋', 'Mes préréglages', 'Meine Presets', 'Mis preajustes', 'I miei preset', 'พรีเซ็ตของฉัน', 'Moje presety', 'Мои пресеты', 'Мої пресети'),
+    _t('Built-in', '内置', '內建', '内蔵', '기본 제공', 'Intégrés', 'Integriert', 'Integrados', 'Integrati', 'ในตัว', 'Wbudowane', 'Встроенные', 'Вбудовані'),
+    _t('Sliders', '滑块', '滑桿', 'スライダー', '슬라이더', 'Curseurs', 'Regler', 'Controles', 'Cursori', 'แถบเลื่อน', 'Suwaki', 'Ползунки', 'Повзунки'),
+    _t('Add Band', '添加频段', '新增頻段', 'バンドを追加', '밴드 추가', 'Ajouter une bande', 'Band hinzufügen', 'Añadir banda', 'Aggiungi banda', 'เพิ่มแบนด์', 'Dodaj pasmo', 'Добавить полосу', 'Додати смугу'),
+    _t('Delete Band', '删除频段', '刪除頻段', 'バンドを削除', '밴드 삭제', 'Supprimer la bande', 'Band löschen', 'Eliminar banda', 'Elimina banda', 'ลบแบนด์', 'Usuń pasmo', 'Удалить полосу', 'Видалити смугу'),
+    _t('Save as New Preset', '存为新预设', '存為新預設', '新規プリセットとして保存', '새 프리셋으로 저장', 'Créer un préréglage', 'Als neues Preset sichern', 'Guardar como nuevo', 'Salva come nuovo', 'บันทึกเป็นพรีเซ็ตใหม่', 'Zapisz jako nowy preset', 'Сохранить как новый', 'Зберегти як новий'),
+    _t('Reset Custom?', '重置“自定义”？', '重置「自訂」？', '「カスタム」をリセットしますか？', '‘사용자 지정’을 재설정할까요?', 'Réinitialiser « Personnalisé » ?', '„Eigene“ zurücksetzen?', '¿Restablecer «Personal»?', 'Reimpostare «Personale»?', 'รีเซ็ต “กำหนดเอง” ไหม?', 'Zresetować „Własna”?', 'Сбросить «Своя»?', 'Скинути «Власна»?'),
+    _t('Hold a preset to rename or delete it.', '长按预设可重命名或删除。', '長按預設可重新命名或刪除。', 'プリセットを長押しすると、名前の変更や削除ができます。', '프리셋을 길게 누르면 이름을 바꾸거나 삭제할 수 있습니다.', 'Maintenez un préréglage pour le renommer ou le supprimer.', 'Halte ein Preset gedrückt, um es umzubenennen oder zu löschen.', 'Mantén pulsado un preajuste para renombrarlo o eliminarlo.', 'Tieni premuto un preset per rinominarlo o eliminarlo.', 'แตะพรีเซ็ตค้างไว้เพื่อเปลี่ยนชื่อหรือลบ', 'Przytrzymaj preset, aby zmienić nazwę lub go usunąć.', 'Удерживайте пресет, чтобы переименовать или удалить его.', 'Утримуйте пресет, щоб перейменувати або видалити його.'),
+    _t('Copy APO .txt files into EQ on the card to add presets.', '将 APO 的 .txt 文件复制到存储卡的 EQ 文件夹即可添加预设。', '將 APO 的 .txt 檔案複製到記憶卡的 EQ 資料夾即可新增預設。', 'APO の .txt ファイルをカードの EQ フォルダにコピーすると、プリセットを追加できます。', 'APO .txt 파일을 카드의 EQ 폴더에 복사하면 프리셋이 추가됩니다.', 'Copiez des fichiers .txt APO dans EQ sur la carte pour ajouter des préréglages.', 'Kopiere APO-.txt-Dateien in EQ auf der Karte, um Presets hinzuzufügen.', 'Copia archivos .txt de APO en EQ de la tarjeta para añadir preajustes.', 'Copia file .txt APO in EQ sulla scheda per aggiungere preset.', 'คัดลอกไฟล์ .txt ของ APO ไปที่ EQ บนการ์ดเพื่อเพิ่มพรีเซ็ต', 'Skopiuj pliki .txt APO do EQ na karcie, aby dodać presety.', 'Скопируйте файлы .txt APO в EQ на карте, чтобы добавить пресеты.', 'Скопіюйте файли .txt APO в EQ на картці, щоб додати пресети.'),
     _t('Preset name', '预设名称', '預設名稱', 'プリセット名', '프리셋 이름', 'Nom du préréglage', 'Preset-Name', 'Nombre del preajuste', 'Nome preset', 'ชื่อพรีเซ็ต', 'Nazwa presetu', 'Имя пресета', 'Назва пресету'),
     _t('Enter a name for the preset file.', '输入预设文件名称。', '輸入預設檔案名稱。', 'プリセットファイル名を入力してください。', '프리셋 파일 이름을 입력하세요.', 'Saisissez un nom pour le fichier.', 'Namen für die Preset-Datei eingeben.', 'Introduce un nombre para el archivo.', 'Inserisci un nome per il file preset.', 'ป้อนชื่อสำหรับไฟล์พรีเซ็ต', 'Wpisz nazwę pliku presetu.', 'Введите имя для файла пресета.', 'Введіть назву файлу пресету.'),
     _t('Enter a new name for this preset.', '输入此预设的新名称。', '輸入此預設的新名稱。', 'このプリセットの新しい名前を入力してください。', '이 프리셋의 새 이름을 입력하세요.', 'Saisissez un nouveau nom.', 'Neuen Namen für dieses Preset eingeben.', 'Introduce un nuevo nombre.', 'Inserisci un nuovo nome per il preset.', 'ป้อนชื่อใหม่สำหรับพรีเซ็ตนี้', 'Wpisz nową nazwę presetu.', 'Введите новое имя пресета.', 'Введіть нову назву пресету.'),

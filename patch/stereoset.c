@@ -4,7 +4,7 @@
  *
  * The settings are two small files (STEREO_MONO_FILE, STEREO_XFEED_FILE); the player never reads them. It reads STEREO_FILE, which holds the state in effect for the output playing now: Mono Audio on every output,
  * the crossfeed level on the headphone jacks and Bluetooth, off on Line Out and a USB DAC. stereo_sync (called by peqout_sync, so it runs where the output can change and nowhere else) writes that record whole
- * (tmp, fsync, rename) only when it differs from what is on disk, then makes the player reread it (set_equalizer_value: stock's mcl-seteq, answered by hciplayer with a gain command on channel 0). With every
+ * (tmp, fsync, rename) only when it differs from what is on disk; the caller then makes the player reread it (set_equalizer_value: stock's mcl-seteq, answered by hciplayer with a gain command on channel 0). With every
  * option off and no record on disk nothing is written. Under the kill switch it does nothing. Not on the boot path.
  */
 #include "offsets.inc"
@@ -61,7 +61,7 @@ static int ss_write(const stereo_record *r) {
     return ok;
 }
 
-int stereo_sync(int output, int notify) {
+int stereo_sync(int output) {
     stereo_record want, have;
     int wrote = 0, i;
     if (ss.known && ss.out == output && !ss.dirty) return 0;
@@ -80,7 +80,6 @@ int stereo_sync(int output, int notify) {
             goto done;
         }
         wrote = 1;
-        if (notify) set_equalizer_value(*(volatile int *)EQ_MODE); /* after the record is in place */
     }
     ss.out = output;
     ss.known = 1;
@@ -92,7 +91,7 @@ done:
 /* A setting changed: the record for the output now, at once, with the player told (the UI thread). */
 static void ss_apply(void) {
     ss.dirty = 1;
-    stereo_sync(peqout_current(), 1);
+    if (stereo_sync(peqout_current())) set_equalizer_value(*(volatile int *)EQ_MODE);
 }
 
 int stereo_mono_toggle(void) {

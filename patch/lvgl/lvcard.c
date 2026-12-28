@@ -3,7 +3,7 @@
  *   (Brightness, Volume, Max/Boot Vol, Channel Balance, Crossfade), pickers, Hero/QR cards,
  *   progress bars, segmented controls, form fields with embedded LVGL keyboard, scrollable
  *   text readers, and extensible custom cards (Battery History, Playlist Cover, Lock Wallpaper,
- *   PEQ response graph, 10-Band vertical faders).
+ *   Equalizer response graph, vertical faders).
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
@@ -17,6 +17,16 @@
 #define C_ROW_H 52
 #define C_ROW2_H 60
 #define C_HDR_H 34
+#define C_SLIM_CY 37 /* LVC_SL_SLIM: its bar; its label ends at C_SLIM_TAP */
+#define C_SLIM_TAP 25
+#define C_FINE_H 58 /* LVC_SL_FINE */
+#define C_FINE_CY 40
+#define C_FINE_BTN 30 /* its - / +, C_FINE_IN from the card's sides; the bar between them */
+#define C_FINE_IN 14
+#define C_FINE_BAR 54
+#define C_FINE_DRAG 5 /* the steps a drag moves by */
+#define C_HOLD_MS 400 /* a held - / + starts to repeat, every C_REPEAT_MS */
+#define C_REPEAT_MS 80
 #define C_GAP_H 16
 #define C_TEXT_PAD 12 /* above and below a text on a card */
 #define C_TOP_PAD 10
@@ -87,6 +97,7 @@ static struct {
     unsigned char key[32], key_len, key_tag, key_mode;
     int key_id;
     int lit, x0, y0, last_x, sl_val;
+    int rep; /* LVC_SL_FINE's - / +: 1 pressed, 2 repeating */
     lvu_edge edge;
     unsigned press_at, then;
     /* Switch animations */
@@ -239,7 +250,7 @@ static int vc_item_h(const lvc_item *it) {
     case LVC_HDR:
         return C_HDR_H;
     case LVC_GAP:
-        return C_GAP_H;
+        return it->max_v > 0 ? it->max_v : C_GAP_H;
     case LVC_NOTE: {
         int w = C_CARD_W - 24;
         unsigned px = 15;
@@ -251,6 +262,8 @@ static int vc_item_h(const lvc_item *it) {
         if (it->tail == LVC_SL_BRIGHT) return 54;
         if (it->tail == LVC_SL_STEPPER) return 104;
         if (it->tail == LVC_SL_VOLUME) return 168;
+        if (it->tail == LVC_SL_SLIM) return C_ROW_H;
+        if (it->tail == LVC_SL_FINE) return C_FINE_H;
         return (it->flags & LVC_F_TICKS) ? 98 : 76; /* LVC_SL_PLAIN */
     case LVC_HERO:
         if (it->qr && it->qr_size > 0) return 192;
@@ -615,6 +628,33 @@ static void put_slider_item(lv_layer_t *l, int idx, int y, int h, const lvc_item
                 }
             }
         }
+    } else if (it->tail == LVC_SL_SLIM || it->tail == LVC_SL_FINE) {
+        const char *v = it->value ? it->value : "";
+        int rx = C_CARD_X + C_CARD_W - 16, fine = it->tail == LVC_SL_FINE, in = fine ? C_FINE_BAR : 20;
+        int cy = y + (fine ? C_FINE_CY : C_SLIM_CY), dim = (it->flags & LVC_F_DIM) != 0, k;
+        if (vc.lit && vc.pressed == idx && vc.press_part == C_VALUE)
+            lvu_put_fill(l, C_CARD_X + 8, y + 2, C_CARD_W - 16, 23, c_card_press(), opa, 8);
+        lvu_put_text(l, it->title ? it->title : "", C_CARD_X + 16, y + 3, 160, 22, 18,
+                     dim ? lvu_pal.text3 : lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+        if (active) {
+            unsigned pill = lvu_accent(lvu_host.light ? 0x1C1C1E : 0xFFFFFF);
+            int pw = lvu_text_w(v, 16) + 18;
+            lvu_put_fill(l, rx - pw, y + 2, pw, 22, pill, opa, 11);
+            lvu_put_text(l, v, rx - pw, y + 2, pw, 22, 16, lvu_on_rgb(pill), LV_TEXT_ALIGN_CENTER, 1);
+        } else {
+            lvu_put_text(l, v, rx - 110, y + 3, 110, 22, 18, dim ? lvu_pal.text3 : lvu_pal.text2, LV_TEXT_ALIGN_RIGHT,
+                         1);
+        }
+        for (k = 0; fine && k < 2; ++k) {
+            int bx = C_CARD_X + (k ? C_CARD_W - C_FINE_IN - C_FINE_BTN : C_FINE_IN), by = cy - C_FINE_BTN / 2;
+            int lit = vc.pressed == idx && vc.press_part == (k ? C_ADD : C_DEC);
+            lvu_put_fill(l, bx, by, C_FINE_BTN, C_FINE_BTN, lit ? lvu_pal.pill_down : lvu_pal.surface2, opa,
+                         C_FINE_BTN / 2);
+            lvu_put_text(l, k ? "+" : "\xe2\x88\x92", bx, by, C_FINE_BTN, C_FINE_BTN, 22,
+                         dim ? lvu_pal.text3 : lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        }
+        put_slider_bar(l, C_CARD_X + in, cy, C_CARD_W - 2 * in, val, min_v, max_v, (it->flags & LVC_F_CENTER) != 0,
+                       active, opa);
     } else {
         /* LVC_SL_PLAIN: title + right value + horizontal slider */
         int valtap = (it->flags & LVC_F_VALTAP) != 0;
@@ -762,6 +802,10 @@ static void vc_put_item(lv_layer_t *l, int i, int oy) {
                 int vw = lvu_text_w(it.value, vpx) + 4;
                 if (!chev && (vw > vmax || (it.title && lvu_text_w(it.title, 21) + 8 + vw > rx - lx)))
                     vpx = 16, vw = lvu_text_w(it.value, vpx) + 4; /* both in full before the size */
+                if (chev && vw > vmax) { /* a long value: the room its title leaves, if that is more */
+                    int room = rx - lx - (it.title ? lvu_text_w(it.title, 21) : 0) - 16;
+                    if (room > vmax) vmax = room;
+                }
                 if (vw > vmax) vw = vmax;
                 lvu_fit(fit, sizeof fit, it.value, vpx, vw);
                 lvu_put_text(l, fit, rx - vw, y, vw, h, vpx, lvu_pal.text2 | ((unsigned)(255 - opa) << 24),
@@ -1005,11 +1049,17 @@ static int slider_val_at(const lvc_item *it, int x) {
             sx = C_CARD_X + 44, sw = C_CARD_W - 88;
         else if (it->tail == LVC_SL_STEPPER)
             sx = C_CARD_X + 60, sw = C_CARD_W - 120;
+        else if (it->tail == LVC_SL_FINE)
+            sx = C_CARD_X + C_FINE_BAR, sw = C_CARD_W - 2 * C_FINE_BAR;
         else
             sx = C_CARD_X + 20, sw = C_CARD_W - 40;
         if (sw > LVU_SL_W) sx += LVU_SL_HALF, sw -= LVU_SL_W;
     }
     int t = LV_CLAMP(0, x - sx, sw);
+    if (it->tail == LVC_SL_FINE) {
+        int d = C_FINE_DRAG * (it->step > 0 ? it->step : 1), n = (max_v - min_v) / d;
+        return min_v + (t * n + sw / 2) / sw * d;
+    }
     return min_v + (t * (max_v - min_v) + sw / 2) / sw;
 }
 
@@ -1027,6 +1077,9 @@ static c_part vc_button(const lvc_item *it, int x, int ry) {
     } else if (it->kind == LVC_SLIDER && it->tail == LVC_SL_VOLUME && ry < 94) {
         if (x >= C_CARD_X + 195 && x < C_CARD_X + 245) return C_DEC;
         if (x >= C_CARD_X + 245 && x <= C_CARD_X + C_CARD_W - 4) return C_ADD;
+    } else if (it->kind == LVC_SLIDER && it->tail == LVC_SL_FINE && ry >= C_SLIM_TAP) {
+        if (x < C_CARD_X + C_FINE_BAR) return C_DEC;
+        if (x >= C_CARD_X + C_CARD_W - C_FINE_BAR) return C_ADD;
     } else if (it->kind == LVC_ROW && it->tail == LVC_TAIL_STEP) {
         int up = C_CARD_X + C_CARD_W - 14 - 38, down = up - 10 - 38;
         if (x >= down - 4 && x < down + 42) return C_STEP_DOWN;
@@ -1075,7 +1128,7 @@ static void vc_on_touch(lv_event_t *e) {
     if (code == LV_EVENT_PRESSED) {
         if (p.y < C_VIEW_Y) return;
         vc.x0 = vc.last_x = p.x, vc.y0 = p.y;
-        vc.pressed = -1, vc.press_part = C_BODY, vc.lit = 0, vc.edge.state = LVU_EDGE_IDLE;
+        vc.pressed = -1, vc.press_part = C_BODY, vc.lit = 0, vc.edge.state = LVU_EDGE_IDLE, vc.rep = 0;
         if (m->can_edge_pop && p.x < LVU_EDGE_W) {
             lvu_edge_press(&vc.edge, p, lvu_host.now_ms(), LVU_EDGE_RESERVED);
             return;
@@ -1094,14 +1147,17 @@ static void vc_on_touch(lv_event_t *e) {
                 c_part button = vc_button(&it, p.x, ry);
                 if (button != C_BODY) {
                     vc.pressed = idx, vc.press_part = button, vc.lit = 1;
+                    if (it.kind == LVC_SLIDER && it.tail == LVC_SL_FINE)
+                        vc.rep = 1, vc.sl_val = it.val, vc.press_at = lvu_host.now_ms();
                     lv_obj_invalidate(vc.view);
                     goto start_scroll;
                 }
                 if (it.kind == LVC_ROW && it.tail == LVC_TAIL_STEP) goto start_scroll;
                 if (it.kind == LVC_SLIDER) {
                     if (it.tail == LVC_SL_VOLUME && ry < 94) goto start_scroll;
-                    if (it.tail == LVC_SL_PLAIN && (it.flags & LVC_F_VALTAP) && ry < 34) {
-                        vc.pressed = idx, vc.press_part = C_VALUE;
+                    if ((it.tail == LVC_SL_PLAIN && (it.flags & LVC_F_VALTAP) && ry < 34) ||
+                        ((it.tail == LVC_SL_SLIM || it.tail == LVC_SL_FINE) && ry < C_SLIM_TAP)) {
+                        if (it.flags & LVC_F_VALTAP) vc.pressed = idx, vc.press_part = C_VALUE;
                         vc.press_at = lvu_host.now_ms();
                         goto start_scroll;
                     }
@@ -1131,7 +1187,7 @@ static void vc_on_touch(lv_event_t *e) {
                 } else if (it.kind == LVC_FIELD && (it.flags & LVC_F_PASS) && p.x >= vc_eye_x(&it)) {
                     vc.pressed = idx, vc.press_part = C_EYE;
                 } else if ((it.kind == LVC_ROW && !(it.flags & LVC_F_NOTAP)) || it.kind == LVC_PILL ||
-                           it.kind == LVC_FIELD) {
+                           it.kind == LVC_FIELD || (it.kind == LVC_CUSTOM && (it.flags & LVC_F_VALTAP))) {
                     vc.pressed = idx, vc.press_part = C_BODY;
                 }
                 vc.press_at = lvu_host.now_ms();
@@ -1142,8 +1198,9 @@ static void vc_on_touch(lv_event_t *e) {
         return;
     }
 
-    if (vc.pressed >= 0 && (vc.press_part == C_DEC || vc.press_part == C_ADD || vc.press_part == C_STEP_DOWN ||
-                            vc.press_part == C_STEP_UP)) {
+    if (vc.pressed >= 0 && vc.rep != 2 &&
+        (vc.press_part == C_DEC || vc.press_part == C_ADD || vc.press_part == C_STEP_DOWN ||
+         vc.press_part == C_STEP_UP)) {
         lvc_item it;
         cy = p.y - C_VIEW_Y + vc.s.off;
         lv_memzero(&it, sizeof it);
@@ -1162,6 +1219,7 @@ static void vc_on_touch(lv_event_t *e) {
             if (vc.edge.state == LVU_EDGE_DRAG && lvu_host.edge) lvu_host.edge(LV_MAX(vc.edge.dx, 0));
             return;
         }
+        if (vc.pressed >= 0 && vc.rep == 2) return;
         if (vc.pressed >= 0 && vc.press_part == C_PENDING) {
             int dx = LV_ABS(p.x - vc.x0), dy = LV_ABS(p.y - vc.y0);
             if (dx >= 8 || dy >= 8) {
@@ -1270,6 +1328,13 @@ static void vc_on_touch(lv_event_t *e) {
                 (code == LV_EVENT_RELEASED || sub == 0xFF))
                 lvu_ask(LVC_CUSTOM_TAP, (pi << 12) | (sub & 0xFFF));
         }
+        lv_obj_invalidate(vc.view);
+        return;
+    }
+    if (vc.pressed >= 0 && vc.rep == 2) { /* a held - / + ends as a drag does */
+        int pi = vc.pressed;
+        vc.pressed = -1, vc.press_part = C_BODY, vc.lit = 0, vc.rep = 0;
+        lvu_ask(LVC_SLIDE_END, (pi << 12) | (vc.sl_val & 0xFFF));
         lv_obj_invalidate(vc.view);
         return;
     }
@@ -1420,6 +1485,23 @@ static void vc_build(void) {
     lvc_numpad_reset();
 }
 
+/* A held - / + of LVC_SL_FINE: a step every C_REPEAT_MS; its release ends it as a drag's does. */
+static int vc_repeat(unsigned now) {
+    lvc_item it;
+    int step, v;
+    if (vc.pressed < 0 || !vc.rep || vc.s.caught) return 0;
+    if (now - vc.press_at < (vc.rep == 1 ? C_HOLD_MS : C_REPEAT_MS)) return 0;
+    lv_memzero(&it, sizeof it);
+    vc.m->item(vc.pressed, &it);
+    step = it.step > 0 ? it.step : 1;
+    v = LV_CLAMP(it.min_v, vc.sl_val + (vc.press_part == C_ADD ? step : -step), it.max_v);
+    vc.rep = 2, vc.press_at = now, vc.s.down = 0, vc.s.drag = 0;
+    if (v == vc.sl_val) return 0;
+    vc.sl_val = v;
+    lvu_ask(LVC_SLIDE, (vc.pressed << 12) | (v & 0xFFF));
+    return 1;
+}
+
 static void vc_step(void) {
     unsigned now = lvu_host.now_ms(), dt = now - vc.then;
     int dirty = 0;
@@ -1439,6 +1521,12 @@ static void vc_step(void) {
     if (vc.pressed >= 0 && (vc.press_part == C_BODY || vc.press_part == C_VALUE) && !vc.lit &&
         now - vc.press_at >= C_PRESS_MS)
         vc.lit = 1, dirty = 1;
+    if (vc.pressed >= 0 && vc.press_part == C_BODY && vc.m->hold && vc.s.down && !vc.s.drag &&
+        now - vc.press_at >= RM_LONG_MS && vc.m->hold(vc.pressed)) {
+        lvu_ask(LVC_HOLD, vc.pressed);
+        vc.pressed = -1, vc.lit = 0, vc.s.down = 0, dirty = 1;
+    }
+    if (vc_repeat(now)) dirty = 1;
     if (sw_step(dt)) dirty = 1;
     if (lvc_peq_step(dt)) dirty = 1;
     if (vc.has_spin && now - vc.spin_at >= LVU_SPIN_STEP) {
@@ -1470,7 +1558,7 @@ static void vc_step(void) {
 static int vc_moving(void) {
     return lvn_moving() || lvm_moving() || lvc_numpad_moving() || vc.s.drag || vc.s.coast ||
            vc.edge.state == LVU_EDGE_DRAG || sw_moving() || lvc_peq_moving() || (vc.kb_on && lvkb_moving()) ||
-           vc.bar > 0 || (vc.pressed >= 0 && (vc.press_part == C_SLIDE || vc.press_part == C_CUSTOM));
+           vc.bar > 0 || lvc_custom_busy();
 }
 
 static void vc_player(int item, const lvn_model *m) {
@@ -1492,6 +1580,7 @@ void lvc_reload(const lvc_model *m, int off, int slide_dir) {
     if (slide_dir && lvu_host.slide) lvu_host.slide(slide_dir);
     vc.m = m;
     vc.pressed = -1, vc.lit = 0, vc.nsw = 0, vc.edge.state = LVU_EDGE_IDLE;
+    if (slide_dir) vc.kb_on = 0; /* another view: its own keyboard */
     vc_sync_kb();
     vc_layout();
     lvu_scroll_to(&vc.s, LV_CLAMP(0, off < 0 ? (m && m->large_title ? SG_TITLE_H : 0) : off, vc.s.end));
@@ -1514,4 +1603,13 @@ void lvc_scroll_to(int off) {
     if (vc.view) lv_obj_invalidate(vc.view);
 }
 
-int lvc_custom_busy(void) { return vc.pressed >= 0 && (vc.press_part == C_SLIDE || vc.press_part == C_CUSTOM); }
+void lvc_show_item(int i) {
+    int y, h;
+    if (i < 0 || i >= vc.nlay) return;
+    y = vc.lay[i].y, h = vc.lay[i].h;
+    if (y < vc.s.off || y + h > vc.s.off + vc.s.view) lvc_scroll_to(y - (vc.s.view - h) / 2);
+}
+
+int lvc_custom_busy(void) {
+    return vc.pressed >= 0 && (vc.press_part == C_SLIDE || vc.press_part == C_CUSTOM || vc.rep);
+}

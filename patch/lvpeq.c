@@ -1,7 +1,9 @@
-/* Native LVGL Equalizer / PEQ / 10-Band EQ / AutoEq suite (docs/modules/lvgl.md, docs/modules/peq.md):
- *   Unified single-window LVGL controller on top of lvc_view (patch/lvgl/lvcard.c) + lvkb (patch/lvkb.c)
- *   + custom curve/fader renderers (patch/lvgl/lvpeq_draw.c), covering all EQ screens via an internal
- *   push/pop view stack while reusing 100% of the DSP, parser, preset, per-output and AutoEq backend.
+/* The Equalizer page (docs/modules/peq.md, docs/modules/lvgl.md): one LVGL window on the card view (patch/lvgl/lvcard.c, its
+ * curve and faders in patch/lvgl/lvpeq_draw.c, the keyboard in patch/lvkb.c) with a stack of views of its own, LVEQ_*.
+ *
+ * lveq.st is the record (patch/peq.h): the editor always works on what plays, and every change goes through lveq_commit, so it
+ * is heard at once. A changed built-in curve becomes Custom. A changed file stays in the record until it is saved: lveq.saved
+ * is the file's own copy.
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
 #include "offsets.inc"
@@ -21,12 +23,12 @@
 
 #define LVEQ_DEPTH 8
 #define LVEQ_BUFS 10
+#define LVEQ_ROWS 160 /* the card view's own limit (patch/lvgl/lvcard.c C_MAX_ITEMS) */
 #define LVEQ_GRAPH_N 252
 #define LVEQ_RATE 48000
 #define LVEQ_SEND_MS 150
 #define LVEQ_DEBOUNCE_MS 160
 #define LVEQ_PATH (sizeof(PEQ_DIR) + PEQ_NAME + 1)
-#define LVEQ_TMP PEQ_DIR "/.save.tmp"
 #define LVEQ_MINUS "\xe2\x88\x92"
 #define LVEQ_DOT " \xc2\xb7 "
 
@@ -41,7 +43,7 @@
 #define LVEQ_AE_QMAX 64
 #define LVEQ_AE_VARIANTS 9
 
-/* Band slider bounds (matching patch/peqband.c) */
+/* A band's sliders; a typed gain may be twice as far */
 #define LVEQ_FREQ_MIN 20.0
 #define LVEQ_FREQ_MAX 20000.0
 #define LVEQ_GAIN_SLIDE 12.0
@@ -50,8 +52,56 @@
 
 enum { LVEQ_AE_LIST = 0, LVEQ_AE_READY = 1, LVEQ_AE_FAIL = 2 };
 enum { LVEQ_ROW_NEW = 0, LVEQ_ROW_BUSY = 1, LVEQ_ROW_SAVED = 2 };
-enum { LVEQ_NM_RENAME = 0, LVEQ_NM_SAVEAS = 1, LVEQ_NM_TBSAVE = 2 };
-enum { LVEQ_ACT_BPREV = 230, LVEQ_ACT_BNEXT = 231, LVEQ_ACT_SAVE_SHEET = 232 };
+enum { LVEQ_NP_BASS = 3, LVEQ_NP_TREBLE = 4 };
+enum { LVEQ_NM_RENAME = 0, LVEQ_NM_SAVEAS = 1, LVEQ_NM_NEW = 2 };
+enum { LVEQ_ACT_BPREV = 230, LVEQ_ACT_BNEXT, LVEQ_ACT_SAVE_SHEET, LVEQ_ACT_HOLD_SHEET };
+enum { LVEQ_STAY = 0, LVEQ_GO_BACK, LVEQ_GO_PICK }; /* what follows Save Changes? */
+
+/* What a row is: lveq.row[], which lveq_put_rows fills for the item, tap, drag and hold functions. */
+enum {
+    R_GAP = 1,
+    R_GAP_S,
+    R_DSD,
+    R_SWITCH, /* the hub */
+    R_PRESET,
+    R_MINI,
+    R_BASS,
+    R_TREBLE,
+    R_EDIT,
+    R_GET, /* Presets */
+    R_NEW,
+    R_MY,
+    R_CUSTOM,
+    R_BUILTIN,
+    R_HINT,
+    R_GRAPH, /* the editor */
+    R_TABS,
+    R_FADERS,
+    R_ADD,
+    R_PREAMP,
+    R_SKIPPED,
+    R_SAVE,
+    R_REVERT,
+    R_SAVEAS,
+    R_RENAME,
+    R_DELETE,
+    R_RESET,
+    R_TYPE, /* a band */
+    R_FREQ,
+    R_GAIN,
+    R_Q,
+    R_DELBAND,
+    R_EXACT,
+    R_AUTO, /* Preamp */
+    R_AUTONOTE,
+    R_OWN,
+    R_FILE = 0x100, /* + its number, as the ones below */
+    R_CURVE = 0x200,
+    R_BAND = 0x300,
+    R_CUT = 0x400
+};
+#define R_KIND(r) ((r) >= R_FILE ? (r) & ~0xff : (r))
+#define R_NUM(r) ((r) & 0xff)
 
 static const lvu_nav lveq_band_nav[4] = {
     {7, 44, LVC_BACK, "ah_nav_back", "ah_nav_back_down"},
@@ -78,59 +128,49 @@ typedef struct {
     unsigned char state;
 } lveq_ae_row;
 
-static const double lveq_tb_freq[10] = {31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
-static const char *const lveq_tb_flab[10] = {"31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"};
 static const char *const lveq_ae_form_key[4] = {"", "Over-ear", "In-ear", "Earbud"};
-static const char *const lveq_region_key[6] = {"Sub bass · rumble",
-                                               "Mid bass · punch and warmth",
-                                               "Lower mids · body and fullness",
-                                               "Upper mids · shouty if too much",
-                                               "Treble · detail and sparkle",
-                                               "Air · openness"};
-static const unsigned char lveq_region_of[10] = {0, 1, 1, 2, 2, 3, 3, 3, 4, 5};
 
 static struct {
     void *win;
     lvc_model m;
     lveq_frame stack[LVEQ_DEPTH];
     int sp;
-    int want_root; /* LVEQ_HUB or LVEQ_TENBAND on next begin() */
+    unsigned short row[LVEQ_ROWS];
+    int nrow;
 
-    /* Shared audio state & DSP scratch (zero heap alloc during drags) */
+    /* What plays, and the playing file's own bands */
     peq_state st;
+    peq_preset saved;
+    int have_saved; /* saved is st.name's; 0: a built-in curve, or a changed file that cannot be read now */
+    unsigned skipped; /* its lines the parser left out */
+    int dirty; /* st has a change the player was not told yet */
+    unsigned sent_at;
+    unsigned switches; /* peqout_switches when st was read */
+    int owner; /* and whose record it is, PO_* */
+
+    /* Drawing */
     peq_engine eng;
     lvc_peqgraph_data graph;
-    lvc_tenband_data tb;
-    char tb_region[80], tb_auto_val[48], tb_auto_sub[48];
-    int tb_active, tb_dragging, tb_dirty, tb_replaced;
-    unsigned tb_sent_at;
+    float base[LVC_PEQ_GRAPH_MAX];
+    lvc_faders_data fd;
+    char region[80], name[PEQ_NAME], title[PEQ_NAME + 24], preamp[48], automatic[48];
 
-    /* Hub file listing */
-    char hub_files[PQ_ROWS][PEQ_NAME];
-    int hub_n, hub_total;
+    /* Presets */
+    char lib[PQ_ROWS][PEQ_NAME], lib_sub[PQ_ROWS][64];
+    int nlib;
+    char held[PEQ_NAME]; /* the file its sheet is about */
 
-    /* Presets library split into AutoEq vs On Card */
-    char lib_ae[PQ_ROWS][PEQ_NAME], lib_card[PQ_ROWS][PEQ_NAME];
-    char lib_ae_sub[PQ_ROWS][64];
-    int lib_na, lib_nc;
-
-    /* Preset detail & Band editor */
-    char pr_file[PEQ_NAME];
-    char pr_title[PEQ_NAME];
-    char pr_preamp[48];
-    peq_preset pr_work, pr_saved;
-    unsigned pr_skipped;
-    int pr_owner;
+    /* The editor */
+    int tab; /* 0 Sliders, 1 Bands */
+    int fd_first; /* the first band on the faders */
     int bd_idx;
-    char bd_title[32];
-    int bd_dirty;
-    unsigned bd_sent_at;
-    int leave_how; /* 0 none, 1 Back, 2 Now Playing (kept while Save As LVEQ_NAME is up) */
+    int leave, leave_pick; /* LVEQ_GO_*, and the Presets row that asked */
     char np_init[16], np_range[64];
 
     /* AutoEq search & download */
     lvk_cfg kb;
     int woke, was_kb_shown;
+    int ae_quiet; /* the output switched since the download was asked for: it is kept, and does not play */
     char ae_typed[LVEQ_AE_QMAX], ae_prev[LVEQ_AE_QMAX];
     char ae_term[LVEQ_AE_TERMS][LVEQ_AE_TERM];
     int ae_nterms, ae_qn, ae_phase, ae_fail, ae_want, ae_bg, ae_running, ae_nres;
@@ -139,14 +179,19 @@ static struct {
     char ae_jobpath[LVEQ_AE_PATH], ae_jobfile[PEQ_NAME], ae_jobstamp[LVEQ_AE_PATH + 16];
     lveq_ae_row ae_rows[LVEQ_AE_MAX];
 
-    /* Native LVGL name input sub-view (Rename / Save As / Save as Preset) */
+    /* The name entry (Rename, Save As, New Preset) */
     int nm_mode;
+    char nm_file[PEQ_NAME]; /* Rename's file */
     char nm_buf[PEQ_NAME];
 
     /* Transient string ring for lvc_item pointers */
     char sbuf[LVEQ_BUFS][96];
     int snext;
 } lveq __attribute__((section(".scratch")));
+
+static void lveq_refresh(void);
+static void lveq_update(void);
+static void lveq_moved(void);
 
 static char *lveq_str(void) {
     char *b = lveq.sbuf[lveq.snext];
@@ -168,87 +213,52 @@ static int lveq_same_n(const char *a, const char *b, unsigned n) {
 
 static int lveq_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
-/* ---------------------------------------------------------------------------
- * Frequency-response curve evaluation & 10-Band data sync
- */
-static void lveq_graph_eval(const peq_preset *p, double band_freq) {
-    double top = 0;
-    int i;
-    memset(&lveq.eng, 0, sizeof lveq.eng);
-    lveq.graph.n = LVEQ_GRAPH_N;
-    if (peq_compile(p, LVEQ_RATE, &lveq.eng)) {
-        for (i = 0; i < LVEQ_GRAPH_N; ++i) {
-            double f = 20.0 * pow(1000.0, (double)i / (double)(LVEQ_GRAPH_N - 1));
-            double l = 1.0, r = 1.0, d;
-            peq_response(&lveq.eng, LVEQ_RATE, f, &l, &r);
-            d = pp_db10(l);
-            lveq.graph.db[i] = (float)d;
-            if (d < 0) d = -d;
-            if (d > top) top = d;
-        }
-    } else {
-        for (i = 0; i < LVEQ_GRAPH_N; ++i) lveq.graph.db[i] = 0.0f;
-    }
-    lveq.graph.range = top <= 12.0 ? 12 : top <= 18.0 ? 18 : 24;
-    if (band_freq >= LVEQ_FREQ_MIN)
-        lveq.graph.band_x = (int)(lveq_clamp_d(pp_db10(band_freq / 20.0) / 30.0, 0.0, 1.0) * 256.0 + 0.5);
-    else
-        lveq.graph.band_x = -1;
-    if (p == &lveq.pr_work) pp_preamp(lveq.pr_preamp, sizeof lveq.pr_preamp, p);
-}
-
-static void lveq_tb_cut_text(char *out, unsigned size, int cut) {
-    char num[24];
-    m1_fmt(num, sizeof num, TR("%d dB"), cut);
-    snprintf(out, size, "%s%s", cut > 0 ? LVEQ_MINUS : "", num);
-}
-
-static void lveq_tb_preamp_text(char *out, unsigned size, const peq_state *s) {
-    if (s->preamp == PEQ_PREAMP_AUTO)
-        snprintf(out, size, "%s", lveq.tb_auto_val);
-    else
-        lveq_tb_cut_text(out, size, s->preamp);
-}
-
-static void lveq_tb_sync(void) {
-    peq_preset p;
-    double lin;
-    int c;
-    for (c = 0; c < 10; ++c) {
-        float g = lveq.st.gain[c] * 2.0f;
-        int gi = (int)(g + (g < 0 ? -0.5f : 0.5f));
-        if (gi < -2 * PEQ_GAIN_MAX) gi = -2 * PEQ_GAIN_MAX;
-        if (gi > 2 * PEQ_GAIN_MAX) gi = 2 * PEQ_GAIN_MAX;
-        lveq.tb.gain[c] = (signed char)gi;
-        lveq.tb.freq[c] = lveq_tb_flab[c];
-    }
-    lveq.tb.active = lveq.tb_active;
-    if (lveq.tb_active >= 0 && lveq.tb_active < 10) {
-        char fbuf[20], gbuf[20];
-        pp_freq(fbuf, sizeof fbuf, lveq_tb_freq[lveq.tb_active]);
-        pp_gain(gbuf, sizeof gbuf, lveq.st.gain[lveq.tb_active], 1);
-        snprintf(lveq.tb_region, sizeof lveq.tb_region, "%s" LVEQ_DOT "%s" LVEQ_DOT "%s",
-                 TR(lveq_region_key[lveq_region_of[lveq.tb_active]]), fbuf, gbuf);
-    } else {
-        lveq.tb_region[0] = 0;
-    }
-    lveq.tb.region = lveq.tb_region;
-    peq_tenband(&p, lveq.st.gain, 0);
-    lveq_graph_eval(&p, lveq.tb_active >= 0 ? lveq_tb_freq[lveq.tb_active] : 0.0);
-    p.automatic = 1;
-    lin = peq_preamp_gain(&p, LVEQ_RATE);
-    pp_gain(lveq.tb_auto_sub, sizeof lveq.tb_auto_sub, pp_db10(lin * lin), 1);
-    snprintf(lveq.tb_auto_val, sizeof lveq.tb_auto_val, "%s" LVEQ_DOT "%s", TR("Auto"), lveq.tb_auto_sub);
-}
+static int lveq_on(void) { return *(volatile unsigned char *)EQ_FLAG != 0; }
 
 /* ---------------------------------------------------------------------------
- * Preset file helpers (stamp parsing, atomic save, name cleaning)
+ * What plays: the record, the playing file, and one way to change them
  */
-static void lveq_compact(peq_preset *p) {
-    int i, n = 0;
-    for (i = 0; i < p->count && n < PEQ_BANDS; ++i)
-        if (p->bands[i].enabled) p->bands[n++] = p->bands[i];
-    p->count = n;
+static void lveq_file_path(char *out, const char *file) { snprintf(out, LVEQ_PATH, "%s/%s", PEQ_DIR, file); }
+
+/* The output switched since st was read (by whichever thread): st belongs to the other one. */
+static int lveq_stale(void) { return lveq.switches != peqout_switches(); }
+
+static void lveq_load(void) {
+    char path[LVEQ_PATH], was[PEQ_NAME];
+    peq_error err;
+    int had = lveq.have_saved && lveq.st.mode == PEQ_FILE;
+    memcpy(was, lveq.st.name, sizeof was);
+    peqout_hold();
+    peq_state_load(&lveq.st);
+    had = had && !lveq_stale();
+    lveq.switches = peqout_switches(), lveq.owner = peqout_owner();
+    peqout_release();
+    peq_tidy(&lveq.st.preset, -1);
+    lveq.dirty = lveq.have_saved = 0, lveq.skipped = 0;
+    if (lveq.st.mode != PEQ_FILE) return;
+    lveq_file_path(path, lveq.st.name);
+    if (peq_import_file(path, &lveq.saved, &err)) {
+        peq_tidy(&lveq.saved, -1);
+        lveq.have_saved = 1, lveq.skipped = err.skipped;
+    } else if (!lveq.st.edited) { /* the file is gone or damaged: the record still has its bands */
+        lveq.saved = lveq.st.preset, lveq.have_saved = 1;
+    } else {
+        lveq.have_saved = had && !strcmp(was, lveq.st.name); /* (the same output's: saved is as it was) */
+    }
+}
+
+/* st is the record again. The look and the read are under one hold, so that no switch comes between them unseen: 1 when the page
+ * followed one. */
+static int lveq_reload(void) {
+    int moved;
+    peqout_hold();
+    moved = lveq_stale();
+    if (moved)
+        lveq_moved();
+    else
+        lveq_load();
+    peqout_release();
+    return moved;
 }
 
 static int lveq_same_preset(const peq_preset *a, const peq_preset *b) {
@@ -264,8 +274,213 @@ static int lveq_same_preset(const peq_preset *a, const peq_preset *b) {
     return 1;
 }
 
-static int lveq_pr_edited(void) { return lveq.pr_file[0] && !lveq_same_preset(&lveq.pr_work, &lveq.pr_saved); }
+/* A file's bands with a change that no file has. */
+static int lveq_edited(void) {
+    return lveq.st.mode == PEQ_FILE && !(lveq.have_saved && lveq_same_preset(&lveq.st.preset, &lveq.saved));
+}
 
+/* Before any change: 1 with the output held until peqout_release, so no switch comes between this and the write. 0, saying no: the
+ * output changed and its EQ could not come (the storage), so what plays is not its own to change, and st is the record again. */
+static int lveq_take_file(const char *no) {
+    peqout_sync(1);
+    peqout_hold();
+    if (!peqout_failed()) return 1;
+    if (lveq_stale())
+        lvpeq_output_changed();
+    else
+        lveq_load();
+    pod_toast(no);
+    peqout_release();
+    return 0;
+}
+
+/* Before st is written, as lveq_take_file (which is enough for a file: it is the same one on every output). 0 also when st was
+ * stale, and the page has followed. */
+static int lveq_take(void) {
+    if (!lveq_take_file(TR("Not saved"))) return 0;
+    if (!lveq_stale()) return 1;
+    lvpeq_output_changed();
+    peqout_release();
+    return 0;
+}
+
+/* Tell the player. 0: the change is gone (not saved, or the output switched meanwhile), and st is the record again. */
+static int lveq_commit(void) {
+    int ok;
+    lveq.dirty = 0;
+    lveq.sent_at = time_now_ms();
+    if (!lveq_take()) return 0;
+    if (lveq.st.mode == PEQ_BUILTIN && lveq.st.curve == PEQ_CUSTOM) lveq.st.custom = lveq.st.preset;
+    lveq.st.edited = lveq_edited();
+    ok = peq_commit(&lveq.st);
+    if (!ok) lveq_load();
+    peqout_release();
+    return ok;
+}
+
+/* The bands or the preamp changed under the user's hand. */
+static void lveq_edited_now(void) {
+    if (lveq.st.mode == PEQ_BUILTIN) lveq.st.curve = PEQ_CUSTOM;
+    lveq.dirty = 1;
+}
+
+/* A drag: the player hears it every LVEQ_SEND_MS, and its end at once. 0 as lveq_commit. */
+static int lveq_send(int end) {
+    if (!lveq.dirty || (!end && time_now_ms() - lveq.sent_at < LVEQ_SEND_MS)) return 1;
+    return lveq_commit();
+}
+
+/* The playing preset as shown. */
+static void lveq_playing_name(char *out, unsigned size) {
+    if (lveq.st.mode == PEQ_FILE)
+        peq_shown(out, size, lveq.st.name);
+    else
+        snprintf(out, size, "%s", TR(peq_curve_key(lveq.st.curve)));
+}
+
+/* ---------------------------------------------------------------------------
+ * The curves and the faders
+ */
+/* p's response in dB without its preamp, added to what db holds. */
+static void lveq_sample(const peq_preset *p, float *db) {
+    static double hz[LVEQ_GRAPH_N] __attribute__((section(".scratch"))); /* the same log grid on every drag */
+    int i;
+    memset(&lveq.eng, 0, sizeof lveq.eng);
+    if (!peq_compile(p, LVEQ_RATE, &lveq.eng) || !lveq.eng.used) return;
+    if (!hz[0])
+        for (i = 0; i < LVEQ_GRAPH_N; ++i)
+            hz[i] = LVEQ_FREQ_MIN * pow(LVEQ_FREQ_MAX / LVEQ_FREQ_MIN, (double)i / (LVEQ_GRAPH_N - 1));
+    for (i = 0; i < LVEQ_GRAPH_N; ++i) {
+        double l = 1.0, r = 1.0;
+        peq_response(&lveq.eng, LVEQ_RATE, hz[i], &l, &r);
+        db[i] += (float)pp_db10(l);
+    }
+}
+
+/* The dB range that holds both curves. */
+static void lveq_graph_range(void) {
+    float top = 0;
+    int i;
+    lveq.graph.n = LVEQ_GRAPH_N;
+    for (i = 0; i < 2 * LVEQ_GRAPH_N; ++i) {
+        float d = i < LVEQ_GRAPH_N ? lveq.graph.db[i] : lveq.base[i - LVEQ_GRAPH_N];
+        if (d < 0) d = -d;
+        if (d > top) top = d;
+    }
+    lveq.graph.range = top <= 12.0f ? 12 : top <= 18.0f ? 18 : 24;
+}
+
+/* What is heard: Bass and Treble on top of the preset (lveq.base), which shows in grey under them. */
+static void lveq_graph_tone(void) {
+    peq_preset p;
+    int tone = lveq.st.bass || lveq.st.treble;
+    memcpy(lveq.graph.db, lveq.base, sizeof lveq.base);
+    if (tone) {
+        peq_default(&p);
+        p.bypass = 0, p.count = 0;
+        p.bass = lveq.st.bass, p.treble = lveq.st.treble;
+        lveq_sample(&p, lveq.graph.db);
+    }
+    lveq_graph_range();
+    lveq.graph.base = tone ? lveq.base : (const float *)0;
+    lveq.graph.dim = lveq.graph.mini && !lveq_on();
+}
+
+/* The hub's graph (mini), or the editor's with a mark at a band's frequency (0: none). */
+static void lveq_graph(int mini, double mark) {
+    memset(&lveq.graph, 0, sizeof lveq.graph);
+    memset(lveq.base, 0, sizeof lveq.base);
+    lveq.graph.mini = mini;
+    lveq.graph.band_x = mark >= LVEQ_FREQ_MIN ? (int)(pp_db10(mark / 20.0) / 30.0 * 256.0 + 0.5) : -1;
+    lveq_sample(&lveq.st.preset, lveq.base);
+    lveq_graph_tone();
+}
+
+static const char *lveq_region_key(double f) {
+    static const short top[5] = {45, 180, 700, 5600, 11300};
+    static const char *const key[6] = {"Sub bass · rumble",
+                                       "Mid bass · punch and warmth",
+                                       "Lower mids · body and fullness",
+                                       "Upper mids · shouty if too much",
+                                       "Treble · detail and sparkle",
+                                       "Air · openness"};
+    int i = 0;
+    while (i < 5 && f >= top[i]) ++i;
+    return key[i];
+}
+
+/* A fader's label: 31, 1.1k. */
+static void lveq_fader_hz(char out[8], double f) {
+    int hz = (int)(f + 0.5);
+    char num[16];
+    if (hz < 1000) {
+        snprintf(out, 8, "%d", hz);
+        return;
+    }
+    pp_num(num, (int)(f / 100.0 + 0.5) / 10.0);
+    snprintf(out, 8, "%sk", num);
+}
+
+/* Return the frequency to mark on the graph, or zero between drags. */
+static double lveq_faders(void) {
+    const peq_preset *p = &lveq.st.preset;
+    int c, last = p->count - LVC_FADERS;
+    if (lveq.fd_first > last) lveq.fd_first = last;
+    if (lveq.fd_first < 0) lveq.fd_first = 0;
+    lveq.fd.n = last > 0 ? LVC_FADERS : p->count;
+    for (c = 0; c < lveq.fd.n; ++c) {
+        const peq_band *b = &p->bands[lveq.fd_first + c];
+        lveq.fd.gain[c] = (short)(b->gain * 10.0 + (b->gain < 0 ? -0.5 : 0.5));
+        lveq_fader_hz(lveq.fd.freq[c], b->frequency);
+    }
+    lveq.region[0] = 0;
+    lveq.fd.region = lveq.region;
+    if (lveq.fd.active >= 0 && lveq.fd.active < lveq.fd.n) {
+        const peq_band *b = &p->bands[lveq.fd_first + lveq.fd.active];
+        char f[20], g[20];
+        pp_freq(f, sizeof f, b->frequency);
+        pp_gain(g, sizeof g, b->gain, 1);
+        snprintf(lveq.region, sizeof lveq.region, "%s" LVEQ_DOT "%s" LVEQ_DOT "%s", TR(lveq_region_key(b->frequency)),
+                 f, g);
+        return b->frequency;
+    }
+    return 0;
+}
+
+/* Calculate only the visible label: Auto scans the whole response. */
+static void lveq_preamp_text(void) {
+    peq_preset p;
+    int editor = lveq_cur() == LVEQ_EDIT;
+    double lin;
+    if (editor && lveq.st.preset.automatic != 1) {
+        pp_gain(lveq.preamp, sizeof lveq.preamp, lveq.st.preset.preamp, 1);
+        return;
+    }
+    peq_playing(&lveq.st, &p);
+    p.automatic = 1;
+    lin = peq_preamp_gain(&p, LVEQ_RATE);
+    pp_gain(lveq.automatic, sizeof lveq.automatic, pp_db10(lin * lin), 1);
+    if (editor) snprintf(lveq.preamp, sizeof lveq.preamp, "%s" LVEQ_DOT "%s", TR("Auto"), lveq.automatic);
+}
+
+static void lveq_cut_text(char *out, unsigned size, int cut) {
+    char num[24];
+    m1_fmt(num, sizeof num, TR("%d dB"), cut);
+    snprintf(out, size, "%s%s", cut > 0 ? LVEQ_MINUS : "", num);
+}
+
+/* The preset with a given preamp the Preamp page's whole numbers do not have, or NULL. */
+static const peq_preset *lveq_own_preamp(void) {
+    const peq_preset *p = lveq.have_saved ? &lveq.saved : &lveq.st.preset;
+    int k;
+    if (p->automatic != 2) return (const peq_preset *)0;
+    k = (int)-p->preamp;
+    return p->preamp > 0 || k > PEQ_GAIN_MAX || p->preamp != -k ? p : (const peq_preset *)0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Preset files
+ */
 static unsigned lveq_pre_len(const char *s, const char *pre) {
     unsigned i = 0;
     while (pre[i] && s[i] == pre[i]) ++i;
@@ -321,70 +536,6 @@ static int lveq_lib_stamp(const char *file, char *sub, unsigned size) {
     return 1;
 }
 
-static unsigned lveq_clean_name(char *out, const char *text) {
-    unsigned n = 0, i = 0;
-    while (text[i] == ' ') ++i;
-    for (; text[i] && n < PEQ_NAME - 5; ++i) {
-        unsigned char c = (unsigned char)text[i];
-        out[n++] = (char)(c < 0x20 || c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"' ||
-                                  c == '<' || c == '>' || c == '|'
-                              ? '-'
-                              : c);
-    }
-    if (text[i] && ((unsigned char)text[i] & 0xc0) == 0x80) {
-        while (n && ((unsigned char)out[n - 1] & 0xc0) == 0x80) --n;
-        if (n) --n;
-    }
-    for (;;) {
-        while (n && (out[n - 1] == ' ' || out[n - 1] == '.')) --n;
-        out[n] = 0;
-        if (n >= 4 && !strcasecmp(out + n - 4, ".txt"))
-            n -= 4;
-        else
-            break;
-    }
-    if (n && out[0] == '.') out[0] = '_';
-    out[n] = 0;
-    return n;
-}
-
-static unsigned lveq_format_apo(char *out, unsigned size, const peq_preset *p, const char *stamp) {
-    static const char *const type[3] = {"PK", "LSC", "HSC"};
-    char f[16], g[16], q[16];
-    unsigned n = 0;
-    int i, scope = 1, line = 0;
-#define LVEQ_PUT(...) \
-    do { \
-        int w_ = snprintf(out + n, size - n, __VA_ARGS__); \
-        if (w_ < 0 || (unsigned)w_ >= size - n) return 0; \
-        n += (unsigned)w_; \
-    } while (0)
-    if (stamp && stamp[0]) LVEQ_PUT("%s\n", stamp);
-    if (p->automatic == 2) {
-        pp_num(g, p->preamp);
-        LVEQ_PUT("Preamp: %s dB\n", g);
-        if (p->balance != 0) {
-            pp_num(g, p->balance > 0 ? -p->balance : p->balance);
-            LVEQ_PUT("Channel: %s\nPreamp: %s dB\nChannel: all\n", p->balance > 0 ? "L" : "R", g);
-        }
-    }
-    for (i = 0; i < p->count; ++i) {
-        const peq_band *b = &p->bands[i];
-        if (!b->enabled) continue;
-        if (b->enabled != scope) {
-            scope = b->enabled;
-            LVEQ_PUT("Channel: %s\n", scope == 1 ? "all" : scope == 2 ? "L" : "R");
-        }
-        pp_num(f, b->frequency);
-        pp_num(g, b->gain);
-        pp_num(q, b->q);
-        LVEQ_PUT("Filter %d: ON %s Fc %s Hz Gain %s dB Q %s\n", ++line, type[b->type >= 0 && b->type < 3 ? b->type : 0],
-                 f, g, q);
-    }
-#undef LVEQ_PUT
-    return n;
-}
-
 static void lveq_read_edited_stamp(const char *path, char *out, unsigned size) {
     char buf[260];
     unsigned n, i, o = 0, from;
@@ -402,161 +553,111 @@ static void lveq_read_edited_stamp(const char *path, char *out, unsigned size) {
     out[o] = 0;
 }
 
-static int lveq_store_preset(const char *path, const peq_preset *p, const char *stamp, peq_preset *back) {
-    char *text = calloc(1, PEQ_FILE_LIMIT + 1);
-    peq_error err;
-    unsigned len;
-    int fd, ok = 0;
-    if (!text) return 0;
-    len = lveq_format_apo(text, PEQ_FILE_LIMIT, p, stamp);
-    if (len) {
-        mkdir(PEQ_DIR, 0755);
-        fd = open(LVEQ_TMP, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) {
-            ok = write(fd, text, len) == (int)len && fsync(fd) == 0;
-            ok = close(fd) == 0 && ok;
-        }
-    }
-    free(text);
-    ok = ok && peq_import_file(LVEQ_TMP, back, &err) && rename(LVEQ_TMP, path) == 0;
-    if (!ok)
-        unlink(LVEQ_TMP);
-    else
-        lveq_compact(back);
+/* Under the same output hold as the write. A successful commit already has the
+ * file's parsed bands. Only a failed write needs to recover from disk. */
+static int lveq_file_result(int ok, const peq_state *next, unsigned skipped) {
+    if (ok) {
+        lveq.st = *next;
+        lveq.saved = next->preset;
+        lveq.have_saved = 1, lveq.skipped = skipped, lveq.dirty = 0;
+    } else
+        lveq_load();
     return ok;
 }
 
-/* ---------------------------------------------------------------------------
- * Equalizer switch & live commit helpers
- */
-static void lveq_set_flag(int on) {
-    *(volatile unsigned char *)EQ_FLAG = (unsigned char)on;
-    write_int_config(on, "PLAYSET", "EQFLAG");
-    set_equalizer_value(*(volatile int *)EQ_MODE);
+static int lveq_apply_file(const char *file, const peq_preset *p, unsigned skipped, int enable) {
+    peq_state next = lveq.st;
+    next.preset = *p;
+    return lveq_file_result(peq_apply_file(&next, file, enable), &next, skipped);
 }
 
-static int lveq_pr_commit(int play) {
-    peq_state s;
-    if (!lveq.pr_file[0]) return 0;
-    peq_state_load(&s);
-    s.mode = PEQ_FILE;
-    s.preset = lveq.pr_work;
-    memset(s.name, 0, sizeof s.name);
-    memcpy(s.name, lveq.pr_file, strlen(lveq.pr_file) + 1);
-    if (!play) {
-        int ok = peq_record(&s);
-        if (ok) lveq.st = s;
-        return ok;
-    }
-    if (!peq_commit(&s)) return 0;
-    lveq.st = s;
-    lveq.pr_owner = peqout_session();
-    return 1;
-}
-
-static int lveq_pr_save_file(void) {
+/* Save: the playing bands into their file. */
+static int lveq_save_file(void) {
     char path[LVEQ_PATH], stamp[300];
-    peq_preset back, work = lveq.pr_work, saved = lveq.pr_saved;
-    unsigned skipped = lveq.pr_skipped;
-    if (!lveq.pr_file[0]) return 0;
-    snprintf(path, sizeof path, "%s/%s", PEQ_DIR, lveq.pr_file);
-    lveq_read_edited_stamp(path, stamp, sizeof stamp);
-    if (!lveq_store_preset(path, &lveq.pr_work, stamp, &back)) {
-        pod_toast(TR("Not saved"));
-        return 0;
-    }
-    lveq.pr_saved = lveq.pr_work = back;
-    lveq.pr_skipped = 0;
-    if (!peqout_away(lveq.pr_owner)) {
-        if (!lveq_pr_commit(0)) {
-            lveq.pr_work = work, lveq.pr_saved = saved, lveq.pr_skipped = skipped;
-            return 0;
-        }
-        lveq.pr_owner = 0;
-        return 1;
-    }
-    if (!peqout_session_filed(lveq.pr_owner, lveq.pr_file, lveq.pr_file, &lveq.pr_work)) {
-        pod_toast(TR("Not saved"));
-        lveq.pr_work = work, lveq.pr_saved = saved, lveq.pr_skipped = skipped;
-        return 0;
-    }
-    lveq.pr_owner = 0;
-    return peqout_playing_filed(lveq.pr_file, &lveq.pr_work);
-}
-
-static int lveq_pr_revert(void) {
-    char path[LVEQ_PATH];
-    peq_error err;
-    peq_preset p, prev_work = lveq.pr_work, prev_saved = lveq.pr_saved;
-    unsigned prev_skipped = lveq.pr_skipped;
+    peq_preset back;
     int ok;
-    if (!lveq.pr_file[0]) return 0;
-    snprintf(path, sizeof path, "%s/%s", PEQ_DIR, lveq.pr_file);
-    if (!peq_import_file(path, &p, &err)) {
-        pod_toast(TR("Cannot read this preset"));
-        return 0;
-    }
-    lveq_compact(&p);
-    lveq.pr_saved = lveq.pr_work = p;
-    lveq.pr_skipped = err.skipped;
-    if (!peqout_away(lveq.pr_owner))
-        ok = lveq_pr_commit(0);
+    if (!lveq_take()) return 0;
+    lveq_file_path(path, lveq.st.name);
+    lveq_read_edited_stamp(path, stamp, sizeof stamp);
+    ok = peq_store(path, &lveq.st.preset, stamp, &back);
+    if (ok)
+        ok = lveq_apply_file(lveq.st.name, &back, 0, PEQ_KEEP_SWITCH);
     else
-        ok = peqout_session_filed(lveq.pr_owner, lveq.pr_file, lveq.pr_file, &lveq.pr_work);
-    if (!ok) {
-        lveq.pr_work = prev_work, lveq.pr_saved = prev_saved, lveq.pr_skipped = prev_skipped;
         pod_toast(TR("Not saved"));
-        return 0;
-    }
-    lveq.pr_owner = 0;
-    lveq_graph_eval(&lveq.pr_work, 0.0);
-    return 1;
+    peqout_release();
+    return ok;
 }
 
-/* ---------------------------------------------------------------------------
- * Hub & Library scans
- */
-static void lveq_scan_hub(void) {
-    peqout_sync(0);
-    peq_state_load(&lveq.st);
-    lveq.hub_n = peq_list(lveq.hub_files, PQ_ROWS, &lveq.hub_total);
+/* Don't Save: the file's own bands play again. */
+static int lveq_revert(void) {
+    int ok = 1;
+    if (!lveq_take()) return 0;
+    if (lveq.have_saved) { /* (else there is nothing to go back to: the bands play until another preset is chosen) */
+        lveq.st.preset = lveq.saved, lveq.st.edited = 0;
+        ok = peq_record(&lveq.st);
+        if (!ok) lveq_load();
+    }
+    peqout_release();
+    return ok;
+}
+
+/* Save As: a new file of the playing bands, which plays from now on. */
+static int lveq_save_as(const char *text) {
+    char file[PEQ_NAME], path[LVEQ_PATH];
+    peq_preset back;
+    int ok;
+    if (!lveq_take()) return 0;
+    ok = peq_save_new(text, &lveq.st.preset, file, &back);
+    if (ok) {
+        ok = lveq_apply_file(file, &back, 0, PEQ_KEEP_SWITCH);
+        if (!ok) {
+            lveq_file_path(path, file);
+            unlink(path);
+        } else
+            pod_toast(TR("Saved as Preset"));
+    }
+    peqout_release();
+    return ok;
+}
+
+static int lveq_select(const char *file) {
+    peq_state next;
+    unsigned skipped = 0;
+    int ok;
+    if (!lveq_take()) return 0;
+    ok = peq_select(file, &next, &skipped);
+    lveq_file_result(ok, &next, skipped);
+    peqout_release();
+    return ok;
 }
 
 static void lveq_scan_lib(void) {
-    char all[PQ_ROWS][PEQ_NAME];
-    char sub[64];
-    int n, i;
-    peq_state_load(&lveq.st);
-    n = peq_list(all, PQ_ROWS, (int *)0);
-    lveq.lib_na = lveq.lib_nc = 0;
-    for (i = 0; i < n; ++i) {
-        if (lveq_lib_stamp(all[i], sub, sizeof sub)) {
-            memcpy(lveq.lib_ae[lveq.lib_na], all[i], PEQ_NAME);
-            snprintf(lveq.lib_ae_sub[lveq.lib_na], sizeof lveq.lib_ae_sub[0], "%s", sub);
-            ++lveq.lib_na;
-        } else {
-            memcpy(lveq.lib_card[lveq.lib_nc++], all[i], PEQ_NAME);
-        }
-    }
+    int i;
+    lveq.nlib = peq_list(lveq.lib, PQ_ROWS, (int *)0);
+    for (i = 0; i < lveq.nlib; ++i)
+        if (!lveq_lib_stamp(lveq.lib[i], lveq.lib_sub[i], sizeof lveq.lib_sub[0]))
+            snprintf(lveq.lib_sub[i], sizeof lveq.lib_sub[0], "%s", TR("On card"));
 }
 
 /* ---------------------------------------------------------------------------
- * Band slider math (exact match to patch/peqband.c)
+ * A band's sliders: t 0..1 along the track. Gain uses tenths of a dB.
  */
+static int lveq_bd_max(int r) { return r == R_GAIN ? (int)(20 * LVEQ_GAIN_SLIDE) : 1000; }
+
 static double lveq_bd_t(int r, const peq_band *b) {
-    if (r == 0) return lveq_clamp_d(pp_db10(b->frequency / LVEQ_FREQ_MIN) / 30.0, 0.0, 1.0);
-    if (r == 1) return lveq_clamp_d((b->gain + LVEQ_GAIN_SLIDE) / (2.0 * LVEQ_GAIN_SLIDE), 0.0, 1.0);
+    if (r == R_FREQ) return lveq_clamp_d(pp_db10(b->frequency / LVEQ_FREQ_MIN) / 30.0, 0.0, 1.0);
+    if (r == R_GAIN) return lveq_clamp_d((b->gain + LVEQ_GAIN_SLIDE) / (2.0 * LVEQ_GAIN_SLIDE), 0.0, 1.0);
     return lveq_clamp_d(pp_db10(b->q / LVEQ_Q_MIN) / 20.0, 0.0, 1.0);
 }
 
-static double lveq_bd_val(int r, double t) {
-    t = lveq_clamp_d(t, 0.0, 1.0);
-    if (r == 0) {
-        double f = LVEQ_FREQ_MIN * pow(1000.0, t);
+static double lveq_bd_val(int r, int val) {
+    double t = lveq_clamp_d((double)val / lveq_bd_max(r), 0.0, 1.0);
+    if (r == R_FREQ) {
+        double f = LVEQ_FREQ_MIN * pow(LVEQ_FREQ_MAX / LVEQ_FREQ_MIN, t);
         double step = f < 100 ? 0.1 : f < 1000 ? 1 : f < 10000 ? 10 : 100;
         return lveq_clamp_d((int)(f / step + 0.5) * step, LVEQ_FREQ_MIN, LVEQ_FREQ_MAX);
     }
-    if (r == 1) {
+    if (r == R_GAIN) {
         double g = (2.0 * t - 1.0) * LVEQ_GAIN_SLIDE * 10.0;
         return (int)(g + (g < 0 ? -0.5 : 0.5)) / 10.0;
     }
@@ -809,8 +910,6 @@ static int lveq_ae_stale(void) {
     return !i || t > now || now - t > PN_EQ_MAX_AGE;
 }
 
-static void lveq_sync_model(void);
-
 static void lveq_ae_apply(void) {
     int r, reset = strcmp(lveq.ae_typed, lveq.ae_prev) != 0;
     snprintf(lveq.ae_prev, sizeof lveq.ae_prev, "%s", lveq.ae_typed);
@@ -822,7 +921,7 @@ static void lveq_ae_apply(void) {
         lvkb_show(0);
     }
     for (r = 0; r < lveq.ae_nres; ++r) lveq_ae_resolve(r);
-    lveq_sync_model();
+    lveq_refresh();
     if (reset) lvc_scroll_to(0);
     lvc_redraw();
 }
@@ -845,8 +944,11 @@ static void lveq_ae_installed(void) {
     }
     if (!ok)
         unlink(PN_EQ_PRESET);
-    else if (peq_select(lveq.ae_jobfile))
-        peq_state_load(&lveq.st);
+    else if (!lveq.ae_quiet && lveq_take()) {
+        peq_tidy(&p, -1);
+        lveq_apply_file(lveq.ae_jobfile, &p, err.skipped, PEQ_TURN_ON);
+        peqout_release();
+    }
 }
 
 static void lveq_ae_start_job(void) {
@@ -892,463 +994,399 @@ static void lveq_ae_poll(void) {
 }
 
 /* ---------------------------------------------------------------------------
- * Item builder for all 9 sub-views
+ * Rows
  */
-static int lveq_preset_count(void) {
-    int nb = lveq.pr_work.count;
-    int edited = lveq_pr_edited();
-    /* graph(0), gap(1), use(2), preamp(3), hdr(4), nb bands, [skipped note], gap, [save, saveas, revert], rename, del */
-    return 5 + nb + (lveq.pr_skipped ? 1 : 0) + 1 + (edited ? 3 : 0) + 2;
+static void lveq_row(int r) {
+    if (lveq.nrow < LVEQ_ROWS) lveq.row[lveq.nrow++] = (unsigned short)r;
+}
+
+static void lveq_put_rows(int v) {
+    const peq_preset *p = &lveq.st.preset;
+    int i, file = lveq.st.mode == PEQ_FILE;
+    lveq.nrow = 0;
+    switch (v) {
+    case LVEQ_HUB:
+        lveq_row(R_SWITCH);
+        lveq_row(R_GAP_S);
+        lveq_row(R_PRESET);
+        lveq_row(R_MINI);
+        lveq_row(R_GAP_S);
+        lveq_row(R_BASS);
+        lveq_row(R_TREBLE);
+        lveq_row(R_GAP_S);
+        lveq_row(R_EDIT);
+        lveq_row(R_DSD);
+        break;
+    case LVEQ_LIB:
+        lveq_row(R_GET);
+        lveq_row(R_NEW);
+        lveq_row(R_MY);
+        lveq_row(R_CUSTOM);
+        for (i = 0; i < lveq.nlib; ++i) lveq_row(R_FILE + i);
+        lveq_row(R_BUILTIN);
+        for (i = PEQ_FLAT; i < PEQ_CUSTOM; ++i) lveq_row(R_CURVE + i);
+        lveq_row(R_HINT);
+        break;
+    case LVEQ_EDIT:
+        lveq_row(R_GRAPH);
+        lveq_row(R_TABS);
+        if (!lveq.tab && p->count) {
+            lveq_row(R_FADERS);
+        } else {
+            for (i = 0; i < p->count; ++i) lveq_row(R_BAND + i);
+            lveq_row(R_ADD);
+        }
+        lveq_row(R_GAP);
+        lveq_row(R_PREAMP);
+        if (lveq.skipped) lveq_row(R_SKIPPED);
+        lveq_row(R_GAP);
+        if (lveq_edited()) {
+            lveq_row(R_SAVE);
+            if (lveq.have_saved) lveq_row(R_REVERT);
+        }
+        lveq_row(R_SAVEAS);
+        if (file) {
+            lveq_row(R_RENAME);
+            lveq_row(R_DELETE);
+        } else if (lveq.st.curve == PEQ_CUSTOM) {
+            lveq_row(R_RESET);
+        }
+        lveq_row(R_DSD);
+        break;
+    case LVEQ_BAND:
+        lveq_row(R_GRAPH);
+        lveq_row(R_TYPE);
+        lveq_row(R_FREQ);
+        lveq_row(R_GAIN);
+        lveq_row(R_Q);
+        if (p->count > 1) {
+            lveq_row(R_GAP);
+            lveq_row(R_DELBAND);
+        }
+        lveq_row(R_EXACT);
+        break;
+    case LVEQ_PREAMP:
+        lveq_row(R_AUTO);
+        lveq_row(R_AUTONOTE);
+        if (lveq_own_preamp()) lveq_row(R_OWN);
+        for (i = 0; i <= PEQ_GAIN_MAX; ++i) lveq_row(R_CUT + i);
+        break;
+    }
+}
+
+/* 1: the Presets row is what plays. */
+static int lveq_plays(int r) {
+    if (R_KIND(r) == R_FILE) return lveq.st.mode == PEQ_FILE && !strcmp(lveq.st.name, lveq.lib[R_NUM(r)]);
+    if (r != R_CUSTOM && R_KIND(r) != R_CURVE) return 0;
+    return lveq.st.mode == PEQ_BUILTIN && lveq.st.curve == (r == R_CUSTOM ? PEQ_CUSTOM : R_NUM(r));
+}
+
+static void lveq_bands_text(char *out, int n) { m1_fmt(out, 96, TR(n == 1 ? "%d band" : "%d bands"), n); }
+
+static void lveq_as_row(lvc_item *out, int tail, const char *title, const char *value) {
+    out->kind = LVC_ROW, out->tail = (unsigned char)tail;
+    out->title = title, out->value = value;
+}
+
+static void lveq_as_note(lvc_item *out, const char *text) { out->kind = LVC_NOTE, out->title = text; }
+
+static void lveq_as_custom(lvc_item *out, int kind, int h, const void *data) {
+    out->kind = LVC_CUSTOM, out->tail = (unsigned char)kind, out->flags = LVC_F_CARD;
+    out->max_v = h, out->extra = data;
+}
+
+static void lveq_as_tone(lvc_item *out, const char *title, int tenths) {
+    char *b = lveq_str();
+    pp_gain(b, 96, tenths / 10.0, 1);
+    out->kind = LVC_SLIDER, out->tail = LVC_SL_FINE;
+    out->flags = LVC_F_CENTER | LVC_F_VALTAP | (lveq_on() ? 0 : LVC_F_DIM);
+    out->title = title, out->value = b;
+    out->max_v = 2 * PEQ_TONE_MAX, out->step = 1; /* tenths of a dB */
+    out->val = tenths + PEQ_TONE_MAX;
+}
+
+static void lveq_as_band_slider(lvc_item *out, int r, const char *title, const peq_band *b) {
+    char *v = lveq_str();
+    out->kind = LVC_SLIDER, out->tail = LVC_SL_SLIM, out->flags = LVC_F_VALTAP;
+    out->title = title, out->value = v;
+    out->max_v = lveq_bd_max(r), out->step = r == R_GAIN ? 5 : 10;
+    out->val = (int)(lveq_bd_t(r, b) * out->max_v + 0.5);
+    if (r == R_FREQ) {
+        pp_freq(v, 96, b->frequency);
+    } else if (r == R_Q) {
+        pp_qtext(v, 96, b->q);
+    } else {
+        pp_gain(v, 96, b->gain, 1);
+        out->flags |= LVC_F_CENTER;
+    }
+}
+
+static void lveq_ae_item(int i, lvc_item *out) {
+    if (i == 0) {
+        out->kind = LVC_FIELD;
+        out->flags = LVC_F_ACTIVE;
+        out->sub = TR("Search");
+        out->value = lveq.ae_typed;
+        return;
+    }
+    if (i == 1 && !(lveq.ae_phase == LVEQ_AE_READY && lveq.ae_nres > 0)) {
+        out->kind = LVC_GAP;
+        return;
+    }
+    if (lveq.ae_phase == LVEQ_AE_LIST) {
+        lveq_as_row(out, LVC_TAIL_SPINNER, TR("Downloading List…"), (const char *)0);
+        out->flags = LVC_F_NOTAP;
+    } else if (lveq.ae_phase == LVEQ_AE_FAIL && i == 2) {
+        lveq_as_note(out, TR(lveq_ae_word(lveq.ae_fail)));
+        out->flags = LVC_F_CENTER;
+    } else if (lveq.ae_phase == LVEQ_AE_FAIL) {
+        out->kind = LVC_PILL;
+        out->flags = LVC_F_ACCENT;
+        out->title = TR("Try Again");
+    } else if (lveq.ae_nres <= 0) {
+        lveq_as_note(out, lveq.ae_nterms ? TR("No Results") : TR("Search"));
+        out->flags = LVC_F_CENTER;
+    } else if (i == 1) {
+        out->kind = LVC_HDR;
+        out->title = TR("AutoEq");
+    } else if (i - 2 < lveq.ae_nres) {
+        const lveq_ae_row *w = &lveq.ae_rows[i - 2];
+        char *sub = lveq_str();
+        lveq_as_row(out, LVC_TAIL_PLUS, w->e.name, (const char *)0);
+        out->sub = sub;
+        if (w->state == LVEQ_ROW_BUSY) {
+            snprintf(sub, 96, "%s", TR("Downloading…"));
+            out->tail = LVC_TAIL_SPINNER;
+        } else if (w->state == LVEQ_ROW_SAVED) {
+            int use = lveq.st.mode == PEQ_FILE && !strcmp(lveq.st.name, w->file);
+            snprintf(sub, 96, "%s", use ? TR("In use") : TR("Saved to EQ · Tap to use"));
+            out->tail = LVC_TAIL_CHECK;
+            out->val = 1;
+        } else {
+            const char *fk = w->e.form ? TR(lveq_ae_form_key[w->e.form]) : "";
+            int o = snprintf(sub, 96, "%s", w->e.src);
+            if (*fk && o < 95) o += snprintf(sub + o, 96 - (unsigned)o, LVEQ_DOT "%s", fk);
+            if (w->e.tgt[0] && o < 95) snprintf(sub + o, 96 - (unsigned)o, LVEQ_DOT "%s", w->e.tgt);
+        }
+    }
 }
 
 static void lveq_item(int i, lvc_item *out) {
-    int v = lveq_cur();
-    switch (v) {
-    case LVEQ_HUB: {
-        int n = lveq.hub_n;
-        if (i == 0) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_SWITCH;
-            out->title = TR("Equalizer");
-            out->val = *(volatile unsigned char *)EQ_FLAG ? 1 : 0;
-        } else if (i == 1) {
-            out->kind = LVC_NOTE;
-            out->title = TR(peqout_key(peqout_current()));
-        } else if (i == 2) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_CHECK;
-            out->title = TR("10-Band EQ");
-            out->sub = TR(peq_curve_key(lveq.st.curve));
-            out->val = (lveq.st.mode == PEQ_TENBAND_MODE);
-        } else if (i < 3 + n) {
-            int k = i - 3;
-            char *b = lveq_str();
-            peq_shown(b, 96, lveq.hub_files[k]);
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_CHECK;
-            out->title = b;
-            out->val = (lveq.st.mode == PEQ_FILE && !strcmp(lveq.st.name, lveq.hub_files[k]));
-        } else if (i == 3 + n) {
-            if (n == 0) {
-                out->kind = LVC_NOTE;
-                out->title = TR("Download headphone presets in Presets, or copy APO .txt files into EQ on the card.");
-            } else {
-                out->kind = LVC_GAP;
-            }
-        } else if (i == 4 + n) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_VALUE;
-            out->title = TR("Edit 10-Band EQ");
-            out->value = TR(peq_curve_key(lveq.st.curve));
-        } else if (i == 5 + n) {
-            char *b = lveq_str();
-            snprintf(b, 96, "%d", lveq.hub_total);
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_VALUE;
-            out->title = TR("Presets");
-            out->value = b;
-        } else if (i == 6 + n) {
-            char *b = lveq_str();
-            if (!*(volatile unsigned char *)EQ_FLAG) {
-                snprintf(b, 96, "%s", TR("Equalizer is off"));
-            } else if (lveq.st.mode == PEQ_FILE && lveq.st.name[0]) {
-                char shown[PEQ_NAME];
-                peq_shown(shown, sizeof shown, lveq.st.name);
-                snprintf(b, 96, "%s" LVEQ_DOT "%s", TR("In use"), shown);
-            } else {
-                snprintf(b, 96, "%s" LVEQ_DOT "%s (%s)", TR("In use"), TR("10-Band EQ"),
-                         TR(peq_curve_key(lveq.st.curve)));
-            }
-            out->kind = LVC_NOTE;
-            out->title = b;
-        } else {
-            out->kind = LVC_NOTE;
-            out->title = TR("EQ is not applied to DSD.");
+    int v = lveq_cur(), r, n;
+    const peq_preset *p = &lveq.st.preset;
+    const peq_band *b = &p->bands[lveq.bd_idx];
+    if (v == LVEQ_AUTOEQ) {
+        lveq_ae_item(i, out);
+        return;
+    }
+    if (v == LVEQ_NAME) {
+        if (i) {
+            lveq_as_note(out, lveq.nm_mode == LVEQ_NM_RENAME ? TR("Enter a new name for this preset.")
+                                                             : TR("Enter a name for the preset file."));
+            return;
         }
+        out->kind = LVC_FIELD;
+        out->flags = LVC_F_ACTIVE;
+        out->sub = TR("Preset name");
+        out->value = lveq.nm_buf;
+        return;
+    }
+    if (i < 0 || i >= lveq.nrow) return;
+    r = lveq.row[i], n = R_NUM(r);
+    switch (R_KIND(r)) {
+    case R_GAP:
+    case R_GAP_S:
+        out->kind = LVC_GAP;
+        out->max_v = r == R_GAP_S ? 10 : 0;
+        break;
+    case R_DSD:
+        lveq_as_note(out, TR("EQ is not applied to DSD."));
+        break;
+
+    case R_SWITCH:
+        lveq_as_row(out, LVC_TAIL_SWITCH, TR("Equalizer"), (const char *)0);
+        out->sub = TR(peqout_key(lveq.owner));
+        out->glyph = "pod_ci_sliders_vertical";
+        out->val = lveq_on();
+        break;
+    case R_PRESET:
+        lveq_as_row(out, LVC_TAIL_VALUE, TR("Preset"), lveq.title);
+        break;
+    case R_MINI:
+        lveq_as_custom(out, LVC_CUST_PEQGRAPH, 76, &lveq.graph);
+        out->flags |= LVC_F_VALTAP;
+        break;
+    case R_BASS:
+        lveq_as_tone(out, TR("Bass"), lveq.st.bass);
+        break;
+    case R_TREBLE:
+        lveq_as_tone(out, TR("Treble"), lveq.st.treble);
+        break;
+    case R_EDIT: {
+        char *t = lveq_str();
+        lveq_bands_text(t, p->count);
+        lveq_as_row(out, LVC_TAIL_VALUE, TR("Edit Bands"), t);
         break;
     }
 
-    case LVEQ_LIB: {
-        int cur = 0;
-        if (i == cur++) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_CHEVRON;
-            out->flags = LVC_F_ACCENT;
-            out->title = TR("Download from AutoEq");
-            return;
-        }
-        if (lveq.lib_na > 0) {
-            if (i == cur++) {
-                out->kind = LVC_HDR;
-                out->title = TR("AutoEq");
-                return;
-            }
-            if (i < cur + lveq.lib_na) {
-                int k = i - cur;
-                char *t = lveq_str();
-                peq_shown(t, 96, lveq.lib_ae[k]);
-                out->kind = LVC_ROW;
-                out->tail = LVC_TAIL_CHEVRON;
-                out->title = t;
-                out->sub = lveq.lib_ae_sub[k];
-                return;
-            }
-            cur += lveq.lib_na;
-        }
-        if (lveq.lib_nc > 0) {
-            if (i == cur++) {
-                out->kind = LVC_HDR;
-                out->title = TR("On Card");
-                return;
-            }
-            if (i < cur + lveq.lib_nc) {
-                int k = i - cur;
-                char *t = lveq_str();
-                peq_shown(t, 96, lveq.lib_card[k]);
-                out->kind = LVC_ROW;
-                out->tail = LVC_TAIL_CHEVRON;
-                out->title = t;
-                out->sub = TR("On card");
-                return;
-            }
-            cur += lveq.lib_nc;
-        }
-        if (lveq.lib_na == 0 && lveq.lib_nc == 0) {
-            if (i == cur++) {
-                out->kind = LVC_GAP;
-                return;
-            }
-            out->kind = LVC_NOTE;
-            out->flags = LVC_F_CENTER;
-            out->title = TR("No presets on card");
-        }
+    case R_GET:
+        lveq_as_row(out, LVC_TAIL_CHEVRON, TR("Download from AutoEq"), (const char *)0);
+        out->glyph = "pod_ci_download";
+        break;
+    case R_NEW:
+        lveq_as_row(out, LVC_TAIL_NONE, TR("New Preset"), (const char *)0);
+        out->glyph = "pod_ci_plus";
+        break;
+    case R_MY:
+    case R_BUILTIN:
+        out->kind = LVC_HDR;
+        out->title = r == R_MY ? TR("My Presets") : TR("Built-in");
+        break;
+    case R_CUSTOM: {
+        char *t = lveq_str();
+        lveq_bands_text(t, lveq.st.custom.count);
+        lveq_as_row(out, LVC_TAIL_CHECK, TR("Custom"), (const char *)0);
+        out->sub = t;
+        out->val = lveq_plays(r);
         break;
     }
-
-    case LVEQ_AUTOEQ: {
-        if (i == 0) {
-            out->kind = LVC_FIELD;
-            out->flags = LVC_F_ACTIVE;
-            out->sub = TR("Search");
-            out->value = lveq.ae_typed;
-            return;
-        }
-        if (lveq.ae_phase == LVEQ_AE_LIST) {
-            if (i == 1) {
-                out->kind = LVC_GAP;
-                return;
-            }
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_SPINNER;
-            out->flags = LVC_F_NOTAP;
-            out->title = TR("Downloading List…");
-            return;
-        }
-        if (lveq.ae_phase == LVEQ_AE_FAIL) {
-            if (i == 1) {
-                out->kind = LVC_GAP;
-                return;
-            }
-            if (i == 2) {
-                out->kind = LVC_NOTE;
-                out->flags = LVC_F_CENTER;
-                out->title = TR(lveq_ae_word(lveq.ae_fail));
-                return;
-            }
-            out->kind = LVC_PILL;
-            out->flags = LVC_F_ACCENT;
-            out->title = TR("Try Again");
-            return;
-        }
-        if (lveq.ae_nres > 0) {
-            if (i == 1) {
-                out->kind = LVC_HDR;
-                out->title = TR("AutoEq");
-                return;
-            }
-            {
-                int r = i - 2;
-                const lveq_ae_row *w;
-                char *sub = lveq_str();
-                if (r < 0 || r >= lveq.ae_nres) return;
-                w = &lveq.ae_rows[r];
-                if (w->state == LVEQ_ROW_BUSY) {
-                    snprintf(sub, 96, "%s", TR("Downloading…"));
-                    out->tail = LVC_TAIL_SPINNER;
-                } else if (w->state == LVEQ_ROW_SAVED) {
-                    int use = lveq.st.mode == PEQ_FILE && !strcmp(lveq.st.name, w->file);
-                    snprintf(sub, 96, "%s", use ? TR("In use") : TR("Saved to EQ · Tap to use"));
-                    out->tail = LVC_TAIL_CHECK;
-                    out->val = 1;
-                } else {
-                    const char *fk = w->e.form ? TR(lveq_ae_form_key[w->e.form]) : "";
-                    int o = snprintf(sub, 96, "%s", w->e.src);
-                    if (*fk && o < 95) o += snprintf(sub + o, 96 - (unsigned)o, LVEQ_DOT "%s", fk);
-                    if (w->e.tgt[0] && o < 95) snprintf(sub + o, 96 - (unsigned)o, LVEQ_DOT "%s", w->e.tgt);
-                    out->tail = LVC_TAIL_PLUS;
-                }
-                out->kind = LVC_ROW;
-                out->title = w->e.name;
-                out->sub = sub;
-            }
-            return;
-        }
-        if (i == 1) {
-            out->kind = LVC_GAP;
-            return;
-        }
-        out->kind = LVC_NOTE;
-        out->flags = LVC_F_CENTER;
-        out->title = lveq.ae_nterms ? TR("No Results") : TR("Search");
+    case R_FILE: {
+        char *t = lveq_str();
+        peq_shown(t, 96, lveq.lib[n]);
+        lveq_as_row(out, LVC_TAIL_CHECK, t, (const char *)0);
+        out->sub = lveq.lib_sub[n];
+        out->val = lveq_plays(r);
         break;
     }
+    case R_CURVE:
+        lveq_as_row(out, LVC_TAIL_CHECK, TR(peq_curve_key(n)), (const char *)0);
+        out->val = lveq_plays(r);
+        break;
+    case R_HINT:
+        lveq_as_note(out, lveq.nlib ? TR("Hold a preset to rename or delete it.")
+                                    : TR("Copy APO .txt files into EQ on the card to add presets."));
+        break;
 
-    case LVEQ_PRESET: {
-        int nb = lveq.pr_work.count, edited = lveq_pr_edited(), cur = 0;
-        if (i == cur++) {
-            out->kind = LVC_CUSTOM;
-            out->tail = LVC_CUST_PEQGRAPH;
-            out->flags = LVC_F_CARD;
-            out->max_v = 136;
-            out->extra = &lveq.graph;
-            return;
-        }
-        if (i == cur++) {
-            out->kind = LVC_GAP;
-            return;
-        }
-        if (i == cur++) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_CHECK;
-            out->title = TR("Use Preset");
-            out->val = (lveq.st.mode == PEQ_FILE && !strcmp(lveq.st.name, lveq.pr_file));
-            return;
-        }
-        if (i == cur++) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_INFO;
-            out->flags = LVC_F_NOTAP;
-            out->title = TR("Preamp");
-            out->value = lveq.pr_preamp;
-            return;
-        }
-        if (i == cur++) {
-            out->kind = LVC_HDR;
-            out->title = TR("Bands");
-            return;
-        }
-        if (i < cur + nb) {
-            int bi = i - cur;
-            const peq_band *b = &lveq.pr_work.bands[bi];
-            char *tf = lveq_str(), *ts = lveq_str(), *tv = lveq_str();
-            pp_freq(tf, 96, b->frequency);
-            pp_line(ts, 96, b);
-            pp_gain(tv, 96, b->gain, 1);
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_VALUE;
-            out->title = tf;
-            out->sub = ts;
-            out->value = tv;
-            return;
-        }
-        cur += nb;
-        if (lveq.pr_skipped) {
-            if (i == cur++) {
-                char *b = lveq_str();
-                m1_fmt(b, 96,
-                       TR(lveq.pr_skipped == 1 ? "%d line not supported was skipped."
-                                               : "%d lines not supported were skipped."),
-                       (int)lveq.pr_skipped);
-                out->kind = LVC_NOTE;
-                out->title = b;
-                return;
-            }
-        }
-        if (i == cur++) {
-            out->kind = LVC_GAP;
-            return;
-        }
-        if (edited) {
-            if (i == cur++) {
-                out->kind = LVC_ROW;
-                out->tail = LVC_TAIL_NONE;
-                out->flags = LVC_F_ACCENT;
-                out->title = TR("Save");
-                return;
-            }
-            if (i == cur++) {
-                out->kind = LVC_ROW;
-                out->tail = LVC_TAIL_NONE;
-                out->title = TR("Save As");
-                return;
-            }
-            if (i == cur++) {
-                out->kind = LVC_ROW;
-                out->tail = LVC_TAIL_NONE;
-                out->title = TR("Don't Save");
-                return;
-            }
-        }
-        if (i == cur++) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_NONE;
-            out->title = TR("Rename Preset");
-            return;
-        }
-        out->kind = LVC_ROW;
-        out->tail = LVC_TAIL_NONE;
+    case R_GRAPH:
+        lveq_as_custom(out, LVC_CUST_PEQGRAPH, 136, &lveq.graph);
+        break;
+    case R_TABS:
+        out->kind = LVC_SEG;
+        out->title = TR("Sliders");
+        out->sub = TR("Bands");
+        out->val = lveq.tab;
+        break;
+    case R_FADERS:
+        lveq_as_custom(out, LVC_CUST_FADERS, 192, &lveq.fd);
+        break;
+    case R_BAND: {
+        char *f = lveq_str(), *s = lveq_str(), *g = lveq_str();
+        pp_freq(f, 96, p->bands[n].frequency);
+        pp_line(s, 96, &p->bands[n]);
+        pp_gain(g, 96, p->bands[n].gain, 1);
+        lveq_as_row(out, LVC_TAIL_VALUE, f, g);
+        out->sub = s;
+        break;
+    }
+    case R_ADD:
+        lveq_as_row(out, LVC_TAIL_NONE, TR("Add Band"), (const char *)0);
+        out->glyph = "pod_ci_plus";
+        if (p->count >= PEQ_BANDS) out->flags = LVC_F_DIM;
+        break;
+    case R_PREAMP:
+        lveq_as_row(out, LVC_TAIL_VALUE, TR("Preamp"), lveq.preamp);
+        break;
+    case R_SKIPPED: {
+        char *t = lveq_str();
+        m1_fmt(t, 96,
+               TR(lveq.skipped == 1 ? "%d line not supported was skipped." : "%d lines not supported were skipped."),
+               (int)lveq.skipped);
+        lveq_as_note(out, t);
+        break;
+    }
+    case R_SAVE:
+        lveq_as_row(out, LVC_TAIL_NONE, TR("Save"), (const char *)0);
+        out->flags = LVC_F_ACCENT;
+        break;
+    case R_REVERT:
+        lveq_as_row(out, LVC_TAIL_NONE, TR("Don't Save"), (const char *)0);
+        break;
+    case R_SAVEAS:
+        lveq_as_row(out, LVC_TAIL_NONE, TR("Save as New Preset"), (const char *)0);
+        break;
+    case R_RENAME:
+        lveq_as_row(out, LVC_TAIL_NONE, TR("Rename Preset"), (const char *)0);
+        break;
+    case R_DELETE:
+    case R_RESET:
+    case R_DELBAND:
+        lveq_as_row(out, LVC_TAIL_NONE,
+                    r == R_DELETE  ? TR("Delete Preset")
+                    : r == R_RESET ? TR("Reset")
+                                   : TR("Delete Band"),
+                    (const char *)0);
         out->flags = LVC_F_RED;
-        out->title = TR("Delete Preset");
+        break;
+
+    case R_TYPE:
+        out->kind = LVC_SEG;
+        out->title = TR("Peak");
+        out->sub = TR("Low shelf");
+        out->value = TR("High shelf");
+        out->val = b->type;
+        break;
+    case R_FREQ:
+        lveq_as_band_slider(out, r, TR("Frequency"), b);
+        break;
+    case R_GAIN:
+        lveq_as_band_slider(out, r, TR("Gain"), b);
+        break;
+    case R_Q:
+        lveq_as_band_slider(out, r, "Q", b);
+        break;
+    case R_EXACT:
+        lveq_as_note(out, TR("Tap a value to type it exactly."));
+        break;
+
+    case R_AUTO:
+        lveq_as_row(out, LVC_TAIL_CHECK, TR("Auto"), (const char *)0);
+        out->sub = lveq.automatic;
+        out->val = p->automatic == 1;
+        break;
+    case R_AUTONOTE:
+        lveq_as_note(out, TR("Auto reduces the level to help prevent distortion from EQ boosts."));
+        break;
+    case R_OWN: {
+        const peq_preset *own = lveq_own_preamp();
+        char *t = lveq_str();
+        if (!own) break;
+        pp_gain(t, 96, own->preamp, 1);
+        lveq_as_row(out, LVC_TAIL_CHECK, t, (const char *)0);
+        out->val = p->automatic != 1 && p->preamp == own->preamp;
         break;
     }
-
-    case LVEQ_BAND: {
-        const peq_band *b = (lveq.bd_idx >= 0 && lveq.bd_idx < lveq.pr_work.count) ? &lveq.pr_work.bands[lveq.bd_idx]
-                                                                                   : (const peq_band *)0;
-        if (!b) return;
-        if (i == 0) {
-            out->kind = LVC_CUSTOM;
-            out->tail = LVC_CUST_PEQGRAPH;
-            out->flags = LVC_F_CARD;
-            out->max_v = 136;
-            out->extra = &lveq.graph;
-        } else if (i == 1) {
-            out->kind = LVC_SEG;
-            out->title = TR("Peak");
-            out->sub = TR("Low shelf");
-            out->value = TR("High shelf");
-            out->val = b->type;
-        } else if (i == 2) {
-            char *vb = lveq_str();
-            pp_freq(vb, 96, b->frequency);
-            out->kind = LVC_SLIDER;
-            out->tail = LVC_SL_PLAIN;
-            out->flags = LVC_F_VALTAP;
-            out->title = TR("Frequency");
-            out->value = vb;
-            out->min_v = 0, out->max_v = 1000, out->step = 10;
-            out->val = (int)(lveq_bd_t(0, b) * 1000.0 + 0.5);
-        } else if (i == 3) {
-            char *vb = lveq_str();
-            int gv = (int)((b->gain + LVEQ_GAIN_SLIDE) * 10.0 + 0.5);
-            if (gv < 0) gv = 0;
-            if (gv > 240) gv = 240;
-            pp_gain(vb, 96, b->gain, 1);
-            out->kind = LVC_SLIDER;
-            out->tail = LVC_SL_PLAIN;
-            out->flags = LVC_F_VALTAP;
-            out->title = TR("Gain");
-            out->value = vb;
-            out->min_v = 0, out->max_v = 240, out->step = 5;
-            out->val = gv;
-        } else if (i == 4) {
-            char *vb = lveq_str();
-            pp_qtext(vb, 96, b->q);
-            out->kind = LVC_SLIDER;
-            out->tail = LVC_SL_PLAIN;
-            out->flags = LVC_F_VALTAP;
-            out->title = "Q";
-            out->value = vb;
-            out->min_v = 0, out->max_v = 1000, out->step = 10;
-            out->val = (int)(lveq_bd_t(2, b) * 1000.0 + 0.5);
-        } else {
-            out->kind = LVC_NOTE;
-            out->title = TR("Tap a value to type it exactly.");
-        }
+    case R_CUT: {
+        char *t = lveq_str();
+        lveq_cut_text(t, 96, n);
+        lveq_as_row(out, LVC_TAIL_CHECK, t, (const char *)0);
+        out->val = p->automatic != 1 && p->preamp == -n;
         break;
     }
-
-    case LVEQ_TENBAND:
-        if (i == 0) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_VALUE;
-            out->title = TR("Curve");
-            out->value = TR(peq_curve_key(lveq.st.curve));
-        } else if (i == 1) {
-            out->kind = LVC_CUSTOM;
-            out->tail = LVC_CUST_PEQGRAPH;
-            out->flags = LVC_F_CARD;
-            out->max_v = 124;
-            out->extra = &lveq.graph;
-        } else if (i == 2 || i == 4 || i == 6) {
-            out->kind = LVC_GAP;
-        } else if (i == 3) {
-            out->kind = LVC_CUSTOM;
-            out->tail = LVC_CUST_TENBAND;
-            out->flags = LVC_F_CARD;
-            out->max_v = 192;
-            out->extra = &lveq.tb;
-        } else if (i == 5) {
-            char *b = lveq_str();
-            lveq_tb_preamp_text(b, 96, &lveq.st);
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_VALUE;
-            out->title = TR("Preamp");
-            out->value = b;
-        } else if (i == 7) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_NONE;
-            out->title = TR("Save as Preset");
-        } else if (i == 8) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_NONE;
-            out->flags = LVC_F_RED;
-            out->title = TR("Reset");
-        } else {
-            out->kind = LVC_NOTE;
-            out->title = TR("EQ is not applied to DSD.");
-        }
-        break;
-
-    case LVEQ_TENCURVE:
-        out->kind = LVC_ROW;
-        out->tail = LVC_TAIL_CHECK;
-        out->title = TR(peq_curve_key(i));
-        out->val = (lveq.st.curve == i);
-        break;
-
-    case LVEQ_TENPREAMP:
-        if (i == 0) {
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_CHECK;
-            out->title = TR("Auto");
-            out->sub = lveq.tb_auto_sub;
-            out->val = (lveq.st.preamp == PEQ_PREAMP_AUTO);
-        } else if (i == 1) {
-            out->kind = LVC_NOTE;
-            out->title = TR("Auto reduces the level to help prevent distortion from EQ boosts.");
-        } else {
-            char *b = lveq_str();
-            out->kind = LVC_ROW;
-            out->tail = LVC_TAIL_CHECK;
-            lveq_tb_cut_text(b, 96, i - 2);
-            out->title = b;
-            out->val = (lveq.st.preamp == i - 2);
-        }
-        break;
-
-    case LVEQ_NAME:
-        if (i == 0) {
-            out->kind = LVC_FIELD;
-            out->flags = LVC_F_ACTIVE;
-            out->sub = TR("Preset name");
-            out->value = lveq.nm_buf;
-        } else {
-            out->kind = LVC_NOTE;
-            out->title = lveq.nm_mode == LVEQ_NM_RENAME ? TR("Enter a new name for this preset.")
-                                                        : TR("Enter a name for the preset file.");
-        }
-        break;
     }
 }
 
+static int lveq_can_hold(int i) {
+    return lveq_cur() == LVEQ_LIB && i >= 0 && i < lveq.nrow && R_KIND(lveq.row[i]) == R_FILE;
+}
+
 /* ---------------------------------------------------------------------------
- * Model sync & internal stack push / pop
+ * The model, and the stack of views
  */
 static void lveq_sync_model(void) {
     int v = lveq_cur();
     lvc_model *m = &lveq.m;
     m->item = lveq_item;
+    m->hold = lveq_can_hold;
     m->can_edge_pop = lveq.sp > 1;
     m->kb = (const lvk_cfg *)0;
     m->large_title = 0;
@@ -1357,16 +1395,18 @@ static void lveq_sync_model(void) {
     m->nav = (const lvu_nav *)0;
     m->nnav = 0;
     m->title_end = 0;
+    lveq_put_rows(v);
+    m->count = lveq.nrow;
+    lveq_playing_name(lveq.name, sizeof lveq.name);
+    snprintf(lveq.title, sizeof lveq.title, "%s", lveq.name);
     switch (v) {
     case LVEQ_HUB:
+        if (lveq_edited()) snprintf(lveq.title, sizeof lveq.title, "%s (%s)", lveq.name, TR("Edited"));
         m->title = TR("Equalizer");
         m->large_title = 1;
-        m->count = 8 + lveq.hub_n;
         break;
     case LVEQ_LIB:
         m->title = TR("Presets");
-        m->count = 1 + (lveq.lib_na ? 1 + lveq.lib_na : 0) + (lveq.lib_nc ? 1 + lveq.lib_nc : 0) +
-                   (!lveq.lib_na && !lveq.lib_nc ? 2 : 0);
         break;
     case LVEQ_AUTOEQ:
         m->title = TR("Download from AutoEq");
@@ -1377,37 +1417,23 @@ static void lveq_sync_model(void) {
                    : lveq.ae_nres > 0              ? 2 + lveq.ae_nres
                                                    : 3;
         break;
-    case LVEQ_PRESET:
-        peq_shown(lveq.pr_title, sizeof lveq.pr_title, lveq.pr_file);
-        m->title = lveq.pr_title;
-        if (lveq_pr_edited()) {
-            m->right_kind = 2;
-            m->right_text = TR("Save");
-        }
-        m->count = lveq_preset_count();
-        break;
+    case LVEQ_EDIT:
     case LVEQ_BAND:
-        m1_fmt(lveq.bd_title, sizeof lveq.bd_title, TR("Band %d"), lveq.bd_idx + 1);
-        m->title = lveq.bd_title;
-        m->nav = lveq_band_nav;
-        m->nnav = 4;
-        m->title_end = NAV_CF_X;
-        m->count = 6;
+        m->title = lveq.title;
+        if (v == LVEQ_BAND) m1_fmt(lveq.title, sizeof lveq.title, TR("Band %d"), lveq.bd_idx + 1);
+        if (v == LVEQ_BAND || (!lveq.tab && lveq.st.preset.count > LVC_FADERS)) {
+            m->nav = lveq_band_nav;
+            m->nnav = 4;
+            m->title_end = NAV_CF_X;
+        }
         break;
-    case LVEQ_TENBAND:
-        m->title = TR("10-Band EQ");
-        m->count = 10;
-        break;
-    case LVEQ_TENCURVE:
-        m->title = TR("Curve");
-        m->count = PEQ_CURVES;
-        break;
-    case LVEQ_TENPREAMP:
+    case LVEQ_PREAMP:
         m->title = TR("Preamp");
-        m->count = 15;
         break;
     case LVEQ_NAME:
-        m->title = lveq.nm_mode == LVEQ_NM_RENAME ? TR("Rename Preset") : TR("Save As");
+        m->title = lveq.nm_mode == LVEQ_NM_RENAME ? TR("Rename Preset")
+                   : lveq.nm_mode == LVEQ_NM_NEW  ? TR("New Preset")
+                                                  : TR("Save As");
         m->right_kind = 2;
         m->right_text = TR("Done");
         m->kb = &lveq.kb;
@@ -1417,18 +1443,61 @@ static void lveq_sync_model(void) {
     ++m->rev;
 }
 
-static void lveq_enter(int v) {
-    if (v == LVEQ_HUB) {
-        lveq_scan_hub();
-    } else if (v == LVEQ_LIB) {
+/* What the view shows, worked out again from st. */
+static void lveq_refresh(void) {
+    int n = lveq.st.preset.count;
+    switch (lveq_cur()) {
+    case LVEQ_HUB:
+        lveq_graph(1, 0);
+        break;
+    case LVEQ_LIB:
         lveq_scan_lib();
+        break;
+    case LVEQ_EDIT:
+        lveq_graph(0, lveq_faders());
+        if (lveq.fd.active < 0) lveq_preamp_text(); /* below the faders: not while one is dragged */
+        break;
+    case LVEQ_BAND:
+        if (lveq.bd_idx >= n) lveq.bd_idx = n - 1;
+        if (lveq.bd_idx < 0) lveq.bd_idx = 0;
+        lveq_graph(0, lveq.st.preset.bands[lveq.bd_idx].frequency);
+        break;
+    case LVEQ_PREAMP:
+        lveq_preamp_text();
+        break;
+    }
+    lveq_sync_model();
+}
+
+static void lveq_update(void) {
+    lveq_refresh();
+    lvc_redraw();
+}
+
+/* The same with a new navbar, where the view stands. */
+static void lveq_rebuild(void) {
+    lveq_refresh();
+    lvc_reload(&lveq.m, lvc_off(), 0);
+}
+
+static void lveq_leave_view(int v) {
+    if (v == LVEQ_AUTOEQ) {
+        if (lveq.ae_running && pn_job_busy()) pn_cancel(PN_K_EQ);
+        lveq.ae_running = lveq.ae_want = lveq.ae_wait_pending = 0;
+    }
+}
+
+static void lveq_enter(int v) {
+    if (v == LVEQ_NAME) {
+        lvkb_config(&lveq.kb, TR("Preset name"), TR("Done"), PEQ_NAME - 5, 0);
+    } else if (v == LVEQ_EDIT) {
+        lveq.fd_first = 0, lveq.fd.active = -1;
     } else if (v == LVEQ_AUTOEQ) {
         lveq.ae_typed[0] = lveq.ae_prev[0] = 0;
         lveq.ae_nterms = lveq.ae_qn = lveq.ae_nres = 0;
         lveq.ae_want = lveq.ae_bg = lveq.ae_running = lveq.ae_wait_pending = 0;
         lveq.ae_jobpath[0] = 0;
         lvkb_config(&lveq.kb, TR("Search"), TR("Search"), LVEQ_AE_QMAX - 1, 0);
-        peq_state_load(&lveq.st);
         pn_eq_reset();
         if (!access(PN_EQ_INDEX, F_OK)) {
             lveq.ae_phase = LVEQ_AE_READY;
@@ -1438,225 +1507,134 @@ static void lveq_enter(int v) {
             lveq.ae_want = 1, lveq.ae_bg = 0;
             lveq.kb.start_hidden = 1;
         }
-    } else if (v == LVEQ_PRESET) {
-        peq_state_load(&lveq.st);
-        lveq_graph_eval(&lveq.pr_work, 0.0);
-    } else if (v == LVEQ_BAND) {
-        if (lveq.bd_idx >= 0 && lveq.bd_idx < lveq.pr_work.count) {
-            lveq.bd_dirty = 0;
-            lveq_graph_eval(&lveq.pr_work, lveq.pr_work.bands[lveq.bd_idx].frequency);
-        }
-    } else if (v == LVEQ_TENBAND) {
-        peqout_sync(0);
-        peq_state_load(&lveq.st);
-        lveq.tb_active = -1;
-        lveq.tb_dragging = lveq.tb_dirty = lveq.tb_replaced = 0;
-        lveq_tb_sync();
-    } else if (v == LVEQ_TENCURVE || v == LVEQ_TENPREAMP) {
-        peq_state_load(&lveq.st);
-    } else if (v == LVEQ_NAME) {
-        lvkb_config(&lveq.kb, TR("Preset name"), TR("Done"), PEQ_NAME - 5, 0);
     }
 }
 
-static void lveq_leave(int v) {
-    if (v == LVEQ_AUTOEQ) {
-        if (lveq.ae_running && pn_job_busy()) pn_cancel(PN_K_EQ);
-        lveq.ae_running = lveq.ae_want = lveq.ae_wait_pending = 0;
-    } else if (v == LVEQ_TENBAND && lveq.tb_dirty) {
-        lveq.tb_dirty = 0;
-        lveq.st.mode = PEQ_TENBAND_MODE;
-        memset(lveq.st.name, 0, sizeof lveq.st.name);
-        peq_commit(&lveq.st);
-    }
-}
-
+/* Nothing opens over the name entry: v takes its place. */
 static void lveq_push(int v) {
-    if (lveq.sp >= LVEQ_DEPTH) return;
-    if (lveq.sp > 0) lveq.stack[lveq.sp - 1].off = lvc_off();
+    int over = lveq_cur() == LVEQ_NAME, i;
+    if (over)
+        --lveq.sp;
+    else if (lveq.sp >= LVEQ_DEPTH)
+        return;
+    else if (lveq.sp > 0)
+        lveq.stack[lveq.sp - 1].off = lvc_off();
     lveq.stack[lveq.sp].view = v;
     lveq.stack[lveq.sp].off = 0;
     ++lveq.sp;
     lveq_enter(v);
-    lveq_sync_model();
-    lvc_reload(&lveq.m, -1, +1);
+    lveq_refresh();
+    lvc_reload(&lveq.m, -1, over ? +3 : +1);
     if (v == LVEQ_NAME) lvkb_set_text(lveq.nm_buf);
+    if (v == LVEQ_LIB)
+        for (i = 0; i < lveq.nrow; ++i)
+            if (lveq_plays(lveq.row[i])) lvc_show_item(i);
 }
 
-static void lveq_do_leave(void);
-
 static void lveq_pop(void) {
-    int cur = lveq_cur(), prev;
     if (lveq.sp <= 1) {
         lvh_back();
         return;
     }
-    lveq_leave(cur);
+    lveq_leave_view(lveq_cur());
     --lveq.sp;
-    prev = lveq_cur();
-    /* Refresh underlying view's data after popping back from child screen */
-    if (prev == LVEQ_HUB)
-        lveq_scan_hub();
-    else if (prev == LVEQ_LIB)
-        lveq_scan_lib();
-    else if (prev == LVEQ_PRESET)
-        peq_state_load(&lveq.st), lveq_graph_eval(&lveq.pr_work, 0.0);
-    else if (prev == LVEQ_BAND) {
-        peq_state_load(&lveq.st);
-        if (lveq.pr_work.count > 0) {
-            if (lveq.bd_idx >= lveq.pr_work.count) lveq.bd_idx = lveq.pr_work.count - 1;
-            lveq_graph_eval(&lveq.pr_work, lveq.pr_work.bands[lveq.bd_idx].frequency);
-        }
-    } else if (prev == LVEQ_TENBAND)
-        peq_state_load(&lveq.st), lveq.tb_active = -1, lveq_tb_sync();
-    if (cur == LVEQ_NAME && lveq.leave_how) {
-        if (!lveq_pr_edited()) {
-            if (lveq.leave_how == 1) {
-                lveq_do_leave();
-                return;
-            }
-            lveq_sync_model();
-            lvc_reload(&lveq.m, lveq.stack[lveq.sp - 1].off, -1);
-            lveq_do_leave();
-            return;
-        }
-        lveq.leave_how = 0;
-    }
-    lveq_sync_model();
+    lveq_refresh();
     lvc_reload(&lveq.m, lveq.stack[lveq.sp - 1].off, -1);
 }
 
-static int lveq_open_preset(const char *file) {
-    char path[LVEQ_PATH];
-    peq_error err;
-    peq_preset p;
-    peq_state st;
-    if (!file || !file[0] || strlen(file) >= PEQ_NAME) return 0;
-    snprintf(path, sizeof path, "%s/%s", PEQ_DIR, file);
-    if (!peq_import_file(path, &p, &err)) {
-        pod_toast(TR("Cannot read this preset"));
-        return 0;
-    }
-    lveq_compact(&p);
-    memcpy(lveq.pr_file, file, strlen(file) + 1);
-    lveq.pr_saved = lveq.pr_work = p;
-    lveq.pr_skipped = err.skipped;
-    lveq.pr_owner = 0;
-    if (peq_state_load(&st) && st.mode == PEQ_FILE && !strcmp(st.name, file)) {
-        lveq_compact(&st.preset);
-        if (!lveq_same_preset(&st.preset, &lveq.pr_saved)) {
-            lveq.pr_work = st.preset;
-            lveq.pr_owner = peqout_session();
-        }
-    }
-    lveq_push(LVEQ_PRESET);
-    return 1;
+/* The view under the name entry closes, unseen. */
+static void lveq_drop_under(void) {
+    --lveq.sp;
+    lveq.stack[lveq.sp - 1] = lveq.stack[lveq.sp];
+    lvc_reload(&lveq.m, 0, -2);
+}
+
+/* The list or the editor closes, and the name entry over it. */
+static void lveq_close(void) {
+    if (lveq_cur() == LVEQ_NAME) lveq_drop_under();
+    lveq_pop();
 }
 
 static void lveq_push_name(int mode, const char *initial) {
     lveq.nm_mode = mode;
-    snprintf(lveq.nm_buf, sizeof lveq.nm_buf, "%s", initial ? initial : "");
+    snprintf(lveq.nm_buf, sizeof lveq.nm_buf, "%s", initial);
     lveq_push(LVEQ_NAME);
 }
 
-static void lveq_finish_name(const char *text) {
-    if (lveq.nm_mode == LVEQ_NM_RENAME) {
-        char name[PEQ_NAME], from[LVEQ_PATH], to[LVEQ_PATH];
-        unsigned len = lveq_clean_name(name, text);
-        if (!len) {
-            lveq_pop();
-            return;
-        }
-        memcpy(name + len, ".txt", 5);
-        if (!strcmp(name, lveq.pr_file)) {
-            lveq_pop();
-            return;
-        }
-        snprintf(from, sizeof from, "%s/%s", PEQ_DIR, lveq.pr_file);
-        snprintf(to, sizeof to, "%s/%s", PEQ_DIR, name);
-        if (strcasecmp(name, lveq.pr_file) != 0 && access(to, 0) == 0) {
-            pod_toast(TR("Name already in use"));
-            return;
-        }
-        if (rename(from, to) != 0) {
-            pod_toast(TR("Not saved"));
-            return;
-        }
-        peq_renamed(lveq.pr_file, name);
-        memcpy(lveq.pr_file, name, strlen(name) + 1);
+/* The output switched: st belongs to the other one. What was open on its bands closes, a drag ends, and a preset on its way in
+ * does not play here: New Preset closes, a download is only kept. AutoEq stays open unless this output's bands are changed (its
+ * presets play without a question, which the list asks first). */
+static void lveq_moved(void) {
+    int v = lveq_cur();
+    lveq.leave = LVEQ_STAY, lveq.fd.active = -1;
+    if (lvc_numpad_up()) lvc_numpad_close();
+    if (lvm_up()) lvm_close();
+    lveq_load();
+    lveq.ae_quiet = 1;
+    if (v == LVEQ_BAND || v == LVEQ_PREAMP || (v == LVEQ_NAME && lveq.nm_mode != LVEQ_NM_RENAME) ||
+        (v == LVEQ_AUTOEQ && lveq_edited()))
         lveq_pop();
-    } else if (lveq.nm_mode == LVEQ_NM_SAVEAS) {
-        char file[PEQ_NAME], prev[PEQ_NAME], path[LVEQ_PATH];
-        peq_preset back, work = lveq.pr_work, saved = lveq.pr_saved;
-        unsigned skipped = lveq.pr_skipped;
-        if (!peq_save_new(text, &lveq.pr_work, file, &back)) return;
-        memcpy(prev, lveq.pr_file, strlen(lveq.pr_file) + 1);
-        memcpy(lveq.pr_file, file, strlen(file) + 1);
-        lveq.pr_saved = lveq.pr_work = back;
-        lveq.pr_skipped = 0;
-        if (!peqout_away(lveq.pr_owner)) {
-            if (!lveq_pr_commit(0)) {
-                snprintf(path, sizeof path, "%s/%s", PEQ_DIR, file);
-                unlink(path);
-                memcpy(lveq.pr_file, prev, strlen(prev) + 1);
-                lveq.pr_work = work, lveq.pr_saved = saved, lveq.pr_skipped = skipped;
-                return;
-            }
-            lveq.pr_owner = 0;
-        } else if (!peqout_session_filed(lveq.pr_owner, prev, lveq.pr_file, &lveq.pr_work)) {
-            pod_toast(TR("Not saved"));
-            snprintf(path, sizeof path, "%s/%s", PEQ_DIR, file);
-            unlink(path);
-            memcpy(lveq.pr_file, prev, strlen(prev) + 1);
-            lveq.pr_work = work, lveq.pr_saved = saved, lveq.pr_skipped = skipped;
-            return;
-        } else {
-            lveq.pr_owner = 0;
-        }
-        lveq_pop();
-    } else { /* LVEQ_NM_TBSAVE */
-        peq_state s;
-        peq_preset p, back;
-        char file[PEQ_NAME];
-        peq_state_load(&s);
-        peq_tenband(&p, s.gain, s.preamp);
-        if (peq_save_new(text, &p, file, &back)) {
-            pod_toast(TR("Saved as Preset"));
-            lveq_pop();
-        }
-    }
+    else if (v == LVEQ_NAME || v == LVEQ_AUTOEQ)
+        lveq_update();
+    else
+        lveq_rebuild();
 }
 
 /* ---------------------------------------------------------------------------
- * Action dispatch: unsaved-changes sheet, band prev/next & numeric keypad
+ * Presets: choosing, saving, renaming, deleting
  */
-static void lveq_do_leave(void) {
-    int how = lveq.leave_how;
-    lveq.leave_how = 0;
-    if (how == 2) {
-        if (!lvh_player()) m1_open_now_playing();
-    } else {
-        lveq_pop();
-    }
-}
-
-static void lveq_ask_save(int how) {
-    lvl_choice c[4];
-    if (lveq.bd_dirty) {
-        lveq.bd_dirty = 0;
-        lveq_pr_commit(1);
-    }
-    if (!lveq_pr_edited()) {
-        lveq.leave_how = how;
-        lveq_do_leave();
+static void lveq_pick(int r) {
+    int k = R_KIND(r), ok = 1;
+    if (k == R_GET) {
+        lveq_push(LVEQ_AUTOEQ);
         return;
     }
+    if (k == R_NEW) {
+        lveq_push_name(LVEQ_NM_NEW, TR("New Preset"));
+        return;
+    }
+    if (lveq_plays(r)) {
+        if (!lveq_on() && (ok = lveq_take())) {
+            peq_set_flag(1);
+            peqout_release();
+        }
+    } else if (k == R_FILE) {
+        ok = lveq_select(lveq.lib[R_NUM(r)]);
+    } else {
+        peq_set_curve(&lveq.st, k == R_CUSTOM ? PEQ_CUSTOM : R_NUM(r));
+        lveq.have_saved = 0, lveq.skipped = 0;
+        ok = lveq_commit();
+    }
+    if (ok)
+        lveq_close();
+    else if (lveq_cur() == LVEQ_NAME)
+        lveq_pop();
+    else
+        lveq_rebuild();
+}
+
+static void lveq_go(void) {
+    int how = lveq.leave;
+    lveq.leave = LVEQ_STAY;
+    if (how == LVEQ_GO_PICK)
+        lveq_pick(lveq.leave_pick);
+    else if (how == LVEQ_GO_BACK)
+        lveq_close();
+}
+
+/* Leave the playing bands, by Back or for another preset: a changed file asks first (Back only when it can be undone: the
+ * bands play on). */
+static void lveq_leave(int how, int pick) {
+    lvl_choice c[4];
     if (lvm_up()) return;
-    lveq.leave_how = how;
-    peq_shown(lveq.pr_title, sizeof lveq.pr_title, lveq.pr_file);
+    if (lveq.dirty && !lveq_commit()) return;
+    lveq.leave = how, lveq.leave_pick = pick;
+    if (!lveq_edited() || (how == LVEQ_GO_PICK ? lveq_plays(pick) : !lveq.have_saved)) {
+        lveq_go();
+        return;
+    }
     memset(c, 0, sizeof c);
     c[0].label = TR("Save");
-    c[0].id = 0;
     c[0].flags = LVM_ROW_PRIMARY;
     c[1].label = TR("Save As");
     c[1].id = 1;
@@ -1665,191 +1643,332 @@ static void lveq_ask_save(int how) {
     c[2].red = 1;
     c[3].label = TR("Cancel");
     c[3].id = 3;
-    lvm_head(TR("Save Changes?"), lveq.pr_title, (const unsigned *)0, 0);
+    lvm_head(TR("Save Changes?"), lveq.name, (const unsigned *)0, 0);
     lvm_alert(c, 4, LVEQ_ACT_SAVE_SHEET);
 }
 
-static void lveq_bd_goto(int dir) {
-    if (lveq.pr_work.count <= 0) return;
-    if (lveq.bd_dirty) {
-        lveq.bd_dirty = 0;
-        lveq_pr_commit(1);
+static void lveq_ask_save_as(void) {
+    char init[PEQ_NAME + 24];
+    if (lveq_edited())
+        snprintf(init, sizeof init, "%s (%s)", lveq.name, TR("Edited"));
+    else
+        snprintf(init, sizeof init, "%s%s", lveq.name, lveq.st.mode == PEQ_FILE ? " 2" : "");
+    lveq_push_name(LVEQ_NM_SAVEAS, init);
+}
+
+static void lveq_save_answer(int id) { /* LVM_NONE: closed by a tap beside it */
+    if (id == 1) {
+        lveq_ask_save_as();
+        return;
     }
-    lveq.bd_idx = (lveq.bd_idx + dir + lveq.pr_work.count) % lveq.pr_work.count;
-    lveq_graph_eval(&lveq.pr_work, lveq.pr_work.bands[lveq.bd_idx].frequency);
-    lveq_sync_model();
+    if (id == 0 ? lveq_save_file() : id == 2 ? lveq_revert() : 0) {
+        lveq_go();
+        return;
+    }
+    lveq.leave = LVEQ_STAY;
+    lveq_update();
+}
+
+static void lveq_ask_rename(const char *file) {
+    char shown[PEQ_NAME];
+    snprintf(lveq.nm_file, sizeof lveq.nm_file, "%s", file);
+    peq_shown(shown, sizeof shown, file);
+    lveq_push_name(LVEQ_NM_RENAME, shown);
+}
+
+/* 1: the name is taken, or there is nothing to do. */
+static int lveq_rename(const char *text) {
+    char name[PEQ_NAME], from[LVEQ_PATH], to[LVEQ_PATH];
+    unsigned len = peq_clean_name(name, text);
+    int ok;
+    if (!len) return 1;
+    memcpy(name + len, ".txt", 5);
+    if (!strcmp(name, lveq.nm_file)) return 1;
+    lveq_file_path(from, lveq.nm_file);
+    lveq_file_path(to, name);
+    if (strcasecmp(name, lveq.nm_file) != 0 && access(to, 0) == 0) {
+        pod_toast(TR("Name already in use"));
+        return 0;
+    }
+    if (!lveq_take_file(TR("Not saved"))) return 0;
+    ok = rename(from, to) == 0;
+    if (ok) {
+        peq_renamed(lveq.nm_file, name);
+        lveq_reload();
+    } else
+        pod_toast(TR("Not saved"));
+    peqout_release();
+    return ok;
+}
+
+/* New Preset: a file of ten flat bands, which plays, with its editor over the hub. */
+static void lveq_new(const char *text) {
+    static const float flat[PEQ_TENBAND];
+    char file[PEQ_NAME];
+    peq_preset p, back;
+    int ok;
+    peq_tenband(&p, flat, PEQ_PREAMP_AUTO);
+    if (!lveq_take()) return;
+    ok = peq_save_new(text, &p, file, &back) ? lveq_apply_file(file, &back, 0, PEQ_TURN_ON) : -1;
+    peqout_release();
+    if (ok < 0) return;
+    if (!ok) {
+        lveq_pop();
+        return;
+    }
+    lveq_drop_under();
+    lveq_push(LVEQ_EDIT);
+}
+
+static void lveq_name_done(void) {
+    const char *t = lvkb_text();
+    if (!t) t = lveq.nm_buf;
+    if (lveq.nm_mode == LVEQ_NM_NEW) {
+        lveq_new(t);
+    } else if (lveq.nm_mode == LVEQ_NM_RENAME) {
+        if (lveq_rename(t)) lveq_pop();
+    } else if (lveq_save_as(t)) {
+        if (lveq.leave)
+            lveq_go();
+        else
+            lveq_pop();
+    }
+}
+
+static int lveq_delete(const char *name) {
+    char file[PEQ_NAME]; /* (st.name is the other output's if that switches under the question) */
+    int ok;
+    snprintf(file, sizeof file, "%s", name);
+    if (!peq_ask(TR("Delete Preset?")) || !lveq_take_file(TR("Failed To Delete Preset"))) return 0;
+    ok = peq_delete(file);
+    if (ok)
+        lveq_reload();
+    else
+        pod_toast(TR("Failed To Delete Preset"));
+    peqout_release();
+    return ok;
+}
+
+static void lveq_hold(int r) {
+    lvl_choice c[2];
+    memset(c, 0, sizeof c);
+    snprintf(lveq.held, sizeof lveq.held, "%s", lveq.lib[R_NUM(r)]);
+    c[0].label = TR("Rename Preset");
+    c[0].icon = "pod_ic_vsrename";
+    c[1].label = TR("Delete Preset");
+    c[1].icon = "pod_ic_trash_red";
+    c[1].id = 1;
+    c[1].red = 1;
+    {
+        char shown[PEQ_NAME];
+        peq_shown(shown, sizeof shown, lveq.held);
+        lvm_head(shown, lveq.lib_sub[R_NUM(r)], (const unsigned *)0, 0);
+    }
+    lvm_sheet(c, 2, LVEQ_ACT_HOLD_SHEET);
+}
+
+/* ---------------------------------------------------------------------------
+ * Editing: Bass and Treble, the faders, a band, the preamp
+ */
+static peq_band *lveq_band(void) {
+    return lveq.bd_idx >= 0 && lveq.bd_idx < lveq.st.preset.count ? &lveq.st.preset.bands[lveq.bd_idx] : (peq_band *)0;
+}
+
+static void lveq_slide_tone(int r, int val, int end) {
+    short *t = r == R_BASS ? &lveq.st.bass : &lveq.st.treble, tenths = (short)(val - PEQ_TONE_MAX);
+    if (*t != tenths) *t = tenths, lveq.dirty = 1;
+    if (!lveq_send(end)) {
+        lveq_update();
+        return;
+    }
+    lveq_graph_tone();
+    ++lveq.m.rev;
     lvc_redraw();
 }
 
-static void lveq_bd_open_numpad(int r) {
+static void lveq_slide_band(int r, int val, int end) {
+    peq_band *b = lveq_band();
+    double *to, value;
+    if (!b) return;
+    to = r == R_FREQ ? &b->frequency : r == R_GAIN ? &b->gain : &b->q;
+    value = lveq_bd_val(r, val);
+    if (*to != value) {
+        *to = value;
+        lveq_edited_now();
+    }
+    if (end) lveq.bd_idx = peq_tidy(&lveq.st.preset, lveq.bd_idx);
+    lveq_send(end);
+    lveq_update();
+}
+
+static void lveq_fader(int sub) {
+    int busy = lvc_custom_busy(), b = lveq.fd_first + (sub >> 8 & 0xf);
+    double g = ((sub & 0xff) - 2 * PEQ_GAIN_MAX) * 0.5;
+    if (b >= lveq.st.preset.count || g < -PEQ_GAIN_MAX || g > PEQ_GAIN_MAX) return;
+    if (lveq.st.preset.bands[b].gain != g) {
+        lveq.st.preset.bands[b].gain = g;
+        lveq_edited_now();
+    }
+    lveq.fd.active = busy ? b - lveq.fd_first : -1;
+    lveq_send(!busy);
+    lveq_update();
+}
+
+/* The navbar's < and >: the bands of the faders ten at a time, or the band before or after. */
+static void lveq_step(int dir) {
+    int n = lveq.st.preset.count, last = n - LVC_FADERS;
+    if (n <= 0) return;
+    if (lveq.dirty && !lveq_commit()) return;
+    if (lveq_cur() == LVEQ_BAND) {
+        lveq.bd_idx = (lveq.bd_idx + dir + n) % n;
+    } else if (last > 0) {
+        int to = lveq.fd_first + dir * LVC_FADERS;
+        if (dir > 0)
+            lveq.fd_first = lveq.fd_first >= last ? 0 : to > last ? last : to;
+        else
+            lveq.fd_first = !lveq.fd_first ? last : to < 0 ? 0 : to;
+    }
+    lveq_update();
+}
+
+static void lveq_add_band(void) {
+    peq_preset *p = &lveq.st.preset;
     peq_band *b;
+    if (p->count >= PEQ_BANDS) return;
+    b = &p->bands[p->count++];
+    memset(b, 0, sizeof *b);
+    b->enabled = 1;
+    b->frequency = 1000.0;
+    b->q = 1.41;
+    lveq.bd_idx = peq_tidy(p, p->count - 1);
+    lveq_edited_now();
+    if (lveq_commit())
+        lveq_push(LVEQ_BAND);
+    else
+        lveq_update();
+}
+
+static void lveq_delete_band(void) {
+    peq_preset *p = &lveq.st.preset;
+    int i;
+    if (p->count < 2 || !lveq_band()) return;
+    for (i = lveq.bd_idx; i + 1 < p->count; ++i) p->bands[i] = p->bands[i + 1];
+    --p->count;
+    lveq_edited_now();
+    if (lveq_commit())
+        lveq_pop();
+    else
+        lveq_update();
+}
+
+static void lveq_reset(void) {
+    static const float flat[PEQ_TENBAND];
+    unsigned was = lveq.switches;
+    if (!peq_ask(TR("Reset Custom?")) || was != peqout_switches()) return;
+    peq_tenband(&lveq.st.preset, flat, PEQ_PREAMP_AUTO);
+    lveq_edited_now();
+    lveq_commit();
+    lveq_rebuild();
+}
+
+static void lveq_set_preamp(int r) {
+    peq_preset *p = &lveq.st.preset;
+    const peq_preset *own = r == R_OWN ? lveq_own_preamp() : (const peq_preset *)0;
+    double preamp = own ? own->preamp : -R_NUM(r);
+    if (r == R_AUTO ? p->automatic == 1 : p->automatic != 1 && p->preamp == preamp) { /* the ticked row */
+        lveq_pop();
+        return;
+    }
+    if (r == R_AUTO)
+        p->automatic = 1, p->preamp = 0;
+    else
+        p->automatic = 2, p->preamp = preamp;
+    lveq_edited_now();
+    if (lveq_commit())
+        lveq_pop();
+    else
+        lveq_update();
+}
+
+/* which: a band's frequency, gain or Q; LVEQ_NP_BASS, LVEQ_NP_TREBLE */
+static void lveq_numpad_open(int which) {
+    const peq_band *b = lveq_band();
     lvc_numpad_cfg cfg;
     double v;
-    int khz, neg;
-    if (r < 0 || r > 2 || lveq.bd_idx < 0 || lveq.bd_idx >= lveq.pr_work.count) return;
-    b = &lveq.pr_work.bands[lveq.bd_idx];
-    v = r == 0 ? b->frequency : r == 1 ? b->gain : b->q;
-    khz = (r == 0 && v >= 1000.0);
-    neg = (v < 0.0);
-    if (v < 0.0) v = -v;
-    if (khz) v /= 1000.0;
+    if (which >= LVEQ_NP_BASS)
+        v = (which == LVEQ_NP_BASS ? lveq.st.bass : lveq.st.treble) / 10.0;
+    else if (b)
+        v = which == 0 ? b->frequency : which == 1 ? b->gain : b->q;
+    else
+        return;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.neg = v < 0.0;
+    cfg.khz = which == 0 && v >= 1000.0;
+    if (cfg.neg) v = -v;
+    if (cfg.khz) v /= 1000.0;
     pp_num(lveq.np_init, v);
     snprintf(lveq.np_range, sizeof lveq.np_range, "%s %s", TR("Range"),
-             r == 0   ? "20 Hz \xe2\x80\x93 20 kHz"
-             : r == 1 ? LVEQ_MINUS "24 \xe2\x80\x93 +24 dB"
-                      : "0.1 \xe2\x80\x93 10");
-    memset(&cfg, 0, sizeof cfg);
-    cfg.tag = r;
-    cfg.flags = r == 0 ? LVC_NP_KHZ : r == 1 ? LVC_NP_SIGN : 0;
-    cfg.title = r == 0 ? TR("Frequency") : r == 1 ? TR("Gain") : "Q";
+             which == 0   ? "20 Hz \xe2\x80\x93 20 kHz"
+             : which == 1 ? LVEQ_MINUS "24 \xe2\x80\x93 +24 dB"
+             : which == 2 ? "0.1 \xe2\x80\x93 10"
+                          : LVEQ_MINUS "12 \xe2\x80\x93 +12 dB");
+    cfg.tag = which;
+    cfg.flags = which == 0 ? LVC_NP_KHZ : which == 2 ? 0 : LVC_NP_SIGN;
+    cfg.title = which == 0              ? TR("Frequency")
+                : which == 1            ? TR("Gain")
+                : which == 2            ? "Q"
+                : which == LVEQ_NP_BASS ? TR("Bass")
+                                        : TR("Treble");
     cfg.range = lveq.np_range;
-    cfg.unit = r == 1 ? "dB" : "";
+    cfg.unit = which == 0 || which == 2 ? "" : "dB";
     cfg.cancel_word = TR("Cancel");
     cfg.done_word = TR("Done");
     cfg.initial = lveq.np_init;
-    cfg.neg = neg;
-    cfg.khz = khz;
     lvc_numpad_open(&cfg);
 }
 
-static void lveq_bd_numpad_done(int r) {
-    peq_band *b;
-    const char *txt;
-    int neg = 0, khz = 0, chg = 0;
+static void lveq_numpad_tone(int which) {
+    short *t = which == LVEQ_NP_BASS ? &lveq.st.bass : &lveq.st.treble, tenths;
+    int neg = 0, khz = 0;
     double v = 0.0;
-    if (r < 0 || r > 2 || lveq.bd_idx < 0 || lveq.bd_idx >= lveq.pr_work.count) return;
+    const char *txt = lvc_numpad_result(&neg, &khz);
+    if (!txt || !txt[0] || !peq_number(txt, &v)) return;
+    v = lveq_clamp_d(v * 10.0, 0.0, PEQ_TONE_MAX);
+    tenths = (short)(v + 0.5);
+    if (neg) tenths = (short)-tenths;
+    if (*t == tenths) return;
+    *t = tenths;
+    lveq_commit();
+    lveq_update();
+}
+
+static void lveq_numpad_done(int which) {
+    peq_band *b = lveq_band();
+    const char *txt;
+    int neg = 0, khz = 0;
+    double v = 0.0, *to;
+    if (!b || which < 0 || which > 2) return;
     txt = lvc_numpad_result(&neg, &khz);
     if (!txt || !txt[0] || !peq_number(txt, &v)) return;
+    to = which == 0 ? &b->frequency : which == 1 ? &b->gain : &b->q;
+    if (!strcmp(txt, lveq.np_init) && neg == (*to < 0.0) && khz == (which == 0 && *to >= 1000.0))
+        return; /* as it opened: the text is rounded */
     if (neg) v = -v;
-    if (r == 0 && khz) v *= 1000.0;
-    b = &lveq.pr_work.bands[lveq.bd_idx];
-    if (r == 0) {
-        v = lveq_clamp_d(v, LVEQ_FREQ_MIN, LVEQ_FREQ_MAX);
-        if (b->frequency != v) b->frequency = v, chg = 1;
-    } else if (r == 1) {
-        v = lveq_clamp_d(v, -24.0, 24.0);
-        if (b->gain != v) b->gain = v, chg = 1;
-    } else {
-        v = lveq_clamp_d(v, LVEQ_Q_MIN, LVEQ_Q_MAX);
-        if (b->q != v) b->q = v, chg = 1;
-    }
-    if (!chg) return;
-    lveq.bd_dirty = 0;
-    lveq_graph_eval(&lveq.pr_work, b->frequency);
-    lveq_pr_commit(1);
-    ++lveq.m.rev;
-    lvc_redraw();
+    if (which == 0 && khz) v *= 1000.0;
+    v = which == 0   ? lveq_clamp_d(v, LVEQ_FREQ_MIN, LVEQ_FREQ_MAX)
+        : which == 1 ? lveq_clamp_d(v, -24.0, 24.0)
+                     : lveq_clamp_d(v, LVEQ_Q_MIN, LVEQ_Q_MAX);
+    if (*to == v) return;
+    *to = v;
+    lveq.bd_idx = peq_tidy(&lveq.st.preset, lveq.bd_idx);
+    lveq_edited_now();
+    lveq_commit();
+    lveq_update();
 }
 
-static void lveq_act_band(int what, int arg) {
-    peq_band *b =
-        (lveq.bd_idx >= 0 && lveq.bd_idx < lveq.pr_work.count) ? &lveq.pr_work.bands[lveq.bd_idx] : (peq_band *)0;
-    if (!b) return;
-    if (what == LVC_SEG_ACT) {
-        int seg = arg & 0xFF;
-        if (seg >= 0 && seg <= 2 && b->type != seg) {
-            b->type = seg;
-            lveq.bd_dirty = 0;
-            lveq_graph_eval(&lveq.pr_work, b->frequency);
-            lveq_pr_commit(1);
-            ++lveq.m.rev;
-            lvc_redraw();
-        }
-        return;
-    }
-    if (what == LVC_SLIDE || what == LVC_SLIDE_END) {
-        int idx = (arg >> 12) & 0xFF, val = arg & 0xFFF;
-        int end = (what == LVC_SLIDE_END);
-        unsigned now = time_now_ms();
-        int chg = 0;
-        if (idx == 2) {
-            double nv = lveq_bd_val(0, val / 1000.0);
-            if (b->frequency != nv) b->frequency = nv, chg = 1;
-        } else if (idx == 3) {
-            double nv = ((int)val - 120) / 10.0;
-            nv = lveq_clamp_d(nv, -LVEQ_GAIN_SLIDE, LVEQ_GAIN_SLIDE);
-            if (b->gain != nv) b->gain = nv, chg = 1;
-        } else if (idx == 4) {
-            double nv = lveq_bd_val(2, val / 1000.0);
-            if (b->q != nv) b->q = nv, chg = 1;
-        }
-        if (chg) {
-            lveq.bd_dirty = 1;
-            lveq_graph_eval(&lveq.pr_work, b->frequency);
-            if (end || !lveq.bd_sent_at || now - lveq.bd_sent_at >= LVEQ_SEND_MS) {
-                lveq.bd_sent_at = now;
-                lveq.bd_dirty = 0;
-                lveq_pr_commit(1);
-            }
-            ++lveq.m.rev;
-            lvc_redraw();
-        } else if (end && lveq.bd_dirty) {
-            lveq.bd_sent_at = now;
-            lveq.bd_dirty = 0;
-            lveq_pr_commit(1);
-        }
-        return;
-    }
-    if (what == LVC_TAP && (arg & LVC_VAL_BIT)) {
-        int idx = arg & 0xFFF;
-        if (idx >= 2 && idx <= 4) lveq_bd_open_numpad(idx - 2);
-    }
-}
-
-static void lveq_act_tenband_custom(int sub) {
-    int b = (sub >> 8) & 0xF;
-    int g2 = (sub & 0xFF) - 2 * PEQ_GAIN_MAX;
-    float gf;
-    int busy = lvc_custom_busy();
-    unsigned now = time_now_ms();
-    if (b < 0 || b >= PEQ_TENBAND) return;
-    if (g2 < -2 * PEQ_GAIN_MAX) g2 = -2 * PEQ_GAIN_MAX;
-    if (g2 > 2 * PEQ_GAIN_MAX) g2 = 2 * PEQ_GAIN_MAX;
-    gf = (float)g2 * 0.5f;
-
-    if (!lveq.tb_dragging) {
-        peq_state_load(&lveq.st);
-        lveq.tb_dragging = 1;
-        lveq.tb_sent_at = 0;
-    }
-    if (lveq.st.gain[b] != gf) {
-        if (lveq.st.curve != PEQ_CUSTOM) {
-            int k;
-            for (k = 0; k < PEQ_TENBAND; ++k) lveq.st.custom[k] = lveq.st.gain[k];
-            lveq.st.curve = PEQ_CUSTOM;
-        }
-        if (lveq.st.mode == PEQ_FILE && lveq.st.name[0]) lveq.tb_replaced = 1;
-        lveq.st.gain[b] = lveq.st.custom[b] = gf;
-        lveq.tb_dirty = 1;
-    }
-    if (busy) {
-        lveq.tb_active = b;
-        if (lveq.tb_dirty && (!lveq.tb_sent_at || now - lveq.tb_sent_at >= LVEQ_SEND_MS)) {
-            lveq.tb_sent_at = now;
-            lveq.tb_dirty = 0;
-            lveq.st.mode = PEQ_TENBAND_MODE;
-            memset(lveq.st.name, 0, sizeof lveq.st.name);
-            peq_commit(&lveq.st);
-        }
-    } else {
-        lveq.tb_active = -1;
-        lveq.tb_dragging = 0;
-        if (lveq.tb_dirty) {
-            lveq.tb_dirty = 0;
-            lveq.st.mode = PEQ_TENBAND_MODE;
-            memset(lveq.st.name, 0, sizeof lveq.st.name);
-            if (!peq_commit(&lveq.st)) peq_state_load(&lveq.st);
-        }
-        if (lveq.tb_replaced) {
-            if (lveq.st.mode == PEQ_TENBAND_MODE) pod_toast(TR("Switched to 10-Band EQ"));
-            lveq.tb_replaced = 0;
-        }
-    }
-    lveq_tb_sync();
-    ++lveq.m.rev;
-    lvc_redraw();
-}
-
+/* ---------------------------------------------------------------------------
+ * Actions
+ */
 static void lveq_act_autoeq_tap(int idx) {
     if (idx == 0) {
         if (lveq.ae_phase == LVEQ_AE_READY && !lvkb_shown()) lvkb_show(1);
@@ -1857,8 +1976,7 @@ static void lveq_act_autoeq_tap(int idx) {
     }
     if (lveq.ae_phase == LVEQ_AE_FAIL && idx == 3) {
         lveq.ae_phase = LVEQ_AE_LIST, lveq.ae_want = 1, lveq.ae_bg = 0;
-        lveq_sync_model();
-        lvc_redraw();
+        lveq_update();
         return;
     }
     if (lveq.ae_phase == LVEQ_AE_READY && idx >= 2 && idx < 2 + lveq.ae_nres) {
@@ -1866,11 +1984,8 @@ static void lveq_act_autoeq_tap(int idx) {
         lveq_ae_row *w = &lveq.ae_rows[r];
         if (w->state == LVEQ_ROW_BUSY) return;
         if (w->state == LVEQ_ROW_SAVED) {
-            if (peq_select(w->file)) {
-                peq_state_load(&lveq.st);
-                ++lveq.m.rev;
-                lvc_redraw();
-            }
+            lveq_select(w->file);
+            lveq_update();
             return;
         }
         if (!w->file[0]) {
@@ -1878,7 +1993,7 @@ static void lveq_act_autoeq_tap(int idx) {
             return;
         }
         if (lveq.ae_want == 2 || lveq.ae_running == 2) return;
-        lveq.ae_want = 2, lveq.ae_bg = 0;
+        lveq.ae_want = 2, lveq.ae_bg = lveq.ae_quiet = 0;
         snprintf(lveq.ae_jobpath, sizeof lveq.ae_jobpath, "%s", w->e.path);
         snprintf(lveq.ae_jobfile, sizeof lveq.ae_jobfile, "%s", w->file);
         lveq_ae_stamp(&w->e, lveq.ae_jobstamp, sizeof lveq.ae_jobstamp);
@@ -1888,11 +2003,87 @@ static void lveq_act_autoeq_tap(int idx) {
     }
 }
 
+static void lveq_tap(int r) {
+    switch (R_KIND(r)) {
+    case R_SWITCH:
+        if (lveq_take()) {
+            peq_set_flag(!lveq_on());
+            peqout_release();
+        }
+        lveq_update();
+        break;
+    case R_PRESET:
+        lveq_push(LVEQ_LIB);
+        break;
+    case R_MINI:
+    case R_EDIT:
+        lveq_push(LVEQ_EDIT);
+        break;
+    case R_GET:
+    case R_NEW:
+    case R_CUSTOM:
+    case R_FILE:
+    case R_CURVE:
+        lveq_leave(LVEQ_GO_PICK, r);
+        break;
+    case R_BAND:
+        lveq.bd_idx = R_NUM(r);
+        lveq_push(LVEQ_BAND);
+        break;
+    case R_ADD:
+        lveq_add_band();
+        break;
+    case R_PREAMP:
+        lveq_push(LVEQ_PREAMP);
+        break;
+    case R_SAVE:
+        lveq_save_file();
+        lveq_update();
+        break;
+    case R_REVERT:
+        lveq_revert();
+        lveq_rebuild();
+        break;
+    case R_SAVEAS:
+        lveq_ask_save_as();
+        break;
+    case R_RENAME:
+        lveq_ask_rename(lveq.st.name);
+        break;
+    case R_DELETE:
+        if (lveq_delete(lveq.st.name)) lveq_pop();
+        break;
+    case R_RESET:
+        lveq_reset();
+        break;
+    case R_DELBAND:
+        lveq_delete_band();
+        break;
+    case R_AUTO:
+    case R_OWN:
+    case R_CUT:
+        lveq_set_preamp(r);
+        break;
+    }
+}
+
+static void lveq_segment(int r, int seg) {
+    peq_band *b = lveq_band();
+    if (r == R_TABS && lveq.tab != seg) {
+        lveq.tab = seg;
+        lveq_rebuild();
+    } else if (r == R_TYPE && b && b->type != seg) {
+        b->type = seg;
+        lveq_edited_now();
+        lveq_commit();
+        lveq_update();
+    }
+}
+
 static void lveq_act(int what, int arg) {
-    int v = lveq_cur();
+    int v = lveq_cur(), r;
     if (lvp_act(what, arg)) return;
 
-    /* Embedded LVGL keyboard events (AutoEq search & Name input) */
     if (what == LVK_CHANGE) {
         const char *txt = lvkb_text();
         if (v == LVEQ_AUTOEQ && lveq.ae_phase == LVEQ_AE_READY) {
@@ -1905,326 +2096,120 @@ static void lveq_act(int what, int arg) {
         return;
     }
     if (what == LVK_GO) {
-        if (v == LVEQ_AUTOEQ) {
-            if (lveq.ae_phase == LVEQ_AE_FAIL) {
-                lveq.ae_phase = LVEQ_AE_LIST, lveq.ae_want = 1, lveq.ae_bg = 0;
-                lveq_sync_model();
-                lvc_redraw();
-            } else {
-                const char *txt = lvkb_text();
-                snprintf(lveq.ae_typed, sizeof lveq.ae_typed, "%s", txt ? txt : "");
-                lveq.ae_wait_pending = 0;
-                lveq_ae_apply();
-                lvkb_show(0);
-            }
-        } else if (v == LVEQ_NAME) {
+        if (v == LVEQ_NAME) {
+            lveq_name_done();
+        } else if (v == LVEQ_AUTOEQ && lveq.ae_phase == LVEQ_AE_FAIL) {
+            lveq.ae_phase = LVEQ_AE_LIST, lveq.ae_want = 1, lveq.ae_bg = 0;
+            lveq_update();
+        } else if (v == LVEQ_AUTOEQ) {
             const char *txt = lvkb_text();
-            lveq_finish_name(txt ? txt : lveq.nm_buf);
+            snprintf(lveq.ae_typed, sizeof lveq.ae_typed, "%s", txt ? txt : "");
+            lveq.ae_wait_pending = 0;
+            lveq_ae_apply();
+            lvkb_show(0);
         }
         return;
     }
     if (what == LVK_HIDE) return;
 
-    /* Unsaved-changes bottom sheet (Save / Save As / Don't Save / Cancel) */
     if (what == LVEQ_ACT_SAVE_SHEET) {
-        if (arg == 0) {
-            if (lveq_pr_save_file())
-                lveq_do_leave();
-            else
-                lveq.leave_how = 0;
-        } else if (arg == 1) {
-            char shown[PEQ_NAME], init[PEQ_NAME + 24];
-            peq_shown(shown, sizeof shown, lveq.pr_file);
-            snprintf(init, sizeof init, "%s (%s)", shown, TR("Edited"));
-            lveq_push_name(LVEQ_NM_SAVEAS, init);
-        } else if (arg == 2) {
-            if (lveq_pr_revert()) {
-                if (v == LVEQ_BAND && lveq.pr_work.count > 0) {
-                    if (lveq.bd_idx >= lveq.pr_work.count) lveq.bd_idx = lveq.pr_work.count - 1;
-                    lveq_graph_eval(&lveq.pr_work, lveq.pr_work.bands[lveq.bd_idx].frequency);
-                    lveq_sync_model();
-                    lvc_redraw();
-                }
-                lveq_do_leave();
-            } else
-                lveq.leave_how = 0;
-        } else {
-            lveq.leave_how = 0;
-        }
+        lveq_save_answer(arg);
         return;
     }
-
-    /* Numeric keypad sheet completion / cancel */
+    if (what == LVEQ_ACT_HOLD_SHEET) {
+        if (arg == 0)
+            lveq_ask_rename(lveq.held);
+        else if (arg == 1 && lveq_delete(lveq.held))
+            lveq_update();
+        return;
+    }
     if (what == LVC_NUMPAD_DONE) {
-        if (v == LVEQ_BAND) lveq_bd_numpad_done(arg);
+        if (v == LVEQ_BAND && arg < LVEQ_NP_BASS)
+            lveq_numpad_done(arg);
+        else if (v == LVEQ_HUB && arg >= LVEQ_NP_BASS)
+            lveq_numpad_tone(arg);
         return;
     }
     if (what == LVC_NUMPAD_CANCEL) return;
-
-    /* Prev / Next band navbar capsule */
     if (what == LVEQ_ACT_BPREV || what == LVEQ_ACT_BNEXT) {
-        if (v == LVEQ_BAND) lveq_bd_goto(what == LVEQ_ACT_BPREV ? -1 : 1);
+        lveq_step(what == LVEQ_ACT_BPREV ? -1 : 1);
         return;
     }
 
-    /* Back / edge-pop */
     if (what == LVU_BACK || what == LVC_BACK || what == LVC_BACK_POP) {
         if (lvc_numpad_up()) {
             lvc_numpad_close();
-            return;
-        }
-        if (lvm_up()) {
+        } else if (lvm_up()) {
             lvm_close();
-            lveq.leave_how = 0;
-            return;
+            lveq.leave = LVEQ_STAY;
+        } else if (v == LVEQ_EDIT) {
+            lveq_leave(LVEQ_GO_BACK, 0);
+        } else {
+            if (v == LVEQ_NAME) lveq.leave = LVEQ_STAY;
+            if (lveq.dirty && !lveq_commit()) return;
+            lveq_pop();
         }
-        if (v == LVEQ_BAND || v == LVEQ_PRESET) {
-            lveq_ask_save(1);
-            return;
-        }
-        lveq_pop();
         return;
     }
-
-    /* Navbar right button */
     if (what == LVC_RIGHT) {
-        if (v == LVEQ_BAND) {
-            lveq_ask_save(2);
-            return;
-        }
-        if (v == LVEQ_PRESET && lveq_pr_edited()) {
-            if (lveq_pr_save_file()) {
-                lveq_sync_model();
-                lvc_redraw();
-            }
-            return;
-        }
-        if (v == LVEQ_NAME) {
-            const char *txt = lvkb_text();
-            lveq_finish_name(txt ? txt : lveq.nm_buf);
-            return;
-        }
-        if (!lvh_player()) m1_open_now_playing();
+        if (v == LVEQ_NAME)
+            lveq_name_done();
+        else if (!lvh_player())
+            m1_open_now_playing();
         return;
     }
 
-    /* Band editor sliders / segment / pills */
-    if (v == LVEQ_BAND) {
-        lveq_act_band(what, arg);
+    if (v == LVEQ_AUTOEQ) {
+        if (what == LVC_TAP) lveq_act_autoeq_tap(arg & 0xFFF);
         return;
     }
-
-    /* 10-Band interactive fader bank */
-    if (v == LVEQ_TENBAND && what == LVC_CUSTOM_TAP) {
-        int idx = (arg >> 12) & 0xFF, sub = arg & 0xFFF;
-        if (idx == 3) lveq_act_tenband_custom(sub);
+    if (v == LVEQ_NAME) {
+        if (what == LVC_TAP && !(arg & 0xFFF) && !lvkb_shown()) lvkb_show(1);
         return;
     }
-
-    if (what != LVC_TAP) return;
-    {
-        int idx = arg & 0xFFF;
-        switch (v) {
-        case LVEQ_HUB: {
-            int n = lveq.hub_n;
-            if (idx == 0) {
-                lveq_set_flag(!*(volatile unsigned char *)EQ_FLAG);
-                ++lveq.m.rev;
-                lvc_redraw();
-            } else if (idx == 2) {
-                peq_state s;
-                peq_state_load(&s);
-                s.mode = PEQ_TENBAND_MODE;
-                memset(s.name, 0, sizeof s.name);
-                if (peq_commit(&s)) lveq.st = s;
-                ++lveq.m.rev;
-                lvc_redraw();
-            } else if (idx >= 3 && idx < 3 + n) {
-                if (peq_select(lveq.hub_files[idx - 3])) peq_state_load(&lveq.st);
-                ++lveq.m.rev;
-                lvc_redraw();
-            } else if (idx == 4 + n) {
-                lveq_push(LVEQ_TENBAND);
-            } else if (idx == 5 + n) {
-                lveq_push(LVEQ_LIB);
-            }
-            break;
-        }
-
-        case LVEQ_LIB: {
-            int cur = 0;
-            if (idx == cur++) {
-                lveq_push(LVEQ_AUTOEQ);
-                return;
-            }
-            if (lveq.lib_na > 0) {
-                ++cur; /* AutoEq header */
-                if (idx >= cur && idx < cur + lveq.lib_na) {
-                    lveq_open_preset(lveq.lib_ae[idx - cur]);
-                    return;
-                }
-                cur += lveq.lib_na;
-            }
-            if (lveq.lib_nc > 0) {
-                ++cur; /* On Card header */
-                if (idx >= cur && idx < cur + lveq.lib_nc) {
-                    lveq_open_preset(lveq.lib_card[idx - cur]);
-                    return;
-                }
-            }
-            break;
-        }
-
-        case LVEQ_AUTOEQ:
-            lveq_act_autoeq_tap(idx);
-            break;
-
-        case LVEQ_PRESET: {
-            int nb = lveq.pr_work.count, edited = lveq_pr_edited(), cur = 2;
-            lveq.leave_how = 0;
-            if (idx == cur++) { /* Use Preset */
-                if (edited) {
-                    lveq_pr_commit(1);
-                } else if (peq_select(lveq.pr_file)) {
-                    peq_state_load(&lveq.st);
-                }
-                ++lveq.m.rev;
-                lvc_redraw();
-                return;
-            }
-            ++cur; /* Preamp */
-            ++cur; /* Bands hdr */
-            if (idx >= cur && idx < cur + nb) {
-                lveq.bd_idx = idx - cur;
-                lveq_push(LVEQ_BAND);
-                return;
-            }
-            cur += nb;
-            if (lveq.pr_skipped) ++cur;
-            ++cur; /* gap */
-            if (edited) {
-                if (idx == cur++) { /* Save */
-                    if (lveq_pr_save_file()) {
-                        lveq_sync_model();
-                        lvc_redraw();
-                    }
-                    return;
-                }
-                if (idx == cur++) { /* Save As New */
-                    char shown[PEQ_NAME], init[PEQ_NAME + 24];
-                    peq_shown(shown, sizeof shown, lveq.pr_file);
-                    snprintf(init, sizeof init, "%s (%s)", shown, TR("Edited"));
-                    lveq_push_name(LVEQ_NM_SAVEAS, init);
-                    return;
-                }
-                if (idx == cur++) { /* Revert */
-                    if (lveq_pr_revert()) {
-                        lveq_sync_model();
-                        lvc_redraw();
-                    }
-                    return;
-                }
-            }
-            if (idx == cur++) { /* Rename */
-                char shown[PEQ_NAME];
-                peq_shown(shown, sizeof shown, lveq.pr_file);
-                lveq_push_name(LVEQ_NM_RENAME, shown);
-                return;
-            }
-            if (idx == cur) { /* Delete */
-                if (!peq_ask(TR("Delete Preset?"))) return;
-                if (!peq_delete(lveq.pr_file)) {
-                    pod_toast(TR("Failed To Delete Preset"));
-                    return;
-                }
-                lveq.pr_file[0] = 0;
-                lveq_pop();
-            }
-            break;
-        }
-
-        case LVEQ_TENBAND:
-            if (idx == 0) {
-                lveq_push(LVEQ_TENCURVE);
-            } else if (idx == 5) {
-                lveq_push(LVEQ_TENPREAMP);
-            } else if (idx == 7) {
-                lveq_push_name(LVEQ_NM_TBSAVE, TR(peq_curve_key(lveq.st.curve)));
-            } else if (idx == 8) {
-                int k;
-                if (lveq.st.curve == PEQ_CUSTOM) {
-                    if (!peq_ask(TR("Reset 10-Band EQ?"))) return;
-                    for (k = 0; k < PEQ_TENBAND; ++k) lveq.st.custom[k] = 0;
-                }
-                lveq.st.curve = PEQ_FLAT;
-                lveq.st.preamp = PEQ_PREAMP_AUTO;
-                for (k = 0; k < PEQ_TENBAND; ++k) lveq.st.gain[k] = 0;
-                lveq.st.mode = PEQ_TENBAND_MODE;
-                memset(lveq.st.name, 0, sizeof lveq.st.name);
-                if (!peq_commit(&lveq.st)) peq_state_load(&lveq.st);
-                lveq_tb_sync();
-                ++lveq.m.rev;
-                lvc_redraw();
-            }
-            break;
-
-        case LVEQ_TENCURVE:
-            if (idx >= 0 && idx < PEQ_CURVES) {
-                peq_state s;
-                peq_state_load(&s);
-                peq_set_curve(&s, idx);
-                s.mode = PEQ_TENBAND_MODE;
-                memset(s.name, 0, sizeof s.name);
-                if (peq_commit(&s)) {
-                    lveq.st = s;
-                    lveq_pop();
-                }
-            }
-            break;
-
-        case LVEQ_TENPREAMP:
-            if (idx == 0 || (idx >= 2 && idx < 15)) {
-                peq_state s;
-                peq_state_load(&s);
-                s.preamp = idx ? idx - 2 : PEQ_PREAMP_AUTO;
-                s.mode = PEQ_TENBAND_MODE;
-                memset(s.name, 0, sizeof s.name);
-                if (peq_commit(&s)) {
-                    lveq.st = s;
-                    lveq_pop();
-                }
-            }
-            break;
-
-        case LVEQ_NAME:
-            if (idx == 0 && !lvkb_shown()) lvkb_show(1);
-            break;
-        }
+    if (what == LVC_SLIDE || what == LVC_SLIDE_END || what == LVC_CUSTOM_TAP)
+        r = arg >> 12 & 0xFF;
+    else if (what == LVC_SEG_ACT)
+        r = arg >> 8;
+    else
+        r = arg & 0xFFF;
+    if (r >= lveq.nrow) return;
+    r = lveq.row[r];
+    if (what == LVC_TAP && (arg & LVC_VAL_BIT)) {
+        if (r == R_FREQ || r == R_GAIN || r == R_Q)
+            lveq_numpad_open(r - R_FREQ);
+        else if (r == R_BASS || r == R_TREBLE)
+            lveq_numpad_open(LVEQ_NP_BASS + r - R_BASS);
+    } else if (what == LVC_TAP) {
+        lveq_tap(r);
+    } else if (what == LVC_HOLD) {
+        if (R_KIND(r) == R_FILE) lveq_hold(r);
+    } else if (what == LVC_SEG_ACT) {
+        lveq_segment(r, arg & 0xFF);
+    } else if (what == LVC_CUSTOM_TAP) {
+        if (r == R_FADERS) lveq_fader(arg & 0xFFF);
+    } else if (what != LVC_SLIDE && what != LVC_SLIDE_END) {
+        return;
+    } else if (r == R_BASS || r == R_TREBLE) {
+        lveq_slide_tone(r, arg & 0xFFF, what == LVC_SLIDE_END);
+    } else if (r == R_FREQ || r == R_GAIN || r == R_Q) {
+        lveq_slide_band(r, arg & 0xFFF, what == LVC_SLIDE_END);
     }
 }
 
 /* ---------------------------------------------------------------------------
- * Periodic work & lvh_page lifecycle
+ * The page's life (patch/lvhost.h lvh_page)
  */
 static int lveq_work(void) {
-    int v = lveq_cur();
     if (lvp_on()) return lvp_work();
-    if (v == LVEQ_TENBAND && lveq.tb_dragging && !lvc_custom_busy()) {
-        /* Gesture aborted without release event: flush pending drag cleanly */
-        lveq.tb_dragging = 0;
-        lveq.tb_active = -1;
-        if (lveq.tb_dirty) {
-            lveq.tb_dirty = 0;
-            lveq.st.mode = PEQ_TENBAND_MODE;
-            memset(lveq.st.name, 0, sizeof lveq.st.name);
-            if (!peq_commit(&lveq.st)) peq_state_load(&lveq.st);
-        }
-        lveq_tb_sync();
-        ++lveq.m.rev;
-        lvc_redraw();
+    if ((lveq.dirty || lveq.fd.active >= 0) && !lvc_custom_busy()) { /* a drag that ended without its release */
+        lveq.fd.active = -1;
+        if (lveq_cur() == LVEQ_BAND) lveq.bd_idx = peq_tidy(&lveq.st.preset, lveq.bd_idx);
+        lveq_send(1);
+        lveq_update();
         return 1;
     }
-    if (v == LVEQ_AUTOEQ) {
+    if (lveq_cur() == LVEQ_AUTOEQ) {
         int did = 0;
         if (lveq.ae_want && !(pn_busy() || pn_job_busy())) lveq_ae_start_job(), did = 1;
         if (lveq.ae_running) lveq_ae_poll(), did = 1;
@@ -2248,20 +2233,8 @@ static void lveq_front(void) {
             lvkb_set_text(lveq.ae_typed);
     }
     if (lvp_front()) return;
-    if (v == LVEQ_HUB)
-        lveq_scan_hub();
-    else if (v == LVEQ_LIB)
-        lveq_scan_lib();
-    else if (v == LVEQ_TENBAND)
-        peq_state_load(&lveq.st), lveq_tb_sync();
-    else if (v == LVEQ_PRESET)
-        peq_state_load(&lveq.st), lveq_graph_eval(&lveq.pr_work, 0.0);
-    else if (v == LVEQ_BAND && lveq.bd_idx >= 0 && lveq.bd_idx < lveq.pr_work.count)
-        peq_state_load(&lveq.st), lveq_graph_eval(&lveq.pr_work, lveq.pr_work.bands[lveq.bd_idx].frequency);
-    else if (v == LVEQ_AUTOEQ)
-        peq_state_load(&lveq.st);
-    lveq_sync_model();
-    lvc_redraw();
+    peqout_sync(1);
+    if (!lveq_reload()) lveq_update();
 }
 
 static lvh_park_mode lveq_park(void) {
@@ -2283,7 +2256,10 @@ static void lveq_suspend(void) {
     }
 }
 
-static void lveq_sleep(void) { lveq.leave_how = 0; }
+static void lveq_sleep(void) {
+    lveq.leave = LVEQ_STAY;
+    if (lveq.dirty) lveq_commit();
+}
 
 static void lveq_wake(void) {
     int v = lveq_cur();
@@ -2297,26 +2273,23 @@ static void lveq_wake(void) {
 }
 
 static void lveq_end(void) {
-    while (lveq.sp > 0) {
-        lveq_leave(lveq.stack[lveq.sp - 1].view);
-        --lveq.sp;
-    }
-    lvp_drop();
     lveq.win = (void *)0;
+    if (lveq.dirty) lveq_commit();
+    while (lveq.sp > 0) lveq_leave_view(lveq.stack[--lveq.sp].view);
+    lvp_drop();
 }
 
 static int lveq_begin(void *win) {
-    int root = lveq.want_root == LVEQ_TENBAND ? LVEQ_TENBAND : LVEQ_HUB;
+    peqout_sync(1);
     memset(&lveq, 0, sizeof lveq);
     lveq.win = win;
-    lveq.tb_active = -1;
+    lveq.fd.active = -1;
     lvh_on_sleep(lveq_sleep);
     lvc_peq_init();
-    lveq.stack[0].view = root;
-    lveq.stack[0].off = 0;
+    lveq.stack[0].view = LVEQ_HUB;
     lveq.sp = 1;
-    lveq_enter(root);
-    lveq_sync_model();
+    lveq_load();
+    lveq_refresh();
     lvc_give(&lveq.m, -1);
     return 0;
 }
@@ -2336,37 +2309,16 @@ static const lvh_page lveq_page = {
     .player = 1,
 };
 
-/* ---------------------------------------------------------------------------
- * Public API
- */
 int lvpeq_open(void) {
     if (lveq.win && m1_is_top(lveq.win)) {
         while (lveq.sp > 1) lveq_pop();
         return 0;
     }
-    lveq.want_root = LVEQ_HUB;
-    return lvh_open(&lveq_page);
-}
-
-int lvpeq_tenband_open(void) {
-    if (lveq.win && m1_is_top(lveq.win)) {
-        if (lveq_cur() != LVEQ_TENBAND) lveq_push(LVEQ_TENBAND);
-        return 0;
-    }
-    lveq.want_root = LVEQ_TENBAND;
     return lvh_open(&lveq_page);
 }
 
 int lvpeq_active_view(void) { return lveq.win && m1_is_top(lveq.win) ? lveq_cur() : -1; }
 
 void lvpeq_output_changed(void) {
-    int v = lvpeq_active_view();
-    if (v < 0) return;
-    peq_state_load(&lveq.st);
-    if (v == LVEQ_HUB)
-        lveq_scan_hub();
-    else if (v == LVEQ_TENBAND)
-        lveq_tb_sync();
-    lveq_sync_model();
-    lvc_redraw();
+    if (lvpeq_active_view() >= 0 && lveq_stale()) lveq_moved();
 }

@@ -108,26 +108,16 @@ def pod_coverflow(c):
 
 # ---- Equalizer ----------------------------------------------------------------------------------------------------------
 
-def eq_page(c):
-    import preview_peq as PQ
-    s = c.s
-    return c.bar(PQ.peq_page(s, ['Sennheiser HD 600.txt', 'Moondrop Blessing 2.txt', 'AKG K371.txt'], 2, True, curve='Rock'))
-
-
-def eq_10band(c):
-    import preview_tenband as T
-    s = c.s
-    return c.bar(T.screen(s, '10-Band EQ', T.editor(s, T.ROCK, 'Rock', 'Auto · −5.0 dB')))
-
-
-def eq_autoeq(c):
-    import preview_autoeq as A
-    s = c.s
-    root = A.PR.field_tree(s, 'm1plus_autoeq'); kb = A.PKV.Page(s)
-    keys = ('AutoEq', 'Search', 'Downloading…', 'Saved to EQ · Tap to use', 'In use', 'Try Again')
-    strings = {k: s.strings.get(k, k) for k in keys}
-    rows = [(r[0], r[1], 1 if i == 0 else r[2]) for i, r in enumerate(A.ROWS)]
-    return c.bar(A.screen(s, root, kb, 'hd 6', rows, False, strings))   # (the painter's own bar is replaced by the tree's)
+def eq_shot(scene):
+    """The page itself (preview_lvpeq.py), in a process of its own as the emulator's module state needs."""
+    def draw(c):
+        import json, preview_lvpeq as E
+        from concurrent.futures import ProcessPoolExecutor
+        from PIL import Image
+        os.environ['M1_SOURCE_KEY'] = json.load(open(os.path.join(c.work, 'build.json')))['build_sources']   # (the build may be older than the sources; preview_manual.py checked the tree)
+        with ProcessPoolExecutor(1) as ex: px, _ = ex.submit(E.shot, (os.path.abspath(c.work), scene, False)).result()
+        return c.bar(Image.frombytes('RGBA', (E.W, E.H), px))
+    return draw
 
 
 # ---- Podcasts and Audiobooks --------------------------------------------------------------------------------------------
@@ -248,6 +238,6 @@ def audiobooks_librivox(c):
 
 
 SHOTS = {'cassette': cassette, 'vinyl': vinyl, 'vu-meter': vu_meter, 'pod': pod, 'pod-music': pod_music, 'pod-albums': pod_albums, 'pod-cf': pod_cf, 'pod-now': pod_now, 'lyrics-mode': lyrics_mode, 'pod-coverflow': pod_coverflow,
-         'eq-page': eq_page, 'eq-10band': eq_10band, 'eq-autoeq': eq_autoeq,
+         'eq-page': eq_shot('tone'), 'eq-bands': eq_shot('sliders'), 'eq-autoeq': eq_shot('autoeq'),
          'podcasts-home': podcasts_home, 'podcasts-show': podcasts_show, 'podcasts-downloads': podcasts_downloads,
          'audiobooks-home': audiobooks_home, 'audiobooks-book': audiobooks_book, 'audiobooks-librivox': audiobooks_librivox}

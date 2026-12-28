@@ -1086,7 +1086,8 @@ static int lvh_slide_step(void) {
 }
 
 /* Full-screen push (+1) / pop (-1) transition within one LVGL window (e.g. Settings / EQ / Wi-Fi / List subpages).
- * +2 / -2 push or pop the parent snapshot stack without starting a horizontal slide (for in-window cover morphs). */
+ * +2 / -2 push or pop the parent snapshot stack without starting a horizontal slide (for in-window cover morphs);
+ * +3 slides as a push over a subpage that closes with it: the parent's snapshot stays the top one. */
 static void lvh_slide_local(int dir) {
     void *ghost;
     if (!dir || !lvh.bitmap || lvh.asleep || lvh.full) return;
@@ -1103,9 +1104,9 @@ static void lvh_slide_local(int dir) {
         lvh_ghost_drop();
         ghost = lvh_snap_fb((void *)0);
         if (!ghost) return;
-        lvh_lstack_push(ghost);
+        if (dir != 3) lvh_lstack_push(ghost);
         lvh.slide.ghost = ghost;
-        lvh.slide.own_ghost = 0;
+        lvh.slide.own_ghost = dir == 3;
         lvh.slide.push = 1;
         lvh.slide.ledge = 0;
         lvh.slide.ledge_at = 0;

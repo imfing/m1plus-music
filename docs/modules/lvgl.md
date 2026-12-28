@@ -465,7 +465,7 @@ can update without interrupting a press. Step buttons require release on the sam
   Folder Picker (`lvlupick_open`) and Cover/Lyrics/Artist Photo search (`lvonlineart_open*`).
 - **Wi-Fi, Bluetooth, Subsonic & EQ (`patch/lvwifi.c`, `patch/lvbt.c`, `patch/lvndsrv.c`, `patch/lvpeq.c`,
   `patch/lvgl/lvpeq_draw.c`)**: single-window suites with scan spinners, `lvkb` forms, live PEQ curve
-  (`LVC_CUST_PEQGRAPH`), 10-band faders (`LVC_CUST_TENBAND`) and AutoEq.
+  (`LVC_CUST_PEQGRAPH`), band faders (`LVC_CUST_FADERS`) and AutoEq.
 
 ## Control Center
 

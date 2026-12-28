@@ -9,7 +9,7 @@
  * then the playback loop's 0x42920c, again at each file) while its Equalizer switch is on, and deletes it when the switch
  * goes off; peq_seteq_flag keeps it in the chain with the switch off (eq_off). 0x42920c then sends GAIN SET (0x40001d00) for channels 0..7
  * with stock's ten gains (0xb1200c, dB): channel 0 rereads the state record (PEQ_STATE) and plays its curve, the file's
- * preset or the 10-Band EQ's gains and preamp (the record's, not stock's) as peaking bands, through the engine's 20 ms ramp. Control runs on the playback loop, never
+ * preset or a built-in curve (the record's, not stock's) with the record's tone, through the engine's 20 ms ramp. Control runs on the playback loop, never
  * in the PCM callback. The kill switch (PEQ_KILL, read at each open) passes everything through.
  *
  * Filter memory across a gapless join (the idea and the guards are q2-pod's, issue #137; the trigger is this player's):
@@ -51,7 +51,7 @@ _Static_assert(__builtin_offsetof(af_instance, mul) == 40, "multiplier ABI");
 
 /* mpctx (0xafb030, as the rate gates read it: lw -0x4fd0 from lui 0xb0), its sh_audio (+0x2c), the codec (+4) and
  * the codec's name (+0x3d0) and driver (+0x3e0), as "Selected audio codec" prints them (0x47fc40). The ten gains
- * mcl-seteq parses (0xb1200c) are no longer read (the 10-Band EQ plays the record's gains). Pinned by tools/mod_player.py. */
+ * mcl-seteq parses (0xb1200c) are no longer read (a curve is the record's). Pinned by tools/mod_player.py. */
 #define MPCTX (*(char *volatile *)0xafb030u)
 #define AO_OFFSET \
     8 /* mpctx->audio_out: the ao driver's table (playing_audio_pts at 0x430494 reads it from here, 0x4268ac) */
@@ -80,7 +80,7 @@ typedef struct {
 /* The memory of the instance that just ended, in the payload's .data (no .bss here; one writer: the playback thread). */
 #define CARRY_MS 3000 /* older than this (a stop, a pause, the album's end) would only ring into an unrelated start */
 static struct {
-    double z[PEQ_CHANNELS][PEQ_BANDS][2];
+    double z[PEQ_CHANNELS][PEQ_SLOTS][2];
     peq_preset preset;
     stereo_carry st_mem;
     xfade_carry xf_mem;
@@ -128,7 +128,7 @@ static void leave(player_state *s) {
     if (s->dsp.channels) {
         carry.eq = !s->dsp.current.bypass && !s->dsp.ramp && !s->dsp.waiting;
         for (int ch = 0; ch < PEQ_CHANNELS; ++ch)
-            for (int b = 0; b < PEQ_BANDS; ++b)
+            for (int b = 0; b < PEQ_SLOTS; ++b)
                 for (int k = 0; k < 2; ++k)
                     if (!__builtin_isfinite(s->dsp.current.z[ch][b][k])) carry.eq = 0;
         if (carry.eq) {
@@ -212,13 +212,11 @@ static void tap(const af_data *d) {
                  ao_delay_us());
 }
 
-/* What plays: the record's preset (PEQ_FILE), or the 10-Band EQ's ten gains and preamp (none readable: Flat, Auto). */
+/* What plays: the record's preset and its tone (none readable: Flat, Auto). */
 static void effective(peq_preset *p) {
     peq_state s;
-    if (peq_state_load(&s) && s.mode == PEQ_FILE)
-        *p = s.preset;
-    else
-        peq_tenband(p, s.gain, s.preamp);
+    peq_state_load(&s);
+    peq_playing(&s, p);
     if (eq_off) p->bypass = 1; /* stock's switch is off: no curve (the engine ramps in and out of bypass) */
 }
 

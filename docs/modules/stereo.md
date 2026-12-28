@@ -98,16 +98,16 @@ rows). Choosing the level already set writes nothing. Both are Settings Files ro
 the effective record `playback-stereo` is derived and not listed, and Reset All Settings removes it with
 the folder.
 
-`stereo_sync(output, notify)` (`patch/stereoset.c`) computes the effective state: mono = the setting on
+`stereo_sync(output)` (`patch/stereoset.c`) computes the effective state: mono = the setting on
 every output; crossfeed = the setting when `peqout_current()` is Headphones (jacks and Bluetooth), 0 on
 Line Out and USB DAC. It compares with the record on disk and writes it whole only when it differs, so
-both off with no record writes nothing. After a write with `notify` it calls
-`set_equalizer_value(equalizer_mode)`; the record is always in place before that call. A failed write
-leaves the state dirty and the next call retries. A busy flag keeps two threads from writing at once.
+both off with no record writes nothing. It returns 1 after a write, and the caller then tells the player
+with `set_equalizer_value(equalizer_mode)`. A failed write leaves the state dirty and the next call
+retries. A busy flag keeps two threads from writing at once.
 
-**Where it runs:** at the top of `peqout_sync` (after its kill-switch check), so only where peqout
-already runs: the status bar timer (`notify` 1, within a second of a jack or DAC change), stock's
-`save_start_player` and `mclStartPlayer` hooks (`notify` 0, player thread) and the Equalizer page. No
+**Where it runs:** in `peqout_sync` before the EQ record, with one reread for both, so only where peqout
+already runs: the status bar timer (`notify` 1, within a second of a jack or DAC change), the Equalizer
+page (`notify` 1) and stock's `save_start_player` and `mclStartPlayer` hooks (`notify` 0). No
 new hook, timer or boot work. With `notify` 0 the record is written and no command is sent, since the
-player reads it at REINIT. A setting change calls it with `notify` 1 on the UI thread. With the kill
+player reads it at REINIT. A setting change calls it on the UI thread and tells the player. With the kill
 switch present nothing is written or sent; the dirty state is applied once it is gone.

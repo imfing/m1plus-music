@@ -108,7 +108,7 @@ typedef struct {
     const char *hide_word; /* translated "Hide" for password fields (NULL: fallback "Hide") */
     int (*playing)(void); /* 1 while audio is actively playing (animates row equalizer bars) */
     int (*has_now)(void); /* 1 when a track or radio station is active (enables navbar Now Playing) */
-    void (*slide)(int dir); /* internal view push (+1) / pop (-1) full-screen slide; +2/-2 snapshot stack only */
+    void (*slide)(int dir); /* a view in the page: +1 push, -1 pop, +3 replace; +2 / -2 its parent's snapshot only */
     void (*edge)(int x); /* interactive internal left-edge drag: >=0 px offset, -1 cancel, -2 commit pop */
     lvu_morph morph; /* non-NULL under: hero cover morph from (x, y, side) on lower page */
     int h; /* 0 or LVU_H (450 under status bar), or LVU_FS_H (480 fullscreen) */
@@ -364,7 +364,7 @@ void lvl_cover_ready(int item);
 
 /* ---------------------------------------------------------------------------
  * The menus of the lists, the album page and Now Playing: patch/lvgl/lvmenu.c. A row taken makes the action `ask` with the
- * row's id, the row menu's (LVM_ROW) also the one that is closed, with LVM_NONE.
+ * row's id, the row menu's (LVM_ROW) and an alert's also when it is closed, with LVM_NONE.
  */
 #define LVM_NONE (-1)
 #define LVM_ROW 60 /* (below LVD_PLAY, above every page's own) */
@@ -881,11 +881,11 @@ int lvst_row_box(int row, int *x, int *y, int *side); /* ranking row art box on 
  * The LVGL Settings / Grouped Cards view (patch/lvgl/lvcard.c, stock side patch/lvset.c and feature pages):
  *   Powers Settings, Pickers, Sliders (Brightness, Volume, Max/Boot Vol, Balance, Crossfade),
  *   Wi-Fi Transfer (Hero + QR), Battery History, Playlist Cover, Lock Wallpaper, Software Update,
- *   Text Readers, Wi-Fi, Bluetooth, Subsonic Server, and Equalizer / PEQ / 10-Band EQ.
+ *   Text Readers, Wi-Fi, Bluetooth, Subsonic Server, and Equalizer.
  */
 enum {
     LVC_TAP = 210, /* arg: item index tapped (or item | LVC_INFO_BIT for info button, item | LVC_EYE_BIT for eye) */
-    LVC_SLIDE, /* arg: (item << 12) | (val & 0xFFF): continuous drag update */
+    LVC_SLIDE, /* arg: (item << 12) | (val & 0xFFF): continuous drag update, or a held -/+ */
     LVC_SLIDE_END, /* arg: (item << 12) | (val & 0xFFF): final value on release or -/+ button */
     LVC_SEG_ACT, /* arg: (item << 8) | seg_idx: segmented control tap */
     LVC_RIGHT, /* navbar right button (Now Playing or custom right pill) */
@@ -893,7 +893,8 @@ enum {
     LVC_BACK, /* navbar Back button (page decides whether to pop internal stack or call lvh_back) */
     LVC_BACK_POP, /* left-edge swipe pop when model->can_edge_pop is set */
     LVC_NUMPAD_DONE, /* arg: keypad tag; read result via lvc_numpad_result() */
-    LVC_NUMPAD_CANCEL /* arg: keypad tag */
+    LVC_NUMPAD_CANCEL, /* arg: keypad tag */
+    LVC_HOLD /* arg: the row held RM_LONG_MS, when model->hold takes it */
 };
 #define LVC_INFO_BIT 0x4000
 #define LVC_EYE_BIT 0x2000
@@ -903,7 +904,7 @@ enum {
     LVC_ROW = 0, /* grouped card row (52 px, or 60 px when sub non-empty) */
     LVC_HDR, /* section header above a card */
     LVC_NOTE, /* wrapping note (left or centered) */
-    LVC_GAP, /* vertical spacer between cards */
+    LVC_GAP, /* vertical spacer between cards (max_v: its height, 0 the usual) */
     LVC_SLIDER, /* interactive capsule slider card (tail = LVC_SL_*) */
     LVC_HERO, /* centered rounded icon + title + wrapping text, or QR matrix when qr != NULL */
     LVC_BIGCARD, /* tall 60 px card with large centered bold text */
@@ -932,7 +933,9 @@ enum {
     LVC_SL_PLAIN = 0, /* label + right value + horizontal capsule slider */
     LVC_SL_BRIGHT, /* small sun + horizontal capsule slider + large sun */
     LVC_SL_STEPPER, /* big centered value + (- slider +), center zero mark when LVC_F_CENTER */
-    LVC_SL_VOLUME /* big 48 px number + sub info + 44 px speaker capsule + optional max tick (step) */
+    LVC_SL_VOLUME, /* big 48 px number + sub info + 44 px speaker capsule + optional max tick (step) */
+    LVC_SL_SLIM, /* LVC_SL_PLAIN in a row's height; the value in a pill while it is dragged */
+    LVC_SL_FINE /* LVC_SL_SLIM with - / + at its ends: one step each, held they repeat; a drag moves five steps at a time */
 };
 
 enum {
@@ -943,8 +946,8 @@ enum {
     LVC_CUST_PLCOV, /* Playlist Cover 6-thumbnail grid */
     LVC_CUST_LOCKWP, /* Lock Screen Wallpaper 3-column grid */
     LVC_CUST_UPDATE, /* Software Update fixed-position hero/pills + download modal popup */
-    LVC_CUST_PEQGRAPH, /* PEQ / 10-Band frequency response curve */
-    LVC_CUST_TENBAND, /* 10-Band vertical fader bank */
+    LVC_CUST_PEQGRAPH, /* Equalizer frequency response curve */
+    LVC_CUST_FADERS, /* Equalizer vertical faders, one per band */
     LVC_CUST_SONGHEAD /* Get Info: the cover with the title, artist and album beside it */
 };
 
@@ -963,7 +966,8 @@ enum {
     LVC_F_CARD = 1 << 11, /* draw card surface behind LVC_CUSTOM or LVC_TEXT */
     LVC_F_NOTAP = 1 << 12, /* non-interactive row (no press highlight) */
     LVC_F_NOSEP = 1 << 13, /* suppress hairline below this item */
-    LVC_F_VALTAP = 1 << 14, /* LVC_SL_PLAIN: top label/value header taps via LVC_TAP | LVC_VAL_BIT */
+    LVC_F_VALTAP = 1
+        << 14, /* LVC_SL_PLAIN, _SLIM, _FINE: a tap on the label or value is LVC_TAP | LVC_VAL_BIT; LVC_CUSTOM: the card taps as a row */
     LVC_F_TICKS = 1 << 15 /* LVC_SL_PLAIN: tick dots and min/max end labels (Crossfade Duration) */
 };
 
@@ -998,6 +1002,7 @@ typedef struct {
     const lvu_nav *nav; /* optional custom navbar buttons (replaces default back/right when nnav > 0) */
     int nnav;
     int title_end; /* where navbar title ends when nav is used */
+    int (*hold)(int i); /* 1: row i has a menu, asked for with LVC_HOLD (NULL: no row has) */
 } lvc_model;
 
 enum {
@@ -1027,10 +1032,11 @@ const char *lvc_numpad_result(int *neg, int *khz);
 
 extern const lvu_view lvc_view;
 void lvc_give(const lvc_model *m, int off);
-void lvc_reload(const lvc_model *m, int off, int slide_dir); /* slide_dir: -1 pop, 0 none, +1 push */
+void lvc_reload(const lvc_model *m, int off, int slide_dir); /* slide_dir: 0 the same view, or lvu_host.slide's */
 void lvc_redraw(void);
 int lvc_off(void);
 void lvc_scroll_to(int off);
+void lvc_show_item(int i); /* item i in the middle of the view, unless all of it shows already */
 int lvc_custom_busy(void);
 int lvc_shade(void);
 /* 0..255 opacity of a card-page fullscreen overlay scrim (e.g. Software Update popup) */ /* 1 while dragging a slider or custom control */
@@ -1108,14 +1114,20 @@ typedef struct {
     int n; /* number of samples (<= LVC_PEQ_GRAPH_MAX) */
     int range; /* 12, 18, or 24 dB */
     int band_x; /* >= 0: vertical highlight x fraction (0..256) of active band */
+    const float *base; /* n samples of a second curve, drawn grey under the first; NULL none */
+    int mini; /* no labels: the Equalizer page's small graph */
+    int dim; /* the curve in grey: the Equalizer is off */
 } lvc_peqgraph_data;
 
+#define LVC_FADERS 10
+
 typedef struct {
-    signed char gain[10]; /* half-dB units: -24..+24 (-12.0..+12.0 dB in 0.5 dB steps) */
-    const char *freq[10]; /* "31", "62", ..., "16k" */
-    int active; /* -1 none, else 0..9 */
-    const char *region; /* e.g. "Sub-bass · 62 Hz · +3 dB" */
-} lvc_tenband_data;
+    short gain[LVC_FADERS]; /* tenths of a dB; past +-12 dB the thumb stays at the end. A drag moves in half dB */
+    char freq[LVC_FADERS][8]; /* "31", "1.1k" */
+    int n; /* faders shown, 1..LVC_FADERS */
+    int active; /* -1 none, else the one dragged */
+    const char *region; /* e.g. "Sub bass · 63 Hz · +3 dB" */
+} lvc_faders_data;
 
 /* Fullscreen software pixel-canvas view (patch/lvgl/lvpix.c): Tape, Vinyl, VU Meter (and future Pod View).
  * Draws a caller-owned RGBA8888 frame buffer on dirty rects, plus optional LVGL single-line ellipsis labels,

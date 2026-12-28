@@ -2,7 +2,8 @@
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * The parser, the RBJ designs, Auto preamp and the ramped engine are q2-pod's patch/peq.c (Copyright (c) 2026 Diamond Bond,
- * MIT licence), kept as it has them; the state record and the graphic EQ preset are this project's.
+ * MIT licence), kept as it has them but for a preamp of one side alone (Auto here); the state record, the tone and the graphic EQ
+ * preset are this project's.
  */
 #include "peq.h"
 #ifndef PEQ_PLAYER
@@ -28,9 +29,14 @@ static int valid_band(const peq_band *b) {
            between(b->gain, -24, 24) && between(b->q, 0.1, 10);
 }
 
+static int valid_tone(int bass, int treble) {
+    return bass >= -PEQ_TONE_MAX && bass <= PEQ_TONE_MAX && treble >= -PEQ_TONE_MAX && treble <= PEQ_TONE_MAX;
+}
+
 int peq_valid(const peq_preset *p) {
     if (!p || p->count < 0 || p->count > PEQ_BANDS || (p->bypass != 0 && p->bypass != 1) ||
-        !between(p->preamp, -60, 24) || !between(p->balance, -12, 12) || (unsigned)p->automatic > 2)
+        !between(p->preamp, -60, 24) || !between(p->balance, -12, 12) || (unsigned)p->automatic > 2 ||
+        !valid_tone(p->bass, p->treble))
         return 0;
     for (int i = 0; i < p->count; ++i)
         if (!valid_band(&p->bands[i])) return 0;
@@ -80,6 +86,7 @@ int peq_parse(const char *text, unsigned size, peq_preset *out, peq_error *error
     unsigned skipped =
         0; /* the lines left out: a command, a filter type or a channel the engine does not have (docs/modules/peq.md "The parser") */
     double side[4] = {0}; /* Preamp under Channel: L or R */
+    int given = 0; /* the sides a Preamp was for: 1 left, 2 right */
     if (size > PEQ_FILE_LIMIT) return error_at(error, 1, "file exceeds 16384 bytes");
     if (size >= 3 && (unsigned char)text[0] == 239 && (unsigned char)text[1] == 187 && (unsigned char)text[2] == 191)
         pos = 3;
@@ -142,6 +149,7 @@ int peq_parse(const char *text, unsigned size, peq_preset *out, peq_error *error
                 p.preamp += gain;
             else
                 side[scope] += gain;
+            given |= scope == 1 ? 3 : scope - 1;
             preamp_line = line;
             continue;
         }
@@ -232,7 +240,8 @@ int peq_parse(const char *text, unsigned size, peq_preset *out, peq_error *error
     p.balance = side[3] - side[2];
     if (!between(p.preamp, -60, 24)) return error_at(error, preamp_line, "summed preamp outside -60..24 dB");
     if (!between(p.balance, -12, 12)) return error_at(error, preamp_line, "L/R preamp differ by more than 12 dB");
-    p.automatic = preamp_line ? 2 : 1; /* the file's preamp; without one, Auto */
+    p.automatic = given == 3 ? 2 : 1; /* the file's preamp; without one for both sides Auto, with the balance */
+    if (p.automatic == 1) p.preamp = 0;
     *out = p; /* Commit only after the complete file validates. */
     if (error) {
         error->line = 0;
@@ -262,31 +271,21 @@ int peq_import_file(const char *path, peq_preset *out, peq_error *error) {
 static int state_valid(const peq_state *s) {
     unsigned n = 0;
     while (n < PEQ_NAME && s->name[n]) ++n;
-    if (!((s->mode == PEQ_TENBAND_MODE || s->mode == PEQ_FILE) && n < PEQ_NAME && peq_valid(&s->preset))) return 0;
-    if (s->curve < 0 || s->curve >= PEQ_CURVES || s->preamp < PEQ_PREAMP_AUTO || s->preamp > PEQ_GAIN_MAX) return 0;
-    for (int i = 0; i < PEQ_TENBAND; ++i)
-        if (!between(s->gain[i], -PEQ_GAIN_MAX, PEQ_GAIN_MAX) || !between(s->custom[i], -PEQ_GAIN_MAX, PEQ_GAIN_MAX))
-            return 0;
-    return 1;
+    return (s->mode == PEQ_BUILTIN || s->mode == PEQ_FILE) && s->curve >= 0 && s->curve < PEQ_CURVES && n < PEQ_NAME &&
+           (unsigned)s->edited <= 1 && valid_tone(s->bass, s->treble) && peq_valid(&s->preset) && peq_valid(&s->custom);
 }
 
-/* The record 1.8.1 shipped (M1PEQ02, 1160 bytes): the same fields with 30 bands. Read once and saved as PEQ_MAGIC on the next
- * save, so an update keeps each output's choice. Temporary: drop it a few releases after 1.8.1. */
-#define PEQ_MAGIC_02 "M1PEQ02"
-#define PEQ_BANDS_02 30
+/* The record 1.9 .. 1.13 shipped (M1PEQ03, 2248 bytes): a curve is ten gains and a preamp, Custom's kept beside what plays, and there is
+ * no tone. Read once and saved as PEQ_MAGIC on the next save, so an update keeps each output's choice. Temporary: drop it a few
+ * releases after 1.13. */
+#define PEQ_MAGIC_03 "M1PEQ03"
 typedef struct {
     int mode;
-    struct {
-        int count, bypass;
-        double preamp;
-        peq_band bands[PEQ_BANDS_02];
-        double balance;
-        int automatic, spare;
-    } preset;
+    peq_preset preset;
     char name[PEQ_NAME];
     int curve, preamp;
     float gain[PEQ_TENBAND], custom[PEQ_TENBAND];
-} peq_state_02;
+} peq_state_03;
 
 static int magic_is(const char *have, const char *want) {
     for (unsigned i = 0; i < 8; ++i)
@@ -294,26 +293,28 @@ static int magic_is(const char *have, const char *want) {
     return 1;
 }
 
-static void state_from_02(const peq_state_02 *o, peq_state *s) {
+/* 0: out of 1.13's own ranges, which peq_tenband would quietly bring back in; s is as it was. state_valid checks the rest. */
+static int state_from_03(const peq_state_03 *o, peq_state *s) {
+    if (!peq_valid(&o->preset) || o->preamp < PEQ_PREAMP_AUTO || o->preamp > PEQ_GAIN_MAX) return 0;
+    for (int i = 0; i < PEQ_TENBAND; ++i)
+        if (!between(o->gain[i], -PEQ_GAIN_MAX, PEQ_GAIN_MAX) || !between(o->custom[i], -PEQ_GAIN_MAX, PEQ_GAIN_MAX))
+            return 0;
     s->mode = o->mode;
-    s->preset.count = o->preset.count;
-    s->preset.bypass = o->preset.bypass;
-    s->preset.preamp = o->preset.preamp;
-    memcpy(s->preset.bands, o->preset.bands, sizeof(o->preset.bands));
-    s->preset.balance = o->preset.balance;
-    s->preset.automatic = o->preset.automatic;
-    s->preset.spare = o->preset.spare;
-    memcpy(s->name, o->name, sizeof(s->name));
     s->curve = o->curve;
-    s->preamp = o->preamp;
-    memcpy(s->gain, o->gain, sizeof(s->gain));
-    memcpy(s->custom, o->custom, sizeof(s->custom));
+    memcpy(s->name, o->name, sizeof(s->name));
+    if (o->mode == PEQ_FILE)
+        s->preset = o->preset;
+    else
+        peq_tenband(&s->preset, o->gain, o->preamp);
+    peq_tenband(&s->custom, o->custom, o->curve == PEQ_CUSTOM ? o->preamp : PEQ_PREAMP_AUTO);
+    return 1;
 }
 
 static void state_none(peq_state *s) {
+    static const float flat[PEQ_TENBAND];
     memset(s, 0, sizeof(*s));
-    peq_default(&s->preset);
-    s->preamp = PEQ_PREAMP_AUTO; /* none readable: Flat (the zeros), Auto */
+    peq_tenband(&s->preset, flat, PEQ_PREAMP_AUTO);
+    s->custom = s->preset;
 }
 
 int peq_state_load_from(const char *path, peq_state *s) {
@@ -324,7 +325,7 @@ int peq_state_load_from(const char *path, peq_state *s) {
         } cur;
         struct {
             char magic[8];
-            peq_state_02 s;
+            peq_state_03 s;
         } old;
     } file;
     char extra;
@@ -338,16 +339,19 @@ int peq_state_load_from(const char *path, peq_state *s) {
     if (!ok) return 0;
     if (n == sizeof(file.cur) && magic_is(file.cur.magic, PEQ_MAGIC))
         *s = file.cur.s;
-    else if (n == sizeof(file.old) && magic_is(file.old.magic, PEQ_MAGIC_02) && file.old.s.preset.count >= 0 &&
-             file.old.s.preset.count <= PEQ_BANDS_02)
-        state_from_02(&file.old.s, s);
-    else
+    else if (n != sizeof(file.old) || !magic_is(file.old.magic, PEQ_MAGIC_03) || !state_from_03(&file.old.s, s))
         return 0;
     if (state_valid(s)) return 1;
     state_none(s);
     return 0;
 }
 int peq_state_load(peq_state *s) { return peq_state_load_from(PEQ_STATE, s); }
+
+void peq_playing(const peq_state *s, peq_preset *p) {
+    *p = s->preset;
+    p->bass = s->bass;
+    p->treble = s->treble;
+}
 
 #ifndef PEQ_PLAYER
 /* PEQ_MAGIC then the record, fsynced under path.tmp and renamed over path (demo only; peq_state_save is PEQ_STATE: the file the player reads). */
@@ -385,45 +389,51 @@ static void level(peq_engine *e, double gain, double balance) {
 }
 
 /* RBJ peaking and Q-form shelves. All design work is outside the PCM callback. */
+static peq_coeff design(const peq_band *b, int rate) {
+    double a = pow(10, b->gain / 40), w = 6.283185307179586 * b->frequency / rate;
+    double c = cos(w), alpha = sin(w) / (2 * b->q), r = 2 * __builtin_sqrt(a) * alpha;
+    double b0, b1, b2, a0, a1, a2;
+    if (!b->type) {
+        b0 = 1 + alpha * a;
+        b1 = -2 * c;
+        b2 = 1 - alpha * a;
+        a0 = 1 + alpha / a;
+        a1 = -2 * c;
+        a2 = 1 - alpha / a;
+    } else if (b->type == 1) {
+        b0 = a * ((a + 1) - (a - 1) * c + r);
+        b1 = 2 * a * ((a - 1) - (a + 1) * c);
+        b2 = a * ((a + 1) - (a - 1) * c - r);
+        a0 = (a + 1) + (a - 1) * c + r;
+        a1 = -2 * ((a - 1) + (a + 1) * c);
+        a2 = (a + 1) + (a - 1) * c - r;
+    } else {
+        b0 = a * ((a + 1) + (a - 1) * c + r);
+        b1 = -2 * a * ((a - 1) + (a + 1) * c);
+        b2 = a * ((a + 1) + (a - 1) * c - r);
+        a0 = (a + 1) - (a - 1) * c + r;
+        a1 = 2 * ((a - 1) - (a + 1) * c);
+        a2 = (a + 1) - (a - 1) * c - r;
+    }
+    return (peq_coeff){b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
+}
+
 int peq_compile(const peq_preset *p, int rate, peq_engine *out) {
     peq_engine e;
     memset(&e, 0, sizeof(e));
     if (!peq_valid(p) || rate < 8000 || rate > 384000) return 0;
+    const peq_band tone[PEQ_TONE] = {{1, 1, PEQ_BASS_HZ, p->bass / 10.0, PEQ_TONE_Q},
+                                     {1, 2, PEQ_TREBLE_HZ, p->treble / 10.0, PEQ_TONE_Q}};
     level(&e, pow(10, p->preamp / 20), p->balance);
     e.bypass = p->bypass;
-    for (int i = 0; i < PEQ_BANDS; ++i) {
+    for (int i = 0; i < PEQ_SLOTS; ++i) {
+        const peq_band *b = i < PEQ_TONE ? &tone[i] : &p->bands[i - PEQ_TONE];
         e.c[i].b0 = 1;
-        if (i >= p->count || !p->bands[i].enabled || !p->bands[i].gain) continue;
+        if (i >= PEQ_TONE + p->count || !b->enabled || !b->gain) continue;
         e.used = i + 1;
-        if (p->bands[i].enabled > 1) e.only[i] = p->bands[i].enabled - 1;
-        const peq_band *b = &p->bands[i];
+        if (b->enabled > 1) e.only[i] = b->enabled - 1;
         if (b->frequency >= rate * 0.5) continue; /* not representable at this rate; skip only this band */
-        double a = pow(10, b->gain / 40), w = 6.283185307179586 * b->frequency / rate;
-        double c = cos(w), alpha = sin(w) / (2 * b->q), r = 2 * __builtin_sqrt(a) * alpha;
-        double b0, b1, b2, a0, a1, a2;
-        if (!b->type) {
-            b0 = 1 + alpha * a;
-            b1 = -2 * c;
-            b2 = 1 - alpha * a;
-            a0 = 1 + alpha / a;
-            a1 = -2 * c;
-            a2 = 1 - alpha / a;
-        } else if (b->type == 1) {
-            b0 = a * ((a + 1) - (a - 1) * c + r);
-            b1 = 2 * a * ((a - 1) - (a + 1) * c);
-            b2 = a * ((a + 1) - (a - 1) * c - r);
-            a0 = (a + 1) + (a - 1) * c + r;
-            a1 = -2 * ((a - 1) + (a + 1) * c);
-            a2 = (a + 1) + (a - 1) * c - r;
-        } else {
-            b0 = a * ((a + 1) + (a - 1) * c + r);
-            b1 = -2 * a * ((a - 1) + (a + 1) * c);
-            b2 = a * ((a + 1) + (a - 1) * c - r);
-            a0 = (a + 1) - (a - 1) * c + r;
-            a1 = 2 * ((a - 1) - (a + 1) * c);
-            a2 = (a + 1) - (a - 1) * c - r;
-        }
-        e.c[i] = (peq_coeff){b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
+        e.c[i] = design(b, rate);
     }
     *out = e;
     return 1;
@@ -460,10 +470,21 @@ static double peak(const peq_engine *e, const peq_preset *p, int rate) {
 }
 
 /* The player's engine: Auto (1) takes the cut for this rate's own response, from the coefficients
- * just designed, in place of the saved number. */
+ * just designed, in place of the saved number. A given preamp was made for the preset alone: what the
+ * tone adds to the peak comes off it, so a boost on top of a corrected headphone does not clip. */
 static int prepare(const peq_preset *p, int rate, peq_engine *e) {
     if (!peq_compile(p, rate, e)) return 0;
-    if (p->automatic == 1) level(e, pow(peak(e, p, rate), -0.5), p->balance);
+    if (p->automatic == 1) {
+        level(e, pow(peak(e, p, rate), -0.5), p->balance);
+    } else if (p->bass > 0 || p->treble > 0) {
+        double all = peak(e, p, rate), alone;
+        peq_coeff tone[PEQ_TONE];
+        memcpy(tone, e->c, sizeof(tone));
+        for (int i = 0; i < PEQ_TONE; ++i) e->c[i] = (peq_coeff){1, 0, 0, 0, 0};
+        alone = peak(e, p, rate);
+        memcpy(e->c, tone, sizeof(tone));
+        if (all > alone) level(e, pow(10, p->preamp / 20) * pow(alone / all, 0.5), p->balance);
+    }
     return 1;
 }
 
@@ -522,7 +543,7 @@ static double sample(peq_engine *e, const int *list, int n, double x, int ch) {
 void peq_process(peq_dsp *d, float *audio, unsigned frames) {
     if (!audio || d->channels < 1 || d->channels > PEQ_CHANNELS) return;
     if (d->current.bypass && !d->ramp && !d->waiting) return; /* steady bypass leaves the whole block untouched */
-    int cur[PEQ_BANDS], nxt[PEQ_BANDS], nc = live(&d->current, cur), nn = d->ramp ? live(&d->next, nxt) : 0;
+    int cur[PEQ_SLOTS], nxt[PEQ_SLOTS], nc = live(&d->current, cur), nn = d->ramp ? live(&d->next, nxt) : 0;
     for (unsigned i = 0; i < frames; ++i) {
         if (!d->ramp && d->waiting) {
             d->next = d->pending;
@@ -564,8 +585,8 @@ void peq_process(peq_dsp *d, float *audio, unsigned frames) {
 /* Stock's genre curves, dB per band: the rows 4..11 of the 12 x 10 float table demo's reset_user_eq copies (0x4d8cfc: memcpy of
  * 0x1e0 bytes from 0x74fbac, each entry then stored +6 into the user table 0xa10cf8 for set_equalizer_value), in the order of the
  * name table at 0x980e30 (eq_pop, eq_rock, eq_dance, eq_blues, eq_metal, eq_vocal, eq_classical, eq_jazz). Rows 0..3 (None and
- * Custom 1..3) are all zero. Read from the V2.1 demo; docs/modules/peq.md "10-Band EQ". Flat is zero, Custom is the record's. */
-static const float curves[PEQ_CURVES][PEQ_TENBAND] = {
+ * Custom 1..3) are all zero. Read from the V2.1 demo; docs/modules/peq.md "Built-in curves". Flat is zero. */
+static const float curves[PEQ_CUSTOM][PEQ_TENBAND] = {
     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, /* Flat */
     {3, 1, 0, -2, -4, -4, -2, 0, 1, 2}, /* Pop */
     {-2, 0, 2, 4, -2, -2, 0, 0, 4, 4}, /* Rock */
@@ -575,26 +596,25 @@ static const float curves[PEQ_CURVES][PEQ_TENBAND] = {
     {-4, 0, 2, 1, 0, 0, 0, 0, -4, -6}, /* Vocal */
     {0, 3, 3, 2, 0, 0, 0, 0, 1, 1}, /* Classical */
     {0, 0, 0, 2, 2, 2, 0, 1, 2, 2}, /* Jazz */
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, /* Custom: the record's */
 };
-void peq_curve_gains(const peq_state *s, int curve, float *out) {
-    const float *g = curve == PEQ_CUSTOM                ? s->custom
-                     : curve >= 0 && curve < PEQ_CURVES ? curves[curve]
-                                                        : curves[PEQ_FLAT];
-    for (int i = 0; i < PEQ_TENBAND; ++i) out[i] = g[i];
-}
 void peq_set_curve(peq_state *s, int curve) {
     if (curve < 0 || curve >= PEQ_CURVES) curve = PEQ_FLAT;
+    s->mode = PEQ_BUILTIN;
     s->curve = curve;
-    peq_curve_gains(s, curve, s->gain);
+    s->edited = 0;
+    memset(s->name, 0, sizeof(s->name));
+    if (curve == PEQ_CUSTOM)
+        s->preset = s->custom;
+    else
+        peq_tenband(&s->preset, curves[curve], PEQ_PREAMP_AUTO);
 }
 
-/* the preset page's Auto preamp: what the player plays this preset at with at rate */
-/* The preamp, linear, of channel 0 as the player applies it at rate (Auto: this rate's own cut; the file's Preamp otherwise); 1 when the preset does not compile. */
+/* The preamp, linear, as the player applies it at rate to both sides (Auto: this rate's own cut; the file's Preamp otherwise), without the balance: that turns only the
+ * other side down, so it is the louder one's. 1 when the preset does not compile. */
 double peq_preamp_gain(const peq_preset *p, int rate) {
     peq_engine *e = calloc(1, sizeof *e);
     double g = 1;
-    if (e && prepare(p, rate, e)) g = e->gain[0];
+    if (e && prepare(p, rate, e)) g = e->gain[0] > e->gain[1] ? e->gain[0] : e->gain[1];
     free(e);
     return g;
 }

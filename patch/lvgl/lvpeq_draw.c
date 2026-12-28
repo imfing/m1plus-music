@@ -1,10 +1,7 @@
-/* Native LVGL custom card renderers for Equalizer / PEQ / 10-Band EQ (docs/modules/lvgl.md, docs/modules/peq.md):
- *   - LVC_CUST_PEQGRAPH: frequency-response curve card (20 Hz..20 kHz log grid, translucent fill, anti-aliased
- *     polyline, optional active band vertical highlight & curve dot).
- *   - LVC_CUST_TENBAND: interactive 10-Band vertical fader bank card (-12..+12 dB, center-out accent fill,
- *     live region header, crisp thumbs, frequency labels, column-locked touch/drag).
- *
- * Includes ONLY "lvcore.h" (zero stock headers). Registered via lvc_peq_init().
+/* The Equalizer's own cards on the LVGL card view (docs/modules/peq.md, docs/modules/lvgl.md):
+ *   - LVC_CUST_PEQGRAPH: the frequency response (20 Hz..20 kHz log grid, translucent fill, anti-aliased polyline), with the preset
+ *     alone in grey under it and a mark on one band; the small one has no labels.
+ *   - LVC_CUST_FADERS: up to ten vertical faders, one per band (+-12 dB, a drag anywhere in a column).
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
@@ -13,15 +10,13 @@
 #define VPEQ_MINUS "\xe2\x88\x92" /* U+2212 */
 #define VPEQ_W 0.032f /* critically damped preset-transition spring, per ms (~180 ms settle) */
 
-static const char *const vpeq_def_freq[10] = {"31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"};
-
 static struct {
     int drag_col;
     int drag_gain;
     int gr_ready, gr_anim, gr_n;
     float gr_db[LVC_PEQ_GRAPH_MAX], gr_to[LVC_PEQ_GRAPH_MAX], gr_v[LVC_PEQ_GRAPH_MAX];
-    int tb_ready, tb_anim;
-    float tb_g[10], tb_to[10], tb_v[10];
+    int tb_ready, tb_anim; /* tb_ready: how many faders tb_* holds */
+    float tb_g[LVC_FADERS], tb_to[LVC_FADERS], tb_v[LVC_FADERS];
 } vpeq_s = {.drag_col = -1};
 
 static int vpeq_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -35,7 +30,7 @@ static unsigned vpeq_grid_col(void) { return lvu_host.light ? 0xE5E5EA : 0x2F2F3
 static unsigned vpeq_zero_col(void) { return lvu_host.light ? 0xC7C7CC : 0x48484C; }
 
 /* ---------------------------------------------------------------------------
- * LVC_CUST_PEQGRAPH: frequency-response curve card (recommended height 136 px)
+ * LVC_CUST_PEQGRAPH
  */
 static int vpeq_db_y(float db, int range, int py0, int ph) {
     float half = (float)ph * 0.5f;
@@ -45,15 +40,37 @@ static int vpeq_db_y(float db, int range, int py0, int ph) {
     return vpeq_clamp(yi, py0 + 1, py0 + ph - 2);
 }
 
+static void vpeq_polyline(lv_layer_t *l, const float *db, int n, int range, int px0, int py0, int pw, int ph,
+                          unsigned colour, int width) {
+    lv_draw_line_dsc_t ld;
+    int i, px = px0, py = vpeq_db_y(db[0], range, py0, ph);
+    lv_draw_line_dsc_init(&ld);
+    ld.color = lvu_rgb(colour);
+    ld.width = width;
+    ld.opa = 255;
+    ld.round_start = 1;
+    ld.round_end = 1;
+    for (i = 1; i < n; ++i) {
+        int nx = px0 + i * (pw - 1) / (n - 1);
+        int ny = vpeq_db_y(db[i], range, py0, ph);
+        ld.p1.x = px, ld.p1.y = py;
+        ld.p2.x = nx, ld.p2.y = ny;
+        lv_draw_line(l, &ld);
+        px = nx, py = ny;
+    }
+}
+
 static void vpeq_graph_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
     static const int gfrac[3] = {233, 566, 900}; /* log10(f/20)/3 for 100 Hz, 1 kHz, 10 kHz */
     static const char *const flab[3] = {"100", "1k", "10k"};
     const lvc_peqgraph_data *d = (const lvc_peqgraph_data *)it->extra;
-    int px0 = x + 36, py0 = y + 12, pw = w - 48, ph = h - 32;
+    int mini = d && d->mini;
+    int px0 = x + (mini ? 16 : 36), py0 = y + (mini ? 8 : 12), pw = w - (mini ? 32 : 48), ph = h - (mini ? 18 : 32);
     int y_zero, range, n, k;
     unsigned grid = vpeq_grid_col(), zero = vpeq_zero_col(), curve = vpeq_curve_col();
     char buf[12];
     if (!d || pw < 40 || ph < 32) return;
+    if (d->dim) curve = lvu_pal.text3;
     range = d->range == 18 ? 18 : d->range == 24 ? 24 : 12;
     y_zero = py0 + ph / 2;
 
@@ -66,21 +83,22 @@ static void vpeq_graph_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc
     for (k = 0; k < 3; ++k) {
         int gx = px0 + (pw - 1) * gfrac[k] / 1000;
         lvu_put_fill(l, gx, py0, 1, ph, grid, 255, 0);
-        lvu_put_text(l, flab[k], gx - 16, py0 + ph + 2, 32, 16, 11, lvu_pal.text3, LV_TEXT_ALIGN_CENTER, 1);
+        if (!mini) lvu_put_text(l, flab[k], gx - 16, py0 + ph + 2, 32, 16, 11, lvu_pal.text3, LV_TEXT_ALIGN_CENTER, 1);
     }
 
     /* Left dB scale labels */
-    lv_snprintf(buf, sizeof buf, "+%d", range);
-    lvu_put_text(l, buf, x + 2, py0 - 6, 30, 14, 11, lvu_pal.text3, LV_TEXT_ALIGN_RIGHT, 1);
-    lvu_put_text(l, "0", x + 2, y_zero - 7, 30, 14, 11, lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
-    lv_snprintf(buf, sizeof buf, VPEQ_MINUS "%d", range);
-    lvu_put_text(l, buf, x + 2, py0 + ph - 8, 30, 14, 11, lvu_pal.text3, LV_TEXT_ALIGN_RIGHT, 1);
+    if (!mini) {
+        lv_snprintf(buf, sizeof buf, "+%d", range);
+        lvu_put_text(l, buf, x + 2, py0 - 6, 30, 14, 11, lvu_pal.text3, LV_TEXT_ALIGN_RIGHT, 1);
+        lvu_put_text(l, "0", x + 2, y_zero - 7, 30, 14, 11, lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
+        lv_snprintf(buf, sizeof buf, VPEQ_MINUS "%d", range);
+        lvu_put_text(l, buf, x + 2, py0 + ph - 8, 30, 14, 11, lvu_pal.text3, LV_TEXT_ALIGN_RIGHT, 1);
+    }
 
     n = d->n;
     if (n > LVC_PEQ_GRAPH_MAX) n = LVC_PEQ_GRAPH_MAX;
     if (n >= 2) {
         int i, changed = 0, fill_opa = lvu_host.light ? 36 : 44;
-        lv_draw_line_dsc_t ld;
         if (!vpeq_s.gr_ready || vpeq_s.gr_n != n) {
             for (i = 0; i < n; ++i) vpeq_s.gr_db[i] = vpeq_s.gr_to[i] = d->db[i], vpeq_s.gr_v[i] = 0.0f;
             vpeq_s.gr_n = n, vpeq_s.gr_ready = 1, vpeq_s.gr_anim = 0;
@@ -116,24 +134,8 @@ static void vpeq_graph_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc
             }
         }
 
-        /* Anti-aliased polyline across all n samples */
-        lv_draw_line_dsc_init(&ld);
-        ld.color = lvu_rgb(curve);
-        ld.width = 2;
-        ld.opa = 255;
-        ld.round_start = 1;
-        ld.round_end = 1;
-        {
-            int px = px0, py = vpeq_db_y(vpeq_s.gr_db[0], range, py0, ph);
-            for (i = 1; i < n; ++i) {
-                int nx = px0 + i * (pw - 1) / (n - 1);
-                int ny = vpeq_db_y(vpeq_s.gr_db[i], range, py0, ph);
-                ld.p1.x = px, ld.p1.y = py;
-                ld.p2.x = nx, ld.p2.y = ny;
-                lv_draw_line(l, &ld);
-                px = nx, py = ny;
-            }
-        }
+        if (d->base) vpeq_polyline(l, d->base, n, range, px0, py0, pw, ph, d->dim ? lvu_pal.text3 : lvu_pal.text2, 1);
+        vpeq_polyline(l, vpeq_s.gr_db, n, range, px0, py0, pw, ph, curve, 2);
 
         /* Optional active band vertical highlight and curve marker */
         if (d->band_x >= 0) {
@@ -149,35 +151,42 @@ static void vpeq_graph_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc
 }
 
 /* ---------------------------------------------------------------------------
- * LVC_CUST_TENBAND: interactive 10-Band vertical fader bank (recommended height 196 px)
+ * LVC_CUST_FADERS
  */
-static void vpeq_tb_geom(int w, int h, int *x0, int *col_w, int *ty0, int *span) {
-    *col_w = (w - 16) / 10;
-    if (*col_w < 16) *col_w = 16;
-    *x0 = (w - 10 * *col_w) / 2;
+#define VPEQ_FULL 120 /* tenths of a dB at the end of a track */
+#define VPEQ_COL_MAX 44 /* few bands stand together in the middle */
+#define VPEQ_COL_PAD 10 /* how far beside them a finger still has the first or last */
+
+static void vpeq_tb_geom(int w, int h, int n, int *x0, int *col_w, int *ty0, int *span) {
+    *col_w = vpeq_clamp((w - 16) / n, 16, VPEQ_COL_MAX);
+    *x0 = (w - n * *col_w) / 2;
     *ty0 = 48;
     *span = h - 78; /* leaves 48 px top (region + gain row) and 30 px bottom (freq labels) */
     if (*span < 48) *span = 48;
 }
 
-static void vpeq_tb_gain_str(char *buf, unsigned size, int g2) {
-    int a = g2 < 0 ? -g2 : g2;
-    if (g2 == 0)
-        lv_snprintf(buf, size, "0");
-    else if (a & 1)
-        lv_snprintf(buf, size, "%s%d.5", g2 > 0 ? "+" : VPEQ_MINUS, a / 2);
+static void vpeq_tb_gain_str(char *buf, unsigned size, int g) {
+    int a = g < 0 ? -g : g;
+    const char *sign = g > 0 ? "+" : g < 0 ? VPEQ_MINUS : "";
+    if (a % 10)
+        lv_snprintf(buf, size, "%s%d.%d", sign, a / 10, a % 10);
     else
-        lv_snprintf(buf, size, "%s%d", g2 > 0 ? "+" : VPEQ_MINUS, a / 2);
+        lv_snprintf(buf, size, "%s%d", sign, a / 10);
 }
 
-static void vpeq_tenband_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
-    const lvc_tenband_data *d = (const lvc_tenband_data *)it->extra;
+static int vpeq_tb_y(float g, int tmid, int span) {
+    float d = g * (float)(span / 2) / (float)VPEQ_FULL;
+    return tmid - (int)(d + (d >= 0.0f ? 0.5f : -0.5f));
+}
+
+static void vpeq_faders_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
+    const lvc_faders_data *d = (const lvc_faders_data *)it->extra;
     int x0_r, col_w, ty0_r, span, ty0, tmid, c;
     unsigned track = lvu_host.light ? 0xD8D8DE : 0x3A3A3C;
     unsigned fill = vpeq_curve_col();
     unsigned zero = vpeq_zero_col();
-    if (!d) return;
-    vpeq_tb_geom(w, h, &x0_r, &col_w, &ty0_r, &span);
+    if (!d || d->n < 1 || d->n > LVC_FADERS) return;
+    vpeq_tb_geom(w, h, d->n, &x0_r, &col_w, &ty0_r, &span);
     ty0 = y + ty0_r;
     tmid = ty0 + span / 2;
 
@@ -187,18 +196,17 @@ static void vpeq_tenband_draw(lv_layer_t *l, int x, int y, int w, int h, const l
         lvu_put_text(l, d->region, x + 8, y + 7, w - 16, 16, 12, rcol, LV_TEXT_ALIGN_CENTER, 1);
     }
 
-    /* Subtle 0 dB centerline across all 10 faders */
+    /* Subtle 0 dB centerline across the faders */
     lvu_put_fill(l, x + 10, tmid, w - 20, 1, zero, 180, 0);
 
-    if (!vpeq_s.tb_ready) {
-        for (c = 0; c < 10; ++c) {
-            float tg = (float)vpeq_clamp((int)d->gain[c], -24, 24);
-            vpeq_s.tb_g[c] = vpeq_s.tb_to[c] = tg, vpeq_s.tb_v[c] = 0.0f;
-        }
-        vpeq_s.tb_ready = 1, vpeq_s.tb_anim = 0;
+    if (vpeq_s.tb_ready != d->n) {
+        for (c = 0; c < d->n; ++c)
+            vpeq_s.tb_g[c] = vpeq_s.tb_to[c] = (float)vpeq_clamp(d->gain[c], -VPEQ_FULL, VPEQ_FULL),
+            vpeq_s.tb_v[c] = 0.0f;
+        vpeq_s.tb_ready = d->n, vpeq_s.tb_anim = 0;
     } else {
-        for (c = 0; c < 10; ++c) {
-            float tg = (float)vpeq_clamp((int)d->gain[c], -24, 24);
+        for (c = 0; c < d->n; ++c) {
+            float tg = (float)vpeq_clamp(d->gain[c], -VPEQ_FULL, VPEQ_FULL);
             if (tg != vpeq_s.tb_to[c]) {
                 vpeq_s.tb_to[c] = tg;
                 if (vpeq_s.drag_col == c)
@@ -209,15 +217,10 @@ static void vpeq_tenband_draw(lv_layer_t *l, int x, int y, int w, int h, const l
         }
     }
 
-    for (c = 0; c < 10; ++c) {
+    for (c = 0; c < d->n; ++c) {
         int cx = x + x0_r + c * col_w + col_w / 2;
-        float gf = vpeq_s.tb_g[c];
-        int g = vpeq_s.tb_anim ? vpeq_clamp((int)(gf + (gf >= 0.0f ? 0.5f : -0.5f)), -24, 24)
-                               : vpeq_clamp((int)d->gain[c], -24, 24);
-        int ky = vpeq_s.tb_anim ? tmid - (int)(gf * (float)(span / 2) / 24.0f + (gf >= 0.0f ? 0.5f : -0.5f))
-                                : tmid - g * (span / 2) / 24;
+        int g = d->gain[c], ky = vpeq_tb_y(vpeq_s.tb_g[c], tmid, span);
         int act = (d->active == c);
-        const char *fl = (d->freq[c] && *d->freq[c]) ? d->freq[c] : vpeq_def_freq[c];
         char vbuf[10];
 
         /* Per-band gain value above track */
@@ -269,8 +272,8 @@ static void vpeq_tenband_draw(lv_layer_t *l, int x, int y, int w, int h, const l
         }
 
         /* Frequency label underneath */
-        lvu_put_text(l, fl, cx - (col_w / 2 + 2), y + h - 22, col_w + 4, 16, 11, act ? lvu_pal.text : lvu_pal.text3,
-                     LV_TEXT_ALIGN_CENTER, 1);
+        lvu_put_text(l, d->freq[c], cx - (col_w / 2 + 2), y + h - 22, col_w + 4, 16, 11,
+                     act ? lvu_pal.text : lvu_pal.text3, LV_TEXT_ALIGN_CENTER, 1);
     }
 }
 
@@ -282,14 +285,14 @@ static int vpeq_tb_gain_at(int ry, int ty0_r, int span) {
     return vpeq_clamp(g, -24, 24);
 }
 
-static int vpeq_tenband_touch(int kind, int rx, int ry, int w, int h, const lvc_item *it, int *out_sub) {
+static int vpeq_faders_touch(int kind, int rx, int ry, int w, int h, const lvc_item *it, int *out_sub) {
+    const lvc_faders_data *d = (const lvc_faders_data *)it->extra;
     int x0_r, col_w, ty0_r, span, b, g;
-    (void)it;
-    vpeq_tb_geom(w, h, &x0_r, &col_w, &ty0_r, &span);
+    if (!d || d->n < 1 || d->n > LVC_FADERS) return 0;
+    vpeq_tb_geom(w, h, d->n, &x0_r, &col_w, &ty0_r, &span);
     if (kind == LVU_DOWN) {
-        if (rx < 0 || rx >= w || ry < 20 || ry >= h) return 0;
-        b = (rx - x0_r) / col_w;
-        b = vpeq_clamp(b, 0, 9);
+        if (rx < x0_r - VPEQ_COL_PAD || rx >= x0_r + d->n * col_w + VPEQ_COL_PAD || ry < 20 || ry >= h) return 0;
+        b = vpeq_clamp((rx - x0_r) / col_w, 0, d->n - 1);
         g = vpeq_tb_gain_at(ry, ty0_r, span);
         vpeq_s.drag_col = b;
         vpeq_s.drag_gain = g;
@@ -322,6 +325,7 @@ int lvc_peq_moving(void) { return vpeq_s.gr_anim || vpeq_s.tb_anim; }
 int lvc_peq_step(unsigned dt) {
     int dirty = 0, i;
     unsigned ms;
+    if (!lvc_custom_busy()) vpeq_s.drag_col = -1; /* (lvc_reload ends a drag without its release) */
     if (vpeq_s.gr_anim) {
         int going = 0;
         for (i = 0; i < vpeq_s.gr_n; ++i) {
@@ -341,7 +345,7 @@ int lvc_peq_step(unsigned dt) {
     }
     if (vpeq_s.tb_anim) {
         int going = 0;
-        for (i = 0; i < 10; ++i) {
+        for (i = 0; i < vpeq_s.tb_ready; ++i) {
             float d = vpeq_s.tb_g[i] - vpeq_s.tb_to[i];
             if (d == 0.0f && vpeq_s.tb_v[i] == 0.0f) continue;
             for (ms = dt; ms; --ms) {
@@ -349,7 +353,7 @@ int lvc_peq_step(unsigned dt) {
                 vpeq_s.tb_v[i] -= VPEQ_W * VPEQ_W * d + 2.0f * VPEQ_W * vpeq_s.tb_v[i];
                 vpeq_s.tb_g[i] += vpeq_s.tb_v[i];
             }
-            if (LV_ABS(vpeq_s.tb_g[i] - vpeq_s.tb_to[i]) < 0.04f && LV_ABS(vpeq_s.tb_v[i]) < 0.003f)
+            if (LV_ABS(vpeq_s.tb_g[i] - vpeq_s.tb_to[i]) < 0.2f && LV_ABS(vpeq_s.tb_v[i]) < 0.015f)
                 vpeq_s.tb_g[i] = vpeq_s.tb_to[i], vpeq_s.tb_v[i] = 0.0f;
             else
                 going = 1;
@@ -361,7 +365,7 @@ int lvc_peq_step(unsigned dt) {
 
 void lvc_peq_init(void) {
     lvc_register_custom(LVC_CUST_PEQGRAPH, vpeq_graph_draw, NULL);
-    lvc_register_custom(LVC_CUST_TENBAND, vpeq_tenband_draw, vpeq_tenband_touch);
+    lvc_register_custom(LVC_CUST_FADERS, vpeq_faders_draw, vpeq_faders_touch);
 }
 
 /* ---------------------------------------------------------------------------

@@ -13,8 +13,6 @@
 #include "peq.h"
 #include "peqpage.h"
 
-#define PP_N PEQ_BANDS
-#define PP_RATE 48000
 #define MINUS "\xe2\x88\x92" /* U+2212: the sign of a cut */
 #define DOT " \xc2\xb7 "
 #define PG_TMP PEQ_DIR "/.save.tmp"
@@ -77,16 +75,6 @@ __attribute__((noinline)) void pp_line(char *out, unsigned size, const peq_band 
     snprintf(out, size, "%s" DOT "Q %s%s", kind, q, b->enabled == 2 ? DOT "L" : b->enabled == 3 ? DOT "R" : "");
 }
 
-__attribute__((noinline)) void pp_preamp(char *out, unsigned size, const peq_preset *p) {
-    char g[24];
-    if (p->automatic == 1) {
-        double lin = peq_preamp_gain(p, PP_RATE);
-        pp_gain(g, sizeof g, pp_db10(lin * lin), 1);
-        snprintf(out, size, "%s" DOT "%s", TR("Auto"), g);
-    } else
-        pp_gain(out, size, p->preamp, 1);
-}
-
 void peq_label_colors(void *w, const char *rgb) {
     static const char *const prop[3] = {"style:normal:text_color", "style:disable:text_color",
                                         "style:focused:text_color"};
@@ -94,11 +82,22 @@ void peq_label_colors(void *w, const char *rgb) {
     for (s = 0; s < 3; ++s) widget_set_prop_str(w, prop[s], rgb);
 }
 
-static void pg_compact(peq_preset *p) {
-    int i, n = 0;
-    for (i = 0; i < p->count && n < PP_N; i++)
-        if (p->bands[i].enabled) p->bands[n++] = p->bands[i];
+/* The bands that play, in frequency order (OFF filters go). Where band `follow` is now, -1 if it went. */
+int peq_tidy(peq_preset *p, int follow) {
+    int i, k, n = 0, at = -1;
+    for (i = 0; i < p->count; ++i) {
+        peq_band b = p->bands[i];
+        if (!b.enabled) continue;
+        for (k = n; k > 0 && p->bands[k - 1].frequency > b.frequency; --k) p->bands[k] = p->bands[k - 1];
+        p->bands[k] = b;
+        if (i == follow)
+            at = k;
+        else if (at >= k)
+            ++at;
+        ++n;
+    }
     p->count = n;
+    return at;
 }
 
 unsigned pp_num(char *out, double v) {
@@ -140,10 +139,10 @@ static unsigned pg_text(char *out, unsigned size, const peq_preset *p, const cha
     if (p->automatic == 2) {
         pp_num(g, p->preamp);
         PUT("Preamp: %s dB\n", g);
-        if (p->balance != 0) {
-            pp_num(g, p->balance > 0 ? -p->balance : p->balance);
-            PUT("Channel: %s\nPreamp: %s dB\nChannel: all\n", p->balance > 0 ? "L" : "R", g);
-        }
+    }
+    if (p->balance != 0) { /* (alone, with no Preamp for both sides, it reads back as Auto) */
+        pp_num(g, p->balance > 0 ? -p->balance : p->balance);
+        PUT("Channel: %s\nPreamp: %s dB\nChannel: all\n", p->balance > 0 ? "L" : "R", g);
     }
     for (i = 0; i < p->count; ++i) {
         const peq_band *b = &p->bands[i];
@@ -162,8 +161,10 @@ static unsigned pg_text(char *out, unsigned size, const peq_preset *p, const cha
     return n;
 }
 
-static int pg_store(const char *path, const peq_preset *p, const char *stamp, peq_preset *back, peq_error *err) {
+/* Write p as APO text to path: a temp file that must parse back (into back), then the rename. */
+int peq_store(const char *path, const peq_preset *p, const char *stamp, peq_preset *back) {
     char *text = calloc(1, PEQ_FILE_LIMIT + 1);
+    peq_error err;
     unsigned len;
     int fd, ok = 0;
     if (!text) return 0;
@@ -177,15 +178,16 @@ static int pg_store(const char *path, const peq_preset *p, const char *stamp, pe
         }
     }
     free(text);
-    ok = ok && peq_import_file(PG_TMP, back, err) && rename(PG_TMP, path) == 0;
+    ok = ok && peq_import_file(PG_TMP, back, &err) && rename(PG_TMP, path) == 0;
     if (!ok)
         unlink(PG_TMP);
     else
-        pg_compact(back);
+        peq_tidy(back, -1);
     return ok;
 }
 
-static unsigned pg_clean(char *out, const char *text) {
+/* A typed name as a file name without its .txt (out: PEQ_NAME bytes): its length, 0 for none. */
+unsigned peq_clean_name(char *out, const char *text) {
     unsigned n = 0, i = 0;
     while (text[i] == ' ') ++i;
     for (; text[i] && n < PEQ_NAME - 5; ++i) {
@@ -214,10 +216,9 @@ static unsigned pg_clean(char *out, const char *text) {
 
 int peq_save_new(const char *text, const peq_preset *p, char *file, peq_preset *back) {
     char name[PEQ_NAME], path[sizeof(PEQ_DIR) + PEQ_NAME + 1];
-    peq_error err;
     int total = 0;
     unsigned len;
-    if (!(len = pg_clean(name, text))) return 0;
+    if (!(len = peq_clean_name(name, text))) return 0;
     memcpy(name + len, ".txt", 5);
     snprintf(path, sizeof path, "%s/%s", PEQ_DIR, name);
     if (access(path, 0) == 0) {
@@ -229,7 +230,7 @@ int peq_save_new(const char *text, const peq_preset *p, char *file, peq_preset *
         pod_toast(TR("Preset limit reached"));
         return 0;
     }
-    if (!pg_store(path, p, (const char *)0, back, &err)) {
+    if (!peq_store(path, p, (const char *)0, back)) {
         pod_toast(TR("Not saved"));
         return 0;
     }

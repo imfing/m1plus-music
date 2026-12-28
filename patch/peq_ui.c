@@ -67,7 +67,7 @@ const char *peq_curve_key(int curve) {
     return key[curve >= 0 && curve < PEQ_CURVES ? curve : PEQ_FLAT];
 }
 
-/* Settings > Playback > EQ's value: the preset name or the 10-Band curve key. */
+/* Settings > Playback > EQ's value, the Equalizer page's Preset row and the editor's title: the file's name or the curve's key. */
 int peq_playing_name(char *buf, unsigned size) {
     peq_state s;
     const char *k;
@@ -83,7 +83,7 @@ int peq_playing_name(char *buf, unsigned size) {
 }
 
 /* Flip stock's Equalizer flag, save [PLAYSET] EQFLAG, and notify the player. */
-static void pq_set_flag(int on) {
+void peq_set_flag(int on) {
     *(volatile unsigned char *)EQ_FLAG = (unsigned char)on;
     write_int_config(on, "PLAYSET", "EQFLAG");
     set_equalizer_value(*(volatile int *)EQ_MODE);
@@ -98,7 +98,7 @@ int peq_commit(const peq_state *s) {
         if (*(volatile unsigned char *)EQ_FLAG)
             set_equalizer_value(*(volatile int *)EQ_MODE);
         else
-            pq_set_flag(1);
+            peq_set_flag(1);
     }
     return ok;
 }
@@ -117,45 +117,61 @@ int peq_record(const peq_state *s) {
 void peq_renamed(const char *from, const char *to) {
     peq_state s;
     if (strlen(to) >= PEQ_NAME) return;
+    peqout_hold();
     if (!peqout_renamed(from, to)) pod_toast(TR("Not saved"));
-    if (!peq_state_load(&s) || s.mode != PEQ_FILE || strcmp(s.name, from)) return;
-    memset(s.name, 0, sizeof s.name);
-    memcpy(s.name, to, strlen(to) + 1);
-    if (peq_state_save(&s) != 0) pod_toast(TR("Not saved"));
+    if (peq_state_load(&s) && s.mode == PEQ_FILE && !strcmp(s.name, from)) {
+        memset(s.name, 0, sizeof s.name);
+        memcpy(s.name, to, strlen(to) + 1);
+        if (peq_state_save(&s) != 0) pod_toast(TR("Not saved"));
+    }
+    peqout_release();
 }
 
-/* Select a preset file from PEQ_DIR: parse, save record, notify player. */
-int peq_select(const char *file) {
+/* The caller holds the output and has put the verified bands in s->preset.
+ * Selecting a file turns EQ on. Saving edits or a copy leaves the switch alone. */
+int peq_apply_file(peq_state *s, const char *file, int enable) {
+    if (strlen(file) >= PEQ_NAME) return 0;
+    s->mode = PEQ_FILE, s->edited = 0;
+    memset(s->name, 0, sizeof s->name);
+    memcpy(s->name, file, strlen(file) + 1);
+    return enable ? peq_commit(s) : peq_record(s);
+}
+
+/* Return the committed record and skipped count so the editor can keep the same snapshot. */
+int peq_select(const char *file, peq_state *s, unsigned *skipped) {
     char path[PQ_PATH];
-    peq_state s;
     peq_error err;
+    int ok;
     if (strlen(file) >= PEQ_NAME) return 0;
     snprintf(path, sizeof path, "%s/%s", PEQ_DIR, file);
-    peq_state_load(&s);
-    memset(s.name, 0, sizeof s.name);
-    if (!peq_import_file(path, &s.preset, &err)) {
+    peqout_hold();
+    peq_state_load(s);
+    ok = peq_import_file(path, &s->preset, &err);
+    if (ok) {
+        peq_tidy(&s->preset, -1);
+        *skipped = err.skipped;
+        ok = peq_apply_file(s, file, PEQ_TURN_ON);
+    } else
         pod_toast(TR("Cannot read this preset"));
-        return 0;
-    }
-    s.mode = PEQ_FILE;
-    memcpy(s.name, file, strlen(file) + 1);
-    return peq_commit(&s);
+    peqout_release();
+    return ok;
 }
 
-/* Delete Preset: unlink file, update other outputs' slots, fall back to 10-Band Off if playing. */
+/* Delete Preset: unlink file, update other outputs' slots, fall back to the last curve, switched off, if playing. */
 int peq_delete(const char *file) {
     char path[PQ_PATH];
     peq_state s;
     if (strlen(file) >= PEQ_NAME) return 0;
     snprintf(path, sizeof path, "%s/%s", PEQ_DIR, file);
     if (unlink(path) != 0) return 0;
+    peqout_hold();
     if (!peqout_deleted(file)) pod_toast(TR("Not saved"));
     if (peq_state_load(&s) && s.mode == PEQ_FILE && !strcmp(s.name, file)) {
-        s.mode = PEQ_TENBAND_MODE;
-        memset(s.name, 0, sizeof s.name);
+        peq_set_curve(&s, s.curve);
         if (peq_state_save(&s) != 0) pod_toast(TR("Not saved"));
-        pq_set_flag(0);
+        peq_set_flag(0);
     }
+    peqout_release();
     return 1;
 }
 

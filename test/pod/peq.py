@@ -11,10 +11,10 @@ PODCASTS = sibling('podcasts')
 STATE, STATE_TMP, KILL, EQ_DIR = '/mnt/data/m1plus/playback-eq', '/mnt/data/m1plus/playback-eq.tmp', '/mnt/mmc/m1plus-off', '/mnt/mmc/EQ'
 FLOAT, REINIT, GAIN_SET, GAIN_GET, CMDLINE = 0x1d, 0x10000100, 0x40001d00, 0x40001d01, 0x20000300
 BANDS, NAME = 64, 64
+SLOTS = 2 + BANDS   # patch/peq.h PEQ_SLOTS: the two tone shelves, then the preset's bands
 OUT_MAX = 1000.0   # patch/peq.h PEQ_OUT_MAX: the engine's output bound
-PRESET_SIZE = 16 + 32 * BANDS + 16   # peq_preset: count, bypass, preamp, the bands, balance, automatic, spare
-STATE_BODY = 8 + PRESET_SIZE + NAME + 88   # peq_state: mode, the preset, the name, the 10-Band EQ's fields
-CURVE_AT = 8 + PRESET_SIZE + NAME   # peq_state.curve
+PRESET_SIZE = 16 + 32 * BANDS + 16   # peq_preset: count, bypass, preamp, the bands, balance, automatic, bass, treble
+STATE_BODY = 8 + 2 * PRESET_SIZE + NAME + 8   # peq_state: mode, curve, the preset that plays, Custom, the file's name, bass, treble, edited
 GRAPHIC_F = (31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 STOCK_GAINS, MPCTX = 0xb1200c, 0xafb030
 FR = 1 << 29 | 1 << 26   # CP0 Status: CU1 and FR (the payloads are -mfp64)
@@ -28,32 +28,41 @@ Filter 5: OFF PK Fc 0 Hz Gain 0.0 dB Q 0.00
 AUTOEQ_BANDS = [(1, 1, 105, 5.5, 0.7), (1, 0, 2000, -3.1, 1.41), (1, 2, 10000, 2.0, 0.7), (1, 0, 140, -1.5, 0.5)]
 
 
-# ---- the record (patch/peq.h): peq_band 32 bytes, peq_preset 2080, peq_state 2240 (the 10-Band EQ's curve, preamp, gain[10], custom[10] after the name), the file PEQ_MAGIC + the state
+# ---- the record (patch/peq.h): PEQ_MAGIC + peq_state
 def pack_preset(bands, preamp=0.0, automatic=2, balance=0.0, bypass=0):
     out = struct.pack('<iid', len(bands), bypass, preamp)
     full = list(bands) + [(0, 0, 1000.0, 0.0, 1.41)] * (BANDS - len(bands))
     out += b''.join(struct.pack('<iiddd', e, t, f, g, q) for e, t, f, g, q in full)
-    return out + struct.pack('<dii', balance, automatic, 0)
+    return out + struct.pack('<dihh', balance, automatic, 0, 0)
 
 
-def pack_state(mode, preset, name=b'', curve=0, preamp=-1, gain=None, custom=None):
-    """mode 0 the 10-Band EQ (curve 0 Flat .. 8 Jazz, 9 Custom; preamp -1 Auto, 0..12 a cut in dB; its ten gains), 1 a preset file."""
+def graphic(gain, preamp=-1):
+    """A curve as a preset (peq_tenband): ten peaking bands, Q 1.41; preamp -1 Auto, 0..12 a cut in dB."""
+    return pack_preset([(1, 0, float(f), float(g), 1.41) for f, g in zip(GRAPHIC_F, gain)], preamp=float(-preamp) if preamp > 0 else 0.0, automatic=1 if preamp == -1 else 2)
+
+
+def pack_state(mode, preset, name=b'', curve=0, custom=None, bass=0, treble=0, edited=0):
+    """mode 0 a built-in curve (0 Flat .. 8 Jazz, 9 Custom), 1 a preset file (edited: changed since); bass, treble: the tone, tenths of a dB."""
+    return b'M1PEQ04\0' + struct.pack('<ii', mode, curve) + preset + (custom or graphic([0] * 10)) + name.ljust(NAME, b'\0') + struct.pack('<hhi', bass, treble, edited)
+
+
+def pack_state_03(mode, preset, name=b'', curve=0, preamp=-1, gain=None, custom=None):
+    """The record of 1.9 .. 1.13: a curve is ten gains and a preamp (-1 Auto, 0..12 a cut in dB), Custom's gains kept beside them; no tone."""
     return (b'M1PEQ03\0' + struct.pack('<i4x', mode) + preset + name.ljust(NAME, b'\0')
             + struct.pack('<ii20f', curve, preamp, *(list(gain or [0.0] * 10) + list(custom or [0.0] * 10))))
 
 
-def state_02(rec, count=None):
-    """the 1.8.1 record (M1PEQ02, 30 bands, 1160 bytes) holding what rec holds: the bands past 30 cut; count overrides the preset's count."""
-    head = struct.pack('<iid', count if count is not None else struct.unpack_from('<i', rec, 16)[0], *struct.unpack_from('<id', rec, 20))
-    return b'M1PEQ02\0' + rec[8:16] + head + rec[32:32 + 32 * 30] + rec[32 + 32 * BANDS:]
-
-
-def tenband(gain, preamp=-1, curve=9, custom=None):
-    return pack_state(0, pack_preset([]), b'', curve, preamp, gain, custom)
+def tenband(gain, preamp=-1, curve=9, custom=None, **kw):
+    """A curve's record; Custom (9) holds the same bands in its own slot."""
+    return pack_state(0, graphic(gain, preamp), b'', curve, custom or (graphic(gain, preamp) if curve == 9 else None), **kw)
 
 
 STATE_SIZE = 8 + STATE_BODY   # PEQ_MAGIC + peq_state
-NAME_OF = lambda rec: rec[-NAME - 88:-88].rstrip(b'\0')   # the preset file's name in a record
+NAME_OF = lambda rec: rec[-NAME - 8:-8].rstrip(b'\0')   # the preset file's name in a record
+PRESET_OF = lambda rec: rec[16:16 + PRESET_SIZE]
+CUSTOM_OF = lambda rec: rec[16 + PRESET_SIZE:16 + 2 * PRESET_SIZE]
+TONE_OF = lambda rec: struct.unpack('<hh', rec[-8:-4])
+MODE_OF = lambda rec: struct.unpack_from('<ii', rec, 8)   # (mode, curve)
 CURVES = [[0] * 10, [3, 1, 0, -2, -4, -4, -2, 0, 1, 2], [-2, 0, 2, 4, -2, -2, 0, 0, 4, 4], [-2, 3, 4, 1, -2, -2, 0, 0, 4, 4],
           [-2, 0, 2, 1, 0, 0, 0, 0, -2, -4], [-6, 0, 0, 0, 0, 0, 2, 0, 2, 0], [-4, 0, 2, 1, 0, 0, 0, 0, -4, -6],
           [0, 3, 3, 2, 0, 0, 0, 0, 1, 1], [0, 0, 0, 2, 2, 2, 0, 1, 2, 2], [0] * 10]   # Flat, Pop, Rock, Dance, Blues, Metal, Vocal, Classical, Jazz, Custom (stock's rows 4..11 of demo's 12 x 10 float table at 0x74fbac)
@@ -62,7 +71,7 @@ CURVES = [[0] * 10, [3, 1, 0, -2, -4, -4, -2, 0, 1, 2], [-2, 0, 2, 4, -2, -2, 0,
 def unpack_preset(raw):
     count, bypass, preamp = struct.unpack_from('<iid', raw, 0)
     bands = [struct.unpack_from('<iiddd', raw, 16 + 32 * i) for i in range(count)]
-    balance, automatic, _ = struct.unpack_from('<dii', raw, 16 + 32 * BANDS)
+    balance, automatic = struct.unpack_from('<di', raw, 16 + 32 * BANDS)
     return dict(count=count, bypass=bypass, preamp=preamp, bands=bands, balance=balance, automatic=automatic)
 
 
@@ -96,15 +105,22 @@ def response(cs, rate, f):
     return l, r
 
 
-def auto_gain(bands, rate):
-    """peq.c peak(): the loudest |H|^2 of either side over DC, Nyquist, 1024 log points and the band centres; Auto plays its inverse square root."""
-    cs, ny, best = compiled(bands, rate), rate / 2, 1.0
+def tone_of(bass, treble):
+    """The tone's two shelves (tenths of a dB), as the engine's first bands."""
+    return [(1, 1, 100.0, bass / 10, 0.7), (1, 2, 10000.0, treble / 10, 0.7)]
+
+
+def peak(bands, rate, tone=()):
+    """peq.c peak(): the loudest |H|^2 of either side, at least 1, over DC, Nyquist, 1024 log points and the preset's band centres."""
+    cs, ny, best = compiled(list(tone) + bands, rate), rate / 2, 1.0
     for k in range(-2, 1024 + len(bands)):
         f = 0 if k == -2 else ny if k == -1 else ny ** (k / 1023) if k < 1024 else bands[k - 1024][2]
         if f >= ny and k != -1: continue
         best = max(best, *response(cs, rate, f))
-    best = 1 if best < 1.0000230261 else min(best, 1e6)
-    return best ** -0.5
+    return 1 if best < 1.0000230261 else min(best, 1e6)
+
+
+def auto_gain(bands, rate, tone=()): return peak(bands, rate, tone) ** -0.5   # Auto plays the peak's inverse square root
 
 
 def model(bands, rate, nch, x, preamp_lin=1.0):
@@ -308,7 +324,7 @@ def player_tests(ctx):
     same, y = p.play(af, x, 44100)
     expect(same and y == x, 'flat graphic gains and no record: every sample untouched')
 
-    # the 10-Band EQ: the record's ten gains as peaking bands, Q 1.41, with its preamp (stock's gains are not read)
+    # a curve: the record's ten bands with its preamp (stock's gains are not read)
     gains = [0, 3, 0, -2, 0, 6, 0, 0, -4, 1.5]
     tb = [(1, 0, f, g, 1.41) for f, g in zip(GRAPHIC_F, gains)]
     for what, pre, lin in (('Auto', -1, auto_gain(tb, 48000)), ('0 dB', 0, 1.0), ('-6 dB', 6, 10 ** (-6 / 20)), ('-12 dB', 12, 10 ** (-12 / 20))):
@@ -316,13 +332,13 @@ def player_tests(ctx):
         x = tone(1024, 2, 48000)
         _, y = p.play(af, x, 48000)
         want = model(tb, 48000, 2, x, lin)
-        expect(near(y, want), f'10-Band EQ, preamp {what}: the record\'s ten gains as peaking bands match the model, stock\'s gains ignored (max err {max(abs(a - b) for a, b in zip(y, want)):.2e})')
+        expect(near(y, want), f'a curve, preamp {what}: the record\'s ten bands match the model, stock\'s gains ignored (max err {max(abs(a - b) for a, b in zip(y, want)):.2e})')
     expect(('fopen', STATE) in p.calls, 'the reinit reads the record')
     expect(auto_gain(tb, 48000) < 1 and abs(20 * math.log10(auto_gain(tb, 48000)) + 6.0) < 1.0, 'Auto cuts by about the largest boost (6 dB here)')
     p = Player({STATE: tenband([0.0] * 10, -1)}); af = p.open(); p.reinit(af, 44100)
     x = tone(512, 2, 44100)
     same, y = p.play(af, x, 44100)
-    expect(same and y == x, 'a flat 10-Band curve with Auto: every sample untouched (Auto never boosts)')
+    expect(same and y == x, 'a flat curve with Auto: every sample untouched (Auto never boosts)')
 
     # a preset record: its bands and its own preamp, at 44.1, 96 and 192 kHz (the 10 kHz shelf too; a band at or past Nyquist skipped)
     for rate in (44100, 96000, 192000, 32000):
@@ -351,6 +367,29 @@ def player_tests(ctx):
         g = auto_gain(bands, rate)
         expect(near(y, model(bands, rate, 2, x, g)), f'{rate} Hz Auto: the preamp is -{-20 * math.log10(g):.2f} dB, the model\'s peak cut')
 
+    # Bass and Treble on top of a preset: two shelves before its bands. Auto cuts by the whole response's peak; a given preamp by what the tone adds to it
+    for rate in (44100, 96000):
+        x = tone(1024, 2, rate, freqs=(61.0, 997.0, 12000.0))
+        for what, bass, treble in (('Bass +6', 60, 0), ('Treble +4.5', 0, 45), ('both up', 120, 120), ('Bass -7.5, Treble +3', -75, 30), ('both down', -120, -35)):
+            t = tone_of(bass, treble)
+            for kind, bands, automatic, lin in (('given preamp', AUTOEQ_BANDS, 2, 10 ** (-6.2 / 20) * (peak(AUTOEQ_BANDS, rate) / peak(AUTOEQ_BANDS, rate, t)) ** 0.5 if max(bass, treble) > 0 else 10 ** (-6.2 / 20)),
+                                                ('Auto', AUTOEQ_BANDS, 1, auto_gain(AUTOEQ_BANDS, rate, t))):
+                lin = min(lin, 10 ** (-6.2 / 20)) if automatic == 2 else lin
+                p = Player({STATE: pack_state(1, pack_preset(bands, preamp=-6.2, automatic=automatic), b'x.txt', bass=bass, treble=treble)}); af = p.open(); p.reinit(af, rate)
+                _, y = p.play(af, x, rate)
+                want = model(t + bands, rate, 2, x, lin)
+                expect(near(y, want), f'{rate} Hz, {what} on a preset with {kind}: the shelves and the preamp match the model (max err {max(abs(a - b) for a, b in zip(y, want)):.2e})')
+    t = tone_of(60, 0)
+    p = Player({STATE: tenband([0.0] * 10, -1, 0, bass=60)}); af = p.open(); p.reinit(af, 48000)
+    x = tone(4800, 2, 48000, freqs=(30.0,))
+    _, y = p.play(af, x, 48000)
+    expect(near(y, model(t, 48000, 2, x, auto_gain([], 48000, t))) and abs(20 * math.log10(auto_gain([], 48000, t)) + 6) < 0.1, 'Bass +6 on Flat: the shelf plays, Auto makes the 6 dB of room')
+    p.files[STATE] = tenband([0.0] * 10, -1, 0)
+    p.gains(af, [0] * 10); p.play(af, x, 48000)
+    x = tone(512, 2, 48000)
+    p.play(af, [0.0] * 96000, 48000)
+    expect(p.play(af, x, 48000)[1] == x, 'the tone back at 0 while playing: after the ramp every sample is untouched again')
+
     # left / right only bands and balance
     bands = [(2, 0, 1000, 6.0, 1.0), (3, 0, 3000, -6.0, 1.0)]
     p = Player({STATE: pack_state(1, pack_preset(bands, preamp=-1.0, automatic=2, balance=2.0))}); af = p.open(); p.reinit(af, 48000)
@@ -360,7 +399,7 @@ def player_tests(ctx):
     want = f32([v * 10 ** (-1 / 20) for v in want])
     expect(near(y, want, 5e-6), 'a left-only and a right-only band, and balance turning the left down')
 
-    # the gain command: channel 0 rereads the record (here: a 10-Band one written while playing; the gains the command carries are not used), through the 20 ms ramp
+    # the gain command: channel 0 rereads the record (here: a curve written while playing; the gains the command carries are not used), through the 20 ms ramp
     p = Player({STATE: tenband([0.0] * 10, 0)}); af = p.open(); p.reinit(af, 48000)
     x = tone(48000 // 10, 2, 48000, freqs=(1000.0,))
     _, y0 = p.play(af, x, 48000)
@@ -414,27 +453,26 @@ def player_tests(ctx):
 
     # the record: bad magic, short, long, invalid values all read as none (Flat, Auto)
     good = pack_state(1, pack_preset([(1, 0, 1000, 12.0, 1.0)], automatic=2))
-    tbad = [('curve 10', pack_state(0, pack_preset([]), b'', 10)), ('curve -1', pack_state(0, pack_preset([]), b'', -1)), ('preamp 13', tenband([0.0] * 10, 13)),
-            ('preamp -2', tenband([0.0] * 10, -2)), ('gain 13 dB', tenband([13.0] + [0.0] * 9)), ('custom gain -13 dB', tenband([0.0] * 10, -1, 9, [-13.0] + [0.0] * 9)),
-            ('gain NaN', tenband([float('nan')] + [0.0] * 9))]
-    for what, rec in tbad + [(w_, r_) for w_, r_ in (('old magic (the previous record)', b'M1PEQ01\0' + good[8:]), ('short', good[:-1]), ('long', good + b'\0'),
-                      ('mode 2', good[:8] + struct.pack('<i', 2) + good[12:]), ('gain 30 dB', pack_state(1, pack_preset([(1, 0, 1000, 30.0, 1.0)]))),
-                      ('unterminated name', good[:-NAME - 88] + b'x' * NAME + good[-88:]))]:
+    flat = graphic([0] * 10)
+    for what, rec in (('previous magic', b'M1PEQ02\0' + good[8:]), ('short', good[:-1]), ('long', good + b'\0'), ('mode 2', pack_state(2, flat)), ('curve 10', pack_state(0, graphic([3] * 10), b'', 10)),
+                      ('curve -1', pack_state(0, graphic([3] * 10), b'', -1)), ('gain 30 dB', pack_state(1, pack_preset([(1, 0, 1000, 30.0, 1.0)]))), ('gain NaN', tenband([float('nan')] + [3.0] * 9)),
+                      ('65-band', pack_state(1, struct.pack('<i', 65) + PRESET_OF(good)[4:])), ('bad Custom', pack_state(1, PRESET_OF(good), custom=pack_preset([(1, 0, 1000, 30.0, 1.0)]))),
+                      ('bass 12.1 dB', pack_state(1, PRESET_OF(good), bass=121)), ('treble -12.1 dB', pack_state(1, PRESET_OF(good), treble=-121)), ('unterminated name', good[:-NAME - 8] + b'x' * NAME + good[-8:])):
         p = Player({STATE: rec}); af = p.open(); p.reinit(af, 48000)
         x = tone(256, 2, 48000)
         _, y = p.play(af, x, 48000)
-        expect(y == x, f'a {what} record reads as none: Flat, Auto')
+        expect(y == x, f'a {what} record reads as none: Flat, Auto, no tone')
 
-    # the 1.8.1 record (M1PEQ02, 30 bands) reads as the same choice; a long one or one with over 30 bands is none
+    # the record of 1.9 .. 1.13 (M1PEQ03) plays as the same choice; a long one is none
     x = tone(256, 2, 48000)
-    plays = {}
-    for what, rec in (('M1PEQ03', good), ('M1PEQ02', state_02(good))):
+    def plays(rec):
         p = Player({STATE: rec}); af = p.open(); p.reinit(af, 48000)
-        plays[what] = p.play(af, x, 48000)[1]
-    expect(len(state_02(good)) == 1160 and plays['M1PEQ02'] == plays['M1PEQ03'] != x, 'an M1PEQ02 record (1.8.1) plays its preset as the M1PEQ03 one does')
-    for what, rec in (('M1PEQ02 with 31 bands', state_02(good, 31)), ('long M1PEQ02', state_02(good) + b'\0'), ('M1PEQ02 magic at the new size', b'M1PEQ02\0' + good[8:])):
-        p = Player({STATE: rec}); af = p.open(); p.reinit(af, 48000)
-        expect(p.play(af, x, 48000)[1] == x, f'a {what} record reads as none: Flat, Auto')
+        return p.play(af, x, 48000)[1]
+    old = pack_state_03(1, PRESET_OF(good), b'HD 600.txt', 2, -1, CURVES[2])
+    expect(len(old) == 2248 and plays(old) == plays(good) != x, 'an M1PEQ03 record of a preset file plays its preset as the M1PEQ04 one does')
+    expect(plays(pack_state_03(0, flat, b'', 9, 4, gains, gains)) == plays(tenband(gains, 4)) != x, 'an M1PEQ03 record of the ten sliders plays the same ten bands and preamp')
+    for what, rec in (('long M1PEQ03', old + b'\0'), ('M1PEQ03 magic at the new size', b'M1PEQ03\0' + good[8:]), ('M1PEQ04 magic at the old size', b'M1PEQ04\0' + old[8:])):
+        expect(plays(rec) == x, f'a {what} record reads as none: Flat, Auto')
 
     # uninit frees what open allocated
     p = Player(); af = p.open(); data, setup = p.word(af + 20), p.word(af + 16)
@@ -459,6 +497,9 @@ def parse(m, text):
     return ok, unpack_preset(bytes(m.u.mem_read(out, PRESET_SIZE))), (line, m.read_cstr(reason) if ok == 0 and reason else '')
 
 
+def pod_state(m, at): return b'M1PEQ04\0' + bytes(m.u.mem_read(at, STATE_BODY))   # a peq_state in demo's memory, as its record
+
+
 def parser_tests(ctx):
     expect = ctx.expect
     m = demo_machine()
@@ -477,6 +518,11 @@ def parser_tests(ctx):
     ok, p, _ = parse(m, b'Preamp: -3 dB\nChannel: L\nPreamp: -2 dB\nFilter: ON PK Fc 100 Hz Gain 2 dB Q 1\nChannel: R\nFilter: ON PK Fc 200 Hz Gain 2 dB Q 1\nChannel: all\nFilter: ON PK Fc 300 Hz Gain 2 dB Q 1\n')
     expect(ok == 1 and [b[0] for b in p['bands']] == [2, 3, 1] and abs(p['preamp'] + 3) < 1e-9 and abs(p['balance'] - 2) < 1e-9,
            'Channel: scopes the filters after it; a left preamp becomes the common preamp and a balance')
+    for what, text, want in (('the left alone', b'Channel: L\nPreamp: -2 dB\n', (1, 0, 2)), ('the right alone, up', b'Channel: R\nPreamp: 2 dB\n', (1, 0, 2)),
+                             ('each side its own', b'Channel: L\nPreamp: -6 dB\nChannel: R\nPreamp: -4 dB\n', (2, -4, 2))):
+        ok, p, _ = parse(m, text + b'Channel: all\nFilter: ON PK Fc 100 Hz Gain 2 dB Q 1\n')
+        got = p['automatic'], p['preamp'], p['balance']
+        expect(ok == 1 and got == want, f'a Preamp for {what}: a balance, with Auto unless both sides have one ({got})')
     ok, p, _ = parse(m, b'Filter: ON LS Fc 100 Hz Gain 6 dB\nFilter: ON HS Fc 8000 Hz Gain -4 dB Q 0.71\n')
     a = 10 ** (6 / 40); q0 = 1 / math.sqrt((a + 1 / a) * (1 / 0.9 - 1) + 2)
     a2 = 10 ** (-4 / 40); f2 = 8000 / 10 ** (4 / 80 * ((1 / 0.71 ** 2 - 2) / (a2 + 1 / a2) + 1))
@@ -526,37 +572,57 @@ def parser_tests(ctx):
     expect(r == 1 and bytes(m.u.mem_read(back, STATE_BODY)) == m.fs[STATE][8:], 'peq_state_load reads it back')
     m.fs[STATE] = m.fs[STATE][:-1]
     r = m.call(PSYMS['peq_state_load'], back, count=1 << 30)
-    expect(r == 0 and m.word(back) == 0 and unpack_preset(bytes(m.u.mem_read(back + 8, PRESET_SIZE)))['count'] == 10, 'a short record reads as none: the 10-Band EQ (mode 0), the default preset')
-    expect(struct.unpack_from('<ii20f', bytes(m.u.mem_read(back + CURVE_AT, 88))) == (0, -1) + (0.0,) * 20, 'none: curve Flat, preamp Auto, zero gains')
-    # the 10-Band EQ's fields: saved whole and read back; the curve table and peq_set_curve
-    rec = tenband([1.5, -2, 0, 0, 3, 0, 0, 0, 0, -12], 4, 9, [1.5, -2, 0, 0, 3, 0, 0, 0, 0, -12])
+    got = pod_state(m, back)
+    expect(r == 0 and got == tenband([0] * 10, -1, 0), 'a short record reads as none: Flat, Auto, no tone, an all-zero Custom')
+    # a curve's record with Custom and the tone: saved whole and read back
+    rec = tenband([1.5, -2, 0, 0, 3, 0, 0, 0, 0, -12], 4, bass=35, treble=-120)
     m.u.mem_write(st, rec[8:])
-    expect(m.call(PSYMS['peq_state_save'], st, count=1 << 30) == 0 and m.fs[STATE] == rec, 'peq_state_save: a 10-Band record with Custom gains and a fixed preamp')
+    expect(m.call(PSYMS['peq_state_save'], st, count=1 << 30) == 0 and m.fs[STATE] == rec, 'peq_state_save: Custom with a fixed preamp, Bass and Treble')
     m.u.mem_write(back, b'\xff' * STATE_BODY)
-    expect(m.call(PSYMS['peq_state_load'], back, count=1 << 30) == 1 and bytes(m.u.mem_read(back, STATE_BODY)) == rec[8:], 'peq_state_load reads the 10-Band record back')
-    for bad in (tenband([0.0] * 10, 13), tenband([0.0] * 10, -2), tenband([13.0] + [0.0] * 9), pack_state(0, pack_preset([]), b'', 10), pack_state(0, pack_preset([]), b'', -1)):
+    expect(m.call(PSYMS['peq_state_load'], back, count=1 << 30) == 1 and pod_state(m, back) == rec, 'peq_state_load reads it back')
+    mine, hd = [1.5, -2, 0, 0, 3, 0, 0, 0, 0, -12], pack_preset(AUTOEQ_BANDS, -6.2)
+    for bad in (tenband([25.0] + [0.0] * 9), tenband([0] * 10, bass=121), tenband([0] * 10, treble=-121), pack_state(0, graphic([0] * 10), b'', 10), pack_state(0, graphic([0] * 10), b'', -1), pack_state(5, graphic([0] * 10)), pack_state(1, hd, b'HD 600.txt', edited=2)):
         m.u.mem_write(st, bad[8:])
-        expect(m.call(PSYMS['peq_state_save'], st, count=1 << 30) == 0xffffffff and m.fs[STATE] == rec, 'a record with a curve, preamp or gain out of range is not saved and the file is kept')
+        expect(m.call(PSYMS['peq_state_save'], st, count=1 << 30) == 0xffffffff and m.fs[STATE] == rec, 'a record out of range is not saved and the file is kept')
+    # the record of 1.9 .. 1.13 reads as the same choice and is saved in the new format; one out of its own ranges is none
+    off, nan, high = pack_preset([(1, 0, 1000, 30.0, 1.0)]), [float('nan')] + [0.0] * 9, [0.0] * 9 + [12.5]
+    for what, bad in (('preamp 999', pack_state_03(0, hd, b'', 2, 999, CURVES[2], mine)), ('preamp -2', pack_state_03(1, hd, b'HD 600.txt', 2, -2, CURVES[2], mine)), ('preamp 13', pack_state_03(0, hd, b'', 9, 13, mine, mine)),
+                      ('a gain of 12.5 dB', pack_state_03(0, hd, b'', 9, 4, high, mine)), ('a gain that is no number', pack_state_03(0, hd, b'', 9, 4, nan, mine)), ('a bad Custom', pack_state_03(1, hd, b'HD 600.txt', 2, -1, CURVES[2], nan)),
+                      ('a bad preset under a curve', pack_state_03(0, off, b'', 2, 3, CURVES[2], mine)), ('curve 10', pack_state_03(0, hd, b'', 10, 3, CURVES[2], mine)), ('mode 2', pack_state_03(2, hd, b'', 2, 3, CURVES[2], mine))):
+        m.fs[STATE] = bad
+        r = m.call(PSYMS['peq_state_load'], back, count=1 << 30)
+        expect(r == 0 and pod_state(m, back) == tenband([0] * 10, -1, 0), f'M1PEQ03, {what}: none, so Flat with Auto')
+    for what, old, want in (('a preset file, Custom kept', pack_state_03(1, hd, b'HD 600.txt', 2, -1, CURVES[2], mine), pack_state(1, hd, b'HD 600.txt', 2, graphic(mine))),
+                            ('Rock at -3 dB', pack_state_03(0, hd, b'', 2, 3, CURVES[2], mine), tenband(CURVES[2], 3, 2, graphic(mine))),
+                            ('Custom at -4 dB', pack_state_03(0, hd, b'', 9, 4, mine, mine), tenband(mine, 4))):
+        m.fs[STATE] = old
+        r = m.call(PSYMS['peq_state_load'], back, count=1 << 30)
+        expect(r == 1 and pod_state(m, back) == want, f'M1PEQ03, {what}: the same choice, no tone')
+        expect(m.call(PSYMS['peq_state_save'], back, count=1 << 30) == 0 and m.fs[STATE] == want, f'M1PEQ03, {what}: the next save writes M1PEQ04')
+    m.fs[STATE] = rec
     # the genre table: ours equals stock's rows 4..11 in demo (V2.3: reset_user_eq 0x4d8cfc copies 12 x 10 floats from 0x74fbac)
     demo = open(os.path.join(paths.find_stock(paths.ZIP), 'rootfs', 'release', 'bin', 'demo'), 'rb').read()
     off = pod.fileoff(demo, 0x74fbac)
     table = [list(struct.unpack_from('<10f', demo, off + 40 * r)) for r in range(12)]
     expect(table[4:12] == [list(map(float, r_)) for r_ in CURVES[1:9]] and all(not any(table[r]) for r in range(4)), 'the genre gains in the test are stock\'s own table rows 4..11 (rows 0..3 are zero)')
+    custom = CUSTOM_OF(rec)
     for c, want in enumerate(CURVES):
-        m.u.mem_write(st, rec[8:])
+        m.u.mem_write(st, pack_state(1, hd, b'HD 600.txt', 0, custom, 35, -120)[8:])
         m.call(PSYMS['peq_set_curve'], st, c, count=1 << 30)
-        got = struct.unpack_from('<ii20f', bytes(m.u.mem_read(st + CURVE_AT, 88)))
-        custom = [1.5, -2, 0, 0, 3, 0, 0, 0, 0, -12]
-        expect(got[0] == c and list(got[2:12]) == (custom if c == 9 else want) and list(got[12:]) == custom, f'peq_set_curve({c}): the curve id and its ten gains (Custom: the user\'s), custom[] kept')
-    m.u.mem_write(st, rec[8:]); m.call(PSYMS['peq_set_curve'], st, 77, count=1 << 30)
-    expect(struct.unpack_from('<i', bytes(m.u.mem_read(st + CURVE_AT, 4)))[0] == 0 and not any(struct.unpack_from('<10f', bytes(m.u.mem_read(st + CURVE_AT + 8, 40)))), 'an unknown curve id becomes Flat')
-    m.u.mem_write(st, struct.pack('<i', 5))
-    expect(m.call(PSYMS['peq_state_save'], st, count=1 << 30) == 0xffffffff, 'an invalid record is not saved')
-    m.u.mem_write(st, struct.pack('<i', 1)); m.fail.add(('rename', STATE))
+        expect(pod_state(m, st) == pack_state(0, custom if c == 9 else graphic(want), b'', c, custom, 35, -120),
+               f'peq_set_curve({c}): {"the user\'s own bands and preamp" if c == 9 else "its ten bands, Auto"}, the file let go, Custom and the tone kept')
+    m.call(PSYMS['peq_set_curve'], st, 77, count=1 << 30)
+    expect(pod_state(m, st) == pack_state(0, graphic([0] * 10), b'', 0, custom, 35, -120), 'an unknown curve id becomes Flat')
+    m.u.mem_write(st, rec[8:])
+    m.fail.add(('rename', STATE))
     expect(m.call(PSYMS['peq_state_save'], st, count=1 << 30) == 0xffffffff and STATE_TMP not in m.fs, 'a failed rename: -1, the tmp file removed')
 
 
 # ---- demo writes (peq_select / peq_commit / peq_list), hciplayer plays
+def select_file(m, name):
+    return m.call(PSYMS['peq_select'], m.cstr(name), m.alloc(STATE_BODY), a2=m.alloc(4), count=1 << 30)
+
+
 def cross_tests(ctx):
     expect = ctx.expect
     m = demo_machine()
@@ -566,7 +632,7 @@ def cross_tests(ctx):
     m.folder(EQ_DIR)
     m.put(f'{EQ_DIR}/HD 600.txt', AUTOEQ)
     m.put(f'{EQ_DIR}/broken.txt', b'Filter: ON PK Fc 1000 Hz Gain 3 dB\n')
-    ok = m.call(PSYMS['peq_select'], m.cstr('HD 600.txt'), count=1 << 30)
+    ok = select_file(m, 'HD 600.txt')
     expect(ok == 1 and len(m.fs.get(STATE, b'')) == STATE_SIZE and NAME_OF(m.fs[STATE]) == b'HD 600.txt', 'peq_select parses and writes STATE')
     p = Player({STATE: m.fs[STATE]}); af = p.open(); p.reinit(af, 44100)
     x = tone(1024, 2, 44100)
@@ -574,22 +640,22 @@ def cross_tests(ctx):
     expect(near(y, model(AUTOEQ_BANDS, 44100, 2, x, 10 ** (-6.2 / 20))), 'the record peq_select writes from an AutoEQ file plays as the model of that file')
     # broken file leaves state untouched and toasts
     m.calls = []
-    expect(m.call(PSYMS['peq_select'], m.cstr('broken.txt'), count=1 << 30) == 0 and [c[1] for c in m.calls if c[0] == 'toast'] == ['Cannot read this preset'],
+    expect(select_file(m, 'broken.txt') == 0 and [c[1] for c in m.calls if c[0] == 'toast'] == ['Cannot read this preset'],
            'peq_select refuses an invalid preset file')
-    # selecting a file over a 10-Band record preserves curve/gains/preamp; switching back to mode 0 via peq_commit plays them
-    tb = tenband([2.0] * 10, 3, 9, [2.0] * 10)
+    # selecting a file keeps Custom and the tone; Custom plays again from the record alone
+    tb = tenband([2.0] * 10, 3, bass=40, treble=-20)
     m = demo_machine(); m.card_mounted = True; m.u.mem_write(pod.DATA['EQ_FLAG'][0], b'\1'); m.setword(pod.DATA['EQ_MODE'][0], 4)
     m.folder(EQ_DIR); m.put(f'{EQ_DIR}/HD 600.txt', AUTOEQ); m.fs[STATE] = tb
-    expect(m.call(PSYMS['peq_select'], m.cstr('HD 600.txt'), count=1 << 30) == 1, 'peq_select over 10-Band record')
-    expect(m.fs[STATE][8:12] == struct.pack('<i', 1) and m.fs[STATE][-88:] == tb[-88:], 'selecting a file keeps the 10-Band EQ\'s curve, gains and preamp in the record')
+    expect(select_file(m, 'HD 600.txt') == 1, 'peq_select over Custom')
+    expect(MODE_OF(m.fs[STATE]) == (1, 9) and CUSTOM_OF(m.fs[STATE]) == PRESET_OF(tb) and TONE_OF(m.fs[STATE]) == (40, -20), 'selecting a file keeps Custom, Bass and Treble in the record')
+    p = Player({STATE: m.fs[STATE]}); af = p.open(); p.reinit(af, 44100)
+    t = tone_of(40, -20)
+    lin = 10 ** (-6.2 / 20) * min(1, (peak(AUTOEQ_BANDS, 44100) / peak(AUTOEQ_BANDS, 44100, t)) ** 0.5)
+    expect(near(p.play(af, x, 44100)[1], model(t + AUTOEQ_BANDS, 44100, 2, x, lin)), 'the player plays the file with the tone')
     st = m.alloc(STATE_BODY)
-    expect(m.call(PSYMS['peq_state_load'], st, count=1 << 30) == 1, 'load back for mode switch')
-    m.setword(st, 0)
-    expect(m.call(PSYMS['peq_commit'], st, count=1 << 30) == 1, 'peq_commit back to 10-Band EQ')
-    expect(m.fs[STATE][8:12] == struct.pack('<i', 0) and m.fs[STATE][-88:] == tb[-88:], 'switching back to 10-Band EQ keeps curve, gains and preamp')
-    p = Player({STATE: m.fs[STATE]}); p.stock_gains([5] * 10); af = p.open(); p.reinit(af, 44100)
-    _, y = p.play(af, x, 44100)
-    expect(near(y, model([(1, 0, f, 2.0, 1.41) for f in GRAPHIC_F], 44100, 2, x, 10 ** (-3 / 20))), 'after 10-Band EQ the player plays the record\'s gains and preamp (not stock\'s)')
+    expect(m.call(PSYMS['peq_state_load'], st, count=1 << 30) == 1, 'load back')
+    m.call(PSYMS['peq_set_curve'], st, 9, count=1 << 30)
+    expect(m.call(PSYMS['peq_commit'], st, count=1 << 30) == 1 and m.fs[STATE] == tb, 'back to Custom: the record is what it was')
 
 
 def carry_tests(ctx):
@@ -747,15 +813,15 @@ def carry_tests(ctx):
 
     # non-finite memory is not handed on
     p, af, _ = first(); p.ended()
-    z = p.word(af + 16) + 40 * BANDS   # peq_dsp.current.z: after the coefficient sets
+    z = p.word(af + 16) + 40 * SLOTS   # peq_dsp.current.z: after the coefficient sets
     p.u.mem_write(z, struct.pack('<d', float('nan')))
     _, y2 = second(p, af)
     expect(near(y2, zero) and all(math.isfinite(v) for v in y2), 'a non-finite filter state is dropped, not carried')
 
     # the player's own memory layout the poke above relies on
     p, af, _ = first()
-    live = struct.unpack('<d', bytes(p.u.mem_read(p.word(af + 16) + 40 * BANDS, 8)))[0]
-    expect(live != 0.0, f'the engine\'s filter memory sits {40 * BANDS} bytes into the instance (peq_engine.c is {BANDS} x 40 bytes)')
+    live = struct.unpack('<d', bytes(p.u.mem_read(p.word(af + 16) + 40 * SLOTS + 2 * 16, 8)))[0]   # the first band's: after the tone's two slots
+    expect(live != 0.0, f'the engine\'s filter memory sits {40 * SLOTS} bytes into the instance (peq_engine.c is {SLOTS} x 40 bytes)')
 
 
 def retire_tests(ctx):
@@ -832,6 +898,25 @@ def output_tests(ctx):
     r = out_sync(m, 0)
     expect(r == 1 and m.fs[STATE] == rock and m.fs[SLOT[1]] == pop and out_rec(m)[0][0] == 2, 'to a USB DAC with a slot: Line Out\'s EQ filed, the USB slot plays')
     expect(osent(m) == [], 'no notify and the switch unchanged: the player is not sent a command from a track start or a restart')
+    # Crossfeed is off on USB (patch/stereoset.c): both records are in place, then the player is told once
+    CROSS, STEREO = '/mnt/data/m1plus/playback-crossfeed', '/mnt/data/m1plus/playback-stereo'
+    def told(m, notify=1):
+        r = out_sync(m, notify); return r, [c[2] if c[0] == 'rename' else 'seteq' for c in m.calls if c[0] == 'set_equalizer_value' or (c[0] == 'rename' and c[2] in (STATE, STEREO))]
+    for on in (1, 0):
+        m = out_machine(rock, flag=on); m.fs[CROSS] = b'3\n'; m.fs[SLOT[2]] = pop; out_sync(m)
+        for way, want in ((2, pop), (0, rock)):
+            out_set(m, way, 0); r, seen = told(m)
+            expect(r == 1 and m.fs[STATE] == want and sorted(seen[:2]) == [STATE, STEREO] and seen[2:] == ['seteq'], f'Crossfeed, the Equalizer {"on" if on else "off"}, to output way {way}: one reread, after both records ({seen})')
+            expect(told(m) == (0, []), 'and nothing more')
+    m = out_machine(rock, flag=1); m.fs[CROSS] = b'3\n'; m.fs[SLOT[2]] = pop; out_sync(m); r = bytearray(m.fs[OUT_FILE]); struct.pack_into('<i', r, 20, 0); m.fs[OUT_FILE] = bytes(r)
+    out_set(m, 2, 0); r, seen = told(m)
+    expect(eq_flag(m) == 0 and sorted(seen[:2]) == [STATE, STEREO] and seen[2:] == ['seteq'], f'the switch turns off with it: still one ({seen})')
+    m = out_machine(rock, flag=1); m.fs[CROSS] = b'3\n'; m.fs[SLOT[2]] = pop; out_sync(m); out_set(m, 2, 0); r, seen = told(m, 0)
+    expect(r == 1 and sorted(seen) == [STATE, STEREO], f'a track start: both records, nothing sent ({seen})')
+    m = out_machine(rock, flag=1); m.fs[CROSS] = b'3\n'; m.fs[SLOT[2]] = pop; out_sync(m); out_set(m, 2, 0); m.fail.add(('rename', SLOT[0])); r, seen = told(m)
+    expect(r == 0 and seen == [STEREO, 'seteq'] and m.fs[STATE] == rock, f'the EQ cannot switch: Crossfeed\'s record is heard on its own ({seen})')
+    m.fail.clear(); r, seen = told(m)
+    expect(r == 1 and seen == [STATE, 'seteq'], f'and the EQ when it can ({seen})')
     # the kill switch: nothing
     m = out_machine(rock); out_sync(m); m.present.add(KILL); out_set(m, 0, 1)
     expect(out_sync(m) == 0 and out_rec(m)[0][0] == 0 and m.fs[STATE] == rock, 'with /mnt/mmc/m1plus-off the output is not followed')
@@ -869,7 +954,7 @@ def output_tests(ctx):
     expect(m.fs[SLOT[0]] == filed and out_rec(m)[0][0] == 2 and out_rec(m)[0][1] == 1, 'setup: Headphones names the file with the switch on, USB plays Rock')
     m.calls = []; ok = m.call(PSYMS['peq_delete'], m.cstr('HD 600.txt'), count=1 << 30)
     expect(ok == 1 and m.fs[STATE] == rock and NAME_OF(m.fs[SLOT[0]]) == b'' and struct.unpack_from('<i', m.fs[SLOT[0]], 8)[0] == 0 and out_rec(m)[0][1] == 0
-           and not [c for c in m.calls if c[0] == 'toast'], 'delete on USB: the headphone slot points at the 10-Band EQ and its switch is off, the USB record is untouched')
+           and not [c for c in m.calls if c[0] == 'toast'], 'delete on USB: the headphone slot plays its last curve and its switch is off, the USB record is untouched')
     out_set(m, 0, 0); out_sync(m)
     st = m.fs[STATE]
     expect(struct.unpack_from('<i', st, 8)[0] == 0 and eq_flag(m) == 0, 'back on Headphones: the deleted preset does not return and the Equalizer stays off')
