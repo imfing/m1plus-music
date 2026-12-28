@@ -140,7 +140,7 @@ static struct {
         void (*sleep_cb)(void);
         void *win, *view, *bitmap, *bar_bmp, *over_strip_bmp;
         const unsigned *over_strip;
-        unsigned opened, bar_said, over_bar, look;
+        unsigned opened, bar_said, over_bar, look, drawn; /* drawn: the look its bitmap has (lvh_under_relight) */
         int direct, bar_px_on, over_bar_on, sheet, full;
         int morph_on, morph_x, morph_y, morph_side, morph_w, morph_h;
         void *own, *over; /* the page's data while it is open again above; its album's and its player's */
@@ -1400,8 +1400,11 @@ void lvh_volhud(int val, int max_vol, int ms) {
     }
 }
 
-/* Page i was put away in another theme or accent: its snapshot and status bar colours are stale. */
+/* Page i was put away in another theme or accent: its data and status bar colours are stale. */
 static int lvh_under_stale(int i) { return lvhs.under[i].look != lvh_look(); }
+
+/* So is its snapshot, unless Control Center had it drawn again. */
+static int lvh_under_old(int i) { return lvhs.under[i].drawn != lvh_look(); }
 
 /* LVGL on the page's bitmap: 0, or -1. */
 static int lvh_draw(void) {
@@ -1480,7 +1483,7 @@ static void lvh_park(int i, int overlay) {
     lvhs.under[i].bar_bmp = bar_bmp, lvhs.under[i].bar_said = bar_said, lvhs.under[i].bar_px_on = bar_px_on;
     lvhs.under[i].over_bar = over_bar, lvhs.under[i].over_bar_on = over_bar_on;
     lvhs.under[i].over_strip = over_strip, lvhs.under[i].over_strip_bmp = over_strip_bmp;
-    lvhs.under[i].look = lvh.look;
+    lvhs.under[i].look = lvhs.under[i].drawn = lvh.look;
     lvhs.under[i].sheet = lvh.sheet, lvhs.under[i].full = lvh.full;
     lvhs.under[i].morph_on = lvh.morph.on, lvhs.under[i].morph_x = lvh.morph.x;
     lvhs.under[i].morph_y = lvh.morph.y, lvhs.under[i].morph_side = lvh.morph.side;
@@ -1861,9 +1864,9 @@ static int lvh_on_paint(void *ctx, void *e) {
             if (ctx != lvhs.under[i].win) continue;
             ur[0] = 0, ur[1] = 0, ur[2] = LVU_W, ur[3] = lvh_under_h(i);
             if (lvh.leaving && lvh.direct && i == lvhs.n - 1 && !lvh.full && !lvhs.under[i].full)
-                lvh_paint_two(canvas, lvh.bitmap, lvh_under_stale(i) ? (void *)0 : lvhs.under[i].bitmap, lvh_cover(),
+                lvh_paint_two(canvas, lvh.bitmap, lvh_under_old(i) ? (void *)0 : lvhs.under[i].bitmap, lvh_cover(),
                               lvh.sheet);
-            else if (lvh_under_stale(i)) {
+            else if (lvh_under_old(i)) {
                 canvas_set_fill_color(canvas, lvh_rgb(lvh_paper()) | 0xff000000u);
                 canvas_fill_rect(canvas, 0, 0, ur[2], ur[3]);
             } else
@@ -1896,7 +1899,7 @@ static int lvh_on_paint(void *ctx, void *e) {
         lvh_put(canvas, lvh.bitmap, 0, edge, LVU_W - edge);
     } else
         lvh_paint_two(canvas, lvh.bitmap,
-                      lvhs.n && !lvh_under_stale(lvhs.n - 1) ? lvhs.under[lvhs.n - 1].bitmap : (void *)0, lvh.slide.at,
+                      lvhs.n && !lvh_under_old(lvhs.n - 1) ? lvhs.under[lvhs.n - 1].bitmap : (void *)0, lvh.slide.at,
                       lvh.slide.vert);
     lvh.part.paint_end = lvh_us();
     if (lvh.asleep) return RET_OK;
@@ -2068,32 +2071,35 @@ const unsigned *lvh_under_pixels(void) {
 }
 
 void lvh_under_bar(unsigned *rgb, const unsigned **bar_px) {
-    int top;
+    int top, old;
     if (rgb) *rgb = 0;
     if (bar_px) *bar_px = (const unsigned *)0;
     if (!lvhs.n || !lvh.direct) return;
     top = lvhs.n - 1;
-    if (lvh_under_stale(top)) {
-        if (rgb) *rgb = lvh_bar_eff_page(lvhs.under[top].page, 0u);
-        return;
-    }
-    if (lvhs.under[top].full) {
+    old = lvh_under_old(top);
+    if (!old && lvhs.under[top].full) {
         if (bar_px) *bar_px = lvh_pixels(lvhs.under[top].bitmap);
         return;
     }
-    if (lvhs.under[top].over_bar_on) {
+    if (!old && lvhs.under[top].over_bar_on) {
         if (rgb) *rgb = lvhs.under[top].over_bar;
         if (bar_px && lvhs.under[top].over_strip) *bar_px = lvhs.under[top].over_strip;
+        return;
+    }
+    if (lvh_under_stale(top)) {
+        if (rgb) *rgb = lvh_bar_eff_page(lvhs.under[top].page, 0u);
         return;
     }
     if (rgb) *rgb = lvh_bar_eff_page(lvhs.under[top].page, lvhs.under[top].bar_said);
     if (bar_px && lvhs.under[top].bar_px_on && lvhs.under[top].bar_bmp) *bar_px = lvh_pixels(lvhs.under[top].bar_bmp);
 }
 
-/* With the foreground saved, wake Now Playing for one frame and park it back in the same slot. */
-static int lvh_draw_under(int i) {
+/* With the foreground saved, wake page i for one frame and park it back in the same slot. overlay: Control Center is
+ * over it, and any page returns as when that closes; else only Now Playing. */
+static int lvh_draw_under(int i, int overlay) {
     lvh_swap_over(i);
     lvh_unpark(i);
+    if (lvh_under_stale(i)) lvh.said = 0;
     lvh.asleep = lvh.away = 0;
     if (lvh.page->wake) lvh.page->wake();
     if (lvh_draw()) {
@@ -2101,31 +2107,31 @@ static int lvh_draw_under(int i) {
         lvh_swap_over(i);
         return -1;
     }
-    lvt_wake(), lvp_wake(), lvp_front();
+    lvt_wake(), lvp_wake();
+    if (overlay && lvh.page->front)
+        lvh.page->front();
+    else
+        lvp_front();
     if (bitmap_lock_buffer_for_write(lvh.bitmap)) {
         lvu_refr_now();
         bitmap_unlock_buffer(lvh.bitmap);
     }
     lvp_bar_sync();
-    lvh_park(i, 0);
+    if (overlay && lvh.page->suspend) lvh.page->suspend();
+    lvh_park(i, overlay);
     return 1;
 }
 
-/* Lend LVGL to Now Playing underneath. 1 drawn, 0 busy, -1 unavailable. */
-int lvh_under_refresh(void) {
-    int i = lvhs.n - 1, result, acting = lvhs.acting;
-    void *keep;
-    if (i < 0 || !lvh.win || !lvh.direct || lvhs.under[i].own) return -1;
-    if (lvh.asleep || lvh.leaving || lvh.slide.on || lvh.fade.on || lvh_tst.on || lvh_vhud.on) return 0;
-    lvh_swap_over(i), result = lvp_on(), lvh_swap_over(i);
-    if (!result) return -1;
-    keep = lvh_alloc(sizeof lvh);
+/* Lend LVGL to page i underneath for a frame: 1, or -1. */
+static int lvh_lend(int i, int overlay) {
+    int result, acting = lvhs.acting;
+    void *keep = lvh_alloc(sizeof lvh);
     if (!keep) return -1;
     lvhs.acting = 1;
     lvh_drop_view();
     memcpy(keep, &lvh, sizeof lvh);
     lvhs.n = i;
-    result = lvh_draw_under(i);
+    result = lvh_draw_under(i, overlay);
     lvhs.n = i + 1;
     memcpy(&lvh, keep, sizeof lvh);
     lvh_release(keep);
@@ -2133,6 +2139,49 @@ int lvh_under_refresh(void) {
     if (lvh_draw()) lvh.asleep = lvh.away = 1; /* the next tick tries again */
     lvhs.acting = acting;
     return result;
+}
+
+/* Lend LVGL to Now Playing underneath. 1 drawn, 0 busy, -1 unavailable. */
+int lvh_under_refresh(void) {
+    int i = lvhs.n - 1, on;
+    if (i < 0 || !lvh.win || !lvh.direct || lvhs.under[i].own) return -1;
+    if (lvh.asleep || lvh.leaving || lvh.slide.on || lvh.fade.on || lvh_tst.on || lvh_vhud.on) return 0;
+    lvh_swap_over(i), on = lvp_on(), lvh_swap_over(i);
+    return on ? lvh_lend(i, 0) : -1;
+}
+
+/* The theme changed under Control Center: the page below is drawn again in it, and the screen crossfades there.
+ * 1 drawn, 0 not while something moves, -1 there is none to draw (the crossfade runs). */
+int lvh_under_relight(void) {
+    int i = lvhs.n - 1, r;
+    unsigned look, said;
+    int px_on, morph_on;
+    if (!lvh.win || lvh.asleep || lvh.leaving || lvh.slide.on || lvh_tst.on || lvh_vhud.on || lvu_busy()) return 0;
+    lvh_fade_start(lvh.bar_rgb, (void *)0);
+    if (lvh.bar_px_on) lvh.fade.bar_on = 0; /* (a strip does not fade) */
+    if (i < 0 || !lvh.direct || lvhs.under[i].own) return -1;
+    look = lvhs.under[i].look, said = lvhs.under[i].bar_said;
+    px_on = lvhs.under[i].bar_px_on, morph_on = lvhs.under[i].morph_on;
+    r = lvh_lend(i, 1);
+    /* As it was put away: lvh_wake draws a stale page afresh, and after there and back its colours are good again. */
+    lvhs.under[i].look = look, lvhs.under[i].bar_said = said;
+    lvhs.under[i].bar_px_on = px_on, lvhs.under[i].morph_on = morph_on;
+    lvh.bar = ~0u, lvh.bar_px_bound = 0, lvh.bar_src = (const unsigned *)0; /* (the page below had the status bar) */
+    return r;
+}
+
+/* A picture of a page drawn in the other theme, its greys as this one has them. */
+void lvh_turn(unsigned *px, int n) {
+    int light = pal_light(), i, s;
+    for (i = 0; i < n; ++i) {
+        unsigned c = px[i], out = 0xff000000u;
+        if (!light_is_neutral(c & 0xffffff)) continue;
+        for (s = 0; s < 24; s += 8) {
+            unsigned v = c >> s & 255;
+            out |= (light ? LIGHT_PAPER - v * (LIGHT_PAPER - LIGHT_INK) / 255 : lvh_unflip(v, 255, 0)) << s;
+        }
+        px[i] = out;
+    }
 }
 
 int lvh_own_top(void) { return lvh.win && lvp_over() && m1_is_top(lvh.win); }

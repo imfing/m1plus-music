@@ -1449,7 +1449,10 @@ int lvu_moving(void) {
     return core.disp && (lvu_host.view->moving() || seg_moving() || toast_animating() || vhud_animating());
 }
 
-int lvu_busy(void) { return core.disp && (core.down || core.head != core.tail || lvu_moving()); }
+int lvu_busy(void) {
+    /* Reopening the view clears both queues, including actions still waiting for dispatch. */
+    return core.disp && (core.down || core.head != core.tail || core.atail != core.ahead || lvu_moving());
+}
 
 void lvu_refr_now(void) {
     if (!core.disp) return;

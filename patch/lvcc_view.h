@@ -83,6 +83,7 @@ typedef struct {
 
 extern const lvu_view lvcc_view;
 void lvcc_give(const lvcc_model *m);
+void lvcc_stand(void); /* the next build is open at once, without the slide */
 void lvcc_redraw(void);
 void lvcc_request_dismiss(void);
 int lvcc_scrim_opa(void);

@@ -69,9 +69,10 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 - With panel events and another LVGL page below, a right drag from the left `LVH_EDGE` px pulls the page away.
   A fast release or travel past one third commits. Taps and scrolls reach the page.
 - Home closes the windows in any order; each one that waits frees its own data.
-- `lvh_under_refresh` lends LVGL to Now Playing underneath for one frame (34 M instructions + cover decode) while the panel queues touches.
-- What the page asks for in a tick (`lvu_ask`) is a queue of 8, done in order; it ends when an action opens another page or
-  leaves this one. A page closes itself with `lvh_back`, not `navigator_back`, so that no frame of the lower one shows.
+- `lvh_under_refresh` lends LVGL to Now Playing for one frame (34 M instructions + cover decode) while touches queue.
+  After a theme change, `lvh_under_relight` waits for queued actions, then redraws the page under Control Center
+  (`wake`, `front`, a frame, `suspend`). `drawn` tracks the frame’s theme. The old `look` triggers a fresh draw on wake.
+- `lvu_ask` queues actions in order until one leaves the page. Close with `lvh_back` to avoid flashing the page below.
 
 ## Frames
 

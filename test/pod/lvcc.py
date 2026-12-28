@@ -3,7 +3,7 @@
    fallback, Dark/Light themes, Control Labels toggle, all 17 stock/mod tiles, Wi-Fi/BT 500 ms
    long press, brightness slider, horizontal swipe to Page 2 media/shortcuts/pills, and zero
    bitmap leaks."""
-import os
+import os, struct
 from PIL import Image
 from harness import *   # noqa: F401,F403
 import pod
@@ -1068,7 +1068,8 @@ def theme_bar_tests(ctx):
         under = cc_over(m)
         m.tap_at(*TILE_XY[0]); m.settle()
         now = bar_shown(m)
-        expect(light_on(m) == 1 and LUMA(now) >= 150, f'{what}: the bar is light under the dark clock while Control Center is open ({now:#x})')
+        floor = 130 if what == 'Now Playing' else 150   # (its own strip of the cover, under the scrim)
+        expect(light_on(m) == 1 and LUMA(now) >= floor, f'{what}: the bar is light under the dark clock while Control Center is open ({now:#x})')
         cc_leave(m, under)
         way = bar_way(m)
         end = way[-1]
@@ -1333,6 +1334,157 @@ def theme_stack_tests(ctx):
     expect(not m.bitmaps, f'Cover Flow -> Album Detail back leaks no bitmaps ({m.bitmaps})')
 
 
+def backdrop_pages(ctx, names):
+    """The tile over a page: what shows round and through the panel is that page in the new theme at once, by a crossfade, and the page itself comes back unharmed."""
+    expect = ctx.expect
+    import pod_pages as PP
+    under_px = lambda m: bytes(m.u.mem_read(m.call(PSYMS['lvh_under_pixels'], count=100000) & 0xffffffff, 320 * 450 * 4))
+    luma = lambda f: sum(LUMA(c) for (c,) in struct.iter_unpack('<I', f)) // (len(f) // 4)
+    beside = lambda m: LUMA(m.px(2, 300))   # left of the panel: the page, blurred, under the scrim
+    differ = lambda a, b: sum(a[i:i + 4] != b[i:i + 4] for i in range(0, len(a), 4))
+
+    def settings():
+        m = L.LVN(); assert m.call(PSYMS['lvset_open'], a0=PP.SETTINGS_PAGE_INDEX, count=BIG) == 0
+        m.settle(); return m
+
+    def home():
+        m = sibling('lvhome').LVH(); m.settle(); return m
+
+    def albums():
+        m = L.LVN(); assert m.open() == 0
+        m.settle(); return m
+
+    for what, make in (('Home', home), ('Settings', settings), ('Albums', albums), ('an album', lambda: L.LVN().album()), ('Now Playing', L.playing),
+                       ('Daily Mix', sibling('lvmix').LMX), ('Audiobooks', sibling('lvbooks').machine), ('Podcasts', sibling('lvpods').machine)):
+        if what not in names: continue
+        m = make()
+        if what == 'Audiobooks': assert m.call(PSYMS['books_open'], count=BIG) == 0
+        if what == 'Podcasts': sibling('lvpods').open_show(m)
+        under_cc(m); m.tick(40); m.settle()
+        maps = len(m.bitmaps)
+        under = cc_over(m)
+        was, side = under_px(m), beside(m)
+        m.tap_at(*TILE_XY[0])
+        opa = []
+        for _ in range(30): m.tick(); opa.append(m.call(PSYMS['lvcc_scrim_opa'], count=10000))
+        m.settle()
+        now = under_px(m)
+        expect(luma(was) < 110 and luma(now) > luma(was) + 40, f'{what}: the page under Control Center is drawn in Light ({luma(was)}, {luma(now)})')
+        expect(side < 60 and beside(m) > 100, f'{what}: and shows so beside the panel ({side}, {beside(m)})')
+        expect(set(opa) == {64} and m.call(PSYMS['lvcc_is_open'], count=10000) == 1, f'{what}: Control Center stays open, it does not slide in again ({opa})')
+        cc_leave(m, under); m.tick(40); m.settle()
+        d = differ(now, m.frame())
+        expect(d < 320 * 450 // 50, f'{what}: the page in front again is that picture ({d} pixels differ)')
+        # there and back: the page as it was
+        cc_over(m); m.tap_at(*TILE_XY[0]); m.settle()
+        expect(light_on(m) == 0 and differ(under_px(m), was) < 320 * 450 // 50, f'{what}: Light -> Dark, the page as it was ({differ(under_px(m), was)} pixels differ)')
+        cc_leave(m, under); m.tick(40); m.settle()
+        expect(len(m.bitmaps) <= maps + 1, f'{what}: no pictures left behind ({maps}, {len(m.bitmaps)})')
+
+
+def theme_home_tests(ctx): backdrop_pages(ctx, ('Home', 'Settings'))
+
+
+def theme_lists_tests(ctx): backdrop_pages(ctx, ('Albums', 'an album', 'Daily Mix'))
+
+
+def theme_player_tests(ctx): backdrop_pages(ctx, ('Now Playing', 'Audiobooks', 'Podcasts'))
+
+
+def theme_kept_tests(ctx):
+    """The page below has LVGL for a frame while the theme changes: the words typed there stay, and a full-screen page keeps its picture."""
+    expect = ctx.expect
+    # Search, with something typed; the tile twice, then closed
+    se = sibling('lvsearch')
+    m = se.open_search(songs=[('Jazz Blues', 'Miles', 'Jazz Album')], albums=[('Jazz Album', 'Miles')])
+    m.call(PSYMS['lvkb_set_text'], a0=m.cstr('Jazz'), count=BIG)
+    m.call(PSYMS['lvse_act'], a0=160, a1=0, count=BIG)   # LVK_CHANGE
+    m.wait_debounce(); m.settle()
+    rows, shown = m.nrows(), m.kb_shown()
+    under = cc_over(under_cc(m))
+    for _ in range(2): m.tap_at(*TILE_XY[0]); m.settle()
+    m.tap_at(*TILE_XY[0]); m.settle()
+    cc_leave(m, under); m.tick(40); m.settle()
+    expect(light_on(m) == 1 and m.kb_text() == 'Jazz' and m.nrows() == rows > 0 and m.kb_shown() == shown,
+           f'Search keeps its words, results and keyboard ({m.kb_text()!r}, {m.nrows()}/{rows}, {m.kb_shown()}/{shown})')
+
+    # Cassette, 320 x 480 over Now Playing
+    tape = sibling('tape'); fs_win = 0x24320000
+    m = L.playing(); m.handlers.pop(PSYMS['tape_open'], None)
+    for n in tape.tape_art.NAMES: im = tape.asset_image(n); m.images[n] = (*im.size, im.tobytes())
+    m.windows['m1plus_lvgl_fs'] = fs_win
+    assert m.call(PSYMS['tape_open'], count=BIG) == 0
+    m.window = m.top_main = fs_win; m.tick(90)
+    under_cc(m); cc_over(m)
+    look = lambda: bytes(m.u.mem_read(m.call(PSYMS['lvh_under_pixels'], count=100000) & 0xffffffff, 320 * 450 * 4))
+    was = look()
+    m.tap_at(*TILE_XY[0]); m.settle()
+    now = look(); d = sum(was[i:i + 4] != now[i:i + 4] for i in range(0, len(was), 4))
+    expect(light_on(m) == 1 and any(was) and d < 320 * 450 // 10, f'Cassette is still there under Control Center ({d} pixels differ)')
+    cc_leave(m, fs_win); m.tick(20)
+    expect(m.word(PSYMS['lvh'] + 4) == fs_win, 'and in front again when it closes')
+
+
+def theme_backdrop_tests(ctx):
+    """The change is a crossfade, over a stock page too, whose picture is turned."""
+    expect = ctx.expect
+    m = LVCC(tiles=b'g1234567\n'); m.open_cc()
+
+    def pictures():
+        """How many pictures the paint of Control Center puts on the screen: 1 at rest, a strip after the other while it blends."""
+        e = m.alloc(0x40); m.u.mem_write(e, bytes(0x40)); m.setword(e + O['EVENT_PAINT_CANVAS'], 0x22000000)
+        m.call(PSYMS['lvh_on_paint'], a0=m.window, a1=e, count=BIG)
+        return sum(c[0] == 'canvas_draw_image' for c in m.calls)
+
+    m.tap_at(*TILE_XY[0])
+    seen = []
+    for _ in range(30): seen.append(pictures()); m.tick()
+    expect(sum(n > 1 for n in seen) >= 4 and seen[-1] == 1, f'the old picture and the new one are blended for some frames ({seen})')
+    m.tap_at(*TILE_XY[0]); m.settle(); m.tick(30)
+
+    # Over a stock page there is nothing to draw again: its picture is turned
+    px = [0xff000000, 0xffffffff, 0xff2040e0]
+    buf = m.alloc(12)
+    for i, c in enumerate(px): m.setword(buf + 4 * i, c)
+    m.tap_at(*TILE_XY[0]); m.settle()
+    m.call(PSYMS['lvh_turn'], a0=buf, a1=3, count=10000)
+    light = [m.word(buf + 4 * i) & 0xffffffff for i in range(3)]
+    expect(LUMA(light[0]) > 230 and LUMA(light[1]) < 40 and light[2] == px[2], f'greys turn, a colour stays ({[hex(c) for c in light]})')
+    m.tap_at(*TILE_XY[0]); m.settle(); m.call(PSYMS['lvh_turn'], a0=buf, a1=3, count=10000)
+    expect([m.word(buf + 4 * i) & 0xffffffff for i in range(3)] == px, 'and back')
+    m.destroy(); expect(not m.bitmaps, 'and nothing is left')
+
+
+def theme_deferred_tests(ctx):
+    """The volume HUD delays the stock backdrop update. A view rebuild must also wait for queued taps."""
+    expect = ctx.expect
+    for taps in (1, 2):
+        m = LVCC(tiles=b'g1234567\n')
+        sibling('shot').set_fb(m, 320, 480, 'rgb565')
+        m.fb['mem'] = bytes(len(m.fb['mem']))  # a black stock page
+        m.open_cc()
+        m.call(PSYMS['lvh_volhud'], a0=12, a1=60, a2=900, count=BIG)
+        m.tick(12)
+        for _ in range(taps): m.tap_at(*TILE_XY[0])
+        m.tick(100)  # let the HUD and crossfade finish without touching the panel
+        before = LUMA(m.px(2, 300))
+        m.call(PSYMS['lvcc_redraw'], count=BIG); m.tick(2)
+        after = LUMA(m.px(2, 300))
+        action = 'One tap' if taps == 1 else 'Two taps'
+        expect(light_on(m) == taps % 2 and (after > 150 if taps == 1 else after == 0),
+               f'{action} during the HUD: the stock backdrop matches the final theme ({after})')
+        expect(before == after, f'{action}: the backdrop updated without an extra redraw ({before}, {after})')
+        m.destroy()
+
+    m = under_cc(L.LVN()); assert m.open() == 0
+    m.settle(); under = cc_over(m)
+    for _ in range(2):
+        m.point('down', *TILE_XY[0]); m.point('up', *TILE_XY[0])
+    m.tick(30)
+    expect(light_on(m) == 0 and m.fs.get(BG_FILE) == b'0\n', 'Albums: both theme taps in one tick take effect')
+    cc_leave(m, under); m.settle()
+
+
 def theme_auto_tests(ctx):
     """Auto passes 07:00 with Control Center open: it is drawn in the new theme at once, and the next tap changes it."""
     expect = ctx.expect
@@ -1353,4 +1505,4 @@ def theme_auto_tests(ctx):
     m.destroy(); expect(not m.bitmaps, 'and nothing is left')
 
 
-SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_toggle_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_auto_tests, page2_media_tests, regression_tests]
+SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_toggle_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_home_tests, theme_lists_tests, theme_player_tests, theme_kept_tests, theme_backdrop_tests, theme_deferred_tests, theme_auto_tests, page2_media_tests, regression_tests]

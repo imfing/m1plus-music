@@ -128,7 +128,7 @@ void lvu_volhud(int val, int max_vol, unsigned start, unsigned hold,
                 unsigned gen); /* non-blocking floating volume HUD capsule on lv_layer_top() */
 void lvu_volhud_hide(void); /* hide volume HUD immediately (e.g. on screen lock so unlock never flashes it) */
 void lvu_blit(unsigned us); /* the time AWTK took for the last frame */
-int lvu_busy(void); /* a finger is down or something moves */
+int lvu_busy(void); /* a finger is down, input or actions are queued, or something moves */
 int lvu_moving(void);
 const lvu_stats *lvu_stats_of(int set);
 void lvu_heap(unsigned *used, unsigned *peak);

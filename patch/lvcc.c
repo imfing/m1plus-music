@@ -50,6 +50,7 @@ static struct {
     const unsigned *under_bar_px; /* underlying page's 320 x 30 blurred status bar strip, or NULL */
     int bar_opa; /* last scrim opacity applied to the status bar */
     int light; /* the theme it is drawn in */
+    int under_light; /* theme of the current backdrop, which may lag behind the panel */
     /* Media cover & state */
     mb_art_t art;
     unsigned art_gen;
@@ -474,12 +475,28 @@ static void lvcc_cycle_usb(void) {
 }
 
 static void lvcc_sync_bar(int force);
+static void lvcc_frost(void);
 
-/* The theme changed under Control Center: its colours, the status bar's and the no-cover tile are the new one's. */
+/* Two toggles while busy can leave the original backdrop current again. */
+static int lvcc_under(void) {
+    int r;
+    if (lvcc.under_light == lvcc.light) return 0;
+    r = lvh_under_relight();
+    if (!r) return 0;
+    if (r < 0 && lvcc.bg_px && lvcc.m.backdrop == lvcc.bg_px) lvh_turn(lvcc.bg_px, LVU_W * LVU_H);
+    lvcc.under_light = lvcc.light;
+    lvcc_frost();
+    lvcc_redraw(); /* a deferred blur can change without a change to the tiles */
+    lvcc_sync_bar(1);
+    return 1;
+}
+
+/* The theme changed under Control Center: its colours, the no-cover tile and the page below are the new one's. */
 static void lvcc_relight(void) {
     lvcc.light = pal_light();
     lvcc.track_key = 0;
     lvh_relight();
+    if (lvcc_under()) return;
     lvh_under_bar(&lvcc.under_bar, &lvcc.under_bar_px);
     lvcc_sync_bar(1);
 }
@@ -688,7 +705,7 @@ static inline unsigned lvcc_avg_lo(unsigned a, unsigned b) { return (a & b) + ((
 static inline unsigned lvcc_avg_hi(unsigned a, unsigned b) { return (a | b) - (((a ^ b) & 0xfefefefeu) >> 1); }
 
 /* Offline 1/4-scale 3-pass separable box blur + row-incremental dyadic 4x upsample (~12 px Gaussian at full scale).
- * Runs once when Control Center opens; returns NULL on OOM so the view falls back cleanly to dim-only. */
+ * Runs when Control Center opens and when the theme changes; returns NULL on OOM so the view falls back cleanly to dim-only. */
 static unsigned *lvcc_blur_rect(const unsigned *src, int sw, int sh, int rx, int ry) {
     int dw = (sw + 3) / 4, dh = (sh + 3) / 4;
     unsigned *dst, *a, *b, row2[LVU_W / 4];
@@ -875,6 +892,16 @@ static unsigned lvcc_sig(void) {
     return h;
 }
 
+/* The page below and its status bar, blurred. */
+static void lvcc_frost(void) {
+    free(lvcc.blur_px);
+    free(lvcc.blur_bar_px);
+    lvcc.blur_px = lvcc.m.backdrop ? lvcc_blur_rect(lvcc.m.backdrop, LVU_W, LVU_H, 3, 3) : (unsigned *)0;
+    lvcc.m.blur_backdrop = lvcc.blur_px;
+    lvh_under_bar(&lvcc.under_bar, &lvcc.under_bar_px);
+    lvcc.blur_bar_px = lvcc.under_bar_px ? lvcc_blur_rect(lvcc.under_bar_px, LVU_W, LVU_OVER, 3, 2) : (unsigned *)0;
+}
+
 static int lvcc_begin(void *win) {
     const unsigned *under = lvh_under_pixels();
     lvcc.win = win;
@@ -887,15 +914,10 @@ static int lvcc_begin(void *win) {
     lvcc.eq_buf[0] = 0;
     lvcc.poll_at = time_now_ms();
     lvcc.m.backdrop = under ? under : lvcc.bg_px;
-    free(lvcc.blur_px);
-    free(lvcc.blur_bar_px);
-    lvcc.blur_px = lvcc.m.backdrop ? lvcc_blur_rect(lvcc.m.backdrop, LVU_W, LVU_H, 3, 3) : (unsigned *)0;
-    lvcc.m.blur_backdrop = lvcc.blur_px;
+    lvcc_frost();
     lvh_seed(lvcc.m.backdrop);
-    lvh_under_bar(&lvcc.under_bar, &lvcc.under_bar_px);
-    lvcc.blur_bar_px = lvcc.under_bar_px ? lvcc_blur_rect(lvcc.under_bar_px, LVU_W, LVU_OVER, 3, 2) : (unsigned *)0;
     lvcc.bar_opa = -1;
-    lvcc.light = pal_light();
+    lvcc.under_light = lvcc.light = pal_light();
     mb_art_size(&lvcc.art, LVCC_COVER_PX, LVCC_COVER_R);
     lvcc_refresh();
     lvcc.last_sig = lvcc_sig();
@@ -979,7 +1001,10 @@ static void lvcc_act(int what, int arg) {
 static int lvcc_work(void) {
     unsigned now = time_now_ms(), sig;
     int turned = lvcc.light != pal_light(); /* Auto, at 07:00 or 19:00 */
-    if (turned) lvcc_relight();
+    if (turned)
+        lvcc_relight();
+    else if (lvcc.under_light != lvcc.light)
+        lvcc_under();
     lvcc_sync_bar(0);
     if (lvcc.modal) return 0;
     if (!turned && now - lvcc.poll_at < LVCC_POLL_MS) return 0;
@@ -997,6 +1022,9 @@ static void lvcc_front(void) {
     lvcc_refresh();
     lvcc_push();
 }
+
+/* The page below had LVGL for a frame: open as before, at once. */
+static void lvcc_wake(void) { lvcc_stand(); }
 
 static lvh_park_mode lvcc_park(void) { return LVH_PARK_BLOCKED; }
 
@@ -1037,6 +1065,7 @@ static const lvh_page lvcc_page = {
     .front = lvcc_front,
     .end = lvcc_end,
     .park = lvcc_park,
+    .wake = lvcc_wake,
 };
 
 /* ---------------------------------------------------------------------------

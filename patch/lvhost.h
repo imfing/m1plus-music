@@ -62,6 +62,8 @@ int lvh_unready(void); /* an overlay can open in a moment: a page is closing, or
 int lvh_busy(void); /* an LVGL page is actively handling touch, scroll, slide or fade */
 const unsigned *lvh_under_pixels(void); /* 320 x 450 XRGB8888 frame of the directly parked LVGL page, or NULL */
 int lvh_under_refresh(void); /* draws that page again when it is Now Playing: 1 done, 0 not now, -1 cannot */
+int lvh_under_relight(void); /* any page under Control Center in the new theme, crossfading: 1, 0 later, -1 none */
+void lvh_turn(unsigned *px, int n); /* a stock page's picture from the other theme into this one */
 int lvh_own_top(void); /* the page in front has the status bar's place too */
 int lvh_player(void); /* open LVGL Now Playing over the front LVGL page (1 opened, 0 fall back to stock) */
 int lvh_player_radio(void); /* open LVGL Radio Now Playing over the front LVGL page (1 opened, 0 fall back to stock) */

@@ -114,7 +114,7 @@ static struct {
     lv_obj_t *root;
     unsigned rev;
     /* Open / close spring state: open_p 0..1024 */
-    int open_p, open_from, open_to, open_anim, closing, dismissed;
+    int open_p, open_from, open_to, open_anim, closing, dismissed, stand;
     unsigned open_t0, open_dur;
     /* Horizontal page state: page_x 0..VCC_SW */
     int page, page_x, page_from, page_to, page_anim;
@@ -736,14 +736,16 @@ static void vcc_build(void) {
     vcc.page = vcc.m && vcc.m->start_page ? 1 : 0;
     vcc.page_x = vcc.page ? VCC_SW : 0;
     vcc.page_anim = 0;
-    vcc.open_p = 0;
+    vcc.open_p = vcc.stand ? 1024 : 0;
+    vcc.open_anim = 0;
     vcc.closing = 0;
     vcc.dismissed = 0;
     vcc.down = 0;
     vcc.gest = VCC_G_NONE;
     vcc.hit_kind = VCC_HIT_NONE;
     vcc.rev = vcc.m ? vcc.m->rev : 0;
-    vcc_start_open(1024, VCC_OPEN_MS);
+    if (!vcc.stand) vcc_start_open(1024, VCC_OPEN_MS);
+    vcc.stand = 0;
 }
 
 static void vcc_step(void) {
@@ -808,6 +810,8 @@ void lvcc_give(const lvcc_model *m) {
     lv_memzero(&vcc, sizeof vcc);
     vcc.m = m;
 }
+
+void lvcc_stand(void) { vcc.stand = 1; }
 
 void lvcc_redraw(void) {
     if (!lvu_indev || lvu_host.view != &lvcc_view) return;
