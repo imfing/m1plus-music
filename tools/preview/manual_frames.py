@@ -6,16 +6,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [os.path.join(ROOT, 'tools'), HERE]
 sys.path.append(os.path.join(ROOT, 'test', 'pod'))   # (last: it has a datetime.py)
-import manual_sample as M
+import manual_sample as M, palette
 
 W, H, BAR = 320, 450, 30
 LIB = sorted(M.ALBUMS + M.PINK_FLOYD_MORE + M.COLDPLAY_MORE, key=lambda a: (a[0][4:] if a[0].startswith('The ') else a[0]).lower())
 NOW_AT = next(i for i, t in enumerate(M.NOW_ALBUM[5]) if t[0] == M.NOW[0])
+BACKGROUND = '/mnt/data/m1plus/appearance-background'   # (settings(files={'appearance-background': '2'}) is Light)
 latin = lambda s: s.encode().decode('latin-1')   # a text as the harness reads it back
 
 
+def light(files): return files.get(BACKGROUND, b'').strip() == b'2'
+
+
 class Pictures(dict):
-    """The build's images by name, read as the page asks for them; the machine's own stand-ins only for names the build has no file of;
+    """The build's images by name, read as the page asks for them and flipped on Light, as image_manager_add's hook does (patch/palette.c); the machine's own stand-ins only for names the build has no file of;
     a picture file on the card."""
     def __init__(self, folder, held, card): super().__init__(held); self.folder, self.card, self.seen = folder, card, set()
 
@@ -27,7 +31,7 @@ class Pictures(dict):
         if '/' in name: return
         self.seen.add(name); path = os.path.join(self.folder, f'{name}.png')
         if not os.path.isfile(path): return
-        with Image.open(path) as im: self[name] = (*im.size, im.convert('RGBA').tobytes())
+        with Image.open(path) as im: self[name] = (*im.size, palette.render_image(name, im, 'light' if light(self.card) else 'black').tobytes())
 
     def get(self, name, default=None): self._load(name); return super().get(name, default)
     def __contains__(self, name): self._load(name); return super().__contains__(name)
@@ -57,6 +61,8 @@ def machine(cls, *a, **kw):
 
 
 def dress(m):
+    if getattr(m, 'bar', None) is None:   # stock's status bar among the window manager's children: a page draws under it (under_bar)
+        m.bar = m.alloc(0x80); m.children[m.wm] = [*(m.children.get(m.wm) or ()), m.bar]; m.types[m.bar] = 'system_bar'
     m.images = Pictures(folder(), m.images, getattr(m, 'fs', {})); m.strings = {**strings(), **m.strings}
     return m
 
@@ -153,15 +159,30 @@ def drag(m, y0, y1, x=160, steps=12, hold=10, release=True):
     if release: m.point('up', x, y1); m.settle()
 
 
+def under_bar(m):
+    """The picture the page draws under the status bar (patch/common.c m1_bar_under), None for a plain colour."""
+    import harness
+    hook = getattr(m, 'bound', {}).get((getattr(m, 'bar', None), harness.O['EVT_BEFORE_PAINT']))
+    if not hook: return None
+    m.canvas = getattr(m, 'canvas', 0) or m.alloc(0x80); calls, m.calls = m.calls, []
+    try:
+        m.call(hook[0], a0=hook[1], a1=m.paint_event(), count=400000)
+        drawn = [m.bitmaps[c[1]] for c in m.calls if c[0] == 'canvas_draw_image' and c[1] in m.bitmaps]
+    finally: m.calls = calls
+    if not drawn: return None
+    data, w, h = drawn[-1]
+    return Image.frombytes('RGBA', (w, h), bytes(m.u.mem_read(data, w * h * 4)))
+
+
 def frame(m):
-    """(the page's pixels, the status bar's colour); Now Playing has the whole screen: its own rows on top, None for the bar."""
+    """(the page's pixels, the status bar's colour or the picture under it); Now Playing has the whole screen: its own rows on top, None for the bar."""
     import harness
     styles = m.bar_styles() if hasattr(m, 'bar_styles') else []
     tint = tuple(struct.pack('<I', styles[-1])[:3]) if styles else (0, 0, 0)
     data, w, h = m.bitmaps[m.word(harness.PSYMS['lvh'] + 12)]
     im = Image.frombytes('RGBA', (w, h), bytes(m.u.mem_read(data, w * h * 4)))
     on = lambda name: m.call(harness.PSYMS[name], count=100000)
-    if not on('lvp_over') or on('lvn_over_opa') < 255: return im, tint
+    if not on('lvp_over') or on('lvn_over_opa') < 255: return im, under_bar(m) or tint
     strip = next(d for d, *size in m.bitmaps.values() if tuple(size) == (w, BAR))
     full = Image.new('RGBA', (w, BAR + h)); full.paste(Image.frombytes('RGBA', (w, BAR), bytes(m.u.mem_read(strip, w * BAR * 4))), (0, 0)); full.paste(im, (0, BAR)); return full, None
 
@@ -188,5 +209,5 @@ def live(fn):
     def shot(c):
         got = fn(start(os.path.abspath(c.work)))
         im, tint = got if isinstance(got, tuple) else frame(got)
-        return im if tint is None else c.bar(im, tint=tint)
+        return im if tint is None else c.bar(im, tint=tint, light=not isinstance(got, tuple) and light(got.fs))
     return functools.wraps(fn)(shot)

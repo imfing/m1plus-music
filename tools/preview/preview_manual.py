@@ -34,8 +34,9 @@ class Ctx:
             self._s = PI.Side(self.work, True); self._s.mark = lambda *a: None
         return self._s
 
-    def bar(self, im, tint=(0, 0, 0), **kw):
-        """The tree's own status bar over the top 30 px, one look for every shot (9:41, 86 %; kw: preview_theme.status_bar's), on the page's tint.
+    def bar(self, im, tint=(0, 0, 0), light=False, **kw):
+        """The tree's own status bar over the top 30 px, one look for every shot (9:41, 86 %; kw: preview_theme.status_bar's), on the page's tint: a colour,
+        or the 320 x 30 picture the page draws under it. light: the Light background, which flips the bar's own colours as they are painted, not the picture.
         A page at most 450 px tall (drawn without the bar) goes under it; a taller one already has room for it."""
         import preview_theme as PT
         from PIL import Image, ImageChops
@@ -44,9 +45,12 @@ class Ctx:
             full = Image.new('RGBA', (W, H), (0, 0, 0, 255)); full.paste(im.convert('RGBA'), (0, PT.BAR)); im = full
         im = im.convert('RGBA')
         PT.status_bar(im, self._t, **{'clock': '9:41', 'pct': 86, **kw})
-        if tint != (0, 0, 0):   # (the glyphs are greys on black: what they leave is the tint's)
-            top = im.crop((0, 0, W, PT.BAR)).convert('RGB'); rest = ImageChops.invert(top.convert('L'))
-            im.paste(ImageChops.add(top, ImageChops.multiply(Image.new('RGB', top.size, tint), Image.merge('RGB', (rest,) * 3))), (0, 0))
+        if tint != (0, 0, 0) or light:   # (the glyphs are greys on black: what they leave is the tint's)
+            import palette
+            top = im.crop((0, 0, W, PT.BAR)).convert('RGB'); rest = ImageChops.invert(top.convert('L')); mapped = lambda c: palette.map_colour(c, 'light' if light else 'black')
+            under = tint.convert('RGB') if isinstance(tint, Image.Image) else Image.new('RGB', top.size, mapped(tint))
+            glyphs = ImageChops.multiply(top, Image.new('RGB', top.size, mapped((255, 255, 255))))
+            im.paste(ImageChops.add(glyphs, ImageChops.multiply(under, Image.merge('RGB', (rest,) * 3))), (0, 0))
         return im
 
 

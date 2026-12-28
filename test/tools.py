@@ -264,6 +264,20 @@ def icon_fetch_tests():
         expect('icon fetch refuses a required glyph the tarball lacks', refused and not os.path.exists(os.path.join(svg, 'typo.svg')))
 
 
+def manual_light_tests():
+    """The manual's frames flip the build's icons on the Light background, as the player's image hook does; covers stay."""
+    from PIL import Image
+    with patch.object(sys, 'path', [os.path.join(ROOT, 'tools', 'preview'), *sys.path]), tempfile.TemporaryDirectory() as td:
+        import manual_frames as frames
+        icon = Image.new('RGBA', (8, 8)); icon.putpixel((3, 3), (255, 255, 255, 255)); icon.save(Path(td) / 'icon.png')
+        cover = {'file:///c.jpg': (1, 1, b'\xff\xff\xff\xff')}
+        for value, want in ((b'0\n', 255), (b'2\n', 0x16)):
+            pictures = frames.Pictures(td, {'icon': (1, 1, b'\0' * 4), **cover}, {frames.BACKGROUND: value})
+            w, _, px = pictures['icon']; at = (3 * w + 3) * 4
+            expect(f'background {value}: a white icon is drawn {want}', tuple(px[at:at + 4]) == (want, want, want, 255))
+            expect(f'background {value}: a cover keeps its colours', pictures['file:///c.jpg'] == cover['file:///c.jpg'])
+
+
 def manual_art_tests():
     """Missing artwork and simultaneous first downloads by the manual's shot workers."""
     from concurrent.futures import ThreadPoolExecutor
@@ -437,6 +451,7 @@ def main():
         except ValueError: refused = True
         expect(f'autotime refuses a changed byte at {a:#x} and writes nothing', refused and bytes(img) == before)
     icon_fetch_tests()
+    manual_light_tests()
     manual_art_tests()
     workflow_tests()
     fast_uc_tests()
