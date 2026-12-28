@@ -26,7 +26,6 @@
 #define C_SLIDE_MS 190
 #define C_MAX_ITEMS 160
 #define C_MAX_LINES 16
-#define C_EDGE_W 18
 
 /* Custom card renderers registered by Wave 2 modules (weak/optional dispatch in lvcard.c). */
 typedef void (*lvc_cust_draw_fn)(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it);
@@ -88,8 +87,8 @@ static struct {
     unsigned char key[32], key_len, key_tag, key_mode;
     int key_id;
     int lit, x0, y0, last_x, sl_val;
-    int edge_drag, edge_x, edge_last, edge_was;
-    unsigned press_at, then, edge_ms, edge_before;
+    lvu_edge edge;
+    unsigned press_at, then;
     /* Switch animations */
     c_sw_anim sw[C_SW_SLOTS];
     int nsw;
@@ -1076,10 +1075,9 @@ static void vc_on_touch(lv_event_t *e) {
     if (code == LV_EVENT_PRESSED) {
         if (p.y < C_VIEW_Y) return;
         vc.x0 = vc.last_x = p.x, vc.y0 = p.y;
-        vc.pressed = -1, vc.press_part = C_BODY, vc.lit = 0, vc.edge_drag = 0;
-        if (m->can_edge_pop && p.x < C_EDGE_W) {
-            unsigned now = lvu_host.now_ms();
-            vc.edge_drag = 1, vc.edge_x = 0, vc.edge_last = vc.edge_was = p.x, vc.edge_ms = vc.edge_before = now;
+        vc.pressed = -1, vc.press_part = C_BODY, vc.lit = 0, vc.edge.state = LVU_EDGE_IDLE;
+        if (m->can_edge_pop && p.x < LVU_EDGE_W) {
+            lvu_edge_press(&vc.edge, p, lvu_host.now_ms(), LVU_EDGE_RESERVED);
             return;
         }
         cy = p.y - C_VIEW_Y + vc.s.off;
@@ -1158,23 +1156,10 @@ static void vc_on_touch(lv_event_t *e) {
     }
 
     if (code == LV_EVENT_PRESSING) {
-        if (vc.edge_drag) {
-            unsigned now = lvu_host.now_ms();
-            int dx = p.x - vc.x0, dy = LV_ABS(p.y - vc.y0);
-            if (vc.edge_drag == 1 && (dx > 10 || dy > 10)) {
-                if (dx > dy)
-                    vc.edge_drag = 2;
-                else {
-                    vc.edge_drag = 0;
-                    lvu_scroll_press(&vc.s, p.y);
-                }
-            }
-            if (vc.edge_drag == 2) {
-                vc.edge_before = vc.edge_ms, vc.edge_was = vc.edge_last;
-                vc.edge_ms = now, vc.edge_last = p.x;
-                vc.edge_x = dx > 0 ? dx : 0;
-                if (lvu_host.edge) lvu_host.edge(vc.edge_x);
-            }
+        if (vc.edge.state) {
+            lvu_edge_move(&vc.edge, p, lvu_host.now_ms());
+            if (vc.edge.state == LVU_EDGE_IDLE) lvu_scroll_press(&vc.s, p.y);
+            if (vc.edge.state == LVU_EDGE_DRAG && lvu_host.edge) lvu_host.edge(LV_MAX(vc.edge.dx, 0));
             return;
         }
         if (vc.pressed >= 0 && vc.press_part == C_PENDING) {
@@ -1240,18 +1225,13 @@ static void vc_on_touch(lv_event_t *e) {
     }
 
     /* Released / press lost */
-    if (vc.edge_drag) {
-        if (vc.edge_drag == 2) {
-            unsigned now = lvu_host.now_ms();
-            int speed = (vc.edge_last - vc.edge_was) * 1000 /
-                        (int)(vc.edge_ms > vc.edge_before ? vc.edge_ms - vc.edge_before : 12);
-            int pop = code == LV_EVENT_RELEASED &&
-                      (vc.edge_x > LVU_W / 3 || (now - vc.edge_ms < 100 && speed > 300 && vc.edge_x > 24));
-            vc.edge_drag = 0, vc.edge_x = 0;
+    if (vc.edge.state) {
+        if (vc.edge.state == LVU_EDGE_DRAG) {
+            int pop = lvu_edge_release(&vc.edge, lvu_host.now_ms(), code == LV_EVENT_RELEASED);
             if (lvu_host.edge) lvu_host.edge(pop ? -2 : -1);
             if (pop) lvu_ask(LVC_BACK_POP, 0);
         } else {
-            vc.edge_drag = 0;
+            vc.edge.state = LVU_EDGE_IDLE;
         }
         return;
     }
@@ -1488,9 +1468,9 @@ static void vc_step(void) {
 }
 
 static int vc_moving(void) {
-    return lvn_moving() || lvm_moving() || lvc_numpad_moving() || vc.s.drag || vc.s.coast || vc.edge_drag == 2 ||
-           sw_moving() || lvc_peq_moving() || (vc.kb_on && lvkb_moving()) || vc.bar > 0 ||
-           (vc.pressed >= 0 && (vc.press_part == C_SLIDE || vc.press_part == C_CUSTOM));
+    return lvn_moving() || lvm_moving() || lvc_numpad_moving() || vc.s.drag || vc.s.coast ||
+           vc.edge.state == LVU_EDGE_DRAG || sw_moving() || lvc_peq_moving() || (vc.kb_on && lvkb_moving()) ||
+           vc.bar > 0 || (vc.pressed >= 0 && (vc.press_part == C_SLIDE || vc.press_part == C_CUSTOM));
 }
 
 static void vc_player(int item, const lvn_model *m) {
@@ -1511,7 +1491,7 @@ void lvc_reload(const lvc_model *m, int off, int slide_dir) {
     if (!lvu_indev || lvu_host.view != &lvc_view) return;
     if (slide_dir && lvu_host.slide) lvu_host.slide(slide_dir);
     vc.m = m;
-    vc.pressed = -1, vc.lit = 0, vc.nsw = 0, vc.edge_drag = 0;
+    vc.pressed = -1, vc.lit = 0, vc.nsw = 0, vc.edge.state = LVU_EDGE_IDLE;
     vc_sync_kb();
     vc_layout();
     lvu_scroll_to(&vc.s, LV_CLAMP(0, off < 0 ? (m && m->large_title ? SG_TITLE_H : 0) : off, vc.s.end));

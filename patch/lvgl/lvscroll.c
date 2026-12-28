@@ -35,6 +35,34 @@
 #define BAR_MS 700 /* the scroll bar stays this long after the list stands */
 #define BAR_FADE 200
 
+void lvu_edge_press(lvu_edge *e, lv_point_t p, unsigned now, int state) {
+    e->state = state;
+    e->x0 = p.x, e->y0 = p.y, e->dx = 0, e->ms = now;
+}
+
+int lvu_edge_move(lvu_edge *e, lv_point_t p, unsigned now) {
+    int dx = p.x - e->x0, dy = LV_ABS(p.y - e->y0);
+    int start = e->state != LVU_EDGE_DRAG;
+    if (start) {
+        int horizontal = e->state == LVU_EDGE_RESERVED ? dx : LV_ABS(dx);
+        if (horizontal <= 10 && dy <= 10) return 0;
+        if (dx <= dy) {
+            e->state = LVU_EDGE_IDLE;
+            return 0;
+        }
+        e->state = LVU_EDGE_DRAG;
+    }
+    e->prev_dx = e->dx, e->prev_ms = e->ms;
+    e->dx = dx, e->ms = now;
+    return start;
+}
+
+int lvu_edge_release(lvu_edge *e, unsigned now, int released) {
+    int speed = (e->dx - e->prev_dx) * 1000 / (int)(e->ms > e->prev_ms ? e->ms - e->prev_ms : 12);
+    e->state = LVU_EDGE_IDLE;
+    return released && (e->dx > LVU_W / 3 || (now - e->ms < 100 && speed > 300 && e->dx > 24));
+}
+
 /* The last gestures, for the log: t tap, f flick, d drag, s it stopped the list, b a brush that did not, . neither. */
 static struct {
     unsigned t;

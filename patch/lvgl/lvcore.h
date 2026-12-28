@@ -120,6 +120,18 @@ void lvu_put_slider(lv_layer_t *l, int x, int y, int w, int val, int min_v, int 
 /* Shared brightness sun glyph (drop_lighticon0 / drop_lighticon1, with geometric fallback). */
 void lvu_put_sun(lv_layer_t *l, int cx, int cy, int big, int opa);
 
+/* Left-edge back gesture. Cards reserve the strip until a rightward or vertical move.
+ * Lists and Stats also abandon a pending gesture on a leftward move. */
+#define LVU_EDGE_W 18
+enum { LVU_EDGE_IDLE, LVU_EDGE_PENDING, LVU_EDGE_RESERVED, LVU_EDGE_DRAG };
+typedef struct {
+    int state, x0, y0, dx, prev_dx;
+    unsigned ms, prev_ms;
+} lvu_edge;
+void lvu_edge_press(lvu_edge *e, lv_point_t p, unsigned now, int state);
+int lvu_edge_move(lvu_edge *e, lv_point_t p, unsigned now); /* 1 as a drag starts */
+int lvu_edge_release(lvu_edge *e, unsigned now, int released); /* 1 to pop */
+
 /* A list's scrolling (patch/lvgl/lvscroll.c). The owner sets view and end, passes the finger on, steps it once a tick
  * and draws the content `off` px up. */
 typedef struct {

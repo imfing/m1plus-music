@@ -154,6 +154,11 @@ def nav_tests(ctx):
            f'interactive left-edge drag composites parent snapshot beneath whole page ({len(draws)} blits)')
     m.point('up', 80, 220); m.settle()
     expect(m.active() == P.HOMESET_PAGE_INDEX, f'short left-edge drag cancels back to subpage ({m.active()})')
+    m.point('down', 6, 220); m.tick()
+    for x in (40, 100, 170):
+        m.point('move', x, 220); m.tick()
+    m.point('abort', 170, 220); m.settle()
+    expect(m.active() == P.HOMESET_PAGE_INDEX, 'losing a full edge drag cancels the pop')
     # Full left-edge drag pops back to Settings root without closing window
     m.calls = []
     m.point('down', 6, 220); m.tick(1)

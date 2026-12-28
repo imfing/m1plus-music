@@ -18,7 +18,6 @@
 #define ST_BOT_PAD 24
 #define ST_ARTS 24
 #define ST_BAR_W 0.028f /* critically damped spring for bar heights and hero total, per ms */
-#define ST_EDGE 18 /* left-edge swipe back on Ranking level */
 
 enum {
     HIT_NONE = -1,
@@ -48,8 +47,7 @@ static struct {
     int tot_ready, tot_anim;
     float tot_secs, tot_to, tot_v;
     /* Left-edge swipe back on Ranking level */
-    int edge_drag, edge_x0, edge_y0, edge_x, edge_last, edge_was;
-    unsigned edge_ms, edge_before;
+    lvu_edge edge;
     lv_image_dsc_t art[ST_ARTS];
     int arts;
 } st;
@@ -483,27 +481,16 @@ static void on_view(lv_event_t *e) {
     if (c != LV_EVENT_PRESSED && c != LV_EVENT_PRESSING && c != LV_EVENT_RELEASED && c != LV_EVENT_PRESS_LOST) return;
     lv_indev_get_point(lvu_indev, &p);
     if (c == LV_EVENT_PRESSED) {
-        st.x0 = p.x, st.y0 = p.y, st.press_at = now, st.scrub = 0, st.lit = 0, st.edge_drag = 0;
-        if (st.m && st.m->level == 1 && p.y >= ST_VIEW_Y && p.x < ST_EDGE) {
-            st.edge_drag = 1, st.edge_x0 = st.edge_last = st.edge_was = p.x, st.edge_y0 = p.y;
-            st.edge_x = 0, st.edge_ms = st.edge_before = now;
-        }
+        st.x0 = p.x, st.y0 = p.y, st.press_at = now, st.scrub = 0, st.lit = 0, st.edge.state = LVU_EDGE_IDLE;
+        if (st.m && st.m->level == 1 && p.y >= ST_VIEW_Y && p.x < LVU_EDGE_W)
+            lvu_edge_press(&st.edge, p, now, LVU_EDGE_PENDING);
         lvu_scroll_press(&st.s, p.y);
         st.pressed = lvu_scroll_settled(&st.s) ? hit_at(p.x, p.y) : HIT_NONE;
     } else if (c == LV_EVENT_PRESSING) {
-        if (st.edge_drag) {
-            int dx = p.x - st.edge_x0, dy = LV_ABS(p.y - st.edge_y0);
-            if (st.edge_drag == 1 && (LV_ABS(dx) > 10 || dy > 10)) {
-                if (dx > dy)
-                    st.edge_drag = 2, st.s.down = 0, st.pressed = HIT_NONE, st.lit = 0;
-                else
-                    st.edge_drag = 0;
-            }
-            if (st.edge_drag == 2) {
-                st.edge_before = st.edge_ms, st.edge_was = st.edge_last;
-                st.edge_ms = now, st.edge_last = p.x;
-                st.edge_x = dx > 0 ? dx : 0;
-                if (lvu_host.edge) lvu_host.edge(st.edge_x);
+        if (st.edge.state) {
+            if (lvu_edge_move(&st.edge, p, now)) st.s.down = 0, st.pressed = HIT_NONE, st.lit = 0;
+            if (st.edge.state == LVU_EDGE_DRAG) {
+                if (lvu_host.edge) lvu_host.edge(LV_MAX(st.edge.dx, 0));
                 return;
             }
         }
@@ -529,17 +516,14 @@ static void on_view(lv_event_t *e) {
             st.lit = 1, lv_obj_invalidate(st.view);
     } else {
         int ok = c == LV_EVENT_RELEASED, tap;
-        if (st.edge_drag == 2) {
-            int speed = (st.edge_last - st.edge_was) * 1000 /
-                        (int)(st.edge_ms > st.edge_before ? st.edge_ms - st.edge_before : 12);
-            int pop = ok && (st.edge_x > LVU_W / 3 || (now - st.edge_ms < 100 && speed > 300 && st.edge_x > 24));
-            st.edge_drag = 0, st.edge_x = 0;
+        if (st.edge.state == LVU_EDGE_DRAG) {
+            int pop = lvu_edge_release(&st.edge, now, ok);
             if (lvu_host.edge) lvu_host.edge(pop ? -2 : -1);
             if (pop) lvu_ask(LVST_BACK, 0);
             st.pressed = HIT_NONE;
             return;
         }
-        st.edge_drag = 0;
+        st.edge.state = LVU_EDGE_IDLE;
         if (st.scrub) {
             st.scrub = 0;
             select_bar(-1);
@@ -666,7 +650,7 @@ static void st_step(void) {
 
 static int st_moving(void) {
     return lvd_moving() || lvn_moving() || lvm_moving() || st.s.drag || st.s.coast || st.scrub || st.bar_anim ||
-           st.tot_anim || st.edge_drag == 2 || lv_anim_get(st.small, NULL) != NULL;
+           st.tot_anim || st.edge.state == LVU_EDGE_DRAG || lv_anim_get(st.small, NULL) != NULL;
 }
 
 static void st_player(int item, const lvn_model *m) {
@@ -685,7 +669,7 @@ void lvst_give(const lvst_model *m, int off) {
 }
 
 void lvst_reload(const lvst_model *m, int off) {
-    st.m = m, st.pressed = HIT_NONE, st.lit = 0, st.scrub = 0, st.sel_bar = -1, st.edge_drag = 0, st.edge_x = 0;
+    st.m = m, st.pressed = HIT_NONE, st.lit = 0, st.scrub = 0, st.sel_bar = -1, st.edge.state = LVU_EDGE_IDLE;
     lay_out();
     sync_bars();
     lvu_scroll_to(&st.s, LV_CLAMP(0, off, st.s.end));

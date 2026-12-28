@@ -28,7 +28,6 @@
 #define PULL_PX 65 /* the band's own travel past which a release opens Search */
 #define PULL_HINT 20 /* the gap from which its word shows */
 #define PULL_BACK 0.1f /* px a ms: a release on the way up faster than this asks nothing */
-#define SWIPE_EDGE 18 /* nearer to the left edge a contact is the page's pull back (patch/lvhost.c LVH_EDGE) */
 #define SWIPE_SLOP 12 /* px across, and 1.5 times the travel down, before a row follows */
 #define SWIPE_PX 96 /* the row's travel past which a release acts */
 #define SWIPE_MAX 160
@@ -136,8 +135,8 @@ static struct {
     int pull; /* the contact began with the list at rest at its top, one that has Search */
     lvl_swipe swipes;
     int sw_try, swiping, sw_item, sw_x, sw_x0, sw_y0; /* sw_item: + 1, the row moved sw_x px; sw_x0: the press */
-    int edge_drag, edge_x0, edge_y0, edge_x, edge_last, edge_was, edge_pop;
-    unsigned edge_ms, edge_before;
+    lvu_edge edge;
+    int edge_pop;
     struct {
         int pend, on, item, old_count, old_shape, old_h;
         int ghost_y, old_next_y, has_art, art_side, swiped, gap_at;
@@ -1848,44 +1847,29 @@ static void on_view(lv_event_t *e) {
     if (c == LV_EVENT_PRESSED && lst.m->can_edge_pop && !lst.m->select && !(lst.m->modal && !lst.m->modal->banner) &&
         !lvm_up()) {
         lv_indev_get_point(lvu_indev, &p);
-        if (p.y >= VIEW_Y && p.x < SWIPE_EDGE) {
-            lst.edge_drag = 1, lst.edge_x0 = lst.edge_last = lst.edge_was = p.x, lst.edge_y0 = p.y;
-            lst.edge_x = 0, lst.edge_ms = lst.edge_before = now;
-        } else {
-            lst.edge_drag = 0;
-        }
-    } else if (c == LV_EVENT_PRESSING && lst.edge_drag) {
-        int dx, dy;
+        if (p.y >= VIEW_Y && p.x < LVU_EDGE_W)
+            lvu_edge_press(&lst.edge, p, now, LVU_EDGE_PENDING);
+        else
+            lst.edge.state = LVU_EDGE_IDLE;
+    } else if (c == LV_EVENT_PRESSING && lst.edge.state) {
         lv_indev_get_point(lvu_indev, &p);
-        dx = p.x - lst.edge_x0, dy = LV_ABS(p.y - lst.edge_y0);
-        if (lst.edge_drag == 1 && (LV_ABS(dx) > 10 || dy > 10)) {
-            if (dx > dy) {
-                lst.edge_drag = 2, lst.s.down = 0, lst.pressed = HIT_NONE, lst.pull = 0, lst.sw_try = 0;
-                light(0);
-            } else {
-                lst.edge_drag = 0;
-            }
+        if (lvu_edge_move(&lst.edge, p, now)) {
+            lst.s.down = 0, lst.pressed = HIT_NONE, lst.pull = 0, lst.sw_try = 0;
+            light(0);
         }
-        if (lst.edge_drag == 2) {
-            lst.edge_before = lst.edge_ms, lst.edge_was = lst.edge_last;
-            lst.edge_ms = now, lst.edge_last = p.x;
-            lst.edge_x = dx > 0 ? dx : 0;
-            if (lvu_host.edge) lvu_host.edge(lst.edge_x);
+        if (lst.edge.state == LVU_EDGE_DRAG) {
+            if (lvu_host.edge) lvu_host.edge(LV_MAX(lst.edge.dx, 0));
             return;
         }
-    } else if ((c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) && lst.edge_drag) {
-        if (lst.edge_drag == 2) {
-            int speed = (lst.edge_last - lst.edge_was) * 1000 /
-                        (int)(lst.edge_ms > lst.edge_before ? lst.edge_ms - lst.edge_before : 12);
-            int pop = c == LV_EVENT_RELEASED &&
-                      (lst.edge_x > LVU_W / 3 || (now - lst.edge_ms < 100 && speed > 300 && lst.edge_x > 24));
-            lst.edge_drag = 0, lst.edge_x = 0;
+    } else if ((c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) && lst.edge.state) {
+        if (lst.edge.state == LVU_EDGE_DRAG) {
+            int pop = lvu_edge_release(&lst.edge, now, c == LV_EVENT_RELEASED);
             if (pop && lst.morph.on && lst.morph.local) lst.edge_pop = 1, lst.morph.on = 0;
             if (lvu_host.edge) lvu_host.edge(pop ? -2 : -1);
             if (pop) lvu_ask(lst.m->nav && lst.m->nnav > 0 ? lst.m->nav[0].ask : LVU_BACK, 0);
             return;
         }
-        lst.edge_drag = 0;
+        lst.edge.state = LVU_EDGE_IDLE;
     }
     if (!lst.m->count && !lst.m->edit && lst.m->head != LVL_EPISODE && !lst.notes) {
         lv_indev_get_point(lvu_indev, &p);
@@ -1974,7 +1958,7 @@ static void on_view(lv_event_t *e) {
         }
         swipe_drop(); /* (one on its way back) */
         lst.sw_x0 = p.x, lst.sw_y0 = p.y;
-        lst.sw_try = lst.pressed >= 0 && in_rows() && !lst.m->select && p.x >= SWIPE_EDGE && lst.m->swipe &&
+        lst.sw_try = lst.pressed >= 0 && in_rows() && !lst.m->select && p.x >= LVU_EDGE_W && lst.m->swipe &&
                      lst.m->swipe(lst.pressed, &lst.swipes);
     }
     if (c == LV_EVENT_PRESSING) {
@@ -2181,8 +2165,8 @@ static int list_moving(void) {
     return lvd_moving() || lst.morph.rolling || lst.s.drag || lst.s.coast || lst.entry || lvm_moving() ||
            lv_anim_get(&lst.zoom, NULL) || lv_anim_get(&lst.bend, NULL) || lst.swiping ||
            lv_anim_get(&lst.sw_x, NULL) || lv_anim_get(&lst.shape_opa, NULL) || fading() ||
-           (lst.drag >= 0 && !lst.dropped) || lv_anim_get(&lst.slide, NULL) || lst.rm.on || lst.edge_drag == 2 ||
-           (lst.m->kb && lvkb_moving());
+           (lst.drag >= 0 && !lst.dropped) || lv_anim_get(&lst.slide, NULL) || lst.rm.on ||
+           lst.edge.state == LVU_EDGE_DRAG || (lst.m->kb && lvkb_moving());
 }
 
 /* The list's own animations are on its state, which another model takes over. */
@@ -2192,7 +2176,7 @@ static void stop_anims(void) {
     lv_anim_delete(&lst.slide, NULL);
     lv_anim_delete(&lst.shape_opa, NULL);
     lst.shape_opa = 255;
-    lst.edge_drag = 0, lst.edge_x = 0;
+    lst.edge.state = LVU_EDGE_IDLE;
     lst.rm.on = lst.rm.pend = 0, lst.rm.gap = lst.rm.gap_v = 0.0f;
     swipe_drop();
 }
@@ -2856,7 +2840,7 @@ void lvl_changed(int keep) {
     set_slide(NULL, lst.m->select ? 256 : 0);
     lv_anim_delete(&lst.shape_opa, NULL);
     lst.shape_opa = 255;
-    lst.edge_drag = 0, lst.edge_x = 0;
+    lst.edge.state = LVU_EDGE_IDLE;
     if (!rm_pend) lst.rm.on = 0, lst.rm.gap = lst.rm.gap_v = 0.0f;
     swipe_drop();
     lst.drag = -1, lst.dropped = 0, lst.nnav = -1;
