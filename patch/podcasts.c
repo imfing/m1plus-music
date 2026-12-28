@@ -207,12 +207,23 @@ int pg_dld_tail(unsigned hash, unsigned dur, unsigned pub, unsigned kb, char *ta
     return played;
 }
 
-/* The grey line under show s's cover on the Shows level and a Subscriptions row. */
-void pg_caption(const pc_show_t *s, char *out, unsigned size, int (*fits)(const char *text)) {
-    unsigned now = (unsigned)time((long *)0), fresh = 0;
+/* "Updated 2d ago" in key's words, else the date alone. */
+static void pg_dated(const char *key, unsigned date, char *out, unsigned size, int (*fits)(const char *text)) {
+    unsigned now = (unsigned)time((long *)0);
+    char when[48];
+    pc_when(date, now, when, sizeof when);
+    snprintf(out, size, key, when);
+    if (now - date < 60 || !fits(out)) {
+        out[0] = 0;
+        pg_cat(out, size, when);
+    }
+}
+
+/* The grey line of show s in a list in order `sort`: the date it is sorted by, the newest episode's by Title too. */
+void pg_caption(const pc_show_t *s, int sort, char *out, unsigned size, int (*fits)(const char *text)) {
+    unsigned fresh = 0;
     int code = 0, known = 0;
     out[0] = 0;
-    if (s->feed[0]) known = pn_status(pc_hash(s->feed), &code, &fresh);
     if (!s->feed[0]) {
         char cnt[40];
         pc_fmt(cnt, sizeof cnt, TR(s->count == 1 ? "%d episode" : "%d episodes"), s->count);
@@ -221,22 +232,22 @@ void pg_caption(const pc_show_t *s, char *out, unsigned size, int (*fits)(const 
             out[0] = 0;
             pg_cat(out, size, TR("Local"));
         }
-    } else if (known && code == PN_OK && fresh)
-        pc_fmt(out, size, TR("%d new"), fresh);
-    else if (s->checked) {
-        if (now >= s->checked && now - s->checked < 86400)
-            pg_cat(out, size, TR("Updated today"));
-        else {
-            char when[48];
-            pc_when(s->checked, now, when, sizeof when);
-            snprintf(out, size, TR("Updated %s"), when);
-            if (!fits(out)) {
-                out[0] = 0;
-                pg_cat(out, size, when);
-            }
-        }
-    } else if (known && code != PN_OK)
+        return;
+    }
+    known = pn_status(pc_hash(s->feed), &code, &fresh);
+    if (!s->checked && known && code != PN_OK)
         pg_cat(out, size, pg_status_word(code));
+    else if (sort != PC_SORT_REFRESHED && s->newest) {
+        pg_dated(TR("Updated %s"), s->newest, out, size, fits);
+        if (known && code == PN_OK && fresh) {
+            char cnt[40], when[48], both[96];
+            pc_fmt(cnt, sizeof cnt, TR("%d new"), fresh);
+            pc_when(s->newest, (unsigned)time((long *)0), when, sizeof when);
+            snprintf(both, sizeof both, "%s \xc2\xb7 %s", cnt, when);
+            snprintf(out, size, "%s", fits(both) ? both : when);
+        }
+    } else if (s->checked)
+        pg_dated(TR("Refreshed %s"), s->checked, out, size, fits);
     else
         pg_cat(out, size, TR("Never refreshed"));
 }
@@ -369,7 +380,7 @@ static int pg_last_checked(const pc_show_t *shows, int n) {
     return (int)last;
 }
 
-/* The refresh line from the worker's state: "Refreshing 2/5…" while it runs, else "Updated 1h ago" (or "Never refreshed"). */
+/* The refresh line from the worker's state: "Refreshing 2/5…" while it runs, else "Refreshed 1h ago" (or "Never refreshed"). */
 void pg_line_text(const pc_show_t *shows, int n, char *buf, unsigned size) {
     unsigned last = (unsigned)pg_last_checked(shows, n);
     if (pn_busy()) {
@@ -382,7 +393,7 @@ void pg_line_text(const pc_show_t *shows, int n, char *buf, unsigned size) {
     } else {
         char when[48];
         pc_when(last, (unsigned)time((long *)0), when, sizeof when);
-        snprintf(buf, size, TR("Updated %s"), when);
+        snprintf(buf, size, TR("Refreshed %s"), when);
     }
 }
 

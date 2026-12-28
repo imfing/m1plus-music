@@ -109,7 +109,7 @@ class LVPO(L.LVM):
         self.settle()
 
     def pick(self, word):
-        """A tap on the open sheet's row (flipping to page 2 first when needed)."""
+        """A tap on the open sheet's row (flipping to page 2 first when needed), or the "..." card's."""
         base = PSYMS['mnu']
         words = [w for w, _ in self.sheet()]
         if word not in words and self.sheet_pages() > 1:
@@ -117,9 +117,10 @@ class LVPO(L.LVM):
             words = [w for w, _ in self.sheet()]
         pages = self.sheet_pages()
         top = H - 8 - self.word(base + 268) + (18 if pages > 1 else 14) + (56 if self.word(base + 292) else 0)
+        if self.word(base + 244) == 1: top = 56   # (the card, under the navbar)
         y = top + 44 * words.index(word) + 22
         self.calls = []
-        seen = self.tap_at(160, y)
+        seen = self.tap_at(200, y)
         for _ in range(30): self.tick(); seen += self.calls
         return seen
 
@@ -320,7 +321,7 @@ def sheet_tests(ctx):
     m.pick('Pin Show')
     expect(any(b'Alpha Show' in v for k, v in m.fs.items() if 'pins' in k), 'pinned')
     m.act(MORE)
-    expect([w for w, _ in m.sheet()] == ['Refresh All'], f'the Shows "..." ({m.sheet()})')
+    expect([w for w, _ in m.sheet()] == ['Refresh All', 'Latest Episode', 'Title', 'Last Refreshed'], f'the Shows "..." ({m.sheet()})')
     # a Continue Listening item's
     m = machine()
     m.act(HOLD, 0)
@@ -328,6 +329,81 @@ def sheet_tests(ctx):
     expect(words == ['Play', 'Save Episode', 'Mark as Played', 'Go to Show', 'Remove Download'], f'the episode-file sheet ({words})')
     m.pick('Go to Show')
     expect(m.pill() is not None and m.titles()[0] == 'Bravo 4', f'Go to Show ({m.titles()})')
+
+
+SORT_FILE = '/mnt/data/m1plus/podcasts-sort'
+
+
+def sort_card(m):
+    """Zed (refreshed last), Mid and Old (refreshed together), Bravo (never refreshed), Alpha Show (no feed)."""
+    card(m)
+    base = T0 + 400 * DAY   # (pc_when says "ago" with a clock past 2024)
+    for name, pub, checked in (('Zed', 2, 9 * DAY), ('Mid', 3, 8 * DAY), ('Old', 1, 8 * DAY)):
+        m.put(f'{ROOT}/{name}/.show', f'M1PLUS-SHOW 1\ntitle={name}\nfeed=https://{name}.example/rss\nchecked={base + checked}\n'.encode())
+        m.put(f'{ROOT}/{name}/.episodes', f'M1PLUS-EPISODES 1\ng={name}\tp={base + pub * DAY}\tt=x\tu=https://{name}.example/x.mp3\n'.encode())
+    m.wall = base + 9 * DAY + 7200
+
+
+def sort_tests(ctx):
+    expect = ctx.expect
+    names = ['Mid', 'Zed', 'Old', 'Bravo', 'Alpha Show']
+    shown = lambda m: [r[0] for r in m.items() if r[0] in names]
+    lines = lambda m: {r[0]: r[1] for r in m.items() if r[0] in names}
+    def pick(m, word): m.act(MORE); m.pick(word); m.settle()
+    m = machine(cards=sort_card, fs={P.RING: b''})
+    expect(shown(m) == names, f'Latest Episode by default ({shown(m)})')
+    got = lines(m)
+    expect(got['Mid'] == 'Updated 6d ago' and got['Zed'].endswith('Dec 20'), f'the date is the newest episode\'s, not the refresh\'s ({got})')
+    expect(m.note() == 'Refreshed 2h ago', f'the line under the title is the last refresh ({m.note()})')
+    expect(got['Alpha Show'].startswith('Local'), f'a show without a feed says Local ({got})')
+    pn = sibling('pcnet').PN
+    m.call(PSYMS['pn_set'], a0=show_hash('https://Mid.example/rss'), a1=pn['OK'], a2=3, count=10000)
+    expect(lines(m)['Mid'] == '3 new · 6d ago', f'after a refresh with new episodes: how many, and the date ({lines(m)})')
+    m.act(MORE)
+    expect(dict(m.sheet()).get('Latest Episode') == 'Newest First' and not dict(m.sheet()).get('Title'), f'the direction under the ticked order ({m.sheet()})')
+    m.pick('Latest Episode'); m.settle()
+    expect(shown(m) == names[::-1] and m.fs[SORT_FILE] == b'a\n', f'again: oldest first, saved ({shown(m)}, {m.fs.get(SORT_FILE)})')
+    pick(m, 'Title')
+    expect(shown(m) == sorted(names) and m.fs[SORT_FILE] == b'1\n', f'Title A-Z ({shown(m)})')
+    pick(m, 'Title')
+    expect(shown(m) == sorted(names)[::-1] and m.fs[SORT_FILE] == b'b\n', f'Title Z-A ({shown(m)})')
+    pick(m, 'Last Refreshed')
+    got = lines(m)
+    expect(shown(m) == ['Zed', 'Mid', 'Old', 'Bravo', 'Alpha Show'], f'Last Refreshed: one refresh\'s shows by their newest episode, those never refreshed last ({shown(m)})')
+    expect(got['Zed'] == 'Refreshed 2h ago' and got['Bravo'] == 'Never refreshed', f'the date is the refresh\'s ({got})')
+    pick(m, 'Last Refreshed')
+    expect(shown(m) == ['Mid', 'Old', 'Zed', 'Bravo', 'Alpha Show'], f'turned round, those never refreshed still last ({shown(m)})')
+    m.act(OPEN, m.row('Subscriptions')); m.settle()
+    expect(m.titles() == ['Mid', 'Old', 'Zed', 'Bravo'], f'Subscriptions has the same order ({m.titles()})')
+    m = machine(cards=sort_card, fs={P.RING: b'', SORT_FILE: b'x\n'})
+    expect(shown(m) == names, f'an unknown value is the default ({shown(m)})')
+    # shows without a feed: the "..." is there for the order alone
+    def local(m): P.page_card(m); m.fs.pop(f'{ROOT}/bravo/.show', None)
+    m = machine(cards=local, fs={P.RING: b''}); m.act(MORE)
+    expect([w for w, _ in m.sheet()] == ['Latest Episode', 'Title'], f'no feed: no Refresh All and no Last Refreshed ({m.sheet()})')
+
+    # A first refresh can save .episodes but fail to write .show, leaving checked=0.
+    m = machine()
+    m.call(PSYMS['pn_set'], a0=show_hash('https://b.example/rss'), a1=pn['STORAGE'], a2=0, count=10000)
+    for by in ('Latest Episode', 'Title', 'Last Refreshed'):
+        if by != 'Latest Episode': pick(m, by)
+        expect(lines(m)['Bravo'] == 'Storage unavailable', f'{by}: first refresh error despite dated episodes ({lines(m)})')
+
+    # A second Downloaded scan walks one folder per tick while the previous totals are visible.
+    def many(m):
+        card(m)
+        for i in range(70): m.put(f'{ROOT}/Show{i}/ep.mp3', b'audio', T0 + i * 100)
+        m.put(f'{ROOT}/bravo/b4.mp3.part', b'partial')
+    m = machine(cards=many, fs={P.RING: b''})
+    m.tick(100)
+    downloaded = lambda: m.items()[m.row('Downloaded')][1]
+    expect(downloaded() == '1 paused', f'one partial download in the first show ({downloaded()})')
+    m.act(MORE)
+    m.call(PSYMS['pn_files_changed'], count=10000)
+    m.call(PSYMS['lpc_reload'], count=BIG)
+    m.tick(2)
+    m.pick('Latest Episode'); m.tick(100)
+    expect(m.titles()[0] == 'Show0' and downloaded() == '1 paused', f'reversing during the rescan counts Bravo once ({downloaded()})')
 
 
 def visit_tests(ctx):
@@ -458,7 +534,7 @@ def lib_tests(ctx):
     # Subscriptions
     m = machine()
     m.act(OPEN, m.row('Subscriptions'))
-    expect(m.title() == 'Subscriptions' and [r[:2] for r in m.items()] == [('Bravo', 'Never refreshed')], f'Subscriptions ({m.items()})')
+    expect(m.title() == 'Subscriptions' and [r[:2] for r in m.items()] == [('Bravo', 'Updated Nov 18, 2023')], f'Subscriptions ({m.items()})')
     m.act(MORE)
     expect([w for w, _ in m.sheet()] == ['Select Shows', 'Export OPML'], f'its "..." ({m.sheet()})')
     calls = m.pick('Export OPML')
@@ -787,7 +863,7 @@ def regression_tests(ctx):
             f'M1PLUS-EPISODES 1\ng=c1\tp={T0 + 10 * DAY}\td=300\tf=c1.mp3\tt=Charlie 1\tu=https://c.example/c1.mp3\n'.encode()
         )
         mm.put(f'{ROOT}/charlie/c1.mp3', b'audio', T0 + 10 * DAY)
-    m = machine(cards=two_subs)
+    m = machine(cards=two_subs, fs={SORT_FILE: b'1\n'})   # (by title: the inserted show goes above both)
     m.handlers[PSYMS['pod_confirm']] = 'yes'
     m.act(OPEN, m.row('Subscriptions'))
     before = m.titles()
@@ -1498,4 +1574,4 @@ def directory_back_tests(ctx):
     m.destroy()
 
 
-SECTIONS = [shows_tests, level_tests, show_pill_tests, act_tests, cell_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, ep_cover_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests, directory_back_tests]
+SECTIONS = [shows_tests, level_tests, show_pill_tests, act_tests, cell_tests, sheet_tests, sort_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, ep_cover_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests, directory_back_tests]

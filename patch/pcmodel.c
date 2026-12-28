@@ -364,13 +364,37 @@ static int pm_cover_rank(const char *name) {
 }
 
 static pc_show_t *pm_sort_shows __attribute__((section(".scratch")));
+static int pm_show_sort __attribute__((section(".scratch"))), pm_show_rev __attribute__((section(".scratch")));
 
-/* The Shows page's order: the most recently updated first (newest episode, remote or local), ties by title. */
+int pc_sort_read(int *rev) {
+    int c = set_read(PCSORT_FILE, '0');
+    *rev = c >= 'a' && c <= 'c';
+    return *rev ? c - 'a' : c >= '0' && c <= '2' ? c - '0' : PC_SORT_LATEST;
+}
+
+int pc_sort_write(int sort, int rev) {
+    char text[3];
+    text[0] = (char)((rev ? 'a' : '0') + sort), text[1] = '\n', text[2] = 0;
+    return home_write_atomic(PCSORT_FILE, text);
+}
+
+/* The later date first (rev: the earlier); a show without one is last in both directions. */
+static int pm_date_cmp(unsigned x, unsigned y, int rev) {
+    if (x == y) return 0;
+    if (!x || !y) return x ? -1 : 1;
+    return (x > y) != rev ? -1 : 1;
+}
+
+static unsigned pm_refreshed(const pc_show_t *s) { return s->feed[0] ? s->checked : 0; }
+
+/* The saved order; ties by the newest episode (shows refreshed together have one time), then by title. */
 static int pm_show_cmp(unsigned a, unsigned b) {
     const pc_show_t *x = &pm_sort_shows[a], *y = &pm_sort_shows[b];
-    int d;
-    if (x->newest != y->newest) return x->newest > y->newest ? -1 : 1;
-    d = cc_name_cmp(x->title, y->title);
+    int d = 0, name = cc_name_cmp(x->title, y->title);
+    if (pm_show_sort == PC_SORT_TITLE) d = pm_show_rev ? -name : name;
+    if (pm_show_sort == PC_SORT_REFRESHED) d = pm_date_cmp(pm_refreshed(x), pm_refreshed(y), pm_show_rev);
+    if (!d) d = pm_date_cmp(x->newest, y->newest, pm_show_sort == PC_SORT_LATEST && pm_show_rev);
+    if (!d) d = name;
     return d ? d : a < b ? -1 : a > b;
 }
 
@@ -501,12 +525,12 @@ int pc_scan_shows(pc_show_t *out, int max) {
     }
     closedir(d);
     order = count > 1 ? calloc((unsigned)count, sizeof *order) : (unsigned *)0;
-    if (order) { /* sorted by title, a leading "The " aside; without memory the folders stay in the card's order */
+    if (order) { /* without memory the folders stay in the card's order */
         pc_show_t *copy = calloc((unsigned)count, sizeof *copy);
         if (copy) {
             memcpy(copy, out, (unsigned)count * sizeof *copy);
             for (i = 0; i < count; ++i) order[i] = (unsigned)i;
-            pm_sort_shows = copy;
+            pm_sort_shows = copy, pm_show_sort = pc_sort_read(&pm_show_rev);
             cc_heapsort(order, (unsigned)count, pm_show_cmp);
             for (i = 0; i < count; ++i) memcpy(&out[i], &copy[order[i]], sizeof *copy);
             free(copy);

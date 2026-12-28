@@ -1277,6 +1277,8 @@ TEXT = dict([
        'ยกเลิกแล้ว อัปเดต %d รายการ', 'Anulowano, zaktualizowano: %d', 'Отменено, обновлено: %d', 'Скасовано, оновлено: %d'),
     # Podcasts, Feeds view and refresh (patch/podcasts.c, patch/pcnet.c; docs/modules/podcasts.md "Feeds")
     _t('Never refreshed', '从未刷新', '從未更新', '未更新', '새로고침 안 함', 'Jamais actualisé', 'Nie aktualisiert', 'Nunca actualizado', 'Mai aggiornato', 'ยังไม่เคยรีเฟรช', 'Nie odświeżano', 'Не обновлялось', 'Не оновлювалось'),
+    _t('Refreshed %s', '%s刷新', '%s更新', '%sに更新', '%s 새로고침', 'Actualisé : %s', 'Aktualisiert: %s', 'Actualizado: %s', 'Aggiornato: %s', 'รีเฟรช %s', 'Odświeżono %s', 'Обновлено %s', 'Оновлено %s'),
+    _t('Last Refreshed', '上次刷新', '上次更新', '更新日時', '최근 새로고침', 'Dernière actualisation', 'Zuletzt aktualisiert', 'Última actualización', 'Ultimo aggiornamento', 'รีเฟรชล่าสุด', 'Ostatnie odświeżenie', 'Последнее обновление', 'Останнє оновлення'),
     _t('%d new', '%d 个新节目', '%d 個新節目', '新着 %d 件', '새 에피소드 %d개', '%d nouveaux', '%d neue', '%d nuevos', '%d nuovi', 'ใหม่ %d', '%d nowe', 'Новых: %d', 'Нових: %d'),
     _t('Too many shows', '节目过多', '節目過多', '番組が多すぎます', '프로그램이 너무 많습니다', 'Trop d’émissions', 'Zu viele Sendungen', 'Demasiados programas', 'Troppi programmi', 'รายการมากเกินไป', 'Zbyt wiele programów', 'Слишком много шоу', 'Забагато шоу'),   # (Subscribe and Import from Card with PC_MAX_SHOWS shows on the card; machine translations, unreviewed)
     _t('Nothing new to import', '没有可导入的新内容', '沒有可匯入的新內容', '読み込む新しい項目はありません', '가져올 새 항목이 없습니다', 'Rien de nouveau à importer', 'Nichts Neues zu importieren',

@@ -38,7 +38,7 @@ struct sf_file {
     char kind;
 };
 
-/* The order of the page's rows (INFO_SF + index): 4 guard files, the folder, then the 75 setting files from SF_SETTING on. */
+/* The order of the page's rows (INFO_SF + index): 4 guard files, the folder, then the setting files from SF_SETTING on. */
 static const struct sf_file sf_files[] = {
     {START_FILE, K_CHAR},
     {MARKER, K_PRESENT},
@@ -57,6 +57,7 @@ static const struct sf_file sf_files[] = {
     {PLAYLISTS_META_FILE, K_PRESENT},
     {PLAYLISTS_FILE, K_CHAR},
     {RECENTADD_VIEW_FILE, K_CHAR},
+    {PCSORT_FILE, K_CHAR},
     {LANDSCAPE_FILE, K_CHAR},
     {VOLKEYS_FILE, K_CHAR},
     {TAPETHEME_FILE, K_CHAR},

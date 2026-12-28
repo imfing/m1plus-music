@@ -941,9 +941,6 @@ def generate_all(sizes):
     f[RM_FAV_ON[0]] = glyph(RM_FAV_ON[1], BARE_PX, 'solid')
     f[RM_REMOVE[0]] = tint(glyph(RM_REMOVE[1], BARE_PX, 'bare'), PA_RED)
     for n, g in RM_PIN_ICONS: f[n] = glyph(g, BARE_PX, 'bare')
-    for n, g, ctx, rgb in SHEET_ICONS:
-        im = glyph(g, SHEET_ICON_PX, ctx)
-        f[n] = tint(im, rgb) if rgb != WHITE else im
     f[RM_DOTS[0]] = glyph(RM_DOTS[1], RM_DOTS_PX, 'bare')
     for n, g in ES_ICONS.items(): f[n] = glyph_fit(g, ES_PX, ES_PX, ES_RGB, 2, 2.0)
     for n, g in HERO_ICONS.items(): f[n] = glyph_fit(g, HERO_PX, HERO_PX, WHITE, 1, 2.0)
@@ -1270,6 +1267,9 @@ def pc_atlas():
 
 def podcast_images():
     f = {PC_ATLAS: pc_atlas(), PC_DL_TILE: _pc_tile(), PC_LIB_TILE: _pc_tile('podcast'), PC_SAVE_TILE: _pc_tile('bookmark'), PC_SRCH_TILE: _pc_tile('compass')}
+    for n, g, ctx, rgb in SHEET_ICONS:
+        im = glyph(g, SHEET_ICON_PX, ctx)
+        f[n] = tint(im, rgb) if rgb != WHITE else im
     for n, g, rgb in PC_SHEET_ICONS: f[n] = tint(glyph(g, PC_SHEET_PX, 'small'), rgb) if rgb != WHITE else glyph(g, PC_SHEET_PX, 'small')
     for n, h in PC_SHEETS: f[n] = glass_image(320, h, 18, fill=GLASS_SHEET_FILL, top_only=True)
     assert sorted(f) == sorted(PODCASTS)

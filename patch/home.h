@@ -35,6 +35,8 @@
     "/mnt/data/m1plus/playlists-sort" /* the Playlists page's order (its "..." card): "0" Title, "1" Date Added, "2" Last Played, "3" Updated, or "a" .. "d" for the same order reversed (Z-A, Oldest First); missing or anything else Title A-Z (patch/playlists.c) */
 #define PLAYLISTS_META_FILE \
     "/mnt/data/m1plus/playlists-meta" /* when each playlist was added, updated and played, keyed by stock id and name (patch/plmeta.c): the dates behind the Playlists page's three date orders */
+#define PCSORT_FILE \
+    "/mnt/data/m1plus/podcasts-sort" /* the order of the podcast shows (the Shows page's "..." card): "0" Latest Episode, "1" Title, "2" Last Refreshed, or "a" .. "c" for the same order reversed; missing or anything else Latest Episode, newest first (patch/pcmodel.c) */
 #define RECENTADD_VIEW_FILE \
     "/mnt/data/m1plus/recently-added-view" /* Recently Added on the Songs page: "1" the albums grid, anything else (missing too) the songs (docs/modules/recent-albums.md) */
 #define LANDSCAPE_FILE \

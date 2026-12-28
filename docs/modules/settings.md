@@ -195,6 +195,7 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
 | `playlists-sort` | Playlists order | `0` Title, `1` Date Added, `2` Last Played, `3` Updated, or `a`..`d` reversed; missing/other Title A-Z ([playlists](playlists.md)) |
 | `playlists-meta` | Playlists' added, updated and played times | text, one line per playlist (id, three times, name); shown present or missing; never written over when unreadable ([playlists](playlists.md) "Order") |
 | `playlists-view` | Playlists view | `0` list; missing/other grid |
+| `podcasts-sort` | Podcast shows' order | `0` Latest Episode, `1` Title, `2` Last Refreshed, or `a`..`c` reversed; missing/other Latest Episode, newest first ([podcasts](podcasts.md)) |
 | `pod-appearance` | Pod Appearance | `1` Dark; missing/other Light |
 | `podcast-online-search` | Podcast Discover | `0` off; missing/other on (the default); gates Discover and the search level ([podcasts](podcasts.md)) |
 | `podcast-delete-played` | Auto-Delete Played | `1` on; missing/other off (the default); removes a downloaded episode heard to its end at the next track change ([podcasts](podcasts.md) "Playback, resume and speed") |

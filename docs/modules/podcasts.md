@@ -19,16 +19,21 @@ All levels (Shows, Show, All Episodes, Episode Detail, Discover, Directory Searc
 In-Show Search, Import from Card, and Select modes) are drawn by LVGL ([lvgl](lvgl.md#podcasts)).
 
 - **Shows level:** the refresh line, Continue Listening, a show grid, and rows for Discover (while
-  Podcast Discover is on), Downloaded, Subscriptions and Saved. The Shows, Discover, Downloaded,
-  Subscriptions and Saved levels open on a large title that collapses into the navbar's small
-  title ([navbar](navbar.md)).
-- **Refresh line:** a status, not a control: "Updated 1h ago", "Never refreshed" or "Refreshing
-  2/5…". **Refresh All** is the first row of the Shows "..." sheet (then Import from Card while the
-  card has something to import). Cancel is the refresh dialog's Cancel pill.
-- **Captions** under a show's cover: "N new" after a refresh that found episodes; else "Updated
-  today / 2d ago"; a never-refreshed subscription shows the failure of this session (No Wi-Fi,
-  Feed not found ...); "12 episodes" for a show with no feed.
-- Shows sort by newest episode. The grid shows the first 10; with more, **See All (N)** opens the
+  Podcast Discover is on), Downloaded, Subscriptions and Saved. Each opens on a
+  large title that collapses ([navbar](navbar.md)).
+- **Refresh line:** a status, not a control: "Refreshed 1h ago", "Never refreshed" or "Refreshing
+  2/5…". **Refresh All** is the first row of the Shows "..." card (then Import from Card while the
+  card has something to import, then the order). Cancel is the refresh dialog's Cancel pill.
+- **Captions** of shows (`pg_caption`): "Updated 2d ago" is the newest episode's date, never the
+  refresh's; "3 new · 2d ago" after a refresh that found episodes; "Refreshed 2h ago" by Last
+  Refreshed or with no episode yet. Too wide: the date alone. A never-refreshed subscription shows
+  this session's failure (No Wi-Fi ...), one with no feed "Local · 12 episodes".
+- **Order** (the "..." card, from two shows): **Latest Episode** (default), **Title**, **Last
+  Refreshed** (while a show has a feed); the ticked one again turns it round. `pc_scan_shows` applies
+  it (`podcasts-sort`), so Shows, All Shows, Subscriptions and the iPod level agree; Export OPML is by
+  title. A show without the date is last both ways. Ties go by newest episode, then title: all shows
+  of one refresh get its start time as `checked=`.
+- The grid shows the first 10; with more, **See All (N)** opens the
   All Shows page (the Subscriptions rows, every show).
 - **Show page:** artwork, metadata, Latest Episode pill (always the newest episode) and the first
   20 episodes in the show's Episode Order, then a **See All** row. A body tap opens episode
@@ -67,11 +72,10 @@ In-Show Search, Import from Card, and Select modes) are drawn by LVGL ([lvgl](lv
     sheet** (`lpc_tile_sheet`, `pg_rows_tile`): **Play Latest** (the newest episode on the card, whatever
     the show's order; left out when none is) | **Refresh Feed**, **Mark All as Played** (while
     one is unplayed) | **Pin Show** / **Unpin Show** | **Unsubscribe**. Refresh Feed and Unsubscribe are of a subscription. Each act is the
-    Show sheet's on that show (`lpc_refresh`, `lpc_mark_all`, `lpc_unsub` behind its confirm;
-    Play Latest is `podcasts_play_latest`; Pin Show is `pg_pin_toggle`: the show's folder name and title in the pins file, [pins](pins.md) "Show pins") and the page stays on its level; the Shows level or the
-    Subscriptions page reloads after Mark All and Unsubscribe. The show is kept by its hash
-    (`lpc.tl`, `shows[].hash`) and found again (`lpc_find`) at the act and after the confirm, so a list read
-    again under the sheet cannot move the act to another row.
+    Show sheet's on that show (Play Latest is `podcasts_play_latest`, Pin Show `pg_pin_toggle`,
+    [pins](pins.md) "Show pins") and the page stays on its level. The show is kept by its hash
+    (`lpc.tl`) and found again (`lpc_find`) at the act and after the confirm, so a list read again
+    under the sheet cannot move the act to another row.
 
   None in select mode, in a preview, on the episode page, while a sheet or the refresh dialog is
   open, on a Library row or the Discover and search levels.
@@ -172,12 +176,12 @@ the Directory and Region rows and the note "Search words go to the chosen direct
 - **Podcast Discover** (`ACT_PCSEARCH` 34, file `/mnt/data/m1plus/podcast-online-search`, `0` is off,
   a missing file or anything else is **on**): off hides the Shows level's Discover row and globe,
   and Discover and the search level cannot be opened (a page in front with the switch off is sent
-  back to the Shows level). The Shows "..." has no Search row. A tap saves first and only then
+  back to the Shows level). A tap saves first and only then
   changes the switch.
 - **Auto-Delete Played** (`ACT_PCDEL` 229, file `/mnt/data/m1plus/podcast-delete-played`, `1` is on,
   a missing file or anything else is **off**; `pcdel_setting` / `pcdel_toggle`): see "Playback, resume
-  and speed". The label is short because the row has a glyph and a switch; the Downloads sheet's manual
-  **Delete Played Episodes** is a different action. A tap saves first and only then changes the switch.
+  and speed". The Downloads sheet's manual **Delete Played Episodes** is a different action. A tap
+  saves first and only then changes the switch.
 - **Podcast Directory** (above) and **Podcast Region** (`ACT_REGION` 55, picker `m1plus_podcastregion`:
   **Automatic**, shown as "Automatic (United States)", then the 34 storefronts) are dimmed and inert
   while Discover is off. The directory never dims the Region, since Region also decides Discover's
@@ -332,9 +336,7 @@ Large title, a storage line ("7 episodes · 217 MB · 18 GB free") and two secti
 (what the worker holds, then failed and paused) and **Downloaded** (files on the card, newest
 first).
 
-- **Section header:** only In Progress has one, drawn only when both sections have rows. With one
-  section alone there is no header. Rows, hit testing and select mode all go through one place
-  computation, so the three cases agree.
+- **Section header:** only In Progress has one, drawn only when both sections have rows.
 - **In Progress rows** are marked as the Subscriptions pages' download rows are
   ([subsonic](subsonic.md)): a 14 px ring (arc in 12 steps, the stop square while running, the
   arrow while waiting), and "42%" or "Waiting". A failed or paused row has no ring and says

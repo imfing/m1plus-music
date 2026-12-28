@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The Podcasts pages as built (docs/modules/podcasts.md), drawn with sample shows; the other previews and the manual reuse these painters: the Show page (album-page
 header, one Latest Episode pill, "... | Now Playing" capsule, bottom sheets, cells with state pills and badges) and the Shows page (cover grid, refresh line,
-static Continue Listening row, Downloads row, "..." sheet). Every frame is a 320 x 480 device frame: the 30 px status bar and the 450 px window.
+static Continue Listening row, Downloads row, "..." sort card). Every frame is a 320 x 480 device frame: the 30 px status bar and the 450 px window.
 
   preview_podcasts_revamp.py WORKDIR OUTDIR [--logo LOGO.png] [--lang CODE]
 
-Writes OUTDIR/podcasts-final-show.png, -shows.png, -states.png and OUTDIR/podcasts-search.png (round 3: the Search capsule, the keyboard page, the results, the preview with Subscribe, the Settings row)
+Writes OUTDIR/podcasts-final-show.png, -shows.png, -states.png and OUTDIR/podcasts-search.png (the search field, results and preview with Subscribe)
 and OUTDIR/podcasts-search2.png (the four capsule states, the caption marker).
 (and OUTDIR/podcasts-subs.png: the Subscriptions page and OPML; OUTDIR/podcasts-downloads2.png: the Library rows of the Shows page and the Downloads page.)
 
@@ -206,13 +206,13 @@ def make_shows(s, logo=None):
                 ep('5d ago', 'A conversation about the long term', 'An interview with a guest who has spent twenty years on the subject.', 'partial', '35m left')]
     mk = lambda *a, **k: Show(*a, **k)
     return [
-        mk('allin', 'All-In with Chamath, Jason, Sacks & Friedberg', allin, 'All-In Podcast', 'Technology', '3 new', allin_eps),
-        mk('brief', 'The Brief', synth_cover(s, 'brief'), 'Newsroom Media', 'News', 'Updated today', generic('the headlines', 'Markets open lower, a deal in Brussels and the weather that will not quit')),
+        mk('allin', 'All-In with Chamath, Jason, Sacks & Friedberg', allin, 'All-In Podcast', 'Technology', '3 new · 2d ago', allin_eps),
+        mk('brief', 'The Brief', synth_cover(s, 'brief'), 'Newsroom Media', 'News', 'Updated 2d ago', generic('the headlines', 'Markets open lower, a deal in Brussels and the weather that will not quit')),
         mk('headlines', 'The Headlines', synth_cover(s, 'headlines'), 'Headlines Network', 'News', 'No Wi-Fi', generic('the front pages', 'Elections, earnings and everything else you missed overnight')),
-        mk('minute', 'WSJ Minute Briefing', synth_cover(s, 'minute'), 'The Wall Street Journal', 'Business', 'Updated today', generic('business', 'Stocks rally, oil slips and the Fed speaks')),
-        mk('night', '夜听故事会', synth_cover(s, 'night'), '夜听团队', '社会文化', '1 new', night_eps),
+        mk('minute', 'WSJ Minute Briefing', synth_cover(s, 'minute'), 'The Wall Street Journal', 'Business', 'Updated 2d ago', generic('business', 'Stocks rally, oil slips and the Fed speaks')),
+        mk('night', '夜听故事会', synth_cover(s, 'night'), '夜听团队', '社会文化', '1 new · 2d ago', night_eps),
         mk('deep', 'Deep Dive with a Very Long Podcast Title', synth_cover(s, 'deep'), 'Deep Media', 'Society & Culture', 'Updated 2d ago', generic('culture', 'Why we collect things')),
-        mk('tech', 'Tech Daily', synth_cover(s, 'tech'), 'Tech Daily', 'Technology', '2 new', generic('technology', 'A new chip, a new phone and a new argument')),
+        mk('tech', 'Tech Daily', synth_cover(s, 'tech'), 'Tech Daily', 'Technology', '2 new · 2d ago', generic('technology', 'A new chip, a new phone and a new argument')),
         mk('local', 'Lecture Series (from the card)', None, '', '', 'Local · 12 episodes' if FONT.width('Local · 12 episodes', 15) <= O['GRID_COVER'] else 'Local', allin_eps[:2], local=True),
     ]
 
@@ -233,7 +233,7 @@ def bg_rgb(tone, y):
 
 
 def capsule_pieces(more):
-    """The glass piece left of Now Playing (patch/podcasts.c pg_nav): the "..." (the left cap), only while Import is possible."""
+    """The optional "..." left of Now Playing."""
     return ['pod_nav_more'] if more else []
 
 
@@ -305,7 +305,6 @@ def bottom_sheet(s, fr, rows):
 
 SHOW_ROWS = [('pc_ic_speed', 'Playback Speed', '1.25×', WHITE), ('pod_ic_order', 'Episode Order', 'Newest First', WHITE), ('pod_ic_filter', 'Filter', 'All', WHITE), ('pc_ic_refresh', 'Refresh Feed', 'Updated 1h ago', WHITE),
              ('pc_ic_select', 'Select Episodes', '', WHITE), ('pc_ic_check', 'Mark All as Played', '', WHITE), ('pin', 'Pin Show', '', WHITE), ('pc_ic_unsub', 'Unsubscribe', '', REDISH)]
-SHOWS_ROWS = [('pc_ic_refresh', 'Refresh All', 'Updated 1h ago', WHITE), ('pc_ic_import', 'Import from Card', '', WHITE)]   # (Add Show is not a row: the search is behind Discover's magnifier)
 
 
 def cell_rows(e):
@@ -482,8 +481,8 @@ def build_shows(s, shows, shelf_n, dl, refreshing):
     patch/podcasts.c pg_paint_home does: the large title, the refresh line (when a show has a feed), the Library rows (Downloads always, its grey line dl; Subscriptions while a show has a feed: the atlas' tile
     and the podcast tile, a chevron, a hairline), Continue Listening (a static row of at most PP_SHELF_MAX covers, only when something is partly played), the "Shows" header and the Albums grid (no badge on the covers)."""
     o = O
-    shelf = (SHELF or [(shows[0], 'The Real Reason Markets Moved', '35m left'), (shows[4], '第126期｜深夜食堂', '12m left'), (shows[1], 'Markets open lower', '48m left')])[:shelf_n]
-    has_line = any(sh.key != 'local' for sh in shows)
+    shelf = (SHELF or [(shows[0], 'The Real Reason Markets Moved', '35m left'), (shows[4], '第126期｜深夜食堂', '12m left'), (shows[1], 'Markets open lower', '48m left')])[:shelf_n] if shelf_n else []
+    has_line = any(not sh.local for sh in shows)
     L = pod_show.shows_layout(len(shows), has_line, len(shelf))
     im = Image.new('RGBA', (W, L['h']), (0, 0, 0, 255)); info = dict(layout=L)
     s.text(im, o['SG_TITLE_X'], o['PP_TITLE_H'] / 2, 'Podcasts', o['PP_TITLE_PX'], WHITE)
@@ -491,7 +490,7 @@ def build_shows(s, shows, shelf_n, dl, refreshing):
         cy = o['PP_LINE_Y'] + o['PP_LINE_H'] / 2
         if refreshing: s.text(im, o['PP_LINE_X'], cy, 'Refreshing 2/5…', 15, GREY)
         else:
-            s.text(im, o['PP_LINE_X'], cy, 'Updated 1h ago', 15, GREY)
+            s.text(im, o['PP_LINE_X'], cy, 'Refreshed 1h ago', 15, GREY)
     if shelf:
         s.text(im, o['PP_HEAD_X'], L['y_shelf'] + o['PP_HEAD_H'] / 2, 'Continue Listening', 20, WHITE)
         for i, (sh, t, left) in enumerate(shelf):
@@ -500,10 +499,11 @@ def build_shows(s, shows, shelf_n, dl, refreshing):
             _paste(im, sprite(o['PA_PLAYB_X'], o['PA_PLAYB_Y'], o['PA_PLAYB_PX'], o['PA_PLAYB_PX']), *pod_show.shelf_play(i, L['y_shelf']))
             s.text(im, x, ty + o['PP_SHELF_TITLE_H'] / 2, PS.fit(s, t, 14, o['PP_SHELF_W']), 14, WHITE)
             s.text(im, x, ly + o['PP_SHELF_LEFT_H'] / 2, left, 13, GREY)
-    n_subs = sum(1 for sh in shows if sh.key != 'local')
+    n_subs = sum(not sh.local for sh in shows)
     for y, name, sub, tile in ((L['y_srch'], 'Discover', 'Apple Podcasts', IMGS[M.PC_SRCH_TILE]),
                                (L['y_dl'], 'Downloaded', dl, IMGS[M.PC_DL_TILE]),
-                               (L['y_sub'], 'Subscriptions', '%d shows' % n_subs, IMGS[M.PC_LIB_TILE])):
+                               (L['y_sub'], 'Subscriptions', '%d shows' % n_subs, IMGS[M.PC_LIB_TILE]),
+                               (L['y_sav'], 'Saved', 'No saved episodes', IMGS[M.PC_SAVE_TILE])):
         if not y: continue
         _paste(im, tile, o['PP_DL_TILE_X'], y + o['PP_DL_TILE_Y'])
         s.text(im, o['PP_DL_TEXT_X'], y + o['LIST_TITLE_Y'] + o['LIST_TITLE_H'] / 2, name, 20, WHITE)
@@ -520,21 +520,27 @@ def build_shows(s, shows, shelf_n, dl, refreshing):
     return im, info
 
 
-def shows_frame(s, shows, shelf_n=3, dl='12 episodes · 1.4 GB', scroll=0, refreshing=False, sheet=None, end=False, caps='none'):
+def shows_frame(s, shows, shelf_n=3, dl='12 episodes · 1.4 GB', scroll=0, refreshing=False, card=False, end=False, has_import=False):
     content, info = build_shows(s, shows, shelf_n, dl, refreshing)
     if end: scroll = max(0, info['end'] - (WIN - NAV))
     win = Image.new('RGBA', (W, WIN), (0, 0, 0, 255))
     win.alpha_composite(content.crop((0, scroll, W, scroll + WIN - NAV)), (0, NAV))
     if scroll:
         for y in range(20): _paste(win, Image.new('RGBA', (W, 1), (0, 0, 0, M.nb_fade_alpha(y, 20))), 0, NAV + y)
-    ImageDraw.Draw(win).rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0, 255))
-    if scroll > O['SG_COLLAPSE']:
-        n = len(capsule_pieces(caps.endswith('more')))
-        s.text(win, O['NAV_TITLE_X'], 25, PS.fit(s, 'Podcasts', PI.title_px(s.tree), O['NAV_VIEW_X'] - O['NAV_VIEW_W'] * (n - 1) - O['NAV_TITLE_X']), PI.title_px(s.tree))
-    PS.glass(s, win, 'ah_nav_back', 7, 44); capsule(s, win, caps)
-    fr = frame(s, win, None)
-    if sheet: bottom_sheet(s, fr, sheet)
-    return fr, info
+    feeds = bool(info['layout']['y_line'])
+    more = feeds or has_import or len(shows) > 1
+    win.alpha_composite(nav_strip(s, more, scroll > O['SG_COLLAPSE']))
+    if card and more:
+        rows = []
+        if feeds: rows.append(('Refresh All', 'pod_ic_vsrefresh', False, '1h ago'))
+        if has_import: rows.append(('Import from Card', 'pod_ic_vsimport', False, None))
+        hairs = (len(rows),) if rows and len(shows) > 1 else ()
+        if len(shows) > 1:
+            rows += [('Latest Episode', None, True, PS.tr(s, 'Newest First')), ('Title', None, False, None)]
+            if feeds: rows.append(('Last Refreshed', None, False, None))
+        win.alpha_composite(Image.new('RGBA', win.size, (0, 0, 0, 0x82)))
+        PI.view_card(s, win, rows, 'vs_glass%d' % len(rows), hairs)
+    return frame(s, win, None), info
 
 
 def search_page(s, shows, results, text='all in', hint=None, status=None):
@@ -581,24 +587,18 @@ def field_panel(s, shows):
     return out
 
 
-def search_sheet(s, shows, workdir, path):
-    """podcasts-search.png: the Shows page's Search capsule (both shapes), the keyboard page the field opens, the results (one with no feed), the preview with Subscribe (and Subscribed), the Settings row."""
+def search_sheet(s, shows, path):
+    """podcasts-search.png: the two Shows navbars, directory search and the preview with Subscribe."""
     import json
-    import preview_keyboard as PK2
-    import preview_settings as PSET
     fx = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'test', 'data', 'search', 'all_in_us.json'), encoding='utf-8'))['results']
     res = [(r['collectionName'], r['artistName'], shows[i % len(shows)], bool(r.get('feedUrl'))) for i, r in enumerate(fx)]
     res[2] = (res[2][0], res[2][1], res[2][2], False)
     mini = shows[3]
     prev = Show(mini.key, mini.title, mini.cover, mini.author, mini.genre, mini.sub,
                 [ep(e['date'], e['title'], e['desc'], 'remote', '48 MB') for e in mini.eps], False)
-    pg = PK2.Page(s)
-    lib = PSET.draw_page(s, 'm1plus_podcastsettings', full=True).convert('RGBA')
-    lib = lib.crop((0, lib.height - (STAT + WIN), W, lib.height)) if lib.height > STAT + WIN else lib
-    libf = Image.new('RGBA', (W, STAT + WIN), (0, 0, 0, 255)); PI.status_bar(s, libf, 0, bg=(0, 0, 0)); libf.alpha_composite(lib, (0, STAT + WIN - lib.height))
-    frames = [('Shows page, Import possible:\n... | Now Playing', shows_frame(s, shows, shelf_n=0, caps='more')[0]),
-              ('... nothing to import: the plain Now Playing disc', shows_frame(s, shows, shelf_n=0, caps='none')[0]),
-              ('Search: the field opens our keyboard page', PK2.screen(s, pg, 'all in', 'abc', held='n', hint='Search')),
+    frames = [('Shows with subscriptions and sorting', shows_frame(s, shows, shelf_n=0)[0]),
+              ('One local show, nothing to import', shows_frame(s, [shows[-1]], shelf_n=0)[0]),
+              ('Empty search field', search_page(s, shows, [], text='', hint='Search')),
               ('Results: the show, its author in grey,\none with no feed: Not available, dimmed', search_page(s, shows, res[:6])),
               ('Searching...', search_page(s, shows, [], 'all in', status='Searching…')),
               ('A failure, in the existing words', search_page(s, shows, [], 'all in', status="Can't connect")),
@@ -607,7 +607,7 @@ def search_sheet(s, shows, workdir, path):
               ('After Subscribe: the real Show page in place\n(pills, "...", sheets; Back = the results)', show_frame(s, prev, 0)[0]),
               ('A result that is a show already: its real page\n(cells with pills, "..."), no Subscribed', show_frame(s, mini, 0)[0]),
               ('The search field, with and without the clear\nbutton, the magnifier unmoved; clear button zoomed', field_panel(s, shows)),
-              ('Settings > Library > Podcasts (page): Discover, Directory and Region', libf)]
+              ('No matching shows', search_page(s, shows, [], status='No results'))]
     assemble(frames, 4, path)
 
 
@@ -671,16 +671,18 @@ def detail_sheet(s, shows, path):
     assemble(frames, 3, path)
 
 
-def nav_strip(s, more):
-    """The Shows page's navbar in one capsule state (patch/podcasts.c pg_nav): Back, the small title cut to the room left of the "..." (Import possible), right-aligned to Now Playing; a 320 x 50 strip."""
+def nav_strip(s, more, collapsed=True):
+    """The Shows navbar with Discover enabled (patch/lvpods.c lpc_navbar)."""
     o = O
     win = Image.new('RGBA', (W, NAV), (0, 0, 0, 255))
-    names = capsule_pieces(more)
-    x0 = o['NAV_VIEW_X'] - o['NAV_VIEW_W'] * (len(names) - 1)
-    for i, n in enumerate(names): PS.glass(s, win, n, x0 + i * o['NAV_VIEW_W'])
-    PS.glass(s, win, 'ah_nav_back', 7, 44); PS.glass(s, win, 'ah_nav_play' if names else 'ah_nav_np', 260, 60)
-    px = PI.title_px(s.tree)
-    s.text(win, o['NAV_TITLE_X'], 25, PS.fit(s, 'Podcasts', px, x0 - o['NAV_TITLE_X']), px)
+    x0 = o['NAV_CF_X'] if more else o['NAV_VIEW_X']
+    PS.glass(s, win, 'ah_nav_back', 7, 44)
+    PS.glass(s, win, 'pod_nav_globe', x0)
+    if more: PS.glass(s, win, 'pod_nav_moremid', o['NAV_VIEW_X'])
+    PS.glass(s, win, 'ah_nav_play', 260, 60)
+    if collapsed:
+        px = PI.title_px(s.tree)
+        s.text(win, o['NAV_TITLE_X'], 25, PS.fit(s, 'Podcasts', px, x0 - o['NAV_TITLE_X']), px)
     return win
 
 
@@ -689,7 +691,7 @@ def capsule_panel(s):
     out = Image.new('RGBA', (W, STAT + 2 * (NAV + 22)), (0, 0, 0, 255))
     PI.status_bar(s, out, 0, bg=(0, 0, 0))
     d = ImageDraw.Draw(out)
-    for i, (m, cap) in enumerate(((False, 'Now Playing disc'), (True, '... | Now Playing'))):
+    for i, (m, cap) in enumerate(((False, 'Discover | Now Playing'), (True, 'Discover | ... | Now Playing'))):
         y = STAT + i * (NAV + 22)
         d.text((8, y + 4), cap, fill=(0xAA,) * 3, font=PI.ANN)
         out.alpha_composite(nav_strip(s, m), (0, y + 22))
@@ -699,7 +701,7 @@ def capsule_panel(s):
 def search2_sheet(s, shows, path):
     """podcasts-search2.png: the two capsule states with the small title as it is cut; a grid with local and subscribed captions (the "Local" marker)."""
     frames = [("The Shows page's capsule in its two states\n(the small title is cut to the room left of it)", capsule_panel(s)),
-              ('Shows grid: a show that is only on the card\nsays Local (the count where it fits)', shows_frame(s, shows, shelf_n=0, scroll=330, end=True, caps='more')[0])]
+              ('Shows grid: a show that is only on the card\nsays Local (the count where it fits)', shows_frame(s, shows, shelf_n=0, end=True)[0])]
     assemble(frames, 2, path)
     assemble(frames, 3, path)
 
@@ -717,10 +719,10 @@ def assemble(frames, cols, path, lab=34, pad=12):
 
 def subs_page(s, shows, marked=None, empty=False):
     """The Subscriptions page as patch/podcasts.c paints it (docs/modules/podcasts.md "Pages and controls"): the Downloads level's rows (a LIST_ART px cover, the name 21 px, the feed status 18 px grey, a
-    hairline from LIST_TEXT_X) for every show with a feed, by title (a leading "The " and the case aside); the capsule "..." | Now Playing. marked: a set of titles = select mode (the x, N Selected, Select All,
+    hairline from LIST_TEXT_X) for every show with a feed, in the grid's order; the capsule "..." | Now Playing. marked: a set of titles = select mode (the x, N Selected, Select All,
     a mark column of SG_SEL_COL, the bar with the Unsubscribe pill); empty: no subscription left, the status line."""
     o = O
-    subs = [] if empty else sorted((sh for sh in shows if sh.key != 'local'), key=lambda sh: (sh.title[4:] if sh.title.lower().startswith('the ') else sh.title).lower())
+    subs = [] if empty else [sh for sh in shows if not sh.local]
     win = Image.new('RGBA', (W, WIN), (0, 0, 0, 255))
     shift = o['SG_SEL_COL'] if marked is not None else 0
     room = o['LIST_TEXT_W'] - shift
@@ -748,13 +750,13 @@ def subs_page(s, shows, marked=None, empty=False):
 
 
 def subs_sheet(s, shows, path):
-    """podcasts-subs.png: the Shows page with its Subscriptions row and the "..." sheet (Refresh All, Import from Card), the Subscriptions page, its sheet (Select Shows, Export OPML), its select mode
+    """podcasts-subs.png: the Shows page with its Subscriptions row and sort card, the Subscriptions page, its sheet (Select Shows, Export OPML), its select mode
     with two shows marked, and the empty state."""
     page_rows = [('pc_ic_select', 'Select Shows', '', WHITE), ('pod_ic_export', 'Export OPML', '', WHITE)]
     sf = lambda **k: shows_frame(s, shows, shelf_n=0, **k)[0]
-    frames = [('Shows page: the Subscriptions row is a Library row\n(a tap opens the page); "..." with a feed or an import', sf()),
-              ('the "..." sheet: Refresh All, and Import from Card\nwhile there is a subscriptions.txt or an .opml', sf(sheet=SHOWS_ROWS, caps='more')),
-              ('Subscriptions: a row per show with a feed,\nby title; its feed status in grey', subs_page(s, shows)),
+    frames = [('Subscriptions in the Library rows', sf(end=True)),
+              ('Shows menu with a file to import', sf(card=True, has_import=True)),
+              ('Subscriptions in the same order as the grid', subs_page(s, shows)),
               ('its "..." sheet: Select Shows, Export OPML\n(a toast says "Exported 6 shows")', bottom_sheet(s, subs_page(s, shows), page_rows)),
               ('select mode: the x, 2 Selected, marks,\nthe bar with Unsubscribe', subs_page(s, shows, marked={'The Brief', 'Tech Daily'})),
               ('no subscription left', subs_page(s, shows, empty=True))]
@@ -832,9 +834,9 @@ def downloads2_sheet(s, shows, workdir, path):
     page = lambda **k: downloads_page(s, ip, dl, line=line, **k)
     L = pod_show.downloads_layout(len(ip), len(dl))
     played_scroll = L['rows'][len(ip) + 2] - 60
-    shows_a = shows_frame(s, shows, shelf_n=0, dl='Downloading 42%', caps='none')[0]
-    shows_b = shows_frame(s, shows, shelf_n=0, caps='none')[0]
-    frames = [('Shows page: the Library rows, a download running;\nthe capsule is the plain Now Playing disc', shows_a), ('idle: "12 episodes · 1.4 GB"\n(also "2 waiting", "1 paused", "No downloads")', shows_b),
+    shows_a = shows_frame(s, shows, shelf_n=0, dl='Downloading 42%', end=True)[0]
+    shows_b = shows_frame(s, shows, shelf_n=0, end=True)[0]
+    frames = [('Library rows during a download', shows_a), ('idle: "12 episodes · 1.4 GB"\n(also "2 waiting", "1 paused", "No downloads")', shows_b),
               ('Downloads: storage line, In Progress,\nDownloaded (newest download first)', page()), ('scrolled: the small title in the navbar, a partly played\nrow ("35m left"), played rows with the check', page(scroll=played_scroll)),
               ('the "..." sheet: Select, Delete Played Episodes', bottom_sheet(s, page(), sheet_rows)), ('select mode across both sections\n(the running one cannot be marked)', page(marked={1, 4, 6})),
               ('Delete Played Episodes: the confirm', confirm_frame(page(), workdir, 'Delete all played episodes?')), ('the toast after it (stock message box)', toast_frame(page(scroll=0), workdir, '2 deleted, 105 MB freed')),
@@ -878,8 +880,8 @@ def main():
     assemble(frames, 4, out('show'))
 
     sf = lambda **k: shows_frame(s, shows, **k)[0]
-    assemble([('Shows: the Library rows (Downloads running,\nSubscriptions), Continue Listening x3 below', sf(dl='Downloading 42%')), ('idle: "12 episodes · 1.4 GB", Continue Listening x2', sf(shelf_n=2)),
-              ('scrolled: the title collapsed into the navbar', sf(scroll=330)), ('the "..." sheet: Refresh All, Import from Card', sf(sheet=SHOWS_ROWS, caps='more')),
+    assemble([('Continue Listening with three episodes', sf()), ('Show captions', sf(shelf_n=0)),
+              ('scrolled: the title collapsed into the navbar', sf(scroll=330)), ('Shows menu with Latest Episode selected', sf(card=True)),
               ('while refreshing: "Refreshing 2/5"', sf(refreshing=True)), ('end of the grid', sf(end=True))], 3, out('shows'))
 
     strip = pill_strip(s, allin.tone); col = combos(s, allin)
@@ -887,7 +889,7 @@ def main():
     sheet.paste(strip, (0, 0)); ImageDraw.Draw(sheet).text((12, strip.height + 8), 'Badge combinations in the cells (date line: check = played, grey disc = on the card)', fill=(0xAA,) * 3, font=PI.ANN)
     sheet.paste(col, (12, strip.height + 30)); sheet.save(out('states'), optimize=True)
     print('wrote', out('states'), sheet.size)
-    search_sheet(s, shows, a.workdir, os.path.join(a.outdir, 'podcasts-search.png'))
+    search_sheet(s, shows, os.path.join(a.outdir, 'podcasts-search.png'))
     detail_sheet(s, shows, os.path.join(a.outdir, 'podcasts-detail.png'))
     search2_sheet(s, shows, os.path.join(a.outdir, 'podcasts-search2.png'))
     subs_sheet(s, shows, os.path.join(a.outdir, 'podcasts-subs.png'))

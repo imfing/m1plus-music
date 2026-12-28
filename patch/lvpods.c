@@ -22,7 +22,6 @@
 #include "pcfeed.h"
 #include "pcjson.h"
 #include "pcnet.h"
-#include "pcopml.h"
 #include "pcregion.h"
 #include "pcdetail.h"
 #include "lvlists.h"
@@ -30,7 +29,7 @@
 int lvu_text_w(const char *text, unsigned px); /* patch/lvgl/lvcore.c: only while LVGL is up */
 
 enum { LPC_BACK = LVL_OWN, LPC_GLOBE, LPC_MORE, LPC_FIND };
-enum { LPC_PULL_DIR = SR_PIN + 1, LPC_PULL_FIND }; /* pull-to-search LVL_PICK ids, above SR_* */
+enum { LPC_PULL_DIR = SR_BY + PC_SORT_REFRESHED + 1, LPC_PULL_FIND }; /* pull-to-search LVL_PICK ids, above SR_* */
 enum { LPC_SHELF, LPC_SHOWS, LPC_LIB, LPC_NSEC };
 enum { LPC_ALL, LPC_DISC, LPC_DLS, LPC_SUBS, LPC_SAVED }; /* the Library rows */
 /* The levels: Shows, Show, All Episodes, Episode, Library pages, Discover, Directory Search, In-Show Search. */
@@ -92,6 +91,7 @@ static struct {
     /* the Shows level */
     pc_cont_t cont[PP_SHELF_MAX];
     int ncont, nlib, saved, search, has_line, has_import;
+    int by, turned; /* the shows' order: PC_SORT_*, turned round */
     unsigned char lib[5];
     unsigned start[LPC_NSEC];
     pg_tot_t tot;
@@ -251,7 +251,7 @@ static void lpc_shows_item(int i, lvl_item *out) {
         pg_cont_left(lpc.cont[i].hash, lpc.sub, sizeof lpc.sub);
     } else if (si >= 0) {
         out->title = lpc.shows[si].title;
-        pg_caption(&lpc.shows[si], lpc.sub, sizeof lpc.sub, lpc_cap_fits);
+        pg_caption(&lpc.shows[si], lpc.by, lpc.sub, sizeof lpc.sub, lpc_cap_fits);
     } else {
         row = lpc.lib[i - (int)lpc.start[LPC_LIB]];
         out->glyph = glyph[row];
@@ -277,7 +277,7 @@ static void lpc_dot(const char *word) {
 static void lpc_list_item(int i, lvl_item *out) {
     const pc_show_t *s = &lpc.shows[lpc.order[i]];
     lpc.sub[0] = 0;
-    pg_caption(s, lpc.sub, sizeof lpc.sub, lpc_row_fits);
+    pg_caption(s, lpc.by, lpc.sub, sizeof lpc.sub, lpc_row_fits);
     out->title = s->title, out->sub = lpc.sub;
 }
 
@@ -601,7 +601,7 @@ static void lpc_model_shows(void) {
     if (!lpc.nshows) lpc.m.notes = TR("No podcasts. Copy a folder for each show into Podcasts on the card, or put subscriptions.txt there and choose Import from Card in the menu at the top right.");
     // clang-format on
     if (lpc.search) lpc.m.search = TR("Search"), lpc.m.search_id = LPC_PULL_DIR;
-    lpc_navbar(lpc.has_line || lpc.has_import, lpc.search, 0);
+    lpc_navbar(lpc.has_line || lpc.has_import || lpc.nshows > 1, lpc.search, 0);
 }
 
 /* The show's page, Preview and All Episodes. */
@@ -1187,6 +1187,7 @@ static void lpc_load(void) {
     int i, m;
     lpc.gen = pn_gen(), lpc.dgen = pn_dl_gen(), lpc.rev = pc_rev(), lpc.playing = lpc_playing();
     lpc.nshows = pc_scan_shows(lpc.shows, PC_MAX_SHOWS);
+    lpc.by = pc_sort_read(&lpc.turned);
     lpc.search = pcsearch_setting();
     lpc.has_line = 0;
     for (i = 0; i < lpc.nshows; ++i) lpc.has_line |= lpc.shows[i].feed[0] != 0;
@@ -1246,13 +1247,15 @@ again:
         lpc.saved = pg_saved_read(lpc.root, (unsigned *)0, (unsigned *)0);
         lpc.has_import = pn_import_found(lpc.root) > 0;
         lpc.ncont = pc_continue(lpc.shows, lpc.nshows, lpc.cont, PP_SHELF_MAX);
-        if (!lpc.tot.ok || lpc.tot.gen != lpc.gen) pg_tot_start(&lpc.tot, lpc.nshows);
+        /* A partial scan's next index belongs to the previous order. Sorting leaves pn_gen unchanged. */
+        if (lpc.tot.on || !lpc.tot.ok || lpc.tot.gen != lpc.gen) pg_tot_start(&lpc.tot, lpc.nshows);
     } else if (lpc.level == LPL_ALLSHOWS) {
         for (i = 0; i < lpc.nshows; ++i) lpc.order[i] = i;
         lpc.norder = lpc.nshows;
-    } else if (lpc.level == LPL_SUBS)
-        lpc.norder = po_order(lpc.shows, lpc.nshows, lpc.order);
-    else
+    } else if (lpc.level == LPL_SUBS) {
+        for (i = lpc.norder = 0; i < lpc.nshows; ++i)
+            if (lpc.shows[i].feed[0]) lpc.order[lpc.norder++] = i;
+    } else
         lpc_scan_start();
 }
 
@@ -2092,13 +2095,36 @@ static void lpc_lib_sheet(void) {
     if (n) lpc_sheet(rows, n, (const pc_show_t *)0, (const pc_ep_t *)0, 0);
 }
 
-/* The "..." of the Shows level: Refresh All, Import from Card. */
-static void lpc_home_sheet(void) {
-    int rows[2], n = 0;
+/* The "..." of the Shows level: Refresh All, Import from Card, then the shows' order. */
+static void lpc_home_card(void) {
+    static const char *const word[3] = {"Latest Episode", "Title", "Last Refreshed"};
+    int rows[2], n = 0, i;
     if (lpc.has_line) rows[n++] = SR_REFRESH;
     if (lpc.has_import) rows[n++] = SR_IMPORT;
     lpc.tl = lpc.key = lpc.ring = 0;
-    if (n) lpc_sheet(rows, n, (const pc_show_t *)0, (const pc_ep_t *)0, 0);
+    lpc_fill_sheet(rows, n, 0, (const pc_show_t *)0, (const pc_ep_t *)0, 0);
+    for (i = 0; i < n; ++i)
+        lpc.choice[i].icon = rows[i] == SR_IMPORT ? "pod_ic_vsimport"
+                             : pn_busy()          ? "pod_ic_cancel"
+                                                  : "pod_ic_vsrefresh";
+    for (i = 0; i < 3 && lpc.nshows > 1; ++i) {
+        lvl_choice *c = &lpc.choice[n];
+        if (i == PC_SORT_REFRESHED && !lpc.has_line && lpc.by != i) continue;
+        memset(c, 0, sizeof *c);
+        c->label = TR(word[i]), c->id = (short)(SR_BY + i), c->tick = (unsigned char)(1 + (i == lpc.by));
+        c->hair = n && !i;
+        if (i == lpc.by)
+            c->sub =
+                i == PC_SORT_TITLE ? TR(lpc.turned ? "Z–A" : "A–Z") : TR(lpc.turned ? "Oldest First" : "Newest First");
+        ++n;
+    }
+    if (n) lvm_card(lpc.choice, n, LVL_PICK);
+}
+
+/* The ticked order again turns it round. */
+static void lpc_sorted(int sort) {
+    if (pc_sort_write(sort, sort == lpc.by && !lpc.turned)) pod_toast(TR("Storage unavailable"));
+    lpc_reload();
 }
 
 /* A show tile's. */
@@ -2315,6 +2341,8 @@ static void lpc_pick(int id) {
             pg_export_shows(lpc.root, lpc.shows, lpc.nshows);
         else if (id == SR_DELPLAYED)
             lpc_delete_played();
+        else if (id >= SR_BY && id <= SR_BY + PC_SORT_REFRESHED)
+            lpc_sorted(id - SR_BY);
         return;
     }
     if (si < 0) return;
@@ -2530,7 +2558,7 @@ static void lpc_act(int what, int arg) {
         break;
     case LPC_MORE:
         if (lpc.level == LPL_SHOWS)
-            lpc_home_sheet();
+            lpc_home_card();
         else if (lpc.level == LPL_EPISODE && !lpc.preview && lpc.si >= 0 && lpc.at < lpc.neps)
             lpc_ep_sheet(lpc_show(), &lpc.eps[lpc.at], 0);
         else if (lpc.level >= LPL_ALLSHOWS && lpc.level < LPL_DISC)

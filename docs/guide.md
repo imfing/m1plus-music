@@ -83,7 +83,7 @@ Open **Songs** and use the A–Z rail to jump through the list. To search from a
 ### Change the view or order
 
 On Albums, Artists, Songs or Playlists, tap **…** for the options available on that page. For
-example, in Albums you can switch between grid and list (tap **Grid** again for 3 or 4 covers a row: the covers alone, the title shown on a cover that has no picture; the size is kept when you switch to the list and back) or sort by title, artist, date added or year. Playlists sort by title, date added, last played or updated; a second tap on the chosen order reverses it. Playlists made before the dates were recorded count as older than the others and are ordered by when their songs were added (approximately); an empty one counts as the oldest. Last Played puts playlists that were never played last, and says so when none has been played yet.
+example, in Albums you can switch between grid and list (tap **Grid** again for 3 or 4 covers a row: the covers alone, the title shown on a cover that has no picture; the size is kept when you switch to the list and back) or sort by title, artist, date added or year. Playlists sort by title, date added, last played or updated; a second tap on the chosen order reverses it. Playlists made before the dates were recorded count as older than the others and are ordered by when their songs were added (approximately); an empty one counts as the oldest. Last Played puts playlists that were never played last, and says so when none has been played yet. Podcast shows sort by latest episode, title or last refreshed (**…** on **Shows**); the line under a show gives the date of its newest episode, or of its last refresh when sorted by that.
 
 ### Select several items
 

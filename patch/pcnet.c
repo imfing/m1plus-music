@@ -40,6 +40,7 @@
 struct pn_job {
     char root[PC_FILE + 20];
     int n;
+    unsigned start; /* when it was asked, UTC */
     char dirs[PC_MAX_SHOWS][PC_FILE];
 };
 
@@ -549,6 +550,7 @@ static void pn_arch_merge(const char *dir, const char *eps, unsigned n) {
 /* ---------------------------------------------------------------------------
  * One show
  */
+/* checked= is the job's start, one time for all of its shows: Last Refreshed does not sort them by their turn. */
 static void pn_refresh_one(const struct pn_job *j, const char *dir) {
     char path[PN_PATH], file[PN_PATH];
     pc_show_t s;
@@ -603,8 +605,8 @@ static void pn_refresh_one(const struct pn_job *j, const char *dir) {
         if (!txt)
             code = PN_MEM;
         else {
-            n = pf_render_show(s.title, s.feed, s.image, (unsigned)time((long *)0), s.modified, s.author, s.category,
-                               s.desc, txt, PN_SHOW_MAX); /* modified= stays: it is the server's, of the copy we hold */
+            n = pf_render_show(s.title, s.feed, s.image, j->start, s.modified, s.author, s.category, s.desc, txt,
+                               PN_SHOW_MAX); /* modified= stays: it is the server's, of the copy we hold */
             pn_join(file, sizeof file, path, ".show", (const char *)0);
             if (!m1_save(file, 0644, txt, n))
                 code = PN_STORAGE;
@@ -643,7 +645,7 @@ static void pn_refresh_one(const struct pn_job *j, const char *dir) {
                        (first && pf_title(p)[0]) || pf_title_healed(s.title, pf_title(p)) ? pf_title(p) : s.title,
                        PC_TITLE);
                 n = pf_render_show(
-                    shown, s.feed, pf_image(p)[0] ? pf_image(p) : s.image, (unsigned)time((long *)0),
+                    shown, s.feed, pf_image(p)[0] ? pf_image(p) : s.image, j->start,
                     modified, /* the new answer's Last-Modified; 0 (none sent) drops the key: the next request is unconditional */
                     pf_author(p)[0] ? pf_author(p) : s.author, pf_category(p)[0] ? pf_category(p) : s.category,
                     pf_summary(p)[0] ? pf_summary(p) : s.desc, eps, PN_EPS_MAX);
@@ -699,6 +701,7 @@ int pn_refresh(const char *root, const pc_show_t *shows, const int *idx, int n) 
     if (g) return g;
     j = calloc(1, sizeof *j);
     if (!j) return PN_MEM;
+    j->start = (unsigned)time((long *)0);
     for (i = 0; i < n && j->n < PC_MAX_SHOWS; ++i) {
         const pc_show_t *s = &shows[idx[i]];
         if (!s->feed[0]) continue;
