@@ -1043,8 +1043,10 @@ static void solo_build(void) {
 }
 
 static void solo_step(void) {
-    lvn_step();
-    lyq_step();
+    if (now.up)
+        lvn_step();
+    else
+        lyq_step();
 }
 
 static int solo_moving(void) { return lvn_moving() || lvm_moving(); }

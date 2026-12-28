@@ -73,7 +73,7 @@ typedef struct { /* one scan of the card: In Progress in 0 .. nip - 1, Downloade
     lpc_dl_t row[LPC_IP + LPC_DLD];
     unsigned short ord[LPC_DLD];
     unsigned sv_h[LPC_DLD], sv_d[LPC_DLD]; /* the saved episodes' ring keys and shows */
-    int level, ready, nip, nd, nsv, free_ok;
+    int level, ready, nip, nd, nsv, free_ok, dirty;
     unsigned n, kb, free_kb;
 } lpc_dls_t;
 
@@ -921,15 +921,29 @@ static int lpc_rank(const lpc_dls_t *d, unsigned hash) {
     return -1;
 }
 
+typedef struct {
+    unsigned *ids;
+    int nsel, changed;
+} lpc_scan_change_t;
+
+/* Save marks once, just before the first change to the displayed rows. */
+static void lpc_scan_changing(lpc_scan_change_t *change) {
+    if (change->changed) return;
+    change->changed = 1;
+    if (lpc.selecting) change->ids = lpc_sel_save(&change->nsel);
+}
+
 /* A Downloaded row, the newest first; past LPC_DLD the oldest goes. */
-static void lpc_dl_insert(lpc_dls_t *d, const pc_show_t *s, const pc_ep_t *e, unsigned when, unsigned kb) {
+static void lpc_dl_insert(lpc_dls_t *d, const pc_show_t *s, const pc_ep_t *e, unsigned when, unsigned kb,
+                          lpc_scan_change_t *change) {
     lpc_dl_t *r;
     int pos, slot;
     ++d->n, d->kb += kb;
-    if (d->nd >= LPC_DLD) {
-        if (when <= d->row[LPC_IP + d->ord[d->nd - 1]].when) return;
+    if (d->nd >= LPC_DLD && when <= d->row[LPC_IP + d->ord[d->nd - 1]].when) return;
+    if (d == lpc.dl) lpc_scan_changing(change);
+    if (d->nd >= LPC_DLD)
         slot = d->ord[--d->nd];
-    } else
+    else
         slot = d->nd;
     for (pos = 0; pos < d->nd && d->row[LPC_IP + d->ord[pos]].when >= when; ++pos) {
     }
@@ -939,7 +953,7 @@ static void lpc_dl_insert(lpc_dls_t *d, const pc_show_t *s, const pc_ep_t *e, un
     r->ep = pg_ep_key(e), r->hash = e->hash, r->when = when, r->kb = kb, r->dur = e->dur, r->pub = e->pub;
 }
 
-static void lpc_scan_show(lpc_dls_t *d, const pc_show_t *s) {
+static void lpc_scan_show(lpc_dls_t *d, const pc_show_t *s, lpc_scan_change_t *change) {
     int m = 0, k, j, saved = d->level == LPL_SAVED;
     pc_ep_t *all;
     for (k = 0; saved && k < d->nsv && d->sv_d[k] != s->hash; ++k) {
@@ -953,14 +967,15 @@ static void lpc_scan_show(lpc_dls_t *d, const pc_show_t *s) {
         if (e->state == PC_LOCAL) {
             int rank = saved ? lpc_rank(d, e->hash) : 0;
             if (rank >= 0 && pc_stat(lpc.root, s->dir, e->file, &mt, &kb))
-                lpc_dl_insert(d, s, e, saved ? ~0u - (unsigned)rank : mt ? mt : e->pub, kb);
+                lpc_dl_insert(d, s, e, saved ? ~0u - (unsigned)rank : mt ? mt : e->pub, kb, change);
             continue;
         }
         if (saved) continue;
         for (j = 0; j < d->nip && (d->row[j].show != s->hash || strcmp(d->row[j].file, e->file)); ++j) {
         }
+        if (j == d->nip && (e->state != PC_PART || d->nip >= LPC_IP)) continue;
+        if (d == lpc.dl) lpc_scan_changing(change);
         if (j == d->nip) { /* (a paused one: the worker does not hold it) */
-            if (e->state != PC_PART || d->nip >= LPC_IP) continue;
             lpc_dl_fill(&d->row[d->nip++], s, e->file, e->title)->key = pn_dl_key(s->dir, e->file);
         } else
             snprintf(d->row[j].title, sizeof d->row[j].title, "%s", e->title);
@@ -988,7 +1003,7 @@ static void lpc_scan_start(void) {
         pod_toast(TR("Not enough memory"));
         return;
     }
-    d->level = lpc.level, d->ready = d->nip = d->nd = d->nsv = d->free_ok = 0, d->n = d->kb = 0;
+    d->level = lpc.level, d->ready = d->dirty = d->nip = d->nd = d->nsv = d->free_ok = 0, d->n = d->kb = 0;
     if (d->level == LPL_SAVED) {
         d->nsv = pg_saved_read(lpc.root, d->sv_h, d->sv_d);
         return;
@@ -1001,16 +1016,26 @@ static void lpc_scan_start(void) {
     d->free_ok = pn_free_kb(lpc.root, &d->free_kb);
 }
 
-/* One show of the scan; 1 when the rows shown changed. */
-static int lpc_scan_step(void) {
+/* Publish row changes every eight shows, immediately while selecting, and always finish the storage line. */
+static void lpc_scan_step(void) {
     lpc_dls_t *d = lpc.sc;
-    /* Count all files scanned. At the cap a newer file can replace a selected row without changing nd. */
-    unsigned had = d->nip + d->n;
-    if (lpc.scan < lpc.nshows) lpc_scan_show(d, &lpc.shows[lpc.scan++]);
-    if (lpc.scan < lpc.nshows) return d == lpc.dl && had != d->nip + d->n;
-    d->ready = 1, lpc.sc = (lpc_dls_t *)0;
-    if (d != lpc.dl) lpc.spare = lpc.dl, lpc.dl = d;
-    return 1;
+    lpc_scan_change_t change = {0};
+    if (lpc.scan < lpc.nshows) lpc_scan_show(d, &lpc.shows[lpc.scan++], &change);
+    if (lpc.scan >= lpc.nshows) {
+        d->ready = 1, lpc.sc = (lpc_dls_t *)0;
+        if (d != lpc.dl) {
+            lpc_scan_changing(&change);
+            lpc.spare = lpc.dl, lpc.dl = d;
+        }
+    }
+    d->dirty |= change.changed;
+    if (!d->ready && (!d->dirty || (!lpc.selecting && (lpc.scan & 7)))) return;
+    if (change.changed && lpc.selecting) lpc_sel_restore(change.ids, change.nsel, lpc.ms.nsel > 0, d->nip + d->nd);
+    free(change.ids);
+    lpc_model();
+    if (d->dirty) lvs_empty(&lpc.art);
+    d->dirty = 0;
+    lvl_changed(1);
 }
 
 /* Back to the level under this one, without loading it; 0 when there is none. */
@@ -1640,9 +1665,11 @@ static void lpc_select(int on) {
     int off = lvl_off();
     if (on == lpc.selecting) return;
     if (on) {
+        /* The scan may have added rows between the batched updates. */
+        int count = lpc.level == LPL_DLS && lpc.dl ? lpc.dl->nip + lpc.dl->nd : lpc.m.count;
         lpc_morph_drop();
         lpc.ms.can = lpc_can, lpc.ms.ctx = (void *)0;
-        if (!m1_sel_reset(&lpc.ms, (unsigned)lpc.m.count) || !lpc.ms.nmark) return;
+        if (!m1_sel_reset(&lpc.ms, (unsigned)count) || !lpc.ms.nmark) return;
         lpc.selecting = 1;
     } else
         lpc.selecting = 0;
@@ -2621,18 +2648,7 @@ static int lpc_work(void) {
     if (lpc.level == LPL_SHOWS && pg_tot_step(&lpc.tot, lpc.root, lpc.shows, lpc.nshows)) lvl_redraw(), did = 1;
     if (!m1_screen_lit()) return did;
     if (lpc.sc && (lpc.level == LPL_DLS || lpc.level == LPL_SAVED)) {
-        int nsel = 0, had = lpc.selecting && lpc.ms.nsel > 0;
-        unsigned *ids = lpc.selecting ? lpc_sel_save(&nsel) : (unsigned *)0;
-        if (lpc_scan_step() && (lpc.selecting || !lpc.sc || (lpc.scan & 7) == 0)) {
-            lpc_model();
-            if (lpc.selecting) {
-                lpc_sel_restore(ids, nsel, had, lpc.m.count);
-                lpc_model();
-            }
-            lvs_empty(&lpc.art);
-            lvl_changed(1);
-        }
-        free(ids);
+        lpc_scan_step();
         did = 1;
     }
     if ((int)(time_now_ms() - lpc.look) < 0) return did;

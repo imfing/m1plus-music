@@ -8,6 +8,10 @@ grid, [Home](homecover.md), the mini player and the album page all read the same
 
 ## Files
 
+Search and Songs keep the last eight album-name lookups that missed a cover in the page's
+own album list. Names of 64 bytes or more and ambiguous matches bypass this cache.
+Each lookup checks the song and representative album files again so newly built art appears.
+
 - `/mnt/mmc/.m1plus/covers/r<key>-168.jpg`: one 168 px thumbnail per album, made from the album's
   first track (the album row is its first track by the query filter, [payload](payload.md) hook 6).
   Key = FNV-1a of artist then album, never 0 (`cc_path`, `cc_album_key`).

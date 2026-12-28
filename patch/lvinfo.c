@@ -66,28 +66,26 @@ static const char *lvin_srv_host(void) {
     return lvin_put(out);
 }
 
-int lvin_look(lvn_info *i, void *rec, int again) {
+static void lvin_look(lvn_info *i, void *rec, int again, const int *in) {
     const char *id3 = (const char *)PLAYSONG_ID3INFO, *path = cc_str(rec, REC_PATH);
     int rec_id = I(rec, REC_ID), srv_stream = rec_id <= -2 && sbn_http_url(path) && sba_rec_track(rec_id)[0] != 0;
-    int in[PLAYINFO_SIZE / 4], rate, bits, kbps, out = xfade_out_rate(), tags = !strcmp(id3, path), k;
-    char *codec = (char *)in + PLAYINFO_FMT, t[48], full[48], alt[24];
+    int rate, bits, kbps, out = xfade_out_rate(), tags = !strcmp(id3, path), k;
+    const char *codec = (const char *)in + PLAYINFO_FMT;
+    char t[48], full[48], alt[24];
     unsigned sig, track = cc_fnv(FNV_SEED, path);
-    memset(in, 0, sizeof in);
-    mclGetInfo(in);
-    codec[PLAYINFO_BITS - PLAYINFO_FMT - 1] = 0;
     rate = in[PLAYINFO_RATE / 4], bits = in[PLAYINFO_BITS / 4], kbps = in[PLAYINFO_BITRATE / 4] / 1000;
     sig = cc_fnv(track, codec);
     {
         int part[5] = {rate, bits, kbps, out, tags};
         for (k = 0; k < 5; ++k) sig = (sig ^ (unsigned)part[k]) * FNV_PRIME;
     }
-    if (sig == lvin.sig && !again) return 0;
+    if (sig == lvin.sig && !again) return;
     if (track != lvin.track) lvin.track = track, lvin.size = *path == '/' ? cc_file_size(path) : 0;
     lvin.sig = sig, lvin.used = 0;
     i->track = track, i->n = 0, i->alt = i->place = (const char *)0, i->badge = 0, ++i->gen;
     if (rate > 0) {
         lvin_row(i, TR("Format"), codec);
-        if (i->n) i->badge = tape_badge(rec); /* (it stands on the first row) */
+        if (i->n) i->badge = tape_badge(rec, in); /* (it stands on the first row) */
         k = (rate + 50) / 100;
         snprintf(t, sizeof t, k % 10 ? "%d.%d kHz" : "%d kHz", k / 10, k % 10);
         k = np_resampled(t, out, full, alt);
@@ -121,24 +119,26 @@ int lvin_look(lvn_info *i, void *rec, int again) {
         }
         if (*path == '/') i->place_key = TR("player_location"), i->place = lvin_place(path);
     }
-    return 1;
 }
 
-int lvin_center(int mode, char codec[24], char val[32], int *gold, int *lit) {
+int lvin_update(lvn_model *m, int mode, char codec[24], char val[32], void *rec, int again) {
     char nc[24] = "", nv[32] = "";
-    int ng = 0, nl = 0;
+    int in[PLAYINFO_SIZE / 4], ng = 0, nl = 0;
+    if (rec || mode == 2) {
+        memset(in, 0, sizeof in);
+        mclGetInfo(in);
+        ((char *)in)[PLAYINFO_BITS - 1] = 0;
+        if (rec) lvin_look(&m->info, rec, again, in);
+    }
     if (mode == 1) {
         int pos = mclGetPlayPos();
         void *q = *(void **)PLAY_QUEUE;
         unsigned n = q ? deque_size(q) : 0;
         if (n >= 2 && pos >= 0 && (unsigned)pos < n) snprintf(nv, sizeof nv, "%u/%u", (unsigned)pos + 1, n);
     } else if (mode == 2) {
-        int in[PLAYINFO_SIZE / 4], rate, bits, kbps, dsd, lossless;
+        int rate, bits, kbps, dsd, lossless;
         char *fmt = (char *)in + PLAYINFO_FMT, n[32] = "";
         unsigned rk;
-        memset(in, 0, sizeof in);
-        mclGetInfo(in);
-        fmt[PLAYINFO_BITS - PLAYINFO_FMT - 1] = 0;
         rate = in[PLAYINFO_RATE / 4], bits = in[PLAYINFO_BITS / 4], kbps = in[PLAYINFO_BITRATE / 4] / 1000;
         if (!*fmt) return 0; /* keep previous while player transitions */
         rk = rate > 0 ? (unsigned)((rate + 50) / 100) : 0;
@@ -167,10 +167,10 @@ int lvin_center(int mode, char codec[24], char val[32], int *gold, int *lit) {
         ng = dsd || (lossless && (rk > 480 || (bits >= 24 && rk >= 441)));
         nl = 1;
     }
-    if (!strcmp(codec, nc) && !strcmp(val, nv) && *gold == ng && *lit == nl) return 0;
+    if (!strcmp(codec, nc) && !strcmp(val, nv) && m->idx_gold == ng && m->idx_lit == nl) return 0;
     memcpy(codec, nc, sizeof nc);
     memcpy(val, nv, sizeof nv);
-    *gold = ng, *lit = nl;
+    m->idx_gold = ng, m->idx_lit = nl;
     return 1;
 }
 

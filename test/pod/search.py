@@ -298,7 +298,7 @@ def rank_tests(ctx):
 
 
 def incremental_tests(ctx):
-    """A query that extends the last one tests only the last matches; any other query scans the library."""
+    """Filter on extension, reuse a selective prefix on backspace, and discard it on unrelated edits."""
     expect = ctx.expect
     n_songs = 180   # under SE_CAP_SONGS (200) so se_eng_nrows on CH_SONGS is the exact match count
     songs = [(f'{"ab" if i % 3 == 0 else "ac"}{i} tune {i % 7}', f'Artist {i % 5}', 'Album') for i in range(n_songs)]
@@ -334,6 +334,16 @@ def incremental_tests(ctx):
     typed(ref, 'ac1')
     expect(titles_all(m, CH_SONGS) == titles_all(ref, CH_SONGS) and a_r < n_other_r, 'the filtered answer is the scanned one')
     expect(songs_h == m.call(PSYMS['se_eng_list'], a0=SONG, count=400000), 'the song list is not read again by a query')
+    chip(m, CH_SONGS)
+    apply('ab')
+    apply('ab12')
+    for text in ('ab1', 'ab', 'ab3', 'ab'):
+        reads, count = apply(text)
+        typed(ref, '')
+        typed(ref, text)
+        expect(reads <= n_ab + 12 and titles(m) == titles_all(ref, CH_SONGS),
+               f'{text!r} reuses the wider prefix and ranks like a fresh search ({reads} reads, {count} rows)')
+    expect(apply('ac')[1] == n_ac, 'leaving the saved prefix can fill the candidate array again')
     # stale song list detection via se_eng_valid
     expect(m.call(PSYMS['se_eng_valid'], count=400000) == 1, 'valid while *pdeq_showlist is ours')
     m.setword(SHOWLIST, m.new_deque([]))
@@ -659,6 +669,22 @@ def fav_star_tests(ctx):
     expect = ctx.expect
     import pod_pins_home as PH_
     PINS = '/mnt/mmc/.m1plus/home-pins'
+    m = opened([('Guest Song', 'Guest', 'Sampler')], [],
+               [(f'Album {i}', 'Band') for i in range(100)] + [('SAMPLER', 'Band')], scope=CH_SONGS)
+    typed(m, 'guest')
+    url = m.alloc(80)
+    def cover_lookup():
+        return m.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000)
+    m.count()
+    expect(not cover_lookup(), 'compilation cover is missing')
+    first = m.icount
+    expect(not cover_lookup() and m.icount < first // 2, 'repeated miss skips the album scan')
+    path = art_file(album_key('Band', 'SAMPLER'))
+    m.present.add(path); m.files[path] = 4096
+    expect(cover_lookup() and _read_utf8(m, url) == 'file://' + path, 'a newly built compilation cover appears')
+    m.files[path] = 0
+    expect(not cover_lookup() and not m.read_cstr(url), 'a cleared cover leaves no stale URL')
+    eng_close(m)
     songs = [('Alpha one', 'Taylor Swift', 'Folklore'), ('Alpha two', 'Bob', 'Other')]
     m = opened(songs, ['Taylor Swift', 'Unknown Artist'], [('Folklore', 'Taylor Swift'), ('Encore', 'Taylor Swift')],
                playlists=['Alpha Mix'], covers=[('Taylor Swift', 'Folklore')])
@@ -798,6 +824,8 @@ def perf_tests(ctx):
         m.count(); typed(m, 'qz'); first = m.icount
         m.count(); typed(m, 'qzeb'); ext = m.icount
         m.count(); typed(m, 'qzeb 4'); ext2 = m.icount
+        m.count(); typed(m, 'qze'); back = m.icount
+        expect(back < first * 0.5, f'{count} songs: backspace reuses "qz" ({back / 1e6:.1f} M)')
         m.count(); typed(m, 'x'); scan = m.icount
         print(f'PERF {count}: read {load / 1e6:.1f} M, first "qz" {first / 1e6:.1f} M, "qzeb" {ext / 1e6:.1f} M, "qzeb 4" {ext2 / 1e6:.1f} M, "x" {scan / 1e6:.1f} M')
         expect(scan / count < 6000, f'{count} songs: full scan {scan / 1e6:.1f} M ({scan / count:.0f}/song)')

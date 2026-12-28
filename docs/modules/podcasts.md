@@ -341,8 +341,9 @@ first).
   have no "...".
 - **Select** tracks the directory and filename key as the scan adds files. The list keeps the
   newest 300 downloaded episodes. A newer file can displace an older one even when the row
-  count stays the same. Displaced rows lose their marks. If the selection cannot be saved,
-  select mode closes.
+  count stays the same. Displaced rows lose their marks. Older files outside the list count
+  toward storage totals without rebuilding the selection or clearing artwork. If the selection
+  cannot be saved before a row change, select mode closes.
 
 ## Playback, resume and speed
 

@@ -51,12 +51,15 @@ static struct {
     unsigned q[SE_QMAX + 2]; /* its folding */
     unsigned pq[SE_QMAX + 2]; /* the folding of the query the candidates are of */
     unsigned toff[SE_TERMS], tlen[SE_TERMS];
-    int nterms, nq, pn, have_prev, loaded;
+    int nterms, nq, pn, loaded;
+    unsigned prefix[SE_QMAX + 2], saved; /* a wider song match set in the unused tail of cand[SE_SONG] */
+    int prefix_len;
     void *lists[SE_KINDS]; /* artists, albums, playlists: our copies; songs: the stock list */
     unsigned n[SE_KINDS]; /* their sizes */
     unsigned *cand[SE_KINDS]; /* the records that match, in library order */
     unsigned char *sc[SE_KINDS]; /* ... and how well */
     unsigned nc[SE_KINDS];
+    cc_recent_t covers;
     se_row_t *rows;
     int nrows, chip;
     int lo, hi; /* available chips [lo, hi) for this source */
@@ -518,7 +521,8 @@ static void se_free_data(void) {
         se.lists[k] = (void *)0, se.cand[k] = (unsigned *)0, se.sc[k] = (unsigned char *)0;
         se.n[k] = se.nc[k] = 0;
     }
-    se.have_prev = se.loaded = 0;
+    se.pn = se.prefix_len = se.loaded = 0;
+    memset(&se.covers, 0, sizeof se.covers);
 }
 
 /* The stock song list the rows index is still the one in *pdeq_showlist (another page's query replaces it). */
@@ -575,15 +579,24 @@ sized:
     se.loaded = 1;
 }
 
-/* The records that match the query now. When its folding starts with the folding of the query the candidates are of, every match is among them: only those are tested (in place: a match
- * is written at or before where it was read). Otherwise the whole list is. */
+static int se_extends(const unsigned *q, int n) {
+    int i;
+    if (!n || se.nq < n) return 0;
+    for (i = 0; i < n; ++i)
+        if (se.q[i] != q[i]) return 0;
+    return 1;
+}
+
+/* Extending a query filters in place. Keep one wider prefix for backspace as long as it still
+ * matches. Its candidates take at most half the array, so even a full restore cannot overwrite
+ * them. Discard it before a different query can fill the array again. */
 static void se_search(void) {
-    int k, ext = se.have_prev && se.pn > 0 && se.nq >= se.pn;
+    int k, ext = se_extends(se.pq, se.pn);
     unsigned i, key[SE_KEY + 2], key2[SE_KEY + 2], pn, kn;
-    for (i = 0; ext && i < (unsigned)se.pn; ++i)
-        if (se.q[i] != se.pq[i]) ext = 0;
+    if (!se_extends(se.prefix, se.prefix_len)) se.prefix_len = 0;
     for (k = 0; k < SE_KINDS; ++k) {
         unsigned m, w = 0;
+        unsigned *from = ext ? se.cand[k] : (unsigned *)0;
         void *list = se.lists[k];
         if (!list || !se.cand[k] || !se.nterms) {
             se.nc[k] = 0;
@@ -595,8 +608,18 @@ static void se_search(void) {
             continue;
         }
         m = ext ? se.nc[k] : se.n[k];
+        if (k == SE_SONG) {
+            if (!se.prefix_len && ext && se.nq > se.pn && m && m <= 4096 && m <= se.n[k] / 2) {
+                se.prefix_len = se.pn, se.saved = m;
+                memcpy(se.prefix, se.pq, sizeof se.pq);
+                memcpy(se.cand[k] + se.n[k] - m, from, m * sizeof *from);
+            } else if (!ext && se.prefix_len) {
+                m = se.saved;
+                from = se.cand[k] + se.n[k] - m;
+            }
+        }
         for (i = 0; i < m; ++i) {
-            unsigned idx = ext ? se.cand[k][i] : i;
+            unsigned idx = from ? from[i] : i;
             void *rec = deque_at(list, idx);
             int tier;
             if ((k == SE_ARTIST || k == SE_ALBUM) && *(int *)((char *)rec + REC_ID) == -1)
@@ -618,8 +641,7 @@ static void se_search(void) {
         se.nc[k] = w;
     }
     memcpy(se.pq, se.q, sizeof se.q);
-    se.pn = se.nq;
-    se.have_prev = se.nterms != 0;
+    se.pn = se.nterms ? se.nq : 0;
 }
 
 /* ---------------------------------------------------------------------------
@@ -933,13 +955,13 @@ int se_eng_cover(int r, char url[80], int *asked) {
         return ckey && cc_url(url, ckey) != (const char *)0;
     }
     case SE_ALBUM:
-        cc_cover_key(se.lists[SE_ALBUM], cc_album_key(rec),
-                     *cc_str(rec, REC_ALBUM) ? cc_str(rec, REC_ALBUM) : cc_str(rec, REC_TITLE), url);
+        cc_page_cover(&se.covers, se.lists[SE_ALBUM], cc_album_key(rec),
+                      *cc_str(rec, REC_ALBUM) ? cc_str(rec, REC_ALBUM) : cc_str(rec, REC_TITLE), url);
         return url[0] != 0;
     case SE_PLAYLIST:
         return 0;
     default:
-        cc_cover_key(se.lists[SE_ALBUM], cc_album_key(rec), cc_str(rec, REC_ALBUM), url);
+        cc_page_cover(&se.covers, se.lists[SE_ALBUM], cc_album_key(rec), cc_str(rec, REC_ALBUM), url);
         return url[0] != 0;
     }
 }

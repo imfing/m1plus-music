@@ -38,7 +38,7 @@ the retired AWTK Search UI was removed from `patch/search.c`). Window 320 x 450 
 box-reduced to 44 px, one per tick while idle).
 
 - Album and song: the cache file of artist + album (`cc_album_key`); a song without one takes the
-  library album's (`cc_cover_key`). Artist: the first of their albums that has a cover. Playlist
+  library album's (`cc_page_cover`). Artist: the first of their albums that has a cover. Playlist
   or no file: the placeholder.
 
 ## Recent searches
@@ -105,7 +105,9 @@ starts with the first term, 2 otherwise.
 
 **Incremental filtering.** Matches are kept per type, in library order, with their quality. A new
 query that starts with the previous one can only match what matched before, so only those are
-tested. Any other query (a deleted letter, a different word) scans the library.
+tested. For songs, a selective prefix (up to 4096 matches and at most half the list) is also
+copied to the unused end of the candidate array. Backspacing within that prefix rechecks those
+songs and ranks them again. Leaving the prefix or reloading the library discards the copy.
 
 **Pinyin initials.** For records with a character in U+4E00..U+9FFF a second key is built where each
 such character is the set of its readings' initials. The better quality of the two keys is kept.

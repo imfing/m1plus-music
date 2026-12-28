@@ -64,6 +64,13 @@ long cc_file_size(const char *path);
 void cc_size_text(char *buf, unsigned n,
                   unsigned bytes); /* "14.2 MB" (tenths below 10 MB, then whole MB): the Cache page's Size row */
 const char *cc_url(char *out, unsigned key); /* "file://<cache file>" (out holds 80), NULL: no art cached */
+/* One page's immutable cc_albums list. Cache the name lookup only, never a file's presence. */
+#define CC_RECENT_ALBUMS 8
+typedef struct {
+    char name[CC_RECENT_ALBUMS][64];
+    unsigned key[CC_RECENT_ALBUMS], next;
+} cc_recent_t;
+unsigned cc_page_cover(cc_recent_t *recent, void *albums, unsigned key, const char *album, char *url);
 unsigned cc_cover_key(
     void *albums, unsigned key, const char *album,
     char *

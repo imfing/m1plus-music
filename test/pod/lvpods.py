@@ -957,7 +957,15 @@ def delete_safety_tests(ctx):
     m.call(PSYMS['lpc_work'], count=BIG)
     expect(m.word_at(0) == 300, 'Downloaded fills while selecting')
     act(11, 0)     # s08/ep00
-    for _ in range(4): m.call(PSYMS['lpc_work'], count=BIG)
+    for _ in range(2): m.call(PSYMS['lpc_work'], count=BIG)
+    # The older file contributes to storage only. Even a failed selection snapshot
+    # must be irrelevant here because neither of the two surviving marks moves.
+    m.calloc_fail_size = 2 * 4
+    m.count().call(PSYMS['lpc_work'], count=BIG)
+    m.calloc_fail_size = 0
+    expect(m.icount < 50000, f'rejected download skips rebuilding the full list ({m.icount} instructions)')
+    m.call(PSYMS['lpc_work'], count=BIG)
+    expect(m.note().startswith('304 episodes'), f'storage includes displaced and rejected downloads ({m.note()!r})')
     before = set(m.fs)
     act(14)
     removed = before - set(m.fs)

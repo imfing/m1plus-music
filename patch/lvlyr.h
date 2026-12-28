@@ -14,8 +14,7 @@ int lvly_sought(int pos); /* pos in seconds as the player has it: what to show *
 void lvly_drop(void); /* the lines are freed */
 void *lvly_data(unsigned *size); /* as lvt_data (patch/lvhost.h) */
 
-/* The information on the playing record. 1: the model changed. */
-int lvin_look(lvn_info *i, void *rec, int again);
-int lvin_center(int mode, char codec[24], char val[32], int *gold, int *lit);
+/* Refresh Center Info and, with rec, the track details. 1: Center Info changed. */
+int lvin_update(lvn_model *m, int mode, char codec[24], char val[32], void *rec, int again);
 void lvin_drop(void);
 void *lvin_data(unsigned *size);

@@ -93,9 +93,9 @@ const char *np_book_cover(void) {
     return npb.ok ? npb.url + 7 : (const char *)0;
 }
 
-const char *np_cover_file(int *busy) {
+const char *np_cover_resolve(int *busy, const char *server_cover) {
     int src = *(volatile int *)COVER_SRC;
-    const char *server_cover = sba_now_cover(cc_playing()), *p;
+    const char *p;
     *busy = src == COVER_SRC_BUSY;
     if (*busy || np_book_key(&p) != npb.key) npb.key = 0;
     if (server_cover) return server_cover;
@@ -103,6 +103,8 @@ const char *np_cover_file(int *busy) {
     if (src == COVER_SRC_FOLDER || src == COVER_SRC_CACHE) return "/tmp/externpic.jpg";
     return *busy ? (const char *)0 : np_book_cover();
 }
+
+const char *np_cover_file(int *busy) { return np_cover_resolve(busy, sba_now_cover(cc_playing())); }
 
 /* A server track's cover (the source's file, never the library's album of the same name; none until it lands, np_art_settle looks again), else the album's cached cover
  * (/mnt/mmc/.m1plus/covers), else the playing track's /tmp cover once demo has made it. first: a new track (the /tmp file is looked at again NP_ART_SETTLE times: demo

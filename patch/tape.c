@@ -1158,23 +1158,11 @@ static int tp_lossless(const char *s) {
 
 int tape_lossless(const char *fmt) { return tp_lossless(fmt); }
 
-static void tp_quality(void *t, int look, struct tp_q *q);
-
-/* The sticker for another page (Now Playing's information page): 0 none, 1 HI-RES, 2 DSD, by the same rule as the cassette's. */
-int tape_badge(void *rec) {
-    struct tp_q q;
-    tp_quality(rec, 1, &q);
-    return q.badge;
-}
-
-static void tp_quality(void *t, int look, struct tp_q *q) {
-    int in[PLAYINFO_SIZE / 4], rate, bits, kbps, ok, dsd, lossless, hires;
-    char ext[8], *codec = (char *)in + PLAYINFO_FMT;
-    const char *name;
-    memset(in, 0, sizeof in);
-    if (t && look) mclGetInfo(in);
+static void tp_quality_from(void *t, const int *in, struct tp_q *q) {
+    int rate, bits, kbps, ok, dsd, lossless, hires;
+    char ext[8];
+    const char *name, *codec = (const char *)in + PLAYINFO_FMT;
     q->pos = in[PLAYINFO_POS / 4], q->len = in[PLAYINFO_LEN / 4];
-    codec[PLAYINFO_BITS - PLAYINFO_FMT - 1] = 0;
     rate = in[PLAYINFO_RATE / 4], bits = in[PLAYINFO_BITS / 4], kbps = in[PLAYINFO_BITRATE / 4] / 1000;
     ok = rate > 0 && codec[0];
     tp_format(ext, t ? cc_str(t, REC_PATH) : "");
@@ -1196,6 +1184,20 @@ static void tp_quality(void *t, int look, struct tp_q *q) {
         snprintf(q->fmt, sizeof q->fmt, "%s %d", name, kbps);
     else
         snprintf(q->fmt, sizeof q->fmt, "%s", name);
+}
+
+int tape_badge(void *rec, const int *in) {
+    struct tp_q q;
+    tp_quality_from(rec, in, &q);
+    return q.badge;
+}
+
+static void tp_quality(void *t, int look, struct tp_q *q) {
+    int in[PLAYINFO_SIZE / 4];
+    memset(in, 0, sizeof in);
+    if (t && look) mclGetInfo(in);
+    ((char *)in)[PLAYINFO_BITS - 1] = 0;
+    tp_quality_from(t, in, q);
 }
 
 /* The theme's three pictures (the shell with its grain and knurl, the hubs, the marks) in place of the ones shown, and the shell copied into the frame: 1, or 0 with nothing

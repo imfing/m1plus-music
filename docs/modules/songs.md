@@ -225,7 +225,7 @@ rows. A write that did not run toasts "Can't reorder playlist" and changes nothi
   `/mnt/data/config.ini`; the page does the same two writes. It affects class `0xf001` only, which is why
   sections and the rail exist only in order 0.
 - **Covers**: a song's key is `cc_album_key`. A song whose own key has no cache file takes the library
-  album's (`cc_cover_key`). The [background build](covercache.md) makes missing covers for the songs
+  album's (`cc_page_cover`). The [background build](covercache.md) makes missing covers for the songs
   within `SG_BUILD_N` 64 of the view.
 - **The song count**: "25 songs" / "1 song" (keys `%d song` / `%d songs`; pl, ru, uk use a label form).
   No duration: the song table has none.

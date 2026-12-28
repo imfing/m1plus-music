@@ -62,6 +62,7 @@ static struct {
     void *list, *first; /* the stock list the rows are of, and its first record */
     unsigned count, sig;
     void *albums;
+    cc_recent_t covers;
     az_t az; /* its sections only: no widget of it exists here */
     int rv; /* Recently Added shows its albums */
     unsigned rn, rrow[SONGS_RV_MAX];
@@ -152,7 +153,7 @@ static const char *lsg_file(int i, char url[80]) {
     void *r = lsg_rec(i);
     if (r && lsg.s.src) return lsrc_cover(&lsg.s, r, cc_album_key(r), url) == 1 ? url : (const char *)0;
     if (r) {
-        cc_cover_key(lsg.albums, cc_album_key(r), cc_str(r, REC_ALBUM), url);
+        cc_page_cover(&lsg.covers, lsg.albums, cc_album_key(r), cc_str(r, REC_ALBUM), url);
         return *url ? url : (const char *)0;
     }
     r = lsg_album(i);
@@ -523,7 +524,7 @@ static void lsg_play(int at, int how) {
         if (lsrc_cover(&lsg.s, r, cc_album_key(r), url) != 1) url[0] = 0;
         r = (void *)0; /* (Now Playing opens on the queue's own record) */
     } else if (r)
-        cc_cover_key(lsg.albums, cc_album_key(r), cc_str(r, REC_ALBUM), url);
+        cc_page_cover(&lsg.covers, lsg.albums, cc_album_key(r), cc_str(r, REC_ALBUM), url);
     lvp_lend(url);
     if (!lvp_play(lsg.win, r, at, lsg_start, at, how)) lsg_start(at, how, pod_start_player);
 }

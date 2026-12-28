@@ -285,18 +285,40 @@ const char *cc_url(char *out, unsigned key) {
 
 /* A song's or an album's cover: the cache is keyed by the library's album record, which lists an album once under the artist of
  * one of its tracks, so a track of a compilation (its own artist) finds no file under its own key, and the album of that name has it. */
-unsigned cc_cover_key(void *albums, unsigned key, const char *album, char *url) {
+unsigned cc_page_cover(cc_recent_t *recent, void *albums, unsigned key, const char *album, char *url) {
     char tmp[80];
-    unsigned n = albums ? deque_size(albums) : 0, i;
+    unsigned n, i, rep = 0;
     if (!url) url = tmp;
     if (cc_url(url, key)) return key;
-    for (i = 0; album && *album && i < n; ++i) {
+    url[0] = 0;
+    if (!albums || !album || !*album) return key;
+    if (recent)
+        for (i = 0; i < CC_RECENT_ALBUMS; ++i)
+            if (!cc_nocase(recent->name[i], album)) {
+                rep = recent->key[i];
+                if (rep && rep != key && cc_url(url, rep)) return rep;
+                url[0] = 0;
+                return key;
+            }
+    n = deque_size(albums);
+    for (i = 0; i < n; ++i) {
         void *r = deque_at(albums, i);
-        if (I(r, REC_ID) != -1 && !cc_nocase(cc_str(r, REC_ALBUM), album) && cc_url(url, cc_album_key(r)))
-            return cc_album_key(r);
+        if (I(r, REC_ID) == -1 || cc_nocase(cc_str(r, REC_ALBUM), album)) continue;
+        if (rep) recent = (cc_recent_t *)0; /* ambiguous name: keep scanning as before */
+        rep = cc_album_key(r);
+        if (rep != key && cc_url(url, rep)) return rep;
+    }
+    if (recent && (n = strlen(album)) < sizeof recent->name[0]) {
+        i = recent->next++ % CC_RECENT_ALBUMS;
+        memcpy(recent->name[i], album, n + 1);
+        recent->key[i] = rep;
     }
     url[0] = 0;
     return key;
+}
+
+unsigned cc_cover_key(void *albums, unsigned key, const char *album, char *url) {
+    return cc_page_cover((cc_recent_t *)0, albums, key, album, url);
 }
 
 /* The cache key of the library album record named album (ASCII case folded): the key of the row getAllAlbum lists for that name, which the cover files of the Albums page,

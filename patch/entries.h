@@ -48,6 +48,7 @@ int album_open(
 #define NP_COVER_URL 320
 const char *
 np_cover_file(int *busy); /* demo's cover file of the playing track, NULL for none; busy while demo makes it */
+const char *np_cover_resolve(int *busy, const char *server_cover); /* with the server lookup already done */
 int np_cover_parsed(const char *path); /* demo is done with the playing track's cover; path: that track's */
 unsigned np_cover_sig(const char *path,
                       int src); /* a cheap look at it: source, length and track; 0 when it cannot be opened */
@@ -89,9 +90,8 @@ int tape_open_idle(
 int tape_theme(
     void); /* the saved theme, 0 Normal, 1 Chrome, 2 Metal, 3 Auto (by the track's quality, the default), 4 Cover */
 int tape_theme_set(int theme); /* choose it, saved atomically; the theme or -1 */
-int tape_badge(
-    void *
-        rec); /* the sticker the playing record's quality earns (the cassette's rule, one mclGetInfo): 0 none, 1 HI-RES, 2 DSD; Now Playing's info page shows it too */
+/* Cassette sticker from a player snapshot with terminated codec name: 0 none, 1 HI-RES, 2 DSD. */
+int tape_badge(void *rec, const int *in);
 int np_resampled(const char *v, int out, char full[48],
                  char alt[24]); /* patch/nowplaying.c: the rates of a converted track */
 int tape_lossless(const char *fmt); /* 1 for a lossless format name ("FLAC", "WAV", "DSF"...: the cassette's list) */

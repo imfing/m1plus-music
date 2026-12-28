@@ -1160,6 +1160,7 @@ class LVN(LVD):
     STOCK = ('mclGetPlayStatus', 'playpause_quick_click', 'next_quick_click', 'prev_quick_click', 'seek_time', 'mclGetPlayType', 'get_playtime', 'mclGetLyricSize', 'mclGetLyricBuffer', 'mclGetLyricTime', 'start_playqueue', 'mclSetGaplessMode', 'mclGetInfo',
              'mclSetPlaySpeed', 'write_int_config', 'save_stop_player', 'save_start_player', 'mclGetSavePlayStatus', 'delete_playqueue_file')
     info = dict(br=912000, rate=44100, fmt='FLAC', bits=16)   # the player's stream record
+    info_reads = 0
     lines = ()   # the player's lyric deque: (second, text)
     COVER = '/tmp/externpic.jpg'
 
@@ -1186,7 +1187,9 @@ class LVN(LVD):
         if name == 'mclGetLyricBuffer' and 0 <= a0 < len(self.lines):
             self.u.mem_write(u.reg_read(UC_MIPS_REG_A1), self.lines[a0][1].encode()[:u.reg_read(UC_MIPS_REG_A2) - 1] + b'\0')
         if name == 'start_playqueue': self.calls.append((name, a0)); self.play_pos = a0
-        if name == 'mclGetInfo': i = self.info; self.u.mem_write(a0, struct.pack('<iiii32si', i['br'], i['rate'], 0, 0, i['fmt'].encode(), i['bits']))
+        if name == 'mclGetInfo':
+            self.info_reads += 1
+            i = self.info; self.u.mem_write(a0, struct.pack('<iiii32si', i['br'], i['rate'], 0, 0, i['fmt'].encode(), i['bits']))
         ret = {'start_playqueue': 0, 'mclSetGaplessMode': 0, 'mclGetInfo': 1, 'mclGetPlayStatus': self.status, 'mclGetPlayType': self.kind, 'rd_running': self.radio, 'get_playtime': self.pt[0] if name == 'get_playtime' else 0,
                'mclGetLyricSize': len(self.lines), 'mclGetLyricBuffer': 0, 'onlineart_can': self.can,
                'mclGetLyricTime': self.lines[a0][0] if name == 'mclGetLyricTime' and a0 < len(self.lines) else 0}.get(name)
@@ -1798,6 +1801,9 @@ def np_bar_tests(ctx):
     mid = lambda f: [(f[(y * W + x) * 4 + 0], f[(y * W + x) * 4 + 1], f[(y * W + x) * 4 + 2]) for y in range(O['NP_IDX_Y'], O['NP_IDX_Y'] + O['NP_IDX_H']) for x in range(100, 220)]
     qpx = mid(m.frame())
     expect(any(r > b + 20 and g > b + 10 for r, g, b in qpx), 'Audio Quality shows Hi-Res spec in gold between the times')
+    m.info_reads = 0
+    m.call(PSYMS['lvp_front'], count=BIG)
+    expect(m.info_reads == 1, 'Audio Quality and the track details share one player read on return')
     m.swipe(250, 90, 6, y=200); m.settle(); m.tick(20)
     expect(not any(r > b + 20 and g > b + 10 for r, g, b in mid(m.frame())), 'swiping to Lyrics crossfades back to the page dots')
 
