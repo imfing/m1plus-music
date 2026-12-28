@@ -1,6 +1,6 @@
 """LVGL Liquid Glass Control Center (patch/lvcc.c, patch/lvgl/lvcc.c, patch/pulldown.c):
    Open/dismiss lifecycle, DROPDOWN_STATE/PRESSDOWN_Y invariants, re-entry guard, kill-switch
-   fallback, Dark/Light themes, Control Labels toggle, all 16 stock/mod tiles, Wi-Fi/BT 500 ms
+   fallback, Dark/Light themes, Control Labels toggle, all 17 stock/mod tiles, Wi-Fi/BT 500 ms
    long press, brightness slider, horizontal swipe to Page 2 media/shortcuts/pills, and zero
    bitmap leaks."""
 import os
@@ -884,47 +884,39 @@ def early_pull_tests(ctx):
            f'a pull over a row menu opens Control Center, not the stock dialog ({r})')
 
 
-def theme_pill_tests(ctx):
-    """Appearance Sun/Moon pill tile ('g'): in-place Dark <-> Light switch while Control Center stays open,
-    Auto override, live LVGL relight + thumb slide animation, and underlying LVGL page wake in new theme."""
+def theme_toggle_tests(ctx):
+    """Dark Mode tile ('g'): the other tiles' disc, in-place Dark <-> Light switch while Control Center stays open,
+    Auto override, live LVGL relight, and underlying LVGL page wake in new theme."""
     expect = ctx.expect
     import pod_pages as PP
 
-    # 1. Start in Dark mode with Appearance pill ('g') in slot 0 -> tap toggles to Light in place
+    # 1. Start in Dark mode with the Dark Mode tile ('g') in slot 0 -> tap toggles to Light in place
     m = LVCC(light=False, tiles=b'g1234567\n')
     m.open_cc()
     expect(m.is_open() == 1 and m.call(PSYMS['pal_light'], count=10000) == 0, 'starts in Dark mode with CC open')
     expect(m.call(PSYMS['lvcc_scrim_opa'], count=10000) == 112, 'Dark scrim opacity is 112')
     f_dark = m.frame()
-    # Inside Dark pill (slot 0 at 49, 50): right half (Moon thumb, x=62, y=39 above glyph) is bright white, left half (Sun track, x=36, y=39) is dark
-    p_dark_l = m.px(36, 39)
-    p_dark_r = m.px(62, 39)
-    expect((p_dark_r & 0xff) > 200 and (p_dark_l & 0xff) < 100,
-           f'Dark pill has bright right thumb and dark left track (L={p_dark_l:#x}, R={p_dark_r:#x})')
+    # The disc is the other switches' (AirPlay, 'c', in the same slot; lit in Dark): the same pixels on its rim and outside it, no other shape
+    def rim(f): return [f[(y * 320 + x) * 4:(y * 320 + x) * 4 + 4] for y in range(TILE_XY[0][1] - 32, TILE_XY[0][1] + 29) for x in range(TILE_XY[0][0] - 36, TILE_XY[0][0] + 37)
+                        if (x - TILE_XY[0][0]) ** 2 + (y - TILE_XY[0][1]) ** 2 > 20 ** 2]
+    def beside(on):
+        o = LVCC(light=not on, tiles=b'c1234567\n'); o.u.mem_write(AIRPLAY_FLAG, bytes([on])); o.open_cc(); f = o.frame(); o.destroy()
+        return rim(f)
+    expect(rim(f_dark) == beside(True) and m.px(TILE_XY[0][0], TILE_XY[0][1] - 24) & 0xffffff == 0xffffff, 'Dark: the tile is lit, with the disc of a lit AirPlay tile')
 
-    # Tap Appearance pill -> switches to Light mode immediately while keeping Control Center open
+    # Tap it -> switches to Light mode immediately while keeping Control Center open
     m.ops = []
     m.tap_at(*TILE_XY[0])
-    # Mid-animation (~80 ms into the 200 ms slide): capsule thumb is actively sliding between Moon and Sun
-    m.us += 80000
-    m.tick(1)
-    f_mid = m.frame()
-    expect(m.call(PSYMS['lvu_moving'], count=10000) == 1 and f_mid != f_dark,
-           'mid-animation tick shows active Sun/Moon thumb slide')
     m.settle()
     expect(m.is_open() == 1 and ('navigator_back',) not in m.ops,
-           f'Appearance pill keeps Control Center open ({m.is_open()}, {m.ops})')
+           f'the Dark Mode tile keeps Control Center open ({m.is_open()}, {m.ops})')
     expect(m.call(PSYMS['pal_light'], count=10000) == 1 and m.fs.get(BG_FILE) == b'2\n',
            f'Dark -> Light saves BG_FILE=2 and flips pal_light() ({m.fs.get(BG_FILE)})')
     expect(m.call(PSYMS['lvcc_scrim_opa'], count=10000) == 64,
            f'Live relight updates scrim opacity to Light 64 ({m.call(PSYMS["lvcc_scrim_opa"], count=10000)})')
     f_light = m.frame()
-    expect(f_light != f_dark and f_mid != f_light, 'Control Center animates through intermediate frame to settled Light theme')
-    # Light pill: left thumb (Sun, x=36, y=39 above glyph) is bright white while right track (x=62, y=39) is light grey surface2
-    p_light_l = m.px(36, 39)
-    p_light_r = m.px(62, 39)
-    expect((p_light_l & 0xff) > 240 and (p_light_r & 0xff) < (p_light_l & 0xff),
-           f'Light pill thumb moved to left Sun side (L={p_light_l:#x}, R={p_light_r:#x})')
+    expect(f_light != f_dark, 'Control Center is drawn in the Light theme')
+    expect(rim(f_light) == beside(False), 'Light: the tile is not lit, with the disc of an unlit AirPlay tile')
 
     # Tap again -> toggles Light -> Dark in place
     m.tap_at(*TILE_XY[0])
@@ -1028,7 +1020,7 @@ def cc_leave(m, under):
 
 
 def toggle_under(m):
-    """Control Center over the page, its Appearance tile tapped, closed again."""
+    """Control Center over the page, its Dark Mode tile tapped, closed again."""
     under = cc_over(m)
     m.tap_at(*TILE_XY[0]); m.settle()
     cc_leave(m, under)
@@ -1349,15 +1341,16 @@ def theme_auto_tests(ctx):
     m.open_cc()
     opa = lambda: m.call(PSYMS['lvcc_scrim_opa'], count=10000)
     expect(light_on(m) == 0 and opa() == 112, f'06:59, Dark ({light_on(m)}, {opa()})')
+    before = LUMA(m.px(86, 50))
     m.wall += 120
     m.call(PSYMS['pal_tick'], a0=0, count=1000000)
     m.settle()
-    left, right = m.px(36, 39), m.px(62, 39)
     expect(light_on(m) == 1 and opa() == 64, f'07:01, Light: Control Center follows ({light_on(m)}, {opa()})')
-    expect((left & 0xff) > 240 and (right & 0xff) < (left & 0xff), f'and so does the thumb ({left:#x}, {right:#x})')
+    after = LUMA(m.px(86, 50))
+    expect(before < 90 and after > 165, f'and so does its panel, between two tiles ({before}, {after})')
     m.tap_at(*TILE_XY[0]); m.settle()
     expect(light_on(m) == 0 and opa() == 112 and m.fs[BG_FILE] == b'0\n', f'a tap goes to Dark ({light_on(m)}, {opa()}, {m.fs[BG_FILE]})')
     m.destroy(); expect(not m.bitmaps, 'and nothing is left')
 
 
-SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_pill_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_auto_tests, page2_media_tests, regression_tests]
+SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_toggle_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_auto_tests, page2_media_tests, regression_tests]

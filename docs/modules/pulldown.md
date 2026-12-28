@@ -47,7 +47,7 @@ dragging a shown row's handle reorders (`lve_pd_drop`, `m1_moved`), saved atomic
 **File** `/mnt/data/m1plus/pulldown-tiles` (`PULLDOWN_FILE`): `<shown ids in order>[-<hidden ids>]`,
 optional newline. Ids `0`-`7` are the stock slots in order (Wi-Fi, Bluetooth, button lock, gain, USB
 mode, output, playback, system); ours are `8` Sleep Timer, `9` Settings, `a` Equalizer, `b` Power
-Off, `c` AirPlay, `d` DLNA, `e` Wi-Fi Transfer, `f` Screenshot, `g` Appearance.
+Off, `c` AirPlay, `d` DLNA, `e` Wi-Fi Transfer, `f` Screenshot, `g` Dark Mode.
 
 - Invalid or missing means the default (the eight stock tiles in stock order, ours hidden): an
   unknown character, an id twice, a second `-`, an empty file, 21 bytes or more
@@ -134,7 +134,7 @@ Nine tiles can take any of the eight slots (hidden by default): six are actions,
 | `d` | DLNA | `drop_dlna` / `drop_dlnaopen` (Simple Icons mark) | a switch |
 | `e` | Wi-Fi Transfer | `drop_transfer` (`folder-sync`) | Wi-Fi Transfer page ([wifi-transfer](wifi-transfer.md)): `ns_transfer_ok()` (a toast "Connect to Wi-Fi first" and nothing else when offline), then `pd_open_page` (rooted) with `pod_open_wifitransfer`, as Network Services' row does, so both open one window; a page behind the player is restacked, and its `EVT_WINDOW_TO_FG` (`wt_front`) restarts the file server without a second `wt_opened` |
 | `f` | Screenshot | `drop_shot` (`camera`) | `shot_start()` ([screenshot](screenshot.md)): the same two-step confirm as Settings > Developer > Screenshot, no page; a second tap while counting asks to cancel |
-| `g` | Appearance | `drop_cc_sun` / `drop_cc_moon` (capsule toggle, `drop_appearance` fallback) | toggles Light (`2`) and Dark (`0`) in place via `pal_bg_set` and `lvh_relight` (keeps Control Center open, slides the Sun/Moon thumb, updates the status bar, and crossfades the underlying LVGL page on dismiss); Control Center follows Auto the same way when it turns at 07:00 or 19:00 (`lvcc_relight`); overrides Auto to the opposite explicit theme |
+| `g` | Dark Mode | `drop_dark` / `drop_darkon` (custom `dark-mode`), lit in Dark, Auto included | toggles Light (`2`) and Dark (`0`) in place via `pal_bg_set` and `lvh_relight` (keeps Control Center open, updates the status bar, and crossfades the underlying LVGL page on dismiss); Control Center follows Auto the same way when it turns at 07:00 or 19:00 (`lvcc_relight`); overrides Auto to the opposite explicit theme |
 
 Captions are keys of ours in 13 languages; AirPlay and DLNA are brand text. Wi-Fi Transfer's caption
 is the Network Services row's full text; its row on the Control Center editor is the shorter

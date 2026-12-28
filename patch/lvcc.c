@@ -98,7 +98,6 @@ static void lvcc_fill_tile(lvcc_tile *out, unsigned id) {
     out->on = 0;
     out->off = 0;
     out->hold = 0;
-    out->kind = LVCC_TILE_DISC;
     out->icon = "";
     out->label = "";
 
@@ -185,10 +184,9 @@ static void lvcc_fill_tile(lvcc_tile *out, unsigned id) {
         out->label = TR("Screenshot");
         break;
     case PD_APPEARANCE:
-        out->on = (unsigned char)(pal_light() != 0);
-        out->kind = LVCC_TILE_THEME;
-        out->icon = "drop_appearance";
-        out->label = TR(out->on ? "Light" : "Dark");
+        out->on = (unsigned char)!pal_light();
+        out->icon = out->on ? "drop_darkon" : "drop_dark";
+        out->label = TR("Dark Mode");
         break;
     }
 }
@@ -846,7 +844,7 @@ static unsigned lvcc_sig(void) {
     for (i = 0; i < lvcc.m.ntiles; ++i) {
         const lvcc_tile *t = &lvcc.m.tiles[i];
         h = lvcc_hash_u(h, (unsigned)t->id | ((unsigned)t->on << 8) | ((unsigned)t->off << 16) |
-                               ((unsigned)t->hold << 24) | ((unsigned)t->kind << 28));
+                               ((unsigned)t->hold << 24));
         h = lvcc_hash_s(h, t->icon);
         h = lvcc_hash_s(h, t->label);
     }

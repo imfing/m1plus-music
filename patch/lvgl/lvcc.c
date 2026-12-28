@@ -26,11 +26,6 @@
 #define VCC_ROW1_NOLAB 156
 #define VCC_TILE_D 56
 #define VCC_TILE_HIT 34
-#define VCC_THEME_W 64
-#define VCC_THEME_H 38
-#define VCC_THEME_K 32
-#define VCC_THEME_DX 13
-#define VCC_THEME_MS 200
 
 /* Page 1 brightness capsule (relative to sheet) */
 #define VCC_BL_X 14
@@ -124,9 +119,6 @@ static struct {
     /* Horizontal page state: page_x 0..VCC_SW */
     int page, page_x, page_from, page_to, page_anim;
     unsigned page_t0, page_dur;
-    /* Appearance pill toggle slide: 0 = Light/Sun (left), 1024 = Dark/Moon (right) */
-    int theme_p, theme_from, theme_to, theme_anim;
-    unsigned theme_t0;
     /* Interactive touch state */
     int down, gest;
     int x0, y0, lx, ly;
@@ -256,107 +248,6 @@ static unsigned vcc_label_px(const char *s, char *l1, char *l2, unsigned cap, in
     return 12;
 }
 
-static unsigned vcc_mix_rgb(unsigned a, unsigned b, int k) {
-    unsigned out = 0;
-    int s;
-    k = vcc_clamp(k, 0, 1024);
-    for (s = 0; s < 24; s += 8) {
-        int ca = (int)((a >> s) & 255u), cb = (int)((b >> s) & 255u);
-        out |= (unsigned)(ca + (cb - ca) * k / 1024) << s;
-    }
-    return out;
-}
-
-static unsigned vcc_theme_buf[2][20 * 20];
-
-static void vcc_draw_tinted_icon(lv_layer_t *l, int slot, const char *name, int cx, int cy, unsigned rgb, int opa) {
-    const lv_image_dsc_t *pic = lvu_pic_of(name);
-    if (opa <= 0) return;
-    if (pic && pic->data && pic->header.w <= 20 && pic->header.h <= 20) {
-        int w = (int)pic->header.w, h = (int)pic->header.h, n = w * h, i;
-        const unsigned *src = (const unsigned *)pic->data;
-        unsigned *dst = vcc_theme_buf[slot & 1];
-        unsigned base = ((rgb >> 16) & 255u) | (rgb & 0xff00u) | ((rgb & 255u) << 16);
-        lv_image_dsc_t d;
-        for (i = 0; i < n; ++i) {
-            unsigned a = src[i] >> 24;
-            dst[i] = a ? (base | (a << 24)) : 0u;
-        }
-        lvu_image_dsc(&d, w, h, dst, 1);
-        lvu_put_image(l, &d, cx - w / 2, cy - h / 2, 256, opa);
-        return;
-    }
-    /* Geometric fallback when icon assets are absent */
-    if (slot == 0) {
-        lvu_put_fill(l, cx - 4, cy - 4, 8, 8, rgb, opa, 4);
-        lvu_put_fill(l, cx - 1, cy - 8, 2, 3, rgb, opa, 1);
-        lvu_put_fill(l, cx - 1, cy + 5, 2, 3, rgb, opa, 1);
-        lvu_put_fill(l, cx - 8, cy - 1, 3, 2, rgb, opa, 1);
-        lvu_put_fill(l, cx + 5, cy - 1, 3, 2, rgb, opa, 1);
-    } else {
-        lvu_put_fill(l, cx - 6, cy - 6, 12, 12, rgb, opa, 6);
-    }
-}
-
-/* macOS-style Light/Dark capsule pill toggle (Sun on left, Moon on right, sliding circular thumb). */
-static void vcc_draw_theme_pill(lv_layer_t *l, int cx, int cy, int dim, int pressed, int opa) {
-    int eff = dim ? opa * 115 / 255 : opa;
-    int x = cx - VCC_THEME_W / 2, y = cy - VCC_THEME_H / 2, r = VCC_THEME_H / 2;
-    int tx = cx - VCC_THEME_DX + (2 * VCC_THEME_DX) * vcc.theme_p / 1024;
-    int kr = VCC_THEME_K / 2;
-    unsigned track_bg = lvu_host.light ? lvu_pal.surface2 : lvu_ink(0x323236);
-    unsigned thumb_bg = lvu_pal.accent ? lvu_pal.accent : 0xFFFFFFu;
-    unsigned on_col = lvu_on_rgb(thumb_bg);
-    unsigned off_col = lvu_host.light ? 0x6E6E73u : 0xFFFFFFu;
-    int off_opa = (lvu_host.light ? 190 : 145) * eff / 255;
-    int w_sun = 1024 - vcc.theme_p, w_moon = vcc.theme_p;
-    lv_draw_rect_dsc_t d;
-    lv_area_t a;
-
-    if (pressed) {
-        lvu_put_fill(l, x - 3, y - 3, VCC_THEME_W + 6, VCC_THEME_H + 6,
-                     lvu_accent(lvu_host.light ? 0x000000 : 0xFFFFFF), eff * 44 / 255, r + 3);
-    }
-    /* Capsule track with subtle Liquid Glass rim */
-    lv_draw_rect_dsc_init(&d);
-    d.bg_color = lvu_rgb(track_bg);
-    d.bg_opa = (lv_opa_t)eff;
-    d.radius = r;
-    d.border_width = 1;
-    d.border_color = lvu_rgb(lvu_host.light ? 0x000000 : 0xFFFFFF);
-    d.border_opa = (lv_opa_t)((lvu_host.light ? 20 : 34) * eff / 255);
-    lv_area_set(&a, x, y, x + VCC_THEME_W - 1, y + VCC_THEME_H - 1);
-    lv_draw_rect(l, &d, &a);
-
-    /* Accent glow behind active thumb when accented */
-    if (lvu_pal.accent && !dim)
-        lvu_put_fill(l, tx - kr - 1, cy - kr - 1, VCC_THEME_K + 2, VCC_THEME_K + 2, lvu_pal.accent, eff * 44 / 255,
-                     kr + 1);
-
-    /* Sliding circular thumb */
-    lv_draw_rect_dsc_init(&d);
-    d.bg_color = lvu_rgb(thumb_bg);
-    d.bg_opa = (lv_opa_t)eff;
-    d.radius = kr;
-    d.shadow_width = 8;
-    d.shadow_offset_y = 2;
-    d.shadow_color = lvu_rgb(0x000000);
-    d.shadow_opa = (lv_opa_t)((lvu_host.light ? 44 : 76) * eff / 255);
-    if (lvu_host.light && !lvu_pal.accent) {
-        d.border_width = 1;
-        d.border_color = lvu_rgb(0xD0D0D6);
-        d.border_opa = (lv_opa_t)eff;
-    }
-    lv_area_set(&a, tx - kr, cy - kr, tx - kr + VCC_THEME_K - 1, cy - kr + VCC_THEME_K - 1);
-    lv_draw_rect(l, &d, &a);
-
-    /* Crisp Sun (left) & Moon (right) glyphs with smooth active/inactive color blend */
-    vcc_draw_tinted_icon(l, 0, "!drop_cc_sun", cx - VCC_THEME_DX, cy, vcc_mix_rgb(off_col, on_col, w_sun),
-                         off_opa + (eff - off_opa) * w_sun / 1024);
-    vcc_draw_tinted_icon(l, 1, "!drop_cc_moon", cx + VCC_THEME_DX, cy, vcc_mix_rgb(off_col, on_col, w_moon),
-                         off_opa + (eff - off_opa) * w_moon / 1024);
-}
-
 static void vcc_draw_page1(lv_layer_t *l, int ox, int sy, int opa) {
     const lvcc_model *m = vcc.m;
     int i;
@@ -367,10 +258,7 @@ static void vcc_draw_page1(lv_layer_t *l, int ox, int sy, int opa) {
         int cy = sy + vcc_tile_cy(i);
         int dim = t->off || m->blocked;
         int pressed = vcc.down && vcc.gest == VCC_G_UNDECIDED && vcc.hit_kind == VCC_HIT_TILE && vcc.hit_idx == i;
-        if (t->kind == LVCC_TILE_THEME)
-            vcc_draw_theme_pill(l, cx, cy, dim, pressed, opa);
-        else
-            vcc_draw_disc_btn(l, cx, cy, VCC_TILE_D, t->icon, t->on, dim, pressed, opa);
+        vcc_draw_disc_btn(l, cx, cy, VCC_TILE_D, t->icon, t->on, dim, pressed, opa);
         if (m->labels && t->label && *t->label) {
             char line1[48], line2[48];
             unsigned col = (dim ? lvu_pal.text3 : lvu_pal.text2) | (unsigned)(255 - opa) << 24;
@@ -848,8 +736,6 @@ static void vcc_build(void) {
     vcc.page = vcc.m && vcc.m->start_page ? 1 : 0;
     vcc.page_x = vcc.page ? VCC_SW : 0;
     vcc.page_anim = 0;
-    vcc.theme_p = vcc.theme_to = lvu_host.light ? 0 : 1024;
-    vcc.theme_anim = 0;
     vcc.open_p = 0;
     vcc.closing = 0;
     vcc.dismissed = 0;
@@ -895,28 +781,6 @@ static void vcc_step(void) {
         dirty = 1;
     }
 
-    {
-        int want = lvu_host.light ? 0 : 1024;
-        if (want != vcc.theme_to) {
-            vcc.theme_from = vcc.theme_p;
-            vcc.theme_to = want;
-            vcc.theme_t0 = now;
-            vcc.theme_anim = 1;
-            dirty = 1;
-        }
-    }
-
-    if (vcc.theme_anim) {
-        unsigned el = now - vcc.theme_t0;
-        int e = vcc_ease_out3(el, VCC_THEME_MS);
-        vcc.theme_p = vcc.theme_from + (vcc.theme_to - vcc.theme_from) * e / 1024;
-        if (el >= VCC_THEME_MS) {
-            vcc.theme_p = vcc.theme_to;
-            vcc.theme_anim = 0;
-        }
-        dirty = 1;
-    }
-
     /* 500 ms long-press detection for Wi-Fi / Bluetooth tiles */
     if (vcc.down && vcc.gest == VCC_G_UNDECIDED && !vcc.hold_fired && vcc.hit_kind == VCC_HIT_TILE && vcc.m &&
         vcc.hit_idx >= 0 && vcc.hit_idx < vcc.m->ntiles) {
@@ -932,7 +796,7 @@ static void vcc_step(void) {
     if (dirty && vcc.root) lv_obj_invalidate(vcc.root);
 }
 
-static int vcc_moving(void) { return vcc.open_anim || vcc.page_anim || vcc.theme_anim; }
+static int vcc_moving(void) { return vcc.open_anim || vcc.page_anim; }
 
 const lvu_view lvcc_view = {
     .build = vcc_build,

@@ -102,6 +102,8 @@ TEXT = dict([
        'Claro', 'Chiaro', 'สว่าง', 'Jasny', 'Светлая', 'Світла'),
     _t('Dark', '深色', '深色', 'ダーク', '어둡게', 'Sombre', 'Dunkel',
        'Oscuro', 'Scuro', 'มืด', 'Ciemny', 'Тёмная', 'Темна'),
+    _t('Dark Mode', '深色模式', '深色模式', 'ダークモード', '다크 모드', 'Mode sombre', 'Dunkelmodus',
+       'Modo oscuro', 'Modalità scura', 'โหมดมืด', 'Tryb ciemny', 'Тёмный режим', 'Темний режим'),
     _t('Now Playing', '正在播放', '正在播放', '再生中', '지금 재생 중', 'En lecture', 'Jetzt läuft',
        'Reproduciendo', 'In riproduzione', 'กำลังเล่น', 'Teraz gra', 'Сейчас играет', 'Зараз грає'),
     _t('Cover Flow', '封面流', '封面流', 'カバーフロー', '커버 플로우', 'Cover Flow', 'Cover Flow',

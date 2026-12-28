@@ -73,7 +73,7 @@ Daily Mix, Recent Albums and the Listening Stats card are under **Home Screen â†
 on the next Home visit.
 
 Control Center holds up to eight tiles. Sleep Timer, Settings, Equalizer, Power Off, AirPlay,
-DLNA, Wi-Fi Transfer, Screenshot and Appearance are available but hidden until enabled here. **Appearance** is a Light/Dark Sun/Moon pill toggle that switches themes live without closing Control Center; a tap also turns Auto off. The **Wi-Fi Transfer** tile opens the Wi-Fi Transfer page (offline it says "Connect to Wi-Fi first"). **Sleep Timer** opens the same page as Now Playing's
+DLNA, Wi-Fi Transfer, Screenshot and Dark Mode are available but hidden until enabled here. **Dark Mode** switches Dark and Light without closing Control Center, and is lit in Dark; a tap also turns Auto off. The **Wi-Fi Transfer** tile opens the Wi-Fi Transfer page (offline it says "Connect to Wi-Fi first"). **Sleep Timer** opens the same page as Now Playing's
 More page. **Screenshot** works like Developer â†’ Screenshot: it asks first, then counts down 5 or 10
 seconds. **Power Off** asks for confirmation. AirPlay and DLNA require Wi-Fi; the pull-down
 stays open after a tap, and those tiles cannot be used during an AirPlay session. The Playback

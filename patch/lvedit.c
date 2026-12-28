@@ -644,9 +644,8 @@ int lvedit_sections_open(void) {
  * 4. Settings > Appearance > Control Center (matches patch/pulldown.c)
  */
 static const char *const lve_pd_names[PD_N] = {
-    "Wi-Fi",    "Bluetooth", "Button Lock", "Gain",       "USB Mode",   "Output",
-    "Playback", "System",    "Sleep Timer", "Settings",   "Equalizer",  "Power Off",
-    "AirPlay",  "DLNA",      "Transfer",    "Screenshot", "Appearance",
+    "Wi-Fi",    "Bluetooth", "Button Lock", "Gain",    "USB Mode", "Output",   "Playback",   "System",    "Sleep Timer",
+    "Settings", "Equalizer", "Power Off",   "AirPlay", "DLNA",     "Transfer", "Screenshot", "Dark Mode",
 };
 
 static const char *const lve_pd_icons[PD_N] = {

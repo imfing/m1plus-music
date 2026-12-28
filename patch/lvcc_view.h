@@ -30,14 +30,11 @@ enum {
 
 enum { LVCC_SRC_NONE = 0, LVCC_SRC_MUSIC = 1, LVCC_SRC_PODCAST = 2, LVCC_SRC_BOOK = 3, LVCC_SRC_RADIO = 4 };
 
-enum { LVCC_TILE_DISC = 0, LVCC_TILE_THEME = 1 };
-
 typedef struct {
     unsigned char id; /* 0..16 (PD_* tile id) */
     unsigned char on; /* 1: active / lit */
     unsigned char off; /* 1: disabled / dimmed */
     unsigned char hold; /* 1: supports 500 ms long press (Wi-Fi, Bluetooth) */
-    unsigned char kind; /* LVCC_TILE_DISC (56 px disc) or LVCC_TILE_THEME (Sun/Moon capsule toggle) */
     const char *icon; /* theme image name (e.g. "drop_wifiopen", "drop_wifi") */
     const char *label; /* translated caption (shown when labels == 1) */
 } lvcc_tile;
