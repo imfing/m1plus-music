@@ -665,7 +665,7 @@ static void on_view(lv_event_t *e) {
         return;
     }
     if (c != LV_EVENT_PRESSED && c != LV_EVENT_PRESSING && c != LV_EVENT_LONG_PRESSED && !up) return;
-    lv_indev_get_point(lvu_indev, &p);
+    lvu_point(&p);
     if (c == LV_EVENT_PRESSED) {
         if (hom.held) drop();
         lvm_head(NULL, NULL, NULL, 0);
@@ -676,7 +676,9 @@ static void on_view(lv_event_t *e) {
         hom.pressed = lvu_scroll_settled(&hom.s) || (hom.m->bar && p.y >= MB_Y) ? hit_at(p.x, p.y) : HIT_NONE;
         if (hom.on_bar) light(1);
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (hom.on_bar || !hom.s.down || hom.s.drag || hom.pressed < 0 || hom.pressed >= LVE_BAR) return;
+        if (hom.on_bar || !hom.s.down || hom.s.drag || lvu_touch_dragged() || hom.pressed < 0 ||
+            hom.pressed >= LVE_BAR || hit_at(p.x, p.y) != hom.pressed)
+            return;
         lvm_head(hom.m->cell[hom.pressed].name, hom.m->cell[hom.pressed].sub, hom.m->pic(hom.pressed),
                  side_of(hom.pressed));
         lvu_ask(LVE_HOLD, hom.pressed);
@@ -698,15 +700,18 @@ static void on_view(lv_event_t *e) {
             return;
         }
         light(0);
-        if (c == LV_EVENT_RELEASED && !hom.across && hom.on_bar == 1 && LV_ABS(p.x - hom.x0) <= BAR_SLOP &&
-            LV_ABS(p.y - hom.y0) <= BAR_SLOP)
+        if (c == LV_EVENT_RELEASED && !hom.across && hom.on_bar == 1 && !lvu_touch_dragged() &&
+            hit_at(p.x, p.y) == hom.pressed)
             tapped(hom.pressed);
         bar_release(c == LV_EVENT_RELEASED);
         hom.on_bar = 0, hom.pressed = HIT_NONE;
     } else if (!hom.s.down) {
         return;
     } else if (!up) {
-        if (lvu_scroll_move(&hom.s, p.y)) light(0);
+        if (lvu_scroll_move(&hom.s, p.y) || lvu_touch_dragged()) {
+            light(0);
+            hom.pressed = HIT_NONE;
+        }
         if (hom.s.drag)
             settle();
         else if (hom.pressed != HIT_NONE && now - hom.press_at >= PRESS_MS)
@@ -714,7 +719,8 @@ static void on_view(lv_event_t *e) {
     } else {
         tap = lvu_scroll_release(&hom.s);
         light(0);
-        if (tap && c == LV_EVENT_RELEASED) tapped(hom.pressed);
+        if (tap && c == LV_EVENT_RELEASED && !lvu_touch_dragged() && hit_at(p.x, p.y) == hom.pressed)
+            tapped(hom.pressed);
         hom.pressed = HIT_NONE;
     }
 }

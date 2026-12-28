@@ -110,6 +110,8 @@ offline tap guard). Without memory it falls back to the stock `dialog/playqueue_
   grabber bar or the playing-track header (cover/title), pulling down from the top grabber/header block, or
   closing Now Playing takes it down; taps respond once `que.p >= 0.97`. Once it stands, Now Playing is hidden
   (`lvn_under`) and not drawn; the status bar follows the blurred ground's top wash.
+- A tap must end on the same row or control. `same_hit` also rejects a drag when only the press
+  and release reached the queue, including on both Clear buttons.
 - It has the playing track (cover, title, artist, plus Favorite/Saved star `LYQ_FAV` and `"..."` More `LYQ_MORE`
   buttons on the right, opening a trimmed single-page song sheet: Go to Album, Go to Artist and Add to Playlist for
   music; Go to Podcasts for podcasts; hidden for audiobooks and streams), translucent Shuffle (fades Up Next in via `lyq_fade`) and Repeat

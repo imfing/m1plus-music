@@ -283,6 +283,14 @@ def pinyin_tests(ctx):
 def search_flow_tests(ctx):
     """LVGL Search: live results, chips, recent searches, drag hides keyboard, song tap opens LVGL Now Playing, long-press sheet, light mode."""
     expect = ctx.expect
+    m = open_search(scope=SE.CH_SONGS, songs=[('Ma', 'X', 'Y')])
+    m.tap_key('M', page='ABC'); m.wait_debounce()
+    m.point('down', 80, 114); m.tick(3); m.point('up', 230, 114); m.tick(6)
+    expect(not m.played and not m.call(PSYMS['lvp_on'], count=1000), 'a distant release without a move cannot play a result')
+    m = open_search(recent='Bill\n')
+    for start, end in ((268, 264), (264, 268)):
+        m.point('down', start, 149); m.tick(2); m.point('up', end, 149); m.tick(5)
+        expect(not m.kb_text() and m.fs[SEARCH_RECENT_FILE] == b'Bill\n', 'crossing the delete boundary neither searches nor deletes')
     for ticks in (14, 35):
         m = open_search(scope=SE.CH_SONGS, songs=[('Ma', 'X', 'Y'), ('Mi', 'X', 'Y')])
         m.tap_key('M', page='ABC')
@@ -327,31 +335,36 @@ def search_flow_tests(ctx):
                 rec = u.reg_read(MC.UC_MIPS_REG_A1)
                 title = self.read_cstr(self.word(rec + O['REC_TITLE']))
                 self.covers.append(title)
-                # Ma lands between the two tile requests. Mi remains pending.
+                # Ma lands between requests. Mi stays pending. Mu is already cached.
                 if title == 'Mi': self.cgen = 1
-                self.cover_pending = title != 'Ma' or not self.cgen
+                self.cover_pending = title == 'Mi' or (title == 'Ma' and not self.cgen)
             super()._hook(u, address, size, _)
 
-    m = SE.src_machine({8: [('Ma', 'Y', 'X'), ('Mi', 'Z', 'X')]}, machine=PendingCovers())
+    m = SE.src_machine({8: [('Ma', 'Y', 'X'), ('Mi', 'Z', 'X'), ('Mu', 'W', 'X')]}, machine=PendingCovers())
     m.handlers[PSYMS['sba_cover_gen']] = 'x_cover_gen'
+    m.present.add(m.cover_file); m.files[m.cover_file] = 4096
+    m.images['file://' + m.cover_file] = (L.ART, L.ART, L.art(1))
     m.covers = []
     assert m.call(PSYMS['search_open_src_in'], a0=m.fake_src, a1=SE.CH_SONGS, count=BIG) == 0
     m.settle()
     m.tap_key('M', page='ABC'); m.wait_debounce()
     m.sstate, m.gen = 2, 2
     m.tick(6)
-    expect(m.covers == ['Ma', 'Mi'], f'both remote covers requested ({m.covers})')
-    m.call(PSYMS['ls_cover_tick'], count=BIG); m.tick(6)
+    expect(m.covers == ['Ma', 'Mi', 'Mu'] and m.px(36, 234) == L.colour(1), f'third result has art ({m.covers})')
+    poll = lambda: m.call(PSYMS['ls_cover_tick'], count=BIG)
+    poll(); m.tick()
+    expect(m.px(36, 234) == L.colour(1), 'a pending cover landing never blanks an unrelated thumbnail')
+    m.tick(6)
+    expect(m.covers.count('Mu') == 1, 'already decoded artwork is not requested again')
     expect(m.covers.count('Ma') == 2, f'later pending tile cannot swallow the first cover arrival ({m.covers})')
-    cp = m.word(PSYMS['ls_cp'])
-    m.setword(cp + 28, 1200)  # ls_cpoll_t.polls at LS_COVER_POLLS
+    budget = sibling('libsrc').COVER_POLLS
+    expect(all(poll() == O['RET_REPEAT'] for _ in range(budget - 2)), 'old query has one remaining poll')
     m.tap_at(244, 26); m.wait_debounce()
-    expect(not m.word(PSYMS['ls_cp']), 'clearing remote search stops polling the old covers')
+    expect(poll() == O['RET_OK'], 'clearing remote search stops polling the old covers')
     m.tap_key('M', page='ABC'); m.wait_debounce()
     m.sstate, m.gen = 2, 3
     m.tick(6)
-    m.call(PSYMS['ls_cover_tick'], count=BIG)
-    expect(m.word(PSYMS['ls_cp']) == cp and m.word(cp + 28) == 1, 'new query has a fresh cover poll budget')
+    expect(all(poll() == O['RET_REPEAT'] for _ in range(2)), 'new query has a fresh cover poll budget')
 
     m = open_search(
         songs=[('So What', 'Miles Davis', 'Kind of Blue'), ('Freddie Freeloader', 'Miles Davis', 'Kind of Blue')],

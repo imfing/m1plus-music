@@ -5,6 +5,7 @@ from PIL import Image
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 L = sibling('lvgl')
+LS = sibling('libsrc')
 MEMBERS = ('list', 'rec_id', 'play', 'cover', 'seconds', 'row', 'act', 'gen', 'complete', 'playing', 'queue_row', None, 'count', 'state', 'gen_rows')
 READY, LOADING, FAILED, OFFLINE = range(4)
 SONGS, ALBUMS, ARTISTS, PLAYLISTS = 2, 0, 1, 3
@@ -96,7 +97,15 @@ class Src(L.LVG):
             self.tick()
             if any(c[0] == 'lsrc_covers' for c in self.calls): break
         src = next(c[1] for c in self.calls if c[0] == 'lsrc_covers')
-        self.setword(src + 28, 1199)   # lsrc_t.polls, one poll left
+        # Finish the current batch and drive the real retry clock without rendering every tick.
+        self.us += LS.COVER_MS * 1000
+        self.call(PSYMS['lsrc_covers'], a0=src)
+        self.call(PSYMS['lsrc_covers'], a0=src)
+        for _ in range(LS.COVER_POLLS - 1):
+            assert self.call(PSYMS['lsrc_cover_wait'], a0=src)
+            self.us += LS.COVER_MS * 1000
+            assert self.call(PSYMS['lsrc_covers'], a0=src)
+        assert self.call(PSYMS['lsrc_cover_wait'], a0=src)
 
 
 def songs(ctx):
@@ -206,6 +215,31 @@ def pages(ctx):
             mosaic = m.middle(); m.cover_requests.clear(); m.later()
             expect(mosaic != blank and mosaic == m.middle() and not m.cover_requests,
                    'the playlist mosaic replaces the spinner and ends the poll')
+    m = Src(n=3, have=[1, 2])
+    m.call(PSYMS['playlists_open_src'], a0=m.src, count=900000000)
+    m.tick(110)
+    partial = m.middle(); m.cover_requests.clear()
+    draws = 0
+    for _ in range(64):
+        m.tick()
+        draws += bool(m.areas)
+    expect(0 in m.cover_requests and not draws, f'unchanged partial mosaics stay painted between retries ({draws} redraws)')
+    m.have.add(0); m.later()
+    m.cover_requests.clear(); m.later()
+    expect(partial != m.middle() and not m.cover_requests, 'the last cover updates the mosaic and ends the poll')
+    m = Src(n=3, have=[1, 2])
+    assert m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=m.cstr('Road'), count=L.BIG) == 0
+    m.later()
+    m.watch[PSYMS['grid_mosaic']] = 'mosaic'
+    m.cover_requests.clear()
+    partial = m.middle()
+    decodes = 0
+    for _ in range(64):
+        m.tick()
+        decodes += m.names().count('mosaic')
+    expect(0 in m.cover_requests and not decodes, f'playlist detail keeps the same partial picture ({decodes} decodes)')
+    m.have.add(0); m.later()
+    expect(m.middle() != partial, 'a new cover completes the playlist header mosaic')
 
 
 SECTIONS = [songs, dsd, pages]

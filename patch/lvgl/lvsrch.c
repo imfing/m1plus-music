@@ -238,6 +238,12 @@ static void on_draw(lv_layer_t *l) {
 /* ---------------------------------------------------------------------------
  * Touch.
  */
+static int list_moved(lv_point_t p) {
+    return LV_ABS(p.x - sr.down_x) > DRAG_SLOP || LV_ABS(p.y - sr.down_y) > DRAG_SLOP;
+}
+
+static int recent_delete(int x) { return sr.m->recent && x >= REC_X && x < REC_X + REC_X_W; }
+
 static void on_root(lv_event_t *e) {
     lv_event_code_t c = lv_event_get_code(e);
     lv_point_t p;
@@ -265,7 +271,7 @@ static void on_root(lv_event_t *e) {
             lvu_scroll_press(&sr.s, p.y);
             if (lvu_scroll_settled(&sr.s) && a >= 0) {
                 sr.press = a + 1;
-                sr.hitx = p.x >= REC_X && p.x < REC_X + REC_X_W;
+                sr.hitx = recent_delete(p.x);
             }
         }
         lv_obj_invalidate(sr.root);
@@ -279,7 +285,7 @@ static void on_root(lv_event_t *e) {
             if (!sr.chip_drag && LV_ABS(dx) >= DRAG_SLOP) sr.chip_drag = 1;
             if (sr.chip_drag) sr.chip_sx = LV_CLAMP(0, sr.chip_sx0 - dx, mx), lv_obj_invalidate(sr.root);
         } else if (sr.ct == CT_LIST) {
-            if (sr.press && (LV_ABS(p.x - sr.down_x) > DRAG_SLOP || LV_ABS(p.y - sr.down_y) > DRAG_SLOP)) sr.press = 0;
+            if (sr.press && list_moved(p)) sr.press = 0;
             if (lvu_scroll_move(&sr.s, p.y)) {
                 sr.press = 0;
                 if (lvkb_shown()) lvkb_show(0);
@@ -303,12 +309,8 @@ static void on_root(lv_event_t *e) {
                 chip_reveal(k), lvu_ask(LVS_CHIP, k);
         } else if (ct == CT_LIST) {
             int tap = ok ? lvu_scroll_release(&sr.s) : (sr.s.down = sr.s.drag = 0, 0);
-            if (tap && a >= 0 && !sr.held && row_at(p.y) == a) {
-                if (sr.m->recent)
-                    lvu_ask(hx && p.x >= REC_X && p.x < REC_X + REC_X_W ? LVS_REC_DEL : LVS_REC, a);
-                else
-                    lvu_ask(LVS_ROW, a);
-            }
+            if (tap && a >= 0 && !sr.held && !list_moved(p) && row_at(p.y) == a && hx == recent_delete(p.x))
+                lvu_ask(hx ? LVS_REC_DEL : sr.m->recent ? LVS_REC : LVS_ROW, a);
         }
         lv_obj_invalidate(sr.root);
     }

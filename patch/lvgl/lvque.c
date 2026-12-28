@@ -447,7 +447,7 @@ void lyq_draw(lv_layer_t *l) {
 /* ---------------------------------------------------------------------------
  * The finger.
  */
-static int hit_at(int x, int y) {
+static int hit_at(int x, int y, int *row) {
     int sy = y - TOP, c = sy + que.s.off, h = c - que.h, a, hs = hist_slide();
     if (sy < Q_GRAB_H && x >= 60 && x < LVU_W - 60) return H_BACK;
     if (hs > Q_HIST_H / 2 && sy < Q_GRAB_H + hs) {
@@ -456,7 +456,7 @@ static int hit_at(int x, int y) {
     }
     if (que.h && c < que.h + Q_HIST_TAIL) { /* the block */
         if (c < Q_BLOCK_Y) return H_NONE;
-        que.row = (c - Q_BLOCK_Y) / ROW - que.m->hist;
+        *row = (c - Q_BLOCK_Y) / ROW - que.m->hist;
         return H_ROW;
     }
     if (h >= Q_COVER_Y && h < Q_COVER_Y + Q_COVER) {
@@ -481,8 +481,15 @@ static int hit_at(int x, int y) {
         a = rel / ROW;
     }
     if (a >= que.m->n) return H_NONE;
-    que.row = a;
+    *row = a;
     return que.m->edit && x >= SG_HANDLE_X && x < SG_HANDLE_X + SG_HANDLE_W ? H_HANDLE : H_ROW;
+}
+
+static int same_hit(void) {
+    lv_point_t p;
+    int row = que.row;
+    lvu_point(&p);
+    return !lvu_touch_dragged() && que.hit != H_NONE && hit_at(p.x, p.y, &row) == que.hit && row == que.row;
 }
 
 static void light(int on) {
@@ -586,7 +593,7 @@ static void on_root(lv_event_t *e) {
         que.snap = 0, que.off0 = que.s.off;
         lvu_scroll_press(&que.s, p.y);
         que.what = ON_LIST, que.x0 = p.x, que.y0 = p.y, que.press_at = lvu_host.now_ms();
-        que.hit = lvu_scroll_settled(&que.s) && que.p >= 0.97f ? hit_at(p.x, p.y) : H_NONE;
+        que.hit = lvu_scroll_settled(&que.s) && que.p >= 0.97f ? hit_at(p.x, p.y, &que.row) : H_NONE;
         light(que.hit == H_BACK);
         que.sw_try = que.hit == H_ROW && editable(que.row) && p.x >= SWIPE_EDGE && que.sw_row < 0;
     } else if (c == LV_EVENT_PRESSING) {
@@ -636,7 +643,7 @@ static void on_root(lv_event_t *e) {
             }
         }
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (que.what != ON_LIST || !que.s.down || que.s.drag || que.hit != H_ROW) return;
+        if (que.what != ON_LIST || !que.s.down || que.s.drag || que.hit != H_ROW || !same_hit()) return;
         if (que.row < 0 ? !que.m->history : !que.m->edit) return;
         lvu_ask(LYQ_MENU, que.row);
         que.what = ON_NONE, que.hit = H_NONE, que.s.down = 0;
@@ -662,7 +669,7 @@ static void on_root(lv_event_t *e) {
             que.v = -down / (float)VIEW;
             if (c == LV_EVENT_RELEASED && (down > 0.25f || (que.p < 0.75f && down > -0.1f))) lyq_close();
         } else if (que.what == ON_LIST && que.s.down) {
-            if (lvu_scroll_release(&que.s) && c == LV_EVENT_RELEASED)
+            if (lvu_scroll_release(&que.s) && c == LV_EVENT_RELEASED && same_hit())
                 tap();
             else if (c == LV_EVENT_RELEASED && que.h > 0) {
                 int land_off = lvu_scroll_landing(&que.s);

@@ -23,6 +23,7 @@ int lsrc_poll(lsrc_t *s); /* once a tick: LSRC_*; READ waits while the user is a
 /* The record's cover: 1 with its "file://..." in url, 0 asked for (lsrc_covers says when to look again), -1 none. */
 int lsrc_cover(lsrc_t *s, void *rec, unsigned key, char url[80]);
 int lsrc_tile(lsrc_t *s, lvs_t *t, void *rec, unsigned key, unsigned *px); /* as lvs_t.make */
+int lsrc_cover_wait(lsrc_t *s); /* arm one shared retry for a pending tile or mosaic, 0 at the limit */
 int lsrc_covers(lsrc_t *s); /* once a tick: 1, look at the asked covers again */
 /* The marks of a row, *w x PA_DSD_H pixels; NULL with none. */
 const unsigned *lsrc_marks(lsrc_t *s, void *win, const ls_row_t *r, int *w);

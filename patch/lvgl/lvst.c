@@ -479,7 +479,7 @@ static void on_view(lv_event_t *e) {
         return;
     }
     if (c != LV_EVENT_PRESSED && c != LV_EVENT_PRESSING && c != LV_EVENT_RELEASED && c != LV_EVENT_PRESS_LOST) return;
-    lv_indev_get_point(lvu_indev, &p);
+    lvu_point(&p);
     if (c == LV_EVENT_PRESSED) {
         st.x0 = p.x, st.y0 = p.y, st.press_at = now, st.scrub = 0, st.lit = 0, st.edge.state = LVU_EDGE_IDLE;
         if (st.m && st.m->level == 1 && p.y >= ST_VIEW_Y && p.x < LVU_EDGE_W)
@@ -507,7 +507,8 @@ static void on_view(lv_event_t *e) {
             }
         }
         if (!st.s.down) return;
-        if (lvu_scroll_move(&st.s, p.y)) {
+        if (lvu_scroll_move(&st.s, p.y) || (st.pressed != HIT_CHART && lvu_touch_dragged())) {
+            st.pressed = HIT_NONE;
             if (st.lit) st.lit = 0, lv_obj_invalidate(st.view);
         }
         if (st.s.drag)
@@ -532,7 +533,7 @@ static void on_view(lv_event_t *e) {
         }
         tap = st.s.down && lvu_scroll_release(&st.s);
         if (st.lit) st.lit = 0, lv_obj_invalidate(st.view);
-        if (ok && tap && st.pressed != HIT_NONE) {
+        if (ok && tap && !lvu_touch_dragged() && st.pressed != HIT_NONE && hit_at(p.x, p.y) == st.pressed) {
             if (st.pressed >= HIT_ROW)
                 lvu_ask(LVST_ROW, st.pressed - HIT_ROW);
             else if (st.pressed >= HIT_SEG && st.pressed < HIT_SEG + 3)

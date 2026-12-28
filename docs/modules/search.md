@@ -55,7 +55,7 @@ keyboard's action key with a non-empty field. Typing saves nothing.
 - Shown when the field has no terms and nothing is listed: header `Recently Searched`, then 50 px
   rows with the query and an x. Nothing is shown with no history. No Clear button.
 - A tap on the x (44 x 50 zone) removes the entry. A tap elsewhere on a row puts the query into the
-  field and applies it at once, without saving or reordering.
+  field and applies it at once, without saving or reordering. Crossing the x boundary cancels both actions.
 - With the payload off the page does not open, so the file is neither read nor written.
 
 ## Live search
@@ -184,6 +184,7 @@ search; Navidrome: [subsonic](subsonic.md) "What the user sees") keep the page b
   server's order, all one quality. `lvse_work` loads them when the request leaves LOAD.
 - `lvse_sync_model` ends the previous cover poll and samples `sba_cover_gen` before requesting
   thumbnails. All pending rows share that value so a cover arriving between two requests is seen.
+  When it changes, only pending slots are retried. Decoded artwork stays visible.
 - A spinner shows while a request is out. An empty answer
   says `No Results`, offline (`SBA_NOWIFI`) "Connect to Wi-Fi first", a failure the source's line.
 - Taps: artist `albums_open_src`, album `album_open_src`, song `so_play_src` (an undownloaded DSD

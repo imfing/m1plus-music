@@ -333,7 +333,7 @@ static void lsg_head(void) {
     if (lsg.s.src) {
         int miss = 0;
         nk = lsg.count ? sbs_mosaic_keys(lsg.s.src, lsg.list, key, &miss) : 0;
-        if (miss && !lsg.s.pend) lsg.s.pend = 1, lsg.s.cover = time_now_ms() + LS_COVER_MS;
+        if (miss) lsrc_cover_wait(&lsg.s);
     } else
         nk = lsg.count && lsg_valid() ? grid_mosaic_keys(lsg.list, lsg.albums, key, (int *)0) : 0;
     lsg.m.on_pic = cov && (c.flags & PLC_FLAG_NAME) ? lsg.name : (const char *)0;
@@ -375,7 +375,10 @@ static void lsg_head_work(void) {
     grid_mosaic(&lsg.hg, t, lsg.htmp);
     if (!t->art) return;
     lsg.hpend = 0;
-    if (lsg_head_finish(t)) lvl_redraw();
+    if (lsg_head_finish(t))
+        lvl_redraw();
+    else
+        lsg.hdrawn = 0; /* a failed decode can retry even with the same keys */
 }
 
 /* ---------------------------------------------------------------------------
@@ -1103,7 +1106,7 @@ static int lsg_work(void) {
         if (poll == LSRC_PAINT) lvl_redraw();
         if (lsrc_covers(&lsg.s)) {
             lvs_retry_pending(&lsg.art);
-            if (lsg_playlist()) lsg.hdrawn = 0, lsg_head();
+            if (lsg_playlist()) lsg_head();
         }
     }
     if (!lsg.rv && lsg.count && !lsg_valid()) { /* another query replaced the stock list */

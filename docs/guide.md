@@ -25,6 +25,7 @@ heard for a while and songs you never played. A new mix has no song of the one b
 <!-- shots: home-menu, minibar, home | From left: Home, the mini player at the bottom of Home, and the M1+ Music icon on Shanling Home. -->
 
 - **Tap** an item to open it. Drag a list up or down to scroll.
+- To cancel a tap on a setting or on **Clear** in the queue, slide your finger off the control before lifting it.
 - Tap **Back** at the top left to return to the previous page, or swipe right from the left edge of the
   screen. Inside a folder, or a page within Podcasts, Audiobooks or Radio, use **Back**.
 - Tap **…** for more choices on a page or a song row.

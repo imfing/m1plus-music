@@ -238,6 +238,9 @@ def control_tests(ctx):
            f'Dark OFF switch draws crisp white pill knob on #39393D track (knob={knob_d:#x}, trk={trk_d:#x})')
     before = m.frame()
     # Row 0 (Battery Percentage): collapsed y0=60 -> y = 60 + 26 = 86
+    m.swipe(80, 230, 8, y=86); m.tick(14)
+    expect(m.frame() == before and '/mnt/data/m1plus/battery-percentage' not in m.fs,
+           'a horizontal swipe over the switch row leaves Battery Percentage off')
     m.tap_at(160, 86); m.tick(14)   # let 150ms switch animation finish
     expect(m.fs.get('/mnt/data/m1plus/battery-percentage') == b'1\n' and m.frame() != before,
            f'switch tap persists battery-percentage=1 and animates ({m.fs.get("/mnt/data/m1plus/battery-percentage")})')

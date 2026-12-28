@@ -56,6 +56,7 @@ static struct {
     int off; /* where the list stood as another LVGL page came over this one */
     char sub[48], play_name[0x100];
     lsrc_t s; /* a server's playlists: pls is our own copy */
+    int retry; /* cache slots still to check in this cover poll */
 } lvq __attribute__((section(".scratch")));
 
 static const lib_src_t *lvq_want __attribute__((section(".scratch")));
@@ -73,7 +74,7 @@ static void lvq_scan_src(lvq_info *in, void *rec) {
     in->nk = sbs_mosaic_keys(src, list, in->key, &miss);
     if (!list && src->state && src->state(src, LS_PLAYLISTS, rec) == LS_ST_LOADING) miss = 1;
     in->scanned = miss ? LVQ_MISS : 1;
-    if (miss && !lvq.s.pend && lvq.s.polls < LS_COVER_POLLS) lvq.s.pend = 1, lvq.s.cover = time_now_ms() + LS_COVER_MS;
+    if (miss) lsrc_cover_wait(&lvq.s);
     if (list) deque_destroy(list);
 }
 
@@ -191,10 +192,14 @@ static int lvq_reordered(const unsigned *order) {
     return 0;
 }
 
-/* Playlists that were read without a cover file are read again; a cover chosen or removed makes its picture again. */
+/* Revisit cached server tiles over idle ticks. Local artwork can also change while the list is away. */
 static void lvq_recheck(void) {
     int i;
     plc_t c;
+    if (lvq.s.src) {
+        lvq.retry = lvq.art.n;
+        return;
+    }
     for (i = 0; i < lvq.m.count; ++i) {
         lvq_info *in = &lvq.info[lvq_slot(i)];
         if (in->scanned != LVQ_MISS) continue;
@@ -206,11 +211,30 @@ static void lvq_recheck(void) {
         void *rec;
         if (item < 0 || item >= lvq.m.count) continue;
         rec = lvq_rec(item);
-        if (!lvq.s.src &&
-            (plc_get(lvq_id(rec), cc_str(rec, REC_TITLE), &c) ? c.sig : 0) != lvq.info[lvq_slot(item)].sig)
+        if ((plc_get(lvq_id(rec), cc_str(rec, REC_TITLE), &c) ? c.sig : 0) != lvq.info[lvq_slot(item)].sig)
             lvs_drop(&lvq.art, item);
     }
     lvq.mos.making = 0;
+}
+
+/* One server playlist per idle tick. Keep a partial picture (and its fade) until its keys change. */
+static int lvq_retry(void) {
+    while (lvq.retry) {
+        int slot = --lvq.retry, item = lvq.art.slot[slot] - 1, i;
+        lvq_info *in, old;
+        if (item < 0 || item >= lvq.m.count) continue;
+        in = &lvq.info[lvq_slot(item)];
+        if (in->scanned != LVQ_MISS) continue;
+        old = *in;
+        lvq_scan_src(in, lvq_rec(item));
+        if (old.songs != in->songs) lvl_redraw();
+        int changed = old.nk != in->nk;
+        for (i = 0; !changed && i < in->nk; ++i) changed = old.key[i] != in->key[i];
+        int pending = in->scanned == LVQ_MISS && lvq.s.pend;
+        if (changed || (lvq.art.art[slot] == LVL_ART_PENDING && !pending)) lvs_drop(&lvq.art, item);
+        return 1;
+    }
+    return 0;
 }
 
 /* The server's playlists again. 0: the same ones, their counts and covers too; 1: others. */
@@ -540,7 +564,6 @@ static int lvq_work(void) {
         int poll = lsrc_poll(&lvq.s);
         if (poll == LSRC_READ) lvq_refresh();
         if (poll == LSRC_PAINT) lvl_redraw();
-        if (lvq.s.pend && lsrc_covers(&lvq.s)) lvq_recheck();
     }
     if (lvq.stale) { /* (read once nothing is over the list) */
         lvq.stale = 0;
@@ -549,8 +572,11 @@ static int lvq_work(void) {
     }
     if (lvl_window(&first, &last)) return 0; /* no query and no decode while the list moves */
     did = lvs_work(&lvq.art);
-    /* A rescan takes several ticks. Keep the retry count until the last tile has had its turn. */
-    if (!did && !lvq.s.pend) lvq.s.polls = 0;
+    if (!did && lvq.s.src) {
+        /* Finish the batch before lsrc_covers can reset its budget or begin another. */
+        if (!lvq.retry && lsrc_covers(&lvq.s)) lvq_recheck();
+        if (lvq_retry()) return 1;
+    }
     return did;
 }
 

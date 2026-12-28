@@ -33,12 +33,17 @@ int lsrc_poll(lsrc_t *s) {
     return lvu_busy() || lvm_up() ? LSRC_SAME : LSRC_READ;
 }
 
+int lsrc_cover_wait(lsrc_t *s) {
+    if (s->polls >= LS_COVER_POLLS) return 0;
+    if (!s->pend) s->pend = 1, s->cover = time_now_ms() + LS_COVER_MS;
+    return 1;
+}
+
 int lsrc_cover(lsrc_t *s, void *rec, unsigned key, char url[80]) {
     int r;
     memcpy(url, "file://", 8);
     r = s->src->cover(s->src, rec, key, url + 7, 73);
-    if (!r && s->polls >= LS_COVER_POLLS) return -1; /* last retry: retire the placeholder's spinner */
-    if (!r && !s->pend) s->pend = 1, s->cover = time_now_ms() + LS_COVER_MS;
+    if (!r && !lsrc_cover_wait(s)) return -1;
     return r;
 }
 

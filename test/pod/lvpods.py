@@ -697,6 +697,11 @@ def episode_tests(ctx):
         page = machine(cards=long_note); open_show(page); page.act(OPEN, page.row('Bravo 4'))
         page.call(PSYMS['lvl_again'], a0=page.word(PSYMS['lst']), a1=9999, count=BIG)
         page.settle()
+        page.watch[PSYMS['lvu_break']] = 'wrap'
+        page.watch[put] = 'draw'
+        page.call(PSYMS['lvl_redraw'], count=BIG); page.tick()
+        wraps = page.names().count('wrap')
+        expect('draw' in page.names() and wraps <= 25, f'redrawing the last screen skips earlier lines ({wraps} breaks)')
         return page.off(), page.frame()[-L.W * 4 * 60:]
     first, a = bottom('a' * 16)
     second, b = bottom('b ab ab ab ab ab')

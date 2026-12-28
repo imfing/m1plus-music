@@ -126,14 +126,18 @@ static void lvse_row(int i, lvsr_row *out) {
 }
 
 static void lvse_cp_ask(void) {
+    int k;
+    unsigned gen;
     if (!lvse.win || !lvse.src) return;
-    if (se_eng_srch() || sba_cover_gen() == lvse.cgen) {
+    gen = sba_cover_gen();
+    if (se_eng_srch() || gen == lvse.cgen) {
         ls_cover_poll(&lvse.cp, lvse.win, lvse_cp_ask, (int (*)(void))0, (void (*)(void))0);
         return;
     }
-    lvse.cgen = sba_cover_gen();
-    lvse_art_clear();
-    lvsr_redraw();
+    lvse.cgen = gen;
+    /* Let the idle loader retry only outstanding requests. Ready tiles stay on screen. */
+    for (k = 0; k < LVSE_TILES; ++k)
+        if (lvse.st[k] == LVL_ART_PENDING) lvse.slot[k] = 0;
 }
 
 static const unsigned *lvse_cover(int item, int *state) {
@@ -166,7 +170,7 @@ static int lvse_cover_step(int first, int last) {
             lvh_round(px, SE_ART, kind == 0 ? SE_ART / 2 : SE_ART_R);
             lvse.st[k] = LVL_ART_YES;
         } else {
-            lvse.st[k] = LVL_ART_NONE;
+            lvse.st[k] = asked ? LVL_ART_PENDING : LVL_ART_NONE;
             if (asked && lvse.src) ls_cover_poll(&lvse.cp, lvse.win, lvse_cp_ask, (int (*)(void))0, (void (*)(void))0);
         }
         lvsr_cover_ready(i);

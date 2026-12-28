@@ -5,6 +5,8 @@ import os, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+COVER = cdefs.defines(os.path.join(ROOT, 'patch', 'libsrc.h'), ['LS_COVER_POLLS', 'LS_COVER_MS'])
+COVER_POLLS, COVER_MS = COVER['LS_COVER_POLLS'], COVER['LS_COVER_MS']
 
 
 AP = sibling('albumpage')
@@ -184,12 +186,12 @@ def poll_tests(ctx):
     m = poll_machine(); m.setword(m.cpmem + 12, 3)
     poll(m); tick(m); tick(m)
     expect(tick(m) != RET_REPEAT and n(m)[2] == 1, f'a spinner left after two quiet ticks is cleared ({n(m)})')
-    # the give-up rule: LS_COVER_POLLS (1200) asks of a cover that never lands
+    # the give-up rule: LS_COVER_POLLS asks of a cover that never lands
     m = poll_machine()
-    for _ in range(1200):
+    for _ in range(COVER_POLLS):
         poll(m)
         tick(m)
-    expect(n(m)[0] == 1200 and n(m)[2] == 0, f'1200 asks without the cover: still asking ({n(m)})')
+    expect(n(m)[0] == COVER_POLLS and n(m)[2] == 0, f'last allowed poll still asks for the cover ({n(m)})')
     poll(m); cp_reset(m)
     expect(tick(m) != RET_REPEAT and n(m) == (0, 0, 1), f'the next ask is the give-up: the page clears its spinners, nothing is asked, the poll ends ({n(m)})')
     # a file that lands later: the page asks again (a tile loaded, a gen re-read) and the count starts afresh

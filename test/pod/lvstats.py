@@ -82,6 +82,10 @@ def dash_tests(ctx):
     expect(m.frame() == before, 'releasing bar restores Daily average view')
     # Tap Month segment (right half of segmented control at y = 50 + 52 + 18 = 120, x = 230)
     period = lambda: undo(m.read_cstr(m.word(PSYMS['lst_s'] + 32)))
+    for start, end in ((230, 80), (162, 158)):
+        m.thread = None
+        m.swipe(start, end, 8, y=120)
+        expect(not m.thread and m.frame() == before, f'dragging from Month to Week leaves Week selected ({start}, {end})')
     expect(period() == 'Nov 30 \u2013 Dec 6', f'initial period is current week ({period()!r})')
     m.thread = None
     m.tap_at(230, 120)

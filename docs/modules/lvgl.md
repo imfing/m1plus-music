@@ -87,6 +87,8 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 
 ## Touch
 
+- Home, lists, cards, Queue and Stats check the release target. `lvu_touch_dragged` remembers
+  movement of 10 px on either axis, including a jump on release. Sliders and swipes handle their own drags.
 - `/etc/ts.conf` averages four samples (`dejitter`), and `gt9xx_touch.ko` reports a contact's first frame with
   pressure 1 and 0, which `pthres` drops. So AWTK's positions are late and slow, and a flick starts one sample
   in.
@@ -137,8 +139,7 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
   long list only those within `reach` of the view.
 - An album or Now Playing opens from an item's picture in the same window (`lvs_album`, `lvs_player`, `lvp_play` with
   the page's own way to start the player); `lvs_layers` does their work.
-- A press lights a row or shrinks a grid cover to 96%. A tap must end on the same control.
-  Moving 10 px on either axis cancels taps and holds even if the finger comes back. Swipes can continue.
+- A press lights a row or shrinks a grid cover to 96%. Dragging cancels taps and holds.
   A long press puts a 44 px thumbnail in the sheet header (`lvm_head`).
 - `lvl_cover_ready` tracks the last 32 covers. Visible placeholders fade to the picture over 120 ms. Covers
   decoded off screen or while [scrolling](#scrolling) faster than `LVL_FAST` appear immediately.
@@ -310,9 +311,9 @@ The Albums, album, Artists, Songs and Playlists pages take the [library source](
   or the empty, failed or offline text.
 - The page's work callback looks at `gen` every `LS_GEN_MS`: the list is read again when `gen_rows` (or the
   Downloaded list's `dl_rows`) moved and the page is at rest, else the rows are repainted.
-- Covers come from `src->cover`, polled every `LS_COVER_MS` for up to `LS_COVER_POLLS` retries per uninterrupted
-  batch. Artists, Albums, Songs and album detail show a spinner for pending covers. Playlists show one
-  until the first mosaic tile is available. Missing or timed-out pictures leave a static placeholder.
+- `lsrc_cover_wait` schedules retries every `LS_COVER_MS` up to `LS_COVER_POLLS` per batch.
+  Pending covers show a spinner until arrival or timeout. Playlists recheck one cached mosaic per
+  idle tick and keep partial artwork until its keys change.
   A row's marks are `ls_marks_px`'s pictures (`lvl_item.marks`). Offline rows are dim.
 - A play goes through `so_play_src`; "Download to Play?" is asked from the next tick (`lsrc_confirm`), and
   `lsrc_menu` keeps the dialog's touches from the page.
@@ -381,7 +382,8 @@ page's own.
 - A show: cover tint, Latest Episode pill, description and category/author. Episodes aligns with the cards at x=16. Show cards (`LVL_CARDS`) fit date, badges, up to four lines of title and summary, action pill (`LVL_ITEM_PILL`) and `"..."` in 113–173 px. Previews use 75–135 px. All Episodes keeps a fixed pitch for large archives.
   A subscription with no archive fetches it first, its row counting.
 - Titles and notes can wrap between Chinese characters. Opening and closing punctuation stay with the adjacent text.
-  Reloading an episode lays out both again. Notes use the same breaks for scrolling and drawing, including a single paragraph up to 4096 bytes.
+  Reloading lays out both again. Notes support 4096-byte paragraphs. Drawing starts near the viewport
+  using up to 64 line positions saved during layout.
 - All Episodes: compact navbar title (`LVL_COMPACT`) with the complete `LVL_CARDS` list. The Filter holds for it and the show's page.
 - Episode (`LVL_EPISODE`): optional cover and tint (`ep_cover`), date and badges, title (5 lines max), tappable 32 px show row (`LVL_HEAD`), solid action pill with progress ring, notes and navbar `"..."` for Save, Mark, Play and Remove Download. Episode art replaces show art in place.
 - All Shows and Subscriptions: rows of cover, title and caption, a held one the show sheet.

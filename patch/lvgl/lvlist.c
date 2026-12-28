@@ -44,6 +44,7 @@
 #define NOTES_PX 16
 #define NOTES_GAP 14
 #define NOTES_LEAD 4 /* between its lines */
+#define NOTES_MARKS 64
 #define NOTES_W (LVU_W - 2 * SG_HDR_X)
 /* Episode detail layout constants matching patch/pcdetail.h (LVGL side does not include stock headers). */
 #define PD_X 16
@@ -109,6 +110,11 @@ static struct {
     int ep_lines, ep_show_y, ep_pill_y; /* LVL_EPISODE: title lines and block tops */
     char ep_title[PD_TITLE_LINES][128];
     int notes; /* and of the text under the items, its gap included */
+    const char *marked_notes; /* some pages replace a hint on lvl_redraw alone */
+    int nmarks;
+    struct {
+        int y, byte;
+    } note_marks[NOTES_MARKS]; /* note line starts, including any preceding paragraph gap in y */
     lv_image_dsc_t art[ARTS], pic, ep_pic;
     const lv_image_dsc_t *chev;
     int arts;
@@ -417,7 +423,8 @@ static int collapse_at(void) {
                              : SG_COLLAPSE;
 }
 
-/* Measure all paragraphs for layout, or draw through the last visible line. */
+/* Layout indexes whole lines about one stride apart, even for very long lyrics.
+ * Drawing starts at the last indexed line at or above the viewport. */
 static int notes_walk(lv_layer_t *l, int y0) {
     const char *p = lst.m->notes;
     const lv_font_t *font = lvu_font_of(NOTES_PX);
@@ -426,7 +433,19 @@ static int notes_walk(lv_layer_t *l, int y0) {
     unsigned col = lst.m->head == LVL_EPISODE ? (lvu_host.light ? 0x3C3C43 : 0xD0D0D4) : lvu_pal.text2;
     lv_text_align_t align = lst.m->head == LVL_EPISODE ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
     char line[256];
-    while (p && *p) {
+    int stride = 0, next = 0;
+    if (!p) return 0;
+    if (l) {
+        int i = p == lst.marked_notes ? lst.nmarks : 0;
+        while (i && y0 + lst.note_marks[i - 1].y > VIEW_Y) --i;
+        if (i) {
+            y = lst.note_marks[i - 1].y;
+            p += lst.note_marks[i - 1].byte;
+        }
+    } else {
+        stride = next = (int)lv_strlen(p) / NOTES_MARKS + 1;
+    }
+    while (*p) {
         int n;
         if (l && y0 + y >= LVU_H) break;
         if (*p == ' ') {
@@ -438,8 +457,14 @@ static int notes_walk(lv_layer_t *l, int y0) {
             ++p;
             continue;
         }
-        n = lvu_break(line, sizeof line, p, NOTES_PX, nw);
         y += gap;
+        if (!l && p - lst.m->notes >= next && lst.nmarks < NOTES_MARKS) {
+            int byte = (int)(p - lst.m->notes);
+            lst.note_marks[lst.nmarks].byte = byte;
+            lst.note_marks[lst.nmarks++].y = y;
+            next = byte + stride;
+        }
+        n = lvu_break(line, sizeof line, p, NOTES_PX, nw);
         if (l && y0 + y + font->line_height > VIEW_Y && y0 + y < LVU_H)
             lvu_put_text(l, line, nx, y0 + y, nw, font->line_height, NOTES_PX, col, align, 1);
         y += font->line_height;
@@ -534,6 +559,8 @@ static void lay_out(void) {
     }
     lst.secy[s] = y;
     lst.notes = 0;
+    lst.nmarks = 0;
+    lst.marked_notes = m->notes;
     if (m->notes && *m->notes) {
         int nh = notes_walk(NULL, 0);
         if (nh) y += lst.notes = nh + (m->head == LVL_EPISODE ? 0 : NOTES_GAP);

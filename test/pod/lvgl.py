@@ -3844,6 +3844,15 @@ def queue_use_tests(ctx):
     """A row plays, Shuffle, Repeat, Clear, the held row's sheet, the player moving on."""
     expect = ctx.expect
     m = queued(); n = qn(m); expect(n == 10, f'Up Next is what follows the playing track ({n})')
+    def release_away(x, end, y):
+        m.point('down', x, y); m.tick(3)
+        m.point('up', end, y); m.tick(20)
+    release_away(260, 100, 152)
+    expect(qn(m) == n, 'a release away from Clear without a move sample keeps the queue')
+    release_away(100, 235, qrow(2))
+    expect(m.play_pos == 1 and qn(m) == n, 'a horizontal flick without a move sample does not play the row')
+    release_away(O['QP_CLEAR_X'] + 2, O['QP_CLEAR_X'] - 2, 152)
+    expect(qn(m) == n, 'even a short slip off the Clear button cancels the tap')
     m.tap_at(100, qrow(2)); m.settle(); m.tick(20)
     expect(m.play_pos == 4 and qn(m) == 7 and qup(m), f'a tap on a row plays it and the page stays ({m.play_pos}, {qn(m)})')
     m.tap_at(100, qrow(0) - 0); m.settle(); m.tick(20); expect(m.play_pos == 5, f'the next tap counts from the new place ({m.play_pos})')

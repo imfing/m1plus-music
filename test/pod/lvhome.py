@@ -127,6 +127,8 @@ def open_tests(ctx):
 def tap_tests(ctx):
     """What a tap on LVGL Home does."""
     expect = ctx.expect
+    m = shown(); seen = m.contact([80, 130, 180, 230, 80], [291] * 5)
+    expect(not windows(seen), 'a horizontal drag returning to its start does not open Cover Flow')
     m = shown(); seen = m.tap_at(150, 291); expect(windows(seen) == ['m1plus_lvgl'], f'the first row: Cover Flow ({windows(seen)})')
     m = shown(); seen = m.tap_at(150, 343); expect(windows(seen) == ['m1plus_lvgl'], f'the second: Albums ({windows(seen)})')
     m = shown(); still = m.frame(); seen = m.contact([150] * 3, [291, 270, 240]); m.settle(); expect(not windows(seen) and m.frame() != still, 'a drag scrolls and opens nothing')
@@ -226,6 +228,9 @@ def hold_tests(ctx):
     expect = ctx.expect
     def held(at=PIN_B, **kw):
         m = shown(**kw); m.point('down', *at); m.tick(45); return m
+    m = shown(); m.contact([155, 175, 155], [60] * 3, lift=False); m.tick(45)
+    expect(not menu(m), 'a horizontal drag over a pin cancels its long press')
+    m.point('up', *PIN_B); m.settle()
     m = held(); m.settle(); top = H - 8 - (14 + 56 + len(menu(m)) * 44 + 6)
     expect(menu(m)[:3] == ['Play', 'Shuffle', 'Unpin Album'] and abs(cover_box(m, 1)[1] - (top + 26)) <= 4, f'a pin shows its rounded thumbnail in the sheet header ({menu(m)}, {cover_box(m, 1)}, top={top})')
     m.point('up', *PIN_B); m.settle(); expect(menu(m), 'which stays when the finger leaves')
