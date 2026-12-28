@@ -192,8 +192,8 @@ Buttons; `ACT_KEYLOCKSET`, arg 0 = Off, else stock's mode), Tap to Wake (Off, Si
 `ACT_TAPWAKESET`, arg 0..2) and Auto-Shutdown (`ACT_SHUTDOWNSET`,
 arg = stock's word 0..7).
 
-`m1plus.c` wires the actions like Display's. Every value is read by `page_refresh`, on open and on
-every `EVT_WINDOW_TO_FG`, so a change made by the Control Center tile or on stock's pages shows when
+`m1plus.c` wires the actions like Display's. Every value is read when the page is drawn and when it
+comes to the front, so a change made by the Control Center tile or on stock's pages shows when
 the page returns. The Auto-Standby switch also refreshes at once, because it can turn Auto-Shutdown
 off. The state words are checked against the dynsym; `keyspower.c` calls nothing of stock but
 `write_int_config` and `reset_poweroptions_timer`. The handlers' stores, saves and calls, the key

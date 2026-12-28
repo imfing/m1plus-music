@@ -85,6 +85,7 @@ figure { break-inside: avoid; break-before: avoid; }   /* a figure stays with th
 figure.shots { margin: 10pt 0 12pt; }
 figure.shots img { vertical-align: top; width: 1.5in; margin-right: 0.14in; border-radius: 8px; }
 figure.shots img.wide { width: 2.25in; }
+figure.shots img.light { box-sizing: border-box; border: 0.5pt solid #B4BABE; }
 figure.shots figcaption { font-size: 8.5pt; color: #6E6E6E; margin-top: 4pt; }
 
 /* Styled 2:3 device screen placeholder */

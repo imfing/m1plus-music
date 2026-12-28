@@ -264,6 +264,31 @@ def icon_fetch_tests():
         expect('icon fetch refuses a required glyph the tarball lacks', refused and not os.path.exists(os.path.join(svg, 'typo.svg')))
 
 
+def manual_art_tests():
+    """Missing artwork and simultaneous first downloads by the manual's shot workers."""
+    from concurrent.futures import ThreadPoolExecutor
+    from PIL import Image
+    with patch.object(sys, 'path', [os.path.join(ROOT, 'tools', 'preview'), *sys.path]), tempfile.TemporaryDirectory() as td:
+        import manual_sample as sample
+        with patch.object(sample, '_root', return_value=td), patch('urllib.request.urlopen', side_effect=OSError('offline')):
+            for kind, key in [('podcast', 'radiolab'), ('book', 'Pride and Prejudice')]:
+                cover = sample.media_cover(kind, key)
+                expect(f'offline {kind} has a drawable cover', cover.mode == 'RGB' and cover.width == cover.height > 0)
+
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / 'cover.png'
+        data = io.BytesIO(); Image.new('RGB', (2, 2), 'blue').save(data, 'PNG')
+        ready, replace = threading.Barrier(2), os.replace
+        def publish(src, dst):
+            ready.wait(timeout=5)   # both writers have finished their temporary files
+            replace(src, dst)
+        with patch('urllib.request.urlopen', side_effect=lambda *a, **kw: io.BytesIO(data.getvalue())), \
+                patch('os.replace', publish), patch('time.sleep'), ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(sample._download, str(path), 'https://example.com/cover.png') for _ in range(2)]
+            expect('concurrent downloads both succeed', all(job.result() == str(path) for job in jobs))
+        expect('one complete cached cover and no temporary files', path.read_bytes() == data.getvalue() and list(Path(td).iterdir()) == [path])
+
+
 def fast_uc_tests():
     """fast_uc.c ABI guard and memory-hook fault propagation (standalone Unicorn, no firmware needed)."""
     import ctypes
@@ -412,6 +437,7 @@ def main():
         except ValueError: refused = True
         expect(f'autotime refuses a changed byte at {a:#x} and writes nothing', refused and bytes(img) == before)
     icon_fetch_tests()
+    manual_art_tests()
     workflow_tests()
     fast_uc_tests()
     print(f'{ok} passed, {fail} failed')

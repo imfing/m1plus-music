@@ -3,8 +3,8 @@
 **Sources:** `patch/palette.c`, `patch/palette.h`, `tools/palette.py` (the model),
 `tools/palette_audit.py`, `tools/pod.py` (`STYLE_COLOR`, `IMAGE_ADD`, `STYLE_GRADIENT`,
 `LIGHT_PINS`), `patch/offsets.inc` (`ROLE_*`, `ACC_*`, `LIGHT_*`).
-The user picks a system accent colour and a page background (Black, Tinted, Light or Auto). Both go through **one
-palette layer**: every colour the painter gets passes `pal_map(colour)`, which knows the
+The user picks a system accent colour, a page background (Black, Light or Auto) and whether the accent
+tints it (Tinted). All go through **one palette layer**: every colour the painter gets passes `pal_map(colour)`, which knows the
 background and the accent. Black + Neutral is the identity: every hook is a pass-through and the
 device renders as stock. Based on q2-pod's Light Mode and accents.
 
@@ -15,19 +15,21 @@ the modded default theme ([theme](theme.md)).
 ## Settings
 
 Settings > Appearance (a link row, glyph `palette`) opens `m1plus_appearance`: a **Background** row
-(`ACT_BG` 46) above an **Accent** row (`ACT_ACCENT` 48).
+(`ACT_BG` 46), an **Accent** row (`ACT_ACCENT` 48) and a **Tinted** switch (`ACT_TINT` 232).
 
 | File (`/mnt/data/m1plus/`) | Values |
 |---|---|
 | `appearance-accent` | one digit 0..6 (Neutral, Red, Orange, Green, Teal, Purple, Champagne); anything else or missing is Neutral |
-| `appearance-background` | `0` Black, `1` Tinted, `2` Light, `3` Light Auto; others Black |
+| `appearance-background` | `0` Black, `2` Light, `3` Light Auto; others Black. A `1` (Tinted, up to 1.13) reads as Black with Tinted on |
+| `appearance-tinted` | `1` on, `0` off; missing is off, or on while the background file still holds `1` |
 
 - The Accent picker `m1plus_accent` has one check row per accent with a round swatch (`pod_sw<i>`;
   Neutral `#EEEEEC`). A tap calls `pal_accent_set`: saved atomically, applied at once. A failed save
   changes nothing. The swatches are never flipped or tinted.
-- The Background picker `m1plus_background` offers Black, Tinted, Light and Auto (Light 07:00 to
+- The Background picker `m1plus_background` offers Black, Light and Auto (Light 07:00 to
   18:59 by the device clock, else Black).
-- Both files are written through `home_write_atomic`.
+- The Tinted switch calls `pal_tint_toggle`. It is off by default and does nothing under Neutral.
+- The files are written through `home_write_atomic`.
 
 ## Accents
 
@@ -65,6 +67,7 @@ about 10. On the pressed card tint the lowest is Purple 3.61.
 | `pal_accent_set(i)`, `pal_accent_saved()` | the setter (0..6, atomic, applies at once; -1 on a bad index or failed save) and the saved index |
 | `pal_accent_color(i)`, `pal_fill()` | an accent as a colour word (swatches); the fills' colour now |
 | `pal_bg_mode()`, `pal_bg_set()`, `pal_light()`, `pal_tone()` | the background setting; the cover-tinted pages' tone |
+| `pal_tinted()`, `pal_tint_saved()`, `pal_tint_toggle()` | Tinted in effect (it needs an accent); the saved switch; its setter |
 | `ui_ink(c)`, `ui_fill_color(canvas, c)` | the payload's own drawing: `pal_map` unless inactive or clear (alpha 0) |
 
 `tools/palette.py` is the Python model (`map_colour(c, bg, ac)`, `role`, `render_image`, the name
@@ -174,7 +177,8 @@ lyrics, the Wi-Fi bars and spinner, the stock pages' 40 px icons, the EQ cards' 
 
 ## Background
 
-**Black** is the default. **Tinted** washes dark neutrals with the accent (`pal_wash`, model `wash`).
+**Black** is the default. The **Tinted** switch washes dark neutrals with the accent (`pal_wash`, model
+`wash`); in Light, LVGL's pages take pale surfaces of the accent.
 
 - In `pal_map`, after the role step, a dark neutral colour (channels within `LIGHT_SPREAD`, none
   above `ACC_DARK`) takes `ACC_WASH` (12 %) of the accent: page black becomes for example Teal
@@ -182,7 +186,7 @@ lyrics, the Wi-Fi bars and spinner, the stock pages' 40 px icons, the EQ cards' 
   `mix(tinted surface, accent, 22 %)`.
 - Images in `TINT_SURFACE` get the same per-pixel wash. Covers (names with `/` or `:`), `KEEP` and
   the exempt windows do not. The black fades `np_tint`, `np_scrim`, `ah_tint` are not tinted.
-- Tinted + Neutral is Black: Tinted needs an accent.
+- Tinted needs an accent: with Neutral it changes nothing.
 - **Cover-tinted pages are left by window, not by colour.** While the top main window is Now
   Playing, the idle lyrics page, the Daily Mix page, an album page showing a tone, or a Show page,
   the wash applies to no colour (`pal_cover_page`). The accent roles and images still apply. A

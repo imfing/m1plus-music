@@ -48,7 +48,7 @@ Entering pushes `K_CF` over the main menu or the Music menu. Its list is the sto
   cycle walk). A list of another size than the sorted copy keeps the stock order.
 - **Start:** `ipcf_start` follows Settings > Library > Cover Flow > **Start At**
   ([coverflow](coverflow.md) "Shelf"): the playing track's album (its album key, else its album
-  name, as the full-screen page's `find_playing`), the last position, or the first album.
+  name, as the full-screen page's `lcf_find_playing`), the last position, or the first album.
 - **Last position:** the album the shelf stops on (`ipcf.centre`, from the tick and the paint) is
   saved when the screen closes, in the full-screen page's `coverflow-position` file, so either shelf
   opens where the other was left.

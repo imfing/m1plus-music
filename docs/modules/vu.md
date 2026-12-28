@@ -113,7 +113,7 @@ cells are the Vinyl page's `VN_*`.
 - **Entries.** `vupage_open()` and `vupage_open_idle()` (`patch/entries.h`) return 0 once the page is up
   (or already open) and -1 when it could not open. The Display Mode row calls the first (`lvp_more_act`);
   the Idle Display dispatcher (`lvp_idle`) calls the second.
-- **The mark.** `vp_watch` keeps `VU_FILE` (holding `VU_MAGIC`, `vp_mark`) in step with "in front and lit", acting only on a change: `vp_begin`, `vp_work`, `vp_front` and `vp_wake` call it; `vp_dark`, `vp_park` and `EVT_WINDOW_TO_BG` `unlink` it (a window such as the lock screen
+- **The mark.** `vp_watch` keeps `VU_FILE` (holding `VU_MAGIC`, `vp_mark`) in step with "in front and lit", acting only on a change: `vp_begin`, `vp_work`, `vp_front` and `vp_wake` call it; `vp_dark`, `vp_suspend` and `EVT_WINDOW_TO_BG` `unlink` it (a window such as the lock screen
   can cover the page as the screen goes dark, and no tick runs behind it), the first lit `vp_work` creates it
   again before `vp_update`; `vp_end` `unlink`s it. A mark that cannot be created is tried again by the next
   call. A new mark holds only the magic, which reads as no

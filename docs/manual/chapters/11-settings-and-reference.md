@@ -6,7 +6,7 @@ Find any setting quickly, configure General options, review every special file a
 
 Open **Extras → Settings**, then follow the path below. Grey text on the right side of each row shows the current value. **All System Settings** at the bottom opens Shanling's full stock settings list (including Firmware Update, Regulatory, Format Storage and Factory Reset). Click any blue label below to jump straight to its section:
 
-<!-- callouts: settings | Back to previous page @ 10,54 | Jump to Now Playing -> 03-playback-and-queue.md @ 310,54 | Wi-Fi -> 10-connectivity-display-power.md#wi-fi @ 20,114 | Bluetooth -> 10-connectivity-display-power.md#bluetooth @ 302,166 | Network Services -> 10-connectivity-display-power.md#airplay-dlna-and-synclink @ 20,218 | Home Screen -> 02-home-and-control-center.md#customize-home-and-extras @ 302,290 | Library -> 04-browse-your-music.md @ 20,342 | Now Playing -> 03-playback-and-queue.md @ 302,394 | Playback & EQ -> 07-equalizer-and-audio.md @ 12,445 -->
+<!-- callouts: settings | Back to previous page @ 10,54 | Jump to Now Playing -> 03-playback-and-queue.md @ 310,54 | Wi-Fi -> 10-connectivity-display-power.md#wi-fi @ 20,114 | Bluetooth -> 10-connectivity-display-power.md#bluetooth @ 302,166 | Network Services -> 10-connectivity-display-power.md#airplay-dlna-and-synclink @ 20,218 | Home Screen -> 02-home-and-control-center.md#customize-home-and-extras @ 302,290 | Library -> 04-browse-your-music.md @ 20,342 | Now Playing -> 03-playback-and-queue.md @ 302,394 | Playback & EQ -> 07-equalizer-and-audio.md @ 12,438 -->
 
 | To change… | Open Settings → |
 |---|---|
@@ -14,14 +14,14 @@ Open **Extras → Settings**, then follow the path below. Grey text on the right
 | AirPlay, DLNA, SyncLink or Wi-Fi Transfer | **Network Services** |
 | Main menu, Extras, Daily Mix, Recent Albums or the Listening Stats card | **Home Screen** (**Main Menu**, **Sections**, **Extras**) |
 | Pull-down tiles and labels | **Appearance → Control Center** |
-| Library scan, covers, artist photos, Split Artists/Genres, Index Rail, Cover Flow | **Library** |
+| Library scan, covers, artist photos, Split Artists/Genres, Use Sort Tags, Index Rail, Cover Flow | **Library** |
 | Listening Stats (recording, View Stats), Podcast discovery, Auto-Delete Played or Scrobbling | **Library → Listening Stats / Podcasts / Scrobbling** |
-| Display modes, Idle Display, Lyrics size, Cover Shrink or Center Info | **Now Playing** |
+| Display modes, Idle Display, Lyrics size, Cover Shrink, Status Bar or Center Info | **Now Playing** |
 | Bass, Treble, Equalizer or AutoEq presets | **Playback → EQ** |
 | Play Mode, Crossfade, Gapless, Continue Playing, Volume & Sound or Output | **Playback → Playback Settings** |
 | Brightness, timeout, Lock Screen, Rotation or LED Light | **Display** |
-| Button Lock, Tap to Wake, Hold to Seek, Auto-Shutdown or Car Mode | **Buttons & Power** |
-| Background, Accent colour or Control Center | **Appearance** |
+| Button Lock, Tap to Wake, Hold to Seek, Swipe Up for Home, Auto-Shutdown or Car Mode | **Buttons & Power** |
+| Light or dark Background, Accent colour, Tinted or Control Center | **Appearance** |
 | Battery Percentage, Charge Limit or Battery History | **Battery** |
 | About, Software Update, Date & Time, Keyboards or Language | **General** |
 

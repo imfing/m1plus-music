@@ -101,7 +101,7 @@ def _root():
 def _download(path, url, headers=None, params=None):
     """Fetch url once into path (an image, written atomically; a page that is not an image is refused), pausing a second after a
     download. Returns path, or None offline or on any failure."""
-    import io, os, time, urllib.request
+    import io, os, tempfile, time, urllib.request
     from PIL import Image
     if os.path.isfile(path): return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -111,8 +111,13 @@ def _download(path, url, headers=None, params=None):
         Image.open(io.BytesIO(data)).load()
     except (OSError, ValueError):
         return None
-    with open(path + '.part', 'wb') as f: f.write(data)
-    os.replace(path + '.part', path)
+    # Several shot workers can miss the same cache entry before any of them publishes it.
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, 'wb') as f: f.write(data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
     time.sleep(1)
     return path
 
@@ -194,6 +199,15 @@ def art_image(kind, key):
     flat = Image.new('RGBA', im.size, (255, 255, 255, 255)); flat.alpha_composite(im)
     w, h = flat.size; n = min(w, h)
     return flat.crop(((w - n) // 2, (h - n) // 2, (w - n) // 2 + n, (h - n) // 2 + n)).convert('RGB')
+
+
+def media_cover(kind, key):
+    """A book or podcast cover, with the same stand-in on every page if the download fails."""
+    im = art_image(kind, key)
+    if im is not None: return im
+    from preview_icons import sample_cover
+    colours = ((62, 115, 162), (177, 87, 68), (48, 134, 121), (130, 88, 153), (187, 137, 61))
+    return sample_cover(colours[sum(key.encode()) % len(colours)], 600).convert('RGB')
 
 
 def cover_by_rgb():

@@ -204,7 +204,7 @@ also flips pages. It opens on the last page visited (`lvcc.last_page`, memory on
 power-on).
 
 - **Page 1** (`vcc_draw_page1`): 4×2 tile grid and the frosted brightness capsule (`VCC_BL_*`,
-  `lvcc_apply_bright` updating `LIGHTNESS`, `toolSetBackLight`, and saving on release via
+  `lvset_brightness` updating `LIGHTNESS`, `toolSetBackLight`, and saving on release via
   `LVCC_BRIGHT_END`).
 - **Page 2** (`vcc_draw_page2`, refreshed by `lvcc_refresh_media` every `LVCC_POLL_MS` 500 ms in
   `lvcc_work`, redrawing only when `lvcc_sig` changes):

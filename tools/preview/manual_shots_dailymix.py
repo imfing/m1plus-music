@@ -1,37 +1,37 @@
-"""Manual shots, Daily Mix (chapter 2): the Home section and the Daily Mix page (tools/preview/preview_manual.py). Drawn by
-preview_dailymix.py / preview_dmpage.py with the manual's sample library (manual_sample.py); the mix is a hand-picked set of sample songs."""
-import manual_sample as M
+"""Manual shots, Daily Mix (chapter 2): the Home section and the Daily Mix page (tools/preview/preview_manual.py). Real frames of the build
+(manual_frames.py); the mix is a hand-picked set of the sample library's songs."""
+import manual_frames as F, manual_sample as M
+from manual_frames import live
+from manual_shots_home import home
 
 ALB = {a[0]: a for a in M.ALBUMS}
 ARTISTS = ['Miles Davis', 'Radiohead', 'Fleetwood Mac']
-TONES = [ALB['Kind of Blue'][4], ALB['OK Computer'][4], ALB['Rumours'][4]]
-# (album, track index, favourite): the mix's songs in play order
-PICKS = [('Kind of Blue', 2, True), ('OK Computer', 2, False), ('Rumours', 0, True), ('Blue', 4, False), ('Abbey Road', 2, False),
-         ('Random Access Memories', 2, True), ('The Dark Side of the Moon', 1, False), ('Nevermind', 2, False), ("What's Going On", 0, False),
-         ('Pet Sounds', 1, True)]
-SONGS = [(ALB[al][5][i][0], ALB[al][1], ALB[al][4], fav) for al, i, fav in PICKS]
+TONES = [ALB[n][4] for n in ('Kind of Blue', 'OK Computer', 'Rumours')]
+# (album, track index): the mix's songs in play order
+PICKS = [('Kind of Blue', 2), ('OK Computer', 2), ('Rumours', 0), ('Blue', 4), ('Abbey Road', 2), ('Random Access Memories', 2), ('The Dark Side of the Moon', 1),
+         ('Nevermind', 2), ("What's Going On", 0), ('Pet Sounds', 1)]
 
 
-def _bar_track():
-    title, artist, _album, rgb, _len, _pos = M.NOW
-    return title, artist, rgb
+def mix(m):
+    """Today's mix and its card art on the card."""
+    import harness, pod_dailymix as X, pod_mix
+    D = harness.sibling('dailymix'); rows = [m.by[a][1][i] for a, i in PICKS]; seed = 0x0badf00d
+    m.fs[D.MIX] = D.mix_file(tones=[X.tone_prep(t) for t in TONES], names=ARTISTS, paths=[m.read_cstr(m.word(r + harness.O['REC_PATH'])) for r in rows], aseed=seed)
+    art = X.art([X.tone_prep(t) for t in TONES], seed)[0]; m.fs[D.ART] = pod_mix.dump_art([X.rgb565(px) for row in art for px in row], seed)
+    m.wall = D.WALL
 
 
-def daily_mix_home(c):
-    """Home scrolled down to the Made for You card, the Recently Played shelf below it, the mini player over the page."""
-    import preview as P, preview_dailymix as PD
-    s = PD.side(c.work)
-    shelf = [(a[0], a[1], a[4]) for a in (ALB['Blue'], ALB['Thriller'], ALB['Nevermind'], ALB['Pet Sounds'], ALB['The Dark Side of the Moon'], ALB['Abbey Road'])]
-    page = P.minibar_page(s, *_bar_track(), shelf=(shelf,), daily=PD.section_image(s, TONES, names=ARTISTS), scroll=300)
-    return c.bar(page)
+@live
+def daily_mix_home(h):
+    """Home scrolled down to the Made for You card."""
+    m = home(h, mix=mix); F.drag(m, 380, 150); return F.rest(m)
 
 
-def daily_mix(c):
-    """The Daily Mix page scrolled so the buttons and the song list are in view."""
-    import preview_dailymix as PD, preview_dmpage as DP, pod_dailymix as D
-    s = PD.side(c.work)
-    page = DP.page_image(s, TONES, songs=SONGS, off=D.DP_ROWS_Y - 190, updated='Updated today')
-    return c.bar(page.crop((0, 30, 320, 480)))
+@live
+def daily_mix(h):
+    m = home(h, mix=mix, recent=()); X = h.sibling('lvmix')
+    m.windows['m1plus_lvgl'] = X.OVER; m.call(h.PSYMS['dailymix_home_tap'], a0=0, count=X.H.BIG); m.top_main = X.OVER; F.rest(m)
+    F.drag(m, 380, 260); return F.rest(m)
 
 
 SHOTS = {'daily-mix-home': daily_mix_home, 'daily-mix': daily_mix}

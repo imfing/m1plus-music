@@ -6,13 +6,14 @@ The moment you tap a song, Now Playing puts cover art, lyrics, technical file de
 
 Open **Now Playing** by tapping the mini player's cover on Home, or tapping the waveform Now Playing button in any page's top-right bar. The background softly tints to match the album cover.
 
-<!-- callouts: now-playing | Tap top bar to go back @ 176,43 | Swipe for lyrics & details -> #lyrics-track-details-and-cover-lookup @ 292,180 | Favourite & more options -> #track-album-and-playlist-action-menus @ 290,357 | Progress bar (drag to scrub) @ 30,392 | Shuffle -> #playback-transitions-continue-playing-and-sleep-timer @ 32,462,b | Previous @ 95,466,b | Play / Pause @ 160,466,b | Next @ 225,466,b | Queue -> #queue @ 288,462,b -->
+<!-- callouts: now-playing | Tap top bar to go back @ 176,18 | Swipe for lyrics & details -> #lyrics-track-details-and-cover-lookup @ 300,180 | Favourite & more options -> #track-album-and-playlist-action-menus @ 300,350 | Progress bar (drag to scrub) @ 22,388 | Shuffle -> #playback-transitions-continue-playing-and-sleep-timer @ 32,462,b | Previous @ 95,466,b | Play / Pause @ 160,466,b | Next @ 225,466,b | Queue -> #queue @ 288,462,b -->
 
 - **Transport & Cover Shrink:** Tap the centre button to pause or resume, and the side buttons to skip tracks. By default the artwork shrinks gently while paused and springs back on resume (**Settings → Now Playing → Cover Shrink**).
 - **Precision scrubbing:** Drag along the progress bar to seek; the bar thickens under your finger and the timestamps update live so you know exactly where you will land.
-- **Quick return:** Tap the bar at the top of Now Playing to return to the previous page (a one-time tip highlights this on first use).
+- **Quick return:** Tap the bar at the top of Now Playing, or pull the page down, to return to the previous page (a one-time tip points out the bar on first use).
 - **Center Info:** Between the elapsed and remaining times, show the page dots (default), **Track Position** (such as `5/10`, hidden for single-track queues) or **Audio Quality** (such as `FLAC 16/44.1` or `MP3 320 kbps`, with Hi-Res and DSD highlighted in gold). Configure this in **Settings → Now Playing → Center Info**; page dots still appear briefly after each swipe.
-- **More options (`…`):** Open playback options, **Look up album**, **Look up artist** (opens the server's album/artist for Subsonic streams), **Display Mode** (see [Display Modes & Pod](06-display-modes-and-pod.md)) and **More** (**Sleep Timer** and **Cover & Lyrics**).
+- **Status Bar:** Off by default, so the page has the whole screen. Turn on **Settings → Now Playing → Status Bar** to keep the time and battery at the top.
+- **More options (`…`):** The menu has two pages. The first holds **Look up Album**, **Look up Artist** (the server's album/artist for Subsonic streams), **Add to Playlist**, **Display Mode** (see [Display Modes & Pod](06-display-modes-and-pod.md)) and **Sleep Timer**. Swipe left for **Playback Speed**, **AB Repeat**, **Cover & Lyrics**, **Get Info** and **Delete**.
 
 ## Lyrics, track details and cover lookup
 
@@ -20,11 +21,11 @@ Swipe left across the album cover to open **Lyrics** (or episode/book notes for 
 
 <!-- shots: lyrics, np-details, cover-lookup:Cover & Lyrics Lookup | From left: Synchronized lyrics, scrollable Track Details, and online Cover & Lyrics lookup. -->
 
-- **Synced & plain lyrics:** Lyrics come from a `.lrc` file beside the track or, when there is none, from the lyrics saved in the track's own tags (MP3, FLAC and M4A files); a `.lrc` file always wins. Files that time each word (Enhanced LRC) light up word by word. Timed lyrics scroll automatically in time with the music, highlighting the active line. Lyrics without timestamps (a plain-text `.lrc` or untimed tag lyrics) display from the top as a scrollable page. Tap the expand button at the bottom right of the lyrics view for full-screen lyrics; tap anywhere to return.
+- **Synced & plain lyrics:** Lyrics come from a `.lrc` file beside the track or, when there is none, from the lyrics saved in the track's own tags (MP3, FLAC and M4A files); a `.lrc` file always wins. Files that time each word (Enhanced LRC) light up word by word. Timed lyrics scroll automatically in time with the music, highlighting the active line; tap a line to play from it. Lyrics without timestamps (a plain-text `.lrc` or untimed tag lyrics) display from the top as a scrollable page. Tap the expand button at the bottom right of the lyrics view for full-screen lyrics; tap anywhere to return.
 - **Find Lyrics:** When a song has no lyrics and Wi-Fi is connected, an underlined **Find Lyrics** appears under "No lyrics". Tap it to open **Cover & Lyrics** on its Lyrics tab.
 - **Lyrics Text Size:** Choose **Small**, **Medium** or **Large** (default) under **Settings → Now Playing → Lyrics Text Size**.
 - **Track Details:** Displays format, sample rate, bit depth, bitrate, duration, file size and full path on the card. Drag to scroll; the page resets to the top the next time you open it.
-- **Online Cover & Lyrics lookup:** With Wi-Fi connected, open **Now Playing → … → More → Cover & Lyrics** to search for album artwork (iTunes, [Deezer](https://www.deezer.com), [NetEase Cloud Music](https://music.163.com) and [Kugou](https://www.kugou.com)) and synchronized or plain lyrics ([LRCLIB](https://lrclib.net), or NetEase Cloud Music and Kugou when it has none that fit). Tap a cover to apply it everywhere for that album; tap **Save Lyrics** (or **Replace Lyrics**) to write `<song>.lrc` next to the audio file and show it immediately. (Not offered for podcasts or audiobooks.)
+- **Online Cover & Lyrics lookup:** With Wi-Fi connected, open **Now Playing → …**, swipe to the second page and tap **Cover & Lyrics** to search for album artwork (iTunes, [Deezer](https://www.deezer.com), [NetEase Cloud Music](https://music.163.com) and [Kugou](https://www.kugou.com)) and synchronized or plain lyrics ([LRCLIB](https://lrclib.net), or NetEase Cloud Music and Kugou when it has none that fit). Tap a cover to apply it everywhere for that album; tap **Save Lyrics** (or **Replace Lyrics**) to write `<song>.lrc` next to the audio file and show it immediately. (Not offered for podcasts or audiobooks.)
 
 ## Volume and output controls
 
@@ -43,7 +44,8 @@ Tap the **Queue** button at the bottom right of Now Playing to open the Queue pa
 <!-- shots: queue, queue-history:History (pull down) | From left: Up Next below the playing track, and History revealed by pulling the page down. -->
 
 - **Queue a song, album, playlist or folder:** Open **…** (or touch and hold an item) and choose **Play Next** (plays right after the current song) or **Play After** (appends to the end of the queue). Play Next and Play After are hidden while a folder, stream or Internet Radio is playing.
-- **Edit Up Next:** Drag the handle on the right of any upcoming row to reorder it, or swipe a row left to remove it from the queue (this never deletes the file). Tap **Clear** to remove all songs after the current track; playback then stops after it, even with **Continue Playing** on.
+- **Edit Up Next:** Drag the handle on the right of any upcoming row to reorder it, swipe a row left to remove it from the queue (this never deletes the file) or right to play it next. Touch and hold a row for more actions. Tap **Clear** to remove all songs after the current track; playback then stops after it, even with **Continue Playing** on. An **Undo** banner brings removed or cleared songs back for four seconds.
+- **After a restart:** With **Resume** or **Car Mode** on, the player restores queues of up to 4,096 songs on the card, including Up Next, the Shuffle order and lists from Split Artists or Split Genres. It skips deleted files and leaves out streams and radio.
 - **History:** For local music queues (albums, playlists, Songs, Daily Mix), pull the Queue page down above the playing track to reveal **History**—the songs you already heard, newest closest to the playing track. Tap any history track to play it now (Up Next continues after it), or tap **Clear** on the History header to empty it. (Podcasts, audiobooks and server streams are not kept in History.)
 - **Podcasts and audiobooks:** The queue can be cleared and edited here too; playback stops at the end unless **Repeat All** is on (see [Podcasts & Audiobooks](08-podcasts-and-audiobooks.md)).
 - **Playing a folder:** Pulling the page down shows the folder's earlier tracks instead of History, and your position (such as `5 of 17`) appears next to **Queue**. Row actions and Clear are unavailable during folder playback or DLNA.
@@ -60,15 +62,15 @@ Configure how tracks transition and how playback behaves in **Settings → Playb
 | **Gapless** | Plays consecutive tracks without silence between them. |
 | **Crossfade** | Overlaps the end of one track with the start of the next (1–12 s, default 5 s). **Keep Albums Gapless** (on by default) keeps same-album tracks gapless while crossfading album changes, playlists and shuffle. Not applied to DSD, CUE, podcasts or audiobooks. When consecutive tracks differ in sample rate, the output holds its rate and resamples seamlessly; Track Details displays both rates (e.g. `44.1 → 96 kHz`). |
 | **Folder Skip** | Automatically advances to the next folder when the current folder finishes. |
-| **Resume** | Choose **Off**, **Track** or **Location** to pick where playback resumes after a restart. |
+| **Resume** | Choose **Off**, **Track** to restart the current song, or **Location** to resume at the saved playback time. **Car Mode** always uses the saved time. |
 | **Shuffle (Extras)** | Open **Extras → Shuffle** to shuffle **Songs**, **Albums** or **Folders**. |
-| **Sleep Timer** | Open **Now Playing → … → More → Sleep Timer** (or the Control Center tile) to shut down automatically after 15 minutes to 2 hours. **Time Left** shows remaining hours and minutes. |
+| **Sleep Timer** | Open **Now Playing → … → Sleep Timer** (or the Control Center tile) to shut down automatically after 15 minutes to 2 hours. **Time Left** shows remaining hours and minutes. |
 
 ## Track, album and playlist action menus
 
 | Action | Where to find it |
 |---|---|
-| **Pin Song / Add to Playlist / Favorite / Get Info / Play Next / Play After** | Tap **…** or touch and hold any song row on an album or Songs list. In a playlist, **Remove from Playlist** appears last in red. |
+| **Pin Song / Add to Playlist / Favorite / Get Info / Play Next / Play After** | Tap **…** or touch and hold any song row on an album or Songs list. For the two quickest, swipe the row right (**Play Next**) or left (**Favorite**). In a playlist, **Remove from Playlist** appears last in red. |
 | **Play / Shuffle / Pin Album / Add to Playlist / Play Next / Play After** | Touch and hold an album on Albums, Recently Added, Recently Played or Home pins (on the album page itself, **…** offers the same options plus **Select**). |
 | **Play / Shuffle / Pin Playlist / Add to Playlist / Play Next / Play After** | Touch and hold a playlist on Playlists or Home pins (on the playlist page itself, **…** offers **Edit**, **Clean Up**, **Pin Playlist**, **Add to Playlist**, **Play Next** and **Play After**). |
 | **Search result actions** | Touch and hold any song, album, playlist or artist in Library Search. |

@@ -1,6 +1,6 @@
 # Volume page
 
-**Sources:** `patch/volume.c` (hooks, Key HUD, AWTK fallback), `patch/lvset.c` +
+**Sources:** `patch/volume.c` (hooks, Key HUD), `patch/lvset.c` +
 `patch/lvgl/lvcard.c` (LVGL Volume page), `tools/pod_pages.py` (`VOLUME_PAGE`, `VolumeCard`),
 `tools/pod_ui.py` (`cards_volume`), `tools/pod_settings.py` (`VOLUME_*`), `tools/mod_icons.py`
 (`VOLBAR_*`, `vol_capsule`, `vol_ink`, `VOLHUD_*`), `tools/pod_pins.py` (`VOLUME_PINS`,
@@ -11,40 +11,23 @@ Our own Volume page (`POD_VOLUME_PAGE`, title Volume) replaces stock's full-page
 (`dialog/volume_dialog`) when the status bar is tapped. `open_page(POD_VOLUME_PAGE)` renders it in
 LVGL (`lvset_open` / `lvset_open_rooted` in `patch/lvset.c` + `LVP_VOLUME` capsule slider in
 `patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), forwarding hardware volume keys
-and +/-/slider changes through stock's own handlers. When LVGL cannot open, `m1plus_volume`
-(`patch/volume.c`) serves as AWTK fallback (holding stock's widgets by stock's names and handlers,
-as the [Max Volume page](playset.md#loudness-pages) does), and stock's dialog stays the final
-fallback. The hardware volume keys have their own HUD ([Key HUD](#key-hud)), not stock's strip.
+and +/-/slider changes through stock's own handlers. When it cannot open, stock's dialog does. The hardware volume keys have their own HUD ([Key HUD](#key-hud)), not stock's strip.
 
 ## Page
 
-- **Volume card** (card pieces stacked, 168 px with 12 px padding all round, and a 10 px gap under it in the same list
-  item): the number `pod_volnum` (60 px, the bold face) at the left of the first row with the round
-  minus and plus buttons (`btn_dec`, `btn_add`) at the right; under it the grey line `pod_volinfo`,
-  "Headphones", "Line Out", "USB DAC" or "Bluetooth", plus " · Max 80" while Max Volume is below 100
-  and the output is not Bluetooth (stock does not enforce Max Volume there); below that the bar.
-  Stock's `vol_label` is hidden and insensitive: stock's refresh writes "VOL: 42" into it.
-- **Bar** (x 22 .. 298, 52 px high, y 98): stock's `vol_slider` (0 .. 100) is invisible and keeps the
-  touch and the drag (hit testing ignores `visible`; `dragger_size` 2, so the finger and the fill's
-  edge agree). Over it `pod_volbar`, an insensitive transparent view, is painted in its own
-  `EVT_BEFORE_PAINT` (`vp_paint`) from baked images, decoded once as the page opens
-  (`m1_asset_rgba`) and freed on `EVT_DESTROY`:
-  - `pod_vol_track` and `pod_vol_fill`: 276 x 52 capsules (both ends half circles, radius 26), the
-    track `#3A3A3C`, the fill white. The fill is blitted from x 0 up to `value * 276 / 100`, so its
-    edge is a straight vertical cut clipped by the capsule outline (at low values only a sliver of
-    the left cap). No thumb.
-  - **Max tick**: a 2 px line `#6A6A6E`, 12 px short of the top and bottom, at `max_volume * 276 /
-    100` (centred, kept inside the bar), shortened in the capsule's end caps to the chord at its
-    column less 1 px (`vp_chord`; none if nothing fits), so it never leaves the outline; only while Max Volume is below 100 and the output is not
-    Bluetooth, as the "Max" text.
-  - **Speaker glyph**: `pod_ci_volume` (white) and its black twin `pod_vol_ink`, 24 px, centred 26
-    px from the bar's left end, split at the fill's edge: dark over the fill, white over the track.
-  - The value is `volume`, or `btsource_volume` on Bluetooth. Every refresh invalidates the bar.
-  - A failed decode leaves the bar unpainted (nothing leaks).
+- **Volume card** (`LVP_VOLUME`, 168 px): the number (60 px, bold) at the left of the first row, the round minus and
+  plus buttons at the right; under it the grey line "Headphones", "Line Out", "USB DAC" or "Bluetooth",
+  plus " · Max 80" while Max Volume is below 100 and the output is not Bluetooth (stock does not enforce
+  Max Volume there); below that the bar.
+- **Bar** (276 x 52 at x 22, radius 26): a capsule track with the fill cut straight at `value * 276 / 100`,
+  in the accent, else white (dark in Light). No thumb.
+  - **Max tick**: a 2 px grey line, 12 px short of the top and bottom, shortened in the capsule's end caps so
+    it never leaves the outline. It shows on the same terms as the "Max" text.
+  - **Speaker glyph**: `pod_ci_volume` and its dark twin `pod_vol_ink`, split at the fill's edge.
+  - The value is `volume`, or `btsource_volume` on Bluetooth (`lvs_vol_get`, `lvs_vol_set`).
 - **Second card** (10 px under the first): the generic Settings rows Max Volume (value: the
   number; opens the Max Volume slider page), Equalizer (value: the current EQ name, Off) and Volume
-  & Sound (no value). Their values refresh on `EVT_WINDOW_TO_FG`
-  (`page_refresh`). A tap runs `volpage_go` (from `on_row`, `patch/m1plus.c`), which opens the
+  & Sound (no value). Their values refresh in front. A tap runs `volpage_go` (from `on_row`, `patch/m1plus.c`), which opens the
   target through `pd_open_page` (`patch/pulldown.c`): in front, left alone; in the stack, the windows
   it opened are closed and it is restacked; else it is opened. A page of ours keeps one window.
   The Settings rows for Gain, Max Volume, Equalizer and Volume & Sound (`open_shared`, `patch/m1plus.c`), the
@@ -62,10 +45,9 @@ fallback. The hardware volume keys have their own HUD ([Key HUD](#key-hud)), not
   window in front (its strip keeps stock's behaviour). The Tap for Volume switch (Settings > Buttons &
   Power, `volume-tap`, default on, read at each tap) off makes the tap do nothing, unless stock's
   strip is in front.
-- **Keys:** the hardware volume keys keep working on the page: a wrapper on the window's
-  `EVT_KEY_UP` runs stock's key handler (`RET_STOP` when it stepped).
-- **Refresh:** `volume_showpage` is set to 2, then stock's refresh (`0x47e0c4`) runs, then our number,
-  line and bar are written from the same words: on open, after every change, on `EVT_WINDOW_TO_FG`.
+- **Keys:** the hardware volume keys step the value on the page (`lvs_on_key` on the window's `EVT_KEY_UP`,
+  which returns `RET_STOP`).
+- **Refresh:** the page is read again every `LVSET_POLL_MS` (500 ms), so a change made elsewhere shows.
 
 ## Key HUD
 

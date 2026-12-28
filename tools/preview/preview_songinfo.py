@@ -6,7 +6,8 @@
 import os, struct, sys
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path[:0] = [os.path.join(ROOT, 'test', 'pod'), os.path.join(ROOT, 'tools')]
+sys.path.append(os.path.join(ROOT, 'test', 'pod'))   # (last: it has a datetime.py)
+sys.path[:0] = [os.path.join(ROOT, 'tools')]
 import harness, palette
 from stb_raster import StbFont
 from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3, UC_MIPS_REG_PC, UC_MIPS_REG_RA, UC_MIPS_REG_V0

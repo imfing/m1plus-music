@@ -235,14 +235,12 @@ first 4096 bytes, read once per build or tap.
   `as_fill` in place of `loadLocalClassList(0xff11)`, so the stock query never decides which songs
   show. Delete and Add to Playlist work unchanged on these records (the generic class `0xff11`
   paths).
-- **Play** (pills, a row tap, Shuffle): `so_play_own(cls, list, at, how, open)` copies the page's
-  list into the queue with `REC_CLASS` set to the class, no `loadSongList`.
-  **The queue's class is All Songs (`0xf001`), not `0xff11`**, so Memory Playback resumes after a
-  reboot. The boot resume (`memeory_startplayer`) re-runs the saved class's list query and matches
-  the saved name and path; with `0xff11` that query would run on whatever browsing record the last
-  stock `loadSongList` left (the split name matches no `songer` of a combined field), so nothing
-  would resume. With `0xf001` no browsing record is read. Daily Mix and Shuffle Songs queues do the
-  same.
+- **Play** (pills, a row tap, Shuffle): `so_play_own(list, at, how, open)` copies the page's
+  list into the queue as All Songs (`0xf001`) without calling `loadSongList`. With Resume or Car Mode
+  on, `qsave_restore` restores the [saved queue](queue.md#persisted-queue-patchqsavec-hooks-51---53)
+  in order. If there is no usable snapshot, stock's `memeory_startplayer` can find the track by
+  name and path in All Songs. The artist query (`0xff11`) would rely on the browsing record left
+  by the last `loadSongList`, and a split name may have no matching `songer` field.
 - **Search** (`se_load`): with the setting on (and not Album Artists) the artist list is `as_rows`, so
   a name that occurs only inside another's field is found and a tap opens that name's scoped page.
 - **Look up artist** (`pm_goto(1)`): the artist is the first name of the playing track's
@@ -331,10 +329,9 @@ gives `R&B` and `Soul` with the slash on):
   name field) is dropped from its tag (`gs_names`), the tag's other names stay and a tag left with none
   is the Unknown row's; a raw tag beyond 300 bytes (`GS_TAG_MAX`, what the filter's 1 KB buffer takes
   escaped) names nothing and is not in the Unknown row. An index that leaves no row is an empty page,
-  never the stock rows; Memory Playback resumes the track
-  through the whole library, not the genre list; an Artists page already open keeps its rows until
-  opened again; the splitter is ASCII case folded, so names that differ only in non-ASCII case are two
-  rows.
+  never the stock rows. An Artists page already open keeps its rows until opened again. The splitter
+  folds ASCII case, so names that differ only in non-ASCII case are two rows.
+- **Resume** restores the saved split queue as for Split Artists. Stock's fallback uses All Songs.
 
 ### Key, cache and building
 

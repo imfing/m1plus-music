@@ -40,8 +40,8 @@ name.
 - **Live page**: while a run is alive the 500 ms timer (`cr_tick`, started by Run Now and by the page when it opens during a run)
   refreshes the page (`cardrun_refresh`, a no-op when the page is not open), and once more when the run ends.
   Status and rows follow without a tap.
-- **Rows**: none is dimmed. One row, Run Now, reads `Stop` while a run is alive (`page_refresh` sets its `pod_label` text with
-  `TR`, so it follows each refresh); a tap runs or stops accordingly. View Script and View Log are always tappable.
+- **Rows**: none is dimmed. One row, Run Now, reads `Stop` while a run is alive (`patch/lvset.c`, read
+  again at each refresh); a tap runs or stops accordingly. View Script and View Log are always tappable.
 - **Status**: `Running m:ss` (the pid file names a live process, `kill(pid, 0)`; the time is now minus the pid file's mtime, `statx`,
   never negative), `No Script` (no `/mnt/mmc/m1plus-run.sh`), `Ready` (a script, no exit file), `Done` (exit 0),
   `Stopped` (exit 143 or 137) or `Failed (n)`.
@@ -68,7 +68,7 @@ Limits:
 ## External audio hold
 
 A card script can play straight to the DAC with stock `aplay`. Run Now starts the 500 ms UI timer
-(`cr_tick`, `m1_timer`-style `RET_REPEAT`); it runs while the script's process is alive or
+(`cr_tick`); it runs while the script's process is alive or
 `/tmp/m1plus-extaudio` exists, then ends itself. Files in `/tmp` (the protocol is fixed):
 
 - `m1plus-extaudio`: the script wants the DAC; it creates the file and removes it when done.
@@ -76,7 +76,7 @@ A card script can play straight to the DAC with stock `aplay`. Run Now starts th
 - `m1plus-extaudio.yield`: the payload creates it when local music or a station is about to start during a hold; the script kills its `aplay` and removes `m1plus-extaudio`. The payload removes it when the hold ends.
 
 `cr_poll` (one tick): a want file that is new takes the DAC as q2-pod's librespot hand-over does
-(`spot_take`, `spot_poll`, `spot_yield`; q2-pod, MIT, see README acknowledgements): a running station is
+(q2-pod, MIT, see README acknowledgements): a running station is
 stopped (`rd_stop`), local music is stopped with `stop_player` unless `mclGetPlayStatus()` is 1, the
 output is readied by `rd_dac_take` (patch/radio.c, the routine a station start uses), then `.ready` is created. While
 held, each tick calls `reset_poweroptions_timer(1, 1, 0)` and clears a positive `dacoff_time`, as the

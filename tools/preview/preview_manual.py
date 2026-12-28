@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""The user manual's mock screenshots (tools/manual.py): one 320 x 480 PNG per shot name in docs/manual/chapters/,
-drawn fresh from a built tree by the look previews' painters with the manual's sample library (manual_sample.py).
-Approximate, not AWTK. A committed device capture (docs/manual/shots/NAME.png) still wins over these.
+"""The user manual's screenshots (tools/manual.py): one 320 x 480 PNG per shot name in docs/manual/chapters/, from a built tree
+with the manual's sample library (manual_sample.py). Our LVGL pages are real frames of the payload in the tests' emulator
+(manual_frames.py); the idle pages, Pod and the lock screen come from their look previews' painters. The status bar is the tree's own.
+A committed device capture (docs/manual/shots/NAME.png) still wins over these.
 
   uv run python -I tools/preview/preview_manual.py (--build latest|DIR | --tree WORKDIR) [--out DIR] [NAME ...]
 
 Default OUT: out/manual/shots (gitignored). Shots live in the manual_shots_*.py group modules, each a
 SHOTS = {name: function(ctx) -> Image} table; a name with no function there is listed as needing a capture.
 """
-import argparse, glob, importlib, os, sys, traceback
+import argparse, functools, glob, importlib, os, sys, traceback, warnings
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -32,16 +34,19 @@ class Ctx:
             self._s = PI.Side(self.work, True); self._s.mark = lambda *a: None
         return self._s
 
-    def bar(self, im, **kw):
-        """The tree's own status bar over the top 30 px, one look for every shot (9:41, 86 %; kw: preview_theme.status_bar's).
+    def bar(self, im, tint=(0, 0, 0), **kw):
+        """The tree's own status bar over the top 30 px, one look for every shot (9:41, 86 %; kw: preview_theme.status_bar's), on the page's tint.
         A page at most 450 px tall (drawn without the bar) goes under it; a taller one already has room for it."""
         import preview_theme as PT
-        from PIL import Image
+        from PIL import Image, ImageChops
         if not hasattr(self, '_t'): self._t = PT.Tree(self.work)
         if im.height <= H - PT.BAR:
             full = Image.new('RGBA', (W, H), (0, 0, 0, 255)); full.paste(im.convert('RGBA'), (0, PT.BAR)); im = full
         im = im.convert('RGBA')
         PT.status_bar(im, self._t, **{'clock': '9:41', 'pct': 86, **kw})
+        if tint != (0, 0, 0):   # (the glyphs are greys on black: what they leave is the tint's)
+            top = im.crop((0, 0, W, PT.BAR)).convert('RGB'); rest = ImageChops.invert(top.convert('L'))
+            im.paste(ImageChops.add(top, ImageChops.multiply(Image.new('RGB', top.size, tint), Image.merge('RGB', (rest,) * 3))), (0, 0))
         return im
 
 
@@ -57,17 +62,6 @@ def real_covers():
         if path not in cache: cache[path] = Image.open(path).convert('RGB')
         return cache[path].resize((size, size), Image.LANCZOS).convert('RGBA')
     PI.sample_cover = cover
-
-
-def rounded_cover(rgb, size, r):
-    """The album's cover (sample_cover: the real one after real_covers) at size px with r px corners, RGBA."""
-    import preview_icons as PI
-    from PIL import Image, ImageDraw
-    im = PI.sample_cover(rgb, size).convert('RGBA')
-    mask = Image.new('L', (size * 4, size * 4), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size * 4 - 1, size * 4 - 1), radius=r * 4, fill=255)
-    im.putalpha(mask.resize((size, size), Image.LANCZOS))
-    return im
 
 
 def registry():
@@ -88,6 +82,19 @@ def finish(im, tall=False):
     return im
 
 
+@functools.cache
+def held(work): return registry(), Ctx(work)
+
+
+def draw(work, out, name):
+    """One shot into its file, in a worker; its traceback if it fails."""
+    warnings.filterwarnings('ignore', category=SyntaxWarning)   # (unicorn's)
+    try:
+        shots, ctx = held(work)
+        finish(shots[name](ctx), getattr(shots[name], 'tall', False)).save(os.path.join(out, f'{name}.png'), optimize=True)
+    except Exception: return f'{name}: {traceback.format_exc()}'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
@@ -97,14 +104,13 @@ def main():
     work = str(workflow.build_dir(a.build) / 'tree') if a.build else a.tree
     workflow.validate_tree(work, current=False)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    shots, ctx, failed = registry(), Ctx(work), []
-    for name in a.names or sorted(shots):
-        if name not in shots: print(f'{name}: no mock (needs a capture)'); continue
-        try:
-            finish(shots[name](ctx), getattr(shots[name], 'tall', False)).save(out / f'{name}.png', optimize=True)
-        except Exception:
-            traceback.print_exc(); failed.append(name)
-    print(f'wrote {len(a.names or shots) - len(failed)} shots to {out}' + (f'; failed: {", ".join(failed)}' if failed else ''))
+    shots = registry(); names = [n for n in a.names or sorted(shots) if n in shots]
+    for name in a.names:
+        if name not in shots: print(f'{name}: no shot (needs a capture)')
+    with ProcessPoolExecutor(min(8, os.cpu_count() or 1, len(names) or 1)) as ex:
+        failed = {n: e for n, e in zip(names, ex.map(draw, *zip(*((work, str(out), n) for n in names)))) if e} if names else {}
+    for e in failed.values(): print(e, file=sys.stderr)
+    print(f'wrote {len(names) - len(failed)} shots to {out}' + (f'; failed: {", ".join(failed)}' if failed else ''))
     sys.exit(1 if failed else 0)
 
 

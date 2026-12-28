@@ -15,8 +15,8 @@ Drag a list to scroll; tap a row to open it or play a track.
 | Cover Flow | Drag through albums, or drag the Slider ticks to jump across a large library. Tap a side cover to centre it, then tap again to open it. Use **…** to search, jump to the playing album or sort (**Settings → Library → Cover Flow** sets **Start At** and **Slider**). |
 | Albums | Use **…** to switch grid/list or sort by Title, Artist, Recently Added or Year. |
 | Artists | Use **…** to switch Artist/Album Artist. Open an artist to play or shuffle their songs. |
-| Songs | Use Search or the A–Z rail. Use **…** to select songs or change the sort order. |
-| Playlists | Open a playlist to play or shuffle it. Use the list-plus button to create, import, export or delete playlists, and **…** to switch grid/list or sort by Title, Date Added, Last Played or Updated. |
+| Songs | Use the A–Z rail. Use **…** to search, select songs or change the sort order. |
+| Playlists | Pull down from the top to search. Open a playlist to play or shuffle it. Use the list-plus button to create, import, export or delete playlists, and **…** to switch grid/list or sort by Title, Date Added, Last Played or Updated. |
 | Folders | Open **Extras → Folders** to browse the card's folders and audio files. |
 | Shuffle | Open **Extras → Shuffle** to shuffle songs, albums or folders. |
 
@@ -37,6 +37,9 @@ reorder songs (drag the three-bar handle on the right), add songs with **+**, or
 the trash can to remove them. A pinned playlist keeps its pin and cover when renamed. You can also
 remove a single song from its **…** menu (or long-press it) and choose **Remove from Playlist**.
 Only this playlist changes; the songs stay in your library and on the card.
+
+The player holds up to 500 playlists. An import that reaches the limit stops and says how many of the
+files it added.
 
 ### Repair a playlist
 
@@ -62,7 +65,8 @@ album's cover. Rows without a cached cover keep their icon.
   For display controls, see [Display modes](features-guide.md#display-modes-and-pod).
 - Swipe to the third page for track details, including format, quality and file location. Drag to
   scroll; the page returns to the top when reopened.
-- Open **… → More** for **Sleep Timer** and online [cover and lyrics lookup](features-guide.md#cover-and-lyrics-lookup).
+- The **…** menu has two pages: **Sleep Timer** is on the first; swipe left for **Playback Speed**,
+  **AB Repeat**, **Get Info** and online [cover and lyrics lookup](features-guide.md#cover-and-lyrics-lookup).
 - An amber **LO** in the status bar means Line Out is on.
 
 For Subsonic streams, the lookup options open the server's album and artist. Streaming tracks
@@ -71,7 +75,7 @@ Played lists.
 
 ### Set a sleep timer
 
-Open **Now Playing → … → More → Sleep Timer**, or use the Sleep Timer Control Center tile. Choose
+Open **Now Playing → … → Sleep Timer**, or use the Sleep Timer Control Center tile. Choose
 Off or a time from 15 minutes to 2 hours. The player turns off when time runs out; **Time Left**
 shows the remaining hours and minutes. This is the same timer as **All System Settings → Power**.
 
@@ -82,6 +86,8 @@ On an album or Songs list, tap a track's **…** or long-press its row. The menu
 favorited track offers **Undo Favorite** instead. **Get Info** shows the track's cover, format, quality,
 length, size and location. In a playlist, **Remove from Playlist** (in red) is the last choice.
 
+You can also swipe a track: right for **Play Next**, left for **Favorite** or **Undo Favorite**.
+
 **Add to Playlist** lists **New playlist**, **Favorites** and your playlists. A grey check marks the ones that already
 have every song you are adding; tapping one says so and adds nothing. When a playlist has only some of them, the
 rest are added and the message says how many.
@@ -91,19 +97,21 @@ rest are added and the message says how many.
 Touch and hold an album on **Albums**, the **Recently Added** album grid, **Recently Played** or a Home pin for
 **Play** and **Shuffle**, then **Pin Album** and **Add to Playlist** (the whole album), then **Play Next** and
 **Play After**. On an album's page, **…** has the same choices without Play and Shuffle (the buttons under
-the cover), and **Select** last.
+the cover), and **Select** last. With Albums shown as a list, swipe an album right for **Play Next** or left
+for **Add to Playlist**.
 
 Touch and hold a playlist on **Playlists** or in Home pins for the same six actions (**Play**, **Shuffle**,
-**Pin Playlist**, **Add to Playlist**, **Play Next** and **Play After**). Long-pressing a library Search result
+**Pin Playlist**, **Add to Playlist**, **Play Next** and **Play After**). On a playlist's page, **…** has the last four too. Long-pressing a library Search result
 opens the action menu for that song, album, playlist or artist.
 
 ### Manage Up Next
 
 Open the Queue page to see tracks in their playback order, including when Shuffle is on.
 
-- Tap **…** on an Up Next row to move it to Play Next or Play After, or remove it from the queue.
-  Removing it does not delete the file.
-- Tap **Clear** to remove all songs after the playing one.
+- Drag a row's handle to reorder it, swipe the row left to remove it or right to play it next, or touch
+  and hold it for more choices. Removing it does not delete the file.
+- Tap **Clear** to remove all songs after the playing one. **Undo** shows for four seconds after a
+  removal or Clear.
 - Row actions and Clear are unavailable during folder playback (from Folders, or an episode
   or audiobook resumed after a restart) or while DLNA is on. Podcasts and Audiobooks played from
   their pages have them.
@@ -114,6 +122,10 @@ Open the Queue page to see tracks in their playback order, including when Shuffl
   played before the playing one. Pull the page down to see it, the newest next to the playing
   song. Tap a song to play it now; Up Next continues after it. **Clear** on the History line
   empties the History. Podcasts, audiobooks and server songs are not kept in it.
+
+With **Resume** or **Car Mode** on, the player restores queues of up to 4,096 songs on the card
+after a restart. This keeps the order you were playing, including lists from **Split Artists** and
+**Split Genres**. For longer split lists, playback falls back to library order.
 
 ## Artist photos
 
@@ -151,7 +163,6 @@ artist opens the first name.
   Artist Photos**. A name appearing only after another needs an online photo; a combined name
   without its own photo can use the first artist's.
 - Album Artist view, Genres, Composers, Subsonic, Pod and Continue Playing order are not split.
-  After a restart, Memory Playback resumes the same track in the whole library, not the artist list.
 
 ## Split Genres
 
@@ -166,9 +177,7 @@ names it.
   that join two genres, such as `Hip-Hop/Rap` or `Pop/Rock`, split once `/` is on.
 - Add more names that must never split, one per line, to `genre-exceptions.txt` at the card root; blank
   lines and `#` comments are ignored. Names are matched ignoring upper and lower case.
-- Reopen an already open Genres page to see a change. Genres on albums and in Search are not
-  split. After a restart, Memory Playback resumes the same track in the whole library, not the
-  genre list.
+- Reopen an already open Genres page to see a change. Genres on albums and in Search are not split.
 
 ## Sort tags
 

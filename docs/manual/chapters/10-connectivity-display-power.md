@@ -19,6 +19,7 @@ Open **Settings → Bluetooth** to pair headphones, speakers or car audio system
 - **Audio Codec:** Choose **LDAC HQ**, **LDAC Standard**, **LDAC Connection**, **aptX HD**, **aptX**, **AAC**, **SBC HQ** or **SBC**. Changing the codec while connected asks before reconnecting.
 - **Sync Volume:** On by default. The hardware volume keys, volume slider and DLNA control the headset's own volume directly (keeping the player's internal output at full scale), and changes made on the headset reflect on screen. Turn off to scale volume inside the player instead. Headsets that do not report their volume always use player volume.
 - **My Devices & Other Devices:** Tap a paired device to connect or disconnect; tap its info icon (`i`) to adjust **Headset Volume**, see its full name or **Forget This Device**. Tap **Search Again** to scan for nearby devices.
+- **Song details on the other screen:** Car stereos and other devices with a screen can show the title, artist, album, track number and position of the playing song. There is nothing to turn on.
 
 > **Note:** Wi-Fi and Bluetooth can run simultaneously, though Bluetooth audio may occasionally stutter when Wi-Fi is heavily active.
 
@@ -51,8 +52,9 @@ Open **Settings → Display** to adjust screen and LED behaviour:
 
 Open **Settings → Appearance**:
 
-- **Background:** Choose **Black** (pure OLED-style black) or **Tinted** (washes dark greys with your chosen accent colour).
+- **Background:** Choose **Black**, **Light** or **Auto** (light from 7 AM to 7 PM, black the rest of the day). The **Dark Mode** tile switches it from Control Center.
 - **Accent:** Choose **Neutral**, **Red**, **Orange**, **Green**, **Teal**, **Purple** or **Champagne**. Applies immediately across menus, active controls and the lock screen clock.
+- **Tinted:** Washes the page and cards with your accent colour, on a black or a light background. It has no effect with **Neutral**.
 - **Control Center & Control Labels:** Customize your pull-down tiles and their labels.
 
 <!-- shots: appearance, accent-picker, led-settings:Dynamic LED Themes | From left: Appearance settings, the seven Accent colour choices, and Dynamic LED Light themes. -->

@@ -4,7 +4,7 @@ Home is your hub for music, playlists, podcasts and extras. Pull down from the t
 
 ## Home screen at a glance
 
-Home opens with your main library rows—**Cover Flow**, **Albums**, **Artists**, **Songs**, **Playlists** and **Extras**—followed, as you scroll down, by the sections **Daily Mix**, **Recently Played** and **Stats** (the **Last 7 Days** card; see [Listening Stats](09-streaming-and-online.md#listening-stats)). Anything you pin sits above Cover Flow. While music is queued, a floating **mini player** appears at the bottom so you can see the playing track, pause, skip or jump straight to Now Playing without leaving Home.
+Home opens with your main library rows—**Cover Flow**, **Albums**, **Artists**, **Songs**, **Playlists** and **Extras**—followed, as you scroll down, by the sections **Daily Mix**, **Recently Played** and **Stats** (the **Last 7 Days** card; see [Listening Stats](09-streaming-and-online.md#listening-stats-and-scrobbling)). Anything you pin sits above Cover Flow. While music is queued, a floating **mini player** appears at the bottom so you can see the playing track, pause, skip or jump straight to Now Playing without leaving Home. Swipe it left for the next track, right for the previous one, or up to open Now Playing.
 
 Click any blue label below to jump straight to that chapter:
 
@@ -79,7 +79,7 @@ The **Stats** section on Home holds the **Last 7 Days** card: your listening tim
 
 Pull down from the top edge of any screen to open Control Center. Page 1 holds up to **eight circular tiles** above the brightness slider, letting you toggle wireless radios, lock hardware buttons, or jump straight to sound settings from anywhere.
 
-<!-- callouts: control-center | Wi-Fi (hold for Settings) -> 10-connectivity-display-power.md#wi-fi @ 21,79 | Bluetooth (hold for Settings) -> 10-connectivity-display-power.md#bluetooth @ 123,51,t | Button Lock -> 10-connectivity-display-power.md#buttons-and-power @ 197,51,t | Gain -> 07-equalizer-and-audio.md#sound-and-output-settings @ 299,79 | USB Audio -> 07-equalizer-and-audio.md#sound-and-output-settings @ 21,179 | System Settings -> 11-settings-and-reference.md @ 299,179 | Screen Brightness -> 10-connectivity-display-power.md#display-and-led-light @ 12,291 | Swipe left for Page 2 -> #control-center-page-2-now-playing @ 160,322,b -->
+<!-- callouts: control-center | Wi-Fi (hold for Settings) -> 10-connectivity-display-power.md#wi-fi @ 21,79 | Bluetooth (hold for Settings) -> 10-connectivity-display-power.md#bluetooth @ 123,51,t | Button Lock -> 10-connectivity-display-power.md#buttons-and-power @ 197,51,t | Gain -> 07-equalizer-and-audio.md#sound-and-output-settings @ 299,79 | USB Mode -> 07-equalizer-and-audio.md#sound-and-output-settings @ 21,179 | System Settings -> 11-settings-and-reference.md @ 299,179 | Screen Brightness -> 10-connectivity-display-power.md#display-and-led-light @ 12,291 | Swipe left for Page 2 -> #control-center-page-2-now-playing @ 160,322,b -->
 
 Customize which tiles appear under **Settings → Appearance → Control Center**: tap a tile to include it or leave it out, and drag its handle to reorder (at most eight tiles). Toggle tile text with **Control Labels**. The default **System Settings** tile is separate from the optional ones you can enable, which include **Sleep Timer**, **Settings** (opens the Settings page), **Equalizer**, **Power Off** (asks to confirm), **AirPlay**, **DLNA**, **Wi-Fi Transfer**, **Screenshot** (starts a 5 s or 10 s countdown) and **Dark Mode** (switches Dark and Light in place, lit in Dark).
 

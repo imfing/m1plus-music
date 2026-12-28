@@ -211,9 +211,10 @@ def to_html(md_text, shots, chapter_map, current_cid):
             if src is None:
                 items.append(placeholder_html(name, label))
             else:
-                w, h = Image.open(src).size
-                cls = ' class="wide"' if w > h * 1.15 else ''
-                items.append(f'<img{cls} src="{src.as_uri()}" alt="">')
+                im = Image.open(src); w, h = im.size
+                foot = im.convert('L').crop((0, h - 8, w, h)).resize((1, 1), Image.BOX).getpixel((0, 0))
+                cls = ' '.join(['wide'] * (w > h * 1.15) + ['light'] * (foot > 140))   # (a light screen needs an outline on the white page)
+                items.append(f'<img class="{cls}" src="{src.as_uri()}" alt="">')
         cap = f'<figcaption>{html.escape(caption.strip())}</figcaption>' if caption.strip() else ''
         return f'\n<figure class="shots">{"".join(items)}{cap}</figure>\n'
     md_text = re.sub(r'<!--\s*shots:\s*(.*?)\s*-->', row, md_text)
@@ -271,7 +272,7 @@ def document(shots):
         subs = re.findall(r'^### (.+)$', text, flags=re.M)
         toc.append(f'<li class="ch"><a href="#{cid}">Chapter {n}: {t}</a></li>'
                    + ''.join(f'<li class="sec"><a href="#{cid}-{slug(s)}">{html.escape(s)}</a></li>' for s in subs))
-        text = re.sub(r'^### (.+)$', lambda m: f'### {m[1]} {{#{cid}-{slug(m[1])}}}', text, flags=re.M)
+        text = re.sub(r'^(####?) (.+)$', lambda m: f'{m[1]} {m[2]} {{#{cid}-{slug(m[2])}}}', text, flags=re.M)
         body.append(f'<section class="chapter" id="{cid}"><div class="runfoot">Chapter {n}<span>{t}</span></div>'
                     f'<div class="opener"><div class="num">{n}</div><h1>{t}</h1></div>{to_html(text, shots, chapter_map, cid)}</section>')
     return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>M1+ Music User Guide</title>

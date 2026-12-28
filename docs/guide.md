@@ -25,12 +25,14 @@ heard for a while and songs you never played. A new mix has no song of the one b
 <!-- shots: home-menu, minibar, home | From left: Home, the mini player at the bottom of Home, and the M1+ Music icon on Shanling Home. -->
 
 - **Tap** an item to open it. Drag a list up or down to scroll.
-- Tap **Back** at the top left to return to the previous page.
+- Tap **Back** at the top left to return to the previous page, or swipe right from the left edge of the
+  screen. Inside a folder, or a page within Podcasts, Audiobooks or Radio, use **Back**.
 - Tap **…** for more choices on a page or a song row.
 - Open **Extras**, then tap the Settings button at the top to change how the player works.
 
 While music is queued, a mini player appears at the bottom of Home. Tap its cover to open
-Now Playing, or use its buttons to pause and skip without leaving Home.
+Now Playing, or use its buttons to pause and skip without leaving Home. You can also swipe it left for
+the next song, right for the previous one, or up to open Now Playing.
 
 ## Browse and play
 
@@ -41,10 +43,10 @@ Now Playing, or use its buttons to pause and skip without leaving Home.
 ### Play an album
 
 1. On Home, tap **Albums**, then tap an album.
-2. Tap a song to start there, or tap **Play all** to start at the beginning.
-3. To shuffle the album, tap the shuffle button beside **Play all**.
+2. Tap a song to start there, or tap **Play** to start at the beginning.
+3. To shuffle the album, tap the shuffle button beside **Play**.
 
-A shuffle button always shuffles the songs, and keeps Repeat all if it is on. If the first song's file is no longer on the card, **Play all** starts at the next song that is there and shuffle picks another; a song you tap yourself is not replaced.
+A shuffle button always shuffles the songs, and keeps Repeat all if it is on. If the first song's file is no longer on the card, **Play** starts at the next song that is there and shuffle picks another; a song you tap yourself is not replaced.
 
 A song you marked **Favorite** (in its row menu) shows a small grey star after its title on Songs, album pages, Up Next, Folders and Search.
 
@@ -74,7 +76,9 @@ unpin it: if its item is no longer in the library, tapping it says "Not found".
 
 ### Find a song
 
-Open **Songs** and use the A–Z rail to jump through the list. To search from a library list (Albums, Artists, Songs or Playlists), pull down from the top or open **… → Search**; Search opens with that list's tab selected and lets you switch tabs at any time. In **Podcasts**, pulling down from the top of **Shows** or **Discover** opens directory search (while **Podcast Discover** is on), and pulling down on a show page or **All Episodes** opens in-show episode search.
+Open **Songs** and use the A–Z rail to jump through the list. Pull down from the top of **Albums**, **Artists**, **Songs** or **Playlists** to search. Albums, Artists and Songs also have a search option under **…**. Search opens on the current list's tab. You can switch tabs at any time.
+
+In **Podcasts**, pulling down from the top of **Shows** or **Discover** opens directory search while **Podcast Discover** is on. Pull down on a show page or **All Episodes** to search within that show.
 
 <!-- shots: songs, search | From left: Songs with the A–Z rail, and Search. -->
 
@@ -111,12 +115,12 @@ Press the three-bar handle on the right of a song to lift and drag it to a new p
 
 Tap the mini player's cover on Home, or tap the Now Playing button in a page's top bar. On Now Playing:
 
-<!-- callouts: now-playing | Tap to go back @ 160,43 | Swipe for lyrics and details @ 262,180 | Favourite and more options @ 254,357 | Progress bar @ 70,392 | Shuffle @ 32,451,b | Previous @ 95,451,b | Play / Pause @ 160,451,b | Next @ 225,451,b | Up Next @ 288,451,b -->
+<!-- callouts: now-playing | Tap to go back @ 160,18 | Swipe for lyrics and details @ 262,180 | Favourite and more options @ 254,350 | Progress bar @ 70,388 | Shuffle @ 32,451,b | Previous @ 95,451,b | Play / Pause @ 160,451,b | Next @ 225,451,b | Up Next @ 288,451,b -->
 
 - Use the centre button to pause or resume, and the buttons beside it to skip tracks. The cover shrinks while paused and springs back when the music resumes; turn this off in **Settings → Now Playing → Cover Shrink**.
 - Drag along the progress bar to move through the song; the bar grows thicker under your finger and the times show where you will land.
-- Tap the bar at the top to go back to the previous page. A short tip points it out the first time.
-- Swipe across the cover to see lyrics, then swipe again for song details. Lyrics come from a `.lrc` file beside the track or, when there is none, from the lyrics saved in the track's own tags (MP3, FLAC and M4A files); a `.lrc` file always wins. Files that time each word (Enhanced LRC) light up word by word. Lyrics without timings (a plain-text `.lrc`, or plain lyrics saved from Cover & Lyrics) show from the top as a page you scroll yourself. Tap the expand button in the lyrics page's bottom-right corner for full-screen lyrics; tap anywhere to return. When a song has no lyrics and Wi-Fi is connected, an underlined **Find Lyrics** appears under "No lyrics": tap it to search online (it opens Cover & Lyrics on the Lyrics tab). While a podcast episode or an audiobook plays, the first swipe shows the episode's notes instead of lyrics (scroll them with a finger); the file details are on the next page. The page dots sit between the two times; while that spot shows the track's place in the queue, the dots appear there for a moment after each swipe.
+- Tap the bar at the top, or pull the page down, to go back to the previous page. A short tip points out the bar the first time.
+- Swipe across the cover to see lyrics, then swipe again for song details. Lyrics come from a `.lrc` file beside the track or, when there is none, from the lyrics saved in the track's own tags (MP3, FLAC and M4A files); a `.lrc` file always wins. Files that time each word (Enhanced LRC) light up word by word. Tap a timed line to play from it. Lyrics without timings (a plain-text `.lrc`, or plain lyrics saved from Cover & Lyrics) show from the top as a page you scroll yourself. Tap the expand button in the lyrics page's bottom-right corner for full-screen lyrics; tap anywhere to return. When a song has no lyrics and Wi-Fi is connected, an underlined **Find Lyrics** appears under "No lyrics": tap it to search online (it opens Cover & Lyrics on the Lyrics tab). While a podcast episode or an audiobook plays, the first swipe shows the episode's notes instead of lyrics (scroll them with a finger); the file details are on the next page. The page dots sit between the two times; while that spot shows the track's place in the queue, the dots appear there for a moment after each swipe.
 - Tap **…** for more options. For music, the sheet has two swipeable pages (with page dots under the top bar): page 1 holds album, artist, **Add to Playlist**, **Display Mode** (Cassette, Vinyl, VU Meter and Lyrics Mode) and **Sleep Timer** (a moon icon appears in the status bar while a timer is running, when the bar has room for it); swipe left for **Playback Speed** (tap to step through **1×**–**2×** in place; files below 48 kHz only), **AB Repeat** (tap to mark A, tap again to mark B and start looping, tap a third time to clear — the loop keeps running even if you leave Now Playing or turn off the screen), **Cover & Lyrics**, **Get Info** and **Delete**.
 
 ### Control Center
@@ -149,6 +153,8 @@ With a Bluetooth headset that reports its volume, the keys and the bar set the h
 1. On an album or Songs list, tap a song's **…**, or touch and hold its row. To queue a whole album, tap **…** on the album, or touch and hold it on **Albums**, **Recently Played**, the **Recently Added** album grid or your Home pins. The same works on a playlist on **Playlists** or among your Home pins.
 2. Choose **Play Next** to hear it after the current song, or **Play After** to add it to the end.
 
+To do it in one move, swipe a song to the right for **Play Next** or to the left for **Favorite**. With Albums shown as a list, swipe an album right for **Play Next** or left for **Add to Playlist**.
+
 On **Folders**, tap a song to play the folder in order from it, even with Shuffle on (a playlist file's songs keep Shuffle). Touch and hold a song for the same menu, or a folder to **Play** or **Shuffle** its songs, **Add to Playlist**, or choose **Play Next** or **Play After**. A folder's menu uses the songs directly inside it, not those in its sub-folders; **Play** and **Shuffle** also open the folder. **Play Next** and **Play After** are not shown while a folder, a stream or Radio is playing.
 
 <!-- shots: queue | Up Next. -->
@@ -164,7 +170,7 @@ the player shows **Queue changed** when you try to undo.
 **Clear** removes every song after the playing one; playback then stops after it, even with **Continue Playing** on.
 The two buttons above the list turn Shuffle and Repeat on and off separately. With Shuffle and Repeat track both on, the song repeats and the mode shows as Repeat track.
 During folder playback the page also keeps the folder's earlier songs: pull the page down to see them and tap one to play it. The place in the folder ("5 of 17") is next to **Queue**.
-With **Memory Playback** or **Car Mode** on, a custom queue, **Up Next** and the Shuffle order survive power-off and restart: the player comes back with the same songs in the same order at the same place. This covers songs on the card only; a queue of streams or Radio is not kept, and songs deleted meanwhile are skipped.
+With **Resume** (**Settings → Playback → Playback Settings**) or **Car Mode** on, the player restores queues of up to 4,096 songs on the card, including **Up Next** and the Shuffle order. It skips deleted files and leaves out streams and Radio. **Track** starts the current song from the beginning. **Location** or **Car Mode** returns to the saved playback time.
 While the mod is disabled with `m1plus-off`, the player leaves this saved queue and position untouched.
 Otherwise the Queue page keeps a **History** of the songs you played before: pull the page down to see it, with the newest next to the playing song. Tap a song to play it now (Up Next goes on after it), or touch and hold it to queue, favourite, add to a playlist, or jump to its album or artist without interrupting the playing song. **Clear** on the History line empties it (with an **Undo** banner). The song that is playing, and podcasts, audiobooks and server songs, are not in it.
 
@@ -175,7 +181,8 @@ Otherwise the Queue page keeps a **History** of the songs you played before: pul
 3. Tap a network to connect, or tap a nearby Bluetooth device to pair it.
 
 Wi-Fi is needed for features such as Radio and online cover lookup. For more connection options,
-see [Settings](settings-guide.md#wi-fi).
+see [Settings](settings-guide.md#wi-fi). Car stereos and other Bluetooth devices with a screen can show
+the title, artist, album and position of the song.
 
 ## Make it yours
 
@@ -186,7 +193,7 @@ Open **Extras → Settings** to change the player. A few places to start:
 - **Home Screen:** choose which items appear on Home and in Extras. In **Main Menu**, tap a row to show or hide it and drag its handle (the three bars at the right) to reorder the shown items; **Sections** lists Daily Mix, Recent Albums and Listening Stats, the sections below the menu: tap a row to turn it on or off and drag its handle to reorder them. **Extras** has the same marks to turn Extras items off. The round arrow at the top of Main Menu, Sections, Extras and Control Center asks before it restores the defaults (the default Main Menu, all three sections on in the default order, every item shown in Extras, the default controls).
 - **Playback → EQ:** adjust the sound or choose a preset.
 - **Now Playing:** change the idle display, cassette theme or lyrics size.
-- **Appearance:** choose an accent colour (it also colours the lock screen's clock and date) and customize Control Center (tap a tile to include or leave it out, drag its handle to reorder; at most eight), which also has Wi-Fi Transfer, Screenshot and Dark Mode, lit while the theme is dark (a tap turns Auto off).
+- **Appearance:** set **Background** to **Black**, **Light** or **Auto** (light from 7 AM to 7 PM), choose an accent colour (it also colours the lock screen's clock and date) and customize Control Center (tap a tile to include or leave it out, drag its handle to reorder; at most eight), which also has Wi-Fi Transfer, Screenshot and Dark Mode, lit while the theme is dark (a tap turns Auto off).
 - **Listening Stats** (tap the Last 7 Days card on Home, or **Library → View Stats**): see
   how long you listened this week or month, a bar for each day, and your top song, artist and album. On a week, touch and hold a day's bar (or slide along the bars) to see that day's
   date and time heard; let go to see the daily average again. Tap the top song, artist or album

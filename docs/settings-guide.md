@@ -19,7 +19,7 @@ Open **Extras → Settings**, then follow the path below. Paths start at Setting
 | Playback, volume or output | **Playback → Playback Settings** |
 | Brightness, lock screen or LED | **Display** |
 | Button lock, track buttons, wake or shutdown | **Buttons & Power** |
-| Accent colour or background | **Appearance** |
+| Light or dark background, accent colour | **Appearance** |
 | Battery percentage, charge limit or history | **Battery** |
 | Software updates, keyboard, date or language | **General** |
 | Startup, screenshots or reset | **Developer** |
@@ -59,6 +59,9 @@ volume in the player instead. Headsets that do not report their volume always us
 - A paired device's info icon opens Connect or Disconnect, **Headset Volume** while connected,
   **Forget This Device**, and its full name.
 
+Car stereos and other devices with a screen can show the title, artist, album, track number and position
+of the playing song. There is nothing to turn on.
+
 Wi-Fi and Bluetooth can run together. Turning one on while the other is on warns that Bluetooth
 audio may stutter. All System Settings → Bluetooth opens the same page (stock with the kill switch).
 
@@ -74,7 +77,7 @@ on the next Home visit.
 
 Control Center holds up to eight tiles. Sleep Timer, Settings, Equalizer, Power Off, AirPlay,
 DLNA, Wi-Fi Transfer, Screenshot and Dark Mode are available but hidden until enabled here. **Dark Mode** switches Dark and Light without closing Control Center, and is lit in Dark; a tap also turns Auto off. The **Wi-Fi Transfer** tile opens the Wi-Fi Transfer page (offline it says "Connect to Wi-Fi first"). **Sleep Timer** opens the same page as Now Playing's
-More page. **Screenshot** works like Developer → Screenshot: it asks first, then counts down 5 or 10
+**…** menu. **Screenshot** works like Developer → Screenshot: it asks first, then counts down 5 or 10
 seconds. **Power Off** asks for confirmation. AirPlay and DLNA require Wi-Fi; the pull-down
 stays open after a tap, and those tiles cannot be used during an AirPlay session. The Playback
 Settings tile opens its hub and is dimmed on the hub and its Volume & Sound and Output pages. Hold the Wi-Fi or Bluetooth tile to open its Settings page.
@@ -105,7 +108,7 @@ stops the work until the next restart. **Rebuild Covers** asks first and rebuild
 
 | Setting | Choices |
 |---|---|
-| Display Mode | Opens **Keep Screen On** (keeps the screen awake while playing in a display mode), **Cassette Mode → Theme** (Normal, Chrome, Metal or Auto; hi-res and DSD get a gold sticker in every theme), and **Vinyl Mode → Record / Base**. |
+| Display Mode | Opens **Keep Screen On** (keeps the screen awake while playing in a display mode), **Cassette Mode → Theme** (Normal, Chrome, Metal, Cover or Auto; hi-res and DSD get a gold mark in every theme), and **Vinyl Mode → Record / Base**. |
 | Idle Display | Off, Album Cover, Cassette, Vinyl, Lyrics or VU Meter after 10 seconds. Off is the same switch as Playback Settings → Cover mode. |
 | Lyrics Text Size | Small, Medium or Large (default); an open Now Playing updates when you return to it. |
 | Cover Shrink | On (default) or Off. On, the cover shrinks while paused and springs back when the music resumes; off, it stays full size. |
@@ -172,8 +175,10 @@ Open **Settings → Playback → EQ** for the [equalizer](equalizer-guide.md), o
 
 ### Appearance
 
-**Background** is Black or Tinted; Tinted washes the dark greys with the chosen accent. **Accent**
-chooses Neutral, Red, Orange, Green, Teal, Purple or Champagne and applies at once. **Control Center**
+**Background** is Black, Light or Auto. Auto is light from 7 AM to 7 PM and black the rest of the day.
+**Accent** chooses Neutral, Red, Orange, Green, Teal, Purple or Champagne. **Tinted** washes the page and
+cards with the accent, on a black or a light background; it has no effect with Neutral. All three apply
+at once. The **Dark Mode** tile switches the background from Control Center. **Control Center**
 customizes the pull-down tiles, and **Control Labels** toggles the text under them; see
 [Home Screen and Control Center](#home-screen-and-control-center).
 

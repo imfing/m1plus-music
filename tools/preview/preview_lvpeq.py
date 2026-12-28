@@ -7,7 +7,8 @@ import os, sys
 from concurrent.futures import ProcessPoolExecutor
 from PIL import Image, ImageDraw
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path[:0] = [os.path.join(ROOT, 'test', 'pod'), os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'preview')]
+sys.path.append(os.path.join(ROOT, 'test', 'pod'))   # (last: it has a datetime.py)
+sys.path[:0] = [os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'preview')]
 W, H, PAD, HEAD = 320, 450, 12, 20
 HD600 = b'''# AutoEq: oratory1990/over-ear/Sennheiser%20HD%20600
 Preamp: -6.4 dB

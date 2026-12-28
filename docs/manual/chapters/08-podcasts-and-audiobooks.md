@@ -11,7 +11,7 @@ Open **Extras → Podcasts** (or add Podcasts to Home in **Settings → Home Scr
 ### Subscribe and discover
 
 1. Connect to Wi-Fi and open **Discover** on the Podcasts page (or tap the **globe** icon to jump straight to online search).
-2. Browse your region's top 25 shows and episodes, or tap the magnifying glass to search.
+2. Browse your region's top 25 shows and episodes, or tap the magnifying glass to search. Pulling down from the top of the Podcasts or Discover page opens the search too.
 3. Open a show's preview and tap **Subscribe**.
 
 Configure discovery, search directory ([Apple Podcasts](https://podcasts.apple.com) or [Podcast Index](https://podcastindex.org)) and region (defaults to **Automatic**) under **Settings → Library → Podcasts**. Turning **Podcast Discover** off hides the Discover section.
@@ -29,7 +29,7 @@ A show's page lists its 20 newest episodes plus any downloaded older episodes. T
 
 - **Order & Filter (`…`):** Switch **Episode Order** between **Newest First** (default) and **Oldest First** (ideal for narrative series), and cycle **Filter** through **All**, **Unplayed** (including partially played) and **Downloaded**. Filters persist while you visit an episode or Now Playing, and reset to All when you open another show.
 - **Episode page:** Tap an episode for its full notes. With **Podcast Discover** on, saved episode artwork appears even offline. The player looks up new artwork over Wi-Fi only when **Apple Podcasts** is the selected directory.
-- **In-show search:** Tap the magnifying glass on a show's page. Results update live as you type—numbers match whole episode numbers (`37` matches `Ep 37`, not `137`), and Chinese titles match by pinyin initials. Tap **Search All Episodes** at the bottom of results (Wi-Fi needed) to fetch and search the entire archive.
+- **In-show search:** Tap the magnifying glass on a show's page, or pull down from the top of the show or its All Episodes list. Results update live as you type—numbers match whole episode numbers (`37` matches `Ep 37`, not `137`), and Chinese titles match by pinyin initials. Tap **Search All Episodes** at the bottom of results (Wi-Fi needed) to fetch and search the entire archive.
 - **Long-press shortcuts:**
   - Hold a **show tile** or **Subscriptions row** for **Play Latest**, **Refresh Feed**, **Mark All as Played**, **Pin Show** (pins the show to Home) and **Unsubscribe**.
   - Hold an **episode** for **Play**, **Save Episode**, **Mark as Played / Unplayed**, **Go to Show** and **Remove Download**.

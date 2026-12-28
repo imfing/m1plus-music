@@ -24,7 +24,7 @@ settings-file table and the stock pages we open; a page with its own doc is a po
 | (card) | General | About, Software Update; Date & Time, Keyboards, Language | [General](#general) |
 | | Display | our page | [display](display.md) |
 | | Buttons & Power | our page | [keyspower](keyspower.md) |
-| | Appearance | Background, Accent, Control Center, Control Labels | [accent](accent.md), [pulldown](pulldown.md) |
+| | Appearance | Background, Accent, Tinted, Control Center, Control Labels | [accent](accent.md), [pulldown](pulldown.md) |
 | | Battery | Battery Percentage, Charge Limit, Battery History | [battery](battery.md), [charging](charging.md) |
 | General | Software Update | our page `m1plus_update` (link row, glyph `download`) | [update](update.md) |
 | | Date & Time | Set Automatically, Time Zone (43 zones), Date and Time, 24-Hour Time | [datetime](datetime.md) |
@@ -63,8 +63,8 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
 
 - **Home Screen.** Main Menu, Sections (the three sections, on or off, in order) and Extras links (own Edit-mode pages, [menu](menu.md)), then **Regenerate Daily Mix** in a card of its own. It requests a new seed
   (toast "New mix when Home opens"). The row and its note are hidden
-  (`regen_show`) while no mix can be made: Daily Mix off, or a library under `MIX_MIN_LIB`. Section
-  visibility is reread when returning to Home (`page_refresh` follows Daily Mix).
+  (`patch/lvset.c`, by `dailymix_can_regen`) while no mix can be made: Daily Mix off, or a library under `MIX_MIN_LIB`. Section
+  visibility is reread when returning to Home.
 - **Battery.** First row **Battery Percentage** (switch, off by default, `battpct_toggle`), note "The exact
   charge beside the battery icon". The status bar reads the payload's cached flag ([battery](battery.md)).
   Then Charge Limit ([charging](charging.md)).
@@ -143,9 +143,10 @@ back to the AWTK `build_cards_page` assets (`tools/pod_settings.py`, `tools/pod_
 | `albums-cols` | Albums grid size | `3` or `4` covers a row; missing/other 2 ([albums](albums.md)) |
 | `albums-view` | Albums view | `0` list; missing/other grid |
 | `appearance-accent` | Accent | one digit, the index 0 Neutral (default) .. 6 Champagne; missing/other Neutral ([accent](accent.md)) |
-| `appearance-background` | Background | `0` Black (default), `1` Tinted; missing/other Black ([accent](accent.md)) |
+| `appearance-background` | Background | `0` Black (default), `2` Light, `3` Auto; missing/other Black ([accent](accent.md)) |
 | `appearance-headers` | Section Headers | `0` off; missing/other on (the default); the section letters and pinned header of the A-Z lists, the rows close up when off |
 | `appearance-index-rail` | Index Rail | `0` off; missing/other on (the default) ([artists](artists.md)) |
+| `appearance-tinted` | Tinted | `1` on; missing/other off (the default) ([accent](accent.md)) |
 | `artists-rebuild` | Rebuild Artist Photos request | exists while requested; written as `1\n`; removed by Home's pass ([homecover](homecover.md#rebuild-covers), [artists](artists.md)) |
 | `artists-sort`, `genres-sort`, `composers-sort` | Artists / Genres / Composers order | one character per page: `a` Name Z-A; missing/other Name A-Z ([artists](artists.md)) |
 | `battery-charge-limit` | Charge Limit | `0` 80 %, `1` 85 %, `2` 90 %, `3` 95 %; missing/other 100 %, no limit (the default) ([charging](charging.md)) |

@@ -1,7 +1,7 @@
 # Add to Playlist picker
 
 **Sources:** `patch/picker.c`, `patch/picker.h` (the add and the copies), `patch/lvpick.c` (the page), `patch/playlists.c` (the list and its order),
-`patch/songops.c` (`so_add`, `so_song_key`), `patch/rowmenu.c` (`rowmenu_make_glyph`), `patch/playmore.c` (`pm_on_addpl`), `PICKER_PINS` in `tools/pod.py`.
+`patch/songops.c` (`so_add`, `so_song_key`), `patch/rowmenu.c` (`rowmenu_make_glyph`), `patch/lvplay.c` (`MORE_ADD`), `PICKER_PINS` in `tools/pod.py`.
 Our own picker replaces the stock one. Add on the Songs page and the album page (`so_add`) opens it,
 and so does Add to playlist on Now Playing's More sheet (`picker_open_rec`, [More menu](playmore.md));
 the stock `playlist_page` in picker mode is only the fallback.

@@ -1,85 +1,66 @@
-"""Manual shots, chapter 1 (Getting Started): Home, the mini player, Software Update (tools/preview/preview_manual.py)."""
-import manual_sample as M
+"""Manual shots, chapters 1 and 2 (Getting Started, Extras): Home, the mini player, Software Update, Update Library (tools/preview/preview_manual.py).
+Real frames of the build (manual_frames.py)."""
+import manual_frames as F
+from manual_frames import live
+from manual_shots_home import home
 
 
-def home_menu(c):
-    import preview as P
-    return c.bar(P.menu_page(c.s, None, home=True))
+@live
+def home_menu(h): return home(h, bar=False)
+@live
+def minibar(h): return home(h)
 
 
-def minibar(c):
-    import preview as P
-    title, artist, _album, rgb, _len, _pos = M.NOW
-    return c.bar(P.minibar_page(c.s, title, artist, rgb, scroll=0))
+def _find(m, text, lo, hi):
+    """Where the text stands in the payload's mapped memory."""
+    for a, b, _ in m.u.mem_regions():
+        a, b = max(a, lo), min(b + 1, hi)
+        if a >= b: continue
+        held = bytes(m.u.mem_read(a, b - a)); at = held.find(text)
+        while at >= 0: yield a + at; at = held.find(text, at + 1)
 
 
-def software_update(c):
-    import preview_update as U
-    U.VERSION, U.TAG = '1.10.0', '1.11.0'
-    U.OFFER = ('pod_es_download', 'Version %s available' % U.TAG, 'Current version: %s' % U.VERSION, None, None)
-    U.VERSIONED.update({'Version %s': U.VERSION, 'Version %s available': U.TAG, 'Current version: %s': U.VERSION})
-    page = U.Page(c.work, 'en_US')
-    return c.bar(page.panel((U.OFFER[:3] + ('Download and Install', 'Release Notes'), None)))
+@live
+def software_update(h):
+    X = h.sibling('lvextra_pages'); m = F.machine(X.LVEX)
+    tag = h.pod.TAG.encode() + b'\0'
+    for at in _find(m, tag, min(v for v in h.PSYMS.values() if v > 0xa00000), max(h.PSYMS.values())): m.u.mem_write(at, b'V2.1-1.12.0\0'.ljust(len(tag), b'\0'))   # (a dev build's tag is not a release's)
+    F.answers(m, pn_up_state=2, pn_up_result=2, pn_up_tag='1.13.0')   # checked, a newer release found
+    m.call(h.PSYMS['lvupdate_open'], count=X.BIG); return F.rest(m)
 
 
-def update_library(c):
-    import preview_settings as PS
-    st = {'values': {'pod_value0': '1,284', 'pod_value1': 'Today 9:38 AM'}, 'switches': {'pod_switch4': True}}
-    return c.bar(PS.draw_page(c.s, 'm1plus_libupdate', state=st))
+@live
+def update_library(h): return F.settings(h, 'm1plus_libupdate', says=dict(toolsGetDbTableNumber=1284))
 
 
-def library_build(c):
-    """Home on the first visit after a scan (patch/homecover.c): the cache pill at the top, "Preparing covers 336/840" with its bar
-    and the stop x, the list moved down by HC_H; nothing playing yet."""
-    import preview as P, preview_icons as PI
-    from PIL import Image, ImageDraw
-    O = PI.offsets()
-    menu = P.menu_page(c.s, None, home=True).convert('RGBA')
-    im = Image.new('RGBA', menu.size, (0, 0, 0, 255))
-    im.paste(menu.crop((0, 0, 320, menu.height - O['HC_H'])), (0, O['HC_H']))
-    x0, y0, ph = O['HC_X'], O['HC_Y'], O['HC_PH']
-    ImageDraw.Draw(im).rounded_rectangle((x0, y0, x0 + O['HC_W'] - 1, y0 + ph - 1), radius=ph // 2, fill=(0x1C, 0x1C, 0x1E))
-    c.s.text(im, x0 + O['HC_TX'], y0 + O['HC_TY'] + O['HC_TH'] // 2, 'Preparing covers 336/840', O['HC_PX'], (0xAA,) * 3)
-    bx, by, bw, bh = x0 + O['HC_TX'], y0 + O['HC_BY'], O['HC_BW'], O['HC_BH']
-    ov = Image.new('RGBA', im.size, (0, 0, 0, 0)); od = ImageDraw.Draw(ov)
-    od.rounded_rectangle((bx, by, bx + bw - 1, by + bh - 1), radius=bh // 2, fill=(255, 255, 255, 0x33))
-    od.rounded_rectangle((bx, by, bx + bw * 4 // 10 - 1, by + bh - 1), radius=bh // 2, fill=(0xEB, 0xEB, 0xEC, 255))
-    im.alpha_composite(ov)
-    x = c.s.img('pod_cache_x')
-    if x is not None:
-        im.alpha_composite(x, (x0 + O['HC_XX'] + (O['HC_XW'] - x.width) // 2, y0 + O['HC_XY'] + (ph - x.height) // 2))
-    return c.bar(im)
+@live
+def library_build(h):
+    """Home on the first visit after a scan: "Preparing covers" with its bar and the stop x above the menu."""
+    m = home(h, bar=False, recent=()); O = h.O; text = m.cstr('Preparing covers 336/840'); at = h.PSYMS['homecover_home']; base = m._hook
+    from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_PC, UC_MIPS_REG_RA
+    m.handlers[at] = 'pill'
+
+    def hook(u, address, size, user):
+        if address != at: return base(u, address, size, user)
+        a = u.reg_read(UC_MIPS_REG_A0); m.setword(a + 480, text); m.setword(a + 484, O['HC_BW'] * 4 // 10); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+    m._hook = hook; m.call(h.PSYMS['lvhome_changed'], count=1000000); return F.rest(m)
 
 
-def _extras(c):
-    """The whole default Extras page (every item not on Home, in its groups), the navbar on top; tall."""
-    import preview as P, preview_icons as PI, pod_pages as PG
-    ids, off = PG.parse_menu_full(None)
-    im = PI.pod_page(c.s, 'm1plus_extras', 24, order=P.extras_names(PG.extras_display(ids, off)[0]))
-    return im.crop((0, 0, im.width, im.convert('RGB').getbbox()[3] + 1))
+def _extras(h, down=0):
+    """The Extras page over Home, `down` drags towards its end."""
+    X = h.sibling('lvextras'); m = home(h, recent=()); m.windows['m1plus_lvgl'] = X.OVER
+    m.call(h.PSYMS['pod_menu_tap'], a0=len(X.P.ITEMS), count=X.VH.BIG); m.top_main = X.OVER; F.rest(m)
+    for _ in range(down): F.drag(m, 430, 60)
+    return F.rest(m)
 
 
-def extras(c):
-    """Extras at the top: Play, Library."""
-    return c.bar(_extras(c).crop((0, 0, 320, 450)))
+@live
+def extras(h): return _extras(h)
+@live
+def extras_mid(h): return _extras(h, 1)
+@live
+def extras_end(h): return _extras(h, 4)
 
 
-def _scrolled(c, y):
-    """Extras scrolled so content row y (from the navbar's bottom) is at the top; y None: to the end."""
-    im = _extras(c); out = im.crop((0, 0, 320, 450))
-    y = im.height - 50 - 400 if y is None else y
-    out.paste(im.crop((0, 50 + y, 320, 50 + y + 400)), (0, 50))
-    return c.bar(out)
-
-
-def extras_mid(c):
-    """Extras scrolled one screen down: the rest of Library, the start of Collections."""
-    return _scrolled(c, 380)
-
-
-def extras_end(c):
-    """Extras scrolled to its end: Collections, Streaming, Tools."""
-    return _scrolled(c, None)
-
-
-SHOTS = {'extras': extras, 'extras-mid': extras_mid, 'extras-end': extras_end, 'library-build': library_build,'home-menu': home_menu, 'minibar': minibar, 'software-update': software_update, 'update-library': update_library}
+SHOTS = {'extras': extras, 'extras-mid': extras_mid, 'extras-end': extras_end, 'library-build': library_build, 'home-menu': home_menu, 'minibar': minibar,
+         'software-update': software_update, 'update-library': update_library}

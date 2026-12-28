@@ -98,46 +98,6 @@ rules: [menu](menu.md). A file that is missing, corrupt or duplicated gives the 
 is never allowed after the `-` and Extras is a row the arrangement never hides, so Settings stays
 reachable from any file.
 
-## The stock list code under the menu's hand-placed rows
-
-The menu, Extras and Main Menu pages are a stock `list_view` > `scroll_view` whose rows
-`patch/menu.c` places by hand, and the stock list code assumes it owns that layout. Two decisions
-follow.
-
-- **Restack the rows.** Any relayout (`widget_set_visible` marks the window for one; it runs before
-  every paint) puts the asset's order back: stock's list layouter stacks the visible children in
-  child order. So `menu_arrange` and `cm_layout` `widget_restack` the rows into page order, hidden
-  rows last. Stock's layout then computes exactly the `y` and `virtual_h` we set (rows `POD_ROW_H`
-  52 px, no spacing), and a relayout at any time changes nothing. The Extras page is restacked the
-  same way in its fixed order (`EX_ORDER`).- **Clear the list's paint hook.** list_view gives its scroll_view a paint-children hook that stops
-  painting at the first child whose top is below the canvas (an overscrolled list or a shorter canvas). The pages clear that one word (`mn_plain_paint`: only if the
-  widget's vtable is `g_scroll_view_vtable` and the word is exactly the stock hook), so the default
-  painter paints them.
-
-The pull-down opens on a touch that began at y <= 80; on Home the first row lies there too. Opening
-the dialog sends the window an abort, so scroll_view and list_item reset and the dialog gets the rest
-of the gesture ([pulldown](pulldown.md)). Home's other additions: the mini player bar
-([minibar](minibar.md)) and the Recently Played shelf ([recent](recent.md)), started from
-`home_menu_opened`. Both add no stock hook, wait a one-shot before their first work (so the boot's
-first paint inside the 5 s window is unchanged), and on any failure leave the menu as
-`hm_fill_window` made it.
-
-**Page arrangement.** The Main Menu page (`cm_layout`) re-arranges in place after every successful
-save: shown rows in menu order, then hidden in default order; switch images; the up arrow visible on
-shown rows but the first; the scroll view's `yoffset` moves just enough to keep the changed row in
-the window, then `widget_invalidate_force`. Click contexts are item ids, not positions, and a failed
-save leaves list and page as they were. The Extras page is arranged at open (reachable only from the
-menu, so no foreground handler); Settings > Extras flips an item's off flag on a tap and saves; the
-menu re-arranges on `EVT_WINDOW_TO_FOREGROUND`.
-
-**One tap, one action on the Main Menu rows.** The up arrow is a picture (insensitive; stock's button
-would also pass the click to the row, so one tap moved and toggled the item). The row binds click and
-pointer down / up / abort. The decision is made at DOWN: a touch that went down inside the arrow's
-rectangle (shown, not first) moves the item up, anything else toggles it, so a finger that slides out
-before lifting does what it started. While held the arrow shows its pressed art, reset at UP, abort,
-click and the next DOWN. A drag that starts on the arrow scrolls the list only. Tests:
-`test/pod/menutap.py`.
-
 ## Window stack
 
 The pod menu is not the bottom window: stock code looks Home up by name (`home_page`; the "play from

@@ -200,8 +200,8 @@ Cover Flow ([coverflow](coverflow.md) "Menu"), [Radio](radio.md)'s AWTK page and
 ## Album order and initial selection
 
 The Albums page opens at the top, in the saved order. Its Now Playing button takes the cover of the
-playing track's album (`cc_album_key`). Cover Flow picks its first album itself (`find_playing`,
-`pick_start` in `patch/coverflow.c`; [coverflow](coverflow.md)): the playing album (by key, then title
+playing track's album (`cc_album_key`). Cover Flow picks its first album itself (`lcf_find_playing`
+in `patch/lvcover.c`; [coverflow](coverflow.md)): the playing album (by key, then title
 ignoring ASCII case, for compilations), the saved centre album (`coverflow-position`) or the first, as
 its Start At setting says. An artist's shelf starts on the playing album.
 

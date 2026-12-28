@@ -133,7 +133,7 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
   library. The card, the sheet, the rail, the bubble and the buttons are LVGL objects.
 - A page is one file on the stock side: `begin` fills the model and calls `lvl_give`, `act` answers what the list asks
   (`LVL_*`), `work` calls `lvs_work`. The "..." button asks `LVL_MORE`, a held item `LVL_HOLD`: the page answers with
-  `lvl_card` or `lvl_sheet` and gets the row taken as `LVL_PICK`. `patch/lvalbums.c` is the example.
+  `lvm_card` or `lvm_sheet` and gets the row taken as `LVL_PICK`. `patch/lvalbums.c` is the example.
 - `lvs_t` holds the pictures: one is decoded a tick (two small ones at rest in a wall), nearest to the middle
   first. While the list coasts, those where it will stop come first (`lvl_landing`), then the passing ones below
   400 px a second; at rest also a screen's worth around the view. The shared worker builds missing covers, for a
@@ -149,7 +149,7 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 - Under a finger on the rail the letters near it bend left, 14 px at the finger and none 4 entries away, and the
   bubble goes up and down beside them with the finger. Let go, they are back in 150 ms.
 - A grid's held cover rises to 1.05 above the sheet's scrim, moved (and shrunk, under a tall sheet) to stand clear
-  of the sheet (`lvm_sheet_top`), and settles into its cell when the sheet closes. Rows have no such effect.
+  of the sheet, and settles into its cell when the sheet closes. Rows have no such effect.
 - A pull from rest at the top of a list whose "..." card has Search (the library's Albums, Artists) shows a
   magnifier and Search in the gap, white past 65 px of the band's travel; a release there opens the card's Search.
   A release on the way up, short of it, or a fling into the top does nothing.
@@ -480,4 +480,4 @@ when `/mnt/mmc/m1plus-off` is absent (else stock `dialog/dropdown_dialog`): 4×2
 - Radio: a caption keeps the large title.
 - Songs: Add Songs does not slide in as a page of its own.
 - The edge pull is for a page over another LVGL page only: there is no frame of any other page.
-- Now Playing: no close tip. Every lyric line is broken at the first look, so long CJK lyrics cost more there.
+- Now Playing: every lyric line is broken at the first look, so long CJK lyrics cost more there.

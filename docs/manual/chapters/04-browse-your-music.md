@@ -20,7 +20,7 @@ Open **Albums** from Home to view your collection as a dense artwork grid or a d
 <!-- shots: albums-grid, albums-wall, albums-list | From left: Albums in the 2-column grid, the 4-column wall of covers, and the list view. -->
 
 1. Tap an album to open its track list.
-2. Tap a song to start there, tap **Play all** to play from track 1, or tap the **Shuffle** button beside Play all.
+2. Tap a song to start there, tap **Play** to play from track 1, or tap the **Shuffle** button beside it.
 3. Below the last track, a footer shows the number of tracks and the total length, such as `13 tracks, 49 minutes`. The length is measured in the background, so the footer appears once every track's duration is known.
 
 Tap **…** on the Albums page to customize the view (choices are remembered):
@@ -28,6 +28,8 @@ Tap **…** on the Albums page to customize the view (choices are remembered):
 - **Grid / List:** Switch between list and grid. Tap **Grid** again to cycle between 2, 3 or 4 covers per row (3- and 4-column grids show covers alone, with the title drawn on albums that have no cover art).
 - **Sort:** Order by **Title**, **Artist**, **Recently Added** or **Year**. Year order groups the list by year (with a **Decades** rail on the right) and the grid by decade; albums without a year appear under **Unknown**.
 - **Search Albums:** Search by album title.
+
+In list view, swipe an album right for **Play Next** or left for **Add to Playlist**.
 
 <!-- shots: albums-card:Albums … menu, albums-year:Year order | From left: the … menu (Search Albums, Grid or List, the sort order), and the grid in Year order, grouped by decade. -->
 
@@ -77,7 +79,9 @@ Open **Extras → Folders** to browse the microSD card's directory structure dir
 
 ## Search and the on-screen keyboard
 
-Tap the magnifying glass in the **Songs** top bar (or enable **Search** on Home via **Settings → Home Screen → Main Menu**) to search titles, artists and albums as you type. Tap a song to play just that song; to keep the music going, open an artist, album or playlist from the results, or add songs with **Play Next** and **Play After**. Touch and hold any search result to open its action menu (**Play Next**, **Add to Playlist**, **Pin**, etc.).
+Pull down from the top of **Albums**, **Artists**, **Songs** or **Playlists** to search. Albums, Artists and Songs also offer search under **…**. Search opens on the current list's tab, and you can switch tabs at any time. You can also put **Search** on Home in **Settings → Home Screen → Main Menu**.
+
+Tap a song to play just that song. To keep the music going, open an artist, album or playlist from the results, or add songs with **Play Next** and **Play After**. Touch and hold a result to open its action menu (**Play Next**, **Add to Playlist**, **Pin**, etc.).
 
 <!-- shots: search | Instant library search with the on-screen QWERTY / AZERTY / Pinyin keyboard. -->
 
@@ -110,6 +114,16 @@ Enable **Settings → Library → Split Genres** to list multi-genre tags such a
 - Choose separators from `;`, `/`, `&`, `,` and `+` (only `;` is on by default).
 - Common compound genres such as `R&B`, `Drum & Bass`, `Rock & Roll`, `Stage & Screen`, `Singer/Songwriter` and `Folk, World, & Country` are never split.
 - Add custom protected genres (case-insensitive, one per line) to `genre-exceptions.txt` at the card root.
+
+## Sort tags
+
+Artists and albums written in Chinese characters are filed by their Chinese reading, so 米津玄師 is under M. If your files carry sort tags, turn on **Settings → Library → Use Sort Tags** (off by default) to order them by those tags instead.
+
+1. Run **Extras → Update Library → Update Now** once, so the player reads the tags.
+2. Turn on **Use Sort Tags** and reopen the page: an artist tagged `Yonezu Kenshi` or `よねづけんし` moves to Y.
+
+- The tags are `ARTISTSORT`, `ALBUMARTISTSORT` and `ALBUMSORT` (`TSOP`, `TSO2` and `TSOA` in MP3 files). They set the order and section letters in Artists, Album Artists, Albums and Cover Flow; the names you see stay the same.
+- Names without a sort tag keep their place, and `Bowie, David` files under B. Songs, Genres, Composers and Subsonic libraries do not use sort tags.
 
 ## Multi-select mode
 

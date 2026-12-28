@@ -8,10 +8,15 @@
 
 `make manual` first redraws every screenshot into `out/manual/shots/` from that build's tree
 (`tools/preview/preview_manual.py`; the whole run takes about 10 s), so the pictures always match the build.
+Our pages are real frames: the build's payload runs in the tests' emulator (`test/pod/`) with the build's fonts and
+images and the sample library. Only the idle pages, Pod and the lock screen are drawn by their look previews.
 `uv run python -I tools/preview/preview_manual.py --build latest NAME ...` redraws only some.
 
 - A screenshot is a `SHOTS` function in `tools/preview/manual_shots_*.py`, named in a chapter's
   `<!-- shots: NAME[:Label], ... | caption -->` or `<!-- callouts: NAME | ... -->` marker.
+- A real frame is a function under `@live` that returns a test machine showing its page;
+  `tools/preview/manual_frames.py` makes the machine (`machine`), fills its library (`library`, `now`) and opens a
+  Settings page (`settings`).
 - A device capture `shots/NAME.png` (here, committed) wins over the mock; a name with neither
   gets a placeholder card.
 - Callout points (`@ x,y[,b|t]`) are screen pixels; put them on an icon or an edge, not on text.

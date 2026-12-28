@@ -1,7 +1,7 @@
 """Manual shots, chapters 6-8 (display modes, Pod, Equalizer, Podcasts, Audiobooks): tools/preview/preview_manual.py.
 The playing track is manual_sample.NOW; album covers, show art, book covers and station logos are the real ones (preview_manual.real_covers, manual_sample.art_image; a gradient if offline); podcasts and books are well-known names with invented episode titles."""
 import os
-import manual_sample as M
+import manual_frames as F, manual_sample as M
 
 TITLE, ARTIST, ALBUM, RGB, LENGTH, POS = M.NOW
 
@@ -56,9 +56,8 @@ def pod_music(c):
 def pod_albums(c):
     """Pod's Albums list: cover rows from the sample library by title, the third selected."""
     from PIL import Image
-    import manual_shots_library as L
     P, th = _pod_theme()
-    alb = L.albums_sorted()[:4]
+    alb = F.LIB[:4]
     im = Image.new('RGBA', (P.W, 240), th.bg + (255,)); P.title_bar(c.s, im, th, 'Albums', clock=True)
     P.rich_rows(c.s, im, th, [(a[0], a[1]) for a in alb], 2, True, [a[4] for a in alb])
     return P.frame(c.s, th, im, 240).convert('RGB')
@@ -121,120 +120,120 @@ def eq_shot(scene):
 
 
 # ---- Podcasts and Audiobooks --------------------------------------------------------------------------------------------
-# (key, show, author, genre, cover rgb, grey line under the cover, description)
-PODCASTS = [
-    ('radiolab', 'Radiolab', 'WNYC Studios', 'Science', (60, 110, 150), '3 new',
-     'Investigating a strange question, with sound, stories and big ideas from science, philosophy and the world around us.'),
-    ('99pi', '99% Invisible', 'Roman Mars', 'Design', (200, 150, 50), 'Updated today', 'A show about all the thought that goes into the things we do not think about.'),
-    ('hardcore', 'Hardcore History', 'Dan Carlin', 'History', (150, 50, 50), '1 new', 'Long, immersive tellings of the great events of the past.'),
-    ('planetmoney', 'Planet Money', 'NPR', 'Business', (60, 140, 100), 'Updated today', 'The economy explained, one story at a time.'),
-    ('sysk', 'Stuff You Should Know', 'iHeartPodcasts', 'Society & Culture', (120, 80, 150), '2 new', 'Everyday things, explained in depth by two friends.'),
-    ('tal', 'This American Life', 'This American Life', 'Society & Culture', (180, 60, 90), 'Updated 2d ago', 'Weekly stories on a theme, told by ordinary people.'),
-    ('freak', 'Freakonomics Radio', 'Freakonomics', 'Business', (70, 100, 110), 'Updated 3d ago', 'The hidden side of everything.'),
-]
-RADIOLAB_EPS = [   # (date, title, description, state, label, played, pct)
-    ('2d ago', 'The Sound of the Deep', 'A listener asks what the ocean floor sounds like, and the answer takes us from a whale pod to a research ship.', 'card', '48m', False, 0),
-    ('Nov 14', 'Why the Moon Looks Bigger', 'A short walk through an old illusion and the people who still argue about it.', 'card', '34m', True, 0),
-    ('5d ago', 'The Last Lighthouse Keeper', 'The final keeper of a remote light tells what the job was really like.', 'partial', '22m left', False, 0),
-    ('6d ago', 'Counting Birds', 'Every winter, thousands of volunteers count the birds in their yards. What do they find?', 'remote', '45 MB', False, 0),
-    ('1w ago', 'A Very Small Earthquake', 'The tremor nobody felt, and the instrument that did.', 'dl', '42%', False, 42),
-    ('1w ago', 'The Memory Garden', 'A botanist plants a garden to hold what her father forgot.', 'paused', 'Paused', False, 0),
-    ('2w ago', 'Smoke Signals', 'How a puff of smoke carries a message across a valley.', 'failed', 'Retry', False, 0),
-]
-SHELF = [('radiolab', 'The Last Lighthouse Keeper', '22m left'), ('hardcore', 'The Fall of Carthage, Part 2', '1h 5m left'), ('99pi', 'The Case of the Missing Bridge', '14m left')]
-KIND_RGB = {}   # cover kind -> rgb (the books')
+# (key, show, author, days since its refresh)
+PODCASTS = [('radiolab', 'Radiolab', 'WNYC Studios', 0), ('99pi', '99% Invisible', 'Roman Mars', 0), ('hardcore', 'Hardcore History', 'Dan Carlin', 0), ('planetmoney', 'Planet Money', 'NPR', 0),
+            ('sysk', 'Stuff You Should Know', 'iHeartPodcasts', 0), ('tal', 'This American Life', 'This American Life', 2), ('freak', 'Freakonomics Radio', 'Freakonomics', 3)]
+# show: (title, days old, minutes, MB, on the card, minutes heard (-1: played), description)
+EPISODES = {
+    'Radiolab': [
+        ('The Sound of the Deep', 2, 48, 48, True, 0, 'A listener asks what the ocean floor sounds like, and the answer takes us from a whale pod to a research ship.'),
+        ('The Last Lighthouse Keeper', 5, 36, 36, True, 14, 'The final keeper of a remote light tells what the job was really like.'),
+        ('Counting Birds', 6, 45, 45, False, 0, 'Every winter, thousands of volunteers count the birds in their yards. What do they find?'),
+        ('A Very Small Earthquake', 8, 31, 31, False, 0, 'The tremor nobody felt, and the instrument that did.'),
+        ('Why the Moon Looks Bigger', 12, 34, 34, True, -1, 'A short walk through an old illusion and the people who still argue about it.'),
+        ('The Memory Garden', 16, 40, 40, False, 0, 'A botanist plants a garden to hold what her father forgot.')],
+    'Hardcore History': [('The Fall of Carthage, Part 2', 9, 120, 115, True, 55, 'The city that would not give up.')],
+    '99% Invisible': [('The Case of the Missing Bridge', 3, 31, 31, True, 17, 'A bridge that everyone remembers and no map shows.'), ('Doors Without Handles', 14, 28, 28, True, -1, 'Who decides which way a door opens?')],
+    'Planet Money': [('The Price of a Cup of Coffee', 4, 24, 24, True, -1, 'One cup, eleven countries.')],
+}
 
 
-def _podcast_setup(c):
-    import pod_show, mod_icons
-    import preview_podcasts_revamp as R
-    R.FONT, R.IMGS = pod_show.Font(pod_show.font_path(c.work)), mod_icons.podcast_images()
-    return R
+def _podcasts(h):
+    """Podcasts on the sample shows, their episodes and covers on the card."""
+    P = h.sibling('lvpods'); C = P.P; now = h.Machine.wall; slots = []
+
+    def card(m):
+        C.page_card(m)
+        for p in [p for p in m.fs if p.startswith(P.ROOT)]: del m.fs[p]
+        m.dirs -= {d for d in m.dirs if d.startswith(P.ROOT + '/')}
+        for key, show, author, old in PODCASTS:
+            d = f'{P.ROOT}/{show}'; lines = ''
+            for i, (title, days, mins, mb, held, heard, about) in enumerate(EPISODES.get(show, [])):
+                f, at = f'{title}.mp3', now - days * 86400 - 7200
+                lines += f'g=g{i}\tp={at}\td={mins * 60}\tl={mb << 20}\tf={f}\tt={title}\tu=https://example.com/{key}/{i}.mp3\tx={about}\n'
+                if held: m.put(f'{d}/{f}', b'', at); m.sizes[f'{d}/{f}'] = mb << 20
+                if heard: slots.append((C.pc_hash(f'{d}/{f}'), max(heard, 0) * 60, mins * 60, int(heard < 0)))
+            m.put(f'{d}/.show', f'M1PLUS-SHOW 1\ntitle={show}\nfeed=https://example.com/{key}.rss\nauthor={author}\nchecked={now - old * 86400 - 3600}\n'.encode())
+            m.put(f'{d}/.episodes', ('M1PLUS-EPISODES 1\n' + lines).encode())
+            F.photo(m, f'{d}/cover.jpg', M.media_cover('podcast', key))
+        m.fs[C.RING] = h.sibling('bkmodel').ring_file(slots)
+    m = P.machine(card); F.dress(m); return P, m
 
 
-def _shows(c):
-    import preview_icons as PI
-    R = _podcast_setup(c)
-    out = {}
-    generic = [('2d ago', 'The week in review', 'A look back at the stories of the week and what they mean next.', 'card', '31m', False, 0),
-               ('Nov 14', 'A conversation about the long term', 'An interview with a guest who has spent twenty years on the subject.', 'card', '52m', True, 0)]
-    for key, title, author, genre, rgb, sub, desc in PODCASTS:
-        eps = [R.ep(*e) for e in (RADIOLAB_EPS if key == 'radiolab' else generic)]
-        R.DESCS[key] = desc
-        art = M.art_image('podcast', key) or PI.sample_cover(rgb, 400).convert('RGB')
-        out[key] = R.Show(key, title, art, author, genre, sub, eps)
-    return R, out
+@F.live
+def podcasts_home(h): return F.rest(_podcasts(h)[1])
 
 
-def podcasts_home(c):
-    R, sh = _shows(c)
-    R.SHELF = [(sh[k], t, left) for k, t, left in SHELF]
-    return c.bar(R.shows_frame(c.s, list(sh.values()), shelf_n=3)[0])
+@F.live
+def podcasts_show(h):
+    P, m = _podcasts(h); m.act(P.OPEN, m.row('Radiolab')); F.rest(m); F.drag(m, 400, 230); return F.rest(m)
 
 
-def podcasts_show(c):
-    R, sh = _shows(c)
-    show = sh['radiolab']
-    info = R.build_show(c.s, show)[1]
-    im = c.bar(R.show_frame(c.s, show, info['episodes_y'] - 215)[0])
-    bar = R.bar_color(show.tone)[0]   # the page's tinted status bar (patch/common.c m1_bar_color): the tree's bar drawn on it
-    px = im.load()
-    for y in range(30):
-        for x in range(im.width):
-            if px[x, y][:3] == (0, 0, 0): px[x, y] = bar + (255,)
-    return im
+@F.live
+def podcasts_downloads(h):
+    """The Downloaded page while one episode downloads and another waits."""
+    P, m = _podcasts(h); m.act(P.OPEN, m.row('Radiolab'))
+    for t in ('A Very Small Earthquake', 'Counting Birds'): m.act(P.ITEM_PILL, m.row(t))
+    m.act(P.BACK); at, base = h.PSYMS['pn_dl_state'], m._hook
+    first = m.call(h.PSYMS['pn_dl_key'], a0=m.cstr('Radiolab'), a1=m.cstr('A Very Small Earthquake.mp3'), count=100000)
+
+    def hook(u, address, size, user):
+        if address != at: return base(u, address, size, user)
+        if u.reg_read(h.UC_MIPS_REG_A0) == first: m.handlers[at] = 'fake_dl'; base(u, address, size, user); del m.handlers[at]
+    m._hook = hook; m.handlers[at] = 'dl'; m.act(P.OPEN, m.row('Downloaded')); return F.rest(m)
 
 
-def podcasts_downloads(c):
-    R, sh = _shows(c)
-    rl, pi, hh, pm = sh['radiolab'], sh['99pi'], sh['hardcore'], sh['planetmoney']
-    ip = [(rl, 'A Very Small Earthquake', 'Downloading 42%'), (hh, 'The Fall of Carthage, Part 2', 'Waiting')]
-    dl = [(rl, 'The Sound of the Deep', ' · 2d ago · 48 MB', False), (pi, 'The Case of the Missing Bridge', ' · 3d ago · 31 MB', False),
-          (rl, 'The Last Lighthouse Keeper', ' · 22m left · 36 MB', False), (pm, 'The Price of a Cup of Coffee', ' · Nov 14 · 24 MB', True),
-          (pi, 'Doors Without Handles', ' · Nov 9 · 28 MB', True)]
-    return c.bar(R.downloads_page(c.s, ip, dl, line='5 episodes · 167 MB · 18 GB free'))
+BOOKS = [   # (title, parts, parts heard, minutes into the next one)
+    ('Pride and Prejudice', 61, 12, 8), ("Alice's Adventures in Wonderland", 12, 0, 0), ('Moby-Dick', 135, 0, 0), ('Treasure Island', 34, 34, 0), ('Frankenstein', 24, 0, 0)]
+POPULAR = [('The Adventures of Sherlock Holmes', 'Sir Arthur Conan Doyle'), ('Pride and Prejudice', 'Jane Austen'), ("Alice's Adventures in Wonderland", 'Lewis Carroll'), ('Moby-Dick', 'Herman Melville'),
+           ('Frankenstein', 'Mary Shelley'), ('Treasure Island', 'Robert Louis Stevenson'), ('The Odyssey (Butler translation)', 'Homer')]
 
 
-BOOKS = [   # (title, author, cover rgb, parts, state: 0 not started 1 in progress 2 finished, permille, current part, minutes left in it)
-    ('Pride and Prejudice', 'Jane Austen', (150, 90, 110), 61, 1, 230, 13, 22), ("Alice's Adventures in Wonderland", 'Lewis Carroll', (70, 140, 130), 12, 0, 0, 0, 0),
-    ('Moby-Dick', 'Herman Melville', (50, 80, 130), 135, 0, 0, 0, 0), ('Treasure Island', 'Robert Louis Stevenson', (170, 130, 60), 34, 2, 1000, 34, 0),
-    ('Frankenstein', 'Mary Shelley', (90, 100, 90), 24, 0, 0, 0, 0),
-]
-POPULAR = [('The Adventures of Sherlock Holmes', 'Sir Arthur Conan Doyle', 'a'), ('Pride and Prejudice', 'Jane Austen', 'b'), ("Alice's Adventures in Wonderland", 'Lewis Carroll', 'c'),
-           ('Moby-Dick', 'Herman Melville', 'd'), ('Frankenstein', 'Mary Shelley', 'e'), ('Treasure Island', 'Robert Louis Stevenson', 'f'), ('The Odyssey (Butler translation)', 'Homer', 'g')]
-POPULAR_RGB = dict(zip('abcdefg', [(110, 70, 60), (150, 90, 110), (70, 140, 130), (50, 80, 130), (90, 100, 90), (170, 130, 60), (120, 100, 150)]))
+def _books(h, site=None):
+    """Audiobooks on the sample books."""
+    B = h.sibling('lvbooks'); slots = []
+
+    def card(m):
+        for p in [p for p in m.fs if p.startswith(B.BR)]: del m.fs[p]
+        m.sizes.clear(); m.dirs -= {d for d in m.dirs if d.startswith(B.BR + '/')}
+        for title, parts, heard, mins in BOOKS:
+            path = [f'{B.BR}/{title}/Chapter {i + 1:02d}.mp3' for i in range(parts)]
+            for p in path: m.put(p); m.sizes[p] = 14 << 20
+            F.photo(m, f'{B.BR}/{title}/cover.jpg', M.media_cover('book', title))
+            if mins: slots.append((B.BKP.pc_hash(path[heard]), mins * 60, 1320, 0))
+            slots.extend((B.BKP.pc_hash(p), 0, 1320, 1) for p in reversed(path[:heard]))
+        m.fs[B.PCP.RING] = B.BKM.ring_file(slots)
+    m = B.machine(cardf=card, site=site); F.dress(m)
+    m.call(h.PSYMS['books_open'], count=B.BIG); F.rest(m); m.second(3); return B, F.rest(m)
 
 
-def _books(c):
-    import pod_show, mod_icons
-    import preview_icons as PI
-    import preview_books as B
-    import preview_podcasts_revamp as R
-    R.FONT = B.FONT = pod_show.Font(pod_show.font_path(c.work)); R.IMGS = mod_icons.podcast_images()
-    titles = {k: t for (t, _a, k) in POPULAR}
-    R.synth_cover = lambda s, kind, n=400: M.art_image('book', titles[kind]) or PI.sample_cover(POPULAR_RGB[kind], n).convert('RGB')   # the LibriVox covers
-    out = []
-    for title, _author, rgb, parts, state, permille, cur, left in BOOKS:
-        b = B.Book(title, 'a', parts, 100_000, state, permille, cur, set(range(cur if state == 1 else parts if state == 2 else 0)), left or None)
-        b.cover = M.art_image('book', title) or PI.sample_cover(rgb, 400).convert('RGB'); out.append(b)
-    return B, out
+@F.live
+def audiobooks_home(h): return _books(h)[1]
 
 
-def audiobooks_home(c):
-    B, bs = _books(c)
-    return c.bar(B.library(c.s, sorted(bs, key=lambda b: b.title), cont=bs[0]))
+@F.live
+def audiobooks_book(h):
+    B, m = _books(h); at = max(i for i, t in enumerate(m.titles()) if t == 'Pride and Prejudice')   # (its row under Books; the shelf's card plays)
+    m.tap_at(150, m.reach(at)); F.rest(m); F.drag(m, 400, 330); return F.rest(m)
 
 
-def audiobooks_book(c):
-    B, bs = _books(c)
-    b = bs[0]
-    f = B.book_page(c.s, b)
-    return c.bar(B.book_page(c.s, b, scroll=f[1]['row'](b.cur - 2) - 6)[0])
+@F.live
+def audiobooks_librivox(h):
+    """LibriVox's popular books, the answer and the covers from a scripted site."""
+    import io, json
+    ids = {f'book_{i}_librivox': b for i, b in enumerate(POPULAR)}
 
-
-def audiobooks_librivox(c):
-    B, bs = _books(c)
-    return c.bar(B.librivox_page(c.s, POPULAR))
+    def site(url, o):
+        if 'advancedsearch' in url:
+            return {'body': json.dumps({'response': {'numFound': len(ids), 'start': 0, 'docs': [dict(creator=a, identifier=k, runtime='10:17:59', title=t) for k, (t, a) in ids.items()]}}).encode()}
+        cover = M.media_cover('book', ids[url.rsplit('/', 1)[1]][0])
+        out = io.BytesIO(); cover.resize((180, 180)).save(out, 'JPEG', quality=92)
+        return {'body': out.getvalue(), 'chunk': 5500}
+    B, m = _books(h, site); m.thread = None; m.row('LibriVox')
+    for _ in range(6):
+        if m.thread: B.BKF.work(m)
+        m.tick(30); m.settle()
+    return F.rest(m)
 
 
 SHOTS = {'cassette': cassette, 'vinyl': vinyl, 'vu-meter': vu_meter, 'pod': pod, 'pod-music': pod_music, 'pod-albums': pod_albums, 'pod-cf': pod_cf, 'pod-now': pod_now, 'lyrics-mode': lyrics_mode, 'pod-coverflow': pod_coverflow,

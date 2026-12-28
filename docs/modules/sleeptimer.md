@@ -6,7 +6,7 @@ Our own Sleep Timer page (`POD_SLEEPTIMER_PAGE`) replaces the two routes that op
 page (`systemset/powermanager_page`, `view_sleep`): Now Playing's More sheet row
 ([playmore](playmore.md)) and the Control Center Sleep Timer tile ([pulldown](pulldown.md)).
 `open_page` renders it in LVGL (`lvset_open` in `patch/lvset.c` + `patch/lvgl/lvcard.c`,
-[lvgl](lvgl.md#settings-and-grouped-cards)), with AWTK `m1plus_sleeptimer` as fallback. It is
+[lvgl](lvgl.md#settings-and-grouped-cards)). It is
 built like [Buttons & Power](keyspower.md): it writes stock's own state words the way stock's
 handlers do, saves nothing of its own, has no hook and nothing boot-reachable. Stock's Power page
 stays under All System Settings and shows the same state.
@@ -32,8 +32,8 @@ last seen word, which it then updates: the word only counts down for the same ti
 or 0 forgets the pick (another timer or the end), as do Off and the byte off. Without a pick a row
 is checked only when the word equals its time exactly, else none (a time set on stock's page
 matches no row). A time set on stock's page that is lower than the last seen word cannot be told
-from the countdown and keeps the old check. The page reads the state when it opens and on every
-`EVT_WINDOW_TO_FG` (`page_refresh`).
+from the countdown and keeps the old check. The page reads the state when it opens, when it
+comes to the front and at every poll.
 
 **Time Left** (`ACT_SLEEPLEFT` 171) is a second card under the note with one information row
 (label, grey value, no chevron, never sensitive). The value is the word as `H:MM` rounded up to the
@@ -41,15 +41,11 @@ next minute (`st_left_text`: 59 s `0:01`, 1380 `0:23`, 5400 `1:30`, 14399 `4:00`
 shows the time left, which the checked row no longer gives after a first tick or for a time set on
 stock's page.
 
-- `page_refresh` shows the row and its card only while the byte is on and the word is above 0. Else
-  it hides them (visible and sensitive off, so the page closes up).
-- The value is read when the page opens, on every return to the front, right after a choice, and by
-  a 4 s page timer. `st_opened` adds it; `st_front` adds it again after returning to front (never twice);
-  `st_gone` removes it on close. The tick only calls `pod_page_refresh`. Nothing is on
-  the main loop or a global timer.
+- The row and its card are in the page only while the byte is on and the word is above 0.
+- The value is read when the page opens, on every return to the front, right after a choice, and every
+  `LVSET_POLL_MS` while the page is in front.
 
-**Entries.** `pm_on_sleep` (More sheet) restacks an opened page with `m1_restack_window`, else
-`pod_open_sleeptimer`, then closes the sheet. `pd_run` (`PD_SLEEP`) uses `pd_open_own`, as
+**Entries.** Now Playing's sheet (`MORE_SLEEP`) calls `pod_open_sleeptimer`. `pd_run` (`PD_SLEEP`) uses `pd_open_own`, as
 Settings and Equalizer: the window in front is left alone, one in the stack is restacked
 (sub-pages closed first), else it is opened. The page has the usual top-right Now Playing button
 that restacks the player over it, so the stack holds one window.

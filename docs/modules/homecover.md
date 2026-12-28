@@ -22,9 +22,8 @@ timer leaves Home as it was.
   accent tint on the rest.
 - The fill's width follows `done / total` and changes only when the counter moved. The label text is
   `TR("Preparing covers")` plus `done/total`, rebuilt at each poll that saw the counter move.
-- Showing it makes room: the stock list and its scroll view move down and shrink (`HC_H`), then
-  `menu_arrange` clamps the scroll offset; hiding it puts them back. The first row is never covered.
-- Hidden = `visible=false` and `sensitive=false` together. Shown only when the worker runs with at
+- Showing it moves Home's content down by `HC_H` (`patch/lvgl/lvhom.c` `lay_out`), so the first row is never covered.
+- Shown only when the worker runs with at
   least one job, so a library whose albums all have a picture or marker never shows it. Hidden again
   at done == total, on background and on destroy.
 - A static sync icon in the status bar shows on every page while any set runs ([lineout](lineout.md)).

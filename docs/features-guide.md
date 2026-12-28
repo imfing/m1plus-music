@@ -107,8 +107,12 @@ return to the current line.
 
 Cassette Mode shows a landscape cassette and a status line with the audio format.
 
-- Tap the cassette to pause or resume; tap the top-left screw to close.
-- Choose a theme under **Settings → Now Playing → Cassette Theme**.
+- Tap the cassette to pause or resume.
+- Swipe left for the next track or right for the previous one.
+- Swipe down or tap the top-left screw to close.
+- Choose a look under **Settings → Now Playing → Display Mode → Cassette Mode → Theme**: Normal, Chrome,
+  Metal, Cover or Auto. Cover is a clear cassette in the album cover's colour, with the cover on its
+  label. Auto follows the sound quality.
 
 ### Vinyl Mode
 
@@ -137,7 +141,7 @@ status bar.
 
 ### Cover and lyrics lookup
 
-**Cover & Lyrics** (Now Playing → … → More → Cover & Lyrics, needs Wi-Fi) looks up the playing
+**Cover & Lyrics** (second page of Now Playing's **…** menu, needs Wi-Fi) looks up the playing
 album's covers (iTunes, Deezer, NetEase Cloud Music and Kugou) and its lyrics (LRCLIB; when that has none that fit, NetEase Cloud Music and Kugou). It is not offered for podcast episodes or audiobooks. Tap a cover to use it for the album
 everywhere; Save Lyrics writes `<song>.lrc` next to the song (Replace Lyrics when one is there).
 The playing song shows saved lyrics at once.
@@ -177,7 +181,7 @@ The library supports up to 100 shows. The main page shows the first 10 in your c
 2. Tap **Play** for an episode on the card, or **Download** to get it first. An episode's page
    shows its date, length and size; the list shows its date and length.
 3. To find shows online, connect to Wi-Fi and open **Discover**. Browse the region's top 25 shows
-   and episodes, or tap the magnifier to search, then **Subscribe** on a show's preview.
+   and episodes, or tap the magnifier (or pull down from the top) to search, then **Subscribe** on a show's preview.
 
 The Podcasts page's globe opens online search directly. Discovery, search directory and region
 are set under **Settings → Library → Podcasts**; the region defaults to Automatic.
@@ -263,7 +267,8 @@ A show of copied files with more than 20 episodes also has **See All (N)**.
 
 ### Find an episode within a show
 
-Tap the magnifier on the show's page and type. Results update as you type:
+Tap the magnifier on the show's page, or pull the page down from the top, and type. Results update as
+you type:
 
 - Letters and spaces match anywhere in the title.
 - A number such as 37 matches Ep 37, not 137.
@@ -339,7 +344,7 @@ For technical details, see [Audiobooks](modules/audiobooks.md).
 
 ## Search
 
-**Search** opens the same library search as the Songs page's Search button. Touch and hold a result
+**Search** opens the same library search as **… → Search** on Songs. Touch and hold a result
 for its action menu (song, album, playlist or artist). It is hidden from the main menu by default.
 
 ## Listening stats

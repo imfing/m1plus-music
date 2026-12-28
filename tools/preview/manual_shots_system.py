@@ -1,190 +1,194 @@
-"""Manual shots, chapters 9-11 (streaming, connectivity/display/power, Settings reference) (tools/preview/preview_manual.py)."""
-import os
-from PIL import Image, ImageDraw
-import manual_sample as M
+"""Manual shots, chapters 2 and 9-11 (streaming, Listening Stats, connectivity/display/power, Settings) (tools/preview/preview_manual.py).
+Real frames of the build (manual_frames.py)."""
+import json
+import manual_frames as F, manual_sample as M
+from manual_frames import live
+from manual_shots_home import home
+
+# ---- Radio
+STATIONS = [('BBC Radio 3', 'United Kingdom', 'AAC', 128), ('Radio Paradise', 'United States', 'AAC', 128), ('FIP', 'France', 'AAC', 192),
+            ('SWR3', 'Germany', 'MP3', 128), ('Triple J', 'Australia', 'AAC', 64), ('SomaFM Groove Salad', 'United States', 'MP3', 128)]
 
 
-def _page(c, key, **kw):
-    import preview_settings as PS
-    return c.bar(PS.draw_page(c.s, key, **kw))
+def my_stations(h):
+    """My Stations, each with its logo."""
+    R = h.sibling('lvradio'); url = lambda i: f'https://logo.example/{i}.png'
+    favs = '#EXTM3U\n' + ''.join(f'#M1+:{c}\t{codec}\t{rate}\t{url(i)}\n#EXTINF:-1,{n}\nhttp://radio.example/{i}\n' for i, (n, c, codec, rate) in enumerate(STATIONS))
+    m = F.answers(F.machine(R.machine, favs=favs), pc_cover_ok=1)
+    for i, (n, *_) in enumerate(STATIONS):
+        logo = M.art_image('station', n); key = m.call(h.PSYMS['rd_logo_hash'], a0=m.buf(url(i)), count=100000); path = f'{R.R.RADIO_DIR}/.logos/{key:08x}.jpg'
+        if logo: F.picture(m, path, logo, 264)
+    m.call(h.PSYMS['radio_open'], count=R.BIG); R.rest(m); R.row(m, 0); return F.rest(m), R
 
 
-def _logo(i=0, n=192):
-    """A stand-in station logo (used offline): a coloured disc with broadcast arcs on the white card the player gives logos."""
-    k = 4; big = n * k
-    im = Image.new('RGBA', (big, big), (255, 255, 255, 255)); d = ImageDraw.Draw(im)
-    col = [(214, 64, 52), (30, 110, 190), (40, 150, 90), (120, 70, 170)][i % 4]
-    d.ellipse((big * .1, big * .1, big * .9, big * .9), fill=col)
-    cx, cy = big * .38, big * .62
-    d.ellipse((cx - big * .05, cy - big * .05, cx + big * .05, cy + big * .05), fill='white')
-    for r in (.17, .29):
-        box = (cx - big * r, cy - big * r, cx + big * r, cy + big * r)
-        d.arc(box, 270, 360, fill='white', width=int(big * .05))
-    return im.resize((n, n), Image.LANCZOS)
+@live
+def radio(h): return my_stations(h)[0]
 
 
-# ---- Radio ----------------------------------------------------------------------------------------------------------
-STATIONS = [('BBC Radio 3', 'United Kingdom · AAC 128k'), ('Radio Paradise', 'United States · AAC 128k'), ('FIP', 'France · AAC 192k'),
-            ('SWR3', 'Germany · MP3 128k'), ('Triple J', 'Australia · AAC 64k'), ('SomaFM Groove Salad', 'United States · MP3 128k')]
+def station(h, name):
+    """Radio Now Playing on that station, live."""
+    m, R = my_stations(h); i = [s[0] for s in STATIONS].index(name)
+    if i > 4: F.drag(m, 400, 300)
+    m.tap_at(150, 50 + 52 + 60 * i + 30 - m.call(h.PSYMS['lvl_off'], count=1000)); F.answers(m, rd_state=2, rd_running=1); return F.rest(m)
 
 
-def _real_logo(name, n):
-    """The station's real logo (manual_sample.art_image) at n px on the white card the player gives logos; None offline."""
-    im = M.art_image('station', name)
-    return im.resize((n, n), Image.LANCZOS).convert('RGBA') if im else None
+@live
+def radio_np(h):
+    m = station(h, 'SomaFM Groove Salad'); F.answers(m, rd_meta_head=M.NOW[0], rd_meta_sub=M.NOW[1], rd_meta_serial=7); return F.rest(m)
 
 
-def radio(c):
-    import preview_radio as R
-    real = [_real_logo(n, R.COVER) for n, _ in STATIONS]
-    R.STATIONS = [(n, sub, True) for n, sub in STATIONS]
-    R.synthetic_logo = lambda i, n=R.COVER: (_real_logo(STATIONS[i][0], n) if real[i] else None) or _logo(i, n)
-    return c.bar(R.list_page(c.s, 'My Stations'))
+# ---- Subsonic
+@live
+def subsonic_root(h):
+    N = h.sibling('lvnd'); m = F.machine(N.LVND); m.thread = None; m.open_root(); N.flush(m, m.thread); return F.rest(m)
 
 
-def radio_np(c):
-    import preview_radionp as RN, preview_nowplaying as PN, awtk_ui
-    raw = c.raw
-    root = awtk_ui.parse(open(os.path.join(raw, 'ui', 'm1plus_radionp.bin'), 'rb').read())
-    root.find('rn_live').remove('visible')
-    for st in ('normal', 'pressed'): root.find('btn_play').set(f'style:{st}:bg_image', 'rn_stop' + ('_down' if st == 'pressed' else ''))
-    p = RN.RadioPainter(raw); p.logo = (_real_logo('SomaFM Groove Salad', 528) or _logo(0, 528)).convert('RGB'); p.tint = RN.logo_tone(p.logo)
-    title, artist = M.NOW[0], M.NOW[1]
-    p.sample = {'rn_title': 'SomaFM Groove Salad', 'rn_artist': f'{artist} – {title}', 'rn_live_tx': 'LIVE'}
-    im = p.render(root, 0).convert('RGBA')
-    return c.bar(im.crop((0, PN.BAR, im.width, im.height)))
+@live
+def subsonic_folders(h):
+    N = h.sibling('lvnd'); index = {}
+    for n in {a[1] for a in M.ALBUMS}: index.setdefault((n[4:] if n.startswith('The ') else n)[0], []).append(n)
+    body = {'subsonic-response': {'status': 'ok', 'version': '1.16.1', 'indexes': {'index': [{'name': k, 'artist': [{'id': n, 'name': n} for n in sorted(v)]} for k, v in sorted(index.items())]}}}
+    m = F.machine(N.LVND, site=N.NF.site(getIndexes={'body': json.dumps(body).encode()})); _, th = m.open_folders(); N.flush(m, th); return F.rest(m)
 
 
-# ---- Subsonic ---------------------------------------------------------------------------------------------------------
-def subsonic_root(c):
-    import preview_ndroot as N
-    return c.bar(N.page(c.s))
+@live
+def subsonic_signin(h):
+    N = h.sibling('lvnet'); m = F.machine(N.LVNDSrv, configured=False); m.open_login()
+    def text(t):   # (the last letter by its key, which tells the page)
+        m.call(h.PSYMS['lvkb_set_text'], a0=m.cstr(t[:-1]), count=N.BIG); m.tick(18); N._type_str(m, t[-1])
+    text('https://music.example.com'); m.tap_at(*N.KB_GO_XY); m.settle(); text('demo'); m.tap_at(*N.KB_GO_XY); m.settle(); text('hunter'); return F.rest(m)
 
 
-def _index():
-    arts = {}
-    for al, ar, *_ in M.ALBUMS: arts.setdefault(ar, 0); arts[ar] += 1
-    out = {}
-    for ar in sorted(arts, key=lambda a: (a[4:] if a.startswith('The ') else a).lower()):
-        k = (ar[4:] if ar.startswith('The ') else ar)[0].upper()
-        out.setdefault(k, []).append((ar, arts[ar]))
-    return [it for k, v in sorted(out.items()) for it in [('hdr', k)] + [('dir', n, True) for n, _ in v]]
+@live
+def scrobble_settings(h):
+    U = h.sibling('scrobup'); accounts = U.ini(name='demo') + '\n[LASTFM]\nUSER=demo\nPASSWORD=secret\nAPI_KEY=key\nAPI_SECRET=secret\n'
+    return F.settings(h, 'm1plus_scrobbling', {'scrobbling': '1', 'scrobble-auto': '1'}, card={U.INI: accounts})
 
 
-def subsonic_folders(c):
-    import preview_ndfolders as F
-    return c.bar(F.page(c.s, c.s.strings.get('Folders', 'Folders'), _index(), index=True, root=True))
+# ---- Wi-Fi, Bluetooth
+@live
+def wifi_transfer(h):
+    m = F.settings(h, 'm1plus_wifitransfer', net=1); m.tap_at(160, 364); return F.rest(m)
 
 
-def subsonic_signin(c):
-    import preview_ndserver as S, preview_keyboard as PKV
-    im = S.signin_page(c.s, PKV.Page(c.s), ['https://music.example.com', 'demo', 'hunter22'], 2, key='Sign In', dim=False).convert('RGBA')
-    ImageDraw.Draw(im).rectangle((0, 0, im.width, 29), fill=(0, 0, 0, 255))   # the page paints its own sample bar: the manual's bar replaces it
-    return c.bar(im)
+@live
+def wifi_settings(h):
+    N = h.sibling('lvnet'); wpa = '[WPA2-PSK-CCMP][ESS]'
+    s = N.WF.Supp(scan=[(-45, wpa, b'Home'), (-52, wpa, b'Home 5G'), (-61, wpa, b'Studio'), (-68, '[ESS]', b'Cafe Guest'), (-78, wpa, b'Neighbour')], known=[(b'Home', {'key_mgmt': 'WPA-PSK', 'psk': '"secret123"'})])
+    s.state, s.cur, s.ip = 'COMPLETED', 0, '192.168.1.20'
+    m = F.machine(N.LVWifi, supp=s); m.open_wifi(); m.tick(120); return m
 
 
-# ---- Scrobbling ---------------------------------------------------------------------------------------------------------
-def scrobble_settings(c):
-    import preview_scrobble as SC, preview_settings as PS
-    return c.bar(PS.draw_page(c.s, SC.SCR, state=SC.scrobbling_state('demo')))
+@live
+def bluetooth_settings(h):
+    N = h.sibling('lvnet'); a, b, c = (N.BT.mac(i) for i in (1, 2, 3))
+    m = F.machine(N.LVBT, coding=4, paired=[(a, 'AirPods Pro'), (b, 'Car Stereo')], others=[(c, 'JBL Flip 6')], linked=[(3, a)])
+    m.u.mem_write(N.BT.D['BT_LINKSTATUS'], b'\1'); m.setword(N.BT.D['BT_SHOWCODING'], 4); m.open_bt(); m.tick(120); return m
 
 
-# ---- Wi-Fi, Bluetooth ----------------------------------------------------------------------------------------------------
-def wifi_transfer(c):
-    import preview_settings as PS
-    return _page(c, 'm1plus_wifitransfer', full=True, state=PS.WT_STATE)
+# ---- Appearance, LED, battery
+@live
+def appearance(h): return F.settings(h, 'm1plus_appearance')
+@live
+def accent_picker(h): return F.settings(h, 'm1plus_accent')
+@live
+def led_settings(h): return F.settings(h, 'm1plus_ledlight', {'led-dynamic': '1'})
 
 
-def wifi_settings(c):
-    import preview_settings as PS
-    return c.bar(PS.draw_wifi(c.s, True, PS.WIFI_NETS, scanning=False))
+def battery(h):
+    """A day of Battery History: a charge in the night, then a day of listening."""
+    X = h.sibling('lvextra_pages'); m = F.machine(X.LVEX); m.fs[X.BH_FILE] = b'1\n'; m.call(h.PSYMS['bh_poll'], count=4000000); level = 62.0
+    m.bh_step(0, gauge=int(level))
+    for i in range(1, 24 * 12):   # five minutes a step
+        hour = i / 12; charging = 6 <= hour < 8.5
+        lit = not charging and i % 9 in (0, 1); play = 2 if 1 <= hour < 4 or 11 <= hour < 13 or 17 <= hour < 20.5 else 0
+        level = min(100, level + 1.6) if charging else max(5, level - .04 - .13 * (play > 0) - .22 * lit)
+        m.status = play; m.bh_step(300, lit=lit, play=play, status=b'Charging\n' if charging else b'Discharging\n', gauge=int(level))
+    m.screen(True); m.call(h.PSYMS['lvbh_open'], count=X.BIG); return F.rest(m)
 
 
-def bluetooth_settings(c):
-    import preview_bluetooth as B
-    return c.bar(B.draw_bt(c.s, True, B.DEVICES, scanning=False, codec=3))
+@live
+def battery_history(h): return battery(h)
 
 
-# ---- Appearance, LED, battery -------------------------------------------------------------------------------------------
-def appearance(c):
-    return _page(c, 'm1plus_appearance')
+@live
+def battery_activity(h):
+    m = battery(h)
+    for _ in range(3): F.drag(m, 420, 80)
+    return F.rest(m)
 
 
-def accent_picker(c):
-    return _page(c, 'm1plus_accent')
+# ---- Settings, Listening Stats, Home Screen
+@live
+def settings(h): return F.settings(h, 'm1plus_settings')
+@live
+def settings_library(h): return F.settings(h, 'm1plus_library')
 
 
-def led_settings(c):
-    led = {'shown': {'pod_check3'}, 'values': {'pod_value5': 'Reference'}, 'switches': {'pod_switch4': True}}
-    return _page(c, 'm1plus_ledlight', state=led)
+def heard(h):
+    """The month files of a week of listening to the sample library, up to the statistics tests' Sunday."""
+    LS = h.sibling('listens'); out = {}
+    week = ((0, 38), (1, 64), (2, 22), (3, 81), (4, 47), (5, 96), (6, 55))   # (day, minutes)
+    picks = ((1, 0), (3, 1), (0, 2), (2, 0), (12, 4), (4, 3), (12, 2), (5, 1), (1, 1), (7, 2)); n = 0
+    for back, minutes in [(d - 7, m // 2) for d, m in week] + list(week):
+        t, left = LS.utc(2026, 11, 30, 8) + back * 86400, minutes * 60
+        while left > 0:
+            a, i = picks[(n * n + n // 3) % len(picks)]; n += 1; album = M.ALBUMS[a]; title, secs = album[5][i]
+            month = '2026-12' if t >= LS.utc(2026, 12, 1) else '2026-11'
+            out[month] = out.get(month, 'M1L1\n') + LS.ln(t, 0, secs, album[1], album[0], title, f'/mnt/mmc/Music/{album[1]}/{album[0]}/{i + 1:02d} {title}.flac', length=secs, track=i + 1)
+            t += secs + 900 * (n % 4 == 0); left -= secs
+    return out
 
 
-def battery_history(c):
-    import preview_batthist as BH
-    im = BH.page(c.s, 'data', BH.fake_day()).convert('RGBA')
-    return c.bar(im.crop((0, 0, im.width, 450)))
+def stats(h):
+    S = h.sibling('lvstats'); m = F.machine(S.LVST, fixture=heard(h)); F.library(m); m.open_stats(); return F.rest(m)
 
 
-def battery_activity(c):
-    """The same page scrolled to its end (the Activity chart): the navbar over the last 400 px of the content."""
-    import preview_batthist as BH
-    im = BH.page(c.s, 'data', BH.fake_day()).convert('RGBA')
-    out = im.crop((0, 0, im.width, 450))
-    out.paste(im.crop((0, im.height - 400, im.width, im.height)), (0, BH.NAV))
-    return c.bar(out)
+@live
+def stats_week(h): return stats(h)
 
 
-# ---- Settings ------------------------------------------------------------------------------------------------------------
-def settings(c):
-    st = {'values': {'pod_value0': 'Home', 'pod_value1': 'AirPods Pro', 'pod_value6': 'Rock'}}
-    return _page(c, 'm1plus_settings', state=st)
+@live
+def stats_top(h):
+    """Most Played, the week's songs."""
+    m = stats(h)
+    for _ in range(3): F.drag(m, 380, 80)
+    m.thread = None; m.tap_at(160, 50 + 446 - m.call(h.PSYMS['lvst_off'], count=100000) + 32); m.drain_worker(); return F.rest(m)
 
 
-def settings_library(c):
-    return _page(c, 'm1plus_library')
+@live
+def stats_home(h):
+    """The end of Home: the Last 7 Days card."""
+    S = h.sibling('lvstats'); LS = S.LS
+
+    def before(m):
+        m.wall, m.card_mounted, m.thread = S.LSP.NOW, True, None; m.dirs.update({'/mnt/mmc', '/mnt/mmc/.m1plus', LS.DIR})
+        m.fs.update({f'{LS.DIR}/{k}': v.encode() for k, v in heard(h).items()})
+    m = home(h, before=before); m.thread = None; m.call(h.PSYMS['lhc_tick'], count=S.L.BIG)
+    if m.thread: fn, arg = m.thread; m.thread = None; m.call(fn, a0=arg, count=400000000); m.call(h.PSYMS['lhc_tick'], count=S.L.BIG)
+    F.rest(m)
+    for _ in range(4): F.drag(m, 380, 80)
+    return F.rest(m)
 
 
-# ---- Listening Stats and Home Screen > Sections (preview_settings.py's painters of the built pages) --------------------------
-def stats_week(c):
-    import preview_settings as PS
-    return _page(c, 'm1plus_listens', state=PS.ls_page_state(0))
+def editor(h, sym):
+    E = h.sibling('lvedit'); m = F.machine(E.LVE); m.open_sym(sym); return F.rest(m), E
 
 
-def stats_top(c):
-    """Most Played (Songs) with songs of the manual's library, so the rows carry the albums' real covers."""
-    import preview_settings as PS
-    picks = ((1, 0, 23, 6120), (3, 1, 19, 5040), (0, 2, 17, 4380), (2, 0, 14, 3960), (4, 3, 12, 3300), (5, 1, 9, 2040))   # (album, track, plays, seconds)
-    songs = [(M.ALBUMS[a][5][t][0], M.ALBUMS[a][1], M.ALBUMS[a][4], plays, secs) for a, t, plays, secs in picks]
-    return c.bar(PS.lsk_page(c.s, 0, sample=songs).crop((0, 0, 320, 450)))
+@live
+def mainmenu_drag(h):
+    """Main Menu while Songs is dragged up."""
+    m, E = editor(h, 'lvedit_mainmenu_open'); y = lambda i: E.NAV_H + E.CAP_H + E.ROW_H * i + E.ROW_H // 2
+    m.point('down', E.GRIP_X, y(3)); m.tick(2)
+    for i in range(1, 9): m.point('move', E.GRIP_X, y(3) - 84 * i // 8); m.tick()
+    m.tick(30); return m
 
 
-def stats_home(c):
-    """The end of Home: the Recently Played shelf and the Last 7 Days card under it, the mini player over the page."""
-    import preview as P, preview_settings as PS
-    title, artist, _album, rgb = M.NOW[:4]
-    shelf = [(a[0], a[1], a[4]) for a in M.ALBUMS[:2]]
-    return c.bar(P.minibar_page(c.s, title, artist, rgb, shelf=(shelf,), week=PS.ls_home(c.s), scroll=None))
+@live
+def sections_settings(h): return editor(h, 'lvedit_sections_open')[0]
 
 
-def mainmenu_settings(c):
-    """Settings > Home Screen > Main Menu (the default menu): select marks, the shown rows' handles."""
-    import preview as P, preview_menucfg as MC
-    return c.bar(P.mainmenu_page(c.s, MC.DEFAULT).crop((0, 0, 320, 450)))
-
-
-def mainmenu_drag(c):
-    """Main Menu while Songs is dragged up (the lifted row, the others closed up around the slot)."""
-    import preview_menucfg as MC, pod_pages as PP
-    return c.bar(MC.dragging(c.s, PP.parse_menu_full(MC.DEFAULT)[0], 4, 1))
-
-
-def sections_settings(c):
-    import preview as P
-    return c.bar(P.sections_page(c.s).crop((0, 0, 320, 450)))
-
-
-SHOTS = {'stats-week': stats_week, 'stats-top': stats_top, 'stats-home': stats_home, 'sections-settings': sections_settings, 'mainmenu-settings': mainmenu_settings, 'mainmenu-drag': mainmenu_drag, 'radio': radio, 'radio-np': radio_np, 'subsonic-root': subsonic_root, 'subsonic-folders': subsonic_folders,
-         'subsonic-signin': subsonic_signin, 'scrobble-settings': scrobble_settings, 'wifi-transfer': wifi_transfer,
-         'wifi-settings': wifi_settings, 'bluetooth-settings': bluetooth_settings, 'appearance': appearance,
-         'accent-picker': accent_picker, 'led-settings': led_settings, 'battery-history': battery_history, 'battery-activity': battery_activity,
-         'settings': settings, 'settings-library': settings_library}
+SHOTS = {'stats-week': stats_week, 'stats-top': stats_top, 'stats-home': stats_home, 'sections-settings': sections_settings, 'mainmenu-drag': mainmenu_drag, 'radio': radio, 'radio-np': radio_np,
+         'subsonic-root': subsonic_root, 'subsonic-folders': subsonic_folders, 'subsonic-signin': subsonic_signin, 'scrobble-settings': scrobble_settings, 'wifi-transfer': wifi_transfer,
+         'wifi-settings': wifi_settings, 'bluetooth-settings': bluetooth_settings, 'appearance': appearance, 'accent-picker': accent_picker, 'led-settings': led_settings,
+         'battery-history': battery_history, 'battery-activity': battery_activity, 'settings': settings, 'settings-library': settings_library}

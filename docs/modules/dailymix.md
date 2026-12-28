@@ -1,6 +1,6 @@
 # Daily Mix
 
-**Sources:** `patch/dailymix.c`, `patch/menu.c` (`menu_daily`), `patch/lvmix.c`, `tools/pod_ui.py` (`daily()`), `tools/pod_pages.py` (`ACT_DAILY`, `ACT_REGEN`), `tools/mod_icons.py`
+**Sources:** `patch/dailymix.c`, `patch/lvmix.c`, `tools/pod_ui.py` (`daily()`), `tools/pod_pages.py` (`ACT_DAILY`, `ACT_REGEN`), `tools/mod_icons.py`
 (`DAILY`), models `tools/pod_dailymix.py` and `tools/pod_mix.py`, constants `DM_*`, `MIX_*`, `DP_*`
 in `offsets.inc`, texts in `pod_i18n.py`.
 
@@ -198,8 +198,8 @@ and never at boot:
   name and CUE start, and neither a shared name nor a path shared by the tracks of one image is
   enough; the page's row passes its own CUE start). The queue gets class `0xf001`; the memory-playback record is
   left as before. There is no `classinfo[1]` or `NAV_TITLE` write, no `allmusic_page` and no
-  `0xff13`. After a reboot the player resumes in library order (the memory-playback
-  record is the library's). A missing wanted song shows "Storage unavailable".
+  `0xff13`. Resume restores the saved mix queue. Stock's fallback uses library order because the
+  memory-playback record is the library's. A missing wanted song shows "Storage unavailable".
 - **Limit:** the mix file holds paths only, no CUE start. Two tracks of one image in a mix are
   kept as two entries and each row starts a different track, but which tracks they are is the
   query's order, not the builder's pick. Keeping the pick needs a CUE start beside each path in
@@ -227,9 +227,8 @@ Daily Mix** (action row without a chevron, `ACT_REGEN`) in a card of its own, la
   request, and returning to Home restarts it with the next seed from the committed mix, even if that
   mix is already today's. Completing a job clears the request.
 - **Regenerate is hidden while no mix can be made** (`dailymix_can_regen`: switch off, or the last
-  job found fewer than `MIX_MIN_LIB` songs, the RAM flag `dm_small`). `regen_show` in
-  `patch/m1plus.c` hides the row and its note (not visible, not sensitive), and the switch updates
-  them in place. A hidden row's tap is refused too. Songs added to a small library are seen by the
+  job found fewer than `MIX_MIN_LIB` songs, the RAM flag `dm_small`). `patch/lvset.c`
+  leaves the row and its note out of the page. Songs added to a small library are seen by the
   next day's job or a restart.
 - Texts: `Made for You`, `Daily Mix`, `Regenerate Daily Mix`, `New mix when Home opens`, `%s and
   more`, `%s, %s` (`%s、%s` in Chinese and Japanese). All fit in the 13 languages

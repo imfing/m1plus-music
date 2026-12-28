@@ -135,7 +135,7 @@ call (`IPOD_PINS`). No click sound.
 `vn_begin` loads the layers and registers `vn.lv` with `lvpix_give`. `vn_work` makes the first full draw
 (`vn.first_done`) and paces subsequent `vn_update` calls at `VN_PLAY_MS` (50 ms) while anything moves
 (playing, the record slowing, the arm swinging) and `VN_IDLE_MS` (500 ms) at rest. `vn_front` triggers
-a fresh draw on return to the foreground, `vn_park` releases any held key, and `vn_end` frees the frame
+a fresh draw on return to the foreground, `vn_suspend` releases any held key, and `vn_end` frees the frame
 and bitmaps. While the screen is off, the LVGL host pauses `vn_work` and calls `vn_dark` (noting scrobble
 progress only); the first lit `vn_work` catches up with its step capped at `VN_DT_MAX` (100 ms). Stock's
 screen-off runs unless Settings > Now Playing > Display Mode > Keep Screen On is on while playing

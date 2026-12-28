@@ -9,7 +9,7 @@ names or logos; the visual references are Sony's NW-A100/NW-ZX500 cassette scree
 
 ## Themes and assets
 
-Settings > Now Playing > Theme: **Normal, Chrome, Metal, Cover, Auto** (default).
+Settings > Now Playing > Display Mode > Theme: **Normal, Chrome, Metal, Cover, Auto** (default).
 The first three show the same cassette for every track; Auto follows the track's quality (see "Quality").
 Cover uses Auto's tape with the album cover on the label and in the shell (see "The cover").
 `/mnt/data/m1plus/cassette-theme` stores `0\n`..`4\n` atomically (`TP_THEME_AUTO` 3, `TP_THEME_COVER` 4).
@@ -204,7 +204,7 @@ fields stay. Directions and distances are the Home bar's ([minibar](minibar.md))
 
 `tp_begin` loads the layers and registers `tp.lv` with `lvpix_give`. `tp_work` runs the first full draw
 (`tp.first_done`) and paces subsequent `tp_update` calls at `TP_PLAY_MS` (70 ms) while playing and
-`TP_IDLE_MS` (500 ms) while paused; a swipe is drawn at every host tick (`tp_slide`). `tp_front` triggers a fresh draw on return to the foreground, `tp_park`
+`TP_IDLE_MS` (500 ms) while paused; a swipe is drawn at every host tick (`tp_slide`). `tp_front` triggers a fresh draw on return to the foreground, `tp_suspend`
 releases any held touch and ends a swipe, and `tp_end` frees the frame, bitmaps and distance table and clears state.
 
 **Idle power.** While the screen is off, the LVGL host pauses `tp_work` and calls `tp_dark` to finish

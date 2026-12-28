@@ -312,7 +312,7 @@ The page timer runs at 33 ms during a slide; cover work pauses.
 - **Entry:** `ACT_IPOD`, menu item id 19, hidden by default (Settings > Main Menu shows it; the
   Extras page lists it).
 - **Exit:** MENU on the main menu (`navigator_back`). There is no hardware back key in the payload.
-- **Polling:** `ip_work` drives `ip_tick` on LVGL's host cadence. `ip_want_ms` governs the step
+- **Polling:** `ip_work` runs on LVGL's host cadence. `ip_want_ms` governs the step
   interval; the tick steps the pane and checks battery, play state and mode, the playing track, the
   position and the queue size; a change repaints. The timer stops on `EVT_WINDOW_TO_BG` and returns
   on `TO_FG`, which also re-reads the list. State is one struct in `.scratch`.

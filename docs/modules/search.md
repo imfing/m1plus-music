@@ -144,7 +144,7 @@ A favourite song's row has a grey star after its title ([favset](favset.md)).
 | artist | `albums_open_artist`: the Artists page's tap ([albums](albums.md)) |
 | album | `cc_open_album(NULL, 0, stock row)`, our album page |
 | playlist | `songs_open_playlist(id, name)` |
-| song | the tapped song alone as the queue (`lvse_play_start`): its record copied into a temporary deque and played by `so_play_own` at index 0 (class `0xf001`, no `loadSongList`, mode kept), the same under every chip; a missing file toasts `Storage unavailable`. A restart resumes the track in library order |
+| song | the tapped song alone as the queue (`lvse_play_start`): its record copied into a temporary deque and played by `so_play_own` at index 0 (class `0xf001`, no `loadSongList`, mode kept), the same under every chip. A missing file toasts `Storage unavailable`. Resume restores the saved queue. Stock's fallback uses library order |
 
 A tap is a press and lift within `SC_DRAG_PX` on the same row. Back returns to Search.
 
@@ -173,9 +173,9 @@ Rename, Tidal Search, and AWTK fallbacks), while LVGL Search uses `patch/lvkb.c`
 
 - **`search_open_in(scope)`**: `SEARCH_ALL`, `_ARTISTS`, `_ALBUMS`, `_SONGS`, `_PLAYLISTS` (0..4,
   the chip order); another value returns -1. All five scope chips stay visible with `scope`
-  pre-selected so the user can switch tabs at any time; recent searches are shared. The Albums,
-  Artists, Songs and Playlists pull-downs and "..." cards use it.
-- **Songs page**: its Search calls `search_open()`; the stock page opens when it returns < 0.
+  pre-selected so the user can switch tabs at any time. Recent searches are shared. Albums,
+  Artists, Songs and Playlists use it on pull-down. Albums, Artists and Songs also use it from "…".
+- **Songs page**: its Search calls `search_open_in(SEARCH_SONGS)`. The stock page opens when it returns < 0.
   Other lists on that page search the whole library.
 - **Menu and Extras**: the Search item (ID 21, `ACT_SEARCH`; hidden by default, listed on Extras, movable to the Main Menu in Settings)
   calls `search_open()`, falling back to the stock page. Back returns to the menu at the same place.
