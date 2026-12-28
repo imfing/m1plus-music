@@ -23,9 +23,9 @@ def _find(m, text, lo, hi):
 @live
 def software_update(h):
     X = h.sibling('lvextra_pages'); m = F.machine(X.LVEX)
-    tag = h.pod.TAG.encode() + b'\0'
-    for at in _find(m, tag, min(v for v in h.PSYMS.values() if v > 0xa00000), max(h.PSYMS.values())): m.u.mem_write(at, b'V2.1-1.12.0\0'.ljust(len(tag), b'\0'))   # (a dev build's tag is not a release's)
-    F.answers(m, pn_up_state=2, pn_up_result=2, pn_up_tag='1.13.0')   # checked, a newer release found
+    tag = h.pod.about(h.pod.TAG).encode() + b'\0'
+    for at in _find(m, tag, min(v for v in h.PSYMS.values() if v > 0xa00000), max(h.PSYMS.values())): m.u.mem_write(at, b'1.13.0\0'.ljust(len(tag), b'\0'))   # (the release before)
+    F.answers(m, pn_up_state=2, pn_up_result=2, pn_up_tag='1.14.0')   # checked, a newer release found
     m.call(h.PSYMS['lvupdate_open'], count=X.BIG); return F.rest(m)
 
 

@@ -41,6 +41,9 @@ and [UI reference](ui.md).
   update check accepts any `V<n>.<n>` package prefix.
 - **1.13.0:** Listening Stats pages and a Home card, Edit-style Main Menu, Extras and Control Center
   settings with Home Sections, a weighted Daily Mix, tag lyrics and podcast Auto-Delete Played.
+- **1.14.0:** nearly all of our pages redrawn with LVGL, Light Mode, word-by-word lyrics, a Bass and
+  Treble equalizer with 64-band presets, a queue kept across restarts, Bluetooth track information,
+  Use Sort Tags and up to 500 playlists.
 
 ## Device findings
 
