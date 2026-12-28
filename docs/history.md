@@ -45,6 +45,9 @@ and [UI reference](ui.md).
   cover cache and off-screen cache optimizations; Card Script and Wi-Fi Transfer fixes.
 - **1.15.0:** NetEase liked-song stars in lists and the queue, My Music Favorites with
   liked-playlist resolution and unlike pruning.
+- **1.16.0:** NetEase search categories, list views and sorting with A–Z navigation, selection
+  mode with batch download, Play Next/Play After and playlist add/remove, and the view-sort card
+  on the top-right more button.
 
 ## Device findings
 
