@@ -183,7 +183,7 @@ enum {
     LVL_COMPACT,
     LVL_EPISODE
 }; /* the head: large title; cover+name; artist circle; name alone; lvl_art; navbar-only compact; episode detail */
-enum { LVL_ART_SOON, LVL_ART_YES, LVL_ART_NONE }; /* a picture not decoded yet, decoded, or an item without one */
+enum { LVL_ART_SOON, LVL_ART_YES, LVL_ART_NONE, LVL_ART_PENDING }; /* untried, decoded, absent, awaiting a server */
 #define LVL_LINE_H 52 /* a row of LVL_NAMES, AR_ROW */
 #define LVL_CHOICES 12
 
@@ -532,6 +532,8 @@ struct lvn_model {
     int ab_state, ab_a, ab_b; /* A-B repeat: 0 off, 1 A set, 2 looping A..B (seconds) */
     const char *ep_meta; /* podcast episode date & length ("Oct 14 · 159m"), or NULL */
     int empty; /* 1: nothing queued ("Not Playing" placeholder, controls & side swipes disabled) */
+    const unsigned *fit; /* whole non-square artwork for Idle Display, NULL to use the regular cover */
+    int fit_w, fit_h;
 };
 
 void lvn_build(void), lvn_step(void), lvn_reset(void);

@@ -39,6 +39,11 @@ closes on a tap (on Vinyl, tapping the record or chevron closes; on VU Meter, th
 transport buttons keep working while taps elsewhere close). Pages opened from the
 More sheet keep their normal tap-to-pause behaviour.
 
+- **Album Cover.** The whole available picture fits inside a centred 320 × 320 px square over
+  the dimmed backdrop. Normal playback keeps its square crop. For non-square art already playing,
+  `lvp_cover` reloads the picture once on idle entry. During idle track changes, `cc_decode_cover`
+  makes both views from one load. The outgoing picture stays through the turn animation.
+  A failed fit uses the square crop. Art already cropped or stretched by the source stays square.
 - **Setting.** The last card of Settings > Now Playing is the value row Idle Display (`ACT_IDLE` 82)
   with the note "Shown after 10 seconds on Now Playing." (also on the picker). It opens the picker
   `m1plus_idleview` (`ACT_IDLESET` 83, arg 0 Off, 1 Album Cover, 2 Cassette, 3 Vinyl, 4 Lyrics, 5 VU

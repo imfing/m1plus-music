@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Approximate PIL mock-up of the Songs page (patch/songs.c, docs/modules/songs.md) drawn from the built asset (ui/m1plus_songs.bin) and the payload's constants
+"""Approximate PIL mock-up of the Songs page (patch/lvsongs.c, docs/modules/songs.md) drawn from the built font, icons and the payload's constants
 (patch/offsets.inc SG_*, LIST_*): the large "Songs" title and the flat Play / Shuffle pills, the songs in sections (pinned header while scrolling), the A-Z
 rail with its disc and the 110 px bubble, the glass navbar (Search | ... | Now Playing; Search | Select | Now Playing on a list with no card), the sort card, select mode (marks, "N Selected", Select All, the bar), and the
 other lists on the page (Favourites, a playlist: Search / Select, no sections, no rail, the title cut with an ellipsis).
@@ -14,7 +14,6 @@ import argparse, os, sys
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import awtk_ui
 import preview_icons as PI
 import mod_icons as M
 import pod_i18n, pod_pages, pod_ui
@@ -31,8 +30,7 @@ TEXT_X, TEXT_END, SEL_COL, MARK, BAR_H = O['LIST_TEXT_X'], O['LIST_HAIR_END'] - 
 PILL_Y, PILL_H, PILL_W, PILL_R = O['SG_PILL_Y'], O['SG_PILL_H'], O['SG_PILL_W'], O['SG_PILL_R']
 PILL_RGB, PILL_DOWN, GLYPH, GAP = (0x1C, 0x1C, 0x1E), (0x33, 0x33, 0x33), O['SG_PILL_GLYPH'], O['SG_PILL_GAP']
 BAND, HAIR = (0x14, 0x14, 0x14), (0x22, 0x22, 0x22)
-RAIL_X, RAIL_W, RAIL_CX, RAIL_PITCH, RAIL_ITEMS, RAIL_DOT, DISC, BUBBLE = (O[k] for k in ('SG_RAIL_X', 'SG_RAIL_W', 'SG_RAIL_CX', 'SG_RAIL_PITCH', 'SG_RAIL_ITEMS', 'SG_RAIL_DOT', 'SG_RAIL_DISC', 'SG_BUBBLE'))
-DOT_RGB = tuple((O['SG_RAIL_DOT_RGB'] >> s) & 255 for s in (16, 8, 0))
+RAIL_CX, RAIL_PITCH, DISC, BUBBLE = (O[k] for k in ('SG_RAIL_CX', 'SG_RAIL_PITCH', 'SG_RAIL_DISC', 'SG_BUBBLE'))
 ALL_LETTERS = ['#'] + [chr(65 + i) for i in range(26)]     # a library with a song under every letter: 27 sections, the collapsed index
 MORE_W, INK_X, INK_GAP, DOTS_PX = O['RM_MORE_W'], O['RM_INK_X'], O['RM_INK_GAP'], O['RM_DOTS_PX']   # the rows' "..." (patch/rowmenu.c): its tap zone, the glyph's first ink column, the gap from the text to the ink, the glyph
 DOTS_RGB = tuple((O['RM_DOTS_RGB'] >> sh) & 255 for sh in (16, 8, 0))
@@ -203,36 +201,22 @@ def header(s, im, letter, y):
     s.text(im, O['SG_HDR_X'], y + (HDR_H - 1) / 2, letter, 20)
 
 
-def rail_plan(n):
-    """The sections whose letters the rail draws (patch/songs.c sg_rail_plan): all of them when they fit RAIL_ITEMS, else every k-th with the first and last kept."""
-    if n <= RAIL_ITEMS: return list(range(n))
-    for k in range(2, n):
-        secs = list(range(0, n - 1, k))
-        if len(secs) > 1 and n - 1 - secs[-1] < (k + 1) // 2: secs.pop()
-        secs.append(n - 1)
-        if 2 * len(secs) - 1 <= RAIL_ITEMS: return secs
-
-
 def rail(s, im, letters, touched=None, view=WIN - NAV):
-    """The compact index (the stock page's A . . F . . K look): the plan's letters with a dot between two of them, centred on the list's height; the touched letter,
-    when it is a drawn one, on an accent disc with a black letter."""
-    d = ImageDraw.Draw(im); secs = rail_plan(len(letters)); dots = len(secs) < len(letters)
-    step = 2 if dots else 1; span = (2 * len(secs) - 1 if dots else len(secs)) * RAIL_PITCH; y0 = (view - span) // 2
+    """One entry per section, centred in the available height like lvlist.c fit_rail."""
+    if not letters: return
+    pitch = min(RAIL_PITCH, view // len(letters))
+    y0 = NAV + (view - len(letters) * pitch) // 2
     ink2, dxs = pod_ui.rail_metrics(os.path.join(s.tree, RAW, 'fonts/default.ttf'))
-    dot_y, disc_y = (ink2 - RAIL_DOT) // 2, -((DISC - ink2 + 1) // 2)
-    for j, sec in enumerate(secs):
-        c, top = letters[sec], NAV + y0 + step * j * RAIL_PITCH
-        if j and dots:
-            dy = top - RAIL_PITCH + dot_y; dx = RAIL_CX - RAIL_DOT // 2
-            d.rectangle((dx, dy + 1, dx + RAIL_DOT - 1, dy + RAIL_DOT - 2), fill=DOT_RGB); d.rectangle((dx + 1, dy, dx + RAIL_DOT - 2, dy + RAIL_DOT - 1), fill=DOT_RGB)
+    disc_y = -((DISC - ink2 + 1) // 2)
+    for j, c in enumerate(letters):
+        top = y0 + j * pitch
         on = c == touched
         if on:
             k = 4; r = DISC // 2
             disc = Image.new('L', (2 * r * k, 2 * r * k), 0); ImageDraw.Draw(disc).ellipse((0, 0, 2 * r * k - 1, 2 * r * k - 1), fill=255)
             im.paste(Image.new('RGBA', (2 * r, 2 * r), (ACC or ACCENT) + (255,)), (RAIL_CX - r, top + disc_y), disc.resize((2 * r, 2 * r), Image.LANCZOS))
-        # canvas_draw_text_in_rect: the rect (SG_RAIL_TEXT_W wide, centred on the dots' x, moved by the letter's SG_RAIL_DX), the text at rect.x + (rect.w - lw) / 2, its box (13 - 12) / 2 down
         tw = O['SG_RAIL_TEXT_W']; rx = RAIL_CX - tw // 2 + dxs[0 if c == '#' else ord(c) - 64]
-        s.font.draw(im, rx + (tw - s.font.width(c, 12)) // 2, top + (RAIL_PITCH - 12) // 2, c, 12, ((0, 0, 0) if on else ACCENT) + (255,))
+        s.font.draw(im, rx + (tw - s.font.width(c, 12)) // 2, top + (pitch - 12) // 2, c, 12, ((0, 0, 0) if on else ACCENT) + (255,))
 
 
 def tick(im, x, y, size, rgb):
@@ -383,14 +367,12 @@ def main():
     ap.add_argument('workdir'); ap.add_argument('out'); ap.add_argument('--lang', default='en_US')
     a = ap.parse_args()
     s = PI.Side(a.workdir, True, a.lang)
-    asset = awtk_ui.parse(open(os.path.join(a.workdir, RAW, 'ui', 'm1plus_songs.bin'), 'rb').read())
-    assert asset.find('sg_rail') is not None and (asset.find('sg_rail').x, asset.find('sg_rail').w) == (RAIL_X, RAIL_W), 'not the Songs asset'
     _, heads, _ = build_items()
-    panels = [('Top (a library with all 27 letters: the collapsed index)', page(s, letters=ALL_LETTERS)),
-              ('Finger on M (no drawn letter): bubble', page(s, scroll=heads['M'], touched='M', letters=ALL_LETTERS)),
+    panels = [('Top (all 27 sections)', page(s, letters=ALL_LETTERS)),
+              ('Finger on M', page(s, scroll=heads['M'], touched='M', letters=ALL_LETTERS)),
               ('"...": the card (Select, the order: Title, A–Z); Search | ... | Now Playing', page(s, menu=True)),
               ('Sort card: Recently Added, Oldest First', page(s, menu=True, order=(3, True))),
-              ('Select button: marks, Add to Playlist / Delete', page(s, scroll=heads['C'] - 8, select={'Creep', '春よ、来い'})),
+              ('Select with all 27 sections', page(s, scroll=heads['C'] - 8, select={'Creep', '春よ、来い'}, letters=ALL_LETTERS)),
               ('End of the list: Y (a CJK title by pinyin), the song count', page(s, scroll=10 ** 6)),
               ('Favorites: Search | Select | Now Playing', page(s, title=tr(s, 'Favorites'), direct=True)),
               ('A playlist: the header', page(s, title='Late Night Drive: Songs for the Long Way Home', head=True, search=False, direct=True)),

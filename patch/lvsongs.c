@@ -149,9 +149,13 @@ static void lsg_heading(int s, char out[32]) {
 }
 static void lsg_rail_text(int i, char out[8]) { out[0] = (char)lsg.az.sec_letter[lsg.m.rail[i]], out[1] = 0; }
 
+static int lsg_src_tile(int i, unsigned *px) {
+    void *r = lsg_rec(i);
+    return r ? lsrc_tile(&lsg.s, &lsg.art, r, cc_album_key(r), px) : 0;
+}
+
 static const char *lsg_file(int i, char url[80]) {
     void *r = lsg_rec(i);
-    if (r && lsg.s.src) return lsrc_cover(&lsg.s, r, cc_album_key(r), url) == 1 ? url : (const char *)0;
     if (r) {
         cc_page_cover(&lsg.covers, lsg.albums, cc_album_key(r), cc_str(r, REC_ALBUM), url);
         return *url ? url : (const char *)0;
@@ -260,7 +264,7 @@ static void lsg_swiped(int i, int left) {
 /* The tiles for the shape the page has. 0 without memory. */
 static int lsg_shape(void) {
     int side = lsg.rv ? GRID_COVER : LIST_ART;
-    lsg.art.make = lsg_addrow() ? lsg_add_tile : 0;
+    lsg.art.make = lsg_addrow() ? lsg_add_tile : lsg.s.src ? lsg_src_tile : 0;
     lsg.art.nobuild = lsg_addrow() || lsg.s.src;
     lsg.art.list = lsg.rv ? lsg.albums : lsg.list;
     lsg.art.order = lsg.rv ? lsg.order : (const unsigned *)0;
@@ -1098,7 +1102,7 @@ static int lsg_work(void) {
         }
         if (poll == LSRC_PAINT) lvl_redraw();
         if (lsrc_covers(&lsg.s)) {
-            lvs_retry(&lsg.art);
+            lvs_retry_pending(&lsg.art);
             if (lsg_playlist()) lsg.hdrawn = 0, lsg_head();
         }
     }

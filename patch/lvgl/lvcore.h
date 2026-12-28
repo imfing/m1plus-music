@@ -48,8 +48,8 @@ const lv_font_t *lvu_font_of(unsigned px); /* the stock font at a size */
 void lvu_bold_font(int (*glyph)(unsigned ch, unsigned size, lvu_glyph *g));
 int lvu_text_w(const char *text, unsigned px);
 void lvu_fit(char *out, unsigned size, const char *text, unsigned px, int w); /* cut with an ellipsis to w pixels */
-/* The text's first line (size bytes), broken at the last space that fits, else at the last character; where the rest
- * starts, 0 when all of it fits. */
+/* The first line (size bytes), broken at spaces or next to CJK glyphs, keeping punctuation with its text.
+ * Returns the byte offset of the rest, 0 when all of it fits. */
 int lvu_break(char *one, unsigned size, const char *t, unsigned px, int w);
 /* The text in up to two lines (one, two: size bytes each), broken as lvu_break does, the second cut with an ellipsis; 1 when it takes two. */
 int lvu_wrap2(char *one, char *two, unsigned size, const char *t, unsigned px, int w);

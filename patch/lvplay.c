@@ -94,6 +94,8 @@ static struct {
     unsigned
         sheet_track; /* track key when the "..." sheet opened, so Delete never targets a track that changed under it */
     unsigned sig; /* the cover file shown (np_cover_sig), 1 for none */
+    unsigned *fit, *last_fit; /* whole non-square artwork for idle, including the outgoing track during a turn */
+    int need_fit; /* non-square file, not yet requested by Idle Display */
     int tile; /* COVER_REAL, or COVER_PLACE_* of the theme lvp.art's p_default was decoded in */
     int small_tile; /* COVER_REAL, or COVER_PLACE_* of the theme lvp.small's p_default was decoded in */
     unsigned tone; /* lvp_colour's, and the theme it was for */
@@ -321,14 +323,22 @@ static int lvp_same(const unsigned *a, const unsigned *b) { /* two covers */
     return i == n;
 }
 
+static void lvp_fit(cc_picture_t pic) {
+    free(lvp.last_fit);
+    lvp.last_fit = lvp.fit;
+    lvp.m.fit = lvp.fit = pic.pixels;
+    lvp.m.fit_w = pic.w, lvp.m.fit_h = pic.h;
+}
+
 /* The cover of the playing track, once stock has written it (not the last track's). */
 static int lvp_cover(void *rec) {
+    cc_picture_t pic = {0};
     char url[NP_COVER_URL];
     int busy = 0, k, side = lvp.m.art;
     int remote = lvp_server(rec);
     const char *server = remote ? sba_now_cover(rec) : (const char *)0;
     const char *path = server ? server : np_cover_resolve(&busy, (const char *)0);
-    unsigned sig, t, *to, now = time_now_ms();
+    unsigned sig, fit, t, *to, now = time_now_ms();
     if (busy) lvp.saw = 1;
     if (busy) return 0;
     if (!server && (path && !remote && (lvp.m.kind != LVN_MUSIC || !qp_stream())
@@ -337,7 +347,18 @@ static int lvp_cover(void *rec) {
                         : !lvp.saw && (int)(now - lvp.since) < LVP_NONE_MS))
         return 0; /* (the last track's still) */
     sig = path ? np_cover_sig(path, server ? 0 : *(volatile int *)COVER_SRC) : 1;
-    if (!sig || (sig == lvp.sig && !cover_place_stale(lvp.tile))) return 1;
+    if (!sig) return 1;
+    if (sig == lvp.sig && !cover_place_stale(lvp.tile)) {
+        if (path && lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER) {
+            lvp.need_fit = 0;
+            snprintf(url, sizeof url, "file://%s", path);
+            if (cc_decode_cover(lvp.win, url, 0, (unsigned *)0, LVU_W, &pic) && pic.pixels) {
+                lvp_fit(pic);
+                lvn_changed(1);
+            }
+        }
+        return 1;
+    }
     k = lvp.art[0] && lvp.m.cover == lvp.art[0]; /* (not the one on the screen) */
     if (!lvp.art[k]) lvp.art[k] = calloc(NP_ART_TALL * NP_ART_TALL, 4);
     to = lvp.art[k];
@@ -345,7 +366,8 @@ static int lvp_cover(void *rec) {
     lvp.sig = sig, lvp.tile = COVER_REAL;
     t = lvh_us();
     if (path) snprintf(url, sizeof url, "file://%s", path);
-    if (path && cc_decode(lvp.win, url, 1, (unsigned)side, 1, to))
+    fit = lvn_idle_mode() == LVN_IDLE_COVER ? LVU_W : 0;
+    if (path && cc_decode_cover(lvp.win, url, (unsigned)side, to, fit, &pic))
         lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, to, side * side));
     else {
         cc_decode(lvp.win, GRID_PLACEHOLDER, 0, (unsigned)side, 1, to);
@@ -355,7 +377,9 @@ static int lvp_cover(void *rec) {
     t = lvh_us() - t;
     ++lvp.decodes, lvp.decode_sum += t;
     if (t > lvp.decode_max) lvp.decode_max = t;
-    if (!lvp.m.cover || !lvp_same(to, lvp.m.cover)) lvp.m.cover = to; /* (the same picture stays) */
+    lvp.need_fit = pic.w && !fit;
+    if (!lvp.m.cover || !lvp_same(to, lvp.m.cover) || (fit && (pic.pixels || lvp.fit))) lvp.m.cover = to;
+    lvp_fit(pic);
     lvn_changed(1);
     if (lvp.snap_cover) {
         lvp.snap_cover = 0;
@@ -624,6 +648,8 @@ void lvp_drop(void) {
     free(lvp.small);
     free(lvp.art[0]);
     free(lvp.art[1]);
+    free(lvp.fit);
+    free(lvp.last_fit);
     free(lvp.notes);
     lvly_drop();
     lvin_drop();
@@ -896,6 +922,10 @@ static void lvp_idle(unsigned now) {
         lvp.idle_at = now;
         vupage_open_idle();
     }
+    if (lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER) {
+        void *rec = cc_playing();
+        if (rec && !lvp.expect && lvp_key(rec) == lvp.track) lvp_cover(rec);
+    }
 }
 
 static void lvp_tip_poll(unsigned now) {
@@ -930,6 +960,8 @@ int lvp_work(void) {
         lvp.rest = 0;
         return 0;
     }
+    /* lvn_holding includes the cover turn: its outgoing picture is now off screen. */
+    if (lvp.last_fit) free(lvp.last_fit), lvp.last_fit = (unsigned *)0;
     if (!lvp.rest) { /* the last frame gets to the screen before anything that takes long */
         lvp.rest = 1;
         return 1;

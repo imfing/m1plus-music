@@ -94,6 +94,12 @@ int fo_album_of(const char *path, int dir, char *out, unsigned n);
 /* box 0 nearest sampling, 1 the area average of the centred square, 2 the same square cut as an artist picture is (pv_square: landscape centred, portrait a third of the extra height from the top),
  * 3 the area average of the alpha alone, as a grey (a white glyph's coverage whatever colour Light Mode or the accent gave it). */
 int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsigned *out);
+/* Now Playing: also report non-square art. With fit > 0, return the whole picture inside fit x fit
+ * (caller frees pixels). A NULL square skips the centre crop on entry to Idle Display. */
+typedef struct {
+    unsigned *pixels, w, h;
+} cc_picture_t;
+int cc_decode_cover(void *w, const char *url, unsigned size, unsigned *square, unsigned fit, cc_picture_t *pic);
 void *cc_copy_list(void *list); /* a stock list copied into a deque of our own */
 void cc_drop_unknown_album(
     void *

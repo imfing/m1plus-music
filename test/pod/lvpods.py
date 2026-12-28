@@ -490,6 +490,20 @@ def cell_tests(ctx):
         card(mm)
         mm.fs[f'{ROOT}/bravo/.show'] = b'M1PLUS-SHOW 1\ntitle=Bravo\nfeed=https://b.example/rss\n'
     m = machine(short); open_show(m)
+    def wrap(title, width):
+        one, two = m.alloc(96), m.alloc(96)
+        m.setword(STACK + 16, 18); m.setword(STACK + 20, width)
+        m.call(PSYMS['lvu_wrap2'], a0=one, a1=two, a2=96, a3=m.cstr(title), count=BIG)
+        return m.text(one), m.text(two)
+    def width(s): return m.call(PSYMS['lvu_text_w'], a0=m.cstr(s), a1=18, count=BIG)
+    title = 'EP ' + '中' * 20
+    lines = wrap(title, 288)
+    ctx.expect(lines[0] != 'EP' and ''.join(lines) == title, f'mixed title fills both lines without truncation ({lines})')
+    for title, room, want in [('中文《书》', '中文《', ('中文', '《书》')),
+                              ('中文字，书', '中文字', ('中文', '字，书')),
+                              ('one two', 'one tw', ('one', 'two'))]:
+        lines = wrap(title, width(room))
+        ctx.expect(lines == want, f'word and punctuation boundaries ({want}, {lines})')
     head = 50 + O['PH_TOP']
     left = min(x for y in range(head, head + O['PS_HEAD_H']) for x in range(120) if m.px(x, y) & 255 > 90)
     ctx.expect(left == O['PS_CELL_X'] + 1, f'Episodes aligns with the episode text (one pixel glyph bearing, {left})')
@@ -652,6 +666,18 @@ def episode_tests(ctx):
     expect(said == ['59m', '2h', '3h 40m', '45m left', '1h left', '1h 5m left'], f'times from an hour have hours ({said})')
     expect(m.titles() == [], f'notes-first detail head has no menu rows ({m.titles()})')
     expect(m.scroll() > 40, 'the notes scroll')
+    # Same 4096-byte paragraph apart from the last 16 bytes. Check the visible tail as well as the scroll range.
+    def bottom(tail):
+        def long_note(mm):
+            card(mm)
+            mm.fs[f'{ROOT}/bravo/.notes'] = b'M1PLUS-NOTES 1\ng=g4\t' + ('中' * 1360 + tail).encode() + b'\n'
+        page = machine(cards=long_note); open_show(page); page.act(OPEN, page.row('Bravo 4'))
+        page.call(PSYMS['lvl_again'], a0=page.word(PSYMS['lst']), a1=9999, count=BIG)
+        page.settle()
+        return page.off(), page.frame()[-L.W * 4 * 60:]
+    first, a = bottom('a' * 16)
+    second, b = bottom('b ab ab ab ab ab')
+    expect(first == second > 2 * L.H and a != b, f'full-length notes scroll to their distinct endings ({first}, {second})')
     calls = m.act(PILL)
     expect(m.pill() == 'Waiting', f'Download is queued ({m.pill()!r}, {m.toasts(calls)})')
     m.handlers[PSYMS['pn_dl_state']] = 'fake_dl'

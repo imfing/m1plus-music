@@ -317,11 +317,28 @@ unsigned cc_album_rep_key(const char *album) {
     return key;
 }
 
+static void cc_fit(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+                   unsigned size, cc_picture_t *pic) {
+    ar_t a;
+    box_out_t o;
+    unsigned y, long_side = w > h ? w : h;
+    pic->w = (w * size + long_side / 2) / long_side;
+    pic->h = (h * size + long_side / 2) / long_side;
+    if (!pic->w) pic->w = 1;
+    if (!pic->h) pic->h = 1;
+    if (!ar_init(&a, w, h, pic->w, pic->h)) return;
+    pic->pixels = calloc(pic->w * pic->h, 4);
+    if (!pic->pixels) return;
+    o.out = pic->pixels, o.size = pic->w;
+    for (y = 0; y < h; ++y) ar_push(&a, data + y * stride, 4, at[0], at[1], at[2], at[3], box_emit, &o);
+}
+
 /* A decoded image reduced to size x size over black. Only the four 32-bit formats; the stock loader
  * decodes JPEG and PNG to RGBA8888 with straight alpha. The image manager's copy is only read, and a
  * cover's load is dropped again at once (unload), as the stock cover rows do; w is any widget (the
  * loader needs one). */
-int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsigned *out) {
+static int cc_read(void *w, const char *url, int unload, unsigned size, int box, unsigned *out, unsigned fit,
+                   cc_picture_t *pic) {
     static const unsigned char at[4][4] = BITMAP_RGBA_AT;
     unsigned bitmap[32]; /* bitmap_t is 0x48 bytes */
     unsigned iw, ih, format;
@@ -334,13 +351,28 @@ int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsi
                                                               : (const unsigned char *)0;
     if (data) {
         const unsigned char a = at[format][3], mask[4] = {a, a, a, 4}; /* (4: past the pixel, so taken as opaque) */
-        (box == 2 ? cc_box_top
-         : box    ? cc_box
-                  : cc_sample)(data, iw, ih, bitmap_get_line_length(bitmap), box == 3 ? mask : at[format], size, out);
+        unsigned stride = bitmap_get_line_length(bitmap);
+        if (out)
+            (box == 2 ? cc_box_top
+             : box    ? cc_box
+                      : cc_sample)(data, iw, ih, stride, box == 3 ? mask : at[format], size, out);
+        if (pic && iw != ih) {
+            pic->w = iw, pic->h = ih;
+            if (fit && fit <= AR_MAX) cc_fit(data, iw, ih, stride, at[format], fit, pic);
+        }
         bitmap_unlock_buffer(bitmap);
     }
     if (unload) widget_unload_image(w, bitmap);
     return data != (const unsigned char *)0;
+}
+
+int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsigned *out) {
+    return cc_read(w, url, unload, size, box, out, 0, (cc_picture_t *)0);
+}
+
+int cc_decode_cover(void *w, const char *url, unsigned size, unsigned *square, unsigned fit, cc_picture_t *pic) {
+    memset(pic, 0, sizeof *pic);
+    return cc_read(w, url, 1, size, 1, square, fit, pic);
 }
 
 /* A stock list copied into a deque of our own, so later stock queries cannot pull it away. */

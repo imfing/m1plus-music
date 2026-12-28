@@ -126,11 +126,8 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 
 ## Lists
 
-- `lvlist.c` draws every list from an `lvl_model`: a grid of 2, walls of 3 and 4, rows of a cover and two lines, rows of
-  one line with or without a picture; sections with headings, the rail and its bubble; the head (large title, or a
-  picture and a name), two pills, a line under the last row; a chevron or "..." at a row's end, a favourite's star.
-- The list is one LVGL object whose draw event draws the cells in view, so the cost does not grow with the
-  library. The card, the sheet, the rail, the bubble and the buttons are LVGL objects.
+- `lvlist.c` renders an `lvl_model` as a 2–4 column grid or one- or two-line rows with optional pictures.
+  One LVGL object draws the visible cells. Menus, the rail, bubble and buttons have their own objects.
 - A page is one file on the stock side: `begin` fills the model and calls `lvl_give`, `act` answers what the list asks
   (`LVL_*`), `work` calls `lvs_work`. The "..." button asks `LVL_MORE`, a held item `LVL_HOLD`: the page answers with
   `lvm_card` or `lvm_sheet` and gets the row taken as `LVL_PICK`. `patch/lvalbums.c` is the example.
@@ -140,16 +137,13 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
   long list only those within `reach` of the view.
 - An album or Now Playing opens from an item's picture in the same window (`lvs_album`, `lvs_player`, `lvp_play` with
   the page's own way to start the player); `lvs_layers` does their work.
-- The lists scroll as described in [Scrolling](#scrolling).
-- A grid's pressed cover shrinks to 0.96 of its side about its centre where a row lights up, and grows back on release
-  or when a drag starts; only its cell is drawn.
-- A cover decoded while its placeholder is on the screen fades in over 120 ms (`lvl_cover_ready`; the last 32 and
-  their times). One decoded before it came into view, or while the list moves faster than `LVL_FAST`, shows at once.
-  Decoding is not held up: it looks at the list's speed only.
-- Under a finger on the rail the letters near it bend left, 14 px at the finger and none 4 entries away, and the
-  bubble goes up and down beside them with the finger. Let go, they are back in 150 ms.
-- A grid's held cover rises to 1.05 above the sheet's scrim, moved (and shrunk, under a tall sheet) to stand clear
-  of the sheet, and settles into its cell when the sheet closes. Rows have no such effect.
+- Pressing a row lights it. A grid cover shrinks to 96% until release or drag. A long press puts a 44 px
+  thumbnail in the sheet header (`lvm_head`).
+- `lvl_cover_ready` tracks the last 32 covers. Visible placeholders fade to the picture over 120 ms. Covers
+  decoded off screen or while [scrolling](#scrolling) faster than `LVL_FAST` appear immediately.
+- The rail and its touch area fit between the navbar and toolbar. All 27 sections fit at 12 px pitch in select
+  mode (normally 13 px). Letters bend left by 14 px under the finger, tapering to zero four entries away.
+  The bubble follows the finger. Letters return in 150 ms.
 - A pull from rest at the top of a list whose "..." card has Search (the library's Albums, Artists) shows a
   magnifier and Search in the gap, white past 65 px of the band's travel; a release there opens the card's Search.
   A release on the way up, short of it, or a fling into the top does nothing.
@@ -315,8 +309,9 @@ The Albums, album, Artists, Songs and Playlists pages take the [library source](
   or the empty, failed or offline text.
 - The page's work callback looks at `gen` every `LS_GEN_MS`: the list is read again when `gen_rows` (or the
   Downloaded list's `dl_rows`) moved and the page is at rest, else the rows are repainted.
-- Covers come from `src->cover`, polled every `LS_COVER_MS`. A row's marks are `ls_marks_px`'s pictures
-  (`lvl_item.marks`); offline rows are dim.
+- Covers come from `src->cover`, polled every `LS_COVER_MS` for up to `LS_COVER_POLLS` retries per uninterrupted
+  batch. Artists, Albums and Songs show a spinner over each pending thumbnail. Missing or timed-out pictures
+  leave a static placeholder. A row's marks are `ls_marks_px`'s pictures (`lvl_item.marks`). Offline rows are dim.
 - A play goes through `so_play_src`; "Download to Play?" is asked from the next tick (`lsrc_confirm`), and
   `lsrc_menu` keeps the dialog's touches from the page.
 - A page shows only what `ls_caps` allows: Search, no Cover Flow, no Select, no swipes. A server's playlists have no
@@ -383,6 +378,8 @@ page's own.
 - Shows: a grid with a horizontal Continue Listening shelf (`shelf_mask`, up to 3 × 92 px cards with play disc) and Library rows (`rows_mask`, including Discover's `"Apple Podcasts"` sub and plain left-aligned `See All (N)`), the refresh line under the title (`line`), and an empty-state hint when no shows exist.
 - A show: cover tint, Latest Episode pill, description and category/author. Episodes aligns with the cards at x=16. Show cards (`LVL_CARDS`) fit date, badges, up to four lines of title and summary, action pill (`LVL_ITEM_PILL`) and `"..."` in 113–173 px. Previews use 75–135 px. All Episodes keeps a fixed pitch for large archives.
   A subscription with no archive fetches it first, its row counting.
+- Mixed titles can wrap between Chinese characters. Opening and closing punctuation stay with the adjacent text.
+  Episode notes use the same line boundaries for scrolling and drawing, including a single paragraph up to 4096 bytes.
 - All Episodes: compact navbar title (`LVL_COMPACT`) with the complete `LVL_CARDS` list. The Filter holds for it and the show's page.
 - Episode (`LVL_EPISODE`): optional cover and tint (`ep_cover`), date and badges, title (5 lines max), tappable 32 px show row (`LVL_HEAD`), solid action pill with progress ring, notes and navbar `"..."` for Save, Mark, Play and Remove Download. Episode art replaces show art in place.
 - All Shows and Subscriptions: rows of cover, title and caption, a held one the show sheet.

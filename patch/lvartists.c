@@ -61,7 +61,7 @@ static int lva_photo(int item, unsigned *px) {
     void *r = lva_rec(item);
     char url[80];
     int st;
-    if (lva.s.src) return lsrc_cover(&lva.s, r, 0, url) == 1 && cc_decode(lva.win, url, 1, AP_ROW_D, 2, px);
+    if (lva.s.src) return lsrc_tile(&lva.s, &lva.art, r, 0, px);
     if (I(r, REC_ID) == -1) return 0;
     st = ap_lookup(cc_str(r, REC_TITLE), AP_LIST, url);
     if (st == AP_UNKNOWN && cc_build_active()) lva.waiting = 1;
@@ -254,7 +254,7 @@ static void lva_src_work(void) {
             deque_destroy(fresh);
     }
     if (poll == LSRC_PAINT) lvl_redraw();
-    if (lsrc_covers(&lva.s)) lvs_retry(&lva.art);
+    if (lsrc_covers(&lva.s)) lvs_retry_pending(&lva.art);
 }
 
 static int lva_work(void) {

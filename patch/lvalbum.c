@@ -341,7 +341,7 @@ int lvt_work(void) {
         if (poll == LSRC_READ) lvt_read(0);
         if (poll == LSRC_PAINT) lvt_marks();
         if (poll != LSRC_SAME) lvd_changed(1);
-        if (lsrc_covers(&lvt.s)) lvt.need_cover = 1;
+        if (!lvt.need_cover && lsrc_covers(&lvt.s)) lvt.need_cover = 1; /* keep the budget while decoding is deferred */
     }
     lvt_bar(lvt.m.have || lvt.tone ? lvd_shown() : 0);
     if (lvd_moving()) {
@@ -497,7 +497,7 @@ const lvd_model *lvt_load(void *win, unsigned cls, void *row) {
     lvt.m.cover = lvt.cover;
     lvt.m.swipe = lvt.s.src ? 2 : 3;
     lvt.m.sw_next = TR("Play Next"), lvt.m.sw_fav = TR("Favorite"), lvt.m.sw_unfav = TR("Undo Favorite");
-    if (!lvt_picture()) lvt.need_cover = 1, lvt_cover_job();
+    if (!lvt_picture() && !lvt.s.src) lvt.need_cover = 1, lvt_cover_job();
     lvt.next = time_now_ms() + LVT_REST_MS, lvt.lengths = 1;
     return &lvt.m;
 }
@@ -518,7 +518,7 @@ int lvt_front(void) {
     else
         lvt_marks();
     lvt.m.have = 0;
-    lvt.need_cover = !lvt_picture();
+    lvt.need_cover = !lvt_picture() && !lvt.s.src;
     lvt.lengths = 1;
     lvd_changed(1);
     return !lvt.s.src && !lvt.m.count;

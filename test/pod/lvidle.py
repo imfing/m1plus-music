@@ -130,13 +130,17 @@ def cover_tests(ctx):
         quiet += not m.areas
     expect(quiet == 15 and not m.moving(), f'settled idle cover rests without redundant draws ({quiet}/15)')
 
-    # 6. Track change updates 320x320 cover without leaving idle cover mode
+    # 6. Wide art with the same green centre crop as track 1 must still reveal both red edges.
     L.alone(m, 2)
     L.change(m, 2, (200, 20, 30))
+    edge = struct.pack('<I', red) * 50
+    row = edge + struct.pack('<I', green) * 200 + edge
+    m.images['file://' + m.COVER] = (300, 200, row * 200)
     m.tick(40); m.settle()
-    b2 = L.box(m.frame(), red)
-    expect(idle_mode(m) == 1 and b2 and b2[0] == 0 and b2[2] == W - 1,
-           f'track change stays in idle cover with new 320x320 art (mode={idle_mode(m)}, box={b2})')
+    f = m.frame()
+    edges, centre = L.box(f, red), L.box(f, green)
+    expect(idle_mode(m) == 1 and edges == (0, 118, 319, 330) and centre == (54, 118, 265, 330),
+           f'idle track change fits the whole 3:2 cover ({edges}, {centre})')
 
     # 7. Tap anywhere (even over play button / grabber) exits cleanly without pressing buttons
     m.did.clear()
@@ -144,8 +148,8 @@ def cover_tests(ctx):
     m.settle()
     expect(idle_mode(m) == 0 and m.up() == 1 and not m.did,
            f'tap over play button exits idle cover without triggering play/pause (mode={idle_mode(m)}, did={m.did})')
-    b_back = L.box(m.frame(), red)
-    expect(b_back and b_back[0] == O['NP_ART_X'] and b_back[2] < W - 20,
+    b_back = L.box(m.frame(), green)
+    expect(not L.box(m.frame(), red) and b_back and b_back[0] == O['NP_ART_X'] and b_back[2] < W - 20,
            f'cover returns smoothly to normal Now Playing placement ({b_back})')
 
     # 8. Keep Screen On disabled: does not call reset_poweroptions_timer
@@ -154,6 +158,18 @@ def cover_tests(ctx):
     advance(m, 11000); m.settle()
     advance(m, 2500)
     expect(idle_mode(m) == 1 and not m.awake, f'Keep Screen On off: no backlight reset ({m.awake})')
+    expect(L.box(m.frame(), red) == (0, 118, 319, 330), 're-entering idle restores the full wide cover')
+
+    # Portrait art first loaded during normal playback: fit it only once idle begins.
+    m.tap_at(160, 200); m.settle()
+    L.change(m, 1, (10, 200, 30))
+    ends = struct.pack('<I', red) * (200 * 50)
+    m.images['file://' + m.COVER] = (200, 300, ends + struct.pack('<I', green) * (200 * 200) + ends)
+    m.tick(40); m.settle()
+    expect(not L.box(m.frame(), red), 'normal playback still uses the square centre crop')
+    advance(m, 12000); m.settle()
+    b = L.box(m.frame(), red)
+    expect(idle_mode(m) == 1 and b == (53, 65, 265, 384), f'idle fits portrait art loaded before entry ({b})')
 
     # 9. Destroy while in idle cover: zero bitmap/heap leaks
     m.destroy()

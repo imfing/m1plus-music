@@ -33,7 +33,6 @@
 #define SWIPE_MAX 160
 #define SWIPE_BACK_MS 180
 #define BEND 14 /* px the rail's letter at the finger moves left, less for its neighbours */
-#define BEND_REACH (4 * SG_RAIL_PITCH) /* from here on they stand */
 #define RELAX_MS 150
 #define BUBBLE_X (SG_RAIL_CX - BEND - 20 - SG_BUBBLE) /* beside the bent letters */
 #define TEXTS 64
@@ -128,11 +127,14 @@ static struct {
     int drawn; /* the offset the view was last redrawn for */
     unsigned spin_at; /* last ms drawn while spinning */
     int spin_ring; /* 1 if an indeterminate download ring was drawn */
+    int pending;
+    lv_area_t spin_box; /* the spinners on pending covers */
     lv_image_dsc_t mark;
     int pressed, dots, card_pill, check_hit, lit, collapsed,
         speed; /* pressed: an item or HIT_*; dots / card_pill / check_hit on its control */
     unsigned then, press_at;
     int entry; /* the rail's entry under the finger, + 1 */
+    int rail_pitch, rail_pad; /* shared by drawing and hit testing */
     int pull; /* the contact began with the list at rest at its top, one that has Search */
     lvl_swipe swipes;
     int sw_try, swiping, sw_item, sw_x, sw_x0, sw_y0; /* sw_item: + 1, the row moved sw_x px; sw_x0: the press */
@@ -420,38 +422,33 @@ static int collapse_at(void) {
 static int notes_walk(lv_layer_t *l, int y0) {
     const char *p = lst.m->notes;
     const lv_font_t *font = lvu_font_of(NOTES_PX);
-    int y = 0, para = 0;
+    int y = 0, gap = 0;
     int nx = lst.m->head == LVL_EPISODE ? PD_X : SG_HDR_X, nw = LVU_W - 2 * nx;
     unsigned col = lst.m->head == LVL_EPISODE ? (lvu_host.light ? 0x3C3C43 : 0xD0D0D4) : lvu_pal.text2;
     lv_text_align_t align = lst.m->head == LVL_EPISODE ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
-    if (!p || !*p) return 0;
-    while (*p) {
-        char buf[1024];
-        const char *q = p;
+    lv_text_attributes_t t = {0};
+    t.max_width = nw;
+    while (p && *p) {
         unsigned n;
-        lv_point_t sz;
-        while (*q && *q != '\n') ++q;
-        n = (unsigned)(q - p);
-        if (n) {
-            if (n >= sizeof buf) {
-                n = sizeof buf - 1;
-                while (n && ((unsigned char)p[n] & 0xc0) == 0x80) --n;
-            }
-            lv_memcpy(buf, p, n);
-            buf[n] = 0;
-            if (para) y += PD_PGAP;
-            lv_text_get_size(&sz, buf, font, 0, NOTES_LEAD, nw, LV_TEXT_FLAG_NONE);
-            if (l && y0 + y + sz.y > VIEW_Y && y0 + y < LVU_H) {
-                lv_draw_label_dsc_t d;
-                lv_area_t a = {nx, y0 + y, nx + nw - 1, y0 + y + sz.y + 4};
-                lv_draw_label_dsc_init(&d);
-                d.text = buf, d.font = font, d.color = lvu_rgb(col), d.line_space = NOTES_LEAD, d.align = align;
-                lv_draw_label(l, &d, &a);
-            }
-            y += sz.y;
-            para = 1;
+        if (*p == '\n') {
+            if (y) gap = PD_PGAP;
+            ++p;
+            continue;
         }
-        p = *q ? q + 1 : q;
+        n = lv_text_get_next_line(p, LV_TEXT_LEN_MAX, font, NULL, &t);
+        if (!n) break;
+        y += gap;
+        if (l && y0 + y + font->line_height > VIEW_Y && y0 + y < LVU_H) {
+            lv_draw_label_dsc_t d;
+            lv_area_t a = {nx, y0 + y, nx + nw - 1, y0 + y + font->line_height - 1};
+            lv_draw_label_dsc_init(&d);
+            d.text = p, d.font = font, d.color = lvu_rgb(col), d.align = align;
+            d.text_length = n - (p[n - 1] == '\n'), d.flag = LV_TEXT_FLAG_FIT;
+            lv_draw_label(l, &d, &a);
+        }
+        y += font->line_height;
+        gap = p[n - 1] == '\n' ? PD_PGAP : NOTES_LEAD;
+        p += n;
     }
     return y;
 }
@@ -951,8 +948,17 @@ static void put_card(lv_layer_t *l, int a, int y) {
                  0);
 }
 
+static void put_pending(lv_layer_t *l, int x, int y) {
+    lv_area_t *b = &lst.spin_box;
+    if (!lst.pending) *b = (lv_area_t){x, y, x, y};
+    b->x1 = LV_MIN(b->x1, x - 10), b->x2 = LV_MAX(b->x2, x + 10);
+    b->y1 = LV_MIN(b->y1, y - 10), b->y2 = LV_MAX(b->y2, y + 10);
+    lst.pending = 1;
+    lvu_put_spinner(l, x, y, 8, lvu_host.now_ms(), 255);
+}
+
 static void put_row_data(lv_layer_t *l, int a, const text_t *t, int ox, int y, const lv_image_dsc_t *art, int opa,
-                         int h) {
+                         int h, int pending) {
     const lvl_model *m = lst.m;
     const lv_image_dsc_t *g;
     int dx = sel_dx(), mark = a >= 0 && lst.slide && m->mark ? m->mark(a) : -1, plain = (t->flags & LVL_ROW_PLAIN) != 0;
@@ -990,6 +996,10 @@ static void put_row_data(lv_layer_t *l, int a, const text_t *t, int ox, int y, c
             lvu_put_cover(l, art, ax, ay, LIST_ART, opa);
         else
             lvu_put_image(l, art, ax, ay, 256, opa);
+        if (pending) {
+            int d = scaled ? LIST_ART : side;
+            put_pending(l, ax + d / 2, ay + d / 2);
+        }
     } else if (!plain && t->glyph && (g = lvu_pic_of(t->glyph)) != NULL)
         lvu_put_image(l, g, (two ? LIST_ART_X + (LIST_ART - (int)g->header.w) / 2 : LINE_ART_X) + ox + dx,
                       y + (h - (int)g->header.h) / 2, 256, 255);
@@ -1052,10 +1062,6 @@ static void put_row_data(lv_layer_t *l, int a, const text_t *t, int ox, int y, c
     lvu_put_fill(l, tx, y + h - 1, LIST_HAIR_END - end - tx, 1,
                  lt ? 0x000000 : (dark_tint || m->head == LVL_ART ? 0xFFFFFF : lvu_pal.hair),
                  lt ? 24 : (dark_tint || m->head == LVL_ART ? DP_HAIR >> 24 : 255), 0);
-}
-
-static void put_row(lv_layer_t *l, int a, int ox, int y, const lv_image_dsc_t *art, int opa) {
-    put_row_data(l, a, text_of(a), ox, y, art, opa, cell_of(sec_of(a)));
 }
 
 /* What a moved row uncovers: the action's picture and word, dim until a release would run it. */
@@ -1172,7 +1178,7 @@ static void put_cell(lv_layer_t *l, int a, int x, int y) {
             else
                 lvu_put_fill(l, ox, y, LVU_W, lst.cell_h, m->head == LVL_ART ? art_foot() : lvu_pal.bg, 255, 0);
         }
-        put_row(l, a, ox, y, px ? art : NULL, opa);
+        put_row_data(l, a, text_of(a), ox, y, px ? art : NULL, opa, cell_of(s), state == LVL_ART_PENDING);
         return;
     }
     if (px) {
@@ -1183,6 +1189,7 @@ static void put_cell(lv_layer_t *l, int a, int x, int y) {
             lvu_put_cover(l, under, x + at, y + at, d, 255);
         }
         lvu_put_cover(l, art, x + at, y + at, d, opa);
+        if (state == LVL_ART_PENDING) put_pending(l, x + side / 2, y + side / 2);
     }
     if (m->select && m->mark) put_mark(l, m->mark(a), x + side - SG_MARK - 6, y + side - SG_MARK - 6, 255);
     if (m->cols == 2) {
@@ -1505,7 +1512,7 @@ static void put_rm_ghost(lv_layer_t *l, int oy, int top_y, int bot_y) {
         art = &lst.art[lst.arts++ % ARTS];
         lvu_image_dsc(art, lst.rm.art_side, lst.rm.art_side, rm_px, 1);
     }
-    put_row_data(l, -1, &lst.rm.text, gx, gy, art, 255, lst.rm.old_h);
+    put_row_data(l, -1, &lst.rm.text, gx, gy, art, 255, lst.rm.old_h, 0);
 }
 
 static void draw_items(lv_layer_t *l, int top_y, int bot_y, int rise) {
@@ -1588,7 +1595,7 @@ static void on_view_draw(lv_event_t *e) {
         lvu_alpha = lst.shape_opa;
     }
     oy = VIEW_Y - lst.s.off + rise;
-    lst.arts = 0, lst.spin_ring = 0, lst.beat_has = 0;
+    lst.arts = 0, lst.spin_ring = 0, lst.pending = 0, lst.beat_has = 0;
     if (lst.m->head == LVL_ART && !morph_active()) put_art_ground(l, oy, 255);
     if (lst.s.off < 0) put_pull(l);
     draw_items(l, top_y, LVU_H, rise);
@@ -2144,12 +2151,17 @@ static void list_step(void) {
             lvu_ambient();
         }
     }
-    if (((lst.m->spin && !lst.m->count) || (lst.m->line_icon && !lv_strcmp(lst.m->line_icon, "@spin")) ||
-         lst.spin_ring) &&
-        now - lst.spin_at >= LVU_SPIN_STEP) {
-        lst.spin_at = now;
-        lv_obj_invalidate(lst.view);
-        lvu_ambient();
+    if (now - lst.spin_at >= LVU_SPIN_STEP) {
+        int full = (lst.m->spin && !lst.m->count) || (lst.m->line_icon && !lv_strcmp(lst.m->line_icon, "@spin")) ||
+                   lst.spin_ring;
+        if (full || lst.pending) {
+            lst.spin_at = now;
+            if (full)
+                lv_obj_invalidate(lst.view);
+            else
+                lv_obj_invalidate_area(lst.view, &lst.spin_box);
+            lvu_ambient();
+        }
     }
     fade_step(now);
     if (lst.m->kb) {
@@ -2235,14 +2247,14 @@ static void stop_anims(void) {
  * The rail: one entry a section (a decade in the Year order); the finger's entry in the bubble, the list at its section.
  * The letters near the finger bend away from it, and the bubble goes up and down with it.
  */
-static int rail_top(void) { return lv_obj_get_y(lst.rail) + SG_RAIL_PAD; } /* the first entry, on the screen */
+static int rail_top(void) { return lv_obj_get_y(lst.rail) + lst.rail_pad; } /* the first entry, on the screen */
 
-/* How far left the entry whose middle is at y stands: BEND at the finger, none BEND_REACH from it, smooth between. */
+/* How far left the entry whose middle is at y stands: BEND at the finger, none four entries away. */
 static int bent(int y) {
-    int mid = SG_RAIL_PITCH / 2, last = rail_top() + (lst.m->nrail - 1) * SG_RAIL_PITCH + mid;
-    int d = LV_ABS(y - LV_CLAMP(rail_top() + mid, lst.finger_y, last)), r2 = BEND_REACH * BEND_REACH, q;
-    if (d >= BEND_REACH || !lst.bend) return 0;
-    q = 256 - d * d * 256 / r2;
+    int mid = lst.rail_pitch / 2, last = rail_top() + (lst.m->nrail - 1) * lst.rail_pitch + mid;
+    int d = LV_ABS(y - LV_CLAMP(rail_top() + mid, lst.finger_y, last)), reach = 4 * lst.rail_pitch, q;
+    if (d >= reach || !lst.bend) return 0;
+    q = 256 - d * d * 256 / (reach * reach);
     return (BEND * lst.bend * (q * q >> 8) + 32768) >> 16;
 }
 
@@ -2265,16 +2277,16 @@ static void on_rail(lv_event_t *e) {
         lv_layer_t *l = lv_event_get_layer(e);
         for (i = 0; i < n; ++i) {
             int left;
-            y = rail_top() + i * SG_RAIL_PITCH;
-            left = bent(y + SG_RAIL_PITCH / 2);
+            y = rail_top() + i * lst.rail_pitch;
+            left = bent(y + lst.rail_pitch / 2);
             lst.m->rail_text(i, t);
             x = lvu_text_w(t, 12);
             if (lst.entry == i + 1) {
                 int w = LV_MAX(x + 9, SG_RAIL_DISC);
-                lvu_put_fill(l, LV_MIN(SG_RAIL_CX - w / 2, LVU_W - w) - left, y + (SG_RAIL_PITCH - SG_RAIL_DISC) / 2, w,
-                             SG_RAIL_DISC, lvu_pal.rail_disc, 255, SG_RAIL_DISC / 2);
+                lvu_put_fill(l, LV_MIN(SG_RAIL_CX - w / 2, LVU_W - w) - left, y + (lst.rail_pitch - SG_RAIL_DISC) / 2,
+                             w, SG_RAIL_DISC, lvu_pal.rail_disc, 255, SG_RAIL_DISC / 2);
             }
-            lvu_put_text(l, t, LV_MIN(SG_RAIL_CX - 20, LVU_W - 20 - x / 2 - 1) - left, y, 40, SG_RAIL_PITCH, 12,
+            lvu_put_text(l, t, LV_MIN(SG_RAIL_CX - 20, LVU_W - 20 - x / 2 - 1) - left, y, 40, lst.rail_pitch, 12,
                          lst.entry == i + 1 ? lvu_pal.bg : lvu_pal.rail, LV_TEXT_ALIGN_CENTER, 1);
         }
         return;
@@ -2287,7 +2299,7 @@ static void on_rail(lv_event_t *e) {
             set_bend(NULL, 256);
             lv_obj_set_y(lst.bubble, LV_CLAMP(LVU_NAV_H, p.y - SG_BUBBLE / 2, LVU_H - SG_BUBBLE));
         }
-        i = LV_CLAMP(0, (p.y - rail_top()) / SG_RAIL_PITCH, n - 1);
+        i = LV_CLAMP(0, (p.y - rail_top()) / lst.rail_pitch, n - 1);
         if (lst.entry == i + 1) return;
         lst.entry = i + 1;
         lst.m->rail_text(i, t);
@@ -2309,10 +2321,16 @@ static void on_rail(lv_event_t *e) {
 }
 
 static void fit_rail(void) {
-    int h = lst.m->nrail * SG_RAIL_PITCH + 2 * SG_RAIL_PAD;
-    lv_obj_set_hidden(lst.rail, !lst.m->nrail);
+    int n = lst.m->nrail, top = LV_MAX(LVU_NAV_H, VIEW_Y);
+    int room = LVU_H - top - (lst.m->select ? SG_BAR_H : 0), h;
+    lv_obj_set_hidden(lst.rail, !n);
+    if (!n) return;
+    /* Keep every section reachable between Select All and the toolbar, even with # and all 26 letters. */
+    lst.rail_pitch = LV_MIN(SG_RAIL_PITCH, room / n);
+    lst.rail_pad = LV_MIN(SG_RAIL_PAD, (room - n * lst.rail_pitch) / 2);
+    h = n * lst.rail_pitch + 2 * lst.rail_pad;
     lv_obj_set_height(lst.rail, h);
-    lv_obj_set_y(lst.rail, LVU_NAV_H + (VIEW_H - (lst.m->select ? SG_BAR_H : 0) - h) / 2);
+    lv_obj_set_y(lst.rail, top + (room - h) / 2);
 }
 
 /* ---------------------------------------------------------------------------

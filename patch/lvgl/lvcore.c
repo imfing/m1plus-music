@@ -264,11 +264,33 @@ int lvu_text_w(const char *text, unsigned px) {
     return w;
 }
 
-void lvu_fit(char *out, unsigned size, const char *text, unsigned px, int w) {
+/* Keep the break classes in sync with tools/pod_wrap.py. */
+static int cjk(unsigned c) {
+    return (c >= 0x2e80 && c <= 0x9fff) || (c >= 0xff00 && c <= 0xffef) || c == 0x201c || c == 0x201d;
+}
+
+static int no_start(unsigned c) {
+    static const unsigned short set[] = {0xff0c, 0x3002, 0x3001, 0xff01, 0xff1f, 0xff1b, 0xff1a, 0xff09,
+                                         0x201d, 0x2019, 0x300b, 0x300d, 0x300f, 0x3011, 0x2026, 0x2014,
+                                         ',',    '.',    '!',    '?',    ';',    ':',    ')'};
+    unsigned i;
+    if (c > '?' && c < 0x2014) return 0;
+    for (i = 0; i < sizeof set / sizeof *set; ++i)
+        if (c == set[i]) return 1;
+    return 0;
+}
+
+static int no_end(unsigned c) {
+    return c == 0x201c || c == 0x2018 || c == 0xff08 || c == 0x300a || c == 0x300c || c == 0x300e || c == 0x3010 ||
+           c == '(';
+}
+
+static void fit_line(char *out, unsigned size, const char *text, unsigned px, int w, int wrapped) {
     int dots = char_w(0x2026, px), x = 0, n, c;
     unsigned at = 0, cut = 0; /* cut: the bytes that fit with an ellipsis after them */
     for (; *text; text += n) {
-        c = char_w(utf8_at(text, &n), px);
+        unsigned ch = utf8_at(text, &n);
+        c = char_w(ch, px);
         if (x + c > w || at + (unsigned)n + 4 > size) {
             at = cut;
             out[at++] = (char)0xe2, out[at++] = (char)0x80, out[at++] = (char)0xa6;
@@ -276,10 +298,12 @@ void lvu_fit(char *out, unsigned size, const char *text, unsigned px, int w) {
         }
         lv_memcpy(out + at, text, (size_t)n);
         at += (unsigned)n, x += c;
-        if (x + dots <= w) cut = at;
+        if (x + dots <= w && (!wrapped || (ch != ' ' && !no_end(ch)))) cut = at;
     }
     out[at] = 0;
 }
+
+void lvu_fit(char *out, unsigned size, const char *text, unsigned px, int w) { fit_line(out, size, text, px, w, 0); }
 
 /* ---------------------------------------------------------------------------
  * Objects the pages are made of.
@@ -354,27 +378,35 @@ lv_obj_t *lvu_icon(lv_obj_t *parent, const char *name, int x, int y, int w, int 
 }
 
 int lvu_break(char *one, unsigned size, const char *t, unsigned px, int w) {
-    int n = 0, cut = 0, space = 0, len = (int)lv_strlen(t);
-    lvu_fit(one, size, t, px, w);
-    if (!lv_strcmp(one, t)) return 0;
-    for (cut = 0; cut < len && cut < (int)size - 1; cut = n) {
-        for (n = cut + 1; n < len && (t[n] & 0xc0) == 0x80; ++n) {
+    int at = 0, width = 0, cut = 0, fallback = 0, n;
+    unsigned prev = 0;
+    while (t[at]) {
+        unsigned ch = utf8_at(t + at, &n);
+        if (at && !no_end(prev) && !no_start(ch)) {
+            fallback = at;
+            if (prev == ' ' || ch == ' ' || cjk(prev) || cjk(ch)) cut = at;
         }
-        if (n >= (int)size) break;
-        lv_memcpy(one, t, (size_t)n), one[n] = 0;
-        if (lvu_text_w(one, px) > w && cut) break;
-        if (n < len && t[n] == ' ') space = n;
+        width += char_w(ch, px);
+        if ((unsigned)(at + n) >= size || (at && width > w)) break;
+        at += n;
+        prev = ch;
     }
-    if (space) cut = space;
-    one[cut] = 0;
+    if (!t[at])
+        cut = at;
+    else if (!cut)
+        cut = fallback ? fallback : at;
+    at = cut;
+    while (at && t[at - 1] == ' ') --at;
+    lv_memcpy(one, t, (size_t)at);
+    one[at] = 0;
     while (t[cut] == ' ') ++cut;
-    return cut;
+    return t[cut] ? cut : 0;
 }
 
 int lvu_wrap2(char *one, char *two, unsigned size, const char *t, unsigned px, int w) {
     int cut = lvu_break(one, size, t, px, w);
     two[0] = 0;
-    if (cut) lvu_fit(two, size, t + cut, px, w);
+    if (cut) fit_line(two, size, t + cut, px, w, 1);
     return cut != 0;
 }
 

@@ -39,21 +39,26 @@ void lvs_round(const lvs_t *t, unsigned *px) {
             }
 }
 
-void lvs_retry(lvs_t *t) {
+static void lvs_retry_state(lvs_t *t, int state) {
     char url[80];
     const char *file;
     int i;
     for (i = 0; t->tex && i < t->n; ++i) {
         unsigned *px = lvs_tile(t, i);
         int item = t->slot[i] - 1;
-        if (item < 0 || item >= t->count || t->art[i] != LVL_ART_NONE) continue;
+        int made;
+        if (item < 0 || item >= t->count || t->art[i] != state) continue;
         file = t->make ? (const char *)0 : t->file(item, url);
-        if (t->make ? t->make(item, px) <= 0 : !file || !cc_decode(t->win, file, 1, (unsigned)t->side, 1, px)) continue;
-        lvs_round(t, px);
-        t->art[i] = LVL_ART_YES;
+        made = t->make ? t->make(item, px) : file && cc_decode(t->win, file, 1, (unsigned)t->side, 1, px);
+        if (made < 0 || (!made && state == LVL_ART_NONE)) continue;
+        if (made) lvs_round(t, px);
+        t->art[i] = made ? LVL_ART_YES : LVL_ART_NONE;
         lvl_cover_ready(item);
     }
 }
+
+void lvs_retry(lvs_t *t) { lvs_retry_state(t, LVL_ART_NONE); }
+void lvs_retry_pending(lvs_t *t) { lvs_retry_state(t, LVL_ART_PENDING); }
 
 void lvs_empty(lvs_t *t) { memset(t->slot, 0, sizeof t->slot); }
 
@@ -126,6 +131,11 @@ static int lvs_load(lvs_t *t, int first, int last, int keep, int keep_to) {
     t->slot[slot] = a + 1, t->art[slot] = LVL_ART_NONE;
     file = t->make ? (const char *)0 : t->file(a, url);
     if (t->make) made = t->make(a, px);
+    if (made == LVS_PENDING) {
+        t->art[slot] = LVL_ART_PENDING;
+        lvl_cover_ready(a);
+        return 1;
+    }
     if (made < 0) { /* not finished: still missing */
         t->slot[slot] = 0;
         return 1;

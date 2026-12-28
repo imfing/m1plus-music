@@ -7,13 +7,14 @@
 #include "selmode.h"
 
 #define LVS_TILES 48 /* the most tiles a list has */
+#define LVS_PENDING (-2) /* make: show the placeholder with a spinner until lvs_retry_pending */
 
 typedef struct {
     /* the page's, set before lvs_alloc */
     void *win;
     const char *(*file)(int item, char url[80]); /* the item's picture, "file://...", or NULL: none (yet) */
     int (*make)(int item,
-                unsigned *px); /* instead of file: draws side x side pixels, 0 when it has none (may be NULL); < 0: not
+                unsigned *px); /* instead of file: draws side x side pixels, 0 when it has none (may be NULL); -1: not
                                 * finished, asked again at a later tick (px is not kept in between) */
     void (*blank)(unsigned *px); /* optional custom placeholder (side x side); NULL: GRID_PLACEHOLDER */
     void *list; /* for the worker: the records whose covers it makes, in `order` (NULL: as they are), with their keys */
@@ -37,6 +38,7 @@ const unsigned *lvs_cover(const lvs_t *t, int item, int *state); /* as lvl_model
 int lvs_work(lvs_t *t); /* once a tick: one picture, nearest first; 1 when it did something */
 void lvs_round(const lvs_t *t, unsigned *px); /* a page's own placeholder gets the tiles' corners */
 void lvs_retry(lvs_t *t); /* the items without a picture are looked at again, in place */
+void lvs_retry_pending(lvs_t *t); /* only the server pictures on their way */
 void lvs_empty(lvs_t *t); /* every tile again: another order, or other pictures */
 void lvs_drop(lvs_t *t, int item); /* that item's again */
 int lvs_built(const lvs_t *t); /* every missing file has been tried */

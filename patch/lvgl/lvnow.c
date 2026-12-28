@@ -105,6 +105,7 @@ static struct {
     int hue_ms, turn_ms; /* how long the colours and the cover have been changing, -1 at rest */
     int hue_new, turn_new; /* a change no frame has shown yet: its time does not run */
     lv_image_dsc_t old, thumb; /* the cover that leaves; the small one */
+    lv_image_dsc_t fit, old_fit; /* uncropped pictures for Idle Display */
     int turn_dir; /* 1 it leaves to the left, -1 to the right */
     const unsigned *shown; /* the picture shown */
     int over_new; /* the rows above the page were drawn */
@@ -180,6 +181,19 @@ static void put_shade(lv_layer_t *l, int x, int y, int side, float a) {
     put_shadow(l, g, x, y, side, opa);
 }
 
+/* Fade from the normal crop to the whole image as the idle square grows. Both tracks use their own
+ * aspect ratios during a turn. The fitted picture's longer edge is always LVU_W. */
+static void put_art(lv_layer_t *l, const lv_image_dsc_t *d, const lv_image_dsc_t *fit, int x, int y, int side, int r,
+                    int opa, float ic) {
+    if (ic > 0 && fit->data) {
+        int w = LV_MAX(1, (fit->header.w * side + LVU_W / 2) / LVU_W);
+        int h = LV_MAX(1, (fit->header.h * side + LVU_W / 2) / LVU_W);
+        if (ic < 1) lvu_put_cover_r(l, d, x, y, side, r, (int)(opa * (1 - ic)));
+        lvu_put_rect_r(l, fit, x + (side - w) / 2, y + (side - h) / 2, w, h, r, (int)(opa * ic));
+    } else
+        lvu_put_cover_r(l, d, x, y, side, r, opa);
+}
+
 /* Another track's cover: the old one leaves, a little smaller, and the new one follows it in. Both stay opaque and the
  * screen's edges cut them, so only the leaving one is scaled. */
 static void put_turn(lv_layer_t *l, int x, int y, int side) {
@@ -188,9 +202,10 @@ static void put_turn(lv_layer_t *l, int x, int y, int side) {
     int gone = (int)(e * way + 0.5f), old = side - 2 * (int)((float)side * TURN_SHRINK * e / 2 + 0.5f);
     int in = x + now.turn_dir * (way - gone);
     int r = ic > 0 ? (int)((float)cover_radius(side) * (1.0f - ic) + 0.5f) : cover_radius(side);
-    lvu_put_cover_r(l, &now.old, x + (side - old) / 2 - now.turn_dir * gone, y + (side - old) / 2, old, r, 255);
+    put_art(l, &now.old, &now.old_fit, x + (side - old) / 2 - now.turn_dir * gone, y + (side - old) / 2, old, r, 255,
+            ic);
     if (ic < 1) put_shade(l, in, y, side, 1 - ic);
-    lvu_put_cover_r(l, &now.cover, in, y, side, r, 255);
+    put_art(l, &now.cover, &now.fit, in, y, side, r, 255, ic);
 }
 
 static void put_cover(lv_layer_t *l) {
@@ -227,7 +242,7 @@ static void put_cover(lv_layer_t *l) {
     }
     if (p > SHADOW_FROM && s < 1 && ic < 1)
         put_shade(l, x, y, side, (p - SHADOW_FROM) / (1 - SHADOW_FROM) * (1 - s) * (1 - s) * (1 - ic));
-    lvu_put_cover_r(l, d, x, y, side, r, opa);
+    put_art(l, d, &now.fit, x, y, side, r, opa, ic);
 }
 
 /* A picture in the middle of a box, another one under the finger. */
@@ -737,10 +752,14 @@ static void give(void) { /* the model's texts and pictures */
     arrange();
     if (now.m->small) lvu_image_dsc(&now.small, now.m->side, now.m->side, now.m->small, 1);
     if (now.m->cover && was && was != now.m->cover && now.p >= 1 && now.side <= 0) { /* another picture: it moves in */
-        now.old = now.cover, now.turn_ms = 0, now.turn_new = 1;
+        now.old = now.cover, now.old_fit = now.fit, now.turn_ms = 0, now.turn_new = 1;
         now.turn_dir = now.m->back ? -1 : 1;
     }
     if (now.m->cover) lvu_image_dsc(&now.cover, ART, ART, now.m->cover, 1);
+    if (now.m->cover && now.m->fit)
+        lvu_image_dsc(&now.fit, now.m->fit_w, now.m->fit_h, now.m->fit, 1);
+    else
+        now.fit.data = NULL;
     if (pic && pic != now.shown) now.shown = pic, cover_shown(pic, now.m->cover ? ART : now.m->side);
     lvu_fit(now.head[0], sizeof now.head[0], now.m->title, 18, HEAD_W);
     lvu_fit(now.head[1], sizeof now.head[1], now.m->artist, 15, HEAD_W);

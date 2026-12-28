@@ -3,6 +3,7 @@
 #include "stock.h"
 #include "common.h"
 #include "songops.h"
+#include "covercache.h"
 #include "lvsrc.h"
 
 static int lsrc_busy __attribute__((section(".scratch"))); /* the confirm is up */
@@ -36,12 +37,24 @@ int lsrc_cover(lsrc_t *s, void *rec, unsigned key, char url[80]) {
     int r;
     memcpy(url, "file://", 8);
     r = s->src->cover(s->src, rec, key, url + 7, 73);
+    if (!r && s->polls >= LS_COVER_POLLS) return -1; /* last retry: retire the placeholder's spinner */
     if (!r && !s->pend) s->pend = 1, s->cover = time_now_ms() + LS_COVER_MS;
     return r;
 }
 
+int lsrc_tile(lsrc_t *s, lvs_t *t, void *rec, unsigned key, unsigned *px) {
+    char url[80];
+    int r = lsrc_cover(s, rec, key, url);
+    if (!r) return LVS_PENDING;
+    return r == 1 && cc_decode(t->win, url, 1, (unsigned)t->side, s->which == LS_ARTISTS ? 2 : 1, px);
+}
+
 int lsrc_covers(lsrc_t *s) {
-    if (!s->pend || (int)(time_now_ms() - s->cover) < 0) return 0;
+    if (!s->pend) { /* the last retry asked for nothing more */
+        s->polls = 0;
+        return 0;
+    }
+    if ((int)(time_now_ms() - s->cover) < 0) return 0;
     s->pend = 0;
     return ++s->polls <= LS_COVER_POLLS;
 }

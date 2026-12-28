@@ -2826,14 +2826,14 @@ SG_NAMES = ('Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Ho
 class LVG(LVS, LVD):
     """A song list over the library: song i is SG_NAMES[i] on an album of its own, whose cover is colour(i). Every list class holds the same songs;
     playlist 7 too. The window has the two menus, and the AWTK Songs page's widgets for what that page is opened for."""
-    def __init__(self, n=12, sort=1, files=()):
+    def __init__(self, n=12, sort=1, files=(), names=SG_NAMES):
         self.put = []
         LVM.__init__(self, 0)
         SG = sibling('songs'); self.SG = SG
         self.setword(SG.SORT_FLAG, sort); self.setword(AP.SEL_VEC, self.alloc(8))
         self.real_album = self.stock_songlist = True
         recs = self.songs = []
-        for i, t in enumerate(SG_NAMES[:n]):
+        for i, t in enumerate(names[:n]):
             album, artist = f'Album {i}', f'Artist {i}'
             recs.append(SG.make_song(self, t, artist, album, rid=i + 1))
             self.present.add(f'/mnt/mmc/m/{i + 1}.flac')
@@ -2937,6 +2937,18 @@ def songs_card_tests(ctx):
 def songs_select_tests(ctx):
     """LVGL Songs: select mode, its Add and Delete."""
     expect = ctx.expect
+    # All 27 sections must fit between Select All and the toolbar, including the touch targets.
+    m = LVG(n=27, sort=0, names='1ABCDEFGHIJKLMNOPQRSTUVWXYZ'); m.show(); m.card(1)
+    top = m.call(PSYMS['rail_top'], count=10000)
+    x = O['SG_RAIL_CX'] - 5
+    tap(m, x, H - O['SG_BAR_H'] - 8)
+    end = m.call(PSYMS['lvl_off'], count=10000)
+    tap(m, x, top + 1)
+    start = m.call(PSYMS['lvl_off'], count=10000)
+    expect(top >= 50 and end > start and selected(m) == (1, 'Select Items'),
+           f'tapping Z then # jumps back without selecting songs ({top}, {end}, {start}, {selected(m)})')
+    tap(m, x, 25)
+    expect(selected(m)[1] == '27 Selected', 'Select All still owns the navbar above the rail')
     m = LVG(); m.show(); seen = m.card(1)
     expect(not m.opened_windows(seen) and selected(m) == (1, 'Select Items'), f'Select: marks on this page ({selected(m)})')
     at = lambda i: 50 + O['SG_TOP'] + ROW * i + 30

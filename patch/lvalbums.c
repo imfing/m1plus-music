@@ -175,10 +175,15 @@ static void lvb_sort(void) {
 /* ---------------------------------------------------------------------------
  * The shapes: list, grid of 2, walls of 3 and 4.
  */
+static int lvb_src_tile(int album, unsigned *px) {
+    void *r = lvb_row(album);
+    if (!r || lvb_all_songs(r)) return 0;
+    return lsrc_tile(&lvb.s, &lvb.art, r, lvb_key(album, r), px);
+}
+
 static const char *lvb_file(int album, char url[80]) {
     void *r = lvb_row(album);
     if (!r || lvb_all_songs(r)) return (const char *)0; /* (All Songs: no cover) */
-    if (lvb.s.src) return lsrc_cover(&lvb.s, r, lvb_key(album, r), url) == 1 ? url : (const char *)0;
     return cc_url(url, lvb_key(album, r));
 }
 
@@ -345,7 +350,7 @@ static void lvb_src_work(void) {
     if (poll == LSRC_READ) lvb_src_again();
     if (poll == LSRC_PAINT) lvl_redraw();
     if (lsrc_covers(&lvb.s)) {
-        lvs_retry(&lvb.art);
+        lvs_retry_pending(&lvb.art);
         if (lvb.artist && !lvb.circ) lvb_photo_again();
     }
 }
@@ -793,6 +798,7 @@ static void lvb_setup(void *win, int which) {
     lvb.win = lvb.art.win = win, lvb.art.file = lvb_file;
     lvb.s.src = lvb_want.src, lvb.s.which = LS_ALBUMS;
     lvb.art.nobuild = lvb.s.src != (const lib_src_t *)0;
+    if (lvb.s.src) lvb.art.make = lvb_src_tile;
     fs_dirty();
     lvb.list = c == '1' ? 0 : c == '0' ? 1 : !ALBUMS_DEFAULT_GRID;
     lvb.cols = k == '3' ? 3 : k == '4' ? 4 : 2;

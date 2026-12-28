@@ -1010,11 +1010,9 @@
  * shelf's header) and its rows; in any other order the rows only. A row is LIST_ROW_H high as the library rows (the cover LIST_ART at (LIST_ART_X, LIST_ART_Y), the title at
  * LIST_TITLE_Y, the artist at LIST_SUB_Y, from x LIST_TEXT_X to SG_TEXT_END, the hairline from there); in select mode every row's content moves SG_SEL_COL right and
  * a SG_MARK px mark (the stock `selected` / `unselect` images) sits in the column. The pinned header (the section the window's top is in) is painted over the
- * rows and pushed up by the next one. The rail (a widget of its own, x SG_RAIL_X, SG_RAIL_W wide, as high as the drawn span plus SG_RAIL_PAD above and below and centred on the list,
- * outside the scroll_view so a touch on it never starts a drag): a compact index like the stock Songs page's (its A * . . F . . K image, search_icon.png): items SG_RAIL_PITCH px apart centred on x SG_RAIL_CX and
- * vertically on the list, at most SG_RAIL_ITEMS of them (SG_RAIL_PITCH x SG_RAIL_ITEMS px); the sections' letters, all of them when they fit, else every k-th (the first and
- * last always) with a SG_RAIL_DOT px dot between two letters; a finger's position along the drawn span is mapped to ALL the sections; the touched letter (when it is a drawn
- * one) on a SG_RAIL_DISC px disc (pal_fill(): the accent, Neutral #EEEEEC) with a black letter; a SG_BUBBLE px bubble (a widget) shows the real letter. In select mode a SG_BAR_H high bar at the window's
+ * rows and pushed up by the next one. The rail has a separate SG_RAIL_W wide touch column at SG_RAIL_X.
+ * fit_rail centres all letters in the list, reducing SG_RAIL_PAD and SG_RAIL_PITCH to clear the selection controls.
+ * The touched letter has a SG_RAIL_DISC px disc and appears in the SG_BUBBLE px bubble. In select mode a SG_BAR_H high bar at the window's
  * bottom holds the Add to playlist and Delete pills. The navbar's title shows from scroll offset SG_COLLAPSE on (the large title has gone). HOME_MYMUSIC: the stock
  * Songs page's Home id, where a window that will not open falls back. SG_MAX_SEC: room for the sections (one per rank: "#" and A..Z, patch/songs.c SG_RANKS). SG_BUILD_N: the songs either side
  * of the first one in view the background cover build looks at.
@@ -1087,13 +1085,11 @@
 #define SG_RAIL_X 284        /* the touch column: x 284..320, 36 wide; the drawn letters and dots stay centred on x SG_RAIL_CX */
 #define SG_RAIL_W 36
 #define SG_RAIL_CX 310
-#define SG_RAIL_INSET (LIST_HAIR_END - SG_RAIL_X) /* 26: while the rail is shown the rows give up this much on the right (the rail's touch column starts at SG_RAIL_X, the hairline ends at LIST_HAIR_END): hairline end, chevron x and text end move left by it (patch/azlist.c az_inset) */
+#define SG_RAIL_INSET (LIST_HAIR_END - SG_RAIL_X) /* 26: space the rows give up on the right while the rail is shown */
 #define SG_RAIL_PAD 12       /* the widget is the drawn span plus this much above and below: a tap further from the span reaches the row */
 #define SG_RAIL_TEXT_W 24    /* the letters' rect (centred on SG_RAIL_CX) */
 #define SG_RAIL_PITCH 13
 #define SG_RAIL_ITEMS 20
-#define SG_RAIL_DOT 4
-#define SG_RAIL_DOT_RGB 0xff8a8a8au
 #define SG_RAIL_DISC 16
 #define SG_BUBBLE 110
 #define SG_BUBBLE_PX 56      /* the bubble's letter */

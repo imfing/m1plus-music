@@ -2,7 +2,7 @@
  * (patch/lvsrc.c, docs/modules/lvgl.md "A server's lists"). */
 #pragma once
 #include "libsrc.h"
-#include "lvpage.h"
+#include "lvlists.h"
 
 #define LSRC_MARKS 52 /* the pictures a row's marks can make */
 
@@ -22,6 +22,7 @@ void lsrc_mark(lsrc_t *s); /* before the list is read */
 int lsrc_poll(lsrc_t *s); /* once a tick: LSRC_*; READ waits while the user is at the page */
 /* The record's cover: 1 with its "file://..." in url, 0 asked for (lsrc_covers says when to look again), -1 none. */
 int lsrc_cover(lsrc_t *s, void *rec, unsigned key, char url[80]);
+int lsrc_tile(lsrc_t *s, lvs_t *t, void *rec, unsigned key, unsigned *px); /* as lvs_t.make */
 int lsrc_covers(lsrc_t *s); /* once a tick: 1, look at the asked covers again */
 /* The marks of a row, *w x PA_DSD_H pixels; NULL with none. */
 const unsigned *lsrc_marks(lsrc_t *s, void *win, const ls_row_t *r, int *w);
