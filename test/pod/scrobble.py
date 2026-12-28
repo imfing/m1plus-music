@@ -224,10 +224,12 @@ def hook_tests(ctx):
     # the boot path: a copy, a hash and three tags, no player call
     mp = '/mnt/mmc/Music/Boards of Canada/Music Has the Right to Children/03 - Roygbiv.flac'
     tags = dict(title='Roygbiv (Remastered 2013)', artist='Boards of Canada', album='Music Has the Right to Children')
-    a = machine(podcasts.ID3).count(); a.parse(mp, **tags)
-    b = machine(lambda: podcasts.ID3(stock=True)).count(); b.parse(mp, **tags)
-    expect(a.icount - b.icount < 4000 and LOG not in a.fs and a.names() == b.names(),
-           f'a music start at boot costs {a.icount - b.icount} instructions more than stock (the path copy, the key, three tags), makes the stock calls and no other, and writes nothing')
+    a = machine(podcasts.ID3)
+    b = machine(lambda: podcasts.ID3(stock=True))
+    if PERF: a.count(); b.count()
+    a.parse(mp, **tags); b.parse(mp, **tags)
+    expect(LOG not in a.fs and a.names() == b.names(), 'a music start at boot makes only the stock calls and writes nothing')
+    if PERF: expect(a.icount - b.icount < 4000, f'a music start at boot costs {a.icount - b.icount} instructions more than stock')
 
 
 def setting_tests(ctx):
@@ -431,10 +433,13 @@ def auto_idle_tests(ctx):
     # the boot path (the tag reader's hook): the automatic upload is not there
     mp = '/mnt/mmc/Music/Boards of Canada/Music Has the Right to Children/03 - Roygbiv.flac'
     tags = dict(title='Roygbiv (Remastered 2013)', artist='Boards of Canada', album='Music Has the Right to Children')
-    a = auto_machine(cls=podcasts.ID3, old=range(5)).count(); a.parse(mp, **tags)
-    b = machine(lambda: podcasts.ID3(stock=True)).count(); b.parse(mp, **tags)
-    expect(a.icount - b.icount < 4000 and a.names() == b.names() and not [c for c in a.calls if c[0] == 'open' and c[1] in (AUTO_FILE, SU.INI, SU.INI_TMP, LOG)],
-           f'a music start at boot with Auto Upload on, an account and a log: {a.icount - b.icount} instructions more than stock, the stock calls and no other; no file of ours is opened, no thread')
+    a = auto_machine(cls=podcasts.ID3, old=range(5))
+    b = machine(lambda: podcasts.ID3(stock=True))
+    if PERF: a.count(); b.count()
+    a.parse(mp, **tags); b.parse(mp, **tags)
+    expect(a.names() == b.names() and not [c for c in a.calls if c[0] == 'open' and c[1] in (AUTO_FILE, SU.INI, SU.INI_TMP, LOG)],
+           'a music start at boot with Auto Upload on, an account and a log makes only the stock calls and opens no file of ours')
+    if PERF: expect(a.icount - b.icount < 4000, f'with Auto Upload on, a music start costs {a.icount - b.icount} instructions more than stock')
 
 
 def auto_start_tests(ctx):

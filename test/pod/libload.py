@@ -15,7 +15,7 @@ TAIL, TAIL_END = 0x4eed00, 0x4eed48
 
 class LLM(Machine):
     """The real lib_deque_swap on real deque_t-sized blocks; stock's loadLocalClassList behind the trampoline answers `stock_ret`."""
-    COUNT = True
+    COUNT = PERF
 
     def __init__(self):
         super().__init__()
@@ -64,6 +64,7 @@ class LLM(Machine):
         u.reg_write(UC_MIPS_REG_SP, STACK - 0x40); sp = STACK - 0x40
         self.setword(sp + 0x10, pod.GP); self.setword(sp + 0x24, RET)
         u.reg_write(UC_MIPS_REG_GP, pod.GP); u.reg_write(UC_MIPS_REG_S1, dst_slot); u.reg_write(UC_MIPS_REG_S0, TMP); u.reg_write(UC_MIPS_REG_RA, 0)
+        self.count(step_limit=True)
         self.limit = 4000
         u.emu_start(TAIL, RET)
         assert u.reg_read(UC_MIPS_REG_PC) == RET, 'the tail did not return'
@@ -114,7 +115,7 @@ def run(ctx):
     m = LLM(); a, b = m.new_deque(), m.new_deque(); ba, bb = m.body(a), m.body(b)
     r = m.call(PSYMS['lib_deque_swap'], a0=a, a1=b)
     expect(r == 1 and swapped(m, a, b, ba, bb) and not m.calls, 'the exchange: 0x14c bytes each way, +0x124 / +0x140 each deque\'s own again, no call made')
-    expect(m.icount < 1200, f'and it is a few hundred instructions whatever the lists hold ({m.icount})')
+    if PERF: expect(m.icount < 1200, f'and it is a few hundred instructions whatever the lists hold ({m.icount})')
     for label, mk in (('the same deque twice', lambda m, a, b: (a, a)), ('a null deque', lambda m, a, b: (a, 0)), ('a null first deque', lambda m, a, b: (0, b)),
                       ('a first container pointer that is not the deque', lambda m, a, b: (m.setword(a + SELF[0], b), (a, b))[1]),
                       ('a second container pointer that is not the deque', lambda m, a, b: (m.setword(b + SELF[1], 0), (a, b))[1])):

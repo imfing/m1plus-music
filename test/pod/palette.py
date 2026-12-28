@@ -332,15 +332,16 @@ def style_tests(ctx):
     m.setword(w + 0x10, m.cstr('home_page'))
     expect(m.color(s) == INK, 'the same window with another name pointer is looked at again')
     # costs: a style call in the default state
-    m = LM(b'2\n', hook=True).count()
-    s = m.style(color=WHITE)
-    m.color(s)
-    c1 = m.icount
-    m.color(s)
-    expect(c1 < 950, f'a style call costs {c1} instructions with Light Mode on (stock\'s own part included)')
-    m = LM(hook=True).count()
-    s = m.style(color=WHITE); m.color(s); c0 = m.icount
-    expect(c0 < 650, f'and {c0} with it off')
+    if PERF:
+        m = LM(b'2\n', hook=True).count()
+        s = m.style(color=WHITE)
+        m.color(s)
+        c1 = m.icount
+        m.color(s)
+        expect(c1 < 950, f'a style call costs {c1} instructions with Light Mode on (stock\'s own part included)')
+        m = LM(hook=True).count()
+        s = m.style(color=WHITE); m.color(s); c0 = m.icount
+        expect(c0 < 650, f'and {c0} with it off')
 
 
 def image_tests(ctx):
@@ -428,10 +429,11 @@ def image_tests(ctx):
     expect(not bad, f'{n} images of the built tree through the C match tools/palette.py pixel for pixel ({bad[:6]})')
     expect(how['glyph'] > 100 and how['whole'] >= 10 and how['glass'] >= 10 and how[None] > 100, f'the tree has glyphs that flip, glass plates, plates that flip whole and images that stay ({how}); {len(big)} larger ones are checked by the model only')
     # one image at 300 x 52 (a card piece) really through the C, to see its cost
-    cp = Image.open(os.path.join(d, 'pod_cd_single.png')).convert('RGBA')
-    m = LM(b'2\n').count()
-    m.image('pod_cd_single', cp.width, cp.height, list(cp.getdata()))
-    expect(m.icount < 2500000, f'a 320 x 52 card piece costs {m.icount} instructions once, when it is decoded')
+    if PERF:
+        cp = Image.open(os.path.join(d, 'pod_cd_single.png')).convert('RGBA')
+        m = LM(b'2\n').count()
+        m.image('pod_cd_single', cp.width, cp.height, list(cp.getdata()))
+        expect(m.icount < 2500000, f'a 320 x 52 card piece costs {m.icount} instructions once, when it is decoded')
 
 
 def model_tests(ctx):
@@ -645,11 +647,12 @@ def accent_map_tests(ctx):
     tones = [O['NP_NEUTRAL']] + [0xff000000 | (b << 16 | g << 8 | r) for r in range(0, 0x60, 0x10) for g in range(0, 0x60, 0x10) for b in range(0, 0x60, 0x10)]
     expect(not [t for t in tones if t & 0xffffff in (word(rgba(L.ROLE_PRESS_ROW)) & 0xffffff, word(rgba(L.ROLE_PROGRESS)) & 0xffffff, word(rgba(L.ROLE_PRESS_PILL)) & 0xffffff, word(rgba(L.ROLE_PRESS_QPILL)) & 0xffffff)], 'no cover-tone background (the neutral grey and a grid of dark tones) is a role colour: the pages stay as they are')
     # cost of a style call with an accent on
-    m = LM(acc=b'1\n', hook=True).count()
-    s = m.style(color=ROLE_WORDS[0]); m.color(s); m.color(s); c_role = m.icount   # (icount is the last call's)
-    m.color(m.style(color=WHITE)); c_plain = m.icount
-    expect(c_role < 900 and c_plain < 900, f'a style call costs {c_role} instructions on a role colour and {c_plain} on any other with an accent on (stock\'s own part included)')
-    print(f'  style call with an accent: {c_role} (role colour), {c_plain} (other)')
+    if PERF:
+        m = LM(acc=b'1\n', hook=True).count()
+        s = m.style(color=ROLE_WORDS[0]); m.color(s); m.color(s); c_role = m.icount   # (icount is the last call's)
+        m.color(m.style(color=WHITE)); c_plain = m.icount
+        expect(c_role < 900 and c_plain < 900, f'a style call costs {c_role} instructions on a role colour and {c_plain} on any other with an accent on (stock\'s own part included)')
+        print(f'  style call with an accent: {c_role} (role colour), {c_plain} (other)')
 
 
 def tint_check(d, names, mode, background, big=None):
@@ -661,13 +664,13 @@ def tint_check(d, names, mode, background, big=None):
     loaded = [(nm, im, im.tobytes()) for nm in names for im in (Image.open(os.path.join(d, nm + '.png')).convert('RGBA'),)]
     for i, ac in enumerate(L.ACCENTS[1:], 1):
         m = LM(mode, acc=b'%d\n' % i)
-        if i == 1: m.count()
+        if PERF and i == 1: m.count()
         for nm, im, raw in loaded:
             if big and im.width * im.height > big and i > 2: continue
             heap0 = m.heap
             got = m.image_bytes(nm, im.width, im.height, raw)
             m.heap = heap0
-            if i == 1: costs[nm] = m.icount
+            if PERF and i == 1: costs[nm] = m.icount
             want = L.render_image(nm, im, background, ac).tobytes()
             n += 1
             if got != want:
@@ -688,9 +691,10 @@ def accent_image_tests(ctx):
            'every stock glyph named for the accent is an image of the tree and in the tinted set, the delete rows\' glyphs too; the red unsubscribe and trash glyphs and the stock selected check are not')
     bad, n, costs = tint_check(d, L.ACCENT_ALL + GLYPHS, None, 'black')
     expect(not bad, f'{n} tinted images (every accent) through the C match tools/palette.py pixel for pixel ({bad[:4]})')
-    worst = max(costs, key=costs.get)
-    expect(costs[worst] < 12000000, f'the dearest tint ({worst}, {Image.open(os.path.join(d, worst + ".png")).size}) costs {costs[worst]:,} instructions once, when it is decoded')
-    print('  accent image tint cost, instructions: ' + ', '.join(f'{k} {v:,}' for k, v in sorted(costs.items(), key=lambda kv: -kv[1])))
+    if PERF:
+        worst = max(costs, key=costs.get)
+        expect(costs[worst] < 12000000, f'the dearest tint ({worst}, {Image.open(os.path.join(d, worst + ".png")).size}) costs {costs[worst]:,} instructions once, when it is decoded')
+        print('  accent image tint cost, instructions: ' + ', '.join(f'{k} {v:,}' for k, v in sorted(costs.items(), key=lambda kv: -kv[1])))
     # the tint is what the design says
     sw = Image.open(os.path.join(d, 'sset_on.png')).convert('RGBA')
     out = L.render_image('sset_on', sw, 'black', 'green')
@@ -744,10 +748,11 @@ def accent_image_tests(ctx):
     m.call(PSYMS['m1plus_image_add'], a0=1, a1=m.cstr('pod_check'), a2=0, count=40000)
     expect('bitmap_lock_buffer_for_write' not in [c[0] for c in m.calls], 'a bitmap that is not 32 bit, a null name and a null bitmap are left alone')
     # the cost of the hook on a name it does not tint (4250: page 2's seven lit discs ~4100; the Equalizer's tall card pieces pod_cdl_* joined the lists, ~3500; the AirPlay and DLNA lit tiles ~3650; the lit Sleep Timer tile ~3700)
-    m = LM(acc=b'1\n').count()
-    n0 = m.icount; m.image('np_play', 2, 2, [(0, 0, 0, 0)] * 4); c = m.icount - n0
-    expect(c < 4250, f'an image the accent does not tint costs {c} instructions through the hook (the name lists)')
-    print(f'  hook on an untinted image: {c} instructions')
+    if PERF:
+        m = LM(acc=b'1\n').count()
+        n0 = m.icount; m.image('np_play', 2, 2, [(0, 0, 0, 0)] * 4); c = m.icount - n0
+        expect(c < 4250, f'an image the accent does not tint costs {c} instructions through the hook (the name lists)')
+        print(f'  hook on an untinted image: {c} instructions')
 
 
 def accent_setting_tests(ctx):
@@ -992,9 +997,10 @@ def tinted_tests(ctx):
     expect(not bad, f'{n_img} surface images (cards, sheets, glass, the navbar fade) through the C match the model pixel for pixel ({bad[:3]})')
     changed = [nm for nm in surf if L.render_image(nm, Image.open(os.path.join(d, nm + '.png')), 'tinted', 'teal').getdata() != Image.open(os.path.join(d, nm + '.png')).convert('RGBA').getdata()]
     expect('nb_fade' in changed and 'pod_cd_mid' in changed, 'the model really changes the card pieces and the fade')
-    worst = max(costs, key=costs.get)
-    expect(costs[worst] < 20000000, f'the dearest surface ({worst}) costs {costs[worst]:,} instructions once, when it is decoded')
-    print('  tinted surface image cost, instructions: ' + ', '.join(f'{k} {v:,}' for k, v in sorted(costs.items(), key=lambda kv: -kv[1])))
+    if PERF:
+        worst = max(costs, key=costs.get)
+        expect(costs[worst] < 20000000, f'the dearest surface ({worst}) costs {costs[worst]:,} instructions once, when it is decoded')
+        print('  tinted surface image cost, instructions: ' + ', '.join(f'{k} {v:,}' for k, v in sorted(costs.items(), key=lambda kv: -kv[1])))
     # untouched: cover fades, other images, covers, KEEP
     m = LM(b'1\n', acc=b'4\n')
     dark = [(0, 0, 0, 255), (0x1c, 0x1c, 0x1c, 255), (0, 0, 0, 120), (255, 255, 255, 255)] * 4
@@ -1015,14 +1021,15 @@ def tinted_tests(ctx):
     off = LM(acc=b'4\n')
     expect(off.image('nb_fade', 4, 4, dark) == dark and 'bitmap_lock_buffer_for_write' not in [c[0] for c in off.calls], 'Black + an accent: a surface is not even locked')
     # cost of the hook calls
-    m = LM(b'1\n', acc=b'4\n', hook=True).count()
-    s = m.style(color=BLACK); m.color(s); m.color(s); c_dark = m.icount
-    m.color(m.style(color=WHITE)); c_other = m.icount
-    expect(c_dark < 1200 and c_other < 1000, f'a style call costs {c_dark} instructions on a dark colour and {c_other} on any other with Tinted on (stock\'s own part included)')
-    print(f'  style call, Tinted: {c_dark} (dark neutral), {c_other} (other)')
-    c = LM(b'1\n', acc=b'4\n').count(); c.image('np_play', 4, 4, dark); c_miss = c.icount
-    expect(c_miss < 4500, f'an image that is not a surface costs {c_miss} instructions through the hook with Tinted on')
-    print(f'  image hook, Tinted: {c_miss} on a non-surface name, {costs.get("pod_cd_mid", 0):,} to tint pod_cd_mid')
+    if PERF:
+        m = LM(b'1\n', acc=b'4\n', hook=True).count()
+        s = m.style(color=BLACK); m.color(s); m.color(s); c_dark = m.icount
+        m.color(m.style(color=WHITE)); c_other = m.icount
+        expect(c_dark < 1200 and c_other < 1000, f'a style call costs {c_dark} instructions on a dark colour and {c_other} on any other with Tinted on (stock\'s own part included)')
+        print(f'  style call, Tinted: {c_dark} (dark neutral), {c_other} (other)')
+        c = LM(b'1\n', acc=b'4\n').count(); c.image('np_play', 4, 4, dark); c_miss = c.icount
+        expect(c_miss < 4500, f'an image that is not a surface costs {c_miss} instructions through the hook with Tinted on')
+        print(f'  image hook, Tinted: {c_miss} on a non-surface name, {costs.get("pod_cd_mid", 0):,} to tint pod_cd_mid')
     # the setting: applies at once, persists, the kill switch
     TINT_FILE = '/mnt/data/m1plus/appearance-tinted'
     m = LM(acc=b'4\n', hook=True)
@@ -1097,10 +1104,11 @@ def bar_follow_tests(ctx):
         expect(n == 0 and not k.listened, f'{what}: the bar is painted the same under every window, nothing listens or repaints')
     k = bar_machine(mode=b'1\n', acc=b'4\n'); k.on_top('home_page'); k.widget_on_fail = {O['EVT_BEFORE_PAINT']}
     expect(k.follow() == 0, 'a refused listener: nothing is repainted (the bar stays as stock paints it)')
-    k = bar_machine(mode=b'1\n', acc=b'4\n').count(); k.on_top('m1plus_sleeptimer'); k.follow(); k.paint(); k.follow(); k.follow()
-    tick = k.icount
-    fn, ctx_ = k.bound[(k.bar, O['EVT_BEFORE_PAINT'])]; k.call(fn, a0=ctx_, a1=0, count=20000)
-    expect(tick < 300 and k.icount < 300, f'a steady tick costs {tick} instructions, a paint of the bar {k.icount}')
+    if PERF:
+        k = bar_machine(mode=b'1\n', acc=b'4\n').count(); k.on_top('m1plus_sleeptimer'); k.follow(); k.paint(); k.follow(); k.follow()
+        tick = k.icount
+        fn, ctx_ = k.bound[(k.bar, O['EVT_BEFORE_PAINT'])]; k.call(fn, a0=ctx_, a1=0, count=20000)
+        expect(tick < 300 and k.icount < 300, f'a steady tick costs {tick} instructions, a paint of the bar {k.icount}')
     # Light mode: hidden boot home_page stays black (no white boot flash); screensaver_page unlock snapshot paints system_bar in Light mode while screensaver_page itself stays exempt
     lt = bar_machine(mode=b'2\n')
     paper = word(L.map_colour((0, 0, 0, 255), 'light', 'neutral'))
@@ -1180,9 +1188,10 @@ def rest_glyph_tests(ctx):
     for ac in L.ACCENTS[1:]:
         expect(L.card_press(ac) != L.ACCENT_RGB[ac] and L.accent_pixel('glyph', (255, 255, 255, 255), ac)[:3] == L.ACCENT_RGB[ac], f'{ac}: a pressed Settings row is the tinted card with the accent glyph on it')
     # cost of the tint per decode
-    m = LM(acc=b'1\n').count(); n0 = m.icount; m.image('pod_ic_songs', 24, 24, [(255, 255, 255, 255)] * 576); c = m.icount - n0
-    expect(c < 400000, f'the glyph tint costs {c:,} instructions per 24 x 24 decode')
-    print(f'  glyph tint (24 x 24, once per decode): {c:,} instructions')
+    if PERF:
+        m = LM(acc=b'1\n').count(); n0 = m.icount; m.image('pod_ic_songs', 24, 24, [(255, 255, 255, 255)] * 576); c = m.icount - n0
+        expect(c < 400000, f'the glyph tint costs {c:,} instructions per 24 x 24 decode')
+        print(f'  glyph tint (24 x 24, once per decode): {c:,} instructions')
 
 
 def findings_tests(ctx):

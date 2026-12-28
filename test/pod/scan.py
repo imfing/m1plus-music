@@ -14,7 +14,6 @@ SHOWN = ('Music', 'Deezer', 'Podcasts', 'a.b', 'x.', 'lost+found2', 'Albums .old
 
 class Walk(Machine):
     """Stock's name test at 0x5ee4e8, run for real; its callees (strcmp) are the base machine's mocks."""
-    COUNT = True   # test() runs emu_start itself: the block hook is its step limit
     def __init__(self, stock=False):
         super().__init__()
         self.handlers[self.word(pod.GP + GOT_STRCMP)] = 'strcmp'
@@ -30,6 +29,7 @@ class Walk(Machine):
 
     def test(self, name):
         """'skip' when the walk goes back to readdir for this directory name, 'keep' when it goes on to the next test."""
+        self.count(step_limit=True)
         self.end = None; self.calls = []; self.icount = 0; self.limit = 100000
         self.u.reg_write(UC_MIPS_REG_SP, STACK); self.setword(STACK + 0x38, pod.GP)
         self.u.reg_write(UC_MIPS_REG_GP, pod.GP); self.u.reg_write(UC_MIPS_REG_RA, RET)
@@ -67,12 +67,13 @@ def scan_tests(ctx):
     expect(f('.m1plus') == 0 and f('..') == 0 and f('.') == 0 and f('.x', 'zzz') == 0, 'a name starting with a dot returns 0 (a match)')
     expect(f('Music') != 0 and f('') != 0 and f('Music', 'Music') == 0 and f('.', '.') == 0, 'any other name returns strcmp(name, dot)')
     m.call(PSYMS['m1_scan_dir'], a0=m.cstr('.m1plus'), a1=m.cstr('.'), count=2000)
-    expect(m.calls == [] and m.icount < 12, f'a hidden name costs a few instructions and calls nothing ({m.icount})')
+    expect(m.calls == [], 'a hidden name calls nothing')
+    if PERF: expect(m.icount < 12, f'a hidden name costs {m.icount} instructions')
 
 
 class QueryMachine(Machine):
     """The payload's Library query hooks run against SQLite: the stock functions behind the trampolines are an in-memory database (modelled on q2-pod's LibraryQueryMachine)."""
-    COUNT = True
+    COUNT = PERF
     TRAMPS = {'stock_dbquery_trampoline': 'db', 'stock_sorted_query_trampoline': 'sorted'}
 
     def __init__(self, rows):
@@ -219,7 +220,8 @@ def first_track_tests(expect, stock_demo):
     q.query("select id,album,songer,fileurl from songtable where songer like 'A' group by album COLLATE NOCASE")
     expect(q.sql == "select id,album,songer,fileurl from songtable where (songer like 'A') and ifnull(fileurl,'') not like '/mnt/mmc/podcasts/%' and ifnull(fileurl,'') not like '/mnt/mmc/audiobooks/%' group by album COLLATE NOCASE "
                     "having min(printf('%d%08x%d%s',ifnull(track,0)<=0,ifnull(track,0)+2147483648,fileurl is not null,fileurl)) is not null", f'the album list text: {q.sql}')
-    expect(q.icount < 3500 and q.calls == [], f'the album list rewrite costs {q.icount} instructions and calls nothing but the trampoline ({q.calls})')
+    expect(q.calls == [], f'the album list rewrite calls only the trampoline ({q.calls})')
+    if PERF: expect(q.icount < 3500, f'the album list rewrite costs {q.icount} instructions')
     q.query("select * from songtable where album like 'Beta' and songer like 'C'")
     expect(q.sql == "select * from songtable where (album like 'Beta' and songer like 'C') and ifnull(fileurl,'') not like '/mnt/mmc/podcasts/%' and ifnull(fileurl,'') not like '/mnt/mmc/audiobooks/%' "
                     "order by (ifnull(track,0)<=0), ifnull(track,0), fileurl", f'the album tracks text: {q.sql}')
@@ -350,10 +352,12 @@ def query_tests(ctx):
         n, got = qf.query('select * from myfav', fn)
         expect(got is not None and [r[0] for r in qf.results] == [7, 4, 2], f'{fn}: with the Saved scope the episodes, the last saved first ({[r[0] for r in qf.results]}): {got}')
         qf.u.mem_write(PSYMS['pc_saved_scope'], b'\0')
-    expect(qf.icount < 1500 and qf.calls == [], f'the myfav rewrite costs {qf.icount} instructions')
+    expect(qf.calls == [], 'the myfav rewrite calls only the trampoline')
+    if PERF: expect(qf.icount < 1500, f'the myfav rewrite costs {qf.icount} instructions')
     n, got = q.query('select * from songtable where id=2')
     expect(got == "select * from (select * from songtable where ifnull(fileurl,'') not like '/mnt/mmc/podcasts/%' and ifnull(fileurl,'') not like '/mnt/mmc/audiobooks/%') where id=2", f'the rewritten text: {got}')
-    expect(q.icount < 2500 and q.calls == [], f'one rewrite costs {q.icount} instructions and calls nothing but the trampoline')
+    expect(q.calls == [], 'one rewrite calls only the trampoline')
+    if PERF: expect(q.icount < 2500, f'one rewrite costs {q.icount} instructions')
 
 
 def favset_tests(ctx):

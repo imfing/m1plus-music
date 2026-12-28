@@ -19,7 +19,7 @@ assert T0 % SECS == 0
 
 
 class BM(Machine):
-    COUNT = True
+    COUNT = PERF
 
 
 def machine(on=True, gauge=80, status=b'Discharging\n', wall=T0 + 60):
@@ -399,7 +399,8 @@ def switch_tests(ctx):
     expect(('pthread_create',) not in m.calls and not [c for c in m.calls if c[0] in ('open', 'rename')][1:] and view(m) is None, 'setting off: no thread')
     m.calls = []
     m.call(PSYMS['bh_poll'], count=200000)
-    expect(m.names() == [] and m.icount < 60, f'and then the cached flag only ({m.names()}, {m.icount} instructions)')
+    expect(m.names() == [], 'the cached flag calls nothing')
+    if PERF: expect(m.icount < 60, f'cached flag costs {m.icount} instructions')
     # the switch on: the file, one thread, none more
     expect(m.call(PSYMS['bh_toggle'], count=4000000) == 1 and m.fs[FILE] == b'1\n' and m.names().count('pthread_create') == 1 and ('pthread_detach', 0x1234) in m.calls,
            'the switch on: "1" saved, the thread made and detached')

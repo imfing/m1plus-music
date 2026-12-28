@@ -1004,22 +1004,30 @@ def pixel_tests(ctx):
 def motion_tests(ctx):
     """Per-tick instruction costs against the Vinyl page's yardstick (its playing tick 2.3 M, a swing 4.5 M; the tick is 50 ms)."""
     expect = ctx.expect
-    m = opened(); m.count()
+    m = opened()
+    if PERF: m.count()
     m.signal(0.02, 0.02, 0.1, 0.1); settle(m, 40, 10)
-    worst, costs = 0, []
+    costs, rects, lamps = [], [], []
     # both needles sweeping, a lamp changing in the same tick
     for i, (lv, pk) in enumerate(((0.28, 0.99), (0.01, 0.1), (0.28, 0.99), (0.005, 0.1), (0.2, 0.1), (0.03, 0.1))):
         m.signal(lv, lv, pk, pk)
         for _ in range(8):
-            m.tick(O['VU_TICK_MS']); costs.append((m.icount, len(m.rects), (m.needle(0)['lit'], m.needle(1)['lit'])))
-    worst = max(c[0] for c in costs)
-    both = [c for c in costs if c[1] == 2]
-    lampchg = [costs[i][0] for i in range(1, len(costs)) if costs[i][2] != costs[i - 1][2] and costs[i][1] == 2]
-    print(f'  vu tick cost (instructions): worst {worst}, both needles moving {max(c[0] for c in both)} (typical {sorted(c[0] for c in both)[len(both) // 2]}), with a lamp change {max(lampchg) if lampchg else None}')
-    expect(both and worst < TICK_MAX, f'a tick with both needles moving (and a lamp changing: {len(lampchg)} such ticks) costs under the Vinyl playing-tick budget, {TICK_MAX}: worst {worst}')
+            m.tick(O['VU_TICK_MS'])
+            rects.append(len(m.rects)); lamps.append((m.needle(0)['lit'], m.needle(1)['lit']))
+            if PERF: costs.append(m.icount)
+    expect(2 in rects, 'both needles move in the same tick')
+    if PERF:
+        worst = max(costs)
+        both = [c for c, n in zip(costs, rects) if n == 2]
+        lampchg = [costs[i] for i in range(1, len(costs)) if lamps[i] != lamps[i - 1] and rects[i] == 2]
+        print(f'  vu tick cost (instructions): worst {worst}, both needles moving {max(both)} (typical {sorted(both)[len(both) // 2]}), with a lamp change {max(lampchg) if lampchg else None}')
+        expect(worst < TICK_MAX, f'a tick with both needles moving (and a lamp changing: {len(lampchg)} such ticks) costs under the Vinyl playing-tick budget, {TICK_MAX}: worst {worst}')
     # a steady tick (the record read, the model, no drawing)
-    m.signal(0.1995); settle(m, 150, 10); m.tick(50); steady = m.icount
-    expect(steady < 60000 and m.rects == [], f'a tick with nothing to draw: {steady} instructions (under 60 k)')
+    m.signal(0.1995); settle(m, 150, 10); m.tick(50)
+    expect(m.rects == [], 'a steady tick draws nothing')
+    if PERF:
+        steady = m.icount
+        expect(steady < 60000, f'a tick with nothing to draw: {steady} instructions (under 60 k)')
     # the cadence the page asks for: VU_TICK_MS while moving, VN_IDLE_MS at rest
     m = opened(status=3, kick=True)
     expect(O['VU_TICK_MS'] == 33 and O['VN_IDLE_MS'] == 500 and m.word(PSYMS['vp_next_ms']) == m.mock_ms + O['VU_TICK_MS'], 'a kicked needle schedules VU_TICK_MS (33 ms)')
@@ -1030,12 +1038,16 @@ def motion_tests(ctx):
     for _ in range(40): m.tick(33)
     expect(m.word(PSYMS['vp_next_ms']) == m.mock_ms + O['VN_IDLE_MS'], 'a needle that returns to the rest and a lamp that is out schedules VN_IDLE_MS')
     # the full sweep: rest to +3 VU in one 100 ms tick, the biggest rectangle
-    m = opened(); m.count(); m.signal(0.2818); m.tick(100); sweep = m.icount
-    expect(sweep < TICK_MAX, f'the first tick of a step to +3 VU: {sweep}')
+    if PERF:
+        m = opened(); m.count(); m.signal(0.2818); m.tick(100); sweep = m.icount
+        expect(sweep < TICK_MAX, f'the first tick of a step to +3 VU: {sweep}')
     # the first look, the widest draw (hoods, lamps and needles composed)
-    m = machine(); m.count(); assert m.open() == 0; m.timers = []; m.first()
-    print(f'  vu: a tick with nothing to draw {steady}, the first tick of a step to +3 VU {sweep}, the first full draw {m.icount}')
-    expect(m.icount < 4000000, f'the first full draw (hoods, lamps and both needles composed): {m.icount} instructions')
+    m = machine()
+    if PERF: m.count()
+    assert m.open() == 0; m.timers = []; m.first()
+    if PERF:
+        print(f'  vu: a tick with nothing to draw {steady}, the first tick of a step to +3 VU {sweep}, the first full draw {m.icount}')
+        expect(m.icount < 4000000, f'the first full draw (hoods, lamps and both needles composed): {m.icount} instructions')
 
 
 def touch_tests(ctx):

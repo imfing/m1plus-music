@@ -39,7 +39,7 @@ def _engine_got_slots(demo):
 class Engine(Machine):
     """demo's engine code for real. The payload's own libc stubs keep the base machine's mocks; the engine's imports (demo's GOT slots, each pointed at a `jr ra` stub) are these.
     Files live in memory: `blobs` (path -> bytearray) are what exists; a path can be created only under a prefix of `writable`."""
-    COUNT = True
+    COUNT = PERF
 
     def __init__(self, blobs=None, writable=()):
         super().__init__()

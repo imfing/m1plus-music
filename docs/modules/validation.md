@@ -3,16 +3,17 @@
 Use `make test` for feature branches, `make dev` for a tested package and `make check` for
 integration. Commands, receipts and golden acceptance are in [workflow](../workflow.md).
 
-`make test` skips cost and stress-scale checks (instruction budgets, big-library and fuzz loops;
-`PERF` in `test/pod/harness.py`, from `M1_PERF=1`). `make dev`, `check` and `accept` always run
-them, so receipts and goldens cover the full suite.
+`make test` and `make dev` run instruction budgets and stress cases with `PERF=1`.
+`make check` and `make accept` always include them. Keep functional assertions outside
+`if PERF`. In the harness, `m.count()` requires performance mode. Use
+`m.count(step_limit=True)` only when the test needs an execution bound even in a quick run.
 
 ## Test boundaries
 
 | Test | Evidence |
 |---|---|
 | `test/patch.py`, `test/pod/*.py` | Execute the compiled MIPS payload under Unicorn with stock calls and libc mocked; selected tests also run stock constructors, layout and pointer code |
-| `test/pod/harness.py` | Verify final binary/source identity and ELF symbols; model widgets, stock services and watched memory. Counting is opt-in (`m.count()`); `icount` without counting errors. Uncounted calls have no step limit but stay under check.py's test timeout |
+| `test/pod/harness.py` | Verify final binary/source identity and ELF symbols and model widgets, stock services and watched memory. Reading `icount` requires counting. Uncounted calls stay under check.py's test timeout |
 | `test/coverflow.py` | Compile the renderer/cache helpers for the host; check geometry, compositing, sampling and filters |
 | `test/demo_diff.py` | Limit stock-binary changes to the pinned edits, program header and appended payload |
 | `test/awtk_fill.py` | Exercise stock fill, image-scaling and transparency code |

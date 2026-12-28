@@ -81,13 +81,14 @@ def table_tests(ctx):
     expect = ctx.expect
     paths = [f'/mnt/mmc/lib/{i:04d}.flac' for i in range(2000)]
     rows = sorted((key(p), 1000 + i, 120 + i % 500) for i, p in enumerate(paths))
-    m = Machine().count()
+    m = Machine()
     m.fs[DUR] = table(rows)
     fn(m, 'dur_acquire')
     hits = [lookup(m, p, 1000 + i) == 120 + i % 500 for i, p in enumerate(paths)]
     expect(all(hits), 'every one of 2000 entries is found by its path with its size')
-    lookup(m, paths[1234], 2234)
-    expect(m.icount < 1200, f'a lookup in 2000 entries is a bisection, not a scan ({m.icount} instructions)')
+    if PERF:
+        m.count(); lookup(m, paths[1234], 2234)
+        expect(m.icount < 1200, f'a lookup in 2000 entries is a bisection, not a scan ({m.icount} instructions)')
     expect(lookup(m, paths[5], 999) == -1 and lookup(m, '/mnt/mmc/lib/none.flac', 1) == -1 and lookup(m, '', 1) == -1, 'a different size, an unknown path and an empty path are missing (-1)')
     expect(len([c for c in m.calls if c[0] == 'read']) == 0, 'a lookup reads no file (the table was read whole at acquire)')
     fn(m, 'dur_release')

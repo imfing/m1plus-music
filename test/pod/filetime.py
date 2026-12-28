@@ -13,7 +13,7 @@ STOCK_DATE = 424242
 
 class FTM(Machine):
     """ft_created with the statx syscall answered by the test and stock's toolsGetFileCreateTime mocked."""
-    COUNT = True
+    COUNT = PERF
 
     def __init__(self):
         super().__init__()
@@ -61,7 +61,8 @@ def run(ctx):
     m = FTM()
     v, p = m.date('/mnt/mmc/a.flac')
     expect(v == 1700000000 and m.syscalls == [(4366, 0xffffff9c, '/mnt/mmc/a.flac', 0, 0x800)] and 'stock_created' not in m.names(), 'btime is returned from one statx call (4366, AT_FDCWD, flags 0, STATX_BTIME)')
-    expect(('access', KILL) in m.calls and m.icount < 300, f'the kill switch is tested with access(), and the call is cheap ({m.icount} instructions)')
+    expect(('access', KILL) in m.calls, 'the kill switch is tested with access()')
+    if PERF: expect(m.icount < 300, f'kill switch costs {m.icount} instructions')
 
     # 3. Stock's date stands for: no btime in the mask, a zero stamp, a failed call, a null path, the kill switch.
     for label, kw in (('no btime reported', dict(mask=0x7ff)), ('a zero stamp', dict(btime=0)), ('a failed call', dict(error=2)), ('ENOSYS', dict(error=38))):

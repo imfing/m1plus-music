@@ -85,7 +85,10 @@ def open_tests(ctx):
     expect(m.on(), 'LVGL Home is active')
     expect(m.order() == ['A00', 'B01', 'C02', 'D03'], f'the pins stand on top ({m.order()})')
     expect([m.px(57 + 98 * i, 60) == colour(i) for i in range(3)] == [True] * 3, 'with their covers')
-    n = m.count().tick(); expect(not m.areas and n < 100000, f'at rest a tick draws nothing ({n} instructions)')
+    if PERF: m.count()
+    m.tick()
+    expect(not m.areas, 'at rest a tick draws nothing')
+    if PERF: expect(m.icount < 100000, f'idle tick costs {m.icount} instructions')
     m.modules(); expect(m.frame() == still, "and the modules' own ticks change nothing")
     m = LVH(start=False); m.windows['m1plus_lvgl'] = WIN; m.handlers[PSYMS['lvu_open']] = 'refused'
     ret = m.call(PSYMS['lvhome_open'], a0=1, count=BIG); calls = list(m.calls)

@@ -281,7 +281,7 @@ def shuffle_tests(ctx):
 
     # 35. A huge library: Albums/Folders refuse past SHUFFLE_MAX songs before copying anything;
     #     Songs is the stock Songs path and has no cap of its own.
-    m = shuffle_machine([]).count()   # the step limit stops a sort past the cap
+    m = shuffle_machine([]).count(step_limit=True)   # stop a sort past the cap
     one = song(m, '/mnt/mmc/big/01.flac', 'Big', 1)
     m.present.add('/mnt/mmc/big/01.flac')
     big = O['SHUFFLE_MAX']

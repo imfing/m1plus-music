@@ -1121,9 +1121,10 @@ def delete_safety_tests(ctx):
     # The older file contributes to storage only. Even a failed selection snapshot
     # must be irrelevant here because neither of the two surviving marks moves.
     m.calloc_fail_size = 2 * 4
-    m.count().call(PSYMS['lpc_work'], count=BIG)
+    if PERF: m.count()
+    m.call(PSYMS['lpc_work'], count=BIG)
     m.calloc_fail_size = 0
-    expect(m.icount < 50000, f'rejected download skips rebuilding the full list ({m.icount} instructions)')
+    if PERF: expect(m.icount < 50000, f'rejected download skips rebuilding the full list ({m.icount} instructions)')
     m.call(PSYMS['lpc_work'], count=BIG)
     expect(m.note().startswith('304 episodes'), f'storage includes displaced and rejected downloads ({m.note()!r})')
     before = set(m.fs)

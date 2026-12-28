@@ -94,7 +94,7 @@ ENTRIES = [album('Kind of Blue', 'Miles Davis'), playlist(3, 'Late Night Jazz', 
 
 
 class PM(Machine):
-    COUNT = True
+    COUNT = PERF
 
 
 def machine(data=None):

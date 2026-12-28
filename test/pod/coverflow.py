@@ -35,11 +35,12 @@ def render_tests(ctx):
     frac = -((ph // 4) * 65536 // ph)
 
     # 1. Portrait coverflow_render: pixel-for-pixel match with host build, full ring and bounded artist ring
-    m = Machine().count()
+    m = Machine()
+    if PERF: m.count()
     buf = m.malloc(pw * ph * 4)
     ring, _ = _ring(m)
     _call_stack(m, 'coverflow_render', PSYMS['cf_portrait'], buf, pw, frac, (ring,))
-    print(f'  depth frame: {m.icount:,} payload instructions ({pw}x{ph}, ART_SIZE {O["ART_SIZE"]})')
+    if PERF: print(f'  depth frame: {m.icount:,} payload instructions ({pw}x{ph}, ART_SIZE {O["ART_SIZE"]})')
     frame = bytes(m.u.mem_read(buf, pw * ph * 4))
     expect(frame == host_frame(frac), 'portrait coverflow_render matches host build pixel for pixel')
 
@@ -51,11 +52,12 @@ def render_tests(ctx):
            'bounded ring at first album matches host build pixel for pixel')
 
     # 2. Landscape rotated coverflow_render: pixel-for-pixel match with host build
-    m = Machine().count()
+    m = Machine()
+    if PERF: m.count()
     lbuf = m.malloc(lh * lw * 4)
     ring, _ = _ring(m)
     _call_stack(m, 'coverflow_render', PSYMS['cf_land'], lbuf, lh, frac, (ring,))
-    print(f'  landscape frame: {m.icount:,} payload instructions ({lw}x{lh} logical, {lh}x{lw} bitmap)')
+    if PERF: print(f'  landscape frame: {m.icount:,} payload instructions ({lw}x{lh} logical, {lh}x{lw} bitmap)')
     expect(bytes(m.u.mem_read(lbuf, lh * lw * 4)) == host_frame(frac, land=True),
            'landscape coverflow_render matches host build pixel for pixel')
 

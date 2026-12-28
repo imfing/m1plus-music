@@ -1027,28 +1027,34 @@ def check_tests(ctx):
     expect(sorted(t for t, _ in build_jobs(m)) == sorted([f'/mnt/mmc/m/{cap - 1}/1.flac', f'/mnt/mmc/m/{cap}/1.flac']), f'the next foreground resumes in the shelf order: albums {cap - 1} and {cap}, none skipped ({build_jobs(m)[:3]})')
 
     # 7d4. The UI thread's cost: the first hc_on_start callback of a chunk (album query + copy + signature + order + the first HC_BATCH step), a later scan step, and the silent probe (hc_expect, then the same query at HC_START_MS).
-    for n in (1000, 4000):
-        m = home_machine(n, start=False, missing=range(n)); m.fs[SORT_FILE] = b'1\n'   # Album Order by artist: Home does not sort
-        m.call(PSYMS['homecover_start'], a0=m.window, count=2000000)
-        m.count(); fired(m, 'hc_on_start', 900000000); first = m.icount
-        fired(m, 'hc_on_start', 900000000); later = m.icount
-        m = home_machine(n, stamp=stamp_text(n), start=False); m.count()
-        m.call(PSYMS['homecover_start'], a0=m.window, count=2000000); armed = m.icount
-        fired(m, 'hc_on_start', 900000000); probe = m.icount
-        print(f'  Home, {n} albums: first chunk callback {first:,}, later scan step {later:,}, probe {probe:,} (arming it {armed:,}) payload instructions')
-        expect(first < 400 * n and later < 50000 and probe < 400 * n, f'{n} albums: one UI-thread callback stays bounded ({first:,} / {later:,} / {probe:,})')
+    if PERF:
+        for n in (1000, 4000):
+            m = home_machine(n, start=False, missing=range(n)); m.fs[SORT_FILE] = b'1\n'   # Album Order by artist: Home does not sort
+            m.call(PSYMS['homecover_start'], a0=m.window, count=2000000)
+            m.count(); fired(m, 'hc_on_start', 900000000); first = m.icount
+            fired(m, 'hc_on_start', 900000000); later = m.icount
+            m = home_machine(n, stamp=stamp_text(n), start=False); m.count()
+            m.call(PSYMS['homecover_start'], a0=m.window, count=2000000); armed = m.icount
+            fired(m, 'hc_on_start', 900000000); probe = m.icount
+            print(f'  Home, {n} albums: first chunk callback {first:,}, later scan step {later:,}, probe {probe:,} (arming it {armed:,}) payload instructions')
+            expect(first < 400 * n and later < 50000 and probe < 400 * n, f'{n} albums: one UI-thread callback stays bounded ({first:,} / {later:,} / {probe:,})')
     # ... and a truncated chunk: the heaviest scan step (the last, which fingerprints the order) and the next chunk's first callback (query, copy, fingerprint check)
     n = cap + 2
-    m = home_machine(n, missing=range(n)); m.fs[SORT_FILE] = b'1\n'; m.count()
+    m = home_machine(n, missing=range(n)); m.fs[SORT_FILE] = b'1\n'
+    if PERF: m.count()
     steps = []
     for _ in range(200):
-        new = fired(m, 'hc_on_start', 900000000); steps.append(m.icount)
+        new = fired(m, 'hc_on_start', 900000000)
+        if PERF: steps.append(m.icount)
         if not [c for c in new if c[0] == 'timer_add' and c[1] == START]: break
     m.setword(PSYMS['cb'] + 4 * 5, cap)
     fired(m, 'hc_on_poll', 400000000)
-    fired(m, 'hc_on_start', 900000000); resume = m.icount
-    print(f'  Home, {n} albums truncated: last scan step {steps[-1]:,}, heaviest step {max(steps):,}, next chunk first callback {resume:,} payload instructions')
-    expect(build_state(m)['total'] == 2 and max(steps) < 400 * n and resume < 400 * n, f'a truncated chunk and its resume stay bounded ({max(steps):,} / {resume:,})')
+    fired(m, 'hc_on_start', 900000000)
+    expect(build_state(m)['total'] == 2, 'the next chunk resumes with the two remaining albums')
+    if PERF:
+        resume = m.icount
+        print(f'  Home, {n} albums truncated: last scan step {steps[-1]:,}, heaviest step {max(steps):,}, next chunk first callback {resume:,} payload instructions')
+        expect(max(steps) < 400 * n and resume < 400 * n, f'a truncated chunk and its resume stay bounded ({max(steps):,} / {resume:,})')
 
     # 7e. An empty album list may be a failed query (stock cannot tell): stamped as 0 albums (no real library matches it) and asked again, silently, at every foreground.
     m = home_machine(0, stamp=None); scan(m)

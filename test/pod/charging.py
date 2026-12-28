@@ -11,7 +11,7 @@ PERIOD, IDLE = DEFS['CHG_PERIOD'], DEFS['CHG_IDLE']
 
 
 class CM(Machine):
-    COUNT = True
+    COUNT = PERF
 
 
 STEADY = ['get_battery_capacity', 'access', 'widget_lookup', 'widget_lookup']   # the tick on external power with nothing to do: stock's call, the kill switch test and the charging look's two lookups (patch/battery.c bp_face: the pull-down's and the lock screen's battery, not open here; the bar is null)
@@ -87,7 +87,8 @@ def hold_tests(ctx):
         tick(m)
         expect(writes(m) == [] and not opened(m, SWITCH) and not opened(m, GAUGE), f'limit file {saved!r}: no limit, the switch and the gauge untouched')
         tick(m)
-        expect(m.names() == STEADY and m.icount < 400, f'and the steady state is stock\'s call and the kill switch test ({m.names()}, {m.icount} instructions)')
+        expect(m.names() == STEADY, f'steady state calls only stock and the kill switch ({m.names()})')
+        if PERF: expect(m.icount < 400, f'steady state costs {m.icount} instructions')
     # the cycle at 80 %
     m = machine(gauge=b'79\n')
     expect(tick(m) == [] and opened(m, GAUGE) and not opened(m, SWITCH), '79 % on external power: read the gauge, no write')

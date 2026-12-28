@@ -187,12 +187,16 @@ def run(ctx):
     freed = [c for c in m.calls if c[0] == 'free']
     expect(freed, 'closing the page frees what it allocated (the order included)')
     big = [(f'Album {i:04d}', f'Artist {(i * 37) % 4000:04d}') for i in range(4000)]
-    m = lib_machine(big).count(); m.call(cover_open, count=300000000)
-    spent = m.icount
+    m = lib_machine(big)
+    if PERF: m.count()
+    m.call(cover_open, count=300000000)
+    if PERF: spent = m.icount
     shown, rows = shelf(m, 4000, step=401)
     mdl = model(big)
-    print(f'  sort of 4000 albums on open: {spent:,} payload instructions')
-    expect(rows == mdl[::401] and spent < 180000000, f'4000 albums: sorted on open in {spent:,} payload instructions, and in the model\'s order')
+    expect(rows == mdl[::401], '4000 albums sorted on open match the model')
+    if PERF:
+        print(f'  sort of 4000 albums on open: {spent:,} payload instructions')
+        expect(spent < 180000000, f'4000 albums sorted in {spent:,} payload instructions')
     m = lib_machine(big + [('Album 4000', 'Artist')]); m.call(cover_open, count=40000000)
     expect(not any(c[0] == 'calloc' and c[1] == 4001 * 4 for c in m.calls) and m.word(m.cf_model) == LVCF_SCR_EMPTY and caption(m, 'label_status') == ['Library too large'],
            'a library over the limit is not sorted (shows Library too large)')

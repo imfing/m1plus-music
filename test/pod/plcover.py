@@ -136,7 +136,7 @@ def E(pid, style=P.SUNBURST, tones=TONES[:2], name='Road Trip', flags=0, seed=0x
 
 
 class FM(Machine):
-    COUNT = True
+    COUNT = PERF
 
 
 def fm(data=None):

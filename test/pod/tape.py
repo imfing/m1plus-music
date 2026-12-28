@@ -1319,13 +1319,16 @@ def life_tests(ctx):
     smooth = asset_image('tape_shell_normal').tobytes()
     m = machine(font=font); m.images['tape_tex'] = (10, 10, bytes(400))
     expect(m.open() == 0 and bytes(m.u.mem_read(m.shell_bitmap()[0], 320 * 480 * 4)) == smooth, 'a tape_tex of another size: the page opens with the smooth shell')
-    m = machine(font=font); del m.images['tape_tex']; m.count()
+    m = machine(font=font); del m.images['tape_tex']
+    if PERF: m.count()
     expect(m.open() == 0 and bytes(m.u.mem_read(m.shell_bitmap()[0], 320 * 480 * 4)) == smooth, 'no tape_tex: the page opens with the smooth shell')
-    plain = m.icount
-    m = machine(font=font); m.count()
+    if PERF: plain = m.icount
+    m = machine(font=font)
+    if PERF: m.count()
     expect(m.open() == 0 and bytes(m.u.mem_read(m.shell_bitmap()[0], 320 * 480 * 4)) == shell_land().transpose(Image.ROTATE_270).tobytes() != smooth, 'with tape_tex the shell gets its grain and knurl')
-    print('  open: %d instructions, %d of them the grain and the knurl once over 320 x 480' % (m.icount, m.icount - plain))
-    expect(m.icount < OPEN_MAX, f'opening the page costs {m.icount} instructions (budget {OPEN_MAX})')
+    if PERF:
+        print('  open: %d instructions, %d of them the grain and the knurl once over 320 x 480' % (m.icount, m.icount - plain))
+        expect(m.icount < OPEN_MAX, f'opening the page costs {m.icount} instructions (budget {OPEN_MAX})')
     m = machine(font=font); m.bitmap_ok = False
     expect(m.open() == 0xffffffff and 'navigator_back' in m.names() and 'timer_add' not in m.names(), 'no memory for the bitmap: the window goes again')
     m = machine(font=font)
@@ -1474,11 +1477,17 @@ def wash_tests(ctx):
     change(m, 'Go', 'M83', 'Junk'); same(m, 'the next album: its cover, the old one left no trace', 'Go', 'M83', 'Junk', 'blue')
     m.loads.clear(); change(m, 'Solitude', 'M83', 'Junk'); same(m, 'the same album\'s next track: the same label', 'Solitude', 'M83', 'Junk', 'blue')
     expect(not any('tape_' in u for u in m.loads), f'and no picture of the cassette is loaded again ({m.loads})')
-    m.count(); m.playing(title='Run', artist='Air', album='Talkie', path='/mnt/mmc/m/Run.flac'); m.tick(70)
-    m.setword(PSYMS['tp_next_ms'], m.mock_ms + 600); m.look(600); read = m.icount; m.look(1); drawn = m.icount; m.look(1); m.look(O['TP_DECK_SWAP_MS']); m._flush_lv(); m.paint()
+    if PERF: m.count()
+    m.playing(title='Run', artist='Air', album='Talkie', path='/mnt/mmc/m/Run.flac'); m.tick(70)
+    m.setword(PSYMS['tp_next_ms'], m.mock_ms + 600); m.look(600)
+    if PERF: read = m.icount
+    m.look(1)
+    if PERF: drawn = m.icount
+    m.look(1); m.look(O['TP_DECK_SWAP_MS']); m._flush_lv(); m.paint()
     same(m, 'a change of cover is two looks: the cover read, then the label, the shell and the texts at once', 'Run', 'Air', 'Talkie', pale)
-    print('  a change of cover: %d instructions to read it, %d to draw it' % (read, drawn))
-    expect(1000000 < read < WASH_MAX and 1000000 < drawn < WASH_MAX, f'each of the two looks that change the cover costs {read} and {drawn} instructions (budget {WASH_MAX} each)')
+    if PERF:
+        print('  a change of cover: %d instructions to read it, %d to draw it' % (read, drawn))
+        expect(1000000 < read < WASH_MAX and 1000000 < drawn < WASH_MAX, f'each of the two looks that change the cover costs {read} and {drawn} instructions (budget {WASH_MAX} each)')
     change(m, 'Late', 'Nobody', 'Unknown'); same(m, 'no cover yet: the last one stays', 'Late', 'Nobody', 'Unknown', pale)
     add_cover(m, 'sunset', path='/tmp/coverpic.jpg'); m.fs['/tmp/coverpic.jpg'] = b'late cover'; m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED'])
     m.tick(500); m.swap_settle(); m.paint(); same(m, 'the late cover lands: shown', 'Late', 'Nobody', 'Unknown', 'sunset')
@@ -1496,11 +1505,17 @@ def wash_tests(ctx):
     n, hd = 400, vinyl_art.cover('sunset', 400).convert('RGBA')
     m.fs['/tmp/coverpic.jpg'] = b'hd-cover-bytes'; m.files['/tmp/coverpic.jpg'] = 9000; m.images['file:///tmp/coverpic.jpg'] = (n, n, hd.tobytes())
     m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED']); m.u.mem_write(pod.DATA['COVER_PARSED'][0], b'/mnt/mmc/m/so-what.flac\0')
-    before = m.landscape(); m.count(); m.tick(O['NP_ART_MS'] + 50); cost = m.icount; m.paint()
+    before = m.landscape()
+    if PERF: m.count()
+    m.tick(O['NP_ART_MS'] + 50)
+    if PERF: cost = m.icount
+    m.paint()
     _CACHE['px', 'sunset-hd'] = cover_px('sunset'); covered('sunset-hd', tape_art.print_strip([hd.getpixel((x, y))[:3] for y in range(n) for x in range(n)], n))
     got = m.landscape(); bad, first = diff(got, ref_frame(m, font, theme='chrome', playing=False, cover='sunset-hd')); box = ImageChops.difference(got.convert('RGB'), before.convert('RGB')).getbbox()
-    expect(bad == 0 and box and box[1] >= O['TP_PRINT_Y0'] and box[3] <= O['TP_PRINT_Y1'] and cost < WASH_MAX, f'the full-size cover sharpens the strip and nothing else ({bad} {first}, {box}), {cost} instructions')
-    print('  the strip from the full-size cover: %d instructions' % cost)
+    expect(bad == 0 and box and box[1] >= O['TP_PRINT_Y0'] and box[3] <= O['TP_PRINT_Y1'], f'the full-size cover sharpens the strip and nothing else ({bad} {first}, {box})')
+    if PERF:
+        expect(cost < WASH_MAX, f'the full-size cover costs {cost} instructions')
+        print('  the strip from the full-size cover: %d instructions' % cost)
     # The optional stamp and strip share one allocation. Without it the regular tape still opens.
     m = machine(font=font, status=3, theme=COVER); add_cover(m, 'sunset')
     m.calloc_fail_size = 4 * (O['TP_STAMP_SZ'] ** 2 + (O['TP_SLABEL_X1'] - O['TP_SLABEL_X0']) * (O['TP_PRINT_Y1'] - O['TP_PRINT_Y0']))
@@ -1697,7 +1712,9 @@ def quality_tests(ctx):
     n, first = diff(m.landscape(), old())
     expect(not m.loads and m.info_calls > 8 and n == 0 and O['TP_INFO_MS'] == 600, f'a record with no length is not the new track\'s: for 600 ms nothing of it shows, the player is asked at every look ({n} {first}, {m.info_calls})')
     before = len(m.bitmaps)
-    m.count(); m.tick(70); cost = m.icount
+    if PERF: m.count()
+    m.tick(70)
+    if PERF: cost = m.icount
     destroyed = [c_[0] for c_ in m.calls].count('bitmap_destroy')
     m.swap_settle()
     whole = any(r and r[0] <= 0 and r[1] <= 0 and r[2] >= 320 and r[3] >= 480 for r in m.rects)
@@ -1706,8 +1723,9 @@ def quality_tests(ctx):
     expect(sorted(m.loads) == ['tape_hubs_metal', 'tape_marks_metal', 'tape_shell_metal', 'tape_tex'] and n == 0,
            f'then the tape changes: Metal\'s three pictures (and the texture) loaded, the whole frame the design\'s Metal picture with the track, "FLAC 24/96" and the HI-RES sticker ({sorted(m.loads)}, {n} {first})')
     expect(len(m.bitmaps) == before == 7 and destroyed >= 3 and whole, f'the old tape\'s three bitmaps are freed (still {len(m.bitmaps)} bitmaps) and the whole view is invalidated ({m.rects[:2]})')
-    print('  a change of tape: %d instructions in its tick' % cost)
-    expect(cost < SWITCH_MAX, f'the tick that changes the tape costs {cost} instructions (budget {SWITCH_MAX})')
+    if PERF:
+        print('  a change of tape: %d instructions in its tick' % cost)
+        expect(cost < SWITCH_MAX, f'the tick that changes the tape costs {cost} instructions (budget {SWITCH_MAX})')
     dump(m, 'quality-switch')
     m.loads.clear(); m.tick(70); m.tick(500)
     expect(not m.loads, 'the next ticks load nothing')

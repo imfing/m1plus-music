@@ -192,11 +192,15 @@ def run(ctx):
     probe([('d', 100, 200, 0), ('u', 100, 280, 40)] + [('d', 100, 200, 100), ('u', 100, 270, 40)])
     expect(len(seen) == 2, 'and never again')
     # instructions of the hook itself (called directly, on a fresh list)
-    c = SM(True).count(); c.build()
+    c = SM(True)
+    if PERF: c.count()
+    c.build()
     e = c.alloc(0x30); c.u.mem_write(e, bytes(0x30))
     cost = {}
     for kind in ('m', 'd', 'u'):
-        c.setword(e, POINTER_EVT[kind]); c.call(PSYMS['m1plus_scroll_event'], a0=c.sv, a1=e, count=1000); cost[kind] = c.icount
+        c.setword(e, POINTER_EVT[kind]); c.call(PSYMS['m1plus_scroll_event'], a0=c.sv, a1=e, count=1000)
+        if PERF: cost[kind] = c.icount
         expect(c.calls == [], f'an idle {kind} event: the hook calls nothing')
-    expect(cost['m'] <= 20 and cost['d'] <= 44 and cost['u'] <= 24, f'hook cost per event, instructions: MOVE {cost["m"]}, idle DOWN {cost["d"]}, idle UP {cost["u"]}')
-    print(f'  hook cost per event (instructions, incl. call/return): MOVE {cost["m"]}, idle DOWN {cost["d"]}, idle UP {cost["u"]}')
+    if PERF:
+        expect(cost['m'] <= 20 and cost['d'] <= 44 and cost['u'] <= 24, f'hook cost per event, instructions: MOVE {cost["m"]}, idle DOWN {cost["d"]}, idle UP {cost["u"]}')
+        print(f'  hook cost per event (instructions, incl. call/return): MOVE {cost["m"]}, idle DOWN {cost["d"]}, idle UP {cost["u"]}')

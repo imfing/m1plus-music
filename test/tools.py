@@ -96,6 +96,17 @@ def workflow_tests():
         expect('quick timings cannot overwrite stress scheduling history',
                workflow.read(check.timing_file(True)) == {'patch:pcpng': 60}
                and workflow.read(check.timing_file(False)) == {'patch:pcpng': 2})
+    fresh = ['patch:lvpeq/new_a', 'patch:lvpeq/new_b']
+    known = {'patch:lvpeq/slow': 15, 'patch:lvpeq/short': 0.3, 'patch:lvpeq/shorter': 0.1}
+    render = 'patch:dmpage/constants_tests'
+    todo = [*known, *fresh, render, 'docs']
+    for history in ({}, known):
+        batches = list(check._schedule_batches(todo, history))
+        expect('render before emulation, new sections claimed individually before short work',
+               batches[0] == [render] and check._needs_fork(render) and not check._needs_fork('patch:dmpage/play_tests')
+               and sorted(x for batch in batches for x in batch) == sorted(todo)
+               and all([n] in batches for n in fresh)
+               and (not history or all(batches.index([n]) < len(batches) - 1 for n in fresh)))
     expect('empty test selection refused', refused(lambda: check.parse_tests([','])))
     expect('SIGILL named in diagnostics', workflow.exit_description(-signal.SIGILL) == 'SIGILL')
 

@@ -819,8 +819,9 @@ class Machine:
         self.sys.append((4097,) + tuple(u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2)))
         u.reg_write(UC_MIPS_REG_A3, 0); u.reg_write(UC_MIPS_REG_V0, 0)
 
-    def count(self):
-        """Count instructions from now on (icount, and call()'s step limit): a block hook, which is most of the emulation time."""
+    def count(self, *, step_limit=False):
+        """Install the expensive block hook only for measurements or an explicit execution bound."""
+        assert PERF or step_limit, 'guard instruction measurements with if PERF'
         if not self.counting:
             fuc = _fast_uc()
             if fuc:

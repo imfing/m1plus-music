@@ -18,7 +18,7 @@ STOCK_CAP = 40
 
 
 class BM(Machine):
-    COUNT = True   # the instruction count (icount) the cost tests read
+    COUNT = PERF
 
 
 def machine(setting=b'1\n', gauge=b'87\n', labels=True, cap=STOCK_CAP):
@@ -80,7 +80,8 @@ def run(ctx):
                and ('open', GAUGE, 0) not in m.calls and not any(c[0] == 'widget_lookup' for c in m.calls),
                f'setting {setting!r}: stock\'s capacity ({STOCK_CAP}) returned and left in power_capacity, no label touched, no lookup, the gauge not read')
     m = machine(setting=None); tick(m); m.calls = []; tick(m)
-    expect(m.names() == ['get_battery_capacity', 'access'] and m.icount < 400, f'off, steady state: stock\'s function and the kill switch test only ({m.names()}, {m.icount} instructions)')
+    expect(m.names() == ['get_battery_capacity', 'access'], f'off, steady state calls only stock and the kill switch ({m.names()})')
+    if PERF: expect(m.icount < 400, f'off, steady state costs {m.icount} instructions')
 
     # 3. On with a valid gauge: the real percentage, in power_capacity and the return value; the label shows the bare number "N" over its shown backdrop.
     for text, pct in ((b'87\n', 87), (b'87', 87), (b'5\n', 5), (b'6\n', 6), (b'10\n', 10), (b'99\n', 99), (b'100\n', 100), (b'007\n', 7)):

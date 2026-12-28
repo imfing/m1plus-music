@@ -443,8 +443,10 @@ def albums_shape_tests(ctx):
         expect(all(a == 255 for a in m.frame()[3::4]), 'every pixel is opaque')
         expect(m.px(x0, TOP + gap) & 0xffffff == 0, 'a cover has round corners')
         expect(all(m.px(x, 40) & 0xffffff for x in range(190, 300)), 'the three buttons are one capsule, without gaps')
-        m.count(); m.tick()
-        expect(not m.areas and m.icount < 200000, 'at rest a tick draws nothing')
+        if PERF: m.count()
+        m.tick()
+        expect(not m.areas, 'at rest a tick draws nothing')
+        if PERF: expect(m.icount < 200000, f'idle tick costs {m.icount} instructions')
     m = album_page(files=LIST)
     rows = [TOP + HEAD * (i + 1) + ROW * i + 45 for i in range(3)]
     expect(all(shows(m, 36, y, i) for i, y in enumerate(rows)), 'the list: 52 px covers under their letters')
@@ -4587,17 +4589,20 @@ def under_tests(ctx):
         m.play(m.songs, 2); m.tick(20)
         m.reports(2, red); n = m.until(lambda: at(under(m), 160, 200) == rgba(*red), 200); m.tick(60)
         now = under(m); expect(m.word(PSYMS['lvh']) and m.word(PSYMS['lvh'] + 4) == fs_win and m.word(PSYMS['tp']), f'theme {theme}: then the page under it has the new cover ({n} ticks), the cassette in front')
-        blocks = sorted(m.owned.values()); m.count(); costs = []
+        blocks = sorted(m.owned.values()); costs = []
+        if PERF: m.count()
         for i, rgb in ((3, (20, 30, 220)), (2, red)):   # (Now Playing has two cover buffers: both are there by now)
             if theme: m.setword(m.songs[i] + O['REC_ALBUM'], m.cstr(f'Album {i + 3}'))   # another album: another cassette comes in
             m.reports(i, rgb); was, empty = under(m), None
             for _ in range(200):
-                m.tick(); costs.append(m.icount)
+                m.tick()
+                if PERF: costs.append(m.icount)
                 if empty is None and under(m) != was: m.tick(); f = m.frame(); empty = f == f[:4] * (len(f) // 4)
             expect(empty is False, f'theme {theme}: the cassette stays (crossfades in place, deck never blank)')
             expect(at(under(m), 160, 200) == rgba(*rgb), f'theme {theme}: and at every change after it')
-        now = under(m); print(f'  theme {theme}: the longest ticks {sorted(costs)[-6:]} instructions')
-        expect(max(costs) < 60000000, f'theme {theme}: in one tick, as long as Now Playing takes to come back ({max(costs)} instructions)')
+        now = under(m)
+        if PERF: print(f'  theme {theme}: the longest ticks {sorted(costs)[-6:]} instructions')
+        if PERF: expect(max(costs) < 60000000, f'theme {theme}: in one tick, as long as Now Playing takes to come back ({max(costs)} instructions)')
         expect((sorted(m.owned.values()), len(m.bitmaps), len(m.fds)) == (blocks, maps, fds), f'theme {theme}: nothing is left behind ({len(m.owned)}/{len(blocks)}, {len(m.bitmaps)}/{maps}, {len(m.fds)}/{fds})')
         m.pt = (0, 200, 1); gone(m)
         expect(m.up() and m.frame()[:W * 330 * 4] == now[:W * 330 * 4], f'theme {theme}: and Now Playing comes back as the cassette uncovered it')

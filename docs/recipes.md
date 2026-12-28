@@ -18,7 +18,7 @@ Copy the precedent; read only the feature's module doc. Symbols, not line number
 | `*_FILE`, `pod_open_*` | `patch/home.h` |
 | Payload entry points & hooks; stock offsets & constants | `patch/entries.h`; `patch/offsets.inc` |
 | Settings Files | `patch/setfiles.c` |
-| Emulator, `SUBPROC_MODS` | `test/pod/harness.py`, `tools/check.py` |
+| Emulator (`test/pod/harness.py`) | Guard `m.count()` and cost assertions with `if PERF`. Register subprocess tests in `SUBPROC_MODS` or `_needs_fork` in `tools/check.py`. |
 | Cache | Use literal `sibling('module')`. Add host helpers to `_dev_test_keys` in `tools/check.py`. |
 | Settings layout tests | `test/pod/settings.py` |
 | Settings previews (`STATE` dict) | `tools/preview/preview_settings.py` |

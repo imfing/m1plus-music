@@ -638,20 +638,29 @@ def cover_record_tests(ctx):
     expect(md < 5.0, f'Cover: close to the mock\'s tint (float): mean difference {md:.2f}; the integer tint is #%02X%02X%02X' % tint)
     # a track change to a grey cover: black again, exactly the installed base
     costs = {}
-    m.playing(title='Mono', artist='Grey', album='Mono'); m.count(); m.tick(50); sp.step(50, True, 200, 243); costs['to black'] = m.icount
+    if PERF: m.count()
+    m.playing(title='Mono', artist='Grey', album='Mono'); m.tick(50); sp.step(50, True, 200, 243)
+    if PERF: costs['to black'] = m.icount
     cov = m.cover_words()
     expect(A.cover_tint_px(words_of(m)) is None and ndiff(m.frame_words(), model(sp.ang, sp.arm, cov, playkey=1))[0] == 0, 'a grey cover: the record is black again, the frame the plain model (the base restored)')
-    m.playing(title='Sky', artist='Blue', album='Sky'); m.count(); m.tick(50); sp.step(50, True, 200, 243); costs['to tint'] = m.icount
+    m.playing(title='Sky', artist='Blue', album='Sky'); m.tick(50); sp.step(50, True, 200, 243)
+    if PERF: costs['to tint'] = m.icount
     t2 = A.cover_tint_px(words_of(m)); s2 = A.tint_stops(t2)
     expect(t2 is not None and t2 != tint and ndiff(m.frame_words(), model(sp.ang, sp.arm, m.cover_words(), playkey=1, rec_base_=rec_base(s2)))[0] == 0, 'the next cover: the ring tinted #%02X%02X%02X, the frame the model' % t2)
-    m.playing(title='Sky 2', artist='Blue', album='Sky'); m.count(); m.tick(50); sp.step(50, True, 200, 243); costs['same tint'] = m.icount
-    m.tick(50); sp.step(50, True, 200, 243); m.count(); m.tick(50); sp.step(50, True, 200, 243); costs['plain tick'] = m.icount
+    m.playing(title='Sky 2', artist='Blue', album='Sky'); m.tick(50); sp.step(50, True, 200, 243)
+    if PERF: costs['same tint'] = m.icount
+    m.tick(50); sp.step(50, True, 200, 243); m.tick(50); sp.step(50, True, 200, 243)
+    if PERF: costs['plain tick'] = m.icount
     expect(ndiff(m.frame_words(), model(sp.ang, sp.arm, m.cover_words(), playkey=1, rec_base_=rec_base(s2)))[0] == 0, 'a track of the same cover: the same tint, the frame still the model')
     mb = machine(); add_cover(mb, 'M83', 'Hurry Up', A.cover('sunset', 168)); add_cover(mb, 'Blue', 'Sky', A.cover('blue', 168))
-    assert mb.open() == 0; mb.timers = []; mb.calls_all = []; mb.first(); mb.playing(title='Sky', artist='Blue', album='Sky'); mb.count(); mb.tick(50); costs['Black record, track change'] = mb.icount
-    print('  cover record, a tick that changes track: %s' % costs)
-    expect(costs['to tint'] < COVER_MAX and costs['to black'] < COVER_MAX and costs['same tint'] < costs['Black record, track change'] + 500000,
-           f'a track change with Cover costs {costs["to tint"]} (tinted) / {costs["to black"]} (black) instructions once (budget {COVER_MAX}), a track of the same tint nothing extra ({costs["same tint"]} against {costs["Black record, track change"]})')
+    assert mb.open() == 0; mb.timers = []; mb.calls_all = []; mb.first(); mb.playing(title='Sky', artist='Blue', album='Sky')
+    if PERF: mb.count()
+    mb.tick(50)
+    if PERF:
+        costs['Black record, track change'] = mb.icount
+        print('  cover record, a tick that changes track: %s' % costs)
+        expect(costs['to tint'] < COVER_MAX and costs['to black'] < COVER_MAX and costs['same tint'] < costs['Black record, track change'] + 500000,
+               f'a track change with Cover costs {costs["to tint"]} (tinted) / {costs["to black"]} (black) instructions once (budget {COVER_MAX}), a track of the same tint nothing extra ({costs["same tint"]} against {costs["Black record, track change"]})')
     # no cover at all: black
     m = machine(rec=1); assert m.open() == 0; m.timers = []; m.calls_all = []; m.first()
     expect(ndiff(m.frame_words(), model(0, groove_at(200, 243, g), None, playkey=1))[0] == 0, 'no cover: the label is vinyl_label and the record black')
@@ -662,13 +671,14 @@ def cover_record_tests(ctx):
         assert m.open() == 0; m.timers = []; m.calls_all = []; m.first()
         expect(ndiff(m.frame_words(), model(0, groove_at(200, 243, g), m.cover_words(), playkey=1))[0] == 0, f'vinyl_rec {what}: the page stays Black, untouched')
     # the first look with Cover costs the ring once; Black's costs nothing extra
-    ml = machine(cover=True, rec=1); ml.open(); ml.timers = []; ml.count(); ml.first(); cost_cover = ml.icount
-    mk = machine(cover=True); mk.open(); mk.timers = []; mk.count(); mk.first(); cost_black = mk.icount
-    print('  Cover record: first look %d instructions (Black %d, so %d more)' % (cost_cover, cost_black, cost_cover - cost_black))
-    expect(cost_cover - cost_black < COMPOSE_MAX, f'the first look with Cover costs {cost_cover - cost_black} instructions more than Black\'s (budget {COMPOSE_MAX})')
-    mt = opened(cover=True, rec=1); mt.count(); mt.tick(50); mt.tick(50); cost_tick = mt.icount
-    mb = opened(cover=True); mb.count(); mb.tick(50); mb.tick(50)
-    expect(cost_tick == mb.icount, f'a playing tick with Cover costs what Black\'s does ({cost_tick} against {mb.icount})')
+    if PERF:
+        ml = machine(cover=True, rec=1); ml.open(); ml.timers = []; ml.count(); ml.first(); cost_cover = ml.icount
+        mk = machine(cover=True); mk.open(); mk.timers = []; mk.count(); mk.first(); cost_black = mk.icount
+        print('  Cover record: first look %d instructions (Black %d, so %d more)' % (cost_cover, cost_black, cost_cover - cost_black))
+        expect(cost_cover - cost_black < COMPOSE_MAX, f'the first look with Cover costs {cost_cover - cost_black} instructions more than Black\'s (budget {COMPOSE_MAX})')
+        mt = opened(cover=True, rec=1); mt.count(); mt.tick(50); mt.tick(50); cost_tick = mt.icount
+        mb = opened(cover=True); mb.count(); mb.tick(50); mb.tick(50)
+        expect(cost_tick == mb.icount, f'a playing tick with Cover costs what Black\'s does ({cost_tick} against {mb.icount})')
 
 
 def cover_change_tests(ctx):
@@ -780,9 +790,10 @@ def theme_tests(ctx):
         md = dump(mc, 'theme-%s-cover' % th, dict(f, rec=A.tint_style(A.cover_tint(A.cover('sunset', 168).resize((152, 152), Image.BOX)))), 0, th)
         expect(md < 6.0, f'{th} with the Cover record: close to the design ({md:.2f})')
         # the cost is the theme's own picture sizes, nothing in the tick
-        mt = opened(cover=True, theme=k); mt.count(); mt.tick(50); mt.tick(50)
-        mg = opened(cover=True); mg.count(); mg.tick(50); mg.tick(50)
-        expect(mt.icount == mg.icount, f'{th}: a playing tick costs what Graphite\'s does ({mt.icount})')
+        if PERF:
+            mt = opened(cover=True, theme=k); mt.count(); mt.tick(50); mt.tick(50)
+            mg = opened(cover=True); mg.count(); mg.tick(50); mg.tick(50)
+            expect(mt.icount == mg.icount, f'{th}: a playing tick costs what Graphite\'s does ({mt.icount})')
 
 
 def theme_setting_tests(ctx):
@@ -843,15 +854,20 @@ def motion_tests(ctx):
     m.tick(50); sp.step(50, True, 150, 300)
     for _ in range(10): m.tick(50); sp.step(50, True, 150, 300)
     expect(sp.arm == groove_at(150, 300, g) and ndiff(m.frame_words(), model(sp.ang, sp.arm, None, playkey=1))[0] == 0, 'the arm swings to the new groove and the frame is the model')
-    m.count(); m.tick(50); sp.step(50, True, 150, 300); cost_play = m.icount   # a playing tick: the label turns
+    if PERF: m.count()
+    m.tick(50); sp.step(50, True, 150, 300)
+    if PERF: cost_play = m.icount
     # pause: the label slows to a stop, the arm swings to its park, then the timer idles
-    m.status = 3; m.count()
+    m.status = 3
     seq, cost = [], []
     for _ in range(80):
-        m.tick(50); sp.step(50, False, 150, 300); seq.append((sp.spin, sp.arm)); cost.append(m.icount)
-    swing = [c for c, s, p in zip(cost, seq, [(256, None)] + seq) if s[1] != p[1]]
-    playing_tick = cost_play   # the ticks that moved the arm
-    expect(len(swing) > 5 and max(swing) < 4500000 and playing_tick < 2300000, f'cost: a tick that swings the arm under 4.5 M instructions (36 M in the first build, 6 M while it shared ticks with the label: {max(swing)}), a playing tick under 2.3 M (3.2 M: {playing_tick})')
+        m.tick(50); sp.step(50, False, 150, 300); seq.append((sp.spin, sp.arm))
+        if PERF: cost.append(m.icount)
+    moving = [i for i, (s, p) in enumerate(zip(seq, [(256, None)] + seq)) if s[1] != p[1]]
+    expect(len(moving) > 5, 'the arm swings over several ticks')
+    if PERF:
+        peak = max(cost[i] for i in moving)
+        expect(peak < 4500000 and cost_play < 2300000, f'arm swing costs {peak} instructions, playing tick {cost_play}')
     stop = next(i for i, s in enumerate(seq) if s[0] == 0)
     expect(30 < stop < 41, f'paused: the label slows to a stop in {stop * 50} ms (VN_SPINDOWN_MS {O["VN_SPINDOWN_MS"]})')
     expect(all(s[1] == seq[0][1] != O['VN_PARK'] for s in seq[:stop]), 'while it turns the arm stays on the groove')

@@ -26,7 +26,7 @@ def hs(d): return (d * MAXH + 50) // 100
 
 class BM(Machine):
     """The hook with libbtctl, stock's set_devicevolume and the dialog's leaves mocked."""
-    COUNT = True
+    COUNT = PERF
 
     def __init__(self):
         super().__init__()
@@ -218,7 +218,7 @@ def adopt_tests(ctx):
     # a cheap hook: the instruction count of a key at an adopted headset
     m = active(h=40)
     dispatch(m, 50, UP)
-    expect(m.icount < 700, f'a key costs few instructions ({m.icount})')
+    if PERF: expect(m.icount < 700, f'a key costs few instructions ({m.icount})')
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------- keys, slider, DLNA
@@ -477,7 +477,7 @@ def switch_tests(ctx):
     # the cost on every other output: one word compare in the hook and in the tick
     m = machine(h=40, output=0, way=0)
     dispatch(m, 55, UP)
-    expect(m.icount < 80, f'the hook on the jacks: a compare and stock\'s call ({m.icount} instructions)')
+    if PERF: expect(m.icount < 80, f'the hook on the jacks: a compare and stock\'s call ({m.icount} instructions)')
     c = tick(m)
     expect(not sets(c) and not stocks(c), 'the tick on the jacks: nothing')
     m = machine(h=40, output=0, way=0)

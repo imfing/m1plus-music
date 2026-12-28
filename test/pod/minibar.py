@@ -679,7 +679,9 @@ def run(ctx):
         if ok and enable: m.call(PSYMS['mb_blur_enable'], a0=bl, count=500000)
         return m, bl, ok, plane
 
-    def paint_blur(m, bl, cv): m.count().call(PSYMS['mb_blur_paint'], a0=bl, a1=cv, count=5000000); return m.icount
+    def paint_blur(m, bl, cv):
+        m.call(PSYMS['mb_blur_paint'], a0=bl, a1=cv, count=5000000)
+        if PERF and m.counting: return m.icount
     def readfb(m, fb, n): return bytes(m.u.mem_read(fb, n))
     def expected(raw_, pitch=2 * FBW, ox=OX, oy=OY):
         out = bytearray(raw_)
@@ -690,6 +692,7 @@ def run(ctx):
     m, bl, ok, plane = make_blur()
     expect(ok == 1 and len(plane) == 1 and plane[0][1] == 4 * O['MB_HW'] * O['MB_HH'] and plane[0][2], f'the half-resolution plane is allocated once ({plane})')
     cv, fb, raw_ = blur_world(m)
+    if PERF: m.count()
     n = paint_blur(m, bl, cv)
     got = readfb(m, fb, len(raw_)); want = expected(raw_)
     changed = sum(got[i] != raw_[i] for i in range(len(raw_)))
@@ -703,10 +706,12 @@ def run(ctx):
     def roughness(buf):
         return sum(abs(buf[(OY + 28) * 2 * FBW + (OX + x) * 2 + 1] - buf[(OY + 28) * 2 * FBW + (OX + x + 1) * 2 + 1]) for x in range(60, 240)) / 180
     expect(roughness(got) * 4 < roughness(raw_), f'the noise behind the pill is smoothed ({roughness(raw_):.0f} -> {roughness(got):.0f} per pixel)')
-    print(f'  minibar blur: {n} instructions for one {MW}x{MH} pill (about {n / 1.2e9 * 1e3 / 0.8:.2f} ms at 1.2 GHz, IPC 0.8)')
-    expect(n < 700000, f'one full-pill blur is {n} instructions (< 700k: well under a millisecond on the 1.2 GHz core)')
+    if PERF:
+        print(f'  minibar blur: {n} instructions for one {MW}x{MH} pill (about {n / 1.2e9 * 1e3 / 0.8:.2f} ms at 1.2 GHz, IPC 0.8)')
+        expect(n < 700000, f'one full-pill blur is {n} instructions (< 700k: well under a millisecond on the 1.2 GHz core)')
     n2 = paint_blur(m, bl, cv)
-    expect(abs(n2 - n) < 2000 and not [c for c in m.calls if c[0] in ('calloc', 'free', 'malloc')], 'every frame costs the same and allocates nothing per frame')
+    expect(not [c for c in m.calls if c[0] in ('calloc', 'free', 'malloc')], 'no allocation per frame')
+    if PERF: expect(abs(n2 - n) < 2000, 'every frame costs the same')
     m.call(PSYMS['mb_blur_free'], a0=bl, count=500000)
     expect(('free', plane[0][2]) in m.calls and m.word(bl) == 0 and m.word(bl + 4) == 0, 'mb_blur_free releases the plane and clears the struct')
 

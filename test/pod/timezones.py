@@ -19,7 +19,7 @@ CORRECTED = {0: '<-12>12', 4: 'America/Los_Angeles', 6: 'CST6', 8: 'America/Hali
 
 class TZM(Machine):
     """tz_select, tz_row and tz_label with stock's setenv wrapper, the row builder and select_timezone's body mocked."""
-    COUNT = True
+    COUNT = PERF
 
     def __init__(self):
         super().__init__()
@@ -97,7 +97,7 @@ def run(ctx):
     for i, (_, name) in enumerate(tz.TIMEZONES):
         v, c = m.select(i)
         expect(v == 7 and c == [('set_tz', name)], f'index {i}: setenv("TZ", {name!r}) and its result returned (got {c})')
-    expect(m.icount < 200, f'a mapping costs a few instructions ({m.icount})')
+    if PERF: expect(m.icount < 200, f'a mapping costs a few instructions ({m.icount})')
     for i in (n, n + 1, 100, 0xffffffff, 0x80000000):
         v, c = m.select(i)
         expect(v == 99 and c == [('stock_select',)], f'index {i:#x} (out of range): stock\'s function')

@@ -10,7 +10,7 @@ PILL, KILL = DEFS['LO_PILL'], '/mnt/mmc/m1plus-off'
 
 
 class LM(Machine):
-    COUNT = True   # the instruction count (icount) the cost check reads
+    COUNT = PERF
 
 
 def machine(pill=True, sync=False):
@@ -55,7 +55,7 @@ def run(ctx):
     expect(m.names()[0] == 'widget_set_text_utf8' and log(m, 'widget_set_text_utf8') == [(lab, 'LO')], 'stock\'s widget_set_text_utf8 runs first, with the text unchanged')
     expect(log(m, 'widget_set_visible') == [(lab, 0), (pill, 1)] and log(m, 'widget_set_sensitive') == [(lab, 0), (pill, 1)], 'LO: label_volume hidden and insensitive, the pill visible and sensitive')
     expect(sorted(c[1] for c in m.calls if c[0] == 'widget_lookup') == sorted([PILL, DEFS['SLEEP_SHOT'], DEFS['SYNC_IND'], DEFS['SLEEP_IND'], DEFS['SHUF_IND'], DEFS['EQ_IND']]), 'the pill, the camera, the sync icon, the sleep icon, the shuffle icon and the EQ mark are looked up by name (once each)')
-    expect(m.icount < 1000, f'cost: {m.icount} instructions')
+    if PERF: expect(m.icount < 1000, f'cost: {m.icount} instructions')
 
     # 3. A number, or anything else: stock's label, the pill hidden.
     for text in ('87', '100', '0', 'L', 'LOL', 'lo', 'Lo', ' LO', 'LO ', ''):
@@ -204,7 +204,7 @@ def run(ctx):
     expect(not eq_log(m), 'Equalizer off: the mark stays hidden, nothing is set')
     m = eq_machine(1); tick(m, '50')
     expect(eq_log(m) == [('widget_set_visible', 1), ('widget_set_sensitive', 1)], 'Equalizer on: the mark is visible and sensitive')
-    expect(m.icount < 1200, f'cost with the mark: {m.icount} instructions')
+    if PERF: expect(m.icount < 1200, f'cost with the mark: {m.icount} instructions')
     m.calls = []; tick(m, 'LO')
     expect(not eq_log(m) and log(m, 'widget_set_visible')[-1] == (m.pill, 1), 'a steady switch sets nothing again, and the Line Out pill works beside it')
     m.u.mem_write(pod.DATA['EQ_FLAG'][0], b'\0'); m.calls = []; tick(m, '50')
@@ -421,7 +421,7 @@ def run(ctx):
         m.props[(m.widget(DEFS['SLEEP_BT']), 'image')] = m.cstr('bar_aac'); build(m); tick(m, '50')
         expect(sync_log(m) == ([('widget_set_visible', 1), ('widget_set_sensitive', 1)] if h24 else []), f'AAC + Wi-Fi + camera, {"24" if h24 else "12"} h clock: a cover build {"shows" if h24 else "does not show"} the sync icon ({sync_log(m)})')
     m = sleep_machine(1, 900); m.setword(m.sleep + 8, statusbar.SLEEP_W); m.calls = []; tick(m, '50')
-    expect(m.icount < 3000, f'cost with the timer running: {m.icount} instructions')
+    if PERF: expect(m.icount < 3000, f'cost with the timer running: {m.icount} instructions')
 
     # the palette follows the window in front on the real bar's tick (pal_bar_follow, test/pod/palette.py bar_follow_tests): under Tinted, a bar painted under Now Playing is repainted once
     # the Sleep Timer page is in front

@@ -200,6 +200,11 @@ def run_test(name, cmd, logdir, timeout):
 SUBPROC_MODS = frozenset(('bluealsa', 'bootlogo', 'cardrun', 'glassbtn', 'icons', 'navbars', 'updatesh', 'wpa'))
 
 
+def _needs_fork(name):
+    # The Daily Mix image comparison calls rsvg-convert via mod_icons.album_images.
+    return name == 'patch:dmpage/constants_tests' or name.removeprefix('patch:').partition('/')[0] in SUBPROC_MODS
+
+
 def _schedule_batches(todo, times):
     """Build work batches claimed atomically by workers:
     1) subprocess-heavy patch: modules first (while workers have 0 Unicorn engines mapped -> fast fork),
@@ -212,14 +217,20 @@ def _schedule_batches(todo, times):
             standalone.append([n])
         else:
             mod = n[6:].partition('/')[0]
-            if mod in SUBPROC_MODS: subproc.append([n])
+            if _needs_fork(n): subproc.append([n])
             else: by_mod[mod].append(n)
     subproc.sort(key=lambda b: times.get(b[0], 0), reverse=True)
     standalone.sort(key=lambda b: times.get(b[0], 0), reverse=True)
     batches = []
     for mod, items in by_mod.items():
-        items.sort(key=lambda x: times.get(x, 0.1), reverse=True)
-        total = sum(times.get(x, 0.1) for x in items)
+        # An unseen section may take tens of seconds. Let workers claim it on
+        # its own, ahead of short batches, even on a checkout with no history.
+        known = [x for x in items if x in times]
+        estimate = max(3.5, max((times[x] for x in known), default=0))
+        batches.extend((estimate, [x]) for x in items if x not in times)
+        if not known: continue
+        items = sorted(known, key=times.__getitem__, reverse=True)
+        total = sum(times[x] for x in items)
         if len(items) == 1 or total <= 3.5:
             batches.append((total, items))
         else:
@@ -228,7 +239,7 @@ def _schedule_batches(todo, times):
             loads = [0.0] * k
             for x in items:
                 i = min(range(k), key=loads.__getitem__)
-                bins[i].append(x); loads[i] += times.get(x, 0.1)
+                bins[i].append(x); loads[i] += times[x]
             for b, ld in zip(bins, loads):
                 if b: batches.append((ld, b))
     batches.sort(key=lambda pair: pair[0], reverse=True)
@@ -311,9 +322,8 @@ def _run_suite(todo, times, stock, tree, logs, jobs, timeout, verbose, total_nam
                         try:
                             if proc is None or proc.poll() is not None:
                                 proc = start_worker()
-                            mod_name = name[6:].partition('/')[0]
                             proc.stdin.write(json.dumps({'name': name[6:], 'logfile': str(logfile), 'cmd': cmd,
-                                                         'release_pool': mod_name in SUBPROC_MODS}) + '\n')
+                                                         'release_pool': _needs_fork(name)}) + '\n')
                             proc.stdin.flush()
                             line = _readline_timeout(proc.stdout, timeout)
                             if line is None:
@@ -496,6 +506,9 @@ def main():
         os.environ['M1_SOURCE_KEY'] = workflow.build_source_key()   # the tasks compare the tree with this instead of hashing the sources once each; the input key is checked again after them
         times_path = timing_file(a.perf)
         times = workflow.read(times_path)
+        estimates = times
+        if paths.MAIN != ROOT:   # borrow scheduling estimates only, never cache them as local measurements
+            estimates = workflow.read(Path(paths.MAIN) / 'work/cache' / times_path.name) | times
         test_start = time.monotonic()
         timings = {'setup': test_start - start}
         todo = names
@@ -523,7 +536,7 @@ def main():
                 if tests:
                     print(f'tests: {len(tests)} cached, {len(run_todo)} to run', flush=True)
                 todo = run_todo
-        fresh_results = _run_suite(todo, times, stock, tree, logs, a.jobs, a.timeout, a.verbose, len(names))
+        fresh_results = _run_suite(todo, estimates, stock, tree, logs, a.jobs, a.timeout, a.verbose, len(names))
         tests.extend(fresh_results)
         inputs_ok = (workflow.build_key() if a.tests_only else workflow.input_key()) == key
         if inputs_ok and dev_keys and fresh_results:

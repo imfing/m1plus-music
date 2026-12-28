@@ -48,7 +48,7 @@ def status_text(state='COMPLETED', ssid=b'Home', nid=0, ip='192.168.1.20'):
 
 class Lib(Machine):
     """The payload's pure Wi-Fi functions on a base machine."""
-    COUNT = True
+    COUNT = PERF
 
     def bytes_at(self, a, n): return bytes(self.u.mem_read(a, n))
 

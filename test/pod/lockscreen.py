@@ -389,10 +389,12 @@ def bar_tests(ctx):
 
     # -- 13. the backdrop blur: bit for bit the Home bar's model, the same guards and escape hatch
     m = LK().lit_track(); e, fb, raw = blur_world(m)
-    m.count().handler(m.card(), 'EVT_BEFORE_PAINT', e)
+    if PERF: m.count()
+    m.handler(m.card(), 'EVT_BEFORE_PAINT', e)
     got = bytes(m.u.mem_read(fb, len(raw)))
     expect(got == blur_expected(raw) and got != raw, 'the compiled blur of the lock card equals tools/pod_blur.py bit for bit (the same routine as the Home bar)')
-    expect(m.icount < 700000 and not [c for c in m.calls if c[0] in ('calloc', 'free', 'malloc')], f'{m.icount} instructions, nothing allocated per frame')
+    expect(not [c for c in m.calls if c[0] in ('calloc', 'free', 'malloc')], 'nothing allocated per frame')
+    if PERF: expect(m.icount < 700000, f'{m.icount} instructions per frame')
     m = LK().lit_track(); e, fb, raw = blur_world(m, clip='pill'); m.handler(m.card(), 'EVT_BEFORE_PAINT', e)
     expect(bytes(m.u.mem_read(fb, len(raw))) == blur_expected(raw), 'a clip that is exactly the pill blurs it')
     m = LK().lit_track(); e, fb, raw = blur_world(m, clip='short'); m.calls = []; m.handler(m.card(), 'EVT_BEFORE_PAINT', e)

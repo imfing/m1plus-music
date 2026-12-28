@@ -675,10 +675,11 @@ def fav_star_tests(ctx):
     url = m.alloc(80)
     def cover_lookup():
         return m.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000)
-    m.count()
+    if PERF: m.count()
     expect(not cover_lookup(), 'compilation cover is missing')
-    first = m.icount
-    expect(not cover_lookup() and m.icount < first // 2, 'repeated miss skips the album scan')
+    if PERF: first = m.icount
+    expect(not cover_lookup(), 'repeated lookup still misses')
+    if PERF: expect(m.icount < first // 2, 'repeated miss skips the album scan')
     path = art_file(album_key('Band', 'SAMPLER'))
     m.present.add(path); m.files[path] = 4096
     expect(cover_lookup() and _read_utf8(m, url) == 'file://' + path, 'a newly built compilation cover appears')

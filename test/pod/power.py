@@ -92,7 +92,7 @@ def pins_tests(ctx):
 
 
 class CM(Machine):
-    COUNT = True
+    COUNT = PERF
 
 
 def worker_machine(limit=b'0\n', gauge=80, status=b'Charging\n', ext=0, **kw):
