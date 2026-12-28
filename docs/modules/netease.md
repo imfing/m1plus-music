@@ -204,19 +204,18 @@ Play/Shuffle, scan/import and hidden controls follow shared asset rules.
   daily, Recently Played, podcast programs, search Songs; not Cached Songs/Downloads): Select
   (card, Recently Played/podcast popup, search `ne_select`) enters `m1_sel`: close ×, title
   `Select Items`/`%d Selected`, Select All/Deselect All pill, bottom `ne_bar` 5 slots
-  Download/Next/After/Add/Remove (dim/insensitive until marked; N/A hidden/disabled; Remove only
-  owned/Favorites); sort/`...`/Now Playing/pills hide, menus close, paging pauses. Song/program
-  rows get 26 px marks (others/headers
-  unmarkable), selected rows a faint fill, content shifts by `SG_SEL_COL`; taps toggle, Select
-  All marks loaded, Back/× restores chrome/layout/scroll; actions exit. **Download** skips
+  Download/Next/After/Add/Remove (dim until marked; N/A hidden/off; Remove owned/Favorites); sort/`...`/Now Playing/pills hide, menus close, paging pauses. Song/program
+  rows get 26 px marks (others/headers unmarkable), marked rows faint fill/shift by `SG_SEL_COL`;
+  taps toggle, Select All marks loaded, Back/× restores layout; actions exit. **Download** skips
   TRIAL rows (`Skipped 1 song`/`Skipped %d songs`) and queues the rest in display order via
   `ne_dl_add`; **Play Next**/**Play After** call `ne_queue_add` in display order. **Add to
-  Playlist** opens uncached `NP_MY_CREATED` picker (`pick=1`, owned created only, no `...`);
-  target POSTs `/api/playlist/manipulate/tracks` `op=add` in 32-id batches
-  (`ne_api_playlist_edit`), toasts `Added to Playlist`/`Try Again`, invalidates cache.
-  **Remove from Playlist** POSTs `op=del`, toasts `Removed from Playlist`/`Try Again`, refreshes
-  playlist, and in Favorites clears likes via `ne_likes_forget`. Like/Unlike stays single-row/Now
-  Playing; state memory-only.
+  Playlist** opens cached read-only `NP_MY_CREATED` picker (`pick=1`, owned created only, no
+  `...`, standalone `ah_nav_np`, never saved); target POSTs
+  `/api/playlist/manipulate/tracks` `op=add` in 32-id batches (`ne_api_playlist_edit`), toasts
+  `Added to Playlist`/`Try Again`, invalidates detail and playlist-list caches. **Remove from
+  Playlist** POSTs `op=del`, toasts `Removed from Playlist`/`Try Again`, refreshes/invalidates
+  the playlist, and in Favorites clears likes via `ne_likes_forget`; failure toasts `Try Again`
+  and restores source marks. Like/Unlike stays single-row/Now Playing; state memory-only.
 - **Cover files**: row art comes through `necover.c` into the tile (placeholder until it lands);
   menu rows use a bundled `pod_ic_*` icon.
 - **Row menu / popup**: `rowmenu_bind_album`/`rowmenu_bind_popup` build the sheet/account popup
@@ -244,16 +243,16 @@ nothing; separate from audio/cover caches.
   import persist `/ne-lists/owner`; another owner clears cache; account saves need matching
   owner (no uid/owner misses until account arrives). Sign Out clears in `neapi`; page also clears
   on logout.
-- **Open and refresh**: hit fills rows/paging at once; saved within 300 s serves cache
-  (**Refresh Data** forces page 0), older hits refresh page 0 in background. Offline/guard/
-  failure keeps cached rows quietly; miss keeps Loading/error. Refresh compares filtered/
-  truncated page 0 with `first_n`/`first_more`/`more`: equal keeps rows/scroll/file, different
-  replaces/resets/rewrites; empty cached rows valid.
+- **Open and refresh**: hit fills rows/paging at once; <=300 s old serves cache (**Refresh
+  Data** forces page 0), older refresh page 0 in background. Offline/guard/failure keeps cached
+  rows; miss keeps Loading/error. Refresh compares filtered/truncated page 0 with `first_n`/
+  `first_more`/`more`: equal keeps rows/scroll/file, different replaces/resets/rewrites; empty
+  cached rows valid.
 - **Paging**: stale/refreshing cached views suppress `np_request_more`; equal refresh resumes,
-  different restarts. Cached offline guard paging errors quiet/retry after 30 s; misses show error
-  footer tap retry. Next pages append deduped; saves defer 2 s and flush on leave/background/close
-  (failed saves dirty/retry), keeping first-page fields. Back/close/gen drops stale results; likes
-  not persisted.
+  different restarts. Offline guard paging errors quiet/retry 30 s; misses show error footer tap
+  retry. Next pages append deduped; saves defer 2 s and flush on leave/background/close (failed
+  saves dirty/retry), keeping first-page fields. Back/close/gen drops stale results; likes not
+  persisted.
 
 ## Covers
 
@@ -265,10 +264,10 @@ or 60 s backoff. HTTPS fetches (`NET_NODOWNGRADE`, no Cookie/Referer) use `param
 rescanned once per boot/limit); background/dark/close drop queued general covers (cached stay).
 `ne_rec_cover`/`ne_rec_thumb` map slot art to big/small files; cached slots use cached cover,
 others `ne_cover_get`. Cached covers use `/mnt/mmc/.m1plus/ne-cache-art/<fnv1a32(url)>.jpg`: one
-500 px file per art URL shared by entries (cached-target flag, own backoff, 2 MiB cap, no
-`ne-art` trim). `ne_cached_cover_get` mirrors `ne_cover_get`; missing 500 px covers copy without
-fetch; `remove` deletes one; `prune(urls,n)` drops unreferenced `.jpg`/`.jpg.tmp` at load; dark
-While Playing requests the cached cover first.
+500 px file per art URL shared by entries (own backoff, 2 MiB cap, no `ne-art` trim).
+`ne_cached_cover_get` mirrors `ne_cover_get`; missing 500 px copies copy without fetch; `remove`
+deletes one; `prune(urls,n)` drops unreferenced `.jpg`/`.jpg.tmp` at load; dark While Playing
+requests the cached cover first.
 
 ## Offline cache
 
@@ -340,10 +339,9 @@ toast; a non-sortable track popup **Download** queues every playable row; root *
   including offset.
 - **Quota and guards**: `.part` bytes and known remaining size share 8 GiB `NE_AUDIO_MAX`/512 MiB
   `NE_AUDIO_FILE_MAX` with cache/stream; `ne_cache_download_cap` evicts unprotected LRU for room
-  or refuses ("Card is full"); 32 MiB `NET_RESERVE_KB` floor checked before start; card operations
-  need mounted card; `ne_cache_clear`/eviction leave `.part` files; kill switch pauses active
-  transfer and blocks new starts; Sign Out (`ne_dl_clear`) clears queue/parts; completed downloads
-  stay isolated (no library/history/scrobble/Subsonic writes).
+  or refuses ("Card is full"); 32 MiB `NET_RESERVE_KB` floor checked before start; card required; `ne_cache_clear`/eviction leave `.part` files; kill switch pauses active
+  transfer and blocks new starts; Sign Out (`ne_dl_clear`) clears queue/parts; downloads stay
+  isolated (no library/history/scrobble/Subsonic).
 
 ## Playback
 

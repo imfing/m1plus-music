@@ -158,10 +158,10 @@ static struct {
     char (*pick_ids)[NE_ID]; /* Add to Playlist: selected song ids while the target picker is open */
     int pick_n;
     int edit_active, edit_add, edit_failed, edit_favorites, edit_batch;
-    char edit_pid[NE_ID];
+    char edit_pid[NE_ID], edit_src_id[NE_ID];
     char (*edit_ids)[NE_ID];
-    int edit_n, edit_pos;
-    unsigned edit_gen, edit_at;
+    int edit_n, edit_pos, edit_src_kind, edit_src_cat, edit_src_qlen;
+    unsigned edit_gen, edit_at, edit_src_qhash;
     vs_t vs;
     az_t az;
     int az_ok;
@@ -198,7 +198,8 @@ static struct {
     int page_offset, page_more, page_loading_more, page_error;
     unsigned page_retry_at, refresh_retry_at, dl_ver, dl_struct_ver;
     int dl_shown;
-    int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok, cache_hit, force_refresh, cache_dirty, dark;
+    int refreshing, cache_stale, cache_first_n, cache_first_more, cache_ok, cache_hit, cache_pick, force_refresh,
+        cache_dirty, dark;
     unsigned cache_dirty_ms;
     char cache_key[NE_LIST_KEY_MAX];
     int filter_down, search_down;
@@ -795,7 +796,7 @@ static void np_sync_search_ui(void) {
     }
     np_show(np.btn_more, !on && !np.select && !pick);
     if (np.np_btn) {
-        const char *icon = on ? "ah_nav_np" : "ah_nav_play";
+        const char *icon = (on || pick) ? "ah_nav_np" : "ah_nav_play";
         char down[40];
         snprintf(down, sizeof down, "%s_down", icon);
         widget_set_prop_str(np.np_btn, "style:normal:icon", icon);
@@ -2023,7 +2024,6 @@ static int np_cache_account_kind(int kind) {
 
 /* Stable printable key for a list frame: kind/scope/id/artist filters and the account uid only for account lists. */
 static int np_cache_key_frame(const np_frame_t *f, char *out, unsigned cap) {
-    if (f->pick) return 0;
     int scope = np_scope_for_frame(f);
     if (!scope) return 0;
     int acct = np_cache_account_kind(f->kind);
@@ -2103,8 +2103,9 @@ static void np_edit_free(void) {
     np.edit_ids = (char (*)[NE_ID])0;
     np.edit_n = np.edit_pos = np.edit_batch = 0;
     np.edit_failed = np.edit_active = np.edit_add = np.edit_favorites = 0;
-    np.edit_pid[0] = 0;
-    np.edit_gen = np.edit_at = 0;
+    np.edit_pid[0] = np.edit_src_id[0] = 0;
+    np.edit_src_kind = np.edit_src_cat = np.edit_src_qlen = 0;
+    np.edit_gen = np.edit_at = np.edit_src_qhash = 0;
 }
 
 static void np_invalidate_playlist_cache(const char *id) {
@@ -2118,18 +2119,76 @@ static void np_invalidate_playlist_cache(const char *id) {
     if (np_cache_key_frame(&f, key, sizeof key)) ne_list_remove(key);
 }
 
+/* Playlist grids show track counts from these cached list pages; an edit makes them stale. */
+static void np_invalidate_playlist_lists(void) {
+    static const int kinds[3] = {NP_REC_PLAYLISTS, NP_MY_CREATED, NP_MY_SUBSCRIBED};
+    for (int i = 0; i < 3; ++i) {
+        np_frame_t f;
+        memset(&f, 0, sizeof f);
+        f.kind = kinds[i];
+        f.area = f.type = f.initial = -1;
+        char key[NE_LIST_KEY_MAX];
+        if (np_cache_key_frame(&f, key, sizeof key)) ne_list_remove(key);
+    }
+}
+
+static int np_edit_source_current(void) {
+    if (np.depth < 0 || np.depth >= NP_FRAMES) return 0;
+    const np_frame_t *f = &np.stack[np.depth];
+    if (f->kind != np.edit_src_kind || strcmp(f->id, np.edit_src_id)) return 0;
+    if (f->kind == NP_SEARCH_RESULTS &&
+        (f->search_cat != np.edit_src_cat || (int)strlen(f->query) != np.edit_src_qlen ||
+         m1_fnv(FNV_SEED, f->query) != np.edit_src_qhash))
+        return 0;
+    return 1;
+}
+
+static void np_restore_selection(const char (*ids)[NE_ID], int n) {
+    int any = 0;
+    for (int i = 0; i < np.rows.n && !any; ++i) {
+        if (!np_sel_can((void *)0, i)) continue;
+        int raw = np_display_raw(i);
+        if (raw < 0 || raw >= np.rows.n) continue;
+        for (int j = 0; j < n; ++j)
+            if (!strcmp(np.rows.v[raw].id, ids[j])) {
+                any = 1;
+                break;
+            }
+    }
+    if (!any) return;
+    np_select_enter(1);
+    if (!np.select || !np.sel.bits) return;
+    int matched = 0;
+    for (int i = 0; i < np.rows.n; ++i) {
+        if (!np_sel_can((void *)0, i)) continue;
+        int raw = np_display_raw(i);
+        if (raw < 0 || raw >= np.rows.n) continue;
+        for (int j = 0; j < n; ++j)
+            if (!strcmp(np.rows.v[raw].id, ids[j])) {
+                if (m1_sel_toggle(&np.sel, i)) ++matched;
+                break;
+            }
+    }
+    if (matched)
+        np_select_count_changed();
+    else
+        np_select_enter(0);
+}
+
 static void np_edit_finish(void) {
     if (!np.edit_active) return;
     int failed = np.edit_failed, add = np.edit_add, fav = np.edit_favorites, n = np.edit_n;
     char pid[NE_ID];
     np_copy(pid, sizeof pid, np.edit_pid);
     char (*ids)[NE_ID] = np.edit_ids;
+    int restore = failed && ids && n > 0 && np_edit_source_current();
     np.edit_ids = (char (*)[NE_ID])0;
     np.edit_active = 0;
     np.edit_n = np.edit_pos = np.edit_batch = 0;
     np.edit_failed = np.edit_add = np.edit_favorites = 0;
-    np.edit_pid[0] = 0;
-    np.edit_gen = np.edit_at = 0;
+    np.edit_pid[0] = np.edit_src_id[0] = 0;
+    np.edit_src_kind = np.edit_src_cat = np.edit_src_qlen = 0;
+    np.edit_gen = np.edit_at = np.edit_src_qhash = 0;
     if (!add && fav && !failed && ids && n > 0)
         for (int i = 0; i < n; i += NE_BATCH) {
             const char *p[NE_BATCH];
@@ -2137,10 +2196,12 @@ static void np_edit_finish(void) {
             for (int j = 0; j < k; ++j) p[j] = ids[i + j];
             ne_likes_forget(p, k);
         }
-    if (ids) np_invalidate_playlist_cache(pid);
+    if (ids) {
+        np_invalidate_playlist_cache(pid);
+        np_invalidate_playlist_lists();
+    }
     int on_page = np.depth >= 0 && np.depth < NP_FRAMES && np.stack[np.depth].kind == NP_PLAYLIST_TRACKS &&
                   !strcmp(np.stack[np.depth].id, pid);
-    free(ids);
     if (failed)
         pod_toast(TR("Try Again"));
     else
@@ -2148,7 +2209,9 @@ static void np_edit_finish(void) {
     if (on_page && !failed) {
         np.force_refresh = 1;
         np_load(0);
-    }
+    } else if (restore)
+        np_restore_selection(ids, n);
+    free(ids);
 }
 
 static void np_edit_send_next(void) {
@@ -2217,6 +2280,16 @@ static void np_edit_start(const char *pid, char (*ids)[NE_ID], int n, int add, i
     np.edit_favorites = favorites ? 1 : 0;
     np.edit_active = 1;
     np_copy(np.edit_pid, sizeof np.edit_pid, pid);
+    if (np.depth >= 0 && np.depth < NP_FRAMES) {
+        np_frame_t *src = &np.stack[np.depth];
+        np.edit_src_kind = src->kind;
+        np.edit_src_cat = src->search_cat;
+        np.edit_src_qlen = (int)strlen(src->query);
+        np.edit_src_qhash = m1_fnv(FNV_SEED, src->query);
+        np_copy(np.edit_src_id, sizeof np.edit_src_id, src->id);
+    } else {
+        np.edit_src_kind = NP_ROOT;
+    }
     np_edit_send_next();
 }
 
@@ -2260,7 +2333,7 @@ static void np_pick_target(const ne_row_t *row) {
 }
 
 static int np_cache_save(void) {
-    if (!np.cache_ok) return -1;
+    if (!np.cache_ok || np.cache_pick) return -1;
     unsigned char liked[(NE_ROWS_MAX + 7) / 8];
     memset(liked, 0, sizeof liked);
     for (int i = 0; i < np.rows.n && i < NE_ROWS_MAX; ++i)
@@ -2294,7 +2367,7 @@ static int np_cache_save(void) {
 }
 
 static void np_cache_defer(void) {
-    if (!np.cache_ok) return;
+    if (!np.cache_ok || np.cache_pick) return;
     if (!np.cache_dirty) np.cache_dirty_ms = (unsigned)time_now_ms();
     np.cache_dirty = 1;
 }
@@ -2381,6 +2454,7 @@ static void np_load(int keep) {
     if (np.sv) widget_set_prop_int(np.sv, "yoffset", 0);
     np_clear_rows();
     np_frame_t *f = &np.stack[np.depth];
+    np.cache_pick = f->pick ? 1 : 0;
     if (f->kind == NP_ARTISTS)
         np_art_layout_chips();
     else if (f->kind == NP_SEARCH_RESULTS)
@@ -4172,6 +4246,7 @@ static void np_session_reset(int clear) {
     if (clear) {
         np.cache_dirty = 0;
         np.cache_ok = 0;
+        np.cache_pick = 0;
         np.cache_key[0] = 0;
         ne_list_clear();
         ne_dl_clear();

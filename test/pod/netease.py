@@ -11761,15 +11761,20 @@ def selection_tests(ctx):
     select_enter(m)
     page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 3'))
     m.click('ne_pladd')
-    expect(vis(m, 'ne_bar') == (0, 0) and m.wtext.get(m.widgets['label_title']) == 'Add to Playlist',
-           'Add to Playlist leaves selection mode and opens the target picker')
+    expect(vis(m, 'ne_bar') == (0, 0) and m.wtext.get(m.widgets['label_title']) == 'Add to Playlist'
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:normal:icon')) == 'ah_nav_np'
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:pressed:icon')) == 'ah_nav_np_down',
+           'Add to Playlist leaves selection mode, opens the target picker and uses the standalone Now Playing disc')
     load(m)
     texts = paint_text(m)
     expect('Created 2' in texts and 'Liked' not in texts and 'Fav' not in texts and vis(m, 'btn_more') == (0, 0),
            f'the target picker lists owned playlists but not Favorites or subscribed playlists, with no sort card ({texts})')
+    expect(not any('kind=10;' in _list_cache_info(m, p)['key'] for p in _list_files(m)),
+           'the picker fetch does not write a created-playlists cache file')
     page_tap(m, text_y(m, 'Created 2'))
-    expect(m.wtext.get(m.widgets['label_title']) == src_title,
-           'choosing a target returns to the source song list')
+    expect(m.wtext.get(m.widgets['label_title']) == src_title
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:normal:icon')) == 'ah_nav_play',
+           'choosing a target returns to the source song list with the capsule Now Playing icon')
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the playlist edit request runs')
     page_tick(m); tt = toasts(m)
     req = cfg.get('edit_reqs', [{}])[-1]
@@ -11782,6 +11787,7 @@ def selection_tests(ctx):
     m = open_logged(cfg)
     enter(m, 'My Music', 'Created Playlists'); load(m)
     expect('Created 2' in paint_text(m), 'Created Playlists lists the owned playlist')
+    created_file = next(p for p in _list_files(m) if 'kind=10;' in _list_cache_info(m, p)['key'])
     page_tap(m, text_y(m, 'Created 2'), x=200); load(m)
     select_enter(m)
     page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2'))
@@ -11795,6 +11801,7 @@ def selection_tests(ctx):
     expect(req.get('op') == 'del' and req.get('pid') == '1'
            and json.loads(req.get('trackIds', 'null')) == ['6001', '6002'] and 'Removed from Playlist' in tt,
            f'Remove from Playlist POSTs op=del, pid and the selected ids, then toasts ({req}, {tt})')
+    expect(created_file not in m.fs, 'a successful edit drops the cached playlist list whose track count changed')
 
     # a public playlist has no Remove button; Favorites removal deletes via the liked playlist id and clears liked state
     m = open_logged()
@@ -11826,14 +11833,67 @@ def selection_tests(ctx):
     expect('Song 1' not in texts and 'Song 2' not in texts,
            f'removing from Favorites clears the local liked state and prunes the rows ({texts})')
 
-    # 14. a failed playlist edit stays out of selection mode and toasts Try Again
+    # 14. a failed playlist edit toasts Try Again and restores the source selection marks
     cfg = {'edit_fail': True}
     m = open_daily(cfg)
     select_enter(m); page_tap(m, text_y(m, 'Song 1'))
     m.click('ne_pladd'); load(m); page_tap(m, text_y(m, 'Created 2'))
     expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing edit runs')
     page_tick(m)
-    expect('Try Again' in toasts(m) and vis(m, 'ne_bar') == (0, 0), f'a failed playlist edit toasts Try Again ({toasts(m)})')
+    expect('Try Again' in toasts(m) and vis(m, 'ne_bar') == (1, 1)
+           and m.wtext.get(m.widgets['label_title']) == '1 Selected'
+           and m.props.get((m.widgets['ne_pladd'], 'sensitive')) == 1
+           and m.props.get((m.widgets['btn_return'], 'style:normal:icon')) == 'ah_nav_close',
+           f'a failed playlist edit toasts Try Again and restores the marked rows ({toasts(m)})')
+
+    # a failed Remove on an owned playlist also restores selection; retrying from the same page works
+    cfg = {'edit_fail': True}
+    m = open_logged(cfg)
+    enter(m, 'My Music', 'Created Playlists'); load(m)
+    page_tap(m, text_y(m, 'Created 2'), x=200); load(m); select_enter(m)
+    page_tap(m, text_y(m, 'Song 2'))
+    m.click('ne_pldel')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing remove runs')
+    page_tick(m)
+    expect('Try Again' in toasts(m) and vis(m, 'ne_bar') == (1, 1)
+           and m.wtext.get(m.widgets['label_title']) == '1 Selected'
+           and m.props.get((m.widgets['ne_pldel'], 'sensitive')) == 1,
+           f'a failed Remove from Playlist restores the marked row ({toasts(m)})')
+
+    # 15. the picker reuses the created-playlists cache read-only; successful edits drop playlist list caches
+    cfg = {}
+    m = open_logged(cfg)
+    enter(m, 'My Music', 'Created Playlists'); load(m)
+    created_file = next(p for p in _list_files(m) if 'kind=10;' in _list_cache_info(m, p)['key'])
+    saved = bytes(m.fs[created_file])
+    expect(b'Created 2' in saved and b'Liked' in saved, 'Created Playlists caches the owned and liked rows')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Recommendations')); page_tap(m, text_y(m, 'Recommended Playlists')); load(m)
+    rec_file = next(p for p in _list_files(m) if 'kind=2;' in _list_cache_info(m, p)['key'])
+    page_click(m, 'btn_return')
+    page_tap(m, text_y(m, 'Daily Recommendations')); load(m)
+    select_enter(m); page_tap(m, text_y(m, 'Song 1'))
+    m.calls = []
+    m.click('ne_pladd')
+    expect(vis(m, 'ne_bar') == (0, 0) and m.wtext.get(m.widgets['label_title']) == 'Add to Playlist'
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:normal:icon')) == 'ah_nav_np'
+           and m.call(PSYMS['ne_api_step'], count=200_000_000) == 0,
+           'the picker opens from the created-playlists cache without a request and uses the standalone Now Playing disc')
+    texts = paint_text(m)
+    expect('Created 2' in texts and 'Liked' not in texts and 'Fav' not in texts,
+           f'the cached picker still filters out liked and subscribed playlists ({texts})')
+    expect(m.fs[created_file] == saved, 'the picker filters its view without rewriting the created-playlists cache')
+    page_click(m, 'btn_return')
+    expect(vis(m, 'btn_more') == (1, 1)
+           and m.props.get((m.widgets['btn_backtoplayer'], 'style:normal:icon')) == 'ah_nav_play',
+           'leaving the picker restores the capsule and its Now Playing icon')
+    select_enter(m); page_tap(m, text_y(m, 'Song 1')); m.click('ne_pladd')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 0, 'the picker reopens from cache without a request')
+    page_tap(m, text_y(m, 'Created 2'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the add request runs')
+    page_tick(m)
+    expect(created_file not in m.fs and rec_file not in m.fs,
+           'a successful edit invalidates the Created and Recommended playlist list caches')
 
 
 def upnext_tests(ctx):

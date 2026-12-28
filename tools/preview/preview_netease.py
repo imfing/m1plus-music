@@ -64,10 +64,10 @@ def tr(s, key):
 def _navbar(s, im, small=None, search=False, more=True):
     d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_back', 7, 44)
-    if search:
+    if search or not more:
         PS.glass(s, im, 'ah_nav_np', 260, 60)
     else:
-        if more: PS.glass(s, im, 'pod_nav_more', 214)
+        PS.glass(s, im, 'pod_nav_more', 214)
         PS.glass(s, im, 'ah_nav_play', 260, 60)
     if small:
         s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), O['NAV_VIEW_X'] - O['NAV_TITLE_X']), PI.title_px(s.tree))

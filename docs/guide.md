@@ -234,8 +234,10 @@ podcast programs, or the compact **Select** button in search Songs. Tap rows to 
 **Download** (skips trial songs and reports how many were skipped), **Play Next**, **Play After**,
 **Add to Playlist** (choose one of your created playlists) and **Remove from Playlist** (only on
 playlists you own or Favorites). Adding or removing sends one request at a time; a failure shows
-**Try Again** and leaves the list unchanged. Selection covers only loaded rows and never affects
-local library items; **Like**/**Unlike** stays on a single row and in Now Playing.
+**Try Again**, leaves the list unchanged and restores your selection so you can retry. Adding or
+removing a song also refreshes the track counts shown in your playlist lists. Selection covers only
+loaded rows and never affects local library items; **Like**/**Unlike** stays on a single row and in
+Now Playing.
 
 Tap **...** on a NetEase song row in a playlist, album, artist hot songs, daily songs, search
 Songs or Cached Songs to choose **Play Next** or **Play After**. With nothing playing, the song

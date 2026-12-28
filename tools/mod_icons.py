@@ -1485,7 +1485,8 @@ SELBAR_PIECES = {'sg_bar_add': ('list-plus', WHITE, (0, 2 * SELBAR_SLOT)), 'sg_b
                  'sg_bar_pladd': ('list-plus', WHITE, (-3 * SELBAR_SLOT, NEBAR_SLOT - 3 * SELBAR_SLOT)),
                  'sg_bar_pldel': ('list-x', SELBAR_RED, (-4 * SELBAR_SLOT, NEBAR_SLOT - 4 * SELBAR_SLOT))}   # a playlist's Edit: Delete (left slot) | + (right slot, a 16 px plus: fit-to-box makes it look bigger than the trash); NetEase select bar: Download, Play Next, Play After, Add to Playlist, Remove from Playlist
 SELBAR_NAMES = sorted(['sg_selall_glass', 'sg_selall_glass_down'] + [n + s for n in SELBAR_PIECES for s in ('', '_down', '_off')])
-NEBAR_PACKED = {n + s for n in ('sg_bar_next', 'sg_bar_after', 'sg_bar_pladd', 'sg_bar_pldel') for s in ('', '_down', '_off')}   # zopfli-packed: 12 small slices where rootfs headroom is tight
+ZOPFLI_PACKED = ({n + s for n in ('sg_bar_next', 'sg_bar_after', 'sg_bar_pladd', 'sg_bar_pldel') for s in ('', '_down', '_off')} |
+                 {'tape_shell_normal'})   # zopfli-packed where rootfs headroom is tight (12 small slices and the tape shell sprite)
 ALBUM += SELBAR_NAMES
 
 def selbar_images():
@@ -2047,7 +2048,7 @@ def cmd_generate():
         want = sizes.get(n)
         assert n in pod_names() + np_names() or n in NARROWED or im.size == ((TILE_N, TILE_N) if n in TILES else want), (n, im.size, want)
         if n in VINYL or n in VU or n in PACKED or n == 'pod_ic_vssettings': open(os.path.join(PNG, n + '.png'), 'wb').write(png_pack.pack(im))   # (the Vinyl and VU pictures, the packed tape hub strips and the 20 px popup Settings glyph: smallest lossless, tools/png_pack.py)
-        elif n in NEBAR_PACKED:
+        elif n in ZOPFLI_PACKED:
             import zopfli.png as zopfli_png
             buf = io.BytesIO(); im.save(buf, format='PNG', optimize=True)
             open(os.path.join(PNG, n + '.png'), 'wb').write(zopfli_png.optimize(buf.getvalue()))
