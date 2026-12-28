@@ -623,12 +623,6 @@ void lvh_morph_arm(int x, int y, int side) {
     lvhs.morph_req.w = side, lvhs.morph_req.h = side;
 }
 
-void lvh_morph_arm_rect(int x, int y, int w, int h) {
-    lvhs.morph_req.armed = w > 0 && h > 0;
-    lvhs.morph_req.x = x, lvhs.morph_req.y = y, lvhs.morph_req.side = w;
-    lvhs.morph_req.w = w, lvhs.morph_req.h = h;
-}
-
 void lvh_morph_clear(void) { lvhs.morph_req.armed = 0; }
 
 unsigned *lvh_snap(void) {

@@ -91,7 +91,7 @@ navbar and collapsing large title.
   files are never modified, so importing again adds nothing. Toasts say "Added N stations" / "Added 1 station", or why not ("No new stations", "No playlists in the Radio folder", "Stations is full", "Could not
   save Stations").
 - **Recently Played**'s "..." card has **Grid**, **List** (with rows in view), a hairline and
-  **Clear History** last, in red (slot 9, its label red in the asset, `VS_TAIL`; toast "Cleared Recently
+  **Clear History** last, in red (toast "Cleared Recently
   Played", or "Could not clear Recently Played" and the list stays); it keeps the root's Now
   Playing row if a station is running, else clearing the history clears "last played".
 

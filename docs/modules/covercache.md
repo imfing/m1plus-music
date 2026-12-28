@@ -25,10 +25,6 @@ Each lookup checks the song and representative album files again so newly built 
 - One size only. The Pod's 264 px cover pane needs no second tier: it uses the demo's full-size file
   for the playing track and, for its random rotation, a transient extraction to
   `/tmp/m1plus-pane.jpg` (`cc_build_add_file`: no cache file, no marker; see [ipod](ipod.md)).
-- `cc_build_add_aspect` is the same one-off job for the timed cover page ([bigcover](bigcover.md)).
-  `pv_cover_aspect` keeps the shape of a picture whose longer side is exactly the request, where
-  stock's fit (`cc_stock_fit`) stretches it to a square. It searches only the cover source stock
-  chose (2 embedded, 3 folder), never the other as a substitute.
 
 ## The builder
 

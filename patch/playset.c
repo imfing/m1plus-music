@@ -192,12 +192,8 @@ const char *ps_value_key(int ctl) {
     return "";
 }
 
-/* The three loudness pages (docs/modules/playset.md "Loudness pages"): Max Volume, Default Volume and Channel Balance. The pages hold stock's own widgets by stock's names (label_vol / label_balance, btn_dec, btn_add,
- * vol_slider / slider_balance), and stock's own handlers of maxvol_page, bootvol_page and balance_page are bound to them with the window as their context, as stock's page init binds them (PLAYSET_PINS), the way the
- * Display page binds stock's brightness handlers (patch/display.c): the slider's EVT_VALUE_CHANGING handler (stock binds no other event to it, so a drag saves as often as stock's does) and the two buttons' EVT_CLICK.
- * The stores, the clamp of volume to the Max Volume, set_devicevolume (only while headset_output is not 2), the saves and reset_poweroptions_timer are stock's code, in stock's order: nothing of them is repeated here.
- * The refresh is stock's too (it writes the label and sets the slider from the word) and runs when the page opens and each time it is back in front. Volume Memory is the one control without a stock handler we can run
- * (stock's needs its switch image and its hidden view): ps_bootmem_toggle repeats its stores and its save. */
+/* The three loudness pages (docs/modules/playset.md "Loudness pages"): Max Volume, Default Volume and Channel Balance. Their sliders are in patch/lvset.c (lvs_maxvol_set, lvs_bootvol_set, lvs_balance_set), which repeat what stock's
+ * handlers store, clamp and send (PLAYSET_PINS pins them). Volume Memory: ps_bootmem_toggle repeats its stores and its save. */
 #define boot_volflag (*(volatile unsigned char *)BOOT_VOLFLAG)
 #define max_volume (*(volatile int *)MAX_VOLUME)
 #define boot_volume (*(volatile int *)BOOT_VOLUME)

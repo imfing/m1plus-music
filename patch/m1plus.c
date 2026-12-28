@@ -961,9 +961,6 @@ int pod_open_psgain(void) { return open_page(POD_PSGAIN_PAGE, 0); }
 int pod_open_psmaxvol(void) { return open_page(POD_PSMAXVOL_PAGE, 0); }
 int pod_open_psvolume(void) { return open_page(POD_PSVOLUME_PAGE, 0); }
 
-/* The Audio Codec picker, for the Bluetooth page's codec row (patch/btpage.c): the normal instance, with Back. */
-int pod_open_btcodec(void) { return open_page(POD_BTCODEC_PAGE, 0); }
-
 /* Recovery: while the boot guard's bad note exists the grid has no M1+ Music icon (it is boot-created), so the
  * Tidal icon (id 1) opens the menu (normal instance, with Back) to reach Settings > Developer > Boot to M1+ Music (Settings is
  * a menu item that can be hidden from the default list, but the menu then still shows Extras, whose navbar has the Settings button). */

@@ -1458,7 +1458,7 @@ TEXT = dict([
     _t('Retry', '重试', '重試', '再試行', '다시 시도', 'Réessayer', 'Erneut', 'Reintentar', 'Riprova', 'ลองใหม่', 'Ponów', 'Повторить', 'Повторити'),
     _t('Pause', '暂停', '暫停', '一時停止', '일시 중지', 'Pause', 'Pause', 'Pausar', 'Pausa', 'หยุดชั่วคราว', 'Wstrzymaj', 'Приостановить', 'Призупинити'),   # an In Progress row's sheet (patch/podcasts.c SH_IP)
     _t('Resume', '继续', '繼續', '再開', '재개', 'Reprendre', 'Fortsetzen', 'Reanudar', 'Riprendi', 'ดำเนินการต่อ', 'Wznów', 'Возобновить', 'Відновити'),
-    # the episode page (patch/pcdetail.c, docs/modules/podcasts.md "Pages and controls"): the hint of an episode with no description
+    # the episode page (docs/modules/podcasts.md "Pages and controls"): the hint of an episode with no description
     _t('No description', '没有简介', '沒有簡介', '説明はありません', '설명 없음', 'Aucune description', 'Keine Beschreibung', 'Sin descripción', 'Nessuna descrizione', 'ไม่มีคำอธิบาย', 'Brak opisu', 'Нет описания', 'Немає опису'),
     _t('%dm', '%d分钟', '%d分鐘', '%d分', '%d분', '%d min', '%d Min.', '%d min', '%d min', '%d นาที', '%d min', '%d мин', '%d хв'),   # the pill's length: short, no "left"
     _t('%dh', '%d小时', '%d小時', '%d時間', '%d시간', '%d h', '%d Std.', '%d h', '%d h', '%d ชม.', '%d godz.', '%d ч', '%d год'),   # a length from an hour
@@ -1548,10 +1548,10 @@ TEXT = dict([
     # Now Playing's information page: the File Size row's label (stock's player_filesize reads "Location" in Ukrainian)
     _t('File Size', '文件大小', '檔案大小', 'ファイルサイズ', '파일 크기', 'Taille du fichier', 'Dateigröße',
        'Tamaño del archivo', 'Dimensione file', 'ขนาดไฟล์', 'Rozmiar pliku', 'Размер файла', 'Розмір файлу'),
-    # Now Playing's File Size / Location of a server stream when the server gave no size (np_stream_text)
+    # Now Playing's File Size / Location of a server stream when the server gave no size
     _t('Unknown', '未知', '未知', '不明', '알 수 없음', 'Inconnu', 'Unbekannt',
        'Desconocido', 'Sconosciuto', 'ไม่ทราบ', 'Nieznane', 'Неизвестно', 'Невідомо'),
-    # the Albums "..." card (patch/viewsort.c, docs/modules/albums.md): the Title sort row, the View group (Grid, List) and the direction line under the ticked sort row
+    # the Albums "..." card (docs/modules/albums.md): the Title sort row, the View group (Grid, List) and the direction line under the ticked sort row
     _t('Title', '标题', '標題', 'タイトル', '제목', 'Titre', 'Titel',
        'Título', 'Titolo', 'ชื่อเรื่อง', 'Tytuł', 'Название', 'Назва'),
     # the Playlists "..." card's date orders (patch/playlists.c, patch/plmeta.c)
@@ -1588,7 +1588,7 @@ TEXT = dict([
        'Más recientes primero', 'Più recenti prima', 'ใหม่สุดก่อน', 'Najnowsze najpierw', 'Сначала новые', 'Спочатку нові'),
     _t('Oldest First', '最旧优先', '最舊優先', '古い順', '오래된 순', "Plus ancien d'abord", 'Älteste zuerst',
        'Más antiguos primero', 'Meno recenti prima', 'เก่าสุดก่อน', 'Najstarsze najpierw', 'Сначала старые', 'Спочатку старі'),
-    # the Albums "..." card's Grid row, under its label while the grid is shown (patch/viewsort.c vs_menu): 2, 3 or 4 covers a row
+    # the Albums "..." card's Grid row, under its label while the grid is shown: 2, 3 or 4 covers a row
     _t('%d Columns', '%d 列', '%d 列', '%d列', '%d열', '%d colonnes', '%d Spalten',
        '%d columnas', '%d colonne', '%d คอลัมน์', '%d kolumny', '%d столбца', '%d стовпці'),
     # Screenshot (the Extras row; the toasts of patch/shot.c: the countdown is 5 s or 10 s, chosen on the confirm dialog's buttons)

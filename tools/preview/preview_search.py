@@ -3,8 +3,8 @@
 
   preview_search.py WORKDIR OUT.png [--lang CODE]
 
-WORKDIR is a built tree (work/mod-release): the font, the status bar art, the glyph images, ui/m1plus_search.bin (the field, the pad and every key's rectangle, colour and label come from it
-and from ui/m1plus_keyboard.bin, which the keyboard preview draws) are read from it. The layout numbers are tools/pod_search.py's (the #defines of patch/search.h, which the builder, the
+WORKDIR supplies the font, status bar art and glyph images. The search field and keyboard use the page layouts from tools/pod_ui.py.
+The layout numbers are tools/pod_search.py's (the #defines of patch/search.h, which the builder, the
 tests and the payload share): the field, the X, the chip row (each chip as wide as its text, scrolled 0), the row geometry, the thumbnails (a stand-in colour: the real ones are cover files
 from the cache; round for an artist), the grey line, the chevron. Panels: Top Results with the keyboard up (typing), the Albums chip with the keyboard hidden, the empty state (the page as it
 opens), and the Songs chip scrolled with a longer query. Besides the sheet, each panel is written beside OUT as <stem>-<name>.png.
@@ -13,7 +13,7 @@ import argparse, os, sys
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import awtk_ui
+import pod_pages
 import pod_keyboard as PK
 import pod_search as PS
 import pod_ui
@@ -31,7 +31,7 @@ def rgb(c): return PKV.rgb(c)
 class Tree:
     def __init__(self, s):
         self.s = s
-        self.root = awtk_ui.parse(open(os.path.join(s.tree, PI.RAW, 'ui', 'm1plus_search.bin'), 'rb').read())
+        self.root = pod_ui.build_page(pod_pages.SEARCH)
         self.field = self.root.find('kb_field')
         self.fill = lambda n, st='normal': rgb(self.root.find(n).get(f'style:{st}:bg_color'))
 

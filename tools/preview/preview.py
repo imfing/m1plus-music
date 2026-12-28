@@ -184,7 +184,7 @@ def artists_page(s, album_artist=False, other=None, scroll=0, touched=None, to=N
         full.paste(Image.new('RGBA', (PS.BUBBLE, PS.BUBBLE), (0x3A, 0x3A, 0x3A, 255)), (x, y0), mask.resize((PS.BUBBLE, PS.BUBBLE), Image.LANCZOS))
         full.paste(Image.new('RGBA', (PS.BUBBLE, PS.BUBBLE), (0x26, 0x26, 0x26, 255)), (x, y0), inner.resize((PS.BUBBLE, PS.BUBBLE), Image.LANCZOS))
         s.text(full, x + PS.BUBBLE / 2, y0 + PS.BUBBLE / 2, touched, 56, anchor='m')
-    if card:   # the "..." card over the dimmed page (patch/viewsort.c, patch/artists.c): the sort row's direction line under Name
+    if card:   # the "..." card over the dimmed page (patch/artists.c): the sort row's direction line under Name
         full.alpha_composite(Image.new('RGBA', full.size, (0, 0, 0, 0x82)))
         name = ('Name', None, True, PS.tr(s, 'Z–A' if rev else 'A–Z'))
         if other: PI.view_card(s, full, [name], 'vs_glass1', ())

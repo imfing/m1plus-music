@@ -45,11 +45,11 @@ LD = os.path.join(LLD, 'ld.lld')
 
 # compiled in this order, linked with --gc-sections (docs/architecture.md)
 SOURCES = ['m1plus.c', 'common.c', 'filetime.c', 'libload.c', 'menu.c', 'covercache.c', 'sorttags.c', 'artistphoto.c', 'durations.c', 'coverflow.c', 'albums.c', 'artists.c', 'artsplit.c', 'genresplit.c', 'shuffle.c', 'nowplaying.c', 'bigcover.c', 'lockscreen.c', 'display.c', 'keyspower.c', 'playset.c', 'minibar.c', 'grid.c', 'pins.c', 'plmeta.c', 'favset.c', 'recent.c','dailymix.c', 'homecover.c', 'covlist.c', 'setfiles.c', 'rows.c', 'shot.c', 'home.c', 'fontregion.c', 'textgamma.c',
-           'scroll.c', 'playmore.c', 'pulldown.c', 'playlists.c', 'azlist.c', 'songops.c', 'selmode.c', 'libsrc.c', 'rowmenu.c', 'songs.c', 'queuepage.c', 'upnext.c', 'ipod.c', 'ipod_cf.c', 'ipod_theme.c', 'ipod_render.c', 'pcmodel.c', 'bkmodel.c', 'bknet.c', 'bkdl.c', 'pcfeed.c', 'pcjson.c', 'pcopml.c', 'pcpng.c', 'pccover.c', 'pcwrap.c', 'pcnotes.c', 'pcdetail.c', 'upver.c', 'net.c', 'netfile.c', 'pcnet.c', 'podcasts.c', 'bkpage.c', 'bkfind.c', 'radio.c', 'radiopage.c', 'radionp.c', 'radioinfo.c', 'songinfo.c', 'tape.c', 'palette.c', 'vinyl.c', 'vupage.c', 'onlineart.c', 'update.c', 'relnotes.c', 'keyboard.c', 'search.c', 'battery.c', 'power.c', 'charging.c', 'btsync.c', 'btavrcp.c', 'batthist.c', 'nextalbum.c', 'stereoset.c', 'lineout.c', 'lyrics.c', 'lyrtag.c', 'picker.c', 'folders.c', 'timezones.c', 'pcregion.c', 'viewsort.c', 'wifictl.c', 'wifipage.c', 'sbnet.c', 'sbparse.c', 'sbdl.c', 'sbapi.c', 'sbsrc.c', 'ndserver.c', 'ndroot.c', 'ndfolders.c',
+           'scroll.c', 'playmore.c', 'pulldown.c', 'playlists.c', 'azlist.c', 'songops.c', 'selmode.c', 'libsrc.c', 'rowmenu.c', 'songs.c', 'queuepage.c', 'upnext.c', 'ipod.c', 'ipod_cf.c', 'ipod_theme.c', 'ipod_render.c', 'pcmodel.c', 'bkmodel.c', 'bknet.c', 'bkdl.c', 'pcfeed.c', 'pcjson.c', 'pcopml.c', 'pcpng.c', 'pccover.c', 'pcnotes.c', 'upver.c', 'net.c', 'netfile.c', 'pcnet.c', 'podcasts.c', 'bkpage.c', 'bkfind.c', 'radio.c', 'radiopage.c', 'radionp.c', 'radioinfo.c', 'songinfo.c', 'tape.c', 'palette.c', 'vinyl.c', 'vupage.c', 'onlineart.c', 'update.c', 'relnotes.c', 'keyboard.c', 'search.c', 'battery.c', 'power.c', 'charging.c', 'btsync.c', 'btavrcp.c', 'batthist.c', 'nextalbum.c', 'stereoset.c', 'lineout.c', 'lyrics.c', 'lyrtag.c', 'picker.c', 'folders.c', 'timezones.c', 'pcregion.c', 'wifictl.c', 'wifipage.c', 'sbnet.c', 'sbparse.c', 'sbdl.c', 'sbapi.c', 'sbsrc.c', 'ndserver.c', 'ndroot.c', 'ndfolders.c',
            'tidalkb.c', 'tidalgen.c', 'peq.c', 'peq_ui.c', 'peqpage.c', 'peqout.c', 'scrobble.c', 'listens.c', 'lsstats.c', 'lspage.c', 'qhist.c', 'qsave.c', 'scrobup.c', 'scrobpage.c', 'tracklamp.c', 'language.c', 'datetime.c', 'sleeptimer.c', 'netservice.c', 'qr.c', 'libupdate.c', 'lupick.c', 'btset.c', 'btpage.c', 'volume.c', 'cardrun.c', 'xfadeset.c', 'plcover.c', 'plcpage.c', 'lvhost.c', 'lvlists.c', 'lvsrc.c', 'lvalbums.c', 'lvartists.c', 'lvextras.c', 'lvradio.c', 'lvpods.c', 'lvmix.c', 'lvbooks.c', 'lvplaylists.c', 'lvpick.c', 'lvalbum.c', 'lvplay.c', 'lvfolders.c', 'lvsongs.c', 'lvlyr.c', 'lvinfo.c', 'lvhome.c', 'lvqueue.c', 'lvkb.c', 'lvsearch.c', 'lvcover.c', 'lvnd.c', 'lvstats.c', 'lvset.c', 'lvextra_pages.c', 'lvedit.c', 'lvonlineart.c', 'lvwifi.c', 'lvbt.c', 'lvndsrv.c', 'lvpeq.c', 'lvcc.c', 'lvconfirm.c']
 
 # LibriVox (patch/bknet.c, patch/bkdl.c) and public C helpers tested directly: kept by the linker
-BN_KEEP = ['bd_fat', 'bd_present', 'pn_arch_code', 'pn_current', 'rowmenu_bind', 'lvset_active_page', 'lvpeq_active_view', 'lvlupick_scan_done', 'lvcc_open', 'lvcc_is_open', 'lvradioinfo_open', 'lvsonginfo_open', 'lvcovlist_open']
+BN_KEEP = ['bd_fat', 'bd_present', 'pn_arch_code', 'pn_current', 'lvset_active_page', 'lvpeq_active_view', 'lvlupick_scan_done', 'lvcc_open', 'lvcc_is_open', 'lvradioinfo_open', 'lvsonginfo_open', 'lvcovlist_open']
 
 # Settings > Bluetooth control layer (patch/btset.c): the entry point the page (patch/btpage.c) does not call, kept by the linker; test/pod/btset.py calls these
 BS_KEEP = ['bs_codec_key']
@@ -91,7 +91,6 @@ BIGCOVER_INIT_PROLOGUE = (0x3c1c004e, 0x279ccf2c, 0x0399e021)
 BIGCOVER_SHOW_INFO = 0x52b12c   # static in demo (BIGCOVER_PINS): updates scrlabel_title / scrlabel_artist and restarts marquees
 BIGCOVER_SHOW_COVER = 0x52b2f8   # static in demo (BIGCOVER_PINS): reloads img_playcover from COVER_SRC
 
-
 # The lock screen's mini player layout (patch/lockscreen.c, docs/modules/lockscreen.md, payload hook 25): screensaver_page_init, built by the navigator's page-init dispatcher whenever the lock
 # screen opens. m1plus_lockscreen_init runs the stock init, then (setting "1") re-lays the track card out as the Home bar's layout.
 LOCKSCREEN_INIT = 0x541944
@@ -101,7 +100,6 @@ LOCKSCREEN_INIT_PROLOGUE = (0x3c1c004c, 0x279c6c0c, 0x0399e021)
 # which writes "3" to /proc/sys/vm/drop_caches every ~6 s with no memory check. Falls back to stock on the kill switch.
 CHECK_CPUMEM = 0x50bee0
 CHECK_CPUMEM_PROLOGUE = (0x3c1c0050, 0x279cc670, 0x0399e021)
-
 
 # Light Mode (patch/palette.c, docs/modules/accent.md, docs/modules/payload.md hooks 10 - 12): three hooks on the painter's inputs, q2-pod's (its style_get_color / style_get_gradient / image_manager_add hooks).
 # Each is a plain pass-through while Light Mode is off (the setting, the kill switch, the bad-boot note).
@@ -113,7 +111,6 @@ STYLE_COLOR, STYLE_COLOR_PROLOGUE = 0x65e1cc, (0x3c1c003b, 0x279ca384, 0x0399e02
 IMAGE_ADD, IMAGE_ADD_PROLOGUE = 0x659838, (0x3c1c003b, 0x279ced18, 0x0399e021)
 STYLE_GRADIENT, STYLE_GRADIENT_WORDS = 0x65e19c, (0x10800009, 0, 0x8c820000)
 STYLE_COLOR_RET = 0x65e250   # patch/offsets.inc STYLE_COLOR_GRADIENT_RET (the test compares the two)
-
 
 # Stock functions the payload calls, by absolute address (pinned). (return, args, address)
 FUNCTIONS = {
@@ -760,14 +757,12 @@ LIBC = {
     'sqlite3_exec': ('int', 'void *, const char *, void *, void *, char **'),
 }
 
-
 SCROLL_DONE = 0x6143b8              # scroll_view's EVT_ANIM_END handler (static): wa = 0, the scroll end events; ret_t (ctx = widget, event)
 FUNCTIONS.update({
     'widget_dispatch':         ('int', 'void *, void *', 0x6710c8),
     'widget_dispatch_event_to_target_recursive': ('int', 'void *, void *', 0x67228c),
     'widget_animator_destroy': ('int', 'void *', 0x6777ac),
 })
-
 
 # ---- The Folders page (patch/folders.c, docs/modules/folders.md) -------------------------------------------------------
 # The stock folder_page keeps its state in globals and four functions: layer (0xa09c6c: 0 before the first enter, 1 the root list of storages, 2 and up the folders), the path (0xa09c70),
@@ -852,7 +847,6 @@ DATA.update({
     'VOLP_KEY':           (0x47ed90, None),   # int (window, event): the window's EVT_KEY_UP handler (the volume keys; RET_STOP when it stepped)
 })
 
-
 # ---- Internet Radio (patch/radio.c, docs/modules/radio.md) --------------------------------------------------------------------
 # The stock calls the radio makes, from the UI thread on a tap (the same sequence stock's start_player and stop_player run) and its one hook: mclStartPlayer, which every local track's start
 # runs before hciplayer opens the PCM (q2-pod's ringnav_start_player hooks it too). rd_start_player stops the radio, then runs stock. Reachable at boot (Memory Playback's start_player), where
@@ -877,7 +871,6 @@ FUNCTIONS.update({
     'mclSetPcmMode':        ('int', 'void', 0x5d87a8), 'mclSetMute': ('int', 'int', 0x5d6cb4), 'mclGetOutputWay': ('int', 'void', 0x5d6378), 'mclSetDacPwr': ('int', 'int', 0x5d8268),
 })
 
-
 def patch_radio(image, ps, payload_len):
     target = ps['rd_start_player']
     check(BASE <= target < BASE + payload_len, 'radio entry symbol outside payload')
@@ -897,7 +890,6 @@ def patch_radio(image, ps, payload_len):
     for site in NOTICE_SITES:
         struct.pack_into('<I', image, fileoff(image, site), jal(ps['rd_notice'], site))
 
-
 # ---- Now Playing's More dialog (patch/playmore.c, docs/modules/playmore.md) -------------------------------------------
 # dialog_playmore_dialog_init, the init of dialog/playmore_dialog: called only by the navigator's dialog-init dispatcher
 # (0x4d1578 .. 0x4d1580, behind the strcmp with "dialog/playmore_dialog"), when Now Playing's More button opens the dialog.
@@ -906,13 +898,11 @@ def patch_radio(image, ps, payload_len):
 PLAYMORE_INIT = 0x47a2d4
 PLAYMORE_INIT_PROLOGUE = (0x3c1c0059, 0x279ce27c, 0x0399e021)
 
-
 def patch_playmore(image, ps, payload_len):
     target = ps['m1plus_playmore_init']
     check(BASE <= target < BASE + payload_len, 'playmore entry symbol outside payload')
     check_pins(image, PLAYMORE_PINS)
     hook(image, PLAYMORE_INIT, PLAYMORE_INIT_PROLOGUE, target, 'dialog_playmore_dialog_init')
-
 
 # ---- the pull-down (patch/pulldown.c, docs/modules/pulldown.md) -----------------------------------------------------------
 # dialog_dropdown_dialog_init, the init of dialog/dropdown_dialog: called only by the navigator's dialog-init dispatcher
@@ -964,7 +954,6 @@ DATA.update({
     'TIME_24H':           (0xa0a1d0, 'time24hflag'),   # byte: 24-Hour Time ([SYSSET] TIME24H)
 })
 
-
 def patch_pulldown(image, ps, payload_len):
     target = ps['m1plus_pulldown_init']
     check(BASE <= target < BASE + payload_len, 'pulldown entry symbol outside payload')
@@ -981,18 +970,15 @@ def patch_pulldown(image, ps, payload_len):
     struct.pack_into('<I', image, fileoff(image, PULLDOWN_DIALOG_SITE), jal(ps['pd_open_dialog'], PULLDOWN_DIALOG_SITE))   # (the pending action of a tile of ours runs after the modal dialog returns)
     for a in PULLDOWN_OPEN_SITES: struct.pack_into('<I', image, fileoff(image, a), jal(ps['pd_open_settings'], a))   # (PULLDOWN_PINS checked each site's word and its delay slot)
 
-
 def gen_scroll_h(out):
     (pathlib.Path(out) / 'scroll.h').write_text(
         '/* Generated by tools/pod.py; do not edit. */\n#pragma once\n'
         f'#define stock_scroll_done ((int (*)(void *, void *))0x{SCROLL_DONE:x}u)\n')
 
-
 def j(addr): return 0x08000000 | (addr >> 2)
 def check(cond, msg):
     if not cond: raise ValueError(msg)
 def check_pins(buf, pins): modlib.check_pins(buf, pins, fileoff)
-
 
 def segments(b):
     phoff = struct.unpack_from('<I', b, 28)[0]
@@ -1000,12 +986,10 @@ def segments(b):
     check(size == 32, 'unexpected program header size')
     return [(phoff + i * size, struct.unpack_from('<8I', b, phoff + i * size)) for i in range(num)]
 
-
 def fileoff(b, a):
     for _, (t, o, v, _, f, _, _, _) in segments(b):
         if t == 1 and v <= a < v + f: return o + a - v
     raise ValueError(f'unmapped address {a:#x}')
-
 
 def dynsym(path):
     out = {}
@@ -1015,7 +999,6 @@ def dynsym(path):
         for s in sec.iter_symbols():
             if s['st_value'] and s.name: out.setdefault(s.name, s['st_value'])
     return out
-
 
 def got_slots(path, names):
     """Absolute GOT slot address for each wanted imported libc function."""
@@ -1033,7 +1016,6 @@ def got_slots(path, names):
     check(not missing, f'libc not imported by demo: {sorted(missing)}')
     return slot
 
-
 def check_libcstl_bytes(data):
     """The pins on the bytes of libcstl (the tests hand it a doctored copy): the three symbols' offsets and the words of deque_size and deque_pop_back, in a text that is mapped at its file offsets."""
     elf = ELFFile(io.BytesIO(data))
@@ -1044,7 +1026,6 @@ def check_libcstl_bytes(data):
     check(struct.unpack_from('<8I', data, CSTL_SIZE) == CSTL_SIZE_WORDS, 'libcstl: deque_size words differ from the pin')
     check(struct.unpack_from('<6I', data, CSTL_POP) == CSTL_POP_WORDS, 'libcstl: deque_pop_back words differ from the pin')
     check(syms.get('deque_swap') == CSTL_SWAP and sha(data[CSTL_SWAP:CSTL_SWAP + CSTL_SWAP_LEN]) == CSTL_SWAP_SHA, 'libcstl: deque_swap moved or differs from the pin (the deque_t layout ll_swap repeats)')
-
 
 def check_gpio_lib_bytes(data):
     """The pins on the bytes of libhardware2 (the tests hand it a doctored copy): gpio_open / gpio_get_value and the words that give the open flags and the ioctl request."""
@@ -1057,7 +1038,6 @@ def check_gpio_lib_bytes(data):
         check(struct.unpack_from('<I', data, at)[0] == word, f'libhardware2: {what} differs from the pin')
     check(b'/dev/gpio\0' in data, 'libhardware2: /dev/gpio is gone')
 
-
 def check_gpio_lib(demo_path):
     """The GPIO read of External power (patch/power.c): libhardware2's words and demo's "PD17" string are the pinned ones."""
     root = pathlib.Path(demo_path).parents[2]
@@ -1067,13 +1047,11 @@ def check_gpio_lib(demo_path):
     image = pathlib.Path(demo_path).read_bytes()
     check(image[fileoff(image, GPIO_NAME_ADDR):][:5] == b'PD17\0', 'demo: the "PD17" string usb_detect passes moved')
 
-
 def check_lcl_tables(image):
     """loadLocalClassList's two jump tables are the pinned cases (LCL_TABLES): the proof of which classes end at the show list."""
     for at, cases in LCL_TABLES:
         got = tuple((w + GP) & 0xffffffff for w in struct.unpack_from(f'<{len(cases)}I', image, fileoff(image, at)))
         check(got == cases, f'loadLocalClassList: the jump table at {at:#x} differs from the pin')
-
 
 def check_libcstl(demo_path):
     """Clear's library: demo needs libcstl.so.2, which is the pinned file (SHA-256, symbols, words). Returns demo's image end (the first address above its segments, page aligned): a resolved
@@ -1091,7 +1069,6 @@ def check_libcstl(demo_path):
     check(pathlib.Path(LIBCSTL_LINK).name in needed, 'demo no longer needs libcstl.so.2')
     return (end + 0xfff) & ~0xfff
 
-
 def check_libtag_c_bytes(data):
     """The pins on the bytes of libtag_c (the tests hand it a doctored copy): the four calls' offsets and first words, in a text that is mapped at its file offsets."""
     elf = ELFFile(io.BytesIO(data))
@@ -1101,7 +1078,6 @@ def check_libtag_c_bytes(data):
         check(syms.get(name) == at, f'libtag_c: {name} moved')
         check(load['p_vaddr'] == load['p_offset'] == 0 and load['p_filesz'] > at + 4 * len(words), 'libtag_c: the first segment is not the text at its file offsets')
         check(struct.unpack_from(f'<{len(words)}I', data, at) == words, f'libtag_c: {name} words differ from the pin')
-
 
 def check_libtag_c(demo_path):
     """The sort tags' library: demo needs libtag_c.so.2, which is the pinned file."""
@@ -1114,7 +1090,6 @@ def check_libtag_c(demo_path):
     with open(demo_path, 'rb') as f:
         needed = [t.needed for t in ELFFile(f).get_section_by_name('.dynamic').iter_tags() if t.entry.d_tag == 'DT_NEEDED']
     check(pathlib.Path(LIBTAGC_LINK).name in needed, 'demo no longer needs libtag_c.so.2')
-
 
 def gen_stock_h(out, demo_path):
     syms = dynsym(demo_path)
@@ -1214,11 +1189,6 @@ def gen_stock_h(out, demo_path):
     h.append(f'#define POD_LIB_BASE {PST.layout([pod_pages.PEQLIB_DOWNLOAD])[1]}')   # the Presets page's column with no file: the top and end spacers and the download row (patch/peqlib.c)
     h.append(f'#define POD_LIB_HDR {PST.HDR_H}')
     h.append(f'#define POD_LIB_ROW {PST.LIB_ROW_H}')
-    # the Songs rail's alignment, from the tree's own font (tools/pod_ui.py rail_metrics): twice the cap ink's centre within an item, and each letter's rect shift
-    font_path = os.path.join(os.path.dirname(os.path.dirname(demo_path)), 'assets/default/raw/fonts/default.ttf')
-    ink2, dx = pod_ui.rail_metrics(font_path)
-    h.append(f'#define SG_RAIL_INK2 {ink2}')
-    h.append('#define SG_RAIL_DX {' + ', '.join(str(d) for d in dx) + '}   /* "#", A..Z */')
     h.append('extern int shuffle_play(int);')
     (out / 'stock.h').write_text('\n'.join(h) + '\n')
     # The page and row tables, included by patch/m1plus.c alone.
@@ -1364,7 +1334,6 @@ def gen_stock_h(out, demo_path):
     (out / 'acts.h').write_text('\n'.join(a) + '\n')
     return slots
 
-
 def gen_asm(out, slots):
     # $gp-restoring trampoline that resumes the stock dispatcher past its 3-word PIC prologue.
     asm = ['.set noreorder', '.text',
@@ -1443,9 +1412,7 @@ def gen_asm(out, slots):
             '.globl sqrt', '.set sqrt, pod_lib_sqrt']   # __builtin_sqrt's call for a negative argument (errno), patch/peq.c
     (out / 'pod_asm.S').write_text('\n'.join(asm) + '\n')
 
-
 def run(*args): subprocess.run([str(a) for a in args], check=True)
-
 
 def symbols_elf(path):
     out = {}
@@ -1456,7 +1423,6 @@ def symbols_elf(path):
             try: out[f[7]] = int(f[1], 16)
             except ValueError: pass
     return out
-
 
 def compile_payload(out, demo_path, tag=TAG):
     import workflow
@@ -1554,7 +1520,6 @@ def compile_payload(out, demo_path, tag=TAG):
                 check(not any(payload[off:off + scratch]), '.scratch must start zeroed')
     return ps, payload, scratch
 
-
 def append_payload(image, payload, base):
     """Rewrite demo's final PT_NULL header into a file-backed PT_LOAD (RWX) mapping payload at base."""
     segs = segments(image)
@@ -1567,7 +1532,6 @@ def append_payload(image, payload, base):
     struct.pack_into('<8I', image, nulls[0][0], 1, off, base, base, len(payload), len(payload), 7, 0x10000)
     return off
 
-
 # The library rows (patch/rows.c): pinned call-site and immediate
 # edits of the stock row constructors, listed in patch/rows.json. Not hooks: no prologue changes;
 # the one hook stays HOME_CLICK.
@@ -1576,11 +1540,9 @@ JALR_T9 = 0x0320f809
 ROW_LAYOUT_STRINGS = {0x7494dc: b'default(r=1,c=0,x=12,s=8)\0', 0x7496e4: b'default(r=1,c=0,x=0,s=8)\0'}
 DEFAULT_LAYOUT_VTABLE, DEFAULT_LAYOUT_FN = 0x908fb4, 0x63e644   # patch/offsets.inc (patch/rows.c copies it)
 
-
 def jal(addr, at):
     check((addr & 0xf0000000) == ((at + 4) & 0xf0000000) and addr % 4 == 0, f'{at:#x}: jal target out of range')
     return 0x0c000000 | ((addr >> 2) & 0x03ffffff)
-
 
 def patch_rows(image, ps):
     """Apply patch/rows.json to image (bytearray) in place; every word checked first. Returns the
@@ -1628,7 +1590,6 @@ def patch_rows(image, ps):
         struct.pack_into('<I', image, fileoff(image, a), new)
     return [[hex(a), hex(old), hex(new), kind] for a, old, new, kind in edits]
 
-
 def hook(patched, addr, prologue_pinned, target, what):
     """Overwrite the 3-word PIC prologue at addr with `j target; nop`, after checking it and the
     $gp it computes."""
@@ -1640,7 +1601,6 @@ def hook(patched, addr, prologue_pinned, target, what):
     check(gp == GP, f'{what} GOT base {gp:#x} != {GP:#x}')
     struct.pack_into('<II', patched, off, j(target), 0)
 
-
 def patch_scroll(image, ps, payload_len, demo_path):
     """List gestures: check every pinned word and the vtable symbol, then write m1plus_scroll_event into the (empty)
     on_event_before_children slot of g_scroll_view_vtable. Returns [slot address, old, new]."""
@@ -1650,7 +1610,6 @@ def patch_scroll(image, ps, payload_len, demo_path):
     check_pins(image, SCROLL_PINS)
     struct.pack_into('<I', image, fileoff(image, SCROLL_SLOT), target)
     return [hex(SCROLL_SLOT), '0x0', hex(target)]
-
 
 def patch_timezones(image, ps, payload_len):
     """Time zones (docs/modules/datetime.md): check every pinned word, then the select_timezone hook, the saved-index clamp, the row count and limit, and the picker's two call sites."""
@@ -1663,7 +1622,6 @@ def patch_timezones(image, ps, payload_len):
     hook(image, timezones.SELECT, timezones.SELECT_PROLOGUE, ps['tz_select'], 'select_timezone')
     for a, _, new, _ in edits:
         struct.pack_into('<I', image, fileoff(image, a), new)
-
 
 def patch_demo(raw, payload, ps, demo_path):
     patched = bytearray(raw)
@@ -1818,7 +1776,6 @@ def patch_demo(raw, payload, ps, demo_path):
     seg_off = append_payload(patched, payload, BASE)
     return bytes(patched), seg_off, edits, scroll
 
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('workdir')
@@ -1902,6 +1859,5 @@ def main():
     print(f'  rows: {len(edits)} pinned edits ({kinds["immediate"]} immediates, {kinds["call"]} row-layout '
           f'calls -> compact_set_row_layout @ {ps["compact_set_row_layout"]:#x}, {kinds["nop"]} rebind resizes nopped)')
     for rel, n in assets: print(f'  asset {rel} ({n} bytes)')
-
 
 if __name__ == '__main__': main()

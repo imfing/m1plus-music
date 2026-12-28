@@ -3,12 +3,8 @@
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  *
- * No stock function is hooked. The shelf is a widget of the menu's own asset (ui/m1plus_menu.bin, tools/pod_ui.py shelf(): pod_shelf, a
- * view that follows the last shown row (Settings) in the list's scroll view, hidden and insensitive; at its top the section header pod_sh_head, a stock
- * hscroll_label with the translation of "Recently Played" (the stock paint draws it, language included; it is insensitive, so a touch
- * on it falls to the shelf, which has no tile there), and two hidden labels that carry the two text styles of the tiles);
- * patch/home.c calls recent_start for the Home instance only (the menu opened from the grid icon never gets a shelf). Everything here
- * runs from the shelf's and the menu window's events and one page-scoped timer.
+ * No stock function is hooked. LVGL Home (patch/lvhome.c, patch/lvgl/lvhom.c) draws the shelf from recent_home and recent_home_pic; everything here
+ * runs from the Home window's events and one page-scoped timer, started by recent_start.
  *
  * Recording. recent_note(track) is called by the places that already see the playing track on a timer: the mini player bar's tick
  * (patch/minibar.c, the Home menu in front) and Now Playing's tick (patch/nowplaying.c). The album's IDENTITY is its title, ASCII case
@@ -21,20 +17,12 @@
  * The cover key is the Cover Flow cache key of the album ROW (rc_resolve loads the stock album list: only from the menu's to-foreground at
  * least RC_RESOLVE_MS after the menu opened, one entry each); until then the playing track's.
  *
- * The shelf. recent_start looks the widgets up, registers EVT_DESTROY / EVT_WINDOW_TO_BG / EVT_WINDOW_TO_FG on the window and the
- * shelf's EVT_AFTER_PAINT, pointer events and the list's EVT_SCROLL, arms a one-shot RC_FIRST_MS later and, when the list holds an
- * album and the Settings > Home Screen switch (SHELF_FILE) is on, sizes the shelf (ceil(albums / 2) rows of covers) and shows it (menu_shelf in patch/menu.c: visible and sensitive together, virtual_h grows). Any widget missing, any registration
- * or the timer failing: nothing is shown or moved, the menu is as it was. The menu's first paint decodes nothing.
- *   cells    the Albums grid's (patch/grid.c, the GRID_* geometry): cell i shows entry i, GRID_COVER px covers with GRID_R px rounded corners in
- *            the bitmap's own alpha (the Albums page's are square), the album and artist cut with an ellipsis once, a shared placeholder.
- *   decode   ONE cover per RC_TICK_MS tick on the page's timer, only once the shelf is in view or within one row of the viewport's bottom
- *            (rc_near: the shelf is at the foot of the list; the list's EVT_SCROLL and the to-foreground re-check it); paint never decodes.
+ * The shelf shows when the list holds an album and the Settings > Home Screen switch (SHELF_FILE) is on.
+ *   cells    cell i shows entry i, a GRID_COVER px cover with GRID_R px rounded corners in the bitmap's own alpha, a shared placeholder.
+ *   decode   ONE cover per RC_TICK_MS tick on the page's timer, the first RC_FIRST_MS after the menu opened; paint never decodes.
  *   refresh  EVT_WINDOW_TO_FG reads the file and the switch again and redoes only the tiles whose album changed (a tile that moved to another
  *            cell keeps its cover); the mini bar's tick calls recent_refresh when it recorded a new album under a menu in front.
- *   touch    a cell is its cover and its two lines (grid_cell_at); a press that begins on one and is released closer than RC_TAP_PX to it on
- *            both axes, on the same cell, opens that album; the scroll view takes every drag and the shelf never consumes an event. A press that
- *            stopped a coasting list never reaches the shelf (patch/scroll.c).
- *   open     on a tap only: the stock album list is loaded and copied (cc_albums), the row found by the cover key, else the title, else the
+ *   open     the stock album list is loaded and copied (cc_albums), the row found by the cover key, else the title, else the
  *            recorded track path, and opened through the Albums grid's sequence (cc_open_album). Not found: nothing happens.
  */
 #include "offsets.inc"
@@ -298,7 +286,7 @@ static const ent_t *rc_ent(unsigned key) {
 static int rc_cells(void) { return rc.n < SH_TILES ? (int)rc.n : SH_TILES; }
 
 /* The tiles for the first SH_TILES albums of the list. A tile whose album (and cover key) moved to another place keeps its cover; the
- * others are made again (grid_set: texts and key; a tick makes the cover); a tile whose cover was only the placeholder tries again when its
+ * others are made again (its key; a tick makes the cover); a tile whose cover was only the placeholder tries again when its
  * cache file exists now. */
 static void rc_tiles(void) {
     grid_tile_t old[SH_TILES];
@@ -318,7 +306,7 @@ static void rc_tiles(void) {
                 if (old[j].art == 2 && cc_url(url, e->ckey)) rc.g.tiles[i].art = 0; /* the cover exists now */
                 break;
             }
-        if (j == SH_TILES) grid_set(&rc.g.tiles[i], e->album, e->artist, e->ckey);
+        if (j == SH_TILES) rc.g.tiles[i].ckey = e->ckey;
         rc.g.tiles[i].album = (int)i + 1;
         rc.id[i] = e->key;
     }

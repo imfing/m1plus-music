@@ -94,7 +94,7 @@ def content(s, title, rows, select=None, playing=(), covers=False):
 
 
 def card(s, im, current=0, rev=False, pin='Pin Folder'):
-    """The \"...\" card (patch/viewsort.c, patch/folders.c): the scrim's dim, then Select and Pin Folder / Unpin Folder (the level's folder can be pinned: `pin` its word, None for a card without it) above Name, Date Modified and Type
+    """The \"...\" card (patch/folders.c): the scrim's dim, then Select and Pin Folder / Unpin Folder (the level's folder can be pinned: `pin` its word, None for a card without it) above Name, Date Modified and Type
     in vs_glass5 (vs_glass4 without the pin row), a tick on `current` with its direction line under the label."""
     im.alpha_composite(Image.new('RGBA', im.size, (0, 0, 0, 0x82)))
     sub = PS.tr(s, ('Oldest First' if rev else 'Newest First') if current == 1 else ('Z–A' if rev else 'A–Z'))

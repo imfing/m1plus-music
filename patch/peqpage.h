@@ -19,7 +19,6 @@ void peq_renamed(const char *from, const char *to);
 const char *peq_curve_key(int curve);
 int peq_playing_name(char *buf, unsigned size);
 void peq_shown(char *out, unsigned size, const char *file);
-void peq_label_colors(void *w, const char *rgb);
 void pp_gain(char *out, unsigned size, double g, int plus);
 void pp_freq(char *out, unsigned size, double f);
 void pp_qtext(char *out, unsigned size, double q);

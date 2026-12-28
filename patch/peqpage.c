@@ -75,13 +75,6 @@ __attribute__((noinline)) void pp_line(char *out, unsigned size, const peq_band 
     snprintf(out, size, "%s" DOT "Q %s%s", kind, q, b->enabled == 2 ? DOT "L" : b->enabled == 3 ? DOT "R" : "");
 }
 
-void peq_label_colors(void *w, const char *rgb) {
-    static const char *const prop[3] = {"style:normal:text_color", "style:disable:text_color",
-                                        "style:focused:text_color"};
-    int s;
-    for (s = 0; s < 3; ++s) widget_set_prop_str(w, prop[s], rgb);
-}
-
 /* The bands that play, in frequency order (OFF filters go). Where band `follow` is now, -1 if it went. */
 int peq_tidy(peq_preset *p, int follow) {
     int i, k, n = 0, at = -1;

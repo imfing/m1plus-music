@@ -112,7 +112,6 @@ int bk_hdr_btn(const bk_t *s); /* HB_* */
 void bk_play_text(const bk_t *s, char *out, unsigned size);
 void *bk_play_queue(const bk_t *s, int from, int again);
 void bk_play(const bk_t *s, int from, int again);
-void bk_resume(const bk_t *s);
 void bk_mark_book(const bk_t *s, int done);
 const char *bk_speed_word(unsigned hash);
 void bk_speed_cycle(unsigned hash);

@@ -2,8 +2,8 @@
 
 **Sources:** `patch/pcmodel.c` / `podcasts.h` (model, resume, speed, order), `patch/podcasts.c`
 (shared helpers, entries, settings), `patch/lvpods.c` (LVGL page, all levels), `patch/pcnet.c` / `curlopts.h` (network worker), `patch/pcregion.c`, `patch/pcfeed.c`
-/ `pcjson.c` (feed and JSON parsing), `patch/pccover.c` / `pcpng.c` (covers), `patch/pcdetail.c` /
-`pcnotes.c` / `pcwrap.c` (episode date/paragraph helpers, notes),
+/ `pcjson.c` (feed and JSON parsing), `patch/pccover.c` / `pcpng.c` (covers), `patch/pcnotes.c`
+(notes), `patch/pcdetail.h` (episode page layout),
 `tools/pod_ui.py`, `tools/pod_show.py` (layout model), `tools/pcregion.py`.
 
 Local episodes, subscriptions, downloads, directory search, Discover charts, episode notes and

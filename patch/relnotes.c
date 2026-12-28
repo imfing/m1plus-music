@@ -15,22 +15,6 @@
 int cardrun_log(char *out, unsigned cap);
 int cardrun_src(char *out, unsigned cap);
 
-int relnotes_open(const char *tag, const char *notes) {
-    char head[128];
-    const char *tpl = TR("Version %s");
-    unsigned o = 0;
-    if (!notes || !notes[0]) return -1;
-    while (*tpl && o + 1 < sizeof head) {
-        if (tpl[0] == '%' && tpl[1] == 's') {
-            tpl += 2;
-            while (*tag && o + 1 < sizeof head) head[o++] = *tag++;
-        } else
-            head[o++] = *tpl++;
-    }
-    head[o] = 0;
-    return lvtext_open(TR("Release Notes"), head, notes, 0);
-}
-
 int lockinfo_open(void) {
     char text[3 * 240 + 4];
     snprintf(text, sizeof text, "%s\n\n%s\n\n%s",

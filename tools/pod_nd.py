@@ -106,7 +106,7 @@ def build(page):
     dl.set(*pod_i18n.text_prop('Downloaded'))
     root.children.append(dl)
     scrim, card = view_sort_card(sort_keys=('Name',) * len(VS_SORT_KEYS), act_keys=('Sync Now', 'Server Settings'), act_glyphs=('pod_ic_vsrefresh', 'pod_ic_vsserver'))
-    root.children.extend((scrim, card))   # last: above everything (the "..." card; vs_bind offers the two action rows, Server Settings alone with no server saved)
+    root.children.extend((scrim, card))   # last: above everything (the "..." card)
     return root
 
 
@@ -134,7 +134,7 @@ def build_folders(page):
     root.children.append(lv)
     root.children.append(nav_fade(shown=False))   # patch/ndfolders.c shows it while yoffset > 0
     root.children.append(hidden(label('label_status', 10, room_y(30), SCREEN_W - 20, 30, '', 20, HINT_RGB)))
-    root.children.append(hidden(wf_image('nf_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))   # ls_spin under the large title
+    root.children.append(hidden(wf_image('nf_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))   # the spinner under the large title
     root.children += style_labels((('label_row_title', LIST_TITLE_PX, INK_RGB),))
     root.children.extend(azlist_labels())
     root.children.extend(azlist_rail())

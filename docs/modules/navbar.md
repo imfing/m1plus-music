@@ -1,7 +1,7 @@
 # Navbars: one reference, every page on it
 
 **Sources:** `tools/pod_ui.py` (`navbar()`, `nav_fade`), `tools/mod_icons.py` (`glass_piece`, `capsule_piece`),
-`tools/mod_ipodrows.py`, `tools/mod_polish.py`, `patch/rows.json`, `patch/common.c` (`m1_title_gone`).
+`tools/mod_ipodrows.py`, `tools/mod_polish.py`, `patch/rows.json`, `patch/lvgl/lvlist.c` (`collapse_at`).
 
 Goal: moving between pages never makes the Back arrow, the title or the right-hand icons jump. The reference is the M1+ Music pages' navbar
 (`tools/pod_ui.py` `navbar()`, window coordinates inside the 50 px bar):
@@ -87,7 +87,14 @@ the stock builder), USB mode (its Back and DAC settings are the glass discs on t
 
 ## Small titles
 
-Every page with a large heading (Songs and its lists incl. Recently Added, Artists, Genres, Composers, Folders, Radio, Podcasts' Shows / Downloads / Subscriptions / Saved) shows the navbar's small title by one rule, `m1_title_gone(off, head)` (`patch/common.c`): once the scroll offset reaches `SG_COLLAPSE` (46); a page whose heading is a header's name passes its threshold (a playlist `PH_COLLAPSE` 204, a podcast show `hdr->collapse`). `m1_title_set` shows or hides the label. The large title is `SG_TITLE_X` 12, `SG_TITLE_W` 296 wide, 32 px, on every page. The small title runs from `NAV_TITLE_X` 58 to the leftmost button and is always cut with an ellipsis (`az_fit`), never hidden for width. Each page adds its own conditions (select mode, empty list, no scroll events).
+On lists with a large heading, `collapse_at` in `patch/lvgl/lvlist.c` sets the scroll offset at which the
+small navbar title appears. The usual threshold is `SG_COLLAPSE` (46 px). Cover and artist headers have
+their own thresholds. The large title starts at `SG_TITLE_X` (12 px) and spans `SG_TITLE_W` (296 px)
+in 32 px type.
+
+`put_title` gives the small title the space from `NAV_TITLE_X` (58 px) to the leftmost button.
+It calls `lvu_fit` with 20 px type and 4 px of spare width to ellipsize long titles. In select mode
+the selection title takes its place.
 
 ## Glass navbars on our pages
 
@@ -107,7 +114,7 @@ actions as **one glass capsule on main's slots**, a soft fade under the bar. Not
 | A genre's songs, a playlist's songs | Select 214 (left cap `pod_nav_selectl`, `btn_select`: select mode at once, no card), Now Playing 260 (right cap): a capsule of two, glass 223 .. 311; the title ends at 214 |
 | Songs, an artist's songs | Cover Flow 168 (left cap `pod_nav_coverflow`, shown at run time), Select 214 (middle `pod_nav_select`, `btn_select`, set at run time; the Albums page's "..." place), Now Playing 260: the Albums page's capsule; the title ends at 168 |
 | Artists, Genres, Composers | "..." 214 (left cap `pod_nav_more`, opens the card of [artists](artists.md)), Now Playing 260 (right cap `ah_nav_play`); the small title runs 58 to 214 |
-| Radio (`m1plus_radio`), the online station lists (Top Stations, a country's, a genre's) | Search 168 (left cap `pod_nav_search`, moved from 214 at run time), grid / list toggle 214 (middle, `pod_nav_grid` / `pod_nav_list`), Now Playing 260 (right cap); My Stations and Recently Played: "..." alone at 214 (left cap `pod_nav_more`; its floating card holds the actions and Grid / List), Now Playing 260; other levels: Search 214, Now Playing 260; the search page's results: toggle 214 as the left cap (`pod_nav_gridl` / `pod_nav_listl`) and Now Playing (`docs/modules/radio.md`) |
+| Radio (`m1plus_radio`), the online station lists (Top Stations, a country's, a genre's) | Search 168 (left cap `pod_nav_search`, moved from 214 at run time), grid / list toggle 214 (middle, `pod_nav_grid` / `pod_nav_list`), Now Playing 260 (right cap); My Stations and Recently Played: "..." alone at 214 (left cap `pod_nav_more`; its floating card holds the actions and Grid / List), Now Playing 260; other levels: Search 214, Now Playing 260; the search page's results: toggle 214 as the left cap and Now Playing (`docs/modules/radio.md`) |
 | Extras (`m1plus_extras`) | Settings 214 (left cap `pod_nav_settings`, Lucide `sliders-horizontal`; opens the Settings page), Now Playing 260 (right cap): glass 223 .. 311; the title ends at 214. Settings > Extras and the other pages have no button. The Navidrome root (`m1plus_ndroot`, docs/modules/subsonic.md) has [Search 168 (`pod_nav_search`, hidden until a server is saved and the source searches) | "..." 214 (`pod_nav_moremid`; `pod_nav_more` as the left cap without Search) | Now Playing]: the "..." card holds Sync Now and Server Settings |
 | Genres, Composers (the Artists page on another class) | the switch is hidden (`visible=false` and `sensitive=false`) and Now Playing, which the asset builds as the capsule's right cap, is set at run time to the glass disc `ah_nav_np` (`_down` pressed), as on every page with no toggle; the title ends at 214 |
 | Cover Flow | main page and a composer's page: Now Playing disc `ah_nav_np` at 260 (glass 269 .. 311). An artist page with songs: the capsule Songs (`btn_songs`, Lucide `list`, left cap, x 214) \| Now Playing (`ah_nav_play` set at run time), glass 223 .. 311, the Artists page's shape |

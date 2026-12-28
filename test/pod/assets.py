@@ -4,10 +4,8 @@ from harness import *   # noqa: F401,F403  (test/patch.py initialises the harnes
 
 DARK = ('#000000', '#1C1C1E', '#2A2A2A', '#00000000')
 
-
 def is_dark(c): return c in DARK or (len(c) >= 7 and int(c[1:3], 16) < 0x40 and int(c[3:5], 16) < 0x40 and int(c[5:7], 16) < 0x40)
 def is_light(c): return len(c) >= 7 and min(int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)) >= 0xa0
-
 
 def run(ctx):
     expect = ctx.expect
@@ -102,7 +100,8 @@ def run(ctx):
     expect(not differ and len(tabler) > 100, f'{len(tabler)} replaced images are the committed PNGs (differ: {differ[:3]})')
     expect(all(open(os.path.join(img_dir, n + '.png'), 'rb').read() == png for n, png in own.items() if n in names) or not set(own) & set(names),
            'the status bar battery images are battery_art.png(STATUS)')
-    added = mod_icons.pod_names()
+    added = [n for n in mod_icons.pod_names() if n not in mod_icons.PREVIEW_ONLY]
+    expect(not [n for n in mod_icons.PREVIEW_ONLY if os.path.exists(os.path.join(img_dir, n + '.png'))], 'the images only the previews draw are not in the package')
     expect(all(open(os.path.join(img_dir, n + '.png'), 'rb').read() == open(os.path.join(mod_icons.PNG, n + '.png'), 'rb').read() for n in added),
            f'the {len(added)} M1+ Music row icons are added from the committed PNGs')
     used = set()

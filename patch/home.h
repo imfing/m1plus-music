@@ -279,20 +279,12 @@ extern int pod_open_psmaxvol(
     void); /* patch/m1plus.c: open_page(POD_PSMAXVOL_PAGE), the Max Volume slider page; 0 once its window is up */
 extern int
 pod_open_psvolume(void); /* patch/m1plus.c: open_page(POD_PSVOLUME_PAGE), Volume & Sound; 0 once its window is up */
-extern int
-pod_open_plcover(void); /* patch/m1plus.c: open_page(POD_PLCOVER_PAGE) (patch/plcpage.c); 0 once its window is up */
 extern int pod_open_volume(void); /* patch/m1plus.c: open_page(POD_VOLUME_PAGE); 0 once its window is up */
-extern int pod_open_lsrank(
-    void); /* patch/m1plus.c: open_page(POD_LSRANK_PAGE), Listening Stats' ranking (patch/lspage.c); 0 once its window is up */
 extern void *
 pd_window_open(const char *asset); /* patch/pulldown.c: window_open, the page in front recorded as the opener */
 extern int pod_open_wifitransfer(void); /* patch/m1plus.c: open_page(POD_WIFITRANSFER_PAGE); 0 once its window is up */
 extern int pod_open_sleeptimer(void); /* patch/m1plus.c: open_page(POD_SLEEPTIMER_PAGE); 0 once its window is up */
-extern int pod_open_btcodec(
-    void); /* patch/m1plus.c: open_page(POD_BTCODEC_PAGE), the Audio Codec picker; 0 once its window is up */
 extern int pod_open_playset(void); /* patch/m1plus.c: open_page(POD_PLAYSET_PAGE); 0 once its window is up */
-extern int pod_open_peqlib(void); /* patch/m1plus.c: open_page(POD_PEQLIB_PAGE) */
-extern int pod_open_peqpage(void); /* patch/m1plus.c: open_page(POD_PEQP_PAGE) */
 extern int pod_confirm_code(
     const char
         *text); /* patch/m1plus.c: the stock confirm dialog's raw result (CONFIRM_YES 0xa, btn_cancel 4, else 0) */

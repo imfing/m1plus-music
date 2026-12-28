@@ -10,9 +10,8 @@ in a 320 px popup) wherever we use it, and types English, French (AZERTY) and Ch
 Settings > General > Keyboards. LVGL pages embed the pure-LVGL keyboard (`lvkb_*` in `patch/lvkb.c`
 + `patch/lvgl/lvkb.c`, [lvgl](lvgl.md#keyboard-and-search)) matching `patch/keyboard.h` proportions,
 native Dark/Light palettes, accent strip, spacebar caret trackpad and stock Google Pinyin candidates;
-`patch/keyboard.c` (AWTK widgets) remains for standalone `keyboard_open` callers (Playlists New /
-Rename), Tidal Search ([tidalkb](tidalkb.md)) and AWTK fallback pages. No hook, no new import, no
-thread.
+`patch/keyboard.c` (AWTK widgets) remains only for Tidal Search, whose stock page hosts its pad
+([tidalkb](tidalkb.md)). No hook, no new import, no thread.
 
 ## Layout
 
@@ -224,49 +223,43 @@ else initialised is used as it is and left open.
 
 ## API
 
+### LVGL pages
+
+A page embeds the keyboard by filling an `lvk_cfg` with `lvkb_config(cfg, hint, action word, max bytes,
+flags)` and reads it with `lvkb_text`, `lvkb_set_text`, `lvkb_show`, `lvkb_shown` (`patch/lvhost.h`).
+
 ```c
-int keyboard_open(const char *title, const char *placeholder, const char *initial,
-                  kb_done_fn on_done, kb_cancel_fn on_cancel, unsigned flags);   /* patch/keyboard.h */
-int keyboard_busy(void);
+int lvkb_prompt_open(const char *title, const char *hint, const char *initial,
+                     const char *done_word, int max_len, kb_done_fn done);   /* patch/lvkb.c */
 ```
 
-`title` and `placeholder` are UTF-8 and already translated; NULL keeps the page's title or no hint.
-Search (action key) with a non-empty trimmed text calls `navigator_back()` then `on_done(text)`;
-an empty text does nothing and the page stays. Back (navbar or hardware) calls `on_cancel()`
-(hardware Back: from the destroy event). Callbacks run on the UI thread with the page closing: use
-only what they are given. One keyboard at a time: `keyboard_open` returns -1 while a previous page
-is not destroyed (also from a callback) or when the asset is not ours; `keyboard_busy()` tells
-which. Callers need nothing for Chinese.
+`lvkb_prompt_open` is the one-field page for a name (`title`, `hint` already translated). Done with a
+non-empty trimmed text closes the page, then calls `done(text)`; an empty text does nothing and the
+key is dimmed. Back closes it without a call. -1 while a prompt is already open, or when the page
+does not open.
 
 | Flag | Effect |
 |---|---|
-| `KB_LONG` (4) | text limit 255 bytes instead of 63 (a feed address) |
-| `KB_DONE` (2) | the action key reads **Done**; a name entry: `kb_capsule` (fill, magnifier) is hidden, `kb_card` (the Sign In card's one 48 px row at y 56, as Radio's Add by URL) is shown and `kb_name_row` moves the field onto it (text at x 24, 6 px down, text room 232, clear button at the row's right end); `KB_NAME_*` in `keyboard.h` mirror `NAME_*` in `tools/pod_keyboard.py` |
 | `KB_PASSWORD` (8) | see below |
-| `KB_LITERAL` | plain text, capital start, clear button, spaces typed as pressed |
+| `KB_LITERAL` (16) | plain text, capital start, clear button, spaces typed as pressed |
+| `LVK_NOMASK` (32) | with `KB_PASSWORD`: its layer and case rules, the text shown (a URL, a revealed password) |
 
-### Embedded in another page
+### In a stock page
 
-A page can host the pad on its own window so nothing opens or closes while the user types. The code
-is shared: `keyboard_open` is `kb_init` (widgets by name, bindings, layers, first page) plus a page's
-own window, title, Back and destroy handler. The asset side is `keyboard_pad_widgets()` in
-`tools/pod_ui.py` (pad, strip, pop-up), byte for byte equal in the keyboard page and every host.
+`patch/keyboard.c` puts the pad on an AWTK window's own widgets. The asset side is
+`keyboard_pad_widgets()` in `tools/pod_ui.py` (pad, strip, pop-up).
 
 ```c
 int  keyboard_attach(void *win, const char *placeholder, int text_x, int text_w, int caret_y,
                      unsigned flags, kb_change_fn on_change, kb_go_fn on_go);
 void keyboard_detach(void);          /* the page's destroy event */
+void keyboard_set_max(unsigned bytes);   /* the field's limit instead of KB_MAX */
 void keyboard_show(int on);          /* pad and strip shown or hidden; held key and pop-up let go */
 int  keyboard_shown(void);
-void keyboard_set_mask(int on);      /* password field: one dot a character */
-void keyboard_set_clear(const char *leave);  /* clear button leaves this text ("" = nothing), shown while
-                                                the field differs from it; NULL = no button */
-void keyboard_set_go(const char *key, int enabled);   /* action key label and whether it works */
 void keyboard_go(void);              /* the action key as if pressed */
 const char *keyboard_text(void);
-int  keyboard_refocus(placeholder, text_w, flags, text, on_change, on_go);
-int  keyboard_park(void);            /* set the embedded keyboard aside: keyboard_open works (0) */
-void keyboard_unpark(void);          /* put it back once no keyboard page is up */
+void keyboard_set_text(const char *s);
+int  keyboard_busy(void);            /* a keyboard is attached */
 ```
 
 - The pad starts shown. The host window holds `kb_pad`, `kb_strip`, `kb_stem`, `kb_pop` and a field (`kb_field`, `kb_mag`,
@@ -275,14 +268,7 @@ void keyboard_unpark(void);          /* put it back once no keyboard page is up 
 - `on_change(text)` runs at the end of every refresh, so also when a layer or page switch refreshes
   the field (the caller ignores a repeat). A candidate still being composed is not in it.
 - The action key commits what is pending and calls `on_go`; no page closes and there is no cancel.
-- `keyboard_open` and `keyboard_attach` refuse while either exists; `keyboard_detach` frees it.
-- `keyboard_park` (the Add to Playlist picker over Search, [picker](picker.md)) copies the embedded state and the Chinese layer's aside and clears them, so a
-  keyboard page can open over a page above the host. A held key, a pop-up and a pinyin composition are dropped first; an open engine stays open (a keyboard
-  page's layer uses it without owning it). `keyboard_unpark` restores the copy only when no keyboard is up. The host's `keyboard_detach` while it is aside
-  drops the copy, and closes the engine it owned, or hands it to a keyboard page that is using it.
-- `keyboard_refocus` (-1 when no embedded keyboard exists) lets another field of the same page take the pad: widgets and bindings stay; the
-  flags, text room, placeholder, text and callbacks are replaced; pending composition, held key and
-  pop-up are dropped; layers and first page are chosen again. An open Chinese engine stays open.
+- One at a time: `keyboard_attach` returns -1 while a keyboard is attached; `keyboard_detach` frees it.
 
 ### Password mode
 
@@ -290,19 +276,19 @@ void keyboard_unpark(void);          /* put it back once no keyboard page is up 
 (no language key, no strip, no engine); the letter page starts lowercase and an emptied field never turns capitals on;
 space is typed anywhere; the text is returned untrimmed; no clear button (the page has an eye); at
 most `KB_PASS_MAX` 127 bytes. The field is masked by the keyboard (one `•` per character, caret
-measured on what is shown), so the host renders nothing. `keyboard_set_go(key, 0)` dims the action
-key and makes it insensitive; a touch the gap rule resolves to it does nothing.
+measured on what is shown), so the host renders nothing.
 
 ### Consumers
 
 | Consumer | Use |
 |---|---|
-| Library Search | embedded pad ([search](search.md)) |
-| Radio > Search | embedded LVGL pad (`patch/lvradio.c`, [radio](radio.md)) |
-| Podcasts > Search | `keyboard_open` with `KB_LONG`, title `Apple Podcasts`, placeholder `Search Apple Podcasts`; the callbacks only record what happened, the page handles it when back in front ([podcasts](podcasts.md)) |
-| Playlists > New playlist (also Rename Playlist, PEQ and 10-band names) | `keyboard_open` with `KB_DONE` (the card row, no magnifier), no cancel callback; the page makes the playlist ([playlists](playlists.md)). Limit 63 bytes (stock's edit allowed 127) |
-| Tidal > Search | pad embedded in the stock page: [tidalkb](tidalkb.md) |
-| Wi-Fi Join Network / password | one attach with `KB_LITERAL` or `KB_PASSWORD`, two fields served in turn by `keyboard_refocus`; the Security picker over it needs no keyboard, so the pad stays attached ([wifi](wifi.md)) |
+| Library Search | embedded LVGL pad ([search](search.md)) |
+| Radio > Search, Add by URL | embedded LVGL pad (`patch/lvradio.c`, [radio](radio.md)); the address takes `KB_MAX_LONG` bytes |
+| Podcasts and Audiobooks searches | embedded LVGL pad ([podcasts](podcasts.md), `patch/lvbooks.c`) |
+| Equalizer: preset names, headphone search | embedded LVGL pad (`patch/lvpeq.c`) |
+| New playlist, Rename Playlist | `lvkb_prompt_open`, at most `KB_MAX` 63 bytes ([playlists](playlists.md)) |
+| Wi-Fi Join Network / password, server sign-in | embedded LVGL pad with `KB_LITERAL` or `KB_PASSWORD`, set again for each field ([wifi](wifi.md)) |
+| Tidal > Search | `keyboard_attach` in the stock page ([tidalkb](tidalkb.md)) |
 
 ## Pinyin engine
 

@@ -14,7 +14,6 @@
 #include "azlist.h"
 #include "i18n.h"
 #include "songops.h"
-#include "viewsort.h"
 #include "entries.h"
 #include "selmode.h"
 #include "rowmenu.h"

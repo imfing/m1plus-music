@@ -78,22 +78,17 @@ Max Volume, Default Volume and Channel Balance (Volume & Sound) open slider page
 `+`, on balance `L` and `R`) either side of stock's slider (`vol_slider` 0..100, `slider_balance`
 0..20) in the Display page's slider look. Default Volume has the Volume Memory switch row above.
 
-- **Stock's own handlers run** (`ps_vol_opened`, `PLAYSET_PINS`): the window binds stock's handlers to
-  the widgets by name with the window as context, the slider's on `EVT_VALUE_CHANGING`, the buttons'
-  on `EVT_CLICK`, as stock's page inits do. Stores, the clamp of `volume` to the new max,
-  `set_devicevolume` (only while `headset_output != 2`), saves and the refresh are not repeated in
-  the payload, so order and guards cannot differ. Stock's refresh runs when the page opens (before
-  the handlers are bound, so setting the slider is not a change to save) and on `EVT_WINDOW_TO_FG`.
+- **The sliders** (`lvs_maxvol_set`, `lvs_bootvol_set`, `lvs_balance_set` in `patch/lvset.c`) repeat what
+  stock's handlers store, clamp and send to the device; `PLAYSET_PINS` pins the stock code they follow.
 - **Volume Memory** (`ps_bootmem_toggle`) is the one control without stock's code: stock's click needs
   its switch image and hidden `bootvol_view`, so the payload repeats the byte xor 1 and the save and
   dims the cards itself (60 % opacity, insensitive, while the byte is set).
 - **The number alone:** Max Volume and Default Volume show the bare number (e.g. "80", not "VOL: 80")
   in the LVGL settings slider card (`patch/lvset.c`). Channel Balance keeps stock's text (`L3`, `0`, `R2`).
-- **Saving:** every control writes at once (nothing on release or leaving). A slider drag saves on
-  every changing event, as stock's does. Max Volume's slider and dec button lower `volume` to the new
-  max when it is above (device call unless Bluetooth, `VOLUME` saved, then `MAXVOLUME`); add and a
-  raised max never raise it. Balance calls `set_devicevolume(volume)` after every store (unless
-  Bluetooth). Default Volume applies nothing live: it is a boot-time level.
+- **Saving:** a slider applies while it moves and saves when it is let go; `-` and `+` save each step.
+  Max Volume lowers `volume` to the new max when it is above (device call unless Bluetooth, `VOLUME`
+  saved, then `MAXVOLUME`); a raised max never raises it. Balance calls `set_devicevolume(volume)`
+  after every store (unless Bluetooth). Default Volume applies nothing live: it is a boot-time level.
 - **Stale values:** Max Volume's page shows only the max. Volume keys change `volume` under it; every
   handler reads `volume` when it runs.
 

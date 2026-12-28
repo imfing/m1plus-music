@@ -19,10 +19,10 @@ card (a slider, 1 to 12 s in 1 s steps, default **5 s**; the text over it follow
 "5 seconds", "1 second"), a **Keep Albums Gapless** switch (default **On**) and two notes (what
 Keep Albums Gapless does; that the sample rate stays the same from track to track). While the
 switch is off only its card shows: the header, duration card, Keep Albums Gapless row and notes are
-hidden and insensitive (`xfade_show`, `patch/xfadeset.c`), and the page closes up. The duration card
+hidden (`patch/lvset.c`), and the page closes up. The duration card
 (`XfadeCard`, 96 px and a 20 px gap) uses the Display brightness slider's look (`slider_look`, 6 px
 track, `pod_sl_thumb`), "1 s" and "12 s" at its ends and twelve grey dots under the track, one per
-second (the baked image `pod_xf_dots`). The slider saves each new value at once; its duration is
+second. The slider saves each new value at once; its duration is
 kept while the switch is off. The Playback hub's Crossfade row shows **Off** or **N s**.
 
 - **Keep Albums Gapless (On):** consecutive tracks sharing the same non-empty album tag stay

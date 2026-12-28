@@ -2,8 +2,7 @@
 
 **Sources:** `patch/lvalbums.c` (the page), `patch/lvlists.c` (covers), `patch/albums.c` (openers, artist
 photo rules), `patch/covercache.c` (lists and orders), `patch/azlist.c` (sections and rail),
-`patch/grid.h` (wall sizes), `patch/viewsort.c` and `tools/pod_ui.py` `view_sort_card` (the AWTK "..."
-card of other pages).
+`patch/grid.h` (wall sizes).
 
 Albums opens a grid or list in the last selected mode. LVGL draws it ([lvgl](lvgl.md#albums),
 [lists](lvgl.md#lists)). A tap on an album opens the [album page](album-page.md) over it, and Back
@@ -174,28 +173,6 @@ last. There is no Search Albums row (it searches every album) and no Artist row.
   changes the library Albums page too.
 - The artist-scoped Cover Flow reads the same order (Artist as Title), so the shelf and the grid list
   albums alike. Its cache keys stay by stock row.
-
-### The AWTK card
-
-Cover Flow ([coverflow](coverflow.md) "Menu"), [Radio](radio.md)'s AWTK page and a server's root page use
-`patch/viewsort.c` (`vs_bind`, `vs_menu`, `vs_offer`, `vs_dated`) over `tools/pod_ui.py`
-`view_sort_card`. It is a grouped menu on its own glass: a scrim `#00000082` that closes it, right edge
-311, top y 52, 50 px rows, pressed 6 % white, hairlines between groups only.
-
-- The asset appends the card last (names `vs_*`, the same in every window). It has four sort rows, two
-  view rows, the Search row and the Select row (`VS_SORTS` 4, `VS_ROWS`). `vs_bind`'s mask offers rows
-  (`VS_WITH_VIEWS`, `VS_WITH_SEARCH`, `VS_WITH_SELECT`); sort row 0 must stay. `vs_offer` changes the
-  mask later and repacks an open card. A row not offered is hidden and insensitive.
-- A card of action rows only has no tick column: its glyphs move to x 14 and labels to x 42.
-- The card is as wide as its widest label plus `VS_TEXT_SLACK` and the margin (a label exactly as wide as
-  its text gets an ellipsis on the device), within `VS_CARD_MIN` and `PL_CARD_MAX`, measured at every
-  open.
-- Glass is height-specific (`VS_GLASS_FMT`, `mod_icons.GLASS_VIEWSORT*`); another height needs its own
-  picture.
-- `vs_dated(v, mask)` picks which sort rows read Newest First / Oldest First.
-- `VS_TAIL` in the mask moves slot 9 after the view rows as the last row (Radio's Clear History).
-- A page with its own order file lists it in `pod_pages.SETTING_FILES` and `patch/setfiles.c`, in the
-  same order.
 
 ## Album order and initial selection
 

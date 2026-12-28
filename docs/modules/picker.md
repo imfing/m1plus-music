@@ -1,7 +1,7 @@
 # Add to Playlist picker
 
 **Sources:** `patch/picker.c`, `patch/picker.h` (the add and the copies), `patch/lvpick.c` (the page), `patch/playlists.c` (the list and its order),
-`patch/songops.c` (`so_add`, `so_song_key`), `patch/rowmenu.c` (`rowmenu_make_glyph`), `patch/lvplay.c` (`MORE_ADD`), `PICKER_PINS` in `tools/pod.py`.
+`patch/songops.c` (`so_add`, `so_song_key`), `patch/lvplay.c` (`MORE_ADD`), `PICKER_PINS` in `tools/pod.py`.
 Our own picker replaces the stock one. Add on the Songs page and the album page (`so_add`) opens it,
 and so does Add to playlist on Now Playing's More sheet (`picker_open_rec`, [More menu](playmore.md));
 the stock `playlist_page` in picker mode is only the fallback.
@@ -14,7 +14,7 @@ lists up to 500 playlists with mosaics and counts, so it needs the scrolling lis
 - Navbar: Back and the title "Add to Playlist". Once any row has a pending change, Back turns into a `×` and a `✓` appears at the right. No "..." and no New button; always the list (the saved grid / list choice is
   the Playlists page's own and is not written). The playlists after the two pinned rows follow the Playlists page's saved order (`playlists-sort`); the picker has no card to change it. A playlist that changes is stamped as updated (`plm_updated`, [playlists](playlists.md) "Order").
 - Row 0: "New playlist" (the stock key `playlist_create`, the New playlist keyboard's title), a plus, no count and no checkbox. A tap opens our keyboard
-  (`keyboard_open`, as the Playlists New); its Done creates the playlist (`createPlayListItem`: -1 full and -2 exists say the stock message and leave the picker
+  (`lvkb_prompt_open`, as the Playlists New); its Done creates the playlist (`createPlayListItem`: -1 full and -2 exists say the stock message and leave the picker
   open), reads the list again keeping the pending marks, and checks the new playlist so the user can still adjust other rows before tapping `✓`.
 - Row 1: "Favorites" (our own key, the Favorites row of the Extras page), a star, no count, with a checkbox at the right.
 - Rows 2..n: the playlists, the name, "N tracks" once read (one playlist a tick), and a right-side checkbox.
@@ -64,9 +64,8 @@ after every query it runs (`picker_restore`: after each playlist scan, the playl
 the page's end), so the caller's own restore on its to-foreground (which `so_add` still sets up: `title_save`, `*picker`) finds them as they were, and its
 reload of the list uses them. The stock picker's side effects (class `0xf00b`, the saved title) do not happen: stock's page never runs.
 
-**Over an embedded keyboard.** A page that keeps our keyboard embedded (Search, [keyboard](keyboard.md)) holds the one keyboard, so New playlist's
-`keyboard_open` would refuse. `pk_open` sets the embedded keyboard aside (`keyboard_park`) before the page opens and `picker_release` gives it back
-(`keyboard_unpark`): the field's text, the layer and the pad's shown state come back; a pinyin composition in progress is dropped.
+**Over Search.** The picker and New playlist's keyboard are pages of their own. Search keeps its text, scroll offset and whether its pad was shown while they
+are in front (`lvse_suspend`), and shows them again when it is back.
 
 **Fallback.** `picker_open` returns -1 and `so_add` runs the stock path exactly as before (the selection into the stock vector, `playlist_page` with `PICKER_ADD |
 class`) when: the stock list is not the one the marks are of, the copies cannot be made, the LVGL page does not open,

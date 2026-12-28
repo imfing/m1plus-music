@@ -49,26 +49,20 @@ ours is saved.
 
 ### QR code
 
-- **The pill.** Under the note, a small flat pill (`pod_qrbtn`: the rest surface, the grey 14 px label
-  and Lucide `qr-code` glyph `wt_qr`) reads Show QR Code. A tap hides the hero and shows the code
-  (`pod_qr`) in its place; the pill then reads Hide QR Code and a second tap swaps back. The two items
-  are as high as each other and the layouter stacks only the visible one, so the address card, the
-  note and the pill never move. Every open starts with the hero; Now Playing and back keeps the state.
-  `wt_pill_fit` sizes the pill to its label and centres the glyph and label as a pair
-  (`m1_pill_styles`), 5 px apart. The label sits `PILL_DROP` (1) px below the pill's centre, so its
-  capitals centre on the pill and the glyph: `margin_top` 3 and
-  `margin_bottom` 1 move the text and icon box down, and `wt_qr.png` has 2 clear rows under the
-  glyph, which keeps the glyph where it was.
+- **The pill.** Tapping Show QR Code replaces the hero with the code in the same space. The address
+  card, note and pill stay in place. Tapping Hide QR Code brings the hero back. `patch/lvset.c`
+  supplies the translated label and hides the pill when the code is unavailable.
+  `LVC_PILL` in `patch/lvgl/lvcard.c` centres the 18 px label in a 40 px high pill. Its width is
+  the measured text width plus 38 px, clamped between 120 px and the card width.
 - **The code.** `HTTP://<ip>:8888` in capitals: the alphanumeric mode has no small letters and a
   browser accepts the scheme in any case. `patch/qr.c qr_make` makes version 2 (25 x 25), level M,
   one alphanumeric segment of at most 38 characters, the mask of least penalty; the longest address
   (27 characters) always fits. It follows ISO/IEC 18004 as Project Nayuki's QR Code generator (MIT)
   implements it; the code is our own, reduced to the one size. The symbol is made again only when the
   address text changes.
-- **The paint.** `pod_qr_code` (132 px) is painted in its `EVT_AFTER_PAINT`: `#E5E5EA` paper, black
-  modules of 4 px with a 4-module border, corners of radius 12 in the page's colour (`m1_corners`).
-  The paper and the modules are raw canvas colours, not `ui_ink`, so Light Mode keeps a dark-on-light
-  code. Near white rather than `#FFFFFF`: the code shows only on demand and is softer on the black page.
+- **The paint.** `put_qr` (`patch/lvgl/lvcard.c`) draws `#111111` modules of 5 px with a 2-module border
+  on white paper with corners of radius 12. The colours are fixed, so Light Mode keeps a
+  dark-on-light code.
 - **No address** (Wi-Fi gone while the page is open): the hero, and the pill hidden. A refused paint
   or click bind also leaves the pill hidden.
 

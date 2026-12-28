@@ -163,7 +163,7 @@ reads the file and redoes only the tiles that changed).
 keys from the list the page holds (`grid_mosaic_keys`). The Playlists page's row long press (the playlist
 sheet, Play, Shuffle | Pin Playlist / Unpin Playlist, Add to Playlist | Play Next, Play After;
 [playlists](playlists.md)) is another entry; it pins with the page's mosaic keys and runs the other rows
-through `pins_playlist_act(id, name, act)` (Play and Shuffle are `pins_play_playlist(id, name, shuffle)`).
+through `pins_playlist_act(id, name, act)`.
 
 ## Checks against the library
 
@@ -191,7 +191,7 @@ nothing. A failed write leaves the old file. A cover that does not decode shows 
   press held on an album (not the All Songs tile, not "Unknown Album") opens the album sheet:
   **Play**, **Shuffle** | **Pin Album** / **Unpin Album** (by `pins_has_album`), **Add to Playlist**
   | **Play Next**, **Play After**. A row goes to `pins_album_act(album, ckey, path, act)`:
-  `pins_play_album`, the pin, `pins_queue_album`, or for Add to Playlist `pn_add_album`: the album's
+  play, the pin, the queue, or for Add to Playlist `pn_add_album`: the album's
   tracks (`pn_album_tracks`, into `*pdeq_showlist`), every one marked, `picker_open` (our picker
   over the page; "Not found" without the album, "Adding Failed" when the picker cannot open).
 - **Recently Added album grid** (`patch/lvsongs.c`): the same hold and the same sheet for the tile's

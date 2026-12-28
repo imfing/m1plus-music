@@ -223,7 +223,6 @@ int rp_url_ok(const char *s);
 void rp_art_card(void *win, unsigned *px, int s);
 int lvradio_open(void); /* 0 once it is up */
 int lvradio_open_at(int where); /* 0 once it is up or uncovered */
-void lvradio_yield(void); /* the AWTK page opens: a fetch of the LVGL page's is dropped */
 
 /* The Radio page opened on My Stations, Recently Played or the Radio Browser's search (Back returns to the root); a page already in the stack is uncovered and used from its root. 0 once it is up, -1 when it could not open. */
 extern int radio_open_at(int where);

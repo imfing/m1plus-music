@@ -458,7 +458,7 @@ def build_grid_page(page, toggle='list', coverflow=True, names=('albums_listview
     root.children.append(lv)
     root.children.append(nav_fade(shown=False))   # patch/albums.c / playlists.c show it while yoffset > 0
     root.children.append(hidden(label('label_status', 10, room_y(30), SCREEN_W - 20, 30, '', 20, HINT_RGB)))
-    if albums or title_name:   # a source's list still loading: the one spinner, centred in the room under the navbar here and under the large title by the payload (patch/libsrc.c ls_spin)
+    if albums or title_name:   # a source's list still loading: the one spinner, centred in the room under the navbar here and under the large title by the payload
         root.children.append(hidden(wf_image((title_name or 'al_title')[:2] + '_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))
     # The two modes' text styles (patch/albums.c reads them with widget_prepare_text_style; never shown)
     root.children += style_labels((('label_row_title', LIST_TITLE_PX, INK_RGB), ('label_row_sub', LIST_SUB_PX, SUB_RGB),
@@ -923,7 +923,7 @@ def podcasts_dialog(prefix='pod_pd', title='Refreshing Podcasts', big=False):
 
 
 # The Playlists page (patch/playlists.c): the Albums grid's structure (a stock list holding the one content view that paints the cells) under a navbar
-# "..." | Now Playing (the Songs and Artists capsule). Its "..." card is the shared view-sort card (view_sort_card below, patch/viewsort.c): the four page
+# "..." | Now Playing (the Songs and Artists capsule). Its "..." card is the shared view-sort card (view_sort_card below): the four page
 # actions (New Playlist, Import, Export, Delete Playlists: slots 6..9), the View group (Grid, List) and Name. Everything starts hidden and insensitive.
 STATES = ('normal', 'pressed', 'over', 'focused', 'disable', 'selected')
 PL_CARD_RIGHT, PL_CARD_Y, PL_ROW_H, PL_CARD_R, PL_CARD_MAX = (OFFSETS[k] for k in (
@@ -958,7 +958,7 @@ def build_playlists_page(page):
 
 
 RM_KEYS = ('Play Next', 'Play After', 'Add to Playlist', 'Favorite', 'Get Info', 'Pin Song', 'Remove from Playlist')   # the track rows' "..." menu (patch/rowmenu.c): the rows in order, each with its glyph (tools/mod_icons.py RM_MENU_ICONS, then RM_REMOVE)
-RM_QUEUE_KEYS = ('Play Next', 'Play After', 'Remove from Queue')   # the Queue page's sheet: three rows (the same code path, patch/rowmenu.c rowmenu_bind_queue), the glass of three rows
+RM_QUEUE_KEYS = ('Play Next', 'Play After', 'Remove from Queue')   # the Queue page's sheet: three rows (patch/lvqueue.c), the glass of three rows
 RM_QUEUE_GLASS = 'pc_sheet3'
 PIN_KEYS = ('Play', 'Shuffle', 'Unpin Album')   # the Artists page's long press sheet (patch/artists.c): three rows on the same sheet, the glyphs of tools/mod_icons.py RM_PIN_ICONS
 ALBUM_SHEET_KEYS = ('Play', 'Shuffle', 'Unpin Album', 'Add to Playlist', 'Play Next', 'Play After')   # the album long press sheet (Albums, Home pins, Recently Played; patch/albums.c, patch/pins.c): six rows in three groups on pc_sheet6 (the payload words them: rowmenu_open_rows)
@@ -1085,7 +1085,7 @@ def rail_ink(font, px, ch):
 
 
 def rail_metrics(font_path):
-    """What the payload needs of the tree's own font to align the rail's dots, disc and letters (patch/songs.c sg_on_rail_paint, docs/modules/songs.md "Alignment"):
+    """What the previews need of the tree's own font to align the rail's dots, disc and letters:
     (ink2, dx). AWTK's canvas_draw_text_in_rect puts a text of measured width lw (the truncated advances + 1 px per glyph) at rect.x + (rect.w - lw) / 2 (integer),
     and the text box of a 13 px item is (13 - 12) / 2 = 0 below the item's top with the baseline int(ascender * scale) lower. ink2 = twice the height of the cap
     ink's centre within the item (A..Z share the cap height; the 'H' gives it), so dots and discs are placed from it. dx[k] (k 0 for '#', 1..26 for A..Z) is the
@@ -1140,14 +1140,14 @@ VS_SUB_PX, VS_SUB_Y, VS_SUB_H = 15, 25, 22   # a ticked sort row's second line (
 
 
 def view_sort_card(sort_keys=VS_SORT_KEYS, view_keys=VS_VIEW_KEYS, search_key=VS_SEARCH_KEY, view_glyphs=('pod_ic_vsgrid', 'pod_ic_vslist'), select_key='Select', act_keys=None, act_glyphs=None, grid_sub=False, red_keys=()):
-    """(scrim, card): the "..." card of the pages with a sort order and a grid / list view (patch/viewsort.c; the Albums page first, docs/modules/albums.md), an Apple-style grouped menu in its own
+    """(scrim, card): the "..." card of the pages with a sort order and a grid / list view (the Albums page first), an Apple-style grouped menu in its own
     glass (vs_glass7, patch3_x): the Search Albums row, then the View group (Grid, List, each with its glyph; a tick on the current view) above the Sort group (Title, Artist, Recently Added, Year; a tick on the current one and,
     under its label, a 15 px grey line with the direction), seven 48 px rows, 13 % white hairlines between the groups (above the first sort row: that row's top border; under the Search row:
     the vs_hair widget, which the payload hides with the row), pressed 6 % white. Widget slots: the sorts are vs_item0..3, Grid vs_item4, List vs_item5, Search vs_item6 (laid out Search,
     Grid, List, then the sorts; Search has a glyph and no tick). The card is at its widest (PL_CARD_MAX); the payload narrows it to the language. The Albums page's texts are the defaults; the Artists page
     (patch/artists.c) gives its own: Name for the sort (a card offers the first sort rows it needs and hides the rest), Artists / Album Artists as the two view rows (the Show group) and Search Artists.
     The Playlists page (patch/playlists.c) gives four action rows instead of Search and Select (act_keys, with the glyph image names act_glyphs): slots 6..9, vs_item8 / 9 exist only then.
-    grid_sub (the Albums page): the Grid row also has the grey second line vs_sub4 ("2 Columns" .. "4 Columns" while the grid is shown, patch/viewsort.c vs_cols); no other card has it.
+    grid_sub (the Albums page): the Grid row also has the grey second line vs_sub4 ("2 Columns" .. "4 Columns" while the grid is shown); no other card has it.
     red_keys: the action rows whose label is RED_RGB (a destructive row: Radio's Clear Recently Played)."""
     from mod_icons import GLASS_VIEWSORT
     assert VS_CARD_H == GLASS_VIEWSORT[1]
@@ -1293,7 +1293,7 @@ def build_artists_page(page):
     root.children.append(lv)
     root.children.append(nav_fade(shown=False))   # patch/artists.c shows it while yoffset > 0 (at rest it would darken the large title)
     root.children.append(hidden(label('label_status', 10, room_y(30), SCREEN_W - 20, 30, '', 20, HINT_RGB)))
-    root.children.append(hidden(wf_image('ar_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))   # a source's list still loading (patch/libsrc.c ls_spin)
+    root.children.append(hidden(wf_image('ar_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))   # a source's list still loading
     root.children += style_labels((('label_row_title', LIST_TITLE_PX, INK_RGB),))   # the row text style (the stock srlabel_leftwhite21_style's 21 px white)
     root.children.extend(azlist_labels())
     root.children.extend(azlist_rail())

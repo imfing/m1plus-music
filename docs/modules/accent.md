@@ -66,7 +66,7 @@ about 10. On the pressed card tint the lowest is Purple 3.61.
 | `pal_background()`, `pal_accent()` | effective values (kill switch or bad-boot note give Black + Neutral) |
 | `pal_accent_set(i)`, `pal_accent_saved()` | the setter (0..6, atomic, applies at once; -1 on a bad index or failed save) and the saved index |
 | `pal_accent_color(i)`, `pal_fill()` | an accent as a colour word (swatches); the fills' colour now |
-| `pal_bg_mode()`, `pal_bg_set()`, `pal_light()`, `pal_tone()` | the background setting; the cover-tinted pages' tone |
+| `pal_bg_mode()`, `pal_bg_set()`, `pal_light()` | the background setting; Light in effect |
 | `pal_tinted()`, `pal_tint_saved()`, `pal_tint_toggle()` | Tinted in effect (it needs an accent); the saved switch; its setter |
 | `ui_ink(c)`, `ui_fill_color(canvas, c)` | the payload's own drawing: `pal_map` unless inactive or clear (alpha 0) |
 
@@ -203,7 +203,7 @@ lyrics, the Wi-Fi bars and spinner, the stock pages' 40 px icons, the EQ cards' 
   front gets. So the bar can lag the page by up to a second. Black + Neutral and the kill switch add
   no listener.
 - **The status bar dims with a page's scrim.** A sheet's or dialog's scrim is a widget of the page's
-  window, below the bar. `m1_scrim` shows or hides it and repaints the bar; the bar's own
+  window, below the bar. `m1_bar_scrim` notes it and repaints the bar; the bar's own
   `EVT_AFTER_PAINT` fills it with `M1_SCRIM_COLOR` (through `ui_ink`, as the scrim's style colour)
   over the clock and icons once per shown scrim of the top main window, so a confirm over a sheet
   darkens the bar twice, as the page. Up to four shown scrims (`BS_SCRIMS`) of up to six windows

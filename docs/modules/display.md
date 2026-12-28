@@ -18,11 +18,9 @@ and compares the stored value and the calls with ours.
 
 A card with the pull-down's control (the pull-down's own card is laid out by the same code, `pod_ui.bright_control`; [pulldown](pulldown.md)): the small sun, a 200 x 50 slider (the pull-down's track and
 fill, so the fill takes the accent, under our own white capsule thumb `pod_sl_thumb`) and the large
-sun. The slider is named `slider_brightness` (range 0 .. 100) and a hidden `label_brightness` sits
-beside it, because the code behind it is stock's: `disp_opened` calls stock's refresh and binds
-stock's two handlers (value changing, value changed) to the slider. The payload repeats none of it.
-The refresh runs again each time the page returns to the front, so the slider follows the
-pull-down's.
+sun. `lvset_brightness` (`patch/lvset.c`) does what stock's slider handlers do: it stores the word and
+calls `toolSetBackLight` while the slider moves, saves `[SYSSET] LIGHTNESS` when it is let go, and
+restarts the screen's countdown. The page reads the word, so the slider follows the pull-down's.
 
 ## LED Light and Follow Screen
 

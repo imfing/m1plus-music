@@ -182,8 +182,6 @@ duration table when `src` is set.
 
 - `ls_cover_poll` / `ls_cover_tick` / `ls_cover_end`: one 250 ms timer polls the pending covers
   of every source page (top window, screen lit); gives up after `LS_COVER_POLLS` 1200 asks.
-- `ls_spin`: the Wi-Fi page's 14 px spinner, one timer, used for loading and "Connecting…".
-- `grid_spin_*`: the grey cover spinner drawn on a tile that is still downloading.
 - `gen_rows` / `ls_gen_rows`: list changes without download steps; Songs, Albums, Artists and
   Playlists read their list again only on it. All gen timers run at `LS_GEN_MS` 500 ms.
 - `ls_same_list`: a page that reads again and finds the same rows keeps its tiles.
@@ -473,8 +471,8 @@ LMS the levels are the real directories. A directory child has `isDir`, `title`,
 - A level shows the directory's name as the large title. Play / Shuffle pills only when the level holds
   songs (first row at `SG_TOP`, else `FO_TOP_PLAIN`).
 - A song row carries the source marks ending at the text end (256): downloaded disc, download ring with
-  stop square, DSD tag (`ls_marks_draw`); the title is cut for their room.
-- Loading is `ls_spin` centred under the kept large title and navbar; offline and failed reuse the
+  stop square, DSD tag; the title is cut for their room.
+- Loading is a spinner centred under the kept large title and navbar; offline and failed reuse the
   source pages' texts ("Connect to Wi-Fi first", "Can't connect to the server").
 
 ### Data layer (`patch/sbapi.c`, `sbparse.c`)

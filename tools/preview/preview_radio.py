@@ -16,8 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import preview_icons as PI
 import preview_songs as PS
 import preview_folders as PF
+import mod_icons
+import pod_pages
 import pod_ui
-import awtk_ui
 import pod_search as PSE
 import preview_keyboard as PKV
 import preview_search as PSV
@@ -67,8 +68,10 @@ def navbar(s, im, title, search=False, view=None):
     if view == 'more':   # My Stations, Recently Played: [... | Now Playing], the "..." the left cap on the 214 slot (the view is in its card)
         PS.glass(s, im, 'pod_nav_more', 214); PS.glass(s, im, 'ah_nav_play', 260, 60)
     elif search and not view: PS.glass(s, im, 'ah_nav_np', 260, 60)
-    elif search:   # [toggle (left cap) | Now Playing]
-        PS.glass(s, im, glyph + 'l', 214); PS.glass(s, im, 'ah_nav_play', 260, 60)
+    elif search:   # LVGL rounds the first button of the capsule, even when the toggle usually sits in the middle.
+        cap = mod_icons.capsule_piece('left', mod_icons.NAV_VIEW[glyph])
+        im.alpha_composite(cap, (O['NAV_VIEW_X'] + (O['NAV_VIEW_W'] - cap.width) // 2, (NAV - cap.height) // 2))
+        PS.glass(s, im, 'ah_nav_play', 260, 60)
     elif view:   # [Search | toggle | Now Playing]
         PS.glass(s, im, 'pod_nav_search', O['NAV_CF_X']); PS.glass(s, im, glyph, 214); PS.glass(s, im, 'ah_nav_play', 260, 60)
     else:   # the capsule: Search | Now Playing
@@ -177,12 +180,8 @@ def grid_page(s, title, top=TOP, search=False):
     return im
 
 
-def field_tree(s, name):
-    return awtk_ui.parse(open(os.path.join(s.tree, PI.RAW, 'ui', name + '.bin'), 'rb').read())
-
-
 def draw_field(s, im, root, y_off, text, caret=True, hint='Search'):
-    """A search field from a built page (kb_field, its magnifier, hint or text, caret and clear button; the Search page's drawing, preview_search.draw_top) at window y f.y + y_off. Radio's
+    """A search field from the page layout (kb_field, its magnifier, hint or text, caret and clear button; the Search page's drawing, preview_search.draw_top) at window y f.y + y_off. Radio's
     capsule (fill and magnifier) is rd_capsule, under a kb_field with no fill whose text starts at its x 0."""
     f = root.find('kb_field'); y = f.y + y_off
     cap = root.find('rd_capsule') or f
@@ -277,7 +276,7 @@ def main():
     s = PI.Side(a.workdir, True, a.lang)
     panels = [('Radio: Now Playing group, no separator', root_page(s)), ('By Country: A-Z list, rail', countries_page(s)), ('Top Stations: list (default)', list_page(s, 'Top Stations')),
               ('Top Stations: grid', grid_page(s, 'Top Stations')), ('My Stations: the "..." card', stations_card(s)), ('My Stations: Edit (check, marks, handles, Delete)', list_page(s, 'My Stations', edit={'FIP'})), ('Recently Played: the "..." card', stations_card(s, True, True)), ('Search results: list', list_page(s, 'Search', TOP_SEARCH, True)), ('By Genre: the rows', genres_page(s))]
-    kb, root = PKV.Page(s), field_tree(s, 'm1plus_radio')
+    kb, root = PKV.Page(s), pod_ui.build_page(pod_pages.RADIO)
     panels += [('Radio search: keyboard up (field 296 wide)', search_screen(s, kb, root, False, True).crop((0, PKV.BAR, W, PKV.BAR + 450))),
                ('Radio search: results (toggle + Now Playing)', search_screen(s, kb, root, True, False).crop((0, PKV.BAR, W, PKV.BAR + 450))),
                ('Library Search (for comparison)', library_search_screen(s, kb).crop((0, PKV.BAR, W, PKV.BAR + 450))),

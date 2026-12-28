@@ -163,12 +163,6 @@ The sheet's `row` is the record's place in `se.lists[kind]` and the acts read th
 so a rebuilt row list changes nothing. `se_free_data` (the library read again) closes the sheet, and
 a stale song list (`se_valid`) leaves Add to Playlist doing nothing.
 
-## `keyboard_attach` (`patch/keyboard.c`)
-
-`keyboard_open` and `keyboard_attach` in `patch/keyboard.c` remain for AWTK pages (Playlists New /
-Rename, Tidal Search, and AWTK fallbacks), while LVGL Search uses `patch/lvkb.c` +
-`patch/lvgl/lvkb.c` ([keyboard](keyboard.md)).
-
 ## Entry points
 
 - **`search_open_in(scope)`**: `SEARCH_ALL`, `_ARTISTS`, `_ALBUMS`, `_SONGS`, `_PLAYLISTS` (0..4,
@@ -188,7 +182,7 @@ search; Navidrome: [subsonic](subsonic.md) "What the user sees") keep the page b
 
 - The debounced text (480 ms) calls `sba_search`; rows are the cached `LS_SEARCH_*` lists in the
   server's order, all one quality. `lvse_work` loads them when the request leaves LOAD.
-- A spinner (`se_spin`, the shared `ls_spin` timer) shows while a request is out. An empty answer
+- A spinner shows while a request is out. An empty answer
   says `No Results`, offline (`SBA_NOWIFI`) "Connect to Wi-Fi first", a failure the source's line.
 - Taps: artist `albums_open_src`, album `album_open_src`, song `so_play_src` (an undownloaded DSD
   track asks `ls_dsd_confirm`). A remote open with `SEARCH_PLAYLISTS` returns -1.

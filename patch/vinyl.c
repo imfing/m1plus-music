@@ -620,7 +620,7 @@ static int vn_update(int force) {
         vn.spin -= (int)(dt * 256 / VN_SPINDOWN_MS) + 1, vn.spin = vn.spin < 0 ? 0 : vn.spin;
     if (!vn.spin) vn.acc = 0;
     vn.acc += dt * (unsigned)vn.spin;
-    step = vn.acc / 80, vn.acc %= 80; /* VN_SPEED x spin / 256 a second */
+    step = vn.acc / 80, vn.acc %= 80; /* 200 degrees x spin / 256 a second, in 1/16 degree */
     if (step) vn.ang = (int)(((unsigned)vn.ang + step) % 5760u), label = 1;
     /* the arm: on the groove while playing; paused, it stays where it is until the record has stopped, then parks (its swing never shares a tick with the
      * label's, and comes well after stock's pause stall); nothing playing: parked. A jump of more than VN_ARM_SNAP swings there */

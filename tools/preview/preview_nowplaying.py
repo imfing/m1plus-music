@@ -92,7 +92,7 @@ class Painter:
     scroll, full = 0, False   # the info page's content offset; the whole content (a taller image)
     playing = False      # the play button shows the pause glyph (the app swaps btn_imgplay_style / btn_imgpause_style)
     art = MN.ART         # the cover's side: ART_SMALL while paused (patch/nowplaying.c np_art_place), art=PX any frame of the spring
-    tip = False          # the close tip is shown (tip option): np_tip of the built tree, the status bar dimmed with it (m1_scrim)
+    tip = False          # the close tip is shown (tip option): np_tip of the built tree, the status bar dimmed with it
     def image(self, name):
         if not name: return None
         if self.playing: name = {'np_play': 'np_pause', 'np_play_down': 'np_pause_down'}.get(name, name)
@@ -181,7 +181,7 @@ class Painter:
             tall = self.notes_page(win) if page == 1 else self.info_page(win)
             if tall: return tall
         im.alpha_composite(win, (0, BAR))
-        if self.tip: im.alpha_composite(Image.new('RGBA', (W, BAR), (0, 0, 0, MN.TIP_DIM)))   # patch/common.c m1_scrim: the bar dims with the page's scrim
+        if self.tip: im.alpha_composite(Image.new('RGBA', (W, BAR), (0, 0, 0, MN.TIP_DIM)))   # patch/common.c m1_bar_scrim: the bar dims with the page's scrim
         return im
     def info_page(self, win):
         """The information page as patch/nowplaying.c lays it out (np_header, np_quality, np_row, np_flow), from the shared model (mod_nowplaying qparse / flow / loc_wrap) and the built font. The content is drawn in

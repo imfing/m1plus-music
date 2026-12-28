@@ -49,7 +49,7 @@ top-left chevron to close. No hook, no boot work, hosted by `lvpix_view` (`lvh_o
   (`/mnt/mmc/.m1plus/covers/<key>-168.jpg`, box-reduced to 152 px); the playing track's `/tmp` cover
   once demo has written it (looked at again every 500 ms, 8 times, after a track change); else
   `vinyl_label`. Grooves and sheen are static, so only the label's square is composed while it turns.
-- **The record** turns clockwise at 200 degrees a second (`VN_SPEED`), speeding up over
+- **The record** turns clockwise at 200 degrees a second, speeding up over
   `VN_SPINUP_MS` (700 ms) and slowing over `VN_SPINDOWN_MS` (2 s). Paused, it stands still.
 - **The arm.** Playing, the stylus sits on the groove at the track's fraction (`vn_groove`, 33 turns
   outer to inner, `vinyl_art.groove_table16`). Paused, it stays until the record has stopped, then

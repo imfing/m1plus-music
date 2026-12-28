@@ -688,9 +688,6 @@ void bk_play(const bk_t *bkm, int from, int again) {
     deque_destroy(queue);
 }
 
-/* Play / Resume / Play Again of the book whose parts are read (bk_play_text's word). */
-void bk_resume(const bk_t *s) { bk_play(s, s->state == BK_IN_PROGRESS ? s->cur : 0, s->state == BK_FINISHED); }
-
 /* The parts of book b read into s->parts (the Library level borrows it) and its progress; 0 when it has no part on the card. The caller sets nparts to 0 after. */
 int bk_borrow(bk_t *s, int b) {
     int n = bk_load_parts(&s->books[b], s->parts, BK_MAX_PARTS);
@@ -759,11 +756,6 @@ int bk_nav_rows(const bk_t *s, int *rows) {
  */
 int books_open(void) {
     if (access(KILL_SD, F_OK) == 0 || lvbooks_up()) return -1;
-    return lvbooks_open(0);
-}
-
-int books_librivox(void) {
-    if (access(KILL_SD, F_OK) == 0) return -1;
     return lvbooks_open(0);
 }
 

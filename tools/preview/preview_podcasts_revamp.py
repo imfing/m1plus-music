@@ -611,7 +611,7 @@ def search_sheet(s, shows, path):
     assemble(frames, 4, path)
 
 
-# ------------------------------------------------------------------ the episode page (round 4): patch/podcasts.c pg_paint_det, patch/pcdetail.c; the layout is tools/pod_show.py detail_layout
+# ------------------------------------------------------------------ the episode page : the layout is tools/pod_show.py detail_layout
 
 NOTE_EN = '\n'.join([
     "Chamath, Jason, Sacks and Friedberg break down the week's biggest stories: the market's reaction to the Fed, what the next move means for tech valuations, and why the shutdown is dragging on.",

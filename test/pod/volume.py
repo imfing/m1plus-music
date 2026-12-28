@@ -20,15 +20,13 @@ PAGES_OF = {'m1plus_volume': 'm1plus_volume_page', 'm1plus_psgain': 'm1plus_psga
 IMG = os.path.join('rootfs', 'release/assets/default/raw/images/xx')   # (under WORK)
 UI = os.path.join('rootfs', 'release/assets/default/raw/ui/m1plus_volume.bin')
 
-
 def art():
-    """The bar's four images as the built tree has them (what widget_load_image decodes): name -> (w, h, RGBA bytes)."""
+    """The HUD's glyph and its dark twin as the built tree has them (what widget_load_image decodes): name -> (w, h, RGBA bytes)."""
     from PIL import Image
     out = {}
-    for n in ('pod_vol_track', 'pod_vol_fill', 'pod_vol_ink', 'pod_ci_volume'):
+    for n in ('pod_vol_ink', 'pod_ci_volume'):
         im = Image.open(os.path.join(WORK, IMG, n + '.png')).convert('RGBA'); out[n] = (im.width, im.height, im.tobytes())
     return out
-
 
 def hud_art():
     """The Key HUD's two capsules as the built tree has them: name -> (w, h, RGBA bytes)."""
@@ -37,7 +35,6 @@ def hud_art():
     for n in ('pod_volhud_track', 'pod_volhud_fill'):
         im = Image.open(os.path.join(WORK, IMG, n + '.png')).convert('RGBA'); out[n] = (im.width, im.height, im.tobytes())
     return out
-
 
 class VM(PS.LM):
     """Stock's volume handlers for real, the payload's page over a stack of named windows, widget timers as ids."""
@@ -49,7 +46,7 @@ class VM(PS.LM):
         self.dying, self.timer_fail, self.scoped = [], timer_fail, not page_widgets   # (page_widgets False: widget_lookup answers only what a test registered in self.lookups, as AWTK scopes it to the widget's subtree)
         for a, n in ((ADD_TIMER, 'v_add_timer'), (SLIDER_INTERNAL, 'v_slider_internal'), (PSYMS['lvh_open'], 'lvh_open')): self.handlers[a] = n
         for n in WIDGETS if page_widgets else (): self.widget(n)
-        self.load_image, self.images = 0, art()   # the bar's four images decode (m1_asset_rgba)
+        self.load_image, self.images = 0, art()   # the images decode (m1_asset_rgba)
         self.images.update(hud_art())
         for n in stack: self.push(n)
         self.screen(True)
@@ -166,13 +163,11 @@ class VM(PS.LM):
     def words(self): return (self.word(VOLUME), self.word(BTVOL), self.word(MAXV))
     def idle(self): return not self.active and self.props.get((self.win, 'timer_idex'), 0xffffffff) == 0xffffffff
 
-
 def page(stack=('home_page',), **state):
     """A machine with the page opened by the tap."""
     m = VM(stack, **state)
     m.tap()
     return m
-
 
 def act(m, what, v=0):
     """One change on the page: 'add' / 'dec' (the buttons), 'slider' (value v), 'up' / 'down' (the volume keys: the window's EVT_KEY_UP, the key's code in the event). The calls of every handler it ran; the last answer."""
@@ -183,14 +178,11 @@ def act(m, what, v=0):
     e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e + 0x18, KEY_UP_ if what == 'up' else KEY_DOWN_)
     return m.dispatch(m.win, EVT_KEY, e)
 
-
 def word_of(b, a): return struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
-
 
 def stores(m):
     """The saves and device calls a change made (stock's reset_poweroptions_timer, which every handler ends with, apart)."""
     return [c for c in PS.loud_calls(m) if c[0] != 'reset_poweroptions_timer']
-
 
 def pin_tests(ctx):
     expect = ctx.expect
@@ -210,7 +202,6 @@ def pin_tests(ctx):
     expect(word_of(stock, 0x47e908) == 0x24050bb8 and word_of(stock, 0x47e748) == 0x24060bb8 and word_of(stock, 0x47e0b0) == 0x8c840024, 'the auto-close timer: 3000 ms, its callback closes the window the timer belongs to')
     expect(pod_pages.PAGES[pod_pages.VOLUME_PAGE_INDEX] is pod_pages.VOLUME_PAGE and pod_pages.VOLUME_PAGE.key == ASSET and pod_pages.VOLUME_PAGE.name == NAME and pod_pages.PAGE_ORDER[-17] == ASSET, 'the page is the sixteenth from last in PAGE_ORDER (the Update Library page, its folder picker, Split Genres, the three Card Script pages, Crossfade, the playlist Cover page, the Cover Flow Start At picker, Tap to Wake, Display Mode, Center Info, Listening Stats, its ranking and the Sections page follow)')
 
-
 def page_tests(ctx):
     """The page metadata and translations."""
     expect = ctx.expect
@@ -220,7 +211,6 @@ def page_tests(ctx):
            'the Volume page is m1plus_volume_page, titled Volume, with Max Volume, Equalizer and Volume & Sound rows')
     for loc in pod_i18n.LOCALES:
         expect(all(pod_i18n.TEXT[k][pod_i18n.table_for(loc)] for k in ('Headphones', 'Line Out', 'USB DAC', 'Max', 'Bluetooth', 'Volume')), f'the page\'s texts have a translation in {loc}')
-
 
 def open_tests(ctx):
     """The tap's hook: open LVGL Volume, restack, leave alone, or stock's own call; Tap for Volume setting."""
@@ -268,7 +258,6 @@ def open_tests(ctx):
     m.tap()
     expect(m.seen('nav_ctx') == [('nav_ctx', 'dialog/volume_dialog', 2)] and not m.seen('window_open'), 'with stock\'s own volume dialog in front the call is stock\'s')
 
-
 def row_tests(ctx):
     """volpage_go / open_shared routing (LVGL open or restack)."""
     expect = ctx.expect
@@ -306,7 +295,6 @@ def row_tests(ctx):
         m = VM(('home_page', win)); settings_row(m)
         expect(not m.seen('window_open') and m.names_() == ['home_page', win], f'Settings route, {asset} already in front: left alone ({m.calls[:3]})')
 
-
 def route_tests(ctx):
     """Back navigation across the routes to the shared pages: a window is closed only when the route that is reopening its page opened it (docs/modules/pulldown.md, opener tracking)."""
     expect = ctx.expect
@@ -334,28 +322,21 @@ def route_tests(ctx):
         m.tap()
         expect(not m.closed and m.names_() == ['home_page', own, NAME], f'Volume > {own} > status bar tap: Volume is restacked and the page stays under it ({m.closed}, {m.names_()})')
 
-
-
-
 # ---- the Key HUD (patch/volume.c vol_key_open, payload hook 46)
 
 HUD_NAME, STOCK_STRIP = 'pod_volhud', 'dialog/volume_dialog'
-
 
 def hud(m):
     """The HUD view the payload made on the window (the last 'pod_volhud'), or None; its label child."""
     v = m.widgets.get(HUD_NAME)
     return v
 
-
 def hud_alive(m):
     return [w for kids in m.children.values() for w in kids if w == m.widgets.get(HUD_NAME)]
-
 
 def key_event(m, key):
     e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e + O['EV_KEY'], key)
     return e
-
 
 def press(m, key=KEY_UP_, ctx=1, event=None):
     """on_wm_keyup_fun's call, now vol_key_open(event, 1). Calls of the whole press; the answer."""
@@ -364,11 +345,9 @@ def press(m, key=KEY_UP_, ctx=1, event=None):
     ret = m.call(PSYMS['vol_key_open'], a0=e, a1=ctx, count=6000000)
     return ret
 
-
 def hmachine(stack=('home_page',), **kw):
     """A machine for the HUD: no Volume page widgets (nothing but the HUD's own exists under the window to find)."""
     return VM(stack, page_widgets=False, **kw)
-
 
 def hud_kind(m, b):
     """Which of the HUD's images a blitted bitmap is (the track #3A3A3C or the white fill: the centre pixel; the glyphs by the first opaque pixel)."""
@@ -380,7 +359,6 @@ def hud_kind(m, b):
     i = next(i for i in range(w * h) if px[i * 4 + 3] > 200)
     return 'ink' if px[i * 4] < 64 else 'glyph'
 
-
 def hud_paint(m, canvas=True):
     cv, ev = m.alloc(0x100), m.alloc(0x40)
     m.setword(ev + O['EVENT_PAINT_CANVAS'], cv)
@@ -388,16 +366,13 @@ def hud_paint(m, canvas=True):
     m.dispatch(hud(m), O['EVT_BEFORE_PAINT'], ev if canvas else 0)
     return [(hud_kind(m, b), s_, d) for b, s_, d in m.blits], list(m.fills)
 
-
 def hud_label(m):
     """The number's label: the view's child."""
     return next((c for c in m.children.get(hud(m), []) if m.types.get(c) == 'label'), None)
 
-
 def hud_text(m):
     lab = hud_label(m)
     return [c[2] for c in m.calls if c[0] == 'widget_set_text_utf8' and c[1] == lab]
-
 
 def hud_pin_tests(ctx):
     """The site: stock's strip call with its three loads of a0, and what the build made of it."""
@@ -424,7 +399,6 @@ def hud_pin_tests(ctx):
     expect(not between, 'nothing from the key test (0x4cde8c) to the call writes a0 but the nopped loads')
     expect(all(i.mnemonic == 'nop' for i in md.disasm(built[pod.fileoff(built, 0x4cdee4):pod.fileoff(built, 0x4cdee4) + 4], 0x4cdee4)), 'the delay slot is a nop')
 
-
 def hud_art_tests(ctx):
     """The capsules and their constants."""
     expect = ctx.expect
@@ -438,7 +412,6 @@ def hud_art_tests(ctx):
     expect(O['VH_ICON_CX'] == 21 and O['VH_NUM_R'] == 304 - 21 and O['VH_NUM'] == 0xff938e8e and O['VH_MS'] == 1500 and (O['VH_X'], O['VH_Y']) == (8, 34) and 2 * 8 + O['VH_W'] == 320, 'the glyph is centred 21 px in (the cap\'s radius), the number ends 21 px from the right end in #8E8E93, the HUD stays 1.5 s and covers the navbar row')
     # the page's bar is the same capsule drawn by the shared helper (no change to it)
     expect(mod_icons.vol_capsule(mod_icons.VOLBAR_TRACK).size == (276, 52) and mod_icons.vol_capsule(mod_icons.WHITE, 304, 42).size == (304, 42), 'vol_capsule makes either size')
-
 
 def hud_press_tests(ctx):
     """A volume key: stock's step through the HUD view, stock's timer stopped, ours started; a second press reuses the view; the timer ends it."""
@@ -511,7 +484,6 @@ def hud_press_tests(ctx):
     m.active.clear(); press(m)
     expect(hud_alive(m) and len(m.bitmaps) == 4, 'and the next press makes a new one')
 
-
 def hud_fallback_tests(ctx):
     """Stock's strip, no step, no view."""
     expect = ctx.expect
@@ -545,7 +517,6 @@ def hud_fallback_tests(ctx):
     # the kill switch is not read (hook 33's rule)
     m = hmachine(volume=30); m.fs['/mnt/mmc/m1plus-off'] = b''; press(m)
     expect(m.words()[0] == 31 and not m.seen('nav_ctx') and [c for c in m.calls if c[0] in ('access', 'stat', '__xstat', 'open') and 'off' in str(c)] == [], 'the hook does not read the kill switch')
-
 
 def hud_paint_tests(ctx):
     """The paint: track, fill cut at the value, the glyph split at its edge."""
@@ -582,6 +553,5 @@ def hud_paint_tests(ctx):
     cv, ev = m.alloc(0x100), m.alloc(0x40); m.setword(ev + O['EVENT_PAINT_CANVAS'], cv); m.blits.clear()
     m.dispatch(v, O['EVT_BEFORE_PAINT'], ev)
     expect(not m.blits, 'a view whose window went paints nothing')
-
 
 SECTIONS = [pin_tests, page_tests, open_tests, row_tests, route_tests, hud_pin_tests, hud_art_tests, hud_press_tests, hud_fallback_tests, hud_paint_tests]

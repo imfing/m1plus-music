@@ -31,7 +31,7 @@ title), a track row 52 px (`AB_ROW_H`).
 |---|---|
 | Navigation | Back; the capsule "..." \| Now Playing |
 | Cover | 160 × 160 at (80, 50), 10 px corners |
-| Album | Centered 22 px white at y 224, up to two lines `AH_TITLE_LH` (26) px apart (`m1_wrap2` in `patch/common.c`: the last space that fits line 1, else the last character; line 2 cut with `...`). A second line moves everything under it 26 px down |
+| Album | Centered 22 px white at y 224, up to two lines `AH_TITLE_LH` (26) px apart (broken at the last space that fits line 1, else the last character; line 2 cut with `...`). A second line moves everything under it 26 px down |
 | Artist | Centered 18 px grey at y 247 |
 | Metadata | 15 px at y 267: year and track count, or track count alone |
 | Playback | Shuffle, a 40 px disc in a 44 × 44 target at x 42; Play, a 180 px pill at x 96; y 292. A playlist's page has the same group ([Songs](songs.md)) |

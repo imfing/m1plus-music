@@ -15,7 +15,6 @@
 #include "sorttags.h"
 #include "coverflow.h"
 #include "palette.h"
-#include "viewsort.h"
 #include "search.h"
 #include "nextalbum.h"
 #include "lvhost.h"

@@ -102,11 +102,7 @@ and the codec table; a different stock build fails the build. `tools/coex.py` tu
 `lvc_view` in `patch/lvgl/lvcard.c`, [lvgl](lvgl.md#settings-and-grouped-cards)), handling the main
 list (`BT_LIST`), paired device detail (`BT_DEVICE`) and Audio Codec picker (`BT_CODEC`) as internal
 sub-views over the same `btset.c` control layer and 200 ms / 500 ms poll cadence. If LVGL cannot open,
-`btpage_open()` falls back to the AWTK pages (`ui/m1plus_bluetooth.bin` `BLUETOOTH_PAGE`,
-`m1plus_btcodec` `BTCODEC_PAGE`, `ui/m1plus_btdevice.bin` `BTDEVICE_PAGE` in `patch/btpage.c`), and
-then to stock's `systemset/bluetooth_page`. The AWTK fallback uses the [Wi-Fi page](wifi.md)'s look
-and card-list helpers (`wp_put`, `wp_vis`, `wp_piece`, `wp_pos`, `wp_clamp`, `wf_on_scroll`,
-`wk_subst`; declared in `patch/entries.h`). Neither UI touches Bluetooth state words directly.
+stock's `systemset/bluetooth_page` opens. The page touches no Bluetooth state word directly.
 
 | Row | Shown | Content |
 |---|---|---|

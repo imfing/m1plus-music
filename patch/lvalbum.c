@@ -441,8 +441,8 @@ void lvt_pick(int row) {
 static void lvt_menus(void *win) {
     if (lvt.win == win) return;
     lvt.win = win;
-    rowmenu_bind_view(&lvt.rm, win, 0, lvt_show);
-    rowmenu_bind_view(&lvt.pop, win, 1, lvt_show);
+    rowmenu_bind_view(&lvt.rm, 0, lvt_show);
+    rowmenu_bind_view(&lvt.pop, 1, lvt_show);
 }
 
 rowmenu_t *lvt_sheet(void *win) {

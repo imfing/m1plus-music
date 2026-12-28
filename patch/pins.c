@@ -714,11 +714,11 @@ static unsigned pn_cover(const pin_t *e, plc_t *c) {
     return e->kind == 'p' && plc_get((int)e->key, e->name, c) ? c->sig : 0;
 }
 
-/* A tile made for pin e: its name, and its cover keys (an album's one key; a playlist's up to four, the mosaic, one only when there is no room for the quadrant buffer). */
+/* A tile made for pin e: its cover keys (an album's one key; a playlist's up to four, the mosaic, one only when there is no room for the quadrant buffer). */
 static void pn_set(grid_tile_t *t, const pin_t *e) {
     unsigned nk = 0;
     plc_t c;
-    grid_set(t, e->name, "", pn_mosaic(e->kind) || e->kind == 'c' ? 0 : e->ck[0]);
+    t->ckey = pn_mosaic(e->kind) || e->kind == 'c' ? 0 : e->ck[0];
     if (!pn_mosaic(e->kind)) return;
     while (nk < 4 && e->ck[nk]) ++nk;
     t->nq = nk > 1 && !pn.tmp ? 1 : (int)nk;
@@ -757,9 +757,6 @@ static void pn_tiles(void) {
                 ocov[j] == pn_cover(e, &pc)) {
                 used |= 1u << j;
                 memcpy(&pn.g.tiles[i], &old[j], sizeof old[j]);
-                grid_set(&pn.g.tiles[i], e->name, "",
-                         old[j].ckey); /* (a renamed playlist keeps its id and keys: the name is the file's) */
-                pn.g.tiles[i].fit = 0;
                 pn.tph[i] = oph[j];
                 if (e->kind == 'r') {
                     int st = oph[j] ? ap_lookup(e->name, AP_HEAD, url) : AP_NONE;
@@ -1195,17 +1192,6 @@ static int pn_play_album(const pin_t *e, int how) {
     return 0;
 }
 
-int pins_play_album(const char *album, unsigned ckey, const char *path, int shuffle) {
-    pin_t e;
-    if (!album || !*album) return 0;
-    memset(&e, 0, sizeof e);
-    e.kind = 'a';
-    e.ck[0] = ckey;
-    pn_copy(e.name, sizeof e.name, album);
-    pn_copy(e.path, sizeof e.path, path ? path : "");
-    return pn_play_album(&e, shuffle ? SO_SHUFFLE : SO_IN_ORDER);
-}
-
 /* Adds every track of the album in order to the playing queue (Play Next: after == 0; Play After: after != 0) via upnext_add and toasts the outcome.
  * When the library has no such album (or no tracks), toasts "Not found" and returns 0. */
 static int pn_queue_album(const pin_t *e, int after) {
@@ -1244,13 +1230,6 @@ static void pn_album_of(pin_t *e, const char *album, unsigned ckey, const char *
     e->ck[0] = ckey;
     pn_copy(e->name, sizeof e->name, album);
     pn_copy(e->path, sizeof e->path, path ? path : "");
-}
-
-int pins_queue_album(const char *album, unsigned ckey, const char *path, int after) {
-    pin_t e;
-    if (!album || !*album) return 0;
-    pn_album_of(&e, album, ckey, path);
-    return pn_queue_album(&e, after);
 }
 
 void pins_album_act(const char *album, unsigned ckey, const char *path, int act) {
@@ -1362,12 +1341,6 @@ static void pn_playlist_run(const pin_t *e, int act) {
         pn_queue_playlist(e, act == RMA_AFTER);
     else if (pn_play_playlist(e, act == RMA_SHUFFLE ? SO_SHUFFLE : SO_IN_ORDER) < 0)
         pod_toast(TR("Can't play")); /* not in the library now (or it could not be read): the pin stays */
-}
-
-int pins_play_playlist(int id, const char *name, int shuffle) {
-    pin_t e;
-    pn_playlist_of(&e, id, name);
-    return pn_play_playlist(&e, shuffle ? SO_SHUFFLE : SO_IN_ORDER);
 }
 
 int pins_start_playlist(int id, const char *name, int how, so_open_fn open) {
@@ -1594,7 +1567,7 @@ void pins_home(lve_model *m) {
     }
 }
 
-const unsigned *pins_home_pic(int i) { /* as grid_blit; none while the first covers are made, as there */
+const unsigned *pins_home_pic(int i) { /* the tile's cover, else the placeholder; none before the tiles are made */
     const grid_tile_t *t = pn.g.tiles && i >= 0 && i < pn_cells() ? &pn.g.tiles[i] : (const grid_tile_t *)0;
     if (!t) return (const unsigned *)0;
     return lvh_pixels(t->art == 1 && t->bmp ? t->bmp : pn.g.placeholder);

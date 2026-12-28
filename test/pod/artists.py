@@ -131,14 +131,14 @@ def sections(m, rev=0, tags=1):
     """The section letters of the rows artists_shown listed last (artists_sections into an az_t: its section count at AZ_NSEC, then the first rows and the letters)."""
     al = m.alloc(0x400); m.u.mem_write(al, bytes(0x400))
     rows, order, _, ptr = m.ar_rows
-    m.setword(al + 11 * 4, len(order))   # az_t.count
+    m.setword(al, len(order))   # az_t.count
     m.setword(STACK + 16, rev); m.setword(STACK + 20, tags)   # rev, tags
     m.call(PSYMS['artists_sections'], a0=al, a1=rows, a2=ptr, a3=len(order), count=400000000)
     n = m.word(al + AZ_NSEC)
     return bytes(m.u.mem_read(al + AZ_NSEC + 4 + 4 * AZ_MAX, n)).decode(), [m.word(al + AZ_NSEC + 4 + 4 * i) for i in range(n)]
 
 
-AZ_NSEC, AZ_MAX = 13 * 4, O['SG_MAX_SEC']   # az_t (patch/azlist.h): 13 words before nsec, then sec_start[], sec_letter[]
+AZ_NSEC, AZ_MAX = 4, O['SG_MAX_SEC']   # az_t (patch/azlist.h): count, nsec, then sec_start[], sec_letter[]
 
 
 def order_tests(ctx):

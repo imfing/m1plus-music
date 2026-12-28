@@ -40,11 +40,9 @@ provides the reference tone, cover corner, scrim and formatting models tested ag
 
 `patch/nowplaying.c` provides:
 
-- **Tone and cover lookup:** `np_tone` (`m1_tone`), `np_bar_color` (`m1_bar_color` over `m1_shade`),
-  `np_hash`, `np_file_key`, `np_cover_file` (server, `/tmp/coverpic.jpg`, `/tmp/externpic.jpg`,
-  audiobook fallback `np_book_cover`), `np_cover_parsed`, `np_cover_sig`.
-- **Formatting and metadata:** `np_format_clock`, `np_format_remaining`, `np_stream_text` (Subsonic
-  file size and redacted server host), `np_resampled` (Crossfade output rate `44.1 → 96 kHz`).
+- **Cover lookup:** `np_cover_file` (server, `/tmp/coverpic.jpg`, `/tmp/externpic.jpg`, audiobook
+  fallback `np_book_cover`), `np_cover_parsed`, `np_art_load`.
+- **Metadata:** `np_resampled` (Crossfade output rate `44.1 → 96 kHz`).
 - **Spoken audio controls:** `np_speed_set`, `np_speed_step` (persists per-show/book speed and restarts
   player while active), `np_spoken_seek` (-15 s / +30 s clamped 5 s before end).
 - **Settings:** `np_shrink_setting` / `np_shrink_toggle` (`nowplaying-shrink`, default on),

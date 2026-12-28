@@ -1165,7 +1165,6 @@ static void lsg_end(void) {
     if (lsg.own) deque_destroy(lsg.own);
     if (lsg.scope) deque_destroy(lsg.scope);
     if (lsg.albums) deque_destroy(lsg.albums);
-    az_free(&lsg.az);
     memset(&lsg, 0, sizeof lsg);
 }
 

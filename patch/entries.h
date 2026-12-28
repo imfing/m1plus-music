@@ -123,7 +123,6 @@ int ft_statx(int dirfd, const char *path, int flags, unsigned mask,
 /* patch/ipod.c */
 int ipod_open(void); /* the virtual iPod Classic, a fullscreen page with a touch click wheel */
 int books_open(void); /* patch/bkpage.c: the books in Audiobooks on the card and their parts */
-int books_librivox(void); /* the same page at LibriVox, over patch/lvbooks.c's */
 /* patch/lvbooks.c (docs/modules/lvgl.md "Audiobooks"): 0 up at the Library (key 0) or at that book, -1 not. */
 int lvbooks_open(unsigned key);
 int lvbooks_up(void);
@@ -168,7 +167,6 @@ m1plus_check_cpumem(void *arg); /* payload hook 41: disable stock's 6 s drop_cac
 /* patch/relnotes.c */
 int lockinfo_open(
     void); /* the Lock Screen's Custom Wallpaper instructions, a Release Notes page; -1 when it did not open */
-int relnotes_open(void); /* the offered release's notes, a page of their own */
 int cardsrc_open(
     void); /* Card Script > View Script: the first 16 KiB of the card's m1plus-run.sh, a Release Notes page; -1 when it did not open */
 int cardlog_open(
@@ -193,23 +191,8 @@ int update_open(void); /* Software Update, our page; -1 when it did not open */
 
 /* patch/wifipage.c */
 int wifipage_open(void); /* Settings > Wi-Fi, our page; -1 when it did not open (the stock page then opens) */
-/* The card list helpers of the Wi-Fi page, which the Bluetooth page (patch/btpage.c) uses as well. */
-enum { WP_P_NONE, WP_P_SINGLE, WP_P_TOP, WP_P_MID, WP_P_BOT }; /* the picture piece of a card row */
-void wp_put(void *row, int *y, int h,
-            int touch); /* a shown row or header at *y, then *y += h (a header is never a touch target) */
-void wp_vis(void *w, int on); /* a row child's visibility alone (it is insensitive in the asset) */
-void wp_piece(void *row, unsigned char *have, int p); /* the row's picture piece WP_P_*, set only when it changed */
-int wp_pos(int i, int n); /* the piece of the i-th of n rows of a card */
-void wp_clamp(void *sv, int content); /* the scroll offset back into range after the content shrank */
-int wf_on_scroll(
-    void *ctx,
-    void *e); /* the top fade of a page's scroll view; ctx is the page's struct, which starts with win, sv, fade */
 void wk_subst(char *out, unsigned size, const char *tpl,
               const char *name); /* tpl with its %s replaced by name (a template of the translation table) */
-int wf_name_lines(void *l0, void *l1,
-                  const char *u); /* the whole name above the cards for a title that was cut: the lines used (1 or 2) */
-void wf_name_put(void *nm[2], int lines,
-                 int *y); /* those lines' views at *y (the unused one hidden), then *y past them */
 
 /* patch/btpage.c */
 int btpage_open(void); /* Settings > Bluetooth, our page; -1 when it did not open (the stock page then opens) */
@@ -231,14 +214,6 @@ int nd_server_open(void);
 void nd_sync_now(void); /* asks first, then syncs */
 int nd_signin_open(void); /* the Sign In page on the Server URL row */
 
-/* patch/menu.c */
-void menu_custom_opened(void *win); /* the Main Menu page's switches and arrows */
-void menu_extras_opened(void *win); /* the Settings > Extras page's switches */
-void menu_sections_opened(void *win); /* the Settings > Home Screen > Sections page's rows */
-void menu_plain_paint(void *sv);
-
-/* patch/pulldown.c */
-void pulldown_page_opened(void *win); /* the Pull-down page's switches and arrows */
 /* patch/pulldown.c: our page by its window name: left alone in front, else restacked (its sub-pages closed), else open_it(); 1 when it is up */
 int pd_open_own(const char *window, int (*open_it)(void));
 /* the same for a page several routes open (the Volume page, Gain, Equalizer, Volume & Sound): only the windows it opened (the opener table) are closed before it is restacked; the windows of the route the user came
@@ -249,7 +224,6 @@ void *pd_front_window(void);
 void pd_note_opener(void *win, void *from);
 
 /* patch/volume.c */
-void volpage_opened(void *win); /* the Volume page's window is up: stock's volume handlers bound to its widgets */
 void volpage_go(
     int k); /* the Volume page's second card: row k (0 Max Volume, 1 Equalizer, 2 Volume & Sound) opens its page without a second window */
 int vol_tap_open(const char *name, int ctx); /* payload hook 33: the status bar tap's open of the volume dialog */
@@ -304,8 +278,6 @@ int disp_follow(void); /* stock's Follow Screen switch */
 int disp_follow_toggle(void);
 int disp_rotate(void); /* Screen Rotation, stock's word rotate_mode: 1 = 180 degrees */
 int disp_rotate_toggle(void);
-void disp_opened(void *win); /* the Display page's brightness card */
-void disp_refresh(void *win);
 
 /* patch/keyspower.c */
 int kp_lock(void); /* Button Lock, 0 off, else stock's mode 1 .. 3 */
@@ -344,9 +316,6 @@ int pl_new_id(int low, int count);
 int st_choice(void); /* the row to check: 0 Off, 1 .. 6 a time, -1 none of them */
 int st_set(int v);
 int st_left_text(char *buf, unsigned n); /* the Time Left value, H:MM rounded up; 0 (buf empty) while no timer runs */
-void st_opened(void *win, int page); /* the page's window is up: a refresh timer while it is in front */
-void st_front(void); /* back in front: the timer again */
-void st_gone(void); /* the window is destroyed: the timer is removed */
 
 /* patch/netservice.c: Settings > Network Services and Wi-Fi Transfer (stock's airplayflag, dlnaflag and the Wi-Fi file transfer page) */
 int ns_airplay(void);
@@ -356,9 +325,6 @@ int ns_dlna(void);
 int ns_dlna_toggle(void);
 int ns_transfer_ok(void); /* the Wi-Fi Transfer row: 1 when Wi-Fi is connected, else a toast and 0 */
 void wt_url_text(char *buf, unsigned n); /* "<ip>:8888", or "-" */
-void wt_opened(
-    void *win); /* the page's window is up: stop_player, switch_wifitransport(1), and the exits that stop it */
-void wt_front(void); /* back in front after the player: the server again */
 
 /* patch/qr.c: the QR code of the Wi-Fi Transfer page's address (version 2, level M, alphanumeric; tools/qr.py is its model) */
 #define QR_SIZE 25 /* modules per side */
@@ -432,8 +398,6 @@ enum {
     PS_VOL_BAL,
     PS_VOLS
 }; /* the loudness pages: stock's own handlers bound to our widgets */
-void ps_vol_opened(void *win, int which);
-void ps_vol_refresh(void *win, int which);
 int ps_bootmem(void); /* Volume Memory */
 int ps_bootmem_toggle(void);
 
@@ -461,10 +425,6 @@ void dt_field_text(int field, char *buf, int n);
 int dt_chosen(int arg);
 int dt_set(int arg);
 int dt_apply(int which); /* Set Date (0) / Set Time (1) */
-/* patch/lspage.c: the Listening Stats page loads the period it shows (page_refresh: as it opens and each time it is back in front) */
-void lspage_show(void *win);
-/* ... and its ranking page (a Most Played row's tap) shows the rankings that row's load held (open_page, once a window) */
-void lsrank_show(void *win);
 /* patch/lvstats.c: LVGL Listening Stats & Ranking page; -1 fallback */
 int lvstats_open(void);
 /* shared formatting and art helpers from patch/lspage.c */

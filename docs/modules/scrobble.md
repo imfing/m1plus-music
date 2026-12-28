@@ -202,7 +202,7 @@ listen once every service of the job has answered it), then the listens refused 
 `SU_UP_MAX` (8 KB) the newest half is kept at a line start (tmp + rename).
 
 The Scrobbling page reads the last line (`lb_last_load`) when it opens and at the end of its timer
-(a job finished while it is up), and writes `lb_note` into the note under Upload Scrobbles: day (Today,
+(a job finished while it is up), and `lb_note_str` gives the text of the note under Upload Scrobbles: day (Today,
 Yesterday, else month and day, local time) and `hh:mm`, then Failed / Refused / Card error for a
 non-ok result, then "N sent to ListenBrainz and Last.fm" (equal counts), or each service with its
 count, or "Nothing sent". A record with an unset time, or a device clock that is unset, shows no

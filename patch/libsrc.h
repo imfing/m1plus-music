@@ -124,15 +124,9 @@ enum {
     LS_ST_OFFLINE
 }; /* lib_src_t.state; OFFLINE: nothing cached and no Wi-Fi to ask on (a FAILED that says why) */
 
-/* The loading spinner every source page shares (the Wi-Fi page's wf_spin0..7 frames, a 14 px image the asset builds hidden): ls_spin shows it and turns a frame every 250 ms from one shared timer
- * that ends once every spinner is hidden; ls_spin_end forgets it without touching the widget (a page's destroy). Four spinners at most turn at once (the pages stacked). */
-void ls_spin(void *img, int on);
-void ls_spin_end(void *img);
-int ls_spin_tick(const void *arg); /* (the timer's callback; arg is stock's timer_info_t, not a ctx, and is not read) */
 /* A page's empty-state hint (label_status: x 10, 30 px high) and its spinner (either may be NULL), centred in the room between window y `top` and the window's bottom: top is the navbar's bottom
  * (LS_ROOM_NAV, where the asset builds them: tools/pod_ui.py room_y) or the bottom of the header the page keeps over no rows (LS_ROOM_NAV + SG_TITLE_H for the large title). */
 #define LS_ROOM_NAV 50
-void ls_room(void *status, void *spin, int top);
 /* The pace at which a source page looks at src->gen (every source page: Albums, album, Artists, Playlists, Songs). A gen read is a sum of counters, so one pace costs nothing. */
 #define LS_GEN_MS 500
 
@@ -185,9 +179,7 @@ enum { LS_MK_DONE, LS_MK_DSD };
 #define LS_MK_GAP 6 /* between two marks, and between the marks and the text */
 /* The width of the marks a row shows (the disc when downloaded, the ring while downloading or queued, the DSD tag when DSD, LS_MK_GAP between); 0 for none. */
 int ls_marks_w(const ls_row_t *r);
-/* Paints the row's marks left to right from x, centred on the line y_mid of a view view_h high (0: no clipping by hand); win lends its image loader the first time. */
-void ls_marks_draw(void *canvas, void *win, const ls_row_t *r, int x, int y_mid, int view_h);
-/* The download ring's step of a row (0..PA_DL_N - 1: the arc is step / PA_DL_N of the circle; 0 for a queued track or an unknown progress), -1 when the row is not downloading. The ring is drawn by ls_marks_draw, before the DSD tag. */
+/* The download ring's step of a row (0..PA_DL_N - 1: the arc is step / PA_DL_N of the circle; 0 for a queued track or an unknown progress), -1 when the row is not downloading. The ring stands before the DSD tag. */
 int ls_ring_step(const ls_row_t *r);
 /* The same marks as R,G,B,A pixels, ls_marks_w(r) x PA_DSD_H, for a page drawn by LVGL; 0 without the pictures. */
 int ls_marks_px(void *win, const ls_row_t *r, unsigned *out);

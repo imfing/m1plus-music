@@ -192,23 +192,6 @@ int ls_marks_w(const ls_row_t *r) {
     return w;
 }
 
-static void ls_mark_draw(void *canvas, void *bmp, int mark, int x, int y_mid, int view_h) {
-    int src[4], dst[4], w = mark == LS_MK_DSD ? PA_DSD_W : PA_BADGE_PX, top = y_mid - LS_MK_H / 2;
-    if (view_h > 0 && (top < 0 || top + LS_MK_H > view_h)) return;
-    src[0] = mark == LS_MK_DSD ? LS_MK_DSD_X : 0, src[1] = 0, src[2] = w, src[3] = LS_MK_H;
-    dst[0] = x, dst[1] = top, dst[2] = w, dst[3] = LS_MK_H;
-    canvas_draw_image(canvas, bmp, src, dst);
-}
-
-/* A download ring cell (a step, or the arrow / stop mark), PA_DL_PX square, centred on y_mid. */
-static void ls_ring_draw(void *canvas, void *bmp, int cell, int x, int y_mid, int view_h) {
-    int src[4], dst[4], top = y_mid - PA_DL_PX / 2;
-    if (view_h > 0 && (top < 0 || top + PA_DL_PX > view_h)) return;
-    src[0] = cell % PA_DL_COLS * PA_DL_PX, src[1] = LS_MK_H + cell / PA_DL_COLS * PA_DL_PX, src[2] = src[3] = PA_DL_PX;
-    dst[0] = x, dst[1] = top, dst[2] = dst[3] = PA_DL_PX;
-    canvas_draw_image(canvas, bmp, src, dst);
-}
-
 static void ls_mark_copy(unsigned *out, int w, int x, const unsigned *s, int sx, int sy, int cw, int ch) {
     int i, j, top = (PA_DSD_H - ch) / 2;
     for (j = 0; j < ch; ++j)
@@ -235,18 +218,6 @@ int ls_marks_px(void *win, const ls_row_t *r, unsigned *out) {
     if (r->dsd) ls_mark_copy(out, w, x, s, LS_MK_DSD_X, 0, PA_DSD_W, LS_MK_H);
     bitmap_unlock_buffer(bmp);
     return 1;
-}
-
-void ls_marks_draw(void *canvas, void *win, const ls_row_t *r, int x, int y_mid, int view_h) {
-    void *bmp = ls_marks_w(r) ? ls_marks_get(win) : (void *)0;
-    int ring = ls_ring_step(r);
-    if (!bmp) return;
-    if (r->dl == LS_DL_DONE) ls_mark_draw(canvas, bmp, LS_MK_DONE, x, y_mid, view_h), x += PA_BADGE_PX + LS_MK_GAP;
-    if (ring >= 0)
-        ls_ring_draw(canvas, bmp, ring, x, y_mid, view_h),
-            ls_ring_draw(canvas, bmp, r->dl == LS_DL_ACTIVE ? PA_DL_STOP : PA_DL_ARROW, x, y_mid, view_h),
-            x += PA_DL_PX + LS_MK_GAP;
-    if (r->dsd) ls_mark_draw(canvas, bmp, LS_MK_DSD, x, y_mid, view_h);
 }
 
 const lib_src_t lib_stock = {"stock",
@@ -284,69 +255,6 @@ int ls_same_list(void *old, unsigned oldn, void *fresh, unsigned n) {
             return 0;
     }
     return 1;
-}
-
-#define LS_SPIN_MS 250 /* the spinner's frame (the Wi-Fi page's pace) */
-typedef struct {
-    void *img;
-    int n, on;
-} ls_sp_t;
-static ls_sp_t ls_sp[4] __attribute__((section(".scratch")));
-static unsigned ls_sp_timer __attribute__((section(".scratch")));
-
-/* One timer turns every spinner up. Its argument is stock's timer_info_t (timer_info_on_timer 0x71b0bc passes the timer, the ctx is a field of it),
- * so the slots are found here, not through the argument. A hidden spinner leaves its slot at the next tick; the timer ends with the last one. */
-int ls_spin_tick(const void *arg) {
-    char name[12];
-    int k, live = 0;
-    (void)arg;
-    for (k = 0; k < 4; ++k) {
-        ls_sp_t *p = &ls_sp[k];
-        if (!p->img) continue;
-        if (!p->on) {
-            p->img = (void *)0;
-            continue;
-        }
-        snprintf(name, sizeof name, "wf_spin%d", ++p->n & 7);
-        image_base_set_image(p->img, name);
-        widget_invalidate_force(p->img, (void *)0);
-        live = 1;
-    }
-    if (!live) ls_sp_timer = 0;
-    return live ? RET_REPEAT : RET_OK;
-}
-
-void ls_spin(void *img, int on) {
-    int k, free_k = -1;
-    if (!img) return;
-    widget_set_visible(img, on, 0);
-    for (k = 0; k < 4; ++k) {
-        if (ls_sp[k].img == img) break;
-        if (!ls_sp[k].img && free_k < 0) free_k = k;
-    }
-    if (k == 4) {
-        if (!on || free_k < 0) return;
-        k = free_k, ls_sp[k].img = img, ls_sp[k].n = 0;
-    }
-    ls_sp[k].on = on;
-    if (on && !ls_sp_timer) ls_sp_timer = timer_add(ls_spin_tick, (void *)0, LS_SPIN_MS);
-    if (!on && !ls_sp_timer) ls_sp[k].img = (void *)0;
-}
-
-void ls_room(void *status, void *spin, int top) {
-    if (status) widget_move(status, 10, top + (450 - top - 30) / 2);
-    if (spin) widget_move(spin, (320 - 14) / 2, top + (450 - top - 14) / 2);
-}
-
-void ls_spin_end(void *img) {
-    int k, live = 0;
-    for (k = 0; img && k < 4; ++k)
-        if (ls_sp[k].img == img) memset(&ls_sp[k], 0, sizeof ls_sp[k]);
-    for (k = 0; k < 4; ++k) live |= ls_sp[k].img != (void *)0;
-    if (!live && ls_sp_timer) {
-        timer_remove(ls_sp_timer);
-        ls_sp_timer = 0;
-    }
 }
 
 /* The shared cover poll (patch/libsrc.h ls_cover_poll): up to LS_CP_N pages at once (the pages stacked), one timer. */

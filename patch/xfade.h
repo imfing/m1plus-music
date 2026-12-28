@@ -105,11 +105,6 @@ int xfade_sec(
     void); /* the chosen duration, XFADE_MIN_SEC .. XFADE_MAX_SEC (default XFADE_DEF_SEC), kept while the switch is off */
 int xfade_sec_set(int sec); /* save the duration atomically; returns it or -1 */
 int xfade_seconds(void); /* 0 while off, else xfade_sec() */
-void xfade_show(
-    void *
-        win); /* the Crossfade page: the duration card, Keep Albums Gapless and the note show while the switch is on; the slider and its text */
-void xfade_opened(
-    void *win); /* the page's slider handlers (after xfade_show: setting the slider is not a change to save) */
 int xfade_auto(void); /* 1 = smart cross-album (default), 0 = always */
 int xfade_auto_toggle(void); /* toggle smart cross-album; returns new state or -1 */
 void xfade_boot(void); /* remove stale /tmp/m1plus-xfade and /tmp/m1plus-xfout at startup */

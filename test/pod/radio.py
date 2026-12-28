@@ -19,7 +19,6 @@ ST = dict(IDLE=0, CONNECTING=1, PLAYING=2, ERROR=3, STOPPED=4, PAUSED=5)
 E = dict(OK=0, WIFI=1, CLOCK=2, BUSY=3, FAIL=4, EMPTY=5, PODBUSY=6)
 MAXL = 301   # RD_MAX + 1 rows of each offset table
 
-
 class RM(PCN.NM):
     """The card machine plus what the radio calls: the string functions, the process calls (fork, execl, kill, waitpid, setsid, dup2), the stock player and DAC calls."""
     def __init__(self):
@@ -127,11 +126,9 @@ class RM(PCN.NM):
 
     def offs(self, base, n): return list(struct.unpack(f'<{n}I', bytes(self.u.mem_read(base, 4 * n))))
 
-
 def stack(m, *words):
     """The stack arguments of the next call (o32: the fifth argument and on are at sp + 16)."""
     m.u.mem_write(STACK + 16, struct.pack(f'<{len(words)}I', *words))
-
 
 def machine(cls=None):
     m = (cls or RM)()
@@ -140,18 +137,15 @@ def machine(cls=None):
         m.handlers[PSYMS[sym]] = sym
     return m
 
-
 def strings(m, buf, names, urls, infos=None, n=None):
     """[(name, url, info)] of the first n rows of the offset tables."""
     n = len(names) if n is None else n
     return [(m.read_cstr(buf + names[i]), m.read_cstr(buf + urls[i]), m.read_cstr(buf + infos[i]) if infos and infos[i] else '') for i in range(n)]
 
-
 def playlist(m, text, max=MAXL):
     b = m.buf(text); nm, ur, inf = m.tables()
     n = m.call(PSYMS['rd_playlist'], a0=b, a1=nm, a2=ur, a3=inf, count=4000000)   # (max is the fifth argument: on the stack)
     return strings(m, b, m.offs(nm, n), m.offs(ur, n), m.offs(inf, n), n)
-
 
 def parsers_tests(ctx):
     """1. The playlist, the CSVs, the escape, the ffmpeg lines, the caption."""
@@ -215,9 +209,7 @@ def parsers_tests(ctx):
         m.call(PSYMS['rd_caption'], a0=m.buf(info), a1=cap, a2=128, count=100000)
         expect(m.read_cstr(cap).encode('latin-1').decode('utf-8') == want, f'the caption of {info!r}: {want!r} (got {m.read_cstr(cap)!r})')
 
-
 LIST_SIZE = 16 + 3 * MAXL * 4
-
 
 def new_list(m, text=None, kind=0):
     l = m.malloc(LIST_SIZE); m.u.mem_write(l, bytes(LIST_SIZE))
@@ -225,9 +217,7 @@ def new_list(m, text=None, kind=0):
         b = m.buf(text); m.call(PSYMS['rd_list_set'], a0=l, a1=b, a2=len(text.encode('utf-8')), a3=kind, count=40000000)
     return l
 
-
 STATIONS = '#EXTM3U\n#M1+:Germany\tMP3\t128\n#EXTINF:-1,One\nhttp://one.example/a\n#EXTINF:-1,Two\nhttps://two.example/b\n#EXTINF:-1,Three\nhttp://three.example/c\n'
-
 
 def play(m, text=STATIONS, i=0):
     l = new_list(m, text)
@@ -236,7 +226,6 @@ def play(m, text=STATIONS, i=0):
     m.after = list(m.calls)   # (every m.call clears m.calls)
     return l, r
 
-
 def state(m): return m.call(PSYMS['rd_state'], count=2000000)
 def poll(m):
     """One rd_poll; the calls it made (m.call clears m.calls, so a later m.call would lose them)."""
@@ -244,12 +233,10 @@ def poll(m):
     return list(m.calls)
 def cstr_of(m, name): return m.read_cstr(m.call(PSYMS[name], count=100000))
 
-
 def step(m, state, ev, tries=0, wifi=1):
     """rd_step: (next state, actions, why)."""
     r = m.call(PSYMS['rd_step'], a0=state, a1=ev, a2=tries, a3=wifi, count=200000)
     return r & 255, r >> 8 & 255, r >> 16
-
 
 # the actions
 STOP, START, RETRY, PAUSE = 1, 2, 4, 8
@@ -272,7 +259,6 @@ TABLE = {
     'NOWIFI':    [(sE, 0, 7), (sE, STOP, 7), (sE, STOP, 7), (sE, 0, 7), (sE, 0, 7), (sE, STOP, 7)],
 }
 EV = {name: k for k, name in enumerate(TABLE)}   # (the order of the enum in radio.h)
-
 
 def table_tests(ctx):
     """2. The pure step: every cell of the state table, the single restart and the Wi-Fi rule."""
@@ -297,7 +283,6 @@ def table_tests(ctx):
     # no state is a dead end: from every state there is a Play and a Stop
     expect(all(TABLE['PLAY'][st][0] == sC for st in range(6)), 'every state can start a station')
 
-
 def up(m, text=STATIONS, i=0):
     """A station started and heard: PLAYING."""
     l, r = play(m, text, i)
@@ -305,11 +290,9 @@ def up(m, text=STATIONS, i=0):
     poll(m)
     return l, r
 
-
 def starts(m): return [c[1] for c in m.proc if c[0] == 'start']
 def stops(m): return sum(c[0] == 'mclStop' for c in m.proc)
 def error(m): return cstr_of(m, 'rd_error')
-
 
 def play_tests(ctx):
     """3. Starting: the recipe's order, the refusals, a station switch."""
@@ -369,7 +352,6 @@ def play_tests(ctx):
     expect(r == 0 and m.proc == [('mclStop',)] and state(m) == ST['ERROR'], 'a refused station while one plays stops it and shows the error (no half-started stream)')
     l6, r = play(m, STATIONS, 0)
     expect(r == 1 and state(m) == ST['CONNECTING'] and starts(m) == ['http://one.example/a'], 'and the error state starts the next one')
-
 
 def poll_tests(ctx):
     """4. The tick: stock's status decides, every state has an exit."""
@@ -489,7 +471,6 @@ def poll_tests(ctx):
     m = machine(); up(m)
     m.out_way = 1; m.clock += 500; m.hs = 1; poll(m)
     expect(state(m) == ST['PLAYING'] and not stops(m), 'the output way is not read by the tick: only the pair of hooks reroutes')
-
 
 def stop_tests(ctx):
     """5. Stop from every state, the hand-over hook, the timer."""
@@ -686,7 +667,6 @@ def stop_tests(ctx):
     m = machine(); m.setword(PLAYSPEED, 2); play(m, '#EXTINF:-1,Bad\nftp://x/a\n')
     expect(m.speeds == [], 'a refused address never touched the speed')
 
-
 def reroute_tests(ctx):
     """5b. The output changes under a station (docs/modules/radio.md "Output changes"): save_stop_player / save_start_player hooks."""
     expect = ctx.expect
@@ -788,13 +768,11 @@ def reroute_tests(ctx):
     rv = m.call(PSYMS['rd_start_player'], count=40000000)
     expect(rv == 1 and m.proc == [('mclStop',)] and state(m) == ST['STOPPED'], 'a local track chosen after a reroute stops the radio and runs stock')
 
-
 TOP_CSV = ('changeuuid,stationuuid,serveruuid,name,url,url_resolved,homepage,favicon,tags,country,countrycode,iso_3166_2,state,language,languagecodes,votes,lastchangetime,lastchangetime_iso8601,codec,bitrate,hls\n'
            'a,b,,Alpha FM,http://alpha.example/s,http://alpha.example/r,h,f,"x,y",Germany,DE,,,,,1,t,t,MP3,128,0\n'
            'a,b,,Beta Radio,https://beta.example/s,,h,f,x,France,FR,,,,,1,t,t,AAC,64,0\n')
 COUNTRIES_CSV = 'name,iso_3166_1,stationcount\nThe Gambia,GM,35\nGermany,DE,6329\nAndorra,AD,0\nFrance,FR,3562\nAustria,AT,14\n'
 GENRES_CSV = 'name,stationcount\npop,6202\nrock,3158\n'
-
 
 def fetch(m, path, kind, site=None):
     sites = []
@@ -803,17 +781,14 @@ def fetch(m, path, kind, site=None):
     r = m.call(PSYMS['rd_fetch'], a0=m.buf(path), a1=kind, count=40000000)
     return r, sites
 
-
 def finish(m):
     fn, arg = m.thread
     m.call(fn, a0=arg, count=1 << 40)
-
 
 def take(m, l):
     err = m.malloc(4)
     r = m.call(PSYMS['rd_fetch_take'], a0=l, a1=err, count=40000000)
     return r, m.s32(err)
-
 
 def fetch_tests(ctx):
     """4. The directory: the guards, the one worker thread and its libcurl options, the answers, the cancel."""
@@ -886,7 +861,6 @@ def fetch_tests(ctx):
     finish(m)
     r, err = take(m, l)
     expect(len(big) > 256 * 1024 and r == 1 and m.s32(l + 8) == MAXL - 1 or m.s32(l + 8) == MAXL, f'a larger answer is cut at the cap and its whole rows are used ({m.s32(l + 8)} stations)')
-
 
 def card_tests(ctx):
     """5. The card: favourites.m3u (atomic), the user's lists, the recent stations."""
@@ -1006,7 +980,6 @@ def card_tests(ctx):
     buf = m.word(out); got = [m.read_cstr(buf + m.word(out + 16 + 4 * i)) for i in range(m.s32(out + 8))]
     expect(got == ['R5', 'R11', 'R10', 'R9', 'R8', 'R7', 'R6', 'R4', 'R3', 'R2'], f'a station played again moves to the front, once ({got})')
 
-
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # The pages
 UI_DIR = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui') if WORK else None
@@ -1019,9 +992,7 @@ PAGE_WIDGETS = ('view_grid', 'btn_return', 'btn_backtoplayer', 'btn_search', 'la
 PAGE_WIDGETS += tuple(f'rd_sh_remove{h}' for h in ('', '_hr')) + tuple(f'vs_item{i}' for i in range(10)) + tuple(f'vs_label{i}' for i in range(10)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4)) + tuple(f'vs_glyph{i}' for i in range(4, 10))
 ICONS = ('pod_ic_rd_stations', 'pod_ic_rd_top', 'pod_ic_rd_country', 'pod_ic_rd_genre', 'pod_ic_nowplaying', 'pod_ic_recent', 'pod_ic_rd_browser')
 
-
 VIEW, VIEW_TMP = '/mnt/data/m1plus/radio-view', '/mnt/data/m1plus/radio-view.tmp'
-
 
 def page_machine(window=0x20001000, view=b'1\n', cls=None):
     """view: the radio-view file (default the grid: most tests below measure the grid; None: no file, the default list)."""
@@ -1056,9 +1027,7 @@ def page_machine(window=0x20001000, view=b'1\n', cls=None):
     m.lv = lv
     return m
 
-
 u8 = undo
-
 
 def asset_tests(ctx):
     """6. The built assets and the entries."""
@@ -1074,7 +1043,7 @@ def asset_tests(ctx):
     xx = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'images', 'xx')
     from PIL import Image
     expect(all(os.path.exists(os.path.join(xx, n + '.png')) and Image.open(os.path.join(xx, n + '.png')).size == (24, 24) for n in ICONS), 'the glyphs the rows draw are in the tree, 24 x 24')
-    expect(all(os.path.exists(os.path.join(xx, n + '.png')) for n in ('pod_ic_radio', 'pod_ic_rd_art', 'pod_ic_rd_add', 'pod_ic_rd_remove', 'pod_ic_rd_import', 'pod_ic_rd_stations', 'np_fav', 'np_unfav', 'np_unfav_down')) and not any(os.path.exists(os.path.join(xx, n + '.png')) for n in ('pod_ic_rd_fav', 'pod_ic_rd_unfav')), 'and the menu glyph, the art glyph, the sheet glyphs (plus, minus, import), the Stations row glyph; no star glyph is left')
+    expect(all(os.path.exists(os.path.join(xx, n + '.png')) for n in ('pod_ic_radio', 'pod_ic_rd_art', 'pod_ic_rd_add', 'pod_ic_rd_remove', 'pod_ic_rd_stations', 'np_fav', 'np_unfav', 'np_unfav_down')) and not any(os.path.exists(os.path.join(xx, n + '.png')) for n in ('pod_ic_rd_fav', 'pod_ic_rd_unfav')), 'and the menu glyph, the art glyph, the sheet glyphs (plus, minus), the Stations row glyph; no star glyph is left')
     # ---- the captions: word wrap, and room for every caption in every language
     from awtk_text import Ttf, StbText
     import pod_wrap
@@ -1115,18 +1084,15 @@ def asset_tests(ctx):
            and os.path.exists(os.path.join(svgs, 'earth.svg')) and os.path.exists(os.path.join(svgs, 'radio-tower.svg')) and not os.path.exists(os.path.join(svgs, 'flag.svg')),
            'By Country is Lucide earth, the root row radio-tower, the Pod menu row keeps radio; flag.svg is gone')
 
-
 FAV_TEXT = ('#EXTM3U\n#M1+:Germany\tMP3\t128\n#EXTINF:-1,Fav One\nhttp://fav.example/1\n#EXTINF:-1,Fav Two\nhttps://fav.example/2\n#M1+:France\tAAC\t64\n#EXTINF:-1,Fav Three\nhttp://fav.example/3\n')
 def row(name, url): return f'#EXTINF:-1,{name}\n{url}\n'.encode()
 PATH_TOP = '/csv/stations/topvote/100?hidebroken=true'
 QUERY = 'order=votes&reverse=true&limit=100&hidebroken=true'
 
-
 def sites_of(m):
     sites = []
     m.curl_site = lambda url, o: (sites.append(url), {'body': m.answer})[1]
     return sites
-
 
 def helpers_tests(ctx):
     """7. Shared rp_* helpers (patch/radiopage.c) and rd_fav_move."""
@@ -1215,7 +1181,6 @@ def helpers_tests(ctx):
     m.put_text(FAVS, FAV_TEXT); l = new_list(m, FAV_TEXT, 0)
     r = m.call(PSYMS['rd_fav_move'], a0=l, a1=1, a2=1, count=40000000)
     expect(r == 0 and m.fs[FAVS] == FAV_TEXT.encode(), 'rd_fav_move from == to: nothing')
-
 
 def logo_tests(ctx):
     """10b. Station logos: the favicon in the CSV, the worker and the cache."""
@@ -1327,7 +1292,6 @@ def logo_tests(ctx):
     mm.call(PSYMS['rd_fetch'], a0=mm.buf(PATH_TOP), a1=1, count=40000000)
     expect(start(mm, url) == 0, 'no logo job beside the directory fetch')
 
-
 class EntryRM(RM):
     """RM with LVGL Now Playing entry points trapped (lvplay_open_radio, lvplay_open_page, lvh_player, home_ready)."""
     def __init__(self):
@@ -1353,16 +1317,13 @@ class EntryRM(RM):
             return super()._hook(u, address, size, _)
         u.reg_write(UC_MIPS_REG_V0, ret & 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 
-
 def entry_machine(**kw):
     m = machine(EntryRM)
     for k, v in kw.items(): setattr(m, k, v)
     return m
 
-
 INFO_CSV = ('name,url,url_resolved,favicon,country,codec,bitrate\nLogo FM,http://a.example/s,,https://l.example/a.png,Germany,MP3,128\n'
             'Bare FM,http://b.example/s,,,,,0\n')
-
 
 def _trap_lvradioinfo(m, rc=0):
     seen = []
@@ -1379,7 +1340,6 @@ def _trap_lvradioinfo(m, rc=0):
     m._hook = hook
     return seen
 
-
 def info_tests(ctx):
     """12a. Station Info: sinfo_open forwards directly to lvradioinfo_open (LVGL)."""
     expect = ctx.expect
@@ -1390,7 +1350,6 @@ def info_tests(ctx):
         got = m.call(PSYMS['sinfo_open'], count=4000000) & 0xffffffff
         expect(seen == [1] and got == (rc & 0xffffffff) and ('window_open', 'm1plus_radioinfo') not in m.calls,
                f'sinfo_open forwards directly to lvradioinfo_open (rc={rc}, got={got:#x})')
-
 
 def entry_tests(ctx):
     """12. Stock Now Playing entry hook (patch/radionp.c): rn_open, rn_open_if_active, rn_backtoplayer (hook 17), m1_open_now_playing, m1_on_player and Home Now Playing row."""
@@ -1503,7 +1462,6 @@ def entry_tests(ctx):
     expect(t == (0x3c1c0000 | pod.GP >> 16, 0x379c0000 | pod.GP & 0xffff, pod.j(A + 12), 0), 'the trampoline restores $gp and resumes stock at the 4th instruction')
     expect(any(a == 0x4cd838 for a, *_ in pod.RADIO_PINS), 'the resume word is pinned')
 
-
 def nowifi_tests(ctx):
     """12. No Wi-Fi: every way a station starts says so at once (the Nowifi event), nothing connects, and the next start after Wi-Fi is back works."""
     expect = ctx.expect
@@ -1563,7 +1521,6 @@ def nowifi_tests(ctx):
     m.call(PSYMS['rn_open'], count=40000000)
     calls = list(m.calls)
     expect(state(m) == ST['ERROR'] and error(m) == 'No Wi-Fi' and ('lvplay_open_radio',) in calls, 'Radio Now Playing opens on the error (its play button is the Retry)')
-
 
 def retry_tests(ctx):
     """13. The directory tries again after a network failure; a tap on the failure asks again; our logo job yields and a podcast job is waited for 20 s."""
@@ -1637,7 +1594,6 @@ def retry_tests(ctx):
     m = machine(); m.setword(PSYMS['pn'] + DL.DBUSY, 1)   # an episode download runs, no job
     r, _ = fetch(m, path, 1)
     expect(r == E['OK'] and 'pthread_create' in m.names(), 'rd_fetch: a podcast download running alone (no job) does not refuse the fetch: it starts beside it')
-
 
 def icy_tests(ctx):
     """21. ICY stream metadata (patch/icy.c, patch/icy.h, patch/radio.c, radionp.c, radioinfo.c, minibar.c):
@@ -1869,6 +1825,5 @@ def icy_tests(ctx):
     m.clock += 2000; m.hs = 1; poll(m)
     m.call(PSYMS['rd_start_player'], count=40000000)
     expect(ICY_FILE not in m.fs, 'local playback handover unlinks ICY mark')
-
 
 SECTIONS = [parsers_tests, table_tests, play_tests, poll_tests, stop_tests, reroute_tests, fetch_tests, card_tests, asset_tests, helpers_tests, logo_tests, info_tests, entry_tests, nowifi_tests, retry_tests, icy_tests]

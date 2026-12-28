@@ -110,12 +110,9 @@ the release `body` in memory (`pn_up_notes`; nothing on the card).
   the payload does not import, and the API answers JSON without it.
 
 The notes page opens in LVGL via `lvtext_open` (`patch/lvextra_pages.c` on `patch/lvgl/lvcard.c`),
-rendering chunked scrollable text with heading "Version 1.0.1". When LVGL cannot open, `patch/relnotes.c`
-falls back to the AWTK `m1plus_relnotes` painter (`pd_lines` in `patch/pcwrap.c`, wrapped to 288 px at
-x 16, 18 px on a 24 px pitch; limits 600 chars per source line, 700 wrapped lines). Back returns to the
+rendering chunked scrollable text with heading "Version 1.0.1". Back returns to the
 update page, still offering the release (Now Playing leaves and cancels). The Lock Screen's Custom
-Wallpaper instructions ([lockscreen](lockscreen.md)) share `lvtext_open` and the `rn_open` fallback
-(20 px on a 27 px pitch in AWTK).
+Wallpaper instructions ([lockscreen](lockscreen.md)) share `lvtext_open`.
 
 ## Version rules (`patch/upver.c`)
 

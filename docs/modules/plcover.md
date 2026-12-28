@@ -120,7 +120,7 @@ cover keeps its bitmap.
 **Name on Cover.** With the flag the playlist's name is drawn over the cover with the name it has now (a rename needs no new
 tile): the Songs header (not a source's), the Playlists grid (not the list rows) and Home pins
 (`pins_home` sets `m->cell[LVE_PINS + i].named`) by `put_name` in the LVGL views (`patch/lvgl/lvlist.c`,
-`patch/lvgl/lvhom.c`), matching `grid_plc_name`.
+`patch/lvgl/lvhom.c`).
 The text is white, top left, inset 8 % of the side, lines 22 px apart (18 below a 120 px side), at most two lines wrapped
 (latin at spaces, CJK between characters, a last line cut with an ellipsis) into the side less both insets. It is not drawn when the side is under
 `GRID_NAME_MIN` (64 px: the Playlists list rows' 52 px show none), without the style label, or for a line not wholly in the view. No shadow: the

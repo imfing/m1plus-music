@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Approximate PIL mock-up of the AutoEq download page (patch/autoeq.c, docs/modules/peq.md "AutoEq download"): its own window (ui/m1plus_autoeq.bin) with Radio's search level's top (the glass
+"""Approximate PIL mock-up of the AutoEq download page (patch/autoeq.c, docs/modules/peq.md "AutoEq download"): its own window with Radio's search level's top (the glass
 Back and Now Playing's disc on the bar, the title, the field at y 56 under it, the page's width, no round X), the list from y 98 (Radio's search list top under the bar), results with a
 "Source · Kind · Target" and a download glyph, a ring and "Downloading…", a check and "Saved to EQ · Tap to use". Not pixel-exact AWTK (the payload draws the glyphs itself; here they
 are the tree's Lucide images of the same shapes).
@@ -18,7 +18,7 @@ import preview_icons as PI
 import preview_keyboard as PKV
 import preview_radio as PR
 import preview_search as PSR
-import pod_ui
+import pod_pages, pod_ui
 
 W, H, SS, BAR, D = PKV.W, PKV.H, PKV.SS, PKV.BAR, PS.D
 NAV = PR.NAV                       # the glass bar (50)
@@ -83,7 +83,7 @@ def main():
     ap.add_argument('workdir'); ap.add_argument('out'); ap.add_argument('--lang', default='en_US')
     a = ap.parse_args()
     s = PI.Side(a.workdir, True, a.lang)
-    root, kb = PR.field_tree(s, 'm1plus_autoeq'), PKV.Page(s)
+    root, kb = pod_ui.build_page(pod_pages.AUTOEQ_PAGE), PKV.Page(s)
     keys = ('AutoEq', 'Search', 'Downloading…', 'Saved to EQ · Tap to use', 'In use', 'Try Again', 'Downloading List…', 'No Wi-Fi')
     strings = {k: s.strings.get(k, k) for k in keys}
     saved = [(r[0], r[1], 2 if i == 0 else r[2]) for i, r in enumerate(ROWS)]

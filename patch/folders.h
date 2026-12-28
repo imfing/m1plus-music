@@ -29,7 +29,7 @@ int fol_root(void), fol_m3u(void); /* the stock level: the storages; a playlist 
 const char *fol_title(void);
 void fol_sort_load(fo_level_t *l);
 int fol_sort_pick(fo_level_t *l, int sort); /* the card's row: saved, 1 when the level is to be indexed again */
-unsigned fol_offers(const fo_level_t *l); /* the card's rows, as vs_offer takes them */
+unsigned fol_offers(const fo_level_t *l); /* the "..." card's rows: a mask of VS_WITH_* and sort bits */
 int fol_level_path(const fo_level_t *l, char *out, unsigned size); /* 1: the level's folder can be pinned */
 void fol_pin_toggle(const char *path);
 const char *fol_glyph(const fo_level_t *l, int rec); /* the row's image */

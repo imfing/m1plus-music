@@ -182,7 +182,7 @@ foot of the screen (`lvm_sheet`), over a scrim.
 
 ## Albums
 
-- `patch/lvalbums.c`: the [Albums](albums.md) page on the rules of `patch/albums.c`, `viewsort.c` and `azlist.c`: list, grid of 2 and walls of 3 and 4, the "..." card (Search, Grid, List, four orders and their
+- `patch/lvalbums.c`: the [Albums](albums.md) page on the rules of `patch/albums.c` and `azlist.c`: list, grid of 2 and walls of 3 and 4, the "..." card (Search, Grid, List, four orders and their
   reverse), headings, A-Z and decade rail, the album sheet, the Cover Flow and Now Playing buttons.
 - A change of shape keeps the top album, a change of order goes to the top. In front again after another
   window, the page reads the list again.

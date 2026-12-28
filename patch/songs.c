@@ -119,9 +119,6 @@ const char *songs_sub(void *rec, int cls, char *buf, unsigned size) {
  */
 /* sort_flag of "Time added (descending)": getAllMusic runs sort_time_desc, `select * from songtable ORDER BY time_create desc` */
 #define RV_SORT_TIME_DESC 3
-#if GRID_TILES < GRID_COLS * ((GRID_VIEW_H + GRID_CELL_H) / GRID_PITCH + 2 + 1) + 2
-#error GRID_TILES cannot hold the visible cells, the next row and the history
-#endif
 
 /* The albums of the newest songs: the full `time_create desc` query (stock's "Time added (descending)" order, sort_flag 3 of getAllMusic, the flag put back at once),
  * each song resolved to the library album row of its album name (getAllAlbum groups by album COLLATE NOCASE, so a compilation's tracks all find the row of the album, and

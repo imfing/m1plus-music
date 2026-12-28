@@ -2,7 +2,7 @@
 """Mock-up of the Subsonic Folders browser (patch/ndfolders.c, docs/modules/subsonic.md "Folders"): the Subsonic root with its Folders row, then the folder levels drawn as the local Folders page
 (tools/preview/preview_folders.py, patch/folders.c: the glass navbar, the large title, the Play / Shuffle pills when the level holds songs, 52 px rows painted by the page, the 40 px covers
 of its --covers look) with three differences: the root level is an A-Z index (section letters and the rail, as the Artists page), a directory row shows its coverArt picture when the entry has one
-(else the folder glyph), a song row carries the source rows' marks (downloaded disc, download ring, DSD tag; patch/libsrc.c ls_marks_draw) before its "..." (the track sheet); the navbar is Back and Now Playing only. Names are the Navidrome demo server's
+(else the folder glyph), a song row carries the source rows' marks (downloaded disc, download ring, DSD tag) before its "..." (the track sheet); the navbar is Back and Now Playing only. Names are the Navidrome demo server's
 (getMusicFolders / getIndexes / getMusicDirectory); the covers are stand-in swatches. Approximate, not AWTK.
 
   preview_ndfolders.py WORKDIR OUTDIR
@@ -62,7 +62,7 @@ def marks_w(marks):
 
 
 def draw_marks(im, at, marks, x, ymid):
-    """patch/libsrc.c ls_marks_draw: the disc, the ring (step k), the DSD tag, LS_MK_GAP apart, from x, in a PA_DSD_H high cell centred on ymid."""
+    """A row's marks: the disc, the ring (step k), the DSD tag, LS_MK_GAP apart, from x, in a PA_DSD_H high cell centred on ymid."""
     top = ymid - O['PA_DSD_H'] // 2
     for m in marks:
         if m == 'done':
@@ -117,7 +117,7 @@ def page(s, title, items, scroll=0, index=False, root=False, loading=False):
     im = Image.new('RGBA', (W, WIN), (0, 0, 0, 255))
     scroll = max(0, min(scroll, end - (WIN - NAV)))
     im.alpha_composite(tall.crop((0, scroll, W, min(tall.height, scroll + WIN - NAV))), (0, NAV))
-    if loading:   # ls_spin: one spinner centred in the room under the kept large title (nothing else; the navbar stays)
+    if loading:   # one spinner centred in the room under the kept large title (nothing else; the navbar stays)
         im.alpha_composite(s.img('wf_spin2'), ((W - 14) // 2, pod_ui.room_y(14, NAV + O['SG_TITLE_H'])))
     ImageDraw.Draw(im).rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0)); PS.glass(s, im, 'ah_nav_back', 7, 44); PS.glass(s, im, 'ah_nav_np', 260, 60)   # no "..." on any level: Back and Now Playing's disc (tools/pod_nd.py build_folders)
     if scroll > O['SG_COLLAPSE']: s.text(im, O['NAV_TITLE_X'], 25, PS.fit(s, title, PI.title_px(s.tree), 260 - O['NAV_TITLE_X']), PI.title_px(s.tree))   # the small title once the large one has gone (to Now Playing's disc at 260)
@@ -149,7 +149,7 @@ def main():
               ('nd-folders-artist', 'An artist: album folders', page(s, '2 Mello', [('dir', 'Chrono Jigga', True)])),
               ('nd-folders-album', 'An album: songs, marks', page(s, 'Chrono Jigga', songs)),
               ('nd-folders-album-scrolled', 'The album scrolled', page(s, 'Chrono Jigga', songs, scroll=150)),
-              ('nd-folders-loading', 'Loading (ls_spin)', page(s, '2 Mello', [], loading=True))]
+              ('nd-folders-loading', 'Loading', page(s, '2 Mello', [], loading=True))]
     for name, _, im in panels: im.convert('RGB').save(os.path.join(a.outdir, name + '.png'))
     pad, lab = 12, 20
     sheet = Image.new('RGB', (len(panels) * (W + pad) + pad, WIN + lab + 2 * pad), (0x2A, 0x2A, 0x2A)); d = ImageDraw.Draw(sheet)

@@ -319,15 +319,6 @@ static void lrd_stop_fetch(void) {
     lrd.loading = lrd.retry = 0;
 }
 
-void lvradio_yield(void) {
-    if (lrd.win && lrd.loading) {
-        rd_fetch_drop();
-        lrd.loading = lrd.retry = 0;
-        lrd.note = (const char *)0, lrd.stale = 1;
-    }
-    lrd.fetched = 0;
-}
-
 /* ---------------------------------------------------------------------------
  * Search Stations, Edit mode and Add by URL.
  */

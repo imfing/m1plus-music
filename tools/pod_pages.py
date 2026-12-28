@@ -794,7 +794,7 @@ PLAYLIST_MENU = ('New Playlist', 'Import', 'Export', 'Delete Playlists')
 # sort_flag 0..4, patch/songs.c writes the flag the way the stock dialog's row handler does).
 SONGS = Page('m1plus_songs', 'm1plus_songs_page', 'Songs', kind='songs')
 FOLDERS_SORT_KEYS = ('Name', 'Date Modified', 'Type', 'Type')   # the Folders page's Sort card (the shared view-sort card, patch/folders.c): rows 0..2; the fourth is hidden
-SONGS_SORT_KEYS = ('Title', 'File Name', 'Format', 'Recently Added')   # the Sort card's rows (the shared view-sort card, patch/viewsort.c): sort_flag 0, 1, 2 and 3 / 4 (Recently Added reads Newest First / Oldest First)
+SONGS_SORT_KEYS = ('Title', 'File Name', 'Format', 'Recently Added')   # the Sort card's rows (the shared view-sort card): sort_flag 0, 1, 2 and 3 / 4 (Recently Added reads Newest First / Oldest First)
 SHUFFLE_PAGE = Page('m1plus_shuffle', 'm1plus_shuffle_page', 'Shuffle', rows=[
     Row('Shuffle Songs', ACT_SHUFFLE, SHUFFLE_SONGS),
     Row('Shuffle Albums', ACT_SHUFFLE, SHUFFLE_ALBUMS),

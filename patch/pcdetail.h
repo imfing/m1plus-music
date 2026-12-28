@@ -1,13 +1,9 @@
-/* The Podcasts episode page's layout and texts (patch/pcdetail.c; docs/modules/podcasts.md "Pages and controls").
+/* The Podcasts episode page's layout (docs/modules/podcasts.md "Pages and controls"): content y from the list's top (window row 50). tools/pod_show.py `detail_layout`
+ * reads these numbers; patch/lvgl/lvlist.c has the ones it draws with.
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * The page is the Show level's content view painted another way (patch/podcasts.c holds the state, the pill, the badges and the touch); this file makes the texts: the date line, the title, the show's name and the
- * description wrapped once (patch/pcwrap.c: kinsoku, CJK anywhere) from the font's own advances, the blocks' tops, and paints them. tools/pod_show.py `detail_layout` is the same layout in Python
- * (it reads the PD_* numbers below): the tests and the preview use it. Content y from the list's top (window row 50).
  */
 #pragma once
-#include "pcwrap.h"
 
 #define PD_X 16 /* the texts' left edge and width */
 #define PD_W 288
@@ -31,30 +27,3 @@
 #define PD_PGAP 10 /* extra air between paragraphs */
 #define PD_BOTTOM 28
 #define PD_LINES 320 /* lines kept of the description (a 4 KB text needs about 100 of them) */
-#define PD_TITLE_MAX 100 /* wide chars of the title and the show name */
-#define PD_META_MAX 232
-#define PD_WIDE 4104 /* wide chars of the description: PF_NOTE bytes are at most that many characters, and the NUL */
-
-typedef struct {
-    unsigned title[PD_TITLE_MAX], meta[PD_META_MAX], date[48];
-    pw_line_t tl[PD_TITLE_LINES], dl[PD_LINES];
-    int tn, nm, datelen,
-        nl; /* lines of the title, chars of the show's name and of the date line, lines of the description */
-    int y_date, y_title, y_show, y_pill, y_desc,
-        h; /* the blocks' tops; y_pill is 0 without a pill; h is the content's height */
-    int hint; /* the description is the "no description" hint (painted in the grey line's style) */
-    short dy[PD_LINES]; /* each description line's y */
-    unsigned text[PD_WIDE];
-    unsigned short adv[PD_WIDE];
-    struct {
-        unsigned cp;
-        unsigned short w;
-    } cache[256]; /* the glyphs' advances measured so far in the style cache_st (direct mapped) */
-    void *cache_st;
-} pd_t;
-
-/* text (paragraphs split by newlines) wrapped to PD_W in the style label st into d->text / d->dl / d->dy / d->nl, the first line's top at y; returns the y under the last line. */
-int pd_paras(pd_t *d, void *st, const char *text, int y);
-/* s (n chars) in at most maxl lines of room px in the style label st, the lines as (start, length) into s (an ellipsis closes the last line when text is left); d only holds the advances' cache
- * (Find Cover & Lyrics wraps a lyrics text line by line with it). */
-int pd_lines(pd_t *d, void *st, unsigned *s, int n, int room, int maxl, pw_line_t *out);

@@ -1,7 +1,7 @@
 # The Folders page
 
 **Sources:** `patch/lvfolders.c` (the page), `patch/folders.c` (`fol_*`: levels, order, play, delete,
-the folder sheet, pins), `patch/viewsort.h` (row masks), `patch/songops.c` (`so_play_with`,
+the folder sheet, pins), `patch/songops.c` (`so_play_with`,
 `so_selection`, `so_add`), `tools/pod_pages.py` (`ACT_FOLDERS`), `tools/pod_pins.py` (`FOLDER_PINS`),
 `patch/rowmenu.c` (the long press sheets), `patch/upnext.c` (`upnext_refusal`).
 

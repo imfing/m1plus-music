@@ -218,7 +218,7 @@ def rail(s, im, letters, touched=None, view=WIN - NAV):
     when it is a drawn one, on an accent disc with a black letter."""
     d = ImageDraw.Draw(im); secs = rail_plan(len(letters)); dots = len(secs) < len(letters)
     step = 2 if dots else 1; span = (2 * len(secs) - 1 if dots else len(secs)) * RAIL_PITCH; y0 = (view - span) // 2
-    ink2, dxs = pod_ui.rail_metrics(os.path.join(s.tree, RAW, 'fonts/default.ttf'))   # as the payload gets them (stock.h)
+    ink2, dxs = pod_ui.rail_metrics(os.path.join(s.tree, RAW, 'fonts/default.ttf'))
     dot_y, disc_y = (ink2 - RAIL_DOT) // 2, -((DISC - ink2 + 1) // 2)
     for j, sec in enumerate(secs):
         c, top = letters[sec], NAV + y0 + step * j * RAIL_PITCH
@@ -280,7 +280,7 @@ def navbar(s, im, scroll, select, title=None, artist=False, search=True, direct=
 
 
 def sort_card(s, im, current=0, rev=False, kind='library'):
-    """The \"...\" card (patch/viewsort.c, the shared card): the scrim's dim, then what the list offers (docs/modules/songs.md): the library's Select and Title, File Name, Format and Recently Added
+    """The \"...\" card (the shared card): the scrim's dim, then what the list offers (docs/modules/songs.md): the library's Select and Title, File Name, Format and Recently Added
     in vs_glass5, a tick on `current` (0..3) with its direction line under the label (A-Z / Z-A, and for Recently Added Newest First / Oldest First); 'list' Select (vs_glass1);
     'recent' Select and Albums / Songs with Songs ticked (vs_glass3); 'albums' Albums ticked, Songs (vs_glass2); 'select' Select alone (vs_glass1)."""
     im.alpha_composite(Image.new('RGBA', im.size, (0, 0, 0, 0x82)))

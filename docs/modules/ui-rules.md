@@ -106,8 +106,8 @@ spinner, centred across the page and in the room between the kept header and the
 
 - navbar's bottom when content is hidden (library pages, Radio captions, Podcasts with no shows:
   `room_y` in `tools/pod_ui.py`, window y 250);
-- large title's bottom on a source page that keeps the title (`ls_room`, `patch/libsrc.c`);
-- header's bottom on a Podcasts level (`pg_paint_hint`, [podcasts](podcasts.md)).
+- large title's bottom on a source page that keeps the title;
+- header's bottom on a Podcasts level ([podcasts](podcasts.md)).
 
 Exceptions: keyboard pages (Search, AutoEq) centre the line between field and keyboard. A status
 belonging to a row stays in the row (Navidrome status line and Sync Now, Wi-Fi rows, login page's
@@ -118,8 +118,7 @@ Connecting line).
 - **Bottom sheets** (track rows' menu, Podcasts and Radio sheets, Now Playing's More sheet): 50 px
   rows, 24 px glyph at x 14, 18 px label from x 48, scrim `PL_DIM`. The Albums "..." sort card
   (50 px rows) and Playlists menu (20 px glyphs) are floating cards, not sheets.
-- **Scrims** (`modal_scrim`, any page-window dim) are shown and hidden with `m1_scrim`, never
-  `m1_show`: the status bar is a window of its own above the page and dims with it
+- **Scrims** dim the status bar too: it is a window of its own above the page (`m1_bar_scrim`)
   ([accent](accent.md) "Background").
 - **Item sheets** (an item's actions: the row menu's forms, [rowmenu](rowmenu.md)) are in groups, top to
   bottom, each only when the item has it: Play, Shuffle | Pin, Add to Playlist (or Download), Favorite,

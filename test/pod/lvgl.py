@@ -18,15 +18,12 @@ UI = os.path.join('rootfs', 'release/assets/default/raw/ui/m1plus_lvgl.bin')
 EVENTS = {'down': O['EVT_POINTER_DOWN'], 'move': O['EVT_POINTER_MOVE'], 'up': O['EVT_POINTER_UP'], 'abort': O['EVT_POINTER_ABORT']}
 BIG = 400000000   # LVGL's first frame and opening take millions of instructions
 
-
 def art(i):
     """Album i's picture: one colour, with a white band across its top."""
     c = bytes((40 + 37 * i % 200, 40 + 91 * i % 200, 40 + 13 * i % 200, 255))
     return b'\xff\xff\xff\xff' * (ART * 20) + c * (ART * (ART - 20))
 
-
 def colour(i): return struct.unpack('<I', art(i)[-4:])[0]
-
 
 class LVM(Machine):
     def __init__(self, albums=12, arts=None):
@@ -122,7 +119,6 @@ class LVM(Machine):
         fn, cx = self.bound[(WIN, O['EVT_DESTROY'])]
         self.call(fn, a0=cx, a1=0, count=20000000)
 
-
 def page_tests(ctx):
     expect = ctx.expect
     tree = awtk_ui.parse(open(os.path.join(WORK, UI), 'rb').read())
@@ -148,7 +144,6 @@ def page_tests(ctx):
     expect(bool(m.areas), 'in front again it goes on')
     m.destroy()
 
-
 # ---------------------------------------------------------------------------
 # LVGL Albums (patch/lvalbums.c, patch/lvgl/lvalb.c)
 VIEW, COLS, RAIL = '/mnt/data/m1plus/albums-view', '/mnt/data/m1plus/albums-cols', '/mnt/data/m1plus-rail'
@@ -156,7 +151,6 @@ LIST = {VIEW: b'0\n'}
 HEAD, ROW, TOP = O['SG_HDR_H'], O['LIST_ROW_H'], 50 + O['SG_TITLE_H']
 
 NAV_PICS = [n + d for n in ('ah_nav_back', 'pod_nav_coverflow', 'pod_nav_moremid', 'ah_nav_play') for d in ('', '_down')]
-
 
 class LVA(LVM):
     """Album i is the i-th by title (A00, B01, ...) and the last but i by artist; its one song has year years[i]."""
@@ -195,16 +189,13 @@ class LVA(LVM):
         calls = self.tap_at(200, 56 + 44 * row + 22); self.settle()
         return calls
 
-
 def album_page(albums=26, **kw):
     m = LVA(albums, **kw)
     assert m.open() == 0
     m.settle(); m.tick(60)
     return m
 
-
 def shows(m, x, y, album): return m.px(x, y) == colour(album)
-
 
 def grid_box(m, i, cols=2):
     """A grid's cell i while the list is at the top: its picture's x, y and side."""
@@ -212,12 +203,10 @@ def grid_box(m, i, cols=2):
     pitch = {2: 200, 3: 100, 4: 75}[cols]
     return (W - cols * side - (cols - 1) * (colp - side)) // 2 + i % cols * colp, TOP + gap + i // cols * pitch, side
 
-
 def shrunk(m, i, cols=2):
     """How many px of cell i's left edge are not its cover (on its line at three quarters)."""
     x, y, side = grid_box(m, i, cols)
     return next(d for d in range(side) if m.px(x + d, y + side * 3 // 4) == colour(i))
-
 
 def lists_press_tests(ctx):
     """A grid's pressed cover shrinks and comes back; a row only lights."""
@@ -239,7 +228,6 @@ def lists_press_tests(ctx):
     m = album_page(files={**LIST, SORT_FILE: b'1\n'}); m.point('down', 150, TOP + 30); m.tick(20)
     expect(m.px(300, TOP + 2) == 0xff343333 and m.px(14, TOP + 30) == colour(25), 'a row lights and its cover keeps its size')
 
-
 def lists_fade_tests(ctx):
     """A cover ready over its placeholder fades in; one that scrolls in already decoded does not."""
     expect = ctx.expect
@@ -258,12 +246,10 @@ def lists_fade_tests(ctx):
     x, y, side = grid_box(m, 4)
     expect(len(m.loads) == n and m.px(x + 70, y - 142 + 30) == colour(4), 'a cover decoded before it came into view shows whole')
 
-
 def inked(m, y0, y1, x0=250, x1=320):
     """The leftmost column of x0..x1 with something drawn in rows y0..y1 (a letter's ink; 320 none)."""
     f = m.frame()
     return next((x for x in range(x0, x1) if any(f[(y * W + x) * 4] > 150 for y in range(y0, y1))), 320)
-
 
 def lists_rail_tests(ctx):
     """The rail's letters bend away from the finger, the bubble follows it, both relax."""
@@ -286,7 +272,6 @@ def lists_rail_tests(ctx):
     m.settle(); m.tick(20); m.settle()
     last = [inked(m, *line(i), x0=290) for i in range(26)]
     expect(not bubble() and not m.moving() and all(inked(m, *line(i), x0=270) >= 290 for i in range(26)), f'back in line, the bubble gone ({last[:8]})')
-
 
 def lists_lift_tests(ctx):
     """A grid's long-press sheet shows a compact 44 px rounded cover in its header without lifting/morphing the cell."""
@@ -326,7 +311,6 @@ def lists_lift_tests(ctx):
     expect(not menu(m) and m.px(x + 2, y + side * 3 // 4) == colour(3), 'and after a row')
     m = LVD(files={**LIST, SORT_FILE: b'1\n'}); with_queue(m); assert m.open() == 0; m.settle(); m.tick(60); m.point('down', 150, TOP + 30); m.tick(45); m.point('up', 150, TOP + 30); m.tick(30)
     expect(menu(m) and len([1 for y in range(TOP - 50, TOP + 90, 2) if m.px(20, y) == colour(25)]) == 0, 'a row is not raised')
-
 
 def lists_pull_tests(ctx):
     """A pull from rest at the top past 65 px opens the card's Search; nothing else does."""
@@ -375,7 +359,6 @@ def lists_pull_tests(ctx):
     m.point('down', 150, 100); m.tick()
     for y in (200, 300, 400, 440): m.point('move', 150, y); m.tick(3); seen += m.calls
     expect(not release(m, 440, seen), 'nor a pull that began further down the list')
-
 
 def lists_swipe_tests(ctx):
     """A song row and an album row swiped: the sheet's actions past 96 px, nothing short of it or for a scroll."""
@@ -431,7 +414,6 @@ def lists_swipe_tests(ctx):
     m.point('down', x + 60, by + 60); m.tick(); m.point('move', x + 200, by + 60); m.tick(3)
     expect(m.px(3, by + 3) != strip, 'a grid has no swipes')
 
-
 def albums_shape_tests(ctx):
     expect = ctx.expect
     for cols, side, colp, pitch, gap in ((2, 144, 152, 200, 10), (3, 94, 100, 100, 6), (4, 71, 75, 75, 4)):
@@ -472,7 +454,6 @@ def albums_shape_tests(ctx):
     expect(m.call(PSYMS['lvl_off'], count=10000) == 0,
            f'tapping navbar title scrolls Albums list to top ({m.call(PSYMS["lvl_off"], count=10000)})')
 
-
 def albums_order_tests(ctx):
     expect = ctx.expect
     m = album_page(files={VIEW: b'1\n'}, years=[1990 + i for i in range(26)])
@@ -504,7 +485,6 @@ def albums_order_tests(ctx):
     expect(shows(m, 36, TOP + HEAD + 45, 24) and shows(m, 36, TOP + 2 * HEAD + ROW + 45, 23), 'the list by year: a heading a year')
     m.point('down', 310, 280); m.tick(2); m.point('up', 310, 280); m.settle()
     expect(m.span()[0] > 0, 'its rail goes by decades')
-
 
 def albums_motion_tests(ctx):
     expect = ctx.expect
@@ -555,10 +535,8 @@ def albums_motion_tests(ctx):
     m.point('up', 310, 420); m.settle()
     expect(shows(m, 36, H - ROW + 45, 25), 'the last letter: the end of the list')
 
-
 def irqs(n):
     return f'           CPU0       CPU1\n  2:      49488      40807   XBurst2   2  intc\n103:  {n - 30}  30      GPIO  10 goodix,gt9xx\nERR:          0\n'.encode()
-
 
 class LVP(LVA):
     """The page with the panel's own events: play() gives a contact as the driver reports one."""
@@ -594,7 +572,6 @@ class LVP(LVA):
     def off(self):
         """The first row in view."""
         return self.span()[0]
-
 
 def albums_panel_tests(ctx):
     expect = ctx.expect
@@ -744,10 +721,8 @@ def albums_panel_tests(ctx):
     expect(got and got[-1] == (212, 99), f'overflowing queue preserves newest terminal action ({got[-3:]})')
     mq.destroy()
 
-
 AP = sibling('albumpage')
 TITLES = ['So What', 'Freddie Freeloader', 'Blue in Green', 'All Blues', 'A title much too long for the row it is in, live', 'Flamenco Sketches']
-
 
 class LVD(LVA, AP.AM):
     """LVGL Albums with tracks in every album: the album page over it (patch/lvalbum.c), or alone."""
@@ -772,7 +747,6 @@ class LVD(LVA, AP.AM):
             with Image.open(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', name + '.png')) as im: self.images[name] = (*im.size, im.convert('RGBA').tobytes())
         self.with_bar()
 
-
 def albums_coast_tests(ctx):
     """How the list comes to rest: soon, and by even steps though the frames start unevenly."""
     expect = ctx.expect
@@ -795,7 +769,6 @@ def albums_coast_tests(ctx):
     expect(180 <= ms <= 450 and sum(steps) > 40, f'a slow release comes to rest crisply ({ms} ms, {sum(steps)} px)')
     expect(all(b <= a + 1 for a, b in zip(steps, steps[1:])), f'and no frame moves it more than a px further than the one before ({steps})')
 
-
 class LVDP(LVP, LVD):
     """The album page (D03's) with the panel's own events, and its menus."""
     def __init__(self):
@@ -805,12 +778,10 @@ class LVDP(LVP, LVD):
         with_queue(self); assert self.open() == 0
         self.settle(); self.tick(60); self.play([(0, 360), (12, 360)], 73, x=230, wait=60); self.settle(); self.tick(60)
 
-
 def with_queue(m):
     """What the row menu's acts call (Play Next, the picker), and the page's widgets."""
-    sibling('rowmenu').with_menu(m, 0)
+    sibling('rowmenu').with_menu(m)
     for n in AP.WIDGETS: m.widget(n)
-
 
 def menu(m):
     """The words of LVGL's active menu page, [] while none is open (patch/lvgl/lvmenu.c mnu)."""
@@ -819,7 +790,6 @@ def menu(m):
     if m.word(at + 548) > 1 and m.word(at + 552) == 1:
         return [m.read_cstr(m.word(at + 304 + 20 * i)) for i in range(m.word(at + 544))]
     return [m.read_cstr(m.word(at + 20 * i)) for i in range(m.word(at + 240))]
-
 
 def pick(m, word):
     """Taps that row of the open menu once it stands; the calls."""
@@ -831,20 +801,17 @@ def pick(m, word):
         y = 56 + 44 * words.index(word) + 22
     return m.tap_at(280, y)
 
-
 def cover_box(m, album):
     """Where that album's colour is: its box on the screen."""
     data, want = m.frame(), struct.pack('<I', colour(album))
     at = [(x, y) for y in range(0, H, 2) for x in range(0, W, 2) if data[(y * W + x) * 4:][:4] == want]
     return at and (min(p[0] for p in at), min(p[1] for p in at), max(p[0] for p in at), max(p[1] for p in at))
 
-
 def album_shown(files={VIEW: b'1\n'}, at=(230, 330), **kw):
     """LVGL Albums as a grid, album D03 tapped: its page is on the way."""
     m = LVD(files=files, **kw); with_queue(m)
     assert m.open() == 0
     m.settle(); m.tick(60); m.start = cover_box(m, 3); m.opening = [c[0] for c in m.tap_at(*at)]; return m
-
 
 def album_way_tests(ctx):
     """The album page over LVGL Albums: the cover's way there and back (patch/lvgl/lvdet.c)."""
@@ -875,7 +842,6 @@ def album_way_tests(ctx):
     m = shown(); m.tick(2); half = cover(m, 3); m.point('down', 30, 25); m.tick(1); m.point('up', 30, 25); m.settle()
     expect(half != m.start and cover(m, 3) == m.start, 'Back on the way turns it round')
 
-
 def album_page_tests(ctx):
     """What the album page does (patch/lvalbum.c)."""
     expect = ctx.expect
@@ -899,7 +865,6 @@ def album_page_tests(ctx):
     ink = [x for x in range(W) if any(data[(y * W + x) * 4 + 1] > 120 for y in range(y0, y0 + O['AH_ARTIST_H']))]
     expect(ink and ink[0] >= O['AH_TEXT_X'] and ink[-1] < O['AH_TEXT_X'] + O['AH_TEXT_W'], f'a long artist is cut to its line ({ink[:1]}, {ink[-1:]})')
 
-
 def glyph_store_tests(ctx):
     """More characters than one glyph store holds go by: what is on the screen is never asked for again (patch/lvgl/lvcore.c)."""
     expect = ctx.expect
@@ -915,7 +880,6 @@ def glyph_store_tests(ctx):
         note()
     cjk = {g: n for g, n in asked.items() if g[0] >= 0x4e00}
     expect(len(cjk) > 1100 and max(cjk.values()) == 1, f'each of {len(cjk)} characters is rasterized once while the list goes by (most: {max(cjk.values())})')
-
 
 def album_tracks_tests(ctx):
     """The album page's tracks: discs, the length, a list read again (patch/lvalbum.c)."""
@@ -953,7 +917,6 @@ def album_tracks_tests(ctx):
     expect(80 <= cover(m, 3)[0] <= 84 and not m.moving(), 'in front again the page reads its tracks again')
     m.top_main = 0x20001000; m.tick(2); m.setword(AP.SHOWLIST, m.new_deque([])); m.album_tracks = {}; m.top_main = WIN; m.settle(); m.tick(4)
     expect(cover(m, 3) == m.start, 'an album without tracks closes')
-
 
 def album_menu_tests(ctx):
     """The track sheet and the "..." popup: the row menu's rows in LVGL's menu (patch/rowmenu.c, patch/lvgl/lvmenu.c)."""
@@ -999,7 +962,6 @@ def album_menu_tests(ctx):
     tap(m, 30, 25); m.tick(40); m.settle()
     expect('Play Next' not in menu(m) and ('window_open', 'm1plus_album') not in m.calls, 'and the x brings the album back')
 
-
 def album_alone_tests(ctx):
     """The album page opened by another page: album_open, a window of its own."""
     expect = ctx.expect
@@ -1015,7 +977,6 @@ def album_alone_tests(ctx):
     m = LVD(missing=(2,)); m.call(PSYMS['cc_open_album'], a0=0, a1=0, a2=2, count=BIG); m.settle()
     expect(m.px(100, 150) != colour(2) and m.px(180, 300) & 0xffffff == 0xffffff, 'an album without a cover file shows the placeholder')
     m.tap_at(180, 300); m.settle(); expect(m.call(PSYMS['lvn_up'], count=1000) == 1, 'playing a coverless standalone album opens Now Playing')
-
 
 class LVDB(LVD):
     """The album page with a player state and a stand-in for the cover worker (patch/covercache.c): it is done at once."""
@@ -1041,7 +1002,6 @@ class LVDB(LVD):
         assert self.open() == 0
         self.settle(); self.tick(60); self.tap_at(230, 330); self.settle(); self.tick(40)
         return self
-
 
 def album_bars_tests(ctx):
     """The playing track's three bars (patch/lvgl/lvdet.c beat, patch/lvgl/lvcore.c lvu_put_bars)."""
@@ -1078,7 +1038,6 @@ def album_bars_tests(ctx):
     m.point('up', 160, 220); m.settle(); m.drag(420, 40, 8); m.settle(); m.drag(420, 40, 8); m.settle(); m.tick(60)
     _, areas, _, _ = watch()
     expect(not areas, f'none with the row off the screen ({areas[:3]})')
-
 
 def album_cover_tests(ctx):
     """The header's cover: a tap on it does nothing; one that is missing, or was replaced, is read again."""
@@ -1151,9 +1110,7 @@ def album_cover_tests(ctx):
     expect(md.dur_opens == 2, f'interrupted duration scan retries on return after lvt_sleep ({md.dur_opens})')
     md.destroy()
 
-
 NPBAR = '/mnt/data/m1plus/nowplaying-bar'   # Settings > Now Playing > Status Bar; the machines have it on: the places are then the stock-drawn page's
-
 
 class LVN(LVD):
     """LVGL Albums with a player behind it (patch/lvplay.c). start_player only notes the queue; reports() is the player on a track of it."""
@@ -1224,7 +1181,6 @@ class LVN(LVD):
             self.tick()
         raise AssertionError('never')
 
-
 class LVNP(LVN):
     """Now Playing without the status bar, the panel's own events; y is the page's, below 0 on the bar."""
     def __init__(self, **kw):
@@ -1236,15 +1192,12 @@ class LVNP(LVN):
     def tap_at(self, x, y): self.touch([(0, y + 30), (12, y + 30), (24, y + 30)], 36, x=x, wait=40)
     def pull(self, y0, y1, x=160): self.touch([(12 * i, y0 + 30 + (y1 - y0) * i // 6) for i in range(7)], 84, x=x, wait=40)
 
-
 NP_ROW = O['AH_HDR_H'] + 20 + O['AB_ROW_H']   # the album's second track
-
 
 def playing(server=False, lines=(), **kw):
     """The page, open from the album's second track, the player on it."""
     m = LVN(**kw); m.server, m.lines = server, list(lines); m.album(); m.tap_at(120, NP_ROW); m.settle(); m.reports(1); m.tick(80); m.did.clear()
     return m
-
 
 def np_way_tests(ctx):
     """LVGL Now Playing: the way there from the album and back (patch/lvplay.c, patch/lvgl/lvnow.c)."""
@@ -1274,7 +1227,6 @@ def np_way_tests(ctx):
     expect(m.up() == 0 and m.played and m.played[1] == 1, 'pulled down on its way the page goes back, and the track plays')
     m = LVN().album(); m.tap_at(180, 314); m.settle(); m.tick(2); expect(m.played and m.played[1] == 0 and m.up(), 'Play: the first track')
     m = LVN().album(); m.tap_at(63, 314); m.settle(); m.tick(2); expect(m.played and m.up(), 'Shuffle')
-
 
 def np_stale_tests(ctx):
     """LVGL Now Playing never shows the last track's cover as this one's (patch/lvplay.c lvp_cover, lvp_first)."""
@@ -1307,7 +1259,6 @@ def np_stale_tests(ctx):
     m.play(m.songs, 3); m.tick(15)                    # player reports song 3 (neither song 5 nor song 1)
     expect(m.read_cstr(m.word(PSYMS['lvp'] + 8)) == 'All Blues',
            f'track change away from pre-start track ends lvp.expect wait immediately ({m.read_cstr(m.word(PSYMS["lvp"] + 8))!r})')
-
 
 def np_touch_tests(ctx):
     """LVGL Now Playing: buttons, the progress bar, the pull and the swipe, and what follows the player."""
@@ -1376,9 +1327,7 @@ def np_touch_tests(ctx):
     m = playing(); m.notes = 0; m.tick(63); lit, m.notes = m.notes, 0; m.screen(False); m.tick(20, us=250000)
     expect(lit == 2 and 4 <= m.notes <= 5, f'the listen is noted twice a second, once with the screen off ({lit}, {m.notes})')
 
-
 def rgba(*rgb): return struct.unpack('<I', bytes((*rgb, 255)))[0]
-
 
 def box(f, c):
     """The box of the pixels of colour c in frame f: left, top, right, bottom; () none."""
@@ -1389,17 +1338,14 @@ def box(f, c):
         i = f.find(want, i + 1)
     return (min(x for x, _ in at), min(y for _, y in at), max(x for x, _ in at), max(y for _, y in at)) if at else ()
 
-
 def alone(m, i):
     """Track i on no album: the page takes its colours from the cover's own pixels, not the album's known ones."""
     m.setword(m.songs[i] + O['REC_ALBUM'], m.alloc(4))
-
 
 def change(m, i, rgb):
     """The player goes on to track i, and demo is done with its cover a moment later."""
     m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY']); m.play(m.songs, i); m.pt = (0, 200, 1); m.tick(60)
     before = m.frame(); m.reports(i, rgb); return before
-
 
 def way_of(m, limit=80):
     """Every frame until the page rests."""
@@ -1409,7 +1355,6 @@ def way_of(m, limit=80):
         if m.areas: frames.append(m.frame())
         elif frames and not m.moving(): return frames
     return frames
-
 
 def np_flow_tests(ctx):
     """LVGL Now Playing: a change of the page's colours flows, the status bar with it."""
@@ -1426,11 +1371,9 @@ def np_flow_tests(ctx):
     n = playing(); alone(n, 2); n.reports(2, (200, 20, 30)); n.tick(80); n.settle()
     expect(n.frame()[:W * 4 * 28] == f[:W * 4 * 28], 'it ends exactly on the colour of that track')
 
-
 def named(m):
     """The window in front has a name to read (patch/palette.c pal_look)."""
     m.u.mem_map(WIN & ~0xfff, 0x1000); m.setword(WIN + O['W_NAME'], m.cstr('m1plus_lvgl'))
-
 
 def accent_tests(ctx):
     """The Accent and the Tinted background on the LVGL pages (patch/lvhost.c lvh_ink; tools/palette.py is the model)."""
@@ -1444,7 +1387,6 @@ def accent_tests(ctx):
         m = LVN(); m.fs.update(files); named(m); m.album(); m.tap_at(120, NP_ROW); m.settle(); m.reports(1, at=(100, 200)); m.tick(80); m.settle()
         fill = tuple((m.px(60, 362) >> s & 255) for s in (0, 8, 16)); acc = P.map_colour((255, 255, 254, 255), bg, ac)[:3]
         expect(all(abs(a - b) <= 24 for a, b in zip(fill, acc)), f'{bg}, {ac}: the bar on Now Playing ({fill}, {acc})')
-
 
 def light_tests(ctx):
     """The Light background: native Apple Music semantic palette (white paper, crisp greys, light-blurred Now Playing)."""
@@ -1473,7 +1415,6 @@ def light_tests(ctx):
     expect(m.px(4, 60) == 0xffffffff and m.px(4, 440) == 0xffffffff, f'a coverless album on Light sits on pure white paper ({m.px(4, 60):x}, {m.px(4, 440):x})')
     m = LVN(); m.fs[S + 'background'] = b'2\n'; named(m); m.open(); m.settle(); m.tap_at(243, 25); m.settle(); expect(ch(m.px(290, 320)) > [0xE0] * 3 and ch(m.px(20, 440)) < [0xD8] * 3, f'a menu is frosted light glass, the page under it dimmed ({m.px(290, 320):x}, {m.px(20, 440):x})')
     m.call(PSYMS['lvh_bar_off']); expect((m.bar_styles()[-1] & 0xffffff) == 0, f'leaving a Light menu resets status bar cleanly ({m.bar_styles()[-1]:x})')
-
 
 def np_blur_tests(ctx):
     """LVGL Now Playing's ground: the cover blurred, darker below and beside the lyrics (Dark) or pale-frosted (Light) (patch/lvgl/lvamb.c)."""
@@ -1536,7 +1477,6 @@ def np_blur_tests(ctx):
     bg_ch = [(top_bg >> s) & 255 for s in (16, 8, 0)]
     expect(bg_ch[0] > bg_ch[1] and 130 <= min(bg_ch) <= 145, f'Artist Light amb_bg stays on exact amb_pale ({bg_ch})')
 
-
 def np_turn_tests(ctx):
     """LVGL Now Playing: another track's cover moves in once it is there."""
     expect = ctx.expect
@@ -1560,7 +1500,6 @@ def np_turn_tests(ctx):
     full = (O['NP_ART_X'], O['NP_ART_Y'])
     expect(all(s is True or (s[:2] >= full and s[2] - s[0] == O['NP_ART'] - 1) for s in seen), f'the same picture moves nothing ({[s for s in seen if s is not True][:2]})')
     m.destroy(); expect(list(m.owned.values()) == [65536] and not m.bitmaps, f'both pictures are freed ({list(m.owned.values())})')
-
 
 def np_small_tests(ctx):
     """LVGL Now Playing's lyrics: the cover small at the top left, the title and the artist beside it."""
@@ -1588,31 +1527,25 @@ def np_small_tests(ctx):
     expect(m.up() == 0 and wide and wide[0] < 60 and wide[-1] > 130 and wide == sorted(wide), f'closed from there the cover goes from the small place to the header ({ways[:2]}, {ways[-1:]})')
     m = lyrics(); drag(m, 160, 60, 420); m.point('up', 160, 420); m.settle(); expect(m.up() == 0, 'a pull down on the header closes the page')
 
-
 LINES = [(2 + 10 * i, 'M' * (2 + i % 7)) for i in range(16)]   # a line's width tells which it is
 LY_TOP = 28 + O['LY_ANCHOR']   # the current line's top on the screen
 LYV_Y = 78   # the lines' view begins below the small cover (patch/lvgl/lvcore.h)
 PITCH = O['LY_LINE_H'] + O['LY_GAP']
-
 
 def white(f, y0, y1):
     """The white pixels (the current line's ink) in rows y0..y1: how far right of the text's left edge the last one is, 0 none."""
     xs = [x for y in range(y0, y1) for x in range(28, 292) if min(f[(y * W + x) * 4:(y * W + x) * 4 + 3]) > 240]
     return max(xs) - 27 if xs else 0
 
-
 def current(m): return white(m.frame(), LY_TOP, LY_TOP + O['LY_LINE_H'])
-
 
 def lyrics(lines=LINES, at=23, **kw):
     """The page on its lyrics, `at` seconds into the track."""
     m = playing(lines=lines, **kw); m.pt = (at, 200, 1); m.tick(40); m.settle(); m.swipe(250, 90, 6, y=200); m.settle(); m.did.clear(); return m
 
-
 def drag(m, x, y0, y1):
     m.point('down', x, y0); m.tick()
     for i in range(1, 6): m.point('move', x, y0 + (y1 - y0) * i // 5); m.tick()
-
 
 def np_lyrics_tests(ctx):
     """LVGL Now Playing's lyrics: the second side of the page (patch/lvlyr.c, patch/lvgl/lvlyr.c)."""
@@ -1682,7 +1615,6 @@ def np_lyrics_tests(ctx):
     m.us += 15000000; m.tick(10)
     expect(m.call(PSYMS['lvn_full'], count=1000) == 1, 'full-screen lyrics suppresses Idle Display cover timeout')
 
-
 def np_sung_tests(ctx):
     """Lyrics with word tags: the current line turns white as it is sung (patch/lvgl/lvlyr.c)."""
     expect = ctx.expect
@@ -1728,18 +1660,15 @@ def np_sung_tests(ctx):
     expect([g[0] for g in got] == [0, 10000, 30000], f'untagged words first: the line starts on its second ({[g[0] for g in got]})')
     expect(cut == ('夜' * 58 + 'x' * 36).encode(), f'a line cut in a character ends on the one before ({cut[-8:]})')
 
-
 def tagged(m, genre='Folk Rock', year=1971):
     """demo has read the playing file's tags (playsong_id3info)."""
     at = pod.DATA['PLAYSONG_ID3INFO'][0]; path = m.read_cstr(m.word(m.songs[m.play_pos] + O['REC_PATH'])).encode()
     m.u.mem_write(at, path + b'\0'); m.u.mem_write(at + O['ID3_GENRE'], genre.encode() + b'\0'); m.setword(at + O['ID3_YEAR'], year)
 
-
 def info_rows(m, y0=LYV_Y, y1=330):
     """The rows of the information page with a value: the tops of the runs of white at its right."""
     f = m.frame(); lit = [any(min(f[(y * W + x) * 4:(y * W + x) * 4 + 3]) > 200 for x in range(200, 293)) for y in range(y0, y1)]
     return [y0 + i for i, on in enumerate(lit) if on and not (i and lit[i - 1])]
-
 
 def np_info_tests(ctx):
     """LVGL Now Playing's third side: the track information (patch/lvinfo.c, patch/lvgl/lvinf.c)."""
@@ -1752,7 +1681,6 @@ def np_info_tests(ctx):
     expect(down != page and m.up() == 1 and down[28 * W * 4:72 * W * 4] == page[28 * W * 4:72 * W * 4], 'a drag up scrolls the rows, the header stays')
     drag(m, 160, 120, 320); m.point('up', 160, 320); m.settle(); expect(m.up() == 1 and m.frame() == page, 'a drag down brings them back')
     drag(m, 160, 120, 400); m.point('up', 160, 400); m.settle(); expect(m.up() == 0, 'from the top a pull down closes the page')
-
 
 def np_facts_tests(ctx):
     """What LVGL Now Playing's track information shows (patch/lvinfo.c)."""
@@ -1769,7 +1697,6 @@ def np_facts_tests(ctx):
     m = playing(server=True); m.settle(); left(m); left(m)
     expect('m1_open_now_playing' not in m.names() and len(info_rows(m)) > 0, "a server track's sides stay in LVGL (lyrics and track info)")
 
-
 def over_page(m):
     """What the status bar's paint puts over the bar: its pixels, None for nothing."""
     hook = m.bound.get((m.bar, O['EVT_AFTER_PAINT'])); m.canvas = m.oy_canvas = getattr(m, 'canvas', 0) or m.alloc(0x80); m.calls = []
@@ -1777,7 +1704,6 @@ def over_page(m):
     m.call(hook[0], a0=hook[1], a1=m.paint_event(), count=400000); put = [c[1] for c in m.calls if c[0] == 'canvas_draw_image']
     if not put: return None
     data, w, h = m.bitmaps[put[0]]; assert (w, h) == (W, 30); return bytes(m.u.mem_read(data, w * h * 4))
-
 
 def np_bar_tests(ctx):
     """LVGL Now Playing has the whole screen unless Settings > Now Playing > Status Bar is on: the rows above the page are its own (patch/lvgl/lvnow.c lvn_over, patch/lvplay.c lvp_strip)."""
@@ -1809,7 +1735,6 @@ def np_bar_tests(ctx):
     m.swipe(250, 90, 6, y=200); m.settle(); m.tick(20)
     expect(not any(r > b + 20 and g > b + 10 for r, g, b in mid(m.frame())), 'swiping to Lyrics crossfades back to the page dots')
 
-
 def np_top_tests(ctx):
     """The touches on the status bar's place while Now Playing has it (patch/lvhost.c lvh_contact), and the Queue drawn there."""
     expect = ctx.expect; own = lambda m: m.call(PSYMS['lvh_own_top'], count=2000)
@@ -1828,7 +1753,6 @@ def np_top_tests(ctx):
     m.tap_at(288, 420); m.settle(); m.tick(60); expect(qup(m) == 1, 'queue reopened for header pull')
     m.pull(40, 260); m.settle(); expect(qup(m) == 0 and m.up() == 1, 'pulling down on the playing track header dismisses Queue')
     m.tap_at(160, -15); m.settle(); expect(m.up() == 0 and own(m) == 0, 'the grabber closes the page')
-
 
 def np_roll_tests(ctx):
     """A long title goes round: one way, a second copy behind it, slow at both ends, with a rest; the artist waits for it (patch/lvgl/lvcore.c lvu_roll_step)."""
@@ -1855,7 +1779,6 @@ def np_roll_tests(ctx):
     m.swipe(200, 100, 5, y=200); m.settle(); m.swipe(100, 200, 5, y=200); m.settle(); expect(text(m) == first, 'back from the lyrics it is at its start')
     m = playing(); f = m.frame(); m.tick(300, us=16667); expect(m.frame() == f, 'a short one never moves')
 
-
 def np_full_tests(ctx):
     """The lyrics take the whole screen (patch/lvgl/lvnow.c)."""
     expect = ctx.expect; green = struct.unpack('<I', bytes((10, 200, 30, 255)))[0]
@@ -1867,7 +1790,6 @@ def np_full_tests(ctx):
     m.tap_at(276, 328); m.settle(); m.swipe(60, 250, 6, y=200); m.settle(); expect(m.px(160, 200) != green and low() != rest, 'a swipe across does nothing there')
     m.swipe(250, 60, 6, y=50); m.settle(); expect(m.call(PSYMS['lvn_side'], count=1000) == 1 and m.call(PSYMS['lvn_full'], count=1000) == 1, 'a horizontal swipe on the top header stays on fullscreen lyrics (no jump to page 3)')
     m.lines = []; m.play_pos = 2; m.reports(2, at=(23, 200)); m.tick(80); m.settle(); expect(low() == rest, 'a track without lyrics brings them back too')
-
 
 def np_entry_tests(ctx):
     """LVGL Now Playing: the Now Playing button, what stays the stock-drawn page's, the "..." sheet."""
@@ -2123,7 +2045,6 @@ def np_entry_tests(ctx):
     expect('Tap the bar to go back' not in again,
            f'first-use close hint does not fire a second time ({again})')
 
-
 def albums_tap_tests(ctx):
     expect = ctx.expect
     m = album_page(files=LIST)
@@ -2152,7 +2073,6 @@ def albums_tap_tests(ctx):
     m = album_page(files=LIST); calls = m.tap_at(190, 25)
     expect(('window_open', 'm1plus_lvgl') in calls, f'the Cover Flow button ({calls})')
 
-
 def albums_life_tests(ctx):
     expect = ctx.expect
     m = album_page(); m.present.add('/mnt/mmc/m1plus-log')
@@ -2171,7 +2091,6 @@ def albums_life_tests(ctx):
     m = LVA(0)
     expect(m.open() == 0, 'an empty library opens the page'); m.tick(3); m.drag(300, 100, 4); m.settle(); m.menu(2)
     expect(m.fs[VIEW] == b'0\n' and not m.moving(), 'which has a line of text and its card'); m.destroy()
-
 
 class LVS(LVP):
     """LVGL Radio over LVGL Albums, each in a window of its own, with the panel's events; where the last paint put the frames."""
@@ -2215,7 +2134,6 @@ class LVS(LVP):
         self.report(t0 + 12 * len(xs) + lift, (3, 24, 0))
         for us in (8000 + lift * 1000, 8000, 8000): self.tick(us=us); seen += self.calls
         return seen
-
 
 def stack_tests(ctx):
     """One LVGL page over another (patch/lvhost.c)."""
@@ -2271,7 +2189,6 @@ def stack_tests(ctx):
         for win in order: fn, cx = m.bound[(win, O['EVT_DESTROY'])]; m.call(fn, a0=cx, a1=0, count=BIG)
         expect(not m.owned and not m.bitmaps and not m.word(PSYMS['lvh'] + 4), f'Home closes both and nothing is left ({list(m.owned.values())}, {len(kept)})')
 
-
 def deep_tests(ctx):
     """A page over one of its own kind, over an open album and over Now Playing (lvh_page.data, lvt_sleep, lvp_sleep)."""
     expect = ctx.expect
@@ -2309,12 +2226,10 @@ def deep_tests(ctx):
     m.tap_at(160, 20); m.settle(); expect(m.up() == 0 and m.call(PSYMS['lvd_shown'], count=1000), 'it closes to the album under it')
     m.tap_at(30, 25); m.settle(); m.tick(30); m.destroy(); expect(not m.bitmaps and list(m.owned.values()) == [65536], f'and all of it is freed ({list(m.owned.values())})')
 
-
 PL_VIEW, PL_SORT, PINS = '/mnt/data/m1plus/playlists-view', '/mnt/data/m1plus/playlists-sort', '/mnt/mmc/.m1plus/home-pins'
 PL_WIN = 0x24320000
 PL_Y = TOP + 10   # the grid's first cover
 LISTS = ((3, 'Beta', (0, 1, 2, 3)), (1, 'alpha', (4,)), (2, 'Gamma', ()))   # (id, name, its songs' albums)
-
 
 class LVPL(LVN):
     """LVGL Playlists: LISTS over LVD's albums."""
@@ -2374,16 +2289,13 @@ class LVPL(LVN):
         for _ in range(60): self.tick(); calls += self.calls
         return calls
 
-
 def model(m, i):
     """Word i of the model the list draws (patch/lvpage.h lvl_model): 19 title, 46 select, 55 seltitle."""
     return m.word(m.word(PSYMS['lst']) + 4 * i)
 
-
 def selected(m):
     """(select, the title shown in select mode): (0, None) outside it."""
     return model(m, 46), m.read_cstr(model(m, 55)) if model(m, 55) else None
-
 
 def tool(m, k, n=2):
     """The bottom bar's pill k of n."""
@@ -2391,19 +2303,16 @@ def tool(m, k, n=2):
     for _ in range(20): m.tick(); seen += m.calls
     return seen
 
-
 def tap(m, x, y):
     seen = m.tap_at(x, y)
     for _ in range(20): m.tick(); seen += m.calls
     return seen
-
 
 def shown_lists(**kw):
     m = LVPL(**kw)
     assert m.open() == 0
     m.rest()
     return m
-
 
 def playlists_page_tests(ctx):
     """LVGL Playlists (patch/lvplaylists.c): the opener, the grid and list, the orders and the list-plus card."""
@@ -2477,7 +2386,6 @@ def playlists_page_tests(ctx):
     empty = m.frame(); m.add(4, 'New', (0,)); m.top_main = 0x20001000; m.tick(2); m.top_main = WIN; m.rest()
     expect(m.cell(0) == [colour(0)] * 4 and m.frame()[W * 250 * 4:] != empty[W * 250 * 4:], 'the first playlist takes the place of the empty line')
 
-
 def playlists_use_tests(ctx):
     """LVGL Playlists: tap, sheet, park and close (patch/lvplaylists.c)."""
     expect = ctx.expect
@@ -2511,7 +2419,6 @@ def playlists_use_tests(ctx):
     m.destroy()
     expect(list(m.owned.values()) in ([], [65536]) and not m.bitmaps, f'a closed page frees every block ({list(m.owned.values())})')
 
-
 def playlists_select_tests(ctx):
     """Delete Playlists: select mode on the LVGL page, stock's delete."""
     expect = ctx.expect
@@ -2529,7 +2436,6 @@ def playlists_select_tests(ctx):
     expect(selected(m) == (0, None), 'and the mode ends')
     m = shown_lists(); m.card(3, x=190); tap(m, 30, 25)
     expect(selected(m) == (0, None) and 'navigator_back' not in m.names() and m.cell(0) == [colour(4)] * 4, 'the x leaves the mode, not the page')
-
 
 def playlists_picker_tests(ctx):
     """The Add to Playlist picker drawn by LVGL (patch/lvpick.c) over the page whose sheet asked for it."""
@@ -2594,7 +2500,6 @@ def playlists_picker_tests(ctx):
     m.sheet(232, PL_Y + 70, 3); m.top_main = PL_WIN; m.rest()
     expect(m.px(36, row(4)) == colour(4), f'picker follows saved Z-A sort ({m.px(36, row(4)):#x} vs {colour(4):#x})')
 
-
 AR = sibling('artists')
 AR_SORT = '/mnt/data/m1plus/artists-sort'
 BG = '/mnt/data/m1plus/appearance-background'
@@ -2602,7 +2507,6 @@ RED = bytes((200, 40, 40, 255))
 RED_PX = struct.unpack('<I', RED)[0]
 ROW_H = 52   # LVL_LINE_H
 NAMES = [f'{chr(65 + i // 2)}{i:02d}' for i in range(20)] + ['Unknown Artist']
-
 
 class LVR(LVS):
     """LVGL Artists and one artist's albums. Artist A00 has a photo; every artist has the albums "<name> One" (1990) and "<name> Two" (2001)."""
@@ -2694,7 +2598,6 @@ class LVR(LVS):
     def redraw(self):
         self.call(PSYMS['lvl_redraw'], count=100000); self.tick()
 
-
 def artists_list_tests(ctx):
     """LVGL Artists (patch/lvartists.c): the opener, the rows, the card."""
     expect = ctx.expect
@@ -2750,7 +2653,6 @@ def artists_list_tests(ctx):
            and m.call(PSYMS['se_eng_hi'], count=1000) == 5 and m.call(PSYMS['se_eng_chip_now'], count=1000) == 1,
            'Search Artists opens unified LVGL Search with Artists pre-selected')
 
-
 def artists_row_tests(ctx):
     """LVGL Artists: the hold sheet and the taps."""
     expect = ctx.expect
@@ -2788,7 +2690,6 @@ def artists_row_tests(ctx):
     m.class_lists[O['CLASS_ARTISTS']] = m.class_lists[O['CLASS_ARTISTS']][1:]
     m.top_main = WIN; m.settle(); m.tick(30)
     expect(m.px(36, y0 + 26) != RED_PX, 'in front again the list is read again')
-
 
 def artist_albums_tests(ctx):
     """One artist's albums in LVGL (patch/lvalbums.c, scoped)."""
@@ -2896,7 +2797,6 @@ def artist_albums_tests(ctx):
     expect(m.call(PSYMS['lvl_off'], count=10000) == 0 and m.call(PSYMS['lvl_bar_gen'], count=10000) == 0,
            f'back at top resets progressive blur (off={m.call(PSYMS["lvl_off"], count=10000)}, gen={m.call(PSYMS["lvl_bar_gen"], count=10000)})')
 
-
 def artist_stack_tests(ctx):
     """An artist's albums over the library's Albums page: each keeps its own state."""
     expect = ctx.expect
@@ -2918,12 +2818,10 @@ def artist_stack_tests(ctx):
         left = [n for n in m.owned.values() if n != 16]   # (the cover worker's job set stays for its thread, which never runs here)
         expect(not left and not m.bitmaps, f'Home closes both and nothing is left ({left})')
 
-
 # ---------------------------------------------------------------------------
 # LVGL Songs (patch/lvsongs.c): the local song lists, in the AWTK page's place.
 SONGS_SORT, RV_VIEW, APPEARANCE = '/mnt/data/m1plus/songs-sort-rev', '/mnt/data/m1plus/recently-added-view', '/mnt/data/m1plus/appearance-background'
 SG_NAMES = ('Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India', 'Juliet', 'Kilo', 'Lima')
-
 
 class LVG(LVS, LVD):
     """A song list over the library: song i is SG_NAMES[i] on an album of its own, whose cover is colour(i). Every list class holds the same songs;
@@ -2994,7 +2892,6 @@ class LVG(LVS, LVD):
         """Another window over the page, and gone again."""
         self.top_main = 0x20001000; self.tick(2); self.top_main = WIN; self.tick(3); self.settle()
 
-
 def songs_page_tests(ctx):
     """LVGL Songs: it opens in the AWTK page's place, its rows, a tap and the pills."""
     expect = ctx.expect
@@ -3023,7 +2920,6 @@ def songs_page_tests(ctx):
     expect(m.show('songs_open_genre', name, 0) == 0 and m.opened_windows(m.opening) == ['m1plus_lvgl'], 'and a genre\'s songs')
     m = LVG(n=0); expect(m.show() == 0, 'an empty library opens the page'); m.tap_at(150, 200); expect(not m.shown_rm(), 'with no rows')
 
-
 def songs_card_tests(ctx):
     """The "..." card: Search (folded from navbar), Select, and the library's orders."""
     expect = ctx.expect
@@ -3037,7 +2933,6 @@ def songs_card_tests(ctx):
     calls = m.card(0)
     expect(('window_open', 'm1plus_lvgl') in calls and m.call(PSYMS['se_eng_chip_now'], count=1000) == 3,
            'Search row in "..." opens unified LVGL Search with Songs pre-selected')
-
 
 def songs_select_tests(ctx):
     """LVGL Songs: select mode, its Add and Delete."""
@@ -3106,7 +3001,6 @@ def songs_select_tests(ctx):
     m.away()
     expect(selected(m)[1] == 'Select Items', f'swapping CUE tracks with same path resets selection ({selected(m)})')
 
-
 def songs_delete_files_tests(ctx):
     """Songs Delete (patch/songops.c so_delete): No, CONFIRM_YES (0xa, library only), CONFIRM_DELETE_FILE (0x14, files too), stale selection."""
     expect = ctx.expect
@@ -3174,7 +3068,6 @@ def songs_delete_files_tests(ctx):
     m.confirm_answer = None
     m.destroy()
 
-
 def songs_sheet_tests(ctx):
     """A row's "..." and long press: rowmenu's track sheet over the list."""
     expect = ctx.expect
@@ -3186,7 +3079,6 @@ def songs_sheet_tests(ctx):
     m.away(); expect(m.row(2) == colour(2), 'and the list is read again after it')
     m = LVG(); m.show(); y = 50 + O['SG_TOP'] + 30; m.point('down', 150, y); m.tick(50); m.point('up', 150, y); m.tick(3)
     expect(m.shown_rm() and not m.played, 'a long press opens it too')
-
 
 def songs_playlist_tests(ctx):
     """A playlist: the head, its card, Remove from Playlist, the empty one."""
@@ -3278,7 +3170,6 @@ def songs_playlist_tests(ctx):
     expect(not m.opened_windows(seen) and selected(m) == (0, 'Add to Road'), f'its Add Songs row shows the library here ({selected(m)})')
     m = LVG(); m.playlist('A very long playlist name that takes two lines'); expect(m.row(0, head=head + O['AH_TITLE_LH']) == colour(0), 'a long name takes two lines, the rows lower')
 
-
 def songs_edit_tests(ctx):
     """A playlist's Edit mode: remove, reorder, Add Songs, the name and the cover."""
     expect = ctx.expect
@@ -3330,7 +3221,6 @@ def songs_edit_tests(ctx):
     tap(m, 150, at(0)); m.u.mem_map(WIN, 0x1000); m.confirm_yes = True; tool(m, 0)
     expect(model(m, 0) == 1 and selected(m) == (1, 'Select Items'),
            f'removing last song in Edit shows Add Songs row ({model(m, 0)}, {selected(m)})')
-
 
 def songs_life_tests(ctx):
     """Another list over the stock one, a page over it, Recently Added's albums, the end."""
@@ -3486,7 +3376,6 @@ def songs_life_tests(ctx):
     expect(m.word(pod.DATA['G_VOLUME'][0]) == 42 and [m.px(x, 24) for x in range(80, 220, 8)] == before_hud,
            'pocket volume key while screen off steps volume without drawing ghost HUD')
 
-
 # ---------------------------------------------------------------------------
 # LVGL Folders (patch/lvfolders.c), over the stock folder model of test/pod/folders.py
 FOL, RM = sibling('folders'), sibling('rowmenu')
@@ -3494,7 +3383,6 @@ SORT, BG = '/mnt/data/m1plus/folders-sort', '/mnt/data/m1plus/appearance-backgro
 ROOT_LIST, LINE = 50, 52                  # the list's first row on the screen; a row
 CARD = 56                                 # the card's first row top
 T_DIR, T_FILE = FOL.T_DIR, FOL.T_FILE
-
 
 class LVFO(LVM):
     """The stock folder model with LVGL's window over it. (LVM's methods; __init__ is lv_folders.)"""
@@ -3552,10 +3440,9 @@ class LVFO(LVM):
 
     def words(self): return menu(self)
 
-
 def lv_folders(flag=None, fs=None, open_it=True, panel=False):
     m = FOL.folder_machine() if flag is None else FOL.cover_machine(flag)
-    RM.with_menu(m, 0); m.pk_ret = 1
+    RM.with_menu(m); m.pk_ret = 1
     m.__class__ = type('LV' + type(m).__name__, (LVFO, type(m)), {})
     m.windows = {'m1plus_lvgl': WIN}
     m.widget('lv_view')
@@ -3572,14 +3459,11 @@ def lv_folders(flag=None, fs=None, open_it=True, panel=False):
         m.settle()
     return m
 
-
 def music(**kw):
     m = lv_folders(**kw); m.tap_row('SD'); m.tap_row('Music')
     return m
 
-
 def names(calls): return [c[0] for c in calls]
-
 
 def folders_open_tests(ctx):
     expect = ctx.expect
@@ -3591,7 +3475,6 @@ def folders_open_tests(ctx):
     expect(all(glyph(i) for i in range(3)) and not glyph(3), 'each row has its 24 px glyph at x 16, from y 60 under the title')
     calls = m.back()
     expect('navigator_back' in names(calls) and 'folder_back' in names(calls), 'Back at the root closes the window')
-
 
 def folders_level_tests(ctx):
     expect = ctx.expect
@@ -3632,7 +3515,6 @@ def folders_level_tests(ctx):
     finally:
         FOL.TREE['/mnt/mmc'] = old; del FOL.TREE['/mnt/mmc/Deep'], FOL.TREE['/mnt/mmc/Deep/d20']
 
-
 def folders_play_tests(ctx):
     expect = ctx.expect
     loads = lambda calls: [c for c in calls if c[0] == 'loadSongList']
@@ -3655,7 +3537,6 @@ def folders_play_tests(ctx):
     m.playing_dir = None; m.tick(40); m.settle()
     expect(not wave(), 'and gone when it no longer plays')
 
-
 def folders_card_tests(ctx):
     expect = ctx.expect
     m = music()
@@ -3673,7 +3554,6 @@ def folders_card_tests(ctx):
     expect(b'/mnt/mmc/Music' in b''.join(v for k, v in m.fs.items() if 'pin' in k), 'Pin Folder pins the folder listed')
     m = lv_folders(); m.tap_at(237, 25); m.tick(30); calls = m.tap_at(280, CARD + 25); m.tick(5)
     expect(SORT not in m.fs and ('window_open', 'm1plus_folders') not in calls, 'no card at the root')
-
 
 def folders_select_tests(ctx):
     """LVGL Folders: select mode, its Add and Delete."""
@@ -3713,7 +3593,6 @@ def folders_select_tests(ctx):
     finally:
         FOL.TREE['/mnt/mmc'] = old; del FOL.TREE['/mnt/mmc/Many']
 
-
 def folders_m3u_tests(ctx):
     expect = ctx.expect
     key = '/mnt/mmc/Music/Mix.m3u8'
@@ -3728,7 +3607,6 @@ def folders_m3u_tests(ctx):
         expect(selected(m)[0] == 1 and SORT not in m.fs, 'the navbar has Select where the "..." was')
     finally:
         del FOL.TREE[key]
-
 
 def folders_sheet_tests(ctx):
     expect = ctx.expect
@@ -3750,7 +3628,6 @@ def folders_sheet_tests(ctx):
     expect(not menu(m) and m.path == '/mnt/mmc/Music/Mix.m3u8', f'a playlist file has no sheet: the release enters it ({m.path})')
     m = lv_folders(); m.point('down', 150, m.row_y('SD')); m.tick(50); m.point('up', 150, m.row_y('SD')); m.tick(30)
     expect(m.path == '/mnt/mmc', 'a storage has none either: a long press enters it as a tap')
-
 
 def folders_park_tests(ctx):
     expect = ctx.expect
@@ -3774,7 +3651,6 @@ def folders_park_tests(ctx):
     m.destroy()
     left = [n for n in m.owned.values() if n != 65536]   # (the favourites' set stays, patch/favset.c)
     expect(not left, f'a closed page frees every block ({left})')
-
 
 def folders_pin_tests(ctx):
     expect = ctx.expect
@@ -3805,7 +3681,6 @@ def folders_pin_tests(ctx):
     calls = list(m.calls)
     for _ in range(150): m.tick(); calls += m.calls
     expect(r == 0 and ('loadSongList', '01 So What.flac', 0, 1) in calls, f'folders_play_pin plays the folder in order ({r}, {[c for c in calls if c[0] == "loadSongList"]})')
-
 
 def folders_walk_tests(ctx):
     """A pin's way to its folder: the storage of the longest prefix, each component by the stock enter, and what cannot be reached."""
@@ -3839,7 +3714,6 @@ def folders_walk_tests(ctx):
     expect(names(calls).count('folder_back') == 1 and 'navigator_back' not in names(calls), 'and Back is one level up there')
     m, r, calls, said = go('/mnt/mmc/Podcasts', 'folders_play_pin'); expect(r == 0 and said == ['No music in this folder'] and 'loadSongList' not in names(calls), f'no direct file to play: it says so ({said})')
 
-
 def folders_cover_tests(ctx):
     expect = ctx.expect
     m = lv_folders(flag=1)
@@ -3852,7 +3726,6 @@ def folders_cover_tests(ctx):
     m = lv_folders(flag=0); m.tap_row('SD'); m.tick(20)
     expect(not [s for s in m.__dict__.get('queries', []) if 'where fileurl' in s], 'the switch off: the library is never asked')
 
-
 def queued(**kw):
     """The Queue up over Now Playing, the album's second track playing: rows 0.. are tracks 3.. of the album."""
     m = playing(**kw)
@@ -3861,20 +3734,16 @@ def queued(**kw):
     m.did.clear()
     return m
 
-
 def qrow(i, off=0): return 174 + i * ROW + ROW // 2 - off
-
 
 def qup(m): return m.call(PSYMS['lyq_up'], count=1000)
 def qpaths(m): return [m.read_cstr(m.word(r + O['REC_PATH'])) for r in m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])]]
 def qn(m): return len(qpaths(m)) - m.play_pos - 1
 
-
 def qfirst(m):
     """The first row in view."""
     p = m.alloc(8); m.call(PSYMS['lyq_window'], a0=p, a1=p + 4, count=100000); return m.word(p)
 def played_at(m): return [c[1] for c in m.calls if c[0] == 'start_playqueue']
-
 
 def queue_open_tests(ctx):
     """The queue button: a layer over Now Playing on its blurred ground with a top grabber; no window."""
@@ -3925,7 +3794,6 @@ def queue_open_tests(ctx):
     expect(p2_box == (28, 71, 28, 71) and mid_box == p2_box and rest_box == p2_box and mid_txt == p2_txt,
            f'Queue from Page 2 keeps 44x44 cover and title anchored ({p2_box}, {mid_box}, {rest_box}, txt_same={mid_txt == p2_txt})')
     m.destroy()
-
 
 def queue_use_tests(ctx):
     """A row plays, Shuffle, Repeat, Clear, the held row's sheet, the player moving on."""
@@ -4139,7 +4007,6 @@ def queue_use_tests(ctx):
     m = queued(); m.swipe(160, 160, 1, y=300)
     m.drag(400, 100, 8); m.settle(); expect(qfirst(m) > 0, f'the list scrolls ({qfirst(m)})')
 
-
 def queue_sort_tests(ctx):
     """A row's handle lifts it after an 80 ms hold (fast vertical drags scroll instead), the others make room, edge scrolls, drop moves once."""
     expect = ctx.expect
@@ -4184,7 +4051,6 @@ def queue_sort_tests(ctx):
     m = queued(); before = qpaths(m); m.setword(pod.DATA['DMR_SERVERFLAG'][0], 1); m.tick(60)
     m.point('down', h, qrow(0)); m.tick(6); m.point('move', h, qrow(3)); m.tick(20); m.point('up', h, qrow(3)); m.tick(20); m.settle()
     expect(qpaths(m) == before, 'refused: the row goes back')
-
 
 def queue_swipe_tests(ctx):
     """A row swiped left past 96 px leaves and is removed once; short of it, or for a scroll, it stays."""
@@ -4293,7 +4159,6 @@ def queue_swipe_tests(ctx):
     m.setword(pod.DATA['DMR_SERVERFLAG'][0], 0)
     expect(qn(m) == 0 and m.read_cstr(PSYMS['lvh_tst']) == 'Not available while DLNA is on',
            f'refused Undo under DLNA keeps queue empty and shows toast ({m.read_cstr(PSYMS["lvh_tst"])!r})')
-
 
 def queue_block_tests(ctx):
     """The block above the header: sticky History/Clear bar, magnetic snap-back to Queue, and folder earlier tracks."""
@@ -4433,7 +4298,6 @@ def queue_block_tests(ctx):
     before = qpaths(m); m.tap_at(100, hrow(0)); m.settle(); m.tick(60)
     expect(m.play_pos == 0 and qpaths(m) == before, f'a tap plays it ({m.play_pos})')
     m.destroy(); expect(list(m.owned.values()) == [65536] and not m.bitmaps, f'every block is freed ({list(m.owned.values())})')
-
 
 def fullscreen_tests(ctx):
     """Fullscreen LVGL host (m1plus_lvgl_fs, 320x480) integration: Control Center overlay over a fullscreen page
@@ -4646,6 +4510,5 @@ def under_tests(ctx):
     expect(m.up() == 0 and over_page(m) is None and not under_bar_img(m),
            f'dismissing Now Playing after Cassette leaves host status bar clean ({m.up()}, {over_page(m) is not None}, {under_bar_img(m)})')
     m.destroy(); expect(not m.bitmaps, 'bare Now Playing + Cassette lifecycle frees every bitmap')
-
 
 SECTIONS = [under_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]

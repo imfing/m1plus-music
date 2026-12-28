@@ -19,21 +19,6 @@
 #include "fnv.h"
 #include "lvhost.h"
 
-__attribute__((noinline)) unsigned np_tone(unsigned r, unsigned g, unsigned b) { return m1_tone(r, g, b); }
-
-__attribute__((noinline)) void np_format_clock(char *out, unsigned size, int secs, int neg) {
-    const char *sign = neg ? "-" : "";
-    if (secs < 0) secs = 0;
-    if (secs >= 3600)
-        snprintf(out, size, "%s%d:%02d:%02d", sign, secs / 3600, secs / 60 % 60, secs % 60);
-    else
-        snprintf(out, size, "%s%d:%02d", sign, secs / 60, secs % 60);
-}
-
-__attribute__((noinline)) void np_format_remaining(char *out, unsigned size, int pos, int len) {
-    np_format_clock(out, size, len - pos, 1);
-}
-
 /* Settings > Now Playing > Shrink on Pause (NPSHRINK_FILE): on by default; "0" keeps the cover full size. */
 int np_shrink_setting(void) { return set_read(NPSHRINK_FILE, '1') != '0'; }
 int np_shrink_toggle(void) { return home_set_digit(NPSHRINK_FILE, !np_shrink_setting(), 1); }
@@ -61,10 +46,6 @@ __attribute__((noinline)) unsigned np_file_key(const char *path) {
     fclose(f);
     h = (h ^ total) * FNV_PRIME;
     return total ? h | !h : 0;
-}
-
-__attribute__((noinline)) unsigned np_bar_color(unsigned color) {
-    return m1_bar_color(m1_shade(color, 0, NP_ALPHA_TOP, NP_ALPHA_BOTTOM, NP_WIN_H));
 }
 
 __attribute__((noinline)) unsigned np_hash(const char *s) {
@@ -174,70 +155,6 @@ __attribute__((noinline)) unsigned np_cover_sig(const char *path, int src) {
     h = (h ^ (unsigned)size) * FNV_PRIME;
     h = (h ^ (unsigned)src) * FNV_PRIME;
     return h | !h;
-}
-
-typedef struct {
-    char *p, *end;
-} np_out;
-
-static void np_put(np_out *o, char c) {
-    if (o->p < o->end) *o->p++ = c;
-}
-static void np_puts(np_out *o, const char *s) {
-    while (*s) np_put(o, *s++);
-}
-static int np_starts(const char *s, const char *w) {
-    while (*w)
-        if (*s++ != *w++) return 0;
-    return 1;
-}
-
-__attribute__((noinline)) int np_stream_text(int i, const char *s, char *out, unsigned size) {
-    void *t = cc_playing();
-    const char *path, *colon = s, *u, *e, *at;
-    int rec;
-    np_out o;
-    if ((i != 4 && i != 5) || !t) return 0;
-    rec = *(int *)((char *)t + REC_ID);
-    path = cc_str(t, REC_PATH);
-    if (rec > -2 || !np_starts(path, "http") || !sba_rec_track(rec)[0]) return 0;
-    o.p = out, o.end = out + size - 1;
-    while (*colon && *colon != ':') ++colon;
-    if (*colon && colon != s) {
-        for (u = s; u < colon; ++u) np_put(&o, *u);
-        np_puts(&o, ": ");
-    }
-    if (i == 4) {
-        unsigned bytes = sba_rec_size(rec), mb = bytes >> 20,
-                 hundredths = (((bytes & 0xfffffu) * 100u) + 524288u) >> 20;
-        char num[24];
-        if (hundredths >= 100) ++mb, hundredths -= 100;
-        if (bytes) {
-            snprintf(num, sizeof num, "%u.%02d MB", mb, (int)hundredths);
-            np_puts(&o, num);
-        } else {
-            np_puts(&o, TR("Unknown"));
-        }
-    } else {
-        const char *auth, *host;
-        u = sba_url();
-        auth = u;
-        while (*auth && !(auth[0] == ':' && auth[1] == '/' && auth[2] == '/')) ++auth;
-        auth = *auth ? auth + 3 : u;
-        for (e = auth; *e && *e != '/'; ++e) {
-        }
-        for (host = at = auth; at < e; ++at)
-            if (*at == '@') host = at + 1;
-        if (host == e) {
-            np_puts(&o, TR("Unknown"));
-        } else {
-            for (at = u; at < auth; ++at) np_put(&o, *at);
-            for (at = host; at < e; ++at) np_put(&o, *at);
-        }
-    }
-    if (o.p >= o.end) return 0;
-    *o.p = 0;
-    return 1;
 }
 
 int np_resampled(const char *v, int out, char full[48], char alt[24]) {

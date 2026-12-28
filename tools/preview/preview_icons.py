@@ -35,7 +35,7 @@ class Side:
         font = font or self.font
         while font.width(text, px) > room and len(text) > 1: text = text[:-2] + '…' if text.endswith('…') else text[:-1] + '…'
         return text
-    def img(self, n): return Image.open(os.path.join(self.d, n + '.png')).convert('RGBA')
+    def img(self, n): return Image.open(os.path.join(M.PNG if n in M.PREVIEW_ONLY else self.d, n + '.png')).convert('RGBA')
     def text(self, im, x, y_mid, s, px, rgb=WHITE, anchor='l', font=None):
         font = font or self.font
         w = font.width(s, px)
@@ -319,7 +319,7 @@ def albums_big_title(s, im, scroll, text='Albums'):
     if y + t.height > 50: im.paste(t.crop((0, max(0, 50 - y), t.width, t.height)), (0, max(50, y)))
 
 def albums_card(s, list_mode=False, current=1, pressed=None, scoped=False, rev=False, cols=2):
-    """The Albums page with the "..." card open (patch/viewsort.c): the scrim's dim, the card fitted to the language as vs_fit does, its own glass (vs_glass7, the six-row vs_glass6 on one
+    """The Albums page with the "..." card open: the scrim's dim, the card fitted to the language as vs_fit does, its own glass (vs_glass7, the six-row vs_glass6 on one
     artist's page) stretched as patch3_x does, the Search Albums row (glyph, no tick), a hairline, the View group (Grid, List with their glyphs; a tick on the current view), one hairline, then the Sort group (Title, Artist, Recently Added, Year;
     a tick on `current` and its direction line under the label, `rev`: Z-A / Oldest First). `scoped`: one artist's page, no Artist row, `current` the sort row's number among Title,
     Recently Added, Year (0..2). `pressed`: the row's position from the top. `cols`: the grid's size, shown under the ticked Grid row ("N Columns")."""
@@ -334,7 +334,7 @@ def albums_card(s, list_mode=False, current=1, pressed=None, scoped=False, rev=F
     return view_card(s, im, rows, 'vs_glass6' if scoped else 'vs_glass7', (1, 3), pressed)
 
 def view_card(s, im, rows, glass_name, hairs, pressed=None):
-    """The shared "..." card (patch/viewsort.c) drawn on im: rows = [(key, glyph or None, ticked, direction line or None)] from the top, fitted to the language as vs_fit does, in the glass
+    """The shared "..." card drawn on im: rows = [(key, glyph or None, ticked, direction line or None)] from the top, fitted to the language as vs_fit does, in the glass
     `glass_name` (its height must be the rows' height), a hairline at the top of each row number in `hairs`."""
     import preview_songs as PS
     o = offsets()
@@ -435,7 +435,7 @@ def playlists_grid(s, menu=False, pressed=3, list_mode=False, row_pressed=1, sel
     """ui/m1plus_playlists.bin as patch/playlists.c paints it: the Albums grid's cells (a mosaic cover, the playlist's name in 18 px, "N tracks" in
     15 px #AAAAAA) under a navbar with the "..." button; menu=True: the popup card open (row `pressed` held down) under the button. select: the set of marked
     playlists (indexes into PLAYLISTS) in select mode (the menu's Delete Playlists): the glass x, "N Selected", Select All, a mark on every cell or row (the list's rows
-    and texts 30 px to the right), the bar with the Delete pill. The navbar is list-plus | "..." | Now Playing; menu=True (or 'more') opens the shared view-sort card (patch/viewsort.c) of the "...": Grid, List,
+    and texts 30 px to the right), the bar with the Delete pill. The navbar is list-plus | "..." | Now Playing; menu=True (or 'more') opens the shared view-sort card of the "...": Grid, List,
     Name; menu='actions' the list-plus button's: New Playlist, Import, Export, Delete Playlists (`pressed`: the row held down, from the top). order: the page's order, the firmware's default 'az' (Name A-Z) or 'za'; the card ticks Name with its direction line.
     have / partial / dirty (the picker): right-side checkboxes (selected / partial minus / unselect) on rows >= 1; dirty switches Back to × and shows ✓ (ah_nav_done)."""
     pls = sorted(PLAYLISTS, key=lambda p: p[0].casefold(), reverse=order == 'za')

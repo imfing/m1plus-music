@@ -8,7 +8,16 @@ import os, struct
 from unicorn.mips_const import UC_MIPS_REG_RA, UC_MIPS_REG_V0, UC_MIPS_REG_A0, UC_MIPS_REG_A1
 import palette as L
 import awtk_ui
+import mod_icons
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
+
+
+def png(d, name):
+    """An image's file: in the tree's images d, or in the icon folder when only the previews draw it (the palette's lists serve both)."""
+    return os.path.join(mod_icons.PNG if name in mod_icons.PREVIEW_ONLY else d, name + '.png')
+
+
+def image_names(d): return sorted({f[:-4] for f in os.listdir(d) if f.endswith('.png')} | mod_icons.PREVIEW_ONLY)
 
 BG_FILE = '/mnt/data/m1plus/appearance-background'
 ACCENT_FILE = '/mnt/data/m1plus/appearance-accent'
@@ -430,7 +439,7 @@ def image_tests(ctx):
     expect(how['glyph'] > 100 and how['whole'] >= 10 and how['glass'] >= 10 and how[None] > 100, f'the tree has glyphs that flip, glass plates, plates that flip whole and images that stay ({how}); {len(big)} larger ones are checked by the model only')
     # one image at 300 x 52 (a card piece) really through the C, to see its cost
     if PERF:
-        cp = Image.open(os.path.join(d, 'pod_cd_single.png')).convert('RGBA')
+        cp = Image.open(png(d, 'pod_cd_single')).convert('RGBA')
         m = LM(b'2\n').count()
         m.image('pod_cd_single', cp.width, cp.height, list(cp.getdata()))
         expect(m.icount < 2500000, f'a 320 x 52 card piece costs {m.icount} instructions once, when it is decoded')
@@ -440,7 +449,7 @@ def model_tests(ctx):
     """tools/palette.py against the tree: the name lists name something, the exempt names are windows, KEEP and WHOLE do not overlap."""
     expect = ctx.expect
     d = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw')
-    names = [f[:-4] for f in os.listdir(os.path.join(d, 'images', 'xx')) if f.endswith('.png')]
+    names = image_names(os.path.join(d, 'images', 'xx'))
     for lst, label in ((L.KEEP, 'KEEP'), (L.WHOLE, 'WHOLE'), (L.GLASS, 'GLASS')):
         dead = [p for p in lst if not any(n.startswith(p) for n in names)]
         expect(not dead, f'every {label} prefix matches an image of the tree ({dead})')
@@ -661,7 +670,7 @@ def tint_check(d, names, mode, background, big=None):
     Images over big pixels are checked under the first two accents only."""
     from PIL import Image
     bad, n, costs = [], 0, {}
-    loaded = [(nm, im, im.tobytes()) for nm in names for im in (Image.open(os.path.join(d, nm + '.png')).convert('RGBA'),)]
+    loaded = [(nm, im, im.tobytes()) for nm in names for im in (Image.open(png(d, nm)).convert('RGBA'),)]
     for i, ac in enumerate(L.ACCENTS[1:], 1):
         m = LM(mode, acc=b'%d\n' % i)
         if PERF and i == 1: m.count()
@@ -693,7 +702,7 @@ def accent_image_tests(ctx):
     expect(not bad, f'{n} tinted images (every accent) through the C match tools/palette.py pixel for pixel ({bad[:4]})')
     if PERF:
         worst = max(costs, key=costs.get)
-        expect(costs[worst] < 12000000, f'the dearest tint ({worst}, {Image.open(os.path.join(d, worst + ".png")).size}) costs {costs[worst]:,} instructions once, when it is decoded')
+        expect(costs[worst] < 12000000, f'the dearest tint ({worst}, {Image.open(png(d, worst)).size}) costs {costs[worst]:,} instructions once, when it is decoded')
         print('  accent image tint cost, instructions: ' + ', '.join(f'{k} {v:,}' for k, v in sorted(costs.items(), key=lambda kv: -kv[1])))
     # the tint is what the design says
     sw = Image.open(os.path.join(d, 'sset_on.png')).convert('RGBA')
@@ -703,14 +712,14 @@ def accent_image_tests(ctx):
     for ac in L.ACCENTS[1:]:   # an ON tile: the white disc is the accent, the #141414 glyph stays dark (not white), the cut-out glyph of drop_wifiopen keeps its alpha
         px = {p[:3] for p in L.render_image('drop_btopen', Image.open(os.path.join(d, 'drop_btopen.png')), 'black', ac).getdata() if p[3] == 255}
         expect(L.ACCENT_RGB[ac] in px and (20, 20, 20) in px and (255, 255, 255) not in px, f'the ON tile under {ac}: the disc is the accent, the glyph stays #141414')
-    pc = L.render_image('pod_cd_mid_down', Image.open(os.path.join(d, 'pod_cd_mid_down.png')), 'black', 'red')
+    pc = L.render_image('pod_cd_mid_down', Image.open(png(d, 'pod_cd_mid_down')), 'black', 'red')
     expect({p[:3] for p in pc.getdata() if p[3]} == {L.card_press('red')}, 'the pressed card piece is one colour, the card tinted')
     # names: all in the tree, none kept or flipped by Light's lists, no overlap
-    names = {f[:-4] for f in os.listdir(d) if f.endswith('.png')}
+    names = set(image_names(d))
     expect(all(nm in names for nm in L.ACCENT_ALL) and len(set(L.ACCENT_ALL)) == len(L.ACCENT_ALL), 'every accent image name is an image of the tree, once')
     expect(not [nm for nm in L.ACCENT_ALL if nm.startswith(L.KEEP)], 'no accent image is in KEEP')
     # everything else is untouched with an accent on, Light off and on
-    untouched = [(nm, im, im.tobytes()) for nm in sorted(names - set(L.ACCENT_ALL) - set(GLYPHS))
+    untouched = [(nm, im, im.tobytes()) for nm in sorted(names - mod_icons.PREVIEW_ONLY - set(L.ACCENT_ALL) - set(GLYPHS))
                  for im in (Image.open(os.path.join(d, nm + '.png')).convert('RGBA'),) if im.width * im.height <= 4000]
     for light in (None, b'2\n'):
         on = LM(light, acc=b'3\n')
@@ -914,7 +923,7 @@ def accent_picker_tests(ctx):
     # the swatches: a 20 px round disc in each accent's colour on a 24 px canvas
     raw = os.path.join(WORK, 'rootfs/release/assets/default/raw')
     from PIL import Image
-    imgs = {i: Image.open(os.path.join(raw, f'images/xx/pod_sw{i}.png')).convert('RGBA') for i in range(7)}
+    imgs = {i: Image.open(png(raw, f'pod_sw{i}')).convert('RGBA') for i in range(7)}
     cols = {i: {p[:3] for p in im.getdata() if p[3] == 255} for i, im in imgs.items()}
     want = [L.NEUTRAL_FILL] + [L.ACCENT_RGB[a] for a in L.ACCENTS[1:]]
     expect(all(im.size == (24, 24) and cols[i] == {tuple(want[i])} and im.getpixel((12, 12))[3] == 255 and im.getpixel((0, 0))[3] == 0 and im.getpixel((12, 3))[3] == 255 for i, im in imgs.items()),
@@ -987,7 +996,7 @@ def tinted_tests(ctx):
     expect(m.color(m.style(color=BLACK)) == teal(BLACK, False), 'a window opened over (or back to) another page follows its own name')
     # the surface images
     d = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'images', 'xx')
-    names = sorted(f[:-4] for f in os.listdir(d) if f.endswith('.png'))
+    names = image_names(d)
     surf = [n for n in names if n.startswith(L.TINT_SURFACE)]
     expect(L.TINT_SURFACE == ('pod_cd_', 'pod_cdl_', 'pc_sheet', 'mb_glass', 'nb_fade') and len(surf) >= 8 and not [n for n in surf if n.startswith(L.KEEP)], f'{len(surf)} surface images in the tree, none in KEEP')
     stock_h = open(os.path.join(BUILD, 'stock.h')).read()
@@ -995,7 +1004,7 @@ def tinted_tests(ctx):
     expect(line == '#define TINT_SURFACE "' + ''.join(n + '\\0' for n in L.TINT_SURFACE) + '"', 'TINT_SURFACE in the generated header is the model\'s list')
     bad, n_img, costs = tint_check(d, surf, b'1\n', 'tinted', big=20000)
     expect(not bad, f'{n_img} surface images (cards, sheets, glass, the navbar fade) through the C match the model pixel for pixel ({bad[:3]})')
-    changed = [nm for nm in surf if L.render_image(nm, Image.open(os.path.join(d, nm + '.png')), 'tinted', 'teal').getdata() != Image.open(os.path.join(d, nm + '.png')).convert('RGBA').getdata()]
+    changed = [nm for nm in surf if L.render_image(nm, Image.open(png(d, nm)), 'tinted', 'teal').getdata() != Image.open(png(d, nm)).convert('RGBA').getdata()]
     expect('nb_fade' in changed and 'pod_cd_mid' in changed, 'the model really changes the card pieces and the fade')
     if PERF:
         worst = max(costs, key=costs.get)

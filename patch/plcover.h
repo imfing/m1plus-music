@@ -16,7 +16,8 @@ void plc_art(unsigned *px, int side, int style, const unsigned *tones, int nt, u
  * The stored choice: a local playlist's cover on the card (patch/plcover.c, docs/modules/plcover.md). A playlist is its stock id and its name (the ids are reused: another name is another playlist).
  */
 #define PLC_FILE "/mnt/mmc/.m1plus/playlist-covers"
-#define PLC_FLAG_NAME 1u /* flags bit 0: the name is drawn on the cover (grid_plc_name draws it) */
+#define PLC_FLAG_NAME \
+    1u /* flags bit 0: the name is drawn on the cover (put_name in patch/lvgl/lvlist.c and lvhom.c draws it) */
 #define PLC_NAME_MAX 64 /* bytes of a name kept, the NUL included */
 #define PLC_FILE_MAX 57344 /* PL_MAX lines of at most 111 bytes */
 
@@ -48,9 +49,3 @@ int plc_forget(int id, const char *name);
  */
 /* Opens the page for the playlist id / name whose albums' cover keys are key[0..nk) (nk 0..4, grid_mosaic_keys). 0 when it opened, -1 when not. */
 int plcpage_open(int id, const char *name, const unsigned *key, int nk);
-void plcpage_opened(
-    void *win,
-    int page); /* the page's window opened (patch/m1plus.c open_page; page: its number, for pod_page_refresh) */
-int plcpage_style(void); /* the chosen style (0 Albums) */
-int plcpage_name_on(void); /* Name on Cover: the switch's state (off for Albums) */
-int plcpage_name_toggle(void); /* the switch: the new state, -1 when the card did not take it (a toast shows) */

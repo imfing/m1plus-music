@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
-#include "palette.h" /* Light Mode: ui_ink, ui_fill_color, pal_tone (every page that paints its own colours includes this file) */
+#include "palette.h" /* Light Mode: ui_ink, ui_fill_color (every page that paints its own colours includes this file) */
 
 #define ELLIPSIS 0x2026 /* U+2026 HORIZONTAL ELLIPSIS, the wide char texts are cut with */
 #define POD_DARK_MS 1000
@@ -88,51 +88,20 @@ void m1_uncover(void *win);
 /* A stock page: its opened window called window (the asset's root name; NULL: none) restacked as m1_restack_window does, else stock's navigator_to(path) (always, for NULL: a page whose init a restack would not redo). RET_OK, or navigator_to's result. */
 int m1_open_stock(const char *path, const char *window);
 int m1_is_type(void *w, const char *type); /* w is a widget of exactly this type name */
-/* The navbar's small title (docs/modules/navbar.md "Small titles"): m1_title_gone(off, head) is 1 once the page's heading has scrolled away (head 0: the large title, SG_COLLAPSE;
- * else the offset a header's name is gone at); m1_title_set shows or hides w when on differs from *cur. */
-int m1_title_gone(int off, int head);
 /* w shown or hidden, and in or out of the hit test with it (this AWTK's widget_find_target ignores visible); a NULL w is left alone. */
 void m1_show(void *w, int on);
 /* The timer *t removed (0: there is none) and *t cleared. */
 void m1_timer_stop(unsigned *t);
-/* A singleton page opened again while its window is still in the stack. page is its navigator name, up() is 1 until its destroy has run (the page's state is then cleared), open(d, scope) its opener
- * (0 once up). m1_reopen with up() 0 is open(d, scope) at once and returns its result. Else the old page is closed (stock destroys it from an idle) and the open is made from a timer once up() is 0: -1
- * from m1_reopen is only an immediate failure, 1 means pending. d (a deque of one row, or NULL), freed here, is dropped with the request: on a second m1_reopen, when the window that was on top
- * is not any more (left, or destroyed), or after 40 ticks of 30 ms with the page still up (nothing opens then). A failed deferred open leaves the user where he was. */
-typedef struct {
-    const char *page;
-    int (*up)(void);
-    int (*open)(void *d, unsigned scope);
-} m1_reopen_t;
-int m1_reopen(const m1_reopen_t *r, void *d, unsigned scope);
 /* The width of the text t in widget w's own font, rounded up to whole px (0 or less: it cannot be measured). */
 int m1_text_w(void *w, const unsigned *t);
-/* The width of the n bytes of the UTF-8 s (with "..." before them when dots) in w's font; at most M1_FIT_TAIL bytes of s are measured. */
-int m1_text_wn(void *w, int dots, const char *s, unsigned n);
 /* 1 when byte i of v continues a UTF-8 character. */
 static inline int m1_utf8_cont(const char *v, unsigned i) { return ((unsigned char)v[i] & 0xc0) == 0x80; }
-/* A character boundary of v strictly between lo and hi (both boundaries), near the middle; hi when there is none. */
-unsigned m1_utf8_mid(const char *v, unsigned lo, unsigned hi);
-/* v in the label w, room px wide: whole when it fits, else the longest start (of its first M1_FIT_TAIL bytes: no more is measured) that fits with "..." after it (the spaces
- * before the dots dropped). tools/mod_nowplaying.py end_fit is the model. */
-void m1_fit(void *w, const char *v, int room);
-/* v in up to two labels room px wide (w1 line 1, w2 line 2, which is emptied first); returns 1 with two lines. The break is at the last space that leaves line 1 inside the
- * width (the spaces round it dropped), always, even when line 2 then needs its own end ellipsis; only with no such space (CJK, a first word wider than the line) at the last
- * character that fits. Line 2 is the rest, cut by m1_fit. tools/mod_nowplaying.py title_wrap is the model. */
-int m1_wrap2(void *w1, void *w2, const char *v, int room);
-/* Where a pointer press began (screen coordinates). A page keeps its pressed row + 1 itself; the tap is a release closer than SC_DRAG_PX on both axes (the scroll_view's own drag threshold). */
-typedef struct {
-    int x, y;
-} m1_tap_t;
-void m1_tap_at(m1_tap_t *t, void *e);
-int m1_tap_near(const m1_tap_t *t, void *e);
 /* Select All on a page's mark bits (count rows, nsel marked) over the rows can(ctx, i) accepts (NULL: all): nmark of them; all marked when nsel >= nmark, then none. Returns the new number marked. */
 unsigned m1_sel_all_can(unsigned char *sel, unsigned count, unsigned nsel, unsigned nmark, int (*can)(void *ctx, int i),
                         void *ctx);
 static inline int m1_abs(int v) { return v < 0 ? -v : v; }
 static inline int m1_min(int a, int b) { return a < b ? a : b; }
 static inline int m1_max(int a, int b) { return a > b ? a : b; }
-void m1_title_set(void *w, int *cur, int on);
 /* The translated text f ("%d tracks") with n where it has its %d, into out (size bytes). */
 void m1_fmt(char *out, unsigned size, const char *f, int n);
 /* Bind fn to EVT_CLICK of the widget called name in win (ctx passed through); returns the widget, NULL if
@@ -151,10 +120,6 @@ unsigned m1_alpha(unsigned y, unsigned a_top, unsigned a_bot, unsigned rows);
 unsigned m1_shade(unsigned color, unsigned y, unsigned a_top, unsigned a_bot, unsigned rows);
 /* The top left corner's coverage (0..255) outside a quarter circle of radius r, r * r bytes. */
 void m1_corner_fill(unsigned char *tab, unsigned r);
-/* A square cover's four corners painted in the colour the window has behind them (a canvas in the cover's own
- * coordinates): cover row 0 is window row row0, under the gradient (a_top, a_bot, rows). Returns nothing. */
-void m1_corners(void *canvas, const unsigned char *tab, unsigned r, unsigned side, unsigned color, int row0,
-                unsigned a_top, unsigned a_bot, unsigned rows);
 /* The status bar in a page's top-edge colour (Now Playing, the album page). color is 0x..BBGGRR as the page shows it on row 0;
  * m1_bar_color darkens it until the bar's white glyphs keep 4.5:1 (luminance cap NP_BAR_LUM_MAX) and returns a color_t word.
  * m1_bar_tint: the bar takes it and win owns the bar; 1 on success, 0 (nothing owed) when there is no bar or the style call fails.
@@ -166,9 +131,7 @@ void m1_bar_black(void *win);
 int m1_is_top(void *win);
 /* The dim behind sheets and dialogs (tools/pod_ui.py PL_DIM) as a color_t word: AWTK's colour, alpha in the top byte. */
 #define M1_SCRIM_COLOR 0x82000000u
-/* A sheet's or dialog's scrim shown or hidden; the status bar (a window of its own, above the page's) is dimmed with it while the scrim's window is in front. Use it for
- * every page scrim instead of m1_show. m1_bar_scrim: the bar's part alone, for a scrim that is shown otherwise (patch/m1plus.c pod_confirm_dialog's view). */
-void m1_scrim(void *scrim, int on);
+/* A dialog's scrim (patch/m1plus.c pod_confirm_dialog's view) shown or hidden: the status bar (a window of its own, above the page's) is dimmed with it while win is in front. */
 void m1_bar_scrim(void *win, void *scrim, int on);
 /* The status bar covered while win is in front: `paint` draws over all of it, w x h, under the scrims. Called again when that
  * changes; NULL: win's cover is off. m1_bar_under draws behind the clock and icons (EVT_BEFORE_PAINT with clear bar bg). */
@@ -178,39 +141,13 @@ void m1_bar_under(void *win, m1_bar_paint_t paint);
 /* The status bar's 1 s tick (patch/lineout.c, the real bar): repaints the bar once when its paints drew another number of scrim layers than the window in front has now.
  * Nothing until a scrim has been shown. */
 void m1_bar_scrim_tick(void *bar);
-void *m1_bind(void *win, const char *name, int (*fn)(void *, void *), const void *ctx);
-/* The flat pill's glyph and label (a button whose style has the glyph as its icon) centred as a pair SG_PILL_GAP apart in a pill pw px wide (the Songs, Folders and artist pages' Play / Shuffle pills, the select bars' pills; AWTK puts the glyph in a square as high as the button at margin_left and the text at the square's end plus the spacer); a label too wide beside
- * the glyph steps down to SG_PILL_PX_SMALL. Needs the button's text (widget_get_text) to be set. */
-void m1_centre_pill(void *btn, int pw);
-/* A pill pw x ph: its glyph (glyph px) and label (tw px) centred as a pair gap apart (the styles m1_centre_pill sets, for any pill size). */
-void m1_pill_styles(void *btn, int pw, int ph, int glyph, int gap, int tw);
-/* The header's Play pill, the album page's design (the Podcasts and Audiobooks pages'): the pill is a picture (the button), the glyph an image over it and
- * the text painted by the page's content view; glyph and text are centred as a pair for the language (AH_PILL_*). ptext is the hidden label with the text style and the translated
- * text. m1_pill_place puts the glyph and measures the text for a button whose top is y (AH_PLAY_X, AH_BTN_H high; one that cannot be measured, or does not fit, is centred as
- * the English one). */
-typedef struct {
-    void *glyph, *ptext;
-    int tx, tw;
-} m1_pill_t;
-void m1_pill_place(m1_pill_t *p, int y);
-/* The centring m1_pill_place does, for a pill whose touch rectangle is x0, w0: glyph and gap px wide, a text tw px wide. Returns the glyph's x; *tx is the text's x and *twide its paint width (tw + AB_TEXT_SLACK). */
-int m1_pill_pair(int x0, int w0, int glyph, int gap, int tw, int *tx, int *twide);
-/* A bottom sheet's n rows (1 .. 6; their row widgets rows[] and hairlines hrs[], in order) PM_ROW_H each from the card's top, the first without its hairline, the card w px wide over the window's bottom edge, with the glass picture of its
- * height (pc_sheet<n>); the rows, the card and the scrim shown. */
-void m1_sheet_rows(void *scrim, void *card, int w, void *const *rows, void *const *hrs, int n);
-/* The grey value of a sheet row (the Podcasts sheets' Playback Speed, Refresh Feed, Episode Order, Filter): `value` is the row's value label, set to text and right aligned to x PS_SHEET_VALUE_R in the room the row's `label` leaves (the
- * label keeps its whole text; cut with an ellipsis by the value label when wider; the label ends PS_SHEET_GAP before it). */
-void m1_sheet_value(void *label, void *value, const char *text);
 /* A select mark: the stock image called name (the multi-select's unselect / selected, SG_MARK px) as an opaque bitmap, NULL when it cannot be made. win: any widget of the page. */
 void *m1_make_mark(void *win, const char *name);
-/* The pair of select marks (mark[0] unselect, mark[1] selected), all or none: 1 with both made, 0 with both NULL (no marks: no select mode). */
-int m1_make_marks(void *win, void *mark[2]);
 
-/* The grey chevron the list rows of the Artists and Search pages end with: a POD_CHEV_W x POD_CHEV_H RGBA bitmap (a two segment stroke, antialiased by 4 x 4 samples, POD_CHEV_RGB), NULL when it cannot be made. */
+/* The grey chevron at the end of a list row that opens a page. */
 #define POD_CHEV_W 10
 #define POD_CHEV_H 16
 #define POD_CHEV_RGB 0x8a8a8a
-void *m1_make_chevron(void);
 /* A POD_CROSS px square bitmap of a grey x (the Search page's recent searches remove it), made as the chevron; NULL when it cannot be made. */
 #define POD_CROSS 12
 void *m1_make_cross(void);

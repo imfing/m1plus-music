@@ -359,8 +359,6 @@ unsigned pal_not_role(unsigned c) {
     return c;
 }
 
-unsigned pal_tone(unsigned tone) { return pal_light() ? NP_NEUTRAL : pal_not_role(tone); }
-
 /* ---------------------------------------------------------------------------
  * The style hooks.
  */

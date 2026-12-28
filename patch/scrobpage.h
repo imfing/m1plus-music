@@ -24,8 +24,6 @@ void lb_opened(void *win, int page);
 void lb_closed(int page);
 void lb_on_front(void);
 
-/* patch/m1plus.c page_refresh: the Scrobbling page's note (its text, and the last upload from .m1plus/scrobble-uploads). */
-void lb_note(void *win);
 void lb_note_str(char *out, unsigned n);
 
 /* patch/m1plus.c: the pages read their rows again. */

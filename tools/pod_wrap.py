@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Podcasts Show page's line breaking, in Python (patch/pcwrap.c is the same algorithm; test/pod/pcshow.py compares the two on a corpus, the preview uses this one).
+"""The Podcasts Show page's line breaking, in Python, for the previews.
 
 wrap(text, adv, room, maxl, ellw) takes the string, the advance AWTK charges for each character (the glyph's width plus its 1 px: tools/awtk_text.py StbText) and the line room, and
 returns the lines as strings: a latin line breaks after (or before) a space, a CJK line between any two characters, a word longer than the line anywhere; closing punctuation never

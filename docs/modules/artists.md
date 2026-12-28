@@ -105,11 +105,6 @@ The Songs page owns the design ([songs](songs.md) "The A-Z rail").
 
 - `az_sections` (the labelling) and `az_flip_letters`, used by the lists' section headings.
   `az_year_sections` and `az_year_key` give the Albums list its years (`patch/lvalbums.c`).
-- For the AWTK pages with A-Z sections or a rail (Navidrome folders, Radio): the geometry of a list with
-  headers (`az_hdr_y`, `az_row_y`, `az_row_from`, `az_at`, `az_span`, `az_max_scroll`), `az_paint_heads` and
-  the rail (`az_rail_*`). Their owner fills the `az_t` fields the header marks `(page)`. `tools/pod_ui.py`
-  has the asset side (`azlist_labels`, `azlist_rail`).
-- `az_fit` cuts a title with an ellipsis.
 - **The two switches** (Settings > Library): `az_prefs` reads `appearance-index-rail` (Index Rail,
   on unless the file is `0`) and `appearance-headers` (Section Headers, on unless `0`). Rail off:
   none drawn or touchable. Headers off: `hdr_h` 0 and no header band. Each page reads them once at open.

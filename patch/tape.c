@@ -98,7 +98,7 @@ static const struct field style_fields[F_N] = {
     [F_BADGE] = {71, 211, 11, 'm', 1, 44, 46, 200, 46 + TP_BADGE_W, 200 + TP_BADGE_H, C_BADGE},
 };
 #define STATUS_W 212
-#define TP_SPIN_MS 1229 /* tp_turn of a millisecond's play: TP_SPIN / 1000 x 16 */
+#define TP_SPIN_MS 1229 /* tp_turn of a millisecond's play, x 16 */
 #define TP_PULL_PX 14668 /* tp_turn of a pixel of tape: 16 x 16 x 180 / pi */
 /* The cover blurred on the label, a dark one and a light one: the level under it and its strength (of 256); the arrow's grey */
 static const unsigned char wash_base[2] = {12, 134}, wash_tint[2] = {118, 122};

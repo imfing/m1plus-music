@@ -3,14 +3,12 @@
  * The state is stock's own: the word backlighttime_mode (LIGHT_MODE), an index 0 .. 4 (never, 15 s, 30 s, 1 min, 5 min), loaded from [SYSSET] LIGHTTIME by config_init (anything else becomes 0)
  * and shown by stock's systemset/lighttime_page, which stays reachable through All System Settings and reads the same word. Nothing of ours is saved.
  *
- * The page's other controls are stock's state too: the brightness card (stock's own slider handlers), LED Light and Follow Screen (below). */
+ * The page's other controls are stock's state too: the brightness card (patch/lvset.c lvset_brightness), LED Light and Follow Screen (below). */
 #include "offsets.inc"
 #include "stock.h"
 #include "entries.h"
 
 #define DISP_LIGHT_MAX 4 /* stock's last index (five minutes) */
-#define brightness_refresh \
-    ((int (*)(void *))BRIGHT_REFRESH) /* stock's brightness page code (no symbols: tools/pod.py DATA) */
 
 int disp_light(void) {
     int v = *(volatile int *)LIGHT_MODE;

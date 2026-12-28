@@ -62,7 +62,7 @@ own frame through `tp_pix`, using the font's advance and vertical metrics.
   linearly with `pos / len` (`tp_radii`). A pack is redrawn when its radius changes by 1/4 px, a hub
   when its 5 degree frame changes.
 - **Hubs turn while playing**, counterclockwise at constant tape speed: angular speed x pack radius is
-  `TP_SPIN`. A 70 ms tick turns the fastest reel under half the 60 degree period, so no wagon wheel.
+  constant. A 70 ms tick turns the fastest reel under half the 60 degree period, so no wagon wheel.
   Paused, they stand still. A late tick turns them as 250 ms would.
 - **Marks:** the play triangle or pause bars (`mclGetPlayStatus`) and the repeat arrow
   (`mclGetPlayMode` 1 or 3).

@@ -207,7 +207,7 @@ def subscribe_pill(font, text):
 
 
 # ---------------------------------------------------------------------------
-# The episode page (patch/pcdetail.c, docs/modules/podcasts.md "Pages and controls"): the PD_* numbers of patch/pcdetail.h and the layout of pd_make in Python.
+# The episode page (docs/modules/podcasts.md "Pages and controls"): the PD_* numbers of patch/pcdetail.h and its layout in Python.
 
 PD = cdefs.defines(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'patch', 'pcdetail.h'))
 

@@ -18,7 +18,6 @@
 #include "pins.h"
 #include "songops.h"
 #include "upnext.h"
-#include "viewsort.h"
 #include "lvlists.h"
 
 enum { LVO_BACK = LVL_OWN, LVO_SELECT_BUTTON };

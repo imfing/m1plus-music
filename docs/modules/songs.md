@@ -64,22 +64,6 @@ Headers** on (both default on, read when a page opens, `az_prefs`; [settings](se
 rail has one entry a section ([lvgl](lvgl.md) "Lists"). While it shows, rows give up `SG_RAIL_INSET`
 26 px on the right.
 
-`patch/azlist.c` also paints a rail for the AWTK pages that use it:
-
-- At most `SG_RAIL_ITEMS` 20 items, `SG_RAIL_PITCH` 13 px apart, centred on the list
-  (`az_rail_plan`). With more than 20 sections, every k-th letter is drawn (k the smallest from 2 that
-  fits), with a dot between each pair. The first and last are always drawn.
-- A finger maps to every section, not only the drawn letters: the drawn span is split into equal shares,
-  one a section.
-
-### Alignment
-
-For the AWTK rail, letters and dots share one centre line, taken from the font's own ink.
-`pod_ui.rail_metrics` derives `SG_RAIL_INK2` (twice the cap ink's centre) and `SG_RAIL_DX` (a shift of
-0 or +1 per letter, which centres the ink rather than the advance) from the tree's `default.ttf`.
-`tools/pod.py` writes them into the generated `stock.h`, so another font gives new numbers at the next
-build.
-
 ### Sections
 
 `az_sections` is the shared non-decreasing labelling ("#" 0, A..Z 1..26) that puts the most rows

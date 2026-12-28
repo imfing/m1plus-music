@@ -393,10 +393,6 @@ int m1_open_stock(const char *path, const char *window) {
     return navigator_to(path);
 }
 
-/* The navbar's small title of a page with a large heading: shown once the heading has scrolled away, i.e. the scroll offset has reached SG_COLLAPSE, or, on a page whose
- * heading is a header's name (a playlist, a podcast show), `head` (the offset the name has gone at). The page ORs in its own conditions (select mode, no scroll events ...). */
-int m1_title_gone(int off, int head) { return off >= (head ? head : SG_COLLAPSE); }
-
 char *m1_read_file(const char *path, unsigned cap, unsigned *n) {
     char *buf;
     int fd = open(path, O_RDONLY, 0), got = 0, r;
@@ -427,73 +423,10 @@ void m1_timer_stop(unsigned *t) {
     *t = 0;
 }
 
-#define RO_MS 30
-#define RO_TRIES 40
-static struct {
-    const m1_reopen_t *r;
-    void *d, *below; /* the row to open; the window that was on top when asked */
-    unsigned scope, timer;
-    int tries;
-} ro __attribute__((section(".scratch")));
-
-static void ro_drop(void) {
-    m1_timer_stop(&ro.timer);
-    if (ro.d) deque_destroy(ro.d);
-    memset(&ro, 0, sizeof ro);
-}
-
-static int ro_tick(const void *unused) {
-    (void)unused;
-    ro.timer = 0;
-    if (!ro.r) return RET_OK;
-    if (window_manager_get_top_window(window_manager()) == ro.below) {
-        if (ro.r->up()) {
-            if (++ro.tries < RO_TRIES) ro.timer = timer_add(ro_tick, (void *)0, RO_MS);
-            if (ro.timer) return RET_OK;
-        } else
-            ro.r->open(ro.d, ro.scope);
-    }
-    ro_drop();
-    return RET_OK;
-}
-
-static int ro_gone(void *ctx, void *e) {
-    (void)e;
-    if (ro.r && ctx == ro.below) ro_drop();
-    return RET_OK;
-}
-
-int m1_reopen(const m1_reopen_t *r, void *d, unsigned scope) {
-    int ret;
-    ro_drop();
-    if (!r->up()) {
-        ret = r->open(d, scope);
-        if (d) deque_destroy(d);
-        return ret;
-    }
-    if (navigator_window_is_exist(r->page)) navigator_close(r->page);
-    ro.below = window_manager_get_top_window(window_manager());
-    ro.timer = ro.below ? timer_add(ro_tick, (void *)0, RO_MS) : 0;
-    if (!ro.timer) {
-        if (d) deque_destroy(d);
-        return -1;
-    }
-    ro.r = r, ro.d = d, ro.scope = scope;
-    widget_on(ro.below, EVT_DESTROY, ro_gone, ro.below); /* the page that asked is gone: nothing to open over */
-    return 1;
-}
-
 void m1_show(void *w, int on) {
     if (!w) return;
     widget_set_visible(w, on, 0);
     widget_set_sensitive(w, on);
-}
-
-/* Show or hide the small title w when `on` differs from *cur. */
-void m1_title_set(void *w, int *cur, int on) {
-    if (on == *cur) return;
-    *cur = on;
-    if (w) widget_set_visible(w, on, 0);
 }
 
 /* A translated "%d songs" with the number put where the translation has its %d. The table's text is never a printf format. */
@@ -509,12 +442,6 @@ void m1_fmt(char *out, unsigned size, const char *f, int n) {
             out[o++] = *f++;
     }
     out[o] = 0;
-}
-
-void *m1_bind(void *win, const char *name, int (*fn)(void *, void *), const void *ctx) {
-    void *w = widget_lookup(win, name, 1);
-    if (w && fn) widget_on(w, EVT_CLICK, fn, (void *)ctx);
-    return w;
 }
 
 /* The cover tint (Now Playing's, patch/nowplaying.c, and the album page's, patch/lvalbum.c). Value: NP_V_MIN + v *
@@ -765,12 +692,6 @@ __attribute__((noinline)) void m1_bar_scrim(void *win, void *scrim, int on) {
     bar_scrim_repaint();
 }
 
-__attribute__((noinline)) void m1_scrim(void *scrim, int on) {
-    if (!scrim) return;
-    m1_show(scrim, on);
-    m1_bar_scrim(on ? widget_get_window(scrim) : (void *)0, scrim, on);
-}
-
 void m1_bar_scrim_tick(void *bar) {
     if (!bar || bar != bs.bar) return; /* no scrim has been shown on this bar: nothing listens */
     if (bs.seen & ~bar_over_state()) {
@@ -841,213 +762,7 @@ __attribute__((noinline)) void m1_corner_fill(unsigned char *tab, unsigned r) {
         }
 }
 
-__attribute__((noinline)) void m1_corners(void *canvas, const unsigned char *tab, unsigned r, unsigned side,
-                                          unsigned color, int row0, unsigned a_top, unsigned a_bot, unsigned rows) {
-    unsigned k, x, y;
-    for (k = 0; k < 4; ++k)
-        for (y = 0; y < r; ++y) {
-            unsigned ly = k & 2 ? side - 1 - y : y;
-            int row = row0 + (int)ly;
-            unsigned shade = m1_shade(color, row < 0 ? 0 : (unsigned)row, a_top, a_bot, rows);
-            for (x = 0; x < r; ++x) {
-                unsigned a = tab[y * r + x];
-                if (!a) continue;
-                ui_fill_color(canvas, shade | a << 24);
-                canvas_fill_rect(canvas, k & 1 ? side - 1 - x : x, ly, 1, 1);
-            }
-        }
-}
-
 int m1_text_w(void *w, const unsigned *t) { return (int)(widget_measure_text(w, t) + 0.999f); }
-
-int m1_text_wn(void *w, int dots, const char *s, unsigned n) {
-    char b[M1_FIT_TAIL + 4];
-    unsigned wide[M1_FIT_TAIL + 4], m = 0;
-    if (dots) b[0] = b[1] = b[2] = '.', m = 3;
-    if (n > M1_FIT_TAIL) n = M1_FIT_TAIL;
-    memcpy(b + m, s, n);
-    m += n;
-    b[m] = 0;
-    if (!m) return 0;
-    tk_utf8_to_utf16_ex(b, m, wide, M1_FIT_TAIL + 3);
-    return m1_text_w(w, wide);
-}
-
-unsigned m1_utf8_mid(const char *v, unsigned lo, unsigned hi) {
-    unsigned m = (lo + hi) / 2;
-    while (m < hi && m1_utf8_cont(v, m)) ++m;
-    if (m >= hi || m <= lo) {
-        m = lo + 1;
-        while (m < hi && m1_utf8_cont(v, m)) ++m;
-    }
-    return m;
-}
-
-void m1_fit(void *w, const char *v, int room) {
-    char l[M1_FIT_TAIL + 8];
-    unsigned len = 0, lo = 0, hi, m;
-    while (v[len]) ++len;
-    if (len <= M1_FIT_TAIL && m1_text_wn(w, 0, v, len) <= room) { /* whole only when all of it was measured */
-        widget_set_text_utf8(w, v);
-        return;
-    }
-    hi = len > M1_FIT_TAIL ? M1_FIT_TAIL : len; /* the longest start that fits before the dots */
-    while (hi && m1_utf8_cont(v, hi)) --hi;
-    if (len > M1_FIT_TAIL && m1_text_wn(w, 1, v, hi) <= room)
-        lo = hi; /* a longer text whose measured start fits: that start and the dots */
-    while ((m = m1_utf8_mid(v, lo, hi)) < hi) {
-        if (m1_text_wn(w, 1, v, m) <= room)
-            lo = m;
-        else
-            hi = m;
-    }
-    while (lo && v[lo - 1] == ' ') --lo;
-    memcpy(l, v, lo);
-    l[lo] = l[lo + 1] = l[lo + 2] = '.';
-    l[lo + 3] = 0;
-    widget_set_text_utf8(w, l);
-}
-
-int m1_wrap2(void *w1, void *w2, const char *v, int room) {
-    char l[M1_FIT_TAIL + 8];
-    unsigned len = 0, lo, hi, m, n1, k, e;
-    const char *rest;
-    while (v[len]) ++len;
-    widget_set_text_utf8(w2, "");
-    if (len <= M1_FIT_TAIL && m1_text_wn(w1, 0, v, len) <= room) { /* one line only when all of it was measured */
-        widget_set_text_utf8(w1, v);
-        return 0;
-    }
-    lo = 0, hi = len > M1_FIT_TAIL ? M1_FIT_TAIL : len; /* the longest prefix that fits line 1 */
-    while (hi < len && m1_utf8_cont(v, hi)) --hi;
-    while ((m = m1_utf8_mid(v, lo, hi)) < hi) {
-        if (m1_text_wn(w1, 0, v, m) <= room)
-            lo = m;
-        else
-            hi = m;
-    }
-    n1 = lo;
-    if (!n1) { /* a first character wider than the line: it stays alone */
-        n1 = 1;
-        while (m1_utf8_cont(v, n1)) ++n1;
-    }
-    for (k = n1; k > 0 && v[k] != ' '; --k) {
-    }
-    for (e = k; e > 0 && v[e - 1] == ' '; --e) {
-    }
-    if (!e) k = e = n1; /* no usable space: the character break */
-    for (rest = v + k; *rest == ' '; ++rest) {
-    }
-    memcpy(l, v, e);
-    l[e] = 0;
-    widget_set_text_utf8(w1, l);
-    m1_fit(w2, rest, room);
-    return 1;
-}
-
-void m1_tap_at(m1_tap_t *t, void *e) { t->x = *(int *)((char *)e + PE_X), t->y = *(int *)((char *)e + PE_Y); }
-
-int m1_tap_near(const m1_tap_t *t, void *e) {
-    return m1_abs(*(int *)((char *)e + PE_X) - t->x) < SC_DRAG_PX &&
-           m1_abs(*(int *)((char *)e + PE_Y) - t->y) < SC_DRAG_PX;
-}
-
-int m1_pill_pair(int x0, int w0, int glyph, int gap, int tw, int *tx, int *twide) {
-    int gx = x0 + (w0 - (glyph + gap + tw)) / 2;
-    *tx = gx + glyph + gap, *twide = tw + AB_TEXT_SLACK;
-    return gx;
-}
-
-void m1_pill_place(m1_pill_t *p, int y) {
-    const unsigned *text = widget_get_text(p->ptext);
-    int tw = text && *text ? m1_text_w(p->ptext, text) : 0, x;
-    if (tw <= 0 || AH_PILL_GLYPH + AH_PILL_GAP + tw > AH_PLAY_W) tw = AB_PLAY_TEXT_W;
-    x = m1_pill_pair(AH_PLAY_X, AH_PLAY_W, AH_PILL_GLYPH, AH_PILL_GAP, tw, &p->tx, &p->tw);
-    widget_move(p->glyph, x, y + (AH_BTN_H - AH_PILL_GLYPH) / 2);
-}
-
-void m1_sheet_rows(void *scrim, void *card, int w, void *const *rows, void *const *hrs, int n) {
-    static const char *const glass[] = {"",          "pc_sheet1", "pc_sheet2", "pc_sheet3", "pc_sheet4",
-                                        "pc_sheet5", "pc_sheet6", "pc_sheet7", "pc_sheet8"};
-    int i, h = n * PM_ROW_H;
-    for (i = 0; i < n; ++i) {
-        widget_move(rows[i], 0, i * PM_ROW_H);
-        m1_show(rows[i], 1);
-        widget_set_visible(hrs[i], i > 0, 0);
-    }
-    widget_move(card, 0, AH_WIN_H - h);
-    widget_resize(card, w, h);
-    widget_set_prop_str(card, "style:normal:bg_image", glass[n]);
-    m1_scrim(scrim, 1);
-    m1_show(card, 1);
-}
-
-void m1_sheet_value(void *label, void *value, const char *text) {
-    const unsigned *w;
-    int lw = 0, vw = 0, room;
-    if (!value) return;
-    w = widget_get_text(label);
-    if (w && *w) lw = m1_text_w(label, w);
-    room = PS_SHEET_VALUE_R - PS_SHEET_TEXT_X - lw - PS_SHEET_GAP;
-    widget_set_text_utf8(value, text);
-    w = widget_get_text(value);
-    if (w && *w) vw = m1_text_w(value, w);
-    if (vw > room) vw = room > 0 ? room : 0;
-    widget_move(value, PS_SHEET_VALUE_R - vw, 0);
-    widget_resize(value, vw, PM_ROW_H);
-    widget_resize(label, PS_SHEET_VALUE_R - PS_SHEET_TEXT_X - vw - (vw ? PS_SHEET_GAP : 0), PM_ROW_H);
-}
-
-static const char *const pill_key[5] = {"normal:", "pressed:", "over:", "focused:", "disable:"};
-
-/* A pill pw x ph whose glyph (glyph px) and label (tw px) are centred as a pair gap apart: AWTK puts the glyph in a square as high as the button at margin_left and the
- * text at the square's end plus the spacer, so these five styles are set in every state. */
-void m1_pill_styles(void *btn, int pw, int ph, int glyph, int gap, int tw) {
-    static const char *const prop[5] = {"margin_left", "icon_at", "margin_right", "spacer", "text_align_h"};
-    int margin = (pw - (glyph + gap + tw)) / 2 - (ph - glyph) / 2, i, j;
-    unsigned v[4], val[5]; /* value_t: type at 0, the uint32 at 8 */
-    char name[32];
-    if (margin < 0) margin = 0;
-    val[0] = (unsigned)margin, val[1] = 1, val[2] = 0, val[3] = (unsigned)(gap - (ph - glyph) / 2),
-    val[4] = 2; /* icon_at left, text_align_h left */
-    for (j = 0; j < 5; ++j) {
-        memset(v, 0, sizeof v);
-        value_set_uint32(v, val[j]);
-        for (i = 0; i < 5; ++i) {
-            unsigned k = 0, m = 0;
-            while (pill_key[i][k]) name[k] = pill_key[i][k], ++k;
-            while (prop[j][m]) name[k++] = prop[j][m++];
-            name[k] = 0;
-            widget_set_style(btn, name, v);
-        }
-    }
-}
-
-/* The pills: the glyph and the label centred as a pair SG_PILL_GAP apart (the flat pills of the Songs, Folders and artist pages, the select bars'). Moved from patch/songs.c. */
-void m1_centre_pill(void *btn, int pw) {
-    const unsigned *text = widget_get_text(btn);
-    int tw = text && *text ? m1_text_w(btn, text) : 0, i;
-    unsigned v[4]; /* value_t: type at 0, the uint32 at 8 */
-    char name[32];
-    if (!text || !*text)
-        return; /* (a text that cannot be measured is taken as 0 px wide: the glyph is still put at the left, not above the text as the automatic icon position would) */
-    if (tw > pw - (SG_PILL_H - SG_PILL_GLYPH) / 2 - SG_PILL_GLYPH -
-                 SG_PILL_GAP) { /* too wide beside the glyph (ru "Перемешать"): the label steps down to
-                                                                                      * SG_PILL_PX_SMALL, as an iOS button shrinks its title, and is measured again */
-        for (i = 0; i < 5; ++i) {
-            unsigned k = 0, m = 0;
-            static const char fs[] = "font_size";
-            while (pill_key[i][k]) name[k] = pill_key[i][k], ++k;
-            while (fs[m]) name[k++] = fs[m++];
-            name[k] = 0;
-            memset(v, 0, sizeof v);
-            value_set_uint32(v, SG_PILL_PX_SMALL);
-            widget_set_style(btn, name, v);
-        }
-        tw = m1_text_w(btn, text);
-    }
-    m1_pill_styles(btn, pw, SG_PILL_H, SG_PILL_GLYPH, SG_PILL_GAP, tw);
-}
 
 /* A select mark: the stock image (26 px) as a bitmap, cut to its circle. cc_decode flattens the image over black, so the square
  * around the ring would be black on a cover (the Playlists grid): every pixel's alpha becomes its coverage by the ink's circle
@@ -1093,16 +808,6 @@ void *m1_make_mark(void *win, const char *name) {
     return b;
 }
 
-int m1_make_marks(void *win, void *mark[2]) {
-    mark[0] = m1_make_mark(win, "unselect");
-    mark[1] = m1_make_mark(win, "selected");
-    if (mark[0] && mark[1]) return 1;
-    if (mark[0]) bitmap_destroy(mark[0]);
-    if (mark[1]) bitmap_destroy(mark[1]);
-    mark[0] = mark[1] = (void *)0;
-    return 0;
-}
-
 /* The chevron: a stroke of two segments (the stock right_arrow is 13 x 22 and our image loader only makes squares), antialiased by 4 x 4 samples per pixel, in the
  * alpha of a grey bitmap (the rail's disc is made the same way). Coordinates are eighths of a pixel. */
 static int pod_seg2(int px, int py, int ax, int ay, int bx,
@@ -1141,32 +846,6 @@ void *m1_make_cross(void) {
                     if (d <= 49) ++n; /* a stroke 1.75 px wide */
                 }
             px[y * POD_CROSS + x] = (unsigned)(n * 255 / 16) << 24 | POD_CHEV_RGB;
-        }
-    bitmap_unlock_buffer(b);
-    return b;
-}
-
-void *m1_make_chevron(void) {
-    unsigned *px;
-    int x, y, i, j, n, d;
-    void *b = bitmap_create_ex(POD_CHEV_W, POD_CHEV_H, POD_CHEV_W * 4, BITMAP_RGBA8888);
-    if (!b) return (void *)0;
-    px = (unsigned *)bitmap_lock_buffer_for_write(b);
-    if (!px || bitmap_get_line_length(b) != POD_CHEV_W * 4) {
-        if (px) bitmap_unlock_buffer(b);
-        bitmap_destroy(b);
-        return (void *)0;
-    }
-    for (y = 0; y < POD_CHEV_H; ++y)
-        for (x = 0; x < POD_CHEV_W; ++x) {
-            for (n = 0, i = 0; i < 4; ++i)
-                for (j = 0; j < 4; ++j) {
-                    int sx = x * 8 + 2 * j + 1, sy = y * 8 + 2 * i + 1;
-                    d = pod_seg2(sx, sy, 14, 14, 68, 64);
-                    if (pod_seg2(sx, sy, 68, 64, 14, 114) < d) d = pod_seg2(sx, sy, 68, 64, 14, 114);
-                    if (d <= 64) ++n; /* half the stroke's width: 1 px */
-                }
-            px[y * POD_CHEV_W + x] = (unsigned)(n * 255 / 16) << 24 | POD_CHEV_RGB;
         }
     bitmap_unlock_buffer(b);
     return b;
