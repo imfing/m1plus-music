@@ -427,7 +427,7 @@ static void lpc_heading(int s, char out[32]) {
 
 static void lpc_pill_look(int kind) {
     lpc.m.pill[0] = lpc.pill;
-    lpc.m.pill_light = kind == PK_PLAY || kind == PK_RESUME || kind == PK_SUB;
+    lpc.m.pill_light = 1;
     lpc.m.pill_icon = kind == PK_SUB                         ? ""
                       : kind == PK_PLAY || kind == PK_RESUME ? "ah_play"
                       : kind == PK_PAUSED || kind == PK_RING ? "pod_ic_pause"
@@ -701,7 +701,6 @@ static void lpc_model_episode(void) {
         else
             snprintf(lpc.pill, sizeof lpc.pill, "%s", word);
         lpc_pill_look(kind);
-        lpc.m.pill_light = 1; /* the page's one action, whatever its state */
         if (kind == PK_RING) lpc.m.pill_ring = lpc_dl_ring(pn_dl_key(s->dir, e->file));
     }
     lpc.art.count = 0;

@@ -458,7 +458,8 @@ bounded-memory decoders; display decoding refuses images over 2.1 million pixels
 Apple Podcasts searches for missing art by title and show in the Podcast Region's store.
 Podcast Index and offline visits use the cache alone.
 
-- Match by guid, then by title (ignoring a leading number like "733. ") and show name or feed URL.
+- Match only records with the show's name or feed URL (shows share simple guids like "1"): by guid,
+  then by title (ignoring a leading number like "733. ").
 - `pn_ep_prune` limits the 320 px cache to `PN_EP_KEEP` (200) files named `<key>.jpg` or `<key>.src`.
   The key combines feed URL and guid. Previews open by row. For repeated guids, the cache uses
   enclosure URL and title in place of the guid, and the store match uses title and show.

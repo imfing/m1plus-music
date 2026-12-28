@@ -104,6 +104,8 @@ static void pal_init(void) {
         lvu_pal.surface2 = tint ? pal_mix_rgb(0xE5E5EA, acc, 12) : 0xE5E5EA;
         lvu_pal.press = acc ? pal_mix_rgb(lvu_pal.bg, acc, 14) : 0xE5E5EA;
         lvu_pal.pill_down = acc ? pal_mix_rgb(lvu_pal.surface, acc, 18) : 0xDCDCE2;
+        lvu_pal.pair = tint ? pal_mix_rgb(0xDCDCE2, acc, 12) : 0xDCDCE2;
+        lvu_pal.pair_down = acc ? pal_mix_rgb(lvu_pal.pair, acc, 24) : 0xC7C7CC;
         lvu_pal.hair = tint ? pal_mix_rgb(0xE5E5EA, acc, 11) : 0xE5E5EA;
         lvu_pal.text = 0x111111;
         lvu_pal.text2 = 0x6E6E73;
@@ -119,6 +121,8 @@ static void pal_init(void) {
         lvu_pal.surface2 = lvu_host.ink(0x2C2C2E);
         lvu_pal.press = lvu_host.ink(0x333334);
         lvu_pal.pill_down = lvu_host.ink(0x333335);
+        lvu_pal.pair = lvu_host.ink(0x3A3A3C);
+        lvu_pal.pair_down = lvu_host.ink(0x505052);
         lvu_pal.hair = lvu_host.ink(0x222222);
         lvu_pal.text = 0xFFFFFF;
         lvu_pal.text2 = 0xAAAAAA;

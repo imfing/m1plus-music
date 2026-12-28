@@ -634,11 +634,11 @@ def cover_save_tests(ctx):
     m.tap_tile(0)
     m.work()
     m.poll()
-    expect(m.mword(M_HEAD) == LVL_COVER and m.mstr(M_PILL0) == 'Try Again'
+    expect(m.mword(M_HEAD) == LVL_COVER and m.mstr(M_PILL0) == 'Try Again' and m.mword(M_PILL_LIGHT) == 1
            and m.mstr(M_NOTES) == "Can't connect" and not [p for p in m.fs if p.startswith(OA.COVERS)],
            f'fetch failure shows Can\'t connect + Try Again pill ({m.mstr(M_PILL0)!r}, {m.mstr(M_NOTES)!r})')
     m.tap_pill()
-    expect(m.thread and m.thread[0] == PSYMS['pn_kmain'] and m.mstr(M_PILL0) == 'Searching…',
+    expect(m.thread and m.thread[0] == PSYMS['pn_kmain'] and m.mstr(M_PILL0) == 'Searching…' and m.mword(M_PILL_LIGHT) == 0,
            'tapping Try Again retries full-res fetch')
     m.work()
     m.poll()

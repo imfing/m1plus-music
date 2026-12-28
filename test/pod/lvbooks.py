@@ -12,7 +12,7 @@ LEVEL = 244   # patch/bkpage.h bk_t.level: 7 widgets, 12 styles, root[148], book
 XX = os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx')
 NAV = 50
 # patch/lvpage.h lvl_model, words
-COUNT, NSEC, M_TITLE, LINE, PILL, NOTES = 0, 5, 19, 22, 24, 42
+COUNT, NSEC, M_TITLE, LINE, PILL, LIGHT, NOTES = 0, 5, 19, 22, 24, 41, 42
 
 
 class LVK(L.LVM, BKF.FM):
@@ -236,8 +236,9 @@ def download_tests(ctx):
     expect(dict((t, s) for t, s, _ in m.items())[d] == '0 of 3 parts downloaded', f'the Library line ({m.items()})')
     m.row(d)
     expect(m.text(PILL) == 'Resume' and m.text(40) == 'pc_ic_down' and [t for t, *_ in m.items()] == BKF.TITLES, f'a book of no part yet: the pill is the download\'s ({m.text(PILL)}, {m.text(40)})')
+    expect(m.model(LIGHT) == 1, 'a solid pill')
     m.thread = None; m.pill(); m.tick(5)
-    expect(m.thread is not None and m.text(PILL) == 'Pause' and m.text(40) == 'pod_ic_pause', f'it starts the download ({m.text(PILL)}, {m.text(40)})')
+    expect(m.thread is not None and m.text(PILL) == 'Pause' and m.text(40) == 'pod_ic_pause' and m.model(LIGHT) == 1, f'it starts the download, the pill as solid ({m.text(PILL)}, {m.text(40)})')
     BKF.step(m, total=70000, got=35000); m.second()
     expect(m.items()[0][1] == '50%', f'the part\'s percent follows ({m.items()[0]})')
     buf = m.alloc(64); m.u.mem_write(buf, bytes(64))

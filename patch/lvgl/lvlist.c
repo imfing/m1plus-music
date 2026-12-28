@@ -1221,6 +1221,13 @@ static void put_spin(lv_layer_t *l, int top) {
     lvu_put_spinner(l, LVU_W / 2, (top + bot) / 2 + dy, 12, lvu_host.now_ms(), 255);
 }
 
+/* The solid action pill: white with dark words, the other way round in Light Mode. */
+static unsigned solid_fill(int lit) {
+    return lvu_host.light ? (lit ? 0x3A3A3C : 0x1C1C1E) : (lit ? 0xCCCCCC : 0xFFFFFF);
+}
+
+static unsigned solid_ink(void) { return lvu_host.light ? 0xFFFFFF : 0x141414; }
+
 static void put_pill(lv_layer_t *l, int i, int y) {
     int lit = lst.lit && lst.pressed == HIT_PILL - i, x, w, tw, px = 18;
     unsigned ink;
@@ -1235,13 +1242,15 @@ static void put_pill(lv_layer_t *l, int i, int y) {
         if (g) lvu_put_image(l, g, x + (w - (int)g->header.w) / 2, y + (SG_PILL_H - (int)g->header.h) / 2, 256, 255);
         if (i) return;
     } else if (has_bg())
-        lvu_put_fill(l, x, y, w, SG_PILL_H, 0xFFFFFF, lvu_host.light ? (lit ? 220 : 180) : (lit ? 64 : 36), SG_PILL_R);
+        lvu_put_fill(l, x, y, w, SG_PILL_H, 0xFFFFFF, lvu_host.light ? (lit ? 180 : 230) : (lit ? 96 : 64), SG_PILL_R);
     else
         lvu_put_fill(l, x, y, w, SG_PILL_H,
-                     light ? (lvu_host.light ? (lit ? 0x3A3A3C : 0x1C1C1E) : (lit ? 0xCCCCCC : 0xFFFFFF))
-                           : (lit ? lvu_pal.pill_down : lvu_pal.surface),
+                     light  ? solid_fill(lit)
+                     : !one ? (lit ? lvu_pal.pair_down : lvu_pal.pair)
+                     : lit  ? lvu_pal.pill_down
+                            : lvu_pal.surface,
                      255, SG_PILL_R);
-    ink = disc || light ? (lvu_host.light ? 0xFFFFFF : 0x141414) : lvu_pal.text;
+    ink = disc || light ? solid_ink() : lvu_pal.text;
     tw = lvu_text_w(word, 18);
     if (tw > w - (SG_PILL_H - SG_PILL_GLYPH) / 2 - gw) px = SG_PILL_PX_SMALL;
     if (px != 18) tw = lvu_text_w(word, (unsigned)px);
@@ -1455,8 +1464,9 @@ static void put_empty_box(lv_layer_t *l, int oy) {
     for (i = 0; i < 2 && eb->pill[i]; ++i) {
         int px = (LVU_W - 168) / 2, y = oy + py + i * (36 + 12);
         int lit = lst.lit && lst.pressed == HIT_PILL - i;
-        lvu_put_fill(l, px, y, 168, 36, lit ? lvu_pal.pill_down : lvu_pal.surface, 255, 18);
-        lvu_put_text(l, eb->pill[i], px + 8, y, 152, 36, 16, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        lvu_put_fill(l, px, y, 168, 36, !i ? solid_fill(lit) : lit ? lvu_pal.pill_down : lvu_pal.surface, 255, 18);
+        lvu_put_text(l, eb->pill[i], px + 8, y + 1, 152, 36, 16, i ? lvu_pal.text : solid_ink(), LV_TEXT_ALIGN_CENTER,
+                     1);
     }
 }
 

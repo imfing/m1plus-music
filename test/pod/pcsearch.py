@@ -352,7 +352,8 @@ def ep_cover_tests(ctx):
     b = io.BytesIO(); Image.new('RGB', (320, 320), (200, 30, 30)).save(b, 'JPEG'); PIC = b.getvalue()
     guid = lambda t: m.call(PSYMS['pc_guid_hash'], a0=m.cstr(t), a1=len(t), count=100000)
     rec = lambda name, show, g, art, feed='https://other.example/rss': dict(trackName=name, collectionName=show, episodeGuid=g, feedUrl=feed, artworkUrl600=ART % art)
-    ROWS = [rec('Dickens', 'Another Show', 'x', 'wrong'), rec('Dickens', 'History', 'new-guid', 'byname'), rec('Trailer', 'History', 'g1', 'byguid'), rec('Shared', 'Renamed', 'y', 'byfeed', 'https://h.example/rss')]
+    ROWS = [rec('Dickens', 'Another Show', 'x', 'wrong'), rec('Dickens', 'History', 'new-guid', 'byname'), rec('Trailer', 'History', 'g1', 'byguid'), rec('Shared', 'Renamed', 'y', 'byfeed', 'https://h.example/rss'),
+            rec('Pilot', 'Another Show', '1', 'foreign'), rec('Pilot, Again', 'History', '1', 'own'), rec('Finale', 'Another Show', '2', 'foreign')]
     reqs = []
 
     def site(u, o):
@@ -372,6 +373,8 @@ def ep_cover_tests(ctx):
     expect(go('733. Dickens') == (0, True, 'byname.jpg'), 'the episode of that title in the same show, without the number the feed puts before it')
     expect(reqs[0].endswith('&term=Dickens%20History') and 'entity=podcastEpisode' in reqs[0], f'the search asks for the title and the show ({reqs[0]})')
     expect(go('Dickens', 'g1') == (0, True, 'byguid.jpg'), 'the record of the same guid wins over an earlier one of the same title')
+    expect(go('Unknown', '1') == (0, True, 'own.jpg'), 'another show\'s record of the same simple guid is passed over')
+    expect(go('Unknown', '2') == (0, False, None), 'and alone gives no picture')
     expect(go('Shared') == (0, True, 'byfeed.jpg'), 'the same feed address stands for the show\'s name')
     expect(go('Unknown') == (0, False, None) and len(reqs) == 1, 'no such episode: no picture is asked for')
     expect(go('Dickens', s=lambda u, o: site(u, o) if 'search?' in u else {'body': b'<html>no picture</html>'})[1] is False and not [p for p in m.fs if p.startswith(DIR)], 'an answer that is no JPEG leaves no file')

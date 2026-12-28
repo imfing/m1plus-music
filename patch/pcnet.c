@@ -2622,16 +2622,17 @@ static int pn_ep_same(const char *a, const char *b) {
     return n && ((!a[n] && !b[n]) || ((!a[n] || !b[n]) && n >= 80));
 }
 
-/* The episode of this guid ends the search; else the first of the show with this title is it. */
+/* Only the show's records count (feeds share simple guids like "1"): the episode of this guid ends the search; else the
+ * first with this title is it. */
 static int pn_ep_record(void *ctx) {
     struct pn_ep_hit *h = ctx;
     if (h->f[4].found != 1 || h->f[4].cut) return 1;
+    if (!pn_ep_same(h->show, pn.xshow) && strcmp(h->feed, pn.xfeed)) return 1;
     if (pn.xguid && h->guid[0] && pc_guid_hash(h->guid, strlen(h->guid)) == pn.xguid) {
         memcpy(h->best, h->art, sizeof h->best);
         return 0;
     }
-    if (!h->best[0] && pn_ep_same(pn_ep_title(h->title), pn_ep_title(pn.xtitle)) &&
-        (pn_ep_same(h->show, pn.xshow) || !strcmp(h->feed, pn.xfeed)))
+    if (!h->best[0] && pn_ep_same(pn_ep_title(h->title), pn_ep_title(pn.xtitle)))
         memcpy(h->best, h->art, sizeof h->best);
     return 1;
 }

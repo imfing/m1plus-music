@@ -19,6 +19,8 @@ typedef struct {
     unsigned surface2; /* secondary surfaces: edit bar, swipe strip, bubble, raised row */
     unsigned press; /* pressed list row */
     unsigned pill_down; /* pressed pill */
+    unsigned pair; /* the two equal Play / Shuffle pills of a list page */
+    unsigned pair_down; /* one of them pressed */
     unsigned hair; /* 1 px hairline divider */
     unsigned text; /* primary text */
     unsigned text2; /* secondary text */

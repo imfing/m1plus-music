@@ -475,7 +475,7 @@ static void lvoa_sync_model(void) {
             if (lvoa.saving || lvoa.pend >= 0) lvoa.m.pill_ring = -1;
         } else if (lvoa.hint_code) {
             lvoa.m.pill[0] = TR("Try Again");
-            lvoa.m.pill_light = 0;
+            lvoa.m.pill_light = 1;
         } else {
             lvoa.m.pill[0] = TR("Searching…");
             lvoa.m.pill_ring = -1;

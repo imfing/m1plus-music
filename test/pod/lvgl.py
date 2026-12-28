@@ -3002,6 +3002,12 @@ def songs_page_tests(ctx):
     expect([m.row(i) for i in range(4)] == [colour(i) for i in range(4)], 'a row a song, each with its cover')
     m.tap_row(2); expect(m.played and m.played[1] == 2 and m.played[0][:3] == m.songs[:3], f'a tap plays the list from that row ({m.played and m.played[1]})')
     m = LVG(); m.show(); m.pill(0); expect(m.played and m.played[1] == 0, 'Play: from the first')
+    for light, want, down in ((0, 0x3c3a3a, 0x525050), (1, 0xe2dcdc, 0xccc7c7)):   # (blue first)
+        m = LVG(files={'/mnt/data/m1plus/appearance-background': b'2\n'} if light else ()); m.show()
+        x0, x1, y = O['SG_PILL_X0'] + 20, O['SG_PILL_X1'] + 20, 50 + O['SG_PILL_Y'] + 6
+        at = lambda: [m.px(x, y) & 0xffffff for x in (x0, x1)]
+        rest = at(); m.point('down', x0, y + 12); m.tick(12)
+        expect(rest == [want] * 2 and at() == [down, want], f'light {light}: Play and Shuffle are one grey, and a pressed one shows ({rest}, {at()})')
     m = LVG(); m.show(); m.pill(1)
     expect((any(c[0] == 'set_playmode' or c[0] == 'start_player' for c in m.calls) or m.played)
            and m.call(PSYMS['lvp_on'], count=100000) == 1

@@ -82,7 +82,12 @@ Role names live in `tools/pod_roles.py`; page constants take them.
   glyph/knob. Read by brightness and knob side, not hue ([theme](theme.md) "Switches").
 - **Action pill:** the one action a page's head offers is a solid pill, white with `#141414` text and
   glyph, or `#1C1C1E` with white ones in Light Mode, whatever its state (download, pause, retry, play).
-  `SURFACE_RGB` is 1.2:1 on black and less over a cover's colour. In LVGL: `pill_light`.
+  `SURFACE_RGB` is 1.2:1 on black and less over a cover's colour. In LVGL: `pill_light`. A pill that
+  only reports ("Searching…", "Saving…") stays grey. On an empty page the first pill is solid, a
+  second one grey.
+- **Play / Shuffle pair** (Songs, Folders, an artist, a genre, Subsonic folders): equal actions, so one
+  colour for both: `#3A3A3C` (pressed `#505052`), Light Mode `#DCDCE2` (pressed `#C7C7CC`), white at 64 / 230
+  of 255 over an artist's photo. In LVGL: `lvu_pal.pair`, `pair_down`. One solid beside one grey reads as a toggle.
 - **Album page track rows:** number and title use the list title size (`LIST_TITLE_PX` 21).
 
 ## Headings

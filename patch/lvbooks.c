@@ -311,7 +311,7 @@ static void lbk_model(void) {
             int btn = bk_hdr_btn(s);
             if (btn) {
                 bk_play_text(s, lbk.pill, sizeof lbk.pill), m->pill[0] = lbk.pill;
-                m->pill_light = btn == HB_PLAY;
+                m->pill_light = 1;
                 m->pill_icon = btn == HB_PLAY    ? "ah_play"
                                : btn == HB_PAUSE ? "pod_ic_pause"
                                : btn == HB_RETRY ? "pc_ic_undo"

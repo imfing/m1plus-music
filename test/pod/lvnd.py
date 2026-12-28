@@ -77,6 +77,8 @@ def root_tests(ctx):
     # Empty state shows plug icon + text + 2 pills ("Add Server", "Downloaded")
     lit_mid = sum(m.px(x, y) & 0xff > 0x20 for x in range(80, 240, 4) for y in range(150, 380, 4))
     expect(lit_mid > 60, f'signed-out empty state draws icon, text and pills ({lit_mid})')
+    expect(m.px(100, 325) & 0xffffff == 0xffffff and m.px(100, 373) & 0xffffff == 0x1e1c1c,
+           f'Add Server is solid, Downloaded grey ({m.px(100, 325):#x}, {m.px(100, 373):#x})')
     # Tap Add Server pill (y ~ 260 - 166/2 + 130 = 307 -> pill[0] at y=307..343)
     m.opened.clear()
     m.tap_at(160, 325); m.settle()

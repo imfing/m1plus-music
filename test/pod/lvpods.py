@@ -254,6 +254,20 @@ def open_show(m, title='Bravo'):
     m.act(OPEN, m.row(title if title in m.titles() else title.lower()))
 
 
+def show_pill_tests(ctx):
+    """The show page's pill is solid when it downloads too, dark in Light Mode, its arrow in the words' ink."""
+    expect = ctx.expect
+    for light, fill, ink in ((0, 0xffffff, 0x141414), (1, 0x1e1c1c, 0xffffff)):   # (blue first)
+        m = machine(fs={BG: b'2\n'} if light else None); open_show(m)
+        y0 = 50 + O['PH_PILL_Y'] + m.word(PSYMS['lst'] + 40) + m.word(PSYMS['lst'] + 44)
+        frame = m.frame()
+        rows = [[p & 0xffffff for p in struct.unpack_from(f'<{W}I', frame, y * W * 4)] for y in range(y0, y0 + O['SG_PILL_H'])]
+        xs = [x for x in range(W) if rows[4][x] == fill]
+        glyph, words = ([r[x] for r in rows for x in range(a, b)] for a, b in ((xs[0], xs[0] + 32), (xs[0] + 32, xs[-1])))
+        expect(m.text(m.word_at(ICON)) == 'pc_ic_down' and len(xs) > 100 and ink in glyph and ink in words,
+               f'light {light}: a solid pill, its arrow and words in one ink ({len(xs)} px, {ink in glyph}, {ink in words})')
+
+
 def act_tests(ctx):
     expect = ctx.expect
     m = machine(); open_show(m)
@@ -1483,4 +1497,4 @@ def directory_back_tests(ctx):
     m.destroy()
 
 
-SECTIONS = [shows_tests, level_tests, act_tests, cell_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, ep_cover_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests, directory_back_tests]
+SECTIONS = [shows_tests, level_tests, show_pill_tests, act_tests, cell_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, ep_cover_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests, directory_back_tests]
