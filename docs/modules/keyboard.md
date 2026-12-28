@@ -198,11 +198,11 @@ else initialised is used as it is and left open.
 - **Composing:** a letter appends to the pinyin string (at most 39 letters, lowercased; `'` only
   after a letter and not twice), then the engine searches. Nothing goes into the field while
   composing.
-- **The strip** (`kb_strip`, 36 px high just above the pad, `#2A2A2C`; hidden when empty) shows the
-  pinyin as the engine segments it (`kb_py`, 16 px), a divider, then the candidates view `kb_cands`.
-  Candidates are a pool of 12 label widgets reused by position (20 px white, item width = text + 12
-  px a side, 36 to 230). Up to 100 candidates are read, 12 at a time, more as the row scrolls near
-  its end.
+- **The strip** is 36 px high and sits just above the pad. While composing, it shows the
+  engine's syllable breaks, a divider and the candidates. When the pinyin exceeds 120 px,
+  `zh_label` keeps the newest letters visible and marks the omitted prefix with `…`.
+  Candidates have 12 px of padding on each side (36 to 230 px total). Scrolling near the end
+  loads the next 12 candidates.
 - **Touch on the strip:** a press highlights the item; a 6 px move scrolls the row (no coasting, no
   overscroll) and the lift takes nothing; a lift without a move takes the item.
 - **Taking a candidate** puts its text in the field; `im_choose` fixes it and the rest of the pinyin
@@ -218,8 +218,8 @@ else initialised is used as it is and left open.
 - **Predictions** (`zh_predict`): after a commit the strip offers `get_predicts` for the last up to
   seven Chinese characters of the field. A tap appends the word and asks again; a letter, space, 123
   or the language key removes them.
-- **Limits:** 63 bytes of text (a commit that does not fit puts in whole characters only), 12
-  widgets, 100 candidates, 4 KB of candidate text, 39 letters.
+- **Limits:** 63 bytes of text (a commit that does not fit puts in whole characters only),
+  100 candidates, 4 KB of candidate text, 39 letters.
 
 ## API
 

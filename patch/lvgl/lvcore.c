@@ -65,7 +65,7 @@ static struct {
     touch_t touch[TOUCHES];
     int head, tail, down, px, py;
     touch_t track[TRACK]; /* the contact's last positions */
-    int ntrack, y_down;
+    int ntrack, x_down, y_down, dragged;
     unsigned t_down, t_up, last_t;
     unsigned last, last_perf;
     int was_moving, set;
@@ -380,7 +380,7 @@ lv_obj_t *lvu_icon(lv_obj_t *parent, const char *name, int x, int y, int w, int 
 int lvu_break(char *one, unsigned size, const char *t, unsigned px, int w) {
     int at = 0, width = 0, cut = 0, fallback = 0, n;
     unsigned prev = 0;
-    while (t[at]) {
+    while (t[at] && t[at] != '\n') {
         unsigned ch = utf8_at(t + at, &n);
         if (at && !no_end(prev) && !no_start(ch)) {
             fallback = at;
@@ -391,7 +391,7 @@ int lvu_break(char *one, unsigned size, const char *t, unsigned px, int w) {
         at += n;
         prev = ch;
     }
-    if (!t[at])
+    if (!t[at] || t[at] == '\n')
         cut = at;
     else if (!cut)
         cut = fallback ? fallback : at;
@@ -400,6 +400,7 @@ int lvu_break(char *one, unsigned size, const char *t, unsigned px, int w) {
     lv_memcpy(one, t, (size_t)at);
     one[at] = 0;
     while (t[cut] == ' ') ++cut;
+    if (t[cut] == '\n') ++cut;
     return t[cut] ? cut : 0;
 }
 
@@ -1077,7 +1078,11 @@ static void on_read(lv_indev_t *i, lv_indev_data_t *d) {
         const touch_t *t = &core.touch[core.tail];
         core.tail = (core.tail + 1) % TOUCHES;
         core.px = t->x, core.py = t->y, core.last_t = t->t, core.down = t->kind == LVU_DOWN || t->kind == LVU_MOVE;
-        if (t->kind == LVU_DOWN) core.ntrack = 0, core.t_down = t->t, core.y_down = t->y;
+        if (t->kind == LVU_DOWN) {
+            core.ntrack = core.dragged = 0, core.t_down = t->t;
+            core.x_down = t->x, core.y_down = t->y;
+        } else if (LV_ABS(t->x - core.x_down) >= SC_DRAG_PX || LV_ABS(t->y - core.y_down) >= SC_DRAG_PX)
+            core.dragged = 1;
         if (t->kind == LVU_UP || t->kind == LVU_ABORT) {
             core.t_up = t->t;
             if (t->kind == LVU_ABORT) lv_indev_wait_release(i);
@@ -1106,6 +1111,7 @@ void lvu_touch(int kind, int x, int y, unsigned ms) {
 }
 
 int lvu_touch_frames(void) { return core.ntrack; }
+int lvu_touch_dragged(void) { return core.dragged; }
 int lvu_touch_ms(void) { return (int)((core.down ? lvu_host.now_ms() : core.t_up) - core.t_down); }
 int lvu_touch_dy(void) { return core.ntrack ? core.y_down - core.track[(core.ntrack - 1) % TRACK].y : 0; }
 

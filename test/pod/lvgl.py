@@ -211,6 +211,16 @@ def shrunk(m, i, cols=2):
 def lists_press_tests(ctx):
     """A grid's pressed cover shrinks and comes back; a row only lights."""
     expect = ctx.expect
+    m = LVD(files={VIEW: b'1\n'}); with_queue(m)
+    assert m.open() == 0
+    m.settle(); m.tick(60)
+    m.swipe(80, 230, 8, y=330); m.tick(30)
+    expect(not m.call(PSYMS['lvd_shown'], count=10000), 'dragging across two covers opens neither album')
+    m.swipe(80, 230, 8, y=330, release=False)
+    m.point('move', 80, 330); m.tick(40)
+    expect(not menu(m) and shows(m, 12, 360, 2), 'returning to the pressed cover cannot revive its hold or highlight')
+    m.point('up', 80, 330); m.tick(30)
+    expect(not m.call(PSYMS['lvd_shown'], count=10000), 'returning to the cover cannot revive its tap')
     m = album_page(files={VIEW: b'1\n'})
     x, y, side = grid_box(m, 2)
     m.point('down', x + 70, y + 70); m.tick(2)
@@ -383,7 +393,7 @@ def lists_swipe_tests(ctx):
     expect(m.px(3, y - 28) == strip and m.px(75, y) != strip and 60 < bright(m, 20, 68) < 200 and not m.up_calls, 'to the right the row follows the finger, over a dim strip')
     release(m, 140, seen)
     expect(not m.up_calls and m.row(1) == colour(1) and not m.played, 'short of 96 px it springs back and does nothing')
-    m, seen = songs([60, 100, 140, 200])
+    m, seen = songs([60, 70, 100, 140, 200])
     expect(bright(m, 20, 76) == 255, 'past it the strip is white')
     release(m, 200, seen)
     expect(len(m.up_calls) == 1 and m.up_calls[0][0] == [m.songs[1]] and m.row(1) == colour(1) and not m.played, f'and a release plays it next ({m.up_calls})')
@@ -923,6 +933,11 @@ def album_menu_tests(ctx):
     expect = ctx.expect
     row = O['AH_HDR_H'] + O['AB_ROW_H'] + 20
     m = album_shown(); m.settle(); m.tick(20); still = m.frame()
+    m.swipe(290, 80, 8, y=row); m.tick(20)
+    expect(not menu(m) and not m.played, 'dragging off the dots neither opens the track sheet nor plays')
+    edge = O['RM_MORE_RIGHT'] - O['RM_MORE_W']
+    m.swipe(edge + 2, edge - 2, 4, y=row); m.tick(10)
+    expect(not menu(m) and not m.played, 'even a short tap must end on the same control')
     calls = m.tap_at(290, row)
     expect('Play Next' in menu(m) and 'navigator_to_with_context' not in [c[0] for c in calls], f'the "..." of a track opens its sheet and plays nothing ({menu(m)})')
     m.up_calls.clear(); pick(m, 'Play Next')
@@ -2952,7 +2967,12 @@ def songs_select_tests(ctx):
     m = LVG(); m.show(); seen = m.card(1)
     expect(not m.opened_windows(seen) and selected(m) == (1, 'Select Items'), f'Select: marks on this page ({selected(m)})')
     at = lambda i: 50 + O['SG_TOP'] + ROW * i + 30
-    tap(m, 150, at(1)); expect(selected(m)[1] == '1 Selected' and not m.played, f'a tap marks and plays nothing ({selected(m)})')
+    m.swipe(80, 80 + O['SC_DRAG_PX'], 5, y=at(1)); m.tick(6)
+    expect(selected(m)[1] == 'Select Items', 'a sideways drag at the threshold does not mark a song')
+    m.point('down', 80, at(1)); m.tick(4); m.point('up', 230, at(1)); m.tick(6)
+    expect(selected(m)[1] == 'Select Items', 'a distant release cancels even without intermediate moves')
+    m.swipe(80, 80 + O['SC_DRAG_PX'] - 1, 5, y=at(1)); m.tick(6)
+    expect(selected(m)[1] == '1 Selected' and not m.played, f'a small drift still marks without playing ({selected(m)})')
     tap(m, 150, at(1)); expect(selected(m)[1] == 'Select Items', 'and unmarks')
     tap(m, O['SG_SELALL_R'] - 30, 25); expect(selected(m)[1] == '12 Selected', f'Select All ({selected(m)})')
     tap(m, O['SG_SELALL_R'] - 30, 25); expect(selected(m)[1] == 'Select Items', 'Deselect All')
@@ -3203,6 +3223,11 @@ def songs_edit_tests(ctx):
     ids = [f'where id=-{1000 + j};' for j in range(3)]
     expect(len(sql) == 1 and all(w in sql[0] for w in ids), f'a grip dragged two rows down: the stock rows renumbered ({[c[0] for c in seen][:20]})')
     m = edit(); tool(m, 1); expect(selected(m) == (0, 'Add to Road'), 'the bar\'s +: Add Songs')
+    y = 50 + ROW * 5 + 30
+    m.swipe(80, 230, 8, y=y, release=False); m.point('up', 230, y)
+    seen = []
+    for _ in range(8): m.tick(); seen += m.calls
+    expect(not any(c[0] == 'batch_add_file' for c in seen), 'a horizontal drag cannot add a song to the playlist')
     calls = [c[:2] for c in tap(m, 150, 50 + ROW * 5 + 30)]
     expect(('set_selectindex', 5) in calls and ('batch_add_file', O['CLASS_ALL_SONGS']) in calls, f'a tap adds that song at once ({calls[:12]})')
     tap(m, 30, 25); expect(selected(m) == (2, 'Select Items'), 'x: back to Edit')

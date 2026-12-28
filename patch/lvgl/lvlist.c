@@ -9,7 +9,6 @@
  */
 #include "lvcore.h"
 #include "src/misc/lv_area_private.h" /* lv_area_intersect */
-#include "src/misc/lv_text_private.h" /* lv_text_get_next_line */
 
 #define KB_BAR_H 48 /* pinned search capsule below navbar */
 #define FORM_BAR_H 108 /* pinned 2-row form card below navbar */
@@ -108,7 +107,7 @@ static struct {
     int desc_lines; /* LVL_COVER: lines of show description (0..2) */
     char desc_line[2][128];
     int ep_lines, ep_show_y, ep_pill_y; /* LVL_EPISODE: title lines and block tops */
-    unsigned ep_at[PD_TITLE_LINES + 1];
+    char ep_title[PD_TITLE_LINES][128];
     int notes; /* and of the text under the items, its gap included */
     lv_image_dsc_t art[ARTS], pic, ep_pic;
     const lv_image_dsc_t *chev;
@@ -130,8 +129,7 @@ static struct {
     int pending;
     lv_area_t spin_box; /* the spinners on pending covers */
     lv_image_dsc_t mark;
-    int pressed, dots, card_pill, check_hit, lit, collapsed,
-        speed; /* pressed: an item or HIT_*; dots / card_pill / check_hit on its control */
+    int pressed, row_ask, lit, collapsed, speed; /* pressed: an item or HIT_*; row_ask: its control */
     unsigned then, press_at;
     int entry; /* the rail's entry under the finger, + 1 */
     int rail_pitch, rail_pad; /* shared by drawing and hit testing */
@@ -418,7 +416,7 @@ static int collapse_at(void) {
                              : SG_COLLAPSE;
 }
 
-/* Walks paragraph-separated notes (`\n`); draws when `l` is non-NULL and returns total height. */
+/* Measure all paragraphs for layout, or draw through the last visible line. */
 static int notes_walk(lv_layer_t *l, int y0) {
     const char *p = lst.m->notes;
     const lv_font_t *font = lvu_font_of(NOTES_PX);
@@ -426,27 +424,25 @@ static int notes_walk(lv_layer_t *l, int y0) {
     int nx = lst.m->head == LVL_EPISODE ? PD_X : SG_HDR_X, nw = LVU_W - 2 * nx;
     unsigned col = lst.m->head == LVL_EPISODE ? (lvu_host.light ? 0x3C3C43 : 0xD0D0D4) : lvu_pal.text2;
     lv_text_align_t align = lst.m->head == LVL_EPISODE ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
-    lv_text_attributes_t t = {0};
-    t.max_width = nw;
+    char line[256];
     while (p && *p) {
-        unsigned n;
+        int n;
+        if (l && y0 + y >= LVU_H) break;
+        if (*p == ' ') {
+            ++p;
+            continue;
+        }
         if (*p == '\n') {
             if (y) gap = PD_PGAP;
             ++p;
             continue;
         }
-        n = lv_text_get_next_line(p, LV_TEXT_LEN_MAX, font, NULL, &t);
-        if (!n) break;
+        n = lvu_break(line, sizeof line, p, NOTES_PX, nw);
         y += gap;
-        if (l && y0 + y + font->line_height > VIEW_Y && y0 + y < LVU_H) {
-            lv_draw_label_dsc_t d;
-            lv_area_t a = {nx, y0 + y, nx + nw - 1, y0 + y + font->line_height - 1};
-            lv_draw_label_dsc_init(&d);
-            d.text = p, d.font = font, d.color = lvu_rgb(col), d.align = align;
-            d.text_length = n - (p[n - 1] == '\n'), d.flag = LV_TEXT_FLAG_FIT;
-            lv_draw_label(l, &d, &a);
-        }
+        if (l && y0 + y + font->line_height > VIEW_Y && y0 + y < LVU_H)
+            lvu_put_text(l, line, nx, y0 + y, nw, font->line_height, NOTES_PX, col, align, 1);
         y += font->line_height;
+        if (!n) break;
         gap = p[n - 1] == '\n' ? PD_PGAP : NOTES_LEAD;
         p += n;
     }
@@ -470,14 +466,19 @@ static void lay_out(void) {
             1 + lvu_wrap2(lst.desc_line[0], lst.desc_line[1], sizeof lst.desc_line[0], m->desc, 15, PS_DESC_W);
     lst.ep_lines = 0, lst.ep_show_y = lst.ep_pill_y = 0;
     if (m->head == LVL_EPISODE) {
-        lv_text_attributes_t t = {0};
-        t.max_width = PD_W;
-        lst.ep_at[0] = 0;
-        for (lst.ep_lines = 0; lst.ep_lines < PD_TITLE_LINES && m->title[lst.ep_at[lst.ep_lines]]; ++lst.ep_lines)
-            lst.ep_at[lst.ep_lines + 1] =
-                lst.ep_at[lst.ep_lines] +
-                lv_text_get_next_line(m->title + lst.ep_at[lst.ep_lines], LV_TEXT_LEN_MAX, lvu_font_of(22), NULL, &t);
-        if (!lst.ep_lines) lst.ep_lines = 1, lst.ep_at[1] = 0;
+        const char *title = m->title;
+        while (*title == ' ') ++title;
+        for (;;) {
+            int n, r = lst.ep_lines++;
+            if (r == PD_TITLE_LINES - 2) {
+                lst.ep_lines +=
+                    lvu_wrap2(lst.ep_title[r], lst.ep_title[r + 1], sizeof lst.ep_title[0], title, 22, PD_W);
+                break;
+            }
+            n = lvu_break(lst.ep_title[r], sizeof lst.ep_title[0], title, 22, PD_W);
+            if (!n) break;
+            title += n;
+        }
         lst.ep_show_y = ep_top() + PD_TOP + PD_DATE_H + PD_GAP_DATE + lst.ep_lines * PD_TITLE_PITCH + PD_GAP_TITLE;
         lst.ep_pill_y = lst.ep_show_y + PD_SHOW_H + PD_GAP_SHOW;
     }
@@ -866,8 +867,9 @@ static void put_card(lv_layer_t *l, int a, int y) {
     unsigned sub = sub_ink();
     int sdx = sel_dx(), mark = lst.slide && lst.m->mark ? lst.m->mark(a) : -1;
     int cx = PS_CELL_X + sdx, cw = PS_CELL_W - sdx, ch = card_height(a);
-    int dx, py = y + card_pill_y(a), lit_body = lst.lit && lst.pressed == a && !lst.card_pill && !lst.dots;
-    int lit_pill = lst.lit && lst.pressed == a && lst.card_pill;
+    int dx, py = y + card_pill_y(a), lit = lst.lit && lst.pressed == a;
+    int lit_body = lit && lst.row_ask != LVL_ITEM_PILL && lst.row_ask != LVL_DOTS;
+    int lit_pill = lit && lst.row_ask == LVL_ITEM_PILL;
     if (lit_body)
         lvu_put_fill(l, 0, y, LVU_W, ch - 1,
                      dark_tint ? 0xFFFFFF
@@ -937,7 +939,7 @@ static void put_card(lv_layer_t *l, int a, int y) {
     }
     if (!lst.m->select && !(c->flags & LVL_ROW_NODOTS) && (g = lvu_pic_of("rm_dots")) != NULL)
         lvu_put_image(l, g, PS_DOTS_CX - RM_DOTS_PX / 2, py + (PS_PILL_H - RM_DOTS_PX) / 2, 256,
-                      lst.lit && lst.pressed == a && lst.dots ? 255 : 140);
+                      lit && lst.row_ask == LVL_DOTS ? 255 : 140);
     lvu_put_fill(l, cx, y + ch - 1, cw, 1,
                  dark_tint ? 0xFFFFFF
                  : lt      ? 0x000000
@@ -1326,7 +1328,6 @@ static void put_art_head(lv_layer_t *l, int oy) {
 static void put_episode_head(lv_layer_t *l, int oy) {
     const lvl_model *m = lst.m;
     int r, y, top = oy + ep_top() + PD_TOP, dx = put_badges(l, m->head_flags, PD_X, date_mid(top, PD_DATE_H));
-    char line[256];
     if (m->ep_cover) {
         lvu_image_dsc(&lst.ep_pic, PH_COVER, PH_COVER, m->ep_cover, 1);
         lvu_put_image(l, &lst.ep_pic, PH_COVER_X, oy + PH_COVER_Y, 256, 255);
@@ -1334,10 +1335,7 @@ static void put_episode_head(lv_layer_t *l, int oy) {
     if (m->line && *m->line)
         lvu_put_text(l, m->line, dx, top, PD_X + PD_W - dx, PD_DATE_H, 14, sub_ink(), LV_TEXT_ALIGN_LEFT, 1);
     for (r = 0, y = top + PD_DATE_H + PD_GAP_DATE; r < lst.ep_lines; ++r, y += PD_TITLE_PITCH) {
-        unsigned n = LV_MIN(lst.ep_at[r + 1] - lst.ep_at[r], sizeof line - 1);
-        lv_memcpy(line, m->title + lst.ep_at[r], n);
-        line[n] = 0;
-        lvu_put_text(l, line, PD_X, y, PD_W, PD_TITLE_PITCH, 22, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+        lvu_put_text(l, lst.ep_title[r], PD_X, y, PD_W, PD_TITLE_PITCH, 22, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
     }
     y = oy + lst.ep_show_y;
     if (lst.lit && lst.pressed == HIT_COVER) lvu_put_fill(l, 0, y, LVU_W, PD_SHOW_H, lvu_pal.press, 255, 0);
@@ -1346,6 +1344,7 @@ static void put_episode_head(lv_layer_t *l, int oy) {
         lvu_put_cover_r(l, &lst.pic, PD_X, y + (PD_SHOW_H - PD_COVER) / 2, PD_COVER, cover_radius(PD_COVER), 255);
     }
     if (m->desc && *m->desc) {
+        char line[256];
         lvu_fit(line, sizeof line, m->desc, 18, PD_SHOW_TEXT_W);
         lvu_put_text(l, line, PD_SHOW_TEXT_X, y + (PD_SHOW_H - PD_SHOW_TEXT_H) / 2, PD_SHOW_TEXT_W, PD_SHOW_TEXT_H, 18,
                      sub_ink(), LV_TEXT_ALIGN_LEFT, 1);
@@ -1892,6 +1891,26 @@ static void lift_run(unsigned dt) {
 
 static void morph_sync(void);
 
+static int row_ask(int a, lv_point_t p) {
+    if (lst.m->select) return LVL_MARK;
+    if (card_sec(sec_of(a))) {
+        int cx, cy, ry;
+        const card_t *cd = card_of(a);
+        cell(a, &cx, &cy);
+        ry = p.y - VIEW_Y + lst.s.off - cy - card_pill_y(a);
+        if (lst.m->tail != LVL_BARE && ry >= -8 && ry <= PS_PILL_H + 8) {
+            if (p.x >= PS_DOTS_CX - PS_DOTS_HIT / 2) return LVL_DOTS;
+            if (cd->pill_w && p.x >= PS_CELL_X - 4 && p.x <= PS_CELL_X + cd->pill_w + 12) return LVL_ITEM_PILL;
+        }
+    } else if (in_rows()) {
+        const text_t *tx = text_of(a);
+        if (lst.m->tail == LVL_MENU && p.x >= dots_x() - (RM_MORE_W - RM_DOTS_PX) / 2 && !(tx->flags & LVL_ROW_NODOTS))
+            return LVL_DOTS;
+        if (left_check_row(tx->flags, tx->glyph) && p.x < text_x()) return LVL_MARK;
+    }
+    return LVL_OPEN;
+}
+
 static void on_view(lv_event_t *e) {
     lv_event_code_t c = lv_event_get_code(e);
     unsigned now = lvu_host.now_ms();
@@ -1995,24 +2014,7 @@ static void on_view(lv_event_t *e) {
         lst.press_at = now;
         lst.pressed = lvu_scroll_settled(&lst.s) ? item_at(p.x, p.y - VIEW_Y) : HIT_NONE;
         if (grip(p.x, p.y)) return;
-        lst.dots = lst.card_pill = lst.check_hit = 0;
-        if (lst.pressed >= 0 && card_sec(sec_of(lst.pressed)) && !lst.m->select) {
-            int cx, cy, ry;
-            const card_t *cd = card_of(lst.pressed);
-            cell(lst.pressed, &cx, &cy);
-            ry = p.y - VIEW_Y + lst.s.off - cy - card_pill_y(lst.pressed);
-            if (lst.m->tail != LVL_BARE && ry >= -8 && ry <= PS_PILL_H + 8) {
-                if (p.x >= PS_DOTS_CX - PS_DOTS_HIT / 2)
-                    lst.dots = 1;
-                else if (cd->pill_w && p.x >= PS_CELL_X - 4 && p.x <= PS_CELL_X + cd->pill_w + 12)
-                    lst.card_pill = 1;
-            }
-        } else {
-            const text_t *tx = lst.pressed >= 0 && in_rows() ? text_of(lst.pressed) : NULL;
-            lst.dots = tx && lst.m->tail == LVL_MENU && !lst.m->select &&
-                       p.x >= dots_x() - (RM_MORE_W - RM_DOTS_PX) / 2 && !(tx->flags & LVL_ROW_NODOTS);
-            lst.check_hit = tx && !lst.m->select && left_check_row(tx->flags, tx->glyph) && p.x < text_x();
-        }
+        lst.row_ask = lst.pressed >= 0 ? row_ask(lst.pressed, p) : LVL_OPEN;
         swipe_drop(); /* (one on its way back) */
         lst.sw_x0 = p.x, lst.sw_y0 = p.y;
         lst.sw_try = lst.pressed >= 0 && in_rows() && !lst.m->select && p.x >= LVU_EDGE_W && lst.m->swipe &&
@@ -2036,10 +2038,12 @@ static void on_view(lv_event_t *e) {
             if (morph_active() && lst.morph.want)
                 lst.morph.p = 1.0f, lst.morph.v = 0.0f, lst.morph.rolling = 0, morph_sync();
             settle();
-        } else if (lst.pressed != HIT_NONE && !lst.dots && now - lst.press_at >= PRESS_MS)
+        } else if (lvu_touch_dragged())
+            light(0); /* keep the row for a swipe that has not yet reached SWIPE_SLOP */
+        else if (lst.pressed != HIT_NONE && lst.row_ask != LVL_DOTS && now - lst.press_at >= PRESS_MS)
             light(1);
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (lst.s.down && !lst.s.drag && !lst.m->select && lst.pressed >= 0 &&
+        if (lst.s.down && !lst.s.drag && !lvu_touch_dragged() && !lst.m->select && lst.pressed >= 0 &&
             !(text_of(lst.pressed)->flags & LVL_ROW_NOHOLD)) {
             if (!row_item(lst.pressed)) {
                 lvl_item it = {.title = "", .sub = ""};
@@ -2056,28 +2060,28 @@ static void on_view(lv_event_t *e) {
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
         int search = c == LV_EVENT_RELEASED && lst.pull && lst.m->search && lst.s.drag && -lst.s.off > PULL_PX &&
                      lvu_touch_speed() <= PULL_BACK;
-        int tap = lst.s.down && lvu_scroll_release(&lst.s);
+        int tap = lst.s.down && lvu_scroll_release(&lst.s) && !lvu_touch_dragged();
         light(0);
         if (search) {
             go_to(0);
             lst.pull = 0;
             lvu_ask(LVL_PICK, lst.m->search_id);
         }
-        if (tap && c == LV_EVENT_RELEASED && lst.pressed == HIT_ACT)
-            lvu_ask(lst.m->act_ask, 0);
-        else if (tap && c == LV_EVENT_RELEASED && lst.pressed >= 0)
-            lvu_ask(lst.m->select || lst.check_hit ? LVL_MARK
-                    : lst.dots                     ? LVL_DOTS
-                    : lst.card_pill                ? LVL_ITEM_PILL
-                                                   : LVL_OPEN,
-                    lst.pressed);
-        else if (tap && c == LV_EVENT_RELEASED && lst.pressed <= HIT_SEG)
-            lvu_ask(LVL_SEG, HIT_SEG - lst.pressed);
-        else if (tap && c == LV_EVENT_RELEASED && lst.pressed <= HIT_COVER)
-            lvu_ask(LVL_HEAD, HIT_COVER - lst.pressed);
-        else if (tap && c == LV_EVENT_RELEASED && lst.pressed <= HIT_PILL)
-            lvu_ask(LVL_PILL, HIT_PILL - lst.pressed);
+        int hit = lst.pressed;
         lst.pressed = HIT_NONE;
+        if (!tap || c != LV_EVENT_RELEASED || hit == HIT_NONE) return;
+        lvu_point(&p);
+        if (p.y < VIEW_Y || item_at(p.x, p.y - VIEW_Y) != hit) return;
+        if (hit == HIT_ACT)
+            lvu_ask(lst.m->act_ask, 0);
+        else if (hit >= 0) {
+            if (row_ask(hit, p) == lst.row_ask) lvu_ask(lst.row_ask, hit);
+        } else if (hit <= HIT_SEG)
+            lvu_ask(LVL_SEG, HIT_SEG - hit);
+        else if (hit <= HIT_COVER)
+            lvu_ask(LVL_HEAD, HIT_COVER - hit);
+        else if (hit <= HIT_PILL)
+            lvu_ask(LVL_PILL, HIT_PILL - hit);
     }
 }
 

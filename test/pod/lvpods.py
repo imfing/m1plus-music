@@ -666,6 +666,29 @@ def episode_tests(ctx):
     expect(said == ['59m', '2h', '3h 40m', '45m left', '1h left', '1h 5m left'], f'times from an hour have hours ({said})')
     expect(m.titles() == [], f'notes-first detail head has no menu rows ({m.titles()})')
     expect(m.scroll() > 40, 'the notes scroll')
+    title = '中' * 16 + '，下一行'
+    def punctuation(mm):
+        card(mm)
+        path = f'{ROOT}/bravo/.episodes'
+        mm.fs[path] = mm.fs[path].replace(b'Bravo 4', title.encode())
+        mm.fs[f'{ROOT}/bravo/.notes'] = b'M1PLUS-NOTES 1\ng=g4\t' + ('文' * 15 + '《故事》').encode() + b'\n'
+    lines = set()
+    put = PSYMS['lvu_put_text']
+    class Capture(P.PM):
+        def _hook(self, u, address, size, data):
+            if address == put: lines.add(self.text(u.reg_read(UC_MIPS_REG_A1)))
+            return super()._hook(u, address, size, data)
+    page = machine(cards=punctuation, cls=Capture); open_show(page)
+    page.watch[put] = 'draw'
+    page.act(OPEN, page.row(title))
+    expect('中，下一行' in lines, f'episode title keeps the comma with its preceding character ({lines})')
+    expect('《故事》' in lines, f'episode notes keep the opening quote with its text ({lines})')
+    path = f'{ROOT}/bravo/.episodes'
+    page.fs[path] = page.fs[path].replace(title.encode(), b'Revised title')
+    page.fs[f'{ROOT}/bravo/.notes'] = b'M1PLUS-NOTES 1\ng=g4\t' + b'Updated notes. ' * 80 + b'\n'
+    lines.clear()
+    page.call(PSYMS['lpc_reload'], count=BIG); page.settle()
+    expect('Revised title' in lines and page.scroll() > 40, 'a refreshed episode lays out its new title and longer notes')
     # Same 4096-byte paragraph apart from the last 16 bytes. Check the visible tail as well as the scroll range.
     def bottom(tail):
         def long_note(mm):

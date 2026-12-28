@@ -236,6 +236,20 @@ def pinyin_tests(ctx):
     m.tap_at(24, PAD_TOP - 18); m.tick(2)
     expect(m.kb_text() == '你好', f'prediction tap committed 好 ({m.kb_text()!r})')
 
+    # A long composition keeps the letters being typed in view.
+    shown = []
+    put = PSYMS['lvu_put_text']
+    hook = m._hook
+    def strip(u, address, size, data):
+        if address == put and u.reg_read(UC_MIPS_REG_A3) == PAD_TOP - 36:
+            shown.append(read_utf8(m, u.reg_read(UC_MIPS_REG_A1)))
+        return hook(u, address, size, data)
+    m._hook = strip
+    m.watch[put] = 'draw'
+    for ch in 'zhongguorenminyinyue': m.tap_key(ch, lang=True, zh=True)
+    m._hook = hook
+    expect(any(s.startswith('…') and s.endswith('yinyue') for s in shown), f'pinyin shows its suffix ({shown[-4:]})')
+
     # A cancelled rename must leave the parent matcher working, first cold and then cached.
     m = LVSearchMachine(playlists=['周杰伦'])
     SE.install_pinyin(m, SE.PINYIN)
@@ -299,6 +313,45 @@ def search_flow_tests(ctx):
     expect(SE.titles(m) == ['Mi'], 'remote reply replaces the pressed row')
     m.point('up', 150, 114); m.tick(6)
     expect(not m.played and not SE.recs(m) and not m.call(PSYMS['lvp_on'], count=1000), 'remote replacement cancels play')
+
+    class PendingCovers(RemoteSearch):
+        cgen = 0
+        cover_file = '/mnt/mmc/.m1plus/subsonic/covers/0123abcd-168.jpg'
+
+        def _hook(self, u, address, size, _):
+            if address == PSYMS['sba_cover_gen']:
+                u.reg_write(MC.UC_MIPS_REG_V0, self.cgen)
+                u.reg_write(MC.UC_MIPS_REG_PC, u.reg_read(MC.UC_MIPS_REG_RA))
+                return
+            if self.handlers.get(address) == 'x_cover':
+                rec = u.reg_read(MC.UC_MIPS_REG_A1)
+                title = self.read_cstr(self.word(rec + O['REC_TITLE']))
+                self.covers.append(title)
+                # Ma lands between the two tile requests. Mi remains pending.
+                if title == 'Mi': self.cgen = 1
+                self.cover_pending = title != 'Ma' or not self.cgen
+            super()._hook(u, address, size, _)
+
+    m = SE.src_machine({8: [('Ma', 'Y', 'X'), ('Mi', 'Z', 'X')]}, machine=PendingCovers())
+    m.handlers[PSYMS['sba_cover_gen']] = 'x_cover_gen'
+    m.covers = []
+    assert m.call(PSYMS['search_open_src_in'], a0=m.fake_src, a1=SE.CH_SONGS, count=BIG) == 0
+    m.settle()
+    m.tap_key('M', page='ABC'); m.wait_debounce()
+    m.sstate, m.gen = 2, 2
+    m.tick(6)
+    expect(m.covers == ['Ma', 'Mi'], f'both remote covers requested ({m.covers})')
+    m.call(PSYMS['ls_cover_tick'], count=BIG); m.tick(6)
+    expect(m.covers.count('Ma') == 2, f'later pending tile cannot swallow the first cover arrival ({m.covers})')
+    cp = m.word(PSYMS['ls_cp'])
+    m.setword(cp + 28, 1200)  # ls_cpoll_t.polls at LS_COVER_POLLS
+    m.tap_at(244, 26); m.wait_debounce()
+    expect(not m.word(PSYMS['ls_cp']), 'clearing remote search stops polling the old covers')
+    m.tap_key('M', page='ABC'); m.wait_debounce()
+    m.sstate, m.gen = 2, 3
+    m.tick(6)
+    m.call(PSYMS['ls_cover_tick'], count=BIG)
+    expect(m.word(PSYMS['ls_cp']) == cp and m.word(cp + 28) == 1, 'new query has a fresh cover poll budget')
 
     m = open_search(
         songs=[('So What', 'Miles Davis', 'Kind of Blue'), ('Freddie Freeloader', 'Miles Davis', 'Kind of Blue')],

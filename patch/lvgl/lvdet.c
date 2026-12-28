@@ -14,6 +14,7 @@
 #define TEXT_FROM 0.35f /* ... and from which its texts appear */
 #define RISE 28 /* the px the texts come up */
 #define SHRINK 0.375f /* the cover loses this much of its side for each px scrolled */
+#define COVER_SPIN_R 14
 #define PRESS_MS 70
 #define TEXTS 32
 #define TITLE_X 60
@@ -277,7 +278,10 @@ static void put_cover(lv_layer_t *l) {
         }
         side = mix(fside, side, det.p), x = mix(fx, x, det.p), y = mix(fy, y, det.p);
     }
-    if (opa > 0 && y + side > 0) lvu_put_cover_r(l, &det.art, x, y, side, r, opa);
+    if (opa > 0 && y + side > 0) {
+        lvu_put_cover_r(l, &det.art, x, y, side, r, opa);
+        if (det.m->pending) lvu_put_spinner(l, x + side / 2, y + side / 2, COVER_SPIN_R, lvu_host.now_ms(), opa);
+    }
 }
 
 /* No track: the spinner while they are on their way, else why. */
@@ -356,7 +360,7 @@ static void light(int on) {
 
 static int hit_at(int x, int y) {
     int b = AH_BTN_Y + det.two, i;
-    det.more = 0;
+    if (y < LVU_NAV_H) return x >= TITLE_X && x < NAV_VIEW_X && det.s.off > 0 ? HIT_TITLE : HIT_NONE;
     y += det.s.off;
     if (det.m->count && y >= b && y < b + AH_BTN_H) {
         if (x >= AH_SHUF_X && x < AH_SHUF_X + AH_SHUF_W) return HIT_SHUFFLE;
@@ -364,7 +368,6 @@ static int hit_at(int x, int y) {
     }
     i = track_at(y);
     if (i >= det.m->count || y < row_y(i)) return HIT_NONE;
-    det.more = x >= RM_MORE_RIGHT - RM_MORE_W;
     return i;
 }
 
@@ -383,7 +386,7 @@ static void on_root(lv_event_t *e) {
         det.sw_x0 = p.x, det.sw_y0 = p.y;
         lvu_scroll_press(&det.s, p.y);
         det.press_at = now, det.hit = lvu_scroll_settled(&det.s) && det.p > SOLID ? hit_at(p.x, p.y) : HIT_NONE;
-        if (p.y < LVU_NAV_H) det.hit = (p.x >= TITLE_X && p.x < NAV_VIEW_X && det.s.off > 0) ? HIT_TITLE : HIT_NONE;
+        det.more = det.hit >= 0 && p.x >= RM_MORE_RIGHT - RM_MORE_W;
     }
     if (c == LV_EVENT_PRESSED || c == LV_EVENT_PRESSING) {
         lv_indev_get_point(lvu_indev, &p);
@@ -406,10 +409,12 @@ static void on_root(lv_event_t *e) {
             }
         }
         if (!det.s.down) return;
-        if (lvu_scroll_move(&det.s, p.y)) light(0);
-        if (!det.s.drag && det.hit != HIT_NONE && det.hit != HIT_TITLE && now - det.press_at >= PRESS_MS) light(1);
+        if (lvu_scroll_move(&det.s, p.y) || lvu_touch_dragged())
+            light(0);
+        else if (!det.s.drag && det.hit != HIT_NONE && det.hit != HIT_TITLE && now - det.press_at >= PRESS_MS)
+            light(1);
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (!det.s.down || det.s.drag || det.hit < 0 || det.sw_on) return;
+        if (!det.s.down || det.s.drag || lvu_touch_dragged() || det.hit < 0 || det.sw_on) return;
         lvu_ask(LVD_MENU, det.hit);
         det.hit = HIT_NONE, det.s.down = 0;
         light(0);
@@ -433,7 +438,9 @@ static void on_root(lv_event_t *e) {
         int tap = det.s.down && lvu_scroll_release(&det.s);
         hit = det.hit, det.hit = HIT_NONE;
         light(0);
-        if (!tap || c != LV_EVENT_RELEASED || hit == HIT_NONE) return;
+        if (!tap || c != LV_EVENT_RELEASED || hit == HIT_NONE || lvu_touch_dragged()) return;
+        lvu_point(&p);
+        if (hit_at(p.x, p.y) != hit || (hit >= 0 && det.more != (p.x >= RM_MORE_RIGHT - RM_MORE_W))) return;
         if (hit == HIT_TITLE)
             lvu_scroll_top(&det.s);
         else if (hit < 0)
@@ -538,9 +545,17 @@ void lvd_step(void) {
     bar = lvu_scroll_bar(&det.s);
     if (det.s.off != det.drawn || bar != det.bar) lv_obj_invalidate(det.root);
     beat(now);
-    if (det.m->spin && !det.m->count && now - det.spin_at >= LVU_SPIN_STEP) {
+    if (now - det.spin_at >= LVU_SPIN_STEP && ((det.m->spin && !det.m->count) || det.m->pending)) {
         det.spin_at = now;
-        lv_obj_invalidate(det.root);
+        if (det.m->spin && !det.m->count)
+            lv_obj_invalidate(det.root);
+        else if (det.s.off < AH_ART + 10 && !lvn_lent()) {
+            int x, y, side, r = COVER_SPIN_R + 1;
+            cover_place(&x, &y, &side);
+            x += side / 2, y += side / 2;
+            lv_area_t a = {x - r, y - r, x + r, y + r};
+            lv_obj_invalidate_area(det.root, &a);
+        }
         lvu_ambient();
     }
     det.drawn = det.s.off, det.bar = bar;

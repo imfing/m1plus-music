@@ -131,6 +131,7 @@ static struct {
     /* Chinese pinyin candidate strip. */
     int zh_ready;
     char raw[K_RAW_MAX + 2];
+    char py_label[2 * K_RAW_MAX + 4]; /* letters, syllable spaces, optional leading ellipsis */
     unsigned raw_n;
     int src, total, ncand, pool_n, nsp, sx, pyw, strip_dx, strip_sx0, strip_drag, hot;
     short cand_off[K_MAX_CAND + 1], soff[K_MAX_CAND];
@@ -288,28 +289,33 @@ static void zh_read_more(void) {
     }
 }
 
-static void zh_label(char *out) {
+static void zh_label(void) {
+    char lab[2 * K_RAW_MAX + 1];
     unsigned i, k = 0, s = 1;
     for (i = 0; i < kb.raw_n; ++i) {
         while (s < (unsigned)kb.nsp && kb.sp[s] < i) ++s;
-        if (i && s < (unsigned)kb.nsp && kb.sp[s] == i && kb.raw[i - 1] != '\'') out[k++] = ' ';
-        out[k++] = kb.raw[i];
+        if (i && s < (unsigned)kb.nsp && kb.sp[s] == i && kb.raw[i - 1] != '\'') lab[k++] = ' ';
+        lab[k++] = kb.raw[i];
     }
-    out[k] = 0;
+    lab[k] = 0;
+    kb.pyw = lvu_text_w(lab, 16);
+    i = 0;
+    if (kb.pyw > K_PY_MAX) {
+        kb.pyw += lvu_text_w("…", 16);
+        while (i < k && kb.pyw > K_PY_MAX) {
+            char glyph[2] = {lab[i++], 0}; /* the composition is ASCII */
+            kb.pyw -= lvu_text_w(glyph, 16);
+        }
+        lv_memcpy(kb.py_label, "…", 3);
+    }
+    lv_memcpy(kb.py_label + (i ? 3 : 0), lab + i, k - i + 1);
 }
 
 static int zh_cands_x(void) { return kb.src == S_PINYIN ? K_PY_X + kb.pyw + K_PY_X : 0; }
 
 static void zh_fit_strip(void) {
-    char lab[2 * K_RAW_MAX + 8], shown[2 * K_RAW_MAX + 12];
     int cw, max;
     if (kb.src == S_NONE) return;
-    if (kb.src == S_PINYIN) {
-        zh_label(lab);
-        lvu_fit(shown, sizeof shown, lab, 16, K_PY_MAX);
-        kb.pyw = lvu_text_w(shown, 16);
-    } else
-        kb.pyw = 0;
     cw = K_W - zh_cands_x();
     for (;;) {
         int before = kb.ncand;
@@ -327,6 +333,7 @@ static void zh_research(void) {
     if (!kb.cfg.py.search) return;
     kb.src = S_PINYIN;
     kb.total = kb.cfg.py.search(kb.raw, kb.raw_n, kb.sp, &kb.nsp);
+    zh_label();
     zh_fit_strip();
 }
 
@@ -842,10 +849,7 @@ static void draw_strip(lv_layer_t *l, int top) {
     lvu_put_fill(l, 0, y, K_W, K_STRIP_H, bg, 255, 0);
     lvu_put_fill(l, 0, y, K_W, 1, sep, 255, 0);
     if (kb.src == S_PINYIN) {
-        char lab[2 * K_RAW_MAX + 8], shown[2 * K_RAW_MAX + 12];
-        zh_label(lab);
-        lvu_fit(shown, sizeof shown, lab, 16, K_PY_MAX);
-        lvu_put_text(l, shown, K_PY_X, y, K_PY_MAX, K_STRIP_H, 16, py_ink, LV_TEXT_ALIGN_LEFT, 1);
+        lvu_put_text(l, kb.py_label, K_PY_X, y, K_PY_MAX, K_STRIP_H, 16, py_ink, LV_TEXT_ALIGN_LEFT, 1);
         lvu_put_fill(l, cx - K_PY_X / 2, y + K_SEP_Y, 1, K_SEP_H, sep, 255, 0);
     }
     if (!lv_area_intersect(&l->_clip_area, &was, &box)) {

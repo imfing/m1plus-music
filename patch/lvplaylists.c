@@ -73,7 +73,7 @@ static void lvq_scan_src(lvq_info *in, void *rec) {
     in->nk = sbs_mosaic_keys(src, list, in->key, &miss);
     if (!list && src->state && src->state(src, LS_PLAYLISTS, rec) == LS_ST_LOADING) miss = 1;
     in->scanned = miss ? LVQ_MISS : 1;
-    if (miss && !lvq.s.pend) lvq.s.pend = 1, lvq.s.cover = time_now_ms() + LS_COVER_MS;
+    if (miss && !lvq.s.pend && lvq.s.polls < LS_COVER_POLLS) lvq.s.pend = 1, lvq.s.cover = time_now_ms() + LS_COVER_MS;
     if (list) deque_destroy(list);
 }
 
@@ -139,12 +139,15 @@ int lvq_picture(lvq_mos *m, void *win, void *rec, const unsigned key[4], int nk,
 
 static int lvq_make(int item, unsigned *px) {
     lvq_info *in = &lvq.info[lvq_slot(item)];
-    if (!in->scanned) {
+    int made;
+    /* A timed-out tile can ask again when loaded into the cache anew. */
+    if (!in->scanned || (lvq.s.src && in->scanned == LVQ_MISS && !lvq.s.pend && !lvq.s.polls)) {
         lvq_scan(item);
         lvl_redraw(); /* (its count) */
-        return -1;
+        if (in->nk || !lvq.s.src) return -1;
     }
-    return lvq_picture(&lvq.mos, lvq.win, lvq_rec(item), in->key, in->nk, &in->sig, &in->named, item, lvq.art.side, px);
+    made = lvq_picture(&lvq.mos, lvq.win, lvq_rec(item), in->key, in->nk, &in->sig, &in->named, item, lvq.art.side, px);
+    return !made && lvq.s.pend && in->scanned == LVQ_MISS ? LVS_PENDING : made;
 }
 
 static const unsigned *lvq_cover(int item, int *state) { return lvs_cover(&lvq.art, item, state); }
@@ -537,7 +540,7 @@ static int lvq_work(void) {
         int poll = lsrc_poll(&lvq.s);
         if (poll == LSRC_READ) lvq_refresh();
         if (poll == LSRC_PAINT) lvl_redraw();
-        if (lsrc_covers(&lvq.s)) lvq_recheck(); /* (what missed a file is read again) */
+        if (lvq.s.pend && lsrc_covers(&lvq.s)) lvq_recheck();
     }
     if (lvq.stale) { /* (read once nothing is over the list) */
         lvq.stale = 0;
@@ -545,7 +548,10 @@ static int lvq_work(void) {
         return 1;
     }
     if (lvl_window(&first, &last)) return 0; /* no query and no decode while the list moves */
-    return lvs_work(&lvq.art);
+    did = lvs_work(&lvq.art);
+    /* A rescan takes several ticks. Keep the retry count until the last tile has had its turn. */
+    if (!did && !lvq.s.pend) lvq.s.polls = 0;
+    return did;
 }
 
 static void lvq_front(void) {
@@ -553,9 +559,10 @@ static void lvq_front(void) {
         lvq.stale = 1;
         return;
     }
-    if (lvq.s.src)
+    if (lvq.s.src) {
+        if (!lvq.s.pend) lvq_recheck();
         lvq.s.look = time_now_ms(); /* (the next tick looks at gen) */
-    else
+    } else
         lvq_refresh();
 }
 

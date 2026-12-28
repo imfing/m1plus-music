@@ -20,7 +20,7 @@ class Src(L.LVG):
         self.cover_requests = []
         self.dl, self.answer = {}, 0
         for i in range(40):
-            p = f'/mnt/mmc/.m1plus/c{i}.jpg'
+            p = self.cover_path(i)
             self.present.add(p); self.files[p] = 4096
             self.images['file://' + p] = (L.ART, L.ART, L.art(i))
         self.src = self.alloc(72); self.u.mem_write(self.src, bytes(72))
@@ -33,6 +33,8 @@ class Src(L.LVG):
         for i in range(8):
             with Image.open(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', f'wf_spin{i}.png')) as im:
                 self.images[f'wf_spin{i}'] = (*im.size, im.convert('RGBA').tobytes())
+
+    def cover_path(self, i): return f"{sibling('sbapi').COVERS}/{i + 1:08x}-168.jpg"
 
     def rec(self, i, kind=8):
         if (i, kind) not in self.recs:
@@ -57,7 +59,7 @@ class Src(L.LVG):
         elif name == 'fk_cover':
             i = self.index(a[1])
             self.cover_requests.append(i)
-            if i in self.have: self.u.mem_write(a[3], f'/mnt/mmc/.m1plus/c{i}.jpg\0'.encode()); ret = 1
+            if i in self.have: self.u.mem_write(a[3], self.cover_path(i).encode() + b'\0'); ret = 1
             elif i in self.absent: ret = -1
         elif name == 'fk_seconds': ret = 100
         elif name == 'fk_row': self.u.mem_write(a[2], struct.pack('<5i', self.dl.get(self.index(a[1]), 0), 0, 0, 0, self.st == OFFLINE))
@@ -90,7 +92,9 @@ class Src(L.LVG):
 
     def last_poll(self):
         self.watch[PSYMS['lsrc_covers']] = 'lsrc_covers'
-        self.tick()
+        for _ in range(24):
+            self.tick()
+            if any(c[0] == 'lsrc_covers' for c in self.calls): break
         src = next(c[1] for c in self.calls if c[0] == 'lsrc_covers')
         self.setword(src + 28, 1199)   # lsrc_t.polls, one poll left
 
@@ -124,7 +128,10 @@ def songs(ctx):
     m.n = 21; m.gr += 1; m.g += 1; m.later()
     after = [i for i in range(21) if m.at(i)]
     expect(len(m.reads) == reads + 1 and 0 not in after and shown[1] in after, f'rows that moved are read again, the place kept ({shown}, {after})')
-    m = Src().songs_page(); m.press(2)
+    m = Src().songs_page()
+    m.swipe(80, 230, 8, y=m.at(2)); m.tick(10)
+    expect(not m.plays, 'a horizontal drag on a server song does not play it')
+    m.press(2)
     expect(len(m.plays) == 1 and m.plays[0][:2] == (8, 2), f'a tap plays through the source ({m.plays})')
     texts = []
     for st in (READY, FAILED, OFFLINE):
@@ -148,13 +155,16 @@ def pages(ctx):
     m = Src(); row = m.rec(1, 4)
     r = m.show('album_open_src', m.src, O['CLASS_ALBUMS'], row)
     expect(r == 0 and m.opened_windows(m.opening) == ['m1plus_lvgl'] and SONGS in m.reads, f'an album of the source ({r}, {m.opened_windows(m.opening)})')
+    m.swipe(80, 230, 8, y=372); m.later(10)
+    expect(not m.plays, 'a horizontal drag on a server album track does not play it')
     m.tap_at(150, 372); m.later(10)
     expect(len(m.plays) == 1 and m.plays[0][0] == 8, f'a track plays through the source ({m.plays})')
     m = Src(have=()); m.watch[PSYMS['cc_build_open']] = 'cc_build_open'
     m.show('album_open_src', m.src, O['CLASS_ALBUMS'], m.rec(1, 4))
     expect(not any(c[0] == 'cc_build_open' for c in m.opening), 'a pending server cover skips the local cover worker')
     m.later(); blank = m.middle(); m.have.add(1); m.later()
-    expect(blank != m.middle(), 'the deferred album cover arrives through the source')
+    loaded = m.middle(); m.tick(8)
+    expect(blank != loaded == m.middle(), 'the deferred album cover replaces the spinner')
     m = Src(); name = m.cstr('Road')
     m.calls = []
     r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
@@ -174,17 +184,28 @@ def pages(ctx):
         expect(r == 0 and m.opened_windows(m.opening) == ['m1plus_lvgl'] and which in m.reads, f'{fn} is the LVGL page ({r}, {m.opened_windows(m.opening)}, {m.reads})')
     m = Src(); r = m.show('albums_open_src', m.src, m.rec(1, 4))
     expect(r == 0 and m.opened_windows(m.opening) == ['m1plus_lvgl'] and ALBUMS in m.reads and m.at(0), f"an artist's albums at the source ({r}, {m.reads})")
-    m = Src(have=()); m.show('artists_open_src', m.src)
-    seen = set()
-    for _ in range(10): m.tick(8); seen.add(m.middle())
-    expect(len(seen) > 2, 'pending artist images show turning spinners')
-    m.absent.update(range(m.n)); m.later()
-    blank = m.middle(); m.cover_requests.clear(); m.later()
-    expect(blank == m.middle() and blank not in seen, 'absent artist images show just the placeholder')
-    expect(not m.cover_requests, 'missing artist images are no longer polled')
-    m = Src(have=()); m.show('artists_open_src', m.src)
-    m.last_poll(); m.later(); m.cover_requests.clear(); m.later()
-    expect(m.middle() == blank and not m.cover_requests, 'the last retry stops both the spinner and the poll')
+    for fn in ('artists_open_src', 'album_open_src', 'playlists_open_src'):
+        def pending():
+            m = Src(n=2, have=())
+            args = (O['CLASS_ALBUMS'], m.rec(1, 4)) if fn == 'album_open_src' else ()
+            m.show(fn, m.src, *args); m.later()
+            return m
+        m = pending()
+        seen = set()
+        for _ in range(10): m.tick(8); seen.add(m.middle())
+        expect(len(seen) > 2, f'{fn} pending covers show turning spinners')
+        m.absent.update(range(m.n)); m.later()
+        blank = m.middle(); m.cover_requests.clear(); m.later()
+        expect(blank == m.middle() and blank not in seen, f'{fn} absent covers show just the placeholder')
+        expect(not m.cover_requests, f'{fn} missing covers are no longer polled')
+        m = pending()
+        m.last_poll(); m.later(); m.cover_requests.clear(); m.later()
+        expect(m.middle() == blank and not m.cover_requests, f'{fn} the last retry stops both the spinner and the poll')
+        if fn == 'playlists_open_src':
+            m = pending(); m.have.update(range(m.n)); m.later()
+            mosaic = m.middle(); m.cover_requests.clear(); m.later()
+            expect(mosaic != blank and mosaic == m.middle() and not m.cover_requests,
+                   'the playlist mosaic replaces the spinner and ends the poll')
 
 
 SECTIONS = [songs, dsd, pages]

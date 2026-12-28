@@ -1331,8 +1331,8 @@ static void lpc_reload(void) {
         lpc_tiles();
         lvs_empty(&lpc.art);
         lvl_again_slide(&lpc.m, 0, -1);
-    } else if (level != LPL_SHOW && sel == lpc.selecting && count == lpc.m.count && nnav == lpc.m.nnav &&
-               pill == (lpc.m.pill[0] != 0) && nsec == lpc.m.nsec && mask == lpc.m.rows_mask &&
+    } else if (level != LPL_SHOW && level != LPL_EPISODE && sel == lpc.selecting && count == lpc.m.count &&
+               nnav == lpc.m.nnav && pill == (lpc.m.pill[0] != 0) && nsec == lpc.m.nsec && mask == lpc.m.rows_mask &&
                shelf == lpc.m.shelf_mask && line == (lpc.m.line && *lpc.m.line)) {
         lpc.keep_off = -1;
         lvs_empty(&lpc.art);

@@ -152,8 +152,9 @@ Open **Settings → Playback → EQ** for the [equalizer](equalizer-guide.md), o
   them can be turned off as long as one stays on (so French alone gives an AZERTY-only keyboard).
   French (AZERTY) is an AZERTY letter layout. On the English
   and French letters, hold a key such as e, a, c, u, i, o, y or n for half a second to get its accents:
-  slide to one and lift to type it. Chinese
-  (Pinyin) adds candidates above the keys: swipe sideways, or press space to select the first. With
+  slide to one and lift to type it. Chinese (Pinyin) shows candidates above the keys. Swipe sideways
+  to browse or press space to select the first. A leading **…** means the start of your typing is
+  hidden to keep the newest letters visible. With
   more than one on, a language key next to 123 cycles English, French and Chinese, and the
   keyboard opens on the one used last, also after a restart. Passwords use English, or French when
   English is off. Tidal Search uses this keyboard too;

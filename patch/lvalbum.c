@@ -239,11 +239,11 @@ static void lvt_colour(unsigned tone) {
 static int lvt_picture(void) {
     char url[80], path[80];
     unsigned tone, i, n = AH_ART * AH_ART;
-    int asked = 0;
     const char *file;
     if (lvt.s.src) {
         int r = lsrc_cover(&lvt.s, deque_at(lvt.row, 0), lvt.key, url);
-        file = r == 1 ? url : (const char *)0, asked = !r;
+        file = r == 1 ? url : (const char *)0;
+        lvt.m.pending = !r;
     } else
         file = cc_url(url, lvt.key);
     if (file && cc_decode(lvt.win, file, 1, AH_ART, 1, lvt.cover)) {
@@ -254,7 +254,7 @@ static int lvt_picture(void) {
     cc_decode(lvt.win, GRID_PLACEHOLDER, 0, AH_ART, 1, lvt.cover);
     lvt.tone = 0, lvt.m.top = lvt.m.bottom = lvh_paper();
     if (m1_tone_get(lvt.key, &tone)) lvt_colour(tone);
-    if (lvt.s.src) return !asked;
+    if (lvt.s.src) return !lvt.m.pending;
     return file || cc_file_size(cc_path(path, sizeof path, lvt.key, "")) == 0;
 }
 

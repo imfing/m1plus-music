@@ -109,6 +109,11 @@ static void lvse_sync_model(int top) {
         } else
             lvse.m.status = TR("No Results");
     }
+    if (lvse.src) {
+        /* Pending tiles share the generation from before the first lookup. */
+        ls_cover_end(&lvse.cp);
+        lvse.cgen = sba_cover_gen();
+    }
     lvse_art_clear();
     lvsr_changed(top);
 }
@@ -162,10 +167,7 @@ static int lvse_cover_step(int first, int last) {
             lvse.st[k] = LVL_ART_YES;
         } else {
             lvse.st[k] = LVL_ART_NONE;
-            if (asked && lvse.src) {
-                lvse.cgen = sba_cover_gen();
-                ls_cover_poll(&lvse.cp, lvse.win, lvse_cp_ask, (int (*)(void))0, (void (*)(void))0);
-            }
+            if (asked && lvse.src) ls_cover_poll(&lvse.cp, lvse.win, lvse_cp_ask, (int (*)(void))0, (void (*)(void))0);
         }
         lvsr_cover_ready(i);
         return 1;

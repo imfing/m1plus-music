@@ -420,6 +420,7 @@ struct lvd_model {
     unsigned top, bottom; /* 0xRRGGBB: the page's colour at the top, and from AH_TINT_ROWS on */
     int on; /* the player plays: the playing track's bars move */
     int have; /* the cover is a picture, not the placeholder */
+    int pending; /* the server's cover is on its way */
     const char *empty; /* the line under the header with no track */
     int spin; /* they are on their way */
     unsigned char swipe; /* bit 0: right (Play Next), bit 1: left (Favorite) */

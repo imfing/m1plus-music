@@ -154,6 +154,7 @@ With a Bluetooth headset that reports its volume, the keys and the bar set the h
 2. Choose **Play Next** to hear it after the current song, or **Play After** to add it to the end.
 
 To do it in one move, swipe a song to the right for **Play Next** or to the left for **Favorite**. With Albums shown as a list, swipe an album right for **Play Next** or left for **Add to Playlist**.
+In **Select** and **Add Songs**, dragging sideways leaves the selection unchanged.
 
 On **Folders**, tap a song to play the folder in order from it, even with Shuffle on (a playlist file's songs keep Shuffle). Touch and hold a song for the same menu, or a folder to **Play** or **Shuffle** its songs, **Add to Playlist**, or choose **Play Next** or **Play After**. A folder's menu uses the songs directly inside it, not those in its sub-folders; **Play** and **Shuffle** also open the folder. **Play Next** and **Play After** are not shown while a folder, a stream or Radio is playing.
 
