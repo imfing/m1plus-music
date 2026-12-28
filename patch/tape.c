@@ -2,17 +2,15 @@
  *
  * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  *
- * docs/modules/tape.md has the design. The page is ui/m1plus_tape.bin (tools/pod_ui.py build_tape_page): a fullscreen window (320 x 480, the stock status bar is not drawn) holding
- * one view tape_view (the whole window: the touch target, painted by this file in its own EVT_AFTER_PAINT) and a hidden label that only carries the font. Like the Pod
- * (patch/ipod.c) it has no hook, no widget per thing drawn, one page-scoped timer set in place with timer_modify, and nothing at boot.
+ * Fullscreen lvpix_view, driven by the LVGL host timer. See docs/modules/tape.md.
  *
  *   picture   LANDSCAPE, 480 x 320, on the portrait panel: the picture is turned 90 degrees clockwise into a 320 x 480 RGBA frame this file owns, so landscape (x, y) is the frame's
  *             row x, column 319 - y (tp_pix), the map Cover Flow's landscape captions use (patch/coverflow.c). The frame starts as tape_shell with the grain and the knurl laid on (tp_finish; the cassette, no text), and only what
- *             changes is drawn into it: the tape packs and hub sprites (the timer), the printed marks (the timer) and the text (the paint, which has the canvas and so the font). The
- *             paint blits the frame 1:1; the timer invalidates only the rectangle that changed.
+ *             changes is drawn into it: the tape packs and hub sprites (the timer), printed marks and text.
+ *             tp_flush invalidates only the rectangle that changed.
  *   text      the device font's glyph alpha (font_get_glyph) blended into the frame through the same map: AWTK's text drawing does not rotate, this does not need it (Cover Flow's
  *             landscape captions are the precedent, on the device). Each field restores its rectangle from the shell and clips the glyphs to it.
- *   reels     tape_top (the holes' rings, the window's scale and bevel) over a tape pack drawn per pixel (a distance table, integer) over the shell; tape_hubs: 12 frames. A pack
+ *   reels     tape_top (the holes' rings, the window's scale and bevel) over a tape pack drawn per pixel (a distance table, integer) over the shell; 24 hub frames (12 on a cover). A pack
  *             is redrawn when its radius changes (position / length: the area of tape is conserved), a hub only when its frame (5 degrees) changes.
  *   cover     with the Cover theme the shell is clear plastic in the playing track's cover colour and the cover is printed on the label: blurred under the text, sharp behind the
  *             reels, whole as a small stamp (tp_wash; docs/modules/tape.md "The cover"); no cover: the theme's paper and shell
@@ -136,7 +134,7 @@ typedef struct {
 
 static struct {
     unsigned *frame; /* TP_H x TP_W RGBA8888 pixel buffer displayed by lvpix */
-    unsigned *next; /* previous cassette buffer kept beneath tp.frame during DK_SWAP crossfade */
+    unsigned *previous; /* previous cassette buffer kept beneath tp.frame during DK_SWAP crossfade */
     void *win;
     int theme; /* the theme shown (0 .. 2): the saved one when the page opened, or the playing track's (tp.automatic) */
     int automatic; /* the saved theme was TP_THEME_AUTO or a Cover theme: the theme follows the track */
@@ -150,8 +148,7 @@ static struct {
     unsigned style_ink[5], style_arr, mark_ink; /* the inks on it, the direction arrow, the play / repeat marks */
     unsigned hub_lut[256]; /* the hubs' tint, by luma */
     short cell[TP_WASH_N][TP_WASH_N][3]; /* the blurred cover, 1/16 levels */
-    int style_light, shell_light,
-        shell_boost; /* a light label, the light shell, the dark shell's gain (of 256): by the cover */
+    int light; /* system appearance used for both the shell and the label */
     int mat_loaded; /* -1 none, 0 dark mat, 1 light mat */
     unsigned cover; /* the hash of the cover on the label, 0: the theme's paper */
     int due; /* the base is to be washed (another cover, or another tape under the same one) */
@@ -165,8 +162,8 @@ static struct {
     unsigned deck_t, ramp_t;
     /* what the page shows now */
     unsigned key; /* the playing track (a hash), 0 none, ~0 not looked at yet */
-    unsigned under_key,
-        under_t; /* the track Now Playing shows under the page; when the page saw another (0: it has not) */
+    unsigned under_key, under_t; /* track in Now Playing underneath, and start of the wait for a new one */
+    int under_pending; /* its temporary frame still needs the track's cover */
     int playing, repeat, pos, len;
     char title[96], artist[64], album[64], fmt[24], times[24];
     /* the stream's quality (tp_quality): what the status line, the sticker and an automatic theme show */
@@ -188,7 +185,7 @@ static struct {
     int tried; /* the theme whose pictures would not load (-1 none): not tried again for this track */
     int batt, charging, vol, hh, mm; /* batt -1: no bar */
     int rs, rt; /* the packs' radii, 1/16 px; -1: not drawn yet */
-    unsigned ang[2]; /* the hubs' turn, 1/16 degree, 0 .. 959 (60 degrees: six teeth) */
+    unsigned ang[2]; /* the hubs' turn, 1/16 degree, 0 .. 1919 (120 degrees: three spokes) */
     int hub[2]; /* the hub frame drawn */
     unsigned t_last;
     unsigned pending; /* fields to draw at the next paint */
@@ -411,19 +408,13 @@ static unsigned tp_colorize(unsigned l, unsigned hue128, unsigned sat) {
     return m1_mix(base, 0xff000000u | l * 0x10101u, ((l - 184u) * 255u / 71u) * 140u >> 8);
 }
 
-/* System-theme label & shell lightness (tools/tape_art.py cover_style_mode): follows pal_light() like Now Playing's
- * ambient backdrop. */
-static void tp_cover_mode(void) {
-    tp.style_light = pal_light() != 0;
-    tp.shell_light = tp.style_light;
-    tp.shell_boost = tp.shell_light ? 260 : 188;
-}
+static unsigned tp_shell_boost(void) { return tp.light ? 260u : 188u; }
 
 /* The inks and the arrow for the cover, and the hubs' tint (tools/tape_art.py adaptive_ink). */
 static void tp_style_inks(unsigned hue128) {
-    int warm = tp.style_light ? 0 : (int)(hue128 & 255) - (int)(hue128 >> 16 & 255), i;
-    for (i = 0; i < 5; ++i) tp.style_ink[i] = 0xff000000u | theme_rgb[TP_THEMES + tp.style_light][i];
-    tp.style_arr = 0xff000000u | wash_arrow[tp.style_light];
+    int warm = tp.light ? 0 : (int)(hue128 & 255) - (int)(hue128 >> 16 & 255), i;
+    for (i = 0; i < 5; ++i) tp.style_ink[i] = 0xff000000u | theme_rgb[TP_THEMES + tp.light][i];
+    tp.style_arr = 0xff000000u | wash_arrow[tp.light];
     if (warm > 18) {
         unsigned w = (unsigned)(warm - 18) * 6u;
         if (w > 255) w = 255;
@@ -442,8 +433,8 @@ static void tp_tint_mat(unsigned *p, const unsigned *mat) {
     static struct {
         unsigned shell[256], p1[256];
     } ml __attribute__((section(".scratch")));
-    unsigned sat = tp.shell_light ? 176u : 208u, p1_sat = tp.shell_light ? 152u : 180u,
-             boost = (unsigned)tp.shell_boost, *f = tp.frame, i, x;
+    unsigned sat = tp.light ? 176u : 208u, p1_sat = tp.light ? 152u : 180u, boost = tp_shell_boost(), *f = tp.frame, i,
+             x;
     for (i = 0; i < 256; ++i) {
         unsigned bl = i * boost >> 8;
         if (bl > 255) bl = 255;
@@ -593,7 +584,7 @@ static inline __attribute__((always_inline)) unsigned tp_wash_px(const int (*col
 /* The label's rows y0 .. y1 (tools/tape_art.py cover_label): the cover blurred evenly under the text, the sharp strip of it behind the reels, the rounded stamp. */
 static void tp_label(unsigned *p, const unsigned *mat, int y0, int y1) {
     static int row[SLABEL_H][6] __attribute__((section(".scratch"))); /* (tp_wash_px) */
-    int light = tp.style_light, base = wash_base[light] * 4096 + 2048;
+    int light = tp.light, base = wash_base[light] * 4096 + 2048;
     unsigned tint = 0xff000000u, border_col;
     int sx0 = TP_STAMP_X, sy0 = TP_STAMP_Y, sx1 = TP_STAMP_X + TP_STAMP_SZ, sy1 = TP_STAMP_Y + TP_STAMP_SZ;
     int x, y, k;
@@ -654,8 +645,8 @@ static void tp_label(unsigned *p, const unsigned *mat, int y0, int y1) {
             }
             if (mb == 1 &&
                 mg > 0) { /* the window's rim: over the glass as tp_tint_mat makes it, whatever is there now */
-                unsigned l = (mv & 255) * (unsigned)tp.shell_boost >> 8;
-                c = m1_mix(c, tp_colorize(l > 255 ? 255 : l, tp.tint, tp.shell_light ? 152u : 180u), mg);
+                unsigned l = (mv & 255) * tp_shell_boost() >> 8;
+                c = m1_mix(c, tp_colorize(l > 255 ? 255 : l, tp.tint, tp.light ? 152u : 180u), mg);
             }
             if (lcov < 16) c = m1_mix(*o, c, (unsigned)lcov * 255 / 16);
             *o = c;
@@ -683,7 +674,7 @@ static void tp_free(void) {
     void **b[9] = {&tp.base, &tp.top, &tp.top_pill, &tp.hubs, &tp.marks, &tp.screw, &tp.sticker, &tp.mat, &tp.hubs_big};
     int i;
     if (tp.frame) free(tp.frame), tp.frame = (unsigned *)0;
-    if (tp.next) free(tp.next), tp.next = (unsigned *)0;
+    if (tp.previous) free(tp.previous), tp.previous = (unsigned *)0;
     for (i = 0; i < 9; ++i)
         if (*b[i]) bitmap_destroy(*b[i]), *b[i] = (void *)0;
     if (tp.lut) free(tp.lut), tp.lut = (unsigned short *)0;
@@ -810,7 +801,7 @@ static unsigned tp_reel_px(const unsigned *base, const unsigned *top, int x, int
         a = *t >> 24;
         if (a) {
             unsigned tc = *t;
-            if ((tp.cover && !tp.style_light) || (!tp.cover && tp.theme == 2)) {
+            if ((tp.cover && !tp.light) || (!tp.cover && tp.theme == 2)) {
                 unsigned r = tc & 255, g = tc >> 8 & 255, b = tc >> 16 & 255, mx = r > g ? r : g;
                 if (b > mx) mx = b;
                 if (mx > 110) tc = 0xff74bcdcu; /* warm champagne gold scale on dark cover / Metal */
@@ -1222,7 +1213,6 @@ static int tp_theme_load(int theme) {
     b[2] = m1_asset_rgba(tp.win, name, TP_MARK_PX, TP_MARK_PX * 3, 0);
     if (b[0] && b[1] && b[2] && tp.frame) {
         tp_finish(b[0]);
-        tp.due = tp.cover != 0;
         s = (const unsigned *)bitmap_lock_buffer_for_read(b[0]);
         if (s) {
             memcpy(tp.frame, s, (unsigned)TP_H * TP_W * 4);
@@ -1234,7 +1224,7 @@ static int tp_theme_load(int theme) {
         if (s) *old[i] = b[i];
         if (drop) bitmap_destroy(drop);
     }
-    if (s) tp.theme = theme;
+    if (s) tp.theme = theme, tp.due = tp.cover != 0;
     return s != (const unsigned *)0;
 }
 
@@ -1250,8 +1240,8 @@ static void tp_mat_load(int shell_light) {
     }
 }
 
-/* The playing track's cover (np_art_load) on the label; first: a new track. A cover that may still come leaves the last track's, so no paper shows between two covers; a
- * track without one brings the theme's paper back. 1: the shell is loaded again, 2: another cover on the label, 0: nothing changed. */
+/* Read the cover now and wash it on the next tick (tp.due). Keep the last cover while waiting.
+ * Return 1 only when the paper shell needs restoring. */
 static int tp_cover(void *t, int first) {
     static const unsigned char at[4] = {0, 1, 2, 4}; /* (4: opaque) */
     unsigned px[TP_WASH_N * TP_WASH_N], h = FNV_SEED, i, was = tp.cover;
@@ -1268,29 +1258,20 @@ static int tp_cover(void *t, int first) {
             tp_strip_scale((const unsigned char *)src, ART_SIZE * 4, at, ART_SIZE);
         }
         free(src);
-        if (h == was) return 0; /* the album's next track */
+        if (h == was && tp.light == (pal_light() != 0)) return 0;
         tp.cover = h;
-        tp_cover_mode();
-        tp_mat_load(tp.shell_light);
+        tp.light = pal_light() != 0;
+        tp_mat_load(tp.light);
         tp.tint = tp_cover_hue(px);
         tp_style_inks(tp.tint);
-        tp_blur(px, tp.style_light);
+        tp_blur(px, tp.light);
         tp_strip_inks();
         tp.hd_settle = NP_ART_SETTLE, tp.hd_fkey = 0, tp.hd_t = time_now_ms() + NP_ART_MS;
         tp.due = 1;
-        return 2;
-    }
-    if (src) free(src);
-    if (!was || (t && tp.art.settle > 0)) return 0;
-    tp.cover = 0;
-    tp.hd_settle = 0;
-    if (tp.first_done && tp.resumed && !tp.deck) {
-        if (tp.swap_theme < 0) tp.swap_theme = tp.theme;
         return 0;
     }
-    if (tp_theme_load(tp.theme)) return 1;
-    tp.cover = was; /* no memory: the cover stays */
-    return 0;
+    if (src) free(src);
+    return was && (!t || tp.art.settle <= 0);
 }
 
 /* The strip from demo's full-resolution /tmp cover once that is parsed, in place of the ART_SIZE one. 1: the strip is drawn again, without the reels, the A and the marks. */
@@ -1336,12 +1317,12 @@ static int tp_hd_poll(void *t, unsigned now) {
  * and one with the old length and a later position is the last track's arriving late. TP_INFO_MS is the fallback (equal lengths, a pause, a player that says nothing): the record
  * is taken as it is. A VBR file's bit rate is the one of the first look (the rate is not part of what tells streams apart); while the record is word for word the one read when
  * the track changed (tp.unsure) it may be the last track's, so the bit rate is compared too and the first record that differs is the track's (not needed once the length or
- * position has told). `hold`: the texts of the new track are not shown yet, so nothing changes until the record is ready. 1: the theme changed, everything is to be drawn again. */
-static int tp_look(void *t, unsigned now, int hold) {
+ * position has told). `hold`: the texts of the new track are not shown yet, so nothing changes until the record is ready. A theme change is applied together with the cover. */
+static void tp_look(void *t, unsigned now, int hold) {
     struct tp_q q;
     int look = !tp.t_key;
+    tp_quality(t, 1, &q);
     if (tp.t_key) {
-        tp_quality(t, 1, &q);
         if (now - tp.t_key >= TP_INFO_MS)
             look = 1;
         else if (q.rate > 0 && q.len > 0 && (q.len != tp.r_len || q.pos < tp.r_pos))
@@ -1349,29 +1330,20 @@ static int tp_look(void *t, unsigned now, int hold) {
         if (look)
             tp.t_key = 0;
         else if (hold)
-            return 0;
-    } else
-        tp_quality(t, 1, &q);
+            return;
+    }
     if (look && q.len > 0) tp.r_pos = q.pos, tp.r_len = q.len;
     if (!look) tp_quality(t, 0, &q), q.rate = -3;
-    if (q.rate == tp.q_rate && q.bits == tp.q_bits && q.name == tp.q_name && (!tp.unsure || q.br == tp.q_br)) return 0;
+    if (q.rate == tp.q_rate && q.bits == tp.q_bits && q.name == tp.q_name && (!tp.unsure || q.br == tp.q_br)) return;
     if (look && (q.rate != tp.o_rate || q.bits != tp.o_bits || q.name != tp.o_name || q.br != tp.o_br)) tp.unsure = 0;
     tp.q_rate = q.rate, tp.q_bits = q.bits, tp.q_name = q.name, tp.q_br = q.br;
     if (strcmp(tp.fmt, q.fmt)) {
         snprintf(tp.fmt, sizeof tp.fmt, "%s", q.fmt);
         tp.pending |= 1u << F_STATUS;
     }
-    if (!look) return 0;
+    if (!look) return;
     if (q.badge != tp.badge) tp.badge = q.badge, tp.pending |= 1u << F_BADGE | (tp.cover ? 1u << F_MODEL : 0u);
-    if (tp.automatic && t && q.theme != tp.theme && q.theme != tp.tried) {
-        if (tp.first_done && tp.resumed && !tp.deck && tp.swap_theme < 0) {
-            tp.swap_theme = q.theme;
-            return 0;
-        }
-        if (tp_theme_load(q.theme)) return 1;
-        tp.tried = q.theme; /* no memory, a picture gone: the tape shown stays for this track */
-    }
-    return 0;
+    if (tp.automatic && t && q.theme != tp.tried) tp.swap_theme = q.theme != tp.theme ? q.theme : -1;
 }
 
 static unsigned tp_track_key(void *t) {
@@ -1405,17 +1377,73 @@ static int tp_turn(int adv) {
 /* The new track's text (or, when none came, the old one's) comes in from the other side. */
 static void tp_arrive(void) { tp.sw = SW_IN, tp.off = tp.dir * TP_SLIDE, tp.sw_t = time_now_ms(); }
 
-static void tp_deck_start(int kind, int start_now);
+static void tp_deck_start(int kind);
+
+enum { TRACK_SAME, TRACK_HELD, TRACK_CHANGED };
+
+static int tp_track_update(void *t, unsigned now, int force) {
+    unsigned key = t ? tp_track_key(t) : 0;
+    const char *s;
+    /* Compare quality against the last observed track, but the file against the one on screen.
+     * A redraw, another cue in the same file or returning to the displayed song needs no wait. */
+    if (key != tp.q_key || !tp.q_seen) {
+        struct tp_q q;
+        unsigned file = t ? cc_fnv(FNV_SEED, cc_str(t, REC_PATH)) | 1u : 0;
+        tp.t_key = tp.q_seen && file && tp.p_hash && file != tp.p_hash ? now | !now : 0;
+        tp.q_rate = -2, tp.tried = -1;
+        tp_quality(t, 1, &q);
+        tp.o_rate = q.rate, tp.o_bits = q.bits, tp.o_name = q.name, tp.o_br = q.br;
+        tp.unsure = 1, tp.q_key = key, tp.q_seen = 1;
+    }
+    /* Commit text and time together once the player's record catches up. */
+    tp_look(t, now, key != tp.key && t && !force);
+    if (key == tp.key) return TRACK_SAME;
+    if (t && !force && tp.t_key) return TRACK_HELD;
+    tp.key = key;
+    tp.under_t = 0;
+    tp.p_hash = t ? cc_fnv(FNV_SEED, cc_str(t, REC_PATH)) | 1u : 0;
+    s = t ? cc_str(t, REC_TITLE) : "";
+    if (t && !*s) s = cc_str(t, REC_NAME);
+    tp_copy(tp.title, sizeof tp.title, t ? s : TR("Not Playing"));
+    tp_copy(tp.artist, sizeof tp.artist, t ? cc_str(t, REC_ARTIST) : "");
+    tp_copy(tp.album, sizeof tp.album, t ? cc_str(t, REC_ALBUM) : "");
+    tp.pending |= 1u << F_TITLE | 1u << F_ARTIST | 1u << F_ALBUM | 1u << F_STATUS;
+    tp.pos = -1;
+    return TRACK_CHANGED;
+}
+
+/* Keep the outgoing frame only for a crossfade. A finger already on the page owns the deck.
+ * Low memory falls back to drawing in place. A failed shell load leaves the old frame intact. */
+static int tp_swap_prepare(int animate, int paper) {
+    int theme = tp.swap_theme, loaded = 0;
+    unsigned *frame;
+    tp.swap_theme = -1;
+    if (paper && theme < 0) theme = tp.theme;
+    if (theme < 0 && !tp.due) return 0;
+    if (animate && !tp.touch && !tp.deck) {
+        frame = (unsigned *)calloc((unsigned)TP_H * TP_W, 4);
+        if (frame) tp.previous = tp.frame, tp.frame = frame;
+    }
+    if (theme >= 0) {
+        loaded = tp_theme_load(theme);
+        if (!loaded && theme != tp.theme) tp.tried = theme;
+        if (loaded && paper) tp.cover = 0, tp.due = 0, tp.hd_settle = 0;
+    }
+    if (!loaded && !tp.due) {
+        if (tp.previous) free(tp.frame), tp.frame = tp.previous, tp.previous = (unsigned *)0;
+        return 0;
+    }
+    if (tp.due) tp_wash(tp.base), tp.due = 0;
+    return 1;
+}
 
 /* One look at everything: updates the state, draws reels, marks and rotated text into the frame, and invalidates. */
 static int tp_update(int force) {
     void *t = cc_playing();
     int pos = 0, len = 0, charging, batt, vol, playing = mclGetPlayStatus() == 2, mode = mclGetPlayMode(),
         repeat = mode == MODE_REPEAT_ONE || mode == MODE_REPEAT_ALL;
-    int rs, rt, k, all = 0, hubs = 0, marks = 0, held = 0, came = 0,
-                   wash = tp.due; /* the last look read a cover: its wash is this look's */
-    unsigned *staging_old = (unsigned *)0;
-    unsigned key = t ? tp_track_key(t) : 0, now = time_now_ms(), dt = now - tp.t_last;
+    int rs, rt, track, all = 0, hubs = 0, marks = 0, paper = 0, wash = tp.due;
+    unsigned now = time_now_ms(), dt = now - tp.t_last;
     long secs = time((long *)0);
     const int *tm = secs > 1577836800L ? localtime(&secs) : (const int *)0;
     int hh = tm ? tm[2] : 0, mm = tm ? tm[1] : 0;
@@ -1427,88 +1455,27 @@ static int tp_update(int force) {
     if (pos < 0) pos = 0;
     if (pos > len) pos = len;
     if (len > 65535) len = 65535, pos = pos > len ? len : pos;
-    /* Another track than the one the quality is for (tp.q_key, not the track shown: a full redraw forgets tp.key and is no change, and a held track that is left for the one
-     * shown again is a change, which ends its wait): the page's first look asks the player at once, a change waits (and holds the page, below), unless it is the same file as
-     * the track shown (the next track of a CUE image, or the shown track itself come back: the same stream). Either way the record as it is now may be the last track's (the
-     * page may open, or come back to the front, right after a change), so it is kept to tell this track's from. Its position and length are not taken here: the record may
-     * already be the new track's, and the ones to compare with are the last track's (tp.r_pos, tp.r_len: tp_look keeps them while nothing is held). The file compared is the
-     * one of the track shown (tp.p_hash), not of a track skipped while held. */
-    if (key != tp.q_key || !tp.q_seen) {
-        struct tp_q q;
-        unsigned file = t ? cc_fnv(FNV_SEED, cc_str(t, REC_PATH)) | 1u : 0;
-        tp.t_key = tp.q_seen && file && tp.p_hash && file != tp.p_hash ? now | !now : 0;
-        tp.q_rate = -2, tp.tried = -1;
-        tp_quality(t, 1, &q);
-        tp.o_rate = q.rate, tp.o_bits = q.bits, tp.o_name = q.name, tp.o_br = q.br;
-        tp.unsure = 1, tp.q_key = key, tp.q_seen = 1;
-    }
-    /* A change of track while a track plays is one event: the texts, the position, the format, the sticker and the tape stay as they were until the player's record is the new
-     * track's, and all change in that update (tp_look). Not held: the first look, a full redraw, the same file, nothing playing. */
-    k = tp_look(t, now, key != tp.key && t && !force);
-    held = key != tp.key && t && !force && tp.t_key;
-    if (key != tp.key && !held) {
-        const char *s;
-        tp.key = key;
-        tp.under_t = 0;
-        tp.p_hash = t ? cc_fnv(FNV_SEED, cc_str(t, REC_PATH)) | 1u : 0;
-        s = t ? cc_str(t, REC_TITLE) : "";
-        if (t && !*s) s = cc_str(t, REC_NAME);
-        tp_copy(tp.title, sizeof tp.title, t ? s : TR("Not Playing"));
-        tp_copy(tp.artist, sizeof tp.artist, t ? cc_str(t, REC_ARTIST) : "");
-        tp_copy(tp.album, sizeof tp.album, t ? cc_str(t, REC_ALBUM) : "");
-        tp.pending |= 1u << F_TITLE | 1u << F_ARTIST | 1u << F_ALBUM | 1u << F_STATUS;
-        tp.pos = -1;
-        k |= tp_cover(t, 1);
-        came = 1;
-    } else if (held)
-        pos = tp.pos, len = tp.len; /* the time and the packs stay too (the hubs go on turning) */
+    track = tp_track_update(t, now, force);
+    if (track == TRACK_CHANGED)
+        paper = tp_cover(t, 1);
+    else if (track == TRACK_HELD)
+        pos = tp.pos, len = tp.len;
     else if (tp.art.settle > 0 && (int)(now - tp.cover_t) >= 0) {
         tp.cover_t = now + NP_ART_MS;
-        if (np_art_settle(&tp.art, t) || tp.art.settle <= 0) k |= tp_cover(t, 0);
+        if (np_art_settle(&tp.art, t) || tp.art.settle <= 0) paper = tp_cover(t, 0);
     }
-    /* Look 1 read a new cover: return so Look 2 stages the washed cassette into tp.next before ejecting (bounds per-tick work). */
-    if (!force && tp.due && !wash && !(k & 1)) return tp_flush();
-    /* Stage a cover or Auto-tape change into tp.next BEFORE ejecting the old cassette, so the top-of-swap switch is 0 ms. */
-    if (!force && tp.first_done && tp.resumed && !tp.deck && !tp.next && (wash || tp.swap_theme >= 0)) {
-        unsigned *nf = (unsigned *)calloc((unsigned)TP_H * TP_W, 4);
-        int loaded = 0;
-        if (nf) {
-            staging_old = tp.frame;
-            tp.frame = nf;
-        }
-        if (tp.swap_theme >= 0) {
-            int th = tp.swap_theme;
-            tp.swap_theme = -1;
-            if (tp_theme_load(th))
-                loaded = 1, k |= 1;
-            else if (th != tp.theme)
-                tp.tried = th;
-        }
-        if (staging_old && !loaded && !tp.due) {
-            /* Nothing actually swapped (e.g. missing tape shell): update text/badge in place instead of ejecting. */
-            free(nf);
-            tp.frame = staging_old;
-            staging_old = (unsigned *)0;
-        } else if (staging_old) {
-            k |= 1;
-        }
-    } else if (tp.swap_theme >= 0) {
-        int th = tp.swap_theme;
-        tp.swap_theme = -1;
-        if (tp_theme_load(th))
-            k |= 1;
-        else if (th != tp.theme)
-            tp.tried = th;
-    }
-    if (!held && !tp.due && !staging_old && tp_hd_poll(t, now))
-        all = marks = 1, tp.pending |= 1u << F_BIG | 1u << F_ALBUM | 1u << F_TIMES;
-    if (came && tp.sw == SW_OUT && !staging_old) tp_arrive();
-    if (wash) k |= 2;
-    if (k) { /* another cover or another tape: the frame is the new shell, everything on it is drawn again */
-        if (tp.due) tp_wash(tp.base), tp.due = 0;
+    /* Split a new cover's decode and redraw across ticks, except on the first frame. */
+    if (!force && tp.due && !wash) return tp_flush();
+    if (tp_swap_prepare(!force, paper)) {
         force = 1;
         tp.rs = -1;
-        if (!staging_old) tp_dirty(0, 0, TP_W, TP_H);
+        /* A replacement shell carries its own text, even when drawn in place without a spare frame. */
+        if (tp.sw != SW_DRAG) tp.sw = SW_NONE, tp.off = 0;
+        if (!tp.previous) tp_dirty(0, 0, TP_W, TP_H);
+    } else {
+        if (track != TRACK_HELD && tp_hd_poll(t, now))
+            all = marks = 1, tp.pending |= 1u << F_BIG | 1u << F_ALBUM | 1u << F_TIMES;
+        if (track == TRACK_CHANGED && tp.sw == SW_OUT) tp_arrive();
     }
     if (pos != tp.pos || len != tp.len) {
         tp.pos = pos, tp.len = len;
@@ -1527,7 +1494,7 @@ static int tp_update(int force) {
     tp_radii(pos, len, &rs, &rt);
     if (tp.rs < 0 || rs - tp.rs >= 4 || tp.rs - rs >= 4 || rt - tp.rt >= 4 || tp.rt - rt >= 4)
         tp.rs = rs, tp.rt = rt, all = 1;
-    if (playing && !tp.sw && !staging_old) {
+    if (playing && !tp.sw && !tp.previous) {
         int adv = (int)dt * TP_SPIN_MS;
         if (tp.ramp_t) {
             unsigned r_ms = now - tp.ramp_t;
@@ -1540,13 +1507,11 @@ static int tp_update(int force) {
     }
     if (all || hubs) tp_reels(all);
     if (marks) tp_marks(7);
-    if (staging_old) tp.sw = SW_NONE, tp.off = 0; /* a swipe ends: the new cassette has its text in place */
     tp_draw_text();
-    if (staging_old) {
-        tp.next = staging_old;
+    if (tp.previous) {
         tp.lv.frame = tp.frame;
         tp.dx0 = tp.dy0 = tp.dx1 = tp.dy1 = 0;
-        tp_deck_start(DK_SWAP, 0);
+        tp_deck_start(DK_SWAP);
         return 1;
     }
     return tp_flush();
@@ -1589,26 +1554,28 @@ static void tp_slide(unsigned now) {
     }
 }
 
-static void tp_let_go(void) { /* the finger's hold on the text ends: it goes back */
-    if (tp.sw == SW_DRAG) tp.sw = SW_BACK, tp.sw_from = tp.off, tp.sw_t = tp.sw_last = time_now_ms();
+static void tp_swipe_start(int state, unsigned now) {
+    tp.sw = state;
+    tp.sw_from = tp.off;
+    tp.sw_t = tp.sw_last = now;
 }
 
 static void tp_still(void) { /* nothing on the move, the text in its place */
     if (tp.sw) tp.sw = SW_NONE, tp_shift(0, 0);
 }
 
-static void tp_drag(int dx, int dy) {
-    int off;
-    if (tp.sw != SW_DRAG) {
-        if (tp.sw == SW_OUT || m1_abs(dx) < TP_TAP_PX || 2 * m1_abs(dx) <= 3 * m1_abs(dy)) return;
-        if (dx > 0 ? tp.sx < TP_PULL_X : tp.sx >= TP_HOME_X) return;
-        if (!cc_playing() || mb_radio_active()) return; /* nothing to skip to */
-        tp.sw = SW_DRAG;
-    }
-    off = dx > TP_TAP_PX ? dx - TP_TAP_PX : dx < -TP_TAP_PX ? dx + TP_TAP_PX : 0;
-    if (off > TP_SLIDE) off = TP_SLIDE;
-    if (off < -TP_SLIDE) off = -TP_SLIDE;
-    tp_shift(off, (tp.off - off) * TP_PULL_PX);
+static int tp_horizontal(int dx, int dy) {
+    if (tp.sw == SW_OUT || m1_abs(dx) < TP_TAP_PX || 2 * m1_abs(dx) <= 3 * m1_abs(dy)) return 0;
+    if (dx > 0 ? tp.sx < TP_PULL_X : tp.sx >= TP_HOME_X) return 0;
+    return cc_playing() && !mb_radio_active();
+}
+
+static int tp_vertical(int dx, int dy) { return dy >= TP_TAP_PX && 2 * dy > 3 * m1_abs(dx); }
+
+static int tp_distance(int d, int limit) {
+    if (d <= TP_TAP_PX) return 0;
+    d -= TP_TAP_PX;
+    return d > limit ? limit : d;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1629,17 +1596,18 @@ static void tp_bind_under(void) {
 static int tp_under_sync(int force) {
     unsigned now = time_now_ms();
     void *t = cc_playing();
-    int r;
-    if (tp.key == ~0u || tp.key == tp.under_key) {
-        tp.under_t = 0;
-        return 0;
-    }
-    if (!t) return 0;
+    int ready, r;
+    if (!t || tp.key == ~0u || (tp.key == tp.under_key && !tp.under_pending)) return 0;
+    ready = np_cover_parsed(cc_str(t, REC_PATH));
+    if (tp.key == tp.under_key && !ready) return 0; /* already drew the temporary frame */
     if (!tp.under_t) tp.under_t = now | !now;
-    if (!force && now - tp.under_t < TP_UNDER_MS && !np_cover_parsed(cc_str(t, REC_PATH))) return 0;
+    if (!force && !ready && now - tp.under_t < TP_UNDER_MS) return 0;
     r = lvh_under_refresh();
-    if (r) tp.under_key = tp.key, tp.under_t = 0;
-    if (r <= 0) return 0;
+    if (!r) return 0;
+    tp.under_key = tp.key;
+    tp.under_pending = r > 0 && !ready;
+    tp.under_t = 0;
+    if (r < 0) return 0;
     tp_bind_under();
     if (tp.t_last) {
         unsigned ts = time_now_ms();
@@ -1648,201 +1616,134 @@ static int tp_under_sync(int force) {
     return 1;
 }
 
-static void tp_deck_start(int kind, int start_now) {
-    tp.deck = kind;
-    tp.deck_started = start_now;
-    tp.deck_t = start_now ? time_now_ms() : 0;
-    tp.lv.bg = tp_bg_rgb();
-    tp.lv.oy = 0;
-    tp.lv.fade_from = (const unsigned *)0;
-    tp.lv.fade_opa = 0;
-    if (kind == DK_IN) {
-        tp.lv.ox = -TP_DECK_DIST;
-        tp.lv.show_under = 1;
-        tp.lv.under_dim = 0;
-    } else if (kind == DK_EJECT_CLOSE) {
-        tp.lv.ox = 0;
-        tp.lv.show_under = 0;
-        tp.lv.under_dim = 0;
-        tp.ramp_t = 0;
-    } else if (kind == DK_SWAP) {
-        tp.lv.ox = 0;
-        tp.lv.show_under = 0;
-        tp.lv.under_dim = 0;
-        tp.lv.fade_from = tp.next;
-        tp.lv.fade_opa = 0;
-    }
-    lvpix_dirty(0, 0, TP_H, TP_W);
+/* The exposed part of Now Playing brightens as the cassette slides away.
+ * A positive offset is the small bounce against the deck, with no page behind it. */
+static void tp_deck_position(int ox, int reveal) {
+    tp.lv.ox = (short)ox;
+    tp.lv.show_under = reveal;
+    tp.lv.under_dim = reveal ? (unsigned char)((TP_DECK_DIST + ox) * 176 / TP_DECK_DIST) : 0;
+    lvpix_full();
 }
 
+static void tp_deck_start(int kind) {
+    tp.deck = kind;
+    tp.deck_started = kind == DK_EJECT_CLOSE && tp.key == tp.under_key && !tp.under_pending;
+    tp.deck_t = tp.deck_started ? time_now_ms() : 0;
+    tp.lv.bg = tp_bg_rgb();
+    if (kind == DK_SWAP) tp.lv.fade_from = tp.previous;
+    if (kind == DK_EJECT_CLOSE) tp.ramp_t = 0;
+    tp_deck_position(kind == DK_IN ? -TP_DECK_DIST : 0, kind == DK_IN);
+}
+
+static void tp_drag_end(int pull) {
+    int dur = TP_DECK_DRAG_OUT_MS * (TP_DECK_DIST - pull) / TP_DECK_DIST;
+    tp.deck_from = tp.lv.ox;
+    tp.deck_dur = dur < 100 ? 100 : dur;
+    tp.deck = pull >= TP_SWIPE_PX ? DK_DRAG_OUT : DK_DRAG_BACK;
+    tp.deck_started = 1;
+    tp.deck_t = time_now_ms();
+    tp.lv.bg = tp_bg_rgb();
+    tp_deck_position(tp.deck_from, 1);
+}
+
+/* Completion and interruption release the same resources. */
 static void tp_deck_snap(void) {
-    int was = tp.deck;
-    if (!was) return;
+    int close = tp.deck == DK_EJECT_CLOSE || tp.deck == DK_DRAG_OUT;
+    if (!tp.deck) return;
     tp.deck = DK_NONE;
     tp.deck_started = 0;
-    tp.lv.ox = tp.lv.oy = 0;
-    tp.lv.show_under = 0;
-    tp.lv.under_dim = 0;
     tp.lv.fade_from = (const unsigned *)0;
     tp.lv.fade_opa = 0;
-    if (was == DK_EJECT_CLOSE || was == DK_DRAG_OUT) {
-        lvh_back();
-        return;
-    }
-    if (was == DK_SWAP && tp.next) {
-        free(tp.next);
-        tp.next = (unsigned *)0;
-    }
-    lvpix_dirty(0, 0, TP_H, TP_W);
+    if (tp.previous) free(tp.previous), tp.previous = (unsigned *)0;
+    tp_deck_position(close ? -TP_DECK_DIST : 0, close);
+    if (close) lvh_back();
+}
+
+/* Fractions in 1/256. */
+static unsigned tp_smooth(unsigned u) { return ((u * u >> 8) * (768u - 2u * u)) >> 8; }
+
+static int tp_dip(unsigned elapsed, unsigned duration) {
+    unsigned u = elapsed * 256u / duration;
+    return (int)((4u * u * (256u - u)) >> 14);
 }
 
 static int tp_deck_step(unsigned now) {
-    unsigned dt;
+    unsigned dt, u, p;
     if (tp.deck == DK_DRAG) return 1;
     if (!tp.deck_started) {
         if (tp.deck == DK_EJECT_CLOSE && tp_under_sync(1)) now = time_now_ms();
         tp.deck_started = 1;
         tp.deck_t = now;
-        lvpix_dirty(0, 0, TP_H, TP_W);
+        lvpix_full();
         return 1;
     }
     dt = now - tp.deck_t;
-    if (tp.deck == DK_IN) {
+    switch (tp.deck) {
+    case DK_IN:
         if (dt < TP_DECK_IN_MS) {
-            unsigned u = dt * 256u / TP_DECK_IN_MS;
-            unsigned sm = ((u * u >> 8) * (768u - 2u * u)) >> 8;
-            unsigned p = (sm * 205u + u * 51u) >> 8;
-            tp.lv.ox = (short)(-(int)(TP_DECK_DIST - (TP_DECK_DIST * p >> 8)));
-            tp.lv.show_under = 1;
-            tp.lv.under_dim = (unsigned char)((p * 176u) >> 8);
-            lvpix_dirty(0, 0, TP_H, TP_W);
+            u = dt * 256u / TP_DECK_IN_MS;
+            p = (tp_smooth(u) * 205u + u * 51u) >> 8;
+            tp_deck_position((int)(TP_DECK_DIST * p >> 8) - TP_DECK_DIST, 1);
             return 1;
         }
         if (dt < TP_DECK_IN_MS + TP_DECK_BOUNCE_MS) {
-            unsigned b = (dt - TP_DECK_IN_MS) * 256u / TP_DECK_BOUNCE_MS;
-            unsigned dip = (4u * b * (256u - b)) >> 14;
-            tp.lv.ox = (short)dip;
-            tp.lv.show_under = 0;
-            tp.lv.under_dim = 0;
-            lvpix_dirty(0, 0, TP_H, TP_W);
+            tp_deck_position(tp_dip(dt - TP_DECK_IN_MS, TP_DECK_BOUNCE_MS), 0);
             return 1;
         }
-        tp.deck = DK_NONE;
-        tp.lv.ox = 0;
-        tp.lv.show_under = 0;
-        tp.lv.under_dim = 0;
-        tp.t_last = now | !now;
         tp.ramp_t = now | !now;
-        lvpix_dirty(0, 0, TP_H, TP_W);
-        return 0;
-    }
-    if (tp.deck == DK_EJECT_CLOSE) {
+        break;
+    case DK_EJECT_CLOSE:
         if (dt < 50u) {
-            unsigned b = dt * 256u / 50u;
-            unsigned dip = (4u * b * (256u - b)) >> 14;
-            tp.lv.ox = (short)dip;
-            tp.lv.show_under = 0;
-            tp.lv.under_dim = 0;
-            lvpix_dirty(0, 0, TP_H, TP_W);
+            tp_deck_position(tp_dip(dt, 50u), 0);
             return 1;
         }
         if (dt < TP_DECK_OUT_MS) {
-            unsigned u = (dt - 50u) * 256u / (TP_DECK_OUT_MS - 50u);
-            unsigned p = (u * u) >> 8;
-            tp.lv.ox = (short)(-(int)(TP_DECK_DIST * p >> 8));
-            tp.lv.show_under = 1;
-            tp.lv.under_dim = (unsigned char)(((256u - p) * 176u) >> 8);
-            lvpix_dirty(0, 0, TP_H, TP_W);
+            u = (dt - 50u) * 256u / (TP_DECK_OUT_MS - 50u);
+            tp_deck_position(-(int)(TP_DECK_DIST * (u * u >> 8) >> 8), 1);
             return 1;
         }
-        tp.deck = DK_NONE;
-        tp.lv.ox = -TP_DECK_DIST;
-        tp.lv.show_under = 1;
-        tp.lv.under_dim = 0;
-        lvpix_dirty(0, 0, TP_H, TP_W);
-        lvh_back();
-        return 0;
-    }
-    if (tp.deck == DK_DRAG_OUT) {
+        break;
+    case DK_DRAG_OUT:
         if (dt < (unsigned)tp.deck_dur) {
-            unsigned u = dt * 256u / (unsigned)tp.deck_dur;
-            unsigned p = 256u - (((256u - u) * (256u - u)) >> 8);
-            int ox = tp.deck_from + ((-TP_DECK_DIST - tp.deck_from) * (int)p >> 8);
-            int pull = ox < 0 ? -ox : 0;
-            tp.lv.ox = (short)ox;
-            tp.lv.show_under = 1;
-            tp.lv.under_dim = (unsigned char)(((TP_DECK_DIST - pull) * 176) / TP_DECK_DIST);
-            lvpix_dirty(0, 0, TP_H, TP_W);
+            u = 256u - dt * 256u / (unsigned)tp.deck_dur;
+            p = 256u - (u * u >> 8);
+            tp_deck_position(tp.deck_from + ((-TP_DECK_DIST - tp.deck_from) * (int)p >> 8), 1);
             return 1;
         }
-        tp.deck = DK_NONE;
-        tp.lv.ox = -TP_DECK_DIST;
-        tp.lv.show_under = 1;
-        tp.lv.under_dim = 0;
-        lvpix_dirty(0, 0, TP_H, TP_W);
-        lvh_back();
-        return 0;
-    }
-    if (tp.deck == DK_DRAG_BACK) {
+        break;
+    case DK_DRAG_BACK:
         if (dt < TP_DECK_BACK_MS) {
-            unsigned u = (TP_DECK_BACK_MS - dt) * 256u / TP_DECK_BACK_MS;
-            int ox = (tp.deck_from * (int)((u * u) >> 8)) >> 8;
-            int pull = ox < 0 ? -ox : 0;
-            tp.lv.ox = (short)ox;
-            tp.lv.show_under = 1;
-            tp.lv.under_dim = (unsigned char)(((TP_DECK_DIST - pull) * 176) / TP_DECK_DIST);
-            lvpix_dirty(0, 0, TP_H, TP_W);
+            u = (TP_DECK_BACK_MS - dt) * 256u / TP_DECK_BACK_MS;
+            tp_deck_position(tp.deck_from * (int)(u * u >> 8) >> 8, 1);
             return 1;
         }
-        tp.deck = DK_NONE;
-        tp.lv.ox = 0;
-        tp.lv.show_under = 0;
-        tp.lv.under_dim = 0;
-        tp.t_last = now | !now;
-        lvpix_dirty(0, 0, TP_H, TP_W);
-        return 0;
-    }
-    /* DK_SWAP: smooth 220 ms crossfade from old cassette (tp.next) to new cassette (tp.frame) */
-    if (dt < TP_DECK_SWAP_MS) {
-        unsigned u = dt * 256u / TP_DECK_SWAP_MS;
-        unsigned p = ((u * u >> 8) * (768u - 2u * u)) >> 8;
-        tp.lv.ox = 0;
-        tp.lv.show_under = 0;
-        tp.lv.under_dim = 0;
-        tp.lv.fade_from = tp.next;
-        tp.lv.fade_opa = (unsigned char)(p > 255u ? 255u : p);
-        lvpix_dirty(0, 0, TP_H, TP_W);
-        return 1;
-    }
-    tp.deck = DK_NONE;
-    tp.lv.ox = 0;
-    tp.lv.show_under = 0;
-    tp.lv.under_dim = 0;
-    tp.lv.fade_from = (const unsigned *)0;
-    tp.lv.fade_opa = 0;
-    if (tp.next) {
-        free(tp.next);
-        tp.next = (unsigned *)0;
+        break;
+    case DK_SWAP:
+        if (dt < TP_DECK_SWAP_MS) {
+            p = tp_smooth(dt * 256u / TP_DECK_SWAP_MS);
+            tp.lv.fade_opa = (unsigned char)(p > 255u ? 255u : p);
+            lvpix_full();
+            return 1;
+        }
+        break;
     }
     tp.t_last = now | !now;
-    lvpix_dirty(0, 0, TP_H, TP_W);
+    tp_deck_snap();
     return 0;
 }
 
 /* ---------------------------------------------------------------------------
  * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
  */
-static void tp_release(void) { /* the touch is over (or never was): the close screw, text and drag are let go */
-    int was = tp.pressed;
-    tp_let_go();
-    if (tp.deck == DK_DRAG) {
-        tp.deck = DK_DRAG_BACK;
-        tp.deck_started = 1;
-        tp.deck_from = tp.lv.ox;
-        tp.deck_t = time_now_ms();
+static void tp_release(void) {
+    if (tp.sw == SW_DRAG) tp_swipe_start(SW_BACK, time_now_ms());
+    if (tp.deck == DK_DRAG) tp_drag_end(0);
+    if (tp.pressed && tp.frame) {
+        tp.pressed = 0;
+        tp_marks(4);
+        tp_flush();
     }
-    tp.touch = tp.pressed = 0;
-    if (was && tp.frame) tp_marks(4), tp_flush();
+    tp.touch = 0;
 }
 
 static int tp_in_close(int x, int y) {
@@ -1851,90 +1752,66 @@ static int tp_in_close(int x, int y) {
 
 static unsigned tp_next_ms __attribute__((section(".scratch")));
 
-static void tp_act(int what, int arg) {
-    int px = (short)(arg & 0xffff), py = (short)((arg >> 16) & 0xffff);
-    int x = py, y = TP_H - 1 - px; /* portrait to landscape (x, y) = (row, 319 - column) */
-    if (!tp.win) return;
-    if (tp.deck == DK_EJECT_CLOSE || tp.deck == DK_DRAG_OUT) return;
-    if (what == LVPIX_DOWN) {
-        if (tp.deck == DK_IN || tp.deck == DK_DRAG_BACK || tp.deck == DK_SWAP) tp_deck_snap();
-        tp_release();
-        tp.touch = 1, tp.sx = x, tp.sy = y;
-        if (tp_in_close(x, y)) tp.pressed = 1, tp_marks(4), tp_flush();
-    } else if (what == LVPIX_MOVE && tp.touch) {
-        if (!tp.pressed) {
-            int dx = x - tp.sx, dy = y - tp.sy;
-            if (tp.deck == DK_DRAG || (tp.sw != SW_DRAG && dy >= TP_TAP_PX && 2 * dy > 3 * m1_abs(dx))) {
-                int pull = dy > TP_TAP_PX ? dy - TP_TAP_PX : 0;
-                if (pull > TP_DECK_DIST) pull = TP_DECK_DIST;
-                if (tp.deck != DK_DRAG) tp_still(), tp.deck = DK_DRAG, tp.ramp_t = 0;
-                tp.lv.bg = tp_bg_rgb();
-                tp.lv.ox = (short)(-pull);
-                tp.lv.show_under = 1;
-                tp.lv.under_dim = (unsigned char)(((TP_DECK_DIST - pull) * 176) / TP_DECK_DIST);
-                lvpix_dirty(0, 0, TP_H, TP_W);
-            } else {
-                tp_drag(dx, dy);
-            }
+static void tp_move(int dx, int dy) {
+    if (tp.deck == DK_DRAG || (tp.sw != SW_DRAG && tp_vertical(dx, dy))) {
+        if (tp.deck != DK_DRAG) {
+            tp_still();
+            tp.deck = DK_DRAG;
+            tp.ramp_t = 0;
+            tp.lv.bg = tp_bg_rgb();
         }
-    } else if (what == LVPIX_UP && tp.touch) {
-        int dx = x - tp.sx, dy = y - tp.sy, close = tp.pressed, swiped = tp.sw == SW_DRAG;
-        int dragged = tp.deck == DK_DRAG;
-        int can_hswipe = !swiped && !close && tp.sw != SW_OUT && 2 * m1_abs(dx) > 3 * m1_abs(dy) &&
-                         !(dx > 0 ? tp.sx < TP_PULL_X : tp.sx >= TP_HOME_X) && cc_playing() && !mb_radio_active();
-        if (dragged) {
-            int pull = dy > TP_TAP_PX ? dy - TP_TAP_PX : 0;
-            if (pull > TP_DECK_DIST) pull = TP_DECK_DIST;
-            tp.touch = tp.pressed = 0;
-            if (pull >= TP_SWIPE_PX && 2 * dy > 3 * m1_abs(dx)) {
-                int dur = TP_DECK_DRAG_OUT_MS * (TP_DECK_DIST - pull) / TP_DECK_DIST;
-                tp.deck = DK_DRAG_OUT;
-                tp.deck_started = 1;
-                tp.deck_from = tp.lv.ox;
-                tp.deck_dur = dur < 100 ? 100 : dur;
-                tp.deck_t = time_now_ms();
-                lvpix_dirty(0, 0, TP_H, TP_W);
-            } else {
-                tp.deck = DK_DRAG_BACK;
-                tp.deck_started = 1;
-                tp.deck_from = tp.lv.ox;
-                tp.deck_t = time_now_ms();
-                lvpix_dirty(0, 0, TP_H, TP_W);
-            }
+        tp_deck_position(-tp_distance(dy, TP_DECK_DIST), 1);
+    } else if (tp.sw == SW_DRAG || tp_horizontal(dx, dy)) {
+        int off = tp_distance(m1_abs(dx), TP_SLIDE);
+        if (dx < 0) off = -off;
+        tp.sw = SW_DRAG;
+        tp_shift(off, (tp.off - off) * TP_PULL_PX);
+    }
+}
+
+static void tp_lift(int x, int y) {
+    int dx = x - tp.sx, dy = y - tp.sy, swiped = tp.sw == SW_DRAG;
+    int pull = tp_vertical(dx, dy) ? tp_distance(dy, TP_DECK_DIST) : 0;
+    if (tp.pressed) {
+        tp_release();
+        if (tp_in_close(x, y)) tp_deck_start(DK_EJECT_CLOSE);
+        return;
+    }
+    tp.touch = 0;
+    if (tp.deck == DK_DRAG || (!swiped && pull >= TP_SWIPE_PX)) {
+        tp_still();
+        tp_drag_end(pull);
+    } else if (tp_distance(m1_abs(dx), TP_SLIDE) >= TP_SWIPE_PX && tp_horizontal(dx, dy)) {
+        unsigned ev[4] = {0, 0, time_now_ms(), 0}; /* stock reads the click time */
+        tp_swipe_start(SW_OUT, ev[2]);
+        tp.dir = dx < 0 ? 1 : -1;
+        (tp.dir > 0 ? next_quick_click : prev_quick_click)(ev, 0);
+        tp_next_ms = ev[2];
+    } else if (swiped) {
+        tp_swipe_start(SW_BACK, time_now_ms());
+    } else if (m1_abs(dx) < TP_TAP_PX && m1_abs(dy) < TP_TAP_PX) {
+        if (tp.idle) {
+            tp_deck_start(DK_EJECT_CLOSE);
             return;
         }
+        playpause_quick_click();
+        tp_update(0);
+        tp_next_ms = time_now_ms() + (tp.playing ? TP_PLAY_MS : TP_IDLE_MS);
+    }
+}
+
+static void tp_act(int what, int arg) {
+    int x = (short)(arg >> 16), y = TP_H - 1 - (short)arg; /* portrait to landscape */
+    if (!tp.win || tp.deck == DK_EJECT_CLOSE || tp.deck == DK_DRAG_OUT) return;
+    if (what == LVPIX_DOWN) {
         tp_release();
-        if (swiped || (can_hswipe && m1_abs(dx) >= TP_TAP_PX + TP_SWIPE_PX)) {
-            unsigned ev[4] = {0, 0, time_now_ms(), 0}; /* a click event: stock reads its time */
-            int off = dx > TP_TAP_PX ? dx - TP_TAP_PX : dx < -TP_TAP_PX ? dx + TP_TAP_PX : 0;
-            if (off > TP_SLIDE) off = TP_SLIDE;
-            if (off < -TP_SLIDE) off = -TP_SLIDE;
-            if (m1_abs(off) < TP_SWIPE_PX) return;
-            tp.sw = SW_OUT, tp.dir = off < 0 ? 1 : -1;
-            (tp.dir > 0 ? next_quick_click : prev_quick_click)(ev, 0);
-            tp_next_ms = ev[2];
-        } else if (close) { /* began on the screw: ends on it, ejects and closes; the finger left it, nothing */
-            if (tp_in_close(x, y)) tp_deck_start(DK_EJECT_CLOSE, tp.key == tp.under_key);
-        } else if (dy >= TP_TAP_PX + TP_SWIPE_PX && 2 * dy > 3 * m1_abs(dx)) {
-            int pull = dy - TP_TAP_PX;
-            int dur = TP_DECK_DRAG_OUT_MS * (TP_DECK_DIST - (pull > TP_DECK_DIST ? TP_DECK_DIST : pull)) / TP_DECK_DIST;
-            tp.deck = DK_DRAG_OUT;
-            tp.deck_started = 1;
-            tp.deck_from = 0;
-            tp.deck_dur = dur < 100 ? 100 : dur;
-            tp.deck_t = time_now_ms();
-            tp.lv.bg = tp_bg_rgb();
-            tp.lv.show_under = 1;
-            lvpix_dirty(0, 0, TP_H, TP_W);
-        } else if ((dx < 0 ? -dx : dx) < TP_TAP_PX && (dy < 0 ? -dy : dy) < TP_TAP_PX) {
-            if (tp.idle) {
-                tp_deck_start(DK_EJECT_CLOSE, tp.key == tp.under_key);
-                return;
-            }
-            playpause_quick_click();
-            tp_update(0);
-            tp_next_ms = time_now_ms() + (tp.playing ? TP_PLAY_MS : TP_IDLE_MS);
-        }
+        tp_deck_snap();
+        tp.touch = 1, tp.sx = x, tp.sy = y;
+        if (tp_in_close(x, y)) tp.pressed = 1, tp_marks(4), tp_flush();
+    } else if (what == LVPIX_MOVE && tp.touch && !tp.pressed) {
+        tp_move(x - tp.sx, y - tp.sy);
+    } else if (what == LVPIX_UP && tp.touch) {
+        tp_lift(x, y);
     } else if (what == LVPIX_ABORT) {
         tp_release();
     }
@@ -1950,12 +1827,9 @@ static int tp_work(void) {
         if (!tp.resumed) {
             tp.under_key = tp.key;
             tp.resumed = 1;
-            tp_deck_start(DK_IN, 0);
+            tp_deck_start(DK_IN);
         } else {
-            tp.lv.ox = tp.lv.oy = 0;
-            tp.lv.show_under = 0;
-            tp.lv.under_dim = 0;
-            lvpix_dirty(0, 0, TP_H, TP_W);
+            tp_deck_position(0, 0);
         }
         tp_next_ms = time_now_ms() + (tp.playing ? TP_PLAY_MS : TP_IDLE_MS);
         return 1;
@@ -1979,14 +1853,16 @@ static int tp_work(void) {
 }
 
 static void tp_dark(void) {
+    tp_release();
     tp_deck_snap();
     tp_still();
     scrobble_note(cc_playing());
 }
 
 static void tp_front(void) {
+    tp_release();
+    if (tp.deck == DK_SWAP || tp.deck == DK_DRAG_BACK) tp_deck_snap();
     tp_still();
-    if (tp.cover && tp.shell_light != (pal_light() != 0)) tp.cover = 0, tp.key = ~0u, tp.hd_fkey = 0;
     tp.first_done = 0;
     tp_next_ms = time_now_ms();
 }
@@ -2019,13 +1895,14 @@ static int tp_begin(void *win) {
     tp.automatic = theme >= TP_THEME_AUTO;
     tp.mat_loaded = -1;
     tp.swap_theme = -1;
-    tp.shell_boost = 256;
     if (theme == TP_THEME_COVER) {
         tp.pic = (unsigned *)calloc(TP_STAMP_SZ * TP_STAMP_SZ + SLABEL_W * STRIP_H, 4); /* NULL: the paper */
-        tp.strip = tp.pic + TP_STAMP_SZ * TP_STAMP_SZ; /* (used only when tp.pic is there) */
-        tp_mat_load(pal_light() != 0);
-        tp.top_pill = m1_asset_rgba(tp.win, "tape_top_pill", TP_TOP_H, TP_TOP_W, 0);
-        tp.hubs_big = m1_asset_rgba(tp.win, "tape_hubs_big", TP_HUB_BIG_PX, TP_HUB_BIG_PX * TP_HUB_BIG_FRAMES, 0);
+        if (tp.pic) {
+            tp.strip = tp.pic + TP_STAMP_SZ * TP_STAMP_SZ;
+            tp_mat_load(pal_light() != 0);
+            tp.top_pill = m1_asset_rgba(tp.win, "tape_top_pill", TP_TOP_H, TP_TOP_W, 0);
+            tp.hubs_big = m1_asset_rgba(tp.win, "tape_hubs_big", TP_HUB_BIG_PX, TP_HUB_BIG_PX * TP_HUB_BIG_FRAMES, 0);
+        }
     }
     if (tp.automatic) { /* the playing track's tape at once (nothing playing: Normal), so the open loads one shell */
         struct tp_q q;

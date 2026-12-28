@@ -1388,17 +1388,22 @@ static int lvh_draw(void) {
     return r;
 }
 
-/* LVGL off the page, with everything that is LVGL's or the touches'. */
-static void lvh_undraw(void) {
+/* Release only the view when lending LVGL to the page underneath for a frame.
+ * The foreground timer stays live and the panel keeps queuing input. */
+static void lvh_drop_view(void) {
     int i;
-    lvh_timer_end();
     lvh_async(0);
     lvh_lstack_clear();
-    if (lvh.panel) close(lvh.panel - 1);
-    lvh.panel = 0;
     lvu_close();
     for (i = 0; i < lvh.npics; ++i) free((void *)lvh.pic[i].px);
     lvh.npics = 0;
+}
+
+static void lvh_undraw(void) {
+    lvh_timer_end();
+    if (lvh.panel) close(lvh.panel - 1);
+    lvh.panel = 0;
+    lvh_drop_view();
 }
 
 /* The page in front becomes lvhs.under[i], with its album's and its player's data, and LVGL is off it. */
@@ -1971,48 +1976,49 @@ void lvh_under_bar(unsigned *rgb, const unsigned **bar_px) {
     if (bar_px && lvhs.under[top].bar_px_on && lvhs.under[top].bar_bmp) *bar_px = lvh_pixels(lvhs.under[top].bar_bmp);
 }
 
-/* Now Playing right under this page as it would come back now: it takes LVGL for one frame, out of sight, and this page has
- * it again. 1 drawn, 0 not now, -1 not a page this can draw. Blocks for as long as Now Playing takes to come back. */
-int lvh_under_refresh(void) {
-    int i = lvhs.n - 1, panel, player, acting = lvhs.acting;
-    unsigned timer;
-    void *keep;
-    if (i < 0 || !lvh.win || !lvh.direct || lvhs.under[i].own) return -1;
-    if (lvh.asleep || lvh.leaving || lvh.slide.on || lvh.fade.on || lvh_tst.on || lvh_vhud.on) return 0;
-    lvh_swap_over(i), player = lvp_on(), lvh_swap_over(i);
-    if (!player) return -1;
-    keep = lvh_alloc(sizeof lvh);
-    if (!keep) return -1;
-    lvhs.acting = 1;
-    timer = lvh.timer, panel = lvh.panel, lvh.panel = 0; /* (it stays open: a touch meanwhile waits in it) */
-    lvh_undraw();
-    lvh.timer = timer, lvh.panel = panel;
-    memcpy(keep, &lvh, sizeof lvh);
-    lvhs.n = i;
+/* With the foreground saved, wake Now Playing for one frame and park it back in the same slot. */
+static int lvh_draw_under(int i) {
     lvh_swap_over(i);
     lvh_unpark(i);
     lvh.asleep = lvh.away = 0;
     if (lvh.page->wake) lvh.page->wake();
-    if (!lvh_draw()) {
-        lvt_wake(), lvp_wake(), lvp_front();
-        if (bitmap_lock_buffer_for_write(lvh.bitmap)) {
-            lvu_refr_now();
-            bitmap_unlock_buffer(lvh.bitmap);
-        }
-        lvp_bar_sync();
-        lvh_park(i, 0);
-    } else { /* no memory: as it was */
+    if (lvh_draw()) {
         lvh_undraw();
         lvh_swap_over(i);
-        player = -1;
+        return -1;
     }
+    lvt_wake(), lvp_wake(), lvp_front();
+    if (bitmap_lock_buffer_for_write(lvh.bitmap)) {
+        lvu_refr_now();
+        bitmap_unlock_buffer(lvh.bitmap);
+    }
+    lvp_bar_sync();
+    lvh_park(i, 0);
+    return 1;
+}
+
+/* Lend LVGL to Now Playing underneath. 1 drawn, 0 busy, -1 unavailable. */
+int lvh_under_refresh(void) {
+    int i = lvhs.n - 1, result, acting = lvhs.acting;
+    void *keep;
+    if (i < 0 || !lvh.win || !lvh.direct || lvhs.under[i].own) return -1;
+    if (lvh.asleep || lvh.leaving || lvh.slide.on || lvh.fade.on || lvh_tst.on || lvh_vhud.on) return 0;
+    lvh_swap_over(i), result = lvp_on(), lvh_swap_over(i);
+    if (!result) return -1;
+    keep = lvh_alloc(sizeof lvh);
+    if (!keep) return -1;
+    lvhs.acting = 1;
+    lvh_drop_view();
+    memcpy(keep, &lvh, sizeof lvh);
+    lvhs.n = i;
+    result = lvh_draw_under(i);
     lvhs.n = i + 1;
     memcpy(&lvh, keep, sizeof lvh);
     lvh_release(keep);
     if (lvh.page->wake) lvh.page->wake();
-    if (lvh_draw()) lvh.asleep = lvh.away = 1; /* (the next tick tries again) */
+    if (lvh_draw()) lvh.asleep = lvh.away = 1; /* the next tick tries again */
     lvhs.acting = acting;
-    return player;
+    return result;
 }
 
 int lvh_own_top(void) { return lvh.win && lvp_over() && m1_is_top(lvh.win); }

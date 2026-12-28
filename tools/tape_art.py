@@ -11,7 +11,7 @@ Layers (the page composes them at run time, patch/tape.c). Shared by every theme
                 direction arrow) but no text, no marks, no tape, no gear rings, no hubs, no scale.
   tape_tex      320 x 480 (RGBA): the grain's amplitude (green) and the knurl's strength (red) the page lays on the shell when it opens (`finish`): tape_shell_* is smooth.
   tape_top      the window overlay (TOP_RECT, turned: 74 x 280, RGBA): the holes' gear rings and lips, the clear window's scale and bevel. Drawn over the tape packs.
-  tape_hubs_*   the reel hub turned in 5 degree steps (6 teeth: 12 frames), each HUB_PX x HUB_PX turned with the picture, stacked: HUB_PX x 12 * HUB_PX, RGBA, in the theme's hub colour.
+  tape_hubs_*   hub cells stacked in 5 degree steps, 24 frames for the classic themes and 12 for Cover.
   tape_marks_*  the label's printed marks, MARK_PX x MARK_PX each, stacked: play, pause, repeat. RGBA, in the theme's band ink.
   tape_screw    the close screw pressed (the top left one), MARK_PX x MARK_PX: darker, its slot turned 45 degrees.
 Text is not in any image: the page draws it with the device font (the glyph alpha blended in turned, as Cover Flow's landscape captions).
@@ -630,20 +630,12 @@ def adaptive_ink(hue128, light):
     }
     return ink, _mix((0xDC, 0xDC, 0xDC), (0xDF, 0xC4, 0x90), w * 180 >> 8)
 
-def cover_style_mode(cells, sys_light=0):
-    """System-theme label & shell lightness (tp_cover_mode): returns (style_light, shell_light, boost).
-    Follows the system Light/Dark theme like Now Playing's ambient backdrop."""
-    _ = cells
-    style_light = 1 if sys_light else 0
-    shell_light = style_light
-    boost = 260 if shell_light else 188
-    return style_light, shell_light, boost
-
-def tint_mat(mat, hue128, shell_light, boost=256):
+def tint_mat(mat, hue128, light):
     """Tint a turned 320 x 480 lossless material frame (R=orig luma, G=neutral luma / pill cov, B=mode/mask, A=255) into a turned 320 x 480 RGB image (tp_tint_mat)."""
     mp = mat.convert('RGBA').load(); out = Image.new('RGB', mat.size); op = out.load()
-    sat = 176 if shell_light else 208
-    p1_sat = 152 if shell_light else 180
+    boost = 260 if light else 188
+    sat = 176 if light else 208
+    p1_sat = 152 if light else 180
     for y in range(mat.height):
         for x in range(mat.width):
             l, g, b, _ = mp[x, y]
@@ -678,14 +670,14 @@ def cover_label(mat, px, strip=None, sys_light=0):
     """The shell tinted by the cover and its label, turned (tp_tint_mat, tp_label): the cover blurred evenly under the text, its sharp strip (`strip`, else print_strip of `px`) behind the reels, the rounded square stamp."""
     strip = strip or print_strip(px)
     small = reduce_cells(px); hue128 = cover_hue(small)
-    style_light, shell_light, boost = cover_style_mode(small, sys_light)
-    _, arr_col = adaptive_ink(hue128, style_light)
+    light = bool(sys_light)
+    _, arr_col = adaptive_ink(hue128, light)
     stamp = reduce_cells(px, STAMP_SZ)
-    out = tint_mat(mat, hue128, shell_light, boost); po = out.load(); mp = mat.convert('RGBA').load()
+    out = tint_mat(mat, hue128, light); po = out.load(); mp = mat.convert('RGBA').load()
     x0, y0, x1, y1 = STYLE_LABEL; lw = x1 - x0
-    tint_ = tuple(min(255, v * (196 if style_light else 64) >> 7) for v in hue128)
-    border_col = _mix((164, 160, 152), tint_, 32) if style_light else _mix((72, 74, 80), tint_, 40)
-    cells = wash_cells(small, style_light); rows = [_cubic(y, y1 - y0) for y in range(y1 - y0)]; base, tint = WASH_BASE[style_light], WASH_TINT[style_light]
+    tint_ = tuple(min(255, v * (196 if light else 64) >> 7) for v in hue128)
+    border_col = _mix((164, 160, 152), tint_, 32) if light else _mix((72, 74, 80), tint_, 40)
+    cells = wash_cells(small, light); rows = [_cubic(y, y1 - y0) for y in range(y1 - y0)]; base, tint = WASH_BASE[light], WASH_TINT[light]
     sx0, sy0, sx1, sy1 = STAMP_X, STAMP_Y, STAMP_X + STAMP_SZ, STAMP_Y + STAMP_SZ
     for x in range(x0, x1):
         cw = _cubic(x - x0, lw); col = [[sum(w * cells[j][i][a] for i, w in cw) >> 10 for a in range(3)] for j in range(WASH_N)]

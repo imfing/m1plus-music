@@ -288,7 +288,7 @@ def number_tests(ctx):
     expect((O['TP_W'], O['TP_H']) == (A.W, A.H) == (480, 320), 'the landscape picture is 480 x 320')
     expect((O['TP_TOP_X'], O['TP_TOP_Y'], O['TP_TOP_X'] + O['TP_TOP_W'], O['TP_TOP_Y'] + O['TP_TOP_H']) == A.TOP_RECT, f'tape_top\'s rectangle {A.TOP_RECT}')
     expect((O['TP_REEL_X0'], O['TP_REEL_X1'], O['TP_REEL_Y']) == (*A.REEL_CX, A.REEL_CY) and O['TP_HOLE_R'] == A.HOLE_R and O['TP_HUB_R'] == A.HUB_R, 'the reels\' places, the hole and the hub')
-    expect((O['TP_PACK_MIN'], O['TP_PACK_MAX'], O['TP_HUB_PX'], O['TP_SPRITES']) == (A.PACK_MIN, A.PACK_MAX, A.HUB_PX, A.SPRITES), 'the tape pack\'s radii, the hub sprite and its 12 frames')
+    expect((O['TP_PACK_MIN'], O['TP_PACK_MAX'], O['TP_HUB_PX'], O['TP_SPRITES']) == (A.PACK_MIN, A.PACK_MAX, A.HUB_PX, A.SPRITES), 'the tape pack\'s radii, the hub sprite and its 24 frames')
     expect((O['TP_CLEAR_X0'], O['TP_CLEAR_Y0'], O['TP_CLEAR_X1'], O['TP_CLEAR_Y1']) == A.CLEAR and O['TP_CLEAR_R'] == 4, f'the clear window {A.CLEAR}, corners 4 px')
     expect(O['TP_MARK_PX'] == A.MARK_PX and [(O['TP_PLAY_X'], O['TP_PLAY_Y'], O['TP_PLAY_X'] + A.MARK_PX, O['TP_PLAY_Y'] + A.MARK_PX),
                                               (O['TP_REPEAT_X'], O['TP_REPEAT_Y'], O['TP_REPEAT_X'] + A.MARK_PX, O['TP_REPEAT_Y'] + A.MARK_PX),
@@ -483,7 +483,7 @@ class Ref:
         if style:
             self.hubs_big = cells('tape_hubs_big', 56, 12)
             small = tape_art.reduce_cells(cover_px(cover))
-            self.style_light, _, _ = tape_art.cover_style_mode(small, sys_light)
+            self.style_light = bool(sys_light)
             self.hue128 = tape_art.cover_hue(small)
             self.style_ink, _ = tape_art.adaptive_ink(self.hue128, self.style_light)
             strip, px, py = tape_art.print_strip(cover_px(cover)), O['TP_PLAY_X'], O['TP_PLAY_CENTER_Y']
@@ -1210,6 +1210,16 @@ def swipe_tests(ctx):
     m.gesture((300, 160), (200, 160)); expect(not m.cmds and m.landscape().tobytes() == before.tobytes(), 'nothing playing: a swipe does nothing')
     m = swiper(font, status=3); before = m.landscape(); m.setword(m.call(PSYMS['rd_list']) - 36, 2)   # RD_PLAYING
     m.gesture((300, 160), (200, 160)); expect(not m.cmds and m.landscape().tobytes() == before.tobytes(), 'the radio is on: a swipe does nothing')
+    # A fast swipe can cross both thresholds in UP alone. Its animation starts at release.
+    m = swiper(font, status=3)
+    m.ptr('down', *px((300, 160)), m.mock_ms + 20)
+    m.ptr('move', *px((295, 160)), m.mock_ms + 10)
+    lift(m, (200, 160))
+    for _ in range(10): m.look(50)
+    m._flush_lv()
+    expect([c[0] for c in m.cmds] == ['next'] and text(m) == bare, 'fast swipe waits for the track just like a held swipe')
+    to_next(m); m.tick(70); m.tick(O['TP_IN_MS'])
+    expect(text(m) == ref_text(m, font, NEXT, 0), 'the new title slides into place after a fast swipe')
     # stock ignored the click: the old text comes back after the wait; a swipe meanwhile is not taken, a tap is
     m = swiper(font); m.gesture((300, 160), (200, 160)); t0 = m.mock_ms
     for _ in range(4): m.tick(40)
@@ -1420,12 +1430,11 @@ TAPES = (   # what plays for each tape under a cover: the machine's track, the p
 
 
 def wash_tests(ctx):
-    """The Cover theme: the shell tinted by the playing track's cover, the cover on the label (tape_art.cover_label, integer for integer), light or dark by the cover itself, whatever the background is;
-    it follows the track, waits for a late cover on the last one, and a track without a cover has the theme's paper and shell back."""
+    """The Cover theme follows system appearance and track art, keeping the last cover while waiting for a late one."""
     expect = ctx.expect
     font = real_font()
     white, black = (250, 250, 250), (0, 0, 0)
-    abbey, pale = (165, 190, 210), (224, 218, 202)   # a colourful light cover: a light label, the dark shell's glass; a pale one: the light shell too
+    abbey, pale = (165, 190, 210), (224, 218, 202)
     lum = lambda c: sum(k * (v / 3294.6 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), c))
     for kind, tag in (('sunset', 'dark-warm'), ('blue', 'dark-cool'), (abbey, 'light-blue'), (pale, 'light-pale'), (white, 'light-white'), (black, 'dark-black')):
         for rep in (False, True) if kind in ('sunset', abbey) else (False,):   # (Repeat: the marks are stacked)
@@ -1465,7 +1474,7 @@ def wash_tests(ctx):
     change(m, 'Go', 'M83', 'Junk'); same(m, 'the next album: its cover, the old one left no trace', 'Go', 'M83', 'Junk', 'blue')
     m.loads.clear(); change(m, 'Solitude', 'M83', 'Junk'); same(m, 'the same album\'s next track: the same label', 'Solitude', 'M83', 'Junk', 'blue')
     expect(not any('tape_' in u for u in m.loads), f'and no picture of the cassette is loaded again ({m.loads})')
-    m.count(); m.playing(title='Run', artist='Air', album='Talkie', path='/mnt/mmc/m/Run.flac'); m.tick(70)   # (dark to light: another shell picture too)
+    m.count(); m.playing(title='Run', artist='Air', album='Talkie', path='/mnt/mmc/m/Run.flac'); m.tick(70)
     m.setword(PSYMS['tp_next_ms'], m.mock_ms + 600); m.look(600); read = m.icount; m.look(1); drawn = m.icount; m.look(1); m.look(O['TP_DECK_SWAP_MS']); m._flush_lv(); m.paint()
     same(m, 'a change of cover is two looks: the cover read, then the label, the shell and the texts at once', 'Run', 'Air', 'Talkie', pale)
     print('  a change of cover: %d instructions to read it, %d to draw it' % (read, drawn))
@@ -1492,6 +1501,12 @@ def wash_tests(ctx):
     got = m.landscape(); bad, first = diff(got, ref_frame(m, font, theme='chrome', playing=False, cover='sunset-hd')); box = ImageChops.difference(got.convert('RGB'), before.convert('RGB')).getbbox()
     expect(bad == 0 and box and box[1] >= O['TP_PRINT_Y0'] and box[3] <= O['TP_PRINT_Y1'] and cost < WASH_MAX, f'the full-size cover sharpens the strip and nothing else ({bad} {first}, {box}), {cost} instructions')
     print('  the strip from the full-size cover: %d instructions' % cost)
+    # The optional stamp and strip share one allocation. Without it the regular tape still opens.
+    m = machine(font=font, status=3, theme=COVER); add_cover(m, 'sunset')
+    m.calloc_fail_size = 4 * (O['TP_STAMP_SZ'] ** 2 + (O['TP_SLABEL_X1'] - O['TP_SLABEL_X0']) * (O['TP_PRINT_Y1'] - O['TP_PRINT_Y0']))
+    assert m.open() == 0; m.timers = []; settle(m)
+    same(m, 'without cover memory the paper shell stays', 'So What', 'Miles Davis', 'Kind of Blue', None)
+    expect(not any('tape_mat_' in u or 'tape_hubs_big' in u for u in m.loads), 'no unused cover layers are loaded')
     # the other themes keep their own label, whatever cover there is
     for i, t in ((0, 'normal'), (1, 'chrome'), (2, 'metal'), (3, 'chrome')):
         m = machine(font=font, status=3, theme=i, light=i & 1); add_cover(m, 'sunset'); m.open(); m.timers = []; settle(m); m.tick(500)
@@ -1777,9 +1792,7 @@ def quality_tests(ctx):
 
 
 def deck_tests(ctx):
-    """Sony Walkman cassette insert / eject / finger-drag / pre-staged swap:
-    load-immune timing, 4 px settle bounce, 300 ms reel motor spin-up ramp, underlay Now Playing blending,
-    screw unlatch dip + upward eject, finger-following drag down (commit & spring back), pre-staged 0 ms top-of-swap."""
+    """Insert, reel spin-up, screw eject, drag, and crossfades during track changes."""
     expect = ctx.expect
     font = real_font()
     # 1. Load-immune timing + weighted insert + 4 px bounce + 300 ms reel spin-up ramp
@@ -1787,7 +1800,7 @@ def deck_tests(ctx):
     assert m.open() == 0; m.timers = []
     m.call(PSYMS['lvh_tick'], a0=0, count=400000000)  # tick 1: heavy render done, DK_IN armed (deck_started=0)
     m.mock_ms += 250             # simulate 250 ms slow load/paint before animation clock starts!
-    m.look(0); m._flush_lv()     # tick 2: starts clock at now -> STILL at ox=320 (0 ms eaten!)
+    m.look(0); m._flush_lv()     # tick 2: starts clock at now -> STILL at ox=-320 (0 ms eaten!)
     at_zero = m.landscape().getpixel((240, 200))[:3]
     m.look(O['TP_DECK_IN_MS'] // 2); m._flush_lv()
     mid_in = m.landscape()
@@ -1846,6 +1859,9 @@ def deck_tests(ctx):
     hold(m, (300, 160), (140, 160)); m.cmds = []; lift(m, (300, 160))
     expect(not m.cmds, f'horizontal swipe returning to start on release does not skip ({m.cmds})')
     m.tick(400)
+    hold(m, (300, 160), (200, 160)); lift(m, (210, 310))
+    expect(not m.cmds, 'a drag released mostly downward after moving horizontally does not skip')
+    m.tick(400)
     hold(m, (240, 60), (240, 180)); m.calls = []; lift(m, (240, 60)); m.tick(O['TP_DECK_BACK_MS'] + 20)
     expect('navigator_back' not in [c[0] for c in m.calls], 'vertical drag returning to start on release springs back instead of closing')
     hold(m, (240, 60), (240, 95)); lift(m, (240, 200)); calls = m.eject()
@@ -1875,6 +1891,27 @@ def deck_tests(ctx):
     n_swap, first_s = diff(after_swap, ref_frame(m, font, theme='chrome', playing=False, title='Go', artist='M83', album='Junk', cover=(224, 218, 202)))
     expect(mid_fade.tobytes() != before_swap.tobytes() and mid_fade.tobytes() != after_swap.tobytes() and n_swap == 0,
            f'different cover crossfades smoothly into new cassette ({n_swap} {first_s})')
+    # A cover changes between DOWN and MOVE. The touch owns the deck, so update the frame in place.
+    frame = m.word(PSYMS['tp'])
+    m.playing(); m.tick(70)
+    m.ptr('down', *px((240, 60)), m.mock_ms + 20)
+    m.tick(600)
+    m.ptr('move', *px((240, 110)), m.mock_ms + 10)
+    lift(m, (240, 110)); m.tick(O['TP_DECK_BACK_MS'] + 20); m.swap_settle()
+    n, first = diff(m.landscape(), ref_frame(m, font, theme='chrome', playing=False, cover='sunset'))
+    expect(n == 0 and m.word(PSYMS['tp']) == frame, f'cover change under the finger updates in place ({n} {first})')
+    m.playing(title='Next', artist='M83', album='Junk', path='/mnt/mmc/m/next.flac')
+    m.tick(70); m.tick(600); m.swap_settle()
+    n, first = diff(m.landscape(), ref_frame(m, font, theme='chrome', playing=False, title='Next', artist='M83', album='Junk', cover=(224, 218, 202)))
+    expect(n == 0 and m.word(PSYMS['tp']) != frame, f'another crossfade works after the drag ({n} {first})')
+    # If the extra frame cannot be allocated, the new title must still be visible after a swipe.
+    m.calloc_fail_size = W * H * 4
+    m.gesture((300, 160), (200, 160)); m.playing(); m.info = dict(REC)
+    for _ in range(50): m.look(20)
+    m._flush_lv()
+    title = STYLE_FIELDS['title']['rect']
+    want = ref_frame(m, font, theme='chrome', playing=False, cover='sunset')
+    expect(m.landscape().crop(title).tobytes() == want.crop(title).tobytes(), 'no spare frame: a swipe shows the title in place')
     # a swipe that brings another cover or another tape: the old text has left when the new cassette is drawn, and the new one still carries its texts
     for tid, mode, fields in ((COVER, 'cover', STYLE_FIELDS), (O['TP_THEME_AUTO'], None, tape_art.TEXT)):
         for end in ((200, 160), (400, 160)):

@@ -4496,6 +4496,15 @@ def under_tests(ctx):
         m.pt = (0, 200, 1); gone(m)
         expect(m.up() and m.frame()[:W * 330 * 4] == now[:W * 330 * 4], f'theme {theme}: and Now Playing comes back as the cassette uncovered it')
         m.settle(); m.destroy(); expect(not m.bitmaps, f'theme {theme}: every bitmap is freed')
+    # A temporary frame at timeout must not hide the final cover when it arrives for that same track.
+    m = over(tape.COVER); original = under(m)
+    m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY']); m.play(m.songs, 2); m.pt = (0, 200, 1)
+    m.tick(200)
+    expect(under(m) != original, 'after timeout the page underneath shows the new track without waiting for its cover')
+    m.reports(2, red); m.tick(120)
+    expect(at(under(m), 160, 200) == rgba(*red), 'the cover arriving after timeout replaces the temporary frame')
+    gone(m); m.destroy()
+    expect(not m.bitmaps, 'the delayed cover leaves no bitmaps behind')
     # Regression: Now Playing (bare, no status bar) over a host page without bar_px -> Cassette -> dismiss Cassette
     # (bar strip re-arms synchronously on EVT_DESTROY, no status-bar flash) -> dismiss Now Playing (host page's
     # m1_bar_under must stay clear, never leaking Now Playing's dragger strip behind the clock).

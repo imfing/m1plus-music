@@ -974,7 +974,8 @@ int lvp_front(void) {
             }
         } else if (!lvp.expect && !lvp.tags)
             lvp_meta_sync(rec);
-        if (!lvp.expect && !lvp.m.cover && !lvp.snap_cover) lvp_cover(rec);
+        /* A parked page can come back again after its temporary frame, without an intervening lvp_work. */
+        if (!lvp.expect && !lvp.m.cover && (!lvp.snap_cover || np_cover_parsed(cc_str(rec, REC_PATH)))) lvp_cover(rec);
         if (!lvp.expect) lvin_center(np_pos_setting(), lvp.idx_codec, lvp.idx_val, &lvp.m.idx_gold, &lvp.m.idx_lit);
         if (!lvp.expect && lvp.m.kind == LVN_MUSIC)
             lvly_look(&lvp.m.ly, 1); /* (Find Lyrics saved some, or the text size changed) */

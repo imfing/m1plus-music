@@ -106,8 +106,7 @@ the test's reference).
 A track without a cover shows the theme's paper and shell. With one (`tp_cover`, `tp_wash`;
 `tape_art.cover_label`):
 
-- **Light or dark** (`tp_cover_mode`): both the label's blurred wash (`tp.style_light`) and the shell
-  (`tp.shell_light`) follow the system theme (`pal_light()`, as Now Playing's backdrop does): Light mode uses
+- **Light or dark**. The label and shell share the system appearance (`tp.light`, from `pal_light()`). Light mode uses
   the pale frosted shell (`tape_mat_clear_l`) and pastel wash, and Dark mode uses the deeper smoked shell
   (`tape_mat_clear_d`) and deep vivid wash.
 - **Shell** (`tp_tint_mat`): a luma picture, `tape_mat_clear_d` or `tape_mat_clear_l`, tinted by the cover's hue
@@ -132,7 +131,7 @@ A track without a cover shows the theme's paper and shell. With one (`tp_cover`,
   drawn again then.
 - It is made in the page's own shell (`tp.base`) once per cover or tape change; tracks with the same cover reuse
   it. A change of cover takes two looks: the cover is read, reduced, blurred and scaled, then the shell, the
-  label and everything on them change at once (the first look of the page and a change of tape do both in one).
+  label and everything on them change at once (the first look of the page does both in one).
   `tp.pic` and `tp.strip` (one allocation, about 147 KB) are made for the Cover theme only; no memory for them:
   the paper and the theme's shell stay.
 
@@ -147,12 +146,13 @@ A track without a cover shows the theme's paper and shell. With one (`tp_cover`,
   screw / idle close stops the reels, nudges 4 px for 50 ms and slides out (`TP_DECK_OUT_MS` 240 ms);
   dragging down follows the finger 1:1 (`DK_DRAG`), committing out (`DK_DRAG_OUT`) past `TP_SWIPE_PX` or
   springing back (`DK_DRAG_BACK`). Album / Auto-tape changes crossfade smoothly in place (`DK_SWAP`,
-  `TP_DECK_SWAP_MS` 220 ms) via `lvpix_model.fade_from` / `fade_opa`.
+  `TP_DECK_SWAP_MS` 220 ms) via `lvpix_model.fade_from` / `fade_opa`. A touch ends a running fade.
+  During a touch, or if the second frame cannot be allocated, changes draw in place.
 - **Now Playing under it** is a frame, so a change of track draws it again (`tp_under_sync` ->
   `lvh_under_refresh`, [LVGL pages](lvgl.md)): once nothing moves or is touched (after any crossfade
   finishes, while the reels stand still for that long); at the latest when the screw closes the page.
-  It waits up to `TP_UNDER_MS` for the track's cover. A drag that begins before that uncovers the last
-  track's page.
+  It waits up to `TP_UNDER_MS` for the track's cover, then draws a temporary frame if needed.
+  When the cover is ready it redraws once more. A drag reveals the most recent completed frame.
 
 ## Touch
 
@@ -167,7 +167,7 @@ down is decided on `LVPIX_UP` from where the touch began:
 | a move under 14 px anywhere else, page opened from the More sheet | `playpause_quick_click` |
 | the same tap, page opened by Now Playing's timer (`tape_open_idle`) | `lvh_back()`; nothing plays or pauses |
 | a swipe left / right, on either page | the next / previous track, see "The swipe" |
-| lifted 70 px or more below where it began (`TP_TAP_PX` + `TP_SWIPE_PX`), more down than 3 : 2, not from the screw, on either page | `lvh_back()`; the picture does not follow the finger |
+| down from outside the screw, more down than 3 : 2, on either page | follows the finger past 14 px, closes on release at 70 px or more (`TP_TAP_PX` + `TP_SWIPE_PX`), otherwise springs back |
 | anything else, an abort | nothing |
 
 `tape_open_idle` (called by `lvp_idle` in `patch/lvplay.c`) is `tape_open` with `tp.idle = 1`. The flag lives
@@ -188,6 +188,7 @@ fields stay. Directions and distances are the Home bar's ([minibar](minibar.md))
 | `SW_OUT`: let go past it, `next_quick_click` / `prev_quick_click` called | leaves in `TP_OUT_MS`, then none | wind that way at `TP_WIND` times the playing speed |
 | `SW_IN`: the page shows the new track (see "Quality") | comes in from the other side in `TP_IN_MS` | slow to the playing speed, or to a stop |
 
+- A fast swipe can cross both thresholds on release. The animation and the wait start at release.
 - No other track within `TP_WAIT_MS` (stock ignores a click within 1 s of the last): the old text comes
   back the same way. A swipe during `SW_OUT` is not taken; a tap is.
 - Another cover or tape ends the swipe: the new cassette comes in with its text in place (`tp_update`).
@@ -206,8 +207,8 @@ fields stay. Directions and distances are the Home bar's ([minibar](minibar.md))
 `TP_IDLE_MS` (500 ms) while paused; a swipe is drawn at every host tick (`tp_slide`). `tp_front` triggers a fresh draw on return to the foreground, `tp_park`
 releases any held touch and ends a swipe, and `tp_end` frees the frame, bitmaps and distance table and clears state.
 
-**Idle power.** While the screen is off, the LVGL host pauses `tp_work` and calls `tp_dark` (which only
-notes scrobble progress, doing no visual work). The first lit `tp_work` catches up without a jump
+**Idle power.** While the screen is off, the LVGL host pauses `tp_work` and calls `tp_dark` to finish
+gestures and transitions and note scrobble progress. The first lit `tp_work` catches up without a jump
 (the reel step is capped at 250 ms). Stock's screen-off runs unless Settings > Now Playing > Display Mode > Keep Screen On is on while
 playing (`idle_keep_awake`, [bigcover](bigcover.md#keep-screen-on)): no wake lock, no input read but the page's
 own touches.
