@@ -1531,7 +1531,7 @@
 #define PC_DESC_CUT 200           /* the bytes of a description the feed reader keeps (HTML stripped, entities decoded, white space collapsed) */
 #define PC_AUTHOR 64              /* a show's author (itunes:author), UTF-8 bytes with the NUL */
 #define PC_CAT 48                 /* a show's first iTunes category, UTF-8 bytes with the NUL */
-#define PC_EP_SIZE 456            /* pc_ep_t: file[PC_FILE] title[PC_TITLE] guid pub dur length hash state desc[PC_DESC] */
+#define PC_EP_SIZE 460            /* pc_ep_t: file[PC_FILE] title[PC_TITLE] guid pub dur length hash state desc[PC_DESC] own_image */
 #define PC_EP_DESC 248
 #define PC_EP_TITLE 128
 #define PC_EP_GUID 224
@@ -1575,7 +1575,7 @@
  * the list's top: the album page's 50), the show's name PS_NAME_GAP under it (PS_NAME_PX white, centred in PS_NAME_X / PS_NAME_W, PS_NAME_PITCH a line, at most PS_NAME_LINES), the
  * Latest Episode pill PS_LATEST_GAP under that (PS_LATEST_H high, white, centred: its ends the white disc, PS_LATEST_PADL / glyph / PS_LATEST_GAPG / text / PS_LATEST_PADR), the
  * show's description (PS_DESC_GAP under the pill, PS_DESC_LINES lines of PS_DESC_PITCH, PS_DESC_X / PS_DESC_W), the "Category · Author" line (PS_META_GAP under it) and the Episodes header
- * (PS_HEAD_GAP under the last block, PS_HEAD_H high). The navbar's small title shows once the offset passes the name's bottom less PS_COLLAPSE_BACK. CELLS are PS_CELL_H high, in the
+ * (PS_HEAD_GAP under the last block, PS_HEAD_H high). The navbar's small title shows once the offset passes the name's bottom less PS_COLLAPSE_BACK. CELLS are at most PS_CELL_H high, in the
  * order of the offsets below (from the cell's top); the state pill is PS_PILL_H high from x PS_CELL_X (pad PS_PILL_PADL, the PA_G_PX glyph, PS_PILL_GAP, the text, PS_PILL_PADR); the
  * "..." is PS_DOTS_HIT px square around (PS_DOTS_CX, the pill's middle). BADGES on the date line: the check (a PA_G_PX cell, PS_BADGE_CHECK_W wide slot) when played, the PA_BADGE_PX disc
  * (PS_BADGE_DISC_W slot) when the file is on the card. PA_* is the atlas pc_atlas (tools/mod_icons.py PA_*): PA_RING_N 12-step progress rings, PA_G_* the 16 px glyph strip. */
@@ -1613,7 +1613,7 @@
 #define PS_SPIN_PX 14
 #define PS_SPIN_GAP 8
 #define PS_SPIN_MS 250
-#define PS_PCELL_H 137            /* the preview's cell (docs/modules/podcasts.md "Search"): the date line, the title and the description of a normal cell without the pill row: PS_CDESC_Y + 2 * PS_CDESC_PITCH + 14 under it */
+#define PS_PCELL_H 135            /* preview without the pill row: PS_CDESC_Y + 2 * PS_CDESC_PITCH + 12 */
 #define PS_CELL_X 16
 #define PS_CELL_W 288
 #define PS_DATE_Y 9

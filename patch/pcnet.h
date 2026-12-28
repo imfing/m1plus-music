@@ -85,13 +85,14 @@ enum {
     PN_KIND_EQ = 9, /* AutoEq */
     PN_KIND_ARCH = 10, /* a show's whole episode list */
     PN_KIND_BOOKS = 11, /* LibriVox (patch/bknet.c): the catalog (Popular, a search) and its pictures */
-    PN_KIND_BOOKPREV = 12 /* ... and a book's parts */
+    PN_KIND_BOOKPREV = 12, /* ... and a book's parts */
+    PN_KIND_EPCOVER = 13 /* an episode's own cover */
 };
 #define PN_K(kind) (1u << (kind))
 #define PN_K_REFRESH PN_K(PN_KIND_REFRESH)
 #define PN_K_PODCASTS \
-    (PN_K(PN_KIND_SEARCH) | PN_K(PN_KIND_PREVIEW) | PN_K(PN_KIND_CHART) | \
-     PN_K(PN_KIND_ARCH)) /* the Podcasts page's jobs */
+    (PN_K(PN_KIND_SEARCH) | PN_K(PN_KIND_PREVIEW) | PN_K(PN_KIND_CHART) | PN_K(PN_KIND_ARCH) | \
+     PN_K(PN_KIND_EPCOVER)) /* the Podcasts page's jobs */
 #define PN_K_ART (PN_K(PN_KIND_ART) | PN_K(PN_KIND_PICK))
 #define PN_K_UPDATE PN_K(PN_KIND_UPDATE)
 #define PN_K_EQ PN_K(PN_KIND_EQ)
@@ -201,6 +202,14 @@ int pn_preview_match(
 const char *pn_preview_feed(void); /* the feed address of the held preview */
 int pn_preview_cover(void); /* the preview's picture file is there */
 void pn_preview_drop(void); /* free the held preview and its picture */
+/* An episode's own cover (docs/modules/podcasts.md "Episode covers"): the store's episode search names it, and its 320 px JPEG is kept as PN_EP_DIR/<key>.jpg, at most PN_EP_KEEP of them. pn_ep_cover starts the job (guid: the episode's
+ * pc_guid_hash; title and show: the feed's): 0 when it runs, PN_BUSY, or the guard's PN_*. pn_ep_cover_busy: it runs. pn_ep_cover_file: 1 and the picture's path when it is there. */
+#define PN_EPISODE_URL "https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=10&country="
+#define PN_EP_DIR "/mnt/mmc/.m1plus/podcasts/episodes"
+#define PN_EP_KEEP 200
+int pn_ep_cover(unsigned key, unsigned guid, const char *title, const char *show, const char *feed);
+int pn_ep_cover_busy(void);
+int pn_ep_cover_file(unsigned key, char *path, unsigned size);
 /* Subscribe to the held preview exactly as an import and its first refresh would: a folder named from the feed's title, .episodes, .show (feed, title, image, author, category, description), cover.jpg. root: the Podcasts folder; shows[0..nshows): the folders now there.
  * Returns PN_OK (*dir the folder's name, the preview dropped), PN_STORAGE when nothing could be written (nothing is left behind), PN_NOTFEED when no preview is held. UI thread, no network. */
 int pn_subscribe(const char *root, const pc_show_t *shows, int nshows, char *dir, unsigned dsize);

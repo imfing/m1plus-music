@@ -207,6 +207,8 @@ def run(ctx):
             p = F.parse(raw, chunk)
             text, fresh = F.render(p)
             got = lines_of(text)
+            expect(all((g.get('i') == '1') == name.startswith('allin-') for g in got),
+                   f'{name}: only All-In has item images distinct from the channel image (chunk {chunk})')
             ok = (F.title(p), F.image(p), F.call('pf_is_feed', p), F.call('pf_items', p), F.call('pf_seen', p)) == (title, image, 1, len(kept), seen)
             ok = ok and [(g['g'], int(g['p']), int(g['d']), int(g['l']), g['t'], g['u']) for g in got] == [(x[0], x[1], x[2], x[3], x[5], x[6]) for x in kept]
             expect(ok and fresh == len(kept), f'{name} in chunks of {chunk or "all"}: channel title, picture, {len(kept)} items with guid, date, duration, size, title and url as the xml.etree oracle has them')

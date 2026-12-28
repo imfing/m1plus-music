@@ -162,11 +162,11 @@ def width_tests(ctx):
             if f.width(t(k), 18) > O['PS_SHEET_VALUE_R'] - O['PS_SHEET_TEXT_X'] - (60 if k == 'Playback Speed' else 0): over.append((loc, k, 'sheet row (Playback Speed leaves room for its value)'))
         for k in ('Download', 'Open Book', 'Pause', 'Resume', 'Retry'):
             if f.width(t(k), 18) > BK['BK_PLAY_W'] - 16: over.append((loc, k, 'capsule'))
-        for w in (fill('%d parts', 300) + ' · ' + fill('%dm', 9999) + ' · ' + '999 MB', fill('%dm', 9999) + ' · 1.9 GB', fill('%dm', 59), fill('%d parts', 300) + ' · ' + fill('%dh %dm', 99, 59) + ' · ' + '999 MB', fill('%d parts', 300) + ' · ' + fill('%dh', 99) + ' · ' + '1.9 GB'):
+        for w in (fill('%dh %dm', 99, 59) + ' · 1.9 GB', fill('%dm', 59), fill('%d parts', 300) + ' · ' + fill('%dh %dm', 99, 59) + ' · ' + '999 MB', fill('%d parts', 300) + ' · ' + fill('%dh', 99) + ' · ' + '1.9 GB'):
             if f.width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'preview line'))
-        if f.width(fill('%dm', 999) + ' · 99 MB', 18) > BK['BK_PART_W']: over.append((loc, 'part line', 'part'))
+        if f.width(fill('%dh %dm', 9, 59) + ' · 99 MB', 18) > BK['BK_PART_W']: over.append((loc, 'part line', 'part'))
         ring = PX + GAP
-        for w in ('100%', fill('%d MB', 9999), t('Waiting'), fill('%dm', 999) + ' · 999 MB'):
+        for w in ('100%', fill('%d MB', 9999), t('Waiting'), fill('%dh %dm', 9, 59) + ' · 999 MB'):
             if f.width(w, 18) > BK['BK_PART_W'] - ring: over.append((loc, w, 'part line with its ring'))
         for k in ('No Wi-Fi', 'Set the date first', 'Certificates missing', 'Certificate problem', "Can't connect", 'Server error', 'Storage unavailable', 'Queue is full', 'Not enough memory'):
             if f.width(t('Failed') + ': ' + t(k), 18) > BK['BK_PART_W']: over.append((loc, k, 'Failed: <why> in a part line'))
@@ -176,10 +176,10 @@ def width_tests(ctx):
         if f.width(fill('Part %d of %d', 99, 99), 18) > O['LIST_TEXT_W_CHEV'] - PX - GAP: over.append((loc, 'Part 99 of 99', 'Library line (after the ring)'))
         if f.width(fill('%d of %d parts downloaded', 12, 37), 18) > O['LIST_TEXT_W_CHEV']: over.append((loc, '12 of 37 parts downloaded', 'Library line'))
     expect(not over, f'every new text fits its place in the 13 languages: {over}')
-    expect(all(pod_books.len_text(s_) == w for s_, w in ((47160, '786m'), (1080, '18m'), (20, '1m'), (3570, '60m'), (60, '1m'), (61, '2m'))) and pod_books.left_text(1320) == '22m left', 'the model\'s times are Podcasts\' ("19m", "22m left": minutes rounded up)')
-    expect(pod_books.line_text(37, 47160, 380 << 20) == '37 parts · 13h 6m · 380 MB' and pod_books.line_text(1, 0, 0) == '' and pod_books.line_text(0, 90, 5 << 20) == '2m · 5 MB' and pod_books.line_text(0, 66480, 0) == '1108m'
+    expect(all(pod_books.len_text(s_) == w for s_, w in ((47160, '13h 6m'), (7200, '2h'), (13200, '3h 40m'), (1080, '18m'), (20, '1m'), (3570, '1h'), (60, '1m'), (61, '2m'))) and pod_books.left_text(1320) == '22m left' and pod_books.left_text(3900) == '1h 5m left', 'the model\'s times are Podcasts\' ("19m", "22m left": minutes rounded up)')
+    expect(pod_books.line_text(37, 47160, 380 << 20) == '37 parts · 13h 6m · 380 MB' and pod_books.line_text(1, 0, 0) == '' and pod_books.line_text(0, 90, 5 << 20) == '2m · 5 MB' and pod_books.line_text(0, 66480, 0) == '18h 28m'
            and pod_books.line_text(1, 7200, 0) == '2h' and pod_books.line_text(3, 3540, 0) == '3 parts · 59m' and pod_books.line_text(2, 66480, 344 << 20) == '2 parts · 18h 28m · 344 MB' and pod_books.line_text(2, 3601, 0) == '2 parts · 1h 1m',
-           'the model\'s lines: a whole book from an hour reads hours and minutes ("18h 28m", "2h"), a part stays in minutes')
+           'the model\'s lines: from an hour hours and minutes ("18h 28m", "2h")')
 
 
 SECTIONS = [helpers_tests, width_tests]

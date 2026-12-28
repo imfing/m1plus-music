@@ -116,10 +116,6 @@ void pc_fmt(char *out, unsigned size, const char *fmt, unsigned n) {
     out[o] = 0;
 }
 
-/* The minutes of an episode's remaining time ("35m left") and of a length ("48m"), rounded up: the pill, the Downloaded rows, Continue Listening, and a book's lines. */
-void pc_left_text(char *out, unsigned size, unsigned secs) { pc_fmt(out, size, TR("%dm left"), (secs + 59) / 60); }
-void pc_len_text(char *out, unsigned size, unsigned secs) { pc_fmt(out, size, TR("%dm"), (secs + 59) / 60); }
-
 void pc_fmt2(char *out, unsigned size, const char *fmt, unsigned a, unsigned b) {
     char num[2][12];
     unsigned len[2], k, i, o = 0, which = 0, v[2];
@@ -141,6 +137,25 @@ void pc_fmt2(char *out, unsigned size, const char *fmt, unsigned a, unsigned b) 
             out[o++] = *fmt;
     }
     out[o] = 0;
+}
+
+/* secs as minutes, rounded up; from an hour as hours and minutes. */
+static void pm_time(char *out, unsigned size, unsigned secs, const char *min, const char *hour, const char *both) {
+    unsigned m = (secs + 59) / 60;
+    if (m < 60)
+        pc_fmt(out, size, min, m);
+    else if (m % 60)
+        pc_fmt2(out, size, both, m / 60, m % 60);
+    else
+        pc_fmt(out, size, hour, m / 60);
+}
+
+/* What remains of an episode or a book's part ("35m left") and a length ("48m", "3h 40m", "2h"). */
+void pc_left_text(char *out, unsigned size, unsigned secs) {
+    pm_time(out, size, secs, TR("%dm left"), TR("%dh left"), TR("%dh %dm left"));
+}
+void pc_len_text(char *out, unsigned size, unsigned secs) {
+    pm_time(out, size, secs, TR("%dm"), TR("%dh"), TR("%dh %dm"));
 }
 
 /* The date of an episode as Apple Podcasts writes it, in the language: "Just now", "Nm ago", "Nh ago", "Nd ago" (under 7 days), else "Oct 23" (this year) or "Oct 23, 2025".
@@ -294,6 +309,9 @@ int pc_parse_eps(const char *buf, unsigned n, pc_ep_t *out, int max) {
                     break;
                 case 'x':
                     pm_cpy_n(e->desc, PC_DESC, v, (int)vlen);
+                    break;
+                case 'i':
+                    e->own_image = vlen == 1 && *v == '1';
                     break;
                 default:
                     break;

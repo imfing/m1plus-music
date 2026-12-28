@@ -154,7 +154,7 @@ def width_tests(ctx):
             if font.width(w, 18) > O['LIST_TEXT_W_CHEV']: over.append((loc, w, 'library line'))
         for w in (fill('Part %d of %d', 300, 300) + sep + '100%', t('Not started') + sep + fill('%d parts', 300)):
             if font.width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'header line'))
-        for w in (t('Played'), fill('%dm left', 999)):
+        for w in (t('Played'), fill('%dm left', 59), fill('%dh %dm left', 9, 59)):
             if font.width(w, 18) > BK['BK_PART_W']: over.append((loc, w, 'part line'))
         if font.width(t('Continue Listening'), pod_ui.SECTION_PX) > 320 - 2 * O['PP_HEAD_X']: over.append((loc, 'Continue Listening', 'shelf header'))
         if font.width(fill('See All (%d)', 100), 20) > 320 - 2 * O['PP_SHOWS_X']: over.append((loc, 'See All', 'row'))

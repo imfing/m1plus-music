@@ -1,5 +1,5 @@
 """Podcasts drawn by LVGL (patch/lvpods.c over patch/lvgl/lvlist.c), the podcasts model and the AWTK page under it (docs/modules/lvgl.md "Podcasts")."""
-import json, os, struct
+import json, os, re, struct
 from PIL import Image
 from harness import *   # noqa: F401,F403
 L, P = sibling('lvgl'), sibling('podcasts')
@@ -7,7 +7,7 @@ ROOT, T0, DAY, WIN, W, H, BIG = P.ROOT, P.T0, P.DAY, L.WIN, L.W, L.H, L.BIG
 POD_WIN = 0x20001000
 BG = '/mnt/data/m1plus/appearance-background'
 OPEN, HOLD, PILL, PICK, HEAD, BACK, GLOBE, MORE, FIND, ITEM_PILL = 4, 5, 7, 8, 16, 17, 18, 19, 20, 58  # patch/lvpage.h LVL_*, patch/lvpods.c LPC_*
-ROWS_MASK, NOTE, PILL0, ICON, NNAV, NOTES, KB = 156, 88, 96, 160, 132, 168, 264                       # lvl_model's fields
+ROWS_MASK, NOTE, PILL0, ICON, NNAV, NOTES, KB, EP_COVER = 156, 88, 96, 160, 132, 168, 264, 308   # lvl_model's fields
 GREY, WAVE = 8, 2
 
 
@@ -238,7 +238,7 @@ def level_tests(ctx):
     expect(off > 40 and not windows(calls), f'a show is the same window ({off})')
     got = m.cards()
     expect([r[0] for r in got] == ['Bravo 4', 'Bravo 3', 'Bravo 2', 'Bravo 1'] or got[0][0] == 'Bravo 4', f'its episodes, newest first ({got})')
-    expect(got[0][1].endswith('15m') and got[0][3] == '5 MB' and got[1][3] == '60m', f'date, length and inline pills ({got[0]!r}, {got[1]!r})')
+    expect(got[0][1].endswith('15m') and got[0][3] == '5 MB' and got[1][3] == '1h', f'date, length and inline pills ({got[0]!r}, {got[1]!r})')
     expect(m.note() == 'Bee' and m.pill() == 'Latest Episode · 5 MB', f'the head ({m.note()!r}, {m.pill()!r})')
     expect(m.call(PSYMS['lvl_off'], count=1000) == 0, 'from the top')
     calls = m.act(BACK)
@@ -379,6 +379,46 @@ def visit_tests(ctx):
     m.destroy()
 
 
+def cell_tests(ctx):
+    """An episode cell's lines follow each other whatever the title's length: a one-line title leaves its second line's room to the description."""
+    def tops(title):
+        """The tops of the text lines of a one-episode show's cell: from its date line to its pill."""
+        def cards(m):
+            card(m)
+            m.fs[f'{ROOT}/bravo/.episodes'] = f'M1PLUS-EPISODES 1\ng=g4\tp={T0 + 4 * DAY}\tl=5000000\tf=b4.mp3\tt={title}\tu=https://b.example/b4.mp3\tx={"mmm " * 45}\n'.encode()
+        m = machine(cards); open_show(m); m.scroll()
+        data = m.frame(); m.destroy()
+        inked = [any(data[(y * W + x) * 4 + 1] > 90 for x in range(O['PS_CELL_X'], 200)) for y in range(H)]
+        starts = [y for y in range(1, H) if inked[y] and not inked[y - 1]]
+        return starts[-6:]
+    for title, what in (('Vanguard', 'one line of title, three of description'), ('Vanguard ' * 6, 'two lines of title, two of description')):
+        y = tops(title)
+        gaps = [q - p for p, q in zip(y, y[1:])]
+        ctx.expect(len(y) == 6 and max(gaps[:4]) <= O['PS_TITLE_PITCH'] + 3, f'{what}, no blank line between ({y})')
+
+    def short(mm):
+        card(mm)
+        mm.fs[f'{ROOT}/bravo/.show'] = b'M1PLUS-SHOW 1\ntitle=Bravo\nfeed=https://b.example/rss\n'
+    m = machine(short); open_show(m)
+    head = 50 + O['PH_TOP']
+    left = min(x for y in range(head, head + O['PS_HEAD_H']) for x in range(120) if m.px(x, y) & 255 > 90)
+    ctx.expect(left == O['PS_CELL_X'] + 1, f'Episodes aligns with the episode text (one pixel glyph bearing, {left})')
+    y = head + O['PS_HEAD_H'] - m.scroll()
+    bottom = y + O['PS_CELL_H'] - 3 * O['PS_CDESC_PITCH']
+    ctx.expect(m.px(180, bottom - 1) != m.px(180, bottom), f'no description: divider moves up three lines ({bottom})')
+    m.tick(45); m.tap_at(O['PS_DOTS_CX'], bottom - 27); m.settle()
+    ctx.expect('Download · 5 MB' in dict(m.sheet()), f'the raised dots open the remote episode menu ({m.sheet()})')
+    m.destroy()
+    def one_line(mm):
+        short(mm)
+        path = f'{ROOT}/bravo/.episodes'
+        mm.fs[path] = mm.fs[path].rstrip() + b'\tx=Short summary\n'
+    m = machine(one_line); open_show(m)
+    bottom = head + O['PS_HEAD_H'] - m.scroll() + O['PS_CELL_H'] - 2 * O['PS_CDESC_PITCH']
+    ctx.expect(m.px(180, bottom - 1) != m.px(180, bottom), f'one summary line reserves only its own height ({bottom})')
+    m.destroy()
+
+
 def many(m):
     card(m)
     for i in range(O['PP_SHOWS_MAX']): m.put(f'{ROOT}/s{i:02}/x.mp3', b'', 1)
@@ -512,8 +552,14 @@ def episode_tests(ctx):
     m = machine(cards=noted); open_show(m)
     off = m.scroll()
     calls = m.act(OPEN, m.row('Bravo 4'))
-    expect(not windows(calls) and m.title() == 'Bravo 4' and m.note().endswith('15m · 5 MB'), f'the episode page ({m.title()}, {m.note()!r})')
-    expect(m.notes().startswith('A long note') and m.pill() == 'Download · 5 MB', f'notes and pill ({m.pill()!r})')
+    expect(not windows(calls) and m.title() == 'Bravo 4' and m.note() and '·' not in m.note(), f'the episode page: the date alone ({m.title()}, {m.note()!r})')
+    expect(m.notes().startswith('A long note') and m.pill() == '15m · 5 MB', f'notes, and the pill with length and size ({m.pill()!r})')
+    pill = [[m.px(x, y) & 0xffffff for x in range(30, 130)] for y in range(182, 214)]   # (under a one-line title)
+    expect(pill[0][50] == 0xffffff and min(p for r in pill for p in r[:24]) == min(p for r in pill for p in r[24:]) == 0x141414, f'a solid white pill, its arrow as dark as its words ({pill[0][50]:#x}, {min(p for r in pill for p in r[:24]):#x})')
+    buf, said = m.alloc(64), []
+    for name, secs in (('pc_len_text', 3540), ('pc_len_text', 7200), ('pc_len_text', 13200), ('pc_left_text', 2700), ('pc_left_text', 3600), ('pc_left_text', 3900)):
+        m.call(PSYMS[name], a0=buf, a1=64, a2=secs, count=100000); said.append(m.text(buf))
+    expect(said == ['59m', '2h', '3h 40m', '45m left', '1h left', '1h 5m left'], f'times from an hour have hours ({said})')
     expect(m.titles() == [], f'notes-first detail head has no menu rows ({m.titles()})')
     expect(m.scroll() > 40, 'the notes scroll')
     calls = m.act(PILL)
@@ -524,7 +570,7 @@ def episode_tests(ctx):
     del m.handlers[PSYMS['pn_dl_state']]
     m.act(BACK); expect(m.title() == 'Bravo' and m.off() == off, f'back to the show ({m.off()}, {off})')
     m.act(OPEN, m.row('Bravo 2'))
-    expect(m.titles() == [] and m.pill() == 'Play', f'one on the card ({m.titles()}, {m.pill()})')
+    expect(m.titles() == [] and m.pill() == '20m', f'one on the card: its length ({m.titles()}, {m.pill()})')
     m.act(MORE)
     expect([w for w, _ in m.sheet()] == ['Play', 'Remove Download', 'Save Episode', 'Mark as Played'], f'episode "..." sheet ({m.sheet()})')
     calls = m.pick('Save Episode')
@@ -536,11 +582,111 @@ def episode_tests(ctx):
     m.act(MORE)
     expect('Mark as Unplayed' in [w for w, _ in m.sheet()], f'marked ({m.sheet()})')
     m.pick('Remove Download')
-    expect(f'{ROOT}/bravo/b2.mp3' not in m.fs and m.pill().startswith('Download'), f'removed ({m.pill()!r})')
+    expect(f'{ROOT}/bravo/b2.mp3' not in m.fs and m.pill() == '20m', f'removed: its length, the feed gave no size ({m.pill()!r})')
     m.act(HEAD, 0)
     expect(m.title() == 'Bravo' and m.titles()[0] == 'Bravo 4', 'the show row goes back to the show')
     calls = m.act(BACK)
     expect(m.title() == 'Podcasts', f'once ({m.title()})')
+
+
+def ep_cover_tests(ctx):
+    """A late cover replaces show art in place or waits for the next visit to a compact page."""
+    expect = ctx.expect
+    DIR = '/mnt/mmc/.m1plus/podcasts/episodes'
+
+    def picture(m, colour):
+        """What the job leaves: the file asked for, decoded to one colour."""
+        key = m.asks[-1][0]
+        m.fs[f'{DIR}/{key:08x}.jpg'] = b'jpeg'
+        m.colour = colour
+
+    class CV(LVPO):
+        asks, busy, cancels, colour = None, 0, 0, (0, 0, 0)
+
+        def _hook(self, u, address, size, d):
+            name = self.handlers.get(address)
+            if name not in ('cv_ask', 'cv_busy', 'cv_cancel', 'cv_decode'): return super()._hook(u, address, size, d)
+            a0, a1, a2 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2))
+            ret = 0
+            if name == 'cv_ask': self.asks.append((a0, self.read_cstr(a2))); self.busy = 1
+            elif name == 'cv_busy': ret = self.busy
+            elif name == 'cv_cancel': self.cancels += a0 == 1 << 13
+            else:
+                url, out = self.read_cstr(a1), self.word(u.reg_read(UC_MIPS_REG_SP) + 20)
+                n = u.reg_read(UC_MIPS_REG_A3)
+                u.mem_write(out, bytes((*(self.colour if DIR in url else (10, 120, 90)), 255)) * (n * n)); ret = 1
+            u.reg_write(UC_MIPS_REG_V0, ret); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+
+    def up(**kw):
+        m = machine(**kw); m.__class__ = type('LVCover', (CV, type(m)), {}); m.asks = []
+        for f, h in (('pn_ep_cover', 'cv_ask'), ('pn_ep_cover_busy', 'cv_busy'), ('pn_cancel', 'cv_cancel'), ('cc_decode', 'cv_decode')): m.handlers[PSYMS[f]] = h
+        open_show(m); m.act(OPEN, m.row('Bravo 4')); wait(m)
+        return m
+
+    def wait(m, n=90):
+        for _ in range(n): m.tick()
+        m.settle()
+
+    m = up()
+    expect([a[1] for a in m.asks] == ['Bravo 4'] and not m.word_at(EP_COVER), f'the episode is looked for ({m.asks})')
+    picture(m, (200, 60, 40)); wait(m)
+    expect(not m.word_at(EP_COVER), 'nothing changes while the job runs')
+    m.act(BACK); expect(m.cancels, 'leaving the page cancels the look')
+    m.busy = 0; m.act(OPEN, m.row('Bravo 4')); wait(m)
+    px = m.px(160, 50 + O['PH_COVER_Y'] + 80)
+    expect(m.word_at(EP_COVER) and (px & 255, px >> 8 & 255, px >> 16 & 255) == (200, 60, 40), f'its cover is in the middle over the texts ({px:#x})')
+    expect(m.px(4, 200) & 255 > 20 and m.px(4, 200) & 255 > m.px(4, 440) & 255, 'and its colour fades down behind the page')
+    m.act(BACK)
+    m.fs['/mnt/data/m1plus/podcast-directory'] = b'1'
+    m.act(OPEN, m.row('Bravo 4')); wait(m)
+    expect(m.word_at(EP_COVER) and len(m.asks) == 1, 'switching to Podcast Index keeps cached episode art')
+    m.act(BACK); expect(not m.word_at(EP_COVER) and m.title() == 'Bravo', 'the show has its own head')
+    m.destroy()
+    def pill_top(m):
+        frame = m.frame()
+        return next((y for y in range(50, H) if frame[y * W * 4:(y + 1) * W * 4].count(b'\xff' * 4) > 90), None)
+
+    m = up(); before = pill_top(m)
+    picture(m, (200, 60, 40)); m.busy = 0; wait(m)
+    after = pill_top(m)
+    expect(before is not None and before == after, f'late artwork leaves the action pill in place ({before} -> {after})')
+    expect(not m.word_at(EP_COVER), 'without show art the page stays compact')
+    m.act(BACK); m.act(OPEN, m.row('Bravo 4')); wait(m)
+    expect(m.word_at(EP_COVER) and len(m.asks) == 1, 'the next visit opens with the downloaded cover')
+    m.destroy()
+
+    def covered(mm):
+        card(mm)
+        mm.fs[f'{ROOT}/bravo/cover.jpg'] = next(v for k, v in mm.fs.items() if k.startswith(ROOT) and k.endswith('/cover.jpg'))
+    m = up(cards=covered)
+    expect(not m.word_at(EP_COVER), 'a show cover alone reserves no space for episode art')
+    m.destroy()
+    def illustrated(mm):
+        covered(mm)
+        path = f'{ROOT}/bravo/.episodes'
+        mm.fs[path] = mm.fs[path].rstrip() + b'\ti=1\n'
+    m = up(cards=illustrated, fs={'/mnt/data/m1plus/podcast-directory': b'1'})
+    expect(not m.word_at(EP_COVER), 'Podcast Index: no placeholder for an artwork lookup that cannot start')
+    m.destroy()
+    m = up(cards=illustrated); before = pill_top(m)
+    center = lambda: m.px(160, 50 + O['PH_COVER_Y'] + 80) & 255
+    expect(m.word_at(EP_COVER) and center() == 10, 'the show cover fills the artwork space while waiting')
+    picture(m, (200, 60, 40)); m.busy = 0; wait(m)
+    expect(center() == 200 and before is not None and pill_top(m) == before, 'episode art replaces show art without moving the pill')
+    m.destroy()
+    m = up(cards=illustrated); plain = m.frame(); picture(m, (14, 118, 92)); m.busy = 0; wait(m)
+    now = m.frame()
+    expect(m.word_at(EP_COVER) and now == plain and len(m.asks) == 1, 'matching art leaves the show cover unchanged')
+    m.destroy()
+    def noted(mm):
+        card(mm)
+        mm.fs[f'{ROOT}/bravo/.notes'] = b'M1PLUS-NOTES 1\ng=g4\t' + b'A long note about the episode.\\n' * 25 + b'\n'
+    m = up(cards=noted); picture(m, (200, 60, 40)); m.scroll(); off = m.off(); m.busy = 0; wait(m)
+    expect(off > 0 and m.off() == off and not m.word_at(EP_COVER), f'a page scrolled away from its top does not move ({off}, {m.off()})')
+    m.destroy()
+    m = up(fs={'/mnt/data/m1plus/podcast-online-search': b'0'})
+    expect(m.asks == [], 'Podcast Discover off: nothing is asked')
+    m.destroy()
 
 
 def refresh_tests(ctx):
@@ -703,7 +849,7 @@ def regression_tests(ctx):
         expect(query == 'Bravo 2' and m.titles() == rows, f'FIND after card change ({query!r}, {m.titles()})')
     wake_find(['Bravo 2', 'Search All Episodes'])
     m.act(OPEN, 0)
-    expect(m.title() == 'Bravo 2' and m.pill() == 'Play', 'the refreshed result opens the matching local episode')
+    expect(m.title() == 'Bravo 2' and m.pill() == '20m', 'the refreshed result opens the matching local episode')
     m.act(BACK)
     m.fs[eps] = b''.join(line for line in m.fs[eps].splitlines(True) if not line.startswith(b'g=g2\t'))
     del m.fs[f'{bravo}/b2.mp3']
@@ -1299,7 +1445,42 @@ def directory_back_tests(ctx):
            f'Back shows the two results again ({m.title()!r}, {rows()})')
     m.act(OPEN, 1); job()
     expect(m.title() == 'Apple Podcasts' and rows() == (2, 2), f'a preview that fails leaves the results ({m.title()!r}, {rows()})')
+
+    # An episode's cover in a preview goes by the episode, not by its place in the feed.
+    asked, feed = [], bodies[feeds[0]]
+    def site(url, o):
+        if 'entity=podcastEpisode' not in url: return {'body': bodies[url]} if url in bodies else {'rc': 6}
+        asked.append(url); return {'body': b'{"resultCount":0,"results":[]}'}
+    m.curl_site = site
+    def look(row):
+        """The title, and the key its cover is kept under."""
+        asked.clear(); m.act(OPEN, 0); job()
+        m.act(OPEN, row)
+        t, k = m.title(), m.call(PSYMS['lpc_cover_key'], count=100000)
+        job(); job(); m.act(BACK); m.act(BACK)   # (the tick starts the look, the next one ends it)
+        return t, k
+    a, b = look(0), look(1)
+    expect(a[1] and b[1] and a[1] != b[1] and len(asked) == 1, f'each episode of a preview has its key, and is looked for ({a}, {b}, {asked})')
+    i = feed.index(b'<item'); j = feed.index(b'</item>') + 7
+    new = re.sub(rb'<guid[^>]*>.*?</guid>', b'<guid>brand-new</guid>', re.sub(rb'<title>.*?</title>', b'<title>Brand New</title>', feed[i:j], flags=re.S), flags=re.S)
+    new = re.sub(rb'<pubDate>.*?</pubDate>', b'<pubDate>Fri, 01 Jan 2027 00:00:00 GMT</pubDate>', new, flags=re.S)
+    bodies[feeds[0]] = feed[:i] + new + feed[i:]
+    c, d = look(0), look(1)
+    expect(c[0] == 'Brand New' and c[1] not in (a[1], b[1]) and d == a, f'a new episode above moves no cover to another ({a}, {c}, {d})')
+    bodies[feeds[0]] = re.sub(rb'<guid[^>]*>.*?</guid>', b'<guid>shared</guid>', feed)
+    first, second = look(0), look(1)
+    expect((first[0], second[0]) == (a[0], b[0]) and first[1] != second[1],
+           f'preview rows with a shared guid open their own details and use distinct cover keys ({first}, {second})')
+    prefix = b'https://example.org/' + b'x' * 128
+    items = [b'<item><title>Part ' + n + b'</title><enclosure url="' + prefix + n + b'.mp3"/></item>' for n in (b'1', b'2')]
+    bodies[feeds[0]] = b'<rss><channel><title>Long URLs</title>' + b''.join(items) + b'</channel></rss>'
+    first, second = look(0), look(1)
+    expect((first[0], second[0]) == ('Part 1', 'Part 2') and first[1] != second[1],
+           f'guid-less episodes stay distinct when their enclosure URLs share the truncated prefix ({first}, {second})')
+    k = feed.index(b'<title'); bodies[feeds[0]] = feed[:k] + feed[feed.index(b'</title>') + 8:]
+    e = look(0)
+    expect(e[0] == a[0] and e[1] and not asked, f'a feed without a title is named by its address: nothing is asked ({e}, {asked})')
     m.destroy()
 
 
-SECTIONS = [shows_tests, level_tests, act_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests, directory_back_tests]
+SECTIONS = [shows_tests, level_tests, act_tests, cell_tests, sheet_tests, visit_tests, lib_tests, dl_tests, all_tests, fetch_tests, episode_tests, ep_cover_tests, refresh_tests, pin_tests, empty_tests, close_tests, regression_tests, delete_safety_tests, pull_search_tests, directory_back_tests]

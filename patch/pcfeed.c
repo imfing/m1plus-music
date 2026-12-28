@@ -424,6 +424,9 @@ const pf_item_t *pf_item(const pf_parser_t *p, int i) {
 int pf_seen(const pf_parser_t *p) { return p->seen; }
 const char *pf_title(const pf_parser_t *p) { return p->title; }
 const char *pf_image(const pf_parser_t *p) { return p->image; }
+int pf_own_image(const pf_parser_t *p, const pf_item_t *it) {
+    return it->image && it->image != pc_guid_hash(p->image, strlen(p->image));
+}
 const char *pf_author(const pf_parser_t *p) { return p->author; }
 const char *pf_category(const pf_parser_t *p) { return p->category; }
 const char *pf_summary(const pf_parser_t *p) { return p->summary; }
@@ -834,7 +837,14 @@ static void pf_open(pf_parser_t *p, int code, int selfclose) {
             }
         }
     } else if (code == E_ITUNES_IMAGE) {
-        if (!p->in_item && !p->img_itunes && pf_attr(p->tag, n, "href", buf, sizeof buf)) {
+        if (p->in_item && !p->cur.image && pf_attr(p->tag, n, "href", buf, sizeof buf)) {
+            /* Compare at the same width as the channel URL. Never fetch the full-size image. */
+            unsigned len;
+            pf_norm(buf, PC_URL, buf, strlen(buf));
+            len = strlen(buf);
+            if ((len > 8 && pf_is(buf, 8, "https://")) || (len > 7 && pf_is(buf, 7, "http://")))
+                p->cur.image = pc_guid_hash(buf, len);
+        } else if (!p->in_item && !p->img_itunes && pf_attr(p->tag, n, "href", buf, sizeof buf)) {
             pf_norm(p->image, PC_URL, buf, strlen(buf));
             p->img_itunes = p->image[0] != 0;
         }
@@ -1185,7 +1195,8 @@ unsigned pf_render_note(const pf_parser_t *p, int i, char *out, unsigned cap) {
     return o;
 }
 
-unsigned pf_item_line(const pf_item_t *it, const char *f, const char *od, char *ln, unsigned cap) {
+unsigned pf_item_line(const pf_parser_t *p, const pf_item_t *it, const char *f, const char *od, char *ln,
+                      unsigned cap) {
     unsigned lo = 0;
     pf_app(ln, &lo, cap, "g=");
     pf_app_plain(ln, &lo, cap, it->guid);
@@ -1201,6 +1212,7 @@ unsigned pf_item_line(const pf_item_t *it, const char *f, const char *od, char *
     pf_app_plain(ln, &lo, cap, it->title);
     pf_app(ln, &lo, cap, "\tu=");
     pf_app_plain(ln, &lo, cap, it->url);
+    if (pf_own_image(p, it)) pf_app(ln, &lo, cap, "\ti=1");
     if (it->desc[0] || od[0]) {
         pf_app(ln, &lo, cap, "\tx=");
         pf_app_plain(ln, &lo, cap, it->desc[0] ? it->desc : od);
@@ -1259,7 +1271,7 @@ unsigned pf_render_episodes(const pf_parser_t *p, const char *dir, const char *o
         }
         memcpy(names[n], f, strlen(f) + 1);
         ++n;
-        lo = pf_item_line(it, f, od, ln,
+        lo = pf_item_line(p, it, f, od, ln,
                           sizeof ln); /* made whole, and added whole: a full buffer never ends in half a line */
         if (o + lo < cap) memcpy(out + o, ln, lo), o += lo;
     }

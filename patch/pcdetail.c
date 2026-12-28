@@ -56,23 +56,6 @@ int pd_lines(pd_t *d, void *st, unsigned *s, int n, int room, int maxl, pw_line_
     return pw_wrap(s, n, adv, room, maxl, m1_text_w(st, e), out);
 }
 
-void pd_date(char *out, unsigned size, const char *when, unsigned dur, unsigned length) {
-    char t[24];
-    unsigned o = 0;
-    out[0] = 0;
-    if (when[0]) o = (unsigned)snprintf(out, size, "%s", when);
-    if (o >= size) return;
-    if (dur) {
-        pc_len_text(t, sizeof t, dur);
-        o += (unsigned)snprintf(out + o, size - o, "%s%s", o ? " \xc2\xb7 " : "", t);
-        if (o >= size) return;
-    }
-    if (length) {
-        pc_fmt(t, sizeof t, TR("%d MB"), (length + 1048575) >> 20);
-        snprintf(out + o, size - o, "%s%s", o ? " \xc2\xb7 " : "", t);
-    }
-}
-
 /* text wrapped paragraph by paragraph (the text between newlines, each by itself, PD_W wide in the style label st) into d->text, d->dl and d->dy: the first line's top is y, the lines PD_PITCH apart, PD_PGAP more between
  * paragraphs. Returns the y under the last line (y itself for no text). At most PD_LINES lines; the text is cut at PD_WIDE chars. */
 int pd_paras(pd_t *d, void *st, const char *text, int y) {

@@ -1458,7 +1458,11 @@ PCSET_PAGE = Page('m1plus_podcastsettings', 'm1plus_podcastsettings_page', 'Podc
     Note('Search words go to the chosen directory.', lines=2),
 ])
 # Settings > Library > Podcasts > Podcast Directory (patch/podcasts.c pcdir_setting, docs/modules/podcasts.md "Podcast Directory"): Apple Podcasts or Podcast Index, a check on the chosen one; the names are the same in every language.
-PCDIR_PAGE = Page('m1plus_podcastdirectory', 'm1plus_podcastdirectory_page', 'Podcast Directory', layout=[Row('Apple Podcasts', ACT_PCDIRSET, 0), Row('Podcast Index', ACT_PCDIRSET, 1)])
+PCDIR_PAGE = Page('m1plus_podcastdirectory', 'm1plus_podcastdirectory_page', 'Podcast Directory', layout=[
+    Row('Apple Podcasts', ACT_PCDIRSET, 0),
+    Row('Podcast Index', ACT_PCDIRSET, 1),
+    Note('Apple Podcasts fetches episode artwork over Wi-Fi. Podcast Index shows only saved artwork. Charts always come from Apple.', lines=6),
+])
 NEXTALBUM_PAGE = Page('m1plus_nextalbum', 'm1plus_nextalbum_page', 'Continue Playing', layout=[Row('Off', ACT_NASET, 0), Row('Next Albums', ACT_NASET, 1),
                                                                                         Note('Plays the next album in the order of Albums, the artist or Cover Flow', lines=2)])
 

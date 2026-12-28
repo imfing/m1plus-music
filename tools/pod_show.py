@@ -79,9 +79,10 @@ def latest_width(font, label, white):
 
 
 def cell(font, title, desc, sx=0):
-    """A cell's wrapped title and description (two lines each at most, PS_CELL_W less the select column sx)."""
+    """The title and summary share four lines, with at most two for the title."""
     room = O['PS_CELL_W'] - sx
-    return lines(font, title, 'label_ps_ctitle', room, 2), lines(font, desc, 'label_ps_cdesc', room, 2)
+    titles = lines(font, title, 'label_ps_ctitle', room, 2)
+    return titles, lines(font, desc, 'label_ps_cdesc', room, 4 - max(1, len(titles)))
 
 
 def content_height(h_hdr, n, select=False, more=False):
@@ -251,12 +252,6 @@ def subscribe_pill(font, text):
 # The episode page (patch/pcdetail.c, docs/modules/podcasts.md "Pages and controls"): the PD_* numbers of patch/pcdetail.h and the layout of pd_make in Python.
 
 PD = cdefs.defines(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'patch', 'pcdetail.h'))
-
-
-def detail_date(when, length, mb='%d MB', dur=0, mins='%dm'):
-    """The date line (pd_date): "Oct 28 · 48m · 48 MB", English words; the length (dur seconds, minutes rounded up as pc_len_text) and the size are left out when unknown, the date when there is none."""
-    size = mb % ((length + 1048575) >> 20) if length else ''
-    return ' · '.join(x for x in (when, mins % ((dur + 59) // 60) if dur else '', size) if x)
 
 
 def detail_layout(font, title, show, desc, hint='No description', has_pill=True):

@@ -128,6 +128,9 @@ static struct {
     volatile int arfc;
     unsigned arhash;
     char ardir[PC_FILE], arroot[PC_FILE + 20];
+    /* An episode's own cover: what the running job looks for. */
+    unsigned xkey, xguid;
+    char xtitle[PC_TITLE], xshow[PC_TITLE], xfeed[PC_URL];
 } pn __attribute__((section(".scratch")));
 
 /* The life of a download: its slot's state. FREE: no download. WAIT: queued. ACTIVE: the thread fetches it. STOPPING: the page paused it (the transfer is to end, the .part stays for a later tap).
@@ -182,10 +185,10 @@ static void pn_set(unsigned feed, int code, unsigned fresh) {
 
 int pn_busy(void) { return pn.busy && (pn.kind == PN_KIND_REFRESH || !pn.kind); }
 int pn_job_busy(void) {
-    return pn.busy &&
-           (pn.kind == PN_KIND_SEARCH || pn.kind == PN_KIND_PREVIEW || pn.kind == PN_KIND_ART ||
-            pn.kind == PN_KIND_PICK || pn.kind == PN_KIND_UPDATE || pn.kind == PN_KIND_CHART || pn.kind == PN_KIND_EQ ||
-            pn.kind == PN_KIND_ARCH || pn.kind == PN_KIND_BOOKS || pn.kind == PN_KIND_BOOKPREV);
+    return pn.busy && (pn.kind == PN_KIND_SEARCH || pn.kind == PN_KIND_PREVIEW || pn.kind == PN_KIND_ART ||
+                       pn.kind == PN_KIND_PICK || pn.kind == PN_KIND_UPDATE || pn.kind == PN_KIND_CHART ||
+                       pn.kind == PN_KIND_EQ || pn.kind == PN_KIND_ARCH || pn.kind == PN_KIND_BOOKS ||
+                       pn.kind == PN_KIND_BOOKPREV || pn.kind == PN_KIND_EPCOVER);
 }
 /* (A job that ends between the look and the flag leaves the flag set with no job: the next start, on this thread, clears it.) */
 void pn_cancel(unsigned kinds) {
@@ -2594,6 +2597,143 @@ static int pn_preview_start(const char *url, const char *id, const char *cc, con
 int pn_preview(const char *url, const char *id, const char *art) { return pn_preview_start(url, id, "", art, ""); }
 int pn_preview_chart(const char *id, const char *cc, const char *eid) { return pn_preview_start("", id, cc, "", eid); }
 
+/* ---- An episode's own cover */
+#define PN_EP_URL 1024 /* the request: a title and a show's name of 95 bytes, each byte at most three encoded */
+struct pn_ep_hit {
+    pj_field_t f[5];
+    char guid[PF_GUID], title[PC_TITLE], show[PC_TITLE], feed[PC_URL], art[PJ_ART], best[PJ_ART];
+};
+
+static void pn_ep_path(unsigned key, const char *ext, char *out, unsigned size) {
+    snprintf(out, size, PN_EP_DIR "/%08x.%s", key, ext);
+}
+
+/* A title without the number some feeds put before it and the store leaves out ("733. Dickens"). */
+static const char *pn_ep_title(const char *s) {
+    const char *p = s;
+    while (*p >= '0' && *p <= '9') ++p;
+    return p > s && p[0] == '.' && p[1] == ' ' && p[2] ? p + 2 : s;
+}
+
+/* The same text in any ASCII case; a long one may be cut at its field's end on either side. */
+static int pn_ep_same(const char *a, const char *b) {
+    unsigned n = 0;
+    while (a[n] && b[n] && pn_ci((unsigned char)a[n]) == pn_ci((unsigned char)b[n])) ++n;
+    return n && ((!a[n] && !b[n]) || ((!a[n] || !b[n]) && n >= 80));
+}
+
+/* The episode of this guid ends the search; else the first of the show with this title is it. */
+static int pn_ep_record(void *ctx) {
+    struct pn_ep_hit *h = ctx;
+    if (h->f[4].found != 1 || h->f[4].cut) return 1;
+    if (pn.xguid && h->guid[0] && pc_guid_hash(h->guid, strlen(h->guid)) == pn.xguid) {
+        memcpy(h->best, h->art, sizeof h->best);
+        return 0;
+    }
+    if (!h->best[0] && pn_ep_same(pn_ep_title(h->title), pn_ep_title(pn.xtitle)) &&
+        (pn_ep_same(h->show, pn.xshow) || !strcmp(h->feed, pn.xfeed)))
+        memcpy(h->best, h->art, sizeof h->best);
+    return 1;
+}
+
+/* A name pn_ep_path makes. */
+static int pn_ep_ours(const char *s) {
+    int i;
+    for (i = 0; i < 8; ++i)
+        if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
+    return !strcmp(s + 8, ".jpg") || !strcmp(s + 8, ".src");
+}
+
+/* Room for one more: the first others the folder names go (about the oldest). Files that are not ours stay. */
+static void pn_ep_prune(void) {
+    int n = 0;
+    void *d = opendir(PN_EP_DIR);
+    char *ent, path[PN_PATH];
+    while (d && (ent = readdir(d)) != (char *)0) n += pn_ep_ours(ent + PN_DNAME);
+    if (d) closedir(d);
+    if (n < PN_EP_KEEP || !(d = opendir(PN_EP_DIR))) return;
+    while (n >= PN_EP_KEEP && (ent = readdir(d)) != (char *)0)
+        if (pn_ep_ours(ent + PN_DNAME) && pn_join(path, sizeof path, PN_EP_DIR, ent + PN_DNAME, (const char *)0) &&
+            !unlink(path))
+            --n;
+    closedir(d);
+}
+
+/* The picture at the store's address, asked at 320 px (twice the page's), into its file. */
+static void pn_ep_fetch(char *url) {
+    char src[PN_PATH], dst[PN_PATH], *at = url;
+    unsigned w, h, sof;
+    while (*at && !pn_starts(at, "/600x600bb")) ++at;
+    if (*at) memcpy(at, "/320x320bb", 10);
+    pn_ep_path(pn.xkey, "src", src, sizeof src);
+    pn_ep_path(pn.xkey, "jpg", dst, sizeof dst);
+    mkdir("/mnt/mmc/.m1plus", 0755);
+    mkdir("/mnt/mmc/.m1plus/podcasts", 0755);
+    mkdir(PN_EP_DIR, 0755);
+    pn_ep_prune();
+    if (!pn_starts(url, "https://") || !pn_fetch_file(url, src, PN_THUMB_CAP)) return;
+    if (pc_pic_info(src, &w, &h, &sof) != 1 || !pc_cover_ok(src) || rename(src, dst)) unlink(src);
+}
+
+static void *pn_xmain(void *arg) {
+    char *buf = calloc(PN_JSON_CAP + 1, 1), url[PN_EP_URL];
+    struct pn_ep_hit *h = calloc(1, sizeof *h);
+    unsigned got = 0;
+    (void)arg;
+    url[0] = 0;
+    if (buf && h && m1_cat(url, sizeof url, PN_EPISODE_URL) && m1_cat(url, sizeof url, pcregion_code()) &&
+        m1_cat(url, sizeof url, "&term=") && pn_urlenc(url, sizeof url, pn_ep_title(pn.xtitle)) &&
+        m1_cat(url, sizeof url, "%20") && pn_urlenc(url, sizeof url, pn.xshow) &&
+        pn_fetch_json(url, buf, &got) == PN_OK) {
+        h->f[0].key = "episodeGuid", h->f[0].dst = h->guid, h->f[0].cap = sizeof h->guid;
+        h->f[1].key = "trackName", h->f[1].dst = h->title, h->f[1].cap = sizeof h->title;
+        h->f[2].key = "collectionName", h->f[2].dst = h->show, h->f[2].cap = sizeof h->show;
+        h->f[3].key = "feedUrl", h->f[3].dst = h->feed, h->f[3].cap = sizeof h->feed;
+        h->f[4].key = "artworkUrl600", h->f[4].dst = h->art, h->f[4].cap = sizeof h->art;
+        pj_records(buf, got, (const char *)0, "results", h->f, 5, pn_ep_record, h);
+        if (h->best[0] && !pn.cancel) pn_ep_fetch(h->best);
+    }
+    free(buf);
+    free(h);
+    __sync_synchronize();
+    pn.stopped = pn.cancel;
+    pn.kind = 0;
+    pn.busy = 0; /* (no pn_bump: nothing a list shows has changed) */
+    return (void *)0;
+}
+
+/* The show's name is an address, or the start of its feed's (a feed without a title is named by it): a private feed's
+ * holds its key, which no search may carry. */
+static int pn_ep_private(const char *show, const char *feed) {
+    const char *p;
+    for (p = show; *p; ++p)
+        if (pn_starts(p, "://")) return 1;
+    for (p = feed; *p && !pn_starts(p, "://"); ++p) {
+    }
+    return pn_starts(feed, show) || (*p && pn_starts(p + 3, show));
+}
+
+int pn_ep_cover(unsigned key, unsigned guid, const char *title, const char *show, const char *feed) {
+    int g;
+    if (pcdir_index()) return PN_CANCELLED; /* Episode art is an Apple search. Cached files remain available. */
+    if (pn_ep_private(show, feed)) return PN_NOTFEED;
+    if (pn.busy) return PN_BUSY;
+    g = pn_guard();
+    if (g) return g;
+    pn.xkey = key, pn.xguid = guid;
+    snprintf(pn.xtitle, sizeof pn.xtitle, "%s", title);
+    snprintf(pn.xshow, sizeof pn.xshow, "%s", show);
+    snprintf(pn.xfeed, sizeof pn.xfeed, "%s", feed);
+    return pn_spawn(pn_xmain, PN_KIND_EPCOVER);
+}
+
+int pn_ep_cover_busy(void) { return pn.busy && pn.kind == PN_KIND_EPCOVER; }
+
+int pn_ep_cover_file(unsigned key, char *path, unsigned size) {
+    pn_ep_path(key, "jpg", path, size);
+    return !access(path, F_OK);
+}
+
 /* ---- Subscribe */
 int pn_subscribe(const char *root, const pc_show_t *shows, int nshows, char *dir, unsigned dsize) {
     pf_parser_t *p = pn.prev;
@@ -3315,7 +3455,7 @@ static int pn_ax_sink(void *ctx, const pf_item_t *it) {
             }
     }
     if (!f[0]) pf_item_file(it, 1, f, sizeof f); /* (ten of one day and one title: the last two share a name) */
-    lo = pf_item_line(it, f, od, ln, sizeof ln);
+    lo = pf_item_line(x->p, it, f, od, ln, sizeof ln);
     if (x->bytes + lo > PC_ARCH_BYTES) return x->full = 1, 0;
     if (x->used + lo > PN_ARCH_OUT && !pn_ax_flush(x)) return 0;
     memcpy(x->out + x->used, ln, lo);

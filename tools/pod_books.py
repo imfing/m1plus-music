@@ -108,20 +108,15 @@ def part_sub(state, pos, length, kb, man=None):
 
 
 def len_text(secs):
-    """A length, Podcasts' "48m" (pc_len_text: minutes rounded up)."""
-    return f'{(secs + 59) // 60}m'
-
-
-def total_len_text(secs):
-    """A whole book's running time: len_text under an hour, else hours and minutes ("18h 28m", "2h" on the hour); bkfind.c bf_total_len."""
+    """A length, Podcasts' "48m", "3h 40m" or "2h" (pc_len_text: minutes rounded up)."""
     m = (secs + 59) // 60
-    if m < 60: return len_text(secs)
+    if m < 60: return f'{m}m'
     return f'{m // 60}h {m % 60}m' if m % 60 else f'{m // 60}h'
 
 
 def left_text(secs):
     """The time left, Podcasts' "35m left" (pc_left_text)."""
-    return f'{(secs + 59) // 60}m left'
+    return len_text(secs) + ' left'
 
 
 def size_text(nbytes):
@@ -133,7 +128,7 @@ def line_text(parts, secs, nbytes):
     """The grey line of a preview (the whole book: parts, running time, size) or of one part (parts 0): the pieces that are known, joined by a middle dot."""
     out = []
     if parts > 1: out.append(f'{parts} parts')
-    if secs: out.append(total_len_text(secs) if parts else len_text(secs))
+    if secs: out.append(len_text(secs))
     if nbytes: out.append(size_text(nbytes))
     return SEP.join(out)
 

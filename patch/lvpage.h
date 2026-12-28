@@ -172,7 +172,7 @@ enum {
     LVL_ROWS,
     LVL_NAMES,
     LVL_CARDS
-}; /* covers `cols` a row; LIST_ROW_H rows of a cover and two lines; one-line rows; PS_CELL_H episode cards */
+}; /* covers `cols` a row; LIST_ROW_H rows of a cover and two lines; one-line rows; episode cards up to PS_CELL_H */
 enum { LVL_BARE, LVL_CHEVRON, LVL_MENU }; /* what a row ends with */
 enum {
     LVL_TITLE,
@@ -305,7 +305,7 @@ typedef struct {
     int empty_ask; /* a tap on the empty list asks this; 0: nothing */
     int rows_mask; /* LVL_GRID: the sections (by bit) that are LVL_ROWS rows, their covers scaled to fit */
     const char *pill_icon; /* one pill alone, across the screen, with this image; NULL: the usual ones */
-    int pill_light; /* that one is white */
+    int pill_light; /* that one is solid: white, black in Light Mode; its glyph takes the ink */
     const char *notes; /* a wrapped grey text under the last item (the caller keeps it), or NULL */
     int spin; /* no items yet: they are on their way */
     const char *act; /* a word at the right end of the first heading, or NULL; a tap asks act_ask */
@@ -336,6 +336,7 @@ typedef struct {
     const lvl_modal *modal; /* non-NULL: frosted progress modal over the list body (below navbar) */
     unsigned char tint_fade; /* 1: tinted list uses Album Detail's soft navbar fade instead of progressive blur */
     unsigned char can_edge_pop; /* 1: left-edge drag right pops an internal sub-level instead of closing window */
+    const unsigned *ep_cover; /* LVL_EPISODE: its own cover over the texts, as `pic` (the show row's); NULL none */
 } lvl_model;
 
 extern const lvu_view lvl_view;

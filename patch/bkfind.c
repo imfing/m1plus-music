@@ -40,17 +40,6 @@ const char *bf_word(int code) {
 
 static unsigned bf_kb(unsigned bytes) { return bytes / 1024 + (bytes % 1024 ? 1 : 0); }
 
-/* A whole book's running time: Podcasts' "19m" under an hour, else hours and minutes in the same short style ("18h 28m", "2h" on the hour). A part's own time stays pc_len_text's. */
-static void bf_total_len(char *out, unsigned size, unsigned secs) {
-    unsigned m = (secs + 59) / 60;
-    if (m < 60)
-        pc_len_text(out, size, secs);
-    else if (m % 60)
-        pc_fmt2(out, size, TR("%dh %dm"), m / 60, m % 60);
-    else
-        pc_fmt(out, size, TR("%dh"), m / 60);
-}
-
 /* "19m · 9 MB" of one part (parts 0), or the whole book (parts is its count, 1 or more) with its number of parts first when there are several: the pieces that are known. */
 void bf_line(char *out, unsigned size, unsigned parts, unsigned secs, unsigned bytes) {
     char t[48];
@@ -60,10 +49,7 @@ void bf_line(char *out, unsigned size, unsigned parts, unsigned secs, unsigned b
         bk_cat(out, size, t);
     }
     if (secs) {
-        if (parts)
-            bf_total_len(t, sizeof t, secs);
-        else
-            pc_len_text(t, sizeof t, secs); /* (Podcasts' "19m") */
+        pc_len_text(t, sizeof t, secs);
         if (out[0])
             bk_dot(out, size, t);
         else

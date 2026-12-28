@@ -46,8 +46,10 @@ const lv_font_t *lvu_font_of(unsigned px); /* the stock font at a size */
 void lvu_bold_font(int (*glyph)(unsigned ch, unsigned size, lvu_glyph *g));
 int lvu_text_w(const char *text, unsigned px);
 void lvu_fit(char *out, unsigned size, const char *text, unsigned px, int w); /* cut with an ellipsis to w pixels */
-/* The text in up to two lines (one, two: size bytes each), broken at the last space that fits, else at the last
- * character, the second cut with an ellipsis; 1 when it takes two. */
+/* The text's first line (size bytes), broken at the last space that fits, else at the last character; where the rest
+ * starts, 0 when all of it fits. */
+int lvu_break(char *one, unsigned size, const char *t, unsigned px, int w);
+/* The text in up to two lines (one, two: size bytes each), broken as lvu_break does, the second cut with an ellipsis; 1 when it takes two. */
 int lvu_wrap2(char *one, char *two, unsigned size, const char *t, unsigned px, int w);
 void lvu_ask(int what, int arg); /* an action for the stock side, made after LVGL has returned */
 void lvu_point(lv_point_t *p); /* the finger, above the frame too */
@@ -101,6 +103,8 @@ void lvu_put_under(lv_layer_t *l, const unsigned *under, int fx, int fy, int fsi
 void lvu_put_under_rect(lv_layer_t *l, const unsigned *under, int fx, int fy, int fw, int fh);
 void lvu_put_seg(lv_layer_t *l, int x, int y, int w, int h, const char *const *lab, int n, int at);
 void lvu_put_image(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y, int scale, int opa); /* scale: 256 is 1 */
+void lvu_put_glyph(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y,
+                   unsigned colour); /* its shape in one colour */
 void lvu_put_cover(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y, int side,
                    int opa); /* a square at any size */
 void lvu_put_cover_r(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y, int side, int radius,

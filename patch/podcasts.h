@@ -32,6 +32,7 @@ typedef struct {
     unsigned hash; /* ring key (pc_hash of the full path) of the local file; 0 when there is none */
     unsigned state; /* PC_LOCAL, PC_PART or PC_REMOTE */
     char desc[PC_DESC]; /* the entry's x=: the description as plain text, at most PC_DESC_CUT bytes; "" = none */
+    unsigned own_image; /* i=1: the feed names distinct episode artwork */
 } pc_ep_t;
 
 typedef struct {
@@ -105,9 +106,10 @@ int pc_ep_of(const char *path, pc_ep_t *out);
 int pc_spoken_path(const char *path); /* pc_is_path or bk_is_path: spoken audio, kept out of the music features */
 void pc_fmt(char *out, unsigned size, const char *fmt, unsigned n);
 void pc_fmt2(char *out, unsigned size, const char *fmt, unsigned a, unsigned b);
-void pc_left_text(char *out, unsigned size,
-                  unsigned secs); /* "35m left" (minutes rounded up): an episode's or a book part's remaining time */
-void pc_len_text(char *out, unsigned size, unsigned secs); /* "48m": a length */
+void pc_left_text(
+    char *out, unsigned size,
+    unsigned secs); /* "35m left", "1h 5m left" (minutes rounded up): an episode's or a book part's remaining time */
+void pc_len_text(char *out, unsigned size, unsigned secs); /* "48m", "3h 40m": a length */
 /* the same for a text with two %d: the first becomes a, the second b */ /* fmt with its one %d replaced by n */
 /* Whether a cover picture's header says it is small enough to decode (PC_COVER_MAX_PX); a missing or unknown file is refused. path is a plain path. */
 int pc_cover_ok(const char *path);

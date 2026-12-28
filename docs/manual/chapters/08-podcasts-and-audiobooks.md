@@ -28,6 +28,7 @@ Open the Podcasts page's **…** menu:
 A show's page lists its 20 newest episodes plus any downloaded older episodes. Tap **See All** to browse the complete list (for subscriptions, tapping **See All** over Wi-Fi fetches up to **2,000 episodes** from the feed).
 
 - **Order & Filter (`…`):** Switch **Episode Order** between **Newest First** (default) and **Oldest First** (ideal for narrative series), and cycle **Filter** through **All**, **Unplayed** (including partially played) and **Downloaded**. Filters persist while you visit an episode or Now Playing, and reset to All when you open another show.
+- **Episode page:** Tap an episode for its full notes. With **Podcast Discover** on, saved episode artwork appears even offline. The player looks up new artwork over Wi-Fi only when **Apple Podcasts** is the selected directory.
 - **In-show search:** Tap the magnifying glass on a show's page. Results update live as you type—numbers match whole episode numbers (`37` matches `Ep 37`, not `137`), and Chinese titles match by pinyin initials. Tap **Search All Episodes** at the bottom of results (Wi-Fi needed) to fetch and search the entire archive.
 - **Long-press shortcuts:**
   - Hold a **show tile** or **Subscriptions row** for **Play Latest**, **Refresh Feed**, **Mark All as Played**, **Pin Show** (pins the show to Home) and **Unsubscribe**.

@@ -33,10 +33,13 @@ In-Show Search, Import from Card, and Select modes) are drawn by LVGL ([lvgl](lv
 - **Show page:** artwork, metadata, Latest Episode pill (always the newest episode) and the first
   20 episodes in the show's Episode Order, then a **See All** row. A body tap opens episode
   details; the pill plays, downloads, pauses, resumes or retries by state. A cell's date line is
-  "date · length" for an episode not on the card (its pill says the size), else the date alone;
-  the episode page's is "date · length · size". Length is the feed's `d=`, minutes rounded up, left
+  "date · length" for an episode not on the card (its pill says the size), else the date alone.
+  Length is the feed's `d=`, minutes rounded up ("48m", "3h 40m"), left
   out when the feed gave none. Downloaded rows keep "show · date · size".
-- **Episode details:** long description and the same actions. The show row goes back to the show
+- **Episode details:** the date, the title, the show row, the action pill and the long description. The pill
+  is solid in every state and says the length: "3h 40m · 202 MB" beside the download arrow, "3h 40m" to play, "45m left"
+  to resume. A preview has no pill; its date line says the length. An episode with a cover of its own has it above them (160 px) and its colour
+  behind the page ("Episode covers"). The show row goes back to the show
   page the episode is on top of: from Downloaded or Subscriptions the show's page opens and Back
   goes on to that list; a search or Discover preview's episode returns to the preview.
 - **Show sheet rows:** Playback Speed (a tap cycles), **Episode Order** (Newest / Oldest First;
@@ -195,6 +198,7 @@ extensions: mp3, m4a, m4b, aac, ogg, opus, flac, wav, wma. A show can supply `co
 | `.notes` | Long descriptions keyed by episode identity (`patch/pcnotes.c`) |
 | `<filename>.part` | Incomplete download, kept for resume |
 | `.m1plus/podcasts/resume` | PCR1 ring: count plus 16-byte hash/position/length/flags slots, most recent first |
+| `.m1plus/podcasts/episodes/<key>.jpg` | An episode's own cover ("Episode covers"), 320 px |
 | `.m1plus/podcasts/speed` | PCS1: count plus show-hash/mode pairs |
 | `.m1plus/podcasts/order` | PCO1: count plus show-hash/value pairs (0 newest first, 1 oldest first). The key is the show folder's hash, so renaming a folder resets its order. Same 64 slots and eviction as speed |
 
@@ -450,6 +454,21 @@ Refresh writes episodes before show metadata and preserves local file names. Cov
 fail the feed or replace user-supplied artwork. Large JPEG and PNG art is reduced to 192 px with
 bounded-memory decoders; display decoding refuses images over 2.1 million pixels.
 
+**Episode covers** (`pn_ep_cover`, `lpc_ep_cover`): opening an episode uses cached art first. Only
+Apple Podcasts searches for missing art by title and show in the Podcast Region's store.
+Podcast Index and offline visits use the cache alone.
+
+- Match by guid, then by title (ignoring a leading number like "733. ") and show name or feed URL.
+- `pn_ep_prune` limits the 320 px cache to `PN_EP_KEEP` (200) files named `<key>.jpg` or `<key>.src`.
+  The key combines feed URL and guid. Previews open by row. For repeated guids, the cache uses
+  enclosure URL and title in place of the guid, and the store match uses title and show.
+- Look up once per visit when the job slot is free. Leaving cancels it.
+- A distinct item `itunes:image` sets `i=1` in the episode record. Only then can the show cover
+  stand in during an Apple lookup. New art replaces it in place at rest at the top (`lpc_same_pic`
+  skips duplicates). Compact pages show new art on the next visit. No full-size RSS image is fetched.
+- Nothing is asked while Podcast Discover is off, for a show without a feed address, or for one named by its
+  address (a feed without a title: a private feed's address holds its key; `pn_ep_private`).
+
 ## Download safety
 
 The shared rules (`.part`, rename, reserve, Range, If-Range) are in [network](network.md).
@@ -495,5 +514,7 @@ behaviour outside its matching podcast path or query.
   nothing fetches the archive automatically; leaving the page, Discover or search cancels the fetch.
 - A chart's country is shown only on its grey line; a failed chart has no Try Again (switch the
   control or re-enter). Country and storefront names stay English.
+- An episode Apple does not list (a private feed, another store) has no cover of its own, even when its
+  feed names one: those are often 3000 px and progressive, which the decoders refuse.
 - Shows without an Apple id (typed URL, OPML) get no cover from a feed whose image is a
   progressive JPEG.

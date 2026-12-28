@@ -349,9 +349,8 @@ lv_obj_t *lvu_icon(lv_obj_t *parent, const char *name, int x, int y, int w, int 
     return o;
 }
 
-int lvu_wrap2(char *one, char *two, unsigned size, const char *t, unsigned px, int w) {
+int lvu_break(char *one, unsigned size, const char *t, unsigned px, int w) {
     int n = 0, cut = 0, space = 0, len = (int)lv_strlen(t);
-    two[0] = 0;
     lvu_fit(one, size, t, px, w);
     if (!lv_strcmp(one, t)) return 0;
     for (cut = 0; cut < len && cut < (int)size - 1; cut = n) {
@@ -365,8 +364,14 @@ int lvu_wrap2(char *one, char *two, unsigned size, const char *t, unsigned px, i
     if (space) cut = space;
     one[cut] = 0;
     while (t[cut] == ' ') ++cut;
-    lvu_fit(two, size, t + cut, px, w);
-    return 1;
+    return cut;
+}
+
+int lvu_wrap2(char *one, char *two, unsigned size, const char *t, unsigned px, int w) {
+    int cut = lvu_break(one, size, t, px, w);
+    two[0] = 0;
+    if (cut) lvu_fit(two, size, t + cut, px, w);
+    return cut != 0;
 }
 
 int lvu_alpha = 255;
@@ -691,6 +696,14 @@ static void put_image_r(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y, 
 
 void lvu_put_image(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y, int scale, int opa) {
     put_image_r(l, src, x, y, scale, 0, opa);
+}
+
+void lvu_put_glyph(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y, unsigned colour) {
+    lv_draw_image_dsc_t d;
+    lv_area_t a = {x, y, x + (int)src->header.w - 1, y + (int)src->header.h - 1};
+    lv_draw_image_dsc_init(&d);
+    d.src = src, d.opa = (lv_opa_t)lvu_alpha, d.recolor = lvu_rgb(colour), d.recolor_opa = 255;
+    lv_draw_image(l, &d, &a);
 }
 
 static void scale_square(unsigned *to, const unsigned *from, int n, int side) {

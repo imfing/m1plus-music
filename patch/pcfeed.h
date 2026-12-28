@@ -24,6 +24,7 @@ typedef struct {
     unsigned pub, dur, length; /* seconds since 1970 (0 = none), seconds, bytes */
     char *
         note; /* the same element's long plain text (up to PF_NOTE bytes, '\n' between paragraphs: the episode page); heap, owned by the parser; NULL = none (or no memory) */
+    unsigned image; /* item artwork URL hash, 0 when absent */
 } pf_item_t;
 
 #define PF_NOTE 4096 /* bytes of an item's long description (UTF-8, cut before a split character) */
@@ -38,7 +39,8 @@ void pf_push(pf_parser_t *p, const char *data, unsigned n); /* the next bytes of
 typedef int (*pf_sink_t)(void *ctx, const pf_item_t *it);
 void pf_set_sink(pf_parser_t *p, pf_sink_t fn, void *ctx);
 /* One .episodes line (with its LF) for an item with file name f and, when the feed gave none, description od ("" = none), into ln (cap bytes); its length. A line that does not fit is cut at the field before: callers give 1536. */
-unsigned pf_item_line(const pf_item_t *it, const char *f, const char *od, char *ln, unsigned cap);
+int pf_own_image(const pf_parser_t *p, const pf_item_t *it);
+unsigned pf_item_line(const pf_parser_t *p, const pf_item_t *it, const char *f, const char *od, char *ln, unsigned cap);
 /* The item's file name as a refresh makes it: "YYYY-MM-DD Title.ext" (tries 1), or numbered for tries 2..9 (two items of one day and one title). */
 void pf_item_file(const pf_item_t *it, unsigned tries, char *out, unsigned size);
 int pf_is_feed(const pf_parser_t *p); /* an <rss> or <channel> element was seen */

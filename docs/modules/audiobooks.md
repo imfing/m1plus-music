@@ -111,7 +111,7 @@ Levels switch in place; Back goes up a level, and the Library returns at its off
   downloads say `Downloading · Part 13 of 37` (`Waiting · ...` before a retry) and `12 of 37 parts
   downloaded`; the Library row of a downloading book has the ring and `Part 13 of 37`, `Waiting`
   while queued. Durations are
-  Podcasts' (`19m`, `22m left`); a whole book reads `18h 28m`.
+  Podcasts' (`19m`, `22m left`, `18h 28m`).
 - **"..." sheet** (Book level): **Playback Speed** (cycles 1x / 1.25x / 1.5x / 2x, saved at once,
   applied to a part that plays; the only row of a book with no manifest), **Pause Download** / **Resume Download**, and **Delete Book** for
   books with a manifest.

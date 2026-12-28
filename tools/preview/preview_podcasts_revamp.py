@@ -373,8 +373,7 @@ def dl_badge():
 
 
 def draw_cells(s, im, y, eps, info, preview=False):
-    """The episode cells from window row y, each PS_CELL_H high (patch/podcasts.c pg_paint_eps): the date line (a check when played, the disc when on the card), the title (two lines at most), the
-    description (two), the state pill and the "...", a hairline under it."""
+    """Show cards shrink by one description pitch for every unused line, as in lvlist.c."""
     o = O
     for e in eps:
         y0 = y; x = o['PS_CELL_X']; cy = y0 + o['PS_DATE_Y'] + o['PS_DATE_H'] // 2
@@ -383,13 +382,16 @@ def draw_cells(s, im, y, eps, info, preview=False):
         s.text(im, x, cy, e['date'], 15, GREY)
         tl, dl = pod_show.cell(FONT, e['title'], e['desc'])
         for k, l in enumerate(tl): s.text(im, o['PS_CELL_X'], y0 + o['PS_TITLE_Y'] + k * o['PS_TITLE_PITCH'] + o['PS_TITLE_PITCH'] // 2, l, 20, DIMT if e['played'] else WHITE)
-        for k, l in enumerate(dl): s.text(im, o['PS_CELL_X'], y0 + o['PS_CDESC_Y'] + k * o['PS_CDESC_PITCH'] + o['PS_CDESC_PITCH'] // 2, l, 16, GREY)
-        dy = y0 + o['PS_PILL_Y'] + o['PS_PILL_H'] // 2
+        desc_y = y0 + o['PS_CDESC_Y'] - (0 if len(tl) > 1 else o['PS_TITLE_PITCH'])
+        for k, l in enumerate(dl): s.text(im, o['PS_CELL_X'], desc_y + k * o['PS_CDESC_PITCH'] + o['PS_CDESC_PITCH'] // 2, l, 16, GREY)
+        trim = (4 - max(1, len(tl)) - len(dl)) * o['PS_CDESC_PITCH']
+        pill_y = y0 + o['PS_PILL_Y'] - trim
+        dy = pill_y + o['PS_PILL_H'] // 2
         if not preview:     # (the preview's episodes carry no pill and no "...")
-            state_pill(s, im, o['PS_CELL_X'], y0 + o['PS_PILL_Y'], e['state'], e['label'], e.get('pct', 0))
+            state_pill(s, im, o['PS_CELL_X'], pill_y, e['state'], e['label'], e.get('pct', 0))
             _paste(im, sprite(0, o['PA_DOTS_Y'], o['PA_DOTS_PX'], o['PA_DOTS_PX']), o['PS_DOTS_CX'] - o['PA_DOTS_PX'] // 2, dy - o['PA_DOTS_PX'] // 2)
         info['dots'].append((o['PS_DOTS_CX'], dy))
-        y += o['PS_PCELL_H'] if preview else o['PS_CELL_H']     # (the preview's cells end under the description: PS_PCELL_H)
+        y += (o['PS_PCELL_H'] if preview else o['PS_CELL_H']) - trim
         hline(im, o['PS_CELL_X'], W, y - 1)
         info['cells'].append((y0, y))
     return y
@@ -635,7 +637,7 @@ def detail_frame(s, sh, e, note, length, scroll=0, preview=False, sheet=None):
     x = P['PD_X']; cy = top + L['y_date'] + P['PD_DATE_H'] // 2
     if e['played']: _paste(im, glyph16(o['PA_CHECK']), x - 1, cy - 8); x += o['PS_BADGE_CHECK_W']
     if e['state'] in ('card', 'partial'): _paste(im, dl_badge(), x, cy - o['PA_BADGE_PX'] // 2); x += o['PS_BADGE_DISC_W']
-    s.text(im, x, cy, pod_show.detail_date(e['date'], length), 15, GREY)
+    s.text(im, x, cy, e['date'], 15, GREY)
     for k, l in enumerate(L['title']): s.text(im, P['PD_X'], top + L['y_title'] + k * P['PD_TITLE_PITCH'] + P['PD_TITLE_PITCH'] // 2, l, 22, WHITE)
     ry = top + L['y_show']
     im.alpha_composite(cover_img(sh, P['PD_COVER'], P['PD_COVER_R']), (P['PD_X'], ry + (P['PD_SHOW_H'] - P['PD_COVER']) // 2))

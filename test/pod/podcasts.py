@@ -148,7 +148,7 @@ class PM(ListMachine):
         return [self.show(out + i * O['PC_SHOW_SIZE']) for i in range(n)], out
 
     def ep_buffer(self, mx):
-        """One zeroed-by-the-caller output array of mx episodes per machine and size: the records are big (456 bytes) and a test reads them hundreds of times."""
+        """Reuse the output array for each size. The caller clears it before each read."""
         bufs = self.__dict__.setdefault('_ep_buffers', {})
         if mx not in bufs: bufs[mx] = self.alloc(mx * O['PC_EP_SIZE'])
         return bufs[mx]

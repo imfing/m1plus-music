@@ -381,10 +381,10 @@ page's own.
 - One window, built again in place (`lvl_again`), with a stack of the levels under the one in front and their
   offsets. A show or an episode that is gone leaves for the level under it.
 - Shows: a grid with a horizontal Continue Listening shelf (`shelf_mask`, up to 3 × 92 px cards with play disc) and Library rows (`rows_mask`, including Discover's `"Apple Podcasts"` sub and plain left-aligned `See All (N)`), the refresh line under the title (`line`), and an empty-state hint when no shows exist.
-- A show: cover-tinted gradient (`bg_top`/`bg_bot` and status bar), cover head with centred auto-sized Latest Episode pill, 2-line show description (`desc`) and category/author (`line`), `"Episodes"` heading, and 173 px episode cards (`LVL_CARDS`: played/local badges, date/length, 2-line title, 2-line summary, inline play/download pill with progress ring asking `LVL_ITEM_PILL`, and `"..."`), followed by plain `See All`.
+- A show: cover tint, Latest Episode pill, description and category/author. Episodes aligns with the cards at x=16. Show cards (`LVL_CARDS`) fit date, badges, up to four lines of title and summary, action pill (`LVL_ITEM_PILL`) and `"..."` in 113–173 px. Previews use 75–135 px. All Episodes keeps a fixed pitch for large archives.
   A subscription with no archive fetches it first, its row counting.
 - All Episodes: compact navbar title (`LVL_COMPACT`) with the complete `LVL_CARDS` list. The Filter holds for it and the show's page.
-- The episode page (`LVL_EPISODE`): date/length/size with badges, up to 5-line left-aligned title, tappable 32 px show row (`LVL_HEAD`), left-aligned action pill with progress ring, paragraph-spaced show notes (`notes`), and navbar `"..."` for Save, Mark, Play and Remove Download.
+- Episode (`LVL_EPISODE`): optional cover and tint (`ep_cover`), date and badges, title (5 lines max), tappable 32 px show row (`LVL_HEAD`), solid action pill with progress ring, notes and navbar `"..."` for Save, Mark, Play and Remove Download. Episode art replaces show art in place.
 - All Shows and Subscriptions: rows of cover, title and caption, a held one the show sheet.
 - Downloaded and Saved: the card is read a show a tick (with played check badges on played rows). The rows stay under an episode page; a later read
   replaces them when it is done. In Progress rows show their progress ring and a sheet.

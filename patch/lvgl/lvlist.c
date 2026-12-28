@@ -37,7 +37,7 @@
 #define RELAX_MS 150
 #define BUBBLE_X (SG_RAIL_CX - BEND - 20 - SG_BUBBLE) /* beside the bent letters */
 #define TEXTS 64
-#define CARDS 8 /* LVL_CARDS: at most 4 cards show at once */
+#define CARDS 8 /* visible episode cards */
 #define ARTS 64
 #define LINE_ART_X 16 /* LVL_NAMES: the picture, and the name beside one or alone (patch/artists.c AR_*) */
 #define LINE_TEXT_X 68
@@ -96,7 +96,7 @@ typedef struct {
     int item; /* + 1, 0 none */
     int flags, pill_w, ring;
     const char *pill_icon;
-    char date[64], title[2][96], desc[2][128], pill[48];
+    char date[64], title[2][96], desc[3][128], pill[48];
 } card_t;
 
 static unsigned rm_px[LIST_ART * LIST_ART]; /* a removed row's cover, as it leaves */
@@ -111,11 +111,12 @@ static struct {
     int ep_lines, ep_show_y, ep_pill_y; /* LVL_EPISODE: title lines and block tops */
     unsigned ep_at[PD_TITLE_LINES + 1];
     int notes; /* and of the text under the items, its gap included */
-    lv_image_dsc_t art[ARTS], pic;
+    lv_image_dsc_t art[ARTS], pic, ep_pic;
     const lv_image_dsc_t *chev;
     int arts;
     text_t text[TEXTS];
     card_t card[CARDS];
+    int measured, card_y[PS_SHOW_MAX + 1]; /* show and preview rows, ending at See All */
     /* the layout */
     int per, pitch, cell_h, colp, margin, gap, content;
     int nsec, hdr, count, head_h; /* the laid-out model, so lvl_changed finds the old top item before lay_out */
@@ -379,6 +380,7 @@ static int pill_y(void) {
            : h == LVL_NAME   ? AL_HEAD_PILL_Y - PH_SHIFT
                              : SG_PILL_Y;
 }
+static int ep_top(void) { return lst.m->ep_cover ? PH_COVER_Y + PH_COVER : 0; } /* what the cover moves down */
 static int head_end(void) {
     int h = lst.m->head;
     if (h == LVL_COMPACT) {
@@ -388,8 +390,7 @@ static int head_end(void) {
         return y;
     }
     if (h == LVL_ART) return DP_ROWS_Y;
-    if (h == LVL_EPISODE)
-        return lst.m->pill[0] ? lst.ep_pill_y + SG_PILL_H + PD_GAP_PILL : lst.ep_show_y + PD_SHOW_H + PD_GAP_SHOW;
+    if (h == LVL_EPISODE) return lst.ep_pill_y + (lst.m->pill[0] ? SG_PILL_H + PD_GAP_PILL : 0);
     if (h == LVL_COVER) {
         int base = (lst.m->pill[0] ? PH_TOP : PH_TOP - PH_EDIT_UP) + lst.tall;
         if (lst.desc_lines)
@@ -455,6 +456,12 @@ static int notes_walk(lv_layer_t *l, int y0) {
     return y;
 }
 
+static const card_t *card_of(int a);
+
+static int card_height(int a) { return a < lst.measured ? lst.card_y[a + 1] - lst.card_y[a] : lst.cell_h; }
+
+static int card_pill_y(int a) { return card_height(a) - (PS_CELL_H - PS_PILL_Y); }
+
 static void lay_out(void) {
     const lvl_model *m = lst.m;
     char one[128], two[128];
@@ -474,7 +481,7 @@ static void lay_out(void) {
                 lst.ep_at[lst.ep_lines] +
                 lv_text_get_next_line(m->title + lst.ep_at[lst.ep_lines], LV_TEXT_LEN_MAX, lvu_font_of(22), NULL, &t);
         if (!lst.ep_lines) lst.ep_lines = 1, lst.ep_at[1] = 0;
-        lst.ep_show_y = PD_TOP + PD_DATE_H + PD_GAP_DATE + lst.ep_lines * PD_TITLE_PITCH + PD_GAP_TITLE;
+        lst.ep_show_y = ep_top() + PD_TOP + PD_DATE_H + PD_GAP_DATE + lst.ep_lines * PD_TITLE_PITCH + PD_GAP_TITLE;
         lst.ep_pill_y = lst.ep_show_y + PD_SHOW_H + PD_GAP_SHOW;
     }
     lst.under = 0;
@@ -495,7 +502,7 @@ static void lay_out(void) {
     y = lst.head_h;
     lst.per = 1, lst.margin = 0, lst.colp = LVU_W, lst.gap = 0;
     lst.cell_h = m->shape == LVL_NAMES   ? LVL_LINE_H
-                 : m->shape == LVL_CARDS ? (m->tail == LVL_BARE ? PS_CDESC_Y + 2 * PS_CDESC_PITCH + 12 : PS_CELL_H)
+                 : m->shape == LVL_CARDS ? (m->tail == LVL_BARE ? PS_PCELL_H : PS_CELL_H)
                                          : LIST_ROW_H;
     if (!in_rows()) {
         lst.per = m->cols, lst.colp = m->side + space;
@@ -504,12 +511,27 @@ static void lay_out(void) {
         lst.gap = m->cols == 2 ? GRID_ROW_GAP : space;
     }
     lst.pitch = lst.cell_h + lst.gap;
+    lst.measured = 0;
+    lv_memzero(lst.card, sizeof lst.card);
     for (s = 0; s < sections(); ++s) {
         int cnt = sec_end(s) - sec_first(s);
         int lines = cnt > 0 ? (cnt + per_of(s) - 1) / per_of(s) : 0;
         if (s && m->sec_gap) y += m->sec_gap;
         lst.secy[s] = y;
-        y = body_y(s) + lines * pitch_of(s);
+        y = body_y(s);
+        if (!s && card_sec(s) && m->head == LVL_COVER && cnt > 0 && cnt <= PS_SHOW_MAX) {
+            /* Only the bounded show list. All Episodes keeps a fixed pitch for large archives. */
+            lst.measured = cnt;
+            lst.card_y[0] = y;
+            for (int a = 0; a < cnt; ++a) {
+                const card_t *c = card_of(a);
+                int unused = c->title[1][0] ? 2 : 3;
+                for (int i = 0; i < 3 && c->desc[i][0]; ++i) --unused;
+                y += lst.cell_h - unused * PS_CDESC_PITCH;
+                lst.card_y[a + 1] = y;
+            }
+        } else
+            y += lines * pitch_of(s);
     }
     lst.secy[s] = y;
     lst.notes = 0;
@@ -523,7 +545,6 @@ static void lay_out(void) {
     lst.content = y;
     lst.s.view = VIEW_H, lst.s.end = LV_MAX(y + (m->kb ? lvkb_bar_h() : 0) - VIEW_H, 0);
     lv_memzero(lst.text, sizeof lst.text);
-    lv_memzero(lst.card, sizeof lst.card);
     lst.zoom_item = lst.zoom = lst.bend = 0;
     lv_memzero(lst.ready, sizeof lst.ready);
     lst.blank = NULL; /* (another shape has another) */
@@ -548,7 +569,7 @@ static void cell(int a, int *x, int *y) {
         return;
     }
     *x = grid_rows(s) ? 0 : lst.margin + i % lst.per * lst.colp;
-    *y = body_y(s) + i / per_of(s) * pitch_of(s);
+    *y = a < lst.measured ? lst.card_y[a] : body_y(s) + i / per_of(s) * pitch_of(s);
 }
 
 /* The first item of the line at content y, or below it. */
@@ -556,6 +577,11 @@ static int line_at(int y) {
     int s = sections() - 1, r, a;
     if (!lst.count) return 0;
     while (s && y < lst.secy[s]) --s;
+    if (!s && lst.measured) {
+        for (a = 0; a + 1 < lst.measured && y >= lst.card_y[a + 1]; ++a) {
+        }
+        return a;
+    }
     r = (y - body_y(s)) / pitch_of(s);
     a = sec_first(s) + (r < 0 ? 0 : r) * per_of(s);
     if (a >= sec_end(s)) a = s + 1 < sections() ? sec_first(s + 1) : lst.count - 1;
@@ -641,7 +667,7 @@ static int item_at(int x, int y) {
     a = line_at(y);
     s = sec_of(a);
     cell(a, &cx, &cy);
-    if (y < cy || y >= cy + cell_of(s)) return HIT_NONE;
+    if (y < cy || y >= cy + (card_sec(s) ? card_height(a) : cell_of(s))) return HIT_NONE;
     if (shelf_sec(s)) {
         if (x < PP_SHELF_X) return HIT_NONE;
         cx = (x - PP_SHELF_X) / PP_SHELF_PITCH;
@@ -756,12 +782,17 @@ static const card_t *card_of(int a) {
     lst.m->item(a, &it);
     c->item = a + 1, c->flags = it.flags, c->pill_icon = it.pill_icon, c->ring = it.ring;
     if (it.flags & LVL_ROW_CHECKED) dx += PS_BADGE_CHECK_W;
-    if (it.flags & LVL_ROW_LOCAL) dx += 13;
+    if (it.flags & LVL_ROW_LOCAL) dx += PS_BADGE_DISC_W;
     lvu_fit(c->date, sizeof c->date, it.sub ? it.sub : "", 14, cw - dx);
     c->title[0][0] = c->title[1][0] = 0;
     lvu_wrap2(c->title[0], c->title[1], sizeof c->title[0], it.title ? it.title : "", 18, cw);
-    c->desc[0][0] = c->desc[1][0] = 0;
-    if (it.desc && *it.desc) lvu_wrap2(c->desc[0], c->desc[1], sizeof c->desc[0], it.desc, 15, cw);
+    c->desc[0][0] = c->desc[1][0] = c->desc[2][0] = 0;
+    if (it.desc) { /* a one-line title leaves its second line's room to the description: a third line */
+        int n = 0, cut, last = c->title[1][0] ? 1 : 2;
+        const char *t = it.desc;
+        while (n < last && (cut = lvu_break(c->desc[n], sizeof c->desc[0], t, 15, cw)) != 0) t += cut, ++n;
+        if (n == last) lvu_fit(c->desc[n], sizeof c->desc[0], t, 15, cw);
+    }
     c->pill[0] = 0, c->pill_w = 0;
     if (it.pill && *it.pill) {
         int tw;
@@ -793,6 +824,9 @@ static void put_ring(lv_layer_t *l, int cx, int cy, int r, int ring, unsigned fg
     lv_draw_arc(l, &d);
     if (ring >= 1) lvu_put_fill(l, cx - 2, cy - 2, 4, 4, fg, opa, 1);
 }
+
+/* The digits of a 14 px date sit above the centre of the line box. */
+static int date_mid(int y, int h) { return y + h / 2 - 2; }
 
 /* Draws the played checkmark badge (14 px) and/or local dot badge; returns x advanced past them. */
 static int put_badges(lv_layer_t *l, int flags, int x, int mid_y) {
@@ -827,15 +861,15 @@ static void put_mark(lv_layer_t *l, int state, int x, int y, int opa) {
     put_at(l, state == 2 ? "@partial" : state ? "@selected" : "@unselect", x + SG_MARK / 2, y + SG_MARK / 2, opa);
 }
 
-/* An Apple Podcasts style 173 px episode card (LVL_CARDS). */
+/* An episode card (LVL_CARDS). */
 static void put_card(lv_layer_t *l, int a, int y) {
     const card_t *c = card_of(a);
     const lv_image_dsc_t *g;
     int dark_tint = (has_bg() || has_tint()) && !lvu_host.light, lt = tinted_light();
     unsigned sub = sub_ink();
     int sdx = sel_dx(), mark = lst.slide && lst.m->mark ? lst.m->mark(a) : -1;
-    int cx = PS_CELL_X + sdx, cw = PS_CELL_W - sdx, ch = lst.cell_h;
-    int dx, py = y + PS_PILL_Y, lit_body = lst.lit && lst.pressed == a && !lst.card_pill && !lst.dots;
+    int cx = PS_CELL_X + sdx, cw = PS_CELL_W - sdx, ch = card_height(a);
+    int dx, py = y + card_pill_y(a), lit_body = lst.lit && lst.pressed == a && !lst.card_pill && !lst.dots;
     int lit_pill = lst.lit && lst.pressed == a && lst.card_pill;
     if (lit_body)
         lvu_put_fill(l, 0, y, LVU_W, ch - 1,
@@ -850,19 +884,15 @@ static void put_card(lv_layer_t *l, int a, int y) {
         if (mark) lvu_put_fill(l, 0, y, LVU_W, ch - 1, lvu_pal.text, LIST_SEL_FILL >> 24, 0);
         put_mark(l, mark, SG_MARK_X - SG_SEL_COL + sdx, y + (ch - SG_MARK) / 2, 255);
     }
-    dx = put_badges(l, c->flags, cx, y + PS_DATE_Y + PS_DATE_H / 2);
+    dx = put_badges(l, c->flags, cx, date_mid(y + PS_DATE_Y, PS_DATE_H));
     lvu_put_text(l, c->date, dx, y + PS_DATE_Y, cx + cw - dx, PS_DATE_H, 14, sub, LV_TEXT_ALIGN_LEFT, 1);
     lvu_put_text(l, c->title[0], cx, y + PS_TITLE_Y, cw, PS_TITLE_PITCH, 18,
                  c->flags & LVL_ROW_DIM ? sub : lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
     if (c->title[1][0])
         lvu_put_text(l, c->title[1], cx, y + PS_TITLE_Y + PS_TITLE_PITCH, cw, PS_TITLE_PITCH, 18,
                      c->flags & LVL_ROW_DIM ? sub : lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
-    if (c->desc[0][0]) {
-        lvu_put_text(l, c->desc[0], cx, y + PS_CDESC_Y, cw, PS_CDESC_PITCH, 15, sub, LV_TEXT_ALIGN_LEFT, 1);
-        if (c->desc[1][0])
-            lvu_put_text(l, c->desc[1], cx, y + PS_CDESC_Y + PS_CDESC_PITCH, cw, PS_CDESC_PITCH, 15, sub,
-                         LV_TEXT_ALIGN_LEFT, 1);
-    }
+    for (int i = 0, dy = y + PS_CDESC_Y - (c->title[1][0] ? 0 : PS_TITLE_PITCH); i < 3; ++i, dy += PS_CDESC_PITCH)
+        lvu_put_text(l, c->desc[i], cx, dy, cw, PS_CDESC_PITCH, 15, sub, LV_TEXT_ALIGN_LEFT, 1);
     if (!lst.m->select && c->pill_w) {
         int filled = (c->flags & LVL_ROW_PILL_LIGHT) != 0;
         lv_draw_rect_dsc_t d;
@@ -1176,8 +1206,9 @@ static void put_heading(lv_layer_t *l, int s, int y) {
         lvu_put_text(l, t, 18, y + 14, LVU_W - 36, 22, 18, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
         return;
     }
-    hx = (lst.m->shape == LVL_GRID || lst.m->shape == LVL_CARDS || lst.m->shelf_mask || lst.m->nopin) ? SG_TITLE_X
-                                                                                                      : SG_HDR_X;
+    hx = card_sec(s)                                                       ? PS_CELL_X
+         : (lst.m->shape == LVL_GRID || lst.m->shelf_mask || lst.m->nopin) ? SG_TITLE_X
+                                                                           : SG_HDR_X;
     lvu_put_text(l, t, hx, y, 200, hdr_h(), 20, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
     if (!s && lst.m->act)
         lvu_put_text(l, lst.m->act, LVU_W / 2, y, LVU_W / 2 - hx, hdr_h(), 18,
@@ -1192,6 +1223,7 @@ static void put_spin(lv_layer_t *l, int top) {
 
 static void put_pill(lv_layer_t *l, int i, int y) {
     int lit = lst.lit && lst.pressed == HIT_PILL - i, x, w, tw, px = 18;
+    unsigned ink;
     int one = lst.m->pill_icon != NULL, disc = lst.m->head == LVL_COVER && !one, light = one && lst.m->pill_light;
     int has_g = !one || *lst.m->pill_icon != 0 || (!i && lst.m->pill_ring != 0),
         gw = has_g ? SG_PILL_GLYPH + SG_PILL_GAP : 0;
@@ -1209,21 +1241,26 @@ static void put_pill(lv_layer_t *l, int i, int y) {
                      light ? (lvu_host.light ? (lit ? 0x3A3A3C : 0x1C1C1E) : (lit ? 0xCCCCCC : 0xFFFFFF))
                            : (lit ? lvu_pal.pill_down : lvu_pal.surface),
                      255, SG_PILL_R);
+    ink = disc || light ? (lvu_host.light ? 0xFFFFFF : 0x141414) : lvu_pal.text;
     tw = lvu_text_w(word, 18);
     if (tw > w - (SG_PILL_H - SG_PILL_GLYPH) / 2 - gw) px = SG_PILL_PX_SMALL;
     if (px != 18) tw = lvu_text_w(word, (unsigned)px);
     x += LV_MAX((w - gw - tw) / 2, 8);
     if (!i && lst.m->pill_ring) {
-        unsigned rfg = disc || light ? (lvu_host.light ? 0xFFFFFF : 0x141414) : lvu_accent(lvu_pal.text);
-        put_ring(l, x + SG_PILL_GLYPH / 2, y + SG_PILL_H / 2, 7, lst.m->pill_ring, rfg, 255);
+        put_ring(l, x + SG_PILL_GLYPH / 2, y + SG_PILL_H / 2, 7, lst.m->pill_ring,
+                 disc || light ? ink : lvu_accent(ink), 255);
     } else {
         g = has_g ? lvu_pic_of(one ? lst.m->pill_icon : disc ? "ah_play" : i ? "sg_shuffle" : "sg_play") : NULL;
-        if (g)
-            lvu_put_image(l, g, x + (SG_PILL_GLYPH - (int)g->header.w) / 2, y + (SG_PILL_H - (int)g->header.h) / 2, 256,
-                          255);
+        if (g) {
+            int gx = x + (SG_PILL_GLYPH - (int)g->header.w) / 2, gy = y + (SG_PILL_H - (int)g->header.h) / 2;
+            if (light)
+                lvu_put_glyph(l, g, gx, gy, ink);
+            else
+                lvu_put_image(l, g, gx, gy, 256, 255);
+        }
     }
-    lvu_put_text(l, word, x + gw, y, tw + 4, SG_PILL_H, (unsigned)px,
-                 disc || light ? (lvu_host.light ? 0xFFFFFF : 0x141414) : lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+    lvu_put_text(l, word, x + gw, y + 1, tw + 4, SG_PILL_H, (unsigned)px, ink, LV_TEXT_ALIGN_LEFT,
+                 1); /* (capitals sit high in the line) */
 }
 
 /* LVL_ART's head. Pulled down past the top, the picture grows into the gap. */
@@ -1272,12 +1309,15 @@ static void put_art_head(lv_layer_t *l, int oy) {
 
 static void put_episode_head(lv_layer_t *l, int oy) {
     const lvl_model *m = lst.m;
-    int r, y, dx = put_badges(l, m->head_flags, PD_X, oy + PD_TOP + PD_DATE_H / 2);
+    int r, y, top = oy + ep_top() + PD_TOP, dx = put_badges(l, m->head_flags, PD_X, date_mid(top, PD_DATE_H));
     char line[256];
+    if (m->ep_cover) {
+        lvu_image_dsc(&lst.ep_pic, PH_COVER, PH_COVER, m->ep_cover, 1);
+        lvu_put_image(l, &lst.ep_pic, PH_COVER_X, oy + PH_COVER_Y, 256, 255);
+    }
     if (m->line && *m->line)
-        lvu_put_text(l, m->line, dx, oy + PD_TOP, PD_X + PD_W - dx, PD_DATE_H, 14, lvu_pal.text2, LV_TEXT_ALIGN_LEFT,
-                     1);
-    for (r = 0, y = oy + PD_TOP + PD_DATE_H + PD_GAP_DATE; r < lst.ep_lines; ++r, y += PD_TITLE_PITCH) {
+        lvu_put_text(l, m->line, dx, top, PD_X + PD_W - dx, PD_DATE_H, 14, sub_ink(), LV_TEXT_ALIGN_LEFT, 1);
+    for (r = 0, y = top + PD_DATE_H + PD_GAP_DATE; r < lst.ep_lines; ++r, y += PD_TITLE_PITCH) {
         unsigned n = LV_MIN(lst.ep_at[r + 1] - lst.ep_at[r], sizeof line - 1);
         lv_memcpy(line, m->title + lst.ep_at[r], n);
         line[n] = 0;
@@ -1292,7 +1332,7 @@ static void put_episode_head(lv_layer_t *l, int oy) {
     if (m->desc && *m->desc) {
         lvu_fit(line, sizeof line, m->desc, 18, PD_SHOW_TEXT_W);
         lvu_put_text(l, line, PD_SHOW_TEXT_X, y + (PD_SHOW_H - PD_SHOW_TEXT_H) / 2, PD_SHOW_TEXT_W, PD_SHOW_TEXT_H, 18,
-                     lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
+                     sub_ink(), LV_TEXT_ALIGN_LEFT, 1);
     }
     if (lst.chev) lvu_put_image(l, lst.chev, PD_CHEV_X, y + (PD_SHOW_H - (int)lst.chev->header.h) / 2, 256, 255);
     if (m->pill[0]) put_pill(l, 0, oy + lst.ep_pill_y);
@@ -1943,8 +1983,8 @@ static void on_view(lv_event_t *e) {
             int cx, cy, ry;
             const card_t *cd = card_of(lst.pressed);
             cell(lst.pressed, &cx, &cy);
-            ry = p.y - VIEW_Y + lst.s.off - cy;
-            if (lst.m->tail != LVL_BARE && ry >= PS_PILL_Y - 8 && ry <= PS_PILL_Y + PS_PILL_H + 8) {
+            ry = p.y - VIEW_Y + lst.s.off - cy - card_pill_y(lst.pressed);
+            if (lst.m->tail != LVL_BARE && ry >= -8 && ry <= PS_PILL_H + 8) {
                 if (p.x >= PS_DOTS_CX - PS_DOTS_HIT / 2)
                     lst.dots = 1;
                 else if (cd->pill_w && p.x >= PS_CELL_X - 4 && p.x <= PS_CELL_X + cd->pill_w + 12)

@@ -844,6 +844,19 @@ TEXT = dict([
     _t('Search words go to the chosen directory.', '搜索词会发送给所选目录。', '搜尋詞會傳送給所選目錄。', '検索語は選択したディレクトリに送られます。', '검색어는 선택한 디렉터리로 전송됩니다.',
        'Les mots recherchés vont à l\'annuaire choisi.', 'Suchbegriffe gehen an das gewählte Verzeichnis.', 'Los términos van al directorio elegido.', 'Le parole cercate vanno alla directory scelta.',
        'คำค้นหาจะถูกส่งไปยังไดเรกทอรีที่เลือก', 'Szukane słowa trafiają do wybranego katalogu.', 'Слова запроса отправляются в выбранный каталог.', 'Слова запиту надсилаються до вибраного каталогу.'),
+    _t('Apple Podcasts fetches episode artwork over Wi-Fi. Podcast Index shows only saved artwork. Charts always come from Apple.',
+       'Apple Podcasts 通过 Wi-Fi 获取单集封面。Podcast Index 仅显示已保存的封面。排行榜始终由 Apple 提供。',
+       'Apple Podcasts 透過 Wi-Fi 取得單集封面。Podcast Index 僅顯示已儲存的封面。排行榜一律由 Apple 提供。',
+       'Apple Podcasts は Wi-Fi でエピソードの画像を取得します。Podcast Index は保存済みの画像のみ表示します。ランキングは常に Apple 提供です。',
+       'Apple Podcasts는 Wi-Fi로 에피소드 표지를 가져옵니다. Podcast Index는 저장된 표지만 표시합니다. 차트는 항상 Apple에서 제공합니다.',
+       'Apple Podcasts charge les images des épisodes en Wi-Fi. Podcast Index affiche uniquement les images enregistrées. Les classements viennent toujours d’Apple.',
+       'Apple Podcasts lädt Episodencover per WLAN. Podcast Index zeigt nur gespeicherte Cover. Die Charts kommen immer von Apple.',
+       'Apple Podcasts descarga portadas de episodios por Wi-Fi. Podcast Index solo muestra las guardadas. Las listas de éxitos siempre son de Apple.',
+       'Apple Podcasts scarica le copertine degli episodi via Wi-Fi. Podcast Index mostra solo quelle salvate. Le classifiche sono sempre di Apple.',
+       'Apple Podcasts โหลดภาพปกตอนผ่าน Wi-Fi ส่วน Podcast Index แสดงเฉพาะภาพปกที่บันทึกไว้ อันดับมาจาก Apple เสมอ',
+       'Apple Podcasts pobiera okładki odcinków przez Wi-Fi. Podcast Index pokazuje tylko zapisane okładki. Rankingi zawsze pochodzą od Apple.',
+       'Apple Podcasts загружает обложки выпусков по Wi-Fi. Podcast Index показывает только сохранённые обложки. Чарты всегда предоставляет Apple.',
+       'Apple Podcasts завантажує обкладинки випусків через Wi-Fi. Podcast Index показує лише збережені обкладинки. Чарти завжди надає Apple.'),
     # Battery Percentage (patch/battery.c, docs/modules/battery.md): Settings > Battery
     _t('Battery Percentage', '电量百分比', '電量百分比', 'バッテリー残量', '배터리 잔량', 'Pourcentage', 'Akkustand',
        'Porcentaje', 'Percentuale', 'เปอร์เซ็นต์แบต', 'Poziom baterii', 'Процент заряда', 'Відсоток заряду'),
@@ -1441,8 +1454,10 @@ TEXT = dict([
     # the episode page (patch/pcdetail.c, docs/modules/podcasts.md "Pages and controls"): the hint of an episode with no description
     _t('No description', '没有简介', '沒有簡介', '説明はありません', '설명 없음', 'Aucune description', 'Keine Beschreibung', 'Sin descripción', 'Nessuna descrizione', 'ไม่มีคำอธิบาย', 'Brak opisu', 'Нет описания', 'Немає опису'),
     _t('%dm', '%d分钟', '%d分鐘', '%d分', '%d분', '%d min', '%d Min.', '%d min', '%d min', '%d นาที', '%d min', '%d мин', '%d хв'),   # the pill's length: short, no "left"
-    _t('%dh', '%d小时', '%d小時', '%d時間', '%d시간', '%d h', '%d Std.', '%d h', '%d h', '%d ชม.', '%d godz.', '%d ч', '%d год'),   # a whole book's length from an hour (the books' totals only)
+    _t('%dh', '%d小时', '%d小時', '%d時間', '%d시간', '%d h', '%d Std.', '%d h', '%d h', '%d ชม.', '%d godz.', '%d ч', '%d год'),   # a length from an hour
     _t('%dh %dm', '%d小时%d分钟', '%d小時%d分鐘', '%d時間%d分', '%d시간 %d분', '%d h %d min', '%d Std. %d Min.', '%d h %d min', '%d h %d min', '%d ชม. %d นาที', '%d godz. %d min', '%d ч %d мин', '%d год %d хв'),
+    _t('%dh left', '剩余%d小时', '剩餘%d小時', '残り%d時間', '%d시간 남음', 'Reste %d h', 'Noch %d Std.', 'Quedan %d h', '%d h rimaste', 'เหลือ %d ชม.', 'Zostało %d godz.', 'Ещё %d ч', 'Ще %d год'),
+    _t('%dh %dm left', '剩余%d小时%d分钟', '剩餘%d小時%d分鐘', '残り%d時間%d分', '%d시간 %d분 남음', 'Reste %d h %d min', 'Noch %d Std. %d Min.', 'Quedan %d h %d min', '%d h %d min rimasti', 'เหลือ %d ชม. %d นาที', 'Zostało %d godz. %d min', 'Ещё %d ч %d мин', 'Ще %d год %d хв'),
     _t('%dm left', '剩余%d分钟', '剩餘%d分鐘', '残り%d分', '%d분 남음', 'Reste %d min', 'Noch %d Min.', 'Quedan %d min', '%d min rimasti', 'เหลือ %d นาที', 'Zostało %d min', 'Ещё %d мин', 'Ще %d хв'),
     # Audiobooks (patch/bkpage.c, docs/modules/audiobooks.md): the Extras item and the page's title, the empty hint, the capsule's words (Play is the Songs page's key), the grey lines, the toast of a book too long for one file
     _t('Audiobooks', '有声书', '有聲書', 'オーディオブック', '오디오북', 'Livres audio', 'Hörbücher',

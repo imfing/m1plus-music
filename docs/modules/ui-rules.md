@@ -80,6 +80,9 @@ Role names live in `tools/pod_roles.py`; page constants take them.
   borders, index letter); `#555555` = pressed disc and inactive dot.
 - **Toggles:** on = light grey pill with black glyph/knob; off = dark grey with white or grey
   glyph/knob. Read by brightness and knob side, not hue ([theme](theme.md) "Switches").
+- **Action pill:** the one action a page's head offers is a solid pill, white with `#141414` text and
+  glyph, or `#1C1C1E` with white ones in Light Mode, whatever its state (download, pause, retry, play).
+  `SURFACE_RGB` is 1.2:1 on black and less over a cover's colour. In LVGL: `pill_light`.
 - **Album page track rows:** number and title use the list title size (`LIST_TITLE_PX` 21).
 
 ## Headings

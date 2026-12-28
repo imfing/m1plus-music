@@ -53,8 +53,6 @@ typedef struct {
     void *cache_st;
 } pd_t;
 
-/* The date line: the cell's date and, when the size is known, " · 48 MB" ("Oct 28 · 48 MB"; just the size when there is no date). */
-void pd_date(char *out, unsigned size, const char *when, unsigned dur, unsigned length);
 /* text (paragraphs split by newlines) wrapped to PD_W in the style label st into d->text / d->dl / d->dy / d->nl, the first line's top at y; returns the y under the last line. */
 int pd_paras(pd_t *d, void *st, const char *text, int y);
 /* s (n chars) in at most maxl lines of room px in the style label st, the lines as (start, length) into s (an ellipsis closes the last line when text is left); d only holds the advances' cache

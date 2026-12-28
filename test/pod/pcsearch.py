@@ -343,6 +343,62 @@ def subscribe_tests(ctx):
     expect(fn(m, 'pn_subscribe', m.cstr(ROOT_DIR), m.shows()[1], O['PC_MAX_SHOWS'], out, 128) == PN['STORAGE'] and fn(m, 'pn_preview_parser') != 0, 'PC_MAX_SHOWS shows already: PN_STORAGE, nothing written (the page says Too many shows before it asks)')
 
 
+def ep_cover_tests(ctx):
+    """An episode's own cover (pn_ep_cover): the store's episode search, the record that is the episode (its guid, else the show's episode of that title, the feed's number before it left out), its picture at 320 px in the
+    episodes' folder, at most PN_EP_KEEP of them; anything else leaves no file."""
+    expect = ctx.expect
+    from PIL import Image
+    DIR, ART = '/mnt/mmc/.m1plus/podcasts/episodes', 'https://is1-ssl.mzstatic.com/image/thumb/%s.jpg/600x600bb.jpg'
+    b = io.BytesIO(); Image.new('RGB', (320, 320), (200, 30, 30)).save(b, 'JPEG'); PIC = b.getvalue()
+    guid = lambda t: m.call(PSYMS['pc_guid_hash'], a0=m.cstr(t), a1=len(t), count=100000)
+    rec = lambda name, show, g, art, feed='https://other.example/rss': dict(trackName=name, collectionName=show, episodeGuid=g, feedUrl=feed, artworkUrl600=ART % art)
+    ROWS = [rec('Dickens', 'Another Show', 'x', 'wrong'), rec('Dickens', 'History', 'new-guid', 'byname'), rec('Trailer', 'History', 'g1', 'byguid'), rec('Shared', 'Renamed', 'y', 'byfeed', 'https://h.example/rss')]
+    reqs = []
+
+    def site(u, o):
+        reqs.append(u)
+        if u.startswith('https://itunes.apple.com/search?'): return {'body': json.dumps(dict(resultCount=len(ROWS), results=ROWS)).encode()}
+        if u.endswith('/320x320bb.jpg'): return {'body': PIC}
+        return {'rc': 22, 'code': 404}
+
+    def go(title, g='none', s=site):
+        reqs.clear(); m.thread, m.curl_site = None, s
+        r = fn(m, 'pn_ep_cover', 0x1234, guid(g), m.cstr(title), m.cstr('History'), m.cstr('https://h.example/rss'))
+        if m.thread: PCN.work(m, m.thread)
+        out = m.fs.pop(f'{DIR}/00001234.jpg', None)
+        return r, out == PIC, reqs[-1].split('/')[-2] if len(reqs) > 1 else None
+
+    m = machine(site=site)
+    expect(go('733. Dickens') == (0, True, 'byname.jpg'), 'the episode of that title in the same show, without the number the feed puts before it')
+    expect(reqs[0].endswith('&term=Dickens%20History') and 'entity=podcastEpisode' in reqs[0], f'the search asks for the title and the show ({reqs[0]})')
+    expect(go('Dickens', 'g1') == (0, True, 'byguid.jpg'), 'the record of the same guid wins over an earlier one of the same title')
+    expect(go('Shared') == (0, True, 'byfeed.jpg'), 'the same feed address stands for the show\'s name')
+    expect(go('Unknown') == (0, False, None) and len(reqs) == 1, 'no such episode: no picture is asked for')
+    expect(go('Dickens', s=lambda u, o: site(u, o) if 'search?' in u else {'body': b'<html>no picture</html>'})[1] is False and not [p for p in m.fs if p.startswith(DIR)], 'an answer that is no JPEG leaves no file')
+    expect(go('Dickens', s=lambda u, o: {'rc': 7})[:2] == (0, False) and fn(m, 'pn_job_busy') == 0, 'no connection: no file, and the job slot is free')
+    FEED = 'https://user:pw@h.example/rss?token=s3cret'
+    for show in (FEED, FEED[:95], 'h.example/rss', 'user', '', 'http://elsewhere.example/?key=1'):
+        reqs.clear(); m.thread = None
+        r = fn(m, 'pn_ep_cover', 0x1234, 7, m.cstr('Dickens'), m.cstr(show), m.cstr(FEED if show != 'h.example/rss' else 'https://h.example/rss'))
+        expect(r == PN['NOTFEED'] and not m.thread and not reqs, f'a show named by its address is not looked for ({show!r}: {r})')
+    keep = [f'{DIR}/{n}' for n in ('mine.jpg', 'notes.txt', '0000000G.jpg', '00000001.jpg.bak', '000000001.jpg', '.hidden')]
+    ours = lambda: [p for p in m.fs if p.startswith(DIR) and p not in keep]
+    m.fs.update({p: b'x' for p in keep}); m.fs.update({f'{DIR}/{i:08x}.jpg': b'x' for i in range(0x2000, 0x2000 + 199)})
+    expect(go('Dickens')[1] and len(ours()) == 199 and all(p in m.fs for p in keep), f'other files in the folder are not counted ({len(ours())})')
+    m.fs.update({f'{DIR}/{i:08x}.jpg': b'x' for i in range(0x3000, 0x3000 + 4)}); m.fs[f'{DIR}/00004000.src'] = b'x'
+    expect(go('Dickens')[1] and len(ours()) == 199 and all(p in m.fs for p in keep), f'a full folder loses pictures of ours only ({len(ours())}, {[p for p in keep if p not in m.fs]})')
+    m.fs[f'{DIR}/00005000.jpg'] = b'x'; first = next(p for p in ours()); m.fail.add(('unlink', first))
+    expect(go('Dickens')[1] and first in m.fs and len(ours()) == 199, f'one that will not go is not counted as gone ({len(ours())})')
+    m.fail.discard(('unlink', first))
+    directory = '/mnt/data/m1plus/podcast-directory'
+    m.fs[directory] = b'1'
+    go('Dickens')
+    expect(not m.thread and not reqs, 'Podcast Index: no automatic episode artwork job or Apple request')
+    del m.fs[directory]
+    m.wifi = -1
+    expect(go('Dickens')[0] == PN['NOWIFI'] and not reqs, 'no Wi-Fi: nothing starts')
+
+
 def fallback_tests(ctx):
     """Apple's 600 x 600 picture (artworkUrl600) stands in when the feed's own cannot be decoded: a progressive JPEG of 2.38 MP is refused (PC_COVER_MAX_PX, 2.1 MP). It comes with a search result, or from
     the lookup of an Apple id; a typed address has none. Subscribe keeps the preview's picture as cover.jpg, and a later refresh never replaces a cover."""
@@ -401,4 +457,4 @@ def fallback_tests(ctx):
     expect(m.fs.get(cj) == first and not [p for p in m.fs if p.endswith(('.src', '.tmp')) and p.startswith(ROOT_DIR)], 'a refresh whose feed picture is refused leaves cover.jpg as it is')
 
 
-SECTIONS = [classify_tests, request_tests, failure_tests, cancel_tests, preview_tests, fallback_tests, subscribe_tests]
+SECTIONS = [classify_tests, request_tests, failure_tests, cancel_tests, preview_tests, fallback_tests, subscribe_tests, ep_cover_tests]

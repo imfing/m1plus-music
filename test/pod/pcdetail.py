@@ -268,25 +268,8 @@ def notes_file_tests(ctx):
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def detail_tests(ctx):
-    """Shared text helper in patch/pcdetail.c: pd_date."""
-    expect = ctx.expect
-    m = PCP.PM()
-    out = m.alloc(96)
-    for when, dur, length, want in (
-        ('Oct 28', 2880, 48 << 20, 'Oct 28 · 48m · 48 MB'),
-        ('Oct 28', 0, 48 << 20, 'Oct 28 · 48 MB'),
-        ('', 600, 0, '10m'),
-        ('', 0, 0, ''),
-    ):
-        m.setword(STACK + 16, length)
-        m.call(PSYMS['pd_date'], a0=out, a1=96, a2=m.cstr(when), a3=dur, count=4000000)
-        got = utf8(m.read_cstr(out))
-        expect(got == want, f'pd_date({when!r}, {dur}, {length}) == {want!r} ({got!r})')
-
-
 def width_tests(ctx):
-    """The date line (the longest date, a year, the length and the size, after both badges) and the hint in the 13 languages, in the real font: one line each."""
+    """The date line (the longest date and a year, after both badges) and the hint in the 13 languages, in the real font: one line each."""
     expect = ctx.expect
     fnt = pod_show.Font(pod_show.font_path(WORK))
     worst = {}
@@ -295,12 +278,11 @@ def width_tests(ctx):
         t = pod_i18n.table_for(loc)
         tr = lambda key, *n, t=t: _fmt(pod_i18n.TEXT[key][t], n)
         dates = [tr(k, 30) + tr(', %d', 2025) for k in months] + [tr('Just now')] + [tr(k, 59) for k in ('%dm ago', '%dh ago', '%dd ago')]
-        lines = [pod_show.detail_date(d, 999 << 20, pod_i18n.TEXT['%d MB'][t], 999 * 60, pod_i18n.TEXT['%dm'][t]) for d in dates]
-        worst[loc] = dict(date=max(fnt.width(x, 15) for x in lines), hint=fnt.width(tr('No description'), 15))
+        worst[loc] = dict(date=max(fnt.width(x, 15) for x in dates), hint=fnt.width(tr('No description'), 15))
     print('  widest per language (px):', {k: max(v[k] for v in worst.values()) for k in worst['en_US']}, 'in', {k: max(worst, key=lambda loc: worst[loc][k]) for k in worst['en_US']})
     bad = lambda k, room: [(loc, w[k]) for loc, w in worst.items() if w[k] > room]
     room = PD['PD_W'] - O['PS_BADGE_CHECK_W'] - O['PS_BADGE_DISC_W']
-    expect(not bad('date', room), f'the date line ("Dec 30, 2025 · 999m · 999 MB") fits after both badges ({room} px) in every language ({bad("date", room)})')
+    expect(not bad('date', room), f'the date line ("Dec 30, 2025") fits after both badges ({room} px) in every language ({bad("date", room)})')
     expect(not bad('hint', PD['PD_W']), f'"No description" fits a line in every language ({bad("hint", PD["PD_W"])})')
 
 
@@ -309,4 +291,4 @@ def _fmt(s, nums):
     return s
 
 
-SECTIONS = [parser_tests, notes_file_tests, detail_tests, width_tests]
+SECTIONS = [parser_tests, notes_file_tests, width_tests]

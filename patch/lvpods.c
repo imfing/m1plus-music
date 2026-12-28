@@ -8,6 +8,7 @@
 #include "stock.h"
 #include "i18n.h"
 #include "home.h"
+#include "fnv.h"
 #include "common.h"
 #include "entries.h"
 #include "covercache.h"
@@ -50,6 +51,7 @@ enum { LSS_IDLE = 0, LSS_WAIT = 1, LSS_RUN = 2, LSS_DONE = 3 };
 enum { LSP_NONE = 0, LSP_SEARCH = 1, LSP_PREVIEW = 2 };
 
 #define LPC_TILES 16
+#define LPC_COVER_DIFF 40 /* levels a square's mean may differ between two JPEGs of one picture */
 #define LPC_TICK_MS 1000 /* patch/podcasts.c PG_TICK_MS */
 #define LPC_ROWS 12
 #define LPC_DEPTH 8 /* levels under the one in front */
@@ -102,13 +104,16 @@ static struct {
     unsigned short *vis; /* the Filter's rows */
     unsigned aopen, acnt; /* See All's fetch is for this show; the count on its row */
     /* an episode */
-    unsigned ep;
+    unsigned ep; /* preview: index in the held feed; otherwise pg_ep_key */
     int at, ep_saved, ep_hashed;
     char *notes;
     unsigned *pic;
     unsigned tone;
     int have_pic;
     int light; /* the theme `pic` and the ground were made in */
+    /* the episode's own cover: its pixels, held while have_cover; the key asked for, whether the job runs for it, and a picture that came and waits for a page at rest at its top */
+    unsigned *cover, cv_key;
+    int have_cover, cv_placeholder, cv_ask, cv_new;
     /* All Shows, Subscriptions */
     int order[PC_MAX_SHOWS], norder;
     /* Downloaded, Saved: the rows shown and those of a scan under way (sc: the one scanning, show `scan`; 0 none) */
@@ -320,7 +325,7 @@ static void lpc_dl_item(int i, lvl_item *out) {
     snprintf(lpc.sub, sizeof lpc.sub, "%s%s", show, tail);
 }
 
-/* A card of a show (LVL_CARDS): date line, 2-line title, 2-line summary, inline play/download pill, or the plain See All row. */
+/* A card of a show (LVL_CARDS): date line, 2-line title, 2-line summary (3 under a one-line title), inline play/download pill, or the plain See All row. */
 static void lpc_ep_item(int i, lvl_item *out) {
     const pc_ep_t *e = lpc_ep(i);
     char word[72], path[PC_FILE * 3 + 24];
@@ -458,7 +463,7 @@ static void lpc_dl_heading(int s, char out[32]) {
 }
 
 static void lpc_tint(void) {
-    if (lpc.level == LPL_SHOW && lpc.have_pic) {
+    if ((lpc.level == LPL_SHOW && lpc.have_pic) || (lpc.level == LPL_EPISODE && lpc.m.ep_cover)) {
         lpc.m.bg_top = lvh_ground(lpc.tone, 0, AH_TINT_A_TOP, AH_TINT_A_BOT, AH_TINT_ROWS);
         lpc.m.bg_bot = lvh_ground(lpc.tone, AH_TINT_ROWS - 1, AH_TINT_A_TOP, AH_TINT_A_BOT, AH_TINT_ROWS);
     } else
@@ -664,7 +669,7 @@ static void lpc_model_show(void) {
 static void lpc_model_episode(void) {
     const pc_show_t *s = lpc_show();
     const pc_ep_t *e = &lpc.eps[lpc.at];
-    char word[72], when[40] = "";
+    char word[72], len[24];
     unsigned got = 0, total = 0;
     int kind, ring, code = 0;
     lpc.m.count = 0, lpc.m.shape = LVL_NAMES, lpc.m.air = PD_BOTTOM;
@@ -673,23 +678,30 @@ static void lpc_model_episode(void) {
     lpc.m.head_flags = lpc.preview ? 0
                                    : ((pg_ep_state(lpc.root, s->dir, e) == PC_DONE ? LVL_ROW_CHECKED : 0) |
                                       (e->state == PC_LOCAL ? LVL_ROW_LOCAL : 0));
-    if (e->pub) pc_when(e->pub, (unsigned)time((long *)0), when, sizeof when);
-    pd_date(lpc.note, sizeof lpc.note, when, e->dur, e->length);
+    lpc.note[0] = len[0] = 0;
+    if (e->pub) pc_when(e->pub, (unsigned)time((long *)0), lpc.note, sizeof lpc.note);
+    if (e->dur) pc_len_text(len, sizeof len, e->dur);
+    if (lpc.preview && len[0]) { /* no pill to say it */
+        unsigned n = (unsigned)strlen(lpc.note);
+        snprintf(lpc.note + n, sizeof lpc.note - n, "%s%s", n ? " \xc2\xb7 " : "", len);
+    }
     lpc.m.line = lpc.note;
+    if (lpc.have_cover)
+        lpc.m.ep_cover = lpc.cover;
+    else if (lpc.cv_placeholder)
+        lpc.m.ep_cover = lpc.pic;
+    lpc_tint();
     lpc.m.notes = lpc.notes && *lpc.notes ? lpc.notes : TR("No description");
     if (!lpc.preview) {
         pg_pill_base(s->dir, e, &kind, &ring, word, sizeof word);
-        if (kind == PK_PLAY)
-            snprintf(lpc.pill, sizeof lpc.pill, "%s", TR("Play"));
-        else if (kind == PK_RESUME)
-            snprintf(lpc.pill, sizeof lpc.pill, "%s \xc2\xb7 %s", TR("Resume"), word);
-        else if (kind == PK_DOWN)
-            pg_dl_label(e, lpc.pill, sizeof lpc.pill);
+        if (kind == PK_DOWN && len[0]) /* "3h 40m · 202 MB": the arrow says Download */
+            snprintf(lpc.pill, sizeof lpc.pill, "%s%s%s", len, e->length ? " \xc2\xb7 " : "", e->length ? word : "");
         else if (kind == PK_RING && pn_dl_state(pn_dl_key(s->dir, e->file), &code, &got, &total) == PN_DL_ACTIVE)
             pg_dl_progress(lpc.pill, sizeof lpc.pill, got, total);
         else
             snprintf(lpc.pill, sizeof lpc.pill, "%s", word);
         lpc_pill_look(kind);
+        lpc.m.pill_light = 1; /* the page's one action, whatever its state */
         if (kind == PK_RING) lpc.m.pill_ring = lpc_dl_ring(pn_dl_key(s->dir, e->file));
     }
     lpc.art.count = 0;
@@ -851,10 +863,102 @@ static void lpc_blank(void) {
     lvh_round(lpc.pic, PH_COVER, PH_COVER_R);
 }
 
-/* The show's picture for the head, the placeholder without one. */
+/* A repeated guid cannot identify a preview item, either in the cache or in the store's results. */
+static unsigned lpc_cover_guid(void) {
+    unsigned guid = lpc.eps[lpc.at].guid;
+    if (lpc.preview)
+        for (int i = 0; i < lpc.neps; ++i)
+            if (i != lpc.at && lpc.eps[i].guid == guid) return 0;
+    return guid;
+}
+
+/* The key of the episode's own cover: the feed's and the episode's. 0 when none is looked for: no feed, or Podcast
+ * Discover is off. */
+static unsigned lpc_cover_key(void) {
+    unsigned key;
+    if (lpc.level != LPL_EPISODE || !lpc.search || !lpc_show()->feed[0] || lpc.at >= lpc.neps) return 0;
+    key = pg_ep_key(&lpc.eps[lpc.at]);
+    if (lpc.preview && !lpc_cover_guid()) {
+        const pf_parser_t *p = pn_preview_parser();
+        const pf_item_t *it = p && lpc.at < pf_items(p) ? pf_item(p, lpc.at) : (const pf_item_t *)0;
+        if (!it) return 0;
+        key = pc_guid_hash(it->url, strlen(it->url)) * FNV_PRIME ^ pc_hash(it->title);
+    }
+    return pc_hash(lpc_show()->feed) * FNV_PRIME ^ key;
+}
+
+/* Whether two PH_COVER pictures are one: no 16 px square inside the rounded corners differs in its mean colour. The
+ * store gives the show's picture for an episode without its own. */
+static int lpc_same_pic(const unsigned *a, const unsigned *b) {
+    int bx, by, x, y, k;
+    for (by = 16; by < PH_COVER - 16; by += 16)
+        for (bx = 16; bx < PH_COVER - 16; bx += 16) {
+            int d[3] = {0, 0, 0};
+            for (y = by; y < by + 16; ++y)
+                for (x = bx; x < bx + 16; ++x)
+                    for (k = 0; k < 3; ++k)
+                        d[k] += (int)(a[y * PH_COVER + x] >> 8 * k & 255) - (int)(b[y * PH_COVER + x] >> 8 * k & 255);
+            for (k = 0; k < 3; ++k)
+                if (d[k] > LPC_COVER_DIFF * 256 || d[k] < -LPC_COVER_DIFF * 256) return 0;
+        }
+    return 1;
+}
+
+/* The episode's own cover from its file, with the ground's colour. */
+static void lpc_ep_picture(void) {
+    unsigned key = lpc_cover_key();
+    char file[80] = "file://";
+    lpc.have_cover = 0;
+    if (!key) return;
+    if (!pn_ep_cover_file(key, file + 7, sizeof file - 7)) {
+        if (lpc.have_pic && lpc.eps[lpc.at].own_image) lpc.cv_placeholder = !pcdir_index() && pn_guard() == PN_OK;
+        return;
+    }
+    if (!lpc.cover && !(lpc.cover = calloc(PH_COVER * PH_COVER, 4))) return;
+    if (!cc_decode(lpc.win, file, 1, PH_COVER, 1, lpc.cover)) return;
+    if (lpc.have_pic && lpc_same_pic(lpc.cover, lpc.pic)) return;
+    lpc.have_cover = 1;
+    lpc.tone = lvh_tone(key, lpc.cover, PH_COVER * PH_COVER) & 0xffffffu;
+    lvh_round(lpc.cover, PH_COVER, PH_COVER_R);
+}
+
+/* The look for an episode's cover ends with its page: the job slot is free for the next level's. */
+static void lpc_cover_drop(void) {
+    if (lpc.cv_ask) pn_cancel(PN_K(PN_KIND_EPCOVER));
+    lpc.cv_ask = lpc.cv_new = 0, lpc.cv_key = 0;
+}
+
+/* Replace the show cover in place. A compact page keeps its layout until the next visit. */
+static int lpc_ep_cover(void) {
+    unsigned key = lpc_cover_key(), gen = pn_gen();
+    char file[80];
+    if (key != lpc.cv_key) {
+        lpc_cover_drop();
+        if (key && !pn_ep_cover_file(key, file, sizeof file)) {
+            const pc_ep_t *e = &lpc.eps[lpc.at];
+            int r = pn_ep_cover(key, lpc_cover_guid(), e->title, lpc_show()->title, lpc_show()->feed);
+            if (r == PN_BUSY) return 0;
+            lpc.cv_ask = r == PN_OK;
+            if (lpc.gen == gen) lpc.gen = pn_gen(); /* (the job's start changed nothing on the card) */
+        }
+        lpc.cv_key = key;
+    }
+    if (lpc.cv_ask && !pn_ep_cover_busy())
+        lpc.cv_ask = 0, lpc.cv_new = lpc.m.ep_cover && pn_ep_cover_file(key, file, sizeof file);
+    if (!lpc.cv_new || lvl_off() || lvu_moving() || lvm_up()) return 0;
+    lpc.cv_new = 0;
+    lpc_ep_picture();
+    if (!lpc.have_cover) return 0;
+    lpc.m.ep_cover = lpc.cover;
+    lpc_tint();
+    lvl_redraw();
+    return 1;
+}
+
+/* The show's picture for the head, the placeholder without one; an episode's own over it. */
 static void lpc_picture(void) {
     const char *file;
-    lpc.have_pic = 0, lpc.tone = 0, lpc.light = pal_light();
+    lpc.have_cover = lpc.cv_placeholder = 0, lpc.have_pic = 0, lpc.tone = 0, lpc.light = pal_light();
     if (lpc.level != LPL_SHOW && lpc.level != LPL_EPISODE) return;
     if (lpc.preview)
         file = pn_preview_cover() ? "file://" PN_PREVIEW_COVER : (const char *)0;
@@ -867,6 +971,7 @@ static void lpc_picture(void) {
         lvh_round(lpc.pic, PH_COVER, PH_COVER_R);
     } else
         lpc_blank();
+    lpc_ep_picture();
 }
 
 /* The head in another theme: its placeholder and its ground. 1 when it changed. */
@@ -875,7 +980,7 @@ static int lpc_relight(void) {
     lpc.light = pal_light();
     if ((lpc.level != LPL_SHOW && lpc.level != LPL_EPISODE) || !lpc.pic) return 0;
     if (!lpc.have_pic) lpc_blank();
-    if (lpc.level == LPL_SHOW) lpc_tint();
+    lpc_tint();
     return 1;
 }
 
@@ -1042,6 +1147,7 @@ static void lpc_scan_step(void) {
 static int lpc_pop(void) {
     const lpc_at_t *a;
     if (!lpc.depth) return 0;
+    lpc_cover_drop();
     a = &lpc.back[--lpc.depth];
     lpc.level = a->level, lpc.full = a->full, lpc.off = a->off, lpc.show = a->show, lpc.feed = a->feed, lpc.ep = a->ep;
     lpc.keep_off = -1;
@@ -1089,9 +1195,7 @@ static void lpc_load(void) {
         lpc.si = PC_MAX_SHOWS;
         if (lpc.level == LPL_EPISODE) {
             const pf_parser_t *p = pn_preview_parser();
-            for (i = 0; i < lpc.neps && pg_ep_key(&lpc.eps[i]) != lpc.ep; ++i) {
-            }
-            lpc.at = i < lpc.neps ? i : 0;
+            lpc.at = lpc.ep < (unsigned)lpc.neps ? (int)lpc.ep : 0;
             if (!lpc.notes) lpc.notes = calloc(PF_NOTE + 1, 1);
             if (lpc.notes) {
                 const char *nt = p && lpc.at < pf_items(p) ? pf_note(p, lpc.at) : "";
@@ -1225,9 +1329,9 @@ static void lpc_reload(void) {
         lpc_tiles();
         lvs_empty(&lpc.art);
         lvl_again_slide(&lpc.m, 0, -1);
-    } else if (sel == lpc.selecting && count == lpc.m.count && nnav == lpc.m.nnav && pill == (lpc.m.pill[0] != 0) &&
-               nsec == lpc.m.nsec && mask == lpc.m.rows_mask && shelf == lpc.m.shelf_mask &&
-               line == (lpc.m.line && *lpc.m.line)) {
+    } else if (level != LPL_SHOW && sel == lpc.selecting && count == lpc.m.count && nnav == lpc.m.nnav &&
+               pill == (lpc.m.pill[0] != 0) && nsec == lpc.m.nsec && mask == lpc.m.rows_mask &&
+               shelf == lpc.m.shelf_mask && line == (lpc.m.line && *lpc.m.line)) {
         lpc.keep_off = -1;
         lvs_empty(&lpc.art);
         lvl_redraw();
@@ -1247,6 +1351,7 @@ static void lpc_reload(void) {
 /* The level in front goes under the next one. */
 static void lpc_push(void) {
     lpc_at_t *a;
+    lpc_cover_drop();
     if (lpc.depth == LPC_DEPTH) /* (the oldest but the shows goes) */
         memmove(&lpc.back[1], &lpc.back[2], (LPC_DEPTH - 2) * sizeof *lpc.back), --lpc.depth;
     a = &lpc.back[lpc.depth++];
@@ -1444,7 +1549,8 @@ static void lpc_open_preview(void) {
         pc_ep_t *e = &all[i];
         snprintf(e->title, sizeof e->title, "%s", it->title);
         snprintf(e->desc, sizeof e->desc, "%s", it->desc);
-        e->guid = (unsigned)(i + 1);
+        e->guid = pc_guid_hash(it->guid, strlen(it->guid)); /* (as a subscribed show's: it keeps the episode's cover) */
+        e->own_image = pf_own_image(p, it);
         e->pub = it->pub, e->dur = it->dur, e->length = it->length, e->state = PC_REMOTE;
     }
     lpc_srch_leave();
@@ -1457,7 +1563,7 @@ static void lpc_open_preview(void) {
     lpc_model();
     match = pn_preview_match();
     lvl_again_slide(&lpc.m, 0, match >= 0 && match < lpc.neps ? 0 : 1);
-    if (match >= 0 && match < lpc.neps) lpc_goto_show(LPL_EPISODE, lpc.show, pg_ep_key(&lpc.eps[match]));
+    if (match >= 0 && match < lpc.neps) lpc_goto_show(LPL_EPISODE, lpc.show, (unsigned)match);
 }
 
 static void lpc_preview_sync(void) {
@@ -2333,7 +2439,7 @@ static void lpc_open_item(int i) {
     if (lpc.level == LPL_SHOW || lpc.level == LPL_ALLEPS) {
         const pc_ep_t *e = lpc_ep(i);
         if (e)
-            lpc_goto_show(LPL_EPISODE, lpc.show, pg_ep_key(e));
+            lpc_goto_show(LPL_EPISODE, lpc.show, lpc.preview ? (unsigned)lpc_ix(i) : pg_ep_key(e));
         else
             lpc_more();
         return;
@@ -2659,6 +2765,7 @@ static int lpc_work(void) {
     if (lpc.level == LPL_DISC) lpc_disc_sync();
     if (lpc.level == LPL_SEARCH) lpc_srch_sync();
     did |= lpc_jobs();
+    did |= lpc_ep_cover();
     if (!lpc.selecting && lpc.gen != pn_gen())
         lpc_reload();
     else if (lpc.dgen != pn_dl_gen() || lpc.rev != pc_rev() || lpc.playing != lpc_playing())
@@ -2760,6 +2867,7 @@ static void lpc_end(void) {
     lpc_free_dls();
     free(lpc.shows);
     free(lpc.pic);
+    free(lpc.cover);
     free(lpc.notes);
     free(lpc.under);
     pc_flush();
