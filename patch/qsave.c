@@ -434,7 +434,7 @@ void qsave_tick(void) {
 }
 
 void qsave_flush(void) {
-    if (!qsave_enabled()) return;
+    if (!qsave_enabled() || home_off()) return;
     qsave_save();
 }
 
@@ -924,14 +924,14 @@ int qsave_restore(void *out) {
 
 /* Hook 52: save_memoryplay_info (0x4e3770, called by into_poweroff at 0x4e7750). */
 int qsave_poweroff(void) {
-    if (qsave_enabled()) qsave_flush();
+    qsave_flush();
     return stock_savemem_trampoline();
 }
 
 /* Hook 53: device_reboot (0x4e78c8, Restart). Stock's reboot skips save_memoryplay_info; save first
  * so Restart preserves both our queue snapshot and stock's memoryfile fallback. */
 int qsave_reboot(void) {
-    if (qsave_enabled()) {
+    if (qsave_enabled() && !home_off()) {
         if (mclGetPlayStatus() != 1)
             save_memoryplay_info();
         else

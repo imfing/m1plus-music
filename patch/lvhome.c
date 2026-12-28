@@ -231,10 +231,7 @@ static void lhe_front(void) {
     lhe.dirty = 1;
 }
 
-static int lhe_park(void) {
-    lhe.off = lve_off();
-    return 1;
-}
+static void lhe_suspend(void) { lhe.off = lve_off(); }
 
 static void lhe_wake(void) {
     lhe_model();
@@ -268,12 +265,37 @@ static void lhe_end(void) {
 static void lhe_lost(void) { home_to_grid(); }
 
 int lvhome_open(int as_home) {
-    static const lvh_page page = {"LVGL Home", &lve_view, lhe_begin, lhe_act, lhe_work, lhe_front,
-                                  lvs_leave,   lhe_log,   lhe_end,   0,       lvp_dark, lhe_park,
-                                  lhe_wake,    lhe_lost,  0,         0,       1};
-    static const lvh_page rec_page = {"LVGL Home", &lve_view, lhe_begin, lhe_act, lhe_work, lhe_front,
-                                      lvs_leave,   lhe_log,   lhe_end,   0,       lvp_dark, lhe_park,
-                                      lhe_wake,    0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Home",
+        .view = &lve_view,
+        .begin = lhe_begin,
+        .act = lhe_act,
+        .work = lhe_work,
+        .front = lhe_front,
+        .leave = lvs_leave,
+        .log = lhe_log,
+        .end = lhe_end,
+        .dark = lvp_dark,
+        .suspend = lhe_suspend,
+        .wake = lhe_wake,
+        .lost = lhe_lost,
+        .player = 1,
+    };
+    static const lvh_page rec_page = {
+        .name = "LVGL Home",
+        .view = &lve_view,
+        .begin = lhe_begin,
+        .act = lhe_act,
+        .work = lhe_work,
+        .front = lhe_front,
+        .leave = lvs_leave,
+        .log = lhe_log,
+        .end = lhe_end,
+        .dark = lvp_dark,
+        .suspend = lhe_suspend,
+        .wake = lhe_wake,
+        .player = 1,
+    };
     void *win = pd_window_open("m1plus_lvgl");
     if (!win) return -1;
     minibar_start(win);

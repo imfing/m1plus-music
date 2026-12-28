@@ -299,10 +299,7 @@ static void lva_front(void) {
     }
 }
 
-static int lva_park(void) {
-    lva.off = lvl_off();
-    return 1;
-}
+static void lva_suspend(void) { lva.off = lvl_off(); }
 
 static void lva_wake(void) { lvl_give(&lva.m, lva.off); }
 
@@ -352,9 +349,23 @@ static int lva_begin(void *win) {
 }
 
 static int lva_open(const lib_src_t *src, unsigned cls) {
-    static const lvh_page page = {"LVGL Artists", &lvl_view, lva_begin, lva_act,    lva_work, lva_front,
-                                  lvs_leave,      lva_log,   lva_end,   0,          lvp_dark, lva_park,
-                                  lva_wake,       0,         &lva,      sizeof lva, 1};
+    static const lvh_page page = {
+        .name = "LVGL Artists",
+        .view = &lvl_view,
+        .begin = lva_begin,
+        .act = lva_act,
+        .work = lva_work,
+        .front = lva_front,
+        .leave = lvs_leave,
+        .log = lva_log,
+        .end = lva_end,
+        .dark = lvp_dark,
+        .suspend = lva_suspend,
+        .wake = lva_wake,
+        .data = &lva,
+        .size = sizeof lva,
+        .player = 1,
+    };
     lva_want = cls, lva_want_src = src;
     return lvh_open(&page);
 }

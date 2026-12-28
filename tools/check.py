@@ -129,7 +129,9 @@ def _dev_test_keys(names, perf, stock):
                            if os.path.isfile(p) and not p.endswith(('.py', '.pyc')) and '__pycache__' not in p)
     if test_fixtures:
         demo_h = hashlib.sha256(f'{demo_h}:{_hash_paths(test_fixtures)}'.encode()).hexdigest()
-    mod_file_h = {m: workflow.sha(os.path.join(TEST, 'pod', m + '.py')) for m in MODULES}
+    # Host-side helpers imported by pod tests outside the sibling() graph.
+    extra = {'coverflow': ['test/coverflow.py']}
+    mod_file_h = {m: _hash_paths([f'test/pod/{m}.py', *extra.get(m, ())]) for m in MODULES}
     sibs = _sibling_map()
     iso_env = f'{_hash_paths(["patch", "assets", "test/data"])}:{tools_h}:{env_h}'
     iso_files = {

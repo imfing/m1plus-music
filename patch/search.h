@@ -10,8 +10,7 @@
  * (a Search page exists already, no memory, or the asset is not ours): the caller opens the stock search page. */
 int search_open(void);
 
-/* The same page scoped to one type: SEARCH_ARTISTS .. SEARCH_PLAYLISTS (the chip order; SEARCH_ALL is search_open). Its chip row shows that one chip, selected, and only that type is searched.
- * 0 once the page is up; -1 as search_open, or for a scope that is not one of these. */
+/* Preselect a chip, keeping all local categories available. An invalid scope returns -1. */
 #define SEARCH_ALL 0
 #define SEARCH_ARTISTS 1
 #define SEARCH_ALBUMS 2
@@ -23,7 +22,7 @@ int search_open_in(int scope);
  * the cached results (artists, albums, songs; no playlists) once they arrive; offline it shows "Connect to Wi-Fi first". A tap opens albums_open_src / album_open_src, a song plays through
  * so_play_src. Recent searches are kept for a source in its own file in the server's cache (SBA_DIR/search-history). 0 once the page is up; -1 as search_open. */
 int search_open_src(const lib_src_t *src);
-/* The same scoped to one type (SEARCH_ARTISTS / SEARCH_ALBUMS / SEARCH_SONGS), as search_open_in does for the library. */
+/* Preselect a chip. Remote sources support SEARCH_ALL through SEARCH_SONGS. */
 int search_open_src_in(const lib_src_t *src, int scope);
 
 /* Window coordinates (the window is 320 x 450 under the status bar). */
@@ -77,6 +76,7 @@ int search_open_src_in(const lib_src_t *src, int scope);
 #define SE_REC_X_C 292 /* the centre of the x, which is POD_CROSS (12) px square */
 #define SE_BOTTOM 12 /* air under the last row (the pad's height instead while the keyboard is up) */
 #define SE_CHIPS 5 /* Top Results, Artists, Albums, Songs, Playlists */
+
 #define SE_MAX_ROWS 200
 #define SE_CAP_TOP 30 /* the rows of Top Results */
 #define SE_CAP_ARTISTS 100 /* ... and of each type's chip */
@@ -99,6 +99,7 @@ int search_titles_query(const char *text);
 int search_titles_match(const char *title);
 
 /* Shared search engine state for patch/lvsearch.c (no duplicate folding/initials/history logic). */
+static inline int se_chip_count(const lib_src_t *src) { return src ? SEARCH_PLAYLISTS : SE_CHIPS; }
 int lvsearch_open(int scope, const lib_src_t *src);
 int se_eng_open(int scope, const lib_src_t *src);
 void se_eng_close(void);

@@ -100,6 +100,7 @@ static struct {
     unsigned char restore; /* one-shot guard from qsave_restore: keep the restored queue order in sh_load_playlist */
     unsigned restore_n;
     unsigned *restore_orig;
+    unsigned revision; /* queue edits, loads and changes of shuffle order, under sh_mutex */
 } sh __attribute__((section(".scratch")));
 
 enum {
@@ -119,6 +120,7 @@ static int flag(void) {
 }
 
 static void flag_save(int on) { /* on: the kind, 0 off */
+    ++sh.revision;
     sh.on = (unsigned char)on, sh.loaded = 1;
     home_write_atomic(SHUFFLE_FILE, on == SHUFFLE_KIND_ALBUMS ? "2\n"
                                     : on ? "1\n"
@@ -126,6 +128,7 @@ static void flag_save(int on) { /* on: the kind, 0 off */
 }
 
 static void drop_order(void) { /* with the payload lock held */
+    ++sh.revision; /* even a load into the same deque and size replaces the queue */
     free(sh.orig);
     sh.orig = (unsigned *)0, sh.n = 0;
 }
@@ -884,13 +887,85 @@ void (*cstl_pop_back(void))(void *) {
 /* Clear can run: libcstl is the pinned one and no DLNA service runs (the Queue page shows its button only then). The slot is bound once the queue was read (deque_size). */
 int pod_clear_ready(void) { return !dlna_running() && cstl_pop_back() != (void (*)(void *))0; }
 
+/* Only the UI owns this backup. Other writers invalidate it by changing sh.revision. */
+static struct {
+    void *rows, *queue, *first;
+    unsigned at, size, revision, *orig;
+    int pos;
+} undo __attribute__((section(".scratch")));
+
+void pod_queue_undo_drop(void) {
+    if (undo.rows) deque_destroy(undo.rows);
+    free(undo.orig);
+    memset(&undo, 0, sizeof undo);
+}
+
+int pod_queue_undo_ready(void) { return undo.rows != (void *)0; }
+
+/* Under the same lock as the edit. A failed copy still permits the edit without Undo. */
+static void undo_save(void *q, unsigned size, int pos, unsigned at, unsigned n) {
+    unsigned i;
+    pod_queue_undo_drop();
+    if (size > SHUFFLE_MAX) return;
+    undo.rows = _create_deque("stSongInfo");
+    if (!undo.rows) return;
+    deque_init(undo.rows);
+    if (sh.orig && sh.n == size) {
+        undo.orig = calloc(size, sizeof *undo.orig);
+        if (!undo.orig) goto fail;
+        memcpy(undo.orig, sh.orig, size * sizeof *undo.orig);
+    }
+    for (i = 0; i < n; ++i) {
+        _deque_push_back(undo.rows, deque_at(q, at + i));
+        if (deque_size(undo.rows) != i + 1) goto fail;
+    }
+    undo.queue = q, undo.first = deque_at(q, 0), undo.size = size - n, undo.at = at, undo.pos = pos;
+    return;
+fail:
+    pod_queue_undo_drop();
+}
+
+int pod_queue_undo(void) {
+    void *q;
+    void (*pop)(void *);
+    unsigned n, i;
+    int r = POD_INSERT_IDLE;
+    if (!undo.rows) return r;
+    sh_enter();
+    q = play_queue();
+    if (dlna_running())
+        r = POD_INSERT_DLNA;
+    else if (sh.revision == undo.revision && q == undo.queue && deque_size(q) == undo.size &&
+             deque_at(q, 0) == undo.first && mclGetPlayPos() == undo.pos && (pop = cstl_pop_back())) {
+        n = deque_size(undo.rows);
+        for (i = 0; i < n; ++i) {
+            _deque_push_back(q, deque_at(undo.rows, i));
+            if (deque_size(q) != undo.size + i + 1) break;
+        }
+        if (i != n) {
+            while (deque_size(q) > undo.size) pop(q);
+            r = POD_INSERT_MEMORY;
+        } else {
+            rows_rotate(q, undo.at, undo.size, n);
+            drop_order();
+            if (undo.orig) sh.orig = undo.orig, sh.n = undo.size + n, undo.orig = (unsigned *)0;
+            if (undo.at == (unsigned)undo.pos + 1) cancel_preload();
+            r = POD_INSERT_OK;
+        }
+    }
+    sh_leave();
+    pod_queue_undo_drop();
+    if (r == POD_INSERT_OK) qsave_mark_dirty();
+    return r;
+}
+
 /* Clear on the Queue page: every track after the play position is removed, the playing track and the history stay (docs/modules/queue.md). The deque is shortened in place: libcstl's
  * deque_pop_back runs the stSongInfo destructor @0x5dd550 (free, memset) on the last record and frees a block it empties; it allocates and copies nothing, and the records 0..pos are never
  * moved, rewritten or freed (so a stock reader of the playing track or of the history never sees a change). The payload lock is held for the whole removal, which re-reads the position
  * and the size first (what the lock excludes: our reorders, queue loads and clear, docs/modules/shuffle.md Locking). 1 cleared; 0 nothing after the play position; -1 refused (
  * libcstl is not the pinned one, or the DLNA service runs). The saved shuffle order describes a queue that is gone (the flag itself stays). A preload that is open already opened the old next file: it is closed with
  * stock's own Gapless setter (one send) before the first pop. */
-int pod_clear_upnext(void) {
+int pod_clear_upnext(int save) {
     void *q;
     void (*pop)(void *);
     unsigned n, keep;
@@ -908,10 +983,12 @@ int pod_clear_upnext(void) {
         r = -1;
         if (pop) {
             keep = (unsigned)pos + 1;
+            if (save) undo_save(q, n, pos, keep, n - keep);
             cancel_preload(); /* an open preload opened the old next file: closed, the Gapless setting put back */
             if (*(int *)MCL_PRELOAD_NEXT > pos) *(int *)MCL_PRELOAD_NEXT = -1;
             while (deque_size(q) > keep) pop(q);
             drop_order();
+            if (save) undo.revision = sh.revision;
             r = 1;
         }
     }
@@ -935,7 +1012,7 @@ static void edit_reverse(void *q, unsigned *o, unsigned lo,
     }
 }
 
-static int queue_edit(unsigned from, unsigned to, int remove) {
+static int queue_edit(unsigned from, unsigned to, int remove, int save) {
     void *q;
     void (*pop)(void *) = (void (*)(void *))0;
     unsigned size, *o, v, i;
@@ -954,6 +1031,11 @@ static int queue_edit(unsigned from, unsigned to, int remove) {
         if (remove) to = size - 1;
         o = sh.orig && sh.n == size ? sh.orig : (unsigned *)0;
         if (sh.orig && !o) drop_order(); /* a stale order */
+        ++sh.revision;
+        if (save) {
+            undo_save(q, size, pos, from, 1);
+            undo.revision = sh.revision;
+        }
         if (from < to) {
             edit_reverse(q, o, from + 1, to);
             edit_reverse(q, o, from, to);
@@ -977,5 +1059,5 @@ static int queue_edit(unsigned from, unsigned to, int remove) {
     return r;
 }
 
-int pod_queue_move(unsigned from, unsigned to) { return queue_edit(from, to, 0); }
-int pod_queue_remove(unsigned i) { return queue_edit(i, i, 1); }
+int pod_queue_move(unsigned from, unsigned to) { return queue_edit(from, to, 0, 0); }
+int pod_queue_remove(unsigned i, int save) { return queue_edit(i, i, 1, save); }

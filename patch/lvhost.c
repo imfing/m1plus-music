@@ -1199,11 +1199,16 @@ static void lvh_paint_two(void *canvas, void *upper, void *lower, int at, int ve
     lvh_put(canvas, upper, 0, edge, LVU_W - edge);
 }
 
+static lvh_park_mode lvh_park_mode_now(void) {
+    if (lvh.page->park) return lvh.page->park();
+    return lvh.page->wake ? LVH_PARK_READY : LVH_PARK_BLOCKED;
+}
+
 /* The left edge: a contact there waits until it is clear what it is. */
 static int lvh_can_pull(void) {
     return lvhs.n && lvh.direct && !lvh.slide.on && !lvh.overlay && !lvh.sheet && !lvh.full && !lvu_moving() &&
-           !lvm_up() && !(lvh.page->view == &lvl_view && lvl_selecting()) &&
-           (!lvh.page->park || (lvs_free_to_park() && lvh.page->park() > 0));
+           !lvm_up() && !(lvh.page->view == &lvl_view && lvl_selecting()) && lvs_free_to_park() &&
+           lvh_park_mode_now() == LVH_PARK_READY;
 }
 
 static void lvh_pulled(int kind, int x, int y, unsigned ms) {
@@ -1427,6 +1432,7 @@ static void lvh_drop_view(void) {
     lvh_async(0);
     lvh_lstack_clear();
     lvu_close();
+    lvkb_release();
     for (i = 0; i < lvh.npics; ++i) free((void *)lvh.pic[i].px);
     lvh.npics = 0;
 }
@@ -1641,7 +1647,8 @@ static int lvh_awake(void) {
 
 static int lvh_check_look(int animate) {
     unsigned timer, bar_from;
-    if (lvh.asleep || lvh.look == lvh_look() || lvu_busy() || !lvh.page->park || !lvh.page->park()) return 0;
+    if (lvh.asleep || lvh.look == lvh_look() || lvu_busy() || lvh_park_mode_now() == LVH_PARK_BLOCKED) return 0;
+    if (lvh.page->suspend) lvh.page->suspend();
     bar_from = lvh.bar_rgb;
     if (animate && !lvh.away && !lvh.overlay && !lvh.full && !lvh.slide.on && lvh.bitmap)
         lvh_fade_start(bar_from, (void *)0);
@@ -2168,7 +2175,7 @@ static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full)
             return 0;
         }
         direct = m1_is_top(lvh.win);
-        if (lvhs.n == LVH_UNDER || (lvh.asleep ? direct : !lvh.page->park || !lvh.page->park())) return -1;
+        if (lvhs.n == LVH_UNDER || (lvh.asleep ? direct : lvh_park_mode_now() == LVH_PARK_BLOCKED)) return -1;
         over = calloc(1, lvh_over_size());
         own = same >= 0 ? calloc(1, page->size) : (void *)0;
         if (!over || (same >= 0 && !own)) {
@@ -2183,7 +2190,10 @@ static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full)
         free(own);
         return -1;
     }
-    if (lvh.win) lvh_sleep(over, direct && (overlay || m_armed));
+    if (lvh.win) {
+        if (!lvh.asleep && lvh.page->suspend) lvh.page->suspend();
+        lvh_sleep(over, direct && (overlay || m_armed));
+    }
     if (own) lvh_swap(page->data, own, page->size), lvhs.under[same].own = own;
     memset(&lvh, 0, sizeof lvh);
     lvh.opened = time_now_ms(), lvh.bar = ~0u;

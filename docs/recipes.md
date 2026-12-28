@@ -8,21 +8,22 @@ Copy the precedent; read only the feature's module doc. Symbols, not line number
 | What | Where |
 |---|---|
 | Page registry: `Page`, `Row`, `PAGE_ORDER`, `*_PAGE_INDEX`, `ACT_*`, `*_ACTIONS`, `VALUE_INIT`, `SETTING_FILES`, `INFO_*` | `tools/pod_pages.py` |
-| Card and row geometry (`ROW_H`, `*_CARD_H`); card types to widgets | `tools/pod_settings.py`; `tools/pod_ui.py` |
+| Card geometry and widgets | `tools/pod_settings.py`, `tools/pod_ui.py` |
 | Page builder: `SOURCES`, `FUNCTIONS`, `DATA`, `POD_<X>_PAGE` (`gen_stock_h`), `--undefined=`, hooks & `check_pins` (`patch_demo`), `hook_*` | `tools/pod.py` |
 | Pinned sites and words (`<X>_SITE`, `<X>_PINS`) | `tools/pod_pins.py` |
 | Crossfade decoder calls (`AO_SLOTS`, `UNINIT_CALLS`) | `patch/xfade.c`, `patch/xfsrc.c`, `tools/mod_player.py`; [Crossfade](modules/crossfade.md) |
-| Our strings, all languages (`_t('English', zh_CN, ...)`) | `tools/pod_i18n.py` |
-| Row icons (label to Lucide name) | `tools/mod_icons.py` `CARD_GLYPHS` |
+| Translations (`_t`) | `tools/pod_i18n.py` |
+| Row icons | `tools/mod_icons.py` `CARD_GLYPHS` |
 | Row dispatch (`acts.h` generated): `on_row`, `pod_switch`, `open_page`, `pod_open_*` | `patch/m1plus.c` |
-| Shared declarations: setting file paths (`*_FILE`), `pod_open_*` | `patch/home.h` |
+| `*_FILE`, `pod_open_*` | `patch/home.h` |
 | Payload entry points & hooks; stock offsets & constants | `patch/entries.h`; `patch/offsets.inc` |
-| Settings Files list (every persisted file) | `patch/setfiles.c` |
-| Emulator harness, stubbed calls; subprocess test list (`SUBPROC_MODS`) | `test/pod/harness.py`; `tools/check.py` |
-| Settings layout tests, the full page list | `test/pod/settings.py` |
+| Settings Files | `patch/setfiles.c` |
+| Emulator, `SUBPROC_MODS` | `test/pod/harness.py`, `tools/check.py` |
+| Cache | Use literal `sibling('module')`. Add host helpers to `_dev_test_keys` in `tools/check.py`. |
+| Settings layout tests | `test/pod/settings.py` |
 | Settings previews (`STATE` dict) | `tools/preview/preview_settings.py` |
 | Hook inventory (numbered); stock addresses table | [payload](modules/payload.md) "Hook sites"; [addresses](modules/addresses.md) |
-| Stock-to-stock address map between two firmware builds | `tools/stockmap.py` |
+| Stock address map | `tools/stockmap.py` |
 | Multi-select (`m1_sel_*`) | `patch/selmode.c`; [select mode](modules/selmode.md) |
 | LVGL cards, settings, Control Center | `patch/lvgl/lvcard.c`, `patch/lvset.c`, `patch/lvcc.c`; [lvgl](modules/lvgl.md) |
 | Module doc index | [architecture](architecture.md) |
@@ -149,8 +150,8 @@ Precedent: `tools/mod_bluealsa.py` (call-site hooks and a C payload in `bluealsa
 ## Collateral to expect
 
 - Route manual fullscreen opens through `lvh_open_fullscreen` even if the page exists.
-- A page with a glass navbar capsule: set `m.nav_asset` to its built `ui/*.bin` in the page's test
-  machine (precedent `test/pod/radio.py` `page_machine`).
+- Use named `lvh_page` fields. Keep `park` read-only and save view state in `suspend` before `wake`.
+- Glass navbar tests set `m.nav_asset` to the built `ui/*.bin` (see `test/pod/radio.py`).
 - A new top-level icon PNG prefix goes into `NEW_IMAGES` in `test/pod/navbars.py`.
 - A change to stock `ui/*.bin` changes `test/navbars-stock.sha256`; regenerate only if intended.
 - User-visible changes update `docs/guide.md` and other guides.

@@ -46,6 +46,9 @@ static struct {
     int mode; /* stock's play mode, plus 0x100 while Shuffle is on */
     unsigned mid; /* the identity of the row the sheet is for: its path string */
     int menu_row, menu_base;
+    qh_entry held; /* History can be filtered again while the sheet is open */
+    char *held_path;
+    int undo_single;
     unsigned grab_mid; /* ... and of the one a finger lifted, Up Next beginning at grab_base */
     int grab_base;
     unsigned next; /* the next look */
@@ -318,56 +321,18 @@ void lvk_front(void) {
 
 int lvk_on(void) { return lvk.on; }
 
-static struct {
-    void *q; /* backup deque of removed/cleared stSongInfo records */
-    int at, base, single;
-} lvk_undo __attribute__((section(".scratch")));
-
-static void lvk_undo_drop(void) {
-    if (lvk_undo.q) deque_destroy(lvk_undo.q);
-    memset(&lvk_undo, 0, sizeof lvk_undo);
-}
-
-static int lvk_undo_save(unsigned from, unsigned n, int single) {
-    void *q;
-    unsigned i;
-    lvk_undo_drop();
-    if (!lvk.list || !n || from + n > lvk.count) return 0;
-    q = _create_deque("stSongInfo");
-    if (!q) return 0;
-    deque_init(q);
-    for (i = 0; i < n; ++i) {
-        _deque_push_back(q, deque_at(lvk.list, from + i));
-        if (deque_size(q) != i + 1) break;
-    }
-    if (deque_size(q) != n) {
-        deque_destroy(q);
-        return 0;
-    }
-    lvk_undo.q = q, lvk_undo.at = (int)from, lvk_undo.base = lvk.base, lvk_undo.single = single;
-    return 1;
-}
-
 static void lvk_undo_run(void) {
-    void *q = lvk_undo.q;
-    int at = lvk_undo.at, single = lvk_undo.single, r;
-    lvk_undo.q = (void *)0;
-    if (!q) return;
-    r = pod_queue_insert(q, 0);
-    if (r == POD_INSERT_OK && single) {
-        int pos = mclGetPlayPos();
-        void *pq = *(void **)PLAY_QUEUE;
-        unsigned sz = pq ? deque_size(pq) : 0;
-        if (pos >= 0 && at > pos + 1 && (unsigned)at < sz) pod_queue_move((unsigned)(pos + 1), (unsigned)at);
-    } else if (r != POD_INSERT_OK) {
-        const char *msg = r == POD_INSERT_FULL     ? "Queue is full"
-                          : r == POD_INSERT_MEMORY ? "Not enough memory"
-                          : r == POD_INSERT_DLNA   ? "Not available while DLNA is on"
-                                                   : (const char *)0;
-        if (msg) lvh_toast(TR(msg), 2500);
+    int r = pod_queue_undo();
+    if (r == POD_INSERT_DLNA) lvh_toast(TR("Not available while DLNA is on"), 2500);
+    if (r == POD_INSERT_MEMORY) lvh_toast(TR("Not enough memory"), 2500);
+    if (lvk.on) lvk_read(lvk.undo_single);
+}
+
+static void lvk_removed(void) {
+    if (pod_queue_undo_ready()) {
+        lvk.undo_single = 1;
+        lvh_toast_undo(TR("Removed from Queue"), TR("Undo"), 4000, lvk_undo_run);
     }
-    deque_destroy(q);
-    if (lvk.on) lvk_read(single ? 1 : 0);
 }
 
 static struct {
@@ -391,10 +356,11 @@ static void lvk_hundo_run(void) {
 }
 
 void lvk_drop(void) {
-    lvk_undo_drop();
+    pod_queue_undo_drop();
     lvk_hundo_drop();
     if (!lvk.on) return;
     free(lvk.tex);
+    free(lvk.held_path);
     lvk_hfree();
     cc_cmap_free(lvk.art.map);
     memset(&lvk, 0, sizeof lvk);
@@ -480,7 +446,15 @@ static void lvk_menu(int a) {
             qp_edit_toast(!pod_clear_ready() ? POD_EDIT_DLNA : POD_EDIT_OK);
             return;
         }
-        lvk.menu_row = a, lvk.menu_base = lvk.base, lvk.mid = lvk_hist_key(e);
+        free(lvk.held_path);
+        lvk.held_path = strdup(e->path);
+        if (!lvk.held_path) {
+            pod_toast(TR("Not enough memory"));
+            return;
+        }
+        lvk.held = *e;
+        lvk.held.path = lvk.held_path;
+        lvk.menu_row = a;
         {
             unsigned i;
             int found = 0;
@@ -540,10 +514,10 @@ static void lvk_menu(int a) {
 
 /* The track the sheet opened for must still be in its place, the play position where it was. */
 static void lvk_pick(int act) {
-    int a = lvk.menu_row, r = 0, saved = 0;
+    int a = lvk.menu_row, r = 0;
     if (a < 0) {
-        const qh_entry *e = lvk_hent(a);
-        if (e && lvk_hist_key(e) == lvk.mid) {
+        const qh_entry *e = &lvk.held;
+        if (lvk.held_path) {
             if (act == LVK_ALBUM || act == LVK_ARTIST) {
                 if (!pm_goto_names(e->album, e->artist, act == LVK_ARTIST)) pod_toast(TR("Not found"));
                 return;
@@ -583,12 +557,8 @@ static void lvk_pick(int act) {
                     pod_toast(TR("Not found"));
                 return;
             } else {
-                if (act == RMQ_REMOVE) saved = lvk_undo_save((unsigned)(lvk.base + a), 1, 1);
                 r = qp_row_act((unsigned)(lvk.base + a), (unsigned)lvk.base, lvk.count, (unsigned)lvk.m.n, act);
-                if (act == RMQ_REMOVE && r == POD_EDIT_OK && saved)
-                    lvh_toast_undo(TR("Removed from Queue"), TR("Undo"), 4000, lvk_undo_run);
-                else if (saved)
-                    lvk_undo_drop();
+                if (act == RMQ_REMOVE && r == POD_EDIT_OK) lvk_removed();
             }
         }
         lvk_read(1);
@@ -618,14 +588,10 @@ static void lvk_move(int a) {
 }
 
 static void lvk_remove(int a) {
-    int at = lvk.grab_base + a, r = 0, saved = 0;
+    int at = lvk.grab_base + a, r = 0;
     if (lvk_held(a, at)) {
-        saved = lvk_undo_save((unsigned)at, 1, 1);
         r = qp_row_act((unsigned)at, (unsigned)lvk.base, lvk.count, (unsigned)lvk.m.n, RMQ_REMOVE);
-        if (r == POD_EDIT_OK && saved)
-            lvh_toast_undo(TR("Removed from Queue"), TR("Undo"), 4000, lvk_undo_run);
-        else if (saved)
-            lvk_undo_drop();
+        if (r == POD_EDIT_OK) lvk_removed();
     }
     lvk_read(1);
     lyq_removed(r == POD_EDIT_OK);
@@ -694,17 +660,16 @@ void lvk_act(int what, int arg) {
     } else if (what == LYQ_GRAB)
         lvk_grab(arg);
     else if (what == LYQ_CLEAR) {
-        int saved;
+        int cleared;
         lvk_marks(); /* (the button's own condition, read now) */
         if (!lvk.m.clear) return;
-        saved = lvk_undo_save((unsigned)lvk.base, (unsigned)lvk.m.n, 0);
-        qp_do_clear();
+        cleared = qp_do_clear();
         lvk_read(0);
-        if (saved && !lvk.m.n)
+        if (cleared != 1) return;
+        if (pod_queue_undo_ready()) {
+            lvk.undo_single = 0;
             lvh_toast_undo(TR("Queue Cleared"), TR("Undo"), 4000, lvk_undo_run);
-        else {
-            if (saved) lvk_undo_drop();
-            if (!lvk.m.n) lvh_toast(TR("Queue Cleared"), 2000);
-        }
+        } else
+            lvh_toast(TR("Queue Cleared"), 2000);
     }
 }

@@ -381,6 +381,7 @@ static int moving(void) {
 
 void lvsr_changed(int top) {
     if (!sr.root) return;
+    sr.press = 0; /* A replacement row cannot inherit a tap or long press. */
     chip_reveal(sr.m->chip);
     fit_scroll();
     if (top) lvu_scroll_to(&sr.s, 0);

@@ -509,11 +509,12 @@ static void lvst_front(void) {
     if (lst_s.level == 0) lvst_start_dash(1, 1);
 }
 
-static int lvst_park(void) {
-    if (lvd_shown()) return 0;
-    lst_s.off = lvst_off();
-    return lst_s.level || lvp_on() ? -1 : 1;
+static lvh_park_mode lvst_park(void) {
+    if (lvd_shown()) return LVH_PARK_BLOCKED;
+    return lst_s.level || lvp_on() ? LVH_PARK_INTERNAL : LVH_PARK_READY;
 }
+
+static void lvst_suspend(void) { lst_s.off = lvst_off(); }
 
 static void lvst_wake(void) { lvst_give(&lst_s.m, lst_s.off); }
 
@@ -544,22 +545,21 @@ static int lvst_begin(void *win) {
 }
 
 int lvstats_open(void) {
-    static const lvh_page page = {"LVGL Listening Stats",
-                                  &lvst_view,
-                                  lvst_begin,
-                                  lvst_act,
-                                  lvst_work,
-                                  lvst_front,
-                                  lvs_leave,
-                                  lvst_log,
-                                  lvst_end,
-                                  0,
-                                  lvp_dark,
-                                  lvst_park,
-                                  lvst_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  1};
+    static const lvh_page page = {
+        .name = "LVGL Listening Stats",
+        .view = &lvst_view,
+        .begin = lvst_begin,
+        .act = lvst_act,
+        .work = lvst_work,
+        .front = lvst_front,
+        .leave = lvs_leave,
+        .log = lvst_log,
+        .end = lvst_end,
+        .dark = lvp_dark,
+        .park = lvst_park,
+        .suspend = lvst_suspend,
+        .wake = lvst_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }

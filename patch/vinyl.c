@@ -728,10 +728,7 @@ static void vn_front(void) {
     vn_next_ms = time_now_ms();
 }
 
-static int vn_park(void) {
-    vn_release();
-    return 1;
-}
+static void vn_suspend(void) { vn_release(); }
 
 static void vn_wake(void) { lvpix_give(&vn.lv); }
 
@@ -969,9 +966,23 @@ static int vn_begin(void *win) {
     return 0;
 }
 
-static const lvh_page vn_page = {"vinyl",   &lvpix_view, vn_begin,  vn_act,    vn_work, vn_front,
-                                 (void *)0, (void *)0,   vn_end,    (void *)0, vn_dark, vn_park,
-                                 vn_wake,   (void *)0,   (void *)0, 0,         0};
+static const lvh_page vn_page = {
+    .name = "vinyl",
+    .view = &lvpix_view,
+    .begin = vn_begin,
+    .act = vn_act,
+    .work = vn_work,
+    .front = vn_front,
+    .leave = (void *)0,
+    .log = (void *)0,
+    .end = vn_end,
+    .menu = (void *)0,
+    .dark = vn_dark,
+    .suspend = vn_suspend,
+    .wake = vn_wake,
+    .lost = (void *)0,
+    .data = (void *)0,
+};
 
 /* ---------------------------------------------------------------------------
  * Open: the More dialog's Vinyl Mode row. 0 once the page is up (or already open); -1 when it could not open (nothing is left of it).

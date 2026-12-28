@@ -616,9 +616,12 @@ static void lvns_leave(void) {
     if (lvns_s.view == LVNS_VIEW_LOGIN) lvns_wipe_login();
 }
 
-static int lvns_park(void) {
+static lvh_park_mode lvns_park(void) {
+    return lvns_s.view == LVNS_VIEW_LOGIN && !lvns_s.standalone ? LVH_PARK_INTERNAL : LVH_PARK_READY;
+}
+
+static void lvns_suspend(void) {
     if (lvns_s.view == LVNS_VIEW_SERVER) lvns_s.srv_off = lvc_off();
-    return lvns_s.view == LVNS_VIEW_LOGIN && !lvns_s.standalone ? -1 : 1;
 }
 
 static void lvns_wake(void) {
@@ -643,6 +646,7 @@ static const lvh_page lvns_page = {
     .end = lvns_end,
     .dark = lvp_dark,
     .park = lvns_park,
+    .suspend = lvns_suspend,
     .wake = lvns_wake,
     .player = 1,
 };

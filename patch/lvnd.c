@@ -258,10 +258,9 @@ static void lvr_front(void) {
     lvr_refresh();
 }
 
-static int lvr_park(void) {
-    lvr.off = lvl_off();
-    return lvs_free_to_park() ? 1 : -1;
-}
+static lvh_park_mode lvr_park(void) { return lvs_free_to_park() ? LVH_PARK_READY : LVH_PARK_INTERNAL; }
+
+static void lvr_suspend(void) { lvr.off = lvl_off(); }
 
 static void lvr_wake(void) {
     lvr_model();
@@ -289,9 +288,22 @@ static int lvr_begin(void *win) {
 }
 
 int lvnd_root_open(void) {
-    static const lvh_page page = {"LVGL Subsonic", &lvl_view, lvr_begin, lvr_act, lvr_work, lvr_front,
-                                  lvs_leave,       lvr_log,   lvr_end,   0,       lvp_dark, lvr_park,
-                                  lvr_wake,        0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Subsonic",
+        .view = &lvl_view,
+        .begin = lvr_begin,
+        .act = lvr_act,
+        .work = lvr_work,
+        .front = lvr_front,
+        .leave = lvs_leave,
+        .log = lvr_log,
+        .end = lvr_end,
+        .dark = lvp_dark,
+        .park = lvr_park,
+        .suspend = lvr_suspend,
+        .wake = lvr_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }
 
@@ -562,10 +574,9 @@ static void lvf_front(void) {
     lvl_redraw();
 }
 
-static int lvf_park(void) {
-    lvf.off = lvl_off();
-    return lvf.depth || !lvs_free_to_park() ? -1 : 1;
-}
+static lvh_park_mode lvf_park(void) { return lvf.depth || !lvs_free_to_park() ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lvf_suspend(void) { lvf.off = lvl_off(); }
 
 static void lvf_wake(void) { lvl_give(&lvf.m, lvf.off); }
 
@@ -596,22 +607,22 @@ static int lvf_begin(void *win) {
 }
 
 int lvnd_folders_open(void) {
-    static const lvh_page page = {"LVGL Subsonic Folders",
-                                  &lvl_view,
-                                  lvf_begin,
-                                  lvf_act,
-                                  lvf_work,
-                                  lvf_front,
-                                  lvs_leave,
-                                  lvf_log,
-                                  lvf_end,
-                                  lsrc_menu,
-                                  lvp_dark,
-                                  lvf_park,
-                                  lvf_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  1};
+    static const lvh_page page = {
+        .name = "LVGL Subsonic Folders",
+        .view = &lvl_view,
+        .begin = lvf_begin,
+        .act = lvf_act,
+        .work = lvf_work,
+        .front = lvf_front,
+        .leave = lvs_leave,
+        .log = lvf_log,
+        .end = lvf_end,
+        .menu = lsrc_menu,
+        .dark = lvp_dark,
+        .park = lvf_park,
+        .suspend = lvf_suspend,
+        .wake = lvf_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }

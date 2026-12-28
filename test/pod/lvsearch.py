@@ -236,10 +236,70 @@ def pinyin_tests(ctx):
     m.tap_at(24, PAD_TOP - 18); m.tick(2)
     expect(m.kb_text() == '你好', f'prediction tap committed 好 ({m.kb_text()!r})')
 
+    # A cancelled rename must leave the parent matcher working, first cold and then cached.
+    m = LVSearchMachine(playlists=['周杰伦'])
+    SE.install_pinyin(m, SE.PINYIN)
+    assert m.call(PSYMS['search_open_in'], a0=SE.CH_PLAYLISTS, count=BIG) == 0
+    m.settle()
+    def query(q):
+        m.call(PSYMS['lvkb_set_text'], a0=m.cstr(q), count=BIG)
+        m.call(PSYMS['lvse_act'], a0=160, count=BIG)  # LVK_CHANGE
+        m.wait_debounce()
+    for _ in range(2):
+        query('周杰伦')
+        expect(SE.titles(m) == ['周杰伦'], 'exact Hanzi matches before opening the prompt')
+        win = m.alloc(0x80)
+        m.u.mem_write(win, bytes(0x80))
+        m.setword(win + 8, 320); m.setword(win + 12, 450)
+        m.windows['m1plus_lvgl'] = win
+        m.setword(STACK + 16, 63); m.setword(STACK + 20, 0)
+        assert m.call(PSYMS['lvkb_prompt_open'], a0=m.cstr('Rename Playlist'), a1=m.cstr('Name'), count=BIG) == 0
+        m.top_main = win
+        m.settle()
+        m.tap_at(28, 25)
+        m.call(PSYMS['lvh_on_destroy'], a0=win, count=BIG)
+        m.window = m.top_main = WIN
+        m.tick(35)
+        query('zjl')
+        expect(SE.titles(m) == ['周杰伦'] and ('im_close_decoder',) not in m.py_log, 'initials survive prompt cancellation')
+    m.call(PSYMS['lvh_on_destroy'], a0=WIN, count=BIG)
+    expect(m.py_log.count(('im_close_decoder',)) == 1, 'closing the parent releases the decoder once')
+
 
 def search_flow_tests(ctx):
     """LVGL Search: live results, chips, recent searches, drag hides keyboard, song tap opens LVGL Now Playing, long-press sheet, light mode."""
     expect = ctx.expect
+    for ticks in (14, 35):
+        m = open_search(scope=SE.CH_SONGS, songs=[('Ma', 'X', 'Y'), ('Mi', 'X', 'Y')])
+        m.tap_key('M', page='ABC')
+        m.wait_debounce()
+        m.tap_key('i')
+        expect(SE.titles(m) == ['Ma', 'Mi'], 'Ma still visible during debounce')
+        m.point('down', 150, 114); m.tick(ticks)
+        expect(SE.titles(m) == ['Mi'], 'Mi replaces Ma under the finger')
+        m.point('up', 150, 114); m.tick(6)
+        expect(not m.played and not m.call(PSYMS['lvp_on'], count=1000) and 'Add to Playlist' not in L.menu(m),
+               'replacement row cannot inherit a tap or hold')
+
+    class RemoteSearch(SE.SrcHooks, LVSearchMachine):
+        pass
+    m = SE.src_machine({8: [('Ma', 'Y', 'X')]}, machine=RemoteSearch())
+    assert m.call(PSYMS['search_open_src_in'], a0=m.fake_src, a1=SE.CH_SONGS, count=BIG) == 0
+    m.settle()
+    m.tap_key('M', page='ABC'); m.wait_debounce()
+    m.sstate, m.gen = 2, 2
+    m.tick(4)
+    expect(SE.titles(m) == ['Ma'], 'remote result visible before the next request')
+    m.tap_key('i'); m.tick(20)
+    m.point('down', 150, 114)
+    m.tick(11)
+    expect(not m.nrows() and m.sstate == 1, 'remote query pending during press')
+    m.results, m.sstate, m.gen = {8: [('Mi', 'Y', 'X')]}, 2, 3
+    m.tick(4)
+    expect(SE.titles(m) == ['Mi'], 'remote reply replaces the pressed row')
+    m.point('up', 150, 114); m.tick(6)
+    expect(not m.played and not SE.recs(m) and not m.call(PSYMS['lvp_on'], count=1000), 'remote replacement cancels play')
+
     m = open_search(
         songs=[('So What', 'Miles Davis', 'Kind of Blue'), ('Freddie Freeloader', 'Miles Davis', 'Kind of Blue')],
         artists=['Miles Davis', 'Bill Evans'],

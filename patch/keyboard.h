@@ -57,8 +57,8 @@ int keyboard_park(
 void keyboard_unpark(void); /* that page has gone: the keyboard set aside is back (once no keyboard page is up) */
 void keyboard_show(int on); /* show or hide the embedded pad (hidden: no touch, no caret) */
 int keyboard_shown(void);
-int pinyin_hold(void); /* the Pinyin engine open for a page's life (0 ready); the search page's initials index */
-void pinyin_release(void); /* after keyboard_detach: closes what pinyin_hold opened */
+int pinyin_hold(void); /* Pair each successful hold (0) with one release. */
+void pinyin_release(void); /* The last holder closes only a decoder we opened. */
 const char *keyboard_text(void); /* the field's committed text (UTF-8) */
 void keyboard_set_text(const char *s); /* the field's text replaced (a recent search tapped); on_change gets it */
 int keyboard_busy(

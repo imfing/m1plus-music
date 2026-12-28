@@ -8,6 +8,7 @@ int lvset_open(int page_index); /* 0 once open (pushed onto active lvset stack o
 int lvset_open_rooted(int page_index); /* opens in a fresh LVGL window (Control Center / Status Bar Volume) */
 void lvset_refresh(int page_index); /* re-read values when page_index is currently shown */
 void lvset_refresh_volume(void); /* re-read Volume page when it is currently shown */
+int lvset_brightness(int value, int save); /* shared with Control Center, returns the applied value */
 int lvset_active_page(void); /* currently displayed POD_*_PAGE index, or -1 */
 
 /* Clean Settings backend helpers exposed by patch/m1plus.c so lvset shares 100% of Settings logic. */

@@ -25,18 +25,15 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 
 ## Host
 
-- A page gives an `lvh_page` (stock side: data, actions, a tick's work, its log lines) and an `lvu_view`
-  (LVGL side: objects, step, moving). LVGL's state is one, so it runs in the page in front only
-  ([below](#one-page-over-another)).
+- Each page pairs an `lvh_page` (data, actions, work, logs) with an `lvu_view` (objects, step, moving).
+  Only the [foreground page](#one-page-over-another) runs LVGL.
 - LVGL renders in direct mode into one 320x450 RGBA8888 AWTK bitmap, the dirty areas only.
   `lvh_on_paint` draws that bitmap on `lv_view`, and only the box LVGL drew is invalidated.
 - LVGL's pixels are B, G, R. The pages give it colours and covers with red in the low byte (`lvu_rgb`), so
   the frame needs no swap.
-- Text uses the stock font's glyphs (`font_get_glyph`): no second font file, and the same languages. They are
-  kept in two stores of 1024 glyphs and 128 KB; the older one is emptied when the newer is full, so what is on
-  the screen stays however many characters go by. A size with `LVU_BOLD` added uses the face `lvu_bold_font` gave (the lyrics'
-  bold one). Icons are the theme's images (`lvu_icon`). No font pointer is kept (`lvh_font`): a language
-  change frees all fonts; `fr_changes` restarts LVGL.
+- Stock glyphs (`font_get_glyph`) use two 1024-glyph, 128 KB caches. When one fills the older clears.
+  `LVU_BOLD` selects the lyrics face (`lvu_bold_font`). `lvu_icon` uses theme images.
+  Language changes free all fonts, so `lvh_font` keeps no pointers and `fr_changes` restarts LVGL.
 - **Palette & Light:** `lvu_open` fills `lvu_pal` (`bg`, `surface`, `surface2`, `press`, `pill_down`, `hair`,
   `text`, `text2`, `text3`, `red`, `accent`, `rail`, `rail_disc`, `scroll`). Dark surfaces use `lvu_ink`
   (`pal_map`, [accent](accent.md)); Light uses `#FFFFFF`/`#F2F2F7`/`#E5E5EA` and `#111111`/`#6E6E73`, with
@@ -59,18 +56,18 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 
 ## One page over another
 
-- `lvh_open` opens a new window unless `park` refuses or `LVH_UNDER` wait; `lvh_sleep` pauses LVGL and keeps the page's data and frame.
+- `park` is a read-only check for edge pulls, appearance changes and opening a window. A page with
+  `wake` defaults to ready. `LVH_PARK_INTERNAL` keeps its edge gesture and `LVH_PARK_BLOCKED` refuses coverage.
+  Only after the new window opens, or when rebuilding the view for a new appearance, does `suspend` save
+  view state and release resources. `lvh_sleep` keeps the page's data and frame for a return.
 - Pages with `lvh_page.data`/`size` can stack (`lvh_swap` saves each instance). Singletons (including manual `lvh_open_fullscreen`) use `m1_uncover` to close windows above a live target top-first; Idle Display does not unwind.
-- The new page slides in from the right over the old one, which moves a third of the way. This is done as the
-  window is painted (`lvh_paint_two`): two pieces of finished frames, as many pixels as one frame, nothing is drawn again.
-- When the page in front closes, its last frame slides away over the one under it. LVGL starts there after that
-  (`lvh_awake`): `wake` gives the view its model and place back, then `front` runs as after any window.
-- Closed while it still slides in, it goes back from where it is. Stock takes a closed window out at once and ends it from
-  an idle; a paint of the lower page before that still shows the leaving one over it (`lvh.leaving`).
+- `lvh_paint_two` composites two finished frames. The new page slides in from the right and the old
+  one moves a third as far. Closing reverses the slide from its current position. `lvh.leaving` keeps
+  the departing frame until stock's idle teardown.
+- On return, `lvh_awake` restarts LVGL. `wake` restores the model and position before `front`.
 - A tap during the slide waits (`lvh_nap`) and is given to LVGL after its first frame.
-- A contact that begins in the left `LVH_EDGE` px and goes to the right pulls the page away with the finger. Let go
-  past a third of the screen, or quickly, it leaves; else it goes back. A contact that turns out to be a tap or a
-  scroll is given to the page. It needs the panel's own events, and an LVGL page underneath.
+- With panel events and another LVGL page below, a right drag from the left `LVH_EDGE` px pulls the page away.
+  A fast release or travel past one third commits. Taps and scrolls reach the page.
 - Home closes the windows in any order; each one that waits frees its own data.
 - `lvh_under_refresh` lends LVGL to Now Playing underneath for one frame (34 M instructions + cover decode) while the panel queues touches.
 - What the page asks for in a tick (`lvu_ask`) is a queue of 8, done in order; it ends when an action opens another page or
@@ -451,6 +448,10 @@ LVGL window (`lvstats_open`, called from `open_page(POD_LISTENS_PAGE)`), plus th
 `patch/lvgl/lvcard.c` (`lvc_view`) renders grouped iOS cards in Dark, Tinted and Light themes (collapsing titles,
 switches, sliders, segmented controls, QR, progress bars, embedded `lvkb` fields, chunked text (`LVC_F_CARD`: on a card), internal push/pop,
 custom cards via `lvc_register_custom`):
+
+Rows replaced by scans supply a tap key (row type and up to 32 bytes plus mode and ID).
+The view copies it on press and cancels the tap if a refresh replaces the target. Signal bars
+can update without interrupting a press. Step buttons require release on the same control.
 
 - **Settings (`patch/lvset.c`, `lvpages.h`)**: generated from `tools/pod_pages.py` (`POD_LVSET_PAGES[]`), running the
   Settings tree (`open_page` -> `lvset_open`) in one 10-level stack (Brightness, Volume/Balance/Crossfade, Wi-Fi

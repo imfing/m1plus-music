@@ -680,10 +680,9 @@ static void vp_front(void) {
     vp_watch(m1_screen_lit());
 }
 
-static int vp_park(void) {
+static void vp_suspend(void) {
     vp_watch(0);
     vp_release();
-    return 1;
 }
 
 static void vp_wake(void) {
@@ -762,9 +761,23 @@ static int vp_begin(void *win) {
     return 0;
 }
 
-static const lvh_page vp_page = {"vu",      &lvpix_view, vp_begin,  vp_act,    vp_work, vp_front,
-                                 (void *)0, (void *)0,   vp_end,    (void *)0, vp_dark, vp_park,
-                                 vp_wake,   (void *)0,   (void *)0, 0,         0};
+static const lvh_page vp_page = {
+    .name = "vu",
+    .view = &lvpix_view,
+    .begin = vp_begin,
+    .act = vp_act,
+    .work = vp_work,
+    .front = vp_front,
+    .leave = (void *)0,
+    .log = (void *)0,
+    .end = vp_end,
+    .menu = (void *)0,
+    .dark = vp_dark,
+    .suspend = vp_suspend,
+    .wake = vp_wake,
+    .lost = (void *)0,
+    .data = (void *)0,
+};
 
 /* Open: the page. 0 once it is up (or already open); -1 when it could not open (nothing is left of it). */
 int vupage_open(void) {

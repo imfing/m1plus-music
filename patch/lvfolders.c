@@ -503,10 +503,9 @@ static void lvo_front(void) {
  * The page.
  */
 /* Below the root the stock state is in a folder: the edge pull, which closes the whole window, is refused there. */
-static int lvo_park(void) {
-    lvo.off = lvl_off();
-    return fol_root() ? 1 : -1;
-}
+static lvh_park_mode lvo_park(void) { return fol_root() ? LVH_PARK_READY : LVH_PARK_INTERNAL; }
+
+static void lvo_suspend(void) { lvo.off = lvl_off(); }
 
 static void lvo_wake(void) {
     if (!lvo_valid()) {
@@ -550,9 +549,22 @@ static int lvo_begin(void *win) {
 }
 
 int lvfolders_open(const char *pin) {
-    static const lvh_page page = {"LVGL Folders", &lvl_view, lvo_begin, lvo_act, lvo_work, lvo_front,
-                                  lvs_leave,      lvo_log,   lvo_end,   0,       lvp_dark, lvo_park,
-                                  lvo_wake,       0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Folders",
+        .view = &lvl_view,
+        .begin = lvo_begin,
+        .act = lvo_act,
+        .work = lvo_work,
+        .front = lvo_front,
+        .leave = lvs_leave,
+        .log = lvo_log,
+        .end = lvo_end,
+        .dark = lvp_dark,
+        .park = lvo_park,
+        .suspend = lvo_suspend,
+        .wake = lvo_wake,
+        .player = 1,
+    };
     lvo_want = pin, lvo_began = 0;
     return lvh_open(&page) || (pin && !lvo_began) ? -1 : 0;
 }

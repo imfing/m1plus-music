@@ -190,6 +190,15 @@ def workflow_tests():
     dkeys = check._dev_test_keys(check.ALL_TESTS, False, '')
     expect('_dev_test_keys covers all tests except docs and validates every path',
            'docs' not in dkeys and len(dkeys) == len(check.ALL_TESTS) - 1)
+    hash_paths = check._hash_paths
+    def changed_host(paths, **kw):
+        return hash_paths(paths, **kw) + ('changed' if 'test/coverflow.py' in paths else '')
+    with patch.object(check, '_hash_paths', side_effect=changed_host):
+        changed_keys = check._dev_test_keys(check.PATCH['coverflow'], False, '')
+    expect('host renderer changes invalidate the pod render tests',
+           all(changed_keys[k] != dkeys[k] for k in check.PATCH['coverflow']))
+    expect('fullscreen stack tests track all four page helpers',
+           {'tape', 'vinyl', 'vu', 'ipod'} <= set(check._sibling_map()['lvgl']))
     excl_tokens = tuple(p.split('/', 1)[1] if p.startswith('patch/') else p for p in check.DEMO_EXCLUDES)
     leaks = [f'{m}:{tok}' for m in check.MODULES if m not in ('wpa', 'bootlogo', 'bluealsa')
              for tok in excl_tokens if tok in Path(ROOT, 'test/pod', m + '.py').read_text()]

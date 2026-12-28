@@ -236,7 +236,9 @@ Discover. Purely local.
   folded (case, Latin diacritics, kana, width) and split at spaces; every term must be in the
   title. A term of only digits is a **whole number**: `37` finds "Ep 37", "EP037" and "第37集" but not
   "137" or "370". A Chinese title also matches by pinyin initials (`zjl` finds 周杰伦). Results
-  are in the show's order, at most 2000, matched anew on every change.
+  are in the show's order, at most 2000. Every episode list reload reruns the current query
+  before drawing results, including on return from Control Center. If the show disappears,
+  the search closes.
 - **Memory:** the 1 MB pinyin engine is held only when some title has a CJK character, and
   only while the page is open. The page does not open while a library Search page exists (they
   share the matcher's state).
@@ -337,6 +339,10 @@ first).
   **Retry** (failed), then **Cancel Download** (unlinks the `.part`, no confirm). The sheet keeps
   the download's key, so a row moving under it is safe. A tap on the row toggles it. Downloaded rows
   have no "...".
+- **Select** tracks the directory and filename key as the scan adds files. The list keeps the
+  newest 300 downloaded episodes. A newer file can displace an older one even when the row
+  count stays the same. Displaced rows lose their marks. If the selection cannot be saved,
+  select mode closes.
 
 ## Playback, resume and speed
 

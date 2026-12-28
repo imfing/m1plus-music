@@ -476,11 +476,12 @@ static void lvbh_front(void) {
     lvc_redraw();
 }
 
-static int lvbh_park(void) {
-    if (lvc_custom_busy()) return 0;
-    lvbh.off = lvc_off();
-    return 1;
+static lvh_park_mode lvbh_park(void) {
+    if (lvc_custom_busy()) return LVH_PARK_BLOCKED;
+    return LVH_PARK_READY;
 }
+
+static void lvbh_suspend(void) { lvbh.off = lvc_off(); }
 
 static void lvbh_wake(void) {
     lvc_extra_init();
@@ -502,6 +503,7 @@ static const lvh_page lvbh_page = {
     .end = lvbh_end,
     .dark = lvp_dark,
     .park = lvbh_park,
+    .suspend = lvbh_suspend,
     .wake = lvbh_wake,
     .player = 1,
 };
@@ -734,11 +736,12 @@ static void lvpc_act(int what, int arg) {
     }
 }
 
-static int lvpc_park(void) {
-    if (lvc_custom_busy()) return 0;
-    lvpc.off = lvc_off();
-    return 1;
+static lvh_park_mode lvpc_park(void) {
+    if (lvc_custom_busy()) return LVH_PARK_BLOCKED;
+    return LVH_PARK_READY;
 }
+
+static void lvpc_suspend(void) { lvpc.off = lvc_off(); }
 
 static void lvpc_wake(void) {
     lvpc_relight();
@@ -763,6 +766,7 @@ static const lvh_page lvpc_page = {
     .end = lvpc_end,
     .dark = lvp_dark,
     .park = lvpc_park,
+    .suspend = lvpc_suspend,
     .wake = lvpc_wake,
     .player = 1,
 };
@@ -930,11 +934,12 @@ static void lvlw_front(void) {
     lvc_redraw();
 }
 
-static int lvlw_park(void) {
-    if (lvc_custom_busy()) return 0;
-    lvlw.off = lvc_off();
-    return 1;
+static lvh_park_mode lvlw_park(void) {
+    if (lvc_custom_busy()) return LVH_PARK_BLOCKED;
+    return LVH_PARK_READY;
 }
+
+static void lvlw_suspend(void) { lvlw.off = lvc_off(); }
 
 static void lvlw_wake(void) {
     lvc_extra_init();
@@ -959,6 +964,7 @@ static const lvh_page lvlw_page = {
     .end = lvlw_end,
     .dark = lvp_dark,
     .park = lvlw_park,
+    .suspend = lvlw_suspend,
     .wake = lvlw_wake,
     .player = 1,
 };
@@ -1351,11 +1357,10 @@ static void lvup_front(void) {
     lvc_redraw();
 }
 
-static int lvup_park(void) {
+static void lvup_suspend(void) {
     lvup.pending = lvup.pend_ticks = 0;
     lvup.ui.hide = 0;
     lvup.off = lvc_off();
-    return 1;
 }
 
 static void lvup_wake(void) {
@@ -1380,7 +1385,7 @@ static const lvh_page lvup_page = {
     .front = lvup_front,
     .end = lvup_end,
     .dark = lvup_dark,
-    .park = lvup_park,
+    .suspend = lvup_suspend,
     .wake = lvup_wake,
     .player = 1,
 };
@@ -1538,10 +1543,7 @@ static int lvtx_work(void) { return lvp_on() ? lvp_work() : 0; }
 
 static void lvtx_front(void) { lvp_front(); }
 
-static int lvtx_park(void) {
-    lvtx.off = lvc_off();
-    return 1;
-}
+static void lvtx_suspend(void) { lvtx.off = lvc_off(); }
 
 static void lvtx_wake(void) { lvc_give(&lvtx.m, lvtx.off); }
 
@@ -1560,7 +1562,7 @@ static const lvh_page lvtx_page = {
     .front = lvtx_front,
     .end = lvtx_end,
     .dark = lvp_dark,
-    .park = lvtx_park,
+    .suspend = lvtx_suspend,
     .wake = lvtx_wake,
     .data = &lvtx,
     .size = sizeof lvtx,
@@ -1777,10 +1779,7 @@ static void lvri_front(void) {
     if (lvri_sync_live(0)) lvc_redraw();
 }
 
-static int lvri_park(void) {
-    lvri.off = lvc_off();
-    return 1;
-}
+static void lvri_suspend(void) { lvri.off = lvc_off(); }
 
 static void lvri_wake(void) {
     lvri_sync_live(0);
@@ -1801,7 +1800,7 @@ static const lvh_page lvri_page = {
     .front = lvri_front,
     .end = lvri_end,
     .dark = lvp_dark,
-    .park = lvri_park,
+    .suspend = lvri_suspend,
     .wake = lvri_wake,
     .data = &lvri,
     .size = sizeof lvri,
@@ -1946,10 +1945,7 @@ static int lvsi_work(void) {
 
 static void lvsi_front(void) { lvp_front(); }
 
-static int lvsi_park(void) {
-    lvsi.off = lvc_off();
-    return 1;
-}
+static void lvsi_suspend(void) { lvsi.off = lvc_off(); }
 
 static void lvsi_wake(void) {
     lvsi_relight();
@@ -1972,7 +1968,7 @@ static const lvh_page lvsi_page = {
     .front = lvsi_front,
     .end = lvsi_end,
     .dark = lvp_dark,
-    .park = lvsi_park,
+    .suspend = lvsi_suspend,
     .wake = lvsi_wake,
     .data = &lvsi,
     .size = sizeof lvsi,
@@ -2112,10 +2108,7 @@ static int lvcl_work(void) { return lvp_on() ? lvp_work() : 0; }
 
 static void lvcl_front(void) { lvp_front(); }
 
-static int lvcl_park(void) {
-    lvcl.off = lvl_off();
-    return 1;
-}
+static void lvcl_suspend(void) { lvcl.off = lvl_off(); }
 
 static void lvcl_wake(void) { lvl_give(&lvcl.m, lvcl.off); }
 
@@ -2136,7 +2129,7 @@ static const lvh_page lvcl_page = {
     .front = lvcl_front,
     .end = lvcl_end,
     .dark = lvp_dark,
-    .park = lvcl_park,
+    .suspend = lvcl_suspend,
     .wake = lvcl_wake,
     .player = 1,
 };

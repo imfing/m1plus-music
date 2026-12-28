@@ -238,10 +238,9 @@ static int lve_mm_work(void) {
 
 static void lve_mm_front(void) { lvs_layers_front(); }
 
-static int lve_mm_park(void) {
-    lve_mm.off = lvl_off();
-    return lvp_on() ? -1 : 1;
-}
+static lvh_park_mode lve_mm_park(void) { return lvp_on() ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lve_mm_suspend(void) { lve_mm.off = lvl_off(); }
 
 static void lve_mm_wake(void) { lvl_give(&lve_mm.m, lve_mm.off); }
 
@@ -279,23 +278,22 @@ static int lve_mm_begin(void *win) {
 }
 
 int lvedit_mainmenu_open(void) {
-    static const lvh_page page = {"LVGL Main Menu",
-                                  &lvl_view,
-                                  lve_mm_begin,
-                                  lve_mm_act,
-                                  lve_mm_work,
-                                  lve_mm_front,
-                                  lvs_leave,
-                                  lve_mm_log,
-                                  lve_mm_end,
-                                  0,
-                                  lvp_dark,
-                                  lve_mm_park,
-                                  lve_mm_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  1};
+    static const lvh_page page = {
+        .name = "LVGL Main Menu",
+        .view = &lvl_view,
+        .begin = lve_mm_begin,
+        .act = lve_mm_act,
+        .work = lve_mm_work,
+        .front = lve_mm_front,
+        .leave = lvs_leave,
+        .log = lve_mm_log,
+        .end = lve_mm_end,
+        .dark = lvp_dark,
+        .park = lve_mm_park,
+        .suspend = lve_mm_suspend,
+        .wake = lve_mm_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }
 
@@ -399,10 +397,9 @@ static int lve_ex_work(void) {
 
 static void lve_ex_front(void) { lvs_layers_front(); }
 
-static int lve_ex_park(void) {
-    lve_ex.off = lvl_off();
-    return lvp_on() ? -1 : 1;
-}
+static lvh_park_mode lve_ex_park(void) { return lvp_on() ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lve_ex_suspend(void) { lve_ex.off = lvl_off(); }
 
 static void lve_ex_wake(void) { lvl_give(&lve_ex.m, lve_ex.off); }
 
@@ -438,23 +435,22 @@ static int lve_ex_begin(void *win) {
 }
 
 int lvedit_extras_open(void) {
-    static const lvh_page page = {"LVGL Extras Config",
-                                  &lvl_view,
-                                  lve_ex_begin,
-                                  lve_ex_act,
-                                  lve_ex_work,
-                                  lve_ex_front,
-                                  lvs_leave,
-                                  lve_ex_log,
-                                  lve_ex_end,
-                                  0,
-                                  lvp_dark,
-                                  lve_ex_park,
-                                  lve_ex_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  1};
+    static const lvh_page page = {
+        .name = "LVGL Extras Config",
+        .view = &lvl_view,
+        .begin = lve_ex_begin,
+        .act = lve_ex_act,
+        .work = lve_ex_work,
+        .front = lve_ex_front,
+        .leave = lvs_leave,
+        .log = lve_ex_log,
+        .end = lve_ex_end,
+        .dark = lvp_dark,
+        .park = lve_ex_park,
+        .suspend = lve_ex_suspend,
+        .wake = lve_ex_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }
 
@@ -584,10 +580,9 @@ static int lve_sc_work(void) {
 
 static void lve_sc_front(void) { lvs_layers_front(); }
 
-static int lve_sc_park(void) {
-    lve_sc.off = lvl_off();
-    return lvp_on() ? -1 : 1;
-}
+static lvh_park_mode lve_sc_park(void) { return lvp_on() ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lve_sc_suspend(void) { lve_sc.off = lvl_off(); }
 
 static void lve_sc_wake(void) { lvl_give(&lve_sc.m, lve_sc.off); }
 
@@ -626,23 +621,22 @@ static int lve_sc_begin(void *win) {
 }
 
 int lvedit_sections_open(void) {
-    static const lvh_page page = {"LVGL Sections",
-                                  &lvl_view,
-                                  lve_sc_begin,
-                                  lve_sc_act,
-                                  lve_sc_work,
-                                  lve_sc_front,
-                                  lvs_leave,
-                                  lve_sc_log,
-                                  lve_sc_end,
-                                  0,
-                                  lvp_dark,
-                                  lve_sc_park,
-                                  lve_sc_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  1};
+    static const lvh_page page = {
+        .name = "LVGL Sections",
+        .view = &lvl_view,
+        .begin = lve_sc_begin,
+        .act = lve_sc_act,
+        .work = lve_sc_work,
+        .front = lve_sc_front,
+        .leave = lvs_leave,
+        .log = lve_sc_log,
+        .end = lve_sc_end,
+        .dark = lvp_dark,
+        .park = lve_sc_park,
+        .suspend = lve_sc_suspend,
+        .wake = lve_sc_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }
 
@@ -800,10 +794,9 @@ static int lve_pd_work(void) {
 
 static void lve_pd_front(void) { lvs_layers_front(); }
 
-static int lve_pd_park(void) {
-    lve_pd.off = lvl_off();
-    return lvp_on() ? -1 : 1;
-}
+static lvh_park_mode lve_pd_park(void) { return lvp_on() ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lve_pd_suspend(void) { lve_pd.off = lvl_off(); }
 
 static void lve_pd_wake(void) { lvl_give(&lve_pd.m, lve_pd.off); }
 
@@ -841,23 +834,22 @@ static int lve_pd_begin(void *win) {
 }
 
 int lvedit_pulldown_open(void) {
-    static const lvh_page page = {"LVGL Control Center",
-                                  &lvl_view,
-                                  lve_pd_begin,
-                                  lve_pd_act,
-                                  lve_pd_work,
-                                  lve_pd_front,
-                                  lvs_leave,
-                                  lve_pd_log,
-                                  lve_pd_end,
-                                  0,
-                                  lvp_dark,
-                                  lve_pd_park,
-                                  lve_pd_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  1};
+    static const lvh_page page = {
+        .name = "LVGL Control Center",
+        .view = &lvl_view,
+        .begin = lve_pd_begin,
+        .act = lve_pd_act,
+        .work = lve_pd_work,
+        .front = lve_pd_front,
+        .leave = lvs_leave,
+        .log = lve_pd_log,
+        .end = lve_pd_end,
+        .dark = lvp_dark,
+        .park = lve_pd_park,
+        .suspend = lve_pd_suspend,
+        .wake = lve_pd_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }
 
@@ -1259,10 +1251,9 @@ static int lve_lp_work(void) {
     return 0;
 }
 
-static int lve_lp_park(void) {
-    lve_lp.park_off = lvl_off();
-    return lve_lp.depth > 0 ? -1 : 1;
-}
+static lvh_park_mode lve_lp_park(void) { return lve_lp.depth > 0 ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lve_lp_suspend(void) { lve_lp.park_off = lvl_off(); }
 
 static void lve_lp_wake(void) { lvl_give(&lve_lp.m, lve_lp.park_off); }
 
@@ -1298,22 +1289,17 @@ static int lve_lp_begin(void *win) {
 }
 
 int lvlupick_open(void) {
-    static const lvh_page page = {"LVGL Choose Folders",
-                                  &lvl_view,
-                                  lve_lp_begin,
-                                  lve_lp_act,
-                                  lve_lp_work,
-                                  0,
-                                  0,
-                                  lve_lp_log,
-                                  lve_lp_end,
-                                  0,
-                                  0,
-                                  lve_lp_park,
-                                  lve_lp_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  0};
+    static const lvh_page page = {
+        .name = "LVGL Choose Folders",
+        .view = &lvl_view,
+        .begin = lve_lp_begin,
+        .act = lve_lp_act,
+        .work = lve_lp_work,
+        .log = lve_lp_log,
+        .end = lve_lp_end,
+        .park = lve_lp_park,
+        .suspend = lve_lp_suspend,
+        .wake = lve_lp_wake,
+    };
     return lvh_open(&page);
 }

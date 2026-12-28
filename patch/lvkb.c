@@ -53,7 +53,20 @@ static unsigned lkb_u8_u16(const char *s, unsigned n, unsigned short *out, unsig
     return k;
 }
 
-static int lkb_py_open(void) { return pinyin_hold(); }
+/* One hold for the live keyboard view, including repeated switches to Chinese. */
+static int lkb_py_held __attribute__((section(".scratch")));
+
+static int lkb_py_open(void) {
+    if (lkb_py_held) return 0;
+    if (pinyin_hold() != 0) return -1;
+    lkb_py_held = 1;
+    return 0;
+}
+
+void lvkb_release(void) {
+    if (lkb_py_held) pinyin_release();
+    lkb_py_held = 0;
+}
 
 static int lkb_py_search(const char *raw, unsigned len, unsigned short *sp, int *nsp) {
     const unsigned short *p = (const unsigned short *)0;
@@ -244,10 +257,9 @@ static void lkp_front(void) {
     if (lkp.kb_sync) lkp_sync_kb();
 }
 
-static int lkp_park(void) {
+static void lkp_suspend(void) {
     snprintf(lkp.text, sizeof lkp.text, "%s", lvkb_text());
     lkp.was_shown = lvkb_shown();
-    return 1;
 }
 
 static void lkp_wake(void) {
@@ -257,10 +269,7 @@ static void lkp_wake(void) {
     lvc_give(&lkp.m, 0);
 }
 
-static void lkp_end(void) {
-    pinyin_release();
-    memset(&lkp, 0, sizeof lkp);
-}
+static void lkp_end(void) { memset(&lkp, 0, sizeof lkp); }
 
 static int lkp_begin(void *win) {
     lkp_req r = lkp_want;
@@ -289,8 +298,16 @@ static int lkp_begin(void *win) {
 int lvkb_prompt_open(const char *title, const char *hint, const char *initial, const char *done_word, int max_len,
                      kb_done_fn done) {
     static const lvh_page page = {
-        "LVGL Keyboard", &lvc_view, lkp_begin, lkp_act, lkp_work, lkp_front, 0, 0, lkp_end, 0, 0,
-        lkp_park,        lkp_wake,  0,         0,       0,        0};
+        .name = "LVGL Keyboard",
+        .view = &lvc_view,
+        .begin = lkp_begin,
+        .act = lkp_act,
+        .work = lkp_work,
+        .front = lkp_front,
+        .end = lkp_end,
+        .suspend = lkp_suspend,
+        .wake = lkp_wake,
+    };
     int r;
     if (lkp.win) return -1;
     lkp_want.title = title, lkp_want.hint = hint, lkp_want.initial = initial;

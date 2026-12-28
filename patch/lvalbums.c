@@ -734,11 +734,10 @@ static void lvb_front(void) {
 /* ---------------------------------------------------------------------------
  * The page.
  */
-static int lvb_park(void) {
+static void lvb_suspend(void) {
     lvs_build_stop(&lvb.art); /* (the page over this one may need the worker) */
     if (lvb.artist) lvb_look_stop();
     lvb.off = lvl_off();
-    return 1;
 }
 
 static void lvb_wake(int which) {
@@ -855,17 +854,47 @@ static int lvb_begin_artist(void *win) {
 }
 
 static int lvb_open_library(const lib_src_t *src) {
-    static const lvh_page page = {"LVGL Albums",    &lvl_view, lvb_begin_library,  lvb_act,        lvb_work, lvb_front,
-                                  lvs_leave,        lvb_log,   lvb_end_library,    lsrc_menu,      lvp_dark, lvb_park,
-                                  lvb_wake_library, 0,         &lvbs[LVB_LIBRARY], sizeof lvbs[0], 1};
+    static const lvh_page page = {
+        .name = "LVGL Albums",
+        .view = &lvl_view,
+        .begin = lvb_begin_library,
+        .act = lvb_act,
+        .work = lvb_work,
+        .front = lvb_front,
+        .leave = lvs_leave,
+        .log = lvb_log,
+        .end = lvb_end_library,
+        .menu = lsrc_menu,
+        .dark = lvp_dark,
+        .suspend = lvb_suspend,
+        .wake = lvb_wake_library,
+        .data = &lvbs[LVB_LIBRARY],
+        .size = sizeof lvbs[0],
+        .player = 1,
+    };
     lvb_want.src = src;
     return lvh_open(&page);
 }
 
 static int lvb_open_artist(const lib_src_t *src, void *artist_row, unsigned scope) {
-    static const lvh_page page = {"LVGL artist",   &lvl_view, lvb_begin_artist,  lvb_act,        lvb_work, lvb_front,
-                                  lvs_leave,       lvb_log,   lvb_end_artist,    lsrc_menu,      lvp_dark, lvb_park,
-                                  lvb_wake_artist, 0,         &lvbs[LVB_ARTIST], sizeof lvbs[0], 1};
+    static const lvh_page page = {
+        .name = "LVGL artist",
+        .view = &lvl_view,
+        .begin = lvb_begin_artist,
+        .act = lvb_act,
+        .work = lvb_work,
+        .front = lvb_front,
+        .leave = lvs_leave,
+        .log = lvb_log,
+        .end = lvb_end_artist,
+        .menu = lsrc_menu,
+        .dark = lvp_dark,
+        .suspend = lvb_suspend,
+        .wake = lvb_wake_artist,
+        .data = &lvbs[LVB_ARTIST],
+        .size = sizeof lvbs[0],
+        .player = 1,
+    };
     int r;
     lvb_want.row = artist_row, lvb_want.scope = scope, lvb_want.src = src;
     r = lvh_open(&page);

@@ -803,10 +803,11 @@ static int lvoa_work(void) {
 
 static void lvoa_front(void) { lvs_layers_front(); }
 
-static int lvoa_park(void) {
-    lvoa.park_off = lvl_off();
-    return lvoa.mode > 0 || !lvs_free_to_park() ? -1 : 1;
+static lvh_park_mode lvoa_park(void) {
+    return lvoa.mode > 0 || !lvs_free_to_park() ? LVH_PARK_INTERNAL : LVH_PARK_READY;
 }
+
+static void lvoa_suspend(void) { lvoa.park_off = lvl_off(); }
 
 static void lvoa_wake(void) { lvl_give(&lvoa.m, lvoa.park_off); }
 
@@ -895,9 +896,22 @@ static int lvoa_fill_track(void) {
 }
 
 static int lvoa_open_page(void) {
-    static const lvh_page page = {"LVGL Online Art", &lvl_view, lvoa_begin, lvoa_act, lvoa_work, lvoa_front,
-                                  lvs_leave,         lvoa_log,  lvoa_end,   0,        lvp_dark,  lvoa_park,
-                                  lvoa_wake,         0,         0,          0,        1};
+    static const lvh_page page = {
+        .name = "LVGL Online Art",
+        .view = &lvl_view,
+        .begin = lvoa_begin,
+        .act = lvoa_act,
+        .work = lvoa_work,
+        .front = lvoa_front,
+        .leave = lvs_leave,
+        .log = lvoa_log,
+        .end = lvoa_end,
+        .dark = lvp_dark,
+        .park = lvoa_park,
+        .suspend = lvoa_suspend,
+        .wake = lvoa_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }
 

@@ -337,6 +337,12 @@ def shuffle_restore_tests(ctx):
     expect(queue_tracks(m) == shuffled_tracks and m.play_pos == 1,
            f'sh_load_playlist preserved exact saved shuffled order and pos 1 ({queue_tracks(m)}, pos={m.play_pos})')
 
+    m.install_libcstl()
+    expect(m.call(PSYMS['pod_clear_upnext'], a0=1, count=80000000) == 1 and queue_tracks(m) == shuffled_tracks[:2],
+           'Clear after reboot keeps the playing track and history')
+    expect(m.call(PSYMS['pod_queue_undo'], count=80000000) == 1 and queue_tracks(m) == shuffled_tracks,
+           'Undo after reboot restores the shuffled queue')
+
     # Turning Shuffle OFF restores the original unshuffled order and follows the playing track (orig_order[1] == 5)
     m.call(PSYMS['pod_set_shuffle'], a0=0, count=80000000)
     expect([p for p, _, _ in queue_tracks(m)] == paths and m.play_pos == 5,
@@ -457,6 +463,17 @@ def guard_and_corruption_tests(ctx):
     out = b.new_deque([])
     expect(b.call(PSYMS['qsave_restore'], a0=out, count=80000000) == 4 and ('stock_memory', out) in b.calls,
            'kill switch falls back to stock_memory')
+
+    b.route_savemem = True
+    b.fs[PFILE] = checkpoint = bytes(range(16))
+    set_queue(b, [mk_song(b, '/mnt/mmc/Music/b.flac')])
+    for entry, stock in [('qsave_poweroff', 'stock_savemem'), ('rd_save_stop', 'stock_save_stop'),
+                         ('qsave_reboot', 'stock_reboot')]:
+        b.calls.clear()
+        b.call(PSYMS[entry], count=80000000)
+        expect(b.fs.get(QFILE) == raw and b.fs.get(PFILE) == checkpoint and (stock,) in b.calls
+               and ('save_memoryplay_info',) not in b.calls,
+               f'kill switch preserves both queue files and runs only the stock path on {entry}')
 
     # 3. Memory Playback Off and Car Mode Off -> stock fallback and no saves
     b = QSaveMachine(mem=0, car=0)

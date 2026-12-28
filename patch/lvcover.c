@@ -642,12 +642,15 @@ static void lcf_front(void) {
     }
 }
 
-static int lcf_park(void) {
+static lvh_park_mode lcf_park(void) {
+    if (lcf.m.screen == LVCF_SCR_PREP) return LVH_PARK_BLOCKED;
+    return LVH_PARK_INTERNAL;
+}
+
+static void lcf_suspend(void) {
     int c = 0;
-    if (lcf.m.screen == LVCF_SCR_PREP) return 0;
     lvcf_pos(&c, (int *)0);
     lcf.album = c;
-    return -1; /* allow parking for pages over Cover Flow, keep left-edge swipe off horizontal shelf */
 }
 
 static void lcf_wake(void) {
@@ -713,9 +716,24 @@ static int lcf_begin(void *win) {
     return 0;
 }
 
-static const lvh_page lcf_page = {"LVGL Cover Flow", &lvcf_view, lcf_begin, lcf_act,    lcf_work, lcf_front,
-                                  lvs_leave,         lcf_log,    lcf_end,   0,          lvp_dark, lcf_park,
-                                  lcf_wake,          0,          &lcf,      sizeof lcf, 1};
+static const lvh_page lcf_page = {
+    .name = "LVGL Cover Flow",
+    .view = &lvcf_view,
+    .begin = lcf_begin,
+    .act = lcf_act,
+    .work = lcf_work,
+    .front = lcf_front,
+    .leave = lvs_leave,
+    .log = lcf_log,
+    .end = lcf_end,
+    .dark = lvp_dark,
+    .park = lcf_park,
+    .suspend = lcf_suspend,
+    .wake = lcf_wake,
+    .data = &lcf,
+    .size = sizeof lcf,
+    .player = 1,
+};
 
 int lvcover_open(void) {
     lcf_want.scoped = 0, lcf_want.scope = 0, lcf_want.row = (void *)0;

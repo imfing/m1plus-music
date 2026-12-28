@@ -59,7 +59,7 @@ static struct {
     unsigned nc[SE_KINDS];
     se_row_t *rows;
     int nrows, chip;
-    int lo, hi; /* the chips of the page: all of them, or only the scope's (lo = scope, hi = lo + 1) */
+    int lo, hi; /* available chips [lo, hi) for this source */
     int py, seen,
         npal; /* the engine is held; a hanzi-range character went into the key being built; palette entries in use */
     unsigned pal[SE_PAL];
@@ -585,8 +585,7 @@ static void se_search(void) {
     for (k = 0; k < SE_KINDS; ++k) {
         unsigned m, w = 0;
         void *list = se.lists[k];
-        if (!list || !se.cand[k] || !se.nterms ||
-            (se.hi - se.lo == 1 && k != se_chip_kind[se.lo])) { /* a scoped page matches its own type only */
+        if (!list || !se.cand[k] || !se.nterms) {
             se.nc[k] = 0;
             continue;
         }
@@ -768,7 +767,7 @@ static int se_artist_pinnable(void *rec) {
  * Entry points: delegate directly to LVGL Search (patch/lvsearch.c).
  */
 static int se_open(int scope, const lib_src_t *src) {
-    if (se.titles || se.lv || scope < SEARCH_ALL || scope >= SE_CHIPS) return -1;
+    if (se.titles || se.lv || scope < SEARCH_ALL || scope >= se_chip_count(src)) return -1;
     return lvsearch_open(scope, src);
 }
 
@@ -786,12 +785,11 @@ int search_open_src(const lib_src_t *src) { return search_open_src_in(src, SEARC
  * Shared engine interface for patch/lvsearch.c (reuses folding, initials, ranking, history and source queries).
  */
 int se_eng_open(int scope, const lib_src_t *src) {
-    if (se.titles || se.lv || scope < SEARCH_ALL || scope >= SE_CHIPS) return -1;
+    if (se.titles || se.lv || scope < SEARCH_ALL || scope >= se_chip_count(src)) return -1;
     memset(&se, 0, sizeof se);
     se.lv = 1, se.src = src;
-    /* Unified Search view: always show all filter chips, pre-selecting the caller's scope. */
-    se.lo = 0, se.hi = SE_CHIPS;
-    se.chip = scope > SEARCH_ALL && scope < SE_CHIPS ? scope : 0;
+    se.lo = SEARCH_ALL, se.hi = se_chip_count(src);
+    se.chip = scope;
     se.rows = calloc(SE_MAX_ROWS, sizeof *se.rows);
     if (!se.rows) {
         memset(&se, 0, sizeof se);

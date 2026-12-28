@@ -344,6 +344,7 @@ static unsigned lvwi_sig(void) {
     h = (h ^ (unsigned)lvwi_s.st.state ^ (unsigned)lvwi_s.st.ip << 4) * FNV_PRIME;
     for (i = 0; lvwi_s.on && i < (unsigned)lvwi_s.n; ++i) {
         const wf_net *w = &lvwi_s.nets[i];
+        h = (h ^ (unsigned)w->id) * FNV_PRIME;
         h = (h ^ w->len ^ (unsigned)w->sec << 8 ^ (unsigned)w->level << 12 ^ (unsigned)w->known << 16 ^
              (unsigned)w->current << 17 ^ (unsigned)w->off << 18) *
             FNV_PRIME;
@@ -494,6 +495,7 @@ static void lvwi_item(int i, lvc_item *out) {
     const lvwi_row *r;
     if (i < 0 || i >= lvwi_s.nrows) return;
     r = &lvwi_s.rows[i];
+    out->key_tag = r->tag;
     switch (r->tag) {
     case LVWI_IT_SWITCH:
         out->kind = LVC_ROW;
@@ -508,6 +510,8 @@ static void lvwi_item(int i, lvc_item *out) {
         int joining, conn, locked, bars;
         if (r->idx < 0 || r->idx >= lvwi_s.n) break;
         w = &lvwi_s.nets[r->idx];
+        out->key = w->ssid, out->key_len = w->len, out->key_id = w->id;
+        out->key_mode = w->sec | (w->current << 7);
         u = lvwi_str();
         wf_utf8(w->ssid, w->len, u, WF_SSID_MAX * 4 + 1);
         joining = w->current && !(lvwi_s.st.state == WF_ST_CONNECTED && lvwi_s.st.ip);
@@ -1220,9 +1224,10 @@ static void lvwi_dark(void) {
     }
 }
 
-static int lvwi_park(void) {
+static lvh_park_mode lvwi_park(void) { return lvwi_s.view != WF_LIST || lvp_on() ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lvwi_suspend(void) {
     if (lvwi_s.view == WF_LIST) lvwi_s.list_off = lvc_off();
-    return lvwi_s.view != WF_LIST || lvp_on() ? -1 : 1;
 }
 
 static void lvwi_wake(void) {
@@ -1247,6 +1252,7 @@ static const lvh_page lvwi_page = {
     .end = lvwi_end,
     .dark = lvwi_dark,
     .park = lvwi_park,
+    .suspend = lvwi_suspend,
     .wake = lvwi_wake,
     .player = 1,
 };

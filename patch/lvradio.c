@@ -761,13 +761,16 @@ static void lrd_front(void) {
 }
 
 /* Another LVGL page opens over the root alone: below it the edge pull, which closes the window, is refused. */
-static int lrd_park(void) {
+static lvh_park_mode lrd_park(void) {
+    return lrd.level != LRD_ROOT || lrd.note || lrd.selecting ? LVH_PARK_INTERNAL : LVH_PARK_READY;
+}
+
+static void lrd_suspend(void) {
     lrd.off = lvl_off();
     if (lrd.level == LRD_SEARCH || lrd.level == LRD_ADDURL) {
         snprintf(lrd.saved_kb, sizeof lrd.saved_kb, "%s", lvkb_text());
         lrd.was_shown = lvkb_shown();
     }
-    return lrd.level != LRD_ROOT || lrd.note || lrd.selecting ? -1 : 1;
 }
 
 static void lrd_wake(void) {
@@ -793,7 +796,6 @@ static void lrd_end(void) {
     rd_list_free(&lrd.pick);
     rd_list_free(&lrd.list);
     rd_list_free(&lrd.keep);
-    pinyin_release();
     memset(&lrd, 0, sizeof lrd);
 }
 
@@ -814,9 +816,22 @@ static int lrd_begin(void *win) {
 }
 
 int lvradio_open(void) {
-    static const lvh_page page = {"LVGL Radio", &lvl_view, lrd_begin, lrd_act, lrd_work, lrd_front,
-                                  lvs_leave,    lrd_log,   lrd_end,   0,       lvp_dark, lrd_park,
-                                  lrd_wake,     0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Radio",
+        .view = &lvl_view,
+        .begin = lrd_begin,
+        .act = lrd_act,
+        .work = lrd_work,
+        .front = lrd_front,
+        .leave = lvs_leave,
+        .log = lrd_log,
+        .end = lrd_end,
+        .dark = lvp_dark,
+        .park = lrd_park,
+        .suspend = lrd_suspend,
+        .wake = lrd_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }
 

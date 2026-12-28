@@ -1126,11 +1126,10 @@ static int lsg_work(void) {
     return lvs_work(&lsg.art);
 }
 
-static int lsg_park(void) {
+static void lsg_suspend(void) {
     rowmenu_close(lvt_sheet(lsg.win));
     lvs_build_stop(&lsg.art);
     lsg.off = lvl_off();
-    return 1;
 }
 
 static void lsg_wake(void) {
@@ -1247,9 +1246,24 @@ static int lsg_begin(void *win) {
 }
 
 static int lsg_open(const songs_list_t *l, const char *key) {
-    static const lvh_page page = {"LVGL Songs", &lvl_view, lsg_begin, lsg_act,    lsg_work, lsg_front,
-                                  lvs_leave,    lsg_log,   lsg_end,   lsrc_menu,  lvp_dark, lsg_park,
-                                  lsg_wake,     0,         &lsg,      sizeof lsg, 1};
+    static const lvh_page page = {
+        .name = "LVGL Songs",
+        .view = &lvl_view,
+        .begin = lsg_begin,
+        .act = lsg_act,
+        .work = lsg_work,
+        .front = lsg_front,
+        .leave = lvs_leave,
+        .log = lsg_log,
+        .end = lsg_end,
+        .menu = lsrc_menu,
+        .dark = lvp_dark,
+        .suspend = lsg_suspend,
+        .wake = lsg_wake,
+        .data = &lsg,
+        .size = sizeof lsg,
+        .player = 1,
+    };
     static unsigned char ci[CLASSINFO_SIZE] __attribute__((section(".scratch")));
     int r;
     memcpy(ci, (void *)CLASSINFO, sizeof ci);

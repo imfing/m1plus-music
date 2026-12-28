@@ -736,25 +736,25 @@ static void zh_leave(void) {
     zh.ready = zh.own = 0;
 }
 
-static int py_own __attribute__((
-    section(".scratch"))); /* the search page opened the engine (pinyin_hold) and closes it (pinyin_release) */
+static int py_own __attribute__((section(".scratch")));
+static int py_holds __attribute__((section(".scratch")));
 
 /* The engine held open for the page's life, whatever the keyboard's Chinese layer does (the layer closes only an engine it opened itself: one it finds open it leaves). 0 when it is ready.
  * An engine the layer opened is taken over: the layer no longer closes it. */
 int pinyin_hold(void) {
-    int own;
-    if (py_own) return 0;
-    if (zh.ready && zh.own) {
-        zh.own = 0, py_own = 1;
-        return 0;
+    if (!py_holds) {
+        if (zh.ready && zh.own)
+            zh.own = 0, py_own = 1;
+        else if (kb_engine_open(&py_own) != 0)
+            return -1;
     }
-    if (kb_engine_open(&own) != 0) return -1;
-    py_own = own;
+    ++py_holds;
     return 0;
 }
 
-/* Let go of what pinyin_hold opened (after keyboard_detach: the layer is gone). */
+/* The search matcher can outlive several LVGL keyboard views. */
 void pinyin_release(void) {
+    if (!py_holds || --py_holds) return;
     if (py_own) im_close_decoder();
     py_own = 0;
 }

@@ -979,6 +979,10 @@ typedef struct lvc_item {
     const unsigned char *qr; /* LVC_HERO: packed QR bits (NULL for icon hero) */
     int qr_size;
     const void *extra; /* LVC_CUSTOM: kind-specific pure-C data struct */
+    /* Optional tap identity for rows replaced by asynchronous scans. Never retain the pointer. */
+    const void *key;
+    int key_id;
+    unsigned char key_len, key_tag, key_mode;
 } lvc_item;
 
 typedef struct {

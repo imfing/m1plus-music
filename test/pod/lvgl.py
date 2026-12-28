@@ -2204,7 +2204,7 @@ class LVS(LVP):
             at = t0 + 12 * i
             self.report(at, (3, 0, x), (3, 1, y), *([(3, 24, 1), (3, 24, 0)] if not i else [(3, 24, 1)] if i == 1 else []))
             self.tick(us=12000); seen += self.calls
-        self.report(t0 + 12 * len(xs) + lift, (3, 24, 0)); 
+        self.report(t0 + 12 * len(xs) + lift, (3, 24, 0))
         for us in (8000 + lift * 1000, 8000, 8000): self.tick(us=us); seen += self.calls
         return seen
 
@@ -3936,6 +3936,49 @@ def queue_use_tests(ctx):
     # Tap Undo inside floating toast -> restores cleared Up Next tracks in order
     m.point('down', 224, 28); m.tick(2); m.point('up', 224, 28); m.settle(); m.tick(10)
     expect(qn(m) == 10 and qpaths(m) == before_clr, f'Undo toast restores cleared queue ({qn(m)})')
+    m.destroy()
+
+    def undo(m):
+        m.tick(10); m.tap_at(224, 28); m.settle(); m.tick(10)
+
+    for pos in (2, 0):
+        m = queued(); before = qpaths(m)
+        m.point('down', 260, 152); m.tick(3); m.play_pos = pos
+        m.point('up', 260, 152); m.tick(3)
+        expect(qpaths(m) == before[:pos + 1], f'Clear uses the live position {pos}')
+        undo(m)
+        expect(qpaths(m) == before and m.play_pos == pos, f'Undo restores just the tail removed at {pos}')
+        m.destroy()
+
+    m = queued(); m.tap_at(260, 152)
+    pq = pod.DATA['PLAY_QUEUE'][0]; old = m.word(pq)
+    replacement = m.new_deque([m.record(title=str(i), path=f'/mnt/mmc/new/{i}.flac') for i in range(2)])
+    m.call(PSYMS['sh_load_playlist'], a0=replacement, a1=1, a2=0xf001, count=BIG)
+    # Stock can refill the same deque in place. Keep even the first slot's address.
+    for dst, src in zip(m.deques[old], m.deques[m.word(pq)]):
+        m.u.mem_write(dst, bytes(m.u.mem_read(src, O['REC_SIZE'])))
+    m.setword(pq, old); current = qpaths(m)
+    m.call(PSYMS['lvk_undo_run'], count=BIG)
+    expect(qpaths(m) == current and m.play_pos == 1, 'Undo ignores a same-size replacement in the same deque')
+    m.destroy()
+
+    for single in (False, True):
+        m = queued(); rows = m.deques[m.word(pq)]
+        rows[-1] = m.record(title='Repeated track', path=qpaths(m)[2])
+        before = qpaths(m)
+        m.tap_at(82, 107); m.tick(90); shuffled = qpaths(m)
+        if single:
+            m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
+            pick(m, 'Remove from Queue'); m.settle()
+        else:
+            m.tap_at(260, 152)
+        expect(qpaths(m) == (shuffled[:2] + shuffled[3:] if single else shuffled[:1]), 'edit removes the shuffled rows')
+        undo(m)
+        expect(shuffled != before and qpaths(m) == shuffled and m.play_pos == 0, 'Undo restores shuffled order and playing track')
+        m.tap_at(82, 107); m.tick(30)
+        expect(qpaths(m) == before and m.play_pos == 1 and not m.call(PSYMS['pod_shuffle_on'], count=BIG),
+               f'Shuffle off follows the playing track after {"Remove" if single else "Clear"} and Undo')
+        m.destroy()
     m = queued(); before = qpaths(m); m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
     expect(menu(m) == ['Play Next', 'Play After', 'Favorite', 'Add to Playlist', 'player_albuminfo', 'player_songerinfo', 'Remove from Queue'],
            f'a held row has the full queue sheet ({menu(m)})')
@@ -4221,6 +4264,22 @@ def queue_block_tests(ctx):
         if history: m.fs[Q.HFILE] = Q.hist_file(history)
         m.tap_at(288, 420); m.settle(); m.tick(60)
         return m
+    for cue in (0, 180):
+        m = playing(); m.install_libcstl()
+        rows = m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])]
+        if cue:
+            rows[2] = m.record(title='CUE Two', path=qpaths(m)[0], name='CUE Two', rid=0x7102)
+            m.setword(rows[2] + O['REC_CUE_START'], cue); m.setword(rows[2] + O['REC_CUE_END'], 360)
+        paths = qpaths(m)
+        m.fs[Q.HFILE] = Q.hist_file([(0x1234, cue if i == 2 else 0, f'Track {i}', 'Artist', 'Album', paths[i])
+                                    for i in (0, 2, 3)])
+        m.tap_at(288, 420); m.settle(); m.tick(60); up(m)
+        m.point('down', 120, hrow(1)); m.tick(45); m.point('up', 120, hrow(1)); m.tick(20)
+        m.play_pos = 2; m.tick(90)
+        pick(m, 'Favorite'); m.tick(12)
+        expect([(r[1], r[3] if len(r) > 3 else 0) for r in m.fav_rows] == [(paths[2], cue)],
+               f'History Favorite keeps the held path and CUE start across a track change ({m.fav_rows})')
+        m.destroy()
     plain = opened_on(); m = opened_on(entries)
     expect(m.frame()[W * 60 * 4:] == plain.frame()[W * 60 * 4:], 'with History the page opens at the header, the block out of view')
     expect(qfirst(m) == 0, f'Up Next first ({qfirst(m)})')
@@ -4413,8 +4472,8 @@ def fullscreen_tests(ctx):
     expect(not pm.bitmaps, f'Pod View destroy frees every bitmap ({pm.bitmaps})')
 
     # A stock window can cover the current LVGL page without parking it in lvhs.under.
-    for name in ('tape', 'vinyl', 'vu', 'ipod'):
-        page = sibling(name).machine()
+    for name, mod in (('tape', sibling('tape')), ('vinyl', sibling('vinyl')), ('vu', sibling('vu')), ('ipod', ip_mod)):
+        page = mod.machine()
         assert page.open() == 0
         first, second = page.cover('settings', 'playing_page')
         page.top_main = second

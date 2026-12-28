@@ -391,12 +391,15 @@ static void lvse_front(void) {
         lvsr_redraw();
 }
 
-static int lvse_park(void) {
-    if (lvd_shown()) return 0;
+static lvh_park_mode lvse_park(void) {
+    if (lvd_shown()) return LVH_PARK_BLOCKED;
+    return lvp_on() || lvkb_shown() ? LVH_PARK_INTERNAL : LVH_PARK_READY;
+}
+
+static void lvse_suspend(void) {
     snprintf(lvse.saved_text, sizeof lvse.saved_text, "%s", lvkb_text());
     lvse.was_shown = lvkb_shown();
     lvse.off = lvsr_off();
-    return lvp_on() || lvse.was_shown ? -1 : 1;
 }
 
 static void lvse_wake(void) {
@@ -409,7 +412,7 @@ static void lvse_wake(void) {
 }
 
 static int lvse_begin(void *win) {
-    static const char *const chip_key[5] = {"Top Results", "Artists", "Albums", "Songs", "Playlists"};
+    static const char *const chip_key[SE_CHIPS] = {"Top Results", "Artists", "Albums", "Songs", "Playlists"};
     int i;
     memset(&lvse, 0, sizeof lvse);
     lvse.win = win, lvse.scope = lvse_pending_scope, lvse.src = lvse_pending_src;
@@ -420,11 +423,11 @@ static int lvse_begin(void *win) {
         return -1;
     }
     lvse_make_blanks();
-    for (i = 0; i < 5; ++i) lvse.m.chip_word[i] = TR(chip_key[i]);
+    lvse.m.lo = se_eng_lo(), lvse.m.hi = se_eng_hi(), lvse.m.chip = se_eng_chip_now();
+    for (i = lvse.m.lo; i < lvse.m.hi; ++i) lvse.m.chip_word[i] = TR(chip_key[i]);
     lvse.m.rec_head = TR("Recently Searched");
     lvse.m.row = lvse_row, lvse.m.cover = lvse_cover;
     lvkb_config(&lvse.m.kb, TR("Search"), TR("Search"), KB_MAX, 0);
-    lvse.m.lo = se_eng_lo(), lvse.m.hi = se_eng_hi(), lvse.m.chip = se_eng_chip_now();
     lvse.m.nrec = se_eng_nrec();
     lvse.m.recent = lvse.m.nrec > 0;
     for (i = 0; i < lvse.m.nrec && i < 5; ++i) lvse.m.rec[i] = se_eng_rec(i);
@@ -440,15 +443,26 @@ static void lvse_end(void) {
     lvt_end(lvse.win);
     free(lvse.tex);
     se_eng_close();
-    pinyin_release();
     memset(&lvse, 0, sizeof lvse);
 }
 
 int lvsearch_open(int scope, const lib_src_t *src) {
-    static const lvh_page page = {"LVGL Search", &lvsr_view, lvse_begin, lvse_act, lvse_work, lvse_front,
-                                  lvs_leave,     0,          lvse_end,   0,        lvp_dark,  lvse_park,
-                                  lvse_wake,     0,          0,          0,        1};
-    if (lvse.win || scope < SEARCH_ALL || scope >= SE_CHIPS) return -1;
+    static const lvh_page page = {
+        .name = "LVGL Search",
+        .view = &lvsr_view,
+        .begin = lvse_begin,
+        .act = lvse_act,
+        .work = lvse_work,
+        .front = lvse_front,
+        .leave = lvs_leave,
+        .end = lvse_end,
+        .dark = lvp_dark,
+        .park = lvse_park,
+        .suspend = lvse_suspend,
+        .wake = lvse_wake,
+        .player = 1,
+    };
+    if (lvse.win || scope < SEARCH_ALL || scope >= se_chip_count(src)) return -1;
     lvse_pending_scope = scope, lvse_pending_src = src;
     return lvh_open_sheet(&page);
 }

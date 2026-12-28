@@ -378,6 +378,11 @@ static void lpc_srch_item(int i, lvl_item *out) {
     out->flags = LVL_ROW_NOHOLD | (off ? LVL_ROW_OFF : 0);
 }
 
+static const pc_ep_t *lpc_find_ep(int i) {
+    if (i < 0 || i >= lpc.fnrows || !lpc.frows || lpc.frows[i] >= lpc.neps) return (const pc_ep_t *)0;
+    return &lpc.eps[lpc.frows[i]];
+}
+
 static void lpc_find_item(int i, lvl_item *out) {
     const pc_ep_t *e;
     char date[48];
@@ -389,7 +394,10 @@ static void lpc_find_item(int i, lvl_item *out) {
         if (lpc.fmore == 2) out->ring = -1;
         return;
     }
-    e = &lpc.eps[lpc.frows[i]];
+    if (!(e = lpc_find_ep(i))) {
+        out->title = "", out->flags |= LVL_ROW_OFF;
+        return;
+    }
     date[0] = 0;
     if (e->pub) pc_when(e->pub, (unsigned)time((long *)0), date, sizeof date);
     if (e->state == PC_LOCAL)
@@ -499,7 +507,7 @@ static unsigned lpc_sel_id(int i) {
         if (!d) return 0;
         if (d->key) return d->key;
         si = lpc_find(d->show);
-        return si >= 0 ? pn_dl_key(lpc.shows[si].dir, d->file) : d->hash;
+        return si >= 0 ? pn_dl_key(lpc.shows[si].dir, d->file) : 0;
     }
     return 0;
 }
@@ -996,9 +1004,10 @@ static void lpc_scan_start(void) {
 /* One show of the scan; 1 when the rows shown changed. */
 static int lpc_scan_step(void) {
     lpc_dls_t *d = lpc.sc;
-    int had = d->nip + d->nd;
+    /* Count all files scanned. At the cap a newer file can replace a selected row without changing nd. */
+    unsigned had = d->nip + d->n;
     if (lpc.scan < lpc.nshows) lpc_scan_show(d, &lpc.shows[lpc.scan++]);
-    if (lpc.scan < lpc.nshows) return d == lpc.dl && had != d->nip + d->nd;
+    if (lpc.scan < lpc.nshows) return d == lpc.dl && had != d->nip + d->n;
     d->ready = 1, lpc.sc = (lpc_dls_t *)0;
     if (d != lpc.dl) lpc.spare = lpc.dl, lpc.dl = d;
     return 1;
@@ -1039,7 +1048,8 @@ static int lpc_load_episode(void) {
     return 1;
 }
 
-static void lpc_find_apply(void);
+static void lpc_find_close(void);
+static void lpc_find_match(void);
 static void lpc_find_hold(void);
 
 /* The card read again for the level. A show or an episode that is gone leaves for a level under it. */
@@ -1088,15 +1098,17 @@ again:
                 lpc.eps = full ? pc_load_fit(s, &m, 1) : pc_load_recent(s, &m);
                 if (lpc.eps) {
                     lpc.neps = m, lpc.arch = pc_has_archive(s) ? pc_count_all(s) : 0;
-                    if (lpc.level == LPL_FIND)
+                    if (lpc.level == LPL_FIND) {
                         lpc_find_hold();
-                    else
+                        lpc_find_match();
+                    } else
                         lpc_filter();
                     return;
                 }
                 pod_toast(TR("Not enough memory"));
             }
         }
+        if (lpc.level == LPL_FIND) lpc_find_close();
         if (!lpc_pop()) lpc.level = LPL_SHOWS;
         goto again;
     }
@@ -1165,9 +1177,10 @@ static void lpc_reload(void) {
     if (lpc.level == LPL_DISC || lpc.level == LPL_SEARCH || lpc.preview) return;
     if (lpc.level == LPL_FIND) {
         lpc_load();
-        if (lpc.level == LPL_FIND)
-            lpc_find_apply();
-        else
+        if (lpc.level == LPL_FIND) {
+            lpc_model();
+            lvl_changed(0);
+        } else
             lpc_redo(0);
         return;
     }
@@ -1595,7 +1608,7 @@ static int lpc_find_more(void) {
     return lpc.fmore;
 }
 
-static void lpc_find_apply(void) {
+static void lpc_find_match(void) {
     int i;
     lpc.fnrows = 0;
     lpc.fnterms = search_titles_query(lpc.fq);
@@ -1603,8 +1616,6 @@ static void lpc_find_apply(void) {
     if (lpc.fnterms && lpc.frows)
         for (i = 0; i < lpc.neps && lpc.fnrows < PC_LIST_MAX; ++i)
             if (search_titles_match(lpc.eps[i].title)) lpc.frows[lpc.fnrows++] = (unsigned short)i;
-    lpc_model();
-    lvl_changed(0);
 }
 
 static void lpc_find_enter(void) {
@@ -2277,6 +2288,7 @@ static void lpc_open_item(int i) {
         return;
     }
     if (lpc.level == LPL_FIND) {
+        const pc_ep_t *e = lpc_find_ep(i);
         if (i == lpc.fnrows && lpc.fmore == 1) {
             if (pn_arch_state() != PN_AR_RUNNING && !pn_busy() && !pn_job_busy()) {
                 int r = pn_arch_start(lpc.root, lpc_show());
@@ -2287,7 +2299,7 @@ static void lpc_open_item(int i) {
             }
             return;
         }
-        if (i >= 0 && i < lpc.fnrows) lpc_goto_show(LPL_EPISODE, lpc.show, pg_ep_key(&lpc.eps[lpc.frows[i]]));
+        if (e) lpc_goto_show(LPL_EPISODE, lpc.show, pg_ep_key(e));
         return;
     }
     if (lpc.level == LPL_SHOW || lpc.level == LPL_ALLEPS) {
@@ -2362,10 +2374,7 @@ static void lpc_back(void) {
     lpc_redo_slide(lpc.off, morphed ? 0 : -1);
     lvh_bar(lvl_bar());
     if (lpc.level == LPL_SEARCH && lpc.sq[0]) lvkb_set_text(lpc.sq);
-    if (lpc.level == LPL_FIND) {
-        lvkb_set_text(lpc.fq);
-        lpc_find_apply();
-    }
+    if (lpc.level == LPL_FIND) lvkb_set_text(lpc.fq);
     if (lpc.level == LPL_DISC) lpc_disc_sync();
 }
 
@@ -2436,7 +2445,9 @@ static void lpc_act(int what, int arg) {
     case LVK_CHANGE:
         if (lpc.level == LPL_FIND) {
             snprintf(lpc.fq, sizeof lpc.fq, "%s", lvkb_text());
-            lpc_find_apply();
+            lpc_find_match();
+            lpc_model();
+            lvl_changed(0);
         } else if (lpc.level == LPL_SEARCH && !lvkb_text()[0] && lpc.sq[0]) {
             lpc.sq[0] = 0, lpc.aqh = 0, lpc.rown = 0, lpc.sstate = LSS_IDLE, lpc.srn = 0;
             lpc_srch_leave();
@@ -2674,7 +2685,7 @@ static void lpc_front(void) {
     }
     if (lpc.level == LPL_FIND) {
         lpc.search = pcsearch_setting();
-        if (lpc.gen != pn_gen()) lpc_redo(lvl_off());
+        if (lpc.gen != pn_gen()) lpc_reload();
         return;
     }
     if (lpc.gen != pn_gen() || lpc.search != pcsearch_setting() || lpc.level == LPL_SAVED) {
@@ -2693,14 +2704,15 @@ static void lpc_front(void) {
     pg_awake_arm();
 }
 
-static int lpc_park(void) {
+static lvh_park_mode lpc_park(void) { return lpc.depth || lpc.selecting ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lpc_suspend(void) {
     lpc_morph_drop();
     lpc.off = lvl_off();
     if (lpc.level == LPL_SEARCH || lpc.level == LPL_FIND) {
         snprintf(lpc.saved_kb, sizeof lpc.saved_kb, "%s", lvkb_text());
         lpc.was_shown = lvkb_shown();
     }
-    return lpc.depth || lpc.selecting ? -1 : 1;
 }
 
 static void lpc_wake(void) {
@@ -2734,7 +2746,6 @@ static void lpc_end(void) {
     free(lpc.notes);
     free(lpc.under);
     pc_flush();
-    pinyin_release();
     memset(&lpc, 0, sizeof lpc);
 }
 
@@ -2771,9 +2782,22 @@ static int lpc_begin(void *win) {
 void *lvpods_up(void) { return lpc.win; }
 
 static int lpc_open_page(unsigned show, const char *path, int notes) {
-    static const lvh_page page = {"LVGL Podcasts", &lvl_view, lpc_begin, lpc_act, lpc_work, lpc_front,
-                                  lvs_leave,       lpc_log,   lpc_end,   0,       lvp_dark, lpc_park,
-                                  lpc_wake,        0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Podcasts",
+        .view = &lvl_view,
+        .begin = lpc_begin,
+        .act = lpc_act,
+        .work = lpc_work,
+        .front = lpc_front,
+        .leave = lvs_leave,
+        .log = lpc_log,
+        .end = lpc_end,
+        .dark = lvp_dark,
+        .park = lpc_park,
+        .suspend = lpc_suspend,
+        .wake = lpc_wake,
+        .player = 1,
+    };
     pins_heal_shows(); /* (a show pinned under an import's temporary name follows its rename) */
     lpc_want = show, lpc_want_notes = show && notes, lpc_began = 0;
     snprintf(lpc_want_path, sizeof lpc_want_path, "%s", path ? path : "");

@@ -2264,9 +2264,13 @@ static void lveq_front(void) {
     lvc_redraw();
 }
 
-static int lveq_park(void) {
+static lvh_park_mode lveq_park(void) {
+    if (lvc_custom_busy()) return LVH_PARK_BLOCKED;
+    return (lvp_on() || lveq.sp > 1) ? LVH_PARK_INTERNAL : LVH_PARK_READY;
+}
+
+static void lveq_suspend(void) {
     int v = lveq_cur();
-    if (lvc_custom_busy()) return 0;
     if (lveq.sp > 0) lveq.stack[lveq.sp - 1].off = lvc_off();
     if (v == LVEQ_NAME) {
         const char *t = lvkb_text();
@@ -2277,7 +2281,6 @@ static int lveq_park(void) {
         snprintf(lveq.ae_typed, sizeof lveq.ae_typed, "%s", t ? t : "");
         lveq.was_kb_shown = lvkb_shown();
     }
-    return (lvp_on() || lveq.sp > 1) ? -1 : 1;
 }
 
 static void lveq_sleep(void) { lveq.leave_how = 0; }
@@ -2328,6 +2331,7 @@ static const lvh_page lveq_page = {
     .end = lveq_end,
     .dark = lvp_dark,
     .park = lveq_park,
+    .suspend = lveq_suspend,
     .wake = lveq_wake,
     .player = 1,
 };

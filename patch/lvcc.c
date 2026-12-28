@@ -25,6 +25,7 @@
 #include "lvhome.h"
 #include "lvcc_view.h"
 #include "lvcc.h"
+#include "lvset.h"
 
 #define LVCC_POLL_MS 500
 #define LVCC_DEFER_STOCK_MS 1
@@ -437,16 +438,6 @@ static void lvcc_dismiss_then(unsigned act) {
 /* ---------------------------------------------------------------------------
  * Tile & Media actions
  */
-static void lvcc_apply_bright(int v, int save) {
-    if (v < 0) v = 0;
-    if (v > 100) v = 100;
-    *(volatile int *)LIGHTNESS = v;
-    toolSetBackLight(v + 1);
-    if (save) write_int_config(v, "SYSSET", "LIGHTNESS");
-    reset_poweroptions_timer(1, 1, 1);
-    lvcc.m.brightness = v;
-}
-
 static void lvcc_toggle_wifi(void) {
     if (lvcc.modal || *(volatile signed char *)WIFI_INITSTATUS) return;
     if (!*(volatile unsigned char *)WIFI_FLAG && *(volatile unsigned char *)BT_FLAG) {
@@ -928,7 +919,7 @@ static void lvcc_act(int what, int arg) {
         return;
     }
     if (what == LVCC_BRIGHT_SLIDE || what == LVCC_BRIGHT_END) {
-        lvcc_apply_bright(arg, what == LVCC_BRIGHT_END);
+        lvcc.m.brightness = lvset_brightness(arg, what == LVCC_BRIGHT_END);
         return;
     }
     if (what == LVCC_TILE_TAP) {
@@ -1009,7 +1000,7 @@ static void lvcc_front(void) {
     lvcc_push();
 }
 
-static int lvcc_park(void) { return 0; /* Control Center dismisses rather than parking under another page */ }
+static lvh_park_mode lvcc_park(void) { return LVH_PARK_BLOCKED; }
 
 static void lvcc_end(void) {
     unsigned act = lvcc.pending_act;

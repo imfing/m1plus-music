@@ -5,6 +5,12 @@
 #include "lvpage.h"
 #include "rowmenu.h"
 
+typedef enum {
+    LVH_PARK_INTERNAL = -1, /* may be covered, but handles its own left edge */
+    LVH_PARK_BLOCKED = 0,
+    LVH_PARK_READY = 1
+} lvh_park_mode;
+
 typedef struct {
     const char *name; /* in the log */
     const lvu_view *view;
@@ -18,9 +24,8 @@ typedef struct {
     void (*end)(void); /* frees the page's data; LVGL is down */
     int (*menu)(void); /* 1 while a widget over LVGL's view has the touches (may be NULL) */
     void (*dark)(void); /* four times a second while the screen is off and the page in front (may be NULL) */
-    /* Another LVGL page opens over this one (both may be NULL: it can not, and the other does not open). */
-    int (*park)(void); /* LVGL may go down under the page, whose data stays: 0 not now, 1, or -1: the page is at a level
-                        * over another of its own, so its left edge does not pull it away */
+    lvh_park_mode (*park)(void); /* read-only, may be probed during a gesture. Defaults to READY with wake. */
+    void (*suspend)(void); /* save view state and release transient resources before LVGL goes down */
     void (*wake)(void); /* in front again, before LVGL starts: the view gets its model back; `front` follows */
     /* Home's (NULL: a page in a window of its own): LVGL could not start again, the window's own widgets show. */
     void (*lost)(void);
@@ -139,4 +144,5 @@ int lvp_log(char *line, unsigned size);
 void lvt_shut(void *win); /* closes any open row menu bound to this window */
 void lvt_drop(void), lvt_end(void *win); /* the album is closed; the window ends */
 void lvkb_config(lvk_cfg *c, const char *hint, const char *go_word, int max, unsigned flags);
+void lvkb_release(void);
 void lvkb_sync_layer(lvk_cfg *c);

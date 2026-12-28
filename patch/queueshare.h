@@ -40,7 +40,7 @@ void *qp_hist_find_quiet(const qh_entry *e);
 int qp_hist_play(void *list, unsigned count, const qh_entry *e);
 int qp_can_edit(unsigned n); /* Clear and the rows' edits are offered, with n Up Next rows */
 void qp_next_repeat(void); /* off, all, one */
-void qp_do_clear(void);
+int qp_do_clear(void);
 void qp_edit_toast(int r); /* an engine answer's toast (DLNA only) */
 /* The sheet's Play Next, Play After or Remove (RMQ_*) on the track at `at` of the queue, Up Next beginning at `base`,
  * `n` rows of `count`. The engine's answer. */

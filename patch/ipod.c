@@ -3533,14 +3533,13 @@ static int ip_on_foreground(void *ctx, void *e) {
     return RET_OK;
 }
 
-static int ip_park(void) {
+static void ip_suspend(void) {
     tg_soften(0);
     ip_render_cancel();
     ipcf_flip_settle();
     ip_rows_stop();
     ip_pane_xfer_stop();
     ip_release();
-    return 1;
 }
 
 static void ip_wake(void) {
@@ -3603,9 +3602,23 @@ static int ip_begin(void *win) {
     return 0;
 }
 
-static const lvh_page ip_page = {"ipod",    &lvpix_view, ip_begin,  ip_act,    ip_work, ip_front,
-                                 (void *)0, (void *)0,   ip_end,    (void *)0, ip_dark, ip_park,
-                                 ip_wake,   (void *)0,   (void *)0, 0,         0};
+static const lvh_page ip_page = {
+    .name = "ipod",
+    .view = &lvpix_view,
+    .begin = ip_begin,
+    .act = ip_act,
+    .work = ip_work,
+    .front = ip_front,
+    .leave = (void *)0,
+    .log = (void *)0,
+    .end = ip_end,
+    .menu = (void *)0,
+    .dark = ip_dark,
+    .suspend = ip_suspend,
+    .wake = ip_wake,
+    .lost = (void *)0,
+    .data = (void *)0,
+};
 
 /* The menu's iPod row. 0 once the page is up (or already open); -1 when it could not open: nothing happens. */
 int ipod_open(void) { return lvh_open_fullscreen(&ip_page); }

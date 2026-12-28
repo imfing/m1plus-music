@@ -226,10 +226,9 @@ static int lpk_work(void) {
 }
 
 /* The edge pull, which would drop what was asked, is refused. */
-static int lpk_park(void) {
-    lpk.off = lvl_off();
-    return -1;
-}
+static lvh_park_mode lpk_park(void) { return LVH_PARK_INTERNAL; }
+
+static void lpk_suspend(void) { lpk.off = lvl_off(); }
 
 static void lpk_wake(void) { lvl_give(&lpk.m, lpk.off); }
 
@@ -267,8 +266,18 @@ static int lpk_begin(void *win) {
 }
 
 int lvpick_open(void) {
-    static const lvh_page page = {"LVGL Picker", &lvl_view, lpk_begin, lpk_act, lpk_work, 0, 0, lpk_log, lpk_end, 0, 0,
-                                  lpk_park,      lpk_wake,  0,         0,       0,        0};
+    static const lvh_page page = {
+        .name = "LVGL Picker",
+        .view = &lvl_view,
+        .begin = lpk_begin,
+        .act = lpk_act,
+        .work = lpk_work,
+        .log = lpk_log,
+        .end = lpk_end,
+        .park = lpk_park,
+        .suspend = lpk_suspend,
+        .wake = lpk_wake,
+    };
     if (lpk.win) return -1;
     return lvh_open(&page);
 }

@@ -730,14 +730,27 @@ static int lvo_log(char *line, unsigned size, int part) {
 }
 
 static void lvo_end(void) { lvt_end(lvt.win); }
-static int lvo_park(void) { return 1; }
 static void lvo_wake(void) { lvd_give(&lvt.m); }
 
 static int lvo_open(const lib_src_t *src, unsigned cls, void *row) {
     static int none __attribute__((section(".scratch"))); /* (what it has is lvt_data's) */
-    static const lvh_page page = {"LVGL album", &lvd_view, lvo_begin, lvt_act,     lvo_work, lvo_front,
-                                  lvo_leave,    lvo_log,   lvo_end,   lsrc_menu,   lvp_dark, lvo_park,
-                                  lvo_wake,     0,         &none,     sizeof none, 1};
+    static const lvh_page page = {
+        .name = "LVGL album",
+        .view = &lvd_view,
+        .begin = lvo_begin,
+        .act = lvt_act,
+        .work = lvo_work,
+        .front = lvo_front,
+        .leave = lvo_leave,
+        .log = lvo_log,
+        .end = lvo_end,
+        .menu = lsrc_menu,
+        .dark = lvp_dark,
+        .wake = lvo_wake,
+        .data = &none,
+        .size = sizeof none,
+        .player = 1,
+    };
     int r;
     lvo.cls = cls, lvo.row = row, lvo.src = src, lvo.tried = 0;
     r = lvh_open(&page);

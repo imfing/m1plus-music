@@ -95,10 +95,13 @@ def page_machine(songs=(), artists=(), albums=(), playlists=(), window=0x2000300
         m.images['file://' + p] = (24, 24, struct.pack('<I', 0xff3070a0) * (24 * 24))
     m.stock_songlist = True
     m.showlist = m.songs
-    if pinyin is not None:
-        m.present.add(PY_DICT_PATH); m.py_dict = pinyin; m.py_ids = {}
-        m.handlers.update({0x5c1c54: 'py_lemma_id', 0x5c1a84: 'py_splids', 0x5cacdc: 'py_spelling'})
+    if pinyin is not None: install_pinyin(m, pinyin)
     return m
+
+
+def install_pinyin(m, pinyin):
+    m.present.add(PY_DICT_PATH); m.py_dict = pinyin; m.py_ids = {}
+    m.handlers.update({0x5c1c54: 'py_lemma_id', 0x5c1a84: 'py_splids', 0x5cacdc: 'py_spelling'})
 
 
 def _read_utf8(m, addr):
@@ -410,6 +413,15 @@ def pinyin_tests(ctx):
     expect(len([c for c in m.py_log if c[0] == 'py_lemma_id']) == n0, 'later queries read cached sets')
     eng_close(m)
     expect([c[0] for c in m.py_log].count('im_close_decoder') == 1 and m.word(pod.DATA['PY_ENGINE'][0]) == 0, 'se_eng_close releases the engine')
+    m = opened(playlists=['周杰伦'], pinyin=PINYIN)
+    typed(m, '周杰伦')
+    for _ in range(2):
+        assert m.call(PSYMS['lkb_py_open'], count=4000000) == 0
+    m.call(PSYMS['lvkb_release'], count=4000000)
+    typed(m, 'zjl')
+    expect(titles(m) == ['周杰伦'] and ('im_close_decoder',) not in m.py_log, 'keyboard release leaves the matcher alive')
+    eng_close(m)
+    expect(m.py_log.count(('im_close_decoder',)) == 1, 'repeated keyboard opens take only one hold')
     # fallbacks
     m, r = pinyin_found('zjl', pinyin=None)
     expect(r == ([], [], [], []) and not m.py_log, 'no dictionary file: no initials, no engine call')
@@ -518,7 +530,7 @@ class CopyMachine(ListMachine):
         return super()._hook(u, address, size, _)
 
 
-class SrcMachine(ListMachine):
+class SrcHooks:
     """The Search engine over a library source: lib_src_t and sba_* mocked."""
     def __init__(self):
         super().__init__()
@@ -553,8 +565,12 @@ class SrcMachine(ListMachine):
         u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 
 
-def src_machine(results=None):
-    m = search_widgets(cover_machine(albums=0, cls=SrcMachine), 0x20003000)
+class SrcMachine(SrcHooks, ListMachine):
+    pass
+
+
+def src_machine(results=None, machine=None):
+    m = machine if machine is not None else search_widgets(cover_machine(albums=0, cls=SrcMachine), 0x20003000)
     m.results = results or {}
     m.class_lists[ARTISTS], m.class_lists[ALBUMS], m.songs = [], [], []
     m.class_lists[ALL] = m.songs; m.showlist = m.songs; m.stock_songlist = True
@@ -575,7 +591,9 @@ def src_tests(ctx):
            8: [('So What', 'Kind of Blue', 'Miles Davis'), ('Blue in Green', 'Kind of Blue', 'Miles Davis')]}
     m = src_machine(res)
     m.dirs.add('/mnt/mmc/.m1plus/subsonic')
+    expect(eng_open(m, scope=CH_PLAYLISTS, src=m.fake_src) == 0xffffffff, 'remote Playlists is unsupported')
     expect(eng_open(m, src=m.fake_src) == 0, 'se_eng_open accepts a source')
+    expect(m.call(PSYMS['se_eng_hi'], count=400000) == CH_PLAYLISTS, 'remote chips end after Songs')
     typed(m, 'mile')
     expect([a for a in m.asked if a[0] == 'search'] == [('search', 'mile')]
            and m.call(PSYMS['se_eng_srch'], count=400000) == 1 and rows(m) == [],
@@ -589,6 +607,8 @@ def src_tests(ctx):
            'matching answer finishes poll')
     expect(rows(m) == [(ARTIST, 0), (ALBUM, 0), (SONG, 0), (SONG, 1)], f'Top Results in server order ({rows(m)})')
     chip(m, CH_SONGS)
+    chip(m, CH_PLAYLISTS)
+    expect(m.call(PSYMS['se_eng_chip_now'], count=400000) == CH_SONGS, 'remote Playlists cannot be selected')
     expect(len(rows(m)) == 2, 'Songs chip filters source results')
     # source history stays in SBA_DIR/search-history, separate from library
     m.call(PSYMS['se_eng_rec_add'], a0=m.cstr('mile'), count=2000000)
@@ -750,6 +770,9 @@ def entry_tests(ctx):
            'search_open_src(src) -> lvsearch_open(0, src)')
     expect(m.call(PSYMS['search_open_src_in'], a0=fake, a1=CH_ARTISTS, count=400000) == 0 and seen[-1] == (CH_ARTISTS, fake),
            'search_open_src_in(src, scope) -> lvsearch_open(scope, src)')
+    n0 = len(seen)
+    expect(m.call(PSYMS['search_open_src_in'], a0=fake, a1=CH_PLAYLISTS, count=400000) == 0xffffffff and len(seen) == n0,
+           'remote Playlists refused before opening a window')
     m.lv_ret = -1
     expect(m.call(PSYMS['search_open'], count=400000) == 0xffffffff and 'window_open' not in m.names(),
            'lvsearch_open failure returns -1 with no AWTK fallback')

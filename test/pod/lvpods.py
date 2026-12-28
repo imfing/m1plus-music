@@ -587,7 +587,7 @@ def close_tests(ctx):
     expect(list(m.owned.values()) == [65536] and not m.bitmaps and not m.call(PSYMS['lvpods_up'], count=1000), f'every block is freed ({list(m.owned.values())})')
 
 
-def open_cc_and_dismiss(m):
+def open_cc_and_dismiss(m, files_changed=False):
     """Open LVGL Control Center overlay over Podcasts, then dismiss it and wake Podcasts."""
     cc_win = m.alloc(0x80)
     m.u.mem_write(cc_win, bytes(0x80))
@@ -598,6 +598,7 @@ def open_cc_and_dismiss(m):
     m.top_main = cc_win
     m.settle()
     cc_up = m.call(PSYMS['lvcc_is_open'], count=100000)
+    if files_changed: m.call(PSYMS['pn_files_changed'], count=10000)
     m.call(PSYMS['lvh_on_destroy'], a0=cc_win, a1=0, count=20000000)
     m.window = m.top_main = WIN
     m.tick(3)
@@ -691,6 +692,29 @@ def regression_tests(ctx):
     got_fq = m.text(m.call(PSYMS['lvkb_text'], count=10000))
     expect(r == 0 and cc_up == 1 and got_fq == 'Bravo 2' and m.call(PSYMS['lvkb_shown'], count=1000) == 1,
            f'LPL_FIND keyboard text preserved across CC ({got_fq!r}, shown={m.call(PSYMS["lvkb_shown"], count=1000)})')
+    # Replacing the list while covered invalidates even in-range result indices.
+    bravo = f'{ROOT}/bravo'
+    eps = f'{bravo}/.episodes'
+    m.fs[eps] += f'g=g5\tp={T0 + 5 * DAY}\tf=b5.mp3\tt=Bravo 5\tu=https://b.example/b5.mp3\n'.encode()
+    m.put(f'{bravo}/b5.mp3', b'audio', T0 + 5 * DAY)
+    def wake_find(rows):
+        open_cc_and_dismiss(m, files_changed=True)
+        query = m.text(m.call(PSYMS['lvkb_text'], count=10000))
+        expect(query == 'Bravo 2' and m.titles() == rows, f'FIND after card change ({query!r}, {m.titles()})')
+    wake_find(['Bravo 2', 'Search All Episodes'])
+    m.act(OPEN, 0)
+    expect(m.title() == 'Bravo 2' and m.pill() == 'Play', 'the refreshed result opens the matching local episode')
+    m.act(BACK)
+    m.fs[eps] = b''.join(line for line in m.fs[eps].splitlines(True) if not line.startswith(b'g=g2\t'))
+    del m.fs[f'{bravo}/b2.mp3']
+    wake_find(['Search All Episodes'])
+    for path in list(m.fs):
+        if path.startswith(bravo + '/') and not path.endswith('/.show'): del m.fs[path]
+    wake_find(['Search All Episodes'])
+    del m.fs[f'{bravo}/.show']
+    m.dirs.remove(bravo)
+    open_cc_and_dismiss(m, files_changed=True)
+    expect(not m.has_kb() and m.title() == 'Podcasts', 'disappearing show closes FIND and its keyboard')
     m.destroy()
 
     # 5. LPL_ALLEPS scroll offset preserved on refresh (count change), Select toggle, and Control Center wake
@@ -804,6 +828,16 @@ def regression_tests(ctx):
         m.us += 20_000; m.tick(1)
     bar_tint = m.call(PSYMS['lvl_bar'], count=100000)
     bar_base_before = m.call(PSYMS['lvh_bar_base'], count=100000)
+    # A speculative left-edge probe and a failed open both leave the return snapshot intact.
+    import pod_pages
+    held = set(m.owned)
+    mode = m.call(PSYMS['lpc_park'], count=100000)
+    old_win = m.windows['m1plus_lvgl']
+    m.windows['m1plus_lvgl'] = 0
+    failed = m.call(PSYMS['lvset_open_rooted'], a0=pod_pages.SETTINGS_PAGE_INDEX, count=BIG)
+    m.windows['m1plus_lvgl'] = old_win
+    expect(mode == failed == 0xffffffff and held <= set(m.owned),
+           'probing park and failing to open Settings preserve the morphed Show')
     m.us += 20_000; m.tick(3)
     bar_base_after = m.call(PSYMS['lvh_bar_base'], count=100000)
     expect(bar_tint != 0 and bar_base_before == bar_tint and bar_base_after == bar_tint,
@@ -900,6 +934,35 @@ def delete_safety_tests(ctx):
     expect(m.titles() == ['ep1'] and m.state(h_ep1)[0] == 2 and m.state(h_b2)[0] == 0
            and m.toasts(calls) == ['The playing episode was kept'],
            f'Downloaded Select keeps playing row/mark, resets deleted mark, toasts ({m.titles()}, {m.toasts(calls)})')
+    m.destroy()
+
+    # Stop after each show instead of settling. The first eight yield 299 files, then
+    # one fills the list, two displace older rows, one is too old and one finishes it.
+    def full_card(mm):
+        for i, count in enumerate([38] * 7 + [33] + [1] * 5):
+            # Show order follows publication dates, Downloaded order follows file times.
+            mm.put(f'{ROOT}/s{i:02}/.episodes', (P.EPS_HEAD + f'g=remote\tp={T0 + 9999 - i}\tt=remote\tu=https://example.com/{i}\n').encode())
+            for j in range(count):
+                mm.put(f'{ROOT}/s{i:02}/ep{j:02}.mp3', b'audio', T0 - 1 if i == 11 else T0 + 100 * i + j)
+
+    m = machine(cards=full_card)
+    m.handlers[PSYMS['pod_confirm']] = 'yes'
+    def act(what, arg=0): m.call(PSYMS['lpc_act'], a0=what, a1=arg, count=BIG)
+    act(OPEN, m.row('Downloaded'))
+    for _ in range(8): m.call(PSYMS['lpc_work'], count=BIG)
+    expect(m.word_at(0) == 299, 'initial scan just below the Downloaded cap')
+    act(PICK, 2)   # Select
+    act(11, 0)     # s07/ep32
+    act(11, 298)   # s00/ep00, evicted on the next replacement
+    m.call(PSYMS['lpc_work'], count=BIG)
+    expect(m.word_at(0) == 300, 'Downloaded fills while selecting')
+    act(11, 0)     # s08/ep00
+    for _ in range(4): m.call(PSYMS['lpc_work'], count=BIG)
+    before = set(m.fs)
+    act(14)
+    removed = before - set(m.fs)
+    expect(removed == {f'{ROOT}/s07/ep32.mp3', f'{ROOT}/s08/ep00.mp3'},
+           f'only surviving selected paths deleted across full-list replacements ({removed})')
     m.destroy()
 
     # 3. Delete Played (lpc_delete_played): skips currently playing episode

@@ -116,6 +116,11 @@ static void lvbt_item(int i, lvc_item *out) {
     const lvbt_row *r;
     if (i < 0 || i >= lvbt_s.nrows) return;
     r = &lvbt_s.rows[i];
+    out->key_tag = r->tag;
+    if ((r->tag == LVBT_IT_DEV_PAIRED || r->tag == LVBT_IT_DEV_OTHER) && r->idx >= 0 && r->idx < lvbt_s.ndev) {
+        const struct bs_dev *d = &lvbt_s.dev[r->idx];
+        out->key = d->mac, out->key_len = (unsigned char)strlen(d->mac), out->key_mode = d->state;
+    }
     switch (r->tag) {
     case LVBT_IT_SWITCH:
         out->kind = LVC_ROW;
@@ -518,9 +523,12 @@ static void lvbt_dark(void) {
     if (bs_scanning()) bs_close();
 }
 
-static int lvbt_park(void) {
+static lvh_park_mode lvbt_park(void) {
+    return (lvbt_s.view != BT_LIST || lvp_on()) ? LVH_PARK_INTERNAL : LVH_PARK_READY;
+}
+
+static void lvbt_suspend(void) {
     if (lvbt_s.view == BT_LIST) lvbt_s.list_off = lvc_off();
-    return (lvbt_s.view != BT_LIST || lvp_on()) ? -1 : 1;
 }
 
 static void lvbt_wake(void) {
@@ -545,6 +553,7 @@ static const lvh_page lvbt_page = {
     .end = lvbt_end,
     .dark = lvbt_dark,
     .park = lvbt_park,
+    .suspend = lvbt_suspend,
     .wake = lvbt_wake,
     .player = 1,
 };

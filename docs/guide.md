@@ -163,6 +163,7 @@ you put removed or cleared songs back.
 The two buttons above the list turn Shuffle and Repeat on and off separately. With Shuffle and Repeat track both on, the song repeats and the mode shows as Repeat track.
 During folder playback the page also keeps the folder's earlier songs: pull the page down to see them and tap one to play it. The place in the folder ("5 of 17") is next to **Queue**.
 With **Memory Playback** or **Car Mode** on, a custom queue, **Up Next** and the Shuffle order survive power-off and restart: the player comes back with the same songs in the same order at the same place. This covers songs on the card only; a queue of streams or Radio is not kept, and songs deleted meanwhile are skipped.
+While the mod is disabled with `m1plus-off`, the player leaves this saved queue and position untouched.
 Otherwise the Queue page keeps a **History** of the songs you played before: pull the page down to see it, with the newest next to the playing song. Tap a song to play it now (Up Next goes on after it), or touch and hold it to queue, favourite, add to a playlist, or jump to its album or artist without interrupting the playing song. **Clear** on the History line empties it (with an **Undo** banner). The song that is playing, and podcasts, audiobooks and server songs, are not in it.
 
 ## Connect to Wi-Fi or Bluetooth

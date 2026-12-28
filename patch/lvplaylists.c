@@ -569,10 +569,7 @@ static int lvq_menu(void) {
     return 0;
 }
 
-static int lvq_park(void) {
-    lvq.off = lvl_off();
-    return 1;
-}
+static void lvq_suspend(void) { lvq.off = lvl_off(); }
 
 static void lvq_wake(void) {
     lvq.mos.making = 0;
@@ -619,9 +616,24 @@ static int lvq_begin(void *win) {
 }
 
 static int lvq_open(const lib_src_t *src) {
-    static const lvh_page page = {"LVGL Playlists", &lvl_view, lvq_begin, lvq_act,    lvq_work, lvq_front,
-                                  lvs_leave,        lvq_log,   lvq_end,   lvq_menu,   lvp_dark, lvq_park,
-                                  lvq_wake,         0,         &lvq,      sizeof lvq, 1};
+    static const lvh_page page = {
+        .name = "LVGL Playlists",
+        .view = &lvl_view,
+        .begin = lvq_begin,
+        .act = lvq_act,
+        .work = lvq_work,
+        .front = lvq_front,
+        .leave = lvs_leave,
+        .log = lvq_log,
+        .end = lvq_end,
+        .menu = lvq_menu,
+        .dark = lvp_dark,
+        .suspend = lvq_suspend,
+        .wake = lvq_wake,
+        .data = &lvq,
+        .size = sizeof lvq,
+        .player = 1,
+    };
     lvq_want = src;
     return lvh_open(&page);
 }

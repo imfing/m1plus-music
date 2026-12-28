@@ -144,13 +144,14 @@ static const char *lvs_tr(const char *s, unsigned char lit) {
 /* ---------------------------------------------------------------------------
  * Live sliders (Brightness, Volume, Max Volume, Boot Volume, Balance, Crossfade)
  */
-static void lvs_bright_set(int v, int save) {
+int lvset_brightness(int v, int save) {
     if (v < 0) v = 0;
     if (v > 100) v = 100;
     lightness_word = v;
     toolSetBackLight(v + 1);
     if (save) write_int_config(v, "SYSSET", "LIGHTNESS");
     reset_poweroptions_timer(1, 1, 1);
+    return v;
 }
 
 static int lvs_vol_get(void) {
@@ -596,7 +597,7 @@ static void lvs_act(int what, int arg) {
         if (idx < 0 || idx >= (int)dp->count) return;
         const lvset_desc_item *di = &dp->items[idx];
         if (di->kind == LVP_BRIGHT)
-            lvs_bright_set(val, save);
+            lvset_brightness(val, save);
         else if (di->kind == LVP_VOLUME)
             lvs_vol_set(val, save, BSY_RA_SLIDER);
         else if (di->kind == LVP_VOLCARD) {
@@ -703,10 +704,13 @@ static void lvs_front(void) {
     lvc_redraw();
 }
 
-static int lvs_park(void) {
-    if (lvc_custom_busy()) return 0;
+static lvh_park_mode lvs_park(void) {
+    if (lvc_custom_busy()) return LVH_PARK_BLOCKED;
+    return lvs_s.sp > 1 ? LVH_PARK_INTERNAL : LVH_PARK_READY;
+}
+
+static void lvs_suspend(void) {
     if (lvs_s.sp > 0) lvs_s.stack[lvs_s.sp - 1].off = lvc_off();
-    return lvs_s.sp > 1 ? -1 : 1;
 }
 
 static int lvs_match_page(void *data, int page_index) {
@@ -772,6 +776,7 @@ static const lvh_page lvset_page = {
     .end = lvs_end,
     .dark = lvp_dark,
     .park = lvs_park,
+    .suspend = lvs_suspend,
     .wake = lvs_wake,
     .data = &lvs_s,
     .size = sizeof lvs_s,

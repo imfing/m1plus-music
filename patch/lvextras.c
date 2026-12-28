@@ -65,10 +65,7 @@ static void lvx_front(void) {
     lvx.stale = 1;
 }
 
-static int lvx_park(void) {
-    lvx.off = lvl_off();
-    return 1;
-}
+static void lvx_suspend(void) { lvx.off = lvl_off(); }
 
 static void lvx_wake(void) { lvl_give(&lvx.m, lvx.off); }
 
@@ -96,8 +93,20 @@ static int lvx_begin(void *win) {
 }
 
 int lvextras_open(void) {
-    static const lvh_page page = {"LVGL Extras", &lvl_view, lvx_begin, lvx_act, lvx_work, lvx_front,
-                                  lvs_leave,     lvx_log,   lvx_end,   0,       lvp_dark, lvx_park,
-                                  lvx_wake,      0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Extras",
+        .view = &lvl_view,
+        .begin = lvx_begin,
+        .act = lvx_act,
+        .work = lvx_work,
+        .front = lvx_front,
+        .leave = lvs_leave,
+        .log = lvx_log,
+        .end = lvx_end,
+        .dark = lvp_dark,
+        .suspend = lvx_suspend,
+        .wake = lvx_wake,
+        .player = 1,
+    };
     return lvh_open(&page);
 }

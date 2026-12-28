@@ -103,8 +103,10 @@ void qp_next_repeat(void) {
     pod_set_repeat(mode == MODE_REPEAT_ALL ? MODE_REPEAT_ONE : mode == MODE_REPEAT_ONE ? MODE_ORDER : MODE_REPEAT_ALL);
 }
 
-void qp_do_clear(void) {
-    if (pod_clear_upnext() == 1) na_drop_source();
+int qp_do_clear(void) {
+    int r = pod_clear_upnext(1);
+    if (r == 1) na_drop_source();
+    return r;
 }
 
 int qp_fold_row(void *list, int row) {
@@ -233,7 +235,7 @@ void qp_edit_toast(int r) {
 int qp_row_act(unsigned at, unsigned base, unsigned count, unsigned n, int act) {
     int r = act == RMQ_NEXT    ? pod_queue_move(at, base)
             : act == RMQ_AFTER ? pod_queue_move(at, count - 1)
-                               : pod_queue_remove(at);
+                               : pod_queue_remove(at, 1);
     qp_edit_toast(r);
     if (act == RMQ_REMOVE && r == POD_EDIT_OK && n == 1) na_drop_source();
     return r;

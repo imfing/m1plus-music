@@ -1867,11 +1867,10 @@ static void tp_front(void) {
     tp_next_ms = time_now_ms();
 }
 
-static int tp_park(void) {
+static void tp_suspend(void) {
     tp_release();
     tp_deck_snap();
     tp_still();
-    return 1;
 }
 
 static void tp_wake(void) {
@@ -1931,9 +1930,23 @@ static int tp_begin(void *win) {
     return 0;
 }
 
-static const lvh_page tp_page = {"tape",    &lvpix_view, tp_begin,  tp_act,    tp_work, tp_front,
-                                 (void *)0, (void *)0,   tp_end,    (void *)0, tp_dark, tp_park,
-                                 tp_wake,   (void *)0,   (void *)0, 0,         0};
+static const lvh_page tp_page = {
+    .name = "tape",
+    .view = &lvpix_view,
+    .begin = tp_begin,
+    .act = tp_act,
+    .work = tp_work,
+    .front = tp_front,
+    .leave = (void *)0,
+    .log = (void *)0,
+    .end = tp_end,
+    .menu = (void *)0,
+    .dark = tp_dark,
+    .suspend = tp_suspend,
+    .wake = tp_wake,
+    .lost = (void *)0,
+    .data = (void *)0,
+};
 
 /* ---------------------------------------------------------------------------
  * The saved theme (Settings > Now Playing > Theme): "0" Normal, "1" Chrome, "2" Metal, "3" by the track's quality (TP_THEME_AUTO), "4" the playing

@@ -1152,7 +1152,9 @@ static void lbk_dark(void) {
 }
 
 /* Below the Library Back goes up a level: no edge pull there. */
-static int lbk_park(void) {
+static lvh_park_mode lbk_park(void) { return lbk.s->level != BL_LIB || lbk.all ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lbk_suspend(void) {
     lbk_morph_drop();
     lbk_art_stop();
     lbk.off = lvl_off();
@@ -1160,7 +1162,6 @@ static int lbk_park(void) {
         snprintf(lbk.saved_kb, sizeof lbk.saved_kb, "%s", lvkb_text());
         lbk.was_shown = lvkb_shown();
     }
-    return lbk.s->level != BL_LIB || lbk.all ? -1 : 1;
 }
 
 static void lbk_wake(void) {
@@ -1201,7 +1202,6 @@ static void lbk_end(void) {
     lvt_end(lbk.win);
     free(lbk.pic);
     free(lbk.shelf_pic);
-    pinyin_release();
     memset(&lbk, 0, sizeof lbk);
 }
 
@@ -1233,9 +1233,22 @@ static int lbk_begin(void *win) {
 int lvbooks_up(void) { return lbk.win != 0; }
 
 int lvbooks_open(unsigned key) {
-    static const lvh_page page = {"LVGL Audiobooks", &lvl_view, lbk_begin, lbk_act, lbk_work, lbk_front,
-                                  lvs_leave,         lbk_log,   lbk_end,   0,       lbk_dark, lbk_park,
-                                  lbk_wake,          0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Audiobooks",
+        .view = &lvl_view,
+        .begin = lbk_begin,
+        .act = lbk_act,
+        .work = lbk_work,
+        .front = lbk_front,
+        .leave = lvs_leave,
+        .log = lbk_log,
+        .end = lbk_end,
+        .dark = lbk_dark,
+        .park = lbk_park,
+        .suspend = lbk_suspend,
+        .wake = lbk_wake,
+        .player = 1,
+    };
     if (lbk.win) { /* the Control Center's shortcut: what is over the page closes, the work goes to the level */
         m1_uncover(lbk.win);
         lbk.want = 1, lbk.want_key = key;

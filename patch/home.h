@@ -304,7 +304,7 @@ extern void pod_set_mode_for_queue(
     int mode); /* patch/shuffle.c: pod_set_mode right before a queue load: the flag only, the queue being replaced is not reordered */
 extern void
 pod_set_in_order_for_queue(void); /* patch/shuffle.c: pod_set_in_order right before a queue load: the flag only */
-extern int pod_clear_upnext(void); /* patch/shuffle.c: Clear: 1 done, 0 nothing after the position, -1 refused */
+extern int pod_clear_upnext(int save); /* patch/shuffle.c: Clear: 1 done, 0 nothing after the position, -1 refused */
 extern void (*cstl_pop_back(void))(
     void *); /* patch/shuffle.c: libcstl's deque_pop_back when the library is the pinned one, else NULL */
 extern int pod_clear_ready(void); /* patch/shuffle.c: Clear can run (kill switch off, libcstl as pinned) */
@@ -325,7 +325,11 @@ extern int pod_queue_insert(void *rows, int after);
 #define POD_EDIT_DLNA (-2)
 #define POD_EDIT_LIBCSTL (-3)
 extern int pod_queue_move(unsigned from, unsigned to);
-extern int pod_queue_remove(unsigned i);
+extern int pod_queue_remove(unsigned i, int save);
+/* UI-owned snapshot requested by save on Clear / Remove. */
+extern void pod_queue_undo_drop(void);
+extern int pod_queue_undo_ready(void);
+extern int pod_queue_undo(void);
 extern int dailymix_play_paths_open(const char *const *paths, unsigned np, const char *want, int want_cue,
                                     void (*open)(void *queue, int idx, int cls));
 extern int

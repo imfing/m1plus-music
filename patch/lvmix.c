@@ -198,10 +198,9 @@ static int lmx_work(void) {
     return lvs_work(&lmx.art);
 }
 
-static int lmx_park(void) {
+static void lmx_suspend(void) {
     rowmenu_close(lvt_sheet(lmx.win));
     lmx.off = lvl_off();
-    return 1;
 }
 
 static void lmx_art(void) {
@@ -269,9 +268,21 @@ static int lmx_begin(void *win) {
 }
 
 int lvmix_open(void) {
-    static const lvh_page page = {"LVGL Daily Mix", &lvl_view, lmx_begin, lmx_act, lmx_work, lmx_front,
-                                  lvs_leave,        lmx_log,   lmx_end,   0,       lvp_dark, lmx_park,
-                                  lmx_wake,         0,         0,         0,       1};
+    static const lvh_page page = {
+        .name = "LVGL Daily Mix",
+        .view = &lvl_view,
+        .begin = lmx_begin,
+        .act = lmx_act,
+        .work = lmx_work,
+        .front = lmx_front,
+        .leave = lvs_leave,
+        .log = lmx_log,
+        .end = lmx_end,
+        .dark = lvp_dark,
+        .suspend = lmx_suspend,
+        .wake = lmx_wake,
+        .player = 1,
+    };
     lmx_gone = 0;
     return lvh_open(&page) ? lmx_gone ? 1 : -1 : 0;
 }

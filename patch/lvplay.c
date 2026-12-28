@@ -1461,7 +1461,7 @@ static int lvp_solo_work(void) {
 static void lvp_solo_front(void) { lvp_front(); }
 static void lvp_solo_leave(void) { lvp_drop(); }
 static void lvp_solo_end(void) { lvp_drop(); }
-static int lvp_solo_park(void) { return -1; }
+static lvh_park_mode lvp_solo_park(void) { return LVH_PARK_INTERNAL; }
 static void lvp_solo_wake(void) { lvn_give((const lvn_model *)0); }
 
 static int lvp_solo_log(char *line, unsigned size, int part) {
@@ -1469,23 +1469,21 @@ static int lvp_solo_log(char *line, unsigned size, int part) {
 }
 
 static int lvp_solo_open(int starting, int radio) {
-    static const lvh_page page = {"LVGL Now Playing",
-                                  &lvn_view,
-                                  lvp_solo_begin,
-                                  lvp_solo_act,
-                                  lvp_solo_work,
-                                  lvp_solo_front,
-                                  lvp_solo_leave,
-                                  lvp_solo_log,
-                                  lvp_solo_end,
-                                  0,
-                                  lvp_dark,
-                                  lvp_solo_park,
-                                  lvp_solo_wake,
-                                  0,
-                                  0,
-                                  0,
-                                  1};
+    static const lvh_page page = {
+        .name = "LVGL Now Playing",
+        .view = &lvn_view,
+        .begin = lvp_solo_begin,
+        .act = lvp_solo_act,
+        .work = lvp_solo_work,
+        .front = lvp_solo_front,
+        .leave = lvp_solo_leave,
+        .log = lvp_solo_log,
+        .end = lvp_solo_end,
+        .dark = lvp_dark,
+        .park = lvp_solo_park,
+        .wake = lvp_solo_wake,
+        .player = 1,
+    };
     int r;
     lvp_solo.opening = 1, lvp_solo.starting = starting != 0, lvp_solo.radio = radio != 0;
     r = lvh_open(&page);

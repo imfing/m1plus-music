@@ -272,6 +272,17 @@ def control_tests(ctx):
     r, _ = m.open_idx(P.VOLUME_PAGE_INDEX)
     expect(r == 0, 'Volume page opens in LVGL')
     # Top-right round buttons at y=105: '-' at x=230, '+' at x=280 (initial volume 35)
+    for x, y in [(230, 105), (280, 300)]:
+        m.ops = []
+        m.point('down', 280, 105); m.tick(2)
+        m.point('move', x, y); m.tick(2)
+        m.point('up', x, y); m.settle()
+        expect(m.word(G_VOLUME) == 35 and not any(c[0] in ('set_devicevolume', 'write_int_config') for c in m.ops),
+               f'drag off + to ({x}, {y}) cancels volume change and save ({m.ops[:6]})')
+    # Pulling down also reveals the large title. Reopen at the original button coordinates.
+    m.destroy()
+    m = LVSET()
+    m.open_idx(P.VOLUME_PAGE_INDEX)
     m.ops = []
     m.tap_at(280, 105); m.settle()
     expect(m.word(G_VOLUME) == 36 and ('set_devicevolume', 36) in m.ops

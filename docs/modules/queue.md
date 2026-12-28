@@ -122,7 +122,9 @@ The geometry, opening at the header, row numbering (`a < 0`), tile cache and loa
 - **Rows.** Row `-1` (next to the header) is entry 0, the newest; the oldest is at the top. Cover,
   title (`qp_htext`, else file name) and artist as an Up Next row, with no drag handle or swipe;
   long-pressing opens the History sheet (`lvk_menu`: **Play Next**, **Play After**, **Favorite** /
-  **Undo Favorite**, **Add to Playlist**, **Go to Album**, **Go to Artist**). The cover key is the
+  **Undo Favorite**, **Add to Playlist**, **Go to Album**, **Go to Artist**). The sheet owns a copy
+  of the entry and path across History reloads. Track actions resolve the path and CUE start in
+  the queue or library even if the song has become the playing track. The cover key is the
   entry's `ckey`; when its cache file is missing, `qp_hkey` checks the album name in the cover map
   (see "Covers"), so there is no query per row; no match is the placeholder.
 - **Heading.** "History" (`TR`, 20 px) in the sticky title bar (`put_chrome`), with **Clear**
@@ -176,10 +178,12 @@ Get Info does not use the map ([songinfo](songinfo.md)).
 and `pod_clear_ready()` holds: libcstl as pinned, no DLNA service running). `lvk_marks` re-reads
 this on every poll.
 
-- **Decision: no confirmation, with Undo toast.** A tap (`LYQ_CLEAR`) backs up the cleared records
-  (`lvk_undo_save`), calls `qp_do_clear` -> `pod_clear_upnext`, reloads (`lvk_read(0)`), and shows a
-  4 s Undo toast (`lvh_toast_undo` -> `lvk_undo_run` re-inserts via `pod_queue_insert`). The playing
-  track keeps playing; the play position and earlier tracks stay.
+- **Decision: no confirmation, with Undo toast.** A tap (`LYQ_CLEAR`) calls `qp_do_clear` ->
+  `pod_clear_upnext`, reloads (`lvk_read(0)`), and offers Undo for 4 s when the backup succeeded.
+  Clear and Remove copy the rows they are about to delete under the payload lock (`undo_save`).
+  `lvk_undo_run` calls `pod_queue_undo` to restore the records at their original slots under that
+  lock. A different queue, size, first slot, play position or revision cancels Undo. Loads, edits
+  and shuffle changes advance the revision even when stock reuses the same deque.
 - **Hidden in folder playback** (play type 1; its slot shows the position): stock rebuilds a folder
   queue at its end, so a cleared Up Next would come back on the next Next. Podcasts and Audiobooks
   play as class `0xf001` ([podcasts](podcasts.md) "Playback, resume and speed"), so Clear shows for
@@ -187,16 +191,18 @@ this on every poll.
 - **Decision: hidden while DLNA runs.** The UPnP threads read the queue without a lock, so a freed
   tail record would be a use-after-free. The gate is stock's `dmr_serverflag` (1 while the service
   runs), read again under the lock. Clear shows with the DLNA switch off or Wi-Fi off.
-- **Clear drops Shuffle's saved order**: it describes a queue that is gone. The flag stays, and
-  Shuffle off afterwards restores nothing.
+- **Clear drops Shuffle's active order** and keeps the flag. Undo also restores the saved
+  permutation from before Clear or Remove, so Shuffle off can recover the original order even
+  with duplicate tracks. A missing or stale permutation leaves no order to restore.
 - **Clear drops the Next Album source** ([nextalbum](nextalbum.md)): `qp_do_clear` calls
   `na_drop_source` after `pod_clear_upnext` returns 1, outside the payload lock. Removing the last
   Up Next row (`qp_row_act`) does the same. A refused or empty Clear, a Remove that leaves rows, a
   move, Play Next and Play After keep it.
 - **Engine** (`pod_clear_upnext`): under the payload lock it re-reads position and size, closes an
   open gapless preload (`cancel_preload`), then calls libcstl's `deque_pop_back` until the size is
-  `pos + 1`. Records `0..pos` are never moved or copied; nothing is allocated, so Clear cannot fail
-  for memory. Answers 1 cleared, 0 nothing after the position, -1 refused.
+  `pos + 1`. Records `0..pos` are never moved or copied. If the backup fails or the queue exceeds
+  `SHUFFLE_MAX`, the edit proceeds without Undo. Answers 1 cleared, 0 nothing after the position,
+  -1 refused.
 - **libcstl as pinned:** demo does not import `deque_pop_back`, so `cstl_pop_back` resolves it from
   demo's `deque_size` GOT slot and refuses unless the library's words match the pins (`LIBCSTL*` /
   `CSTL_*` in `tools/pod.py`; `check_libcstl` fails the build otherwise).
@@ -296,7 +302,7 @@ of the album in order to `upnext_add`. Continue with Next Album also uses `upnex
   (`lyq_dropped`).
 - **Swipe left to remove / swipe right to Play Next** (`ON_SWIPE`, `SWIPE_PX` 96, `LYQ_REMOVE` ->
   `lvk_remove`, `LYQ_NEXT` -> `lvk_next`): swiping left reveals a red remove strip (`put_swiped`);
-  releasing past `SWIPE_PX` backs up the row (`lvk_undo_save`), calls `qp_row_act(..., RMQ_REMOVE)`,
+  releasing past `SWIPE_PX` calls `qp_row_act(..., RMQ_REMOVE)` to back up and remove the row,
   closes the gap (`lyq_removed`), and offers a 4 s Undo toast (`lvk_undo_run`). Swiping row > 0
   right past `SWIPE_PX` moves it to Play Next (`RMQ_NEXT`, toast "Playing Next").
 - **Long-press sheet** (`LYQ_MENU` -> `lvk_menu` -> `lvm_sheet`, `LYQ_PICK` -> `lvk_pick`): **Play
@@ -373,8 +379,8 @@ survive restarts, Auto-Shutdown, Standby power loss and reboots.
   `device_reboot`) flush at once. Radio leaves the dormant local snapshot untouched. An emptied
   queue (a DLNA push clears it), a non-local play type and a queue over `QSAVE_MAX` delete both
   files, so boot falls back to stock resume; a mixed queue (local and Subsonic rows) keeps only its
-  local rows. The saving paths do not check the kill switch (the tick is gated by `bp_capacity`);
-  only the boot hook does.
+  local rows. The kill switch leaves the snapshot and checkpoint untouched. It gates the tick in
+  `bp_capacity`, immediate flushes, the extra save before Restart and the boot restore.
 - **Boot restore (`qsave_restore`, hook 51 on `memeory_startplayer` `0x4e390c`):** validates both
   files, queries `songtable` in batches of `QSAVE_BATCH` (160) paths, groups unresolved files
   (Podcasts, Audiobooks, unscanned folders) by parent folder for at most `QSAVE_DIR_MAX` (32)

@@ -113,6 +113,26 @@ def wifi_tests(ctx):
         s.state, s.cur, s.ip = 'COMPLETED', 0, '192.168.1.20'
         return s
 
+    # The scan half-way through a press may reorder the list or just change signal bars.
+    for first, second in [(-69, -42), (-52, -65)]:
+        s = WF.Supp(scan=[(-45, '[ESS]', b'First'), (-65, '[ESS]', b'Second')])
+        m = LVWifi(supp=s)
+        m.open_wifi()
+        y = _lvwi_row_y(m, 'First')
+        m.tick(6, us=260000)
+        s.scan = [(first, '[ESS]', b'First'), (second, '[ESS]', b'Second')]
+        s.log.clear()
+        m.point('down', 120, y)
+        m.tick(17)
+        moved = first < second
+        expect((_lvwi_row_y(m, 'First') != y) == moved, 'scan updates ordering while held')
+        m.point('up', 120, y)
+        m.tick(6)
+        sent = [c for c in s.log if ' ssid ' in c or c.startswith('SELECT_NETWORK')]
+        expect(sent == ([] if moved else ['SET_NETWORK 0 ssid 4669727374', 'SELECT_NETWORK 0']),
+               f'only a press still on First may connect after refresh ({sent})')
+        m.destroy()
+
     # 1. Open list, verify "Networks" header, open Info for Home, toggle Auto-Join, pop back, toggle Wi-Fi switch off
     m = LVWifi(supp=make_supp(), wifi_on=1)
     r, calls = m.open_wifi()
@@ -551,6 +571,19 @@ def bt_tests(ctx):
     """LVGL Bluetooth: list + bs_open/bs_close, Audio Codec picker, Sync Volume, Device sub-view (Volume, Forget)."""
     expect = ctx.expect
     mac1, mac2 = BT.mac(1), BT.mac(2)
+    # Same display name and row, different device after the scan.
+    m = LVBT(flag=1, coding=3, paired=[(mac1, 'Headphones')])
+    m.open_bt()
+    m.point('down', 120, 313)
+    m.tick(3)
+    m.set_lists([(mac2, 'Headphones')], [])
+    m.call(PSYMS['lvbt_front'], count=BIG)
+    m.log.clear()
+    m.point('up', 120, 313)
+    m.tick(6)
+    expect(not any(e[0] in ('bluetoothLink', 'handleBluetoothLink') for e in m.log),
+           'a press cannot follow a replacement Bluetooth device')
+    m.destroy()
     m = LVBT(
         flag=1, coding=3,
         paired=[(mac1, 'AirPods Pro')],

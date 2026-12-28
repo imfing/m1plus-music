@@ -25,7 +25,7 @@ the retired AWTK Search UI was removed from `patch/search.c`). Window 320 x 450 
 - **Chips** (row y 48, 30 high; pills 26 high, 6 px under the field and 6 px over the line): each as
   wide as its text plus 12 px a side, 6 px apart. Five English chips are wider than the screen, so
   the row scrolls sideways (a tap selects). Every chip is a pill with neutral highlighting for the
-  selected chip.
+  selected chip. Local searches offer all five chips. Remote searches omit Playlists.
 - **List** (y 84 down): LVGL scrollable result list (`patch/lvgl/lvsrch.c`), padded by the keyboard
   height while the keyboard is shown.
 - **Rows** (60 px, no headers): 44 px thumbnail at x 12 (round for an artist, 4 px corners
@@ -68,6 +68,7 @@ flashes when the page opens or the user types.
 2. Committed text changes set a 200 ms debounce; Pinyin still being composed is not searched until a
    candidate is taken.
 3. The page tick applies pending queries after debounce and decodes one cover per idle tick.
+   Replacing results cancels a pending tap or long press. Cover updates preserve it.
 4. The library is read once at open: artists (`0xf004`), albums (`cc_albums`), playlists (`0xf00b`),
    copied; songs (`0xf001`) left in `*pdeq_showlist`, not copied. The songs query is last and
    `g_class_type` is set back to `0xf001`. Search never touches the cover-task list.
@@ -112,7 +113,9 @@ It is built only when the first key found nothing or only quality 2, so a Latin 
 query ranks above 周杰伦, and a library without Chinese costs nothing extra.
 
 - The initials come from the keyboard's pinyin engine ([keyboard](keyboard.md) "Hanzi to pinyin").
-  `pinyin_hold` opens it on the first tick (1 MB) and `pinyin_release` frees it with the page.
+  The matcher holds the decoder (1 MB) from the first tick until the page closes. A keyboard
+  view takes a separate hold on first use of Chinese. Only the last `pinyin_release` closes a
+  decoder opened by `pinyin_hold`, so a nested prompt can close without losing the parent's dictionary.
   Per character: `get_lemma_id` first (0 = not in the dictionary; never ask `get_splids_for_hanzi`,
   it crashes), then the splids, then the first letter of each spelling (Zh, Ch, Sh are z, c, s).
   The three members are pinned in `PINYIN_PINS` (`tools/pod_pins.py`).
@@ -186,7 +189,7 @@ search; Navidrome: [subsonic](subsonic.md) "What the user sees") keep the page b
 - A spinner (`se_spin`, the shared `ls_spin` timer) shows while a request is out. An empty answer
   says `No Results`, offline (`SBA_NOWIFI`) "Connect to Wi-Fi first", a failure the source's line.
 - Taps: artist `albums_open_src`, album `album_open_src`, song `so_play_src` (an undownloaded DSD
-  track asks `ls_dsd_confirm`). No playlists results.
+  track asks `ls_dsd_confirm`). A remote open with `SEARCH_PLAYLISTS` returns -1.
 - Recent searches live in `<Navidrome cache>/search-history`, apart from the local file.
 
 ## Titles of another list
