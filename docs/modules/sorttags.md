@@ -54,8 +54,12 @@ the kind and the name, ASCII case folded, and an offset; sorted), the pool of so
 kind, albums the other. At most 32768 entries and 1 MB. A file with a wrong size, sum or order counts as missing.
 
 - `lu_commit` (Update Now, Auto Update): the table becomes what the scan read; no sort tags at all removes the file.
-- `lu_commit_folders` (Choose Folders): the scan's names win, the others stay.
-- The same table is not written again. No card, or no memory (to read the old table too), leaves the old file. `lu_scan_finish` drops what a scan
+- `lu_commit_folders` (Choose Folders): the scan's names win, the others stay. The scanner marks each artist,
+  album artist and album from the stock record in a private copy of the old table. A marked name loses its old
+  entry even if every scanned file omits the sort tag or leaves it blank. A later file can still supply the first
+  nonblank tag. Names shared across folders follow the scanned files.
+- The scanner skips writing an identical table only if the old body passed validation and the header still matches.
+  No card, or no memory (to read the old table too), leaves the old file. `lu_scan_finish` drops what a scan
   without a commit read.
 
 ## Limitations

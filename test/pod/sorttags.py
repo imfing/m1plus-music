@@ -163,6 +163,17 @@ def scan_tests(ctx):
     expect(read_table(m.fs[ST]) == want_table({(PERSON, '米津玄師'): 'Yonezu Kenshi', (PERSON, 'Kept'): 'Tpek'}), 'Choose Folders: the new name wins, the others stay')
     m = Scan(tags); m.fs[ST] = table(old); m.scan(['/4.mp3'], full=False)
     expect(m.fs[ST] == table(old), 'Choose Folders without sort tags leaves the table')
+    m = Scan(tags); m.fs[ST] = table({**old, (PERSON, 'Abba'): 'Old', (ALBUM, 'Gold'): 'Old'})
+    m.scan(['/4.mp3'], full=False)
+    expect(read_table(m.fs[ST]) == want_table(old), 'Choose Folders removes stale artist and album keys only for scanned names')
+    m = Scan(tags); m.fs[ST] = table({(PERSON, 'Blank'): 'Old'})
+    m.scan(['/7.mp3'], full=False)
+    expect(read_table(m.fs[ST]) == want_table({(ALBUM, 'Long'): 'あ' * 32}), 'a blank tag also clears an old key')
+    m = Scan(tags); m.fs[ST] = table({(PERSON, 'Abba'): 'Old'})
+    m.scan(['/4.mp3', '/8.mp3'], full=False)
+    expect(read_table(m.fs[ST]) == want_table({(PERSON, 'Abba'): 'Late'}), 'a later song can still supply the sort tag')
+    m.scan(['/4.mp3'], full=False)
+    expect(ST not in m.fs, 'removing the final tag removes the table')
     m = Scan(tags); m.fs[ST] = table(old); m.scan(['/3.mp3'])
     expect(read_table(m.fs[ST]) == want_table({k: want[k] for k in ((PERSON, '椎名林檎'), (ALBUM, '無罪モラトリアム'))}), 'a full scan replaces the table')
     m = Scan(tags); m.fs[ST] = table(old); m.scan(['/4.mp3'])
@@ -171,6 +182,11 @@ def scan_tests(ctx):
     expect(len(read_table(m.fs[ST])) == 2, 'a damaged table is replaced by what the folder scan read')
     m = Scan(tags); m.scan(['/3.mp3']); m.scan(['/3.mp3'])
     expect(not any(c[0] == 'rename' for c in m.calls), 'the same table again is not written')
+    good = m.fs[ST]
+    for broken in (good[:-1], good[:-2] + b'x\0', good + b'x'):
+        m.fs[ST] = broken
+        m.scan(['/3.mp3'])
+        expect(m.fs[ST] == good, 'a full scan repairs a damaged body even with an unchanged header')
     m = Scan(tags); m.scan(['/3.mp3'], commit=False); m.call(PSYMS['st_scan_drop'], count=100000); m.scan([])
     expect(ST not in m.fs, 'a scan without a commit leaves nothing for the next')
     # the old table cannot be read back for want of memory: it stays, and the next scan merges into it

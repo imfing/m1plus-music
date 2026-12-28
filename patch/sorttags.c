@@ -113,20 +113,26 @@ void st_begin(void) {
     st_mem.buf = st_read(&st_mem.t, h, &lost);
 }
 
-static const char *st_name(unsigned kind, const char *name) {
-    unsigned lo = 0, hi = st_mem.buf ? st_mem.t.n : 0, h[2];
-    if (!hi || !*name) return name;
-    st_hash(kind, name, h);
+static st_ent_t *st_lookup(const st_tab_t *t, const unsigned h[2]) {
+    unsigned lo = 0, hi = t->n;
     while (lo < hi) {
         unsigned mid = (lo + hi) / 2;
-        if (st_before(&st_mem.t.ent[mid], h[0], h[1]))
+        if (st_before(&t->ent[mid], h[0], h[1]))
             lo = mid + 1;
         else
             hi = mid;
     }
-    if (lo < st_mem.t.n && st_mem.t.ent[lo].h1 == h[0] && st_mem.t.ent[lo].h2 == h[1])
-        return st_mem.t.pool + st_mem.t.ent[lo].off;
-    return name;
+    if (lo < t->n && t->ent[lo].h1 == h[0] && t->ent[lo].h2 == h[1]) return &t->ent[lo];
+    return (st_ent_t *)0;
+}
+
+static const char *st_name(unsigned kind, const char *name) {
+    unsigned h[2];
+    st_ent_t *e;
+    if (!st_mem.buf || !*name) return name;
+    st_hash(kind, name, h);
+    e = st_lookup(&st_mem.t, h);
+    return e ? st_mem.t.pool + e->off : name;
 }
 
 const char *st_person(const char *name) { return st_name(ST_PERSON, name); }
@@ -148,6 +154,10 @@ static struct {
     st_tab_t t;
     unsigned cap, pcap, slots;
     unsigned *slot;
+    st_tab_t old;
+    void *old_buf;
+    unsigned old_head[4];
+    int checked, touched;
     int bad; /* no memory: the card's table stays as it is */
     int off; /* the kill switch, read once a scan (Auto Update scans with nobody asking): 0 unread, 1 absent, 2 present */
     int props; /* prop: 0 not looked for yet, 1 found, -1 the library is not the pinned one */
@@ -168,11 +178,20 @@ static unsigned sc_slot(unsigned h1, unsigned h2) {
     return i;
 }
 
-static int sc_has(unsigned kind, const char *name) {
+/* Scan mode is known only at commit. Cross scanned names off a private copy of the old table, so an
+ * untagged name costs no new slot and a later file can still supply its first sort tag. */
+static int sc_want(unsigned kind, const char *name) {
     unsigned h[2];
-    if (!st_new.slots) return 0;
+    st_ent_t *e;
+    if (!st_new.checked) {
+        st_new.checked = 1;
+        if (st_head(st_new.old_head)) st_new.old_buf = st_read(&st_new.old, st_new.old_head, &st_new.bad);
+    }
+    if (!st_new.slots && !st_new.old_buf) return 1;
     st_hash(kind, name, h);
-    return st_new.slot[sc_slot(h[0], h[1])] != 0;
+    if (st_new.slots && st_new.slot[sc_slot(h[0], h[1])]) return 0;
+    if (st_new.old_buf && (e = st_lookup(&st_new.old, h))) e->off = 0, st_new.touched = 1;
+    return 1;
 }
 
 /* Twice the room (no realloc in the payload's libc table). 0: no memory. */
@@ -271,9 +290,10 @@ static void st_tags(void *file) {
     char **v, **names;
     name[0] = st_new.info + TAGINFO_ARTIST, name[1] = st_new.info + TAGINFO_ALBUM_ARTIST,
     name[2] = st_new.info + TAGINFO_ALBUM;
+    if (st_new.bad || !(p = st_props())) return;
     for (k = 0; k < 3; ++k)
-        if (*name[k] && !sc_has(k == 2 ? ST_ALBUM : ST_PERSON, name[k])) want |= 1u << k;
-    if (!want || st_new.bad || !(p = st_props()) || !(v = p->keys(file))) return;
+        if (*name[k] && sc_want(k == 2 ? ST_ALBUM : ST_PERSON, name[k])) want |= 1u << k;
+    if (!want || st_new.bad || !(v = p->keys(file))) return;
     for (i = 0; v[i]; ++i)
         for (k = 0; k < 3; ++k)
             if (!strcmp(v[i], tag[k])) have |= 1u << k;
@@ -320,6 +340,7 @@ static void sc_sort(st_ent_t *v, unsigned n) {
 }
 
 void st_scan_drop(void) {
+    free(st_new.old_buf);
     free(st_new.t.ent);
     free(st_new.t.pool);
     free(st_new.slot);
@@ -328,20 +349,23 @@ void st_scan_drop(void) {
 
 void st_scan_commit(int full) {
     unsigned h[4], old[4], i, n = 0;
-    st_tab_t t;
+    st_tab_t *t = &st_new.old;
     char *body = (char *)0;
-    void *buf;
-    if (sc_off()) st_new.bad = 1;
-    if (!full && !st_new.bad && st_new.t.n && st_head(h)) { /* names this scan did not meet keep their entry */
-        buf = st_read(&t, h, &st_new.bad);
-        for (i = 0; buf && i < t.n; ++i) sc_add(t.ent[i].h1, t.ent[i].h2, t.pool + t.ent[i].off);
-        free(buf);
+    int valid = st_new.old_buf != 0;
+    if (sc_off() || st_new.bad || (!full && !st_new.t.n && !st_new.touched)) {
+        st_scan_drop();
+        return;
     }
+    if (!full && valid)
+        for (i = 0; i < t->n; ++i)
+            if (t->ent[i].off) sc_add(t->ent[i].h1, t->ent[i].h2, t->pool + t->ent[i].off);
+    free(st_new.old_buf);
+    st_new.old_buf = (void *)0;
     for (i = 0; i < st_new.t.n; ++i)
         if (st_new.t.ent[i].off) st_new.t.ent[n++] = st_new.t.ent[i];
     free(st_new.slot); /* not used again: room for the body */
     st_new.slot = (unsigned *)0, st_new.slots = 0;
-    if (st_new.bad || (!st_new.t.n && !full)) {
+    if (st_new.bad) {
         st_scan_drop();
         return;
     }
@@ -354,7 +378,7 @@ void st_scan_commit(int full) {
         memcpy(body + size, st_new.t.pool, st_new.t.used);
         size += st_new.t.used;
         h[0] = ST_MAGIC, h[1] = n, h[2] = st_new.t.used, h[3] = st_sum(body, size);
-        if (!st_head(old) || !st_same(old, h)) /* (Auto Update of an unchanged card writes nothing) */
+        if (!valid || !st_same(st_new.old_head, h) || !st_head(old) || !st_same(old, h))
             m1_card_write(CARD_DIR, ST_FILE, h, ST_HDR, body, size);
         free(body);
     }
