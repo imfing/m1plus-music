@@ -2710,7 +2710,7 @@ def artist_albums_tests(ctx):
     """One artist's albums in LVGL (patch/lvalbums.c, scoped)."""
     expect = ctx.expect
     pill = 50 + O['AL_HEAD_PILL_Y'] + O['SG_PILL_H'] // 2
-    first = 50 + O['AL_HEAD_END'] + O['GRID_ROW_GAP']
+    first = 50 + O['AL_HEAD_END']
     at = lambda i, top=first: top + ROW * i + 45
     m = LVR(); expect(m.artist() == 0, 'it opens')
     m.redraw()
@@ -2737,6 +2737,14 @@ def artist_albums_tests(ctx):
     expect(got_top == want_top, f'bright cover lvh_ground(y=0) matches m1_bar_color ({got_top:#x} == {want_top:#x})')
     expect(m.drawn('A00', 22) and m.drawn('PlayShuffle', 18) and m.drawn('19902001', 18), 'name, pills and the years')
     expect(shows(m, 36, at(0), 0) and shows(m, 36, at(1), 1) and not shows(m, 36, at(2), 0), 'the albums by title, then All Songs without a cover')
+    # The pills stand midway between the name and the first cover, in the list and in the grid of 2
+    cover = first + O['LIST_ART_Y']
+    above, below = O['AL_HEAD_PILL_Y'] - O['AL_NAME_Y'] - O['PH_NAME_H'], cover - (pill + O['SG_PILL_H'] // 2)
+    expect(abs(above - below) <= 2, f'the pills have the same room above and below ({above}, {below})')
+    covered = lambda p, y: p.px(36, y + 2) == 0xffffffff != p.px(36, y - 2)   # (a picture begins with its white band)
+    expect(covered(m, cover), 'the first row starts under that room')
+    g = LVR(files={VIEW: b'1\n'}); g.artist()
+    expect(covered(g, cover), 'and so does the grid')
     n = LVR(photo=()); n.artist()
     up = O['AL_PHOTO_Y'] + O['AL_PHOTO_D']
     expect((n.px(10, 10) & 0xffffff) == 0, f'without a photo the background stays black ({n.px(10, 10):08x})')
@@ -2815,7 +2823,7 @@ def artist_albums_tests(ctx):
 def artist_stack_tests(ctx):
     """An artist's albums over the library's Albums page: each keeps its own state."""
     expect = ctx.expect
-    first = 50 + O['AL_HEAD_END'] + O['GRID_ROW_GAP']
+    first = 50 + O['AL_HEAD_END']
     m = LVR(); m.fs[SORT_FILE] = b'0\n'
     assert m.open() == 0
     m.settle(); m.tick(60); m.drag(400, 100, 10, hold=8); m.settle(); m.tick(30)

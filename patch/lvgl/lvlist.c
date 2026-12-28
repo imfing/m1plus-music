@@ -399,7 +399,8 @@ static int head_end(void) {
         return base + lst.under;
     }
     if (h == LVL_CIRCLE || h == LVL_NAME)
-        return (h == LVL_NAME ? AL_HEAD_END - PH_SHIFT : AL_HEAD_END) - (lst.m->pill[0] ? 0 : SG_PILL_H);
+        return (h == LVL_NAME ? AL_HEAD_END - PH_SHIFT : AL_HEAD_END) - (lst.m->pill[0] ? 0 : SG_PILL_H + AL_PILL_GAP) -
+               (!in_rows() && lst.m->cols == 2 ? GRID_ROW_GAP - LIST_ART_Y : 0);
     return (lst.m->pill[0]     ? SG_TOP
             : lst.m->plain_top ? lst.m->plain_top
                                : SG_TITLE_H) +

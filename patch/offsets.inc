@@ -1050,13 +1050,14 @@
 #define AL_PLAY_W 145
 #define AL_SHUFFLE_X 165
 #define AL_SHUFFLE_W 145
-#define AL_PILLS_END 92          /* where that page's pill block ends (SG_PILL_Y + SG_PILL_H): the grid's first gap or the list's first row follows, GRID_ROW_GAP under it */
+#define AL_PILLS_END 104         /* where that page's pill block ends (SG_PILL_Y + SG_PILL_H + AL_PILL_GAP) */
 #define AL_PHOTO_D 88            /* an artist's page with a photo header (patch/albums.c, docs/modules/albums.md): the circle, 88 px, centred, 8 px under the navbar (much smaller than the album page's 160 px cover) */
 #define AL_PHOTO_X 116
 #define AL_PHOTO_Y 8
 #define AL_NAME_Y 110            /* the name's box (PH_NAME_X / _W / _H): 14 px under the circle */
 #define AL_HEAD_PILL_Y 148       /* the pills' y, 16 px under the name's box */
-#define AL_HEAD_END 188          /* where that block ends (AL_HEAD_PILL_Y + SG_PILL_H): the grid's first gap or the list's first row follows, as AL_PILLS_END */
+#define AL_PILL_GAP 12           /* under the pills: the first row's cover is LIST_ART_Y further down, so the pills stand about midway between the name and the covers (as PH_TOP) */
+#define AL_HEAD_END 200          /* where that block ends and the list's first row starts (AL_HEAD_PILL_Y + SG_PILL_H + AL_PILL_GAP); a grid of 2 starts GRID_ROW_GAP - LIST_ART_Y higher, its covers at the same y */
 #define AL_HEAD_COLLAPSE 132     /* the navbar shows the small title once the name's box (its bottom, AL_NAME_Y + PH_NAME_H) has scrolled away */
 #define SG_PILL_R 20
 #define SG_PILL_GLYPH 16

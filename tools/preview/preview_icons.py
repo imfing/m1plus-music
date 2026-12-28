@@ -396,7 +396,7 @@ def albums_grid(s, scroll=0, artist=False, cols=2):
         while s.font.width(text, px) > cover and len(text) > 1:      # the ellipsis cut, as al_fit
             text = text[:-2] + '…' if text.endswith('…') else text[:-1] + '…'
         return text
-    block = o['AL_PILLS_END'] if artist else o['SG_TITLE_H']
+    block = o['AL_PILLS_END'] - (0 if wall else rgap - o['LIST_ART_Y']) if artist else o['SG_TITLE_H']
     for a, (title, artist_line, rgb) in enumerate(ARTIST_ALBUMS if artist else ALBUMS * (3 if wall else 2)):
         x, top = m + (a % cols) * (cover + gap), 50 + block + rgap + (a // cols) * pitch - scroll
         if top >= H_ or top + cell <= 50: continue
@@ -545,7 +545,7 @@ def albums_list(s, pressed=1, scroll=0, artist=False):
     im = Image.new('RGBA', (W, H_), (0, 0, 0, 255)); d = ImageDraw.Draw(im); albums_big_title(s, im, scroll, ARTIST_NAME if artist else 'Albums')
     if artist: albums_artist_pills(s, im)
     rh = o['LIST_ROW_H']
-    top = 50 + (o['AL_PILLS_END'] + o['GRID_ROW_GAP'] if artist else o['SG_TITLE_H'])
+    top = 50 + (o['AL_PILLS_END'] if artist else o['SG_TITLE_H'])
     def cut(text, px):
         while s.font.width(text, px) > o['LIST_TEXT_W'] and len(text) > 1:      # the ellipsis cut, as al_fit
             text = text[:-2] + '…' if text.endswith('…') else text[:-1] + '…'

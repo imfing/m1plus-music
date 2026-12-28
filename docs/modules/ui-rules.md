@@ -88,6 +88,7 @@ Role names live in `tools/pod_roles.py`; page constants take them.
 - **Play / Shuffle pair** (Songs, Folders, an artist, a genre, Subsonic folders): equal actions, so one
   colour for both: `#3A3A3C` (pressed `#505052`), Light Mode `#DCDCE2` (pressed `#C7C7CC`), white at 64 / 230
   of 255 over an artist's photo. In LVGL: `lvu_pal.pair`, `pair_down`. One solid beside one grey reads as a toggle.
+  Room above and below matches: 16 px under the name's box, 18 px to the first cover (12 px, then the row's 6).
 - **Album page track rows:** number and title use the list title size (`LIST_TITLE_PX` 21).
 
 ## Headings
