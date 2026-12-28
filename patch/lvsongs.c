@@ -840,12 +840,16 @@ static void lsg_undo_run(void) {
     if (deque_size(q)) {
         void *rec = deque_at(q, 0);
         I(rec, REC_DISC) = pl_id;
-        if (addPlayList(rec) != 1) {
+        int added = addPlayList(rec);
+        if (added != 1) {
             int mx = getPlayListMaxId();
             I(rec, REC_ID) = (mx < PL_STOCK_IDS ? PL_STOCK_IDS : mx) + 1;
-            addPlayList(rec);
+            added = addPlayList(rec);
         }
-        plm_updated(pl_id, name);
+        if (added == 1)
+            plm_updated(pl_id, name);
+        else
+            lvh_toast(TR("Undo failed"), 2500);
     }
     deque_destroy(q);
     if (lsg.win && lsg_playlist() && lsg.l.pl_id == pl_id) lsg_refresh(1);
@@ -878,7 +882,7 @@ static void lsg_remove(void *rec) {
             lsg_undo_drop();
             lsg_undo.q = bak, lsg_undo.pl_id = lsg.l.pl_id;
             snprintf(lsg_undo.name, sizeof lsg_undo.name, "%s", lsg.name);
-            lvh_toast_undo(TR("Removed from Playlist"), TR("Undo"), 4000, lsg_undo_run);
+            lvh_toast_undo(TR("Removed from Playlist"), lsg_undo_run, lsg_undo_drop);
             bak = (void *)0;
         }
     }

@@ -1282,16 +1282,24 @@ static struct {
     char text[160], btn[32];
     unsigned start, hold, gen;
     int on;
-    lvh_undo_fn fn;
+    lvh_undo_fn fn, drop;
     void *win;
 } lvh_tst __attribute__((section(".scratch")));
 
+/* Each action owns one backup slot. A second edit of the same kind has already replaced its contents. */
+static void lvh_toast_end(lvh_undo_fn keep) {
+    lvh_undo_fn drop = lvh_tst.drop;
+    lvh_tst.on = 0, lvh_tst.fn = lvh_tst.drop = (lvh_undo_fn)0, lvh_tst.btn[0] = 0, lvh_tst.win = (void *)0;
+    if (drop && drop != keep) drop();
+}
+
+static void lvh_toast_expire(void) {
+    if (lvh_tst.on && (int)(time_now_ms() - lvh_tst.start) >= (int)(lvh_tst.hold + 160u)) lvh_toast_end((lvh_undo_fn)0);
+}
+
 static void lvh_toast_sync(void) {
+    lvh_toast_expire();
     if (!lvh_tst.on) return;
-    if ((int)(time_now_ms() - lvh_tst.start) >= (int)(lvh_tst.hold + 160u)) {
-        lvh_tst.on = 0, lvh_tst.fn = (lvh_undo_fn)0, lvh_tst.btn[0] = 0;
-        return;
-    }
     lvu_toast(lvh_tst.text, lvh_tst.btn[0] ? lvh_tst.btn : (const char *)0, lvh_tst.start, lvh_tst.hold, lvh_tst.gen);
 }
 
@@ -1310,32 +1318,41 @@ __attribute__((noinline)) static void lvh_toast_show(const char *text, int ms) {
     }
 }
 
-static void lvh_toast_fire(void) {
+static void lvh_toast_fire(unsigned gen) {
     lvh_undo_fn fn = lvh_tst.fn;
-    void *win = lvh_tst.win;
-    lvh_tst.on = 0, lvh_tst.fn = (lvh_undo_fn)0, lvh_tst.btn[0] = 0;
-    if (fn && win && lvh.win == win) fn();
+    if (!fn || gen != lvh_tst.gen) return;
+    if (lvh.win != lvh_tst.win) {
+        lvh_toast_end((lvh_undo_fn)0);
+        return;
+    }
+    lvh_toast_end(lvh_tst.drop);
+    fn();
 }
 
 static int lvh_covered(void);
 
+static int lvh_can_toast(const char *text) {
+    return text && *text && lvh.win && (m1_is_top(lvh.win) || (lvh.leaving && lvhs.n > 0)) && !lvh_covered() &&
+           !home_off();
+}
+
 int lvh_toast(const char *text, int ms) {
-    if (!text || !*text || !lvh.win || (!m1_is_top(lvh.win) && !(lvh.leaving && lvhs.n > 0)) || lvh_covered() ||
-        home_off())
-        return 0;
-    lvh_tst.btn[0] = 0, lvh_tst.fn = (lvh_undo_fn)0, lvh_tst.win = (void *)0;
+    if (!lvh_can_toast(text)) return 0;
+    lvh_toast_end((lvh_undo_fn)0);
     lvh_toast_show(text, ms);
     return 1;
 }
 
-int lvh_toast_undo(const char *text, const char *btn, int ms, lvh_undo_fn fn) {
-    if (!text || !*text || !lvh.win || (!m1_is_top(lvh.win) && !(lvh.leaving && lvhs.n > 0)) || lvh_covered() ||
-        home_off())
-        return 0;
-    snprintf(lvh_tst.btn, sizeof lvh_tst.btn, "%s", btn && *btn ? btn : "");
-    lvh_tst.fn = fn, lvh_tst.win = lvh.win;
-    lvh_toast_show(text, ms);
-    return 1;
+void lvh_toast_undo(const char *text, lvh_undo_fn run, lvh_undo_fn drop) {
+    if (!lvh_can_toast(text)) {
+        if (lvh_tst.drop == drop) lvh_toast_end(drop);
+        drop();
+        return;
+    }
+    lvh_toast_end(drop);
+    snprintf(lvh_tst.btn, sizeof lvh_tst.btn, "%s", TR("Undo"));
+    lvh_tst.fn = run, lvh_tst.drop = drop, lvh_tst.win = lvh.win;
+    lvh_toast_show(text, 4000);
 }
 
 static struct {
@@ -1770,7 +1787,7 @@ static int lvh_tick(const void *unused) {
     } else
         lvh_panel(1);
     out = lvu_tick(area);
-    if (lvh_tst.on && (int)(time_now_ms() - lvh_tst.start) >= (int)(lvh_tst.hold + 160u)) lvh_tst.on = 0;
+    lvh_toast_expire();
     if (lvh_vhud.on && (int)(time_now_ms() - lvh_vhud.start) >= (int)(lvh_vhud.hold + 150u)) lvh_vhud.on = 0;
     if (lvkb_tracking()) *(volatile int *)BEFORE_PRESS_Y = 0;
     if (lvh.nap.tap) { /* (after a frame: the objects have their places) */
@@ -1794,7 +1811,7 @@ static int lvh_tick(const void *unused) {
             }
             lvhs.acting = 1;
             if (what == LVU_TOAST_ACT)
-                lvh_toast_fire();
+                lvh_toast_fire((unsigned)arg);
             else if (what == LVM_ROW)
                 lvt_pick(arg);
             else
@@ -1965,7 +1982,7 @@ static int lvh_on_destroy(void *ctx, void *e) {
     void *frame = (void *)0;
     int i, at, from_overlay;
     (void)e;
-    if (ctx == lvh_tst.win) lvh_tst.fn = (lvh_undo_fn)0, lvh_tst.btn[0] = 0, lvh_tst.win = (void *)0;
+    if (ctx == lvh_tst.win) lvh_toast_end((lvh_undo_fn)0);
     for (i = 0; i < lvhs.n; ++i) { /* one that waited under another: Home closes them all */
         if (ctx != lvhs.under[i].win) continue;
         if (lvhs.leave_bar_bmp && lvhs.leave_bar_bmp == lvhs.under[i].over_strip_bmp) {

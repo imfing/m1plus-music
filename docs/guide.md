@@ -158,7 +158,8 @@ the queue. In **Up Next**, drag a song's right-hand handle to reorder it, swipe 
 swipe right to move it to **Play Next**, or touch and hold a row for more actions (**Play Next**,
 **Play After**, **Favorite**, **Add to Playlist**, **Go to Album**, **Go to Artist**, or **Remove
 from Queue**). Removing a song from the queue doesn't delete its file, and an **Undo** banner lets
-you put removed or cleared songs back.
+you put removed or cleared songs back for four seconds. If the queue or playing song changes,
+the player shows **Queue changed** when you try to undo.
 **Clear** removes every song after the playing one; playback then stops after it, even with **Continue Playing** on.
 The two buttons above the list turn Shuffle and Repeat on and off separately. With Shuffle and Repeat track both on, the song repeats and the mode shows as Repeat track.
 During folder playback the page also keeps the folder's earlier songs: pull the page down to see them and tap one to play it. The place in the folder ("5 of 17") is next to **Queue**.

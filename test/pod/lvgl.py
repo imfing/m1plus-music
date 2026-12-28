@@ -3219,6 +3219,10 @@ def songs_playlist_tests(ctx):
     m_cp.settle()
     expect(len(m_cp.playlist_songs[7]) == 3 and m_cp.row(1, head=head) == colour(2),
            'lsg_remove with copied record settles to next song')
+    m_cp.add_playlist_ret = 0
+    writes = [c for c in m_cp.tap_at(260, 28) if c[0] == 'addPlayList']
+    expect(len(writes) == 2 and writes[0][1] != writes[1][1] and m_cp.read_cstr(PSYMS['lvh_tst']) == 'Undo failed',
+           'Undo reports a playlist write failure after retrying with a fresh ID')
     # Tap Undo inside floating toast -> restores removed song to playlist via addPlayList
     m.pl_rows.clear()
     m.tap_at(260, 28); m.settle(); m.tick(5)
@@ -3941,6 +3945,23 @@ def queue_use_tests(ctx):
     def undo(m):
         m.tick(10); m.tap_at(224, 28); m.settle(); m.tick(10)
 
+    for replace in (False, True):
+        m = queued(); m.tap_at(260, 152); m.tick(10)
+        expect(m.call(PSYMS['pod_queue_undo_ready']), 'Clear has a live backup during Undo')
+        if replace:
+            m.call(PSYMS['lvh_toast'], a0=m.cstr('New message'), a1=1500, count=BIG)
+        else:
+            m.tick(6, us=900000)
+        expect(qup(m) and not m.call(PSYMS['pod_queue_undo_ready']),
+               'replacing or expiring the banner releases the backup while Queue stays open')
+        m.destroy()
+
+    m = queued(); m.tap_at(260, 152); m.tick(10); m.play_pos = 0
+    undo(m)
+    expect(len(qpaths(m)) == 2 and m.read_cstr(PSYMS['lvh_tst']) == 'Queue changed',
+           'Undo explains why a change of play position cancelled the restore')
+    m.destroy()
+
     for pos in (2, 0):
         m = queued(); before = qpaths(m)
         m.point('down', 260, 152); m.tick(3); m.play_pos = pos
@@ -4169,6 +4190,16 @@ def queue_swipe_tests(ctx):
     # Tap Undo inside floating toast -> restores removed track at original slot
     m.point('down', 240, 28); m.tick(2); m.point('up', 240, 28); m.settle(); m.tick(10)
     expect(qn(m) == 10 and qpaths(m) == before, f'Undo toast restores swiped track at original slot ({qn(m)})')
+    # Two consecutive removals reuse one slot. Replacing the banner must keep the second backup.
+    twice = queued()
+    for _ in range(2):
+        twice.point('down', 250, y); twice.tick()
+        for x in (200, 150, 100): twice.point('move', x, y); twice.tick()
+        twice.point('up', 100, y); twice.settle(); twice.tick(10)
+    expect(qn(twice) == 8, 'two consecutive swipes remove two rows')
+    twice.tap_at(240, 28); twice.settle(); twice.tick(10)
+    expect(qpaths(twice) == before[:3] + before[4:], 'the latest Undo restores only the second removal')
+    twice.destroy()
     # Remove it again to continue edge/scroll checks below
     m.point('down', 250, y); m.tick()
     for x in (200, 150, 100): m.point('move', x, y); m.tick()
@@ -4375,6 +4406,10 @@ def queue_block_tests(ctx):
     m.tap_at(260, 42); m.settle(); m.tick(60)
     expect(m.fs.get(Q.HFILE, b'').count(b'/mnt/mmc/h/') == 0 and qfirst(m) == 0 and m.frame()[W * 60 * 4:] == plain.frame()[W * 60 * 4:],
            "History's Clear empties it: the block goes")
+    m.card_mounted = False
+    m.tap_at(240, 28); m.tick(10)
+    expect(m.read_cstr(PSYMS['lvh_tst']) == 'Undo failed', 'History Undo reports an unavailable card')
+    m.card_mounted = True
     m.point('down', 150, 100); m.tick()
     for y in range(120, 420, 30): m.point('move', 150, y); m.tick()
     m.point('up', 150, 410); m.settle(); expect(qup(m) == 0, 'and a pull down closes it again')

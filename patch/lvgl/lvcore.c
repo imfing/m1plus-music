@@ -1135,7 +1135,7 @@ static void toast_draw(lv_event_t *e) {
                 tst.on = 0, tst.opa = 0, tst.btn[0] = 0;
                 lv_obj_set_clickable(o, false);
                 lv_obj_set_hidden(o, 1);
-                lvu_ask(LVU_TOAST_ACT, 0);
+                lvu_ask(LVU_TOAST_ACT, (int)tst.gen);
                 return;
             }
         }

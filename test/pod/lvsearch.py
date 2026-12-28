@@ -423,6 +423,16 @@ def open_cc_and_dismiss(m, on_under=None):
 def regression_tests(ctx):
     """Search UAF on Playlist/Album Play Next, parkability with Now Playing open, and scroll offset across park/wake."""
     expect = ctx.expect
+    m = open_search()
+    for end in (180, 65):
+        m.point('down', 155, 65); m.tick(3)
+        for y in range(78, 181, 13):
+            m.point('move', 155, y); m.tick()
+        m.point('up', 155, end); m.tick(5)
+        expect(m.call(PSYMS['se_eng_chip_now']) == 0, 'dragging off a chip cancels it even on return')
+    m.tap_at(155, 65); m.tick(5)
+    expect(m.call(PSYMS['se_eng_chip_now']) == 1, 'a tap still selects the Artists chip')
+    m.destroy()
     # 1. UAF guard + recovery when *PDEQ_SHOWLIST is replaced during Playlist Play Next
     m = open_search(
         songs=[('Jazz Blues', 'Miles', 'Jazz Album'), ('Jazz Waltz', 'Miles', 'Jazz Album')],

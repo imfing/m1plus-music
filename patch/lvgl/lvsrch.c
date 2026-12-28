@@ -56,7 +56,7 @@ static struct {
     const lvsr_model *m;
     lv_obj_t *root;
     lvu_scroll s;
-    int chip_x[6], chip_sx, chip_dx, chip_sx0, chip_drag;
+    int chip_x[6], chip_sx, chip_down, chip_sx0, chip_drag;
     int ct, press, hitx, down_x, down_y, held;
     unsigned down_at, then, spin_at;
     int kb_h, first_off;
@@ -264,7 +264,7 @@ static void on_root(lv_event_t *e) {
         } else if (lvkb_touch(LVU_DOWN, p.x, p.y, FIELD_X, FIELD_Y, FIELD_W, FIELD_H, TEXT_X, TEXT_W)) {
             sr.ct = CT_KB;
         } else if (p.y >= CHIPS_Y && p.y < LIST_Y) {
-            sr.ct = CT_CHIPS, sr.chip_dx = p.x, sr.chip_sx0 = sr.chip_sx, sr.chip_drag = 0;
+            sr.ct = CT_CHIPS, sr.chip_down = chip_at(p.x), sr.chip_sx0 = sr.chip_sx, sr.chip_drag = 0;
         } else if (p.y >= LIST_Y) {
             int a = row_at(p.y);
             sr.ct = CT_LIST;
@@ -280,7 +280,8 @@ static void on_root(lv_event_t *e) {
             lvkb_touch(LVU_MOVE, p.x, p.y, FIELD_X, FIELD_Y, FIELD_W, FIELD_H, TEXT_X, TEXT_W);
             lv_obj_invalidate(sr.root);
         } else if (sr.ct == CT_CHIPS) {
-            int dx = p.x - sr.chip_dx, mx = LV_MAX(0, chips_end() - LVU_W);
+            int dx = p.x - sr.down_x, mx = LV_MAX(0, chips_end() - LVU_W);
+            if (p.y < CHIPS_Y || p.y >= LIST_Y || LV_ABS(p.y - sr.down_y) >= DRAG_SLOP) sr.chip_down = -1;
             if (!sr.chip_drag && LV_ABS(dx) >= DRAG_SLOP) sr.chip_drag = 1;
             if (sr.chip_drag) sr.chip_sx = LV_CLAMP(0, sr.chip_sx0 - dx, mx), lv_obj_invalidate(sr.root);
         } else if (sr.ct == CT_LIST) {
@@ -302,10 +303,10 @@ static void on_root(lv_event_t *e) {
             else
                 lvkb_cancel();
         } else if (ct == CT_CHIPS) {
-            if (ok && !sr.chip_drag) {
-                int k = chip_at(p.x);
-                if (k >= 0 && k != sr.m->chip) chip_reveal(k), lvu_ask(LVS_CHIP, k);
-            }
+            int k = sr.chip_down;
+            if (ok && !sr.chip_drag && k >= 0 && k != sr.m->chip && p.y >= CHIPS_Y && p.y < LIST_Y &&
+                LV_ABS(p.y - sr.down_y) < DRAG_SLOP && LV_ABS(p.x - sr.down_x) < DRAG_SLOP && chip_at(p.x) == k)
+                chip_reveal(k), lvu_ask(LVS_CHIP, k);
         } else if (ct == CT_LIST) {
             int tap = ok ? lvu_scroll_release(&sr.s) : (sr.s.down = sr.s.drag = 0, 0);
             if (tap && a >= 0 && !sr.held && row_at(p.y) == a) {

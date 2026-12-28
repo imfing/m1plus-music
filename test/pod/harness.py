@@ -1682,7 +1682,8 @@ class Machine:
             self.calls.append(('getPlayListMaxId',)); ret = max([r[0] for r in self.pl_rows], default=0)
         elif name == 'addPlayList':   # (song record): the row's id is REC_ID, its playlist REC_DISC
             row = (self.s32(a0 + O['REC_ID']), self.s32(a0 + O['REC_DISC']), self.read_cstr(self.word(a0 + O['REC_PATH'])), self.read_cstr(self.word(a0 + O['REC_TITLE'])))
-            self.pl_rows.append(row); self.calls.append(('addPlayList',) + row); ret = 1
+            self.calls.append(('addPlayList',) + row); ret = getattr(self, 'add_playlist_ret', 1)
+            if ret == 1: self.pl_rows.append(row)
         elif name == 'stock_playlist_export':
             self.calls.append((name, self.word(pod.DATA['NAVIGATION_STATUS'][0])))
         elif name == 'importPlayList':   # the stock import: on_import (a test's) changes the playlists as stock would; import_ret is its answer

@@ -184,6 +184,9 @@ this on every poll.
   `lvk_undo_run` calls `pod_queue_undo` to restore the records at their original slots under that
   lock. A different queue, size, first slot, play position or revision cancels Undo. Loads, edits
   and shuffle changes advance the revision even when stock reuses the same deque.
+  An invalidated restore shows **Queue changed**. History and playlist write failures show **Undo failed**.
+  The host releases each unused backup when the banner expires, is replaced, cannot appear or loses
+  its window. The button carries the banner generation so a queued tap cannot undo a later edit.
 - **Hidden in folder playback** (play type 1; its slot shows the position): stock rebuilds a folder
   queue at its end, so a cleared Up Next would come back on the next Next. Podcasts and Audiobooks
   play as class `0xf001` ([podcasts](podcasts.md) "Playback, resume and speed"), so Clear shows for

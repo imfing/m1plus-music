@@ -323,6 +323,7 @@ int lvk_on(void) { return lvk.on; }
 
 static void lvk_undo_run(void) {
     int r = pod_queue_undo();
+    if (r == POD_INSERT_IDLE) lvh_toast(TR("Queue changed"), 2500);
     if (r == POD_INSERT_DLNA) lvh_toast(TR("Not available while DLNA is on"), 2500);
     if (r == POD_INSERT_MEMORY) lvh_toast(TR("Not enough memory"), 2500);
     if (lvk.on) lvk_read(lvk.undo_single);
@@ -331,7 +332,7 @@ static void lvk_undo_run(void) {
 static void lvk_removed(void) {
     if (pod_queue_undo_ready()) {
         lvk.undo_single = 1;
-        lvh_toast_undo(TR("Removed from Queue"), TR("Undo"), 4000, lvk_undo_run);
+        lvh_toast_undo(TR("Removed from Queue"), lvk_undo_run, pod_queue_undo_drop);
     }
 }
 
@@ -350,7 +351,7 @@ static void lvk_hundo_run(void) {
     unsigned len = lvk_hundo.len;
     lvk_hundo.raw = (char *)0, lvk_hundo.len = 0;
     if (!raw) return;
-    qhist_restore(raw, len);
+    if (qhist_restore(raw, len) < 0) lvh_toast(TR("Undo failed"), 2500);
     free(raw);
     if (lvk.on) lvk_read(1);
 }
@@ -652,7 +653,7 @@ void lvk_act(int what, int arg) {
             lvk_hundo_drop();
             lvk_hundo.raw = bak, lvk_hundo.len = rlen;
             lvk_read(1);
-            lvh_toast_undo(TR("History Cleared"), TR("Undo"), 4000, lvk_hundo_run);
+            lvh_toast_undo(TR("History Cleared"), lvk_hundo_run, lvk_hundo_drop);
         } else {
             free(bak);
             lvk_read(1);
@@ -668,7 +669,7 @@ void lvk_act(int what, int arg) {
         if (cleared != 1) return;
         if (pod_queue_undo_ready()) {
             lvk.undo_single = 0;
-            lvh_toast_undo(TR("Queue Cleared"), TR("Undo"), 4000, lvk_undo_run);
+            lvh_toast_undo(TR("Queue Cleared"), lvk_undo_run, pod_queue_undo_drop);
         } else
             lvh_toast(TR("Queue Cleared"), 2000);
     }

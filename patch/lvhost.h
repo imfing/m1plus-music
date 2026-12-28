@@ -52,8 +52,8 @@ void lvh_on_wake(
     void); /* screen on (patch/battery.c bp_light_on): refresh top LVGL window synchronously before paint */
 typedef void (*lvh_undo_fn)(void);
 int lvh_toast(const char *text, int ms); /* non-blocking LVGL toast if an LVGL window is active (1 shown, 0 fallback) */
-int lvh_toast_undo(const char *text, const char *btn, int ms,
-                   lvh_undo_fn fn); /* floating toast with clickable action button (e.g. Undo) */
+/* The caller replaces its own previous backup first. Exactly one of run or drop consumes the new one. */
+void lvh_toast_undo(const char *text, lvh_undo_fn run, lvh_undo_fn drop);
 void *lvh_volhud_target(void *win); /* lvh.view when win is the active LVGL window (no fs calls), else NULL */
 void lvh_volhud(int val, int max_vol, int ms); /* non-blocking LVGL volume key HUD on lv_layer_top() */
 int lvh_is_top(void); /* an LVGL page is currently the top window */
