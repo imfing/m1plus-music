@@ -139,6 +139,16 @@ def pages(ctx):
     m.calls = []
     r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
     expect(r == 0 and m.opened_windows(m.calls) == ['m1plus_lvgl'] and PLAYLISTS in m.reads, f'a playlist of the source ({r})')
+    m.settle(); m.tick(60)
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    expect(L.menu(m) == ['Download Playlist'], f'a source playlist "..." card offers Download Playlist ({L.menu(m)})')
+    m.acts.clear(); L.pick(m, 'Download Playlist'); m.settle()
+    expect(m.acts == [6], f'Download Playlist calls LS_ACT_DOWNLOAD_ALL ({m.acts})')
+    m = Src(n=0); name = m.cstr('Empty')
+    r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
+    m.settle(); m.tick(60)
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    expect(r == 0 and not L.menu(m), f'an empty source playlist opens no Download Playlist card ({L.menu(m)})')
     for fn, args, which in (('albums_open_src', (0,), ALBUMS), ('artists_open_src', (), ARTISTS), ('playlists_open_src', (), PLAYLISTS)):
         m = Src(); r = m.show(fn, m.src, *args)
         expect(r == 0 and m.opened_windows(m.opening) == ['m1plus_lvgl'] and which in m.reads, f'{fn} is the LVGL page ({r}, {m.opened_windows(m.opening)}, {m.reads})')

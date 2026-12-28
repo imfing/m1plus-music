@@ -70,5 +70,5 @@ Configure how tracks transition and how playback behaves in **Settings → Playb
 |---|---|
 | **Pin Song / Add to Playlist / Favorite / Get Info / Play Next / Play After** | Tap **…** or touch and hold any song row on an album or Songs list. In a playlist, **Remove from Playlist** appears last in red. |
 | **Play / Shuffle / Pin Album / Add to Playlist / Play Next / Play After** | Touch and hold an album on Albums, Recently Added, Recently Played or Home pins (on the album page itself, **…** offers the same options plus **Select**). |
-| **Play / Shuffle / Pin Playlist / Add to Playlist / Play Next / Play After** | Touch and hold a playlist on Playlists or Home pins. |
+| **Play / Shuffle / Pin Playlist / Add to Playlist / Play Next / Play After** | Touch and hold a playlist on Playlists or Home pins (on the playlist page itself, **…** offers **Edit**, **Clean Up**, **Pin Playlist**, **Add to Playlist**, **Play Next** and **Play After**). |
 | **Search result actions** | Touch and hold any song, album, playlist or artist in Library Search. |

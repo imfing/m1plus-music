@@ -26,6 +26,7 @@
 #include "rowmenu.h"
 #include "search.h"
 #include "songops.h"
+#include "upnext.h"
 #include "sbsrc.h"
 #include "songs.h"
 #include "keyboard.h"
@@ -34,7 +35,18 @@
 #include "lvsrc.h"
 
 /* The card's rows: a sort row's id is the sort_flag's row (0..3). */
-enum { LSG_SELECT = 4, LSG_CLEAN, LSG_PIN, LSG_ALBUMS, LSG_SONGS, LSG_SEARCH };
+enum {
+    LSG_SELECT = 4,
+    LSG_CLEAN,
+    LSG_PIN,
+    LSG_ALBUMS,
+    LSG_SONGS,
+    LSG_SEARCH,
+    LSG_ADD,
+    LSG_NEXT,
+    LSG_AFTER,
+    LSG_DOWNLOAD
+};
 /* The page's own actions. */
 enum { LSG_NAV_SELECT = LVL_OWN, LSG_NAV_SEARCH, LSG_NAV_BACK, LSG_CLEAR_DL };
 
@@ -677,8 +689,14 @@ static void lsg_card(void) {
     static const char *const word[4] = {"Title", "File Name", "Format", "Recently Added"};
     lvl_choice c[7];
     int i, n = 0, ticked = lsg.sort > 3 ? 3 : lsg.sort, rev = lsg.sort == 4 || lsg_flipped();
-    if (lsg.s.src) return;
     memset(c, 0, sizeof c);
+    if (lsg.s.src) {
+        if (lsg_playlist() && lsg.count && lsg.s.src->act) {
+            c[n++] = (lvl_choice)LVS_CHOICE("Download Playlist", "pod_ic_vsdownload", LSG_DOWNLOAD, 0, 0);
+            lvm_card(c, n, LVL_PICK);
+        }
+        return;
+    }
     if (lsg_playlist()) {
         int pinned = pins_has_playlist(lsg.l.pl_id, lsg.name);
         c[n++] = (lvl_choice)LVS_CHOICE("Edit", "pod_ic_vsrename", LSG_SELECT, 0, 0);
@@ -688,9 +706,14 @@ static void lsg_card(void) {
                               pinned ? "pod_ic_vsunpin" : "pod_ic_vspin",
                               LSG_PIN,
                               0,
-                              0,
+                              1,
                               0,
                               0};
+        if (lsg.count) {
+            c[n++] = (lvl_choice)LVS_CHOICE("Add to Playlist", "pod_ic_vsadd", LSG_ADD, 0, 0);
+            c[n++] = (lvl_choice)LVS_CHOICE("Play Next", "pod_ic_vsnext", LSG_NEXT, 0, 1);
+            c[n++] = (lvl_choice)LVS_CHOICE("Play After", "pod_ic_vsafter", LSG_AFTER, 0, 0);
+        }
     } else {
         if (lsg_lib()) c[n++] = (lvl_choice)LVS_CHOICE("Search", "pod_ic_vssearch", LSG_SEARCH, 0, 0);
         if (!lsg.rv) c[n++] = (lvl_choice)LVS_CHOICE("Select", "pod_ic_vsselect", LSG_SELECT, 0, 0);
@@ -731,6 +754,21 @@ static void lsg_reload(void) { lsg_refresh(1); }
 
 static void lsg_search(void);
 
+/* Add to Playlist: the picker, on a selection of the n rows from `from`. */
+static void lsg_add_rows(unsigned from, unsigned n) {
+    unsigned char *sel;
+    unsigned i;
+    if (from >= lsg.count || n > lsg.count - from) return;
+    sel = calloc((lsg.count + 7) / 8, 1);
+    if (!sel) {
+        pod_toast(TR("msg_addfailed"));
+        return;
+    }
+    for (i = from; i < from + n; ++i) sel[i >> 3] |= (unsigned char)(1 << (i & 7));
+    if (so_add(lsg_cls(), lsg.count, sel, n, lsg_valid(), lsg.title_save, &lsg.picker) < 0) lsg_refresh(1);
+    free(sel);
+}
+
 static void lsg_pick(int id) {
     if (id == LSG_SEARCH) {
         if (!lsg.selecting) lsg_search();
@@ -741,6 +779,17 @@ static void lsg_pick(int id) {
         songs_clean(&c);
     } else if (id == LSG_PIN) {
         if (!lsg.count || lsg_valid()) songs_pin(lsg.l.pl_id, lsg.name, lsg.list, lsg.count, lsg.albums);
+    } else if (id == LSG_ADD) {
+        if (!lsg.s.src && !lsg.selecting) lsg_add_rows(0, lsg.count);
+    } else if (id == LSG_NEXT || id == LSG_AFTER) {
+        if (lsg.s.src || !lsg.count) return;
+        if (!lsg_valid()) {
+            lsg_refresh(1);
+            return;
+        }
+        rowmenu_upnext_toast(upnext_add(lsg.list, id == LSG_AFTER), id == LSG_AFTER);
+    } else if (id == LSG_DOWNLOAD) {
+        if (lsg.s.src && lsg.s.src->act && lsg.count) lsg.s.src->act(lsg.s.src, lsg.list, LS_ACT_DOWNLOAD_ALL);
     } else if (id == LSG_ALBUMS || id == LSG_SONGS)
         lsg_view(id == LSG_ALBUMS);
     else if (id >= 0 && id < 4 && songs_sort_pick(id, lsg.sort, &lsg.rev)) {
@@ -750,17 +799,9 @@ static void lsg_pick(int id) {
     }
 }
 
-/* Add to Playlist from the sheet: the stock picker, on a selection of this one row. */
+/* The row sheet's Add to Playlist: this one row. */
 static void lsg_add(int row) {
-    unsigned char *sel;
-    if (row < 0 || (unsigned)row >= lsg.count) return;
-    sel = calloc((lsg.count + 7) / 8, 1);
-    if (!sel) return;
-    sel[row >> 3] |= (unsigned char)(1 << (row & 7));
-    if (so_add(lsg.l.gsplit ? CLASS_ALL_SONGS : lsg.l.cls, lsg.count, sel, 1, lsg_valid(), lsg.title_save,
-               &lsg.picker) < 0)
-        lsg_refresh(1);
-    free(sel);
+    if (row >= 0) lsg_add_rows((unsigned)row, 1);
 }
 
 static struct {
@@ -1114,30 +1155,27 @@ static void lsg_nav(void) {
                          player = {260, 60, LVL_PLAYER, "ah_nav_play", "ah_nav_play_down"},
                          disc = {260, 60, LVL_PLAYER, "ah_nav_np", "ah_nav_np_down"};
     lvu_nav *n = lsg.nav;
-    /* Search is folded into "..." on Songs; smart lists (Favorites, Recently Played/Added, Most Played) use pull-down. */
-    int nav_search = lsg_searches() && lsg.s.src;
-    int left = lsg_artist() || nav_search;
     *n = back;
     if (lsg_artist()) n->ask = LSG_NAV_BACK;
     ++n;
-    if (lsg_artist()) /* Cover Flow's artist page is the list's other view: the button leaves the list alone */
-        *n++ = (lvu_nav){NAV_CF_X, NAV_CF_W, LVU_BACK, "pod_nav_coverflow", "pod_nav_coverflow_down"};
-    else if (nav_search)
-        *n++ = (lvu_nav){NAV_CF_X, NAV_CF_W, LSG_NAV_SEARCH, "pod_nav_search", "pod_nav_search_down"};
-    if (!lsg_direct())
-        *n++ = (lvu_nav){NAV_VIEW_X, NAV_VIEW_W, LVL_MORE, left ? "pod_nav_moremid" : "pod_nav_more",
-                         left ? "pod_nav_moremid_down" : "pod_nav_more_down"};
-    else
-        *n++ = (lvu_nav){NAV_VIEW_X, NAV_VIEW_W, LSG_NAV_SELECT, left ? "pod_nav_select" : "pod_nav_selectl",
-                         left ? "pod_nav_select_down" : "pod_nav_selectl_down"};
-    *n++ = player;
-    lsg.m.title_end = left ? NAV_CF_X : NAV_VIEW_X;
-    if (lsg.s.src) { /* [Search | Now Playing]: no card, no Select */
-        int search = lsg_searches();
-        n = lsg.nav + 1;
+    if (lsg.s.src) { /* [Search | Now Playing], [... | Now Playing] on a playlist, or Now Playing alone */
+        int search = lsg_searches(), more = !search && lsg_playlist() && lsg.s.src->act;
         if (search) *n++ = (lvu_nav){NAV_VIEW_X, NAV_VIEW_W, LSG_NAV_SEARCH, "pod_nav_search", "pod_nav_search_down"};
-        *n++ = search ? player : disc;
-        lsg.m.title_end = search ? NAV_VIEW_X : player.x;
+        if (more) *n++ = (lvu_nav){NAV_VIEW_X, NAV_VIEW_W, LVL_MORE, "pod_nav_more", "pod_nav_more_down"};
+        *n++ = search || more ? player : disc;
+        lsg.m.title_end = search || more ? NAV_VIEW_X : player.x;
+    } else { /* Search is folded into "..." on Songs; smart lists (Favorites, Recently Played/Added, Most Played) use pull-down. */
+        int left = lsg_artist();
+        if (left) /* Cover Flow's artist page is the list's other view: the button leaves the list alone */
+            *n++ = (lvu_nav){NAV_CF_X, NAV_CF_W, LVU_BACK, "pod_nav_coverflow", "pod_nav_coverflow_down"};
+        if (!lsg_direct())
+            *n++ = (lvu_nav){NAV_VIEW_X, NAV_VIEW_W, LVL_MORE, left ? "pod_nav_moremid" : "pod_nav_more",
+                             left ? "pod_nav_moremid_down" : "pod_nav_more_down"};
+        else
+            *n++ = (lvu_nav){NAV_VIEW_X, NAV_VIEW_W, LSG_NAV_SELECT, left ? "pod_nav_select" : "pod_nav_selectl",
+                             left ? "pod_nav_select_down" : "pod_nav_selectl_down"};
+        *n++ = player;
+        lsg.m.title_end = left ? NAV_CF_X : NAV_VIEW_X;
     }
     lsg.m.nav = lsg.nav, lsg.m.nnav = (int)(n - lsg.nav);
 }

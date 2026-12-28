@@ -3226,9 +3226,31 @@ def songs_playlist_tests(ctx):
            f'Undo toast restores song removed from playlist ({m.pl_rows})')
     m = LVG(); m.playlist(); seen = m.card(0)
     expect(not m.opened_windows(seen) and selected(m) == (2, 'Select Items') and model(m, 53), f'Edit: marks, grips and the badge on this page ({selected(m)})')
-    m = LVG(); m.present.add('/tmp/mmc_add'); m.card_mounted = True; m.playlist(); m.card(2); pins = m.fs.get('/mnt/mmc/.m1plus/home-pins', b'')
+    m = LVG(); m.present.add('/tmp/mmc_add'); m.card_mounted = True; m.playlist()
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    expect(menu(m) == ['Edit', 'Clean Up', 'Pin Playlist', 'Add to Playlist', 'Play Next', 'Play After'],
+           f'playlist "..." card aligns with album page ({menu(m)})')
+    pick(m, 'Pin Playlist'); m.settle(); pins = m.fs.get('/mnt/mmc/.m1plus/home-pins', b'')
     expect(b'Road' in pins, f'Pin Playlist pins it ({pins[:80]})')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    expect('Unpin Playlist' in menu(m), f'pinned playlist shows Unpin Playlist ({menu(m)})')
+    m.up_calls.clear(); pick(m, 'Play Next'); m.settle()
+    expect(len(m.up_calls) == 1 and m.up_calls[0] == (m.playlist_songs[7], 0),
+           f'Play Next queues every playlist song next ({m.up_calls})')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    m.up_calls.clear(); pick(m, 'Play After'); m.settle()
+    expect(len(m.up_calls) == 1 and m.up_calls[0] == (m.playlist_songs[7], 1),
+           f'Play After queues every playlist song after ({m.up_calls})')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    m.pk_calls.clear(); pick(m, 'Add to Playlist'); m.settle()
+    expect(len(m.pk_calls) == 1 and m.pk_calls[0][:3] == (O['CLASS_PLAYLIST_SONGS'], 4, b'\x0f'),
+           f'Add to Playlist opens the picker with every playlist song ({m.pk_calls})')
+    m.away(); expect(m.row(0, head=head) == colour(0), 'returning from picker keeps the playlist')
     m = LVG(); m.playlist_songs[7] = []; expect(m.playlist() == 0, 'an empty playlist opens')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    expect(menu(m) == ['Edit', 'Clean Up', 'Pin Playlist'],
+           f'an empty playlist omits Add to Playlist, Play Next and Play After ({menu(m)})')
+    m.tap_at(40, 200); m.settle()
     # Regression T12: empty playlist returning to front after songs were added elsewhere reloads instead of staying on Add Songs
     m.playlist_songs[7] = [m.songs[0]]
     m.away()

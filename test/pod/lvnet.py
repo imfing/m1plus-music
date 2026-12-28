@@ -15,6 +15,7 @@ WF = sibling('wifipage')
 BT = sibling('btset')
 ND = sibling('ndflow')
 NF = sibling('ndfolders')
+SD = sibling('sbdl')
 SA, SS = ND.SA, ND.SS
 BIG = 200000000
 XX = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'images', 'xx')
@@ -661,13 +662,17 @@ class LVNDSrv(L.LVN, SS.SM):
         if configured:
             self.put(SA.CONF, b'http://nd.example:4533|alice|secret')
         self.curl_site = NF.site(ping={'body': SA.ok_json()})
-        for fn in ('pod_confirm', 'pod_toast'):
+        for fn in ('pod_confirm', 'pod_toast', 'sbs_dl_cancel_all'):
             if fn in PSYMS:
                 self.handlers[PSYMS[fn]] = fn
+        self.cancels, self.said = 0, []
         _load_nav_images(self)
 
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
+        if name == 'sbs_dl_cancel_all':   # (counted; the payload's own function runs)
+            self.cancels += 1
+            return
         if name == 'pod_confirm':
             u.reg_write(L.UC_MIPS_REG_V0, 1 if self.confirm_yes else 0)
             u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA))
@@ -677,6 +682,7 @@ class LVNDSrv(L.LVN, SS.SM):
             u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA))
             return
         if name == 'pod_toast':
+            self.said.append(self.read_cstr(u.reg_read(L.UC_MIPS_REG_A0)))
             u.reg_write(L.UC_MIPS_REG_V0, 0)
             u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA))
             return
@@ -755,4 +761,99 @@ def ndsrv_tests(ctx):
     expect(not m.bitmaps, f'Sign In destroy frees all bitmaps ({m.bitmaps})')
 
 
-SECTIONS = [wifi_tests, wifi_files_and_join_tests, bt_tests, ndsrv_tests]
+def _with_queue():
+    """The Server page's machine with three downloads waiting (q0..q2)."""
+    m = LVNDSrv(configured=True, wifi=4)
+    m.put(SD.QUEUE, b''.join(b'i=q%d\tt=q%d\tx=flac\tp=\n' % (k, k) for k in range(3)))
+    return m
+
+
+def _queue_states(m): return [SD.state(m, f'q{k}')[0] for k in range(3)]
+
+
+def _sign_in(m, y, typed):
+    """Server page > the row at y > type > Sign In, up to the answered ping: the next ticks save the login."""
+    m.open_srv()
+    m.tap_at(160, y); m.settle()
+    _type_str(m, typed)
+    m.thread = None
+    m.tap_at(*KB_GO_XY); _rest(m)
+    SA.drain(m, m.thread)
+    m.thread = None
+
+
+def ndsrv_account_tests(ctx):
+    """Signing in with another address or username cancels the downloads that wait (their ids are the old server's); a new password alone keeps them."""
+    expect = ctx.expect
+    for what, y, typed, kept in (('address', 86, 'x', False), ('username', 138, 'x', False), ('password', 190, 'new', True)):
+        m = _with_queue()
+        before, conf = _queue_states(m), m.fs[SA.CONF]
+        _sign_in(m, y, typed)
+        m.cancels = 0
+        for _ in range(30):
+            m.tick()
+        after = _queue_states(m)
+        want = [SD.DL['WAIT' if kept else 'NONE']] * 3
+        expect(m.fs[SA.CONF] != conf and before == [SD.DL['WAIT']] * 3 and after == want and m.cancels == (0 if kept else 1),
+               f'another {what}: the downloads that wait are {"kept" if kept else "cancelled"} ({before}, {after}, {m.cancels}, {m.fs[SA.CONF][:40]})')
+        m.destroy()
+
+
+def ndsrv_worker_tests(ctx):
+    """The download worker runs while Sign In writes the new login to the card: nothing is asked with it, and a save the card refuses keeps the downloads (every place: sbdl/login_server_tests, login_user_tests)."""
+    expect = ctx.expect
+    for what, y in (('address', 86), ('username', 138)):
+        for refused in (False, True):
+            m = _with_queue()
+            m.nested_runs, asked, page = 0, [], m.curl_site
+            files = SD.server(m)
+
+            def site(url, o):
+                if '/download' not in url: return page(url, o)
+                asked.append(url)
+                return files(url, o)
+            m.curl_site = site
+            waiting, th = SD.resume(m)
+            _sign_in(m, y, 'x')
+            if refused: m.fail.add(('rename', SA.CONF))
+
+            def step(name):
+                if name == 'rename' and not m.nested_runs:
+                    m.nested_runs = 1
+                    m.nested(th[0], th[1])
+            m.on_step = step
+            for _ in range(30):
+                m.tick()
+            m.on_step = None
+            if refused and m.thread: SD.work(m, m.thread)
+            states = _queue_states(m)
+            old = all(u.startswith('http://nd.example:4533/') and 'u=alice&' in u for u in asked)
+            expect(waiting == 3 and m.nested_runs == 1 and old and len(asked) == (3 if refused else 0) and states == [SD.DL['DONE' if refused else 'NONE']] * 3,
+                   f'another {what}{", the save refused" if refused else ""}: the worker in the middle of the save asks nothing with it ({waiting}, {m.nested_runs}, {asked}, {states})')
+            m.destroy()
+
+
+def ndsrv_restart_tests(ctx):
+    """A new password while downloads wait: the worker ended during the save, and whether the next one starts is told on the page."""
+    expect = ctx.expect
+    for ok in (True, False):
+        m = _with_queue()
+        m.held = 0
+        _, th = SD.resume(m)
+        _sign_in(m, 190, 'new')
+
+        def step(name):
+            if name == 'rename' and not m.held:
+                m.held = 1
+                m.nested(th[0], th[1])
+                m.thread_ok = ok
+        m.on_step, m.said = step, []
+        for _ in range(30): m.tick()
+        m.on_step = None
+        states = _queue_states(m)
+        expect(m.held == 1 and states == [SD.DL['WAIT']] * 3 and m.said == ([] if ok else ['Not enough memory']),
+               f'{"a worker" if ok else "no worker"} for the downloads that wait: {"nothing to say" if ok else "the toast says why they stopped"} ({m.held}, {states}, {m.said})')
+        m.destroy()
+
+
+SECTIONS = [wifi_tests, wifi_files_and_join_tests, bt_tests, ndsrv_tests, ndsrv_account_tests, ndsrv_worker_tests, ndsrv_restart_tests]

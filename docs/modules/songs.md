@@ -38,7 +38,7 @@ opens nothing.
 | Songs (library) | Search, Select, Title, File Name, Format, Recently Added |
 | Recently Added, songs view | Select, Albums, Songs (ticked) |
 | Recently Added, albums view | Albums (ticked), Songs |
-| a stock playlist | Edit, Clean Up, Pin / Unpin Playlist ([playlists](playlists.md)) |
+| a stock playlist | Edit, Clean Up \| Pin / Unpin Playlist, Add to Playlist \| Play Next, Play After (Add to Playlist, Play Next and Play After when non-empty; [playlists](playlists.md)) |
 
 Albums / Songs switches Recently Added to a newest-first Albums grid and back
 ([recent-albums](recent-albums.md)).
@@ -280,8 +280,8 @@ this page on a non-stock source, and `songs_open_src_in` on one of its playlists
 [lvgl](lvgl.md) "A server's lists" has what source pages share.
 
 - The class is `0xf001` with the source set, so the sort card, `*pdeq_showlist`, delete and add do not
-  apply. There is no "..." or Select button. Search needs `LS_CAP_SEARCH` and is not on a playlist's or an
-  artist's songs.
+  apply. There is no Select button; a source playlist's "..." card has **Download Playlist** once its tracks
+  are loaded. Search needs `LS_CAP_SEARCH` and is not on a playlist's or an artist's songs.
 - The source's Songs list has sections and the rail when `src->complete` is NULL or 1. A paged list has
   neither, and no song count while it grows.
 - `LS_DOWNLOADED` with `dl_rows`: rows still to download form a "Downloading" section with a Clear text

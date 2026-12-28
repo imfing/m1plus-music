@@ -237,8 +237,10 @@ library shows it at its new place, the playlist row does not play. (A tap, Play 
 Shuffle check the first file with `access` and toast **"File not found"** with the card in, or
 "Storage unavailable" without it: `so_missing`.)
 
-**The row.** A stock playlist's "..." card is **Edit** ([songs](songs.md) "A playlist's header"), **Clean Up**
-and **Pin Playlist**. A server playlist has no card. Clean Up works on this playlist only:
+**The row.** A stock playlist's "..." card has **Edit** ([songs](songs.md) "A playlist's header") and
+**Clean Up**, then **Pin / Unpin Playlist** and **Add to Playlist**, then **Play Next** and **Play After**
+(the last three when non-empty). A server playlist's "..." card has **Download Playlist** once its tracks
+are loaded. Clean Up works on this playlist only:
 
 1. **Check** (`so_gone_mark`): each row whose path starts with `/mnt/mmc/` is tested
    with `access`. Other paths (USB, none) are never tested, marked or written.

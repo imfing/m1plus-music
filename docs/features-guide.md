@@ -77,7 +77,7 @@ count and any scrobbling services linked to the server; Wi-Fi must be connected 
 
 ### Download and listen offline
 
-1. Choose **… → Download Album** on an album, or **… → Download** on a song.
+1. Choose **… → Download Album** on an album, **… → Download Playlist** on a playlist, or **… → Download** on a song.
 2. Open **Downloaded** to see finished files and the **Downloading** queue. A ring shows progress;
    the active song comes first, followed by waiting songs in order.
 3. Play downloaded songs with or without Wi-Fi. Songs not downloaded are dimmed when offline.

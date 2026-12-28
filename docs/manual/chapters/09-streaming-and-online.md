@@ -40,7 +40,7 @@ Open **Extras → Subsonic** to browse, stream and cache music from any Subsonic
 - Browse **Albums**, **Artists**, **Songs**, **Playlists**, **Folders** (the server's own directory tree, with instant cached views that refresh in the background) and **Favorites** (two-way synced with server stars), or tap the magnifier to search.
 - Streams play the original file with no transcoding. Tapping a DSD track asks **Download to Play?**.
 - Songs played for half their length or four minutes are reported back to the server (updating play counts and server-side scrobblers while Wi-Fi is connected).
-- **Download for offline listening:** Choose **… → Download Album** on an album or **… → Download** on a song. Files save to `Subsonic/<artist>/<album>/` and also appear in your local library. Open **Downloaded** to view finished tracks and the **Downloading** queue (resumes automatically across restarts).
+- **Download for offline listening:** Choose **… → Download Album** on an album, **… → Download Playlist** on a playlist, or **… → Download** on a song. Files save to `Subsonic/<artist>/<album>/` and also appear in your local library. Open **Downloaded** to view finished tracks and the **Downloading** queue (resumes automatically across restarts).
 - Open the main Subsonic page's **…** menu for **Sync Now** and **Server Settings** (edit account or **Sign Out**—signing out clears the cache while keeping finished downloads).
 
 > **Limits:** Subsonic lists hold up to 10,000 songs; playlists and favourites hold up to 3,000 songs; a single play queue holds up to 500 songs.

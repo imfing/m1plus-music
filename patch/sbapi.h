@@ -145,6 +145,8 @@ void sba_free_playlists(sba_playlists_t *l);
 /* The saved server: url ("https://host[:port][/base]", no /rest), user and the login secret (the salt and token made from the password at Sign In; the password itself is not kept, in the file or in memory). sba_configured: all three are set. sba_host: the url without scheme and path, for the Server row (a
  * static buffer; "" when none). The setters validate (a scheme, a host, each text under its cap) and write the file atomically: SBA_OK, SBA_STORAGE, or SBA_PARSE for a refused value;
  * the Server page edits one field at a time. sba_conf_clear is Sign Out: the conf, the whole cache (not the downloaded music) and every queued request go. */
+#define SBA_CONF_URL 256 /* bytes, the 0 included */
+#define SBA_CONF_USER 64
 int sba_configured(void);
 const char *sba_host(void);
 const char *sba_user(void);
@@ -359,6 +361,10 @@ int sba_dl_cancel(
     const char *
         id); /* a waiting (or failed) download leaves the queue; the active one stops (sbn_download then removes its .part, as the PR did; a network fault keeps it for the next try). A message to the download worker (the row shows it at once): SBA_OK, or SBA_MEM when it could not be posted. A cancel the card did not take (stopped for this run, but the track waits again after a restart) is told through sba_dl_failure as SBA_STORAGE */
 void sba_dl_cancel_all(void);
+void sba_dl_hold(
+    void); /* UI thread: before the saved login is changed. Until sba_dl_release no download starts, so none is asked with a login it was not queued for (a file that is coming goes on, from the server it was asked from) */
+int sba_dl_release(
+    void); /* UI thread: the login is saved, or put back; a sba_dl_cancel_all for another server or user comes before this. What still waits goes on: SBA_OK, or SBA_MEM when tracks wait and no worker could be started (they start with the next sba_dl_resume) */
 int sba_dl_resume(
     void); /* UI thread: with the guard clear and no worker running, the waiting downloads (a queue the card kept over a reboot, or one the worker stopped at a lost Wi-Fi, a full card ...) start again, the one it stopped at last; the number waiting, 0 when nothing was started */
 int sba_dl_state(const char *id, int *code, unsigned *got,

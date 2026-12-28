@@ -86,11 +86,13 @@ after a download.
 - **DSD confirm**: tapping an undownloaded DSD track (row, Play, Shuffle, Play Next / After)
   asks "Download to Play?" ("DSD tracks play from the card. <title>, <size> MB."; a title over
   24 bytes is cut, an unknown size reads "?"). Cancel or Download; Download queues the file.
-- **Download Album**: a server album page has no Select; its "..." opens a card with **Download
-  Album**. It queues each track that is neither on the card nor waiting (DSD included; a failed
-  one is retried), then toasts once: "Downloading n songs", "Already downloaded", the first
-  refusal's message, or "Downloading n, queue full" ("Download queue is full" when none fit).
-  While the page has no tracks the "..." is insensitive.
+- **Download Album / Download Playlist**: a server album or playlist page has no Select or Edit; its
+  "..." opens a card with **Download Album** or **Download Playlist**. It queues each track that is neither
+  on the card nor waiting (DSD included; a failed one is retried), skipping already-downloaded or queued
+  tracks in memory first. Large lists defer remaining tracks across UI ticks (appending if another batch is
+  started while one runs; Clear, Sign Out and another address or user stop a pending batch) and show one
+  toast when done: "Downloading n songs", "Already downloaded", the refusal's message, or "Downloading n, queue full"
+  ("Download queue is full" when none fit). While the page has no tracks the "..." opens nothing.
 - **Server playlists** use the local playlist page, and an artist's All Songs the local artist's
   songs page (no A-Z, no Search). The Songs footer count shows once the paged list is complete.
 
@@ -200,9 +202,11 @@ refreshes it once per run.
 toasts "Connect to Wi-Fi first". Downloaded tracks play; an undownloaded streamable row is dimmed
 and its tap toasts. A stream that loses Wi-Fi is the stock player's problem.
 
-**Sign Out** clears the cache, cancels every download (`sba_dl_cancel_all`) and stops the player
+**Sign Out** clears the cache, cancels every download (`sbs_dl_cancel_all`) and stops the player
 when it is on a server stream. **Music files and their manifest are kept**, so Downloaded still
-works.
+works. Another address or username does the same to the cache and the downloads; a new password
+alone cancels nothing. Between `sba_dl_hold` and `sba_dl_release` the worker starts nothing, so no
+old id meets the new login and a refused save keeps the queue.
 
 ### Cache and requests
 

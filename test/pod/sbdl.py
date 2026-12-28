@@ -72,9 +72,24 @@ class DM(PCN.NM):
     on_step = None   # sweep_tests: called with the name before each card call of STEP_CALLS (a place where the UI thread may run between two steps of the worker)
     STEP_CALLS = frozenset(('open', 'write', 'rename', 'unlink', 'statfs', 'fsync', 'scanSpecFolder'))
 
+    def watch_drain(self):
+        """Steps before and after the worker takes its messages too (no card call is made between its looks at the login, the box and the slots)."""
+        self.handlers[PSYMS['sbd_drain']] = 'sbd_drain'
+        self.draining = False
+
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
         if self.on_step and name in self.STEP_CALLS: self.on_step(name)
+        if name == 'sbd_drain':   # (watch_drain: the payload's own function runs between the two steps)
+            if self.draining:
+                self.draining = False
+                return
+            if self.on_step: self.on_step('drain')
+            self.draining = True
+            self.nested(address)
+            if self.on_step: self.on_step('drained')
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
         if name == 'scanSpecFolder':
             a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
             self.scans = (*self.scans, (self.read_cstr(a0), a1))
@@ -812,6 +827,12 @@ def order_tests(ctx):
     expect(state(m, 'tr-2')[0] == DL['DONE'] and not fn(m, 'sba_dl_busy') and QUEUE not in m.fs, 'which fetches it and ends')
 
 
+def box_head(m): return m.word(PSYMS['sbd'] + 8)   # (patch/sbdl.c sbd: job {lock, busy, head, tail}, all {next, op}, mf)
+
+
+def file_lock(m): return m.word(PSYMS['sbd'] + 24)
+
+
 def sweep_runner():
     """The page's actions at every step of the download worker (as pcdl/sweep_tests does for the episode queue). Two tracks are asked for; the first transfer of tr-1 breaks in the middle
     (the worker stops there and the queue waits), then the page resumes, as it does when the network is back. A run's steps are the worker's card calls of DM.STEP_CALLS
@@ -822,7 +843,7 @@ def sweep_runner():
     -> (the steps' kinds, the actions done, why the end is wrong or None); plan is {step: the actions there}."""
     T = {'tr-1': track(), 'tr-2': track('tr-2', 'Song Two')}
     F = {i: f'{MUSIC}/{name_of(t)}' for i, t in T.items()}
-    CH, MF, HEAD = 524288, PSYMS['sbd'] + 24, PSYMS['sbd'] + 8   # (patch/sbdl.c sbd: job {lock, busy, head, tail}, all {next, op}, mf)
+    CH = 524288
 
     def on_card(m):
         """The tracks dlq.idx holds: the last line of a track counts (a row, or a cancel's "-=<id>")."""
@@ -837,7 +858,7 @@ def sweep_runner():
         st = dict(busy=True, kinds=[], done=[], broke=False, ret=0, last={i: 'add' for i in T}, was_done=False, after={i: [0, 0] for i in T})   # after: the requests started and the transfer-info calls made for a track since the last action on it
 
         def act(name):
-            if name == 'delete' and m.word(MF): return
+            if name == 'delete' and file_lock(m): return
             if name == 'cancel': cancel_in(m, 'tr-1')
             elif name == 'all': m.nested(PSYMS['sba_dl_cancel_all'])
             elif name == 'resume': m.nested(PSYMS['sba_dl_resume'])
@@ -851,7 +872,7 @@ def sweep_runner():
 
         def tick(kind):
             if st['busy']: return   # (a step of the action itself, or of the test's own calls)
-            i = len(st['kinds']); st['kinds'].append(kind + ('+mf' if m.word(MF) else ''))
+            i = len(st['kinds']); st['kinds'].append(kind + ('+mf' if file_lock(m) else ''))
             st['busy'] = True
             for name in plan.get(i, ()): act(name)
             st['busy'] = False
@@ -883,7 +904,7 @@ def sweep_runner():
         drive(th)
         # the worker has stopped (at the fault, or with nothing left): what waits on the card is what waits in memory, and a restart would find the same
         mem = sorted(i for i in T if state(m, i)[0] in (DL['WAIT'], DL['FAILED']))
-        if m.word(HEAD) or fn(m, 'sba_dl_busy') or m.word(MF): why = 'at the stop: a message, a worker or the file lock is left'
+        if box_head(m) or fn(m, 'sba_dl_busy') or file_lock(m): why = 'at the stop: a message, a worker or the file lock is left'
         elif on_card(m) != mem or fn(m, 'sba_dl_pending') != len(mem): why = f'at the stop: the card\'s queue {on_card(m)} is not the memory\'s {mem} ({fn(m, "sba_dl_pending")} pending)'
         elif not plan and sorted(t['id'] for t in waiting(reboot(m))) != mem: why = f'at the stop: a restart would queue {[t["id"] for t in waiting(reboot(m))]}, not {mem}'   # (the plain run only: on_card reads the file as the loader does, persist_tests)
         left = [i for i in mem if st['last'][i] != 'add']
@@ -908,7 +929,7 @@ def sweep_runner():
             elif last != 'add' and (st['after'][i][0] > 1 or st['after'][i][1] > 1):   # (the one call is the one that takes the cancel and stops the transfer, the one request that of a track taken up
                 why = f'{i} went on after its cancel ({st["after"][i][0]} requests, {st["after"][i][1]} transfer-info calls)'   # before the cancel, stopped at its first call with no byte; a file whose last call was before the cancel is done)
         if why: pass
-        elif m.word(HEAD) or fn(m, 'sba_dl_busy') or m.word(MF): why = 'a message, a worker or the file lock is left'
+        elif box_head(m) or fn(m, 'sba_dl_busy') or file_lock(m): why = 'a message, a worker or the file lock is left'
         elif QUEUE in m.fs or fn(m, 'sba_dl_pending'): why = f'the queue is not empty ({on_card(m)}, {fn(m, "sba_dl_pending")} pending)'
         elif st['ret']: why = f'an add failed ({st["ret"]})'
         elif failure(m)[0] not in (0, SBA['NET']): why = 'a failure other than the broken transfer\'s is kept'
@@ -956,6 +977,138 @@ def sweep_pair_tests(ctx):
             if why: bad.append((i, k[i], first, j, k[j] if j < len(k) else None, second, done, why))
             runs += len(done) == 2   # (not counted: the run had no such step after the first action, or the Delete met the file lock)
     expect(not bad and runs > 400, f'two actions at two steps ({runs} runs of {len(pairs)} pairs): {SWEEP_HOLDS} ({len(bad)} wrong: {bad[:6]})')
+
+
+def login_sweep(ctx, change, cancels=True):
+    """The saved login changes while the worker runs (the Sign In page: sba_dl_hold, the setter, sba_dl_cancel_all when it took, sba_dl_release): a track queued for one server or user is never
+    asked of another, and one whose login stays (a refused save, a new password alone) is downloaded. The change is made in two halves, the setter at one step of the worker and the rest at that step or a later one; and the worker runs at every step of the setter."""
+    expect = ctx.expect
+    CONF, OLD = '/mnt/mmc/.m1plus/subsonic.conf', ('nd.example:4533', 'alice')
+    T = [track(), track('tr-2', 'Song Two')]
+
+    def run(change=None, refused=False, first=None, second=None, inside=None):
+        """first / second: the worker's steps where the halves of the change are made (first -1: before it runs); inside: the setter's step where the worker runs. (the worker's steps, the setter's steps, why it is wrong)"""
+        m = machine(); good = server(m, chunk=524288)
+        m.watch_drain()
+        asked, st = [], dict(n=0, busy=True, half=0, setter=None, took=False)
+
+        def site(url, o):
+            q = dict(p.split('=', 1) for p in url.split('?', 1)[1].split('&'))
+            asked.append((url.split('/')[2], q['u'], q['id']))
+            return good(url, o)
+
+        def begin(call):
+            call('sba_dl_hold')
+            if refused: m.fail.add(('rename', CONF))
+            st['setter'] = 0 if inside is not None else None
+            st['took'] = call(change[0], new) == 0
+            steps, st['setter'] = st['setter'], None
+            m.fail.discard(('rename', CONF))
+            return steps
+
+        def finish(call):
+            if st['took'] and cancels: call('sba_dl_cancel_all')
+            call('sba_dl_release')
+
+        def nested(name, *a): return m.nested(PSYMS[name], *a)
+
+        def tick(kind):
+            i = st['setter']
+            if i is not None:   # a step of the setter: the worker runs whole there
+                st['setter'] = None
+                if i == inside: m.nested(th[0], th[1])
+                st['setter'] = i + 1
+            elif not st['busy']:
+                i = st['n']; st['n'] += 1; st['busy'] = True
+                if i == first: begin(nested); st['half'] = 1
+                if i == second and st['half'] == 1: finish(nested); st['half'] = 2
+                st['busy'] = False
+        m.curl_site = site
+        new = m.cstr(change[1]) if change else 0
+        r, th = add(m, T[0]); add(m, T[1])
+        m.on_step = tick
+        steps, m.thread = 0, th
+
+        def ui(name, a0=0): return m.call(PSYMS[name], a0=a0, count=1 << 40)
+        if first == -1: begin(ui); st['half'] = 1
+        if inside is not None:   # (the UI thread's own calls; the worker is started already)
+            m.thread = None
+            steps = begin(ui)
+            finish(ui)
+            if steps <= inside: m.thread = th
+        for _ in range(4):
+            th2, m.thread = m.thread, None
+            if not th2: break
+            st['busy'] = inside is not None
+            work(m, th2)
+            st['busy'] = True
+            if st['half'] == 1:   # (the worker ended before the second half)
+                finish(ui); st['half'] = 2
+        m.on_step = None
+        wrong = [a for a in asked if a[:2] != OLD]
+        why = None
+        if wrong: why = f'asked with another login: {wrong}'
+        elif fn(m, 'sba_dl_busy') or fn(m, 'sba_dl_pending') or QUEUE in m.fs or box_head(m): why = 'something is left in the queue or the box'
+        elif failure(m)[0]: why = 'a failure is reported'
+        elif change and st['took'] == refused: why = 'the setter did not do what the run is for'
+        elif (refused or not change or not cancels) and [state(m, t['id'])[0] for t in T] != [DL['DONE']] * 2: why = 'the login stayed and a track is not downloaded'
+        return st['n'], steps, why
+
+    n, _, why = run()
+    expect(why is None and n > 20, f'the two downloads alone: both done in {n} steps ({why})')
+    for refused in (False, True):
+        bad, runs = [], 0
+        for i in range(-1, n):   # (a held worker ends within some 15 steps: from every 6th place the second half is made at each of them)
+            for j in range(max(i, 0), i + 16) if i % 6 == 5 else sorted({i, i + 1, i + 2, i + 5, n - 1}):
+                if j < i: continue
+                why = run(change, refused, i, j)[2]; runs += 1
+                if why: bad.append((i, j, why))
+        what = f'{change[0]}{" refused by the card" if refused else ""}'
+        expect(not bad, f'{what}, at every step of the worker ({runs} runs): no track is asked of the new login, {"both are downloaded" if refused or not cancels else "nothing is left"} ({len(bad)} wrong: {bad[:4]})')
+        steps = run(change, refused, inside=1 << 20)[1]
+        bad = [(i, why) for i in range(steps) for why in (run(change, refused, inside=i)[2],) if why]
+        expect(steps >= 4 and not bad, f'{what}, the worker at each of its {steps} steps: the same ({bad[:4]})')
+
+
+def login_server_tests(ctx):
+    """Another server's address (login_sweep)."""
+    login_sweep(ctx, ('sba_conf_url_set', 'http://other.example:4533'))
+
+
+def login_user_tests(ctx):
+    """Another username (login_sweep)."""
+    login_sweep(ctx, ('sba_conf_user_set', 'bob'))
+
+
+def login_password_tests(ctx):
+    """A new password alone (login_sweep): nothing is cancelled."""
+    login_sweep(ctx, ('sba_conf_password_set', 'new'), cancels=False)
+
+
+def release_tests(ctx):
+    """sba_dl_release when the held worker has ended and no other can be started: its answer says so, and the tracks wait for the next resume."""
+    expect = ctx.expect
+    T = [track(), track('tr-2', 'Song Two')]
+    for attr, bad, good in (('calloc_fail', True, False), ('thread_ok', False, True)):
+        for cancel in (False, True):
+            m = machine(); m.curl_site = server(m)
+            r, th = add(m, T[0]); add(m, T[1])
+            fn(m, 'sba_dl_hold')
+            calls = work(m, th)
+            parked = 'curl_perform' not in [c[0] for c in calls] and not fn(m, 'sba_dl_busy') and fn(m, 'sba_dl_pending') == 2
+            m.thread = None
+            setattr(m, attr, bad)
+            if cancel: m.call(PSYMS['sba_dl_cancel_all'], count=1 << 40)
+            code = m.call(PSYMS['sba_dl_release'], count=1 << 40)
+            setattr(m, attr, good)
+            parked = parked and failure(m)[0] == 0   # (told once: by the answer)
+            if cancel:
+                expect(parked and code == 0 and fn(m, 'sba_dl_pending') == 0, f'{attr}, everything cancelled meanwhile: nothing waits, so nothing is wrong ({parked}, {code})')
+                continue
+            expect(parked and code == SBA['MEM'] and [state(m, t['id'])[0] for t in T] == [DL['WAIT']] * 2, f'{attr}: SBA_MEM, and both tracks still wait ({parked}, {code})')
+            n, th = resume(m)
+            if th: work(m, th)
+            expect(n == 2 and [state(m, t['id'])[0] for t in T] == [DL['DONE']] * 2, f'{attr}: the next resume downloads both ({n})')
 
 
 def collision_tests(ctx):
@@ -1314,4 +1467,4 @@ def manifest_tests(ctx):
     expect(m.fs.get(IDX) == big, 'an oversized manifest is kept, not replaced by one row')
 
 
-SECTIONS = [queue_tests, cap_tests, transfer_tests, resume_tests, validator_tests, failure_tests, report_tests, control_tests, order_tests, sweep_tests, sweep_pair_tests, collision_tests, scan_tests, layout_tests, persist_tests, qread_tests, qlast_tests, qlist_tests, manifest_tests]
+SECTIONS = [queue_tests, cap_tests, transfer_tests, resume_tests, validator_tests, failure_tests, report_tests, control_tests, order_tests, sweep_tests, sweep_pair_tests, login_server_tests, login_user_tests, login_password_tests, release_tests, collision_tests, scan_tests, layout_tests, persist_tests, qread_tests, qlast_tests, qlist_tests, manifest_tests]

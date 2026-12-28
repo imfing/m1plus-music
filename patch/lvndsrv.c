@@ -342,10 +342,19 @@ static void lvns_fail(int code, const char *bad) {
     lvc_redraw();
 }
 
+/* Save the login. The downloads that wait are ids of the server they were asked from: another address or user cancels them, as Sign Out does (also when a later part of the save fails). The hold keeps the download worker from the new login until they are cancelled. */
 static int lvns_save(void) {
-    int rc = sba_conf_url_set(lvns_s.text[0]);
+    char url[SBA_CONF_URL], user[SBA_CONF_USER];
+    int rc;
+    snprintf(url, sizeof url, "%s", sba_url());
+    snprintf(user, sizeof user, "%s", sba_user());
+    sba_dl_hold();
+    rc = sba_conf_url_set(lvns_s.text[0]);
     if (rc == SBA_OK) rc = sba_conf_user_set(lvns_s.text[1]);
     if (rc == SBA_OK && lvns_s.text[2][0]) rc = sba_conf_password_set(lvns_s.text[2]);
+    if ((url[0] && strcmp(url, sba_url())) || (user[0] && strcmp(user, sba_user()))) sbs_dl_cancel_all();
+    if (sba_dl_release() != SBA_OK)
+        pod_toast(sbs_message(SBA_MEM, 0)); /* (told here: the pages after this one do not read sba_dl_failure) */
     return rc;
 }
 
@@ -393,7 +402,7 @@ static void lvns_sign_out(void) {
         lvc_redraw();
         return;
     }
-    sba_dl_cancel_all();
+    sbs_dl_cancel_all();
     if (playing) stop_player();
     lvh_back();
 }

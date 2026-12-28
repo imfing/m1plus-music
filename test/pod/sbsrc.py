@@ -16,7 +16,7 @@ ND = SA.ND
 LS_ALBUMS, LS_ARTISTS, LS_SONGS, LS_PLAYLISTS, LS_FAVORITES, LS_DOWNLOADED = range(6)
 F_LIST, F_RECID, F_PLAY, F_COVER, F_SECONDS, F_ROW, F_ACT, F_GEN, F_COMPLETE = (4 * i for i in range(1, 10))
 F_CAPS, F_COUNT = 48, 52   # lib_src_t.caps and .count, after queue_row (44)
-ACT_DOWNLOAD, ACT_DELETE, ACT_FAVORITE, ACT_UNFAVORITE, ACT_DOWNLOAD_ALL = 1, 2, 3, 5, 6
+ACT_DOWNLOAD, ACT_DELETE, ACT_FAVORITE, ACT_UNFAVORITE, ACT_DOWNLOAD_ALL, ACT_CANCEL_ALL_DL = 1, 2, 3, 5, 6, 7
 REC_ID, REC_NAME, REC_PATH, REC_TITLE, REC_ALBUM, REC_ARTIST, REC_META, REC_YEAR, REC_TYPE, REC_CLASS, REC_TRACK, REC_DISC, REC_CREATED = (0, 8, 0xc, 0x10, 0x14, 0x18, 0x28, 0x30, 0x34, 0x38, 0x3c, 0x40, 0x50)
 SONGS_MAX = 10000
 OPEN = PSYMS['pod_open_player']
@@ -35,6 +35,7 @@ class SM(SD.DM):
     def __init__(self):
         super().__init__()
         self.heap_cost = {}
+        self.push_left = None   # _deque_push_back copies this many more records, then has no memory (None: no limit)
 
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
@@ -53,6 +54,11 @@ class SM(SD.DM):
             self.calls.append(('add_playrecord',)); u.reg_write(UC_MIPS_REG_V0, 7); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
         if name == '_deque_push_back':
             a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
+            if getattr(self, 'push_left', None) is not None:
+                if not self.push_left:
+                    u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                    return
+                self.push_left -= 1
             rec = bytearray(bytes(u.mem_read(a1, 0x58)))
             cost = 0x58
             for off in range(4, 0x30, 4):
@@ -1034,18 +1040,29 @@ def trackcover(ctx):
     expect(n == 1 and m.word(key) == SA.fnv('al-al1_5f'), f'a playlist of songs of one album: one mosaic file, the album\'s ({n}, {m.word(key):08x})')
 
 
+def dl_setup(items, on_card=()):
+    """(machine, the page's list of these tracks), some of them on the card already."""
+    m = machine(); guard_ok(m)
+    m.install_libcstl()
+    if on_card: dl_two_tracks(m, [SD.track(i, i, 'flac') for i in on_card])
+    h = play_setup(m, items)
+    m.curl_site = SD.server(m)
+    return m, h
+
+
+def own_rows(m, h):
+    """A list with its own copies of h's records."""
+    rows = [m.alloc(REC_SIZE) for _ in m.deques[h]]
+    for new, old in zip(rows, m.deques[h]): m.u.mem_write(new, bytes(m.u.mem_read(old, REC_SIZE)))
+    return m.new_deque(rows)
+
+
 def dlalbum(ctx):
-    """Download Album (LS_ACT_DOWNLOAD_ALL, rec = the page's list): the tracks not on the card and not queued are queued in list order with one toast; the four outcomes."""
+    """Download Album / Playlist (LS_ACT_DOWNLOAD_ALL, rec = the page's list): the tracks not on the card and not queued are queued in list order with one toast; the four outcomes."""
     expect = ctx.expect
     R = SA.R
-    def setup(items, on_card=()):
-        m = machine(); guard_ok(m)
-        if on_card: dl_two_tracks(m, [SD.track(i, i, 'flac') for i in on_card])
-        h = play_setup(m, items)
-        m.curl_site = SD.server(m)
-        return m, h
     # a mixed album: d1 on the card, t3 already waiting, a DSD track included
-    m, h = setup([trk(1, id='d1', title='d1', suffix='flac'), trk(2), trk(3), trk(4), trk(5, suffix='dsf')], on_card=('d1',))
+    m, h = dl_setup([trk(1, id='d1', title='d1', suffix='flac'), trk(2), trk(3), trk(4), trk(5, suffix='dsf')], on_card=('d1',))
     m.thread = None
     expect(call(m, F_ACT, LIB, deque_row(m, h, 2), ACT_DOWNLOAD) == 0, 'a track queued on its own first')
     th = m.thread
@@ -1057,35 +1074,35 @@ def dlalbum(ctx):
     ids = [u.split('id=')[1].split('&')[0] for u in reqs]
     expect(ids == ['t3', 't2', 't4', 't5'], f'in list order after the one already waiting ({ids})')
     # one new track: the singular toast and the keep-awake timer
-    m, h = setup([trk(1), trk(2, id='d1', title='d1', suffix='flac')], on_card=('d1',))
+    m, h = dl_setup([trk(1), trk(2, id='d1', title='d1', suffix='flac')], on_card=('d1',))
     m.calls = []
     r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
     expect(r == 0 and toasts(m) == ['Downloading 1 song'] and sum(1 for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['nl_awake_tick']) == 1, f'one track: "Downloading 1 song", the keep-awake timer armed once ({toasts(m)})')
     # nothing to do
-    m, h = setup([trk(1, id='d1', title='d1', suffix='flac'), trk(2)], on_card=('d1',))
+    m, h = dl_setup([trk(1, id='d1', title='d1', suffix='flac'), trk(2)], on_card=('d1',))
     call(m, F_ACT, LIB, deque_row(m, h, 1), ACT_DOWNLOAD)
     m.calls = []
     r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
     expect(r == 0 and toasts(m) == ['Already downloaded'] and not any(c[0] == 'timer_add' for c in m.calls), f'all on the card or queued: "Already downloaded" ({toasts(m)})')
     # a guard refuses the first
-    m, h = setup([trk(1), trk(2)])
+    m, h = dl_setup([trk(1), trk(2)])
     SD.guard(m, R['NOWIFI'])
     m.calls = []
     r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
     expect(r == R['NOWIFI'] and toasts(m) == ['Connect to Wi-Fi first'] and SD.state(m, 't1')[0] == SD.DL['NONE'] and SD.state(m, 't2')[0] == SD.DL['NONE'], f'no Wi-Fi: its message, nothing queued ({toasts(m)})')
-    m, h = setup([trk(1)])
+    m, h = dl_setup([trk(1)])
     m.card_mounted = False
     m.calls = []
     r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
     expect(r == R['STORAGE'] and toasts(m) == ['Storage unavailable'], f'no card: its message ({toasts(m)})')
     # the queue fills
-    m, h = setup([trk(i) for i in range(1, 35)])
+    m, h = dl_setup([trk(i) for i in range(1, 17)])
     m.calls = []
     r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
     said = toasts(m)
-    states = [SD.state(m, f't{i}')[0] for i in range(1, 35)]
-    expect(r == 0 and said == ['Downloading 34 songs'] and states == [SD.DL['WAIT']] * 34, f'an album of 34: all of them wait ({r}, {said})')
-    m, h = setup([trk(i) for i in range(1, 5)])
+    states = [SD.state(m, f't{i}')[0] for i in range(1, 17)]
+    expect(r == 0 and said == ['Downloading 16 songs'] and states == [SD.DL['WAIT']] * 16, f'an album of 16: all of them wait ({r}, {said})')
+    m, h = dl_setup([trk(i) for i in range(1, 5)])
     m.put(SD.QUEUE, ''.join(f'i=q{k}\tt=q{k}\tx=flac\tp=\n' for k in range(1022)).encode())   # (two places left of the 1024)
     m.calls = []
     r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
@@ -1093,6 +1110,233 @@ def dlalbum(ctx):
     states = [SD.state(m, f't{i}')[0] for i in range(1, 5)]
     expect(r == R['QFULL'] and said == ['Downloading 2, queue full'] and states == [SD.DL['WAIT']] * 2 + [SD.DL['NONE']] * 2, f'a full queue: the 2 that fit wait, one toast "Downloading 2, queue full" ({r}, {said}, {states})')
     expect(call(m, F_ACT, LIB, 0, ACT_DOWNLOAD_ALL) == -1, 'no list: -1')
+    # already-downloaded / waiting tracks are skipped in memory without reading any album index (al/<id>.idx)
+    m, h = dl_setup([trk(1, id='d1', title='d1', album_id='al1'), trk(2, album_id='al1')], on_card=('d1',))
+    call(m, F_ACT, LIB, deque_row(m, h, 1), ACT_DOWNLOAD)
+    m.calls = []
+    r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    al_opens = [c for c in m.calls if c[0] == 'open' and '/al/' in c[1]]
+    expect(r == 0 and toasts(m) == ['Already downloaded'] and not al_opens,
+           f'already downloaded/queued skips al/<id>.idx reads ({al_opens}, {toasts(m)})')
+
+
+def dl_states(m, n): return [SD.state(m, f't{i}')[0] for i in range(1, n + 1)]
+
+
+def dl_tick(m):
+    """One UI tick of the running batch: (its answer, the toasts)."""
+    m.calls = []
+    rc = m.call(PSYMS['nl_dl_tick'], a0=0, count=1 << 30)
+    return rc, toasts(m)
+
+
+def dl_rest(m):
+    """The batch's ticks to its end: the answer and the toasts of the last."""
+    for _ in range(200):
+        last = dl_tick(m)
+        if last[0] == O['RET_OK']: break
+    return last
+
+
+def dlbatch(ctx):
+    """A list of more than NL_DL_STEP tracks: the rest is queued on the UI ticks, with one toast at the end."""
+    expect = ctx.expect
+    R = SA.R
+    WAIT, NONE = SD.DL['WAIT'], SD.DL['NONE']
+    # the first 16 on the tap, the rest across UI ticks on an owned copy, one toast at the end
+    m, h = dl_setup([trk(i) for i in range(1, 37)])
+    m.calls = []
+    r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    dl_timers = [c for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['nl_dl_tick']]
+    said = toasts(m)
+    m.deques.pop(h, None)   # caller page closes/refreshes while batch runs
+    expect(r == 0 and not said and len(dl_timers) == 1 and dl_states(m, 36) == [WAIT] * 16 + [NONE] * 20, f'36 tracks: 16 on the tap, 20 left, no toast yet ({r}, {said}, {len(dl_timers)})')
+    rc = dl_tick(m)
+    expect(rc == (O['RET_REPEAT'], []) and dl_states(m, 36) == [WAIT] * 32 + [NONE] * 4, f'the first tick queues 16 more and repeats ({rc})')
+    rc = dl_tick(m)
+    expect(rc == (O['RET_OK'], ['Downloading 36 songs']) and dl_states(m, 36) == [WAIT] * 36, f'the last tick queues the 4 left, with one toast ({rc})')
+    # queue fills on a deferred tick: stops cleanly and reports the total queued across ticks
+    m, h = dl_setup([trk(i) for i in range(1, 31)])
+    m.put(SD.QUEUE, ''.join(f'i=q{k}\tt=q{k}\tx=flac\tp=\n' for k in range(1003)).encode())   # 21 slots left
+    m.calls = []
+    r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    expect(r == 0 and not toasts(m), f'21 slots left: the first 16 queue, the rest is deferred ({r}, {toasts(m)})')
+    rc = dl_tick(m)
+    expect(rc == (O['RET_OK'], ['Downloading 21, queue full']) and dl_states(m, 30) == [WAIT] * 21 + [NONE] * 9, f'a tick that fills the queue says how many fit ({rc})')
+    # mid-batch refusal (e.g. Wi-Fi drops on a deferred tick) stops and shows the refusal reason
+    m, h = dl_setup([trk(i) for i in range(1, 31)])
+    call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    SD.guard(m, R['NOWIFI'])
+    rc = dl_tick(m)
+    expect(rc == (O['RET_OK'], ['Connect to Wi-Fi first']), f'mid-batch Wi-Fi loss reports refusal instead of misleading success ({rc})')
+
+
+def dlcost(ctx):
+    """What one tap may do on a long list: album files read, records copied."""
+    expect = ctx.expect
+    def pushes(m): return sum(c[0] == '_deque_push_back' for c in m.calls)
+    def reads(m): return sum(c[0] == 'open' and '/al/' in c[1] for c in m.calls)
+    for size, want in ((1, 16), (12, 2)):   # (tracks of one album in a row)
+        m, h = dl_setup([trk(i, album_id=f'al{(i - 1) // size}') for i in range(1, 61)])
+        for a in range((60 + size - 1) // size):
+            seed(m, f'al/al{a}.idx', 'track', [trk(i, album_id=f'al{a}') for i in range(a * size + 1, min(60, a * size + size) + 1)])
+        m.calls = []
+        call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+        expect(reads(m) == want and pushes(m) == 44, f'{size} of an album in a row: the 16 tracks of a tap read {want} album files ({reads(m)}, {pushes(m)})')
+        page = own_rows(m, h)
+        for _ in range(3):
+            m.calls, heap = [], m.heap
+            r = call(m, F_ACT, LIB, page, ACT_DOWNLOAD_ALL)
+            expect(r == 0 and not pushes(m) and not reads(m) and m.heap == heap, f'the same list again: nothing is copied or read ({r}, {pushes(m)}, {reads(m)}, {m.heap - heap})')
+        rc = dl_rest(m)
+        expect(rc == (O['RET_OK'], ['Downloading 60 songs']) and dl_states(m, 60) == [SD.DL['WAIT']] * 60, f'and all 60 are queued once ({rc})')
+    # more tracks than the download queue has places: the copy stops there, and the toast says the queue is full
+    m, h = dl_setup([trk(i) for i in range(1, 1101)])
+    m.calls = []
+    call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    n = pushes(m)
+    m.calls = []
+    call(m, F_ACT, LIB, own_rows(m, h), ACT_DOWNLOAD_ALL)
+    again, rc = pushes(m), dl_rest(m)
+    expect(n == 1024 and again == 0 and rc == (O['RET_OK'], ['Downloading 1024, queue full']), f'1100 tracks: 1024 copies at the most, however often it is tapped ({n}, {again}, {rc})')
+    # the queue empties while the batch runs: the tracks that were left out are still told
+    m, h = dl_setup([trk(i) for i in range(1, 1101)])
+    call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    m.call(PSYMS['sba_dl_cancel_all'], count=1 << 40)
+    rc = dl_rest(m)
+    expect(rc[0] == O['RET_OK'] and rc[1] == ['Downloading 1040, queue full'], f'places came free meanwhile: the 60 left out are not dropped in silence ({rc})')
+
+
+def dlrepeat(ctx):
+    """A playlist that has its songs more than once: each is held and queued once, and the copies take no places."""
+    expect = ctx.expect
+    songs = [*range(1, 529)] + [*range(17, 529)] + [529]
+    m, h = dl_setup([trk(i) for i in songs])
+    m.calls = []
+    call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    n = sum(c[0] == '_deque_push_back' for c in m.calls)
+    rc = dl_rest(m)
+    expect(n == 513 and rc == (O['RET_OK'], ['Downloading 529 songs']) and dl_states(m, 529) == [SD.DL['WAIT']] * 529, f'{len(songs)} rows of 529 songs: all 529 are queued, none is copied twice ({n}, {rc})')
+
+
+def dlheld(ctx):
+    """The records a running batch holds: never more than the download queue has places, those already queued or cancelled given back when more join."""
+    expect = ctx.expect
+    def add(m, items): call(m, F_ACT, LIB, m.new_deque(items), ACT_DOWNLOAD_ALL)
+
+    def start(m, items):
+        """Download All on these records; the batch's list."""
+        m.calls = []
+        add(m, items)
+        return m.deques[next(c[1] for c in m.calls if c[0] == '_deque_push_back')]
+    def ids(m, held): return [rec(m, r)['path'] for r in held]
+    for bound in (True, False):   # (False: libcstl is not the pinned one, nothing can be popped)
+        m, h = dl_setup([trk(i) for i in range(1, 1101)])
+        m.install_libcstl(bound)
+        every = list(m.deques[h])
+        held = start(m, every[:1040])
+        sizes = [len(held)]
+        for k in range(3):
+            dl_tick(m)
+            add(m, every[1040 + 16 * k:1056 + 16 * k])
+            sizes.append(len(held))
+        want = [f'nd://t{i}' for i in range(65, 1089)]
+        expect(sizes == [1024] * 4 and (not bound or ids(m, held) == want), f'16 more after each tick, {"popped" if bound else "no pop"}: 1024 records at the most, in order ({sizes})')
+        rc = dl_rest(m)
+        expect(rc[0] == O['RET_OK'] and dl_states(m, 1024) == [SD.DL['WAIT']] * 1024, f'the queue takes its 1024 ({rc})')
+    # a full batch: one of its tracks cancelled gives its place back, to itself or to another
+    for again in (1000, 1041):
+        m, h = dl_setup([trk(i) for i in range(1, 1042)])
+        every = list(m.deques[h])
+        held = start(m, every[:1040])
+        row = m.new_deque([every[999]])
+        r = (call(m, F_ACT, LIB, deque_row(m, row, 0), ACT_DOWNLOAD), call(m, F_ACT, LIB, deque_row(m, row, 0), ACT_CANCEL_DL))
+        add(m, [every[again - 1]])
+        want = [f'nd://t{i}' for i in range(17, 1041) if i != 1000] + [f'nd://t{again}']
+        expect(r == (0, 0) and len(held) == 1024 and ids(m, held) == want, f'the cancelled track\'s place is free for t{again} ({r}, {len(held)}, {ids(m, held)[-1]})')
+
+
+def dljoin(ctx):
+    """While a batch runs: Clear, another Download All, and Cancel Download on one track."""
+    expect = ctx.expect
+    WAIT, NONE = SD.DL['WAIT'], SD.DL['NONE']
+    # Cancel All while a batch is deferred stops the batch timer and emits no toast
+    m, h = dl_setup([trk(i) for i in range(1, 51)])
+    call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+    m.calls = []
+    call(m, F_ACT, LIB, 0, ACT_CANCEL_ALL_DL)
+    stopped = any(c[0] == 'timer_remove' for c in m.calls)
+    rc = dl_tick(m)
+    expect(stopped and rc == (O['RET_OK'], []), f'Clear cancels deferred download batch cleanly ({stopped}, {rc})')
+    # starting download B while A is mid-batch appends B without dropping A and reports combined count
+    m = machine(); guard_ok(m)
+    seed(m, 'al/al1.idx', 'track', [trk(i, album_id='al1') for i in range(1, 27)])
+    seed(m, 'al/al2.idx', 'track', [trk(i, album_id='al2') for i in range(101, 111)])
+    ah = albums_rows(m, [alb(1), alb(2)])
+    ha = listing(m, LS_SONGS, deque_row(m, ah, 0))[0]
+    hb = listing(m, LS_SONGS, deque_row(m, ah, 1))[0]
+    m.curl_site = SD.server(m)
+    call(m, F_ACT, LIB, ha, ACT_DOWNLOAD_ALL)
+    m.calls = []
+    rb = call(m, F_ACT, LIB, hb, ACT_DOWNLOAD_ALL)
+    expect(rb == 0 and not toasts(m) and not any(c[0] == 'timer_remove' for c in m.calls), f'downloading B while A is deferred appends without restarting timer ({rb}, {toasts(m)})')
+    rc = dl_tick(m)
+    expect(rc == (O['RET_REPEAT'], []), f'first tick queues A\'s 10 + 6 of B ({rc})')
+    rc = dl_tick(m)
+    expect(rc == (O['RET_OK'], ['Downloading 36 songs']) and all(SD.state(m, f't{i}')[0] == WAIT for i in (*range(1, 27), *range(101, 111))), f'both A and B finish with combined toast ({rc})')
+    # a track of the batch downloaded and cancelled on its own stays cancelled; Download on the list takes it in again
+    for again in (False, True):
+        m, h = dl_setup([trk(i) for i in range(1, 51)])
+        call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+        page = own_rows(m, h)   # (the harness's push shares the record, the player's copies it)
+        row = deque_row(m, page, 44)
+        r = (call(m, F_ACT, LIB, row, ACT_DOWNLOAD), call(m, F_ACT, LIB, row, ACT_CANCEL_DL))
+        if again: call(m, F_ACT, LIB, page, ACT_DOWNLOAD_ALL)
+        rc = dl_rest(m)
+        want = [WAIT] * 44 + [WAIT if again else NONE] + [WAIT] * 5
+        expect(r == (0, 0) and rc[0] == O['RET_OK'] and dl_states(m, 50) == want, f'Cancel Download on a track the batch still holds: {"asked for again, it is queued" if again else "it is not queued"} ({r}, {rc})')
+
+
+def dlmemory(ctx):
+    """No memory, or no timer, for the rest of a long list."""
+    expect = ctx.expect
+    R = SA.R
+    WAIT, NONE = SD.DL['WAIT'], SD.DL['NONE']
+    # no memory for the rest of the list, or no timer for it: the first 16 wait and the toast says why the others do not
+    for attr in ('deque_fail', 'timer_fail'):
+        m, h = dl_setup([trk(i) for i in range(1, 31)])
+        setattr(m, attr, True)
+        m.calls = []
+        r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+        said = toasts(m)
+        expect(r == R['MEM'] and said == ['Not enough memory'] and dl_states(m, 30) == [WAIT] * 16 + [NONE] * 14, f'{attr}: the 14 tracks left are not dropped in silence ({r}, {said})')
+        setattr(m, attr, False)
+        m.calls = []
+        r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+        expect(r == 0 and toasts(m) == ['Downloading 14 songs'], f'{attr}: a second tap queues the 14 ({r}, {toasts(m)})')
+    # memory that runs out while the rest is copied, on the first tap and on one that joins a running batch: what was copied is queued, then the same message
+    for joins in (0, 1):
+        m, h = dl_setup([trk(i) for i in range(1, 61)])
+        if joins:
+            part = m.new_deque(m.deques[h][:30])
+            call(m, F_ACT, LIB, part, ACT_DOWNLOAD_ALL)
+        m.push_left = 5
+        m.calls = []
+        r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+        expect(r == 0 and not toasts(m), f'a short copy still defers ({joins}, {r}, {toasts(m)})')
+        rc = dl_rest(m)
+        n = dl_states(m, 60).count(WAIT)
+        expect(rc == (O['RET_OK'], ['Not enough memory']) and n == (35 if joins else 21), f'a short copy ends with its message ({joins}, {rc}, {n})')
+    # no memory for the set of the batch's ids, on the first tap and on one that joins
+    for joins in (0, 1):
+        m, h = dl_setup([trk(i) for i in range(1, 61)])
+        if joins: call(m, F_ACT, LIB, m.new_deque(m.deques[h][:30]), ACT_DOWNLOAD_ALL)
+        m.calloc_fail_size = 4096
+        m.calls = []
+        r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
+        said = dl_rest(m)[1] if joins else toasts(m)
+        n = dl_states(m, 60).count(WAIT)
+        expect(r == (0 if joins else R['MEM']) and said == ['Not enough memory'] and n == (30 if joins else 16), f'no set of ids: nothing more is copied, and it is said ({joins}, {r}, {said}, {n})')
 
 
 def scrobble(ctx):
@@ -1185,7 +1429,7 @@ def playrecord(ctx):
     expect(run('http://nd.example:4533/rest/stream.view?id=t1', kill=True) == 1, '/mnt/mmc/m1plus-off: stock\'s call whatever plays')
 
 
-SECTIONS = [lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, playrecord]
+SECTIONS = [lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, dlbatch, dlcost, dlrepeat, dlheld, dljoin, dlmemory, playrecord]
 
 
 def run(ctx):

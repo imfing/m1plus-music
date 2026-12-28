@@ -22,8 +22,6 @@
 
 #define SBA_SLOTS SBA_QMAX
 #define SBA_STATS 48
-#define SBA_CONF_URL 256
-#define SBA_CONF_USER 64
 #define SBA_CONF_PASS 128
 #define SBA_CONF_MAX 500
 #define SBA_PATH 192

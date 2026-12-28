@@ -83,10 +83,21 @@ static struct {
     sbd_ent_t *ix;
     int nix, capix;
     char al_id[SBA_ID], al_artist[SBA_TEXT]; /* the worker's last album artist lookup */
+    /* The saved login, under the lock: held while the UI thread changes it (no track is taken); login counts the changes; parked: the worker left a waiting track for the hold's end. */
+    int held, parked;
+    unsigned login;
 } sbd __attribute__((section(".scratch")));
 
 static void sbd_lock(void) { m1_job_lock(&sbd.job); }
 static void sbd_unlock(void) { m1_job_unlock(&sbd.job); }
+/* 1 when the saved login was changed (or is being changed) since the worker took its track with `login`. */
+static int sbd_login_moved(unsigned login) {
+    int moved;
+    sbd_lock();
+    moved = sbd.login != login;
+    sbd_unlock();
+    return moved;
+}
 static void sbd_mf_lock(void) {
     while (__sync_lock_test_and_set(&sbd.mf, 1)) usleep(1000);
 }
@@ -1010,8 +1021,11 @@ static int sbd_http_code(const sbn_sink_t *s, unsigned free_kb_known, unsigned f
     return SBA_NET;
 }
 
-/* One track to the card. Returns SBA_OK, SBA_CANCELLED or the failure; *size the file's bytes. */
-static int sbd_run(const sba_track_t *t, char *file, unsigned *size) {
+#define SBD_AGAIN (-1)
+
+/* One track to the card. Returns SBA_OK, SBA_CANCELLED or the failure; *size the file's bytes. login: sbd.login when the track was taken. When it has moved, the login read here may
+ * not be the one the track was asked for: SBD_AGAIN, and nothing was sent. */
+static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned login) {
     sbn_server_t srv;
     char base[SBA_URL], user[SBA_TEXT], auth[SBA_TEXT], url[SBA_URL + 128], part[SBD_PATH + 8], final[SBD_PATH],
         dir[SBD_PATH], owner[SBA_ID], identity[SBN_IDENTITY];
@@ -1021,8 +1035,9 @@ static int sbd_run(const sba_track_t *t, char *file, unsigned *size) {
     int v, g, ok, resumable = -1, rc, code;
     sbn_sink_t *sink;
     g = sba_guard();
+    if (!g && sba_net_open(base, sizeof base, user, sizeof user, auth, sizeof auth) != SBA_OK) g = SBA_NOCONF;
+    if (sbd_login_moved(login)) return SBD_AGAIN;
     if (g) return g;
-    if (sba_net_open(base, sizeof base, user, sizeof user, auth, sizeof auth) != SBA_OK) return SBA_NOCONF;
     if (!m1_card_mounted() || !m1_free_kb("/mnt/mmc", &kb)) return SBA_STORAGE;
     artist = sbd_artist(t);
     /* the name: a free one, or the one an earlier download of this track left (the file is never overwritten) */
@@ -1088,7 +1103,7 @@ static void sbd_scan(char *dir) {
 }
 
 /* The worker: the messages, then the oldest waiting track while fetching is on; with neither, the last folder's scan and the queue file's tidy, and it ends when the box is still
- * empty (m1_job_end: a post that follows starts a new one). */
+ * empty (m1_job_end: a post that follows starts a new one). While the login is held no track is taken: the worker ends, and sba_dl_release starts it again. */
 static void *sbd_main(void *arg) {
     char scan[SBD_PATH], dir[SBD_PATH], file[SBD_FILE], id[SBA_ID];
     sba_track_t *t = (sba_track_t *)calloc(1, sizeof *t);
@@ -1098,11 +1113,17 @@ static void *sbd_main(void *arg) {
     sbd_ensure();
     for (;;) {
         int i, best = -1, code, pause;
-        unsigned size = 0;
+        unsigned size = 0, login;
         sbd_drain();
         sbd_lock();
+        if (sbd.job.head) { /* came since: applied before a track is taken (a changed login's cancel-all) */
+            sbd_unlock();
+            continue;
+        }
+        login = sbd.login;
         for (i = 0; sbd.go && sbd.q && i < SBA_DLMAX; ++i)
             if (sbd.q[i].state == SBA_DL_WAIT && (best < 0 || (int)(sbd.q[i].seq - sbd.q[best].seq) < 0)) best = i;
+        if (best >= 0 && sbd.held) sbd.parked = 1, best = -1;
         if (best >= 0) {
             sbd.q[best].state = SBA_DL_ACTIVE;
             sbd.q[best].code = 0;
@@ -1133,9 +1154,20 @@ static void *sbd_main(void *arg) {
             code = SBA_MEM;
         else {
             int row = sbd_q_row(id, t);
-            code = row < 0 ? SBA_STORAGE
-                   : !row ? SBA_PARSE
-                          : sbd_run(t, file, &size); /* (SBA_STORAGE stops the fetching and keeps the row: sbd_later) */
+            if (row > 0)
+                code = sbd_run(t, file, &size, login);
+            else if (sbd_login_moved(login))
+                code = SBD_AGAIN; /* (another server's cache clear takes dlq.idx too) */
+            else
+                code = row < 0 ? SBA_STORAGE
+                               : SBA_PARSE; /* (SBA_STORAGE stops the fetching and keeps the row: sbd_later) */
+        }
+        if (code == SBD_AGAIN) { /* it waits at its place; the box says whether it is still wanted */
+            sbd_lock();
+            sbd.q[best].state = SBA_DL_WAIT;
+            sbd_unlock();
+            sbd_bump();
+            continue;
         }
         if (code == SBA_OK) {
             char *row = (char *)calloc(SBD_LINE, 1);
@@ -1312,6 +1344,24 @@ void sba_dl_cancel_all(void) {
         if (m1_job_post(&sbd.job, &sbd.all, sbd_main) != 0) sbd_do_cancel_all(); /* (no thread: no worker runs) */
     }
     sbd_bump();
+}
+
+void sba_dl_hold(void) {
+    sbd_lock();
+    sbd.held = 1;
+    ++sbd.login;
+    sbd_unlock();
+}
+
+int sba_dl_release(void) {
+    int parked;
+    sbd_lock();
+    parked = sbd.parked;
+    sbd.held = sbd.parked = 0;
+    sbd_unlock();
+    if (parked && sbd_post(SBD_OP_GO, (const char *)0, (const sba_track_t *)0) != SBA_OK && sba_dl_pending())
+        return SBA_MEM; /* (the tracks wait for the next sba_dl_resume) */
+    return SBA_OK;
 }
 
 int sba_dl_failure(int *status) {
