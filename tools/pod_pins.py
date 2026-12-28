@@ -1728,6 +1728,16 @@ TAPWAKE_PINS = (   # (address, stock word, what it proves)
     (0x658588, 0x3c1c003b, 'idle_queue prologue (1/3)'), (0x65858c, 0x279cffc8, 'idle_queue prologue (2/3)'), (0x658590, 0x0399e021, 'idle_queue prologue (3/3)'), (0x65859c, 0x1000ffe4, 'idle_queue: b idle_queue_ex'),
 )
 
+# Swipe Up for Home (patch/keyspower.c kp_home_boot, docs/modules/keyspower.md "Swipe Up for Home"): the word the two stock handlers test, their events, and the emitter's order (the last handler added runs first).
+HOMESWIPE_PINS = (   # (address, stock word, what it proves)
+    (0x4cd88c, 0x8f82b35c, 'on_wm_before_tsmove_fun: lw v0, GOT beforechild_pressdown_y (0xa0a148)'), (0x4cd898, 0x284201c2, 'on_wm_before_tsmove_fun: slti v0, v0, 450 (450 or more answers RET_STOP)'),
+    (0x4cd94c, 0x8f83b35c, 'on_wm_before_tsup_fun: lw v1, GOT beforechild_pressdown_y'), (0x4cd954, 0x288201c2, 'on_wm_before_tsup_fun: slti v0, a0, 450 (less never goes Home)'),
+    (0x536bf4, 0x24050102, 'home_page_init: widget_on(wm, 0x102 POINTER_MOVE_BEFORE, ...) (1/2)'), (0x536bfc, 0x8f86c210, 'home_page_init: ... handler on_wm_before_tsmove_fun (2/2)'),
+    (0x536c2c, 0x24050104, 'home_page_init: widget_on(wm, 0x104 POINTER_UP_BEFORE, ...) (1/2)'), (0x536c30, 0x8f86c218, 'home_page_init: ... handler on_wm_before_tsup_fun (2/2)'),
+    (0x6f8868, 0x8e030000, 'emitter_on_with_tag: lw v1, (s0): the list head'), (0x6f886c, 0xac430020, 'emitter_on_with_tag: sw v1, 0x20(v0): the new item\'s next is the old head'),
+    (0x6f8870, 0xae020000, 'emitter_on_with_tag: sw v0, (s0): the new item is the head'),
+)
+
 # Hold to Seek (patch/keyspower.c kp_seek_boot, docs/modules/keyspower.md "Hold to Seek"): AWTK key event ids in widget_on_keydown / widget_on_keyup and playing_page's long-press flag byte (0xa0b6b0).
 HOLDSEEK_PINS = (   # (address, stock word, what it proves)
     (0x674b74, 0x2403010f, 'widget_on_keydown: EVT_KEY_DOWN = 0x10f'),

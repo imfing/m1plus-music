@@ -233,12 +233,12 @@ def settings_tests(ctx):
            'Settings > Buttons & Power: after Appearance, opens our page')
     expect(P.PAGES[P.KEYSPOWER_PAGE_INDEX] is K and P.PAGES[P.KEYLOCK_PAGE_INDEX] is L and P.PAGES[P.TAPWAKE_PAGE_INDEX] is T and P.PAGES[P.SHUTDOWN_PAGE_INDEX] is S
            and (K.key, K.title, L.key, L.title, T.key, T.title, S.key, S.title) == ('m1plus_keyspower', 'Buttons & Power', 'm1plus_keylock', 'Button Lock', 'm1plus_tapwake', 'Tap to Wake', 'm1plus_shutdown', 'Auto-Shutdown'), 'the four pages')
-    expect([(r.label, r.action, r.arg) for r in K.rows] == [('Button Lock', P.ACT_KEYLOCK, P.KEYLOCK_PAGE_INDEX), ('Tap to Wake', P.ACT_TAPWAKE, P.TAPWAKE_PAGE_INDEX), ('Swap Prev / Next', P.ACT_SWAPKEYS, 0), ('Hold to Seek', P.ACT_SEEKKEYS, 0), ('Tap for Volume', P.ACT_VOLTAP, 0), ('Auto-Standby', P.ACT_STANDBY, 0),
-                                                           ('Auto-Shutdown', P.ACT_SHUTDOWN, P.SHUTDOWN_PAGE_INDEX), ('Car Mode', P.ACT_CARMODE, 0)] and [P.row_kind(r) for r in K.rows] == ['value', 'value', 'switch', 'switch', 'switch', 'switch', 'value', 'switch'], 'the page\'s rows and their kinds')
+    expect([(r.label, r.action, r.arg) for r in K.rows] == [('Button Lock', P.ACT_KEYLOCK, P.KEYLOCK_PAGE_INDEX), ('Tap to Wake', P.ACT_TAPWAKE, P.TAPWAKE_PAGE_INDEX), ('Swap Prev / Next', P.ACT_SWAPKEYS, 0), ('Hold to Seek', P.ACT_SEEKKEYS, 0), ('Tap for Volume', P.ACT_VOLTAP, 0), ('Swipe Up for Home', P.ACT_HOMESWIPE, 0), ('Auto-Standby', P.ACT_STANDBY, 0),
+                                                           ('Auto-Shutdown', P.ACT_SHUTDOWN, P.SHUTDOWN_PAGE_INDEX), ('Car Mode', P.ACT_CARMODE, 0)] and [P.row_kind(r) for r in K.rows] == ['value', 'value', 'switch', 'switch', 'switch', 'switch', 'switch', 'value', 'switch'], 'the page\'s rows and their kinds')
     kl = [x.label if isinstance(x, P.Row) else x.text if isinstance(x, P.Note) else x for x in K.layout]
-    expect(kl == ['Button Lock', 'Only effective when the screen is off', 'Tap to Wake', P.GAP, 'Swap Prev / Next', 'Next moves to the upper button', P.GAP, 'Hold to Seek', 'Hold prev/next to seek anywhere, including screen off', P.GAP, 'Tap for Volume', 'Tapping the top of the screen opens the Volume page', P.GAP, 'Auto-Standby', 'Auto-Shutdown', 'Only one of Auto-Standby and Auto-Shutdown is on at a time', P.GAP,
+    expect(kl == ['Button Lock', 'Only effective when the screen is off', 'Tap to Wake', P.GAP, 'Swap Prev / Next', 'Next moves to the upper button', P.GAP, 'Hold to Seek', 'Hold prev/next to seek anywhere, including screen off', P.GAP, 'Tap for Volume', 'Tapping the top of the screen opens the Volume page', P.GAP, 'Swipe Up for Home', 'Swiping up from the bottom of the screen goes to Home', P.GAP, 'Auto-Standby', 'Auto-Shutdown', 'Only one of Auto-Standby and Auto-Shutdown is on at a time', P.GAP,
                  'Car Mode', 'Resumes the last track at start. Auto-Standby, Auto-Shutdown and USB connections are ignored.'],
-           f'seven cards: Button Lock with its note; Tap to Wake; Swap Prev / Next with its note; Hold to Seek with its note; Tap for Volume with its note; Auto-Standby + Auto-Shutdown with its note; Car Mode with its note ({kl})')
+           f'eight cards: Button Lock with its note; Tap to Wake; Swap Prev / Next with its note; Hold to Seek with its note; Tap for Volume with its note; Swipe Up for Home with its note; Auto-Standby + Auto-Shutdown with its note; Car Mode with its note ({kl})')
     expect([(r.label, r.action, r.arg) for r in L.rows] == [('Off', P.ACT_KEYLOCKSET, 0), ('Lock Volume Only', P.ACT_KEYLOCKSET, 1), ('Lock Buttons Only', P.ACT_KEYLOCKSET, 2), ('Lock Volume & Buttons', P.ACT_KEYLOCKSET, 3)]
            and all(P.row_kind(r) == 'check' for r in L.rows) and [x.text for x in L.layout if isinstance(x, P.Note)] == ['Only effective when the screen is off'] and P.KEYLOCK_VALUES == ('Off', 'Volume', 'Buttons', 'Both'),
            'the Button Lock picker: Off and stock\'s three modes in stock\'s numbers, the note repeated')
@@ -747,4 +747,61 @@ def hold_seek_tests(ctx):
            'Buttons & Power has Hold to Seek, saved in buttons-seek and listed on Settings Files')
 
 
-SECTIONS = [lock_tests, tap_tests, power_tests, settings_tests, car_tests, swap_tests, double_tap_tests, hold_seek_tests]
+def home_swipe_tests(ctx):
+    """Swipe Up for Home: stock's own before-children handlers run on a press at the bottom edge, ours before them as the emitter orders them."""
+    import struct
+    expect, P = ctx.expect, pod_pages
+    FILE = '/mnt/data/m1plus/home-swipe'
+    S_DOWN, S_MOVE, S_UP = 0x4cd8a8, 0x4cd880, 0x4cd8fc   # on_wm_before_tsdown_fun, _tsmove_fun, _tsup_fun
+    MOVE, UP = O['EVT_POINTER_MOVE_BEFORE'], O['EVT_POINTER_UP_BEFORE']
+    RET_OK, RET_STOP = 0, 11
+    stock_demo, built = stock_demo_bytes(), built_demo_bytes()
+    w = lambda b, a: struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
+    expect(all(w(stock_demo, a) == old and w(built, a) == old for a, old, _ in pod.HOMESWIPE_PINS), 'the HOMESWIPE_PINS match stock and stay untouched')
+
+    class HM(Machine):
+        def _hook(self, u, address, size, user_data):
+            if self.handlers.get(address) != 'navigator_back_to_home': return super()._hook(u, address, size, user_data)
+            self.calls.append(('navigator_back_to_home',))
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+
+    def boot(fs=None):
+        m = HM(); m.fs.update(fs or {})
+        for a in (0xa0a100, 0xa0b470, 0xa0a0fc): m.setword(a, 0)   # the stock handlers' other gates: open
+        m.call(PSYMS['kp_home_boot'], count=400000)
+        return m
+
+    def ev(m, y):
+        e = m.alloc(0x30); m.setword(e + O['PE_Y'], y)
+        return e
+
+    def swipe(m, y0, y1, move=True):
+        """(the children get the move, went Home): each event goes to our handler, then to stock's, until one stops it. Without move the lift comes right after the press."""
+        m.call(S_DOWN, a0=0, a1=ev(m, y0))
+        out, m.opens = [], 0
+        for etype, stock in ((MOVE, S_MOVE), (UP, S_UP))[not move:]:
+            fn, c = m.bound[(m.wm, etype)]
+            r = m.call(fn, a0=c, a1=ev(m, y1), count=400000); m.opens += m.names().count('open')
+            out.append(r if r == RET_STOP else m.call(stock, a0=0, a1=ev(m, y1), count=400000))
+        return move and out[0] == RET_OK, 'navigator_back_to_home' in m.names()
+
+    for fs in ({}, {FILE: b'1\n'}, {FILE: b'x'}):
+        m = boot(fs)
+        expect([swipe(m, 470, y) for y in (300, 419, 420)] == [(False, True), (False, True), (False, False)], f'on ({fs}): stock, the moves are held back; a lift 51 px higher goes Home, 50 px does not')
+        expect([swipe(m, 470, y, move=False) for y in (419, 420)] == [(False, True), (False, False)], f'on ({fs}): the same with no move before the lift')
+    m = boot({FILE: b'0\n'})
+    expect(swipe(m, 450, 300) == (True, False) and m.opens == 1, 'off: the page gets the moves and the lift stays on it')
+    expect(swipe(m, 479, 300) == (True, False) and m.opens == 0, 'the file is read once')
+    m = boot({FILE: b'0\n'})
+    expect(swipe(m, 470, 300, move=False) == (False, False) and m.opens == 1 and m.word(pod.DATA['BEFORE_PRESS_Y'][0]) == 0, 'off, no move before the lift: the release handler alone clears the press and nothing goes Home')
+    for f in ({}, {FILE: b'0\n'}):
+        expect(swipe(boot(f), 449, 100) == (True, False), 'a press above the edge is the page\'s either way')
+    m = boot()
+    expect(m.call(PSYMS['kp_home_on']) == 1 and m.call(PSYMS['kp_home_toggle'], count=4000000) == 0 and m.fs[FILE] == b'0\n' and swipe(m, 470, 300) == (True, False)
+           and m.call(PSYMS['kp_home_toggle'], count=4000000) == 1 and m.fs[FILE] == b'1\n' and swipe(m, 470, 300) == (False, True), 'on by default; the toggle saves it and works at once')
+    m.calls = []; m.call(PSYMS['kp_home_boot'], count=400000)
+    expect('widget_on' not in m.names(), 'kp_home_boot binds only once')
+    expect(P.ACT_HOMESWIPE in P.SWITCH_ACTIONS and 'home-swipe' in P.SETTING_FILES, 'a switch row, its file listed on Settings Files')
+
+
+SECTIONS = [lock_tests, tap_tests, power_tests, settings_tests, car_tests, swap_tests, double_tap_tests, hold_seek_tests, home_swipe_tests]

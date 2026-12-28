@@ -156,7 +156,7 @@ not drawn and takes no touch.
   child: `on_wm_before_tsdown_fun` (`0x4cd8a8`) stores the press's y in
   `beforechild_pressdown_y` (`0xa0a148`, `BEFORE_PRESS_Y`); while that is 450 or more
   `on_wm_before_tsmove_fun` (`0x4cd880`) answers `RET_STOP` to every move, so no child sees one;
-  `on_wm_before_tsup_fun` (`0x4cd8fc`) goes Home for a release 50 px or more above such a press.
+  `on_wm_before_tsup_fun` (`0x4cd8fc`) goes Home for a release more than 50 px above such a press.
   A press the scrubber takes clears `BEFORE_PRESS_Y` (`lcf_touch_hint`), so
   its moves come and its release is no Home swipe. A page with no scrubber shown takes no press, and
   the Home swipe works there as in stock. In landscape the band's logical x from 370 is in that zone.

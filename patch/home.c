@@ -444,6 +444,7 @@ void home_boot(void *win) {
         widget_on(win, EVT_WINDOW_TO_FG, hm_fg, win);
         fr_boot(); /* the UI language's CJK forms, before the first frame; a mismatch leaves the font as it is */
         kp_seek_boot(); /* global prev/next hold-to-seek (docs/modules/keyspower.md "Hold to Seek") */
+        kp_home_boot(); /* the switch for stock's swipe up to Home (docs/modules/keyspower.md "Swipe Up for Home") */
         hm_swap_player(win);
         if (hs.start) {
             hm_grid(0); /* no grid flash behind the menu */

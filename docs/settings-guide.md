@@ -185,7 +185,8 @@ key-lock tile. **Tap to Wake** lets you choose **Off**, **Single Tap** (stock ha
 Next** makes the upper track button skip forward and the lower one go back; Bluetooth controls are
 unchanged. **Hold to Seek** lets you fast-forward or rewind by holding the previous or next button
 while music plays, including on the Lock Screen, Idle Display and with the screen off (respecting Button Lock); it is on by default. It does not apply to Internet Radio, DLNA, Bluetooth receiver mode or Wi-Fi Transfer. **Tap for Volume** turns off the status bar tap that opens Volume, if you keep hitting it by
-mistake; the volume keys still work. **Auto-Shutdown** turns the player off after 1, 3, 5, 10, 20,
+mistake; the volume keys still work. **Swipe Up for Home** turns off the swipe up from the bottom edge that goes to Home, if it
+gets in the way of scrolling; use the back button instead. **Auto-Shutdown** turns the player off after 1, 3, 5, 10, 20,
 30 or 60 minutes without playback or input. Auto-Standby and Auto-Shutdown cannot both be on. **Car Mode** resumes the last track at start, disables those
 automatic power options and ignores USB connections.
 

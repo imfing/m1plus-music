@@ -530,3 +530,37 @@ void kp_seek_boot(void) {
     widget_on(wm, EVT_KEY_LONG_PRESS, kp_seek_key_long, (void *)0);
     widget_on(wm, EVT_KEY_UP_BEFORE, kp_seek_key_up, (void *)0);
 }
+
+/* Swipe Up for Home (HOMESWIPE_FILE). Stock's before-children handlers on the window manager keep a press's y in BEFORE_PRESS_Y: from KP_HOME_Y down they hold back the moves and go Home on the lift.
+ * Off, that word is cleared before they read it, so the press is the page's like any other. The emitter calls the last handler added first, so ours, added after home_page_init's, run before stock's. */
+#define KP_HOME_Y 450
+
+static int kp_home_state __attribute__((section(".scratch"))); /* 0 not read yet, 1 off, 2 on */
+static int kp_home_bound __attribute__((section(".scratch")));
+
+int kp_home_on(void) {
+    if (!kp_home_state) kp_home_state = set_read(HOMESWIPE_FILE, '1') == '0' ? 1 : 2;
+    return kp_home_state == 2;
+}
+
+int kp_home_toggle(void) {
+    int v = home_set_digit(HOMESWIPE_FILE, !kp_home_on(), 1);
+    if (v >= 0) kp_home_state = v ? 2 : 1;
+    return v;
+}
+
+static int kp_home_drag(void *ctx, void *e) {
+    volatile int *y = (volatile int *)BEFORE_PRESS_Y;
+    (void)ctx;
+    (void)e;
+    if (*y >= KP_HOME_Y && !kp_home_on()) *y = 0;
+    return RET_OK;
+}
+
+void kp_home_boot(void) {
+    void *wm = window_manager();
+    if (kp_home_bound || !wm) return;
+    kp_home_bound = 1;
+    widget_on(wm, EVT_POINTER_MOVE_BEFORE, kp_home_drag, (void *)0);
+    widget_on(wm, EVT_POINTER_UP_BEFORE, kp_home_drag, (void *)0);
+}

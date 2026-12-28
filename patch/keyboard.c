@@ -1079,7 +1079,7 @@ static int kb_track(
     kb.timer = 0;
     if (kb.win && !kb.finished && kb.trk == 1) {
         kb.trk = 2, kb.nclick = 1;
-        /* Space reaches into the screen's bottom 30 px, stock's swipe-up-to-Home zone: a press there gets no moves and a release 50 px higher goes Home (patch/coverflow.c on_scrub).
+        /* Space reaches into the screen's bottom 30 px, stock's swipe-up-to-Home zone: a press there gets no moves and a release more than 50 px higher goes Home (patch/coverflow.c on_scrub).
          * From here on the press is the trackpad's; a swipe from space, far shorter than the hold, stays stock's. */
         *(volatile int *)BEFORE_PRESS_Y = 0;
         kb.fx = kb.cw;

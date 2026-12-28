@@ -329,6 +329,9 @@ int kp_swap(void); /* Swap Prev / Next, ours (SWAPKEYS_FILE): 1 on, 0 off (the d
 int kp_swap_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
 int kp_seek_on(void); /* Hold to Seek, ours (SEEKKEYS_FILE): 1 on (the default), 0 off */
 int kp_seek_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
+int kp_home_on(void); /* Swipe Up for Home, ours (HOMESWIPE_FILE): 1 on (the default), 0 off */
+int kp_home_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
+void kp_home_boot(void); /* home_boot: binds the swipe's two handlers on window_manager once, after stock's */
 void kp_seek_boot(void); /* home_boot: binds the global prev/next hold-to-seek handlers on window_manager once */
 int kp_key_map(
     int key,

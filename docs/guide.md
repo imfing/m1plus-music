@@ -7,7 +7,7 @@ installed M1+ Music yet, start with [Install](install.md).
 
 1. Turn off the player, copy your music to the microSD card, then insert it in the player.
 2. On Home, open **Extras → Update Library** and tap **Update Now** to scan the card.
-3. Go back to Home and open **Albums**, **Artists** or **Songs**.
+3. Go back to Home (swipe up from the bottom edge of any page) and open **Albums**, **Artists** or **Songs**.
 4. Tap a song to play it.
 
 After you add or move music on the card, run **Update Now** again so the player can find it. To add
@@ -134,7 +134,8 @@ While a radio station is up, the page shows the station's logo, name and line wi
 Tap the status bar at the top of any page to open **Volume**. Use the **−** and **+** buttons, drag
 the bar, or press the volume keys. A small mark on the bar shows the **Max Volume** limit. Under
 the bar, shortcuts open **Max Volume**, **Equalizer** and **Volume & Sound**. If you open it by
-accident too often, turn off **Tap for Volume** in **Settings → Buttons & Power**.
+accident too often, turn off **Tap for Volume** in **Settings → Buttons & Power**. The swipe up from
+the bottom edge that goes to Home has a switch there too, **Swipe Up for Home**.
 
 The volume keys change the volume at once and show a small bar with the number just under the
 status bar for a moment, with the same **Max Volume** mark. It never covers or stops the page below it. Over a menu or a dialog the

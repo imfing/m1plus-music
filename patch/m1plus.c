@@ -590,6 +590,7 @@ static const struct pod_switch {
     {ACT_SWAPKEYS, kp_swap, kp_swap_toggle},
     {ACT_SEEKKEYS, kp_seek_on, kp_seek_toggle},
     {ACT_VOLTAP, vol_tap_on, vol_tap_toggle},
+    {ACT_HOMESWIPE, kp_home_on, kp_home_toggle},
     {ACT_PDLABELS, pd_labels_setting, pd_labels_toggle},
     {ACT_TINT, pal_tint_saved, pal_tint_toggle},
     {ACT_STANDBY, kp_standby, kp_standby_toggle},

@@ -22,6 +22,7 @@ calls in the same order.
 | Swap Prev / Next | ours: `/mnt/data/m1plus/buttons-swap` | none | switch row |
 | Hold to Seek | ours: `/mnt/data/m1plus/buttons-seek` (default on) | none | switch row |
 | Tap for Volume | ours: `/mnt/data/m1plus/volume-tap` (default on) | none | switch row ([volume](volume.md) "Entry") |
+| Swipe Up for Home | ours: `/mnt/data/m1plus/home-swipe` (default on) | none | switch row |
 
 ## Behaviour rules
 
@@ -148,10 +149,25 @@ off does nothing until release (which then skips a track).
   `/mnt/mmc/m1plus-off` pass through untouched. `HOLDSEEK_PINS` pins the event constants and
   `0xa0b6b0`.
 
+## Swipe Up for Home
+
+On by default (`/mnt/data/m1plus/home-swipe`, `0` = off, read once). Stock keeps a press's y in
+`BEFORE_PRESS_Y`; from 450 down it holds back the moves and goes Home for a lift more than 50 px higher
+([coverflow](coverflow.md) "Scrubber").
+
+- **Binding.** `kp_home_boot` (called once from `home_boot` inside the crash guard, no new binary
+  hook) registers `kp_home_drag` on `window_manager()` for `EVT_POINTER_MOVE_BEFORE` and
+  `EVT_POINTER_UP_BEFORE`. This AWTK's emitter puts a new handler at the head of its list, so ours
+  runs before the stock handlers `home_page_init` added. A handler for the press would run before
+  stock stores the y, too early to clear it.
+- **Off** clears the word when it is 450 or more: the bottom edge scrolls and drags like the rest of
+  the page, on every screen. On, the word is left alone. With the kill switch the swipe is stock's.
+- `HOMESWIPE_PINS` pins the two tests against 450, the stock bindings and the emitter's order.
+
 ## The page
 
 In the Display, Appearance, Buttons & Power, Battery card (`Row('Buttons & Power', ACT_PAGE,
-KEYSPOWER_PAGE_INDEX)`, glyph `power`). Seven cards:
+KEYSPOWER_PAGE_INDEX)`, glyph `power`). Eight cards:
 
 | Card | Row | Kind | Action |
 |---|---|---|---|
@@ -164,10 +180,12 @@ KEYSPOWER_PAGE_INDEX)`, glyph `power`). Seven cards:
 | | "Hold prev/next to seek anywhere, including screen off" | note, two lines | |
 | 5 | Tap for Volume | switch | `ACT_VOLTAP` |
 | | "Tapping the top of the screen opens the Volume page" | note, two lines | |
-| 6 | Auto-Standby | switch | `ACT_STANDBY` |
-| 6 | Auto-Shutdown | value row opening picker `m1plus_shutdown` | `ACT_SHUTDOWN` |
+| 6 | Swipe Up for Home | switch | `ACT_HOMESWIPE` |
+| | "Swiping up from the bottom of the screen goes to Home" | note, two lines | |
+| 7 | Auto-Standby | switch | `ACT_STANDBY` |
+| 7 | Auto-Shutdown | value row opening picker `m1plus_shutdown` | `ACT_SHUTDOWN` |
 | | "Only one of Auto-Standby and Auto-Shutdown is on at a time" | note, two lines | |
-| 7 | Car Mode | switch | `ACT_CARMODE` |
+| 8 | Car Mode | switch | `ACT_CARMODE` |
 
 The pickers are check rows: Button Lock (Off, Lock Volume Only, Lock Buttons Only, Lock Volume &
 Buttons; `ACT_KEYLOCKSET`, arg 0 = Off, else stock's mode), Tap to Wake (Off, Single Tap, Double Tap;

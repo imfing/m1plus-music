@@ -69,6 +69,8 @@
     "/mnt/data/m1plus/buttons-seek" /* "0" = off (stock Now Playing only), anything else or missing on (the default): long-press prev/next seeks anywhere including screen off; docs/modules/keyspower.md */
 #define TAPWAKE_FILE \
     "/mnt/data/m1plus/double-tap-wake" /* "1" = software Double Tap to Wake while screen is off (stock DOUBLEWAKE stays 0), anything else or missing off; docs/modules/keyspower.md */
+#define HOMESWIPE_FILE \
+    "/mnt/data/m1plus/home-swipe" /* "0" = a swipe up from the bottom edge does not go Home, anything else or missing on (the default); docs/modules/keyspower.md */
 #define VOLTAP_FILE \
     "/mnt/data/m1plus/volume-tap" /* "0" = the status bar tap does not open the Volume page, anything else or missing on (the default); docs/modules/volume.md */
 #define VINYLREC_FILE \

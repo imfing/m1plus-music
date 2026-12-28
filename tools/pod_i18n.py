@@ -292,6 +292,11 @@ TEXT = dict([
        'Tocar: volumen', 'Tocca: volume', 'แตะเพื่อเสียง', 'Dotyk: głośność', 'Касание: звук', 'Дотик: гучність'),
     _t('Tapping the top of the screen opens the Volume page', '点按屏幕顶部会打开音量页面', '點按螢幕頂部會開啟音量頁面', '画面上部をタップすると音量ページが開きます', '화면 상단을 누르면 볼륨 페이지가 열립니다', 'Toucher le haut de l\'écran ouvre la page Volume', 'Antippen des oberen Bildschirmrands öffnet die Lautstärkeseite',
        'Tocar la parte superior de la pantalla abre la página Volumen', 'Toccare la parte superiore dello schermo apre la pagina Volume', 'แตะด้านบนของหน้าจอเพื่อเปิดหน้าระดับเสียง', 'Dotknięcie góry ekranu otwiera stronę Głośność', 'Нажатие вверху экрана открывает страницу громкости', 'Натискання вгорі екрана відкриває сторінку гучності'),
+    # Settings > Buttons & Power > Swipe Up for Home (patch/keyspower.c, docs/modules/keyspower.md); machine translations, unreviewed
+    _t('Swipe Up for Home', '上滑回主页', '上滑回主頁', '上スワイプでホーム', '위로 밀어 홈으로', 'Glisser: accueil', 'Wischen: Start',
+       'Deslizar: inicio', 'Scorri: Home', 'ปัดขึ้นไปหน้าหลัก', 'Przesuń: ekran gł.', 'Свайп: домой', 'Свайп: додому'),
+    _t('Swiping up from the bottom of the screen goes to Home', '从屏幕底部上滑会回到主页', '從螢幕底部上滑會回到主頁', '画面下部から上にスワイプするとホームに戻ります', '화면 하단에서 위로 밀면 홈으로 이동합니다', 'Glisser depuis le bas de l\'écran ramène à l\'accueil', 'Wischen vom unteren Bildschirmrand nach oben öffnet Start',
+       'Deslizar desde la parte inferior de la pantalla lleva a Inicio', 'Scorrere dal basso dello schermo porta alla Home', 'ปัดขึ้นจากด้านล่างของหน้าจอเพื่อไปหน้าหลัก', 'Przesunięcie w górę od dołu ekranu otwiera ekran główny', 'Свайп вверх от низа экрана открывает главный экран', 'Свайп угору від низу екрана відкриває головний екран'),
     # Settings > Buttons & Power > Swap Prev / Next (patch/keyspower.c, docs/modules/keyspower.md); machine translations, unreviewed
     _t('Swap Prev / Next', '交换上一曲/下一曲', '交換上一首/下一首', '前/次を入れ替え', '이전/다음 바꾸기', 'Inverser Préc./Suiv.', 'Tasten tauschen',
        'Invertir Ant./Sig.', 'Inverti Prec./Succ.', 'สลับก่อนหน้า/ถัดไป', 'Zamień Poprz./Nast.', 'Поменять кнопки', 'Поміняти кнопки'),
