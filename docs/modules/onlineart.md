@@ -48,7 +48,8 @@ the Podcasts worker's libcurl client ([network](network.md)).
   badge when its text has time tags). The detail's grey line names NetEase or Kugou. A tap opens the **detail**: the full text (time tags and `[ar:]` headers removed, every
   line wrapped, never cut with an ellipsis) and the pill **Save Lyrics** (**Replace Lyrics**
   when `<song>.lrc` or `.LRC` exists). An existing file is never touched before that pill. The
-  saved row then wears a **Saved** badge. A failed write says "Storage unavailable" and leaves
+  saved row then wears a **Saved** badge. When the lyrics page's link opened the page and the
+  track still plays, a save goes straight back to the lyrics instead. A failed write says "Storage unavailable" and leaves
   the pill.
 - **Empty and failed states** are an Apple-style "content unavailable" block (glyph, title,
   explanation, optional **Try Again** pill). The states, texts and glyphs are

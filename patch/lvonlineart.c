@@ -53,6 +53,7 @@ static struct {
     int hint_code, save_failed, exists, replace;
     unsigned saved; /* bitmask of lyrics candidate rows written to .lrc */
     int ar;
+    int from_lyrics; /* opened by the lyrics page's Find Lyrics: a save goes back there */
     unsigned akey;
     int drop;
     int retry_row; /* mode 0: 1 when count == 1 is the Try Again action row (keeps seg clickable) */
@@ -674,13 +675,17 @@ static int lvoa_lrc_playing(void) {
 static void lvoa_save_lyrics(void) {
     if (lvoa.mode != 2 || !lvoa.ly_text || !*lvoa.ly_text) return;
     if (pn_lyr_save(lvoa.di, lvoa.lrc)) {
-        if (lvoa_lrc_playing()) {
+        int playing = lvoa_lrc_playing();
+        if (playing) {
             mclLoadExLyric();
             *(unsigned char *)FORCE_REFRESH = 1;
         }
         lvoa.saved |= 1u << lvoa.di;
         lvoa.save_failed = 0;
-        lvoa_leave();
+        if (playing && lvoa.from_lyrics)
+            lvh_back();
+        else
+            lvoa_leave(); /* (another track's lyrics page would not show them) */
     } else {
         lvoa.save_failed = 1;
         lvoa_sync_model();
@@ -832,7 +837,7 @@ static int lvoa_begin(void *win) {
     free(lvoa.ly_text);
     memset(&lvoa, 0, sizeof lvoa);
     lvoa.win = win;
-    lvoa.chip = lvoa_req.chip;
+    lvoa.chip = lvoa.from_lyrics = lvoa_req.chip;
     lvoa.ar = lvoa_req.ar;
     lvoa.akey = lvoa_req.akey;
     lvoa.secs = lvoa_req.secs;

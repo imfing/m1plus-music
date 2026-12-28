@@ -7,7 +7,7 @@ Proved:
 - Nothing written to disk before tapping the save pill; picking & saving cover art (cache keys, .pick, folder cover.jpg,
   Replace Cover, current white frame, Deezer 500px, compilations, root track, fetch/save failures & deferred busy slot)
 - Saving .lrc lyrics (stripped tag preview, atomic save with timestamps, Replace Lyrics / .LRC detection, reloading
-  playing lyrics via mclLoadExLyric + FORCE_REFRESH only when playing track matches, extension rules, write failure)
+  playing lyrics via mclLoadExLyric + FORCE_REFRESH only when playing track matches, back to the lyrics page after Find Lyrics, extension rules, write failure)
 - Server-track refusal (onlineart_can, onlineart_open, onlineart_open_lyrics for streamed/downloaded server tracks,
   nothing playing, empty path) and lifecycle cleanup (Back navigation, destroy idle/running/confirm, park/wake, downloads)
 - Artist Photo mode (onlineart_open_artist, blank-name refusal, circular thumbnails, Use/Replace Photo, artists cache +
@@ -721,8 +721,9 @@ def lyrics_save_tests(ctx):
     expect = ctx.expect
     m = LVOA(OA.Site())
     m.fs[LRC] = b'my own lyrics'
-    m.open_lyrics_tab()
+    m.open_track()
     m.ready()
+    m.seg(1)
 
     # Open candidate 0 with existing .lrc -> Replace Lyrics, file untouched, tags stripped in notes
     m.tap_row(0)
@@ -737,7 +738,8 @@ def lyrics_save_tests(ctx):
     # Tap Replace Lyrics -> atomically writes with timestamps, reloads playing lyrics, returns to list, marks Saved
     m.u.mem_write(FORCE, b'\x00')
     m.lyric_reloads = 0
-    m.tap_pill()
+    seen = m.tap_pill()
+    expect(('navigator_back',) not in seen, f'opened from the "..." sheet: a save stays on the page ({seen})')
     expect(m.fs[LRC].startswith(b'[ar:Queen]') and LRC + '.tmp' not in m.fs
            and m.fs[LRC].endswith(b'\xe2\x99\xaa\n'),
            'Replace Lyrics writes timestamped .lrc atomically')
@@ -762,8 +764,10 @@ def lyrics_save_tests(ctx):
            and LRC not in m.fs and not any(r[3] & LVL_ROW_CHECKED for r in m.items()),
            'Back from lyrics preview writes nothing and leaves rows unmarked')
     m.tap_row(1)
-    m.tap_pill()
+    seen = m.tap_pill()
     expect(m.fs.get(LRC) == TXT_SYNCED.encode(), 'candidate 1 saved with exact synced text')
+    expect(seen.count(('navigator_back',)) == 1 and m.lyric_reloads == 1,
+           f'opened by Find Lyrics: a save reloads the lyrics and goes back to them ({seen})')
     m.destroy()
 
     # Word tags: not in the preview, kept in the file
@@ -825,10 +829,13 @@ def lyrics_save_tests(ctx):
         m.playing(path=path)
         m.u.mem_write(FORCE, b'\x00')
         m.lyric_reloads = 0
-        m.tap_pill()
+        seen = m.tap_pill()
         expect(LRC in m.fs and (m.lyric_reloads == 1) == want_reload
                and (m.u.mem_read(FORCE, 1)[0] == 1) == want_reload,
                f'{why}: saved, reload={m.lyric_reloads} (want {int(want_reload)})')
+        expect((('navigator_back',) in seen) == want_reload
+               and (want_reload or (m.mword(M_SHAPE) == LVL_ROWS and m.items()[0][1].startswith('Saved · '))),
+               f'{why}: goes back only to its own lyrics, else the list marks it Saved ({seen})')
         m.destroy()
 
     # Nothing playing when Save is tapped -> saves .lrc without reload
@@ -854,14 +861,14 @@ def lyrics_save_tests(ctx):
     m.fail = {('write', LRC + '.tmp')}
     m.u.mem_write(FORCE, b'\x00')
     m.lyric_reloads = 0
-    m.tap_pill()
-    expect(LRC not in m.fs and m.lyric_reloads == 0 and m.u.mem_read(FORCE, 1)[0] == 0
+    seen = m.tap_pill()
+    expect(('navigator_back',) not in seen and LRC not in m.fs and m.lyric_reloads == 0 and m.u.mem_read(FORCE, 1)[0] == 0
            and m.mstr(M_LINE) == 'Storage unavailable' and m.mstr(M_PILL0) == 'Save Lyrics'
            and m.word(PSYMS['lst'] + 44) > under_before and m.frame() != before_fail,
            f'write failure recomputes layout and paints Storage unavailable (line={m.mstr(M_LINE)!r}, under={m.word(PSYMS["lst"] + 44)} vs {under_before})')
     m.fail = set()
-    m.tap_pill()
-    expect(LRC in m.fs and m.fs[LRC].startswith(b'[ar:Queen]') and m.mword(M_SHAPE) == LVL_ROWS,
+    seen = m.tap_pill()
+    expect(LRC in m.fs and m.fs[LRC].startswith(b'[ar:Queen]') and ('navigator_back',) in seen,
            'retrying lyrics save after clearing failure succeeds')
     m.destroy()
 
