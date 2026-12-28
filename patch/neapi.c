@@ -1187,6 +1187,49 @@ static int ne_run_like(ne_job_t *job, ne_result_t *res) {
     return NE_OK;
 }
 
+static int ne_run_playlist_edit(ne_job_t *job, ne_result_t *res) {
+    (void)res;
+    char json[NE_BATCH * (NE_ID + 4) + 8];
+    unsigned jl = 0;
+    json[jl++] = '[';
+    for (int i = 0; i < job->nids; ++i) {
+        if (i) {
+            if (jl + 2 >= sizeof json) return NE_ERR;
+            json[jl++] = ',';
+        }
+        if (jl + ne_strlen(job->ids[i]) + 4 >= sizeof json) return NE_ERR;
+        json[jl++] = '"';
+        unsigned l = ne_strlen(job->ids[i]);
+        memcpy(json + jl, job->ids[i], l);
+        jl += l;
+        json[jl++] = '"';
+    }
+    if (jl + 2 >= sizeof json) return NE_ERR;
+    json[jl++] = ']';
+    json[jl] = 0;
+    char form[8192];
+    int first = 1;
+    form[0] = 0;
+    char jar[NE_COOKIE_MAX];
+    ne_cookie_snapshot(jar, sizeof jar);
+    char csrf[160];
+    const char *csrf_v = ne_cookie_value(jar, "__csrf", csrf, sizeof csrf);
+    if (!ne_form_add(form, sizeof form, "op", job->like ? "add" : "del", &first) ||
+        !ne_form_add(form, sizeof form, "pid", job->id, &first) ||
+        !ne_form_add(form, sizeof form, "trackIds", json, &first) ||
+        !ne_form_add(form, sizeof form, "imme", "true", &first))
+        return NE_ERR;
+    if (csrf_v && csrf[0] && !ne_form_add(form, sizeof form, "csrf_token", csrf, &first)) return NE_ERR;
+    char *body = (char *)0;
+    unsigned len = 0;
+    int e = ne_fetch(job, "/api/playlist/manipulate/tracks", form, (const char *)0, 1, (char *)0, 0, &body, &len);
+    if (e != NE_OK) return e;
+    int biz = ne_parse_login_code(body, len);
+    free(body);
+    if (biz != -1 && biz != 200) return ne_biz_error(biz);
+    return NE_OK;
+}
+
 static int ne_run_likes(ne_job_t *job, ne_result_t *res) {
     char form[128];
     int first = 1;
@@ -1343,6 +1386,9 @@ static void ne_execute(const ne_job_t *job, ne_result_t *res) {
         break;
     case NE_KIND_LIKES:
         e = ne_run_likes((ne_job_t *)job, res);
+        break;
+    case NE_KIND_PLAYLIST_EDIT:
+        e = ne_run_playlist_edit((ne_job_t *)job, res);
         break;
     default:
         e = NE_ERR;
@@ -1669,6 +1715,20 @@ int ne_api_album_unsub(const char *id, unsigned gen) {
     ne_job_t j;
     ne_make_job(&j, NE_KIND_ALBUM_UNSUB, gen);
     ne_copy(j.id, sizeof j.id, id, ne_strlen(id));
+    return ne_enqueue(&j, 1);
+}
+
+int ne_api_playlist_edit(const char *pid, int add, const char *const *ids, int nids, unsigned gen) {
+    if (!ne_id_ok(pid, NE_ID) || !ids || nids <= 0 || nids > NE_BATCH) return NE_ERR;
+    ne_job_t j;
+    ne_make_job(&j, NE_KIND_PLAYLIST_EDIT, gen);
+    ne_copy(j.id, sizeof j.id, pid, ne_strlen(pid));
+    j.like = add ? 1 : 0;
+    j.nids = nids;
+    for (int i = 0; i < nids; ++i) {
+        if (!ne_id_ok(ids[i], NE_ID)) return NE_ERR;
+        ne_copy(j.ids[i], NE_ID, ids[i], ne_strlen(ids[i]));
+    }
     return ne_enqueue(&j, 1);
 }
 

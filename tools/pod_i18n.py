@@ -19,7 +19,7 @@ artist = 歌手 / Künstler ...).
 """
 
 LOCALES = ['en_US', 'zh_CN', 'zh_HK', 'ja_JP', 'ko_KR', 'fr_FR', 'ge_DE', 'sp_ES', 'it_IT', 'th_TH', 'po_PL', 'ru_RU', 'uk_UK']
-COUNT_PREFIXES = ('%d', 'Added %d', 'Downloading %d', 'See All (', 'Remove %d ', 'Scan %d ', 'Disc %d')   # keys whose text holds the count as %d (the checks of tools/mod_strings.py and test/pod/i18n.py)
+COUNT_PREFIXES = ('%d', 'Added %d', 'Downloading %d', 'Skipped %d', 'See All (', 'Remove %d ', 'Scan %d ', 'Disc %d')   # keys whose text holds the count as %d (the checks of tools/mod_strings.py and test/pod/i18n.py)
 TWINS = {'de_DE': 'ge_DE', 'es_ES': 'sp_ES', 'pl_PL': 'po_PL'}      # unreachable stub tables -> the table that holds their language
 ALL_TABLES = sorted(LOCALES + list(TWINS))
 
@@ -702,6 +702,8 @@ TEXT = dict([
        'Quitar de la lista', 'Rimuovi dalla playlist', 'ลบออกจากเพลย์ลิสต์', 'Usuń z playlisty', 'Удалить из плейлиста', 'Видалити з плейлиста'),
     _t('Removed from Playlist', '已从歌单中移除', '已從歌單移除', 'プレイリストから削除しました', '재생 목록에서 제거됨', 'Retiré de la playlist', 'Aus Playlist entfernt',
        'Quitado de la lista', 'Rimosso dalla playlist', 'ลบออกจากเพลย์ลิสต์แล้ว', 'Usunięto z playlisty', 'Удалено из плейлиста', 'Видалено з плейлиста'),
+    _t('Added to Playlist', '已添加到歌单', '已加入歌單', 'プレイリストに追加しました', '재생 목록에 추가됨', 'Ajouté à la playlist', 'Zur Playlist hinzugefügt',
+       'Añadido a la playlist', 'Aggiunto alla playlist', 'เพิ่มในเพลย์ลิสต์แล้ว', 'Dodano do playlisty', 'Добавлено в плейлист', 'Додано до плейлиста'),
     _t('Remove %d song from this playlist?', '从此歌单移除 %d 首歌曲？', '從此歌單移除 %d 首歌曲？', '%d曲をこのプレイリストから削除しますか？', '이 재생 목록에서 %d곡을 제거할까요?',
        'Retirer %d titre de cette playlist ?', '%d Titel aus dieser Playlist entfernen?', '¿Quitar %d canción de esta lista?', 'Rimuovere %d brano da questa playlist?',
        'ลบ %d เพลงออกจากเพลย์ลิสต์นี้?', 'Usunąć utwory z tej playlisty: %d?', 'Удалить треки из плейлиста: %d?', 'Видалити треки з плейлиста: %d?'),
@@ -1261,6 +1263,10 @@ TEXT = dict([
     _t('Downloading %d songs', '正在下载 %d 首歌曲', '正在下載 %d 首歌曲', '%d 曲をダウンロード中', '%d곡 다운로드 중', 'Téléchargement de %d titres', '%d Titel werden geladen', 'Descargando %d canciones', 'Download di %d brani', 'กำลังดาวน์โหลด %d เพลง', 'Pobieranie utworów: %d', 'Загрузка песен: %d', 'Завантаження пісень: %d'),
     _t('Downloading %d, queue full', '正在下载 %d 首，队列已满', '正在下載 %d 首，佇列已滿', '%d 曲をダウンロード中、キューは満杯', '%d곡 다운로드 중, 대기열 가득 참', 'Téléchargement de %d, file pleine', '%d werden geladen, Warteschlange voll', 'Descargando %d, cola llena', 'Download di %d, coda piena', 'กำลังดาวน์โหลด %d เพลง คิวเต็ม', 'Pobieranie: %d, kolejka pełna', 'Загрузка: %d, очередь заполнена', 'Завантаження: %d, чергу заповнено'),
     _t('Already downloaded', '已下载', '已下載', 'ダウンロード済み', '이미 다운로드됨', 'Déjà téléchargé', 'Bereits geladen', 'Ya descargado', 'Già scaricato', 'ดาวน์โหลดแล้ว', 'Już pobrano', 'Уже загружено', 'Уже завантажено'),
+    _t('Skipped 1 song', '已跳过 1 首歌曲', '已略過 1 首歌曲', '1 曲をスキップしました', '1곡을 건너뜀', '1 titre ignoré', '1 Titel übersprungen',
+       '1 canción omitida', '1 brano saltato', 'ข้าม 1 เพลง', 'Pominięto utwór: 1', 'Пропущена песня: 1', 'Пропущено пісню: 1'),
+    _t('Skipped %d songs', '已跳过 %d 首歌曲', '已略過 %d 首歌曲', '%d 曲をスキップしました', '%d곡을 건너뜀', '%d titres ignorés', '%d Titel übersprungen',
+       '%d canciones omitidas', '%d brani saltati', 'ข้าม %d เพลง', 'Pominięto utwory: %d', 'Пропущено песен: %d', 'Пропущено пісень: %d'),
     # The track rows' "..." menu (patch/rowmenu.c, docs/modules/rowmenu.md): its two rows (Add to Playlist is the Songs page's key), the two confirmations and the refusals of Play Next / Play After
     # (Adding Failed, Storage unavailable, Queue is full and Not enough memory are the stock key and the keys above)
     _t('Play Next', '下一首播放', '下一首播放', '次に再生', '다음에 재생', 'Lire ensuite', 'Als Nächstes spielen',

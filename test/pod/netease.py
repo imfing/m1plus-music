@@ -1698,12 +1698,12 @@ class PageMachine(PlayMachine):
 
 PAGE_NAMES = ('nemusic_listview', 'nemusic_scrollview', 'nemusic_view', 'label_status', 'ne_spin', 'label_title', 'nemusic_title', 'img_nb_fade',
               'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'label_search_text', 'label_search_hint', 'label_search_chip', 'label_search_chip_on', 'ne_play', 'ne_shuffle', 'btn_more', 'ne_scan', 'ne_import',
-              'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
+              'btn_selall', 'ne_bar', 'ne_dl', 'ne_next', 'ne_after', 'ne_pladd', 'ne_pldel', 'ne_select', 'label_grid_title', 'label_grid_sub',
               'sg_rail', 'sg_bubble', 'sg_bubble_letter', 'label_hdr', 'label_rail', 'label_rail_on',
               'ne_sfield', 'ne_sfield_text', 'ne_sfield_hint', 'ne_sfield_clear',
               'btn_return', 'btn_backtoplayer', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card',
-              'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7', 'vs_glyph8')
-PAGE_NAMES += tuple(f'vs_item{i}' for i in range(9)) + tuple(f'vs_label{i}' for i in range(9)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))
+              'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7')
+PAGE_NAMES += tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))
 PAGE_NAMES += tuple(f'rm_item{i}' for i in range(6)) + tuple(f'rm_label{i}' for i in range(6)) + tuple(f'rm_icon{i}' for i in range(6)) + ('rm_hair0', 'rm_hair1')
 PAGE_NAMES += tuple(f'rp_item{i}' for i in range(5)) + tuple(f'rp_label{i}' for i in range(5)) + tuple(f'rp_icon{i}' for i in range(5)) + ('rp_hair0', 'rp_hair1')
 NE_ICON_NAMES = ('pod_ic_netease', 'pod_ic_lsstats', 'pod_ic_artists', 'pod_ic_podcasts', 'pod_ic_fav', 'pod_ic_eq', 'pod_ic_playlists', 'pod_ic_search',
@@ -3115,29 +3115,34 @@ def ui_tests(ctx):
     expect(tree.name == 'm1plus_nemusic_page' and all(f(n) is not None for n in (
         'btn_return', 'btn_backtoplayer', 'label_title', 'nemusic_title', 'nemusic_listview', 'nemusic_scrollview', 'nemusic_view',
         'label_status', 'ne_spin', 'label_row_title', 'label_row_sub', 'label_badge', 'label_chip_on', 'label_chip_off', 'label_quality_value', 'ne_play', 'ne_shuffle', 'btn_more',
-        'btn_selall', 'ne_bar', 'ne_dl', 'ne_like', 'label_grid_title', 'label_grid_sub',
+        'btn_selall', 'ne_bar', 'ne_dl', 'ne_next', 'ne_after', 'ne_pladd', 'ne_pldel', 'ne_select', 'label_grid_title', 'label_grid_sub',
         'sg_rail', 'sg_bubble', 'sg_bubble_letter', 'label_hdr', 'label_rail', 'label_rail_on',
-        'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7', 'vs_glyph8',
+        'vs_scrim', 'vs_card', 'vs_hair', 'vs_glyph4', 'vs_glyph5', 'vs_glyph6', 'vs_glyph7',
         'ne_sfield', 'ne_sfield_mag', 'ne_sfield_hint', 'ne_sfield_text', 'ne_sfield_clear',
         'ne_scan', 'ne_import', 'rm_scrim', 'rm_card', 'rp_scrim', 'rp_card')), 'the main asset has the navbar, list, labels, pills, popup, sheet and list-management controls')
-    expect(f('btn_sort') is None and all(f(n) is not None for n in tuple(f'vs_item{i}' for i in range(9)) + tuple(f'vs_label{i}' for i in range(9)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4))),
-           'the NetEase view-sort card has all sort, view and three action widgets of the shared card, and no dedicated sort button')
-    sa, bar, dl, like = f('btn_selall'), f('ne_bar'), f('ne_dl'), f('ne_like')
+    expect(f('btn_sort') is None and all(f(n) is not None for n in tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_sub{i}' for i in range(4)))
+           and f('vs_item8') is None and f('vs_label8') is None,
+           'the NetEase view-sort card has two action slots (Select, Add/Remove My Albums), no dedicated sort button and no Download slot')
+    sa, bar, dl = f('btn_selall'), f('ne_bar'), f('ne_dl')
     expect((sa.get('visible'), sa.get('sensitive')) == ('false', 'false') and (bar.get('visible'), bar.get('sensitive')) == ('false', 'false')
-           and dl.get('style:normal:icon') == 'sg_bar_dl' and like.get('style:normal:icon') == 'sg_bar_like'
+           and dl.get('style:normal:icon') == 'sg_bar_dl' and f('ne_next').get('style:normal:icon') == 'sg_bar_next'
+           and f('ne_after').get('style:normal:icon') == 'sg_bar_after' and f('ne_pladd').get('style:normal:icon') == 'sg_bar_pladd'
+           and f('ne_pldel').get('style:normal:icon') == 'sg_bar_pldel' and f('ne_select').get('visible') == 'false'
+           and bar.w == 300 and [c.x for c in bar.children] == [0, 60, 120, 180, 240]
            and f('vs_scrim').get('visible') == 'false' and f('vs_card').get('visible') == 'false'
            and f('vs_sub0').get('visible') == 'false' and f('vs_label0').get('tr_text') == 'Default'
            and [f(f'vs_label{i}').get('tr_text') for i in range(4)] == ['Default', 'Title', 'Tracks', 'Plays']
-           and [f(f'vs_label{i}').get('tr_text') for i in (6, 7, 8)] == ['Select', 'Add to My Albums', 'Download']
+           and [f(f'vs_label{i}').get('tr_text') for i in (6, 7)] == ['Select', 'Add to My Albums']
+           and 'ne_like' not in [w.name for w in tree.walk()]
            and f('sg_rail').get('visible') == 'false' and f('sg_bubble').get('visible') == 'false'
            and f('label_hdr').get('visible') == 'false' and f('label_rail').get('visible') == 'false' and f('label_rail_on').get('visible') == 'false'
            and f('label_grid_title').get('style:normal:font_size') == '18' and f('label_grid_title').get('style:normal:text_color') == '#FFFFFF'
            and f('label_grid_sub').get('style:normal:font_size') == '15' and f('label_grid_sub').get('style:normal:text_color') == '#AAAAAA'
            and all(os.path.isfile(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', n + '.png'))
-                   for n in ('sg_bar_dl', 'sg_bar_like', 'pod_ic_vsdownload', 'pod_ic_vsadd', 'pod_ic_vstrash', 'pod_ic_vsselect'))
+                   for n in ('sg_bar_dl', 'sg_bar_next', 'sg_bar_after', 'sg_bar_pladd', 'sg_bar_pldel', 'pod_ic_vsadd', 'pod_ic_vstrash', 'pod_ic_vsselect'))
            and not any(os.path.exists(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', n + '.png'))
-                       for n in ('pod_nav_sort', 'pod_nav_sort_down')),
-           'the NetEase asset holds the view-sort card with three action rows, A-Z furniture, grid text styles and selection chrome with their icons, and no sort-button icons')
+                       for n in ('sg_bar_like', 'pod_nav_sort', 'pod_nav_sort_down')),
+           'the NetEase asset holds the view-sort card without Download, a five-slot select bar (Download, Play Next, Play After, Add/Remove Playlist) without Like, and no sort-button icons')
     sf, sh, st, sc = f('ne_sfield'), f('ne_sfield_hint'), f('ne_sfield_text'), f('ne_sfield_clear')
     expect(f('label_title').w == 156 and f('nemusic_title').w == 296 and f('btn_search') is None
            and f('btn_more').x == 214 and f('btn_more').get('style:normal:icon') == 'pod_nav_more'
@@ -9643,6 +9648,9 @@ def download_ui_tests(ctx):
         u = req['url']
         if u.endswith('/api/song/enhance/player/url/v1') or u.startswith('https://m7.') or u.startswith('http://m7.'):
             return _dl_site(m, state)(req)
+        if u.endswith('/api/v3/discovery/recommend/songs'):
+            a = json.loads(SONG_A); a['fee'] = 0; a.pop('freeTrialInfo', None)
+            return _body({'code': 200, 'data': {'dailySongs': [a, json.loads(SONG_B)]}})
         return route_(req)
     m.site = ApiSite(m, [ans]); m.curl_site = m.site
     expect(page_open(m) == 0 and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'download UI session opens')
@@ -9678,13 +9686,15 @@ def download_ui_tests(ctx):
     m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_click(m, 'btn_more')
     expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'rp_card') == (0, 0)
-           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1)
-           and m.wtext.get(m.widgets['vs_label6']) == 'Select' and m.wtext.get(m.widgets['vs_label8']) == 'Download'
-           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass6',
-           f'a song list card offers Select and Download, not the account popup ({m.wtext.get(m.widgets["vs_label8"])})')
-    page_click(m, 'vs_item8')
-    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2 and vis(m, 'vs_card') == (0, 0),
-           'the track list Download row queues all song rows and closes the card')
+           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0)
+           and m.wtext.get(m.widgets['vs_label6']) == 'Select'
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass5',
+           'a song list card offers Select only, not Download or the account popup')
+    page_click(m, 'vs_item6')
+    page_click(m, 'btn_selall')
+    page_click(m, 'ne_dl')
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 2 and vis(m, 'ne_bar') == (0, 0),
+           'selecting all songs and tapping the select-bar Download queues all song rows')
     page_click(m, 'btn_return'); page_click(m, 'btn_return')
     # root shows Downloads while the queue is non-empty (Cached Songs is below it in the scrolled list)
     texts = paint_text(m)
@@ -9825,12 +9835,12 @@ def album_add_tests(ctx):
     to_artist_album(m)
     expect('Song A' in paint_text(m) and 'Song B' in paint_text(m), 'artist album page opens its songs')
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7)]
     expect(vis(m, 'vs_card') == (1, 1) and vis(m, 'rp_card') == (0, 0)
-           and labels == ['Select', 'Add to My Albums', 'Download']
-           and [vis(m, f'vs_item{i}') for i in (6, 7, 8)] == [(1, 1)] * 3
-           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass7',
-           f'a non-My-Music album tracks card offers Select, Add to My Albums and Download in seven rows ({labels})')
+           and labels == ['Select', 'Add to My Albums']
+           and [vis(m, f'vs_item{i}') for i in (6, 7)] == [(1, 1)] * 2
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass6',
+           f'a non-My-Music album tracks card offers Select and Add to My Albums in six rows ({labels})')
     page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
            and state.get('sub_reqs') == [{'id': '5001', 't': '1'}],
@@ -9848,8 +9858,8 @@ def album_add_tests(ctx):
     # an album opened from My Music -> Albums offers Remove instead of Add
     page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
-    expect(labels == ['Select', 'Remove from My Albums', 'Download']
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7)]
+    expect(labels == ['Select', 'Remove from My Albums']
            and 'Add to My Albums' not in labels and m.props.get((m.widgets['vs_glyph7'], 'image')) == 'pod_ic_vstrash',
            f'an album opened from My Music Albums offers Remove from My Albums instead of Add ({labels})')
 
@@ -9941,8 +9951,8 @@ def album_remove_tests(ctx):
     state = {}
     m = open_my_album(state)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
-    expect(labels == ['Select', 'Remove from My Albums', 'Download']
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7)]
+    expect(labels == ['Select', 'Remove from My Albums']
            and m.props.get((m.widgets['vs_glyph7'], 'image')) == 'pod_ic_vstrash',
            f'a My Music album tracks card offers Remove from My Albums ({labels})')
     m.confirm_yes = False; page_click(m, 'vs_item7')
@@ -10016,11 +10026,11 @@ def album_remove_tests(ctx):
     state = {}
     m = open_my_album(state, empty=True)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
-    expect(labels == ['Select', 'Remove from My Albums', 'Download']
-           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item8') == (0, 0)
-           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass6',
-           f'a My Music album tracks card hides Download when there are no tracks ({labels})')
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7)]
+    expect(labels == ['Select', 'Remove from My Albums']
+           and vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (1, 1)
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass5',
+           f'a My Music album tracks card hides Select when there are no tracks and keeps Remove ({labels})')
     m.confirm_yes = True; page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1 and state.get('unsub_reqs') == [{'id': '5001'}],
            'the compact Remove from My Albums row still unsubscribes the album')
@@ -10037,11 +10047,11 @@ def album_remove_tests(ctx):
     page_tap(m, text_y(m, 'Albums')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_tap(m, text_y(m, 'Album 1')); m.call(PSYMS['ne_api_step'], count=200_000_000); page_tick(m)
     page_click(m, 'btn_more')
-    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
-    expect(labels == ['Select', 'Add to My Albums', 'Download']
-           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item8') == (0, 0)
-           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass6',
-           f'a non-My-Music album tracks card hides Download when there are no tracks ({labels})')
+    labels = [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7)]
+    expect(labels == ['Select', 'Add to My Albums']
+           and vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (1, 1)
+           and m.props.get((m.widgets['vs_card'], 'style:normal:bg_image')) == 'vs_glass5',
+           f'a non-My-Music album tracks card hides Select when there are no tracks and keeps Add ({labels})')
     page_click(m, 'vs_item7')
     expect(m.call(PSYMS['ne_api_step'], count=120_000_000) == 1
            and state.get('sub_reqs') == [{'id': '5001', 't': '1'}],
@@ -10695,7 +10705,7 @@ def view_sort_tests(ctx):
 
     def labels(m): return [m.wtext.get(m.widgets[f'vs_label{i}']) for i in range(4)]
 
-    def actions(m): return [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7, 8)]
+    def actions(m): return [m.wtext.get(m.widgets[f'vs_label{i}']) for i in (6, 7)]
 
     def glass(m): return m.props.get((m.widgets['vs_card'], 'style:normal:bg_image'))
 
@@ -10761,12 +10771,12 @@ def view_sort_tests(ctx):
            'a sortable list "..." opens the card and scrim, not the popup')
     expect(labels(m) == ['Default', 'Title', 'Tracks', 'Plays']
            and all(vis(m, f'vs_item{i}')[0] == 1 for i in (0, 1, 2, 3, 4, 5))
-           and all(vis(m, f'vs_item{i}') == (0, 0) for i in (6, 7, 8))
+           and vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (0, 0)
            and glass(m) == 'vs_glass6',
            f'the playlist card labels and offers its four sorts and Grid/List only, six rows ({labels(m)}, {glass(m)})')
-    expect(actions(m) == ['Select', 'Add to My Albums', 'Download']
+    expect(actions(m)[:2] == ['Select', 'Add to My Albums']
            and all(m.props.get((m.widgets[f'vs_item{i}'], 'y')) == 50 * k for k, i in enumerate((4, 5, 0, 1, 2, 3))),
-           'the shared NetEase card carries Select, Add to My Albums and Download slots, hidden while Grid/List and the sorts pack in six rows')
+           'the shared NetEase card carries Select and Add to My Albums, hidden while Grid/List and the sorts pack in six rows')
     expect(ticks(m) == [1, 0, 0, 0, 1, 0] and all(sub_text(m, i) is None for i in range(4)),
            f'the playlist card starts on Default and Grid, with no direction line under Default ({ticks(m)})')
     m.click('vs_item2')
@@ -10792,7 +10802,7 @@ def view_sort_tests(ctx):
     card_open(m)
     expect(labels(m) == ['Default', 'Title', 'Artist', 'Year']
            and all(vis(m, f'vs_item{i}')[0] == 1 for i in (0, 1, 2, 3, 4, 5))
-           and all(vis(m, f'vs_item{i}') == (0, 0) for i in (6, 7, 8))
+           and vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (0, 0)
            and glass(m) == 'vs_glass6',
            f'the album card labels Default/Title/Artist/Year and offers Grid/List ({labels(m)}, {glass(m)})')
     m.click('vs_item3'); card_open(m)
@@ -10812,7 +10822,7 @@ def view_sort_tests(ctx):
     card_open(m)
     expect(vis(m, 'vs_item2') == (0, 0) and vis(m, 'vs_item0')[0] == 1 and vis(m, 'vs_item1')[0] == 1 and vis(m, 'vs_item3')[0] == 1
            and vis(m, 'vs_item4')[0] == 1 and vis(m, 'vs_item5')[0] == 1
-           and all(vis(m, f'vs_item{i}') == (0, 0) for i in (6, 7, 8)),
+           and vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (0, 0),
            'an artist album list hides the Artist sort row and keeps the other rows')
 
     m = open_page({'daily': song_rows}); enter(m, 'Recommendations', 'Daily Recommendations'); load(m)
@@ -10820,11 +10830,11 @@ def view_sort_tests(ctx):
     expect(labels(m) == ['Default', 'Title', 'Artist', 'Album']
            and all(vis(m, f'vs_item{i}')[0] == 1 for i in range(4))
            and vis(m, 'vs_item4')[0] == 0 and vis(m, 'vs_item5')[0] == 0
-           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1)
-           and actions(m) == ['Select', 'Add to My Albums', 'Download'] and glass(m) == 'vs_glass6'
-           and all(m.props.get((m.widgets[f'vs_item{i}'], 'y')) == 50 * k for k, i in enumerate((6, 8, 0, 1, 2, 3)))
-           and vis(m, 'vs_hair')[0] == 1 and m.props.get((m.widgets['vs_hair'], 'y')) == 100,
-           f'the song card offers Select and Download then the four sorts, six rows in vs_glass6 ({labels(m)}, {glass(m)})')
+           and vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0)
+           and actions(m)[0] == 'Select' and glass(m) == 'vs_glass5'
+           and all(m.props.get((m.widgets[f'vs_item{i}'], 'y')) == 50 * k for k, i in enumerate((6, 0, 1, 2, 3)))
+           and vis(m, 'vs_hair')[0] == 1 and m.props.get((m.widgets['vs_hair'], 'y')) == 50,
+           f'the song card offers Select then the four sorts, five rows in vs_glass5 ({labels(m)}, {glass(m)})')
     m.click('vs_item2'); card_open(m)
     expect(sub_text(m, 2) == 'A–Z', 'song Artist reads A–Z')
     m.click('vs_item2'); card_open(m)
@@ -11308,7 +11318,7 @@ def az_view_tests(ctx):
            'song lists never paint the grid and still use the A-Z row geometry')
     ms.calls = []; ms.click('btn_more')
     expect(vis(ms, 'vs_item4')[0] == 0 and vis(ms, 'vs_item5')[0] == 0
-           and vis(ms, 'vs_item6') == (1, 1) and vis(ms, 'vs_item8') == (1, 1), 'the song card offers Select/Download and no Grid/List rows')
+           and vis(ms, 'vs_item6') == (1, 1) and vis(ms, 'vs_item7') == (0, 0), 'the song card offers Select and no Grid/List rows')
     ms.click('vs_scrim')
 
     # 8. Long localized subtitles fit the cell and an empty list is safe
@@ -11357,9 +11367,21 @@ def selection_tests(ctx):
             if url.endswith('/api/album/sublist'):
                 return _body({'code': 200, 'data': cfg.get('albums', al_rows), 'more': False, 'hasMore': False})
             if url.endswith('/api/v3/discovery/recommend/songs'):
+                if cfg.get('daily_fail'):
+                    return {'rc': 0, 'code': 500, 'body': b''}
                 return _body({'code': 200, 'data': {'dailySongs': cfg.get('daily', songs)}})
             if url.endswith('/api/v6/playlist/detail'):
-                return _body({'code': 200, 'playlist': {'trackCount': len(songs), 'trackIds': [], 'tracks': songs}})
+                ds = cfg.get('detail_songs', songs)
+                return _body({'code': 200, 'playlist': {'trackCount': len(ds), 'trackIds': [], 'tracks': ds}})
+            if url.endswith('/api/toplist'):
+                return _body({'code': 200, 'list': [{'id': 3778678, 'name': 'Sel Chart', 'updateFrequency': '每天更新',
+                                                     'coverImgUrl': 'https://p1.music.126.net/hot'}],
+                              'artistToplist': {'id': 9, 'name': 'Singers'}})
+            if url.endswith('/api/v1/artist/list'):
+                return _body({'code': 200, 'more': False, 'artists': [{'id': 3001, 'name': 'Sel Artist',
+                                                                     'img1v1Url': 'https://p2.music.126.net/ar1.jpg'}]})
+            if '/api/artist/' in url:
+                return _body({'code': 200, 'hotSongs': songs})
             if '/api/v1/album/' in url:
                 return _body({'code': 200, 'album': {'id': 31}, 'songs': songs})
             if url.endswith('/api/search/get'):
@@ -11369,11 +11391,17 @@ def selection_tests(ctx):
                 if str(form.get('trackId', '')) in {str(x) for x in cfg.get('fail_likes', [])}:
                     return {'rc': 0, 'code': 500, 'body': b''}
                 return _body({'code': 200})
+            if url.endswith('/api/playlist/manipulate/tracks'):
+                cfg.setdefault('edit_reqs', []).append(form_dict(req))
+                if cfg.get('edit_fail'):
+                    return {'rc': 0, 'code': 500, 'body': b''}
+                return _body({'code': 200})
             return base(req)
         return ans
 
     def open_logged(cfg=None, files=None):
-        m = page_m([make_route(cfg or {})], logged=True)
+        cfg = {} if cfg is None else cfg
+        m = page_m([make_route(cfg)], logged=True)
         m.images['unselect'] = (MARK, MARK, struct.pack('<I', 0xff111111) * MARK * MARK)
         m.images['selected'] = (MARK, MARK, struct.pack('<I', 0xff2222ee) * MARK * MARK)
         for k, v in (files or {}).items(): m.fs[k] = v
@@ -11405,18 +11433,17 @@ def selection_tests(ctx):
         texts, styles, blits, fills = page_paint(m, off)
         return texts, styles, blits, fills
 
-    # 1. the Select card row appears only on applicable song lists
+    # 1. the Select entry appears on every supported cloud list, never on Cached Songs/Downloads
     m = open_daily()
     open_card(m)
-    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1)
-           and m.wtext.get(m.widgets['vs_label6']) == 'Select' and m.wtext.get(m.widgets['vs_label8']) == 'Download'
-           and vis(m, 'vs_card')[0] == 1,
-           'a song list card offers Select and Download')
+    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0)
+           and m.wtext.get(m.widgets['vs_label6']) == 'Select' and vis(m, 'vs_card')[0] == 1,
+           'a song list card offers Select only')
     m.click('vs_scrim')
 
     m = open_logged()
     enter(m, 'Recommendations', 'Recommended Playlists'); load(m); open_card(m)
-    expect(vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (0, 0),
+    expect(vis(m, 'vs_item6') == (0, 0) and vis(m, 'vs_item7') == (0, 0),
            'a playlist list card has no Select or other action row')
     m.click('vs_scrim')
     m = open_logged()
@@ -11427,33 +11454,107 @@ def selection_tests(ctx):
     m = open_logged()
     enter(m, 'Recommendations', 'Recommended Playlists'); load(m)
     page_tap(m, text_y(m, 'PL 1')); load(m); open_card(m)
-    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0) and vis(m, 'vs_item8') == (1, 1),
-           'a playlist tracks list offers Select and Download')
+    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (0, 0),
+           'a playlist tracks list offers Select')
     m.click('vs_scrim')
     m = open_logged()
     enter(m, 'My Music', 'Albums'); load(m)
     page_tap(m, text_y(m, 'Album 1')); load(m); open_card(m)
-    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (1, 1) and vis(m, 'vs_item8') == (1, 1)
+    expect(vis(m, 'vs_item6') == (1, 1) and vis(m, 'vs_item7') == (1, 1)
            and m.wtext.get(m.widgets['vs_label7']) == 'Remove from My Albums',
-           'an album tracks list opened from My Albums offers Select, Remove from My Albums and Download')
+           'an album tracks list opened from My Albums offers Select and Remove from My Albums')
     m.click('vs_scrim')
 
     m = open_logged()
     page_tap(m, text_y(m, 'Cached Songs'))
     page_click(m, 'btn_more')
     expect(vis(m, 'rp_card') == (1, 1) and vis(m, 'vs_card') == (0, 0)
-           and all(vis(m, f'vs_item{i}')[0] == 0 for i in (6, 7, 8)),
+           and vis(m, 'vs_item6')[0] == 0 and vis(m, 'vs_item7')[0] == 0,
            'Cached Songs keeps its popup "..." and has no Select entry')
     page_click(m, 'rp_scrim')
 
+    # Recently Played is a cloud list: its popup carries Select
     m = open_logged()
-    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'; m.trap_log = []
+    enter(m, 'My Music', 'Recently Played'); load(m)
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(vis(m, 'rp_card') == (1, 1) and 'Select' in labels and labels.index('Select') == 3,
+           f'a recently played popup offers Select ({labels})')
+    page_click(m, 'rp_item3')
+    expect(vis(m, 'ne_bar') == (1, 1) and m.wtext.get(m.widgets['label_title']) == 'Select Items'
+           and vis(m, 'ne_pladd') == (1, 0) and vis(m, 'ne_pldel') == (0, 0),
+           'the recently played Select row enters selection mode without playlist removal')
+    page_click(m, 'btn_return')
+
+    # podcast programs are a non-sortable cloud list: its popup carries Select, no playlist add/remove
+    m = open_logged()
+    enter(m, 'Podcasts', 'My Subscriptions'); load(m)
+    page_tap(m, text_y(m, 'Podcast X')); load(m)
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(vis(m, 'rp_card') == (1, 1) and 'Select' in labels and labels.index('Select') == 3,
+           f'podcast programs popup offers Select ({labels})')
+    page_click(m, 'rp_item3')
+    expect(vis(m, 'ne_bar') == (1, 1) and m.wtext.get(m.widgets['label_title']) == 'Select Items'
+           and vis(m, 'ne_pladd') == (0, 0) and vis(m, 'ne_pldel') == (0, 0),
+           'podcast programs enter selection without playlist add/remove')
+    page_click(m, 'btn_return')
+
+    # chart tracks and artist hot songs are cloud song lists with Select in the view-sort card
+    m = open_logged()
+    page_tap(m, text_y(m, 'Charts')); page_tap(m, text_y(m, 'Official Charts')); load(m)
+    page_tap(m, text_y(m, 'Sel Chart')); load(m); open_card(m)
+    expect(vis(m, 'vs_item6') == (1, 1), 'chart tracks card offers Select')
+    m.click('vs_scrim')
+    m = open_logged()
+    page_tap(m, text_y(m, 'Artists')); load(m)
+    page_tap(m, text_y(m, 'Sel Artist')); page_tap(m, text_y(m, 'Hot Songs')); load(m); open_card(m)
+    expect(vis(m, 'vs_item6') == (1, 1), 'artist hot songs card offers Select')
+    m.click('vs_scrim')
+
+    # Downloads keeps its popup with no Select entry
+    m = open_daily()
+    select_enter(m); m.click('btn_selall'); m.click('ne_dl')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+    off = max(0, m.props.get((m.sv, 'virtual_h'), O['GRID_VIEW_H']) - O['GRID_VIEW_H'])
+    page_tap(m, text_y(m, 'Downloads', off=off), off=off)
+    page_click(m, 'btn_more')
+    labels = [m.wtext.get(m.widgets[f'rp_label{i}']) for i in range(5)]
+    expect(vis(m, 'rp_card') == (1, 1) and 'Select' not in labels,
+           f'Downloads keeps its popup without Select ({labels})')
+    page_click(m, 'rp_scrim')
+
+    # empty, loading and failed song lists do not offer Select
+    for label, cfg in (('empty', {'daily': []}), ('failed', {'daily_fail': True})):
+        m = open_daily(cfg); open_card(m)
+        expect(vis(m, 'vs_item6') == (0, 0), f'a {label} song list hides Select in its card ({cfg})')
+        m.click('vs_scrim')
+    m = open_logged()
+    enter(m, 'Recommendations', 'Daily Recommendations'); open_card(m)
+    expect(vis(m, 'vs_item6') == (0, 0), 'a loading song list hides Select in its card')
+    m.click('vs_scrim')
+
+    # Search Songs has its own compact Select button; other search categories do not
+    m = open_logged()
+    m.traps[PSYMS['keyboard_open']] = 'kb'; m.handlers[PSYMS['keyboard_open']] = 'kb_trap'
+    m.traps[PSYMS['keyboard_set_categories']] = 'cats'; m.handlers[PSYMS['keyboard_set_categories']] = 'cats_trap'
+    m.trap_log = []
     page_tap(m, text_y(m, 'Search'))
     kb = next(t for t in m.trap_log if t[0] == 'kb')
+    cats = next(t for t in m.trap_log if t[0] == 'cats')
+    m.call(cats[2], a0=2, count=20_000_000)
     m.call(kb[4], a0=m.cstr('q'), count=80_000_000)
     load(m, want=None)
-    expect(vis(m, 'btn_more') == (0, 0) and not shows(m, 'label_title') and vis(m, 'vs_card') == (0, 0),
-           'search results have no view-sort/select entry')
+    expect(vis(m, 'btn_more') == (0, 0) and shows(m, 'ne_sfield') and vis(m, 'ne_select') == (1, 1),
+           'search Songs shows its Select button in place of the hidden ...')
+    page_click(m, 'ne_select')
+    expect(vis(m, 'ne_sfield') == (0, 0) and vis(m, 'ne_select') == (0, 0)
+           and m.wtext.get(m.widgets['label_title']) == 'Select Items' and shows(m, 'label_title')
+           and vis(m, 'ne_bar') == (1, 1),
+           'the search Songs Select button enters selection mode and swaps the search field for the title')
+    page_click(m, 'btn_return')
+    expect(shows(m, 'ne_sfield') and not shows(m, 'label_title') and vis(m, 'ne_select') == (1, 1),
+           'leaving selection returns the search field and Select button')
 
     # 2. entering selection mode: chrome, title, bar and hidden controls
     m = open_daily()
@@ -11473,9 +11574,10 @@ def selection_tests(ctx):
            and m.props.get((m.widgets['btn_return'], 'style:pressed:icon')) == 'ah_nav_close_down'
            and vis(m, 'btn_return')[1] == 1,
            'selection shows Select All and the bar, the close x, and the title Select Items fitted to Select All')
-    expect(m.props.get((m.widgets['ne_dl'], 'enable')) == 0 and m.props.get((m.widgets['ne_dl'], 'sensitive')) == 0
-           and m.props.get((m.widgets['ne_like'], 'enable')) == 0 and m.props.get((m.widgets['ne_like'], 'sensitive')) == 0,
-           'the bar buttons start dim and insensitive with nothing selected')
+    expect(all(m.props.get((m.widgets[n], 'enable')) == 0 and m.props.get((m.widgets[n], 'sensitive')) == 0
+               for n in ('ne_dl', 'ne_next', 'ne_after', 'ne_pladd'))
+           and vis(m, 'ne_pladd') == (1, 0) and vis(m, 'ne_pldel') == (0, 0),
+           'the bar buttons start dim and insensitive with nothing selected; Remove is absent outside owned playlists')
 
     # 3. marks and the shifted row layout; a row tap toggles instead of playing or opening the menu
     t, s, bl, fl = marks(m)
@@ -11507,14 +11609,14 @@ def selection_tests(ctx):
     # 4. Select All / Deselect All and the bar buttons' enable state
     m.calls = []; m.click('btn_selall')
     expect(m.wtext.get(m.widgets['label_title']) == '4 Selected' and m.wtext.get(m.widgets['btn_selall']) == 'Deselect All'
-           and m.props.get((m.widgets['ne_dl'], 'enable')) == 1 and m.props.get((m.widgets['ne_dl'], 'sensitive')) == 1
-           and m.props.get((m.widgets['ne_like'], 'enable')) == 1 and m.props.get((m.widgets['ne_like'], 'sensitive')) == 1,
-           'Select All marks every row, reads Deselect All, and lights the bar buttons')
+           and all(m.props.get((m.widgets[n], 'enable')) == 1 and m.props.get((m.widgets[n], 'sensitive')) == 1
+                   for n in ('ne_dl', 'ne_next', 'ne_after', 'ne_pladd')),
+           'Select All marks every row, reads Deselect All, and lights Download, Play Next, Play After and Add to Playlist')
     t, s, bl, fl = marks(m)
     expect(sum(f[0] == O['LIST_SEL_FILL'] for f in fl) == 4, 'all four rows paint the selected fill')
     m.click('btn_selall')
     expect(m.wtext.get(m.widgets['label_title']) == 'Select Items' and m.wtext.get(m.widgets['btn_selall']) == 'Select All'
-           and m.props.get((m.widgets['ne_dl'], 'sensitive')) == 0 and m.props.get((m.widgets['ne_like'], 'sensitive')) == 0,
+           and all(m.props.get((m.widgets[n], 'sensitive')) == 0 for n in ('ne_dl', 'ne_next', 'ne_after', 'ne_pladd')),
            'Deselect All clears every mark, reads Select All and dims the bar again')
 
     # 5. Back/cancel exits and restores chrome, title width and row layout
@@ -11613,104 +11715,125 @@ def selection_tests(ctx):
            and vis(m, 'btn_selall') == (0, 0),
            f'a duplicate batch adds nothing, reuses the existing toast and exits ({dup_toasts})')
 
-    # 10. mixed Like: target Like when not all marked are liked; only differing rows are sent; optimistic star, then exit
-    m = open_daily({'state': {'likes': ['6001', '6002']}})
-    _install_star(m)
-    base_title = m.wtext.get(m.widgets['label_title'])
+    # 10. batch Download skips TRIAL rows and says how many were skipped
+    trial = song(2, 'Trial Song'); trial['freeTrialInfo'] = {'start': 0, 'end': 30}
+    norm = song(1, 'Free Song')
+    m = open_daily({'daily': [trial, norm]})
+    select_enter(m); m.click('btn_selall'); m.calls = []
+    m.click('ne_dl'); tt = toasts(m)
+    out = m.alloc(ROWS_SIZE); m.u.mem_write(out, bytes(ROWS_SIZE))
+    n = _s32(m.call(PSYMS['ne_dl_rows'], a0=out, count=10_000_000))
+    got = [_row(m, m.word(out) + i * ROW_SIZE) for i in range(n)]
+    m.call(PSYMS['ne_rows_free'], a0=out, count=1_000_000)
+    expect(n == 1 and [r['id'] for r in got] == ['6001'] and 'Downloading 1 song' in tt and 'Skipped 1 song' in tt
+           and vis(m, 'ne_bar') == (0, 0),
+           f'select-all Download skips the trial row and toasts the skip count ({[r["id"] for r in got]}, {tt})')
+    select_enter(m); page_tap(m, text_y(m, 'Trial Song')); m.calls = []
+    m.click('ne_dl'); tt = toasts(m)
+    expect(m.call(PSYMS['ne_dl_count'], count=1_000_000) == 1 and 'Skipped 1 song' in tt and vis(m, 'ne_bar') == (0, 0),
+           f'a trial-only selection queues nothing, skips it and exits ({tt})')
+
+    # 11. batch Play Next / Play After pass the marked rows in display order to the queue API
+    m = open_daily({'daily': dl_songs}, PLAIN)
+    open_card(m); m.click('vs_item1')   # Title A-Z: Alpha(6002), Bravo(6004), Charlie(6003), Delta(6001)
+    select_enter(m)
+    page_tap(m, text_y(m, 'Alpha')); page_tap(m, text_y(m, 'Charlie'))
+    expect(m.wtext.get(m.widgets['label_title']) == '2 Selected', 'two marked rows before Play Next')
+    m.traps[PSYMS['ne_play_start']] = 'play'; m.handlers[PSYMS['ne_play_start']] = 'play_trap'; m.trap_log = []
+    m.click('ne_next')
+    q = next(t for t in m.trap_log if t[0] == 'play')
+    ids = [_row(m, q[1] + i * ROW_SIZE)['id'] for i in range(q[2])]
+    expect(ids == ['6002', '6003'] and vis(m, 'ne_bar') == (0, 0),
+           f'Play Next starts the marked rows in display order when nothing is playing ({ids})')
+    select_enter(m)
+    page_tap(m, text_y(m, 'Bravo')); page_tap(m, text_y(m, 'Delta'))
+    m.trap_log = []
+    m.click('ne_after')
+    q = next(t for t in m.trap_log if t[0] == 'play')
+    ids = [_row(m, q[1] + i * ROW_SIZE)['id'] for i in range(q[2])]
+    expect(ids == ['6004', '6001'] and vis(m, 'ne_bar') == (0, 0),
+           f'Play After starts the marked rows in display order when nothing is playing ({ids})')
+
+    # 12. Add to Playlist: pick a created playlist, then POST /api/playlist/manipulate/tracks op=add
+    cfg = {}
+    m = open_daily(cfg)
+    src_title = m.wtext.get(m.widgets['label_title'])
     select_enter(m)
     page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 3'))
-    before_stars = sum(1 for b in page_paint(m)[2] if tuple(b[2][2:]) == (10, 10))
-    m.site.reqs.clear(); m.calls = []
-    m.click('ne_like')
-    after_stars = sum(1 for b in page_paint(m)[2] if tuple(b[2][2:]) == (10, 10))
-    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1
-           and _s32(m.call(PSYMS['ne_liked'], a0=m.cstr('6001'), count=1_000_000)) == 1
-           and _s32(m.call(PSYMS['ne_liked'], a0=m.cstr('6003'), count=1_000_000)) == 1
-           and after_stars == before_stars + 1 and vis(m, 'ne_bar') == (1, 1),
-           f'mixed marked rows target Like, optimistically star only the differing row and stay in select mode ({before_stars}->{after_stars})')
-    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the one Like request runs')
-    page_tick(m)
-    reqs = [form_dict(q) for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
-    expect(len(reqs) == 1 and reqs[0].get('trackId') == '6003' and reqs[0].get('like') == 'true'
-           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 0
-           and vis(m, 'btn_selall') == (0, 0) and vis(m, 'ne_bar') == (0, 0)
-           and m.wtext.get(m.widgets['label_title']) == base_title,
-           f'the mixed batch sends only the unliked row, completes and exits select mode ({reqs})')
-
-    # 11. sequential Unlike batch: one request in flight, duplicate actions ignored, failure rolls back one row only, one toast
-    m = open_daily({'state': {'likes': ['6001', '6002']}, 'fail_likes': ['6002']})
-    base_title = m.wtext.get(m.widgets['label_title'])
-    select_enter(m)
-    page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2'))
-    m.site.reqs.clear(); m.calls = []
-    m.click('ne_like')
-    def lid(sid): return _s32(m.call(PSYMS['ne_liked'], a0=m.cstr(sid), count=1_000_000))
-    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1 and lid('6001') == 0 and lid('6002') == 1,
-           'all marked liked: Unlike starts with only the first row optimistically changed')
-    m.click('ne_like'); m.click('btn_selall'); page_tap(m, text_y(m, 'Song 3'))
-    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1 and m.wtext.get(m.widgets['label_title']) == '2 Selected'
-           and lid('6003') == 0, 'duplicate Like, Select All and row taps are ignored while the batch runs')
-    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the first Unlike request runs')
-    page_tick(m)
-    r1 = [form_dict(q) for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
-    expect(len(r1) == 1 and r1[0].get('trackId') == '6001' and r1[0].get('like') == 'false'
-           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1
-           and lid('6001') == 0 and lid('6002') == 0,
-           f'the first succeeds: the second row starts only when the first result is consumed ({r1})')
-    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the second Unlike request runs')
+    m.click('ne_pladd')
+    expect(vis(m, 'ne_bar') == (0, 0) and m.wtext.get(m.widgets['label_title']) == 'Add to Playlist',
+           'Add to Playlist leaves selection mode and opens the target picker')
+    load(m)
+    texts = paint_text(m)
+    expect('Created 2' in texts and 'Liked' not in texts and 'Fav' not in texts and vis(m, 'btn_more') == (0, 0),
+           f'the target picker lists owned playlists but not Favorites or subscribed playlists, with no sort card ({texts})')
+    page_tap(m, text_y(m, 'Created 2'))
+    expect(m.wtext.get(m.widgets['label_title']) == src_title,
+           'choosing a target returns to the source song list')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the playlist edit request runs')
     page_tick(m); tt = toasts(m)
-    reqs = [form_dict(q) for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
-    expect([r.get('trackId') for r in reqs] == ['6001', '6002'] and all(r.get('like') == 'false' for r in reqs)
-           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 0
-           and lid('6001') == 0 and lid('6002') == 1 and vis(m, 'btn_selall') == (0, 0)
-           and m.wtext.get(m.widgets['label_title']) == base_title and tt == ['Try Again'],
-           f'a failed row rolls back alone while the earlier success stays; the batch exits with one toast ({reqs}, {tt})')
+    req = cfg.get('edit_reqs', [{}])[-1]
+    expect(req.get('op') == 'add' and req.get('pid') == '1' and req.get('imme') == 'true'
+           and json.loads(req.get('trackIds', 'null')) == ['6001', '6003'] and 'Added to Playlist' in tt,
+           f'Add to Playlist POSTs op=add, pid and the selected ids, then toasts ({req}, {tt})')
 
-    # 12. Back during a pending batch cancels unsent rows, restores selection chrome, and lets the in-flight failure roll back
-    m = open_daily({'state': {'likes': ['6001', '6002', '6003']}, 'fail_likes': ['6001']})
-    base_title = m.wtext.get(m.widgets['label_title'])
-    select_enter(m)
-    page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2')); page_tap(m, text_y(m, 'Song 3'))
-    m.site.reqs.clear()
-    m.click('ne_like')
-    expect(m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1, 'the batch is pending')
-    m.click('btn_return')
-    expect(vis(m, 'btn_selall') == (0, 0) and vis(m, 'ne_bar') == (0, 0) and m.wtext.get(m.widgets['label_title']) == base_title
-           and m.call(PSYMS['ne_like_pending'], count=1_000_000) == 1,
-           'Back cancels selection and leaves the in-flight request pending')
-    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1 and len([q for q in m.site.reqs if q['url'].endswith('/api/radio/like')]) == 1,
-           'only the already-sent row runs')
-    page_tick(m)
-    t1 = toasts(m)
-    pending_after = m.call(PSYMS['ne_like_pending'], count=1_000_000)
-    l1, l2, l3 = (_s32(m.call(PSYMS['ne_liked'], a0=m.cstr(x), count=1_000_000)) for x in ('6001', '6002', '6003'))
-    page_tick(m)
-    expect(pending_after == 0 and (l1, l2, l3) == (1, 1, 1) and 'Try Again' in t1 and not toasts(m)
-           and len([q for q in m.site.reqs if q['url'].endswith('/api/radio/like')]) == 1
-           and vis(m, 'btn_selall') == (0, 0),
-           f'cancel stops the unsent rows, the in-flight failure rolls back and toasts once ({l1},{l2},{l3},{t1})')
-
-    # 13. kill switch refuses the batch cleanly and destroying while a batch is pending stays safe
-    m = open_daily({'state': {'likes': ['6001']}})
-    base_title = m.wtext.get(m.widgets['label_title'])
-    select_enter(m)
-    page_tap(m, text_y(m, 'Song 1'))
-    m.site.reqs.clear(); m.present.add('/mnt/mmc/m1plus-off')
-    m.calls = []; m.click('ne_like'); tt = toasts(m)
-    page_tick(m); tt += toasts(m)
-    expect(not [q for q in m.site.reqs if q['url'].endswith('/api/radio/like')]
-           and 'Try Again' in tt and vis(m, 'btn_selall') == (0, 0)
-           and _s32(m.call(PSYMS['ne_liked'], a0=m.cstr('6001'), count=1_000_000)) == 1,
-           f'the kill switch refuses the batch, leaves likes alone, exits and toasts ({tt})')
-    m.present.discard('/mnt/mmc/m1plus-off')
-
-    m = open_daily({'state': {'likes': ['6001', '6002']}})
+    # 13. Remove from Playlist: owned created playlist only; API op=del; refreshes the page
+    cfg = {}
+    m = open_logged(cfg)
+    enter(m, 'My Music', 'Created Playlists'); load(m)
+    expect('Created 2' in paint_text(m), 'Created Playlists lists the owned playlist')
+    page_tap(m, text_y(m, 'Created 2'), x=200); load(m)
     select_enter(m)
     page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2'))
-    m.click('ne_like')
-    d = m.bound[(m.window, O['EVT_DESTROY'])]
-    m.call(d[0], a0=d[1], a1=0, count=10_000_000)
-    expect(m.call(PSYMS['nemusic_active'], count=200_000) == 0, 'destroying the page during a Like batch cleans up')
+    expect(vis(m, 'ne_pldel') == (1, 1) and m.props.get((m.widgets['ne_pldel'], 'sensitive')) == 1,
+           'an owned playlist shows an active Remove from Playlist bar button')
+    m.click('ne_pldel')
+    expect(vis(m, 'ne_bar') == (0, 0) and m.call(PSYMS['ne_api_step'], count=200_000_000) == 1,
+           'Remove from Playlist exits selection and queues the edit request')
+    page_tick(m); tt = toasts(m)
+    req = cfg.get('edit_reqs', [{}])[-1]
+    expect(req.get('op') == 'del' and req.get('pid') == '1'
+           and json.loads(req.get('trackIds', 'null')) == ['6001', '6002'] and 'Removed from Playlist' in tt,
+           f'Remove from Playlist POSTs op=del, pid and the selected ids, then toasts ({req}, {tt})')
+
+    # a public playlist has no Remove button; Favorites removal deletes via the liked playlist id and clears liked state
+    m = open_logged()
+    enter(m, 'Recommendations', 'Recommended Playlists'); load(m)
+    page_tap(m, text_y(m, 'PL 1')); load(m); select_enter(m)
+    expect(vis(m, 'ne_pldel') == (0, 0), 'a non-owned playlist hides Remove from Playlist')
+    page_click(m, 'btn_return'); page_click(m, 'btn_return')
+
+    # Favorites removal posts op=del for the liked playlist and forgets the local liked state
+    cfg = {'state': {'likes': ['6001', '6002']}, 'detail_songs': [songs[0], songs[1]]}
+    m = open_logged(cfg)
+    enter(m, 'My Music', 'Favorites')
+    load(m); load(m)
+    texts = paint_text(m)
+    expect('Song 1' in texts and 'Song 2' in texts and 'Song 3' not in texts,
+           f'Favorites lists only the liked songs ({texts})')
+    select_enter(m)
+    page_tap(m, text_y(m, 'Song 1')); page_tap(m, text_y(m, 'Song 2'))
+    m.click('ne_pldel')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Favorites removal queues its playlist edit')
+    page_tick(m); tt = toasts(m)
+    req = cfg.get('edit_reqs', [{}])[-1]
+    expect(req.get('op') == 'del' and req.get('pid') == '9'
+           and json.loads(req.get('trackIds', 'null')) == ['6001', '6002'] and 'Removed from Playlist' in tt,
+           f'Favorites removal POSTs op=del for the liked playlist ({req}, {tt})')
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'Favorites reloads after removal')
+    page_tick(m)
+    texts = paint_text(m)
+    expect('Song 1' not in texts and 'Song 2' not in texts,
+           f'removing from Favorites clears the local liked state and prunes the rows ({texts})')
+
+    # 14. a failed playlist edit stays out of selection mode and toasts Try Again
+    cfg = {'edit_fail': True}
+    m = open_daily(cfg)
+    select_enter(m); page_tap(m, text_y(m, 'Song 1'))
+    m.click('ne_pladd'); load(m); page_tap(m, text_y(m, 'Created 2'))
+    expect(m.call(PSYMS['ne_api_step'], count=200_000_000) == 1, 'the failing edit runs')
+    page_tick(m)
+    expect('Try Again' in toasts(m) and vis(m, 'ne_bar') == (0, 0), f'a failed playlist edit toasts Try Again ({toasts(m)})')
 
 
 def upnext_tests(ctx):

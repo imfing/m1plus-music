@@ -28,7 +28,8 @@ enum {
     NE_KIND_DL_URLS,
     NE_KIND_ALBUM_SUB,
     NE_KIND_ALBUM_UNSUB,
-    NE_KIND_LIKES
+    NE_KIND_LIKES,
+    NE_KIND_PLAYLIST_EDIT
 };
 
 typedef struct {
@@ -67,6 +68,8 @@ int ne_api_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_dl_urls(const char *const *ids, int nids, int level, unsigned gen);
 int ne_api_album_sub(const char *id, unsigned gen);
 int ne_api_album_unsub(const char *id, unsigned gen);
+/* Add (add != 0) or remove (add == 0) up to NE_BATCH song ids to/from one playlist (/api/playlist/manipulate/tracks). */
+int ne_api_playlist_edit(const char *pid, int add, const char *const *ids, int nids, unsigned gen);
 int ne_api_like(const char *id, int like, unsigned gen);
 int ne_api_likes(const char *uid, unsigned gen);
 int ne_api_scrobble(const char *id, unsigned gen);

@@ -4,9 +4,9 @@
   preview_netease.py WORKDIR OUTDIR
 
 WORKDIR is a built tree (work/mod-release). Writes netease-*.png (320 x 450) to OUTDIR: the logged-out root (sign-in prompt, Scan / Import pills and Cached Songs), the logged-in root
-with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the search result categories (the top-navbar search field between Back and Now Playing, no exterior X, the Artists / Albums / Songs / Playlists chips directly below it, rows and Songs-only pills), the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
+with a long Chinese nickname and seven rows including Search between Artists and Podcasts, the search result categories (the top-navbar search field between Back and Now Playing, no exterior X, the Artists / Albums / Songs / Playlists chips directly below it, rows and Songs-only pills with the compact Select button), the Artists filter/list page (measured and stretched 16 px area/type filter rows, a compactly wrapped 16 px initial row, selected pills and
 the 52 px artist rows), a filtered variant and a Russian long-translation variant, Hot Songs (VIP / TRIAL badges, a long clipped title, the 1000-track caption), the artist's Albums (release years), My Music L1 (Favorites first), the chart category page,
-a chart list (names, update frequencies and covers), a playlist's tracks, playlist and album Grid/List views with [... | Now Playing] and the small title ending at 214, the album Title A-Z list (section headers and rail), the shared view-sort card opened by "..." on playlists/albums (Grid/List + Default/Title/Tracks/Plays or Artist/Year), song lists (Select + Download + Default/Title/Artist/Album) and album tracks (Select + Add to My Albums + Download + the four sorts) with the ticked direction line, song-list selection mode (26 px marks, marked-row tint, shifted rows, "2 Selected", Select All and the Download/Like bar), the six-row song sheet (Play Now / Like | Play Next / Play After | Pause Download / Cancel Download with its two group hairlines),
+a chart list (names, update frequencies and covers), a playlist's tracks, playlist and album Grid/List views with [... | Now Playing] and the small title ending at 214, the album Title A-Z list (section headers and rail), the shared view-sort card opened by "..." on playlists/albums (Grid/List + Default/Title/Tracks/Plays or Artist/Year), song lists (Select + Default/Title/Artist/Album) and album tracks (Select + Add to My Albums + the four sorts) with the ticked direction line, the Add to Playlist target picker (created playlists only, no sort card), song-list selection mode (26 px marks, marked-row tint, shifted rows, "2 Selected", Select All and the five-icon Download / Play Next / Play After / Add / Remove bar), the six-row song sheet (Play Now / Like | Play Next / Play After | Pause Download / Cancel Download with its two group hairlines),
 the Cached Songs artist list (sorting in the ... popup), the NetEase Settings page (Audio Quality and Cache) and the Audio
 Quality and NetEase Cache pickers in English and Chinese, the liked-row stars and Favorites list (no stars) plus Cached Songs tracks, and the Sign In window in SHOW_QR (white card, 4-module quiet zone), SCANNED, EXPIRED and BLOCKED.
 """
@@ -61,13 +61,13 @@ def tr(s, key):
     return PS.tr(s, key)
 
 
-def _navbar(s, im, small=None, search=False):
+def _navbar(s, im, small=None, search=False, more=True):
     d = ImageDraw.Draw(im); d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_back', 7, 44)
     if search:
         PS.glass(s, im, 'ah_nav_np', 260, 60)
     else:
-        PS.glass(s, im, 'pod_nav_more', 214)
+        if more: PS.glass(s, im, 'pod_nav_more', 214)
         PS.glass(s, im, 'ah_nav_play', 260, 60)
     if small:
         s.text(im, O['NAV_TITLE_X'], NAV // 2, PS.fit(s, small, PI.title_px(s.tree), O['NAV_VIEW_X'] - O['NAV_TITLE_X']), PI.title_px(s.tree))
@@ -231,6 +231,9 @@ def _search(s, cat):
         pill_y = top + 8
         for name, x, label, glyph in (('ne_play', O['SG_PILL_X0'], 'Play', 'sg_play'), ('ne_shuffle', O['SG_PILL_X1'], 'Shuffle', 'sg_shuffle')):
             PS.pill(s, im, x, NAV + pill_y, tr(s, label), s.img(glyph), w=O['SG_PILL_W'])
+        # the compact Select button in the Songs category (patch/nepage.c ne_select)
+        PS.round_rect(im, 278, NAV + pill_y, 32, O['SG_PILL_H'], 20, PS.PILL_RGB)
+        g = s.img('pod_ic_vsselect'); im.alpha_composite(g, (278 + (32 - g.width) // 2, NAV + pill_y + (O['SG_PILL_H'] - g.height) // 2))
         top = pill_y + O['SG_PILL_H'] + 12
         rows_data = [('Jay Song', 'Artist', 0, ('VIP',), True), ('Night Drive', 'Midnight Ensemble', 3, ('VIP', 'TRIAL'), False),
                      ('Blue in Green', 'Miles Davis', 6, (), True), ('Trial Song', 'New Band', 4, ('TRIAL',), False)]
@@ -321,10 +324,10 @@ def _track_sub(s, n):
     return tr(s, '%d track' if n == 1 else '%d tracks').replace('%d', str(n))
 
 
-def _grid_page(s, title, rows):
+def _grid_page(s, title, rows, more=True):
     """A playlist/album Grid page (patch/nepage.c np_paint_grid): the navbar, large title, then two GRID_COVER
     covers a row (GRID_GAP apart from GRID_MARGIN), title 18 px and sub 15 px grey under each; rows GRID_PITCH apart."""
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im)
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); _navbar(s, im, more=more)
     _title(s, im, tr(s, title))
     for i, (name, sub, color) in enumerate(rows):
         x = GRID_MARGIN + (i % GRID_COLS) * (GRID_COVER + GRID_GAP)
@@ -403,25 +406,32 @@ def _view_sort_playlists(s):
 
 
 def _view_sort_songs(s):
-    """The song-list card (patch/nepage.c NP_LIST_SONG): Select, Download, then Default, Title, Artist, Album (no Grid/List),
+    """The song-list card (patch/nepage.c NP_LIST_SONG): Select, then Default, Title, Artist, Album (no Grid/List or Download),
     with the action group's hairline above the sorts."""
-    rows = [('Select', 'pod_ic_vsselect', False, None), ('Download', 'pod_ic_vsdownload', False, None),
+    rows = [('Select', 'pod_ic_vsselect', False, None),
+            ('Default', None, False, None), ('Title', None, True, tr(s, 'A–Z')),
+            ('Artist', None, False, None), ('Album', None, False, None)]
+    return _card_open(s, _tracks(s), rows, 'vs_glass5', (1,))
+
+
+def _view_sort_album_tracks(s):
+    """An album's tracks card: Select, Add to My Albums (Remove inside My Music), then the four sorts; six rows."""
+    rows = [('Select', 'pod_ic_vsselect', False, None), ('Add to My Albums', 'pod_ic_vsadd', False, None),
             ('Default', None, False, None), ('Title', None, True, tr(s, 'A–Z')),
             ('Artist', None, False, None), ('Album', None, False, None)]
     return _card_open(s, _tracks(s), rows, 'vs_glass6', (2,))
 
 
-def _view_sort_album_tracks(s):
-    """An album's tracks card: Select, Add to My Albums (Remove inside My Music), Download, then the four sorts; seven rows."""
-    rows = [('Select', 'pod_ic_vsselect', False, None), ('Add to My Albums', 'pod_ic_vsadd', False, None),
-            ('Download', 'pod_ic_vsdownload', False, None), ('Default', None, False, None),
-            ('Title', None, True, tr(s, 'A–Z')), ('Artist', None, False, None), ('Album', None, False, None)]
-    return _card_open(s, _tracks(s), rows, 'vs_glass7', (3,))
+def _add_picker(s):
+    """The Add to Playlist target picker (patch/nepage.c NP_MY_CREATED with pick=1): the same grid of the account's
+    created playlists, without Favorites or subscribed lists and without the "..." sort card."""
+    rows = [(name, _track_sub(s, n), color) for name, n, color in PLAYLISTS_SAMPLE[:4]]
+    return _grid_page(s, 'Add to Playlist', rows, more=False)
 
 
 def _selection(s):
-    """Song-list selection mode (patch/nepage.c + patch/selmode.c): close x, "2 Selected", Select All, the bottom Download /
-    Like capsule, 26 px marks at x 8, marked rows' faint fill and the content shifted SG_SEL_COL right."""
+    """Song-list selection mode (patch/nepage.c + patch/selmode.c): close x, "2 Selected", Select All, the bottom
+    Download / Play Next / Play After / Add / Remove capsule, 26 px marks at x 8, marked rows' faint fill and the content shifted SG_SEL_COL right."""
     im = Image.new('RGBA', (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
     d.rectangle((0, 0, W - 1, NAV - 1), fill=(0, 0, 0))
     PS.glass(s, im, 'ah_nav_close', 7, 44)
@@ -449,7 +459,7 @@ def _selection(s):
             bx = TEXT_END - total
             if 'VIP' in badge: s.text(im, bx + 15, y + (TRACK - 16) // 2 + 8, 'VIP', 12, GREY, 'm'); bx += 30
             if 'TRIAL' in badge: s.text(im, bx + 21, y + (TRACK - 16) // 2 + 8, 'TRIAL', 12, GREY, 'm')
-    PS.selbar(s, im, H, ('dl', 'like'), True)
+    PS.selbar(s, im, H, ('dl', 'next', 'after', 'pladd', 'pldel'), True)
     return im
 
 
@@ -561,6 +571,7 @@ def main():
         ('netease-view-sort-card', _view_sort_playlists(s)),
         ('netease-songs-sort-card', _view_sort_songs(s)),
         ('netease-album-tracks-sort-card', _view_sort_album_tracks(s)),
+        ('netease-add-playlist-picker', _add_picker(s)),
         ('netease-selection', _selection(s)),
         ('netease-row-sheet', _row_sheet(s)),
         ('netease-mymusic', _mymusic(s)),

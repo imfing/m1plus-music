@@ -149,5 +149,5 @@ Precedent: `tools/mod_bluealsa.py` (call-site hooks and a C payload in `bluealsa
   (precedent `test/pod/radio.py` `page_machine`).
 - A new top-level icon PNG prefix goes into `NEW_IMAGES` in `test/pod/navbars.py`.
 - Regenerate `test/navbars-stock.sha256` only for intended stock `ui/*.bin` changes.
-- Rootfs headroom: `PACKED` in `tools/mod_icons.py` losslessly packs extra PNGs (~50 KB slack).
+- Rootfs headroom: `PACKED`/`NEBAR_PACKED` in `tools/mod_icons.py` losslessly pack extra PNGs (~50 KB slack).
 - User-visible changes update `docs/guide.md` and the other user guides.

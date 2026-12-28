@@ -1132,7 +1132,7 @@ def view_sort_card(sort_keys=VS_SORT_KEYS, view_keys=VS_VIEW_KEYS, search_key=VS
     the vs_hair widget, which the payload hides with the row), pressed 6 % white. Widget slots: the sorts are vs_item0..3, Grid vs_item4, List vs_item5, Search vs_item6 (laid out Search,
     Grid, List, then the sorts; Search has a glyph and no tick). The card is at its widest (PL_CARD_MAX); the payload narrows it to the language. The Albums page's texts are the defaults; the Artists page
     (patch/artists.c) gives its own: Name for the sort (a card offers the first sort rows it needs and hides the rest), Artists / Album Artists as the two view rows (the Show group) and Search Artists.
-    The Playlists page (patch/playlists.c) gives four action rows instead of Search and Select (act_keys, with the glyph image names act_glyphs): slots 6..9; the NetEase page (patch/nepage.c) gives three action rows (Select, Add/Remove My Albums, Download): slots 6..8. A page with three actions has vs_item8 but no slot 9: the card's rows pack to its seven-row glass.
+    The Playlists page (patch/playlists.c) gives four action rows instead of Search and Select (act_keys, with the glyph image names act_glyphs): slots 6..9; the NetEase page (patch/nepage.c) gives two action rows (Select, Add/Remove My Albums): slots 6 and 7.
     grid_sub (the Albums page): the Grid row also has the grey second line vs_sub4 ("2 Columns" .. "4 Columns" while the grid is shown, patch/viewsort.c vs_cols); no other card has it.
     red_keys: the action rows whose label is RED_RGB (a destructive row: Radio's Clear Recently Played)."""
     from mod_icons import GLASS_VIEWSORT
@@ -1217,15 +1217,17 @@ SB_SLOT_W, SB_BTN_H = 60, 42   # the select bar's capsule: 60 px icon slots, gla
 def select_bar(name, buttons):
     """The select mode's bottom bar (hidden until select mode): no background, no hairline, ONE centred glass capsule of icon-only buttons [(name, piece)] floating over the list,
     vertically centred in the window's last SG_BAR_H rows (the list scrolls SG_BAR_H further, so the last row clears it). The bar view is the capsule's own box, so a touch beside it
-    reaches the rows. 'add' and 'del' are the two 60 px slots of a 120 px capsule, 'one' is a 60 px capsule (Delete / Unsubscribe alone). The images are the capsule's slices
+    reaches the rows. Each non-'one' button takes a 60 px slot of the capsule; 'one' is a 60 px capsule (Delete / Unsubscribe alone). The images are the capsule's slices
     sg_bar_<piece>, _down (the round highlight) and _off (the glyph at 35 %, nothing marked)."""
     o = OFFSETS
-    w = SB_SLOT_W * (1 if all(p == 'one' for _, p in buttons) else 2)   # (the Podcasts bar's two 'one' pills share the one place)
+    one = all(p == 'one' for _, p in buttons)
+    w = SB_SLOT_W * (1 if one else len(buttons))   # (the Podcasts bar's two 'one' pills share the one place)
     bar = hidden(Widget('view', (SCREEN_W - w) // 2, CLIENT_H - o['SG_BAR_H'] + (o['SG_BAR_H'] - SB_BTN_H) // 2, w, SB_BTN_H, [('name', name)]))
     for st in STATES: styled(bar, (st,), 'bg_color', '#00000000')
     bar.children = []
-    for n, piece in buttons:
-        b = Widget('button', SB_SLOT_W if piece == 'del' else 0, 0, SB_SLOT_W, SB_BTN_H, [('name', n), ('enable', 'true'), ('style', 'img_btn_style')])
+    for i, (n, piece) in enumerate(buttons):
+        x = 0 if one else i * SB_SLOT_W
+        b = Widget('button', x, 0, SB_SLOT_W, SB_BTN_H, [('name', n), ('enable', 'true'), ('style', 'img_btn_style')])
         for st in STATES: styled(b, (st,), 'icon', f'sg_bar_{piece}_down' if st == 'pressed' else f'sg_bar_{piece}_off' if st == 'disable' else f'sg_bar_{piece}')
         bar.children.append(b)
     return bar
@@ -3860,7 +3862,9 @@ def build_nemusic_page(page):
     scan.set(*pod_i18n.text_prop('Scan with NetEase Cloud Music'))
     imp = _oa_pill('ne_import', 16, 152, 288, 40, 16)
     imp.set(*pod_i18n.text_prop('Import Cookie'))
-    view.children = [title, play, shuffle, scan, imp]
+    sel = hidden(Widget('button', 278, o['SG_PILL_Y'], 32, o['SG_PILL_H'], [('name', 'ne_select'), ('enable', 'true')]))
+    flat_pill(sel, SG_PILL_RGB, SG_PILL_DOWN_RGB, 20, SG_PILL_OFF_RGB, INK_RGB, SG_PILL_PX, '#666666', icon='pod_ic_vsselect')
+    view.children = [title, play, shuffle, sel, scan, imp]
     sv.children.append(view)
     root.children.append(lv)
     root.children.append(nav_fade(shown=False))
@@ -3883,9 +3887,9 @@ def build_nemusic_page(page):
     root.children.append(hidden(rail))
     root.children.append(bubble)
     root.children.extend(view_sort_card(sort_keys=('Default', 'Title', 'Tracks', 'Plays'), view_keys=('Grid', 'List'),
-                                        act_keys=('Select', 'Add to My Albums', 'Download'),
-                                        act_glyphs=('pod_ic_vsselect', 'pod_ic_vsadd', 'pod_ic_vsdownload')))
-    root.children.append(select_bar('ne_bar', [('ne_dl', 'dl'), ('ne_like', 'like')]))
+                                        act_keys=('Select', 'Add to My Albums'),
+                                        act_glyphs=('pod_ic_vsselect', 'pod_ic_vsadd')))
+    root.children.append(select_bar('ne_bar', [('ne_dl', 'dl'), ('ne_next', 'next'), ('ne_after', 'after'), ('ne_pladd', 'pladd'), ('ne_pldel', 'pldel')]))
     root.children.extend(row_menu(album=True))
     root.children.extend(popup_menu())
     return root

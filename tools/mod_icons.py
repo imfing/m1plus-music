@@ -1477,10 +1477,15 @@ NB_FADE = ('nb_fade', 320, 20)
 # capsule as the navbar's pieces are: image -> (glyph, ink, capsule columns); _down has the round highlight, _off the glyph at 35 % (nothing marked).
 SELBAR_SLOT, SELBAR_GLYPH, SELBAR_RED, SELBAR_DIM, SELBAR_PLUS = 60, 22, (0xFF, 0x6B, 0x6B), 0.35, 16
 SELALL_GLASS = (72, 42, 21)
+NEBAR_SLOT = 5 * SELBAR_SLOT   # NetEase select bar: Download, Play Next, Play After, Add to Playlist, Remove from Playlist
 SELBAR_PIECES = {'sg_bar_add': ('list-plus', WHITE, (0, 2 * SELBAR_SLOT)), 'sg_bar_del': ('trash', SELBAR_RED, (-SELBAR_SLOT, SELBAR_SLOT)), 'sg_bar_one': ('trash', SELBAR_RED, (0, SELBAR_SLOT)),
                  'sg_bar_edel': ('trash', SELBAR_RED, (0, 2 * SELBAR_SLOT)), 'sg_bar_eplus': ('plus', WHITE, (-SELBAR_SLOT, SELBAR_SLOT), SELBAR_PLUS),
-                 'sg_bar_dl': ('download', WHITE, (0, 2 * SELBAR_SLOT)), 'sg_bar_like': ('star', WHITE, (-SELBAR_SLOT, SELBAR_SLOT))}   # a playlist's Edit: Delete (left slot) | + (right slot, a 16 px plus: fit-to-box makes it look bigger than the trash); NetEase select bar: Download | Like / Unlike
+                 'sg_bar_dl': ('download', WHITE, (0, NEBAR_SLOT)), 'sg_bar_next': ('list-start', WHITE, (-SELBAR_SLOT, NEBAR_SLOT - SELBAR_SLOT)),
+                 'sg_bar_after': ('list-end', WHITE, (-2 * SELBAR_SLOT, NEBAR_SLOT - 2 * SELBAR_SLOT)),
+                 'sg_bar_pladd': ('list-plus', WHITE, (-3 * SELBAR_SLOT, NEBAR_SLOT - 3 * SELBAR_SLOT)),
+                 'sg_bar_pldel': ('list-x', SELBAR_RED, (-4 * SELBAR_SLOT, NEBAR_SLOT - 4 * SELBAR_SLOT))}   # a playlist's Edit: Delete (left slot) | + (right slot, a 16 px plus: fit-to-box makes it look bigger than the trash); NetEase select bar: Download, Play Next, Play After, Add to Playlist, Remove from Playlist
 SELBAR_NAMES = sorted(['sg_selall_glass', 'sg_selall_glass_down'] + [n + s for n in SELBAR_PIECES for s in ('', '_down', '_off')])
+NEBAR_PACKED = {n + s for n in ('sg_bar_next', 'sg_bar_after', 'sg_bar_pladd', 'sg_bar_pldel') for s in ('', '_down', '_off')}   # zopfli-packed: 12 small slices where rootfs headroom is tight
 ALBUM += SELBAR_NAMES
 
 def selbar_images():
@@ -2042,6 +2047,10 @@ def cmd_generate():
         want = sizes.get(n)
         assert n in pod_names() + np_names() or n in NARROWED or im.size == ((TILE_N, TILE_N) if n in TILES else want), (n, im.size, want)
         if n in VINYL or n in VU or n in PACKED or n == 'pod_ic_vssettings': open(os.path.join(PNG, n + '.png'), 'wb').write(png_pack.pack(im))   # (the Vinyl and VU pictures, the packed tape hub strips and the 20 px popup Settings glyph: smallest lossless, tools/png_pack.py)
+        elif n in NEBAR_PACKED:
+            import zopfli.png as zopfli_png
+            buf = io.BytesIO(); im.save(buf, format='PNG', optimize=True)
+            open(os.path.join(PNG, n + '.png'), 'wb').write(zopfli_png.optimize(buf.getvalue()))
         else: im.save(os.path.join(PNG, n + '.png'), optimize=True)
     print(f'{len(files)} PNGs, {sum(os.path.getsize(os.path.join(PNG, f)) for f in os.listdir(PNG))} bytes -> {PNG}')
 

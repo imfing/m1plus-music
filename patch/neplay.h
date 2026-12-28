@@ -48,6 +48,7 @@ int ne_like_pending(void); /* queued playback + browse like requests waiting for
 void ne_like_quiet(int on); /* suppress the per-request like failure toast (the page's batch toasts once at the end) */
 void ne_play_cache_dropped(const char *song_id); /* cache file removed/evicted: invalidate matching playback slots */
 int ne_like_toggle(void *rec);
+void ne_likes_forget(const char *const *ids, int n); /* clear the liked state after a playlist removal from Favorites */
 int ne_start_playqueue(int idx);
 void ne_play_step(unsigned now_ms);
 int ne_play_timer_active(void);

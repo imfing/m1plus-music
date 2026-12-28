@@ -1994,6 +1994,15 @@ int ne_like_toggle(void *rec) {
     return n;
 }
 
+void ne_likes_forget(const char *const *ids, int n) {
+    if (!ids || n <= 0) return;
+    ne_browse_sync();
+    ne_lock();
+    for (int i = 0; i < n; ++i)
+        if (ids[i] && ids[i][0]) like_apply_locked(ids[i], 0);
+    ne_unlock();
+}
+
 int ne_start_playqueue(int idx) {
     unsigned old_await = 0;
     ne_lock();
