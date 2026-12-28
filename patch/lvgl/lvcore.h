@@ -103,7 +103,14 @@ extern int lvu_alpha; /* 0..255 global opacity multiplier for lvu_put_* during h
 extern int lvu_morph_accepted, lvu_morph_closed;
 void lvu_put_under(lv_layer_t *l, const unsigned *under, int fx, int fy, int fside);
 void lvu_put_under_rect(lv_layer_t *l, const unsigned *under, int fx, int fy, int fw, int fh);
-void lvu_put_seg(lv_layer_t *l, int x, int y, int w, int h, const char *const *lab, int n, int at);
+/* The glass rail of Search's chips and every segmented control: LVU_RAIL_H high, the selected part's pill LVU_RAIL_PAD inside. */
+#define LVU_RAIL_H 30
+#define LVU_RAIL_PAD 3
+void lvu_put_rail(lv_layer_t *l, int x, int y, int w);
+void lvu_put_rail_pill(lv_layer_t *l, int x, int y, int w); /* y: the rail's */
+void lvu_put_rail_word(lv_layer_t *l, const char *t, int x, int y, int w, int on);
+void lvu_put_seg(lv_layer_t *l, int x, int y, int w, int h, const char *const *lab, int n,
+                 int at); /* the rail is centred in h */
 void lvu_put_image(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y, int scale, int opa); /* scale: 256 is 1 */
 void lvu_put_glyph(lv_layer_t *l, const lv_image_dsc_t *src, int x, int y,
                    unsigned colour); /* its shape in one colour */

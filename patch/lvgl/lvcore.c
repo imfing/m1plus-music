@@ -632,6 +632,21 @@ static void seg_step(void) {
     }
 }
 
+void lvu_put_rail(lv_layer_t *l, int x, int y, int w) {
+    lvu_put_glass(l, x, y, w, LVU_RAIL_H, LVU_RAIL_H / 2, lvu_host.light ? 236 : 204, 0, 0, 12, 2,
+                  lvu_host.light ? 10 : 50);
+}
+
+void lvu_put_rail_pill(lv_layer_t *l, int x, int y, int w) {
+    int h = LVU_RAIL_H - 2 * LVU_RAIL_PAD;
+    lvu_put_fill(l, x, y + LVU_RAIL_PAD, w, h, lvu_host.light ? lvu_pal.surface2 : lvu_ink(0x3C3C40), 255, h / 2);
+}
+
+void lvu_put_rail_word(lv_layer_t *l, const char *t, int x, int y, int w, int on) {
+    lvu_put_text(l, t, x, y, w, LVU_RAIL_H, 16, on || lvu_host.light ? lvu_pal.text : lvu_pal.text2,
+                 LV_TEXT_ALIGN_CENTER, 1);
+}
+
 void lvu_put_seg(lv_layer_t *l, int x, int y, int w, int h, const char *const *lab, int n, int at) {
     int i, slot = -1;
     char key[24];
@@ -662,13 +677,8 @@ void lvu_put_seg(lv_layer_t *l, int x, int y, int w, int h, const char *const *l
     }
     core.seg[slot].x = x, core.seg[slot].y = y, core.seg[slot].w = w, core.seg[slot].h = h;
     p = LV_CLAMP(0.0f, core.seg[slot].pos, (float)(n - 1));
-    lvu_put_fill(l, x, y, w, h, lvu_host.light ? lvu_pal.surface2 : lvu_pal.surface, 255, h / 2);
-    for (i = 1; i < n; ++i) {
-        float d = (float)i < p ? p - (float)i : (float)i > p + 1.0f ? (float)i - (p + 1.0f) : 0.0f;
-        int dopa = (int)(LV_CLAMP(0.0f, d * 2.0f, 1.0f) * 255.0f + 0.5f);
-        if (dopa > 0)
-            lvu_put_fill(l, x + i * w / n, y + h / 4, 1, h / 2, lvu_host.light ? 0xC6C6C8 : 0x3A3A3C, dopa, 0);
-    }
+    y += (h - LVU_RAIL_H) / 2;
+    lvu_put_rail(l, x, y, w);
     {
         int tx0, tx1;
         if (!core.seg[slot].active) {
@@ -677,13 +687,13 @@ void lvu_put_seg(lv_layer_t *l, int x, int y, int w, int h, const char *const *l
             tx0 = x + (int)(p * (float)w / (float)n + 0.5f);
             tx1 = x + (int)((p + 1.0f) * (float)w / (float)n + 0.5f);
         }
-        lvu_put_fill(l, tx0 + 3, y + 3, tx1 - tx0 - 6, h - 6, lvu_host.light ? 0xFFFFFF : 0x636366, 255, (h - 6) / 2);
+        lvu_put_rail_pill(l, tx0 + LVU_RAIL_PAD, y, tx1 - tx0 - 2 * LVU_RAIL_PAD);
     }
     for (i = 0; i < n; ++i) {
         int sx0 = x + i * w / n, sx1 = x + (i + 1) * w / n;
         char fit[64];
         lvu_fit(fit, sizeof fit, lab[i] ? lab[i] : "", 16, sx1 - sx0 - 8);
-        lvu_put_text(l, fit, sx0, y, sx1 - sx0, h, 16, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        lvu_put_rail_word(l, fit, sx0, y, sx1 - sx0, i == at);
     }
 }
 

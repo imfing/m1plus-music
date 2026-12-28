@@ -132,11 +132,12 @@ Connecting line).
 
 ## Segmented control
 
-One painter, `m1_segmented` (`patch/common.c`; constants `SEG_*`, model `tools/pod_show.py
-segmented`): fully rounded `#1C1C1E` track; selected segment a fully rounded muted `#636366` thumb
-floating 3 px inside; every label white; short `#3A3A3C` hairline (half track high) between
-two unselected segments, none beside the thumb. Neutral (no accent). First user: Podcasts Discover
-level's Shows | Episodes ([podcasts](podcasts.md)).
+One look with Search's chips, painted by `lvu_put_seg` (`patch/lvgl/lvcore.c`): the glass rail `lvu_put_rail`
+(`LVU_RAIL_H` 30 px, centred in the caller's box, which stays the touch area), the selected part a
+`#3C3C40` pill 3 px inside (`lvu_put_rail_pill`; light: `surface2`), its label white and the others
+`#AAAAAA` (light: all in the text colour), no hairlines. Neutral (no accent fill). Segments are equal
+and fill the width; Search's chips are as wide as their text and scroll. The pill slides on a change.
+Users: Discover, Listening Stats, Find Cover & Lyrics, Equalizer.
 
 ## Confirm dialog
 

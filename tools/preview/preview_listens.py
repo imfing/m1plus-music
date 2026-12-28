@@ -60,7 +60,7 @@ class Page:
         self.d.line([(x - k * n // 2, ymid - n), (x + k * n // 2, ymid), (x - k * n // 2, ymid + n)], fill=c, width=2, joint='curve')
 
     def segmented(self, labels, sel, h=36):
-        """m1_segmented: the #1C1C1E track, the #D1D1D6 thumb 3 px inside with a black label."""
+        """The segmented control: the #1C1C1E track, the #D1D1D6 thumb 3 px inside with a black label."""
         y = self.y; self.fill((CM, y, CM + CW, y + h), SURF, h // 2)
         sw = CW // len(labels)
         for i, lab in enumerate(labels):

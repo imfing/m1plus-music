@@ -19,13 +19,10 @@
 #define CLOSE_W 38
 #define CLOSE_H 38
 #define CHIPS_Y 50
-#define CHIPS_H 30
-#define CHIP_Y 3
-#define CHIP_H 24
+#define CHIPS_H LVU_RAIL_H
 #define CHIP_X 16
 #define CHIP_PAD 12
 #define CHIP_GAP 4
-#define CHIP_R 12
 #define LIST_Y 84
 #define LIST_H (LVU_H - LIST_Y)
 #define ROW_H 60
@@ -111,7 +108,7 @@ static int row_at(int y) {
  */
 static void draw_header(lv_layer_t *l) {
     int i, cx = CLOSE_X + CLOSE_W / 2, cy = CLOSE_Y + CLOSE_H / 2;
-    int gopa = lvu_host.light ? 236 : 204, sopa = lvu_host.light ? 24 : 56;
+    int gopa = lvu_host.light ? 236 : 204, sopa = lvu_host.light ? 10 : 56;
     lvu_put_fill(l, 0, 0, LVU_W, LIST_Y, lvu_pal.bg, 255, 0);
     lvu_put_top_fade(l, LIST_Y, 14, lvu_pal.bg, sr.s.off, 220);
     /* Floating Liquid Glass search capsule */
@@ -132,22 +129,19 @@ static void draw_header(lv_layer_t *l) {
     /* Floating Liquid Glass filter chip(s) */
     if (sr.m->hi - sr.m->lo == 1) {
         int lo = sr.m->lo, w = chip_w(lo);
-        lvu_put_glass(l, FIELD_X, CHIPS_Y + 2, w, 26, 13, gopa, 0, 0, 10, 2, lvu_host.light ? 20 : 46);
+        lvu_put_glass(l, FIELD_X, CHIPS_Y + 2, w, 26, 13, gopa, 0, 0, 10, 2, lvu_host.light ? 10 : 46);
         lvu_put_text(l, sr.m->chip_word[lo], FIELD_X, CHIPS_Y + 2, w, 26, 16, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
     } else if (sr.m->hi > sr.m->lo) {
         int span = sr.chip_x[sr.m->hi] - CHIP_GAP - sr.chip_x[sr.m->lo];
         int rail_w = LV_MIN(LVU_W - 24, span + 8);
         lv_area_t was = l->_clip_area, box = {FIELD_X + 3, CHIPS_Y + 2, FIELD_X + rail_w - 4, CHIPS_Y + CHIPS_H - 3};
-        lvu_put_glass(l, FIELD_X, CHIPS_Y, rail_w, CHIPS_H, CHIPS_H / 2, gopa, 0, 0, 12, 2, lvu_host.light ? 22 : 50);
+        lvu_put_rail(l, FIELD_X, CHIPS_Y, rail_w);
         if (lv_area_intersect(&l->_clip_area, &was, &box)) {
             for (i = sr.m->lo; i < sr.m->hi; ++i) {
                 int x = sr.chip_x[i] - sr.chip_sx, w = chip_w(i), on = i == sr.m->chip;
-                unsigned ink = on ? lvu_pal.text : (lvu_host.light ? lvu_pal.text : lvu_pal.text2);
                 if (x + w <= FIELD_X + 3 || x >= FIELD_X + rail_w - 3) continue;
-                if (on)
-                    lvu_put_fill(l, x, CHIPS_Y + CHIP_Y, w, CHIP_H,
-                                 lvu_host.light ? lvu_pal.surface2 : lvu_ink(0x3C3C40), 255, CHIP_R);
-                lvu_put_text(l, sr.m->chip_word[i], x, CHIPS_Y + CHIP_Y, w, CHIP_H, 16, ink, LV_TEXT_ALIGN_CENTER, 1);
+                if (on) lvu_put_rail_pill(l, x, CHIPS_Y, w);
+                lvu_put_rail_word(l, sr.m->chip_word[i], x, CHIPS_Y, w, on);
             }
         }
         l->_clip_area = was;

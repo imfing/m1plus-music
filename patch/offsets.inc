@@ -1724,27 +1724,6 @@
 #define PDL_LINE_Y 52
 #define PDL_LINE_PITCH 80
 
-/* The segmented control (patch/common.c m1_segmented, docs/modules/ui-rules.md "Segmented control"; the Discover level's Shows | Episodes is the first): a fully rounded track (SEG_TRACK, #1C1C1E, as the cards) holding equal segments, the selected one a
- * fully rounded thumb (SEG_THUMB, #636366, muted: its label is white as the others) SEG_PAD inside the track on every side; a SEG_SEP (#3A3A3C) hairline half the track high between two unselected segments. Colours are color_t words (r, g, b, a bytes). */
-#define SEG_PAD 3
-#define SEG_TRACK 0xff1e1c1cu /* the surface #1C1C1E */
-#define SEG_THUMB 0xff666363u
-#define SEG_SEP 0xff3c3a3au
-#define SEG_LABEL_H 20 /* the label's rect: 18 px text */
-/* A chip row (the Search and Find Cover & Lyrics pages; geometry SE_CHIP_* of patch/search.h): the pill of a chip that is not selected, painted with m1_capsule; the selected one's is the page's own view. */
-#define SE_CHIP_RGB 0xff1e1c1cu /* the surface #1C1C1E, as the field (tools/pod_search.py CHIP_RGB) */
-/* The Podcasts Discover level (patch/podcasts.c, docs/modules/podcasts.md "Discover"; tools/pod_show.py discover_layout is the model the tests and the preview use). Content y from the list top (window row PG_LIST_Y): the large title (PP_TITLE_H),
- * the grey line under it (15 px, the Downloads storage line's place: x PP_LINE_X, PDL_LINE_Y, PP_LINE_H high), the Shows | Episodes control (the segmented control, SEG_*, at x DC_SEG_X, DC_SEG_Y, DC_SEG_W x DC_SEG_H), then from DC_TOP the ranked rows, PC_ROW_H each, the list painter shifted DC_SHIFT right for the rank (18 px grey, right aligned to DC_RANK_END): the cover at x 36, the text
- * 100 to 278, the chevron at LIST_CHEV_X, the hairline 100 to 310. DC_BOTTOM under the last row. */
-#define DC_SEG_X 12 /* = SG_TITLE_X: under the large title, to x 308 */
-#define DC_SEG_Y 80
-#define DC_SEG_W 296
-#define DC_SEG_H 36
-#define DC_TOP 128
-#define DC_SHIFT 26
-#define DC_RANK_END 28
-#define DC_BOTTOM 10
-
 /* The Podcasts search level (patch/podcasts.c, docs/modules/podcasts.md "Search"; tools/pod_show.py search_layout is the model the tests and the preview use). Content y from the list top (window row PG_LIST_Y). The field is widgets of the content view
 * (ps_field, the keyboard page's field look: PQ_FIELD_W x PQ_FIELD_H, #1C1C1E, PQ_FIELD_R corners, the 16 px magnifier PQ_MAG_X in, the text from PQ_TEXT_X for PQ_TEXT_W px); the result rows are the Downloads rows' (PC_ROW_H, a LIST_ART px
 * cover, the name, the author in grey) from PQ_TOP; a result with no feed is dimmed (PQ_DIM, an ARGB black over the row). The Subscribe pill of the preview is at least PQ_SUB_MIN wide. */
@@ -2188,7 +2167,7 @@
 #define BHS_PCT_CY 30
 
 /* The Listening Stats page (patch/lspage.c, tools/pod_ui.py cards_lshead / cards_lschart / cards_lsrow, tools/lspage_model.py, docs/modules/listens.md "Page"). Item coordinates (x 0 is the list's left, the card is x BHC_X .. + BHC_W).
- * The head (pod_lshead, LSH_H): the Week | Month control (m1_segmented, LSH_SEG_H high at y 0 across the card), the stepper's chevrons (POD_CHEV_W x POD_CHEV_H, the left one mirrored) at x LSH_CHEV_L and LSH_CHEV_R centred on LSH_STEP_CY, the
+ * The head (pod_lshead, LSH_H): the Week | Month control (LSH_SEG_H high at y 0 across the card), the stepper's chevrons (POD_CHEV_W x POD_CHEV_H, the left one mirrored) at x LSH_CHEV_L and LSH_CHEV_R centred on LSH_STEP_CY, the
  * period's name on it, then the total from x LSH_X on one baseline, LSH_BASE, painted by the head: the numbers (LSH_NUM_PX, bold), each followed LSH_NUM_GAP later by its unit (LSH_UNIT_PX, grey), the next number LSH_UNIT_GAP after a unit;
  * a run's line box (its px high) starts LSH_NUM_ASC / LSH_UNIT_ASC above the baseline (the font's trunc(ascender * px / (ascender - descender)), the same in default.ttf and lyrics.ttf; test/pod/lspage.py pins them); the counts line on
  * LSH_SUB_CY and the difference on LSH_DELTA_CY. The chart (pod_lschart, LSC_H): a BHC_W x LSC_H card bitmap (BHC_R corners) blitted at x BHC_X; "Daily average" and its value centred on LSC_TOP_CY, one bar a day from LSC_PY0 down to
@@ -2257,7 +2236,7 @@
 #define LHC_PH 40
 #define LHC_MS 100 /* the timer that starts the load and looks for its end */
 /* The ranking page behind a Most Played row (patch/lspage.c lk_*, tools/pod_ui.py cards_lkhead / cards_lklist). The head (pod_lkhead, LKH_H): the period's name (grey, a group caption's size) centred on LKH_CAP_CY,
- * under it Songs | Artists | Albums (m1_segmented, LKH_SEG_H high at y LKH_SEG_Y across the card). The list (pod_lklist): LKR_H a row, the payload paints the rows in view: the rank centred in x LKR_RANK_X .. + LKR_RANK_W, the LSR_ART px art at LKR_ART_X,
+ * under it Songs | Artists | Albums (LKH_SEG_H high at y LKH_SEG_Y across the card). The list (pod_lklist): LKR_H a row, the payload paints the rows in view: the rank centred in x LKR_RANK_X .. + LKR_RANK_W, the LSR_ART px art at LKR_ART_X,
  * LKR_ART_Y (radius LSR_ART_R, an artist's a circle; both cut in the alpha), the name and its sub line from x LKR_TEXT_X centred on LKR_NAME_CY and LKR_SUB_CY (an artist's name alone on LKR_H / 2), the row's two figures (the one its kind ranks by, a song's plays or else the time heard, over the other) ending
  * at LKR_R on the same lines; a hairline from LKR_TEXT_X to the list's edge on a row's last px row unless it is the last row. */
 #define LKH_H 78

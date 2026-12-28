@@ -2637,7 +2637,7 @@ def cards_lshead():
     import pod_settings as ST
     v = Widget('view', 0, 0, ST.LIST_W, LS['LSH_H'], [('name', 'pod_lshead')])
     for st in STATES: styled(v, (st,), 'bg_color', '#00000000')
-    v.children += style_labels((('pod_ls_son', LS_SEG_PX, INK_RGB), ('pod_ls_soff', LS_SEG_PX, INK_RGB)), bg={'pod_ls_son': '#636366'})   # (the thumb's colour, SEG_THUMB, for the contrast scan)
+    v.children += style_labels((('pod_ls_son', LS_SEG_PX, INK_RGB), ('pod_ls_soff', LS_SEG_PX, INK_RGB)), bg={'pod_ls_son': '#636366'})   # (the thumb's colour, for the contrast scan)
     x0, w = LS['LSH_X'], ST.CM + ST.CARD_W - ST.PAD - LS['LSH_X']
     v.children.append(_hist_label('pod_ls_period', 60, LS['LSH_STEP_CY'], 190, LS_PERIOD_PX, 'center', None, INK_RGB, h=26))
     v.children += style_labels([(f'pod_ls_n{k}', LS['LSH_NUM_PX'], INK_RGB) for k in range(2)] + [(f'pod_ls_u{k}', LS['LSH_UNIT_PX'], ST.GREY) for k in range(2)])

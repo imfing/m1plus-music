@@ -367,7 +367,7 @@ class LsRow:
 
 
 class LkHead:
-    """The ranking page's head (patch/lspage.c lsk_*; patch/offsets.inc LKH_*): a sensitive view whose before-paint draws Songs | Artists | Albums (m1_segmented) and takes the touch, the control's two style labels and the period's name
+    """The ranking page's head (patch/lspage.c lsk_*; patch/offsets.inc LKH_*): a sensitive view whose before-paint draws Songs | Artists | Albums and takes the touch, the control's two style labels and the period's name
     (pod_lk_period, written by the payload)."""
 
 
