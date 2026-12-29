@@ -15,5 +15,5 @@ its actions on the marks.
 - `m1_sel_reset` is called for every new list, **after** the list the predicate reads is set.
 - `m1_sel_move` keeps the marks with a dragged row; `m1_moved` (`patch/lift.h`) maps any index through a move.
 
-The Update Library folder picker (`patch/lupick.c`) keeps its own path set instead: folders are chosen across levels and
+The Update Library folder picker (`patch/lvedit.c`) keeps its own path set instead: folders are chosen across levels and
 a chosen folder covers its children.

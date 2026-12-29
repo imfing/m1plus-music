@@ -9,7 +9,7 @@ previews from one finished tree. Approximate, not AWTK; sample data.
   lock screen over the default wallpaper, unified battery (playing, idle + charging)   preview_lockscreen
   pull-down (the tree's dropdown_dialog.bin, real captions) and the toggle / slider art   controls()
   status bar / lock screen battery at 8x         preview_battery
-  and beside it in out/preview/: the Settings sheets, accent, Navidrome, Battery History, split, lock and recent-album panels (main() runs each preview_*.py)
+  and beside it in out/preview/: the Settings sheets, accent, lock and recent-album panels (main() runs each preview_*.py)
 
 Usage: uv run python -I tools/preview/preview.py WORKDIR [OUT.png]     (default out/preview/release-preview.png, gitignored)
        uv run python -I tools/preview/preview.py --build latest|DIR   (a dev build's tree, sheet in its previews/; `make preview`)
@@ -344,11 +344,6 @@ def main():
     PI.sleep_bars(s).save(os.path.join(outdir, 'sleepbar.png'))   # the Sleep Timer icon: off, on, on with EQ and Line Out, the pull-down's bar
     PI.lineout_bars(s).save(os.path.join(outdir, 'lineout.png'))   # the Line Out pill: bar off / on, then the pull-down's bar copies on
     if has_ui('m1plus_albums.bin'): run('preview_recent_albums.py', work, outdir)
-    if has_ui('m1plus_ndserver.bin'): run('preview_ndserver.py', work, outdir)
-    if has_ui('m1plus_ndroot.bin'): run('preview_ndroot.py', work, outdir)
-    if has_ui('m1plus_ndfolders.bin'): run('preview_ndfolders.py', work, outdir)
-    if has_ui('m1plus_battery.bin'): run('preview_batthist.py', work, os.path.join(outdir, 'batthist.png'))
-    if has_ui('m1plus_artistsplit.bin'): run('preview_split.py', work, outdir)
     if has_ui('m1plus_settings.bin') and has_ui('m1plus_menu.bin'): run('preview_accent.py', work, outdir)
     with tempfile.TemporaryDirectory() as t:
         p = lambda n: os.path.join(t, n)

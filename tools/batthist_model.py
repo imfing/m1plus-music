@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Battery History page's model (patch/bhpage.c, docs/modules/batthist.md "History page"): the three bitmaps' pixels (the Since Last Charge card, the two charts), the hour ticks and the texts of the page, in Python.
 
-tools/preview/preview_batthist.py draws the page from it and test/pod/batthist.py checks the payload's bitmaps and labels against it. A bucket is the tuple of struct bh_bucket (level, flags, on, play, cov, d_on, d_play, d_idle),
+test/pod/batthist.py checks the payload's bitmaps and labels against it. A bucket is the tuple of struct bh_bucket (level, flags, on, play, cov, d_on, d_play, d_idle),
 oldest first, 96 of them (patch/batthist.h); `head` is the newest bucket's number (wall seconds / 900). Pixels are (alpha, red, green, blue).
 """
 import datetime, math, os, sys

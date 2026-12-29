@@ -2,7 +2,7 @@
  *
  * Auto Update is stock's own switch, the byte autoscan_flag ([SYSSET] AUTOSCAN): stock's toggle (0x4afb1c) stores the xor of the byte and writes the ini with write_int_config, nothing else
  * (tools/pod_pins.py LIBUPDATE_PINS). Update Now is stock's row handler (0x4afad0): navigator_to_with_context("dialog/scanmusic_dialog", four zero words), a full scan. Choose Folders is stock's handler
- * (0x4afc54): toolsCheckMount("/mnt/mmc"), then navigator_to("systemset/specfolder_page"); with no card its message box (msg_nottf). lu_folders keeps the check and opens our folder picker (patch/lupick.c); stock's page is the fallback.
+ * (0x4afc54): toolsCheckMount("/mnt/mmc"), then navigator_to("systemset/specfolder_page"); with no card its message box (msg_nottf). lu_folders keeps the check and opens our folder picker (patch/lvedit.c); stock's page is the fallback.
  *
  * Last Updated is ours: one decimal Unix time on the card (/mnt/mmc/.m1plus/library-updated), written by lu_scan_finish, the hook at the scan dialog's finish branch (tools/pod.py LIBUPDATE_SITE, payload
  * hook 34). Stock's timer callback 0x47c0c0 calls its refresh 0x47bc14 (the "finished" texts) at the first tick that sees the worker's state word (0xa08150) above 0; the state is 1 at that tick and
@@ -49,11 +49,10 @@ void lu_update_now(void) {
     navigator_to_with_context("dialog/scanmusic_dialog", ctx);
 }
 
-/* Choose Folders, as stock's row handler (0x4afc54): the card must be mounted, else stock's message box. With the card, our picker (patch/lupick.c); stock's page only where that will not open. */
+/* Choose Folders, as stock's row handler (0x4afc54): the card must be mounted, else stock's message box. With the card, our picker (patch/lvedit.c); stock's page only where that will not open. */
 void lu_folders(void) {
     if (toolsCheckMount("/mnt/mmc")) {
-        if (lvlupick_open() == 0) return;
-        if (lupick_open() == -1) navigator_to("systemset/specfolder_page");
+        if (lvlupick_open() != 0) navigator_to("systemset/specfolder_page");
     } else {
         char msg[256];
         memset(msg, 0, sizeof msg);
@@ -235,8 +234,7 @@ int lu_scan_path(void *label, const char *text) {
 int lu_scan_finish(void *win, int done) {
     int r = scan_refresh(win, done);
     if (done && scan_state == 1) {
-        lp_scan_done(); /* the folder picker's deque: the worker has returned */
-        lvlupick_scan_done();
+        lvlupick_scan_done(); /* the folder picker's deque: the worker has returned */
         st_scan_drop(); /* (a scan without a commit) */
         if (!toolsGetUserStop() && lu_committed && !lu_failed) lu_record();
         lu_committed = 0;

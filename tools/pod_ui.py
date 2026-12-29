@@ -1216,7 +1216,7 @@ def selall_button():
         styled(sa, (st,), 'bg_color', '#00000000')
         styled(sa, (st,), 'bg_image', 'sg_selall_glass_down' if st == 'pressed' else 'sg_selall_glass')
         styled(sa, (st,), 'bg_image_draw_type', 'patch3_x')
-        styled(sa, (st,), 'text_color', SELECT_DIM if st == 'disable' else INK_RGB)   # disable: the folder picker's inert button (patch/lupick.c): the glass stays, the label dims
+        styled(sa, (st,), 'text_color', SELECT_DIM if st == 'disable' else INK_RGB)   # disable: the folder picker's inert button (patch/lvedit.c): the glass stays, the label dims
         styled(sa, (st,), 'font_size', '17')
         styled(sa, (st,), 'border_width', '0')
         styled(sa, (st,), 'border_color', '#00000000')
@@ -1832,7 +1832,7 @@ def build_vu_page(page):
 OA_ES_CENTRE, OA_ES_ICON, OA_ES_TITLE_H, OA_ES_TEXT_H, OA_ES_TEXT_W, OA_ES_PILL_W, OA_ES_PILL_H = 260, 40, 26, 40, 260, 168, 36
 OA_ES_ICON_GAP, OA_ES_TITLE_GAP, OA_ES_PILL_GAP = 14, 4, 18
 OA_ES_TEXT_PX = 14
-# The states (patch/onlineart.c oa_es_fail / oa_es_state; test/pod/onlineartpage.py proves the payload shows exactly these; tools/preview/preview_onlineart.py draws them): name -> (glyph image, title, explanation, Try Again pill).
+# The states (patch/onlineart.c oa_es_fail / oa_es_state; test/pod/onlineartpage.py proves the payload shows exactly these): name -> (glyph image, title, explanation, Try Again pill).
 # "Searching…" has only the title. The failure titles are the Podcasts' words.
 OA_ES_STATES = {
     'lyrics busy': ('pod_es_timer', 'Lyrics Service Busy', 'LRCLIB is under heavy load. Try again in a moment.', True),
@@ -3169,11 +3169,11 @@ def build_folders_page(page):
     root.children.extend(view_sort_card(sort_keys=pod_pages.FOLDERS_SORT_KEYS, act_keys=(VS_SEARCH_KEY, 'Select', 'Pin Folder'), act_glyphs=('pod_ic_vssearch', 'pod_ic_vsselect', 'pod_ic_vspin')))   # the "..." card: Select, Pin Folder / Unpin Folder (slot 8), then Name, Date Modified, Type (patch/folders.c offers rows 0..2 and 7, 8 where the level's folder can be pinned; Search and the view rows stay hidden)
     root.children.extend(row_menu())   # last: the long press sheets of a file (the track sheet) and of a folder (its five rows through rowmenu_open_rows; patch/folders.c)
     return root
-LP_DIM_RGB = DIM_RGB   # a covered row's name (patch/lupick.c): the grey of a row that cannot be chosen
+LP_DIM_RGB = DIM_RGB   # a covered row's name (patch/lvedit.c): the grey of a row that cannot be chosen
 
 
 def build_lupick_page(page):
-    """Update Library > Choose Folders (patch/lupick.c, docs/modules/libupdate.md "The folder picker"): the Folders page's structure with no large title: the glass navbar (Back, the title, the flat
+    """Update Library > Choose Folders (patch/lvedit.c, docs/modules/libupdate.md "The folder picker"): the Folders page's structure with no large title: the glass navbar (Back, the title, the flat
     Select All text button of the select mode; Now Playing hidden), a stock list holding one view the payload paints (a card of rows with select circles), the text styles of the rows and the caption, and the bottom bar with the Scan pill."""
     o = OFFSETS
     root = Widget('window', 0, 0, 0, 0, [('name', page.name)])

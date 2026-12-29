@@ -2518,7 +2518,7 @@ TEXT.update([
        'Actualizar ahora', 'Aggiorna ora', 'อัปเดตตอนนี้', 'Aktualizuj teraz', 'Обновить сейчас', 'Оновити зараз'),
     _t('Choose Folders', '选择文件夹', '選擇資料夾', 'フォルダを選択', '폴더 선택', 'Choisir dossiers', 'Ordner wählen',
        'Elegir carpetas', 'Scegli cartelle', 'เลือกโฟลเดอร์', 'Wybierz foldery', 'Выбрать папки', 'Вибрати папки'),
-    # The folder picker (patch/lupick.c): the pill (the count goes where %d is; one folder and none have their own texts), the root's caption and the empty level.
+    # The folder picker (patch/lvedit.c): the pill (the count goes where %d is; one folder and none have their own texts), the root's caption and the empty level.
     _t('Scan %d Folders', '扫描 %d 个文件夹', '掃描 %d 個資料夾', '%d 個のフォルダをスキャン', '폴더 %d개 스캔', 'Analyser %d dossiers', '%d Ordner scannen',
        'Escanear %d carpetas', 'Scansiona %d cartelle', 'สแกน %d โฟลเดอร์', 'Skanuj foldery: %d', 'Сканировать папки: %d', 'Сканувати папки: %d'),
     _t('Scan 1 Folder', '扫描 1 个文件夹', '掃描 1 個資料夾', '1 個のフォルダをスキャン', '폴더 1개 스캔', 'Analyser 1 dossier', '1 Ordner scannen',

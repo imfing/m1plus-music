@@ -212,7 +212,7 @@ ACT_BATTHIST = 188     # switch row (Battery History page): Battery History, off
 ACT_BHPAGE = 190      # value row (Settings > Battery): Battery History, On or Off as the switch on its page; opens the Battery History page (arg = its page index; patch/batthist.c bh_setting)
 ACT_BTCODECSET = 184  # picker row (the Audio Codec page of the Bluetooth page): choose the preferred codec (arg = stock's btcoding 0 .. 7; patch/btpage.c bp_codec_set: the init guard, stock's confirm while a device is connected, then stock's Quality choice)
 ACT_LUNOW = 193       # action row (Settings > Library > Update Library): Update Now, stock's scan dialog with no context, a full scan (patch/libupdate.c lu_update_now)
-ACT_LUFOLDERS = 194   # link row (Update Library): Choose Folders: the card check, then our folder picker (patch/libupdate.c lu_folders, patch/lupick.c)
+ACT_LUFOLDERS = 194   # link row (Update Library): Choose Folders: the card check, then our folder picker (patch/libupdate.c lu_folders, patch/lvedit.c)
 ACT_SWAPKEYS = 196    # switch row (Buttons & Power): Swap Prev / Next, off by default; on swaps the physical previous and next buttons (patch/keyspower.c kp_swap_toggle and kp_key_map, /mnt/data/m1plus/buttons-swap)
 ACT_SEEKKEYS = 225    # switch row (Buttons & Power): Hold to Seek, on by default; long-press prev/next seeks anywhere including screen off (patch/keyspower.c kp_seek_toggle and kp_seek_boot, /mnt/data/m1plus/buttons-seek)
 ACT_HOMESWIPE = 234   # switch row (Buttons & Power): Swipe Up for Home, on by default; off leaves a swipe up from the bottom edge to the page (patch/keyspower.c kp_home_toggle, /mnt/data/m1plus/home-swipe)
@@ -1731,7 +1731,7 @@ LIBUPDATE_PAGE = Page('m1plus_libupdate', 'm1plus_libupdate_page', 'Update Libra
     Row('Update Now', ACT_LUNOW), Row('Choose Folders', ACT_LUFOLDERS), Note(LU_NOTE1, lines=2),
     Row('Auto Update', ACT_LUAUTO), Note(LU_NOTE2, lines=2),
 ])
-# Update Library > Choose Folders (patch/lupick.c, docs/modules/libupdate.md "The folder picker"): our picker in place of stock's systemset/specfolder_page; no rows (the payload paints them)
+# Update Library > Choose Folders (patch/lvedit.c, docs/modules/libupdate.md "The folder picker"): our picker in place of stock's systemset/specfolder_page; no rows (the payload paints them)
 LUPICK_PAGE = Page('m1plus_lupick', 'm1plus_lupick_page', 'Choose Folders', kind='lupick')
 # Settings > Developer > Tools > Card Script (patch/cardrun.c, docs/modules/cardrun.md "Developer page"): the card script runner by hand, and its log (a Release Notes page, patch/relnotes.c cardlog_open). The rows have no glyphs.
 CR_NOTE = "Put m1plus-run.sh in the card's root folder. It runs as root; View Log shows its output."

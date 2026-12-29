@@ -7,7 +7,7 @@
  *     Restore Defaults, writes SECTIONS_FILE + DAILY_SET_FILE / SHELF_FILE / LSHOME_FILE.
  *   - Control Center (Settings > Appearance > Control Center): 16 tiles (8 stock + 8 ours), max 8 shown with toast
  *     "Up to 8 controls", drag-to-reorder shown tiles, Restore Defaults, atomic write to PULLDOWN_FILE.
- *   - Choose Folders (Update Library > Choose Folders): reads /mnt/mmc directories matching patch/lupick.c, left circle
+ *   - Choose Folders (Update Library > Choose Folders): reads the /mnt/mmc directories, left circle
  *     toggles selection, tapping a folder with subfolders (chevron) enters it, Select All / Deselect All, Scan pill
  *     triggers stock's scanmusic_dialog. */
 #include "offsets.inc"
@@ -840,7 +840,7 @@ int lvedit_pulldown_open(void) {
     return lvh_open(&page);
 }
 
-/* 5. Update Library > Choose Folders (matches patch/lupick.c) */
+/* 5. Update Library > Choose Folders */
 #define LVE_LP_ROOT "/mnt/mmc"
 #define LVE_LP_MAX 1500
 #define LVE_LP_SELMAX 256
@@ -1153,7 +1153,7 @@ static void lve_lp_selall(void) {
     lvl_redraw();
 }
 
-/* Matches stock btn_startscan (0x4ad458) and patch/lupick.c lp_on_scan. */
+/* Matches stock btn_startscan (0x4ad458). */
 static void lve_lp_scan(void) {
     char buf[0x400];
     int i, ctxw[4];

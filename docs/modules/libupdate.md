@@ -1,7 +1,7 @@
 # Update Library
 
 **Sources:** `patch/libupdate.c`, `patch/lvset.c` (page), `patch/lvedit.c` + `patch/lvgl/lvlist.c`
-(`lvlupick_open`, Choose Folders), `patch/lupick.c`, `patch/m1plus.c` (entries), `tools/pod_pins.py`
+(`lvlupick_open`, Choose Folders), `patch/m1plus.c` (entries), `tools/pod_pins.py`
 (`LIBUPDATE_PINS`, `LIBUPDATE_SITE`, `LIBUPDATE_PATH_SITE`), `tools/mod_polish.py` (`edit_scan`).
 
 Our page replaces stock's `systemset/updatemusic_page` (All System Settings keeps stock's). The scan stays

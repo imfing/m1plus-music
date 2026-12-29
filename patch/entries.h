@@ -336,10 +336,7 @@ int qr_make(
 int lu_auto(void);
 int lu_auto_toggle(void); /* stock's switch: the byte xor 1, then [SYSSET] AUTOSCAN; the new state */
 void lu_update_now(void); /* stock's Update Now: the scan dialog with a zero context */
-void lu_folders(void); /* stock's Choose Folders row: the card check, then the folder picker (lupick_open) */
-int lupick_open(
-    void); /* patch/lupick.c: the folder picker; 0 up, -1 would not open (stock's page is the fallback), -2 an asset that is not ours */
-void lp_scan_done(void); /* the picker's scan deque, freed once the scan's worker has returned (lu_scan_finish) */
+void lu_folders(void); /* stock's Choose Folders row: the card check, then the folder picker (lvlupick_open) */
 void lu_songs_text(char *buf, unsigned n); /* the songtable's row count with a comma; empty when the query fails */
 void lu_when_text(
     char *buf,

@@ -20,8 +20,7 @@
 
 #define LSP_CARD_GREY 28
 #define LSP_DIM 0x3c3a3au /* a day without a listen: #3A3A3C (r, g, b bytes) */
-#define LSP_PRESS_GREY \
-    44 /* a pressed card: RAISED #2C2C2E (the Settings cards' pressed piece; patch/lupick.c LP_PRESS_RGB), blue 2 above */
+#define LSP_PRESS_GREY 44 /* a pressed card: RAISED #2C2C2E (the Settings cards' pressed piece), blue 2 above */
 
 /* The texts (shared with patch/lvstats.c) */
 /* "4 h 18 min", "2 h", "45 min": rounded to the minute (patch/bhpage.c's). */

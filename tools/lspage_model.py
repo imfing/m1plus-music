@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Listening Stats page's model (patch/lspage.c, docs/modules/listens.md "Page", "Home card"): the chart card's, the Home card's and the Most Played rows' pixels, the period's name and the total's parts, the ranking page's art alpha and row texts, in Python.
 
-test/pod/lspage.py checks the payload's bitmaps and texts against it and tools/preview/preview_listens.py draws the page from it. Pixels are (alpha, red, green, blue), as tools/batthist_model.py's (whose card, coverage and blend this reuses).
+test/pod/lspage.py checks the payload's bitmaps and texts against it and tools/preview/preview_settings.py draws the page from it. Pixels are (alpha, red, green, blue), as tools/batthist_model.py's (whose card, coverage and blend this reuses).
 """
 import datetime, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
