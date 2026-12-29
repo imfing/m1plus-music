@@ -60,13 +60,18 @@ Configure how tracks transition and how playback behaves in **Settings → Playb
 
 | Setting | What it does |
 |---|---|
-| **Play Mode** | Cycle **List Play**, **Repeat Track**, **Shuffle** or **Repeat All**. On the Queue page, Shuffle and Repeat are two separate buttons; with Shuffle and Repeat Track both on, the song repeats and the mode shows as Repeat Track. A **Shuffle** button on an album, playlist, artist or folder always shuffles songs and keeps Repeat All if it is on. |
+| **Play Mode** | Cycle **List Play**, **Repeat Track**, **Shuffle** or **Repeat All**. The Queue page has separate Shuffle and Repeat buttons. With both Shuffle and Repeat Track on, the song repeats and the mode shows as Repeat Track. |
 | **Continue Playing** | Turn on **Next Albums** to continue seamlessly into the next album in the current sort order after an album started from Albums, Artists or Cover Flow (inactive during Repeat, Shuffle, Songs or Search; a brief gap separates albums). |
 | **Gapless** | Plays consecutive tracks without silence between them. |
 | **Crossfade** | Overlaps the end of one track with the start of the next (1–12 s, default 5 s). **Keep Albums Gapless** (on by default) keeps same-album tracks gapless while crossfading album changes, playlists and shuffle. Not applied to DSD, CUE, podcasts or audiobooks. When consecutive tracks differ in sample rate, the output holds its rate and resamples seamlessly; Track Details displays both rates (e.g. `44.1 → 96 kHz`); pausing or skipping returns to the track's own rate. |
 | **Folder Skip** | A switch: when the current folder finishes, playback moves on to the next one. |
 | **Resume** | Choose **Off**, **Track** to restart the current song, or **Location** to resume at the saved playback time. **Car Mode** always uses the saved time. |
 | **Volume & Sound**, **Output** | See [Sound and output settings](07-equalizer-and-audio.md#sound-and-output-settings). |
+
+When you start music from a list, album or folder, including on Subsonic, you can choose how to play it.
+
+- **Tap a song** to start there and keep your play mode. With song shuffle on, the remaining songs play in random order. With album shuffle on, the rest of that album plays in track order, then the other albums play in random order.
+- **Play** turns off Shuffle and starts at the beginning in order. **Shuffle** starts with a random song and shuffles the songs. Both buttons turn off Repeat Track and keep Repeat All if it is on.
 
 To shuffle **Songs**, **Albums** or **Folders** across the library, open **Extras → Shuffle**.
 

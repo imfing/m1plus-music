@@ -176,7 +176,8 @@ The shared request and file layer is in [network](network.md).
 
 ### Playback and the queue
 
-A tap or Play builds the queue as the local library does, in list order from the tapped track.
+A song tap starts at that track and keeps the current [play mode](shuffle.md#apple-style-shuffle).
+Play starts in list order from the first playable track.
 
 - Over `SBA_QUEUE_MAX` (500): a 500-row window from the tapped row. Unplayable rows (DSD not on the card, offline
   stream) are left out after the tapped row's own checks. Nothing wraps to the top.

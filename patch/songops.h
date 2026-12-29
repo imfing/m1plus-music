@@ -9,9 +9,8 @@
 enum {
     SO_KEEP,
     SO_IN_ORDER,
-    SO_SHUFFLE,
-    SO_ROW_ORDER
-}; /* the play mode a start sets: SO_KEEP keeps it (as stock), SO_IN_ORDER / SO_ROW_ORDER play in order (Play pill vs a row tap), SO_SHUFFLE shuffles */
+    SO_SHUFFLE
+}; /* SO_KEEP keeps the mode on a music tap (spoken audio starts in order), SO_IN_ORDER plays in order (Play), SO_SHUFFLE shuffles */
 
 /* How the queue is shown: Now Playing opens on queue at idx with class cls (the caller's way: the Songs page's navigator_to_with_context, the album page's pod_open_player). */
 typedef void (*so_open_fn)(void *queue, int idx, int cls);

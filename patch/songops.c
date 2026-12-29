@@ -482,7 +482,7 @@ int so_play_with(int cls, void *list, int at, int how, so_open_fn open, int rev,
     gone = !first || access(cc_str(first, REC_PATH), F_OK);
     if (first && gone && so_card() &&
         (how == SO_SHUFFLE || how == SO_IN_ORDER ||
-         random_at)) { /* a stale row: a Shuffle tries other songs, a Play the next rows; a row tap (SO_KEEP, SO_ROW_ORDER) is the song asked for and is refused */
+         random_at)) { /* a stale row: a Shuffle tries other songs, a Play the next rows; a row tap (SO_KEEP) is the song asked for and is refused */
         unsigned t = so_next_present(queue, n, idx, how != SO_IN_ORDER);
         if (t < n) idx = t, first = deque_at(queue, idx), gone = 0;
     }
@@ -494,8 +494,9 @@ int so_play_with(int cls, void *list, int at, int how, so_open_fn open, int rev,
             pod_toast(TR("Update Library first"));
         return -1;
     }
-    if (how == SO_IN_ORDER || how == SO_ROW_ORDER)
-        pod_set_in_order_for_queue(); /* in-order start (Play, or an album or folder track tap): clears Shuffle and Repeat one; SO_KEEP keeps the mode, as stock */
+    /* A spoken row starts in order like Play, but a missing episode or chapter must never be skipped. */
+    if (how == SO_IN_ORDER || (how == SO_KEEP && pc_spoken_path(cc_str(first, REC_PATH))))
+        pod_set_in_order_for_queue();
     else if (how == SO_SHUFFLE)
         pod_set_mode_for_queue(MODE_SHUFFLE);
     *(int *)G_CLASS_TYPE = cls; /* as allmusic_page_init leaves it */

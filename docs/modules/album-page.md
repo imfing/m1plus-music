@@ -75,10 +75,10 @@ scrolls; the status bar takes its top row. Tones are cached in RAM only, 64 entr
 Track taps, Play and Shuffle use `so_play` inside `na_arm` / `na_disarm` ([nextalbum](nextalbum.md)). A missing
 starting file shows "Storage unavailable"; an unresolved queue starts nothing and changes no play mode.
 
-Play and track taps set an in-order mode: Shuffle and Repeat one become List play; List play and Repeat all are
-kept. Shuffle picks a random start and sets stock Shuffle mode. **Select** opens the Songs page in select mode on
-the album's tracks (`lvsongs_select`, [songs](songs.md)); the album stays under it and is read again when that
-list closes.
+A track tap keeps the play mode. Play sets an in-order mode: Shuffle and Repeat one become List play; List play and
+Repeat all are kept. Shuffle picks a random start and sets stock Shuffle mode. **Select** opens the Songs page in
+select mode on the album's tracks (`lvsongs_select`, [songs](songs.md)); the album stays under it and is read again
+when that list closes.
 
 `pod_open_player` follows the stock row handler's navigation: with `songerinfoflag` (`0xa08e57`) set it removes
 windows above an existing `playing_page`, closes that page, then opens Now Playing. The pop loop is bounded at

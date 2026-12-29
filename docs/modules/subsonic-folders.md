@@ -15,8 +15,8 @@ tree.
 - Directory rows have a cover when the server gives `coverArt`; song rows carry the [Subsonic](subsonic.md) marks and
   "..." sheet. Play / Shuffle pills only on a level with songs, and they queue the songs only.
 - The navbar is Back and Now Playing: no level "...", no Download Folder.
-- A level shows its cache first and asks a refresh once a run. A song tap plays the level's songs in order from that
-  track, with the other source rows' rules (window of `SBA_QUEUE_MAX`, DSD "Download to Play?").
+- A level shows its cache first and asks a refresh once a run. A song tap starts at that track and follows
+  the [Subsonic playback rules](subsonic.md#playback-and-the-queue) for mode, queue size and DSD.
 - Rows have no playing wave and offline rows are not dimmed (a tap says "Connect to Wi-Fi first").
 - With no rows: spinner, "Connect to Wi-Fi first", "Can't connect to the server" or "Empty folder".
 

@@ -30,7 +30,7 @@ By default Home shows Cover Flow, Albums, Artists, Songs and Playlists, so those
 
 <!-- shots: daily-mix-home, daily-mix | From left: the Made for You card on Home, scrolled down, and the Daily Mix page with its songs. -->
 
-- **Play it:** Tap the round play button on the card to start the mix from the first song, in order. Your play mode is kept.
+- **Play it:** Tap the round play button on the card to start the mix in order from the first song. It follows the same [play mode rules](03-playback-and-queue.md#playback-transitions-continue-playing-and-sleep-timer) as **Play** on the mix page.
 - **Open it:** Tap anywhere else on the card to open the Daily Mix page. **Play** starts the mix in order, **Shuffle** plays it in random order, and tapping a song starts the mix from that song. The line under the title shows when the mix was made.
 - **Save it:** Tap the **+** button on the page to save the mix as a normal playlist named **Daily Mix** plus its date. The button turns into a check once saved, so it is saved only once per mix.
 - **When it refreshes:** A new mix is made once a day while Home is open (a few seconds after you arrive), using your listening history and favourites. A small mark at the card's header shows while a new one is being made, and yesterday's mix stays until the new one is ready. The mix is kept on the card, so it follows the card.

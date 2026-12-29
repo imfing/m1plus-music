@@ -518,7 +518,7 @@ static void lvf_act(int what, int arg) {
         if (lvf_is_dir(arg))
             lvf_enter(arg);
         else
-            lvf_play_at(arg, SO_ROW_ORDER);
+            lvf_play_at(arg, SO_KEEP);
     } else if (what == LVL_DOTS || what == LVL_HOLD) {
         lvf_sheet(arg);
     } else if (what == LVM_ROW) {

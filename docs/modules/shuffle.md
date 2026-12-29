@@ -30,8 +30,9 @@ off ([settings](settings.md)).
   not stop Shuffle for a new small one.
 - **A queue loaded while on** (tap, Play, folder browser, boot resume, `refresh_playqueue`): `sh_load_playlist`
   lets stock load, then shuffles with the loaded song first. A [restored queue](queue-restore.md) is not
-  reshuffled (`pod_shuffle_arm_restore`). Play buttons and album and folder track taps call `pod_set_in_order`
-  first, which turns the flag off.
+  reshuffled (`pod_shuffle_arm_restore`). Music taps keep the flag. Play buttons, podcasts and audiobooks
+  turn it off. In `so_play_with`, a spoken audio tap switches to ordered playback only after the file check
+  so a missing episode or chapter cannot start the next one.
 - **Shuffle Albums / Folders** build a queue already in play order with the flag off; Repeat all stays, Repeat one
   becomes List play. After a reboot they resume on the same track in Songs order.
 - **Inserted rows** (Play Next / Play After, [queue](queue.md)) grow `sh.orig` so it stays a permutation; an order

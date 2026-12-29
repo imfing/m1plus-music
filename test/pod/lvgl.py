@@ -840,6 +840,12 @@ def album_shown(files={VIEW: b'1\n'}, at=(230, 330), **kw):
     assert m.open() == 0
     m.settle(); m.tick(60); m.start = cover_box(m, 3); m.opening = [c[0] for c in m.tap_at(*at)]; return m
 
+SHUFFLED = '/mnt/data/m1plus/playback-shuffle'
+
+def play_mode(m):
+    """(stock's mode, the Shuffle flag as saved)."""
+    return m.mode, m.fs.get(SHUFFLED)
+
 def album_way_tests(ctx):
     """The album page over LVGL Albums: the cover's way there and back (patch/lvgl/lvdet.c)."""
     expect = ctx.expect
@@ -879,8 +885,10 @@ def album_page_tests(ctx):
     expect(big[2] - big[0] > 170, f'pulled down, it grows ({big})'); m.point('up', 150, 260); m.settle(); expect(cover(m, 3)[2] - cover(m, 3)[0] < 160, 'and comes back')
     row = O['AH_HDR_H'] + 20
     for what, (x, y), at in (('Play', (180, 314), 0), ('a track', (120, row + O['AB_ROW_H']), 1)):
-        m = shown(); m.settle(); m.tick(20); m.tap_at(x, y); m.settle(); m.tick(2)
+        m = shown(files={VIEW: b'1\n', SHUFFLED: b'1\n'}); m.mode = O['MODE_REPEAT_ONE']; m.settle(); m.tick(20); m.tap_at(x, y); m.settle(); m.tick(2)
         expect(m.played and m.played[1] == at, f'{what} plays track {at} ({m.played})')
+        want = (O['MODE_REPEAT_ONE'], b'1\n') if at else (O['MODE_ORDER'], b'0\n')
+        expect(play_mode(m) == want, f'{what}: Shuffle and Repeat one {"stay on" if at else "go off"} ({play_mode(m)})')
     m = shown(); m.settle(); m.tick(20); m.tap_at(63, 314); m.settle(); m.tick(2); expect(m.played, 'so does Shuffle')
     m = shown(); m.windows['playing_page'] = 0x24700000; m.settle(); m.tick(20); to = [c for c in m.tap_at(180, 314) if c[0] == 'navigator_to_with_context']
     expect(to and to[0][1] == 'playing_page' and to[0][2] == 0, f'with a stock-drawn Now Playing page underneath, that one ({to})')
@@ -3697,11 +3705,17 @@ def folders_play_tests(ctx):
         seen = m.tap_at(x, y)
         for _ in range(120): m.tick(); seen += m.calls
         return seen
-    m = music(); calls = run(m, 150, m.row_y('02 Freddie Freeloader.FLAC'))
+    def shuffled():
+        m = music(fs={SHUFFLED: b'1\n'}); m.mode = O['MODE_REPEAT_ONE']
+        m.present.update(f'/mnt/mmc/Music/{e[-1] if len(e) < 3 else e[2]}' for e in FOL.TREE['/mnt/mmc/Music'] if e[0] == T_FILE)
+        return m
+    m = shuffled(); calls = run(m, 150, m.row_y('02 Freddie Freeloader.FLAC'))
     expect(loads(calls) == [('loadSongList', '02 Freddie Freeloader.FLAC', 0, 1)], f'a tap on a file plays the folder from it, class 1 ({loads(calls)})')
+    expect(m.played and play_mode(m) == (O['MODE_REPEAT_ONE'], b'1\n'), f'Shuffle and Repeat one stay on ({play_mode(m)})')
     pill = 50 + O['SG_PILL_Y'] + O['SG_PILL_H'] // 2
-    m = music(); calls = run(m, O['SG_PILL_X0'] + 60, pill)
+    m = shuffled(); calls = run(m, O['SG_PILL_X0'] + 60, pill)
     expect(loads(calls) == [('loadSongList', '01 So What.flac', 0, 1)], f'Play: the first file shown ({loads(calls)})')
+    expect(m.played and play_mode(m) == (O['MODE_ORDER'], b'0\n'), f'in order: both go off ({play_mode(m)})')
     m = music(); calls = run(m, O['SG_PILL_X1'] + 60, pill)
     expect(len(loads(calls)) == 1 and loads(calls)[0][1][:2] in ('01', '02', '03'), f'Shuffle: an audio file of the folder ({loads(calls)})')
     m = lv_folders(); m.tap_row('SD')

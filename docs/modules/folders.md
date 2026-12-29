@@ -65,7 +65,7 @@ One lookup a tick, rows in view only, never while the list moves; each is one `t
   keeps `msg_notfile`.
 - On return to the front the list is read again if another query replaced it.
 - **Play** is the first audio file in order; **Shuffle** a random file with Shuffle on ([shuffle](shuffle.md)).
-  A file's tap plays in order from it; a playlist file's track keeps the mode.
+  A tap starts at that file. Music keeps the play mode. [Spoken audio](shuffle.md#apple-style-shuffle) starts in order.
 
 ### Order
 

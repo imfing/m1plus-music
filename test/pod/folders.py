@@ -313,6 +313,29 @@ def cue_tests(ctx):
             expect(got == (files, row) and ll == [('loadSongList', name, START[name], 1)] and l.m.word(l.m.played[0][row] + O['REC_CUE_START']) == START[name], f'folders-sort {saved!r}: {name} plays, the queue is the rows ({got})')
 
 
+def spoken_tests(ctx):
+    """A folder tap starts spoken audio in order, but never skips a missing part."""
+    flag = sibling('shuffle').FLAG_FILE
+    files = ['01.mp3', '02.mp3', '03.mp3']
+    for path, mode, want in (('/mnt/mmc/Podcasts/Show', O['MODE_REPEAT_ONE'], O['MODE_ORDER']),
+                             ('/mnt/mmc/Audiobooks/Book', O['MODE_REPEAT_ALL'], O['MODE_REPEAT_ALL'])):
+        TREE[path] = [(T_FILE, name) for name in files]
+        try:
+            l = level(path)
+            m = l.m
+            m.mode, m.fs[flag] = mode, b'1\n'
+            m.present.add('/tmp/mmc_add')
+            missing = f'{path}/{files[1]}'
+            m.present.remove(missing)
+            rec = l.rec(files[1])
+            ctx.expect(l.play(rec) == (None, -1) and (m.mode, m.fs[flag]) == (mode, b'1\n'), f'{path}: missing part, no start or mode change')
+            m.present.add(missing)
+            ctx.expect(l.play(rec) == (files, 1), f'{path}: start at the tapped part in folder order')
+            ctx.expect((m.mode, m.fs[flag]) == (want, b'0\n'), f'{path}: Shuffle and Repeat one off, Repeat all kept ({m.mode}, {m.fs[flag]})')
+        finally:
+            del TREE[path]
+
+
 def playing_tests(ctx):
     """The wave's question, a list replaced under the page, entering a level and its messages."""
     expect = ctx.expect
@@ -392,4 +415,4 @@ def pin_tests(ctx):
     for p in ('/mnt/mmc/Podcasts', '/mnt/mmc/Blank', '/mnt/mmc/Nope'): expect(files(p) == (None, 0), f'{p}: none')
 
 
-SECTIONS = [asset_tests, order_tests, cue_tests, playing_tests, delete_tests, album_tests, pin_tests]
+SECTIONS = [asset_tests, order_tests, cue_tests, spoken_tests, playing_tests, delete_tests, album_tests, pin_tests]

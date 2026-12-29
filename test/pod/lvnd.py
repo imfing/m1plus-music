@@ -182,6 +182,21 @@ def folders_tests(ctx):
     expect('navigator_back' in [c[0] for c in calls], f'Back at root closes Subsonic Folders ({calls})')
     m.destroy()
 
+    # A song tap keeps the play mode; Play starts in order
+    for what, x, y, at in (('a song', 140, 50 + O['SG_TOP'] + 26, 0),
+                           ('Play', O['SG_PILL_X0'] + 60, 50 + O['SG_PILL_Y'] + O['SG_PILL_H'] // 2, 0)):
+        m = LVND(configured=True, wifi=4)
+        m.fs[L.SHUFFLED], m.mode = b'1\n', O['MODE_REPEAT_ONE']
+        _, th = m.open_folders()
+        flush(m, th)
+        for row in (50 + O['SG_TITLE_H'] + O['SG_HDR_H'] + 26, 50 + 60 + 26):
+            m.thread = None
+            m.tap_at(140, row); m.settle()
+            flush(m, m.thread)
+        m.tap_at(x, y); m.settle(); m.tick(2)
+        want = (O['MODE_ORDER'], b'0\n') if what == 'Play' else (O['MODE_REPEAT_ONE'], b'1\n')
+        expect(m.played and m.played[1] == at and L.play_mode(m) == want, f'{what}: the play mode ({m.played}, {L.play_mode(m)})')
+
     class PendingFolder(LVND):
         def _hook(self, u, address, size, data):
             if address == PSYMS['nd_cover']:

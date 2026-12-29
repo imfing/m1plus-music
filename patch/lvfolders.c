@@ -420,7 +420,7 @@ static void lvo_act(int what, int arg) {
         if ((rec = lvo_rec(arg)) < 0)
             lvo.stale = 1;
         else if (lvo_type(rec) == T_FILE)
-            lvo_play(rec, fol_m3u() ? SO_KEEP : SO_ROW_ORDER, arg);
+            lvo_play(rec, SO_KEEP, arg);
         else
             lvo_enter(rec);
         break;

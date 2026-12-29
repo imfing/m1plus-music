@@ -20,7 +20,7 @@ Open **Albums** from Home to view your collection as a dense artwork grid or a d
 <!-- shots: albums-grid, albums-wall, albums-list | From left: Albums in the 2-column grid, the 4-column wall of covers, and the list view. -->
 
 1. Tap an album to open its track list.
-2. Tap a song to start there, tap **Play** to play from track 1, or tap the **Shuffle** button beside it.
+2. Tap a song to start there in the current [play mode](03-playback-and-queue.md#playback-transitions-continue-playing-and-sleep-timer), tap **Play** to play in order from track 1, or tap the **Shuffle** button beside it.
 3. Below the last track, a footer shows the number of tracks and the total length, such as `13 tracks, 49 minutes`. The length is measured in the background, so the footer appears once every track's duration is known.
 
 Tap **…** on the Albums page to customize the view (choices are remembered):
@@ -84,7 +84,7 @@ Open **Extras → Folders** to browse the microSD card's directory structure dir
 
 <!-- shots: folders-browser:Folders Browser | Browse the microSD card's directory tree with Folder Album Covers. -->
 
-- Tap a song to play the folder in order from that track (even when Shuffle is on; playlist files keep Shuffle).
+- Tap a song to play the folder from that track in the current [play mode](03-playback-and-queue.md#playback-transitions-continue-playing-and-sleep-timer). Tapping a podcast episode or audiobook chapter starts there in folder order, turns off Shuffle and Repeat Track, and keeps Repeat All if it is on.
 - Touch and hold a song for the usual song menu, or a folder to **Play**, **Shuffle**, **Add to Playlist**, **Play Next**, **Play After** or **Pin Folder**. Folder actions apply to songs directly inside that folder (not subfolders), and **Play** / **Shuffle** also open the folder.
 - **Folder Album Cover:** Enabled by default under **Settings → Library → Folder Album Cover**, showing cached album art on folders (using the first library song inside, including subfolders) and audio files (their album's cover). Rows without a cached cover keep their icon.
 

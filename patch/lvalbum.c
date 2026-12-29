@@ -654,7 +654,7 @@ void lvt_act(int what, int arg) {
     else if (what == LVD_SHUFFLE)
         lvt_play(-1, SO_SHUFFLE);
     else if (what == LVD_TRACK)
-        lvt_play(arg, SO_ROW_ORDER);
+        lvt_play(arg, SO_KEEP);
     else if (what == LVD_MORE)
         lvt_more();
     else if (what == LVD_PLAYER) {
