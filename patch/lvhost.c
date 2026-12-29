@@ -212,7 +212,15 @@ static int lvh_glyph(unsigned ch, unsigned size, lvu_glyph *out) {
         return 0;
     }
     font = lvh_font();
-    if (!font || font_get_glyph(font, ch, size, &g)) return -1;
+    if (!font) return -1;
+    memset(&g, 0, sizeof g);
+    if (font_get_glyph(font, ch, size, &g)) {
+        /* Stock fills in the advance but fails for every glyph without ink except U+0020: LVGL would draw its box for a missing glyph. */
+        if (ch != 0xA0u && ch != 0x3000u && !(ch >= 0x2000u && ch <= 0x200Au)) return -1;
+        memset(out, 0, sizeof *out);
+        out->advance = g.advance;
+        return 0;
+    }
     out->x = g.x, out->y = g.y, out->w = g.w, out->h = g.h, out->advance = g.advance;
     out->data = g.format == GLYPH_FORMAT_ALPHA ? g.data : (const unsigned char *)0;
     return 0;

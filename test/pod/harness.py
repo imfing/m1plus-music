@@ -1396,6 +1396,8 @@ class Machine:
             wide = a1 >= 0x2e80 or a1 == 0x2026
             self.glyphs.append((a1, a2))
             if a1 == 0xfffd: ret = 0x10   # RET_NOT_FOUND-like: the font has no such glyph
+            elif a1 in (0xa0, 0x3000) or 0x2000 <= a1 <= 0x200a:   # no ink: stock fills in the advance and still fails (0x684854)
+                self.u.mem_write(a3, struct.pack('<hhHHHBBI', 0, 0, 0, 0, 16 if wide else 8, 0, 0, 0)); ret = 9
             else:
                 w, h = (12 if wide else 6), a2 * 3 // 4
                 data = self.malloc(w * h); self.u.mem_write(data, bytes([255]) * (w * h))

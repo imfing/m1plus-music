@@ -34,6 +34,8 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 - Stock glyphs (`font_get_glyph`) use two 1024-glyph, 128 KB caches. When one fills the older clears.
   `LVU_BOLD` selects the lyrics face (`lvu_bold_font`). `lvu_icon` uses theme images.
   Language changes free all fonts, so `lvh_font` keeps no pointers and `fr_changes` restarts LVGL.
+  Stock reports a glyph without ink as missing, except U+0020; `lvh_glyph` passes U+00A0, U+2000-200A and
+  U+3000 on as blanks with their advance, or LVGL draws its missing-glyph box.
 - **Palette & Light:** `lvu_open` fills `lvu_pal` (`bg`, `surface`, `surface2`, `press`, `pill_down`, `pair`, `pair_down`,
   `hair`, `text`, `text2`, `text3`, `red`, `accent`, `rail`, `rail_disc`, `scroll`). Dark surfaces use `lvu_ink`
   (`pal_map`, [accent](accent.md)); Light uses `#FFFFFF`/`#F2F2F7`/`#E5E5EA` and `#111111`/`#6E6E73`, with
