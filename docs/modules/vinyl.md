@@ -43,11 +43,12 @@ theme swaps the plinth, lid, arm, shadow, cap and keys pictures (Snow's end in `
 
 ## Touch
 
-Taps only, to `vn_act` from `lvpix_view`, so the pull-down works ([tape](tape.md#touch)). A touch must begin and
-end on the same target (`vn_hit`): the chevron closes; the keys play / pause, previous and next with stock's
+`lvpix_view` sends the touches to `vn_act`; nothing is grabbed, so stock's pull-down works ([tape](tape.md#touch)). A
+tap must begin and end on the same target (`vn_hit`): the chevron closes; the keys play / pause, previous and next with stock's
 button functions (stock ignores a click within 1 s of the last); a tap on the record plays / pauses. A page
-opened by the Idle Display timer (`vinyl_open_idle`) closes on a record tap instead. Drags and aborts do nothing.
-No click sound.
+opened by the Idle Display timer (`vinyl_open_idle`) closes on a record tap instead. A pull down closes the page ([one page over another](lvgl.md#one-page-over-another)),
+unless it began on a key or above `VN_PULL_Y`, which is Control Center's. Other drags and aborts do nothing. No
+click sound.
 
 ## Timer and idle power
 

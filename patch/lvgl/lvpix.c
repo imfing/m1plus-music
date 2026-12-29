@@ -31,37 +31,30 @@ static void pv_blit_sub(lv_layer_t *l, const unsigned *px, int stride_px, int sx
     lv_draw_image(l, &id, &a);
 }
 
-static void pv_draw_bg_strip(lv_layer_t *l, const lvpix_model *m, int sx, int sw) {
-    if (sw <= 0) return;
-    if (m->show_under && m->under) {
-        if (m->under_bar)
-            pv_blit_sub(l, m->under_bar, m->w, sx, 0, sw, LVU_OVER, sx, 0);
-        else {
-            lv_draw_rect_dsc_t rd;
-            lv_area_t ba = {sx, 0, sx + sw - 1, LVU_OVER - 1};
-            lv_draw_rect_dsc_init(&rd);
-            rd.bg_color = lvu_rgb(m->under_bar_rgb);
-            rd.bg_opa = LV_OPA_COVER;
-            lv_draw_rect(l, &rd, &ba);
-        }
-        if (m->h > LVU_OVER) pv_blit_sub(l, m->under, m->w, sx, 0, sw, m->h - LVU_OVER, sx, LVU_OVER);
-        if (m->under_dim) {
-            lv_draw_rect_dsc_t rd;
-            lv_area_t da = {sx, 0, sx + sw - 1, m->h - 1};
-            lv_draw_rect_dsc_init(&rd);
-            rd.bg_color = lv_color_black();
-            rd.bg_opa = (lv_opa_t)m->under_dim;
-            lv_draw_rect(l, &rd, &da);
-        }
+/* What a moved frame uncovers: columns sx .. of rows 0 .. sh. */
+static void pv_draw_bg(lv_layer_t *l, const lvpix_model *m, int sx, int sw, int sh) {
+    lv_draw_rect_dsc_t rd;
+    lv_area_t a = {sx, 0, sx + sw - 1, sh - 1};
+    if (sw <= 0 || sh <= 0) return;
+    lv_draw_rect_dsc_init(&rd);
+    rd.bg_opa = LV_OPA_COVER;
+    if (!m->show_under || !m->under) {
+        rd.bg_color = lvu_rgb(m->bg);
+        lv_draw_rect(l, &rd, &a);
         return;
     }
-    {
-        lv_draw_rect_dsc_t rd;
-        lv_area_t bg = {sx, 0, sx + sw - 1, m->h - 1};
-        lv_draw_rect_dsc_init(&rd);
-        rd.bg_color = lvu_rgb(m->bg);
-        rd.bg_opa = LV_OPA_COVER;
-        lv_draw_rect(l, &rd, &bg);
+    if (m->under_bar)
+        pv_blit_sub(l, m->under_bar, m->w, sx, 0, sw, LV_MIN(sh, LVU_OVER), sx, 0);
+    else {
+        lv_area_t ba = {sx, 0, sx + sw - 1, LV_MIN(sh, LVU_OVER) - 1};
+        rd.bg_color = lvu_rgb(m->under_bar_rgb);
+        lv_draw_rect(l, &rd, &ba);
+    }
+    if (sh > LVU_OVER) pv_blit_sub(l, m->under, m->w, sx, 0, sw, sh - LVU_OVER, sx, LVU_OVER);
+    if (m->under_dim) {
+        rd.bg_color = lv_color_black();
+        rd.bg_opa = (lv_opa_t)m->under_dim;
+        lv_draw_rect(l, &rd, &a);
     }
 }
 
@@ -70,19 +63,22 @@ static void pv_draw(lv_event_t *e) {
     const lvpix_model *m = pv.m;
     int i;
     if (!m || !m->frame || m->w <= 0 || m->h <= 0) return;
-    if (m->ox > 0) {
+    if (m->oy > 0) {
+        pv_draw_bg(l, m, 0, m->w, LV_MIN(m->oy, m->h));
+        if (m->oy < m->h) pv_blit_sub(l, m->frame, m->w, 0, 0, m->w, m->h - m->oy, 0, m->oy);
+    } else if (m->ox > 0) {
         int sw = m->ox < m->w ? m->ox : m->w;
-        pv_draw_bg_strip(l, m, 0, sw);
-        if (m->ox < m->w) pv_blit_sub(l, m->frame, m->w, 0, 0, m->w - m->ox, m->h, m->ox, m->oy);
+        pv_draw_bg(l, m, 0, sw, m->h);
+        if (m->ox < m->w) pv_blit_sub(l, m->frame, m->w, 0, 0, m->w - m->ox, m->h, m->ox, 0);
     } else if (m->ox < 0) {
         int pull = -m->ox;
         int sw = pull < m->w ? pull : m->w;
-        pv_draw_bg_strip(l, m, m->w - sw, sw);
-        if (pull < m->w) pv_blit_sub(l, m->frame, m->w, pull, 0, m->w - pull, m->h, 0, m->oy);
+        pv_draw_bg(l, m, m->w - sw, sw, m->h);
+        if (pull < m->w) pv_blit_sub(l, m->frame, m->w, pull, 0, m->w - pull, m->h, 0, 0);
     } else {
         lv_image_dsc_t d;
         lv_draw_image_dsc_t id;
-        lv_area_t a = {0, m->oy, m->w - 1, m->oy + m->h - 1};
+        lv_area_t a = {0, 0, m->w - 1, m->h - 1};
         if (m->fade_from && m->fade_opa < 255) {
             lvu_image_dsc(&d, m->w, m->h, m->fade_from, 0);
             lv_draw_image_dsc_init(&id);
@@ -108,10 +104,10 @@ static void pv_draw(lv_event_t *e) {
         char fit[160];
         unsigned fpx;
         if (!lab->text || !*lab->text || lab->w <= 0 || lab->h <= 0) continue;
-        if (!area_hits(&l->_clip_area, lab->x, lab->y, lab->w, lab->h)) continue;
+        if (!area_hits(&l->_clip_area, lab->x, lab->y + m->oy, lab->w, lab->h)) continue;
         fpx = (unsigned)lab->px | (lab->bold ? LVU_BOLD : 0u);
         lvu_fit(fit, sizeof fit, lab->text, fpx, lab->w);
-        lvu_put_text(l, fit, lab->x, lab->y, lab->w, lab->h, fpx, lab->rgb, LV_TEXT_ALIGN_LEFT, 1);
+        lvu_put_text(l, fit, lab->x, lab->y + m->oy, lab->w, lab->h, fpx, lab->rgb, LV_TEXT_ALIGN_LEFT, 1);
     }
 }
 

@@ -1110,6 +1110,13 @@ def touch_tests(ctx):
     expect(q.cmds == [('playpause',)] and 'navigator_back' not in names(calls), 'after the idle-opened page was destroyed a normal one plays / pauses on the tap')
 
 
+def pull_tests(ctx):
+    def auto():
+        m = machine(status=3); assert m.open_idle() == 0
+        m.timers = []; m.first(); m.unkick(); return m
+    sibling('vinyl').pull_checks(ctx, lambda: opened(status=3), auto)
+
+
 def text_tests(ctx):
     expect = ctx.expect
     m = opened(title='So What', artist='Miles Davis', pos=14, length=562)
@@ -1357,6 +1364,6 @@ def preview_tests(ctx):
 
 
 SECTIONS = [layout_tests, wanted_tests, float_tests, exact_tests, native_tests, none_tests, timing_tests, merge_tests, art_tests,
-            page_tests, level_tests, step_tests, kick_tests, lamp_tests, pixel_tests, motion_tests, touch_tests, text_tests, life_tests, auto_tests, preview_tests]
+            page_tests, level_tests, step_tests, kick_tests, lamp_tests, pixel_tests, motion_tests, touch_tests, pull_tests, text_tests, life_tests, auto_tests, preview_tests]
 
 

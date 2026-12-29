@@ -2119,7 +2119,10 @@ void lvh_under_bar(unsigned *rgb, const unsigned **bar_px) {
 static int lvh_draw_under(int i, int overlay) {
     lvh_swap_over(i);
     lvh_unpark(i);
-    if (lvh_under_stale(i)) lvh.said = 0;
+    if (lvh_under_stale(i)) {
+        lvh.said = 0;
+        if (!overlay) lvh.over_bar = 0, lvh.over_bar_on = lvh.bar_px_on = lvh.bar_px_auto = 0; /* (as lvh_wake) */
+    }
     lvh.asleep = lvh.away = 0;
     if (lvh.page->wake) lvh.page->wake();
     if (lvh_draw()) {
@@ -2159,6 +2162,15 @@ static int lvh_lend(int i, int overlay) {
     if (lvh_draw()) lvh.asleep = lvh.away = 1; /* the next tick tries again */
     lvhs.acting = acting;
     return result;
+}
+
+int lvh_under_aged(void) { return lvhs.n > 0 && lvh.direct && lvh_under_old(lvhs.n - 1); }
+
+int lvh_under_shows(void *rec) {
+    int i = lvhs.n - 1, shows;
+    if (i < 0 || !lvh.direct || lvhs.under[i].own) return 1;
+    lvh_swap_over(i), shows = lvp_shows(rec), lvh_swap_over(i);
+    return shows;
 }
 
 /* Lend LVGL to Now Playing underneath. 1 drawn, 0 busy, -1 unavailable. */

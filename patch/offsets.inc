@@ -1742,6 +1742,7 @@
 #define VN_CELL_NEXT 237
 #define VN_CLOSE_X1 52            /* the close chevron's touch area (0, 0) .. (x1, y1) exclusive */
 #define VN_CLOSE_Y1 44
+#define VN_PULL_Y 81              /* a pull down that begins above this is stock's (Control Center), below it closes the page (patch/pagepull.c); VU Meter too */
 #define VN_TAP_PX 14              /* a touch that travels less than this is a tap (the record) */
 #define VN_SPINUP_MS 700          /* the label reaches its speed in this, and stops in VN_SPINDOWN_MS */
 #define VN_SPINDOWN_MS 2000

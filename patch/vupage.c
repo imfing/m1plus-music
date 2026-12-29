@@ -15,7 +15,7 @@
  *   lamp      PEAK lights when a block's peak is at or above ref + 8 dB (VP_G11) or at digital full scale (VP_PEAK_FS), and stays VU_HOLD_MS after
  *             the last such block.
  *   touch     as the Vinyl page: the chevron closes, the keys play / pause and skip, a tap on the page above the keys plays / pauses (closes, when
- *             Now Playing's idle timer opened it).
+ *             Now Playing's idle timer opened it), a pull down closes (patch/pagepull.c).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -29,6 +29,7 @@
 #include "lyrics.h"
 #include "vu.h"
 #include "lvhost.h"
+#include "pagepull.h"
 
 enum { K_NONE, K_CLOSE, K_PREV, K_PLAY, K_NEXT, K_BODY };
 
@@ -108,6 +109,7 @@ static struct {
     int pressed; /* the key drawn pressed, K_NONE */
     unsigned t_last;
     int dx0, dy0, dx1, dy1; /* the rectangle changed since the last invalidate (empty: dx1 <= dx0) */
+    pgp_pull pull;
     int touch, down, sx, sy; /* a touch is down; what it began on; where */
     int idle; /* opened by Now Playing's timer (vupage_open_idle): a tap on the page closes it; cleared with the rest at destroy */
     long long t_prev; /* CLOCK_MONOTONIC us up to which the record's entries were taken */
@@ -605,13 +607,21 @@ __attribute__((noinline)) int vp_hit(int x, int y) {
 
 static unsigned vp_next_ms __attribute__((section(".scratch")));
 
+/* The touch may pull the page down: not from a key, nor from the top, which is the Control Center's. */
+static int vp_pulls(void) { return vu.touch && !vu.pressed && vu.sy >= VN_PULL_Y; }
+
 static void vp_act(int what, int arg) {
     int x = (short)(arg & 0xffff), y = (short)((arg >> 16) & 0xffff);
-    if (!vu.win) return;
+    if (!vu.win || vu.pull.state == PGP_OUT) return;
     if (what == LVPIX_DOWN) {
+        pgp_rest(&vu.pull, &vu.lv);
         vp_release();
         vu.touch = 1, vu.sx = x, vu.sy = y, vu.down = vp_hit(x, y);
         if (vu.down >= K_PREV && vu.down <= K_NEXT) vu.pressed = vu.down, vp_key(vu.down), vp_flush();
+    } else if (what == LVPIX_MOVE && vp_pulls()) {
+        pgp_move(&vu.pull, &vu.lv, x - vu.sx, y - vu.sy);
+    } else if (what == LVPIX_UP && vp_pulls() && pgp_lift(&vu.pull, &vu.lv, x - vu.sx, y - vu.sy)) {
+        vp_release();
     } else if (what == LVPIX_UP && vu.touch) {
         int dx = x - vu.sx, dy = y - vu.sy, down = vu.down, hit = vp_hit(x, y);
         unsigned ev[4] = {0, 0, time_now_ms(), 0};
@@ -637,6 +647,7 @@ static void vp_act(int what, int arg) {
         vp_update(0); /* the key's glyph follows without waiting a tick */
         vp_next_ms = time_now_ms() + (vp_moving() ? VU_TICK_MS : VN_IDLE_MS);
     } else if (what == LVPIX_ABORT) {
+        pgp_let_go(&vu.pull, &vu.lv);
         vp_release();
     }
 }
@@ -649,7 +660,11 @@ static int vp_work(void) {
         vu.first_done = 1;
         vp_watch(1);
         vp_update(1);
-        vp_next_ms = now + (vp_moving() ? VU_TICK_MS : VN_IDLE_MS);
+        vp_next_ms = now + (vp_moving() || pgp_stale(&vu.pull.under, vu.key) ? VU_TICK_MS : VN_IDLE_MS);
+        return 1;
+    }
+    if (vu.pull.state) { /* it stands still under the finger and on its way */
+        if (!pgp_step(&vu.pull, &vu.lv, now)) vu.t_last = now | !now, vp_next_ms = now;
         return 1;
     }
     if ((int)(now - vp_next_ms) < 0) return vp_moving();
@@ -657,27 +672,37 @@ static int vp_work(void) {
     vp_watch(1);
     drew = vp_update(0);
     idle_keep_awake();
+    if (!vu.touch && pgp_refresh(&vu.pull.under, &vu.lv, vu.key, 0)) {
+        now = time_now_ms();
+        vu.t_last = now | !now, drew = 1; /* nothing jumps */
+    }
     vp_next_ms = now + (vp_moving() ? VU_TICK_MS : VN_IDLE_MS);
     return vp_moving() || drew;
 }
 
 static void vp_dark(void) {
+    pgp_rest(&vu.pull, &vu.lv);
+    vp_release(); /* a finger lifted after this does nothing */
     vp_watch(0);
     scrobble_note(cc_playing());
 }
 
 static void vp_front(void) {
+    pgp_rest(&vu.pull, &vu.lv);
+    vp_release();
     vu.first_done = 0;
     vp_next_ms = time_now_ms();
     vp_watch(m1_screen_lit());
 }
 
 static void vp_suspend(void) {
+    pgp_rest(&vu.pull, &vu.lv);
     vp_watch(0);
     vp_release();
 }
 
 static void vp_wake(void) {
+    pgp_bind(&vu.lv);
     lvpix_give(&vu.lv);
     vp_watch(m1_screen_lit());
 }
@@ -717,6 +742,7 @@ static int vp_want_idle __attribute__((section(".scratch")));
 
 static int vp_begin(void *win) {
     const unsigned *b;
+    void *t = cc_playing();
     int i;
     memset(&vu, 0, sizeof vu);
     /* the reference starts again at every open, and stays over track changes */
@@ -737,7 +763,7 @@ static int vp_begin(void *win) {
     vu.key = ~0u;
     vu.playkey = -1;
     for (i = 0; i < 2; ++i) vu.m[i].x = vu.m[i].tgt = VP_REST, vu.m[i].v = VP_KICK;
-    vu.lv.frame = vu.frame, vu.lv.w = VN_W, vu.lv.h = VN_H, vu.lv.n_labels = 4;
+    vu.lv.frame = vu.frame, vu.lv.w = VN_W, vu.lv.h = VN_H, vu.lv.n_labels = 4, vu.lv.want_move = 1;
     for (i = 0; i < 4; ++i) {
         vu.lv.label[i].x = vp_lab_geo[i].x, vu.lv.label[i].y = vp_lab_geo[i].y;
         vu.lv.label[i].w = vp_lab_geo[i].w, vu.lv.label[i].h = vp_lab_geo[i].h;
@@ -745,6 +771,8 @@ static int vp_begin(void *win) {
         vu.lv.label[i].text = vu.txt[i];
     }
     vp_next_ms = 0;
+    pgp_bind(&vu.lv);
+    pgp_open(&vu.pull.under, t ? vp_track_key(t) : 0);
     lvpix_give(&vu.lv);
     widget_on(vu.win, EVT_WINDOW_TO_BG, vp_on_bg, vu.win);
     vp_watch(m1_screen_lit());

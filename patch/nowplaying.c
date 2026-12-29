@@ -139,6 +139,12 @@ int np_cover_parsed(const char *path) {
     return *path != '/' || !strcmp((const char *)COVER_PARSED, path);
 }
 
+int np_cover_ready(void *rec) {
+    char url[120];
+    int server;
+    return ls_rec_cover(rec, url, sizeof url, &server) != 0 && np_cover_parsed(cc_str(rec, REC_PATH));
+}
+
 __attribute__((noinline)) unsigned np_cover_sig(const char *path, int src) {
     void *f = fopen(path, "rb");
     void *track;

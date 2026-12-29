@@ -4754,4 +4754,109 @@ def under_tests(ctx):
            f'dismissing Now Playing after Cassette leaves host status bar clean ({m.up()}, {over_page(m) is not None}, {under_bar_img(m)})')
     m.destroy(); expect(not m.bitmaps, 'bare Now Playing + Cassette lifecycle frees every bitmap')
 
-SECTIONS = [under_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_views_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_blank_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]
+def mode_pull_tests(ctx):
+    """Vinyl and VU Meter over Now Playing: pulled down they uncover it, dimmed, with the track of now (patch/pagepull.c)."""
+    expect = ctx.expect; fs_win = 0x24320000; red = (200, 20, 30); PH = 480
+    for name, entry in (('vinyl', 'vinyl_open'), ('vu', 'vupage_open')):
+        mod = sibling(name)
+        for bare in (False, True):
+            m = playing(bare=bare); m.settle(); m.handlers.pop(PSYMS[entry], None); m.status = 3
+            for n in mod.A.NAMES: im = mod.asset_image(n); m.images[n] = (*im.size, im.tobytes())
+            m.windows['m1plus_lvgl_fs'] = fs_win
+            expect(m.call(PSYMS[entry], count=BIG) == 0, f'{name}: opens over Now Playing'); m.top_main = fs_win; m.tick(90)
+            under = lambda: bytes(m.u.mem_read(m.call(PSYMS['lvh_under_pixels'], count=100000) & 0xffffffff, W * H * 4))
+            word = lambda f, x, y: struct.unpack_from('<I', f, (y * W + x) * 4)[0]
+            rest = m.frame(); now = under(); was = now
+            m.reports(2, red); m.status = 3; n = m.until(lambda: word(under(), 160, 200) == rgba(*red), 300); m.tick(60)
+            expect(under() != was, f'{name}: another track: the page under it has its cover ({n} ticks)')
+            rest, now = m.frame(), under()
+            m.point('down', 100, 150); m.tick()
+            for y in (180, 260, 364): m.point('move', 100, y); m.tick()
+            m.tick(2); f = m.frame(); d = 200
+            expect(len(f) == W * PH * 4 and f[d * W * 4:] == rest[:(PH - d) * W * 4], f'{name}: held {d} px down')
+            dim = 255 - (PH - d) * 176 // PH
+            off = [(x, y) for y in range(30, d, 7) for x in range(3, W, 13) for c in range(3)
+                   if abs(f[(y * W + x) * 4 + c] - now[((y - 30) * W + x) * 4 + c] * dim // 255) > 3]
+            expect(not off, f'{name}: above it Now Playing, dimmed ({len(off)}, {off[:3]})')
+            if not bare: Image.frombytes('RGBA', (W, PH), f).convert('RGB').save(os.path.join(ROOT, 'out', 'preview', f'{name}-emu-pull.png'))
+            m.calls = []; m.point('up', 100, 364); seen = []
+            for _ in range(20): m.tick(); seen += [c[0] for c in m.calls]
+            expect(seen.count('navigator_back') == 1, f'{name}: let go it leaves ({seen.count("navigator_back")})')
+            f = m.frame(); expect(f[30 * W * 4:] == now, f'{name}: its last frame is Now Playing as it is')
+            fn, cx = m.bound[(fs_win, O['EVT_DESTROY'])]; m.call(fn, a0=cx, a1=0, count=BIG); m.top_main = WIN; m.tick(5); m.settle()
+            expect(m.up(), f'{name}: Now Playing is in front'); m.destroy(); expect(not m.bitmaps, f'{name}: every bitmap is freed')
+
+def over_playing(name, make=None, fs_win=0x24320000):
+    """Vinyl, VU Meter or Cassette open over Now Playing (`make`: that machine, playing() without one), and what is under it."""
+    mod = sibling(name); entry = {'vinyl': 'vinyl_open', 'vu': 'vupage_open', 'tape': 'tape_open'}[name]
+    m = make() if make else playing(); m.handlers.pop(PSYMS[entry], None)
+    for n in (mod.tape_art.NAMES if name == 'tape' else mod.A.NAMES): im = mod.asset_image(n); m.images[n] = (*im.size, im.tobytes())
+    m.windows['m1plus_lvgl_fs'] = fs_win; m.redrawn = seen = []   # (a hook that held m would keep its engine out of the pool)
+    m.u.hook_add(UC_HOOK_CODE, lambda *_: seen.append(1), begin=PSYMS['lvh_under_refresh'], end=PSYMS['lvh_under_refresh'])
+    r = m.call(PSYMS[entry], count=BIG); assert r == 0, (name, r)
+    m.top_main = fs_win
+    return m, lambda: bytes(m.u.mem_read(m.call(PSYMS['lvh_under_pixels'], count=100000) & 0xffffffff, W * H * 4))
+
+def mode_dialog_tests(ctx):
+    """A dialog comes up while a pulled page slides out: the page waits for it, and Back is its own (patch/pagepull.c pgp_step, patch/tape.c tp_deck_snap)."""
+    for name in ('vinyl', 'vu', 'tape'):
+        m, _ = over_playing(name); m.tick(90)
+        path = [(300 - 40 * i, 200) for i in range(6)] if name == 'tape' else [(100, 150 + 40 * i) for i in range(6)]
+        m.point('down', *path[0]); m.tick()
+        for q in path[1:]: m.point('move', *q); m.tick()
+        m.point('up', *path[-1]); m.tick(2); left = [c[0] for c in m.calls]
+        m.top_window = 0x20002000; backs = []
+        for _ in range(80): m.tick(); backs += [c[0] for c in m.calls if c[0] == 'navigator_back']
+        ctx.expect('navigator_back' not in left and not backs, f'{name}: a dialog over it on its way out is not sent away ({len(backs)})')
+        m.top_window = 0
+        for _ in range(20): m.tick(); backs += [c[0] for c in m.calls if c[0] == 'navigator_back']
+        ctx.expect(len(backs) == 1, f'{name}: the dialog gone, it leaves, once ({len(backs)})')
+
+def mode_skip_tests(ctx):
+    """A track change as a mode opens: Now Playing under it had not drawn it yet, and does so soon after (lvh_under_shows)."""
+    red = (200, 20, 30)
+    def unseen(): m = playing(); m.reports(2, red); return m                                       # the page has not looked since
+    def titled():                                                                                  # it has the title, demo is at the cover
+        m = playing(); m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY']); m.play(m.songs, 2); m.pt = (0, 200, 1); m.tick(40); return m
+    def started(): m = LVN().album(); m.tap_at(120, NP_ROW); m.settle(); m.reports(1, red); return m   # the player has only now moved to it
+    def turning(): m = playing(); m.reports(2, red); m.until(lambda: m.word(PSYMS['lvp'] + 8) and m.moving(), 60); return m
+    for name in ('vinyl', 'vu', 'tape'):
+        for make in (unseen, titled, started, turning):
+            m, under = over_playing(name, make); m.tick(30)
+            if make is titled: m.reports(2, red)
+            m.tick(250); f = under(); got = struct.unpack_from('<I', f, (200 * W + 160) * 4)[0]
+            ctx.expect(got == rgba(*red), f'{name}, {make.__name__}: the track\'s cover is under it ({got:x})')
+            m.top_main = WIN; fn, cx = m.bound[(0x24320000, O['EVT_DESTROY'])]; m.call(fn, a0=cx, a1=0, count=BIG); m.tick(60); m.settle()
+            ctx.expect(m.frame()[:W * 330 * 4] == f[:W * 330 * 4], f'{name}, {make.__name__}: and Now Playing is just that when it is back')
+        m, _ = over_playing(name, lambda: (lambda m: (m.tick(60), m)[1])(playing())); m.tick(250)
+        ctx.expect(not m.redrawn, f'{name}: opened at rest, nothing is drawn again ({len(m.redrawn)})')
+
+def mode_late_tests(ctx):
+    """After a track without a cover, the next one's comes only once the page under the mode was drawn without it: it is drawn again then (patch/lvplay.c lvp_cover_known)."""
+    red = (200, 20, 30); src = pod.DATA['COVER_SRC'][0]; at = lambda f: struct.unpack_from('<I', f, (200 * W + 160) * 4)[0]
+    def none(server=False):   # the track before: demo is done with it and found nothing
+        m = playing(server=server); m.present.discard(m.COVER); m.files.pop(m.COVER, None)
+        m.setword(src, 0); m.play(m.songs, 3); m.pt = (0, 200, 1); m.parsed(3); m.tick(500); m.settle(); return m
+    for name in ('vinyl', 'vu', 'tape'):
+        m, under = over_playing(name, none); m.tick(90); first = m.redrawn[:]
+        m.play(m.songs, 2); m.tick(200); tile = at(under()); m.reports(2, red); m.tick(120); got = at(under()); n = len(m.redrawn); m.tick(120)
+        ctx.expect(not first and tile != rgba(*red) and got == rgba(*red), f'{name}: the late cover takes the place of the tile ({tile:x}, {got:x})')
+        ctx.expect(n == 2 and len(m.redrawn) == n, f'{name}: drawn once without it and once with it ({n}, {len(m.redrawn)})')
+    # a server's track: its own file is still being fetched, though demo is done
+    m = none(server=True); f = '/mnt/mmc/.m1plus/subsonic/covers/late.jpg'; path, way, base = m.cstr(f), dict(have=0), m._hook
+    for n in ('sba_rec_cover', 'sba_now_cover'): m.handlers[PSYMS[n]] = n
+
+    def hook(u, address, size, user):
+        name = m.handlers.get(address, '')
+        if name not in ('sba_rec_cover', 'sba_now_cover'): return base(u, address, size, user)
+        got = way['have'] == 1
+        if got and name == 'sba_rec_cover': u.mem_write(u.reg_read(UC_MIPS_REG_A1), f.encode() + b'\0')
+        u.reg_write(UC_MIPS_REG_V0, way['have'] & 0xffffffff if name == 'sba_rec_cover' else path if got else 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+    m._hook = hook
+    way['have'] = -1; m, under = over_playing('vinyl', lambda: m); m.tick(90)
+    way['have'] = 0; m.play(m.songs, 2); m.parsed(2); m.tick(200); tile = at(under())
+    m.files[f] = 7000; m.present.add(f); m.images['file://' + f] = (m.art, m.art, bytes((*red, 255)) * m.art ** 2)
+    way['have'] = 1; m.tick(120); got = at(under())
+    ctx.expect(tile != rgba(*red) and got == rgba(*red), f'a server\'s cover fetched late, too ({tile:x}, {got:x})')
+
+SECTIONS = [under_tests, mode_pull_tests, mode_dialog_tests, mode_skip_tests, mode_late_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_views_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_blank_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]

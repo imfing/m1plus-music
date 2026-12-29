@@ -48,6 +48,7 @@ const char *
 np_cover_file(int *busy); /* demo's cover file of the playing track, NULL for none; busy while demo makes it */
 const char *np_cover_resolve(int *busy, const char *server_cover); /* with the server lookup already done */
 int np_cover_parsed(const char *path); /* demo is done with the playing track's cover; path: that track's */
+int np_cover_ready(void *rec); /* the same for the playing track's record, and no server cover of it is on its way */
 unsigned np_cover_sig(const char *path,
                       int src); /* a cheap look at it: source, length and track; 0 when it cannot be opened */
 /* the book's cover file of the playing audiobook part (a plain path), NULL for another track or a book with none; np_cover_file answers it when stock has no picture */

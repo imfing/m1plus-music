@@ -49,8 +49,8 @@ the luma under it.
 
 The cassette slides in over Now Playing, which is dimmed, and slides back out; dragging down follows the finger.
 Album or Auto-tape changes crossfade, and a touch ends a running fade. The page under it is `lvhost`'s parked
-frame (`lvh_under_pixels`), so a track change redraws it (`tp_under_sync` -> `lvh_under_refresh`,
-[LVGL pages](lvgl.md)) while nothing moves or is touched, at the latest at close.
+frame (`lvh_under_pixels`), redrawn after a track change ([LVGL pages](lvgl.md#one-page-over-another)), at the latest
+at close (`tp_under_sync`).
 
 ## Touch
 

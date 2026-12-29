@@ -9,8 +9,8 @@ What is proved, on the real compiled payload under Unicorn (the stock calls it m
   * the record turning at 33 1/3 rpm while playing (with its speed-up and slow-down), still when paused; the arm on the groove, following the position,
     swinging to its park on pause; what is invalidated is only what changed;
   * the text (title and its twin, artist, times, status line) set on the page's labels; the cover as the label, vinyl_label without one;
-  * taps only: the chevron closes, the keys play / pause, skip back and forward through the stock quick-click functions (drawn pressed while held), a tap on
-    the record plays / pauses; no swipe, no grab, no move handler;
+  * taps: the chevron closes, the keys play / pause, skip back and forward through the stock quick-click functions (drawn pressed while held), a tap on
+    the record plays / pauses; a pull down follows the finger and closes the page (pull_tests); no grab;
   * the page's life: one timer retimed with timer_modify, removed on to-background and destroy, the idle power rules.
 The emulated frames are written to out/preview/vinyl-emu-*.png (with the text as the labels draw it), next to the design's (vinyl-emu-*-design.png)."""
 import math, os, struct
@@ -1035,6 +1035,69 @@ def idle_touch_tests(ctx):
     expect(m.cmds == [('playpause',)] and 'navigator_back' not in nm(calls), 'after the auto-opened page was destroyed a More-opened page plays / pauses on the record tap')
 
 
+def pull_checks(ctx, opened, auto):
+    """A page pulled down (patch/pagepull.c), for the Vinyl and the VU Meter page: `opened` paused, opened by hand; `auto` by Now Playing's timer. Nothing is under it here, so
+    what it uncovers is black (test/pod/lvgl.py mode_pull_tests has Now Playing there)."""
+    expect = ctx.expect
+    slop, far, back = O['TP_TAP_PX'], O['TP_TAP_PX'] + O['TP_SWIPE_PX'], O['TP_DECK_BACK_MS'] + 20
+    closed = lambda m, calls=(): 'navigator_back' in [c[0] for c in (*calls, *m.calls)]
+
+    def hold(m, a, b):
+        t0 = m.mock_ms + 20
+        m.ptr('down', *a, t0); m.ptr('move', (a[0] + b[0]) // 2, (a[1] + b[1]) // 2, t0 + 20); m.ptr('move', *b, t0 + 40); m._flush_lv()
+    def moved(m, rest, d):
+        """The whole page, its text too, is d px further down, black above it."""
+        f = m.lv_frame().convert('RGB')
+        return f.crop((0, d, W, H)).tobytes() == rest.convert('RGB').crop((0, 0, W, H - d)).tobytes() and not any(f.crop((0, 0, W, d)).tobytes())
+    m = opened(); m.tick(500); rest = m.lv_frame(); same = lambda: m.lv_frame().tobytes() == rest.tobytes()
+    m.cmds = []
+    for d in (60, 200, 30):
+        hold(m, (100, 200), (110, 200 + d)); expect(moved(m, rest, d - slop), f'the finger {d} px down holds the page {d - slop} px down')
+    m.ptr('up', 110, 200 + far - 1, m.mock_ms + 20); m.tick(back // 2); mid = same(); m.tick(back); m.tick(50)
+    expect(not mid and same() and not closed(m) and not m.cmds, f'let go under {far} px: it goes back in steps, and nothing plays, pauses or closes ({m.cmds})')
+    # nothing follows a finger that began at the top (the Control Center's) or goes another way
+    for a, b, why in (((200, O['VN_PULL_Y'] - 1), (200, 300), 'from the top'), ((100, 300), (100, 120), 'up'), ((60, 200), (200, 290), 'at a slant'),
+                      ((250, 200), (100, 210), 'sideways')):
+        hold(m, a, b); still = m.lv_frame().crop((0, 0, W, 420)).tobytes() == rest.crop((0, 0, W, 420)).tobytes(); m.ptr('up', *b, m.mock_ms + 20)
+        calls = list(m.calls); m.tick(back); m.tick(50); expect(still and not closed(m, calls) and not m.cmds, f'{why}: the page stays, nothing happens ({m.cmds})')
+    # the touch taken away, another window, the screen dark: back in place; a finger that catches it on its way holds it from its place
+    hold(m, (100, 200), (100, 400)); m.ptr('abort', 100, 400, m.mock_ms + 10); m.tick(back); m.tick(50)
+    expect(same() and not closed(m), 'an abort: it goes back')
+    hold(m, (100, 200), (100, 400)); m.screen(False); m.tick(50); m.screen(True); m.tick(50); m.tick(50); m._flush_lv()
+    expect(same() and not closed(m), 'the screen goes dark under the finger: it wakes in place')
+    m.ptr('up', 100, 400, m.mock_ms + 10); m.tick(back); m.tick(50); expect(same() and not closed(m), 'and the finger lifted later does nothing')
+    m.cmds = []; hold(m, (100, 200), (100, 240)); m.ptr('up', 100, 240, m.mock_ms + 10); m.ptr('down', 100, 200, m.mock_ms + 30); m._flush_lv(); expect(same(), 'touched on its way back it is in place at once')
+    m.ptr('up', 100, 200, m.mock_ms + 40); expect(m.cmds == [('playpause',)], f'and that tap counts ({m.cmds})')
+    # past the distance it leaves, however the page was opened; the release decides, also of a flick no move told of
+    for make, how in ((opened, 'by hand'), (auto, 'by the timer')):
+        m = make(); m.tick(500); m.cmds = []; hold(m, (100, 200), (100, 200 + far + 60)); m.ptr('up', 100, 200 + far + 60, m.mock_ms + 10)
+        early = closed(m); m.ptr('down', 100, 200, m.mock_ms + 10); m.ptr('up', 100, 200, m.mock_ms + 10); taps = list(m.cmds)
+        m.tick(O['TP_DECK_DRAG_OUT_MS'] + 20)
+        expect(not early and closed(m) and not taps and not m.cmds, f'opened {how}, past {far} px: it slides out, deaf, then closes; nothing plays or pauses ({m.cmds})')
+    m = opened(); m.cmds = []; t0 = m.mock_ms + 20
+    m.ptr('down', 100, 200, t0); m.ptr('up', 100, 200 + far, t0 + 30); early = closed(m); m.tick(O['TP_DECK_DRAG_OUT_MS'] + 20)
+    expect(not early and closed(m) and not m.cmds, 'a flick closes it too')
+    m = opened(); hold(m, (100, 200), (100, 400)); m.ptr('up', 100, 205, m.mock_ms + 10); m.tick(back)
+    expect(not closed(m), 'pulled far and brought back: it stays')
+    m = opened(); m.tick(500); rest = m.lv_frame(); m.cmds = []; hold(m, (246, 422), (246, 479)); still = m.lv_frame().crop((0, 0, W, 420)).tobytes() == rest.crop((0, 0, W, 420)).tobytes()
+    m.ptr('up', 246, 479, m.mock_ms + 10); expect(still and m.cmds == [('playpause',)], f'down along a key: the page stays, the key counts ({m.cmds})')
+
+
+def pull_tests(ctx):
+    def auto():
+        m = machine(status=3); assert m.open_idle() == 0
+        m.timers = []; m.first(); return m
+    pull_checks(ctx, lambda: opened(status=3), auto)
+    # the record stands still under the finger and goes on from there
+    m = opened(status=2)
+    for _ in range(30): m.tick(50)
+    a = m.frame_words(); t0 = m.mock_ms + 20
+    m.ptr('down', 100, 200, t0); m.ptr('move', 100, 240, t0 + 20); a = m.frame_words(); m.tick(400); m.tick(400)
+    ctx.expect(m.frame_words() == a, 'the record stands still while the page is held')
+    m.ptr('up', 100, 210, m.mock_ms + 10); m.tick(O['TP_DECK_BACK_MS'] + 20); m.tick(50); m.tick(50)
+    ctx.expect(m.frame_words() != a, 'and turns again once it is back')
+
+
 def life_tests(ctx):
     expect = ctx.expect
     m = machine(); m.windows['m1plus_lvgl_fs'] = 0
@@ -1124,4 +1187,4 @@ def server_cover_tests(ctx):
     expect('file://' + local in m.loads and ('sba_rec_cover', -5) not in m.calls, 'a local track: the album\'s cache file as before, the source never asked')
 
 
-SECTIONS = [number_tests, asset_tests, draw_tests, record_tests, cover_record_tests, cover_change_tests, setting_tests, theme_tests, theme_setting_tests, motion_tests, text_tests, touch_tests, idle_touch_tests, life_tests, server_cover_tests]
+SECTIONS = [number_tests, asset_tests, draw_tests, record_tests, cover_record_tests, cover_change_tests, setting_tests, theme_tests, theme_setting_tests, motion_tests, text_tests, touch_tests, idle_touch_tests, pull_tests, life_tests, server_cover_tests]

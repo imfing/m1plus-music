@@ -26,6 +26,7 @@
 #include "lvhost.h"
 #include "fnv.h"
 #include "minibar.h"
+#include "pagepull.h"
 #include "palette.h"
 
 #define FRAME_W 320 /* the frame is TP_H wide (columns) and TP_W tall (rows) */
@@ -160,8 +161,7 @@ static struct {
     unsigned deck_t, ramp_t;
     /* what the page shows now */
     unsigned key; /* the playing track (a hash), 0 none, ~0 not looked at yet */
-    unsigned under_key, under_t; /* track in Now Playing underneath, and start of the wait for a new one */
-    int under_pending; /* its temporary frame still needs the track's cover */
+    pgp_under under; /* Now Playing underneath */
     int playing, repeat, pos, len;
     char title[96], artist[64], album[64], fmt[24], times[24];
     /* the stream's quality (tp_quality): what the status line, the sticker and an automatic theme show */
@@ -1388,7 +1388,6 @@ static int tp_track_update(void *t, unsigned now, int force) {
     if (key == tp.key) return TRACK_SAME;
     if (t && !force && tp.t_key) return TRACK_HELD;
     tp.key = key;
-    tp.under_t = 0;
     tp.p_hash = t ? cc_fnv(FNV_SEED, cc_str(t, REC_PATH)) | 1u : 0;
     s = t ? cc_str(t, REC_TITLE) : "";
     if (t && !*s) s = cc_str(t, REC_NAME);
@@ -1556,47 +1555,17 @@ static int tp_horizontal(int dx, int dy) {
     return cc_playing() && !mb_radio_active();
 }
 
-static int tp_vertical(int dx, int dy) { return dy >= TP_TAP_PX && 2 * dy > 3 * m1_abs(dx); }
-
-static int tp_distance(int d, int limit) {
-    if (d <= TP_TAP_PX) return 0;
-    d -= TP_TAP_PX;
-    return d > limit ? limit : d;
-}
-
 /* Sony Walkman cassette insert / eject / finger-drag slide (lvpix ox: >0 slides up, <0 slides down) */
 static unsigned tp_bg_rgb(void) {
     unsigned c = tp.frame ? tp.frame[0] : 0xff111111u;
     return (c & 0xffu) << 16 | (c & 0xff00u) | (c >> 16 & 0xffu);
 }
 
-static void tp_bind_under(void) {
-    tp.lv.under = lvh_under_pixels();
-    lvh_under_bar(&tp.lv.under_bar_rgb, &tp.lv.under_bar);
-}
-
-/* Now Playing under the page shows the track of now: the frame it was left with is what a cassette pulled away uncovers. It takes the time Now Playing takes to come back, so
- * only when nothing moves (`force`: the cassette is about to go), and once demo has the track's cover. 1: drawn. */
+/* The page underneath to the playing track (patch/pagepull.c). 1: drawn. */
 static int tp_under_sync(int force) {
-    unsigned now = time_now_ms();
-    void *t = cc_playing();
-    int ready, r;
-    if (!t || tp.key == ~0u || (tp.key == tp.under_key && !tp.under_pending)) return 0;
-    ready = np_cover_parsed(cc_str(t, REC_PATH));
-    if (tp.key == tp.under_key && !ready) return 0; /* already drew the temporary frame */
-    if (!tp.under_t) tp.under_t = now | !now;
-    if (!force && !ready && now - tp.under_t < TP_UNDER_MS) return 0;
-    r = lvh_under_refresh();
-    if (!r) return 0;
-    tp.under_key = tp.key;
-    tp.under_pending = r > 0 && !ready;
-    tp.under_t = 0;
-    if (r < 0) return 0;
-    tp_bind_under();
-    if (tp.t_last) {
-        unsigned ts = time_now_ms();
-        tp.t_last = ts | !ts; /* the reels do not jump */
-    }
+    unsigned now;
+    if (!pgp_refresh(&tp.under, &tp.lv, tp.key, force)) return 0;
+    if (tp.t_last) now = time_now_ms(), tp.t_last = now | !now; /* the reels do not jump */
     return 1;
 }
 
@@ -1611,7 +1580,7 @@ static void tp_deck_position(int ox, int reveal) {
 
 static void tp_deck_start(int kind) {
     tp.deck = kind;
-    tp.deck_started = kind == DK_EJECT_CLOSE && tp.key == tp.under_key && !tp.under_pending;
+    tp.deck_started = kind == DK_EJECT_CLOSE && !pgp_stale(&tp.under, tp.key);
     tp.deck_t = tp.deck_started ? time_now_ms() : 0;
     tp.lv.bg = tp_bg_rgb();
     if (kind == DK_SWAP) tp.lv.fade_from = tp.previous;
@@ -1634,6 +1603,10 @@ static void tp_drag_end(int pull) {
 static void tp_deck_snap(void) {
     int close = tp.deck == DK_EJECT_CLOSE || tp.deck == DK_DRAG_OUT;
     if (!tp.deck) return;
+    if (close && lvh_is_covered()) { /* a dialog came up on the way: Back would close that */
+        if (tp.lv.ox != -TP_DECK_DIST) tp_deck_position(-TP_DECK_DIST, 1);
+        return;
+    }
     tp.deck = DK_NONE;
     tp.deck_started = 0;
     tp.lv.fade_from = (const unsigned *)0;
@@ -1713,7 +1686,7 @@ static int tp_deck_step(unsigned now) {
     }
     tp.t_last = now | !now;
     tp_deck_snap();
-    return 0;
+    return tp.deck != DK_NONE;
 }
 
 /* LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c) */
@@ -1735,16 +1708,16 @@ static int tp_in_close(int x, int y) {
 static unsigned tp_next_ms __attribute__((section(".scratch")));
 
 static void tp_move(int dx, int dy) {
-    if (tp.deck == DK_DRAG || (tp.sw != SW_DRAG && tp_vertical(dx, dy))) {
+    if (tp.deck == DK_DRAG || (tp.sw != SW_DRAG && pgp_down(dx, dy))) {
         if (tp.deck != DK_DRAG) {
             tp_still();
             tp.deck = DK_DRAG;
             tp.ramp_t = 0;
             tp.lv.bg = tp_bg_rgb();
         }
-        tp_deck_position(-tp_distance(dy, TP_DECK_DIST), 1);
+        tp_deck_position(-pgp_past(dy, TP_DECK_DIST), 1);
     } else if (tp.sw == SW_DRAG || tp_horizontal(dx, dy)) {
-        int off = tp_distance(m1_abs(dx), TP_SLIDE);
+        int off = pgp_past(m1_abs(dx), TP_SLIDE);
         if (dx < 0) off = -off;
         tp.sw = SW_DRAG;
         tp_shift(off, (tp.off - off) * TP_PULL_PX);
@@ -1753,7 +1726,7 @@ static void tp_move(int dx, int dy) {
 
 static void tp_lift(int x, int y) {
     int dx = x - tp.sx, dy = y - tp.sy, swiped = tp.sw == SW_DRAG;
-    int pull = tp_vertical(dx, dy) ? tp_distance(dy, TP_DECK_DIST) : 0;
+    int pull = pgp_down(dx, dy) ? pgp_past(dy, TP_DECK_DIST) : 0;
     if (tp.pressed) {
         tp_release();
         if (tp_in_close(x, y)) tp_deck_start(DK_EJECT_CLOSE);
@@ -1763,7 +1736,7 @@ static void tp_lift(int x, int y) {
     if (tp.deck == DK_DRAG || (!swiped && pull >= TP_SWIPE_PX)) {
         tp_still();
         tp_drag_end(pull);
-    } else if (tp_distance(m1_abs(dx), TP_SLIDE) >= TP_SWIPE_PX && tp_horizontal(dx, dy)) {
+    } else if (pgp_past(m1_abs(dx), TP_SLIDE) >= TP_SWIPE_PX && tp_horizontal(dx, dy)) {
         unsigned ev[4] = {0, 0, time_now_ms(), 0}; /* stock reads the click time */
         tp_swipe_start(SW_OUT, ev[2]);
         tp.dir = dx < 0 ? 1 : -1;
@@ -1807,7 +1780,7 @@ static int tp_work(void) {
         tp.first_done = 1;
         tp_update(1);
         if (!tp.resumed) {
-            tp.under_key = tp.key;
+            pgp_open(&tp.under, tp.key);
             tp.resumed = 1;
             tp_deck_start(DK_IN);
         } else {
@@ -1856,7 +1829,7 @@ static void tp_suspend(void) {
 }
 
 static void tp_wake(void) {
-    tp_bind_under();
+    pgp_bind(&tp.lv);
     lvpix_give(&tp.lv);
 }
 
@@ -1905,7 +1878,7 @@ static int tp_begin(void *win) {
     tp.pending = (1u << F_N) - 1;
     tp.lv.frame = tp.frame, tp.lv.w = TP_H, tp.lv.h = TP_W, tp.lv.want_move = 1;
     tp.lv.bg = tp_bg_rgb();
-    tp_bind_under();
+    pgp_bind(&tp.lv);
     tp.lv.ox = -TP_DECK_DIST, tp.lv.oy = 0, tp.lv.show_under = 1, tp.lv.under_dim = 0;
     tp_next_ms = 0;
     lvpix_give(&tp.lv);

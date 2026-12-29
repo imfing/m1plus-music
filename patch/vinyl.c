@@ -9,8 +9,8 @@
  *   record    the label turns at 33 1/3 rpm while playing, speeding up and slowing down over VN_SPINUP_MS / VN_SPINDOWN_MS; paused it stands still.
  *   arm       on the groove while playing (the outer groove at the start of the track to the inner one at its end: vn_groove), parked straight down
  *             beside the record otherwise; a change of more than a degree (play, pause, a new track) swings it there over a few ticks.
- *   touch     taps only: the chevron closes, the keys play / pause and skip (the stock functions the Now Playing buttons call), a tap on the record
- *             plays / pauses (closes, when Now Playing's idle timer opened the page).
+ *   touch     taps: the chevron closes, the keys play / pause and skip (the stock functions the Now Playing buttons call), a tap on the record
+ *             plays / pauses (closes, when Now Playing's idle timer opened the page). A pull down closes (patch/pagepull.c).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -23,6 +23,7 @@
 #include "scrobble.h"
 #include "lyrics.h"
 #include "lvhost.h"
+#include "pagepull.h"
 
 enum { K_NONE, K_CLOSE, K_PREV, K_PLAY, K_NEXT, K_RECORD };
 
@@ -69,6 +70,7 @@ static struct {
     int pressed; /* the key drawn pressed, K_NONE */
     unsigned t_last;
     int dx0, dy0, dx1, dy1; /* the rectangle changed since the last invalidate (empty: dx1 <= dx0) */
+    pgp_pull pull;
     int touch, down, sx, sy; /* a touch is down; what it began on; where */
     int idle; /* opened by Now Playing's timer (vinyl_open_idle): a tap on the record closes the page; cleared with the rest at destroy */
 } vn __attribute__((section(".scratch")));
@@ -653,13 +655,21 @@ __attribute__((noinline)) int vn_hit(int x, int y) {
 
 static unsigned vn_next_ms __attribute__((section(".scratch")));
 
+/* The touch may pull the page down: not from a key, nor from the top, which is the Control Center's. */
+static int vn_pulls(void) { return vn.touch && !vn.pressed && vn.sy >= VN_PULL_Y; }
+
 static void vn_act(int what, int arg) {
     int x = (short)(arg & 0xffff), y = (short)((arg >> 16) & 0xffff);
-    if (!vn.win) return;
+    if (!vn.win || vn.pull.state == PGP_OUT) return;
     if (what == LVPIX_DOWN) {
+        pgp_rest(&vn.pull, &vn.lv);
         vn_release();
         vn.touch = 1, vn.sx = x, vn.sy = y, vn.down = vn_hit(x, y);
         if (vn.down >= K_PREV && vn.down <= K_NEXT) vn.pressed = vn.down, vn_key(vn.down), vn_flush();
+    } else if (what == LVPIX_MOVE && vn_pulls()) {
+        pgp_move(&vn.pull, &vn.lv, x - vn.sx, y - vn.sy);
+    } else if (what == LVPIX_UP && vn_pulls() && pgp_lift(&vn.pull, &vn.lv, x - vn.sx, y - vn.sy)) {
+        vn_release();
     } else if (what == LVPIX_UP && vn.touch) {
         int dx = x - vn.sx, dy = y - vn.sy, down = vn.down, hit = vn_hit(x, y);
         unsigned ev[4] = {0, 0, time_now_ms(), 0};
@@ -685,6 +695,7 @@ static void vn_act(int what, int arg) {
         vn_update(0); /* the key's glyph, the arm and the record follow without waiting a tick */
         vn_next_ms = time_now_ms() + (vn_moving() ? VN_PLAY_MS : VN_IDLE_MS);
     } else if (what == LVPIX_ABORT) {
+        pgp_let_go(&vn.pull, &vn.lv);
         vn_release();
     }
 }
@@ -696,27 +707,47 @@ static int vn_work(void) {
     if (!vn.first_done) {
         vn.first_done = 1;
         vn_update(1);
-        vn_next_ms = now + (vn_moving() ? VN_PLAY_MS : VN_IDLE_MS);
+        vn_next_ms = now + (vn_moving() || pgp_stale(&vn.pull.under, vn.key) ? VN_PLAY_MS : VN_IDLE_MS);
+        return 1;
+    }
+    if (vn.pull.state) { /* it stands still under the finger and on its way */
+        if (!pgp_step(&vn.pull, &vn.lv, now)) vn.t_last = now | !now, vn_next_ms = now;
         return 1;
     }
     if ((int)(now - vn_next_ms) < 0) return vn_moving();
     scrobble_note(cc_playing());
     drew = vn_update(0);
     idle_keep_awake();
+    if (!vn.touch && pgp_refresh(&vn.pull.under, &vn.lv, vn.key, 0)) {
+        now = time_now_ms();
+        vn.t_last = now | !now, drew = 1; /* nothing jumps */
+    }
     vn_next_ms = now + (vn_moving() ? VN_PLAY_MS : VN_IDLE_MS);
     return vn_moving() || drew;
 }
 
-static void vn_dark(void) { scrobble_note(cc_playing()); }
+static void vn_dark(void) {
+    pgp_rest(&vn.pull, &vn.lv);
+    vn_release(); /* a finger lifted after this does nothing */
+    scrobble_note(cc_playing());
+}
 
 static void vn_front(void) {
+    pgp_rest(&vn.pull, &vn.lv);
+    vn_release();
     vn.first_done = 0;
     vn_next_ms = time_now_ms();
 }
 
-static void vn_suspend(void) { vn_release(); }
+static void vn_suspend(void) {
+    pgp_rest(&vn.pull, &vn.lv);
+    vn_release();
+}
 
-static void vn_wake(void) { lvpix_give(&vn.lv); }
+static void vn_wake(void) {
+    pgp_bind(&vn.lv);
+    lvpix_give(&vn.lv);
+}
 
 static void vn_end(void) {
     vn_free();
@@ -913,6 +944,7 @@ static int vn_want_idle __attribute__((section(".scratch")));
 
 static int vn_begin(void *win) {
     const unsigned *b;
+    void *t = cc_playing();
     int i;
     memset(&vn, 0, sizeof vn);
     vn.win = win;
@@ -938,7 +970,7 @@ static int vn_begin(void *win) {
     vn.key = ~0u;
     vn.playkey = -1;
     vn.arm_at = vn.arm_to = VN_PARK;
-    vn.lv.frame = vn.frame, vn.lv.w = VN_W, vn.lv.h = VN_H, vn.lv.n_labels = 4;
+    vn.lv.frame = vn.frame, vn.lv.w = VN_W, vn.lv.h = VN_H, vn.lv.n_labels = 4, vn.lv.want_move = 1;
     for (i = 0; i < 4; ++i) {
         vn.lv.label[i].x = vn_lab_geo[i].x, vn.lv.label[i].y = vn_lab_geo[i].y;
         vn.lv.label[i].w = vn_lab_geo[i].w, vn.lv.label[i].h = vn_lab_geo[i].h;
@@ -946,6 +978,8 @@ static int vn_begin(void *win) {
         vn.lv.label[i].text = vn.txt[i];
     }
     vn_next_ms = 0;
+    pgp_bind(&vn.lv);
+    pgp_open(&vn.pull.under, t ? vn_track_key(t) : 0);
     lvpix_give(&vn.lv);
     return 0;
 }

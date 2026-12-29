@@ -32,7 +32,7 @@ Vinyl Mode turns your screen into a turntable using the album's artwork as the s
 <!-- shots: vinyl | Vinyl Mode: the album's cover as the record label. -->
 
 - Tap the spinning record or the large centre key to pause or resume; use the side keys to skip tracks.
-- Tap the top-left chevron to close Vinyl Mode.
+- Pull the page down or tap the top-left chevron to close Vinyl Mode.
 - Customize the **Record** and **Base** appearance under **Settings → Now Playing → Display Mode → Vinyl Mode**.
 
 ## VU Meter Mode
@@ -42,7 +42,7 @@ VU Meter Mode displays two responsive analog needle meters that track the live a
 <!-- shots: vu-meter | VU Meter Mode: two needle meters with PEAK lamps. -->
 
 - Use the on-screen keys to pause, resume or skip, or tap above the keys to pause/resume (when opened automatically by Idle Display, tapping above the keys closes VU Meter Mode instead).
-- Tap the top-left chevron to close.
+- Pull the page down or tap the top-left chevron to close.
 - The needles rest while paused and do not move during DSD playback.
 
 ## Lyrics Mode

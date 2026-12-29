@@ -38,6 +38,7 @@
 #define LVP_SOON_FOR 700
 #define LVP_NOTE_MS 500 /* the listen's clock (recent_note), as the stock-drawn page's tick */
 #define LVP_NONE_MS 2000 /* stock starts on a new track's cover within this long: no cover before that means nothing */
+#define LVP_DRAWN_MS 500 /* a new cover has turned in by then (patch/lvgl/lvnow.c TURN_MS) */
 #define LVP_STALE_MS 6000 /* a cover stock does not say is this track's is another's, for this long */
 #define LVP_GAP_MS 2000 /* a track change leaves the player without a length for a moment: the last times stay */
 #define LVP_BACK_MS 2000 /* a track this soon after Previous is the one before */
@@ -100,6 +101,7 @@ static struct {
     int light;
     int saw; /* stock was seen at work on this track's cover */
     int snap_cover; /* next decoded cover snaps in place (track changed out of sight while locked/dark) */
+    unsigned cover_of, cover_at; /* the track m.cover is known to be of, and since when */
     int tags; /* 1 once PLAYSONG_ID3INFO matched the current track */
     int tipw; /* 1 while the first-use close hint (NPTIP_FILE) is still to be shown */
     int rest; /* the page stood still a tick ago */
@@ -326,12 +328,25 @@ static void lvp_fit(cc_picture_t pic) {
     lvp.m.fit_w = pic.w, lvp.m.fit_h = pic.h;
 }
 
+static void lvp_cover_known(int done) {
+    if (done && lvp.cover_of != lvp.track) lvp.cover_of = lvp.track, lvp.cover_at = time_now_ms();
+}
+
+int lvp_shows(void *rec) {
+    return !lvp.on || lvp.radio || !rec ||
+           (!lvp.expect && lvp_key(rec) == lvp.track && lvp.cover_of == lvp.track &&
+            time_now_ms() - lvp.cover_at >= LVP_DRAWN_MS);
+}
+
 /* The cover of the playing track, once stock has written it (not the last track's). */
 static int lvp_cover(void *rec) {
     cc_picture_t pic = {0};
     char url[NP_COVER_URL];
     int busy = 0, k, side = lvp.m.art;
     int remote = lvp_server(rec);
+    /* Until then a tile (or another file) only stands in for it. Asked before the file is looked for: it may land in between. */
+    int done = lvp.cover_of == lvp.track || np_cover_ready(rec) ||
+               (!remote && (int)(time_now_ms() - lvp.since) >= LVP_STALE_MS);
     const char *server = remote ? sba_now_cover(rec) : (const char *)0;
     const char *path = server ? server : np_cover_resolve(&busy, (const char *)0);
     unsigned sig, fit, t, *to, now = time_now_ms();
@@ -345,6 +360,7 @@ static int lvp_cover(void *rec) {
     sig = path ? np_cover_sig(path, server ? 0 : *(volatile int *)COVER_SRC) : 1;
     if (!sig) return 1;
     if (sig == lvp.sig && !cover_place_stale(lvp.tile)) {
+        lvp_cover_known(done);
         if (path && lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER) {
             lvp.need_fit = 0;
             snprintf(url, sizeof url, "file://%s", path);
@@ -376,6 +392,7 @@ static int lvp_cover(void *rec) {
     lvp.need_fit = pic.w && !fit;
     if (!lvp.m.cover || !lvp_same(to, lvp.m.cover) || (fit && (pic.pixels || lvp.fit))) lvp.m.cover = to;
     lvp_fit(pic);
+    lvp_cover_known(done);
     lvn_changed(1);
     if (lvp.snap_cover) {
         lvp.snap_cover = 0;
@@ -996,6 +1013,9 @@ int lvp_front(void) {
     rec = cc_playing();
     if (rec) {
         int st = mclGetPlayStatus(), pos = 0, len = 0;
+        unsigned key = lvp_key(rec);
+        if (lvp.expect && (key == lvp.expect || key != lvp.was)) /* the player has moved since (lvp_look) */
+            lvp.expect = lvp.was = 0, lvp.since = time_now_ms() | 1;
         lvp.m.fav = lvp_fav(rec);
         lvp.fav_gen = sba_gen();
         lvp.m.speed = lvp_speed();
@@ -1021,6 +1041,9 @@ int lvp_front(void) {
             }
         } else if (!lvp.expect && !lvp.tags)
             lvp_meta_sync(rec);
+        /* Put away between the new title and its cover: the last track's is still there, or a tile. */
+        if (!lvp.expect && lvp.m.cover && (lvp.cover_of != lvp.track || lvp.tile != COVER_REAL) && np_cover_ready(rec))
+            lvp.saw = 1, lvp_cover(rec);
         /* A parked page can come back again after its temporary frame, without an intervening lvp_work. */
         if (!lvp.expect && ((!lvp.m.cover && (!lvp.snap_cover || np_cover_parsed(cc_str(rec, REC_PATH)))) ||
                             (cover_place_stale(lvp.tile) && !lvp.snap_cover)))

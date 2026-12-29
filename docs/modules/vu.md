@@ -48,8 +48,8 @@ the reference needle `draw_needle`, which `vp_needle` ports. The dial print is d
 
 ## The page (`patch/vupage.c`)
 
-Built like the Vinyl page ([vinyl](vinyl.md#the-page)), with its keys, text, taps and title face: the chevron
-closes, the keys play / pause, previous and next, a tap above the keys plays / pauses (or closes a page opened by
+Built like the Vinyl page ([vinyl](vinyl.md#the-page)), with its keys, text, touches and title face: the chevron
+or a pull down closes, the keys play / pause, previous and next, a tap above the keys plays / pauses (or closes a page opened by
 `vupage_open_idle`). It ticks at `VU_TICK_MS` while anything moves and `VN_IDLE_MS` at rest; with the screen off
 it does no visual work. Keep Screen On: [bigcover](bigcover.md#keep-screen-on).
 

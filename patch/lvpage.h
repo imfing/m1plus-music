@@ -1132,7 +1132,8 @@ typedef struct {
     const unsigned *frame; /* w x h RGBA8888 (red-first, same as lvh.bitmap) */
     int w, h;
     int want_move; /* 1: also emit LVPIX_MOVE while pressed */
-    short ox, oy; /* optional blit offset in portrait px (0, 0 at rest; used by Tape cassette insert/eject) */
+    short ox,
+        oy; /* the frame moved by one of them: ox either way (Tape's deck), oy down with its labels (patch/pagepull.c) */
     unsigned bg; /* 0xRRGGBB deck background fill shown behind a shifted frame when show_under is 0 */
     const unsigned *under; /* optional 320 x 450 parked page pixels (rows 30..479) shown behind a shifted frame */
     const unsigned *under_bar; /* optional 320 x 30 status bar strip (rows 0..29) */

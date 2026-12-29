@@ -102,6 +102,13 @@ Lists, touch, scrolling, select mode, menus and the server lists: [LVGL lists](l
 - `lvh_under_refresh` lends LVGL to Now Playing for one frame (34 M instructions + cover decode) while touches queue.
   After a theme change, `lvh_under_relight` waits for queued actions, then redraws the page under Control Center
   (`wake`, `front`, a frame, `suspend`). `drawn` tracks the frame’s theme. The old `look` triggers a fresh draw on wake.
+- Cassette, Vinyl and VU Meter follow a pull and uncover Now Playing's parked frame, dimmed. A change of track or
+  theme, or a skip it had not drawn when the mode opened (`lvh_under_shows`), redraws that frame (`pgp_refresh`,
+  `patch/pagepull.c`) while nothing moves or is touched, once the track's cover is ready or after
+  `TP_UNDER_MS`; the page stands still for that long. The portrait pages share the pull itself (`pgp_pull`): the frame and its
+  labels move by `lvpix_model.oy`, the page's own drawing waits, and where the finger lifts decides. Covered or dark, a held
+  page goes back at once, and one on its way out leaves when it is in front again
+  with no dialog over it: `navigator_back` would close the dialog and leave the page without its timer.
 - `lvu_ask` queues actions in order until one leaves the page. Close with `lvh_back` to avoid flashing the page below.
 
 ## Frames

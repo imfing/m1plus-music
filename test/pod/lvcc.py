@@ -1094,6 +1094,25 @@ def theme_bar_tests(ctx):
     expect(way[-1] == own and light_on(m) == 0, f'and the page is not touched ({hx(way)}, {own:#x})')
 
 
+def theme_mode_tests(ctx):
+    """Appearance over a display mode that lies over Now Playing: what a pull uncovers is in the new theme too (patch/pagepull.c pgp_refresh)."""
+    for name in ('vinyl', 'vu', 'tape'):
+        m, below = L.over_playing(name); m.tick(90); under_cc(m)
+        fs_win, was = m.top_main, below()
+        for light in (1, 0):
+            toggle_under(m); m.tick(120); f = below(); n = len(m.redrawn); m.tick(120)
+            ctx.expect(light_on(m) == light and n == 2 - light and len(m.redrawn) == n, f'{name}: drawn again once for the theme ({n}, {len(m.redrawn)})')
+            lum = LUMA(struct.unpack_from('<I', f, (440 * 320 + 4) * 4)[0])
+            ctx.expect(lum > 140 if light else lum < 100, f'{name}: Now Playing under it is {"light" if light else "dark"} ({lum})')
+            if light: lit = f
+        ctx.expect(f == was, f'{name}: and back as it was')
+        toggle_under(m); m.tick(120); f = below(); m.top_main = m.window = L.WIN
+        m.call(PSYMS['lvh_on_destroy'], a0=fs_win, a1=0, count=20000000); way = bar_way(m, 60); m.settle()
+        ctx.expect(m.up() and m.frame()[:320 * 330 * 4] == f[:320 * 330 * 4] and f == lit, f'{name}: Now Playing comes back as it was uncovered')
+        ctx.expect(-1 not in way and min(map(LUMA, way)) >= 130, f'{name}: with a light status bar all the way ({[hex(c) for c in way[:6]]})')
+        m.destroy(); ctx.expect(not m.bitmaps, f'{name}: every bitmap is freed')
+
+
 def theme_tile_tests(ctx):
     """Appearance and the no-cover tile: every picture of it on the screen or under Control Center is the new theme's."""
     expect = ctx.expect
@@ -1772,4 +1791,4 @@ def asked_tap_tests(ctx):
     m.destroy()
 
 
-SECTIONS = [open_dismiss_tests, player_over_tests, asked_tap_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_toggle_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_home_tests, theme_lists_tests, theme_player_tests, theme_kept_tests, theme_backdrop_tests, theme_deferred_tests, theme_auto_tests, page2_media_tests, regression_tests]
+SECTIONS = [open_dismiss_tests, player_over_tests, asked_tap_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_toggle_tests, theme_bar_tests, theme_mode_tests, theme_tile_tests, theme_stack_tests, theme_home_tests, theme_lists_tests, theme_player_tests, theme_kept_tests, theme_backdrop_tests, theme_deferred_tests, theme_auto_tests, page2_media_tests, regression_tests]

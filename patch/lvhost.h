@@ -60,6 +60,8 @@ int lvh_is_covered(void); /* a dialog or modal currently covers the active LVGL 
 int lvh_unready(void); /* an overlay can open in a moment: a page is closing, or the one in front is waking */
 int lvh_busy(void); /* an LVGL page is actively handling touch, scroll, slide or fade */
 const unsigned *lvh_under_pixels(void); /* 320 x 450 XRGB8888 frame of the directly parked LVGL page, or NULL */
+int lvh_under_shows(void *rec); /* 0: that page is Now Playing, and its frame is not (all of) this track's */
+int lvh_under_aged(void); /* that frame was drawn in another theme or accent */
 int lvh_under_refresh(void); /* draws that page again when it is Now Playing: 1 done, 0 not now, -1 cannot */
 int lvh_under_relight(void); /* any page under Control Center in the new theme, crossfading: 1, 0 later, -1 none */
 void lvh_turn(unsigned *px, int n); /* a stock page's picture from the other theme into this one */
@@ -132,6 +134,7 @@ void lvp_fav_add(void *rec); /* addMyFav with PLAYSONG_ID3INFO tag fill for Fold
 int lvp_has_now(void); /* 1 when a track or radio station is active */
 int lvp_over(void); /* open, without the status bar: the screen's top is its own */
 int lvp_front(void); /* in front again; 1 when it is open */
+int lvp_shows(void *rec); /* the track and its own cover have been on the page long enough to be drawn */
 void lvp_bar_sync(void); /* sync status bar tint & ambient strip after an immediate redraw */
 void lvp_bar_rearm(void); /* re-bind Now Playing's status-bar cover strip before the first uncovered paint */
 const unsigned *lvp_under_strip(void); /* parked Now Playing's read-only 320x30 strip, or NULL */
