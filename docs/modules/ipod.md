@@ -13,10 +13,6 @@ into a pixel buffer and `ip_act` gets the touches. No stock hook and no boot wor
 **The Pod shows only Pod levels.** Every row opens a Pod level, never one of our full pages; a function without
 a Pod-designed level is left out.
 
-Borrowed numbers, own code: the look follows [iPlayr](https://github.com/keremersu35/ipod-player) (MIT, Kerem
-Ersu: values, metrics, timings, behaviour) and the wheel's tiers and thresholds follow Apple's Music 404-page
-iPod. No code or media was copied.
-
 ## Screen
 
 Layout, colours and metrics are the `IP_*` constants and `patch/ipod_theme.c`. The constraints behind them:

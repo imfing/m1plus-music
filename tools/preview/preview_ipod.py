@@ -64,7 +64,7 @@ GREEN = [hexrgb(h) for h in (0xA4D08A, 0xDCF8C7, 0xC9ECB0, 0xA5E07F, 0xA1DE7D, 0
 RED = [hexrgb(h) for h in (0xD17F6B, 0xF0B2A8, 0xE89D90, 0xE87259, 0xE67357, 0xB74124, 0xA3300B, 0xA7340F, 0xB3421C, 0xA73410)]
 
 def battery(im, x, y, th, fill=0.8, red=False):
-    """The reference's 24 x 12 battery and 3 x 5 nub: a three-stop empty well, a ten-row fill in two bands inside the 1 px outline."""
+    """The 24 x 12 battery and 3 x 5 nub: a three-stop empty well, a ten-row fill in two bands inside the 1 px outline."""
     d = ImageDraw.Draw(im)
     stops(im, (x + 1, y + 1, x + 23, y + 11), [(0, th.battery_empty[0]), (50, th.battery_empty[1]), (100, th.battery_empty[2])])
     w = int(22 * fill)
@@ -568,7 +568,7 @@ def main():
         if rgb is None: page.paste(Image.new('RGBA', (160, 240), (0xF2, 0xF3, 0xF5, 255)), (160, 0)); page.alpha_composite(shadow_layer(), (160, 0))
         edge.paste(page.crop((140, 60, 190, 120)).resize((500, 600), Image.NEAREST).convert('RGB'), (10 + i * 510, 10))
     save_true(edge, stem + '-edge.png')
-    # The reference's palette beside ours: title bar, selection, battery, Now Playing bar (the numbers of iPlayr's colour sets).
+    # A reference palette beside ours: title bar, selection, battery, Now Playing bar.
     ref = Image.new('RGBA', (W, 120), (255, 255, 255, 255))
     stops(ref, (0, 0, W, 25), list(zip((0, 42, 47, 100), [hexrgb(h) for h in (0xFDFDFD, 0xE7E7E7, 0xD8D8D8, 0xABABAB)])))
     stops(ref, (0, 40, W, 67), [(0, hexrgb(0x3EABE3)), (25, hexrgb(0x37A0E0)), (50, hexrgb(0x2C97DC)), (75, hexrgb(0x218CD6)), (100, hexrgb(0x1584D3))])

@@ -1,14 +1,14 @@
 """Manual shots, Daily Mix (chapter 2): the Home section and the Daily Mix page (tools/preview/preview_manual.py). Real frames of the build
 (manual_frames.py); the mix is a hand-picked set of the sample library's songs."""
-import manual_frames as F, manual_sample as M
+import manual_frames as F
 from manual_frames import live
 from manual_shots_home import home
 
-ALB = {a[0]: a for a in M.ALBUMS}
-ARTISTS = ['Miles Davis', 'Radiohead', 'Fleetwood Mac']
-TONES = [ALB[n][4] for n in ('Kind of Blue', 'OK Computer', 'Rumours')]
+ALB = {a[0]: a for a in F.LIB}
+ARTISTS = ['Björk', 'Kate Bush', 'Blondie']
+TONES = [ALB[n][4] for n in ('Homogenic', 'Hounds of Love', 'Parallel Lines')]
 # (album, track index): the mix's songs in play order
-PICKS = [('Kind of Blue', 2), ('OK Computer', 2), ('Rumours', 0), ('Blue', 4), ('Abbey Road', 2), ('Random Access Memories', 2), ('The Dark Side of the Moon', 1),
+PICKS = [('Homogenic', 0), ('Hounds of Love', 0), ('Parallel Lines', 0), ('Blue', 4), ('Abbey Road', 2), ('Random Access Memories', 2), ('The Dark Side of the Moon', 1),
          ('Nevermind', 2), ("What's Going On", 0), ('Pet Sounds', 1)]
 
 

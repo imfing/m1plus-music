@@ -539,7 +539,7 @@ def paint_tests(ctx):
     title = [r for t, r in texts if t == 'Pod']
     expect(title and title[0][0] == O['IP_TEXT_X'] and title[0][0] + title[0][2] <= O['IP_SPLIT_X'] - 8 - 27 - 8 - 12, f'the title shares the list inset and clears the play state ({title})')
     expect(not [t for t in names if ':' in t], f'no clock ({names})')
-    # the battery as the reference's: 24 x 12 and a 3 x 5 nub (27 px, 8 px from the edge), a ten-row fill in two bands, red at 20 % or less
+    # the battery: 24 x 12 and a 3 x 5 nub (27 px, 8 px from the edge), a ten-row fill in two bands, red at 20 % or less
     bx, by = O['IP_SPLIT_X'] - 8 - 27, BARH // 2 - 6
     rgb = lambda h: 0xff000000 | (h & 255) << 16 | (h >> 8 & 255) << 8 | h >> 16
     GREEN = [rgb(h) for h in (0xa4d08a, 0xdcf8c7, 0xc9ecb0, 0xa5e07f, 0xa1de7d, 0x6bab46, 0x4e932c, 0x539831, 0x5fa53e, 0x539831)]
@@ -551,14 +551,14 @@ def paint_tests(ctx):
     import preview_ipod
     expect(preview_ipod.GREEN == [tuple(c & 255 for c in (h >> 16, h >> 8, h)) for h in (0xa4d08a, 0xdcf8c7, 0xc9ecb0, 0xa5e07f, 0xa1de7d, 0x6bab46, 0x4e932c, 0x539831, 0x5fa53e, 0x539831)]
            and [(chans(r[0])[0], chans(r[0])[1], chans(r[0])[2]) for r in rows_] == preview_ipod.GREEN, 'the preview draws the payload\'s fill colours')
-    expect([r[0] for r in rows_] == GREEN and all(r[3] == 22 * 80 // 100 for r in rows_), f'the battery: the status bar\'s 80 % in the reference\'s two green bands ({[hex(r[0]) for r in rows_]})')
+    expect([r[0] for r in rows_] == GREEN and all(r[3] == 22 * 80 // 100 for r in rows_), f'the battery: the status bar\'s 80 % in two green bands ({[hex(r[0]) for r in rows_]})')
     expect(any(f[1:5] == (bx + 24, by + 3, 3, 5) for f in fills) and any(f[1:5] == (bx, by, 24, 1) for f in fills) and any(f[1:5] == (bx, by + 11, 24, 1) for f in fills), 'a 24 x 12 outline and a 3 x 5 nub')
     m.battery_img = 'bar_charge'; m.props[(m.widgets['pgbar_battery'], 'value')] = 100
     rows_ = fill_rows(m.paint()[1])
     expect([r[0] for r in rows_] == GREEN and all(r[3] == 22 for r in rows_), 'charging: the fill is green and full')
     m.props[(m.widgets['pgbar_battery'], 'value')] = 20; m.battery_img = 'bar_power'
     rows_ = fill_rows(m.paint()[1])
-    expect([r[0] for r in rows_] == RED and all(r > g and r > b for r, g, b in (chans(x[0]) for x in rows_)), 'at 20 % the fill is the reference\'s red (r above g and b)')
+    expect([r[0] for r in rows_] == RED and all(r > g and r > b for r, g, b in (chans(x[0]) for x in rows_)), 'at 20 % the fill is red (r above g and b)')
     m.setword(SYSBAR, 0)
     expect(not [f for f in m.paint()[1] if f[1] == bx + 1 and f[3] != 22 and f[2] == by + 1], 'with no status bar there is no fill (and no crash)')
     m.setword(SYSBAR, m.alloc(0x80))
@@ -1447,7 +1447,7 @@ def pane_tests(ctx):
     PAN, HOLD, FADE, FT = O['IP_PANE_PAN_MS'], O['IP_PANE_HOLD_MS'], O['IP_PANE_FADE_MS'], O['IP_FADE_TICK_MS']
     expect(ART == -(-PANE[3] * 110 // 100) and R == ART - PANE[3] and FAST == 40 and (PAN, HOLD, FADE, FT, O['IP_DRIFT_MAX_MS']) == (7500, 6000, 1500, 50, 250)
            and PANE[0] == O['IP_SPLIT_X'] and PANE[0] + PANE[2] == 320,
-           'the reference\'s artwork pane: a cover pans for 7.5 s, the next fades in every 6 s over 1.5 s; 40 ms frames while it pans (50 ms in a fade), a step at most 250 ms')
+           'the artwork pane: a cover pans for 7.5 s, the next fades in every 6 s over 1.5 s; 40 ms frames while it pans (50 ms in a fade), a step at most 250 ms')
     def lerp8(u, v, f):
         lane = lambda mask: (((u & mask) * (256 - f) + (v & mask) * f) >> 8) & mask
         return lane(0xff00ff) | lane(0xff00)
@@ -1975,7 +1975,7 @@ def fresh_art_tests(ctx):
 
 
 def reference_nav_tests(ctx):
-    """The reference's navigation: a Now Playing row only while something plays, the split open of fullscreen pages, the long press of MENU."""
+    """Navigation: a Now Playing row only while something plays, the split open of fullscreen pages, the long press of MENU."""
     expect = ctx.expect
     keys = [k for k in MAIN_KEYS if k != 'Now Playing']
     m = machine(); m.status = 0; m.open(); m.timers = []

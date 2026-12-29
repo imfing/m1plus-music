@@ -34,7 +34,7 @@ def station(h, name):
 
 @live
 def radio_np(h):
-    m = station(h, 'SomaFM Groove Salad'); F.answers(m, rd_meta_head=M.NOW[0], rd_meta_sub=M.NOW[1], rd_meta_serial=7); return F.rest(m)
+    m = station(h, 'SomaFM Groove Salad'); F.answers(m, rd_meta_head=M.NOW.title, rd_meta_sub=M.NOW.artist, rd_meta_serial=7); return F.rest(m)
 
 
 # ---- Subsonic

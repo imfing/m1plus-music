@@ -6,7 +6,7 @@
 static int dark __attribute__((section(".scratch")));
 
 /* Colours are AWTK's low 24 bits: r | g << 8 | b << 16. */
-/* Dark is the case and wheel only, as the black iPod Classic: its screen is the same white screen (the reference app and the real one). */
+/* Dark is the case and wheel only, as the black iPod Classic: its screen is the same white screen. */
 #define SCREEN_COLORS \
     0xffffffu, 0x000000u, 0x666666u, \
         0x3c3c3cu /* np_text: the artist, album and queue place, a dark grey under the black title (the user's nano photo) */

@@ -9,10 +9,12 @@ sys.path.append(os.path.join(ROOT, 'test', 'pod'))   # (last: it has a datetime.
 import manual_sample as M, palette
 
 W, H, BAR = 320, 450, 30
-LIB = sorted(M.ALBUMS + M.PINK_FLOYD_MORE + M.COLDPLAY_MORE, key=lambda a: (a[0][4:] if a[0].startswith('The ') else a[0]).lower())
-NOW_AT = next(i for i, t in enumerate(M.NOW_ALBUM[5]) if t[0] == M.NOW[0])
+LIB = sorted(M.ALBUMS + M.PINK_FLOYD_MORE + M.COLDPLAY_MORE + M.MORE, key=lambda a: (a[0][4:] if a[0].startswith('The ') else a[0]).lower())
 BACKGROUND = '/mnt/data/m1plus/appearance-background'   # (settings(files={'appearance-background': '2'}) is Light)
 latin = lambda s: s.encode().decode('latin-1')   # a text as the harness reads it back
+
+
+LIT = False   # (lit(): the machines made now are on Light)
 
 
 def light(files): return files.get(BACKGROUND, b'').strip() == b'2'
@@ -63,6 +65,7 @@ def machine(cls, *a, **kw):
 def dress(m):
     if getattr(m, 'bar', None) is None:   # stock's status bar among the window manager's children: a page draws under it (under_bar)
         m.bar = m.alloc(0x80); m.children[m.wm] = [*(m.children.get(m.wm) or ()), m.bar]; m.types[m.bar] = 'system_bar'
+    if LIT: m.fs[BACKGROUND] = b'2\n'
     m.images = Pictures(folder(), m.images, getattr(m, 'fs', {})); m.strings = {**strings(), **m.strings}
     return m
 
@@ -101,7 +104,7 @@ def library(m, albums=None):
     albums = LIB if albums is None else albums
     m.showlist, m.album_tracks, m.by, songs = [], {}, {}, []
     for i, (album, artist, year, genre, _rgb, tracks) in enumerate(albums):
-        path = lambda t: f'/mnt/mmc/Music/{artist}/{album}/{t + 1:02d} {tracks[t][0]}.flac'
+        path = lambda t: '/mnt/mmc/Music/{}/{}/{:02d} {}.flac'.format(*(x if x.isascii() else 'Music' for x in (artist, album)), t + 1, tracks[t][0] if tracks[t][0].isascii() else 'Track')   # (the harness holds plain paths)
         rec = m.record(album=album, artist=artist, path=path(0), title=tracks[0][0], rid=i + 1); m.setword(rec + O['REC_YEAR'], year)
         rows = []
         for t, (title, _s) in enumerate(tracks):
@@ -116,12 +119,19 @@ def library(m, albums=None):
     return m
 
 
-def now(m, i=NOW_AT, album=None, at=M.NOW[5]):
-    """The player on track i of the album (the manual's own playing track), its cover file written."""
-    album = album or M.NOW_ALBUM[0]
-    m.songs = m.by[album][1]
-    m.length = next(a for a in LIB if a[0] == album)[5][i][1]
-    m.reports(i, at=(at, m.length)); m.images['file://' + m.COVER] = raw(cover(album), m.art)
+def album_of(name): return next(a for a in LIB if a[0] == name)
+
+
+def track_at(album, title): return next(i for i, t in enumerate(album[5]) if t[0] == title)
+
+
+def now(m, i=None, album=None, at=None):
+    """The player on track i of the album (the manual's own playing track), its cover file written; M.NEXT comes after it when set."""
+    if i is None: i = track_at(M.NOW_ALBUM, M.NOW.title)
+    al = album_of(album or M.NOW.album); m.songs = m.by[al[0]][1]
+    if M.NEXT and not album: m.songs = m.songs[:i + 1] + [m.by[n][1][track_at(album_of(n), t)] for n, t in M.NEXT]
+    m.length = al[5][i][1]
+    m.reports(i, at=(M.NOW.pos if at is None else at, m.length)); m.images['file://' + m.COVER] = raw(cover(al[0]), m.art)
     return m
 
 
@@ -211,3 +221,23 @@ def live(fn):
         im, tint = got if isinstance(got, tuple) else frame(got)
         return im if tint is None else c.bar(im, tint=tint, light=not isinstance(got, tuple) and light(got.fs))
     return functools.wraps(fn)(shot)
+
+
+def lit(shot):
+    """A live shot again on the Light background, for pages that read it after the machine is made."""
+    def on_light(c):
+        global LIT
+        LIT = True
+        try: return shot(c)
+        finally: LIT = False
+    return functools.wraps(shot)(on_light)
+
+
+def playing(shot, album, title, then=()):
+    """A shot again with another track playing, and after it the (album, track) pairs of `then`."""
+    def other(c):
+        held = M.NOW_ALBUM, M.NOW, M.NEXT
+        M.NOW_ALBUM = album_of(album); M.NOW, M.NEXT = M.playing(M.NOW_ALBUM, title), then
+        try: return shot(c)
+        finally: M.NOW_ALBUM, M.NOW, M.NEXT = held
+    return functools.wraps(shot)(other)

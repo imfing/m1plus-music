@@ -49,8 +49,7 @@ Stock keeps the text after a line's last `]` as it is, so the tags arrive in the
 - Inter Bold (`ly_latin`, subset `lyrics.ttf`) for Latin, Greek and Cyrillic lines at Medium and Large; other
   scripts, mixed lines and Small use the default font (bold is too heavy when small).
 - Opacity falls with distance from the current line and fades at both edges.
-- Motion is inspired by amll-dev/applemusic-like-lyrics (anchor, falloff, staggered spring), in integer math
-  without blur (`ly_spring`, `ly_delay`, `follow`). Large jumps and new lyrics snap.
+- Motion is an anchored, staggered spring in integer math, without blur (`ly_spring`, `ly_delay`, `follow`). Large jumps and new lyrics snap.
 - A vertical drag browses (`lvu_scroll`, [Scrolling](lvgl-lists.md#scrolling)); after `LY_IDLE_MS` the lines return.
 - A tap seeks to the line, except when stopped, on unsynced lyrics or just after a spring starts. `LY_HOLD_MS` and
   `LVLY_SEEK_MS` stop the player's lagging position from pulling the highlight back.

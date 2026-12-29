@@ -195,7 +195,7 @@ static struct {
     void *
         row_ph; /* the placeholder at row size, decoded once: a row whose cover is not decoded yet (scrolling) shows it, not a grey block */
     int row_worker; /* only stop the shared builder when this page owns it */
-    /* the split pages' cover pane: two cover slots, each panning slowly, cross-faded every IP_PANE_HOLD_MS (the reference's artwork pane) */
+    /* the split pages' cover pane: two cover slots, each panning slowly, cross-faded every IP_PANE_HOLD_MS */
     struct {
         void *bmp[2]; /* the covers, IP_PANE_ART square RGBA each, made on first use */
         void *mix; /* the pane-sized frame of a cross-fade (both covers mixed on the timer, never in paint) */
@@ -284,7 +284,7 @@ static void ip_redraw_pane(void) {
     if (!ip.dirty) ip.dirty = 1;
 }
 
-/* The main menu's Now Playing row is there only while something plays or is paused (the reference's). Rows after it move up when it is hidden. */
+/* The main menu's Now Playing row is there only while something plays or is paused. Rows after it move up when it is hidden. */
 static int ip_now_shown(void) {
     int s = mclGetPlayStatus();
     return s == 2 || s == 3;
@@ -310,7 +310,7 @@ static int ip_is_tracks(int kind) {
 }
 static struct lvl *ip_top(void) { return &ip.st[ip.depth]; }
 
-/* The main menu's Podcasts row is the selection: the pane shows the podcasts picture, not the covers (the reference's). */
+/* The main menu's Podcasts row is the selection: the pane shows the podcasts picture, not the covers. */
 static int ip_pc_row(void) { return ip_top()->kind == K_MAIN && ip_top()->sel == ROOT_PODCASTS; }
 /* ... and has been since the last wheel step for IP_PC_PANE_MS (the tick clears pc_wait): the picture is due, and fades in over IP_PC_FADE_MS (out the same way when it is not). */
 static int ip_pc_due(void) { return ip_pc_row() && !ip.pc_wait; }
@@ -1086,7 +1086,7 @@ static unsigned ip_pane_want(void) {
     return ip.pane.pk_art && ip.pane.pk != ip.pane.bad ? ip.pane.pk : 0;
 }
 
-/* The pan of slot s in 1/256 px: a linear sweep of IP_PANE_R px across the cover's margin in IP_PANE_PAN_MS (the reference's 7.5 s), every other cover the other way; the
+/* The pan of slot s in 1/256 px: a linear sweep of IP_PANE_R px across the cover's margin in IP_PANE_PAN_MS, every other cover the other way; the
  * placeholder stands still. The frame is built at this fraction (ip_pane_frame), so the drift moves a little each frame and never in whole-pixel jumps. */
 static int ip_pane_still(int s) { return ip.pane.key[s] && ip.pane.pk_art && ip.pane.key[s] == ip.pane.pk; }
 
@@ -1243,7 +1243,7 @@ static void ip_pane_frame(void) {
     if (pc) bitmap_unlock_buffer(ip.pc_img);
 }
 
-/* One tick (the page is in front and a split page is the level). The reference's artwork pane: a cover pans for IP_PANE_PAN_MS; every IP_PANE_HOLD_MS the next one fades in over
+/* One tick (the page is in front and a split page is the level). The artwork pane: a cover pans for IP_PANE_PAN_MS; every IP_PANE_HOLD_MS the next one fades in over
  * IP_PANE_FADE_MS while both pan. The next cover is decoded in the other slot IP_PANE_NEXT_MS in, a tick of its own, never during the fade. The playing album's cached cover
  * replaces the rotation (it fades in at once, gliding half the margin to the centre, and stays there still). Whether the pane changed. */
 
@@ -1509,7 +1509,7 @@ static void ip_chevron(void *canvas, int x, int ymid, unsigned rgb) {
     for (dy = -4; dy <= 4; ++dy) ip_fill(canvas, x + 4 - (dy < 0 ? -dy : dy), ymid + dy, 2, 1, rgb);
 }
 
-/* The battery of the reference's status bar: a 24 x 12 frame and a 3 x 5 nub (27 px in all), the empty well a three-stop grey gradient, the charge a green (red below 20 %)
+/* The status bar's battery: a 24 x 12 frame and a 3 x 5 nub (27 px in all), the empty well a three-stop grey gradient, the charge a green (red below 20 %)
  * fill in two bands of five rows, the lit top half and the darker bottom half, inside the 1 px outline. */
 #define BGR(c) ((((c) & 0xffu) << 16) | ((c) & 0xff00u) | (((c) >> 16) & 0xffu))
 static void ip_battery_glyph(void *canvas, int x, int y) {
@@ -1604,7 +1604,7 @@ static void ip_paint_bar_at(void *canvas, int kind, int right) {
             IP_TEXT_X, 1, right - 8 - 27 - 8 - 12 - 6 - IP_TEXT_X, IP_BAR_H - 1);
 }
 
-/* The shadow the white menu casts on the pane (the real iPod's, and iPlayr's .shadow(black 0.7, radius 8, x 4) on the menu's background): IP_SHADOW_W columns of black from the pane's
+/* The shadow the white menu casts on the pane (the real iPod's): IP_SHADOW_W columns of black from the pane's
  * left edge, 52 % opaque at x 160 and falling off like a gaussian (sigma 3.6) to nearly nothing by the tenth column. A straight-alpha RGBA bitmap made once at open (demo's canvas
  * blends such images over the screen: test/awtk_fill.py), drawn after the pane over the cover and over the plain fill alike; paint allocates nothing. */
 static const unsigned char ip_shadow_alpha[IP_SHADOW_W] = {132, 122, 105, 83, 61, 41, 26, 15, 8, 4};
@@ -1719,7 +1719,7 @@ static void ip_paint_list(void *canvas, int kind) {
             if (sel != pass) continue;
             y = ip_row_y(i, visible), h = ip_row_y(i + 1, visible) - y;
             if (sel) ip_selection(canvas, right, y, h);
-            if (val) { /* blue on white, white on the selection (the reference's value colours) */
+            if (val) { /* blue on white, white on the selection */
                 widget_prepare_text_style(sel ? ip.st_subsel : ip.st_val, canvas);
                 vw = ip_text_right(canvas, val, right - IP_TEXT_X, y, h), chev = 0;
                 widget_prepare_text_style(pass ? ip.st_sel : ip.st_row, canvas);
@@ -2438,7 +2438,7 @@ static void ip_paint_range(void *canvas, const int *saved, int dx, int x0, int x
     if (I(canvas, CANVAS_CLIP + 12) >= saved[1] + IP_SCREEN_H) I(canvas, CANVAS_CLIP + 12) = saved[1] + IP_SCREEN_H - 1;
 }
 
-/* A split transition (the reference's fullscreen pages): the split page's menu half slides left out by half the width and its artwork pane slides right out, uncovering the
+/* A split transition: the split page's menu half slides left out by half the width and its artwork pane slides right out, uncovering the
  * fullscreen page that stays still; closing runs it backwards (the halves slide in over the fullscreen page's picture). Returns 1 when it painted the whole screen. */
 static int ip_paint_split(void *canvas, const int *saved, int old_dx, int new_dx) {
     if (ip_render_direction() > 0) {
@@ -2680,7 +2680,7 @@ static void ip_pop(void) {
     ip_retime();
 }
 
-/* A long press of MENU (IP_LONG_MS) pops every level to the main menu, with the slide of the last one (the reference's). */
+/* A long press of MENU (IP_LONG_MS) pops every level to the main menu, with the slide of the last one. */
 static void ip_pop_root(void) {
     int d;
     if (ip.depth == 0) return;

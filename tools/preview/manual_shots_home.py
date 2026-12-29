@@ -4,7 +4,6 @@ import os
 import manual_frames as F, manual_sample as M
 from manual_frames import live
 
-TITLE, ARTIST, ALBUM, RGB, LENGTH, POS = M.NOW
 SHELF = ('The Dark Side of the Moon', 'Rumours', 'Kind of Blue', 'OK Computer', 'Blue', 'Random Access Memories')     # Recently Played
 
 
@@ -34,7 +33,7 @@ home_shelf.tall = True
 
 
 @live
-def home_pins(h): return home(h, pins=('Abbey Road', 'Kind of Blue', 'Wish You Were Here', 'Blue', 'Rumours'))
+def home_pins(h): return home(h, pins=('channel ORANGE', 'Life in Cartoon Motion', 'IGOR', 'The Velvet Underground & Nico', 'Nevermind'))
 
 
 def pulled(h, m, page=0):
@@ -76,8 +75,8 @@ def cc_page2_radio(h):
 def _lock(c, mini):
     import awtk_ui, mod_lockscreen, preview_icons as PI
     import preview_lockscreen as L
-    L.TITLE, L.ARTIST = TITLE, ARTIST
-    L.synthetic_cover = lambda w, h: PI.sample_cover(RGB, w).resize((w, h))
+    L.TITLE, L.ARTIST = M.NOW.title, M.NOW.artist
+    L.synthetic_cover = lambda w, h: PI.sample_cover(M.NOW.rgb, w).resize((w, h))
     p = L.Painter(c.raw, 'stock')
     root = awtk_ui.parse(open(os.path.join(c.raw, 'ui/screensaver_page.bin'), 'rb').read())
     if mini: mod_lockscreen.apply_mini(root)
@@ -90,7 +89,7 @@ def lock_mini(c): return _lock(c, True)
 
 def player(h, lines=(), **kw):
     """Now Playing from its album's page, the manual's track playing."""
-    L = h.sibling('lvgl'); m = F.machine(L.LVN, bare=True, **kw); F.library(m, [M.NOW_ALBUM, M.ALBUMS[5]]); m.lines = list(lines); m.info = dict(br=1021000, rate=44100, fmt='FLAC', bits=16)
+    L = h.sibling('lvgl'); m = F.machine(L.LVN, bare=True, **kw); F.library(m, [M.NOW_ALBUM, M.ALBUMS[5], *(F.album_of(n) for n in dict.fromkeys(n for n, _t in M.NEXT) if n not in (M.NOW.album, M.ALBUMS[5][0]))]); m.lines = list(lines); m.info = dict(br=1021000, rate=44100, fmt='FLAC', bits=16)
     m.install_libcstl(); m.open(); m.settle(); m.tick(60); m.tap_at(80, 200); F.rest(m); m.tap_at(120, L.NP_ROW); m.settle()
     F.now(m); m.tick(80); return F.rest(m)
 
@@ -101,12 +100,12 @@ def now_playing(h): return player(h)
 
 @live
 def lyrics(h):
-    m = player(h, [(POS - 11 + 5 * i, t) for i, t in enumerate(M.LYRICS)]); m.swipe(250, 90, 6, y=200); return F.rest(m)
+    m = player(h, [(M.NOW.pos - 11 + 5 * i, t) for i, t in enumerate(M.LYRICS)]); m.swipe(250, 90, 6, y=200); return F.rest(m)
 
 
 @live
 def np_details(h):
-    m = player(h, [(POS - 11 + 5 * i, t) for i, t in enumerate(M.LYRICS)])
+    m = player(h, [(M.NOW.pos - 11 + 5 * i, t) for i, t in enumerate(M.LYRICS)])
     for _ in range(2): m.swipe(250, 90, 6, y=200); F.rest(m)
     return m
 
@@ -129,7 +128,7 @@ def queue_history(h):
 @live
 def cover_lookup(h):
     A = h.sibling('lvonlineart'); m = F.machine(A.LVOA)
-    names = ('Wish You Were Here', ALBUM, 'Animals', 'The Wall', 'Abbey Road', 'Rumours', 'Kind of Blue')
+    names = ('Wish You Were Here', M.NOW.album, 'Animals', 'The Wall', 'Abbey Road', 'Rumours', 'Kind of Blue')
     for i, n in enumerate(names): m.images[f'file://{A.OA.ART_DIR}/a{i}.jpg'] = F.raw(F.cover(n), A.TILE)
     m.open_track(); m.settle()
     for _ in range(12):
@@ -146,4 +145,5 @@ def volume_page(h):
 SHOTS = {'home-shelf': home_shelf, 'home-pins': home_pins, 'control-center': control_center, 'cc-music': cc_music,
          'cc-page2-podcast': cc_page2_podcast, 'cc-page2-radio': cc_page2_radio, 'lock-large': lock_large, 'lock-mini': lock_mini,
          'now-playing': now_playing, 'lyrics': lyrics, 'np-details': np_details, 'cover-lookup': cover_lookup,
-         'volume-page': volume_page, 'queue': queue, 'queue-history': queue_history}
+         'volume-page': volume_page, 'queue': queue, 'queue-history': queue_history,
+         'home-pins-light': F.lit(home_pins), 'control-center-light': F.lit(control_center), 'now-playing-light': F.lit(now_playing)}

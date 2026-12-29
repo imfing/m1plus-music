@@ -3,11 +3,10 @@ The playing track is manual_sample.NOW; album covers, show art, book covers and 
 import os
 import manual_frames as F, manual_sample as M
 
-TITLE, ARTIST, ALBUM, RGB, LENGTH, POS = M.NOW
 
 
 def _track_fmt(**kw):
-    return dict(title=TITLE, artist=ARTIST, album=ALBUM, len=LENGTH, pos=POS, cover=RGB, fmt='FLAC 16/44.1', batt=86, charging=False, vol=42, clock='9:41', **kw)
+    return dict(title=M.NOW.title, artist=M.NOW.artist, album=M.NOW.album, len=M.NOW.length, pos=M.NOW.pos, cover=M.NOW.rgb, fmt='FLAC 16/44.1', batt=86, charging=False, vol=42, clock='9:41', **kw)
 
 
 def cassette(c):
@@ -16,10 +15,25 @@ def cassette(c):
     return T.frame(c.s, _track_fmt(theme='chrome', repeat=False, playing=True, ang_s=25, ang_t=50)).convert('RGB')
 
 
+@F.live
+def cassette_cover(h):
+    """The Cover theme in Light Mode, landscape, a real frame: the album's cover on the label and its colour in the shell."""
+    T, O = h.sibling('tape'), h.O; title, artist, name, _rgb, length, pos = M.NOW; path = '/mnt/mmc/Music/playing.flac'
+    m = T.machine(font=T.real_font(), theme=O['TP_THEME_COVER'], light=1, title=title, artist=artist, album=name, pos=pos, length=length, path=path)
+    m.wall = 1800000000 - 7 * 3600 + 41 * 60   # 9:41
+    m.props[(m.widgets['pgbar_battery'], 'value')] = 86
+    F.picture(m, h.art_file(h.album_key(artist, name)), F.cover(name), O['ART_SIZE'])
+    F.picture(m, '/tmp/coverpic.jpg', F.cover(name), 500); m.fs['/tmp/coverpic.jpg'] = b'cover'   # the strip's own, full size
+    m.setword(T.pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED']); m.u.mem_write(T.pod.DATA['COVER_PARSED'][0], path.encode() + b'\0')
+    m.open(); m.timers = []; m.first()
+    for _ in range(8): m.tick(O['NP_ART_MS'] + 50)
+    return m.landscape().convert('RGB'), None
+
+
 def vinyl(c):
     import preview_icons as PI, vinyl_art
     f = _track_fmt(playing=True, angle=120)
-    f['cover'] = PI.sample_cover(RGB, 400).convert('RGB')
+    f['cover'] = PI.sample_cover(M.NOW.rgb, 400).convert('RGB')
     return vinyl_art.design(c.s, f).convert('RGB')
 
 
@@ -39,14 +53,14 @@ def _pod_theme():
 def pod(c):
     P, th = _pod_theme()
     P.MENU[:] = ['Music', 'Cover Flow', 'Podcasts', 'Settings', 'Shuffle Songs', 'Now Playing']
-    return P.frame(c.s, th, P.screen_main(c.s, th, 240, rgb=RGB), 240).convert('RGB')
+    return P.frame(c.s, th, P.screen_main(c.s, th, 240, rgb=M.NOW.rgb), 240).convert('RGB')
 
 
 def pod_music(c):
     """Pod's Music menu (Albums selected), the playing album's cover in the right pane."""
     from PIL import ImageDraw
     P, th = _pod_theme()
-    im = P.screen_main(c.s, th, 240, rgb=RGB)   # as screen_music, with the playing album in the pane
+    im = P.screen_main(c.s, th, 240, rgb=M.NOW.rgb)   # as screen_music, with the playing album in the pane
     ImageDraw.Draw(im).rectangle((0, 0, 159, 239), fill=th.bg + (255,))
     P.title_bar(c.s, im, th, 'Music', width=160)
     P.rows(c.s, im, th, P.MUSIC, P.MUSIC.index('Albums'), x1=160)
@@ -66,18 +80,18 @@ def pod_albums(c):
 def pod_cf(c):
     """Pod's Cover Flow at rest on the playing album (screen_cf puts ALBUMS[3] in the centre)."""
     P, th = _pod_theme()
-    order = [a for a in M.ALBUMS if a[0] != ALBUM]; order.insert(3, M.NOW_ALBUM)
+    order = [a for a in M.ALBUMS if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)
     P.ALBUMS[:] = [(a[0], a[4]) for a in order]
-    return P.frame(c.s, th, P.screen_cf(c.s, th, 240, caption=(ALBUM, ARTIST)), 240).convert('RGB')
+    return P.frame(c.s, th, P.screen_cf(c.s, th, 240, caption=(M.NOW.album, M.NOW.artist)), 240).convert('RGB')
 
 
 def pod_now(c):
     """Pod's Now Playing: the tilted cover, title / artist / album, the place in the album and the progress bar."""
     import preview_icons as PI
     P, th = _pod_theme()
-    n = len(M.NOW_ALBUM[5]); no = next(i + 1 for i, (t, _) in enumerate(M.NOW_ALBUM[5]) if t == TITLE)
-    meta = (TITLE, ARTIST, ALBUM, f'{no} / {n}', M.mmss(POS), '-' + M.mmss(LENGTH - POS))
-    return P.frame(c.s, th, P.screen_now(c.s, th, 240, meta=meta, art=PI.sample_cover(RGB, 300)), 240).convert('RGB')
+    n = len(M.NOW_ALBUM[5]); no = next(i + 1 for i, (t, _) in enumerate(M.NOW_ALBUM[5]) if t == M.NOW.title)
+    meta = (M.NOW.title, M.NOW.artist, M.NOW.album, f'{no} / {n}', M.mmss(M.NOW.pos), '-' + M.mmss(M.NOW.length - M.NOW.pos))
+    return P.frame(c.s, th, P.screen_now(c.s, th, 240, meta=meta, art=PI.sample_cover(M.NOW.rgb, 300)), 240).convert('RGB')
 
 
 def lyrics_mode(c):
@@ -86,7 +100,7 @@ def lyrics_mode(c):
     from stb_raster import StbFont
     d, b = (os.path.join(c.raw, 'fonts', n) for n in ('default.ttf', 'lyrics.ttf'))
     fonts = {'default': (StbFont(d), Ttf(d)), 'bold': (StbFont(b), Ttf(b))}
-    return IL.page(fonts, TITLE, ARTIST, RGB, M.LYRICS, 2).convert('RGB')
+    return IL.page(fonts, M.NOW.title, M.NOW.artist, M.NOW.rgb, M.LYRICS, 2).convert('RGB')
 
 
 def pod_coverflow(c):
@@ -94,7 +108,7 @@ def pod_coverflow(c):
     import tempfile
     import preview_ipod_card as K
     P, th = _pod_theme()
-    order = [a for a in M.ALBUMS if a[0] != ALBUM]; order.insert(3, M.NOW_ALBUM)   # the playing album centred
+    order = [a for a in M.ALBUMS if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)   # the playing album centred
     P.ALBUMS[:] = [(a[0], a[4]) for a in order]
     with tempfile.TemporaryDirectory() as tmp:
         lib = K.host.build(tmp)
@@ -236,7 +250,7 @@ def audiobooks_librivox(h):
     return F.rest(m)
 
 
-SHOTS = {'cassette': cassette, 'vinyl': vinyl, 'vu-meter': vu_meter, 'pod': pod, 'pod-music': pod_music, 'pod-albums': pod_albums, 'pod-cf': pod_cf, 'pod-now': pod_now, 'lyrics-mode': lyrics_mode, 'pod-coverflow': pod_coverflow,
+SHOTS = {'cassette': cassette, 'cassette-cover': cassette_cover, 'vinyl': vinyl, 'vu-meter': vu_meter, 'pod': pod, 'pod-music': pod_music, 'pod-albums': pod_albums, 'pod-cf': pod_cf, 'pod-now': pod_now, 'lyrics-mode': lyrics_mode, 'pod-coverflow': pod_coverflow,
          'eq-page': eq_shot('tone'), 'eq-bands': eq_shot('sliders'), 'eq-autoeq': eq_shot('autoeq'),
          'podcasts-home': podcasts_home, 'podcasts-show': podcasts_show, 'podcasts-downloads': podcasts_downloads,
          'audiobooks-home': audiobooks_home, 'audiobooks-book': audiobooks_book, 'audiobooks-librivox': audiobooks_librivox}

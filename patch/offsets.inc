@@ -1266,7 +1266,7 @@
 #define IP_PAUSE_MS 250           /* a gap this long between two moves resets the speed and the tier */
 #define IP_TIER_MS 500            /* held above IP_FAST this long climbs one tier */
 #define IP_TAP_PX 12              /* a touch that travels less than this and turns no step is a tap */
-#define IP_LONG_MS 500            /* MENU held this long pops to the main menu (the reference's long press) */
+#define IP_LONG_MS 500            /* MENU held this long pops to the main menu */
 #define IP_SCAN_SLOW_TICKS 20     /* hold-to-scan on Now Playing: the first 20 timer ticks (2 s) of a scan move the target 1 s a tick (10x) ... */
 #define IP_SCAN_SLOW_S 1
 #define IP_SCAN_FAST_S 3          /* ... then 3 s a tick (30x) */
@@ -1284,7 +1284,7 @@
 #define IP_NP_ART_W 135           /* the cover turned as on the iPod classic: 135 px wide, the near (left) edge 135 px tall at y 35 .. 169, the far (right) edge 116 px at y 44 .. 159 */
 #define IP_NP_ART_HR 116
 #define IP_NP_REFLECT 36          /* rows of the cover's reflection under its near edge (30 % fading to 0, shorter towards the far edge): to y 205, just over the bar from 206 (the user's nano photo: it fades out right above the bar, about 40 px under the far edge) */
-#define IP_MODE_PX 16             /* the play mode mark (shuffle, repeat, repeat one): a 16 px image, right edge at x 312, top y 28 (the reference's 13 pt heavy SF symbols) */
+#define IP_MODE_PX 16             /* the play mode mark (shuffle, repeat, repeat one): a 16 px image, right edge at x 312, top y 28 */
 #define IP_PLAY_PX 14             /* the playing track speaker (Lucide volume-2) in a plain song list: right aligned at IP_W - IP_TEXT_X, centred in its row */
 #define IP_MODE_X 297             /* Now Playing's placement follows Apple's iPod classic screenshot (user guide, 320 x 240): the mark's ink 3 px under the title bar, right edge x 311 */
 #define IP_MODE_Y 26
@@ -1337,7 +1337,7 @@
  * (IP_PANE_R px), in whole pixels, so nothing is resampled while it moves; the next cover cross-fades in every IP_PANE_HOLD_MS. */
 #define IP_PANE_X 160
 #define IP_PANE_W 160
-#define IP_SHADOW_W 10            /* the white menu casts a soft shadow on the pane's left edge (a real iPod's, iPlayr's radius 8, offset 4): IP_SHADOW_W columns, black, 52 % at the edge falling to 0 (the table in ip_shadow_alpha) */
+#define IP_SHADOW_W 10            /* the white menu casts a soft shadow on the pane's left edge (a real iPod's): IP_SHADOW_W columns, black, 52 % at the edge falling to 0 (the table in ip_shadow_alpha) */
 #define IP_PANE_H 240
 #define IP_PC_GLYPH_Y 104         /* the main menu's Podcasts pane (ipod_podcasts, IP_PANE_W x IP_PANE_H): the glyph's centre (tools/mod_icons.py), and the top of the 30 px row No Podcasts is centred in */
 #define IP_PC_TEXT_Y 160
@@ -1346,7 +1346,7 @@
 #define IP_PANE_TRIES 48          /* random albums looked at (one cache file test each) for the cover shown while nothing with a cached cover plays */
 #define IP_DRIFT_MS 100           /* the page timer's interval while the cover pans on the main menu (IP_TICK_MS otherwise) */
 #define IP_PANE_KEYS 8            /* the random albums that rotate through the pane */
-#define IP_PANE_PAN_MS 7500       /* each cover pans linearly across the margin in this time, every other one the other way (the reference's 7.5 s, +-8% of the pane) */
+#define IP_PANE_PAN_MS 7500       /* each cover pans linearly across the margin in this time, every other one the other way (+-8% of the pane) */
 #define IP_PANE_HOLD_MS 6000      /* the next cover starts to fade in this long after the last one did */
 #define IP_PANE_FADE_MS 1500      /* the cross-fade, ease in and out */
 #define IP_PANE_NEXT_MS 3000      /* the next cover is decoded this long after the last fade began (a tick of its own, well before the next fade) */

@@ -7,10 +7,9 @@
 #define COMMANDS 192
 #define TEXT_WORDS 2048
 #define IMAGES 8
-#define SLIDE_MS 280 /* the reference's push and pop: 280 ms, eased out (the iPod video) */
+#define SLIDE_MS 280 /* push and pop, eased out */
 #define SPLIT_MS 200 /* the split: the halves part and close over a fullscreen page faster than a push */
-#define COVER_MS \
-    300 /* the cover slide: 320 px at a steady speed, the menu pushed over its second half (the reference video: 9 frames at 30 fps, linear) */
+#define COVER_MS 300 /* the cover slide: 320 px at a steady speed, the menu pushed over its second half */
 #define I(p, o) (*(int *)((char *)(p) + (o)))
 
 enum { DRAW_FILL, DRAW_TEXT, DRAW_IMAGE };

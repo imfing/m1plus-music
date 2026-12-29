@@ -5,9 +5,10 @@ import manual_frames as F, manual_sample as M
 from manual_frames import live
 
 LATEST = ('Animals', 'The Wall', 'Wish You Were Here', 'Rumours', 'Blue', 'Kind of Blue', 'Nevermind', 'OK Computer')   # Recently Added
+FIRST = ('Dookie', 'Evolve', 'Happier Than Ever', 'Lover')   # the Albums page opens on these; the other albums it has come after them by title (which leaves out The)
 
 
-def cover_flow(h, at='The Dark Side of the Moon'):
+def cover_flow(h, at='FOR YOU'):
     C = h.sibling('lvcover'); m = F.machine(C.LVCF, albums=2, start=1); F.library(m); F.now(m, 3, at); m.open_cf(); F.rest(m)
     m.tap_at(236, 25); m.tick(10); C.L.pick(m, 'Playing Album'); return F.rest(m)
 
@@ -28,7 +29,7 @@ def cf_scrub(h):
 
 
 def albums(h, view=1, cols=2, sort=0):
-    L = h.sibling('lvgl'); m = F.machine(L.LVN); F.library(m); F.now(m)
+    L = h.sibling('lvgl'); m = F.machine(L.LVN); F.library(m, [a for a in F.LIB if a[0] in FIRST or a[0][0].isalpha() and a[0].lower().removeprefix('the ') > FIRST[-1].lower()]); F.now(m, 0, 'Rumours')
     m.fs[L.VIEW], m.fs[L.COLS], m.fs[L.SORT_FILE] = (b'%d\n' % v for v in (view, cols, sort))
     m.open(); return F.rest(m)
 
@@ -59,7 +60,7 @@ def artist_machine(h):
     m.class_lists[O['CLASS_GENRES']] = [h.artist_rec(m, g, i + 1) for i, g in enumerate(sorted({a[3] for a in F.LIB}))]
     for n in names:
         mine = sorted((a for a in F.LIB if a[1] == n), key=lambda a: a[2])
-        m.artist_albums[n] = [m.by[a[0]][0] for a in mine]; m.artist_songs[n] = [r for a in mine for r in m.by[a[0]][1]]
+        m.artist_albums[F.latin(n)] = [m.by[a[0]][0] for a in mine]; m.artist_songs[F.latin(n)] = m.artist_songs[F.latin(F.latin(n))] = [r for a in mine for r in m.by[a[0]][1]]   # (the harness's artist query encodes the name twice)
         photo = M.artist_photo(n)
         for d in (44, 168) if photo else (): F.picture(m, f'{L.AR.AP_DIR}/a{L.AR.ap_key(n):08x}-{d}.jpg', photo, d)
     return m
@@ -70,9 +71,14 @@ def artists(h):
     m = artist_machine(h); m.show(); return F.rest(m)
 
 
+def artist_page(h, name):
+    m = artist_machine(h); m.artist(F.latin(name)); return F.rest(m)
+
+
 @live
-def artist_albums(h):
-    m = artist_machine(h); m.artist('Coldplay'); return F.rest(m)
+def artist_albums(h): return artist_page(h, 'Michael Jackson')
+@live
+def ed_sheeran(h): return artist_page(h, 'Ed Sheeran')
 
 
 @live
@@ -118,10 +124,10 @@ def folders_browser(h):
 def search(h):
     S = h.sibling('lvsearch'); m = F.machine(S.LVSearchMachine); F.library(m)
     m.class_lists[h.O['CLASS_ARTISTS']] = [h.artist_rec(m, n, i + 1) for i, n in enumerate(sorted({a[1] for a in F.LIB}))]
-    photo = M.artist_photo('Pink Floyd'); AR = h.sibling('lvgl').AR
-    if photo: F.picture(m, f'{AR.AP_DIR}/a{AR.ap_key("Pink Floyd"):08x}-44.jpg', photo, 44)
+    photo = M.artist_photo('Radiohead'); AR = h.sibling('lvgl').AR
+    if photo: F.picture(m, f'{AR.AP_DIR}/a{AR.ap_key("Radiohead"):08x}-44.jpg', photo, 44)
     m.call(h.PSYMS['search_open'], count=S.BIG); m.settle()
-    for i, ch in enumerate('Pink'): m.tap_key(ch, page='abc' if i else 'ABC')
+    for i, ch in enumerate('Radio'): m.tap_key(ch, page='abc' if i else 'ABC')
     m.wait_debounce(); m.tick(60); return F.rest(m)
 
 
@@ -171,4 +177,5 @@ def playlist_cover(h):
 SHOTS = {'coverflow': coverflow, 'cf-menu': cf_menu, 'cf-scrub': cf_scrub, 'albums-grid': albums_grid, 'albums-list': albums_list, 'albums-wall': albums_wall, 'albums-year': albums_year,
          'albums-card': albums_card, 'artists': artists, 'artist-albums': artist_albums, 'genres': genres, 'songs': songs, 'recent-songs': recent_songs, 'recent-albums': recent_albums,
          'folders-browser': folders_browser, 'search': search, 'split-artists': split_artists, 'split-genres': split_genres, 'multiselect': multiselect,
-         'playlists-grid': playlists_grid, 'playlist-edit': playlist_edit, 'playlist-cover': playlist_cover}
+         'playlists-grid': playlists_grid, 'playlist-edit': playlist_edit, 'playlist-cover': playlist_cover,
+         'artist-albums-light': F.lit(ed_sheeran)}

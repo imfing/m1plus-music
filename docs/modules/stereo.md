@@ -5,8 +5,8 @@ it runs, `peq_seteq_flag`), `tools/mod_player.py` (hciplayer edits), `patch/ster
 effective record, player notice).
 
 Two optional stages in the hciplayer float path, set from Settings > Playback Settings > Volume & Sound. The
-crossfeed is Boris Mikhaylov's bs2b (libbs2b 3.1.0, MIT): the one-pole designs, level arithmetic and three
-settings are his, rewritten for float blocks (acknowledged in the file headers).
+crossfeed is the bs2b algorithm (libbs2b 3.1.0's one-pole designs, level arithmetic and three settings) on float
+blocks.
 
 ## Behaviour
 

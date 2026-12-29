@@ -14,6 +14,11 @@
   <b><a href="#screenshots">Screenshots</a></b>
 </p>
 
+<p align="center">
+  <a href="https://github.com/imfing/m1plus-music/releases/latest"><img src="https://img.shields.io/github/v/release/imfing/m1plus-music" alt="Latest release"></a>
+  <a href="https://github.com/imfing/m1plus-music/releases"><img src="https://img.shields.io/github/downloads/imfing/m1plus-music/update.bin?displayAssetName=false" alt="Downloads of update.bin, all releases"></a>
+</p>
+
 ## Features
 
 - **Browse:** Cover Flow, album grids and lists, artist photos, A–Z indexes, playlists and folders.
@@ -36,21 +41,25 @@ Stock settings and Tidal remain accessible. See the [user guide](docs/guide.md) 
 
 ## Screenshots
 
-**Library:** Cover Flow, albums and playlists.
+**Library:** Cover Flow, albums, artists and search.
 
-![Cover Flow, the album grid and playlist mosaics](docs/screenshots/library.jpg)
+![Cover Flow, the album grid, an artist's page and search with the QWERTY keyboard](docs/screenshots/library.webp)
 
-**Playback:** Now Playing, synced lyrics and album details.
+**Playback:** Now Playing, synced lyrics, the queue and Control Center.
 
-![Now Playing, synced lyrics and an album's track list](docs/screenshots/playback.jpg)
+![Now Playing, synced lyrics, the queue and the playback page of Control Center](docs/screenshots/playback.webp)
 
-**Extras:** iPod mode, Vinyl Mode and podcasts.
+**Light Mode:** Home, an artist, Now Playing and Control Center.
 
-![The touch-wheel iPod interface, a cover-tinted record and the podcast library](docs/screenshots/extras.jpg)
+![Home with pinned albums, an artist's page, Now Playing and Control Center in Light Mode](docs/screenshots/light.webp)
 
-**Home, settings and search:** Daily Mix, grouped settings and QWERTY search.
+**Player modes:** Cassette (plain or in the album's cover), Vinyl, VU Meter and iPod mode.
 
-![Daily Mix on Home, the Settings page and music search with the QWERTY keyboard](docs/screenshots/settings-and-search.jpg)
+![Two cassettes, a record, two VU meters and the touch-wheel iPod interface](docs/screenshots/modes.webp)
+
+**Extras:** Daily Mix, podcasts, the equalizer and Listening Stats.
+
+![Daily Mix on Home, the podcast library, the Equalizer page and a week of Listening Stats](docs/screenshots/extras.webp)
 
 ## Install and update
 
@@ -75,6 +84,5 @@ If M1+ Music is useful to you, you can support its development on [Ko-fi](https:
 
 ## Acknowledgements
 
-Inspired by [q2-pod](https://github.com/DiamondBond/q2-pod) (MIT, © 2026 Diamond Bond). Uses [LVGL](https://github.com/lvgl/lvgl)
-(MIT, © LVGL Kft) and [bs2b](https://bs2b.sourceforge.net)'s crossfeed (MIT, © 2005 Boris Mikhaylov). Subsonic and the Dynamic LED began as
-pull requests by Gaurav Mishra, with work by shivaluma (MIT).
+Inspired by [q2-pod](https://github.com/DiamondBond/q2-pod). Fonts: [Inter](https://github.com/rsms/inter) and
+[Source Han Sans](https://github.com/adobe-fonts/source-han-sans).

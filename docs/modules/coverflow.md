@@ -13,7 +13,7 @@ Cancel keeps what was built. Rebuild Covers belongs to Home ([homecover](homecov
 
 - One cover per album; every shelf has ends, nothing wraps. The centre cover faces you; neighbours turn
   inward, step back, dim and reflect. After changing geometry constants run `test/coverflow.py`.
-- **Renderer:** `coverflow_render` (after Rockbox PictureFlow), all integer; the Pod's screen uses it too
+- **Renderer:** `coverflow_render`, all integer; the Pod's screen uses it too
   ([ipod-coverflow](ipod-coverflow.md)). A nonzero background blends faded covers towards it so the frame never
   shows as a block.
 - **Start:** Settings > Library > Cover Flow > **Start At** (`coverflow_start`): Playing Album (default; else
