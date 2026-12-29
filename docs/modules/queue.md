@@ -63,7 +63,12 @@ A full-screen LVGL layer (`lyq_show`, `lyq_draw`) sliding over Now Playing under
   reloads (`lvk_read(1)`), a mode change updates pills (`lvk_marks`), and a replaced queue reloads
   (`lvk_valid`, checked via `grid_list_same` on pointer, size and first record).
 - **Header:** the track at the play position (`lvk_header_art`, `put_header`), over Now Playing's
-  ambient backdrop (`amb_draw`).
+  ambient backdrop (`amb_draw`). Its cover, title and artist stand in the rows' columns, the cover a
+  row's size (`LYQ_COVER` = `LIST_ART`); the morph takes them from and to Now Playing's places.
+- **Sticky "Queue" line** (`head_stuck`, `put_head`): once Up Next scrolls past it, the line (count,
+  Clear or the place in the folder) stays under the grabber and the rows are clipped below it. Clear
+  works there and a tap elsewhere on it does nothing. Pulling the line down, stuck or still on its way
+  up (`on_queue_line`), dismisses the page; with the block in view it scrolls the list.
 - **Server, podcast and audiobook tracks** are never looked up as albums (`lvk_picture`). Subsonic
   rows (`qp_srv` -> `sba_rec_track`) show the source's cover (`sba_rec_cover`, see
   [subsonic](subsonic.md)), podcast episodes (`pc_is_path`) the show folder's picture (`qp_ep_url`

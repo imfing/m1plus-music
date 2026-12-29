@@ -21,27 +21,26 @@
 #define FADE_MS 150 /* Up Next row fade-in after Shuffle reorder */
 #define ROW LIST_ROW_H
 #define Q_GRAB_H 26 /* top grabber bar height */
-#define Q_GRAB_W 36 /* Now Playing's 36 x 5 grabber pill */
-#define Q_GRAB_TH 5
 #define Q_HIST_H 34 /* sticky History / Clear title bar height */
 #define Q_HIST_TAIL 18 /* History bottom tucks behind grabber at rest, leaving 12 px above Now Playing cover */
 #define Q_BLOCK_Y (Q_GRAB_H + Q_HIST_H) /* first History row below sticky header */
-#define Q_COVER LYQ_COVER /* 44 px, matching Now Playing page 2/3 SMALL_SIDE */
-#define Q_COVER_X BY(28, 20) /* matches Now Playing page 2/3 SMALL_X (28 with bar, 20 whole screen) */
+#define Q_COVER LYQ_COVER /* the cover, title and artist stand as a row's, in the rows' columns */
+#define Q_COVER_X LIST_ART_X
 #define Q_COVER_Y BY(NP_ART_Y, 32) /* aligns top edge with Now Playing cover (y=28 bar, screen y=32 whole) */
-#define Q_TEXT_X BY(84, 76) /* matches Now Playing page 2/3 HEAD_X */
+#define Q_TEXT_X LIST_TEXT_X
+#define Q_NP_TEXT_X BY(84, 76) /* Now Playing page 2/3 HEAD_X: where the morph takes the texts from */
 #define Q_FAV_X 240 /* 32 px disc at 240..272, clear of Lyrics morph x=84..240 */
 #define Q_MORE_X 278 /* 32 px disc at 278..310, right-aligned with Clear & drag handles */
 #define Q_BTN_W 32
-#define Q_TITLE_Y Q_COVER_Y /* 18 px, h=24, matching Now Playing page 2/3 */
+#define Q_TITLE_Y (Q_COVER_Y + LIST_TITLE_Y - LIST_ART_Y) /* 18 px, as Now Playing page 2/3 */
 #define Q_TITLE_H 24
-#define Q_ARTIST_Y (Q_COVER_Y + 24) /* 15 px, h=20, matching Now Playing page 2/3 */
+#define Q_ARTIST_Y (Q_COVER_Y + LIST_SUB_Y - LIST_ART_Y) /* 15 px, as Now Playing page 2/3 */
 #define Q_ARTIST_H 20
-#define Q_PILL_Y (Q_COVER_Y + 58)
+#define Q_PILL_Y (Q_COVER_Y + 66)
 #define Q_DISMISS_Y (Q_PILL_Y + SG_PILL_H + 8) /* whole upper block (grabber + Now Playing + pills) dismisses Queue */
-#define Q_HEAD_Y (Q_COVER_Y + 112)
-#define Q_CLEAR_Y (Q_COVER_Y + 106)
-#define Q_TOP (Q_COVER_Y + 146)
+#define Q_HEAD_Y (Q_COVER_Y + 120)
+#define Q_CLEAR_UP 6 /* Clear is taller than its line */
+#define Q_TOP (Q_COVER_Y + 154)
 #define TEXT_N 16 /* rows whose cut texts are kept: more than can be in view */
 #define ART_N 16
 #define SHIFT_W 0.03f /* the rows' spring as they make room, and a dropped one's, per ms */
@@ -140,6 +139,15 @@ static int screen_y(int c) { return top_y() + c - que.s.off; }
 static int hist_vis(void) { return que.h > 0 ? LV_MAX(0, que.h - que.s.off) : 0; }
 static int hist_slide(void) { return LV_CLAMP(0, hist_vis() - Q_GRAB_H, Q_HIST_H); }
 static int hist_alpha(void) { return LV_CLAMP(0, (hist_vis() - Q_GRAB_H) * 255 / Q_HIST_H, 255); }
+
+/* The "Queue" line stays under the grabber once Up Next scrolls past it: Clear in reach, and a bar to pull down. */
+static int head_stuck(void) { return que.s.off - que.h > Q_HEAD_Y - Q_GRAB_H; }
+
+/* Pull and Clear follow the same strip as it scrolls up to the grabber. */
+static int on_queue_line(int sy) {
+    int top = LV_MAX(Q_GRAB_H, que.h + Q_HEAD_Y - que.s.off) - Q_CLEAR_UP;
+    return sy >= top && sy < top + QP_CLEAR_H;
+}
 
 int lyq_up(void) { return que.up; }
 int lyq_shown(void) { return que.up ? (int)(part(que.p) * LVU_SHOWN) : 0; }
@@ -298,6 +306,28 @@ static int head_tw(void) {
     return right - Q_TEXT_X - 6;
 }
 
+/* The "Queue" line at screen y: the count, and Clear or the place in the folder. */
+static void put_head(lv_layer_t *l, int y) {
+    const lyq_model *m = que.m;
+    int qw = lvu_text_w(m->queue_word, 20), max_w = QP_CLEAR_X - SG_HDR_X - 4;
+    lvu_put_text(l, m->queue_word, SG_HDR_X, y, max_w, QP_HEAD_H, 20, LVU_NP_FG, LV_TEXT_ALIGN_LEFT, 1);
+    if (m->n > 0 && qw + 12 < max_w) {
+        const lv_font_t *f20 = lvu_font_of(20), *f16 = lvu_font_of(16);
+        int bl20 = y + (QP_HEAD_H - f20->line_height) / 2 + f20->line_height - f20->base_line;
+        int y16 = bl20 - (f16->line_height - f16->base_line);
+        char cnt[16];
+        lv_snprintf(cnt, sizeof cnt, "%d", m->n);
+        lvu_put_text(l, cnt, SG_HDR_X + qw + 8, y16, max_w - qw - 8, f16->line_height, 16, LVU_NP_SUB,
+                     LV_TEXT_ALIGN_LEFT, 1);
+    }
+    if (m->clear)
+        lvu_put_text(l, m->clear_word, QP_CLEAR_X, y - Q_CLEAR_UP, QP_CLEAR_W, QP_CLEAR_H, 17,
+                     LVU_NP_SUB | (unsigned)(que.lit && que.hit == H_CLEAR ? 135 : 0) << 24, LV_TEXT_ALIGN_RIGHT, 1);
+    if (m->place)
+        lvu_put_text(l, m->place, QP_CLEAR_X, y - Q_CLEAR_UP, QP_CLEAR_W, QP_CLEAR_H, 17, LVU_NP_SUB,
+                     LV_TEXT_ALIGN_RIGHT, 1);
+}
+
 /* The header, its top at screen y. */
 static void put_header(lv_layer_t *l, int y, int skip_cover, int skip_text) {
     const lyq_model *m = que.m;
@@ -328,31 +358,17 @@ static void put_header(lv_layer_t *l, int y, int skip_cover, int skip_text) {
     put_pill(l, QP_PILL_X0, y + Q_PILL_Y, m->shuffle, H_SHUFFLE, "sg_shuffle", "sg_shuffle_on");
     put_pill(l, QP_PILL_X1, y + Q_PILL_Y, m->repeat != 0, H_REPEAT, m->repeat == 2 ? "sg_repeat1" : "sg_repeat",
              m->repeat == 2 ? "sg_repeat1_on" : "sg_repeat_on");
-    {
-        int qw = lvu_text_w(m->queue_word, 20), max_w = QP_CLEAR_X - SG_HDR_X - 4;
-        lvu_put_text(l, m->queue_word, SG_HDR_X, y + Q_HEAD_Y, max_w, QP_HEAD_H, 20, LVU_NP_FG, LV_TEXT_ALIGN_LEFT, 1);
-        if (m->n > 0 && qw + 12 < max_w) {
-            const lv_font_t *f20 = lvu_font_of(20), *f16 = lvu_font_of(16);
-            int bl20 = y + Q_HEAD_Y + (QP_HEAD_H - f20->line_height) / 2 + f20->line_height - f20->base_line;
-            int y16 = bl20 - (f16->line_height - f16->base_line);
-            char cnt[16];
-            lv_snprintf(cnt, sizeof cnt, "%d", m->n);
-            lvu_put_text(l, cnt, SG_HDR_X + qw + 8, y16, max_w - qw - 8, f16->line_height, 16, LVU_NP_SUB,
-                         LV_TEXT_ALIGN_LEFT, 1);
-        }
-    }
-    if (m->clear)
-        lvu_put_text(l, m->clear_word, QP_CLEAR_X, y + Q_CLEAR_Y, QP_CLEAR_W, QP_CLEAR_H, 17,
-                     LVU_NP_SUB | (unsigned)(que.lit && que.hit == H_CLEAR ? 135 : 0) << 24, LV_TEXT_ALIGN_RIGHT, 1);
+    if (!head_stuck()) put_head(l, y + Q_HEAD_Y);
     if (!m->n)
         lvu_put_text(l, m->empty_word, 16, y + Q_TOP + QP_EMPTY_Y, LVU_W - 32, QP_EMPTY_H, 16, LVU_NP_SUB,
                      LV_TEXT_ALIGN_CENTER, 1);
 }
 
-/* Sticky top chrome: Now Playing's 36x5 grabber pill + sliding History/Clear title line below it. */
+/* Sticky top chrome: Now Playing's grabber, and below it the sliding History/Clear title line or, with Up
+ * Next scrolled under it, the "Queue" line. */
 static void put_chrome(lv_layer_t *l, int y0, int hs, int ha, int morph) {
     const lyq_model *m = que.m;
-    int gy = y0 + (lvu_over ? 13 : 11);
+    const lv_image_dsc_t *g = lvu_pic_of(que.lit && que.hit == H_BACK ? "np_grabber_down" : "np_grabber");
     if (hs > 0 && ha > 0) {
         int hy = y0 + Q_GRAB_H - (Q_HIST_H - hs);
         unsigned tr = (unsigned)(255 - ha) << 24;
@@ -368,25 +384,23 @@ static void put_chrome(lv_layer_t *l, int y0, int hs, int ha, int morph) {
         }
         l->_clip_area = was;
     }
+    if (head_stuck()) put_head(l, y0 + Q_GRAB_H);
     if (!morph) put_bg(l, 0, y0, LVU_W, Q_GRAB_H);
-    lvu_put_fill(l, (LVU_W - Q_GRAB_W) / 2, gy, Q_GRAB_W, Q_GRAB_TH, LVU_NP_FG,
-                 que.lit && que.hit == H_BACK ? 200 : 110, 3);
+    if (g)
+        lvu_put_image(l, g, (LVU_W - (int)g->header.w) / 2, y0 + BY(0, 2), 256, 255); /* Now Playing's, in its place */
 }
 
 void lyq_draw(lv_layer_t *l) {
     int morph = morph_active();
     int hdr = morph && que.s.off == que.h ? lvn_in_header() : 0;
     int y0 = top_y(), hs = hist_slide(), ha = hist_alpha(), first, last, a, h, y;
-    int clip_top = (hdr ? TOP : y0) + Q_GRAB_H + hs;
+    int clip_top = (hdr ? TOP : y0) + Q_GRAB_H + (head_stuck() ? Q_HIST_H : hs);
     int prev_a = lvu_alpha;
     lv_area_t was = l->_clip_area, body = {0, clip_top, LVU_W - 1, LVU_H - 1};
     if (!morph) put_bg(l, 0, y0, LVU_W, LVU_H - y0);
     if (morph) lvu_alpha = prev_a * (int)(part((que.p - 0.2f) / 0.8f) * 255) / 255;
     if (lvu_alpha > 0 && lv_area_intersect(&l->_clip_area, &was, &body)) {
         if (screen_y(que.h + Q_TOP) > clip_top) put_header(l, screen_y(que.h), morph, hdr > 0);
-        if (que.m->place)
-            lvu_put_text(l, que.m->place, QP_CLEAR_X, screen_y(que.h + Q_CLEAR_Y), QP_CLEAR_W, QP_CLEAR_H, 17,
-                         LVU_NP_SUB, LV_TEXT_ALIGN_RIGHT, 1);
         if (que.gone) put_cells(l, &que.ghost, ghost_px, (int)que.ghost_x, screen_y(row_y(que.gap_at)));
         if (lyq_window(&first, &last)) {
             int base_a = lvu_alpha;
@@ -425,12 +439,14 @@ void lyq_draw(lv_layer_t *l) {
         float t = part(que.p);
         int rest_y = TOP + que.h - que.s.off;
         if (hdr > 0) {
-            int dy0 = hdr == 2 ? (int)((1.0f - t) * 3.0f + 0.5f) : 0;
-            int dy1 = hdr == 2 ? (int)((1.0f - t) * 7.0f + 0.5f) : 0;
-            int tw = head_tw();
-            lvu_put_text(l, que.head[0], Q_TEXT_X, rest_y + Q_TITLE_Y - dy0, tw, Q_TITLE_H, 18, LVU_NP_FG,
-                         LV_TEXT_ALIGN_LEFT, 1);
-            lvu_put_text(l, que.head[1], Q_TEXT_X, rest_y + Q_ARTIST_Y - dy1, tw, Q_ARTIST_H, 15, LVU_NP_SUB,
+            /* from Now Playing's places: the title 0 and the artist 24 px under the cover's top, with an album -3 and 17 */
+            float k = 1.0f - t;
+            int dy0 = (int)(k * (float)(Q_TITLE_Y - Q_COVER_Y + (hdr == 2 ? 3 : 0)) + 0.5f);
+            int dy1 = (int)(k * (float)(Q_ARTIST_Y - Q_COVER_Y - (hdr == 2 ? 17 : 24)) + 0.5f);
+            int tw = head_tw(), tx = Q_TEXT_X + (int)(k * (float)(Q_NP_TEXT_X - Q_TEXT_X) + 0.5f);
+            lvu_put_text(l, que.head[0], tx, rest_y + Q_TITLE_Y - dy0, tw, Q_TITLE_H, 18, LVU_NP_FG, LV_TEXT_ALIGN_LEFT,
+                         1);
+            lvu_put_text(l, que.head[1], tx, rest_y + Q_ARTIST_Y - dy1, tw, Q_ARTIST_H, 15, LVU_NP_SUB,
                          LV_TEXT_ALIGN_LEFT, 1);
         }
         if (cov) {
@@ -449,11 +465,14 @@ void lyq_draw(lv_layer_t *l) {
  */
 static int hit_at(int x, int y, int *row) {
     int sy = y - TOP, c = sy + que.s.off, h = c - que.h, a, hs = hist_slide();
+    int clear_x = x >= QP_CLEAR_X && x < QP_CLEAR_X + QP_CLEAR_W;
     if (sy < Q_GRAB_H && x >= 60 && x < LVU_W - 60) return H_BACK;
     if (hs > Q_HIST_H / 2 && sy < Q_GRAB_H + hs) {
-        if (que.m->history && x >= QP_CLEAR_X && x < QP_CLEAR_X + QP_CLEAR_W) return H_HCLEAR;
+        if (que.m->history && clear_x) return H_HCLEAR;
         return H_NONE;
     }
+    if (que.m->clear && clear_x && on_queue_line(sy)) return H_CLEAR;
+    if (head_stuck() && sy < Q_GRAB_H + Q_HIST_H) return H_NONE;
     if (que.h && c < que.h + Q_HIST_TAIL) { /* the block */
         if (c < Q_BLOCK_Y) return H_NONE;
         *row = (c - Q_BLOCK_Y) / ROW - que.m->hist;
@@ -468,8 +487,6 @@ static int hit_at(int x, int y, int *row) {
         if (x >= QP_PILL_X0 && x < QP_PILL_X0 + QP_PILL_W) return H_SHUFFLE;
         if (x >= QP_PILL_X1 && x < QP_PILL_X1 + QP_PILL_W) return H_REPEAT;
     }
-    if (que.m->clear && x >= QP_CLEAR_X && x < QP_CLEAR_X + QP_CLEAR_W && h >= Q_CLEAR_Y && h < Q_CLEAR_Y + QP_CLEAR_H)
-        return H_CLEAR;
     if (h < Q_TOP) return H_NONE;
     {
         int rel = h - Q_TOP;
@@ -610,6 +627,8 @@ static void on_root(lv_event_t *e) {
             int sy0 = que.y0 - TOP, hs = hist_slide();
             int top_bar = Q_GRAB_H + (hs > 0 ? hs : 12);
             int in_dismiss = que.s.off <= 0 || sy0 < top_bar || (que.s.off == que.h && sy0 < Q_DISMISS_Y);
+            /* With History in view the Queue line scrolls the list, even at the first row. */
+            if (on_queue_line(sy0)) in_dismiss = que.s.off >= que.h;
             if (!que.s.down) return;
             if (que.hit == H_HANDLE && que.s.off <= 0 && !que.s.drag && dy >= PULL_SLOP && dy >= LV_ABS(dx)) {
                 lift(p.y);

@@ -163,7 +163,9 @@ On **Folders**, tap a song to play the folder in order from it, even with Shuffl
 
 To see the order, tap the queue button at the bottom right of Now Playing. The playing song sits at
 the top with its favourite star and **…** menu; tap the cover or title (or the top handle) to close
-the queue. In **Up Next**, drag a song's right-hand handle to reorder it, swipe left to remove it,
+the queue. While you scroll through **Up Next**, pull down on the **Queue** line to close the queue.
+When **History** is in view, the same gesture scrolls through earlier songs.
+In **Up Next**, drag a song's right-hand handle to reorder it, swipe left to remove it,
 swipe right to move it to **Play Next**, or touch and hold a row for more actions (**Play Next**,
 **Play After**, **Favorite**, **Add to Playlist**, **Go to Album**, **Go to Artist**, or **Remove
 from Queue**). Removing a song from the queue doesn't delete its file, and an **Undo** banner lets

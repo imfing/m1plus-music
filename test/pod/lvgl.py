@@ -3779,7 +3779,7 @@ def queued(**kw):
     m.did.clear()
     return m
 
-def qrow(i, off=0): return 174 + i * ROW + ROW // 2 - off
+def qrow(i, off=0): return 182 + i * ROW + ROW // 2 - off
 
 def qup(m): return m.call(PSYMS['lyq_up'], count=1000)
 def qpaths(m): return [m.read_cstr(m.word(r + O['REC_PATH'])) for r in m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])]]
@@ -3820,25 +3820,54 @@ def queue_open_tests(ctx):
     m.tap_at(120, 48); m.settle()
     expect(qup(m) == 0 and m.up() == 1, 'tapping header cover/title near end of open spring (p >= 0.97) closes Queue')
     m.destroy()
-    # Opening Queue from Page 2 (Lyrics): header cover (x=28..71, y=28..71) and title stay anchored with zero shift
+    # Opening Queue from Page 2 (Lyrics): the cover grows from its place there into the rows' column, and goes back
     m = playing(); m.swipe(280, 40, 200); m.settle(); m.tick(10)
     def _cov_box(fb):
         bg = fb[(10 * W + 10) * 4:(10 * W + 10) * 4 + 3]
         xs, ys = [], []
-        for y in range(20, 80):
-            for x in range(16, 80):
+        for y in range(20, 84):
+            for x in range(4, 70):
                 o = (y * W + x) * 4
                 if sum(abs(fb[o + k] - bg[k]) for k in range(3)) > 60:
                     xs.append(x); ys.append(y)
         return (min(xs), max(xs), min(ys), max(ys)) if xs else None
-    def _hdr_text(fb):
-        return b''.join(fb[(y * W + 84) * 4:(y * W + 210) * 4] for y in range(28, 72))
-    p2 = m.frame(); p2_box = _cov_box(p2); p2_txt = _hdr_text(p2)
-    m.tap_at(288, 420); m.tick(4); mid = m.frame(); mid_box = _cov_box(mid); mid_txt = _hdr_text(mid)
-    m.settle(); m.tick(10); rest = m.frame(); rest_box = _cov_box(rest)
-    expect(p2_box == (28, 71, 28, 71) and mid_box == p2_box and rest_box == p2_box and mid_txt == p2_txt,
-           f'Queue from Page 2 keeps 44x44 cover and title anchored ({p2_box}, {mid_box}, {rest_box}, txt_same={mid_txt == p2_txt})')
+    p2 = m.frame(); p2_box = _cov_box(p2)
+    m.tap_at(288, 420); m.tick(4); mid_box = _cov_box(m.frame())
+    m.settle(); m.tick(10); rest_box = _cov_box(m.frame())
+    x0, side = O['LIST_ART_X'], O['LIST_ART']
+    expect(p2_box[0] == 28, f'the lyrics page has its small cover ({p2_box})')
+    expect(rest_box == (x0, x0 + side - 1, 28, 28 + side - 1), f"the playing track's cover has a row's size and column ({rest_box})")
+    expect(x0 < mid_box[0] < 28, f'on its way between the two ({mid_box})')
+    m.tap_at(160, 12); m.settle(); m.tick(10)
+    expect(m.frame() == p2, 'and closing it gives the lyrics page back')
     m.destroy()
+    # Up Next scrolled: the "Queue" line stays under the grabber, takes Clear, and pulls the page down
+    m = queued(tracks=40); m.drag(400, 120, 10, hold=8); m.settle(); m.tick(60)
+    off = m.call(PSYMS['lyq_off'], count=10000); band = lambda fb: fb[W * 26 * 4:W * 60 * 4]
+    stuck = band(m.frame()); m.drag(400, 250, 10, hold=8); m.settle(); m.tick(60)
+    expect(off > 122 and m.call(PSYMS['lyq_off'], count=10000) > off and band(m.frame()) == stuck, f'the line stays while the rows go under it ({off})')
+    pos = m.play_pos; m.tap_at(100, 45); m.settle(); m.tick(10)
+    expect(m.play_pos == pos and qup(m) == 1, 'a tap on it does not reach the row under it')
+    m.point('down', 100, 45); m.tick()
+    for y in range(60, 340, 30): m.point('move', 100, y); m.tick()
+    m.point('up', 100, 340); m.settle()
+    expect(qup(m) == 0 and m.up() == 1, 'pulling the line down closes the Queue from anywhere in the list')
+    m.tap_at(288, 420); m.settle(); m.tick(60); m.drag(400, 120, 10, hold=8); m.settle(); m.tick(60)
+    right = O['QP_CLEAR_X'] + O['QP_CLEAR_W']
+    before = qpaths(m)
+    m.point('down', right - 1, 45); m.tick(3); m.point('up', right + 5, 45); m.settle()
+    expect(qpaths(m) == before, 'releasing past the right edge of sticky Clear cancels the tap')
+    m.tap_at(290, 45); m.settle(); m.tick(10)
+    expect(qn(m) == 0, 'its Clear works there')
+    m.destroy()
+    # The Queue line travels with the list until it reaches the grabber at offset 122.
+    for off in (90, 122):
+        m = queued()
+        m.call(PSYMS['lyq_stand'], a0=off, count=BIG); m.tick(60)
+        y = 148 - off + O['QP_HEAD_H'] // 2
+        m.drag(y, y + 250, 10, x=100); m.settle()
+        expect(qup(m) == 0 and m.up() == 1, f'pulling the visible Queue line closes the page at offset {off}')
+        m.destroy()
 
 def queue_use_tests(ctx):
     """A row plays, Shuffle, Repeat, Clear, the held row's sheet, the player moving on."""
@@ -3847,20 +3876,20 @@ def queue_use_tests(ctx):
     def release_away(x, end, y):
         m.point('down', x, y); m.tick(3)
         m.point('up', end, y); m.tick(20)
-    release_away(260, 100, 152)
+    release_away(260, 100, 160)
     expect(qn(m) == n, 'a release away from Clear without a move sample keeps the queue')
     release_away(100, 235, qrow(2))
     expect(m.play_pos == 1 and qn(m) == n, 'a horizontal flick without a move sample does not play the row')
-    release_away(O['QP_CLEAR_X'] + 2, O['QP_CLEAR_X'] - 2, 152)
+    release_away(O['QP_CLEAR_X'] + 2, O['QP_CLEAR_X'] - 2, 160)
     expect(qn(m) == n, 'even a short slip off the Clear button cancels the tap')
     m.tap_at(100, qrow(2)); m.settle(); m.tick(20)
     expect(m.play_pos == 4 and qn(m) == 7 and qup(m), f'a tap on a row plays it and the page stays ({m.play_pos}, {qn(m)})')
     m.tap_at(100, qrow(0) - 0); m.settle(); m.tick(20); expect(m.play_pos == 5, f'the next tap counts from the new place ({m.play_pos})')
-    m.tap_at(237, 107); m.tick(10)
+    m.tap_at(237, 115); m.tick(10)
     expect(m.fs.get('/mnt/data/m1plus/playback-shuffle') in (None, b'0\n') and m.read_cstr(PSYMS['lvh_tst']) == 'Repeat All',
            f"the Repeat pill leaves Shuffle and toasts mode ({m.read_cstr(PSYMS['lvh_tst'])!r})")
     m = queued()
-    m.point('down', 82, 107); m.tick(3); m.point('up', 82, 107); m.tick(2)
+    m.point('down', 82, 115); m.tick(3); m.point('up', 82, 115); m.tick(2)
     row_box = lambda fb: b''.join(fb[(y * W + 16) * 4:(y * W + 180) * 4] for y in range(qrow(0) - 24, qrow(0) + 24))
     row_early = row_box(m.frame()); toast = m.read_cstr(PSYMS['lvh_tst'])
     m.tick(15)
@@ -3870,7 +3899,7 @@ def queue_use_tests(ctx):
     m = queued(); before_clr = qpaths(m)
     cnt_box = lambda fb: b''.join(fb[(y * W + 75) * 4:(y * W + 150) * 4] for y in range(138, 168))
     cnt_with = cnt_box(m.frame())
-    m.tap_at(260, 152); m.settle(); m.tick(10)
+    m.tap_at(260, 160); m.settle(); m.tick(10)
     expect(qn(m) == 0 and len(qpaths(m)) == 2 and cnt_box(m.frame()) != cnt_with,
            f'Clear takes what follows and clears the remaining count beside Queue ({qn(m)}, {len(qpaths(m))})')
     # Tap Undo inside floating toast -> restores cleared Up Next tracks in order
@@ -3882,7 +3911,7 @@ def queue_use_tests(ctx):
         m.tick(10); m.tap_at(224, 28); m.settle(); m.tick(10)
 
     for replace in (False, True):
-        m = queued(); m.tap_at(260, 152); m.tick(10)
+        m = queued(); m.tap_at(260, 160); m.tick(10)
         expect(m.call(PSYMS['pod_queue_undo_ready']), 'Clear has a live backup during Undo')
         if replace:
             m.call(PSYMS['lvh_toast'], a0=m.cstr('New message'), a1=1500, count=BIG)
@@ -3892,7 +3921,7 @@ def queue_use_tests(ctx):
                'replacing or expiring the banner releases the backup while Queue stays open')
         m.destroy()
 
-    m = queued(); m.tap_at(260, 152); m.tick(10); m.play_pos = 0
+    m = queued(); m.tap_at(260, 160); m.tick(10); m.play_pos = 0
     undo(m)
     expect(len(qpaths(m)) == 2 and m.read_cstr(PSYMS['lvh_tst']) == 'Queue changed',
            'Undo explains why a change of play position cancelled the restore')
@@ -3900,14 +3929,14 @@ def queue_use_tests(ctx):
 
     for pos in (2, 0):
         m = queued(); before = qpaths(m)
-        m.point('down', 260, 152); m.tick(3); m.play_pos = pos
-        m.point('up', 260, 152); m.tick(3)
+        m.point('down', 260, 160); m.tick(3); m.play_pos = pos
+        m.point('up', 260, 160); m.tick(3)
         expect(qpaths(m) == before[:pos + 1], f'Clear uses the live position {pos}')
         undo(m)
         expect(qpaths(m) == before and m.play_pos == pos, f'Undo restores just the tail removed at {pos}')
         m.destroy()
 
-    m = queued(); m.tap_at(260, 152)
+    m = queued(); m.tap_at(260, 160)
     pq = pod.DATA['PLAY_QUEUE'][0]; old = m.word(pq)
     replacement = m.new_deque([m.record(title=str(i), path=f'/mnt/mmc/new/{i}.flac') for i in range(2)])
     m.call(PSYMS['sh_load_playlist'], a0=replacement, a1=1, a2=0xf001, count=BIG)
@@ -3923,16 +3952,16 @@ def queue_use_tests(ctx):
         m = queued(); rows = m.deques[m.word(pq)]
         rows[-1] = m.record(title='Repeated track', path=qpaths(m)[2])
         before = qpaths(m)
-        m.tap_at(82, 107); m.tick(90); shuffled = qpaths(m)
+        m.tap_at(82, 115); m.tick(90); shuffled = qpaths(m)
         if single:
             m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
             pick(m, 'Remove from Queue'); m.settle()
         else:
-            m.tap_at(260, 152)
+            m.tap_at(260, 160)
         expect(qpaths(m) == (shuffled[:2] + shuffled[3:] if single else shuffled[:1]), 'edit removes the shuffled rows')
         undo(m)
         expect(shuffled != before and qpaths(m) == shuffled and m.play_pos == 0, 'Undo restores shuffled order and playing track')
-        m.tap_at(82, 107); m.tick(30)
+        m.tap_at(82, 115); m.tick(30)
         expect(qpaths(m) == before and m.play_pos == 1 and not m.call(PSYMS['pod_shuffle_on'], count=BIG),
                f'Shuffle off follows the playing track after {"Remove" if single else "Clear"} and Undo')
         m.destroy()
@@ -4244,6 +4273,13 @@ def queue_block_tests(ctx):
         expect([(r[1], r[3] if len(r) > 3 else 0) for r in m.fav_rows] == [(paths[2], cue)],
                f'History Favorite keeps the held path and CUE start across a track change ({m.fav_rows})')
         m.destroy()
+    # With a short History the Queue line is still reachable at the very top.
+    m = opened_on(entries[:1])
+    m.call(PSYMS['lyq_stand'], a0=0, count=BIG); m.tick(20)
+    y = block(1) + 148 + O['QP_HEAD_H'] // 2
+    m.drag(y, y + 160, 10, x=100, hold=8); m.settle()
+    expect(qup(m) == 1 and m.call(PSYMS['lyq_off'], count=10000) == 0, 'pulling the Queue line at the start of History stays in History')
+    m.destroy()
     plain = opened_on(); m = opened_on(entries)
     expect(m.frame()[W * 60 * 4:] == plain.frame()[W * 60 * 4:], 'with History the page opens at the header, the block out of view')
     expect(qfirst(m) == 0, f'Up Next first ({qfirst(m)})')
@@ -4256,6 +4292,12 @@ def queue_block_tests(ctx):
         m.tap_at(288, 420); m.settle(); m.tick(60)
     up(m); first = qfirst(m) - (1 << 32)
     expect(first == -3 and qup(m), f'pulled down on Up Next it shows History, and does not close ({first})')
+    # With History in view the "Queue" line scrolls the list as its rows do
+    m.call(PSYMS['lyq_stand'], a0=block(3) - 60, count=BIG); m.tick(20)
+    y = 148 + 60 + O['QP_HEAD_H'] // 2; m.drag(y, y + 150, 10, x=100, hold=8); m.settle(); off = m.call(PSYMS['lyq_off'], count=10000)
+    expect(qup(m) == 1 and off < block(3) - 60, f'pulling the Queue line with History in view shows more of it ({qup(m)}, {off})')
+    if not qup(m): m.tap_at(288, 420); m.settle(); m.tick(60)
+    up(m)
     # Magnetic snap-back from History: swiping back toward Queue snaps playing song cleanly back to home (off == que.h)
     m.drag(300, 180, 6); m.settle(); m.tick(20)
     off = m.call(PSYMS['lyq_off'], count=10000)

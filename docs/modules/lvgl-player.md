@@ -107,7 +107,8 @@ blurred cover ground (`amb_draw`) with a subtle Dark/Light wash (including read-
 offline tap guard). Without memory it falls back to the stock `dialog/playqueue_dialog` drawer.
 
 - One number, `que.p`, places the page `1 - p` screens lower; a spring takes it up or down. Tapping the top
-  grabber bar or the playing-track header (cover/title), pulling down from the top grabber/header block, or
+  grabber bar or the playing-track header (cover/title), pulling down from the top grabber/header block or the
+  "Queue" line that stays under the grabber while Up Next is scrolled, or
   closing Now Playing takes it down; taps respond once `que.p >= 0.97`. Once it stands, Now Playing is hidden
   (`lvn_under`) and not drawn; the status bar follows the blurred ground's top wash.
 - A tap must end on the same row or control. `same_hit` also rejects a drag when only the press

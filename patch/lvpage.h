@@ -645,8 +645,8 @@ typedef struct {
     const unsigned *art; /* LIST_ART squared, its corners cut in the alpha */
 } lyq_row;
 
-#define LYQ_COVER 44 /* matches Now Playing page 2/3 SMALL_SIDE (44 px, radius 5) */
-#define LYQ_COVER_R 5
+#define LYQ_COVER LIST_ART /* the playing track's cover is a row's */
+#define LYQ_COVER_R LIST_R
 
 typedef struct {
     const char *title, *artist; /* the playing track */
