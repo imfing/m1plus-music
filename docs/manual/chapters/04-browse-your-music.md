@@ -60,10 +60,21 @@ If one of the two services is down, you see the other's results. Your chosen pho
 ## Songs, Recently Added and Composers
 
 - **Songs:** Lists every track on your card with an **A–Z** jump rail on the right. Favourite songs show a subtle grey star right after their title (also on album pages, Up Next, Folders and Search). Tap **…** to change the sort order or enter multi-select mode.
-- **Recently Added:** Lists your newest tracks so freshly copied music is easy to find; tap **…** to switch to the **Recently Added** album grid.
+- **Recently Added:** Lists your newest tracks so freshly copied music is easy to find; tap **…** and choose **Albums** to see the newest albums instead.
 - **Composers:** Available under **Extras** for classical and soundtrack libraries.
 
 <!-- shots: songs, recent-songs, recent-albums | From left: Songs with A–Z rail, Recently Added songs, and Recently Added albums. -->
+
+### Albums or songs in a genre
+
+A genre, **Hi-Res** and **Recently Added** can show whole albums or single songs. Tap **…** and choose **Albums** or **Songs**; the rows below change with the view:
+
+- **Albums:** Choose **Grid** (tap it again for 3 or 4 columns) or **List**, and order by **Title**, **Artist**, **Recently Added** or **Year**. Tap an album to open it.
+- **Songs:** Order by **Title**, **Artist** or **Album**, or choose **Select**. By album, each album stays together in track order. By artist, each artist's songs are grouped by album, so an album by several artists is split up. Songs play in the order shown.
+
+<!-- shots: genre-albums:Genre albums, genre-albums-card:Albums … menu, genre-songs-card:Songs … menu | From left: a genre as albums, the … menu in the Albums view, and in the Songs view. -->
+
+Tap the ticked order again to reverse it. Genres, Hi-Res and Recently Added each remember their own view. Recently Added always shows the newest first.
 
 > **Tip:** Toggle **Index Rail** and **Section Headers** under **Settings → Library** (both are on by default).
 
@@ -127,7 +138,7 @@ Artists and albums written in Chinese characters are filed by their Chinese read
 2. Turn on **Use Sort Tags** and reopen the page: an artist tagged `Yonezu Kenshi` or `よねづけんし` moves to Y.
 
 - The tags are `ARTISTSORT`, `ALBUMARTISTSORT` and `ALBUMSORT` (`TSOP`, `TSO2` and `TSOA` in MP3 files). They set the order and section letters in Artists, Album Artists, Albums and Cover Flow; the names you see stay the same.
-- Names without a sort tag keep their place, and `Bowie, David` files under B. Songs, Genres, Composers and Subsonic libraries do not use sort tags.
+- Names without a sort tag keep their place, and `Bowie, David` files under B. The Songs, Genres and Composers lists and Subsonic libraries do not use sort tags.
 - After editing tags, run **Update Library** and reopen the page.
 
 ## Multi-select mode

@@ -54,6 +54,10 @@ work on the library's and an artist's page. A server's albums, "Unknown Album" a
 
 ## Views and state
 
+`patch/lvalbums.h` (`lva_t`, `lva_*`) has the list or grid, the order, the sections and the card's rows of a list
+of albums. This page and the albums view of [songs](songs.md#albums-and-songs) each keep one, with their own
+settings files.
+
 The views are list, grid of 2 and walls of 3 or 4 covers a row (covers only; a cover without a picture shows
 the album's title on the placeholder). The navbar is Back, Cover Flow (not on a server's page), "...", Now
 Playing. Empty: "Update Library first"; a server's page shows its state

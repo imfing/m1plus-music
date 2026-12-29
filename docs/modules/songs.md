@@ -12,7 +12,7 @@ disabled. When LVGL cannot open a local list, Shanling's stock page opens; a ser
 
 ## What the user sees
 
-- **Navbar**: Back, Now Playing, and "..." on the library, Recently Added and a playlist; other lists have a
+- **Navbar**: Back, Now Playing, and "..." on the library, a playlist and the lists with [two views](#albums-and-songs); other lists have a
   **Select** button instead. An artist's or composer's songs also have a Cover Flow button. A server's list has a
   Search button where it can search.
 - **Search**: the field at the top of a list that can search (not a playlist's, genre's or artist's songs), and
@@ -32,10 +32,12 @@ disabled. When LVGL cannot open a local list, Shanling's stock page opens; a ser
 | List | Rows |
 |---|---|
 | Songs (library) | Search, Select, Title, File Name, Format, Recently Added |
-| Recently Added | Select, Albums, Songs ([recent-albums](recent-albums.md)) |
+| a genre, Hi-Res: songs view | Albums, Songs \| Title, Artist, Album \| Select |
+| a genre, Hi-Res: albums view | Albums, Songs \| Grid, List \| Title, Artist, Recently Added, Year |
+| Recently Added | the same without the order rows |
 | a stock playlist | Edit, Clean Up \| Pin / Unpin Playlist, Add to Playlist \| Play Next, Play After ([playlists](playlists.md); the last three only when non-empty) |
 
-**Sort** (library only) sets `sort_flag` 0..3 as the stock sort dialog does. A tap on the ticked row reverses
+**Sort** (library) sets `sort_flag` 0..3 as the stock sort dialog does. A tap on the ticked row reverses
 it: Recently Added flips `sort_flag` 3 and 4; the others flip A-Z / Z-A, saved first in `songs-sort-rev`
 (`a` Z-A, else A-Z; ignored while `sort_flag` is 3 or 4; a failed save changes nothing). `sort_flag` stays 0..4,
 so stock and `config.ini` stay consistent.
@@ -43,6 +45,32 @@ so stock and `config.ini` stay consistent.
 **Z-A is the stock list reversed in place** (`songs_reverse`), so rows, Select, Delete, Add and the row menu use
 the order shown. The play queue comes from `loadSongList` in stock order, so `so_play_dir` reverses it the same
 way. After a restart the memory-playback record resumes in stock order.
+
+### Albums and Songs
+
+A genre, Hi-Res and Recently Added (`lsg_view_file`) show their songs or their albums. The rows under the view in
+the card belong to that view alone. Recently Added's own rules: [recent-albums](recent-albums.md).
+
+- **Songs view** (default): `songs_sort` orders a genre and Hi-Res in place in the stock list, so Select, Delete
+  and Add to Playlist use the order shown.
+  - Title is the name order of the lists ([artists](artists.md) "Order and the album Artist rule"). Artist is
+    artist, then album, so an album by several artists is split. Album keeps it whole. Within an album both follow
+    disc and track, and Z-A turns only the artists or the albums round. A song without the name comes last.
+  - The sorted list is the play queue itself (`songs_list_t.own`, `so_play_own`; class All Songs).
+  - Without memory the stock order shows: a genre's songs unsorted, Hi-Res by title.
+- **Albums view**: the albums that hold at least one song of the list, with no pills and no count. They are rows
+  of the library's album list (`as_album_rows`), so an album's page has all its songs. A song with no album is in
+  the songs view only.
+  - Layout, orders, headings and rail are the [Albums](albums.md#views-and-state) page's. The order shown is also a
+    genre's and Hi-Res's Continue Playing order ([nextalbum](nextalbum.md)).
+  - In front again it is read again when the database was written (`playlists_sig`): a song can leave the list
+    while its album stays in the library. A failed read of the library keeps the old albums. An empty view is read
+    again each time, as it may have been short of memory.
+  - Only the view shown is in memory.
+- **Remembered** in `genre-view` (one for every genre), `hi-res-view` and `recently-added-view` (`lsg_view_read`)
+  as five characters: `0` Songs or `1` Albums; `g` grid or `l` list; the columns `2`..`4`; the albums' order as in
+  `albums-sort`; the songs' order `0` Title, `1` Artist, `2` Album, reversed `a`..`c`. A missing or unknown
+  character is its default. A failed save changes no order.
 
 ### Select
 
@@ -87,7 +115,7 @@ Stock shows every song list in `allmusic_page`, with the class as context. Ours 
 - **The browsing record** (`CLASSINFO`, 0x390 bytes) is put back (`songs_classinfo`) before every query and
   `loadSongList`, because another page's query may have changed it.
 - **Order** is the query's own (Recently Played newest first, Most Played by plays, a playlist in insertion
-  order), with no sections or rail.
+  order), except a genre's and Hi-Res's ([Albums and Songs](#albums-and-songs)). No sections or rail.
 - **Most Played**: the grey line is `N plays · Artist` (N = `REC_TRACK` + 1), count first so a long artist is
   what is cut.
 - **Read again when back in front**: Recently Played, Most Played and Favorites always; others only after Search

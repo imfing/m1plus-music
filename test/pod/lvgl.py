@@ -3283,6 +3283,121 @@ def songs_edit_tests(ctx):
     expect(model(m, 0) == 1 and selected(m) == (1, 'Select Items'),
            f'removing last song in Edit shows Add Songs row ({model(m, 0)}, {selected(m)})')
 
+GENRE_VIEW, HIRES_VIEW = '/mnt/data/m1plus/genre-view', '/mnt/data/m1plus/hi-res-view'
+# A genre's songs as the scan has them: title, artist, the album's number, disc, track. Album 1 is by two artists; album 9 is not of the genre.
+GENRE = [('Delta', 'Cee', 3, 1, 2), ('Alpha', 'Cee', 3, 1, 1), ('Echo', 'Bee', 1, 2, 1), ('Bravo', 'Dee', 1, 1, 2), ('Charlie', 'Bee', 1, 1, 1), ('The Beta', 'Ann', 5, 1, 1), ('Zulu', '', 5, 1, 2)]
+
+class LVGG(LVG):
+    """The genre Rock over the library of LVG: GENRE's songs, on its albums 1, 3 and 5."""
+    def __init__(self, files=(), rows=GENRE, open=True):
+        super().__init__(files=files)
+        self.fresh_rows = True   # (the page sorts the stock list in place)
+        recs = []
+        for i, (t, artist, album, disc, track) in enumerate(rows):
+            r = self.SG.make_song(self, t, artist, f'Album {album}', rid=100 + i); recs.append(r)
+            self.setword(r + O['REC_DISC'], disc); self.setword(r + O['REC_TRACK'], track); self.present.add(f'/mnt/mmc/m/{100 + i}.flac')
+        self.genre_songs['Rock', 0] = recs; self.class_lists[O['CLASS_HIRES']] = recs
+        if open: self.genre()
+
+    def _hook(self, u, address, size, _):
+        if self.handlers.get(address) != 'mclGetInfo': return super()._hook(u, address, size, _)
+        u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))   # the player has no stream
+
+    def genre(self): return self.show('songs_open_genre', self.cstr('Rock'), 0)
+    def words(self):
+        """The "..." card's rows; it is closed again."""
+        self.tap_at(O['NAV_VIEW_X'] + 23, 25); self.settle(); w = menu(self); self.tap_at(20, 400); self.settle(); return w
+    def choose(self, word):
+        self.tap_at(O['NAV_VIEW_X'] + 23, 25); self.settle(); seen = pick(self, word); self.settle(); self.tick(3); return seen
+    def shown(self):
+        """The titles of the list, in its order (the rows of the stock list)."""
+        return [self.read_cstr(self.word(r + O['REC_TITLE'])) for r in self.deques[self.word(AP.SHOWLIST)]]
+    def albums(self):
+        """The numbers of the first two albums of the grid: a cover's colour each."""
+        side = O['GRID_COVER']; at = [(W - 2 * side - 8) // 2 + 70 + k * (side + 8) for k in (0, 1)]
+        return [next((k for k in range(12) if colour(k) == self.px(x, 50 + O['SG_TITLE_H'] + O['GRID_GAP'] + 100)), None) for x in at]
+
+def lettered(rail):
+    """The genre's albums as a list by title, on three letters; rail: the Index Rail setting."""
+    m = LVGG(files={GENRE_VIEW: b'1l200\n', '/mnt/data/m1plus/appearance-index-rail': rail + b'\n'}, open=False)
+    for i, name in ((1, 'Moon'), (3, 'Sun'), (5, 'Zoo')):
+        for r in [m.class_lists[O['CLASS_ALBUMS']][i]] + [r for r, g in zip(m.genre_songs['Rock', 0], GENRE) if g[2] == i]: m.setword(r + O['REC_ALBUM'], m.cstr(name))
+    m.genre(); return m
+
+class Once:
+    """True the at-th time it is asked: one allocation fails."""
+    def __init__(self, at=1): self.left = at
+    def __bool__(self): self.left -= 1; return self.left == 0
+
+def songs_views_tests(ctx):
+    """A genre and Hi-Res: the Albums and the Songs view, each with its own orders."""
+    expect = ctx.expect
+    m = LVGG()
+    expect(m.words() == ['Albums', 'Songs', 'Title', 'Artist', 'Album', 'Select'], f'the songs view: the views, its orders, Select last ({m.words()})')
+    expect(m.shown() == ['Alpha', 'The Beta', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Zulu'] and GENRE_VIEW not in m.fs, f'first the songs by title, "The" skipped ({m.shown()})')
+    m.choose('Title'); expect(m.shown() == ['Zulu', 'Echo', 'Delta', 'Charlie', 'Bravo', 'The Beta', 'Alpha'] and m.fs[GENRE_VIEW] == b'0g21a\n', f'the ticked row turns it round ({m.shown()}, {m.fs.get(GENRE_VIEW)})')
+    m.choose('Artist'); expect(m.shown() == ['The Beta', 'Charlie', 'Echo', 'Alpha', 'Delta', 'Bravo', 'Zulu'] and m.fs[GENRE_VIEW] == b'0g211\n', f'by artist, an album in disc and track order, no artist last ({m.shown()})')
+    m.choose('Artist'); expect(m.shown() == ['Bravo', 'Alpha', 'Delta', 'Charlie', 'Echo', 'The Beta', 'Zulu'], f'Z-A: the artists alone turn round ({m.shown()})')
+    m.choose('Album'); by_album = ['Charlie', 'Bravo', 'Echo', 'Alpha', 'Delta', 'The Beta', 'Zulu']
+    expect(m.shown() == by_album and m.fs[GENRE_VIEW] == b'0g212\n', f'by album: one of two artists stays together ({m.shown()})')
+    m.tap_row(3); q = [m.read_cstr(m.word(r + O['REC_TITLE'])) for r in m.played[0]]
+    expect(m.played[1] == 3 and q == by_album, f'a tap plays the list as it is shown ({q}, {m.played[1]})')
+    m = LVGG(files={GENRE_VIEW: b'0g212\n'}); expect(m.shown() == by_album, 'the order is kept')
+    m.choose('Select'); expect(selected(m)[0] == 1, 'Select')
+    # the albums
+    m = LVGG(); own = lambda: [m.fs.get(f) for f in (SORT_FILE, VIEW, COLS)]; was = own(); m.choose('Albums')
+    expect(m.fs[GENRE_VIEW] == b'1g210\n' and model(m, 0) == 3 and m.albums() == [1, 3], f'the albums that hold a song of it, by artist ({model(m, 0)}, {m.albums()})')
+    expect(m.words() == ['Albums', 'Songs', 'Grid', 'List', 'Title', 'Artist', 'Recently Added', 'Year'], f'with the Albums page\'s rows ({m.words()})')
+    expect(model(m, 24) == 0 and model(m, 25) == 0, 'no Play and Shuffle')
+    m.choose('Artist'); expect(m.albums() == [5, 3] and m.fs[GENRE_VIEW] == b'1g2b0\n', f'turned round ({m.albums()})')
+    m.choose('Title'); m.choose('Grid'); expect(m.fs[GENRE_VIEW] == b'1g300\n' and model(m, 2) == 3, f'three a row ({m.fs[GENRE_VIEW]})')
+    expect(own() == was, f'the Albums page keeps its own ({was}, {own()})')
+    m.choose('List'); expect(m.fs[GENRE_VIEW] == b'1l300\n' and m.px(36, 50 + O['SG_TITLE_H'] + O['SG_HDR_H'] + 30) == colour(1), 'a list, under its letter')
+    copies = lambda: sum(len(d) == 3 for d in m.deques.values())
+    expect(not m.shown() and copies() == 1, f'the songs read for the albums are not kept ({m.shown()}, {copies()})')
+    m.choose('Songs'); expect(m.shown()[0] == 'Alpha' and m.row(0) == colour(3), f'the songs again, in their own order ({m.shown()})')
+    expect(copies() == 0, f'nor the albums under the songs ({copies()})')
+    m = LVGG(files={GENRE_VIEW: b'1l200\n'}); seen = m.tap_at(150, 50 + O['SG_TITLE_H'] + O['SG_HDR_H'] + 30)
+    expect('loadAlbumdetailList' in [c[0] for c in seen], 'a tap opens the album')
+    on, off = lettered(b'1'), lettered(b'0')
+    expect((model(on, 5), model(on, 6)) == (3, 3) and (model(off, 5), model(off, 6)) == (3, 0),
+           f'its list by title has the letters and the rail, no rail with Index Rail off ({[(model(x, 5), model(x, 6)) for x in (on, off)]})')
+    # a song deleted on the album page: its album leaves
+    m = LVGG(files={GENRE_VIEW: b'1g200\n'})
+    m.genre_songs['Rock', 0] = [r for r, g in zip(m.genre_songs['Rock', 0], GENRE) if g[2] != 1]; del m.class_lists[O['CLASS_ALBUMS']][1]
+    m.away()
+    expect(model(m, 0) == 2 and m.albums() == [3, 5], f'in front again it reads the albums again ({model(m, 0)}, {m.albums()})')
+    # Regression: the genre's last song of an album that stays in the library
+    db = '/mnt/data/database.db'; m = LVGG(files={GENRE_VIEW: b'1g200\n'}, open=False); m.db[db] = [1, 0, 10]; m.genre()
+    m.calls = []; m.away(); expect('loadLocalClassList' not in m.names(), 'the database as it was: nothing is read again')
+    m.genre_songs['Rock', 0] = [r for r, g in zip(m.genre_songs['Rock', 0], GENRE) if g[2] != 1]; m.db[db] = [2, 0, 10]; m.away()
+    expect(model(m, 0) == 2 and m.albums() == [3, 5], f'its album leaves ({model(m, 0)}, {m.albums()})')
+    m.deque_fail = Once(); m.db[db] = [3, 0, 10]; m.away(); m.deque_fail = False
+    expect(model(m, 0) == 2, f'a failed read of the library keeps the albums ({model(m, 0)})')
+    m.genre_songs['Rock', 0] = []; m.class_lists[O['CLASS_ALBUMS']] = []; m.db[db] = [4, 0, 10]; m.away()
+    expect(model(m, 0) == 0, f'an empty library has none ({model(m, 0)})')
+    # Regression: the library was read but its filtered copy was not; the database unchanged, the view stayed empty
+    for name, view, open_, n in (('a genre', GENRE_VIEW, lambda m: m.genre(), 3), ('Hi-Res', HIRES_VIEW, lambda m: m.show('songs_open_list', O['HOME_HIRES']), 3),
+                                 ('Recently Added', RV_VIEW, lambda m: m.show('songs_open_list', O['HOME_RECENTADD']), None)):
+        m = LVGG(files={view: b'1g200\n'}, open=False); m.db[db] = [1, 0, 10]; m.deque_fail = Once(2); open_(m); m.deque_fail = False; none = model(m, 0)
+        m.away(); got = model(m, 0)
+        expect(none == 0 and (got == n if n else got > 0), f'{name}: no memory for the albums, they are there on the way back ({none}, {got})')
+    # Regression: a missing file started nothing, yet Now Playing opened on what was playing
+    m = LVGG(); m.present.add('/tmp/mmc_add'); m.setword(pod.DATA['PLAY_QUEUE'][0], m.new_deque(m.songs)); m.play_pos = 0
+    m.present.discard(m.read_cstr(m.word(m.deques[m.word(AP.SHOWLIST)][1] + O['REC_PATH']))); m.played = None; m.tap_row(1)
+    up = m.call(PSYMS['lvp_on'], count=100000); said = m.read_cstr(PSYMS['lvh_tst'])
+    expect((m.played, up, said) == (None, 0, 'File not found'), f'a missing file: said, no Now Playing over the list ({m.played}, {up}, {said!r})')
+    m.tap_row(0); expect(m.played and m.call(PSYMS['lvp_on'], count=100000) == 1, 'a song that is there opens it')
+    # the other lists
+    m = LVGG(open=False); m.show('songs_open_list', O['HOME_HIRES']); m.choose('Album')
+    expect(m.fs.get(HIRES_VIEW) == b'0g212\n' and GENRE_VIEW not in m.fs and m.shown() == by_album, f'Hi-Res keeps its own ({m.shown()})')
+    m = LVGG(files={RV_VIEW: b'1\n'}, open=False); m.show('songs_open_list', O['HOME_RECENTADD'])
+    expect(m.words() == ['Albums', 'Songs', 'Grid', 'List'], f'Recently Added is newest first: no orders ({m.words()})')
+    m.choose('List'); expect(m.fs[RV_VIEW] == b'1l210\n' and m.px(36, 50 + O['SG_TITLE_H'] + 30) == colour(0) and model(m, 5) == 0, 'its albums as a list, without letters')
+    m.choose('Songs'); expect(m.words() == ['Albums', 'Songs', 'Select'], f'its songs ({m.words()})')
+    m.destroy(); kept = list(m.owned.values())
+    expect(kept in ([], [65536]) and not m.bitmaps, f'closed, the page frees every block ({kept})')
+
 def songs_life_tests(ctx):
     """Another list over the stock one, a page over it, Recently Added's albums, the end."""
     expect = ctx.expect
@@ -3302,7 +3417,7 @@ def songs_life_tests(ctx):
     seen = m.tap_at(x0 + 70, 50 + O['SG_TITLE_H'] + gap + 100)
     expect('loadAlbumdetailList' in [c[0] for c in seen], 'a tap opens the album')
     m = LVG(files={RV_VIEW: b'1\n'}); m.show('songs_open_list', O['HOME_RECENTADD']); m.card(1)
-    expect(m.fs.get(RV_VIEW) == b'0\n' and m.row(0) == colour(0), 'the Songs row of its card shows the songs, and is kept')
+    expect(m.fs.get(RV_VIEW) == b'0g210\n' and m.row(0) == colour(0), 'the Songs row of its card shows the songs, and is kept')
     # Regression: Shuffle + Control Center/overlay park + return to Songs must not flash blank song titles/artists.
     # Test both (a) Shuffle invalidating *PDEQ_SHOWLIST and (b) another page replacing *PDEQ_SHOWLIST while parked.
     def row0_ink(m):
@@ -4639,4 +4754,4 @@ def under_tests(ctx):
            f'dismissing Now Playing after Cassette leaves host status bar clean ({m.up()}, {over_page(m) is not None}, {under_bar_img(m)})')
     m.destroy(); expect(not m.bitmaps, 'bare Now Playing + Cassette lifecycle frees every bitmap')
 
-SECTIONS = [under_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_blank_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]
+SECTIONS = [under_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_views_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_blank_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]

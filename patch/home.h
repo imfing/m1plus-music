@@ -38,7 +38,9 @@
 #define PCSORT_FILE \
     "/mnt/data/m1plus/podcasts-sort" /* the order of the podcast shows (the Shows page's "..." card): "0" Latest Episode, "1" Title, "2" Last Refreshed, or "a" .. "c" for the same order reversed; missing or anything else Latest Episode, newest first (patch/pcmodel.c) */
 #define RECENTADD_VIEW_FILE \
-    "/mnt/data/m1plus/recently-added-view" /* Recently Added on the Songs page: "1" the albums grid, anything else (missing too) the songs (docs/modules/recent-albums.md) */
+    "/mnt/data/m1plus/recently-added-view" /* Recently Added on the Songs page, its view and what each view was set to: "1g210" (patch/lvsongs.c lsg_view_read, docs/modules/songs.md "Albums and Songs"); missing is the songs */
+#define GENRE_VIEW_FILE "/mnt/data/m1plus/genre-view" /* the same for a genre's songs, one for every genre */
+#define HIRES_VIEW_FILE "/mnt/data/m1plus/hi-res-view" /* the same for Hi-Res */
 #define LANDSCAPE_FILE \
     "/mnt/data/m1plus/coverflow-landscape" /* "1" = Cover Flow opens in landscape, anything else portrait (the default) */
 #define VOLKEYS_FILE \

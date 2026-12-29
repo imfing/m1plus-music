@@ -15,11 +15,13 @@
 #include "coverflow.h"
 #include "favset.h"
 #include "fnv.h"
+#include "artsplit.h"
 #include "azlist.h"
 #include "grid.h"
 #include "libsrc.h"
 #include "palette.h"
 #include "pins.h"
+#include "playlists.h"
 #include "plcover.h"
 #include "rowmenu.h"
 #include "search.h"
@@ -28,8 +30,10 @@
 #include "sbsrc.h"
 #include "songs.h"
 #include "keyboard.h"
+#include "nextalbum.h"
 #include "plmeta.h"
 #include "lvlists.h"
+#include "lvalbums.h"
 #include "lvsrc.h"
 
 /* The card's rows: a sort row's id is the sort_flag's row (0..3). */
@@ -43,7 +47,9 @@ enum {
     LSG_ADD,
     LSG_NEXT,
     LSG_AFTER,
-    LSG_DOWNLOAD
+    LSG_DOWNLOAD,
+    LSG_ORDER, /* + SONGS_BY_* */
+    LSG_VIEW = LSG_ORDER + SONGS_ORDERS /* + the ids of lva_choices */
 };
 /* The page's own actions. */
 enum { LSG_NAV_SELECT = LVL_OWN, LSG_NAV_SEARCH, LSG_NAV_BACK, LSG_CLEAR_DL };
@@ -60,12 +66,14 @@ static struct {
     void *list, *first; /* the stock list the rows are of, and its first record */
     unsigned count, sig;
     void *albums;
+    unsigned db[PL_SIG]; /* the database as the albums were read, for a list with an albums view */
     cc_recent_t covers;
     az_t az; /* its sections only: no widget of it exists here */
-    int rv; /* Recently Added shows its albums */
-    unsigned rn, rrow[SONGS_RV_MAX];
-    unsigned *order; /* the albums view's, for the cover build: a place for every library album */
-    int shape; /* the tiles' side, as allocated */
+    int rv; /* the albums view: the list's albums (valb, rows of the library's), shown as v says */
+    void *valb;
+    lva_t v;
+    int by, byrev; /* the songs' order in a list that has a choice of them */
+    int shape; /* what the tiles are allocated for: 0 the songs, else the albums' columns, 1 a list */
     /* a playlist's head */
     unsigned *pic, *htmp;
     grid_t hg;
@@ -97,6 +105,7 @@ static struct {
     char add_title[0x140];
 } lsg __attribute__((section(".scratch")));
 
+static unsigned char lsg_every[SG_RAIL_ITEMS + 7] __attribute__((section(".scratch"))); /* a letter is its own entry */
 static const songs_list_t *lsg_want __attribute__((section(".scratch"))); /* lvsongs_open's, for begin */
 static const char *lsg_want_key __attribute__((section(".scratch")));
 static const lib_src_t *lsg_want_src __attribute__((section(".scratch")));
@@ -113,7 +122,16 @@ static int lsg_searches(void) {
     if (lsg.s.src) return !lsg_playlist() && !lsg.scope && (ls_caps(lsg.s.src) & LS_CAP_SEARCH) != 0;
     return !lsg_playlist() && !lsg_artist() && lsg.l.cls != CLASS_GENRE_SONGS;
 }
-static int lsg_direct(void) { return !lsg_lib() && !lsg_playlist() && lsg.l.cls != CLASS_RECENTADD; }
+/* The settings file of a list that has the two views, Albums and Songs; NULL: it has the songs alone. */
+static const char *lsg_view_file(void) {
+    if (lsg.s.src || lsg.l.album) return (const char *)0;
+    return lsg.l.cls == CLASS_RECENTADD     ? RECENTADD_VIEW_FILE
+           : lsg.l.cls == CLASS_GENRE_SONGS ? GENRE_VIEW_FILE
+           : lsg.l.cls == CLASS_HIRES       ? HIRES_VIEW_FILE
+                                            : (const char *)0;
+}
+static int lsg_sorts(void) { return lsg_view_file() && lsg.l.cls != CLASS_RECENTADD; } /* (that is newest first) */
+static int lsg_direct(void) { return !lsg_lib() && !lsg_playlist() && !lsg_view_file(); }
 static int lsg_changes(void) {
     return lsg.l.cls == CLASS_FAV || lsg.l.cls == CLASS_RECENT || lsg.l.cls == CLASS_OFTEN ||
            lsg.l.cls == CLASS_PLAYLIST_SONGS;
@@ -132,18 +150,54 @@ static void *lsg_rec(int i) {
 }
 /* The library album row of album i of the albums view. */
 static void *lsg_album(int i) {
-    return lsg.rv && i >= 0 && (unsigned)i < lsg.rn ? deque_at(lsg.albums, lsg.rrow[i]) : (void *)0;
+    return lsg.rv && i >= 0 && i < lsg.m.count ? cc_row(lsg.valb, lsg.v.order, (unsigned)i) : (void *)0;
+}
+
+/* The view's file: Songs or Albums (0, 1), the albums as a list or a grid (l, g), the grid's columns, the albums' order
+ * and the songs' (a digit, its letter from a for the other direction). What is missing or unknown is the default. */
+static void lsg_view_read(void) {
+    char b[8];
+    int fd = open(lsg_view_file(), O_RDONLY, 0), c;
+    memset(b, 0, sizeof b);
+    if (fd >= 0) read(fd, b, 5), close(fd);
+    lsg.rv = b[0] == '1';
+    lsg.v.list = b[1] == 'l';
+    lsg.v.cols = b[2] == '3' || b[2] == '4' ? b[2] - '0' : 2;
+    lsg.v.rev = b[3] >= 'a';
+    c = b[3] - (lsg.v.rev ? 'a' : '0');
+    if (c < 0 || c >= CC_SORT_MODES) c = CC_SORT_ARTIST, lsg.v.rev = 0;
+    lsg.v.sort = c;
+    lsg.byrev = b[4] >= 'a';
+    c = b[4] - (lsg.byrev ? 'a' : '0');
+    if (c < 0 || c >= SONGS_ORDERS) c = SONGS_BY_TITLE, lsg.byrev = 0;
+    lsg.by = c;
+}
+
+static int lsg_view_save(void) {
+    char b[7] = "";
+    b[0] = lsg.rv ? '1' : '0', b[1] = lsg.v.list ? 'l' : 'g', b[2] = (char)('0' + lsg.v.cols);
+    b[3] = (char)((lsg.v.rev ? 'a' : '0') + lsg.v.sort), b[4] = (char)((lsg.byrev ? 'a' : '0') + lsg.by), b[5] = '\n';
+    return home_write_atomic(lsg_view_file(), b) == 0;
 }
 
 /* The rows and their pictures. */
 static void lsg_heading(int s, char out[32]) {
+    if (lsg.rv) {
+        lva_heading(&lsg.v, s, out);
+        return;
+    }
     if (lsg.dlq) {
         snprintf(out, 32, "%s", TR(s ? "Downloaded" : "Downloading"));
         return;
     }
     out[0] = (char)lsg.az.sec_letter[s], out[1] = 0;
 }
-static void lsg_rail_text(int i, char out[8]) { out[0] = (char)lsg.az.sec_letter[lsg.m.rail[i]], out[1] = 0; }
+static void lsg_rail_text(int i, char out[8]) {
+    if (lsg.rv)
+        lva_rail_text(&lsg.v, &lsg.m, i, out);
+    else
+        out[0] = (char)lsg.az.sec_letter[lsg.m.rail[i]], out[1] = 0;
+}
 
 static int lsg_src_tile(int i, unsigned *px) {
     void *r = lsg_rec(i);
@@ -228,10 +282,14 @@ static void lsg_item(int i, lvl_item *out) {
         out->title = TR("Add Songs"), out->flags = LVL_ROW_NOHOLD;
 }
 
-/* A song row's swipes: the sheet's Play Next and Favorite. */
+/* A song row's swipes: the sheet's Play Next and Favorite. An album's are the Albums page's. */
 static int lsg_swipe(int i, lvl_swipe *out) {
     void *r = lsg_rec(i);
     int fav;
+    if (lsg_album(i)) {
+        lva_swipe(out);
+        return 1;
+    }
     if (!r || lsg.s.src) return 0;
     fav = fs_has_rec(r);
     out->icon[0] = "rm_ic_next", out->word[0] = TR("Play Next");
@@ -240,9 +298,11 @@ static int lsg_swipe(int i, lvl_swipe *out) {
 }
 
 static void lsg_refresh(int keep);
+static void lsg_album_act(int i, int act);
 
 static void lsg_swiped(int i, int left) {
     void *r = lsg_rec(i);
+    if (lsg.rv) lsg_album_act(i, left ? RMA_ADD : RMA_NEXT);
     if (!r) return;
     if (left) {
         int was_fav = lsg.l.cls == CLASS_FAV && fs_has_rec(r);
@@ -259,16 +319,18 @@ static void lsg_swiped(int i, int left) {
 
 /* The tiles for the shape the page has. 0 without memory. */
 static int lsg_shape(void) {
-    int side = lsg.rv ? GRID_COVER : LIST_ART;
+    int shape = !lsg.rv ? 0 : lsg.v.list ? 1 : lsg.v.cols;
     lsg.art.make = lsg_addrow() ? lsg_add_tile : lsg.s.src ? lsg_src_tile : 0;
     lsg.art.nobuild = lsg_addrow() || lsg.s.src;
-    lsg.art.list = lsg.rv ? lsg.albums : lsg.list;
-    lsg.art.order = lsg.rv ? lsg.order : (const unsigned *)0;
-    lsg.art.reach = lsg.rv ? (int)lsg.rn : SG_BUILD_N;
+    lsg.art.list = lsg.rv ? lsg.valb : lsg.list;
+    lsg.art.order = lsg.rv ? lsg.v.order : (const unsigned *)0;
+    lsg.art.reach = lsg.rv ? 0 : SG_BUILD_N;
     lsg.art.count = lsg.m.count;
-    if (lsg.shape == side) return 1;
-    lsg.shape = side;
-    return lvs_alloc(&lsg.art, lsg.rv ? 16 : 24, side, lsg.rv ? GRID_R : LIST_R, !lsg.rv);
+    if (lsg.shape == shape && lsg.art.tex) return 1;
+    lsg.shape = shape;
+    if (lsg.rv) return lva_shape(&lsg.v, &lsg.m, &lsg.art, 0);
+    lsg.m.shape = LVL_ROWS, lsg.m.cols = 0, lsg.m.side = LIST_ART;
+    return lvs_alloc(&lsg.art, 24, LIST_ART, LIST_R, 1);
 }
 
 static void lsg_tint(void) {
@@ -385,7 +447,7 @@ static void lsg_chrome(void) {
     lsg.m.seltitle = lsg.m.selall = (const char *)0;
     memset(lsg.m.bar, 0, sizeof lsg.m.bar);
     lsg.m.swipe = lsg.adding || lsg.selecting ? 0 : lsg_swipe;
-    lsg.m.tail = lsg.rv || lsg_addrow() || lsg.adding || lsg.selecting ? LVL_BARE : LVL_MENU;
+    lsg.m.tail = lsg.rv ? LVL_CHEVRON : lsg_addrow() || lsg.adding || lsg.selecting ? LVL_BARE : LVL_MENU;
     lsg.m.pill[0] = n && !lsg.editing ? TR("Play") : (const char *)0;
     lsg.m.pill[1] = n && !lsg.editing ? TR("Shuffle") : (const char *)0;
     if (lsg.adding) {
@@ -401,9 +463,60 @@ static void lsg_chrome(void) {
         lsg_nav();
     lsg_tint();
 }
+
+/* The database was written since the library's albums were read, or its state cannot be read. */
+static int lsg_moved(void) {
+    unsigned db[PL_SIG];
+    int i, moved = !playlists_sig(db);
+    for (i = 0; i < PL_SIG && !moved; ++i) moved = db[i] != lsg.db[i];
+    return moved;
+}
+
+/* The library's albums again. An empty library has none; a read that failed keeps the old ones, for another try. */
+static void lsg_library(void) {
+    unsigned db[PL_SIG];
+    void *fresh;
+    memset(db, 0, sizeof db);
+    playlists_sig(db); /* (before the read: a write during it shows as one) */
+    fresh = cc_albums();
+    if (!fresh && cc_list_failed()) return;
+    if (lsg.albums) deque_destroy(lsg.albums);
+    lsg.albums = fresh;
+    memcpy(lsg.db, db, sizeof db);
+    memset(&lsg.covers, 0, sizeof lsg.covers); /* (its places are the old list's) */
+}
+
+static void lsg_free_albums(void) {
+    lva_free(&lsg.v);
+    if (lsg.valb) deque_destroy(lsg.valb);
+    lsg.valb = (void *)0;
+}
+
+/* The albums of the list into valb, in their order; how many. The stock list is left empty: its songs were read for
+ * this alone. */
+static unsigned lsg_read_albums(void) {
+    unsigned i, n, row[SONGS_RV_MAX];
+    void *songs;
+    lsg_free_albums();
+    if (lsg_moved()) lsg_library();
+    if (lsg_sorts()) {
+        songs = songs_query(&lsg.l) > 0 ? *(void **)PDEQ_SHOWLIST : (void *)0;
+        lsg.valb = as_album_rows(songs, lsg.albums);
+        lva_order(&lsg.v, lsg.valb, 0, 0);
+    } else {
+        n = songs_recent_albums(lsg.albums, lsg.l.cls, row);
+        lsg.valb = _create_deque("stSongInfo");
+        if (lsg.valb) deque_init(lsg.valb);
+        for (i = 0; lsg.valb && i < n; ++i) _deque_push_back(lsg.valb, deque_at(lsg.albums, row[i]));
+    }
+    songs = *(void **)PDEQ_SHOWLIST;
+    if (songs) deque_clear(songs);
+    return lsg.valb ? deque_size(lsg.valb) : 0;
+}
+
 /* Read again; 1 when the rows are as before (their covers, their sections). */
 static int lsg_read(void) {
-    unsigned i, n = 0, sig = FNV_SEED, old = lsg.sig, nlib, oldn = (unsigned)lsg.m.count;
+    unsigned i, n = 0, sig = FNV_SEED, old = lsg.sig, oldn = (unsigned)lsg.m.count;
     unsigned char *rank = (unsigned char *)0;
     void *list = (void *)0, *was = lsg.own;
     int ranked = 0, nomem = 0, st = LS_ST_READY;
@@ -412,19 +525,16 @@ static int lsg_read(void) {
     lsg.sheet = 0;
     lsg.sort = lsg_lib() ? *(int *)SORT_FLAG : 0;
     if (lsg.sort < 0 || lsg.sort > 4) lsg.sort = 0;
-    lsg.list = lsg.first = (void *)0, lsg.count = 0, lsg.rn = 0;
+    lsg.list = lsg.first = (void *)0, lsg.count = 0;
     lsg.dlq = lsg.part = 0, lsg.m.act = (const char *)0;
     lsg.az.nsec = lsg.az.years = lsg.az.nrail = 0;
     if (lsg.rv) {
-        nlib = lsg.albums ? deque_size(lsg.albums) : 0;
-        lsg.rn = songs_recent_albums(lsg.albums, lsg.l.cls, lsg.rrow);
-        free(lsg.order);
-        lsg.order = nlib ? calloc(nlib, sizeof *lsg.order) : (unsigned *)0;
-        for (i = 0; lsg.order && i < nlib && lsg.rn; ++i) lsg.order[i] = lsg.rrow[i < lsg.rn ? i : 0];
-        for (i = 0; i < lsg.rn; ++i) sig = (sig ^ cc_album_key(deque_at(lsg.albums, lsg.rrow[i]))) * FNV_PRIME;
-        n = lsg.rn;
+        n = lsg_read_albums();
+        nomem = !lsg.valb;
+        for (i = 0; i < n; ++i) sig = (sig ^ cc_album_key(cc_row(lsg.valb, lsg.v.order, i))) * FNV_PRIME;
     } else {
         const lib_src_t *src = lsg.s.src;
+        lsg_free_albums();
         if (src) { /* completeness is read before the list: one read after "complete" is the whole one */
             lsrc_mark(&lsg.s);
             lsg.part = !lsg.scope && src->complete && !src->complete(src, lsg.s.which);
@@ -434,6 +544,7 @@ static int lsg_read(void) {
         } else if (songs_query(&lsg.l) > 0)
             list = *(void **)PDEQ_SHOWLIST;
         if (list && lsg_flipped()) songs_reverse(list);
+        if (list && lsg_sorts()) songs_sort(list, lsg.by, lsg.byrev);
         if (list) n = deque_size(list);
         if (lsg.dlq < 0 || lsg.dlq > (int)n) lsg.dlq = 0;
         ranked = n && (lsg_lib() ? lsg.sort == 0 : src && lsg.s.which == LS_SONGS && !lsg.scope && !lsg.part);
@@ -456,16 +567,21 @@ static int lsg_read(void) {
         if (lsg_flipped()) az_flip_letters(&lsg.az);
         free(rank);
     }
+    if (lsg.rv) {
+        const az_t *z = &lsg.v.az;
+        lva_sections(&lsg.v, &lsg.m, lsg.valb, 0, !lsg_sorts());
+        for (i = 0; i < (unsigned)lsg.m.nsec; ++i) /* (a year can change where the order does not) */
+            sig = ((sig ^ z->sec_start[i]) * FNV_PRIME ^ z->sec_year[i]) * FNV_PRIME;
+    } else {
+        lsg.m.nsec = lsg.az.nsec, lsg.m.start = lsg.az.sec_start, lsg.m.hdr = lsg.az.hdr_h;
+        lsg.m.nrail = lsg.az.nsec >= 2 && !lsg.az.norail ? lsg.az.nsec : 0, lsg.m.rail = lsg_every;
+    }
     lsg.sig = sig;
-    lsg.m.nsec = lsg.az.nsec, lsg.m.start = lsg.az.sec_start, lsg.m.hdr = lsg.az.hdr_h;
-    lsg.m.nrail = lsg.az.nsec >= 2 && !lsg.az.norail ? lsg.az.nsec : 0;
     if (lsg.dlq) { /* the downloads still to come are a section of their own, with Clear */
         lsg.dlsec[0] = 0, lsg.dlsec[1] = (unsigned)lsg.dlq;
         lsg.m.nsec = lsg.dlq < (int)n ? 2 : 1, lsg.m.start = lsg.dlsec, lsg.m.hdr = SG_HDR_H, lsg.m.nrail = 0;
         lsg.m.act = TR("Clear"), lsg.m.act_ask = LSG_CLEAR_DL;
     }
-    lsg.m.shape = lsg.rv ? LVL_GRID : LVL_ROWS, lsg.m.cols = lsg.rv ? 2 : 0;
-    lsg.m.side = lsg.rv ? GRID_COVER : LIST_ART;
     lsg.m.centre = lsg_addrow();
     lsg.m.spin = st == LS_ST_LOADING;
     lsg.m.empty = nomem       ? TR("Not enough memory")
@@ -491,7 +607,7 @@ static int lsg_read(void) {
 static void lsg_refresh(int keep) {
     int same = lsg_read();
     if (!same) lvs_empty(&lsg.art);
-    if (same && keep && !lsg.renamed && lsg.count && !lsg.dlq)
+    if (same && keep && !lsg.renamed && (lsg.rv ? lsg.m.count != 0 : lsg.count && !lsg.dlq))
         lvl_redraw();
     else
         lvl_changed(keep);
@@ -694,10 +810,34 @@ static void lsg_head_tap(int name) {
     plcpage_open(lsg.l.pl_id, lsg.name, key, nk);
 }
 
+/* The card of a list with two views: which, then what that view alone has. */
+static void lsg_views_card(void) {
+    static const char *const word[SONGS_ORDERS] = {"Title", "Artist", "Album"};
+    lvl_choice c[LVA_CHOICES + 2] = {LVS_CHOICE("Albums", "pod_ic_vsalbums", LSG_ALBUMS, 1 + lsg.rv, 0),
+                                     LVS_CHOICE("Songs", "pod_ic_vssongs", LSG_SONGS, 1 + !lsg.rv, 0)};
+    int i, n = 2;
+    if (lsg.rv)
+        n += lva_choices(&lsg.v, c + n, LSG_VIEW, lsg_sorts() ? LVA_SORTS : 0, 1);
+    else {
+        for (i = 0; lsg_sorts() && i < SONGS_ORDERS; ++i) {
+            c[n] = (lvl_choice)LVS_CHOICE(word[i], (const char *)0, (short)(LSG_ORDER + i),
+                                          (unsigned char)(1 + (i == lsg.by)), !i);
+            if (i == lsg.by) c[n].sub = lsg.byrev ? TR("Z–A") : TR("A–Z");
+            ++n;
+        }
+        c[n++] = (lvl_choice)LVS_CHOICE("Select", "pod_ic_vsselect", LSG_SELECT, 0, 1);
+    }
+    lvm_card(c, n, LVL_PICK);
+}
+
 static void lsg_card(void) {
     static const char *const word[4] = {"Title", "File Name", "Format", "Recently Added"};
     lvl_choice c[7];
     int i, n = 0, ticked = lsg.sort > 3 ? 3 : lsg.sort, rev = lsg.sort == 4 || lsg_flipped();
+    if (lsg_view_file()) {
+        lsg_views_card();
+        return;
+    }
     memset(c, 0, sizeof c);
     if (lsg.s.src) {
         if (lsg_playlist() && lsg.count && lsg.s.src->act) {
@@ -725,11 +865,7 @@ static void lsg_card(void) {
         }
     } else {
         if (lsg_lib()) c[n++] = (lvl_choice)LVS_CHOICE("Search", "pod_ic_vssearch", LSG_SEARCH, 0, 0);
-        if (!lsg.rv) c[n++] = (lvl_choice)LVS_CHOICE("Select", "pod_ic_vsselect", LSG_SELECT, 0, 0);
-        if (lsg.l.cls == CLASS_RECENTADD) {
-            c[n++] = (lvl_choice)LVS_CHOICE("Albums", "pod_ic_vsgrid", LSG_ALBUMS, 1 + lsg.rv, !lsg.rv);
-            c[n++] = (lvl_choice)LVS_CHOICE("Songs", "pod_ic_vslist", LSG_SONGS, 1 + !lsg.rv, 0);
-        }
+        c[n++] = (lvl_choice)LVS_CHOICE("Select", "pod_ic_vsselect", LSG_SELECT, 0, 0);
         for (i = 0; lsg_lib() && i < 4; ++i) {
             lvl_choice *k = &c[n++];
             k->label = TR(word[i]), k->sub = k->icon = (const char *)0;
@@ -741,11 +877,37 @@ static void lsg_card(void) {
     lvm_card(c, n, LVL_PICK);
 }
 
-static void lsg_view(int grid) {
-    if (lsg.l.cls != CLASS_RECENTADD || grid == lsg.rv) return;
-    lsg.rv = grid;
-    home_write_atomic(RECENTADD_VIEW_FILE, grid ? "1\n" : "0\n");
+static void lsg_view(int albums) {
+    if (!lsg_view_file() || albums == lsg.rv) return;
+    lsg.rv = albums;
+    lsg_view_save();
     lsg_refresh(0);
+}
+
+/* An order of the view was taken; the ticked one turns round. A save that fails changes nothing. */
+static void lsg_order(int k, int *sort, int *rev) {
+    int was = *sort, dir = *rev;
+    *rev = k == was && !dir, *sort = k;
+    if (!lsg_view_save()) {
+        *sort = was, *rev = dir;
+        return;
+    }
+    lsg_read();
+    lvs_empty(&lsg.art);
+    lvl_changed(0);
+}
+
+/* A row of lva_choices. */
+static void lsg_view_pick(int k) {
+    if (k < CC_SORT_MODES) {
+        lsg_order(k, &lsg.v.sort, &lsg.v.rev);
+        return;
+    }
+    if (!lva_view(&lsg.v, k == LVA_LIST)) return;
+    lsg_view_save();
+    lsg_shape();
+    lva_sections(&lsg.v, &lsg.m, lsg.valb, 0, !lsg_sorts());
+    lvl_changed(1);
 }
 
 static int lsg_clean_get(void **list, unsigned *count, unsigned char **bits) {
@@ -801,6 +963,10 @@ static void lsg_pick(int id) {
         if (lsg.s.src && lsg.s.src->act && lsg.count) lsg.s.src->act(lsg.s.src, lsg.list, LS_ACT_DOWNLOAD_ALL);
     } else if (id == LSG_ALBUMS || id == LSG_SONGS)
         lsg_view(id == LSG_ALBUMS);
+    else if (id >= LSG_VIEW)
+        lsg_view_pick(id - LSG_VIEW);
+    else if (id >= LSG_ORDER)
+        lsg_order(id - LSG_ORDER, &lsg.by, &lsg.byrev);
     else if (id >= 0 && id < 4 && songs_sort_pick(id, lsg.sort, &lsg.rev)) {
         lsg_read();
         lvs_empty(&lsg.art);
@@ -918,7 +1084,12 @@ static void lsg_open_item(int i) {
     if (r) {
         lvs_build_stop(&lsg.art); /* (the album may need the worker) */
         memset((void *)CLASSINFO, 0, CLASSINFO_SIZE); /* as loadAlbumList leaves it */
-        if (!lvs_album(lsg.win, CLASS_ALBUMS, r, i)) cc_open_album((void *)0, 0, (int)lsg.rrow[i]);
+        if (lsg_sorts()) na_note_albums(lsg.valb, lsg.v.order, (unsigned)lsg.m.count, 0, (void *)0);
+        if (!lvs_album(lsg.win, CLASS_ALBUMS, r, i)) {
+            int at = cc_find_album(cc_str(r, REC_ALBUM));
+            if (at >= 0) cc_open_album((void *)0, 0, at);
+        }
+        na_note_drop();
     } else
         lsg_play(i, SO_KEEP);
 }
@@ -1032,7 +1203,8 @@ static void lsg_again(void) {
         lsg.s.look = time_now_ms(); /* (the next tick looks at gen) */
         lvl_redraw();
     } else if (lsg.dirty || lsg.renamed || lsg_changes() || sort != lsg.sort ||
-               (!lsg.rv && lsg.count && !lsg_valid())) {
+               (lsg.rv ? !lsg.m.count || lsg_moved() /* (none: it may have been the memory) */
+                       : lsg.count && !lsg_valid())) {
         lsg.dirty = 0;
         lsg_refresh(1);
     } else {
@@ -1150,7 +1322,7 @@ static void lsg_end(void) {
     grid_free(&lsg.hg);
     free(lsg.pic);
     free(lsg.htmp);
-    free(lsg.order);
+    lsg_free_albums();
     free(lsg.bits);
     lsrc_end(&lsg.s);
     if (lsg.own) deque_destroy(lsg.own);
@@ -1190,7 +1362,6 @@ static void lsg_nav(void) {
 }
 
 static int lsg_begin(void *win) {
-    static unsigned char every[SG_RAIL_ITEMS + 7] __attribute__((section(".scratch"))); /* a letter is its own entry */
     const songs_list_t *l = lsg_want;
     int i;
     memset(&lsg, 0, sizeof lsg);
@@ -1206,14 +1377,14 @@ static int lsg_begin(void *win) {
     }
     fs_dirty();
     if (!lsg.s.src)
-        lsg.albums = cc_albums();
+        lsg_library();
     else if (lsg_want_scope && !(lsg.scope = so_row_deque(lsg_want_scope)))
         return -1;
     if (lsg_lib()) lsg.rev = set_read(SONGS_SORT_FILE, '0') == 'a';
-    lsg.rv = l->cls == CLASS_RECENTADD && set_read(RECENTADD_VIEW_FILE, '0') == '1';
+    if (lsg_view_file()) lsg_view_read();
+    lsg.l.own = lsg_sorts();
     *(int *)G_CLASS_TYPE = l->cls;
-    for (i = 0; i < SG_RAIL_ITEMS + 7; ++i) every[i] = (unsigned char)i;
-    lsg.m.rail = every;
+    for (i = 0; i < SG_RAIL_ITEMS + 7; ++i) lsg_every[i] = (unsigned char)i;
     lsg.m.heading = lsg_heading, lsg.m.rail_text = lsg_rail_text;
     lsg.m.cover = lsg_cover, lsg.m.item = lsg_item;
     lsg.m.title = lsg_lib() ? TR("Songs") : lsg.key ? TR(lsg.key) : lsg.name;
@@ -1231,6 +1402,7 @@ static int lsg_begin(void *win) {
     }
     lsg_nav();
     az_prefs(&lsg.az);
+    az_prefs(&lsg.v.az);
     lsg.selecting = lsg.only = l->album != 0;
     lsg_read();
     if (!lsg.art.tex) return -1;
@@ -1275,7 +1447,7 @@ int lvsongs_open(const songs_list_t *l, const char *key) {
 
 int lvsongs_open_src(const lib_src_t *src, int which, void *scope, const char *title) {
     static const unsigned char ci[CLASSINFO_SIZE];
-    songs_list_t l = {CLASS_ALL_SONGS, 0, 0, 0, title, ci, (void *)0, 0};
+    songs_list_t l = {CLASS_ALL_SONGS, 0, 0, 0, title, ci, (void *)0, 0, 0};
     lsg_want_src = src, lsg_want_scope = scope, lsg_want_which = which;
     return lsg_open(&l, (const char *)0);
 }

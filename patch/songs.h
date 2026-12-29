@@ -12,6 +12,7 @@ typedef struct {
     const unsigned char *ci; /* an artist's or composer's browsing record */
     void *album; /* an album's tracks, for Select: its row (stock's loadAlbumdetailList) */
     unsigned from; /* the class of the list that row is of */
+    int own; /* the page has it in an order of its own (songs_sort): what is shown is what plays */
 } songs_list_t;
 
 void songs_classinfo(const songs_list_t *l); /* the browsing record put back */
@@ -21,6 +22,9 @@ const char *songs_name(void *rec); /* the title, or the file name */
 const char *songs_sub(void *rec, int cls, char *buf, unsigned size);
 unsigned char songs_rank(void *rec, int flipped); /* the section rank in Title order */
 void songs_reverse(void *list); /* Z-A */
+/* The orders of a genre's songs and Hi-Res. By artist and by album, an album's songs stay in disc and track order. */
+enum { SONGS_BY_TITLE, SONGS_BY_ARTIST, SONGS_BY_ALBUM, SONGS_ORDERS };
+void songs_sort(void *list, int by, int rev); /* the stock list in place; as it was without memory */
 /* Song `at` (-1: a random one) and the list as the queue, then `open`; 0 when it started. */
 int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(void *queue, int idx, int cls),
                int flipped);

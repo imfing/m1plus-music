@@ -11,8 +11,9 @@ by default because taggers write sort names for other artists too (`Bowie, David
 
 ## Where it applies
 
-Artists and Album Artists (order and section letters); Albums and Cover Flow (Title and Artist orders). Not
-Songs, Genres, Composers, Search, the Pod's lists or library sources (Subsonic, Tidal).
+Artists and Album Artists (order and section letters); Albums and Cover Flow (Title and Artist orders); a genre's
+and Hi-Res's songs (Artist and Album orders) and albums. Not the Songs, Genres and Composers lists, Search, the
+Pod's lists or library sources (Subsonic, Tidal).
 
 Pages call `st_begin` before ordering: it reads the switch and the table's header and reloads the table only when
 the header changed, so the switch and a new scan show at the next list build. `st_person` / `st_album` answer the

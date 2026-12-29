@@ -332,35 +332,42 @@ void *as_load(void *row) {
     return as_fill(name, unknown) ? *(void **)PDEQ_SHOWLIST : (void *)0;
 }
 
+void *as_album_rows(void *songs, void *lib) {
+    unsigned nt = songs ? deque_size(songs) : 0, nl = lib ? deque_size(lib) : 0, i, j, tsize, *tab;
+    void *res;
+    for (tsize = 16; tsize < nt * 2; tsize <<= 1) {
+    }
+    tab = calloc(tsize, sizeof *tab);
+    if (!tab) return (void *)0;
+    for (i = 0; i < nt;
+         ++i) { /* the albums the songs name (ASCII case folded, as the library's one row per album name) */
+        const char *a = cc_str(deque_at(songs, i), REC_ALBUM);
+        j = as_hash(a, strlen(a)) & (tsize - 1);
+        while (tab[j] && cc_nocase(cc_str(deque_at(songs, tab[j] - 1), REC_ALBUM), a)) j = (j + 1) & (tsize - 1);
+        if (!tab[j] && *a) tab[j] = i + 1;
+    }
+    res = as_new();
+    for (i = 0; res && i < nl; ++i) {
+        void *r = deque_at(lib, i);
+        const char *a = cc_str(r, REC_ALBUM);
+        if (I(r, REC_ID) == -1 || !*a) continue; /* "Unknown Album": its songs are in the song lists only */
+        j = as_hash(a, strlen(a)) & (tsize - 1);
+        while (tab[j] && cc_nocase(cc_str(deque_at(songs, tab[j] - 1), REC_ALBUM), a)) j = (j + 1) & (tsize - 1);
+        if (tab[j]) _deque_push_back(res, r);
+    }
+    free(tab);
+    return res;
+}
+
 int as_albums(void *row, int keep_card, void **albums, unsigned **keys) {
     int unknown;
     const char *name = as_row_name(row, &unknown);
     void *tr = as_tracks(name, unknown), *lib, *res = (void *)0;
-    unsigned nt = tr ? deque_size(tr) : 0, nl, i, j, tsize, n, card, *tab;
+    unsigned i, n, card;
     *albums = (void *)0, *keys = (unsigned *)0;
     if (!tr) return 0;
     lib = cc_albums();
-    for (tsize = 16; tsize < nt * 2; tsize <<= 1) {
-    }
-    tab = lib ? calloc(tsize, sizeof *tab) : (unsigned *)0;
-    for (i = 0; tab && i < nt;
-         ++i) { /* the albums the songs name (ASCII case folded, as the library's one row per album name) */
-        const char *a = cc_str(deque_at(tr, i), REC_ALBUM);
-        j = as_hash(a, strlen(a)) & (tsize - 1);
-        while (tab[j] && cc_nocase(cc_str(deque_at(tr, tab[j] - 1), REC_ALBUM), a)) j = (j + 1) & (tsize - 1);
-        if (!tab[j] && *a) tab[j] = i + 1;
-    }
-    nl = lib ? deque_size(lib) : 0;
-    if (tab) res = as_new();
-    for (i = 0; res && i < nl; ++i) {
-        void *r = deque_at(lib, i);
-        const char *a = cc_str(r, REC_ALBUM);
-        if (I(r, REC_ID) == -1 || !*a) continue; /* "Unknown Album": its songs are in All Songs only */
-        j = as_hash(a, strlen(a)) & (tsize - 1);
-        while (tab[j] && cc_nocase(cc_str(deque_at(tr, tab[j] - 1), REC_ALBUM), a)) j = (j + 1) & (tsize - 1);
-        if (tab[j]) _deque_push_back(res, r);
-    }
-    free(tab);
+    if (lib) res = as_album_rows(tr, lib);
     if (lib) deque_destroy(lib);
     deque_destroy(tr);
     if (!res) return 0;

@@ -38,6 +38,8 @@ const char *as_row_name(void *row, int *unknown);
 int as_fill(const char *name, int unknown);
 /* as_fill after the stock queries that set the browsing record to the artist's songs (songs_artist_list's contract): the list is in *pdeq_showlist, good until the next query; NULL when none. */
 void *as_load(void *row);
+/* The rows of `lib` (cc_albums, its order) that at least one of `songs` names, in a list the caller destroys; NULL without memory. */
+void *as_album_rows(void *songs, void *lib);
 /* The artist's albums for coverflow_artist_albums: library album rows (cc_albums order) holding at least one of the songs, then the All songs record always last (counted when keep_card and two or more albums, or none; else kept past the count as the stock list does); keys by cc_album_key. */
 int as_albums(void *row, int keep_card, void **albums, unsigned **keys);
 /* The album page on album `index` of as_albums: the library album's own page (cc_open_album on the Albums list). -1 when it is not there. */

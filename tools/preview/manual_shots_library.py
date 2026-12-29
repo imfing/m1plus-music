@@ -107,6 +107,27 @@ def recent_albums(h):
     L = h.sibling('lvgl'); m = song_machine(h, files={L.RV_VIEW: b'1\n'}); m.show('songs_open_list', h.O['HOME_RECENTADD']); return F.rest(m)
 
 
+def genre(h, view=b'1g210\n', card=False):
+    """A genre's albums or songs, or the "..." card over them."""
+    L, O = h.sibling('lvgl'), h.O; m = song_machine(h, files={L.GENRE_VIEW: view})
+    m.genre_songs['Rock', 0] = [r for a in F.LIB if a[3] == 'Rock' for r in m.by[a[0]][1]]
+    m.show('songs_open_genre', m.cstr('Rock'), 0); F.rest(m)
+    if card: m.tap_at(O['NAV_VIEW_X'] + 23, 25)
+    return F.rest(m)
+
+
+@live
+def genre_albums(h): return genre(h)
+
+
+@live
+def genre_albums_card(h): return genre(h, card=True)
+
+
+@live
+def genre_songs_card(h): return genre(h, b'0g210\n', card=True)
+
+
 @live
 def folders_browser(h):
     """An album's folder, its songs with the album's cover."""
@@ -176,6 +197,7 @@ def playlist_cover(h):
 
 SHOTS = {'coverflow': coverflow, 'cf-menu': cf_menu, 'cf-scrub': cf_scrub, 'albums-grid': albums_grid, 'albums-list': albums_list, 'albums-wall': albums_wall, 'albums-year': albums_year,
          'albums-card': albums_card, 'artists': artists, 'artist-albums': artist_albums, 'genres': genres, 'songs': songs, 'recent-songs': recent_songs, 'recent-albums': recent_albums,
+         'genre-albums': genre_albums, 'genre-albums-card': genre_albums_card, 'genre-songs-card': genre_songs_card,
          'folders-browser': folders_browser, 'search': search, 'split-artists': split_artists, 'split-genres': split_genres, 'multiselect': multiselect,
          'playlists-grid': playlists_grid, 'playlist-edit': playlist_edit, 'playlist-cover': playlist_cover,
          'artist-albums-light': F.lit(ed_sheeran), 'albums-grid-light': F.lit(albums_grid)}

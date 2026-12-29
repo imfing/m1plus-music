@@ -972,6 +972,7 @@ SONGS_IMAGES = {'sg_play': ('play:filled', WHITE, 14, 16), 'sg_shuffle': ('shuff
                 'sg_trash': ('trash', (0xFF, 0x6B, 0x6B), 16, 16), 'sg_tick': ('+check', WHITE, 14, 14),
                 'wt_qr': ('qr-code', (0xAA, 0xAA, 0xAA), 14, 14),   # the Wi-Fi Transfer page's Show / Hide QR Code pill (tools/pod_ui.py cards_qrpill): the label's grey
                 'pod_ic_vslist': ('list', WHITE, None, 20), 'pod_ic_vsgrid': ('layout-grid', WHITE, None, 20), 'pod_ic_vssearch': ('search', WHITE, None, 20), 'pod_ic_vsselect': ('T:circle-check', WHITE, None, 20),
+                'pod_ic_vsalbums': ('disc-3', WHITE, None, 20), 'pod_ic_vssongs': ('music', WHITE, None, 20),   # a genre's, Hi-Res's and Recently Added's "..." card (patch/lvsongs.c): Albums, Songs
                 'pod_ic_vsartist': ('mic-vocal', WHITE, None, 20), 'pod_ic_vsalbumartist': ('user-star', WHITE, None, 20),
                 'pod_ic_vsrefresh': ('refresh-cw', WHITE, None, 20), 'pod_ic_vsserver': ('server', WHITE, None, 20),   # the Subsonic root's "..." card (patch/ndroot.c): Sync Now, Server Settings
                 'pod_ic_vsdownload': ('download', WHITE, None, 20),   # the Subsonic album page's "..." card (patch/lvalbum.c): Download Album

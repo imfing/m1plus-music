@@ -23,6 +23,7 @@
 #include "lift.h"
 #include "keyboard.h"
 #include "plmeta.h"
+#include "sorttags.h"
 #include "songs.h"
 
 /* The text of a record: its title, else its file name. */
@@ -53,6 +54,74 @@ void songs_reverse(void *list) {
         void *a = deque_at(list, i), *b = deque_at(list, n - 1 - i);
         memcpy(tmp, a, REC_SIZE), memcpy(a, b, REC_SIZE), memcpy(b, tmp, REC_SIZE);
     }
+}
+
+/* The songs being sorted, their name keys (Title: one a song; else the artist's, then the album's) and the order. */
+static void **sg_rec __attribute__((section(".scratch")));
+static const char **sg_key __attribute__((section(".scratch")));
+static int sg_by __attribute__((section(".scratch"))), sg_rev __attribute__((section(".scratch")));
+
+static const char *sg_text(const void *ctx, unsigned i) {
+    void *const *rec = (void *const *)ctx;
+    if (sg_by == SONGS_BY_TITLE) return sg_name(rec[i]);
+    return i & 1 ? st_album(cc_str(rec[i / 2], REC_ALBUM)) : st_person(cc_str(rec[i / 2], REC_ARTIST));
+}
+
+/* Names a and b by their keys, one that is not there last in either direction. */
+static int sg_names(const char *a, const char *b, int rev) {
+    int d;
+    if (!*a || !*b) return !*a - !*b;
+    d = cc_key_cmp(a, b);
+    return rev ? -d : d;
+}
+
+static int sg_cmp(unsigned a, unsigned b) {
+    void *ra = sg_rec[a], *rb = sg_rec[b];
+    int d;
+    if (sg_by == SONGS_BY_TITLE)
+        d = sg_names(sg_key[a], sg_key[b], sg_rev);
+    else {
+        d = sg_by == SONGS_BY_ARTIST ? sg_names(sg_key[2 * a], sg_key[2 * b], sg_rev) : 0;
+        if (!d) d = sg_names(sg_key[2 * a + 1], sg_key[2 * b + 1], sg_by == SONGS_BY_ALBUM && sg_rev);
+        if (!d) d = cc_nocase(cc_str(ra, REC_ALBUM), cc_str(rb, REC_ALBUM)); /* ("Wall" and "The Wall") */
+        if (!d) d = I(ra, REC_DISC) - I(rb, REC_DISC);
+        if (!d) d = I(ra, REC_TRACK) - I(rb, REC_TRACK);
+    }
+    return d ? d : a < b ? -1 : a > b;
+}
+
+void songs_sort(void *list, int by, int rev) {
+    unsigned n = list ? deque_size(list) : 0, i, *v;
+    char tmp[REC_SIZE];
+    if (n < 2) return;
+    v = calloc(n, sizeof *v);
+    sg_rec = calloc(n, sizeof *sg_rec);
+    sg_key = (const char **)0;
+    sg_by = by, sg_rev = rev;
+    if (v && sg_rec) {
+        for (i = 0; i < n; ++i) v[i] = i, sg_rec[i] = deque_at(list, i);
+        if (by != SONGS_BY_TITLE) st_begin();
+        sg_key = cc_name_keys(by == SONGS_BY_TITLE ? n : 2 * n, sg_text, sg_rec);
+    }
+    if (sg_key) {
+        cc_heapsort(v, n, sg_cmp);
+        for (i = 0; i < n; ++i) { /* place i gets record v[i], a cycle at a time; a place that is done names itself */
+            unsigned at = i;
+            if (v[i] == i) continue;
+            memcpy(tmp, sg_rec[i], REC_SIZE);
+            while (v[at] != i) {
+                unsigned from = v[at];
+                memcpy(sg_rec[at], sg_rec[from], REC_SIZE);
+                v[at] = at, at = from;
+            }
+            memcpy(sg_rec[at], tmp, REC_SIZE);
+            v[at] = at;
+        }
+    }
+    free(v);
+    free(sg_rec);
+    free((void *)sg_key);
+    sg_rec = (void **)0, sg_key = (const char **)0;
 }
 
 /* What a genre's stock row tap leaves in the browsing record (@0x53784c): classinfo[0] = 0xff09, the name (0x80 bytes, cut as snprintf cuts it) at + 0x30d, the byte + 0xc. */
@@ -151,11 +220,9 @@ int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(
                int flipped) {
     int r;
     songs_classinfo(l);
-    if (l->split ||
-        l->gsplit) { /* a split's songs are the queue as they are (patch/songops.c so_play_own); the stock genre query on a split name finds nothing */
-        so_play_own(list, at, how, open);
-        return 0;
-    }
+    if (l->split || l->gsplit ||
+        l->own) /* a split's songs and a list the page has sorted are the queue as they are (patch/songops.c so_play_own); the stock genre query on a split name finds nothing */
+        return so_play_own(list, at, how, open);
     r = so_play_dir(l->cls, list, at, how, open, flipped);
     if (r == 0 && l->cls == CLASS_PLAYLIST_SONGS) plm_played(l->pl_id, l->name); /* (nothing started: no Last Played) */
     return r;
@@ -381,7 +448,8 @@ static int gs_split_next
 
 /* The page of a local list (patch/lvsongs.c); home: the tile whose stock page opens where it cannot, or -1. */
 static int sg_open(int cls, int pl_id, const char *key, const char *name, int home) {
-    songs_list_t l = {cls, pl_id, sg_split_next, gs_split_next, name, (const unsigned char *)CLASSINFO, (void *)0, 0};
+    songs_list_t l = {cls, pl_id, sg_split_next, gs_split_next, name, (const unsigned char *)CLASSINFO, (void *)0,
+                      0,   0};
     int r = lvsongs_open(&l, key);
     sg_split_next = gs_split_next = 0;
     return r && home >= 0 ? pod_home_open(home) : r;

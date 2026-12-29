@@ -4,17 +4,15 @@
 `patch/setfiles.c`.
 The Albums view of the Recently Added list.
 
-The Recently Added list ([songs](songs.md#the-other-lists), class `0xf009`) has **Albums** and **Songs** rows in
-its "..." card, and no other list does. The page stays the Songs page and switches in place.
+The Recently Added list ([songs](songs.md#the-other-lists), class `0xf009`) has the two views of
+[songs](songs.md#albums-and-songs). What is its own: which albums it shows, and one order, newest first.
 
 ## What the user sees
 
 - **Songs view** (default): the page as usual.
-- **Album view:** a 2-column [Albums](albums.md) grid, newest first, with no Select, pills or song count. A tap
-  opens the album page; a long press opens the album sheet ([pins](pins.md) "Album long press and song pins").
-  With no albums it says "No albums".
-- The choice is kept in `/mnt/data/m1plus/recently-added-view` (`RECENTADD_VIEW_FILE`; `1` is albums, anything
-  else songs).
+- **Albums view:** Grid or List, with no order rows, headings or rail.
+- The choice is kept in `/mnt/data/m1plus/recently-added-view` (`RECENTADD_VIEW_FILE`), in the format of the other
+  views; its two order characters are not used.
 
 ## Data
 
@@ -22,9 +20,7 @@ its "..." card, and no other list does. The page stays the Songs page and switch
   at 100 songs and would give too few albums. `songs_recent_albums` sets `sort_flag` 3, runs
   `loadLocalClassList(0xf001)` and restores the flag at once, so the library's order is untouched.
 - **Grouping:** each song resolves to the library album row of its album name (NOCASE), so a compilation is one
-  tile; a song with no album is skipped. The first `SONGS_RV_MAX` distinct albums become tiles.
-- The query replaces `*pdeq_showlist`, so the album view copies row numbers and never depends on the stock list.
-  Going back to Songs reads class `0xf009` again.
+  item; a song with no album is skipped. The first `SONGS_RV_MAX` distinct albums become items.
 
 ## Recently Added dates (`patch/filetime.c`, payload hook 19)
 

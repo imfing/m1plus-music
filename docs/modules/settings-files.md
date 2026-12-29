@@ -9,8 +9,8 @@ What the mod persists on flash and card, the Settings Files and Cache pages, and
 - Switches and pickers save before they update their image or check; a failed save changes neither. Reading
   settings never writes them.
 - `set_read(path, default)` (`patch/home.c`) reads every one-character file: the character of a file that is
-  exactly `x` or `x\n`, else the default. `home-menu`, `pulldown-tiles`, `search-history` and `m1plus-start`
-  have their own parsers.
+  exactly `x` or `x\n`, else the default. `home-menu`, `pulldown-tiles`, `search-history`, `m1plus-start` and the
+  Songs page's view records have their own parsers.
 - Feature settings live in `/mnt/data/m1plus/` (`SET_DIR`). `home_write_atomic` makes the folder when missing
   and fsyncs it after the rename.
 - The boot guard's files stay directly in `/mnt/data/` (`m1plus-start`, `m1plus-run`, `m1plus-bad`,
@@ -87,7 +87,7 @@ anything other than the listed values.
 | `pulldown-tiles` | Control Center | [pulldown](pulldown.md#tiles-hide-show-and-reorder) |
 | `radio-recent` | Recent stations | `.m3u` of up to 10, newest first ([radio](radio.md)) |
 | `radio-view` | Radio view | `1` grid; else list |
-| `recently-added-view` | Recently Added view | `1` albums grid; else songs ([recent-albums](recent-albums.md)) |
+| `recently-added-view`, `genre-view`, `hi-res-view` | Recently Added / Genre / Hi-Res view | five characters, such as `1g210` ([songs](songs.md#albums-and-songs)) |
 | `scrobbling` | Scrobbling | `1` on; else off; read once by the first poll ([scrobble](scrobble.md)) |
 | `scrobble-auto` | Auto Upload | `1` on; else off; read once by the first status bar tick |
 | `search-history` | Recent searches | up to 5 UTF-8 lines, newest first; malformed = none ([search](search.md)) |
