@@ -1970,7 +1970,7 @@
  * LSH_SUB_CY and the difference on LSH_DELTA_CY. The chart (pod_lschart, LSC_H): a BHC_W x LSC_H card bitmap (BHC_R corners) blitted at x BHC_X; "Daily average" and its value centred on LSC_TOP_CY, one bar a day from LSC_PY0 down to
  * LSC_PY0 + LSC_PH (a week LSC_WBAR wide LSC_WPITCH apart, radius LSC_WR; a month LSC_MBAR, LSC_MPITCH, LSC_MR; the bars centred in the card), the tallest the period's most heard day, a day without a listen a LSC_STUB px stub; the day labels
  * centred under their bars on LSC_LAB_CY. A held touch on a week's card picks a bar by x alone (the nearest: each owns its pitch, the gap split round it). A Most Played row (pod_lsrow<k>, LSR_H): its BHC_W x LSR_H slice of the card (corners where it is the first or last row shown), the LSR_ART px art at LSR_ART_X, LSR_ART_Y in the card (radius
- * LSR_ART_R; the artist's a circle), a hairline from LSR_HAIR_X in the card on its last px row unless it is the last row shown; the kind and the name from x LSR_TEXT_X centred on LSR_KIND_CY and LSR_NAME_CY, the time ending at LSR_TIME_R. */
+ * LSR_ART_R; the artist's a circle), a hairline from LSR_HAIR_X in the card on its last px row unless it is the last row shown; the kind and the name from x LSR_TEXT_X centred on LSR_KIND_CY and LSR_NAME_CY, the time ending at LSR_TIME_R on the row's middle, level with the chevron. */
 #define LSH_H 208
 #define LSH_SEG_H 36
 #define LSH_STEP_Y 40

@@ -156,6 +156,15 @@ def rank_tests(ctx):
     m.point('up', 160, 80); m.settle()
     off = m.call(PSYMS['lvst_off'], count=100000)
     expect(off > 100, f'dashboard scrolls down to Most Played ({off})')
+    # Each row's figure is level with its chevron
+    shown = m.frame()
+    def middle(x0, x1, top):
+        ys = [y for y in range(top + 8, top + O['LSR_H'] - 4) for x in range(x0, x1) if shown[(y * L.W + x) * 4 + 1] > 90]
+        return (min(ys) + max(ys)) / 2 if ys else -1
+    for k in range(3):
+        top = 50 + 446 - off + k * O['LSR_H']
+        val, chev = middle(250, O['LSR_TIME_R'], top), middle(O['LIST_CHEV_X'], O['LIST_CHEV_X'] + 10, top)
+        expect(val > 0 and chev > 0 and abs(val - chev) <= 3, f'Most Played row {k}: figure level with the chevron ({val} vs {chev})')
     # Row 0 (Top Song) screen y = 50 + 446 - off + 32
     ry = 50 + 446 - off + 32
     m.thread = None

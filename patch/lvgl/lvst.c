@@ -342,7 +342,7 @@ static void put_dash(lv_layer_t *l, int oy) {
                                  LV_TEXT_ALIGN_LEFT, 1);
                 if (m->row_val[kind] && *m->row_val[kind]) {
                     vw = lvu_text_w(m->row_val[kind], 15);
-                    lvu_put_text(l, m->row_val[kind], LSR_TIME_R - vw - 4, ry + LSR_NAME_CY - 10, vw + 4, 20, 15,
+                    lvu_put_text(l, m->row_val[kind], LSR_TIME_R - vw - 4, ry + LSR_H / 2 - 10, vw + 4, 20, 15,
                                  lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
                 }
                 if (m->row_name[kind]) {
