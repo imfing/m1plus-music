@@ -22,6 +22,8 @@ stock's dialog opens when ours cannot. The hardware volume keys have their own H
   the window in front, stock's call runs.
 - **Writes:** keys, buttons and the bar go through `lvs_vol_set` (`patch/lvset.c`), not stock's dialog code.
   It applies Max Volume off Bluetooth and syncs the headset on Bluetooth. A drag saves only when it ends.
+- **Keys:** the page hears the hardware volume keys before stock does, so `lvs_on_key` applies the gates of stock's
+  dialog itself: `ROTATEMODE` swaps the keys, and Button Lock (Volume or Both) holds them while the screen is off.
 - The page polls (`LVSET_POLL_MS`), so a volume change made elsewhere shows.
 
 ## Key HUD

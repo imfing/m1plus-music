@@ -313,6 +313,30 @@ def control_tests(ctx):
     expect(m.word(G_VOLUME) == 80, f'Volume + button respects max_volume=80 ({m.word(G_VOLUME)})')
     m.destroy()
 
+    # 4b. The hardware volume keys keep the two gates of stock's dialog (0x47ed90): Screen Rotation swaps the keys, and Button Lock
+    # holds them while the screen is off (mode 1 volume, 3 both; 2 locks the other keys only)
+    UP, DOWN, STOP = O['KEY_VOL_UP'], O['KEY_VOL_DOWN'], 0xb
+    for rot, lit, lock, mode, key, want in (
+            (0, 1, 0, 1, UP, 36), (0, 1, 0, 1, DOWN, 34), (1, 1, 0, 1, UP, 34), (1, 1, 0, 1, DOWN, 36),
+            (0, 1, 1, 1, UP, 36), (0, 0, 0, 1, UP, 36), (0, 0, 1, 2, UP, 36), (1, 0, 1, 2, UP, 34),
+            (0, 0, 1, 1, UP, 35), (0, 0, 1, 3, DOWN, 35), (1, 0, 1, 1, UP, 35)):
+        m = LVSET()
+        m.open_idx(P.VOLUME_PAGE_INDEX)
+        m.setword(D['ROTATEMODE'][0], rot)
+        m.setword(D['KEY_LOCK_MODE'][0], mode)
+        m.u.mem_write(D['KEY_LOCK_FLAG'][0], bytes([lock]))
+        m.u.mem_write(D['BACKLIGHT_STATUS'][0], bytes([lit]))
+        ev = m.alloc(0x40)
+        m.setword(ev + O['EV_KEY'], key)
+        kfn, kcx = m.bound[(L.WIN, O['EVT_KEY_UP'])]
+        m.ops = []
+        ret = m.call(kfn, a0=kcx, a1=ev, count=2000000)
+        vols = [c for c in m.ops if c[0] in ('set_devicevolume', 'write_int_config')]
+        done = [] if want == 35 else [('set_devicevolume', want), ('write_int_config', want, 'PLAYSET', 'VOLUME')]
+        expect(m.word(G_VOLUME) == want and vols == done and ret == (STOP if done else 0) and m.word(ev + O['EV_KEY']) == key,
+               f'volume key {key:#x}, rotation {rot}, lit {lit}, lock {lock} mode {mode}: 35 -> {want} ({m.word(G_VOLUME)}, {ret}, {vols})')
+        m.destroy()
+
     # 5. Channel Balance stepper (+ button at right of stepper card: compact navbar y = 60 + 54..90 -> y=132, x=280)
     m = LVSET()
     r, _ = m.open_idx(P.PSBAL_PAGE_INDEX)

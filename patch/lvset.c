@@ -519,14 +519,18 @@ static void lvs_pop(void) {
     lvc_reload(&lvs_s.m, lvs_s.stack[lvs_s.sp - 1].off, -1);
 }
 
-/* Hardware key handler (Volume keys on Volume page; media key filter on Wi-Fi Transfer) */
+/* Hardware key handler (Volume keys on Volume page; media key filter on Wi-Fi Transfer). The window hears a volume key before
+ * on_wm_keyup_fun, so the page applies stock's gates itself, as the volume dialog's handler 0x47ed90 does: Button Lock while the
+ * screen is off (every mode but 2, the other keys), then the ROTATEMODE swap. The event is left as it came.
+ */
 static int lvs_on_key(void *ctx, void *e) {
     int p = lvs_cur_page(), key;
     if (ctx != lvs_s.win || !e) return RET_OK;
     key = *(int *)((char *)e + EV_KEY);
     if (p == POD_WIFITRANSFER_PAGE) return (unsigned)(key - 0xd5) < 3 ? RET_STOP : RET_OK;
-    if (p == POD_VOLUME_PAGE && (key == 0xdc || key == 0xdd)) {
-        int cur = lvs_vol_get(), up = (key == 0xdc);
+    if (p == POD_VOLUME_PAGE && (key == KEY_VOL_UP || key == KEY_VOL_DOWN)) {
+        int cur = lvs_vol_get(), lock = kp_lock(), up = (key == KEY_VOL_UP) != (*(volatile int *)ROTATEMODE == 1);
+        if (lock && lock != 2 && !m1_screen_lit()) return RET_OK;
         if ((up && cur < 100) || (!up && cur > 0)) {
             lvs_vol_set(cur + (up ? 1 : -1), 1, up ? BSY_RA_UP : BSY_RA_DOWN);
             ++lvs_s.m.rev;
