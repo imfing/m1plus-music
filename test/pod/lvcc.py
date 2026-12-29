@@ -1505,4 +1505,271 @@ def theme_auto_tests(ctx):
     m.destroy(); expect(not m.bitmaps, 'and nothing is left')
 
 
-SECTIONS = [open_dismiss_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_toggle_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_home_tests, theme_lists_tests, theme_player_tests, theme_kept_tests, theme_backdrop_tests, theme_deferred_tests, theme_auto_tests, page2_media_tests, regression_tests]
+def player_over_tests(ctx):
+    """Now Playing opened from a page is a layer over it: that page's own tile takes the layer away, it does not stay under it."""
+    expect = ctx.expect
+    top = lambda m: m.word(PSYMS['lvh'] + 4)
+    LVEQ = sibling('lvpeq')
+
+    def tile(m, order, hold):
+        """The first tile of Control Center over the page in front, up to the page it asks for."""
+        m.fs[PD_FILE] = order
+        under = cc_over(m); win = m.top_main
+        m.point('down', *TILE_XY[0]); m.tick(36 if hold else 3); m.point('up', *TILE_XY[0]); m.tick(4)
+        m.call(PSYMS['lvh_on_destroy'], a0=win, a1=0, count=20000000)
+        m.window = m.top_main = under
+        m.tick(4); m.calls = []
+        fn = PSYMS['lvcc_defer_cb']
+        assert any(f == fn for f, _ms in m.timers) and m.call(fn, a0=0, count=BIG) != O['RET_REPEAT']
+
+    def covered(m):
+        """Now Playing over the page in front; the page's window and its picture."""
+        page, win = m.frame(), top(m)
+        assert m.call(PSYMS['lvh_player'], count=BIG) == 1
+        m.tick(40); m.settle()
+        assert m.up() == 1 and m.frame() != page
+        return win, page
+
+    differ = lambda a, b: sum(a[i:i + 4] != b[i:i + 4] for i in range(0, len(a), 4))
+    for what, make, open_it, order, hold in (
+            ('Equalizer', LVEQ.LVPEQ, 'lvpeq_open', b'a1234567\n', 0),
+            ('Wi-Fi', LVCC, 'lvwifi_open', b'01234567\n', 1),
+            ('Bluetooth', LVCC, 'lvbt_open', b'10234567\n', 1)):
+        m = under_cc(make())
+        m.handlers[pod.FUNCTIONS['btStopSearch'][2]] = 'player_timer_clear'   # (nothing to do here)
+        assert m.call(PSYMS[open_it], count=BIG) == 0
+        m.tick(40); m.settle(); win, page = covered(m)
+        tile(m, order, hold); m.tick(40); m.settle()
+        expect(top(m) == win and m.up() == 0 and differ(m.frame(), page) < 320 * 450 // 50,
+               f'{what}: its tile shows the page again, not the player (up={m.up()}, {differ(m.frame(), page)} pixels differ)')
+        m.destroy()
+        expect(not m.bitmaps, f'{what}: no pictures left behind ({m.bitmaps})')
+
+    m = under_cc(LVEQ.LVPEQ()); m.open_hub(); hub = m.frame(); m.tap_at(160, 156); m.settle()
+    covered(m); tile(m, b'a1234567\n', 0)
+    way, ev = [], m.alloc(0x40); m.setword(ev + O['EVENT_PAINT_CANVAS'], 0x1234)
+    for _ in range(12):
+        m.tick(); m.calls = []; m.call(PSYMS['lvh_on_paint'], a0=top(m), a1=ev, count=100000)
+        way.append(sum(c[0] == 'canvas_draw_image' for c in m.calls))
+    expect(way == [1] * 12, f'the player closes, no page slides with it ({way})')
+    m.tick(40); m.settle()
+    expect(m.view() == LVEQ.LVEQ_HUB and m.up() == 0 and differ(m.frame(), hub) < 320 * 450 // 50, f'from Presets under the player: the first page ({m.view()}, up={m.up()})')
+
+    # a page over the player: it closes, and the player under it with it; from Presets the first page too
+    def shown(m, win):
+        """What the paint of that window draws: its pictures, or the plain ground."""
+        m.calls = []; m.fills.clear(); m.call(PSYMS['lvh_on_paint'], a0=win, a1=ev, count=100000)
+        return [c[1] for c in m.calls if c[0] == 'canvas_draw_image'] or ['plain'] * bool(m.fills)
+
+    def radio(m):
+        """Radio in a window of its own over the page in front."""
+        over = m.alloc(0x80)
+        m.u.mem_write(over, bytes(0x80)); m.setword(over + 8, 320); m.setword(over + 12, 450)
+        m.windows['m1plus_lvgl'] = over
+        assert m.call(PSYMS['lvradio_open'], count=BIG) == 0
+        m.window = m.top_main = over; m.tick(40); m.settle()
+        return over
+
+    for presets in (0, 1):
+        if presets: m.tap_at(160, 156); m.settle()
+        eq, _ = covered(m); np = m.word(PSYMS['lvh'] + 12); over = radio(m); rd = m.word(PSYMS['lvh'] + 12)
+        m.children[m.wm] = [eq, over]; m.types[eq] = m.types[over] = 'window'
+        r = m.call(PSYMS['pod_open_peq'], count=BIG)
+        expect(r == 0 and ('window_close', over) in m.calls, 'the Equalizer under another page: that one closes')
+        got = shown(m, eq); expect(got == [rd], f'until it is gone its picture stays, not the player\'s ({got}, {np}, {rd})')
+        m.call(PSYMS['lvh_on_destroy'], a0=over, a1=0, count=20000000); m.window = m.top_main = eq
+        got = shown(m, eq); expect(got == [rd], f'nor before the page wakes ({got})')
+        m.tick(60); m.settle()
+        expect(top(m) == eq and m.up() == 0 and m.view() == LVEQ.LVEQ_HUB and differ(m.frame(), hub) < 320 * 450 // 50,
+               f'and the Equalizer\'s first page shows, not the player (from Presets {presets}, view {m.view()}, up={m.up()}, {differ(m.frame(), hub)} pixels differ)')
+
+    # two pages over it: the one between never shows the player either
+    eq, _ = covered(m); over = radio(m); last = m.alloc(0x80)
+    m.u.mem_write(last, bytes(0x80)); m.setword(last + 8, 320); m.setword(last + 12, 450)
+    m.windows['m1plus_lvgl'] = last
+    assert m.call(PSYMS['lvextras_open'], count=BIG) == 0
+    m.window = m.top_main = last; m.tick(40); m.settle()
+    m.children[m.wm] = [eq, over, last]; m.types[last] = 'window'
+    assert m.call(PSYMS['pod_open_peq'], count=BIG) == 0
+    m.call(PSYMS['lvh_on_destroy'], a0=last, a1=0, count=20000000)
+    got = shown(m, eq); expect(got == ['plain'], f'the last one gone, the next asleep: plain ({got})')
+    m.call(PSYMS['lvh_on_destroy'], a0=over, a1=0, count=20000000); m.window = m.top_main = eq
+    m.tick(60); m.settle()
+    expect(m.up() == 0 and differ(m.frame(), hub) < 320 * 450 // 50, 'then the Equalizer')
+    m.destroy()
+    expect(not m.bitmaps, f'no pictures left behind ({m.bitmaps})')
+
+    # a stock page over the player: Control Center over that one put LVGL away, so the page is asleep under it
+    m = under_cc(LVEQ.LVPEQ()); m.open_hub(); m.tap_at(160, 156); m.settle(); eq, _ = covered(m); np = m.frame()
+    stock = 0x23000000; m.top_main = stock; m.tick(2)
+    tile(m, b'a1234567\n', 0)
+    expect(m.up() == 0 and m.frame() != np, 'the Equalizer under a stock page: the player and its picture go at once')
+    m.window = m.top_main = eq; m.tick(60); m.settle()
+    expect(m.view() == LVEQ.LVEQ_HUB and differ(m.frame(), hub) < 320 * 450 // 50, f'and its first page shows ({m.view()})')
+    m.destroy()
+
+    # the same without Control Center: the page sleeps awake, and opens its first page as it comes to the front
+    m = under_cc(LVEQ.LVPEQ()); m.open_hub(); m.tap_at(160, 156); m.settle(); eq = top(m); m.top_main = stock; m.tick(2)
+    assert m.call(PSYMS['pod_open_peq'], count=BIG) == 0
+    m.top_main = eq; m.tick(60); m.settle()
+    expect(m.view() == LVEQ.LVEQ_HUB and differ(m.frame(), hub) < 320 * 450 // 50, f'from a stock page: the first page ({m.view()})')
+    m.destroy()
+
+    # Settings, found by the page asked for (lvh_uncover_match): the same, from its own page and from one inside it
+    LVSET = sibling('lvset'); PG = LVSET.P
+    ask = lambda m: m.call(PSYMS['lvset_open_rooted'], a0=PG.SETTINGS_PAGE_INDEX, count=BIG)
+    near = lambda m, page: differ(m.frame(), page) < 320 * 450 // 50
+    for inside in (0, 1):
+        m = under_cc(LVSET.LVSET(net=1)); m.open_idx(PG.SETTINGS_PAGE_INDEX); m.tick(40); m.settle(); home = m.frame()
+        ev = m.alloc(0x40); m.setword(ev + O['EVENT_PAINT_CANVAS'], 0x1234)
+
+        def cover(m):
+            if inside:
+                m.tap_at(150, 258); m.tick(40); m.settle()
+                assert m.active() == PG.HOMESET_PAGE_INDEX
+            return covered(m)[0]
+
+        what = f'Settings (from a page inside it: {inside})'
+        win = cover(m); np = m.word(PSYMS['lvh'] + 12); over = radio(m); rd = m.word(PSYMS['lvh'] + 12)
+        m.children[m.wm] = [win, over]; m.types[win] = m.types[over] = 'window'; m.calls = []
+        expect(ask(m) == 0 and ('window_close', over) in m.calls, f'{what} under another page: that one closes')
+        got = shown(m, win); expect(got == [rd], f'{what}: until it is gone its picture stays, not the player\'s ({got}, {np}, {rd})')
+        m.call(PSYMS['lvh_on_destroy'], a0=over, a1=0, count=20000000); m.window = m.top_main = win
+        got = shown(m, win); expect(got == [rd], f'{what}: nor before it wakes ({got})')
+        m.tick(60); m.settle()
+        expect(m.up() == 0 and m.active() == PG.SETTINGS_PAGE_INDEX and near(m, home), f'{what}: then its page ({m.active()}, up={m.up()}, {differ(m.frame(), home)} pixels differ)')
+
+        win = cover(m); expect(ask(m) == 0, f'{what} in front'); m.tick(60); m.settle()
+        expect(m.up() == 0 and m.active() == PG.SETTINGS_PAGE_INDEX and near(m, home), f'{what} in front: the player closes ({m.active()}, up={m.up()}, {differ(m.frame(), home)} pixels differ)')
+
+        win = cover(m); m.top_main = stock; m.tick(2)
+        assert ask(m) == 0
+        m.window = m.top_main = win; m.tick(60); m.settle()
+        expect(m.up() == 0 and m.active() == PG.SETTINGS_PAGE_INDEX and near(m, home), f'{what} under a stock page: its page ({m.active()}, up={m.up()})')
+        m.destroy()
+        expect(not m.bitmaps, f'{what}: no pictures left behind ({m.bitmaps})')
+
+    # Back from that page, not asked for the Equalizer: the player is there as it was
+    m = under_cc(LVEQ.LVPEQ()); m.open_hub(); eq, _ = covered(m); np = m.frame(); over = radio(m)
+    m.call(PSYMS['lvh_on_destroy'], a0=over, a1=0, count=20000000)
+    m.window = m.top_main = eq; m.tick(60); m.settle()
+    expect(m.up() == 1 and differ(m.frame(), np) < 320 * 450 // 50, 'Back over the player leaves it')
+    m.destroy()
+
+
+def asked_tap_tests(ctx):
+    """A page under another is asked for and comes back on its first view: what it showed before is never on the screen again, and no tap lands on a view not seen yet."""
+    expect = ctx.expect
+    LVEQ, LVSET = sibling('lvpeq'), sibling('lvset'); PG = LVSET.P
+
+    def over(m, fn, *a):
+        """Another page in a window of its own over the page in front; both windows."""
+        win, w = m.word(PSYMS['lvh'] + 4), m.alloc(0x80)
+        m.u.mem_write(w, bytes(0x80)); m.setword(w + 8, 320); m.setword(w + 12, 450)
+        m.windows['m1plus_lvgl'] = w
+        assert m.call(PSYMS[fn], **{f'a{i}': v for i, v in enumerate(a)}, count=BIG) == 0
+        m.window = m.top_main = w; m.tick(40); m.settle()
+        m.children[m.wm] = [win, w]; m.types[win] = m.types[w] = 'window'
+        return win, w
+
+    def back(m, win, w):
+        m.call(PSYMS['lvh_on_destroy'], a0=w, a1=0, count=20000000); m.window = m.top_main = win
+
+    def tap(m, y, after, held=3):
+        m.tick(after); m.point('down', 160, y); m.tick(held); m.point('up', 160, y); m.tick(60); m.settle()
+
+    def drawn(m, win, ev):
+        m.calls = []; m.fills.clear(); m.call(PSYMS['lvh_on_paint'], a0=win, a1=ev, count=100000)
+        return [c[1] for c in m.calls if c[0] == 'canvas_draw_image']
+
+    m = under_cc(LVEQ.LVPEQ()); m.open_hub()
+    ev = m.alloc(0x40); m.setword(ev + O['EVENT_PAINT_CANVAS'], 0x1234)
+    for player in (0, 1):
+        for after, held in ((0, 1), (0, 3), (1, 3), (4, 3), (8, 3)):
+            m.tap_at(160, 156); m.settle(); assert m.view() == LVEQ.LVEQ_LIB
+            if player: assert m.call(PSYMS['lvh_player'], count=BIG) == 1; m.tick(40); m.settle()
+            old = m.word(PSYMS['lvh'] + 12); win, w = over(m, 'lvset_open_rooted', PG.SETTINGS_PAGE_INDEX)
+            assert m.call(PSYMS['pod_open_peq'], count=BIG) == 0
+            got = drawn(m, win, ev); expect(got and old not in got, f'the Equalizer asked for, player {player}: Presets are not drawn before the other page is gone ({got}, {old})')
+            back(m, win, w); got = drawn(m, win, ev); expect(old not in got, f'nor after ({got}, {old})')
+            tap(m, 86, after, held)
+            expect(m.eq_flag() == 0 and m.view() == LVEQ.LVEQ_HUB, f'a tap {after} frames into its return, player {player}: nothing is switched (flag {m.eq_flag()}, view {m.view()})')
+    m.tap_at(160, 86); m.tick(14)
+    expect(m.eq_flag() == 1, 'once it stands, the switch takes a tap'); m.tap_at(160, 86); m.tick(14)
+    # asked for while it is in front, then left on Presets under another page: Back returns to them
+    assert m.call(PSYMS['pod_open_peq'], count=BIG) == 0 and m.call(PSYMS['lvpeq_open'], count=BIG) == 0
+    m.tick(20); m.settle(); m.tap_at(160, 156); m.settle(); win, w = over(m, 'lvset_open_rooted', PG.SETTINGS_PAGE_INDEX)
+    back(m, win, w); m.tick(60); m.settle()
+    expect(m.view() == LVEQ.LVEQ_LIB, f'Back leaves the view that was there ({m.view()})')
+    assert m.call(PSYMS['lvpeq_open'], count=BIG) == 0; m.tick(40); m.settle()
+    expect(m.view() == LVEQ.LVEQ_HUB, f'asked for in front: the first view ({m.view()})')
+    # already on its first view: it slides back, and a tap counts once it is there under the finger
+    for after, counts in ((0, 0), (1, 0), (3, 0), (10, 0), (12, 1)):
+        win, w = over(m, 'lvset_open_rooted', PG.SETTINGS_PAGE_INDEX); flag = m.eq_flag()
+        assert m.call(PSYMS['pod_open_peq'], count=BIG) == 0
+        back(m, win, w); tap(m, 86, after)
+        expect((m.eq_flag() != flag) == counts, f'it slides back, a tap after {after} frames: {counts} ({flag}, {m.eq_flag()})')
+    m.u.mem_write(LVEQ.EQ_FLAG, b'\0')
+    # asked for while its Presets are in front: they slide away in the same window
+    for after, counts in ((0, 0), (1, 0), (2, 0), (4, 0), (12, 1)):
+        m.tap_at(160, 156); m.settle(); m.tick(40); assert m.view() == LVEQ.LVEQ_LIB; flag = m.eq_flag()
+        assert m.call(PSYMS['pod_open_peq'], count=BIG) == 0
+        tap(m, 86, after)
+        expect(m.view() == LVEQ.LVEQ_HUB and (m.eq_flag() != flag) == counts, f'from Presets in front, a tap after {after} frames: {counts} (view {m.view()}, {flag}, {m.eq_flag()})')
+    m.u.mem_write(LVEQ.EQ_FLAG, b'\0')
+    # its Presets slide in: the row under the finger is not theirs yet
+    for after in (0, 2):
+        m.tap_at(160, 156); seen = m.view(); m.tick(after) if after else None
+        assert seen == LVEQ.LVEQ_LIB
+        m.point('down', 160, 86); m.tick(3); m.point('up', 160, 86); m.tick(60); m.settle()
+        expect(m.view() == LVEQ.LVEQ_LIB, f'Presets slide in, a tap after {after} frames more opens nothing ({m.view()})')
+        assert m.call(PSYMS['lvpeq_open'], count=BIG) == 0; m.tick(40); m.settle()
+    m.destroy()
+
+    # the Equalizer opened for the first time, over Settings; AWTK's touches, then the panel's own events
+    class Panel(LVEQ.LVPEQ):
+        report, touch, waits = L.LVP.report, L.LVP.play, L.LVP.waits
+
+        def __init__(self):
+            super().__init__()
+            self.fs[L.PANEL], self.fs[L.SYNC] = b'', b'1\n'; self.setword(self.widgets['lv_view'] + 4, 30); self.sync, self.seen = set(), []
+
+    class Brush(Panel): pass
+
+    class Rest(Panel): pass
+
+    def press(m, y, after):
+        if make is Brush:   # one frame and no release as it slides, then a tap whose first frame keeps the pressure
+            m.tick(after); m.touch([(0, y + 30)], None, x=160, wait=400); return m.touch([(0, y + 30)], 73, x=160, wait=60, held=True)
+        if make is Rest:   # a finger that came down as it slid and rests there is no new one when it stirs
+            return m.touch([(0, y + 30), (12, y + 30), (400, y + 31)], 440, x=160, wait=60)
+        if not isinstance(m, Panel): return tap(m, y, after)
+        m.tick(after); m.touch([(0, y + 30), (12, y + 30), (24, y + 30)], 36, x=160, wait=40); m.tick(60); m.settle()
+
+    for make, after, counts in ((LVEQ.LVPEQ, 0, 0), (LVEQ.LVPEQ, 1, 0), (LVEQ.LVPEQ, 3, 0), (LVEQ.LVPEQ, 13, 0), (LVEQ.LVPEQ, 15, 1), (Panel, 0, 0), (Panel, 2, 0), (Panel, 20, 1), (Brush, 0, 1), (Brush, 2, 1), (Rest, 0, 0)):
+        m = under_cc(make()); assert m.call(PSYMS['lvset_open_rooted'], a0=PG.SETTINGS_PAGE_INDEX, count=BIG) == 0
+        m.tick(40); m.settle(); w = m.alloc(0x80)
+        m.u.mem_write(w, bytes(0x80)); m.setword(w + 8, 320); m.setword(w + 12, 450); m.windows['m1plus_lvgl'] = w
+        assert m.call(PSYMS['pod_open_peq'], count=BIG) == 0
+        m.window = m.top_main = w; press(m, 86, after)
+        expect(m.view() == LVEQ.LVEQ_HUB and m.eq_flag() == counts, f'the Equalizer slides in ({make.__name__}), a tap after {after} frames: {counts} (view {m.view()}, flag {m.eq_flag()})')
+        m.destroy()
+
+    m = under_cc(LVSET.LVSET(net=1)); m.open_idx(PG.SETTINGS_PAGE_INDEX); m.tick(40); m.settle()
+    ev = m.alloc(0x40); m.setword(ev + O['EVENT_PAINT_CANVAS'], 0x1234)
+    for after in (0, 4):
+        m.tap_at(150, 258); m.tick(40); m.settle(); assert m.active() == PG.HOMESET_PAGE_INDEX
+        old = m.word(PSYMS['lvh'] + 12); win, w = over(m, 'lvradio_open')
+        assert m.call(PSYMS['lvset_open_rooted'], a0=PG.SETTINGS_PAGE_INDEX, count=BIG) == 0
+        got = drawn(m, win, ev); expect(got and old not in got, f'Settings asked for: the page inside it is not drawn ({got}, {old})')
+        back(m, win, w); tap(m, 258, after)
+        expect(m.active() == PG.SETTINGS_PAGE_INDEX, f'Settings, a tap {after} frames into its return opens nothing ({m.active()})')
+    for after in (0, 2):
+        m.tap_at(150, 258); m.tick(40); m.settle(); assert m.active() == PG.HOMESET_PAGE_INDEX
+        assert m.call(PSYMS['lvset_open_rooted'], a0=PG.SETTINGS_PAGE_INDEX, count=BIG) == 0
+        tap(m, 258, after)
+        expect(m.active() == PG.SETTINGS_PAGE_INDEX, f'Settings from the page inside it, a tap after {after} frames opens nothing ({m.active()})')
+    m.destroy()
+
+
+SECTIONS = [open_dismiss_tests, player_over_tests, asked_tap_tests, over_stock_tests, early_pull_tests, tile_bright_tests, theme_toggle_tests, theme_bar_tests, theme_tile_tests, theme_stack_tests, theme_home_tests, theme_lists_tests, theme_player_tests, theme_kept_tests, theme_backdrop_tests, theme_deferred_tests, theme_auto_tests, page2_media_tests, regression_tests]

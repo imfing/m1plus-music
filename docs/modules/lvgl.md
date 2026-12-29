@@ -88,12 +88,14 @@ Lists, touch, scrolling, select mode, menus and the server lists: [LVGL lists](l
   `wake` defaults to ready. `LVH_PARK_INTERNAL` keeps its edge gesture and `LVH_PARK_BLOCKED` refuses coverage.
   Only after the new window opens, or when rebuilding the view for a new appearance, does `suspend` save
   view state and release resources. `lvh_sleep` keeps the page's data and frame for a return.
-- Pages with `lvh_page.data`/`size` can stack (`lvh_swap` saves each instance). Singletons (including manual `lvh_open_fullscreen`) use `m1_uncover` to close windows above a live target top-first; Idle Display does not unwind.
+- Pages with `lvh_page.data`/`size` can stack (`lvh_swap`). Opening a live singleton again closes what is above
+  it (`m1_uncover`; not Idle Display) and the player on it (`lvh_bare`).
 - `lvh_paint_two` composites two finished frames. The new page slides in from the right and the old
   one moves a third as far. Closing reverses the slide from its current position. `lvh.leaving` keeps
-  the departing frame until stock's idle teardown.
+  the departing frame until stock ends it.
 - On return, `lvh_awake` restarts LVGL. `wake` restores the model and position before `front`.
-- A tap during the slide waits (`lvh_nap`) and is given to LVGL after its first frame.
+- During a slide a contact counts on Back, or where the page is near its place (`lvh_shows`). A tap waits
+  for LVGL (`lvh_nap`).
 - With panel events and another LVGL page below, a right drag from the left `LVH_EDGE` px pulls the page away.
   A fast release or travel past one third commits. Taps and scrolls reach the page.
 - Home closes the windows in any order; each one that waits frees its own data.

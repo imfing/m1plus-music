@@ -168,6 +168,7 @@ static struct {
     /* AutoEq search & download */
     lvk_cfg kb;
     int woke, was_kb_shown;
+    int to_hub; /* asked for while another page was over it: the first page as it comes back */
     int ae_quiet; /* the output switched since the download was asked for: it is kept, and does not play */
     char ae_typed[LVEQ_AE_QMAX], ae_prev[LVEQ_AE_QMAX];
     char ae_term[LVEQ_AE_TERMS][LVEQ_AE_TERM];
@@ -2200,7 +2201,11 @@ static int lveq_work(void) {
 }
 
 static void lveq_front(void) {
-    int v = lveq_cur();
+    int v;
+    if (lveq.to_hub) /* (a stock page was over it: it never slept) */
+        while (lveq.sp > 1) lveq_pop();
+    lveq.to_hub = 0;
+    v = lveq_cur();
     if (lveq.woke) {
         lveq.woke = 0;
         if (v == LVEQ_NAME)
@@ -2238,7 +2243,11 @@ static void lveq_sleep(void) {
 }
 
 static void lveq_wake(void) {
-    int v = lveq_cur();
+    int v;
+    if (lveq.to_hub) /* (LVGL is down: nothing to slide) */
+        while (lveq.sp > 1) lveq_leave_view(lveq_cur()), --lveq.sp;
+    lveq.to_hub = 0;
+    v = lveq_cur();
     lveq.woke = 1;
     lveq_sync_model();
     if (v == LVEQ_NAME || v == LVEQ_AUTOEQ) {
@@ -2285,12 +2294,20 @@ static const lvh_page lveq_page = {
     .player = 1,
 };
 
+static int lveq_again(void *data, int ctx) {
+    (void)data, (void)ctx;
+    lveq.to_hub = 1;
+    return lveq.sp > 1 ? 2 : 1;
+}
+
 int lvpeq_open(void) {
-    if (lveq.win && m1_is_top(lveq.win)) {
+    int m = lvh_uncover_match(&lveq_page, lveq_again, 0);
+    if (!m) return lvh_open(&lveq_page);
+    if (m == 2 && m1_is_top(lveq.win)) {
+        lveq.to_hub = 0;
         while (lveq.sp > 1) lveq_pop();
-        return 0;
     }
-    return lvh_open(&lveq_page);
+    return 0;
 }
 
 int lvpeq_active_view(void) { return lveq.win && m1_is_top(lveq.win) ? lveq_cur() : -1; }

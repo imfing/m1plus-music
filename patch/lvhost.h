@@ -41,7 +41,8 @@ int lvh_open_overlay(const lvh_page *page); /* floating overlay: no horizontal s
 int lvh_open_fullscreen(const lvh_page *page); /* 320 x 480 without the status bar */
 int lvh_home(const lvh_page *page, void *win); /* over the widgets of Home's window: 0, or -1 and nothing changed */
 int lvh_uncover_match(const lvh_page *page, int (*match)(void *data, int ctx),
-                      int ctx); /* uncover topmost matching open instance: 2 front awake, 1 waking/parked, 0 none */
+                      int ctx); /* uncover topmost matching open instance: 2 front awake, 1 waking/parked, 0 none;
+                                 * match: 0 no, 1 yes, 2 yes and it comes back on another view than it left */
 void lvh_on_sleep(void (*fn)(void)); /* optional hook fired when this page is actually covered (never speculative) */
 void lvh_back(void); /* closes the front LVGL page without flashing the one under it */
 void lvh_after_modal(void); /* drops stale touches after a synchronous modal dialog closes */

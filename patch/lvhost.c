@@ -36,6 +36,8 @@
 #define LVH_EDGE 18 /* a contact that begins this near to the left edge can pull the page away */
 #define LVH_EDGE_SLOP 8
 #define LVH_NAP_SLOP 10
+#define LVH_BACK_W 52
+#define LVH_STANDS 12 /* px: a page that slides takes a finger this near its place; under half a key's pitch */
 
 /* The panel, read beside AWTK (stock's reader takes no EVIOCGRAB): tslib's dejitter averages four samples and its pthres
  * drops the first one, which the driver reports with pressure 1 and 0 in one frame (docs/modules/lvgl.md). */
@@ -83,6 +85,7 @@ static struct {
     int bar_px_on, bar_px_auto, bar_px_bound, bar_dim;
     const unsigned *seed; /* overlay frame-0 pixels copied into lvh.bitmap at open */
     int asleep; /* in front again, LVGL not started yet: the last frame shows */
+    int blind; /* it comes back as another view than its frame's: no touch counts until that one shows */
     int leaving; /* its window is closed; stock ends it from an idle, after a paint of the one under it, perhaps */
     struct {
         int on, tap, x, y;
@@ -141,6 +144,7 @@ static struct {
         unsigned opened, bar_said, over_bar, look, drawn; /* drawn: the look its bitmap has (lvh_under_relight) */
         int direct, bar_px_on, over_bar_on, sheet, full;
         int morph_on, morph_x, morph_y, morph_side, morph_w, morph_h;
+        int bare; /* it was asked for itself, and its frame is not what it comes back as (lvh_bare) */
         void *own, *over; /* the page's data while it is open again above; its album's and its player's */
     } under[LVH_UNDER];
     int n;
@@ -357,6 +361,17 @@ static int lvh_near(const int *p) { /* the contact is a tap still */
     return m1_abs(p[0] - lvh.nap.x) < LVH_NAP_SLOP && m1_abs(p[1] - lvh.nap.y) < LVH_NAP_SLOP;
 }
 
+/* The page in front is what shows at p, and it stands there but for a few px: a contact that begins on the page that goes,
+ * or on a control far from the place it is drawn at yet, is nobody's. Back is at the same place on every page but Home
+ * and always counts. (3: the finger holds the slide.) */
+static int lvh_shows(const int *p) {
+    int vert = lvh.slide.vert != 0, size = vert ? LVU_H : LVU_W, edge = size * (1024 - lvh.slide.at) / 1024;
+    if (!lvh.slide.on || lvh.slide.on == 3) return 1;
+    if (!lvh.page->lost && p[0] < LVH_BACK_W && p[1] < LVU_NAV_H) return 1;
+    if (lvh.slide.ghost && !lvh.slide.push) return p[vert] < edge && (vert || (size - edge) / 3 <= LVH_STANDS);
+    return p[vert] >= edge && edge <= LVH_STANDS;
+}
+
 static void lvh_contact(int kind, unsigned ms) {
     int p[2] = {lvh.x, lvh.y};
     if (disp_rotate()) p[0] = LVU_W - 1 - p[0], p[1] = LVU_FS_H - 1 - p[1];
@@ -366,6 +381,10 @@ static void lvh_contact(int kind, unsigned ms) {
         ++lvh.others;
         lvh.nap.on = lvp_over(), lvh.nap.x = p[0], lvh.nap.y = p[1];
         if (!lvh.nap.on) lvh.contact = LVH_OTHER;
+        return;
+    }
+    if (kind == LVU_DOWN && !lvh_shows(p)) {
+        lvh.contact = LVH_OTHER;
         return;
     }
     if (lvh.nap.on) { /* ... a page's that is there too: a tap is its own, a pull the Control Center's */
@@ -458,6 +477,8 @@ static void lvh_panel(int keep) {
     if (lvh.contact == LVH_FIRST && (int)(now - lvh.first) > LVH_LONE_MS) {
         lvh_contact(LVU_UP, lvh.first + 12);
         lvh.contact = LVH_UP;
+    } else if (lvh.contact == LVH_OTHER && !lvh.pressed && (int)(now - lvh.last_ev) > LVH_LONE_MS) {
+        lvh.contact = LVH_UP; /* another's of one frame: the next contact is not the rest of it */
     } else if (keep && lvh.contact == LVH_ON && (int)(now - lvh.last_ev) >= LVH_STUCK_MS) {
         int abs[6] = {0};
         lvh.last_ev = now;
@@ -1108,7 +1129,7 @@ static void lvh_slide_local(int dir) {
         lvh.slide.ledge_at = 0;
         lvh.slide.ledge = 0;
         lvh_lstack_pop();
-        if (from <= 0) {
+        if (from <= 0 || lvp_on()) { /* (under Now Playing, which has a way out of its own) */
             lvh_ghost_drop();
             lvh.slide.on = 0, lvh.slide.push = 0;
             widget_invalidate_force(lvh.view, (void *)0);
@@ -1512,7 +1533,7 @@ static void lvh_sleep(void *over, int overlay) {
         if (lvh.bar_px_on && lvh.bar_px_auto && lvh.bar_src) lvh_bar_px_set(lvh.bar_src, lvh.bar_gen, 0, 1);
     }
     lvt_shut(lvh.win);
-    lvhs.under[i].own = (void *)0, lvhs.under[i].over = over;
+    lvhs.under[i].own = (void *)0, lvhs.under[i].over = over, lvhs.under[i].bare = 0;
     lvh_park(i, overlay);
     ++lvhs.turn;
 }
@@ -1538,10 +1559,12 @@ static void lvh_fill_paper(void *bmp) {
 /* The nearest page under is in front again; ghost: the frame of the one that was over it, which goes from `at`; bar: the
  * status bar's colour on the screen. */
 static void lvh_wake(void *ghost, int at, int from_overlay, int from_sheet, int was_direct, unsigned bar) {
-    int i = --lvhs.n, stale = lvh_under_stale(i);
+    int i = --lvhs.n, bare = lvhs.under[i].bare;
+    int stale = bare || lvh_under_stale(i);
     lvhs.leave_bar_bmp = (void *)0;
     lvh_whole(i);
     lvh_unpark(i);
+    if (bare) lvp_drop(), lvh.blind = 1;
     if (stale) lvh.said = lvh.over_bar = 0, lvh.over_bar_on = lvh.bar_px_on = lvh.bar_px_auto = 0;
     ++lvhs.turn;
     if ((from_overlay || was_direct) && !lvh.full) {
@@ -1776,6 +1799,10 @@ static int lvh_tick(const void *unused) {
     } else if (lvh.covered) {
         lvh.covered = 0;
         lvh_panel(0); /* drop the tap that just dismissed a dialog or toast */
+    } else if (lvh.blind) {
+        lvh.nap.tap = 0;
+        lvh_panel(0);
+        lvh.blind = lvh.fade.on || lvh.slide.on;
     } else
         lvh_panel(1);
     out = lvu_tick(area);
@@ -1852,10 +1879,13 @@ static int lvh_on_paint(void *ctx, void *e) {
             int ur[4];
             if (ctx != lvhs.under[i].win) continue;
             ur[0] = 0, ur[1] = 0, ur[2] = LVU_W, ur[3] = lvh_under_h(i);
-            if (lvh.leaving && lvh.direct && i == lvhs.n - 1 && !lvh.full && !lvhs.under[i].full)
+            /* Asked for itself, its frame an old view: the one that closes stays until the page fades in. */
+            if (lvhs.under[i].bare && !lvh.asleep && !lvh.full && lvh.bitmap)
+                canvas_draw_image(canvas, lvh.bitmap, r, r);
+            else if (lvh.leaving && lvh.direct && i == lvhs.n - 1 && !lvh.full && !lvhs.under[i].full)
                 lvh_paint_two(canvas, lvh.bitmap, lvh_under_old(i) ? (void *)0 : lvhs.under[i].bitmap, lvh_cover(),
                               lvh.sheet);
-            else if (lvh_under_old(i)) {
+            else if (lvhs.under[i].bare || lvh_under_old(i)) {
                 canvas_set_fill_color(canvas, lvh_rgb(lvh_paper()) | 0xff000000u);
                 canvas_fill_rect(canvas, 0, 0, ur[2], ur[3]);
             } else
@@ -1902,7 +1932,7 @@ static int lvh_on_paint(void *ctx, void *e) {
 static void lvh_nap(void *e) {
     int type = *(int *)e, p[2] = {*(int *)((char *)e + PE_X), *(int *)((char *)e + PE_Y)};
     widget_to_local(lvh.view, p);
-    if (type == EVT_POINTER_DOWN) lvh.nap.on = 1, lvh.nap.tap = 0, lvh.nap.x = p[0], lvh.nap.y = p[1];
+    if (type == EVT_POINTER_DOWN) lvh.nap.on = lvh_shows(p), lvh.nap.tap = 0, lvh.nap.x = p[0], lvh.nap.y = p[1];
     if (!lvh_near(p) || type == EVT_POINTER_ABORT) lvh.nap.on = 0;
     if (type == EVT_POINTER_UP) lvh.nap.tap = lvh.nap.on, lvh.nap.on = 0;
 }
@@ -1910,7 +1940,7 @@ static void lvh_nap(void *e) {
 static int lvh_on_touch(void *ctx, void *e) {
     int type, p[2];
     (void)ctx;
-    if (!e || !lvh.win) return RET_OK;
+    if (!e || !lvh.win || lvh.blind) return RET_OK;
     if (lvh.asleep) {
         lvh_nap(e);
         return RET_OK;
@@ -1928,6 +1958,7 @@ static int lvh_on_touch(void *ctx, void *e) {
         unsigned ms = *(unsigned *)((char *)e + 8);
         if (!ms) ms = time_now_ms();
         if (type == EVT_POINTER_DOWN) {
+            if (!lvh_shows(p)) return RET_OK;
             lvh.down = 1;
             widget_grab(lvh.win, lvh.view); /* the moves and the release come here wherever they go */
             lvu_touch(LVU_DOWN, p[0], p[1], ms);
@@ -2212,6 +2243,17 @@ int lvh_play_queue(void *queue, int idx, int cls) {
     return r;
 }
 
+/* Page i (lvhs.n: the one in front), open already, is asked for itself: Now Playing, a layer over it, goes. moves: it
+ * comes back on another view than the one it left. */
+static void lvh_bare(int i, int moves) {
+    if (i < lvhs.n)
+        lvh_swap_over(i), lvhs.under[i].bare = moves || lvp_on(), lvh_swap_over(i);
+    else if (lvh.asleep && (moves || lvp_on()))
+        lvp_drop(), lvh_fill_paper(lvh.bitmap), lvh.blind = 1;
+    else if (lvp_on())
+        lvn_close();
+}
+
 static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full) {
     void *win, *over = (void *)0, *own = (void *)0;
     int i, direct = 0, same = -1;
@@ -2226,6 +2268,7 @@ static int lvh_open_impl(const lvh_page *page, int overlay, int sheet, int full)
         for (i = 0; i < lvhs.n; ++i)
             if (lvhs.under[i].page == page && !lvhs.under[i].own) same = i;
         if (same >= 0 && !page->data) { /* it is open: what covers it closes */
+            if (page->view != &lvn_view) lvh_bare(same, 0);
             m1_uncover(same < lvhs.n ? lvhs.under[same].win : lvh.win);
             return 0;
         }
@@ -2286,9 +2329,10 @@ int lvh_open_fullscreen(const lvh_page *page) { return lvh_open_impl(page, 0, 0,
 void lvh_on_sleep(void (*fn)(void)) { lvh.sleep_cb = fn; }
 
 int lvh_uncover_match(const lvh_page *page, int (*match)(void *data, int ctx), int ctx) {
-    int i;
+    int i, m;
     if (!page || !match || !lvh.win) return 0;
-    if (lvh.page == page && !lvh.leaving && match(page->data, ctx)) {
+    if (lvh.page == page && !lvh.leaving && (m = match(page->data, ctx)) != 0) {
+        lvh_bare(lvhs.n, m == 2);
         m1_uncover(lvh.win);
         return lvh.asleep ? 1 : 2;
     }
@@ -2296,7 +2340,8 @@ int lvh_uncover_match(const lvh_page *page, int (*match)(void *data, int ctx), i
         void *d;
         if (lvhs.under[i].page != page) continue;
         d = lvhs.under[i].own ? lvhs.under[i].own : page->data;
-        if (match(d, ctx)) {
+        if ((m = match(d, ctx)) != 0) {
+            lvh_bare(i, m == 2);
             m1_uncover(lvhs.under[i].win);
             return 1;
         }

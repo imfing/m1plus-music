@@ -710,7 +710,7 @@ static int lvs_match_page(void *data, int page_index) {
     for (i = s->sp - 1; i >= 0; --i) {
         if (s->stack[i].page == page_index) {
             s->pop_to = page_index + 1;
-            return 1;
+            return i == s->sp - 1 ? 1 : 2;
         }
     }
     return 0;
@@ -721,12 +721,6 @@ static void lvs_apply_pop_to(int reload) {
     if (lvs_s.pop_to <= 0) return;
     target = lvs_s.pop_to - 1;
     lvs_s.pop_to = 0;
-    if (lvp_on()) {
-        if (reload)
-            lvn_close();
-        else
-            lvp_drop();
-    }
     if (lvs_cur_page() == target) return;
     while (lvs_s.sp > 1 && lvs_cur_page() != target) {
         lvs_leave_page(lvs_cur_page());

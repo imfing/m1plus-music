@@ -620,6 +620,11 @@ def albums_panel_tests(ctx):
     expect(m.off() == 0 and not m.moving(), "a pull from the status bar is not the page's")
     m.play([(0, 330), (12, 318), (34, 296), (46, 284)], 70); m.settle()
     expect(m.off() == slow, 'the next contact is')
+    # one frame there and no release, then a tap whose first frame keeps the pressure
+    m = LVP(); m.play([(0, 10)], None, wait=120); m.play([(0, 300)], 73, wait=60, held=True)
+    expect(len(pages(m)) == 1, "nor does a brush of it take the page's next tap")
+    m = LVP(); m.top_main = 0x20001000; m.play([(0, 300)], None, wait=50); m.top_main = WIN; m.tick(5); m.play([(0, 300)], 73, wait=60, held=True)
+    expect(len(pages(m)) == 1, 'or one of another window')
     m = LVP(); m.top_main = 0x20001000; m.play([(0, 330), (12, 300), (34, 250)], 70, wait=50); m.top_main = WIN; m.tick(5)
     expect(m.off() == 0 and not m.moving(), 'nor is one another window had')
     m.top_window = 0x20002000; m.play([(0, 330), (12, 300), (34, 250)], 70, wait=50); m.top_window = 0; m.tick(5)
