@@ -37,12 +37,12 @@ def stops(colors, at, y, h):
     return tuple(a[j] + (b[j] - a[j]) * k // (n - 1 if n > 1 else 1) for j in range(3))
 
 
-def face(s, edge, album='Kind of Blue', artist='Miles Davis', tracks=TRACKS):
-    """The card alone (CW x CH), as ip_paint_card_body: header, edge, white rows, the selection on row 1."""
+def face(s, th, album='Kind of Blue', artist='Miles Davis', tracks=TRACKS):
+    """The card alone (CW x CH), as ip_paint_card_body: header, edge, rows, the selection on row 1."""
     im = Image.new('RGBA', (CW, CH), (255, 255, 255, 255)); d = ImageDraw.Draw(im)
     ly, lh = HDR + 1, CH - HDR - 1
-    d.rectangle((0, 0, CW - 1, HDR), fill=awtk(0xb8976b)); d.rectangle((0, ly, CW - 1, CH - 1), fill=awtk(edge))
-    d.rectangle((1, ly, CW - 2, CH - 1), fill=(255, 255, 255))
+    d.rectangle((0, 0, CW - 1, HDR), fill=awtk(0xb8976b)); d.rectangle((0, ly, CW - 1, CH - 1), fill=th.card_edge)
+    d.rectangle((1, ly, CW - 2, CH - 1), fill=th.card)
     hdr_c = [awtk(v) for v in (0xe4ae5a, 0xebbc6d, 0xf6d196)]
     d.line((1, 1, CW - 2, 1), fill=awtk(0xe8bb74))
     for i in range(2, HDR): d.line((1, i, CW - 2, i), fill=stops(hdr_c, (0, 45, 100), i - 2, HDR - 2))
@@ -56,14 +56,14 @@ def face(s, edge, album='Kind of Blue', artist='Miles Davis', tracks=TRACKS):
             for r in range(h):
                 c = awtk(0xf8dd9a) if r == 0 else awtk(0x814f15) if r == h - 1 else stops(sel_c, (0, 25, 50, 75, 100), r, h)
                 d.line((1, y + r, CW - 2, y + r), fill=c)
-        s.text(im, 10, y + h / 2, t, 18, (255, 255, 255) if i == 1 else (0, 0, 0))
+        s.text(im, 10, y + h / 2, t, 18, (255, 255, 255) if i == 1 else th.fg)
     return im
 
 
-def flip_frame(lib, texs, u, face_img):
+def flip_frame(lib, texs, u, face_img, bg=O['IPCF_BG']):
     """The 3D flip frame at u (0 .. 256) as ipod_cf.c draw_flip_frame asks for it: the face as its texture."""
     cfg = host.CFG(320, FH, 160, O['IPCF_TOP'], O['IPCF_ART'], O['IPCF_EYE'], O['IPCF_X1'], O['IPCF_XS'], O['IPCF_Z1'], O['IPCF_ZS'],
-                   O['IPCF_REFLECT'], 0, O['IPCF_TURN'], O['IPCF_TAIL'], O['IPCF_BG'], 0, O['IPCF_SPREAD'], O['IPCF_DECK_Z'], 0)
+                   O['IPCF_REFLECT'], 0, O['IPCF_TURN'], O['IPCF_TAIL'], bg, 0, O['IPCF_SPREAD'], O['IPCF_DECK_Z'], 0)
     buf = (ctypes.c_uint * (320 * FH))()
     ring = (ctypes.c_void_p * host.RING)(*[ctypes.cast(t, ctypes.c_void_p) for t in texs])
     raw = face_img.convert('RGBA').tobytes()   # r, g, b, a bytes: the little-endian word r | g << 8 | b << 16 | a << 24
@@ -84,14 +84,15 @@ def main():
     work = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(build.ROOT, 'out', 'preview', 'ipod-card.png')
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    s = PI.Side(work, True); th = P.Theme(False)
+    s = PI.Side(work, True)
     with tempfile.TemporaryDirectory() as tmp:
         lib = host.build(tmp)
         texs = [host.texture(rgb) for _, rgb in P.ALBUMS[:host.RING]]
-        new = face(s, 0xd4cec8)
-        rest = flip_frame(lib, texs, 256, new)
-        shots = [('Settled card', screen(s, th, rest, new))]
-        shots += [(f'Flip u={u}', screen(s, th, flip_frame(lib, texs, u, new))) for u in (150, 190, 230)]
+        shots = []
+        for th in (P.Theme(False), P.Theme(True)):
+            bg = th.bg[0] | th.bg[1] << 8 | th.bg[2] << 16; new = face(s, th)
+            shots += [('Settled card', screen(s, th, flip_frame(lib, texs, 256, new, bg), new))]
+            shots += [(f'Flip u={u}', screen(s, th, flip_frame(lib, texs, u, new, bg))) for u in (150, 190)]
     pad, lab = 12, 22
     sheet = Image.new('RGB', (pad + len(shots) * (W + pad), SH + lab + 2 * pad), (0x2A,) * 3); d = ImageDraw.Draw(sheet)
     for i, (t, im) in enumerate(shots):

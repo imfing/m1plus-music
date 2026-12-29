@@ -17,10 +17,10 @@ a Pod-designed level is left out.
 
 Layout, colours and metrics are the `IP_*` constants and `patch/ipod_theme.c`. The constraints behind them:
 
-- **The screen is white in both appearances** (as a real iPod).
+- **Dark is dark throughout:** the case, the wheel and the screen ([Appearance](#appearance)).
 - All text is the device font (Inter Medium); hierarchy is size and colour only. A list never mixes weights:
   the bold face has no CJK, so row titles are regular and Now Playing uses bold only when the whole string is
-  Latin (`ly_latin`). Pod text uses the soft coverage gamma while the page is in front (`tg_soften`,
+  Latin (`ly_latin`). The text gamma goes by the Pod's own screen, not the system's (`tg_soften`,
   [fonts](fonts.md)). Text that does not fit is cut with an ellipsis.
 - The title bar has no clock. The battery is read from stock's `*system_bar` widgets (`ip_battery`), so no new
   stock function is needed.
@@ -38,7 +38,7 @@ appears or goes the cursor stays on the same item.
 ## Now Playing
 
 Placed after Apple's iPod classic screenshot (user guide): the tilted cover with a reflection (`ip_tilt`, one
-bitmap per cover change), text column, queue place, play mode mark and progress bar. The rating row stays empty.
+bitmap per cover or theme change), text column, queue place, play mode mark and progress bar. The rating row stays empty.
 
 - **Never blinks:** while the player changes track it briefly has no time or track, so the last bar, text and
   cover stay for `IP_NP_GONE` looks before `Not Playing` and the placeholder.
@@ -124,8 +124,8 @@ list while it is the one the stock queries last made (`ip_valid`).
 
 ## Settings level
 
-Three rows: Shuffle (Off / Songs), Repeat (Off / One / All), Appearance (Light / Dark). Other settings are
-absent: their setters are not pinned.
+Three rows: Shuffle (Off / Songs), Repeat (Off / One / All), Theme (Light / Dark / System). Other settings
+are absent: their setters are not pinned.
 
 **Shuffle and Repeat are independent**, as the Queue page's two pills ([queue](queue.md)): the Shuffle row
 reads the flag (`pod_shuffle_kind`) and the Repeat row stock's mode (`mclGetPlayMode`), never the combined
@@ -134,9 +134,16 @@ shuffle slider.
 
 ## Appearance
 
-Light is the default. Dark turns only the case behind the wheel and the wheel image (`ipod_wheel_dark`).
-`/mnt/data/m1plus/pod-appearance` holds `0` or `1` (atomic write; missing or malformed is Light; a failed save
-leaves the live appearance).
+Light, the default, is a white screen in a silver case; Dark is white text on black in a black case
+(`ipod_wheel_dark`). System follows the player's Background, Auto included (`pal_light`,
+[accent](accent.md)). The Accent and Tinted do not reach the Pod. `/mnt/data/m1plus/pod-appearance` holds `0` Light,
+`1` Dark or `2` System (atomic write; missing or malformed is Light; a failed save leaves the live theme).
+
+- The colours are in `ip_theme_palette`, except the empty progress track (`ip_bar_grey`) and the shuffle
+  slider's groove (`ip_shuf_strip`). The selection, the battery's fill, the album card's header and the
+  placeholder cover are the same in both.
+- `ip_work` calls `ip_theme_sync`, so a Background change reaches the open Pod. `ip_retheme` renews what was made
+  in the old colours; the track, the view and the lyrics' place stay. Cover Flow compares the background itself.
 
 ## Library artwork
 

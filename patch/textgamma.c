@@ -18,8 +18,10 @@
 #include "textgamma.h"
 
 static const unsigned char tg_lut[256] = TEXT_GAMMA_LUT, tg_soft_lut[256] = TEXT_GAMMA_SOFT_LUT;
-static int tg_soft
-    __attribute__((section(".scratch"))); /* the Pod is in front: masks rasterized now take the soft table */
+static int tg_soft __attribute__((
+    section(".scratch"))); /* the Pod is in front: 1 its screen is white, 2 black; 0 the system decides */
+
+static int tg_is_soft(void) { return tg_soft ? tg_soft == 1 : pal_light(); }
 
 static unsigned tg_u16(const unsigned char *p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
 
@@ -34,7 +36,7 @@ int tg_get_glyph(unsigned char *f, unsigned ch, unsigned size, unsigned char *ou
     data = (unsigned char *)(unsigned long)(tg_u16(out + GLYPH_DATA) | tg_u16(out + GLYPH_DATA + 2) << 16);
     if (!data) return rc;
     n = tg_u16(out + GLYPH_W) * tg_u16(out + GLYPH_H);
-    lut = tg_soft || pal_light() ? tg_soft_lut : tg_lut;
+    lut = tg_is_soft() ? tg_soft_lut : tg_lut;
     for (i = 0; i < n; i++) data[i] = lut[data[i]];
     return rc;
 }
@@ -71,13 +73,11 @@ void tg_apply(void *fm, unsigned char *f) {
     if (wm) widget_invalidate_force(wm, (void *)0);
 }
 
-/* Dark text on white (the Pod or Light Mode) reads heavy at G 1.45, so masks are mapped through TEXT_GAMMA_SOFT_LUT
- * (G 1.15) whenever the Pod is in front or pal_light() is active. Leaving the Pod in Light Mode keeps the soft table.
+/* Dark text on white (the Pod's light screen or Light Mode) reads heavy at G 1.45, so masks are mapped through
+ * TEXT_GAMMA_SOFT_LUT (G 1.15) there. The Pod in front decides by its own screen (1 white, 2 black), else pal_light().
  * The cache key has no gamma, so every effective change empties both AWTK's and LVGL's glyph caches. */
 void tg_soften(int on) {
-    int was = tg_soft || pal_light();
-    on = on != 0;
-    if (on == tg_soft) return;
+    int was = tg_is_soft();
     tg_soft = on;
-    if ((tg_soft || pal_light()) != was) tg_flush();
+    if (tg_is_soft() != was) tg_flush();
 }

@@ -72,7 +72,8 @@ rasterised mask of the default and lyrics fonts is mapped once through a gamma t
 
 - `tg_apply` swaps the font object's get_glyph slot: a cache hit is already mapped, a miss is rasterised by stock and
   mapped in place, so no glyph is mapped twice.
-- Dark text on white (the Pod, Light Mode) reads heavy at the normal gamma, so it takes a softer table. The glyph cache
+- Dark text on white (Light Mode, the Pod's Light screen) reads heavy at the normal gamma, so it takes a softer table.
+  The Pod in front goes by its own screen, not the system's (`tg_soften`: 1 white, 2 black, 0 hands back). The glyph cache
   key has no gamma, so every change empties both AWTK's cache and LVGL's glyph store (`lvu_glyph_clear`).
 - Mono fonts, non-stb fonts, a foreign get_glyph slot and the kill switch leave stock. No hook and no per-paint work.
 

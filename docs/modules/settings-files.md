@@ -78,7 +78,7 @@ anything other than the listed values.
 | `playlists-meta` | Playlist times | text, one line per playlist (id, three times, name); never overwritten when unreadable |
 | `playlists-view` | Playlists view | `0` list; else grid |
 | `podcasts-sort` | Podcast shows order | `0` Latest Episode, `1` Title, `2` Last Refreshed, `a`..`c` reversed; else Latest Episode ([podcasts](podcasts.md)) |
-| `pod-appearance` | Pod Appearance | `1` Dark; else Light |
+| `pod-appearance` | Pod Theme | `1` Dark, `2` System; else Light |
 | `podcast-online-search` | Podcast Discover | `0` off; else on |
 | `podcast-delete-played` | Auto-Delete Played | `1` on; else off |
 | `podcast-directory` | Podcast Directory | `1` Podcast Index; else Apple Podcasts |

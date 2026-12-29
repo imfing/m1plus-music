@@ -119,6 +119,12 @@ def run(ctx):
     rc, pix, _ = draw(m, 0x43)
     expect(emptied and pix == bytes(lut[v] for v in m.glyph_raw[(0x43, 18)]), 'tg_soften(0) empties the cache again and new glyphs take the usual table')
 
+    # 2: the Pod's black screen in front takes the usual table whatever the system says
+    m = font_machine(); m.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'; apply(m); m.calls = []
+    m.call(PSYMS['tg_soften'], a0=2); emptied = ('font_manager_shrink_cache', FM, 0) in m.calls
+    rc, pix, _ = draw(m, 0x46)
+    expect(emptied and pix == bytes(lut[v] for v in m.glyph_raw[(0x46, 18)]), 'tg_soften(2) in Light Mode: the usual table')
+
     # 9. Light Mode uses the soft 1.15 table too; entering/leaving the Pod keeps it; switching back to Dark flushes cache and restores 1.45.
     m = font_machine(); m.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'; apply(m); m.calls = []
     rc, pix, _ = draw(m, 0x44)

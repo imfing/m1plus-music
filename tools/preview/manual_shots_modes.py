@@ -114,7 +114,7 @@ def pod_coverflow(c):
         lib = K.host.build(tmp)
         texs = [(ctypes.c_uint * K.host.TEXELS).from_buffer_copy(PI.sample_cover(rgb, K.host.ART).convert('RGBA').tobytes()) for _, rgb in P.ALBUMS[:K.host.RING]]
         al = M.NOW_ALBUM
-        face = K.face(c.s, 0xd4cec8, al[0], al[1], [t for t, _ in al[5]])
+        face = K.face(c.s, th, al[0], al[1], [t for t, _ in al[5]])
         frame = K.flip_frame(lib, texs, 190, face)
     return P.frame(c.s, th, K.screen(c.s, th, frame), 240).convert('RGB')
 

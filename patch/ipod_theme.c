@@ -1,30 +1,77 @@
 /* Pod-only light/dark appearance. */
+#include "offsets.inc"
 #include "stock.h"
 #include "home.h"
+#include "palette.h"
 #include "ipod_theme.h"
 
-static int dark __attribute__((section(".scratch")));
+static int mode __attribute__((section(".scratch"))); /* the saved choice, IP_THEME_* */
+static int dark __attribute__((section(".scratch"))); /* what is drawn; only load, next and sync change it */
 
-/* Colours are AWTK's low 24 bits: r | g << 8 | b << 16. */
-/* Dark is the case and wheel only, as the black iPod Classic: its screen is the same white screen. */
-#define SCREEN_COLORS \
-    0xffffffu, 0x000000u, 0x666666u, \
-        0x3c3c3cu /* np_text: the artist, album and queue place, a dark grey under the black title (the user's nano photo) */
-#define SCREEN_REST \
-    0xf5f3f2u, 0xddddddu, {0xfdfdfdu, 0xe7e7e7u, 0xd8d8d8u, 0xabababu}, 0x6a6a6au, 0x646363u, \
-        {0x5b5853u, 0x797471u, 0xa6a4a0u}, 0x000000u
-static const struct ip_theme_palette palettes[2] = {{SCREEN_COLORS, 0xcec9c6u, SCREEN_REST},
-                                                    {SCREEN_COLORS, 0x111111u, SCREEN_REST}};
+/* Light, Dark. Colours are AWTK's low 24 bits: r | g << 8 | b << 16. */
+static const struct ip_theme_palette palettes[2] = {
+    {
+        .bg = 0xffffffu,
+        .fg = 0x000000u,
+        .sub = 0x666666u,
+        .np_text = 0x3c3c3cu,
+        .body = 0xcec9c6u,
+        .pane = 0xf5f3f2u,
+        .rule = 0xddddddu,
+        .header = {0xfdfdfdu, 0xe7e7e7u, 0xd8d8d8u, 0xabababu},
+        .header_rule = 0x6a6a6au,
+        .battery_edge = 0x646363u,
+        .battery_empty = {0x5b5853u, 0x797471u, 0xa6a4a0u},
+        .mode = 0x000000u,
+        .card = 0xffffffu,
+        .card_edge = 0xd4cec8u,
+        .value = IP_SEL_BOT,
+        .chosen = IP_SEL_BOT,
+        .glyph = {IP_SEL_TOP, IP_SEL_BOT},
+    },
+    {
+        .bg = 0x000000u,
+        .fg = 0xffffffu,
+        .sub = 0x989898u,
+        .np_text = 0xc4c4c4u,
+        .body = 0x111111u,
+        .pane = 0x1c1c1cu,
+        .rule = 0x2c2c2cu,
+        .header = {0x525252u, 0x3c3c3cu, 0x323232u, 0x1e1e1eu},
+        .header_rule = 0x464646u,
+        .battery_edge = 0xa0a0a0u,
+        .battery_empty = {0x202020u, 0x303030u, 0x404040u},
+        .mode = 0xffffffu,
+        .card = 0x1c1c1cu,
+        .card_edge = 0x484848u,
+        .value = 0xf5b05au,
+        .chosen = 0xfbcb8fu,
+        .glyph = {0xfbcb8fu, 0xee943au},
+    },
+};
 
-void ip_theme_load(void) { dark = set_read(IP_THEME_FILE, 0) == '1'; /* missing and invalid settings are Light */ }
+/* Re-resolves System against the player's Background (Auto included). 1 when what is drawn changed: the caller repaints. */
+int ip_theme_sync(void) {
+    int was = dark;
+    dark = mode == IP_THEME_SYSTEM ? !pal_light() : mode == IP_THEME_DARK;
+    return dark != was;
+}
+
+void ip_theme_load(void) {
+    int c = set_read(IP_THEME_FILE, 0) - '0';
+    mode = c == IP_THEME_DARK || c == IP_THEME_SYSTEM ? c : IP_THEME_LIGHT; /* missing and invalid settings are Light */
+    ip_theme_sync();
+}
+
+int ip_theme_mode(void) { return mode; }
 
 int ip_theme_dark(void) { return dark; }
 
-int ip_theme_toggle(void) {
-    int next = !dark;
-    if (home_set_digit(IP_THEME_FILE, next, 1) < 0) return -1;
-    dark = next;
-    return dark;
+int ip_theme_next(void) {
+    int next = mode == IP_THEME_SYSTEM ? IP_THEME_LIGHT : mode + 1;
+    if (home_set_digit(IP_THEME_FILE, next, IP_THEME_SYSTEM) < 0) return -1;
+    mode = next;
+    return ip_theme_sync();
 }
 
 const struct ip_theme_palette *ip_theme_colors(void) { return &palettes[dark != 0]; }
@@ -41,5 +88,6 @@ void ip_theme_styles(ip_style out[12]) {
     out[3].rgb = p->sub;
     out[6].rgb = out[9].rgb = p->np_text;
     out[7].rgb = p->fg;
-    out[8].rgb = out[10].rgb = 0xd2620cu;
+    out[8].rgb = p->value;
+    out[10].rgb = p->chosen;
 }

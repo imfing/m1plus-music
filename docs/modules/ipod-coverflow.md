@@ -10,7 +10,7 @@ play path. The shelf's numbers are tuned against a photo of an iPod classic.
 
 ## The screen
 
-A white screen (in both Pod appearances) under its own title bar, with the centre cover facing you, turned
+The Pod's screen colour ([theme](ipod.md#appearance)) under its own title bar, with the centre cover facing you, turned
 covers either side with reflections, and the album and artist below. Geometry is `IPCF_*`. Unlike the
 full-screen page it shows seven covers.
 

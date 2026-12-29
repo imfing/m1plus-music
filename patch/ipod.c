@@ -68,7 +68,7 @@ enum {
     K_COMPOSERS,
     K_COMPOSER_ALBUMS
 };
-enum { S_SHUFFLE, S_REPEAT, S_APPEARANCE, S_COUNT };
+enum { S_SHUFFLE, S_REPEAT, S_THEME, S_COUNT };
 /* the iPod classic's default menus (its user guide), less the levels the player has no content for */
 enum { M_COVER, M_PLAYLISTS, M_ARTISTS, M_ALBUMS, M_SONGS, M_GENRES, M_COMPOSERS, M_COUNT };
 enum { ROOT_MUSIC, ROOT_COVER, ROOT_PODCASTS, ROOT_SETTINGS, ROOT_SHUFFLE, ROOT_NOW, ROOT_COUNT };
@@ -78,7 +78,7 @@ static const char *const MAIN_KEYS[ROOT_COUNT] = {"Music",         "Cover Flow",
                                                   "Shuffle Songs", "Now Playing"};
 static const char *const MUSIC_KEYS[M_COUNT] = {"Cover Flow", "Playlists", "Artists",  "Albums",
                                                 "Songs",      "Genres",    "Composers"};
-static const char *const SET_KEYS[S_COUNT] = {"Shuffle", "Repeat", "Appearance"};
+static const char *const SET_KEYS[S_COUNT] = {"Shuffle", "Repeat", "Theme"};
 static const char *const MODE_ICONS[5] = {
     "ipod_mode_shuffle", "ipod_mode_repeat", "ipod_mode_repeat1", "ipod_playing",
     "ipod_shuffle_big"}; /* the play mode marks, the playing track's speaker, the shuffle slider's mark */
@@ -737,6 +737,21 @@ static int ip_server_cover(void *t, char *url, unsigned cap, int *server) {
     return t ? ls_rec_cover(t, url, cap, server) : -1;
 }
 
+/* np_pic from the decoded square cover px, on the theme's screen colour. */
+static void ip_np_tilt(const unsigned *px) {
+    unsigned *d;
+    ip.np_valid = 0;
+    if (!ip.np_pic)
+        ip.np_pic = bitmap_create_ex(IP_NP_ART_W, IP_NP_ART_W + IP_NP_REFLECT, IP_NP_ART_W * 4, BITMAP_RGBA8888);
+    if (!ip.np_pic) return;
+    d = (unsigned *)bitmap_lock_buffer_for_write(ip.np_pic);
+    if (d && bitmap_get_line_length(ip.np_pic) == IP_NP_ART_W * 4) {
+        ip_tilt(px, d);
+        ip.np_valid = 1;
+    }
+    if (d) bitmap_unlock_buffer(ip.np_pic);
+}
+
 /* The Now Playing cover: a server track's own file (never the library's album of the same name; the placeholder until it lands, the settle ticks look again), else the album's cached cover, else the /tmp one. */
 static void ip_cover(void *t, int first) {
     char url[80], tmp[NP_COVER_URL], srv[120];
@@ -771,17 +786,7 @@ static void ip_cover(void *t, int first) {
         for (i = 0; i < IP_ART * IP_ART; ++i) px[i] = ART_GREY;
         cc_decode(ip.win, "ipod_placeholder", 0, IP_ART, 1, px);
     }
-    ip.np_valid = 0;
-    if (!ip.np_pic)
-        ip.np_pic = bitmap_create_ex(IP_NP_ART_W, IP_NP_ART_W + IP_NP_REFLECT, IP_NP_ART_W * 4, BITMAP_RGBA8888);
-    if (ip.np_pic) {
-        unsigned *d = (unsigned *)bitmap_lock_buffer_for_write(ip.np_pic);
-        if (d && bitmap_get_line_length(ip.np_pic) == IP_NP_ART_W * 4) {
-            ip_tilt(px, d);
-            ip.np_valid = 1;
-        }
-        if (d) bitmap_unlock_buffer(ip.np_pic);
-    }
+    ip_np_tilt(px);
     bitmap_unlock_buffer(ip.art);
 }
 
@@ -1536,7 +1541,7 @@ static void ip_battery_glyph(void *canvas, int x, int y) {
 static void ip_play_glyph(void *canvas, int x, int y) {
     int st = mclGetPlayStatus() == 2 ? 1 : mclGetPlayStatus() == 3 ? 2 : 0, r;
     for (r = 0; st && r < 14; ++r) {
-        unsigned c = ip_lerp(IP_SEL_TOP, IP_SEL_BOT, r, 14);
+        unsigned c = ip_lerp(ip_theme_colors()->glyph[0], ip_theme_colors()->glyph[1], r, 14);
         if (st == 1)
             ip_fill(canvas, x + 1, y + r, ((r < 13 - r ? r : 13 - r) + 1) * 10 / 7, 1, c);
         else
@@ -1692,7 +1697,7 @@ static const char *ip_set_value(int row) {
     int kind = pod_shuffle_kind(), mode = mclGetPlayMode();
     if (row == S_SHUFFLE) return TR(!kind ? "Off" : kind == 2 ? "Albums" : "Songs");
     if (row == S_REPEAT) return mode == MODE_REPEAT_ONE ? TR("One") : mode == MODE_REPEAT_ALL ? TR("All") : TR("Off");
-    if (row == S_APPEARANCE) return TR(ip_theme_dark() ? "Dark" : "Light");
+    if (row == S_THEME) return TR(ip_theme_mode() == IP_THEME_SYSTEM ? "System" : ip_theme_dark() ? "Dark" : "Light");
     return (const char *)0;
 }
 
@@ -1808,8 +1813,9 @@ static void ip_paint_list(void *canvas, int kind) {
 
 /* The play mode's mark (stock's one play mode makes shuffle and repeat exclusive): the asset images ipod_mode_shuffle / ipod_mode_repeat / ipod_mode_repeat1 (a heavy white Lucide
  * glyph at 32 px, tools/mod_icons.py). Decoded once on first use, with the box filter down to IP_MODE_PX, into a page-owned bitmap: the glyph is white and the decode is over black, so
- * a pixel's value is its coverage, and the bitmap is that coverage mixed from the screen's colour to the mark's (opaque: the screen is white in both appearances). Paint copies it. */
+ * a pixel's value is its coverage: the bitmap is the mark's colour with that alpha, which paint blends over the screen or the album card. ip_retheme drops them. */
 static void *ip_mode_bitmap(int i) {
+    const struct ip_theme_palette *p = ip_theme_colors();
     unsigned tmp[IP_SHUF_ICON * IP_SHUF_ICON], *px, k, size = i == 3 ? IP_PLAY_PX : i == 4 ? IP_SHUF_ICON : IP_MODE_PX;
     if (ip.mode_bmp[i] || (ip.mode_tried >> i & 1)) return ip.mode_bmp[i];
     ip.mode_tried |= 1 << i;
@@ -1820,10 +1826,8 @@ static void *ip_mode_bitmap(int i) {
     for (
         k = 0; k < size * size;
         ++k) /* the marks in the mark colour; the speaker in the title bar glyph's blue, a row at a time down its gradient */
-        px[k] = 0xff000000u |
-                ip_lerp(ip_theme_colors()->bg,
-                        i == 3 ? ip_lerp(IP_SEL_TOP, IP_SEL_BOT, (int)(k / size), (int)size) : ip_theme_colors()->mode,
-                        (int)(tmp[k] & 255), 256);
+        px[k] =
+            (tmp[k] & 255) << 24 | (i == 3 ? ip_lerp(p->glyph[0], p->glyph[1], (int)(k / size), (int)size) : p->mode);
     bitmap_unlock_buffer(ip.mode_bmp[i]);
     return ip.mode_bmp[i];
 }
@@ -1845,11 +1849,13 @@ static const unsigned ip_bar_blue[IP_NP_BAR_H] = {
     BGR(0x7e97d7u), BGR(0x87abffu), BGR(0x769efau), BGR(0x6e9cf6u), BGR(0x6c9df4u), BGR(0x6ba1f8u), BGR(0x66a3ffu),
     BGR(0x3d89ebu), BGR(0x3698f9u), BGR(0x33a3ffu), BGR(0x37b0ffu), BGR(0x42b4fdu), BGR(0x5cbbffu), BGR(0x5c9ed0u)};
 
-static const unsigned char ip_bar_grey[IP_NP_BAR_H] = {0xe1, 0xfb, 0xff, 0xfa, 0xf6, 0xf4, 0xf0, 0xe8,
-                                                       0xe3, 0xe5, 0xee, 0xf2, 0xed, 0xc5}; /* the empty track's rows */
+/* The empty track's rows, Light then Dark (the same gloss at two thirds of its range). */
+static const unsigned char ip_bar_grey[2][IP_NP_BAR_H] = {
+    {0xe1, 0xfb, 0xff, 0xfa, 0xf6, 0xf4, 0xf0, 0xe8, 0xe3, 0xe5, 0xee, 0xf2, 0xed, 0xc5},
+    {0x3a, 0x4b, 0x4e, 0x4a, 0x48, 0x46, 0x44, 0x3e, 0x3b, 0x3c, 0x42, 0x45, 0x42, 0x27}};
 
 static void ip_bar_row(void *canvas, int x, int y, int i, int fw, int alpha) {
-    unsigned bg = ip_theme_colors()->bg, fill = ip_bar_blue[i], track = ip_bar_grey[i] * 0x010101u;
+    unsigned bg = ip_theme_colors()->bg, fill = ip_bar_blue[i], track = ip_bar_grey[ip_theme_dark()][i] * 0x010101u;
     unsigned rim = ip_lerp(fill, BGR(0x7a96b8u), 77, 257), glint = ip_lerp(fill, 0xd0d0d0u, 102, 257);
     if (alpha < 255)
         track = ip_lerp(bg, track, alpha, 257), fill = ip_lerp(bg, fill, alpha, 257),
@@ -1952,6 +1958,9 @@ static int ip_text_w(void *canvas, const char *utf8) {
  * progress bar's gloss (no outline, soft sides) over the chosen third, gliding there in IP_SHUF_THUMB_MS. The names stay put in one left-aligned 16 px style, the chosen one in the selection blue. */
 static void ip_shuf_strip(void *canvas, int dx) {
     static const char *const names[3] = {"Off", "Songs", "Albums"};
+    /* the groove's first three rows, then its gradient's ends; Light, Dark */
+    static const unsigned char groove[2][5] = {{0xc8, 0xd6, 0xe0, 0xe6, 0xf2}, {0x10, 0x14, 0x18, 0x1c, 0x1c}};
+    const unsigned char *g = groove[ip_theme_dark()];
     int cur = ip_shuf_kind(), y = IP_NP_BAR_Y + IP_NP_BAR_H / 2, slot = IP_SHUF_W / 3, i, r, cx, x0 = IP_SHUF_X + dx,
         top = y - IP_SHUF_H / 2, in, tx, tw = slot;
     unsigned ms = (int)(time_now_ms() - ip.th_t0) < 0 ? 0 : time_now_ms() - ip.th_t0; /* (th_t0 is the start | 1) */
@@ -1971,10 +1980,7 @@ static void ip_shuf_strip(void *canvas, int dx) {
         ip_fill(canvas, x0 + in, top + r, IP_SHUF_W - 2 * in, 1, rim);
         if (r && r < IP_SHUF_H - 1)
             ip_fill(canvas, x0 + in + 1, top + r, IP_SHUF_W - 2 * in - 2, 1,
-                    r == 1   ? 0xc8c8c8u
-                    : r == 2 ? 0xd6d6d6u
-                    : r == 3 ? 0xe0e0e0u
-                             : ip_lerp(0xe6e6e6u, 0xf2f2f2u, r - 4, IP_SHUF_H - 6));
+                    r < 4 ? g[r - 1] * 0x010101u : ip_lerp(g[3] * 0x010101u, g[4] * 0x010101u, r - 4, IP_SHUF_H - 6));
     }
     for (
         r = 0; r < IP_SHUF_H;
@@ -1982,7 +1988,8 @@ static void ip_shuf_strip(void *canvas, int dx) {
         in = r == 0 || r == IP_SHUF_H - 1 ? 2 : r == 1 || r == IP_SHUF_H - 2 ? 1 : 0;
         i = r * IP_NP_BAR_H /
             IP_SHUF_H; /* the progress bar's gloss, row for row: its track's greys with a little of its fill's blue */
-        face = ip_lerp(ip_bar_grey[i] * 0x010101u, ip_bar_blue[i], 24, 256);
+        face = ip_lerp((ip_bar_grey[ip_theme_dark()][i] + (ip_theme_dark() ? 0x1eu : 0u)) * 0x010101u, ip_bar_blue[i],
+                       24, 256); /* (raised over the dark groove) */
         ip_fill(canvas, x0 + tx + in, top + r, tw - 2 * in, 1, ip_lerp(face, BGR(0xa9b1bcu), 128, 256));
         ip_fill(canvas, x0 + tx + in + 1, top + r, tw - 2 * in - 2, 1, face);
     }
@@ -2304,7 +2311,7 @@ static void ip_paint_now(void *canvas) {
 }
 
 /* The floating flipped album card over Cover Flow (K_CF_TRACKS): the card alone, filling its rectangle (IPCF_CARD_*), with
- * sky-blue glossy album + artist header (white text), a 1 px edge, seven crisp white track rows (no scrollbar), blue selection
+ * sky-blue glossy album + artist header (white text), a 1 px edge, seven crisp track rows (no scrollbar), blue selection
  * bar and playing speaker. ip_cf_face lays the same paint into the picture the 3D flip turns. */
 static void ip_paint_card_body(void *canvas) {
     struct lvl *l = ip_top();
@@ -2314,8 +2321,8 @@ static void ip_paint_card_body(void *canvas) {
     int ix = IPCF_CARD_X + 1, iw = IPCF_CARD_W - 2;
     const char *alb = ipcf_album(), *art = ipcf_artist();
     ip_fill(canvas, IPCF_CARD_X, IPCF_CARD_Y, IPCF_CARD_W, IPCF_CARD_HDR + 1, 0xb8976bu);
-    ip_fill(canvas, IPCF_CARD_X, ly, IPCF_CARD_W, lh, 0xd4cec8u);
-    ip_fill(canvas, ix, ly, IPCF_CARD_W - 2, lh, ip_theme_colors()->bg);
+    ip_fill(canvas, IPCF_CARD_X, ly, IPCF_CARD_W, lh, ip_theme_colors()->card_edge);
+    ip_fill(canvas, ix, ly, IPCF_CARD_W - 2, lh, ip_theme_colors()->card);
     { /* iPod classic sky-blue gloss header gradient */
         static const unsigned hdr_c[] = {0xe4ae5au, 0xebbc6du, 0xf6d196u};
         static const unsigned char hdr_at[] = {0, 45, 100};
@@ -2548,7 +2555,7 @@ static void ip_paint_canvas(void *canvas) {
                                         page (Music > Artists) slides in whole, its bar with it */
 }
 
-/* The lower half of the 320 x 480 frame: the iPod body and the click wheel sprite (drawn on open and Appearance toggle). */
+/* The lower half of the 320 x 480 frame: the iPod body and the click wheel sprite (drawn on open and when the theme changes). */
 static void ip_paint_body(void) {
     unsigned body, *f = ip.frame;
     void *w;
@@ -2879,6 +2886,25 @@ static void ip_shuffle_all(void) {
     ip_play((int)pod_rand(n), IP_SHUFFLE);
 }
 
+static void ip_gamma(void) { tg_soften(ip_theme_dark() ? 2 : 1); } /* by the screen (patch/textgamma.c) */
+
+/* What the last theme left behind: the text styles, the case and wheel, and the pictures in its colours (the marks, the tilted cover). Cover Flow compares the background itself. */
+static void ip_retheme(void) {
+    const unsigned *art = ip.art ? (const unsigned *)bitmap_lock_buffer_for_read(ip.art) : (const unsigned *)0;
+    int m;
+    ip.np_valid = 0; /* unreadable cover: drawn flat, not on the old screen colour */
+    if (art) ip_np_tilt(art), bitmap_unlock_buffer(ip.art); /* the same track: its place, view and lyrics stay */
+    ip_render_cancel();
+    ip_theme_styles(ip.sty);
+    ip.np_face = 0;
+    for (m = 0; m < 5; ++m)
+        if (ip.mode_bmp[m]) bitmap_destroy(ip.mode_bmp[m]), ip.mode_bmp[m] = (void *)0;
+    ip.mode_tried = 0;
+    ip_gamma();
+    ip_paint_body();
+    ip_redraw();
+}
+
 /* Centre press on a Settings row: Shuffle flips the flag Off / Songs with the repeat mode kept (it reads Albums when Now Playing's slider chose them; pod_set_shuffle), Repeat cycles stock's mode Off, One, All with
  * the flag kept (pod_set_repeat). The two rows are independent, as the Queue page's two pills. */
 static void ip_settings_select(int row) {
@@ -2889,14 +2915,8 @@ static void ip_settings_select(int row) {
         pod_set_repeat(mode == MODE_REPEAT_ONE   ? MODE_REPEAT_ALL
                        : mode == MODE_REPEAT_ALL ? MODE_ORDER
                                                  : MODE_REPEAT_ONE);
-    else if (row == S_APPEARANCE && ip_theme_toggle() >= 0) {
-        ip_render_cancel();
-        ip_theme_styles(ip.sty);
-        ip.np_face = 0;
-        ip_paint_body();
-        ip.track = ~0u;
-        ip.np_valid = 0;
-    }
+    else if (row == S_THEME && ip_theme_next() > 0)
+        ip_retheme();
     ip_redraw();
 }
 
@@ -3457,6 +3477,7 @@ static int ip_work(void) {
         if (lvh_is_covered()) return 0;
         ip_front();
     }
+    if (ip_theme_sync()) ip_retheme(); /* System: the Background changed, or Auto at 07:00 or 19:00 */
     if (ip.dirty) drew = ip_paint_flush();
     if ((int)(now - ip_next_ms) < 0) return ip_want_ms() < IP_TICK_MS || drew;
     if (!ip_first_done) {
@@ -3489,7 +3510,7 @@ static int ip_on_background(void *ctx, void *e) {
 
 __attribute__((noinline)) static void ip_front(void) {
     ip.fg = 1;
-    tg_soften(1);
+    ip_gamma();
     ip_render_cancel();
     ip_load(); /* another page may have queried (the Playlists a stock page opened, Cover Flow ...): the list is read again */
     if (ip.depth == 0) ip_pane_reset(); /* ... and the main menu has a new random cover */
@@ -3518,7 +3539,7 @@ static void ip_suspend(void) {
 
 static void ip_wake(void) {
     lvpix_give(&ip.lv);
-    tg_soften(1);
+    ip_gamma();
     ip_redraw();
 }
 
@@ -3566,7 +3587,7 @@ static int ip_begin(void *win) {
     ip_first_done = 0;
     ip.ival = IP_TICK_MS;
     ip_next_ms = time_now_ms() + IP_FIRST_MS;
-    tg_soften(1); /* the screen's dark-on-white text in the soft gamma (patch/textgamma.c) */
+    ip_gamma();
     ip.lv.frame = ip.frame, ip.lv.w = IP_W, ip.lv.h = 480, ip.lv.want_move = 1;
     lvpix_give(&ip.lv);
     ip_paint_body();

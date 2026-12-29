@@ -37,7 +37,7 @@ STYLES = ('label_ip_row', 'label_ip_sel', 'label_ip_title', 'label_ip_small', 'l
 MAIN_KEYS = ['Music', 'Cover Flow', 'Podcasts', 'cdrippersettings', 'Shuffle Songs', 'Now Playing']
 MUSIC_KEYS = ['Cover Flow', 'Playlists', 'Artists', 'Albums', 'Songs', 'Genres', 'Composers']
 TRAPS = ('coverflow_open',)
-SET_KEYS = ['Shuffle', 'Repeat', 'Appearance']
+SET_KEYS = ['Shuffle', 'Repeat', 'Theme']
 PANE = (O['IP_PANE_X'], 0, O['IP_PANE_W'], O['IP_SCREEN_H'])
 
 
@@ -61,6 +61,7 @@ class IM(Machine):
         self.window = self.top_main = self.windows['m1plus_lvgl_fs'] = WIN
         self.load_image = 0
         self.fail_projection = False
+        self.fail_read = False   # bitmap_lock_buffer_for_read gives nothing
         self.canvas = PSYMS['ip_cv']
         self.styles, self.origins, self.clip_frames = {}, [], []
         self.img_ox = []   # the canvas origin of each ip_render_image, parallel to blits
@@ -161,9 +162,9 @@ class IM(Machine):
 
     _IP_HOOKS = frozenset((
         'ip_render_measure', 'clock_gettime', 'ly_font', 'timer_modify', 'widget_invalidate_force',
-        'bitmap_create_ex', 'rd_running', 'sba_rec_track', 'sba_rec_cover', 'mclGetPlayStatus',
+        'bitmap_create_ex', 'bitmap_lock_buffer_for_read', 'rd_running', 'sba_rec_track', 'sba_rec_cover', 'mclGetPlayStatus',
         'VOLP_ADD', 'VOLP_DEC', 'VOLP_STOP', 'playpause_quick_click', 'next_quick_click', 'prev_quick_click',
-        'seek_time', 'mclSetSeek', 'get_playtimeandlength', 'loadAlbumdetailList', 'widget_get_prop_str', 'opendir',
+        'seek_time', 'mclSetSeek', 'get_playtimeandlength', 'loadAlbumdetailList', 'widget_get_prop_str', 'opendir', 'image_manager', 'image_manager_unload_all',
     ))
 
     def _hook(self, u, address, size, _):
@@ -179,6 +180,7 @@ class IM(Machine):
         if name == 'clock_gettime':
             self.u.mem_write(a1, struct.pack('<ii', self.clock // 1000, (self.clock % 1000) * 1000000)); ret = 0
         elif name == 'ly_font': ret = getattr(self, 'font', 0)
+        elif name in ('image_manager', 'image_manager_unload_all'): ret = int(name == 'image_manager')   # pal_apply, on a Background change
         elif name == 'timer_modify':
             self.calls.append(('lvh_retime', a1)); ret = 9 if self.timer_modify_fail else 0
             if not ret and self.timers: self.timers[-1] = (self.timers[-1][0], a1)
@@ -186,6 +188,7 @@ class IM(Machine):
             ret = 0
         elif name == 'bitmap_create_ex' and self.fail_projection and (a0, a1) == (O['IP_NP_ART_W'], O['IP_NP_ART_W'] + O['IP_NP_REFLECT']):
             self.calls.append(('bitmap_create_ex', 0)); ret = 0
+        elif name == 'bitmap_lock_buffer_for_read' and self.fail_read: ret = 0
         elif name in TRAPS: self.calls.append((name,)); self.opened.append(name); ret = 0
         elif name == 'rd_running': ret = self.radio
         elif name == 'sba_rec_track':
@@ -1140,7 +1143,7 @@ def now_material_tests(ctx):
     m.mode = 2; m.calls = []
     m.tick()
     expect('widget_invalidate_force' in m.names(), 'a mode change invalidates Now Playing on the existing timer')
-    # the mode marks: the built white glyph images, decoded once into page bitmaps (coverage mixed from white to the mark's colour), drawn at the top right
+    # the mode marks: the built white glyph images, decoded once into page bitmaps (the mark's colour, the coverage as its alpha), drawn at the top right
     MARK = (O['IP_MODE_X'], O['IP_MODE_Y'], O['IP_MODE_PX'], O['IP_MODE_PX'])
     expect(MARK[0] + MARK[2] == 313 and MARK[1] == 26, 'the mark is right aligned at x 313, top y 26')
     def mark(mode):
@@ -1149,8 +1152,8 @@ def now_material_tests(ctx):
         return (m.u.mem_read(m.bitmaps[found[0][0]][0], 4), len(found)) if found else (None, 0)
     for mode, name in ((2, 'ipod_mode_shuffle'), (3, 'ipod_mode_repeat'), (1, 'ipod_mode_repeat1')):
         px, n = mark(mode)
-        want = bytes([255 - cover[name]] * 3 + [255])
-        expect(n == 1 and bytes(px) == want, f'play mode {mode}: its mark is drawn once, 16 px, from {name} (coverage {cover[name]} on white: {px})')
+        want = bytes([0, 0, 0, cover[name]])
+        expect(n == 1 and bytes(px) == want, f'play mode {mode}: its mark is drawn once, 16 px, from {name} (black, alpha {cover[name]}: {px})')
     expect(mark(0) == (None, 0), 'no mark in list play')
     before = len([c for c in m.calls if c[0] == 'bitmap_create_ex'])
     mark(2); mark(2)
@@ -1225,11 +1228,11 @@ def i18n_tests(ctx):
         for k in ('Albums', 'Artists', 'Songs', 'Playlists', 'Now Playing', 'Cover Flow'):
             if w(pod_i18n.tr(loc, k), 16) > O['IP_W'] - 8 - 27 - 8 - 12 - 6 - O['IP_TEXT_X']: over.append((loc, 'title ' + k))
         if w(pod_i18n.tr(loc, 'Not Playing'), 16) > 300: over.append((loc, 'Not Playing'))
-        for k, v in (('Shuffle', ('Off', 'Songs')), ('Repeat', ('Off', 'One', 'All')), ('Appearance', ('Light', 'Dark'))):
+        for k, v in (('Shuffle', ('Off', 'Songs')), ('Repeat', ('Off', 'One', 'All')), ('Theme', ('Light', 'Dark', 'System'))):
             vw = max(w(pod_i18n.tr(loc, x), 16, False) for x in v)
             if w(pod_i18n.tr(loc, k), 18) > O['IP_SPLIT_X'] - 2 * O['IP_TEXT_X'] - min(72, vw) - 12 or vw > 72: over.append((loc, 'row ' + k, w(pod_i18n.tr(loc, k), 18), vw))
     over = sorted(set(over))
-    expect(over == [('ge_DE', 'row Repeat', 92, 46), ('po_PL', 'row Repeat', 74, 68), ('ru_RU', 'Shuffle Songs', 146), ('ru_RU', 'row Appearance', 98, 57), ('ru_RU', 'row Shuffle', 97, 42), ('sp_ES', 'Shuffle Songs', 153), ('sp_ES', 'row Repeat', 52, 81), ('sp_ES', 'row Shuffle', 66, 81)], f'at 18 px (Inter Medium) these labels ellipsize (the 130 px menu box, or the room a Settings value leaves; the rest of the 13 languages fit): {over}')
+    expect(over == [('ge_DE', 'row Repeat', 92, 46), ('po_PL', 'row Repeat', 74, 68), ('ru_RU', 'Shuffle Songs', 146), ('ru_RU', 'row Shuffle', 97, 42), ('sp_ES', 'Shuffle Songs', 153), ('sp_ES', 'row Repeat', 52, 81), ('sp_ES', 'row Shuffle', 66, 81)], f'at 18 px (Inter Medium) these labels ellipsize (the 130 px menu box, or the room a Settings value leaves; the rest of the 13 languages fit): {over}')
     spanish = pod_i18n.tr('sp_ES', 'Shuffle Songs')
     while StbText(font, 18).layout(spanish)[1] > O['IP_SPLIT_X'] - O['IP_TEXT_X'] - 22:
         spanish = spanish[:-2] + '…' if spanish.endswith('…') else spanish[:-1] + '…'
@@ -1751,26 +1754,71 @@ def settings_tests(ctx):
 
 def appearance_tests(ctx):
     expect = ctx.expect
-    path = '/mnt/data/m1plus/pod-appearance'
+    path, bgf = '/mnt/data/m1plus/pod-appearance', '/mnt/data/m1plus/appearance-background'
+    dark = lambda m: m.call(PSYMS['ip_theme_dark'])
+    fg = lambda m: m.word(PSYMS['ip'] + 8 + 4)
+    case = lambda m: m.frame().getpixel((10, 470))[:3]
     m = machine(); m.open(); m.timers = []
-    expect(m.call(PSYMS['ip_theme_dark']) == 0, 'missing Appearance setting defaults to Light')
-    for data in (b'', b'2', b'1junk', b'11', b'1\nextra'):
+    expect(dark(m) == 0, 'missing Theme setting defaults to Light')
+    for data in (b'', b'3', b'1junk', b'11', b'1\nextra'):
         m.fs[path] = data; m.call(PSYMS['ip_theme_load'])
-        expect(m.call(PSYMS['ip_theme_dark']) == 0, f'invalid setting {data!r} defaults to Light')
+        expect(dark(m) == 0, f'invalid setting {data!r} defaults to Light')
+    _, light, _ = m.paint()
+    expect(light[0][0] == 0xffffffff and any(f[0] == 0xfffdfdfd for f in light), 'Light: a white screen, the light header')
     m.turn(0, 3 * STEP_DEG + 5); m.tap(CX, CY)
     m.turn(0, 2 * STEP_DEG + 5); m.tap(CX, CY)
-    expect(m.fs.get(path) == b'1\n' and m.call(PSYMS['ip_theme_dark']) == 1, 'Appearance saves Dark atomically')
-    expect('ipod_wheel_dark' in m.loads, 'the wheel picture switches to Dark')
-    expect(m.word(PSYMS['ip'] + 8 + 4) == 0x000000, 'dark keeps the screen\'s black text: the screen stays white, as the black iPod\'s')
-    expect(m.frame().getpixel((10, 470)) == (0x11, 0x11, 0x11, 255), 'only the case behind the wheel turns dark')
-    _, fills, _ = m.paint()
-    expect(fills[0][0] == 0xffffffff and any(f[0] == 0xfffdfdfd for f in fills), 'the dark screen and the header are the light ones')
+    expect(m.fs.get(path) == b'1\n' and dark(m) == 1, 'Theme saves Dark atomically')
+    expect('ipod_wheel_dark' in m.loads and case(m) == (0x11, 0x11, 0x11), 'the case and the wheel picture switch to Dark')
+    texts, fills, _ = m.paint()
+    expect(fg(m) == 0xffffff and fills[0][0] == 0xff000000 and any(f[0] == 0xff525252 for f in fills) and not any(f[0] == 0xfffdfdfd for f in fills),
+           'the screen too: black, white text, the dark header')
+    expect(m.tr('Dark') in [t for t, _ in texts], 'the row reads Dark')
     m.fire(EVT_DESTROY, WIN); m.open()
-    expect(m.call(PSYMS['ip_theme_dark']) == 1, 'Dark persists across page destruction and reopen')
+    expect(dark(m) == 1, 'Dark persists across page destruction and reopen')
     m.fail.add(('rename', path))
-    expect(m.call(PSYMS['ip_theme_toggle']) == 0xffffffff and m.call(PSYMS['ip_theme_dark']) == 1, 'a failed save preserves the live theme')
-    m.fail.clear(); m.call(PSYMS['ip_theme_toggle'])
-    expect(m.fs[path] == b'0\n', 'Light can be restored')
+    expect(m.call(PSYMS['ip_theme_next']) == 0xffffffff and dark(m) == 1, 'a failed save preserves the live theme')
+    m.fail.clear()
+    expect(m.call(PSYMS['ip_theme_next']) == 0 and m.fs[path] == b'2\n' and dark(m) == 1, 'after Dark comes System: on the Black Background the look stays')
+    expect(m.call(PSYMS['ip_theme_next']) == 1 and m.fs[path] == b'0\n' and dark(m) == 0, 'and Light again after System')
+
+    # System follows the Background while the Pod is open: the whole look changes, Now Playing keeps its track and gets its cover and marks in the new colours
+    m = machine(songs=['Song']); m.fs[path] = b'2\n'; m.fm = 0x24000000
+    m.images['ipod_mode_shuffle'] = (32, 32, bytes((255, 255, 255, 255)) * 1024)
+    m.open(); m.timers = []; m.mode = 2
+    m.play([m.class_lists[O['CLASS_ALL_SONGS']][0]], 0); m.turn(0, STEP_DEG * 5 + 5); m.tap(CX, CY); settle(m); m.tick()
+    MARK = (O['IP_MODE_X'], O['IP_MODE_Y'], O['IP_MODE_PX'], O['IP_MODE_PX'])
+    COVER = (O['IP_NP_ART_X'], O['IP_NP_ART_Y'], O['IP_NP_ART_W'], O['IP_NP_ART_W'] + O['IP_NP_REFLECT'])
+    def look():
+        _, fills, blits = m.paint()
+        first = lambda box: next((m.word(m.bitmaps[b[0]][0]) for b in blits if b[2] == box), None)
+        last = next((m.word(m.bitmaps[b[0]][0] + 4 * (COVER[2] * COVER[3] - 1)) for b in blits if b[2] == COVER), None)
+        return fills[0][0], first(MARK), last
+    expect(dark(m) == 1 and case(m) == (0x11, 0x11, 0x11) and look() == (0xff000000, 0xffffffff, 0xff000000), f'System on Black opens Dark: a white mark, the cover on black ({look()})')
+    m.calls = []
+    m.call(PSYMS['pal_bg_set'], a0=2, count=2000000); m.tick()
+    expect(dark(m) == 0 and case(m) == (0xc6, 0xc9, 0xce) and look() == (0xffffffff, 0xff000000, 0xffffffff), f'the Background turned Light: the open page follows ({look()})')
+    expect(m.fs[path] == b'2\n', 'the saved choice stays System')
+    m.call(PSYMS['pal_bg_set'], a0=0, count=2000000); m.tick()
+    expect(dark(m) == 1 and look() == (0xff000000, 0xffffffff, 0xff000000), f'and back ({look()})')
+    n = len([c for c in m.calls if c[0] == 'bitmap_create_ex']); m.tick(); m.tick()
+    expect(len([c for c in m.calls if c[0] == 'bitmap_create_ex']) == n, 'with no change nothing is made again')
+    boxes = lambda: [b[2] for b in m.paint()[2]]
+    m.fail_read = True; m.call(PSYMS['pal_bg_set'], a0=2, count=2000000); m.tick()
+    b = boxes()
+    expect(dark(m) == 0 and COVER not in b and (*COVER[:3], COVER[2]) in b, f'the cover cannot be read: it is drawn flat, never on the old colour ({b})')
+    m.fail_read = False; m.call(PSYMS['pal_bg_set'], a0=0, count=2000000); m.tick()
+    expect(look() == (0xff000000, 0xffffffff, 0xff000000), f'the next change turns it again ({look()})')
+    m.fire(EVT_DESTROY, WIN)
+    expect(not m.bitmaps, 'destroy frees every picture made for either theme')
+
+    # Dark's light-on-black text takes the usual gamma, over a Light system too
+    m = machine(); m.fm = 0x24000000; m.fs[path] = b'1\n'
+    shrinks = lambda: sum(1 for c in m.calls if c[0] == 'font_manager_shrink_cache')
+    m.open(); a = shrinks(); m.calls = []; m.fire(EVT_DESTROY, WIN); b = shrinks()
+    expect((a, b) == (0, 0), f'Dark on a Black system keeps the usual gamma: nothing is emptied ({(a, b)})')
+    m = machine(); m.fm = 0x24000000; m.fs[path] = b'1\n'; m.fs[bgf] = b'2\n'
+    m.open(); a = shrinks(); m.calls = []; m.fire(EVT_DESTROY, WIN); b = shrinks()
+    expect((a, b) == (1, 1), f'Dark on a Light system leaves the soft gamma and gives it back ({(a, b)})')
 
 
 def transition_tests(ctx):
