@@ -1,6 +1,4 @@
-/* Artist split: the Artists index and an artist's albums and songs when one artist field names several artists (patch/artsplit.h, docs/modules/artists.md "Split index").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Artist split: the Artists index and an artist's albums and songs when one artist field names several artists (patch/artsplit.h, docs/modules/artist-split.md "Split index").
  *
  * Stateless: the index lives only in the Artists page's rows; every answer (an artist's albums, songs, an album's tap) is computed from the library's songs (cc_songs) at that moment,
  * so there is no second copy of the library to go stale. A row's songs are found by splitting each song's artist field with the shared splitter (m1_artist_split) and comparing the

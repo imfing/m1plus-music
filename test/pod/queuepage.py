@@ -171,7 +171,6 @@ def find_collision():
     return None, None
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def helper_tests(ctx):
     """1. Basic headless helpers: qp_text, qp_htext, qp_stream, qp_srv, qp_can_edit, qp_edit_toast, and Queue i18n."""
     expect = ctx.expect
@@ -227,7 +226,6 @@ def helper_tests(ctx):
         expect(set(pod_i18n.TEXT[key]) == set(pod_i18n.LOCALES) and all(pod_i18n.TEXT[key][lc] for lc in pod_i18n.LOCALES) and pod_i18n.TEXT[key]['en_US'] == key, f'"{key}" translated in all 13 languages')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def episode_tests(ctx):
     """2. qp_ep_url: a podcast episode shows its show folder's picture (cover.jpg before folder.jpg), cached per show; oversized/missing/songs return NULL; no album lookup."""
     expect = ctx.expect
@@ -254,7 +252,6 @@ def episode_tests(ctx):
     expect(got == [None, None, f'file://{EP_S}/cover.jpg', None], f'oversized picture, bare show and non-podcast return NULL; valid show returns its cover ({got})')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def book_tests(ctx):
     """3. qp_book_url: an audiobook part shows its book's cover (cover.* / folder.*, else art cache file), cached per book; never looked up as an album."""
     expect = ctx.expect
@@ -293,7 +290,6 @@ def book_tests(ctx):
     expect(u and m.read_cstr(u) == f'file://{AB}/{long}/cover.jpg', f'long book name fits ({m.read_cstr(u) if u else None})')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def collab_tests(ctx):
     """4. qp_key & qp_hkey cover-map resolution: collabs, case folding, quotes, UTF-8, logging, collisions, cap, failures, and folder-playback tag lookup."""
     expect = ctx.expect
@@ -386,7 +382,6 @@ def collab_tests(ctx):
     free_art(m, a)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def cmap_tests(ctx):
     """5. Cover map lazy file checks (cc_cmap_build / cc_cmap_key / cc_cmap_free) and collisions across the cap."""
     expect = ctx.expect
@@ -451,7 +446,6 @@ def cmap_tests(ctx):
     free_art(m, a)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def mode_tests(ctx):
     """6. qp_next_repeat: cycles off -> all -> one -> off, persists via write_int_config, independent of Shuffle flag."""
     expect = ctx.expect
@@ -467,7 +461,6 @@ def mode_tests(ctx):
         expect(seq == [(RA, shuf, True), (RO, shuf, True), (OR, shuf, True), (RA, shuf, True)], f'qp_next_repeat (shuffle={shuf}): cycles all, one, off, all ({seq})')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def clear_tests(ctx):
     """7. Clear (qp_do_clear, pod_clear_upnext, pod_clear_ready), gapless preload, Shuffle order, Next Album drop, libcstl & DLNA refusals and stock pins."""
     expect = ctx.expect
@@ -597,7 +590,6 @@ def clear_tests(ctx):
            'mclSetGaplessMode and gapless globals pinned')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def rowedit_tests(ctx):
     """8. qp_row_act: Play Next, Play After, Remove from Queue, DLNA toast, and Next Album source drop on last removal."""
     expect = ctx.expect
@@ -638,7 +630,6 @@ def rowedit_tests(ctx):
            f'RMQ_REMOVE under DLNA: refused with toast, queue and source untouched ({r}, {toast_of(m)})')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def folder_tests(ctx):
     """9. Folder helpers: qp_fold_row, qp_hshow_row, and qp_folder."""
     expect = ctx.expect
@@ -676,7 +667,6 @@ def folder_tests(ctx):
     expect(m.read_cstr(out) == 'Abbey', f'qp_folder bounded to size-1: {m.read_cstr(out)!r}')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def history_tests(ctx):
     """10. History helpers: qp_hread (filtering current song by path+cue, memory ownership) and qp_hist_play (in-queue jump, DB lookup + upnext_add, CUE match, SQL escaping, not found, refusals)."""
     expect = ctx.expect

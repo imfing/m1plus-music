@@ -1,7 +1,5 @@
 /* LVGL v9.6.1's configuration for the LVGL pages (tools/lvgl.py, docs/modules/lvgl.md). Anything not set here
- * has the default of lv_conf_internal.h.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * has the default of lv_conf_internal.h. */
 #pragma once
 
 /* 32-bit pixels. The page hands LVGL its colours and covers with red in the low byte (lvcore.c lvu_rgb), so the frame

@@ -1,8 +1,6 @@
 /* M1+ Music as Home: the boot guard and the launcher. docs/architecture.md has the design and the
  * recovery plan.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). The crash marker follows q2-pod's design.
- *
  * This is the only payload code that runs at start-up. One stock function is hooked for it,
  * home_page_init (0x5368d4, called once through the navigator's page-init dispatcher when the Home
  * window is created). The hook runs the stock function to completion first, then home_boot():

@@ -1,8 +1,6 @@
 /* Cover tiles: Home's Recently Played and pins (patch/recent.c, patch/pins.c) and a playlist's header on the Songs page
  * (patch/lvsongs.c). The covers are decoded here into bitmaps, one a call; LVGL draws them (lvh_pixels).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  *   tiles    grid_tile_t: a cell's cover, a bitmap made once from the Cover Flow cache file (cc_url; box-reduced by cc_decode) or
  *            the placeholder.
  *   ring     grid_tile: a fixed ring keyed by the user's album number; the least recently used one outside the window the user

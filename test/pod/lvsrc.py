@@ -1,4 +1,4 @@
-"""A server's lists on the pages drawn by LVGL (patch/lvsrc.c and the pages' source branches, docs/modules/lvgl.md "A server's lists") over a scripted lib_src_t: its members are traps.
+"""A server's lists on the pages drawn by LVGL (patch/lvsrc.c and the pages' source branches, docs/modules/lvgl-lists.md "A server's lists") over a scripted lib_src_t: its members are traps.
 Sections: songs, dsd, pages (everything, or `lvsrc/<section>`)."""
 import os, struct
 from PIL import Image

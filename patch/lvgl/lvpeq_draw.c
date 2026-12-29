@@ -2,8 +2,6 @@
  *   - LVC_CUST_PEQGRAPH: the frequency response (20 Hz..20 kHz log grid, translucent fill, anti-aliased polyline), with the preset
  *     alone in grey under it and a mark on one band; the small one has no labels.
  *   - LVC_CUST_FADERS: up to ten vertical faders, one per band (+-12 dB, a drag anywhere in a column).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 
@@ -29,9 +27,7 @@ static unsigned vpeq_grid_col(void) { return lvu_host.light ? 0xE5E5EA : 0x2F2F3
 
 static unsigned vpeq_zero_col(void) { return lvu_host.light ? 0xC7C7CC : 0x48484C; }
 
-/* ---------------------------------------------------------------------------
- * LVC_CUST_PEQGRAPH
- */
+/* LVC_CUST_PEQGRAPH */
 static int vpeq_db_y(float db, int range, int py0, int ph) {
     float half = (float)ph * 0.5f;
     float y0 = (float)py0 + half;
@@ -150,9 +146,7 @@ static void vpeq_graph_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc
     }
 }
 
-/* ---------------------------------------------------------------------------
- * LVC_CUST_FADERS
- */
+/* LVC_CUST_FADERS */
 #define VPEQ_FULL 120 /* tenths of a dB at the end of a track */
 #define VPEQ_COL_MAX 44 /* few bands stand together in the middle */
 #define VPEQ_COL_PAD 10 /* how far beside them a finger still has the first or last */
@@ -368,9 +362,7 @@ void lvc_peq_init(void) {
     lvc_register_custom(LVC_CUST_FADERS, vpeq_faders_draw, vpeq_faders_touch);
 }
 
-/* ---------------------------------------------------------------------------
- * Liquid Glass numeric keypad bottom sheet for Band Frequency / Gain / Q
- */
+/* Liquid Glass numeric keypad bottom sheet for Band Frequency / Gain / Q */
 #define NP_X 8
 #define NP_W (LVU_W - 2 * NP_X) /* 304 */
 #define NP_H 338

@@ -594,8 +594,7 @@ class Page:
         return sum(1 << n for n, x in enumerate(notes) if isinstance(x, Hero) or x.lines > 1 or x.center)
 
 
-# The M1+ Music menu, the Classic iPod main menu adapted to the 320x480 touch screen (q2-pod
-# docs/ipod.md geometry). Nineteen customisable items (the nine menu items, the nine Extras tiles and Settings), then Extras,
+# The M1+ Music menu, the Classic iPod main menu adapted to the 320x480 touch screen. Nineteen customisable items (the nine menu items, the nine Extras tiles and Settings), then Extras,
 # which is always shown, always last and not customisable. The asset holds every row in the default order (an item's id is its row
 # index); patch/menu.c hides the items the user hid (the Extras page lists them unless the user turned them off there) and orders the
 # rest, as the saved list in /mnt/data/m1plus/home-menu says. Shuffle opens the Shuffle page, Artists the payload's
@@ -886,7 +885,7 @@ CACHE_PAGE = Page('m1plus_cache', 'm1plus_cache_page', 'Cache', layout=[
 # The plain list behind the Cache page's No art / Missing rows (patch/covlist.c, docs/modules/homecover.md "Cache page"): the Albums page's asset without its toggle and Cover Flow button, the title set by the payload.
 COVLIST = Page('m1plus_covlist', 'm1plus_covlist_page', 'Missing Covers', kind='covlist')
 
-# Settings > Developer > Tools > Settings Files (patch/setfiles.c, docs/modules/settings.md "Settings Files"): the payload's own files as read when the page opens. The labels are the file names (identifiers, not translated).
+# Settings > Developer > Tools > Settings Files (patch/setfiles.c, docs/modules/settings-files.md): the payload's own files as read when the page opens. The labels are the file names (identifiers, not translated).
 # Only the setting files (ACT_SFDEL) are tappable, while present: a tap deletes the file after a confirm. The guard files and the folder stay ACT_INFO (never deleted).
 SETTING_FILES = ('albums-view', 'albums-cols', 'albums-sort', 'artists-sort', 'genres-sort', 'composers-sort', 'songs-sort-rev', 'folders-sort', 'playlists-sort', 'playlists-meta', 'playlists-view', 'recently-added-view', 'podcasts-sort', 'coverflow-landscape', 'coverflow-volume-keys', 'cassette-theme', 'vinyl-record', 'vinyl-base', 'nowplaying-idle', 'nowplaying-lyrics-size', 'coverflow-start', 'coverflow-slider', 'nowplaying-position', 'nowplaying-shrink', 'nowplaying-awake', 'nowplaying-bar', 'pod-appearance',
                  'appearance-accent', 'appearance-background', 'lockscreen-layout', 'appearance-index-rail', 'appearance-headers', 'home-recent-albums', 'home-daily-mix', 'home-sections', 'home-menu', 'pulldown-tiles', 'keyboard-pinyin', 'keyboard-french', 'keyboard-english', 'keyboard-last', 'podcast-online-search', 'podcast-region', 'podcast-delete-played',
@@ -1103,7 +1102,7 @@ SONGINFO = Page('m1plus_songinfo', 'm1plus_songinfo_page', 'Get Info', kind='son
 # The Tape page (patch/tape.c): a fullscreen window drawn landscape; the payload paints the cassette and takes the touches (opened from Now Playing's More dialog, not from a menu row).
 TAPE = Page('m1plus_tape', 'm1plus_tape_page', 'Cassette Mode', kind='tape')
 
-# The idle lyrics page (patch/idlelyrics.c, docs/modules/idlelyrics.md): a normal window over Now Playing, a header and the lyrics; opened by the Idle Display, not from a menu row.
+# The idle lyrics page (patch/idlelyrics.c, docs/modules/bigcover.md): a normal window over Now Playing, a header and the lyrics; opened by the Idle Display, not from a menu row.
 IDLELYRICS_PAGE = Page('m1plus_idlelyrics', 'm1plus_idlelyrics_page', 'Lyrics', kind='idlelyrics')
 
 # The Vinyl page (patch/vinyl.c): a fullscreen turntable Now Playing page (portrait); the payload paints the record and takes the touches, the text is the page's labels
@@ -1529,7 +1528,7 @@ def peq_items(n):
 PEQ_PAGE = Page('m1plus_peq', 'm1plus_peq_page', 'Equalizer', kind='peq')
 PEQ_PAGE.layout = [PEQ_SWITCH, PEQ_OUTPUT, PEQ_TENBAND_PICK] + [PEQ_PRESET] * PEQ_ROWS + [PEQ_HINT, GAP, PEQ_TENBAND, PEQ_PRESETS, DSD_NOTE]   # the asset: every row, the hint, then the bottom card (the payload hides the hint or the gap before it, whichever the card does not need)
 
-# The Presets page (patch/peqlib.c, docs/modules/peq.md "Presets page"): Download from AutoEq (a card of its own), then a header AutoEq over the stamped files and a header On Card over the
+# The Presets page (patch/peqlib.c, docs/modules/peq.md): Download from AutoEq (a card of its own), then a header AutoEq over the stamped files and a header On Card over the
 # others, each file one 60 px row in a card. The asset has PEQ_ROWS slots for each section (the payload names, shows and sets the card pieces of as many as there are; the headers stay hidden
 # while their section is empty). Rows are numbered in this order, so slot s is row 1 + s: the AutoEq slots first, then the On Card slots.
 PEQLIB_DOWNLOAD = Row('Download from AutoEq', ACT_PEQ_AUTOEQ)
@@ -1547,7 +1546,7 @@ PEQLIB_PAGE = Page('m1plus_peqlib', 'm1plus_peqlib_page', 'Presets', kind='peqli
 AUTOEQ_PAGE = Page('m1plus_autoeq', 'm1plus_autoeq_page', 'AutoEq', kind='autoeq')
 PEQLIB_PAGE.layout = peqlib_items()   # the asset: every slot
 
-# The preset page (patch/peqpage.c, docs/modules/peq.md "Preset page"): a preset's frequency response, its preamp and its bands, read only. A cards page the payload fills (kind 'peqpage', no exported
+# The preset page (patch/peqpage.c, docs/modules/peq.md): a preset's frequency response, its preamp and its bands, read only. A cards page the payload fills (kind 'peqpage', no exported
 # rows): the graph card, the preamp row (a card of its own), a Bands header and PEQ_BANDS band rows in one card (the asset has them all, hidden; the payload names and shows as many as the preset has and sets
 # each shown row's card piece), and the note under the card when the parser skipped lines (hidden otherwise).
 PEQP_ROWS = 64   # patch/peq.h PEQ_BANDS (tools/pod_ui.py asserts it)
@@ -1565,7 +1564,7 @@ def peqp_items(n, skipped=False):
 PEQP_PAGE = Page('m1plus_peqpage', 'm1plus_peqpage_page', 'Equalizer', kind='peqpage')
 PEQP_PAGE.layout = [GRAPH, GAP, PEQP_PREAMP, PEQP_HDR] + [PEQP_BAND] * PEQP_ROWS + [PEQP_NOTE, GAP, PEQP_RENAME, PEQP_DELETE]   # the asset: every band row, the note, then the Rename / Delete card (the payload hides the note or the gap before it, whichever the page does not need)
 
-# The band page (patch/peqband.c, docs/modules/peq.md "Preset editing"): one band of the preset page, opened by a band row: the graph card with a ring on the band, the Peak / Low shelf / High shelf control, a card of three
+# The band page (patch/peqband.c, docs/modules/peq.md): one band of the preset page, opened by a band row: the graph card with a ring on the band, the Peak / Low shelf / High shelf control, a card of three
 # horizontal sliders (Frequency, Gain, Q: a tap on a value types it) and a hint. The navbar has Previous and Next band under the title "Band N". No rows: the payload binds the views by name.
 PEQBAND_HINT = Note('Tap a value to type it exactly.')
 PEQBAND_PAGE = Page('m1plus_peqband', 'm1plus_peqband_page', 'Equalizer', kind='peqband')   # (the title is the payload's: Band N)
@@ -1573,7 +1572,7 @@ PEQBAND_PAGE.layout = [GRAPH, SEGMENT, HSLIDERS, PEQBAND_HINT]
 BAND_SEG_KEYS = ('Peak', 'Low shelf', 'High shelf')   # the control's three labels, in the order of peq_band.type 0 .. 2 (the preset page's keys: the Peak / Low shelf / High shelf forms)
 BAND_ROW_KEYS = ('Frequency', 'Gain', 'Q')            # the sliders' labels (Q is the same everywhere)
 
-# The 10-Band editor (patch/tenband.c, docs/modules/peq.md "10-Band EQ"), opened by the Equalizer page's 10-Band EQ link row: a Curve row card (a grey curve name, the chevron: the Curve page) at the top, the graph card (the preset page's),
+# The 10-Band editor (patch/tenband.c, docs/modules/peq.md), opened by the Equalizer page's 10-Band EQ link row: a Curve row card (a grey curve name, the chevron: the Curve page) at the top, the graph card (the preset page's),
 # the region line's box (REGION), the card of ten sliders (a view the payload paints and handles the touch of), then one card with Preamp (grey "Auto · -5.0 dB" or "-3 dB", the chevron: the Preamp page) and Reset (white, plain). Rows are numbered in this order:
 # pod_row0 Curve, pod_row1 Preamp, pod_row2 Reset. No exported rows: the payload binds them itself.
 TB_CURVE, TB_PREAMP, TB_RESET = Row('Curve', ACT_PEQ_TCURVE), Row('Preamp', ACT_PEQ_TPREAMP), Row('Reset', ACT_PEQ_TRESET)
@@ -1630,7 +1629,7 @@ LF_PAGE = Page('m1plus_lastfm', 'm1plus_lastfm_page', 'Last.fm', layout=[
     Note(LF_NOTE, lines=5),
 ])
 
-# Settings > Library > Split Artists (patch/artsplit.c, docs/modules/artists.md "Split index", docs/modules/settings.md): the switch (off by default), then the Separators card of ten switch rows without glyphs,
+# Settings > Library > Split Artists (patch/artsplit.c, docs/modules/artist-split.md "Split index", docs/modules/settings.md): the switch (off by default), then the Separators card of ten switch rows without glyphs,
 # one per separator of the splitter (patch/common.h M1_SPLIT_*, ASSEP_LABELS); while the switch is off the Separators rows are dimmed and take no tap (patch/m1plus.c assep_show).
 ASPLIT_NOTE = 'A track tagged A & B or A feat. B appears under each name in Artists. Names in artist-exceptions.txt on the card are never split.'
 ASPLIT_PAGE = Page('m1plus_artistsplit', 'm1plus_artistsplit_page', 'Split Artists', layout=[
@@ -1640,7 +1639,7 @@ ASPLIT_PAGE = Page('m1plus_artistsplit', 'm1plus_artistsplit_page', 'Split Artis
     Note(ASPLIT_NOTE, lines=4),
 ])
 
-# Settings > Library > Split Genres (patch/genresplit.c, docs/modules/artists.md "Split Genres"): the same page as Split Artists for the Genres list, with the five punctuation separators (GSSEP_BITS); the default separator is the semicolon alone.
+# Settings > Library > Split Genres (patch/genresplit.c, docs/modules/artist-split.md "Split Genres"): the same page as Split Artists for the Genres list, with the five punctuation separators (GSSEP_BITS); the default separator is the semicolon alone.
 GSPLIT_NOTE = 'A track tagged Rock; Pop appears under each name in Genres. Names in genre-exceptions.txt on the card are never split.'
 GSPLIT_PAGE = Page('m1plus_genresplit', 'm1plus_genresplit_page', 'Split Genres', layout=[
     Row('Split Genres', ACT_GSPLIT),

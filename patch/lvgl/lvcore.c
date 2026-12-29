@@ -1,7 +1,5 @@
 /* The LVGL side of the pages drawn by LVGL: the display, the finger, the clock, the stock font's glyphs and the timings
  * (docs/modules/lvgl.md). One page is open at a time.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 #include "lvcc_view.h"
@@ -153,12 +151,10 @@ void *lvu_pool(unsigned size) {
     return core.pool;
 }
 
-/* ---------------------------------------------------------------------------
- * The font: the stock font's own glyphs, so no second font file. A font of size n is lv_font_t.dsc. A list draws a few
+/* The font: the stock font's own glyphs, so no second font file. A font of size n is lv_font_t.dsc. A list draws a few
  * hundred glyphs a frame and LVGL asks for each several times, so they are kept here, in two stores: when the newer is
  * full the older is emptied and takes its place, and a glyph found in the older one moves over. What is on the screen is
- * so never thrown away at once, however many characters the library has.
- */
+ * so never thrown away at once, however many characters the library has. */
 static glyph_t *slot_of(const store_t *s, unsigned key) { /* its own, or the empty one it would take */
     unsigned i = (key * 2654435761u) >> GLYPH_SHIFT;
     while (s->slot[i].key && s->slot[i].key != key) i = (i + 1) & (GLYPHS - 1);
@@ -308,9 +304,7 @@ static void fit_line(char *out, unsigned size, const char *text, unsigned px, in
 
 void lvu_fit(char *out, unsigned size, const char *text, unsigned px, int w) { fit_line(out, size, text, px, w, 0); }
 
-/* ---------------------------------------------------------------------------
- * Objects the pages are made of.
- */
+/* Objects the pages are made of. */
 lv_obj_t *lvu_box(lv_obj_t *parent, int x, int y, int w, int h) {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_set_pos(o, x, y);
@@ -1063,9 +1057,7 @@ void lvu_measure(int set) {
     lv_memzero(&core.shown, sizeof core.shown);
 }
 
-/* ---------------------------------------------------------------------------
- * The display, the finger and the clock.
- */
+/* The display, the finger and the clock. */
 static void on_flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     (void)px; /* LV_DISPLAY_RENDER_MODE_DIRECT: already in the page's bitmap */
     if (!(core.out & LVU_DREW)) core.x0 = LVU_W, core.y0 = lvu_h, core.x1 = core.y1 = 0;

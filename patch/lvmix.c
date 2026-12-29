@@ -1,5 +1,5 @@
 /* The LVGL Daily Mix page, stock side: the songs, the art, the play call and the Add disc are patch/dailymix.c's
- * (docs/modules/lvgl.md "Daily Mix"). patch/lvgl/lvlist.c draws it (head LVL_ART), patch/lvlists.c has its
+ * (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it (head LVL_ART), patch/lvlists.c has its
  * covers. */
 #include "offsets.inc"
 #include "stock.h"
@@ -80,9 +80,7 @@ static void lmx_look(void) {
     lvl_redraw();
 }
 
-/* ---------------------------------------------------------------------------
- * Playing and the sheet.
- */
+/* Playing and the sheet. */
 static int lmx_start(int at, int how, void (*open)(void *queue, int idx, int cls)) {
     void *r = how == SO_KEEP ? lmx_rec(at) : (void *)0;
     return dp_play(lmx.rows, lmx.n, r ? cc_str(r, REC_PATH) : (const char *)0, r ? I(r, REC_CUE_START) : 0,
@@ -152,9 +150,7 @@ static int lmx_swipe(int i, lvl_swipe *out) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 /* In front again, nothing over the list: the playlist may be gone, a star changed, the day passed. */
 static void lmx_again(void) {
     lmx.head.added = dp_exists(lmx.day);

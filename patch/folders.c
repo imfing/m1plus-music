@@ -1,8 +1,6 @@
 /* M1+ Music Folders: the stock folder state (folder_enter, folder_back, folder_reload; the shown list is *pdeq_showlist)
  * for the page drawn by patch/lvfolders.c (docs/modules/folders.md): a level's index and order, play, delete, the folder
  * sheet, Home pins.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -36,10 +34,8 @@ static const char *const FO_ICON_NAME[FO_ICONS] = {"pod_ic_folders",   "fo_ic_sd
 
 #define P(w, off) (*(void **)((char *)(w) + (off)))
 
-/* ---------------------------------------------------------------------------
- * The level: the stock list as a page shows it, for this page and the LVGL one (patch/lvfolders.c, patch/folders.h). The index is of the stock list as long as that list is still in *pdeq_showlist, as big, and starts with
- * the same record.
- */
+/* The level: the stock list as a page shows it, for this page and the LVGL one (patch/lvfolders.c, patch/folders.h). The index is of the stock list as long as that list is still in *pdeq_showlist, as big, and starts with
+ * the same record. */
 static const fo_level_t *fo_by __attribute__((
     section(".scratch"))); /* the level being sorted or a queue reordered: the comparators take no context */
 static unsigned *fo_rk __attribute__((section(".scratch"))); /* the queue's play ranks while fo_reorder runs */
@@ -53,14 +49,12 @@ int fol_m3u(void) { return *(char *)FOLDER_M3U != 0; } /* the level is a playlis
 /* The root list says "Folders" (the stock title is the singular), a folder its name. */
 const char *fol_title(void) { return fol_root() ? TR("Folders") : (const char *)FOLDER_TITLE; }
 
-/* ---------------------------------------------------------------------------
- * The order (docs/modules/folders.md "Order"): the stock list is never reordered; `vis` (the records shown) is sorted. Folders come before files in every order. Name: the lists' name order
+/* The order (docs/modules/folders.md "Order"): the stock list is never reordered; `vis` (the records shown) is sorted. Folders come before files in every order. Name: the lists' name order
  * (cc_key_cmp: digit runs by value, case folded), Z-A reversed inside each group. Date Modified: newest first, one statx per entry. Type: the extension, then the name; Z-A reverses the extension
  * only, and folders (no type) stay by name. A level of the storages and a playlist file's tracks keep their own order.
  * The tracks of a CUE image (stock's parser @0x5eabdc makes one record per TRACK: the name is the TITLE, the path is the image's for all of them) are ordered as the image file would be
  * (its file name, its type, its date) and stay together in the CUE's order (by start) in every order and direction, as stock's own comparator keeps them (@0x5e1c30: two CUE records of
- * one path are never exchanged, two of different paths go by path).
- */
+ * one path are never exchanged, two of different paths go by path). */
 static int fo_group(int rec) {
     return fol_type(fo_by, rec) == T_FILE || fol_type(fo_by, rec) == T_LIST;
 } /* 0 folders, 1 files */
@@ -330,12 +324,10 @@ int fol_playing(const fo_level_t *l, int rec_i) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Covers (stock's Folder cover switch): a file's cover is its album's, a folder's the album of the first library track under it. The library is asked one path at a time, one row a tick, for
+/* Covers (stock's Folder cover switch): a file's cover is its album's, a folder's the album of the first library track under it. The library is asked one path at a time, one row a tick, for
  * the rows in view (never from a paint): `select * from songtable where fileurl=<path>` for a file, and for a folder the first path of the range <path>/ .. <path>0 (`order by fileurl
  * limit 1`: one record, a scan of the table with no sort and no list kept). The record lands in *tools_pdeq_directory (the Daily Mix's way) and is cleared at once; *pdeq_showlist, the
- * page's list, is not touched. The album's cover file comes from the cover map (cc_cmap_build: one getAllAlbum query, 8 bytes an album, made on the first lookup). Nothing is built or written.
- */
+ * page's list, is not touched. The album's cover file comes from the cover map (cc_cmap_build: one getAllAlbum query, 8 bytes an album, made on the first lookup). Nothing is built or written. */
 int fo_album_of(const char *path, int dir, char *out, unsigned n) {
     static const char file_head[] = "select * from songtable where fileurl='",
                       dir_head[] = "select * from songtable where fileurl>='";
@@ -373,9 +365,7 @@ int fo_album_of(const char *path, int dir, char *out, unsigned n) {
     return len != 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Levels: the stock functions on the stock state
- */
+/* Levels: the stock functions on the stock state */
 /* Into record rec (a folder, a storage, a playlist file): folder_enter says what happened; the stock messages for a card that is not there. -1 for a folder or a storage is
  * toolsLoadDirectory returning 0 (nothing in it to list; folder_enter strips the path again and leaves the layer and the shown list as they were; stock says "File Not Found"):
  * ours says what it is. A playlist file keeps the stock message. 1 when the level was entered; -1: the failed load emptied the folder deque 0xa08070 (batch_delete_file's class 1 source): the caller reads the level
@@ -393,9 +383,7 @@ int fol_enter(const fo_level_t *l, int rec, int off) {
     return r == 1 ? 1 : r == -1 ? -1 : 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Play, a queue in the order shown
- */
+/* Play, a queue in the order shown */
 
 /* The stock confirm dialog (the folder handler's kind 1: a yes / no question): modal, Yes returns CONFIRM_YES. */
 static int fo_ask(const char *text) {
@@ -433,11 +421,9 @@ int fol_delete(const fo_level_t *l, const unsigned char *bits, unsigned nsel) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The long press sheets (docs/modules/folders.md "Long press"): an audio file's row opens the track sheet (patch/rowmenu.c rowmenu_open_src), a folder's the rows Play, Shuffle | Add to
+/* The long press sheets (docs/modules/folders.md "Long press"): an audio file's row opens the track sheet (patch/rowmenu.c rowmenu_open_src), a folder's the rows Play, Shuffle | Add to
  * Playlist | Play Next, Play After on the same widgets (rowmenu_open_rows). Play Next and Play After are left out while upnext_add would refuse (folder playback, a stream, Radio). A folder's rows act on its
- * direct audio files only, as stock's Add does.
- */
+ * direct audio files only, as stock's Add does. */
 
 /* The direct audio files of the listing toolsLoadDirectory(url) just left in the tools deque (the names a page shows: no dot names) as a new deque of stSongInfo in the listing order, NULL when there are none, the folder
  * is not there or memory is short. *n is the files' count. The caller puts the stock state back (the listing replaced the tools deque, which holds the level's records for the stock Delete and Add). */
@@ -480,9 +466,7 @@ int fol_dir_rows(const char *url, int no_next, rowmenu_row_t *rows) {
 /* The M1+ Music menu's Folders row. A window that will not open leaves the stock folder page, through the Home dispatcher. 0 once something is requested. */
 int folders_open(int home) { return lvfolders_open((const char *)0) ? pod_home_open(home) : 0; }
 
-/* ---------------------------------------------------------------------------
- * Home pins of folders (patch/folders.h, patch/pins.c kind f, docs/modules/pins.md "Folder pins"): the page opened at a path, and the folder's direct audio files without the page.
- */
+/* Home pins of folders (patch/folders.h, patch/pins.c kind f, docs/modules/pins.md "Folder pins"): the page opened at a path, and the folder's direct audio files without the page. */
 /* The length of `dir` when it is path or the folder path is in (a prefix that ends at a component), else 0. */
 static unsigned fo_under(const char *path, const char *dir) {
     unsigned n = 0;

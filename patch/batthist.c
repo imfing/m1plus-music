@@ -1,7 +1,5 @@
 /* M1+ Music Battery History: the last 24 hours of battery level and use, recorded by a thread of its own (docs/modules/batthist.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Opt-in: Settings > Battery > Battery History (BH_FILE, off by default). While it is on one detached thread (bh_main) wakes every BH_PERIOD seconds (waiting in 1 s steps, and early when the History page asks: bh_request) and takes a sample:
  * the wall clock, CLOCK_MONOTONIC and CLOCK_BOOTTIME, the backlight byte (m1_screen_lit), stock's play state (mclGetPlayStatus == MB_PLAYING: a plain load of the word
  * the lock screen and the VU page read) and external power (patch/power.c pwr_external: the status text, the online files, the raw PD17 level; any source saying external counts); every BH_GAUGE seconds, and at once after a standby, also the AXP2101 gauge (battery_gauge). The thread

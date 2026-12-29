@@ -200,7 +200,7 @@ def plain(name):
 
 def image_flips(name, im):
     """None (the image stays), 'glass' (a glass plate mapped to frosted white), 'whole' (a plate of ours: every neutral pixel flips) or 'glyph' (a theme image without colour that is mostly glyph: every pixel flips).
-    The glyph rule is q2-pod's: no pixel (alpha 128 and up) more than LIGHT_CHROMA saturated, and under 1/LIGHT_SURFACE of the area opaque and darker than LIGHT_GLYPH."""
+    The glyph rule: no pixel (alpha 128 and up) more than LIGHT_CHROMA saturated, and under 1/LIGHT_SURFACE of the area opaque and darker than LIGHT_GLYPH."""
     if not plain(name) or name.startswith(KEEP): return None
     if name.startswith(GLASS): return 'glass'
     if name.startswith(WHOLE): return 'whole'

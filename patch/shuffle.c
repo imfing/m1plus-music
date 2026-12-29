@@ -1,13 +1,7 @@
 /* M1+ Music Shuffle: Shuffle Songs, Shuffle Albums and Shuffle Folders from the M1+ Music menu.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * After q2-pod's Shuffle page (patch/navigation.c shuffle_play / shuffle_songs / shuffle_groups,
- * patch/playback.c rand_below / shuffle / make_order). The xorshift32 generator and its seeding,
- * the Fisher-Yates shuffle of the groups, the group orders (an album's disc, then track, then
- * path; a folder's path) and the user-facing messages follow q2-pod. q2-pod keeps the groups
- * together at play time with hooks in the stock player (mclNextSong, mclLoadPlayList, ...); here
- * Shuffle Albums/Folders build the whole queue up front, in its play order, and hand it to the
+ * The groups get a Fisher-Yates shuffle, each keeping its own order (an album's disc, then track, then path; a
+ * folder's path). Shuffle Albums/Folders build the whole queue up front, in its play order, and hand it to the
  * stock player in a sequential mode (docs/architecture.md).
  *
  * Shuffle itself (Apple Music's): stock's own Shuffle (mode 2, which draws from a pool and leaves
@@ -49,8 +43,8 @@ enum { SHUFFLE_SONGS = 0, SHUFFLE_ALBUMS = 1, SHUFFLE_FOLDERS = 2 }; /* tools/po
 static unsigned rng __attribute__((section(".scratch")));
 static int by_folder __attribute__((section(".scratch"))); /* the group key of the sort in progress */
 
-/* xorshift32, seeded once from stock's generator and the tick clock (q2-pod playback.c
- * rand_below): stock's toolsRandnum reseeds from time() on every call, so two taps in the same
+/* xorshift32, seeded once from stock's generator and the tick clock:
+ * stock's toolsRandnum reseeds from time() on every call, so two taps in the same
  * second would repeat. */
 static unsigned rand_below(unsigned n) {
     if (!rng) rng = ((unsigned)toolsRandnum(0x7fffffff) ^ time_now_ms() * 2654435761u) | 1;
@@ -81,9 +75,7 @@ static void toast_ms(const char *text, int ms) {
 }
 static void toast(const char *text) { toast_ms(text, MSGINFO_MS); }
 
-/* ---------------------------------------------------------------------------
- * Apple-style Shuffle: the flag, the queue's reorder and the two hooks.
- */
+/* Apple-style Shuffle: the flag, the queue's reorder and the two hooks. */
 extern int stock_setmode_trampoline(int mode); /* stock mclSetPlayMode past the hook's prologue (patch/pod_asm) */
 extern int stock_loadplaylist_trampoline(void *queue, int pos, int cls); /* the same for mclLoadPlayList */
 
@@ -323,9 +315,7 @@ static int flag_set(int on) {
     return r;
 }
 
-/* ---------------------------------------------------------------------------
- * Play Next / Play After: rows inserted into the playing queue in place (docs/modules/queue.md "Up Next"), through here so that Shuffle's saved order stays valid.
- */
+/* Play Next / Play After: rows inserted into the playing queue in place (docs/modules/queue.md "Up Next"), through here so that Shuffle's saved order stays valid. */
 static void row_swap(void *q, unsigned i, unsigned j) {
     char tmp[REC_SIZE];
     void *a = deque_at(q, i), *b = deque_at(q, j);
@@ -579,11 +569,9 @@ static void set_in_order(int fresh) {
         announce(mode);
 }
 
-/* ---------------------------------------------------------------------------
- * Album and folder order. One index entry per queued song; a heapsort (no libc callback into the
+/* Album and folder order. One index entry per queued song; a heapsort (no libc callback into the
  * payload) groups them, the groups get a random rank, a second sort puts them in play order, and
- * the queue's own records are then permuted in place, so no second copy of the library is made.
- */
+ * the queue's own records are then permuted in place, so no second copy of the library is made. */
 typedef struct {
     void *rec; /* the song's record inside the queue */
     unsigned group; /* pass 2: the group's random rank; while permuting, ~0 once placed */
@@ -651,7 +639,7 @@ static int group_cmp(const entry *a, const entry *b) {
 
 /* Pass 2: the groups in their random order; an album as the stock album page orders it (disc,
  * then track: getMusicByAlbum's sort @0x4e9660), then by path, so an untagged album keeps its
- * file-name order (q2-pod album_before); a folder by path; a CUE image's tracks by start. */
+ * file-name order; a folder by path; a CUE image's tracks by start. */
 static int play_cmp(const entry *a, const entry *b) {
     void *ra = a->rec, *rb = b->rec;
     int d;
@@ -742,7 +730,7 @@ static int group_order(void *queue, unsigned n, int folders) {
         return 0;
     }
     for (i = 0; i < groups; ++i) rank[i] = i;
-    for (i = groups; i > 1; --i) { /* Fisher-Yates (q2-pod make_order's group ranks) */
+    for (i = groups; i > 1; --i) { /* Fisher-Yates */
         unsigned t;
         j = rand_below(i);
         t = rank[i - 1], rank[i - 1] = rank[j], rank[j] = t;
@@ -771,10 +759,8 @@ static int group_order(void *queue, unsigned n, int folders) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The rows. 0 once Now Playing is opened, -1 with a message otherwise (nothing changed then: the
- * play mode is only set once the queue is ready and its first track is on the card).
- */
+/* The rows. 0 once Now Playing is opened, -1 with a message otherwise (nothing changed then: the
+ * play mode is only set once the queue is ready and its first track is on the card). */
 int shuffle_play(int kind) {
     void *list, *queue, *pick, *first;
     unsigned n, at = 0, idx = 0;

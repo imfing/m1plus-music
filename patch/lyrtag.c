@@ -1,6 +1,4 @@
 /* Embedded lyrics (lyrtag.h, docs/modules/lyrics.md "Embedded lyrics"): our own bounded readers of the three tag formats that carry lyrics, no libtag.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * The layouts are the public specifications: ID3v2.2 / 2.3 / 2.4 (id3.org), the FLAC format (xiph.org) with its Vorbis comment, and the MP4 / iTunes metadata atoms.
  *
  * Only headers are read; a frame, block or atom that is not the lyrics is passed with lseek (cover art is never read). Every length is checked against its parent and the

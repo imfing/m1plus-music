@@ -1,6 +1,4 @@
 /* M1+ Music Podcasts, the notes file: the writer (from the parser's kept items) and the bounded reader of one episode's note (patch/pcnotes.h).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

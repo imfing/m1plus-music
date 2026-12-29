@@ -132,9 +132,7 @@ static void lvk_row(int a, lyq_row *out) {
     if (lvk.tile[i].state == LVK_HAS) out->art = lvk_px(i);
 }
 
-/* ---------------------------------------------------------------------------
- * The covers.
- */
+/* The covers. */
 /* rec's picture, side x side at px: LVK_HAS, LVK_NONE, or LVK_WAIT while the server's is on its way. */
 static int lvk_picture(void *rec, unsigned side, int radius, unsigned *px) {
     const char *path = cc_str(rec, REC_PATH), *file;
@@ -205,9 +203,7 @@ static void lvk_header_art(void *rec) {
     if (lvk.hstate != LVK_HAS) lvk_placeholder(LYQ_COVER, LYQ_COVER_R, lvk_head());
 }
 
-/* ---------------------------------------------------------------------------
- * Reading the queue.
- */
+/* Reading the queue. */
 static int lvk_playing_row(void) {
     int pos = mclGetPlayPos();
     return pos >= 0 && (unsigned)pos < lvk.count ? pos : -1;
@@ -385,9 +381,7 @@ int lvk_open(void *win) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * What a tap does.
- */
+/* What a tap does. */
 static void lvk_play(int a) {
     const qh_entry *e = lvk_hent(a);
     if (e) {

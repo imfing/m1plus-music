@@ -1,7 +1,5 @@
 /* M1+ Music Charge Limit: charging pauses at a chosen percentage while the player runs (docs/modules/charging.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Settings > Battery > Charge Limit picks 80, 85, 90, 95 or 100 % (100, the default, is no limit). The stock kernel's AXP2101 driver has a
  * charging request, /sys/class/power_supply/battery/charger: "0" sets its disable flag and zero charging current, "1" restores the configured current.
  * Two callers run the same check, serialised by a spin lock (the status bar's try-lock simply skips a tick while the worker holds it): bp_capacity (patch/battery.c, the hook on the status bar's 1 s call

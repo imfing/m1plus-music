@@ -10,7 +10,7 @@ strong enough that the text on it reaches DM_CONTRAST, RGB565 quantisation with 
 """
 import argparse, functools
 
-# ---- geometry (section-local px; the section is a child of the Home list's 310 px scroll view, above the Recently Played shelf) -------------
+# geometry (section-local px; the section is a child of the Home list's 310 px scroll view, above the Recently Played shelf)
 DM_W_VIEW = 310                       # the scroll view's width (SH_W)
 DM_X, DM_W, DM_H, DM_R = 12, 296, 220, 12     # the card: the shelf's two covers span x 12..308 (GRID_MARGIN, 2 x 144 + GRID_GAP 8)
 DM_BUSY_PX, DM_BUSY_GAP = 16, 6                                  # the busy mark pod_dm_busy: the sync glyph's 16 px canvas (about 14 px of ink, near the list chevron's 16 px height), 6 px clear of the header text
@@ -42,7 +42,7 @@ ZONE_Y = DM_TITLE_Y1                          # the rows from here down carry te
 RAMP = 110                                    # the scrim fades in over the RAMP rows above ZONE_Y (a long ramp: no visible edge)
 L_MIN, L_MAX, L_MAX_GREY = 30, 56, 66         # HLS lightness bounds of a prepared tone, in percent
 
-# ---- the texts (tools/pod_i18n.py TEXT: key = the English text, one entry per locale; the card's five keys) ----------------------------------
+# the texts (tools/pod_i18n.py TEXT: key = the English text, one entry per locale; the card's five keys)
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pod_i18n
@@ -54,7 +54,7 @@ TEXT = {k: pod_i18n.TEXT[k] for k in pod_i18n.DAILY_KEYS}
 def tr(loc, key): return TEXT[key][loc]
 
 
-# ---- the art generator --------------------------------------------------------------------------------------------------------------------
+# the art generator
 def tone_prep(rgb):
     """A cover's tone made card-ready, in integers (patch/dailymix.c dm_prep is this line by line). HLS with lightness l2 = max + min (0..510) and
     chroma d = max - min: a colourful tone (saturation d / min(l2, 510 - l2) above 0.10) gets at least 0.55 saturation and a lightness in
@@ -229,7 +229,7 @@ def art(tones, seed, w=DM_W, h=DM_H):
         a64 += 1
 
 
-# ---- the card's rounded corners (patch/grid.c grid_round, patch/common.c m1_corner_fill) ----------------------------------------------------
+# the card's rounded corners (patch/grid.c grid_round, patch/common.c m1_corner_fill)
 @functools.cache
 def corner_cover(r):
     """The coverage (0..255) outside a quarter circle of radius r in the r x r corner square: each pixel sampled 8 x 8 (m1_corner_fill)."""
@@ -274,7 +274,7 @@ def to_image(rows):
     return im
 
 
-# ---- text ---------------------------------------------------------------------------------------------------------------------------------
+# text
 def cjk(ch): o = ord(ch); return 0x2E80 <= o <= 0xFFEF or 0x0E00 <= o <= 0x0E7F or 0xAC00 <= o <= 0xD7AF
 
 
@@ -337,7 +337,7 @@ def title_lines(text):
     return [a, b] if sp else [text]
 
 
-# ---- the detail page (docs/modules/dailymix.md "The page"; patch/dailymix.c dp_*, patch/offsets.inc DP_*) -------------------------------------
+# the detail page (docs/modules/dailymix.md "The page"; patch/dailymix.c dp_*, patch/offsets.inc DP_*)
 # An Apple Music playlist page: full-bleed art from the window top (DP_ART_H high, its foot DP_FADE px fading into the page's solid tint), a glass back disc,
 # the centred title lines, the Shuffle disc + white Play pill, a description, then the songs as 64 px rows. All numbers are window / content px (the content
 # view is 320 wide and starts at the window top; the list is the whole 450 px window).

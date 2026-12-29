@@ -1,6 +1,4 @@
-/* The printf length names LVGL wants from inttypes.h (the payload builds without a libc's headers).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* The printf length names LVGL wants from inttypes.h (the payload builds without a libc's headers). */
 #pragma once
 
 #define PRId32 "d"

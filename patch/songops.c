@@ -1,6 +1,4 @@
 /* Song list operations shared by the Songs page and the album page (patch/songops.h has the design).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -70,7 +68,7 @@ int so_card(void) { return access("/tmp/mmc_add", F_OK) == 0; }
 
 const char *so_missing(void) { return TR(so_card() ? "File not found" : "Storage unavailable"); }
 
-/* A queue song whose file is gone (docs/modules/queue.md "A missing file while playing"). hciplayer touches /tmp/notfile when it cannot open the song and ends (the running byte
+/* A queue song whose file is gone (docs/modules/queue-missing.md). hciplayer touches /tmp/notfile when it cannot open the song and ends (the running byte
  * HCI_RUNNING 0); stock's home timer then opens the modal "File Not Found" and calls mclOrderStop, so the queue stops there. Taking the marker leaves the end to stock's idle pass:
  * mclAutoChange reads the running byte 0 as the song's end and calls mclNextSong(1), as at any song's end (the queue's end, Repeat, Shuffle and Continue with Next Album
  * included). Only for local play types (0 list, 1 folder: the stream types 2, 3, 0xf0, 0xf1 are not advanced that way), with the card in and the player not stopped.

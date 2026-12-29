@@ -1,7 +1,5 @@
 /* The LVGL Search page: search capsule, close button, scrollable filter chips, live results / recent searches list
  * with lvu_scroll momentum, and the embedded LVGL keyboard (patch/lvgl/lvkb.c). patch/lvsearch.c is the stock side.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 #include "src/misc/lv_area_private.h" /* lv_area_intersect */
@@ -103,9 +101,7 @@ static int row_at(int y) {
     return cy >= 0 && cy / ROW_H < sr.m->count ? cy / ROW_H : -1;
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing.
- */
+/* Drawing. */
 static void draw_header(lv_layer_t *l) {
     int i, cx = CLOSE_X + CLOSE_W / 2, cy = CLOSE_Y + CLOSE_H / 2;
     int gopa = lvu_host.light ? 236 : 204, sopa = lvu_host.light ? 10 : 56;
@@ -235,9 +231,7 @@ static void on_draw(lv_layer_t *l) {
     lvkb_draw(l);
 }
 
-/* ---------------------------------------------------------------------------
- * Touch.
- */
+/* Touch. */
 static int recent_delete(int x) { return sr.m->recent && x >= REC_X && x < REC_X + REC_X_W; }
 
 static void on_root(lv_event_t *e) {
@@ -312,9 +306,7 @@ static void on_root(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * View interface.
- */
+/* View interface. */
 void lvsr_give(const lvsr_model *m) {
     lv_memzero(&sr, sizeof sr);
     sr.m = m;

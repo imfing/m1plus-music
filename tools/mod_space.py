@@ -4,7 +4,7 @@
 Stock rebuilt with fwtool leaves ~12 KB headroom. This step frees room without changing behaviour:
 
   pdr      zero the .pdr section (MIPS procedure descriptors, a debugger-only table) of
-           /release/bin/demo, as q2-pod does for the Q2. .pdr has address 0, no SHF_ALLOC flag and
+           /release/bin/demo. .pdr has address 0, no SHF_ALLOC flag and
            lies outside every program header, so the loader never maps it; it is there for
            debuggers (gdb). File size, headers and every other byte stay identical.
   remove   delete files nothing on the rootfs references (debug tools, orphaned old library

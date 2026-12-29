@@ -1,7 +1,5 @@
 /* M1+ Music's own on-screen QWERTY keyboard (patch/keyboard.c, docs/modules/keyboard.md): the API, and the geometry that tools/pod_keyboard.py repeats.
  * test/pod/keyboard.py parses the #defines in this file, so the asset, the payload and the preview cannot drift apart.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

@@ -1,6 +1,4 @@
-/* LVGL Find Cover & Lyrics and Find Artist Photo (patch/lvonlineart.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* LVGL Find Cover & Lyrics and Find Artist Photo (patch/lvonlineart.c). */
 #pragma once
 
 int lvonlineart_open(void);

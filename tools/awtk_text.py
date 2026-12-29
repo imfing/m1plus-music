@@ -2,7 +2,7 @@
 
 Ttf reads just enough TrueType to measure text the way AWTK's stb backend does; StbText adds the
 layout rules of this AWTK build (advances truncated, +1 px after every glyph). Used by mod_lockscreen,
-mod_nowplaying, mod_pulldown, mod_font and the previews. docs/ui.md ("Text width").
+mod_nowplaying, mod_pulldown, mod_font and the previews. docs/ui.md.
 """
 import math, struct
 
@@ -69,7 +69,7 @@ class Ttf:
         lo = min(self.ink(c)[0] for c in '0123456789'); hi = max(self.ink(c)[1] for c in '0123456789')
         return (self.asc - hi) * px / self.units, (self.asc - lo) * px / self.units
 
-# ---------------------------------------------------------------------------------- AWTK's text layout
+# AWTK's text layout
 # The shared text model (tools/mod_nowplaying.py, tools/stb_raster.py and this tool measure with it;
 # docs/modules/albums.md): stb_truetype scale = font_size / (ascender - descender)
 # in float32; each glyph advances trunc(advance * scale) (glyph_t.advance) and demo's canvas adds 1 px

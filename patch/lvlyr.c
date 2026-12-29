@@ -1,8 +1,6 @@
 /* The LVGL Now Playing page's lyrics, stock side: the playing track's lines and what the page borrows from patch/lyrics.c
  * (docs/modules/lvgl-player.md "Now Playing"). patch/lvgl/lvlyr.c draws and moves them.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * As the player starts a track on the device, stock's mclLoadExLyric parses its .lrc (or, by patch/lyrics.c's hooks, its
  * embedded or untimed lyrics) into a deque of (second, text). We copy it once through stock's own readers, which take the
  * deque's lock. A server track's lyrics are in another deque: the stock-drawn page keeps those.

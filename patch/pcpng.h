@@ -1,6 +1,4 @@
-/* A streaming PNG decoder for the cover shrink (patch/pcpng.c; docs/modules/podcasts.md "Network and feeds").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* A streaming PNG decoder for the cover shrink (patch/pcpng.c; docs/modules/podcasts-data.md "Network and feeds").
  */
 #pragma once
 

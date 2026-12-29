@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""out/preview/tenband.png: the 10-Band editor, its Curve and Preamp pages (patch/tenband.c, docs/modules/peq.md "10-Band EQ"): the editor at rest (a Rock record), scrolled to Preamp and Reset, dragging
+"""out/preview/tenband.png: the 10-Band editor, its Curve and Preamp pages (patch/tenband.c, docs/modules/peq.md): the editor at rest (a Rock record), scrolled to Preamp and Reset, dragging
 the 2 kHz slider to +5 dB (Custom), after Reset (Flat); the Curve page (first screen, scrolled to the end) and the Preamp page (first screen, scrolled to the end). Drawn from a finished tree's own ui files, strings
 and font; the graph by tools/peq_graph.py and the slider card, thumbs and pill by tools/tenband_model.py (the models test/pod/peq.py checks the payload's bitmaps against). Approximate (PIL, not AWTK).
 

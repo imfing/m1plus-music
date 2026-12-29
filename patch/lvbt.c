@@ -10,9 +10,7 @@
  *     BT_CODEC  - Audio Codec radio picker (bs_codec_set(0..7))
  *
  * Preserves 100% of patch/btpage.c + patch/btset.c protocol, 200 ms bs_tick / 500 ms device poll cadence,
- * and bs_close() scan stop on every exit, sub-view transition, or screen-off.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * and bs_close() scan stop on every exit, sub-view transition, or screen-off. */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
@@ -352,9 +350,7 @@ static void lvbt_dev_refresh(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Action handler & lvh_page lifecycle
- */
+/* Action handler & lvh_page lifecycle */
 static void lvbt_act(int what, int arg) {
     if (lvp_act(what, arg)) return;
     if (what == LVU_BACK || what == LVC_BACK || what == LVC_BACK_POP) {

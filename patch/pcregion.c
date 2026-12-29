@@ -1,7 +1,5 @@
 /* M1+ Music Podcast Region: which Apple Podcasts storefront the search and the Discover charts ask (docs/modules/podcasts.md "Region"; tools/pcregion.py is the model).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The choice is /mnt/data/m1plus/podcast-region: the two capital letters of one of the PCREGION_N storefronts and a line feed. Missing, empty or anything else is Automatic, which takes the UI language's country
  * where one language is one country (ja JP, ko KR, zh_CN CN, zh_HK HK, zh_TW TW, de DE, fr FR, it IT, pl PL, th TH, ru RU, uk UA), for English and Spanish the Settings time zone's place (the stock default,
  * Shanghai, names nothing), else the United States. Nothing here runs at paint: the search and a chart ask when they start, the Settings page when it shows its row.

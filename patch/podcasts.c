@@ -1,7 +1,5 @@
 /* M1+ Music Podcasts: the settings, shared rules, helpers and entry points for the LVGL page (patch/lvpods.c) and callers (Now Playing, Home pins, Control Center, Pod).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * Resume, played marks and speed per show follow q2-pod; the data is patch/pcmodel.c's.
+ * The data (resume, played marks, speed per show) is patch/pcmodel.c's.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -61,9 +59,7 @@ int pcdel_toggle(void) {
     return next;
 }
 
-/* ---------------------------------------------------------------------------
- * Status words, formatting and shared text helpers
- */
+/* Status words, formatting and shared text helpers */
 static void pg_cat(char *out, unsigned size, const char *s) {
     unsigned o = 0, k;
     while (out[o]) ++o;
@@ -252,9 +248,7 @@ void pg_caption(const pc_show_t *s, int sort, char *out, unsigned size, int (*fi
         pg_cat(out, size, TR("Never refreshed"));
 }
 
-/* ---------------------------------------------------------------------------
- * Episode keys, states, filter and pills
- */
+/* Episode keys, states, filter and pills */
 int pg_join_in(const char *root, char *out, unsigned size, const char *dir, const char *file) {
     unsigned n = 0, k;
     const char *parts[3];
@@ -369,9 +363,7 @@ void pg_note(const char *root, const char *dir, const pc_ep_t *e, char *out) {
     if (!out[0]) pg_cat(out, PF_NOTE + 1, e->desc); /* (a feed refreshed before the notes existed, a local show) */
 }
 
-/* ---------------------------------------------------------------------------
- * Shows-level and Library-row texts, totals scan and Saved episodes
- */
+/* Shows-level and Library-row texts, totals scan and Saved episodes */
 static int pg_last_checked(const pc_show_t *shows, int n) {
     unsigned last = 0;
     int i;
@@ -571,9 +563,7 @@ int pg_saved_read(const char *dir_root, unsigned *h, unsigned *d) {
     return saved;
 }
 
-/* ---------------------------------------------------------------------------
- * Refresh, playback queue, downloads and sheet actions
- */
+/* Refresh, playback queue, downloads and sheet actions */
 /* How a refresh that has ended went, one line into msg; "" for nothing to say. */
 void pg_refresh_result(char *msg, unsigned size) {
     unsigned ok, failed;
@@ -904,9 +894,7 @@ void pg_export_shows(const char *root, const pc_show_t *shows, int nshows) {
     pod_toast(msg);
 }
 
-/* ---------------------------------------------------------------------------
- * Downloads keep-awake timer and page entry points
- */
+/* Downloads keep-awake timer and page entry points */
 /* The downloads' timer (1 s), kept while the Podcasts page is up (in front or not): calls stock's reset_poweroptions_timer(1, 1, 0) while a download or archive fetch runs, restarts a stalled queue, and resets finished archive jobs. */
 static int pg_awake_tick(const void *timer) {
     int st;

@@ -1,15 +1,14 @@
 # Change recipes
 
-Checklists for common changes: every touchpoint, so you don't search or chase failing tests.
-Copy the precedent; read only the feature's module doc. Symbols, not line numbers (`grep -n`).
+Every touchpoint of the common changes. Copy the precedent; read only the feature's module doc.
 
 ## Where things live
 
 | What | Where |
 |---|---|
 | Page registry: `Page`, `Row`, `PAGE_ORDER`, `*_PAGE_INDEX`, `ACT_*`, `*_ACTIONS`, `VALUE_INIT`, `SETTING_FILES`, `INFO_*` | `tools/pod_pages.py` |
-| Card geometry and widgets | `tools/pod_settings.py`, `tools/pod_ui.py` |
-| Page builder: `SOURCES`, `FUNCTIONS`, `DATA`, `POD_<X>_PAGE` (`gen_stock_h`), `--undefined=`, hooks & `check_pins` (`patch_demo`), `hook_*` | `tools/pod.py` |
+| Settings cards: generated table, values and taps, drawing | `POD_LVSET_PAGES` in `tools/pod.py`; `patch/lvset.c`; `patch/lvgl/lvcard.c` |
+| Payload build: `SOURCES`, `FUNCTIONS`, `DATA`, `POD_<X>_PAGE` (`gen_stock_h`), `--undefined=`, hooks & `check_pins` (`patch_demo`), `hook_*` | `tools/pod.py` |
 | Pinned sites and words (`<X>_SITE`, `<X>_PINS`) | `tools/pod_pins.py` |
 | Crossfade decoder calls (`AO_SLOTS`, `UNINIT_CALLS`) | `patch/xfade.c`, `patch/xfsrc.c`, `tools/mod_player.py`; [Crossfade](modules/crossfade.md) |
 | Translations (`_t`) | `tools/pod_i18n.py` |
@@ -20,19 +19,16 @@ Copy the precedent; read only the feature's module doc. Symbols, not line number
 | Settings Files | `patch/setfiles.c` |
 | Emulator (`test/pod/harness.py`) | Guard `m.count()` and cost assertions with `if PERF`. Register subprocess tests in `SUBPROC_MODS` or `_needs_fork` in `tools/check.py`. |
 | Cache | Use literal `sibling('module')`. Add host helpers to `_dev_test_keys` in `tools/check.py`. |
-| Settings layout tests | `test/pod/settings.py` |
-| Settings previews (`STATE` dict) | `tools/preview/preview_settings.py` |
+| Real frames of our pages (`SHOTS`, `@live`) | `tools/preview/manual_shots_*.py`, `tools/preview/manual_frames.py` |
 | Hook inventory (numbered); stock addresses table | [payload](modules/payload.md) "Hook sites"; [addresses](modules/addresses.md) |
-| Stock address map | `tools/stockmap.py` |
 | Multi-select (`m1_sel_*`) | `patch/selmode.c`; [select mode](modules/selmode.md) |
-| LVGL cards, settings, Control Center | `patch/lvgl/lvcard.c`, `patch/lvset.c`, `patch/lvcc.c`; [lvgl](modules/lvgl.md) |
-| Module doc index | [architecture](architecture.md) |
+| Which file draws which page | [LVGL pages](modules/lvgl.md#pages); lists [LVGL lists](modules/lvgl-lists.md) |
 
-`uv run python -I tools/check.py --list` lists every test section; run the ones named below.
+`uv run python -I tools/check.py --list` lists every test section.
 
 ## Switch row (a persisted on/off setting)
 
-Precedent: Now Playing > Track Position (`git show 2ef3283a`).
+Precedent: Buttons & Power > the swipe up to Home (`git show 97e39839`; skip its hook parts).
 
 1. `tools/pod_pages.py`: new `ACT_<X> = <next unused id above the maximum>` with a comment saying
    where it is used. Add it to `SWITCH_ACTIONS` and a `Row('<Label>', ACT_<X>)` to the page's
@@ -45,7 +41,7 @@ Precedent: Now Playing > Track Position (`git show 2ef3283a`).
 4. `patch/setfiles.c`: add `{<X>_FILE, K_CHAR}` and bump the count in the comment.
 5. `tools/pod_i18n.py`: `_t(...)` for the label and any note; `tools/mod_icons.py`: the row icon.
 6. Tests: the feature's module test, `settings/layout_tests`, `i18n`.
-7. Docs: [settings](modules/settings.md) "Persisted choices", the module doc, `docs/settings-guide.md`.
+7. Docs: [settings files](modules/settings-files.md), the module doc, the manual's chapter (`docs/manual/chapters/`).
 
 ## Value row and picker page
 
@@ -55,46 +51,56 @@ Precedent: Lyrics Text Size (`ACT_LYRSIZE`, `ACT_LYRSIZESET`).
   `ACT_..SET` in `CHECK_ACTIONS`. The picker is its own `Page` (next recipe).
 - `patch/m1plus.c`: add the pick definition that `pick_set_of` finds, and the value text.
 
-## Own page (a new settings page)
+## Settings page
 
-Precedent: a plain list page is `m1plus_psmaxvol` or the Sleep Timer page; a page with its own
-card type, the Volume page (`git show 5b68e831`).
+`tools/pod.py` generates the table for `patch/lvset.c`.
 
 1. `tools/pod_pages.py`:
    - `<X>_PAGE = Page('m1plus_<x>', 'm1plus_<x>_page', '<Title>', layout=[...])`.
-   - Append `'m1plus_<x>'` at the END of `PAGE_ORDER`, so that no other page's number moves.
-   - Add `<X>_PAGE_INDEX = page_index('m1plus_<x>')`.
-   - Add the parent row `Row('<Title>', ACT_PAGE, <X>_PAGE_INDEX)`, or the feature's own `ACT_`.
-2. `tools/pod.py`: add `'<X>'` to the macro tuple in `gen_stock_h` when C code needs
-   `POD_<X>_PAGE`; new `.c` files go in the sources list, and cross-file payload symbols that
-   nothing else references in `--undefined=`.
-3. A new card type: a class in `pod_pages.py`, its widgets in `pod_ui.py`, its height in
-   `pod_settings.py`, a branch in `test/pod/settings.py`'s layout walk (`isinstance(it, P.<Card>)`).
-4. `patch/m1plus.c`:
-   - A page that binds stock handlers or its own widgets: an `else if (index == POD_<X>_PAGE)`
-     branch in `open_page` calling `<x>_opened(win)` (declared in `entries.h`).
-   - Other code opens the page: `int pod_open_<x>(void)` (declared in `home.h`).
-5. Strings: `tools/pod_i18n.py`; a term that stays English everywhere goes into `SAME_AS_ENGLISH`
-   in `test/pod/i18n.py`.
-6. `test/pod/settings.py` has the page keys: add the new one.
-7. Preview: add a state to `STATE` in `tools/preview/preview_settings.py` and the page to its sheet.
-   Run `uv run python -I tools/preview/preview_settings.py work/check/release/work/mod-release`,
-   then crop with `tools/peek.py`.
-8. Tests: a `test/pod/<x>.py` after the precedent's, plus `settings/layout_tests`, `i18n`,
-   `assets`, `navbars`.
-9. Docs: `docs/modules/<x>.md` with its row in [architecture](architecture.md), [settings](modules/settings.md)
-   "Page tree", the user guide.
+   - Append `'m1plus_<x>'` to `PAGE_ORDER` to preserve page numbers.
+   - `<X>_PAGE_INDEX = page_index('m1plus_<x>')` and the parent row `Row('<Title>', ACT_PAGE, <X>_PAGE_INDEX)`.
+2. For `POD_<X>_PAGE`, add `'<X>'` to the macro tuple in `gen_stock_h`. For external callers add
+   `pod_open_<x>` in `patch/m1plus.c` and `patch/home.h`.
+3. New card type: class in `tools/pod_pages.py`, height in `tools/pod_settings.py` (`item_h`), `LVP_*` branch
+   in `tools/pod.py` (`POD_LVSET_PAGES`), item in `patch/lvset.c`, drawing in `patch/lvgl/lvcard.c`.
+4. Register link icons in `tools/mod_icons.py` (`CARD_GLYPHS`), strings in `tools/pod_i18n.py` and
+   untranslated terms in `SAME_AS_ENGLISH` (`test/pod/i18n.py`).
+5. Update page keys in `test/pod/settings.py`. Run `lvset`, `settings/layout_tests`, `i18n`, `assets`.
+6. Preview (below). Update the module doc, [settings](modules/settings.md) "Page tree" and the manual chapter.
+
+## LVGL page
+
+Precedents: `patch/lvalbums.c` for a list, `patch/lvstats.c` with `patch/lvgl/lvst.c` for an own view.
+
+1. `patch/lv<x>.c` (stock side: `lvh_page`, data, actions) and, unless it is a list, `patch/lvgl/lv<x>.c`
+   (view). The two sides share plain structs only ([LVGL pages](modules/lvgl.md#build)).
+2. New `patch/*.c` files go in the sources list in `tools/pod.py`; `patch/lvgl/*.c` are picked up.
+3. An opener that returns 0 or -1, in `patch/entries.h`; a page with a number gets its line in `open_page`.
+4. Tests: `test/pod/lv<x>.py` after the precedent's, in Dark and Light. Docs: `docs/modules/<x>.md`, its row in
+   [architecture](architecture.md) and in [LVGL pages](modules/lvgl.md#pages).
+
+## Looking at a page
+
+Real frames: the built payload in the tests' emulator. Any built tree will do:
+
+```sh
+uv run python -I tools/preview/preview_manual.py --tree work/check/release/work/mod-release --out out/preview NAME
+```
+
+`NAME` is a `SHOTS` entry in `tools/preview/manual_shots_*.py`. A new page or state gets a function under
+`@live` there (`manual_frames.settings` opens a Settings page by its key). Crop with `tools/peek.py`.
+Several older `tools/preview/preview_*.py` painters need page files that no longer exist and fail.
 
 ## Call-site hook (stock calls ours instead of a stock function)
 
-Precedent: the Volume page's tap (`VOLUME_SITE`, hook 33, `git show 5b68e831`). Read
+Precedent: the Volume page's tap (`VOLUME_SITE`, hook 33); its pins, stub and tests, not its page. Read
 [safety](modules/safety.md) first. A boot-reachable site needs bounded work and must fall back
 to stock.
 
 1. `tools/pod_pins.py`: add `<X>_SITE = 0x...` and `<X>_PINS`: the site word, its delay slot, the
    instructions the hook relies on, and the prologue of every stock function it calls, each as
    `(addr, word, reason)`. Read words with `uv run python -I tools/stock.py addr ADDR [LEN]`
-   (also `sym`, `callers`, `strings`; it finds the stock tree from a worktree too).
+   (also `sym`, `callers`, `strings`).
 2. `tools/pod.py`:
    - `<X>_PINS` into the `check_pins(...)` sum in `patch_demo`.
    - The `struct.pack_into(... jal(ps['<fn>'], <X>_SITE))`.
@@ -113,9 +119,7 @@ to stock.
 
 1. Add `patch/<x>.c` to the sources list in `tools/pod.py` and declare its entry points in
    `patch/entries.h`.
-2. Stock calls go through the `FUNCTIONS` table (it generates `stock.h`); grep `tools/pod.py`
-   for a symbol before adding it.
-3. Run `make format` after editing C.
+2. Stock calls go through the `FUNCTIONS` table (it generates `stock.h`); grep it before adding one.
 
 ## Rootfs binary patch (`tools/mod_<x>.py`)
 
@@ -137,11 +141,10 @@ Precedent: `tools/mod_bluealsa.py` (call-site hooks and a C payload in `bluealsa
    it, then update the base steps and `DEMO_SHA` in `tools/mod_space.py`.
 2. `tools/stockmap.py inventory`, `apply --write`, `verify`; `residual` lists the sites inside
    functions stock rewrote, which need reading.
-3. The map cannot see these (each bit us): literals in the address range that are not addresses
-   (colours; review every rewritten literal outside the verified pin tables), assembly text in `tools/pod.py`
-   stubs (gp-relative offsets), stand-alone words (tool edits, displaced words, test
-   expectations), GOT offsets poked by hand in test fixtures, jump tables relative to `$gp`, fake
-   memory images sized for the old binary, machine-code blobs.
+3. The map cannot see: literals in the address range that are not addresses (colours), assembly text in
+   `tools/pod.py` stubs (gp-relative offsets), stand-alone words (tool edits, displaced words, test
+   expectations), GOT offsets in test fixtures, jump tables relative to `$gp`, fake memory images sized for
+   the old binary, machine-code blobs.
 4. `hciplayer` (`tools/mod_player.py`; payload base against `.bss`) and `bluealsa`
    (`tools/mod_bluealsa.py`) are separate. Check each stock change against the hook's
    assumptions, not only the bytes. Pin each payload address (tests check).
@@ -151,7 +154,5 @@ Precedent: `tools/mod_bluealsa.py` (call-site hooks and a C payload in `bluealsa
 
 - Route manual fullscreen opens through `lvh_open_fullscreen` even if the page exists.
 - Use named `lvh_page` fields. Keep `park` read-only and save view state in `suspend` before `wake`.
-- Glass navbar tests set `m.nav_asset` to the built `ui/*.bin` (see `test/pod/radio.py`).
 - A new top-level icon PNG prefix goes into `NEW_IMAGES` in `test/pod/navbars.py`.
 - A change to stock `ui/*.bin` changes `test/navbars-stock.sha256`; regenerate only if intended.
-- User-visible changes update `docs/guide.md` and other guides.

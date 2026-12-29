@@ -1,7 +1,5 @@
 /* LibriVox on the card: the book folder, its manifest and the download job (patch/bkdl.h, docs/modules/audiobooks.md "LibriVox").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The names and the manifest come first (pure over the card), then the download: a thread of its own (beside a job of pcnet.c's slot and beside the episode queue's thread) that fetches the missing parts one
  * by one through pnw_download, the way an episode is downloaded. The thread writes the record the page reads on its own timer and touches no widget.
  */
@@ -22,9 +20,7 @@
 #define BD_DNAME 11 /* struct dirent (32-bit, MIPS o32): d_name at 11 */
 #define BD_RESULTS 16
 
-/* ---------------------------------------------------------------------------
- * Small helpers
- */
+/* Small helpers */
 /* v in decimal (at least width digits, zero padded) appended to out. */
 static int bd_catnum(char *out, unsigned size, unsigned v, unsigned width) {
     char t[12];
@@ -60,9 +56,7 @@ static void bd_copy(char *out, unsigned size, const char *s) {
 
 static int bd_exists(const char *path) { return access(path, F_OK) == 0; }
 
-/* ---------------------------------------------------------------------------
- * Names
- */
+/* Names */
 unsigned bd_fat(const char *in, unsigned max, char *out) {
     const unsigned char *s = (const unsigned char *)in;
     unsigned n = 0, len, k;
@@ -130,9 +124,7 @@ static void bd_part_file(unsigned i, unsigned count, const bn_part_t *p, unsigne
     m1_cat(out, BK_FILE, ".mp3");
 }
 
-/* ---------------------------------------------------------------------------
- * The manifest
- */
+/* The manifest */
 static int bd_field_ok(const char *s, int dot_ok) {
     unsigned n = 0;
     if (!s[0] || (!dot_ok && s[0] == '.')) return 0;
@@ -290,9 +282,7 @@ int bd_find(const char *id, char *dir, unsigned size) {
     return found;
 }
 
-/* ---------------------------------------------------------------------------
- * The folder
- */
+/* The folder */
 static int bd_put(char *buf, unsigned cap, const char *s) { return m1_cat(buf, cap, s); }
 
 /* A manifest field: control bytes (a tab, a line feed) become spaces. */
@@ -390,14 +380,12 @@ int bd_create(const char *id, const char *title, const char *author, char *dir, 
     return PN_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * The job: one thread, one transfer at a time, and a queue of books waiting for it.
+/* The job: one thread, one transfer at a time, and a queue of books waiting for it.
  *
  * bd is the book that runs (what the page reads); bq is the queue and its mutex. Every move of the queue and of the running book's identity (a book enters, leaves, is claimed, ends, the thread ends) is one hold of
  * bq.mutex, the UI thread's (bd_start, bd_pause, bd_state) and the thread's, as the episode queue's pn_dmutex is held: a book is seen either waiting (it leaves the queue and is never started) or running (its stop
  * flag is set), never in between, and the thread decides that nothing waits and ends in the same hold that bd_start looks at it in, so a book queued while the thread ends starts a new one. No file is touched under
- * the mutex; the worker's record (the book it fetches) is its own and never read by the page.
- */
+ * the mutex; the worker's record (the book it fetches) is its own and never read by the page. */
 #define BD_QMAX 16 /* books waiting behind the running one; a seventeenth is PN_QFULL */
 
 static struct {

@@ -1,4 +1,4 @@
-/* Bounded Pod display model, software RGBA8888 canvas and internal page slides. MIT, Copyright (c) 2026 Xin. */
+/* Bounded Pod display model, software RGBA8888 canvas and internal page slides. */
 #pragma once
 
 typedef struct {

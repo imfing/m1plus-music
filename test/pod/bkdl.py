@@ -174,7 +174,6 @@ def man_text(parts, ident='some_book', title='T', author='A', head=None):
     return ('\n'.join(lines) + '\n').encode('utf-8')
 
 
-# ---------------------------------------------------------------------------
 def name_tests(ctx):
     """bd_fat: the FAT characters, spaces, dots, UTF-8 cuts, invalid bytes."""
     expect = ctx.expect

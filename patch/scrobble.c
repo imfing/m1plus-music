@@ -1,9 +1,6 @@
 /* M1+ Music offline scrobbling: every listen appended to /mnt/mmc/.scrobbler.log in Rockbox's AudioScrobbler portable player format, for any
  * .scrobbler.log uploader (Last.fm, ListenBrainz) once the card is in a computer (docs/modules/scrobble.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The listen rule, the log line and the header follow q2-pod (patch/scrobble.c, docs/internals.md "Play counts" and "Scrobbling").
- *
  * No hook of its own. Two entry points:
  *   scrobble_note     the poll: the page timers that already look at the playing track call it, lit and dark (Now Playing and the mini bar
  *                     through recent_note; the Podcasts, iPod, Cassette and Vinyl pages). It asks the player at most every SC_POLL_MS and reads the player's position and counts a step forward as heard when the step is no longer than the
@@ -99,9 +96,7 @@ static struct {
     char artist[SC_STR], album[SC_STR], title[SC_TITLE], path[LS_PATH];
 } qhp __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * The setting
- */
+/* The setting */
 /* Both settings at once (the hook judges with both and reads neither): Scrobbling off unless "1", the listening history on unless "0". */
 static void sc_read(void) {
     if (!sc.set) sc.set = set_read(SCROBBLE_FILE, 0) == '1' ? 2 : 1;
@@ -158,9 +153,7 @@ int listens_toggle(void) {
     return next;
 }
 
-/* ---------------------------------------------------------------------------
- * The automatic upload
- */
+/* The automatic upload */
 static struct {
     int set; /* Auto Upload: 0 not read yet, 1 off, 2 on */
     int job; /* an upload this file started whose result is not collected yet */
@@ -257,9 +250,7 @@ static void sa_tick(void) {
 
 void scrobble_auto_tick(void) { sa_tick(); }
 
-/* ---------------------------------------------------------------------------
- * The listens
- */
+/* The listens */
 static unsigned sc_key(const char *path, int cue) {
     unsigned h = FNV_SEED;
     for (; *path; ++path) h = (h ^ (unsigned char)*path) * 16777619u;

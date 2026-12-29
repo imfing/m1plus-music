@@ -1,8 +1,8 @@
 """The QR code of the Wi-Fi Transfer page's address (patch/qr.c is a line-for-line port; docs/modules/wifi-transfer.md "QR code").
 
 One symbol size only: version 2 (25 x 25 modules), error correction level M, one alphanumeric segment of at most QR_MAX characters
-(0-9, A-Z, space and $%*+-./:), so "HTTP://255.255.255.255:8888" (27) always fits. The steps and the mask penalty follow ISO/IEC 18004
-as Project Nayuki's QR Code generator (MIT) implements them; this is a fresh, reduced implementation, not a copy.
+(0-9, A-Z, space and $%*+-./:), so "HTTP://255.255.255.255:8888" (27) always fits. The steps and the mask penalty follow ISO/IEC 18004,
+reduced to that one size.
 """
 
 SIZE, VERSION, DATA_CW, EC_CW, QR_MAX = 25, 2, 28, 16, 38

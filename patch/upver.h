@@ -1,7 +1,5 @@
 /* Software Update, the pure rules (patch/upver.c; docs/modules/update.md): the release tag, the comparison, the redirect and the downloaded package's first lines.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Nothing here touches the network, a widget or a stock function; patch/pcnet.c runs them on the worker's answers.
  */
 #pragma once

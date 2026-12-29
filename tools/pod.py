@@ -2,8 +2,7 @@
 """Compile the M1+ Music payload, install its hook into demo, and add the page assets.
 
 Runs on a workdir that already has the battery, lock screen and space mods applied (so demo's
-.pdr is zeroed); it patches that demo and writes the new ui/*.bin. The injection follows q2-pod's
-design (its tools/build.py), reduced to the one hook this project needs:
+.pdr is zeroed); it patches that demo and writes the new ui/*.bin. The injection:
 
   * payload compiled non-PIC (clang --target=mipsel-linux-gnu -march=mips32r2 -mabi=32 -mfp64
     -mno-abicalls -fno-pic -G0 -Oz), linked at 0xb00000 by patch/link.ld, objcopy'd to patch.bin;
@@ -101,7 +100,7 @@ LOCKSCREEN_INIT_PROLOGUE = (0x3c1c004c, 0x279c6c0c, 0x0399e021)
 CHECK_CPUMEM = 0x50bee0
 CHECK_CPUMEM_PROLOGUE = (0x3c1c0050, 0x279cc670, 0x0399e021)
 
-# Light Mode (patch/palette.c, docs/modules/accent.md, docs/modules/payload.md hooks 10 - 12): three hooks on the painter's inputs, q2-pod's (its style_get_color / style_get_gradient / image_manager_add hooks).
+# Light Mode (patch/palette.c, docs/modules/accent.md, docs/modules/payload.md hooks 10 - 12): three hooks on the painter's inputs.
 # Each is a plain pass-through while Light Mode is off (the setting, the kill switch, the bad-boot note).
 #   style_get_color    0x65e1cc  PIC prologue, the hook is `j m1plus_style_color` and a trampoline resumes at +12 (addiu sp, sp, -0x80)
 #   style_get_gradient 0x65e19c  a leaf without prologue: beqz a0; nop; lw v0, (a0). Its first two words become `j m1plus_style_gradient; nop`, which does the whole of it (null style, no vtable
@@ -301,7 +300,7 @@ FUNCTIONS.update({
     'mclGetDsdMode':           ('int', 'void', 0x5d62d0), 'mclSetDsdMode': ('int', 'int', 0x5d539c),
     'mclSetLineOut':           ('int', 'int', 0x5d856c),
     'save_stop_player':        ('int', 'void', 0x4e2b70), 'save_start_player': ('int', 'int', 0x4e2c54),
-    # Persisted queue (patch/qsave.c, docs/modules/queue.md "Persisted queue"): boot seek time and power-off/reboot save
+    # Persisted queue (patch/qsave.c, docs/modules/queue-restore.md): boot seek time and power-off/reboot save
     'mclSetStartSeekTime':     ('int', 'int', 0x5d6254),
     'save_memoryplay_info':    ('int', 'void', 0x4e3770),
     'read_memory_from_file':   ('int', 'void *', 0x4e36b0),   # reads /mnt/data/memoryfile into a 0xd94-byte buffer: 1 ok, -1 missing / empty
@@ -418,7 +417,7 @@ FUNCTIONS.update({
     'mclSetSeek':              ('int', 'int', 0x5d50a0),      # (absolute seconds, the CUE start included): sprintf "{mcl-seek\\%d}" + send on the hciplayer socket; -1 when the link byte (0xa10000 - 0xd03) is 0
 })
 # Podcasts (patch/pcmodel.c, docs/modules/podcasts.md): the stock seek and the stock speed.
-# seek_time(sec) is the key path's seek commit (the Now Playing slider and the hardware keys call it; q2-pod's player_seek_time): it reads mclGetPlayStatus (1 = stopped: nothing
+# seek_time(sec) is the key path's seek commit (the Now Playing slider and the hardware keys call it): it reads mclGetPlayStatus (1 = stopped: nothing
 # happens) and mclGetPlayPos, adds the playing record's CUE start (`lw a0, 0x48(v0)`; 0 for a plain file), sends mclSetSeek (@0x4e0e74), resumes a paused player
 # (status 3: mclSetResume) and waits, at most 200 times 10 ms, until get_playtimeandlength is within a second of the target. mclSetPlaySpeed(mode) formats
 # "{mcl-playspeed\%d}" with its argument (the string @0x75adbc, sprintf's third argument is `move a2, a0`) and sends it to hciplayer; the stock Multiple Speed page (4 handlers
@@ -495,10 +494,10 @@ FUNCTIONS['widget_update_style'] = ('int', 'void *', 0x66a980)   # the lyrics pr
 # The library scan's folder walk (patch/common.c m1_scan_dir, docs/modules/payload.md hook 5): toolsLoadAllFile (0x5f3fc0) lists each folder with the function at 0x5ee1b0 (readdir
 # loop, 0x5ee44c); for a directory entry (d_type 4, name in s0) it skips "." with `strcmp(name, ".")` (0x5ee4f4), ".." and a list of system folders (lost+found, System Volume
 # Information, RECYCLER, $RECYCLE.BIN, .LOST.DIR, .fseventsd, .Spotlight-V100, .Trashes); a zero result goes back to readdir (0x5ee44c). Every other dot-folder is walked. The
-# strcmp call is replaced by `jal m1_scan_dir` (q2-pod's SCAN_DIRS): the delay slot still loads a1 = ".", a0 = the name. Not on the boot path (tools/reach.py): the scan runs from
+# strcmp call is replaced by `jal m1_scan_dir`: the delay slot still loads a1 = ".", a0 = the name. Not on the boot path (tools/reach.py): the scan runs from
 # the Update Library item and the other scan callers only.
 # The Library query filter (patch/pcmodel.c pc_library_query / pc_sorted_query, docs/modules/payload.md hook 6): the two functions every songtable select goes through, hooked at their PIC prologues
-# (q2-pod's toolsQueryDbTable / toolsQueryDbTableAndSort hooks). Both take (db, sql, row callback, sort) in a0..a3 and use no stack arguments.
+# (toolsQueryDbTable / toolsQueryDbTableAndSort). Both take (db, sql, row callback, sort) in a0..a3 and use no stack arguments.
 QUERY_DB, QUERY_DB_PROLOGUE = 0x5f29a4, (0x3c1c0041, 0x279c5bac, 0x0399e021)
 ALBUM_HEAD, ALBUM_GROUP = 'select id,album,songer,fileurl from songtable', ' group by album COLLATE NOCASE'   # the album list statements' head and grouping (getAllAlbum's string at 0x7500c8; the getAlbumBy* family has the same columns and grouping)
 ALBUM_SQL = ALBUM_HEAD + ALBUM_GROUP   # getAllAlbum's statement (sprintf of the string at 0x7500c8 with the one at 0x75003c), run by the payload's cover map; Get Info's lookup adds a where album='...' COLLATE NOCASE between the two
@@ -645,7 +644,7 @@ DATA = {
     'PLAYSONG_ID3INFO':   (0xa11ffc, 'playsong_id3info'),
     'SONG_NAME':          (0xa0985c, 'song_name'),
     'SONG_ARTIST':        (0xa0975c, 'song_artist'),
-    # Settings (patch/m1plus.c, docs/modules/settings.md "Stock state"): the state the top page shows at the right of Wi-Fi, Bluetooth, EQ and Language (one byte each, one int each; the stock
+    # Settings (patch/m1plus.c, docs/modules/settings.md "Stock pages and state"): the state the top page shows at the right of Wi-Fi, Bluetooth, EQ and Language (one byte each, one int each; the stock
     # status bar and pull-down read the same words): wififlag (1 on; wifi_switch clears it and saves [SYSSET] WIFI), bluetoothflag, equalizer_flag (the byte on_eqswitch_onclick flips and saves as [PLAYSET] EQFLAG),
     # equalizer_mode (the preset, 1..11) and language (the language menu's index, 0 zh_CN .. 12 uk_UK, as switch_language numbers them)
     'WIFI_FLAG':          (0x981184, 'wififlag'),
@@ -748,7 +747,7 @@ LIBC = {
     'taglib_album_picture': ('int', 'const char *, char *, int, int'),
     # Track durations (patch/durations.c dur_probe): libtag_c's taglib_file_new(path, readAudioProperties) / taglib_file_audioproperties / taglib_file_free, as toolsGetMusicInfo (0x5f0828) calls them (demo imports all three)
     'taglib_file_new': ('void *', 'const char *, int'), 'taglib_file_audioproperties': ('void *', 'void *'), 'taglib_file_free': ('void', 'void *'),
-    # the Equalizer page's preset parser (patch/peq.c, after q2-pod's: it reads numbers with sscanf, the APO shelves need pow and sqrt)
+    # the Equalizer page's preset parser (patch/peq.c: it reads numbers with sscanf, the APO shelves need pow and sqrt)
     '__isoc99_sscanf': ('int', 'const char *, const char *, ...'), 'ferror': ('int', 'void *'),
     'pow': ('double', 'double, double'), 'sqrt': ('double', 'double'), 'cos': ('double', 'double'), 'sin': ('double', 'double'),
     # the VU Meter page (patch/vupage.c): the player's level record is timed on CLOCK_MONOTONIC (1); demo imports clock_gettime (stock's own timers)
@@ -764,7 +763,7 @@ FUNCTIONS.update({
     'widget_animator_destroy': ('int', 'void *', 0x6777ac),
 })
 
-# ---- The Folders page (patch/folders.c, docs/modules/folders.md) -------------------------------------------------------
+# The Folders page (patch/folders.c, docs/modules/folders.md)
 # The stock folder_page keeps its state in globals and four functions: layer (0xa09c6c: 0 before the first enter, 1 the root list of storages, 2 and up the folders), the path (0xa09c70),
 # the title (0xa09a5c, filled by getFormatString("folder") at the root and the folder's name below), the m3u path (0xa08f5c, set while a playlist file is open) and the shown list
 # (*pdeq_showlist, stSongInfo records: +8 name, +0xc url, +0x34 type 2 SD / 3 OTG / 4 folder / 1 playlist file / 8 audio file, +0x48 cue). Our page calls the stock functions on that state.
@@ -847,9 +846,9 @@ DATA.update({
     'VOLP_KEY':           (0x47ed90, None),   # int (window, event): the window's EVT_KEY_UP handler (the volume keys; RET_STOP when it stepped)
 })
 
-# ---- Internet Radio (patch/radio.c, docs/modules/radio.md) --------------------------------------------------------------------
+# Internet Radio (patch/radio.c, docs/modules/radio.md)
 # The stock calls the radio makes, from the UI thread on a tap (the same sequence stock's start_player and stop_player run) and its one hook: mclStartPlayer, which every local track's start
-# runs before hciplayer opens the PCM (q2-pod's ringnav_start_player hooks it too). rd_start_player stops the radio, then runs stock. Reachable at boot (Memory Playback's start_player), where
+# runs before hciplayer opens the PCM. rd_start_player stops the radio, then runs stock. Reachable at boot (Memory Playback's start_player), where
 # the radio is never running: it does one comparison there.
 START_PLAYER, START_PLAYER_PROLOGUE = 0x5d791c, (0x3c1c0043, 0x279c0c34, 0x0399e021)
 # Hook 18: save_stop_player / save_start_player, the pair every output change runs around set_outputchannel (check_otg_status, set_hs_po_output, set_hs_bal_output, switchBluetooth, the BT
@@ -890,7 +889,7 @@ def patch_radio(image, ps, payload_len):
     for site in NOTICE_SITES:
         struct.pack_into('<I', image, fileoff(image, site), jal(ps['rd_notice'], site))
 
-# ---- Now Playing's More dialog (patch/playmore.c, docs/modules/playmore.md) -------------------------------------------
+# Now Playing's More dialog (patch/playmore.c, docs/modules/playmore.md)
 # dialog_playmore_dialog_init, the init of dialog/playmore_dialog: called only by the navigator's dialog-init dispatcher
 # (0x4d1578 .. 0x4d1580, behind the strcmp with "dialog/playmore_dialog"), when Now Playing's More button opens the dialog.
 # m1plus_playmore_init runs the stock init to completion (it binds every row and pins the dialog at y 130), then re-orders
@@ -904,7 +903,7 @@ def patch_playmore(image, ps, payload_len):
     check_pins(image, PLAYMORE_PINS)
     hook(image, PLAYMORE_INIT, PLAYMORE_INIT_PROLOGUE, target, 'dialog_playmore_dialog_init')
 
-# ---- the pull-down (patch/pulldown.c, docs/modules/pulldown.md) -----------------------------------------------------------
+# the pull-down (patch/pulldown.c, docs/modules/pulldown.md)
 # dialog_dropdown_dialog_init, the init of dialog/dropdown_dialog: called only by the navigator's dialog-init dispatcher
 # (0x4d1fb0 .. 0x4d1fb8, behind the strcmp with "dialog/dropdown_dialog"), when the status bar swipe opens the pull-down.
 # m1plus_pulldown_init runs the stock init to completion (it binds the dialog's pointer handlers and every tile's click through

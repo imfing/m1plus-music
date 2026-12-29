@@ -2,7 +2,7 @@
 320 x 480 window, the screen view and the wheel's touch view, the hit test with demo's own widget_find_target, the wheel picture), the wheel's angle math against math.atan2,
 the page's open / destroy / background / foreground, the paint of the main menu, the lists, the title bar and Now Playing, the wheel (one row per 20 degrees, reversal hysteresis, the chord dead zone, tiers on long lists, the hard stop at the ends, the centre
 button, the four ring sectors, the taps that are not taps, the touch outside the circle), the navigation (Albums -> an album's tracks -> play, Artists, Songs,
-Playlists, the existing Cover Flow page), the main menu's cover pane (q2-pod's pan: the playing album's cover or a random one, one decode and none in paint, a 1:1 copy moving a whole pixel at a time, the timer's fast and slow interval), Shuffle Songs on the page's own
+Playlists, the existing Cover Flow page), the main menu's cover pane (a pan: the playing album's cover or a random one, one decode and none in paint, a 1:1 copy moving a whole pixel at a time, the timer's fast and slow interval), Shuffle Songs on the page's own
 Now Playing, the Settings list (Shuffle, Repeat, Appearance), the stock calls (loadAlbumdetailList, start_player, the quick clicks), a stock list replaced under the page,
 and the texts in all 13 languages."""
 import math, os, re, struct
@@ -379,7 +379,6 @@ def music(m):
     m.tap(CX, CY)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 def angle_tests(ctx):
     """ip_angle against math.atan2 (clockwise from 12 o'clock, sixteenths of a degree) at every degree and a few radii, ip_turn's wrap."""
     expect = ctx.expect

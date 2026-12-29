@@ -1,7 +1,5 @@
 /* M1+ Music Equalizer state and preset helpers (docs/modules/peq.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI lives in patch/lvpeq.c (LVGL). This file keeps preset listing, curve/name formatting,
  * state commit/record/delete/rename helpers, output-switch notification, and the stock
  * All Playback Settings Equalizer row entry (peq_open).

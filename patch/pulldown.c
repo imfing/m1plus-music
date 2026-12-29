@@ -1,30 +1,9 @@
-/* The pull-down's tiles: which of the eight show and in what order, and the Settings > Appearance > Control Center page that edits it.
+/* The pull-down: Control Center's tile order and tile actions, and the hooks on stock's swipe and dialog (docs/modules/pulldown.md). LVGL draws
+ * Control Center (patch/lvcc.c); stock's dialog/dropdown_dialog is the fallback with the kill switch or when LVGL cannot open.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * The pull-down is the stock dialog/dropdown_dialog (ui/dialog/dropdown_dialog.bin, the status bar swipe): in its view_switchs eight
- * 50 x 50 tile images (img_wifiswitch, img_btswitch, img_keylockswitch, img_gainswitch, img_usbmode, img_outputswitch, img_playset,
- * img_sysset: the tile ids '0'..'7', the stock slot order, four in a row) each with a caption label (label_wifi, label_bt, label_lock,
- * label_gain, label_usbmode, label_outputway, label_playset, label_sysset). The setting is one small file, PULLDOWN_FILE: the shown
- * tiles' ids in order, optionally '-' and the hidden ones ("01234567", all shown in the stock order, is the default; the home-menu
- * file's grammar, tools/pod_pages.py parse_pulldown is the model and test/pod/pulldown_tiles.py fuzzes the two against each other):
- * known characters only, no id twice, '-' at most once, a file shorter than PD_FILE_MAX; anything else, or no file, is the default.
- * Every tile the shown part does not list is hidden.
- *
- * Two hooks: on_wm_tsdown_fun (0x4cd988, tools/pod.py TSDOWN, the swipe's gates, below) and dialog_dropdown_dialog_init (0x476514, tools/pod.py PULLDOWN_INIT): run when the dialog is built (never at boot or in the
- * main loop; the navigator's dialog-init dispatcher is its only caller). m1plus_pulldown_init runs the stock init to completion (it
- * binds the dialog's pointer handlers and, through its widget_foreach visitor, every tile's click: we move tiles, we do not replace
- * behaviour) and returns its result; then, if every tile and caption is found,
- * shown tile k takes the place the stock tile k has (read from the widgets, not hard-coded) with its caption at the same offset,
- * and the other tiles and captions are hidden: visible=false and sensitive=false (a hidden widget would still take touches).
- * Nothing is renamed or deleted, the dialog's size and the brightness slider stay. Everything fallible (the lookups) happens before
- * the first move; the default file moves nothing at all.
- *
- * The Control Center page (ui/m1plus_pulldown.bin, opened by patch/m1plus.c) is the Main Menu page's twin (patch/menu.c "The Main Menu
- * page"): a row per tile with a switch and an up arrow on every shown row but the first, both pictures (insensitive); the row takes
- * every tap and decides by where it is: on the arrow's rectangle it moves the tile one place up, elsewhere it shows or hides it (a
- * tile shown joins the end). The shown tiles come first in order, the hidden ones after them in the stock order. Each change is saved
- * at once; a failed save is undone and the page stays as it was.
+ * PULLDOWN_FILE: the shown tiles' ids in order, optionally '-' and the hidden ones; ids '0'..'7' are stock's tiles in slot order, '8', '9' and
+ * 'a'..'g' ours. Known characters only, no id twice, '-' at most once, at most PD_SLOTS shown, a file shorter than PD_FILE_MAX; anything else, or
+ * no file, is the eight stock tiles in stock order (tools/pod_pages.py parse_pulldown is the model, test/pod/pdtiles.py checks it).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -292,8 +271,7 @@ static void pd_poweroff(void) {
     *(int *)STANDBY_MODE = 0; /* No, Back, or a page that will not open */
 }
 
-/* The action of tile id (PD_SLEEP ..): our Sleep Timer page (as Now Playing's Sleep Timer row opens it), the Settings root and the Equalizer page the All Playback Settings row opens, or the Power Off
- * confirm. A page that will not open leaves nothing to show (the dialog is gone by now, as stock's own tile when navigator_to fails). */
+/* The action of a Control Center tile or disc (PD_SLEEP ..). A page that will not open leaves nothing to show (Control Center is gone by then). */
 static void pd_run(unsigned id) {
     if (id == PD_POWER)
         pd_poweroff();
@@ -434,10 +412,11 @@ static void *pd_window(void *wm, const char *name, int *above) {
     return (void *)0;
 }
 
-/* Our page's sub-pages left in the stack (the windows right above it, up to the first that leaves settings: a picker or a slider page the top-right Now Playing button covered) are closed before the page is
- * restacked. A page of ours keeps one window (pod_fg, the slider pages' widgets): a sub-page left under the restacked page and opened again from it would be a second instance, and closing that one would
- * leave the first with no refresh and with the pointers of a destroyed window. A window that hangs from one a tile or the status bar opened (pd_rooted: the Volume page and the Equalizer, Gain and Volume & Sound
- * pages reached by those routes, with what they opened) is not closed: the user came to it by another route, and Back must return to it. */
+/* Our page's sub-pages left in the stack (the windows right above it, up to the first that leaves settings: those the top-right Now Playing button
+ * covered) are closed before the page is restacked. A page of ours keeps one window: a sub-page left under the restacked page and opened again from
+ * it would be a second instance. A window that hangs from one a tile or the status bar opened (pd_rooted: the Volume page and the Equalizer, Gain
+ * and Volume & Sound pages reached by those routes, with what they opened) is not closed: the user came to it by another route, and Back must
+ * return to it. */
 static void pd_close_subpages(const char *name) {
     void *wm = window_manager(), *sub[8], *page;
     unsigned n, i, k = 0;

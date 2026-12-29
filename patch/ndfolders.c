@@ -1,7 +1,5 @@
 /* The Subsonic Folders browser entry point (docs/modules/subsonic.md "Folders"):
  * the page itself is drawn by patch/lvnd.c (lvnd_folders_open).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "entries.h"
 

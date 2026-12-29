@@ -1,6 +1,4 @@
-/* LVGL Control Center stock-side entry points, tile ids and pulldown bridges (patch/lvcc.c, patch/pulldown.c, patch/lvedit.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* LVGL Control Center stock-side entry points, tile ids and pulldown bridges (patch/lvcc.c, patch/pulldown.c, patch/lvedit.c). */
 #pragma once
 
 #define PD_N 17 /* every tile: the eight stock ones, then ours (ids '0'..'9', 'a'..'g') */

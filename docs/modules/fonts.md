@@ -10,42 +10,27 @@ second file, `lyrics.ttf`, serves the lyric lines only. Text width rules: [ui-ru
 
 ## Latin (Inter)
 
-Latin, Greek and Cyrillic come from **Inter 4.1 Medium**: the committed subset
-`assets/fonts/Inter-m1plus.ttf` (`INTER_WEIGHT` in `mod_font.py`; `font_inter.py INTER_ZIP`
-regenerates it byte-identically; OFL in `assets/fonts/`).
+Latin, Greek and Cyrillic come from **Inter Medium**, from the committed subset `assets/fonts/Inter-m1plus.ttf`
+(`font_inter.py` regenerates it byte-identically; OFL in `assets/fonts/`).
 
-- Outlines are scaled to 252 stock units per Inter em, so the cap height equals Arial's.
-- Composites are decomposed. Digits map to the tabular forms (`zero.tf` .. `nine.tf`) so numbers do
-  not jitter.
-- **Tracking 8:** every advance loses 8 units and each outline moves left 4. Inter as designed is
-  3-9 % wider than the stock Arial once demo's +1 px per glyph is added; 8 makes the mean width
-  ratio about 1.0.
-- **Why Medium:** at 16 to 21 px on the unhinted 320 x 480 panel, Regular's stems read thin on black
-  pages. Medium has the weight of the stock text it replaces and matches the CJK Medium beside it.
-- Medium is slightly wider; the fit tests in all 13 languages pass. One stock label clips:
-  uk_UK "System Settings" in the 200 px navbar title. It is stock's and stays.
+- Outlines are scaled so the cap height equals Arial's; digits map to the tabular forms so numbers do not jitter.
+- Every advance is tightened (tracking 8): demo adds 1 px per glyph, which would otherwise make Inter wider than the
+  stock face.
+- **Why Medium:** at 16 to 21 px on the unhinted panel Regular's stems read thin on black pages.
+- One stock label clips: uk_UK "System Settings" in the navbar title. It is stock's and stays.
 
 ## CJK (SHS)
 
-CJK, kana and Hangul come from **Source Han Sans SC Medium 2.005R** (`SHS_WEIGHT`). It covers the
-stock CJK, kana and Hangul code points plus CJK punctuation, fullwidth and halfwidth forms, so
-`，。：！？（）「」《》` in Chinese text are drawn like the ideographs (SC placement) instead of the old
-font's. Conjoining jamo and halfwidth Hangul stay stock. Thai, Arabic, symbols and arrows keep the
-stock glyphs.
+CJK, kana, Hangul and CJK punctuation and fullwidth forms come from **Source Han Sans SC Medium**, placed so the
+ideographs' ink centre matches Inter's capitals. Conjoining jamo, halfwidth Hangul, Thai, Arabic, symbols and arrows
+keep the stock glyphs.
 
-- The CFF outline is scaled 0.256 and shifted down 7 units, so the ideographs' ink centre matches
-  Inter's capitals and stock rows keep their position. Curves are converted to quadratics.
-  Hangul advances become proportional (about 8 % narrower).
-- **Why Medium:** Regular reads thin at 16 to 22 px. Static SHS weights are not point-compatible, so
-  there is no in-between instance. Emboldening Regular fills in dense ideographs; Medium stays open.
-- **Fetched, never committed:** the SHS TTC zip is pinned by SHA-256 and fetched into `fonts/` by
-  `tools/mod_font.py --fetch`. Committing it would be a Modified Version that cannot keep the
-  reserved name "Source". The merged font keeps the stock name table and appends the Inter and SHS
-  copyright lines and the OFL.
-- **Merge:** the tree font must be the stock SHA-256. CJK glyphs are written over the stock glyph
-  by cmap name and Inter glyphs are added. A subset pass drops the replaced glyphs, hinting, `gasp`,
-  `DSIG` and glyph names. `mod_font.verify` checks that metrics stay stock and that every stock code
-  point still maps, with ink wherever stock had ink (no tofu).
+- **Why Medium:** Regular reads thin, and emboldening it fills in dense ideographs.
+- **Fetched, never committed:** the SHS zip is pinned by SHA-256 and fetched by `mod_font.py --fetch`. Committing it
+  would be a Modified Version that cannot keep the reserved name "Source". The merged font keeps the stock name table
+  and appends the Inter and SHS copyright lines and the OFL.
+- **Merge:** the tree font must be the stock SHA-256. `mod_font.verify` checks that metrics stay stock and that every
+  stock code point still maps, with ink wherever stock had ink (no tofu).
 
 ## Regional forms
 
@@ -71,44 +56,25 @@ default map with that region's glyph wherever it differs from SC (`mod_font.REGI
 
 ## Lyrics face
 
-`release/assets/default/raw/fonts/lyrics.ttf` (AWTK font name `lyrics`) is the Inter 4.1 **Bold**
-subset (`assets/fonts/Inter-Bold-m1plus.ttf`, `font_inter.py --weight Bold`) with the same code
-points and tabular digits. It is **tracked 16 units** (`LYRIC_TRACKING`): the UI face's 8 is looser
-than Apple's bold lyric text, and at 30 px 16 keeps `Be what you want to be` in one 264 px row.
+`release/assets/default/raw/fonts/lyrics.ttf` (AWTK font name `lyrics`) is the Inter **Bold** subset
+(`font_inter.py --weight Bold`), tracked a little looser (`LYRIC_TRACKING`), with the same vertical metrics as
+`default.ttf` so a size is the same number of pixels and the baseline matches.
 
-- **Why a separate file:** AWTK has no per-glyph fallback. `font_get_glyph` is one call through the
-  one font's vtable, so every glyph of a draw comes from the canvas font. The lyrics payload picks
-  the style per line: a line whose code points are all in `lyrics.ttf` takes the bold style, any
-  other line (CJK, kana, Hangul, symbols) the default font's. [lyrics](lyrics.md).
-- `mod_font.lyric_face` builds it with `default.ttf`'s unitsPerEm and vertical metrics, so a font
-  size is the same number of pixels and the baseline matches. The two lyric label styles of Now
-  Playing name it; `ly_title_face` sets it on the Vinyl, VU and Pod Now Playing titles.
-- A font that cannot be loaded falls back to the default font, so a missing file shows the default,
-  not nothing.
+- **Why a separate file:** AWTK has no per-glyph fallback, so every glyph of a draw comes from one font. A line whose
+  code points are all in `lyrics.ttf` (`ly_latin`) takes the bold face; any other line takes the default font
+  ([lyrics](lyrics.md)). The Vinyl, VU and Pod titles do the same.
+- A font that cannot be loaded falls back to the default font.
 
 ## Coverage gamma
 
-stb_truetype blends each glyph's 8-bit coverage straight into sRGB, so light text on black reads
-thin. Every freshly rasterised mask of the default font is mapped once through
-`a' = round(255 (a/255)^(1/G))`, **G = 1.45** (`GAMMA` in `tools/textgamma.py`; 1.25 is the other
-candidate in `preview_aa.py`). The 256-byte table `TEXT_GAMMA_LUT` is written into `stock.h` by
-`tools/pod.py`.
+stb_truetype blends each glyph's coverage straight into sRGB, so light text on black reads thin. Every freshly
+rasterised mask of the default and lyrics fonts is mapped once through a gamma table (`tools/textgamma.py`).
 
-- `tg_apply` (called from `fr_apply`) swaps the font object's get_glyph slot for `tg_get_glyph`.
-  A glyph-cache hit returns stock's copy untouched, because its mask was mapped when it was
-  rasterised. A miss lets stock rasterise and cache the glyph, then maps the bitmap in place, so
-  no glyph is mapped twice. Installing empties the glyph cache and repaints.
-- Dark text on white (the Pod in `patch/ipod.c` and Light Mode via `pal_light()`) reads heavy and
-  blocky at 1.45, so masks rasterised while the Pod is in front (`tg_soften(1)`) or while Light Mode
-  is active take `TEXT_GAMMA_SOFT_LUT` (**G = 1.15**, `SOFT_GAMMA`). Leaving the Pod in Light Mode
-  keeps 1.15. Because the glyph cache key has no gamma, every effective change (`tg_soften` or a
-  Light/Dark switch in `pal_apply`) empties both AWTK's cache (`font_manager_shrink_cache`) and
-  LVGL's glyph store (`lvu_glyph_clear`).
-- Mono fonts, fonts that are not stb fonts, a foreign get_glyph slot and the kill switch leave
-  stock. No hook and no per-paint work.
-- `lyrics.ttf` is covered too: `ly_font` returns the face and puts the gamma on a font object that has none
-  yet, so the new one after a language or theme change gets it at its first glyph. The first use loads
-  the file earlier than stock would and repaints once.
+- `tg_apply` swaps the font object's get_glyph slot: a cache hit is already mapped, a miss is rasterised by stock and
+  mapped in place, so no glyph is mapped twice.
+- Dark text on white (the Pod, Light Mode) reads heavy at the normal gamma, so it takes a softer table. The glyph cache
+  key has no gamma, so every change empties both AWTK's cache and LVGL's glyph store (`lvu_glyph_clear`).
+- Mono fonts, non-stb fonts, a foreign get_glyph slot and the kill switch leave stock. No hook and no per-paint work.
 
 ## Limits
 

@@ -1,7 +1,5 @@
 /* M1+ Music Screenshot: a developer's screen grab from the Extras page (docs/modules/screenshot.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * A tap on the Screenshot row (Settings > Developer) asks in the stock confirm dialog; Yes starts a payload-owned countdown (5 s or 10 s, chosen in the dialog, one stock timer, so the user can
  * leave the page and go where the picture should be), shows a camera in the status bar while it runs, and then
  * writes what is on the panel to /mnt/mmc/screenshots/shot-NNNN.bmp (24 bit, bottom-up). No stock function is

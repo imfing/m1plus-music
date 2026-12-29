@@ -3,7 +3,7 @@ import struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 
-# ======================= Home guard and launcher (patch/home.c) =======================
+# Home guard and launcher (patch/home.c)
 RUN, BAD, START = '/mnt/data/m1plus-run', '/mnt/data/m1plus-bad', '/mnt/data/m1plus-start'
 KILL_SD, KILL_DATA, LOG_ON, LOG = '/mnt/mmc/m1plus-off', '/mnt/data/m1plus-off', '/mnt/mmc/m1plus-log', '/mnt/mmc/m1plus.log'
 CLEAR_MS = 5000
@@ -174,7 +174,7 @@ def home_tests(expect, page):
     m = Machine(); m.present.add(LOG_ON); boot(m); m.call(clear_cb)
     expect(LOG in m.fs and b'armed' in m.fs[LOG] and b'marker cleared' in m.fs[LOG], f'with m1plus-log the events are appended ({m.fs.get(LOG)})')
 
-    # ===================== the launcher =====================
+    # the launcher
     on_row, rowsM = PSYMS['on_row'], PSYMS['pod_rows_0']
     rowsS = PSYMS[f'pod_rows_{pod_pages.SETTINGS_PAGE_INDEX}']
     rowsH = PSYMS[f'pod_rows_{pod_pages.DEVELOPER_PAGE_INDEX}']

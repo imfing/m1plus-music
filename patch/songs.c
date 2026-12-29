@@ -1,8 +1,6 @@
 /* M1+ Music Songs: what the Songs page (patch/lvsongs.c, docs/modules/songs.md) asks of stock: the lists and their
  * classes, sort, play, a playlist's edits and Clean Up; and the openers the other pages call. The stock list is never
  * copied; the browsing record (classinfo) is put back before every query and play.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -34,9 +32,7 @@ static const char *sg_name(void *rec) {
 }
 const char *songs_name(void *rec) { return sg_name(rec); }
 
-/* ---------------------------------------------------------------------------
- * The stock list and its index
- */
+/* The stock list and its index */
 
 /* The section rank of a record, in the order the stock Title sort puts them (toolsQueryDbTable's title comparator 0x5e44d8: digits and most symbols before the
  * letters): 0 "#" (the Initial '*', a title that starts with a digit, or '#', anything else), 1..26 'A'..'Z'. From the Initial the scan stored; 0 (never written: a
@@ -114,9 +110,7 @@ const char *songs_sub(void *rec, int cls, char *buf, unsigned size) {
     return sub;
 }
 
-/* ---------------------------------------------------------------------------
- * Recently Added's albums (docs/modules/recent-albums.md)
- */
+/* Recently Added's albums (docs/modules/recent-albums.md) */
 /* sort_flag of "Time added (descending)": getAllMusic runs sort_time_desc, `select * from songtable ORDER BY time_create desc` */
 #define RV_SORT_TIME_DESC 3
 
@@ -150,9 +144,7 @@ unsigned songs_recent_albums(void *albums, int cls, unsigned *rows) {
     return rn;
 }
 
-/* ---------------------------------------------------------------------------
- * Playing: the stock Songs row's handler (@0x529208: loadSongList of the shown list, then Now Playing at the row), as Shuffle Songs does it (patch/shuffle.c)
- */
+/* Playing: the stock Songs row's handler (@0x529208: loadSongList of the shown list, then Now Playing at the row), as Shuffle Songs does it (patch/shuffle.c) */
 
 /* The stock list as the queue: loadSongList runs the class query again and keeps classinfo for the memory playback. */
 int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(void *queue, int idx, int cls),
@@ -169,9 +161,7 @@ int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(
     return r;
 }
 
-/* ---------------------------------------------------------------------------
- * A playlist's edits
- */
+/* A playlist's edits */
 
 /* Remove from Playlist, a stock playlist's select mode trash (docs/modules/playlists.md "Remove from Playlist"): the stock delete (so_delete) would take each song out of every playlist that holds it
  * and offers to delete the file, so this playlist's marked rows leave by their own row ids instead (so_remove_ids), after a confirm. The ids are taken before the dialog (it is modal: the page may
@@ -235,9 +225,7 @@ int songs_reorder(int pl_id, const char *name, void *list, int from, int to) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The sort: the stock sort_flag and [SYSSET] SORTSELECT, as the stock dialog's row handler sets them
- */
+/* The sort: the stock sort_flag and [SYSSET] SORTSELECT, as the stock dialog's row handler sets them */
 
 static void sg_set_flag(int flag) {
     *(int *)SORT_FLAG = flag;
@@ -384,9 +372,7 @@ int songs_sort_pick(int k, int sort, int *rev) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The openers
- */
+/* The openers */
 
 static int sg_split_next
     __attribute__((section(".scratch"))); /* songs_open_artist: the page about to open is an artist split's */

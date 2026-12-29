@@ -1,5 +1,4 @@
-/* The Queue's rules that both Queue pages follow: the AWTK one (patch/queuepage.c, where they are) and the LVGL one over
- * LVGL Now Playing (patch/lvqueue.c). */
+/* The Queue's shared rules (patch/queuepage.c), used by the LVGL Queue (patch/lvqueue.c): row texts, cover keys and picture paths, the folder / History block above the header, edits and row actions. */
 #pragma once
 #include "books.h"
 #include "covercache.h"

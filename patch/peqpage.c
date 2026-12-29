@@ -1,7 +1,5 @@
 /* M1+ Music Equalizer formatting, APO preset save, and confirm helpers (docs/modules/peq.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI lives in patch/lvpeq.c (LVGL). This file keeps the shared formatting, decibel math,
  * APO preset writer (peq_save_new), and confirm dialog helper (peq_ask).
  */

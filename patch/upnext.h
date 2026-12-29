@@ -1,7 +1,4 @@
 /* Up Next: Play Next / Play After into the stock play queue (patch/upnext.c, docs/modules/queue.md "Up Next: Play Next / Play After").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The queue handling follows q2-pod's patch/playback.c (playback_queue_insert); the in-place insert, the Shuffle order kept in step, the refusals and the addresses are this project's.
  */
 #pragma once
 

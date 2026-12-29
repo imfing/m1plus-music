@@ -1,159 +1,65 @@
 # Vinyl Mode
 
-**Sources:** `patch/vinyl.c`, `patch/lvgl/lvpix.c` (LVGL fullscreen pixel view), `tools/vinyl_art.py`
-(design drawing code and installed layers), `tools/mod_icons.py` (pictures and the `pod_ic_vinyl` glyph),
-`VN_*` in `offsets.inc`.
-A fullscreen portrait turntable Now Playing page, opened from LVGL Now Playing's More sheet Display Mode
-page (`lvp_more_act`) or by the Idle Display timer (`lvp_idle`, [bigcover](bigcover.md)). The record lies off the left edge, its label is
-the playing track's cover and turns at 33 1/3 rpm while playing. A tonearm on a raised plate rests
-on the groove (outer to inner as the track plays) and parks straight down when paused. Three round
-keys at the bottom right: previous, play / pause, next. Tap the record to pause or resume, the
-top-left chevron to close. No hook, no boot work, hosted by `lvpix_view` (`lvh_open_fullscreen`). Neutral greys only; no brand marks.
+**Sources:** `patch/vinyl.c`, `patch/lvgl/lvpix.c` (LVGL fullscreen pixel view), `tools/vinyl_art.py` (design,
+installed layers, Python mirror of the drawing), `tools/mod_icons.py`, `VN_*` in `offsets.inc`.
+
+A fullscreen portrait turntable Now Playing page, opened from Now Playing's More sheet Display Mode page
+(`lvp_more_act`) or by the Idle Display timer (`lvp_idle`, [bigcover](bigcover.md)). The label is the playing
+track's cover and turns at 33 1/3 rpm; the tonearm follows the track and parks when paused. Three keys: previous,
+play / pause, next. Neutral greys only; no brand marks. No hook, no boot work, no new pin.
 
 ## The page
 
-- **Window:** fullscreen LVGL host (`lvh_open_fullscreen(&vn_page)` on `lvpix_view` in `patch/lvgl/lvpix.c`),
-  displaying the 320 x 480 RGBA frame buffer (`vn.frame`) and four LVGL text overlays (`vn.lv.label[0..3]`,
-  geometry `vn_lab_geo` from `vinyl_art.TEXT`, colours `vn_lab_rgb`): title (22 px, bold `lyrics` face when
-  `ly_latin` holds), artist (15), times (12, `m:ss  -m:ss`) and status (10, `VOL 42 | FLAC | 21:07`). Portrait,
-  so no rotated-text path.
-- **Frame:** a 320 x 480 RGBA buffer the page owns, composed from the layers below; `vn_flush` marks only what
-  changed dirty via `lvpix_dirty`.
-
-| Picture | Holds |
-| --- | --- |
-| `vinyl_base` 320 x 480 opaque | plinth, arm plate and base, the record (grooves, gaps, weak static sheen, shadow), keys at rest, chevron |
-| `vinyl_lid` 160 x 160 at (16, 116) | over the turning label: pressed step, gloss, white rim, spindle |
-| `vinyl_arm`, `vinyl_armsh` 353 x 59 | the arm pointing +x (pivot at (73, 22), premultiplied) and its shadow (5 px right, 7 down) |
-| `vinyl_cap` 32 x 32 at (262, 56) | the gimbal cap over the pivot |
-| `vinyl_keys` 286 x 58 | the key band cut in cells: play at rest and pressed with play / pause glyph, previous and next pressed |
-| `vinyl_label` 152 x 152 | the label of a track without a cover: light grey paper |
-| `vinyl_grain` 320 x 480 (Graphite only) | grain weight in red: 255 on the plinth, 0 on record, plate, keys, chevron |
-| `vinyl_rec` 258 x 324 at (0, 34) | the Cover record's map t in red, 0 where the base stays |
-
-- **Grain.** Film grain is noise no PNG packs, so the page adds it once when it loads the base
-  (`vn_grain`): soft-light blend with a hash of the pixel's place (`VN_GRAIN` 6) by the weight, all
-  integer (`vinyl_art.grain_apply`). Key cells are cut from the grained frame so they match. Snow has
-  no grain.
-- **Encoding.** `tools/png_pack.py` writes these PNGs: the smallest of RGBA or an 8-bit palette
-  picture with a tRNS chunk (the payload's asset loader, `m1_asset_rgba`, needs four channels), pixel-identical to a plain
-  PNG (asserted).
-- **Composition** (`vn_compose`, per pixel of a rectangle above the key band): the base; inside radius
-  77 of the record centre (96, 196) the label, inverse-mapped through its turn (fixed point, sines
-  from a 91-entry table), bilinear over the 152 px picture; the lid by alpha; the arm's shadow and the
-  arm, sampled bilinear through the arm's turn about the pivot (276, 70); the cap. Keys are copied
-  cell by cell. The test model has the same arithmetic and compares whole frames pixel for pixel.
-- **The label** is, in order: for a server track ([subsonic](subsonic.md)) the source's own cover
-  (`sba_rec_cover`, a placeholder while it is on its way; never the library album of the same
-  name); the album's cached cover
-  (`/mnt/mmc/.m1plus/covers/<key>-168.jpg`, box-reduced to 152 px); the playing track's `/tmp` cover
-  once demo has written it (looked at again every 500 ms, 8 times, after a track change); else
-  `vinyl_label`. Grooves and sheen are static, so only the label's square is composed while it turns.
-- **The record** turns clockwise at 200 degrees a second, speeding up over
-  `VN_SPINUP_MS` (700 ms) and slowing over `VN_SPINDOWN_MS` (2 s). Paused, it stands still.
-- **The arm.** Playing, the stylus sits on the groove at the track's fraction (`vn_groove`, 33 turns
-  outer to inner, `vinyl_art.groove_table16`). Paused, it stays until the record has stopped, then
-  parks straight down (`VN_PARK`), so its swing never shares a tick with the label's. Nothing playing:
-  parked. It redraws when its turn changes by a quarter degree. A change of more than a degree swings
-  it there, eased (smoothstep) over `VN_SWING_MS` (300 ms) + 1 ms per 1/16 degree on the page's capped
-  clock; a target that jumps starts a new swing from where the arm is (`vn_arm_next`).
-- **The text** is set only when it changes: title (file name without one; `Not Playing`), artist,
-  times each second, and the status line from the status bar's volume (read only), file extension and
-  clock. No status bar: `VOL 0`. No battery: 20 % steps would read as false precision. The status
-  colour is #BCBCC2 (the build's contrast scan wants 4.5:1).
-- **Title face.** The title is drawn once. When every code point is in `lyrics.ttf` (`ly_latin`, as
-  the [lyrics](lyrics.md) page picks its style) the label's `font_name` is `lyrics` (Inter Bold), else
-  `default`, in the label's three styles (`ly_title_face`, set with each new title). `ly_title_face` also
-  loads the face and installs the coverage gamma on it (`ly_font`, the call `ly_start` makes), so the
-  page needs nothing from Now Playing; a font that cannot load falls back to the default font
-  ([fonts](fonts.md)). The bold face is tracked 16 units (the UI face 8), so the width rule is the
-  label's ellipsis, not a measured fit; `vinyl_art.text` clips with the same face.
+- The page owns a 320 x 480 RGBA frame composed from installed layers (`vinyl_*` pictures) and four LVGL text
+  labels. Only what changed is redrawn (`vn_compose`, `lvpix_dirty`). `test/` compares whole frames with the
+  Python mirror pixel for pixel, so both change together.
+- Film grain is noise no PNG packs, so it is added once at load (`vn_grain`, `vinyl_art.grain_apply`). The asset
+  loader (`m1_asset_rgba`) needs four channels (`tools/png_pack.py`).
+- **Label source**, in order: a server track's own cover (never the library album of the same name,
+  [subsonic](subsonic.md)), the album's cached cover, the track's `/tmp` cover once demo has written it, else
+  `vinyl_label`.
+- **Title face:** the title is bold (Inter Bold, the `lyrics` face) only when every code point is in it
+  (`ly_latin`), as the [lyrics](lyrics.md) page picks its style; a font that cannot load falls back to the default
+  ([fonts](fonts.md)).
+- The volume in the status line is the status bar's, read only. No battery: 20 % steps would read as false
+  precision. The build's contrast scan wants 4.5:1 for the status colour.
+- The arm never swings while the record is still turning down, so the two never share a tick.
 
 ## Record colours
 
-Settings > Now Playing > Vinyl Mode > **Record** (picker `m1plus_vinylrec`, "Applies the next time
-Vinyl Mode opens."): **Black** (default) or **Cover** (the record tinted from the playing track's
-cover; black for a grey cover or none). Saved as `0` / `1` (only `1` is Cover) in
-`/mnt/data/m1plus/vinyl-record` by `vinyl_record_set` (atomic); the page reads it once at open.
-Black is the installed base and `vinyl_rec` is not even loaded.
+Settings > Now Playing > Vinyl Mode > **Record**: **Black** (default) or **Cover** (tinted from the cover; black
+for a grey or missing cover). `0` / `1` in `/mnt/data/m1plus/vinyl-record`, read once at page open. Black is the
+installed base, and `vinyl_rec` is then not loaded.
 
-- **Picture.** `vinyl_rec` holds one 8-bit map t in red: the record outside the label, grooves, gaps,
-  a slightly darker rim (no bright bead, which read as a white outline) and a weak sheen baked into
-  luma (`SHEEN_COVER` 0.30, `GLOW_COVER` 0.06). It carries no plinth, so it is the same under every
-  theme.
-- **Colour.** Five stops at t = 0, 118, 190, 235, 255 (`tint_stops`) make a 256-entry table
-  (`vn_ramp`). A pixel the disc covers only partly (1/8 px coverage) is the base plus the colour's
-  difference from the black record's rim grey (`VN_REC_K`) by the coverage, so the edge blends into
-  any theme. The base's rim pixels are saved at the first recolour (`vr.rim`) and every later
-  recolour blends from those.
-- **Where it runs.** `vn_recolour` composes the record into `vn.base`, the page's own copy, at the
-  first look and whenever the cover changes (`vn_retint`). `vinyl_rec` is decoded, read and freed at
-  once. A `vinyl_rec` that will not load leaves the page Black.
-- **Cover tint.** `vn_tint` runs when the label's cover changes: a 16 x 16 grid of cell means of the
-  decoded 152 px cover, the chroma-weighted mean of the cells with at least the mean chroma,
-  saturation clamped to 170..235, value to 125..190, hue kept. A mean chroma under 24 is grey: black.
-  The same tint changes nothing; a grey or missing cover restores the black record from a fresh
-  decode of `vinyl_base`. `vinyl_art.cover_tint_px` is the Python mirror.
+Cover composes `vinyl_rec` (one 8-bit shading map, theme-independent) through a colour ramp into the page's own
+base (`vn_recolour`, on each cover change); a `vinyl_rec` that will not load leaves the page Black. The tint is
+`vn_tint` (mirror: `vinyl_art.cover_tint_px`).
 
 ## Themes
 
-Settings > Now Playing > Vinyl Mode > **Base**: **Graphite** (default) or **Snow** (matte off-white
-plinth, silver arm, grey keys, dark text). Picker `m1plus_vinyltheme` ("Applies the next time Vinyl Mode opens."); saved as `0` / `1` (only `1`
-is Snow) in `/mnt/data/m1plus/vinyl-base` (`vinyl_theme`, `vinyl_theme_set`), read once at open. The
-designs are `vinyl_art.THEMES` (`use(theme)`).
-
-- A theme changes six pictures: `vinyl_base`, `vinyl_lid`, `vinyl_arm`, `vinyl_armsh`, `vinyl_cap`,
-  `vinyl_keys`. Snow's names end in `_white` (`vinyl_art.tname`, `vn_names`). `vinyl_label` and
-  `vinyl_rec` are shared.
-- Label colours live in `vn_lab_rgb[VN_THEMES][4]` (`vinyl_art.text_rgb`), selected by `vn.theme` in `vn_begin`. No separate page asset or stock call is needed.
-- No run-time cost: the page loads its theme's pictures instead of Graphite's.
+**Base:** **Graphite** (default) or **Snow**, `0` / `1` in `/mnt/data/m1plus/vinyl-base`, read once at open. A
+theme swaps the plinth, lid, arm, shadow, cap and keys pictures (Snow's end in `_white`) and the text colours
+(`vn_lab_rgb`); no run-time cost. The designs are `vinyl_art.THEMES`.
 
 ## Touch
 
-Taps only, delivered by `lvpix_view` to `vn_act` (`LVPIX_DOWN`, `LVPIX_UP`, `LVPIX_ABORT`), so the
-pull-down works (see [tape](tape.md) "Touch"). What a touch began on (`vn_hit`) decides; it must end on
-the same thing.
-
-| Began and ended on | Does |
-| --- | --- |
-| the chevron, (0, 0)..(52, 44) | `lvh_back()` |
-| the play key's column (x 223..269, y 420..480) | `playpause_quick_click()` |
-| the previous / next column (170..223 / 269..318) | `prev_quick_click(e, 0)` / `next_quick_click(e, 0)` (stock ignores a click within 1 s of the last) |
-| the record (radius 162, above the band), moving under 14 px, opened from the More sheet | `playpause_quick_click()` |
-| the same tap, page opened by Now Playing's timer (`vinyl_open_idle`) | `lvh_back()`, like the chevron |
-| anything else, a drag, an abort | nothing |
-
-`vinyl_open_idle` (called by `lvp_idle` in `patch/lvplay.c`) is `vinyl_open` with `vn.idle = 1`. The flag lives
-in the page state, so `vn_end` clears it. A timed open on an existing page leaves its flag as it was.
-
-A key is drawn pressed from `LVPIX_DOWN` until the touch ends, and only its cell is invalidated. After an
-action the page looks again at once. Previous / next are the stock functions the Now Playing buttons
-call (`IPOD_PINS`). No click sound.
+Taps only, to `vn_act` from `lvpix_view`, so the pull-down works ([tape](tape.md#touch)). A touch must begin and
+end on the same target (`vn_hit`): the chevron closes; the keys play / pause, previous and next with stock's
+button functions (stock ignores a click within 1 s of the last); a tap on the record plays / pauses. A page
+opened by the Idle Display timer (`vinyl_open_idle`) closes on a record tap instead. Drags and aborts do nothing.
+No click sound.
 
 ## Timer and idle power
 
-`vn_begin` loads the layers and registers `vn.lv` with `lvpix_give`. `vn_work` makes the first full draw
-(`vn.first_done`) and paces subsequent `vn_update` calls at `VN_PLAY_MS` (50 ms) while anything moves
-(playing, the record slowing, the arm swinging) and `VN_IDLE_MS` (500 ms) at rest. `vn_front` triggers
-a fresh draw on return to the foreground, `vn_suspend` releases any held key, and `vn_end` frees the frame
-and bitmaps. While the screen is off, the LVGL host pauses `vn_work` and calls `vn_dark` (noting scrobble
-progress only); the first lit `vn_work` catches up with its step capped at `VN_DT_MAX` (100 ms). Stock's
-screen-off runs unless Settings > Now Playing > Display Mode > Keep Screen On is on while playing
-(`idle_keep_awake`, [bigcover](bigcover.md#keep-screen-on)).
+`vn_work` paces redraws at `VN_PLAY_MS` while anything moves and `VN_IDLE_MS` at rest. With the screen off the
+host pauses it and only notes scrobble progress; the step on return is capped (`VN_DT_MAX`), which also covers
+stock's `play_pause_music` sleeping 150 ms on the UI thread. Keep Screen On: [bigcover](bigcover.md#keep-screen-on).
 
-**Cost.** `vn_arm_draw` composes each row once over the
-columns the old or new arm can touch, so arm swings stay under the 50 ms tick.
+**Cost.** `vn_arm_draw` composes each row once over the columns the old or new arm can touch, so arm swings stay
+under the playing tick.
 
-Stock's `play_pause_music` mutes and then sleeps 150 ms on the UI thread before pausing, so no page
-can draw during it. `VN_DT_MAX` keeps the tick after it from leaping.
-
-## Safety and fallbacks
-
-- No hook, no patched word, no new pin: every stock call is already pinned.
-- A page that fails to open in `vn_begin` frees its resources in `vn_end` and returns -1. `lvp_more_act`
-  (`patch/lvplay.c`) opens `vinyl_open()` from the Display Mode sheet.
+A page that fails to open frees its resources and returns -1.
 
 ## Limits
 
-No arm-drag seek, scratch gesture, picture-disc record, 45 rpm choice, lock-screen skin or hardware
-Back handling.
+No arm-drag seek, scratch gesture, picture-disc record, 45 rpm choice, lock-screen skin or hardware Back handling.

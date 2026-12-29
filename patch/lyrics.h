@@ -1,6 +1,4 @@
 /* Shared lyrics helpers and hooks (patch/lyrics.c, used by LVGL lyrics patch/lvlyr.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 #include "lvpage.h"

@@ -5,13 +5,13 @@
            logo180.jpg when /mnt/data/config.ini has ROTATEMODE=1 (screen turned 180 degrees). Both
            are upright 320x480 baseline JPEGs; nothing else on the rootfs reads them. Replaced by
            assets/boot-logo.jpg and assets/boot-logo180.jpg (tools/boot_logo.py renders them from
-           assets/boot-logo.svg), whose frame headers are checked first (q2-pod's jpeg_size checks).
+           assets/boot-logo.svg), whose frame headers are checked first.
   card     the stock S11logo_display_shell (pinned) is replaced by assets/S11logo_display_shell: it
            shows /mnt/data/m1plus/boot-logo.jpg (boot-logo180.jpg when rotated) when present, and in
            the background imports the card's /boot-logo.jpg there with the stock ffmpeg.
   quotes   default.ttf ("微软雅黑+Arial") gives U+2018/2019/201C/201D the CJK em advance (256 of
-           256 units, against 48 for ' and 90 for "), so "Paul’s" shows a wide gap. As in q2-pod
-           1.0.4, the Unicode cmap now maps them to the straight ASCII glyphs. Done in pure Python:
+           256 units, against 48 for ' and 90 for "), so "Paul’s" shows a wide gap. The
+           Unicode cmap maps them to the straight ASCII glyphs. Done in pure Python:
            the one format-4 subtable gets four one-codepoint segments, every other table keeps its
            bytes (the tables after cmap move by 48 bytes), and the result is checked with a port of
            stb_truetype's own format-4 lookup (the AWTK font backend here) for every BMP codepoint.
@@ -41,7 +41,7 @@ INIT_SHA = '7deb9c95aae3d3d988a22b79bcffbf5b3c42d883f7cabf100348fe69ce93cfcb'
 INIT_SRC = os.path.join(ROOT, 'assets', 'S11logo_display_shell')
 FONT = 'rootfs/release/assets/default/raw/fonts/default.ttf'
 FONT_SHA = '9a16af0aead992a2ad64f86d0de8d38bea60d6f605d42ffd0501684666161872'
-QUOTES = {0x2018: 0x27, 0x2019: 0x27, 0x201c: 0x22, 0x201d: 0x22}   # as q2-pod tools/build.py
+QUOTES = {0x2018: 0x27, 0x2019: 0x27, 0x201c: 0x22, 0x201d: 0x22}
 ANIM = 'slide_left(duration=200,easing=cubic_out)'                   # stock screensaver_page's close_anim_hint
 ANIM_DIRS = ('rootfs/release/assets/default/raw/ui/systemset',)
 ANIM_SKIP = ('fwupdate_page.bin', 'fwdownload_page.bin')
@@ -49,11 +49,10 @@ ANIM_SKIP = ('fwupdate_page.bin', 'fwdownload_page.bin')
 def check(ok, msg):
     if not ok: raise SystemExit(f'mod_boot: {msg}')
 
-# ---- logo ---------------------------------------------------------------------------------------
+# logo
 
 def jpeg_size(b):
-    """Frame-header check of a splash JPEG, returns (w, h). The same check as q2-pod's
-    tools/build.py jpeg_size: display_logo indexes libjpeg's output as RGB triples, so only an 8-bit,
+    """Frame-header check of a splash JPEG, returns (w, h). display_logo indexes libjpeg's output as RGB triples, so only an 8-bit,
     three-component baseline (SOF0) JPEG is safe; grayscale, CMYK and progressive are refused."""
     check(b[:2] == b'\xff\xd8', 'logo must be a JPEG')
     i = 2
@@ -94,7 +93,7 @@ def apply_init(work):
     write_keep_mode(p, open(INIT_SRC, 'rb').read())
     print(f'card: {INIT} <- {os.path.relpath(INIT_SRC, ROOT)}')
 
-# ---- curly quotes -------------------------------------------------------------------------------
+# curly quotes
 
 def tables(d):
     """tag -> (directory entry offset, checksum, offset, length)"""
@@ -250,7 +249,7 @@ def apply_quotes(work):
     print(f'quotes: {FONT} {len(d)} -> {len(out)} bytes; cmap format 4 {n0} -> {n1} segments; '
           + ', '.join(f'U+{q:04X} -> U+{a:04X}' for q, a in QUOTES.items()))
 
-# ---- settings transitions -----------------------------------------------------------------------
+# settings transitions
 
 def apply_anim(work):
     n = 0

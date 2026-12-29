@@ -1,6 +1,4 @@
-/* Genre split: one genre field naming several genres ("Rock; Pop") listed under each name (docs/modules/artists.md "Split Genres").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Genre split: one genre field naming several genres ("Rock; Pop") listed under each name (docs/modules/artist-split.md "Split Genres").
  *
  * Off by default (the file below absent or "0"): then nothing here is called and the Genres page runs the stock query as before. On, the Genres page's rows are built from the stock genre list
  * (gs_rows, one row per distinct tag), and a row it made (gs_is_row) is answered with the songs of every tag that names it (gs_fill) instead of the stock query keyed on the whole field.

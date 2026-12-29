@@ -3,9 +3,7 @@
  *
  * lveq.st is the record (patch/peq.h): the editor always works on what plays, and every change goes through lveq_commit, so it
  * is heard at once. A changed built-in curve becomes Custom. A changed file stays in the record until it is saved: lveq.saved
- * is the file's own copy.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * is the file's own copy. */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
@@ -215,9 +213,7 @@ static int lveq_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 static int lveq_on(void) { return *(volatile unsigned char *)EQ_FLAG != 0; }
 
-/* ---------------------------------------------------------------------------
- * What plays: the record, the playing file, and one way to change them
- */
+/* What plays: the record, the playing file, and one way to change them */
 static void lveq_file_path(char *out, const char *file) { snprintf(out, LVEQ_PATH, "%s/%s", PEQ_DIR, file); }
 
 /* The output switched since st was read (by whichever thread): st belongs to the other one. */
@@ -338,9 +334,7 @@ static void lveq_playing_name(char *out, unsigned size) {
         snprintf(out, size, "%s", TR(peq_curve_key(lveq.st.curve)));
 }
 
-/* ---------------------------------------------------------------------------
- * The curves and the faders
- */
+/* The curves and the faders */
 /* p's response in dB without its preamp, added to what db holds. */
 static void lveq_sample(const peq_preset *p, float *db) {
     static double hz[LVEQ_GRAPH_N] __attribute__((section(".scratch"))); /* the same log grid on every drag */
@@ -478,9 +472,7 @@ static const peq_preset *lveq_own_preamp(void) {
     return p->preamp > 0 || k > PEQ_GAIN_MAX || p->preamp != -k ? p : (const peq_preset *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * Preset files
- */
+/* Preset files */
 static unsigned lveq_pre_len(const char *s, const char *pre) {
     unsigned i = 0;
     while (pre[i] && s[i] == pre[i]) ++i;
@@ -639,9 +631,7 @@ static void lveq_scan_lib(void) {
             snprintf(lveq.lib_sub[i], sizeof lveq.lib_sub[0], "%s", TR("On card"));
 }
 
-/* ---------------------------------------------------------------------------
- * A band's sliders: t 0..1 along the track. Gain uses tenths of a dB.
- */
+/* A band's sliders: t 0..1 along the track. Gain uses tenths of a dB. */
 static int lveq_bd_max(int r) { return r == R_GAIN ? (int)(20 * LVEQ_GAIN_SLIDE) : 1000; }
 
 static double lveq_bd_t(int r, const peq_band *b) {
@@ -664,9 +654,7 @@ static double lveq_bd_val(int r, int val) {
     return lveq_clamp_d((int)(LVEQ_Q_MIN * pow(100.0, t) * 100.0 + 0.5) / 100.0, LVEQ_Q_MIN, LVEQ_Q_MAX);
 }
 
-/* ---------------------------------------------------------------------------
- * AutoEq streaming index search & download (matching patch/autoeq.c)
- */
+/* AutoEq streaming index search & download (matching patch/autoeq.c) */
 static const char *lveq_ae_word(int code) {
     switch (code) {
     case PN_NOWIFI:
@@ -993,9 +981,7 @@ static void lveq_ae_poll(void) {
     lveq_ae_apply();
 }
 
-/* ---------------------------------------------------------------------------
- * Rows
- */
+/* Rows */
 static void lveq_row(int r) {
     if (lveq.nrow < LVEQ_ROWS) lveq.row[lveq.nrow++] = (unsigned short)r;
 }
@@ -1379,9 +1365,7 @@ static int lveq_can_hold(int i) {
     return lveq_cur() == LVEQ_LIB && i >= 0 && i < lveq.nrow && R_KIND(lveq.row[i]) == R_FILE;
 }
 
-/* ---------------------------------------------------------------------------
- * The model, and the stack of views
- */
+/* The model, and the stack of views */
 static void lveq_sync_model(void) {
     int v = lveq_cur();
     lvc_model *m = &lveq.m;
@@ -1580,9 +1564,7 @@ static void lveq_moved(void) {
         lveq_rebuild();
 }
 
-/* ---------------------------------------------------------------------------
- * Presets: choosing, saving, renaming, deleting
- */
+/* Presets: choosing, saving, renaming, deleting */
 static void lveq_pick(int r) {
     int k = R_KIND(r), ok = 1;
     if (k == R_GET) {
@@ -1767,9 +1749,7 @@ static void lveq_hold(int r) {
     lvm_sheet(c, 2, LVEQ_ACT_HOLD_SHEET);
 }
 
-/* ---------------------------------------------------------------------------
- * Editing: Bass and Treble, the faders, a band, the preamp
- */
+/* Editing: Bass and Treble, the faders, a band, the preamp */
 static peq_band *lveq_band(void) {
     return lveq.bd_idx >= 0 && lveq.bd_idx < lveq.st.preset.count ? &lveq.st.preset.bands[lveq.bd_idx] : (peq_band *)0;
 }
@@ -1966,9 +1946,7 @@ static void lveq_numpad_done(int which) {
     lveq_update();
 }
 
-/* ---------------------------------------------------------------------------
- * Actions
- */
+/* Actions */
 static void lveq_act_autoeq_tap(int idx) {
     if (idx == 0) {
         if (lveq.ae_phase == LVEQ_AE_READY && !lvkb_shown()) lvkb_show(1);
@@ -2197,9 +2175,7 @@ static void lveq_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page's life (patch/lvhost.h lvh_page)
- */
+/* The page's life (patch/lvhost.h lvh_page) */
 static int lveq_work(void) {
     if (lvp_on()) return lvp_work();
     if ((lveq.dirty || lveq.fd.active >= 0) && !lvc_custom_busy()) { /* a drag that ended without its release */

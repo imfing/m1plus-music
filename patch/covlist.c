@@ -1,6 +1,4 @@
-/* M1+ Music Missing Covers list entry (docs/modules/coverart.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* M1+ Music Missing Covers list entry (docs/modules/covercache.md).
  *
  * UI lives in patch/lvextra_pages.c (lvcovlist_open).
  */

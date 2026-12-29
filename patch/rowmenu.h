@@ -1,6 +1,4 @@
 /* The track rows' "..." menu: Play Next, Play After, Add to Playlist, Favorite, Get Info (patch/rowmenu.c, docs/modules/rowmenu.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Shared by the pages of songs: the page's view shows the rows it is given (rowmenu_bind_view) and hands a tapped one back (rowmenu_tap).
  */
 #pragma once

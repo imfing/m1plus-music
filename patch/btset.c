@@ -39,9 +39,7 @@
 static unsigned char bs_modal_on __attribute__((section(".scratch")));
 static char bs_key[48] __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * State
- */
+/* State */
 int bs_on(void) { return bt_flag != 0; }
 int bs_starting(void) { return init_status != 0; }
 int bs_scanning(void) { return search_time > 0; }
@@ -113,9 +111,7 @@ int bs_volume_ok(void) { return bt_flag != 0 && link_status != 0 && show_coding 
 /* A stock dialog of ours is up (modal): the page's tick has nothing to do meanwhile. */
 int bs_modal(void) { return bs_modal_on; }
 
-/* ---------------------------------------------------------------------------
- * Stock's dialogs, filled as its handlers fill them
- */
+/* Stock's dialogs, filled as its handlers fill them */
 static int bs_confirm(int kind, const char *key) {
     struct {
         int kind, ms;
@@ -154,9 +150,7 @@ static void bs_restore_output(void) {
     if (mclGetSavePlayStatus() != 1) set_outputchannel(headset_output, 3, 0);
 }
 
-/* ---------------------------------------------------------------------------
- * Actions
- */
+/* Actions */
 
 /* The switch row. On while Wi-Fi is on asks first (msg_bt_open, kind 5): Cancel changes nothing; OK leaves Wi-Fi on (tools/coex.py turns stock's wifi_switch(1) after the confirm into a branch). Then stock's
  * one call, switchBluetooth(the current state, 1): on starts the init (a scan follows it), off stops everything and saves BLUETOOTH. BS_REBUILD whenever stock rebuilds; BS_NONE while the init runs. */

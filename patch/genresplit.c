@@ -1,6 +1,4 @@
-/* Genre split: the Genres index and a genre's songs when one genre field names several genres (patch/genresplit.h, docs/modules/artists.md "Split Genres").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Genre split: the Genres index and a genre's songs when one genre field names several genres (patch/genresplit.h, docs/modules/artist-split.md "Split Genres").
  * Based on a contribution by powkakashi (GitHub issue 18): the index from the stock genre list, the one stock query per tag, the semicolon-only default.
  *
  * Stateless: the index lives only in the Genres page's rows, and a name's songs are answered from the stock genre query, once per tag that names it (gs_fill). No songtable read of our own, no

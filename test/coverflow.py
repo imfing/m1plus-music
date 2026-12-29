@@ -4,7 +4,7 @@
 The same patch/coverflow.c and patch/covercache.c that go into the payload are compiled for the host with
 -DCF_HOST (which drops everything that talks to demo) and driven through ctypes, so the geometry, the
 compositing, the texture sampling, the grid's box-filter tile reduction and the cache key are tested without
-a device. Modelled on q2-pod's test/coverflow.py.
+a device.
 
   uv run python -I test/coverflow.py [--captures DIR] [--preview PNG]
 

@@ -1,8 +1,5 @@
 /* M1+ Music scrobble upload: the card's .scrobbler.log sent to ListenBrainz and Last.fm on one worker thread, through demo's libcurl (docs/modules/scrobble.md "Upload").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The line rules, the batches, the archive and the log's rewrite follow q2-pod (patch/scrobble.c, docs/internals.md "Scrobbling"); the log is rewritten once an upload, not once a batch.
- *
  * No hook, no timer, nothing on the boot path: nothing here runs unless scrobup_start is called (the UI thread: the settings pages of patch/scrobpage.c, owner SCROBUP_UI, or
  * the automatic upload of patch/scrobble.c, owner SCROBUP_AUTO; each polls only the job it started). The thread
  *   reads the log SU_WIN bytes at a time under the log's lock (scrobble_lock, the lock of the UI thread's append) and takes its whole lines: a comment, a line over SU_LINE,
@@ -101,9 +98,7 @@ static struct {
     char bad[SU_TOKEN + 1]; /* the token the service refused, "" none */
 } sa __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * The request body
- */
+/* The request body */
 static void su_put(su_buf_t *b, const char *s, unsigned n) {
     if (b->n + n >= b->cap) {
         b->n = b->cap;
@@ -190,9 +185,7 @@ static int su_parse(char *line, su_entry_t *e) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The senders, one a service
- */
+/* The senders, one a service */
 /* The answer's body: dropped without a ctx (without a callback libcurl would print it), else kept in the su_buf_t ctx; one that does not fit ends the transfer. */
 static unsigned su_take(char *data, unsigned size, unsigned n, void *ctx) {
     su_buf_t *b = (su_buf_t *)ctx;
@@ -296,10 +289,8 @@ static int su_shape(const char *s, unsigned n, unsigned max, unsigned *a, unsign
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Last.fm (https://www.last.fm/api): every call is a form POSTed to SU_LF_URL with format=json, signed with api_sig = MD5 (hex) of every other parameter, name then
- * value as they are (UTF-8, not escaped), in the byte order of the names, then the API secret. MD5 is libcrypto's, which demo imports.
- */
+/* Last.fm (https://www.last.fm/api): every call is a form POSTed to SU_LF_URL with format=json, signed with api_sig = MD5 (hex) of every other parameter, name then
+ * value as they are (UTF-8, not escaped), in the byte order of the names, then the API secret. MD5 is libcrypto's, which demo imports. */
 /* Where a form's bytes go: into the signature (sig), or percent-encoded into the body. */
 typedef struct {
     su_buf_t *b;
@@ -519,9 +510,7 @@ static int su_lb_check(char *name, unsigned cap) {
     return name[0] ? SCROBUP_OK : SCROBUP_FAIL;
 }
 
-/* ---------------------------------------------------------------------------
- * The log
- */
+/* The log */
 /* The log's bytes as the upload read them (FNV-1a, carried on from h): su_retire takes only the bytes it finds again. */
 static unsigned su_hash(unsigned h, const char *p, unsigned n) {
     while (n--) h = (h ^ (unsigned char)*p++) * 16777619u;
@@ -855,9 +844,7 @@ static void *su_worker(void *arg) {
     return (void *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * The accounts (the UI thread's side)
- */
+/* The accounts (the UI thread's side) */
 /* A service's part of the card's file: its section and the keys read there. key[0] is its secret, the value a sign-out empties. */
 typedef struct {
     const char *sec;
@@ -1077,9 +1064,7 @@ int scrobup_usable(void) {
     return (sa.state == 2 && !sa.invalid) || (sl.state == 2 && !sl.invalid);
 }
 
-/* ---------------------------------------------------------------------------
- * The jobs (the UI thread's side)
- */
+/* The jobs (the UI thread's side) */
 static int su_begin(int kind, int owner) {
     int lb, lf, use;
     if (su.running) return 0;

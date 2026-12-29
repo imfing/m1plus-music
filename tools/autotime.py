@@ -1,7 +1,7 @@
 """Automatic time over Wi-Fi: the pinned string-literal edits in demo (docs/modules/datetime.md).
 
-Stock already syncs the clock (AUTOSYNCTIME, networktime_adjust_thd 0x4d9b28). As in q2-pod
-(RTC_WRITE, `hwclock -wu`) the RTC is kept as UTC; the boot read is changed to match. Two NUL-padded
+Stock already syncs the clock (AUTOSYNCTIME, networktime_adjust_thd 0x4d9b28). With `hwclock -wu`
+the RTC is kept as UTC; the boot read is changed to match. Two NUL-padded
 literals are overwritten in place with text of the same slot length, after checking the stock bytes.
 No code word changes.
 """
@@ -9,7 +9,7 @@ No code word changes.
 # (address, stock slot bytes, new slot bytes, what); a slot runs to the next string, so len(old) == len(new)
 EDITS = (
     (0x75ba58, b'hwclock -s\0\0', b'hwclock -su\0', 'toolsGetRtcTime (boot): read the RTC as UTC'),
-    (0x75ba80, b'hwclock -w\0\0', b'hwclock -wu\0', 'toolsSetRtcTime: write the RTC as UTC (q2-pod RTC_WRITE)'),
+    (0x75ba80, b'hwclock -w\0\0', b'hwclock -wu\0', 'toolsSetRtcTime: write the RTC as UTC'),
 )
 # neighbours that must stay as they are: the next literal of each slot
 NEIGHBOURS = (

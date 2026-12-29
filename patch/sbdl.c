@@ -1,7 +1,7 @@
 /* Navidrome downloads (docs/modules/subsonic.md "Cache and requests", "Downloads"): ONE detached download worker, a queue whose rows wait on the card (dlq.idx), the manifest dl.idx of finished downloads and the
- * target files in SBA_MUSIC_DIR. The pages never block here: sba_dl_add posts the track and returns, the worker writes the file (sbn_download: a .part file, a Range resume, the PR's
+ * target files in SBA_MUSIC_DIR. The pages never block here: sba_dl_add posts the track and returns, the worker writes the file (sbn_download: a .part file, a Range resume, a
  * stall limit of 512 B/s for 45 s and the 32 MB free-space floor), appends the manifest row, and the page's timer reads sba_dl_gen / sba_dl_state.
- * The worker never calls AWTK; the stock functions it calls are the library scan of a finished album's folder (scanSpecFolder, as the PR does after a DSD file) and, through sba_guard at the start of a download, get_wifisignal (the Wi-Fi check; sba_configured reads the saved login).
+ * The worker never calls AWTK; the stock functions it calls are the library scan of a finished album's folder (scanSpecFolder) and, through sba_guard at the start of a download, get_wifisignal (the Wi-Fi check; sba_configured reads the saved login).
  *
  * Who owns what (patch/m1job.h): the queue -- its slots in memory and dlq.idx on the card -- is the worker's alone. The UI thread changes it only by a message (add, cancel, cancel all,
  * resume) that the worker applies in the order posted: at the top of its loop, inside a transfer (the transfer-info hook, about once a second or more) and after each track. So an add
@@ -1096,7 +1096,7 @@ static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned lo
     return code;
 }
 
-/* Stock's library learns the files of a folder (scanSpecFolder, as the PR does after a DSD file): once a folder, when the worker moves on to another album or stops. */
+/* Stock's library learns the files of a folder (scanSpecFolder): once a folder, when the worker moves on to another album or stops. */
 static void sbd_scan(char *dir) {
     if (dir[0] && m1_card_mounted()) scanSpecFolder(dir, 0);
     dir[0] = 0;

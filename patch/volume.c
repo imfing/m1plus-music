@@ -1,26 +1,6 @@
-/* The Volume page: our full-page volume screen for the status bar tap (docs/modules/volume.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * Stock opens its volume dialog (dialog/volume_dialog, modal) when the status bar's top strip is tapped (on_wm_tsup_fun 0x4cdb7c, `navigator_to_with_context(name, 2)` at 0x4cdc04). That call becomes vol_tap_open
- * (tools/pod.py VOLUME_SITE, payload hook 33, tap only, never on the boot path): our page is left alone when it is in front, brought to the front (its sub-pages closed) when it is in the stack, opened when it is
- * not, and stock's own call is made when it will not open or when stock's volume dialog is the window in front (its strip, opened by a volume key when the HUD cannot show, keeps stock's behaviour).
- * The hardware volume keys have their own HUD instead of stock's strip (payload hook 46, the Key HUD at the end of this file).
- *
- * The page holds the dialog's widgets by stock's names (vol_label, vol_slider, btn_dec, btn_add) and stock's own handlers are bound to them with the window as their context, as stock's dialog init binds them
- * (VOLUME_PINS): the slider's EVT_VALUE_CHANGING, the two buttons' EVT_CLICK, the window's EVT_KEY_UP (the hardware volume keys; the key handler is wrapped). The steps, the Max Volume cap, the Bluetooth volume,
- * set_devicevolume, the saves and reset_poweroptions_timer are stock's code; nothing of them is repeated here. Stock's refresh (0x47e0c4) writes vol_label and sets the slider from the volume word; the number
- * (pod_volnum) and the grey line (pod_volinfo) are ours, written from the same words after stock's code ran.
- *
- * Two traps of running the dialog's code on another window. Stock's refresh branches on the word volume_showpage (1: the key strip's widgets, otherwise the page's), so the page stores 2 before every refresh (the
- * only write of ours into stock's state). And every stock handler ends in the reset 0x47e88c, which adds the dialog's 3 s auto-close timer to the window (its callback closes the window, id in the property
- * "timer_idex"): our handler is bound to the same events first, so it runs after stock's, and removes that timer with stock's own stop (0x47e458); the key wrapper does it itself because stock's key handler
- * returns RET_STOP. If our handler cannot be bound, stock's is not bound either. The dialog's own timer, 0x12c / 0x12d and pointer-up handlers are never bound.
- *
- * The bar: vol_slider is stock's and invisible (it keeps the touch and the drag); over it pod_volbar, an insensitive view, is painted in its own EVT_BEFORE_PAINT from four baked images (a capsule track, a capsule fill
- * blitted up to the value so its edge is a straight cut, the speaker glyph in white and in black, split at the edge) and a Max tick. Every refresh invalidates it. Under the card, three rows (Max Volume, Equalizer, Volume &
- * Sound) are the generic Settings rows (patch/m1plus.c); volpage_go opens their pages without a second window.
- */
+/* Volume from the status bar and the hardware keys (docs/modules/volume.md). Stock's call to open dialog/volume_dialog from the status bar's top strip (on_wm_tsup_fun 0x4cdb7c, navigator_to_with_context(name, 2) at
+ * 0x4cdc04) becomes vol_tap_open (tools/pod.py VOLUME_SITE, payload hook 33, tap only, never on the boot path): it opens our Volume page (patch/lvset.c, patch/lvgl/lvcard.c), with stock's call when stock's dialog
+ * is already in front or ours will not open. The keys show the Key HUD at the end of this file (payload hook 46). volpage_go opens the pages of the Volume page's rows. */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
@@ -145,7 +125,7 @@ static int vh_tick(const void *timer) {
     return RET_REMOVE;
 }
 
-/* vh.view's EVT_BEFORE_PAINT: the track, the fill up to the value (a straight cut), the Max tick, the glyph dark over the fill and white over the track, as vp_paint's. */
+/* vh.view's EVT_BEFORE_PAINT: the track, the fill up to the value (a straight cut), the Max tick, the glyph dark over the fill and white over the track. */
 static int vh_paint(void *ctx, void *e) {
     void *canvas = e ? *(void **)((char *)e + EVENT_PAINT_CANVAS) : (void *)0;
     int fw, ix = VH_ICON_CX - VB_ICON / 2, iy = (VH_H - VB_ICON) / 2, cut;

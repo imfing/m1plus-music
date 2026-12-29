@@ -1,6 +1,4 @@
-/* The LVGL Now Playing page's lyrics and track information, stock side (patch/lvlyr.c, patch/lvinfo.c, docs/modules/lvgl-player.md "Now Playing").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* The LVGL Now Playing page's lyrics and track information, stock side (patch/lvlyr.c, patch/lvinfo.c, docs/modules/lvgl-player.md "Now Playing"). */
 #pragma once
 #include "lvpage.h"
 

@@ -3,7 +3,7 @@ import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 
-# ======================= Shuffle (patch/shuffle.c) =======================
+# Shuffle (patch/shuffle.c)
 def song(m, path, album='', track=0, disc=0, cue=0, kind=8):
     """A songtable row as getAllMusic's callback leaves it (@0x4e9698)."""
     name = path.rsplit('/', 1)[1]
@@ -83,7 +83,7 @@ def runs(q, key):
 
 def shuffle_page():
     """(index, page) of the page holding the Shuffle rows: the Shuffle page the menu's one Shuffle
-    row opens (q2-pod's Library > Shuffle)."""
+    row opens."""
     return next((i, p) for i, p in enumerate(pod_pages.PAGES)
                 if any(r.action == pod_pages.ACT_SHUFFLE for r in p.rows))
 
@@ -776,7 +776,7 @@ def apple_tests(ctx):
 
 
 def shuffle_page_tests(expect, menu, spi, page):
-    """Stage H: the menu's one Shuffle row (q2-pod's Library > Shuffle) opens the Shuffle page."""
+    """Stage H: the menu's one Shuffle row opens the Shuffle page."""
     rows0 = PSYMS['pod_rows_0']
     i = next(k for k, r in enumerate(menu.rows) if r.action == pod_pages.ACT_PAGE and r.arg == spi)
     expect(menu.rows[i].label == 'Shuffle' and not any(r.action == pod_pages.ACT_SHUFFLE for r in menu.rows),

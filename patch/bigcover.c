@@ -1,6 +1,4 @@
 /* M1+ Music Idle Display settings and Keep Screen On helpers, plus stock bigcover pass-through hooks.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -14,9 +12,7 @@ int m1plus_bigcover_init(void *win, void *ctx) { return stock_bigcover_init_tram
 /* The hook (tools/pod.py IDLE_SITE): stock playing_page opens stock bigcover untouched. */
 int bc_timed_open(const char *name) { return navigator_to(name); }
 
-/* ---------------------------------------------------------------------------
- * Idle view (docs/modules/bigcover.md "Idle view"): Settings > Now Playing > Idle Display.
- */
+/* Idle view (docs/modules/bigcover.md "Idle view"): Settings > Now Playing > Idle Display. */
 #define IDLE_COVER 0
 #define IDLE_TAPE 1
 #define IDLE_VINYL 2

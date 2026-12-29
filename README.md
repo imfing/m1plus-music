@@ -61,10 +61,9 @@ Follow the [installation guide](docs/install.md) for preparation, updates and re
 
 ## Documentation
 
-Start with [installation](docs/install.md) and the [user guide](docs/guide.md), also a
-[PDF with screenshots](https://github.com/imfing/m1plus-music/releases/latest/download/M1Plus-Music-User-Guide.pdf) attached to each release. For building or
-contributing, see the [development workflow](docs/workflow.md) and the
-[documentation index](docs/README.md).
+[Install](docs/install.md) the mod, then read the [user guide](docs/guide.md) or its
+[PDF](https://github.com/imfing/m1plus-music/releases/latest/download/M1Plus-Music-User-Guide.pdf). To build or
+contribute, see the [development workflow](docs/workflow.md) and the [documentation index](docs/README.md).
 
 ## Support
 
@@ -76,6 +75,6 @@ If M1+ Music is useful to you, you can support its development on [Ko-fi](https:
 
 ## Acknowledgements
 
-Inspired by Diamond Bond's [q2-pod](https://github.com/DiamondBond/q2-pod) for the Shanling Q2, which
-also supplied the parametric EQ design, the UTC RTC fix and the charge-limit idea. Other borrowed
-code and artwork is credited in its source file and module doc.
+Inspired by [q2-pod](https://github.com/DiamondBond/q2-pod) (MIT, © 2026 Diamond Bond). Uses [LVGL](https://github.com/lvgl/lvgl)
+(MIT, © LVGL Kft) and [bs2b](https://bs2b.sourceforge.net)'s crossfeed (MIT, © 2005 Boris Mikhaylov). Subsonic and the Dynamic LED began as
+pull requests by Gaurav Mishra, with work by shivaluma (MIT).

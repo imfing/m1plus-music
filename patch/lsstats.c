@@ -1,7 +1,5 @@
 /* M1+ Music Listening Stats' reader (docs/modules/listens.md "Reader"): a calendar week's or month's totals, time per day and rankings from the listening history.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Reads the month files patch/listens.c writes (LS_DIR "/2026-11"), never writes them. Each listen counts on the local day of its start, from its own line's start and
  * zone offset. Songs, artists and albums are counted in fixed tables keyed by two 32-bit hashes (the keys below); a line's byte offset names an entry, and only the
  * LSS_TOP of each ranking are read again for their names. tools/listens_model.py `stats` is the model; test/pod/listens.py compares the two.

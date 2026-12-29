@@ -1,6 +1,4 @@
 /* M1+ Music Crossfade: dual-decoder real-time track overlap inside hciplayer (docs/modules/crossfade.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Built with PEQ_PLAYER into hciplayer's payload (no .bss: per-instance state lives in player_state on the heap).
  *
  * Stock hciplayer's PreInitNextSong (0x42b930) opens the next track's stream, demuxer, d_audio and sh_audio into a

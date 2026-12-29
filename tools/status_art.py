@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The status bar's glyphs (docs/ui.md "Status bar"): one 14 px tall, filled, iOS-like set.
+"""The status bar's glyphs (docs/ui.md): one 14 px tall, filled, iOS-like set.
 
 Every mark is drawn here in 8x supersampled PIL shapes (no SVG) at a common ink height of GLYPH_H px, in pixel
 coordinates, and placed in its stock canvas (tools/statusbar.py sets the right group's boxes to the canvases): centred, or at

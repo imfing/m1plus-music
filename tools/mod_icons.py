@@ -50,7 +50,7 @@ TGZ_SHA = 'aa3042907eb0bdb079fd70733e2d75f785683d4726279128a0ca2343099f7074'   #
 LUCIDE_SHA = '62773cd2ee411ad2e37c1973d1e4c4b49f9a6c57da6b5d5d0abca08756ba75f1'   # lucide-static 1.61.0
 WHITE, DISC, DISC_DOWN, OFF = (255, 255, 255), (0x77,) * 3, (0x55,) * 3, (0x66,) * 3
 
-# ---------------------------------------------------------------- mapping (stock image -> glyph)
+# mapping (stock image -> glyph)
 # glyph: a Lucide name; 'T:name' = a Tabler glyph (Lucide has no match); '+name' = custom SVG in assets/icons/custom/
 # drawn in the same style (no match in either set); 'name:filled' = the outline shapes filled solid (Tabler's own
 # filled style for 'T:' names); 'badge:TEXT' = a text badge (Inter in a thin rounded rect, badge() below).
@@ -210,7 +210,7 @@ def wifi_spinner(i, px=WIFI_SPIN_PX, ss=8):
     ImageDraw.Draw(big).arc((m, m, n - m - 1, n - m - 1), 45 * i, 45 * i + 280, fill=255, width=w)
     im = Image.new('RGBA', (px,) * 2, WIFI_GREY + (0,)); im.putalpha(big.resize((px,) * 2, Image.LANCZOS)); return im
 
-# The device page's Headset Volume keys (patch/btpage.c, docs/modules/bluetooth.md "The device page"): a 38 x 34 dark pill with a white minus or plus (16 px), the pressed twin lighter; neutral greys, no accent.
+# The device page's Headset Volume keys (patch/btpage.c, docs/modules/bluetooth.md): a 38 x 34 dark pill with a white minus or plus (16 px), the pressed twin lighter; neutral greys, no accent.
 BT_VOL_PX, BT_VOL_GLYPH, BT_VOL_FILL, BT_VOL_DOWN = (38, 34), 16, (0x3A, 0x3A, 0x3C), (0x55, 0x55, 0x58)
 # The Volume page's bar (patch/volume.c vp_paint, docs/modules/volume.md): a capsule VOLBAR_W x VOLBAR_H, both ends half circles, the track (#3A3A3C) and the fill (white; the payload blits its left part up to the value, a straight cut), and the dark twin
 # of the Mono Audio glyph (pod_ci_volume, 24 px canvas) that is shown over the fill: the white one is shown over the track.
@@ -441,11 +441,11 @@ NP = {'np_play': ('pil:play', 44, 0, 'fg', 'np_play_down'), 'np_pause': ('pil:pa
       'np_random': ('shuffle', 30, 18, 'mid', None), 'np_cycle': ('repeat', 30, 18, 'mid', None),
       'np_cycle1': ('repeat-1', 30, 18, 'mid', None), 'np_order': ('repeat-off', 30, 18, 'off', None),
       'np_fav': ('star:filled', 44, 18, 'fg', None, 32), 'np_unfav': ('star', 44, 18, 'fg', 'np_unfav_down', 32),
-      'np_save': ('bookmark:filled', 44, 18, 'fg', None, 32), 'np_unsave': ('bookmark', 44, 18, 'fg', 'np_unsave_down', 32),   # an episode's favourite button (docs/modules/podcasts.md "Saved")
+      'np_save': ('bookmark:filled', 44, 18, 'fg', None, 32), 'np_unsave': ('bookmark', 44, 18, 'fg', 'np_unsave_down', 32),   # an episode's favourite button (docs/modules/podcasts.md)
       'np_more': ('ellipsis', 44, 18, 'fg', 'np_more_down', 32), 'np_playqueue': ('list-music', 30, 17, 'mid', 'np_playqueue_down'),
       'np_lyrfull': ('maximize-2', 44, 14, 'fg', 'np_lyrfull_down', 32)}   # the lyrics page's full-screen button (patch/lyrics.c): More's look; 14 px so its weight matches the dots
 # np_playqueue 17: list-music is wide and short, so an 18 px box scales it to 22 px against the mode glyphs' 18 (20 % larger); 17 renders it at 19 px, the shuffle / repeat ink
-NP_FG, NP_DIM = (0xEE, 0xEE, 0xEC), (0x8C,) * 3        # q2-pod's off-white and its muted pressed grey
+NP_FG, NP_DIM = (0xEE, 0xEE, 0xEC), (0x8C,) * 3        # off-white and its muted pressed grey
 NP_MID, NP_OFF = (0xC8,) * 3, (0x6E,) * 3               # the mode and queue glyphs (brighter than the secondary grey #AAAAAA); repeat-off, dimmer
 NP_TONES = {'fg': (NP_FG, 255), 'mid': (NP_MID, 255), 'off': (NP_OFF, 255), 'ghost': ((255, 255, 255), 110), 'white': ((255, 255, 255), 255)}   # rgb, alpha
 NP_PRESSED = {'ghost': ((255, 255, 255), 190), 'white': ((255, 255, 255), 140)}            # every other tone presses to NP_DIM
@@ -467,7 +467,7 @@ def used_glyphs():
     names = {gname(g) for g in gl if g and not is_custom(g) and not is_badge(g)}
     return sorted(n for n in names if not n.startswith('T:')), sorted(n[2:] for n in names if n.startswith('T:'))
 
-# ---------------------------------------------------------------- SVG -> RGBA (generation only)
+# SVG -> RGBA (generation only)
 TAGS = {'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse'}
 ATTRS = {'d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'width', 'height', 'x1', 'y1', 'x2', 'y2', 'points',
          'fill-rule', 'clip-rule', 'transform'}
@@ -834,7 +834,7 @@ def speed_badge(label, selected, size=(36, 20), ss=4):
 PILL_GLYPH = 10      # the play glyph's px in the pill
 
 def play_all_pill(pressed, size=(90, 28), ss=4):
-    """The Play all button: off-white pill, dark text and play glyph (pressed: #8C8C8C). q2-pod's pill, Inter text."""
+    """The Play all button: off-white pill, dark text and play glyph (pressed: #8C8C8C). Inter text."""
     from PIL import Image, ImageDraw, ImageFont
     w, h = size; bg = NP_DIM if pressed else NP_FG; ink = (0x14,) * 3
     big = Image.new('L', (w * ss, h * ss), 0); ImageDraw.Draw(big).rounded_rectangle((0, 0, w * ss - 1, h * ss - 1), radius=h * ss // 2, fill=255)
@@ -1743,8 +1743,8 @@ GLASS_VIEWSORT1 = (72, 50, 14)    # the Genres and Composers "..." card: Name al
 GLASS_VIEWSORT2 = (72, 100, 14)   # the Songs page's lists with Search Songs and Select (two rows)
 GLASS_VIEWSORT3 = (72, 150, 14)   # Recently Added's albums view: Search Songs, Grid, List (three rows)
 GLASS_ROWMENU = (320, 350, 18)   # the track rows' menu (patch/rowmenu.c, docs/modules/rowmenu.md): Now Playing's More sheet's pane, seven rows high (pc_sheet7; the payload picks pc_sheet5..7 by the rows a row has), top corners only
-GLASS_PEQDIALOG = (72, 276, 14)  # the band page's unsaved-changes dialog (docs/modules/peq.md "Preset editing"): the Playlists menu's pane, 76 px of head and four 50 px buttons high; drawn patch3_x
-GLASS_BANDKEYPAD = (320, 320, 18)   # the band page's number keypad sheet (docs/modules/peq.md "Preset editing"): the track rows' menu's pane, 320 px high
+GLASS_PEQDIALOG = (72, 276, 14)  # the band page's unsaved-changes dialog (docs/modules/peq.md): the Playlists menu's pane, 76 px of head and four 50 px buttons high; drawn patch3_x
+GLASS_BANDKEYPAD = (320, 320, 18)   # the band page's number keypad sheet (docs/modules/peq.md): the track rows' menu's pane, 320 px high
 GLASS_MENU = (72, 200, 14)    # the Playlists page's "..." menu card (patch/playlists.c, docs/modules/playlists.md): the sheet's glass, all four corners; drawn patch3_x
                               # (the middle 24 px stretched to the card's width), as tall as the card (tools/pod_ui.py PL_CARD_H)
 GLASS_FILL = {False: ((0x2D, 0x2D, 0x2F), (0x23, 0x23, 0x25), 0.82), True: ((0x3A, 0x3A, 0x3C), (0x30, 0x30, 0x32), 0.86)}   # top rgb, bottom rgb, alpha
@@ -1814,7 +1814,7 @@ def np_images():
             else: out[name] = glyph_fit(g, px, px, rgb, (px - ink) / 2, 1.5 if ink < 22 else None)   # the small mode / queue glyphs keep a 1.5 px stroke
     return out
 
-# ---------------------------------------------------------------- one flat disc style for every pull-down tile (docs/modules/pulldown.md "Look")
+# one flat disc style for every pull-down tile (docs/modules/pulldown.md)
 TILE_N = 56                              # the disc's px: the tile widgets are 56 x 56 (tools/mod_pulldown.py TILE_PX) round the stock tiles' centres
 TILE_OFF, TILE_DIS = (0x3A, 0x3A, 0x3C), (0x2C, 0x2C, 0x2E)         # the off and disabled discs (the on disc is white)
 TILE_GLYPH_ON, TILE_GLYPH_DIS = (0x14,) * 3, (0x63, 0x63, 0x66)    # the glyph on the on disc, on the disabled disc (off: white)
@@ -1856,8 +1856,8 @@ def disc_tile(g, state):
     else: gi = ink_crop(glyph(g, TILE_GLYPH, 'tile', gcol))
     t.alpha_composite(gi, ((N - gi.width) // 2, (N - gi.height) // 2)); return t
 
-# ---------------------------------------------------------------- round 3: playback, badges, controls, hero art
-# Stock images that were still stock after round 2 (docs/modules/icons.md "What is replaced"). Kept stock: every MQA image, eq_*, vol_dot,
+# round 3: playback, badges, controls, hero art
+# Stock images that were still stock after round 2 (docs/modules/icons.md). Kept stock: every MQA image, eq_*, vol_dot,
 # vol_progressbak, volume_bg, charge_big, dac_charge.
 R3_DISC_A, R3_DISC_A_DOWN = 51, 102           # the translucent white disc behind the screensaver's transport shapes: 20 %, pressed 40 %
 PM_DISC_A, PM_DISC_A_DOWN, PM_GLYPH_A_DOWN = 51, 90, 205   # the volume / Bluetooth plus and minus discs: 20 %, pressed 35 %; the pressed glyph 80 % white
@@ -1996,7 +1996,7 @@ HERO_SIZE = {'usb_dac': 250, 'usb_storage': 250, 'wifits_icon': 210, 'btrecv_ico
 R3_NAMES = sorted(['play1', 'play1_down', 'pause1', 'pause1_down', 'icon_playing', 'p_playqueue', 'p_playqueuedown', 'replaygain', 'led_select',
                    'chargebg'] + list(R3_BADGES) + list(R3_SUNS) + list(PM_BUTTONS) + list(PM_DOWN.values()) + list(HERO) + SCAN_NAMES)
 
-# ---------------------------------------------------------------- stock pins
+# stock pins
 # SHA-256 of each file this step replaces, in the stock V2.1 images/xx (the tree the other steps start from)
 _PIN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mod_icons_pins.txt')
 
@@ -2032,7 +2032,7 @@ def read_png(path):
 def find_stock_img():
     return stock_img_dir(IMG)
 
-# ---------------------------------------------------------------- commands
+# commands
 def cmd_pins():
     d = find_stock_img()
     write_pins(_PIN_FILE, '# SHA-256 of the stock V2.1 images/xx files tools/mod_icons.py replaces (tools/mod_icons.py --pins)\n', d, replaced_names())

@@ -1,8 +1,5 @@
 /* Navidrome / Subsonic data layer: the calls, the cache on the card and the two workers (patch/sbapi.c, patch/sbparse.c, patch/sbdl.c; docs/modules/subsonic.md has the design).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Navidrome support began as a pull request by Gaurav Mishra (its patch/subsonic.c, MIT, removed in the rebuild); the HTTP, token, JSON and MD5 code under
- * this layer is that work (patch/sbnet.c), and the queue ABI was cross-checked against shivaluma/shanling-m1plus-navidrome (MIT, Copyright 2026 shivaluma and contributors).
- *
  * The pages never touch the network. They READ lists from the cache (sba_albums, sba_album_tracks, ...), ASK for a refresh (sba_sync, sba_fetch_album, ...) and then only read the
  * status record (sba_gen / sba_state) from their own timer, re-reading a list when sba_gen changed: the model patch/pcnet.h uses (AWTK is not thread safe). Two detached
  * pthreads exist: ONE metadata worker (a request at a time from a small queue: lists, covers, star, search) and ONE download worker (patch/sbdl.c, one file at a time). Neither
@@ -159,7 +156,7 @@ int sba_conf_user_set(const char *user);
 int sba_conf_password_set(const char *password);
 int sba_conf_clear(void);
 void sba_retire_old(
-    void); /* once per boot, card in: deletes the pull request's old index, artwork folder and view file if present (the conf and downloads stay) */
+    void); /* once per boot, card in: deletes an earlier page's old index, artwork folder and view file if present (the conf and downloads stay) */
 
 /* The conditions to start (UI thread): a server saved, the Wi-Fi connected, the clock set and the CA bundle there for an https address. SBA_OK or the first failing SBA_*. */
 int sba_guard(void);
@@ -324,8 +321,7 @@ int sba_stream_url(char *out, unsigned cap, const char *id);
 int sba_track_filename(char *out, unsigned cap, const sba_track_t *t);
 /* The suffix is DSD (dsf, dff, dsd, dop): never streamed (the stock player misidentifies it); the track plays from the card after a download. */
 int sba_is_dsd(const char *suffix);
-/* The cover file of the track the player is on (its queue record's synthetic id -> the coverArt id -> the cache file), NULL when it is not a Navidrome track or has no file yet.
- * Replaces the PR's sb_cover_file; Now Playing calls it as before (patch/nowplaying.c). */
+/* The cover file of the track the player is on (its queue record's synthetic id -> the coverArt id -> the cache file), NULL when it is not a Navidrome track or has no file yet. */
 const char *sba_now_cover(void *track);
 /* The same lookup for any queue record, with the answer sba_now_cover folds into NULL: the cover file's path in `path` and 1 when it is there; 0 when it was asked for (or is on its way: look
  * again shortly); -1 for a record that is not a server track, has no cover, whose ask failed or was refused (the placeholder). The record's REC_ID is the key; never its REC_PATH. */
@@ -350,7 +346,7 @@ int sba_queue_add(
     const sba_track_t *
         t); /* one more queued track (Play Next / Play After): its synthetic id (the one it already has when the map knows the track), 0 when the map is full or there is no memory */
 
-/* ---- downloads (patch/sbdl.c: the PR's resume, stall and free-space rules; one file at a time; the waiting queue dlq.idx, the files and the manifest dl.idx are on the card) ---- */
+/* ---- downloads (patch/sbdl.c: resume, stall and free-space rules; one file at a time; the waiting queue dlq.idx, the files and the manifest dl.idx are on the card) ---- */
 
 enum { SBA_DL_NONE = 0, SBA_DL_WAIT, SBA_DL_ACTIVE, SBA_DL_DONE, SBA_DL_FAILED };
 

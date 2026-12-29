@@ -1,8 +1,5 @@
 /* The palette: the interface's colours as the painter gets them, mapped at run time (docs/modules/accent.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). After q2-pod's Light Mode and accents (ringnav_style_color, ringnav_style_gradient, ringnav_image_add, ui_ink in its navigation.c):
- * the same three stock functions are hooked and the same rules apply.
- *
  * One mapping entry point, pal_map, takes the background (PAL_BLACK: as stock; PAL_LIGHT: Light Mode's neutral flip) and the accent (PAL_NEUTRAL: as stock; the others change the role colours: a pressed row, the Now Playing progress fill, and tint the images of tools/palette.py ACCENT_*). Every hook, and the payload's own drawing (ui_ink), goes through it. While the background is Black and the accent Neutral the palette is not
  * active and every hook is a plain pass-through to stock.
  *
@@ -70,9 +67,7 @@ static const char tile_names[] = ACCENT_TILE; /* the Podcasts Library tiles (a g
 static const char glyph_stock[] =
     ACCENT_GLYPH_STOCK; /* the stock sheets' row glyphs and selection checks, by exact name */
 
-/* ---------------------------------------------------------------------------
- * The flip (tools/palette.py is its model).
- */
+/* The flip (tools/palette.py is its model). */
 int light_is_neutral(unsigned c) {
     unsigned hi = 0, lo = 255, s, v;
     for (s = 0; s < 24; s += 8) {
@@ -92,9 +87,7 @@ unsigned light_flip(unsigned c) {
     return out;
 }
 
-/* ---------------------------------------------------------------------------
- * The accent (tools/palette.py is its model). Colours of offsets.inc are 0xRRGGBB; color_t words hold r, g, b, a as bytes (red lowest).
- */
+/* The accent (tools/palette.py is its model). Colours of offsets.inc are 0xRRGGBB; color_t words hold r, g, b, a as bytes (red lowest). */
 #define RGBW(x) (0xff000000u | ((x) & 0xffu) << 16 | ((x) & 0xff00u) | ((x) >> 16 & 0xffu))
 #define ACC_CARD_WORD RGBW(ACC_CARD)
 #define ACC_NEUTRAL_WORD 0xffeceeeeu /* Neutral's fill, #EEEEEC (not an accent: nothing is mapped) */
@@ -160,11 +153,9 @@ static int pal_role(unsigned *c, unsigned acc) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The palette: the one colour mapping (tools/palette.py map_colour is its model). An accent's role colours first (they are chromatic or accent-coloured, so the background never
+/* The palette: the one colour mapping (tools/palette.py map_colour is its model). An accent's role colours first (they are chromatic or accent-coloured, so the background never
  * touches them), else the background (Light: the neutral flip; Black: as it is). Callers test pal_active first where a pass-through must cost nothing; pal_map itself is correct
- * either way.
- */
+ * either way. */
 unsigned pal_map(unsigned c) {
     unsigned acc;
     if (!pal.read) pal_load();
@@ -189,9 +180,7 @@ int pal_active(void) {
     return pal.on || pal.tint_on || pal.acc_on; /* (tint_on implies acc_on) */
 }
 
-/* ---------------------------------------------------------------------------
- * The setting and the clock.
- */
+/* The setting and the clock. */
 static inline int pal_read_bg_raw(void) {
     char b[4];
     int fd = open(BG_FILE, O_RDONLY, 0), n;
@@ -214,7 +203,7 @@ static inline void pal_tint_ensure(void) {
     if (pal.tint < 0) pal.tint = pal_read_tint_file(0);
 }
 
-/* The device's hour is in LIGHT_FROM .. LIGHT_UNTIL - 1 (struct tm: tm_hour at +8). A clock that cannot be read is night, as q2-pod's. */
+/* The device's hour is in LIGHT_FROM .. LIGHT_UNTIL - 1 (struct tm: tm_hour at +8). A clock that cannot be read is night. */
 static int pal_day(void) {
     long t = time((long *)0);
     const int *tm = t < 1577836800L ? (const int *)0 : localtime(&t);
@@ -359,9 +348,7 @@ unsigned pal_not_role(unsigned c) {
     return c;
 }
 
-/* ---------------------------------------------------------------------------
- * The style hooks.
- */
+/* The style hooks. */
 extern unsigned *stock_style_color_trampoline(unsigned *, void *, const char *, unsigned);
 
 /* The immersive pages stay as they are (LIGHT_EXEMPT, tools/palette.py: the lock screen and the full-screen cover, which put text over a photo or a cover, the power-off splash, the
@@ -504,9 +491,7 @@ void *m1plus_style_gradient(void *style, const char *name, void *out) {
     return g;
 }
 
-/* ---------------------------------------------------------------------------
- * Theme images.
- */
+/* Theme images. */
 extern int stock_image_add_trampoline(void *, const char *, void *);
 
 static int has_prefix(const char *s, const char *prefixes) {

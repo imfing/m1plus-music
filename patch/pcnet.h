@@ -1,6 +1,4 @@
-/* Podcast feeds on the network: subscribe (import), refresh one show or all (patch/pcnet.c; docs/modules/podcasts.md "Feeds").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Podcast feeds on the network: subscribe (import), refresh one show or all (patch/pcnet.c; docs/modules/podcasts.md).
  *
  * ONE detached pthread does all the network and card writes of a refresh, one show at a time; the UI never calls into it. The page asks pn_refresh (UI thread: the guards, then the
  * thread) and afterwards only READS the status record (pn_busy / pn_gen / pn_progress / pn_current / pn_status) from its own timer, and reloads the shows when pn_gen changed: AWTK is
@@ -50,7 +48,7 @@ enum {
     PN_NOBOOK /* LibriVox (patch/bknet.c): the item has no 64Kbps MP3 part (or its identifier is no identifier) */
 };
 
-/* Episode downloads (docs/modules/podcasts.md "Downloads"). The policy follows q2-podcasts (MIT): one at a time, chunks written with open / write / fsync / close, Range resume, a stall limit,
+/* Episode downloads (docs/modules/podcasts.md). One at a time, chunks written with open / write / fsync / close, Range resume, a stall limit,
  * retries after 10, 20 and 40 s, a free-space margin. The queue is in memory only. */
 /* PN_QMAX: downloads queued or running. PN_DL_BUF: bytes gathered before a chunk is written (open, write, fsync, close), so the card is rarely held busy. PN_DL_MARGIN_KB: the card always keeps this much
  * free (32 MB), checked before the download and before every chunk. PN_DL_PATH_MAX: the longest path of a download, the .part file included. PN_DL_STALL: seconds without a byte (libcurl's low-speed
@@ -202,7 +200,7 @@ int pn_preview_match(
 const char *pn_preview_feed(void); /* the feed address of the held preview */
 int pn_preview_cover(void); /* the preview's picture file is there */
 void pn_preview_drop(void); /* free the held preview and its picture */
-/* An episode's own cover (docs/modules/podcasts.md "Episode covers"): the store's episode search names it, and its 320 px JPEG is kept as PN_EP_DIR/<key>.jpg, at most PN_EP_KEEP of them. pn_ep_cover starts the job (guid: the episode's
+/* An episode's own cover (docs/modules/podcasts.md): the store's episode search names it, and its 320 px JPEG is kept as PN_EP_DIR/<key>.jpg, at most PN_EP_KEEP of them. pn_ep_cover starts the job (guid: the episode's
  * pc_guid_hash; title and show: the feed's): 0 when it runs, PN_BUSY, or the guard's PN_*. pn_ep_cover_busy: it runs. pn_ep_cover_file: 1 and the picture's path when it is there. */
 #define PN_EPISODE_URL "https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=10&country="
 #define PN_EP_DIR "/mnt/mmc/.m1plus/podcasts/episodes"

@@ -1,4 +1,4 @@
-"""Home drawn by LVGL (patch/lvhome.c, patch/lvgl/lvhom.c) over the widgets of its window, the real modules under it (docs/modules/lvgl.md "Home")."""
+"""Home drawn by LVGL (patch/lvhome.c, patch/lvgl/lvhom.c) over the widgets of its window, the real modules under it (docs/modules/lvgl.md)."""
 import os
 from PIL import Image
 from harness import *   # noqa: F401,F403

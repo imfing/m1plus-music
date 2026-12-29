@@ -1,4 +1,4 @@
-"""The Radio page drawn by LVGL (patch/lvradio.c) over the engine of patch/radio.c, with the AWTK page it opens over itself (docs/modules/lvgl.md "Radio")."""
+"""The Radio page drawn by LVGL (patch/lvradio.c) over the engine of patch/radio.c, with the AWTK page it opens over itself (docs/modules/lvgl.md)."""
 import os, struct
 from PIL import Image
 from harness import *   # noqa: F401,F403

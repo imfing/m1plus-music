@@ -1,8 +1,6 @@
 /* The lyrics of the LVGL Now Playing page: its second side (docs/modules/lvgl-player.md "Now Playing"). patch/lvlyr.c is the stock
  * side, patch/lvgl/lvnow.c the page.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
- *
  * The stock-drawn lyrics page (patch/lyrics.c, docs/modules/lyrics.md) again, by its numbers (LY_*) and with its own
  * breaking, spring and opacities, drawn in the root's draw event: only the lines in view cost anything. A line's place is
  * the heights of those above it less `s`, the scroll: the anchored line's place while the lines follow the song, the
@@ -362,9 +360,7 @@ int lyv_moving(void) {
     return lyv.s.coast || lyv.s.drag || springs();
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing.
- */
+/* Drawing. */
 static int edge(int y, int rows) { /* ly_edge: the row nearest an edge, by its middle */
     int top = y + rows * L->pitch - L->pitch / 2, bot = lyv.h - (y + L->pitch / 2), e = LV_MIN(top, bot);
     return e <= 0 ? 0 : e >= LY_FADE ? 255 : e * 255 / LY_FADE;
@@ -480,9 +476,7 @@ void lyv_draw(lv_layer_t *l, int x, int y, float a) {
     l->_clip_area = was;
 }
 
-/* ---------------------------------------------------------------------------
- * The finger.
- */
+/* The finger. */
 static int on_link(int x, int y) {
     int w;
     if (L->count || !L->find) return 0;

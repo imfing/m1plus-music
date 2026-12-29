@@ -1,7 +1,5 @@
 /* The favourite songs as a set (patch/favset.c, docs/modules/favset.md): which songs are in stock's myfav table, for the small star after a favourite's title in the list rows.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * A song is in the set when stock's own check (checkFavExist) would find it: the file name, the path and the CUE start and end times. The set is read with one query
  * (the music favourites only: the Library filter drops the Podcasts and Audiobooks rows) and kept as hashes. Nothing here runs SQL per row or per paint.
  */

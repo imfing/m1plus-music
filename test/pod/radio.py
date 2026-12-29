@@ -980,7 +980,6 @@ def card_tests(ctx):
     buf = m.word(out); got = [m.read_cstr(buf + m.word(out + 16 + 4 * i)) for i in range(m.s32(out + 8))]
     expect(got == ['R5', 'R11', 'R10', 'R9', 'R8', 'R7', 'R6', 'R4', 'R3', 'R2'], f'a station played again moves to the front, once ({got})')
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # The pages
 UI_DIR = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui') if WORK else None
 SCREEN_Y0 = 30 + 50

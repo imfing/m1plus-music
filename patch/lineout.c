@@ -1,7 +1,5 @@
 /* M1+ Music Line Out pill: an amber pill instead of the status bar's white "LO" text (docs/modules/lineout.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * While Line Out is on (the byte 0xa0a1c7), stock's show_sysbar_face (0x546748, the status bar's 1 s timer) and dropdown_showface (0x47624c, the pull-down's own bar copy, its own timer)
  * put the text "LO" in label_volume instead of the volume number, then call widget_set_text_utf8(label_volume, text) (0x546b90 / 0x4760e8), having shown the label
  * (widget_set_visible 1) earlier in the same call. Both call-site words `jalr widget_set_text_utf8` are now `jal lo_set_text` (the delay slot `move a0, s7` and a1 = the text stay stock's).

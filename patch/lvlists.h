@@ -1,7 +1,5 @@
-/* What the pages with a list drawn by LVGL share on the stock side (patch/lvlists.c, docs/modules/lvgl.md "Lists"): the
- * pictures of the items near the view, the worker that makes missing cover files, and the pages over a list.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* What the pages with a list drawn by LVGL share on the stock side (patch/lvlists.c, docs/modules/lvgl.md): the
+ * pictures of the items near the view, the worker that makes missing cover files, and the pages over a list. */
 #pragma once
 #include "lvhost.h"
 #include "selmode.h"

@@ -42,13 +42,16 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | Module | Contents |
 |---|---|
 | [Cover Flow](modules/coverflow.md) | Renderer, gestures, landscape mode |
-| [LVGL pages](modules/lvgl.md) | Home, library, media, Search, Cover Flow, Listening Stats, Settings, Control Center and system pages drawn by LVGL |
+| [LVGL pages](modules/lvgl.md) | The LVGL engine and host, and the table of every page it draws |
+| [LVGL lists](modules/lvgl-lists.md) | Touch, scrolling, lists, menus, a server's lists |
 | [LVGL Now Playing](modules/lvgl-player.md) | Now Playing, its lyrics and information, and the queue drawn by LVGL |
 | [Cover cache](modules/covercache.md) | Shared cover builder, resampling, .bad retry |
 | [Home cover build](modules/homecover.md) | Background cover build and progress pill |
 | [Albums](modules/albums.md) | Grid/list page, sorts, view card |
 | [Album page](modules/album-page.md) | Own album page and playback actions |
-| [Artists](modules/artists.md) | Artists, Album Artists, Genres, Composers, split |
+| [Artists](modules/artists.md) | Artists, Album Artists, Genres, Composers |
+| [Artist and genre splitting](modules/artist-split.md) | Separators, Split Artists, Split Genres |
+| [Artist photos](modules/artist-photos.md) | Discovery, cache, re-check, display |
 | [Songs](modules/songs.md) | A-Z sections, rail, sort, selection |
 | [Favourite star](modules/favset.md) | Favourites set, the star after a favourite's title |
 | [Recently Added](modules/recent-albums.md) | Newest songs and albums |
@@ -70,13 +73,13 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 
 | Module | Contents |
 |---|---|
-| [Now Playing](modules/nowplaying.md) | Cover tint, remaining time, rounded art |
 | [Timed cover page](modules/bigcover.md) | Enlarged cover with own 320 px art, Idle Display |
 | [Lyrics page](modules/lyrics.md) | Own lyrics lines, text sizes |
-| [Idle lyrics](modules/idlelyrics.md) | Lyrics idle display page |
 | [More sheet](modules/playmore.md) | Playback options, Display Mode, Find entries |
 | [Find Cover & Lyrics](modules/onlineart.md) | Online covers and lyrics lookup |
 | [Queue page](modules/queue.md) | Playing track, Up Next, edit |
+| [Queue restore](modules/queue-restore.md) | The queue after a restart |
+| [Missing files](modules/queue-missing.md) | Skipping a queued file that is gone |
 | [Shuffle](modules/shuffle.md) | Song, album and folder queues |
 | [Continue Playing](modules/nextalbum.md) | Next Albums after the queue ends |
 | [Mini player](modules/minibar.md) | Home overlay, controls, blur |
@@ -103,22 +106,25 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 |---|---|
 | [Network](modules/network.md) | Shared HTTP, download and CA layer |
 | [Podcasts](modules/podcasts.md) | Episodes, feeds, directory, downloads |
+| [Podcast data](modules/podcasts-data.md) | Card files, episode model, archive, feeds, downloads |
 | [Audiobooks](modules/audiobooks.md) | Book model, LibriVox find and download |
 | [Radio](modules/radio.md) | Stations, directory, hciplayer playback |
 | [Subsonic](modules/subsonic.md) | Remote library, streaming, downloads |
+| [Subsonic folders](modules/subsonic-folders.md) | Server directory browser and its data |
 | [Wi-Fi](modules/wifi.md) | hostap 2.12, own Wi-Fi page |
 | [Wi-Fi Transfer](modules/wifi-transfer.md) | Web server, api.cgi, thttpd limits |
 | [Update Library](modules/libupdate.md) | Own page, scan time record, scan-finish hook |
 | [Sort tags](modules/sorttags.md) | Artists and albums ordered by their files' sort tags |
 | [Bluetooth](modules/bluetooth.md) | Own page, codec picker, devices |
 | [Bluetooth Sync Volume](modules/btsync.md) | Headset's own volume for keys, slider, DLNA; hook 47 |
-| [Bluetooth AVRCP Metadata](modules/btavrcp.md) | Read-only BlueZ MPRIS player over D-Bus for car/sink track info; hooks 54, 55 |
+| [Bluetooth AVRCP Metadata](modules/btavrcp.md) | Read-only BlueZ MPRIS player over D-Bus for car/sink track info; hooks 55, 56 |
 
 ### Settings and system
 
 | Module | Contents |
 |---|---|
 | [Settings](modules/settings.md) | Pages and persisted choices |
+| [Settings files](modules/settings-files.md) | Persisted choices: files, formats, defaults |
 | [Display](modules/display.md) | Brightness, timeout, LED Light |
 | [Buttons and Power](modules/keyspower.md) | Own Buttons & Power page |
 | [Language](modules/language.md) | Own language page |

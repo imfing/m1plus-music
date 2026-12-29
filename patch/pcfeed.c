@@ -1,7 +1,5 @@
 /* M1+ Music Podcasts, the feed reader: an RSS push parser and the writers of the show's .episodes and .show files.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * See patch/pcfeed.h. The parser is a byte at a time state machine over libcurl's chunks (any split): text, a tag, a comment, CDATA, and a skipped declaration. Only the elements the
  * model needs are collected (the channel's title, picture, author, first category and summary; an item's title, guid, pubDate, itunes:duration, enclosure and description); a description
  * streams through a tag-stripping sink that keeps at most PC_DESC_CUT bytes, and everything else is discarded as it passes, so a 4 MB feed costs the 25 KB parser and nothing more. Atom feeds are not read (a podcast feed is RSS; "Not a feed" otherwise).
@@ -69,9 +67,7 @@ struct pf_parser {
     void *sink_ctx;
 };
 
-/* ---------------------------------------------------------------------------
- * Small helpers
- */
+/* Small helpers */
 static int pf_lc(int c) { return (unsigned)(c - 'A') < 26u ? c + 32 : c; }
 
 static int pf_is(const char *nm, unsigned len, const char *s) {
@@ -184,9 +180,7 @@ int pf_title_healed(const char *t, const char *f) {
     return !strcmp(e, f);
 }
 
-/* ---------------------------------------------------------------------------
- * Dates and durations
- */
+/* Dates and durations */
 static int pf_civil_days(int y, int m,
                          int d) { /* days since 1970-01-01 of a proleptic Gregorian date (Hinnant's days_from_civil) */
     int era, yoe, doy, doe;
@@ -349,9 +343,7 @@ unsigned pf_duration(const char *s) {
     return n == 1 ? parts[0] : n == 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
-/* ---------------------------------------------------------------------------
- * Attributes: the value of name in the tag (entities decoded) into out; 0 when there is none.
- */
+/* Attributes: the value of name in the tag (entities decoded) into out; 0 when there is none. */
 static int pf_attr(const char *tag, unsigned n, const char *name, char *out, unsigned cap) {
     unsigned i = 1;
     while (i < n && (unsigned char)tag[i] > 32 && tag[i] != '/' && tag[i] != '>') ++i; /* the element's name */
@@ -401,9 +393,7 @@ static int pf_attr(const char *tag, unsigned n, const char *name, char *out, uns
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The parser
- */
+/* The parser */
 pf_parser_t *pf_new(void) { return calloc(1, sizeof(pf_parser_t)); }
 void pf_free(pf_parser_t *p) {
     int i;
@@ -431,12 +421,10 @@ const char *pf_author(const pf_parser_t *p) { return p->author; }
 const char *pf_category(const pf_parser_t *p) { return p->category; }
 const char *pf_summary(const pf_parser_t *p) { return p->summary; }
 
-/* ---------------------------------------------------------------------------
- * The description sink: the text of an itunes:summary / description / content:encoded as plain text, a byte at a time in bounded memory (the element of a real feed is up to 100 KB of HTML).
+/* The description sink: the text of an itunes:summary / description / content:encoded as plain text, a byte at a time in bounded memory (the element of a real feed is up to 100 KB of HTML).
  * The bytes come entity- and CDATA-decoded by the parser, so they hold real tags and double-encoded entities. Tags are skipped (a boundary tag counts as a space; a comment is skipped whole; a '<'
  * that does not start one stays text), the common entities are decoded once more, white space runs (and U+00A0 and the Unicode spaces of pf_dws3) become one space, the zero width characters (U+200B, U+2060, U+FEFF) go, the ends are trimmed, and the text is cut at PC_DESC_CUT bytes before
- * a split UTF-8 character. After the cut the sink ignores everything, so the rest of a long element costs a compare per byte.
- */
+ * a split UTF-8 character. After the cut the sink ignores everything, so the rest of a long element costs a compare per byte. */
 /* dspace: 0 nothing pending, 1 a space, 2 a paragraph break ('\n'); a break tag or a blank line sets 2, any other white space 1. The text is at most dlim bytes (PF_NOTE for an item: the notes; the cells'
  * x= is its first PC_DESC_CUT bytes with the breaks as spaces, pf_flat). */
 static void pf_dbrk(pf_parser_t *p, int level) {
@@ -945,9 +933,7 @@ void pf_push(pf_parser_t *p, const char *d, unsigned n) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * File names
- */
+/* File names */
 
 /* A title as a file name: forbidden characters (the card is ExFAT: \ / : * ? " < > | and controls) turn into '-', white space runs into one space, at most max bytes
  * (cut before a split character), no leading dot or space, no trailing dot or space. */
@@ -1046,9 +1032,7 @@ static void pf_numbered(char *f, unsigned size, unsigned n) {
     memcpy(f + dot, tail, tl + 1);
 }
 
-/* ---------------------------------------------------------------------------
- * The writers
- */
+/* The writers */
 static void pf_app(char *out, unsigned *o, unsigned cap, const char *s) {
     while (*s && *o + 1 < cap) out[(*o)++] = *s++;
 }

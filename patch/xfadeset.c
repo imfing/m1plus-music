@@ -1,8 +1,6 @@
 /* M1+ Music Crossfade, demo's side (docs/modules/crossfade.md): persistent settings, smart cross-album decision,
  * runtime tmpfs record (/tmp/m1plus-xfade) and early gapless preload via Hook 36 (rd_auto_change).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The user's settings live on flash (XFADE_SET_FILE: one character, 'a'..'l' on with 1..12 s, 'A'..'L' off with the
  * duration kept, missing off with 5 s; XFADE_AUTO_FILE: '0' Always, missing or '1' Keep Albums Gapless). The player never reads flash for crossfade: demo writes the
  * effective per-transition duration (0 when skipped for same-album, DSD, CUE, podcasts, audiobooks, short tracks or

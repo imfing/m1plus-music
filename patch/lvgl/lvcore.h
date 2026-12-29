@@ -1,6 +1,4 @@
-/* What the LVGL side's pages share (patch/lvgl/lvcore.c, docs/modules/lvgl.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* What the LVGL side's pages share (patch/lvgl/lvcore.c, docs/modules/lvgl.md). */
 #pragma once
 #include "lvgl.h"
 #include "lvpage.h"

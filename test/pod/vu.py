@@ -359,7 +359,6 @@ def art_tests(ctx):
     expect(same, 'the built pictures hold the generator\'s pixels')
 
 
-# =============================================================================================================================================================
 # The page (patch/vupage.c, tools/pod_ui.py build_vu_page, docs/modules/vu.md)
 UI = os.path.join('rootfs', 'release/assets/default/raw/ui/m1plus_vu.bin')
 EVT_DOWN, EVT_MOVE, EVT_UP, EVT_ABORT = O['EVT_POINTER_DOWN'], O['EVT_POINTER_MOVE'], O['EVT_POINTER_UP'], O['EVT_POINTER_ABORT']

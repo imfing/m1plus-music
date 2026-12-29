@@ -1,7 +1,5 @@
 /* The LVGL album page, stock side: the tracks, the header's texts, the cover, the album's length and what a tap does
- * (docs/modules/lvgl.md "Album page"). patch/lvgl/lvdet.c draws and moves it.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+ * (docs/modules/lvgl.md). patch/lvgl/lvdet.c draws and moves it.
  *
  * The library album page, on the stock queries, cache files, play calls and menus. LVGL Albums
  * (patch/lvalbums.c) opens it in its own window, so that the cover can grow out of the list; every other page through
@@ -81,9 +79,7 @@ const char *lvt_name(void *rec) {
     return *t ? t : cc_str(rec, REC_NAME);
 }
 
-/* ---------------------------------------------------------------------------
- * The tracks and the texts.
- */
+/* The tracks and the texts. */
 /* The discs: two or more runs of REC_DISC, all above 0, none twice. */
 static void lvt_discs(void) {
     int i, k, n = 0, num = 0, seen[AB_DISC_MAX];
@@ -226,9 +222,7 @@ static int lvt_fresh(void) { /* the stock list is the page's */
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The cover and the page's colour.
- */
+/* The cover and the page's colour. */
 static void lvt_colour(unsigned tone) {
     lvt.tone = tone & 0xffffff;
     lvt.m.top = lvh_ground(lvt.tone, 0, AH_TINT_A_TOP, AH_TINT_A_BOT, AH_TINT_ROWS);
@@ -258,9 +252,7 @@ static int lvt_picture(void) {
     return file || cc_file_size(cc_path(path, sizeof path, lvt.key, "")) == 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The shared worker: the cover that is missing, then the tracks' lengths.
- */
+/* The shared worker: the cover that is missing, then the tracks' lengths. */
 /* 1 when done or started; 0 when the shared worker is busy/orphaned and lvt_work should retry. */
 static int lvt_lengths(void) {
     unsigned size, total = 0, miss = 0;
@@ -370,9 +362,7 @@ int lvt_work(void) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Opening and closing.
- */
+/* Opening and closing. */
 void lvt_drop(void) {
     if (!lvt.on) return;
     lvt_job_end();
@@ -563,9 +553,7 @@ int lvt_home(void *rec) { return lvt.on && !strcmp(cc_str(rec, REC_ALBUM), lvt.t
 unsigned lvt_top(void) { return lvt.on ? lvt.m.top : 0; }
 const unsigned *lvt_cover(void) { return lvt.on && lvt.m.have ? lvt.cover : (const unsigned *)0; }
 
-/* ---------------------------------------------------------------------------
- * What a tap does.
- */
+/* What a tap does. */
 int lvt_start(int at, int how, void (*open)(void *queue, int idx, int cls)) {
     int r;
     if (!lvt.on || !lvt.m.count || !lvt_fresh()) return -1;
@@ -686,9 +674,7 @@ void lvt_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page in a window of its own.
- */
+/* The page in a window of its own. */
 static struct {
     unsigned cls;
     void *row;

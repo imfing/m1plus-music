@@ -132,7 +132,7 @@ class SM(StockEventMachine):
 
 def run(ctx):
     expect = ctx.expect
-    # -- what the stock list_view / window manager code is ---------------------------------------------------------------
+    # what the stock list_view / window manager code is
     d = built_demo_bytes(); image = bytearray(d)
     word = lambda a: struct.unpack_from('<I', d, pod.fileoff(image, a))[0]
     for a, w, what in ((0x610364, 0x3c1c0040, 'list_view paint hook prologue (lui gp, 0x3f)'), (0x610368, 0x279c81ec, 'list_view paint hook prologue (addiu gp, gp, 0x7d6c)'),
@@ -146,7 +146,7 @@ def run(ctx):
     expect('SV_VTABLE' in pod.DATA and pod.DATA['SV_VTABLE'] == (SV_VT, 'g_scroll_view_vtable') and pod.DATA['LV_PAINT_HOOK'][0] == PAINT_HOOK,
            'the payload knows the scroll_view vtable and the list_view paint hook')
 
-    # -- 1. stock list_view relayout & pull-down pointer abort ------------------------------------------------------------
+    # 1. stock list_view relayout & pull-down pointer abort
     n = 9
     m = SM(True); m.build(rows=n); m.mark(); m.relayout()
     want = list(range(n))
@@ -166,7 +166,7 @@ def run(ctx):
         expect(m.order() == want and m.vh() == n * ROW_H and sorted(m.paint(d=0)) == want,
                f'pull-down snapshot keeps all {n} rows laid out and painted')
 
-    # -- 2. plain painter vs stock list_view paint hook on overscroll / short canvas -------------------------------------
+    # 2. plain painter vs stock list_view paint hook on overscroll / short canvas
     bad = []
     for d_off in range(0, 480, 20):
         for h in (LCD_H, 240):
@@ -180,7 +180,7 @@ def run(ctx):
     m.setword(m.sv + 0xf4, 0)
     expect(m.paint(d=-150) == [0, 1, 2, 3, 4, 5], f'plain painter with 240 px canvas paints all visible rows ({m.paint(d=-150)})')
 
-    # -- 3. scroll drag and tap on stock list_view -----------------------------------------------------------------------
+    # 3. scroll drag and tap on stock list_view
     m = SM(True); m.build(rows=n); m.mark(); m.relayout()
     steps = [('d', 100, 300, 0)] + [('m', 100, 300 - 12 * i) for i in range(1, 16)] + [('u', 100, 120, 400)]
     for s in steps: m.pointer(s[0], s[1], s[2], *s[3:])

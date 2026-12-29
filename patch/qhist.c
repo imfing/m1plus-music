@@ -1,7 +1,5 @@
 /* M1+ Music Queue History: the local songs played, kept on the card (docs/modules/qhist.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The log and its reader. patch/scrobble.c owns the play (the seconds heard, the tags) and calls qhist_add once a play has been heard QH_MIN_S seconds. One text file, QH_FILE:
  *   M1H1\n
  *   <cover key, 8 hex>\t<CUE start>\t<title>\t<artist>\t<album>\t<path>\n          (one line a song played, the oldest first: the file's order is the history's, so no clock is needed)

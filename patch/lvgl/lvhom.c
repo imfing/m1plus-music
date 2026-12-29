@@ -1,4 +1,4 @@
-/* Home drawn by LVGL: the pins, the menu, Daily Mix, Recent Albums and the mini player (docs/modules/lvgl.md "Home"). The
+/* Home drawn by LVGL: the pins, the menu, Daily Mix, Recent Albums and the mini player (docs/modules/lvgl.md). The
  * stock side (patch/lvhome.c) gives the model from the modules of the page drawn by widgets, whose places these are.
  *
  * One object, `view`, draws it all in its draw event, the mini player last: LVGL blurs what is under it, so a change that
@@ -62,9 +62,7 @@ static struct {
     int bar_dir, bar_was; /* its new name comes in from there; the model had a bar */
 } hom;
 
-/* ---------------------------------------------------------------------------
- * The layout.
- */
+/* The layout. */
 static int pin_rows(void) { return (hom.m->pins + PIN_COLS - 1) / PIN_COLS; }
 
 /* A slot of the pins, in their section (patch/pins.c pn_x, pn_y). */
@@ -176,9 +174,7 @@ static int hit_at(int x, int y) {
     return y >= 0 && y < m->rows * AB_ROW_H ? HIT_ROW + y / AB_ROW_H : HIT_NONE;
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing. (oy: the screen y of content y 0)
- */
+/* Drawing. (oy: the screen y of content y 0) */
 static lv_image_dsc_t *art_of(const unsigned *px, int w, int h, int alpha) {
     lv_image_dsc_t *d = &hom.art[hom.arts++ % ARTS];
     lvu_image_dsc(d, w, h, px, alpha);
@@ -433,9 +429,7 @@ static void animate(void *var, lv_anim_exec_xcb_t set, int from, int to, int ms,
     lv_anim_start(&a);
 }
 
-/* ---------------------------------------------------------------------------
- * The held cover.
- */
+/* The held cover. */
 static void on_raised(lv_event_t *e) {
     int cell = hom.held - 1, side = cell < 0 ? 0 : side_of(cell);
     const unsigned *px = cell < 0 ? NULL : hom.m->pic(cell);
@@ -554,9 +548,7 @@ static void lift_step(unsigned dt) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The mini player's motion.
- */
+/* The mini player's motion. */
 static void set_bar_x(void *o, int32_t v) {
     (void)o;
     hom.bar_x = v;
@@ -601,9 +593,7 @@ static void bar_release(int released) {
     lvu_ask(hom.bar_dir > 0 ? LVE_BAR_NEXT : LVE_BAR_PREV, 0);
 }
 
-/* ---------------------------------------------------------------------------
- * The finger.
- */
+/* The finger. */
 static void set_zoom(void *o, int32_t v) {
     (void)o;
     hom.zoom = v;
@@ -724,9 +714,7 @@ static void on_view(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static void home_step(void) {
     unsigned now = lvu_host.now_ms(), dt = LV_MIN(now - hom.then, 64);
     int bar, i;

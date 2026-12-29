@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Approximate PIL mock-up of the Add to Playlist picker (patch/playlists.c pick mode, docs/modules/picker.md): the Playlists page in list mode under a
-navbar with Back and the title only, the first rows "New playlist" (a plus) and "Favorites" (a star), no count, then the playlists; three panels: at rest (ticks on the
-playlists that hold the song), changes pending (a row held, the X and check in the navbar), and several tracks where a playlist holds only some of them (the partial
-minus), as in docs/modules/picker.md "Multi-select and membership". Not pixel-exact AWTK.
-
-  preview_picker.py WORKDIR OUT.png [--lang CODE]
-
-WORKDIR is a built tree (work/mod-release); the rows are preview_icons.playlists_grid(pick=True), the layout model the Playlists page's list mode uses.
-"""
+"""Draws a PIL mock-up of the Add to Playlist picker: at rest, with changes pending, and with partial marks for several tracks."""
 import argparse, os, sys
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

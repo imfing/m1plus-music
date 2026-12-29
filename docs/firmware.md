@@ -32,10 +32,9 @@ The unsigned, unencrypted package is handled by `demo`'s `update_firmware`
 2. read 4 lines of `firmware_v20.info`
 3. line 1 must `strcmp` equal `"Shanling M1 Plus"`
 4. line 2 must contain the letter `V` (`strchr`) and must NOT equal the built-in `"V2.3"`
-   (identical version is refused with error -14; there is no "newer than" check). The mod points this
-   compare at another string, so official V2.3 installs too ([version](modules/version.md)). Our package
-   tags are `V2.1-<semver>` / `V2.1R` / `V2.1z...` (`PKG_PREFIX` in `tools/workflow.py`, `STOCK_VERSION`
-   in `tools/build.py`); installed builds accept any `V<n>.<n>` prefix over the air
+   (identical version is refused with error -14; there is no "newer than" check). The mod repoints this
+   compare, so official V2.3 installs too ([version](modules/version.md)). Package tags: `PKG_PREFIX` in
+   `tools/workflow.py`, `STOCK_VERSION` in `tools/build.py`
 5. MD5 of `recovery-update/xImage` and `rootfs.squashfs` must match lines 3 and 4
 6. `flash_erase /dev/mtd6` ; write marker `ota:kernel2` to mtd6 with `nandwrite` ; reboot
 
@@ -49,7 +48,7 @@ unknown.
 |---|---|---|---|
 | 0 | uboot | 1 MiB | the bootloader |
 | 1 | kernel | 6 MiB | the kernel `update.bin` replaces |
-| 2 | rootfs | 75 MiB | the rootfs `update.bin` replaces: squashfs, read-only (`root=/dev/mtdblock_bbt_ro2`); our last build fills 53.17 MiB of it |
+| 2 | rootfs | 75 MiB | the rootfs `update.bin` replaces: squashfs, read-only (`root=/dev/mtdblock_bbt_ro2`) |
 | 3 | kernel2 | 6 MiB | the recovery kernel the OTA flag boots (step 6) |
 | 4 | rootfs2 | 12 MiB | the recovery kernel's own root file system |
 | 5 | userid | 128 KiB | a config blob |
@@ -71,24 +70,19 @@ Although the partition has ~21 MiB spare above stock, `fwtool` still enforces th
 - Keep the rebuilt `rootfs.squashfs` no larger than stock (fwtool enforces this).
 - Charge the battery first and do not pull the card during the update.
 - Repacking changes compressed bytes; packing checks stock metadata, allowed file changes and
-  size. Restore packages reuse stock squashfs unchanged. The space step is described
-  below.
+  size. Restore packages reuse stock squashfs unchanged.
 
-## 3. Battery and version string
+## 3. Version string and clock formats
 
-The battery fill and percentage: [battery](modules/battery.md).
+The installed version string stays "V2.3" (the online check and About read it); only `update_firmware`'s
+compare changes ([version](modules/version.md)). So the TF-card updater accepts any package tag,
+including Shanling's official V2.3, which is the user's way back to stock, and any future official
+release installs normally. `V2.1R` (`build.py --restore`) is a developer tool.
 
-The installed version string stays "V2.3" (the online check and About read it), but
-`update_firmware`'s own compare is repointed ([version](modules/version.md)). So:
-
-- the TF-card updater accepts any package tag, including Shanling's official V2.3, which is the
-  user's way back to stock; `V2.1R` (`build.py --restore`) stays a developer tool;
-- any future official release installs normally.
-
-The lock screen page is owned by [lockscreen](modules/lockscreen.md). Stock behaviour it relies
-on: `demo` calls `digit_clock_set_format` only for the date-time settings row and for the status
-bar clock (`hh:mm` 24 h, `HH:TT` 12 h). The statically linked `wstr_format_date_time` takes these
-tokens, which are not portable to other AWTK builds (`HH:TT` renders `05:PM` on the Q2):
+`demo` calls `digit_clock_set_format` only for the date-time settings row and the status bar clock
+(`hh:mm` 24 h, `HH:TT` 12 h); the lock screen's own use is in [lockscreen](modules/lockscreen.md). The
+statically linked `wstr_format_date_time` takes these tokens, which are not portable to other AWTK
+builds (`HH:TT` renders `05:PM` on the Q2):
 
 | token | output | token | output |
 |---|---|---|---|
@@ -99,49 +93,22 @@ tokens, which are not portable to other AWTK builds (`HH:TT` renders `05:PM` on 
 
 ## 4. Space recovery (`mod_space.py`)
 
-A plain fwtool rebuild of stock is 16 KB under the stock size, which fwtool enforces as the limit.
-`build.py` therefore applies a space step to the release (not to `--restore`):
-
-| step | rootfs.squashfs | saved | headroom |
-|---|---|---|---|
-| stock image | 55,885,824 | | |
-| fwtool rebuild, no change | 55,869,440 | | 16,384 |
-| + `mksquashfs -tailends` (`fwtool repack --tailends`) | 55,844,864 | 24,576 | 40,960 |
-| + `.pdr` zeroed in `demo` | 55,783,424 | 61,440 | 102,400 |
-| + 13 unused files removed (**default result**) | 49,811,456 | 5,971,968 | 6,074,368 |
-
-(mksquashfs pads to 4 KiB.) The release step also deletes stock's whole `release/assets/theme1` tree
-(271 files, 1.7 MB uncompressed; `remove_theme1`, safe only with the `config_init` clamp of
-[theme](modules/theme.md)), which shrinks the rootfs.squashfs of that last row by 401,408 bytes (49,811,456 -> 49,410,048).
-
-- **-tailends** packs the last partial block of every file into fragments. Data layout only; names,
-  modes, owners and times are unchanged. Directory sizes in a listing change (squashfs directory-table
-  length follows the inode layout).
-- **.pdr** (MIPS procedure descriptors, a debugger table) is zeroed in `/release/bin/demo` only
-  (417,984 bytes); every other ELF ships untouched. The section is found by name in the section headers and must be `PROGBITS`, without
-  `SHF_ALLOC`, address 0, outside every program header, not overlapping another section or the
-  headers, with no relocations against it. The loader only maps program headers, so these bytes are
-  never mapped; `.pdr` is used by debuggers (gdb), and nothing on the rootfs is known to read it from
-  disk. File size, section headers and every other byte are unchanged (cross-checked with
-  pyelftools). `demo` is pinned by its stock SHA-256.
-- **removed**, each pinned by SHA-256: `usr/bin/strace`, `strace-log-merge`, `sqlite3`, `hcidump`;
-  `usr/lib/libdbus-1.so.3.19.8`; `usr/lib/lib{gio,glib,gmodule,gobject,gthread}-2.0.so.0.5400.3`;
-  `release/bin/libawtk.so`, `libtkc.so`, `libtable_view.so` (14,603,053 bytes). `demo` links AWTK
-  statically: only `libtable_view.so` needs `libawtk.so`, and no file names the other two. Nothing on the rootfs references them: the sonames resolve to newer copies,
-  and no script or binary invokes the tools. fwtool accepts the missing inodes only via an
-  explicit `--allow-removed PATH` list.
-
-The checkappprocess.sh watchdog (`usr/bin/checkappprocess.sh`, started by `demo`) polls
-`pgrep /release/bin/demo` every 2 s and reboots if it is gone; the release leaves it as it is.
-
-The space step is part of every package. `fwtool diff` against stock lists exactly `demo` (content), the removed files and
+A plain fwtool rebuild of stock is only 16 KB under the stock size, which fwtool enforces as the limit,
+so `build.py` applies a space step to the release (not to `--restore`). The lists and pins are in
+`tools/mod_space.py`; `fwtool diff` against stock lists exactly `demo` (content), the removed files and
 the mod's own files.
 
-## 5. Rebuilding
+- **`mksquashfs -tailends`** packs the last partial block of every file into fragments. Data layout
+  only; names, modes, owners and times are unchanged.
+- **`.pdr`** (MIPS procedure descriptors, a debugger table) is zeroed in `demo` only. It is outside every
+  program header, so it is never mapped; size, headers and every other byte are unchanged.
+- **Removed files**, each pinned by SHA-256: `usr/bin/strace`, `strace-log-merge`, `sqlite3`, `hcidump`;
+  `usr/lib/libdbus-1.so.3.19.8`; `usr/lib/lib{gio,glib,gmodule,gobject,gthread}-2.0.so.0.5400.3`;
+  `release/bin/libawtk.so`, `libtkc.so`, `libtable_view.so`. Nothing on the rootfs references them: the
+  sonames resolve to newer copies, no script or binary invokes the tools, and `demo` links AWTK
+  statically. fwtool accepts the missing files only through `--allow-removed`.
+- **`release/assets/theme1`** is deleted too; this is safe only with the `config_init` clamp of
+  [theme](modules/theme.md).
 
-Commands: [development guide](workflow.md); the pipeline: [pipeline](modules/pipeline.md).
-
-## 6. The code payload
-
-Appended at va `0xb00000` through pinned sites in the spare `PT_NULL` program header of `demo`
-(`ET_EXEC`): [payload](modules/payload.md).
+The watchdog `usr/bin/checkappprocess.sh` (started by `demo`) polls for `demo` every 2 s and reboots if
+it is gone; the release leaves it as it is.

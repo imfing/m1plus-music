@@ -1,7 +1,5 @@
 /* The Navidrome library source (patch/sbsrc.h, patch/libsrc.h; docs/modules/subsonic.md "The seam" and "Data and cache"): stock-shaped records from the cache files of patch/sbapi.c, the stock
- * queue a play builds (the PR's: stream addresses, a downloaded file as its local path, DSD only from the card, 64 tracks), the row extras and the row-menu actions.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). The queue records are the pull request's by Gaurav Mishra (its page, patch/subsonic.c, MIT, since removed; sb_play_click).
+ * queue a play builds (stream addresses, a downloaded file as its local path, DSD only from the card, 64 tracks), the row extras and the row-menu actions.
  *
  * Nothing here is a hook or a thread, and the one timer (the keep-awake tick) runs on the UI thread: every member runs from the page that holds the source, on the UI thread. A list read returns what the cache holds now and kicks the request
  * that would complete it (patch/sbapi.c answers with a moved sba_gen, which the page's timer sees through gen()); a request is not repeated every time the page reads again (nl_may_ask).
@@ -66,9 +64,7 @@ static struct {
     } ring[NL_RING];
 } nl __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * Small helpers
- */
+/* Small helpers */
 static unsigned nl_fnv(const char *a, const char *b) { return m1_fnv(m1_fnv(FNV_SEED, a), b) | 1u; }
 
 static void nl_copy(char *out, unsigned cap, const char *s) {
@@ -165,9 +161,7 @@ static void nl_ask(int kind, const char *tag, const char *id, int have) {
     if (rc != SBA_OK && !have) nl_refused(tag, id, rc);
 }
 
-/* ---------------------------------------------------------------------------
- * Records
- */
+/* Records */
 typedef struct {
     const char *id, *title, *artist, *album, *meta;
     int rid, type;
@@ -269,9 +263,7 @@ static const char *nd_rec_id(const lib_src_t *s, void *rec) {
     return path[0] == 'n' && path[1] == 'd' && path[2] == ':' && path[3] == '/' && path[4] == '/' ? path + 5 : "";
 }
 
-/* ---------------------------------------------------------------------------
- * Lists
- */
+/* Lists */
 static void *nl_tracks(const sba_track_t *v, int n) {
     void *q = nl_new();
     int i;
@@ -503,9 +495,7 @@ static void *nd_list(const lib_src_t *s, int which, void *scope) {
     return (void *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * A record back to a track
- */
+/* A record back to a track */
 static void nl_from_rec(void *rec, sba_track_t *t) {
     const char *m = nl_meta(rec);
     memset(t, 0, sizeof *t);
@@ -704,13 +694,11 @@ int sbs_playing(const char *id) {
     return id && id[0] && rec && !strcmp(sba_rec_track(I(rec, REC_ID)), id);
 }
 
-/* ---------------------------------------------------------------------------
- * Keep awake while a server stream plays or a download runs (the PR's stream timer, on the paved path of Radio and the Podcast downloads: stock's reset_poweroptions_timer(1, 1, 0), tools/pod.py).
+/* Keep awake while a server stream plays or a download runs (a stream timer, on the paved path of Radio and the Podcast downloads: stock's reset_poweroptions_timer(1, 1, 0), tools/pod.py).
  * One 1 s timer, armed when a play or Play Next / After queues a track and when a download is queued; it runs on the UI thread whichever page is open. It calls while the player is playing
  * (status 2) a Navidrome record whose path is a stream address, and while the download worker runs (sba_dl_busy; the Podcast downloads' pg_awake_tick does the same): paused, stopped, a
  * downloaded file or another source's track never call by themselves. It ends when neither holds -- the player stopped or plays something else and no download runs -- after a grace
- * for the queue to load.
- */
+ * for the queue to load. */
 #define NL_AWAKE_MS 1000
 #define NL_AWAKE_GRACE_MS 5000u
 #define NL_SCROBBLE_MS \
@@ -761,9 +749,7 @@ void sbs_dl_resume(void) {
     if (sba_dl_resume() > 0) nl_awake_arm(); /* the tick holds the device awake while the files come */
 }
 
-/* ---------------------------------------------------------------------------
- * Cover, length, row extras, actions, generation
- */
+/* Cover, length, row extras, actions, generation */
 static int nd_cover(const lib_src_t *s, void *rec, unsigned key, char *path, unsigned cap) {
     const char *m = nl_meta(rec);
     char cover[SBA_ID], album[SBA_ID];
@@ -1178,9 +1164,7 @@ static int nd_complete(const lib_src_t *s, int which) {
     return cached || sba_state(SBA_K_SONGS, "", (int *)0) != SBA_ST_LOAD;
 }
 
-/* ---------------------------------------------------------------------------
- * Play
- */
+/* Play */
 static void nl_queue_free(void *q, sba_track_t *t, char (*local)[NL_PATH], int *ids) {
     if (q) deque_destroy(q);
     free(t);
@@ -1188,7 +1172,7 @@ static void nl_queue_free(void *q, sba_track_t *t, char (*local)[NL_PATH], int *
     free(ids);
 }
 
-/* One stock queue record: the PR's fields (sb_play_click) -- the file name, the address (or the local file), the texts and the numbers; the strings are copied by the push. */
+/* One stock queue record: the file name, the address (or the local file), the texts and the numbers; the strings are copied by the push. */
 static int nl_push_queue(void *q, const sba_track_t *t, int rid, const char *name, const char *where) {
     unsigned rec[REC_SIZE / 4], n = deque_size(q);
     memset(rec, 0, sizeof rec);
@@ -1210,7 +1194,7 @@ static int nl_push_queue(void *q, const sba_track_t *t, int rid, const char *nam
     return deque_size(q) > n;
 }
 
-/* The queue record of one track: its local file when `local` is not empty, else the stream address (the file name is the PR's "<title>.<suffix>" so the stock player picks the decoder). 0 when the address could not be made. */
+/* The queue record of one track: its local file when `local` is not empty, else the stream address (the file name is "<title>.<suffix>" so the stock player picks the decoder). 0 when the address could not be made. */
 static int nl_push_item(void *q, const sba_track_t *t, int rid, const char *local) {
     char name[SBA_TEXT + 16], url[SBA_URL];
     const char *where = local, *file;

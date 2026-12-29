@@ -1,10 +1,7 @@
 /* M1+ Music Cover Flow: the depth renderer (shared by patch/lvcover.c and patch/ipod_cf.c), the Cover Flow settings,
  * position persistence, artist album query, and LVGL entry points. The page itself is patch/lvcover.c.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * After the design of q2-pod's Cover Flow (https://github.com/DiamondBond/q2-pod). The depth renderer
- * (pose/project/unproject/column/draw_cover/coverflow_render, after Rockbox PictureFlow) follows its design.
+ * The depth renderer is pose/project/unproject/column/draw_cover/coverflow_render.
  * With CF_HOST the renderer alone is built for the host (test/coverflow.py). docs/modules/coverflow.md.
  */
 #include "offsets.inc"
@@ -24,10 +21,8 @@
 #include "fnv.h"
 #endif
 
-/* ===========================================================================
- * The depth renderer (q2-pod, after Rockbox PictureFlow). All integer: 16.16 turns and
- * rotations, geometry in 1/16 px, row spans in 1/256 px. Built on the host too (test/coverflow.py).
- */
+/* The depth renderer. All integer: 16.16 turns and
+ * rotations, geometry in 1/16 px, row spans in 1/256 px. Built on the host too (test/coverflow.py). */
 
 /* cos and sin of 0 to 90 degrees in 3.75 degree steps, 16.16 (a shelf turns its side covers cfg_t.turn steps) */
 static const int cf_cos[25] = {65536, 65396, 64975, 64277, 63303, 62058, 60547, 58777, 56756,
@@ -493,9 +488,7 @@ void coverflow_flip(const cfg_t *g, unsigned *d, int pitch, int u, const unsigne
 }
 
 #ifndef CF_HOST
-/* ===========================================================================
- * Settings, saved position, artist album query, and LVGL entry points.
- */
+/* Settings, saved position, artist album query, and LVGL entry points. */
 
 #define POSITION_FILE \
     CARD_DIR "/coverflow-position" /* the centre album's key (8 hex digits), so a reboot opens on it */

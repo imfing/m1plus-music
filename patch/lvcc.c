@@ -1,9 +1,7 @@
 /* LVGL Control Center stock-side controller (docs/modules/pulldown.md, docs/modules/lvgl.md):
  *   Replaces stock/AWTK dialog/dropdown_dialog with the native LVGL Liquid Glass Control Center
  *   while preserving 100% of stock/mod tile actions, Page 2 media/shortcuts/pills, brightness
- *   control, kill-switch fallback, and DROPDOWN_STATE / PRESSDOWN_Y invariants.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *   control, kill-switch fallback, and DROPDOWN_STATE / PRESSDOWN_Y invariants. */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"
@@ -90,9 +88,7 @@ static int lvcc_confirm_msg(const char *msg_key) {
     return r == CONFIRM_YES;
 }
 
-/* ---------------------------------------------------------------------------
- * Model builder (Page 1 tiles, brightness, Page 2 media + discs + pills)
- */
+/* Model builder (Page 1 tiles, brightness, Page 2 media + discs + pills) */
 static void lvcc_fill_tile(lvcc_tile *out, unsigned id) {
     int lineout = ps_gain_locked();
     out->id = (unsigned char)id;
@@ -404,9 +400,7 @@ static void lvcc_push(void) {
     lvcc_redraw();
 }
 
-/* ---------------------------------------------------------------------------
- * Deferred post-dismiss navigation execution
- */
+/* Deferred post-dismiss navigation execution */
 static void lvcc_exec_deferred(unsigned act) {
     if (act == PD_ACT_PLAYSET)
         pd_open_settings("playset/playset_page");
@@ -434,9 +428,7 @@ static void lvcc_dismiss_then(unsigned act) {
     lvh_back();
 }
 
-/* ---------------------------------------------------------------------------
- * Tile & Media actions
- */
+/* Tile & Media actions */
 static void lvcc_toggle_wifi(void) {
     if (lvcc.modal || *(volatile signed char *)WIFI_INITSTATUS) return;
     if (!*(volatile unsigned char *)WIFI_FLAG && *(volatile unsigned char *)BT_FLAG) {
@@ -829,9 +821,7 @@ static unsigned *lvcc_blur_rect(const unsigned *src, int sw, int sh, int rx, int
     return dst;
 }
 
-/* ---------------------------------------------------------------------------
- * lvh_page callbacks
- */
+/* lvh_page callbacks */
 static void lvcc_sync_bar(int force) {
     int opa = lvcc_scrim_opa();
     if (!force && opa == lvcc.bar_opa) return;
@@ -1068,9 +1058,7 @@ static const lvh_page lvcc_page = {
     .wake = lvcc_wake,
 };
 
-/* ---------------------------------------------------------------------------
- * Public API
- */
+/* Public API */
 int lvcc_is_open(void) { return lvcc.opened != 0; }
 
 static int lvcc_top_is_lvgl(void) {

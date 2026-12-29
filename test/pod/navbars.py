@@ -51,14 +51,14 @@ def run(ctx):
     assets = os.path.join(WORK, 'rootfs', 'release', 'assets')
     xx = os.path.join(raw, 'images', 'xx')
 
-    # ------------------------------------------------------------------ stock pages are main's
+    # stock pages are main's
     want = dict(l.split()[::-1] for l in open(DIGESTS) if l.strip() and not l.startswith('#'))
     got = stock_digests(assets)
     expect(not os.path.exists(os.path.join(assets, 'theme1')), 'stock theme1 is not in the rootfs (tools/mod_space.py; it is safe only with the config_init clamp, tools/themeoff.py)')
     got['demo-builders'] = builder_digest(built_demo_bytes())
     expect(got == want, f'every stock ui / style / image / string / font file and the stock pages\' navbar builders in demo are byte-identical to main\'s build: {[k for k in got if got[k] != want.get(k)]} differ ({ {k: got[k] for k in got if got[k] != want.get(k)} }: the new digests, for test/navbars-stock.sha256 when the change is intended)')
 
-    # ------------------------------------------------------------------ our pages
+    # our pages
     stock_ui = os.path.join(raw, 'ui')
     pods = {os.path.basename(f)[:-4]: awtk_ui.parse(open(f, 'rb').read()) for f in glob.glob(os.path.join(stock_ui, 'm1plus_*.bin'))}
     expect(set(pods) == pod_ui.EMIT_ASSETS and len(pods) == len(pod_ui._emit_pages(pod_pages.PAGES)), f'{len(pods)} emitted M1+ Music pages ({sorted(pods)})')
@@ -105,7 +105,7 @@ def run(ctx):
     vol = awtk_ui.parse(open(os.path.join(stock_ui, 'dialog', 'volume_dialog.bin'), 'rb').read())
     expect(all(vol.get(f'style:{st}:border_color') == '#00000000' for st in ('normal', 'disable', 'focused')) and (vol.x, vol.y, vol.w, vol.h) == (0, 0, 320, 42),
            'volume_dialog: the 42 px strip\'s border is transparent (it was black at y 41, through the full-page screen\'s Back disc)')
-    # ------------------------------------------------------------------ images
+    # images
     for n, pos in mod_icons.NAV_VIEW_POS.items():
         for suffix, pressed in (('', False), ('_down', True)):
             expect(same_pixels(os.path.join(xx, n + suffix + '.png'), mod_icons.capsule_piece(pos, mod_icons.NAV_VIEW[n], pressed)),
@@ -116,7 +116,7 @@ def run(ctx):
            and all(a[3] >= b[3] for a, b in zip(col, col[1:])) and col[0][3] >= 225 and col[-1][3] <= 2 and col[12][3] <= 8,
            f'nb_fade.png: black, alpha {col[0][3]} at the bar down to {col[-1][3]}, eased so a first row at rest stays clear (alpha {col[12][3]} at row 12)')
 
-    # ------------------------------------------------------------------ the fade never darkens content at rest (scroll offset 0)
+    # the fade never darkens content at rest (scroll offset 0)
     # Where each page's first content ink is under the bar (window y minus 50), from the built assets and the content geometry; the fade's alpha there must be
     # <= FADE_REST_MAX unless the fade starts hidden (then patch/albums.c and patch/playlists.c show it only while yoffset > 0: tests in albums.py / playlists.py).
     FADE_REST_MAX = 8

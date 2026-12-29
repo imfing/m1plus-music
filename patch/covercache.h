@@ -1,8 +1,6 @@
 /* Cover cache and album helpers shared by the pages that show album art (patch/coverflow.c, patch/albums.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * The cache design (one JPEG per album, /mnt/mmc/.m1plus/covers/r<key>-168.jpg, an empty file marking "no
- * art") follows q2-pod's; see docs/modules/coverflow.md.
+ * art"): see docs/modules/coverflow.md.
  */
 #pragma once
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview of a multi-disc album (docs/modules/album-page.md "Layout"): out/preview/album-discs.png is the album page's list with its "Disc N" headings (AB_DISC_H bands, the
+"""Preview of a multi-disc album (docs/modules/album-page.md): out/preview/album-discs.png is the album page's list with its "Disc N" headings (AB_DISC_H bands, the
 grey AB_DISC_PX line AB_DISC_Y down at AB_NUM_X) and numbers from 1 on each disc, at the top of the list and around the second heading, in English, Chinese and Japanese.
 Rows at the payload's own numbers (patch/offsets.inc AH_* AB_*), drawn with the built font and the tree's strings tables. Approximate, not AWTK; sample data.
 

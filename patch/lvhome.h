@@ -1,4 +1,4 @@
-/* Home drawn by LVGL (patch/lvhome.c, docs/modules/lvgl.md "Home"): what the modules of the page drawn by widgets give it.
+/* Home drawn by LVGL (patch/lvhome.c, docs/modules/lvgl.md): what the Home modules give it.
  * They stay the page's data: each fills its part of the model, does what a tap asks, and says lvhome_changed. */
 #pragma once
 #include "lvpage.h"

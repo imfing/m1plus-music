@@ -8,9 +8,7 @@
  *                        row, saves & starts sba_sync on success)
  *
  * Preserves 100% of patch/ndserver.c's validation, trial ping tracking (sba_trial_id / sba_trial_state),
- * password-keep semantics, error messages, sign-out cleanup, and secret wiping.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * password-keep semantics, error messages, sign-out cleanup, and secret wiping. */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
@@ -407,9 +405,7 @@ static void lvns_sign_out(void) {
     lvh_back();
 }
 
-/* ---------------------------------------------------------------------------
- * Action handler & lvh_page lifecycle
- */
+/* Action handler & lvh_page lifecycle */
 static void lvns_on_kb_change(void) {
     const char *t = lvkb_text();
     char *d = lvns_s.text[lvns_s.focus];

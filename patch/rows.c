@@ -1,8 +1,6 @@
 /* M1+ Music rows: the stock library rows (Songs, Folders, Artists/Genres/Composers, Albums, album
  * tracks, Playlists, Search) fitted to iPod-style rows.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * compact_set_row_layout / compact_row_layout follow the design of q2-pod's compact rows, written for
+ * compact_set_row_layout / compact_row_layout are written for
  * this demo's ABI (patch/offsets.inc) and rows (docs/modules/rows.md).
  *
  * How it is reached: tools/pod.py rewrites each ordinary row constructor's own call

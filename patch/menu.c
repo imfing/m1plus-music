@@ -1,34 +1,11 @@
-/* M1+ Music's customisable main menu: which items show, in which order, which of the others the Extras page lists, and the
- * Main Menu and Settings > Extras pages that edit it.
+/* M1+ Music's customisable main menu: which items show, in which order, and which of the others the Extras page lists (docs/modules/menu.md).
+ * LVGL draws Home and Extras (patch/lvhome.c, lvextras.c); patch/lvedit.c edits the file.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * The menu's asset (ui/m1plus_menu.bin) holds a stock list row for every item in the default order (the nine
- * menu items, the nine Extras tiles: Favorites ... CD Ripper, then Settings and the Pod: POD_MENU_ITEMS in all), then the Extras row (the
- * last, always shown, never hidden or moved); ui/m1plus_extras.bin holds the same row for every item. The setting is one small file,
- * MENU_FILE: the shown items in menu order, one character each (the item id, its row index: '0'..'8', then 'a'..'i' for ids 9..17,
- * 'j' for Settings, id 18, 'k' for the Pod, id 19), then optionally '-' and the items turned off (the Extras page does not list them), then a newline
- * ("12345\n", Cover Flow ... Playlists, is the default; Now Playing, Shuffle, Settings and the Pod are items that are hidden by default). It is read,
- * strictly, every time the menu, the Extras page or a customise page opens (and when the menu comes back to the foreground):
- * known characters only, no id twice (in either part or across them), '-' at most once, Settings never after it (it stays
- * reachable), a file shorter than POD_MENU_FILE_MAX; anything else, or no file, is the default list with nothing off
- * (tools/pod_pages.py parse_menu_full is the model, test/pod/menu.py fuzzes the two against each other). Nothing here can fail the
- * page open: a row or the list missing from the tree leaves the asset as it is.
- *
- * Arranging is plain widget calls on the stock list: a hidden row is hidden and insensitive (this AWTK
- * hit-tests hidden widgets) and parked at y 0, the shown ones are moved to y = position x ROW_H, and the
- * scroll_view's virtual_h and offset are set for the shown rows (the Artists list does the same for its
- * rows), and the children are stacked in the order they are shown (the stock list_view lays its visible rows out in child
- * order whenever the window is marked for relayout, and its paint hook assumes y order; see menu_arrange). Extras shows the
- * items the menu does not show and the list does not turn off, in a fixed order (tools/pod_pages.py EXTRAS_ORDER): the default
- * four titled groups (Play, Library, Collections, Tools), each with a section header above its first listed row.
- *
- * The Main Menu page (ui/m1plus_mainmenu.bin, opened by patch/m1plus.c) is an Edit-mode list (docs/modules/selmode.md "Reorder"): under the caption "On Home" the shown items in menu order, each with the select mark
- * (on) at the left and the reorder handle at the right; under "In Extras" the hidden ones in the default order, mark off, dimmed, no handle. A tap on a row toggles the item (shown ones join the end of the menu,
- * and an item shown has its off flag cleared); a press in a shown row's handle zone lifts the row at once (patch/lift.c, the lift's view is the "On Home" caption: it stays at y 0, so its local
- * coordinates are the content's), the others close up around the slot, and the drop saves the new order. The settings > Extras page (ui/m1plus_extrascfg.bin): a row (the whole row toggles, the mark at its left,
- * dimmed when off) per item but Settings, only the rows the menu does not show, in the Extras order, no handle; mark on = listed on Extras, off = turned off. Each change is saved at once (a failed save is
- * undone) and the rows move in place; the menu and the Extras page arrange again when they are back in front.
+ * MENU_FILE: the shown items in menu order, one character each ('0'..'8', then 'a'..'p' for the ids 9..24; ID_CHARS in tools/pod_pages.py), then
+ * optionally '-' and the items turned off (Extras does not list them), then an optional newline. "12345\n" is the default. It is read strictly:
+ * known characters only, no id twice (in either part or across them), '-' at most once, Settings never after it (it stays reachable), shorter than
+ * POD_MENU_FILE_MAX; anything else, or no file, is the default list with nothing off (tools/pod_pages.py parse_menu_full is the model,
+ * test/pod/menu.py fuzzes the two against each other).
  */
 #include "offsets.inc"
 #include "stock.h"

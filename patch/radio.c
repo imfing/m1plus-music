@@ -1,12 +1,9 @@
 /* M1+ Music Internet Radio: the engine (docs/modules/radio.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * The playlist (.m3u / .pls) and CSV parsers, the percent-escape and the favourites file follow q2-pod's patch/radio.c (https://github.com/ubcprogrammers/q2-pod, MIT; README.md
- * acknowledges it). Playing is stock's: hciplayer (MPlayer) opens the stream through mcl_tidalStartPlayer, so the DAC, the wheel volume and the screen-off playback are stock's own.
+ * Playing is stock's: hciplayer (MPlayer) opens the stream through mcl_tidalStartPlayer, so the DAC, the wheel volume and the screen-off playback are stock's own.
  * The directory fetch is a libcurl worker like the Podcasts one.
  *
- *   playing   rd_play: the DAC readied as stock's start_player / q2-pod's dac_take do, then mcl_tidalStartPlayer. A table-driven state machine (rd_step) takes events from the taps, the
+ *   playing   rd_play: the DAC readied as stock's start_player does, then mcl_tidalStartPlayer. A table-driven state machine (rd_step) takes events from the taps, the
  *             mclStartPlayer hook and rd_poll, which reconciles with stock's own status (running byte, socket fd, mclGetPlayStatus, mclGetHciplayerStatus) every 500 ms while a station
  *             connects, plays or is paused, and holds the standby timers.
  *   hand-over mclStartPlayer's hook (rd_start_player) stops the stream (mclStop) before any local track starts; the radio's own start stops local music first.
@@ -37,9 +34,7 @@
 
 #define RD_NAME_KEEP 120
 
-/* ---------------------------------------------------------------------------
- * Strings
- */
+/* Strings */
 /* src into dst (n bytes), cut before a UTF-8 continuation byte; invalid UTF-8 becomes '?'. */
 static void rd_copy(char *dst, unsigned n, const char *src) {
     unsigned o = 0, i = 0;
@@ -78,9 +73,7 @@ static char *rd_line(char *s) {
     return s;
 }
 
-/* ---------------------------------------------------------------------------
- * The parsers
- */
+/* The parsers */
 int rd_playlist(char *buf, unsigned *name, unsigned *url, unsigned *info, int max) {
     int n = 0;
     char *end = buf + strlen(buf);
@@ -312,9 +305,7 @@ void rd_caption(const char *info, char *out, unsigned n) {
     out[o] = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Lists
- */
+/* Lists */
 void rd_list_free(rd_list_t *l) {
     free(l->buf);
     memset(l, 0, sizeof *l);
@@ -391,9 +382,7 @@ int rd_list_set(rd_list_t *l, const char *text, unsigned len, int kind) {
     return l->n > 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The card: favourites, the user's lists, the station last played, the recent ones
- */
+/* The card: favourites, the user's lists, the station last played, the recent ones */
 static struct {
     unsigned serial;
 } rf __attribute__((section(".scratch")));
@@ -743,9 +732,7 @@ int rd_last_read(rd_list_t *l) {
     return ok && l->n == 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Playing: stock's hciplayer (MPlayer) opens the stream; this is the state machine around it.
- */
+/* Playing: stock's hciplayer (MPlayer) opens the stream; this is the state machine around it. */
 static struct {
     int state, at, tries, fd;
     unsigned t_start, retry_at, last_hear, playing_since, timer;
@@ -1133,7 +1120,7 @@ int rd_playable(const char *u) {
 }
 
 /* The output readied as stock's start_player does before each track: set_outputchannel(output, 2, 0) for every output (it also moves mclSetOutputWay to 0 for the jacks, 2 for
- * USB audio, 1 for Bluetooth, where it also switches the DAC off and hciplayer gets {mcl-setoutputway\1} and plays to bluealsa). For the built-in DAC, q2-pod's dac_take adds: its power
+ * USB audio, 1 for Bluetooth, where it also switches the DAC off and hciplayer gets {mcl-setoutputway\1} and plays to bluealsa). The built-in DAC also needs: its power
  * when only the idle timer cut it, PCM mode, unmuted (stop_player mutes), the volume. Without it hciplayer logs "Audio device got stuck!" and is silent. A USB DAC keeps its own power and
  * volume, and Bluetooth has no DAC to ready (the volume is the headset's). */
 void rd_dac_take(void) {
@@ -1325,9 +1312,7 @@ int rd_play(const rd_list_t *l, int i) {
 #undef C
 #undef ST
 
-/* ---------------------------------------------------------------------------
- * The directory
- */
+/* The directory */
 static struct {
     unsigned long thread;
     int state, kind, joined;
@@ -1476,10 +1461,8 @@ int rd_fetch_take(rd_list_t *l, int *err) {
     return ok;
 }
 
-/* ---------------------------------------------------------------------------
- * Station logos: the CSV's favicon, fetched one at a time by a worker of its own (never beside the directory fetch or a podcast job), shrunk with the Podcasts cover code (pv_shrink / pv_shrink_png,
- * a baseline JPEG of at most 192 px) into RD_LOGO_DIR/<hash>.jpg. A picture that cannot be had or used leaves <hash>.no; a network failure only a session note.
- */
+/* Station logos: the CSV's favicon, fetched one at a time by a worker of its own (never beside the directory fetch or a podcast job), shrunk with the Podcasts cover code (pv_shrink / pv_shrink_png,
+ * a baseline JPEG of at most 192 px) into RD_LOGO_DIR/<hash>.jpg. A picture that cannot be had or used leaves <hash>.no; a network failure only a session note. */
 #define RD_LOGO_SRC "/tmp/m1plus-logo.src"
 #define RD_LOGO_CAP (256u << 10)
 #define RD_LOGO_FILES 400

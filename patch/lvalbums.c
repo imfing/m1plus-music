@@ -1,10 +1,8 @@
 /* The LVGL Albums page, stock side: the album list, its order and sections, the cover tiles, the cover build and what a
- * tap does (docs/modules/lvgl.md "Albums"). patch/lvgl/lvlist.c draws it, patch/lvlists.c has its covers, patch/lvhost.c the
+ * tap does (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it, patch/lvlists.c has its covers, patch/lvhost.c the
  * window, the timer and the log.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * The library's Albums page (docs/modules/lvgl.md "Albums"), on the same list, order,
+ * The library's Albums page (docs/modules/lvgl.md), on the same list, order,
  * sections, cover cache and settings files. And one artist's (or composer's) albums, which albums_open_artist opens: the
  * same page scoped, with the artist's head, the Play and Shuffle pills and the All Songs row.
  */
@@ -82,9 +80,7 @@ static unsigned lvb_key(int album, void *r) { return lvb.keys ? lvb.keys[lvb_at(
 
 static void *lvb_row(int album) { return cc_row(lvb.albums, lvb.order, (unsigned)album); }
 
-/* ---------------------------------------------------------------------------
- * The order and the sections.
- */
+/* The order and the sections. */
 static void lvb_heading(int s, char out[32]) {
     int c = lvb.az.sec_letter[s], y = lvb.az.sec_year[s];
     if (!lvb.az.years && !lvb.decades)
@@ -172,9 +168,7 @@ static void lvb_sort(void) {
     lvb_sections();
 }
 
-/* ---------------------------------------------------------------------------
- * The shapes: list, grid of 2, walls of 3 and 4.
- */
+/* The shapes: list, grid of 2, walls of 3 and 4. */
 static int lvb_src_tile(int album, unsigned *px) {
     void *r = lvb_row(album);
     if (!r || lvb_all_songs(r)) return 0;
@@ -230,9 +224,7 @@ static int lvb_shape(void) {
                      lvb.list || lvb.circ);
 }
 
-/* ---------------------------------------------------------------------------
- * The artist's head: the photo, and the worker's second look for it once the covers are made (patch/albums.c albums_recheck).
- */
+/* The artist's head: the photo, and the worker's second look for it once the covers are made (patch/albums.c albums_recheck). */
 static int lvb_photo_url(char url[80]) {
     if (lvb.s.src) return lsrc_cover(&lvb.s, deque_at(lvb.artist, 0), 0, url) == 1;
     return albums_photo_url(lvb.artist, url);
@@ -382,9 +374,7 @@ static int lvb_work(void) {
     return lvs_work(&lvb.art);
 }
 
-/* ---------------------------------------------------------------------------
- * What a tap does.
- */
+/* What a tap does. */
 static void *lvb_real(int a) { /* an album the sheet can act on: not "Unknown Album" */
     void *r = a >= 0 && a < lvb.m.count && !lvb.s.src ? lvb_row(a) : (void *)0; /* (a server's: no sheet) */
     return r && !lvb_all_songs(r) && *(int *)((char *)r + REC_ID) != -1 && *cc_str(r, REC_ALBUM) ? r : (void *)0;
@@ -736,9 +726,7 @@ static void lvb_front(void) {
     lvl_changed(same);
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static void lvb_suspend(void) {
     lvs_build_stop(&lvb.art); /* (the page over this one may need the worker) */
     if (lvb.artist) lvb_look_stop();

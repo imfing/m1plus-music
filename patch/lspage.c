@@ -1,8 +1,6 @@
 /* M1+ Music Listening Stats shared helpers (used by patch/lvstats.c) and the Listening Stats card on Home
  * (docs/modules/listens.md "Home card"). The Listening Stats dashboard and ranking pages are drawn by LVGL
  * (patch/lvstats.c, patch/lvgl/lvst.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -25,9 +23,7 @@
 #define LSP_PRESS_GREY \
     44 /* a pressed card: RAISED #2C2C2E (the Settings cards' pressed piece; patch/lupick.c LP_PRESS_RGB), blue 2 above */
 
-/* ---------------------------------------------------------------------------
- * The texts (shared with patch/lvstats.c)
- */
+/* The texts (shared with patch/lvstats.c) */
 /* "4 h 18 min", "2 h", "45 min": rounded to the minute (patch/bhpage.c's). */
 void lsp_dur(char *out, unsigned size, unsigned secs) {
     unsigned m = (secs + 30) / 60;
@@ -131,9 +127,7 @@ void lsp_dayname(char *out, unsigned size, long day) {
     if (n >= size) out[size - 1] = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Ranking art (shared with patch/lvstats.c)
- */
+/* Ranking art (shared with patch/lvstats.c) */
 
 /* The art of ranking entry r of kind k into out (LSR_ART px square) from the cover cache (a song's album from its line's path, NULL: none) or the artist's photo (cut to a circle); 1 when there is one (else the placeholder: 2; 0
  * none). The UI thread (the window win decodes), never on paint. */
@@ -170,16 +164,14 @@ int lsp_art(void *win, const struct ls_rank *r, int k, const char *path, unsigne
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The Listening Stats card on Home (docs/modules/listens.md "Home card"): a section of the menu's Home instance (tools/pod_ui.py lsweek: pod_lsweek, by default after the Recently Played shelf (Settings > Home Screen > Sections orders it), hidden and insensitive),
+/* The Listening Stats card on Home (docs/modules/listens.md "Home card"): a section of the menu's Home instance (tools/pod_ui.py lsweek: pod_lsweek, by default after the Recently Played shelf (Settings > Home Screen > Sections orders it), hidden and insensitive),
  * "Last 7 Days" (pod_lw_cap) over the last seven days' total (pod_lw_total, bold), seven day bars and the chevron, one BHC_W x LHC_H card bitmap (tools/lspage_model.py home_card) and the shared chevron blitted in the section's
  * EVT_BEFORE_PAINT. A tap on the card opens the Listening Stats page (on Week, this week). Shown while Settings > Home Screen > Sections > Listening Stats (LSHOME_FILE) is on and the history has a listen, whether recording is on or off.
  *
  * The week's numbers are kept in memory across Home windows (lhc_cache: the day they were read for, the total, the listens, the seven days, and listens_writes() at the load's start). Home's start and each return
  * to the front load them again only when the ledger moved (listens_writes) or the day changed: on a worker thread (ls_stats_load, its 176 KB freed by the reader; the ~20 KB result calloc'd by the worker and
  * freed after the copy), started from the section's LHC_MS timer, never on the UI thread, and the timer takes it when done. The job is shared as the page's (two references, the last frees it), so a worker that
- * outlives Home frees its own and touches nothing else. The card shows the cache until a newer load lands; a cache of another seven days is not shown.
- */
+ * outlives Home frees its own and touches nothing else. The card shows the cache until a newer load lands; a cache of another seven days is not shown. */
 struct lhc_job {
     volatile int done; /* set by the worker, last */
     int refs, rc;

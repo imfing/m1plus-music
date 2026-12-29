@@ -1,6 +1,4 @@
 /* One HTTP request over libcurl's easy interface (patch/net.h; docs/modules/network.md). demo imports the easy interface only (no multi handle), so a request blocks its thread.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -106,9 +104,7 @@ int net_perform(net_req_t *r) {
     return r->rc;
 }
 
-/* ---------------------------------------------------------------------------
- * What a result means
- */
+/* What a result means */
 
 int net_tls(int rc) {
     if (rc == CURLE_SSL_CACERT_BADFILE) return 2;

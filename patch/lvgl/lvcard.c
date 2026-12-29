@@ -4,8 +4,6 @@
  *   progress bars, segmented controls, form fields with embedded LVGL keyboard, scrollable
  *   text readers, and extensible custom cards (Battery History, Playlist Cover, Lock Wallpaper,
  *   Equalizer response graph, vertical faders).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 
@@ -111,9 +109,7 @@ static struct {
     int kb_on, kb_h;
 } vc;
 
-/* ---------------------------------------------------------------------------
- * Palette helpers (iOS Settings grouped style in Dark, Tinted and Light)
- */
+/* Palette helpers (iOS Settings grouped style in Dark, Tinted and Light) */
 static int vc_area_intersect(lv_area_t *res, const lv_area_t *a, const lv_area_t *b) {
     res->x1 = LV_MAX(a->x1, b->x1);
     res->y1 = LV_MAX(a->y1, b->y1);
@@ -365,9 +361,7 @@ static void vc_layout(void) {
     vc.rev = m->rev;
 }
 
-/* ---------------------------------------------------------------------------
- * Switch animations
- */
+/* Switch animations */
 static int sw_pos_for(int idx, int val, int snap) {
     int i;
     for (i = 0; i < vc.nsw; ++i)
@@ -409,9 +403,7 @@ static int sw_moving(void) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Primitives: animated iOS switch, checkmark, chevron, spinner, Wi-Fi bars, slider, QR
- */
+/* Primitives: animated iOS switch, checkmark, chevron, spinner, Wi-Fi bars, slider, QR */
 static unsigned mix_rgb(unsigned a, unsigned b, int t) {
     int r = (int)((a >> 16) & 0xFF) + ((int)((b >> 16) & 0xFF) - (int)((a >> 16) & 0xFF)) * t / 256;
     int g = (int)((a >> 8) & 0xFF) + ((int)((b >> 8) & 0xFF) - (int)((a >> 8) & 0xFF)) * t / 256;
@@ -700,9 +692,7 @@ static void put_qr(lv_layer_t *l, int cx, int cy, const unsigned char *bits, int
         }
 }
 
-/* ---------------------------------------------------------------------------
- * Main draw callback
- */
+/* Main draw callback */
 static void vc_put_item(lv_layer_t *l, int i, int oy) {
     const lvc_model *m = vc.m;
     lvc_item it;
@@ -1038,9 +1028,7 @@ static void vc_on_draw(lv_event_t *e) {
     if (vc.kb_on) lvkb_draw(l);
 }
 
-/* ---------------------------------------------------------------------------
- * Touch handling
- */
+/* Touch handling */
 static int slider_val_at(const lvc_item *it, int x) {
     int sx, sw, min_v = it->min_v, max_v = it->max_v > it->min_v ? it->max_v : 100;
     if (it->tail == LVC_SL_VOLUME) {
@@ -1363,9 +1351,7 @@ static void vc_on_touch(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Navbar & lifecycle
- */
+/* Navbar & lifecycle */
 static void vc_on_nav_tap(int ask) { lvu_ask(ask, 0); }
 
 static void vc_on_title_tap(lv_event_t *e) {

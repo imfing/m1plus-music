@@ -1,7 +1,5 @@
 /* M1+ Music Listening Stats' reader: a calendar week's or month's totals and rankings from the listening history (patch/lsstats.c, docs/modules/listens.md "Reader").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Days are local day numbers: days since 1970-01-01 on the wall clock of each listen's own zone (its line's start plus its zone offset).
  */
 #pragma once

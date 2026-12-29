@@ -3,9 +3,7 @@
  *     counts/delta, daily chart (with Week hold-to-inspect), and Most Played card (Top Song/Artist/Album).
  *   - Ranking (level 1): Songs | Artists | Albums over the Dashboard's shown period, async song-path lookup,
  *     lazy row art decoding, song playback directly into LVGL Now Playing, and artist/album navigation.
- * patch/lvgl/lvst.c draws and moves both levels in one LVGL window.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * patch/lvgl/lvst.c draws and moves both levels in one LVGL window. */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"
@@ -96,9 +94,7 @@ static void *lvst_rank_work(void *arg) {
     return (void *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * Formatting
- */
+/* Formatting */
 static const char *lvst_pd(const char *f) {
     for (; *f; ++f)
         if (f[0] == '%' && f[1] == 'd') return f;
@@ -328,9 +324,7 @@ static void lvst_open_rank(int kind) {
     lvst_reload_slide(&lst_s.m, 0, 1);
 }
 
-/* ---------------------------------------------------------------------------
- * Ranking actions
- */
+/* Ranking actions */
 static int lvst_start_song(int at, int how, void (*open)(void *queue, int idx, int cls)) {
     const struct lvst_rjob *j = lst_s.rjob;
     const char *paths[LSS_TOP];
@@ -383,9 +377,7 @@ static void lvst_open_album(const char *name) {
     if (row < 0 || cc_open_album((void *)0, 0, row) < 0) pod_toast(TR("Not in Library"));
 }
 
-/* ---------------------------------------------------------------------------
- * Page callbacks
- */
+/* Page callbacks */
 static void lvst_act(int what, int arg) {
     if (what == LVST_BACK) {
         if (lst_s.level == 1) {

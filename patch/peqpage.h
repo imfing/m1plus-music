@@ -1,6 +1,4 @@
 /* M1+ Music Equalizer formatting, save, list, and confirm helpers (patch/peqpage.c, patch/peq_ui.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

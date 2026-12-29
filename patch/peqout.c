@@ -1,7 +1,5 @@
 /* M1+ Music per-output EQ: Headphones, Line Out and USB DAC each keep their own EQ (docs/modules/peq.md "Per-output EQ").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The player still reads one record, PEQ_STATE (patch/peq_player.c), and the Equalizer pages still edit it. Each output has a slot beside it (playback-eq-headphones,
  * playback-eq-lineout, playback-eq-usb: the same record) and playback-eq-output names the output the record belongs to, with each output's setting of stock's
  * Equalizer switch. peqout_sync runs where the output can change: the status bar's one second timer (patch/lineout.c; the Line Out switch, a USB DAC, any page), stock's

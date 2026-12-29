@@ -2,8 +2,6 @@
  * 3D cover carousel, rubber-band drag/fling/cubic-ease snap, tap-to-open / tap-side-to-center, Gaussian scrubber
  * with bubble and counter, portrait marquee captions, preparing screen, and unified Liquid Glass navbar / menu.
  * patch/lvcover.c is the stock side.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 
@@ -418,9 +416,7 @@ static void cfv_on_root(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * View lifecycle & public API.
- */
+/* View lifecycle & public API. */
 void lvcf_give(const lvcf_model *m) {
     lv_memzero(&cfv, sizeof cfv);
     cfv.m = m;

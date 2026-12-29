@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Approximate PIL mock-up of the artist photos (patch/artists.c, patch/albums.c, patch/artistphoto.c; docs/modules/artists.md "Artist photos", docs/modules/albums.md) drawn from
+"""Approximate PIL mock-up of the artist photos (patch/artists.c, patch/albums.c, patch/artistphoto.c; docs/modules/artist-photos.md, docs/modules/albums.md) drawn from
 the built tree and the payload's own constants (patch/artists.c AR_*, patch/artistphoto.h AP_*, patch/offsets.inc PH_*, AL_*, LIST_*):
   1  the Artists page, layout A: a 40 px circle at x 16 centred in the 52 px row, the name and the hairline from x 68; stand-in photos for some rows, the shared placeholder for the rest;
   2  an artist's Albums page (list mode) at rest: the album page's header with a circle (88 px at (116, 8)), the name under it, the Play / Shuffle pills, the albums;

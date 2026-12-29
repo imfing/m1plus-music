@@ -1,7 +1,5 @@
 /* M1+ Music library list hand-over: a stock list is read without a second copy of it (docs/modules/libload.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Stock's loadLocalClassList (0x4eebcc; every local list: Songs, Albums, Artists, Most Played, a playlist's songs ...) runs the class's query into
  * *tools_pdeq_directory and ends in one tail: deque_clear(*dst); deque_assign(*dst, *tmp); deque_clear(*tmp). deque_assign copies every record and its strings
  * (the stSongInfo copy callback). The old list coexists with the query's rows until the tail clears it; then the query's rows coexist with their copy.

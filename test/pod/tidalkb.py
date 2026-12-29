@@ -141,7 +141,7 @@ def tick(m, n=1):
 
 
 def tap(m, drag=False):
-    """A finger tap on the search bar, as stock delivers it (docs/modules/tidalkb.md "The tap"): widget_on_pointer_down 0x67546c / _up 0x675a7c go to kb_field (the target under the finger; nothing
+    """A finger tap on the search bar, as stock delivers it (docs/modules/tidalkb.md): widget_on_pointer_down 0x67546c / _up 0x675a7c go to kb_field (the target under the finger; nothing
     of ours listens), a view has no on_event so widget_dispatch goes to its emitter and answers RET_OK, and the parent list_item's widget_dispatch runs list_item_on_event 0x60fd80, which on the up
     (no drag over 10 px) sends EVT_CLICK 0x10c to the LIST_ITEM only. A drag (pointer move >= 11 px) sets the dragged flag: no click. While the pad is up the finger over the bar still lands on kb_field."""
     for ev in (O['EVT_POINTER_DOWN'], O['EVT_POINTER_UP']):
@@ -302,7 +302,7 @@ def history_tests(ctx):
 
 
 def research_tests(ctx):
-    """A second search starts from nothing (docs/modules/tidalkb.md "Re-search"): stock's search threads only download and its timer parses the answer onto the struct's deque, so the old rows must be gone
+    """A second search starts from nothing (docs/modules/tidalkb.md): stock's search threads only download and its timer parses the answer onto the struct's deque, so the old rows must be gone
     (deque cleared, limit 50, offset 0, scroll 0) when stock's 0x4c2910 runs, as the tab buttons leave them. The machine records the state at that moment (m.snaps)."""
     expect = ctx.expect
     m = up(page())

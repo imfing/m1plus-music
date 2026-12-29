@@ -300,7 +300,7 @@ def split_machine(setting=b'1\n', exceptions=None, songs=SPLIT_SONGS):
 
 
 def split_tests(ctx):
-    """The artist split (docs/modules/artists.md "Split index"): off = the stock rows; on = one row per name from the songs, merged ASCII case-insensitively, exceptions, the artist's albums and songs."""
+    """The artist split (docs/modules/artist-split.md "Split index"): off = the stock rows; on = one row per name from the songs, merged ASCII case-insensitively, exceptions, the artist's albums and songs."""
     expect = ctx.expect
     for off in (None, b'0\n', b'm0\n', b'x\n'):   # off: today's code path, no library scan
         m = split_machine(off)
@@ -424,7 +424,7 @@ def gsplit_machine(setting=b'1\n', exceptions=None, tags=GS_TAGS, artist_excepti
 
 
 def gsplit_tests(ctx):
-    """The genre split (docs/modules/artists.md "Split Genres"): off = the stock rows; on = one row per name from the stock genre list, semicolons only by default, merged ASCII case-insensitively, first spelling kept, sorted, the card's exceptions, a tap on our Songs page."""
+    """The genre split (docs/modules/artist-split.md "Split Genres"): off = the stock rows; on = one row per name from the stock genre list, semicolons only by default, merged ASCII case-insensitively, first spelling kept, sorted, the card's exceptions, a tap on our Songs page."""
     expect = ctx.expect
     genres = lambda m, rev=0: artists_shown(m, O['CLASS_GENRES'], rev)
     stock = list(GS_TAGS)
@@ -493,7 +493,7 @@ def gsplit_tests(ctx):
 
 
 def split_lookup_tests(ctx):
-    """The split's other entry points (docs/modules/artists.md "Split index"): Now Playing's Look up artist gets the first name's row (as_first_row), the Home photo pass keys an album by its first name (as_session, as_lead)."""
+    """The split's other entry points (docs/modules/artist-split.md "Split index"): Now Playing's Look up artist gets the first name's row (as_first_row), the Home photo pass keys an album by its first name (as_session, as_lead)."""
     expect = ctx.expect
     def u8(t): return t.encode('latin-1').decode('utf-8')
     def first(m, field):

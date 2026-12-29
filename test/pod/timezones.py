@@ -56,10 +56,10 @@ def run(ctx):
     w = lambda b, a: struct.unpack_from('<I', b, pod.fileoff(b, a))[0]
     n = tz.COUNT
 
-    # 1. The table: stock's 27 indices stay, the additions follow, corrections are q2-pod's, every name exists in the stock rootfs.
+    # 1. The table: stock's 27 indices stay, the additions follow, seven are corrected, every name exists in the stock rootfs.
     expect(n == 43 and tz.STOCK_COUNT == 27 and tz.DEFAULT == 22 and tz.TIMEZONES[tz.DEFAULT][1] == 'Asia/Shanghai', 'the table has 43 zones; stock\'s 27 come first and the default index 22 is Shanghai')
     expect(all(tz.TIMEZONES[i][1] == z for i, z in enumerate(STOCK_ZONES) if i not in CORRECTED), 'every stock index that was right keeps its zone')
-    expect(all(tz.TIMEZONES[i][1] == z for i, z in CORRECTED.items()), 'the seven corrected rows (GMT-12, Los Angeles, Mexico City, Halifax, Tehran, Dhaka, Fiji) carry q2-pod\'s TZ values')
+    expect(all(tz.TIMEZONES[i][1] == z for i, z in CORRECTED.items()), 'the seven corrected rows (GMT-12, Los Angeles, Mexico City, Halifax, Tehran, Dhaka, Fiji) carry their corrected TZ values')
     zi = os.path.join(paths.find_stock(paths.ZIP), 'rootfs', 'usr', 'share', 'zoneinfo')
     expect(all(os.path.isfile(os.path.join(zi, name)) for name in tz.ZONEINFO_NAMES), 'every zone name exists in the stock rootfs zoneinfo')
     expect(any(z == 'Asia/Kolkata' and l.startswith('GMT+5:30') for l, z in tz.TIMEZONES), 'GMT+5:30 India (Asia/Kolkata) is in the table')

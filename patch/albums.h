@@ -1,6 +1,4 @@
 /* The Albums page (patch/albums.c) for callers that open it on a library source (patch/libsrc.h).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 #include "libsrc.h"

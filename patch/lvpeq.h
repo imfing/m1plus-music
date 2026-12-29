@@ -1,6 +1,4 @@
-/* The Equalizer page (patch/lvpeq.c, patch/lvgl/lvpeq_draw.c; docs/modules/peq.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* The Equalizer page (patch/lvpeq.c, patch/lvgl/lvpeq_draw.c; docs/modules/peq.md). */
 #pragma once
 
 /* The views of its one window. */

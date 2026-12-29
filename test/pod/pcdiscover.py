@@ -154,7 +154,6 @@ def json_tests(ctx):
     expect(True, 'random byte flips and cuts: no read or write outside the buffers (300 runs)')
 
 
-# ---------------------------------------------------------------------------
 def fn(m, name, *a, count=1 << 40):
     for i, v in enumerate(a[4:]): m.setword(STACK + 16 + 4 * i, v)
     return m.call(PSYMS[name], **dict(zip(('a0', 'a1', 'a2', 'a3'), a)), count=count)
@@ -356,7 +355,6 @@ def failure_tests(ctx):
     expect([u for u in urls(site) if u in (LOOKUP + '1200361736', FEED_DAILY)][1:] == [LOOKUP + '1200361736', FEED_DAILY], f'an Apple link\'s lookup (pn_preview) is as before: no country ({urls(site)})')
 
 
-# ---------------------------------------------------------------------------
 EPU, EPD = O['PC_URL'], 32   # pj_ep_t: the url, the release date
 REC_E = ID + EPU + NAME + EPD
 

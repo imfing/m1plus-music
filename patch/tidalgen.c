@@ -1,7 +1,5 @@
 /* The stock Tidal > Genres list refuses an answer that is not a genre list (docs/modules/tidalkb.md "Genres guard").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The Genres page's thread (tidalGenresThd 0x51ba0c) only downloads https://api.tidal.com/v1/genres to /tmp/tidal_<thread>; the page's timer (0x4b9224) then calls
  * parseTidalGenresJson (0x51bb64) at 0x4b92e8. The parser walks the root with cJSON_GetArraySize / cJSON_GetArrayItem whatever its type and pushes a { name, path, image }
  * record onto *deqTidalGenre for every child, leaving a field NULL when the child has no string of that name. An error answer (an object such as

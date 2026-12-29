@@ -69,7 +69,7 @@ def line(artist='Miles Davis', album='Kind of Blue', title='Freddie Freeloader',
 def rule_tests(ctx):
     """The listen rule, the line, once per play, a play again."""
     expect = ctx.expect
-    expect((MIN_S, MAX_S, POLL_MS, SLACK_S) == (30, 240, 500, 2), 'q2-pod\'s rule: over 30 s long, half or 4 minutes heard; the player asked every 500 ms at most, a step counts within 2 s of the wall time')
+    expect((MIN_S, MAX_S, POLL_MS, SLACK_S) == (30, 240, 500, 2), 'the listen rule: over 30 s long, half or 4 minutes heard; the player asked every 500 ms at most, a step counts within 2 s of the wall time')
     m = machine(); r = song(m)
     note(m, r, 0, 300)
     play(m, r, 1, 149, 300)

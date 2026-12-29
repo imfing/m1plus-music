@@ -47,6 +47,13 @@ Adding a hook:
     switch is on), after writing the "inside settings" flags (`syssetinto_flag`, `playsetinto_flag`)
     from the window stack.
 
+## Bluetooth and hciplayer
+
+Approved changes to `hciplayer`: the [equalizer](peq.md), [Mono and Crossfeed](stereo.md),
+[Crossfade](crossfade.md), the read-only [VU tap](vu.md), the read-only [radio metadata tap](radio.md), the
+[non-MQA probe skip](mqa.md) and the Bluetooth skip drop ([Bluetooth](bluetooth.md)). `bluealsa` and the rest of the
+Bluetooth stack change only for the features in [Bluetooth](bluetooth.md). Anything else needs a decision first.
+
 ## Kill switch
 
 `/mnt/mmc/m1plus-off` disables the payload only on the path rollback needs: menu entry and boot guard

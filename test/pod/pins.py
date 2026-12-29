@@ -175,7 +175,7 @@ def constants_and_asset_tests(ctx):
 def file_and_api_tests(ctx):
     """The file model, and the pin and unpin calls against it."""
     expect = ctx.expect
-    # ------------------------------------------------------------------ the model
+    # the model
     data = H.dump(ENTRIES)
     expect(H.parse(data) == ENTRIES and H.parse(H.MAGIC) == [] and H.parse(b'') == [], 'the model round-trips a full list; the bare magic is an empty list')
     bad = {'magic': b'M1P0\n' + data[5:], 'no newline': data[:-1], 'seven': H.MAGIC + b'a\t00000001\t00000002\t0\t0\t0\tname\n', 'kind': data.replace(b'a\t', b'x\t', 1),
@@ -197,7 +197,7 @@ def file_and_api_tests(ctx):
            'the model: a move takes the pin out and puts it at the slot, the others close up')
     expect(H.keys4([5, 0, 5, 6, 7, 8, 9]) == (5, 6, 7, 8) and H.keys4([]) == (0, 0, 0, 0), 'a playlist\'s keys: the distinct non-zero ones, at most four')
 
-    # ------------------------------------------------------------------ the calls
+    # the calls
     m = machine()
     expect(has_album(m, ENTRIES[0]) == 0 and has_playlist(m, ENTRIES[1]) == 0, 'no file: nothing is pinned')
     expect(pin_album(m, ENTRIES[0]) == 0 and m.fs[PINS] == H.dump(ENTRIES[:1]) and PINS_TMP not in m.fs, 'the first pin writes the file (atomically: no temp file left)')
@@ -220,7 +220,7 @@ def file_and_api_tests(ctx):
     expect(m.call(PSYMS['pins_unpin_album'], a0=m.cstr('Homogenic'), count=4000000) == 0 and m.call(PSYMS['pins_unpin_playlist'], a0=3, a1=m.cstr('Late Night Jazz'), count=4000000) == 1 and m.call(PSYMS['pins_unpin_playlist'], a0=3, a1=m.cstr('Late Night Jazz'), count=4000000) == 0,
            'unpinning what is not pinned answers 0')
     expect(pin_album(m, full) == 0 and H.parse(m.fs[PINS])[-1] == full, 'with room again the seventh item is pinned, at the end')
-    # ------------------------------------------------------------------ songs
+    # songs
     m = machine()
     S = '/mnt/mmc/Artist/Album/01 Track.flac'
     ok = lambda path: m.call(PSYMS['pins_song_ok'], a0=m.cstr(path), count=4000000)

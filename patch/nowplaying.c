@@ -1,6 +1,4 @@
-/* M1+ Music Now Playing shared helpers and playing_page_init redirect hook (docs/modules/nowplaying.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* M1+ Music Now Playing shared helpers and playing_page_init redirect hook (docs/modules/lvgl-player.md).
  *
  * Redirects non-AirPlay/DLNA playback from stock lists and Tidal into standalone LVGL Now Playing;
  * AirPlay, DLNA, kill-switch and fallback run pure stock playing_page.

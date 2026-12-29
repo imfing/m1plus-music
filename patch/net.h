@@ -4,8 +4,6 @@
  *
  * Every request: no signals, http(s) only, the app's user agent, the firmware's CA bundle with verification ON (no SSL_VERIFYPEER / SSL_VERIFYHOST option is ever set: libcurl's
  * defaults check the peer and the host name).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

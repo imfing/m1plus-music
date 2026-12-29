@@ -1,7 +1,5 @@
 /* What patch/pcnet.c lends the other network sources (the LibriVox catalog, patch/bknet.c, and the book download, patch/bkdl.c; docs/modules/audiobooks.md "LibriVox"). Internal: the pages never include this.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Two things. The job slot (docs/modules/network.md "Whose job it is"): a source asks pnw_spawn on the UI thread (the thread starts with pn.busy and its kind set, PN_KIND_BOOKS / PN_KIND_BOOKPREV), its thread
  * reads pnw_cancelled() between requests and ends with pnw_end(); the page cancels with pn_cancel(PN_K_BOOKS). And the episode download's way of fetching one file (pnw_download), for a thread of the caller's
  * own: it takes no slot and no place in the episode queue. The requests are pcnet.c's (pn_req over patch/net.h).

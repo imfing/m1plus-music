@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""out/preview/peqband.png: Preset editing (patch/peqpage.c, patch/peqband.c, docs/modules/peq.md "Preset editing"): the Preset page with its Edited card, the band page (band 4 of a preset: the ring on the curve, the
+"""out/preview/peqband.png: Preset editing (patch/peqpage.c, patch/peqband.c, docs/modules/peq.md): the Preset page with its Edited card, the band page (band 4 of a preset: the ring on the curve, the
 Peak / Low shelf / High shelf control, the three sliders), the same on a shelf, the save sheet over the Preset page, the Save As name entry and the Equalizer page after the save (the picker shows the saved preset's own name).
 Drawn from a finished tree's own ui files, strings and font; the graph by tools/peq_graph.py, the control and the slider card as the payload's bitmaps are described (patch/peqband.c). Approximate (PIL, not AWTK).
 

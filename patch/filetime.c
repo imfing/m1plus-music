@@ -1,6 +1,4 @@
-/* M1+ Music song dates: a song's time_create is the card's creation stamp (docs/modules/songs.md "Recently Added dates").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). After q2-pod's ringnav_file_created / ringnav_statx (commit 0d00826).
+/* M1+ Music song dates: a song's time_create is the card's creation stamp (docs/modules/songs.md).
  *
  * Stock's toolsGetFileCreateTime (0x5e85d4; the library scan's date for every song, stored as songtable.time_create, the order of Recently Added) returns
  * st_ctime from stat(), the directory entry's creation time on FAT, but st_atime when the format byte at 0xa0f3ec says exFAT or NTFS (1 or 2), where stat has no

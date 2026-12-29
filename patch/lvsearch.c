@@ -1,8 +1,6 @@
 /* The LVGL Search page, stock side (docs/modules/lvgl.md, docs/modules/search.md): uses patch/search.c's shared
  * matching, folding, Pinyin initials, Navidrome search and history engine, and drives patch/lvgl/lvsrch.c +
  * patch/lvgl/lvkb.c.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -253,9 +251,7 @@ static void lvse_open_row(int i) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Long-press sheet (local library only).
- */
+/* Long-press sheet (local library only). */
 static void lvse_add_song(int idx) {
     void *list = se_eng_list(2);
     if (list && se_eng_valid() && (unsigned)idx < deque_size(list)) {
@@ -302,9 +298,7 @@ static void lvse_hold(int i) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Page callbacks.
- */
+/* Page callbacks. */
 static void lvse_act(int what, int arg) {
     if (what == LVK_CHANGE) {
         const char *t = lvkb_text();

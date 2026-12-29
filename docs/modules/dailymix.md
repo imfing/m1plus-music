@@ -1,55 +1,32 @@
 # Daily Mix
 
-**Sources:** `patch/dailymix.c`, `patch/lvmix.c`, `tools/pod_ui.py` (`daily()`), `tools/pod_pages.py` (`ACT_DAILY`, `ACT_REGEN`), `tools/mod_icons.py`
-(`DAILY`), models `tools/pod_dailymix.py` and `tools/pod_mix.py`, constants `DM_*`, `MIX_*`, `DP_*`
-in `offsets.inc`, texts in `pod_i18n.py`.
+**Sources:** `patch/dailymix.c` (mix, job, art, page data), `patch/lvmix.c` (the page), `patch/lvgl/lvhom.c`
+(`put_mix`, the card), `tools/pod_pages.py` (`ACT_REGEN`), models `tools/pod_dailymix.py` and `tools/pod_mix.py`,
+`DM_*`, `MIX_*`, `DP_*` in `patch/offsets.inc`, texts in `tools/pod_i18n.py`.
 
-The Home menu shows a Made for You card above Recently Played: generated gradient art, the mix
-title and artists, and a play disc. A tap opens the detail page; the disc plays. The mix is a file
-of song paths, regenerated from listening history once a day. It becomes a stock playlist only when
-the user saves a copy with the detail page's Add disc.
+A "Made for You" card on [Home](menu.md#home): generated gradient art, the mix title and artists, and a play disc. A
+tap opens the detail page, the disc plays. The mix is a file of song paths, made again once a day from listening
+history. It becomes a stock playlist only when the user saves a copy with the page's Add disc. No stock hook and no
+boot work.
 
-No stock hook and no boot work. Window and widget events and a page-owned timer drive the job and
-the card.
+## The card
 
-## Layout
-
-The section `pod_daily` is a `view` 310 wide (`SH_W`) in `pod_scrollview` between the last shown
-row and `pod_shelf` ([recent](recent.md)). It is hidden and insensitive in the asset, shown when a
-mix exists and the switch is on, height `DM_SEC_H` 272.
-
-| part | geometry |
-|---|---|
-| header `pod_dm_head` | label at (10, 17), 269 x 22 (stops 6 px before the busy mark), 20 px white, key `Made for You`; same air as "Recently Played" |
-| busy mark `pod_dm_busy` | 16 x 16 image at (285, 20), `dm_sync` (the status bar's sync glyph, `#AAAAAA`), hidden in the asset, static. Shown while a job runs |
-| card `pod_dm_card` | `view` 296 x 220 at (12, 44), the width of the shelf's two covers. It paints art and text itself and takes the taps |
-| corners | 12 px (`DM_R`), blended into black once in the bitmap |
-| art | 296 x 220 RGBA bitmap, opaque, 260 KB, made by the generator below |
-| title | "Daily Mix", two lines, 36 px white, x 18, boxes 38 high at y 84 / 122, 260 wide. Split at the first space; a title without a space (Tagesmix, 每日精选) is one line on the bottom box |
-| artists | up to 2 lines, 16 px `#EBEBEB`, x 18, y 164 / 184, 204 wide: "A, B, C and more", at most 3 names (`DM_MAX_NAMES`), fewer when it would not wrap into 2 lines; if not even one name fits, its text is wrapped and cut with an ellipsis |
-| disc `pod_dm_play` | stock `button`, 48 x 48 at (246, 202), glass (`dm_disc`, `_down`), white play glyph. A later sibling of the card, so it gets its own hit area |
-| below | `DM_BOTTOM` 8 |
-
-The busy mark is not shown for a card's first mix: it is a child of the hidden section. Only jobs
-that replace a mix show it.
+LVGL Home draws it from `dailymix_home` and takes its taps (`hit_at`); the geometry is `DM_*`. The section shows when
+a mix exists and the setting is on. A busy mark shows while a job replaces a mix (a card's first mix has no section
+yet). The artist line names as many top artists as fit whole (at most `DM_MAX_NAMES`). Light Mode has its own art.
 
 ## Files
 
-Everything lives on the card, so a mix follows its card:
+Everything lives under `/mnt/mmc/.m1plus/daily-mix/`, so a mix follows its card.
 
-- `CARD_DIR` `/mnt/mmc/.m1plus` (hidden) and `daily-mix/` in it hold `tracks` and `art`.
-- **No card, no mix.** `m1_card_mounted` (`patch/common.c`) is checked before every read and write
-  and before a job is wanted. With the card out the section stays hidden and nothing is written.
-- A card swap shows that card's own mix, or makes one after `DM_START_MS`.
-- All writes are `m1_card_write` (temp file, `fsync`, `rename`, directory `fsync`). The mix file is
-  written before the art file, both in the last phase, so a failed or dropped job writes nothing.
-- **Nothing Daily Mix writes can be read by the stock playlist Import.** Import reads only
-  `/mnt/mmc/_explaylist_data` and names ending in `.m3u8` / `.m3u`. Every payload file is under
-  `/mnt/mmc/.m1plus/`, has no such ending and is in no `_explaylist_data`. Tests collect every path
-  opened for writing, renamed or unlinked during a full job and assert it.
+- **No card, no mix.** `m1_card_mounted` is checked before every read and write and before a job is wanted. A card
+  swap shows that card's own mix, or makes one.
+- All writes are `m1_card_write` (atomic). The mix file is written before the art file, both in the last phase, so a
+  failed or dropped job writes nothing.
+- **Nothing Daily Mix writes can be read by the stock playlist Import**, which reads only `/mnt/mmc/_explaylist_data`
+  and names ending in `.m3u8` / `.m3u`. Tests collect every path written, renamed or unlinked and assert it.
 
-**`tracks`** (`MIX_FILE`; `tools/pod_mix.py` `dump_mix` / `parse_mix` is the model, `dm_load` the
-strict reader):
+**`tracks`** (`MIX_FILE`; `dump_mix` / `parse_mix` in `tools/pod_mix.py` is the model, `dm_load` the strict reader):
 
 ```
 M1X3\n
@@ -59,266 +36,125 @@ rrggbb rrggbb [rrggbb [rrggbb]]\n                 (2..4 tones)
 <path>\n                                          (<songs> lines, 1..255 bytes each, no control byte, in play order)
 ```
 
-- Day is days since 1970-01-01 of the local calendar day. Seed is `day * 2654435761 ^ regen *
-  0x85EBCA6B` (never 0). `regen` counts how often today's mix was made again. Songs are 10..25.
-  Made is the commit time, seconds since 1970 (the Updated line).
-- **Old `M1X2` files** (no made time, the header ends after `<songs>`) are still read, with made 0.
-  The next mix replaces the file; `dm_load` and the day branch of `dp_updated` keep the M1X2 read.
-- At most `DM_FILE_MAX` 8192 bytes. Any deviation is "no mix": the section stays hidden.
+- Day is days since 1970-01-01 of the local calendar day. Seed is `day * 2654435761 ^ regen * 0x85EBCA6B` (never 0),
+  `regen` counting how often today's mix was made again. Songs are 10..25. Made is the commit time in Unix seconds.
+- `M1X2` files (no made time) are still read, with made 0, and replaced by the next mix.
+- At most `DM_FILE_MAX` bytes. Any deviation is "no mix".
 
-**`art`** (`MIX_ART_FILE`): `M1XA`, width, height (u16), art seed (u32), FNV-1a of the pixels
-(u32), then 296 x 220 RGB565 words. Size, magic, fields, the mix file's art seed and the checksum
-must all agree, else the art is made again from the mix's own tones and seed. It is stored without
-corners; the bitmap gets them when expanded.
+**`art`** (`MIX_ART_FILE`): `M1XA`, width, height (u16), art seed (u32), FNV-1a of the pixels (u32), then RGB565
+words of the card without corners. Every field, the size and the mix file's art seed must agree, else the art is made
+again from the mix's tones and seed.
 
-**`/mnt/data/m1plus/home-daily-mix`** (`DAILY_SET_FILE`): the Daily Mix setting. `0` or `0\n` is off,
-anything else or no file is on. It stays on `/mnt/data` as a device preference.
+**`/mnt/data/m1plus/home-daily-mix`** (`DAILY_SET_FILE`): `0` is off, anything else or no file is on. A device
+preference, so not on the card.
 
 ## The art
 
-`dm_*` in C; `tools/pod_dailymix.py` `art(tones, seed)` is the model. It is integer-only and the
-test compares the pixels.
+`art()` in `tools/pod_dailymix.py` is the model; it is integer-only and the test compares pixels. Tones of the mix's
+top albums are pushed into a readable saturation and lightness range with the hue kept (`dm_prep`), drawn as soft
+blobs placed by the art seed, and dithered to RGB565. A black scrim under the text is as light as it can be while the
+dimmer ink still reads at 4.7:1, checked on the dithered pixels.
 
-1. **Tones** (`dm_prep`): the mix's top albums' tones in integers (lightness `l2 = max + min`,
-   chroma `d = max - min`). A colourful tone gets at least 0.55 saturation and a lightness in
-   [0.30, 0.56]; a grey one a lightness in [0.25, 0.66]. Hue is kept, so pale covers do not wash
-   the card out and dark ones do not vanish.
-2. **Base:** the darkest prepared tone at 50%.
-3. **Blobs:** n tones are n blobs in n horizontal sectors, centres jittered by an xorshift32 stream
-   seeded with the art seed, radius 0.62..0.92 of the width, laid over the running colour with
-   alpha = 240/256 x (1 - d^2 / R^2)^2 (no exp, no sqrt).
-4. **Scrim:** a black vertical scrim, 0 above the text zone, smoothstepping to a64/64 at the first
-   title row. `a64` is the least value (at least 10) at which the brightest text-zone pixel gives
-   the dimmer ink `#EBEBEB` 4.7:1, verified on the dithered pixels.
-5. **RGB565** with a 4 x 4 Bayer dither.
-
-The art seed is `seed ^ FNV(path of the first song)`, so the card changes daily and on Regenerate,
-not on each visit. Tones come from up to eight top albums by song count: the cover key of the
-album's stock row, then the tone cache (`m1_tone_get`) or one cover decode per tick. Grey or
-low-saturation covers (saturation <= 0.10) and unreadable covers are skipped until three colourful
-tones are found; fewer than two colourful tones are completed to three from a fixed palette (blue,
-rose, teal, brown) starting at `seed % 4`.
+The art seed is `seed ^ FNV(path of the first song)`, so the card changes daily and on Regenerate, not on each visit.
+Grey and unreadable covers are skipped while colourful ones can still be found; too few are completed from a fixed
+palette.
 
 ## The mix
 
-Inputs come through the Songs page's `loadLocalClassList`: the library (`0xf001`), Most Played
-(`0xf008`), Recently Played (`0xf007`, last 100) and Favourites (`0xf00a`). Songs match by path
-hash. Caps: `DM_LIB_MAX` 12,288 library songs, `DM_OFT_MAX` 8,192, `DM_FAV_MAX` 4,096.
+Inputs are the stock lists the Songs page loads (`loadLocalClassList`): library, Most Played, Recently Played and
+Favourites, matched by path hash and capped (`DM_LIB_MAX`, `DM_OFT_MAX`, `DM_FAV_MAX`).
 
-The mix is **25 songs** (`MIX_SONGS`) in four slots, filled in this order. A song has a weight in
-each slot it can be in (`dm_weigh`, model `weights`); `p` is its plays, capped at `MIX_PLAYS_CAP`
-(120):
+`MIX_SONGS` songs fill four slots in this order (`MIX_SLOT_*`; weights are `dm_weigh`, model `weights`):
 
-| slot | songs | who | weight |
-|---|---|---|---|
-| favourites | `MIX_SLOT_FAV` 10 | played or a favourite | `p + MIX_W_BASE` (16), `MIX_FAV_X` (4) times for a favourite; among the last 100 played it keeps `MIX_REC_MIN` (50) % for the last song played, rising to 100 % |
-| hear again | `MIX_SLOT_BACK` 8 | played, not among the last 100 played | `p` |
-| new | `MIX_SLOT_NEW` 5 | never played | `MIX_W_BASE + lg(artist's plays, cap 4000)`, `MIX_NEW_X` (3) times when `time_create` is in the last `MIX_NEW_DAYS` (30) days |
-| any | the rest (2) | every song | 1 |
+| slot | who | weighted toward |
+|---|---|---|
+| favourites | played or a favourite | plays (capped), favourites; the just played less |
+| hear again | played, outside the last 100 played | plays |
+| new | never played | the artist's plays, recently added files |
+| any | every song | nothing |
 
-`lg(n) = 16 log2(1 + n)` in fixed point.
-
-- **A weighted draw, not a ranking.** Every song gets one exponential variate for the day from
-  (seed, path hash) (`dm_expo`, 1..8192; the word is mixed with multiplies, `dm_mix`, because a
-  word linear in path xor seed ties two paths together on every day), and a slot takes the song with the smallest
-  variate / weight (compared as products, no division; the first of equal ones). A song's chance
-  is in proportion to its weight, so another day or another Regenerate draws another mix, and the
-  same seed and library always give the same one.
-- **No song of the mix before.** The path hashes of the mix on the card when the job starts
-  (yesterday's, or today's for Regenerate) are left out.
-- **Limits:** at most 2 songs of one artist and 2 of one album (names compared with ASCII case
-  folded), over all slots together.
-- A slot that runs out of songs leaves its places to the slots after it. Then a seeded
-  Fisher-Yates shuffle and one pass that pulls apart two songs of one artist side by side.
-- The play counts are the stock Most Played list's, which counts starts (a skipped song counts
-  too) and has no dates. "Hear again" therefore means "outside the last 100 played", not "not
-  heard for some weeks".
-- **Threshold:** a library under `MIX_MIN_LIB` (50) playable songs gets no mix and no card.
-- **Thin libraries loosen:** when the limits leave the mix under 25, the slots are filled again
-  with 4 per artist and 3 per album (`MIX_PER_ARTIST2`, `MIX_PER_ALBUM2`), then with no limit and
-  the songs of the mix before allowed, so 300 songs by 3 artists still make 25. The side-by-side
-  pass is best effort.
-- An untagged artist or album is the song's folder (`dm_tag`), so an untagged library is not one
-  capped "artist".
-- Under `MIX_MIN_SONGS` (10) left after the files are checked on the card means no mix, and the
-  day is not tried again.
+- **A weighted draw, not a ranking.** Each song gets one exponential variate for the day from (seed, path hash), and
+  a slot takes the smallest variate / weight. The same seed and library give the same mix. The hash mixes with
+  multiplies: a word linear in path xor seed ties two paths together on every day.
+- Songs of the mix on the card when the job starts are left out.
+- At most 2 songs of one artist and 2 of one album (ASCII case folded). A short slot leaves its places to the later
+  ones. A thin library loosens the limits (`MIX_PER_ARTIST2`, `MIX_PER_ALBUM2`, then none, repeats allowed). A seeded
+  shuffle then pulls songs of one artist apart, best effort.
+- Stock's play counts count starts (skips too) and have no dates, so "hear again" means "outside the last 100 played".
+- An untagged artist or album is the song's folder, so an untagged library is not one capped "artist".
+- A library under `MIX_MIN_LIB` playable songs gets no mix. Under `MIX_MIN_SONGS` left after the files are checked on
+  the card: no mix, and the day is not tried again.
 
 ## The job
 
-Phases `dm_*` run one slice per tick of the Home page's timer (`DM_TICK_MS` 30 ms), never in paint
-and never at boot:
+The `dm_*` phases run one slice per tick of a page timer on Home, never in paint and never at boot.
 
-| phase | one tick does |
-|---|---|
-| `OFT`, `REC`, `FAV` | load the list (the stock query), then `DM_SLICE` 1,536 records a tick hashed into our tables |
-| `LIB` | library hashes, plays, recent position, favourite, in the mix before, added lately, the artist's play total, `DM_SLICE` songs a tick |
-| `SCORE` | weights and the day's variate, `2 x DM_SLICE` songs a tick |
-| `PICK` | one search a tick: a pick, or the next slot or step of the limits; then the shuffle |
-| `COPY` | the picks copied with their strings from the library list, which is still the show list (read again only when another query came between, [libload](libload.md)); files not on the card dropped; names and top albums |
-| `ALBUM` | cover keys from the stock album list once, then one tone a tick |
-| `FIELD`, `BRIGHT`, `RENDER` | blob field, brightest pixel of the text zone, render passes of `DM_ROWS` 20 rows a tick |
-| `COMMIT` | the mix file, the art file, read back, the card switched. The largest tick |
-| `SAVE` | art-only job: art file written, bitmap switched |
-
-- **Start:** the Home menu is in front, the switch is on, `DM_START_MS` (8 s, past the boot
-  guard's 5 s window) have passed since it opened, and the local day has no mix yet or Regenerate
-  asked for one. The previous mix stays on the card until the new one commits. A failed day is not
-  tried again until tomorrow, a restart or Regenerate. A clock before 2020 makes no mix. While the
-  screen is off the timer checks at most once per second; a mix due at midnight waits until the
-  screen is on and Home is in front.
-- **Busy mark:** `dm_busy` shows `pod_dm_busy` while `dm.job` is set, whether it is the daily job,
-  Regenerate or the art-only job.
-- Every list is checked at every tick (handle, size, first and last record). Another list loaded
-  in between ends the job. The menu going to the background drops it, and it restarts from the top.
-- **Entry:** `home_menu_opened` calls `dailymix_start`, which reads the 1 KB mix file and registers
-  events. The art file is read `DM_FIRST_MS` later and a mix is made no earlier than
-  `DM_START_MS` after that.
-- Job tables are `calloc`ed and freed when the job ends or fails; a refused allocation ends the
-  job and the day is not tried again.
+- **Start:** Home in front, setting on, `DM_START_MS` after it opened (past the boot guard's window), and today has no
+  mix or Regenerate asked. The old mix stays until the new one commits. A failed day is not tried again until tomorrow,
+  a restart or Regenerate. A clock before 2020 makes no mix. With the screen off the timer checks at most once a second.
+- Every list is checked at every tick: another list loaded in between ends the job. Home going to the background drops
+  it, and it restarts from the top. A refused allocation ends it for the day.
+- `dailymix_start` only reads the small mix file and registers events; the art is read a moment later.
 
 ## The mix as songs and as a queue
 
-- **Storage:** the paths in the mix file; nothing in the stock `playlist` table except the page's
-  Add disc copy.
-- **The mix's rows only** (`dm_rows`; never the whole library): stock's song query with another
-  SQL, `select * from songtable where fileurl in ('p1','p2',...)`, run through `toolsQueryDbTable`
-  (`QUERY_PINS`) with `'` doubled. Its rows land in `*tools_pdeq_directory`, so `*pdeq_showlist` is
-  not touched, and `dm_rows_done` clears the deque after use. The Library filter hook
-  ([payload](payload.md) hook 6) leaves a statement over its 1 KB buffer as it is, which is as
-  correct.
-- **Finding the songs** (`dm_mix_find`): path hashes compared with the mix's, a hit verified with
-  `strcmp`. A path that is in the mix more than once (two tracks of one CUE image: the builder
-  limits by artist and album, not by path) takes the library's records that have it one by one,
-  in the order of the query.
-- **Queue** (`dm_play_at`, used by the disc, a row, Play and Shuffle): rows whose file is missing
-  are left out. The start song is the wanted one, the first, or a random one with Shuffle. The
-  kept rows are pushed in the mix's order into a small deque that `*pdeq_showlist` points at for
-  one call, `loadSongList(queue, name, cue, 0xf001)` runs, and `pod_open_player` opens Now Playing
-  at the wanted song (found by path and CUE start, as in `so_play_with`: `loadSongList` matches by
-  name and CUE start, and neither a shared name nor a path shared by the tracks of one image is
-  enough; the page's row passes its own CUE start). The queue gets class `0xf001`; the memory-playback record is
-  left as before. There is no `classinfo[1]` or `NAV_TITLE` write, no `allmusic_page` and no
-  `0xff13`. Resume restores the saved mix queue. Stock's fallback uses library order because the
-  memory-playback record is the library's. A missing wanted song shows "Storage unavailable".
-- **Limit:** the mix file holds paths only, no CUE start. Two tracks of one image in a mix are
-  kept as two entries and each row starts a different track, but which tracks they are is the
-  query's order, not the builder's pick. Keeping the pick needs a CUE start beside each path in
-  the mix file (a format change).
+- **Storage:** the paths in the mix file. Nothing enters the stock `playlist` table except the Add disc's copy.
+- **The mix's rows only** (`dm_rows`): `select * from songtable where fileurl in (...)` through `toolsQueryDbTable`
+  (`QUERY_PINS`), so `*pdeq_showlist` is not touched; `dm_rows_done` clears the result deque. The Library filter hook
+  ([payload](payload.md) hook 6) leaves a statement over its buffer as it is, which is as correct.
+- A path in the mix more than once (two tracks of one CUE image) takes the library's records one by one.
+- **Queue** (`dm_play_at`; disc, row, Play, Shuffle): missing files are left out; the kept rows are pushed in mix order
+  into a small deque that `*pdeq_showlist` points at for one `loadSongList` call. The start song is found by path and
+  CUE start, since names and paths can be shared. The queue has class `0xf001` and the memory-playback record is left
+  alone: Resume restores the saved queue, and stock's fallback uses library order. No `classinfo[1]`, `NAV_TITLE`,
+  `allmusic_page` or `0xff13`.
+- **Limit:** the mix file has no CUE start, so which tracks of one image are in a mix is the query's order. Keeping the
+  builder's pick needs a format change.
 
-## Card taps
+## Settings
 
-- Tapping the Home card (`patch/lvgl/lvhom.c` / `patch/lvhome.c`) opens the Daily Mix page
-  (`lvmix_open`). A drag or an aborted press opens nothing. With no song of the mix left in the
-  library and on the card, the "Storage unavailable" message shows.
-- The disc plays from the first song with `dm_play_at`. The play mode is the user's.
-
-## Settings > Home Screen
-
-Rows: **Main Menu**, **Sections**, **Extras**, then **Regenerate
-Daily Mix** (action row without a chevron, `ACT_REGEN`) in a card of its own, last on the page. The Daily Mix on/off setting is the mark of the Daily Mix row on the **Sections** page
-([menu](menu.md) "Sections page"), which also orders the section among the Recently Played shelf and the Listening Stats card.
-
-- The setting shows or hides the section and stops or starts the job. With it off nothing is made,
-  not even for Regenerate.
-- **Regenerate** only asks (`dailymix_regen`, a counter that outlives the Home window). The Home
-  menu makes the mix the next time it is in front, in about three seconds. An accepted tap shows
-  the toast `New mix when Home opens`. A refused tap shows nothing. Two asks before Home is in front are one regeneration.
-- If Home is covered or destroyed before a manual job commits, `dm_job_cancel` restores the
-  request, and returning to Home restarts it with the next seed from the committed mix, even if that
-  mix is already today's. Completing a job clears the request.
-- **Regenerate is hidden while no mix can be made** (`dailymix_can_regen`: switch off, or the last
-  job found fewer than `MIX_MIN_LIB` songs, the RAM flag `dm_small`). `patch/lvset.c`
-  leaves the row and its note out of the page. Songs added to a small library are seen by the
-  next day's job or a restart.
-- Texts: `Made for You`, `Daily Mix`, `Regenerate Daily Mix`, `New mix when Home opens`, `%s and
-  more`, `%s, %s` (`%s、%s` in Chinese and Japanese). All fit in the 13 languages
-  (`test/pod/dailymix.py`).
+The on/off setting is the Daily Mix row of the [Sections page](menu.md#sections-page). Off makes nothing, not even for
+Regenerate. **Regenerate Daily Mix**, on the Home Screen page, only asks (`dailymix_regen`): Home makes the mix the
+next time it is in front, toasting `New mix when Home opens` on the tap. A job cut short restores the request. The row
+is hidden while no mix can be made (`dailymix_can_regen`: off, or the last job found too small a library).
 
 ## Safety
 
-No new hook, no boot-path or main-loop code, and nothing at paint but the card's own after-paint
-(a blit of the resident bitmap and canvas text). Every failure leaves the plain menu or yesterday's
-mix: a missing widget, a refused `widget_on`, no timer, an unreadable or malformed file, an
-unreadable art file (made again), no memory, no songs, a list changed under the job, a library
-under 10 songs, the card not mounted, an unwritable file. A hidden section is hidden and
-insensitive.
+No hook, no boot or main-loop code. Every failure leaves the plain menu or yesterday's mix: no timer or memory, a
+missing, malformed or unwritable file, a list changed under the job, the card not mounted.
 
-The job and the card call no stock playlist function. Only the page's Add disc does
-(`createPlayListItem`, `checkPlayListExist`, `getPlayListMaxId`, `addPlayList`, pinned in
-`PLAYLIST_PINS` with the words of `batch_add_file` they mirror). `test/pod/dailymix.py` asserts
-these names occur in no other function, see [playlists](playlists.md).
+The job and card call no stock playlist function. Only the Add disc does (`PLAYLIST_PINS`); `test/pod/dailymix.py`
+asserts those names occur in no other function.
 
 ## The page
 
-Opened by a tap on the card and drawn by LVGL ([LVGL pages](lvgl.md#daily-mix): `patch/lvmix.c`; the list's head
-`LVL_ART`). `patch/dailymix.c` has its songs, art, colours, lines, play call and playlist (`dp_*`). No navbar: the whole
-page on one tint, a floating back disc, and in the content the art, the lines, Play, Shuffle and the Add disc.
+`lvmix_open` draws it; `patch/dailymix.c` (`dp_*`) has its songs, art, colours, lines, play call and playlist. No
+navbar: the view is the whole page on one tint, with a floating back disc; the art grows into the gap on a pull down.
+Below the art: title, subtitle, Updated line, Shuffle, Play and Add, a two-line description, then the rows. The status
+bar takes the art's top row. Vertical spacing follows the album page (`tools/ah_ink.py`).
 
-| part | geometry (`DP_*`, content scrolls) |
-|---|---|
-| art | 320 x 180 from y 0, the last 60 rows (`DP_FADE`, 110 rows in Light Mode) fade into the tint. No text on it |
-| back disc | 44 px touch square at (8, 8), 40 px glass chevron |
-| title / subtitle / updated | centred, 24 / 17 / 14 px at y 193 / 218 / 239 |
-| buttons | Shuffle disc, Play pill, Add disc, symmetric about x 160, at y 263 (44 px touch, 40 px drawn); the Add disc is a `plus`, or a `check` once saved |
-| description | up to 2 lines of 288 px at y 317 and 337 (15 px), the second ends in an ellipsis if longer. Rows start at 371 |
-| rows | the song lists' |
-
-Vertical rhythm follows the album page's method (`tools/ah_ink.py`): art
-bottom to the title's capitals 16, title baseline to the subtitle's capitals 9, subtitle baseline
-to the Updated digits 9, Updated baseline to the pill's top 16, the pill's bottom to the
-description's capitals 16.
-
-- **Tint:** the art's last row is averaged (the card's blob field at 320 x 180, same seed and
-  tones, so the page looks like the card), its brightest channel lifted to 48, darkened until its
-  luminance is at most 0.07, snapped to the 565 grid. White text is at least 8.8:1 and grey at
-  least 5.15:1 over the tested palettes.
-- **Art:** made once at open, row by row straight into the bitmap, 230 KB resident. It is
-  pixel-identical to `pod_dailymix.page_art`; the card's generator is the same code at the card's
-  size.
-- **Songs:** the mix file's songs that are in the library and on the card, in the mix's order
-  (`dp_songs`: one `dm_rows` query, `dm_mix_find`, `access`, each record copied by `dm_rec_copy`).
-  Cover keys (`dp_keys`): the album's stock row matched by title, else the song's own
-  artist + album. A missing cache file shows the placeholder.
-- **Playing:** a row tap, Play and Shuffle all go through `dp_play` (the card's disc through `dm_play_at`, the same rules). The library is read again
-  and the mix found in it, the file is checked (missing shows the "Storage unavailable" toast and
-  the page stays), then Now Playing opens. **Play** is in order from the first
-  song (`pod_set_in_order`: Shuffle and Repeat one become List play, other modes are kept; a row tap
-  keeps the mode). **Shuffle** is the stock Shuffle mode (`pod_set_mode`, see [shuffle](shuffle.md))
-  and a random start; the queue is the whole mix.
-- **Updated line:** the made time against the clock, worded like the Podcasts dates (`pc_when`):
-  `Updated just now` within a minute either way, `Updated 5m ago` / `3h ago` / `2d ago` under a
-  week, else `Updated Oct 23` (`Oct 23, 2025` in another year; also for a made time over a minute
-  ahead of the clock). An M1X2 file falls back to its day against today (`dm_today`): `Updated
-  today`, `Updated yesterday`, else `Updated 2026-10-26`. Keys: `Updated today`, `Updated
-  yesterday`, `Updated just now`, `Updated %s` (shared with the Podcasts captions), `Play`, and
-  the description line. The page looks at the line once a second and redraws the header only when it reads differently.
-- No song of the mix left: a tap on the card shows "Storage unavailable". When LVGL cannot open, a tap does nothing.
+- **Tint:** the art's last row averaged, then bounded in luminance so white and grey text stay readable, snapped to
+  the 565 grid. The art is the card's generator at page size (`pod_dailymix.page_art`).
+- **Songs:** the mix's songs that are in the library and on the card, in mix order (`dp_songs`). Rows behave as the
+  song lists': a tap plays from there in the current play mode, Now Playing opens over the page, a hold opens the song
+  sheet, a swipe is Play Next or Favorite, with the [favourite star](favset.md) and the playing wave.
+- **Play** is in order from the first song (`pod_set_in_order`: Shuffle and Repeat one become List play). **Shuffle**
+  sets stock Shuffle ([shuffle](shuffle.md)) and a random start.
+- **Updated line:** the made time worded like Podcasts dates (`pc_when`), looked at once a second; an `M1X2` file
+  falls back to its day.
+- With no song left, a tap on the card shows "Storage unavailable". When LVGL cannot open, it does nothing.
 
 ### The Add disc
 
-`dp_save`, `dp_exists`. One tap makes a new stock playlist, once per mix,
-with no dialog. The name is the translated "Daily Mix" plus a space plus the mix's own day as
-`YYYY-MM-DD` (at most 96 bytes), for example `Daily Mix 2026-10-29`.
+`dp_save` makes a stock playlist named "Daily Mix <the mix's day as YYYY-MM-DD>", once per mix, with no dialog.
 
-1. The page's rows are checked again for a song record (`REC_TYPE` 8) and the file. None left
-   shows "Storage unavailable" and makes no playlist.
-2. The browsing class, `classinfo[0..1]` and `nagvation_title` are saved.
-3. `loadLocalClassList(0xf00b)` reads the stock playlist list, then `createPlayListItem(list, name)`:
-   -2 (exists) shows `msg_playlistexist` and the disc becomes a check; -1 (full, 500 playlists)
-   shows `msg_playlistfull`; else the result is the playlist id.
-4. The songs go in one by one in the mix's order, as stock's `batch_add_file` adds a row: a copy of
-   the page's record, `checkPlayListExist` (1 skips), `getPlayListMaxId`, `REC_ID` = max(100, that)
-   + 1, `REC_DISC` = the playlist id, `addPlayList`.
-5. The saved globals are put back, then `msg_addplaylistsuccess`, or `msg_addfailed` when no row
-   went in.
+1. Rows without a song record or file are dropped; none left: "Storage unavailable", no playlist.
+2. The browsing class, `classinfo[0..1]` and `nagvation_title` are saved and later put back.
+3. After `loadLocalClassList(0xf00b)`, `createPlayListItem`: exists shows `msg_playlistexist`, full `msg_playlistfull`.
+4. Songs are added one by one in mix order as `batch_add_file` adds a row (`checkPlayListExist`, `getPlayListMaxId`,
+   `REC_ID` above 100, `REC_DISC` = the playlist, `addPlayList`).
 
-Why not `batch_add_file`: it walks the selection in library order, the mix needs its own, and it
-needs a stock selection vector over the whole library deque. The mix file is not touched, and the
-playlist is a row of `/mnt/data/database.db`.
+`batch_add_file` itself would add in library order and needs a selection vector over the whole library.
 
-**Saved is a check.** `dp_exists` reads the stock playlist list when the page opens and each time it
-returns to the front, and looks for a row whose `REC_TITLE` is exactly the name. Found, or made by
-a tap, the disc shows a check, and another tap only shows `msg_playlistexist`. A full table
-leaves the plus.
-
-The playlist is one like any other: it can be renamed ([playlists](playlists.md)), and then the disc is a plus again.
+`dp_exists` looks for that exact name each time the page comes to the front: found, the disc is a check. A renamed
+playlist gives the plus back.

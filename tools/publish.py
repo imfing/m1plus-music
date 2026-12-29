@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish the accepted release package as a GitHub release named VERSION (e.g. 1.0.0; the package and golden row use TAG) (q2-pod's model: no local tag).
+"""Publish the accepted release package as a GitHub release named VERSION (e.g. 1.0.0; the package and golden row use TAG) (no local tag).
 
   make publish [NOTES=file.md] [PUBLISH=1] [DRY_RUN=1]
   uv run python -I tools/publish.py [--notes file.md] [--publish] [--dry-run]

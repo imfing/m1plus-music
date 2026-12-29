@@ -319,7 +319,7 @@ def settings_tests(ctx):
     expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_FOLDERCOVER, count=2000000) == 0 and m.byte(FOLDER) == 0 and seen(m) == [('write_int_config', 0, 'PLAYSET', 'FOLDERCOVER')], 'Folder Album Cover switch toggle')
 
 
-# ---- Mono Audio and Crossfeed (patch/stereoset.c, docs/modules/stereo.md): the two rows after Channel Balance and the Crossfeed picker ----------------------------------------------------------------------
+# Mono Audio and Crossfeed (patch/stereoset.c, docs/modules/stereo.md): the two rows after Channel Balance and the Crossfeed picker
 MONO_F, XFEED_F, STEREO_F = '/mnt/data/m1plus/playback-mono', '/mnt/data/m1plus/playback-crossfeed', '/mnt/data/m1plus/playback-stereo'
 
 
@@ -371,7 +371,7 @@ def stereo_rows_tests(ctx):
     expect(m.call(PSYMS['pod_switch_toggle'], a0=P.ACT_MONO, count=2000000) == 0xffffffff and m.fs[MONO_F] == b'1\n' and MONO_F + '.tmp' not in m.fs, 'failed save keeps Mono Audio')
 
 
-# ---- the three loudness pages: stock's own handlers, bound to our widgets by name -----------------------------------------------------------------------------------------------------------------------------
+# the three loudness pages: stock's own handlers, bound to our widgets by name
 # The payload binds stock's refresh / slider / button handlers (patch/playset.c ps_vol_opened); these tests open each page, take the handler the payload bound (m.bound) and run it under the emulator on every
 # value, and compare what it did, call by call and with the state at each call, with a model written from stock's disassembly (docs/modules/playset.md "Loudness pages"), not from the code that runs.
 LOUD = ('write_int_config', 'set_devicevolume', 'reset_poweroptions_timer')

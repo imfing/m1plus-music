@@ -1,6 +1,4 @@
 /* M1+ Music: the scrobble upload settings (ListenBrainz, Last.fm) (patch/scrobpage.c, docs/modules/scrobble.md "Settings"): what patch/m1plus.c's Settings pages call.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

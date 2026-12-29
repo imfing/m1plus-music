@@ -1,6 +1,4 @@
 /* The Add to Playlist picker (patch/picker.h; docs/modules/picker.md has the design and the stock code read).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Stock's picker is playlist_page opened with PICKER_ADD | class; its row handler (@0x53ef00) calls batch_add_file(class, 0xf00b, *pdeq_showlist, *SEL_VEC, the playlist's
  * id), shows msg_addplaylistsuccess and closes. Ours is the Playlists page in pick mode (patch/playlists.c); a tap there comes here with the playlist's id.
  *

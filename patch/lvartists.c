@@ -1,7 +1,5 @@
 /* The LVGL Artists page, stock side: Artists, Album Artists, Genres and Composers as one list, its photos, its card and
- * sheet and what a tap does (docs/modules/lvgl.md "Artists"). patch/lvgl/lvlist.c draws it.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+ * sheet and what a tap does (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it.
  *
  * The library's page of patch/artists.c again, on the same queries, order, sections, photo files and settings files.
  */
@@ -119,9 +117,7 @@ static void lva_read(void *rows) {
     lva_title();
 }
 
-/* ---------------------------------------------------------------------------
- * The card and the sheet.
- */
+/* The card and the sheet. */
 static void lva_card(void) {
     lvl_choice c[4] = {
         LVS_CHOICE("Search Artists", "pod_ic_vssearch", LVA_SEARCH, 0, 0),
@@ -232,9 +228,7 @@ static void lva_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static void lva_front(void);
 
 static void lva_src_work(void) {

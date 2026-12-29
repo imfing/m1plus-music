@@ -1,6 +1,4 @@
 /* The Home pins: albums and playlists pinned at the top of the Home instance of the menu (patch/pins.c, docs/modules/pins.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * The pin and unpin calls read the file /mnt/mmc/.m1plus/home-pins (the card's) fresh, change it and write it back (a new pin joins the end, PIN_MAX at most); they work whether or not a Home
  * menu is alive (a live one shows the change when it is in front again). A pin that would be the seventh shows the toast "Unpin an item first" itself.
  */

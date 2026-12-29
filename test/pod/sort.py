@@ -94,7 +94,7 @@ def run(ctx):
     n = len(LIB)
     assert model(LIB) == LIB_ARTIST_ORDER, (model(LIB), LIB_ARTIST_ORDER)
 
-    # ===================== 1. the Artist order =====================
+    # 1. the Artist order
     m = lib_machine()
     m.call(cover_open, count=60000000)
     shown, rows = shelf(m, n)
@@ -119,14 +119,14 @@ def run(ctx):
     m3.call(PSYMS['lcf_act'], a0=LVCF_OPEN, a1=0, count=2000000)
     expect(m3.opened_albums == [(0, 0, 12)], f'the first cover (Zeit) opens stock row 12 of the unreordered stock list ({m3.opened_albums})')
 
-    # ===================== 2. the Album order is exactly the stock one =====================
+    # 2. the Album order is exactly the stock one
     for data in (b'0\n', b'0'):
         m = lib_machine(data=data)
         m.call(cover_open, count=60000000)
         shown, rows = shelf(m, n)
         expect(rows == TITLE_ORDER and shown == [LIB[i] for i in TITLE_ORDER], f'saved {data!r}: Title order is our name keys ("The " dropped: Theory before The Wall and Wall) ({rows})')
 
-    # ===================== 2b. reversed orders: the letter a (Title) / b (Artist) in albums-sort =====================
+    # 2b. reversed orders: the letter a (Title) / b (Artist) in albums-sort
     last = [n - 1]    # the Unknown Album row stays last
     rev_title = [12, 9, 11, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0] + last   # (the tie, The Wall and Wall, keeps the stock order in Z-A too)
     rev_artist = sorted(range(n - 1), key=lambda i: (name_sort_key(LIB[i][1]), name_sort_key(LIB[i][0])), reverse=True) + last   # (ties keep the stock order: sorted is stable)
@@ -140,7 +140,7 @@ def run(ctx):
     expect(caption(m, 'label_artist') == [LIB[rev_artist[0]][1]] and f'file://{art_file(fnv(fnv(SEED, LIB[rev_artist[0]][1]), LIB[rev_artist[0]][0]) or 1)}' in m.loads,
            'the first reversed cover is its own album and its own cache file (keys by stock row)')
 
-    # ===================== 3. the setting file: strict, anything invalid is Artist =====================
+    # 3. the setting file: strict, anything invalid is Artist
     small = [('Alpha', 'Zed'), ('Beta', 'Amy'), ('Gamma', 'Mel')]
     for data, artist in ((None, True), (b'1\n', True), (b'1', True), (b'', True), (b'x\n', True), (b'00', True), (b'0x', True),
                          (b'0\n\n', True), (b' 0\n', True), (b'\x00\n', True), (b'\xff\xff', True),
@@ -178,7 +178,7 @@ def run(ctx):
     m.call(cover_open, count=40000000)
     expect(not any(c[0] in ('unlink', 'write', 'rename') for c in m.calls) and m.fs.get(SORT_FILE) == b'0\n', 'the move happens once')
 
-    # ===================== 4. memory and size limits =====================
+    # 4. memory and size limits
     m = lib_machine(small); m.calloc_fail_size = len(small) * 4
     m.call(cover_open, count=40000000)
     expect(('window_open', 'm1plus_lvgl') in m.calls and m.cur_album() == 0 and caption(m, 'label_album') == ['Alpha'],
@@ -201,7 +201,7 @@ def run(ctx):
     expect(not any(c[0] == 'calloc' and c[1] == 4001 * 4 for c in m.calls) and m.word(m.cf_model) == LVCF_SCR_EMPTY and caption(m, 'label_status') == ['Library too large'],
            'a library over the limit is not sorted (shows Library too large)')
 
-    # ===================== 4b. the name comparison: digit runs, CJK by pinyin, white space, stable ties =====================
+    # 4b. the name comparison: digit runs, CJK by pinyin, white space, stable ties
     nat = [('Vol 10', 'Mix'), ('Vol 2', 'Mix'), ('B', 'Disc 10'), ('B', 'Disc 9'), ('Z', ' Zed'), ('Y', 'zebra'), ('周杰伦', 'Jay'),
            ('Same', 'Twin'), ('Same', 'Twin'), ('_?', 'Sym'), ('7', 'Seven'), ('孙燕姿', 'Stefanie'), ('Sam', 'S'), ('The Abc', 'First')]
     nat = [(album, artist) for artist, album in nat]
@@ -221,7 +221,7 @@ def run(ctx):
     shown, rows = shelf(m, len(nat))
     expect(rows == list(range(len(nat))), 'no memory for the keys: the page still opens, on the stock order')
 
-    # ===================== 5. opens on the playing album =====================
+    # 5. opens on the playing album
     def opened(m, tracks, pos):
         if tracks is not None: m.play(tracks, pos)
         m.call(cover_open, count=60000000)
@@ -311,7 +311,7 @@ def run(ctx):
     m.call(PSYMS['lcf_act'], a0=LVCF_CANCEL, a1=0, count=20000000)
     expect(centred(m) == want(5), 'the build\'s screen does not lose the playing album: the covers open on it')
 
-    # ===================== 6. the artist's Cover Flow =====================
+    # 6. the artist's Cover Flow
     def artist_page(artist_index, tracks=None, pos=0):
         m = SortCF()
         artists = ['Miles Davis', 'Nina Simone']

@@ -1,6 +1,4 @@
 /* What a page that lists stock songs does with them, shared by the Songs page (patch/lvsongs.c) and the album page (patch/lvalbum.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Moved from patch/songs.c (docs/modules/songs.md "Select mode: stock delete and add" has the stock code read): the page keeps its marks in a bitset of its
  * own; the stock Delete and Add run on the stock selection vector, which is filled from that bitset at the moment of the action. A page owns its state (its list, its
  * browsing record, its select mode); these functions take what they need and touch no widget.
@@ -98,7 +96,7 @@ int so_play(int cls, void *list, int at, int how, so_open_fn open);
 /* The same for a page that shows the list reversed (list is the reversed stock list, `at` a position in it): the queue loadSongList builds is reversed too, so the song at `at` is the one shown there and the queue plays in the order shown. */
 int so_play_dir(int cls, void *list, int at, int how, so_open_fn open, int rev);
 /* so_play for a list that is the queue itself, in the order shown (the artist split's songs, patch/artsplit.c): its records are copied into the queue with class All Songs (0xf001) stamped, no stock query runs and the
- * memory playback's record is not written (loadSongList is not called): after a restart the same track resumes from the library list (docs/modules/artists.md "Split index"). */
+ * memory playback's record is not written (loadSongList is not called): after a restart the same track resumes from the library list (docs/modules/artist-split.md "Split index"). */
 int so_play_own(void *list, int at, int how, so_open_fn open);
 /* so_play through a library source (patch/libsrc.h): src NULL or &lib_stock is so_play(cls, ...) unchanged; another source plays its own records (cls is ignored by it). 0 started, -1 nothing
  * started, -2 a DSD track that is not on the card (the page confirms a download). */

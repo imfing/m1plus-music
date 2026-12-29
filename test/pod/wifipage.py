@@ -372,7 +372,7 @@ def split_tests(ctx):
     expect(bad == 0, f'120 random configurations split as the model says ({bad} differ)')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------- the supplicant
+# the supplicant
 
 class Supp:
     """A scripted wpa_supplicant: the commands the page sends, the networks it keeps (saved to a configuration text as hostap writes it), the scan, the state."""

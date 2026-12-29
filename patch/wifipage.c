@@ -1,7 +1,5 @@
 /* M1+ Music Wi-Fi settings entry and template helper (docs/modules/wifi.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI lives in patch/lvwifi.c (LVGL). This file keeps wk_subst (shared template
  * substitution), the stock All System Settings hub hook (wifi_hub_open, hook 21),
  * and wifipage_open().

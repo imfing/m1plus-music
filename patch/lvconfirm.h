@@ -1,6 +1,4 @@
 /* Shared Liquid Glass confirmation dialog (patch/lvconfirm.c, payload hook 57 on dialog_confirminfo_dialog_init).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

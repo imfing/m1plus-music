@@ -2,41 +2,40 @@
 
 **Sources:** `patch/songs.c` (`songs_recent_albums`), `patch/lvsongs.c`, `patch/covercache.c`, `patch/rowmenu.c`, `patch/home.h` (`RECENTADD_VIEW_FILE`),
 `patch/setfiles.c`.
-The Recently Added list (stock class `0xf009`, shown on our Songs page, see [songs](songs.md) "The
-other lists") has a View group in its "..." card: **Albums** (grid glyph) and **Songs** (list
-glyph). The page stays the Songs page and the rows switch in place between the songs and a
-newest-first Albums grid (the ticked row does nothing). Only this list has the group. Card layout: [songs](songs.md),
-[albums](albums.md).
+The Albums view of the Recently Added list.
+
+The Recently Added list ([songs](songs.md#the-other-lists), class `0xf009`) has **Albums** and **Songs** rows in
+its "..." card, and no other list does. The page stays the Songs page and switches in place.
 
 ## What the user sees
 
-- **Songs view** (default): the page as usual. The card is Select, hairline, Albums, Songs (Songs
-  ticked).
-- **Album view:** the card is Albums (ticked), Songs. Select is hidden and insensitive. Content is
-  the large title "Recently Added" and the 2-column Albums grid ([albums](albums.md): 144 px
-  covers, same cells, corners, loader and cover-cache build) from y 52, newest first. There are
-  no Play / Shuffle pills and no song count. A tap opens our album page. With no albums the page
-  shows "No albums".
-- The small navbar title collapses in like the other lists'.
-- **Remembered choice:** `/mnt/data/m1plus/recently-added-view` (`RECENTADD_VIEW_FILE`): `1` is
-  albums; anything else or missing is songs. It is written on every change with
-  `home_write_atomic`, read when the page opens, and listed in Settings Files.
+- **Songs view** (default): the page as usual.
+- **Album view:** a 2-column [Albums](albums.md) grid, newest first, with no Select, pills or song count. A tap
+  opens the album page; a long press opens the album sheet ([pins](pins.md) "Album long press and song pins").
+  With no albums it says "No albums".
+- The choice is kept in `/mnt/data/m1plus/recently-added-view` (`RECENTADD_VIEW_FILE`; `1` is albums, anything
+  else songs).
 
 ## Data
 
-- **Query:** the full `select * from songtable ORDER BY time_create desc` (stock `sort_time_desc`),
-  not class `0xf009`'s query, which stops at 100 songs and would give too few albums. `songs_recent_albums`
-  sets `sort_flag` to 3 (`RV_SORT_TIME_DESC`), runs `loadLocalClassList(0xf001)` and restores the
-  flag at once. Nothing is saved and the library's order is untouched. `REC_TIME_CREATE` (`+0x50`)
-  names the field; the page reads rows in query order and never the field.
-- **Grouping:** each song resolves to the library album row of its album name (`cc_albums`, one row
-  per album name, NOCASE). The first `SONGS_RV_MAX` (60) distinct rows, in the order of each album's
-  newest song, become tiles. A compilation or the same album in another case is one tile; a song
-  with no album is skipped. Text, cover key and album-page row come from the library row.
-- **Stock list ownership:** the query replaces `*pdeq_showlist`. The album view copies the row
-  numbers and never depends on the stock list. Going back to the songs view reads class `0xf009` again.
-- **Tap:** the album page on the library album row. **Long press:** the Albums page's sheet (Play, Shuffle |
-  Pin Album / Unpin Album, Add to Playlist | Play Next, Play After; [pins](pins.md) "Album long press and song pins").
+- **Query:** the full `time_create desc` list (stock `sort_time_desc`), not class `0xf009`'s query, which stops
+  at 100 songs and would give too few albums. `songs_recent_albums` sets `sort_flag` 3, runs
+  `loadLocalClassList(0xf001)` and restores the flag at once, so the library's order is untouched.
+- **Grouping:** each song resolves to the library album row of its album name (NOCASE), so a compilation is one
+  tile; a song with no album is skipped. The first `SONGS_RV_MAX` distinct albums become tiles.
+- The query replaces `*pdeq_showlist`, so the album view copies row numbers and never depends on the stock list.
+  Going back to Songs reads class `0xf009` again.
 
-`time_create` comes from the scan; Update Library rebuilds `songtable`, so a rescan rewrites every
-`time_create`. The creation time on FAT32 and exFAT: [songs](songs.md) "Recently Added dates".
+## Recently Added dates (`patch/filetime.c`, payload hook 19)
+
+Recently Added orders by `songtable.time_create`, which the library scan takes from stock's
+`toolsGetFileCreateTime` (`0x5e85d4`). Stock returns `st_ctime` (the creation time on FAT) but `st_atime` when
+the filesystem byte `0xa0f3ec` says exFAT or NTFS, where `stat` has no creation time. Reads move the access
+time, so on an exFAT card a rescan dated the whole library to the update day.
+
+- `ft_created` replaces the function's prologue. It returns `stx_btime` from `statx` through the o32 syscall
+  (4366; `demo` imports no `statx`), which reads never move. A copy gets the time of the copy on Windows and
+  Linux; a Mac keeps the file's date.
+- Stock's function runs (through `stock_file_created_trampoline`) for a null path, with `/mnt/mmc/m1plus-off`,
+  when the call fails, when the mask lacks `STATX_BTIME`, or when the stamp is 0.
+- Existing dates change only after Update Library, which rebuilds the table.

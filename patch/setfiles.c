@@ -1,6 +1,4 @@
-/* The payload's own files, for Settings > Developer > Tools > Settings Files (docs/modules/settings.md "Settings Files").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* The payload's own files, for Settings > Developer > Tools > Settings Files (docs/modules/settings-files.md "Settings Files").
  *
  * The page is an ACT_INFO page like Cache's: setfiles_open reads every file once when the page opens (open, read, close,
  * access; nothing at paint, no timer) into a small table, and setfiles_stat hands a row its text. The rows follow tools/pod_pages.py
@@ -283,7 +281,7 @@ static int sf_folder_left(void) {
     return n != 0;
 }
 
-/* Settings > Developer > Tools > Reset All Settings (docs/modules/settings.md "Reset All Settings"): every entry of the settings folder
+/* Settings > Developer > Tools > Reset All Settings (docs/modules/settings-files.md "Reset All Settings"): every entry of the settings folder
  * is unlinked (names this build does not know too; no recursion, the folder stays), then the retired entries. The guard files in
  * /mnt/data and the card (/mnt/mmc) are never listed here. A missing folder is nothing to do. Returns 0 when every entry is gone,
  * -1 when one remains, the folder holds more than SF_RESET_MAX entries, or it cannot be read (opendir fails while the folder

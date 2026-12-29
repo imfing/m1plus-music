@@ -1,7 +1,5 @@
 /* M1+ Music Audiobooks: shared model, texts, playback, sheets and actions for the LVGL Audiobooks page
  * (patch/lvbooks.c, docs/modules/audiobooks.md "The page").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "bkpage.h"
 #include "home.h"
@@ -15,9 +13,7 @@ _Static_assert(__builtin_offsetof(bk_t, level) == 244, "test/pod/lvbooks.py LEVE
 static const char *const bk_speed_name[PC_SPEEDS] = {"1\xc3\x97", "1.25\xc3\x97", "1.5\xc3\x97",
                                                      "2\xc3\x97"}; /* "1x" with the multiplication sign U+00D7 */
 
-/* ---------------------------------------------------------------------------
- * Texts
- */
+/* Texts */
 void bk_cat(char *out, unsigned size, const char *s) {
     unsigned n = 0, k;
     while (out[n]) ++n;
@@ -333,9 +329,7 @@ const char *bk_row_text(const bk_t *s, int i, char *sub, unsigned size) {
     return s->parts[p].title;
 }
 
-/* ---------------------------------------------------------------------------
- * Progress
- */
+/* Progress */
 /* Book b's progress from the ring into bst[b] (its parts are read into s->parts: the Library level only; the open book's list is its own). */
 void bk_read_status(bk_t *bkm, int b) {
     unsigned pm = 0;
@@ -424,9 +418,7 @@ void bk_play_text(const bk_t *s, char *out, unsigned size) {
         bk_cat(out, size, bk_state_word(s->state));
 }
 
-/* ---------------------------------------------------------------------------
- * A book's own art (docs/modules/audiobooks.md "The book's own art")
- */
+/* A book's own art (docs/modules/audiobooks.md) */
 static unsigned bk_art_key(const bk_book_t *b) { return bk_art_key_of(b->dir); }
 
 void bk_art_flags(bk_t *s, int from, int to) {
@@ -474,9 +466,7 @@ const char *bk_cover_url(const bk_t *s, const bk_book_t *b, char *url, unsigned 
                       : (const char *)0; /* (the book's own art, once the worker has made it) */
 }
 
-/* ---------------------------------------------------------------------------
- * Loading, speed, downloads, delete
- */
+/* Loading, speed, downloads, delete */
 /* The books read again. Their progress (s->bst) is by position in the sorted list, which a new or deleted book shifts, so every book's art is looked at again. */
 void bk_scan(bk_t *s) {
     int b;
@@ -605,9 +595,7 @@ int bk_delete_ask(bk_t *s, int b) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Playing
- */
+/* Playing */
 /* An stSongInfo of our own for part p of the open book (strings duplicated; the deque copies them again and the caller frees these). */
 static void bk_record(const bk_t *bkm, unsigned *rec, const bk_part_t *p, const char *path) {
     const char *name = path, *s;
@@ -697,9 +685,7 @@ int bk_borrow(bk_t *s, int b) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Sheet rows and marks
- */
+/* Sheet rows and marks */
 /* Every part of the borrowed book marked played or unplayed. */
 void bk_mark_book(const bk_t *s, int done) {
     int i;
@@ -751,9 +737,7 @@ int bk_nav_rows(const bk_t *s, int *rows) {
     return n;
 }
 
-/* ---------------------------------------------------------------------------
- * Entry points (all delegate to LVGL, patch/lvbooks.c)
- */
+/* Entry points (all delegate to LVGL, patch/lvbooks.c) */
 int books_open(void) {
     if (access(KILL_SD, F_OK) == 0 || lvbooks_up()) return -1;
     return lvbooks_open(0);

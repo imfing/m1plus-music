@@ -1,4 +1,4 @@
-/* A server's list on the pages drawn by LVGL (docs/modules/lvgl.md "A server's lists"). */
+/* A server's list on the pages drawn by LVGL (docs/modules/lvgl-lists.md "A server's lists"). */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"

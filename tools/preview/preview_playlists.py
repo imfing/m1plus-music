@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Approximate PIL mock-up of the Playlists page (patch/playlists.c, docs/modules/playlists.md): the grid of mosaics and the same page with the
-list-plus button's and the "..." cards open; sample playlists with 4, 2, 3, 1, 0 and 7 albums (the first four are used). Not pixel-exact AWTK.
-
-  preview_playlists.py WORKDIR OUT.png [--lang CODE]
-
-WORKDIR is a built tree (work/mod-release). The page is ui/m1plus_playlists.bin drawn by preview_icons.playlists_grid (the Albums grid's cell
-model, the mosaic composed as grid_mosaic does, under the large title "Playlists" as pl_title lays it out); the covers are stand-in gradients.
-"""
+"""Draws a PIL mock-up of the Playlists page: grid and list, its "..." and list-plus cards, and select mode."""
 import argparse, os, sys
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

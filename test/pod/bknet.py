@@ -245,7 +245,6 @@ def books_site(reqs, files=FILES_RAW, img=lambda u: {'body': THUMB, 'chunk': 550
     return site
 
 
-# ---------------------------------------------------------------------------
 def query_tests(ctx):
     """bn_clean_term and bn_query_url: the Lucene characters, UTF-8, the bounds, the two addresses."""
     expect, P = ctx.expect, Pure()
@@ -507,7 +506,6 @@ def files_tests(ctx):
     expect(not [c for c in m.calls if c[0] == 'write'], 'the scanner writes nothing')
 
 
-# ---------------------------------------------------------------------------
 def catalog_tests(ctx):
     expect = ctx.expect
     reqs = []
@@ -661,7 +659,6 @@ def catalog_tests(ctx):
     expect(fn(mh, 'bn_catalog', mh.cstr('x')) == PN['BUSY'] and cstate(mh)['count'] == 7, 'a search waits while another worker runs (the page asks again); the held list stays')
 
 
-# ---------------------------------------------------------------------------
 def preview_tests(ctx):
     expect = ctx.expect
     reqs = []

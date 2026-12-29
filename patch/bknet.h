@@ -1,7 +1,5 @@
 /* LibriVox on the Internet Archive: the catalog (patch/bknet.c, docs/modules/audiobooks.md "LibriVox"). Popular and searched books, a book's parts, the pictures.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The pure parts (the query, the docs parser, the files scanner) have no state. The jobs run in patch/pcnet.c's one worker slot (patch/pcnetw.h): never beside a refresh or another job (a book download is a thread of its own and runs beside them). All the
  * bn_* calls below run on the UI thread; a worker only writes the record they read, and no widget is touched. Statuses are pcnet.h's PN_* codes (PN_NOBOOK is new).
  */

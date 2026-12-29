@@ -1,7 +1,5 @@
 /* M1+ Music Bluetooth Sync Volume: the headset's own volume is the volume (docs/modules/btsync.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Stock's Bluetooth volume is digital attenuation inside hciplayer: set_devicevolume (0x4d75f0) sends mclSetVol(vol, vol), and the headset's own volume is never touched. With Settings > Bluetooth > Sync Volume
  * on (the default) and a headset whose transport reports a Volume (libbtctl btctl_transport_get_volume: 0..127, -1 when AVRCP absolute volume is not negotiated) the volume keys, the dialog's slider and DLNA's
  * setter write that volume (btctl_transport_set_volume), and the player's digital volume stays at unity (stock's own function with 100: mclSetVol(100, 100), which hciplayer takes as no gain). btsource_volume

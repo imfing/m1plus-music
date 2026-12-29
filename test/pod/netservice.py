@@ -134,7 +134,7 @@ def page_tests(ctx):
 
 
 QR_WIDGETS = ('pod_hero', 'pod_qr', 'pod_qr_code', 'pod_qrpill', 'pod_qrbtn')
-# Project Nayuki's QR Code generator (qrcodegen 1.8, encode_segments with one alphanumeric segment, level MEDIUM, version 2, automatic mask): the symbols as 25 rows of 7 hex digits
+# The reference symbols, from the independent generator qrcodegen 1.8 ( encode_segments with one alphanumeric segment, level MEDIUM, version 2, automatic mask), as 25 rows of 7 hex digits
 NAYUKI = {'HTTP://192.168.100.100:8888': (4, '1fddb7f104bd41174835d175cb5d1753e5d1053c411fd557f001a0001175ff91a336d8035bfc403a4b6311f382c10a4c9403ec387073d4301b56dfd001911e1fd7f5f10429181755bf21748d21174c0b610457bb1fd6c59'),
           'HTTP://255.255.255.255:8888': (4, '1fd9b7f1044d41174635d1758b5d175ee5d1052c411fd557f00190001174ff90aae6e81f48cf410b6b430d7bb3c1e18ea4065838701957f01b66ffd001111e1fdff5f104a9181755bf21744d6517400be10456531fd6e15'),
           'HTTP://10.0.0.2:8888': (1, '1fd6e7f1044241175d85d174a35d174e35d105dd411fd557f000d800146cb250f12159087edb51b0470d01f0d7208b4c251cfa3d604a88ee1b43bf3001911f1fd9d5f10437151748dfe174cd00175a37f10488911fd7b2b')}
@@ -144,11 +144,11 @@ def qr_rows(hexrows): return [[int(b) for b in format(int(hexrows[i:i + 7], 16),
 
 
 def qr_tests(ctx):
-    """patch/qr.c against its model tools/qr.py, the model against Nayuki's generator, and the page's swap and paint."""
+    """patch/qr.c against its model tools/qr.py, the model against qrcodegen, and the page's swap and paint."""
     expect = ctx.expect
     import qr
     for text, (mask, rows) in NAYUKI.items():
-        expect(qr.encode(text) == qr_rows(rows) and qr.encode(text, mask) == qr_rows(rows), f'{text}: tools/qr.py makes Nayuki\'s symbol and mask {mask}')
+        expect(qr.encode(text) == qr_rows(rows) and qr.encode(text, mask) == qr_rows(rows), f'{text}: tools/qr.py makes qrcodegen\'s symbol and mask {mask}')
     m = Machine()
 
     def c_make(text, mask=-1):

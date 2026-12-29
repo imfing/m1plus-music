@@ -1,7 +1,5 @@
-/* The lists drawn by LVGL: everything they show and how they move (docs/modules/lvgl.md "Lists"). The page's own file on
+/* The lists drawn by LVGL: everything they show and how they move (docs/modules/lvgl.md). The page's own file on
  * the stock side gives the model.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  *
  * The list is one LVGL object, `view`, whose draw event draws the cells in view, so 20000 songs cost what ten do. Every
  * shape is the same layout: a head, then sections, each a heading and lines of `per` cells, `pitch` px apart.
@@ -184,9 +182,7 @@ static struct {
     int beat_has, beat_phase, beat_side, beat_on;
 } lst;
 
-/* ---------------------------------------------------------------------------
- * The layout.
- */
+/* The layout. */
 static int top_bar_h(void) { return lst.m->kb ? (lst.m->form ? FORM_BAR_H : KB_BAR_H) : 0; }
 static int has_seg(void) {
     return (lst.m->head == LVL_TITLE || lst.m->head == LVL_COMPACT) && lst.m->seg[0] && lst.m->seg[1];
@@ -733,9 +729,7 @@ int lvl_landing(int *first, int *last) {
 
 int lvl_off(void) { return LV_CLAMP(0, lst.s.off, lst.s.end); }
 
-/* ---------------------------------------------------------------------------
- * Drawing. (oy: the screen y of content y 0)
- */
+/* Drawing. (oy: the screen y of content y 0) */
 static int rail_w(void) { return lst.m->nrail ? SG_RAIL_INSET : 0; } /* the rows give up this much */
 
 /* The left edge of a row's "...", and where a row's text begins and ends. */
@@ -1827,9 +1821,7 @@ void lvl_drag(int *from, int *to) { *from = lst.drag, *to = lst.drop_at; }
 
 static void light(int on);
 
-/* ---------------------------------------------------------------------------
- * A row swiped across: it follows the finger, and past the threshold a release asks for its action.
- */
+/* A row swiped across: it follows the finger, and past the threshold a release asks for its action. */
 static void set_swipe(void *o, int32_t v) {
     lv_area_t a;
     int x, y;
@@ -1876,9 +1868,7 @@ static void swipe_release(int released) {
     animate(&lst.sw_x, set_swipe, lst.sw_x, 0, SWIPE_BACK_MS, swiped_back);
 }
 
-/* ---------------------------------------------------------------------------
- * The motion.
- */
+/* The motion. */
 /* The list stands at pos: redrawn when that is another pixel, with the small title and the shade under the navbar. */
 static void settle(void) {
     int gone = lst.m->seltitle || lst.m->head == LVL_COMPACT || lst.s.off >= collapse_at();
@@ -1920,9 +1910,7 @@ static void light(int on) {
     animate(&lst.zoom, set_zoom, lst.zoom, on ? 256 : 0, SHRINK_MS, NULL);
 }
 
-/* ---------------------------------------------------------------------------
- * Select mode's reorder: a press on a row's grip lifts it; it follows the finger and the others stand aside.
- */
+/* Select mode's reorder: a press on a row's grip lifts it; it follows the finger and the others stand aside. */
 static void lift_move(void) {
     int s = sec_of(lst.drag), lo = sec_first(s), hi = sec_end(s) - 1;
     int y = lst.fy - lst.grab - VIEW_Y + lst.s.off - body_y(s) + lst.pitch / 2;
@@ -2315,10 +2303,8 @@ static void stop_anims(void) {
     swipe_drop();
 }
 
-/* ---------------------------------------------------------------------------
- * The rail: one entry a section (a decade in the Year order); the finger's entry in the bubble, the list at its section.
- * The letters near the finger bend away from it, and the bubble goes up and down with it.
- */
+/* The rail: one entry a section (a decade in the Year order); the finger's entry in the bubble, the list at its section.
+ * The letters near the finger bend away from it, and the bubble goes up and down with it. */
 static int rail_top(void) { return lv_obj_get_y(lst.rail) + lst.rail_pad; } /* the first entry, on the screen */
 
 /* How far left the entry whose middle is at y stands: BEND at the finger, none four entries away. */
@@ -2405,9 +2391,7 @@ static void fit_rail(void) {
     lv_obj_set_y(lst.rail, top + (room - h) / 2);
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static void on_nav(int ask) {
     if (lst.morph.on && ask == lst.morph.back_ask && lvl_morph_close()) return;
     if (lst.morph.on && !lst.morph.want) return;
@@ -2433,9 +2417,7 @@ static void put_empty(void) {
     lv_obj_set_hidden(lst.none, lst.m->count != 0 || !*lst.m->empty || lst.m->empty_box != NULL);
 }
 
-/* ---------------------------------------------------------------------------
- * Embedded LVGL keyboard overlay (pinned search capsule or 2-row form + sliding keyboard pad).
- */
+/* Embedded LVGL keyboard overlay (pinned search capsule or 2-row form + sliding keyboard pad). */
 static void sync_kb_pad(void) {
     int kh = lst.m->kb ? lvkb_bar_h() : 0;
     if (!lst.kb_pad) return;
@@ -2537,9 +2519,7 @@ static void on_kb_pad(lv_event_t *e) {
     lv_obj_invalidate(lst.kb_top);
 }
 
-/* ---------------------------------------------------------------------------
- * Select mode's chrome: the navbar's capsule and the bar at the foot, which rises as the rows move right.
- */
+/* Select mode's chrome: the navbar's capsule and the bar at the foot, which rises as the rows move right. */
 static void set_slide(void *o, int32_t v) {
     (void)o;
     lst.slide = v;

@@ -1,7 +1,5 @@
 /* M1+ Music keyboard embedded in the stock Tidal > Search page (docs/modules/tidalkb.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Stock's page init (tidal_tidal_serach_page_init 0x4c4d10) walks its widgets with a callback (0x4c24cc); for the edit `search_edit` the callback calls edit_set_focus(edit, 1) at
  * 0x4c2618, and that focus is what pops stock's T9 keyboard, then binds the IM action event (0x13c) to 0x4c4c7c and sets the tips. The call site `jalr edit_set_focus` is now `jal tidal_kb_focus`
  * (the lw t9, a1 = 1 and the delay slot `move a0, s0` stay stock's; stock ignores the result).

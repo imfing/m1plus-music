@@ -125,7 +125,7 @@ def active(h=40, saved=60, **kw):
     return m
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------- the build
+# the build
 
 def pin_tests(ctx):
     expect = ctx.expect
@@ -159,7 +159,7 @@ def pin_tests(ctx):
     expect(all(disp(hs(d)) == d for d in range(101)) and disp(0) == 0 and disp(MAXH) == 100 and hs(0) == 0 and hs(100) == MAXH, 'the 0..100 and 0..127 mappings: the percentage survives a round trip')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------- adoption
+# adoption
 
 def adopt_tests(ctx):
     expect = ctx.expect
@@ -221,7 +221,7 @@ def adopt_tests(ctx):
     if PERF: expect(m.icount < 700, f'a key costs few instructions ({m.icount})')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------- keys, slider, DLNA
+# keys, slider, DLNA
 
 def key_tests(ctx):
     expect = ctx.expect
@@ -317,7 +317,7 @@ def key_tests(ctx):
     expect(stocks(c) == [100] and m.shown == disp(40), 'the tick finds the Volume readable again and adopts it')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------- the headset's own changes, the lag
+# the headset's own changes, the lag
 
 def lag_tests(ctx):
     expect = ctx.expect
@@ -385,7 +385,7 @@ def lag_tests(ctx):
     expect(stocks(c) == [100], 'and it is adopted again when it returns')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------- the switch, the kill switch, other outputs
+# the switch, the kill switch, other outputs
 
 def switch_tests(ctx):
     expect = ctx.expect

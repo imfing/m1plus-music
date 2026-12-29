@@ -1,6 +1,4 @@
 /* Sort tags: the names artists and albums are ordered by when a file's tags say so (docs/modules/sorttags.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 #include "covercache.h"

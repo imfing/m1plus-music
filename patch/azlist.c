@@ -1,6 +1,4 @@
 /* The sections of the A-Z and year lists and their two settings (patch/azlist.h has the design).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

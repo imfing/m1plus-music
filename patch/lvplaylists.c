@@ -1,8 +1,6 @@
 /* The LVGL Playlists page, stock side: the playlists, their order, their covers and what a tap does
- * (docs/modules/lvgl.md "Playlists"). patch/lvgl/lvlist.c draws it, patch/lvlists.c has its covers, patch/lvhost.c the
+ * (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it, patch/lvlists.c has its covers, patch/lvhost.c the
  * window, the timer and the log. The data and the actions are patch/playlists.c's.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -90,9 +88,7 @@ static void lvq_scan(int item) {
     in->scanned = miss ? LVQ_MISS : 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The pictures: the chosen cover, else the mosaic, a source a tick; the first tick of a playlist reads it.
- */
+/* The pictures: the chosen cover, else the mosaic, a source a tick; the first tick of a playlist reads it. */
 int lvq_mos_alloc(lvq_mos *m) {
     m->mix = calloc(GRID_COVER * GRID_COVER, 4);
     m->tmp = calloc((GRID_COVER / 2) * (GRID_COVER / 2), 4);
@@ -170,9 +166,7 @@ static int lvq_shape(void) {
     return lvs_alloc(&lvq.art, lvq.list ? 24 : 16, lvq.m.side, lvq.list ? LIST_R : GRID_R, lvq.list);
 }
 
-/* ---------------------------------------------------------------------------
- * The list and its order.
- */
+/* The list and its order. */
 static unsigned *lvq_order(int *unplayed) {
     return playlists_order(lvq.pls, (unsigned)lvq.m.count, lvq.sort, lvq.rev, unplayed);
 }
@@ -316,9 +310,7 @@ static void lvq_refresh(void) {
 
 static void lvq_stale(void) { lvq.stale = 1; }
 
-/* ---------------------------------------------------------------------------
- * Delete Playlists: select mode on this page.
- */
+/* Delete Playlists: select mode on this page. */
 static int lvq_mark(int item) { return m1_sel_is(&lvq.sel, item); }
 
 static const lvu_nav lvq_nav[4] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
@@ -364,9 +356,7 @@ static void lvq_delete(void) {
     if (r) lvq_select(0), lvq.stale = 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The cards and the sheet.
- */
+/* The cards and the sheet. */
 static void lvq_view(int list) {
     if (list == lvq.list) return;
     lvq.list = list;
@@ -553,9 +543,7 @@ static void lvq_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static int lvq_work(void) {
     int did, first, last;
     if (lvq.busy) return 0;

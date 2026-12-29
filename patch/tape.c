@@ -1,7 +1,5 @@
 /* M1+ Music Tape: a landscape, fullscreen cassette Now Playing page.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Fullscreen lvpix_view, driven by the LVGL host timer. See docs/modules/tape.md.
  *
  *   picture   LANDSCAPE, 480 x 320, on the portrait panel: the picture is turned 90 degrees clockwise into a 320 x 480 RGBA frame this file owns, so landscape (x, y) is the frame's
@@ -199,9 +197,7 @@ static struct {
     int idle; /* opened by Now Playing's timer (tape_open_idle): a tap anywhere closes the page; cleared with the rest at destroy */
 } tp __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * Pixels: the frame's orientation
- */
+/* Pixels: the frame's orientation */
 static unsigned *tp_pix(unsigned *d, int pitch, int x, int y) { return d + x * pitch + (TP_H - 1 - y); }
 
 /* A pixel moved by alpha a (of 256) towards white or black, channel by channel (tools/tape_art.py blend_to). */
@@ -257,9 +253,7 @@ static void tp_finish(void *bmp) {
     widget_unload_image(tp.win, bitmap);
 }
 
-/* ---------------------------------------------------------------------------
- * The cover on the label (tools/tape_art.py cover_label is the same arithmetic)
- */
+/* The cover on the label (tools/tape_art.py cover_label is the same arithmetic) */
 /* How much of pixel (x, y) the rounded rectangle covers, in 1/16 (4 x 4 samples in the corners). */
 static int tp_round(int x, int y, int x0, int y0, int x1, int y1, int r) {
     int i, j, n = 0, cx, cy;
@@ -681,9 +675,7 @@ static void tp_free(void) {
     if (tp.pic) free(tp.pic), tp.pic = (unsigned *)0, tp.strip = (unsigned *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * Dirty rectangles (landscape) and the invalidate (frame coordinates: column 319 - y1 + 1, row x0)
- */
+/* Dirty rectangles (landscape) and the invalidate (frame coordinates: column 319 - y1 + 1, row x0) */
 static void tp_dirty(int x0, int y0, int x1, int y1) {
     if (tp.dx1 <= tp.dx0)
         tp.dx0 = x0, tp.dy0 = y0, tp.dx1 = x1, tp.dy1 = y1;
@@ -704,9 +696,7 @@ static int tp_flush(void) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The reels: base, tape pack, tape_top, hub, per landscape pixel
- */
+/* The reels: base, tape pack, tape_top, hub, per landscape pixel */
 /* The tape pack: a smooth near-black brown #22150E with a static bow-tie sheen towards #6C4F38 (the light does not turn with the reel): |cos|^14 of the angle from the
  * upper left / lower right axis through the centre, the lower right lobe x 0.45; 2 px windings modulating both; a lighter ring just inside the edge and a dark edge.
  * tools/tape_art.py pack_rgb is the same arithmetic. */
@@ -932,9 +922,7 @@ static void tp_marks(unsigned which) { /* which: bit 0 the play / pause mark, 1 
     if (sc) bitmap_unlock_buffer(tp.screw);
 }
 
-/* ---------------------------------------------------------------------------
- * Text: the font's glyph alpha, blended in turned (the paint has the canvas, so the font)
- */
+/* Text: the font's glyph alpha, blended in turned (the paint has the canvas, so the font) */
 static int tp_adv(void *font, unsigned size, unsigned ch) {
     tp_glyph g;
     return font_get_glyph(font, ch, size, &g) ? 4 : g.advance + 1;
@@ -1085,9 +1073,7 @@ static void tp_draw_text(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * What the page shows: the player, the status bar and the clock, looked at on the timer
- */
+/* What the page shows: the player, the status bar and the clock, looked at on the timer */
 static int tp_battery(int *charging) {
     void *bar = *(void **)SYSTEM_BAR, *pg, *img;
     const char *name;
@@ -1519,9 +1505,7 @@ static int tp_update(int force) {
     return tp_flush();
 }
 
-/* ---------------------------------------------------------------------------
- * The swipe to another track: the text follows the finger and leaves, the reels wind that way until the track is there (tp_update), its text comes in from the other side
- */
+/* The swipe to another track: the text follows the finger and leaves, the reels wind that way until the track is there (tp_update), its text comes in from the other side */
 /* The text at `off`, the reels turned by adv: two rectangles, so the band between them is not painted. */
 static void tp_shift(int off, int adv) {
     if (tp_turn(adv)) tp_reels(0), tp_flush();
@@ -1580,9 +1564,7 @@ static int tp_distance(int d, int limit) {
     return d > limit ? limit : d;
 }
 
-/* ---------------------------------------------------------------------------
- * Sony Walkman cassette insert / eject / finger-drag slide (lvpix ox: >0 slides up, <0 slides down)
- */
+/* Sony Walkman cassette insert / eject / finger-drag slide (lvpix ox: >0 slides up, <0 slides down) */
 static unsigned tp_bg_rgb(void) {
     unsigned c = tp.frame ? tp.frame[0] : 0xff111111u;
     return (c & 0xffu) << 16 | (c & 0xff00u) | (c >> 16 & 0xffu);
@@ -1734,9 +1716,7 @@ static int tp_deck_step(unsigned now) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
- */
+/* LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c) */
 static void tp_release(void) {
     if (tp.sw == SW_DRAG) tp_swipe_start(SW_BACK, time_now_ms());
     if (tp.deck == DK_DRAG) tp_drag_end(0);
@@ -1950,10 +1930,8 @@ static const lvh_page tp_page = {
     .data = (void *)0,
 };
 
-/* ---------------------------------------------------------------------------
- * The saved theme (Settings > Now Playing > Theme): "0" Normal, "1" Chrome, "2" Metal, "3" by the track's quality (TP_THEME_AUTO), "4" the playing
- * track's cover (TP_THEME_COVER; each with an optional newline), anything else or no file by the quality; reading never writes.
- */
+/* The saved theme (Settings > Now Playing > Theme): "0" Normal, "1" Chrome, "2" Metal, "3" by the track's quality (TP_THEME_AUTO), "4" the playing
+ * track's cover (TP_THEME_COVER; each with an optional newline), anything else or no file by the quality; reading never writes. */
 int tape_theme(void) {
     int c = set_read(TAPETHEME_FILE, 0);
     return c >= '0' && c <= '0' + TP_THEME_COVER ? c - '0' : TP_THEME_AUTO;
@@ -1962,9 +1940,7 @@ int tape_theme(void) {
 /* Choose the theme (0 Normal, 1 Chrome, 2 Metal, 3 Auto, 4 Cover), saved atomically; the theme, or -1 on error. */
 int tape_theme_set(int theme) { return home_set_digit(TAPETHEME_FILE, theme, TP_THEME_COVER); }
 
-/* ---------------------------------------------------------------------------
- * Open: the More dialog's Cassette Mode row. 0 once the page is up (or already open); -1 when it could not open (nothing is left of it).
- */
+/* Open: the More dialog's Cassette Mode row. 0 once the page is up (or already open); -1 when it could not open (nothing is left of it). */
 int tape_open(void) {
     tp_want_idle = 0;
     return lvh_open_fullscreen(&tp_page);

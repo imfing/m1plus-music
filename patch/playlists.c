@@ -1,7 +1,5 @@
 /* M1+ Music Playlists: the stock playlists for the page and the picker drawn by patch/lvplaylists.c and patch/lvpick.c
  * (docs/modules/playlists.md): a playlist's covers and count, the orders, New Playlist, Import, Export and Delete.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "selmode.h"
 #include "offsets.inc"
@@ -42,9 +40,7 @@ static struct {
     void (*changed)(void);
 } pl_over __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * The picker's glyphs
- */
+/* The picker's glyphs */
 
 /* The Favourites row's glyph: the star of the Favorites icon (the filled five-point star, outer radius 10.5 px), 4 x 4 samples a pixel into the alpha of a white bitmap
  * (the cross and the chevron are made the same way). Coordinates are eighths of a pixel; the unit vectors are thousandths. */
@@ -124,9 +120,7 @@ void *playlists_partial(void) {
     return b;
 }
 
-/* ---------------------------------------------------------------------------
- * Reading a playlist: its track count and the albums for its mosaic
- */
+/* Reading a playlist: its track count and the albums for its mosaic */
 
 /* Reads playlist i's songs: how many, and from the first PL_SCAN the first four distinct albums that have a cover. The stock query leaves them
  * in *pdeq_showlist, which the next query replaces (the library lookup is therefore loaded first). */
@@ -145,9 +139,7 @@ int playlists_scan(int id, void *albums, unsigned key[4], int *nk, int *songs, v
     return miss;
 }
 
-/* ---------------------------------------------------------------------------
- * The state and the orders
- */
+/* The state and the orders */
 
 /* The database's state: modification time (seconds, nanoseconds) and size of the file and of its WAL and journal (a write may land only in those). Every playlist's
  * songs are rows of that file, so an edit anywhere (the stock picker, our pages, the player's own writes) changes it. 0 when the file cannot be read (no signature:
@@ -374,9 +366,7 @@ void playlists_open_songs(int id, const char *name) {
     navigator_to_with_context("allmusic_page", (const void *)CLASS_PLAYLIST_SONGS);
 }
 
-/* ---------------------------------------------------------------------------
- * New Playlist, Import, Export, Delete Playlists: the stock code
- */
+/* New Playlist, Import, Export, Delete Playlists: the stock code */
 
 /* One-line playlist toast: non-blocking LVGL glass pill on LVGL pages, stock msginfo_dialog fallback elsewhere. */
 static void pl_toast(const char *text) { pod_toast_ms(text, MSGINFO_MS); }
@@ -673,9 +663,7 @@ int playlists_delete(void *shown, const unsigned char *slots, unsigned nsel) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The openers
- */
+/* The openers */
 int playlists_use_grid(void) { return set_read(PLAYLISTS_FILE, '1') != '0'; }
 
 /* The M1+ Music menu's Playlists row. A window that will not open leaves the stock Playlists page, through the Home dispatcher. 0 once something is requested. */

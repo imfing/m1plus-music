@@ -1,7 +1,5 @@
 /* A small, bounded JSON extractor for the iTunes search and lookup answers (patch/pcjson.c; docs/modules/podcasts.md "Search").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * demo has no JSON library and the answer is untrusted, so this is no parser: it walks the text once, without recursion and without allocating, finds the top-level "results" array and takes
  * six members of each object in it (collectionId, collectionName, artistName, feedUrl, artworkUrl100, artworkUrl600); everything else is skipped by its brackets and quotes. Every read is bounded by the
  * length given; every write by the field's size. Strings are decoded to UTF-8 (escapes, \uXXXX with surrogate pairs) and cut on a character boundary.

@@ -1,7 +1,5 @@
 /* M1+ Music Crossfade: sample-rate conversion on hciplayer's libswresample, and the sticky output format
  * (docs/modules/crossfade.md, patch/xfsrc.h).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "xfsrc.h"
 #include "xfade.h"
@@ -86,7 +84,7 @@ int xfsrc_run(xf_src *s, const float *in, int n_in, float *out, int cap) {
     return n;
 }
 
-/* ---- the sticky output format ---------------------------------------------------------------------------------------
+/* the sticky output format
  * hciplayer's end-of-track cleanup (0x421864) calls uninit_player(0xff7a ...): the mask includes 0x2, the audio output,
  * so ALSA is closed and reopened at the next track's native format (about 16 ms when it is the same, 180-530 ms when the
  * rate or the format changes). While Crossfade is on, an automatic change drops that bit and keeps ALSA open. */

@@ -1,7 +1,5 @@
 /* M1+ Music listening history (docs/modules/listens.md): every listen of a local song, kept on the card for listening stats.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The writer only. patch/scrobble.c owns the listen (the seconds heard, the rule, the tags) and calls listens_add when a play becomes a listen and listens_more for
  * what is heard after it. One text file a local calendar month, LS_DIR "/2026-11", the month of the play's start in the zone of the moment it is written:
  *   M1L1\n

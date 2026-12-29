@@ -1,6 +1,4 @@
 /* Cover tiles: the ring, the loader and the bitmaps (patch/grid.h has the design).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

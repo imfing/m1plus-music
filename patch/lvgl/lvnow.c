@@ -1,8 +1,6 @@
 /* The LVGL Now Playing page: the cover on its way from the page below, the controls and the finger
  * (docs/modules/lvgl-player.md "Now Playing"). patch/lvplay.c is the stock side.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
- *
  * One LVGL object, `root`, covers the screen and draws the page; only the title and the artist are labels, for LVGL's own
  * scrolling. How far it is open is one number, now.p: a spring takes it to 1 or 0, a finger that pulls the page down holds
  * it, and the colour, the texts and the cover's place follow it. Places are the stock-drawn page's (tools/mod_nowplaying.py).
@@ -144,9 +142,7 @@ static int last_side(void) { return (now.m->kind == LVN_RADIO || now.m->empty) ?
 static int is_spoken(void) { return now.m->kind == LVN_PODCAST || now.m->kind == LVN_BOOK; }
 static int off_x(void) { return -(int)(now.side * LVU_W + 0.5f); } /* the cover side's x */
 
-/* ---------------------------------------------------------------------------
- * Drawing.
- */
+/* Drawing. */
 /* The cover's side when the page is open: an even number of px from the full one, so that it stays centred. */
 static int side_now(void) {
     float s = (float)ART_SMALL + (float)(NP_ART - NP_ART_SMALL) * now.z;
@@ -416,9 +412,7 @@ static void on_draw(lv_layer_t *l) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The finger.
- */
+/* The finger. */
 static void show_at(void) { /* the page at now.p */
     float a =
         part((now.p - TEXT_FROM) / (1 - TEXT_FROM)) * (1.0f - part(now.idle_p)) * (1.0f - part(now.qfade / 0.45f));
@@ -615,9 +609,7 @@ static void on_root(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Opening and closing.
- */
+/* Opening and closing. */
 void lvn_reset(void) {
     lv_memzero(&now, sizeof now);
     lv_memzero(&title, sizeof title);

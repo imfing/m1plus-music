@@ -1,14 +1,10 @@
-/* Podcasts: the episode model, the resume ring and the per-show speeds (patch/pcmodel.c); the page is patch/podcasts.c.
+/* Podcasts: the episode model, the resume ring and the per-show speeds (patch/pcmodel.c); the shared rules are patch/podcasts.c, the page
+ * patch/lvpods.c. docs/modules/podcasts.md has the design and the file formats.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The resume ring (a fixed ring of places keyed by the FNV-1a hash of the path, most recent first, a place within 30 s of either end forgotten), the
- * jump to the place a little after an episode starts and the per-folder speed follow q2-pod's Resume and Podcasts sections.
- * docs/modules/podcasts.md has the design, the file formats and the approximations.
- *
- * ONE module makes the episode list of a show (pc_load_show): the files on the card, merged with the metadata file the subscribe phase will write
- * (.episodes: one line per episode), sorted newest first. The RSS client of the next phase feeds the same list by writing that file; nothing in the
- * page knows where an episode came from. An episode has a state: PC_LOCAL (the file is on the card), PC_PART (a download under way), PC_REMOTE (known,
- * not downloaded). P0 shows PC_LOCAL only.
+ * The resume ring: places keyed by the FNV-1a hash of the path, most recent first; a place within 30 s of either end is forgotten.
+ * ONE module makes the episode list of a show: the files on the card merged with .episodes (one line per episode, written by patch/pcnet.c);
+ * nothing in a page knows where an episode came from. An episode is PC_LOCAL (the file is on the card), PC_PART (a download under way) or
+ * PC_REMOTE (known, not downloaded).
  */
 #pragma once
 
@@ -39,7 +35,7 @@ typedef struct {
     char dir[PC_FILE]; /* the folder name, as the card spells it */
     char title[PC_TITLE]; /* the show file's title, else the folder name */
     char cover[PC_FILE]; /* cover.jpg / folder.jpg (or .jpeg / .png), "" = none */
-    char feed[PC_URL]; /* the show file's feed url ("" = none): kept for the subscribe phase */
+    char feed[PC_URL]; /* the show file's feed url ("" = none) */
     char image[PC_URL]; /* the show file's image url */
     unsigned count; /* episodes with a file */
     unsigned hash; /* pc_hash of dir (lower-cased): the key of the show's speed */
@@ -88,7 +84,7 @@ int pc_stat(const char *root, const char *dir, const char *file, unsigned *mtime
 /* The audio files and .part files of a show folder, one callback each (name, size in KB, 1 for a .part); the count. No .episodes is read (the Shows page's totals). */
 int pc_walk(const char *root, const char *dir, void (*cb)(void *ctx, const char *name, unsigned kb, int part),
             void *ctx);
-/* The text formats (docs/modules/podcasts.md "Files"): the .episodes buffer into out (a header line, then one line per episode, tab separated key=value fields); the .show buffer into show.
+/* The text formats (docs/modules/podcasts.md): the .episodes buffer into out (a header line, then one line per episode, tab separated key=value fields); the .show buffer into show.
  * Both return the number of records (pc_parse_show: 1 when the header is right). */
 int pc_parse_eps(const char *buf, unsigned n, pc_ep_t *out, int max);
 int pc_parse_show(const char *buf, unsigned n, pc_show_t *show);
@@ -202,7 +198,7 @@ enum {
     SR_PLAYLATEST,
     SR_PIN,
     SR_BY /* + PC_SORT_*: the Shows card's order rows */
-}; /* tools/pod_ui.py PS_SHEET_ROWS */
+};
 enum {
     PK_PLAY = 0,
     PK_RESUME,
@@ -211,7 +207,7 @@ enum {
     PK_PAUSED,
     PK_RETRY,
     PK_SUB
-}; /* a state pill's kind: the first two are filled (play-type), the others outlined (download-type); the preview's Subscribe (white) has no glyph */
+}; /* a state pill's kind: the first two are filled (play-type), the others outlined (download-type) */
 typedef struct { /* the Downloaded row's totals: the folders walked, one show a step */
     int next, on, ok;
     unsigned sum_kb, sum_parts, kb, parts, gen;

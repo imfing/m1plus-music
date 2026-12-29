@@ -37,7 +37,7 @@ PRESSED = dict(dim=0.4, turn=45)
 SCREWS = ((22, 22), (458, 22), (22, 298), (458, 298), (240, 259))   # four corners and the bottom centre
 SCREW_TURN = {(458, 22): 52, (22, 298): -28, (458, 298): 17, (240, 259): 71}   # each screw's slot angle (degrees); the close screw stays at 0, its pressed look turns it 45
 
-# ---- the tape ----------------------------------------------------------------------------------------------------------
+# the tape
 HUB_R, HOLE_R, PACK_MIN, PACK_MAX = 27, 28, 16, 66   # px: hub, reel hole, empty-reel and full-reel tape pack
 HUB_PX = 56                                          # full-size Walkman 6-tooth + 3-spoke hub sprite cell (24 frames of 5 deg)
 HUB_BIG_PX, HUB_BIG_FRAMES = 56, 12                    # crisp concept-style 6-tooth hub, 12 frames of 5 deg
@@ -67,7 +67,7 @@ THEMES = {   # the user's choice (Settings > Now Playing > Theme, saved as the i
                   model='TYPE IV METAL', spec='METAL BIAS · 70µs EQ', pack=((0x12, 0x12, 0x15), (0x50, 0x50, 0x58)), rule_a=0.30, tone_mix=0.0),
 }
 
-# ---- the text, landscape (x, the line's vertical middle, px, colour key, anchor) and the rectangle each field may touch -------------------------
+# the text, landscape (x, the line's vertical middle, px, colour key, anchor) and the rectangle each field may touch
 # The rectangle is what the page restores from the shell before it draws the field again and clips the glyphs to (ruled lines inside it are restored with it); the
 # rectangles of the fields on the label do not overlap, so a field redrawn never wipes a neighbour's glyphs (a descender may reach the line below its own).
 TEXT = {
@@ -98,7 +98,7 @@ def vgrad(size, top, bot):
     for y in range(size[1]): d.line((0, y, size[0], y), fill=mix(top, bot, y / max(1, size[1] - 1)) + (255,))
     return g
 
-# ---- masks, bevels, texture -------------------------------------------------------------------------------------------------
+# masks, bevels, texture
 def rr_mask(size, b, r):
     m = Image.new('L', size, 0); x0, y0, x1, y1 = box(b)
     ImageDraw.Draw(m).rounded_rectangle((x0, y0, x1 - 1, y1 - 1), S(r), fill=255); return m
@@ -136,7 +136,7 @@ def glow_shadow(im, m, dx, dy, blur, a):
     sh = Image.new('L', im.size, 0); sh.paste(ImageChops.offset(m, S(dx), S(dy)))
     sh = sh.filter(ImageFilter.GaussianBlur(S(blur))).point(lambda v: v * a // 255); fill_mask(im, sh, (0, 0, 0))
 
-# ---- the reels ---------------------------------------------------------------------------------------------------------
+# the reels
 def pack_radii(p):
     """(supply, take-up) pack radii at position fraction p; the tape area (r^2) is conserved."""
     p = min(1.0, max(0.0, p)); tot = PACK_MAX ** 2 + PACK_MIN ** 2
@@ -247,7 +247,7 @@ def packs(size, p, pk=(PK_BASE, PK_HI)):
                     for i in range(K): px[(x - TOP_RECT[0]) * K + i, (y - TOP_RECT[1]) * K + j] = c
     im.paste(sq, (x0, y0)); return im
 
-# ---- details: screws, holes, marks -------------------------------------------------------------------------------------------
+# details: screws, holes, marks
 def screw(im, x, y, dim=0.0, turn=0):
     """A recessed Phillips screw: a dark countersunk ring, a metal head, a cross slot, a specular highlight. dim (0 .. 1) darkens the head and turn (degrees) turns the slot:
     the pressed look of the screw that is the close button."""
@@ -314,7 +314,7 @@ def arrow(im, x, y, rgb):
     ImageDraw.Draw(m).polygon([(S(x), S(y - 4)), (S(x + 20), S(y - 4)), (S(x + 20), S(y - 9)), (S(x + 34), S(y)), (S(x + 20), S(y + 9)), (S(x + 20), S(y + 4)), (S(x), S(y + 4))], fill=255)
     foil(im, m, rgb, (x, y - 9, x + 34, y + 9))
 
-# ---- the cassette ------------------------------------------------------------------------------------------------------------
+# the cassette
 def holes_mask(sz):
     hm = Image.new('L', sz, 0); hd = ImageDraw.Draw(hm)
     for cx in REEL_CX: hd.ellipse((S(cx - HOLE_R), S(REEL_CY - HOLE_R), S(cx + HOLE_R), S(REEL_CY + HOLE_R)), fill=255)
@@ -429,7 +429,7 @@ def compose(f, t):
         im.alpha_composite(layer(draw, rect), rect[:2])
     return im
 
-# ---- the installed images ----------------------------------------------------------------------------------------------------
+# the installed images
 def rot(im):
     """The landscape picture turned 90 degrees clockwise: the framebuffer's: landscape (x, y) -> (column H - 1 - y, row x)."""
     return im.transpose(Image.ROTATE_270)
@@ -532,7 +532,7 @@ def finish(shell, tex):
             px[x, y] = c
     return out
 
-# ---- the cover on the label ----------------------------------------------------------------------------------------------------------
+# the cover on the label
 WASH_SRC = 168                                          # the cover as it is loaded: the cover cache's own size
 WASH_N = 18                                             # the cover's cells a side before the blur
 # a dark label, and a light one (patch/tape.c wash_base ..):
@@ -596,7 +596,7 @@ def reduce_cells(px, k=WASH_N):
     rows = [[[sum(w * px[j * n + i][a] for i, w in p) for a in range(3)] for p in part] for j in range(n)]
     return [[(sum(w * rows[j][c][a] for j, w in p) + n * n // 2) // (n * n) for a in range(3)] for p in part for c in range(k)]
 
-# ---- the shell: a material picture, tinted ------------------------------------------------------------------------------------
+# the shell: a material picture, tinted
 def cover_hue(cells):
     """Normalized chroma-capped hue around neutral 128 from the cover's WASH_N x WASH_N cells (tp_cover_hue)."""
     ch = [max(c) - min(c) for c in cells]; ws = [(k * k >> 4) + 1 for k in ch]; n = sum(ws); k = min(256, sum(min(v, 64) for v in ch) * 4 // 81)
@@ -814,7 +814,7 @@ def mark_rects():
     return [(PLAY_AT[0] - c, PLAY_AT[1] - c, PLAY_AT[0] - c + MARK_PX, PLAY_AT[1] - c + MARK_PX), (REPEAT_AT[0] - c, REPEAT_AT[1] - c, REPEAT_AT[0] - c + MARK_PX, REPEAT_AT[1] - c + MARK_PX),
             (SCREW_AT[0] - c, SCREW_AT[1] - c, SCREW_AT[0] - c + MARK_PX, SCREW_AT[1] - c + MARK_PX)]
 
-# ---- text, shared by the mock and the checks ----------------------------------------------------------------------------------
+# text, shared by the mock and the checks
 def clock(sec): return '%d:%02d' % divmod(int(sec), 60)
 
 def times_text(pos, length): return clock(pos) + '  -' + clock(length - pos)

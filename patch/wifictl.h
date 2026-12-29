@@ -1,7 +1,5 @@
 /* The own Wi-Fi page's supplicant side (patch/wifictl.c, docs/modules/wifi.md): wpa_supplicant's control protocol, the printf-escaped SSIDs it prints, the security of a scan
  * result's flags and the split of its saved configuration. The page (patch/wifipage.c) is the only user; test/pod/wifipage.py runs every function here.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

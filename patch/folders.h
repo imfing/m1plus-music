@@ -1,6 +1,4 @@
 /* The Folders page's calls for the Home pins of folders (patch/pins.c kind f, patch/folders.c, docs/modules/pins.md "Folder pins").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * A pinned folder is its full path (under PIN_PATH bytes, no trailing slash). The calls take the path alone: the Folders page need not be open.
  */
 #pragma once

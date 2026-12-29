@@ -1,8 +1,6 @@
 /* The LVGL Songs page, stock side: a local song list or a playlist's contents, its index, cover tiles, head, card and
- * sheet (docs/modules/lvgl.md "Songs"). patch/lvgl/lvlist.c draws it, patch/lvlists.c has its covers, patch/lvhost.c the
+ * sheet (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it, patch/lvlists.c has its covers, patch/lvhost.c the
  * window, the timer and the log.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  *
  * The rules are in patch/songs.c, patch/songs.h: the query, the order, what a row says, what a tap plays,
  * what the card and the sheet do, and select mode, a playlist's Edit mode and Add Songs.
@@ -137,9 +135,7 @@ static void *lsg_album(int i) {
     return lsg.rv && i >= 0 && (unsigned)i < lsg.rn ? deque_at(lsg.albums, lsg.rrow[i]) : (void *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * The rows and their pictures.
- */
+/* The rows and their pictures. */
 static void lsg_heading(int s, char out[32]) {
     if (lsg.dlq) {
         snprintf(out, 32, "%s", TR(s ? "Downloaded" : "Downloading"));
@@ -319,9 +315,7 @@ static int lsg_relight(void) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * A playlist's head: the chosen cover, else the mosaic of its first albums, over the placeholder.
- */
+/* A playlist's head: the chosen cover, else the mosaic of its first albums, over the placeholder. */
 static void lsg_head(void) {
     unsigned key[4], cov = 0;
     int nk, fresh;
@@ -381,9 +375,7 @@ static void lsg_head_work(void) {
         lsg.hdrawn = 0; /* a failed decode can retry even with the same keys */
 }
 
-/* ---------------------------------------------------------------------------
- * The list: the query, the order, the sections.
- */
+/* The list: the query, the order, the sections. */
 /* What select mode and Add Songs show in the place of the list's own navbar, pills, row ends and bar. */
 static void lsg_nav(void);
 static void lsg_chrome(void) {
@@ -506,9 +498,7 @@ static void lsg_refresh(int keep) {
     lsg.renamed = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Playing.
- */
+/* Playing. */
 static int lsg_start(int at, int how, void (*open)(void *queue, int idx, int cls)) {
     if (!lsg_valid()) {
         lsg_refresh(1);
@@ -554,12 +544,8 @@ static int lsg_playing(void) {
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * The card and the sheets.
- */
-/* ---------------------------------------------------------------------------
- * Select mode, a playlist's Edit mode, Add Songs.
- */
+/* The card and the sheets. */
+/* Select mode, a playlist's Edit mode, Add Songs. */
 static void lsg_marked(void) { /* the marks changed */
     lsg_chrome();
     lvl_redraw();
@@ -1038,9 +1024,7 @@ static void lsg_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 /* In front again, nothing over the list: read again when it may have changed. */
 static void lsg_again(void) {
     int sort = lsg_lib() ? *(int *)SORT_FLAG : lsg.sort;

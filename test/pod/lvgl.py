@@ -144,7 +144,6 @@ def page_tests(ctx):
     expect(bool(m.areas), 'in front again it goes on')
     m.destroy()
 
-# ---------------------------------------------------------------------------
 # LVGL Albums (patch/lvalbums.c, patch/lvgl/lvalb.c)
 VIEW, COLS, RAIL = '/mnt/data/m1plus/albums-view', '/mnt/data/m1plus/albums-cols', '/mnt/data/m1plus-rail'
 LIST = {VIEW: b'0\n'}
@@ -2854,7 +2853,6 @@ def artist_stack_tests(ctx):
         left = [n for n in m.owned.values() if n != 16]   # (the cover worker's job set stays for its thread, which never runs here)
         expect(not left and not m.bitmaps, f'Home closes both and nothing is left ({left})')
 
-# ---------------------------------------------------------------------------
 # LVGL Songs (patch/lvsongs.c): the local song lists, in the AWTK page's place.
 SONGS_SORT, RV_VIEW, APPEARANCE = '/mnt/data/m1plus/songs-sort-rev', '/mnt/data/m1plus/recently-added-view', '/mnt/data/m1plus/appearance-background'
 SG_NAMES = ('Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India', 'Juliet', 'Kilo', 'Lima')
@@ -3434,7 +3432,6 @@ def songs_life_tests(ctx):
     expect(m.word(pod.DATA['G_VOLUME'][0]) == 42 and [m.px(x, 24) for x in range(80, 220, 8)] == before_hud,
            'pocket volume key while screen off steps volume without drawing ghost HUD')
 
-# ---------------------------------------------------------------------------
 # LVGL Folders (patch/lvfolders.c), over the stock folder model of test/pod/folders.py
 FOL, RM = sibling('folders'), sibling('rowmenu')
 SORT, BG = '/mnt/data/m1plus/folders-sort', '/mnt/data/m1plus/appearance-background'

@@ -1,7 +1,5 @@
 /* FNV-1a over a string, the payload's one copy (no dependencies). The values are file names and keys on the card:
  * never change what a caller gets.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

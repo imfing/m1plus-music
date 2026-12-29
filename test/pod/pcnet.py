@@ -1,4 +1,4 @@
-"""Podcast feeds on the network (patch/pcnet.c, docs/modules/podcasts.md "Feeds"): the guards, the import of subscriptions.txt, the refresh worker (one detached thread, one show at a
+"""Podcast feeds on the network (patch/pcnet.c, docs/modules/podcasts.md): the guards, the import of subscriptions.txt, the refresh worker (one detached thread, one show at a
 time) against a scripted libcurl: the request's options (verification never switched off), the files written (atomically; .episodes and .show), the first refresh naming the folder,
 every failure (certificate, network, 404, an HTML page, a feed too large, a card that cannot be written) and what the page reads (busy, generation, progress, current feed, status)."""
 import os, re
@@ -536,7 +536,7 @@ def run(ctx):
     shows, arr = m.shows()
     expect(m.call(PSYMS['pn_import'], a0=m.cstr(ROOT_DIR), a1=arr, a2=0, count=1 << 40) == 0, 'a show file that cannot be written: that url is not counted')
 
-    # 8. The cover picture (docs/modules/podcasts.md "Network and feeds"): downloaded after the feed, shrunk once to PV_SIZE, renamed into place
+    # 8. The cover picture (docs/modules/podcasts-data.md "Network and feeds"): downloaded after the feed, shrunk once to PV_SIZE, renamed into place
     import io
     from PIL import Image
 

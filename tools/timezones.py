@@ -1,8 +1,7 @@
 """Time zones: the picker's zones, their TZ values and the pinned words (docs/modules/datetime.md).
 
-Ported from q2-pod (tools/build.py TIMEZONES, TIMEZONE_ORDER, timezone_offset). Stock's saved indices
-0-26 (`[SYSSET] TIMEZONE`) keep their place; q2-pod's additions follow as 27 and up. Stock's rows
-whose zone was wrong or out of date take q2-pod's corrected TZ value (GMT-12, Mexico City, Tehran,
+Stock's saved indices 0-26 (`[SYSSET] TIMEZONE`) keep their place; the additions follow as 27 and up. Stock's rows
+whose zone was wrong or out of date take a corrected TZ value (GMT-12, Mexico City, Tehran,
 GMT+6, Fiji). The picker lists the zones west to east; the saved index is unchanged by that order.
 """
 import re
@@ -24,7 +23,7 @@ TIMEZONES = (
     ('GMT+8 Shanghai', 'Asia/Shanghai'), ('GMT+9 Tokyo', 'Asia/Tokyo'),
     ('GMT+9:30 Adelaide', 'Australia/Adelaide'), ('GMT+10 Sydney', 'Australia/Sydney'),
     ('GMT+12 Fiji', '<+12>-12'),
-    # q2-pod's additions
+    # past stock's 27
     ('GMT-9:30 Marquesas', 'Pacific/Marquesas'), ('GMT-2 South Georgia', 'Atlantic/South_Georgia'),
     ('GMT+5:30 Colombo', 'Asia/Colombo'), ('GMT+5:45 Kathmandu', 'Asia/Kathmandu'),
     ('GMT+6:30 Yangon', 'Asia/Yangon'), ('GMT+8:45 Eucla', 'Australia/Eucla'),

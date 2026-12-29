@@ -8,7 +8,7 @@
  * pid. The first child ends at once and is reaped here; the grandchild is adopted by init.
  *
  * External audio hold (docs/modules/cardrun.md "External audio hold"): a card script that plays straight to the DAC with aplay creates /tmp/m1plus-extaudio; a 500 ms UI timer started by Run Now takes
- * the DAC for it, as q2-pod's librespot hand-over does (spot_take, spot_poll, spot_yield; https://github.com/ubcprogrammers/q2-pod, MIT; README.md acknowledges it).
+ * the DAC for it.
  *
  * The log page is a Release Notes page (patch/relnotes.c cardlog_open) showing the last CR_LOG_MAX bytes of the log, cut at a line boundary, when it opens.
  */

@@ -1,6 +1,4 @@
 /* Get Info: a track's details page (patch/songinfo.c, docs/modules/songinfo.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

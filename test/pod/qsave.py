@@ -1,4 +1,4 @@
-"""Persisted play queue (patch/qsave.c, docs/modules/queue.md "Persisted queue"):
+"""Persisted play queue (patch/qsave.c, docs/modules/queue-restore.md):
 saving the active local play queue and position on the SD card, debounced ticks and 16-byte
 checkpoints, Standby/Power-Off/Reboot flushes, boot restore with batched songtable + folder +
 synthetic fallback, missing-file skipping and position remapping, Shuffle orig preservation without

@@ -1,7 +1,5 @@
 /* Line Out pill (patch/lineout.c, docs/modules/lineout.md): constants the payload and test/pod/lineout.py share.
  * The test parses the #defines in this file, so a change cannot leave the mocks behind.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

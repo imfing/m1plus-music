@@ -1,7 +1,5 @@
 /* The favourite songs as a set (patch/favset.h, docs/modules/favset.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * One read-only statement through the hooked toolsQueryDbTable fills the set: stock's own getAllFav text, `select * from myfav`, which the Library filter (patch/pcmodel.c pq_filter)
  * rewrites to the music rows (no Podcasts, no Audiobooks). Our row callback takes the four columns of stock's key (checkFavExist: filename, fileurl, time, time_end; the columns the
  * song row callback 0x4e9698 reads as argv[1], argv[2], argv[12], argv[13] of the table's 18) and keeps two 32-bit hashes of them per row, in an open-addressing table: no record is built

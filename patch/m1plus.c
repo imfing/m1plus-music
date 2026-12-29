@@ -1,9 +1,7 @@
 /* M1+ Music: new pages inside the Shanling M1 Plus UI app (/release/bin/demo).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The injection scheme -- a non-PIC payload in an appended PT_LOAD at 0xb00000, checked PIC-prologue
+ * The injection scheme: a non-PIC payload in an appended PT_LOAD at 0xb00000, checked PIC-prologue
  * jumps, a $gp-restoring trampoline, stock functions reached through absolute-address macros, and
- * libc only through demo's own GOT slots -- follows q2-pod's design (https://github.com/DiamondBond/q2-pod).
+ * libc only through demo's own GOT slots.
  *
  * Exactly one stock function is hooked: the Home screen's icon click dispatcher (0x535780, unnamed,
  * registered per icon during home_page_init). It runs only when the user taps a Home icon -- never

@@ -1,6 +1,4 @@
-/* Artist split: one artist field naming several artists ("A feat. B", "A; B") listed under each name (docs/modules/artists.md "Separators" and "Split index").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Artist split: one artist field naming several artists ("A feat. B", "A; B") listed under each name (docs/modules/artist-split.md "Separators" and "Split index").
  *
  * Off by default (the file below absent or "0"): then nothing here is called and every page runs the stock queries as before. On, the Artists page's rows are built from the library's songs
  * (as_rows), and an artist row it made (as_is_row) is answered from the songs instead of the stock queries keyed on the whole field: its albums (as_albums), its songs (as_fill, as_load),

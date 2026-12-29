@@ -1,7 +1,5 @@
 /* Continue with Next Album (patch/nextalbum.c, docs/modules/nextalbum.md): constants the payload and test/pod/nextalbum.py share.
  * The test parses the #defines in this file, so a change cannot leave the mocks behind.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

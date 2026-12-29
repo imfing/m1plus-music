@@ -1,6 +1,4 @@
 /* The multi-select every page shares: see patch/selmode.h and docs/modules/selmode.md.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

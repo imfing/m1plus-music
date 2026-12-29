@@ -1,5 +1,8 @@
 # User manual
 
+`chapters/` is the only full text of the user guide: it reads on GitHub and builds the PDF.
+[guide.md](../guide.md) is a short entry page.
+
 `make manual [BUILD=latest]` writes `out/manual/M1Plus-Music-User-Guide.pdf` from `chapters/`
 (`tools/manual.py`, WeasyPrint, styled by `manual.css`). It needs a tested dev build, so run
 `make dev` first. `make publish` builds it the same way and attaches it to the release.

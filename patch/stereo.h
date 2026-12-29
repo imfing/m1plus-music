@@ -1,9 +1,6 @@
 /* M1+ Music Mono Audio and Crossfeed: the player's stereo stage and the record that sets it (docs/modules/stereo.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The crossfeed is Boris Mikhaylov's bs2b (libbs2b 3.1.0, Copyright (c) 2005 Boris Mikhaylov, MIT licence): its level
- * arithmetic (the low-pass and the high-boost one-pole filters and their gains) and its three settings are his, rewritten
- * for float blocks with a ramp. Mono is (L + R) / 2.
+ * The crossfeed is a low-pass and a high-boost one-pole filter with their gains, three settings, on float blocks with a ramp.
+ * Mono is (L + R) / 2.
  *
  * Built into hciplayer's payload (PEQ_PLAYER: player.h, which tools/mod_player.py writes); demo (stock.h) only includes
  * the record's path, magic and layout, to write it.

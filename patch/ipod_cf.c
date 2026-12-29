@@ -1,7 +1,5 @@
 /* M1+ Music iPod: the Cover Flow screen of the virtual iPod (patch/ipod.c) -- the iPod Classic's Cover Flow in the 320 x 240 screen.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * docs/modules/ipod-coverflow.md has the design. This file holds only what Cover Flow adds to the iPod page: the slide's position and its easing, the
  * covers' textures and the screen's paint. The albums, the wheel, the levels and the one page timer stay in patch/ipod.c, which calls in here when its
  * Cover Flow level (K_CF) is in front. No hook, no widget, no timer of its own: the page's ONE timer runs ipcf_tick (patch/ipod.c sets its interval in place, ip_want_ms / ip_retime).
@@ -119,9 +117,7 @@ int ipcf_busy(void) {
 const char *ipcf_album(void) { return ipcf.album; }
 const char *ipcf_artist(void) { return ipcf.artist; }
 
-/* ---------------------------------------------------------------------------
- * Textures
- */
+/* Textures */
 static unsigned key_of(void *r) {
     return r && I(r, REC_ID) != ID_ALL_SONGS && *cc_str(r, REC_ALBUM) ? cc_album_key(r) : 0;
 }
@@ -178,9 +174,7 @@ static int fill(void *list, unsigned count, int c) {
     return done;
 }
 
-/* ---------------------------------------------------------------------------
- * The slide and the 3D flip
- */
+/* The slide and the 3D flip */
 
 /* The wheel moved the cursor to album sel: the slide goes there via a critically damped spring (no harsh kick from rest:
  * smooth spring ease-in and ease-out, gliding evenly on steady turns). A gap over IPCF_NEAR albums is closed by whole
@@ -507,9 +501,7 @@ int ipcf_tick(void *list, unsigned count) {
     return changed;
 }
 
-/* ---------------------------------------------------------------------------
- * Paint
- */
+/* Paint */
 
 /* The utf-8 text centred in the screen's width in the style the canvas has (dark 18 px: label_ip_row), cut with an ellipsis, in the line at y. */
 static void caption(void *canvas, const char *utf8, int y) {

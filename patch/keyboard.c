@@ -1,25 +1,23 @@
-/* M1+ Music's own on-screen QWERTY keyboard: one page, ui/m1plus_keyboard.bin (docs/modules/keyboard.md).
+/* M1+ Music's AWTK on-screen keyboard: a pad, candidate strip and field attached into another page's window (keyboard_attach; the stock Tidal edit,
+ * patch/tidalkb.c), and the Pinyin engine and keyboard settings shared with the LVGL keyboard (patch/lvkb.c). docs/modules/keyboard.md.
+ * The geometry is tools/pod_keyboard.py's and patch/keyboard.h's. Everything is an event handler of the pad's own widgets: no hook, no timer except
+ * the delete key's repeat and the hold of an accent key or space (armed only while a key is held), nothing at boot, in the main loop or at paint.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * Stock's T9 popup (ui/user_keyboard.bin) is laid out 640 px wide in a 320 px popup; this is a page of ordinary AWTK buttons instead: 26 char keys the payload
- * moves, relabels and hides per page (lowercase, uppercase, 123 and #+=), the function keys, a search field (a grey hint, the text, a caret and a clear button) and
- * the key pop-up. The geometry is tools/pod_keyboard.py's (the asset is the lowercase page) and patch/keyboard.h's. Everything is an event handler of the page's
- * own widgets: no hook, no timer except the delete key's repeat and the 500 ms of an accent key or space (armed only while a key is held), nothing at boot, in the main loop or at paint.
+ * Typing: a char key inserts its label when the finger lifts on it (a click); while it is down a balloon with the letter stands above it (the
+ * pop-up: two insensitive views, a stem over the key and a balloon over it). Shift is one-shot: the field starts on the uppercase page when it is
+ * empty, the first letter goes back to lowercase, an emptied field turns shift on again; two quick taps on shift lock capitals until the next tap
+ * on it. Shift's key shows the state (the widget kb_shift, or kb_shifton while on, its arrow underlined while locked). 123 and ABC switch the page,
+ * #+= and 123 on the third row go between the two symbol pages. Delete works on touch down and repeats while held. The action key commits what is
+ * pending and calls on_go. Letters and delete act at the caret: space held 500 ms makes the pad a trackpad (the caret floats with the finger over
+ * the text and comes down at the nearest character, the char keys blank), a tap in the field puts the caret there. A text too wide for the field
+ * shows the part around the caret, an ellipsis for what is cut at either end; the caret is at the measured width.
+ * A touch on the pad that lands on no key (a gap, a margin) goes to the nearest key: the pad's own touch events resolve it and press that key.
  *
- * Typing: a char key inserts its label when the finger lifts on it (a click); while it is down a balloon with the letter stands above it (the pop-up: two insensitive
- * views, a stem over the key and a balloon over it). Shift is one-shot: the field starts on the uppercase page when it is empty, the first letter goes back to
- * lowercase, an emptied field turns shift on again; two quick taps on shift lock capitals until the next tap on it. Shift's key shows the state (the widget kb_shift, or kb_shifton
- * while on, its arrow underlined while locked). 123 and ABC switch the page, #+= and
- * 123 on the third row go between the two symbol pages. Delete works on touch down and repeats while held. Search (empty text: nothing) closes the page and calls
- * on_done with the text; Back closes it and calls on_cancel. Letters and delete act at the caret: space held 500 ms makes the pad a trackpad (the caret floats with the finger over
- * the text and comes down at the nearest character, the char keys blank), a tap in the field puts the caret there. A text too wide for the field shows the part around the caret, an ellipsis
- * for what is cut at either end (typing at the end: its end); the caret is at the measured width.
- * A touch on the pad that lands on no key (a gap, a margin) goes to the nearest key, as on an iPhone: the pad's own touch events resolve it and press that key.
- *
- * Keyboards (Settings > General > Keyboards): English is always there. With Chinese (Pinyin) on, a language key sits in row four and the Chinese layer composes pinyin with stock's Google
- * Pinyin engine (the shipped gpinyin.dat, opened when the layer is first used and closed with the page): the letters build the pinyin in a candidate strip above the pad, the
- * candidates scroll sideways, a tap takes one (a long input in steps), space takes the first, and after a commit the strip offers the words that usually follow. A layer is a struct
- * of functions (struct kb_layer): key labels per page come from the page tables, compose / backspace / flush / pending are the layer's, so a Korean or kana composer can plug in.
+ * Keyboards (Settings > General > Keyboards): English, French (AZERTY) and Chinese (Pinyin). With more than one on, a language key sits in row
+ * four. The Chinese layer composes pinyin with stock's Google Pinyin engine (the shipped gpinyin.dat, opened when first used): the letters build
+ * the pinyin in a candidate strip above the pad, the candidates scroll sideways, a tap takes one (a long input in steps), space takes the first,
+ * and after a commit the strip offers the words that usually follow. A layer is a struct of functions (struct kb_layer): key labels per page come
+ * from the page tables, compose / backspace / flush / pending are the layer's.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -548,9 +546,7 @@ static void kb_acc_move(void *e) { /* the finger slides: the variant under it (x
     kb_acc_select(kb.arev ? kb.an - 1 - slot : slot);
 }
 
-/* ====================================================================================================================================
- * The Chinese (Pinyin) layer
- * ==================================================================================================================================== */
+/* The Chinese (Pinyin) layer */
 
 /* ---- the candidate strip ---- */
 static int zh_itemw(int k) { return zh.off[k + 1] - zh.off[k]; }
@@ -1079,7 +1075,7 @@ static int kb_track(
     kb.timer = 0;
     if (kb.win && !kb.finished && kb.trk == 1) {
         kb.trk = 2, kb.nclick = 1;
-        /* Space reaches into the screen's bottom 30 px, stock's swipe-up-to-Home zone: a press there gets no moves and a release more than 50 px higher goes Home (patch/coverflow.c on_scrub).
+        /* Space reaches into the screen's bottom 30 px, stock's swipe-up-to-Home zone: a press there gets no moves and a release more than 50 px higher goes Home.
          * From here on the press is the trackpad's; a swipe from space, far shorter than the hold, stays stock's. */
         *(volatile int *)BEFORE_PRESS_Y = 0;
         kb.fx = kb.cw;
@@ -1447,8 +1443,8 @@ static void kb_start(void) {
     kb_refresh();
 }
 
-/* The lookups and bindings both ways of having the pad share (a page of its own, or embedded in another): the widgets by name, the pad's, the field's and the strip's events, the
- * keyboards and the first page. 0 when every widget is there; -1 (the state cleared) for an asset that is not ours. */
+/* The lookups and bindings of the pad: the widgets by name, the pad's, the field's and the strip's events, the keyboards and the first page.
+ * 0 when every widget is there; -1 (the state cleared) for an asset that is not ours. */
 static int kb_init(const char *placeholder, const char *initial, int embedded) {
     char name[12];
     int i, ok;
@@ -1532,9 +1528,9 @@ static int kb_init(const char *placeholder, const char *initial, int embedded) {
 
 int keyboard_busy(void) { return kb.win != 0; }
 
-/* The pad, the candidate strip and the field of ANOTHER page's window (the same widget names; ui/m1plus_search.bin has them, built from the same pieces as the keyboard page: tools/pod_ui.py
- * keyboard_pad_widgets). The text goes to on_change whenever it may have changed (the page ignores a repeat), the action key to on_go (the page hides the pad); the page's own Back closes the
- * window and ends this with keyboard_detach from its destroy handler. The pad starts shown. text_x, text_w, caret_y: the field's inner geometry in that page. */
+/* The pad, the candidate strip and the field in another page's window (the widgets of tools/pod_ui.py keyboard_pad_widgets). The text goes to
+ * on_change whenever it may have changed (the page ignores a repeat), the action key to on_go (the page hides the pad); the page ends this with
+ * keyboard_detach from its destroy handler. The pad starts shown. text_x, text_w, caret_y: the field's inner geometry in that page. */
 int keyboard_attach(void *win, const char *placeholder, int text_x, int text_w, int caret_y, unsigned flags,
                     kb_change_fn on_change, kb_go_fn on_go) {
     if (kb.win || !win) return -1;

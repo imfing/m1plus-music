@@ -1,6 +1,4 @@
-/* The show's .notes file: the long plain-text descriptions of its kept episodes (patch/pcnotes.c; docs/modules/podcasts.md "Files and model").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* The show's .notes file: the long plain-text descriptions of its kept episodes (patch/pcnotes.c; docs/modules/podcasts-data.md "Files and model").
  *
  * `.notes` is `M1PLUS-NOTES 1`, then one line per kept item that has a long description: `g=<guid>\t<text>`, the text with its backslash written `\\` and each paragraph break `\n`
  * (two characters), no raw tab or newline. The refresh writes it with .episodes, from the 20 kept items only (the parser's pf_render_note), so a note leaves with its item. The

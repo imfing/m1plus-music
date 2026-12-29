@@ -1,6 +1,4 @@
-/* Artist photos for the local library (docs/modules/artists.md "Artist photos").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Artist photos for the local library (docs/modules/artist-photos.md).
  * Discovery of the artist.jpg / folder.jpg pictures beside the music, the cache files in AP_DIR and the library snapshot the purity check reads. Built by the cover worker
  * (patch/covercache.c): every function below but ap_key and ap_lib_add runs on the worker thread.
  */
@@ -27,13 +25,13 @@ void ap_lib_free(void);
  * ap_lib_drop removes it (a pass that made no snapshot). */
 int ap_lib_save(void);
 void ap_lib_drop(void);
-/* ---- showing a photo (UI thread; docs/modules/artists.md "Artist photos") */
+/* ---- showing a photo (UI thread; docs/modules/artist-photos.md) */
 #define AP_ROW_D 40 /* the Artists rows' circle */
 #define AP_HEAD_D 88 /* the artist page's circle (AL_PHOTO_D), box-reduced from the -168 file at decode */
 #define AP_GLYPH "pod_ic_ar_art" /* the placeholder's mic-vocal glyph (#8C8C8C on transparent, tools/mod_icons.py) */
 /* What ap_lookup found (the Artists page keeps it, 2 bits an artist): nothing known yet (no file), a photo under the name's own key, no photo (the marker), a photo under the lead artist's key. */
 enum { AP_UNKNOWN, AP_PHOTO, AP_NONE, AP_LEAD };
-/* The lead artist of "A feat. B": the first name m1_artist_split finds (patch/common.h; the separator table lives there, docs/modules/artists.md "Separators") into out (n bytes). 0: the field has no separator, it starts with one (" & B"), or the lead is too long. */
+/* The lead artist of "A feat. B": the first name m1_artist_split finds (patch/common.h; the separator table lives there, docs/modules/artist-split.md "Separators") into out (n bytes). 0: the field has no separator, it starts with one (" & B"), or the lead is too long. */
 int ap_lead(const char *name, char *out, unsigned n);
 /* The -44 (size AP_LIST) or -168 (AP_HEAD) file of the name's own key when it holds a picture (AP_PHOTO), else of the lead artist's key (AP_LEAD); url ("file://..." in 80 bytes) is set for those two. AP_NONE: the name's file is the empty
  * marker and the lead has no photo either (or none, or its marker); AP_UNKNOWN: a file is missing. Opens files: never from a paint. */

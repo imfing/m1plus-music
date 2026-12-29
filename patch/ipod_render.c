@@ -1,6 +1,5 @@
 /* A display model owns strings and (only while moving) cloned images, and renders directly into the Pod's
- * 320 x 480 RGBA8888 LVGL pixel buffer via ip_canvas. Paint never allocates. No borrowed library record survives a query.
- * MIT, Copyright (c) 2026 Xin. */
+ * 320 x 480 RGBA8888 LVGL pixel buffer via ip_canvas. Paint never allocates. No borrowed library record survives a query. */
 #include "stock.h"
 #include "offsets.inc"
 #include "ipod_render.h"
@@ -236,9 +235,7 @@ static struct command *append(int kind, const int *rect) {
     return c;
 }
 
-/* ---------------------------------------------------------------------------
- * Software RGBA8888 canvas drawing primitives (into ip_canvas->fb)
- */
+/* Software RGBA8888 canvas drawing primitives (into ip_canvas->fb) */
 static void fb_fill(const ip_canvas *cv, int x, int y, int w, int h, unsigned rgb) {
     int x0, y0, x1, y1, r, k;
     unsigned px;

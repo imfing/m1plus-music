@@ -1,4 +1,4 @@
-"""Podcasts drawn by LVGL (patch/lvpods.c over patch/lvgl/lvlist.c), the podcasts model and the AWTK page under it (docs/modules/lvgl.md "Podcasts")."""
+"""Podcasts drawn by LVGL (patch/lvpods.c over patch/lvgl/lvlist.c), the podcasts model and the AWTK page under it (docs/modules/lvgl.md)."""
 import json, os, re, struct
 from PIL import Image
 from harness import *   # noqa: F401,F403

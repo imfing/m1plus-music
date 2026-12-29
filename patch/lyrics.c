@@ -1,6 +1,4 @@
 /* M1+ Music lyrics hooks and shared LVGL lyrics math/wrapping helpers (docs/modules/lyrics.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

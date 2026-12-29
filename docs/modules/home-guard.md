@@ -28,16 +28,15 @@ Memory Playback. See [payload safety](safety.md).
       left;
    6. **arm**: a one-shot UI timer (5 s, `CLEAR_MS`) removes the marker and fsyncs the directory;
       with no timer the marker is removed at once;
-   7. **add the "M1+ Music" icon** to the grid (`hm_add_icon`; any failure adds nothing), register
-      a Home `EVT_WINDOW_TO_FOREGROUND` handler, run `fr_boot` (CJK cmap, [fonts](fonts.md)) and
-      `kp_seek_boot` (hold-to-seek, [keyspower](keyspower.md)), and run `hm_swap_player`: if Memory
-      Playback or Car Mode opened stock `playing_page` during `stock_home_init_trampoline` (when
-      `home_ready()` was still false) and playback is not AirPlay or DLNA, open standalone LVGL Now
-      Playing (`lvplay_open_page` / `lvplay_open_radio`) under the now-durable crash marker and close
-      stock `playing_page` (immediately if opened, else on `EVT_WINDOW_OPEN`). Finally, when the
-      setting is M1+ Music, hide the grid content (`app_gesture`: icon pages and bottom strip, after
-      the marker is durable) and schedule the first menu open (10 ms, `OPEN_FIRST_MS`; if Now Playing
-      is on top, `hm_open` yields until Back returns Home to the foreground).
+   7. if ready: **add the "M1+ Music" icon** to the grid (`hm_add_icon`; any failure adds nothing),
+      register a Home `EVT_WINDOW_TO_FOREGROUND` handler and run the boot-time setup (`fr_boot` CJK
+      forms, `kp_seek_boot`, `kp_home_boot`). `hm_swap_player` then replaces a stock `playing_page`
+      that Memory Playback or Car Mode opened during stock init (not AirPlay or DLNA) with LVGL Now
+      Playing, under the now-durable marker. When the setting is M1+ Music, the grid content is hidden
+      (after the marker is durable) and the first menu open is scheduled.
+
+`home_boot` first runs `vupage_boot`, `rd_icy_boot` and `xfade_boot`, before anything is armed: each
+clears a mark an earlier run left ([vu](vu.md), [radio](radio.md), [crossfade](crossfade.md)).
 
 Only one-shot UI-thread timers and plain file calls through demo's own GOT. No thread, no polling,
 nothing in paint or the main loop.
@@ -49,13 +48,10 @@ handler with `widget_on`, so the foreground path needs no second hook.
 
 ### The grid icon
 
-`hm_icon_cell` builds one cell exactly as stock's icon builder does, in the same order: a 154x118
-`view` with a 66x66 `image` (name `"99"`, style `home_m1plus_style`) and a 154x36 `label` "M1+
-Music". `hm_add_icon` takes the last page's first free slot, or makes a new page view and bumps
-`slide_indicator_set_max`. Anything unexpected (no `home_sview`, not a `slide_view`, more than 8
-pages, a last page with more than six cells) or a failed constructor adds nothing; a partial cell is
-destroyed. Stock's rebuild (Home customisation) drops the icon, so `hm_fg` re-adds it when `99` is
-not found.
+`hm_add_icon` builds one cell exactly as stock's icon builder does and puts it in the last page's first
+free slot, or a new page. Anything unexpected (no `home_sview`, not a `slide_view`, too many pages or
+cells) or a failed constructor adds nothing. Stock's rebuild (Home customisation) drops the icon, so
+`hm_fg` re-adds it.
 
 ## Guard guarantees and limits
 
@@ -85,43 +81,33 @@ Residual risks:
 | `/mnt/data/m1plus-bad` | the sticky note when a marker was found; removed by turning on **Boot to M1+ Music** |
 | `/mnt/data/m1plus-start` | the setting: `0` = Shanling, missing or anything else = M1+ Music (temp + `fsync` + `rename`) |
 | `/mnt/data/m1plus/home-menu` | the menu's items in order and the turned-off ones: [menu](menu.md) |
-| `/mnt/data/m1plus/home-recent-albums`, `/mnt/mmc/.m1plus/recently-played` | the Recently Played shelf: [recent](recent.md) |
-| `/mnt/data/m1plus/albums-view`, `coverflow-landscape`, `coverflow-volume-keys`, `coverflow-start` | page settings: [settings](settings.md) |
-| `/mnt/mmc/m1plus-log` | opt-in: if this empty file exists, events are appended to `/mnt/mmc/m1plus.log` (armed, boot ok, marker found, kill switch) |
+| `/mnt/mmc/m1plus-log` | opt-in: if this empty file exists, events are appended to `/mnt/mmc/m1plus.log` |
+
+Page settings files: [settings](settings.md).
 
 The setting is an own file, not `config.ini [M1PLUS]`: `write_int_config` rewrites the shared config
 the stock app parses at start-up, and a bad write there is a boot risk.
 
-`home-menu` is on the boot path (the menu is the Home screen at start-up), so `patch/menu.c` reads it
-with plain `open` / `read` of at most 25 bytes and never writes while reading. Format and validity
-rules: [menu](menu.md). A file that is missing, corrupt or duplicated gives the default list. Settings
-is never allowed after the `-` and Extras is a row the arrangement never hides, so Settings stays
-reachable from any file.
+`home-menu` is on the boot path (the menu is the Home screen at start-up), so it is read with one
+small plain `read` and never written while reading; a missing, corrupt or duplicated file gives the
+default list, and Settings stays reachable from any file ([menu](menu.md)).
 
 ## Window stack
 
-The pod menu is not the bottom window: stock code looks Home up by name (`home_page`; the "play from
-here" loops stop at it, `navigator_back_to_home` closes down to it), so the menu is opened with
-`window_open` above the stock Home. Home's `TO_FOREGROUND` is the single "we are home again" trigger:
-`hm_fg` only schedules a 10 ms timer; `hm_open` opens the menu iff the topmost visible normal window
-is the stock Home and it is opened, retrying every 50 ms up to 100 times while Home is not opened
-yet. Whatever else is on top (resumed Now Playing, the first-run guide, a library page, a dialog's
-owner) wins: nothing is opened, and when it closes Home comes to the foreground and `hm_fg` fires.
-The open is a one-shot timer, never inside the event, so no window opens while the manager is closing
-one.
+The menu is not the bottom window: stock code looks Home up by name (`home_page`; the "play from here"
+loops stop at it, `navigator_back_to_home` closes down to it), so the menu is opened with `window_open`
+above the stock Home. Home's `TO_FOREGROUND` is the single "we are home again" trigger: `hm_fg` only
+schedules a short timer, and `hm_open` opens the menu only if the topmost visible normal window is the
+opened stock Home (retrying while Home is not opened yet). Whatever else is on top wins. The open is a
+one-shot timer, never inside the event, so no window opens while the manager is closing one.
 
-| path | result |
-|---|---|
-| start-up | the hook schedules the first open: menu over Home (after Now Playing's resume, once closed) |
-| go-home idle callback (idle timeout, USB, search, keylock) and `navigator_back_to_home` | force-closes everything above Home (menu too); Home gets `TO_FOREGROUND`, so the menu reopens |
-| Back on the Home menu | no navbar, so no Back button; a hardware Back closes the menu and it reopens (a flash, no loop; the loop breaks via Settings > Developer > Open Shanling Home) |
-| Back from Now Playing / library pages opened from the menu | their `navigator_back` closes them; the menu is below and becomes top |
-| "Back to player", Shuffle's Now Playing | `window_manager_switch_to` restacks or opens `playing_page` above the menu; Back returns to it |
-| lock screen, power-off dialog cancel | a fullscreen window above, or a dialog closes; nothing changes |
-| "play from here" and jump-list loops | pop with `navigator_back` until `playing_page` or `home_page`. `playing_page` is in the stack only when Now Playing was opened before the album page; otherwise the loop can pop every pod page down to `home_page`, and `hm_fg` reopens the menu. The album page's Play and Shuffle run the same loop (`pod_open_player`, bounded to 16 pops). A change that adds a pod page to the stack must be checked against it |
-| Settings > Developer > Open Shanling Home | `grid = 1`, closes the menu, the Extras page (when Settings was opened from it) and the Settings page; `hm_fg` sees `grid` and schedules nothing |
-
-No close animations on the pod pages, and nothing in the payload loops on `navigator_back`.
+- The go-home idle callback and `navigator_back_to_home` force-close everything above Home, menu too;
+  `TO_FOREGROUND` then reopens it. A hardware Back on the menu closes it and it reopens (the loop
+  breaks through Settings > Developer > Open Shanling Home, which `hm_fg` honours).
+- "Play from here" and jump-list loops pop with `navigator_back` until `playing_page` or `home_page`, so
+  they can pop every payload page down to Home. A change that adds a page to the stack must be checked
+  against them.
+- No close animations on payload pages, and nothing in the payload loops on `navigator_back`.
 
 **The grid is never shown under the menu and never blank.** The grid content is hidden from
 `home_boot` on, the window under the menu is plain black, and every give-up (kill switch, no top

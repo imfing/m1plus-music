@@ -1,4 +1,4 @@
-/* The Add to Playlist picker drawn by LVGL (docs/modules/lvgl.md "Playlists"): the rows, marks and Done
+/* The Add to Playlist picker drawn by LVGL (docs/modules/lvgl.md): the rows, marks and Done
  * of patch/picker.c on patch/lvgl/lvlist.c's list. */
 #include "offsets.inc"
 #include "stock.h"

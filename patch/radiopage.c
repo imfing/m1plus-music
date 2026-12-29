@@ -1,6 +1,4 @@
 /* Internet Radio: shared rules and actions for the LVGL Radio page (patch/lvradio.c, docs/modules/radio.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

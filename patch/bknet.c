@@ -1,7 +1,5 @@
 /* LibriVox on the Internet Archive: the catalog (patch/bknet.h, docs/modules/audiobooks.md "LibriVox").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The pure parts come first: the query, the docs parser over pcjson.c's flat-record reader, and the files scanner, which reads the answer from a file chunk by chunk and keeps only the object it is in. The jobs follow
  * the podcast search and charts (patch/pcnet.c): the UI thread starts a worker in pcnet.c's one slot, the worker writes the record the page reads on its own timer and touches no widget.
  */
@@ -19,9 +17,7 @@
 #define BN_DEPTH 32 /* nesting the scanner follows; a deeper answer is malformed */
 #define BN_KEY 8 /* bytes of a depth-1 string kept to tell "result" */
 
-/* ---------------------------------------------------------------------------
- * The query
- */
+/* The query */
 static int bn_special(unsigned c) {
     return c < 0x20 || c == 0x7f || c == ' ' || c == '+' || c == '-' || c == '&' || c == '|' || c == '!' || c == '(' ||
            c == ')' || c == '{' || c == '}' || c == '[' || c == ']' || c == '^' || c == '"' || c == '~' || c == '*' ||
@@ -109,9 +105,7 @@ int bn_id_ok(const char *id) {
     return !(n == 1 && id[0] == '.') && !(n == 2 && id[0] == '.' && id[1] == '.');
 }
 
-/* ---------------------------------------------------------------------------
- * The answers
- */
+/* The answers */
 unsigned bn_secs(const char *text) {
     unsigned g[3] = {0, 0, 0}, ng = 0, digits;
     const char *s = text;
@@ -366,12 +360,10 @@ int bn_scan_files(const char *path, bn_part_t *out, int max, int *complete, int 
     return n;
 }
 
-/* ---------------------------------------------------------------------------
- * The jobs
+/* The jobs
  *
  * set 0 is the popular list, set 1 the last search; the rows of each are heap records made on first use and kept (6 KB each). A job writes n and the rows before it moves the state; the page reads only past
- * BN_S_QUERY. The popular answer stays for the session; the search is dropped by the next search.
- */
+ * BN_S_QUERY. The popular answer stays for the session; the search is dropped by the next search. */
 static struct {
     volatile int cstate, ccode, cur, jset, jquery, pstate, pcode;
     volatile unsigned gen;

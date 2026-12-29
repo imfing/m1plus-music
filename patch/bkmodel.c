@@ -1,9 +1,7 @@
 /* M1+ Music Audiobooks, the model: the books on the card, their parts in reading order, the progress by bytes, the MP4 memory guard.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The MP4 walk (bk_mp4_*) follows q2-pod's patch/chapters.c (mp4_samples, mp4_index_bytes, mp4_fits; MIT, DiamondBond): moov / trak / mdia / minf / stbl down to the
- * stsz / stz2 sample counts, 28 bytes a sample, MemAvailable less 16 MiB. Ours reads with open / read / lseek and refuses what q2-pod's breaks out of.
- * Nothing here runs by itself and nothing is hooked: the Audiobooks page (a later increment) calls it. docs/modules/audiobooks.md has the rules and the numbers.
+ * The MP4 walk (bk_mp4_*): moov / trak / mdia / minf / stbl down to the
+ * stsz / stz2 sample counts, 28 bytes a sample, MemAvailable less 16 MiB. It reads with open / read / lseek and refuses every malformed or truncated box.
+ * Nothing here runs by itself and nothing is hooked: the Audiobooks page calls it. docs/modules/audiobooks.md has the rules and the numbers.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -19,9 +17,7 @@ _Static_assert(sizeof(bk_part_t) == BK_PART_SIZE, "bk_part_t");
 #define BM_PATH 400
 #define BM_ROOT "/mnt/mmc"
 
-/* ---------------------------------------------------------------------------
- * Small helpers (the payload links no libc string functions of its own)
- */
+/* Small helpers (the payload links no libc string functions of its own) */
 static unsigned bm_len(const char *s) {
     unsigned n = 0;
     while (s[n]) ++n;
@@ -141,9 +137,7 @@ int bk_root(char *out) {
     return found;
 }
 
-/* ---------------------------------------------------------------------------
- * Natural order
- */
+/* Natural order */
 static int bm_key(int c) { return c == '/' ? 1 : bm_lc(c); }
 
 int bk_natcmp(const char *a, const char *b) {
@@ -176,9 +170,7 @@ int bk_natcmp(const char *a, const char *b) {
     return (unsigned char)*a == (unsigned char)*b ? 0 : (unsigned char)*a < (unsigned char)*b ? -1 : 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The files of a book
- */
+/* The files of a book */
 typedef void (*bm_visit_t)(void *ctx, const char *rel, const char *full, unsigned kb);
 
 /* The audio files directly in the folder root/dir and in its immediate subfolders (CD1, Disc 2), dot entries left out: one call each, rel is the path below the folder. Returns the count. */
@@ -339,9 +331,7 @@ int bk_scan_books(bk_book_t *out, int max) {
     return count;
 }
 
-/* ---------------------------------------------------------------------------
- * The parts
- */
+/* The parts */
 typedef struct {
     bk_part_t *out;
     int n, max;
@@ -388,9 +378,7 @@ int bk_load_parts(const bk_book_t *b, bk_part_t *out, int max) {
     return l.n;
 }
 
-/* ---------------------------------------------------------------------------
- * Progress by bytes
- */
+/* Progress by bytes */
 int bk_progress(const bk_part_t *parts, int n, unsigned *permille, int *current) {
     unsigned total = 0, done = 0, shift = 0, w, pos, len, pm,
              frac[BK_MAX_PARTS]; /* frac: a part in progress, in permille of itself */
@@ -440,9 +428,7 @@ int bk_progress(const bk_part_t *parts, int n, unsigned *permille, int *current)
     return BK_IN_PROGRESS;
 }
 
-/* ---------------------------------------------------------------------------
- * The MP4 memory guard
- */
+/* The MP4 memory guard */
 static unsigned long long bm_be(const unsigned char *p, int n) {
     unsigned long long v = 0;
     while (n--) v = v << 8 | *p++;

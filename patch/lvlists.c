@@ -1,6 +1,4 @@
-/* What the pages with a list drawn by LVGL share on the stock side (docs/modules/lvgl.md "Lists").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* What the pages with a list drawn by LVGL share on the stock side (docs/modules/lvgl.md).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -17,9 +15,7 @@
 
 enum { LVS_IDLE, LVS_SCANNING, LVS_BUILDING, LVS_DONE };
 
-/* ---------------------------------------------------------------------------
- * The pictures: a tile per item near the view, squared and rounded once.
- */
+/* The pictures: a tile per item near the view, squared and rounded once. */
 static unsigned *lvs_tile(const lvs_t *t, int i) { return t->tex + i * t->side * t->side; }
 
 void lvs_round(const lvs_t *t, unsigned *px) {
@@ -151,9 +147,7 @@ static int lvs_load(lvs_t *t, int first, int last, int keep, int keep_to) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The shared cover worker makes the files that are missing: a scan in steps, then a look every half second.
- */
+/* The shared cover worker makes the files that are missing: a scan in steps, then a look every half second. */
 int lvs_built(const lvs_t *t) { return t->build == LVS_DONE; }
 
 void lvs_build_stop(lvs_t *t) {
@@ -229,9 +223,7 @@ int lvs_log(const lvs_t *t, char *line, unsigned size) {
                     t->decodes ? t->decode_sum / t->decodes : 0, t->decode_max);
 }
 
-/* ---------------------------------------------------------------------------
- * Select mode.
- */
+/* Select mode. */
 void lvs_select(lvl_model *m, lvs_head *h, const m1_sel_t *s, int grips, int done) {
     if (s->nsel)
         m1_fmt(h->title, sizeof h->title, TR("%d Selected"), (int)s->nsel);
@@ -245,9 +237,7 @@ void lvs_select(lvl_model *m, lvs_head *h, const m1_sel_t *s, int grips, int don
     m->nav = &h->nav, m->nnav = 1, m->title_end = SG_SELALL_X;
 }
 
-/* ---------------------------------------------------------------------------
- * The pages over a list.
- */
+/* The pages over a list. */
 static int lvs_over __attribute__((section(".scratch")));
 
 int lvs_layers(int *did) {

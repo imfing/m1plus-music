@@ -1,6 +1,4 @@
 /* The multi-select every list page shares (patch/selmode.c, docs/modules/selmode.md): the marks bitset and its counts. The chrome is LVGL's.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

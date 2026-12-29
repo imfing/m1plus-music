@@ -1,6 +1,4 @@
-/* The 64-bit divisions LVGL's code calls (the payload links no compiler runtime).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* The 64-bit divisions LVGL's code calls (the payload links no compiler runtime). */
 
 typedef unsigned long long u64;
 

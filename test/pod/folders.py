@@ -168,7 +168,6 @@ def folder_machine(window=0x20001000, usb=False):
     return m
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def asset_tests(ctx):
     """1. The Folders page metadata, menu row, sort keys, icons and geometry constants."""
     expect = ctx.expect

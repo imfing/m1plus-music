@@ -1,7 +1,7 @@
-/* A streaming PNG decoder: chunks, inflate, unfilter, RGB (docs/modules/podcasts.md "Network and feeds").
+/* A streaming PNG decoder: chunks, inflate, unfilter, RGB (docs/modules/podcasts-data.md "Network and feeds").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). The inflate follows the shape of Mark Adler's puff.c (zlib licence): canonical Huffman codes decoded from the count of codes of each
- * length, one bit at a time; it is written afresh here, with the input pulled from the IDAT chunks of a stdio file and the output pushed byte by byte.
+ * The inflate: canonical Huffman codes decoded from the count of codes of each
+ * length, one bit at a time, with the input pulled from the IDAT chunks of a stdio file and the output pushed byte by byte.
  *
  * demo imports png_read_image (the whole image) but no png_read_row and no zlib, so this is the only way to a large PNG in bounded memory. The state is one calloc (about 40 kB: the 32 kB
  * window, the input buffer, two Huffman tables) plus two scanlines (at most 64 kB each, an 8192 px RGBA 16-bit row) and one RGB row (24 kB). Everything that comes from the file is bounds
@@ -41,9 +41,7 @@ static unsigned pp_be32(const unsigned char *b) {
     return (unsigned)b[0] << 24 | (unsigned)b[1] << 16 | (unsigned)b[2] << 8 | b[3];
 }
 
-/* ---------------------------------------------------------------------------
- * Input: the compressed bytes of the IDAT chunks, one after the other
- */
+/* Input: the compressed bytes of the IDAT chunks, one after the other */
 static int pp_fill(pp_t *p) {
     unsigned char h[8];
     unsigned n;
@@ -82,9 +80,7 @@ static int pp_bits(pp_t *p, unsigned n) { /* n <= 16 low bits first; -1 at the e
     return v;
 }
 
-/* ---------------------------------------------------------------------------
- * Huffman codes
- */
+/* Huffman codes */
 static int pp_build(huff_t *t, const unsigned char *lens, unsigned n) { /* nonzero: over-subscribed */
     unsigned short offs[16];
     unsigned i;
@@ -120,9 +116,7 @@ static int pp_sym(pp_t *p, const huff_t *t) { /* the next symbol, -1 for a bad c
     return sum >= 0 && sum < 288 ? t->symbols[sum] : -1;
 }
 
-/* ---------------------------------------------------------------------------
- * A scanline: unfilter, to RGB, to the caller
- */
+/* A scanline: unfilter, to RGB, to the caller */
 static unsigned pp_smp(const unsigned char *r, unsigned k, unsigned d) { /* sample k of a row (16 bit: both bytes) */
     if (d == 8) return r[k];
     if (d == 16) return (unsigned)r[2 * k] << 8 | r[2 * k + 1];
@@ -218,9 +212,7 @@ static int pp_put(pp_t *p, unsigned char b) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Inflate (RFC 1951)
- */
+/* Inflate (RFC 1951) */
 static const unsigned short pp_lbase[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
                                             31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
 static const unsigned char pp_lext[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
@@ -329,9 +321,7 @@ static int pp_inflate(pp_t *p) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The file
- */
+/* The file */
 void pp_free(pp_t *p) {
     if (!p) return;
     free(p->cur), free(p->prev), free(p->rgb), free(p);

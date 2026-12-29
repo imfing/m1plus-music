@@ -1,7 +1,5 @@
 /* The own Wi-Fi page's supplicant side: the control protocol, the escaped SSIDs, the security of a network and the split of the saved configuration (docs/modules/wifi.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Nothing here touches a widget or a stock page. The control protocol is wpa_ctrl's, the one the stock player's own client and wpa_cli speak: a datagram socket bound to a private
  * path under /tmp, connected to /var/run/wpa_supplicant/wlan0, one command and its reply. The supplicant prints an SSID with printf escapes (\xNN, \\, \" ...): wf_unescape turns the
  * text into the bytes, which the page shows as UTF-8 (wf_utf8) and sends back as hex (SET_NETWORK id ssid <hex>), so any name survives (the stock page sent the escaped text raw).

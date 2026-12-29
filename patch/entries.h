@@ -1,7 +1,5 @@
 /* Entry points of the pages and modules that have no header of their own: each function is declared here once, grouped by the
  * file that defines it. (Not pages.h: tools/pod.py generates a pages.h of that name into the build directory.)
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 #include "libsrc.h"
@@ -123,7 +121,7 @@ int ft_statx(int dirfd, const char *path, int flags, unsigned mask,
 /* patch/ipod.c */
 int ipod_open(void); /* the virtual iPod Classic, a fullscreen page with a touch click wheel */
 int books_open(void); /* patch/bkpage.c: the books in Audiobooks on the card and their parts */
-/* patch/lvbooks.c (docs/modules/lvgl.md "Audiobooks"): 0 up at the Library (key 0) or at that book, -1 not. */
+/* patch/lvbooks.c (docs/modules/lvgl.md): 0 up at the Library (key 0) or at that book, -1 not. */
 int lvbooks_open(unsigned key);
 int lvbooks_up(void);
 int books_goto(
@@ -434,11 +432,11 @@ void lsp_name(char *out, unsigned size, int kind, long first, int days);
 void lsp_dayname(char *out, unsigned size, long day);
 int lsp_art(void *win, const struct ls_rank *r, int k, const char *path, unsigned *out);
 
-/* patch/lvfolders.c (docs/modules/lvgl.md "Folders"): folders_open's and the pins' way to the LVGL page. */
+/* patch/lvfolders.c (docs/modules/lvgl.md): folders_open's and the pins' way to the LVGL page. */
 int lvfolders_open(const char *pin); /* at the root, or walked to the pinned path; -1: not open, nothing changed */
 int lvfolders_play_pin(int shuffle); /* 1: it is in front, at the pin, and has done it */
 void lvfolders_relisted(void); /* the stock folder deque was used: the level is read again */
-/* patch/lvpods.c (docs/modules/lvgl.md "Podcasts"). */
+/* patch/lvpods.c (docs/modules/lvgl.md). */
 int lvpods_open(unsigned show); /* at the shows, or at the show with that folder hash (a Home pin); -1: not open */
 void *lvpods_up(void); /* its window, NULL: not open */
 /* patch/lvalbums.c (docs/modules/lvgl.md): the library's Albums page. 0 once the page is up (or already open), -1 */

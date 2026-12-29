@@ -1,7 +1,4 @@
 /* The palette (patch/palette.c, docs/modules/accent.md): the colours the painter gets, mapped at run time over the same assets, by the background (Black or Light) and the accent.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). The approach, the flip and the image rules are q2-pod's Light Mode (its navigation.c ringnav_style_color / ringnav_image_add,
- * `ui_ink`).
  */
 #pragma once
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""out/preview/peqpage.png: the preset page (patch/peqpage.c, docs/modules/peq.md "Preset page"): a preset's graph, preamp and bands, the long one (a boost past 12 dB: the +18 scale, a skipped-lines
+"""out/preview/peqpage.png: the preset page (patch/peqpage.c, docs/modules/peq.md): a preset's graph, preamp and bands, the long one (a boost past 12 dB: the +18 scale, a skipped-lines
 note, a one-sided band; the Delete Preset card under the bands, in red) and a short one, and the Presets page whose rows open it. Drawn from a finished tree's own ui files, strings and font, the graph by tools/peq_graph.py (the model
 test/pod/peq.py checks the payload's bitmap against). Approximate (PIL, not AWTK).
 

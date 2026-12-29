@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview of the Lyrics idle display (patch/idlelyrics.c, docs/modules/idlelyrics.md), an own full-screen page over Now Playing. A header (cover, title, artist, no controls)
+"""Preview of the Lyrics idle display (patch/idlelyrics.c, docs/modules/bigcover.md), an own full-screen page over Now Playing. A header (cover, title, artist, no controls)
 over the synchronized lyrics, on the Now Playing cover tint with the lyrics scrim.
 
   preview_idlelyrics.py OUTDIR [--tree RAW_TREE_ROOT]

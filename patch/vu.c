@@ -1,7 +1,5 @@
 /* M1+ Music VU Meter Mode, the player's level tap (docs/modules/vu.md): measures a block without writing it and publishes
  * the levels as a ring of timed entries in VU_FILE.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Built with PEQ_PLAYER into hciplayer's payload (no .bss: the ring is in .data, one writer, the playback thread).
  */
 #include "vu.h"

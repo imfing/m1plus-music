@@ -283,7 +283,7 @@ def merge(stock, inter=None, shs=None, log=print, ranges=CJK_RANGES, regions=REG
     out = io.BytesIO(); f.save(out)
     return out.getvalue(), rep
 
-# ---- checks (pure Python: the stb_truetype view of the file) -------------------------------------
+# checks (pure Python: the stb_truetype view of the file)
 
 def cmap_subtable(d, record=None):
     """File offset of the format-4 subtable stb_truetype picks, or of encoding record (platform, encoding)

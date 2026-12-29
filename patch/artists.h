@@ -1,4 +1,4 @@
-/* The Artists page (patch/artists.c; docs/modules/artists.md). Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* The Artists page (patch/artists.c; docs/modules/artists.md). */
 #pragma once
 #include "azlist.h"
 #include "libsrc.h"

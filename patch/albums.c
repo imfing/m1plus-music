@@ -1,7 +1,5 @@
 /* M1+ Music Albums and the album page: the openers the other pages call, and an artist's photo and its recheck. The pages
  * are patch/lvalbums.c and patch/lvalbum.c (docs/modules/albums.md, album-page.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

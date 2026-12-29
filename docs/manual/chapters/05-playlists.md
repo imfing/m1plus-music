@@ -13,14 +13,14 @@ Tap **…** on the Playlists page to customize how playlists appear:
 - **Grid / List:** Switch between cover tiles and rows.
 - **Sort:** Order by **Title**, **Date Added**, **Last Played** or **Updated**. Tap the active sort order a second time to reverse it.
 
-> **Note:** Playlists created before timestamps were recorded count as older than newer ones and are ordered approximately by when their songs were added (empty playlists sort oldest). **Last Played** places never-played playlists at the bottom.
+> **Note:** Playlists created before timestamps were recorded count as older than newer ones and are ordered approximately by when their songs were added (empty playlists sort oldest). **Last Played** places never-played playlists at the bottom, and says so when none has been played yet.
 
 ## Create, import, export and delete
 
 Tap the **list-plus** button in the top bar of **Playlists** to create a new playlist, import or export playlist files, or delete playlists.
 
 - A brand-new playlist opens with an **Add Songs** row right away so you can populate it immediately.
-- When you choose **Add to Playlist** on any song, album, folder or selection, the sheet lists **New playlist**, **Favorites** and your playlists. A grey checkmark marks playlists that already contain every song you are adding; tapping a partially matching playlist adds only the missing songs and reports how many were added.
+- When you choose **Add to Playlist** on any song, album, folder or selection, the sheet lists **New playlist**, **Favorites** and your playlists. A grey checkmark marks playlists that already contain every song you are adding; tapping one says so and adds nothing. A partially matching playlist gets only the missing songs and reports how many were added.
 - Your **Favorites** list sits under **Extras → Favorites**. Tap **…** on a song and choose **Favorite** to add it (the same row reads **Undo Favorite** for a song that is already a favourite).
 
 ### Import and export playlist files

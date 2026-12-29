@@ -121,7 +121,6 @@ def centre_album(m):
 def sel_of(m): return state(m)[1] >> 16
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 def enter_tests(ctx):
     expect = ctx.expect
     m = machine()
@@ -557,7 +556,7 @@ def i18n_tests(ctx):
 
 
 def order_tests(ctx):
-    """The shared order, Start At and the shared position (docs/modules/ipod-coverflow.md "Order and start"): the shelf in the Albums page's order (the file the Cover Flow page's "..." card
+    """The shared order, Start At and the shared position (docs/modules/ipod-coverflow.md): the shelf in the Albums page's order (the file the Cover Flow page's "..." card
     changes too), opening where Settings > Library > Cover Flow > Start At says, and leaving its centre album where the Cover Flow page opens."""
     expect = ctx.expect
     START, POS = '/mnt/data/m1plus/coverflow-start', '/mnt/mmc/.m1plus/coverflow-position'

@@ -1,8 +1,6 @@
 /* The LVGL Folders page, stock side: the stock folder state's level as a list of one-line rows, its covers and what a tap,
- * a hold and the "..." card do (docs/modules/lvgl.md "Folders"). patch/lvgl/lvlist.c draws it, patch/folders.c has the
+ * a hold and the "..." card do (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it, patch/folders.c has the
  * level, its order and its plays.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  *
  * One window for every level: a tap is stock's folder_enter, Back folder_back, and the page is built again in place.
  */
@@ -67,9 +65,7 @@ static void *lvo_record(int rec) { return deque_at(lvo.l.list, (unsigned)rec); }
 static int lvo_type(int rec) { return I(lvo_record(rec), REC_TYPE); }
 static int lvo_sheet_type(int type) { return type == T_FILE || type == T_DIR; }
 
-/* ---------------------------------------------------------------------------
- * The model.
- */
+/* The model. */
 static const unsigned *lvo_cover(int row, int *state) {
     const unsigned *px;
     *state = LVL_ART_NONE;
@@ -206,9 +202,7 @@ static void lvo_select(int on) {
     lvl_redraw();
 }
 
-/* ---------------------------------------------------------------------------
- * Playing and the levels.
- */
+/* Playing and the levels. */
 static int lvo_start(int rec, int how, void (*open)(void *queue, int idx, int cls)) {
     if (!lvo_fresh() || (unsigned)rec >= lvo.l.count) return -1;
     return fol_play(&lvo.l, rec, how, open);
@@ -258,9 +252,7 @@ static void lvo_back(void) {
     lvh_back();
 }
 
-/* ---------------------------------------------------------------------------
- * The sheets (AWTK's, over LVGL's view) and the card.
- */
+/* The sheets (AWTK's, over LVGL's view) and the card. */
 static void lvo_add_one(int rec) {
     unsigned char *bits;
     int r;
@@ -498,9 +490,7 @@ static void lvo_front(void) {
         lvl_redraw();
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 /* Below the root the stock state is in a folder: the edge pull, which closes the whole window, is refused there. */
 static lvh_park_mode lvo_park(void) { return fol_root() ? LVH_PARK_READY : LVH_PARK_INTERNAL; }
 

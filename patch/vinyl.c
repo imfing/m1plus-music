@@ -1,20 +1,16 @@
-/* M1+ Music Vinyl: a fullscreen turntable Now Playing page (portrait).
+/* M1+ Music Vinyl: a fullscreen turntable Now Playing page (portrait; docs/modules/vinyl.md). One LVGL host page (patch/lvhost.c,
+ * patch/lvgl/lvpix.c): this file composes a 320 x 480 RGBA frame and four text labels over it. No stock hook, nothing at boot.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * docs/modules/vinyl.md has the design. The page is ui/m1plus_vinyl.bin (tools/pod_ui.py build_vinyl_page): a fullscreen window (320 x 480, the stock status bar is not drawn)
- * holding one view vinyl_view (the whole window: the touch target, painted by this file in its own EVT_AFTER_PAINT) and the text as ordinary labels over it (the title, the artist, the times, the status line). Like the Tape page (patch/tape.c) it has no hook, no widget per thing drawn, one page-scoped
- * timer set in place with timer_modify, and nothing at boot.
- *
- *   picture   a 320 x 480 RGBA frame this file owns, composed from tools/vinyl_art.py's layers: vinyl_base (the plinth, the record with its static grooves and sheen,
- *             the keys at rest), the label (the playing track's cover reduced to 152 px, or vinyl_label) turned about the record's centre, vinyl_lid (the white rim, the
- *             spindle: they do not turn), the arm's shadow and the arm (one sprite each, turned about the pivot, bilinear, the arm premultiplied), vinyl_cap. Only what
- *             changed is composed again and invalidated: the label's square while it turns, the arm's old and new boxes when it moves, a key's cell.
+ *   picture   composed from tools/vinyl_art.py's layers: vinyl_base (the plinth, the record with its static grooves and sheen, the keys at rest),
+ *             the label (the playing track's cover reduced to 152 px, or vinyl_label) turned about the record's centre, vinyl_lid (the white rim,
+ *             the spindle: they do not turn), the arm's shadow and the arm (one sprite each, turned about the pivot, bilinear, the arm
+ *             premultiplied), vinyl_cap. Only what changed is composed again and invalidated: the label's square while it turns, the arm's old and
+ *             new boxes when it moves, a key's cell.
  *   record    the label turns at 33 1/3 rpm while playing, speeding up and slowing down over VN_SPINUP_MS / VN_SPINDOWN_MS; paused it stands still.
- *   arm       on the groove while playing (the outer groove at the start of the track to the inner one at its end: vn_groove), parked straight down beside the record
- *             otherwise; a change of more than a degree (play, pause, a new track) swings it there over a few ticks.
- *   touch     taps only: the chevron closes, the keys play / pause and skip (the stock functions the Now Playing buttons call), a tap on the record plays / pauses. The
- *             page registers pointer DOWN, UP and ABORT only: no MOVE, no grab, so the window manager's own touch hook (the pull-down from the top edge) sees every drag.
+ *   arm       on the groove while playing (the outer groove at the start of the track to the inner one at its end: vn_groove), parked straight down
+ *             beside the record otherwise; a change of more than a degree (play, pause, a new track) swings it there over a few ticks.
+ *   touch     taps only: the chevron closes, the keys play / pause and skip (the stock functions the Now Playing buttons call), a tap on the record
+ *             plays / pauses (closes, when Now Playing's idle timer opened the page).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -77,9 +73,7 @@ static struct {
     int idle; /* opened by Now Playing's timer (vinyl_open_idle): a tap on the record closes the page; cleared with the rest at destroy */
 } vn __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * Fixed point
- */
+/* Fixed point */
 static int vn_q(unsigned t) { /* sin of t (1/16 degree, 0 .. 1440) x 16384 */
     unsigned i = t >> 4;
     return i >= 90 ? vn_sin_t[90] : vn_sin_t[i] + (((vn_sin_t[i + 1] - vn_sin_t[i]) * (int)(t & 15)) >> 4);
@@ -103,7 +97,7 @@ __attribute__((noinline)) int vn_groove_at(int pos, int len) {
 
 #define VN_HOT \
     static inline \
-        __attribute__((always_inline)) /* the per-pixel helpers: -Oz would call each (docs/modules/vinyl.md "Cost") */
+        __attribute__((always_inline)) /* the per-pixel helpers: -Oz would call each (docs/modules/vinyl.md) */
 
 VN_HOT unsigned vn_lerp(unsigned p, unsigned q, unsigned f) { /* p to q by f / 256, the four bytes */
     unsigned g = 256 - f;
@@ -158,10 +152,8 @@ VN_HOT unsigned vn_label(const unsigned *src, int px, int py) {
     return 0xff000000u | vn_lerp(vn_lerp(r[0], r[1], ax), vn_lerp(r[VN_LAB_PX], r[VN_LAB_PX + 1], ax), ay);
 }
 
-/* ---------------------------------------------------------------------------
- * Pictures
- */
-/* The pictures a plinth theme changes, in the order base, lid, arm, armsh, cap, keys (tools/vinyl_art.py tname: Graphite's keep their names), and the page asset of each theme. */
+/* Pictures */
+/* The pictures a plinth theme changes, in the order base, lid, arm, armsh, cap, keys (tools/vinyl_art.py tname: Graphite's keep their names). */
 static const char *const vn_names[VN_THEMES][6] = {
     {"vinyl_base", "vinyl_lid", "vinyl_arm", "vinyl_armsh", "vinyl_cap", "vinyl_keys"},
     {"vinyl_base_white", "vinyl_lid_white", "vinyl_arm_white", "vinyl_armsh_white", "vinyl_cap_white",
@@ -234,9 +226,7 @@ static void vn_free(void) {
         if (*b[i]) bitmap_destroy(*b[i]), *b[i] = (void *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * Composing: what changed is drawn again into the frame and its rectangle marked to invalidate
- */
+/* Composing: what changed is drawn again into the frame and its rectangle marked to invalidate */
 static void vn_dirty(int x0, int y0, int x1, int y1) {
     if (vn.dx1 <= vn.dx0)
         vn.dx0 = x0, vn.dy0 = y0, vn.dx1 = x1, vn.dy1 = y1;
@@ -481,9 +471,7 @@ static void vn_key(int k) {
     if (keys) bitmap_unlock_buffer(vn.keys);
 }
 
-/* ---------------------------------------------------------------------------
- * What the page shows: the player, the cover, the status bar and the clock, looked at on the timer
- */
+/* What the page shows: the player, the cover, the status bar and the clock, looked at on the timer */
 static int vn_volume(void) { /* the status bar's label_volume text, read only (never set) */
     void *bar = *(void **)SYSTEM_BAR, *lab = bar ? widget_lookup(bar, "label_volume", 1) : (void *)0;
     char buf[16];
@@ -647,9 +635,7 @@ static int vn_update(int force) {
     return vn_flush();
 }
 
-/* ---------------------------------------------------------------------------
- * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
- */
+/* LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c) */
 static void vn_release(void) { /* the touch is over (or never was): a key held is let go */
     int was = vn.pressed;
     vn.touch = 0, vn.down = K_NONE, vn.pressed = K_NONE;
@@ -737,14 +723,12 @@ static void vn_end(void) {
     memset(&vn, 0, sizeof vn);
 }
 
-/* ---------------------------------------------------------------------------
- * The record's colour (Settings > Now Playing > Record: 0 Black, 1 Cover; docs/modules/vinyl.md "Record colours"). Black is the installed base as it is. Cover is composed into the page's own
+/* The record's colour (Settings > Now Playing > Record: 0 Black, 1 Cover; docs/modules/vinyl.md "Record colours"). Black is the installed base as it is. Cover is composed into the page's own
  * copy of the base (vn.base is a copy m1_asset_rgba made: never the image manager's bitmap) when the page opens and on each track change, so every look reads that base exactly as it reads the black
  * one and costs the same. vinyl_rec holds the record map t in its red channel (0 where the base stays); the colour is five stops (r, g, b) at t = 0, 118, 190, 235, 255 made into a 256 entry
  * table by vn_ramp. Inside the rim a pixel is the table's colour (opaque); a pixel of the rim (the disc's coverage under 1) is the installed base's (kept at the first recolour: vr.rim) plus the colour's difference from the black record's
  * rim (VN_REC_K) by the coverage: the base already holds the plinth and the record's shadow there (whatever the theme), so the picture carries none of it. tools/vinyl_art.py ramp_table,
- * rec_in_map and test/pod/vinyl.py rec_base are the same arithmetic.
- */
+ * rec_in_map and test/pod/vinyl.py rec_base are the same arithmetic. */
 #define VN_RIM_MAX 1536 /* the map's rim pixels (1020 measured; test/pod/vinyl.py checks the margin) */
 
 static struct {
@@ -984,9 +968,7 @@ static const lvh_page vn_page = {
     .data = (void *)0,
 };
 
-/* ---------------------------------------------------------------------------
- * Open: the More dialog's Vinyl Mode row. 0 once the page is up (or already open); -1 when it could not open (nothing is left of it).
- */
+/* Open: the More sheet's Vinyl Mode row. 0 once the page is up (or already open); -1 when it could not open (nothing is left of it). */
 int vinyl_open(void) {
     vn_want_idle = 0;
     return lvh_open_fullscreen(&vn_page);

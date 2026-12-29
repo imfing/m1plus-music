@@ -1,8 +1,6 @@
 /* The menu of the pages drawn by LVGL: a Liquid Glass card under the navbar's "...", or a floating glass sheet from
- * the foot of the screen, over a scrim (docs/modules/lvgl.md "Menus"). A page of the stock side gives the rows and gets
+ * the foot of the screen, over a scrim (docs/modules/lvgl.md). A page of the stock side gives the rows and gets
  * the one that was taken.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  *
  * Both panels share the mini player bar's inset geometry and blurred frosted glass material (lv_draw_blur + gradient
  * tint + specular 1 px rim). When a grid cell is long-pressed, lvm_head() adds a compact header row at the top of the
@@ -82,9 +80,7 @@ static int sheet_y(void) { return LVU_H - SHEET_GAP - mnu.h; } /* where it stand
 static int cur_n(void) { return mnu.pages > 1 && mnu.page ? mnu.n2 : mnu.n; }
 static const lvl_choice *cur_rows(void) { return mnu.pages > 1 && mnu.page ? mnu.row2 : mnu.row; }
 
-/* ---------------------------------------------------------------------------
- * The motion.
- */
+/* The motion. */
 static void set_scrim(void *o, int32_t v) {
     mnu.scrim_opa = v;
     lv_obj_invalidate(o);
@@ -228,9 +224,7 @@ static void dismiss(void) { /* closed without a choice: a list has nothing to do
     if (alert || mnu.ask == LVM_ROW) lvu_ask(mnu.ask, LVM_NONE);
 }
 
-/* ---------------------------------------------------------------------------
- * Liquid Glass panel rendering and touch handling.
- */
+/* Liquid Glass panel rendering and touch handling. */
 static int alert_by0(void) {
     if (!mnu.has_head) return ALERT_PAD;
     return ALERT_TOP_PAD + 24 + (mnu.head_sub[0] ? 24 : 0) + 16;
@@ -475,9 +469,7 @@ static void on_scrim(lv_event_t *e) {
     if (c == LV_EVENT_CLICKED && mnu.up) dismiss();
 }
 
-/* ---------------------------------------------------------------------------
- * The rows: made as the menu opens.
- */
+/* The rows: made as the menu opens. */
 static lv_obj_t *fill(lv_obj_t *parent, int x, int y, int w, int h, int opa) {
     lv_obj_t *o = lvu_box(parent, x, y, w, h);
     lv_obj_set_style_bg_color(o, lvu_rgb(lvu_pal.text), 0);

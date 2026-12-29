@@ -1,6 +1,4 @@
 /* One UTF-8 encoder for the payload (no dependencies: the pure parsers include it too).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

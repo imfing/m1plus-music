@@ -1,4 +1,4 @@
-"""The Extras page drawn by LVGL (patch/lvextras.c), opened from LVGL Home (docs/modules/lvgl.md "Extras")."""
+"""The Extras page drawn by LVGL (patch/lvextras.c), opened from LVGL Home (docs/modules/lvgl.md)."""
 from harness import *   # noqa: F401,F403
 import pod_i18n, pod_pages as P
 VH = sibling('lvhome')

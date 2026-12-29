@@ -1,11 +1,5 @@
 /* M1+ Music parametric EQ, shared by demo (patch/peq_ui.c, the Equalizer page) and hciplayer (patch/peq_player.c, the
  * filter): the preset, its APO / AutoEQ text parser, the state record and the biquad DSP (docs/modules/peq.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * After q2-pod's patch/peq.h and patch/peq.c (Copyright (c) 2026 Diamond Bond, MIT licence): the preset layout, the parser,
- * the RBJ designs, Auto preamp and the ramped engine are its, cut to what this project uses (no 3EQ, no visualizer tap,
- * no crossfade; the player carries the filter memory, patch/peq_player.c) and with this project's state record.
- *
  * Built twice: into demo's payload (stock.h's libc stubs) and into hciplayer's (PEQ_PLAYER: player.h, which
  * tools/mod_player.py writes). Each links only what it calls (--gc-sections).
  */

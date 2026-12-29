@@ -3,9 +3,7 @@
  *   Cache, Settings Files, Scrobbling, Card Script, and Shuffle pages inside one LVGL window with
  *   an internal navigation stack (push/pop with slide animation & left-edge swipe back) and
  *   re-entrant rooted opens for Status Bar Volume / Control Center tiles.
- *   patch/lvgl/lvcard.c draws and animates the UI.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *   patch/lvgl/lvcard.c draws and animates the UI. */
 #include "offsets.inc"
 #include "stock.h"
 #include "acts.h"
@@ -141,9 +139,7 @@ static const char *lvs_tr(const char *s, unsigned char lit) {
     return lit ? s : TR(s);
 }
 
-/* ---------------------------------------------------------------------------
- * Live sliders (Brightness, Volume, Max Volume, Boot Volume, Balance, Crossfade)
- */
+/* Live sliders (Brightness, Volume, Max Volume, Boot Volume, Balance, Crossfade) */
 int lvset_brightness(int v, int save) {
     if (v < 0) v = 0;
     if (v > 100) v = 100;
@@ -212,9 +208,7 @@ static void lvs_balance_set(int v, int save) {
     reset_poweroptions_timer(1, 1, 1);
 }
 
-/* ---------------------------------------------------------------------------
- * Wi-Fi Transfer lifecycle
- */
+/* Wi-Fi Transfer lifecycle */
 static void lvs_wt_refresh(void) {
     char url[64], text[80];
     wt_url_text(url, sizeof url);
@@ -245,9 +239,7 @@ static void lvs_wt_stop(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Page enter / exit side effects (identical to patch/m1plus.c open_page)
- */
+/* Page enter / exit side effects (identical to patch/m1plus.c open_page) */
 static void lvs_enter_page(int p) {
     lvs_s.maxvol_clamped = 0;
     if (p == POD_FILES_PAGE) setfiles_open();
@@ -270,9 +262,7 @@ static void lvs_leave_page(int p) {
     lvs_s.maxvol_clamped = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Dynamic item builder from POD_LVSET_PAGES[cur]
- */
+/* Dynamic item builder from POD_LVSET_PAGES[cur] */
 static void lvs_item(int i, lvc_item *out) {
     int p = lvs_cur_page();
     const lvset_desc_page *dp;
@@ -529,9 +519,7 @@ static void lvs_pop(void) {
     lvc_reload(&lvs_s.m, lvs_s.stack[lvs_s.sp - 1].off, -1);
 }
 
-/* ---------------------------------------------------------------------------
- * Hardware key handler (Volume keys on Volume page; media key filter on Wi-Fi Transfer)
- */
+/* Hardware key handler (Volume keys on Volume page; media key filter on Wi-Fi Transfer) */
 static int lvs_on_key(void *ctx, void *e) {
     int p = lvs_cur_page(), key;
     if (ctx != lvs_s.win || !e) return RET_OK;
@@ -549,9 +537,7 @@ static int lvs_on_key(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * lvh_page callbacks
- */
+/* lvh_page callbacks */
 static int lvs_begin(void *win) {
     int p = lvs_want_page;
     lvs_want_page = -1;
@@ -783,9 +769,7 @@ static const lvh_page lvset_page = {
     .player = 1,
 };
 
-/* ---------------------------------------------------------------------------
- * Public API
- */
+/* Public API */
 int lvset_handles(int page_index) {
     return page_index >= 0 && page_index < POD_PAGE_COUNT && POD_LVSET_PAGES[page_index].supported != 0;
 }

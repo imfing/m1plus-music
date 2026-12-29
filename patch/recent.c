@@ -1,8 +1,6 @@
 /* M1+ Music Recently Played: the albums played last, recorded by the payload, and a shelf of their covers at the foot of the Home instance
  * of the menu (docs/modules/recent.md): the Albums grid's cells (patch/grid.c) for the six albums the file keeps, 2 x 1..3.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * No stock function is hooked. LVGL Home (patch/lvhome.c, patch/lvgl/lvhom.c) draws the shelf from recent_home and recent_home_pic; everything here
  * runs from the Home window's events and one page-scoped timer, started by recent_start.
  *
@@ -72,9 +70,7 @@ static struct {
     unsigned id[SH_TILES]; /* the identity of the album each tile was made for */
 } rc __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * The file
- */
+/* The file */
 static int rc_bad(unsigned char c) { return c < 0x20 || c == 0x7f; }
 
 static int rc_hex(unsigned c) {
@@ -263,9 +259,7 @@ int recent_note(void *t) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The setting (Settings > Home Screen > Recent Albums): the file holds "0" for off, anything else or no file is on.
- */
+/* The setting (Settings > Home Screen > Recent Albums): the file holds "0" for off, anything else or no file is on. */
 int recent_setting(void) { return set_read(SHELF_FILE, '1') != '0'; }
 
 int recent_toggle(void) {
@@ -273,9 +267,7 @@ int recent_toggle(void) {
     return home_write_atomic(SHELF_FILE, next ? "1\n" : "0\n") == 0 ? next : -1;
 }
 
-/* ---------------------------------------------------------------------------
- * Tiles (the grid's, patch/grid.c: cell i shows entry i)
- */
+/* Tiles (the grid's, patch/grid.c: cell i shows entry i) */
 static const ent_t *rc_ent(unsigned key) {
     unsigned i;
     for (i = 0; key && i < rc.n; ++i)
@@ -331,9 +323,7 @@ static int rc_next(void) {
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * The timer: a one-shot after start, then one tile per tick until none is left
- */
+/* The timer: a one-shot after start, then one tile per tick until none is left */
 static void rc_unarm(void) { m1_timer_stop(&rc.timer); }
 
 /* The one thing the timer does: the next waiting tile's cover. 1 while another waits. */
@@ -402,9 +392,7 @@ static void rc_kick(void) {
     rc.timer = rc.warm ? timer_add(rc_tick, (void *)0, RC_TICK_MS) : timer_add(rc_first, (void *)0, RC_FIRST_MS);
 }
 
-/* ---------------------------------------------------------------------------
- * The shelf as the list and the switch say
- */
+/* The shelf as the list and the switch say */
 static void rc_apply(void) {
     int want = rc.on && rc.n > 0;
     rc_tiles();
@@ -506,9 +494,7 @@ int recent_rekey(void *albums, unsigned *rows) {
     return n;
 }
 
-/* ---------------------------------------------------------------------------
- * The window's events
- */
+/* The window's events */
 static void rc_stop(void) {
     rc_unarm();
     grid_free(&rc.g);
@@ -550,9 +536,7 @@ static int rc_on_foreground(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * Home drawn by LVGL (patch/lvhome.c)
- */
+/* Home drawn by LVGL (patch/lvhome.c) */
 void recent_home(lve_model *m) {
     int i;
     m->albums_head = TR("Recently Played");

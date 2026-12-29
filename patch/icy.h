@@ -1,8 +1,6 @@
 /* M1+ Music Radio: the ICY stream metadata record hciplayer's read-only tap publishes and demo reads
  * (docs/modules/radio.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Built into hciplayer's payload (PEQ_PLAYER: player.h, which tools/mod_player.py writes; patch/icy.c publishes on
  * every ICY metadata packet from MPlayer's HTTP and FFmpeg's HTTPS paths); demo (stock.h) only includes the file's
  * path and layout, to mark and read it.

@@ -3,7 +3,7 @@
 **Sources:** `patch/libload.c`, `patch/covercache.c` (`cc_class_copy`), `patch/dailymix.c` (`dm_ph_copy`).
 Every local list (Songs, Albums, Artists, Most Played, Recently Played, Favourites, a playlist's
 or an album's songs) is read by stock's `loadLocalClassList(cls)`. Payload hook 29
-([payload](payload.md)) removes the copies that function made, and the pages no longer keep a
+([payload](payload.md)) removes the copies that function made, and the pages do not keep a
 second copy of a list they have just read.
 
 ## Stock
@@ -17,22 +17,19 @@ all sit in the heap together.
 
 ## The hook
 
-- **`ll_load`** replaces the prologue. For a local class whose destination is the show list
-  (`LCL_LOCAL`: `0xf001`..`0xf00a`, `0xff01`, `0xff02`, `0xff09`, `0xff10`..`0xff14`; proven by the two jump tables, pinned as `LCL_TABLES`) it clears `*pdeq_showlist`
-  first, then runs stock's function through `stock_loadclass_trampoline`. Stock clears that list in
-  the tail anyway, so only the moment of the free moves. Playlists and online classes are not
-  cleared early.
-- **`ll_assign`** replaces the tail's `deque_assign` call. It exchanges the two `deque_t` structs
-  (`lib_deque_swap`): the destination owns the query's rows and the row deque is the empty one
-  stock clears next. No record is copied.
-- `lib_deque_swap` repeats libcstl's `deque_swap` (pinned by offset and SHA-256, `CSTL_SWAP`):
-  it swaps the 0x14c bytes and fixes the iterators' container pointers. It refuses, changing
-  nothing, unless both deques point at themselves. The library function is not called, because it
-  compares the lists first and demo does not import it.
+- **`ll_load`** replaces the prologue. For a local class whose destination is the show list (`LCL_LOCAL`,
+  proven by the two jump tables pinned as `LCL_TABLES`) it clears `*pdeq_showlist` first, then runs
+  stock's function. Stock clears that list in the tail anyway, so only the moment of the free moves.
+  Playlists and online classes are not cleared early.
+- **`ll_assign`** replaces the tail's `deque_assign`: it exchanges the two `deque_t` structs
+  (`lib_deque_swap`), so no record is copied.
+- `lib_deque_swap` repeats libcstl's `deque_swap` (pinned by offset and SHA-256, `CSTL_SWAP`) and refuses,
+  changing nothing, unless both deques point at themselves. The library function compares the lists first
+  and demo does not import it.
 - Stock runs unchanged with `/mnt/mmc/m1plus-off` and whenever the exchange refuses.
-- Boot-reachable (`tools/reach.py`), bounded: no allocation, thread, timer or file.
+- Boot-reachable, bounded: no allocation, thread, timer or file.
 
-For a local list of N records read over M old ones, peak records fall from `max(M + N, 2N)` to N.
+For N records read over M old ones, peak records fall from `max(M + N, 2N)` to N.
 
 ## Pages
 

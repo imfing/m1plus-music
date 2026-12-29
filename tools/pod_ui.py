@@ -6,7 +6,7 @@ repack --allow-added lists them). Each page is a window with a stock-styled navi
 Back, Now Playing) over a column of touch-friendly row buttons; the hello page shows a label
 instead. Row widget names are pod_row0, pod_row1, ... so patch/m1plus.c can bind them by name.
 
-Layout follows q2-pod's iPod menu (docs/ipod.md) adapted to 320x480 touch, inside the 450 px a
+Layout: the iPod menu adapted to 320x480 touch, inside the 450 px a
 normal window gets under the 30 px status bar: a 50 px navbar over a stock-structured scrolling
 list of 52 px rows (400 px visible, so seven and a half rows show and the rest scroll into view).
 Cover Flow's page has its own layout.
@@ -511,7 +511,7 @@ def discover_find():
 def build_podcasts_page(page):
     """The Podcasts page (patch/podcasts.c, docs/modules/podcasts.md): the Albums list mode's structure (a stock list holding the one content view the payload paints) under the
     plain navbar (Back, title, Now Playing). The payload paints the levels in view_grid; label_status is its empty-state hint (two lines); the hidden labels are the text styles.
-    The Show level is tinted from the cover as the album page is (docs/modules/album-page.md "Artwork and shared tint"): the window's colour is set by the payload and img_ah_tint, the gradient
+    The Show level is tinted from the cover as the album page is (docs/modules/album-page.md): the window's colour is set by the payload and img_ah_tint, the gradient
     over it, is shown; so the list, its scroll view and the content view are transparent (on every level: over the black window they look as before)."""
     root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
     styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
@@ -698,7 +698,7 @@ PQD_H = PQD_HEAD + len(PQD_KEYS) * PQD_ROW_H
 
 
 def peq_dialog():
-    """(scrim, card): the band page's unsaved-changes dialog (patch/peqband.c, docs/modules/peq.md "Preset editing"), the Podcasts refresh dialog's pieces (podcasts_dialog): a full-client dim scrim that takes every touch (a tap on it is Cancel) and a
+    """(scrim, card): the band page's unsaved-changes dialog (patch/peqband.c, docs/modules/peq.md), the Podcasts refresh dialog's pieces (podcasts_dialog): a full-client dim scrim that takes every touch (a tap on it is Cancel) and a
     centred card in the Playlists menu's glass (pq_glass, patch3_x) with the title "Save Changes?" (pq_title, 20 px white), the preset's name (pq_name, 16 px grey, the payload sets it) and PQD_ROW_H button rows (pq_item<k>: PQD_KEYS, 18 px white
     centred, the menu rows' 13 % white hairline above each and 6 % white pressed). Hidden AND insensitive until the payload shows them."""
     scrim = modal_scrim('pq_scrim')
@@ -744,7 +744,7 @@ BK_FIELD_RGB, BK_GRAB_RGB, BK_DIM_RGB = RAISED_RGB, '#6E6E73', '#5A5A5E'
 
 
 def band_keypad():
-    """(scrim, card): the band page's number keypad (patch/peqband.c, docs/modules/peq.md "Preset editing", mockup 10c): the dim scrim (a tap on it is Cancel) and a bottom sheet in the track rows' menu's glass
+    """(scrim, card): the band page's number keypad (patch/peqband.c, docs/modules/peq.md, mockup 10c): the dim scrim (a tap on it is Cancel) and a bottom sheet in the track rows' menu's glass
     (bk_glass, BK_H high, top corners rounded) with a grabber, Cancel / the field's title / Done, a grey "Range ..." line, the value field (bk_val right aligned, bk_caret, bk_unit; the payload places the three by the unit's width) and
     the keys: 1-9, a wide 0, "." and, in the right column, backspace, the sign (Gain only) and the Hz / kHz key (Frequency only; the payload sets the texts of those two keys). Neutral greys, no accent. Hidden AND insensitive until the payload shows them."""
     scrim = modal_scrim('bk_scrim')
@@ -815,7 +815,7 @@ def band_keypad():
 
 
 def build_peqpage_page(page):
-    """The preset page (patch/peqpage.c, docs/modules/peq.md "Preset page", "Preset editing"): a cards page (build_cards_page, page.layout). pod_graph is the graph card, pod_row0 the preamp row (pod_value0), pod_row1 .. the band
+    """The preset page (patch/peqpage.c, docs/modules/peq.md): a cards page (build_cards_page, page.layout). pod_graph is the graph card, pod_row0 the preamp row (pod_value0), pod_row1 .. the band
     rows (pod_label<i> the frequency, pod_value<i> the gain, pod_sub<i> the grey line, a chevron: a tap opens the band page); the band rows and the note (pod_note0) start hidden and insensitive.
     The Delete Preset row (pod_row<PEQP_ROWS + 1>) and Rename Preset above it (pod_row<PEQP_ROWS + 2>) are always shown: one card with a touch each (patch/peqpage.c)."""
     root = build_cards_page(page)
@@ -826,7 +826,7 @@ def build_peqpage_page(page):
 
 
 def build_peqband_page(page):
-    """The band page (patch/peqband.c, docs/modules/peq.md "Preset editing"): a cards page (build_cards_page, page.layout) whose navbar is the glass capsule [Previous band | Next band | Now Playing] (btn_bprev, btn_bnext); the title is the payload's ("Band 4"). The unsaved-changes dialog (peq_dialog) is last, above the list and the navbar."""
+    """The band page (patch/peqband.c, docs/modules/peq.md): a cards page (build_cards_page, page.layout) whose navbar is the glass capsule [Previous band | Next band | Now Playing] (btn_bprev, btn_bnext); the title is the payload's ("Band 4"). The unsaved-changes dialog (peq_dialog) is last, above the list and the navbar."""
     root = build_cards_page(page)
     nb = root.children[0]
     nb.children[0].w = NAV_CF_X - NAV_TITLE_X
@@ -857,7 +857,7 @@ def build_peq_page(page):
 
 
 def build_peqlib_page(page):
-    """The Presets page (patch/peqlib.c, docs/modules/peq.md "Presets page"): a cards page (build_cards_page, page.layout). pod_row0 is the Download from AutoEq row; the two section
+    """The Presets page (patch/peqlib.c, docs/modules/peq.md): a cards page (build_cards_page, page.layout). pod_row0 is the Download from AutoEq row; the two section
     headers (pod_sec0 AutoEq, pod_sec1 On Card) and the file rows (pod_row1 .. pod_row<2 * PQ_ROWS>: pod_label<i> the name, pod_sub<i> the grey line, a chevron) start hidden and insensitive,
     and the payload shows what the card has, with its pieces and hairlines."""
     root = build_cards_page(page)
@@ -1743,7 +1743,7 @@ def build_tape_page(page):
     return root
 
 
-# The idle lyrics page (patch/idlelyrics.c, docs/modules/idlelyrics.md; the numbers are patch/offsets.inc IL_*): a fullscreen window (320 x 480, no status bar) in the Now Playing tone (the payload sets
+# The idle lyrics page (patch/idlelyrics.c, docs/modules/bigcover.md; the numbers are patch/offsets.inc IL_*): a fullscreen window (320 x 480, no status bar) in the Now Playing tone (the payload sets
 # its colour) with the cover tint and the lyrics scrim over it (np_tint_idle, np_scrim_idle: insensitive images), then il_view, the touch target over the whole window (transparent; the payload paints the
 # rounded cover in its own EVT_AFTER_PAINT), the title and the artist (hscroll_labels that end in an ellipsis and never scroll, as the mini bar's), il_lyrics (the engine's box: a scroll_view of the
 # lyrics, LY_W x IL_BOX_H) and the hint (20 px #AAAAAA, hidden and insensitive until the track has no lyrics). The window takes Now Playing's theme (styles/playing_page.bin) for the lyric label styles
@@ -2049,7 +2049,7 @@ def build_menucfg_page(page):
     return root
 
 
-# The rows of an Edit-mode look (docs/modules/selmode.md, "Reorder"): the select mark at the left (`selected` / `unselect`, SG_MARK px, in the SG_SEL_COL column), the glyph and the label moved SG_SEL_COL right
+# The rows of an Edit-mode look (docs/modules/selmode.md): the select mark at the left (`selected` / `unselect`, SG_MARK px, in the SG_SEL_COL column), the glyph and the label moved SG_SEL_COL right
 # (tools/mod_icons.py apply_pod_rows), and, with `handle`, the reorder handle at SG_HANDLE_CX (sg_cfghandle, the grey #8E8E93 twin of sg_handle; its touch zone is SG_HANDLE_X .. + SG_HANDLE_W, which the
 # payload tests, the image itself is a picture). pod_dim is a hidden black veil over the glyph and the label (alpha #71: white ink reads #8E8E93): the payload shows it on a row that is off. A row takes
 # the whole tap.
@@ -3629,7 +3629,7 @@ def build_wifiinfo_page(page):
     return root
 
 
-# One paired device's page (patch/btpage.c bd_open, docs/modules/bluetooth.md "The device page"): the info page's cards, pieces and gaps. Connect / Disconnect (one centred row), Headset Volume with its two round keys
+# One paired device's page (patch/btpage.c bd_open, docs/modules/bluetooth.md): the info page's cards, pieces and gaps. Connect / Disconnect (one centred row), Headset Volume with its two round keys
 # (only while the device is the connected one and the volume can be set), Forget This Device (one centred row), the card gaps between them; the payload shows, hides and moves them (display order again). The navbar's
 # title is the device's name, and the whole name goes above the cards when the title is cut (the same two lines as the Wi-Fi info page).
 BD_KEY_PX, BD_KEY_GAP, BD_KEY_PAD = (38, 34), 10, 4   # a key's pill (the images pod_ic_btvol_*), the gap between the two, the touch area's room around the pill's width

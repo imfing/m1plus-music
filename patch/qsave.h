@@ -1,8 +1,6 @@
-/* M1+ Music Persisted Queue (patch/qsave.c, docs/modules/queue.md "Persisted queue"):
+/* M1+ Music Persisted Queue (patch/qsave.c, docs/modules/queue-restore.md):
  * keeps the active local play queue and position on the card across restarts, Auto-Shutdown,
  * Standby and reboots.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

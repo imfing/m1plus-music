@@ -1,114 +1,56 @@
 # Continue Playing: Next Albums
 
-**Sources:** `patch/nextalbum.c` / `nextalbum.h` (prefix `na_`), `patch/lvalbum.c`,
-`lvalbums.c`, `coverflow.c`, `shuffle.c`, `m1plus.c`, `setfiles.c`, `tools/pod.py` (`NEXTALBUM_SITE`,
-`NEXTALBUM_PINS`), `tools/pod_pages.py`, `pod_i18n.py`, `mod_icons.py` (`skip-forward`).
-Settings > Playback > **Continue Playing** is a value row (Off by default, or Albums) that opens a
-picker with **Off** and **Next Albums** and the hint "Plays the next album in the order of Albums,
-the artist or Cover Flow". When a List play queue started from an album ends, the next album plays,
-in the order of the page that album was opened from. The row shows "Albums" rather than "Next
-Albums", so label plus value fit the 216 px between the label and the value's right edge in all 13
-languages.
+**Sources:** `patch/nextalbum.c` (prefix `na_`), callers `patch/lvalbum.c`, `lvalbums.c`, `coverflow.c`,
+`shuffle.c`; `tools/pod.py` (`NEXTALBUM_SITE`, `NEXTALBUM_PINS`).
 
-Two parts: the order an album was opened from, kept in memory, and the end of the queue (hook 26,
-`na_end`).
+Settings > Playback > **Continue Playing**: Off (default) or Next Albums. When a List play queue started from an
+album ends, the next album plays, in the order of the page it was opened from. The order is kept in memory and the
+queue's end is hook 26. The row's value reads "Albums" because "Next Albums" does not fit in every language.
 
 ## Setting
 
-`/mnt/data/m1plus/playback-next-album`: `1` is Next Albums; missing or anything else is Off.
-`na_setting` reads it and `na_set(mode)` saves it with `home_write_atomic`. A mode that is not
-offered or a failed save changes nothing. Turning Off drops the active source.
-
-- `ACT_NEXTALBUM` 90 is the value row on the Settings root after EQ (`VK_NA`, `NEXTALBUM_PAGE`),
-  glyph `skip-forward`. `ACT_NASET` 91 are the picker rows.
-- The file is in `SETTING_FILES`, so Settings Files and Reset All Settings list and delete it.
-- Off, or while `/mnt/mmc/m1plus-off` exists, nothing is recorded or allocated.
+`/mnt/data/m1plus/playback-next-album`: `1` on, else off (`na_setting`, `na_set`; atomic). It is in
+`SETTING_FILES`, so Reset All Settings covers it. Turning Off drops the source; Off or the kill switch records and
+allocates nothing.
 
 ## The order
 
-A source is one reference-counted block: `n` album keys (`cc_album_key`, in shown order, at most
-`CC_CMAP_MAX` 4096), the `scope` (`CLASS_ARTISTS` / `CLASS_COMPOSERS`, 0 for the library), a deep
-copy of the artist row (NULL for the library), `own` (the album the page was opened on) and `cur`
-(the album now playing). Three slots hold it, so nothing frees what plays: `pending` (the note),
-`page` (the open album page's order) and `active` (the playing queue's source). A failed allocation
-leaves no source.
+A source is a reference-counted block: the album keys as shown (at most `CC_CMAP_MAX`), the artist / composer scope
+and the current album. It passes through three slots (pending, open page, active queue), so nothing frees what
+plays:
 
-| step | caller | effect |
-|---|---|---|
-| note | the Albums page (library and scoped, grid and list) and Cover Flow call `na_note_albums(...)` before `cc_open_album` | keys of the shown order; the All Songs card and Unknown Album (`REC_ID` -1) left out; replaces the previous note |
-| drop | same callers, after `cc_open_album` | `na_note_drop` frees a note that no page took |
-| take | the album page once its tracks are read: `na_page_open(key)` | the note becomes the page's order when the opened key is in it. Its end calls `na_page_close` |
-| arm | `lvt_start` (Play, Shuffle, a track row) brackets `so_play` with `na_arm()` / `na_disarm()` | arm makes the page's order the active source; disarm restores the previous one if no load happened |
-| load | `sh_load_playlist` (hook 14) calls `na_on_load()` first | armed: the source is kept. Not armed (Songs, playlist, folder, Daily Mix, podcast, radio, DLNA, boot resume, Pod, playmore): the active source is dropped |
+- The Albums page (library or artist / composer) and Cover Flow note their shown order (`na_note_albums`; All
+  Songs and Unknown Album left out).
+- The album page takes it (`na_page_open`); Play, Shuffle and row taps arm it around the load (`na_arm` /
+  `na_disarm`).
+- `na_on_load`, called from hook 14 (`sh_load_playlist`), drops the source for any queue load that is not armed.
+- The Queue's Clear, or removing its last row, drops it ([queue](queue.md#clear)). Other edits keep it.
 
-The Queue page drops the active source with `na_drop_source` (UI thread, outside the payload lock)
-when Clear succeeded or Remove took the last Up Next row, so the queue ends at the playing song
-([queue](queue.md) "Clear"). It does nothing while armed. Moves, Play Next, Play After and a Remove
-that leaves rows keep it.
+Other starts (Recently Added, Search, Look up Album, Songs, playlists, folders, Daily Mix, podcasts, DLNA, radio,
+Pod mode) are not sources. There is no wrap at the end.
 
-`na_next_key(cur, &out)` returns the key after `cur` in the active order; 0 at the end (no wrap),
-for a key not in the order, or with no source.
-
-Sources are the Albums page (library), an artist's or composer's albums, and Cover Flow. Recently
-Added, Search, Look up album, the Songs page, playlists, folders, Daily Mix, podcasts, DLNA, radio
-and Pod mode are not sources: they stop at the end of the queue as stock does.
-
-## Constraints
-
-- The armed flag works because `lvt_start` to `mclLoadPlayList` runs on the UI thread inside one
-  call (`so_play_with` destroys its queue after `open()` returns).
-- No lock: the flags are single bytes touched on the UI thread. A DLNA or refresh load on another
-  thread can drop the source, which is right because it is a different queue.
-- Only repeat off (stock mode 0) and the Shuffle flag off may continue.
+No lock: the flags are single bytes touched on the UI thread, and arm to `mclLoadPlayList` runs in one call. A
+DLNA load on another thread drops the source, which is right.
 
 ## The hook
 
-Hook 26, `na_end` ([payload](payload.md)). `mclNextSong` is stock's Next: `mclAutoChange` calls it
-with `a0` = 1 when a song ends, `next_music` / `change_music` with 0 for the Next key. In List play
-it plays pos + 1 if `pos < size - 1`. At the end it falls through to the folder-callback check,
-`mclStop` and `{mcl-orderstop}` (or restarts the same song for a manual Next).
+Hook 26, `na_end` ([payload](payload.md)). `mclNextSong` is stock's Next (auto-advance and the Next key); at the
+end of List play it stops. The two words of that branch jump to `pod_na_site`; on 1 it re-runs the end test, which
+now finds a longer queue, else stock's words run. `$a1` is live there (Folder Skip uses it), so the stub keeps it
+in `$s0`. `NEXTALBUM_PINS` fail the build on a mismatch. Not boot-reachable but on the idle path, so work is
+bounded ([safety](safety.md)).
 
-The two words at the end branch become `j pod_na_site; nop` (`NEXTALBUM_SITE`). The stub calls
-`na_end()`. On 1 it jumps back to the end test, which now finds a longer queue and plays pos + 1
-for both `a0` values. Otherwise it re-executes the two words and resumes: stock's end exactly.
-`$a1` is live at the site (the Folder Skip branch passes it to `deque_at`), so the stub keeps it in
-`$s0` across the C call. `NEXTALBUM_PINS` fail the build on a different binary. The site is not
-reachable at boot (`tools/reach.py`) but is on the idle path, so work is bounded and any refusal
-leaves stock's end ([safety](safety.md)).
+`na_end` continues only with the setting on, no kill switch, a source, no DLNA (`dmr_serverflag`, whose threads
+also reach `mclNextSong`), Shuffle off, stock mode 0, the position at the last row and a next key; else it changes
+nothing.
 
-`na_end` continues only when all hold, in this order. Each failure returns 0, changes nothing and
-shows no toast:
-
-1. setting on and no kill switch;
-2. a source exists;
-3. DLNA's `dmr_serverflag` is not 1 (DLNA's threads also reach `mclNextSong`);
-4. Shuffle flag off and `mclGetPlayMode()` is 0;
-5. the playing position is the last of a non-empty queue;
-6. `na_next_key(na_cur())` has a next key.
-
-Then:
-
-1. **The album's name:** the albums of the source's list go into `*PDEQ_TOOLS_TMP` (no show list):
-   the library through `toolsQueryDbTable` with the Albums list's statement (the Library filter
-   applies), an artist's or composer's page through the stock getters `loadAlbumList` runs
-   (`getAlbumByAlbumArtist`, `getAlbumByArtist`, `getAlbumByComposer`; the Unknown Artist row passes
-   no name). The row whose
-   `cc_album_key` is the next key gives the name, copied to a 256 byte buffer.
-2. **The tracks:** the album page's own getter (`getMusicByAlbum`, `getMusicByAlbumAndAlbumSonger` /
-   `AndSonger`, `getMusicByAlbumAndComposer`), so the order and the SQL are the page's by
-   construction. Neither query touches `*pdeq_showlist` or the browsing record. The getters'
-   prologues and the choosing words are pinned.
-3. **Append:** `upnext_add(rows, 1)` at the end of the queue. Only `UPNEXT_ADDED` counts; any other
-   answer (full, missing file, no memory, a stream play type, Radio, DLNA) is "not appended".
-   `pod_queue_insert` stamps `REC_CLASS` from the playing row. On success `na_set_cur(next key)`,
-   so the chain goes A, B, C.
-
-`na_end` holds no lock. The payload mutex is taken once, inside the insert, after both queries.
+- The album's name comes from the source's own list query, and its tracks from the album page's own getter, so
+  order and SQL are the page's (getter prologues are pinned). Neither touches `*pdeq_showlist` or browsing state.
+- Rows are appended with `upnext_add(rows, 1)`; only `UPNEXT_ADDED` counts, then the chain moves on (A, B, C).
+- `na_end` holds no lock; the insert takes the payload mutex once, after the queries.
 
 ## Limits
 
-- There is a gap between albums; it is not gapless.
-- The source is memory only: lost on reboot (the resume plays the saved queue as stock does) and
-  dropped by any other queue load.
-- Up Next and the Queue page show the appended album once its first song plays; Previous goes
-  back into the old album.
+- A gap between albums: not gapless.
+- The source is lost on reboot and on any other queue load.
+- The appended album appears in Up Next once its first song plays; Previous goes back into the old album.

@@ -1,6 +1,4 @@
 /* M1+ Music listening history: the local songs' listens, one file a local calendar month on the card (patch/listens.c, docs/modules/listens.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

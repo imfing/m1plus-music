@@ -1,4 +1,4 @@
-"""Artist photos (patch/artistphoto.c, cc_build_add_artist in patch/covercache.c; docs/modules/artists.md "Artist photos"): the pictures a user keeps beside the music (artist.jpg, folder.jpg) are
+"""Artist photos (patch/artistphoto.c, cc_build_add_artist in patch/covercache.c; docs/modules/artist-photos.md): the pictures a user keeps beside the music (artist.jpg, folder.jpg) are
 found by walking up from each album's track folder, judged by the purity check on a snapshot of the library's albums, and cached at 168 and 44 px in /mnt/mmc/.m1plus/artists with an empty -44 file
 for "no photo". The compiled payload runs under Unicorn on the cover test's card machine."""
 import struct

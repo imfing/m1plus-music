@@ -1,8 +1,6 @@
 /* M1+ Music Radio, the player's read-only ICY metadata tap (docs/modules/radio.md): intercepts MPlayer's native HTTP
  * ICY log call (0x4bfb80 -> mp_msg) and FFmpeg lavf's HTTPS ICY store call (0x50379c -> av_opt_set), copies the raw
  * packet into ICY_FILE when demo has marked it wanted, and always forwards to the stock function unchanged.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Built with PEQ_PLAYER into hciplayer's payload (stateless: no .data or .bss).
  */
 #include "icy.h"

@@ -193,7 +193,6 @@ def seed(m, path, kind, rows, flags=0):
         m.put(path[:-10] + 'albcov.idx', acov_file(rows))
 
 
-# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def conf(ctx):
     expect = ctx.expect
     m = machine(conf=False)
@@ -268,7 +267,7 @@ def conf(ctx):
            'Sign Out removes the conf and the cache, keeps the manifest, and moves the generation')
     expect(call(m, 'sba_conf_clear') == 0, 'Sign Out twice is fine')
 
-    # the pull request's old files go once
+    # the old navidrome.* files go once
     m = machine()
     old = '/mnt/mmc/.m1plus/'
     for n in ('navidrome.index', 'navidrome.index.tmp', 'navidrome.dsd.tmp', 'navidrome-view'): m.put(old + n, b'x')
@@ -1120,7 +1119,6 @@ def trial(ctx):
     expect(call(m, 'sba_trial_state', ida, 0) == ST['NONE'], 'a cancelled trial is dropped')
 
 
-# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # Phase 2, the background fill (patch/sbapi.c "Phase 2")
 def bg_lib(counts=(100, 100, 30), **routes):
     """A scripted library: albums a0.. with counts[i] songs each, search3 serving them interleaved (so no album is contiguous) in pages of 100, getAlbum serving one album in disc / track order.

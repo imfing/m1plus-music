@@ -105,7 +105,7 @@ def pod_coverflow(c):
     return P.frame(c.s, th, K.screen(c.s, th, frame), 240).convert('RGB')
 
 
-# ---- Equalizer ----------------------------------------------------------------------------------------------------------
+# Equalizer
 
 def eq_shot(scene):
     """The page itself (preview_lvpeq.py), in a process of its own as the emulator's module state needs."""
@@ -119,7 +119,7 @@ def eq_shot(scene):
     return draw
 
 
-# ---- Podcasts and Audiobooks --------------------------------------------------------------------------------------------
+# Podcasts and Audiobooks
 # (key, show, author, days since its refresh)
 PODCASTS = [('radiolab', 'Radiolab', 'WNYC Studios', 0), ('99pi', '99% Invisible', 'Roman Mars', 0), ('hardcore', 'Hardcore History', 'Dan Carlin', 0), ('planetmoney', 'Planet Money', 'NPR', 0),
             ('sysk', 'Stuff You Should Know', 'iHeartPodcasts', 0), ('tal', 'This American Life', 'This American Life', 2), ('freak', 'Freakonomics Radio', 'Freakonomics', 3)]

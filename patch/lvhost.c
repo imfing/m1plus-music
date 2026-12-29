@@ -1,8 +1,6 @@
 /* The stock side of the pages drawn by LVGL: the window, the bitmap LVGL draws in, the timer, the touches, the glyphs,
  * the theme images, the clock and the log (docs/modules/lvgl.md). A page's own file gives the rest (lvh_page).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * One view (lv_view) covers the window: it takes the touches and paints the bitmap. One page timer drives LVGL; nothing
  * runs while the screen is off or another window is on top. LVGL's callbacks only ask for an action (lvu_ask): the stock
  * call is made here, after LVGL has returned. LVGL's state is one for the payload: a page that another opens over keeps its
@@ -40,7 +38,7 @@
 #define LVH_NAP_SLOP 10
 
 /* The panel, read beside AWTK (stock's reader takes no EVIOCGRAB): tslib's dejitter averages four samples and its pthres
- * drops the first one, which the driver reports with pressure 1 and 0 in one frame (docs/modules/lvgl.md "Touch"). */
+ * drops the first one, which the driver reports with pressure 1 and 0 in one frame (docs/modules/lvgl.md). */
 #define LVH_PANEL "/dev/input/event3"
 #define LVH_NONBLOCK 0x80 /* O_NONBLOCK on MIPS */
 #define LVH_SCLOCKID 0x800445a0u /* EVIOCSCLOCKID: this descriptor's times are CLOCK_MONOTONIC, less lvh.skew */
@@ -194,9 +192,7 @@ static unsigned lvh_over_size(void) {
     return a + b + c + d;
 }
 
-/* ---------------------------------------------------------------------------
- * The glyphs of the UI's own font, and the theme's images.
- */
+/* The glyphs of the UI's own font, and the theme's images. */
 /* Asked for each time, never kept: a language or theme change frees every font object (0x67b4dc), and the page in front
  * goes on until an idle closes it. LVGL keeps the glyphs, so only a new one comes here. */
 static void *lvh_font(void) {
@@ -356,9 +352,7 @@ static const lvu_pic *lvh_pic(const char *name) {
     return out;
 }
 
-/* ---------------------------------------------------------------------------
- * The finger, from the panel itself.
- */
+/* The finger, from the panel itself. */
 static int lvh_near(const int *p) { /* the contact is a tap still */
     return m1_abs(p[0] - lvh.nap.x) < LVH_NAP_SLOP && m1_abs(p[1] - lvh.nap.y) < LVH_NAP_SLOP;
 }
@@ -497,9 +491,7 @@ static void lvh_async(int on) {
     close(fd);
 }
 
-/* ---------------------------------------------------------------------------
- * What the pages with a cover's colour share.
- */
+/* What the pages with a cover's colour share. */
 unsigned lvh_rgb(unsigned bgr) { return (bgr & 255) << 16 | (bgr & 0xff00) | (bgr >> 16 & 255); }
 
 static unsigned lvh_ink(unsigned rgb) {
@@ -785,9 +777,7 @@ const unsigned *lvh_pixels(void *bitmap) { /* (a heap block: the same address at
     return px;
 }
 
-/* ---------------------------------------------------------------------------
- * The log: one block a visit, appended to the card (m1_save would replace the visits before).
- */
+/* The log: one block a visit, appended to the card (m1_save would replace the visits before). */
 static unsigned lvh_avg(unsigned sum, unsigned n) { return n ? sum / n : 0; }
 
 static void lvh_log(void) {
@@ -998,9 +988,7 @@ static void lvh_paint_fade(void *canvas) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * One page over another: the upper one slides in from the right and away again, the lower one goes a third of that way.
- */
+/* One page over another: the upper one slides in from the right and away again, the lower one goes a third of that way. */
 static void lvh_slide(int on, int from) {
     lvh_fade_end();
     lvh.slide.on = on, lvh.slide.from = lvh.slide.at = from, lvh.slide.t0 = 0, lvh.slide.vert = 0;
@@ -1258,9 +1246,7 @@ static void lvh_pulled(int kind, int x, int y, unsigned ms) {
         lvh.slide.from = at; /* the tick leaves the page */
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static void lvh_retime(unsigned ms) {
     if (lvh.timer && lvh.period != ms) timer_modify(lvh.timer, lvh.period = ms);
 }

@@ -1,7 +1,5 @@
 /* The LVGL album page: the header, the tracks and the cover's way out of the Albums page and back
- * (docs/modules/lvgl.md "Album page"). patch/lvalbum.c is the stock side.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
+ * (docs/modules/lvgl.md). patch/lvalbum.c is the stock side.
  *
  * One LVGL object, `root`, covers the screen and draws the page: its colour, the tracks in view, the header, the cover.
  * How far it is open is one number, det.p, that a spring takes to 1 or to 0: the colour, the texts and the cover's place
@@ -64,9 +62,7 @@ static unsigned ink(unsigned rgb, float a) { return rgb | (unsigned)(255 - (int)
 static int light_tint(void) { return lvu_host.light && det.m->top != 0xFFFFFF; }
 static unsigned sub_col(void) { return light_tint() ? LVU_NP_SUB : lvu_pal.text2; }
 
-/* ---------------------------------------------------------------------------
- * The layout, by the numbers of the stock-drawn album page (patch/offsets.inc AH_*, AB_*).
- */
+/* The layout, by the numbers of the stock-drawn album page (patch/offsets.inc AH_*, AB_*). */
 static int hdr_h(void) { return AH_HDR_H + det.two; }
 static int row_y(int i) {
     if (i < det.m->count) return hdr_h() + i * AB_ROW_H + det.m->track[i].disc * AB_DISC_H;
@@ -120,9 +116,7 @@ static int beat_box(lv_area_t *a) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing.
- */
+/* Drawing. */
 /* The page's colour on the rows above `h`: down to AH_TINT_ROWS a gradient. */
 static void put_ground(lv_layer_t *l, int h, int opa) {
     lv_draw_rect_dsc_t d;
@@ -349,9 +343,7 @@ static void on_draw(lv_layer_t *l) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The finger.
- */
+/* The finger. */
 static void light(int on) {
     if (on == det.lit) return;
     det.lit = on;
@@ -458,9 +450,7 @@ static void on_nav_tap(int ask) {
         lvu_ask(ask, 0);
 }
 
-/* ---------------------------------------------------------------------------
- * Opening and closing.
- */
+/* Opening and closing. */
 void lvd_build(void) {
     static const lvu_nav nav[3] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
                                    {NAV_VIEW_X, NAV_VIEW_W, LVD_MORE, "pod_nav_more", "pod_nav_more_down"},

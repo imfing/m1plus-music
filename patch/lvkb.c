@@ -1,7 +1,5 @@
 /* The LVGL keyboard, stock-side bridge (patch/lvgl/lvkb.c, docs/modules/lvgl.md): reads keyboard settings, persists
  * the last language layer, and wraps stock's Google Pinyin engine for the LVGL keyboard's Chinese layer.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -161,9 +159,7 @@ void lvkb_config(lvk_cfg *c, const char *hint, const char *go_word, int max, uns
     c->py.save_layer = lkb_save_layer;
 }
 
-/* ---------------------------------------------------------------------------
- * Reusable single-field LVGL text-prompt page (lvc_view + LVC_FIELD + lvk_cfg).
- */
+/* Reusable single-field LVGL text-prompt page (lvc_view + LVC_FIELD + lvk_cfg). */
 typedef struct {
     const char *title, *hint, *initial, *done_word;
     int max_len;

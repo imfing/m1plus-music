@@ -1,7 +1,5 @@
 /* The LVGL on-screen iOS QWERTY / AZERTY / Pinyin keyboard (docs/modules/lvgl.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
- *
  * Geometry matches patch/keyboard.h and tools/pod_keyboard.py (iPhone OS 1 proportions on 320 px width):
  *   pad      180 px high at the screen's foot, sliding smoothly on show/hide
  *   keys     26 char keys + shift/sym, delete, 123/ABC, optional language key, space, action key; gap touches resolve to
@@ -180,9 +178,7 @@ static void set_page(int page) {
     kb.nkeys = k;
 }
 
-/* ---------------------------------------------------------------------------
- * Field text windowing and measurement.
- */
+/* Field text windowing and measurement. */
 static int field_span(unsigned a, unsigned b, int more, char *out, unsigned cap) {
     unsigned k = 0, i, j, l;
     if (a && k + 3 < cap) out[k++] = (char)0xe2, out[k++] = (char)0x80, out[k++] = (char)0xa6;
@@ -247,9 +243,7 @@ static void buf_insert_fit(const char *s) {
     buf_put(s, c);
 }
 
-/* ---------------------------------------------------------------------------
- * Chinese Pinyin layer (via lvk_cfg.py stock callbacks).
- */
+/* Chinese Pinyin layer (via lvk_cfg.py stock callbacks). */
 static void zh_clear(void) {
     kb.ncand = kb.pool_n = kb.sx = 0;
     kb.cand_off[0] = 0;
@@ -413,9 +407,7 @@ static void zh_tap(int k) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Accents, trackpad, key actions.
- */
+/* Accents, trackpad, key actions. */
 static const char *variants_of(int id) {
     unsigned i;
     char c;
@@ -625,9 +617,7 @@ static int nearest_key(int px, int py) {
     return best;
 }
 
-/* ---------------------------------------------------------------------------
- * Public API: lifecycle, step, touch, draw.
- */
+/* Public API: lifecycle, step, touch, draw. */
 void lvkb_init(const lvk_cfg *cfg) {
     lv_memzero(&kb, sizeof kb);
     kb.cfg = *cfg;
@@ -793,9 +783,7 @@ int lvkb_touch(int kind, int x, int y, int fx, int fy, int fw, int fh, int text_
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing.
- */
+/* Drawing. */
 void lvkb_draw_field(lv_layer_t *l, int x, int y, int w, int h, int text_x, int text_w, int caret_y) {
     char shown[384];
     const lv_image_dsc_t *mag = text_x >= 28 ? lvu_pic_of("qk_mag") : NULL, *clr = lvu_pic_of("qk_clear");

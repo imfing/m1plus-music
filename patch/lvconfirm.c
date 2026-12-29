@@ -1,7 +1,5 @@
 /* Shared Liquid Glass confirmation dialog (payload hook 57 on dialog_confirminfo_dialog_init @ 0x4732fc).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Replaces stock's confirminfo_dialog with a concentric Liquid Glass alert matching the LVGL UI (280 px wide, 30 px
  * outer corners concentric with two 40 px pill buttons inset 10 px, left-aligned text, Light / Dark / Tinted palettes,
  * soft drop shadow, smooth fade-in, solid primary / destructive red right pill and translucent secondary left pill).

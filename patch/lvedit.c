@@ -9,9 +9,7 @@
  *     "Up to 8 controls", drag-to-reorder shown tiles, Restore Defaults, atomic write to PULLDOWN_FILE.
  *   - Choose Folders (Update Library > Choose Folders): reads /mnt/mmc directories matching patch/lupick.c, left circle
  *     toggles selection, tapping a folder with subfolders (chevron) enters it, Select All / Deselect All, Scan pill
- *     triggers stock's scanmusic_dialog.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *     triggers stock's scanmusic_dialog. */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"
@@ -35,9 +33,7 @@ static const lvu_nav lve_edit_nav[3] = {
     {260, 60, LVL_PLAYER, "ah_nav_play", "ah_nav_play_down"},
 };
 
-/* ===========================================================================
- * Shared MENU_FILE parser / writer (matches patch/menu.c mn_load / mn_save)
- */
+/* Shared MENU_FILE parser / writer (matches patch/menu.c mn_load / mn_save) */
 static const unsigned char lve_ex_order[POD_MENU_ITEMS] = POD_EXTRAS_ORDER;
 static const unsigned char lve_ex_group[POD_MENU_ITEMS] = POD_EXTRAS_GROUP;
 
@@ -112,9 +108,7 @@ static int lve_has_id(const unsigned char *arr, unsigned n, unsigned id) {
     return 0;
 }
 
-/* ===========================================================================
- * 1. Settings > Home Screen > Main Menu
- */
+/* 1. Settings > Home Screen > Main Menu */
 static struct {
     void *win;
     lvl_model m;
@@ -297,9 +291,7 @@ int lvedit_mainmenu_open(void) {
     return lvh_open(&page);
 }
 
-/* ===========================================================================
- * 2. Settings > Home Screen > Extras
- */
+/* 2. Settings > Home Screen > Extras */
 static struct {
     void *win;
     lvl_model m;
@@ -454,9 +446,7 @@ int lvedit_extras_open(void) {
     return lvh_open(&page);
 }
 
-/* ===========================================================================
- * 3. Settings > Home Screen > Sections
- */
+/* 3. Settings > Home Screen > Sections */
 #define LVE_SC_DAILY 0
 #define LVE_SC_SHELF 1
 #define LVE_SC_WEEK 2
@@ -640,9 +630,7 @@ int lvedit_sections_open(void) {
     return lvh_open(&page);
 }
 
-/* ===========================================================================
- * 4. Settings > Appearance > Control Center (matches patch/pulldown.c)
- */
+/* 4. Settings > Appearance > Control Center (matches patch/pulldown.c) */
 static const char *const lve_pd_names[PD_N] = {
     "Wi-Fi",    "Bluetooth", "Button Lock", "Gain",    "USB Mode", "Output",   "Playback",   "System",    "Sleep Timer",
     "Settings", "Equalizer", "Power Off",   "AirPlay", "DLNA",     "Transfer", "Screenshot", "Dark Mode",
@@ -852,9 +840,7 @@ int lvedit_pulldown_open(void) {
     return lvh_open(&page);
 }
 
-/* ===========================================================================
- * 5. Update Library > Choose Folders (matches patch/lupick.c)
- */
+/* 5. Update Library > Choose Folders (matches patch/lupick.c) */
 #define LVE_LP_ROOT "/mnt/mmc"
 #define LVE_LP_MAX 1500
 #define LVE_LP_SELMAX 256

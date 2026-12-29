@@ -1,7 +1,5 @@
 /* The Podcasts episode page's layout (docs/modules/podcasts.md "Pages and controls"): content y from the list's top (window row 50). tools/pod_show.py `detail_layout`
  * reads these numbers; patch/lvgl/lvlist.c has the ones it draws with.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

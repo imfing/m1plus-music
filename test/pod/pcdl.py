@@ -1,4 +1,4 @@
-"""Podcast episode downloads (patch/pcnet.c pn_dl_*, patch/podcasts.c, docs/modules/podcasts.md "Downloads") against a scripted libcurl: the queue and its guards, the request's options, the
+"""Podcast episode downloads (patch/pcnet.c pn_dl_*, patch/podcasts.c, docs/modules/podcasts.md) against a scripted libcurl: the queue and its guards, the request's options, the
 512 KB chunks (open, write, fsync, close), the .part file and the rename, a Range resume (206) and a server that answers 200, the stall limit, the retries after 10, 20 and 40 s, the failures that
 end at once (404, a web page, a full card, the 32 MB margin), Cancel and the pause for a refresh, the refresh and the downloads never running together, the keep-awake call (only from the page's
 timer, only while a download runs), the rows' state lines and their widths in the 13 languages, and malformed answers. The compiled payload runs under Unicorn; the card is a dict of paths."""

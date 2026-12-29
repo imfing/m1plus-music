@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The asset of the Navidrome Server page (patch/ndserver.c, docs/modules/subsonic.md ND-12): the stock navbar over the Settings cards (tools/pod_settings.py numbers), two cards:
+"""The asset of the Navidrome Server page (patch/ndserver.c, docs/modules/subsonic.md): the stock navbar over the Settings cards (tools/pod_settings.py numbers), two cards:
 URL / Username / Password (a grey value and the chevron, no glyph) and Sync Now / Sign Out (plain action rows). The rows are the cards builder's own (tools/pod_ui.py cards_row),
 named pod_row0..4 with pod_label<i> and pod_value0..2, which the payload fills and binds. No status line: the root page shows the status. No colour of its own (the cards' greys)."""
 import os, sys

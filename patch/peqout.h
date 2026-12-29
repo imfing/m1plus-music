@@ -1,6 +1,4 @@
 /* Per-output EQ (patch/peqout.c, docs/modules/peq.md "Per-output EQ"): constants the payload and test/pod/peq.py share.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 #include "peq.h"

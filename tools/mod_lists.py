@@ -80,7 +80,7 @@ QUEUE_NAME_PX, QUEUE_NOW_PX = 18, 20                # other rows / the playing r
 BORDER_BOTTOM = 8
 
 
-# ---- AWTK style files: tools/awtk_style.py (styles/*.bin; colours are uint32 0xAABBGGRR) -------
+# AWTK style files: tools/awtk_style.py (styles/*.bin; colours are uint32 0xAABBGGRR)
 # Lookup is a linear scan over the items (0x666300), so order does not matter; existing order is kept.
 
 def hexcol(v):
@@ -109,7 +109,7 @@ def parse(d):
     assert th.version == 0, 'not an AWTK style file'
     return Theme(th)
 
-# ---- the palette, read from a theme's default.bin --------------------------------------------
+# the palette, read from a theme's default.bin
 def palette(base):
     li = {s.state: s.get('bg_color') for s in base.states('list_item', 'list_item_style')}
     assert li.get('normal') is not None and li.get('pressed') is not None, 'default.bin has no list_item_style'
@@ -119,7 +119,7 @@ def palette(base):
     return dict(row=li, accent=gold.get('text_color'), muted=gray.get('text_color'),
                 white=awtk_style.color_from_str('#FFFFFF'), clear=awtk_style.color_from_str('#00000000'))
 
-# ---- page-theme recipes -------------------------------------------------------------------------
+# page-theme recipes
 def r_rows(page, base, pal):
     """btn_tablerow_style = default's, with list_item_style's background in each state."""
     src = base.states('button', 'btn_tablerow_style')
@@ -229,7 +229,7 @@ def build_page_themes(work):
     return report
 
 
-# ---- ui/*.bin edits -------------------------------------------------------------------------------
+# ui/*.bin edits
 def default_palette(work):
     return palette(parse(open(os.path.join(work, RAW, 'styles', 'default.bin'), 'rb').read()))
 

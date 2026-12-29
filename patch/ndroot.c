@@ -1,8 +1,6 @@
 /* The Subsonic root page entry point and shared sync-age formatting (docs/modules/subsonic.md):
  * the page itself is drawn by patch/lvnd.c (lvnd_root_open); nd_synced_line is shared with
  * patch/ndserver.c and patch/lvnd.c.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

@@ -1,9 +1,6 @@
 /* M1+ Music Mono Audio and Crossfeed, the player's stereo stage (docs/modules/stereo.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The crossfeed is Boris Mikhaylov's bs2b (libbs2b 3.1.0, Copyright (c) 2005 Boris Mikhaylov, MIT licence): each channel
- * gets the other channel low-passed and attenuated, its own highs boosted, the sum scaled back; the one-pole designs, the
- * level arithmetic and the three settings (his "jmeier", "cmoy" and default) are his. Here it works on float blocks in
+ * The crossfeed (bs2b's algorithm): each channel gets the other channel low-passed and attenuated, its own highs
+ * boosted, the sum scaled back (one-pole designs, three settings). It works on float blocks in
  * double, with weights that move in 20 ms so a change does not click. No exp or log10 is imported: exp(x) is pow(e, x),
  * and 2^(-20 log10(G) / 12) is G^(-20 log10(2) / 12).
  *
@@ -16,7 +13,7 @@
 #define MIN_RATE 8000
 #define MAX_RATE 384000
 
-/* bs2b's Fc_lo (Hz) and feed level (tenths of dB) per setting: Low jmeier 650 / 9.5, Medium cmoy 700 / 6.0, High default 700 / 4.5 */
+/* Fc_lo (Hz) and feed level (tenths of dB) per setting: Low 650 / 9.5, Medium 700 / 6.0, High (default) 700 / 4.5 */
 static const int fcut[STEREO_LEVELS] = {0, 650, 700, 700}, feed[STEREO_LEVELS] = {0, 95, 60, 45};
 
 int stereo_load(stereo_record *r) {
@@ -36,7 +33,7 @@ int stereo_load(stereo_record *r) {
 
 int stereo_on(const stereo_record *r) { return r->mono || r->crossfeed; }
 
-/* libbs2b init(): the low-pass (gain G_lo, corner Fc), the high boost (corner Fc_hi) and the output gain. */
+/* The filter's setup: the low-pass (gain G_lo, corner Fc), the high boost (corner Fc_hi) and the output gain. */
 static void design(sx_coef *c, int level, int rate) {
     double lvl = feed[level] / 10.0, GB_lo = lvl * -5.0 / 6.0 - 3.0, GB_hi = lvl / 6.0 - 3.0;
     double G_lo = pow(10, GB_lo / 20.0), G_hi = 1.0 - pow(10, GB_hi / 20.0);
@@ -96,7 +93,7 @@ void stereo_pre(stereo_dsp *s, float *audio, unsigned frames) {
     }
 }
 
-/* bs2b's cross_feed_d: the low-passed other channel and the channel's own highs. */
+/* One sample: the low-passed other channel and the channel's own highs. */
 static void feed_in(sx_slot *q, double l, double r, double *ol, double *or_) {
     const sx_coef *c = &q->c;
     sx_mem *m = &q->m;

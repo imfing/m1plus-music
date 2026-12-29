@@ -351,7 +351,7 @@ def load_tests(ctx):
     expect(names and names[0] == 'na_on_load', f'sh_load_playlist calls na_on_load before anything else ({names[:3]})')
 
 
-# ======================= Phase 2: the end of the queue (hook 26) =======================
+# Phase 2: the end of the queue (hook 26)
 UP = sibling('upnext')
 SHM = sibling('shuffle')
 POSW, MODEW, CLSW, SOCKW, GAPW, PREW = 0xa0f34c, 0xa0f350, 0xa0f348, 0xa0f35c, pod.DATA['MCL_GAPLESS'][0], pod.DATA['MCL_PRELOAD'][0]   # mclNextSong's words: position, raw mode, class, hciplayer socket, Gapless byte, preload state

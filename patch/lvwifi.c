@@ -8,9 +8,7 @@
  *     WF_SEC   - Security picker (None, WPA2/WPA3, WPA3)
  *
  * Preserves 100% of patch/wifipage.c's wpa_supplicant control protocol, config splitting (wf_split),
- * scan/poll cadence, coex/forget/disconnect confirmations, and wrong-password recovery.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * scan/poll cadence, coex/forget/disconnect confirmations, and wrong-password recovery. */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
@@ -139,9 +137,7 @@ static int lvwi_yes(const char *text) {
     return yes;
 }
 
-/* ---------------------------------------------------------------------------
- * Supplicant protocol & config splitting (100% parity with patch/wifipage.c)
- */
+/* Supplicant protocol & config splitting (100% parity with patch/wifipage.c) */
 static int lvwi_num(const char *cmd) {
     char r[32];
     int n, v = 0, i;
@@ -474,9 +470,7 @@ static void lvwi_after(void) {
     lvc_redraw();
 }
 
-/* ---------------------------------------------------------------------------
- * Sub-view model & item builders
- */
+/* Sub-view model & item builders */
 static void lvwi_add_row(unsigned char tag, short idx) {
     if (lvwi_s.nrows < LVWI_ITEMS_MAX) {
         lvwi_s.rows[lvwi_s.nrows].tag = tag;
@@ -740,9 +734,7 @@ static void lvwi_rebuild(void) {
     ++lvwi_s.m.rev;
 }
 
-/* ---------------------------------------------------------------------------
- * Sub-view navigation & keyboard binding
- */
+/* Sub-view navigation & keyboard binding */
 static void lvwi_pass_kb(int reinit) {
     unsigned flags = KB_PASSWORD | (lvwi_s.pass_shown ? LVK_NOMASK : 0);
     lvkb_config(&lvwi_s.kb, TR("Password"), TR("Join"), KB_PASS_MAX, flags);
@@ -872,9 +864,7 @@ static void lvwi_back(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Action & keyboard handlers
- */
+/* Action & keyboard handlers */
 static void lvwi_on_kb_change(void) {
     const char *t = lvkb_text();
     unsigned i;
@@ -1112,9 +1102,7 @@ static void lvwi_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Lifecycle callbacks (lvh_page)
- */
+/* Lifecycle callbacks (lvh_page) */
 static int lvwi_begin(void *win) {
     memset(&lvwi_s, 0, sizeof lvwi_s);
     lvwi_s.win = win;

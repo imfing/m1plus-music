@@ -1,7 +1,5 @@
 /* M1+ Music Online Cover & Lyrics entries (docs/modules/onlineart.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI and fetch pipeline live in patch/lvonlineart.c (LVGL).
  */
 #include "offsets.inc"

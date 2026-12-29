@@ -1,4 +1,4 @@
-/* Pod-only appearance. Copyright (c) 2026 Xin. MIT licence, see LICENSE. */
+/* Pod-only appearance. */
 #pragma once
 #include "ipod_render.h"
 

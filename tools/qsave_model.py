@@ -1,4 +1,4 @@
-"""Persisted play queue format model (patch/qsave.c, docs/modules/queue.md "Persisted queue").
+"""Persisted play queue format model (patch/qsave.c, docs/modules/queue-restore.md).
 
 Matches the MIPS little-endian binary layout of:
   - /mnt/mmc/.m1plus/queue      (qsave_hdr_t + optional orig[n] + n track entries)

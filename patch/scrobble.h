@@ -1,6 +1,4 @@
 /* M1+ Music offline scrobbling (patch/scrobble.c, docs/modules/scrobble.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

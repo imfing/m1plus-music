@@ -6,9 +6,7 @@
  *   - lvtext_open      : Reusable scrollable text reader (chunked LVC_TEXT paragraphs/lines)
  *   - lvradioinfo_open : Radio Station Info (metadata cards, wrapped URLs, live Status + ICY polling)
  *   - lvsonginfo_open  : Song Info (cover and names, probed audio details card, wrapped Location card)
- *   - lvcovlist_open   : Cover lists (No Art / Missing Covers) & Unsupported Files list
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *   - lvcovlist_open   : Cover lists (No Art / Missing Covers) & Unsupported Files list */
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
@@ -32,9 +30,7 @@
 #include "lvextra_pages.h"
 #include "lvconfirm.h"
 
-/* ---------------------------------------------------------------------------
- * Shared helpers (string substitution, corner rounding, portrait area-average decode)
- */
+/* Shared helpers (string substitution, corner rounding, portrait area-average decode) */
 static void lvx_subst(char *out, unsigned size, const char *tpl, const char *val) {
     unsigned o = 0;
     if (!size) return;
@@ -126,9 +122,7 @@ static int lvx_decode_rect(void *win, const char *url, unsigned tw, unsigned th,
     return ok;
 }
 
-/* ===========================================================================
- * 1. Battery History (lvbh_open)
- * =========================================================================== */
+/* 1. Battery History (lvbh_open) */
 static struct {
     void *win;
     lvc_model m;
@@ -510,9 +504,7 @@ static const lvh_page lvbh_page = {
 
 int lvbh_open(void) { return lvh_open(&lvbh_page); }
 
-/* ===========================================================================
- * 2. Playlist Cover (lvplcover_open)
- * =========================================================================== */
+/* 2. Playlist Cover (lvplcover_open) */
 static struct {
     int id, nk;
     unsigned key[4];
@@ -782,9 +774,7 @@ int lvplcover_open(int id, const char *name, const unsigned *key, int nk) {
     return lvh_open(&lvpc_page);
 }
 
-/* ===========================================================================
- * 3. Lock Screen Wallpaper (lvlockwp_open)
- * =========================================================================== */
+/* 3. Lock Screen Wallpaper (lvlockwp_open) */
 #define LVLW_N 6
 #define LVLW_PATH 208
 #define LVLW_W 86
@@ -971,9 +961,7 @@ static const lvh_page lvlw_page = {
 
 int lvlockwp_open(void) { return lvh_open(&lvlw_page); }
 
-/* ===========================================================================
- * 4. Software Update (lvupdate_open)
- * =========================================================================== */
+/* 4. Software Update (lvupdate_open) */
 enum { LVUA_NONE = 0, LVUA_CHECK, LVUA_ASK, LVUA_RETRY, LVUA_INSTALL, LVUA_NOTES, LVUA_CANCEL };
 
 static struct {
@@ -1392,9 +1380,7 @@ static const lvh_page lvup_page = {
 
 int lvupdate_open(void) { return lvh_open(&lvup_page); }
 
-/* ===========================================================================
- * 5. Reusable Scrollable Text Reader (lvtext_open)
- * =========================================================================== */
+/* 5. Reusable Scrollable Text Reader (lvtext_open) */
 #define LVTX_MAX_CHUNKS 156
 
 static struct {
@@ -1577,9 +1563,7 @@ int lvtext_open(const char *title, const char *head, const char *text, int mono)
     return lvh_open(&lvtx_page);
 }
 
-/* ===========================================================================
- * 6. Radio Station Info (lvradioinfo_open)
- * =========================================================================== */
+/* 6. Radio Station Info (lvradioinfo_open) */
 typedef struct {
     unsigned char kind, tail;
     unsigned short flags;
@@ -1815,9 +1799,7 @@ int lvradioinfo_open(void) {
     return lvh_open(&lvri_page);
 }
 
-/* ===========================================================================
- * 7. Song Info (lvsonginfo_open)
- * =========================================================================== */
+/* 7. Song Info (lvsonginfo_open) */
 #define LVSI_MAX_ROWS 16
 
 static struct {
@@ -1982,9 +1964,7 @@ int lvsonginfo_open(void *rec) {
     return lvh_open(&lvsi_page);
 }
 
-/* ===========================================================================
- * 8. Cover & Unsupported Files List (lvcovlist_open, virtualized lvl_view — no row cap)
- * =========================================================================== */
+/* 8. Cover & Unsupported Files List (lvcovlist_open, virtualized lvl_view — no row cap) */
 static struct {
     int kind;
     const unsigned short *idx;

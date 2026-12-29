@@ -1,6 +1,4 @@
 /* A small, bounded JSON extractor for the iTunes search and lookup answers (patch/pcjson.h; docs/modules/podcasts.md "Search").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "pcjson.h"

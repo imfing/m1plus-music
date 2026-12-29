@@ -1,6 +1,4 @@
 /* External power (patch/power.c, docs/modules/charging.md "External power"): the one reading Battery History and the Charge Limit share. The test parses the #defines in this file.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

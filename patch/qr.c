@@ -1,7 +1,7 @@
 /* The QR code of the Wi-Fi Transfer page's address (docs/modules/wifi-transfer.md "QR code"): a line-for-line port of tools/qr.py, which the tests run beside it.
  *
  * One symbol size only: version 2 (25 x 25 modules), level M, one alphanumeric segment of at most QR_MAX characters, so "HTTP://255.255.255.255:8888" (27) always fits.
- * The steps and the mask penalty follow ISO/IEC 18004 as Project Nayuki's QR Code generator (MIT) implements them; this is a fresh, reduced implementation, not a copy.
+ * The steps and the mask penalty follow ISO/IEC 18004; a reduced implementation.
  * Pure: no stock call, no allocation, about 1.3 KB of stack. */
 #include "entries.h"
 

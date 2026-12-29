@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Freshness and size checks for the agent instructions and the docs (docs/recipes.md "Keeping
-instructions current").
+"""Freshness and size checks for the agent instructions and the docs (AGENTS.md "Docs").
 
   uv run python -I test/docs.py
 
-- Every relative link in README.md, AGENTS.md and docs/ resolves.
+- Every relative link in README.md, AGENTS.md and docs/ resolves, with its #anchor, and so does a
+  section named after a link: [x](y.md) "Section".
 - Every module doc is linked from the module index (docs/architecture.md).
 - The instruction files (AGENTS.md, docs/workflow.md, docs/recipes.md) name only paths, code
   symbols and commits that still exist.
@@ -16,9 +16,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTRUCTIONS = ('AGENTS.md', 'docs/workflow.md', 'docs/recipes.md')
-BUDGET = {"AGENTS.md": 6500, 'docs/workflow.md': 8500, 'docs/recipes.md': 10000}
-DOC_CAP = 40000   # any other doc
-# Headings and header lines that only belong to an implementation in progress (AGENTS.md "Rules").
+BUDGET = {'AGENTS.md': 5500, 'docs/workflow.md': 8500, 'docs/recipes.md': 10000, 'docs/modules/addresses.md': 34000}
+DOC_CAP = 20000   # any other doc
+# Headings and header lines that only belong to an implementation in progress (AGENTS.md "Docs").
 # Known limitations, gaps and "Possible improvements" are allowed.
 # Only markers that cannot be a feature's own topic: headings, never prose.
 PLANNING = re.compile(r'^#{2,} .*\b(handover|phase \d+[a-z]?|todo|not done|next steps|open (device )?questions|device checks( still open)?|decisions \(final\))\b'
@@ -38,11 +38,31 @@ def docs():
     return [ROOT / 'README.md', ROOT / 'AGENTS.md', *sorted((ROOT / 'docs').rglob('*.md'))]
 
 
+def prose(path):
+    """The text of a doc outside fenced blocks."""
+    return re.sub(r'```.*?```', '', path.read_text(), flags=re.S)
+
+
 def links(path):
-    text = re.sub(r'```.*?```', '', path.read_text(), flags=re.S)
-    for target in re.findall(r'\]\(([^)\s]+)\)', text):
-        if not re.match(r'[a-z]+:', target) and not target.startswith('#'):
-            yield target.split('#')[0]
+    """(file, anchor) of every relative link; the file is '' for a link inside the doc."""
+    for target in re.findall(r'\]\(([^)\s]+)\)', prose(path)):
+        if not re.match(r'[a-z]+:', target):
+            f, _, anchor = target.partition('#')
+            yield f, anchor
+
+
+def headings(path): return re.findall(r'^#+ (.+)$', prose(path), re.M)
+
+
+def anchors(path):
+    """GitHub's anchor of every heading (a repeated one gets -1, -2, ...)."""
+    seen, out = {}, set()
+    for h in headings(path):
+        h = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', h).replace('`', '').strip().lower()
+        slug = re.sub(r'[^\w\- ]', '', h).replace(' ', '-')
+        n = seen.get(slug, 0); seen[slug] = n + 1
+        out.add(f'{slug}-{n}' if n else slug)
+    return out
 
 
 def code_files():
@@ -56,8 +76,7 @@ def code_text(files=None):
 
 def spans(path):
     """The inline code spans of a doc, outside fenced blocks."""
-    text = re.sub(r'```.*?```', '', path.read_text(), flags=re.S)
-    return re.findall(r'`([^`\n]+)`', text)
+    return re.findall(r'`([^`\n]+)`', prose(path))
 
 
 def is_path(s): return re.fullmatch(r'[\w.-]+(/[\w.-]+)+/?|[\w-]+\.(py|c|h|md|inc)', s) is not None and not s.endswith('.json')
@@ -74,8 +93,13 @@ def is_symbol(s): return re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{3,}', s) is not No
 
 def main():
     for d in docs():
-        for target in links(d):
-            expect(f'{d.relative_to(ROOT)}: link {target} resolves', (d.parent / target).exists())
+        rel = d.relative_to(ROOT)
+        for target, anchor in links(d):
+            to = d.parent / target if target else d
+            expect(f'{rel}: link {target}{"#" + anchor if anchor else ""} resolves', to.exists() and (not anchor or to.suffix != '.md' or anchor in anchors(to)))
+        for target, name in re.findall(r'\]\(([^)#\s]+\.md)\)\s+"([^"\n]+)"', prose(d)):
+            to = d.parent / target
+            expect(f'{rel}: section "{name}" is in {target}', to.exists() and any(name.lower() in h.lower() for h in headings(to)))
     index = (ROOT / 'docs/architecture.md').read_text()
     for m in sorted((ROOT / 'docs/modules').glob('*.md')):
         expect(f'docs/modules/{m.name} is listed in docs/architecture.md', f'modules/{m.name})' in index)

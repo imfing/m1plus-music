@@ -1,7 +1,5 @@
 /* M1+ Music Subsonic Server & Sign In entries (docs/modules/subsonic.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI lives in patch/lvndsrv.c (LVGL). This file keeps nd_sync_now and the page openers.
  */
 #include "offsets.inc"

@@ -1,19 +1,8 @@
 /* M1+ Music Daily Mix: a card of the day's mix on the Home instance of the menu (docs/modules/dailymix.md), made on the device once a day.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * No stock function is hooked and nothing runs at boot, in the main loop or in paint but the card's own after-paint. Everything runs from the menu
- * window's and the card's own widgets, their events and one page timer, as the Recently Played shelf (patch/recent.c) and the mini bar do.
- *
- * The card. dailymix_start looks the section up (pod_daily: the header "Made for You", the card pod_dm_card, the glass play disc pod_dm_play, two hidden
- * labels that carry the text styles), reads the Settings > Home Screen switch (DAILY_SET_FILE) and the mix file (MIX_FILE, strictly validated: any
- * deviation is "no mix") and shows the section (menu_daily in patch/menu.c: visible and sensitive together, the list keeps its place) when there is a
- * mix and the switch is on. DM_FIRST_MS later its one-shot reads the art file (MIX_ART_FILE, validated: size, magic, size fields, the art seed of the
- * mix file, the checksum) into a 296 x 220 bitmap; the card's after-paint draws the bitmap and the text (title in two lines, the top artists in up to
- * two), laid out once with the canvas' own font. Tapping the card opens the Daily Mix page (dp_*, below); the disc plays the mix from its first song (the queue, then Now Playing, as the
- * Shuffle page starts a song). The mix is the mix file: no stock table holds it, so the Playlists page never shows it, except the one-off copy the user saves with the page's Add disc (dp_save). Every file written is under
- * /mnt/mmc/.m1plus (the card carries its own mix; nothing is read or written while the card is not mounted) and never ends in .m3u or .m3u8 (the stock Import
- * reads only the card's _explaylist_data).
+ * No hook. Home (patch/lvhome.c, patch/lvgl/lvhom.c) draws the card from dailymix_home, the page is patch/lvmix.c; the job and the art run on one page timer. The card shows when there is a valid mix (MIX_FILE; art in MIX_ART_FILE)
+ * and the Settings > Home Screen switch (DAILY_SET_FILE) is on; the disc plays the mix from its first song. The mix is in no stock table, so Playlists never shows it, except the copy saved with the page's Add disc (dp_save).
+ * Every file written is under /mnt/mmc/.m1plus (nothing is read or written while the card is not mounted) and never ends in .m3u or .m3u8 (the stock Import reads only the card's _explaylist_data).
  *
  * The mix. Once per calendar day, the first time the Home menu is in front DM_START_MS after it opened (never inside the boot guard's window), a job
  * runs on the page timer, one slice per tick (DM_TICK_MS), and the card shows yesterday's mix until it is ready. Stock lists are read through the Songs
@@ -70,9 +59,7 @@ static const unsigned short dm_lin[256] = {
     48850, 49344, 49841, 50341, 50844, 51349, 51858, 52369, 52884, 53401, 53921, 54445, 54971, 55500, 56032, 56567,
     57105, 57646, 58190, 58737, 59287, 59840, 60396, 60955, 61517, 62082, 62650, 63221, 63795, 64372, 64952, 65535};
 
-/* ---------------------------------------------------------------------------
- * Small helpers (the payload links no libc string functions but those in stock.h)
- */
+/* Small helpers (the payload links no libc string functions but those in stock.h) */
 static int dm_bad(unsigned char c) { return c < 0x20 || c == 0x7f; }
 
 static unsigned dm_xs(unsigned x) {
@@ -148,9 +135,7 @@ static unsigned dm_today(void) {
     return era * 146097 + doe - 719468;
 }
 
-/* ---------------------------------------------------------------------------
- * The state. dm is the card on the Home window; the job is the mix being made (heap, only while it runs).
- */
+/* The state. dm is the card on the Home window; the job is the mix being made (heap, only while it runs). */
 typedef struct {
     unsigned *key;
     unsigned short *val;
@@ -241,9 +226,7 @@ static int dm_regen_req
 static int dm_small __attribute__((section(
     ".scratch"))); /* the last job found fewer than MIX_MIN_LIB songs: Regenerate is off until a job finds enough */
 
-/* ---------------------------------------------------------------------------
- * The setting: the file holds "0" for off, anything else or no file is on.
- */
+/* The setting: the file holds "0" for off, anything else or no file is on. */
 int dailymix_setting(void) { return set_read(DAILY_SET_FILE, '1') != '0'; }
 
 int dailymix_toggle(void) {
@@ -261,9 +244,7 @@ void dailymix_regen(void) {
     pod_toast(TR("New mix when Home opens")); /* a short form of the page's note */
 }
 
-/* ---------------------------------------------------------------------------
- * The mix file (tools/pod_mix.py parse_mix / dump_mix are the model)
- */
+/* The mix file (tools/pod_mix.py parse_mix / dump_mix are the model) */
 static int dm_hexv(unsigned c) {
     if (c - '0' < 10) return (int)(c - '0');
     if (c - 'a' < 6) return (int)(c - 'a' + 10);
@@ -383,9 +364,7 @@ static void dm_puthex(char **o, const char *end, unsigned v, unsigned digits) {
     while (digits && *o < end) *(*o)++ = "0123456789abcdef"[v >> (4 * --digits) & 15];
 }
 
-/* ---------------------------------------------------------------------------
- * The art (tools/pod_dailymix.py is the model, integers only; test/pod/dailymix.py compares the pixels)
- */
+/* The art (tools/pod_dailymix.py is the model, integers only; test/pod/dailymix.py compares the pixels) */
 
 /* Whether a tone's HLS saturation exceeds 0.10 (the boundary dm_prep uses to boost colour vs keep grey). */
 static int dm_colourful(unsigned tone) {
@@ -537,9 +516,7 @@ static void dm_fill_bitmap(const unsigned short *px) {
     bitmap_unlock_buffer(dm.bmp);
 }
 
-/* ---------------------------------------------------------------------------
- * Tables (open addressing, 16 bit values; a key is never 0)
- */
+/* Tables (open addressing, 16 bit values; a key is never 0) */
 static int ht_init(ht_t *t, unsigned n) {
     unsigned s = 16;
     while (s < 2 * n) s <<= 1;
@@ -576,9 +553,7 @@ static void ht_add(ht_t *t, unsigned k, unsigned v) {
     if (s) *s = (unsigned short)(*s + v > 65535u ? 65535u : *s + v);
 }
 
-/* ---------------------------------------------------------------------------
- * The job
- */
+/* The job */
 /* A library record copied with its eight strings (the record's own pointers are the stock list's), and freed again. */
 static const unsigned char dm_strs[8] = {0x08, 0x0c, 0x10, 0x14, 0x18, 0x1c, 0x20, 0x24};
 
@@ -1116,9 +1091,7 @@ static int dm_ph_render(job_t *j) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The files and the card
- */
+/* The files and the card */
 static void *dm_ensure_bitmap(void) {
     if (!dm.bmp) {
         void *b = bitmap_create_ex(DM_W, DM_H, DM_W * 4, BITMAP_RGBA8888);
@@ -1227,9 +1200,7 @@ static int dm_ph_commit(job_t *j) {
     return 2;
 }
 
-/* ---------------------------------------------------------------------------
- * The job's steps, one a tick
- */
+/* The job's steps, one a tick */
 static unsigned dm_seed_for(unsigned day, unsigned regen) {
     unsigned s = day * 2654435761u ^ regen * 0x85EBCA6Bu;
     return s ? s : 1;
@@ -1322,9 +1293,7 @@ static void dm_step(void) {
         dm_job_end(1);
 }
 
-/* ---------------------------------------------------------------------------
- * The artists text of the card
- */
+/* The artists text of the card */
 /* tpl with its first %s replaced by a and its second (if it has one) by b, into out (size bytes with the NUL); the length. The translations are printf
  * templates in form only: they are never passed to printf. */
 static unsigned dm_subst(char *out, unsigned size, const char *tpl, const char *a, const char *b) {
@@ -1354,9 +1323,7 @@ static unsigned dm_names_text(char *out, unsigned size, unsigned n) {
     return dm_subst(out, size, TR("%s and more"), acc, "");
 }
 
-/* ---------------------------------------------------------------------------
- * Actions: opening the page, playing the mix
- */
+/* Actions: opening the page, playing the mix */
 
 /* The mix's paths (dm.paths, NUL separated) as an array; their number. */
 static unsigned dm_paths(const char **out) {
@@ -1510,9 +1477,7 @@ static void dm_play(void) {
     dm_play_at(paths, np, (const char *)0, 0, 0, pod_open_player);
 }
 
-/* ---------------------------------------------------------------------------
- * The card as the mix and the switch say; the timer; the window's events
- */
+/* The card as the mix and the switch say; the timer; the window's events */
 static void dm_apply(void) {
     dm.shown = dm.on && dm.have;
     lvhome_changed();
@@ -1670,9 +1635,7 @@ void dailymix_start(void *win) {
     dm_apply();
 }
 
-/* ---------------------------------------------------------------------------
- * What the page (patch/lvmix.c, docs/modules/dailymix.md) shows and does: the art, the colours, the texts, the songs, play, save
- */
+/* What the page (patch/lvmix.c, docs/modules/dailymix.md) shows and does: the art, the colours, the texts, the songs, play, save */
 
 /* ---- colours (tools/pod_dailymix.py tint_of, pale: integers, the same) */
 static unsigned dp_snap(const unsigned *c) {
@@ -1940,7 +1903,7 @@ unsigned *dp_art_bar(void *art) {
     return bar;
 }
 
-/* ---- the texts (laid out once per open and when the page comes back to the front, with the canvas' own font) */
+/* ---- the texts */
 static void dp_civil(unsigned days, int *y, int *m, int *d) {
     int z = (int)days + 719468, era = z / 146097, doe = z - era * 146097;
     int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;

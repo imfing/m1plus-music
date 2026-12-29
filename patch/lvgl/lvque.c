@@ -111,9 +111,7 @@ static struct {
 
 static float part(float x) { return LV_CLAMP(0.0f, x, 1.0f); }
 
-/* ---------------------------------------------------------------------------
- * The layout.
- */
+/* The layout. */
 static int block_h(void) { return que.m->hist ? Q_BLOCK_Y + que.m->hist * ROW - Q_HIST_TAIL : 0; }
 static int row_y(int a) { /* in content px */
     return a < 0 ? Q_BLOCK_Y + (a + que.m->hist) * ROW : que.h + Q_TOP + a * ROW;
@@ -179,9 +177,7 @@ static void measure(void) {
     que.s.view = VIEW, que.s.end = LV_MAX(h - VIEW, 0);
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing.
- */
+/* Drawing. */
 /* Up Next rows that can be edited end at their handle. */
 static int editable(int a) { return que.m->edit && a >= 0; }
 static int text_end(int a) { return editable(a) ? SG_HANDLE_X : QP_TEXT_END; }
@@ -460,9 +456,7 @@ void lyq_draw(lv_layer_t *l) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The finger.
- */
+/* The finger. */
 static int hit_at(int x, int y, int *row) {
     int sy = y - TOP, c = sy + que.s.off, h = c - que.h, a, hs = hist_slide();
     int clear_x = x >= QP_CLEAR_X && x < QP_CLEAR_X + QP_CLEAR_W;
@@ -711,9 +705,7 @@ static void on_root(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Rising and going.
- */
+/* Rising and going. */
 void lyq_reset(void) { lv_memzero(&que, sizeof que); }
 
 void lyq_build(void) {

@@ -19,7 +19,6 @@ BOUNDARY_NOT_TD = PF.BOUNDARY - {'td'}
 
 
 
-# ---------------------------------------------------------------------------
 # The oracle: the documented long text of a description, by regular expressions and one pass, not the C byte machine.
 
 def note_oracle(s):
@@ -85,7 +84,6 @@ class Notes:
         return [g.get('x', '') for g in PF.lines_of(self.F.render(p)[0])]
 
 
-# ---------------------------------------------------------------------------
 
 def parser_tests(ctx):
     """An item's long description: HTML to paragraphs, entities, CDATA, white space, the 4 KB cut, the element preferred, real feeds against the oracle, x= unchanged."""
@@ -175,7 +173,6 @@ def email_date(i):
     return email.utils.format_datetime(datetime.datetime(2025, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(days=i))
 
 
-# ---------------------------------------------------------------------------
 
 def decode_note_line(line):
     """The text of a .notes line as a reader gives it: \\\\ is a backslash, \\n a paragraph break."""
@@ -265,8 +262,6 @@ def notes_file_tests(ctx):
     expect(read('late')[0] == 0 and len([c for c in m.calls if c[0] == 'read']) <= 256 + 1, 'a line past 256 KB is not looked for (the scan is bounded)')
 
 
-# ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
 
 def width_tests(ctx):
     """The date line (the longest date and a year, after both badges) and the hint in the 13 languages, in the real font: one line each."""

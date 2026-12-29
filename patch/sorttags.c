@@ -1,7 +1,5 @@
 /* Sort tags (patch/sorttags.h, docs/modules/sorttags.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Stock's scan keeps no sort names. Its insert path reads a file's tags with toolsGetMusicInfo, which opens the file with TagLib: st_scan_info stands in for that call and st_tag_close for the
  * taglib_file_free at its end, where the file is still open and the names are already in the caller's record. TagLib's property map gives one key per sort tag for every format (ID3v2 TSOP / TSO2 / TSOA,
  * MP4 soar / soaa / soal, Vorbis ARTISTSORT / ALBUMARTISTSORT / ALBUMSORT). Demo does not import the property calls: they are found from its bound slot of taglib_file_new, as patch/shuffle.c
@@ -49,9 +47,7 @@ static unsigned st_sum(const void *data, unsigned n) {
     return h;
 }
 
-/* ---------------------------------------------------------------------------
- * The file
- */
+/* The file */
 static int st_same(const unsigned a[4], const unsigned b[4]) {
     return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
 }
@@ -86,9 +82,7 @@ static void *st_read(st_tab_t *t, const unsigned h[4], int *lost) {
     return (void *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * The pages
- */
+/* The pages */
 static struct {
     void *buf;
     st_tab_t t;
@@ -138,9 +132,7 @@ static const char *st_name(unsigned kind, const char *name) {
 const char *st_person(const char *name) { return st_name(ST_PERSON, name); }
 const char *st_album(const char *name) { return st_name(ST_ALBUM, name); }
 
-/* ---------------------------------------------------------------------------
- * The scan: names in the order met, the first sort name of a name wins. slot is an open-addressed index of ent (entry + 1).
- */
+/* The scan: names in the order met, the first sort name of a name wins. slot is an open-addressed index of ent (entry + 1). */
 /* libtag_c's property calls at the addresses the pinned library has them (tools/pod.py check_libtag_c): found once a scan (st_props). */
 typedef struct {
     char **(*keys)(const void *);

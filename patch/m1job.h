@@ -1,7 +1,5 @@
 /* A worker thread that owns its state, and the box the UI thread posts to (patch/sbdl.c is the first user).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The UI thread never changes what the worker owns: it posts a message (m1_job_post) and returns. The worker takes the messages in the order they were posted (m1_job_first, then
  * m1_job_done once the message is applied, so a reader that looks at the box first and at the worker's state second misses nothing) and ends when the box is empty (m1_job_end). The
  * thread is made by the post that finds none and is detached; "no thread runs" always means "the box is empty", so a post is never left behind by a worker that is ending.

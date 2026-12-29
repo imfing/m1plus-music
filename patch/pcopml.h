@@ -1,7 +1,5 @@
 /* OPML import and export for the Podcasts subscriptions (patch/pcopml.c; docs/modules/podcasts.md "Pages and controls").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The input of po_next is a file from another app, so it is untrusted: the scanner walks the text once, without recursion, without a tree and without allocating, reads nothing outside
  * [s, e) and writes nothing outside the item it fills. It sees tags only: an <outline> (any case, nested to any depth: the nesting is not looked at) that has an xmlUrl attribute with an http(s)
  * address gives one item; its name is the text attribute, else title. Comments, CDATA, processing instructions and the DOCTYPE (with an internal subset) are skipped whole. Attributes come in any

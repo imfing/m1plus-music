@@ -1,6 +1,4 @@
-/* Cover art shrunk once, in a worker thread: the podcast covers (docs/modules/podcasts.md "Network and feeds") and the album covers of the cache (docs/modules/covercache.md "Cover resampling").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Cover art shrunk once, in a worker thread: the podcast covers (docs/modules/podcasts-data.md "Network and feeds") and the album covers of the cache (docs/modules/covercache.md "Cover resampling").
  *
  * Podcast art is often 3000 x 3000 (1 MB or more); stock's loader holds the whole bitmap (27 MB and more), so the worker shrinks it itself, with demo's own libjpeg 7 for the output (and
  * for a JPEG input: the library stock's picture decoder 0x5dfcc4 and encoder 0x5e1008 call; the structures are written by offset, every offset and the two sizes pinned by tools/pod.py

@@ -1109,7 +1109,7 @@ def check_tests(ctx):
 
 
 def unsupported_tests(ctx):
-    """Settings Files' Unsupported Files (patch/setfiles.c, patch/covlist.c kind 2, patch/m1plus.c; docs/modules/settings.md "Settings Files"): the fixed table of retired
+    """Settings Files' Unsupported Files (patch/setfiles.c, patch/covlist.c kind 2, patch/m1plus.c; docs/modules/settings-files.md): the fixed table of retired
     files is the list of tools/pod_pages.py RETIRED_FILES, named nowhere else in patch/, never a guard file or a setting file; setfiles_old_* count/present/delete;
     Delete Unsupported Files deletes them all after a confirm, and says so when there are none."""
     expect, P = ctx.expect, pod_pages
@@ -1212,7 +1212,7 @@ def unsupported_tests(ctx):
 
 
 def reset_tests(ctx):
-    """Settings > Developer > Reset > Reset All Settings (patch/setfiles.c setfiles_reset_all, patch/m1plus.c reset_all_ask; docs/modules/settings.md "Reset All Settings"):
+    """Settings > Developer > Reset > Reset All Settings (patch/setfiles.c setfiles_reset_all, patch/m1plus.c reset_all_ask; docs/modules/settings-files.md):
     the row after Settings Files; Yes unlinks every entry of the settings folder (unknown names and .tmp leftovers too, '.' and '..' skipped, no recursion, the folder kept)
     and the retired entries, and nothing else: the guard files in /mnt/data and the card's files stay; No does nothing; a missing folder is success;
     a folder that cannot be opened, or that a re-read still lists, is Storage unavailable."""

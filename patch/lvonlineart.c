@@ -6,9 +6,7 @@
  *     mode 1  Cover / Artist Photo preview (LVL_COVER head): full-resolution PH_COVER preview downloaded by
  *             pn_art_fetch, album/artist/source metadata, and Use/Replace pill (pn_art_pick / pn_artist_pick).
  *     mode 2  Lyrics preview (LVL_TITLE head + scrollable stripped text notes): strips [mm:ss.xx] / [tag] prefixes
- *             matching patch/onlineart.c and saves <track>.lrc via pn_lyr_save with live Now Playing lyrics reload.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *             matching patch/onlineart.c and saves <track>.lrc via pn_lyr_save with live Now Playing lyrics reload. */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"
@@ -240,9 +238,7 @@ static int lvoa_tab_state(lvoa_es_t *s) {
     return 2;
 }
 
-/* ---------------------------------------------------------------------------
- * Album cache keys and cover pick helpers (matches patch/onlineart.c)
- */
+/* Album cache keys and cover pick helpers (matches patch/onlineart.c) */
 static void lvoa_keys(unsigned *k0, unsigned *k1) {
     void *rec = cc_playing(), *list;
     int row;
@@ -370,9 +366,7 @@ static void lvoa_build_lyrics(const char *text, const char *header) {
     lvoa.ly_text = out;
 }
 
-/* ---------------------------------------------------------------------------
- * Model builder for modes 0, 1, 2
- */
+/* Model builder for modes 0, 1, 2 */
 static const lvu_nav lvoa_nav[2] = {
     {7, 44, LVOA_BACK, "ah_nav_back", "ah_nav_back_down"},
     {260, 60, LVL_PLAYER, "ah_nav_np", "ah_nav_np_down"},
@@ -499,9 +493,7 @@ static void lvoa_sync_model(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Worker orchestration (matches patch/onlineart.c)
- */
+/* Worker orchestration (matches patch/onlineart.c) */
 static void lvoa_start(void) {
     int rc, part = lvoa.want;
     if (!part) return;
@@ -693,9 +685,7 @@ static void lvoa_save_lyrics(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * LVGL page callbacks
- */
+/* LVGL page callbacks */
 static void lvoa_act(int what, int arg) {
     if (what == LVOA_BACK) {
         if (lvoa.mode)
@@ -860,9 +850,7 @@ static int lvoa_begin(void *win) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Entry points (matching patch/onlineart.c)
- */
+/* Entry points (matching patch/onlineart.c) */
 static int lvoa_fill_track(void) {
     void *rec = cc_playing();
     const char *path, *slash, *dot;

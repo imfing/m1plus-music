@@ -1,7 +1,5 @@
 /* M1+ Music Bluetooth AVRCP metadata: a read-only BlueZ MPRIS player over the system D-Bus (docs/modules/btavrcp.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Stock V2.3 sends track metadata from demo (sendBtHeadsetPlayInfo 0x4d3774) through libbtctl to bluetoothd's g_track_meta,
  * and fires AVRCP EVENT_TRACK_CHANGED, but bluetoothd's Control channel PDU 0x20 (GetElementAttributes, 0x39454) and
  * GetPlayStatus (0x37324) still read only from BlueZ's registered MediaPlayer (session->target->player); Shanling placed its

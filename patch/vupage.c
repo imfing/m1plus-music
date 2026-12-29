@@ -1,21 +1,21 @@
-/* M1+ Music VU Meter Mode: a fullscreen Now Playing page of two needle VU meters (portrait).
+/* M1+ Music VU Meter Mode: a fullscreen Now Playing page of two needle VU meters (portrait; docs/modules/vu.md). One LVGL host page, built as the
+ * Vinyl page is (patch/vinyl.c). No stock hook; at boot only vupage_boot (removes a stale mark).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * docs/modules/vu.md has the design. The page is ui/m1plus_vu.bin (tools/pod_ui.py build_vu_page), the Vinyl page's structure (patch/vinyl.c): a fullscreen window holding one view vu_view (the whole
- * window: the touch target, painted by this file in its own EVT_AFTER_PAINT) and the text as ordinary labels over it. Like the Vinyl page it has no hook, no widget per thing drawn, one page-scoped
- * timer set in place with timer_modify, and nothing at boot but vupage_boot (the stale mark).
- *
- *   picture   a 320 x 480 RGBA frame this file owns, composed from tools/vu_art.py's pictures: vu_base (faceplate, both dials without needles, hoods, unlit PEAK lamps, print, keys at rest),
- *             the needles and their shadows (drawn here at run time: vp_needle is tools/vu_art.py draw_needle), vu_hood over each needle's root, vu_lamp for a lit PEAK lamp, vu_keys. A
- *             change restores its rectangle from vu_base, draws it again and invalidates only that rectangle.
- *   levels    the page creates the mark (VU_FILE with VU_MAGIC) while it is in front and the screen is lit and removes it when the screen goes dark, another window covers it or it closes: the player's level tap (patch/vu.c) measures only while it is there and keeps
- *             the record in the same file. Each tick reads it whole (a read is kept when seq == seq_end), takes the entries audible since the last tick (their due_us and dur_us against
- *             CLOCK_MONOTONIC) and turns their rms into the needle's target (the law of tools/vu_art.py, linear in the voltage; 0 VU is the page's automatic reference level vp_lv.lt, see vp_level). Nothing audible (rate 0, a record
- *             that stopped being written, a player that is not playing): the target is the rest position.
- *   needle    a second-order model (VP_OMEGA, VP_ZETA: 99 % of a step in about 300 ms, about 1 % overshoot) stepped by the real elapsed time, in 1 ms steps, capped at VN_DT_MAX.
- *   lamp      PEAK lights when a block's peak is at or above ref + 8 dB (VP_G11) or at digital full scale (VP_PEAK_FS), and stays VU_HOLD_MS after the last such block.
- *   touch     as the Vinyl page: the chevron closes, the keys play / pause and skip, a tap on the page above the keys plays / pauses (closes, when Now Playing's idle timer opened it).
+ *   picture   a 320 x 480 RGBA frame this file owns, composed from tools/vu_art.py's pictures: vu_base (faceplate, both dials without needles,
+ *             hoods, unlit PEAK lamps, print, keys at rest), the needles and their shadows (drawn here at run time: vp_needle is tools/vu_art.py
+ *             draw_needle), vu_hood over each needle's root, vu_lamp for a lit PEAK lamp, vu_keys. A change restores its rectangle from vu_base,
+ *             draws it again and invalidates only that rectangle.
+ *   levels    the page creates the mark (VU_FILE with VU_MAGIC) while it is in front and the screen is lit and removes it when the screen goes
+ *             dark, another window covers it or it closes: the player's level tap (patch/vu.c) measures only while it is there and keeps the record
+ *             in the same file. Each tick reads it whole (a read is kept when seq == seq_end), takes the entries audible since the last tick (their
+ *             due_us and dur_us against CLOCK_MONOTONIC) and turns their rms into the needle's target (the law of tools/vu_art.py, linear in the
+ *             voltage; 0 VU is the page's automatic reference level vp_lv.lt, see vp_level). Nothing audible: the target is the rest position.
+ *   needle    a second-order model (VP_OMEGA, VP_ZETA: 99 % of a step in about 300 ms, about 1 % overshoot) stepped by the real elapsed time, in
+ *             1 ms steps, capped at VN_DT_MAX.
+ *   lamp      PEAK lights when a block's peak is at or above ref + 8 dB (VP_G11) or at digital full scale (VP_PEAK_FS), and stays VU_HOLD_MS after
+ *             the last such block.
+ *   touch     as the Vinyl page: the chevron closes, the keys play / pause and skip, a tap on the page above the keys plays / pauses (closes, when
+ *             Now Playing's idle timer opened it).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -119,9 +119,7 @@ static struct {
 
 static void vp_watch(int on);
 
-/* ---------------------------------------------------------------------------
- * The record
- */
+/* The record */
 static long long vp_now_us(void) {
     struct {
         int sec, nsec;
@@ -230,9 +228,7 @@ static void vp_step(vp_meter *m, int ms) {
     if (__builtin_fabs(e) < 2e-5 && __builtin_fabs(m->v) < 1e-4) m->x = m->tgt, m->v = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Composing: what changed is drawn again into the frame and its rectangle marked to invalidate
- */
+/* Composing: what changed is drawn again into the frame and its rectangle marked to invalidate */
 static void vp_dirty(int x0, int y0, int x1, int y1) {
     if (vu.dx1 <= vu.dx0)
         vu.dx0 = x0, vu.dy0 = y0, vu.dx1 = x1, vu.dy1 = y1;
@@ -442,9 +438,7 @@ static void vp_key(int k) {
     if (keys) bitmap_unlock_buffer(vu.keys);
 }
 
-/* ---------------------------------------------------------------------------
- * What the page shows: the player, the record, the status bar and the clock, looked at on the timer (the text parts are the Vinyl page's)
- */
+/* What the page shows: the player, the record, the status bar and the clock, looked at on the timer (the text parts are the Vinyl page's) */
 static int vp_volume(void) { /* the status bar's label_volume text, read only (never set) */
     void *bar = *(void **)SYSTEM_BAR, *lab = bar ? widget_lookup(bar, "label_volume", 1) : (void *)0;
     char buf[16];
@@ -600,9 +594,7 @@ static int vp_on_bg(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
- */
+/* LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c) */
 __attribute__((noinline)) int vp_hit(int x, int y) {
     if (x >= 0 && x < VN_CLOSE_X1 && y >= 0 && y < VN_CLOSE_Y1) return K_CLOSE;
     if (y >= VN_BAND_Y0 && y < VN_H && x >= VN_PREV_X0 && x < VN_NEXT_X1)
@@ -696,9 +688,7 @@ static void vp_end(void) {
     memset(&vu, 0, sizeof vu);
 }
 
-/* ---------------------------------------------------------------------------
- * The mark, open
- */
+/* The mark, open */
 /* The file the player's tap looks for: just the magic (the player writes the record over it); 1 when it was made. */
 static int vp_mark(void) {
     void *f = fopen(VU_FILE, "wb");

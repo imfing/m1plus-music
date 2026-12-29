@@ -1,6 +1,4 @@
 /* Generated playlist covers (patch/plcover.c, docs/modules/plcover.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 
@@ -12,9 +10,7 @@ enum { PLC_STYLE_ALBUMS, PLC_STYLE_SOLID, PLC_STYLE_MESH, PLC_STYLE_SUNBURST, PL
  * or, for Mesh, all of nt (at most 4); nt 0 is a grey. seed shapes Mesh only. Another style or side draws nothing. The corners are the caller's. */
 void plc_art(unsigned *px, int side, int style, const unsigned *tones, int nt, unsigned seed);
 
-/* ---------------------------------------------------------------------------
- * The stored choice: a local playlist's cover on the card (patch/plcover.c, docs/modules/plcover.md). A playlist is its stock id and its name (the ids are reused: another name is another playlist).
- */
+/* The stored choice: a local playlist's cover on the card (patch/plcover.c, docs/modules/plcover.md). A playlist is its stock id and its name (the ids are reused: another name is another playlist). */
 #define PLC_FILE "/mnt/mmc/.m1plus/playlist-covers"
 #define PLC_FLAG_NAME \
     1u /* flags bit 0: the name is drawn on the cover (put_name in patch/lvgl/lvlist.c and lvhom.c draws it) */
@@ -44,8 +40,6 @@ int plc_move(int id, const char *name, int to);
 /* The playlist was deleted: its entry goes. 1 when there was one and the file was written. */
 int plc_forget(int id, const char *name);
 
-/* ---------------------------------------------------------------------------
- * The Cover page (patch/plcpage.c): a stock playlist's cover chosen from the Songs page's Edit mode.
- */
+/* The Cover page (patch/plcpage.c): a stock playlist's cover chosen from the Songs page's Edit mode. */
 /* Opens the page for the playlist id / name whose albums' cover keys are key[0..nk) (nk 0..4, grid_mosaic_keys). 0 when it opened, -1 when not. */
 int plcpage_open(int id, const char *name, const unsigned *key, int nk);

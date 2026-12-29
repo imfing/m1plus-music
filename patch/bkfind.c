@@ -1,7 +1,5 @@
 /* M1+ Music Audiobooks, LibriVox formatting helpers for patch/lvbooks.c and patch/bkpage.c
  * (docs/modules/audiobooks.md "LibriVox").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "bkpage.h"
 #include "i18n.h"

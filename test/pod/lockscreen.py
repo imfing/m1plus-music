@@ -612,7 +612,6 @@ def setting_tests(ctx):
     expect(m.nc('widget_move') == 0, 'after the reset the lock screen is the large cover')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # The Wallpaper picker entry (patch/lockscreen.c lkwp_open -> patch/lvextra_pages.c lvlockwp_open)
 GRID = ((12, 0), (115, 0), (218, 0), (12, 143), (115, 143), (218, 143))
 

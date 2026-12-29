@@ -6,8 +6,6 @@ Home is your hub for music, playlists, podcasts and extras. Pull down from the t
 
 Home opens with your main library rows—**Cover Flow**, **Albums**, **Artists**, **Songs**, **Playlists** and **Extras**—followed, as you scroll down, by the sections **Daily Mix**, **Recently Played** and **Stats** (the **Last 7 Days** card; see [Listening Stats](09-streaming-and-online.md#listening-stats-and-scrobbling)). Anything you pin sits above Cover Flow. While music is queued, a floating **mini player** appears at the bottom so you can see the playing track, pause, skip or jump straight to Now Playing without leaving Home. Swipe it left for the next track, right for the previous one, or up to open Now Playing.
 
-Click any blue label below to jump straight to that chapter:
-
 <!-- callouts: home-shelf | Cover Flow -> 04-browse-your-music.md#cover-flow @ 16,65 | Albums -> 04-browse-your-music.md#albums @ 302,117 | Artists -> 04-browse-your-music.md#artists-and-artist-photos @ 16,169 | Songs -> 04-browse-your-music.md#songs-recently-added-and-composers @ 302,221 | Playlists -> 05-playlists.md @ 16,273 | Extras & Settings -> #customize-home-and-extras @ 302,325 | Recently Played @ 4,379 | Tap cover for Now Playing -> 03-playback-and-queue.md @ 40,639,b | Play / Pause @ 226,636,b | Next track @ 277,636,b -->
 
 ## Extras
@@ -54,8 +52,9 @@ Pin up to **six** favourites—albums, playlists, songs, artists, folders or pod
 - **Quick actions:** Touch and hold a tile for **Play**, **Shuffle**, **Unpin**—plus **Add to Playlist**, **Play Next** and **Play After** on albums and playlists (or on folders, using songs directly inside the folder). Hold a podcast show tile for **Play Latest** or **Unpin Show**.
 - **Reorder pins:** Touch and hold a tile until it lifts, then drag it to a new position.
 - **Unpin:** Choose **Unpin** from its long-press menu. Unsubscribing from a podcast show also unpins it.
+- **Limit:** With six pinned, unpin one before pinning another. A show tile has the show's picture.
 
-> **Note:** A pinned artist stays tied to the list it came from (**Artists** or **Album Artists**). With **Split Artists** off, a pinned guest artist reports "Can't play" until Split Artists is turned back on. If a pinned item is removed from the library, tapping it shows "Not found". To reset corrupted pins, delete `.m1plus/home-pins` on the card.
+> **Note:** A pinned artist stays tied to the list it came from (**Artists** or **Album Artists**). With **Split Artists** off, a pinned guest artist reports "Can't play" until Split Artists is turned back on. If a pinned item is removed from the library, tapping it shows "Not found". If the card cannot be read or written, pinning says "Can't update pins" and the list is left alone; delete `.m1plus/home-pins` on the card to start again.
 
 ## Customize Home and Extras
 
@@ -75,23 +74,25 @@ The **Stats** section on Home holds the **Last 7 Days** card: your listening tim
 
 <!-- shots: stats-home | The Last 7 Days card at the end of Home. -->
 
-## Control Center — Page 1 (quick settings)
+## Control Center page 1: quick settings
 
 Pull down from the top edge of any screen to open Control Center. Page 1 holds up to **eight circular tiles** above the brightness slider, letting you toggle wireless radios, lock hardware buttons, or jump straight to sound settings from anywhere.
 
 <!-- callouts: control-center | Wi-Fi (hold for Settings) -> 10-connectivity-display-power.md#wi-fi @ 21,79 | Bluetooth (hold for Settings) -> 10-connectivity-display-power.md#bluetooth @ 123,51,t | Button Lock -> 10-connectivity-display-power.md#buttons-and-power @ 197,51,t | Gain -> 07-equalizer-and-audio.md#sound-and-output-settings @ 299,79 | USB Mode -> 07-equalizer-and-audio.md#sound-and-output-settings @ 21,179 | System Settings -> 11-settings-and-reference.md @ 299,179 | Screen Brightness -> 10-connectivity-display-power.md#display-and-led-light @ 12,291 | Swipe left for Page 2 -> #control-center-page-2-now-playing @ 160,322,b -->
 
-Customize which tiles appear under **Settings → Appearance → Control Center**: tap a tile to include it or leave it out, and drag its handle to reorder (at most eight tiles). Toggle tile text with **Control Labels**. The default **System Settings** tile is separate from the optional ones you can enable, which include **Sleep Timer**, **Settings** (opens the Settings page), **Equalizer**, **Power Off** (asks to confirm), **AirPlay**, **DLNA**, **Wi-Fi Transfer**, **Screenshot** (starts a 5 s or 10 s countdown) and **Dark Mode** (switches Dark and Light in place, lit in Dark).
+Customize which tiles appear under **Settings → Appearance → Control Center**: tap a tile to include it or leave it out, and drag its handle to reorder (at most eight tiles). Toggle tile text with **Control Labels**. The default **System Settings** tile is separate from the optional ones you can enable, which include **Sleep Timer**, **Settings** (opens the Settings page), **Equalizer**, **Power Off** (asks to confirm), **AirPlay**, **DLNA**, **Wi-Fi Transfer**, **Screenshot** (asks first, then counts down 5 or 10 seconds) and **Dark Mode** (switches Dark and Light in place, lit in Dark; a tap also turns Auto off).
+
+Hold the Wi-Fi or Bluetooth tile to open its Settings page. The Wi-Fi Transfer tile needs Wi-Fi. The Sleep Timer tile opens the same page as Now Playing's **…** menu. The Playback Settings tile is dimmed while you are on that page or its sub-pages.
 
 > **Note:** AirPlay and DLNA require Wi-Fi; the pull-down stays open after tapping them, and those tiles are unavailable during an active AirPlay session.
 
-## Control Center — Page 2 (Now Playing)
+## Control Center page 2: Now Playing
 
 Swipe left from Page 1 to open the second page of Control Center. Page 2 gives you instant playback controls, mode switches and shortcuts without leaving your current screen, and automatically adapts to **Music**, **Podcasts / Audiobooks** or **Internet Radio**. Control Center reopens on whichever page you used last (after a restart it starts on Page 1).
 
 <!-- shots: cc-music, cc-page2-podcast:Control Center Page 2 (Podcasts), cc-page2-radio:Control Center Page 2 (Radio) | From left: Control Center Page 2 for Music, Podcasts & Audiobooks, and Internet Radio. -->
 
-- **Music:** Displays the playing track with transport controls, **Play Mode** (cycles **List Play**, **Repeat Track**, **Shuffle** and **Repeat All**), **Up Next**, **Go to Artist**, **Go to Album**, plus **Equalizer** and **Sleep Timer** status cards.
+- **Music:** Displays the playing track with transport controls, **Play Mode** (cycles **List Play**, **Repeat Track**, **Shuffle** and **Repeat All**), buttons for Up Next, the artist and the album, plus **Equalizer** and **Sleep Timer** status cards.
 - **Podcasts & Audiobooks:** Switches the card to **back 15 s**, **play / pause** and **forward 30 s**; replaces Equalizer with a **Speed** card (tap to cycle playback speed without closing Control Center); and shows shortcuts for **Podcasts / Audiobooks**, **Up Next**, **Notes / Book page** and **Next episode / part**.
 - **Internet Radio:** Displays the station logo, name and stream line with a single **Stop / Play** button and a **LIVE** divider. Shortcuts open **My Stations**, **Recently Played**, **Station Info** and **Search**; the **Station** card adds or removes the station in My Stations alongside **Sleep Timer**.
 

@@ -2,8 +2,6 @@
  * (docs/modules/pins.md, patch/lvhome.c, patch/lvgl/lvhom.c): PIN_COLS columns of PIN_COVER px covers with the name
  * under each, at most PIN_MAX, in the user's order (a new pin joins the end). No stock function is hooked.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The file .m1plus/home-pins on the card (PINS_FILE; no card: no pins, nothing written; tools/pod_pins_home.py is the model the tests compare with), strictly validated when read (anything else shows no pins and is never written over: pn_load, pn.good):
  *     M1P1\n
  *     <a|p|s|r|f|c>\t<key 8 hex>\t<cover key 8 hex> x 4\t<name>\t<path>\n      (one line per pin, in the user's order)
@@ -78,9 +76,7 @@ static struct {
     unsigned tcov[PIN_MAX]; /* a playlist tile's chosen cover (plc_t.sig), 0 the mosaic */
 } pn __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * The file
- */
+/* The file */
 static int pn_bad(unsigned char c) { return c < 0x20 || c == 0x7f; }
 
 static int pn_hex(unsigned c) {
@@ -320,9 +316,7 @@ static int pn_at(char kind, unsigned key) {
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * The API (patch/pins.h)
- */
+/* The API (patch/pins.h) */
 /* e to the end of the file's list: the others keep their places. A playlist pin of the same id and another name is a deleted playlist's (stock reuses the ids): it is replaced in place. A write that fails puts the list in memory back
  * as the file has it, so a section redone from it keeps what the file keeps. */
 static int pn_pin(const pin_t *e) {
@@ -700,9 +694,7 @@ int pins_unpin_show(const char *dir) { return pn_show_dir_ok(dir) && pn_unpin('c
 
 const char *pins_label_show(const char *dir) { return pins_has_show(dir) ? "Unpin Show" : "Pin Show"; }
 
-/* ---------------------------------------------------------------------------
- * Tiles (the grid's, patch/grid.c: tile i shows entry i)
- */
+/* Tiles (the grid's, patch/grid.c: tile i shows entry i) */
 static int pn_cells(void) { return pn.n < PIN_MAX ? (int)pn.n : PIN_MAX; }
 
 static int pn_same_ck(const unsigned *a, const unsigned *b) {
@@ -862,9 +854,7 @@ static int pn_next(void) {
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * The timer: a one-shot after start, then one step per tick until none is left
- */
+/* The timer: a one-shot after start, then one step per tick until none is left */
 static void pn_unarm(void) { m1_timer_stop(&pn.timer); }
 
 static int pn_work(void) {
@@ -931,9 +921,7 @@ static void pn_kick(void) {
     pn.timer = pn.warm ? timer_add(pn_tick, (void *)0, PIN_TICK_MS) : timer_add(pn_first, (void *)0, PIN_FIRST_MS);
 }
 
-/* ---------------------------------------------------------------------------
- * The section as the file says
- */
+/* The section as the file says */
 static void pn_apply(void) {
     int want = pn.n > 0;
     pn_tiles();
@@ -942,9 +930,7 @@ static void pn_apply(void) {
     if (want) pn_kick();
 }
 
-/* ---------------------------------------------------------------------------
- * The library: finding the pinned item, opening it, playing it
- */
+/* The library: finding the pinned item, opening it, playing it */
 /* The stock row of the album in a stock album list: by the cover key, else the title (ASCII case aside; the "Unknown Album" row never), else the track path. -1 when none. A song's album is
  * first looked for by what its own library record has now (rtitle, "" for none; `untagged`: the record has no album tag, so its album is the "Unknown Album" row, REC_ID -1): the album's representative track
  * and cover key change when the library does, the song's file does not. */
@@ -1382,9 +1368,7 @@ static void pn_check(void) {
         memcpy(pn.ent, old, sizeof old); /* not written: the list is the file's still (the next menu checks again) */
 }
 
-/* ---------------------------------------------------------------------------
- * Tile actions
- */
+/* Tile actions */
 /* The pin tile i was made for, copied (the file may have been read again since). 0 when it is not there any more. */
 static int pn_pin_of(int i, pin_t *out) {
     int at;
@@ -1518,9 +1502,7 @@ static void pn_commit(int from, int to) {
     pn_apply();
 }
 
-/* ---------------------------------------------------------------------------
- * The window's events
- */
+/* The window's events */
 static void pn_stop(void) {
     pn_unarm();
     grid_free(&pn.g);
@@ -1555,9 +1537,7 @@ static int pn_on_foreground(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * Home drawn by LVGL (patch/lvhome.c)
- */
+/* Home drawn by LVGL (patch/lvhome.c) */
 void pins_home(lve_model *m) {
     int i;
     m->pins = pn.win && pn.shown && pn.g.tiles ? pn_cells() : 0;

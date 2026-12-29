@@ -4,8 +4,6 @@
  *     - Horizontal swipe between Page 1 (Tiles + Brightness) and Page 2 (Media + Discs + Pills)
  *     - 500 ms long-press on Wi-Fi / Bluetooth tiles
  *     - Native Dark / Tinted / Light palette + accent glow support
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 #include "../lvcc_view.h"
@@ -195,9 +193,7 @@ static void vcc_start_page(int target) {
     if (vcc.root) lv_obj_invalidate(vcc.root);
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing helpers
- */
+/* Drawing helpers */
 static void vcc_draw_disc_btn(lv_layer_t *l, int cx, int cy, int side, const char *icon, int on, int dim, int pressed,
                               int opa) {
     const lv_image_dsc_t *pic = icon && *icon ? lvu_pic_of(icon) : NULL;
@@ -469,9 +465,7 @@ static void vcc_draw(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Hit testing & touch handling
- */
+/* Hit testing & touch handling */
 static int vcc_in_rect(int x, int y, int rx, int ry, int rw, int rh) {
     return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
 }
@@ -722,9 +716,7 @@ static void vcc_on_touch(lv_event_t *e) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * View lifecycle
- */
+/* View lifecycle */
 static void vcc_build(void) {
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_opa(scr, LV_OPA_TRANSP, 0);

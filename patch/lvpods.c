@@ -1,7 +1,7 @@
 /* The LVGL Podcasts page, stock side: every level of Podcasts in one LVGL window — Shows, Show, All Episodes,
  * Episode, All Shows, Subscriptions, Downloaded, Saved, Discover (Apple charts), Directory Search (Apple Podcasts /
  * Podcast Index + feed URLs), Show Preview & Subscribe, In-Show Search, Import from Card, and all three multi-select
- * modes (docs/modules/lvgl.md "Podcasts"). patch/lvgl/lvlist.c draws it; patch/pcmodel.c and patch/pcnet.c are the
+ * modes (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it; patch/pcmodel.c and patch/pcnet.c are the
  * engine.
  */
 #include "offsets.inc"
@@ -195,9 +195,7 @@ static int lpc_dna(const char *id) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The model.
- */
+/* The model. */
 static int lpc_cap_fits(const char *text) { return lvu_text_w(text, 15) <= GRID_COVER; }
 static int lpc_row_fits(const char *text) { return lvu_text_w(text, 18) <= PP_DL_TEXT_W; }
 static int lpc_toast_fits(const char *text) { return lvu_text_w(text, 18) <= LPC_TOAST_W; }
@@ -470,9 +468,7 @@ static void lpc_tint(void) {
         lpc.m.bg_top = lpc.m.bg_bot = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Select mode (Show / All Episodes, Downloaded, Subscriptions).
- */
+/* Select mode (Show / All Episodes, Downloaded, Subscriptions). */
 static int lpc_can(void *ctx, int i) {
     (void)ctx;
     if (lpc.level == LPL_SUBS) return i >= 0 && i < lpc.norder;
@@ -842,9 +838,7 @@ static void lpc_model(void) {
     lpc.m.can_edge_pop = lpc.depth > 0 && !lpc.selecting;
 }
 
-/* ---------------------------------------------------------------------------
- * Loading.
- */
+/* Loading. */
 static void lpc_free_eps(void) {
     free(lpc.eps);
     free(lpc.vis);
@@ -1006,10 +1000,8 @@ static void lpc_filter(void) {
         lpc.nvis = pg_filter_vis(lpc.root, lpc_show()->dir, lpc.eps, lpc.neps, lpc.filt, lpc.vis);
 }
 
-/* ---------------------------------------------------------------------------
- * Downloaded and Saved: the card read a show a tick. A first scan shows its rows as they come; a later one replaces the
- * rows when it is done.
- */
+/* Downloaded and Saved: the card read a show a tick. A first scan shows its rows as they come; a later one replaces the
+ * rows when it is done. */
 static lpc_dl_t *lpc_dl_fill(lpc_dl_t *d, const pc_show_t *s, const char *file, const char *title) {
     memset(d, 0, sizeof *d);
     d->show = s->hash;
@@ -1411,9 +1403,7 @@ static void lpc_open_show_morph(int si, int x, int y, int side, unsigned *snap) 
     lvl_morph_again(&lpc.m, 0, x, y, side, snap);
 }
 
-/* ---------------------------------------------------------------------------
- * Discover, Directory Search, Show Preview and Subscribe.
- */
+/* Discover, Directory Search, Show Preview and Subscribe. */
 static void lpc_srch_leave(void) {
     lpc.spend = LSP_NONE, lpc.dpend = 0, lpc.loading = 0;
     if (lpc.sstate == LSS_WAIT) lpc.sstate = LSS_IDLE;
@@ -1718,9 +1708,7 @@ static void lpc_srch_sync(void) {
     lpc_preview_sync();
 }
 
-/* ---------------------------------------------------------------------------
- * In-Show Search (LPL_FIND).
- */
+/* In-Show Search (LPL_FIND). */
 static void lpc_find_close(void) {
     if (lpc.find_open) search_titles_close(), lpc.find_open = 0;
     free(lpc.frows);
@@ -1767,9 +1755,7 @@ static void lpc_find_enter(void) {
     lpc_redo_slide(0, 1);
 }
 
-/* ---------------------------------------------------------------------------
- * Acts.
- */
+/* Acts. */
 static void lpc_select(int on) {
     int off = lvl_off();
     if (on == lpc.selecting) return;
@@ -2802,9 +2788,7 @@ static int lpc_work(void) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static void lpc_front(void) {
     if (lpc.woke) {
         lpc.woke = 0;

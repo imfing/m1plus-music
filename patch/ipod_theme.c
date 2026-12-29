@@ -1,4 +1,4 @@
-/* Pod-only light/dark appearance. Copyright (c) 2026 Xin. MIT licence, see LICENSE. */
+/* Pod-only light/dark appearance. */
 #include "stock.h"
 #include "home.h"
 #include "ipod_theme.h"

@@ -3,9 +3,7 @@
  *     status line with icon/spinner, song-count footer, "..." card (Sync Now, Server Settings), Search button, and
  *     signed-out empty state (Add Server, Downloaded).
  *   - lvnd_folders_open(): Subsonic directory browser on one window with level stack, A-Z index & rail on root/mf:
- *     levels, 40 px directory covers, server song marks, "..." track sheet, Play/Shuffle pills, and LVGL Now Playing.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *     levels, 40 px directory covers, server song marks, "..." track sheet, Play/Shuffle pills, and LVGL Now Playing. */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"
@@ -27,9 +25,7 @@
 #include "lvlists.h"
 #include "lvsrc.h"
 
-/* ===========================================================================
- * Subsonic Root
- */
+/* Subsonic Root */
 #define LVR_TICK_MS 500
 #define LVR_FORCE_TICKS 8
 #define LVR_ROWS 7
@@ -307,9 +303,7 @@ int lvnd_root_open(void) {
     return lvh_open(&page);
 }
 
-/* ===========================================================================
- * Subsonic Folders
- */
+/* Subsonic Folders */
 #define LVF_ART 40
 #define LVF_ART_X 8
 #define LVF_TEXT_X 56

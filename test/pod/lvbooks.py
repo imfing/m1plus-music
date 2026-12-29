@@ -1,4 +1,4 @@
-"""The LVGL Audiobooks page (patch/lvbooks.c, docs/modules/lvgl.md "Audiobooks"): the Library, See All and Book levels, their sheets and acts, LibriVox over it, the fallbacks."""
+"""The LVGL Audiobooks page (patch/lvbooks.c, docs/modules/lvgl.md): the Library, See All and Book levels, their sheets and acts, LibriVox over it, the fallbacks."""
 import os
 from PIL import Image
 from harness import *   # noqa: F401,F403

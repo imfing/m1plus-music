@@ -1,9 +1,6 @@
 /* M1+ Music Artists, Genres and Composers: the stock rows (loadLocalClassList 0xf004, 0xf006, 0xf005), their order,
  * sections and pins, for the page drawn by patch/lvartists.c (docs/modules/artists.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The artist-to-Cover-Flow flow follows q2-pod: its Artists list hands an artist's albums to
- * coverflow_artist.
+ * The Artists list hands an artist's albums to Cover Flow through coverflow_artist.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -147,9 +144,7 @@ void artists_sections(az_t *al, void *rows, const unsigned *order, unsigned coun
         az_flip_letters(al);
 }
 
-/* ---------------------------------------------------------------------------
- * Pins, the rows and the openers
- */
+/* Pins, the rows and the openers */
 
 int artists_pinnable(void *rec) {
     const char *name = ar_name(rec);

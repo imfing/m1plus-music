@@ -706,9 +706,7 @@ def gap_tests(ctx):
     expect(field(m) == 'xw' and shown(m, 'kb_pop')[0] == 0, f'if the pad resolved a touch that a key also got, only the key types ({field(m)})')
 
 
-# ====================================================================================================================================
 # The asset: the language key and the candidate strip
-# ====================================================================================================================================
 def asset_tests(ctx):
     expect = ctx.expect
     t = tree()
@@ -749,9 +747,7 @@ def asset_tests(ctx):
     expect(worst[0] <= room, f'the rows\' labels fit the room before the switch in every language (widest {worst}, room {room})')
 
 
-# ====================================================================================================================================
 # The setting, the language key, the layers
-# ====================================================================================================================================
 KBZH = '/mnt/data/m1plus/keyboard-pinyin'
 KBLAST = '/mnt/data/m1plus/keyboard-last'   # the layer the language key last chose ("0" English, "1" Chinese, "2" French)
 DICT_DATA = open(PY.DICT, 'rb').read()
@@ -894,9 +890,7 @@ def setting_tests(ctx):
            'im_choose': 0x5c9270, 'im_get_fixed_len': 0x5c92d4, 'im_get_spl_start_pos': 0x5c923c}, 'the engine functions are at the addresses docs/modules/addresses.md records')
 
 
-# ====================================================================================================================================
 # The Chinese layer: composing, the strip, choosing, predictions
-# ====================================================================================================================================
 def iw(s): return min(max(width(s, PK.CAND_PX) + 2 * PK.CAND_PAD, PK.CAND_MIN), PK.CAND_MAXW)
 
 
@@ -1100,9 +1094,7 @@ def PY_PRED(text):
     return e.predicts(text, 10)
 
 
-# ====================================================================================================================================
 # The strip's touches: highlight, tap, scroll
-# ====================================================================================================================================
 def strip_tests(ctx):
     expect = ctx.expect
     m = zh_opened(); press(m, 'kb_lang')
@@ -1174,9 +1166,7 @@ def strip_tests(ctx):
     expect(field(m) == '' and not strip_on(m), 'a touch on the (hidden) strip does nothing')
 
 
-# ====================================================================================================================================
 # The hit test of demo on the real tree: the strip
-# ====================================================================================================================================
 def hit_tests(ctx):
     expect = ctx.expect
 
@@ -1222,9 +1212,7 @@ def hit_tests(ctx):
     expect(kinds == ['kb_pad'] * 3, f'the gaps between keys are still the pad\'s (the payload resolves them): {kinds}')
 
 
-# ====================================================================================================================================
 # The model against the language key's sweep
-# ====================================================================================================================================
 def lang_gap_tests(ctx):
     expect = ctx.expect
     m = zh_opened(); press(m, 'kb_lang')

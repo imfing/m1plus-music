@@ -1,9 +1,7 @@
 /* Track durations: the table, the CUE math and the measurement (docs/modules/album-page.md "Album length").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * The database keeps no length for an ordinary file (time / time_end are CUE offsets), so each file's is measured once through stock's TagLib
- * on the shared worker (patch/covercache.c, CC_DURATIONS) and kept in DUR_FILE by path hash. The idea and the vtable call follow q2-pod's Long
- * Songs cache (see patch/durations.h); the format below is this project's: a 12 byte header {magic, count, FNV-1a of the entries}, then count
+ * on the shared worker (patch/covercache.c, CC_DURATIONS) and kept in DUR_FILE by path hash.
+ * The format: a 12 byte header {magic, count, FNV-1a of the entries}, then count
  * {key, size, seconds} entries sorted by key, read whole and looked up by bisection. A file of the wrong size, magic, order or checksum is
  * ignored (and replaced by the next write). 0 seconds records a file TagLib could not read; it is not measured again until its size changes.
  */

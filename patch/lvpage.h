@@ -1,8 +1,6 @@
 /* The pages drawn by LVGL (docs/modules/lvgl.md): what the stock side (patch/lvhost.c and a file per page) and the LVGL
  * side (patch/lvgl/lvcore.c and a file per page) share. Neither includes the other's headers: stock.h renames libc's
- * functions, lvgl.h has none of the stock names.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * functions, lvgl.h has none of the stock names. */
 #pragma once
 #include "offsets.inc"
 
@@ -141,9 +139,7 @@ void lvu_player(int item, const lvn_model *m); /* Now Playing over the page that
 void lvu_album(int item, const lvd_model *m); /* and an album */
 int lvu_gestures(char *line, unsigned size, int part); /* the last gestures, a line each, for the log; 0: no more */
 
-/* ---------------------------------------------------------------------------
- * The lists: patch/lvgl/lvlist.c draws them all; the page's own file on the stock side gives the model (patch/lvalbums.c).
- */
+/* The lists: patch/lvgl/lvlist.c draws them all; the page's own file on the stock side gives the model (patch/lvalbums.c). */
 enum {
     LVL_COVERFLOW = LVU_BACK + 1,
     LVL_PLAYER,
@@ -363,10 +359,8 @@ int lvl_morph_close(void); /* 1: started reverse hero morph (will send LVU_BACK 
 void lvl_cover_ready(int item);
 #define LVL_FAST 400 /* px a second: the decoder does not follow a list that moves faster */
 
-/* ---------------------------------------------------------------------------
- * The menus of the lists, the album page and Now Playing: patch/lvgl/lvmenu.c. A row taken makes the action `ask` with the
- * row's id, the row menu's (LVM_ROW) and an alert's also when it is closed, with LVM_NONE.
- */
+/* The menus of the lists, the album page and Now Playing: patch/lvgl/lvmenu.c. A row taken makes the action `ask` with the
+ * row's id, the row menu's (LVM_ROW) and an alert's also when it is closed, with LVM_NONE. */
 #define LVM_NONE (-1)
 #define LVM_ROW 60 /* (below LVD_PLAY, above every page's own) */
 void lvm_build(void); /* over everything the page has built */
@@ -387,9 +381,7 @@ int lvm_snap_close(void); /* immediately hides an open or closing menu without a
 int lvm_up(void), lvm_moving(void);
 int lvm_shade(void); /* the opacity of its scrim, 0..255 */
 
-/* ---------------------------------------------------------------------------
- * The album page: patch/lvalbum.c, patch/lvgl/lvdet.c. Over a list, or a page of its own (lvd_view).
- */
+/* The album page: patch/lvalbum.c, patch/lvgl/lvdet.c. Over a list, or a page of its own (lvd_view). */
 enum {
     LVD_PLAY = 64, /* (after every page's own actions) */
     LVD_SHUFFLE,
@@ -441,9 +433,7 @@ void lvd_stand(int off); /* it is open at once, there */
 int lvd_shown(void); /* 0..LVU_SHOWN: how far it is open */
 void lvl_open(int item, const lvd_model *m); /* a list opens it from that item's cover; -1: from nowhere */
 
-/* ---------------------------------------------------------------------------
- * Now Playing: patch/lvplay.c, patch/lvgl/lvnow.c. Over the album page or a list; it has no window of its own.
- */
+/* Now Playing: patch/lvplay.c, patch/lvgl/lvnow.c. Over the album page or a list; it has no window of its own. */
 enum {
     LVN_PLAY = 96, /* (after the album page's) */
     LVN_PREV,
@@ -566,9 +556,7 @@ int lvn_idle_mode(void);
 unsigned lvn_touched(void); /* increments on touch activity on Now Playing */
 void lvd_player(const lvn_model *m); /* the album page opens it, from its own cover */
 
-/* ---------------------------------------------------------------------------
- * Home: patch/lvhome.c, patch/lvgl/lvhom.c. Its places are the widgets' (tools/pod_ui.py, PIN_*, SH_*, DM_*, MB_*, HC_*).
- */
+/* Home: patch/lvhome.c, patch/lvgl/lvhom.c. Its places are the widgets' (tools/pod_ui.py, PIN_*, SH_*, DM_*, MB_*, HC_*). */
 enum {
     LVE_ROW = LVU_BACK + 1, /* arg: the row */
     LVE_OPEN, /* arg: the cell */
@@ -619,9 +607,7 @@ int lve_off(void), lve_resting(void), lve_scrolling(void); /* where it stands; a
 void lve_album(int cell, const lvd_model *m); /* the album page opens from that cover; -1: from nowhere */
 int lve_open_up(void); /* the sheet, or a tile in the finger's hand */
 
-/* ---------------------------------------------------------------------------
- * The queue: patch/lvqueue.c, patch/lvgl/lvque.c. A layer of Now Playing, which it rises over from the screen's foot.
- */
+/* The queue: patch/lvqueue.c, patch/lvgl/lvque.c. A layer of Now Playing, which it rises over from the screen's foot. */
 enum {
     LYQ_ROW = 128, /* (after Now Playing's) arg: the row, 0.. Up Next */
     LYQ_MENU, /* arg: the row held, or whose "..." was tapped */
@@ -686,9 +672,7 @@ int lvk_work(void); /* 1 when it did something */
 void lvk_act(int what, int arg); /* LYQ_* */
 void lvk_front(void), lvk_drop(void);
 
-/* ---------------------------------------------------------------------------
- * The LVGL keyboard (patch/lvgl/lvkb.c, stock bridge patch/lvkb.c): reusable across Search and future LVGL pages.
- */
+/* The LVGL keyboard (patch/lvgl/lvkb.c, stock bridge patch/lvkb.c): reusable across Search and future LVGL pages. */
 enum {
     LVK_CHANGE = 160, /* field text changed (read lvkb_text()) */
     LVK_GO, /* action key pressed */
@@ -734,9 +718,7 @@ void lvkb_flush(void);
 int lvkb_touch(int kind, int x, int y, int fx, int fy, int fw, int fh, int text_x, int text_w);
 void lvkb_cancel(void);
 
-/* ---------------------------------------------------------------------------
- * The LVGL Search page (patch/lvsearch.c, patch/lvgl/lvsrch.c).
- */
+/* The LVGL Search page (patch/lvsearch.c, patch/lvgl/lvsrch.c). */
 enum {
     LVS_CHIP = 170, /* arg: chip index */
     LVS_ROW, /* arg: result row tapped */
@@ -776,9 +758,7 @@ int lvsr_row_box(int row, int *x, int *y, int *side); /* search result row art b
 int lvsr_landing(int *first, int *last);
 void lvsr_cover_ready(int item);
 
-/* ---------------------------------------------------------------------------
- * The LVGL Cover Flow page (patch/lvcover.c, patch/lvgl/lvcf.c).
- */
+/* The LVGL Cover Flow page (patch/lvcover.c, patch/lvgl/lvcf.c). */
 enum {
     LVCF_OPEN = 180, /* arg: centre album index tapped */
     LVCF_MORE, /* navbar "..." */
@@ -824,9 +804,7 @@ void lvcf_step_key(int dir); /* volume button step: -1 next (right), +1 prev (le
 int lvcf_busy(void); /* 1 while dragging or scrubbing */
 void lvcf_pos(int *album, int *frac); /* current visual shelf position */
 
-/* ---------------------------------------------------------------------------
- * The LVGL Listening Stats & Ranking page (patch/lvstats.c, patch/lvgl/lvst.c).
- */
+/* The LVGL Listening Stats & Ranking page (patch/lvstats.c, patch/lvgl/lvst.c). */
 enum {
     LVST_BACK = 200,
     LVST_PLAYER,
@@ -881,12 +859,10 @@ int lvst_off(void);
 int lvst_window(int *first, int *last); /* visible rank rows; 0 when none */
 int lvst_row_box(int row, int *x, int *y, int *side); /* ranking row art box on screen; 0 if out of view */
 
-/* ---------------------------------------------------------------------------
- * The LVGL Settings / Grouped Cards view (patch/lvgl/lvcard.c, stock side patch/lvset.c and feature pages):
+/* The LVGL Settings / Grouped Cards view (patch/lvgl/lvcard.c, stock side patch/lvset.c and feature pages):
  *   Powers Settings, Pickers, Sliders (Brightness, Volume, Max/Boot Vol, Balance, Crossfade),
  *   Wi-Fi Transfer (Hero + QR), Battery History, Playlist Cover, Lock Wallpaper, Software Update,
- *   Text Readers, Wi-Fi, Bluetooth, Subsonic Server, and Equalizer.
- */
+ *   Text Readers, Wi-Fi, Bluetooth, Subsonic Server, and Equalizer. */
 enum {
     LVC_TAP = 210, /* arg: item index tapped (or item | LVC_INFO_BIT for info button, item | LVC_EYE_BIT for eye) */
     LVC_SLIDE, /* arg: (item << 12) | (val & 0xFFF): continuous drag update, or a held -/+ */

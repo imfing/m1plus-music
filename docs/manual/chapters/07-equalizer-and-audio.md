@@ -13,11 +13,11 @@ Open **Settings → Playback → EQ** (or use the Equalizer shortcut in Control 
 
 ## Bass and Treble
 
-Drag **Bass** or **Treble** from **−12 dB to +12 dB** in 0.5 dB steps. For a finer setting tap **−** or **+** (0.1 dB, hold to go on), or tap the value to type it. The sound and the curve follow. With the EQ switched off, both are grey. Both work on top of any preset, and stay when you choose another one. In the curve, the thin grey line is the preset alone.
+Drag **Bass** or **Treble** from **−12 dB to +12 dB** in 0.5 dB steps. For a finer setting tap **−** or **+** (0.1 dB, hold to go on), or tap the value to type it. The sound and the curve follow. With the EQ switched off, both are grey. Both work on top of any preset, stay when you choose another one and are not saved in preset files. In the curve, the thin grey line is the preset alone.
 
 ## Presets
 
-Tap **Preset** and choose; the check marks the one that plays.
+Tap **Preset** and choose; the list opens at the checked one, which is what plays.
 
 - **My Presets:** **Custom**, which holds your own bands, and every preset file on the card.
 - **Built-in:** **Flat** and eight genre curves.
@@ -61,4 +61,4 @@ Open **Settings → Playback → Playback Settings** for **Volume & Sound** and 
 | **Digital Filter** | Choose the DAC's reconstruction filter. |
 | **DSD Output Mode** | Choose **D2P**, **DoP** or **Native**. On a USB DAC, changing this restarts the track at the current position. |
 | **USB Mode & USB Volume** | Configure USB DAC/storage mode and choose **Fixed** or **Variable** USB volume. |
-| **Digital Output** | Configure S/PDIF / coaxial digital output options. |
+| **Digital Output** | Turns the digital output on or off. |

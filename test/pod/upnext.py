@@ -106,7 +106,6 @@ def snapshot(m):
     return (qpaths(m), p, n, o, m.play_pos, m.word(PRELOAD), bytes(m.u.mem_read(GSET, 1)), m.mode, SHM.flag_on(m))
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def insert_tests(ctx):
     """1. The insert in List play, Repeat one and Repeat all: Play Next at the play position + 1 (newest first, a call's rows in order), Play After at the end; copies, the class stamp."""
     expect = ctx.expect

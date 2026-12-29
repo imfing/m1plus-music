@@ -1,7 +1,5 @@
 /* M1+ Music Bluetooth settings entry and codec helper (docs/modules/bluetooth.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI lives in patch/lvbt.c (LVGL). This file keeps the Audio Codec picker helper
  * (bp_codec / bp_codec_set), the stock All System Settings hub hook (bt_hub_open,
  * hook 32), and btpage_open().

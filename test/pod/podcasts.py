@@ -202,7 +202,6 @@ def card_machine(cls=PM):
     return m
 
 
-# ---------------------------------------------------------------------------
 def text_tests(ctx):
     """The two text formats, the date, the hash, the path test, the number format."""
     expect = ctx.expect
@@ -350,7 +349,6 @@ def scan_tests(ctx):
     expect({s['dir']: s['fresh'] for s in shows} == {'Alpha Show': 1, 'bravo': 4, 'The Daily': 1, 'MetaOnly': 0}, f'the new count drops for played episodes ({[(s["dir"], s["fresh"]) for s in shows]})')
 
 
-# ---------------------------------------------------------------------------
 def ring_tests(ctx):
     """The ring of places: save, load, the edges, played marks, the file format, capacity, and what a card that is not there does."""
     expect = ctx.expect
@@ -768,7 +766,6 @@ def strip_tests(ctx):
     expect(m.call(PSYMS['pc_strip'], a0=0, a1=idx, count=3000000) == 0, 'no queue: none')
 
 
-# ---------------------------------------------------------------------------
 JPEG_APP = b'\xff\xe0\x00\x10JFIF\0' + bytes(9)
 
 

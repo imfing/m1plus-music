@@ -383,7 +383,7 @@ KG_SONG, KG_TEXT = 'https://msearch.kugou.com/api/v3/search/song?format=json&pag
 
 
 def site_lyrics_tests(ctx):
-    """NetEase's and Kugou's lyrics (pj_songs, pj_lyric, pn_lyr_site, pn_song_rank, pn_lrc_clean, pn_lrc_kind; docs/modules/onlineart.md "Lyrics services"): the answers taken apart, when the two are asked, which songs are taken, what their texts become, and failures."""
+    """NetEase's and Kugou's lyrics (pj_songs, pj_lyric, pn_lyr_site, pn_song_rank, pn_lrc_clean, pn_lrc_kind; docs/modules/onlineart.md): the answers taken apart, when the two are asked, which songs are taken, what their texts become, and failures."""
     expect = ctx.expect
     nraw, kraw = data('netease_song.json'), data('kugou_song.json')
     m = Machine()
@@ -792,7 +792,7 @@ CLOSED = [('refuses (403)', {'rc': 22, 'code': 403}), ('is gone (410)', {'rc': 2
 
 
 def service_tests(ctx):
-    """The cover services together (pj_netease, pj_kugou, pn_art_take, pn_art_covers; docs/modules/onlineart.md "Cover services"): NetEase's and Kugou's answers, their pictures' addresses, which of their albums are offered, the marks, and a service that goes away."""
+    """The cover services together (pj_netease, pj_kugou, pn_art_take, pn_art_covers; docs/modules/onlineart.md): NetEase's and Kugou's answers, their pictures' addresses, which of their albums are offered, the marks, and a service that goes away."""
     expect = ctx.expect
     nraw, kraw = data('netease_album.json'), data('kugou_album.json')
     nd, kd = json.loads(nraw)['result']['albums'], json.loads(kraw)['data']['info']

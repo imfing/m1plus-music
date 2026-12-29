@@ -9,17 +9,17 @@ Open **Extras → Radio** over Wi-Fi (or add Radio to Home via **Settings → Ho
 <!-- shots: radio, radio-np | From left: My Stations list, and Radio Now Playing with live station metadata. -->
 
 1. Choose **My Stations**, **Recently Played** or **Radio Browser** (browse top stations, countries and genres, or search [radio-browser.info](https://www.radio-browser.info) by name).
-2. Tap a station to play. When a station sends ICY metadata as `Artist - Title`, Radio Now Playing, the mini player and the lock screen display it cleanly as a song title over the artist; otherwise they show the station's name and stream line.
+2. Tap a station to play. When a station sends ICY metadata as `Artist - Title`, Radio Now Playing, the mini player and the lock screen display it cleanly as a song title over the artist; otherwise they show the station's name and stream line. Previous and next move along the list; starting local music stops the radio.
 3. Tap **…** on Radio Now Playing to add or remove the station in **My Stations**.
 
 ### Manage My Stations
 
 Open **My Stations → …** to organize your saved stations (stored in `Radio/favourites.m3u`):
 
-- **Edit:** Press and drag the **three-bar handle** on the right of a station to reorder it immediately, or tick stations and tap the trash can to remove them. Tap the top-left checkmark when done. (In grid view, Edit temporarily switches to a list and restores the grid on Done.)
+- **Edit:** Press and drag the **three-bar handle** on the right of a station to reorder it immediately (the list scrolls near the edges), or tick stations and tap the trash can to remove them. Tap the top-left checkmark when done. (In grid view, Edit temporarily switches to a list and restores the grid on Done.)
 - **Add by URL:** Enter a stream URL (`http://` or `https://`) and station name.
 - **Import from Card:** Copy `.m3u`, `.m3u8` or `.pls` files into `Radio/` on the card, then choose **Import from Card** to merge new stations without modifying your source files.
-- **Grid / List:** Switch views. You can also touch and hold any station to **Remove from My Stations**.
+- **Grid / List:** Switch views. **Recently Played** has the same, plus **Clear History**. You can also touch and hold any station to **Remove from My Stations**.
 
 ## Subsonic (Navidrome, Gonic, Airsonic)
 
@@ -33,17 +33,20 @@ Open **Extras → Subsonic** to browse, stream and cache music from any Subsonic
 2. Enter your server address (`http://` or `https://`, ports and subpaths supported), username and password, then tap **Sign In**.
 3. Browse right away while the library, covers and artist photos sync in the background.
 
-> **Note:** Self-signed or untrusted HTTPS certificates are not supported. Use trusted HTTPS whenever possible, and use a dedicated server account—the sign-in token is stored on the card in `.m1plus/subsonic.conf`. Leave the password field blank when editing the address or username to keep the existing token.
+> **Note:** Self-signed or untrusted HTTPS certificates are not supported. Use trusted HTTPS whenever possible (plain HTTP only on a trusted home network), and use a dedicated server account: the card stores a sign-in token, not the password, in `.m1plus/subsonic.conf`, and anyone with it can access the server. Leave the password field blank when editing the address or username to keep the existing token.
 
 ### Browse, stream and download offline
 
 - Browse **Albums**, **Artists**, **Songs**, **Playlists**, **Folders** (the server's own directory tree, with instant cached views that refresh in the background) and **Favorites** (two-way synced with server stars), or tap the magnifier to search.
+- **Folders** starts with an A–Z index (or your music folders, if there are several). A level with songs offers **Play** and **Shuffle**.
+- A song's **…** menu has **Play Next**, **Play After**, **Download**, **Favorite** and **Get Info**. The line under the title shows the sync age or progress, **Not Connected**, or the songs downloading.
 - Streams play the original file with no transcoding. Tapping a DSD track asks **Download to Play?**.
 - Songs played for half their length or four minutes are reported back to the server (updating play counts and server-side scrobblers while Wi-Fi is connected).
-- **Download for offline listening:** Choose **… → Download Album** on an album, **… → Download Playlist** on a playlist, or **… → Download** on a song. Files save to `Subsonic/<artist>/<album>/` and also appear in your local library. Open **Downloaded** to view finished tracks and the **Downloading** queue (resumes automatically across restarts).
+- **Download for offline listening:** Choose **… → Download Album** on an album, **… → Download Playlist** on a playlist, or **… → Download** on a song. Files save to `Subsonic/<artist>/<album>/` and also appear in your local library. Open **Downloaded** to view finished tracks and the **Downloading** queue (one at a time; open Subsonic on Wi-Fi to resume after a restart). Songs not downloaded are dimmed when offline.
+- A song's **…** menu offers **Cancel Download** or **Remove Download**; **Clear** beside **Downloading** cancels the queue but keeps finished files.
 - Open the main Subsonic page's **…** menu for **Sync Now** and **Server Settings** (edit account or **Sign Out**—signing out clears the cache while keeping finished downloads).
 
-> **Limits:** Subsonic lists hold up to 10,000 songs; playlists and favourites hold up to 3,000 songs; a single play queue holds up to 500 songs.
+> **Limits:** Subsonic lists hold up to 10,000 songs; playlists and favourites hold up to 3,000 songs; a single play queue holds up to 500 songs (from the tapped song in a longer list).
 
 ## Listening Stats and Scrobbling
 
@@ -62,9 +65,9 @@ To see your stats, tap the **Last 7 Days** card on Home or open **Settings → L
 
 ### Scrobbling (ListenBrainz & Last.fm)
 
-Send your plays to [ListenBrainz](https://listenbrainz.org) or [Last.fm](https://www.last.fm). Enable **Settings → Library → Scrobbling → Scrobbling** (off by default) to log local plays longer than 30 seconds to `.scrobbler.log` at the card root once half the song or four minutes have been heard.
+Send your plays to [ListenBrainz](https://listenbrainz.org) or [Last.fm](https://www.last.fm). Enable **Settings → Library → Scrobbling → Scrobbling** (off by default) to log local songs longer than 30 seconds to `.scrobbler.log` at the card root once half the song or four minutes have been heard. Seeks and pauses do not count. Podcasts and songs with an empty or Unknown artist are not logged, and songs played entirely on stock Shanling screens may be missed. You can also upload the log from a computer.
 
-1. On a computer, create `scrobble.ini` at the card root (UTF-8, under 4 KB) with the section(s) you use. The ListenBrainz token is on your [ListenBrainz settings](https://listenbrainz.org/settings/) page; a Last.fm key and secret come from [Last.fm API accounts](https://www.last.fm/api/account/create).
+1. On a computer, create `scrobble.ini` at the card root (UTF-8, under 4 KB, one unquoted value per line; `;` or `#` comments) with the section(s) you use. The ListenBrainz token is on your [ListenBrainz settings](https://listenbrainz.org/settings/) page; a Last.fm key and secret come from [Last.fm API accounts](https://www.last.fm/api/account/create).
 
 ```ini
 [LISTENBRAINZ]
@@ -79,10 +82,12 @@ API_SECRET=your-lastfm-api-secret
 
 > **Note:** From 1 December 2026, creating a new Last.fm API key requires a **Last.fm Pro** subscription. Keys created before then keep scrobbling, and a key created with Pro keeps scrobbling after the subscription ends. ListenBrainz needs only a free account.
 
-2. Reinsert the card and open **Settings → Library → Scrobbling** with Wi-Fi connected to verify your account status (no restart needed).
-3. Tap **Upload Scrobbles** to send manually, or enable **Auto Upload** (off by default) to send waiting listens in the background within about 10 seconds of Wi-Fi connecting, whether music is playing or not. It never turns Wi-Fi on.
+2. Reinsert the card and open **Settings → Library → Scrobbling** with Wi-Fi connected to verify your account status (no restart needed). **Not Set** means no complete account was found; **Invalid Token** or **Sign-in Failed** means the service refused it.
+3. Tap **Upload Scrobbles** to send manually (also works with Scrobbling off; not while a computer is using the card over USB), or enable **Auto Upload** (off by default) to send waiting listens in the background within about 10 seconds of Wi-Fi connecting, whether music is playing or not. It never turns Wi-Fi on. Listens logged offline go up the next time Wi-Fi connects with the screen on. A failed upload retries after five minutes; a refused account waits until you correct the file.
 
-Sent listens archive to `.scrobbler.log.sent` and permanently rejected entries to `.scrobbler.log.rejected`. Recent upload summaries are recorded in `.m1plus/scrobble-uploads`.
+Sent listens archive to `.scrobbler.log.sent` and permanently rejected entries to `.scrobbler.log.rejected`. The note under **Upload Scrobbles** shows the last upload, and recent summaries are recorded in `.m1plus/scrobble-uploads`.
+
+`scrobble.ini` holds your token and password in plain text: anyone with the card can read them. To sign out, delete that service's section or the file.
 
 <!-- shots: scrobble-settings:Scrobbling Accounts & Upload | Check ListenBrainz / Last.fm account status, upload manually or enable Auto Upload. -->
 

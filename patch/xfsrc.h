@@ -1,6 +1,4 @@
 /* M1+ Music Crossfade: the sticky output format and its continuous sample-rate conversion (docs/modules/crossfade.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  * Built into hciplayer's payload (PEQ_PLAYER). hciplayer statically links libswresample; its functions are called at their
  * pinned addresses (tools/mod_player.py PINS). One xf_src is one swr context plus the converted frames not yet used; it moves
  * whole from the instance that converts Track B during the overlap to Track B's own filter instance, and across a gapless join

@@ -1,9 +1,6 @@
 /* Navidrome / Subsonic data layer: conf, guard, cache files, the metadata worker, requests, covers, stream addresses and the queue map (see patch/sbapi.h and
  * docs/modules/subsonic.md "Cache and requests").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Navidrome support began as a pull request by Gaurav Mishra (its patch/subsonic.c, MIT, removed in the rebuild); the credentials file and the filename and
- * queue-id rules here are that work's.
- *
  * The model is patch/pcnet.c's: the pages read cache files and the status record on their own timers; one detached worker thread runs the queued requests one at a time and then ends;
  * it touches no widget and calls no stock function, writes every cache file atomically (.tmp, fsync, rename) and moves the generation counter after each (a store barrier first).
  * Only demo's own imports are used (libcurl through patch/sbnet.c, pthread_create / pthread_detach, open / read / write / lseek / fsync / rename / unlink / mkdir / opendir).
@@ -136,9 +133,7 @@ static struct {
     volatile unsigned sgen;
 } sba __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * Small helpers
- */
+/* Small helpers */
 static unsigned sba_len(const char *s) { return sbn_len(s); }
 
 static void sba_copy(char *out, unsigned cap, const char *s) {
@@ -192,9 +187,7 @@ static int sba_idpath(char *out, unsigned cap, const char *dir, const char *id, 
     return i < cap ? 0 : -1;
 }
 
-/* ---------------------------------------------------------------------------
- * Files
- */
+/* Files */
 static void sba_dirs(void) {
     mkdir(CARD_DIR, 0755);
     mkdir(SBA_DIR, 0755);
@@ -468,7 +461,7 @@ static void sba_cache_clear(void) {
     sba_bump();
 }
 
-/* The files of the pull request's original page (a whole-library index, its artwork folder and its view file), none of which this build reads: removed once, on the first open of the root
+/* The files of an earlier Navidrome page (a whole-library index, its artwork folder and its view file), none of which this build reads: removed once, on the first open of the root
  * page, and only the ones that are there (a build that never had them does nothing). The conf and the downloaded music stay. Not done while the card is out, so it runs on the next open. */
 static int sba_retired_done __attribute__((section(".scratch")));
 void sba_retire_old(void) {
@@ -485,9 +478,7 @@ void sba_retire_old(void) {
     sba_empty_dir("/mnt/mmc/.m1plus/navidrome-art", 1, 0);
 }
 
-/* ---------------------------------------------------------------------------
- * The conf
- */
+/* The conf */
 static int sba_conf_save(void);
 static void sba_conf_load(void) {
     char text[SBA_CONF_MAX + 1];
@@ -691,9 +682,7 @@ int sba_guard(void) {
     return sba_guard_for(sba.url);
 }
 
-/* ---------------------------------------------------------------------------
- * The status record
- */
+/* The status record */
 static sba_stat_t *sba_stat_find(int kind, const char *id) {
     unsigned i, key = sba_fnv(id);
     for (i = 0; i < SBA_STATS; ++i)
@@ -735,9 +724,7 @@ int sba_state(int kind, const char *id, int *code) {
     return s ? s->state : SBA_ST_NONE;
 }
 
-/* ---------------------------------------------------------------------------
- * The worker
- */
+/* The worker */
 typedef struct {
     sbn_sink_t *sink;
     unsigned mine;
@@ -1314,11 +1301,9 @@ static int sba_run(sba_wk_t *w, sba_slot_t *s) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Phase 2: the background fill (docs/modules/subsonic.md "Background fill"). Runs on the metadata worker when no request waits, one bounded step at a time (a request, a few dozen rows of file work), so a
+/* Phase 2: the background fill (docs/modules/subsonic.md "Background fill"). Runs on the metadata worker when no request waits, one bounded step at a time (a request, a few dozen rows of file work), so a
  * request a page makes waits for at most one step (and a transfer of phase 2 is cut off for it, sba_xfer). Stages, kept in bg.txt with the library signature: PAGE (songs.part grows a page a step, then becomes
- * songs.idx), DERIVE (al/<id>.idx for every album whose songs are all there), COVERS (every album's cover), ARTISTS (every artist's picture), DONE.
- */
+ * songs.idx), DERIVE (al/<id>.idx for every album whose songs are all there), COVERS (every album's cover), ARTISTS (every artist's picture), DONE. */
 #define SBA_BG_STATE SBA_DIR "/bg.txt"
 #define SBA_BG_PART SBA_DIR "/songs.part"
 #define SBA_BG_ROWS 8 /* chunks of SBA_CHUNK songs read in a step while the album index is built */
@@ -1998,9 +1983,7 @@ void sba_cancel(void) {
     sba_bump();
 }
 
-/* ---------------------------------------------------------------------------
- * Asking
- */
+/* Asking */
 int sba_conf_check(int field, const char *text) {
     char clean[SBA_CONF_URL];
     if (!text) return SBA_PARSE;
@@ -2156,9 +2139,7 @@ int sba_star(const sba_track_t *t, int on) {
     return code;
 }
 
-/* ---------------------------------------------------------------------------
- * Covers
- */
+/* Covers */
 static int sba_hash_path(char *out, unsigned cap, unsigned hash) {
     if (!out || cap < sizeof SBA_COVER_DIR + 17) return -1; /* "/" + 8 hex + "-168.jpg" + NUL */
     return snprintf(out, cap, SBA_COVER_DIR "/%08x-%u.jpg", hash, SBA_COVER_PX) < (int)cap ? 0 : -1;
@@ -2272,9 +2253,7 @@ int sba_track_cover(const char *album_id, const char *own, char *path, unsigned 
     return sba_cover_id(own, path, cap, ask);
 }
 
-/* ---------------------------------------------------------------------------
- * Reading the cache
- */
+/* Reading the cache */
 void sba_free_tracks(sba_tracks_t *l) {
     free(l->v);
     l->v = (sba_track_t *)0;
@@ -2539,9 +2518,7 @@ int sba_songs_cached(void) {
     return ok ? (int)rows : 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Playing
- */
+/* Playing */
 int sba_stream_url(char *out, unsigned cap, const char *id) {
     sbn_server_t srv;
     if (!sba_configured() || !id || !id[0]) return -1;

@@ -37,7 +37,7 @@ In list view, swipe an album right for **Play Next** or left for **Add to Playli
 
 ## Artists and artist photos
 
-Open **Artists** to browse by performer, with circular artist photos and quick album access. Tap **…** to switch between **Artists** and **Album Artists**, toggle grid or list view, and choose the album sort order. Open an artist to play or shuffle all of their songs, or pick one of their albums.
+Open **Artists** to browse by performer, with circular artist photos and quick album access. Tap **…** to switch between **Artists** and **Album Artists**, toggle grid or list view, and choose the album sort order. **…** also offers artist photos. Open an artist to play or shuffle all of their songs, or pick one of their albums.
 
 Artists are listed alphabetically. Chinese names file under their pinyin initial, Japanese kana under their romaji initial and accented letters under their base letter (Ólafur Arnalds files under O); numbers in names sort by value.
 
@@ -49,17 +49,17 @@ Artists are listed alphabetically. Chinese names file under their pinyin initial
 2. Tap **… → Find Artist Photo** (searches [Deezer](https://www.deezer.com) and [NetEase Cloud Music](https://music.163.com)).
 3. Tap a result, then tap **Use This Photo**.
 
-Your chosen online photo is kept until you pick another; rebuilding photos or adding a card file will not overwrite it.
+If one of the two services is down, you see the other's results. Your chosen photo is kept until you pick another; rebuilding photos or adding a card file will not overwrite it. A Subsonic server supplies its own artist photos after a sync.
 
 ### Add an artist photo from the card
 
 1. Name the image `artist.jpg`, `artist.jpeg` or `artist.png` (square images fit best; other shapes are cropped).
 2. Place it inside an album folder, or in a parent folder containing only that artist's albums (for example, `Music/Adele/artist.jpg` beside `21/` and `25/`). Mixed-artist folders such as `Music/` or `Various Artists/` and disc folders such as `CD1` are ignored.
-3. Open the artist's page, or run **Settings → Library → Rebuild Artist Photos** to scan every artist.
+3. Open the artist's page, or run **Settings → Library → Rebuild Artist Photos** to scan every artist. Home also looks for photos after a library change.
 
 ## Songs, Recently Added and Composers
 
-- **Songs:** Lists every track on your card with an **A–Z** jump rail on the right. Favourite songs show a subtle grey star right after their title. Tap **…** to change the sort order or enter multi-select mode.
+- **Songs:** Lists every track on your card with an **A–Z** jump rail on the right. Favourite songs show a subtle grey star right after their title (also on album pages, Up Next, Folders and Search). Tap **…** to change the sort order or enter multi-select mode.
 - **Recently Added:** Lists your newest tracks so freshly copied music is easy to find; tap **…** to switch to the **Recently Added** album grid.
 - **Composers:** Available under **Extras** for classical and soundtrack libraries.
 
@@ -74,24 +74,25 @@ Open **Extras → Folders** to browse the microSD card's directory structure dir
 <!-- shots: folders-browser:Folders Browser | Browse the microSD card's directory tree with Folder Album Covers. -->
 
 - Tap a song to play the folder in order from that track (even when Shuffle is on; playlist files keep Shuffle).
-- Touch and hold a folder to **Play**, **Shuffle**, **Add to Playlist**, **Play Next**, **Play After** or **Pin Folder**. Folder actions apply to songs directly inside that folder (not subfolders), and **Play** / **Shuffle** also open the folder.
-- **Folder Album Cover:** Enabled by default under **Settings → Library → Folder Album Cover**, showing cached album art on folders (using the first library song inside, including subfolders) and audio files.
+- Touch and hold a song for the usual song menu, or a folder to **Play**, **Shuffle**, **Add to Playlist**, **Play Next**, **Play After** or **Pin Folder**. Folder actions apply to songs directly inside that folder (not subfolders), and **Play** / **Shuffle** also open the folder.
+- **Folder Album Cover:** Enabled by default under **Settings → Library → Folder Album Cover**, showing cached album art on folders (using the first library song inside, including subfolders) and audio files (their album's cover). Rows without a cached cover keep their icon.
 
 ## Search and the on-screen keyboard
 
 Pull down from the top of **Albums**, **Artists**, **Songs** or **Playlists** to search. Albums, Artists and Songs also offer search under **…**. Search opens on the current list's tab, and you can switch tabs at any time. You can also put **Search** on Home in **Settings → Home Screen → Main Menu**.
 
-Tap a song to play just that song. To keep the music going, open an artist, album or playlist from the results, or add songs with **Play Next** and **Play After**. Touch and hold a result to open its action menu (**Play Next**, **Add to Playlist**, **Pin**, etc.).
+Tap a song to play just that song. To keep the music going, open an artist, album or playlist from the results, or add songs with **Play Next** and **Play After**. Touch and hold a result to open its action menu (**Play Next**, **Add to Playlist** and **Pin** on songs; the album and playlist menus; **Play**, **Shuffle** and **Pin Artist** on artists). **Search** is hidden from Home by default.
 
 <!-- shots: search | Instant library search with the on-screen QWERTY / AZERTY / Pinyin keyboard. -->
 
 M1+ Music includes a full on-screen keyboard used across Library Search, Podcasts, Radio, Subsonic and Tidal:
 
-- **Layouts:** Enable **English**, **French (AZERTY)** and **Chinese (Pinyin)** under **Settings → General → Keyboards**. At least one layout must stay on (enabling French alone gives an AZERTY-only keyboard). With multiple layouts enabled, tap the language key next to `123` to cycle; the keyboard remembers your last layout even after a restart.
+- **Layouts:** Enable **English**, **French (AZERTY)** and **Chinese (Pinyin)** under **Settings → General → Keyboards**. At least one layout must stay on (enabling French alone gives an AZERTY-only keyboard). With multiple layouts enabled, tap the language key next to `123` to cycle; the keyboard remembers your last layout even after a restart. Passwords use English, or French when English is off.
 - **Accents:** On English and French layouts, touch and hold a letter such as `e`, `a`, `c`, `u`, `i`, `o`, `y` or `n` for half a second, slide to the accented character and lift.
 - **Caps lock:** On English and French layouts, double-tap **shift** to keep typing capitals (the arrow is underlined); tap it again to unlock.
-- **Chinese Pinyin:** Candidate characters appear above the keys; swipe sideways to browse or tap **space** to pick the first candidate.
+- **Chinese Pinyin:** Candidate characters appear above the keys; swipe sideways to browse or tap **space** to pick the first candidate. A leading **…** means the start of your typing is hidden to keep the newest letters in view.
 - **Cursor control:** To fix a typo, touch and hold **space** and slide left or right to move the cursor, or tap directly in the text field.
+- **Search and Tidal:** Search hides the keyboard (tap the search bar to bring it back); Tidal Search uses this keyboard too.
 
 ## Split Artists and Split Genres
 
@@ -103,17 +104,20 @@ Songs tagged with multiple artists or genres can appear under every individual n
 
 Enable **Settings → Library → Split Artists** and choose which separators to split on (defaults: `;`, `/`, `&` and `feat.`; word separators require spaces around them).
 
+- Search, **Look up Artist** (the first name) and playback from an artist page use the split names too.
 - Built-in exceptions protect names such as `AC/DC` and `Simon & Garfunkel`.
 - Add your own protected names (one per line; `#` comments and blank lines ignored) in `artist-exceptions.txt` at the card root.
-- After changing the switch, reopen the Artists page and run **Rebuild Artist Photos**. Album Artist view, Genres, Composers, Subsonic, Pod and Continue Playing order are not split.
+- After changing the switch, reopen the Artists page and run **Rebuild Artist Photos**. A name that only appears after another needs an online photo; a combined name without its own photo can use the first artist's. Album Artist view, Genres, Composers, Subsonic, Pod and Continue Playing order are not split.
 
 ### Split Genres
 
-Enable **Settings → Library → Split Genres** to list multi-genre tags such as `Rock; Pop` under each genre.
+Enable **Settings → Library → Split Genres** to list multi-genre tags such as `Rock; Pop` under each genre. A genre opens the songs of every tag that names it.
 
 - Choose separators from `;`, `/`, `&`, `,` and `+` (only `;` is on by default).
 - Common compound genres such as `R&B`, `Drum & Bass`, `Rock & Roll`, `Stage & Screen`, `Singer/Songwriter` and `Folk, World, & Country` are never split.
-- Add custom protected genres (case-insensitive, one per line) to `genre-exceptions.txt` at the card root.
+- With `/` on, joined names such as `Hip-Hop/Rap` split too.
+- Add custom protected genres (case-insensitive, one per line; `#` comments and blank lines ignored) to `genre-exceptions.txt` at the card root.
+- Reopen the Genres page to see a change. Genres on albums and in Search are not split.
 
 ## Sort tags
 
@@ -124,6 +128,7 @@ Artists and albums written in Chinese characters are filed by their Chinese read
 
 - The tags are `ARTISTSORT`, `ALBUMARTISTSORT` and `ALBUMSORT` (`TSOP`, `TSO2` and `TSOA` in MP3 files). They set the order and section letters in Artists, Album Artists, Albums and Cover Flow; the names you see stay the same.
 - Names without a sort tag keep their place, and `Bowie, David` files under B. Songs, Genres, Composers and Subsonic libraries do not use sort tags.
+- After editing tags, run **Update Library** and reopen the page.
 
 ## Multi-select mode
 
@@ -134,3 +139,5 @@ On **Songs**, **Folders**, **Playlists**, **Podcasts** or an **Album** page, cho
 1. Tap rows to mark them, or tap **Select All** at the top right.
 2. Use the bottom action pill to **Add to Playlist** or **Delete** (inside a playlist, deleting removes songs from that playlist only, not from the card). Icons stay dim until at least one item is marked.
 3. Tap **×** to exit selection mode.
+
+In **Select** and **Add Songs**, dragging sideways leaves the selection unchanged.

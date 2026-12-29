@@ -1,7 +1,5 @@
 /* M1+ Music Radio & Now Playing stock entry hook (docs/modules/radio.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Routes stock Now Playing buttons (on_backtoplayer_onclick, hook 17) and radio Now Playing requests
  * to standalone LVGL Now Playing; AirPlay, DLNA, kill-switch and fallback open pure stock.
  */

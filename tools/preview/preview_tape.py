@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw
 import build, paths, preview_icons as PI
 from tape_art import *   # the drawing code, shared with the build (tools/tape_art.py)
 
-# ---- the frame ---------------------------------------------------------------------------------------------------------------
+# the frame
 def bold(s, im, x, y, text, px, rgb, anchor='l'):
     s.text(im, x, y, text, px, rgb, anchor); s.text(im, x + 1, y, text, px, rgb, anchor)
 

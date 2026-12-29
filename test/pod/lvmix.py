@@ -1,4 +1,4 @@
-"""The Daily Mix page drawn by LVGL (patch/lvmix.c, patch/lvgl/lvlist.c LVL_ART), opened from LVGL Home with the real modules under it (docs/modules/lvgl.md "Daily Mix")."""
+"""The Daily Mix page drawn by LVGL (patch/lvmix.c, patch/lvgl/lvlist.c LVL_ART), opened from LVGL Home with the real modules under it (docs/modules/lvgl.md)."""
 import os
 from PIL import Image
 from harness import *   # noqa: F401,F403

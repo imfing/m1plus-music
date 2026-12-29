@@ -1,4 +1,4 @@
-"""Wi-Fi and Bluetooth together: four pinned words in demo (docs/modules/overlays.md "Wi-Fi and Bluetooth together").
+"""Wi-Fi and Bluetooth together: four pinned words in demo (docs/modules/bluetooth.md "Wi-Fi and Bluetooth together").
 
 Stock keeps the radios exclusive in the UI only. Switching one on while the other is on asks (kind-5 confirm, msg_wifi_open / msg_bt_open) whether to turn the other off first, and on OK
 switches it off before the requested radio goes on. The question's text becomes a warning (tools/pod_i18n.py COEX_TEXT, tools/mod_strings.py); OK now only switches the requested radio on.

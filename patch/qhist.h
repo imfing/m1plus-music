@@ -1,6 +1,4 @@
 /* M1+ Music Queue History: the local songs played, newest last, one file on the card (patch/qhist.c, docs/modules/qhist.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

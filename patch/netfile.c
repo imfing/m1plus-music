@@ -1,7 +1,5 @@
 /* The rules of a file download, shared by its callers (patch/netfile.h; docs/modules/network.md): what a response's headers say about a resumed file, the room on the card, a file with a size limit, and
  * the rename that makes a .part the file. No libcurl here: patch/net.c runs the request, the caller's write and header callbacks hand the bytes and the lines over.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -23,9 +21,7 @@ int net_text_type(const char *type) {
             net_starts(type, "application/xhtml") || net_starts(type, "application/problem+"));
 }
 
-/* ---------------------------------------------------------------------------
- * A response's headers
- */
+/* A response's headers */
 
 int net_strong_etag(const char *value) {
     unsigned i, n = 0;
@@ -115,9 +111,7 @@ int net_if_range(char *line, unsigned size, void *list[2], const char *etag) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * A file on the card
- */
+/* A file on the card */
 
 int net_room(const char *path, unsigned need_kb) {
     unsigned kb = 0;

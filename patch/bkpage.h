@@ -1,7 +1,5 @@
 /* The Audiobooks page's model state and shared helpers for patch/lvbooks.c (patch/bkpage.c: books, progress, playback,
  * sheets and actions; patch/bkfind.c: LibriVox words and line formatting). docs/modules/audiobooks.md.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 #include "offsets.inc"

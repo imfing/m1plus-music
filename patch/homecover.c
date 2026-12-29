@@ -1,21 +1,7 @@
-/* M1+ Music Home: the background cover build and its progress line (docs/modules/homecover.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * The Home instance of the menu builds the album covers that have no cache file (neither a picture nor the "no art" marker), or every cover
- * again while Settings > Library > Rebuild Covers is requested (REBUILD_FILE, CC_REBUILD, the line reads "Rebuilding covers"), with the
- * shared worker of patch/covercache.c, as the Albums page does (patch/albums.c "background cache build"), and shows a plain line at the
- * top of the page while it runs: a capsule "Preparing covers 120/840" with a progress bar and a stop button x. The pill is the
- * asset's hidden, insensitive view pod_cache_pill (tools/pod_ui.py cache_pill: the label pod_cover_prog, the bar's pod_cache_fill, the button pod_cache_x); showing it moves the list down by HC_H (the list keeps its
- * place, menu_arrange clamps the offset), hiding it moves the list back. The x stops Home's pass for the rest of the boot (hc_off) until Rebuild Covers is asked. Nothing is shown when nothing is missing.
- *
- * No hook of its own: patch/home.c calls homecover_start from home_menu_opened beside recent_start. Everything runs from the window's
- * events and page-scoped timers: HC_START_MS after the page is in front a one-shot opens a CC_MISSING set (refused while Cover Flow, the
- * Albums page or anything else holds the worker: then nothing happens until the next foreground) and scans the albums in steps of
- * HC_BATCH (HC_SCAN_MS apart), the worker starts after the last step, a poll every HC_POLL_MS updates the line and, when the done
- * counter advanced, lets the Recently Played tiles that showed the placeholder try their file again (recent_refresh). The set is
- * stopped when the page goes to the background or is destroyed (only a set this page owns) and offered again at the next foreground.
- */
+/* M1+ Music Home's background build (docs/modules/homecover.md): the album covers with no cache file (neither picture nor "no art" marker), or all after Rebuild Covers (REBUILD_FILE), then artist photos and track
+ * durations, on the shared worker of patch/covercache.c; a progress pill with a stop button, drawn by patch/lvgl/lvhom.c from homecover_home (hidden when nothing is missing). The stop button holds for the rest
+ * of the boot (hc_off) until Rebuild Covers is asked. No hook: patch/lvhome.c calls homecover_start; page-scoped timers only, starting HC_START_MS after the page is in front; albums scanned HC_BATCH a step.
+ * Refused while anything else holds the worker (until the next foreground); a set this page owns stops when the page goes to the background or is destroyed. Also the Cache page's counts and Clear Cover Cache. */
 #include "offsets.inc"
 #include "stock.h"
 #include "home.h"
@@ -73,9 +59,7 @@ static struct {
 static int hc_off __attribute__((section(
     ".scratch"))); /* the stop button (x) was pressed: Home builds nothing more until the next Rebuild Covers (homecover_rebuild_asked); in memory, so a reboot clears it */
 
-/* ---------------------------------------------------------------------------
- * The stamp and the library's signature (docs/modules/homecover.md "The check")
- */
+/* The stamp and the library's signature (docs/modules/homecover.md "The check") */
 #define HC_SIG 9 /* the database's signature: three files, three words each */
 #define HC_DB "/mnt/data/database.db" /* the stock library (songtable and the rest) */
 
@@ -778,12 +762,10 @@ void homecover_start(void *win) {
                  *)0; /* (stopped by the x: the window stays bound, so a Rebuild Covers and the next foreground start it again) */
 }
 
-/* ---------------------------------------------------------------------------
- * Settings > Developer > Clear Cover Cache (after its confirm): every file in ART_DIR is removed (Cover Flow's position is outside it):
+/* Settings > Developer > Clear Cover Cache (after its confirm): every file in ART_DIR is removed (Cover Flow's position is outside it):
  * the r<key>-168.jpg pictures, their empty no-art markers, the .bad markers and .inflight (dot files are listed too), .tmp leftovers and the stale old-format files. HC_CLEAR_N unlinks a tick on a
  * one-shot that re-arms itself (the directory handle is kept between ticks), so a big cache never blocks input; the timer needs no page, it
- * ends with the last file. A pending Rebuild Covers request goes too (every cover is missing now, the next Home build makes them all).
- */
+ * ends with the last file. A pending Rebuild Covers request goes too (every cover is missing now, the next Home build makes them all). */
 #define HC_CLEAR_N 32
 #define HC_CLEAR_MS 20
 static struct {
@@ -845,13 +827,11 @@ int homecover_clear(void) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Settings > Developer > Cache (docs/modules/homecover.md "Cache page"): a status page over the cache folder. Nothing runs unless the page
+/* Settings > Developer > Cache (docs/modules/homecover.md "Cache page"): a status page over the cache folder. Nothing runs unless the page
  * is open. At open (and after a clear, and on coming back to the front) the folder is counted in bounded steps of CP_N entries on a one-shot
  * that re-arms itself: the pictures, the empty no-art markers and the old files, then the library's albums (cc_albums, once) are checked
  * against the CC_MISSING rule, CP_N a tick. Until a count is known the page shows an ellipsis. A 500 ms poll refreshes the page when the Status
- * line changed. All timers stop on background and destroy.
- */
+ * line changed. All timers stop on background and destroy. */
 #define CP_N 64
 #define CP_MS 20
 #define CP_POLL_MS 500

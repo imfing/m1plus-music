@@ -1,7 +1,6 @@
 """The library scan's folder walk (patch/common.c m1_scan_dir, tools/pod.py SCAN_SITE, docs/modules/payload.md hook 5): stock's folder lister (0x5ee1b0) skips a directory whose
 name is "." or ".." or a short list of system folders, and walks every other dot-folder. The build replaces its `jalr strcmp(name, ".")` (0x5ee4f4) by `jal m1_scan_dir`;
-the stock code from the name test (0x5ee4e8) runs for real under Unicorn, stock and built, and must skip every hidden folder in the build only. Modelled on q2-pod's
-ringnav_scan_dir test (test/patch.py)."""
+the stock code from the name test (0x5ee4e8) runs for real under Unicorn, stock and built, and must skip every hidden folder in the build only."""
 import struct
 from unicorn.mips_const import UC_MIPS_REG_S0, UC_MIPS_REG_GP
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
@@ -72,7 +71,7 @@ def scan_tests(ctx):
 
 
 class QueryMachine(Machine):
-    """The payload's Library query hooks run against SQLite: the stock functions behind the trampolines are an in-memory database (modelled on q2-pod's LibraryQueryMachine)."""
+    """The payload's Library query hooks run against SQLite: the stock functions behind the trampolines are an in-memory database."""
     COUNT = PERF
     TRAMPS = {'stock_dbquery_trampoline': 'db', 'stock_sorted_query_trampoline': 'sorted'}
 

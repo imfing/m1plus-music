@@ -1,4 +1,4 @@
-"""Song dates (patch/filetime.c, docs/modules/songs.md "Recently Added dates"): the hook on toolsGetFileCreateTime (0x5e85d4) asks statx for the creation stamp.
+"""Song dates (patch/filetime.c, docs/modules/songs.md): the hook on toolsGetFileCreateTime (0x5e85d4) asks statx for the creation stamp.
 
 ft_created runs in Unicorn against the built demo with the statx syscall and stock's function mocked. Stock's words are checked against the stock demo, and a changed
 pinned word must refuse the build."""

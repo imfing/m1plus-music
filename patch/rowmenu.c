@@ -1,7 +1,5 @@
 /* The track rows' "..." menu: Play Next, Play After, Add to Playlist, Favorite, Get Info (docs/modules/rowmenu.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The rows a sheet has and what each one does. The page's view shows them (rowmenu_bind_view) and hands a tapped row back
  * (rowmenu_tap): Play Next / Play After run on a one-row deque holding a copy of the row's stSongInfo (upnext_add,
  * patch/upnext.c), Add to Playlist goes back to the page (its one-row selection and the picker). No hook, no timer.

@@ -416,7 +416,7 @@ def main():
     good = (sw, mw) == (0x24a5babc, 0x24a5baac) and s[lit:lit + 5] == m[lit:lit + 5] == b'V2.3\0' and m[neu:neu + 14] == b'about_version\0'   # the literal stays, the compare reads another string
     print(f'updater compare {UPDATE_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
     ok = ok and good
-    for a, old, new, what in coex.EDITS:   # docs/modules/overlays.md "Wi-Fi and Bluetooth together": beqz v0 -> b, same target
+    for a, old, new, what in coex.EDITS:   # docs/modules/bluetooth.md "Wi-Fi and Bluetooth together": beqz v0 -> b, same target
         o = va_to_off(s, a); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
         good = (sw, mw) == (old, new)
         print(f'Wi-Fi + Bluetooth {a:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')

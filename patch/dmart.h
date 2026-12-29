@@ -1,7 +1,5 @@
 /* The Daily Mix art's shared pieces (patch/dailymix.c, tools/pod_dailymix.py is the model): the tone preparation, the blob field and the 4 x 4 dither
  * the generated playlist covers' Mesh style (patch/plcover.c) draws with too.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

@@ -1,7 +1,5 @@
 /* M1+ Music generated playlist covers: a style drawn in colours taken from a playlist's albums, the Daily Mix way (docs/modules/plcover.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * plc_art draws styles 1..5 (Solid, Mesh, Sunburst, Stripes, Band) into a side x side bitmap of opaque RGBA words, RGB565 values through the Daily Mix's
  * dither (patch/dmart.h). Integers only: tools/pod_plcover.py is the model, line by line, and test/pod/plcover.py compares the pixels. Style 0 (Albums)
  * is the mosaic the grid composes, and the corners are the caller's. plc_art touches no widget, file or heap; the stored choice (plc_get and the rest, below it) is the card file.
@@ -198,12 +196,10 @@ void plc_art(unsigned *px, int side, int style, const unsigned *tones, int nt, u
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The file, strictly read: PLC_FILE on the card (no card: no covers, nothing written)
+/* The file, strictly read: PLC_FILE on the card (no card: no covers, nothing written)
  *     M1PC1\n
  *     <id>\t<style 1..5>\t<flags hex>\t<seed hex8>\t<0..3 tones rrggbb, a space between>\t<name>\n      (one line per playlist)
- * The text is the state: plc_load keeps the lines that read (a line that does not is dropped, a bad header drops the file) in one buffer; the calls find a line by its id and name and edit the text.
- */
+ * The text is the state: plc_load keeps the lines that read (a line that does not is dropped, a bad header drops the file) in one buffer; the calls find a line by its id and name and edit the text. */
 #define PLC_MAGIC "M1PC1\n"
 #define PLC_MAGIC_LEN 6
 

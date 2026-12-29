@@ -1,6 +1,4 @@
-/* LVGL Settings / Grouped Cards controller (patch/lvset.c, patch/lvgl/lvcard.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* LVGL Settings / Grouped Cards controller (patch/lvset.c, patch/lvgl/lvcard.c). */
 #pragma once
 
 int lvset_handles(int page_index); /* 1 if lvset renders POD_PAGES[page_index] */

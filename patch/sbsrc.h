@@ -1,7 +1,5 @@
 /* The Navidrome library source (patch/sbsrc.c; docs/modules/subsonic.md "The seam"): records for the pages, the stock queue for a play, the row extras and the row-menu actions.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Records (stSongInfo, see patch/libsrc.h): REC_PATH "nd://<server id>", REC_ID synthetic <= -3 (a hash of the id; -2 stays ID_ALL_SONGS; the queue records of a play carry sba_queue_note's ids, <= -2, below), REC_TITLE / REC_ALBUM / REC_ARTIST the texts,
  * REC_TRACK / REC_DISC / REC_YEAR / REC_TIME_CREATE the numbers, REC_TYPE 8 for a track and 4 for an album, artist, playlist or All Songs row; REC_NAME and the other strings are NULL
  * (cc_str reads them as ""). One more string, at +0x28, is the row's own data (tab separated, a leading letter t / a / r / p for the kind): a track's length, file suffix, favourite flag,

@@ -1,4 +1,4 @@
-/* The Extras page drawn by LVGL, stock side: the items Home does not show, in their groups (docs/modules/lvgl.md "Extras").
+/* The Extras page drawn by LVGL, stock side: the items Home does not show, in their groups (docs/modules/lvgl.md).
  * patch/menu.c has the list, patch/m1plus.c the rows' words, glyphs and taps. */
 #include "offsets.inc"
 #include "stock.h"

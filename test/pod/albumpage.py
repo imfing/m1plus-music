@@ -128,7 +128,6 @@ def album_machine(n=8, album=ALBUM, artist=ARTIST, rgb=RED, cover='file', titles
 def pill(tw): return O['AH_PLAY_X'] + (O['AH_PLAY_W'] - (O['AH_PILL_GLYPH'] + O['AH_PILL_GAP'] + tw)) // 2   # x of the pill's glyph for a text tw px wide
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def asset_tests(ctx):
     """1. The album page metadata, geometry constants and icon assets."""
     expect = ctx.expect

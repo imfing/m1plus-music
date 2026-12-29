@@ -1,9 +1,6 @@
 /* Track durations: the table of measured file durations (docs/modules/album-page.md "Album length", docs/modules/homecover.md "Track durations").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The design (a per-file length cache keyed by a path hash, measured through stock's TagLib on the worker thread, the vtable call of
- * AudioProperties::length()) follows q2-pod's Long Songs lengths cache (patch/navigation.c, docs/internals.md#long-songs); the file
- * format, the size check, the pruning and the CUE math are this project's.
+ * A per-file length cache keyed by a path hash, measured through stock's TagLib on the worker thread (the vtable call of
+ * AudioProperties::length()).
  */
 #pragma once
 #include "covercache.h"

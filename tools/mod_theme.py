@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Global look: a Minimal (q2-pod "Theme: Minimal") neutral theme for the Shanling M1 Plus.
+"""Global look: a minimal neutral theme for the Shanling M1 Plus.
 Asset-only: styles/default.bin, ui/system_bar.bin, ui/home_page.bin and some images/xx PNGs.
 Full description, colours, the style -> page table and the device checklist: docs/ui.md.
 
@@ -16,9 +16,9 @@ What it does (default assets only; stock's theme1 tree is removed from the rootf
      - nothing else: AWTK's light default widget styles (window/dialog/list_view/label "default")
        stay as they are, so no page that relies on them changes colour
   2. images/xx: the 40x40 settings icons' coloured discs turn #777777 grey with white glyphs
-     (q2-pod's Minimal mapping by saturation, done at build time instead of at load); the grey
+     (mapped by saturation at build time); the grey
      ones are re-levelled to the same disc; status bar play/pause/Wi-Fi/Bluetooth glyphs are
-     redrawn anti-aliased with one stroke weight (q2-pod status_icon), same canvas sizes
+     redrawn anti-aliased with one stroke weight, same canvas sizes
   3. ui/system_bar.bin (must already carry mod_battery.py's icon layout): one 16 px
      size for the volume number and the percentage, an 18 px clock nudged left so a 12 h "12:59 PM"
      clears the right-hand icons, 4 px icon spacing, a 10 px edge margin on both sides
@@ -45,8 +45,7 @@ HOME = f'{RAW}/ui/home_page.bin'
 IMG = f'{RAW}/images/xx'
 STYLE_SHA = '24a8f765f315d836afa85731ca923512a506138930398683242ffaaa831b00c9'   # stock V2.3 (same bytes as V2.1)
 
-# Palette (docs/ui.md). Rows/pressed after q2-pod's pinned style edits; MUTED = q2-pod
-# SUDO_MUTED; DISC = q2-pod MINIMAL_CHEVRON (the Minimal settings disc grey).
+# Palette (docs/ui.md). DISC is the settings icons' disc grey.
 BLACK, LINE, PRESSED = '#000000FF', '#222222FF', '#333334FF'   # PRESSED: palette.ROLE_PRESS_ROW (one blue level off #333333, so only a pressed row has it: the accent maps it)
 WHITE, MUTED, DISC = '#FFFFFFFF', '#8C8C8CFF', 0x77
 ORANGE, SALMON, STOCK_ROW, STOCK_PRESSED = '#FE7E40FF', '#FA7268FF', '#131313FF', '#362221FF'
@@ -151,7 +150,7 @@ STATUS_ICONS = {   # redrawn on the same canvas; stock bytes pinned
     'bar_wifi3.png': 'e4b52af512a0d9a93d7773dbb91a74793c24dfce7e2b9d309765bf61072d193e',
     'bar_wifi4.png': '4197d12d8f0972b4df801044ff03491b227243a82947f41f5e350b4fbd5073d8',
 }
-GLYPH_ON, GLYPH_OFF = (255, 255, 255), (0x66, 0x66, 0x66)   # q2-pod status_icon: white / #666666
+GLYPH_ON, GLYPH_OFF = (255, 255, 255), (0x66, 0x66, 0x66)   # status glyphs: white / #666666
 
 # The stock orange #FE7E40 left in images, recoloured neutral at build time (V2.1lA, docs/modules/accent.md "Accents"):
 # name -> (stock SHA-256, target colour, knob circle (cx, cy, r) or None). Alpha is kept bit for bit.
@@ -215,7 +214,7 @@ def apply_toggles(root):
 
 def _val(key, v): return awtk_style.color_from_str(v) if isinstance(v, str) else v
 
-# ---------------------------------------------------------------- styles/default.bin
+# styles/default.bin
 def apply_styles(th):
     for widget, style, key, old, new, n in STYLE_EDITS:
         items = th.find(widget, style)
@@ -228,7 +227,7 @@ def apply_styles(th):
         assert len(items) == n and not any(it.has(key) for it in items), f'{widget}/{style}: unexpected {key}'
         for it in items: it.set(key, value, typ)
 
-# ---------------------------------------------------------------- contrast audit
+# contrast audit
 def _lin(c):
     c /= 255
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -331,7 +330,7 @@ def page_audit(ui_dir, th_stock, th_mod, threshold=4.5):
         worse += _worse(os.path.relpath(f, ui_dir), _ui_contrasts(root, th_stock), _ui_contrasts(root, th_mod), threshold)
     return worse
 
-# ---------------------------------------------------------------- whole-tree scan (stacked looks)
+# whole-tree scan (stacked looks)
 # page_audit() runs inside the theme step, on the tree as the theme finds it. Later looks add
 # window themes (styles/<window>.bin, searched before default.bin: mod_lists, mod_nowplaying) and
 # edit ui files, so build.py re-runs a scan on the finished tree against stock: every ui file
@@ -386,9 +385,9 @@ def tree_scan(work, stock, threshold=4.5):
                   f'{worst["rest"][0]:.2f} ({worst["rest"][1]}), pressed {worst["pressed"][0]:.2f} ({worst["pressed"][1]})')
     return report, bad
 
-# ---------------------------------------------------------------- icons
+# icons
 def recolour_disc(im):
-    """q2-pod ringnav_image_add, Minimal 'icon' branch, at build time: each pixel's saturation
+    """Grey an icon at build time: each pixel's saturation
     against the icon's most saturated (the disc's) says how far it blends from the disc grey to
     the white glyph; alpha kept. Icons whose disc is already grey are re-levelled so their disc
     lands on the same grey (luma map disc -> DISC, white -> 255)."""
@@ -418,7 +417,7 @@ def recolour_disc(im):
     return im
 
 def draw_status(name, size):
-    """q2-pod status_icon redrawn with PIL: one stroke weight, round caps, rendered at 4x."""
+    """A status bar glyph drawn with PIL: one stroke weight, round caps, rendered at 4x."""
     from PIL import Image, ImageDraw
     S = 4; w, h = size
     im = Image.new('RGBA', (w * S, h * S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
@@ -503,7 +502,7 @@ def apply_icons(root):
         write_keep_mode(p, out); changed.append((name, len(data), len(out)))
     return changed
 
-# ---------------------------------------------------------------- ui/system_bar.bin
+# ui/system_bar.bin
 def apply_bar(root):
     """The real bar; tools/statusbar.py holds the table (the pull-down's copy of the bar is laid out from it too)."""
     left, right, clock = root.find('view_bar_left'), root.find('view_bar_right'), root.find('bar_dclock')
@@ -518,7 +517,7 @@ def apply_bar(root):
     assert all(vol.get(f'style:{st}:font_size') == '20' for st in statusbar.STATES)
     statusbar.apply(root)
 
-# ---------------------------------------------------------------- ui/home_page.bin
+# ui/home_page.bin
 def apply_home(root):
     strip, artist, dots = root.find('home_bottomview'), root.find('home_scrlabel_artist'), root.find('home_sindicator')
     assert strip and artist and dots and root.find('home_sview') and root.find('home_img_icon'), 'unexpected home_page layout'
@@ -530,10 +529,10 @@ def apply_home(root):
     assert artist.get('style:normal:text_color') == '#FFFFFF'
     artist.set('style:normal:text_color', '#AAAAAA')       # stock secondary grey, as the M1+ Music pages
     assert dots.get('style:normal:selected_fg_color') == '#FFFFFF' and dots.get('style:normal:fg_color') == '#666666'
-    dots.set('style:normal:selected_fg_color', '#EEEEEE')  # q2-pod's page dots
+    dots.set('style:normal:selected_fg_color', '#EEEEEE')  # page dots
     dots.set('style:normal:fg_color', '#555555')
 
-# ---------------------------------------------------------------- main
+# main
 def apply(out):
     p = os.path.join(out, STYLE); old = open(p, 'rb').read()
     assert sha256(old) == STYLE_SHA, f'{STYLE}: not the audited stock theme ({sha256(old)})'

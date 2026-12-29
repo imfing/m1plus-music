@@ -75,7 +75,6 @@ def text_of(m, sec):
     return m.read_cstr(out)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 def table_tests(ctx):
     """1. The file, lookups by bisection, corrupt files, merging, pruning, a changed size."""
     expect = ctx.expect
@@ -288,7 +287,6 @@ def text_tests(ctx):
     expect(m.read_cstr(o) == '13 tr', 'cut at the buffer')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 SIZES = [10_000_000 + 1000 * i for i in range(8)]
 SECS = [200, 300, 400, 500, 250, 350, 450, 291]   # 2745 s = 45.75 minutes = 46
 TRACKS = [f'/mnt/mmc/m/2/{i + 1}.flac' for i in range(8)]

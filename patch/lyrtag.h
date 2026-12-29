@@ -1,6 +1,4 @@
 /* Embedded lyrics: the lyrics an audio file carries in its own tags, read with a few small reads (patch/lyrtag.c, docs/modules/lyrics.md "Embedded lyrics").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

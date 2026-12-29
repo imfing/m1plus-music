@@ -1,7 +1,5 @@
 /* M1+ Music Mono Audio and Crossfeed, demo's side (docs/modules/stereo.md): the user's two settings and the record the player reads.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The settings are two small files (STEREO_MONO_FILE, STEREO_XFEED_FILE); the player never reads them. It reads STEREO_FILE, which holds the state in effect for the output playing now: Mono Audio on every output,
  * the crossfeed level on the headphone jacks and Bluetooth, off on Line Out and a USB DAC. stereo_sync (called by peqout_sync, so it runs where the output can change and nowhere else) writes that record whole
  * (tmp, fsync, rename) only when it differs from what is on disk; the caller then makes the player reread it (set_equalizer_value: stock's mcl-seteq, answered by hciplayer with a gain command on channel 0). With every

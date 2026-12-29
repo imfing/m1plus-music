@@ -1,258 +1,110 @@
 # Accent and the palette
 
-**Sources:** `patch/palette.c`, `patch/palette.h`, `tools/palette.py` (the model),
-`tools/palette_audit.py`, `tools/pod.py` (`STYLE_COLOR`, `IMAGE_ADD`, `STYLE_GRADIENT`,
-`LIGHT_PINS`), `patch/offsets.inc` (`ROLE_*`, `ACC_*`, `LIGHT_*`).
-The user picks a system accent colour, a page background (Black, Light or Auto) and whether the accent
-tints it (Tinted). All go through **one palette layer**: every colour the painter gets passes `pal_map(colour)`, which knows the
-background and the accent. Black + Neutral is the identity: every hook is a pass-through and the
-device renders as stock. Based on q2-pod's Light Mode and accents.
+**Sources:** `patch/palette.c`, `patch/palette.h`, `tools/palette.py` (the model and name lists), `tools/palette_audit.py`,
+`tools/pod.py` (`STYLE_COLOR`, `IMAGE_ADD`, `STYLE_GRADIENT`, `LIGHT_PINS`), `patch/offsets.inc` (`ROLE_*`, `ACC_*`,
+`LIGHT_*`). **Test:** `test/pod/palette.py` runs the compiled `pal_map` against the model.
 
-Three hooks serve the layer ([payload](payload.md) hooks 10 - 12): `style_get_color`,
-`style_get_gradient` and `image_manager_add`. Stock's theme1 is forced off, so the palette maps only
-the modded default theme ([theme](theme.md)).
+The user picks a system accent colour, a page background (Black, Light or Auto) and whether the accent tints it
+(Tinted). All go through **one palette layer**: every colour the stock painter gets passes `pal_map(colour)`, and LVGL
+pages take the same settings (`lvu_relight`). Black + Neutral is the identity: every hook is a pass-through and the
+device renders as stock. Three hooks serve the layer ([payload](payload.md) hooks 10 - 12). Stock's theme1 is forced
+off, so the palette maps only the modded default theme ([theme](theme.md)).
 
 ## Settings
 
-Settings > Appearance (a link row, glyph `palette`) opens `m1plus_appearance`: a **Background** row
-(`ACT_BG` 46), an **Accent** row (`ACT_ACCENT` 48) and a **Tinted** switch (`ACT_TINT` 232).
+Settings > Appearance holds Background, Accent and Tinted. The files are under `/mnt/data/m1plus/`, written atomically
+(`home_write_atomic`); a failed save changes nothing.
 
-| File (`/mnt/data/m1plus/`) | Values |
+| File | Values |
 |---|---|
-| `appearance-accent` | one digit 0..6 (Neutral, Red, Orange, Green, Teal, Purple, Champagne); anything else or missing is Neutral |
-| `appearance-background` | `0` Black, `2` Light, `3` Light Auto; others Black. A `1` (Tinted, up to 1.13) reads as Black with Tinted on |
+| `appearance-accent` | one digit 0..6 (Neutral, Red, Orange, Green, Teal, Purple, Champagne); else Neutral |
+| `appearance-background` | `0` Black, `2` Light, `3` Light Auto (Light 07:00 to 18:59); else Black. A `1` (written up to 1.13) reads as Black with Tinted on |
 | `appearance-tinted` | `1` on, `0` off; missing is off, or on while the background file still holds `1` |
 
-- The Accent picker `m1plus_accent` has one check row per accent with a round swatch (`pod_sw<i>`;
-  Neutral `#EEEEEC`). A tap calls `pal_accent_set`: saved atomically, applied at once. A failed save
-  changes nothing. The swatches are never flipped or tinted.
-- The Background picker `m1plus_background` offers Black, Light and Auto (Light 07:00 to
-  18:59 by the device clock, else Black).
-- The Tinted switch calls `pal_tint_toggle`. It is off by default and does nothing under Neutral.
-- The files are written through `home_write_atomic`.
+Tinted does nothing under Neutral.
 
 ## Accents
 
-**Neutral is the default and looks as it always did; no default is ever blue.** The accents:
-Red `#FF453A`, Orange `#FF9F0A`, Green `#30D158`, Teal `#40C8E0`, Purple `#BF5AF2`, Champagne
-`#C8A96A`. Neutral swatches and fills use `#EEEEEC`.
+**Neutral is the default and looks as it always did; no default is ever blue.** With an accent:
 
-| Role | With an accent |
-|---|---|
-| pressed row / card | soft tint `mix(surface, accent, 22 %)`; the text stays white |
-| row glyphs (M1+ Music, Folders, Settings cards, the track sheet) | the accent at rest |
-| switch on | track is the accent, knob white |
-| Podcasts Library tiles | glyph is the accent; the `#1C1C1E` square stays |
-| pull-down ON tiles and page 2's lit discs | disc is the accent, glyph stays `#141414` (white on Orange or Teal would be about 2:1) |
-| pressed Play / Shuffle | see below |
-| slider fill, progress fills, picker check, playing wave marker | the accent |
-| **never accent** | chevrons, secondary text, the navbar, body text, card backgrounds |
+- pressed rows, cards and Play / Shuffle buttons take a soft tint of it (text stays white); the white Play pill presses
+  to the solid accent;
+- row glyphs, switches that are on, slider and progress fills, picker checks and the playing marker take the accent;
+- a glyph on an accent disc stays dark (white on Orange or Teal would be about 2:1);
+- **never accent:** chevrons, secondary text, the navbar, body text, card backgrounds.
 
-Cover-tinted pages (Now Playing, album page, Podcasts Show page, Daily Mix, Radio Now Playing, idle
-lyrics) keep their cover background exactly; their controls (progress fill, wave) may take the
-accent. This holds in Light too.
-
-Contrast of the accent on black: Red 6.16, Purple 5.96, Champagne 9.34, Orange, Green and Teal
-about 10. On the pressed card tint the lowest is Purple 3.61.
-
-## The palette API
-
-`patch/palette.h`:
-
-| Function | Meaning |
-|---|---|
-| `pal_map(c)` | the one entry point: an accent's role colour, else the background (alpha kept) |
-| `pal_active()` | not Black + Neutral; hooks are pass-throughs while 0 |
-| `pal_background()`, `pal_accent()` | effective values (kill switch or bad-boot note give Black + Neutral) |
-| `pal_accent_set(i)`, `pal_accent_saved()` | the setter (0..6, atomic, applies at once; -1 on a bad index or failed save) and the saved index |
-| `pal_accent_color(i)`, `pal_fill()` | an accent as a colour word (swatches); the fills' colour now |
-| `pal_bg_mode()`, `pal_bg_set()`, `pal_light()` | the background setting; Light in effect |
-| `pal_tinted()`, `pal_tint_saved()`, `pal_tint_toggle()` | Tinted in effect (it needs an accent); the saved switch; its setter |
-| `ui_ink(c)`, `ui_fill_color(canvas, c)` | the payload's own drawing: `pal_map` unless inactive or clear (alpha 0) |
-
-`tools/palette.py` is the Python model (`map_colour(c, bg, ac)`, `role`, `render_image`, the name
-lists). `test/pod/palette.py` runs the compiled `pal_map` against it.
+Cover-tinted pages keep their cover background; their controls may take the accent, in Light too.
 
 ## How the mapping works
 
-**Role colours are unique** (`ROLE_*`, `ACC_*` in `offsets.inc`) so `pal_map` can tell them apart
-from the neutrals that stay. Each is one blue level off a grey or white that stays:
+**Role colours are unique** (`ROLE_*` in `offsets.inc`) so `pal_map` can tell them from the greys and whites that stay:
+each is one blue level off such a neutral. `roles_tests` scans every built style, page and source: role colours appear
+only where defined. A cover-derived colour equal to a role colour is moved one level (`pal_not_role`).
 
-| Role | Colour | Neutral it replaces |
-|---|---|---|
-| pressed row / key | `#333334` | `#333333` |
-| Now Playing progress fill | `#FFFFFEEB` | `#FFFFFFEB` |
-| flat pill pressed | `#333335` | `#333333` |
-| Queue pill pressed | `#3A3A3D` | `#3A3A3C` |
-| own progress fills | `#EBEBEC` | `#EBEBEB` |
-| sheet row pressed | `#FFFFFD10` | `#FFFFFF10` |
+**Order:** `pal_map` looks for a role colour first; only then applies the background. A role colour is neutral, so the
+background step would change it before the accent could find it.
 
-`#333333` (card hairlines, tracks, select bars) and `#FFFFFF` map to nothing. The pressed card is an
-image found by name, so it needs no unique colour. `roles_tests` scans every built style, page and
-source: the role colours appear only where defined. A cover-derived colour equal to a role colour
-is moved one blue level (`pal_not_role`), so a cover averaging (31, 31, 32) is not a pressed row.
+**Images** are tinted by exact name or name prefix at decode, never swapped at press time. The lists and their kinds
+(fill, switch, press, disc, glyph, tile ...) are `ACCENT_*` in `tools/palette.py`, generated into `stock.h`;
+`palette_audit.py WORKDIR` lists what is tinted. A tinted name is tinted *instead of* flipped, so the accent wins over
+Light. Glyphs are matched by prefix where possible, because many exact names cost the hook on every untinted image.
+Images are global, so cover-tinted pages get the tinted images too.
 
-**Order:** `pal_map` looks for a role colour first and returns the accent's colour for it; otherwise
-it applies the background. Role first, because a role colour is neutral and the background step
-would change it before the accent could find it.
+**Exempt windows** (`EXEMPT` in `tools/palette.py`: lock screen, full-screen cover, power-off splash, Pod, Cassette,
+Vinyl, VU Meter, LVGL fullscreen pages), and Home while its grid is blank, keep their colours under any setting: the
+style hooks pass through while one is the top main window. Their own pictures are in `KEEP`. One exception: the lock
+screen's clock and date take the accent, set by the payload itself ([lock screen](lockscreen.md#the-clock)).
 
-**Images** are tinted by exact name or name prefix at decode (`accent_image` / `pal_image`; the
-lists are generated into `stock.h` from `tools/palette.py`). A tinted name is tinted *instead of*
-flipped, so the accent wins over Light. Tints are cached by the image manager and dropped on a
-change. `tools/palette_audit.py WORKDIR` lists the tinted names.
-
-| Kind | What is tinted | Rule |
-|---|---|---|
-| FILL | slider and progress fills, `pod_check`, `np_row_playing` | each pixel goes from its colour to the accent by how light its red is (51 to 238): the grey track stays and edges blend |
-| SWITCH | `sset_on` | the `#EEEEEC` track becomes the accent, the `#141414` knob white |
-| PRESS | `pod_cd_*_down` (pressed settings card) | `mix(#1C1C1E, accent, 22 %)` |
-| DISC | the pull-down's ON tiles and page 2's lit discs | `#141414` stays, white becomes the accent, by lightness; off (`#3A3A3C`) and disabled (`#2C2C2E`) tiles are untouched |
-| GLYPH | row glyphs (below) | every colour becomes the accent, alpha kept |
-| TILE | the four Podcasts Library tiles | the disc rule with `#1C1C1E` as the fixed end: white becomes the accent, the square stays exactly |
-| SHUFDOWN | the Shuffle disc's pressed image | the disc becomes `mix(rest, accent, 22 %)`, the glyph stays |
-
-Premultiplied pixels are handled. Images are global, so cover-tinted pages get the tinted images
-too; only their background is left alone. `ah_wave` (the album page's marker) is baked when the page
-opens with `pal_fill()` and does not follow a change under an open page.
-
-**Exempt windows:** the lock screen, the full-screen cover, the power-off splash, the Pod and
-Cassette Mode keep their colours under any accent or background. The style hooks pass through while
-one is the top main window (`pal_exempt`, cached per top window). Their own pictures are in `KEEP`.
-One exception: the lock screen's clock and date take the accent, set by the payload itself
-([lock screen](lockscreen.md#the-clock)).
-
-## Row glyphs
-
-One decode-time rule, no press-time swap. `pal_image` tints a glyph when it is decoded; an evicted
-glyph decodes and tints again, and a change drops the cache. Neutral is untouched.
-
-- **By prefix** (`ACCENT_GLYPH`): `pod_ic_*` (M1+ Music rows, Folders, More sheet, Export OPML and
-  Save Episode rows), `fo_ic_*` (Folders list's own glyphs), `pod_ci_*` (the Settings cards' 35
-  glyphs) and `rm_ic_*` (the track sheet). A prefix, because many exact names cost the hook on every
-  untinted image.
-- **By exact name** (`ACCENT_GLYPH_STOCK`): stock and sheet glyphs: the More sheet, the Podcasts and
-  Playlists menus, the Add dialog, and the checks `sg_tick` and `mulselected`.
-- **Not tinted** (`ACCENT_GLYPH_NOT`): the four Library tiles (kind TILE), the Radio placeholder
-  art `pod_ic_rd_art`, the red `pc_ic_unsub` (labels keep their colour), and the stock `selected`
-  (it is also the Delete dialog's checkbox).
-- **Not covered:** payload-painted lists (their rows have a cover or no glyph), the Home grid, stock
-  pages (Display, All Settings, Wi-Fi), the navbar buttons, the stock Settings pages' 40 px discs.
-
-## Pressed Play / Shuffle buttons
-
-Every Play / Shuffle button on our pages presses in the accent. Neutral keeps today's greys, one
-blue level off.
-
-| Button | Rest | Pressed with an accent |
-|---|---|---|
-| flat pill (Songs, playlist pages, Folders) | `#1C1C1E` | `mix(rest, accent, 22 %)`; glyph and label white |
-| Queue icon pill, off | `#2C2C2E` | `mix(rest, accent, 22 %)`; the lit on-state `#C8C8C8` / `#A8A8A8` is left |
-| Shuffle disc (album, playlist, Daily Mix) | `#2A2A2A` | `mix(rest, accent, 22 %)`; glyph stays white |
-| white Play pill (album, playlist, Daily Mix) | `#FFFFFF` | solid accent; the dark glyph and label stay dark |
-
-Left alone on purpose: the select bars' and Online Art's pills (`#333333`), the Daily Mix Add disc,
-the Show page's Latest Episode pill, Now Playing's and Radio's transport buttons.
-
-## Other accent users
-
-| Element | Rule |
-|---|---|
-| Own progress fills (Home cache pill, Podcasts refresh dialog, Update download popup) | role `#EBEBEC` becomes the accent; the track stays neutral |
-| Pressed rows of bottom sheets and floating cards | role `#FFFFFD10` (white at 6 % alpha over glass) becomes the accent at 22 % alpha, so the glass shows through |
-| Index rail selected-letter disc | `pal_fill()`; the letter on it stays black (the rule of every accent fill) |
-| Cover Flow Slider swell (dragged) | the ticks turn from the ink to `pal_fill()` by the swell's Gaussian (the peak tick is the accent); the needle stays the ink, the far ticks, the dot and the resting ticks grey |
-| Per-row select mark (Songs, album page, Folders, Playlists, Podcasts) | tinted when baked: white becomes the accent, the black tick stays; follows at the next open |
-| EQ value parts (10-Band thumbs, band slider fill, graph curve and fill) | drawn with `pal_fill()` (`lvu_pal.accent`); tracks, grid, cards, value pill stay |
-| Listening Stats chart's highlighted bar (the most heard or the selected day) | `pal_fill()` (`lvu_pal.accent`) under an accent, white/dark under Neutral ([listens](listens.md#page)) |
-| Home's Listening Stats card, the most heard day's bar | the same rule, baked when the card's week lands or Home returns to the front with it ([listens](listens.md#home-card)) |
-| Lock screen clock and date | `pal_fill()` as their own text colour at the page's init (`lk_tint`); Neutral keeps the asset's white; a change shows at the next lock |
-| Now Playing active Favorite star / Saved bookmark (`np_fav`, `np_save`) and Control Center Page 2 active Favorite star | tinted to the accent via `ACCENT_GLYPH_STOCK` (subtle tinted translucent disc on Now Playing; Control Center keeps its neutral disc behind the accented star); Neutral stays white/dark |
-| Podcasts progress ring and Navidrome download ring | the arc is tinted in our own RGBA copy, not by name; the marks inside it stay |
-
-Stock pages using `btn_tab_style` / `btn_tablerow_style` press in the accent.
-
-Still neutral on purpose: on-states drawn as light grey (Queue lit, selected chip, segmented
-thumb, keyboard shift), navbar glyphs, chevrons, text, hairlines, card backgrounds, the keyboard,
-lyrics, the Wi-Fi bars and spinner, the stock pages' 40 px icons, the EQ cards' tracks and grid.
+**Own drawing** asks the palette itself: `ui_ink` / `ui_fill_color` for the payload's canvas drawing, `pal_fill()`
+(`lvu_pal.accent` in LVGL) for an accent fill. A colour baked into our own bitmap follows a change only at the next
+bake.
 
 ## Background
 
-**Black** is the default. The **Tinted** switch washes dark neutrals with the accent (`pal_wash`, model
-`wash`); in Light, LVGL's pages take pale surfaces of the accent.
+**Black** is the default. **Tinted** washes dark neutrals and the images in `TINT_SURFACE` with the accent
+(`pal_wash`); covers, `KEEP` and exempt windows are not washed, nor the black fades over a cover.
 
-- In `pal_map`, after the role step, a dark neutral colour (channels within `LIGHT_SPREAD`, none
-  above `ACC_DARK`) takes `ACC_WASH` (12 %) of the accent: page black becomes for example Teal
-  `#08181B`; the card `#1C1C1E` becomes `mix(card, accent, 12 %)`. The pressed role is
-  `mix(tinted surface, accent, 22 %)`.
-- Images in `TINT_SURFACE` get the same per-pixel wash. Covers (names with `/` or `:`), `KEEP` and
-  the exempt windows do not. The black fades `np_tint`, `np_scrim`, `ah_tint` are not tinted.
-- Tinted needs an accent: with Neutral it changes nothing.
-- **Cover-tinted pages are left by window, not by colour.** While the top main window is Now
-  Playing, the idle lyrics page, the Daily Mix page, an album page showing a tone, or a Show page,
-  the wash applies to no colour (`pal_cover_page`). The accent roles and images still apply. A
-  window opened over a page follows its own name. Why not a colour registry: a cover that averaged
-  a grey would leave that grey untinted on other pages.
-- **The status bar follows the window in front.** The bar is a window of its own, painted with the
-  answer for the top main window of the moment, and the window manager repaints only what is
-  invalidated. A page opened from a dialog over Now Playing (its More sheet, the pull-down) found
-  the bar as painted under Now Playing, its black not washed. The bar's own `EVT_BEFORE_PAINT`
-  (`pal_bar_paint`, any paint of it, a part such as the clock too) records the answer it was
-  painted with (`pal_kind`: inactive, exempt, cover page; one bit each). `pal_bar_follow` (the real
-  bar's 1 s tick, `lo_set_text` in [lineout](lineout.md)) adds that listener on its first call and
-  repaints the whole bar once when it holds a paint made under another answer than the window in
-  front gets. So the bar can lag the page by up to a second. Black + Neutral and the kill switch add
-  no listener.
-- **The status bar dims with a page's scrim.** A sheet's or dialog's scrim is a widget of the page's
-  window, below the bar. `m1_bar_scrim` notes it and repaints the bar; the bar's own
-  `EVT_AFTER_PAINT` fills it with `M1_SCRIM_COLOR` (through `ui_ink`, as the scrim's style colour)
-  over the clock and icons once per shown scrim of the top main window, so a confirm over a sheet
-  darkens the bar twice, as the page. Up to four shown scrims (`BS_SCRIMS`) of up to six windows
-  (`BS_WINS`). Window and scrim pointers are only compared: each window gets one `EVT_DESTROY`
-  listener, and its destroy forgets it and its scrims before the address can be reused.
-  `m1_bar_scrim_tick` (the same 1 s tick) repaints the bar once when its paints drew another number
-  of layers than the window in front has. Nothing listens until a scrim is shown.
-- Limits: the global `nb_fade` is a tinted black over the cover tone on a cover page; slider and
-  progress tracks (`#333`) stay neutral.
+- **Cover-tinted pages are left by window, not by colour:** while the top main window is one of `COVER_PAGES`, the wash
+  applies to no colour (`pal_cover_page`). A window opened over a page follows its own name.
+- **The status bar follows the window in front.** It is a window of its own and is repainted only when invalidated, so
+  `pal_bar_follow` (the bar's 1 s tick) repaints it once when its last paint was made under another answer. It can lag
+  the page by up to a second. Black + Neutral and the kill switch add no listener.
+- **The status bar dims with a page's scrim.** A scrim is a widget of the page's window, below the bar, so
+  `m1_bar_scrim` notes it and the bar's `EVT_AFTER_PAINT` fills over itself once per shown scrim. Window and scrim
+  pointers are only compared, and each window's `EVT_DESTROY` forgets them before an address can be reused.
 
 ## Light background
 
-The UI is dark by construction, so Light flips colours
-at the three places the painter gets them instead of editing assets.
+The UI is dark by construction, so Light flips colours where the painter gets them instead of editing assets.
 
-- **The flip:** a neutral colour (channels within `LIGHT_SPREAD` 16) flips per channel, black to
-  `LIGHT_PAPER` `#FFFFFF`, white to `LIGHT_INK` `#161616`, linearly between. A coloured colour stays
-  and a clear one stays clear.
-- **`style_get_color`** (hook 10) maps every style colour. Only the outermost call maps, because the
-  flip is not idempotent. `selected_text_color` is never mapped. **`style_get_gradient`** maps the
-  gradient stops. **`image_manager_add`** (hook 12) maps a decoded theme image: `KEEP` names stay;
-  `WHOLE` names (settings cards, sheets, the mini player's glass, fades, and `bar_wifi` / `bar_synclink` status icons) flip every neutral pixel;
-  any other image flips whole if it has no colour and is mostly glyph, so white marks turn dark and
-  a grey disc keeps its white glyph.
-- The payload's own drawing goes through `ui_ink`; the Cover Flow shelf is composited over paper.
-  Album art, covers, wallpapers, photos and videos never change.
-- **AWTK's cover-tinted pages have no tint in Light** (LVGL's have a pale one, [lvgl](lvgl.md#host)): the tone becomes the page's neutral colour, which
-  the style hook flips to a light grey, and the black fades become paper fades. A pastel tint would
-  need a marker the hooks respect.
-- Stock pages with colours of their own (Tidal, Hi-Res store, guides) keep their hues; their
-  neutral parts flip. The mini player's blur and the Daily Mix card's text over art draw from white
-  label styles, so their text is ink over art in Light.
-- `tools/preview/preview_settings.py` draws the Settings pages in Light; other pages have no light
-  preview. Under an accent a pressed row, pill or card is the turned-over surface tinted.
+- **The flip:** a neutral colour (channels within `LIGHT_SPREAD`) flips between `LIGHT_PAPER` and `LIGHT_INK`. A coloured
+  colour and a clear one stay.
+- **`style_get_color`** maps every style colour, only on the outermost call because the flip is not idempotent;
+  `selected_text_color` is never mapped. **`style_get_gradient`** maps gradient stops. **`image_manager_add`** maps a
+  decoded theme image by the rules of `KEEP`, `WHOLE` and `GLASS` in `tools/palette.py`: plates and capsules flip whole,
+  otherwise an image with no colour that is mostly glyph flips.
+- Album art, covers, wallpapers, photos and videos never change.
+- AWTK's cover-tinted pages have no tint in Light: the tone becomes the neutral page colour and black fades become paper
+  fades. A pastel tint would need a marker the hooks respect. LVGL pages have a pale one ([lvgl](lvgl.md#host)).
+- Stock pages with colours of their own (Tidal, Hi-Res store, guides) keep their hues; their neutral parts flip.
 
 ## The timer
 
-One UI-thread timer (`LIGHT_TICK_MS`, a minute) exists while the background is not Black or the
-accent is not Neutral. Each tick re-evaluates Auto's hour, the kill switch and the bad-boot note.
-A change goes through `pal_apply`: cached images dropped, open tinted pages relit, the window
-manager repainted. Nothing runs per paint but a flag test. This is the payload's one global timer.
+One UI-thread timer (`LIGHT_TICK_MS`) exists while the background is not Black or the accent is not Neutral. Each tick
+re-evaluates Auto's hour, the kill switch and the bad-boot note. A change goes through `pal_apply`: cached images
+dropped, open tinted pages relit, the window manager repainted. Nothing runs per paint but a flag test. This is the
+payload's one global timer.
+
+## Other accent users
+
+Pages that bake or paint their own accent parts do so in their own module with `pal_fill()`: the clock
+([lockscreen](lockscreen.md#the-clock)), Listening Stats ([listens](listens.md#page)), EQ, index rail, Cover Flow's
+slider, selection marks and progress rings.
 
 ## Safety
 
-- Hooks 10 - 12 are the accepted relaxation of "nothing at paint". They are pinned (`LIGHT_PINS`),
-  fall back to stock (the trampolines run stock's own code; the gradient hook reimplements the leaf
-  exactly) and are pass-throughs while the palette is inactive.
-- The palette is inactive under the **kill switch** (`/mnt/mmc/m1plus-off` or the flash one) and
-  under the **bad-boot note** `/mnt/data/m1plus-bad`, which sends the next boot to stock. The
+- Hooks 10 - 12 are the accepted relaxation of "nothing at paint". They are pinned (`LIGHT_PINS`), fall back to stock
+  (the gradient hook reimplements the leaf exactly) and are pass-throughs while the palette is inactive.
+- The palette is inactive under the **kill switch** (either file) and the **bad-boot note** `/mnt/data/m1plus-bad`. The
   setting is read at the first paint, the kill switch again at each tick.
-- A crash in a hook before the boot guard arms is not covered by the guard: the SD kill switch is
-  the way out.
+- A crash in a hook before the boot guard arms is not covered by the guard: the SD kill switch is the way out.

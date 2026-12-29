@@ -1,7 +1,5 @@
 /* M1+ Music external power: one reading of the sources, shared by Battery History and the Charge Limit (docs/modules/charging.md "External power").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * pwr_external looks at every source and any one saying external power wins (a source that errs or says nothing is unknown, never "battery"):
  *   - battery/status: Charging, Full, Not charging = external, Discharging = battery, anything else (Unknown) = unknown;
  *   - usb/online and ac/online, fixed paths (the kernel's strings show a "battery" supply only, so they may not exist): 1 external, 0 battery;

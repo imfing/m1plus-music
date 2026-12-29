@@ -1,7 +1,5 @@
 /* Shared fullscreen pixel-canvas LVGL view (Tape, Vinyl, VU Meter).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
- *
  * Blits a caller-owned w x h RGBA8888 pixel buffer on dirty rectangles, renders up to LVPIX_MAX_LABELS single-line
  * ellipsis labels when their rectangles overlap the clip area, and forwards pointer DOWN / (optional MOVE) / UP / ABORT
  * as LVPIX_* actions.

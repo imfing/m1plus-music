@@ -156,7 +156,6 @@ def pair_of(ctx):
     return BM(), BM()
 
 
-# ---------------------------------------------------------------------------
 def switch_tests(ctx):
     """bs_toggle against stock's row handler on row 0: the guard, the Wi-Fi confirm, switchBluetooth(flag, 1), the rebuild; bs_on / bs_starting."""
     expect = ctx.expect

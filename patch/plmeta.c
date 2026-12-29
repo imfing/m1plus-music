@@ -1,7 +1,5 @@
 /* The playlists' own times (patch/plmeta.h, docs/modules/playlists.md "Order").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The file PLAYLISTS_META_FILE (device data, written with home_write_atomic), strictly validated when read:
  *     M1PLMETA 1\n
  *     <id> <added> <updated> <played> <name>\n      (decimal; seconds, 0 = none; one line per playlist; the name to the end of the line)

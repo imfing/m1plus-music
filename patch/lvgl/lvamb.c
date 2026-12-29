@@ -1,7 +1,5 @@
 /* Now Playing's ground: the cover blurred over the whole screen (docs/modules/lvgl-player.md "Now Playing").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
- *
  * A cover becomes AMB_W x AMB_H colours, blurred, a little more vivid, and darker towards the foot of the screen so that
  * the texts stay readable. Two covers are mixed as those few colours, and only the result is scaled up to the screen.
  */
@@ -398,16 +396,14 @@ void amb_bg_drop(void) {
     lv_memzero(&bg, sizeof bg);
 }
 
-/* ---------------------------------------------------------------------------
- * Progressive top blur + top darkening/brightening for scrolled blurred-bg lists.
+/* Progressive top blur + top darkening/brightening for scrolled blurred-bg lists.
  *
  * Uses a 2-level integer blur pyramid over the top 96 screen rows (30 status bar + 66 window):
  *   L1: 160 x 48 (2x box blur r=2 -> ~5 px Gaussian)
  *   L2:  80 x 24 (2x box blur r=2 -> ~14 px Gaussian)
  * Window rows smoothly blend L2 -> L1 -> L0 (sharp) with a smoothstep top scrim so status bar
  * icons and navbar title remain legible over bright (Dark) or dark (Light) covers. Partial
- * redraws (navbar button press, small title fade) blit the cached window strip in ~0.02 ms.
- */
+ * redraws (navbar button press, small title fade) blit the cached window strip in ~0.02 ms. */
 #define PB_TOT (LVU_OVER + PBLUR_WIN_H)
 #define PB_W1 (LVU_W / 2)
 #define PB_H1 (PB_TOT / 2)
@@ -640,11 +636,9 @@ void amb_pblur_run(lv_layer_t *l, int ramp, unsigned bar_fill, void (*draw_over)
     ++pb.gen;
 }
 
-/* ---------------------------------------------------------------------------
- * Shared frozen backdrop + pre-blurred glass source for menus, numpad, and modals.
+/* Shared frozen backdrop + pre-blurred glass source for menus, numpad, and modals.
  * Captures the live framebuffer once when an overlay opens, so subsequent frames skip redrawing
- * the page below (via LV_EVENT_COVER_CHECK) and skip per-frame lv_draw_blur inside glass panels.
- */
+ * the page below (via LV_EVENT_COVER_CHECK) and skip per-frame lv_draw_blur inside glass panels. */
 static struct {
     unsigned *crisp, *blur;
     lv_image_dsc_t crisp_dsc;

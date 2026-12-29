@@ -1,6 +1,4 @@
 /* M1+ Music Now Playing lookup helpers (pm_goto) and stock More dialog pass-through.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

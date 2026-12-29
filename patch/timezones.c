@@ -1,7 +1,5 @@
 /* M1+ Music time zones: the saved index -> TZ mapping and the picker's rows (docs/modules/datetime.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). After q2-pod's ringnav_timezone / ringnav_timezone_row (tools/build.py TIMEZONES).
- *
  * Stock keeps the saved zone as an index in [SYSSET] TIMEZONE (global time_zone 0xa0a1d4) and maps it to a TZ name in select_timezone (0x4d7424), which config_init calls at
  * boot (0x4e6a78) and the picker's click handler calls after a tap. Three entry points, all pinned (tools/timezones.py):
  *  - tz_select replaces select_timezone's prologue (`j tz_select`): setenv("TZ") from our table for any saved index below TZ_COUNT; with the kill switch /mnt/mmc/m1plus-off, or any

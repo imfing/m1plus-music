@@ -1,7 +1,5 @@
 /* M1+ Music Continue with Next Album (docs/modules/nextalbum.md): the order an album was opened from (phase 1), and the queue's end (phase 2, na_end below).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The order is memory only. The Albums page (library or one artist's / composer's albums) and Cover Flow call na_note_albums just before
  * cc_open_album with the albums as they show them; album_open takes the note (na_page_open) when the album it opens is in it, so an album opened by any other caller
  * has no order; the album page arms it around its play call (na_arm / na_disarm), and the mclLoadPlayList hook (patch/shuffle.c sh_load_playlist -> na_on_load) keeps the
@@ -198,9 +196,7 @@ __attribute__((noinline)) unsigned na_cur(void) { return na.active ? na.active->
 
 __attribute__((noinline)) int na_active(void) { return na.active != (struct na_src *)0; }
 
-/* ---------------------------------------------------------------------------
- * The end of the queue (hook 26, tools/pod.py NEXTALBUM_SITE, the stub pod_na_site): mclNextSong's List play branch found the playing song last.
- */
+/* The end of the queue (hook 26, tools/pod.py NEXTALBUM_SITE, the stub pod_na_site): mclNextSong's List play branch found the playing song last. */
 #define NA_REC_ALBUMARTIST \
     0x24 /* an artist row's album-artist string (loadAlbumList @0x4ef030 stores it for ARTIST_TYPE 1; else REC_ARTIST) */
 #define NA_REC_COMPOSER 0x20 /* a composer row's name string (@0x4ef0bc) */

@@ -1,7 +1,5 @@
 /* M1+ Music Playlist Cover picker entry (docs/modules/plcover.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI lives in patch/lvextra_pages.c (lvplcover_open).
  */
 #include "lvextra_pages.h"

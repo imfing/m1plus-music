@@ -163,7 +163,7 @@ def file_and_layout_tests(ctx):
     expect = ctx.expect
     raw = os.path.join(WORK, 'rootfs', 'release/assets/default/raw')
 
-    # ------------------------------------------------------------------ constants: patch/offsets.inc, tools/pod_ui.py and tools/pod_recent.py agree
+    # constants: patch/offsets.inc, tools/pod_ui.py and tools/pod_recent.py agree
     ui_names = ('SH_W', 'SH_TILES', 'SH_TOP', 'GRID_R', 'SH_BOTTOM', 'SH_HEAD_X', 'SH_HEAD_W', 'SH_HEAD_TOP', 'SH_HEAD_H', 'SH_HEAD_PX', 'SH_HEAD_GAP')
     expect(all(O[k] == getattr(pod_ui, k) for k in ui_names), f'patch/offsets.inc SH_* equal tools/pod_ui.py ({[k for k in ui_names if O[k] != getattr(pod_ui, k)]})')
     expect(all(getattr(pod_ui, k) == O[k] for k in ('GRID_COLS', 'GRID_COVER', 'GRID_GAP', 'GRID_MARGIN', 'GRID_ROW_GAP', 'GRID_TITLE_GAP', 'GRID_TITLE_H', 'GRID_SUB_H')),
@@ -198,7 +198,7 @@ def file_and_layout_tests(ctx):
               if any(w.name in pod_ui.SH_NAMES for w in awtk_ui.parse(open(os.path.join(raw, 'ui', p.key + '.bin'), 'rb').read()).walk())]
     expect(not others, f'no emitted AWTK page carries the old shelf widgets ({others})')
 
-    # ------------------------------------------------------------------ the file: the model
+    # the file: the model
     e3 = ents(3)
     data = pod_recent.dump(e3)
     expect(data.startswith(b'M1R2\n') and data.count(b'\n') == 4 and pod_recent.parse(data) == e3, 'the model: dump and parse are inverses')
@@ -217,7 +217,7 @@ def file_and_layout_tests(ctx):
     expect(all(pod_recent.parse(v) == [] for v in bad.values()), f'the model refuses every malformed file ({[k for k, v in bad.items() if pod_recent.parse(v)]})')
     expect(all(len(pod_recent.parse(v)) == v.count(b'\n') - 1 for v in good.values()), f'and accepts the valid ones ({[k for k, v in good.items() if len(pod_recent.parse(v)) != v.count(chr(10).encode()) - 1]})')
 
-    # ------------------------------------------------------------------ the payload reads the same: every file, shown or not
+    # the payload reads the same: every file, shown or not
     differ = []
     for name, blob in list(good.items()) + list(bad.items()):
         want = pod_recent.parse(blob)
@@ -237,7 +237,7 @@ def file_and_layout_tests(ctx):
     m2 = ST(e3, start=False); m2.fail.add(('open', RECENT)); m2.start()
     expect(not m2.shelf_up(), 'a file that cannot be opened: no shelf')
 
-    # ------------------------------------------------------------------ recording: order, de-duplication, the cap, no write when nothing changed
+    # recording: order, de-duplication, the cap, no write when nothing changed
     m = plain_machine()
     def track(album, artist, path=None, title='Song'):
         return m.record(album=album, artist=artist, path=path or f'/mnt/mmc/{artist}/{album}/1.flac', title=title, name='1.flac')
@@ -319,7 +319,7 @@ def file_and_layout_tests(ctx):
     got = [e[3] for e in pod_recent.parse(m.fs[RECENT])]
     expect(got == ['Mezzanine', 'Kid A'], f'a card swap: the new album joins the new card\'s list, nothing of the old card is written onto it ({got})')
 
-    # ------------------------------------------------------------------ start: nothing decoded, one short one-shot, recent_home populated
+    # start: nothing decoded, one short one-shot, recent_home populated
     m = covered(ST(e3, start=False))
     calls = m.start()
     ons = [(c[1], c[2], c[3]) for c in calls if c[0] == 'widget_on']
@@ -399,7 +399,7 @@ def file_and_layout_tests(ctx):
     m.tick()
     expect(minibar.rgb_of(m.centre(list(m.bitmaps)[-1])) == (10, 220, 10) and len(m.bitmaps) == 2, 'and made again into a bitmap of its own (the shared disc stays for the tiles that still need it)')
 
-    # ------------------------------------------------------------------ the timer's lifecycle
+    # the timer's lifecycle
     m = covered(ST(e3)); m.first()
     m.timers = []; m.calls = []
     m.fire(EVT_BG)
@@ -442,7 +442,7 @@ def file_and_layout_tests(ctx):
 def grid_and_tap_tests(ctx):
     """The 1..6 tiles in recent_home / recent_home_pic and opening albums via recent_home_open."""
     expect, e3 = ctx.expect, ents(3)
-    # ------------------------------------------------------------------ 1 to 6 albums
+    # 1 to 6 albums
     COLORS = ((200, 40, 40), (40, 200, 90), (40, 90, 220), (200, 200, 40), (90, 40, 200), (40, 200, 200))
     for na in (1, 2, 3, 4, 5, 6):
         real = na in (1, 6)     # decoded covers for one and six albums; the shared placeholder between
@@ -470,7 +470,7 @@ def grid_and_tap_tests(ctx):
         m.fs[RECENT] = pod_recent.dump(ents(n_)); m.fire(EVT_FG)
         expect(len(m.home_albums()) == n_, f'{n_} albums after foreground reload')
 
-    # ------------------------------------------------------------------ opening albums via recent_home_open
+    # opening albums via recent_home_open
     m = covered(ST(ents(3))); row_of = library(m)
     wrong = []
     for i in range(3):
@@ -513,7 +513,7 @@ def refresh_and_fallback_tests(ctx):
     """Home in front again, the Settings switch, every failure's fallback, lvhome_open / hm_open, recording, the album's identity and cover key."""
     expect = ctx.expect
     row_of = {i: k for k, i in enumerate(LIB)}
-    # ------------------------------------------------------------------ Home in front again: the list and the switch are read again, only the changed tiles are redone
+    # Home in front again: the list and the switch are read again, only the changed tiles are redone
     def rgb_cover(m, i, rgb): m.cover(*ALBUMS[i][:2], rgb=rgb)
     def centre_of(m, ptr): return minibar.rgb_of(m.pic_centre(ptr))
     m = covered(ST(ents(3))); library(m)
@@ -575,7 +575,7 @@ def refresh_and_fallback_tests(ctx):
     m.fire(EVT_BG); m.calls = []; m.call(PSYMS['recent_refresh'], count=8000000)
     expect(m.names() == [], 'a menu that is not in front is left alone by the refresh (it reads the file when it comes back)')
 
-    # ------------------------------------------------------------------ the Settings > Home Screen setting (its switch is a row of the Sections page, patch/menu.c; tests: menutap)
+    # the Settings > Home Screen setting (its switch is a row of the Sections page, patch/menu.c; tests: menutap)
     homeset = pod_pages.HOMESET_PAGE
     expect([(r.label, r.action) for r in homeset.rows] == [('Main Menu', pod_pages.ACT_PAGE), ('Sections', pod_pages.ACT_PAGE), ('Extras', pod_pages.ACT_PAGE), ('Regenerate Daily Mix', pod_pages.ACT_REGEN)]
            and not [r for r in homeset.rows if r.action in pod_pages.SWITCH_ACTIONS] and homeset.rows[1].arg == pod_pages.SECTIONS_PAGE_INDEX and pod_pages.SECTIONS_ROWS == ['Daily Mix', 'Recent Albums', 'Listening Stats'],
@@ -602,7 +602,7 @@ def refresh_and_fallback_tests(ctx):
     sm.call(PSYMS['pod_row_exec'], a0=pod_pages.HOMESET_PAGE_INDEX, a1=regen_i, count=3000000)
     expect(toasts(sm) == [], 'Regenerate Daily Mix while Daily Mix is off: refused, no toast')
 
-    # ------------------------------------------------------------------ every failure falls back cleanly
+    # every failure falls back cleanly
     for ev in (EVT_DESTROY, EVT_BG, EVT_FG):
         m = ST(ents(3), start=False); m.on_fail = frozenset({ev}); calls = m.start()
         errs = (['a timer'] if m.timers else []) + (['shown'] if m.shelf_up() else [])
@@ -626,7 +626,7 @@ def refresh_and_fallback_tests(ctx):
     m = covered(ST(ents(1), start=False)); m.load_image = 1; m.images.pop('p_default'); m.start(); m.decode_all()
     expect(m.centre(next(iter(m.bitmaps))) == GREY, 'a cover that does not decode and no placeholder: flat grey, still a tile')
 
-    # ------------------------------------------------------------------ patch/lvhome.c starts recent_start on Home open
+    # patch/lvhome.c starts recent_start on Home open
     HOME_WIN = 0x23000000
     class HomeBM(minibar.BM):
         def _hook(self, u, address, size, _):
@@ -670,7 +670,7 @@ def refresh_and_fallback_tests(ctx):
     m.calls = []; m.call(PSYMS['mb_tick'], count=40000000)
     expect('recent_refresh' not in m.names(), 'a second lit tick does not refresh the shelf again')
 
-    # ------------------------------------------------------------------ recording from the places that see the playing track
+    # recording from the places that see the playing track
     m = minibar.BM(); m.watch[PSYMS['recent_refresh']] = 'recent_refresh'; m.screen(False)
     m.track(album='Dark A'); m.start(); m.first()
     m.track(album='Dark B', path='/mnt/mmc/b/1.flac'); m.tick()
@@ -728,7 +728,7 @@ def refresh_and_fallback_tests(ctx):
     m = minibar.BM(); m.status = 2; m.track(album='Kind of Blue', artist='Miles Davis'); m.start(); m.first()
     expect(RECENT in m.fs, 'a menu without a shelf (no shelf widgets) records all the same')
 
-    # ------------------------------------------------------------------ the album's identity: the stock list's (getAllAlbum groups by album title alone, NOCASE)
+    # the album's identity: the stock list's (getAllAlbum groups by album title alone, NOCASE)
     m = plain_machine()
     comp = [m.record(album='Now That\'s What I Call Music', artist=f'Artist {i}', path=f'/mnt/mmc/comp/{i}.flac', title=f'Song {i}', name=f'{i}.flac') for i in range(5)]
     n_ = []
@@ -750,7 +750,7 @@ def refresh_and_fallback_tests(ctx):
     m.call(PSYMS['recent_note'], a0=m.record(album='X', artist='Y', path='/p', title='t', name='n'), count=3000000)
     expect(len(pod_recent.parse(m.fs[RECENT])) == 1, 'an M1R1 file reads as empty: the list starts again')
 
-    # ------------------------------------------------------------------ the cover key from the stock album row: when the album list is loaded
+    # the cover key from the stock album row: when the album list is loaded
     def row_machine(n=3, setting=None):
         """Three recorded albums whose tracks' artists are not the album rows' artists; the covers are the rows' cache files."""
         m = ST(ents(n), start=False)

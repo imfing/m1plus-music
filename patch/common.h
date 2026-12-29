@@ -1,6 +1,4 @@
 /* Small helpers every page of the payload shares (patch/common.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 #include "palette.h" /* Light Mode: ui_ink, ui_fill_color (every page that paints its own colours includes this file) */
@@ -63,7 +61,7 @@ typedef struct {
 const char *const *m1_artist_split_exceptions(void);
 /* The names in an artist field, in the order they appear, at most max into out: split on the separators opts allows (NULL opts: M1_SPLIT_DEFAULT, no exceptions), each part trimmed (spaces, and
  * the bracket a cut leaves behind: "A (feat. B)" gives "A" and "B"), empty and repeated parts dropped. Inside () and [] only feat/ft/featuring/vs/versus split, and a symbol splits there only after
- * one of them in the same brackets. Returns the count (1 for a field with no separator, 0 when there is nothing to share). Reads `field` only: the spans must not outlive it. docs/modules/artists.md "Separators". */
+ * one of them in the same brackets. Returns the count (1 for a field with no separator, 0 when there is nothing to share). Reads `field` only: the spans must not outlive it. docs/modules/artist-split.md "Separators". */
 int m1_artist_split(const char *field, m1_artist_span *out, int max, const m1_split_opts *opts);
 int m1_card_mounted(
     void); /* the SD card is mounted (statfs: /mnt/mmc is another file system than /mnt); never write under /mnt/mmc otherwise */

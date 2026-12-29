@@ -1,7 +1,4 @@
 /* Internet Radio: the engine (patch/radio.c); the pages are patch/radiopage.c and patch/radionp.c. docs/modules/radio.md has the design.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The playlist, CSV, escape and ffmpeg-line parsers and the station favourites follow q2-pod's patch/radio.c and patch/video.c (MIT, README.md).
  */
 #pragma once
 
@@ -204,7 +201,7 @@ extern int rd_notice(const char *path, int mode);
 
 extern int radio_open(void); /* patch/radiopage.c: Radio's stations page */
 enum { RD_AT_MY, RD_AT_RECENT, RD_AT_SEARCH };
-/* What patch/radiopage.c's rules give the page drawn by LVGL (patch/lvradio.c, docs/modules/lvgl.md "Radio"). */
+/* What patch/radiopage.c's rules give the page drawn by LVGL (patch/lvradio.c, docs/modules/lvgl.md). */
 enum { RR_NOW, RR_MY, RR_RECENT, RR_BROWSER, RR_TOP, RR_COUNTRY, RR_GENRE, RR_N }; /* the menu rows */
 #define RP_WAIT_LOGO 32 /* 250 ms ticks a directory fetch waits for our own logo job to end (about 8 s) */
 #define RP_WAIT_POD 80 /* and for a podcast job (about 20 s) */

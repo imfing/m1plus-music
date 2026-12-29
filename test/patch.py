@@ -3,7 +3,7 @@
 and libc it calls mocked (test/pod/harness.py), one module per feature (test/pod/<name>.py, each
 with a run(ctx)). Proves the hook's entry/fall-through logic, the trampoline, Cover Flow, Artists,
 the album page, Shuffle, the library rows, the boot guard and the launcher on the actual MIPS code,
-without a device. Modelled on q2-pod's test/patch.py.
+without a device.
 
 Requires unicorn (venv) and a workdir built by tools/build.py (its podbuild/manifest.json).
 Usage: uv run python -I test/patch.py WORKDIR [MODULE[/SECTION]...]     (default: every module; SECTION: one function of

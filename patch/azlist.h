@@ -1,7 +1,5 @@
 /* The sections of the A-Z and year lists (Songs, Albums, Artists, Genres, Composers, a server's lists, Radio's countries).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  *   sections  az_sections: the non-decreasing labelling of the rows' ranks ("#" 0, A..Z 1..26) that puts the most rows under their own letter; the
  *             list keeps its order, a stray stays in the section around it. sec_start / sec_letter, at most SG_MAX_SEC (128) sections.
  *   switches  az_prefs: Index Rail (on by default; off: norail) and Section Headers (on by default: hdr_h), read when a page opens (docs/modules/artists.md).

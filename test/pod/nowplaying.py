@@ -1,5 +1,5 @@
 """Now Playing: the playing_page_init LVGL redirect hook, shared playback/cover/metadata/spoken-audio
-helpers, and Now Playing settings (patch/nowplaying.c, docs/modules/nowplaying.md)."""
+helpers, and Now Playing settings (patch/nowplaying.c, docs/modules/lvgl-player.md)."""
 import os, random, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import mod_nowplaying as mn

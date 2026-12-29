@@ -1,6 +1,6 @@
 /* The LVGL Radio page, stock side: every level of Radio in one LVGL window — root, Radio Browser, Countries/Genres,
  * station list/grid, Search Stations (with embedded LVGL keyboard), My Stations Edit/Reorder, and Add by URL
- * (docs/modules/lvgl.md "Radio"). patch/lvgl/lvlist.c draws it, patch/radio.c is the engine. */
+ * (docs/modules/lvgl.md). patch/lvgl/lvlist.c draws it, patch/radio.c is the engine. */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"
@@ -61,9 +61,7 @@ static int lrd_start_at __attribute__((section(".scratch"))); /* lvradio_open_at
 static int lrd_stations(void) { return (lrd.level == LRD_LIST || lrd.level == LRD_SEARCH) && !lrd.note; }
 static int lrd_my(void) { return lrd.level == LRD_LIST && lrd.local && lrd.favs && !lrd.note; }
 
-/* ---------------------------------------------------------------------------
- * The model.
- */
+/* The model. */
 static int lrd_logo_of(int i, char fav[RD_FAV_MAX + 1], char path[48]) {
     if (!rd_favicon(rd_info(&lrd.list, i), fav, RD_FAV_MAX + 1)) return -1;
     return rd_logo_file(rd_logo_hash(fav), path, 48);
@@ -266,9 +264,7 @@ static void lrd_read(void) {
     lrd.serial = rd_serial();
 }
 
-/* ---------------------------------------------------------------------------
- * The directory: rp_fetch's rules, polled by lrd_work.
- */
+/* The directory: rp_fetch's rules, polled by lrd_work. */
 static void lrd_fail(int e) { lrd_note(rp_err_text(e), e != RD_E_EMPTY); }
 
 static void lrd_fetch(void) {
@@ -319,9 +315,7 @@ static void lrd_stop_fetch(void) {
     lrd.loading = lrd.retry = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Search Stations, Edit mode and Add by URL.
- */
+/* Search Stations, Edit mode and Add by URL. */
 static void lrd_search_prep(void) {
     lrd.keep_level = lrd.level, lrd.keep_from = lrd.from, lrd.keep_genre = lrd.genre;
     lrd.keep_local = lrd.local, lrd.keep_favs = lrd.favs;
@@ -499,9 +493,7 @@ static void lrd_jump(int where, int init) {
     if (!init) lvl_again(&lrd.m, 0);
 }
 
-/* ---------------------------------------------------------------------------
- * The taps, the card and the sheet.
- */
+/* The taps, the card and the sheet. */
 static void lrd_back(void) {
     int up = lrd.level == LRD_LIST ? lrd.from : lrd.level == LRD_PICK ? LRD_DIR : LRD_ROOT;
     if (lrd.selecting) {
@@ -695,9 +687,7 @@ static void lrd_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static int lrd_work(void) {
     int did;
     if (lvs_layers(&did)) {

@@ -1,8 +1,6 @@
 /* M1+ Music Search: the shared search engine (folding, Pinyin initials, incremental matching, ranking, recent history,
  * source search queries, and the title matcher for patch/pcfind.c / patch/lvpods.c) and entry points delegating to
  * patch/lvsearch.c (docs/modules/search.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -78,10 +76,8 @@ static struct {
     int lv; /* 1 while the LVGL Search page holds the engine */
 } se __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * Folding. A text becomes lower-case code points with the marks of the Latin letters taken off, katakana as hiragana, full / half width forms as plain, every kind of space as
- * ' ' (the query is split at it). Nothing else changes: a dakuten stays (か is not が), CJK is as it is.
- */
+/* Folding. A text becomes lower-case code points with the marks of the Latin letters taken off, katakana as hiragana, full / half width forms as plain, every kind of space as
+ * ' ' (the query is split at it). Nothing else changes: a dakuten stays (か is not が), CJK is as it is. */
 static unsigned
 se_next(const char **p) { /* the next UTF-8 character: 0 at the end; a byte that is not UTF-8 is its own code point */
     const unsigned char *s = (const unsigned char *)*p;
@@ -349,9 +345,7 @@ __attribute__((noinline)) unsigned se_fold(const char *s, unsigned *out, unsigne
     return se_cat(s, out, 0, max, 0);
 }
 
-/* ---------------------------------------------------------------------------
- * Matching
- */
+/* Matching */
 static int se_find(const unsigned *key, unsigned n, const unsigned *t, unsigned tn) {
     unsigned i, j;
     for (i = 0; i + tn <= n; ++i) {
@@ -425,11 +419,9 @@ static unsigned se_key(void *rec, int kind, unsigned *key, unsigned *pn, int py)
     return se_cat(cc_str(rec, REC_ALBUM), key, n, SE_KEY, py);
 }
 
-/* ---------------------------------------------------------------------------
- * Titles: the same folding, terms and initials for a list of titles that is not the library (the Podcasts page's search inside one show, patch/pcfind.c / patch/lvpods.c). The state is this file's `se`, so
+/* Titles: the same folding, terms and initials for a list of titles that is not the library (the Podcasts page's search inside one show, patch/pcfind.c / patch/lvpods.c). The state is this file's `se`, so
  * it refuses while a Search page exists; one title is one key. A term that is all digits is a whole number: it matches a run of digits (leading zeros dropped on both sides) that is bounded by
- * characters that are not digits, so 37 is in "Ep 37", "EP037" and "#37", not in "137", "2037" or "370".
- */
+ * characters that are not digits, so 37 is in "Ep 37", "EP037" and "#37", not in "137", "2037" or "370". */
 static void se_py_hold(void);
 static int se_digit(unsigned c) { return c - '0' < 10u; }
 
@@ -509,9 +501,7 @@ int search_titles_match(const char *title) {
     return se_titles_test(key, n);
 }
 
-/* ---------------------------------------------------------------------------
- * The library: read once, searched in memory
- */
+/* The library: read once, searched in memory */
 static void se_free_data(void) {
     int k;
     for (k = 0; k < SE_KINDS; ++k) {
@@ -644,9 +634,7 @@ static void se_search(void) {
     se.pn = se.nterms ? se.nq : 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The rows of the selected chip
- */
+/* The rows of the selected chip */
 static void se_add(int kind, unsigned idx) {
     se.rows[se.nrows].kind = (unsigned char)kind;
     se.rows[se.nrows++].idx = idx;
@@ -669,9 +657,7 @@ static void se_build(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Recent searches: the last SE_REC_MAX queries the user committed to (a result tapped, the action key), newest first, in SEARCH_RECENT_FILE (one UTF-8 line each).
- */
+/* Recent searches: the last SE_REC_MAX queries the user committed to (a result tapped, the action key), newest first, in SEARCH_RECENT_FILE (one UTF-8 line each). */
 static unsigned se_rec_fold(const char *t, unsigned *f) { return se_fold(t, f, SE_QMAX); }
 
 /* The index of the entry that folds as t, or -1. */
@@ -785,9 +771,7 @@ static int se_artist_pinnable(void *rec) {
     return I(rec, REC_ID) != -1 && *name && ap_key(name) && strlen(name) < PIN_STR;
 }
 
-/* ---------------------------------------------------------------------------
- * Entry points: delegate directly to LVGL Search (patch/lvsearch.c).
- */
+/* Entry points: delegate directly to LVGL Search (patch/lvsearch.c). */
 static int se_open(int scope, const lib_src_t *src) {
     if (se.titles || se.lv || scope < SEARCH_ALL || scope >= se_chip_count(src)) return -1;
     return lvsearch_open(scope, src);
@@ -803,9 +787,7 @@ int search_open_src_in(const lib_src_t *src, int scope) {
 
 int search_open_src(const lib_src_t *src) { return search_open_src_in(src, SEARCH_ALL); }
 
-/* ---------------------------------------------------------------------------
- * Shared engine interface for patch/lvsearch.c (reuses folding, initials, ranking, history and source queries).
- */
+/* Shared engine interface for patch/lvsearch.c (reuses folding, initials, ranking, history and source queries). */
 int se_eng_open(int scope, const lib_src_t *src) {
     if (se.titles || se.lv || scope < SEARCH_ALL || scope >= se_chip_count(src)) return -1;
     memset(&se, 0, sizeof se);

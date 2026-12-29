@@ -44,7 +44,7 @@ def hook_tests(ctx):
     d = built_demo_bytes(); image = bytearray(d)
     word = lambda a: struct.unpack_from('<I', d, pod.fileoff(image, a))[0]
 
-    # -- 0. the hook and what it relies on ---------------------------------------------------------------------------
+    # 0. the hook and what it relies on
     w0, w1, w2, w3 = (word(pod.PULLDOWN_INIT + 4 * i) for i in range(4))
     expect(pod.PULLDOWN_INIT == 0x476514 and pod.PULLDOWN_INIT_PROLOGUE == (0x3c1c0059, 0x279c203c, 0x0399e021)
            and w0 == pod.j(PSYMS['m1plus_pulldown_init']) and w1 == 0 and w2 == pod.PULLDOWN_INIT_PROLOGUE[2] and w3 == 0x1080003c == pod.PULLDOWN_PINS[0][1],
@@ -65,7 +65,7 @@ def hook_tests(ctx):
     m = PD(); ret = m.open(dlg=0)
     expect(ret == 0 and not [c for c in m.calls if c[0] in ('widget_on', 'widget_lookup')], 'a null dialog: the stock result, nothing bound or looked up')
 
-    # -- 3b. the bar copy at the dialog's init: the Battery Percentage and the EQ mark are there in the first frame, not one timer tick later ---------
+    # 3b. the bar copy at the dialog's init: the Battery Percentage and the EQ mark are there in the first frame, not one timer tick later
     bp, lo = (cdefs.defines(os.path.join(ROOT, 'patch', f), strings=True) for f in ('battery.h', 'lineout.h'))
 
     def bar_machine(pct=b'87\n', eq=1, digital=0, kill=False):
@@ -108,7 +108,7 @@ def hook_tests(ctx):
            and len(sets) == 1 and sets[0][2] == C['PD_CLOCK_12H'] == 'HH:TT', '24-Hour Time off: the bar copy\'s clock takes the real bar\'s 12 h format "HH:TT", once')
     expect(not clocked(1) and not clocked(0, kill=True) and not clocked(0, widget=False), '24-Hour Time on, the kill switch, or no clock widget: the asset\'s "hh:mm" stays')
 
-    # -- 4. the parser (pd_load_order): explicit cases and 600-case fuzz against pod_pages.parse_pulldown ---------------
+    # 4. the parser (pd_load_order): explicit cases and 600-case fuzz against pod_pages.parse_pulldown
     default = list(range(N))
     for name, fs in (('no file', None), ('the default file', b'01234567\n'), ('without the newline', b'01234567'), ('the default with an empty hidden part', b'01234567-\n'), ('the default with ours listed as hidden', b'01234567-89abcdef\n')):
         m = PD(fs=fs); got = m.load_order()
@@ -154,7 +154,6 @@ def hook_tests(ctx):
            'what the page saves is what the parser reads, and fits the file cap')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------
 # The Settings Files page lists the new file like home-menu
 
 def files_tests(ctx):
@@ -165,7 +164,6 @@ def files_tests(ctx):
            'and shows its first 12 characters like home-menu (the seeded value is checked in homecover.py files_tests)')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------
 # The "inside settings" flags (stock syssetinto_flag / playsetinto_flag): a settings page left through the top-right Now Playing button stays in the window stack behind
 # the player with its flag set, which disables and unbinds its pull-down tile. The hook reconciles the flags with the window stack before the stock init reads them, and
 # the call site that opens the page after a tile tap restacks the page that is still there.
@@ -462,7 +460,6 @@ def playtile_tests(ctx):
     expect(r == 0 and own(m) == [('switch_to', P, S, 0)] and m.names_() == [H, P, S], 'System: restacked behind the player')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------
 # Headless actions (pd_exec_action, pd_toggle_net, pd_is_blocked, pd_open_dialog) and their stock pins
 
 PD_SLEEP, PD_SETTINGS, PD_EQ, PD_POWER, PD_AIRPLAY, PD_DLNA, PD_TRANSFER, PD_SHOT, PD_APPEARANCE = range(8, 17)
@@ -847,7 +844,6 @@ def stockopen_tests(ctx):
     expect(r == 0x10, 'hub Wi-Fi row: a page that will not open returns the navigator_to result, as before')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------
 # The swipe's gates (docs/modules/pulldown.md "Swipe gates and the window stack"): stock's on_wm_tsmove_fun opens the pull-down only while lockscreen_pageflag is not 1 and dropdown_menu_state is 0;
 # a window that goes away without its EVT_WINDOW_CLOSE leaves the word set. The real stock on_wm_tsdown_fun / on_wm_tsmove_fun run under the emulator, once from the stock bytes and once from the built image.
 

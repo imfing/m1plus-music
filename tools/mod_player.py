@@ -21,7 +21,7 @@ state is heap). Five edit groups, each pinned with its neighbours and the facts 
     FLAC/PCM tracks skip stock's shadow MQA decoder while real MQA tracks still return 2.
 
 libc is reached only through hciplayer's own PLT GOT slots (no new import): a stub sets $gp and $t8 (the slot, which
-the lazy resolver PLT0 expects) and jumps through it, as q2-pod's tools/peq.py does.
+the lazy resolver PLT0 expects) and jumps through it.
 
 Usage: mod_player.py SRC_WORKDIR OUT_WORKDIR     (OUT == SRC edits in place)
 """

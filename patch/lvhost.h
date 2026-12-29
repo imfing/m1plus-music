@@ -1,6 +1,4 @@
-/* The stock side the pages drawn by LVGL share (patch/lvhost.c, docs/modules/lvgl.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+/* The stock side the pages drawn by LVGL share (patch/lvhost.c, docs/modules/lvgl.md). */
 #pragma once
 #include "lvpage.h"
 #include "rowmenu.h"

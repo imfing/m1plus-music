@@ -1,8 +1,6 @@
 /* Library source: where the Albums, album, Artists, Songs and Playlists pages get their rows, plays them and finds their covers (patch/libsrc.c holds the stock source, patch/sbsrc.c the
  * Navidrome one; docs/modules/subsonic.md "The seam" has the design and the evidence).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The pages read stock records: a deque of stSongInfo (REC_* in offsets.inc) that a stock query filled and cc_copy_list copied. A source hands them the same kind of deque, built from its
  * own data, so every painter, sort, hit test and select mode keeps working on records; what differs is only where a list comes from (the page's open and refresh), how a row plays,
  * where its cover and length come from and what its extras are. A page keeps one `const lib_src_t *src` (NULL = stock, the code that is there today) and calls these in the few places

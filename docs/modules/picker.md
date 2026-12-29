@@ -1,72 +1,46 @@
 # Add to Playlist picker
 
-**Sources:** `patch/picker.c`, `patch/picker.h` (the add and the copies), `patch/lvpick.c` (the page), `patch/playlists.c` (the list and its order),
-`patch/songops.c` (`so_add`, `so_song_key`), `patch/lvplay.c` (`MORE_ADD`), `PICKER_PINS` in `tools/pod.py`.
-Our own picker replaces the stock one. Add on the Songs page and the album page (`so_add`) opens it,
-and so does Add to playlist on Now Playing's More sheet (`picker_open_rec`, [More menu](playmore.md));
-the stock `playlist_page` in picker mode is only the fallback.
+**Sources:** `patch/picker.c` / `picker.h` (the add and the copies), `patch/lvpick.c` (the page), `patch/playlists.c` (the
+list and order), `patch/songops.c` (`so_add`, `so_song_key`), `PICKER_PINS` in `tools/pod.py`.
 
-## Choice: a page, not a sheet
+Our picker replaces stock's for Add on the song lists (`so_add`) and Add to Playlist on Now Playing's More sheet
+(`picker_open_rec`, [More menu](playmore.md)).
 
-The Playlists page's list, drawn by LVGL ([lvgl](lvgl.md#playlists)), titled "Add to Playlist". A glass sheet (the Playlists "..." card, the Songs Sort card) is for a handful of fixed rows; the picker
-lists up to 500 playlists with mosaics and counts, so it needs the scrolling list and the mosaics; the rows are the ones the user knows (52 px mosaic, name, count).
+## The page
 
-- Navbar: Back and the title "Add to Playlist". Once any row has a pending change, Back turns into a `×` and a `✓` appears at the right. No "..." and no New button; always the list (the saved grid / list choice is
-  the Playlists page's own and is not written). The playlists after the two pinned rows follow the Playlists page's saved order (`playlists-sort`); the picker has no card to change it. A playlist that changes is stamped as updated (`plm_updated`, [playlists](playlists.md) "Order").
-- Row 0: "New playlist" (the stock key `playlist_create`, the New playlist keyboard's title), a plus, no count and no checkbox. A tap opens our keyboard
-  (`lvkb_prompt_open`, as the Playlists New); its Done creates the playlist (`createPlayListItem`: -1 full and -2 exists say the stock message and leave the picker
-  open), reads the list again keeping the pending marks, and checks the new playlist so the user can still adjust other rows before tapping `✓`.
-- Row 1: "Favorites" (our own key, the Favorites row of the Extras page), a star, no count, with a checkbox at the right.
-- Rows 2..n: the playlists, the name, "N tracks" once read (one playlist a tick), and a right-side checkbox.
-- Back: closes directly when no changes are pending; when changes are pending (`×`), asks "Discard changes?" (`pod_confirm`) before closing.
+An LVGL page titled "Add to Playlist": New playlist, Favorites, then the playlists in the Playlists page's saved order
+([playlists](playlists.md#order)), always as a list with mosaic, name, count and a check circle. A list, not a sheet,
+because it holds up to `PL_MAX` playlists. It opens over an LVGL page, which waits under it; Search keeps its text,
+scroll and keyboard meanwhile (`lvse_suspend`).
 
-## Multi-select and membership
+- Back becomes an x and a check appears once anything is pending; x asks "Discard changes?".
+- New playlist opens our keyboard; the new one is checked, and the user can adjust other rows before the check.
 
-Every row after "New playlist" (Favourites and each playlist) shows a circle at its right once its membership scan has run (or while it has a pending edit, or when `picker_count() == 0`); unscanned rows leave the circle blank until scanned:
+## Membership
 
-- **Checked (`selected`):** holds every song being added, or pending add (`want > 0`).
-- **Unchecked (`unselect`):** holds none of them, or pending remove (`want < 0`).
-- **Partial (a minus):** holds some of the songs being added (`0 < has < picker_count()`) with `want == 0`.
+- `picker_open` keys the marked songs with `so_song_key` (path and CUE span, what stock's duplicate check compares). A
+  marked row that is not a song (folders, playlist files, storages) has no key; then every row starts unchecked and can
+  only be added to.
+- Each playlist, and Favorites, is scanned one a tick: all there is checked, some a minus, none empty. An unscanned row
+  is blank; a tap on it scans first, so a tap never queues a blind removal.
+- A tap changes a pending edit only: add or remove; a partial row cycles add the rest, remove, unchanged.
+- Pending edits survive the list being read again, by playlist id.
 
-Tapping an unscanned row scans it synchronously first; if it already holds some or all of the songs, its real mark is revealed without queueing a removal (a second tap toggles it). Otherwise a tap updates `want` (`0` unchanged, `+1` add, `-1` remove) without closing the picker:
+## Done
 
-- Unchecked (none there) toggles `0 <-> +1`.
-- Checked (all there) toggles `0 <-> -1` (unchecking removes the songs from that playlist or Favourites on `✓`).
-- Partial cycles `0 (partial) -> +1 (checked, add remaining) -> -1 (unchecked, remove existing) -> 0 (partial)`.
+- **Add:** stock's `batch_add_file` on the copy (duplicates skipped) and a stamp. Its prologue and the handler's class,
+  call and fifth-argument words are pinned.
+- **Remove:** Favorites by `deleteMusicFromFav` per row; a playlist by the matching rows' own ids (`so_remove_ids`), never
+  stock's `deleteMusicFromPlaylist`, which deletes from every playlist.
+- One toast sums it up and the page closes. A failed edit stays pending with the picker open.
 
-- **Which songs.** `picker_open` keys the marked rows of its copy with `so_song_key` (path and CUE span, two FNV words: what stock's duplicate check
-  compares; the Add Songs page keys a playlist the same way), sorted, each once (`pk_make_keys`). `picker_count` is how many.
-  A marked row that is not a song (`REC_TYPE` 8) makes none: the Folders page's folders, playlist files and storages, which
-  `batch_add_file` turns into a folder's direct audio files or nothing. Then every row starts unchecked and toggles `0 <-> +1` only.
-- **Which rows.** The loader's scan of a playlist already reads all its songs (`lpk_scan`, for the count). It also counts the keys that
-  list holds (`picker_in`: a binary search a song, a bit a key so a song the playlist has twice counts once). Favourites (row 1) is
-  scanned too: `picker_in_fav` runs the stock query `loadLocalClassList(0xf00a)` (music only, hook 6) and puts the browsing record back.
-- `lpk_read` keeps pending `want` edits by playlist id when the list is read again (such as after New playlist).
+## State it must keep
 
-## What it does on Done (`✓`)
+- **The copies.** Reading a playlist replaces `*pdeq_showlist`, which the add needs, so `picker_open` copies the list and
+  marks at open. It refuses if the page's count is not the stock list's. `batch_add_file` writes new ids into the copy.
+- **One record.** `picker_open_rec` takes a record that is in no shown list (the playing row) as a one-row copy.
+- **The browsing record.** The queries set `classinfo[0..1]` and the navigation title: saved at open, put back after every
+  query and when the page goes, so the caller's to-foreground reload works.
 
-Tapping `✓` commits every row with `want != 0`, shows one summary toast, and closes the picker's window:
-
-- **Add (`want > 0`):** `picker_add(id, name)` runs stock's `batch_add_file` on the copy and marks (`CLASS_PLAYLISTS` with playlist id, or `CLASS_FAV` with id 0 for Favourites; duplicates skipped by stock) and stamps a playlist as updated (`plm_updated`). The prologue of `batch_add_file` and the handler's class, call and 5th-argument words are pinned (`PICKER_PINS`).
-- **Remove (`want < 0`):** `picker_remove(id, name)` calls `deleteMusicFromFav` per marked row for Favourites; for a playlist, it loads that playlist's songs, matches rows by `so_song_key` (`PL_SONG_ROW`), and removes only those row ids through `so_remove_ids` (never stock's `deleteMusicFromPlaylist`, which deletes from every playlist), stamping the playlist as updated.
-- **Toast & failures:** when every edit succeeds, a single add keeps the stock message (`msg_addplaylistsuccess` / `msg_addfavsuccess`, or `"Added N of M songs"` when partial), a single remove toasts `"Removed from Playlist"` / `"Removed from Favorites"`, multiple changes toast `"Playlists updated"`, and the window closes. If any operation fails, succeeded rows clear their pending state while failed edits stay pending, the picker stays open for retry, and a failure toast (`"Can't remove from playlist"` or `msg_addfailed`) is shown.
-
-**The copies.** The Playlists page reads every playlist to show its count and mosaic (`loadLocalClassList(0xff13)`), and each read replaces `*pdeq_showlist`, the list
-the add needs. So `picker_open` copies the list (`cc_copy_list`: the page's `count` rows must be the stock list's, else -1) and the marks (the page's bitset)
-when it opens; `picker_add` fills the stock selection vector from the copy of the marks (`so_selection`, as the stock-picker path did) and passes the copy to
-`batch_add_file`. The call writes the new ids into the copy's records (stock writes them into the shown list's); the caller reads its list again anyway.
-
-**One record.** `picker_open_rec(class, rec)` is the picker for a record that is in no shown list (the playing row of the queue): the list is a one-row copy
-of it (`so_row_deque`) with its one mark, and `*pdeq_showlist` is not read. Everything after the open is the same.
-
-**The browsing record.** Those queries also set the browsing class, `classinfo[0..1]` and the navigation title. The picker saves them at open and puts them back
-after every query it runs (`picker_restore`: after each playlist scan, the playlist list, the creating query) and when the page is gone (`picker_release`, at
-the page's end), so the caller's own restore on its to-foreground (which `so_add` still sets up: `title_save`, `*picker`) finds them as they were, and its
-reload of the list uses them. The stock picker's side effects (class `0xf00b`, the saved title) do not happen: stock's page never runs.
-
-**Over Search.** The picker and New playlist's keyboard are pages of their own. Search keeps its text, scroll offset and whether its pad was shown while they
-are in front (`lvse_suspend`), and shows them again when it is back.
-
-**Fallback.** `picker_open` returns -1 and `so_add` runs the stock path exactly as before (the selection into the stock vector, `playlist_page` with `PICKER_ADD |
-class`) when: the stock list is not the one the marks are of, the copies cannot be made, the LVGL page does not open,
-or a picker is already open. The SD file `/mnt/mmc/m1plus-off` disables the whole payload (then stock's page is the only one).
+**Fallback.** When `picker_open` returns -1 (stale list, no copy, LVGL page refused, a picker already open) `so_add` runs
+the stock path: the stock selection vector and `playlist_page` in picker mode. With the kill switch only stock's exists.

@@ -1,5 +1,5 @@
 """The lock screen (ui/screensaver_page.bin; asset-only, except that the cover size constant in demo
-changes). Layout and rules: docs/ui.md ("Lock screen").
+changes). Layout and rules: docs/ui.md.
 
 Stock lock screen: wallpaper (img_screensaver), a 70 px clock left of a battery gauge, a 50 px date,
 and the now-playing strip (view_bottomview). The result: date over a 68 px clock, centred at the top

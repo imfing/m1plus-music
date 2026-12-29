@@ -1,7 +1,5 @@
 /* Fast software blend paths for LVGL's 32-bit XRGB8888 framebuffer (compiled at -O2 by tools/lvgl.py).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
- *
  * LVGL's generic XRGB8888 image-with-opacity and ARGB8888-to-XRGB8888 blenders load and store individual RGB bytes per
  * pixel (~29 MIPS instructions/px, 4.2M for a full 320x450 frame). Because both source and destination are 4-byte aligned
  * 32-bit pixels (0xAABBGGRR), word loads/stores with 2-channel SWAR (R+B in one word, G via signed delta) cut translucent

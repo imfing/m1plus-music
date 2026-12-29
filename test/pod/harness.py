@@ -1,7 +1,6 @@
 """Shared by the payload tests (test/pod/*.py): the Unicorn machine that runs the real compiled
 payload with the stock functions and libc it calls mocked, the widget-tree hit testing that runs
 demo's own widget_find_target, the machine factories and the host render of the depth renderer.
-Modelled on q2-pod's test/patch.py.
 
 Requires unicorn (venv) and a workdir patched by tools/pod.py (its podbuild/manifest.json).
 test/patch.py calls init(WORKDIR) first, then loads the feature modules, which star-import this one.
@@ -854,7 +853,7 @@ class Machine:
         self._limit = v
         self._bstate.limit = v
 
-    # ---------------- memory helpers ----------------
+    # memory helpers
     def alloc(self, n):
         a = self.next; self.next = (self.next + n + 7) & ~7
         if self.next > self._slot.hi_scratch: self._slot.hi_scratch = min(self.next, SCRATCH + 0x100000)
@@ -996,7 +995,7 @@ class Machine:
         for k, v in props.items(): self.props[(w, k)] = v
         return w
 
-    # ---------------- the mocks ----------------
+    # the mocks
     def _block(self, u, address, size, _):
         if (address & 0xffff0000) == _STUB_BASE: return
         self._icount += size >> 2
@@ -2322,7 +2321,6 @@ class Machine:
         self.calls = seen
 
 
-# ---------------------------------------------------------------------------
 # Demo's own pointer-event code run for real (test/pod/scroll.py, menutap.py, pulldown.py): the window manager's entry
 # points, scroll_view, list_item and button code under Unicorn on a tree of real widget structs, with only the leaves
 # mocked (timers, animators, the emitter, widget states). A test subclasses StockEventMachine and handles what is its
@@ -2543,7 +2541,6 @@ class StockEventMachine(Machine):
         self.setword(parent + 0x58, arr)
 
 
-# ---------------------------------------------------------------------------
 # Stock hit testing, executed for real. widget_on_pointer_down_children (0x67565c) asks
 # widget_find_target (0x66addc -> widget_find_target_default 0x6789d4, widget_to_local,
 # widget_is_point_in) for the child under the absolute point, requires (flags & 9) == 9 and
@@ -2731,7 +2728,6 @@ def cover_page_tree(m, asset, runtime=True):
     return root
 
 
-# ---------------------------------------------------------------------------
 # Repaint, as AWTK does it: only the dirty rectangles are painted, the canvas clipped to them (canvas_begin_frame
 # 0x6489b4 -> canvas_set_clip_rect). widget_invalidate 0x66cf9c with no rectangle marks the widget's own 0, 0, w, h,
 # which widget_invalidate_default 0x678b20 carries up to the window by the widgets' x, y, unclipped by the parents.

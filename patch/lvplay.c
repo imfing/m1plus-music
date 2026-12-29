@@ -1,8 +1,6 @@
 /* The LVGL Now Playing page, stock side: the playing track, its cover and what a tap does (docs/modules/lvgl-player.md
  * "Now Playing"). patch/lvgl/lvnow.c draws and moves it.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * The art page of the stock-drawn Now Playing (patch/nowplaying.c) again, over the LVGL album page (patch/lvalbum.c) or
  * a list drawn by LVGL, in their window. The player is stock's, driven by the calls the mini player bar and the
  * iPod page use. A local track's lyrics and information are the page's other sides (patch/lvlyr.c, patch/lvinfo.c); a server
@@ -313,9 +311,7 @@ static void lvp_track(void *rec) {
     lvly_track(&lvp.m.ly);
 }
 
-/* ---------------------------------------------------------------------------
- * The cover: stock's own file of the playing track, as the stock-drawn page has it.
- */
+/* The cover: stock's own file of the playing track, as the stock-drawn page has it. */
 static int lvp_same(const unsigned *a, const unsigned *b) { /* two covers */
     int i, n = lvp.m.art * lvp.m.art;
     for (i = 0; i < n && a[i] == b[i]; ++i) {
@@ -418,9 +414,7 @@ static int lvp_relight_small(void) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * The player.
- */
+/* The player. */
 static int lvp_small(int status) { return lvp.shrink && (status == NP_PAUSED || status == NP_STOPPED); }
 
 static int lvp_info(void *rec, int again) {
@@ -490,9 +484,7 @@ static void lvp_look(void) {
     if (!wait && lvp.m.kind == LVN_MUSIC && lvly_look(&lvp.m.ly, 0)) lvn_changed(1);
 }
 
-/* ---------------------------------------------------------------------------
- * Radio Now Playing (patch/radio.c).
- */
+/* Radio Now Playing (patch/radio.c). */
 static unsigned lvp_rd_tone(const unsigned *px, unsigned n) {
     unsigned long r = 0, g = 0, b = 0;
     unsigned i, k = 0;
@@ -636,9 +628,7 @@ static int lvp_go(lvp_start_t start, int at, int how) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Opening, a tick, closing.
- */
+/* Opening, a tick, closing. */
 void lvp_drop(void) {
     if (!lvp.on) return;
     lvn_idle_set(LVN_IDLE_OFF);
@@ -1056,9 +1046,7 @@ int lvp_log(char *line, unsigned size) {
     return n;
 }
 
-/* ---------------------------------------------------------------------------
- * What a tap does.
- */
+/* What a tap does. */
 /* Like stock manage_myfav (0x4f0030): fill empty title/album/artist/genre from PLAYSONG_ID3INFO before addMyFav. */
 void lvp_fav_add(void *rec) {
     const char *id3 = lvp_id3_for(rec);
@@ -1449,9 +1437,7 @@ int lvp_act(int what, int arg) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Standalone LVGL Now Playing window (for stock pages such as Tidal and stock Now Playing buttons).
- */
+/* Standalone LVGL Now Playing window (for stock pages such as Tidal and stock Now Playing buttons). */
 static int lvp_solo_begin(void *win) {
     void *rec;
     int st;

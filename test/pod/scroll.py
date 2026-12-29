@@ -76,7 +76,7 @@ def run(ctx):
         got = struct.unpack_from('<I', d, pod.fileoff(image, a))[0]
         expect(got == (PSYMS['m1plus_scroll_event'] if a == SLOT else old), f'pinned {a:#x} ({what})')
 
-    # -- 1. a swipe never plays a song --------------------------------------------------------------------------------
+    # 1. a swipe never plays a song
     holes = [   # the stock app clicks the row under the press in every one of these; each row cancels itself only on a MOVE of 11 px or more
         ('a MOVE of 5 px, UP 62 px away', [('d', 100, 200, 0), ('m', 100, 205), ('u', 100, 262)]),
         ('UP 80 px away, no MOVE at all', [('d', 100, 200, 0), ('u', 100, 280, 40)]),
@@ -125,7 +125,7 @@ def run(ctx):
         stock, hooked = machine(False, steps, **kw), machine(True, steps, **kw)
         expect(len(stock.clicked) == 1 and len(hooked.clicked) == 1, f'{name}: as stock')
 
-    # -- 2. a touch on a coasting list stops it and presses nothing ---------------------------------------------------
+    # 2. a touch on a coasting list stops it and presses nothing
     for hooked in (False, True):
         tag = 'HOOKED' if hooked else 'STOCK'
         m = machine(hooked, FLICK)
@@ -158,7 +158,7 @@ def run(ctx):
     m.play(TAP)
     expect(not any(e[0] == 'anim_destroy' for e in m.log) and m.wa() == an, 'an animator that is not running is left to stock')
 
-    # -- 3. the other widgets in a row: the up-arrow button and the switch image of the Main Menu rows ---------------------
+    # 3. the other widgets in a row: the up-arrow button and the switch image of the Main Menu rows
     for hooked in (False, True):
         tag = 'HOOKED' if hooked else 'STOCK'
         m = machine(hooked, [('d', 200, 30, 0), ('u', 200, 30, 60)], button=True)
@@ -173,7 +173,7 @@ def run(ctx):
         stock, hooked = machine(False, steps, button=True), machine(True, steps, button=True)
         expect(stock.clicked and hooked.clicked == [], f'a swipe that starts on the {name} (UP 70 px away): stock clicks {len(stock.clicked)}, the hook none')
 
-    # -- 4. the kill switch, the syscalls and the cost ------------------------------------------------------------------
+    # 4. the kill switch, the syscalls and the cost
     for kill in (KILL_SD, KILL_FLASH):
         m = SM(True); m.build(); m.present.add(kill)
         expect(len(m.play([('d', 100, 200, 0), ('u', 100, 280, 40)])) == 1, f'kill switch {kill}: a late-drag release is stock (the row clicks)')

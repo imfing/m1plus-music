@@ -5,8 +5,6 @@
  *   - Level 1 (Ranking): "Most Played" navbar title, period subtitle, Songs | Artists | Albums segmented control,
  *     and smooth-scrolling ranked list with lazy art thumbnails and LVGL Now Playing layer.
  * patch/lvstats.c is the stock side.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 
@@ -102,9 +100,7 @@ static void sync_bars(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Layout
- */
+/* Layout */
 static int dash_bars_x0(int days, int *bw, int *pitch) {
     *bw = days == 7 ? LSC_WBAR : LSC_MBAR;
     *pitch = days == 7 ? LSC_WPITCH : LSC_MPITCH;
@@ -178,9 +174,7 @@ static int hit_at(int x, int y) {
     return HIT_NONE;
 }
 
-/* ---------------------------------------------------------------------------
- * Drawing helpers
- */
+/* Drawing helpers */
 static void put_seg(lv_layer_t *l, int x, int y, int w, int h, const char *const *lab, int n, int at) {
     lvu_put_seg(l, x, y, w, h, lab, n, at);
 }
@@ -442,9 +436,7 @@ static void on_view_draw(lv_layer_t *l) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * Motion & touch
- */
+/* Motion & touch */
 static void set_opa(void *o, int32_t v) { lv_obj_set_style_opa(o, (lv_opa_t)v, 0); }
 
 static void settle(void) {
@@ -570,9 +562,7 @@ static void sync_chrome(void) {
     set_opa(st.small, st.collapsed ? 255 : 0);
 }
 
-/* ---------------------------------------------------------------------------
- * View lifecycle & public API
- */
+/* View lifecycle & public API */
 static void on_title_tap(lv_event_t *e) {
     (void)e;
     if (st.s.off > 0) lvu_scroll_top(&st.s);

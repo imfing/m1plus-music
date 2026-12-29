@@ -1,21 +1,16 @@
-/* M1+ Music iPod: a virtual iPod Classic. A fullscreen page with the iPod screen on top and a touch click wheel below.
+/* M1+ Music iPod: a virtual iPod Classic, a fullscreen page with the iPod screen on top and a touch click wheel below (docs/modules/ipod.md).
+ * One LVGL host page (patch/lvhost.c, patch/lvgl/lvpix.c): this file paints the whole frame into a pixel buffer and gets the touches. No stock hook,
+ * nothing at boot.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * docs/modules/ipod.md has the design. The page is ui/m1plus_ipod.bin (tools/pod_ui.py build_ipod_page): a fullscreen window (320 x 480, so the stock
- * status bar is not drawn, as the lock screen's) holding the view ipod_screen (320 x 240, insensitive; the payload paints it in its own EVT_AFTER_PAINT:
- * title bar, rows, cover pane, Now Playing screen) and the view ipod_wheel (220 x 220, the touch target; its child image is the drawn wheel, insensitive),
- * and the hidden labels that only carry the text styles. No hook, no widget per row: everything runs from the page's widgets, its window events and ONE
- * page-scoped timer (the battery, the play state and the track), exactly the precedents of Albums, Songs, the mini player bar and Cover Flow.
- *
- *   levels     a small stack (IP_DEPTH): the main menu, then Albums / Artists / Songs / Playlists, an artist's albums, an album's or a playlist's tracks, and Now
- *              Playing. A list level keeps only its row cursor (sel, top); its rows are read from the stock list (*pdeq_showlist, or *pdeq_playlist) while it
- *              is the list the stock queries last made (ip_valid: the pointer, the size and the first record, as the Songs page checks); anything else gets its
- *              query run again (ip_run: the chain of ancestors, as the stock pages do) when the page is in front, from a step, a tap or the window coming back.
- *              The rows are never read from a stale list.
- *   wheel      the touch on the ring. The finger's angle (ip_angle, integer atan) around the wheel's centre turns one step every IP_STEP (20 degrees); a touch
- *              that turns no step and travels less than IP_TAP_PX is a tap: the centre button selects, the ring's four sectors are MENU (top), previous (left),
- *              next (right) and play / pause (bottom). On Now Playing a hold of previous / next scans (ip_scan_tick: its own target, a direct mclSetSeek every IP_SCAN_SEEK_MS). Outside the ring's circle a touch does nothing (the view is square). The view grabs the touch.
+ *   levels     a small stack (IP_DEPTH): the main menu, then Albums / Artists / Songs / Playlists, an artist's albums, an album's or a playlist's
+ *              tracks, and Now Playing. A list level keeps only its row cursor (sel, top); its rows are read from the stock list (*pdeq_showlist,
+ *              or *pdeq_playlist) while it is the list the stock queries last made (ip_valid: the pointer, the size and the first record); anything
+ *              else gets its query run again (ip_run: the chain of ancestors) when the page is in front, from a step, a tap or the window coming
+ *              back. The rows are never read from a stale list.
+ *   wheel      the touch on the ring. The finger's angle (ip_angle, integer atan) around the wheel's centre turns one step every IP_STEP (20
+ *              degrees); a touch that turns no step and travels less than IP_TAP_PX is a tap: the centre button selects, the ring's four sectors are
+ *              MENU (top), previous (left), next (right) and play / pause (bottom). On Now Playing a hold of previous / next scans (ip_scan_tick:
+ *              its own target, a direct mclSetSeek every IP_SCAN_SEEK_MS). Outside the ring's circle a touch does nothing.
  *   play       a track opens the stock way: loadSongList of the shown list, start_player (what the stock Play all button calls), Now Playing level.
  *   sound      none: docs/modules/ipod.md "The wheel" has the evidence and the options.
  */
@@ -177,7 +172,7 @@ static struct {
     void *shadow; /* the menu half's shadow on the pane (IP_SHADOW_W x IP_PANE_H, straight-alpha black), made at open */
     int no_shadow; /* a pass of the split close that must not draw it (the right half moves apart from the menu) */
     int np_valid; /* np_pic holds the current cover's picture */
-    int np_face; /* the title style's face: 0 not set yet, 1 the default font, 2 the bold face (ly_title_face) */
+    int np_face; /* the title style's face: 0 not set yet, 1 the default font, 2 the bold face */
     unsigned track; /* the track the cover was made for (a hash), 0 none */
     unsigned fkey; /* the hash of the /tmp cover file it was made from, 0 when it was not */
     int settle;
@@ -192,8 +187,7 @@ static struct {
     unsigned pend_key, pend_ms;
     void *mode_bmp[5]; /* the play mode marks (ip_mode_bitmap), made on first use */
     unsigned mode_tried; /* bit i: mark i was tried (a failure is not retried) */
-    unsigned
-        ival; /* the page timer's interval now (IPCF_FRAME_MS, IP_DRIFT_MS or IP_TICK_MS); timer_modify changes it */
+    unsigned ival; /* the interval between the page's ticks now (IPCF_FRAME_MS, IP_DRIFT_MS or IP_TICK_MS) */
     unsigned lookn; /* fast ticks since the last ip_look */
     struct row_art rows[IP_ROW_SLOTS]; /* a pool keyed by (kind, index, id), not by screen position */
     int row_top, row_dir; /* the last top row seen and the direction it moved: prefetch goes that way first */
@@ -240,9 +234,7 @@ static struct {
     unsigned sig[5]; /* the last painted values of the timer's look: battery, play state, track, position, queue */
 } ip __attribute__((section(".scratch")));
 
-/* ---------------------------------------------------------------------------
- * Small helpers
- */
+/* Small helpers */
 static unsigned ip_lerp(unsigned a, unsigned b, int i,
                         int n) { /* the colour a .. b (r | g << 8 | b << 16) at i of n - 1 */
     unsigned c = 0, k;
@@ -376,10 +368,8 @@ static void ip_text(void *canvas, const char *utf8, int x, int y, int w, int h) 
     if (n) canvas_draw_text_in_rect(canvas, wide, n, rect);
 }
 
-/* ---------------------------------------------------------------------------
- * The wheel's angle. Sixteenths of a degree, clockwise from 12 o'clock (0 .. 5759). atan(x) = x / (1 + 0.28125 x^2) radians for 0 <= x <= 1 (error under
- * 0.1 degree), in Q10; the octants are folded onto it. Pure integer code, so the emulation tests check it against math.atan2.
- */
+/* The wheel's angle. Sixteenths of a degree, clockwise from 12 o'clock (0 .. 5759). atan(x) = x / (1 + 0.28125 x^2) radians for 0 <= x <= 1 (error under
+ * 0.1 degree), in Q10; the octants are folded onto it. Pure integer code, so the emulation tests check it against math.atan2. */
 __attribute__((noinline)) int ip_angle(int dx, int dy) {
     unsigned ax = (unsigned)(dx < 0 ? -dx : dx), ay = (unsigned)(dy < 0 ? -dy : dy), lo = ax < ay ? ax : ay,
              hi = ax < ay ? ay : ax, t, d, a;
@@ -436,9 +426,7 @@ static void ip_level_reset(void) {
     ip.vs_t0 = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * The stock lists
- */
+/* The stock lists */
 static void *ip_stock_list(int kind) {
     if (ip_is_pc(kind)) return kind == K_PODCASTS ? (void *)ip.pc_shows : (void *)ip.pc_eps;
     return *(void **)(kind == K_PLAYLISTS ? PDEQ_PLAYLIST : PDEQ_SHOWLIST);
@@ -661,9 +649,7 @@ static int ip_rows(void) {
                                           : (int)ip.count;
 }
 
-/* ---------------------------------------------------------------------------
- * The cover (decoded on the timer, never in paint) and the battery reading
- */
+/* The cover (decoded on the timer, never in paint) and the battery reading */
 static unsigned ip_track_key(void *t) {
     unsigned h = cc_fnv(cc_fnv(cc_fnv(FNV_SEED, cc_str(t, REC_PATH)), cc_str(t, REC_TITLE)), cc_str(t, REC_NAME));
     return h | !h;
@@ -799,15 +785,13 @@ static void ip_cover(void *t, int first) {
     bitmap_unlock_buffer(ip.art);
 }
 
-/* ---------------------------------------------------------------------------
- * The main menu's cover pane, as q2-pod's Split Home (docs/modules/ipod.md "The cover pane"). All of it runs on the page's one timer (ip_tick); paint only copies.
+/* The main menu's cover pane (docs/modules/ipod.md "The cover pane"). All of it runs on the page's one timer (ip_tick); paint only copies.
  *   cover   the playing album's cover when the Cover Flow cache has it (cc_url: a picture, not the "no art" marker), else a random album's cached cover (drawn once a
  *           visit of the main menu: IP_PANE_TRIES cache file tests), else the placeholder, still. Decoded once, straight from the 168 px cache file to IP_PANE_ART (the
  *           pane's height zoomed 110%), on a tick of its own.
  *   pan     each axis a linear ping-pong across the zoom's margin (IP_PANE_R px, a sweep IP_DRIFT_X_MS / IP_DRIFT_Y_MS) from the centred crop. The phase counts only
  *           time shown (a step at most IP_DRIFT_MAX_MS) and carries over to a new cover. Paint copies a pane-sized window of the bitmap 1:1 at whole pixels, so nothing
- *           is resampled while it moves (the slideshow before this zoomed a 168 px window every frame and shimmered); a tick that moves no pixel repaints nothing.
- */
+ *           is resampled while it moves; a tick that moves no pixel repaints nothing. */
 static void ip_rows_stop(void) {
     if (ip.row_worker) cc_build_stop();
     ip.row_worker = 0;
@@ -1519,9 +1503,7 @@ static int ip_look(void) {
     return changed;
 }
 
-/* ---------------------------------------------------------------------------
- * Painting
- */
+/* Painting */
 static void ip_chevron(void *canvas, int x, int ymid, unsigned rgb) {
     int dy;
     for (dy = -4; dy <= 4; ++dy) ip_fill(canvas, x + 4 - (dy < 0 ? -dy : dy), ymid + dy, 2, 1, rgb);
@@ -2014,10 +1996,8 @@ static void ip_shuf_strip(void *canvas, int dx) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The lyrics view (the iPod's: the track's lyrics as plain text). The .lrc beside the track (stock's file, docs/modules/onlineart.md), read when the view is chosen and on a
- * track change while it is up: [mm:ss.xx] and word tags (<mm:ss.xx>) dropped, tag lines ([ar:...], [ti:...]) dropped, blank lines kept single, at most IP_LY_BUF - 1 bytes (UTF-8).
- */
+/* The lyrics view (the iPod's: the track's lyrics as plain text). The .lrc beside the track (stock's file, docs/modules/onlineart.md), read when the view is chosen and on a
+ * track change while it is up: [mm:ss.xx] and word tags (<mm:ss.xx>) dropped, tag lines ([ar:...], [ti:...]) dropped, blank lines kept single, at most IP_LY_BUF - 1 bytes (UTF-8). */
 
 /* The lines of text[0 .. n) cut in place: each NUL-terminated, its offset in src. 0 when no line has text. */
 static int ip_lyr_parse(struct ip_lyr *L, int n) {
@@ -2613,9 +2593,7 @@ static int ip_paint_flush(void) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Actions
- */
+/* Actions */
 
 static int ip_fullscreen(int kind) { return kind == K_NOW || kind == K_CF || kind == K_CF_TRACKS; }
 
@@ -3276,9 +3254,7 @@ static void ip_np_tick(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The wheel's touch
- */
+/* The wheel's touch */
 static void ip_release(void) {
     if (ip.touch == R_RING && ip_top()->kind == K_CF)
         ipcf_rush(); /* the shelf catches up quicker once the finger is off */
@@ -3412,9 +3388,7 @@ static void ip_act(int what, int arg) {
     ip_paint_flush();
 }
 
-/* ---------------------------------------------------------------------------
- * LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c)
- */
+/* LVGL host callbacks (patch/lvhost.c, patch/lvgl/lvpix.c) */
 __attribute__((noinline)) static void ip_first_tick(void) {
     unsigned now = time_now_ms();
     ip_first_done = 1;

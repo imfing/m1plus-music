@@ -2,8 +2,6 @@
  * All are Settings cards pages of patch/m1plus.c (tools/pod_pages.py SCROBBLING_PAGE, LB_PAGE, LF_PAGE), which binds the rows and asks this file for their texts and their taps; the upload and the
  * accounts are patch/scrobup.c's (one worker thread, an upload or a check). The accounts are the card's scrobble.ini, written on a computer: nothing here sets or removes one.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * One timer (LB_TICK_MS), only while one of the three pages is up and a job is in flight or its result is not shown yet: it polls the job this file started (lbs.job), and only that one.
  * scrobup_owner and scrobup_kind are asked before every poll: the automatic upload's job, a job of another kind, or none, means the result is not ours, and nothing is read. An
  * automatic upload (patch/scrobble.c) is only watched (scrobup_busy) so that the rows follow it; once it is over scrobble_auto_collect takes its result, without a toast, so that it

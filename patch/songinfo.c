@@ -2,8 +2,6 @@
  * is the page. Everything is read once when it opens: the file's first bytes (one read of 2 KB, a second after an ID3v2 tag:
  * FLAC STREAMINFO, the WAV fmt chunk, the Ogg Vorbis identification header or the first MPEG frame), its size, and the
  * duration (the durations table, else FLAC's own total, else TagLib's length of this one file). Nothing is written.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

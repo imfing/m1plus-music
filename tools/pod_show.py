@@ -94,7 +94,6 @@ def font_path(work):
     return os.path.join(work, 'rootfs', 'release', 'assets', 'default', 'raw', 'fonts', 'default.ttf')
 
 
-# ---------------------------------------------------------------------------
 # The Shows page (round 2; patch/podcasts.c pg_home_layout, pg_paint_home): the blocks' tops and the cells' boxes, content y from the list's top.
 
 def shows_layout(n_shows, has_line, n_cont, discover=True):
@@ -177,7 +176,7 @@ def shelf_item(i, y_shelf):
 
 
 def hint_layout(top, widths, busy=False, more=False):
-    """An empty page's hint and the Discover / search status line (patch/podcasts.c pg_hint_at, pg_paint_hint; docs/modules/podcasts.md "The hint"): the wrapped lines (widths: each line's px, at most four)
+    """An empty page's hint and the Discover / search status line (patch/podcasts.c pg_hint_at, pg_paint_hint; docs/modules/podcasts.md): the wrapped lines (widths: each line's px, at most four)
     are centred as a block in the room under the header (content y top): down to the view's bottom (GRID_VIEW_H) when the header leaves more than the four lines' room (PG_HINT_H = 8 + 4 lines), else that
     room; with the See All row under the hint (more) always that room. Each line is centred across the page; a busy line (Loading…, Searching…) has the 14 px spinner and its gap before the first line,
     the two centred as one group. h: the content's height without the See All row, lines: [(x, y)], spin: (x, y) or None."""
@@ -206,7 +205,6 @@ def subscribe_pill(font, text):
     return w, (w - tw) // 2
 
 
-# ---------------------------------------------------------------------------
 # The episode page (docs/modules/podcasts.md "Pages and controls"): the PD_* numbers of patch/pcdetail.h and its layout in Python.
 
 PD = cdefs.defines(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'patch', 'pcdetail.h'))

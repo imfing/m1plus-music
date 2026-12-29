@@ -1,8 +1,6 @@
 /* M1+ Music lock screen layout: stock's screensaver_page shows the playing track as a large glass card with the 264 px cover. With the setting
  * /mnt/data/m1plus/lockscreen-layout = "1" the same widgets are laid out as the Home mini player bar at the bottom of the screen instead, and drawn like it.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * One hook, screensaver_page_init (0x541944, tools/pod.py LOCKSCREEN_INIT, payload hook 25): the page's init, run by the navigator's page-init dispatcher whenever the lock screen
  * is built. It runs the stock init to completion and returns its result. Only when that result is RET_OK, the window is valid, /mnt/mmc/m1plus-off is absent and the setting file
  * reads "1", the six stock widgets of the track card (view_bottomview, view_img_icon, view_scrlabel_title, view_scrlabel_artist, btn_play, btn_next) are moved and resized to the
@@ -90,12 +88,10 @@ static int lk_mini(void *win, void **w) {
 
 int lk_layout(void);
 
-/* ---------------------------------------------------------------------------
- * The bar as the Home bar draws it (patch/minibar.c shares the cover, the blur and the radio mode), plus radio support for the Large Cover layout:
+/* The bar as the Home bar draws it (patch/minibar.c shares the cover, the blur and the radio mode), plus radio support for the Large Cover layout:
  * stock's lock screen only knows the local play queue (which mcl_tidalStartPlayer leaves intact), so while radio owns playback this takes over the
  * card in both layouts (station name, live/state line, cached logo or radio glyph, Stop/Play button, greyed inert Next) and repairs stock's 20 ms
- * refresh if it fires while locked. One page-scoped timer; nothing runs after the window's destroy.
- */
+ * refresh if it fires while locked. One page-scoped timer; nothing runs after the window's destroy. */
 #define LK_TICK_MS \
     100 /* lit: a stock glyph swap or refresh is put right within this; the blur's partial frames are repaired within it */
 #define LK_PAUSE_STYLE "btn_imgpause1_style"

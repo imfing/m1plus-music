@@ -32,7 +32,7 @@ BTN_BORDER = '#FFFFFF22'                                       # the Cancel butt
 BTN_RADIUS = DIALOG_R - 1                                      # the buttons sit 1 px inside the card
 
 
-# ---------------------------------------------------------------- the art
+# the art
 _png = png_bytes
 
 def dialog(confirm):
@@ -57,7 +57,7 @@ def images():
 NAMES = ['msginfo_bg', 'confirminfo_bg', 'shutdown']
 
 
-# ---------------------------------------------------------------- the style edits
+# the style edits
 def _states(w, key, value, states=('normal', 'pressed', 'over', 'disable', 'focused')):
     for st in states: w.set(f'style:{st}:{key}', value)
 
@@ -117,7 +117,7 @@ def edit_card(image):
     return edit
 
 
-# ---------------------------------------------------------------- pins, generate, apply
+# pins, generate, apply
 def load_pins():
     return _load_pins(PINS)
 

@@ -1,4 +1,4 @@
-"""Longer Auto-Shutdown durations: 20, 30 and 60 minutes (docs/modules/keyspower.md "Auto-Standby and Auto-Shutdown").
+"""Longer Auto-Shutdown durations: 20, 30 and 60 minutes (docs/modules/keyspower.md).
 
 Stock keeps the choice as a step in `config.ini [SYSSET] SAVEPOWERMODE` (the RAM word `savepowermode` 0xa0a1a4: 0 off,
 1 .. 4 = 1, 3, 5, 10 minutes). `setsavepower_time` (0x4d8134, 14 words) turns the step into seconds through the table

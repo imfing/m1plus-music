@@ -1,6 +1,4 @@
-/* Artist photos for the local library (docs/modules/artists.md "Artist photos").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* Artist photos for the local library (docs/modules/artist-photos.md).
  *
  * A photo is a picture the user keeps beside the music: artist.jpg|jpeg|png in an album's folder or in the folder above it, or folder.jpg|jpeg|png in the folder above when that
  * folder is named for the artist. A folder only counts when every album the library has under it (itself and below) is by that one artist (the purity check, on a snapshot of the
@@ -79,7 +77,7 @@ static char *ap_path(char *out, unsigned key, const char *suffix) {
 
 /* ---- showing a photo (UI thread) */
 
-/* The lead artist: the first name of the shared splitter (patch/common.c m1_artist_split, docs/modules/artists.md "Separators"), so this
+/* The lead artist: the first name of the shared splitter (patch/common.c m1_artist_split, docs/modules/artist-split.md "Separators"), so this
  * page and every later consumer of an artist field read the same rule, with a mask of its own (never the later setting's). A field with no separator has no lead: 0. */
 int ap_lead(const char *name, char *out, unsigned n) {
     m1_artist_span sp;

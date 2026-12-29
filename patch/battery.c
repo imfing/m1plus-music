@@ -1,7 +1,5 @@
 /* M1+ Music Battery Percentage: the fuel gauge's exact charge, as a number in the battery (docs/modules/battery.md "The percentage").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Stock never reads the AXP2101 gauge: get_battery_capacity (0x4e7264) buckets the battery voltage into 0/20/40/60/80/100 (another table, and a +10 animation, while
  * charging) and leaves the result in the global power_capacity (0xa0a10c), which show_sysbar_face (0x546748, the status bar's 1 s timer) and the pull-down's face read
  * for the fill; the return value is dropped there. The one hook is the call-site word `jalr get_battery_capacity` at 0x546cf8 in show_sysbar_face, now `jal bp_capacity`.

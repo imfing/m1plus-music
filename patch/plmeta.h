@@ -1,8 +1,6 @@
 /* The playlists' own times (patch/plmeta.c, docs/modules/playlists.md "Order"): when each playlist was added, last changed and last played, for the Playlists page's Date Added,
  * Last Played and Updated orders. Stock's playlist table has no time columns, so the times live in PLAYLISTS_META_FILE.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * A playlist is its stock id AND its name: createPlayListItem reuses the lowest free id, so an entry whose name differs from the playlist with that id is the one of a deleted playlist and is
  * ignored (and replaced at the next stamp). Each call reads the file, changes it and writes it back; 0 when it was written, -1 when it was not (nothing else changed: the file is as it was).
  * A file that is there but is not one we wrote, or cannot be read, is never written over. A stamp is max(time(), the largest stamp in the file + 1): strictly increasing, whatever the clock says.

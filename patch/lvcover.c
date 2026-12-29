@@ -2,8 +2,6 @@
  * sort order, cover cache build (CC_MISSING), nearest-first texture ring, shared coverflow_render (portrait and
  * rotated landscape with glyphs), scrubber bubble/counter, hardware volume buttons, "..." sort/jump menu, album open
  * (cc_open_album -> LVGL Album Detail), and Now Playing layer. patch/lvgl/lvcf.c is the LVGL view.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -92,9 +90,7 @@ static const cfg_t *lcf_cfg(void) {
     return &g;
 }
 
-/* ---------------------------------------------------------------------------
- * Landscape rotated text and bubble (drawn into lcf.frame through the quarter-turn map).
- */
+/* Landscape rotated text and bubble (drawn into lcf.frame through the quarter-turn map). */
 static unsigned *lcf_turned(unsigned *d, int pitch, int x, int y) {
     return (unsigned)x < CFL_W && (unsigned)y < CFL_H ? d + x * pitch + (CFL_H - 1 - y) : (unsigned *)0;
 }
@@ -176,9 +172,7 @@ static void lcf_land_overlay(unsigned *d, int pitch) {
         lcf_land_text(d, pitch, lcf.cnt_txt, CF_COUNT_PX, CFL_COUNT_Y, lvh_rgb(sub) & 0xffffffu);
 }
 
-/* ---------------------------------------------------------------------------
- * Texture ring (nearest-first decode) and coverflow_render bridge.
- */
+/* Texture ring (nearest-first decode) and coverflow_render bridge. */
 static int lcf_around(int c, int k) {
     int a = c + k;
     return a >= 0 && a < (int)lcf.count ? a : -1;
@@ -274,9 +268,7 @@ static void lcf_touch_hint(int bottom, int top) {
     if (top) *(volatile int *)PRESSDOWN_Y = 480;
 }
 
-/* ---------------------------------------------------------------------------
- * Order, captions, scrubber labels, navigation bar, and preparing screen.
- */
+/* Order, captions, scrubber labels, navigation bar, and preparing screen. */
 static void lcf_order_load(void) {
     free(lcf.order);
     free(lcf.years);
@@ -434,9 +426,7 @@ static int lcf_start_build(void) {
     return 1;
 }
 
-/* ---------------------------------------------------------------------------
- * Actions: menu, sort, open album, Songs, Now Playing, volume keys.
- */
+/* Actions: menu, sort, open album, Songs, Now Playing, volume keys. */
 static void lcf_open_menu(void) {
     static const char *const word[VS_SORTS] = {"Title", "Artist", "Recently Added", "Year"};
     lvl_choice c[VS_SORTS + 2];
@@ -589,9 +579,7 @@ static int lcf_on_volkey(void *ctx, void *e) {
     return RET_STOP;
 }
 
-/* ---------------------------------------------------------------------------
- * Host lifecycle.
- */
+/* Host lifecycle. */
 static int lcf_work(void) {
     int did, c = 0;
     if (lvs_layers(&did)) return did;

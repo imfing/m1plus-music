@@ -1,6 +1,4 @@
 /* M1+ Music scrobble upload: the card's .scrobbler.log sent to ListenBrainz and Last.fm, and the two accounts (patch/scrobup.c, docs/modules/scrobble.md "Upload").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

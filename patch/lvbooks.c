@@ -1,5 +1,5 @@
 /* The LVGL Audiobooks page, stock side: the Library, See All, Book, LibriVox Popular, LibriVox Search (with embedded
- * LVGL keyboard) and LibriVox Preview levels in one window (docs/modules/lvgl.md "Audiobooks"). patch/lvgl/lvlist.c
+ * LVGL keyboard) and LibriVox Preview levels in one window (docs/modules/lvgl.md). patch/lvgl/lvlist.c
  * draws it; the model, texts and acts are patch/bkpage.c's and patch/bknet.c's.
  */
 #include "offsets.inc"
@@ -111,9 +111,7 @@ static int lbk_kind(int i, int *b) {
     return i ? IT_NONE : IT_LV;
 }
 
-/* ---------------------------------------------------------------------------
- * The model.
- */
+/* The model. */
 static void lbk_heading(int sec, char out[32]) { snprintf(out, 32, "%s", lbk.head[sec]); }
 
 static void lbk_shelf_reset(void) {
@@ -373,9 +371,7 @@ static void lbk_show(void) {
         lvl_redraw();
 }
 
-/* ---------------------------------------------------------------------------
- * The levels.
- */
+/* The levels. */
 static void lbk_art_stop(void) {
     if (!lbk.art_own) return;
     cc_build_stop();
@@ -489,9 +485,7 @@ static void lbk_open_book_morph(int b, int x, int y, int side, unsigned *snap) {
     lvl_morph_again(&lbk.m, 0, x, y, side, snap);
 }
 
-/* ---------------------------------------------------------------------------
- * LibriVox (Popular, Search, Preview).
- */
+/* LibriVox (Popular, Search, Preview). */
 static void lbk_lv_cancel(void) {
     lbk.lv_pend = LVP_NONE;
     lbk.lv_loading = 0;
@@ -810,9 +804,7 @@ static void lbk_step(void) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * A book with no cover file: the shared worker makes its own art (patch/bkpage.c bk_art_want), for the books in view.
- */
+/* A book with no cover file: the shared worker makes its own art (patch/bkpage.c bk_art_want), for the books in view. */
 static void lbk_art_fresh(int b) {
     int i, k, state;
     if (lbk.s->level == BL_BOOK) {
@@ -905,9 +897,7 @@ static int lbk_work(void) {
     return lbk.s->level == BL_LIB || lbk_lv_list() ? lvs_work(&lbk.art) : 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Taps, sheets.
- */
+/* Taps, sheets. */
 static void lbk_download(int b, int run) {
     if (lbk.s->del_hash) return;
     bk_dl_book(lbk.s, b, run);
@@ -1131,9 +1121,7 @@ static void lbk_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static void lbk_front(void) {
     if (lbk.woke) {
         lbk.woke = 0;

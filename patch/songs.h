@@ -1,7 +1,5 @@
 /* The Songs page's rules (patch/songs.c, docs/modules/songs.md), for the page drawn by LVGL over the same local lists
- * (patch/lvsongs.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * (patch/lvsongs.c). */
 #pragma once
 
 #define SONGS_RV_MAX 60 /* albums kept in Recently Added's albums view */

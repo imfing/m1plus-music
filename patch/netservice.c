@@ -1,14 +1,7 @@
-/* M1+ Music Settings > Network Services and Wi-Fi Transfer (docs/modules/wifi-transfer.md): the state behind our two pages.
- *
- * AirPlay and DLNA are stock's own switches, the bytes airplayflag and dlnaflag (the Control Center tiles flip the same two): the toggles call stock's airplay_switch and dlna_switch, which flip the byte and
- * write the settings ini, and nothing else, as stock's page does (its click handlers, 0x4a94e4 and 0x4a9574, test nothing before the call). The service itself follows the byte within the network-status
- * timer's second. Turning one on without Wi-Fi says why nothing starts, as the tiles do.
- *
- * Wi-Fi Transfer repeats stock's systemset/wifitransport_page (init 0x4b20c4, tools/pod_pins.py NETSERVICE_PINS): it binds the key filter and the close handler, then stop_player and
- * switch_wifitransport(1), which runs thttpd and sets the byte wifitransport_flag. Every way the window goes (Back, Home, the window destroyed) calls switch_wifitransport(0), as stock's close handler does;
- * the Now Playing button also stops it (stock leaves it running under the player), and the page starts it again when it is back in front. Nothing is saved.
- *
- * The Show QR Code pill swaps the hero for the address as a QR code (patch/qr.c) of the same height, so nothing else moves; every open starts with the hero. */
+/* The state behind Settings > Network Services and Wi-Fi Transfer (docs/modules/wifi-transfer.md). AirPlay and DLNA are stock's bytes airplayflag and dlnaflag (the Control Center tiles flip the same two): the
+ * toggles call stock's airplay_switch / dlna_switch, which flip the byte and write the settings ini, nothing else, as stock's page does (click handlers 0x4a94e4, 0x4a9574); the service follows within the
+ * network-status timer's second. Wi-Fi Transfer: the row's Wi-Fi check and the address text are here; patch/lvset.c shows the page and its QR code (patch/qr.c), calls stop_player and switch_wifitransport(1)
+ * (thttpd, wifitransport_flag) on entering, switch_wifitransport(0) on leaving. Nothing is saved. */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"

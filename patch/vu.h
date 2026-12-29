@@ -1,7 +1,5 @@
 /* M1+ Music VU Meter Mode: the level record the player's tap publishes and the page reads (docs/modules/vu.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * Built into hciplayer's payload (PEQ_PLAYER: player.h, which tools/mod_player.py writes; patch/vu.c measures and
  * publishes); demo (stock.h) only includes the file's path and layout, to read it.
  */

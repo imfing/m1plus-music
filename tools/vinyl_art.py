@@ -27,7 +27,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 W, H, K = 320, 480, 3
 
-# ---- the layout (1x px). patch/offsets.inc VN_* hold the same numbers (test/pod/vinyl.py checks them) -------------------------------------------------
+# the layout (1x px). patch/offsets.inc VN_* hold the same numbers (test/pod/vinyl.py checks them)
 REC_C, REC_R, LAB_R = (96, 196), 162, 76     # the record's centre and radius, the label's radius (about half the record)
 LAB_PX = 2 * LAB_R                           # the label picture (the cover reduced to it): its centre is LAB_R, LAB_R (a pixel corner)
 LAB_IN = 77                                  # the page draws the turning label inside this radius (the white rim, LAB_R .. LAB_R + 1.6, covers its edge)
@@ -63,7 +63,7 @@ TEXT = {
 }
 
 
-# ---- themes (mocks only: the installed pictures are the Graphite look; docs/modules/vinyl.md) --------------------------------------------------------
+# themes (mocks only: the installed pictures are the Graphite look; docs/modules/vinyl.md)
 # T holds what a theme changes beyond the module numbers above (use() also sets BG, ARM_C, ARM_SHADOW, REC_SHADOW, GRAIN). Graphite is the approved look.
 GRAPHITE = dict(
     grad=[(BG + 6, BG + 6, BG + 8), (BG - 4, BG - 4, BG - 2), (BG + 1, BG + 1, BG + 3)],
@@ -196,7 +196,7 @@ def angular(size, cx, cy, r0, r1, th0, lobes=2, p=8.0, soft=0.25, fade=0.12):
     return Image.frombytes('L', size, bytes(out))
 
 
-# ---- sample covers (the mock and the tests; the device shows the playing track's) --------------------------------------------------------------------------
+# sample covers (the mock and the tests; the device shows the playing track's)
 def cover(kind, n=300):
     r = random.Random(kind)
     if kind == 'blue':     # a moody blue photo-like cover with a figure of light and a type block
@@ -240,7 +240,7 @@ def fallback_label(n=LAB_PX * K):
     return im.resize((n // K, n // K), Image.LANCZOS)
 
 
-# ---- the record --------------------------------------------------------------------------------------------------------------
+# the record
 def groove_table(r_label, R, gaps, seed, lead=6, runout=10):
     """Groove brightness by radius (3x px from the label edge to the rim): fine random grooves, smooth gaps between tracks, a smooth lead-in and run-out, the rim bead."""
     r = random.Random(seed); n = S(R) - S(r_label); t = []
@@ -422,7 +422,7 @@ def tint_stops(rgb):
     return [(0, tuple((v * 77) >> 8 for v in c)), (118, tuple(c)), (190, lift(26)), (235, lift(51)), (255, lift(72))]
 
 
-# ---- the tonearm ------------------------------------------------------------------------------------------------------------
+# the tonearm
 def cyl(w, h, c, spec=True):
     """A horizontal cylinder w x h (3x px): shaded across its height, light from above."""
     cols = [scale(c, 0.45), scale(c, 1.0), scale(c, 1.45) if spec else scale(c, 1.15), scale(c, 0.95), scale(c, 0.5)]
@@ -540,7 +540,7 @@ def tonearm(im, turn):
     arm_cap(im)
 
 
-# ---- the keys ----------------------------------------------------------------------------------------------------------------
+# the keys
 def icon(im, cx, cy, kind, u=1.0, c=(0xEE, 0xEE, 0xF0)):
     """A transport glyph drawn at 3x (cx, cy, u in 1x units): 'play', 'pause', 'prev', 'next'."""
     d = ImageDraw.Draw(im); P = lambda x, y: (S(cx + x * u), S(cy + y * u))
@@ -610,7 +610,7 @@ def grain_apply(im, weight, amp, rect=(0, 0, W, H)):
     return out
 
 
-# ---- the scene -------------------------------------------------------------------------------------------------------------------
+# the scene
 def plinth(size):
     """The plinth, the arm's plate and the record's shadow (3x), the plate added to FG."""
     im = stops(size, T['grad']).convert('RGBA')
@@ -669,7 +669,7 @@ def status_text(vol, fmt, clock):
     return ' | '.join(['VOL %d' % vol] + ([fmt] if fmt else []) + [clock])
 
 
-# ---- the installed layers ------------------------------------------------------------------------------------------------------
+# the installed layers
 _SCENE = {}
 def scene_bare():
     """The plinth, plate, record (no label), the arm's base at 3x, and the FG mask so far (cached: every base / key image starts from it)."""
@@ -768,7 +768,7 @@ def label_image():
     return fallback_label().convert('RGBA')
 
 
-# ---- the Cover record (the Record setting; docs/modules/vinyl.md "Record colours") ---------------------------------------------------------------
+# the Cover record (the Record setting; docs/modules/vinyl.md "Record colours")
 REC_BOX = (0, REC_C[1] - REC_R, REC_C[0] + REC_R, REC_C[1] + REC_R)   # the record's box on the screen: (0, 34, 258, 358); the record runs off the left edge
 RECORD_NAMES = ('black', 'cover')       # the saved index (Settings > Now Playing > Record); black is the installed base as it is
 RECORD_STOPS_T = (0, 118, 190, 235, 255)   # the ramp's stops are at these map values

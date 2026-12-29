@@ -169,7 +169,6 @@ def book_page(s, b, scroll=0, title=None, man=None, sheet=None, playing=None):
     return fr, H
 
 
-# ---------------------------------------------------------------------------
 # The LibriVox levels (patch/bkfind.c)
 POPULAR = [('The Adventures of Sherlock Holmes', 'Sir Arthur Conan Doyle', 'deep'), ('Pride and Prejudice', 'Jane Austen', 'brief'), ("Alice's Adventures in Wonderland", 'Lewis Carroll', 'minute'),
            ('Short Poetry Collection 001', '', 'tech'), ('Adventures of Huckleberry Finn', 'Mark Twain', 'night'), ('The Odyssey (Butler translation)', 'Homer', 'headlines'),

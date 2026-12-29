@@ -1,8 +1,5 @@
 /* M1+ Music Up Next: Play Next / Play After into the stock play queue (docs/modules/queue.md "Up Next: Play Next / Play After" has the design, the evidence and the handover).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The shape follows q2-pod's patch/playback.c (playback_queue_insert); the in-place insert (the device-proven Phase 0 probe, generalised to n rows), the refusals and the
- * addresses are this project's. The stock queue is read live by every stock reader, so queued songs go into it straight away and stock plays it in order in every mode
+ * The stock queue is read live by every stock reader, so queued songs go into it straight away and stock plays it in order in every mode
  * (Shuffle is the payload's own flag, patch/shuffle.c: the queue is already in its shuffled order). The insert itself lives in patch/shuffle.c (pod_queue_insert) so that
  * Shuffle's saved order stays valid and the payload lock is held; this file is the refusals and the start of a queue when nothing plays.
  * Nothing runs unless a caller (patch/rowmenu.c) calls it: no hook, no timer, no thread.

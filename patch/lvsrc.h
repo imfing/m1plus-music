@@ -1,5 +1,5 @@
 /* A server's list on the pages drawn by LVGL: its gen, the covers it was asked for, the row marks, the DSD confirm
- * (patch/lvsrc.c, docs/modules/lvgl.md "A server's lists"). */
+ * (patch/lvsrc.c, docs/modules/lvgl-lists.md "A server's lists"). */
 #pragma once
 #include "libsrc.h"
 #include "lvlists.h"

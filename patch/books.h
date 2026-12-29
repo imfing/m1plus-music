@@ -1,9 +1,7 @@
 /* Audiobooks: the book model (patch/bkmodel.c, docs/modules/audiobooks.md): the books on the card, their parts in reading order, the progress by bytes and the
  * MP4 memory guard. No page and no state of its own: the resume ring is Podcasts' (patch/pcmodel.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * bk_mp4_fits borrows q2-pod's mp4_samples / mp4_index_bytes / mp4_fits (patch/chapters.c, MIT, DiamondBond): the walk of moov / trak / mdia / minf / stbl for the
- * stsz / stz2 sample counts and the 28 bytes a sample; here with the open / read / lseek calls demo already imports, a file-size and a box budget, and every
+ * bk_mp4_fits: the walk of moov / trak / mdia / minf / stbl for the
+ * stsz / stz2 sample counts and the 28 bytes a sample; with the open / read / lseek calls demo already imports, a file-size and a box budget, and every
  * malformed or truncated box refused.
  * The test (test/pod/bkmodel.py) parses the #defines of this file, so a change cannot leave the mocks behind.
  */

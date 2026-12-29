@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Apple-Music-style Now Playing for the Shanling M1 Plus: ui + page theme + new images, and five pinned words of demo
-(the A-B markers), re-fitted to the 320x450 portrait window (docs/modules/nowplaying.md):
+(the A-B markers), re-fitted to the 320x450 portrait window (docs/modules/lvgl-player.md):
 
    0   ====== (grabber pill, the Back button 120x44)
   28   +----------------------------+
@@ -53,8 +53,8 @@ W, H = 320, 450                  # normal window under the 30 px status bar
 STATES = ('normal', 'disable', 'focused')
 BTN_STATES = ('normal', 'disable', 'focused', 'over', 'pressed')
 BG = '#202020'                   # the neutral tone: the window until a cover tints it (patch/offsets.inc NP_NEUTRAL)
-FG = '#EEEEEC'                   # q2-pod MINIMAL_FILL: glyphs, selected lyric
-DOWN = '#8C8C8C'                 # q2-pod SUDO_MUTED: pressed glyphs
+FG = '#EEEEEC'                   # glyphs, selected lyric
+DOWN = '#8C8C8C'                 # pressed glyphs
 LYR_DIM = '#C4C4C4'              # the other lines of the stock lyric list (shown only without the payload): lighter than DOWN, 2.5:1 or better under the lyrics scrim on every tone (test/pod/nowplaying.py)
 TITLE_RGB, GREY = '#FFFFFF', '#AAAAAA'      # secondary text is one grey (V2.1lA)
 TITLE_PX, META_PX, TIMES_PX = 20, 18, 14
@@ -246,7 +246,7 @@ DOTS = (145, 384, 30, 4)         # 3 dots of size 4, 10 apart, centred in the wi
 TITLE_Y, TITLE_H, ARTIST_Y, ARTIST_H, TEXT_W = 305, 24, 329, 22, 182   # the 46 px block is centred on the star / More discs (y 310..346, centre 328)
 BTN, FAV_X, MORE_X, BTN_Y = 44, 210, 254, 306       # star and More: 44 px targets right of the text, 32 px discs in the PNGs; the More disc ends at W - M (292), as the text starts at M
 RETURN = (100, 0, 120, 44)       # the grabber pill is drawn in the button (np_grabber), over the art's top 16 px
-# The close tip (patch/nowplaying.c np_tip_poll; docs/modules/nowplaying.md "Close tip"): np_tip, a window-sized button, hidden and insensitive, sits under btn_return (the grabber stays tappable) and is
+# The close tip (patch/nowplaying.c np_tip_poll; docs/modules/lvgl-player.md "Close tip"): np_tip, a window-sized button, hidden and insensitive, sits under btn_return (the grabber stays tappable) and is
 # shown once by the payload. np_tip.png: PL_DIM black (alpha TIP_DIM, patch/common.h M1_SCRIM_COLOR) over the window but a capsule TIP_HOLE (clear) round the grabber pill, a TIP_RING
 # white ring on the capsule's edge, a light card with an up tail that points at the pill. np_tip_text is a 18 px black label in the card (the payload sets its text and the wrap).
 TIP = (0, 0, W, H)
@@ -303,7 +303,7 @@ MARKER_WORDS = {MARKER_X_SCALE: 0x24020128, MARKER_X_OFFSET: 0x2442000c, **{a: 0
 MARKER_PINS = {0x53d424: 0x3c1c004d, 0x53d428: 0x279cb12c, 0x53d42c: 0x0399e021, 0x53d4f0: 0x3c1c004d,
                0x53d4f4: 0x279cb060, 0x53d4f8: 0x0399e021, 0x53d5bc: 0x0411ff99, 0x53d62c: 0x0411ff7d, 0x53d640: 0x0411ff78}
 
-# ---------------------------------------------------------------------------------------------- the tone (patch/nowplaying.c)
+# the tone (patch/nowplaying.c)
 
 # patch/offsets.inc NP_*: the cover's average colour becomes value NP_V_MIN + v * (NP_V_MAX - NP_V_MIN) / 255 (v = the
 # brightest channel), every channel keeping 23/25 (0.92) of its distance from v (HSV saturation x 0.92; it was 4/5); black is the neutral tone. test/pod/nowplaying.py
@@ -337,7 +337,7 @@ def tint_alpha(y, rows=H):
     """The gradient's alpha (0..255) on window row y of a window of `rows` rows (np_tint_idle.png: IH)."""
     return TINT_ALPHA[0] + ((TINT_ALPHA[1] - TINT_ALPHA[0]) * y + (rows - 1) // 2) // (rows - 1)
 
-# ---------------------------------------------------------------------------------------------- images
+# images
 
 # PIL is imported where it is used, so build.py (plain python3) can import added_rels() without pillow
 def tip_image():
@@ -490,7 +490,7 @@ def img_button(w, normal, pressed):
     w.set('style', 'img_btn_style')
     for st in BTN_STATES: w.set(f'style:{st}:bg_image', pressed if st == 'pressed' else normal)
 
-# ---------------------------------------------------------------------------------------------- main
+# main
 
 def main():
     if len(sys.argv) != 3: sys.exit(__doc__)

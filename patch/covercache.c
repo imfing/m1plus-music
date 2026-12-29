@@ -1,7 +1,5 @@
 /* The cover cache and the album helpers Cover Flow and the Albums grid share.
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). The cache design follows q2-pod's Cover Flow.
- *
  * One JPEG per album, /mnt/mmc/.m1plus/covers/r<key>-168.jpg, written by the one worker thread below (started by
  * Cover Flow's Preparing screen, its Rebuild Covers, or the Albums page in the background); key = FNV-1a of the artist then the album, so the same album has the same file
  * wherever it is listed. Readers decode through the stock image loader (JPEG and PNG to RGBA8888) and
@@ -28,7 +26,7 @@
 #include "common.h"
 #include "fnv.h"
 
-/* FNV-1a over a string, with a separator so "ab"+"c" and "a"+"bc" differ (q2-pod). */
+/* FNV-1a over a string, with a separator so "ab"+"c" and "a"+"bc" differ. */
 unsigned cc_fnv(unsigned h, const char *s) { return m1_fnv(h, s ? s : "") * FNV_PRIME; }
 
 /* One source pixel over black (straight alpha; the offsets of r, g, b, a in the pixel), into the sums. The fully
@@ -500,8 +498,7 @@ int cc_find_album(const char *album) {
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * The album order (Settings > Library > Album Order), shared by Cover Flow and the Albums page.
+/* The album order (Settings > Library > Album Order), shared by Cover Flow and the Albums page.
  *
  * Album: the stock list as it is (getAllAlbum: group by album COLLATE NOCASE, then toolsQueryDbTable's in-memory title sort, comparator
  * 0x5e44d8). Artist (the default, iPod style): by the album row's artist, then by album title, each compared as the stock title sort
@@ -511,8 +508,7 @@ int cc_find_album(const char *album) {
  * row carries only the artist of the album's representative track (`select id,album,songer,fileurl`; the album artist is a separate
  * column the Albums query does not fetch), so that is the artist sorted by. The "Unknown Album" row (id -1) stays last. The stock
  * deque is never touched: the sorted view is an array of the rows' stock numbers (a heapsort, no libc callback into the payload), and
- * cc_open_album gets the stock number. The Artist Cover Flow keeps the stock order of an artist's albums.
- */
+ * cc_open_album gets the stock number. The Artist Cover Flow keeps the stock order of an artist's albums. */
 static int fold(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 int cc_nocase(const char *a, const char *b) {
@@ -520,8 +516,7 @@ int cc_nocase(const char *a, const char *b) {
     return fold((unsigned char)*a) - fold((unsigned char)*b);
 }
 
-/* ---------------------------------------------------------------------------
- * The cover map: album name -> the Cover Flow cache key whose file holds that album's cover, for a page that asks about many tracks (the Queue page) and must not load the
+/* The cover map: album name -> the Cover Flow cache key whose file holds that album's cover, for a page that asks about many tracks (the Queue page) and must not load the
  * album list (cc_albums replaces *pdeq_showlist) or query once per track. ONE query builds it: getAllAlbum's own statement and row callback (STOCK_ALBUM_SQL, STOCK_ALBUM_ROW,
  * pinned in tools/pod.py QUERY_PINS) through the hooked toolsQueryDbTable, so the Library filter and the "album = its first track" rule apply and every record is exactly the
  * Albums page's row; cc_album_key of that record is the name the cache file was built under (the Albums page, Cover Flow, Home and the builder all key by these rows), so no
@@ -534,8 +529,7 @@ int cc_nocase(const char *a, const char *b) {
  * with one hash are told apart by nothing but their keys: a hash with two different keys is a collision of two names (or one name under two artists), it cannot be said which cover is
  * right, so every entry of that hash is dropped (a lookup finds nothing: the placeholder); the same key twice is one album. That holds across the cap too: the albums past CC_CMAP_MAX
  * are not kept, but their rows are still in the scratch deque, so each is hashed and looked up in the sorted array, and an entry whose hash a later album shares with a different key
- * is dropped as well (no memory beyond the loop's, only the rows already there are read). The array is sorted by hash (Shell sort: no qsort among the imports), lookup is a binary search.
- */
+ * is dropped as well (no memory beyond the loop's, only the rows already there are read). The array is sorted by hash (Shell sort: no qsort among the imports), lookup is a binary search. */
 typedef struct {
     unsigned hash, key;
 } cc_cmap_e;
@@ -1224,13 +1218,11 @@ void *cc_playing(void) {
     return pos >= 0 && queue && (unsigned)pos < deque_size(queue) ? deque_at(queue, (unsigned)pos) : (void *)0;
 }
 
-/* ---------------------------------------------------------------------------
- * The cache builder (see covercache.h): the one worker thread of the app. Moved from Cover Flow unchanged in behaviour.
+/* The cache builder (see covercache.h): the one worker thread of the app. Moved from Cover Flow unchanged in behaviour.
  *
  * The thread touches only: its own job array (built before it started), the volatile counters below, files under
  * ART_DIR, and the art calls (art_make: taglib_album_picture and our resize, with the two stock art functions as the fallback) under parse_cover_mutex, which is the lock every stock caller holds
- * (parse_albumcovertask_thd 0x4ddef8, parseplaycover_thd 0x4dfa30). It never touches a widget, a deque or the image manager.
- */
+ * (parse_albumcovertask_thd 0x4ddef8, parseplaycover_thd 0x4dfa30). It never touches a widget, a deque or the image manager. */
 #define CC_STALL_MS 10000 /* a job that takes longer is taken to be hung */
 #define MIN_FREE_MB 16 /* no new cache files below this much free space on the card */
 
@@ -1388,7 +1380,7 @@ static void at(int phase, const char *img, unsigned w, unsigned h, unsigned kind
     pthread_mutex_unlock(cb_mutex);
 }
 
-/* Whether dir's file system has MIN_FREE_MB free, as q2-pod's card_space. */
+/* Whether dir's file system has MIN_FREE_MB free. */
 static int card_space(const char *dir) {
     unsigned kb;
     return m1_free_kb(dir, &kb) && kb >= MIN_FREE_MB << 10;

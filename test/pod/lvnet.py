@@ -54,9 +54,7 @@ def _type_str(m, s):
     _rest(m)
 
 
-# ---------------------------------------------------------------------------
 # Wi-Fi (patch/lvwifi.c)
-# ---------------------------------------------------------------------------
 class LVWifi(L.LVN, WF.SM):
     def __init__(self, supp=None, wifi_on=1, bt_on=0, confirm=True):
         super().__init__(albums=0)
@@ -518,9 +516,7 @@ def wifi_files_and_join_tests(ctx):
     expect(not m.bitmaps, f'wifi_files_and_join_tests frees all bitmaps ({m.bitmaps})')
 
 
-# ---------------------------------------------------------------------------
 # Bluetooth (patch/lvbt.c)
-# ---------------------------------------------------------------------------
 class LVBT(L.LVN, BT.BM):
     def __init__(self, flag=1, coding=3, paired=(), others=(), linked=(), confirm=True):
         super().__init__(albums=0)
@@ -680,9 +676,7 @@ def bt_tests(ctx):
     expect(not m.bitmaps, f'BT sleep/wake destroy frees all bitmaps ({m.bitmaps})')
 
 
-# ---------------------------------------------------------------------------
 # Subsonic Server & Sign-In (patch/lvndsrv.c)
-# ---------------------------------------------------------------------------
 class LVNDSrv(L.LVN, SS.SM):
     def __init__(self, configured=True, wifi=4, confirm=True):
         super().__init__(albums=0)

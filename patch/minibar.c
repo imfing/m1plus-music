@@ -1,50 +1,18 @@
-/* M1+ Music mini player bar: a floating "now playing" card at the bottom of the Home instance of the menu.
+/* M1+ Music mini player: the data and actions of the floating "now playing" card on Home (docs/modules/minibar.md). LVGL Home draws it and takes
+ * its touches (patch/lvgl/lvhom.c, through minibar_home). No stock function is hooked. The lock screen reuses the cover, radio and blur code
+ * (patch/minibar.h).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
- * No stock function is hooked. The widgets are in the menu's own asset (ui/m1plus_menu.bin, tools/pod_ui.py: pod_minibar, a
- * hidden and insensitive view holding the card button, the title and artist labels and the play, pause and next buttons);
- * patch/home.c calls minibar_start for the Home instance only (the menu opened from the grid icon keeps its navbar and never
- * gets a bar). Everything here runs from the menu window's events and one page-scoped timer.
- *
- *   start    looks up the widgets and the stock list, registers EVT_DESTROY / EVT_WINDOW_TO_BG / EVT_WINDOW_TO_FG and the
- *            card's EVT_AFTER_PAINT, and arms a one-shot MB_FIRST_MS later (the menu's first paint does nothing extra).
- *            Any widget missing, any registration or the timer failing: nothing is shown or moved, the menu is as it was.
- *   timer    mb_first (the one-shot) starts the MB_TICK_MS repeating mb_tick; both call mb_work. Only while the window is in
- *            front or only a dialog covers it (mb_live: the Control Center's skip shows at once): after EVT_WINDOW_TO_BG the next tick ends the timer when a window covers it, EVT_WINDOW_TO_FG arms the one-shot again, EVT_DESTROY removes it and
- *            frees the cover bitmap. mb_work is the only code that changes anything:
- *              nothing queued (cc_playing NULL)  the bar is hidden (hidden and insensitive) and the list's spacer row is
- *                                                hidden again: the menu is as it was.
- *              a track is playing or paused      the bar shows and the list's spacer row is visible (see mb_pad). When the
- *                                                track changed (a hash of its path, title and file name): the title and artist
- *                                                labels and the cover. The play / pause button follows
- *                                                mclGetPlayStatus (2 = playing, as the lock screen's refresh reads it), swapped
- *                                                only when it changes.
- *   radio    mb_radio decides first (patch/radio.h; docs/modules/radio.md): while a station connects, plays or is paused, and in Error or Stopped after a
- *            session unless a local song is really playing or paused (mb_local_alive: status 3, or 2 with hciplayer playing), the bar
- *            shows the station and never the stale local queue's track (Stopped only while rd_owns_bar: a local track start clears it);
- *            in Idle and in Stopped after a local track the local logic above applies unchanged. "Stopped" line, play glyph, play = rd_play again.
- *            Title: the station's name ("Radio" without one), the track title while split ICY metadata plays (rd_meta_head). Second line,
- *            radio Now Playing's words: "Connecting…", the artist or ICY text (rd_meta_sub) else "Live" (playing),
- *            "Paused", "Can't play: <error>". Cover: the station's cached logo (rd_logo_file as radionp.c; the logo worker is started when
- *            it is not cached and the cover redone when the file appears), else the radio glyph on Now Playing's card grey, else the
- *            stock disc. The look is unchanged; the next button stays, greyed (mb_next_off) and insensitive (a live station has none), white again when
- *            the bar goes back to a track. The key is (station address, state, error text), so labels are redone only when one changes;
- *            the cover only for another station.
- *            Card: radio Now Playing (rn_open, also in Error). A station has no pause here: Connecting or Playing -> rd_stop (the glyph is Stop, mb_stop on the pause button),
- *            Paused (made by a key, unplugged headphones, an output switch) -> rd_resume (mclSetResume, or Error No Wi-Fi without a connection; the engine's
- *            tick turns stock's status 3 into Paused), Error -> rd_play of the same station (a retry); the glyph is play while Paused or in Error.
- *   cover    MB_ART (36) px, decoded on the timer, never in paint (paint draws the resident bitmap with canvas_draw_image): the album's
- *            Cover Flow cache file when it exists (cc_url), else the /tmp file demo wrote for the playing track (COVER_SRC as
- *            Now Playing reads it; demo writes it a little after the track changes, so for MB_SETTLE ticks the file's hash is
- *            read again and the cover redone if it changed), else the placeholder. The box filter of
- *            patch/covercache.c; the four MB_ART_R px corners are rounded by the bitmap's own alpha, so they show the card
- *            in its pressed state too.
- *   look     the card is a pre-rendered translucent glass pill (the button's bg_image mb_glass, mb_glass_down when pressed: dark
- *            fill, sheen, rim light), the same for every track. The list runs behind it. Nothing is coloured at run time.
- *   touch    the card opens Now Playing as the menu's Now Playing row does (on_backtoplayer_onclick); play / pause calls
- *            playpause_quick_click and next calls next_quick_click(e, 0): the functions the lock screen's, Now Playing's and the
- *            hardware keys' handlers call (tools/pod.py), with their own checks, toasts and notifications.
+ *   timer   a one-shot MB_FIRST_MS after Home opens (the first paint does nothing extra), then mb_tick every MB_TICK_MS while Home is in front or
+ *           only a dialog covers it (mb_live). mb_work: nothing queued hides the card; texts and cover are redone only when the track changes.
+ *   radio   mb_radio_active decides first (patch/radio.h, docs/modules/radio.md): while the card shows a station it never shows the stale local
+ *           queue's track. Title: the station's name, or the split ICY track title while playing; second line: radio Now Playing's words. A station
+ *           has no pause: the button stops (rd_stop), resumes a pause made elsewhere (rd_resume) or retries after an error (rd_play); next is
+ *           disabled; a tap opens radio Now Playing.
+ *   cover   MB_ART px, decoded on the timer, never in paint: the album's Cover Flow cache file, else the /tmp file demo wrote for the playing
+ *           track (demo writes it a little after the track changes, so for MB_SETTLE ticks the file's hash is read again), else the placeholder.
+ *           A server track uses the server's cover, never the library's. The corners are rounded in the bitmap's own alpha.
+ *   touch   play / pause and next call playpause_quick_click and next_quick_click(e, 0): the functions stock's own handlers call, with their
+ *           checks, toasts and notifications.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -104,9 +72,7 @@ static void mb_show(void) {
     mb_dirty();
 }
 
-/* ---------------------------------------------------------------------------
- * The card: texts, cover (its look, the pill fill and edge, is the asset's style: nothing is coloured per track)
- */
+/* The card's data: the track's key, texts and cover */
 
 unsigned mb_track_key(void *t) {
     unsigned h = cc_fnv(cc_fnv(cc_fnv(FNV_SEED, cc_str(t, REC_PATH)), cc_str(t, REC_TITLE)), cc_str(t, REC_NAME));
@@ -233,19 +199,16 @@ static void mb_settle(void *t) {
     if (mb_art_settle(&mb.art, mb.win, t)) mb_dirty();
 }
 
-/* ---------------------------------------------------------------------------
- * The backdrop blur (EXPERIMENTAL; tools/pod_blur.py is the bit-exact model, docs/modules/minibar.md Step B)
+/* The backdrop blur (EXPERIMENTAL; tools/pod_blur.py is the bit-exact model)
  *
- * The card's EVT_BEFORE_PAINT runs after the list has painted its rows into the drawing buffer and before the glass image goes over them. The
- * pixels of the pill's rectangle are reduced 2 x 2 into a plane of packed words (the three RGB565 channel sums in 10-bit fields), box-blurred
- * (two 4-tap passes along the rows, two along the columns, no field can carry into the next), darkened by 1/8 and written back, inside the pill
- * only. Fixed-point integer code, no allocation per frame (the plane is allocated once at start and freed with the page). Every precondition is
- * checked at every call and any structural mismatch (the lcd is not the 565 memory lcd, a null or odd buffer, a pitch or size that does not fit,
- * the rectangle off the screen) switches the blur off for the page: the glass is then drawn over the sharp rows, exactly the version without it.
- * A frame whose clip does not cover the whole pill (a partial repaint, for instance a row's press highlight under the pill) is not blurred: the
- * pixels outside the clip are the last frame's blurred ones, and blurring across the seam would show; the card is invalidated instead (the
- * next tick, and at once when a button is pressed or released) so the next frame repaints all of it.
- */
+ * The card's EVT_BEFORE_PAINT (the lock bar's, patch/lockscreen.c) runs after what lies under the card is in the drawing buffer and before the glass
+ * image goes over it. The pixels of the pill's rectangle are reduced 2 x 2 into a plane of packed words (the three RGB565 channel sums in 10-bit
+ * fields), box-blurred (two 4-tap passes along the rows, two along the columns, no field can carry into the next), darkened by 1/8 and written
+ * back, inside the pill only. Fixed-point integer code, no allocation per frame (the plane is allocated once at start and freed with the page).
+ * Every precondition is checked at every call and any structural mismatch (the lcd is not the 565 memory lcd, a null or odd buffer, a pitch or size
+ * that does not fit, the rectangle off the screen) switches the blur off for the page: the glass is then drawn over the sharp rows. A frame whose
+ * clip does not cover the whole pill (a partial repaint) is not blurred: the pixels outside the clip are the last frame's blurred ones, and blurring
+ * across the seam would show; the card is invalidated instead so the next frame repaints all of it. */
 #define MB_FLD(p) \
     (((p) & 0xF800u) << 9 | ((p) & 0x07E0u) << 5 | ((p) & 0x1Fu)) /* RGB565 to three 10-bit fields: 20, 10, 0 */
 #define MB_MASK 0x0FF3FCFFu /* three 8-bit fields at 0, 10, 20: the sum of four words >> 2 */
@@ -322,7 +285,7 @@ static void mb_blur(mb_blur_t *bl, void *canvas) {
     }
 }
 
-/* The shared entry (the Home bar's and the lock bar's before-paint handlers): the blur when it is still allowed. */
+/* The entry of the before-paint handler. */
 void mb_blur_paint(mb_blur_t *bl, void *canvas) {
     if (canvas && bl->on) mb_blur(bl, canvas);
 }
@@ -345,12 +308,10 @@ void mb_blur_free(mb_blur_t *bl) {
     memset(bl, 0, sizeof *bl);
 }
 
-/* ---------------------------------------------------------------------------
- * The radio: while a station owns the output the bar shows it (hciplayer plays it; stock's play queue still holds the last local song)
- */
+/* The radio: while a station owns the output the bar shows it (hciplayer plays it; stock's play queue still holds the last local song) */
 
-#define MB_RADIO_CARD 0xff2e2c2cu /* radionp.c RN_CARD_GLYPH, #2C2C2E: the card of the radio glyph */
-#define MB_GLYPH 16 /* the glyph's size on the cover: radionp's 96 of 264 px, scaled to MB_ART */
+#define MB_RADIO_CARD 0xff2e2c2cu /* #2C2C2E: the card of the radio glyph */
+#define MB_GLYPH 16 /* the glyph's size on the cover: 96 of 264 px, scaled to MB_ART */
 
 /* A local song is really playing or paused (an Error left standing after a session must not hide it): playing needs hciplayer's own word, paused is stock's status 3. */
 static int mb_local_alive(void) {
@@ -373,8 +334,8 @@ static void mb_fav(const rd_list_t *l, int at, char *fav, unsigned n) {
     if (l->n && at < l->n) rd_favicon(rd_info(l, at), fav, n);
 }
 
-/* The line under the top line, with radio Now Playing's words (radionp.c rn_line); a playing stream shows live ICY
- * metadata when broadcast (rd_meta_sub: the artist when split), else "Live" (the bar is narrow: the codec caption is Now Playing's). */
+/* The line under the top line, with radio Now Playing's words; a playing stream shows live ICY metadata when broadcast (rd_meta_sub: the artist
+ * when split), else "Live" (the card is narrow: the codec caption is Now Playing's). */
 void mb_radio_line(char *out, unsigned n) {
     int st = rd_state();
     if (st == RD_ERROR)
@@ -421,18 +382,17 @@ static void mb_radio_labels(const rd_list_t *l, int at) {
     mb_words(rd_meta_head(name[0] ? name : TR("Radio")), line);
 }
 
-/* The station's cover into a->bmp: its cached logo (the engine's logo worker makes the file; radionp.c rn_logo reads it the same way), else the radio glyph on radio Now Playing's card
- * grey, else the stock disc. A logo not cached yet starts the worker (when the screen is lit) and sets *pending so the caller looks again on the next ticks. */
+/* The station's cover into a->bmp: its cached logo (the engine's logo worker makes the file), else the radio glyph on the card grey, else the stock
+ * disc. A logo not cached yet starts the worker (when the screen is lit) and sets *pending so the caller looks again on the next ticks. */
 int mb_radio_art(mb_art_t *a, void *win, int *pending) {
     const rd_list_t *l = rd_list();
     int at = rd_at();
     char fav[RD_FAV_MAX + 1], path[48], url[64];
     unsigned *px, g[36 * 36], i, x, y, o,
         S = MBS(a),
-        gs = S == MB_ART ? MB_GLYPH
-             : S * 96 / 264 > 36
-                 ? 36
-                 : S * 96 / 264; /* a bigger cover (Control Center's 96 px) keeps Radio Now Playing's 96 of 264 */
+        gs = S == MB_ART         ? MB_GLYPH
+             : S * 96 / 264 > 36 ? 36
+                                 : S * 96 / 264; /* a bigger cover (Control Center's 96 px) keeps 96 of 264 */
     int ok = 0, st;
     px = mb_art_begin(a);
     if (!px) return 0;
@@ -560,11 +520,10 @@ static void mb_work(void) {
     mb_glyph();
 }
 
-/* ---------------------------------------------------------------------------
- * The timer and the window's events
- */
-/* A dialog in front of the menu (the Control Center, a sheet): the menu still shows round it and under its translucent panel, so out of front the bar keeps its tick while the top window is a
- * dialog (a track skipped from the Control Center's page 2 shows at once). Read on the tick, not at EVT_WINDOW_TO_BG, which can arrive before the new window is the top one. */
+/* The timer and the window's events */
+/* A dialog in front of Home (Control Center, a sheet): Home still shows round it and under its translucent panel, so out of front the card keeps its
+ * tick while the top window is a dialog (a skip from Control Center shows at once). Read on the tick, not at EVT_WINDOW_TO_BG, which can arrive
+ * before the new window is the top one. */
 static int mb_live(void) {
     void *wm, *top;
     if (!mb.win) return 0;
@@ -623,7 +582,7 @@ static int mb_on_destroy(void *ctx, void *e) {
 static int mb_on_background(void *ctx, void *e) {
     (void)e;
     if (!mb.win || ctx != mb.win) return RET_OK;
-    mb.fg = 0; /* the timer ends at its next tick unless a dialog is what covers the menu (mb_live) */
+    mb.fg = 0; /* the timer ends at its next tick unless a dialog is what covers Home (mb_live) */
     return RET_OK;
 }
 
@@ -635,9 +594,7 @@ static int mb_on_foreground(void *ctx, void *e) {
     return RET_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * Touch
- */
+/* Touch */
 static int mb_on_play(void *ctx, void *e) {
     (void)ctx;
     (void)e;
@@ -663,7 +620,7 @@ static int mb_on_card(void *ctx, void *e) {
 static int mb_on_next(void *ctx, void *e) {
     unsigned ev[4];
     int back = ctx != (void *)0; /* (Home drawn by LVGL: the previous one) */
-    if (!mb.win || mb.radio) return RET_OK; /* (greyed and insensitive for a station: nothing to skip to) */
+    if (!mb.win || mb.radio) return RET_OK; /* (a station: nothing to skip to) */
     if (!e) {
         memset(ev, 0, sizeof ev);
         ev[2] = time_now_ms();

@@ -1,8 +1,6 @@
 /* LVGL extra card pages (Battery History, Playlist Cover, Lock Wallpaper, Software Update, Text Reader,
  * Radio Station Info, Song Info, Cover/Unsupported Files List):
- * stock-side controllers on lvc_view (patch/lvextra_pages.c, patch/lvgl/lvcard_extra.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ * stock-side controllers on lvc_view (patch/lvextra_pages.c, patch/lvgl/lvcard_extra.c). */
 #pragma once
 
 int lvbh_open(void);

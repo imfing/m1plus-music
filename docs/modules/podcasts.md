@@ -1,523 +1,204 @@
 # Podcasts
 
-**Sources:** `patch/pcmodel.c` / `podcasts.h` (model, resume, speed, order), `patch/podcasts.c`
-(shared helpers, entries, settings), `patch/lvpods.c` (LVGL page, all levels), `patch/pcnet.c` / `curlopts.h` (network worker), `patch/pcregion.c`, `patch/pcfeed.c`
-/ `pcjson.c` (feed and JSON parsing), `patch/pccover.c` / `pcpng.c` (covers), `patch/pcnotes.c`
-(notes), `patch/pcdetail.h` (episode page layout),
-`tools/pod_ui.py`, `tools/pod_show.py` (layout model), `tools/pcregion.py`.
+**Sources:** `patch/lvpods.c` (the page, all levels), `patch/podcasts.c` / `podcasts.h` (shared helpers, entries,
+settings), `patch/pcmodel.c` (model, resume, speed, order), `patch/pcregion.c` + `tools/pcregion.py`,
+`patch/pcdetail.h` (episode page layout).
 
-Local episodes, subscriptions, downloads, directory search, Discover charts, episode notes and
-Saved episodes are drawn exclusively by LVGL (`patch/lvpods.c` on `patch/lvgl/lvlist.c` +
-`patch/lvkb.c`, [lvgl](lvgl.md#podcasts); the retired AWTK page UI was removed). The Pod interface
-exposes Podcasts too. The download policy follows q2-podcasts (MIT, `internal/library/download.go`);
-the implementation uses demo's libcurl. Shared request and download layer facts are in
-[network](network.md).
+The pages, their controls and playback. The card files, feeds, the network worker and downloads are in
+[podcasts data](podcasts-data.md). The Pod interface exposes Podcasts too.
 
 ## Pages and controls
 
-All levels (Shows, Show, All Episodes, Episode Detail, Discover, Directory Search, Show Preview,
-In-Show Search, Import from Card, and Select modes) are drawn by LVGL ([lvgl](lvgl.md#podcasts)).
+All levels are one LVGL window with a stack of levels and their offsets (`podcasts_open`, `podcasts_goto`). A show
+or episode that is gone leaves for the level under it. Below the root, a swipe from the left edge goes back one
+level unless selection is active. In front, the page reads the card again when the network worker moved on.
 
-- **Shows level:** the refresh line, Continue Listening, a show grid, and rows for Discover (while
-  Podcast Discover is on), Downloaded, Subscriptions and Saved. Each opens on a
-  large title that collapses ([navbar](navbar.md)).
-- **Refresh line:** a status, not a control: "Refreshed 1h ago", "Never refreshed" or "Refreshing
-  2/5…". **Refresh All** is the first row of the Shows "..." card (then Import from Card while the
-  card has something to import, then the order). Cancel is the refresh dialog's Cancel pill.
-- **Captions** of shows (`pg_caption`): "Updated 2d ago" is the newest episode's date, never the
-  refresh's; "3 new · 2d ago" after a refresh that found episodes; "Refreshed 2h ago" by Last
-  Refreshed or with no episode yet. Too wide: the date alone. A never-refreshed subscription shows
-  this session's failure (No Wi-Fi ...), one with no feed "Local · 12 episodes".
-- **Order** (the "..." card, from two shows): **Latest Episode** (default), **Title**, **Last
-  Refreshed** (while a show has a feed); the ticked one again turns it round. `pc_scan_shows` applies
-  it (`podcasts-sort`), so Shows, All Shows, Subscriptions and the iPod level agree; Export OPML is by
-  title. A show without the date is last both ways. Ties go by newest episode, then title: all shows
-  of one refresh get its start time as `checked=`.
-- The grid shows the first 10; with more, **See All (N)** opens the
-  All Shows page (the Subscriptions rows, every show).
-- **Show page:** artwork, metadata, Latest Episode pill (always the newest episode) and the first
-  20 episodes in the show's Episode Order, then a **See All** row. A body tap opens episode
-  details; the pill plays, downloads, pauses, resumes or retries by state. A cell's date line is
-  "date · length" for an episode not on the card (its pill says the size), else the date alone.
-  Length is the feed's `d=`, minutes rounded up ("48m", "3h 40m"), left
-  out when the feed gave none. Downloaded rows keep "show · date · size".
-- **Episode details:** the date, the title, the show row, the action pill and the long description. The pill
-  is solid in every state and says the length: "3h 40m · 202 MB" beside the download arrow, "3h 40m" to play, "45m left"
-  to resume. A preview has no pill; its date line says the length. An episode with a cover of its own has it above them (160 px) and its colour
-  behind the page ("Episode covers"). The show row goes back to the show
-  page the episode is on top of: from Downloaded or Subscriptions the show's page opens and Back
-  goes on to that list; a search or Discover preview's episode returns to the preview.
-- **Show sheet rows:** Playback Speed (a tap cycles), **Episode Order** (Newest / Oldest First;
-  saved at once, loaded rows reversed in place; a failed save toasts `Storage unavailable`),
-  **Filter** (below; the row is there while the show has an episode or a Filter is on), Refresh Feed, Select Episodes, Mark All as Played, **Pin Show** / **Unpin Show** (not in a preview), Unsubscribe. The sheet is eight rows at most (`pg_rows_show`).
-- **Select mode** (the shared module, [selmode](selmode.md): `lpc.ms` in `patch/lvpods.c`; the bar's pill is Delete or, on Subscriptions, Unsubscribe) supports bulk deletion; the playing file is kept. Deleting an episode clears
-  its resume and played state. Unsubscribing keeps local files.
-- **Long press** (LVGL `LVL_HOLD` -> `lpc_hold` in `patch/lvpods.c`) opens a sheet on:
-  - an **episode cell** of the Show and All Episodes pages (body, state pill or "..."): the cell
-    sheet (`lpc_ep_sheet`). Its first row is **Play** while the file is on the card (the "..." tap shows it too);
-    Play is the pill's tap, the show's queue from the first cell. Not the Latest Episode pill or
-    See All.
-  - an **In Progress row**: its sheet (above).
-  - a **Downloaded row**, a **Saved row** and a **Continue Listening item**: the **episode-file
-    sheet** (`lpc_dl_sheet` / `lpc_cont_sheet` -> `lpc_ep_sheet` with `file = 1`): **Play** | **Save / Unsave Episode**, **Mark as Played /
-    Unplayed** | **Go to Show** | **Remove Download**. The episode is kept by its show hash (`lpc.tl`),
-    episode key (`lpc.key`) and ring key (`lpc.ring`), not by row index, so a list moving under the sheet is safe. Play queues
-    the show's local episodes (`pg_episode_queue` / `lpc_start`, as a Continue Listening tap `lpc_play` does). Unsave on the Saved page takes the row away at once. Mark as Played on a
-    Continue Listening item makes the shelf again; on a Downloaded or Saved row it reloads.
-    Go to Show opens the show's page (`lpc_open_show`); Back returns to the list at its saved offset on `lpc.back` (as a
-    Downloaded row's tap does; Continue Listening returns to the Shows level). Remove Download is
-    the show sheet's (`pg_remove_ep`: the playing file is kept with a toast, no confirm): the row leaves at once,
-    the resume place and played mark are forgotten.
-  - a **show tile** of the Shows level and a **Subscriptions** (or All Shows) row: the **show
-    sheet** (`lpc_tile_sheet`, `pg_rows_tile`): **Play Latest** (the newest episode on the card, whatever
-    the show's order; left out when none is) | **Refresh Feed**, **Mark All as Played** (while
-    one is unplayed) | **Pin Show** / **Unpin Show** | **Unsubscribe**. Refresh Feed and Unsubscribe are of a subscription. Each act is the
-    Show sheet's on that show (Play Latest is `podcasts_play_latest`, Pin Show `pg_pin_toggle`,
-    [pins](pins.md) "Show pins") and the page stays on its level. The show is kept by its hash
-    (`lpc.tl`) and found again (`lpc_find`) at the act and after the confirm, so a list read again
-    under the sheet cannot move the act to another row.
-
-  None in select mode, in a preview, on the episode page, while a sheet or the refresh dialog is
-  open, on a Library row or the Discover and search levels.
-- **Home pin entry** ([pins](pins.md) "Show pins"): `podcasts_open_show(hash)` opens the page via `lvpods_open(hash)` at `LPL_SHOW` for the show whose folder has that `pc_hash` (`pc_show_find` first: a show that is gone, or a page already up, answers -1 with no window); with `lpc.depth == 0`, Back there leaves straight to Home. `podcasts_play_latest(hash)` queues the show's local episodes and starts the newest (`pg_episode_queue`, Now Playing), page or not. Unsubscribing (the Show sheet, a tile or row sheet, the select bar) drops the show's pin.
-- **Saved episodes** are stock `myfav` records; there is no separate database. The Now Playing
-  favourite becomes a bookmark for podcast paths, and its More sheet can return to the show.
-- **Subscriptions** support card import and export, including OPML, and `Podcasts/subscriptions.txt`
-  (one http(s) feed URL per line, `#` comments).
+- **Shows:** the refresh line, Continue Listening, a grid of the first 10 shows (**See All (N)** opens all), and
+  rows for Discover (while Podcast Discover is on), Downloaded, Subscriptions and Saved.
+- **Refresh:** the line is a status only. **Refresh All** is the first row of the Shows "..." card (then Import from
+  Card while there is something to import, then the order). While refreshing, that row is **Cancel**
+  (`pn_cancel(PN_K_REFRESH)`), a banner also offers Cancel, and the result is a toast.
+- **Captions** (`pg_caption`): "Updated 2d ago" is the newest episode's date, never the refresh's; "Refreshed" is
+  used by the Last Refreshed order or with no episode. A never-refreshed subscription shows this session's failure;
+  a show with no feed is "Local".
+- **Order** (from two shows): Latest Episode (default), Title, Last Refreshed; the ticked one again reverses.
+  `pc_scan_shows` applies it (`podcasts-sort`), so every list and the iPod level agree; Export OPML is by title. A
+  show without the date is last both ways.
+- **Show page:** metadata, a Latest Episode pill (always the newest), then 20 episodes in the show's order and a
+  **See All** row. A body tap opens the episode; the pill plays, downloads, pauses, resumes or retries by state.
+  Lengths come from the feed's `d=`, minutes rounded up, and are left out without one.
+- **Episode page:** date, title, the show row (back to the show; a preview's episode returns to the preview), the
+  action pill with progress ring, notes, and a "..." with Save, Mark, Play, Remove Download.
+- **Show "..." sheet** (`pg_rows_show`, eight rows at most): Playback Speed, **Episode Order** (saved at once; a
+  failed save toasts `Storage unavailable`), **Filter**, Refresh Feed, Select Episodes, Mark All as Played,
+  Pin / Unpin Show (not in a preview), Unsubscribe.
+- **Select mode** ([selmode](selmode.md)): Show and All Episodes, Downloaded (Delete) and Subscriptions
+  (Unsubscribe). The playing file is kept. Deleting clears resume and played state; unsubscribing keeps local files.
+- **Long press** (`lpc_hold`) opens a sheet on an episode cell (`lpc_ep_sheet`), an In Progress row, a Downloaded,
+  Saved or Continue Listening item (the episode-file sheet, `lpc_dl_sheet` / `lpc_cont_sheet`) and a show tile or
+  row (`lpc_tile_sheet`, `pg_rows_tile`; Play Latest is the newest episode on the card whatever the order).
+  - None in select mode, in a preview, on the episode page, while a sheet or banner is up, or on Discover and
+    search levels.
+  - A sheet keeps its subject by show hash and episode key, not row index, and finds it again at the act and after a
+    confirm, so a list moving under it cannot redirect the act.
+  - Remove Download keeps the playing file (toast, no confirm) and forgets resume and played state.
+- **Home pin** ([pins](pins.md) "Show pins"): `podcasts_open_show(hash)` opens the show, Back leaving to Home; a
+  show that is gone answers -1. `podcasts_play_latest(hash)` plays without the page. Unsubscribing drops the pin.
+- **Saved episodes** are stock `myfav` records, with no separate database. Now Playing's favourite is that bookmark
+  for podcast paths.
+- **Subscriptions** import and export OPML and `Podcasts/subscriptions.txt` (one http(s) feed URL per line, `#`
+  comments).
 
 ### Search level
 
-Reached from the Shows level's globe, the Discover level's magnifier, or by pulling down from the
-top of Shows or Discover; only while Podcast Discover is on. The Shows level's navbar is `[Globe | ... | Now Playing]`: the "..." shows while a
-show has a feed or there is something to import. The search level accepts directory terms, feed
-URLs and Apple Podcasts links. Results open a preview (a result with no feed is dimmed "Not
-available", no chevron, no tap). Subscribe creates the show folder and metadata. Previews do not
-play remote episodes. Back (and the keyboard's Back with nothing typed) returns to where it was
-entered, Shows or Discover; Back from a preview shows the level as it was, with its results.
+Only while Podcast Discover is on: the Shows globe, Discover's magnifier, or pulling down on Shows or Discover. It
+takes directory terms, feed URLs and Apple Podcasts links. A result with no feed is "Not available". Results open a
+preview; previews do not play remote episodes. Subscribe creates the show folder and metadata. Back returns where
+the search was entered, with its results.
 
-The preview's picture is the feed's channel image shrunk to a thumbnail. If that cannot be
-fetched or decoded (some feeds serve progressive JPEGs over `PC_COVER_MAX_PX`), the store's
-`artworkUrl600` is used. A typed feed address, OPML import or Deezer result has no such fallback.
-Subscribe moves the preview's picture to `cover.jpg`; a later refresh never replaces a cover.
+The preview's picture is the feed's channel image as a thumbnail; if that cannot be fetched or decoded, the store's
+`artworkUrl600` (a typed feed address, OPML or Deezer result has no fallback). Subscribe keeps it as `cover.jpg`; a
+later refresh never replaces a cover.
 
 ## Discover
 
-Apple's top 25 charts for the Podcast Region (`rss.marketingtools.apple.com`), as the **Shows |
-Episodes** segmented control selects. The level has the large title, a grey line ("Top 25 Shows in
-United States"), the control, then ranked rows (rank, cover, title, author or show). The navbar is
-Back, the magnifier and Now Playing.
+Apple's top 25 charts for the Podcast Region (`rss.marketingtools.apple.com`), Shows | Episodes by a segmented
+control.
 
-- **Segmented control** (`lvl_model.seg` in `patch/lvgl/lvlist.c`): a rounded track with a muted
-  grey thumb for the selected segment, white labels on all. Neutral, no accent colour.
-- **Fetch:** a chart is fetched on its first view and kept in memory for the session (no card
-  cache). A chart held for another region is asked again. The worker makes up to three requests
-  (20 s time-out, one second apart). A **404 or an empty answer for a region other than the United
-  States asks the United States chart silently**, and the grey line names the storefront actually
-  shown. A failed chart is not asked again by the ticks; a tap or re-entering asks. Each chart
-  keeps its own scroll offset.
-- **Statuses** are the page's words (Loading..., No Wi-Fi, Set the date first, Certificates
-  missing, Can't connect, Server error, No results ...), centred in the room under the control.
-- **A tap on a row** opens the show's preview (an iTunes lookup of its Apple id in the chart's
-  store, then the feed). A show whose lookup has no feed is remembered for the session as Not
-  available (no toast); any other failure is the toast "Can't subscribe: why". Back returns to the
-  same chart at its offset.
-- **An episode row** also opens that episode's page over the preview. After the feed is held, the
-  worker looks the show's episodes up in the store and matches the record to a kept feed item: by
-  enclosure URL, else by publish minute, else by title (a leading "586. " dropped, case and runs of
-  spaces ignored). `episodeGuid` is not the feed's guid and is not used. Only the 20 kept items can
-  match. No match leaves the preview alone.
+- Charts are kept in memory for the session only; a region change asks again. A **404 or empty answer for a region
+  other than the United States silently asks the US chart**, and the grey line names the storefront shown. A failed
+  chart is asked again only by a tap or re-entry.
+- A row opens the show's preview (iTunes lookup of the id in the chart's store, then the feed). A show with no feed
+  is remembered for the session as Not available; other failures toast "Can't subscribe: why".
+- An episode row also opens the episode over the preview. The store record is matched to a kept feed item by
+  enclosure URL, else publish minute, else title (leading number and case ignored). `episodeGuid` is not the feed's
+  guid. Only the 20 kept items can match; no match leaves the preview.
 
 ## Region
 
-`patch/pcregion.c`, model `tools/pcregion.py`: 34 storefronts by English name, saved as two capital
-letters in `/mnt/data/m1plus/podcast-region` (anything else is Automatic). Automatic is the UI
-language's country (ja JP, ko KR, zh_CN CN, zh_HK HK, zh_TW TW, ge DE, fr FR, it IT, po PL, th TH, ru
-RU, uk UA), and for English and Spanish the Settings time zone's place (London GB; Adelaide,
-Sydney, Brisbane, Eucla, Lord Howe AU; Auckland, Chatham NZ; Kolkata IN; the US zones US; Mexico
-City MX; Halifax, St. John's CA; Buenos Aires AR; Amsterdam NL; Bangkok TH; Tokyo JP) unless it is
-stock's default (Shanghai), else the United States. The region drives the directory search (`country=`) and the
-chart address; the lookup of a typed Apple link has no country, a chart row's is made in the
-chart's store. Nothing runs at paint.
+`patch/pcregion.c`: 34 storefronts, saved as two capital letters in `/mnt/data/m1plus/podcast-region` (anything else
+is Automatic). Automatic takes the UI language's country, and for English and Spanish the Settings time zone's,
+unless that is stock's default (Shanghai), else the US. The region drives the directory search (`country=`) and
+charts; a typed Apple link's lookup has no country, a chart row's uses the chart's store.
 
 ## Podcast Directory
 
-Where the search and the lookup of a show's id go: **Apple Podcasts** (default) or **Podcast
-Index**, chosen in **Settings > Library > Podcasts > Podcast Directory** (`ACT_PCDIR` 137, picker
-`m1plus_podcastdirectory`, file `/mnt/data/m1plus/podcast-directory`, `1` is Podcast Index). Both
-use **keyless endpoints**. A tap saves first and only then moves the check.
+Where search and the lookup by id go: **Apple Podcasts** (default) or **Podcast Index** (`ACT_PCDIR` 137, picker
+`m1plus_podcastdirectory`, file `/mnt/data/m1plus/podcast-directory`, `1` is Podcast Index). Both keyless; exactly
+one is asked.
 
-Exactly one directory is asked, never both.
-
-- **Search:** `https://api.podcastindex.org/search?limit=25&term=<term>`, parsed as the store's
-  shape. The Podcast Region has no effect on it.
-- **Result pictures:** Podcast Index names the feed's own picture (up to 3000 x 3000, 2 MB), not a
-  thumbnail, so it is fetched up to 2 MiB and shrunk. The placeholder stays for a progressive JPEG,
-  an oversized picture or a dead address. A search therefore downloads a few MB.
-- **Lookup by id:** a result with no feed, or a pasted Apple link, is looked up at
-  `.../lookup?entity=podcast&id=<id>` of the chosen directory.
-- **Charts stay Apple's** (Podcast Index has no keyless chart): Discover, a chart row's lookup and
-  the episode match are Apple's whatever the picker says.
-- **A change of choice** keeps one invariant: the rows the search level shows are the chosen
-  directory's, or there are none. `lpc_srch_dir_sync` enforces it: a queued term search of the other
-  directory is dropped, a running one stopped, the state reset. A field holding a directory term
-  is then asked of the chosen directory once; an address, a link or an empty field submits nothing.
-- The search level follows the choice: the navbar title, the field hint ("Search Podcast Index") and
-  the keyboard page's words.
-- Both services refuse a request whose User-Agent does not name the application, so every request
-  carries `NET_AGENT` (`M1PlusMusic/1.0 (https://github.com/imfing/m1plus-mod)`).
+- **Search:** `https://api.podcastindex.org/search?limit=25&term=<term>`, the store's shape; no region.
+- **Pictures:** Podcast Index names the feed's own picture (up to 3000 px, 2 MB), fetched up to 2 MiB and shrunk, so
+  a search downloads a few MB. Lookup by id is `.../lookup?entity=podcast&id=<id>` of the chosen directory.
+- **Charts stay Apple's** (Podcast Index has no keyless chart), with their lookups and episode match.
+- After a change of choice the search level shows the new directory's rows or none (`lpc_srch_dir_sync`).
+- Both refuse a User-Agent that does not name the application, so requests carry `NET_AGENT`.
 
 ## Settings rows
 
-**Library > Podcasts** (`PCSET_PAGE`, opened by the Podcasts row in the Library page's last card)
-has two cards: card 1 holds **Podcast Discover** and **Auto-Delete Played** and the note "Removes a
-downloaded episode after it has finished.", card 2 holds
-the Directory and Region rows and the note "Search words go to the chosen directory."
+**Library > Podcasts** (`PCSET_PAGE`). Every tap saves first and only then changes the control.
 
-- **Podcast Discover** (`ACT_PCSEARCH` 34, file `/mnt/data/m1plus/podcast-online-search`, `0` is off,
-  a missing file or anything else is **on**): off hides the Shows level's Discover row and globe,
-  and Discover and the search level cannot be opened (a page in front with the switch off is sent
-  back to the Shows level). A tap saves first and only then
-  changes the switch.
-- **Auto-Delete Played** (`ACT_PCDEL` 229, file `/mnt/data/m1plus/podcast-delete-played`, `1` is on,
-  a missing file or anything else is **off**; `pcdel_setting` / `pcdel_toggle`): see "Playback, resume
-  and speed". The Downloads sheet's manual **Delete Played Episodes** is a different action. A tap
-  saves first and only then changes the switch.
-- **Podcast Directory** (above) and **Podcast Region** (`ACT_REGION` 55, picker `m1plus_podcastregion`:
-  **Automatic**, shown as "Automatic (United States)", then the 34 storefronts) are dimmed and inert
-  while Discover is off. The directory never dims the Region, since Region also decides Discover's
-  charts. A region tap saves first (`pcregion_set`; Automatic removes the file).
-- The rows have no glyph because label and value share the room; the storefront is "UK", not
-  United Kingdom, for the same reason.
-
-## Files and model
-
-Shows live under `/mnt/mmc/Podcasts/<Show>/` (root matching is case-insensitive). Supported
-extensions: mp3, m4a, m4b, aac, ogg, opus, flac, wav, wma. A show can supply `cover.*` or `folder.*`.
-
-| File | Contract |
-|---|---|
-| `.show` | UTF-8 `M1PLUS-SHOW 1`; key=value lines for title, feed, image, checked, modified, author, category and desc |
-| `.episodes` | UTF-8 `M1PLUS-EPISODES 1`; tab-separated key=value fields: g guid, p epoch date, d duration seconds, l bytes, f filename, t title, u enclosure URL, x short description |
-| `.archive` | The complete list, written by the See All fetch and kept complete by every refresh: the `.episodes` format, newest first, at most 2000 lines and 1.5 MiB |
-| `.notes` | Long descriptions keyed by episode identity (`patch/pcnotes.c`) |
-| `<filename>.part` | Incomplete download, kept for resume |
-| `.m1plus/podcasts/resume` | PCR1 ring: count plus 16-byte hash/position/length/flags slots, most recent first |
-| `.m1plus/podcasts/episodes/<key>.jpg` | An episode's own cover ("Episode covers"), 320 px |
-| `.m1plus/podcasts/speed` | PCS1: count plus show-hash/mode pairs |
-| `.m1plus/podcasts/order` | PCO1: count plus show-hash/value pairs (0 newest first, 1 oldest first). The key is the show folder's hash, so renaming a folder resets its order. Same 64 slots and eviction as speed |
-
-- Metadata permits LF or CRLF, ignores unknown fields and strips tabs and newlines from values.
-- The model reads at most 64 KB of `.episodes` and keeps the newest 300 entries (the recent list,
-  `pc_load_show`). It returns episodes already in the show's order, so the Show page, the iPod level,
-  Downloads, Continue Listening and the queue agree. The cap keeps the newest 300 under either
-  order, so the order never changes which episodes are listed. A missing file, entry or bad value
-  in `order` is newest first. With no memory a list is not returned at all (no unsorted fallback).
-- `pc_ep_of(path, out)` looks up one playing episode: the `.episodes` entry (else `.archive`'s) whose
-  `f=` is the file name, parsed like any entry (guid, date, duration, title, description). Without
-  an entry it returns 0 with the title from the file name and the date from mtime. It reads files,
-  so Now Playing calls it on a track change only.
-- `pm_merge` combines feed entries and files into local, partial or remote episodes. Without
-  metadata the title comes from the file name and the date from mtime. Newest first is date
-  descending, then file name descending (digit runs by value, case ignored), then entry order;
-  Oldest First is the exact reverse. A show with no metadata entry (copied files) sorts by natural
-  file name alone, descending for Newest First; a feed show keeps its publication-date sort.
-- Refresh preserves old entries whose completed or partial file remains on the card.
-- Titles fit 95 bytes, local file names 127, feed and image URLs 320. Short descriptions are at most
-  200 UTF-8 bytes, episode notes 4096.
-- **Limits:** 100 shows ("Too many shows" at the limit; of more folders the first 100 are read), 300 feed entries per show (an archive
-  holds 2000), a list of at most 2700 episodes, 400 examined files (2400 with an archive), 4096
-  resume slots, 64 speed and 64 order records.
-- State writes require `m1_card_mounted` and use temporary files, fsync and rename. An unmounted
-  card directory never receives persistent writes.
+- **Podcast Discover** (`ACT_PCSEARCH` 34, `/mnt/data/m1plus/podcast-online-search`, `0` off, default **on**): off
+  hides Discover and the globe and closes those levels.
+- **Auto-Delete Played** (`ACT_PCDEL` 229, `/mnt/data/m1plus/podcast-delete-played`, `1` on, default **off**). The
+  Downloads sheet's manual **Delete Played Episodes** is separate.
+- **Podcast Directory** and **Podcast Region** (`ACT_REGION` 55, picker `m1plus_podcastregion`; Automatic removes
+  the file) are dimmed while Discover is off. The directory never dims the Region, which also decides the charts.
 
 ## Search inside a show
 
-A magnifier in the Show page's navbar (`[Search | ... | Now Playing]`), or pulling down from the
-top of the Show or All Episodes page, opens a search over that show's episodes. It shows on a subscribed show and on a show of copied files (with at least one
-episode), not on a preview, the episode page or in select mode. It is independent of Podcast
-Discover. Purely local.
+The magnifier on the Show page, or pulling down on Show or All Episodes, for a subscribed or copied show with
+episodes (not a preview or select mode). Local, independent of Podcast Discover.
 
-- **Page:** a level inside `patch/lvpods.c` (`LVL_COMPACT` with the embedded LVGL keyboard and
-  `"Search Episodes"` field), compact rows (title, then date and "· Downloaded"). Empty field: no
-  rows. No match: "No results". Back closes the search level.
-- **Matching** (the library search's engine, [search](search.md)): titles only. The field is
-  folded (case, Latin diacritics, kana, width) and split at spaces; every term must be in the
-  title. A term of only digits is a **whole number**: `37` finds "Ep 37", "EP037" and "第37集" but not
-  "137" or "370". A Chinese title also matches by pinyin initials (`zjl` finds 周杰伦). Results
-  are in the show's order, at most 2000. Every episode list reload reruns the current query
-  before drawing results, including on return from Control Center. If the show disappears,
-  the search closes.
-- **Memory:** the 1 MB pinyin engine is held only when some title has a CJK character, and
-  only while the page is open. The page does not open while a library Search page exists (they
-  share the matcher's state).
-- **Tap and Back:** a tap keeps the text and scroll, opens that episode's page over the Show page
-  and closes the search. Back from the episode page reopens the search with the text and scroll,
-  the keyboard down. Playing queues from that episode down in the show's order.
-- **Search All Episodes:** for a subscribed show with no `.archive` and a non-empty field, one extra
-  row ends the results. Its text and busy state come from `pg_more_text` via `lpc_find_more` (the Show page's helper), and a tap starts
-  the same archive job; leaving the search leaves the job running. When the archive appears, the
-  query runs again over the complete list and the row goes.
-- For a show with an archive the complete list is swapped in before the page opens and the Show
-  page reads the recent list again once the search and any result's episode page are closed. With
-  no match, the Search All Episodes row stands alone at the top, above "No results".
-- The search ignores the Show page's Filter and the queue is the show's full order.
+- Matching is the library search's engine ([search](search.md)) on titles: every term must match; a digits-only
+  term is a **whole number** (`37` finds "EP037" and "第37集", not "137"); Chinese titles match pinyin initials.
+  Results are in the show's order, at most 2000. A reload of the list reruns the query.
+- The 1 MB pinyin engine is held only for a CJK list and only while the page is open. The page does not open while a
+  library Search page exists (they share the matcher's state).
+- A tap opens the episode and closes the search; Back reopens it with text and scroll. Playing queues from that
+  episode down.
+- A show with an archive searches the complete list. A subscription with none gets a **Search All Episodes** row
+  that starts the archive job (`lpc_find_more`); the query reruns when it arrives.
+- The search ignores the Filter.
 
 ## All episodes
-
-A subscription keeps the 20 newest feed items in `.episodes` (`PF_KEEP`; entries whose file is on
-the card stay besides). Two files, two roles:
-
-- `.episodes` is the **recent** window. The Show page and every cross-show reader (Shows level,
-  Continue Listening, the Downloaded scan, the iPod level, Latest Episode, the queue) read only it
-  and the files on the card.
-- `.archive` is the **complete** list. Only the All Episodes page, the search inside a show and
-  Unsubscribe (which must find every `.part`) read it whole, and the Show page's count reads it
-  once.
 
 The Show page ends with one row:
 
 | Show | Row | A tap |
 |---|---|---|
-| subscription with no `.archive` | "See All" | fetches the archive (guards, Loading… with the count and a spinner, "Can't connect · Tap to Retry", keep-awake; survives leaving the page); when it ends well while this page is in front and this tap started it, the All Episodes page opens |
-| show with `.archive` | "See All (N)", hidden when N is not more than the rows shown and no Filter is on | opens the All Episodes page, no request |
-| show with no feed, over 20 rows | "See All (N)" | opens the All Episodes page over the local list |
+| subscription with no `.archive` | "See All" | fetches the [archive](podcasts-data.md#the-complete-archive) (survives leaving the page); opens All Episodes if the page is still in front |
+| show with `.archive` | "See All (N)", hidden when N is not more than the rows shown and no Filter is on | opens All Episodes, no request |
+| show with no feed, over 20 rows | "See All (N)" | opens All Episodes over the local list |
 | preview | none | |
 
-- **The All Episodes page** is the Show level over the complete list, with no header and the show's
-  name in the navbar. Rows, the state pill, select mode, the "..." sheet (no Refresh Feed or
-  Unsubscribe), the magnifier and the episode page are the Show page's own code. Filter and Episode
-  Order are the show's (one state). Mark All as Played marks the complete list and a play queues
-  the local files of the page's rows. Back reads the recent list again and returns to the Show page's
-  offset.
-- **Memory:** one list at a time. A recent list is at most 300 entries plus every file (room for
-  700 episodes, 2700 with an archive); the complete list exists only while the All Episodes page or
-  a search with an archive is open.
-- **Nothing is cut from a recent list** under the room above. A complete list past 2700 episodes
-  keeps, in order: the newest feed-only episodes, then episodes with a file on the card, then the rest
-  by date. The Downloaded page takes the newest 300 downloads by file date. For a show with an archive, `.archive` is also read when a file or `.part` on the card has
-  no `.episodes` entry, so a downloaded old episode keeps its title, date and place; its download
-  finds the URL in `.archive` (`.episodes` first). The complete list is `.episodes`, then the
-  archive entries an earlier entry does not have (guid, else file name), merged with the files.
-- **Refresh keeps the archive complete:** a show with an `.archive` gets the refreshed lines it
-  lacks, placed by date, written to a temp file and committed. The oldest lines drop past 2000 lines
-  or 1.5 MiB. A failure leaves `.archive` as it was and the refresh still succeeds. A show with no
-  archive gets none.
-- **Job** (`pn_arch_*`): one worker job in the shared slot, up to three requests one second apart
-  for a network error, time-out, stall, 5xx, 408 and 429; other errors are final. A 300 s and 60 s
-  per-attempt limit, a 32 MiB decoded cap, newest 2000 items. Refresh and Unsubscribe are refused
-  while it runs. Long descriptions are not written for archive items (the episode page shows the
-  short description).
-- **The hint:** an empty page's words (No downloads, No subscriptions, No saved
-  episodes, a Filter's No unplayed / No downloaded episodes) and the Discover and search status
-  line are drawn by `patch/lvgl/lvlist.c` (`lvl_model.empty`), wrapped to the margins and centred
-  in the room under the header (with a spinner when busy).
+**All Episodes** is the Show level over the complete list, with no header (no Refresh Feed or Unsubscribe in its
+sheet). Filter and Episode Order are the show's. Mark All as Played marks the complete list; a play queues the
+page's local files.
 
 ## Filter
 
-**Filter** is the show sheet's row after Episode Order, with values **All**, **Unplayed**,
-**Downloaded**; a tap cycles and the sheet stays.
+A show sheet row: **All**, **Unplayed** (a partly played one is unplayed), **Downloaded**.
 
-- **Rows:** an index array over the episode list, allocated only while a Filter is on (no memory:
-  the Filter is All and a toast says so). Everything that takes a row maps through it; what takes
-  an episode (episode page, sheet, Latest Episode pill, Unsubscribe, the search) uses the whole list.
-- **Predicates:** Unplayed is not done (a partly played one is unplayed); Downloaded is a file on the
-  card. The show's order is kept.
-- **State** is page state, not saved. Leaving the Show level or opening another show resets it; a
-  reload keeps it. A mark made while Unplayed shows does not move the row until the list is made again.
-- **Queue:** playing from a filtered list queues the rows shown. Mark All as Played marks the rows
-  shown. An episode opened from the search plays with the whole list.
-- An empty Filter shows the hint under the header; the "..." and **See All** stay.
-- **Ignored by:** the Latest Episode pill, Continue Listening, the iPod level, the Downloaded page,
-  the Shows counts and the search.
+- An index array over the list, held only while on (no memory: All, with a toast). Row acts map through it; acts on
+  an episode (episode page, sheet, Latest Episode, Unsubscribe, search) use the whole list.
+- Page state, not saved: leaving the Show level or opening another show resets it. A mark does not move a row until
+  the list is made again.
+- A play queues the rows shown (from the search, the whole list); Mark All as Played marks the rows shown.
+- Latest Episode, Continue Listening, the iPod level, Downloaded, the Shows counts and search ignore it.
 
 ## The Downloaded page
 
-Large title, a storage line ("7 episodes · 217 MB · 18 GB free") and two sections: **In Progress**
-(what the worker holds, then failed and paused) and **Downloaded** (files on the card, newest
-first).
+A storage line, then **In Progress** (the worker's entries, then failed and paused) and **Downloaded** (newest
+first, at most 300).
 
-- **Section header:** only In Progress has one, drawn only when both sections have rows.
-- **In Progress rows** are marked as the Subscriptions pages' download rows are
-  ([subsonic](subsonic.md)): a 14 px ring (arc in 12 steps, the stop square while running, the
-  arrow while waiting), and "42%" or "Waiting". A failed or paused row has no ring and says
-  "Failed: <why>" or "Paused".
-- **"..." sheet** on every In Progress row: **Pause** (running or waiting), **Resume** (paused) or
-  **Retry** (failed), then **Cancel Download** (unlinks the `.part`, no confirm). The sheet keeps
-  the download's key, so a row moving under it is safe. A tap on the row toggles it. Downloaded rows
-  have no "...".
-- **Select** tracks the directory and filename key as the scan adds files. The list keeps the
-  newest 300 downloaded episodes. A newer file can displace an older one even when the row
-  count stays the same. Displaced rows lose their marks. Older files outside the list count
-  toward storage totals without rebuilding the selection or clearing artwork. If the selection
-  cannot be saved before a row change, select mode closes.
+- In Progress rows show a progress ring like [Subsonic](subsonic.md)'s; a failed or paused one says why. A tap
+  toggles; the "..." offers Pause, Resume or Retry, and **Cancel Download** (unlinks the `.part`, no confirm). The
+  sheet keeps the download's key. Downloaded rows have no "...".
+- Selection is tracked by directory and filename as the scan adds files. A newer file can displace an older one even
+  at the same row count; displaced rows lose their marks. If the selection cannot be saved before a row change,
+  select mode closes.
 
 ## Playback, resume and speed
 
-- Episodes and book parts play as class `0xf001` (All Songs, as Daily Mix) with copied song
-  records; playback needs no library scan. Not folder playback (class 1): stock rebuilds a folder
-  queue at its end, so the Queue page's Clear and row actions would not hold. The queue ends after
-  its last episode (Repeat All wraps).
-- **Boot resume:** stock's Memory Playback reloads a class 1 track's folder from disk, but for
-  `0xf001` runs `getAllMusic`, which never lists spoken audio. Hook 42 `pc_mem_type`
-  ([payload](payload.md), `patch/pcmodel.c`) saves type 1 in the record when the play type is
-  `0xf001` and the playing path is spoken audio; anything else is saved as stock does. The resumed
-  track is therefore a folder queue (the show's folder in file order) until played from its page.
-- The
-  tag-reader hook supplies show and episode text only for podcast paths. Library query filtering
-  removes podcast and audiobook paths from music lists and Favourites; Daily Mix, Recently Played
-  and custom Shuffle queues exclude them too. Folders and stock history tables can still contain
-  episodes.
-- **Audiobooks** ([audiobooks](audiobooks.md)) use the same resume ring and speed records, with a
-  played threshold of 30 s from the end (no 95 % rule) and positions saved at any length. A book's
-  speed key is its own, so a book and a show of the same name never share a speed.
-- `pc_note`, called by Now Playing, the mini player and the Podcasts page timer, records positions
-  only while those pages tick. Positions from 30 s are saved; within 30 s of the end or past 95 %
-  the episode is marked played. Writes are limited to every 30 s, with immediate flushes on pause,
-  track change, page actions and backgrounding.
-- A saved position resumes once playback reaches 1..4 s; it is abandoned after 15 s if it cannot be
-  applied. Played episodes restart at zero. Starting the episode the player is already on
-  (`pc_restart`) saves its current position first and resumes there, unless it was marked
-  played or new since: then it starts at zero. For 2 s the player's old second is neither
-  recorded nor taken as the new start.
-- **Auto-Delete Played** (`pc_autodel`): `pc_note` keeps the playing episode's path beside its ring
-  key. At a track change to another track (a record whose path differs; not a missing record), once
-  `pm_leave` has recorded the place last seen, the file of the episode left is unlinked when all hold:
-  the last look was at the played threshold (`pm_at_end`: heard to the end in this play, so a mark
-  from a page never deletes), the switch is on, the path is a podcast episode (not a book part) and
-  `PC_DONE`, the card is mounted, its `.episodes` (else `.archive`) entry has a `u=` enclosure URL
-  (`pm_ep_of`; a copied file without one is kept), and stock's `checkFavExist` on a record of its file
-  name and path says it is not Saved. Only the file goes: the played mark stays, so the show lists it
-  as a played remote episode. A successful unlink calls `pn_files_changed` (moves `pn_gen`), so an
-  open Shows, Show or Downloaded level reads the card again at its next tick. `pc_restart` clears the
-  ring key, so restarting the same episode never deletes it. The work is one metadata lookup and one
-  favourites query per track change.
-- **Speeds** are 1x, 1.25x, 1.5x and 2x per show. They change RAM and player state without writing
-  stock's PLAYSPEED configuration, and music restores the previous mode. A speed change is applied
-  at the next track open.
-- Now Playing's button row for an episode or a book part is speed, back 15 s, play, forward 30 s
-  and a plain queue glyph ([nowplaying](nowplaying.md) "Spoken audio controls"). Its speed button
-  restarts the player, so that change is heard at once.
-
-## Network and feeds
-
-Two lanes (`patch/pcnet.h`), each a detached thread that never touches widgets; the UI reads
-generation and status records.
-
-- **Jobs:** a refresh, a search or preview, a chart, the archive fetch and other pages' jobs share
-  one slot; one at a time, `PN_BUSY` to the next ([network](network.md)). The LibriVox catalog jobs
-  ([audiobooks](audiobooks.md)) share it. A book's download has a thread of its own beside the
-  slot and the episode queue. The Radio directory fetch ([radio](radio.md)) is refused while a job
-  runs; the reverse is not checked.
-- **Downloads:** the episode queue has a thread of its own, one episode at a time, beside a job. No
-  page pauses the downloads. A download stops only when its row cancels it (the `.part` stays, a
-  later tap resumes it) or takes it away (Remove Download, select-mode Delete, Unsubscribe).
-  The queue holds 32 entries in RAM; a reboot leaves partial files paused.
-
-**A download's life is its slot's state**, and every move is one row of one table, made under one
-mutex:
-
-| Event | Who | From → to |
-|---|---|---|
-| ADD | page | FREE → WAIT (the look in the queue, the RESUME below and the new entry are one hold of the mutex) |
-| CLAIM | thread | WAIT → ACTIVE |
-| CANCEL | page | WAIT → FREE; ACTIVE → STOPPING |
-| DROP | page | WAIT → FREE; ACTIVE, STOPPING → DROPPING |
-| RESUME (an add of one being paused) | page | STOPPING → ACTIVE |
-| PUBLISH (the rename) | thread | ACTIVE, STOPPING → PUBLISHED |
-| END (done or failed) | thread | ACTIVE, STOPPING, DROPPING, PUBLISHED → FREE |
-| HALT (the thread stopped its transfer for a pause or a drop) | thread | STOPPING, DROPPING → FREE; ACTIVE → WAIT |
-
-- **STOPPING is a pause:** the transfer ends, held bytes are flushed and the `.part` stays. A tap
-  again is kept in both orders: before the run's end (HALT requeues the episode and the same thread
-  takes it up from the `.part`) and after it (the add finds the slot free).
-- **DROPPING is a cancel that leaves nothing:** the page unlinks the `.part` at once and the thread
-  writes none of its memory, never renames, removes its `.part` and keeps no failure. The only way
-  out is END; a new add of the same episode is queued behind it.
-- **PUBLISHED** is a downloaded episode: no cancel or drop moves it. Delete and Remove Download
-  unlink the file; Unsubscribe keeps it.
-- An episode queued while the thread ends is taken up by that thread; the downloads' timer starts a
-  queue whose thread could not be made.
-
-**Requests** use the firmware CA bundle with verification on, bounded HTTP(S) redirects and
-connection and transfer guards. Missing Wi-Fi, an invalid clock or missing certificates give
-explicit errors. Feed requests have an 8 MiB cap and a 120 s timeout. **Conditional requests use the
-server's Last-Modified, never the device clock.** A 304 preserves episodes; a missing episodes
-file forces an unconditional retry.
-
-**Feed parser:** a streaming RSS parser keeps the 20 newest enclosed items, handles arbitrary chunk
-splits, entities and CDATA, and strips HTML from descriptions. Descriptions, titles, the author and
-the category are entity-decoded a second time (`pf_unent` for the last three), because some feeds
-escape twice (Arte Radio's `s&amp;#x27;empare`, or `&#x27;` inside CDATA). Unknown entities stay
-as written. A refresh rewrites the stored episode titles. The show title is kept after the first
-refresh, except a stored one that, decoded once more and normalized, is the feed's (`pf_title_healed`). Local file
-names keep the old text. Unicode spaces count as white
-space, U+2028 and U+2029 as paragraph breaks, and zero-width characters are dropped. **No Atom.**
-Refresh writes episodes before show metadata and preserves local file names. Cover failures do not
-fail the feed or replace user-supplied artwork. Large JPEG and PNG art is reduced to 192 px with
-bounded-memory decoders; display decoding refuses images over 2.1 million pixels.
-
-**Episode covers** (`pn_ep_cover`, `lpc_ep_cover`): opening an episode uses cached art first. Only
-Apple Podcasts searches for missing art by title and show in the Podcast Region's store.
-Podcast Index and offline visits use the cache alone.
-
-- Match only records with the show's name or feed URL (shows share simple guids like "1"): by guid,
-  then by title (ignoring a leading number like "733. ").
-- `pn_ep_prune` limits the 320 px cache to `PN_EP_KEEP` (200) files named `<key>.jpg` or `<key>.src`.
-  The key combines feed URL and guid. Previews open by row. For repeated guids, the cache uses
-  enclosure URL and title in place of the guid, and the store match uses title and show.
-- Look up once per visit when the job slot is free. Leaving cancels it.
-- A distinct item `itunes:image` sets `i=1` in the episode record. Only then can the show cover
-  stand in during an Apple lookup. New art replaces it in place at rest at the top (`lpc_same_pic`
-  skips duplicates). Compact pages show new art on the next visit. No full-size RSS image is fetched.
-- Nothing is asked while Podcast Discover is off, for a show without a feed address, or for one named by its
-  address (a feed without a title: a private feed's address holds its key; `pn_ep_private`).
-
-## Download safety
-
-The shared rules (`.part`, rename, reserve, Range, If-Range) are in [network](network.md).
-
-- Downloads request the stored enclosure URL, not an expiring redirect URL. Data is flushed in 512
-  KB chunks, then the show's folder is synced on completion.
-- A partial file requests `Range: N-`: 206 appends, 200 restarts, and 416 or a range error restarts
-  once. A 206 whose Content-Range starts elsewhere than N counts as a refused range.
-- **If-Range safety:** within one run, an attempt that came with a strong ETag makes the next
-  attempt's Range carry `If-Range`, so a file that changed on the server comes whole instead of
-  being joined to the old bytes. No record is kept on the card: a `.part` of an earlier run resumes
-  on its size alone.
-- A `text/*`, JSON or XML Content-Type is no episode. The card keeps `NET_RESERVE_KB` (32 MiB) free
-  (`net_room`, as Subsonic does). Bodies over 2 GiB and paths over 240 bytes are refused.
-- Transient failures retry after 10, 20 and 40 s. Certificate, storage and terminal HTTP errors
-  fail at once. A non-empty partial survives errors and cancellation; an empty one is removed.
-- **Pause keeps the `.part`.** There is no automatic new-episode download or persistent retry queue.
-- Active transfers use the stock power timer to prevent standby while allowing screen-off. Visual
-  work stops while dark; status and covers update on the first lit page tick. Stock standby
-  otherwise stops Wi-Fi and CPU.
+- Episodes and book parts play as class `0xf001` (All Songs, as Daily Mix) with copied song records, no library
+  scan. Not folder playback (class 1): stock rebuilds a folder queue at its end, so the Queue page's Clear and row
+  actions would not hold.
+- **Boot resume:** stock's Memory Playback reloads class 1's folder from disk but runs `getAllMusic` for `0xf001`,
+  which never lists spoken audio. Hook 42 `pc_mem_type` ([payload](payload.md)) saves type 1 when the type is
+  `0xf001` and the path is spoken audio, so a resumed track is a folder queue until played from its page.
+- The tag-reader hook supplies show and episode text for podcast paths only. Library queries drop podcast and
+  audiobook paths from music lists, Favourites, Daily Mix, Recently Played and custom Shuffle; Folders and stock
+  history can still contain them.
+- [Audiobooks](audiobooks.md) share the resume ring and speed records, with their own played threshold; a book's
+  speed key never collides with a show's.
+- `pc_note` records positions only while Now Playing, the mini player or the Podcasts page tick: from 30 s;
+  within 30 s of the end or past 95 % is played. Writes are every 30 s, and at once on pause, track change, page
+  actions and backgrounding.
+- A saved position resumes once playback reaches 1..4 s and is abandoned after 15 s. Played episodes restart at
+  zero. Restarting the current episode (`pc_restart`) resumes its place unless it was marked since.
+- **Auto-Delete Played** (`pc_autodel`), at a track change, unlinks the episode left only if all hold: it was heard
+  to the end in this play (a mark from a page never deletes); the switch is on; it is a podcast episode and
+  `PC_DONE`; the card is mounted; its metadata has an enclosure URL (copied files are kept); and it is not Saved.
+  The played mark stays. `pn_files_changed` makes open levels read the card again. `pc_restart` clears the ring key,
+  so a restart never deletes.
+- **Speeds** 1x, 1.25x, 1.5x, 2x per show change RAM and player state without writing stock's PLAYSPEED; music
+  restores the previous mode. A change applies at the next track open; Now Playing's speed button restarts the
+  player so it is heard at once ([Now Playing](lvgl-player.md)).
 
 ## Pins
 
-`PODCAST_PINS` in `tools/pod.py` pins the stock seek and play-speed calls, the speed variable and the
-tag-reader hook. Library query hooks are in [payload](payload.md). Every hook preserves stock
-behaviour outside its matching podcast path or query.
+`PODCAST_PINS` in `tools/pod.py` pins the stock seek and play-speed calls, the speed variable and the tag-reader
+hook. Library query hooks are in [payload](payload.md). Every hook keeps stock behaviour outside its podcast path.
 
 ## Limits
 
-- A recent list is cut at 300 entries, so a show with an archive and more than 300 downloaded old
-  episodes shows the newest 300 of them (the Downloaded page's cap is 300 rows).
-- A feed of more than 2000 items keeps the newest 2000.
-- Auto-Delete Played acts only on what `pc_note` saw: it runs while Now Playing, the mini player or
-  the Podcasts page ticks, so an episode that ends with the screen off may keep a last place before
-  the played threshold and is then neither marked played nor deleted. A deleted episode's row stays
-  in the play queue; going back to it is the missing-file skip ([queue](queue.md) "A missing file
-  while playing"). An open Show level in select mode reloads only after select mode ends.
-- A refresh that adds an item whose file name equals an older archive item's (two items of one day
-  with one title) does not number it "(2)" as the full fetch does.
-- A subscribed show's chart row opens the show's page only; an episode beyond the 20 kept items
-  falls back to the preview.
-- A show set to Oldest First with no archive has its See All row at the end of the list, and
-  nothing fetches the archive automatically; leaving the page, Discover or search cancels the fetch.
-- A chart's country is shown only on its grey line; a failed chart has no Try Again (switch the
-  control or re-enter). Country and storefront names stay English.
-- An episode Apple does not list (a private feed, another store) has no cover of its own, even when its
-  feed names one: those are often 3000 px and progressive, which the decoders refuse.
-- Shows without an Apple id (typed URL, OPML) get no cover from a feed whose image is a
-  progressive JPEG.
+- Auto-Delete Played acts only on what `pc_note` saw: an episode ending with the screen off may be neither marked
+  nor deleted. A deleted episode stays in the queue ([queue](queue-missing.md)). A Show
+  level in select mode reloads only after it ends.
+- A subscribed show's chart row opens the show only; an episode beyond the 20 kept falls back to the preview.
+- A show set to Oldest First with no archive has See All at the list's end, and nothing fetches it automatically;
+  leaving the page, Discover or search cancels the fetch.
+- A chart's country shows only on its grey line; a failed chart has no Try Again. Country names stay English.
+
+Model and cover limits are in [podcasts data](podcasts-data.md#limits).

@@ -1,6 +1,4 @@
 /* Small helpers every page of the payload shares (patch/common.h).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -14,14 +12,14 @@
 
 /* The library scan's folder walk (tools/pod.py SCAN_SITE, docs/modules/payload.md hook 5): stock skips a directory entry when strcmp(name, ".") is 0 (and then ".." and a list of
  * system folders); the call is replaced by `jal m1_scan_dir`, whose delay slot still loads a1 = ".". A hidden folder (a name starting with '.') counts as a match, so
- * /mnt/mmc/.m1plus/ (our cache, covers and downloads) never joins Songs and Albums; anything else is stock's strcmp. (q2-pod's ringnav_scan_dir.) */
+ * /mnt/mmc/.m1plus/ (our cache, covers and downloads) never joins Songs and Albums; anything else is stock's strcmp. */
 __attribute__((noinline)) int m1_scan_dir(const char *name, const char *dot) {
     return name[0] == '.' ? 0 : strcmp(name, dot);
 }
 
 static int m1_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
-/* An artist field's names (docs/modules/artists.md "Separators"). One pass over the field finds each separator the caller's mask allows; the parts are slices of the
+/* An artist field's names (docs/modules/artist-split.md "Separators"). One pass over the field finds each separator the caller's mask allows; the parts are slices of the
  * caller's string (nothing is copied or allocated), trimmed, and a part that is empty or repeats an earlier one (ASCII case folded) is dropped. */
 static const char *const m1_artist_exceptions[] = {
     "AC/DC",        "Simon & Garfunkel",      "Earth, Wind & Fire", "Crosby, Stills, Nash & Young",

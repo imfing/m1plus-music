@@ -1,11 +1,9 @@
-/* M1+ Music Persisted Queue (docs/modules/queue.md "Persisted queue"):
+/* M1+ Music Persisted Queue (docs/modules/queue-restore.md):
  *
  * Keeps the active local play queue and position on the SD card (/mnt/mmc/.m1plus/queue and
  * /mnt/mmc/.m1plus/queue-pos) so custom queues (Play Next / Play After, Queue edits, Clear,
  * Shuffle order, Shuffle Albums / Folders, Daily Mix, Split Artist / Genre, Continue Playing,
  * Podcasts and Audiobooks) survive restarts, Auto-Shutdown, Standby power loss and reboots.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  *
  * Because m1plus-mod already keeps PLAY_QUEUE in exact play order (patch/shuffle.c reorders and
  * edits the deque in place), the snapshot only stores the ordered list of (path, cue_start,
@@ -440,9 +438,7 @@ void qsave_flush(void) {
     qsave_save();
 }
 
-/* ---------------------------------------------------------------------------
- * Boot restore (qsave_restore, hook 51 on memeory_startplayer 0x4e390c)
- */
+/* Boot restore (qsave_restore, hook 51 on memeory_startplayer 0x4e390c) */
 typedef struct {
     void *rec;
     unsigned ord;

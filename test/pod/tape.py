@@ -280,7 +280,6 @@ def dump(m, name):
     m.landscape().convert('RGB').save(os.path.join(OUT, f'tape-emu-{name}.png'))
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 def number_tests(ctx):
     """offsets.inc and tools/tape_art.py say the same."""
     expect = ctx.expect
@@ -374,7 +373,6 @@ def asset_tests(ctx):
     expect(any(sc.tobytes()[i] for i in range(3, 26 * 26 * 4, 4)), 'the pressed screw has ink')
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 # The reference model: the page's picture computed in landscape from the design (docs/modules/tape.md), pixel for pixel, to be equal to what the payload draws into the turned frame.
 _CACHE = {}
 

@@ -1,8 +1,6 @@
 /* The keyboard field inside the stock Tidal > Search bar (patch/tidalkb.c, docs/modules/tidalkb.md): the geometry tools/pod_ui.py add_tidal_keyboard builds into
  * ui/tidal/tidal_serach_page.bin and the payload tells keyboard_attach. All of it is in the bar's own list_item `listitem_ssid` (240 x 38), over the stock edit `search_edit`
  * (15, 0, 210 x 38).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

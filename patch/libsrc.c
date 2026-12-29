@@ -1,8 +1,6 @@
 /* The stock library as a lib_src_t (patch/libsrc.h; docs/modules/subsonic.md "The seam"). Every member wraps the call a page makes today, so a page handed &lib_stock behaves as one handed NULL:
  * list = the stock queries copied (cc_albums, cc_songs, loadLocalClassList / loadAlbumList / loadAlbumdetailList into *pdeq_showlist, cc_copy_list), play = so_play, cover = the cache file
  * the Cover Flow worker makes, seconds = the durations table. Nothing here is a hook or a timer.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -95,9 +93,7 @@ static unsigned ls_gen(const lib_src_t *s) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Row marks
- */
+/* Row marks */
 #define LS_MK_H PA_DSD_H /* both marks sit in a PA_DSD_H high cell: the disc one pixel down */
 #define LS_MK_DSD_X (PA_BADGE_PX + 4) /* the DSD tag's x in the bitmap */
 #define LS_MK_W (LS_MK_DSD_X + PA_DSD_W)

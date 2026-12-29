@@ -1,7 +1,5 @@
 /* M1+ Music text-viewer entries (Release Notes, Custom Wallpaper, Card Script Log/Source).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * UI lives in patch/lvextra_pages.c (lvtext_open).
  */
 #include "offsets.inc"

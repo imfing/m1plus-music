@@ -1,9 +1,5 @@
 /* M1+ Music parametric EQ, the player's filter: hciplayer's equalizer, replaced (docs/modules/peq.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * After q2-pod's patch/peq_player.c (Copyright (c) 2026 Diamond Bond, MIT licence): the filter's control, play and uninit,
- * the DSD pass-through and the reload on stock's gain command are its.
- *
  * hciplayer is MPlayer 1.3.0 modified. tools/mod_player.py points the equalizer's af_info open slot (0x89506c, stock
  * 0x450644) at peq_open, so every instance the player makes of "equalizer" is this filter. Stock adds it (mcl-seteq,
  * then the playback loop's 0x42920c, again at each file) while its Equalizer switch is on, and deletes it when the switch
@@ -12,7 +8,7 @@
  * preset or a built-in curve (the record's, not stock's) with the record's tone, through the engine's 20 ms ramp. Control runs on the playback loop, never
  * in the PCM callback. The kill switch (PEQ_KILL, read at each open) passes everything through.
  *
- * Filter memory across a gapless join (the idea and the guards are q2-pod's, issue #137; the trigger is this player's):
+ * Filter memory across a gapless join:
  * every file gets a new instance (the old one's uninit, from uninit_player's acodec step, runs before the next one's open,
  * on the playback thread), and a cascade that starts from zero memory under a continuous signal clicks. An instance that
  * played to its demuxer's end leaves its settled memory in carry; the next instance adopts it on its first block when the

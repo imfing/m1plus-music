@@ -146,7 +146,6 @@ def addresses():
     return PSYMS['m1plus_home_click'], PSYMS['on_row'], PSYMS['pod_rows_0']
 
 
-# ---------------------------------------------------------------------------
 # The customisable menu (patch/menu.c): the saved list, the sections order, menu_home and menu_extras_items.
 MENU_FILE, MENU_TMP = '/mnt/data/m1plus/home-menu', '/mnt/data/m1plus/home-menu.tmp'
 SECTIONS_FILE = '/mnt/data/m1plus/home-sections'
@@ -494,7 +493,7 @@ def settings_tests(ctx):
 
 
 def assplit_tests(ctx, on_row, genres=False):
-    """Settings > Library > Split Artists and Split Genres (docs/modules/settings.md, artists.md "Split index" and "Split Genres"): the Library row (a value, On or Off) opens the page; its switch and its
+    """Settings > Library > Split Artists and Split Genres (docs/modules/settings.md, artist-split.md "Split index" and "Split Genres"): the Library row (a value, On or Off) opens the page; its switch and its
     separator switches (ten for Artists, the five punctuation ones for Genres: a mask bit outside them is dropped) write /mnt/data/m1plus/library-artist-split (library-genre-split) atomically ("m<mask>" on, "o<mask>" off, the mask kept); a failed save
     changes nothing. Artists default to semicolon, slash, ampersand and feat. (0x17), Genres to the semicolon alone (1)."""
     expect, P = ctx.expect, pod_pages

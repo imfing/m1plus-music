@@ -43,7 +43,7 @@ WHITE, GREY, SEC, DIMT, REDISH = (255,) * 3, (0xAA,) * 3, (0xB8,) * 3, (0xA6,) *
 FOLD = (0x22, 0x22, 0x22)
 CJK = '⺀-鿿＀-￯“”'      # characters that may break anywhere: CJK, fullwidth forms, curly quotes
 
-# ------------------------------------------------------------------ drawing helpers
+# drawing helpers
 
 
 NO_START, NO_END = '，。、！？；：）”》」』…,.!?;:)', '“‘（《「『('
@@ -125,7 +125,7 @@ def wrap(s, text, px, room, max_lines, tail=0):
     return lines[:max_lines - 1] + [PS.fit(s, rest, px, room - tail)], True
 
 
-# ------------------------------------------------------------------ covers
+# covers
 
 
 def grad(size, c0, c1):
@@ -222,7 +222,7 @@ def cover_img(sh, size, r):
     return PI.rounded(sh.cover.resize((size, size), Image.LANCZOS).convert('RGBA'), r)
 
 
-# ------------------------------------------------------------------ page chrome
+# page chrome
 
 
 def bg_rgb(tone, y):
@@ -314,7 +314,7 @@ def cell_rows(e):
     return [first, ('pc_ic_undo', 'Mark as Unplayed', '', WHITE) if e['played'] else ('pc_ic_check', 'Mark as Played', '', WHITE)]
 
 
-# ------------------------------------------------------------------ the Show page
+# the Show page
 
 ZH = {'Latest Episode': '最新一集', 'Episodes': '单集'}
 DESCS = {'allin': 'Chamath, Jason, Sacks and Friedberg are the besties: four friends with a show about the markets, tech, politics and everything in between, every week.',
@@ -473,7 +473,7 @@ def combos(s, sh):
     return sheet
 
 
-# ------------------------------------------------------------------ the Shows page
+# the Shows page
 
 
 def build_shows(s, shows, shelf_n, dl, refreshing):
@@ -611,7 +611,7 @@ def search_sheet(s, shows, path):
     assemble(frames, 4, path)
 
 
-# ------------------------------------------------------------------ the episode page : the layout is tools/pod_show.py detail_layout
+# the episode page : the layout is tools/pod_show.py detail_layout
 
 NOTE_EN = '\n'.join([
     "Chamath, Jason, Sacks and Friedberg break down the week's biggest stories: the market's reaction to the Fed, what the next move means for tech valuations, and why the shutdown is dragging on.",
@@ -763,7 +763,7 @@ def subs_sheet(s, shows, path):
     assemble(frames, 3, path)
 
 
-# ------------------------------------------------------------------ the Downloads page: patch/podcasts.c pg_paint_dls; the layout is tools/pod_show.py downloads_layout
+# the Downloads page: patch/podcasts.c pg_paint_dls; the layout is tools/pod_show.py downloads_layout
 
 def downloads_page(s, ip, dl, scroll=0, marked=None, line='7 episodes · 217 MB · 18 GB free', empty=False):
     """The Downloads page as patch/podcasts.c paints it (docs/modules/podcasts.md "The Downloaded page"): the storage line (15 px grey), the In Progress header and rows, PP_SEC_GAP, the Downloaded header and rows

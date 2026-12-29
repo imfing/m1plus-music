@@ -1,6 +1,4 @@
-/* The scrolling of the lists drawn by LVGL (docs/modules/lvgl.md "Scrolling"), and the log of the last gestures.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
+/* The scrolling of the lists drawn by LVGL (docs/modules/lvgl.md), and the log of the last gestures.
  *
  * LVGL's fling moves by frames and its speed at the release is a sum of the last moves, so a list jumps ahead as the
  * finger leaves and coasts by the frame rate. Here it goes by the clock: the finger's speed by its samples' own times
@@ -92,9 +90,7 @@ int lvu_gestures(char *line, unsigned size, int part) {
                        gesture[i].finger, gesture[i].v, gesture[i].y, gesture[i].off, gesture[i].end);
 }
 
-/* ---------------------------------------------------------------------------
- * The motion.
- */
+/* The motion. */
 static void place(lvu_scroll *s) {
     int off = (int)(s->pos < 0 ? s->pos - 0.5f : s->pos + 0.5f);
     if (off != s->off) s->off = off, s->moved_at = lvu_host.now_ms();

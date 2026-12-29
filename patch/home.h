@@ -1,6 +1,6 @@
 /* M1+ Music as Home: the crash guard and the launcher toggle (patch/home.c, docs/architecture.md).
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). The crash marker follows q2-pod's: a file
+ * The crash marker is a file
  * written and fsynced before a risky first step and removed after the step has proven itself.
  */
 #pragma once
@@ -11,7 +11,7 @@
 #define KILL_SD "/mnt/mmc/m1plus-off" /* the long-standing kill switch (SD, may be unmounted at boot) */
 #define KILL_DATA "/mnt/data/m1plus-off" /* the same, in flash (stages with the guard) */
 #define MB_BLUR_OFF \
-    "/mnt/mmc/m1plus-noblur" /* the mini player bar's backdrop blur (patch/minibar.c, experimental) is off while this exists on the card */
+    "/mnt/mmc/m1plus-noblur" /* the lock bar's backdrop blur (patch/minibar.c, experimental) is off while this exists on the card */
 #define MARKER "/mnt/data/m1plus-run" /* exists from "boot attempt armed" until it has proven itself */
 #define BAD_NOTE "/mnt/data/m1plus-bad" /* written when a marker was found at boot */
 #define START_FILE "/mnt/data/m1plus-start" /* "1" = start in M1+ Music (default when missing), "0" = Shanling */
@@ -44,7 +44,7 @@
 #define VOLKEYS_FILE \
     "/mnt/data/m1plus/coverflow-volume-keys" /* "1" = the volume keys step Cover Flow, anything else or missing off (the default) */
 #define CFSTART_FILE \
-    "/mnt/data/m1plus/coverflow-start" /* where Cover Flow opens: "1" the album last centred, "2" the first album, anything else or missing the playing album (the default); docs/modules/coverflow.md "Start At" */
+    "/mnt/data/m1plus/coverflow-start" /* where Cover Flow opens: "1" the album last centred, "2" the first album, anything else or missing the playing album (the default); docs/modules/coverflow.md */
 #define CFBAR_FILE \
     "/mnt/data/m1plus/coverflow-slider" /* "0" = the main Cover Flow page has no row of ticks, anything else or missing it has (the default); docs/modules/coverflow.md "Scrubber" */
 #define OLD_ORDER_FILE \
@@ -56,15 +56,15 @@
 #define LYRSIZE_FILE \
     "/mnt/data/m1plus/nowplaying-lyrics-size" /* the lyrics page's text size: "0" Small (22 px), "1" Medium (26), "2" Large (30; also a missing or invalid file); docs/modules/lyrics.md "Text size" */
 #define NPPOS_FILE \
-    "/mnt/data/m1plus/nowplaying-position" /* Center Info, between Now Playing's times: "1" the queue position (5/10), "2" the audio quality, anything else or missing off (the default); docs/modules/nowplaying.md */
+    "/mnt/data/m1plus/nowplaying-position" /* Center Info, between Now Playing's times: "1" the queue position (5/10), "2" the audio quality, anything else or missing off (the default); docs/modules/lvgl-player.md */
 #define NPSHRINK_FILE \
-    "/mnt/data/m1plus/nowplaying-shrink" /* "0" = the Now Playing cover stays full size while paused, anything else or missing: it shrinks (a spring; the default); docs/modules/nowplaying.md */
+    "/mnt/data/m1plus/nowplaying-shrink" /* "0" = the Now Playing cover stays full size while paused, anything else or missing: it shrinks (a spring; the default); docs/modules/lvgl-player.md */
 #define NPBAR_FILE \
-    "/mnt/data/m1plus/nowplaying-bar" /* "1" = Now Playing has the status bar, anything else or missing: its strip is the page's (the default); docs/modules/nowplaying.md "Status bar" */
+    "/mnt/data/m1plus/nowplaying-bar" /* "1" = Now Playing has the status bar, anything else or missing: its strip is the page's (the default); docs/modules/lvgl-player.md "Status bar" */
 #define NPAWAKE_FILE \
     "/mnt/data/m1plus/nowplaying-awake" /* "1" = keep the screen on while playing in a display mode (Album Cover, Cassette, Vinyl, Lyrics, VU Meter), anything else or missing off (the default); docs/modules/bigcover.md */
 #define NPTIP_FILE \
-    "/mnt/data/m1plus/nowplaying-tip" /* one digit, the Now Playing close tip's state: missing, invalid or "0" = the tip is still to be shown, any other digit = shown (np_tip_poll writes "1"); docs/modules/nowplaying.md "Close tip" */
+    "/mnt/data/m1plus/nowplaying-tip" /* one digit, the Now Playing close tip's state: missing, invalid or "0" = the tip is still to be shown, any other digit = shown (np_tip_poll writes "1"); docs/modules/lvgl-player.md "Close tip" */
 #define SWAPKEYS_FILE \
     "/mnt/data/m1plus/buttons-swap" /* "1" = the previous and next buttons are swapped, anything else or missing off (the default); docs/modules/keyspower.md */
 #define SEEKKEYS_FILE \
@@ -196,10 +196,10 @@ extern int home_toggle(void); /* flip it; the new state, or -1 when it could not
 extern int home_restore(void);
 extern void home_restore_failed(int restored);
 
-/* patch/minibar.c: the mini player bar of the Home instance of the menu (called by home_menu_opened) */
+/* patch/minibar.c: the mini player of Home (started by lvhome_open) */
 extern void minibar_start(void *win);
 
-/* patch/recent.c: the Recently Played shelf of the Home instance of the menu (recent_start, called by home_menu_opened) and the albums it shows */
+/* patch/recent.c: the Recently Played shelf of Home (started by lvhome_open) and the albums it shows */
 extern void recent_start(void *win);
 extern int recent_note(
     void *track); /* the track the player is on: record its album; 1 when the list changed (cheap when it did not) */
@@ -208,20 +208,19 @@ extern int recent_rekey(void *albums,
                                                          scan); rows (SH_TILES) gets the shelf's albums' indices, the count returned */
 extern void recent_refresh(void); /* the list changed under a live shelf (the mini bar's tick): show it */
 extern int recent_setting(void); /* the Settings > Home Screen switch: 1 on (the default) */
-/* patch/lspage.c: the Listening Stats card of the Home instance of the menu (called by home_menu_opened) and its setting, the Listening Stats row of Settings > Home Screen > Sections (LSHOME_FILE, patch/menu.c) */
+/* patch/lspage.c: the Listening Stats card of Home (started by lvhome_open) and its setting, the Listening Stats row of Settings > Home Screen > Sections (LSHOME_FILE, patch/menu.c) */
 extern void lshome_start(void *win);
 extern int lshome_setting(void);
 extern int lshome_toggle(void);
 extern int pod_open_listens(
     void); /* patch/m1plus.c: open_page(POD_LISTENS_PAGE), Listening Stats (on Week, this week); 0 once its window is up */
 
-extern void
-pins_start(void *win); /* patch/pins.c: the Home pins of the Home instance of the menu (called by home_menu_opened) */
+extern void pins_start(void *win); /* patch/pins.c: the Home pins (started by lvhome_open) */
 
-/* patch/dailymix.c: the Daily Mix card of the Home instance of the menu (dailymix_start, called by home_menu_opened) and its Settings > Home Screen rows */
+/* patch/dailymix.c: the Daily Mix card of Home (started by lvhome_open) and its Settings > Home Screen rows */
 extern void dailymix_start(void *win);
 
-/* patch/homecover.c: the background cover build and its progress line on the Home instance of the menu (called by home_menu_opened) */
+/* patch/homecover.c: the background cover build and its progress line on Home (started by lvhome_open) */
 extern void homecover_start(void *win);
 extern void homecover_stamp_drop(
     int mask); /* the cache stamp forgets the covers (1) and / or the track lengths (2): Home's next open shows the waiting pill */

@@ -1,14 +1,12 @@
-/* M1+ Music Podcasts on the network: import, refresh one show or all (docs/modules/podcasts.md "Feeds").
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
+/* M1+ Music Podcasts on the network: import, refresh one show or all (docs/modules/podcasts.md).
  *
  * See patch/pcnet.h. One detached worker thread per job: for each show it reads the show file's feed url, streams the feed through libcurl into the push parser (patch/pcfeed.c;
  * verification ON with the CA bundle on the card, redirects followed, gzip accepted, time-outs and a size cap on every request), then writes .episodes and .show atomically (a temp file,
  * fsync, rename) and records the result. The thread touches no widget and calls no stock function; the status record is plain words the page reads on its own timer (a store barrier
  * before the generation counter moves). Only demo's own imports are used (libcurl's easy interface, pthread_create / pthread_detach, open / write / fsync / rename / access).
  *
- * Episode downloads (pn_dl_*, "Downloads" below) run on a thread of their own, one episode at a time, beside whatever job runs (pcnet.h "Two lanes"). The download policy follows q2-podcasts (MIT licence,
- * github.com/m-d-e-v/q2-podcasts): chunked writes, Range resume, stall limit, retries after 10, 20 and 40 s, a 32 MB free-space margin. The code is our own.
+ * Episode downloads (pn_dl_*, "Downloads" below) run on a thread of their own, one episode at a time, beside whatever job runs (pcnet.h "Two lanes"). The download policy:
+ * chunked writes, Range resume, stall limit, retries after 10, 20 and 40 s, a 32 MB free-space margin.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -229,13 +227,9 @@ int pn_guard(void) {
     return PN_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * Files
- */
+/* Files */
 
-/* ---------------------------------------------------------------------------
- * The request
- */
+/* The request */
 struct fx {
     pf_parser_t *p;
     unsigned long long total;
@@ -408,9 +402,7 @@ static int pn_fetch(const char *url, pf_parser_t *p, long since, unsigned *modif
     return pn_rc(rc, http);
 }
 
-/* ---------------------------------------------------------------------------
- * The cover picture (docs/modules/podcasts.md "Network and feeds")
- */
+/* The cover picture (docs/modules/podcasts-data.md "Network and feeds") */
 /* The write callback of a request whose body is a file with a size limit (user: a net_file_t, patch/netfile.h): a byte over the limit or a failed write stops the transfer. */
 static unsigned pn_fwrite(char *d, unsigned size, unsigned nmemb, void *user) {
     return net_file_write(user, d, size * nmemb);
@@ -492,7 +484,7 @@ static void pn_cover(const char *dir, const char *url) {
     if (ok) pn_bump();
 }
 
-/* The show's .notes (the kept items' long descriptions, docs/modules/podcasts.md "Files and model"), written before .episodes so that a new .episodes has its notes; a failure is not the refresh's (the page falls back to x=). */
+/* The show's .notes (the kept items' long descriptions, docs/modules/podcasts-data.md "Files and model"), written before .episodes so that a new .episodes has its notes; a failure is not the refresh's (the page falls back to x=). */
 static void pn_notes(const char *dir, const pf_parser_t *p) {
     char file[PN_PATH], tmp[PN_PATH];
     if (pn_join(file, sizeof file, dir, ".notes", (const char *)0) &&
@@ -547,9 +539,7 @@ static void pn_arch_merge(const char *dir, const char *eps, unsigned n) {
     free(old);
 }
 
-/* ---------------------------------------------------------------------------
- * One show
- */
+/* One show */
 /* checked= is the job's start, one time for all of its shows: Last Refreshed does not sort them by their turn. */
 static void pn_refresh_one(const struct pn_job *j, const char *dir) {
     char path[PN_PATH], file[PN_PATH];
@@ -727,14 +717,12 @@ int pn_refresh(const char *root, const pc_show_t *shows, const int *idx, int n) 
     return PN_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * Downloads (docs/modules/podcasts.md "Downloads")
+/* Downloads (docs/modules/podcasts.md)
  *
- * The policy follows q2-podcasts (MIT licence, github.com/m-d-e-v/q2-podcasts: internal/library/download.go and contrib/shanlingq2/README): one episode at a time; the data is gathered
+ * One episode at a time; the data is gathered
  * in 512 KB chunks and each chunk is written with open, write, fsync, close, so the card is rarely held busy; a break resumes with an HTTP Range request (a 200 answer starts the file
  * again); 60 s without a byte is a stall; a network failure is retried after 10, 20 and 40 s, while a 404, a web page instead of audio and a full card fail at once; the card keeps
- * 32 MB free (checked before the download and before every chunk); the finished file is renamed into the show folder. The code is our own, over demo's libcurl.
- */
+ * 32 MB free (checked before the download and before every chunk); the finished file is renamed into the show folder. All over demo's libcurl. */
 static void pn_folder(const char *url, char *out, unsigned size, char *host, unsigned hsize);
 unsigned pn_dl_key(const char *dir, const char *file) {
     char path[PC_FILE * 2 + 2];
@@ -1212,13 +1200,11 @@ unsigned pn_dl_listed(int n, char *dir, char *file, int *code) {
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * Search (docs/modules/podcasts.md "Search")
+/* Search (docs/modules/podcasts.md "Search")
  *
  * One worker job under the same rule as a refresh: one job thread at a time. The query (the store's JSON, at most PN_JSON_CAP bytes, taken apart by pj_results into pn.sres), then the
  * artwork of each result one by one into PN_SEARCH_DIR; or a preview: the lookup of an Apple Podcasts id when there is one, the feed through the push parser (held in pn.prev for the page), its
- * picture shrunk to PN_PREVIEW_COVER. The thread touches no widget; the page reads the record on its own timer.
- */
+ * picture shrunk to PN_PREVIEW_COVER. The thread touches no widget; the page reads the record on its own timer. */
 static int pn_ci(unsigned c) { return c >= 'A' && c <= 'Z' ? (int)(c + 32) : (int)c; }
 
 /* s starts with the lower-case prefix, in any case. */
@@ -2799,9 +2785,7 @@ done:
     return PN_OK;
 }
 
-/* ---------------------------------------------------------------------------
- * Import
- */
+/* Import */
 static int pn_ws(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
 /* The folder name of a new subscription: the host (letters, digits, dot and dash), a dash and the url's hash in hex. */
@@ -3024,14 +3008,12 @@ int pn_unsubscribe_show(const char *root, const pc_show_t *s) {
     return 2;
 }
 
-/* ---------------------------------------------------------------------------
- * Software Update (patch/update.c is the page; docs/modules/update.md)
+/* Software Update (patch/update.c is the page; docs/modules/update.md)
  *
  * Two jobs of the one worker slot (PN_KIND_UPDATE). The check asks GitHub where /releases/latest goes and reads the tag from that address: the answer is not followed and nothing else is read. The download fetches
  * that tag's update.bin (/releases/download/<tag>/update.bin, never "latest": the file is the version the page showed) into /mnt/mmc/update.bin.part, checks that the package says it is that version, and only
  * then renames it over update.bin. A failure removes the .part and leaves the card's update.bin as it was. Every request keeps verification on; the addresses, the verdict and https-only come from
- * patch/upver.c (GitHub, or the development channel).
- */
+ * patch/upver.c (GitHub, or the development channel). */
 
 static unsigned pn_unull(char *d, unsigned size, unsigned nmemb, void *user) {
     (void)d, (void)user;
@@ -3249,11 +3231,9 @@ int pn_up_result(void) { return pn.ures; }
 const char *pn_up_tag(void) { return pn.ures ? (const char *)pn.utag : ""; }
 unsigned pn_up_pct(void) { return pn.part >= 1000 ? 100 : pn.part / 10; }
 
-/* ---------------------------------------------------------------------------
- * AutoEq (docs/modules/peq.md "AutoEq download"): the index of the project's results, and one headphone's ParametricEQ.txt. Two modes of one worker in the job slot, the update's way: written to a part file under
+/* AutoEq (docs/modules/peq.md "AutoEq download"): the index of the project's results, and one headphone's ParametricEQ.txt. Two modes of one worker in the job slot, the update's way: written to a part file under
  * PN_EQ_DIR, checked, and only then made the file the page reads (the list renamed over index.md here; a preset left at PN_EQ_PRESET for the page to parse and move into the card's EQ folder). Every request keeps verification on
- * and allows https only.
- */
+ * and allows https only. */
 static const char PN_EQ_HEAD[] = "# Index";
 struct ex { /* the write callback's data */
     int fd, werr, capped, bad, check;
@@ -3406,13 +3386,11 @@ void pn_eq_reset(void) {
     if (!pn.busy) pn.estate = PN_E_IDLE, pn.ecode = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * All episodes (docs/modules/podcasts.md "All episodes")
+/* All episodes (docs/modules/podcasts.md "All episodes")
  *
  * One job of the worker slot (PN_KIND_ARCH): the show's feed is fetched again and every enclosed item (at most PC_ARCH_MAX, PC_ARCH_BYTES) is written as a line of the show's .archive, in the .episodes format, as the parser
  * reads it (pf_set_sink: nothing is held; the sink writes). An item whose guid the show's .episodes has takes that line's file name and description, so a downloaded episode keeps its file; the others are named as a refresh names them
- * (pf_item_file, a number when two of one day have one title: the names are looked up by their hash). The text goes to .archive.tmp and replaces .archive at the end (m1_commit); a failed or cancelled job leaves none.
- */
+ * (pf_item_file, a number when two of one day have one title: the names are looked up by their hash). The text goes to .archive.tmp and replaces .archive at the end (m1_commit); a failed or cancelled job leaves none. */
 #define PN_ARCH_CAP 33554432u /* a feed this large (decoded) is parsed up to here and cut */
 #define PN_ARCH_OUT 16384
 #define PN_ARCH_TRIES 3 /* requests for the feed before its error shows (as the charts) */
@@ -3618,9 +3596,7 @@ void pn_arch_reset(void) {
     if (!pn.busy) pn.arstate = PN_AR_IDLE, pn.arcode = 0;
 }
 
-/* ---------------------------------------------------------------------------
- * For the other sources of the job slot and of the download policy (patch/pcnetw.h: the LibriVox catalog, patch/bknet.c, and book download, patch/bkdl.c)
- */
+/* For the other sources of the job slot and of the download policy (patch/pcnetw.h: the LibriVox catalog, patch/bknet.c, and book download, patch/bkdl.c) */
 int pnw_busy(void) { return pn.busy; }
 int pnw_spawn(void *(*fn)(void *), int kind) { return pn_spawn(fn, kind); }
 int pnw_cancelled(void) { return pn.cancel; }

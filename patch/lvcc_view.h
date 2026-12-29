@@ -1,8 +1,6 @@
 /* LVGL Control Center view interface (docs/modules/pulldown.md, docs/modules/lvgl.md):
  *   Shared pure-C contract between stock side (patch/lvcc.c) and LVGL side (patch/lvgl/lvcc.c).
- *   Includes NO stock headers and NO LVGL headers.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *   Includes NO stock headers and NO LVGL headers. */
 #pragma once
 #include "lvpage.h"
 

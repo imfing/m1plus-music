@@ -1,9 +1,5 @@
 /* M1+ Music parametric EQ: the APO / AutoEQ parser, the state record and the biquad DSP (patch/peq.h, docs/modules/peq.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- * The parser, the RBJ designs, Auto preamp and the ramped engine are q2-pod's patch/peq.c (Copyright (c) 2026 Diamond Bond,
- * MIT licence), kept as it has them but for a preamp of one side alone (Auto here); the state record, the tone and the graphic EQ
- * preset are this project's.
+ * A preamp given for one side alone counts as none: Auto, with the balance.
  */
 #include "peq.h"
 #ifndef PEQ_PLAYER

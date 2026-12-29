@@ -94,7 +94,7 @@ def base_key(zip_sha, *modules):
 def step_key(prev, module, args):
     return H('step', prev, code_sha(module), json.dumps(args), data_sha(module in PATCH_STEPS), versions())
 
-# ---------------------------------------------------------------- trees and deltas
+# trees and deltas
 def snap(root):
     """rel path -> (kind, size/target, ctime_ns, mode, inode) of every file and symlink under root, and
     ('d', ...) for every real directory (so a step that removes one is seen)."""

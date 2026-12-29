@@ -1,7 +1,5 @@
 /* The rules of a file download (patch/netfile.c): the headers of a resumed file, the room on the card, a file with a size limit, the rename into place. Podcasts (patch/pcnet.c), Subsonic
  * (patch/sbnet.c) and the update package use them from their own callbacks; the request itself is patch/net.h's. docs/modules/network.md.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

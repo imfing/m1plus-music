@@ -189,7 +189,7 @@ def run(ctx):
     expect = ctx.expect
     raw = os.path.join(WORK, 'rootfs', 'release/assets/default/raw')
 
-    # ------------------------------------------------------------------ constants: patch/offsets.inc and tools/pod_ui.py agree
+    # constants: patch/offsets.inc and tools/pod_ui.py agree
     pairs = {'MB_X': pod_ui.MB_X, 'MB_Y': pod_ui.MB_Y, 'MB_W': pod_ui.MB_W, 'MB_H': pod_ui.MB_H, 'MB_R': pod_ui.MB_R, 'MB_GAP': pod_ui.MB_GAP,
              'MB_PAD': pod_ui.MB_PAD, 'MB_ART': pod_ui.MB_ART, 'MB_ART_X': pod_ui.MB_ART_X, 'MB_ART_Y': pod_ui.MB_ART_Y,
              'MB_ART_R': pod_ui.MB_ART_R, 'MB_TEXT_X': pod_ui.MB_TEXT_X, 'MB_TEXT_W': pod_ui.MB_TEXT_W, 'MB_TITLE_Y': pod_ui.MB_TITLE_Y,
@@ -211,7 +211,7 @@ def run(ctx):
            f'glyph centres {c_next - c_play:.0f} px apart (0.92 h), the next centre {O["MB_W"] - c_next:.0f} px from the right end (0.62 h), the text 10 px (0.18 h) right of the cover')
     expect(O['MB_TITLE_Y'] + O['MB_TITLE_H'] <= O['MB_ARTIST_Y'] and O['MB_ARTIST_Y'] + O['MB_ARTIST_H'] <= O['MB_H'], 'title over artist, inside the pill')
 
-    # ------------------------------------------------------------------ glass & glyph images
+    # glass & glyph images
     from PIL import Image
     dim = lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
     gl = {n: Image.open(os.path.join(raw, 'images/xx', n + '.png')).convert('RGBA') for n in ('mb_glass', 'mb_glass_down')}
@@ -255,7 +255,7 @@ def run(ctx):
     down = [ink(n + '_down')[0] for n in ('mb_play', 'mb_pause', 'mb_next')]
     expect(white and all(max(d.getchannel('A').getdata()) in range(135, 145) for d in down), 'bare white glyphs (no disc), pressed = 55 % alpha')
 
-    # ------------------------------------------------------------------ start: headless, nothing runs in Home's first paint
+    # start: headless, nothing runs in Home's first paint
     m = BM(); calls = m.start()
     expect(set(c[0] for c in calls) <= {'widget_on', 'timer_add'}, f'headless start only registers window events and arms the timer ({sorted(set(c[0] for c in calls))})')
     ons = [(c[1], c[2], c[3]) for c in calls if c[0] == 'widget_on']
@@ -265,7 +265,7 @@ def run(ctx):
     expect(not [c for c in calls if c[0] in ('widget_lookup', 'bitmap_create_ex', 'mclGetPlayPos', 'calloc')],
            'start looks up, decodes and reads the player nothing')
 
-    # ------------------------------------------------------------------ lvhome_open starts the bar on m1plus_lvgl
+    # lvhome_open starts the bar on m1plus_lvgl
     HOME_WIN = 0x23000000
     def home_machine():
         m = BM()
@@ -288,7 +288,7 @@ def run(ctx):
            and ('widget_on', m.window, EVT_DESTROY, PSYMS['mb_on_destroy'], m.window) in m.calls,
            'LVGL Home starts the bar: the short one-shot is armed, nothing is shown yet')
 
-    # ------------------------------------------------------------------ nothing queued: model stays hidden
+    # nothing queued: model stays hidden
     m = BM(); m.start(); m.timers = []; m.play_pos = -1
     m.first()
     expect(m.timers == [(PSYMS['mb_tick'], O['MB_TICK_MS'])], 'the one-shot arms the repeating tick')
@@ -301,7 +301,7 @@ def run(ctx):
     m = BM(); m.play_pos = 5; m.track(); m.play_pos = 5; m.start(); m.first()
     expect(m.home_model()['bar'] == 0, 'a position past the queue: nothing shown')
 
-    # ------------------------------------------------------------------ a track is queued: model up, labels and cover ready
+    # a track is queued: model up, labels and cover ready
     m = BM(); m.placeholder(); m.status = 2
     m.track(title='Blue in Green', artist='Miles Davis', album='Kind of Blue')
     key = m.cover('Miles Davis', 'Kind of Blue', rgb=(200, 40, 40))
@@ -360,7 +360,7 @@ def run(ctx):
     m.calls = []; m.tick()
     expect(m.words_set() == [('x.flac', '')] and (m.home_model()['title'], m.home_model()['artist']) == ('x.flac', ''), f'no tag title: the file name; no artist: empty ({m.words_set()})')
 
-    # ------------------------------------------------------------------ the /tmp picture of a track without a cache file
+    # the /tmp picture of a track without a cache file
     m = BM(); m.placeholder(); m.status = 2
     m.track(title='Live', artist='', album='')
     m.tmp_cover(rgb=(40, 40, 200))
@@ -395,7 +395,7 @@ def run(ctx):
     m.start(); m.first(); b, w_, h_, px = m.pixels()
     expect(struct.unpack_from('<I', px, 4 * (S // 2 * S + S // 2))[0] == O['MB_GREY'], 'no placeholder image: flat grey')
 
-    # ------------------------------------------------------------------ a server track: the server's cover (the one Now Playing draws), never the library's album of the same name
+    # a server track: the server's cover (the one Now Playing draws), never the library's album of the same name
     SBC = '/mnt/mmc/.m1plus/subsonic/covers/0123abcd-168.jpg'
     def server_bar(path, cover, local_album=True, tmp=False):
         mm = BM(); mm.placeholder(); mm.status = 2
@@ -433,7 +433,7 @@ def run(ctx):
     m = server_bar('/mnt/mmc/Music/1.flac', (1, SBC)); m.sbtrack.clear(); m.start(); m.first()
     expect(centre_rgb(m) == (200, 40, 40), 'a local track: the album\'s cache file as before')
 
-    # ------------------------------------------------------------------ nothing queued again: the bar goes
+    # nothing queued again: the bar goes
     m = BM(); m.placeholder(); m.status = 2; m.track(); m.cover()
     m.start(); m.first()
     m.play_pos = -1; m.calls = []; m.tick()
@@ -443,7 +443,7 @@ def run(ctx):
     m.track(); m.calls = []; m.tick()
     expect(m.home_model()['bar'] == 1 and m.words_set(), 'a track again: the bar is back, labelled anew')
 
-    # ------------------------------------------------------------------ the timer's lifecycle
+    # the timer's lifecycle
     m = BM(); m.status = 2; m.track(); m.start(); m.first()
     m.timers = []; m.calls = []
     m.fire(EVT_BG)
@@ -489,7 +489,7 @@ def run(ctx):
     m = BM(); m.track(); m.start(); m.fire(EVT_BG); m.timers = []; m.first()
     expect(not m.timers, 'a late one-shot after to-background arms nothing')
 
-    # ------------------------------------------------------------------ the Home callbacks call the stock player functions
+    # the Home callbacks call the stock player functions
     m = BM(); m.placeholder(); m.status = 3; m.track(); m.cover(); m.start(); m.first()
     expect(m.home_model()['playing'] == 0, 'paused: playing is 0')
     m.calls = []; m.home_play()
@@ -506,7 +506,7 @@ def run(ctx):
     expect(m.names() == ['on_backtoplayer_onclick'], 'minibar_home_card opens Now Playing as the menu row does')
     expect(O['COVER_SRC_BUSY'] == 1, 'sanity')
 
-    # ------------------------------------------------------------------ the radio owns the output: the bar shows the station (patch/minibar.c mb_radio)
+    # the radio owns the output: the bar shows the station (patch/minibar.c mb_radio)
     ST_ = dict(IDLE=0, CONNECTING=1, PLAYING=2, ERROR=3, STOPPED=4, PAUSED=5)
     STAT = '#EXTM3U\n#M1+:Germany\tMP3\t128\thttp://logo.example/a.png\n#EXTINF:-1,Alpha FM\nhttp://one.example/a\n#EXTINF:-1,Beta\nhttp://two.example/b\n'
     def radio(m, st, at=0, err='', text=STAT, own=1):
@@ -600,7 +600,7 @@ def run(ctx):
     m = started(); radio(m, ST_['ERROR'], err='x'); m.status = 1; m.hs = 0; m.tick(); m.calls = []; m.home_card()
     expect('lvplay_open_radio' in m.names() and ('window_open', 'm1plus_lvgl') in m.calls, 'also in Error (stock\'s entry hook only takes a running station)')
 
-    # ------------------------------------------------------------------ every failure leaves the bar cleanly inactive
+    # every failure leaves the bar cleanly inactive
     m = BM(); m.track(); m.start(win=0)
     expect(not m.timers and m.home_model()['bar'] == 0, 'null window: no timer, no bar')
     for ev in (EVT_DESTROY, EVT_BG, EVT_FG):
@@ -624,7 +624,7 @@ def run(ctx):
     m.calls = []; m.call(PSYMS['mb_on_destroy'], a0=WIN, a1=0)
     expect(not m.calls, 'the earlier window\'s late destroy leaves the new one alone')
 
-    # ------------------------------------------------------------------ the shared backdrop blur (mb_blur_*, used by lock screen; tools/pod_blur.py is the model)
+    # the shared backdrop blur (mb_blur_*, used by lock screen; tools/pod_blur.py is the model)
     import random, pod_blur
     FBW, FBH, OX, OY = 320, 480, O['MB_X'], 30 + O['MB_Y']     # the screen, and the pill's place on it (the window is under the 30 px system bar)
     MW, MH = O['MB_W'], O['MB_H']

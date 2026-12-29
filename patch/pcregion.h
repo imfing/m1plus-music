@@ -1,6 +1,4 @@
 /* Podcast Region (patch/pcregion.c, docs/modules/podcasts.md "Region"): the Apple Podcasts storefront the directory search and the Discover charts use.
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

@@ -5,8 +5,6 @@
  *   - LVC_CUST_PLCOV  : Playlist Cover 3x2 rounded thumbnail picker
  *   - LVC_CUST_LOCKWP : Lock Screen Wallpaper 3-column portrait thumbnail picker
  *   - LVC_CUST_SONGHEAD : Get Info's cover, title, artist and album
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). Uses LVGL (https://github.com/lvgl/lvgl, MIT, Copyright (c) LVGL Kft).
  */
 #include "lvcore.h"
 
@@ -60,9 +58,7 @@ static void vce_put_img_buf(lv_layer_t *l, int x, int y, int w, int h, const uns
     lvu_put_image(l, d, x, y, 256, 255);
 }
 
-/* ---------------------------------------------------------------------------
- * 1. LVC_CUST_BHSUM: Battery History "Since Last Charge" summary card
- */
+/* 1. LVC_CUST_BHSUM: Battery History "Since Last Charge" summary card */
 static void vce_bhsum_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
     const lvc_bhsum_data *d = (const lvc_bhsum_data *)it->extra;
     int pad = 14, bw = w - 2 * pad, bx = x + pad, by = y + 76, bh = 10, br = 5;
@@ -135,9 +131,7 @@ static void vce_bhsum_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_
     }
 }
 
-/* ---------------------------------------------------------------------------
- * 2. LVC_CUST_BHLVL: Battery History 48-bar level chart
- */
+/* 2. LVC_CUST_BHLVL: Battery History 48-bar level chart */
 static void vce_bhlvl_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
     const lvc_bhlvl_data *d = (const lvc_bhlvl_data *)it->extra;
     int px0 = x + 12, pw = 240, py0 = y + 28, ph = 104, yb = py0 + ph;
@@ -235,9 +229,7 @@ static int vce_bhlvl_touch(int kind, int rx, int ry, int w, int h, const lvc_ite
     return 2;
 }
 
-/* ---------------------------------------------------------------------------
- * 3. LVC_CUST_BHACT: Battery History 24-bar stacked hourly activity chart
- */
+/* 3. LVC_CUST_BHACT: Battery History 24-bar stacked hourly activity chart */
 static void vce_bhact_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
     const lvc_bhact_data *d = (const lvc_bhact_data *)it->extra;
     int px0 = x + 12, pw = 240, py0 = y + 28, ph = 84, yb = py0 + ph;
@@ -366,9 +358,7 @@ static int vce_bhact_touch(int kind, int rx, int ry, int w, int h, const lvc_ite
     return 2;
 }
 
-/* ---------------------------------------------------------------------------
- * 4. LVC_CUST_PLCOV: Playlist Cover 3x2 rounded thumbnail grid
- */
+/* 4. LVC_CUST_PLCOV: Playlist Cover 3x2 rounded thumbnail grid */
 static void vce_plcov_geom(int w, int side, int *pad_x, int *gap_x, int *row_p) {
     int rem = w - 3 * side;
     *gap_x = rem >= 32 ? 10 : LV_MAX(4, rem / 4);
@@ -442,9 +432,7 @@ static int vce_plcov_touch(int kind, int rx, int ry, int w, int h, const lvc_ite
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * 5. LVC_CUST_LOCKWP: Lock Screen Wallpaper 3-column portrait thumbnail grid
- */
+/* 5. LVC_CUST_LOCKWP: Lock Screen Wallpaper 3-column portrait thumbnail grid */
 static void vce_lockwp_geom(int w, int tw, int th, int *pad_x, int *gap_x, int *row_p) {
     int rem = w - 3 * tw;
     *gap_x = rem >= 32 ? 12 : LV_MAX(6, rem / 4);
@@ -536,9 +524,7 @@ static int vce_lockwp_touch(int kind, int rx, int ry, int w, int h, const lvc_it
     return 0;
 }
 
-/* ---------------------------------------------------------------------------
- * 6. LVC_CUST_UPDATE: Software Update fixed-position hero/pills + download popup (matching patch/update.c)
- */
+/* 6. LVC_CUST_UPDATE: Software Update fixed-position hero/pills + download popup (matching patch/update.c) */
 #define VCE_UP_ICON_Y 109
 #define VCE_UP_TITLE_Y 173
 #define VCE_UP_TEXT_Y 211
@@ -771,9 +757,7 @@ static int vce_update_touch(int kind, int rx, int ry, int w, int h, const lvc_it
     return res;
 }
 
-/* ---------------------------------------------------------------------------
- * LVC_CUST_SONGHEAD: Get Info's head, on the canvas (no card)
- */
+/* LVC_CUST_SONGHEAD: Get Info's head, on the canvas (no card) */
 #define VCE_SH_X 16
 #define VCE_SH_TX (VCE_SH_X + LVC_SONGHEAD_SIDE + 12)
 #define VCE_SH_TW (LVU_W - 12 - VCE_SH_TX)

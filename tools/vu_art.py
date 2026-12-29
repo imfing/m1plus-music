@@ -40,7 +40,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT = os.path.join(ROOT, 'assets', 'vu', 'Jost-Medium-vu.ttf')           # the dial print: Jost (OFL, assets/vu/OFL-Jost.txt), a geometric face like the ones old meters were printed in;
 FONT_BOLD = os.path.join(ROOT, 'assets', 'vu', 'Jost-Bold-vu.ttf')        # wght 500 and 700 instances of the variable font, cut to the print's characters; build-time only (not installed)
 
-# ---- the page's layout (framebuffer px) -------------------------------------------------------------------------------------------------------------
+# the page's layout (framebuffer px)
 NAMES = ('vu_base', 'vu_hood', 'vu_lamp', 'vu_keys')
 BOXES = ((12, 26, 308, 180), (12, 188, 308, 342))                        # the recessed frames: meter 0 (LEFT, above), meter 1 (RIGHT)
 FRAME_R, FRAME_DEPTH = 9, 5                                              # their corner radius; the frame's width: the window is inside it
@@ -99,7 +99,7 @@ def angle(vu):
     return REST if vu is None else -SWEEP + min(1.03, frac(vu)) * 2 * SWEEP
 
 
-# ---- small image helpers (3x) -----------------------------------------------------------------------------------------------------------------------
+# small image helpers (3x)
 def scale(c, f): return tuple(max(0, min(255, int(v * f))) for v in c)
 
 
@@ -168,7 +168,7 @@ def glass(dial, a=16):
     fill(dial, ImageChops.multiply(band, fade), (255, 255, 255), a)
 
 
-# ---- the dial (3x) ------------------------------------------------------------------------------------------------------------------------------------
+# the dial (3x)
 def pt(a, r):
     """A point on the dial at angle a, radius r from the pivot, in the dial's own 1x pixels."""
     return (CX + r * math.sin(a), CY - r * math.cos(a))
@@ -240,7 +240,7 @@ def lamp3():
     return out
 
 
-# ---- the dial print, at 1x in Jost -----------------------------------------------------------------------------------------------------
+# the dial print, at 1x in Jost
 _FONTS = {}
 def font(bold=False):
     from stb_raster import StbFont
@@ -272,7 +272,7 @@ def print_dial(im, m, C=DIAL):
     put(im, ox + LAMP_C[0] - 9, oy + LAMP_C[1] + 0.5, 'PEAK', 11, ink, 'rm', bold=True)
 
 
-# ---- the page ----------------------------------------------------------------------------------------------------------------------------------------
+# the page
 def faceplate3():
     """The faceplate with both dials at 3x (no keys)."""
     if 'plate' not in _CACHE:
@@ -325,7 +325,7 @@ def images():
     return {'vu_base': base_frame(), 'vu_hood': hood_image(), 'vu_lamp': lamp_image(), 'vu_keys': keys_image()}
 
 
-# ---- the needle: the reference renderer -------------------------------------------------------------------------------------------------------------
+# the needle: the reference renderer
 def _hw(t): return HW_ROOT + (HW_TIP - HW_ROOT) * (t - R0) / (R1 - R0)
 
 

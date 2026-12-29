@@ -1,10 +1,9 @@
-/* Home drawn by LVGL, stock side: the model out of Home's modules, and what a tap does (docs/modules/lvgl.md "Home").
+/* Home drawn by LVGL, stock side: the model out of Home's modules, and what a tap does (docs/modules/lvgl.md).
  * patch/lvgl/lvhom.c draws and moves it.
  *
- * The view lies over the widgets of Home's own window, which are hidden; their modules (patch/menu.c, pins.c, recent.c,
- * dailymix.c, minibar.c, homecover.c) keep the files, the covers, the timers and the actions. Without LVGL, now or after
- * another page had it, the widgets show. An album and Now Playing open over Home, in its window. The Listening Stats card
- * is the widgets' alone.
+ * The modules (patch/menu.c, pins.c, recent.c, dailymix.c, minibar.c, homecover.c, lspage.c) keep the files, the covers, the timers and the
+ * actions. An album and Now Playing open over Home, in its window. Without memory, at open or on the way back from another page, Home as the entry
+ * page falls back to Shanling's stock grid.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -18,7 +17,7 @@
 #include "lvhome.h"
 
 static struct {
-    void *win, *last; /* last: the window the widgets show in again (lost) */
+    void *win, *last;
     lve_model m;
     int dirty, over; /* the model is old; the modules were told that something is over Home */
     int off; /* where it stood, while another page has LVGL */
@@ -65,9 +64,7 @@ static void lhe_under(int on) {
     homecover_home_over(on);
 }
 
-/* ---------------------------------------------------------------------------
- * What a tap does.
- */
+/* What a tap does. */
 int lvhome_album(unsigned cls, void *row) {
     const lvd_model *m;
     if (!lhe.win || !m1_is_top(lhe.win) || !lvs_free_to_park()) return 0;
@@ -208,9 +205,7 @@ static void lhe_act(int what, int arg) {
     }
 }
 
-/* ---------------------------------------------------------------------------
- * The page.
- */
+/* The page. */
 static int lhe_work(void) {
     int did;
     if (lvs_layers(&did)) {

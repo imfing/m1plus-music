@@ -1,6 +1,4 @@
 /* Software Update, the pure rules (patch/upver.h; docs/modules/update.md).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -234,9 +232,7 @@ int up_info_ok(const char *path, const char *tag) {
     return ok;
 }
 
-/* ---------------------------------------------------------------------------
- * The release notes: the top-level "body" string of GitHub's release JSON (api.github.com/repos/<repo>/releases/tags/<tag>)
- */
+/* The release notes: the top-level "body" string of GitHub's release JSON (api.github.com/repos/<repo>/releases/tags/<tag>) */
 
 /* The index after the string that starts at js[i] (a quote), -1 when it is not closed or holds a raw control character (JSON allows none). The escapes are skipped, not checked. */
 static int up_str_end(const char *js, unsigned n, unsigned i) {

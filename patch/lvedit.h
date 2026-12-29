@@ -3,9 +3,7 @@
  *   - lvedit_extras_open:   Settings > Home Screen > Extras
  *   - lvedit_sections_open: Settings > Home Screen > Sections
  *   - lvedit_pulldown_open: Settings > Appearance > Control Center
- *   - lvlupick_open:        Update Library > Choose Folders
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE). */
+ *   - lvlupick_open:        Update Library > Choose Folders */
 #pragma once
 
 int lvedit_mainmenu_open(void);

@@ -1,6 +1,4 @@
 /* M1+ Music Queue shared helpers (patch/queueshare.h, used by LVGL Queue patch/lvqueue.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #include "offsets.inc"
 #include "stock.h"

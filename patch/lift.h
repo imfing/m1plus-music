@@ -1,6 +1,4 @@
 /* Reorder index helper shared by Edit-mode lists (patch/lvedit.c, patch/radio.c, patch/songs.c).
- *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
  */
 #pragma once
 

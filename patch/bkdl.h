@@ -1,7 +1,5 @@
 /* LibriVox on the card: the book folder, its manifest and the download job (patch/bkdl.c, docs/modules/audiobooks.md "LibriVox").
  *
- * Copyright (c) 2026 Xin. MIT licence (see LICENSE).
- *
  * A downloaded book is Audiobooks/<title>/ with cover.jpg|png, the parts NNN <title>.mp3 and the manifest .librivox (a dot file: the model never lists it). The manifest is the state of a half-downloaded
  * book: the parts it names that have no file are the ones still to fetch. Everything here runs on the UI thread except the job's worker, which writes only the record the page reads (bd_progress).
  * Statuses are pcnet.h's PN_* codes.

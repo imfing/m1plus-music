@@ -1,5 +1,5 @@
 {
- "_about": "Pinned demo edits of the stock library rows (tools/pod.py, payload feature rows, stage H; docs/architecture.md). Mapped from q2-pod patch/ipod.json + tools/ipod.py + patch/navigation.c to the M1 Plus V2.3 demo. Every word is [address, stock word, function, note] and is checked before anything is written. immediates: addiu rt, $zero, imm -> (word & 0xffff0000) | value. row_layout_calls: jalr $t9 (widget_set_children_layout, a0 = the row, a1 = the layout string in the delay slot) -> jal compact_set_row_layout. nops: a rebind's widget_resize call -> nop. pinned: checked, unchanged.",
+ "_about": "Pinned demo edits of the stock library rows (tools/pod.py, payload feature rows, stage H; docs/architecture.md). Every word is [address, stock word, function, note] and is checked before anything is written. immediates: addiu rt, $zero, imm -> (word & 0xffff0000) | value. row_layout_calls: jalr $t9 (widget_set_children_layout, a0 = the row, a1 = the layout string in the delay slot) -> jal compact_set_row_layout. nops: a rebind's widget_resize call -> nop. pinned: checked, unchanged.",
  "immediates": [
   {
    "value": 64,
@@ -75,7 +75,7 @@
      "0x52a1a8",
      "0x24110038",
      "music_create_tablerow",
-     "s1: button, img_choice, img_icon, view_info h (view_info is the text container: Q2 group \"text container\")"
+     "s1: button, img_choice, img_icon, view_info h (view_info is the text container)"
     ],
     [
      "0x525f94",
@@ -734,7 +734,7 @@
   ]
  },
  "nops": {
-  "purpose": "the rebind's widget_resize(title|view_info, 200|220|250, h): with the row fit the row layout owns the width (q2-pod removed Q2 0x522410 the same way)",
+  "purpose": "the rebind's widget_resize(title|view_info, 200|220|250, h): with the row fit the row layout owns the width",
   "sites": [
    [
     "0x529520",
@@ -847,7 +847,7 @@
      "0x524460",
      "0x2403003c",
      "sub_52289c (album row text)",
-     "album text view h (Q2 group \"text container\")"
+     "album text view h (text container)"
     ],
     [
      "0x543264",
