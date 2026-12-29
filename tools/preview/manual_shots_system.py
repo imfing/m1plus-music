@@ -129,11 +129,11 @@ def heard(h):
     """The month files of a week of listening to the sample library, up to the statistics tests' Sunday."""
     LS = h.sibling('listens'); out = {}
     week = ((0, 38), (1, 64), (2, 22), (3, 81), (4, 47), (5, 96), (6, 55))   # (day, minutes)
-    picks = ((1, 0), (3, 1), (0, 2), (2, 0), (12, 4), (4, 3), (12, 2), (5, 1), (1, 1), (7, 2)); n = 0
+    picks = (('Abbey Road', 0), ('Lover', 1), ('Hotel California', 0), ('Evolve', 3), ('Thriller', 3), ('Loud', 1), ('Future Nostalgia', 4), ('Rumours', 0), ('After Hours', 5), ('Random Access Memories', 2)); n = 0
     for back, minutes in [(d - 7, m // 2) for d, m in week] + list(week):
         t, left = LS.utc(2026, 11, 30, 8) + back * 86400, minutes * 60
         while left > 0:
-            a, i = picks[(n * n + n // 3) % len(picks)]; n += 1; album = M.ALBUMS[a]; title, secs = album[5][i]
+            a, i = picks[(n * n + n // 3) % len(picks)]; n += 1; album = F.album_of(a); title, secs = album[5][i]
             month = '2026-12' if t >= LS.utc(2026, 12, 1) else '2026-11'
             out[month] = out.get(month, 'M1L1\n') + LS.ln(t, 0, secs, album[1], album[0], title, f'/mnt/mmc/Music/{album[1]}/{album[0]}/{i + 1:02d} {title}.flac', length=secs, track=i + 1)
             t += secs + 900 * (n % 4 == 0); left -= secs
@@ -164,7 +164,7 @@ def stats_home(h):
     def before(m):
         m.wall, m.card_mounted, m.thread = S.LSP.NOW, True, None; m.dirs.update({'/mnt/mmc', '/mnt/mmc/.m1plus', LS.DIR})
         m.fs.update({f'{LS.DIR}/{k}': v.encode() for k, v in heard(h).items()})
-    m = home(h, before=before); m.thread = None; m.call(h.PSYMS['lhc_tick'], count=S.L.BIG)
+    m = home(h, recent=('Happier Than Ever', 'Evolve', 'Future Nostalgia', 'Hounds of Love', 'IGOR', 'Loud'), before=before); m.thread = None; m.call(h.PSYMS['lhc_tick'], count=S.L.BIG)
     if m.thread: fn, arg = m.thread; m.thread = None; m.call(fn, a0=arg, count=400000000); m.call(h.PSYMS['lhc_tick'], count=S.L.BIG)
     F.rest(m)
     for _ in range(4): F.drag(m, 380, 80)

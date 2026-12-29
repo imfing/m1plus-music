@@ -26,7 +26,7 @@ def home(h, pins=(), recent=SHELF, mix=None, bar=True, before=None):
 @live
 def home_shelf(h):
     """Home as one long page: the menu rows, the Recently Played shelf, the mini player over the end."""
-    return F.stitch(home(h, recent=SHELF[:2]), foot=72)
+    return F.stitch(home(h, recent=('Happier Than Ever', 'Evolve')), foot=72)
 
 
 home_shelf.tall = True
@@ -119,7 +119,7 @@ def queue(h):
 def queue_history(h):
     """Up Next pulled down: History above the playing track."""
     Q = h.sibling('queuepage'); m = player(h)
-    heard = [(a, a[5][k][0]) for a, k in ((M.ALBUMS[1], 2), (M.ALBUMS[2], 0), (M.ALBUMS[3], 2), (M.ALBUMS[4], 2))]
+    heard = [(a, a[5][k][0]) for a, k in ((F.album_of(n), k) for n, k in (('Dookie', 3), ('Lover', 1), ('Hotel California', 0), ('Thriller', 3)))]
     for a, _t in heard: F.picture(m, h.art_file(h.album_key(a[1], a[0])), F.cover(a[0]), h.O['ART_SIZE'])
     m.fs[Q.HFILE] = Q.hist_file([(h.album_key(a[1], a[0]), 0, t, a[1], a[0], f'/mnt/mmc/Music/{a[1]}/{a[0]}/{t}.flac') for a, t in heard])
     m.tap_at(288, 420); F.rest(m); F.drag(m, 200, 440); return F.rest(m)
@@ -128,7 +128,7 @@ def queue_history(h):
 @live
 def cover_lookup(h):
     A = h.sibling('lvonlineart'); m = F.machine(A.LVOA)
-    names = ('Wish You Were Here', M.NOW.album, 'Animals', 'The Wall', 'Abbey Road', 'Rumours', 'Kind of Blue')
+    names = ('Off the Wall', M.NOW.album, 'Bad', 'Dangerous', 'Loud', 'Hot Pink', 'Future Nostalgia')
     for i, n in enumerate(names): m.images[f'file://{A.OA.ART_DIR}/a{i}.jpg'] = F.raw(F.cover(n), A.TILE)
     m.open_track(); m.settle()
     for _ in range(12):
@@ -146,4 +146,5 @@ SHOTS = {'home-shelf': home_shelf, 'home-pins': home_pins, 'control-center': con
          'cc-page2-podcast': cc_page2_podcast, 'cc-page2-radio': cc_page2_radio, 'lock-large': lock_large, 'lock-mini': lock_mini,
          'now-playing': now_playing, 'lyrics': lyrics, 'np-details': np_details, 'cover-lookup': cover_lookup,
          'volume-page': volume_page, 'queue': queue, 'queue-history': queue_history,
-         'home-pins-light': F.lit(home_pins), 'control-center-light': F.lit(control_center), 'now-playing-light': F.lit(now_playing)}
+         'home-pins-light': F.lit(home_pins), 'control-center-light': F.lit(control_center), 'now-playing-light': F.lit(now_playing),
+         'queue-light': F.lit(queue)}

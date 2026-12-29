@@ -44,6 +44,8 @@ and [UI reference](ui.md).
 - **1.14.0:** nearly all of our pages redrawn with LVGL, Light Mode, word-by-word lyrics, a Bass and
   Treble equalizer with 64-band presets, a queue kept across restarts, Bluetooth track information,
   Use Sort Tags and up to 500 playlists.
+- **1.14.1:** fixes for the Control Center shortcuts over Now Playing, taps during page transitions and the
+  volume keys on the Volume page.
 
 ## Device findings
 

@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
-import build, workflow
+import build, manual_frames, manual_sample, workflow
 from awtk_ui import RAW
 
 W, H = 320, 480
@@ -75,7 +75,7 @@ def registry():
         mod = importlib.import_module(Path(path).stem)
         for name, fn in mod.SHOTS.items():
             if name in shots: raise SystemExit(f'{name}: defined twice ({mod.__name__})')
-            shots[name] = fn
+            shots[name] = manual_frames.playing(fn, *manual_sample.PLAYS[name]) if name in manual_sample.PLAYS else fn
     return shots
 
 

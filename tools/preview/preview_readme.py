@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
-import build, manual_frames, preview_manual, workflow
+import build, preview_manual, workflow
 from PIL import Image, ImageDraw
 
 SHOTS, OUT = Path(build.ROOT) / 'out/readme', Path(build.ROOT) / 'docs/screenshots'
@@ -19,13 +19,6 @@ ROWS = {'library': ('coverflow', 'albums-grid', 'artist-albums', 'search'),
         'light': ('home-pins-light', 'artist-albums-light', 'now-playing-light', 'control-center-light'),
         'modes': (('cassette', 'cassette-cover'), 'vinyl', 'vu-meter', 'pod-music'),
         'extras': ('daily-mix-home', 'podcasts-home', 'eq-page', 'stats-week')}
-# What plays in a shot, (album, track) and the (album, track) pairs queued after it: another artist on every page, with a colourful cover
-PLAYS = {'cc-music': ('Currents', 'Let It Happen'),
-         'queue': ('Future Nostalgia', 'Levitating', (('SOS', 'Kill Bill'), ('Hot Pink', 'Say So'), ('After Hours', 'Blinding Lights'), ("Harry's House", 'As It Was'),
-                                                      ('Wolfgang Amadeus Phoenix', '1901'))),
-         'home-pins-light': ('Pet Sounds', "Wouldn't It Be Nice"), 'now-playing-light': ('Golden Hour', 'Slow Burn'),
-         'cassette': ('Hotel California', 'Hotel California'), 'cassette-cover': ('SOUR', 'good 4 u'), 'vinyl': ('Supernatural', 'Smooth'),
-         'vu-meter': ('Random Access Memories', 'Get Lucky'), 'pod-music': ('Loud', 'Only Girl (In The World)'), 'daily-mix-home': ('Doo-Wops & Hooligans', 'Just the Way You Are')}
 BORDER, RADIUS, GAP, PAD = 8, 14, 32, 24
 
 
@@ -54,9 +47,7 @@ def row(ims):
 
 
 def draw(work, name):
-    """One shot into SHOTS, in a worker, with its own track playing."""
-    shots, _ctx = preview_manual.held(work)
-    if name in PLAYS: shots[name] = manual_frames.playing(shots[name], *PLAYS[name])
+    """One shot into SHOTS, in a worker."""
     return preview_manual.draw(work, str(SHOTS), name)
 
 

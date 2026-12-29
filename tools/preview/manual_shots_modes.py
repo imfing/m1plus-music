@@ -46,7 +46,7 @@ def vu_meter(c):
 
 def _pod_theme():
     import preview_ipod as P
-    P.ALBUMS[:] = [(a[0], a[4]) for a in M.ALBUMS]
+    P.ALBUMS[:] = [(a[0], a[4]) for a in M.MORE]
     return P, P.Theme(False)
 
 
@@ -71,7 +71,7 @@ def pod_albums(c):
     """Pod's Albums list: cover rows from the sample library by title, the third selected."""
     from PIL import Image
     P, th = _pod_theme()
-    alb = F.LIB[:4]
+    alb = [F.album_of(n) for n in ('Golden Hour', 'Happier Than Ever', "Harry's House", 'Homogenic')]
     im = Image.new('RGBA', (P.W, 240), th.bg + (255,)); P.title_bar(c.s, im, th, 'Albums', clock=True)
     P.rich_rows(c.s, im, th, [(a[0], a[1]) for a in alb], 2, True, [a[4] for a in alb])
     return P.frame(c.s, th, im, 240).convert('RGB')
@@ -80,7 +80,7 @@ def pod_albums(c):
 def pod_cf(c):
     """Pod's Cover Flow at rest on the playing album (screen_cf puts ALBUMS[3] in the centre)."""
     P, th = _pod_theme()
-    order = [a for a in M.ALBUMS if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)
+    order = [a for a in M.MORE if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)
     P.ALBUMS[:] = [(a[0], a[4]) for a in order]
     return P.frame(c.s, th, P.screen_cf(c.s, th, 240, caption=(M.NOW.album, M.NOW.artist)), 240).convert('RGB')
 
@@ -105,14 +105,14 @@ def lyrics_mode(c):
 
 def pod_coverflow(c):
     """The settled Cover Flow, then the card flipped over mid-turn (the host build of patch/coverflow.c turns the card's own face)."""
-    import tempfile
-    import preview_ipod_card as K
+    import ctypes, tempfile
+    import preview_icons as PI, preview_ipod_card as K
     P, th = _pod_theme()
-    order = [a for a in M.ALBUMS if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)   # the playing album centred
+    order = [a for a in M.MORE if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)   # the playing album centred
     P.ALBUMS[:] = [(a[0], a[4]) for a in order]
     with tempfile.TemporaryDirectory() as tmp:
         lib = K.host.build(tmp)
-        texs = [K.host.texture(rgb) for _, rgb in P.ALBUMS[:K.host.RING]]
+        texs = [(ctypes.c_uint * K.host.TEXELS).from_buffer_copy(PI.sample_cover(rgb, K.host.ART).convert('RGBA').tobytes()) for _, rgb in P.ALBUMS[:K.host.RING]]
         al = M.NOW_ALBUM
         face = K.face(c.s, 0xd4cec8, al[0], al[1], [t for t, _ in al[5]])
         frame = K.flip_frame(lib, texs, 190, face)

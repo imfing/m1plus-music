@@ -18,7 +18,7 @@ To launch a display mode automatically after 10 seconds of inactivity on Now Pla
 
 Cassette Mode displays a landscape cassette tape with animated reels and a status line showing the audio format.
 
-<!-- shots: cassette | Cassette Mode in landscape with format details. -->
+<!-- shots: cassette, cassette-cover | From left: the Chrome theme, and the Cover theme in the colours of the album. -->
 
 - Tap the cassette to pause or resume playback.
 - Swipe left for the next track or right for the previous one. The reels wind until it starts.

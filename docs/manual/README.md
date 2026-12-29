@@ -23,6 +23,8 @@ images and the sample library. Only the idle pages, Pod and the lock screen are 
 - A device capture `shots/NAME.png` (here, committed) wins over the mock; a name with neither
   gets a placeholder card.
 - `F.lit(shot)` is the same frame in Light Mode (`now-playing-light`).
+- `PLAYS` in `tools/preview/manual_sample.py` is the track playing in a shot, for the manual and the README alike: give a new
+  player shot another artist and a colourful cover.
 - The README's pictures (`docs/screenshots/*.webp`) are rows of these shots:
   `uv run python -I tools/preview/preview_readme.py --build latest` redraws them; run it when a page in `ROWS` changes its look.
 - Callout points (`@ x,y[,b|t]`) are screen pixels; put them on an icon or an edge, not on text.

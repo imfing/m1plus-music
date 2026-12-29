@@ -63,6 +63,14 @@ Open **Settings → Appearance**:
 
 Place a JPG named `boot-logo.jpg` at the root of the microSD card (JPG only; under 2 MB, at most 4096 px per side and 8 megapixels; it is stretched to fill the screen, so use a 2:3 portrait image such as 320 × 480). The first power-on imports the image, and it appears from the second power-on onward, at start-up and on the power-off screen. To go back, delete `boot-logo.jpg` and power on once to remove the custom logo; the M1+ logo returns on the power-on after that.
 
+## Light Mode
+
+In **Settings → Appearance**, set **Background** to **Light** for dark text on a light page, or to **Auto** to have it during the day only. Album colours still tint Now Playing, Up Next and artist pages.
+
+<!-- shots: home-pins-light, artist-albums-light, now-playing-light | From left: Home with pinned albums, an artist's page, and Now Playing. -->
+
+<!-- shots: albums-grid-light, queue-light, control-center-light | From left: Albums, Up Next, and Control Center. -->
+
 ## Buttons and power
 
 Open **Settings → Buttons & Power**:

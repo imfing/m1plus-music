@@ -54,7 +54,24 @@ NOW, NEXT = playing(NOW_ALBUM, 'Adventure of a Lifetime'), ()   # NEXT: (album, 
 LYRICS = ['The lines of the song scroll here', 'in time with the music,', 'the current line lit up', 'and the next ones waiting below.',
           'Tap a line to jump to it,', 'or let it carry on', 'until the last verse fades.']
 
-PLAYLISTS = [('Road Trip', [1, 2, 7, 10]), ('Late Night', [3, 6, 0]), ('Focus', [4, 7]), ('Favorites', [0, 5, 2, 9, 11]), ('Sunday Morning', [6, 11, 1])]
+PLAYLISTS = [('Road Trip', ('Evolve', 'Loud', 'Doo-Wops & Hooligans', 'Hotel California')), ('Late Night', ('After Hours', 'SOS', 'channel ORANGE', 'Kind of Blue')),
+             ('Focus', ('Currents', 'Random Access Memories', 'OK Computer', 'Homogenic')), ('Favorites', ('Lover', 'Thriller', 'Abbey Road', 'Future Nostalgia')),
+             ('Sunday Morning', ('Golden Hour', 'Rumours', "Harry's House", 'Pet Sounds'))]
+
+# What plays in a shot, (album, track) and the (album, track) pairs queued after it: another artist on every page, with a colourful cover; the other shots play NOW
+PLAYS = {'home-shelf': ("Harry's House", 'As It Was'), 'home-pins': ('Rumours', 'Dreams'), 'home-pins-light': ('Pet Sounds', "Wouldn't It Be Nice"),
+         'daily-mix-home': ('Doo-Wops & Hooligans', 'Just the Way You Are'), 'stats-home': ('Evolve', 'Believer'),
+         'cc-music': ('Currents', 'Let It Happen'), 'lock-large': ('Lover', 'Cruel Summer'), 'lock-mini': ('÷', 'Shape of You'),
+         'now-playing-light': ('Golden Hour', 'Slow Burn'), 'np-details': ('Life in Cartoon Motion', 'Grace Kelly'), 'cover-lookup': ('Thriller', 'Billie Jean'),
+         'queue': ('Future Nostalgia', 'Levitating', (('SOS', 'Kill Bill'), ('Hot Pink', 'Say So'), ('After Hours', 'Blinding Lights'), ("Harry's House", 'As It Was'),
+                                                      ('Wolfgang Amadeus Phoenix', '1901'))),
+         'queue-light': ('Hot Pink', 'Say So', (('Lover', 'Lover'), ('Loud', "What's My Name?"), ('Doo-Wops & Hooligans', 'Grenade'), ('Evolve', 'Believer'),
+                                                ('Dookie', 'Basket Case'))),
+         'queue-history': ('Happier Than Ever', 'my future', (('SOUR', 'deja vu'), ('Golden Hour', 'Butterflies'), ('Loud', 'Fading'))),
+         'cassette': ('Hotel California', 'Hotel California'), 'cassette-cover': ('SOUR', 'good 4 u'), 'vinyl': ('Supernatural', 'Smooth'),
+         'vu-meter': ('Random Access Memories', 'Get Lucky'), 'lyrics-mode': ('After Hours', 'Blinding Lights'), 'pod': ('Dookie', 'Basket Case'),
+         'pod-music': ('Loud', 'Only Girl (In The World)'), 'pod-cf': ('Abbey Road', 'Here Comes the Sun'),
+         'pod-coverflow': ('Abbey Road', 'Here Comes the Sun'), 'pod-now': ('Nevermind', 'Come as You Are'), 'radio-np': ('Homogenic', 'Jóga')}
 
 
 def tracks():

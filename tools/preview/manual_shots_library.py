@@ -4,7 +4,7 @@ Search, Split Artists / Genres, multi-select, the Playlists grid, a playlist in 
 import manual_frames as F, manual_sample as M
 from manual_frames import live
 
-LATEST = ('Animals', 'The Wall', 'Wish You Were Here', 'Rumours', 'Blue', 'Kind of Blue', 'Nevermind', 'OK Computer')   # Recently Added
+LATEST = ('Golden Hour', 'After Hours', 'Loud', 'Dookie', 'Evolve', 'Lover', 'Hotel California', 'Currents')   # Recently Added
 FIRST = ('Dookie', 'Evolve', 'Happier Than Ever', 'Lover')   # the Albums page opens on these; the other albums it has come after them by title (which leaves out The)
 
 
@@ -88,7 +88,7 @@ def genres(h):
 
 def song_machine(h, **kw):
     L, O = h.sibling('lvgl'), h.O; m = F.machine(L.LVG, **kw); F.library(m)
-    m.class_lists[O['CLASS_RECENTADD']] = [r for a in LATEST for r in m.by[a][1]]
+    m.class_lists[O['CLASS_RECENTADD']] = [r for k in range(5) for a in LATEST for r in m.by[a][1][k:k + 1]]
     return m
 
 
@@ -110,11 +110,11 @@ def recent_albums(h):
 @live
 def folders_browser(h):
     """An album's folder, its songs with the album's cover."""
-    L, FO = h.sibling('lvgl'), h.sibling('folders'); album, artist = M.DSOTM[:2]; top = f'/mnt/mmc/Music/{artist}/{album}'
-    names = [f'{i + 1:02d} {t}.flac' for i, (t, _) in enumerate(M.DSOTM[5])]
+    L, FO = h.sibling('lvgl'), h.sibling('folders'); held = F.album_of('Doo-Wops & Hooligans'); album, artist = held[:2]; top = f'/mnt/mmc/Music/{artist}/{album}'
+    names = [f'{i + 1:02d} {t}.flac' for i, (t, _) in enumerate(held[5])]
     FO.TREE.update({'/mnt/mmc': [(FO.T_DIR, 'Music')], '/mnt/mmc/Music': [(FO.T_DIR, artist)], f'/mnt/mmc/Music/{artist}': [(FO.T_DIR, album)],
                     top: [(FO.T_DIR, 'Artwork')] + [(FO.T_FILE, n) for n in names], f'{top}/Artwork': [(FO.T_FILE, 'x.flac')]})
-    m = L.lv_folders(flag=1, open_it=False); F.dress(m); F.library(m, [M.DSOTM]); m.class_lists[0xf001] = m.songs
+    m = L.lv_folders(flag=1, open_it=False); F.dress(m); F.library(m, [held]); m.class_lists[0xf001] = m.songs
     m.call(h.PSYMS['folders_open'], a0=4, count=L.BIG); m.settle()
     for n in ('SD', 'Music', artist, album): m.tap_row(n)
     return F.rest(m)
@@ -140,7 +140,7 @@ def split_genres(h): return F.settings(h, 'm1plus_genresplit', {'library-genre-s
 @live
 def multiselect(h):
     """An album's songs in select mode, two marked."""
-    L = h.sibling('lvgl'); m = F.machine(L.LVN); F.library(m, [M.DSOTM, M.ALBUMS[1]]); m.open(); m.settle(); m.tick(60); m.tap_at(230, 200); F.rest(m)
+    L = h.sibling('lvgl'); m = F.machine(L.LVN); F.library(m, [F.album_of('Thriller'), F.album_of('Abbey Road')]); m.open(); m.settle(); m.tick(60); m.tap_at(230, 200); F.rest(m)
     m.tap_at(237, 25); L.pick(m, 'Select'); F.rest(m)
     for i in (1, 3): m.tap_at(150, 50 + h.O['SG_TITLE_H'] + 52 * i + 26); m.tick(20)
     return F.rest(m)
@@ -151,7 +151,7 @@ def playlists_grid(h):
     L = h.sibling('lvgl'); m = F.machine(L.LVPL, lists=()); F.library(m)
     for i, (name, albums_) in enumerate(M.PLAYLISTS):
         rec = m.record(album='', artist='', title=name, rid=i + 1); m.setword(rec + h.O['REC_DISC'], i + 1); m.playlists.append(rec)
-        m.playlist_songs[i + 1] = [r for k in range(3) for a in albums_ for r in m.by[M.ALBUMS[a][0]][1][k:k + 1]]
+        m.playlist_songs[i + 1] = [r for k in range(3) for a in albums_ for r in m.by[a][1][k:k + 1]]
     m.open(); m.rest(); return F.rest(m)
 
 
@@ -159,7 +159,7 @@ def playlists_grid(h):
 def playlist_edit(h):
     """Road Trip in Edit, one song marked."""
     O = h.O; m = song_machine(h)
-    picks = ('Come Together', 'Dreams', 'Get Lucky', 'Smells Like Teen Spirit', 'Here Comes the Sun', 'Go Your Own Way', 'Instant Crush')
+    picks = ('Believer', "What's My Name?", 'Just the Way You Are', 'Hotel California', 'Whatever It Takes', 'Only Girl (In The World)', 'The Lazy Song')
     title = lambda r: m.read_cstr(m.word(r + O['REC_TITLE'])); by = {title(r): r for _, rows in m.by.values() for r in rows}
     rows = m.playlist_songs[7] = [by[t] for t in picks]
     for i, r in enumerate(rows): m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 1000 + i)
@@ -169,7 +169,7 @@ def playlist_edit(h):
 @live
 def playlist_cover(h):
     X = h.sibling('lvextra_pages'); m = F.machine(X.LVEX); F.library(m); keys = m.alloc(16)
-    for i, a in enumerate(M.ALBUMS[k] for k in dict(M.PLAYLISTS)['Road Trip']): m.setword(keys + 4 * i, h.album_key(a[1], a[0]))
+    for i, a in enumerate(F.album_of(n) for n in dict(M.PLAYLISTS)['Road Trip']): m.setword(keys + 4 * i, h.album_key(a[1], a[0]))
     m.call(h.PSYMS['lvplcover_open'], a0=7, a1=m.cstr('Road Trip'), a2=keys, a3=4, count=X.BIG); m.tick(18); F.rest(m)
     m.tap_at(62, 240); return F.rest(m)
 
@@ -178,4 +178,4 @@ SHOTS = {'coverflow': coverflow, 'cf-menu': cf_menu, 'cf-scrub': cf_scrub, 'albu
          'albums-card': albums_card, 'artists': artists, 'artist-albums': artist_albums, 'genres': genres, 'songs': songs, 'recent-songs': recent_songs, 'recent-albums': recent_albums,
          'folders-browser': folders_browser, 'search': search, 'split-artists': split_artists, 'split-genres': split_genres, 'multiselect': multiselect,
          'playlists-grid': playlists_grid, 'playlist-edit': playlist_edit, 'playlist-cover': playlist_cover,
-         'artist-albums-light': F.lit(ed_sheeran)}
+         'artist-albums-light': F.lit(ed_sheeran), 'albums-grid-light': F.lit(albums_grid)}
