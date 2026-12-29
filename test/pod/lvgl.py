@@ -360,6 +360,9 @@ def lists_pull_tests(ctx):
     expect(not release(m, 180, seen), 'moving back up first: nothing')
     m, seen = pulled([150, 250, 340]); m.point('move', 150, 320); m.tick()
     expect(not release(m, 300, seen), 'nor a release on the way up')
+    m, seen = pulled([150, 230, 300, 374])
+    for y in (370, 366, 362): m.point('move', 150, y); m.tick(); seen += m.calls
+    expect(not release(m, 362, seen), 'nor one only 12 px back up, in 48 ms')
     m = album_page(files={**LIST, SORT_FILE: b'1\n'}, albums=100)
     m.drag(400, 200, 20, hold=10); m.settle(); seen = []
     m.drag(100, 420, 4, release=True)
@@ -778,6 +781,16 @@ def albums_coast_tests(ctx):
     steps, ms = coast(5)
     expect(180 <= ms <= 450 and sum(steps) > 40, f'a slow release comes to rest crisply ({ms} ms, {sum(steps)} px)')
     expect(all(b <= a + 1 for a, b in zip(steps, steps[1:])), f'and no frame moves it more than a px further than the one before ({steps})')
+
+    def lifted(tail, lift):
+        """The frames that still move the list after a drag of 100 px, a rest (the panel reports none) and `tail`."""
+        m = LVP(); m.play([(0, 330), (12, 318), (34, 296), (46, 284)], 70); m.settle(); m.tick(40); m.panel_press = 1
+        m.play([(i * 12, 330 - i * 10) for i in range(11)] + tail, lift); was, moved = line(m), 0
+        while m.moving(): m.tick(us=16667); now = line(m); moved += now != was; was = now
+        return moved
+    for name, tail in (('on', [(500, 228), (512, 225), (524, 220)]), ('back', [(500, 232), (512, 236)]), ('soon', [(270, 227), (282, 222)])):
+        n = lifted(tail, tail[-1][0] + 24); expect(n == 0, f'a finger that rested and shifts as it lifts leaves the list where it is ({name}: {n} frames)')
+    n = lifted([(500, 220), (512, 200), (524, 180)], 548); expect(n > 10, f'a flick after a rest still flings ({n} frames)')
 
 class LVDP(LVP, LVD):
     """The album page (D03's) with the panel's own events, and its menus."""

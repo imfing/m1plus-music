@@ -4,7 +4,7 @@
  *
  * LVGL's fling moves by frames and its speed at the release is a sum of the last moves, so a list jumps ahead as the
  * finger leaves and coasts by the frame rate. Here it goes by the clock: the finger's speed by its samples' own times
- * (lvu_touch_speed), a decay a millisecond, a spring at the ends.
+ * (lvu_touch_fling), a decay a millisecond, a spring at the ends.
  */
 #include "lvcore.h"
 
@@ -193,7 +193,7 @@ int lvu_scroll_release(lvu_scroll *s) {
     unsigned now = lvu_host.now_ms();
     int same = now - s->flick_at < STREAK_MS, out = s->pos < 0 || s->pos > (float)s->end, dy = lvu_touch_dy(),
         ms = lvu_touch_ms(), tap = 0;
-    float v = lvu_touch_speed(), finger = v;
+    float v = lvu_touch_fling(), finger = v;
     char kind = '.';
     if (!s->drag && ms < QUICK_MS && LV_ABS(dy) >= STROKE) s->drag = 1; /* a flick cut short */
     s->coast = out, s->v = 0;

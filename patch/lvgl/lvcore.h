@@ -62,6 +62,7 @@ void lvu_ambient(void); /* in a step: what this tick draws is a small loop, whic
 void lvu_measure(int set); /* the set the next frames count in */
 /* The contact now, or the last one, by the times of its own samples. */
 float lvu_touch_speed(void); /* px a ms, up is positive: over its last SPEED_MS; 0 when it stood still at the end */
+float lvu_touch_fling(void); /* the same for a list's momentum: none from a rested finger that shifts as it lifts */
 int lvu_touch_dragged(void); /* reached SC_DRAG_PX on either axis, even if the finger came back */
 int lvu_touch_dy(void), lvu_touch_ms(void),
     lvu_touch_frames(void); /* the travel (up is positive), the time, the samples */

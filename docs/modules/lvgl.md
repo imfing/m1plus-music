@@ -104,7 +104,9 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
   release, so only a first frame that ends with pressure 0 may be a contact without one (`LVH_LONE_MS`).
 - The controller sends frames at 0, 12 and about 35 ms, then every 12 ms, drops frames without a change, and
   reports the release about 24 ms after the last. It cuts hard flicks to two or three frames of 4 to 20 px,
-  or one of 0 px. `lvu_touch_speed` therefore takes the speed between samples and allows for the late release.
+  or one of 0 px. So `lvu_touch_speed` takes the speed between samples and allows for the late release.
+- A resting finger sends nothing, but shifts a few px on lifting. Past 120 ms, list
+  momentum (`lvu_touch_fling`) counts by the way gone in the last 120: none up to 8 px, all from 24.
 - On `SYN_DROPPED` or 250 ms of silence while `LVH_ON`, `lvh_panel` polls `EVIOCGABS(ABS_PRESSURE)` (`0x40184558`) to
   abort a stuck contact (`LVU_ABORT`) if the finger is up, keeping real long-presses intact.
 
@@ -187,14 +189,13 @@ foot of the screen (`lvm_sheet`), over a scrim.
 
 ## Scrolling
 
-- Albums and the album page scroll by the clock, with their own code (`lvu_scroll`): LVGL's fling
-  moves by frames and starts from the sum of the last moves, so it goes further at a higher frame rate. A drag
-  begins past `SLOP` (5 px) and smoothly dissolves that offset back to the original press over the next few samples.
+- Lists scroll by the clock, with their own code (`lvu_scroll`): LVGL's fling goes further at a higher
+  frame rate. A drag begins past `SLOP` (5 px) and dissolves that offset over the next few samples.
   A quick flick starts up to 1.25 times faster than the finger (`GAIN`), each flick of a series faster again
   (`faster`, up to 2.0× and `TOP_SPEED`); the list slows by 0.26 % a millisecond (`DECAY`), below 420 px a second
   (`SLOW`) by the same amount every millisecond, and bounces softly at the ends.
-- While it coasts it goes on by whole 60 Hz frames (`lvu_paced`), corrected slowly to the clock: the main loop
-  starts frames 8 to 25 ms apart, the panel shows them evenly.
+- It coasts by whole 60 Hz frames (`lvu_paced`), slowly corrected to the clock: the main loop starts
+  them 8 to 25 ms apart.
 - A flick back from beyond an end is a flick as any other: the spring takes no part in it, and a finger that
   catches the list there continues where it stands (`unrubber`).
 - A contact under 80 ms that moved 4 px is a flick of at least `QUICK_SPEED`. In a series (flicks
@@ -206,8 +207,8 @@ foot of the screen (`lvm_sheet`), over a scrim.
   the finger that moved or stopped the list opens nothing, nor does a contact under 30 ms (`TAP_MS`; under `SOON_TAP`
   up to 300 ms after a flick, where the panel's missed flicks last 39 to 68 ms and taps about 75) or one that moved
   4 px: real taps move 3 px at most.
-- Stock's `scroll_view` moves a flick's whole distance in 200 ms, and gives none to a gesture longer than
-  200 ms (0x614b00..0x614c94). Here every release has momentum.
+- Stock's `scroll_view` moves a flick's whole distance in 200 ms, and gives none to a longer gesture
+  (0x614b00..0x614c94). Here every release has momentum, unless the finger rested.
 
 ## Album page
 

@@ -14,6 +14,9 @@
 #define SPEED_MS 50 /* the speed of a contact is measured over this long */
 #define LIFT_MS 28 /* the panel reports a release this long after the last position */
 #define STILL_MS 70 /* longer: the finger stood still before it left */
+#define REST_MS 120 /* a finger that went at most REST_PX in this long rested: the panel is silent then, ... */
+#define REST_PX 8 /* ... and the few px it shifts as it lifts, 12 ms apart, are no speed */
+#define FLICK_PX 24 /* from here on it is all speed */
 #define PERF_MS 500
 #define GAP_US 250000 /* a longer pause is not a late frame */
 #define FONTS 24
@@ -1126,6 +1129,20 @@ float lvu_touch_speed(void) {
     }
     dt = (int)(last->t - old->t) + (still > LIFT_MS ? still - LIFT_MS : 0);
     return (float)(old->y - last->y) / (float)LV_MAX(dt, 8);
+}
+
+/* The speed a list goes on with: by how far the finger went that way in the last REST_MS. */
+float lvu_touch_fling(void) {
+    const touch_t *last = &core.track[(core.ntrack + TRACK - 1) % TRACK];
+    float v = lvu_touch_speed();
+    int i, far = 0;
+    if (v == 0 || last->t - core.t_down < REST_MS) return v;
+    for (i = 2; i <= TRACK && i <= core.ntrack; ++i) {
+        const touch_t *k = &core.track[(core.ntrack - i) % TRACK];
+        far = LV_MAX(far, v > 0 ? k->y - last->y : last->y - k->y);
+        if (last->t - k->t >= REST_MS) break; /* (where it was as they began) */
+    }
+    return v * (float)LV_CLAMP(0, far - REST_PX, FLICK_PX - REST_PX) / (float)(FLICK_PX - REST_PX);
 }
 
 static uint32_t on_clock(void) { return lvu_host.now_ms(); }
