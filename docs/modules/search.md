@@ -182,9 +182,10 @@ search; Navidrome: [subsonic](subsonic.md) "What the user sees") keep the page b
 
 - The debounced text (480 ms) calls `sba_search`; rows are the cached `LS_SEARCH_*` lists in the
   server's order, all one quality. `lvse_work` loads them when the request leaves LOAD.
-- `lvse_sync_model` ends the previous cover poll and samples `sba_cover_gen` before requesting
+- `lvse_sync_model` resets the shared retry budget and samples `sba_cover_gen` before requesting
   thumbnails. All pending rows share that value so a cover arriving between two requests is seen.
-  When it changes, only pending slots are retried. Decoded artwork stays visible.
+  The page checks the generation on idle ticks when `ls_cover_due` fires. Only pending slots
+  retry on a change. Decoded artwork stays visible.
 - A spinner shows while a request is out. An empty answer
   says `No Results`, offline (`SBA_NOWIFI`) "Connect to Wi-Fi first", a failure the source's line.
 - Taps: artist `albums_open_src`, album `album_open_src`, song `so_play_src` (an undownloaded DSD

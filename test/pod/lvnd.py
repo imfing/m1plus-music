@@ -182,5 +182,27 @@ def folders_tests(ctx):
     expect('navigator_back' in [c[0] for c in calls], f'Back at root closes Subsonic Folders ({calls})')
     m.destroy()
 
+    class PendingFolder(LVND):
+        def _hook(self, u, address, size, data):
+            if address == PSYMS['nd_cover']:
+                record = u.reg_read(L.UC_MIPS_REG_A1)
+                self.folder_requests.append(record)
+                # One pending directory, the rest have no artwork.
+                u.reg_write(L.UC_MIPS_REG_V0, 0 if record == self.folder_requests[0] else 0xffffffff)
+                u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA))
+                return
+            super()._hook(u, address, size, data)
+
+    m = PendingFolder()
+    m.folder_requests = []
+    m.handlers[PSYMS['nd_cover']] = 'folder_cover'
+    _, th = m.open_folders()
+    flush(m, th)
+    m.tick(40)
+    expect(len(set(m.folder_requests)) > 1 and m.folder_requests.count(m.folder_requests[0]) > 1, 'one directory waits for artwork')
+    expect(all(m.folder_requests.count(r) == 1 for r in set(m.folder_requests) if r != m.folder_requests[0]),
+           'directories with no artwork are skipped on subsequent polls')
+    m.destroy()
+
 
 SECTIONS = [root_tests, folders_tests]

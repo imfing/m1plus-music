@@ -257,78 +257,23 @@ int ls_same_list(void *old, unsigned oldn, void *fresh, unsigned n) {
     return 1;
 }
 
-/* The shared cover poll (patch/libsrc.h ls_cover_poll): up to LS_CP_N pages at once (the pages stacked), one timer. */
-#define LS_CP_N 6
-static ls_cpoll_t *ls_cp[LS_CP_N] __attribute__((section(".scratch")));
-static unsigned ls_cp_timer __attribute__((section(".scratch")));
+void ls_cover_reset(ls_cpoll_t *p) { memset(p, 0, sizeof *p); }
 
-static void ls_cp_drop(int k) {
-    ls_cpoll_t *p = ls_cp[k];
-    ls_cp[k] = (ls_cpoll_t *)0;
-    p->on = p->pend = p->idle = 0;
+int ls_cover_wait(ls_cpoll_t *p) {
+    if (p->polls >= LS_COVER_POLLS) return 0;
+    if (!p->pending) p->pending = 1, p->due = time_now_ms() + LS_COVER_MS;
+    return 1;
 }
 
-int ls_cover_tick(const void *arg) {
-    int k, live = 0;
-    (void)arg;
-    for (k = 0; k < LS_CP_N; ++k) {
-        ls_cpoll_t *p = ls_cp[k];
-        int n = 0;
-        if (!p) continue;
-        live = 1;
-        if (!m1_screen_lit() || !m1_is_top(p->win)) continue;
-        if (p->pend) {
-            p->pend = 0, p->idle = 0;
-            if (++p->polls > LS_COVER_POLLS) { /* the one give-up rule */
-                ls_cp_drop(k);
-                p->polls = 0;
-                if (p->giveup) p->giveup();
-                continue;
-            }
-            if (p->ask) p->ask();
-            if (ls_cp[k] != p) continue; /* (the page went) */
-        } else if (p->idle < 2)
-            ++p->idle;
-        if (p->spin) n = p->spin();
-        if (ls_cp[k] != p) continue;
-        if (!p->pend &&
-            p->idle >=
-                2) { /* two quiet ticks: nothing is on its way any more (a spinner still turning is stale: cleared) */
-            ls_cp_drop(k);
-            p->polls = 0;
-            if (n && p->giveup) p->giveup();
-        }
+int ls_cover_due(ls_cpoll_t *p) {
+    if (!p->pending) { /* The last batch asked for nothing more. */
+        p->polls = 0;
+        return 0;
     }
-    for (k = 0, live = 0; k < LS_CP_N; ++k) live |= ls_cp[k] != (ls_cpoll_t *)0;
-    if (!live) ls_cp_timer = 0;
-    return live ? RET_REPEAT : RET_OK;
-}
-
-void ls_cover_poll(ls_cpoll_t *p, void *win, void (*ask)(void), int (*spin)(void), void (*giveup)(void)) {
-    int k, free_k = -1;
-    p->win = win, p->ask = ask, p->spin = spin, p->giveup = giveup;
-    p->pend = 1, p->idle = 0;
-    for (k = 0; k < LS_CP_N; ++k) {
-        if (ls_cp[k] == p) break;
-        if (!ls_cp[k] && free_k < 0) free_k = k;
-    }
-    if (k == LS_CP_N) {
-        if (free_k < 0) return;
-        ls_cp[free_k] = p, p->on = 1;
-    }
-    if (!ls_cp_timer) ls_cp_timer = timer_add(ls_cover_tick, (void *)0, LS_COVER_MS);
-}
-
-void ls_cover_end(ls_cpoll_t *p) {
-    int k, live = 0;
-    for (k = 0; k < LS_CP_N; ++k) {
-        if (ls_cp[k] == p) ls_cp_drop(k), p->polls = 0;
-        live |= ls_cp[k] != (ls_cpoll_t *)0;
-    }
-    if (!live && ls_cp_timer) {
-        timer_remove(ls_cp_timer);
-        ls_cp_timer = 0;
-    }
+    if ((int)(time_now_ms() - p->due) < 0) return 0;
+    p->pending = 0;
+    ++p->polls;
+    return 1;
 }
 
 int ls_rec_server(void *rec) { return rec && sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }

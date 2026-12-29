@@ -172,6 +172,8 @@ void lvu_scroll_press(lvu_scroll *s, int y) {
 
 int lvu_scroll_settled(const lvu_scroll *s) { return !s->caught && lvu_host.now_ms() - s->still_at >= SETTLED_MS; }
 
+int lvu_scroll_holding(const lvu_scroll *s) { return s->down && !s->drag && !lvu_touch_dragged(); }
+
 int lvu_scroll_move(lvu_scroll *s, int y) {
     int starts = !s->drag && LV_ABS(y - s->y0) >= (s->caught ? 1 : SLOP);
     if (starts) {
@@ -217,7 +219,8 @@ int lvu_scroll_release(lvu_scroll *s) {
             s->v = s->streak ? s->flick_v : s->caught_v, s->coast = 1, kind = 'b';
             s->flick_at = now;
         }
-    } else if (ms >= ((int)(now - s->flick_at) - ms < SOON_MS ? SOON_TAP : TAP_MS) && LV_ABS(dy) < STROKE)
+    } else if (lvu_scroll_holding(s) && ms >= ((int)(now - s->flick_at) - ms < SOON_MS ? SOON_TAP : TAP_MS) &&
+               LV_ABS(dy) < STROKE)
         tap = 1, kind = 't';
     if (s->drag || s->caught) s->still_at = now;
     note_gesture(s, kind, dy, ms, finger);

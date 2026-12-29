@@ -33,17 +33,11 @@ int lsrc_poll(lsrc_t *s) {
     return lvu_busy() || lvm_up() ? LSRC_SAME : LSRC_READ;
 }
 
-int lsrc_cover_wait(lsrc_t *s) {
-    if (s->polls >= LS_COVER_POLLS) return 0;
-    if (!s->pend) s->pend = 1, s->cover = time_now_ms() + LS_COVER_MS;
-    return 1;
-}
-
 int lsrc_cover(lsrc_t *s, void *rec, unsigned key, char url[80]) {
     int r;
     memcpy(url, "file://", 8);
     r = s->src->cover(s->src, rec, key, url + 7, 73);
-    if (!r && !lsrc_cover_wait(s)) return -1;
+    if (!r && !ls_cover_wait(&s->covers)) return -1;
     return r;
 }
 
@@ -52,16 +46,6 @@ int lsrc_tile(lsrc_t *s, lvs_t *t, void *rec, unsigned key, unsigned *px) {
     int r = lsrc_cover(s, rec, key, url);
     if (!r) return LVS_PENDING;
     return r == 1 && cc_decode(t->win, url, 1, (unsigned)t->side, s->which == LS_ARTISTS ? 2 : 1, px);
-}
-
-int lsrc_covers(lsrc_t *s) {
-    if (!s->pend) { /* the last retry asked for nothing more */
-        s->polls = 0;
-        return 0;
-    }
-    if ((int)(time_now_ms() - s->cover) < 0) return 0;
-    s->pend = 0;
-    return ++s->polls <= LS_COVER_POLLS;
 }
 
 const unsigned *lsrc_marks(lsrc_t *s, void *win, const ls_row_t *r, int *w) {

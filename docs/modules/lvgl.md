@@ -87,8 +87,8 @@ stock equivalents fall back to Shanling's stock pages; mod-only pages open nothi
 
 ## Touch
 
-- Home, lists, cards, Queue and Stats check the release target. `lvu_touch_dragged` remembers
-  movement of 10 px on either axis, including a jump on release. Sliders and swipes handle their own drags.
+- `lvu_scroll_release` rejects taps after 10 px on either axis, even on release or after returning
+  to the start. Pages check the target. Sliders, swipes and filter chips handle their own drags.
 - `/etc/ts.conf` averages four samples (`dejitter`), and `gt9xx_touch.ko` reports a contact's first frame with
   pressure 1 and 0, which `pthres` drops. So AWTK's positions are late and slow, and a flick starts one sample
   in.
@@ -311,7 +311,7 @@ The Albums, album, Artists, Songs and Playlists pages take the [library source](
   or the empty, failed or offline text.
 - The page's work callback looks at `gen` every `LS_GEN_MS`: the list is read again when `gen_rows` (or the
   Downloaded list's `dl_rows`) moved and the page is at rest, else the rows are repainted.
-- `lsrc_cover_wait` schedules retries every `LS_COVER_MS` up to `LS_COVER_POLLS` per batch.
+- `ls_cover_wait` schedules retries every `LS_COVER_MS` up to `LS_COVER_POLLS` per batch.
   Pending covers show a spinner until arrival or timeout. Playlists recheck one cached mosaic per
   idle tick and keep partial artwork until its keys change.
   A row's marks are `ls_marks_px`'s pictures (`lvl_item.marks`). Offline rows are dim.
@@ -382,8 +382,8 @@ page's own.
 - A show: cover tint, Latest Episode pill, description and category/author. Episodes aligns with the cards at x=16. Show cards (`LVL_CARDS`) fit date, badges, up to four lines of title and summary, action pill (`LVL_ITEM_PILL`) and `"..."` in 113–173 px. Previews use 75–135 px. All Episodes keeps a fixed pitch for large archives.
   A subscription with no archive fetches it first, its row counting.
 - Titles and notes can wrap between Chinese characters. Opening and closing punctuation stay with the adjacent text.
-  Reloading lays out both again. Notes support 4096-byte paragraphs. Drawing starts near the viewport
-  using up to 64 line positions saved during layout.
+  Layout caches each line of the 4096-byte notes. Drawing finds the first visible line by binary
+  search. If the cache cannot grow, the remaining text wraps on demand.
 - All Episodes: compact navbar title (`LVL_COMPACT`) with the complete `LVL_CARDS` list. The Filter holds for it and the show's page.
 - Episode (`LVL_EPISODE`): optional cover and tint (`ep_cover`), date and badges, title (5 lines max), tappable 32 px show row (`LVL_HEAD`), solid action pill with progress ring, notes and navbar `"..."` for Save, Mark, Play and Remove Download. Episode art replaces show art in place.
 - All Shows and Subscriptions: rows of cover, title and caption, a held one the show sheet.

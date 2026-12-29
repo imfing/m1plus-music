@@ -341,7 +341,8 @@ int lvt_work(void) {
         if (poll == LSRC_READ) lvt_read(0);
         if (poll == LSRC_PAINT) lvt_marks();
         if (poll != LSRC_SAME) lvd_changed(1);
-        if (!lvt.need_cover && lsrc_covers(&lvt.s)) lvt.need_cover = 1; /* keep the budget while decoding is deferred */
+        if (!lvt.need_cover && ls_cover_due(&lvt.s.covers))
+            lvt.need_cover = 1; /* keep the budget while decoding is deferred */
     }
     lvt_bar(lvt.m.have || lvt.tone ? lvd_shown() : 0);
     if (lvd_moving()) {
@@ -358,7 +359,7 @@ int lvt_work(void) {
             } else if (!lvt.s.src)
                 lvt_cover_job();
             else
-                lvt.need_cover = 0; /* (lsrc_covers says when) */
+                lvt.need_cover = 0; /* (ls_cover_due says when) */
         }
         if (lvt.lengths && !lvt.need_cover && lvt.job == LVT_IDLE && lvt_lengths()) lvt.lengths = 0;
     }

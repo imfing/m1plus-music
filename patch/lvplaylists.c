@@ -74,7 +74,7 @@ static void lvq_scan_src(lvq_info *in, void *rec) {
     in->nk = sbs_mosaic_keys(src, list, in->key, &miss);
     if (!list && src->state && src->state(src, LS_PLAYLISTS, rec) == LS_ST_LOADING) miss = 1;
     in->scanned = miss ? LVQ_MISS : 1;
-    if (miss) lsrc_cover_wait(&lvq.s);
+    if (miss) ls_cover_wait(&lvq.s.covers);
     if (list) deque_destroy(list);
 }
 
@@ -142,13 +142,13 @@ static int lvq_make(int item, unsigned *px) {
     lvq_info *in = &lvq.info[lvq_slot(item)];
     int made;
     /* A timed-out tile can ask again when loaded into the cache anew. */
-    if (!in->scanned || (lvq.s.src && in->scanned == LVQ_MISS && !lvq.s.pend && !lvq.s.polls)) {
+    if (!in->scanned || (lvq.s.src && in->scanned == LVQ_MISS && ls_cover_idle(&lvq.s.covers))) {
         lvq_scan(item);
         lvl_redraw(); /* (its count) */
         if (in->nk || !lvq.s.src) return -1;
     }
     made = lvq_picture(&lvq.mos, lvq.win, lvq_rec(item), in->key, in->nk, &in->sig, &in->named, item, lvq.art.side, px);
-    return !made && lvq.s.pend && in->scanned == LVQ_MISS ? LVS_PENDING : made;
+    return !made && ls_cover_pending(&lvq.s.covers) && in->scanned == LVQ_MISS ? LVS_PENDING : made;
 }
 
 static const unsigned *lvq_cover(int item, int *state) { return lvs_cover(&lvq.art, item, state); }
@@ -230,7 +230,7 @@ static int lvq_retry(void) {
         if (old.songs != in->songs) lvl_redraw();
         int changed = old.nk != in->nk;
         for (i = 0; !changed && i < in->nk; ++i) changed = old.key[i] != in->key[i];
-        int pending = in->scanned == LVQ_MISS && lvq.s.pend;
+        int pending = in->scanned == LVQ_MISS && ls_cover_pending(&lvq.s.covers);
         if (changed || (lvq.art.art[slot] == LVL_ART_PENDING && !pending)) lvs_drop(&lvq.art, item);
         return 1;
     }
@@ -573,8 +573,8 @@ static int lvq_work(void) {
     if (lvl_window(&first, &last)) return 0; /* no query and no decode while the list moves */
     did = lvs_work(&lvq.art);
     if (!did && lvq.s.src) {
-        /* Finish the batch before lsrc_covers can reset its budget or begin another. */
-        if (!lvq.retry && lsrc_covers(&lvq.s)) lvq_recheck();
+        /* Finish the batch before ls_cover_due can reset its budget or begin another. */
+        if (!lvq.retry && ls_cover_due(&lvq.s.covers)) lvq_recheck();
         if (lvq_retry()) return 1;
     }
     return did;
@@ -586,7 +586,7 @@ static void lvq_front(void) {
         return;
     }
     if (lvq.s.src) {
-        if (!lvq.s.pend) lvq_recheck();
+        if (!ls_cover_pending(&lvq.s.covers)) lvq_recheck();
         lvq.s.look = time_now_ms(); /* (the next tick looks at gen) */
     } else
         lvq_refresh();

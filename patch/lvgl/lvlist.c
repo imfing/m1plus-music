@@ -44,8 +44,7 @@
 #define NOTES_PX 16
 #define NOTES_GAP 14
 #define NOTES_LEAD 4 /* between its lines */
-#define NOTES_MARKS 64
-#define NOTES_W (LVU_W - 2 * SG_HDR_X)
+#define NOTES_INLINE 32
 /* Episode detail layout constants matching patch/pcdetail.h (LVGL side does not include stock headers). */
 #define PD_X 16
 #define PD_W 288
@@ -98,6 +97,16 @@ typedef struct {
     char date[64], title[2][96], desc[3][128], pill[48];
 } card_t;
 
+typedef struct {
+    const char *start;
+    int y, len;
+} note_line;
+
+typedef struct {
+    const char *p;
+    int y, gap;
+} note_cursor;
+
 static unsigned rm_px[LIST_ART * LIST_ART]; /* a removed row's cover, as it leaves */
 
 static struct {
@@ -110,11 +119,10 @@ static struct {
     int ep_lines, ep_show_y, ep_pill_y; /* LVL_EPISODE: title lines and block tops */
     char ep_title[PD_TITLE_LINES][128];
     int notes; /* and of the text under the items, its gap included */
-    const char *marked_notes; /* some pages replace a hint on lvl_redraw alone */
-    int nmarks;
-    struct {
-        int y, byte;
-    } note_marks[NOTES_MARKS]; /* note line starts, including any preceding paragraph gap in y */
+    const char *note_text;
+    note_line *lines, short_lines[NOTES_INLINE];
+    int nlines, capacity;
+    note_cursor uncached; /* remaining text if the line array could not grow */
     lv_image_dsc_t art[ARTS], pic, ep_pic;
     const lv_image_dsc_t *chev;
     int arts;
@@ -423,56 +431,55 @@ static int collapse_at(void) {
                              : SG_COLLAPSE;
 }
 
-/* Layout indexes whole lines about one stride apart, even for very long lyrics.
- * Drawing starts at the last indexed line at or above the viewport. */
-static int notes_walk(lv_layer_t *l, int y0) {
-    const char *p = lst.m->notes;
-    const lv_font_t *font = lvu_font_of(NOTES_PX);
-    int y = 0, gap = 0;
-    int nx = lst.m->head == LVL_EPISODE ? PD_X : SG_HDR_X, nw = LVU_W - 2 * nx;
-    unsigned col = lst.m->head == LVL_EPISODE ? (lvu_host.light ? 0x3C3C43 : 0xD0D0D4) : lvu_pal.text2;
-    lv_text_align_t align = lst.m->head == LVL_EPISODE ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
+static int notes_x(void) { return lst.m->head == LVL_EPISODE ? PD_X : SG_HDR_X; }
+
+static int next_note(note_cursor *c, note_line *row, int height) {
     char line[256];
-    int stride = 0, next = 0;
-    if (!p) return 0;
-    if (l) {
-        int i = p == lst.marked_notes ? lst.nmarks : 0;
-        while (i && y0 + lst.note_marks[i - 1].y > VIEW_Y) --i;
-        if (i) {
-            y = lst.note_marks[i - 1].y;
-            p += lst.note_marks[i - 1].byte;
-        }
-    } else {
-        stride = next = (int)lv_strlen(p) / NOTES_MARKS + 1;
+    int n;
+    while (*c->p == ' ' || *c->p == '\n') {
+        if (*c->p == '\n' && c->y) c->gap = PD_PGAP;
+        ++c->p;
     }
-    while (*p) {
-        int n;
-        if (l && y0 + y >= LVU_H) break;
-        if (*p == ' ') {
-            ++p;
-            continue;
+    if (!*c->p) return 0;
+    row->start = c->p;
+    row->y = c->y + c->gap;
+    n = lvu_break(line, sizeof line, c->p, NOTES_PX, LVU_W - 2 * notes_x());
+    row->len = (int)lv_strlen(line);
+    c->y = row->y + height;
+    c->gap = n && c->p[n - 1] == '\n' ? PD_PGAP : NOTES_LEAD;
+    c->p = n ? c->p + n : "";
+    return 1;
+}
+
+static void drop_notes(void) {
+    if (lst.lines && lst.lines != lst.short_lines) lvu_host.release(lst.lines);
+    lst.lines = NULL;
+}
+
+static int layout_notes(const char *text) {
+    note_cursor c = {text, 0, 0};
+    note_line row;
+    int height = lvu_font_of(NOTES_PX)->line_height;
+    lst.uncached.p = NULL;
+    lst.nlines = 0;
+    while (next_note(&c, &row, height)) {
+        if (lst.nlines == lst.capacity) {
+            note_line *lines = lvu_host.alloc(2 * lst.capacity * sizeof *lines);
+            if (!lines) {
+                /* Keep the full scroll range even if the tail must be wrapped on demand. */
+                lst.uncached = (note_cursor){row.start, row.y, 0};
+                while (next_note(&c, &row, height)) {
+                }
+                break;
+            }
+            lv_memcpy(lines, lst.lines, lst.nlines * sizeof *lines);
+            drop_notes();
+            lst.lines = lines;
+            lst.capacity *= 2;
         }
-        if (*p == '\n') {
-            if (y) gap = PD_PGAP;
-            ++p;
-            continue;
-        }
-        y += gap;
-        if (!l && p - lst.m->notes >= next && lst.nmarks < NOTES_MARKS) {
-            int byte = (int)(p - lst.m->notes);
-            lst.note_marks[lst.nmarks].byte = byte;
-            lst.note_marks[lst.nmarks++].y = y;
-            next = byte + stride;
-        }
-        n = lvu_break(line, sizeof line, p, NOTES_PX, nw);
-        if (l && y0 + y + font->line_height > VIEW_Y && y0 + y < LVU_H)
-            lvu_put_text(l, line, nx, y0 + y, nw, font->line_height, NOTES_PX, col, align, 1);
-        y += font->line_height;
-        if (!n) break;
-        gap = p[n - 1] == '\n' ? PD_PGAP : NOTES_LEAD;
-        p += n;
+        lst.lines[lst.nlines++] = row;
     }
-    return y;
+    return c.y;
 }
 
 static const card_t *card_of(int a);
@@ -559,10 +566,9 @@ static void lay_out(void) {
     }
     lst.secy[s] = y;
     lst.notes = 0;
-    lst.nmarks = 0;
-    lst.marked_notes = m->notes;
+    lst.note_text = m->notes;
     if (m->notes && *m->notes) {
-        int nh = notes_walk(NULL, 0);
+        int nh = layout_notes(m->notes);
         if (nh) y += lst.notes = nh + (m->head == LVL_EPISODE ? 0 : NOTES_GAP);
     }
     if (m->count && *m->foot) y += SG_FOOT_H;
@@ -1504,7 +1510,33 @@ static void put_empty_box(lv_layer_t *l, int oy) {
     }
 }
 
-static void put_notes(lv_layer_t *l, int y) { notes_walk(l, y); }
+static void put_notes(lv_layer_t *l, int y) {
+    int x = notes_x(), height = lvu_font_of(NOTES_PX)->line_height;
+    int episode = lst.m->head == LVL_EPISODE, i = 0, end = lst.nlines;
+    unsigned col = episode ? (lvu_host.light ? 0x3C3C43 : 0xD0D0D4) : lvu_pal.text2;
+    lv_text_align_t align = episode ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
+    note_cursor tail = lst.uncached;
+    note_line row;
+    char line[256];
+    while (i < end) {
+        int mid = (i + end) / 2;
+        if (y + lst.lines[mid].y + height <= VIEW_Y)
+            i = mid + 1;
+        else
+            end = mid;
+    }
+    for (;;) {
+        if (i < lst.nlines)
+            row = lst.lines[i++];
+        else if (!tail.p || !next_note(&tail, &row, height))
+            break;
+        if (y + row.y >= LVU_H) break;
+        if (y + row.y + height <= VIEW_Y) continue;
+        lv_memcpy(line, row.start, row.len);
+        line[row.len] = 0;
+        lvu_put_text(l, line, x, y + row.y, LVU_W - 2 * x, height, NOTES_PX, col, align, 1);
+    }
+}
 
 /* In the gap a pull opens under the navbar: a magnifier and Search, fading in; full once a release would open it. */
 static void put_pull(lv_layer_t *l) {
@@ -1775,6 +1807,10 @@ static void sync_mode(void);
 
 void lvl_redraw(void) {
     if (!lvu_indev || lvu_host.view != &lvl_view) return;
+    if (lst.note_text != lst.m->notes) {
+        lvl_changed(1);
+        return;
+    }
     sync_bg();
     lst.drag = -1, lst.dropped = 0;
     lv_memzero(lst.text, sizeof lst.text);
@@ -1943,6 +1979,10 @@ static void on_view(lv_event_t *e) {
     lv_event_code_t c = lv_event_get_code(e);
     unsigned now = lvu_host.now_ms();
     lv_point_t p;
+    if (c == LV_EVENT_DELETE) {
+        drop_notes();
+        return;
+    }
     if (c == LV_EVENT_DRAW_MAIN) {
         on_view_draw(e);
         return;
@@ -2071,7 +2111,7 @@ static void on_view(lv_event_t *e) {
         else if (lst.pressed != HIT_NONE && lst.row_ask != LVL_DOTS && now - lst.press_at >= PRESS_MS)
             light(1);
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (lst.s.down && !lst.s.drag && !lvu_touch_dragged() && !lst.m->select && lst.pressed >= 0 &&
+        if (lvu_scroll_holding(&lst.s) && !lst.m->select && lst.pressed >= 0 &&
             !(text_of(lst.pressed)->flags & LVL_ROW_NOHOLD)) {
             if (!row_item(lst.pressed)) {
                 lvl_item it = {.title = "", .sub = ""};
@@ -2088,7 +2128,7 @@ static void on_view(lv_event_t *e) {
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
         int search = c == LV_EVENT_RELEASED && lst.pull && lst.m->search && lst.s.drag && -lst.s.off > PULL_PX &&
                      lvu_touch_speed() <= PULL_BACK;
-        int tap = lst.s.down && lvu_scroll_release(&lst.s) && !lvu_touch_dragged();
+        int tap = lst.s.down && lvu_scroll_release(&lst.s);
         light(0);
         if (search) {
             go_to(0);
@@ -2830,7 +2870,10 @@ static void list_build(void) {
 void lvl_give(const lvl_model *m, int off) {
     amb_bg_drop();
     lvu_freeze_drop(NULL);
+    drop_notes();
     lv_memzero(&lst, sizeof lst);
+    lst.lines = lst.short_lines;
+    lst.capacity = NOTES_INLINE;
     lst.m = m, lst.pressed = HIT_NONE, lst.first_off = off, lst.drag = -1;
 }
 

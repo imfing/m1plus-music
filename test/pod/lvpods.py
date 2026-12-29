@@ -690,21 +690,31 @@ def episode_tests(ctx):
     page.call(PSYMS['lpc_reload'], count=BIG); page.settle()
     expect('Revised title' in lines and page.scroll() > 40, 'a refreshed episode lays out its new title and longer notes')
     # Same 4096-byte paragraph apart from the last 16 bytes. Check the visible tail as well as the scroll range.
-    def bottom(tail):
+    def bottom(tail, low_memory=False):
         def long_note(mm):
             card(mm)
             mm.fs[f'{ROOT}/bravo/.notes'] = b'M1PLUS-NOTES 1\ng=g4\t' + ('中' * 1360 + tail).encode() + b'\n'
         page = machine(cards=long_note); open_show(page); page.act(OPEN, page.row('Bravo 4'))
+        block = 128 * 12  # note_line array for this 86-line paragraph
+        if low_memory: page.calloc_fail_size = block
         page.call(PSYMS['lvl_again'], a0=page.word(PSYMS['lst']), a1=9999, count=BIG)
+        allocations = [c[2] for c in page.calls if c[:2] == ('calloc', block)]
+        expect(allocations and bool(allocations[0]) != low_memory, 'exercise the line cache allocation')
+        page.calloc_fail_size = 0
         page.settle()
         page.watch[PSYMS['lvu_break']] = 'wrap'
         page.watch[put] = 'draw'
         page.call(PSYMS['lvl_redraw'], count=BIG); page.tick()
         wraps = page.names().count('wrap')
-        expect('draw' in page.names() and wraps <= 25, f'redrawing the last screen skips earlier lines ({wraps} breaks)')
-        return page.off(), page.frame()[-L.W * 4 * 60:]
+        expect('draw' in page.names() and bool(wraps) == low_memory, f'only an uncached tail wraps on redraw ({wraps} breaks)')
+        result = page.off(), page.frame()[-L.W * 4 * 60:]
+        if not low_memory:
+            page.destroy()
+            expect(page.calls.count(('free', allocations[0])) == 1, 'the list frees its note lines on close')
+        return result
     first, a = bottom('a' * 16)
     second, b = bottom('b ab ab ab ab ab')
+    expect(bottom('a' * 16, low_memory=True) == (first, a), 'allocation failure preserves the scroll range and last screen')
     expect(first == second > 2 * L.H and a != b, f'full-length notes scroll to their distinct endings ({first}, {second})')
     calls = m.act(PILL)
     expect(m.pill() == 'Waiting', f'Download is queued ({m.pill()!r}, {m.toasts(calls)})')

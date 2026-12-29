@@ -122,94 +122,49 @@ def play_tests(ctx):
            f'a track not on the card: -1, "Storage unavailable", nothing starts, the same through the seam: {got}')
 
 
-def poll_machine():
-    """The album machine with three page callbacks written as MIPS code in memory (ask, spin, giveup): each counts its calls in m.cpmem (word 2k) and returns the word after it (spin: m.spin_n);
-    and a page's ls_cpoll_t (m.cp, 8 words). (A trapped address cannot be called from m.call, so the callbacks are real code.)"""
-    m = machine()
-    m.top_main = m.window
-    m.cp = m.alloc(32)
-    m.u.mem_write(m.cp, bytes(32))
-    m.cpmem = m.alloc(32)
-    m.u.mem_write(m.cpmem, bytes(32))
-    m.cbs = {}
-    for k, nm in enumerate(('ask', 'spin', 'giveup')):
-        ctr = m.cpmem + 8 * k
-        hi, lo = ((ctr + 0x8000) >> 16) & 0xffff, ctr & 0xffff
-        code = [0x3c090000 | hi, 0x8c000000 | 9 << 21 | 8 << 16 | lo, 0x24000000 | 8 << 21 | 8 << 16 | 1, 0xac000000 | 9 << 21 | 8 << 16 | lo,
-                0x8c000000 | 9 << 21 | 2 << 16 | ((lo + 4) & 0xffff), 0x03e00008, 0]
-        m.cbs[nm] = m.alloc(32)
-        m.u.mem_write(m.cbs[nm], b''.join(struct.pack('<I', w) for w in code))
-    return m
-
-
-def cp_count(m, nm):
-    return m.word(m.cpmem + 8 * ('ask', 'spin', 'giveup').index(nm))
-
-
-def cp_reset(m):
-    spin = m.word(m.cpmem + 12)
-    m.u.mem_write(m.cpmem, bytes(32))
-    m.setword(m.cpmem + 12, spin)
-
-
-def poll(m):
-    """The page saw a cover answer 0: ls_cover_poll(cp, win, ask, spin, giveup)."""
-    call(m, PSYMS['ls_cover_poll'], m.cp, m.window, m.cbs['ask'], m.cbs['spin'], s0=m.cbs['giveup'])
-
-
-def tick(m):
-    return m.call(PSYMS['ls_cover_tick'], a0=0x5a5a5a50, count=900000000)
+def last_poll(m):
+    """Leave this LVGL page one retry by advancing its clock without drawing 1200 frames."""
+    m.watch[PSYMS['ls_cover_due']] = 'cover_due'
+    for _ in range(24):
+        m.tick()
+        if any(c[0] == 'cover_due' for c in m.calls): break
+    poll = next(c[1] for c in m.calls if c[0] == 'cover_due')
+    del m.watch[PSYMS['ls_cover_due']]
+    m.call(PSYMS['ls_cover_reset'], a0=poll)
+    for _ in range(COVER_POLLS - 1):
+        assert m.call(PSYMS['ls_cover_wait'], a0=poll)
+        m.us += COVER_MS * 1000
+        assert m.call(PSYMS['ls_cover_due'], a0=poll)
+    assert m.call(PSYMS['ls_cover_wait'], a0=poll)
 
 
 def poll_tests(ctx):
-    """4. The shared cover poll (ls_cover_poll / ls_cover_tick / ls_cover_end): one 250 ms timer; a pending page is asked and spun only while it is the top window with the screen lit; two quiet ticks end it;
-    LS_COVER_POLLS asks without the cover is the one give-up (the page's giveup runs, nothing asks again); a page that polls again afterwards starts a fresh count; ls_cover_end removes the timer."""
+    """4. Each LVGL page keeps a separate deadline and a bounded retry budget."""
     expect = ctx.expect
-    RET_REPEAT = 8
-    n = lambda m: (cp_count(m, 'ask'), cp_count(m, 'spin'), cp_count(m, 'giveup'))
-    m = poll_machine()
-    poll(m)
-    timers = [c for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['ls_cover_tick']]
-    poll(m)
-    expect(len(timers) == 1 and timers[0][2] == 250 and not [c for c in m.calls if c[0] == 'timer_add'], f'a pending cover arms one 250 ms timer, a second call adds none ({timers})')
-    # a page that is not on top, or a dark screen: the timer stays, nothing is asked or turned
-    m.top_main = 0
-    expect(tick(m) == RET_REPEAT and n(m) == (0, 0, 0), f'not the top window: the poll waits ({n(m)})')
-    m.top_main = m.window; m.screen(0)
-    expect(tick(m) == RET_REPEAT and n(m) == (0, 0, 0), 'the screen dark: the poll waits')
-    m.screen(1)
-    expect(tick(m) == RET_REPEAT and n(m) == (1, 1, 0), f'on top and lit: asked, then the spinners turn ({n(m)})')
-    # nothing pending again: two quiet ticks end it (a spinner count of 0)
-    expect(tick(m) == RET_REPEAT and n(m) == (1, 2, 0), 'a quiet tick only turns the spinners')
-    expect(tick(m) != RET_REPEAT and n(m) == (1, 3, 0), f'the second quiet tick ends the poll, no give-up when no spinner is left ({n(m)})')
-    # a spinner still turning when the poll ends is stale: cleared through giveup
-    m = poll_machine(); m.setword(m.cpmem + 12, 3)
-    poll(m); tick(m); tick(m)
-    expect(tick(m) != RET_REPEAT and n(m)[2] == 1, f'a spinner left after two quiet ticks is cleared ({n(m)})')
-    # the give-up rule: LS_COVER_POLLS asks of a cover that never lands
-    m = poll_machine()
-    for _ in range(COVER_POLLS):
-        poll(m)
-        tick(m)
-    expect(n(m)[0] == COVER_POLLS and n(m)[2] == 0, f'last allowed poll still asks for the cover ({n(m)})')
-    poll(m); cp_reset(m)
-    expect(tick(m) != RET_REPEAT and n(m) == (0, 0, 1), f'the next ask is the give-up: the page clears its spinners, nothing is asked, the poll ends ({n(m)})')
-    # a file that lands later: the page asks again (a tile loaded, a gen re-read) and the count starts afresh
-    poll(m)
-    expect(any(c[0] == 'timer_add' and c[1] == PSYMS['ls_cover_tick'] for c in m.calls), 'polling again after the give-up arms the timer again')
-    cp_reset(m)
-    for _ in range(300):
-        tick(m); poll(m)
-    expect(n(m)[0] == 300 and n(m)[2] == 0, f'and asks afresh ({n(m)})')
-    # the page's end
-    call(m, PSYMS['ls_cover_end'], m.cp)
-    expect(any(c[0] == 'timer_remove' for c in m.calls) and tick(m) != RET_REPEAT, 'ls_cover_end removes the timer with the last page')
-    # two pages stacked: the top one is asked, the one below waits
-    m = poll_machine()
-    cp2 = m.alloc(32); m.u.mem_write(cp2, bytes(32))
-    poll(m)
-    call(m, PSYMS['ls_cover_poll'], cp2, 0x20009999, m.cbs['ask'], m.cbs['spin'], s0=m.cbs['giveup'])
-    expect(tick(m) == RET_REPEAT and n(m) == (1, 1, 0), f'two pages polling: only the one on top is asked ({n(m)})')
+    m = machine()
+    a, b = m.alloc(32), m.alloc(32)
+
+    def cover(op, page=a):
+        return m.call(PSYMS['ls_cover_' + op], a0=page)
+
+    cover('reset'); cover('reset', b)
+    m.clock = 0xffffff80
+    expect(cover('wait'), 'a pending tile starts the clock')
+    m.clock = (m.clock + COVER_MS - 1) & 0xffffffff
+    expect(not cover('due'), 'the deadline survives clock wrap')
+    expect(cover('wait') and cover('wait', b), 'more tiles and another page can wait')
+    m.clock += 1
+    expect(cover('due') and not cover('due', b), 'adding a tile keeps the first deadline')
+    cover('reset', b)
+    for _ in range(COVER_POLLS - 1):
+        assert cover('wait')
+        m.clock += COVER_MS
+        assert cover('due')
+    expect(not cover('wait') and not cover('due', b), 'exhausted and cancelled batches stop')
+    expect(not cover('due') and cover('wait'), 'a quiet tick gives the next batch a fresh budget')
+    cover('reset')
+    m.clock += COVER_MS
+    expect(not cover('due'), 'changing results drops the old deadline')
 
 
 SECTIONS = [list_tests, extras_tests, play_tests, poll_tests]   # tools/check.py runs each as its own task

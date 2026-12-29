@@ -164,8 +164,9 @@ void lvu_scroll_to(lvu_scroll *s, int off); /* it stands there */
 void lvu_scroll_top(lvu_scroll *s); /* smooth ease-out scroll back to 0 */
 void lvu_scroll_press(lvu_scroll *s, int y);
 int lvu_scroll_settled(const lvu_scroll *s); /* after a press: it may open what is under it */
+int lvu_scroll_holding(const lvu_scroll *s); /* a press still eligible for a tap or long press */
 int lvu_scroll_move(lvu_scroll *s, int y); /* 1 as a drag starts */
-int lvu_scroll_release(lvu_scroll *s); /* 1: that was a tap */
+int lvu_scroll_release(lvu_scroll *s); /* 1 for a tap, never after a drag on either axis */
 void lvu_scroll_step(lvu_scroll *s, unsigned dt);
 int lvu_scroll_landing(const lvu_scroll *s); /* where it will stop */
 int lvu_scroll_bar(const lvu_scroll *s); /* the scroll bar's opacity now */

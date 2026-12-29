@@ -180,8 +180,9 @@ duration table when `src` is set.
 
 ### Shared source-page helpers (`patch/libsrc.c`)
 
-- `ls_cover_poll` / `ls_cover_tick` / `ls_cover_end`: one 250 ms timer polls the pending covers
-  of every source page (top window, screen lit); gives up after `LS_COVER_POLLS` 1200 asks.
+- `ls_cover_wait` sets one 250 ms deadline per page. The active LVGL page calls `ls_cover_due`
+  between batches while the screen is lit. Retries stop after `LS_COVER_POLLS` (1200).
+  A quiet tick or an explicit `ls_cover_reset` for new results restores the budget.
 - `gen_rows` / `ls_gen_rows`: list changes without download steps; Songs, Albums, Artists and
   Playlists read their list again only on it. All gen timers run at `LS_GEN_MS` 500 ms.
 - `ls_same_list`: a page that reads again and finds the same rows keeps its tiles.

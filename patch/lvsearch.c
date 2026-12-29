@@ -49,7 +49,7 @@ static struct {
     char r_title[160], r_sub[160];
     char sh_title[160], sh_sub[160];
     char st_buf[160];
-    ls_cpoll_t cp;
+    ls_cpoll_t covers;
     unsigned cgen;
     int woke, was_shown, off;
     char saved_text[64];
@@ -111,7 +111,7 @@ static void lvse_sync_model(int top) {
     }
     if (lvse.src) {
         /* Pending tiles share the generation from before the first lookup. */
-        ls_cover_end(&lvse.cp);
+        ls_cover_reset(&lvse.covers);
         lvse.cgen = sba_cover_gen();
     }
     lvse_art_clear();
@@ -125,19 +125,19 @@ static void lvse_row(int i, lvsr_row *out) {
     out->title = lvse.r_title, out->sub = lvse.r_sub, out->kind = kind, out->star = star;
 }
 
-static void lvse_cp_ask(void) {
-    int k;
-    unsigned gen;
-    if (!lvse.win || !lvse.src) return;
-    gen = sba_cover_gen();
-    if (se_eng_srch() || gen == lvse.cgen) {
-        ls_cover_poll(&lvse.cp, lvse.win, lvse_cp_ask, (int (*)(void))0, (void (*)(void))0);
-        return;
+/* Keep decoded tiles. Only a cover generation change can satisfy a pending lookup. */
+static void lvse_retry(void) {
+    unsigned gen = sba_cover_gen();
+    int k, changed = !se_eng_srch() && gen != lvse.cgen;
+    if (!changed && ls_cover_wait(&lvse.covers)) return;
+    if (changed) lvse.cgen = gen;
+    for (k = 0; k < LVSE_TILES; ++k) {
+        if (lvse.st[k] != LVL_ART_PENDING) continue;
+        if (changed)
+            lvse.slot[k] = 0;
+        else
+            lvse.st[k] = LVL_ART_NONE;
     }
-    lvse.cgen = gen;
-    /* Let the idle loader retry only outstanding requests. Ready tiles stay on screen. */
-    for (k = 0; k < LVSE_TILES; ++k)
-        if (lvse.st[k] == LVL_ART_PENDING) lvse.slot[k] = 0;
 }
 
 static const unsigned *lvse_cover(int item, int *state) {
@@ -170,8 +170,7 @@ static int lvse_cover_step(int first, int last) {
             lvh_round(px, SE_ART, kind == 0 ? SE_ART / 2 : SE_ART_R);
             lvse.st[k] = LVL_ART_YES;
         } else {
-            lvse.st[k] = asked ? LVL_ART_PENDING : LVL_ART_NONE;
-            if (asked && lvse.src) ls_cover_poll(&lvse.cp, lvse.win, lvse_cp_ask, (int (*)(void))0, (void (*)(void))0);
+            lvse.st[k] = asked && lvse.src && ls_cover_wait(&lvse.covers) ? LVL_ART_PENDING : LVL_ART_NONE;
         }
         lvsr_cover_ready(i);
         return 1;
@@ -380,7 +379,9 @@ static int lvse_work(void) {
     if (speed > LVL_FAST) {
         if (!lvsr_landing(&first, &last)) return 0;
     }
-    return lvse_cover_step(first, last);
+    if (lvse_cover_step(first, last)) return 1;
+    if (lvse.src && ls_cover_due(&lvse.covers)) lvse_retry();
+    return 0;
 }
 
 static void lvse_front(void) {
@@ -445,7 +446,6 @@ static int lvse_begin(void *win) {
 }
 
 static void lvse_end(void) {
-    ls_cover_end(&lvse.cp);
     lvt_end(lvse.win);
     free(lvse.tex);
     se_eng_close();

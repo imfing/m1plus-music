@@ -354,9 +354,9 @@ static const unsigned *lvf_cover(int row, int *state) {
     return *state == LVL_ART_YES ? px : (const unsigned *)0;
 }
 
-static const char *lvf_file(int row, char url[80]) {
-    if (!lvf_is_dir(row)) return (const char *)0;
-    return lsrc_cover(&lvf.s, deque_at(lvf.rows, (unsigned)row), 0, url) == 1 ? url : (const char *)0;
+static int lvf_tile(int row, unsigned *px) {
+    if (!lvf_is_dir(row)) return 0;
+    return lsrc_tile(&lvf.s, &lvf.art, deque_at(lvf.rows, (unsigned)row), 0, px);
 }
 
 static void lvf_heading(int s, char out[32]) { out[0] = (char)lvf.az.sec_letter[s], out[1] = 0; }
@@ -435,7 +435,7 @@ static void lvf_load(int off, int give) {
     lvf.rows = (void *)0;
     lvf.count = 0, lvf.nsong = 0, lvf.first_song = -1;
     lvs_empty(&lvf.art);
-    lvf.s.pend = 0, lvf.s.polls = 0;
+    ls_cover_reset(&lvf.s.covers);
     lsrc_mark(&lvf.s);
     list = lvf.pre ? lvf.pre : sbs_folder_list(lvf_key());
     lvf.pre = (void *)0;
@@ -565,7 +565,7 @@ static int lvf_work(void) {
         }
         return 1;
     }
-    if (lsrc_covers(&lvf.s)) lvs_retry(&lvf.art);
+    if (ls_cover_due(&lvf.s.covers)) lvs_retry_pending(&lvf.art);
     return lvs_work(&lvf.art);
 }
 
@@ -599,7 +599,7 @@ static int lvf_begin(void *win) {
     lvf_end();
     lvf.win = win;
     lvf.s.src = &lib_nd, lvf.s.which = LS_FOLDERS;
-    lvf.art.win = win, lvf.art.file = lvf_file, lvf.art.nobuild = 1;
+    lvf.art.win = win, lvf.art.make = lvf_tile, lvf.art.nobuild = 1;
     lvs_alloc(&lvf.art, LVF_TILES, LVF_ART, LIST_R, 1);
     memcpy(lvf.lv[0].key, SBA_FOLDER_ROOT, sizeof SBA_FOLDER_ROOT);
     lvf_load(0, 1);

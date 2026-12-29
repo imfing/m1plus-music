@@ -254,7 +254,7 @@ static void lva_src_work(void) {
             deque_destroy(fresh);
     }
     if (poll == LSRC_PAINT) lvl_redraw();
-    if (lsrc_covers(&lva.s)) lvs_retry_pending(&lva.art);
+    if (ls_cover_due(&lva.s.covers)) lvs_retry_pending(&lva.art);
 }
 
 static int lva_work(void) {

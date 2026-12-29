@@ -676,8 +676,8 @@ static void on_view(lv_event_t *e) {
         hom.pressed = lvu_scroll_settled(&hom.s) || (hom.m->bar && p.y >= MB_Y) ? hit_at(p.x, p.y) : HIT_NONE;
         if (hom.on_bar) light(1);
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (hom.on_bar || !hom.s.down || hom.s.drag || lvu_touch_dragged() || hom.pressed < 0 ||
-            hom.pressed >= LVE_BAR || hit_at(p.x, p.y) != hom.pressed)
+        if (hom.on_bar || !lvu_scroll_holding(&hom.s) || hom.pressed < 0 || hom.pressed >= LVE_BAR ||
+            hit_at(p.x, p.y) != hom.pressed)
             return;
         lvm_head(hom.m->cell[hom.pressed].name, hom.m->cell[hom.pressed].sub, hom.m->pic(hom.pressed),
                  side_of(hom.pressed));
@@ -719,8 +719,7 @@ static void on_view(lv_event_t *e) {
     } else {
         tap = lvu_scroll_release(&hom.s);
         light(0);
-        if (tap && c == LV_EVENT_RELEASED && !lvu_touch_dragged() && hit_at(p.x, p.y) == hom.pressed)
-            tapped(hom.pressed);
+        if (tap && c == LV_EVENT_RELEASED && hit_at(p.x, p.y) == hom.pressed) tapped(hom.pressed);
         hom.pressed = HIT_NONE;
     }
 }

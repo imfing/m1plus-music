@@ -1516,7 +1516,7 @@ static void vc_step(void) {
     if (vc.pressed >= 0 && (vc.press_part == C_BODY || vc.press_part == C_VALUE) && !vc.lit &&
         now - vc.press_at >= C_PRESS_MS)
         vc.lit = 1, dirty = 1;
-    if (vc.pressed >= 0 && vc.press_part == C_BODY && vc.m->hold && vc.s.down && !vc.s.drag &&
+    if (vc.pressed >= 0 && vc.press_part == C_BODY && vc.m->hold && lvu_scroll_holding(&vc.s) &&
         now - vc.press_at >= RM_LONG_MS && vc.m->hold(vc.pressed)) {
         lvu_ask(LVC_HOLD, vc.pressed);
         vc.pressed = -1, vc.lit = 0, vc.s.down = 0, dirty = 1;

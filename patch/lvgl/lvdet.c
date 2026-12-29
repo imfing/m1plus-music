@@ -414,7 +414,7 @@ static void on_root(lv_event_t *e) {
         else if (!det.s.drag && det.hit != HIT_NONE && det.hit != HIT_TITLE && now - det.press_at >= PRESS_MS)
             light(1);
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (!det.s.down || det.s.drag || lvu_touch_dragged() || det.hit < 0 || det.sw_on) return;
+        if (!lvu_scroll_holding(&det.s) || det.hit < 0 || det.sw_on) return;
         lvu_ask(LVD_MENU, det.hit);
         det.hit = HIT_NONE, det.s.down = 0;
         light(0);
@@ -438,7 +438,7 @@ static void on_root(lv_event_t *e) {
         int tap = det.s.down && lvu_scroll_release(&det.s);
         hit = det.hit, det.hit = HIT_NONE;
         light(0);
-        if (!tap || c != LV_EVENT_RELEASED || hit == HIT_NONE || lvu_touch_dragged()) return;
+        if (!tap || c != LV_EVENT_RELEASED || hit == HIT_NONE) return;
         lvu_point(&p);
         if (hit_at(p.x, p.y) != hit || (hit >= 0 && det.more != (p.x >= RM_MORE_RIGHT - RM_MORE_W))) return;
         if (hit == HIT_TITLE)

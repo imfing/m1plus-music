@@ -91,22 +91,6 @@ class Src(L.LVG):
 
     def middle(self): return self.frame()[L.W * 4 * 130:L.W * 4 * 300]
 
-    def last_poll(self):
-        self.watch[PSYMS['lsrc_covers']] = 'lsrc_covers'
-        for _ in range(24):
-            self.tick()
-            if any(c[0] == 'lsrc_covers' for c in self.calls): break
-        src = next(c[1] for c in self.calls if c[0] == 'lsrc_covers')
-        # Finish the current batch and drive the real retry clock without rendering every tick.
-        self.us += LS.COVER_MS * 1000
-        self.call(PSYMS['lsrc_covers'], a0=src)
-        self.call(PSYMS['lsrc_covers'], a0=src)
-        for _ in range(LS.COVER_POLLS - 1):
-            assert self.call(PSYMS['lsrc_cover_wait'], a0=src)
-            self.us += LS.COVER_MS * 1000
-            assert self.call(PSYMS['lsrc_covers'], a0=src)
-        assert self.call(PSYMS['lsrc_cover_wait'], a0=src)
-
 
 def songs(ctx):
     """A server's songs: loading, the rows, covers by poll, a re-read in place, marks, a tap, the texts of an empty list."""
@@ -122,7 +106,7 @@ def songs(ctx):
     expect(m.at(0) is None, 'a cover asked for is not there yet')
     m.have.add(0); m.later()
     expect(m.at(0), 'and comes by the poll')
-    m = Src(n=2, have=()).songs_page(); m.last_poll()
+    m = Src(n=2, have=()).songs_page(); LS.last_poll(m)
     m.have.update(range(2)); m.later(120)
     m.n = 3; m.g += 1; m.gr += 1; m.later()
     m.have.add(2); m.later(120)
@@ -208,7 +192,7 @@ def pages(ctx):
         expect(blank == m.middle() and blank not in seen, f'{fn} absent covers show just the placeholder')
         expect(not m.cover_requests, f'{fn} missing covers are no longer polled')
         m = pending()
-        m.last_poll(); m.later(); m.cover_requests.clear(); m.later()
+        LS.last_poll(m); m.later(); m.cover_requests.clear(); m.later()
         expect(m.middle() == blank and not m.cover_requests, f'{fn} the last retry stops both the spinner and the poll')
         if fn == 'playlists_open_src':
             m = pending(); m.have.update(range(m.n)); m.later()

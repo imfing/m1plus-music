@@ -45,7 +45,7 @@
 #define REC_X_C 292
 #define BOTTOM_AIR 12
 #define HOLD_MS 450
-#define DRAG_SLOP 6
+#define CHIP_SLOP 6
 
 enum { CT_NONE = 0, CT_CLOSE, CT_KB, CT_CHIPS, CT_LIST };
 
@@ -238,10 +238,6 @@ static void on_draw(lv_layer_t *l) {
 /* ---------------------------------------------------------------------------
  * Touch.
  */
-static int list_moved(lv_point_t p) {
-    return LV_ABS(p.x - sr.down_x) > DRAG_SLOP || LV_ABS(p.y - sr.down_y) > DRAG_SLOP;
-}
-
 static int recent_delete(int x) { return sr.m->recent && x >= REC_X && x < REC_X + REC_X_W; }
 
 static void on_root(lv_event_t *e) {
@@ -281,11 +277,11 @@ static void on_root(lv_event_t *e) {
             lv_obj_invalidate(sr.root);
         } else if (sr.ct == CT_CHIPS) {
             int dx = p.x - sr.down_x, mx = LV_MAX(0, chips_end() - LVU_W);
-            if (p.y < CHIPS_Y || p.y >= LIST_Y || LV_ABS(p.y - sr.down_y) >= DRAG_SLOP) sr.chip_down = -1;
-            if (!sr.chip_drag && LV_ABS(dx) >= DRAG_SLOP) sr.chip_drag = 1;
+            if (p.y < CHIPS_Y || p.y >= LIST_Y || LV_ABS(p.y - sr.down_y) >= CHIP_SLOP) sr.chip_down = -1;
+            if (!sr.chip_drag && LV_ABS(dx) >= CHIP_SLOP) sr.chip_drag = 1;
             if (sr.chip_drag) sr.chip_sx = LV_CLAMP(0, sr.chip_sx0 - dx, mx), lv_obj_invalidate(sr.root);
         } else if (sr.ct == CT_LIST) {
-            if (sr.press && list_moved(p)) sr.press = 0;
+            if (sr.press && lvu_touch_dragged()) sr.press = 0;
             if (lvu_scroll_move(&sr.s, p.y)) {
                 sr.press = 0;
                 if (lvkb_shown()) lvkb_show(0);
@@ -305,11 +301,11 @@ static void on_root(lv_event_t *e) {
         } else if (ct == CT_CHIPS) {
             int k = sr.chip_down;
             if (ok && !sr.chip_drag && k >= 0 && k != sr.m->chip && p.y >= CHIPS_Y && p.y < LIST_Y &&
-                LV_ABS(p.y - sr.down_y) < DRAG_SLOP && LV_ABS(p.x - sr.down_x) < DRAG_SLOP && chip_at(p.x) == k)
+                LV_ABS(p.y - sr.down_y) < CHIP_SLOP && LV_ABS(p.x - sr.down_x) < CHIP_SLOP && chip_at(p.x) == k)
                 chip_reveal(k), lvu_ask(LVS_CHIP, k);
         } else if (ct == CT_LIST) {
             int tap = ok ? lvu_scroll_release(&sr.s) : (sr.s.down = sr.s.drag = 0, 0);
-            if (tap && a >= 0 && !sr.held && !list_moved(p) && row_at(p.y) == a && hx == recent_delete(p.x))
+            if (tap && a >= 0 && !sr.held && row_at(p.y) == a && hx == recent_delete(p.x))
                 lvu_ask(hx ? LVS_REC_DEL : sr.m->recent ? LVS_REC : LVS_ROW, a);
         }
         lv_obj_invalidate(sr.root);
@@ -362,7 +358,8 @@ static void step(void) {
     lvu_scroll_step(&sr.s, dt);
     if (sr.s.off != was_off || lvkb_moving()) dirty = 1;
     if (sr.m->spin && t - sr.spin_at >= LVU_SPIN_STEP) sr.spin_at = t, dirty = 1, lvu_ambient();
-    if (sr.ct == CT_LIST && sr.press > 0 && !sr.held && !sr.m->recent && (int)(t - sr.down_at) >= HOLD_MS) {
+    if (sr.ct == CT_LIST && sr.press > 0 && lvu_scroll_holding(&sr.s) && !sr.held && !sr.m->recent &&
+        (int)(t - sr.down_at) >= HOLD_MS) {
         int a = sr.press - 1;
         sr.held = 1, sr.press = 0;
         lvu_ask(LVS_HOLD, a);

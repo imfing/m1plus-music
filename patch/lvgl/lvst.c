@@ -533,7 +533,7 @@ static void on_view(lv_event_t *e) {
         }
         tap = st.s.down && lvu_scroll_release(&st.s);
         if (st.lit) st.lit = 0, lv_obj_invalidate(st.view);
-        if (ok && tap && !lvu_touch_dragged() && st.pressed != HIT_NONE && hit_at(p.x, p.y) == st.pressed) {
+        if (ok && tap && st.pressed != HIT_NONE && hit_at(p.x, p.y) == st.pressed) {
             if (st.pressed >= HIT_ROW)
                 lvu_ask(LVST_ROW, st.pressed - HIT_ROW);
             else if (st.pressed >= HIT_SEG && st.pressed < HIT_SEG + 3)

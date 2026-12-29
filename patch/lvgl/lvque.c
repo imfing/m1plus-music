@@ -489,7 +489,7 @@ static int same_hit(void) {
     lv_point_t p;
     int row = que.row;
     lvu_point(&p);
-    return !lvu_touch_dragged() && que.hit != H_NONE && hit_at(p.x, p.y, &row) == que.hit && row == que.row;
+    return que.hit != H_NONE && hit_at(p.x, p.y, &row) == que.hit && row == que.row;
 }
 
 static void light(int on) {
@@ -643,7 +643,7 @@ static void on_root(lv_event_t *e) {
             }
         }
     } else if (c == LV_EVENT_LONG_PRESSED) {
-        if (que.what != ON_LIST || !que.s.down || que.s.drag || que.hit != H_ROW || !same_hit()) return;
+        if (que.what != ON_LIST || !lvu_scroll_holding(&que.s) || que.hit != H_ROW || !same_hit()) return;
         if (que.row < 0 ? !que.m->history : !que.m->edit) return;
         lvu_ask(LYQ_MENU, que.row);
         que.what = ON_NONE, que.hit = H_NONE, que.s.down = 0;

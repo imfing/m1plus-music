@@ -333,7 +333,7 @@ static void lsg_head(void) {
     if (lsg.s.src) {
         int miss = 0;
         nk = lsg.count ? sbs_mosaic_keys(lsg.s.src, lsg.list, key, &miss) : 0;
-        if (miss) lsrc_cover_wait(&lsg.s);
+        if (miss) ls_cover_wait(&lsg.s.covers);
     } else
         nk = lsg.count && lsg_valid() ? grid_mosaic_keys(lsg.list, lsg.albums, key, (int *)0) : 0;
     lsg.m.on_pic = cov && (c.flags & PLC_FLAG_NAME) ? lsg.name : (const char *)0;
@@ -1104,7 +1104,7 @@ static int lsg_work(void) {
             return 1;
         }
         if (poll == LSRC_PAINT) lvl_redraw();
-        if (lsrc_covers(&lsg.s)) {
+        if (ls_cover_due(&lsg.s.covers)) {
             lvs_retry_pending(&lsg.art);
             if (lsg_playlist()) lsg_head();
         }

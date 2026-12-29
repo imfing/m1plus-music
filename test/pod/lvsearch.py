@@ -287,6 +287,12 @@ def search_flow_tests(ctx):
     m.tap_key('M', page='ABC'); m.wait_debounce()
     m.point('down', 80, 114); m.tick(3); m.point('up', 230, 114); m.tick(6)
     expect(not m.played and not m.call(PSYMS['lvp_on'], count=1000), 'a distant release without a move cannot play a result')
+    drag = O['SC_DRAG_PX']
+    m.point('down', 80, 114); m.tick(2); m.point('move', 80 + drag, 114); m.tick(2)
+    m.point('up', 80, 114); m.tick(5)
+    expect(not m.played, 'a horizontal drag back to the same result cancels the tap')
+    m.point('down', 80, 114); m.tick(3); m.point('up', 80 + drag - 1, 114); m.tick(6)
+    expect(m.played, 'a release just inside the shared horizontal drag threshold plays the result')
     m = open_search(recent='Bill\n')
     for start, end in ((268, 264), (264, 268)):
         m.point('down', start, 149); m.tick(2); m.point('up', end, 149); m.tick(5)
@@ -323,11 +329,12 @@ def search_flow_tests(ctx):
     expect(not m.played and not SE.recs(m) and not m.call(PSYMS['lvp_on'], count=1000), 'remote replacement cancels play')
 
     class PendingCovers(RemoteSearch):
-        cgen = 0
+        cgen = reads = 0
         cover_file = '/mnt/mmc/.m1plus/subsonic/covers/0123abcd-168.jpg'
 
         def _hook(self, u, address, size, _):
             if address == PSYMS['sba_cover_gen']:
+                self.reads += 1
                 u.reg_write(MC.UC_MIPS_REG_V0, self.cgen)
                 u.reg_write(MC.UC_MIPS_REG_PC, u.reg_read(MC.UC_MIPS_REG_RA))
                 return
@@ -351,20 +358,32 @@ def search_flow_tests(ctx):
     m.sstate, m.gen = 2, 2
     m.tick(6)
     expect(m.covers == ['Ma', 'Mi', 'Mu'] and m.px(36, 234) == L.colour(1), f'third result has art ({m.covers})')
-    poll = lambda: m.call(PSYMS['ls_cover_tick'], count=BIG)
-    poll(); m.tick()
+    ls = sibling('libsrc')
+    period = ls.COVER_MS * 1000
+    reads = m.reads
+    m.screen(False); m.tick(us=period)
+    m.screen(True); m.top_main = 0x20001000; m.tick(us=period)
+    expect(m.reads == reads, 'dark or background search suspends cover polling')
+    m.top_main = WIN; m.tick(us=period); m.tick()
     expect(m.px(36, 234) == L.colour(1), 'a pending cover landing never blanks an unrelated thumbnail')
     m.tick(6)
     expect(m.covers.count('Mu') == 1, 'already decoded artwork is not requested again')
     expect(m.covers.count('Ma') == 2, f'later pending tile cannot swallow the first cover arrival ({m.covers})')
-    budget = sibling('libsrc').COVER_POLLS
-    expect(all(poll() == O['RET_REPEAT'] for _ in range(budget - 2)), 'old query has one remaining poll')
+    ls.last_poll(m)
+    reads = m.reads
+    m.tick(3, us=period)
+    expect(m.reads == reads + 1, 'the last retry stops checking the cover generation')
     m.tap_at(244, 26); m.wait_debounce()
-    expect(poll() == O['RET_OK'], 'clearing remote search stops polling the old covers')
     m.tap_key('M', page='ABC'); m.wait_debounce()
     m.sstate, m.gen = 2, 3
     m.tick(6)
-    expect(all(poll() == O['RET_REPEAT'] for _ in range(2)), 'new query has a fresh cover poll budget')
+    reads = m.reads
+    m.tick(2, us=period)
+    expect(m.reads == reads + 2, 'new query has a fresh cover poll budget')
+    m.tap_at(244, 26); m.wait_debounce()
+    reads = m.reads
+    m.tick(us=period)
+    expect(m.reads == reads, 'clearing a pending search stops its cover checks')
 
     m = open_search(
         songs=[('So What', 'Miles Davis', 'Kind of Blue'), ('Freddie Freeloader', 'Miles Davis', 'Kind of Blue')],

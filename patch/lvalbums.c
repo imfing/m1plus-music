@@ -349,7 +349,7 @@ static void lvb_src_work(void) {
     int poll = lsrc_poll(&lvb.s);
     if (poll == LSRC_READ) lvb_src_again();
     if (poll == LSRC_PAINT) lvl_redraw();
-    if (lsrc_covers(&lvb.s)) {
+    if (ls_cover_due(&lvb.s.covers)) {
         lvs_retry_pending(&lvb.art);
         if (lvb.artist && !lvb.circ) lvb_photo_again();
     }
