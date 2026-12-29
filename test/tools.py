@@ -411,11 +411,13 @@ def main():
         open(os.path.join(root, 'a'), 'wb').write(b'ONE'); os.utime(os.path.join(root, 'a'), ns=(st.st_atime_ns, st.st_mtime_ns))
         open(os.path.join(root, 'new'), 'wb').write(b'n'); os.remove(os.path.join(root, 'gone'))
         shutil.rmtree(os.path.join(root, 'gdir'))
-        changed, removed, _ = buildcache.delta_since(before, root)
-        expect('delta sees a same-size same-mtime rewrite, an addition, a removal', sorted(changed) == ['a', 'new'] and 'gone' in removed)
+        os.makedirs(os.path.join(root, 'made/empty')); open(os.path.join(root, 'made/f'), 'wb').write(b'm')
+        for n, mode, t in (('made/empty', 0o700, 1000), ('made', 0o750, 2000)): os.chmod(os.path.join(root, n), mode); os.utime(os.path.join(root, n), (t, t))
+        changed, removed, made = buildcache.delta_since(before, root)
+        expect('delta sees a same-size same-mtime rewrite, an addition, a removal', sorted(changed) == ['a', 'made/f', 'new'] and 'gone' in removed)
         expect('delta records a removed directory', {'gdir', 'gdir/sub', 'gdir/f', 'gdir/sub/g'} <= set(removed))
         buildcache.CACHE = os.path.join(td, 'cache'); buildcache.ENABLED = True
-        buildcache.store_delta('k', root, changed, removed)
+        buildcache.store_delta('k', root, changed, removed, made)
         other = os.path.join(td, 'other'); os.makedirs(other)
         for n, d in (('a', b'one'), ('gone', b'x')): open(os.path.join(other, n), 'wb').write(d)
         os.makedirs(os.path.join(other, 'gdir/sub'))      # replaying the step leaves no empty directory behind
@@ -423,6 +425,8 @@ def main():
         expect('a stored delta reproduces the tree', open(os.path.join(other, 'a'), 'rb').read() == b'ONE'
                and os.path.exists(os.path.join(other, 'new')) and not os.path.exists(os.path.join(other, 'gone')))
         expect('a replayed delta removes a removed directory', not os.path.exists(os.path.join(other, 'gdir')))
+        got = [(st.st_mode & 0o777, int(st.st_mtime)) for n in ('made', 'made/empty') if os.path.isdir(os.path.join(other, n)) for st in [os.stat(os.path.join(other, n))]]
+        expect(f'a made directory comes back with its mode and mtime, an empty one too ({got})', got == [(0o750, 2000), (0o700, 1000)])
     expect('code hash follows imports', 'modlib' in buildcache.closure('mod_theme') or 'awtk_ui' in buildcache.closure('mod_theme'))
 
     # sub.py refuses an ambiguous or missing OLD and changes nothing

@@ -8,12 +8,12 @@ stage, the repo's data inputs). A stage is keyed by the hash of exactly that:
 so a change to one step's code (or to assets/) re-runs that step and every later one, and nothing
 before it. The first stage ("base": mod_battery + mod_font + mod_space, from the pinned zip) is stored
 as a whole tree (copy-on-write clone where the file system has it); the steps are stored as deltas
-(the files they added or changed, the ones they removed). pod.py (the payload) always runs; the hash
+(the files they added or changed, the ones they removed, the directories they made). pod.py (the payload) always runs; the hash
 of what it wrote starts the chain for the steps after it. A hit applies the stored bytes, so the
 result is byte-identical to a run (tools/check.py compares the package to the golden hash).
 Disable with M1_NO_CACHE=1 or build.py --no-cache.
 """
-import ast, functools, hashlib, importlib.metadata as md, json, os, shutil, subprocess, sys, tempfile
+import ast, functools, hashlib, importlib.metadata as md, json, os, shutil, stat, subprocess, sys, tempfile
 
 import paths, workflow
 
@@ -61,7 +61,7 @@ def code_sha(*modules):
     for m in modules: files.update(closure(m))
     return H(*[x for m in sorted(files) for x in (m, file_sha(files[m]))])
 
-FORMAT = 4
+FORMAT = 5
 
 @functools.cache
 def versions():
@@ -114,8 +114,10 @@ def clone(src, dst):
         shutil.rmtree(dst, ignore_errors=True); shutil.copytree(src, dst, symlinks=True)
 
 def delta_since(before, root):
+    """The files and links written since the snapshot, what is gone, the directories made."""
     after = snap(root)
-    return [r for r in after if after[r][0] != 'd' and before.get(r) != after[r]], [r for r in before if r not in after], after
+    return ([r for r in after if after[r][0] != 'd' and before.get(r) != after[r]], [r for r in before if r not in after],
+            [r for r in after if after[r][0] == 'd' and r not in before])
 
 def delta_sha(root, changed, removed):
     return H(*[x for r in sorted(changed) for x in (r, file_sha(os.path.join(root, r)) if not os.path.islink(os.path.join(root, r)) else os.readlink(os.path.join(root, r)))],
@@ -132,7 +134,7 @@ def _write_atomic(entry, fill):
                 if not os.path.isdir(entry): raise
     finally: shutil.rmtree(tmp, ignore_errors=True)
 
-def store_delta(key, root, changed, removed):
+def store_delta(key, root, changed, removed, made=()):
     def fill(tmp):
         os.makedirs(os.path.join(tmp, 'files'))
         links = {}
@@ -141,7 +143,8 @@ def store_delta(key, root, changed, removed):
             if os.path.islink(p): links[r] = os.readlink(p); continue
             os.makedirs(os.path.dirname(os.path.join(tmp, 'files', r)), exist_ok=True)
             shutil.copy2(p, os.path.join(tmp, 'files', r))
-        json.dump({'removed': removed, 'links': links}, open(os.path.join(tmp, 'meta.json'), 'w'))
+        dirs = {r: (stat.S_IMODE(st.st_mode), st.st_mtime_ns) for r in made for st in [os.stat(os.path.join(root, r))]}
+        json.dump({'removed': removed, 'links': links, 'dirs': dirs}, open(os.path.join(tmp, 'meta.json'), 'w'))
     _write_atomic(os.path.join(CACHE, 'steps', key), fill)
     sroot = os.path.join(CACHE, 'steps')
     try:
@@ -173,6 +176,8 @@ def apply_delta(key, root):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.lexists(dst): os.remove(dst)
             shutil.copy2(src, dst)
+    for r, (mode, mtime) in sorted(meta['dirs'].items(), reverse=True):   # last and the inner ones first: filling a directory moves its mtime, which is in the package
+        p = os.path.join(root, r); os.makedirs(p, exist_ok=True); os.chmod(p, mode); os.utime(p, ns=(mtime, mtime))
 
 def have_step(key): return ENABLED and os.path.exists(os.path.join(CACHE, 'steps', key, 'meta.json'))
 

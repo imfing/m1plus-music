@@ -93,9 +93,9 @@ def make_tree(stock, mod, cache, tag=TAG):
         before = bc.snap(mod)
         run(os.path.join(TOOLS, module + '.py'), mod, mod, *args)
         if bc.ENABLED:
-            changed, removed, _ = bc.delta_since(before, mod)
+            changed, removed, made = bc.delta_since(before, mod)
             if demo_rel in changed: sys.exit(f'{module} modified {demo_rel}; add it to DEMO_STEPS')
-            bc.store_delta(prev, mod, changed, removed)
+            bc.store_delta(prev, mod, changed, removed, made)
     t = time.time(); prev = bc.step_key(prev, 'mod_theme', ['--scan'])     # contrast scan of the finished tree: a pass is kept as an empty step
     if bc.have_step(prev): stage_report('mod_theme --scan', t, True); return
     run(os.path.join(TOOLS, 'mod_theme.py'), '--scan', mod, stock)
