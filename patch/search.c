@@ -61,10 +61,7 @@ static struct {
     se_row_t *rows;
     int nrows, chip;
     int lo, hi; /* available chips [lo, hi) for this source */
-    int py, seen,
-        npal; /* the engine is held; a hanzi-range character went into the key being built; palette entries in use */
-    unsigned pal[SE_PAL];
-    unsigned char *hz; /* SE_HZN bytes, per character: 0 not asked, 1 no reading, else the palette index + 2 */
+    int py, seen; /* this instance holds se_py; a hanzi-range character went into the key being built */
     char rec[SE_REC_MAX][SE_QMAX]; /* the recent searches, newest first */
     int nrec; /* how many */
     const lib_src_t
@@ -276,6 +273,37 @@ static unsigned se_cp(unsigned c, unsigned *o) {
     return 1;
 }
 
+/* Shared Pinyin-initial lookup table, refcounted across global Search, search_titles_* and search_filter_t. */
+static struct {
+    int users, npal;
+    unsigned pal[SE_PAL];
+    unsigned char *hz; /* SE_HZN bytes, per character: 0 not asked, 1 no reading, else the palette index + 2 */
+} se_py __attribute__((section(".scratch")));
+
+static int se_py_acquire(void) {
+    int k;
+    if (se_py.users) {
+        ++se_py.users;
+        return 1;
+    }
+    if (pinyin_hold() != 0) return 0;
+    if (!(se_py.hz = calloc(SE_HZN, 1))) {
+        pinyin_release();
+        return 0;
+    }
+    for (k = 0; k < 26; ++k) se_py.pal[k] = 1u << k;
+    se_py.npal = 26;
+    se_py.users = 1;
+    return 1;
+}
+
+static void se_py_drop(void) {
+    if (!se_py.users || --se_py.users) return;
+    free(se_py.hz);
+    memset(&se_py, 0, sizeof se_py);
+    pinyin_release();
+}
+
 /* The initials of a character's readings as a set (bit 0 'a' .. bit 25 'z'), as a hz[] byte: 0 when the engine is not there (asked again), 1 for a character without a reading. The engine is the
  * keyboard's Chinese layer's (docs/modules/keyboard.md "Hanzi to pinyin"): MatrixSearch +0xc is the DictTrie, its +4 the DictList, its +8 the SpellingTrie. get_splids_for_hanzi crashes for a character
  * that is not in the dictionary, so get_lemma_id (0: not) is asked first. Every reading counts (行: h and x); a spelling's first letter is its initial (Zh, Ch, Sh are z, c, s). */
@@ -296,10 +324,10 @@ static unsigned char se_read_hanzi(unsigned c) {
         if (!first) first = 1u << (l - 'a');
     }
     if (!m) return 1;
-    for (i = 0; i < (unsigned)se.npal; ++i)
-        if (se.pal[i] == m) return (unsigned char)(i + 2);
-    if (se.npal < SE_PAL) return se.pal[se.npal] = m, (unsigned char)(se.npal++ + 2);
-    for (i = 0; se.pal[i] != first;
+    for (i = 0; i < (unsigned)se_py.npal; ++i)
+        if (se_py.pal[i] == m) return (unsigned char)(i + 2);
+    if (se_py.npal < SE_PAL) return se_py.pal[se_py.npal] = m, (unsigned char)(se_py.npal++ + 2);
+    for (i = 0; se_py.pal[i] != first;
          ++i) { /* the palette is full: the first reading's letter (the 26 single letters are the first entries) */
     }
     return (unsigned char)(i + 2);
@@ -308,20 +336,20 @@ static unsigned char se_read_hanzi(unsigned c) {
 /* The set of initials of character c, 0 when it has none or the engine is not held. */
 static unsigned se_hanzi(unsigned c) {
     unsigned char *e;
-    if (!se.py || c < SE_HZ0 || c >= SE_HZ0 + SE_HZN) return 0;
-    e = &se.hz[c - SE_HZ0];
+    if (!se_py.users || c < SE_HZ0 || c >= SE_HZ0 + SE_HZN) return 0;
+    e = &se_py.hz[c - SE_HZ0];
     if (!*e) *e = se_read_hanzi(c);
-    return *e > 1 ? se.pal[*e - 2] : 0;
+    return *e > 1 ? se_py.pal[*e - 2] : 0;
 }
 
 /* The folded s, appended to out[n ..] after a ' ' when n > 0 (a term never has a space, so a match cannot straddle two fields); at most max code points and a 0 in out[max]. The new n.
- * se.seen is set when a character of the hanzi range went in. With py a character that has readings is its set of initials (SE_MASK | bits). */
-static unsigned se_cat(const char *s, unsigned *out, unsigned n, unsigned max, int py) {
+ * *seen (when non-NULL) is set when a character of the hanzi range went in. With py a character that has readings is its set of initials (SE_MASK | bits). */
+static unsigned se_cat_ex(const char *s, unsigned *out, unsigned n, unsigned max, int py, int *seen) {
     unsigned c, o[2], k, i, w;
     if (n && n < max) out[n++] = ' ';
     while (n + 2 <= max && (c = se_next(&s))) {
         if (c - SE_HZ0 < SE_HZN) {
-            se.seen = 1;
+            if (seen) *seen = 1;
             if (py && (w = se_hanzi(c))) {
                 out[n++] = SE_MASK | w;
                 continue;
@@ -338,6 +366,10 @@ static unsigned se_cat(const char *s, unsigned *out, unsigned n, unsigned max, i
     }
     out[n] = 0;
     return n;
+}
+
+static unsigned se_cat(const char *s, unsigned *out, unsigned n, unsigned max, int py) {
+    return se_cat_ex(s, out, n, max, py, &se.seen);
 }
 
 /* The folded text alone (a query). External so that the compiler keeps its general form: test/pod/search.py calls it with texts and room of its own. */
@@ -406,6 +438,13 @@ static int se_test(const unsigned *key, unsigned n, unsigned pn) {
 
 /* The key of a record of a kind: its fields in order, folded (with py: the characters with readings as their initials); *pn the length of the first one (the name). The title of a song falls
  * back to its file name. */
+static unsigned se_song_key(void *rec, unsigned *key, unsigned *pn, int py, int *seen) {
+    unsigned n = *pn =
+        se_cat_ex(*cc_str(rec, REC_TITLE) ? cc_str(rec, REC_TITLE) : cc_str(rec, REC_NAME), key, 0, SE_KEY, py, seen);
+    n = se_cat_ex(cc_str(rec, REC_ARTIST), key, n, SE_KEY, py, seen);
+    return se_cat_ex(cc_str(rec, REC_ALBUM), key, n, SE_KEY, py, seen);
+}
+
 static unsigned se_key(void *rec, int kind, unsigned *key, unsigned *pn, int py) {
     unsigned n;
     if (kind == SE_ARTIST || kind == SE_PLAYLIST) return *pn = se_cat(cc_str(rec, REC_TITLE), key, 0, SE_KEY, py);
@@ -414,9 +453,7 @@ static unsigned se_key(void *rec, int kind, unsigned *key, unsigned *pn, int py)
         n = *pn = se_cat(*al ? al : cc_str(rec, REC_TITLE), key, 0, SE_KEY, py);
         return se_cat(cc_str(rec, REC_ARTIST), key, n, SE_KEY, py);
     }
-    n = *pn = se_cat(*cc_str(rec, REC_TITLE) ? cc_str(rec, REC_TITLE) : cc_str(rec, REC_NAME), key, 0, SE_KEY, py);
-    n = se_cat(cc_str(rec, REC_ARTIST), key, n, SE_KEY, py);
-    return se_cat(cc_str(rec, REC_ALBUM), key, n, SE_KEY, py);
+    return se_song_key(rec, key, pn, py, &se.seen);
 }
 
 /* Titles: the same folding, terms and initials for a list of titles that is not the library (the Podcasts page's search inside one show, patch/pcfind.c / patch/lvpods.c). The state is this file's `se`, so
@@ -467,8 +504,7 @@ int search_titles_open(void) {
 
 void search_titles_close(void) {
     if (!se.titles) return;
-    if (se.py) pinyin_release();
-    free(se.hz);
+    if (se.py) se_py_drop();
     memset(&se, 0, sizeof se);
 }
 
@@ -501,6 +537,51 @@ int search_titles_match(const char *title) {
     return se_titles_test(key, n);
 }
 
+/* Reentrant song filter for in-playlist search (does not touch `se`). */
+void search_filter_hold(search_filter_t *f) {
+    if (f && !f->py) f->py = se_py_acquire();
+}
+
+void search_filter_close(search_filter_t *f) {
+    if (!f) return;
+    if (f->py) se_py_drop();
+    memset(f, 0, sizeof *f);
+}
+
+int search_filter_query(search_filter_t *f, const char *text) {
+    char buf[SE_QMAX];
+    unsigned n, i = 0, s;
+    if (!f) return 0;
+    f->nterms = 0;
+    snprintf(buf, sizeof buf, "%s", text ? text : "");
+    n = se_cat_ex(buf, f->q, 0, SE_QMAX, 0, (int *)0);
+    while (i < n && f->nterms < SE_TERMS) {
+        while (i < n && f->q[i] == ' ') ++i;
+        s = i;
+        while (i < n && f->q[i] != ' ') ++i;
+        if (i > s) f->toff[f->nterms] = s, f->tlen[f->nterms++] = i - s;
+    }
+    return f->nterms;
+}
+
+static int se_filter_test(const search_filter_t *f, const unsigned *key, unsigned n) {
+    int t;
+    for (t = 0; t < f->nterms; ++t)
+        if (se_find(key, n, f->q + f->toff[t], f->tlen[t]) < 0) return 0;
+    return 1;
+}
+
+int search_filter_song(const search_filter_t *f, void *rec) {
+    unsigned key[SE_KEY + 2], n, pn;
+    int seen = 0;
+    if (!f || !f->nterms || !rec) return 0;
+    n = se_song_key(rec, key, &pn, 0, &seen);
+    if (se_filter_test(f, key, n)) return 1;
+    if (!f->py || !seen) return 0;
+    n = se_song_key(rec, key, &pn, 1, &seen);
+    return se_filter_test(f, key, n);
+}
+
 /* The library: read once, searched in memory */
 static void se_free_data(void) {
     int k;
@@ -523,12 +604,7 @@ static int se_valid(void) {
 
 /* The engine's dictionary for the initials, held for the page's life; without it the search just has none. */
 static void se_py_hold(void) {
-    int k;
-    if (se.py || pinyin_hold() != 0) return;
-    if (!(se.hz = calloc(SE_HZN, 1))) pinyin_release();
-    se.py = se.hz != (unsigned char *)0;
-    for (k = 0; k < 26; ++k) se.pal[k] = 1u << k;
-    se.npal = 26;
+    if (!se.py) se.py = se_py_acquire();
 }
 
 /* The four stock queries, the songs last so that *pdeq_showlist is the library when it is done, and g_class_type is 0xf001 (as allmusic_page_init leaves it). */
@@ -805,8 +881,7 @@ int se_eng_open(int scope, const lib_src_t *src) {
 
 void se_eng_close(void) {
     if (!se.lv) return;
-    if (se.py) pinyin_release();
-    free(se.hz);
+    if (se.py) se_py_drop();
     se_free_data();
     free(se.rows);
     memset(&se, 0, sizeof se);

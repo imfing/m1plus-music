@@ -22,8 +22,9 @@ const char *songs_name(void *rec); /* the title, or the file name */
 const char *songs_sub(void *rec, int cls, char *buf, unsigned size);
 unsigned char songs_rank(void *rec, int flipped); /* the section rank in Title order */
 void songs_reverse(void *list); /* Z-A */
-/* The orders of a genre's songs and Hi-Res. By artist and by album, an album's songs stay in disc and track order. */
-enum { SONGS_BY_TITLE, SONGS_BY_ARTIST, SONGS_BY_ALBUM, SONGS_ORDERS };
+/* The orders of a genre's songs and Hi-Res. By artist and by album, an album's songs stay in disc and track order.
+ * SONGS_BY_YEAR is used by playlist sort too. */
+enum { SONGS_BY_TITLE, SONGS_BY_ARTIST, SONGS_BY_ALBUM, SONGS_ORDERS, SONGS_BY_YEAR = SONGS_ORDERS };
 void songs_sort(void *list, int by, int rev); /* the stock list in place; as it was without memory */
 /* Song `at` (-1: a random one) and the list as the queue, then `open`; 0 when it started. */
 int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(void *queue, int idx, int cls),

@@ -982,6 +982,7 @@ SONGS_IMAGES = {'sg_play': ('play:filled', WHITE, 14, 16), 'sg_shuffle': ('shuff
                 'sg_padd': ('circle-plus', WHITE, 24, 24), 'sg_pdone': ('circle-check', WHITE, 24, 24),   # the Add Songs page's marks (patch/songs.c sg_make_bmp): white on transparent; the payload makes bitmaps whose alpha is the coverage, white (add) and #8E8E93 (in the playlist)
                 'sg_pencil': ('pencil', (0x8E, 0x8E, 0x93), 16, 16),   # a stock playlist's Edit mode: the grey pencil after the header's name (patch/songs.c sg_pencil)
                 'pod_ic_vsrename': ('pencil', WHITE, None, 20),   # a playlist's "..." card (patch/songs.c): Edit
+                'pod_ic_vssort': ('arrow-down-wide-narrow', WHITE, None, 20),   # a playlist's "..." card (patch/lvsongs.c): Sort
                 'pod_ic_vslink': ('link', WHITE, None, 20), 'pod_ic_vsimport': ('import', WHITE, None, 20), 'pod_ic_vstrash': ('trash', (0xFF, 0x6B, 0x6B), None, 20),   # the Radio stations' "..." card (patch/radiopage.c): Add by URL, Import from Card, Clear History (red)
                 'pod_ic_vsphoto': ('user-round-search', WHITE, None, 20),   # an artist's page "..." card (patch/albums.c): Find Artist Photo
                 'pod_ic_vslocate': ('locate-fixed', WHITE, None, 20),   # Cover Flow's "..." card (patch/coverflow.c): Playing Album

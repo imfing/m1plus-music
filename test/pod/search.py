@@ -754,6 +754,21 @@ def titles_tests(ctx):
     m.call(PSYMS['search_titles_close'], count=4000000)
     expect(eng_open(m) == 0, 'se_eng_open succeeds after search_titles_close')
 
+    # search_filter_*: reentrant multi-field song matcher (works concurrently while se_eng_open is active)
+    f = m.alloc(360); m.u.mem_write(f, bytes(360))
+    r_cn = m.record(title='晴天', artist='周杰伦', album='叶惠美', path='/mnt/mmc/cn.flac', rid=1)
+    r_en = m.record(title='Blue Bird', artist='Miles', album='Kind of Blue', path='/mnt/mmc/en.flac', rid=2)
+    m.call(PSYMS['search_filter_hold'], a0=f, count=4000000)
+    q = lambda s: m.call(PSYMS['search_filter_query'], a0=f, a1=m.cstr(s), count=400000)
+    fm = lambda r: m.call(PSYMS['search_filter_song'], a0=f, a1=r, count=400000)
+    expect(q('blue') == 1 and fm(r_en) == 1 and fm(r_cn) == 0, 'search_filter_song matches title/album')
+    expect(q('miles kind') == 2 and fm(r_en) == 1, 'matches terms across artist and album fields')
+    expect(q('birdmiles') == 1 and fm(r_en) == 0, 'never matches across two fields')
+    expect(q('zjl') == 1 and fm(r_cn) == 1 and fm(r_en) == 0, 'matches Pinyin initials while se_eng is open')
+    expect(q('qt') == 1 and fm(r_cn) == 1, 'matches title Pinyin initials')
+    m.call(PSYMS['search_filter_close'], a0=f, count=4000000)
+    m.call(PSYMS['se_eng_close'], count=4000000)
+
 
 def entry_tests(ctx):
     """Menu/Extras registration, patch/search.h geometry contract, i18n, and search_open* direct delegation to lvsearch_open."""

@@ -1439,6 +1439,7 @@ class Machine:
                 return
             if a0 == O['CLASS_PLAYLIST_SONGS']:   # getMusicByPlayList(classinfo[1]), assigned to *pdeq_showlist
                 items = self.playlist_songs.get(self.word(pod.DATA['CLASSINFO'][0] + 4), [])
+                if self.__dict__.get('fresh_rows'): items = [self.u.mem_write(c, bytes(self.u.mem_read(r, REC_SIZE))) or c for r in items for c in (self.alloc(REC_SIZE),)]
                 self.setword(pod.DATA['PDEQ_SHOWLIST'][0], self.new_deque(items))
                 u.reg_write(UC_MIPS_REG_V0, len(items)); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
                 return
@@ -1857,7 +1858,7 @@ class Machine:
             x, y = self.read_cstr(a0).lower(), self.read_cstr(a1).lower(); ret = (x > y) - (x < y)
         elif name == '_deque_push_back':
             pq = self.word(pod.DATA['PLAY_QUEUE'][0])
-            if pq and a0 != pq and a1 in self.deques.get(pq, ()):
+            if (pq and a0 != pq and a1 in self.deques.get(pq, ())) or self.__dict__.get('fresh_rows'):
                 dup = self.alloc(0x58)
                 self.u.mem_write(dup, bytes(self.u.mem_read(a1, 0x58)))
                 a1 = dup

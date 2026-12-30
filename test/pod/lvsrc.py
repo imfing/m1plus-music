@@ -16,6 +16,7 @@ class Src(L.LVG):
     def __init__(self, n=8, have=None, state=READY):
         super().__init__(0)
         self.n, self.st, self.g, self.gr, self.reads, self.plays, self.acts = n, state, 1, 1, [], [], []
+        self.sec = 100
         self.have = set(range(40)) if have is None else set(have)
         self.absent = set()
         self.cover_requests = []
@@ -53,7 +54,11 @@ class Src(L.LVG):
         ret = 0
         if name == 'fk_list':
             self.reads.append(a[1])
-            if self.n and self.st == READY: ret = self.new_deque([self.rec(i, 8 if a[1] == SONGS else 4) for i in range(self.n)])
+            if self.n and self.st == READY:
+                rows = [self.rec(i, 8 if a[1] == SONGS else 4) for i in range(self.n)]
+                if self.__dict__.get('fresh_rows'):
+                    rows = [self.u.mem_write(c, bytes(self.u.mem_read(r, O['REC_SIZE']))) or c for r in rows for c in (self.alloc(O['REC_SIZE']),)]
+                ret = self.new_deque(rows)
         elif name == 'fk_rec_id': ret = self.cstr(f't{self.index(a[1])}')
         elif name == 'fk_play':
             self.plays.append((len(self.deques[a[1]]), a[2], a[3])); ret = self.answer
@@ -62,7 +67,7 @@ class Src(L.LVG):
             self.cover_requests.append(i)
             if i in self.have: self.u.mem_write(a[3], self.cover_path(i).encode() + b'\0'); ret = 1
             elif i in self.absent: ret = -1
-        elif name == 'fk_seconds': ret = 100
+        elif name == 'fk_seconds': ret = self.sec
         elif name == 'fk_row': self.u.mem_write(a[2], struct.pack('<5i', self.dl.get(self.index(a[1]), 0), 0, 0, 0, self.st == OFFLINE))
         elif name == 'fk_act': self.acts.append(a[2])
         elif name == 'fk_gen': ret = self.g
@@ -163,10 +168,37 @@ def pages(ctx):
     r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
     expect(r == 0 and m.opened_windows(m.calls) == ['m1plus_lvgl'] and PLAYLISTS in m.reads, f'a playlist of the source ({r})')
     m.settle(); m.tick(60)
+    foot_p = L.model(m, 21)
+    expect(foot_p and m.read_cstr(foot_p) == '8 tracks, 13 minutes',
+           f'source playlist footer shows total duration ({m.read_cstr(foot_p) if foot_p else None!r})')
+    # Pull-down in-playlist search works on a source playlist too
+    m.point('down', 160, 120); m.tick(2)
+    for y_ in (170, 220, 280, 340):
+        m.point('move', 160, y_); m.tick(2)
+    m.point('up', 160, 340); m.settle(); m.tick(10)
+    expect(L.model(m, 66) != 0 and L.model(m, 0) == 8, 'pull-down opens in-playlist search on a source playlist')
+    m.call(PSYMS['lvkb_set_text'], a0=m.cstr('Song 5'), count=L.BIG)
+    m.call(PSYMS['lsg_act'], a0=160, a1=0, count=L.BIG); m.settle(); m.tick(10)
+    expect(L.model(m, 0) == 1, f'source playlist filter narrows to Song 5 ({L.model(m, 0)})')
+    m.tap_at(25, 25); m.settle(); m.tick(10)
+    expect(L.model(m, 66) == 0, 'Back leaves source playlist search')
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
-    expect(L.menu(m) == ['Download Playlist'], f'a source playlist "..." card offers Download Playlist ({L.menu(m)})')
+    expect(L.menu(m) == ['Sort', 'Download Playlist'], f'a source playlist "..." card offers Sort and Download Playlist ({L.menu(m)})')
+    L.pick(m, 'Sort'); m.settle()
+    expect(L.menu(m) == ['Playlist Order', 'Title', 'Artist', 'Album', 'Release Date'],
+           f'source playlist Sort card lists the 5 sort options ({L.menu(m)})')
+    L.pick(m, 'Playlist Order'); m.settle()  # reverse order -> Song 7 first
+    buf = m.alloc(44); m.call(L.model(m, 18), a0=0, a1=buf, count=L.BIG)
+    expect(m.read_cstr(m.word(buf)) == 'Song 7', f'source playlist Playlist Order reversed ({m.read_cstr(m.word(buf))!r})')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
     m.acts.clear(); L.pick(m, 'Download Playlist'); m.settle()
     expect(m.acts == [6], f'Download Playlist calls LS_ACT_DOWNLOAD_ALL ({m.acts})')
+    m = Src(); m.sec = 0; name = m.cstr('Road')
+    r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
+    m.settle(); m.tick(60)
+    foot_p = L.model(m, 21)
+    expect(r == 0 and foot_p and m.read_cstr(foot_p) == '8 songs',
+           f'source playlist with 0-second tracks hides duration ({m.read_cstr(foot_p) if foot_p else None!r})')
     m = Src(n=0); name = m.cstr('Empty')
     r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
     m.settle(); m.tick(60)
@@ -224,6 +256,17 @@ def pages(ctx):
     expect(0 in m.cover_requests and not decodes, f'playlist detail keeps the same partial picture ({decodes} decodes)')
     m.have.add(0); m.later()
     expect(m.middle() != partial, 'a new cover completes the playlist header mosaic')
+    # Regression (P3): deferred cover arrival on a sorted server playlist keeps Playlist Order mosaic [0,1,2,3], not [7,6,5,4]
+    m = Src(n=8, have=[1, 2, 3, 4, 5, 6, 7])
+    m.fresh_rows = True
+    assert m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=m.cstr('Road'), count=L.BIG) == 0
+    m.later()
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    L.pick(m, 'Sort'); m.settle(); L.pick(m, 'Playlist Order'); m.settle()  # reversed: [7..0]
+    m.have.add(0); m.later()
+    quads = [m.px(x, 50 + O['PH_COVER_Y'] + y) for x, y in ((100, 60), (220, 60), (100, 140), (220, 140))]
+    expect(quads == [L.colour(i) for i in range(4)],
+           f'sorted server playlist deferred mosaic stays in Playlist Order [0,1,2,3] ({[hex(c) for c in quads]})')
 
 
 SECTIONS = [songs, dsd, pages]

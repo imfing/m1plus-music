@@ -15,10 +15,14 @@ disabled. When LVGL cannot open a local list, Shanling's stock page opens; a ser
 - **Navbar**: Back, Now Playing, and "..." on the library, a playlist and the lists with [two views](#albums-and-songs); other lists have a
   **Select** button instead. An artist's or composer's songs also have a Cover Flow button. A server's list has a
   Search button where it can search.
-- **Search**: the field at the top of a list that can search (not a playlist's, genre's or artist's songs), and
-  on Songs also a card row. It opens [search](search.md), or stock `search_page` if that fails.
+- **Search**: pulling down from the top of a non-empty playlist opens in-playlist search with the embedded
+  keyboard (`search_filter_*`, [search](search.md)), filtering live by title, artist, album and Pinyin initials.
+  Other lists that can search (not a genre's or artist's songs), and Songs' "..." card, open [search](search.md)
+  (or stock `search_page` if that fails).
 - **Content**: large title (a playlist has [its header](#a-playlists-header)), Play and Shuffle pills, songs,
-  song count (no duration: the song table has none). A favourite has a star ([favset](favset.md)), except in
+  and a footer: song count, plus total duration on playlists once every track's length is known
+  ([album length](album-page.md#album-length) for local playlists, `src->seconds` for a server's; hidden while
+  measuring or when a track is missing or unreadable). A favourite has a star ([favset](favset.md)), except in
   Favorites.
 - A row's "..." and a long press open the [row menu](rowmenu.md). Rows of local lists also swipe. A tap or a
   pill opens Now Playing over the list.
@@ -35,7 +39,7 @@ disabled. When LVGL cannot open a local list, Shanling's stock page opens; a ser
 | a genre, Hi-Res: songs view | Albums, Songs \| Title, Artist, Album \| Select |
 | a genre, Hi-Res: albums view | Albums, Songs \| Grid, List \| Title, Artist, Recently Added, Year |
 | Recently Added | the same without the order rows |
-| a stock playlist | Edit, Clean Up \| Pin / Unpin Playlist, Add to Playlist \| Play Next, Play After ([playlists](playlists.md); the last three only when non-empty) |
+| a stock playlist | Edit, Clean Up \| Sort \| Pin / Unpin Playlist, Add to Playlist \| Play Next, Play After ([playlists](playlists.md); Sort and the last three only when non-empty) |
 
 **Sort** (library) sets `sort_flag` 0..3 as the stock sort dialog does. A tap on the ticked row reverses
 it: Recently Added flips `sort_flag` 3 and 4; the others flip A-Z / Z-A, saved first in `songs-sort-rev`
@@ -115,7 +119,10 @@ Stock shows every song list in `allmusic_page`, with the class as context. Ours 
 - **The browsing record** (`CLASSINFO`, 0x390 bytes) is put back (`songs_classinfo`) before every query and
   `loadSongList`, because another page's query may have changed it.
 - **Order** is the query's own (Recently Played newest first, Most Played by plays, a playlist in insertion
-  order), except a genre's and Hi-Res's ([Albums and Songs](#albums-and-songs)). No sections or rail.
+  order by default), except a genre's and Hi-Res's ([Albums and Songs](#albums-and-songs)). A playlist's **Sort**
+  sub-card offers Playlist Order (tap again to reverse), Title, Artist, Album and Release Date (`songs_sort`,
+  `SONGS_BY_YEAR`; in-memory view order, played as shown, without altering the header mosaic; Edit temporarily
+  restores Playlist Order for drag-to-reorder). No sections or rail.
 - **Most Played**: the grey line is `N plays · Artist` (N = `REC_TRACK` + 1), count first so a long artist is
   what is cut.
 - **Read again when back in front**: Recently Played, Most Played and Favorites always; others only after Search

@@ -629,4 +629,209 @@ def measured_tests(ctx):
     expect(stat(m) == '0' and DUR not in m.fs, 'Clear Track Durations, Yes: the file is gone and Measured Tracks reads 0')
 
 
-SECTIONS = [table_tests, card_tests, cue_tests, probe_tests, text_tests, album_tests, wording_tests, home_tests, clear_tests, measured_tests]   # tools/check.py runs each as its own task
+def playlist_tests(ctx):
+    """5b. Playlist footer total duration (patch/lvsongs.c): cached table, background CC_DURATIONS, missing/unreadable/unmounted hides duration, CUE, clear, cancel."""
+    expect = ctx.expect
+    L = sibling('lvgl')
+    pl_paths = [f'/mnt/mmc/m/{i + 1}.flac' for i in range(4)]
+    pl_sizes = [10_000_000 + 1000 * i for i in range(4)]
+    pl_secs = [200, 300, 400, 500]  # 1400 s = 23.33 min -> 23 minutes
+
+    def pl_foot(m):
+        p = L.model(m, 21)
+        return m.read_cstr(p) if p else ''
+
+    def pl_machine(rows=None, n=4, secs=None, spoil=None, **attrs):
+        m = L.LVG(n=max(n, 4), files={**({DUR: table(rows)} if rows is not None else {})})
+        m.playlist_songs[7] = m.songs[:n]
+        for j, r in enumerate(m.playlist_songs[7]):
+            m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 1000 + j)
+            m.files[pl_paths[j]] = pl_sizes[j]
+        m.durations = dict(zip(pl_paths, secs or [0] * 4))
+        for k, v in attrs.items(): setattr(m, k, v)
+        if spoil: spoil(m)
+        m.seen = []
+        assert m.playlist() == 0
+        stand(m)
+        return m
+
+    pl_known = lambda secs=pl_secs: [(pl_paths[i], pl_sizes[i], secs[i]) for i in range(4)]
+
+    # 1. All known in table: shows total duration immediately, no worker started
+    m = pl_machine(pl_known())
+    expect(pl_foot(m) == '4 tracks, 23 minutes' and not started(m) and build_state(m)['jobs'] == 0,
+           f'cached playlist shows total duration without starting worker ({pl_foot(m)!r})')
+    m.destroy()
+    m = pl_machine(pl_known(), n=1)
+    expect(pl_foot(m) == '1 track, 3 minutes', f'single-song playlist uses singular ({pl_foot(m)!r})')
+    m.destroy()
+
+    # 2. Unmeasured tracks: hides duration ("4 songs") while measuring, then shows total once CC_DURATIONS completes
+    m = pl_machine(secs=pl_secs)
+    s, jobs = build_state(m), build_durs(m)
+    expect(s['mode'] == 2 and s['running'] == 1 and [(j[0], j[2]) for j in jobs] == list(zip(pl_paths, pl_sizes))
+           and pl_foot(m) == '4 songs',
+           f'unmeasured playlist queues CC_DURATIONS and hides duration until done ({s}, {pl_foot(m)!r})')
+    work(m)
+    expect(build_state(m)['jobs'] == 0 and pl_foot(m) == '4 tracks, 23 minutes',
+           f'after CC_DURATIONS finishes, footer updates to total duration ({pl_foot(m)!r})')
+    expect(sorted(parse(m.fs[DUR])) == sorted((key(p), z, t) for p, z, t in pl_known()),
+           'measured playlist lengths saved into durations table')
+    m.destroy()
+
+    # 3. Unreadable track, missing file, or unmounted card: hides duration ("4 songs"), no loop
+    m = pl_machine(secs=[200, 0, 400, 500]); work(m)
+    expect(pl_foot(m) == '4 songs' and build_state(m)['jobs'] == 0,
+           f'unreadable track hides duration ({pl_foot(m)!r})')
+    m.destroy()
+    m = pl_machine(secs=pl_secs, spoil=lambda m: m.files.pop(pl_paths[2]))
+    expect(pl_foot(m) == '4 songs' and not started(m),
+           f'missing file hides duration and starts no worker ({pl_foot(m)!r})')
+    m.destroy()
+    m = pl_machine(pl_known(), card_mounted=False)
+    expect(pl_foot(m) == '4 songs' and not started(m), f'unmounted card hides duration ({pl_foot(m)!r})')
+    m.destroy()
+
+    # 4. CUE tracks with both ends add up without table
+    def cue(m):
+        for r, (s_, e_) in zip(m.playlist_songs[7], ((0, 600), (600, 1500))):
+            m.setword(r + O['REC_CUE_START'], s_); m.setword(r + O['REC_CUE_END'], e_)
+    m = pl_machine(n=2, spoil=cue)
+    expect(pl_foot(m) == '2 tracks, 25 minutes' and not started(m), f'CUE playlist tracks sum without worker ({pl_foot(m)!r})')
+    m.destroy()
+
+    # 5. Leaving mid-measurement cancels/orphans worker without blocking
+    m = pl_machine(secs=pl_secs); m.calls = []; m.destroy()
+    expect(build_state(m)['orphan'] == 1 and 'pthread_join' not in m.names(),
+           'playlist closed mid-measurement cancels and orphans worker without joining')
+
+    # 6. Regression (P1): 256-song unmeasured playlist queues CC_DURATIONS in batches (<= 64 file opens per tick)
+    m = L.LVG(n=4)
+    big_n = 256
+    big_rows, big_paths = [], []
+    for i in range(big_n):
+        p = f'/mnt/mmc/m/big_{i}.flac'
+        big_paths.append(p)
+        r = m.record(title=f'Song {i}', artist='Artist 0', album='Album 0', path=p, rid=500 + i)
+        m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 2000 + i)
+        m.present.add(p); m.files[p] = 5_000_000 + i; m.durations[p] = 180
+        big_rows.append(r)
+    m.playlist_songs[7] = big_rows
+    assert m.call(PSYMS['songs_open_playlist'], a0=7, a1=m.cstr('Big'), count=L.BIG) == 0
+    max_opens = 0
+    for _ in range(40):
+        m.calls = []
+        m.tick()
+        opens = sum(1 for c in m.calls if c[0] == 'fopen' and c[1].startswith('/mnt/mmc/m/big_'))
+        if opens > max_opens: max_opens = opens
+        if build_state(m)['mode'] == 2 and build_state(m)['running'] == 1: break
+    expect(build_state(m)['mode'] == 2 and build_state(m)['running'] == 1 and build_state(m)['total'] == big_n,
+           f'256-song playlist starts CC_DURATIONS for all 256 tracks ({build_state(m)})')
+    expect(max_opens <= 64, f'no single tick opens more than 64 song files while building CC_DURATIONS (max={max_opens})')
+    m.call(PSYMS['cc_worker'], count=400000000)
+    for _ in range(30): m.tick()
+    expect(pl_foot(m) == '256 tracks, 12 hours, 48 minutes', f'256-song total duration rendered ({pl_foot(m)!r})')
+    m.destroy()
+
+    # 7. Regression (P2): scrolling to unbuilt covers while CC_DURATIONS runs still builds them once durations release worker
+    m = L.LVG(n=4)
+    n_cov = 240
+    cov_rows = []
+    for i in range(n_cov):
+        p = f'/mnt/mmc/m/c_{i}.flac'
+        ar, al = f'Art {i}', f'Alb {i}'
+        r = m.record(title=f'Track {i}', artist=ar, album=al, path=p, rid=800 + i)
+        m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 3000 + i)
+        m.present.add(p); m.files[p] = 4_000_000 + i; m.durations[p] = 200
+        if i < 180:
+            ap = art_file(album_key(ar, al))
+            m.present.add(ap); m.files[ap] = 4096
+        cov_rows.append(r)
+    m.playlist_songs[7] = cov_rows
+    assert m.call(PSYMS['songs_open_playlist'], a0=7, a1=m.cstr('Long'), count=L.BIG) == 0
+    for _ in range(60):
+        m.tick()
+        if build_state(m)['mode'] == 2 and build_state(m)['running'] == 1: break
+    expect(build_state(m)['mode'] == 2 and build_state(m)['running'] == 1, 'CC_DURATIONS running on 240-song playlist')
+    # Scroll past row 200 while CC_DURATIONS holds the shared worker, then let >600ms elapse
+    m.call(PSYMS['go_to'], a0=201 * L.ROW, count=L.BIG)
+    for _ in range(45): m.tick()
+    # Finish durations worker; cover builder must now run CC_MISSING for the unbuilt covers around row 201
+    m.call(PSYMS['cc_worker'], count=400000000)
+    saw_cover_build = False
+    for _ in range(60):
+        m.tick()
+        s = build_state(m)
+        if s['mode'] == 0 and s['running'] == 1 and s['total'] > 0:
+            saw_cover_build = True
+            break
+    expect(saw_cover_build, f'cover build runs for scrolled-to rows after CC_DURATIONS releases worker ({build_state(m)})')
+    m.destroy()
+
+    # 8. Regression (P2): returning to foreground re-verifies duration when a file is deleted or restored
+    m = pl_machine(pl_known())
+    expect(pl_foot(m) == '4 tracks, 23 minutes', f'initial duration shown ({pl_foot(m)!r})')
+    m.files.pop(pl_paths[2])
+    m.away(); stand(m)
+    expect(pl_foot(m) == '4 songs', f'deleting a file while away clears stale duration on return ({pl_foot(m)!r})')
+    m.files[pl_paths[2]] = pl_sizes[2]
+    m.away(); stand(m)
+    expect(pl_foot(m) == '4 tracks, 23 minutes', f'restoring the file while away recovers duration on return ({pl_foot(m)!r})')
+    m.destroy()
+    # Also starting with a missing file (hidden duration) and restoring an unmeasured file while away
+    m = pl_machine(secs=pl_secs, spoil=lambda mm: mm.files.pop(pl_paths[2]))
+    expect(pl_foot(m) == '4 songs' and not started(m), f'starts hidden with missing file ({pl_foot(m)!r})')
+    m.files[pl_paths[2]] = pl_sizes[2]
+    m.away(); stand(m); work(m)
+    expect(pl_foot(m) == '4 tracks, 23 minutes', f'restoring missing unmeasured file triggers measurement and shows duration ({pl_foot(m)!r})')
+    m.destroy()
+
+    # 9. Regression (P2): returning to foreground after worker finished measuring (or when DUR write failed) does not re-queue already-measured tracks
+    m = pl_machine(secs=pl_secs)
+    expect(build_state(m)['mode'] == 2 and build_state(m)['running'] == 1, 'measurement running before leaving')
+    m.top_main = 0x20001000; m.tick(2)
+    m.call(PSYMS['cc_worker'], count=400000000)  # all 4 tracks finish measuring while away
+    m.calls = []
+    m.top_main = L.WIN; m.tick(3); m.settle(); stand(m)
+    expect(pl_foot(m) == '4 tracks, 23 minutes' and build_state(m)['jobs'] == 0 and not started(m),
+           f'returning after background measurement finishes harvests results without re-queueing ({pl_foot(m)!r}, {build_state(m)})')
+    m.destroy()
+    m = pl_machine(secs=pl_secs, spoil=lambda mm: mm.fail.add(('rename', DUR)))
+    work(m)
+    expect(pl_foot(m) == '4 tracks, 23 minutes', f'measured duration shown in RAM even when DUR write failed ({pl_foot(m)!r})')
+    m.calls = []
+    m.away(); stand(m)
+    expect(pl_foot(m) == '4 tracks, 23 minutes' and build_state(m)['jobs'] == 0 and not started(m),
+           f'returning when DUR write failed keeps RAM table instead of re-queueing ({pl_foot(m)!r}, {build_state(m)})')
+    m.destroy()
+
+    # 10. Regression (P3): unmeasured count exceeding CC_DURATIONS batch capacity runs multiple rounds instead of aborting
+    m = L.LVG(n=4)
+    mr_rows, mr_paths = [], []
+    for i in range(6):
+        p = f'/mnt/mmc/m/mr_{i}.flac'
+        mr_paths.append(p)
+        r = m.record(title=f'Track {i}', artist='Artist 0', album='Album 0', path=p, rid=900 + i)
+        m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 4000 + i)
+        m.present.add(p); m.files[p] = 6_000_000 + i; m.durations[p] = 200  # 6 * 200s = 20 minutes
+        mr_rows.append(r)
+    m.playlist_songs[7] = mr_rows
+    assert m.call(PSYMS['songs_open_playlist'], a0=7, a1=m.cstr('Multi'), count=L.BIG) == 0
+    cap_off = 4 * list(build_state(m)).index('cap')
+    rounds = 0
+    for _ in range(120):
+        m.tick()
+        s = build_state(m)
+        if s['mode'] == 2 and s['jobs'] and not s['running'] and s['cap'] > 2:
+            m.setword(PSYMS['cb'] + cap_off, 2)  # simulate hitting CC_MAX_LEN_JOBS after 2 tracks per round
+        elif s['mode'] == 2 and s['running']:
+            rounds += 1
+            m.call(PSYMS['cc_worker'], count=400000000)
+        elif pl_foot(m) == '6 tracks, 20 minutes':
+            break
+    expect(rounds == 3 and pl_foot(m) == '6 tracks, 20 minutes' and len(parse(m.fs.get(DUR, b''))) == 6,
+           f'multi-round playlist duration measurement finishes all tracks across capped batches (rounds={rounds}, foot={pl_foot(m)!r})')
+    m.destroy()
+
+
+SECTIONS = [table_tests, card_tests, cue_tests, probe_tests, text_tests, album_tests, playlist_tests, wording_tests, home_tests, clear_tests, measured_tests]   # tools/check.py runs each as its own task

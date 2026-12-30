@@ -15,6 +15,8 @@ Tap **…** on the Playlists page to customize how playlists appear:
 
 > **Note:** Playlists created before timestamps were recorded count as older than newer ones and are ordered approximately by when their songs were added (empty playlists sort oldest). **Last Played** places never-played playlists at the bottom, and says so when none has been played yet.
 
+Open any playlist to browse its songs. Pull down from the top to search within that playlist by song title, artist, album or Pinyin initials; tap a matching song to start playing from it in the playlist. Tap **… → Sort** to reorder the view by **Playlist Order**, **Title**, **Artist**, **Album** or **Release Date** (tap the active option again to reverse it). The footer shows the track count and total duration once all tracks have been measured.
+
 ## Create, import, export and delete
 
 Tap the **list-plus** button in the top bar of **Playlists** to create a new playlist, import or export playlist files, or delete playlists.

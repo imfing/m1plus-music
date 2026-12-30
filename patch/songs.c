@@ -75,10 +75,21 @@ static int sg_names(const char *a, const char *b, int rev) {
     return rev ? -d : d;
 }
 
+static int sg_year(void *rec) {
+    int y = I(rec, REC_YEAR);
+    return y >= 1000 && y <= 2999 ? y : 0;
+}
+
 static int sg_cmp(unsigned a, unsigned b) {
     void *ra = sg_rec[a], *rb = sg_rec[b];
     int d;
-    if (sg_by == SONGS_BY_TITLE)
+    if (sg_by == SONGS_BY_YEAR) {
+        int ya = sg_year(ra), yb = sg_year(rb);
+        if (!ya || !yb)
+            d = !ya - !yb; /* songs without a valid year stay last in both directions */
+        else
+            d = sg_rev ? ya - yb : yb - ya;
+    } else if (sg_by == SONGS_BY_TITLE)
         d = sg_names(sg_key[a], sg_key[b], sg_rev);
     else {
         d = sg_by == SONGS_BY_ARTIST ? sg_names(sg_key[2 * a], sg_key[2 * b], sg_rev) : 0;
@@ -93,6 +104,7 @@ static int sg_cmp(unsigned a, unsigned b) {
 void songs_sort(void *list, int by, int rev) {
     unsigned n = list ? deque_size(list) : 0, i, *v;
     char tmp[REC_SIZE];
+    int need_keys = by != SONGS_BY_YEAR;
     if (n < 2) return;
     v = calloc(n, sizeof *v);
     sg_rec = calloc(n, sizeof *sg_rec);
@@ -100,10 +112,12 @@ void songs_sort(void *list, int by, int rev) {
     sg_by = by, sg_rev = rev;
     if (v && sg_rec) {
         for (i = 0; i < n; ++i) v[i] = i, sg_rec[i] = deque_at(list, i);
-        if (by != SONGS_BY_TITLE) st_begin();
-        sg_key = cc_name_keys(by == SONGS_BY_TITLE ? n : 2 * n, sg_text, sg_rec);
+        if (need_keys) {
+            if (by != SONGS_BY_TITLE) st_begin();
+            sg_key = cc_name_keys(by == SONGS_BY_TITLE ? n : 2 * n, sg_text, sg_rec);
+        }
     }
-    if (sg_key) {
+    if (v && sg_rec && (!need_keys || sg_key)) {
         cc_heapsort(v, n, sg_cmp);
         for (i = 0; i < n; ++i) { /* place i gets record v[i], a cycle at a time; a place that is done names itself */
             unsigned at = i;
@@ -222,8 +236,9 @@ int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(
     songs_classinfo(l);
     if (l->split || l->gsplit ||
         l->own) /* a split's songs and a list the page has sorted are the queue as they are (patch/songops.c so_play_own); the stock genre query on a split name finds nothing */
-        return so_play_own(list, at, how, open);
-    r = so_play_dir(l->cls, list, at, how, open, flipped);
+        r = so_play_own(list, at, how, open);
+    else
+        r = so_play_dir(l->cls, list, at, how, open, flipped);
     if (r == 0 && l->cls == CLASS_PLAYLIST_SONGS) plm_played(l->pl_id, l->name); /* (nothing started: no Last Played) */
     return r;
 }

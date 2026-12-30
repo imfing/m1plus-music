@@ -99,3 +99,6 @@ reads the record from the loaded lists; reading the library again closes it.
 
 `search_titles_*` gives [Podcasts](podcasts.md) this folding and initials for a list of titles. It refuses while a Search
 page exists, and the page refuses while it is held. A digits-only term is a whole number there (`se_num_find`).
+
+`search_filter_*` gives in-playlist search ([songs](songs.md)) the same folding, multi-field song key (title, artist,
+album) and refcounted Pinyin initials in its own struct, so it works even over a parked Search page.

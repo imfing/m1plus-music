@@ -71,9 +71,9 @@ What every scrolling page drawn by [LVGL](lvgl.md) shares: touch, momentum, cell
 - The rail and its touch area fit between the navbar and toolbar. All 27 sections fit at 12 px pitch in select
   mode (normally 13 px). Letters bend left by 14 px under the finger, tapering to zero four entries away.
   The bubble follows the finger. Letters return in 150 ms.
-- A pull from rest at the top of a list whose "..." card has Search (the library's Albums, Artists) shows a
-  magnifier and Search in the gap, white past 65 px of the band's travel; a release there opens the card's Search.
-  A release on the way up, short of it, or a fling into the top does nothing.
+- A pull from rest at the top of a list with `m.search` (Albums, Artists, Songs, Playlists, a non-empty playlist
+  or a podcast show) shows a magnifier and Search in the gap, white past 65 px of the band's travel; a release
+  there asks `LVL_PICK` with `search_id`. A release on the way up, short of it, or a fling into the top does nothing.
 - Rows of the local song lists and of Albums as a list swipe (`lvl_model.swipe`): right is Play Next, left is
   Favorite / Undo Favorite for a song and Add to Playlist for an album, by the sheet's own code and toasts. More
   than 12 px across, and 1.5 times the travel down, before a drag began makes the contact the row's; the strip

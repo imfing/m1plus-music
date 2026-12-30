@@ -3210,7 +3210,7 @@ def songs_playlist_tests(ctx):
     expect(not m.opened_windows(seen) and selected(m) == (2, 'Select Items') and model(m, 53), f'Edit: marks, grips and the badge on this page ({selected(m)})')
     m = LVG(); m.present.add('/tmp/mmc_add'); m.card_mounted = True; m.playlist()
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
-    expect(menu(m) == ['Edit', 'Clean Up', 'Pin Playlist', 'Add to Playlist', 'Play Next', 'Play After'],
+    expect(menu(m) == ['Edit', 'Clean Up', 'Sort', 'Pin Playlist', 'Add to Playlist', 'Play Next', 'Play After'],
            f'playlist "..." card aligns with album page ({menu(m)})')
     pick(m, 'Pin Playlist'); m.settle(); pins = m.fs.get('/mnt/mmc/.m1plus/home-pins', b'')
     expect(b'Road' in pins, f'Pin Playlist pins it ({pins[:80]})')
@@ -3298,6 +3298,286 @@ def songs_edit_tests(ctx):
     tap(m, 150, at(0)); m.u.mem_map(WIN, 0x1000); m.confirm_yes = True; tool(m, 0)
     expect(model(m, 0) == 1 and selected(m) == (1, 'Select Items'),
            f'removing last song in Edit shows Add Songs row ({model(m, 0)}, {selected(m)})')
+    # Regression (P2): duration measurement finishing mid-drag must not cancel drag-to-reorder
+    m = LVG()
+    for j in range(4):
+        p = f'/mnt/mmc/m/{j + 1}.flac'
+        m.files[p] = 10_000_000 + 1000 * j; m.durations[p] = 200 + 100 * j
+    m.playlist(); m.card(0)
+    for _ in range(30):
+        m.tick()
+        if build_state(m)['mode'] == 2 and build_state(m)['running'] == 1: break
+    expect(build_state(m)['mode'] == 2 and build_state(m)['running'] == 1, 'CC_DURATIONS running in Edit mode')
+    m.calls = []
+    m.point('down', O['SG_HANDLE_CX'], at(0)); m.tick(3); seen = []
+    for i in range(1, 5): m.point('move', O['SG_HANDLE_CX'], at(0) + 2 * ROW * i // 8); m.tick(2); seen += m.calls
+    # Complete CC_DURATIONS while finger is still dragging row 0
+    m.call(PSYMS['cc_worker'], count=40000000)
+    for _ in range(4): m.tick(); seen += m.calls
+    for i in range(5, 9): m.point('move', O['SG_HANDLE_CX'], at(0) + 2 * ROW * i // 8); m.tick(2); seen += m.calls
+    m.point('up', O['SG_HANDLE_CX'], at(0) + 2 * ROW)
+    for _ in range(30): m.tick(); seen += m.calls
+    sql = [a for c in seen for a in c[1:] if isinstance(a, str) and a.startswith('SAVEPOINT so_reorder;')]
+    expect(len(sql) == 1, f'duration completion mid-drag does not abort reorder (writes={len(sql)})')
+    foot_p = model(m, 21)
+    expect(foot_p and m.read_cstr(foot_p) == '4 tracks, 23 minutes',
+           f'deferred footer duration still appears after drag ends ({m.read_cstr(foot_p) if foot_p else None!r})')
+    m.destroy()
+
+
+def songs_playlist_search_tests(ctx):
+    """In-playlist pull-down search: pull gesture, live filtering (title/artist/album/Pinyin), play, remove, suspend/wake, Light mode, over parked Search."""
+    expect = ctx.expect
+    def pull_down(m):
+        m.calls = []
+        m.point('down', 160, 120); m.tick(2)
+        for y_ in (170, 220, 280, 340):
+            m.point('move', 160, y_); m.tick(2)
+        m.point('up', 160, 340)
+        m.settle(); m.tick(10)
+
+    def has_kb(m): return model(m, 66) != 0
+    def empty_text(m): p = model(m, 20); return m.read_cstr(p) if p else ''
+    def titles(m):
+        out, buf = [], m.alloc(44)
+        for i in range(model(m, 0)):
+            m.u.mem_write(buf, bytes(44))
+            m.call(model(m, 18), a0=i, a1=buf, count=BIG)
+            t = m.word(buf)
+            out.append(m.read_cstr(t).encode('latin-1').decode('utf-8') if t else '')
+        return out
+
+    def type_query(m, text):
+        m.call(PSYMS['lvkb_set_text'], a0=m.cstr(text), count=BIG)
+        m.call(PSYMS['lsg_act'], a0=160, a1=0, count=BIG)  # LVK_CHANGE
+        m.settle(); m.tick(10)
+
+    # 1. Pull down on a local playlist enters in-playlist search with keyboard; empty query shows all songs
+    for light in (0, 1):
+        m = LVG(files={'/mnt/data/m1plus/appearance-background': b'2\n'} if light else ())
+        m.playlist()
+        pull_down(m)
+        expect(has_kb(m) and m.call(PSYMS['lvkb_shown'], count=1000) == 1
+               and not m.opened_windows(m.calls) and model(m, 0) == 4,
+               f'light {light}: pull-down opens in-playlist search without new window (kb={has_kb(m)}, n={model(m, 0)})')
+        # Filter by title, artist, album, and no-match
+        type_query(m, 'Charlie')
+        expect(titles(m) == ['Charlie'], f'light {light}: filter by title ({titles(m)})')
+        type_query(m, 'Artist 3')
+        expect(titles(m) == ['Delta'], f'light {light}: filter by artist ({titles(m)})')
+        type_query(m, 'Album 1')
+        expect(titles(m) == ['Bravo'], f'light {light}: filter by album ({titles(m)})')
+        type_query(m, 'zzzzzz')
+        expect(model(m, 0) == 0 and empty_text(m) == 'No results', f'light {light}: no match ({model(m, 0)}, {empty_text(m)!r})')
+        type_query(m, '')
+        expect(model(m, 0) == 4, f'light {light}: clearing query restores all playlist songs ({model(m, 0)})')
+        # Tap filtered song plays the full playlist starting from that song's real index
+        type_query(m, 'Delta')
+        m.call(PSYMS['lsg_act'], a0=161, a1=0, count=BIG)  # LVK_GO hides keyboard
+        m.settle()
+        expect(m.call(PSYMS['lvkb_shown'], count=1000) == 0, f'light {light}: Search key hides keyboard')
+        m.played = None
+        m.call(PSYMS['lsg_act'], a0=4, a1=0, count=BIG)  # LVL_OPEN row 0 ("Delta" = raw index 3)
+        m.settle(); m.tick(3)
+        expect(m.played and m.played[1] == 3 and len(m.played[0]) == 4,
+               f'light {light}: tapping filtered song plays full playlist from raw index 3 ({m.played and (m.played[1], len(m.played[0]))})')
+        m.call(PSYMS['lvn_close'], count=BIG); m.settle(); m.tick(10)
+        # Back exits find mode back to playlist header
+        tap(m, 25, 25); m.tick(30)
+        expect(not has_kb(m) and model(m, 0) == 4 and m.row(0, head=O['PH_TOP']) == colour(0),
+               f'light {light}: Back leaves in-playlist search back to playlist cover view (kb={has_kb(m)})')
+        m.destroy()
+
+    # 2. Pinyin initials + concurrent use while global Search (se_eng_open) is active underneath
+    m = LVG()
+    srch = sibling('search')
+    srch.install_pinyin(m, srch.PINYIN)
+    cn_a = m.SG.make_song(m, '晴天', '周杰伦', '叶惠美', rid=50)
+    cn_b = m.SG.make_song(m, '七里香', '林俊杰', '第二天堂', rid=51)
+    for j, r in enumerate((cn_a, cn_b)):
+        m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 2000 + j)
+    m.playlist_songs[7] = [cn_a, cn_b]
+    expect(m.call(PSYMS['se_eng_open'], a0=0, a1=0, count=BIG) == 0, 'global Search engine open underneath')
+    m.playlist()
+    snaps_before = sum(1 for _, bw, bh in m.bitmaps.values() if bw == 320 and bh == 450)
+    pull_down(m)
+    expect(has_kb(m), 'pull-down in-playlist search still opens over parked global Search')
+    type_query(m, 'zjl')
+    expect(titles(m) == ['晴天'], f'Pinyin initials match artist inside playlist ({titles(m)})')
+    type_query(m, 'qlx')
+    expect(titles(m) == ['七里香'], f'Pinyin initials match title inside playlist ({titles(m)})')
+    # Remove filtered song via "..." sheet removes the real row and updates results
+    m.call(PSYMS['lsg_act'], a0=6, a1=0, count=BIG)  # LVL_DOTS on display row 0 ("七里香")
+    m.settle()
+    pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
+    expect(len(m.playlist_songs[7]) == 1 and m.playlist_songs[7][0] == cn_a and model(m, 0) == 0,
+           f'Remove from Playlist in find mode removes the filtered track ({len(m.playlist_songs[7])}, n={model(m, 0)})')
+    # Removing the last song exits find mode back to Add Songs and pops the pushed snapshot bitmap
+    type_query(m, '')
+    expect(titles(m) == ['晴天'], f'clearing shows remaining song ({titles(m)})')
+    m.call(PSYMS['lsg_act'], a0=6, a1=0, count=BIG); m.settle()
+    pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
+    snaps_after = sum(1 for _, bw, bh in m.bitmaps.values() if bw == 320 and bh == 450)
+    expect(not has_kb(m) and len(m.playlist_songs[7]) == 0 and snaps_after == snaps_before,
+           f'removing last song in find mode exits find mode and pops snapshot (kb={has_kb(m)}, snaps={snaps_before}->{snaps_after})')
+    m.destroy()
+    m.call(PSYMS['se_eng_close'], count=BIG)
+
+    # 3. Control Center park/wake preserves query text and keyboard visibility
+    m = LVG(); m.playlist(); pull_down(m)
+    type_query(m, 'Bravo')
+    expect(titles(m) == ['Bravo'], f'filtered to Bravo ({titles(m)})')
+    m.call(PSYMS['lsg_suspend'], count=BIG)
+    m.call(PSYMS['lsg_wake'], count=BIG)
+    m.call(PSYMS['lsg_front'], count=BIG)
+    m.settle(); m.tick(10)
+    got_q = m.read_cstr(m.call(PSYMS['lvkb_text'], count=10000))
+    expect(has_kb(m) and got_q == 'Bravo' and titles(m) == ['Bravo'] and m.call(PSYMS['lvkb_shown'], count=1000) == 1,
+           f'suspend/wake preserves query and keyboard ({got_q!r}, {titles(m)})')
+    m.destroy()
+
+    # 4. Empty playlist and Edit mode do NOT trigger pull-down search
+    m = LVG(); m.playlist_songs[7] = []; m.playlist(); pull_down(m)
+    expect(not has_kb(m), 'empty playlist does not open pull-down search')
+    m.destroy()
+    m = LVG(); m.playlist(); m.card(0); pull_down(m)
+    expect(not has_kb(m) and selected(m)[0] == 2, 'Edit mode does not open pull-down search')
+    m.destroy()
+
+
+def songs_playlist_sort_tests(ctx):
+    """Playlist detail sort sub-card: Playlist Order, Title, Artist, Album, Release Date (with reverse, play order, Last Played, mosaic stability, Edit order)."""
+    expect = ctx.expect
+    head = O['PH_TOP']
+
+    def titles(m):
+        out, buf = [], m.alloc(44)
+        for i in range(model(m, 0)):
+            m.u.mem_write(buf, bytes(44))
+            m.call(model(m, 18), a0=i, a1=buf, count=BIG)
+            t = m.word(buf)
+            out.append(m.read_cstr(t) if t else '')
+        return out
+
+    def open_sort(m):
+        m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+        pick(m, 'Sort'); m.settle()
+
+    m = LVG()
+    m.fresh_rows = True  # (playlist sort mutates *pdeq_showlist in place; stock queries return fresh copies)
+    # 4 tracks with distinct title, artist, album, year (one without a valid year = 0)
+    spec = [
+        ('Zulu', 'Beta', 'Sky', 2010, 1, 1),
+        ('Alpha', 'Delta', 'Moon', 2024, 1, 2),
+        ('Echo', 'Alpha', 'Moon', 1995, 1, 1),
+        ('Bravo', 'Charlie', 'Ocean', 0, 1, 1),
+    ]
+    rows = []
+    for j, (t, ar, al, yr, ds, tr) in enumerate(spec):
+        r = m.SG.make_song(m, t, ar, al, rid=300 + j)
+        m.present.add(f'/mnt/mmc/m/{300 + j}.flac')
+        m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 1000 + j)
+        m.setword(r + O['REC_YEAR'], yr); m.setword(r + O['REC_TRACK'], tr)
+        rows.append(r)
+    m.playlist_songs[7] = rows
+    m.playlist('Mix')
+    orig_mosaic = [m.px(x, 50 + O['PH_COVER_Y'] + y) for x, y in ((100, 60), (220, 60), (100, 140), (220, 140))]
+    expect(titles(m) == ['Zulu', 'Alpha', 'Echo', 'Bravo'], f'default Playlist Order ({titles(m)})')
+
+    # Sort sub-card shows all 5 options
+    open_sort(m)
+    expect(menu(m) == ['Playlist Order', 'Title', 'Artist', 'Album', 'Release Date'],
+           f'Sort sub-card lists the 5 playlist sort options ({menu(m)})')
+
+    # Playlist Order reversed (tap ticked row) and back
+    pick(m, 'Playlist Order'); m.settle()
+    expect(titles(m) == ['Bravo', 'Echo', 'Alpha', 'Zulu'], f'Playlist Order reversed ({titles(m)})')
+    open_sort(m); pick(m, 'Playlist Order'); m.settle()
+    expect(titles(m) == ['Zulu', 'Alpha', 'Echo', 'Bravo'], f'Playlist Order restored ({titles(m)})')
+
+    # Title A-Z and Z-A
+    open_sort(m); pick(m, 'Title'); m.settle()
+    expect(titles(m) == ['Alpha', 'Bravo', 'Echo', 'Zulu'], f'Title A-Z ({titles(m)})')
+    open_sort(m); pick(m, 'Title'); m.settle()
+    expect(titles(m) == ['Zulu', 'Echo', 'Bravo', 'Alpha'], f'Title Z-A ({titles(m)})')
+
+    # Artist A-Z and Z-A
+    open_sort(m); pick(m, 'Artist'); m.settle()
+    expect(titles(m) == ['Echo', 'Zulu', 'Bravo', 'Alpha'], f'Artist A-Z ({titles(m)})')
+    open_sort(m); pick(m, 'Artist'); m.settle()
+    expect(titles(m) == ['Alpha', 'Bravo', 'Zulu', 'Echo'], f'Artist Z-A ({titles(m)})')
+
+    # Album A-Z (Echo track 1 before Alpha track 2 in Moon) and Z-A
+    open_sort(m); pick(m, 'Album'); m.settle()
+    expect(titles(m) == ['Echo', 'Alpha', 'Bravo', 'Zulu'], f'Album A-Z ({titles(m)})')
+    open_sort(m); pick(m, 'Album'); m.settle()
+    expect(titles(m) == ['Zulu', 'Bravo', 'Echo', 'Alpha'], f'Album Z-A ({titles(m)})')
+
+    # Release Date: Newest First (missing year last) and Oldest First (missing year still last)
+    open_sort(m); pick(m, 'Release Date'); m.settle()
+    expect(titles(m) == ['Alpha', 'Zulu', 'Echo', 'Bravo'], f'Release Date Newest First ({titles(m)})')
+    open_sort(m); pick(m, 'Release Date'); m.settle()
+    expect(titles(m) == ['Echo', 'Zulu', 'Alpha', 'Bravo'], f'Release Date Oldest First ({titles(m)})')
+
+    # Mosaic stays in Playlist Order while sorted
+    now_mosaic = [m.px(x, 50 + O['PH_COVER_Y'] + y) for x, y in ((100, 60), (220, 60), (100, 140), (220, 140))]
+    expect(now_mosaic == orig_mosaic, 'playlist cover mosaic stays unchanged across sort orders')
+
+    # Playing a sorted playlist queues in displayed order AND stamps Last Played
+    m.played = None
+    m.tap_row(0, head=head)
+    q_titles = [m.read_cstr(m.word(r + O['REC_TITLE'])) for r in m.played[0]] if m.played else []
+    meta = m.fs.get('/mnt/data/m1plus/playlists-meta', b'')
+    expect(m.played and m.played[1] == 0 and q_titles == ['Echo', 'Zulu', 'Alpha', 'Bravo'] and b'Mix' in meta,
+           f'sorted play queues displayed order and stamps Last Played ({q_titles}, meta={meta!r})')
+    m.call(PSYMS['lvn_close'], count=BIG); m.settle(); m.tick(10)
+
+    # Entering Edit restores true Playlist Order; exiting Edit re-applies active sort
+    m.card(0)
+    expect(selected(m)[0] == 2 and titles(m) == ['Zulu', 'Alpha', 'Echo', 'Bravo'],
+           f'Edit temporarily switches to true Playlist Order ({titles(m)})')
+    tap(m, 30, 25); m.settle()
+    expect(selected(m)[0] == 0 and titles(m) == ['Echo', 'Zulu', 'Alpha', 'Bravo'],
+           f'exiting Edit restores sorted view ({titles(m)})')
+    m.destroy()
+
+    # Regression (P3): Pin Playlist while sorted/reversed stores Playlist Order mosaic keys [0,1,2,3], not [7,6,5,4]
+    m = LVG(n=8)
+    m.fresh_rows = True
+    m.present.add('/tmp/mmc_add'); m.card_mounted = True
+    m.playlist_songs[7] = m.songs[:8]
+    for j, r in enumerate(m.playlist_songs[7]):
+        m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 1000 + j)
+    m.playlist('Eight')
+    open_sort(m); pick(m, 'Playlist Order'); m.settle()  # reversed: [7..0]
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    pick(m, 'Pin Playlist'); m.settle()
+    pins = m.fs.get('/mnt/mmc/.m1plus/home-pins', b'').decode()
+    want_keys = '\t'.join(f'{album_key(f"Artist {i}", f"Album {i}"):08x}' for i in range(4))
+    expect(want_keys in pins, f'Pin Playlist while reversed keeps Playlist Order cover keys {want_keys} ({pins!r})')
+    m.destroy()
+
+    # Regression (P3): local covers built lazily after opening are picked up on Pin Playlist (both unsorted and reversed)
+    for reverse in (False, True):
+        m = LVG(n=8)
+        m.fresh_rows = True
+        m.present.add('/tmp/mmc_add'); m.card_mounted = True
+        m.playlist_songs[7] = m.songs[:8]
+        for j, r in enumerate(m.playlist_songs[7]):
+            m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 1000 + j)
+            ap = art_file(album_key(f'Artist {j}', f'Album {j}'))
+            m.files.pop(ap, None); m.present.discard(ap)
+        m.playlist('Lazy')
+        if reverse:
+            open_sort(m); pick(m, 'Playlist Order'); m.settle()
+        for j in range(8):
+            ap = art_file(album_key(f'Artist {j}', f'Album {j}'))
+            m.files[ap] = 4096; m.present.add(ap)
+        m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+        pick(m, 'Pin Playlist'); m.settle()
+        pins = m.fs.get('/mnt/mmc/.m1plus/home-pins', b'').decode()
+        expect(want_keys in pins, f'Pin Playlist picks up lazily built local covers (reverse={reverse}, {pins!r})')
+        m.destroy()
 
 GENRE_VIEW, HIRES_VIEW = '/mnt/data/m1plus/genre-view', '/mnt/data/m1plus/hi-res-view'
 # A genre's songs as the scan has them: title, artist, the album's number, disc, track. Album 1 is by two artists; album 9 is not of the genre.
@@ -4881,4 +5161,4 @@ def mode_late_tests(ctx):
     way['have'] = 1; m.tick(120); got = at(under())
     ctx.expect(tile != rgba(*red) and got == rgba(*red), f'a server\'s cover fetched late, too ({tile:x}, {got:x})')
 
-SECTIONS = [under_tests, mode_pull_tests, mode_dialog_tests, mode_skip_tests, mode_late_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_edit_tests, songs_views_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_blank_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]
+SECTIONS = [under_tests, mode_pull_tests, mode_dialog_tests, mode_skip_tests, mode_late_tests, stack_tests, deep_tests, page_tests, fullscreen_tests, albums_shape_tests, albums_order_tests, albums_motion_tests, albums_panel_tests, albums_coast_tests, album_way_tests, album_page_tests, glyph_store_tests, album_tracks_tests, album_menu_tests, album_alone_tests, album_bars_tests, album_cover_tests, np_way_tests, np_stale_tests, np_touch_tests, np_lyrics_tests, np_sung_tests, np_info_tests, np_facts_tests, np_bar_tests, np_top_tests, np_roll_tests, np_full_tests, np_entry_tests, albums_tap_tests, albums_life_tests, playlists_page_tests, playlists_use_tests, playlists_select_tests, playlists_picker_tests, artists_list_tests, artists_row_tests, artist_albums_tests, artist_stack_tests, songs_page_tests, songs_card_tests, songs_select_tests, songs_delete_files_tests, songs_sheet_tests, songs_playlist_tests, songs_playlist_search_tests, songs_playlist_sort_tests, songs_edit_tests, songs_views_tests, songs_life_tests, folders_open_tests, folders_level_tests, folders_play_tests, folders_card_tests, folders_select_tests, folders_m3u_tests, folders_sheet_tests, folders_park_tests, folders_pin_tests, folders_walk_tests, folders_cover_tests, np_flow_tests, accent_tests, light_tests, np_blur_tests, np_turn_tests, np_small_tests, lists_press_tests, lists_fade_tests, lists_rail_tests, lists_lift_tests, lists_pull_tests, lists_swipe_tests, queue_open_tests, queue_blank_tests, queue_use_tests, queue_sort_tests, queue_swipe_tests, queue_block_tests]
