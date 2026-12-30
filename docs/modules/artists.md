@@ -35,7 +35,7 @@ The stock class listed is `0xf004`, `0xf006` (`getAllGenre`) or `0xf005` (`getAl
 - **No count sorts**: stock rows are one representative song each and carry no counts.
 - **Long press** (local Artists and Album Artists only): Play, Shuffle, Pin Artist / Unpin Artist
   ([pins](pins.md)). The Unknown Artist row has none, nor do genres and composers. `artists_find(name)` gives
-  the row for a name as the page lists it, shared with Look up artist and the Home pins.
+  the row for a name as the page lists it, shared with Go to Artist and the Home pins.
 - The list is asked again when the page is in front (`artists_changed`), so songs deleted above never leave a
   stale row.
 

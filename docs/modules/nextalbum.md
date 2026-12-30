@@ -26,7 +26,7 @@ plays:
 - `na_on_load`, called from hook 14 (`sh_load_playlist`), drops the source for any queue load that is not armed.
 - The Queue's Clear, or removing its last row, drops it ([queue](queue.md#clear)). Other edits keep it.
 
-Other starts (Recently Added, Search, Look up Album, Songs, playlists, folders, Daily Mix, podcasts, DLNA, radio,
+Other starts (Recently Added, Search, Go to Album, Songs, playlists, folders, Daily Mix, podcasts, DLNA, radio,
 Pod mode) are not sources. There is no wrap at the end.
 
 No lock: the flags are single bytes touched on the UI thread, and arm to `mclLoadPlayList` runs in one call. A

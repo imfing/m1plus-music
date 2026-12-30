@@ -218,7 +218,7 @@ def order_tests(ctx):
 
 
 def find_tests(ctx):
-    """artists_find: one row for a name (Look up artist, a pin, a Listening Stats row), the caller's own deque of it."""
+    """artists_find: one row for a name (Go to Artist, a pin, a Listening Stats row), the caller's own deque of it."""
     expect = ctx.expect
     m = artists_machine()
     for name, want in (('miles davis', 'Miles Davis'), ('Nina Simone', 'Nina Simone'), ('Nobody', None), ('', None), ('Unknown Artist', None)):
@@ -493,7 +493,7 @@ def gsplit_tests(ctx):
 
 
 def split_lookup_tests(ctx):
-    """The split's other entry points (docs/modules/artist-split.md "Split index"): Now Playing's Look up artist gets the first name's row (as_first_row), the Home photo pass keys an album by its first name (as_session, as_lead)."""
+    """The split's other entry points (docs/modules/artist-split.md "Split index"): Now Playing's Go to Artist gets the first name's row (as_first_row), the Home photo pass keys an album by its first name (as_session, as_lead)."""
     expect = ctx.expect
     def u8(t): return t.encode('latin-1').decode('utf-8')
     def first(m, field):
@@ -503,10 +503,10 @@ def split_lookup_tests(ctx):
         return (u8(m.read_cstr(m.word(r + O['REC_TITLE']))), u8(m.read_cstr(m.word(r + O['REC_ARTIST']))), m.word(r + O['REC_ID']), m.word(r + O['REC_CLASS']), len(m.deques[d]))
     m = split_machine()
     expect(first(m, 'Miles Davis feat. John Coltrane') == ('Miles Davis', 'Miles Davis', 1, 0x41535031, 1) and first(m, '周杰伦/蔡依林')[0] == '周杰伦' and first(m, 'Simon & Garfunkel')[0] == 'Simon & Garfunkel'
-           and first(m, 'Beyoncé')[0] == 'Beyoncé' and first(m, '') is None, 'Look up artist: the first name as a marked one-row deque (a name that is one stays; an exception stays whole; no name: none)')
+           and first(m, 'Beyoncé')[0] == 'Beyoncé' and first(m, '') is None, 'Go to Artist: the first name as a marked one-row deque (a name that is one stays; an exception stays whole; no name: none)')
     expect(first(split_machine(b'm1\n'), 'A & B; C') [0] == 'A & B' and first(split_machine(b'm4\n'), 'A & B; C')[0] == 'A', 'the mask decides what the first name is')
     for off in (None, b'0\n', b'o23\n', b'm0\n'):
-        expect(first(split_machine(off), 'A feat. B') is None, f'setting {off!r}: Look up artist keeps the stock lookup (no row)')
+        expect(first(split_machine(off), 'A feat. B') is None, f'setting {off!r}: Go to Artist keeps the stock lookup (no row)')
     m = split_machine(exceptions=b'Custom & Band\n')
     buf = m.malloc(256)
     expect(m.call(PSYMS['as_lead'], a0=m.cstr('A feat. B'), a1=buf, a2=256, count=4000000) == 0, 'no session: no lead name')

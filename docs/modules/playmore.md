@@ -10,7 +10,7 @@ for AirPlay, DLNA, HiFi, Tidal and fallback; hook 7 (`dialog_playmore_dialog_ini
 
 `lvp_build_sheet` holds the rows and their conditions.
 
-- **Music, two swipeable pages.** Page 1: Look up Album, Look up Artist, Add to Playlist (none of the three on
+- **Music, two swipeable pages.** Page 1: Go to Album, Go to Artist, Add to Playlist (none of the three on
   streams; Add disabled on a Subsonic stream), Display Mode, Sleep Timer ([sleeptimer](sleeptimer.md)). Page 2:
   Playback Speed (in place; refused above 48 kHz and on DSD), A-B Repeat, [Cover & Lyrics](onlineart.md) (needs
   Wi-Fi and a local track), [Get Info](songinfo.md), Delete. Get Info and Delete are disabled on streams. Delete
@@ -23,7 +23,7 @@ for AirPlay, DLNA, HiFi, Tidal and fallback; hook 7 (`dialog_playmore_dialog_ini
 - **Radio:** Add to / Remove from My Stations, Station Info.
 - The Queue header's `"..."` shows a short form: the first three music rows, or Go to Podcasts.
 
-## Look up Album / Artist
+## Go to Album / Artist
 
 `pm_goto` is shared with the [Control Center](pulldown.md). Subsonic tracks open the source's pages
 ([subsonic](subsonic.md), "Not found" if not cached). Local tracks open the Album page, or the

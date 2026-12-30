@@ -1865,7 +1865,7 @@ def np_entry_tests(ctx):
     m = lib(); m.songs = m.album_tracks['D03']; m.reports(1); m.kind = O['QP_STREAM_A']; m.tap_at(290, 25); m.settle()
     expect(m.up() == 1 and 'm1_open_now_playing' not in m.names(), f'a stream opens LVGL Now Playing ({m.did})')
     m = playing(); m.reports(1, at=(50, 200)); m.tick(10); m.tap_at(276, 328); m.settle(); rows = menu(m)
-    expect(rows == ['player_albuminfo', 'player_songerinfo', 'Add to Playlist', 'Display Mode', 'powerm_sleep'], f'"..." page 1 ({rows})')
+    expect(rows == ['Go to Album', 'Go to Artist', 'Add to Playlist', 'Display Mode', 'powerm_sleep'], f'"..." page 1 ({rows})')
     expect([m.read_cstr(m.word(PSYMS['mnu'] + 20 * i + 8)) for i in range(2)] == ['player_albuminfo', 'player_songerinfo'],
            'Album & Artist rows use 24 px sheet glyphs (player_albuminfo / player_songerinfo)')
     # Swipe left to Page 2 (Speed, A-B Repeat, Cover & Lyrics, Get Info, Delete); tapping top dots flips pages
@@ -1938,7 +1938,7 @@ def np_entry_tests(ctx):
     m.server = True; m.tick(5); m.tap_at(276, 328); m.settle()
     expect(m.u.mem_read(PSYMS['mnu'] + 20 * 2 + 16, 1)[0] == 0, 'downloaded Subsonic track enables Add to Playlist')
     m.server = False; m.tap_at(160, 100); m.settle()
-    m.tick(5); m.tap_at(276, 328); pick(m, 'player_albuminfo'); m.settle(); expect(m.up() == 0 and 'pm_goto' not in m.names(), 'Go to album: the one underneath')
+    m.tick(5); m.tap_at(276, 328); pick(m, 'Go to Album'); m.settle(); expect(m.up() == 0 and 'pm_goto' not in m.names(), 'Go to album: the one underneath')
     m.tap_at(290, NP_ROW); expect('Play Next' in menu(m), "the album page's own sheet has its rows again")
     # Standalone LVGL Now Playing: local stock list playback (0xf001) redirects to LVGL; Tidal & HiFi stay on stock
     m = lib()
@@ -4135,7 +4135,7 @@ def queue_use_tests(ctx):
                f'Shuffle off follows the playing track after {"Remove" if single else "Clear"} and Undo')
         m.destroy()
     m = queued(); before = qpaths(m); m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
-    expect(menu(m) == ['Play Next', 'Play After', 'Favorite', 'Add to Playlist', 'player_albuminfo', 'player_songerinfo', 'Remove from Queue'],
+    expect(menu(m) == ['Play Next', 'Play After', 'Favorite', 'Add to Playlist', 'Go to Album', 'Go to Artist', 'Remove from Queue'],
            f'a held row has the full queue sheet ({menu(m)})')
     pick(m, 'Play Next'); m.settle(); m.tick(20); after = qpaths(m)
     expect(after[2] == before[3] and after[3] == before[2], f'Play Next moves it up ({after[2:4]})')
@@ -4159,7 +4159,7 @@ def queue_use_tests(ctx):
     expect(not any(r[1] == playing_p for r in m.fav_rows),
            f'Queue header Star toggles favorite off on second tap ({m.fav_rows})')
     m.tap_at(294, 48); m.settle(); m.tick(10)
-    expect(menu(m) == ['player_albuminfo', 'player_songerinfo', 'Add to Playlist'],
+    expect(menu(m) == ['Go to Album', 'Go to Artist', 'Add to Playlist'],
            f'Queue header "..." opens trimmed single-page basic sheet without Display Mode, Sleep Timer or Delete ({menu(m)})')
     m.tap_at(20, 20); m.settle(); m.tick(10)   # dismiss sheet
     # Up Next row Add to Playlist, Go to Album and Go to Artist (both found -> opens artist page, and missing -> Not found)
@@ -4174,18 +4174,18 @@ def queue_use_tests(ctx):
     expect(bool(seen_pick), 'queue row Add to Playlist opens playlist picker')
     m = queued(); seen_alb = _hit(m, 'cc_open_album')
     m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
-    pick(m, 'player_albuminfo'); m.tick(4)
+    pick(m, 'Go to Album'); m.tick(4)
     expect(bool(seen_alb), 'queue row Go to Album opens album page')
     m = queued(); seen_art_open = _hit(m, 'pm_artist_open')
     art_name = m.read_cstr(m.word(m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])][3] + O['REC_ARTIST']))
     m.class_lists[O['CLASS_ARTISTS']] = [m.record(title=art_name, artist=art_name, rid=1)]
     m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
-    pick(m, 'player_songerinfo'); m.tick(4)
+    pick(m, 'Go to Artist'); m.tick(4)
     expect(bool(seen_art_open) and m.read_cstr(PSYMS['lvh_tst']) != 'Not found',
            f'queue row Go to Artist opens artist page when artist exists ({seen_art_open}, {art_name!r})')
     m = queued(); seen_art = _hit(m, 'pm_goto_names')
     m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
-    pick(m, 'player_songerinfo'); m.tick(4)
+    pick(m, 'Go to Artist'); m.tick(4)
     expect(bool(seen_art) and m.read_cstr(PSYMS['lvh_tst']) == 'Not found',
            f'queue row Go to Artist calls pm_goto_names and toasts Not found when artist absent ({seen_art}, {m.read_cstr(PSYMS["lvh_tst"])!r})')
     # Server track Queue header Star syncs when sba_gen moves (e.g. rejected star reverts icon on next lvk_look)
@@ -4488,7 +4488,7 @@ def queue_block_tests(ctx):
            f'missing History file toasts Not found ({m.read_cstr(PSYMS["lvh_tst"])!r})')
     # C9: long-pressing a History row opens full sheet (Play Next / Play After / Favorite / Add to Playlist / Go to Album / Go to Artist)
     m.point('down', 120, hrow(0)); m.tick(45); m.point('up', 120, hrow(0)); m.tick(20)
-    expect(menu(m) == ['Play Next', 'Play After', 'Favorite', 'Add to Playlist', 'player_albuminfo', 'player_songerinfo'],
+    expect(menu(m) == ['Play Next', 'Play After', 'Favorite', 'Add to Playlist', 'Go to Album', 'Go to Artist'],
            f'C9: History long-press opens full sheet ({menu(m)})')
     m.up_calls.clear()
     pick(m, 'Play Next'); m.settle(); m.tick(10)

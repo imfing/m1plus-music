@@ -74,8 +74,6 @@ STOCK = {
     'msg_yes': 'OK',
     'player_abrepeat': 'AB Repeat',  # Now Playing's "..." sheet (patch/lvplay.c)
     'player_msgmul': '*Affecting only files below 48khz',  # Playback Speed >48 kHz / DSD guard (patch/lvplay.c)
-    'player_albuminfo': 'Look up Album',
-    'player_songerinfo': 'Look up Artist',
     # Stock Control Center tile labels (patch/lvcc.c)
     'gain_high': 'High', 'gain_low': 'Low', 'playset': 'Playback Setting', 'sset_outputway': 'Output Options', 'sysset': 'System Setting',
     'system_keylock': 'Buttons lock', 'usbmode_audio': 'USB AUDIO', 'usbmode_dac': 'USB DAC', 'usbmode_storge': 'USB Storage',
@@ -1446,6 +1444,9 @@ TEXT = dict([
     _t('Remove Download', '移除下载', '移除下載', 'ダウンロードを削除', '다운로드 제거', 'Supprimer le téléchargement', 'Download entfernen', 'Quitar descarga', 'Rimuovi download', 'ลบการดาวน์โหลด', 'Usuń pobrany plik', 'Удалить загрузку', 'Видалити завантаження'),
     # the episode-file sheet's row that opens the show's page (patch/podcasts.c pg_file_act, docs/modules/podcasts.md "Pages and controls"); Play is the Songs strings'
     _t('Go to Show', '前往节目', '前往節目', '番組へ移動', '프로그램으로 이동', "Aller à l'émission", 'Zur Sendung', 'Ir al programa', 'Vai al programma', 'ไปที่รายการ', 'Przejdź do programu', 'К шоу', 'До шоу'),
+    # Now Playing's and the Queue's sheets (patch/lvplay.c, patch/lvqueue.c)
+    _t('Go to Album', '前往专辑', '前往專輯', 'アルバムへ移動', '앨범으로 이동', "Aller à l'album", 'Zum Album', 'Ir al álbum', "Vai all'album", 'ไปที่อัลบั้ม', 'Przejdź do albumu', 'К альбому', 'До альбому'),
+    _t('Go to Artist', '前往歌手', '前往歌手', 'アーティストへ移動', '아티스트로 이동', "Aller à l'artiste", 'Zum Künstler', 'Ir al artista', "Vai all'artista", 'ไปที่ศิลปิน', 'Przejdź do wykonawcy', 'К исполнителю', 'До виконавця'),
     # a show tile's sheet's first row (patch/podcasts.c pg_tile_open, docs/modules/podcasts.md "Pages and controls")
     _t('Play Latest', '播放最新一集', '播放最新一集', '最新を再生', '최신 에피소드 재생', 'Lire le dernier', 'Neueste abspielen', 'Reproducir el último', "Riproduci l'ultimo", 'เล่นตอนล่าสุด', 'Odtwórz najnowszy', 'Воспроизвести последний', 'Відтворити останній'),
     # a Navidrome track's "..." sheet and the DSD confirm (patch/rowmenu.c, patch/sbsrc.c ls_dsd_confirm; docs/modules/subsonic.md): the confirm's text is the title, a line break, then the body (%s the track, %s its size in MB)

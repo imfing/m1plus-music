@@ -472,9 +472,8 @@ static void lvk_menu(int a) {
         lvk_add_choice(c, &n, TR("Play After"), "rm_ic_after", RMQ_AFTER, 0, 0);
         lvk_add_choice(c, &n, TR(fav ? "Undo Favorite" : "Favorite"), fav ? "rm_ic_unfav" : "rm_ic_fav", LVK_FAV, 1, 0);
         lvk_add_choice(c, &n, TR("Add to Playlist"), "rm_ic_add", LVK_ADD, 0, 0);
-        if (e->album[0]) lvk_add_choice(c, &n, TR("player_albuminfo"), "player_albuminfo", LVK_ALBUM, 1, 0);
-        if (e->artist[0])
-            lvk_add_choice(c, &n, TR("player_songerinfo"), "player_songerinfo", LVK_ARTIST, !e->album[0], 0);
+        if (e->album[0]) lvk_add_choice(c, &n, TR("Go to Album"), "player_albuminfo", LVK_ALBUM, 1, 0);
+        if (e->artist[0]) lvk_add_choice(c, &n, TR("Go to Artist"), "player_songerinfo", LVK_ARTIST, !e->album[0], 0);
         lvm_sheet(c, n, LYQ_PICK);
         return;
     }
@@ -499,8 +498,8 @@ static void lvk_menu(int a) {
                            0);
             lvk_add_choice(c, &n, TR("Add to Playlist"), "rm_ic_add", LVK_ADD, 0, 0);
             if (*alb)
-                lvk_add_choice(c, &n, TR("player_albuminfo"), "player_albuminfo", LVK_ALBUM, nav_hair, 0), nav_hair = 0;
-            if (*art) lvk_add_choice(c, &n, TR("player_songerinfo"), "player_songerinfo", LVK_ARTIST, nav_hair, 0);
+                lvk_add_choice(c, &n, TR("Go to Album"), "player_albuminfo", LVK_ALBUM, nav_hair, 0), nav_hair = 0;
+            if (*art) lvk_add_choice(c, &n, TR("Go to Artist"), "player_songerinfo", LVK_ARTIST, nav_hair, 0);
         }
         lvk_add_choice(c, &n, TR("Remove from Queue"), RM_RED_GLYPH, RMQ_REMOVE, 1, 1);
         lvm_sheet(c, n, LYQ_PICK);

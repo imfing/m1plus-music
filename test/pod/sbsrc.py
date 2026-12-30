@@ -404,7 +404,7 @@ def play(ctx):
            'sbs_playing(id): the stock player is on the Navidrome track with that id')
     F_PLAYING = 40   # lib_src_t.playing, the last member (after complete at 36)
     expect([call(m, F_PLAYING, LIB, r_) for r_ in m.deques[h][:5]] == [0, 0, 0, 1, 0], 'lib_nd.playing(rec): the page row whose server id the player is on (row 3, id t4), not a REC_PATH compare')
-    # Now Playing's Look up album / artist: the playing track's album and artist as records of the source (patch/playmore.c opens the source's pages on them)
+    # Now Playing's Go to Album / artist: the playing track's album and artist as records of the source (patch/playmore.c opens the source's pages on them)
     def one(fn):
         hh = m.call(PSYMS[fn], count=1 << 40)
         return rows(m, hh)[0] if hh else None, (rid(m, deque_row(m, hh, 0)) if hh else None)

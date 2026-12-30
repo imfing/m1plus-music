@@ -50,7 +50,7 @@ line, `#` lines and blanks skipped, at most 64 names and the first 4096 bytes.
   since a split name may match no `songer` field. Resume and Car Mode restore the
   [saved queue](queue-restore.md); without a snapshot stock's
   `memeory_startplayer` can find the track by name and path in All Songs.
-- **Search** finds split names, and **Look up artist** opens the first name of the playing track's field, never
+- **Search** finds split names, and **Go to Artist** opens the first name of the playing track's field, never
   the joined name's empty page.
 - **Photos**: the Home pass keys each album by the **first name** of its artist field (`as_lead`), for the
   snapshot, purity and job. A name that only appears later gets no automatic photo (a shared folder cannot be

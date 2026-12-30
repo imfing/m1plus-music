@@ -1235,8 +1235,8 @@ static void lvp_build_sheet(void *rec, int brief, lvl_choice *p0, int *n0, lvl_c
         int no_file = st || sb_st;
         /* Page 1: everyday actions */
         if (!st) {
-            lvp_add_row(p0, n0, TR("player_albuminfo"), (const char *)0, "player_albuminfo", MORE_ALBUM, 0, 0, 0);
-            lvp_add_row(p0, n0, TR("player_songerinfo"), (const char *)0, "player_songerinfo", MORE_ARTIST, 0, 0, 0);
+            lvp_add_row(p0, n0, TR("Go to Album"), (const char *)0, "player_albuminfo", MORE_ALBUM, 0, 0, 0);
+            lvp_add_row(p0, n0, TR("Go to Artist"), (const char *)0, "player_songerinfo", MORE_ARTIST, 0, 0, 0);
             lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 1, sb_st ? 2 : 0, 0);
         }
         if (brief) return;

@@ -115,7 +115,7 @@ Songs tagged with multiple artists or genres can appear under every individual n
 
 Enable **Settings → Library → Split Artists** and choose which separators to split on (defaults: `;`, `/`, `&` and `feat.`; word separators require spaces around them).
 
-- Search, **Look up Artist** (the first name) and playback from an artist page use the split names too.
+- Search, **Go to Artist** (the first name) and playback from an artist page use the split names too.
 - Built-in exceptions protect names such as `AC/DC` and `Simon & Garfunkel`.
 - Add your own protected names (one per line; `#` comments and blank lines ignored) in `artist-exceptions.txt` at the card root.
 - After changing the switch, reopen the Artists page and run **Rebuild Artist Photos**. A name that only appears after another needs an online photo; a combined name without its own photo can use the first artist's. Album Artist view, Genres, Composers, Subsonic, Pod and Continue Playing order are not split.

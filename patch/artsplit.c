@@ -215,7 +215,7 @@ static int as_push_row(void *q, const char *p, unsigned n, int id) {
     return deque_size(q) > before;
 }
 
-/* A one-row deque (the caller destroys it) for the first name of an artist field, as the Artists page's row of that name: Now Playing's "Look up artist". NULL when the setting is off, the field
+/* A one-row deque (the caller destroys it) for the first name of an artist field, as the Artists page's row of that name: Now Playing's "Go to Artist". NULL when the setting is off, the field
  * has no name or there is no memory (the caller then keeps the stock behaviour). */
 void *as_first_row(const char *field) {
     as_opts_t op;
