@@ -9,7 +9,8 @@
 #include "lvcore.h"
 
 #define ROW_H 44
-#define SHEET_ICON 20 /* 20 px sheet glyphs, matching VS_GLYPH and Settings cards */
+#define ROW2_H 52 /* a card's row with a second line: at ROW_H its title touches the hairline above */
+#define SHEET_ICON 20 /* 20 px sheet glyphs, matching the Settings cards */
 #define SHEET_LABEL_X 44 /* 14 px inset + 20 px glyph + 10 px gap */
 #define CARD_X1 (LVU_W - 8) /* 8 px from the right edge, matching the mini bar */
 #define CARD_Y 50
@@ -79,6 +80,8 @@ static int rows_y(void) { return mnu.up == SHEET ? head_y() + (mnu.has_head ? HE
 static int sheet_y(void) { return LVU_H - SHEET_GAP - mnu.h; } /* where it stands open */
 static int cur_n(void) { return mnu.pages > 1 && mnu.page ? mnu.n2 : mnu.n; }
 static const lvl_choice *cur_rows(void) { return mnu.pages > 1 && mnu.page ? mnu.row2 : mnu.row; }
+
+static int row_h(const lvl_choice *k, int card) { return card && k->sub ? ROW2_H : ROW_H; }
 
 /* The motion. */
 static void set_scrim(void *o, int32_t v) {
@@ -329,19 +332,25 @@ static void light(int hit) {
     if (mnu.lit) lv_obj_set_hidden(mnu.lit, 1);
     if (mnu.lit2) lv_obj_set_hidden(mnu.lit2, 1);
     if (hit >= 0 && l) {
+        const lvl_choice *r = cur_rows();
+        int i, card = mnu.up == CARD, y = mnu.pages > 1 ? 0 : rows_y();
+        for (i = 0; i < hit; ++i) y += row_h(&r[i], card);
         lv_obj_set_hidden(l, 0);
-        lv_obj_set_y(l, (mnu.pages > 1 ? 0 : rows_y()) + hit * ROW_H + 1);
+        lv_obj_set_height(l, row_h(&r[hit], card) - 2);
+        lv_obj_set_y(l, y + 1);
     }
 }
 
 static int row_at(lv_obj_t *o, int x, int y) {
     lv_area_t a;
-    int i, n = cur_n();
+    int i, h, n = cur_n();
     const lvl_choice *r = cur_rows();
     lv_obj_get_coords(o, &a);
     if (x < a.x1 || x > a.x2 || y < a.y1 + rows_y()) return -1;
-    i = (y - a.y1 - rows_y()) / ROW_H;
-    return i >= 0 && i < n && r[i].red != 2 ? i : -1;
+    y -= a.y1 + rows_y();
+    for (i = 0; i < n; ++i, y -= h)
+        if (y < (h = row_h(&r[i], mnu.up == CARD))) return r[i].red != 2 ? i : -1;
+    return -1;
 }
 
 static void pulled(int dy) { /* a pull up gives a little */
@@ -547,6 +556,7 @@ static const char *sheet_icon(const char *name) {
         {"pod_ic_vinyl", "pod_ic_sh_vinyl"},
         {"pod_ic_vu", "pod_ic_sh_vu"},
         {"pod_ic_lyrics", "pod_ic_sh_artist"},
+        {"pod_ic_vsrename", "pod_ic_sh_rename"},
         {"pod_ic_rd_add", "pod_ic_sh_rd_add"},
         {"pod_ic_rd_remove", "pod_ic_sh_rd_remove"},
         {"player_albuminfo", "pod_ic_sh_album"},
@@ -562,18 +572,19 @@ static const char *sheet_icon(const char *name) {
 
 static void fill_rows(lv_obj_t *parent, lvl_choice *dst, const lvl_choice *c, int n, int card, int pw, int top,
                       int gx) {
-    int i, x, y, lh = lvu_font_of(18)->line_height, lhv = lvu_font_of(15)->line_height;
+    int i, x, y, h, lh = lvu_font_of(18)->line_height, lhv = lvu_font_of(15)->line_height;
     lv_obj_t *o;
-    for (i = 0, y = top; i < n; ++i, y += ROW_H) {
+    for (i = 0, y = top; i < n; ++i, y += h) {
         const lvl_choice *k = &dst[i];
-        int val, chev, right_pad = 12;
+        int val, chev, right_pad = 12, y2; /* y2: where a two-line row's ROW_H of text starts */
         dst[i] = c[i];
+        h = row_h(k, card), y2 = y + (h - ROW_H) / 2;
         val = !card && k->sub && (k->flags & LVM_ROW_VAL);
         chev = !card && (k->flags & LVM_ROW_CHEV);
-        if (card && k->tick == 2) lvu_icon(parent, "sg_tick", VS_TICK_X, y, VS_TICK_W, ROW_H);
+        if (card && k->tick == 2) lvu_icon(parent, "sg_tick", VS_TICK_X, y, VS_TICK_W, h);
         if (k->icon) {
             const char *name = card ? k->icon : sheet_icon(k->icon);
-            lv_obj_t *ic = lvu_icon(parent, name, gx, y, card ? VS_GLYPH : SHEET_ICON, ROW_H);
+            lv_obj_t *ic = lvu_icon(parent, name, gx, y, card ? VS_GLYPH : SHEET_ICON, h);
             if (!ic && name != k->icon) ic = lvu_icon(parent, k->icon, gx, y, SHEET_ICON, ROW_H);
             if (ic && k->red == 2) lv_obj_set_style_image_opa(ic, 110, 0);
         }
@@ -596,7 +607,7 @@ static void fill_rows(lv_obj_t *parent, lvl_choice *dst, const lvl_choice *c, in
             continue;
         }
         x = !card ? SHEET_LABEL_X : k->icon ? gx + VS_LABEL_X_GLYPH - VS_GLYPH_X : VS_LABEL_X;
-        o = lvu_label(parent, x, y + (k->sub && !val ? 3 + (20 - lh) / 2 : (ROW_H - lh) / 2),
+        o = lvu_label(parent, x, k->sub && !val ? y2 + 3 + (20 - lh) / 2 : y + (h - lh) / 2,
                       LV_MAX(pw - x - right_pad, 20), 18,
                       k->red == 1   ? lvu_pal.red
                       : k->red == 2 ? lvu_pal.text3
@@ -604,7 +615,7 @@ static void fill_rows(lv_obj_t *parent, lvl_choice *dst, const lvl_choice *c, in
                       LV_TEXT_ALIGN_LEFT);
         lv_label_set_text_static(o, k->label);
         if (k->sub && !val) {
-            o = lvu_label(parent, x, y + 23 + (18 - lhv) / 2, pw - x - 12, 15, lvu_pal.text2, LV_TEXT_ALIGN_LEFT);
+            o = lvu_label(parent, x, y2 + 23 + (18 - lhv) / 2, pw - x - 12, 15, lvu_pal.text2, LV_TEXT_ALIGN_LEFT);
             lv_label_set_text_static(o, k->sub);
         }
         if (i && k->hair) fill(parent, 12, y, pw - 24, 1, lvu_host.light ? 26 : 34);
@@ -632,7 +643,8 @@ static int put_rows(lv_obj_t *panel, const lvl_choice *c, int n, int card) {
         if (mnu.has_head) put_head(panel);
     }
     fill_rows(panel, mnu.row, c, n, card, pw, top, gx);
-    mnu.n = n, mnu.h = top + n * ROW_H + (card ? CARD_PAD : SHEET_PAD);
+    mnu.n = n, mnu.h = top + (card ? CARD_PAD : SHEET_PAD);
+    for (i = 0; i < n; ++i) mnu.h += row_h(&c[i], card);
     return pw;
 }
 

@@ -117,8 +117,7 @@ class LVPO(L.LVM):
             words = [w for w, _ in self.sheet()]
         pages = self.sheet_pages()
         top = H - 8 - self.word(base + 268) + (18 if pages > 1 else 14) + (56 if self.word(base + 292) else 0)
-        if self.word(base + 244) == 1: top = 56   # (the card, under the navbar)
-        y = top + 44 * words.index(word) + 22
+        y = L.card_y(self, words.index(word)) if self.word(base + 244) == 1 else top + 44 * words.index(word) + 22
         self.calls = []
         seen = self.tap_at(200, y)
         for _ in range(30): self.tick(); seen += self.calls

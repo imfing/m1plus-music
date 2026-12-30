@@ -2091,7 +2091,7 @@ static void lpc_home_card(void) {
     lpc_fill_sheet(rows, n, 0, (const pc_show_t *)0, (const pc_ep_t *)0, 0);
     for (i = 0; i < n; ++i)
         lpc.choice[i].icon = rows[i] == SR_IMPORT ? "pod_ic_vsimport"
-                             : pn_busy()          ? "pod_ic_cancel"
+                             : pn_busy()          ? "pod_ic_vscancel"
                                                   : "pod_ic_vsrefresh";
     for (i = 0; i < 3 && lpc.nshows > 1; ++i) {
         lvl_choice *c = &lpc.choice[n];

@@ -185,7 +185,7 @@ class LVA(LVM):
     def menu(self, row):
         """The "..." card's row, from the top: Search, Grid, List, Title, Artist, Recently Added, Year."""
         self.tap_at(237, 25); self.settle()
-        calls = self.tap_at(200, 56 + 44 * row + 22); self.settle()
+        calls = self.tap_at(200, card_y(self, row)); self.settle()
         return calls
 
 def album_page(albums=26, **kw):
@@ -458,7 +458,7 @@ def albums_shape_tests(ctx):
     m.drag(400, 120, 6); m.settle()
     expect(m.call(PSYMS['lvl_off'], count=10000) > 100, 'albums grid scrolls down')
     m.tap_at(237, 25); m.settle()
-    m.tap_at(200, 56 + 44 * 2 + 22)
+    m.tap_at(200, card_y(m, 2))
     expect(m.moving() and m.call(PSYMS['lvl_off'], count=10000) > 50,
            f'Grid -> List starts crossfade and keeps position (moving={m.moving()}, off={m.call(PSYMS["lvl_off"], count=10000)})')
     m.settle()
@@ -482,6 +482,9 @@ def albums_order_tests(ctx):
     seen = []
     for _ in range(3): m.menu(1); seen.append((m.fs[VIEW], m.fs[COLS]))
     expect(seen == [(b'1\n', b'3\n'), (b'1\n', b'4\n'), (b'1\n', b'2\n')], f'the ticked Grid row goes through 3, 4 and 2 a row ({seen})')
+    m.tap_at(237, 25); m.settle(); m.tap_at(200, 56 + 44 + 50); m.settle()
+    expect((m.fs[VIEW], m.fs[COLS]) == (b'1\n', b'3\n'), f'the foot of the ticked Grid row, with its second line, is still Grid ({m.fs[VIEW]}, {m.fs[COLS]})')
+    m.menu(1); m.menu(1)
     m.menu(2)
     expect(m.fs[VIEW] == b'0\n' and shows(m, 36, TOP + HEAD + 45, 0), 'the List row')
     m.drag(400, 100, 10, hold=8); m.settle(); a = m.span()[0]
@@ -818,6 +821,11 @@ def menu(m):
         return [m.read_cstr(m.word(at + 304 + 20 * i)) for i in range(m.word(at + 544))]
     return [m.read_cstr(m.word(at + 20 * i)) for i in range(m.word(at + 240))]
 
+def card_y(m, row):
+    """The middle of the open "..." card's row: a row with a second line is taller."""
+    high = [52 if m.word(PSYMS['mnu'] + 20 * i + 4) else 44 for i in range(row + 1)]
+    return 56 + sum(high[:-1]) + high[-1] // 2
+
 def pick(m, word):
     """Taps that row of the open menu once it stands; the calls."""
     m.tick(20); words = menu(m); at = PSYMS['mnu']
@@ -825,7 +833,7 @@ def pick(m, word):
         top = H - 8 - m.word(at + 268) + 14 + (12 if m.word(at + 548) > 1 else 0) + (56 if m.word(at + 292) else 0)
         y = top + 44 * words.index(word) + 22
     else:
-        y = 56 + 44 * words.index(word) + 22
+        y = card_y(m, words.index(word))
     return m.tap_at(280, y)
 
 def cover_box(m, album):
@@ -2314,7 +2322,7 @@ class LVPL(LVN):
     def card(self, row, x=237):
         """A row of the "..." card (x 237) or of the list-plus card (190); the calls."""
         self.tap_at(x, 25); self.settle()
-        calls = self.tap_at(200, 56 + 44 * row + 22); self.settle()
+        calls = self.tap_at(200, card_y(self, row)); self.settle()
         return calls
 
     def hold(self, x, y):
@@ -2625,7 +2633,7 @@ class LVR(LVS):
 
     def card(self, row):
         self.tap_at(237, 25); self.settle()
-        calls = self.tap_at(200, 56 + 44 * row + 22); self.settle(); self.tick(20)
+        calls = self.tap_at(200, card_y(self, row)); self.settle(); self.tick(20)
         return calls
 
     def hold(self, x, y):
@@ -2924,7 +2932,7 @@ class LVG(LVS, LVD):
 
     def card(self, row):
         self.tap_at(O['NAV_VIEW_X'] + 23, 25); self.settle()
-        seen = self.tap_at(200, 56 + 44 * row + 22); self.settle(); return seen
+        seen = self.tap_at(200, card_y(self, row)); self.settle(); return seen
 
     def pill(self, i):
         seen = self.tap_at(O['SG_PILL_X1' if i else 'SG_PILL_X0'] + 40, 50 + O['SG_PILL_Y'] + 18); self.settle(); self.tick(3); return seen
@@ -3604,7 +3612,7 @@ class LVFO(LVM):
 
     def card(self, i):
         """The card's row i."""
-        self.dots(); seen = self.tap_at(280, CARD + i * 44 + 22); self.tick(30)
+        self.dots(); seen = self.tap_at(280, card_y(self, i)); self.tick(30)
         return seen
 
     def hold(self, name):

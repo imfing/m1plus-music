@@ -323,10 +323,9 @@ NAV_VIEW_POS = {'pod_nav_grid': 'middle', 'pod_nav_list': 'middle', 'pod_nav_lis
                 'pod_nav_more': 'left', 'pod_nav_moremid': 'middle', 'pod_nav_globe': 'left', 'pod_nav_search': 'left', 'pod_nav_listplus': 'left', 'pod_nav_select': 'middle', 'pod_nav_selectl': 'left', 'pod_nav_settings': 'left', 'pod_nav_restore': 'left',
                 'pod_nav_bprev': 'left', 'pod_nav_bnext': 'middle'}
 NAV_PX = 24
-# The Playlists page's "..." card's action rows (tools/pod_ui.py build_playlists_page: the shared view-sort card's slots 6..9, in row order): a bare white glyph left of the label, as on Now
-# Playing's More sheet's rows, drawn at PL_MENU_PX (20, smaller than the More sheet's 24 px row glyphs, tools/mod_lists.py; the stroke stays 2 px).
+# The Playlists page's "..." card's action rows (tools/pod_ui.py build_playlists_page: the shared view-sort card's slots 6..9, in row order): a white glyph left of the label, drawn as the
+# other "..." cards' (menu_icon).
 # New, Import, Export, Delete.
-PL_MENU_PX = 20
 PL_MENU_ICONS = (('pl_ic_new', 'list-plus'), ('pl_ic_import', 'file-input'), ('pl_ic_export', 'file-output'), ('pl_ic_delete', 'trash'))
 # The track rows' "..." menu (patch/rowmenu.c, docs/modules/rowmenu.md; tools/pod_ui.py row_menu): bare BARE_PX glyphs as on Now Playing's More sheet's own rows (pod_ic_tape), Play Next, Play After, Add to Playlist; and
 # the row's own "..." (RM_DOTS: the Lucide ellipsis, 24 px white on transparent; the payload makes it a RM_DOTS_RGB bitmap from the image's coverage and paints it at the right end of a track row)
@@ -920,7 +919,7 @@ def generate_all(sizes):
     for p in CARD_PIECES:
         f[f'pod_cd_{p}'] = card_piece(p); f[f'pod_cd_{p}_down'] = card_piece(p, True)
         f[f'pod_cdl_{p}'] = card_piece(p, tall=True); f[f'pod_cdl_{p}_down'] = card_piece(p, True, tall=True)
-    for n, g in PL_MENU_ICONS: f[n] = glyph(g, PL_MENU_PX, 'bare')
+    for n, g in PL_MENU_ICONS: f[n] = menu_icon(g)
     for n, g in RM_MENU_ICONS: f[n] = glyph(g, BARE_PX, 'bare')
     for n, g in RM_DL_ICONS: f[n] = glyph(g, BARE_PX, 'bare')
     f[RM_FAV_ON[0]] = glyph(RM_FAV_ON[1], BARE_PX, 'solid')
@@ -974,6 +973,7 @@ SONGS_IMAGES = {'sg_play': ('play:filled', WHITE, 14, 16), 'sg_shuffle': ('shuff
                 'pod_ic_vslist': ('list', WHITE, None, 20), 'pod_ic_vsgrid': ('layout-grid', WHITE, None, 20), 'pod_ic_vssearch': ('search', WHITE, None, 20), 'pod_ic_vsselect': ('T:circle-check', WHITE, None, 20),
                 'pod_ic_vsalbums': ('disc-3', WHITE, None, 20), 'pod_ic_vssongs': ('music', WHITE, None, 20),   # a genre's, Hi-Res's and Recently Added's "..." card (patch/lvsongs.c): Albums, Songs
                 'pod_ic_vsartist': ('mic-vocal', WHITE, None, 20), 'pod_ic_vsalbumartist': ('user-star', WHITE, None, 20),
+                'pod_ic_vscancel': ('x', WHITE, None, 20),   # the Podcasts card while a refresh runs (patch/lvpods.c)
                 'pod_ic_vsrefresh': ('refresh-cw', WHITE, None, 20), 'pod_ic_vsserver': ('server', WHITE, None, 20),   # the Subsonic root's "..." card (patch/ndroot.c): Sync Now, Server Settings
                 'pod_ic_vsdownload': ('download', WHITE, None, 20),   # the Subsonic album page's "..." card (patch/lvalbum.c): Download Album
                 'pod_ic_vsadd': ('list-plus', WHITE, None, 20), 'pod_ic_vsnext': ('list-start', WHITE, None, 20), 'pod_ic_vsafter': ('list-end', WHITE, None, 20),   # the library album page's "..." popup (patch/lvalbum.c): Add to Playlist, Play Next, Play After
@@ -986,7 +986,7 @@ SONGS_IMAGES = {'sg_play': ('play:filled', WHITE, 14, 16), 'sg_shuffle': ('shuff
                 'pod_ic_vsphoto': ('user-round-search', WHITE, None, 20),   # an artist's page "..." card (patch/albums.c): Find Artist Photo
                 'pod_ic_vslocate': ('locate-fixed', WHITE, None, 20),   # Cover Flow's "..." card (patch/coverflow.c): Playing Album
                 'nd_st_ok': ('circle-check', WIFI_GREY, 14, 14), 'nd_st_off': ('unplug', WIFI_GREY, 14, 14)}   # the Subsonic root's status line: connected, and not connected / offline (14 px, the spinner's size, the line's grey)   # the "..." cards' row glyphs (bare, as the Playlists menu's rows); ink None: drawn on the icon set's own 24 grid at VS_GRID_PX, not fitted to the box, so a round or square shape keeps the set's optical balance and the rows' glyphs look one size
-VS_GRID_PX = 21   # the "..." card glyphs' grid: 24 units = 21 px (1.5 px stroke), so a full-grid shape (layout-grid, circle-check) has about 17 px of ink in its 20 px box
+VS_GRID_PX = 19   # the "..." card glyphs' grid: 24 units = 19 px (1.5 px stroke), so a full-grid shape (layout-grid, circle-check) has about 15 px of ink, near the 18 px label's capitals; the canvas stays 20 px, as antialiased ink can fill the whole grid
 # A stock playlist's Edit mode: the reorder handle at the right of every row (patch/songs.c sg_handle_paint): three rounded bars, 20 px wide and 6 px apart (ink 14 px tall), white on
 # transparent in a 20 px square; the payload makes it a bitmap whose alpha is the coverage and whose colour is SG_HANDLE_RGB (#8E8E93), as the rows' "..." (rm_dots).
 SG_HANDLE = ('sg_handle', 20)
@@ -1039,12 +1039,20 @@ def clear_disc(ink, d, fill, rgb, stroke=2.0, ss=16):
     cross = Image.new('RGBA', (d, d), rgb + (0,)); cross.putalpha(big.resize((d, d), Image.BOX))
     im = disc(d, fill); im.alpha_composite(cross); return im
 
+def menu_icon(g, rgb=WHITE, px=20):
+    """A "..." card's row glyph on VS_GRID_PX, its ink centred on a px square (patch/offsets.inc VS_GLYPH)."""
+    from PIL import Image
+    gi = tint(ink_crop(render(gname(g), VS_GRID_PX, 'outline', 1.5 * 24 / VS_GRID_PX)), rgb); c = Image.new('RGBA', (px, px), (0, 0, 0, 0))
+    if max(gi.size) > px: raise ValueError(f'{g}: {gi.size} ink does not fit {px} px')
+    c.alpha_composite(gi, ((px - gi.width) // 2, (px - gi.height) // 2)); return c
+
 def songs_images():
     from PIL import Image
     f = {}
     for n, (g, rgb, ink, canvas) in SONGS_IMAGES.items():
         c = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
-        gi = glyph_fit(g, ink, ink, rgb, 0) if ink else tint(ink_crop(render(gname(g), VS_GRID_PX, 'outline', 1.5 * 24 / VS_GRID_PX)), rgb)
+        if not ink: f[n] = menu_icon(g, rgb, canvas); continue
+        gi = glyph_fit(g, ink, ink, rgb, 0)
         c.alpha_composite(gi, ((canvas - gi.width) // 2, (canvas - gi.height) // 2)); f[n] = c
     q = f['wt_qr']; f['wt_qr'] = Image.new('RGBA', (q.width, q.height + 2 * WT_QR_DROP), (0, 0, 0, 0)); f['wt_qr'].alpha_composite(q)   # clear rows under the glyph: the pill's label drops by its margins, the glyph stays
     f[SG_HANDLE[0]] = handle_image()
@@ -1108,8 +1116,8 @@ PC_SHEET_ICONS = (('pc_ic_import', 'file-input', WHITE), ('pc_ic_speed', 'circle
 PC_SHEET_PX = BARE_PX   # the sheets' glyphs: the size of the track rows' menu's and of Now Playing's More sheet's own rows (24 px)
 PC_SHEETS = (('pc_sheet1', 50), ('pc_sheet2', 100), ('pc_sheet3', 150), ('pc_sheet4', 200), ('pc_sheet5', 250), ('pc_sheet6', 300), ('pc_sheet7', 350), ('pc_sheet8', 400))   # the sheets' glass for 1..8 rows (one family for every bottom sheet: the Podcasts and Radio sheets, the track rows' menu's pc_sheet5, Now Playing's More sheet's pc_sheet6)
 PC_GLYPHS = ('arrow-down', 'download', 'chevron-right', 'file-input', 'podcast', 'compass', 'file-output', 'plus', 'minus', 'import', 'list-filter')                                 # the Lucide glyph the set adds to the sources (the download symbol of the pill, the badge and the sheet)
-# The LVGL bottom sheets' 20 px icons (patch/lvgl/lvmenu.c): crisp 20x20 bare glyphs (matching PL_MENU_PX and CARD_GLYPH_PX)
-# so 44 px sheet rows match the "..." card and Settings rows without scaling the 24 px Library/rowmenu PNGs.
+# The LVGL bottom sheets' 20 px icons (patch/lvgl/lvmenu.c): crisp 20x20 bare glyphs (matching CARD_GLYPH_PX)
+# so 44 px sheet rows match the Settings rows without scaling the 24 px Library/rowmenu PNGs.
 SHEET_ICON_PX = 20
 SHEET_ICONS = (
     ('pod_ic_sh_next', 'list-start', 'bare', WHITE), ('pod_ic_sh_after', 'list-end', 'bare', WHITE),
@@ -1132,7 +1140,7 @@ SHEET_ICONS = (
     ('pod_ic_sh_ab', 'T:a-b', 'bare', WHITE), ('pod_ic_sh_rd_add', 'plus', 'bare', WHITE),
     ('pod_ic_sh_rd_remove', 'minus', 'bare', WHITE), ('pod_ic_sh_back', 'chevron-left', 'bare', WHITE),
     ('pod_ic_sh_remove_red', 'list-x', 'bare', PA_RED), ('pod_ic_sh_trash_red', 'trash', 'bare', PA_RED),
-    ('pod_ic_sh_unsub_red', 'x', 'bare', PA_RED),
+    ('pod_ic_sh_unsub_red', 'x', 'bare', PA_RED), ('pod_ic_sh_rename', 'pencil', 'bare', WHITE),
 )
 PODCASTS = [PC_ATLAS, PC_DL_TILE, PC_LIB_TILE, PC_SAVE_TILE, PC_SRCH_TILE] + [n for n, _, _ in PC_SHEET_ICONS] + [n for n, _ in PC_SHEETS] + [n for n, *_ in SHEET_ICONS]
 ALBUM += PODCASTS
