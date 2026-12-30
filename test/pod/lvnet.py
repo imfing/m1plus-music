@@ -605,6 +605,29 @@ def bt_tests(ctx):
     calls = m.tap_at(30, 25); _rest(m)
     expect('navigator_back' not in [c[0] for c in calls], 'Back pops BT_CODEC to BT_LIST')
 
+    # 1b. Sync Volume nested view (row 2 on BT_LIST: y = 60 + 2*52 + 26 = 190)
+    m.log.clear()
+    calls = m.tap_at(160, 190); _rest(m)
+    expect('navigator_back' not in [c[0] for c in calls] and any(e[0] == 'btStopSearch' for e in m.log),
+           f'tapping Sync Volume pushes BT_SYNC and stops search ({[e[0] for e in m.log]})')
+    # On BT_SYNC: Switch(52) + Header(34) + Regular(52) + Fine(52); Fine center y = 60 + 52 + 34 + 52 + 26 = 224
+    m.tap_at(160, 224); _rest(m)
+    expect(m.call(PSYMS['btsync_fine'], count=200000) == 1 and m.fs.get('/mnt/data/m1plus/bluetooth-sync-volume', b'').strip() == b'2',
+           f'selecting Fine saves 2 ({m.fs.get("/mnt/data/m1plus/bluetooth-sync-volume")!r})')
+    # Toggling Sync Volume switch off (row 0: y = 60 + 26 = 86) preserves Fine ('F')
+    m.tap_at(160, 86); _rest(m)
+    expect(m.call(PSYMS['btsync_on'], count=200000) == 0 and m.call(PSYMS['btsync_fine'], count=200000) == 1
+           and m.fs.get('/mnt/data/m1plus/bluetooth-sync-volume', b'').strip() == b'F',
+           f'toggling Sync Volume off preserves Fine as F ({m.fs.get("/mnt/data/m1plus/bluetooth-sync-volume")!r})')
+    # Toggle back on -> restores '2'
+    m.tap_at(160, 86); _rest(m)
+    expect(m.call(PSYMS['btsync_on'], count=200000) == 1 and m.call(PSYMS['btsync_fine'], count=200000) == 1
+           and m.fs.get('/mnt/data/m1plus/bluetooth-sync-volume', b'').strip() == b'2',
+           f'toggling Sync Volume back on restores Fine ({m.fs.get("/mnt/data/m1plus/bluetooth-sync-volume")!r})')
+    # Back pops BT_SYNC -> BT_LIST
+    calls = m.tap_at(30, 25); _rest(m)
+    expect('navigator_back' not in [c[0] for c in calls], 'Back pops BT_SYNC to BT_LIST')
+
     # 2. Paired device info sub-view (BT_DEVICE):
     # Ensure AirPods Pro is connected (status=3, active codec 1..4) and bs_volume_ok() is true
     m.linked = [(3, mac1)]

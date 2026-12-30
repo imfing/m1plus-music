@@ -4,11 +4,16 @@
 #pragma once
 
 #define BTSYNC_FILE \
-    "/mnt/data/m1plus/bluetooth-sync-volume" /* "0" = off, anything else or missing = on (the default); docs/modules/btsync.md */
+    "/mnt/data/m1plus/bluetooth-sync-volume" /* "0" = off (Regular), "F" = off (Fine), "2" = on (Fine), else or missing = on (Regular); docs/modules/btsync.md */
 
 #define BSY_MAX 127 /* the AVRCP absolute volume range, 0..127 (btctl_transport_set_volume rejects 128 and over) */
 #define BSY_STEP \
-    8 /* a volume key moves the headset by 8 of 127: 16 steps from 0 to the top, whatever the headset rounds to */
+    8 /* Regular step (and Fine fast tier): 8 of 127, 16 steps from 0 to the top, whatever the headset rounds to */
+#define BSY_STEP_MID 4 /* Fine medium tier: 4 of 127 (~3% a click) */
+#define BSY_STEP_FINE 2 /* Fine slow tier: 2 of 127 (~1.5% a click; every click moves the shown number) */
+#define BSY_ACCEL_MED_MS 250 /* Fine: same-direction clicks faster than this step up to BSY_STEP_MID */
+#define BSY_ACCEL_FAST_MS 120 /* Fine: sustained clicks faster than this step up to BSY_STEP */
+#define BSY_ACCEL_BURST_MS 25 /* Fine: ignores same-tick bursts (Virtual iPod IP_VOL_STEPS) when counting turns */
 #define BSY_CONFIRM \
     3 /* ticks (about 3 s) our own write may wait for the cached Volume to show it; then the cache is the level again (a headset that rounds it, or a lost write) */
 
@@ -28,5 +33,7 @@ int btsync_dispatch(
 int btsync_disp(int h); /* the headset level 0..127 as stock's 0..100 */
 int btsync_hs(int d); /* stock's 0..100 as a headset level */
 int btsync_on(void); /* Sync Volume (BTSYNC_FILE): 1 on (the default), 0 off */
-int btsync_toggle(void); /* flip it and apply it now; the new state, or -1 when it could not be saved */
+int btsync_fine(void); /* Volume Step (BTSYNC_FILE): 1 Fine (2..8 with acceleration), 0 Regular (fixed 8, default) */
+int btsync_toggle(void); /* flip on/off keeping the step choice and apply it now; new state, or -1 on save error */
+int btsync_set_fine(int fine); /* set Volume Step keeping on/off; new fine state, or -1 on save error */
 void btsync_tick(int killed); /* from bp_capacity (patch/battery.c) every status bar tick */

@@ -34,7 +34,7 @@ anything other than the listed values.
 | `battery-charge-limit` | Charge Limit | `0` 80 %, `1` 85 %, `2` 90 %, `3` 95 %; else no limit ([charging](charging.md)) |
 | `battery-history` | Battery History | `1` on; else off; data in `battery-history.bin` ([batthist](batthist.md)) |
 | `battery-percentage` | Battery Percentage | `1` on; else off ([battery](battery.md)) |
-| `bluetooth-sync-volume` | Sync Volume | `0` off; else on ([btsync](btsync.md)) |
+| `bluetooth-sync-volume` | Sync Volume | `0` off (Regular), `F` off (Fine), `2` on (Fine); else on (Regular) ([btsync](btsync.md)) |
 | `buttons-swap` | Swap Prev / Next | `1` on; else off ([keyspower](keyspower.md#swap-prev--next)) |
 | `buttons-seek` | Hold to Seek | `0` off; else on ([keyspower](keyspower.md#hold-to-seek)) |
 | `double-tap-wake` | Tap to Wake: Double Tap | `1` on; else stock's `DOUBLEWAKE` decides ([keyspower](keyspower.md)) |

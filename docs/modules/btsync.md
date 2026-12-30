@@ -7,8 +7,8 @@ the headset's level as 0..100.
 **Sources:** `patch/btsync.c` / `btsync.h`, `patch/lvbt.c` (the row), `patch/battery.c` (tick), `DEVVOL` and
 `BTSYNC_PINS` in `tools/pod_pins.py`, hook 47 ([payload](payload.md)), `test/pod/btsync.py`.
 
-Settings > Bluetooth > **Sync Volume** (default on, `bluetooth-sync-volume`) switches it. It is an approved
-Bluetooth feature ([bluetooth](bluetooth.md)); `hciplayer` is not touched.
+Settings > Bluetooth > **Sync Volume** (default on, Regular step, `bluetooth-sync-volume`) switches it and picks
+its step size. It is an approved Bluetooth feature ([bluetooth](bluetooth.md)); `hciplayer` is not touched.
 
 ## Behaviour
 
@@ -16,8 +16,10 @@ Bluetooth feature ([bluetooth](bluetooth.md)); `hciplayer` is not touched.
   switch and a readable transport Volume. It adopts the headset's level and goes to unity only at: the connect,
   the first caller or tick that finds Volume readable, and switching the setting on. Until then stock's
   attenuation stands.
-- **Keys** step 8 of 127 from the level last asked for, capped at Max Volume (stock applies it to the jacks
-  only); a level already above it stays. A headset that rounds to 16 steps still moves on every press.
+- **Keys** step from the level last asked for, capped at Max Volume (stock applies it to the jacks only); a level
+  already above it stays. **Regular** steps 8 of 127 (16 steps, so a headset that rounds to 16 steps still moves
+  on every press). **Fine** starts at 2 of 127 and accelerates through 4 to 8 on sustained same-direction turns,
+  resetting on pauses or direction reversals (`BSY_STEP_*`, `BSY_ACCEL_*` in `btsync.h`).
 - **Slider and DLNA** requests are converted to a headset level; one that maps to the shown number writes
   nothing (no rounding ping-pong).
 - **Other stock callers** write nothing: the number is the level and volume stays unity.

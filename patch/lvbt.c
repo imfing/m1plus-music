@@ -1,13 +1,14 @@
 /* LVGL Bluetooth settings suite (docs/modules/bluetooth.md, docs/modules/lvgl.md):
  *   One LVGL window on lvc_view with internal sub-views:
  *     BT_LIST   - collapsing large title "Bluetooth", Bluetooth switch (bs_toggle), Audio Codec value row
- *                 (pushes BT_CODEC), Sync Volume switch (btsync_on / btsync_toggle), player name note (bs_name),
+ *                 (pushes BT_CODEC), Sync Volume value row (pushes BT_SYNC), player name note (bs_name),
  *                 "My Devices" card (paired devices with connected check + (i) -> pushes BT_DEVICE, tap connects),
  *                 "Other Devices" header with live scan spinner + discovered devices (tap pairs/connects via bs_link)
  *                 + "Search Again" row when idle
  *     BT_DEVICE - paired device detail (Connect / Disconnect, Headset Volume - / + when bs_volume_ok,
  *                 Forget This Device red row -> bs_forget)
  *     BT_CODEC  - Audio Codec radio picker (bs_codec_set(0..7))
+ *     BT_SYNC   - Sync Volume switch (btsync_toggle) + Volume Step radio picker (Regular / Fine, btsync_set_fine)
  *
  * Preserves 100% of patch/btpage.c + patch/btset.c protocol, 200 ms bs_tick / 500 ms device poll cadence,
  * and bs_close() scan stop on every exit, sub-view transition, or screen-off. */
@@ -32,7 +33,7 @@
 #define LVBT_NAME_MAX 256
 #define LVBT_BUFS 8
 
-enum { BT_LIST = 0, BT_DEVICE, BT_CODEC };
+enum { BT_LIST = 0, BT_DEVICE, BT_CODEC, BT_SYNC };
 
 enum {
     LVBT_IT_SWITCH = 0,
@@ -48,7 +49,11 @@ enum {
     LVBT_IT_LINK,
     LVBT_IT_VOL,
     LVBT_IT_FORGET,
-    LVBT_IT_CODEC_OPT
+    LVBT_IT_CODEC_OPT,
+    LVBT_IT_SYNC_SW,
+    LVBT_IT_HDR_STEP,
+    LVBT_IT_STEP_OPT,
+    LVBT_IT_SYNC_NOTE
 };
 
 typedef struct {
@@ -72,7 +77,7 @@ static struct {
     /* Bluetooth list state */
     struct bs_dev dev[LVBT_DEVS];
     int ndev;
-    int on, starting, scanning, codec, sync_on;
+    int on, starting, scanning, codec, sync_on, sync_fine;
     unsigned next_tick;
     /* BT_DEVICE state */
     char dev_mac[sizeof(((struct bs_dev *)0)->mac)];
@@ -140,8 +145,8 @@ static void lvbt_item(int i, lvc_item *out) {
     case LVBT_IT_SYNC:
         out->kind = LVC_ROW;
         out->title = TR("Sync Volume");
-        out->tail = LVC_TAIL_SWITCH;
-        out->val = lvbt_s.sync_on;
+        out->value = TR(!lvbt_s.sync_on ? "Off" : lvbt_s.sync_fine ? "Fine" : "On");
+        out->tail = LVC_TAIL_VALUE;
         break;
 
     case LVBT_IT_NOTE:
@@ -231,6 +236,33 @@ static void lvbt_item(int i, lvc_item *out) {
         out->val = lvbt_s.codec == k;
         break;
     }
+
+    case LVBT_IT_SYNC_SW:
+        out->kind = LVC_ROW;
+        out->title = TR("Sync Volume");
+        out->tail = LVC_TAIL_SWITCH;
+        out->val = lvbt_s.sync_on;
+        break;
+
+    case LVBT_IT_HDR_STEP:
+        out->kind = LVC_HDR;
+        out->title = TR("Volume Step");
+        break;
+
+    case LVBT_IT_STEP_OPT:
+        out->kind = LVC_ROW;
+        out->title = TR(r->idx ? "Fine" : "Regular");
+        out->tail = LVC_TAIL_CHECK;
+        out->val = lvbt_s.sync_fine == (r->idx != 0);
+        break;
+
+    case LVBT_IT_SYNC_NOTE:
+        out->kind = LVC_NOTE;
+        out->title =
+            TR(lvbt_s.sync_on
+                   ? "Regular works with all headsets. Fine uses smaller steps and speeds up when turned quickly."
+                   : "Controls headset volume directly while keeping player output at full scale.");
+        break;
     }
 }
 
@@ -243,6 +275,7 @@ static void lvbt_rebuild(void) {
     lvbt_s.scanning = bs_scanning();
     lvbt_s.codec = bs_codec();
     lvbt_s.sync_on = btsync_on();
+    lvbt_s.sync_fine = btsync_fine();
 
     if (lvbt_s.view == BT_LIST) {
         lvbt_s.ndev = lvbt_s.on ? bs_devices(lvbt_s.dev, LVBT_DEVS) : 0;
@@ -289,6 +322,17 @@ static void lvbt_rebuild(void) {
         lvbt_s.m.title = lvbt_s.dev_title;
         lvbt_s.m.large_title = 0;
         lvbt_s.m.can_edge_pop = 1;
+    } else if (lvbt_s.view == BT_SYNC) {
+        lvbt_add_row(LVBT_IT_SYNC_SW, 0);
+        if (lvbt_s.sync_on) {
+            lvbt_add_row(LVBT_IT_HDR_STEP, 0);
+            lvbt_add_row(LVBT_IT_STEP_OPT, 0);
+            lvbt_add_row(LVBT_IT_STEP_OPT, 1);
+        }
+        lvbt_add_row(LVBT_IT_SYNC_NOTE, 0);
+        lvbt_s.m.title = TR("Sync Volume");
+        lvbt_s.m.large_title = 0;
+        lvbt_s.m.can_edge_pop = 1;
     } else { /* BT_CODEC */
         for (i = 0; i < 8; ++i) lvbt_add_row(LVBT_IT_CODEC_OPT, (short)i);
         lvbt_s.m.title = TR("Audio Codec");
@@ -332,6 +376,14 @@ static void lvbt_push_codec(void) {
     lvbt_s.list_off = lvc_off();
     bs_close();
     lvbt_s.view = BT_CODEC;
+    lvbt_rebuild();
+    lvc_reload(&lvbt_s.m, 0, +1);
+}
+
+static void lvbt_push_sync(void) {
+    lvbt_s.list_off = lvc_off();
+    bs_close();
+    lvbt_s.view = BT_SYNC;
     lvbt_rebuild();
     lvc_reload(&lvbt_s.m, 0, +1);
 }
@@ -388,8 +440,17 @@ static void lvbt_act(int what, int arg) {
             break;
 
         case LVBT_IT_SYNC:
-            if (!lvbt_s.on) break;
+            if (lvbt_s.on) lvbt_push_sync();
+            break;
+
+        case LVBT_IT_SYNC_SW:
             btsync_toggle();
+            lvbt_rebuild();
+            lvc_redraw();
+            break;
+
+        case LVBT_IT_STEP_OPT:
+            btsync_set_fine(r->idx != 0);
             lvbt_rebuild();
             lvc_redraw();
             break;

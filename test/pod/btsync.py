@@ -10,7 +10,8 @@ import cdefs
 D = cdefs.defines(os.path.join(ROOT, 'patch', 'btsync.h'), strings=True)
 FILE, KILL = D['BTSYNC_FILE'], '/mnt/mmc/m1plus-off'
 UP, DOWN, SLIDER, CONNECT, BOOT, DLNA = (D[n] for n in ('BSY_RA_UP', 'BSY_RA_DOWN', 'BSY_RA_SLIDER', 'BSY_RA_CONNECT', 'BSY_RA_BOOT', 'BSY_RA_DLNA'))
-STEP, MAXH, CONFIRM = D['BSY_STEP'], D['BSY_MAX'], D['BSY_CONFIRM']
+STEP, STEP_MID, STEP_FINE, MAXH, CONFIRM = (D[n] for n in ('BSY_STEP', 'BSY_STEP_MID', 'BSY_STEP_FINE', 'BSY_MAX', 'BSY_CONFIRM'))
+MED_MS, FAST_MS, BURST_MS = (D[n] for n in ('BSY_ACCEL_MED_MS', 'BSY_ACCEL_FAST_MS', 'BSY_ACCEL_BURST_MS'))
 RESTORE = 0x4d9084   # reconfig_player's call: any other stock caller inside demo's text
 PAYLOAD = 0xb00000   # a caller that is not demo's
 OUT, BTSRC, MAXVOL, PAGEFLAG = (pod.DATA[n][0] for n in ('HEADSET_OUTPUT', 'BT_VOLUME', 'MAX_VOLUME', 'BT_RECV_PAGE'))
@@ -492,4 +493,120 @@ def switch_tests(ctx):
     expect(stocks(c) == [100], 'after the jacks, Bluetooth again: adopted again')
 
 
-SECTIONS = [pin_tests, adopt_tests, key_tests, lag_tests, switch_tests]
+def fine_tests(ctx):
+    expect = ctx.expect
+    # Default and file encoding: missing / '1' / other = on + Regular; '0' = off + Regular; '2' = on + Fine; 'F' = off + Fine
+    for setting, want_on, want_fine in ((None, 1, 0), (b'1\n', 1, 0), (b'0\n', 0, 0), (b'2\n', 1, 1), (b'2', 1, 1), (b'F\n', 0, 1), (b'F', 0, 1)):
+        m = machine(h=40, saved=60, setting=setting)
+        on = m.call(PSYMS['btsync_on'], count=200000)
+        fine = m.call(PSYMS['btsync_fine'], count=200000)
+        expect(on == want_on and fine == want_fine, f'file {setting!r}: on={on} (want {want_on}), fine={fine} (want {want_fine})')
+    # 'F' (off + Fine): stock behaviour, no libbtctl calls, toggling on restores '2' and adopts
+    m = machine(h=70, saved=30, setting=b'F\n')
+    c = connect(m)
+    expect(stocks(c) == [30] and 'get' not in names(c), f'off+Fine: connect is stock ({c})')
+    r = m.call(PSYMS['btsync_toggle'], count=2000000); c = list(m.calls)
+    expect(r == 1 and m.fs[FILE].strip() == b'2' and m.call(PSYMS['btsync_fine'], count=200000) == 1 and stocks(c) == [100] and m.shown == disp(70),
+           f'toggle on from F restores Fine (2) and adopts: {r}, {m.fs.get(FILE)!r}, {c}')
+    # Toggling off from Fine writes 'F', preserves Fine, hands back to stock without raising loudness
+    before = m.loud()
+    r = m.call(PSYMS['btsync_toggle'], count=2000000); c = list(m.calls)
+    expect(r == 0 and m.fs[FILE].strip() == b'F' and m.call(PSYMS['btsync_fine'], count=200000) == 1 and stocks(c) == [m.shown] and m.loud() <= before,
+           f'toggle off from Fine writes F and hands back safely: {r}, {m.fs.get(FILE)!r}, {c}')
+    # btsync_set_fine: switches Regular <-> Fine while keeping on/off and without touching live volume
+    m = active(h=40)
+    r = m.call(PSYMS['btsync_set_fine'], a0=1, count=2000000); c = list(m.calls)
+    expect(r == 1 and m.fs[FILE].strip() == b'2' and not sets(c) and not stocks(c) and m.digital == 100 and m.shown == disp(40),
+           f'set_fine(1) saves 2 without disturbing live volume: {r}, {m.fs.get(FILE)!r}, {c}')
+    # No-op when already Fine
+    m.fail.add(('rename', FILE))
+    r = m.call(PSYMS['btsync_set_fine'], a0=1, count=2000000)
+    expect(r == 1, 'set_fine(1) when already Fine does not write')
+    # Failed save returns -1 and keeps previous step
+    r = m.call(PSYMS['btsync_set_fine'], a0=0, count=2000000)
+    expect(r == NONE and m.call(PSYMS['btsync_fine'], count=200000) == 1, 'failed set_fine returns -1 and keeps Fine')
+    m.fail.discard(('rename', FILE))
+    r = m.call(PSYMS['btsync_set_fine'], a0=0, count=2000000)
+    expect(r == 0 and m.fs[FILE].strip() == b'1' and m.call(PSYMS['btsync_fine'], count=200000) == 0, 'set_fine(0) saves 1')
+    # set_fine while off writes 'F' / '0'
+    m = machine(h=40, setting=b'0\n')
+    r = m.call(PSYMS['btsync_set_fine'], a0=1, count=2000000)
+    expect(r == 1 and m.fs[FILE].strip() == b'F' and m.call(PSYMS['btsync_on'], count=200000) == 0, 'set_fine(1) while off saves F')
+    r = m.call(PSYMS['btsync_set_fine'], a0=0, count=2000000)
+    expect(r == 0 and m.fs[FILE].strip() == b'0' and m.call(PSYMS['btsync_on'], count=200000) == 0, 'set_fine(0) while off saves 0')
+
+    # Fine slow clicks: step = STEP_FINE (2), every click moves the shown number, 0..127 in 64 slow clicks and back in 64
+    expect(all(disp(h + STEP_FINE) > disp(h) for h in range(MAXH - STEP_FINE + 1)), 'every Fine step changes the displayed 0..100 number')
+    m = active(h=0, setting=b'2\n'); m.clock = 1000
+    ups = 0
+    while m.shown < 100 and ups < 80:
+        m.clock += MED_MS + 50
+        press(m, 'up'); m.deliver(); ups += 1
+    expect(ups == 64 and m.cache == 127, f'Fine slow: 0 to 127 in 64 clicks ({ups}, cache={m.cache})')
+    downs = 0
+    while m.shown > 0 and downs < 80:
+        m.clock += MED_MS + 50
+        press(m, 'down'); m.deliver(); downs += 1
+    expect(downs == 64 and m.cache == 0, f'Fine slow: 127 to 0 in 64 clicks ({downs}, cache={m.cache})')
+
+    # Fine acceleration: medium cadence (between FAST_MS and MED_MS) -> 2, 4, 4
+    m = active(h=20, setting=b'2\n'); m.clock = 1000
+    got = []
+    for dt in (0, (FAST_MS + MED_MS) // 2, (FAST_MS + MED_MS) // 2):
+        m.clock += dt
+        got += sets(press(m, 'up'))
+    expect(got == [22, 26, 30], f'Fine medium turn accelerates 2 -> 4 -> 4 ({got})')
+
+    # Fine acceleration: fast cadence (< FAST_MS) -> 2, 4, 8, 8
+    m = active(h=20, setting=b'2\n'); m.clock = 2000
+    got = []
+    for dt in (0, FAST_MS - 30, FAST_MS - 30, FAST_MS - 30):
+        m.clock += dt
+        got += sets(press(m, 'up'))
+    expect(got == [22, 26, 34, 42], f'Fine fast turn accelerates 2 -> 4 -> 8 -> 8 ({got})')
+
+    # Direction reversal immediately resets to STEP_FINE (no overshoot), then fast down accelerates -2 -> -4 -> -8
+    m.clock += FAST_MS - 30
+    c = press(m, 'down')
+    expect(sets(c) == [40], f'reversal resets immediately to -{STEP_FINE} ({sets(c)})')
+    got = []
+    for _ in range(3):
+        m.clock += FAST_MS - 30
+        got += sets(press(m, 'down'))
+    expect(got == [36, 28, 20], f'sustained fast down accelerates -4 -> -8 -> -8 ({got})')
+
+    # Pause (>= MED_MS) resets back to STEP_FINE
+    m.clock += MED_MS
+    c = press(m, 'down')
+    expect(sets(c) == [18], f'pause resets back to -{STEP_FINE} ({sets(c)})')
+
+    # Same-tick burst (< BURST_MS, e.g. Virtual iPod IP_VOL_STEPS=2) reuses the notch's step across repeated notches
+    m = active(h=10, setting=b'2\n'); m.clock = 5000
+    deltas, prev = [], 10
+    for dt in (0, (FAST_MS + MED_MS) // 2, (FAST_MS + MED_MS) // 2, FAST_MS - 30):
+        m.clock += dt
+        for _ in range(2):
+            s = sets(press(m, 'up'))
+            deltas.append(s[0] - prev); prev = s[0]
+    expect(deltas == [2, 2, 4, 4, 4, 4, 8, 8], f'same-tick burst reuses notch step across medium and fast notches ({deltas})')
+
+    # Slider resets acceleration state; Max Volume caps Fine steps
+    m = active(h=20, maxvol=50, setting=b'2\n'); m.clock = 6000
+    for dt in (0, FAST_MS - 30, FAST_MS - 30):
+        m.clock += dt; press(m, 'up')
+    press(m, 'slider', 30); m.deliver()
+    m.clock += FAST_MS - 30
+    c = press(m, 'up')
+    expect(sets(c) == [hs(30) + STEP_FINE], f'slider resets acceleration ({sets(c)})')
+    cap = hs(50)
+    m = active(h=cap - 1, maxvol=50, setting=b'2\n'); m.clock = 7000
+    c = press(m, 'up')
+    expect(sets(c) == [cap] and m.shown == disp(cap), f'Fine step respects Max Volume cap ({sets(c)})')
+
+    # Cost in Fine mode stays bounded
+    m = active(h=40, setting=b'2\n'); m.clock = 8000
+    dispatch(m, 50, UP)
+    if PERF: expect(m.icount < 850, f'Fine key costs few instructions ({m.icount})')
+
+
+SECTIONS = [pin_tests, adopt_tests, key_tests, lag_tests, switch_tests, fine_tests]

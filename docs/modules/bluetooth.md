@@ -61,9 +61,9 @@ Rules:
 
 `btpage_open` is `lvbt_open`; if it cannot open, stock's page opens.
 
-- **List:** the switch; when on, Audio Codec, Sync Volume, a note with this player's name, **My Devices**,
-  **Other Devices** (tap = pair and connect) and Search Again. A scan starts on open. The info glyph on a paired
-  row opens the device view.
+- **List:** the switch; when on, Audio Codec, Sync Volume (opens the Sync Volume view: switch and Volume Step),
+  a note with this player's name, **My Devices**, **Other Devices** (tap = pair and connect) and Search Again. A
+  scan starts on open. The info glyph on a paired row opens the device view.
 - **Polling:** the list runs `bs_tick` (stock's timer without widgets) and rebuilds on change. Taps and polls
   pause under a modal dialog.
 - **Device view:** Connect / Disconnect, Headset Volume (only for the connected device when `bs_volume_ok`) and
