@@ -55,6 +55,14 @@ bitmap per cover or theme change), text column, queue place, play mode mark and 
   within a second of the last.
 - Lists have **hard stops**: no wrap. Only long lists (more than `IP_LONG` rows) accelerate. A drag that began
   on the centre button turns nothing.
+- **The fast turn's letter** (`ip_letter_step`, `ip_paint_letter`): on Artists, Albums, Songs, Genres and
+  Composers a step that moves the cursor more than one row puts the selected row's letter up in the middle of
+  the screen (a turn held against an end moves nothing and shows none). It follows the cursor and goes
+  `IP_LETTER_MS` after the last such step, with a level change, or when the list is read again. The letters
+  are the full pages' sections ([artists](artists.md), `az_sections` over the stock order), so a row out of
+  place keeps the letter around it; they are made on a list's first such step. A list under one letter shows
+  none. Songs come in the stock sort the Songs page left (`sort_flag`) and have letters only in its Title
+  order. The other lists are not in A-Z order and have none.
 - A long press of MENU pops to the main menu. A hold of `|<<` / `>>|` on Now Playing scans.
 
 **Hold-to-scan** (`ip_scan_tick`, `ip_scan_seek`, `ip_scan_commit`): the scan moves a target of its own, never

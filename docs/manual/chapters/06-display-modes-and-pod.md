@@ -63,7 +63,7 @@ Open **Extras → Pod** for a faithful virtual click-wheel interface, modelled o
 
 <!-- shots: pod-cf, pod-coverflow, pod-now | From left: Cover Flow, an album flipped over to its tracks, and Now Playing. -->
 
-- **Navigate:** Slide your finger around the wheel to scroll menus and tap the centre button to select.
+- **Navigate:** Slide your finger around the wheel to scroll menus and tap the centre button to select. Keep turning quickly through a long list and it speeds up; in Artists, Albums, Songs (sorted by title), Genres and Composers a large letter in the middle of the screen shows where you are in the alphabet.
 - **Main menu:** Mirrors a classic click-wheel player's menu—**Music** (Cover Flow, Playlists, Artists, Albums, Songs, Genres, Composers), **Cover Flow**, **Podcasts**, **Settings**, **Shuffle Songs**, and **Now Playing** when audio is active.
 - **Cover Flow in Pod:** Turn the wheel to flip through albums (using Cover Flow's sort order and **Start At** setting). Tap the centre to flip an album over and view its tracks; tap a song to play it, or tap **MENU** to flip back. Press the bottom play/pause button on any album to play from track 1 (the first track whose file is on the card).
 - **Theme:** In Pod's **Settings**, press the centre button on **Theme** to choose **Light** (silver case, white screen), **Dark** (black case, black screen) or **System**, which follows **Settings → Appearance → Background**, **Auto** included.

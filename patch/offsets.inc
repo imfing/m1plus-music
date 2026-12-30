@@ -1265,6 +1265,10 @@
 #define IP_FAST 3840              /* smoothed speed above which the tiers climb: 240 degrees a second, in sixteenths */
 #define IP_PAUSE_MS 250           /* a gap this long between two moves resets the speed and the tier */
 #define IP_TIER_MS 500            /* held above IP_FAST this long climbs one tier */
+#define IP_LETTER_BOX 72          /* the fast turn's letter (ip_letter_step): a rounded square in the middle of the screen, the theme's letter_box blended at letter_alpha */
+#define IP_LETTER_R 10
+#define IP_LETTER_PX 48           /* its letter: bold, white */
+#define IP_LETTER_MS 600          /* it goes this long after the last step of more than one row */
 #define IP_TAP_PX 12              /* a touch that travels less than this and turns no step is a tap */
 #define IP_LONG_MS 500            /* MENU held this long pops to the main menu */
 #define IP_SCAN_SLOW_TICKS 20     /* hold-to-scan on Now Playing: the first 20 timer ticks (2 s) of a scan move the target 1 s a tick (10x) ... */

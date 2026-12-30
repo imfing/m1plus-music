@@ -42,6 +42,8 @@
 #include "scrobble.h"
 #include "plmeta.h"
 #include "songops.h"
+#include "azlist.h"
+#include "songs.h"
 
 /* patch/ipod_cf.c: the Cover Flow screen (level K_CF: the albums list drawn as covers; docs/modules/ipod-coverflow.md) */
 
@@ -232,6 +234,14 @@ static struct {
     unsigned pc_fade,
         pc_t0; /* how far the picture has faded in over the covers (0 the covers .. IP_PC_FADE_MS the picture alone); when the tick last looked */
     unsigned sig[5]; /* the last painted values of the timer's look: battery, play state, track, position, queue */
+    /* the fast turn's letter (ip_letter_step): the letter up (0: none), when the last step of more than one row was (0: none up), and the sections with the
+     * list they were made for */
+    int letter;
+    unsigned letter_t;
+    void *lt_list, *lt_first;
+    unsigned lt_count;
+    int lt_kind;
+    az_t lt_az;
 } ip __attribute__((section(".scratch")));
 
 /* Small helpers */
@@ -423,7 +433,7 @@ static void ip_shuf_set(int kind) {
 static void ip_level_reset(void) {
     ip_wheel_reset();
     ip.scrub = 0, ip.vol_until = 0, ip.sl_t0 = 0, ip.npv = 0, ip.th_t0 = 0, ip.bar_t0 = 0, ip.bar_hold = 0,
-    ip.vs_t0 = 0;
+    ip.vs_t0 = 0, ip.letter = 0, ip.letter_t = 0;
 }
 
 /* The stock lists */
@@ -594,8 +604,8 @@ static int ip_run(int d) {
 static void ip_load(void) {
     struct lvl *l = ip_top();
     void *list;
-    ip.list = ip.first = (void *)0;
-    ip.count = 0;
+    ip.list = ip.first = ip.lt_list = (void *)0;
+    ip.count = 0, ip.letter = 0, ip.letter_t = 0; /* the letter and its sections are of the list that goes */
     ip_pc_trim();
     if (!ip_is_list(l->kind)) return;
     if (ip_run(ip.depth) && (list = ip_stock_list(l->kind)) != (void *)0) {
@@ -640,6 +650,52 @@ static const char *ip_row_text(int kind, int i) {
         if (!*s) s = cc_str(rec, REC_NAME);
     }
     return *s ? s : "-";
+}
+
+/* The fast turn's letter, as the iPod's: on the library's A-Z lists a step of more than one row puts the section letter of the selected row up in the middle of
+ * the screen; it follows the cursor and goes IP_LETTER_MS after the last such step. The sections are the full pages' (az_sections over the stock order, so a row
+ * out of place keeps the letter around it), made on a list's first such step and kept while that list is the one read. No memory, or one section: no letter.
+ * Songs come in the stock sort the Songs page left (sort_flag): only its Title order is A-Z. */
+static int ip_lettered(int kind) {
+    if (kind == K_SONGS) return *(int *)SORT_FLAG == 0;
+    return kind == K_ARTISTS || kind == K_ALBUMS || kind == K_GENRES || kind == K_COMPOSERS;
+}
+
+static void ip_letter_sections(int kind) {
+    unsigned char *rank = calloc(ip.count, 1);
+    unsigned i;
+    ip.lt_list = ip.list, ip.lt_first = ip.first, ip.lt_count = ip.count, ip.lt_kind = kind;
+    ip.lt_az.count = (int)ip.count, ip.lt_az.nsec = 0;
+    if (!rank) return;
+    for (i = 0; i < ip.count; ++i) {
+        void *rec = deque_at(ip.list, i);
+        if (kind == K_SONGS)
+            rank[i] = songs_rank(rec, 0);
+        else if (I(rec, REC_ID) == -1 && i) /* the "Unknown ..." row, last: the letter before it (artists_sections) */
+            rank[i] = rank[i - 1];
+        else
+            rank[i] = (unsigned char)az_rank_of(cc_name_initial(cc_str(rec, kind == K_ALBUMS ? REC_ALBUM : REC_TITLE)));
+    }
+    az_sections(&ip.lt_az, rank, 1);
+    free(rank);
+}
+
+static int ip_letter_of(int kind, int sel) {
+    int s;
+    if (ip.lt_list != ip.list || ip.lt_first != ip.first || ip.lt_count != ip.count || ip.lt_kind != kind)
+        ip_letter_sections(kind);
+    if (ip.lt_az.nsec < 2) return 0;
+    for (s = ip.lt_az.nsec - 1; s > 0 && ip.lt_az.sec_start[s] > (unsigned)sel; --s) {
+    }
+    return ip.lt_az.sec_letter[s];
+}
+
+/* After a step moved the front list's cursor by `rows` rows (what it moved, not what the turn asked for: a turn held against an end brings nothing up). */
+static void ip_letter_step(int rows) {
+    struct lvl *l = ip_top();
+    if (!ip_lettered(l->kind)) return;
+    if (rows > 1) ip.letter_t = time_now_ms() | 1;
+    if (ip.letter_t) ip.letter = ip_letter_of(l->kind, l->sel);
 }
 
 static int ip_rows(void) {
@@ -1405,6 +1461,8 @@ static unsigned ip_want_ms(void) {
     if (ip.fg && (ip.scrub || ip.npv == IPV_SHUFFLE) && ip_top()->kind == K_NOW)
         return IP_DRIFT_MS; /* the scrubber's and the shuffle slider's idle end */
     if (ip.fg && m1_is_top(ip.win) && ip_rows_more()) return IPCF_FRAME_MS;
+    if (ip.fg && ip.letter_t)
+        return IP_DRIFT_MS; /* the fast turn's letter: its end (the rows' covers above keep their pace) */
     if (ip.fg && m1_is_top(ip.win) && ip.row_worker) return IP_DRIFT_MS;
     if (ip.fg && ipcf_going()) return IPCF_FRAME_MS; /* the cover going to Now Playing or back */
     if (ip.fg && (ip_top()->kind == K_CF || ip_top()->kind == K_CF_TRACKS) && ipcf_busy()) return IPCF_FRAME_MS;
@@ -2582,12 +2640,39 @@ static void ip_paint_body(void) {
     lvpix_dirty(0, IP_SCREEN_H, IP_W, 480 - IP_SCREEN_H);
 }
 
+/* The fast turn's letter over the painted list (ip_letter_step). It is not in the slides' model: a level change takes it down first. The box is blended into the
+ * frame here, a corner pixel by how much of it the round covers (4 x 4 samples); the list under it was painted whole just before, so nothing adds up. */
+static void ip_paint_letter(void *canvas) {
+    static const ip_style style = {IP_LETTER_PX, 1, 0, 0xffffffu};
+    const struct ip_theme_palette *p = ip_theme_colors();
+    unsigned wide = (unsigned)ip.letter;
+    int x0 = (IP_W - IP_LETTER_BOX) / 2, y0 = (IP_SCREEN_H - IP_LETTER_BOX) / 2, x, y, rect[4], tw;
+    if (!ip.letter || !ip_lettered(ip_top()->kind) || ip_render_active()) return;
+    for (y = 0; y < IP_LETTER_BOX; ++y)
+        for (x = 0; x < IP_LETTER_BOX; ++x) {
+            int i = x < IP_LETTER_R ? x : IP_LETTER_BOX - 1 - x, j = y < IP_LETTER_R ? y : IP_LETTER_BOX - 1 - y;
+            unsigned in = 16, s, t, *f = &ip.frame[(y0 + y) * IP_W + x0 + x];
+            if (i < IP_LETTER_R && j < IP_LETTER_R)
+                for (in = 0, s = 0; s < 4; ++s)
+                    for (t = 0; t < 4; ++t) { /* in eighths of a pixel from the corner's centre */
+                        int dx = 8 * (IP_LETTER_R - i) - 2 * (int)s - 1, dy = 8 * (IP_LETTER_R - j) - 2 * (int)t - 1;
+                        in += dx * dx + dy * dy <= 64 * IP_LETTER_R * IP_LETTER_R;
+                    }
+            *f = m1_mix(*f, p->letter_box, p->letter_alpha * in / 16);
+        }
+    widget_prepare_text_style((void *)&style, canvas);
+    tw = (int)(canvas_measure_text(canvas, &wide, 1) + 0.999f);
+    rect[0] = x0 + (IP_LETTER_BOX - tw) / 2, rect[1] = y0, rect[2] = tw, rect[3] = IP_LETTER_BOX;
+    canvas_draw_text_in_rect(canvas, &wide, 1, rect);
+}
+
 static ip_canvas ip_cv __attribute__((section(".scratch")));
 
 __attribute__((noinline)) static void ip_paint_screen(int pane_only) {
     if (!ip.frame || !ip.win) return;
     ip_canvas_init(&ip_cv, ip.frame, IP_W, IP_SCREEN_H, pane_only ? IP_PANE_X : 0, 0, IP_W - 1, IP_SCREEN_H - 1);
     ip_paint_canvas(&ip_cv);
+    if (!pane_only) ip_paint_letter(&ip_cv);
     lvpix_dirty(pane_only ? IP_PANE_X : 0, 0, pane_only ? IP_PANE_W : IP_W, IP_SCREEN_H);
 }
 
@@ -2728,6 +2813,7 @@ static void ip_step(int dir, int rows) {
         if (want != l->sel) l->sel = want, ipcf_goto(want), ip_retime(), ip_redraw();
         return;
     }
+    rows = want > l->sel ? want - l->sel : l->sel - want;
     l->sel = want;
     ip.pc_wait = ip_pc_row() ? time_now_ms() | 1 : 0;
     if (l->sel < l->top) l->top = l->sel;
@@ -2738,6 +2824,8 @@ static void ip_step(int dir, int rows) {
                                              : IP_ROWS;
         if (l->sel >= l->top + visible) l->top = l->sel - visible + 1;
     }
+    ip_letter_step(rows);
+    if (ip.letter_t) ip_retime(); /* the timer watches for its end */
     ip_redraw();
 }
 
@@ -3428,6 +3516,10 @@ __attribute__((noinline)) static int ip_step_tick(void) {
     }
     ip_scan_tick();
     ip_np_tick();
+    if (ip.letter_t && (int)(now - ip.letter_t) >= IP_LETTER_MS) {
+        ip.letter_t = 0;
+        if (ip.letter) ip.letter = 0, ip_redraw();
+    }
     scrobble_note(cc_playing()); /* lit or dark; it asks the player at most every SC_POLL_MS (patch/scrobble.c) */
     if ((ip.pane.worker || ip.pane.xfer) && !(ip_split(ip_top()->kind) && m1_is_top(ip.win)))
         ip_pane_xfer_stop(); /* the pane is not in front: its extraction goes (cc_build_stop) */

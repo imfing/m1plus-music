@@ -12,6 +12,8 @@ struct ip_theme_palette {
     unsigned card, card_edge; /* the Cover Flow album card's rows and outline */
     unsigned value, chosen; /* a Settings value; the shuffle slider's chosen name */
     unsigned glyph[2]; /* the play and speaker glyphs' gradient, top to bottom */
+    unsigned letter_box,
+        letter_alpha; /* the fast turn's letter box: its colour, blended over the list at this of 255 */
 };
 
 void ip_theme_load(void);

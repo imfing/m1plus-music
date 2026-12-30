@@ -1400,6 +1400,118 @@ def feel_tests(ctx):
     expect('timer_remove' not in m.names() and 'timer_add' not in m.names(), 'a stop at the end touches no timer')
 
 
+def letter_tests(ctx):
+    """The fast turn's letter on the library's A-Z lists (docs/modules/ipod.md "The wheel"): up with the first step of more than one row, the selected row's section letter, gone
+    IP_LETTER_MS after the last such step and with a level change; a row out of place keeps the letter around it; the box in both themes."""
+    expect = ctx.expect
+    BOX, LMS = O['IP_LETTER_BOX'], O['IP_LETTER_MS']
+    BX, BY = (320 - BOX) // 2, (O['IP_SCREEN_H'] - BOX) // 2
+    AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    names = [f'A{i:02d}' for i in range(60)] + ['Zed'] + [f'A{i:02d}' for i in range(60, 80)] + [f'{c}{i:02d}' for c in AZ[1:] for i in range(12)] + ['张学友']
+
+    def look(m):
+        """(the selected row's text, the letters up) of a paint."""
+        texts, fills, _ = m.paint()
+        y = min(f[2] for f in fills if f[4] == 1 and f[3] == 320 and f[2] >= BARH and f[0] & 0xffffff == 0xf8dd9a)
+        return [t for t, r in sorted(texts, key=lambda tr: tr[1][1]) if r[0] == O['IP_TEXT_X'] and r[1] in TEXT_YS][row_of(y, m.rows_n)], [t for t, r in texts if r[1] == BY and r[3] == BOX]
+
+    def level(row, dark=False, **kw):
+        m = machine(**kw); m.rows_n = SONGS_N if 'songs' in kw else ROWS
+        if dark: m.fs['/mnt/data/m1plus/pod-appearance'] = b'1\n'
+        m.open(); m.timers = []
+        music(m); m.turn(0, STEP_DEG * row + 5); m.tap(CX, CY); settle(m)
+        return m
+
+    def fast(m, moves=200, until=None):
+        """A drag at 375 deg/s; the looks after each move, to the first one `until` holds for."""
+        d, seen = Drag(m, 0), []
+        for _ in range(moves):
+            d.go(6, 16); seen.append(look(m))
+            if until and until(seen[-1]): break
+        return d, seen
+
+    def mix(v, c, a):
+        w = a + (a >> 7)
+        return tuple((x * (256 - w) + y * w) >> 8 for x, y in zip(v, c))
+
+    # a slow turn: one row a step, no letter
+    m = level(2, artists=names); d = Drag(m, 0); slow = []
+    for _ in range(40): d.go(6, 100); slow.append(look(m))
+    expect(slow[-1][0] >= 'A10' and not any(up for _, up in slow), f'Artists, a slow turn: no letter ({slow[-1]})')
+    # a fast one: no letter while it is one row a step, then the selected row's
+    m = level(2, artists=names); d, seen = fast(m, until=lambda s: s[1])
+    idx = [names.index(t) for t, _ in seen]
+    expect(seen[-1][1] == ['A'] and idx[-1] - idx[-2] == 2 and all(b - a in (0, 1) for a, b in zip(idx[:-2], idx[1:-1])),
+           f'a fast turn: the letter comes up with the first step of two rows ({seen[-1]}, rows {idx[-3:]})')
+    px = m.frame()
+    expect(px.getpixel((BX + 3, BY + BOX // 2))[:3] == mix((255, 255, 255), (0, 0, 0), 150) and px.getpixel((BX, BY))[:3] == (255, 255, 255) == px.getpixel((BX + BOX - 1, BY + BOX - 1))[:3],
+           f'Light: a translucent black box in the middle of the screen, its corners round ({px.getpixel((BX + 3, BY + BOX // 2))}, {px.getpixel((BX, BY))})')
+    # it follows the cursor while it is up, one row a step too; a row out of place keeps the letter around it
+    trail = []
+    while names.index(look(m)[0]) < 62: d.go(10, 100); trail.append(look(m))
+    expect(('Zed', ['A']) in trail and all(up == ['A'] for _, up in trail), f'slowed to one row a step it stays and follows; Zed among the As is under A ({[t for t in trail if t[0] == "Zed"]})')
+    # its end: IP_LETTER_MS after the last step of more than one row
+    m = level(2, artists=names); d, seen = fast(m, until=lambda s: s[1])
+    m.tick(LMS - 1); a = look(m)[1]; m.tick(1); b = look(m)[1]
+    expect((a, b) == (['A'], []), f'it goes {LMS} ms after the last such step ({a}, {b})')
+    d.go(6, 16); d.up()
+    expect(look(m)[1] == [], 'and a step of one row does not bring it back')
+    # across the sections, to the end: each row's own letter, a CJK name by its pinyin initial
+    m = level(2, artists=names); d, seen = fast(m, moves=400, until=lambda s: s[0] == names[-1])
+    ok = [(t, up) for t, up in seen if up and up != ['A' if t == 'Zed' else 'Z' if t == names[-1] else t[0]]]
+    expect(seen[-1] == (names[-1], ['Z']) and not ok and {up[0] for _, up in seen if up} >= set('AMZ'), f'through the list: every letter is its row\'s, 张学友 under Z ({seen[-1]}, wrong: {ok[:3]})')
+    # a level change takes it down
+    m = level(2, artists=names); d, seen = fast(m, until=lambda s: s[1]); d.up()
+    m.tap(*m.polar(0, 85)); m.tap(CX, CY)
+    expect(look(m) == ('A00', []), f'MENU and into the list again: no letter ({look(m)})')
+    # Dark: a grey box (black would not show on the black screen)
+    m = level(2, dark=True, artists=names); fast(m, until=lambda s: s[1])
+    expect(m.frame().getpixel((BX + 3, BY + BOX // 2))[:3] == mix((0, 0, 0), (0x5a, 0x5a, 0x5a), 217), f'Dark: a grey box ({m.frame().getpixel((BX + 3, BY + BOX // 2))})')
+    # Songs: the Title order's rank, lower case folded
+    m = level(4, songs=[f'{c.lower()} song {i}' for c in AZ for i in range(12)]); d, seen = fast(m, moves=120)
+    ups = [(t, up) for t, up in seen if up]
+    expect(ups and all(up == [t[0].upper()] for t, up in ups) and len({up[0] for _, up in ups}) > 2, f'Songs: the letters of the titles ({ups[-1:]})')
+    # ... only in the stock Title order: the other sorts are not A-Z
+    m = level(4, songs=[f'{c} song {i}' for c in AZ[::-1] for i in range(12)]); m.setword(pod.DATA['SORT_FLAG'][0], 1); d, seen = fast(m, moves=120)
+    expect(seen[-1][0] < 'W' and not any(up for _, up in seen), f'Songs sorted by file name: no letter ({seen[-1]})')
+    # a fast turn held against an end moves nothing: no letter
+    m = level(2, artists=names); d = Drag(m, 0); back = []
+    for _ in range(80): d.go(-6, 16); back.append(look(m))
+    expect(back[-1] == ('A00', []) and not any(up for _, up in back), f'a fast turn back on the first row: no letter ({back[-1]})')
+    # the list read again (another page queried): the letter of the old rows goes
+    m = level(2, artists=names); d, seen = fast(m, until=lambda s: s[1])
+    m.class_lists[O['CLASS_ARTISTS']] = m.class_lists[O['CLASS_ARTISTS']][::-1]; m.setword(SHOWLIST, m.new_deque())
+    m.tick(1); a = look(m)
+    expect(a[0][0] in 'YZ张' and a[1] == [], f'the list read again: no letter of the rows that went ({seen[-1]} -> {a})')
+    # the rows' covers keep their pace under the letter; its end is watched at the slower one once they are in
+    albums = [(f'{c}{i:02d}', 'Artist') for c in AZ for i in range(6)]
+    m = machine(albums=albums)
+    for a, ar in albums:
+        f = art_file(album_key(ar, a)); m.present.add(f); m.files[f] = 4096
+        m.images['file://' + f] = (48, 48, bytes((50, 100, 150, 255)) * (48 * 48))
+    m.open(); m.timers = []; music(m); m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY); settle(m)
+    for _ in range(20): tick(m)
+    up = lambda: [t for t, r in m.paint()[0] if r[1] == BY and r[3] == BOX]
+    d, pace = Drag(m, 90), []   # not from MENU: a touch that began there keeps the timer at the long press's pace
+    for _ in range(200):
+        d.go(6, 16); pace += [c[2] for c in m.calls if c[0] == 'timer_modify']
+        if up(): break
+    expect(up() and pace[-1:] == [O['IPCF_FRAME_MS']], f'Albums, the letter up over rows whose covers are due: the timer goes to the covers\' pace ({up()}, {pace})')
+    loads = [c for _ in range(14) for c in tick(m, O['IPCF_FRAME_MS']) if c[0] in ('widget_load_image', 'timer_modify')]
+    expect(sum(c[0] == 'widget_load_image' for c in loads) >= 2 and loads[-1][:3] == ('timer_modify', 0x777, O['IP_DRIFT_MS']) and up(),
+           f'the covers in, the letter still up: the timer watches for its end ({[c[:3] for c in loads]})')
+    # not on a list of IP_LONG rows or fewer, nor on one that is not A-Z (Playlists)
+    m = level(2, artists=names[:16]); d, seen = fast(m, moves=60)
+    expect(not any(up for _, up in seen), 'a list of 16 rows: no letter')
+    m = level(1, playlists=[f'{c}{i:02d}' for c in AZ for i in range(4)])
+    d = Drag(m, 0); ups = []
+    for _ in range(120): d.go(6, 16); ups += [t for t, r in m.paint()[0] if r[1] == BY and r[3] == BOX]
+    expect(not ups, f'Playlists (not an A-Z list): no letter ({ups[:3]})')
+    # one section: nothing to tell
+    m = level(2, artists=[f'A{i:03d}' for i in range(100)]); d, seen = fast(m, moves=80)
+    expect(seen[-1][0] > 'A020' and not any(up for _, up in seen), 'a list under one letter: no letter')
+
+
 def with_covers(n_albums=10, n_art=8, ramp=False, worker=False):
     """A machine with n_albums albums, the first n_art of them with a Cover Flow cache file holding a solid picture of their own (ramp: the red channel rises from left to
     right, the same ramp on every cover, so the pan's place can be read from the frame); the ticks and paints of the pane."""
@@ -2837,4 +2949,4 @@ def np_lyrics_tests(ctx):
     expect('1:40' in names, f'a .lrc with no text: the centre goes from the shuffle slider back to the progress bar ({names})')
 
 
-SECTIONS = [angle_tests, asset_tests, menu_tests, open_tests, paint_tests, wheel_tests, feel_tests, tap_tests, nav_tests, stale_tests, playing_indicator_tests, music_menu_tests, genre_composer_tests, root_shortcut_tests, now_row_tests, menu_padding_tests, rich_rows_tests, row_art_tests, playlist_rows_tests, now_material_tests, classic_material_tests, split_menu_tests, pane_tests, server_cover_tests, shuffle_tests, settings_tests, i18n_tests, appearance_tests, transition_tests, fresh_art_tests, pane_sharp_tests, reference_nav_tests, shadow_slide_tests, now_steady_tests, np_pending_tests, scan_tests, np_wheel_tests, np_lyrics_tests, podcasts_tests, podcasts_pane_tests, unknown_album_tests]
+SECTIONS = [angle_tests, asset_tests, menu_tests, open_tests, paint_tests, wheel_tests, feel_tests, letter_tests, tap_tests, nav_tests, stale_tests, playing_indicator_tests, music_menu_tests, genre_composer_tests, root_shortcut_tests, now_row_tests, menu_padding_tests, rich_rows_tests, row_art_tests, playlist_rows_tests, now_material_tests, classic_material_tests, split_menu_tests, pane_tests, server_cover_tests, shuffle_tests, settings_tests, i18n_tests, appearance_tests, transition_tests, fresh_art_tests, pane_sharp_tests, reference_nav_tests, shadow_slide_tests, now_steady_tests, np_pending_tests, scan_tests, np_wheel_tests, np_lyrics_tests, podcasts_tests, podcasts_pane_tests, unknown_album_tests]

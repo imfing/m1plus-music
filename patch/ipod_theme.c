@@ -28,6 +28,8 @@ static const struct ip_theme_palette palettes[2] = {
         .value = IP_SEL_BOT,
         .chosen = IP_SEL_BOT,
         .glyph = {IP_SEL_TOP, IP_SEL_BOT},
+        .letter_box = 0x000000u,
+        .letter_alpha = 150,
     },
     {
         .bg = 0x000000u,
@@ -47,6 +49,8 @@ static const struct ip_theme_palette palettes[2] = {
         .value = 0xf5b05au,
         .chosen = 0xfbcb8fu,
         .glyph = {0xfbcb8fu, 0xee943au},
+        .letter_box = 0x5a5a5au, /* black would vanish on the black screen */
+        .letter_alpha = 217,
     },
 };
 
