@@ -9,7 +9,7 @@ Open **Now Playing → … → Display Mode** to launch **Cassette**, **Vinyl**,
 To launch a display mode automatically after 10 seconds of inactivity on Now Playing:
 
 1. Open **Settings → Now Playing → Idle Display**.
-2. Choose **Off**, **Album Cover**, **Cassette**, **Vinyl**, **Lyrics** or **VU Meter**.
+2. Choose **Off**, **Album Cover**, **Cassette**, **Vinyl**, **Lyrics** or **VU Meter**. Album Cover shows the title and artist below the cover.
 3. Optionally enable **Settings → Now Playing → Display Mode → Keep Screen On** to prevent the screen from timing out while music plays in a display mode.
 
 > **Note:** Scrolling lyrics on Now Playing counts as activity; the 10-second idle countdown begins only after lyrics return to the current line. If a track has no lyrics and Idle Display is set to Lyrics, it falls back to **Album Cover**.

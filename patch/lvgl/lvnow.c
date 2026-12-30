@@ -61,7 +61,14 @@
 #define HUE_MS 380 /* a change of the page's colours */
 #define SIDE_DIM 72 /* 256ths the blurred ground is darker beside the lyrics: they stand on its brighter part too */
 #define IDLE_DIM 128 /* 256ths the blurred ground is darker behind the fullscreen idle cover */
-#define IDLE_COVER_Y BY(65, 50) /* centred 320x320 cover in 450 px (bar) or 480 px (whole screen) */
+#define IDLE_COVER_Y BY(33, 18) /* centred 320 px cover + title/artist block in 450 px (bar) or 480 px (whole screen) */
+#define IDLE_TEXT_GAP 18
+#define IDLE_TITLE_Y (IDLE_COVER_Y + LVU_W + IDLE_TEXT_GAP)
+#define IDLE_ARTIST_Y (IDLE_TITLE_Y + TITLE_H)
+#define IDLE_TEXT_X 20
+#define IDLE_TEXT_W (LVU_W - 2 * IDLE_TEXT_X)
+#define IDLE_OUT 0.25f /* normal controls & text fade out before cover reaches TITLE_Y */
+#define IDLE_IN 0.50f /* centred idle title & artist fade in after controls are gone */
 #define TURN_MS 300 /* ... and of the cover, at another track */
 #define TURN_WAY (LVU_W - ART_X) /* how far the covers go: the new one begins just off the screen */
 #define TURN_SHRINK 0.08f /* of the old one's side */
@@ -106,7 +113,7 @@ static struct {
     lv_image_dsc_t fit, old_fit; /* uncropped pictures for Idle Display */
     int turn_dir; /* 1 it leaves to the left, -1 to the right */
     const unsigned *shown; /* the picture shown */
-    int over_new; /* the rows above the page were drawn */
+    int over_new, arranged; /* the rows above the page were drawn; layout fitted to lvu_over */
     char head[3][256]; /* title, artist, and optional podcast date/duration beside the small cover */
     int idle, idle_moving, idle_prev_side, idle_prev_full;
     float idle_p, idle_v, idle_behind; /* 0 normal, 1 fullscreen idle cover */
@@ -353,8 +360,8 @@ static void on_draw(lv_layer_t *l) {
     const lvn_model *m = now.m;
     int sp = is_spoken(), rd = m->kind == LVN_RADIO;
     const char *glyph = sp ? speed[m->speed & 3] : mode[m->mode & 3];
-    float a =
-        part((now.p - TEXT_FROM) / (1 - TEXT_FROM)) * (1.0f - part(now.idle_p)) * (1.0f - part(now.qfade / 0.45f));
+    float a = part((now.p - TEXT_FROM) / (1 - TEXT_FROM)) * (1.0f - part(now.idle_p / IDLE_OUT)) *
+              (1.0f - part(now.qfade / 0.45f));
     int opa = (int)(a * 255), grab_opa = (int)(a * (1.0f - part(now.full)) * 255);
     int oy = (int)((1 - part(now.p)) * RISE), i, head = HEAD_X + LV_MAX(LVU_W + off_x(), 0);
     put_ground(l, l->buf_area.y1 < 0 ? 255 : lvn_over_opa()); /* (above the page the host mixes) */
@@ -416,15 +423,23 @@ static void on_draw(lv_layer_t *l) {
     }
 }
 
+static void place_roll(lvu_roll *r, int y0, int y1, int h, int oy, int idle) {
+    int x = idle ? IDLE_TEXT_X + (IDLE_TEXT_W - LV_MIN(r->len, IDLE_TEXT_W)) / 2 : BAR_X;
+    int y = (idle ? y1 : y0) + oy + (h - lvu_font_of(r->px)->line_height) / 2;
+    int w = idle ? IDLE_TEXT_W : TEXT_W;
+    if (r->w != w) lvu_roll_room(r, w);
+    lv_obj_set_pos(r->o, x + off_x(), y);
+}
+
 /* The finger. */
 static void show_at(void) { /* the page at now.p */
-    float a =
-        part((now.p - TEXT_FROM) / (1 - TEXT_FROM)) * (1.0f - part(now.idle_p)) * (1.0f - part(now.qfade / 0.45f));
+    float ic = part(now.idle_p);
+    int idle = ic >= IDLE_IN;
+    float ia = idle ? part((ic - IDLE_IN) / (1.0f - IDLE_IN)) : 1.0f - part(ic / IDLE_OUT);
+    float a = part((now.p - TEXT_FROM) / (1 - TEXT_FROM)) * ia * (1.0f - part(now.qfade / 0.45f));
     int oy = (int)((1 - part(now.p)) * RISE);
-    lv_obj_set_x(title.o, BAR_X + off_x());
-    lv_obj_set_x(artist.o, BAR_X + off_x());
-    lv_obj_set_y(title.o, TITLE_Y + oy + (TITLE_H - lvu_font_of(20)->line_height) / 2);
-    lv_obj_set_y(artist.o, ARTIST_Y + oy + (ARTIST_H - lvu_font_of(18)->line_height) / 2);
+    place_roll(&title, TITLE_Y, IDLE_TITLE_Y, TITLE_H, oy, idle);
+    place_roll(&artist, ARTIST_Y, IDLE_ARTIST_Y, ARTIST_H, oy, idle);
     title.opa = artist.opa = (int)(a * 255);
     lv_obj_invalidate(now.root);
 }
@@ -494,6 +509,10 @@ static void on_root(lv_event_t *e) {
         now.x0 = p.x, now.y0 = p.y;
         if (now.idle == LVN_IDLE_COVER) {
             now.hit = -1, now.what = ON_IDLE;
+            return;
+        }
+        if (!now.idle && now.idle_p >= IDLE_OUT) { /* leaving the idle cover: the controls are not visible yet */
+            now.hit = -1, now.what = ON_IGNORED;
             return;
         }
         if (now.idle == LVN_IDLE_LYRICS || now.full > 0) {
@@ -734,8 +753,8 @@ static void cover_shown(const unsigned *px, int n) {
 /* The places for a page with the status bar above it, or on the whole screen. */
 static void arrange(void) {
     int over = now.m->over ? LVU_OVER : 0;
-    if (over == lvu_over && title.w == TEXT_W) return;
-    lvu_over = over;
+    if (now.arranged && over == lvu_over) return;
+    now.arranged = 1, lvu_over = over;
     lvu_roll_room(&title, TEXT_W), lvu_roll_room(&artist, TEXT_W);
     amb_fit();
     lyv_height(now.fwant ? LYV_FULL_H : LYV_H);
@@ -762,6 +781,7 @@ static void give(void) { /* the model's texts and pictures */
     now.head[2][0] = 0;
     if (now.m->ep_meta && *now.m->ep_meta) lvu_fit(now.head[2], sizeof now.head[2], now.m->ep_meta, 13, HEAD_W);
     if (lvu_roll_set(&title, now.m->title) | lvu_roll_set(&artist, now.m->artist)) now.roll_ms = 0;
+    if (now.idle_p > 0) show_at();
 }
 
 void lvn_morph_from(int x, int y, int side) {
@@ -917,9 +937,9 @@ static void turn_step(int dt) {
 
 /* The long title and artist go round while the cover's side stands still, and wait for each other before the next round. */
 static void roll_step(unsigned dt) {
-    if (now.side >= 1 || now.idle_p > 0)
+    if (now.side >= 1 || (now.idle_p > 0 && now.idle_p < 1))
         now.roll_ms = 0;
-    else if (now.p >= 1 && !now.rolling && now.side <= 0)
+    else if (now.p >= 1 && !now.rolling && now.side <= 0 && !now.idle_moving)
         now.roll_ms += dt;
     if (!(lvu_roll_step(&title, now.roll_ms) | lvu_roll_step(&artist, now.roll_ms))) now.roll_ms = 0;
 }
@@ -997,12 +1017,19 @@ void lvn_step(void) {
     }
     if (size_moves()) {
         float to = now.m->shrunk ? 0 : 1, w = now.m->shrunk ? SMALL_W : GROW_W, zeta = now.m->shrunk ? 1 : GROW_Z;
-        for (go = dt; go; --go) {
-            now.zv -= w * w * (now.z - to) + 2 * zeta * w * now.zv;
-            now.z += now.zv;
+        if (now.idle_p >= 1.0f) {
+            now.z = to, now.zv = 0;
+        } else {
+            for (go = dt; go; --go) {
+                now.zv -= w * w * (now.z - to) + 2 * zeta * w * now.zv;
+                now.z += now.zv;
+            }
+            if (!size_moves()) now.z = to, now.zv = 0;
+            if (now.idle_p > 0)
+                lv_obj_invalidate(now.root);
+            else if (now.side < 1)
+                redraw(0, TITLE_Y - 1);
         }
-        if (!size_moves()) now.z = to, now.zv = 0;
-        if (now.side < 1) redraw(0, TITLE_Y - 1);
     }
     if (bar_moves()) {
         float to = now.what == ON_BAR ? 1 : 0;

@@ -153,13 +153,13 @@ def inplace_cover_tests(ctx):
     amb_b, th_b = m.call(PSYMS['lvn_top'], count=10000), thumb_center()
     expect(amb_r != amb_b and th_r != th_b and (amb_b & 0xff) > (amb_b >> 16 & 0xff) and (amb_r >> 16 & 0xff) > (amb_r & 0xff),
            f'in-place cover rewrite updates ambient & thumb (red={amb_r:#x}/{th_r:#x}, blue={amb_b:#x}/{th_b:#x})')
-    # Cover corners: rounded (r=12) on normal Now Playing, square (r=0) on fullscreen Idle Cover (320x320 at y=65)
+    # Cover corners: rounded (r=12) on normal Now Playing, square (r=0) on fullscreen Idle Cover (320x320 at y=33)
     blue = struct.unpack('<I', bytes((20, 20, 230, 255)))[0]
     expect(m.px(28, O['NP_ART_Y']) != blue and m.px(160, O['NP_ART_Y'] + 100) == blue,
            f'normal Now Playing cover clips rounded corners ({m.px(28, O["NP_ART_Y"]):#x})')
     m.call(PSYMS['lvn_idle_set'], a0=1, count=BIG); m.tick(40); m.settle()
-    expect(m.px(0, 65) == blue and m.px(319, 65) == blue,
-           f'fullscreen Idle Cover has square 0 px corners flush to screen edges ({m.px(0, 65):#x}, {m.px(319, 65):#x})')
+    expect(m.px(0, 33) == blue and m.px(319, 33) == blue,
+           f'fullscreen Idle Cover has square 0 px corners flush to screen edges ({m.px(0, 33):#x}, {m.px(319, 33):#x})')
     m.destroy()
 
 

@@ -25,10 +25,10 @@ A screen-off restarts the wait, so waking does not jump into the view; so does d
 A view opened by the timer closes on a tap (Vinyl: the record or chevron; VU Meter: the transport buttons keep
 working, taps elsewhere close). Pages opened from the More sheet keep their tap-to-pause.
 
-- **Album Cover** (`LVN_IDLE_COVER`): the whole picture fits a centred full-width square over the dimmed ground.
-  A local cover is drawn 1:1 from Now Playing's [sharper picture](lvgl-player.md). Normal playback keeps its square
-  crop; `lvp_cover` loads the full picture once on entry. A failed fit uses the crop; art the source already cropped
-  or stretched stays square.
+- **Album Cover** (`LVN_IDLE_COVER`): the whole picture fits a full-width square over the dimmed ground, with the
+  centred title and artist below it (rolling when wider than the line). A local cover is drawn 1:1 from Now Playing's
+  [sharper picture](lvgl-player.md). Normal playback keeps its square crop; `lvp_cover` loads the full picture once on
+  entry. A failed fit uses the crop; art the source already cropped or stretched stays square.
 - **Lyrics** (`LVN_IDLE_LYRICS`): the [lyrics](lyrics.md) on the whole screen, in the same page, no window or hook.
   A track without lines, or spoken audio, gets Album Cover instead. Once in the view, a next track without lyrics
   stays there with stock's `player_nolyric` text. A tap leaves; a vertical drag browses and follow resumes.
