@@ -70,7 +70,7 @@ stack of views (first view, Presets, Edit Bands, a band). `lveq.st` is the recor
 `lveq_commit` (save, then stock's gain command), so it is heard at once. A change in the presets or editor turns
 stock's Equalizer on; Save and Save As keep the switch as it was.
 
-- Bass and Treble are dim and dead while the switch is off.
+- Bass and Treble are dim and dead while the switch is off. The reset glyph by a value off 0 resets that one only.
 - Presets are Custom, the `.txt` files in `/mnt/mmc/EQ` (at most `PQ_ROWS`) and the built-ins. A file is parsed
   before it is chosen; an unreadable one changes nothing. Deleting the playing file falls back to the last
   built-in curve with the Equalizer off; a rename is followed by the record and the slots.

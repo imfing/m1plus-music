@@ -23,6 +23,8 @@
 #define C_FINE_IN 14
 #define C_FINE_BAR 54
 #define C_FINE_DRAG 5 /* the steps a drag moves by */
+#define C_RESET 14 /* its reset glyph, left of a value off the centre; the touch reaches C_RESET_IN further left */
+#define C_RESET_IN 26
 #define C_HOLD_MS 400 /* a held - / + starts to repeat, every C_REPEAT_MS */
 #define C_REPEAT_MS 80
 #define C_GAP_H 16
@@ -69,6 +71,7 @@ typedef enum {
     C_DEC,
     C_ADD,
     C_VALUE,
+    C_ZERO,
     C_SLIDE,
     C_CUSTOM,
     C_SEG0,
@@ -97,6 +100,8 @@ static struct {
     int key_id;
     int lit, x0, y0, last_x, sl_val;
     int rep; /* LVC_SL_FINE's - / +: 1 pressed, 2 repeating */
+    /* A reset slider's thumb on its way to the centre: its item, from where, the time left */
+    int back, back_from, back_ms;
     lvu_edge edge;
     unsigned press_at, then;
     /* Switch animations */
@@ -526,6 +531,15 @@ static void put_slider_bar(lv_layer_t *l, int x, int y, int w, int val, int min_
     lvu_put_slider(l, x, y, w, val, min_v, max_v, center, active, opa);
 }
 
+/* LVC_SL_FINE's reset glyph and its left; NULL (neither drawn nor touched) without the image or anything to reset. */
+static const lv_image_dsc_t *c_reset(const lvc_item *it, int *x) {
+    if (it->tail != LVC_SL_FINE || !(it->flags & LVC_F_CENTER) || (it->flags & LVC_F_DIM) ||
+        it->val == (it->min_v + it->max_v) / 2)
+        return NULL;
+    *x = C_CARD_X + C_CARD_W - 16 - lvu_text_w(it->value ? it->value : "", 18) - 8 - C_RESET;
+    return lvu_pic_of("pod_ic_sh_undo");
+}
+
 static void put_slider_item(lv_layer_t *l, int idx, int y, int h, const lvc_item *it, int opa) {
     int active = vc.pressed == idx && vc.press_part == C_SLIDE;
     int val = active ? vc.sl_val : it->val;
@@ -635,8 +649,20 @@ static void put_slider_item(lv_layer_t *l, int idx, int y, int h, const lvc_item
             lvu_put_fill(l, rx - pw, y + 2, pw, 22, pill, opa, 11);
             lvu_put_text(l, v, rx - pw, y + 2, pw, 22, 16, lvu_on_rgb(pill), LV_TEXT_ALIGN_CENTER, 1);
         } else {
+            int gx;
+            const lv_image_dsc_t *g = c_reset(it, &gx);
             lvu_put_text(l, v, rx - 110, y + 3, 110, 22, 18, dim ? lvu_pal.text3 : lvu_pal.text2, LV_TEXT_ALIGN_RIGHT,
                          1);
+            if (g) {
+                int side = (int)g->header.w;
+                if (vc.lit && vc.pressed == idx && vc.press_part == C_ZERO)
+                    lvu_put_fill(l, gx - 4, y + 3, C_RESET + 8, C_RESET + 8, c_card_press(), opa, C_RESET / 2 + 4);
+                lvu_put_image(l, g, gx, y + 7, C_RESET * 256 / side, opa * 170 / 255);
+            }
+        }
+        if (vc.back_ms > 0 && vc.back == idx && !active) {
+            int t = vc.back_ms * 256 / C_SLIDE_MS; /* eased out */
+            val += (vc.back_from - val) * (t * t / 256) / 256;
         }
         for (k = 0; fine && k < 2; ++k) {
             int bx = C_CARD_X + (k ? C_CARD_W - C_FINE_IN - C_FINE_BTN : C_FINE_IN), by = cy - C_FINE_BTN / 2;
@@ -1078,6 +1104,8 @@ static c_part vc_part(const lvc_item *it, int x, int ry) {
         return C_NONE;
     }
     if (it->kind == LVC_SLIDER) {
+        int gx;
+        if (ry < C_SLIM_TAP && c_reset(it, &gx) && x >= gx - C_RESET_IN && x < gx + C_RESET + 4) return C_ZERO;
         if ((it->tail == LVC_SL_PLAIN && (it->flags & LVC_F_VALTAP) && ry < 34) ||
             ((it->tail == LVC_SL_SLIM || it->tail == LVC_SL_FINE) && ry < C_SLIM_TAP))
             return it->flags & LVC_F_VALTAP ? C_VALUE : C_NONE;
@@ -1167,6 +1195,7 @@ static void vc_on_touch(lv_event_t *e) {
                 c_part part = vc_part(&it, p.x, ry);
                 if (part == C_NONE) goto start_scroll;
                 vc.pressed = idx, vc.press_part = part;
+                if (vc.back_ms > 0 && vc.back == idx) vc.back_ms = 0, lv_obj_invalidate(vc.view);
                 if (part == C_DEC || part == C_ADD || part == C_STEP_DOWN || part == C_STEP_UP) {
                     vc.lit = 1;
                     if (it.kind == LVC_SLIDER && it.tail == LVC_SL_FINE) vc.rep = 1, vc.sl_val = it.val;
@@ -1334,6 +1363,12 @@ static void vc_on_touch(lv_event_t *e) {
         int step = it.tail == LVC_SL_VOLUME ? 1 : (it.step > 0 ? it.step : 1);
         int nv = LV_CLAMP(it.min_v, it.val + (part == C_ADD ? step : -step), it.max_v > it.min_v ? it.max_v : 100);
         lvu_ask(LVC_SLIDE_END, (pi << 12) | (nv & 0xFFF));
+    } else if (part == C_ZERO) {
+        lvc_item it;
+        lv_memzero(&it, sizeof it);
+        m->item(pi, &it);
+        vc.back = pi, vc.back_from = it.val, vc.back_ms = C_SLIDE_MS;
+        lvu_ask(LVC_SLIDE_END, (pi << 12) | ((it.min_v + it.max_v) / 2 & 0xFFF));
     } else if (part == C_STEP_DOWN) {
         lvu_ask(LVC_TAP, pi);
     } else if (part == C_STEP_UP) {
@@ -1499,8 +1534,9 @@ static void vc_step(void) {
     }
     lvu_scroll_step(&vc.s, dt);
     if (vc.s.off != vc.drawn) vc.drawn = vc.s.off, dirty = 1;
-    if (vc.pressed >= 0 && (vc.press_part == C_BODY || vc.press_part == C_VALUE) && !vc.lit &&
-        now - vc.press_at >= C_PRESS_MS)
+    if (vc.back_ms > 0) vc.back_ms -= (int)LV_MIN(dt, C_SLIDE_MS), dirty = 1;
+    if (vc.pressed >= 0 && (vc.press_part == C_BODY || vc.press_part == C_VALUE || vc.press_part == C_ZERO) &&
+        !vc.lit && now - vc.press_at >= C_PRESS_MS)
         vc.lit = 1, dirty = 1;
     if (vc.pressed >= 0 && vc.press_part == C_BODY && vc.m->hold && lvu_scroll_holding(&vc.s) &&
         now - vc.press_at >= RM_LONG_MS && vc.m->hold(vc.pressed)) {
@@ -1538,8 +1574,8 @@ static void vc_step(void) {
 
 static int vc_moving(void) {
     return lvn_moving() || lvm_moving() || lvc_numpad_moving() || vc.s.drag || vc.s.coast ||
-           vc.edge.state == LVU_EDGE_DRAG || sw_moving() || lvc_peq_moving() || (vc.kb_on && lvkb_moving()) ||
-           vc.bar > 0 || lvc_custom_busy();
+           vc.edge.state == LVU_EDGE_DRAG || sw_moving() || vc.back_ms > 0 || lvc_peq_moving() ||
+           (vc.kb_on && lvkb_moving()) || vc.bar > 0 || lvc_custom_busy();
 }
 
 static void vc_player(int item, const lvn_model *m) {
@@ -1561,7 +1597,7 @@ void lvc_reload(const lvc_model *m, int off, int slide_dir) {
     if (slide_dir && lvu_host.slide) lvu_host.slide(slide_dir);
     vc.m = m;
     vc.pressed = -1, vc.lit = 0, vc.nsw = 0, vc.edge.state = LVU_EDGE_IDLE;
-    if (slide_dir) vc.kb_on = 0; /* another view: its own keyboard */
+    if (slide_dir) vc.kb_on = 0, vc.back_ms = 0; /* another view: its own keyboard */
     vc_sync_kb();
     vc_layout();
     lvu_scroll_to(&vc.s, LV_CLAMP(0, off < 0 ? (m && m->large_title ? SG_TITLE_H : 0) : off, vc.s.end));

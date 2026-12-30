@@ -915,7 +915,8 @@ enum {
     LVC_SL_STEPPER, /* big centered value + (- slider +), center zero mark when LVC_F_CENTER */
     LVC_SL_VOLUME, /* big 48 px number + sub info + 44 px speaker capsule + optional max tick (step) */
     LVC_SL_SLIM, /* LVC_SL_PLAIN in a row's height; the value in a pill while it is dragged */
-    LVC_SL_FINE /* LVC_SL_SLIM with - / + at its ends: one step each, held they repeat; a drag moves five steps at a time */
+    LVC_SL_FINE /* LVC_SL_SLIM with - / + at its ends: one step each, held they repeat; a drag moves five steps at a time;
+                   with LVC_F_CENTER a value off the centre has a glyph that takes it back (LVC_SLIDE_END) */
 };
 
 enum {

@@ -13,7 +13,7 @@ Open **Settings → Playback → EQ** (or use the Equalizer shortcut in Control 
 
 ## Bass and Treble
 
-Drag **Bass** or **Treble** from **−12 dB to +12 dB** in 0.5 dB steps. For a finer setting tap **−** or **+** (0.1 dB, hold to go on), or tap the value to type it. The sound and the curve follow. With the EQ switched off, both are grey. Both work on top of any preset, stay when you choose another one and are not saved in preset files. In the curve, the thin grey line is the preset alone.
+Drag **Bass** or **Treble** from **−12 dB to +12 dB** in 0.5 dB steps. For a finer setting tap **−** or **+** (0.1 dB, hold to go on), or tap the value to type it. The arrow beside a value takes it back to 0. The sound and the curve follow. With the EQ switched off, both are grey. Both work on top of any preset, stay when you choose another one and are not saved in preset files. In the curve, the thin grey line is the preset alone.
 
 ## Presets
 

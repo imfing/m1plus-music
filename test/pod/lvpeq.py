@@ -83,7 +83,7 @@ class LVPEQ(L.LVN, P.PODCASTS.PM):
         for name, body in (presets or {'Studio.txt': SAMPLE_PRESET}).items():
             self.put(f'{EQ_DIR}/{name}', body)
         for p in os.listdir(XX):
-            if (p.startswith(('ah_nav_', 'pod_c', 'pod_nav_')) or p == 'qk_delete.png') and p.endswith('.png'):
+            if (p.startswith(('ah_nav_', 'pod_c', 'pod_nav_')) or p in ('qk_delete.png', 'pod_ic_sh_undo.png')) and p.endswith('.png'):
                 with Image.open(os.path.join(XX, p)) as im:
                     self.images.setdefault(p[:-4], (*im.size, im.convert('RGBA').tobytes()))
 
@@ -443,6 +443,39 @@ def tone_fine_tests(ctx):
         expect(tone()[1] > old and mid != seen == m.value('Treble') and at == rest, f'held + goes on under a finger that moved, and stays at the {end} ({old}, {mid}, {seen}, {tone()[1]}, {at})')
     m.tap_at(MINUS_X, TREBLE_Y); m.settle()
     expect(m.value('Treble') != seen, 'the next tap counts again')
+
+    # the glyph by a value off 0 takes that one back to 0; with nothing to reset, and beside it, the pad opens
+    def glyph(i): return 294 - m.call(PSYMS['lvu_text_w'], a0=m.cstr(m.value(('Bass', 'Treble')[i])), a1=18, count=BIG) - 8 - 7
+    treble, x = tone()[1], glyph(0)
+    expect(tone()[0] == 120 and treble, f'both are off 0 ({tone()})')
+    band = lambda: m.frame()[320 * 4 * (BASS_Y - 10):320 * 4 * (BASS_Y + 10)]
+    def ink(m, x):
+        f = m.frame(); px = [f[(y * 320 + i) * 4:(y * 320 + i) * 4 + 3] for y in range(BASS_Y - 34, BASS_Y - 20) for i in range(x - 7, x + 7)]
+        return sum(p != px[0] for p in px)
+    drawn = ink(m, x)
+    m.point('down', x, BASS_Y - 28); m.tick(8); m.point('up', x, BASS_Y - 28); m.tick(3); mid = band(); m.settle()
+    expect(drawn > 30 and not ink(m, x), f'the glyph is drawn, and gone at 0 ({drawn}, {ink(m, x)})')
+    expect(tone() == (0, treble) and m.value('Bass') == '0.0 dB' and not m.numpad_up() and m.state()['preset'] == rock, f'the glyph resets Bass alone ({tone()}, {m.value("Bass")})')
+    expect(mid != band(), 'the thumb glides to the centre')
+    m.tap_at(x, BASS_Y - 28); m.settle(); up = m.numpad_up(); m.tap_np('cancel')
+    expect(up == 1 and tone() == (0, treble), f'at 0 there is no glyph: the pad opens ({up})')
+    x = glyph(1); m.tap_at(x + 24, TREBLE_Y - 28); m.settle(); up = m.numpad_up(); m.tap_np('cancel')
+    expect(up == 1 and tone() == (0, treble), f'the value beside the glyph opens the pad ({up})')
+    m.point('down', x, TREBLE_Y - 28); m.tick(8); m.point('move', x - 70, TREBLE_Y - 28); m.tick(2); m.point('up', x - 70, TREBLE_Y - 28); m.settle()
+    expect(tone() == (0, treble) and not m.numpad_up(), f'a finger that leaves the glyph takes the press back ({tone()})')
+    m.tap_at(x, TREBLE_Y - 28); m.settle()
+    expect(tone() == (0, 0), f'and Treble has its own ({tone()})')
+    # a drag right after the reset: the glide is over, the thumb stays where the finger left it
+    m.slide(BASS_Y, 160, 230); x = glyph(0)
+    m.tap_at(x, BASS_Y - 28); m.point('down', 160, BASS_Y); m.tick(1); m.point('move', 130, BASS_Y); m.tick(1); m.point('move', 110, BASS_Y); m.tick(1)
+    m.point('up', 110, BASS_Y); m.tick(1); mid = band(); m.settle()
+    expect(tone()[0] < 0 and mid == band(), f'the thumb does not go back to the glide after a drag ({tone()})')
+    m.tap_at(glyph(0), BASS_Y - 28); m.settle()
+    # without its image there is nothing to touch either
+    bare = LVPEQ(); del bare.images['pod_ic_sh_undo']; bare.pick_curve(2); bare.open_hub(); bare.slide(BASS_Y, 160, 318)
+    x = 294 - bare.call(PSYMS['lvu_text_w'], a0=bare.cstr(bare.value('Bass')), a1=18, count=BIG) - 8 - 7
+    blank = ink(bare, x); bare.tap_at(x, BASS_Y - 28); bare.settle()
+    expect(not blank and bare.state()['bass'] == 120 and bare.numpad_up() == 1, f'no image, no reset: the pad opens ({blank}, {bare.state()["bass"]}, {bare.numpad_up()})')
 
     # typed: a tap on the label or the value
     def typed(y, keys):
