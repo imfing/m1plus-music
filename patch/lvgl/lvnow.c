@@ -184,8 +184,12 @@ static void put_art(lv_layer_t *l, const lv_image_dsc_t *d, const lv_image_dsc_t
     if (ic > 0 && fit->data) {
         int w = LV_MAX(1, (fit->header.w * side + LVU_W / 2) / LVU_W);
         int h = LV_MAX(1, (fit->header.h * side + LVU_W / 2) / LVU_W);
-        if (ic < 1) lvu_put_cover_r(l, d, x, y, side, r, (int)(opa * (1 - ic)));
-        lvu_put_rect_r(l, fit, x + (side - w) / 2, y + (side - h) / 2, w, h, r, (int)(opa * ic));
+        if (fit->header.w == fit->header.h) {
+            lvu_put_rect_r(l, fit, x, y, side, side, r, opa);
+        } else {
+            if (ic < 1) lvu_put_cover_r(l, d, x, y, side, r, (int)(opa * (1 - ic)));
+            lvu_put_rect_r(l, fit, x + (side - w) / 2, y + (side - h) / 2, w, h, r, (int)(opa * ic));
+        }
     } else
         lvu_put_cover_r(l, d, x, y, side, r, opa);
 }

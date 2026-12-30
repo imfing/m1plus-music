@@ -246,6 +246,7 @@ int lvs_layers(int *did) {
         return 0;
     }
     lvs_over = 1;
+    if (lvp_on()) lvt_worker_poll();
     *did = lvp_on() ? lvp_work() : lvt_work();
     return 1;
 }

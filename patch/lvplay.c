@@ -43,6 +43,12 @@
 #define LVP_GAP_MS 2000 /* a track change leaves the player without a length for a moment: the last times stay */
 #define LVP_BACK_MS 2000 /* a track this soon after Previous is the one before */
 #define LVP_IDLE_MS 10000 /* Idle Display inactivity timeout */
+#define LVP_HI_TMP "/tmp/m1plus-npcover.jpg" /* transient 320 px cover extracted from original art */
+#define LVP_HI_TRY_MS 6000 /* how long a track waits for the shared cover worker */
+#define LVP_HI_RUN_MS 10000 /* how long a 320 px extraction job may run */
+/* DONE: the source gives no sharper picture, which holds for every track with the same cover. LATE: the worker was not to be
+ * had, or hung, which says nothing of the source: the next track, or this one back in front, asks again. */
+enum { LVP_HI_IDLE = 0, LVP_HI_RUN = 1, LVP_HI_READY = 2, LVP_HI_DONE = 3, LVP_HI_LATE = 4 };
 #define LVP_AB_MS 250 /* background A-B Repeat check period (active only while state == 2) */
 #define LVP_AB_SEEK_MS 500 /* minimum interval between A-B seeks while stock decoder settles */
 #define LVP_RD_CARD 0x2e2c2cu /* #2C2C2E, the card behind the radio glyph */
@@ -92,9 +98,13 @@ static struct {
         since; /* the track shown; the one just started, which the player does not report yet; what played before; when */
     unsigned
         sheet_track; /* track key when the "..." sheet opened, so Delete never targets a track that changed under it */
-    unsigned sig; /* the cover file shown (np_cover_sig), 1 for none */
-    unsigned *fit, *last_fit; /* whole non-square artwork for idle, including the outgoing track during a turn */
-    int need_fit; /* non-square file, not yet requested by Idle Display */
+    unsigned sig, fkey; /* the cover file shown (np_cover_sig), 1 for none; np_file_key of stock's cover file */
+    unsigned *fit,
+        *last_fit; /* whole non-square or 320 px artwork for idle, including the outgoing track during a turn */
+    int need_fit; /* uncropped or > m.art file, not yet requested by Idle Display */
+    int hi_st, hi_worker, hi_src; /* LVP_HI_*; owns the shared worker; COVER_SRC the 320 px job/file belongs to */
+    unsigned hi_track, hi_at; /* track key the hi-res state belongs to; when waiting or extraction began */
+    unsigned hi_own; /* lvp_hi_owner's number when LVP_HI_TMP became this page's, 0 never */
     int tile; /* COVER_REAL, or COVER_PLACE_* of the theme lvp.art's p_default was decoded in */
     int small_tile; /* COVER_REAL, or COVER_PLACE_* of the theme lvp.small's p_default was decoded in */
     unsigned tone; /* lvp_colour's, and the theme it was for */
@@ -293,9 +303,30 @@ static int lvp_meta_sync(void *rec) {
     return chg;
 }
 
+/* LVP_HI_TMP is one file, and players lie over each other (lvh_swap_over puts lvp away): the last one to extract has it.
+ * Outside lvp, so it outlives every page. */
+static unsigned lvp_hi_owner __attribute__((section(".scratch")));
+
+static int lvp_hi_mine(void) { return lvp.hi_own && lvp.hi_own == lvp_hi_owner; }
+
+static void lvp_hi_unlink(void) { unlink(LVP_HI_TMP), unlink(LVP_HI_TMP ".tmp"); }
+
+static void lvp_hi_drop(void) {
+    if (lvp.hi_worker) cc_build_stop();
+    if (lvp_hi_mine()) lvp_hi_unlink();
+    lvp.hi_worker = 0, lvp.hi_own = 0;
+    lvp.hi_st = LVP_HI_IDLE, lvp.hi_src = 0, lvp.hi_track = 0, lvp.hi_at = 0;
+}
+
+/* Another track, or the page put away: a result stays, a job or a wait starts over with a full LVP_HI_TRY_MS. */
+static void lvp_hi_stop_run(void) {
+    if (lvp.hi_st != LVP_HI_READY && lvp.hi_st != LVP_HI_DONE) lvp_hi_drop();
+}
+
 /* The page is about this record from now on. */
 static void lvp_track(void *rec) {
     unsigned tone;
+    lvp_hi_stop_run();
     lvp.track = lvp_key(rec);
     if (lvp_ab.state && lvp_ab.track != lvp.track) lvp_ab_clear();
     lvp_ab_sync();
@@ -338,18 +369,135 @@ int lvp_shows(void *rec) {
             time_now_ms() - lvp.cover_at >= LVP_DRAWN_MS);
 }
 
+static int lvp_hi_want(void) { return lvp.m.art > NP_ART || lvn_idle_mode() == LVN_IDLE_COVER; }
+
+/* Stock's cover source for this exact local track: 2 embedded or 3 folder, else 0. */
+static int lvp_hi_src(void *rec) {
+    int src = *(volatile int *)COVER_SRC;
+    const char *path;
+    if (!rec || lvp.radio || lvp.idle || lvp_server(rec)) return 0;
+    if (lvp.m.kind == LVN_MUSIC && qp_stream()) return 0;
+    if (src != COVER_SRC_EMBEDDED && src != COVER_SRC_FOLDER) return 0;
+    path = cc_str(rec, REC_PATH);
+    if (*path != '/' || strcmp((const char *)COVER_PARSED, path)) return 0;
+    return src;
+}
+
+static const char *lvp_hi_file(void *rec) {
+    int src = lvp_hi_src(rec);
+    return lvp.hi_st == LVP_HI_READY && lvp_hi_mine() && lvp.hi_track == lvp.track && src && src == lvp.hi_src &&
+                   access(LVP_HI_TMP, F_OK) == 0
+               ? LVP_HI_TMP
+               : (const char *)0;
+}
+
+static void lvp_hi_apply(void *rec) {
+    cc_picture_t pic = {0};
+    int want_sq = lvp.m.art > NP_ART && lvp.m.cover && lvp.tile == COVER_REAL &&
+                  (lvp.m.cover == lvp.art[0] || lvp.m.cover == lvp.art[1]);
+    unsigned fit = lvn_idle_mode() == LVN_IDLE_COVER ? LVU_W : 0;
+    unsigned *sq = want_sq ? (unsigned *)lvp.m.cover : (unsigned *)0;
+    if (!want_sq && !fit) {
+        if (lvp.fit) lvp_fit(pic);
+        lvp.need_fit = 1;
+        lvp.hi_st = LVP_HI_READY;
+        lvn_changed(1); /* (the page lets go of the fitted picture before it is freed) */
+        return;
+    }
+    if (!cc_decode_cover(lvp.win, "file://" LVP_HI_TMP, want_sq ? (unsigned)lvp.m.art : 0, sq, fit, &pic) ||
+        (!want_sq && !pic.pixels)) {
+        lvp_hi_unlink();
+        lvp.hi_st = LVP_HI_DONE;
+        return;
+    }
+    if (want_sq) {
+        lvp.need_fit = pic.w && !fit;
+        lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, sq, lvp.m.art * lvp.m.art));
+    }
+    if (fit) {
+        lvp.need_fit = 0;
+        if (pic.pixels) lvp_fit(pic);
+    } else if (lvp.fit) {
+        lvp_fit(pic);
+    }
+    lvp.hi_st = LVP_HI_READY;
+    lvn_changed(1);
+}
+
+/* Extract a 320 px cover from the track's own art on the shared worker when displaying above stock's 264 px size
+ * (Status Bar off at 280 px, or fullscreen Idle Cover at 320 px), then upgrade the shown artwork in place. */
+static void lvp_hi_poll(void *rec) {
+    unsigned now = time_now_ms();
+    int src;
+    const char *track;
+    if (!lvp.on || lvp.radio || lvp.idle || lvp.cover_of != lvp.track) return;
+    if (lvp.hi_track && lvp.hi_track != lvp.track) lvp_hi_drop();
+    src = lvp_hi_src(rec);
+    if (lvp.hi_st == LVP_HI_READY) {
+        if (src != lvp.hi_src || !lvp_hi_mine()) lvp_hi_drop();
+        return;
+    }
+    if (lvp.hi_st == LVP_HI_DONE || lvp.hi_st == LVP_HI_LATE) {
+        if (src && src != lvp.hi_src) lvp_hi_drop();
+        return;
+    }
+    if (lvp.hi_st == LVP_HI_RUN) {
+        if (!src || src != lvp.hi_src) {
+            lvp_hi_drop();
+            return;
+        }
+        if (cc_build_done() >= 1) {
+            int late = cc_build_stalled(); /* (given up on, which reads as finished) */
+            cc_build_stop();
+            lvp.hi_worker = 0;
+            if (access(LVP_HI_TMP, F_OK) == 0)
+                lvp_hi_apply(rec);
+            else
+                lvp.hi_st = late ? LVP_HI_LATE : LVP_HI_DONE;
+            return;
+        }
+        if ((int)(now - lvp.hi_at) >= LVP_HI_RUN_MS) {
+            lvp_hi_drop();
+            lvp.hi_track = lvp.track, lvp.hi_src = src, lvp.hi_st = LVP_HI_LATE;
+        }
+        return;
+    }
+    if (!lvp_hi_want() || !src || !lvp.m.cover || lvp.cover_of != lvp.track || lvp.tile != COVER_REAL) return;
+    track = cc_str(rec, REC_PATH);
+    if (access(track, F_OK)) return;
+    if (!lvp.hi_track) lvp.hi_track = lvp.track, lvp.hi_at = now | 1;
+    if (cc_build_busy()) {
+        if ((int)(now - lvp.hi_at) >= LVP_HI_TRY_MS) lvp.hi_src = src, lvp.hi_st = LVP_HI_LATE;
+        return;
+    }
+    if (!cc_build_open(1, CC_MISSING)) {
+        if ((int)(now - lvp.hi_at) >= LVP_HI_TRY_MS) lvp.hi_src = src, lvp.hi_st = LVP_HI_LATE;
+        return;
+    }
+    lvp_hi_unlink();
+    if (!++lvp_hi_owner) ++lvp_hi_owner;
+    lvp.hi_own = lvp_hi_owner;
+    if (cc_build_add_aspect(track, LVP_HI_TMP, LVU_W, src) != 1 || !cc_build_start()) {
+        cc_build_stop();
+        lvp.hi_src = src, lvp.hi_st = LVP_HI_LATE;
+        return;
+    }
+    lvp.hi_worker = 1, lvp.hi_src = src, lvp.hi_at = now | 1, lvp.hi_st = LVP_HI_RUN;
+}
+
 /* The cover of the playing track, once stock has written it (not the last track's). */
 static int lvp_cover(void *rec) {
     cc_picture_t pic = {0};
     char url[NP_COVER_URL];
-    int busy = 0, k, side = lvp.m.art;
+    int busy = 0, k, side = lvp.m.art, same_file;
     int remote = lvp_server(rec);
     /* Until then a tile (or another file) only stands in for it. Asked before the file is looked for: it may land in between. */
     int done = lvp.cover_of == lvp.track || np_cover_ready(rec) ||
                (!remote && (int)(time_now_ms() - lvp.since) >= LVP_STALE_MS);
     const char *server = remote ? sba_now_cover(rec) : (const char *)0;
     const char *path = server ? server : np_cover_resolve(&busy, (const char *)0);
-    unsigned sig, fit, t, *to, now = time_now_ms();
+    const char *hi = !server ? lvp_hi_file(rec) : (const char *)0;
+    unsigned sig, fkey = 0, fit, t, *to, now = time_now_ms();
     if (busy) lvp.saw = 1;
     if (busy) return 0;
     if (!server && (path && !remote && (lvp.m.kind != LVN_MUSIC || !qp_stream())
@@ -359,11 +507,27 @@ static int lvp_cover(void *rec) {
         return 0; /* (the last track's still) */
     sig = path ? np_cover_sig(path, server ? 0 : *(volatile int *)COVER_SRC) : 1;
     if (!sig) return 1;
-    if (sig == lvp.sig && !cover_place_stale(lvp.tile)) {
+    same_file = sig == lvp.sig;
+    if (!same_file && path && lvp.m.cover && lvp.tile == COVER_REAL && lvp.fkey) {
+        fkey = np_file_key(path);
+        same_file = fkey != 0 && fkey == lvp.fkey;
+    }
+    if (same_file && !cover_place_stale(lvp.tile)) {
+        if (sig != lvp.sig) {
+            int src = lvp_hi_src(rec);
+            lvp.sig = sig;
+            if (lvp.hi_st == LVP_HI_READY || lvp.hi_st == LVP_HI_DONE) {
+                if (src && (lvp.hi_src == src || !lvp.hi_src))
+                    lvp.hi_track = lvp.track, lvp.hi_src = src;
+                else
+                    lvp_hi_drop();
+            }
+            hi = !server ? lvp_hi_file(rec) : (const char *)0;
+        }
         lvp_cover_known(done);
-        if (path && lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER) {
+        if ((hi || path) && lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER) {
             lvp.need_fit = 0;
-            snprintf(url, sizeof url, "file://%s", path);
+            snprintf(url, sizeof url, "file://%s", hi ? hi : path);
             if (cc_decode_cover(lvp.win, url, 0, (unsigned *)0, LVU_W, &pic) && pic.pixels) {
                 lvp_fit(pic);
                 lvn_changed(1);
@@ -371,19 +535,22 @@ static int lvp_cover(void *rec) {
         }
         return 1;
     }
+    if (lvp.sig) lvp_hi_drop(), hi = (const char *)0;
     k = lvp.art[0] && lvp.m.cover == lvp.art[0]; /* (not the one on the screen) */
     if (!lvp.art[k]) lvp.art[k] = calloc(NP_ART_TALL * NP_ART_TALL, 4);
     to = lvp.art[k];
     if (!to) return 0;
     lvp.sig = sig, lvp.tile = COVER_REAL;
     t = lvh_us();
-    if (path) snprintf(url, sizeof url, "file://%s", path);
+    if (hi || path) snprintf(url, sizeof url, "file://%s", hi ? hi : path);
     fit = lvn_idle_mode() == LVN_IDLE_COVER ? LVU_W : 0;
-    if (path && cc_decode_cover(lvp.win, url, (unsigned)side, to, fit, &pic))
+    if ((hi || path) && cc_decode_cover(lvp.win, url, (unsigned)side, to, fit, &pic)) {
+        lvp.fkey = path ? (fkey ? fkey : np_file_key(path)) : 0;
         lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, to, side * side));
-    else {
+    } else {
         cc_decode(lvp.win, GRID_PLACEHOLDER, 0, (unsigned)side, 1, to);
         lvp.tile = cover_place_kind();
+        lvp.fkey = 0;
         lvp_colour(NP_NEUTRAL);
     }
     t = lvh_us() - t;
@@ -497,6 +664,7 @@ static void lvp_look(void) {
         lvn_changed(1);
     if (lvp_relight_small()) lvn_changed(1);
     if (!wait) lvp_cover(rec);
+    if (!wait) lvp_hi_poll(rec);
     if (!wait && lvp_info(info ? rec : (void *)0, 0)) lvn_changed(0);
     if (!wait && lvp.m.kind == LVN_MUSIC && lvly_look(&lvp.m.ly, 0)) lvn_changed(1);
 }
@@ -648,6 +816,7 @@ static int lvp_go(lvp_start_t start, int at, int how) {
 /* Opening, a tick, closing. */
 void lvp_drop(void) {
     if (!lvp.on) return;
+    lvp_hi_drop();
     lvn_idle_set(LVN_IDLE_OFF);
     lvh_bar_over(0, 0);
     m1_bar_over(lvp.win, (m1_bar_paint_t)0);
@@ -762,6 +931,7 @@ void lvp_sleep(int overlay) {
         lvp_drop();
         return;
     }
+    lvp_hi_stop_run();
     lvn_idle_set(LVN_IDLE_OFF);
     lvp.wake_side = lvn_side();
     lvp.wake_full = lvn_full();
@@ -929,9 +1099,12 @@ static void lvp_idle(unsigned now) {
         lvp.idle_at = now;
         vupage_open_idle();
     }
-    if (lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER) {
+    if (lvn_idle_mode() == LVN_IDLE_COVER) {
         void *rec = cc_playing();
-        if (rec && !lvp.expect && lvp_key(rec) == lvp.track) lvp_cover(rec);
+        if (rec && !lvp.expect && lvp_key(rec) == lvp.track) {
+            if (lvp.need_fit) lvp_cover(rec);
+            lvp_hi_poll(rec);
+        }
     }
 }
 
@@ -975,7 +1148,7 @@ int lvp_work(void) {
     }
     if (lvk_work()) return 1;
     if ((int)(now - lvp.next) < 0) return 0;
-    lvp.next = now + ((int)(lvp.soon - now) > 0 ? LVP_SOON_MS : LVP_LOOK_MS);
+    lvp.next = now + ((int)(lvp.soon - now) > 0 || lvp.hi_st == LVP_HI_RUN ? LVP_SOON_MS : LVP_LOOK_MS);
     if (lvp.radio)
         lvp_radio_look(0);
     else {
@@ -1000,6 +1173,7 @@ int lvp_front(void) {
     void *rec;
     if (!lvp.on) return 0;
     lvp.shown = 0; /* (the window in front took it off) */
+    if (lvp.hi_st != LVP_HI_RUN) lvp_hi_stop_run(); /* (a job goes on with the screen off, and may be done by now) */
     lvp.shrink = np_shrink_setting();
     lvp_shape();
     lvp.next = lvp.idle_at = time_now_ms();
@@ -1033,10 +1207,11 @@ int lvp_front(void) {
             lvp_key(rec) != lvp.track) { /* another track since: the first frame has it, and stock its cover */
             lvp_track(rec), lvp.saw = 1;
             if (!lvp_cover(rec)) {
+                lvp_hi_drop();
                 lvp.lent[0] = 0;
                 lvp_first(rec);
                 lvp.m.cover = (const unsigned *)0;
-                lvp.sig = 0;
+                lvp.sig = 0, lvp.fkey = 0;
                 lvp.snap_cover = 1;
             }
         } else if (!lvp.expect && !lvp.tags)

@@ -35,6 +35,12 @@ Both hooks resume stock through PIC-prologue trampolines.
 - **Cover:** the small cover stays until stock has written the track's cover file (`np_cover_file`). Until
   `savecover_path` names this track (`np_cover_parsed`) that file is the last track's; after `LVP_STALE_MS` it is
   taken anyway, and `LVP_NONE_MS` decides "no cover". `np_cover_file` handles server, `/tmp` and audiobook covers.
+- **Sharper cover:** where the page shows a local cover larger than stock's file (Status Bar off, Idle Display's Album
+  Cover), `lvp_hi_poll` extracts one as wide as the screen from the track's own source (`LVP_HI_TMP`) on the shared
+  [worker](covercache.md) and swaps it in place. Tracks with the same cover share it, or share that the source has
+  none; a track that did not get the worker in time, or whose extraction hung, keeps stock's, and the next asks
+  again. So a page that opens Now Playing lets go of the worker first. Of players over each other the last to extract
+  has the file (`lvp_hi_owner`); the one below extracts again when it is back.
 - A new picture slides in (the other way after Previous) once it is decoded, not at the title change. The same
   pixels move nothing, so an album's next track is still. Nothing moves beside the lyrics or behind another window.
 - **Ground:** the cover blurred over the whole screen (`lvamb.c`), toned by theme so text and controls stay at 4.5:1

@@ -324,6 +324,24 @@ static void cc_fit(const unsigned char *data, unsigned w, unsigned h, unsigned s
     pic->h = (h * size + long_side / 2) / long_side;
     if (!pic->w) pic->w = 1;
     if (!pic->h) pic->h = 1;
+    if (w == pic->w && h == pic->h && !at[0] && at[1] == 1 && at[2] == 2 && at[3] == 3) {
+        unsigned *out = calloc(w * h, 4);
+        if (!out) return;
+        pic->pixels = out;
+        for (y = 0; y < h; ++y, data += stride) {
+            const unsigned *px = (const unsigned *)data, *end = px + w;
+            for (; px < end; ++px, ++out) {
+                unsigned r = 0, g = 0, b = 0;
+                if (*px >> 24 == 255)
+                    *out = *px;
+                else {
+                    over_black((const unsigned char *)px, 0, 1, 2, 3, &r, &g, &b);
+                    *out = 0xff000000u | r | g << 8 | b << 16;
+                }
+            }
+        }
+        return;
+    }
     if (!ar_init(&a, w, h, pic->w, pic->h)) return;
     pic->pixels = calloc(pic->w * pic->h, 4);
     if (!pic->pixels) return;
@@ -354,7 +372,7 @@ static int cc_read(void *w, const char *url, int unload, unsigned size, int box,
             (box == 2 ? cc_box_top
              : box    ? cc_box
                       : cc_sample)(data, iw, ih, stride, box == 3 ? mask : at[format], size, out);
-        if (pic && iw != ih) {
+        if (pic && (iw != ih || iw > size)) {
             pic->w = iw, pic->h = ih;
             if (fit && fit <= AR_MAX) cc_fit(data, iw, ih, stride, at[format], fit, pic);
         }
@@ -1247,10 +1265,11 @@ typedef struct {
         sec; /* CC_DURATIONS: the file's size when queued, and its measured seconds (written by the worker before done advances). An artist photo job (patch/artistphoto.c; key the artist key): sec 1, size 1 = check it again even if it has a result */
 } job_t;
 
-/* The one transient extraction a set may hold instead of cache jobs (cc_build_add_file): where it writes and how big. Set before the worker starts, read only by it. */
+/* The one transient extraction a set may hold instead of cache jobs (cc_build_add_file / cc_build_add_aspect): where it writes and how big. Set before the worker starts, read only by it. */
 static struct {
     char dst[80];
     unsigned px;
+    int aspect, only; /* aspect: pv_cover_aspect, never stock's resize; only: 0 both, 1 embedded, 2 folder */
 } xf __attribute__((section(".scratch")));
 
 static struct {
@@ -1462,7 +1481,7 @@ static int art_lock(int phase, const char *track) {
 
 /* The embedded picture, as toolsGetAlbumCover finds it (taglib_album_picture: 2 a JPEG, 1 a PNG, saved to TAG_TMP, moved to TAG_COPY under the lock), shrunk by pv_cover. No picture, or
  * one pv_cover refuses (PV_REFUSED): 0, and stock's call is not made (it would ask taglib the same, or decode it). */
-static int art_embedded(const char *track, const char *dst, unsigned px) {
+static int art_embedded(const char *track, const char *dst, unsigned px, int aspect) {
     int kind, r = 0;
     if (!art_lock(PH_EMB_TAGS, track)) return 0;
     kind = taglib_album_picture(track, (char *)dst, TAG_LIMIT_A, TAG_LIMIT_B);
@@ -1471,8 +1490,9 @@ static int art_embedded(const char *track, const char *dst, unsigned px) {
     pthread_mutex_unlock((void *)PARSE_COVER_MUTEX);
     if (kind != 1 && kind != 2) return 0;
     at(PH_EMB_SHRINK, "embedded", 0, 0, kind == 2 ? 1 : 2, 0); /* (the picture is not opened again to say more) */
-    if (!access(TAG_COPY, 4)) r = pv_cover(TAG_COPY, dst, px);
+    if (!access(TAG_COPY, 4)) r = aspect ? pv_cover_aspect(TAG_COPY, dst, px) : pv_cover(TAG_COPY, dst, px);
     unlink(TAG_COPY);
+    if (aspect) return r == 1; /* (stock's resize would stretch an exact-size picture) */
     if (r != 0 && r != -1) return r == 1; /* done, or refused */
     if (!art_lock(PH_EMB_STOCK, track)) return 0;
     r = toolsGetAlbumCover(track, dst, px, px) == 1;
@@ -1497,7 +1517,7 @@ static int fl_ext(const char *name) { /* the last extension is .jpg, .png or .jp
  * folder.jpeg, cover.png, cover.jpg, cover.jpeg, <track>.png, <track>.jpg, <track>.jpeg in that order the file of that name (any case) moves to the front, so the order tried is the
  * reverse of that list for the files that exist (<track>.jpeg first, folder.png last of them), then the others as listed. The first whose header is a picture within stock's
  * file size limit goes to pv_cover. 1 when the cover was made; any other outcome is stock's own call (which does the same walk again and handles what is left). */
-static int art_folder(const char *track, const char *dst, unsigned px) {
+static int art_folder(const char *track, const char *dst, unsigned px, int aspect) {
     static const char *const pri[6] = {"folder.png", "folder.jpg", "folder.jpeg",
                                        "cover.png",  "cover.jpg",  "cover.jpeg"};
     static const char *const ext[3] = {".png", ".jpg", ".jpeg"};
@@ -1548,12 +1568,13 @@ static int art_folder(const char *track, const char *dst, unsigned px) {
                 !(kind == 2 && size > 0 && size <= FL_STOCK_PNG))
                 continue;
             at(PH_FOLDER_SHRINK, path, w, h, (unsigned)kind, sof);
-            r = pv_cover(path, dst, px), done = 1;
+            r = aspect ? pv_cover_aspect(path, dst, px) : pv_cover(path, dst, px), done = 1;
         }
     free(names);
     if (r == 1) return 1;
     if (r == PV_REFUSED) return 0; /* no art, as for an embedded one */
 stock:
+    if (aspect) return 0;
     if (!art_lock(PH_FOLDER_STOCK, track)) return 0;
     r = toolsGetExternCover(track, dst, px, px) == 1;
     pthread_mutex_unlock((void *)PARSE_COVER_MUTEX);
@@ -1561,18 +1582,21 @@ stock:
 }
 
 /* The album's art at px x px into dst: the embedded picture, else the folder's. Takes the lock itself, around the stock calls only. */
-static int art_make(const char *track, const char *dst, unsigned px) {
-    return art_embedded(track, dst, px) || (!cb.cancelled && art_folder(track, dst, px));
+static int art_make(const char *track, const char *dst, unsigned px, int aspect, int only) {
+    if (only)
+        return only == 1 ? art_embedded(track, dst, px, aspect)
+                         : art_folder(track, dst, px, aspect); /* (the other source is never a substitute) */
+    return art_embedded(track, dst, px, aspect) || (!cb.cancelled && art_folder(track, dst, px, aspect));
 }
 
-/* A transient extraction (the Pod's cover pane, docs/modules/ipod.md): the album's art, fitted inside px x px by art_make (never upscaled), into xf.dst through
+/* A transient extraction (the Pod's cover pane, Now Playing's 320 px art): the album's art, fitted inside px x px by art_make (never upscaled), into xf.dst through
  * dst.tmp and a rename. A picture whose longer side is under px (a small source) is not kept, and nothing else is written: no cache file, no marker. */
 static void build_file(const job_t *j) {
     char tmp[96];
     int ok;
     snprintf(tmp, sizeof tmp, "%s.tmp", xf.dst);
     if (access(j->track, F_OK)) return;
-    ok = art_make(j->track, tmp, xf.px);
+    ok = art_make(j->track, tmp, xf.px, xf.aspect, xf.only);
     if (cb.cancelled) { /* the pane has gone (and removed xf.dst): publish nothing */
         unlink(tmp);
         return;
@@ -1698,7 +1722,7 @@ static void build_art(const job_t *j) {
     cb.cur = j->key, cb.began = 0, ++cb.seq;
     cb.phase = PH_NONE, cb.img.path[0] = 0, cb.img.w = cb.img.h = cb.img.kind = cb.img.sof = 0;
     pthread_mutex_unlock(cb_mutex);
-    ok = art_make(j->track, tmp, ART_SIZE);
+    ok = art_make(j->track, tmp, ART_SIZE, 0, 0);
     pthread_mutex_lock(cb_mutex);
     cb.cur = 0;
     pthread_mutex_unlock(cb_mutex);
@@ -1863,7 +1887,7 @@ int cc_build_dur(int i, unsigned *key, unsigned *size, unsigned *sec) {
     return 1;
 }
 
-int cc_build_add_file(const char *track, const char *dst, unsigned px) {
+static int build_add_file(const char *track, const char *dst, unsigned px, int aspect, int only) {
     unsigned n;
     job_t *j;
     if (!cb.jobs || cb.running || cb.total || !track || !*track || !dst || !*dst || !px) return 0;
@@ -1875,8 +1899,17 @@ int cc_build_add_file(const char *track, const char *dst, unsigned px) {
         xf.dst[n] = dst[n]; /* (a path that does not fit is cut: the callers' is short) */
     xf.dst[n] = 0;
     xf.px = px;
+    xf.aspect = aspect;
+    xf.only = only;
     cb.total = 1;
     return 1;
+}
+
+int cc_build_add_file(const char *track, const char *dst, unsigned px) { return build_add_file(track, dst, px, 0, 0); }
+
+int cc_build_add_aspect(const char *track, const char *dst, unsigned px, int source) {
+    if (source != COVER_SRC_EMBEDDED && source != COVER_SRC_FOLDER) return 0;
+    return build_add_file(track, dst, px, 1, source == COVER_SRC_EMBEDDED ? 1 : 2);
 }
 
 void cc_build_stop(void) {

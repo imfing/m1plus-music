@@ -16,7 +16,9 @@ The shared album-cover thumbnail cache and the one worker that builds it. No hoo
   ([homecover](homecover.md)) or deleting the folder from a computer clears it.
 - Stock's `/mnt/mmc/.downpic` is keyed by an MD5 we cannot reproduce and holds 90 px images, so it is never read.
 - One size only. The [Pod](ipod.md)'s larger pane uses `demo`'s full-size file for the playing track and a
-  transient extraction to `/tmp` (`cc_build_add_file`: no cache file, no marker).
+  transient extraction to `/tmp` (`cc_build_add_file`: no cache file, no marker). [Now Playing](lvgl-player.md)'s
+  is `cc_build_add_aspect`: only the source stock chose, and no stock fallback, which stretches a picture whose longer
+  side is exactly the size asked for.
 - A song whose own key has no file takes the library album's of that name (`cc_page_cover`; misses are
   remembered for the last `CC_RECENT_ALBUMS` names, and the files are checked again each time).
 

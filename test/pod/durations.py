@@ -705,6 +705,22 @@ def playlist_tests(ctx):
     expect(build_state(m)['orphan'] == 1 and 'pthread_join' not in m.names(),
            'playlist closed mid-measurement cancels and orphans worker without joining')
 
+    # 5b. A song tapped mid-measurement: Now Playing gets the worker, and the measurement goes on once it is closed
+    m = pl_machine(secs=pl_secs)
+    before = build_state(m)
+    m.tap_row(1, head=O['PH_TOP']); m.settle()
+    s = build_state(m)
+    expect(before['running'] == 1 and m.call(PSYMS['lvp_on'], count=1000) == 1 and s['running'] == 0 and s['orphan'] == 1,
+           f'a song tapped while the playlist is measured lets go of the worker ({before}, {s})')
+    m.call(PSYMS['cc_worker'], count=400000000)
+    m.tap_at(160, 20)
+    for _ in range(300):
+        if not m.call(PSYMS['lvp_on'], count=1000): break
+        m.tick()
+    stand(m); work(m)
+    expect(m.call(PSYMS['lvp_on'], count=1000) == 0 and pl_foot(m) == '4 tracks, 23 minutes', f'and the length comes after Now Playing is closed ({pl_foot(m)!r})')
+    m.destroy()
+
     # 6. Regression (P1): 256-song unmeasured playlist queues CC_DURATIONS in batches (<= 64 file opens per tick)
     m = L.LVG(n=4)
     big_n = 256

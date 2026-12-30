@@ -543,6 +543,12 @@ static void lsg_dur_stop(void) {
     lsg_sync_nobuild();
 }
 
+/* The covers' job set and the lengths': Now Playing and the album page need the worker, and under them neither is polled. */
+static void lsg_worker_stop(void) {
+    lvs_build_stop(&lsg.art);
+    lsg_dur_stop();
+}
+
 static void lsg_set_foot(void) {
     lsg.foot[0] = 0;
     if (lsg.rv || lsg.adding || lsg.finding || !lsg.count || lsg.part) return;
@@ -601,8 +607,7 @@ static void lsg_find_enter(void) {
         lsg_refresh(1);
         if (!lsg.count) return;
     }
-    lvs_build_stop(&lsg.art);
-    lsg_dur_stop();
+    lsg_worker_stop();
     if (lsg.count > lsg.fcap) {
         unsigned *g = calloc(lsg.count, sizeof *g);
         if (!g) {
@@ -867,6 +872,7 @@ static void lsg_play(int at, int how) {
         r = (void *)0; /* (Now Playing opens on the queue's own record) */
     } else if (r)
         cc_page_cover(&lsg.covers, lsg.albums, cc_album_key(r), cc_str(r, REC_ALBUM), url);
+    lsg_worker_stop();
     lvp_lend(url);
     if (!lvp_play(lsg.win, r, at, lsg_start, raw, how)) lsg_start(raw, how, pod_start_player);
 }
@@ -1328,6 +1334,7 @@ static void lsg_remove(void *rec) {
 /* The sheet of the album held (a row of it was taken, the sheet has closed). */
 static void lsg_album_act(int i, int act) {
     void *r = lsg_album(i);
+    if (r && (act == RMA_PLAY || act == RMA_SHUFFLE)) lsg_worker_stop(); /* (Now Playing needs the worker) */
     if (r) pins_album_act(cc_str(r, REC_ALBUM), cc_album_key(r), cc_str(r, REC_PATH), act);
 }
 
@@ -1358,7 +1365,7 @@ static void lsg_open_item(int i) {
     }
     r = lsg_album(i);
     if (r) {
-        lvs_build_stop(&lsg.art); /* (the album may need the worker) */
+        lsg_worker_stop(); /* (the album may need the worker) */
         memset((void *)CLASSINFO, 0, CLASSINFO_SIZE); /* as loadAlbumList leaves it */
         if (lsg_sorts()) na_note_albums(lsg.valb, lsg.v.order, (unsigned)lsg.m.count, 0, (void *)0);
         if (!lvs_album(lsg.win, CLASS_ALBUMS, r, i)) {
@@ -1371,8 +1378,7 @@ static void lsg_open_item(int i) {
 }
 
 static void lsg_search(void) {
-    lvs_build_stop(&lsg.art);
-    lsg_dur_stop();
+    lsg_worker_stop();
     lsg.dirty = 1; /* (its queries replace the stock list) */
     if (lsg.s.src)
         search_open_src_in(lsg.s.src, SEARCH_SONGS);
@@ -1396,6 +1402,7 @@ static void lsg_back(void) {
 static void lsg_act(int what, int arg) {
     switch (what) {
     case LVL_PLAYER:
+        lsg_worker_stop();
         lvs_player(lsg.win, lsg_playing());
         break;
     case LVL_MORE:
@@ -1457,6 +1464,7 @@ static void lsg_act(int what, int arg) {
         if (arg == 0)
             lsg_play(0, SO_IN_ORDER);
         else if (lsg_lib()) {
+            lsg_worker_stop();
             shuffle_play(0);
             if (!lsg_valid()) {
                 void *cur = *(void **)PDEQ_SHOWLIST;
@@ -1724,8 +1732,7 @@ static lvh_park_mode lsg_park(void) {
 
 static void lsg_suspend(void) {
     rowmenu_close(lvt_sheet(lsg.win));
-    lvs_build_stop(&lsg.art);
-    lsg_dur_stop();
+    lsg_worker_stop();
     if (lsg.lheld) dur_release(), lsg.lheld = 0;
     lsg.off = lvl_off();
     if (lsg.finding) {

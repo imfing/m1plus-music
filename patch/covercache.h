@@ -92,7 +92,7 @@ int fo_album_of(const char *path, int dir, char *out, unsigned n);
 /* box 0 nearest sampling, 1 the area average of the centred square, 2 the same square cut as an artist picture is (pv_square: landscape centred, portrait a third of the extra height from the top),
  * 3 the area average of the alpha alone, as a grey (a white glyph's coverage whatever colour Light Mode or the accent gave it). */
 int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsigned *out);
-/* Now Playing: also report non-square art. With fit > 0, return the whole picture inside fit x fit
+/* Now Playing: also report non-square art or art larger than size. With fit > 0, return the whole picture inside fit x fit
  * (caller frees pixels). A NULL square skips the centre crop on entry to Idle Display. */
 typedef struct {
     unsigned *pixels, w, h;
@@ -222,6 +222,9 @@ int cc_build_add_file(
     const char *track, const char *dst,
     unsigned
         px); /* a transient job instead: the album's art fitted inside px x px (never upscaled; kept only when its longer side is px) into the file dst through dst.tmp, no cache file, no marker (the Pod's cover pane, docs/modules/ipod.md) */
+int cc_build_add_aspect(
+    const char *track, const char *dst, unsigned px,
+    int source); /* cc_build_add_file for Now Playing's 320 px art, from stock's cover source only (2 embedded, 3 folder; any other: 0, nothing added; the other source is never a substitute): a picture whose longer side is exactly px keeps its aspect ratio and stock's resize is never the fallback */
 int cc_build_start(
     void); /* 1: the worker runs. 0: nothing to build, card full (MIN_FREE_MB), or no thread: the set is freed */
 int cc_build_done(void); /* albums finished so far (advances as files appear) */

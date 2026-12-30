@@ -560,8 +560,14 @@ static void lvb_pick(int id) {
         lvb_view(id == LVB_LIST);
     else if (id < VS_SORTS)
         lvb_sorted(id);
-    else if ((r = lvb_real(lvb.held)) != 0)
-        pins_album_act(cc_str(r, REC_ALBUM), lvb_key(lvb.held, r), cc_str(r, REC_PATH), id - LVB_ROW);
+    else if ((r = lvb_real(lvb.held)) != 0) {
+        int act = id - LVB_ROW;
+        if (act == RMA_PLAY || act == RMA_SHUFFLE) { /* (Now Playing needs the worker) */
+            lvs_build_stop(&lvb.art);
+            lvb_look_stop();
+        }
+        pins_album_act(cc_str(r, REC_ALBUM), lvb_key(lvb.held, r), cc_str(r, REC_PATH), act);
+    }
 }
 
 /* As lvp_start_t: the artist's songs, asked for now. */
@@ -595,6 +601,7 @@ static int lvb_start(int at, int how, void (*open)(void *queue, int idx, int cls
 static void lvb_pill(int i) {
     int how = i ? SO_SHUFFLE : SO_IN_ORDER;
     if (!lvb.artist || !lvb.m.count) return;
+    lvs_build_stop(&lvb.art);
     lvb_look_stop();
     if (!lvp_play(lvb.win, (void *)0, -1, lvb_start, 0, how)) lvb_start(0, how, pod_start_player);
 }
@@ -632,6 +639,8 @@ static void lvb_act(int what, int arg) {
         lvb_pill(arg);
         break;
     case LVL_PLAYER:
+        lvs_build_stop(&lvb.art);
+        lvb_look_stop();
         lvs_player(lvb.win, lvb_playing());
         break;
     case LVL_MORE:

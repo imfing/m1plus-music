@@ -320,6 +320,10 @@ static void lvt_worker(void) {
     lvt.lengths = 1;
 }
 
+void lvt_worker_poll(void) {
+    if (lvt.on && lvt.job != LVT_IDLE) lvt_worker();
+}
+
 /* The status bar follows the page's colour as it opens. */
 static void lvt_bar(int level) { lvh_bar(lvh_mix(lvh_paper(), lvt.m.top, (unsigned)level)); }
 
@@ -699,7 +703,11 @@ static int lvo_work(void) {
         lvh_back();
         return 1;
     }
-    return lvp_on() ? lvp_work() : lvt_work();
+    if (lvp_on()) {
+        lvt_worker_poll();
+        return lvp_work();
+    }
+    return lvt_work();
 }
 
 static void lvo_front(void) {

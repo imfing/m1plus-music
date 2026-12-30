@@ -104,6 +104,7 @@ const lvd_model *lvt_load(void *win, unsigned cls,
                           void *row); /* row: not of the stock list; NULL: not an album it can show */
 void lvt_act(int what, int arg); /* LVD_* */
 int lvt_work(void), lvt_front(void);
+void lvt_worker_poll(void); /* reap a finished album worker job while Now Playing stands over the album page */
 int lvt_menu(void); /* a row menu of the page is open */
 void lvt_pick(int row); /* LVM_ROW */
 /* For Now Playing over it. */
