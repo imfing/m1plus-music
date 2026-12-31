@@ -9,6 +9,7 @@
 #include "home.h"
 #include "i18n.h"
 #include "fnv.h"
+#include "m1job.h"
 #include "net.h"
 #include "sbnet.h"
 #include "radio.h"
@@ -203,7 +204,7 @@ static struct {
     volatile int dlq_dirty; /* dlq.idx is behind the queue (td_dlq_save) */
     tdn_part_t dl_part;
     td_dl_q_t *dl_paused; /* under td.lock: only this waiting slot can discard the worker's partial file */
-    volatile int dl_abort; /* stop the transfer; whether it was cancelled is what its queue slot says */
+    m1_cancel_t dl_stop; /* stop the transfer; whether it was cancelled is what its queue slot says */
     volatile int dl_failed; /* for the next td_awake_tick's toast */
     int dl_tries; /* the worker's: failures of the waiting download since it last got further, and how far that was */
     long long dl_tried_at;
@@ -252,7 +253,8 @@ static struct {
     unsigned ly_lru;
     volatile unsigned ly_gen;
     /* Background audio cache & next-track prefetch */
-    volatile int cache_abort;
+    m1_cancel_t cache_stop; /* a request goes first: ends the prefetch that runs, not one that waits */
+    m1_cancel_t cache_drop; /* not wanted any more: ends every prefetch asked for before, also one that waits */
     int acache_ready, c_q;
     unsigned *acache_set;
     int acache_n, acache_cap;
@@ -330,8 +332,10 @@ static void td_sched_cache(const char *track_id);
 static void td_ucache_drop(const char *id);
 static void td_ucache_put(const char *id, int quality, const char *url, const td_stream_info_t *info);
 static void td_save_conf_from_worker(const td_conf_t *c, int signed_in);
-static void td_run_cache(td_conf_t *c, sbn_sink_t *sink, const char *cur_id, int q, const char *next_id);
+static void td_run_cache(td_conf_t *c, sbn_sink_t *sink, const td_slot_t *s);
 static void td_run_dl(td_conf_t *c, sbn_sink_t *sink);
+static int td_prio(int job);
+static int td_job_waiting(int job);
 static void td_run_lyrics(td_conf_t *c, sbn_sink_t *sink, const char *id);
 static int td_enqueue(int job, int stat_kind, const char *stat_key, const char *id, int arg, const char *term);
 static void td_awake_arm(void);
@@ -602,7 +606,7 @@ int tda_cache_clear(void) {
     void *d;
     char *ent, full[160];
     int removed = 0;
-    td.cache_abort = 1;
+    m1_cancel_bump(&td.cache_drop);
     td_lock();
     free(td.acache_set);
     td.acache_set = (unsigned *)0, td.acache_n = td.acache_cap = 0;
@@ -700,7 +704,7 @@ static td_dash_t *td_dl_dash_take(const char *tid) {
  * TD_Q_HIRES, falling back to BTS LOSSLESS. Returns 1 ok, 0 aborted, -1 an error that may pass, -2 refused by TIDAL;
  * writes final filename to fname_out. */
 static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, int q, const char *dir, char *fname_out,
-                               unsigned fname_cap, volatile int *abort_flag, tdn_prog_fn prog, void *prog_user,
+                               unsigned fname_cap, const m1_ctok_t *cancel, tdn_prog_fn prog, void *prog_user,
                                tdn_part_t *part) {
     char url[TD_URL], path[160];
     td_stream_info_t info;
@@ -708,7 +712,7 @@ static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, 
     int refreshed = 0, r;
     if (fname_out && fname_cap) fname_out[0] = 0;
     if (!tid || !tid[0] || !dir) return -1;
-    if (abort_flag && *abort_flag) return 0;
+    if (m1_ctok_cancelled(cancel)) return 0;
     memset(&info, 0, sizeof info);
     if (q == TD_Q_HIRES) {
         td_dash_t *dash = part ? td_dl_dash_take(tid) : (td_dash_t *)0;
@@ -717,12 +721,12 @@ static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, 
             if (known)
                 r = 2;
             else
-                r = tdn_playback_hires(c, tid, sink, url, sizeof url, dash, &info, &refreshed);
+                r = tdn_playback_hires(c, tid, sink, url, sizeof url, dash, &info, &refreshed, cancel);
             if (refreshed) td_save_conf_from_worker(c, 1);
             if (r == 2) {
                 if (!known) td.dl_dash_when = part ? (unsigned)time_now_ms() : td.dl_dash_when;
                 snprintf(path, sizeof path, "%s/%s_q%d.flac", dir, tid, q);
-                r = tdn_download_dash_flac(dash, path, dir, abort_flag, prog, prog_user, part);
+                r = tdn_download_dash_flac(dash, path, dir, cancel, prog, prog_user, part);
                 if (part && r == 0)
                     td.dl_dash = dash, td_str_copy(td.dl_dash_id, sizeof td.dl_dash_id, tid);
                 else
@@ -738,40 +742,42 @@ static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, 
                 td_ucache_put(tid, q, url, &info);
                 ext = !strcmp(info.codec, "AAC") ? "m4a" : "flac";
                 snprintf(path, sizeof path, "%s/%s_q%d.%s", dir, tid, q, ext);
-                r = tdn_download_audio_prog(url, path, dir, abort_flag, prog, prog_user, part);
+                r = tdn_download_audio_prog(url, path, dir, cancel, prog, prog_user, part);
                 if (r < 0) td_ucache_drop(tid);
                 if (r == 1 && fname_out && fname_cap) snprintf(fname_out, fname_cap, "%s_q%d.%s", tid, q, ext);
                 return r;
             }
         }
     }
+    if (m1_ctok_cancelled(cancel)) return 0; /* (the Hi-Res request may have taken its whole time-out) */
     if (!td_ucache_find(tid, q, url, sizeof url)) {
-        r = tdn_playback_info(c, tid, q, sink, url, sizeof url, &info, &refreshed);
+        r = tdn_playback_info(c, tid, q, sink, url, sizeof url, &info, &refreshed, cancel);
         if (refreshed) td_save_conf_from_worker(c, 1);
         if (r == TD_NOTFOUND) return -2;
-        if (r != TD_OK || !url[0]) return -1;
+        if (r != TD_OK || !url[0]) return m1_ctok_cancelled(cancel) ? 0 : -1;
         td_ucache_put(tid, q, url, &info);
     } else {
         (void)tda_stream_info(tid, &info);
     }
-    if (abort_flag && *abort_flag) return 0;
+    if (m1_ctok_cancelled(cancel)) return 0;
     ext = (!strcmp(info.codec, "AAC") || q < TD_Q_LOSSLESS) ? "m4a" : "flac";
     if (!info.codec[0] && (strstr(url, ".mp4") || strstr(url, ".m4a"))) ext = "m4a";
     snprintf(path, sizeof path, "%s/%s_q%d.%s", dir, tid, q, ext);
-    r = tdn_download_audio_prog(url, path, dir, abort_flag, prog, prog_user, part);
+    r = tdn_download_audio_prog(url, path, dir, cancel, prog, prog_user, part);
     if (r < 0) td_ucache_drop(tid); /* (it may be the address: the next try asks for a new one) */
     if (r == 1 && fname_out && fname_cap) snprintf(fname_out, fname_cap, "%s_q%d.%s", tid, q, ext);
     return r;
 }
 
-static void td_cache_one(td_conf_t *c, sbn_sink_t *sink, const char *tid, int q, const char *keep_id) {
+static void td_cache_one(td_conf_t *c, sbn_sink_t *sink, const char *tid, int q, const char *keep_id,
+                         const m1_ctok_t *cancel) {
     char path[160];
     const char *dir;
-    if (td.cache_abort || !tid || !tid[0] || get_wifisignal() <= 0) return;
+    if (m1_ctok_cancelled(cancel) || !tid || !tid[0] || get_wifisignal() <= 0) return;
     if (tda_dl_path(tid, path, sizeof path) || tda_audio_path(tid, q, path, sizeof path)) return;
     if (!(dir = td_audio_dir())) return;
-    if (td_fetch_audio_file(c, sink, tid, q, dir, (char *)0, 0, &td.cache_abort, (tdn_prog_fn)0, (void *)0,
-                            (tdn_part_t *)0) == 1) {
+    if (td_fetch_audio_file(c, sink, tid, q, dir, (char *)0, 0, cancel, (tdn_prog_fn)0, (void *)0, (tdn_part_t *)0) ==
+        1) {
         td_lock();
         td_acache_add_locked(td_acache_key_hash(tid, q));
         td_unlock();
@@ -787,16 +793,24 @@ static int td_ly_has_locked(const char *id) {
     return -1;
 }
 
-static void td_run_cache(td_conf_t *c, sbn_sink_t *sink, const char *cur_id, int q, const char *next_id) {
-    td.cache_abort = 0;
-    td_cache_one(c, sink, cur_id, q, cur_id);
-    if (!td.cache_abort && next_id && next_id[0] && strcmp(next_id, cur_id) != 0) {
+static void td_run_cache(td_conf_t *c, sbn_sink_t *sink, const td_slot_t *s) {
+    const char *cur_id = s->id, *next_id = s->term;
+    int q = s->arg;
+    m1_ctok_t cancel;
+    /* td_enqueue_ver cancels after its slot is waiting: token first and slots second, none is missed. */
+    m1_ctok_init(&cancel, &td.cache_stop);
+    m1_ctok_attach(&cancel, &td.cache_drop);
+    cancel.pmine = s->ver; /* as it was when the prefetch was asked for (td_cache_tick) */
+    __sync_synchronize();
+    if (td_job_waiting(TD_J_CACHE)) return;
+    td_cache_one(c, sink, cur_id, q, cur_id, &cancel);
+    if (!m1_ctok_cancelled(&cancel) && next_id && next_id[0] && strcmp(next_id, cur_id) != 0) {
         int have_ly;
-        td_cache_one(c, sink, next_id, q, cur_id);
+        td_cache_one(c, sink, next_id, q, cur_id, &cancel);
         td_lock();
         have_ly = td_ly_has_locked(next_id) >= 0;
         td_unlock();
-        if (!td.cache_abort && !have_ly) {
+        if (!m1_ctok_cancelled(&cancel) && !have_ly) {
             int slot = 0, i;
             char *old;
             td_lock();
@@ -1414,7 +1428,7 @@ static int td_dl_cancel(const char *id) {
     for (i = 0; td.dl_q && i < TD_DL_QMAX; ++i) {
         td_dl_q_t *slot = &td.dl_q[i];
         if (!slot->state || (id && strcmp(slot->t.id, id))) continue;
-        if (slot->state == TD_DL_ACTIVE) td.dl_abort = 1;
+        if (slot->state == TD_DL_ACTIVE) m1_cancel_bump(&td.dl_stop);
         if (slot == td.dl_paused) {
             drop = td.dl_part;
             memset(&td.dl_part, 0, sizeof td.dl_part);
@@ -1943,11 +1957,11 @@ static void td_dl_demote_or_unlink(const char *full, const char *fname, const ch
     unlink(full);
 }
 
-/* A request that goes before a download is waiting. */
-static int td_job_waiting(void) {
+/* A request that goes before job (a download or the prefetch) is waiting. */
+static int td_job_waiting(int job) {
     int i;
     for (i = 0; i < TD_SLOTS; ++i)
-        if (td.q[i].state == SLOT_WAIT && td.q[i].job != TD_J_DL && td.q[i].job != TD_J_CACHE) return 1;
+        if (td.q[i].state == SLOT_WAIT && td.q[i].job != job && td_prio(td.q[i].job) < 5) return 1;
     return 0;
 }
 
@@ -1965,15 +1979,15 @@ static int td_dl_not_yet(void) { return td.dl_retry_at && (int)((unsigned)time_n
 
 static void td_run_dl(td_conf_t *c, sbn_sink_t *sink) {
     td_track_t tr;
+    m1_ctok_t cancel;
     char fname[64] = "", full[160] = "";
     const char *dir;
     int slot = -1, i, q, r = 0, wanted = 0, again = 0, saved = 0;
     long fsz = 0;
     td_dlq_save();
-    /* td_enqueue_ver raises dl_abort after its slot is waiting: cleared first and looked at second, none is missed. */
-    td.dl_abort = 0;
+    m1_ctok_init(&cancel, &td.dl_stop); /* (before the slots are looked at, as in td_run_cache) */
     __sync_synchronize();
-    if (td_job_waiting() || td_dl_not_yet()) goto next;
+    if (td_job_waiting(TD_J_DL) || td_dl_not_yet()) goto next;
     td.dl_retry_at = 0;
     td_lock();
     td.dl_paused = (td_dl_q_t *)0;
@@ -1995,7 +2009,7 @@ static void td_run_dl(td_conf_t *c, sbn_sink_t *sink) {
     }
     td_dl_bump();
     dir = td_dl_dir();
-    r = dir ? td_fetch_audio_file(c, sink, tr.id, q, dir, fname, sizeof fname, &td.dl_abort, td_dl_prog_cb, &slot,
+    r = dir ? td_fetch_audio_file(c, sink, tr.id, q, dir, fname, sizeof fname, &cancel, td_dl_prog_cb, &slot,
                                   &td.dl_part)
             : -1;
     if (r == 1 && fname[0]) {
@@ -2379,8 +2393,8 @@ static void td_save_conf_from_worker(const td_conf_t *c, int signed_in) {
 
 static void td_clear_all_caches(void) {
     int i;
-    td.cache_abort = 1;
-    td.dl_abort = 1;
+    m1_cancel_bump(&td.cache_drop);
+    m1_cancel_bump(&td.dl_stop);
     td_lock();
     free(td.col_tracks.v), td.col_tracks.v = (td_track_t *)0, td.col_tracks.n = 0;
     free(td.col_albums.v), td.col_albums.v = (td_album_t *)0, td.col_albums.n = 0;
@@ -3424,7 +3438,8 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
         int q = td.quality;
         url[0] = 0;
         memset(&info, 0, sizeof info);
-        r = signed_in ? tdn_playback_info(&c, s->id, q, sink, url, sizeof url, &info, &refreshed) : TD_UNAUTH;
+        r = signed_in ? tdn_playback_info(&c, s->id, q, sink, url, sizeof url, &info, &refreshed, (const m1_ctok_t *)0)
+                      : TD_UNAUTH;
         if (refreshed) td_save_conf_from_worker(&c, 1);
         td_lock();
         if (s->arg == (int)td.p_seq) {
@@ -3809,7 +3824,7 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
         break;
     }
     case TD_J_CACHE:
-        if (signed_in) td_run_cache(&c, sink, s->id, s->arg, s->term);
+        if (signed_in) td_run_cache(&c, sink, s);
         break;
     }
 }
@@ -3893,7 +3908,6 @@ static int td_enqueue_ver(int job, int stat_kind, const char *stat_key, const ch
         return TD_NOWIFI;
     }
     if (!td_net_ready()) return TD_NET;
-    if (td_prio(job) < 5) td.cache_abort = 1;
     for (i = 0; i < TD_SLOTS; ++i) {
         unsigned st = td.q[i].state;
         if (st == SLOT_FREE) {
@@ -3926,7 +3940,8 @@ static int td_enqueue_ver(int job, int stat_kind, const char *stat_key, const ch
     __sync_synchronize();
     td.q[slot].state = SLOT_WAIT;
     __sync_synchronize();
-    if (td_job_cuts(job, id)) td.dl_abort = 1;
+    if (td_prio(job) < 5) m1_cancel_bump(&td.cache_stop);
+    if (td_job_cuts(job, id)) m1_cancel_bump(&td.dl_stop);
     if (job != TD_J_COVER && job != TD_J_PLAYURL && job != TD_J_STAR) td_bump();
     if (__sync_bool_compare_and_swap(&td.busy, 0, 1)) {
         if (pthread_create(&th, (const void *)0, td_worker, (void *)0)) {
@@ -4785,7 +4800,7 @@ void tda_cancel_play(void) {
     if (!td.active) return;
     td.skip_n = 0;
     m1_timer_stop(&td.skip_timer);
-    td.cache_abort = 1;
+    m1_cancel_bump(&td.cache_drop);
     td_lock();
     ++td.p_seq;
     td.p_busy = 0;
@@ -4821,7 +4836,7 @@ static int td_cache_tick(const void *timer) {
     cur = rec ? P(rec, REC_PATH) : (const char *)0;
     if (!td_is_path(cur) || strcmp(cur + 5, td.c_id) != 0) return RET_OK;
     td_next_queue_id(td.c_next_id, sizeof td.c_next_id);
-    (void)td_enqueue(TD_J_CACHE, -1, "", td.c_id, td.c_q, td.c_next_id);
+    (void)td_enqueue_ver(TD_J_CACHE, -1, "", td.c_id, td.c_q, td.c_next_id, td.cache_drop.gen);
     return RET_OK;
 }
 

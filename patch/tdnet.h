@@ -1,6 +1,7 @@
 /* TIDAL HTTP, OAuth2 and stock-compatible tidal.conf persistence (patch/tdnet.c; docs/modules/tidal.md).
  */
 #pragma once
+#include "m1job.h"
 #include "sbnet.h"
 #include "tdapi.h"
 
@@ -46,23 +47,24 @@ typedef struct {
 /* Delete the .part file and forget it. */
 void tdn_part_drop(tdn_part_t *part);
 
-/* Stream-download an audio file directly to final_path via .part + atomic rename, honoring abort_flag and SD space.
- * With part, a transfer that was cut off is recorded there and the next call for the same file resumes it.
+/* Stream-download an audio file directly to final_path via .part + atomic rename, honoring SD space and cancel (may be
+ * NULL). With part, a transfer that was cut off is recorded there and the next call for the same file resumes it.
  * 1 ok, 0 aborted, -1 error. */
-int tdn_download_audio(const char *url, const char *final_path, const char *dir, volatile int *abort_flag);
-int tdn_download_audio_prog(const char *url, const char *final_path, const char *dir, volatile int *abort_flag,
+int tdn_download_audio(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel);
+int tdn_download_audio_prog(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel,
                             tdn_prog_fn prog, void *prog_user, tdn_part_t *part);
 /* Download and remux a DASH FLAC stream (init.mp4 dfLa + .m4s mdat segments) into a standard .flac file, resuming at
  * a segment. 1 ok, 0 aborted, -1 error. */
-int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const char *dir, volatile int *abort_flag,
+int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const char *dir, const m1_ctok_t *cancel,
                            tdn_prog_fn prog, void *prog_user, tdn_part_t *part);
 
-/* Resolve a track's stream URL and audio specs via playbackinfopostpaywall (falls back from HI_RES_LOSSLESS to LOSSLESS if non-BTS). */
+/* Resolve a track's stream URL and audio specs via playbackinfopostpaywall (falls back from HI_RES_LOSSLESS to LOSSLESS if non-BTS,
+ * unless cancel, which may be NULL, says stop). Nor is a request made again with a renewed token then: TD_CANCELLED. */
 int tdn_playback_info(td_conf_t *conf, const char *track_id, int quality, sbn_sink_t *sink, char *url_out,
-                      unsigned url_cap, td_stream_info_t *info_out, int *refreshed);
+                      unsigned url_cap, td_stream_info_t *info_out, int *refreshed, const m1_ctok_t *cancel);
 /* Resolve a track's HI_RES_LOSSLESS DASH FLAC manifest (or direct BTS URL into url_out if BTS is returned).
- * Returns 2 if DASH parsed into dash_out, 1 if direct BTS into url_out, else <= 0 (TD_* error). */
+ * Returns 2 if DASH parsed into dash_out, 1 if direct BTS into url_out, else <= 0 (TD_* error). cancel as above. */
 int tdn_playback_hires(td_conf_t *conf, const char *track_id, sbn_sink_t *sink, char *url_out, unsigned url_cap,
-                       td_dash_t *dash_out, td_stream_info_t *info_out, int *refreshed);
+                       td_dash_t *dash_out, td_stream_info_t *info_out, int *refreshed, const m1_ctok_t *cancel);
 int tdn_playback_url(td_conf_t *conf, const char *track_id, int quality, sbn_sink_t *sink, char *url_out,
                      unsigned url_cap, int *refreshed);

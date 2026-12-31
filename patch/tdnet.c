@@ -321,8 +321,9 @@ int tdn_logout(const td_conf_t *conf, sbn_sink_t *sink) {
     return tdn_conf_clear();
 }
 
-int tdn_api_ex(td_conf_t *conf, const char *method, const char *path_query, const char *post_body,
-               const char *if_none_match, char *etag_out, unsigned etag_cap, sbn_sink_t *sink, int *refreshed) {
+static int tdn_api_run(td_conf_t *conf, const char *method, const char *path_query, const char *post_body,
+                       const char *if_none_match, char *etag_out, unsigned etag_cap, sbn_sink_t *sink, int *refreshed,
+                       const m1_ctok_t *cancel) {
     char url[512], ah[TD_TOKEN + 32], sh[TD_SESSION + 32], inm[160];
     int r, v2;
     if (refreshed) *refreshed = 0;
@@ -341,6 +342,7 @@ int tdn_api_ex(td_conf_t *conf, const char *method, const char *path_query, cons
         r = tdn_refresh_token(conf, sink);
         if (r == TD_OK) {
             if (refreshed) *refreshed = 1;
+            if (m1_ctok_cancelled(cancel)) return TD_CANCELLED; /* (no TD_UNAUTH: the track was not refused) */
             tdn_auth_hdr(conf, ah, sizeof ah);
             tdn_sess_hdr(conf, sh, sizeof sh);
             r = tdn_http_ex(method, url, ah, sh, inm[0] ? inm : (const char *)0, post_body, etag_out, etag_cap, sink,
@@ -350,13 +352,19 @@ int tdn_api_ex(td_conf_t *conf, const char *method, const char *path_query, cons
     return r;
 }
 
+int tdn_api_ex(td_conf_t *conf, const char *method, const char *path_query, const char *post_body,
+               const char *if_none_match, char *etag_out, unsigned etag_cap, sbn_sink_t *sink, int *refreshed) {
+    return tdn_api_run(conf, method, path_query, post_body, if_none_match, etag_out, etag_cap, sink, refreshed,
+                       (const m1_ctok_t *)0);
+}
+
 int tdn_api(td_conf_t *conf, const char *method, const char *path_query, const char *post_body, sbn_sink_t *sink,
             int *refreshed) {
     return tdn_api_ex(conf, method, path_query, post_body, (const char *)0, (char *)0, 0, sink, refreshed);
 }
 
 int tdn_playback_hires(td_conf_t *conf, const char *track_id, sbn_sink_t *sink, char *url_out, unsigned url_cap,
-                       td_dash_t *dash_out, td_stream_info_t *info_out, int *refreshed) {
+                       td_dash_t *dash_out, td_stream_info_t *info_out, int *refreshed, const m1_ctok_t *cancel) {
     char path[192], mime[64];
     int r;
     if (url_out && url_cap) url_out[0] = 0;
@@ -367,7 +375,8 @@ int tdn_playback_hires(td_conf_t *conf, const char *track_id, sbn_sink_t *sink, 
         path, sizeof path,
         "/tracks/%s/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=HI_RES_LOSSLESS",
         track_id);
-    r = tdn_api(conf, (const char *)0, path, (const char *)0, sink, refreshed);
+    r = tdn_api_run(conf, (const char *)0, path, (const char *)0, (const char *)0, (char *)0, 0, sink, refreshed,
+                    cancel);
     if (r != TD_OK) return r;
     if (url_out && url_cap &&
         tdp_playback_info(sink->data, sink->used, url_out, url_cap, mime, sizeof mime, info_out) == TD_OK)
@@ -377,7 +386,7 @@ int tdn_playback_hires(td_conf_t *conf, const char *track_id, sbn_sink_t *sink, 
 }
 
 int tdn_playback_info(td_conf_t *conf, const char *track_id, int quality, sbn_sink_t *sink, char *url_out,
-                      unsigned url_cap, td_stream_info_t *info_out, int *refreshed) {
+                      unsigned url_cap, td_stream_info_t *info_out, int *refreshed, const m1_ctok_t *cancel) {
     char path[192], mime[64];
     int r, q = quality >= 0 && quality < TD_Q_COUNT ? quality : TD_Q_LOSSLESS;
     if (info_out) memset(info_out, 0, sizeof *info_out);
@@ -388,7 +397,8 @@ int tdn_playback_info(td_conf_t *conf, const char *track_id, int quality, sbn_si
         snprintf(path, sizeof path,
                  "/tracks/%s/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s",
                  track_id, tda_quality_api(q));
-        r = tdn_api(conf, (const char *)0, path, (const char *)0, sink, &renewed);
+        r = tdn_api_run(conf, (const char *)0, path, (const char *)0, (const char *)0, (char *)0, 0, sink, &renewed,
+                        cancel);
         if (renewed && refreshed) *refreshed = 1;
         /* A 401 after renewal applies to this track. Keep session and temporary errors distinct. */
         if ((r == TD_UNAUTH && renewed) || (r == TD_NET && sink->curl_result == CURLE_OK && sink->http_status >= 400 &&
@@ -396,14 +406,15 @@ int tdn_playback_info(td_conf_t *conf, const char *track_id, int quality, sbn_si
             return TD_NOTFOUND;
         if (r != TD_OK) return r;
         r = tdp_playback_info(sink->data, sink->used, url_out, url_cap, mime, sizeof mime, info_out);
-        if (r != TD_NONBTS || q <= TD_Q_LOSSLESS) return r;
+        if (r != TD_NONBTS || q <= TD_Q_LOSSLESS || m1_ctok_cancelled(cancel)) return r;
         q = TD_Q_LOSSLESS; /* Hi-Res DASH: retry once for a direct FLAC stream. */
     }
 }
 
 int tdn_playback_url(td_conf_t *conf, const char *track_id, int quality, sbn_sink_t *sink, char *url_out,
                      unsigned url_cap, int *refreshed) {
-    return tdn_playback_info(conf, track_id, quality, sink, url_out, url_cap, (td_stream_info_t *)0, refreshed);
+    return tdn_playback_info(conf, track_id, quality, sink, url_out, url_cap, (td_stream_info_t *)0, refreshed,
+                             (const m1_ctok_t *)0);
 }
 
 int tdn_download_cover(const char *url, const char *final_path, sbn_sink_t *sink) {
@@ -429,7 +440,7 @@ int tdn_download_cover(const char *url, const char *final_path, sbn_sink_t *sink
 typedef struct {
     net_file_t f;
     net_req_t *req;
-    volatile int *abort;
+    const m1_ctok_t *cancel;
     tdn_prog_fn prog;
     void *prog_user;
     int last_pct;
@@ -473,7 +484,7 @@ static unsigned tdn_audio_write(char *data, unsigned size, unsigned nmemb, void 
     td_dl_ctx_t *ctx = (td_dl_ctx_t *)user;
     unsigned n = size * nmemb;
     if (!n) return 0;
-    if (ctx->abort && *ctx->abort) return 0;
+    if (m1_ctok_cancelled(ctx->cancel)) return 0;
     if (!ctx->checked_hdr) {
         long st = net_status(ctx->req);
         if (st >= 300 && st < 400) return n; /* redirect body: wait for the target response headers */
@@ -499,7 +510,7 @@ static unsigned tdn_audio_write(char *data, unsigned size, unsigned nmemb, void 
 static int tdn_audio_xfer(void *user, long long dltotal, long long dlnow, long long ultotal, long long ulnow) {
     td_dl_ctx_t *ctx = (td_dl_ctx_t *)user;
     (void)ultotal, (void)ulnow;
-    if ((ctx->abort && *ctx->abort) || get_wifisignal() <= 0 || !m1_card_mounted()) return 1;
+    if (m1_ctok_cancelled(ctx->cancel) || get_wifisignal() <= 0 || !m1_card_mounted()) return 1;
     if (ctx->prog && dltotal > 0) {
         int pct = (int)(((ctx->at + dlnow) * 100) / (ctx->at + dltotal));
         if (pct > 100) pct = 100;
@@ -512,7 +523,7 @@ static int tdn_audio_xfer(void *user, long long dltotal, long long dlnow, long l
     return 0;
 }
 
-int tdn_download_audio_prog(const char *url, const char *final_path, const char *dir, volatile int *abort_flag,
+int tdn_download_audio_prog(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel,
                             tdn_prog_fn prog, void *prog_user, tdn_part_t *part) {
     char tmp[160], range[32];
     td_dl_ctx_t ctx;
@@ -521,7 +532,7 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     int rc, ok, good, aborted, is_flac;
     unsigned flen;
     if (!url || !final_path || !dir || !m1_card_mounted()) return -1;
-    if (abort_flag && *abort_flag) return 0;
+    if (m1_ctok_cancelled(cancel)) return 0;
     if (net_room(dir, 16384u) != NET_W_NONE) return -1;
     flen = (unsigned)strlen(final_path);
     is_flac = flen >= 5u && !strcmp(final_path + flen - 5u, ".flac");
@@ -539,7 +550,7 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     ctx.f.cap = TDN_AUDIO_CAP;
     ctx.f.room = dir;
     ctx.req = &req;
-    ctx.abort = abort_flag;
+    ctx.cancel = cancel;
     ctx.prog = prog;
     ctx.prog_user = prog_user;
     ctx.last_pct = -1;
@@ -557,7 +568,7 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
         req.range = range;
     }
     rc = net_perform(&req);
-    aborted = (abort_flag && *abort_flag) || rc == CURLE_ABORTED_BY_CALLBACK;
+    aborted = m1_ctok_cancelled(cancel) || rc == CURLE_ABORTED_BY_CALLBACK;
     good = ctx.f.written >= 4096 && !ctx.f.why && tdp_audio_header_ok(ctx.head, ctx.head_n, is_flac);
     ok = good && rc == CURLE_OK && req.http >= 200 && req.http < 300 && !aborted &&
          (!at || (req.http == 206 && ctx.f.written == total)) && (req.length <= 0 || ctx.f.written == at + req.length);
@@ -569,7 +580,7 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     if (ctx.f.fd >= 0) close(ctx.f.fd);
     if (at && !aborted && (ctx.refused || req.http == 416)) { /* another file than the one begun: once more from 0 */
         unlink(tmp);
-        return tdn_download_audio_prog(url, final_path, dir, abort_flag, prog, prog_user, part);
+        return tdn_download_audio_prog(url, final_path, dir, cancel, prog, prog_user, part);
     }
     if (!at) total = req.length;
     if (part && good && total > ctx.f.written) {
@@ -581,8 +592,8 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     return aborted ? 0 : -1;
 }
 
-int tdn_download_audio(const char *url, const char *final_path, const char *dir, volatile int *abort_flag) {
-    return tdn_download_audio_prog(url, final_path, dir, abort_flag, (tdn_prog_fn)0, (void *)0, (tdn_part_t *)0);
+int tdn_download_audio(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel) {
+    return tdn_download_audio_prog(url, final_path, dir, cancel, (tdn_prog_fn)0, (void *)0, (tdn_part_t *)0);
 }
 
 static int tdn_dash_seg_url(const char *tmpl, unsigned num, char *out, unsigned cap) {
@@ -605,13 +616,13 @@ static int tdn_dash_seg_url(const char *tmpl, unsigned num, char *out, unsigned 
     return o > 0;
 }
 
-static int tdn_fetch_seg(const char *url, sbn_sink_t *sink, volatile int *abort_flag) {
+static int tdn_fetch_seg(const char *url, sbn_sink_t *sink, const m1_ctok_t *cancel) {
     net_req_t req;
     td_dl_ctx_t ctx;
     int rc;
     sbn_sink_reset(sink);
     memset(&ctx, 0, sizeof ctx);
-    ctx.abort = abort_flag;
+    ctx.cancel = cancel;
     memset(&req, 0, sizeof req);
     req.url = url;
     req.write = sbn_mem_write, req.wdata = sink;
@@ -621,12 +632,12 @@ static int tdn_fetch_seg(const char *url, sbn_sink_t *sink, volatile int *abort_
     /* TIDAL audio CDN URLs can be plain http:// (e.g. lgf.audio.tidal.com); NET_NODOWNGRADE still protects https://. */
     req.flags = NET_NODOWNGRADE | NET_FAIL | NET_IDENTITY;
     rc = net_perform(&req);
-    if (abort_flag && *abort_flag) return 0;
+    if (m1_ctok_cancelled(cancel)) return 0;
     if (rc == CURLE_ABORTED_BY_CALLBACK) return 0;
     return rc == CURLE_OK && req.http >= 200 && req.http < 300 && sink->data && sink->used > 0 ? 1 : -1;
 }
 
-int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const char *dir, volatile int *abort_flag,
+int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const char *dir, const m1_ctok_t *cancel,
                            tdn_prog_fn prog, void *prog_user, tdn_part_t *part) {
     char tmp[160], url[TD_URL];
     unsigned char hdr[512];
@@ -638,7 +649,7 @@ int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const 
     if (!dash || !dash->init_url[0] || !dash->media_url[0] || !dash->seg_count || !final_path || !dir ||
         !m1_card_mounted())
         return -1;
-    if (abort_flag && *abort_flag) return 0;
+    if (m1_ctok_cancelled(cancel)) return 0;
     if (net_room(dir, 16384u) != NET_W_NONE) return -1;
     seg = (sbn_sink_t *)calloc(1, sizeof *seg);
     if (!seg) return -1;
@@ -652,7 +663,7 @@ int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const 
         ok = 0, r = -1;
     else if (!at) {
         first = 0;
-        r = tdn_fetch_seg(dash->init_url, seg, abort_flag);
+        r = tdn_fetch_seg(dash->init_url, seg, cancel);
         hlen = r == 1 ? tdp_mp4_dfla((const unsigned char *)seg->data, seg->used, hdr, sizeof hdr) : 0;
         if (r != 1)
             ok = 0, bad = 1;
@@ -660,7 +671,7 @@ int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const 
             ok = 0, bad = 1, r = -1;
     }
     for (i = first; ok && i < dash->seg_count; ++i) {
-        if ((abort_flag && *abort_flag) || get_wifisignal() <= 0 || !m1_card_mounted()) {
+        if (m1_ctok_cancelled(cancel) || get_wifisignal() <= 0 || !m1_card_mounted()) {
             ok = 0;
             r = 0;
             break;
@@ -670,7 +681,7 @@ int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const 
             r = -1;
             break;
         }
-        r = tdn_fetch_seg(url, seg, abort_flag);
+        r = tdn_fetch_seg(url, seg, cancel);
         if (r != 1) {
             ok = 0;
             break;
@@ -698,5 +709,5 @@ int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const 
         part->segs = dash->seg_count, part->next_seg = i;
     } else
         unlink(tmp);
-    return (abort_flag && *abort_flag) || r == 0 ? 0 : -1;
+    return m1_ctok_cancelled(cancel) || r == 0 ? 0 : -1;
 }

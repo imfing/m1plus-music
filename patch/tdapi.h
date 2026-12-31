@@ -37,7 +37,8 @@ enum {
     TD_NOMEM = -8,
     TD_BUSY = -9,
     TD_NONBTS = -10, /* manifest is not direct BTS (e.g. DASH) */
-    TD_NOTFOUND = -11
+    TD_NOTFOUND = -11,
+    TD_CANCELLED = -12 /* the cancel token said stop before the request was made again */
 };
 
 /* Request / list state. */

@@ -107,6 +107,9 @@ tdparse  ->  tdnet  ->  tdapi  ->  tdsrc (lib_td)  ->  LVGL pages (lib_src_t)
   from its `.part` file afterwards (a Range, or the DASH segment; `tdn_part_t`, in memory only). There is no time limit
   on a transfer, only on a stall. A download holds off standby, and one that fails is told in a toast. A temporary failure is tried again a few times (`TD_DL_TRIES`); a track
   cut off goes on with the manifest it has, so that a cut costs no new request.
+- **The prefetch gives way** to downloads too, and is dropped, not resumed. Both take a cancel token (`patch/m1job.h`)
+  before they look for waiting jobs, and `td_enqueue_ver` cancels after its job is waiting, so no request is missed.
+  Clear Cache and a stop of the playback drop a waiting prefetch as well (`cache_drop`).
 - **Genres safety:** `tdp_genres` requires a JSON array root and rejects non-array error objects without crashing.
 
 ## Playback

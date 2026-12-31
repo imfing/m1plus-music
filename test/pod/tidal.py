@@ -3632,6 +3632,94 @@ def download_late_song_tests(ctx):
                f'a finished download is kept when a song is tapped at its end (state {_dl_st(m, "601")})')
 
 
+def prefetch_yield_tests(ctx):
+    """A request goes before the prefetch, also when it comes while the worker is only starting it."""
+    expect = ctx.expect
+    files = {t: _fake_flac(60000) for t in ('601', '602', '777')}
+    stored = DL_ROOT + '/cache/601_q2.flac'
+    def run(ask, at_start=True, waiting=None):
+        log, asked = [], []
+        def tap():
+            if m.prefetching and not asked:
+                asked.append(len(log))
+                ask(m)
+        half = lambda url, sent, total: tap() if sent > 20000 and not at_start else None
+        m = R.machine()
+        m.wifi, m.thread = 4, None
+        m.fs['/mnt/data/tidal.conf'] = _signed_conf_bytes()
+        m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        m.curl_site = _dl_site(files, log, lambda url, opts, r: {**r, 'xfer': half})
+        m.prefetching = False
+        if at_start:
+            m.u.hook_add(UC_HOOK_CODE, lambda *_: tap(), begin=PSYMS['td_run_job'], end=PSYMS['td_run_job'])
+        m.setword(pod.DATA['PLAY_QUEUE'][0], m.new_deque([_rec_at(m, f'td://{t}', rid=-0x20000010 - i, meta='t\t200\t\t\t\t0')
+                                                          for i, t in enumerate(files)]))
+        m.play_pos, m.ps = 0, 2
+        rows = m.alloc(TD_TRACK_SZ * 3)
+        m.u.mem_write(rows, b''.join(t.encode().ljust(TD_TRACK_SZ, b'\0') for t in files))
+        m.call(PSYMS['tda_queue_note'], a0=rows, a1=3, a2=m.alloc(12), count=BIG)
+        m.call(PSYMS['tda_queue_keep'], count=BIG)
+        m.timers.clear()
+        m.call(PSYMS['td_start_player'], count=BIG)
+        _drain(m)
+        for tick in ('td_play_tick', 'td_cache_tick'):
+            assert PSYMS[tick] in [cb for cb, _ in m.timers], tick
+            m.call(PSYMS[tick], a0=0, count=BIG)
+        if waiting: m.call(PSYMS[waiting], a0=m.cstr('88'), count=BIG)
+        m.prefetching = True
+        _drain(m)
+        return m, log, asked
+    def song(m):
+        m.play_pos = 2
+        m.nested(PSYMS['td_start_player'])
+    def download(m): m.nested(PSYMS['tda_dl_add'], _track(m, '777'))
+    for name, ask in (('song', song), ('download', download)):
+        for at_start in (True, False):
+            m, log, asked = run(ask, at_start)
+            when = 'as the prefetch starts' if at_start else 'during its transfer'
+            expect(asked and log[asked[0]:][:1] == [('info', '777')] and stored not in m.fs,
+                   f'a {name} asked for {when} is answered next and the prefetch stops ({asked}, {log})')
+    m, log, asked = run(lambda m: None)
+    expect(stored in m.fs, f'with nothing else asked for the prefetch is stored ({log})')
+    m, log, asked = run(lambda m: None, waiting='tda_fetch_album')
+    expect(stored in m.fs and any('/albums/88/' in str(e[1]) for e in log),
+           f'a page asked for while the prefetch waits goes first and does not cost the prefetch ({log})')
+    for drop in ('tda_cache_clear', 'tda_cancel_play'):
+        for how in ({'ask': lambda m: m.nested(PSYMS[drop])}, {'ask': lambda m: None, 'waiting': drop}):
+            m, log, asked = run(**how)
+            expect(not [p for p in m.fs if '/tidal/cache/' in p],
+                   f'{drop} as the prefetch {"waits" if "waiting" in how else "starts"}: nothing is stored ({log})')
+
+
+def request_cut_tests(ctx):
+    """A song tapped during the request for a track's address goes next when that fails: the track is not asked for in
+    another quality or, after a 401, with the new token first. The session is renewed all the same, and a download is
+    done later, not given up."""
+    for quality in (3, 2):
+        for code in (503, 401):
+            log = []
+            m = LVTD(signed_in=True)
+            m.call(PSYMS['tda_quality_set'], a0=quality, count=BIG)
+            files = _dl_site({'602': _fake_flac(20000)}, [])
+            def site(url, opts):
+                if 'oauth2/token' in url:
+                    log.append('token')
+                    return {'code': 200, 'body': b'{"access_token":"NEW_TOK","token_type":"Bearer"}'}
+                if 'playbackinfopostpaywall' in url:
+                    log.append(url.split('/tracks/')[1].split('/')[0])
+                    if log == ['602']:
+                        m.nested(PSYMS['td_enqueue'], 15, -1, m.cstr(''), m.cstr('777'), 0, m.cstr(''))
+                        return {'code': code, 'body': b'{}'}
+                return files(url, opts)
+            m.curl_site = site
+            m.thread = None
+            m.call(PSYMS['tda_dl_add'], a0=_track(m, '602'), count=BIG)
+            _drain(m)
+            want = ['602', *(['token'] if code == 401 else []), '777', '602']
+            ctx.expect(log == want and _dl_st(m, '602') == 3,
+                       f'quality {quality}, HTTP {code}: the tapped song is next, then the download is done ({log}, state {_dl_st(m, "602")})')
+
+
 def download_resume_tests(ctx):
     """A page's request cuts a download off, is answered first, and the download goes on from the byte it had."""
     expect = ctx.expect
@@ -4742,6 +4830,8 @@ SECTIONS = [
     download_unlink_tests,
     download_signout_tests,
     download_late_song_tests,
+    prefetch_yield_tests,
+    request_cut_tests,
     download_resume_tests,
     download_dash_resume_tests,
     download_notice_tests,
