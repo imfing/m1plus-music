@@ -21,6 +21,7 @@
 #include "pcnotes.h"
 #include "upver.h"
 #include "curlopts.h"
+#include "m1job.h"
 #include "net.h"
 #include "covercache.h"
 #include "artistphoto.h"
@@ -36,6 +37,7 @@
 #define PN_OPML_MAX 8 /* OPML files read by one import */
 
 struct pn_job {
+    m1_run_t run; /* first field so m1_task_start hands `j` straight to pn_main */
     char root[PC_FILE + 20];
     int n;
     unsigned start; /* when it was asked, UTC */
@@ -132,6 +134,15 @@ static struct {
     char xtitle[PC_TITLE], xshow[PC_TITLE], xfeed[PC_URL];
 } pn __attribute__((section(".scratch")));
 
+/* Shared exclusive job slot backed by patch/m1job.h (kept outside `pn` so test offsets in `pn` never shift).
+ * `pn.busy`, `pn.kind` and `pn.cancel` mirror the active run for callers and test fixtures that inspect `pn`. */
+static struct {
+    m1_task_t task;
+    m1_run_t run; /* run header for parameterless pn_spawn jobs; pn_refresh uses j->run */
+    m1_run_t *volatile cur; /* active run header (&j->run or &pn_slot.run), NULL when idle */
+    m1_tid_t id;
+} pn_slot __attribute__((section(".scratch")));
+
 /* The life of a download: its slot's state. FREE: no download. WAIT: queued. ACTIVE: the thread fetches it. STOPPING: the page paused it (the transfer is to end, the .part stays for a later tap).
  * DROPPING: the page took it away (Remove Download, Delete, Unsubscribe: the transfer is to end, the thread writes nothing more, never puts the file in place and removes the .part). PUBLISHED: the file
  * is in place (the thread may still sync the folder): a downloaded episode, which no cancel or drop touches. */
@@ -182,19 +193,69 @@ static void pn_set(unsigned feed, int code, unsigned fresh) {
     pn_bump();
 }
 
-int pn_busy(void) { return pn.busy && (pn.kind == PN_KIND_REFRESH || !pn.kind); }
-int pn_job_busy(void) {
-    return pn.busy && (pn.kind == PN_KIND_SEARCH || pn.kind == PN_KIND_PREVIEW || pn.kind == PN_KIND_ART ||
-                       pn.kind == PN_KIND_PICK || pn.kind == PN_KIND_UPDATE || pn.kind == PN_KIND_CHART ||
-                       pn.kind == PN_KIND_EQ || pn.kind == PN_KIND_ARCH || pn.kind == PN_KIND_BOOKS ||
-                       pn.kind == PN_KIND_BOOKPREV || pn.kind == PN_KIND_EPCOVER);
+static int pn_slot_busy(void) { return pn.busy || m1_task_busy(&pn_slot.task); }
+
+static int pn_cancelled(void) {
+    m1_run_t *r = pn_slot.cur;
+    return pn.cancel || (r && m1_ctok_cancelled(&r->cancel));
 }
-/* (A job that ends between the look and the flag leaves the flag set with no job: the next start, on this thread, clears it.) */
+
+static void pn_wait_s(unsigned secs) {
+    m1_run_t *r = pn_slot.cur;
+    if (r) {
+        if (!pn.cancel) m1_ctok_wait_s(&r->cancel, secs);
+        return;
+    }
+    while (secs-- && !pn.cancel) sleep(1);
+}
+
+static int pn_slot_start(void *(*fn)(void *), m1_run_t *run, int kind) {
+    int err = M1_ERR_OK;
+    m1_tid_t id;
+    if (pn_slot_busy()) return PN_BUSY;
+    net_init();
+    pn.busy = 1, pn.kind = kind, pn.cancel = pn.stopped = 0, pn.part = 0, pn.base = 0, pn.span = 1000, pn.cur = 0;
+    pn_slot.cur = run;
+    pn_bump();
+    id = m1_task_start(&pn_slot.task, run, fn, &err);
+    if (id == M1_TID_NONE) {
+        pn_slot.cur = (m1_run_t *)0;
+        pn.kind = 0;
+        pn.busy = 0;
+        pn_bump();
+        return err == M1_ERR_BUSY ? PN_BUSY : PN_MEM;
+    }
+    pn_slot.id = id;
+    return PN_OK;
+}
+
+static void pn_slot_end(int code, int bump) {
+    m1_run_t *r = pn_slot.cur;
+    pn.stopped = pn_cancelled();
+    pn_slot.cur = (m1_run_t *)0;
+    if (r) m1_task_finish(r, code);
+    pn.kind = 0;
+    pn.busy = 0;
+    if (bump) pn_bump();
+}
+
+int pn_busy(void) { return pn_slot_busy() && (pn.kind == PN_KIND_REFRESH || !pn.kind); }
+int pn_job_busy(void) {
+    return pn_slot_busy() && (pn.kind == PN_KIND_SEARCH || pn.kind == PN_KIND_PREVIEW || pn.kind == PN_KIND_ART ||
+                              pn.kind == PN_KIND_PICK || pn.kind == PN_KIND_UPDATE || pn.kind == PN_KIND_CHART ||
+                              pn.kind == PN_KIND_EQ || pn.kind == PN_KIND_ARCH || pn.kind == PN_KIND_BOOKS ||
+                              pn.kind == PN_KIND_BOOKPREV || pn.kind == PN_KIND_EPCOVER);
+}
 void pn_cancel(unsigned kinds) {
     int kind = pn.kind ? pn.kind : PN_KIND_REFRESH; /* (as pn_busy: a slot with no kind is a refresh) */
-    if (pn.busy && (kinds & PN_K(kind))) pn.cancel = 1;
+    if (pn_slot_busy() && (kinds & PN_K(kind))) {
+        pn.cancel = 1;
+        m1_task_cancel(&pn_slot.task, pn_slot.id);
+    }
 }
-int pn_cancelling(void) { return pn_busy() && pn.cancel; }
+int pn_cancelling(void) {
+    return pn_busy() && (pn.cancel || m1_task_status(&pn_slot.task, (m1_tid_t *)0, (int *)0) == M1_TASK_CANCELLING);
+}
 unsigned pn_part(void) { return pn.part; }
 
 void pn_summary(unsigned *ok, unsigned *failed, int *cancelled) {
@@ -343,7 +404,7 @@ static int pn_xfer(void *user, long long dt, long long dn, long long ut, long lo
         if (dt > 0 && dt <= (long long)PN_DL_MAX_BYTES) *d->total = d->base + (unsigned)dt;
         return 0;
     }
-    if (pn.cancel) return 1;
+    if (pn_cancelled()) return 1;
     if (dt > 0 && dn >= 0) {
         while (dt > 0xffffff) dt >>= 8, dn >>= 8;
         t = (unsigned)dt, n = (unsigned)dn;
@@ -670,24 +731,20 @@ static void pn_refresh_one(const struct pn_job *j, const char *dir) {
 static void *pn_main(void *arg) {
     struct pn_job *j = arg;
     int i;
-    for (i = 0; i < j->n && !pn.cancel; ++i) {
+    for (i = 0; i < j->n && !pn_cancelled(); ++i) {
         pn_refresh_one(j, j->dirs[i]);
         pn.done = i + 1;
         pn_bump();
     }
+    pn_slot_end(pn_cancelled() ? PN_CANCELLED : PN_OK, 1);
     free(j);
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
     return (void *)0;
 }
 
 int pn_refresh(const char *root, const pc_show_t *shows, const int *idx, int n) {
     struct pn_job *j;
-    unsigned long th = 0;
     int i, g = pn_guard();
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     if (g) return g;
     j = calloc(1, sizeof *j);
     if (!j) return PN_MEM;
@@ -702,19 +759,10 @@ int pn_refresh(const char *root, const pc_show_t *shows, const int *idx, int n) 
         return PN_OK;
     }
     pn_join(j->root, sizeof j->root, root, (const char *)0, (const char *)0);
-    net_init(); /* (on the UI thread) */
-    pn.busy = 1, pn.kind = PN_KIND_REFRESH, pn.done = 0, pn.total = j->n;
-    pn.cancel = pn.stopped = 0, pn.ok = pn.fail = pn.part = 0;
-    pn_bump();
-    if (pthread_create(&th, (const void *)0, pn_main, j)) {
-        pn.kind = 0;
-        pn.busy = 0;
-        pn_bump();
-        free(j);
-        return PN_MEM;
-    }
-    pthread_detach(th);
-    return PN_OK;
+    pn.done = 0, pn.total = j->n, pn.ok = pn.fail = 0;
+    g = pn_slot_start(pn_main, &j->run, PN_KIND_REFRESH);
+    if (g) free(j);
+    return g;
 }
 
 /* Downloads (docs/modules/podcasts.md)
@@ -1346,20 +1394,7 @@ static int pn_fetch_json(const char *url, char *buf, unsigned *got) {
 }
 
 /* A job's thread, started on the UI thread. */
-static int pn_spawn(void *(*fn)(void *), int kind) {
-    unsigned long th = 0;
-    net_init();
-    pn.busy = 1, pn.kind = kind, pn.cancel = pn.stopped = 0, pn.part = 0, pn.base = 0, pn.span = 1000, pn.cur = 0;
-    pn_bump();
-    if (pthread_create(&th, (const void *)0, fn, (void *)0)) {
-        pn.kind = 0;
-        pn.busy = 0;
-        pn_bump();
-        return PN_MEM;
-    }
-    pthread_detach(th);
-    return PN_OK;
-}
+static int pn_spawn(void *(*fn)(void *), int kind) { return pn_slot_start(fn, &pn_slot.run, kind); }
 
 /* Result i's picture into PN_SEARCH_DIR/t<i>.jpg|png, when the answer is a picture the page can decode; else none (the placeholder stays). */
 static void pn_thumb(int i) {
@@ -1412,20 +1447,17 @@ static void *pn_smain(void *arg) {
     pn.sstate = code == PN_OK ? PN_S_THUMBS : PN_S_DONE;
     ++pn.sgen;
     pn_bump();
-    for (i = 0; code == PN_OK && i < pn.sn && !pn.cancel; ++i) pn_thumb(i);
+    for (i = 0; code == PN_OK && i < pn.sn && !pn_cancelled(); ++i) pn_thumb(i);
     __sync_synchronize();
     pn.sstate = PN_S_DONE;
     ++pn.sgen;
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
+    pn_slot_end(code, 1);
     return (void *)0;
 }
 
 int pn_search(const char *term) {
     int g;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     g = pn_guard();
     if (g) return g;
     pn_search_dir();
@@ -1544,7 +1576,7 @@ static int pn_chart_ask(int k, const char *use, char *buf, int *code) {
     int attempt, n = 0;
     *code = PN_MEM;
     if (!pn_chart_url(url, sizeof url, use, k)) return -1;
-    for (attempt = 0; attempt < PN_CHART_TRIES && !pn.cancel; ++attempt) {
+    for (attempt = 0; attempt < PN_CHART_TRIES && !pn_cancelled(); ++attempt) {
         unsigned got = 0;
         n = 0;
         *code = pn_fetch_json_once(url, buf, &got, (long *)0, PN_CHART_TIMEOUT);
@@ -1554,7 +1586,7 @@ static int pn_chart_ask(int k, const char *use, char *buf, int *code) {
         }
         if (*code == PN_GONE || (*code != PN_NET && *code != PN_HTTP))
             break; /* only a failure that may pass is asked again */
-        if (attempt + 1 < PN_CHART_TRIES && !pn.cancel) sleep(PN_CHART_WAIT);
+        if (attempt + 1 < PN_CHART_TRIES && !pn_cancelled()) pn_wait_s(PN_CHART_WAIT);
     }
     return *code == PN_OK ? n : -1;
 }
@@ -1568,7 +1600,7 @@ static void *pn_cmain(void *arg) {
         int code = PN_MEM, n = -1;
         if (buf) {
             n = pn_chart_ask(k, use, buf, &code);
-            if (!pn.cancel && strcmp(use, PCREGION_FALLBACK) &&
+            if (!pn_cancelled() && strcmp(use, PCREGION_FALLBACK) &&
                 (code == PN_GONE ||
                  (code == PN_OK && n == 0))) { /* this storefront has no such chart: the United States' */
                 use = PCREGION_FALLBACK;
@@ -1576,7 +1608,7 @@ static void *pn_cmain(void *arg) {
             }
         }
         free(buf);
-        if (pn.cancel) {
+        if (pn_cancelled()) {
             pn.cstate[k] = 0; /* (nothing is held: the page asks again) */
         } else {
             pn.cn[k] = n > 0 ? n : 0;
@@ -1589,21 +1621,18 @@ static void *pn_cmain(void *arg) {
         ++pn.cgen;
         pn_bump();
     }
-    for (i = 0; pn.cstate[k] == 2 && pn.ccode[k] == PN_OK && i < pn.cn[k] && !pn.cancel; ++i)
+    for (i = 0; pn.cstate[k] == 2 && pn.ccode[k] == PN_OK && i < pn.cn[k] && !pn_cancelled(); ++i)
         if (pn.cthumb[k][i] == 0) pn_cthumb(k, i);
     __sync_synchronize();
     ++pn.cgen;
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
+    pn_slot_end(pn.ccode[k], 1);
     return (void *)0;
 }
 
 int pn_chart(int kind) {
     int g, held;
     if (kind < 0 || kind > 1) return PN_MEM;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     g = pn_guard();
     if (g) return g;
     pn_search_dir();
@@ -1832,7 +1861,7 @@ static int pn_art_covers(char *buf) {
         pn.an = 0;
         return PN_MEM;
     }
-    for (k = 0; k < PN_SRC_COUNT && !pn.cancel; ++k) {
+    for (k = 0; k < PN_SRC_COUNT && !pn_cancelled(); ++k) {
         unsigned got = 0;
         int c = PN_MEM, m = 0;
         url[0] = 0;
@@ -1855,7 +1884,7 @@ static int pn_art_covers(char *buf) {
     free(url);
     free(tmp);
     pn.an = n;
-    if (pn.cancel) return PN_CANCELLED;
+    if (pn_cancelled()) return PN_CANCELLED;
     return ok ? PN_OK : bad;
 }
 
@@ -1922,7 +1951,7 @@ static int pn_artist_covers(char *buf) {
         ok = 1;
     else
         bad = c;
-    if (!pn.cancel) {
+    if (!pn_cancelled()) {
         int k = 0, shown = 0;
         for (i = 0; i < m; ++i) shown |= pn_deezer_pic(&tmp[i]);
         c = pn_artist_ask(url, PN_ART_NETEASE_ARTIST, buf, &got);
@@ -1963,7 +1992,7 @@ static int pn_artist_covers(char *buf) {
     free(url);
     free(tmp);
     pn.an = n;
-    if (pn.cancel) return PN_CANCELLED;
+    if (pn_cancelled()) return PN_CANCELLED;
     return ok ? PN_OK : bad ? bad : PN_OK;
 }
 
@@ -2143,7 +2172,7 @@ static void pn_lyr_site(int src, char *url, char *buf, char *a, struct pn_lyr_ct
         goto out;
     m = pj_songs(buf, got, kugou, s, PJ_SONGS);
     for (rank = 0; rank < 4; ++rank)
-        for (i = 0; i < m && tries < PN_LYR_TRIES && pn.ln < x->top && !pn.cancel; ++i) {
+        for (i = 0; i < m && tries < PN_LYR_TRIES && pn.ln < x->top && !pn_cancelled(); ++i) {
             int kind;
             if (pn_song_rank(&s[i].r) != rank) continue;
             ++tries;
@@ -2195,7 +2224,7 @@ static void pn_lyrics(char *buf) {
         if (code == PN_OK) pj_lrc_each(buf, got, PN_LRC_CAP, a, a + PN_LRC_CAP + 1, pn_lyr_add, &x);
     }
     nex = pn.ln;
-    if (!pn.cancel &&
+    if (!pn_cancelled() &&
         (code == PN_OK || code == PN_GONE || code == PN_HTTP)) { /* (a busy get is PN_OVERLOAD at once: no search) */
         url[0] = 0;
         if (m1_cat(url, PN_ART_URL, PN_ART_LRCLIB "search?track_name=") && pn_urlenc(url, PN_ART_URL, pn.aq[2]) &&
@@ -2206,9 +2235,9 @@ static void pn_lyrics(char *buf) {
             code2 = PN_MEM;
         if (!pn.ln) code = code2;
     }
-    if (!pn.cancel && !pn_lyr_enough()) pn_lyr_site(PN_SRC_NETEASE, url, buf, a, &x);
-    if (!pn.cancel && !pn_lyr_enough()) pn_lyr_site(PN_SRC_KUGOU, url, buf, a, &x);
-    if (pn.cancel)
+    if (!pn_cancelled() && !pn_lyr_enough()) pn_lyr_site(PN_SRC_NETEASE, url, buf, a, &x);
+    if (!pn_cancelled() && !pn_lyr_enough()) pn_lyr_site(PN_SRC_KUGOU, url, buf, a, &x);
+    if (pn_cancelled())
         code = PN_CANCELLED;
     else if (pn.ln)
         code = PN_OK;
@@ -2238,26 +2267,23 @@ static void *pn_amain(void *arg) {
         pn.astate = code == PN_OK && pn.an > 0 ? PN_A_THUMBS : PN_A_DONE;
         ++pn.agen;
         pn_bump();
-        for (i = 0; code == PN_OK && i < pn.an && !pn.cancel; ++i) pn_art_thumb_get(i);
+        for (i = 0; code == PN_OK && i < pn.an && !pn_cancelled(); ++i) pn_art_thumb_get(i);
         __sync_synchronize();
         pn.astate = PN_A_DONE;
         ++pn.agen;
     }
     if (pn.amask & PN_PART_LYRICS) {
-        if (buf && !pn.cancel)
+        if (buf && !pn_cancelled())
             pn_lyrics(buf);
         else {
-            pn.ln = 0, pn.lcode = pn.cancel ? PN_CANCELLED : PN_MEM;
+            pn.ln = 0, pn.lcode = pn_cancelled() ? PN_CANCELLED : PN_MEM;
             __sync_synchronize();
             pn.lstate = 1;
             ++pn.agen;
         }
     }
     free(buf);
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
+    pn_slot_end(pn_cancelled() ? PN_CANCELLED : PN_OK, 1);
     return (void *)0;
 }
 
@@ -2278,7 +2304,7 @@ static int pn_art_run(int mask) {
 }
 
 int pn_art(const char *artist, const char *album, const char *title, unsigned seconds) {
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     pn_art_field(pn.aq[0], artist ? artist : "");
     pn_art_field(pn.aq[1], album ? album : "");
     pn_art_field(pn.aq[2], title ? title : "");
@@ -2288,7 +2314,7 @@ int pn_art(const char *artist, const char *album, const char *title, unsigned se
 }
 
 int pn_artist(const char *name) {
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     pn_art_field(pn.aq[0], name ? name : "");
     pn.aq[1][0] = pn.aq[2][0] = 0;
     pn.adur = 0;
@@ -2298,7 +2324,7 @@ int pn_artist(const char *name) {
 }
 
 int pn_art_again(int part) {
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     if (part != PN_PART_COVERS && (part != PN_PART_LYRICS || pn.aartist)) return PN_MEM;
     return pn_art_run(part);
 }
@@ -2335,7 +2361,7 @@ static void *pn_kmain(void *arg) {
     }
     if (!pn.pkmode) {
         if (kind && !held) {
-            if (pc_cover_ok(src) && !pn.cancel &&
+            if (pc_cover_ok(src) && !pn_cancelled() &&
                 !rename(src, kind == 2 ? PN_ART_DIR "/full.png" : PN_ART_DIR "/full.jpg")) {
                 pn.fext = kind;
                 pn.fidx = pn.pkidx + 1;
@@ -2343,15 +2369,15 @@ static void *pn_kmain(void *arg) {
             } else
                 code = PN_NOTFEED;
         }
-        if (pn.cancel) code = PN_CANCELLED;
+        if (pn_cancelled()) code = PN_CANCELLED;
     } else if (pn.pkmode == 2) { /* an artist's photo: the cache files of patch/artistphoto.c and its .pick marker */
-        if (kind) code = pn.cancel ? PN_CANCELLED : ap_pick(src, pn.pkkey[0]) ? PN_OK : PN_STORAGE;
+        if (kind) code = pn_cancelled() ? PN_CANCELLED : ap_pick(src, pn.pkkey[0]) ? PN_OK : PN_STORAGE;
     } else if (kind) {
         code = PN_NOTFEED;
         for (k = 0; k < 2; ++k) {
             unsigned key = pn.pkkey[k];
             int ok;
-            if (!key || pn.cancel) continue;
+            if (!key || pn_cancelled()) continue;
             cc_path(dst, sizeof dst, key, "");
             cc_path(tmp, sizeof tmp, key, ".tmp");
             cc_path(mark, sizeof mark, key, ".pick");
@@ -2365,7 +2391,7 @@ static void *pn_kmain(void *arg) {
                 code = PN_STORAGE;
             }
         }
-        if (wrote && kind == 1 && pn.pkdir[0] && !pn.cancel && pn_art_side(pn.pkdir, side, sizeof side)) {
+        if (wrote && kind == 1 && pn.pkdir[0] && !pn_cancelled() && pn_art_side(pn.pkdir, side, sizeof side)) {
             unsigned n = 0;
             char *data = m1_read_file(src, PN_PICK_CAP, &n);
             char stmp[PN_PATH];
@@ -2375,24 +2401,21 @@ static void *pn_kmain(void *arg) {
             free(data); /* (a folder that cannot be written keeps the cache's cover: the sidecar is the extra) */
         }
         if (wrote) code = PN_OK;
-        if (pn.cancel) code = PN_CANCELLED;
+        if (pn_cancelled()) code = PN_CANCELLED;
     }
     if (!held) unlink(src);
     pn.pkcode = code;
     __sync_synchronize();
     pn.pkstate = 2;
     ++pn.agen;
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
+    pn_slot_end(code, 1);
     return (void *)0;
 }
 
 static int pn_pick_spawn(int i, int mode, const char *dir, unsigned key0, unsigned key1) {
     int g;
     if (i < 0 || i >= pn.an || pn.athumb[i] != 1) return PN_NOFEED;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     g = pn_guard();
     if (g) return g;
     pn.pkdir[0] = 0;
@@ -2535,12 +2558,12 @@ static void *pn_pmain(void *arg) {
         code = p ? pn_fetch(feed, p, 0, &unused) : PN_MEM;
     }
     if (code == PN_OK && pn.pid[0] && pn.pcc[0] && pn.peid[0]) pn_pmatch(p);
-    if (code == PN_OK && pn.cancel) code = PN_CANCELLED;
+    if (code == PN_OK && pn_cancelled()) code = PN_CANCELLED;
     if (code == PN_OK) {
         memcpy(pn.purl, feed, sizeof pn.purl);
         unlink(PN_PREVIEW_COVER);
         pn_preview_picture(pf_image(p));
-        if (pn.cancel) code = PN_CANCELLED;
+        if (pn_cancelled()) code = PN_CANCELLED;
     }
     if (code == PN_OK)
         pn.prev = p;
@@ -2549,16 +2572,13 @@ static void *pn_pmain(void *arg) {
     pn.pcode = code;
     __sync_synchronize();
     pn.pstate = 2;
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
+    pn_slot_end(code, 1);
     return (void *)0;
 }
 
 static int pn_preview_start(const char *url, const char *id, const char *cc, const char *art, const char *eid) {
     int g;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     g = pn_guard();
     if (g) return g;
     pn_search_dir();
@@ -2681,14 +2701,12 @@ static void *pn_xmain(void *arg) {
         h->f[3].key = "feedUrl", h->f[3].dst = h->feed, h->f[3].cap = sizeof h->feed;
         h->f[4].key = "artworkUrl600", h->f[4].dst = h->art, h->f[4].cap = sizeof h->art;
         pj_records(buf, got, (const char *)0, "results", h->f, 5, pn_ep_record, h);
-        if (h->best[0] && !pn.cancel) pn_ep_fetch(h->best);
+        if (h->best[0] && !pn_cancelled()) pn_ep_fetch(h->best);
     }
     free(buf);
     free(h);
     __sync_synchronize();
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0; /* (no pn_bump: nothing a list shows has changed) */
+    pn_slot_end(pn_cancelled() ? PN_CANCELLED : PN_OK, 0); /* (no pn_bump: nothing a list shows has changed) */
     return (void *)0;
 }
 
@@ -2707,7 +2725,7 @@ int pn_ep_cover(unsigned key, unsigned guid, const char *title, const char *show
     int g;
     if (pcdir_index()) return PN_CANCELLED; /* Episode art is an Apple search. Cached files remain available. */
     if (pn_ep_private(show, feed)) return PN_NOTFEED;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     g = pn_guard();
     if (g) return g;
     pn.xkey = key, pn.xguid = guid;
@@ -2717,7 +2735,7 @@ int pn_ep_cover(unsigned key, unsigned guid, const char *title, const char *show
     return pn_spawn(pn_xmain, PN_KIND_EPCOVER);
 }
 
-int pn_ep_cover_busy(void) { return pn.busy && pn.kind == PN_KIND_EPCOVER; }
+int pn_ep_cover_busy(void) { return pn_slot_busy() && pn.kind == PN_KIND_EPCOVER; }
 
 int pn_ep_cover_file(unsigned key, char *path, unsigned size) {
     pn_ep_path(key, "jpg", path, size);
@@ -3025,10 +3043,7 @@ static void pn_job_end(volatile int *st, volatile int *cd, int state, int code) 
     *cd = code;
     __sync_synchronize();
     *st = state;
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
+    pn_slot_end(code, 1);
 }
 #define pn_up_end(state, code) pn_job_end(&pn.ustate, &pn.ucode, state, code)
 #define pn_eq_end(state, code) pn_job_end(&pn.estate, &pn.ecode, state, code)
@@ -3066,7 +3081,8 @@ static void pn_up_notes_fetch(const char *tag) {
     if (x.buf && notes) {
         pn_req(&r, url, pn_unwrite, &x, err, (void *)0);
         pn_up_https(&r);
-        if (net_perform(&r) == 0 && r.http == 200 && !pn.cancel && up_notes(x.buf, x.total, notes, UP_NOTES_MAX + 1)) {
+        if (net_perform(&r) == 0 && r.http == 200 && !pn_cancelled() &&
+            up_notes(x.buf, x.total, notes, UP_NOTES_MAX + 1)) {
             pn.unotes = notes;
             notes = (char *)0;
         }
@@ -3099,8 +3115,8 @@ static void pn_up_check_run(void) {
         code = pn_rc(rc, http);
         if (code == PN_GONE || code == PN_HTTP) code = PN_UPCHECK; /* an HTTP error is no release news */
     }
-    if (!pn.cancel && !code && res == 2) pn_up_notes_fetch(tag); /* (its failure is no failure of the check) */
-    if (pn.cancel) {
+    if (!pn_cancelled() && !code && res == 2) pn_up_notes_fetch(tag); /* (its failure is no failure of the check) */
+    if (pn_cancelled()) {
         free(pn.unotes);
         pn.unotes = (char *)0;
         pn_up_end(PN_U_IDLE, PN_CANCELLED);
@@ -3179,7 +3195,7 @@ static void *pn_umain(void *arg) {
 static int pn_up_start(int mode) {
     unsigned kb = 0;
     int g;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     pn.ustage = mode + 1;
     g = pn_guard();
     if (!g && !mode && up_source() < 0) g = PN_UPCHECK; /* a channel file that names no address */
@@ -3216,7 +3232,7 @@ static int pn_up_start(int mode) {
 }
 
 void pn_up_reset(void) {
-    if (pn.busy || (pn.ustate == PN_U_DOWNLOADED && !access(PN_UP_FILE, F_OK))) return;
+    if (pn_slot_busy() || (pn.ustate == PN_U_DOWNLOADED && !access(PN_UP_FILE, F_OK))) return;
     pn.ustate = PN_U_IDLE, pn.ures = 0, pn.ucode = 0, pn.utag[0] = 0;
     free(pn.unotes);
     pn.unotes = (char *)0;
@@ -3351,7 +3367,7 @@ static int pn_eq_path_ok(const char *p) {
 
 static int pn_eq_start(int mode, const char *path, const char *stamp) {
     int g;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     if (mode && (!path || !stamp || !pn_eq_path_ok(path) || strlen(stamp) >= sizeof pn.estamp)) return PN_NOFEED;
     g = pn_guard();
     if (!g) {
@@ -3383,7 +3399,7 @@ int pn_eq_state(void) { return pn.estate; }
 int pn_eq_code(void) { return pn.ecode; }
 int pn_eq_mode(void) { return pn.emode; }
 void pn_eq_reset(void) {
-    if (!pn.busy) pn.estate = PN_E_IDLE, pn.ecode = 0;
+    if (!pn_slot_busy()) pn.estate = PN_E_IDLE, pn.ecode = 0;
 }
 
 /* All episodes (docs/modules/podcasts.md "All episodes")
@@ -3500,7 +3516,7 @@ static int pn_arch_try(struct ax *x, const char *feed, const char *tmp, const ch
             if (code == PN_NET || (rc == CURLE_HTTP_RETURNED_ERROR && net_http_passing(http))) *retry = 1;
         }
     }
-    if (!code && pn.cancel) code = PN_CANCELLED; /* (it arrived all the same: a cancel leaves no archive) */
+    if (!code && pn_cancelled()) code = PN_CANCELLED; /* (it arrived all the same: a cancel leaves no archive) */
     if (x->fd >= 0) {
         ok = !code && pn_ax_flush(x) && m1_card_mounted();
         if (!m1_commit(x->fd, ok, tmp, dst) && !code) code = PN_STORAGE;
@@ -3545,13 +3561,13 @@ static void pn_arch_run(void) {
         if (buf) x.nknown = (unsigned)pc_parse_eps(buf, n, x.known, PC_MAX_EPS);
         free(buf);
         for (attempt = 0; attempt < PN_ARCH_TRIES; ++attempt) {
-            if (pn.cancel) {
+            if (pn_cancelled()) {
                 code = PN_CANCELLED;
                 break;
             }
             code = pn_arch_try(&x, s.feed, tmp, dst, &retry);
             if (!code || !retry) break;
-            if (attempt + 1 < PN_ARCH_TRIES && !pn.cancel) sleep(PN_ARCH_WAIT);
+            if (attempt + 1 < PN_ARCH_TRIES && !pn_cancelled()) pn_wait_s(PN_ARCH_WAIT);
         }
     }
     free(x.known);
@@ -3572,7 +3588,7 @@ static void *pn_armain(void *arg) {
 
 int pn_arch_start(const char *root, const pc_show_t *s) {
     int g;
-    if (pn.busy) return PN_BUSY;
+    if (pn_slot_busy()) return PN_BUSY;
     if (!s->feed[0]) return PN_NOFEED;
     g = pn_guard();
     if (g) return g;
@@ -3593,19 +3609,16 @@ int pn_arch_failed(unsigned hash) { return pn.arfh == hash ? pn.arfc : 0; }
 unsigned pn_arch_count(void) { return pn.arn; }
 unsigned pn_arch_hash(void) { return pn.arhash; }
 void pn_arch_reset(void) {
-    if (!pn.busy) pn.arstate = PN_AR_IDLE, pn.arcode = 0;
+    if (!pn_slot_busy()) pn.arstate = PN_AR_IDLE, pn.arcode = 0;
 }
 
 /* For the other sources of the job slot and of the download policy (patch/pcnetw.h: the LibriVox catalog, patch/bknet.c, and book download, patch/bkdl.c) */
-int pnw_busy(void) { return pn.busy; }
+int pnw_busy(void) { return pn_slot_busy(); }
 int pnw_spawn(void *(*fn)(void *), int kind) { return pn_spawn(fn, kind); }
-int pnw_cancelled(void) { return pn.cancel; }
+int pnw_cancelled(void) { return pn_cancelled(); }
 void pnw_end(void) {
     __sync_synchronize();
-    pn.stopped = pn.cancel;
-    pn.kind = 0;
-    pn.busy = 0;
-    pn_bump();
+    pn_slot_end(pn_cancelled() ? PN_CANCELLED : PN_OK, 1);
 }
 int pnw_json(const char *url, char *buf, unsigned *got) { return pn_fetch_json(url, buf, got); }
 int pnw_file(const char *url, const char *path, unsigned cap) { return pn_fetch_file_code(url, path, cap); }

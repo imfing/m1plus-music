@@ -676,3 +676,19 @@ def run(ctx):
     m = machine(site=lambda u, o: (reqs.append(u), {'body': re.sub(rb'<itunes:image[^>]*>|<image>.*?</image>', b'', WSJ, flags=re.S) if u == F_WSJ else big})[1])
     sub(m, 'S', F_WSJ, title='S', image=IMG + 'old.jpg', checked=5); r, th = start(m, ['S']); work(m, th)
     expect(reqs == [F_WSJ, IMG + 'old.jpg'] and f'{ROOT_DIR}/S/cover.jpg' in m.fs, 'a feed with no picture: the url already in .show is used')
+
+    # regression: pn_cancelling reads m1_task_status and never dereferences the heap-allocated pn_job (no UAF at refresh end)
+    m = machine(site=lambda u, o: {'body': WSJ})
+    sub(m, 'S', F_WSJ, title='S')
+    r, th = start(m, ['S'])
+    expect(r == 0 and m.call(PSYMS['pn_cancelling'], count=5000) == 0, 'active refresh is not cancelling yet')
+    m.call(PSYMS['pn_cancel'], a0=1 << 1, count=5000)   # PN_K(PN_KIND_REFRESH)
+    saved = bytes(m.u.mem_read(th[1], 24))
+    cancel_off = PSYMS['pn'] + 20 + 12 * O['PC_MAX_SHOWS'] + 12
+    m.setword(cancel_off, 0)   # force the m1_task_status branch, not the pn.cancel shortcut
+    m.u.mem_write(th[1], b'\xef\xbe\xad\xde' * 6)   # poison j->run header (would fault if pn_cancelling dereferenced pn_slot.cur)
+    expect(m.call(PSYMS['pn_cancelling'], count=5000) == 1, 'pn_cancelling reads m1_task_status without touching j->run')
+    m.setword(cancel_off, 1)
+    m.u.mem_write(th[1], saved)
+    work(m, th)
+    expect(m.call(PSYMS['pn_cancelling'], count=5000) == 0 and m.call(PSYMS['pn_busy'], count=5000) == 0, 'after refresh ends, pn_cancelling is 0')

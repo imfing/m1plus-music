@@ -586,13 +586,8 @@ int bk_delete_ask(bk_t *s, int b) {
     s->del_hash = h;
     s->del_dir[0] = 0;
     bk_cat(s->del_dir, sizeof s->del_dir, s->books[b].dir);
-    if (bk_dl_kind(s->del_hash) == DR_RUN) {
-        bd_pause(
-            s->del_hash); /* (the queue goes on with the next book: the tick deletes when this one no longer runs) */
-        return 0;
-    }
-    bd_pause(s->del_hash); /* a book waiting leaves the queue; nothing holds its files */
-    return 1;
+    bd_pause(s->del_hash); /* atomic: a waiting book leaves the queue; an active one stops */
+    return bd_active() == s->del_hash ? 0 : 1; /* 0: still active, the tick deletes once it stops */
 }
 
 /* Playing */

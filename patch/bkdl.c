@@ -10,6 +10,7 @@
 #include "pcjson.h"
 #include "pcnet.h"
 #include "pcnetw.h"
+#include "m1job.h"
 #include "net.h"
 #include "books.h"
 #include "bknet.h"
@@ -380,13 +381,25 @@ int bd_create(const char *id, const char *title, const char *author, char *dir, 
     return PN_OK;
 }
 
-/* The job: one thread, one transfer at a time, and a queue of books waiting for it.
+/* The job: one detached worker thread, one transfer at a time, and a queue of books waiting for it.
  *
- * bd is the book that runs (what the page reads); bq is the queue and its mutex. Every move of the queue and of the running book's identity (a book enters, leaves, is claimed, ends, the thread ends) is one hold of
- * bq.mutex, the UI thread's (bd_start, bd_pause, bd_state) and the thread's, as the episode queue's pn_dmutex is held: a book is seen either waiting (it leaves the queue and is never started) or running (its stop
- * flag is set), never in between, and the thread decides that nothing waits and ends in the same hold that bd_start looks at it in, so a book queued while the thread ends starts a new one. No file is touched under
- * the mutex; the worker's record (the book it fetches) is its own and never read by the page. */
+ * Who owns what (patch/m1job.h): new downloads are posted as ordered BD_OP_ADD messages to bq.job, drained by
+ * the worker into bq; UI reads go through bd_view_locked (worker state with unapplied messages overlaid).
+ * bd_pause runs atomically in one hold of bq.job.lock with zero allocation: it sets bd.dl.stop on the active
+ * book (or m->stop on an unapplied active ADD), voids waiting ADDs in the box, and removes waiting entries from
+ * bq, so a pause or delete can never race past bd_claim or fail on OOM. No file is touched under bq.job.lock. */
 #define BD_QMAX 16 /* books waiting behind the running one; a seventeenth is PN_QFULL */
+
+enum { BD_OP_ADD = 1 };
+
+typedef struct {
+    m1_msg_t m;
+    unsigned key;
+    unsigned parts; /* for BD_OP_ADD: b->n so bd_progress answers before bd_main runs */
+    int stop; /* set by bd_pause when this unapplied active ADD is paused before bd_main claims it */
+    char dir[BK_FILE];
+    bd_book_t *book; /* pre-opened book for the first ADD; worker owns and frees */
+} bd_msg_t;
 
 static struct {
     volatile int run;
@@ -400,14 +413,14 @@ static struct {
 } bd __attribute__((section(".scratch")));
 
 static struct {
-    unsigned mutex[8];
+    m1_job_t job; /* lock, busy (worker runs), ordered mailbox */
     int n; /* books waiting, in the order asked: key[0] is next */
     unsigned key[BD_QMAX];
     char dir[BD_QMAX][BK_FILE];
-} bq __attribute__((section(".scratch"), aligned(8)));
+} bq __attribute__((section(".scratch")));
 
-static void bd_lock(void) { pthread_mutex_lock(bq.mutex); }
-static void bd_unlock(void) { pthread_mutex_unlock(bq.mutex); }
+static void bd_lock(void) { m1_job_lock(&bq.job); }
+static void bd_unlock(void) { m1_job_unlock(&bq.job); }
 
 static unsigned bd_key(const char *dir) {
     char key[sizeof BK_KEY_PREFIX + BK_FILE];
@@ -416,7 +429,7 @@ static unsigned bd_key(const char *dir) {
     return pc_hash(key);
 }
 
-/* With bq.mutex held. */
+/* With bq.job.lock held. */
 static void bd_set_result(unsigned key, int kind, int code) {
     int i, at = -1;
     for (i = 0; i < BD_RESULTS; ++i)
@@ -431,38 +444,14 @@ static void bd_set_result(unsigned key, int kind, int code) {
     bd.res_key[at] = key;
 }
 
-int bd_result(unsigned key, int *code) {
-    int i;
-    for (i = 0; i < BD_RESULTS; ++i)
-        if (key && bd.res_key[i] == key) {
-            *code = bd.res_code[i];
-            return bd.res_kind[i];
-        }
-    *code = 0;
-    return BD_R_NONE;
-}
-
-/* With bq.mutex held. */
+/* With bq.job.lock held. */
 static void bd_forget(unsigned key) {
     int i;
     for (i = 0; i < BD_RESULTS; ++i)
         if (bd.res_key[i] == key) bd.res_key[i] = 0;
 }
 
-unsigned bd_active(void) { return bd.run ? bd.key : 0; }
-unsigned bd_gen(void) { return bd.gen + bd.dl.gen; }
-
-int bd_progress(unsigned *part, unsigned *parts, unsigned *got, unsigned *total, int *wait) {
-    unsigned g, t;
-    if (!bd.run || !bd.key) return 0;
-    *part = bd.part, *parts = bd.parts;
-    g = bd.dl.got, t = bd.dl.total;
-    *got = g, *total = t < g ? 0 : t;
-    *wait = bd.dl.wait;
-    return 1;
-}
-
-/* With bq.mutex held: the place of key in the queue, -1 for none. */
+/* With bq.job.lock held: the place of key in the worker's queue, -1 for none. */
 static int bd_at(unsigned key) {
     int i;
     for (i = 0; i < bq.n; ++i)
@@ -470,7 +459,7 @@ static int bd_at(unsigned key) {
     return -1;
 }
 
-/* With bq.mutex held: entry i leaves the queue. */
+/* With bq.job.lock held: entry i leaves the worker's queue. */
 static void bd_remove(int i) {
     for (; i + 1 < bq.n; ++i) {
         bq.key[i] = bq.key[i + 1];
@@ -479,26 +468,110 @@ static void bd_remove(int i) {
     --bq.n;
 }
 
+/* Snapshot of the queue as the UI sees it: worker state with unapplied mailbox messages overlaid.
+ * With bq.job.lock held. */
+typedef struct {
+    unsigned act, act_parts;
+    int act_stop;
+    int wn;
+    unsigned wkey[BD_QMAX];
+    int res_ov, res_kind, res_code; /* result override for `query` when non-zero */
+} bd_view_t;
+
+static int bd_vfind(const bd_view_t *v, unsigned key) {
+    int i;
+    for (i = 0; i < v->wn; ++i)
+        if (v->wkey[i] == key) return i;
+    return -1;
+}
+
+static void bd_view_locked(bd_view_t *v, unsigned query) {
+    const m1_msg_t *p;
+    int i;
+    v->act = bd.key;
+    v->act_parts = bd.parts;
+    v->act_stop = bd.key ? bd.dl.stop : 0;
+    v->wn = bq.n;
+    for (i = 0; i < bq.n; ++i) v->wkey[i] = bq.key[i];
+    v->res_ov = v->res_kind = v->res_code = 0;
+    for (p = bq.job.head; p; p = p->next) {
+        const bd_msg_t *m = (const bd_msg_t *)p;
+        if (m->m.op == BD_OP_ADD) {
+            if (query && m->key == query) v->res_ov = 1, v->res_kind = BD_R_NONE, v->res_code = 0;
+            if (!v->act && !v->wn && m->book)
+                v->act = m->key, v->act_parts = m->parts, v->act_stop = m->stop;
+            else if ((v->act != m->key || v->act_stop) && bd_vfind(v, m->key) < 0 && v->wn < BD_QMAX)
+                v->wkey[v->wn++] = m->key;
+        }
+    }
+}
+
+int bd_result(unsigned key, int *code) {
+    bd_view_t v;
+    int i, kind = BD_R_NONE, c = 0;
+    if (!key) {
+        *code = 0;
+        return BD_R_NONE;
+    }
+    bd_lock();
+    bd_view_locked(&v, key);
+    if (v.res_ov)
+        kind = v.res_kind, c = v.res_code;
+    else {
+        for (i = 0; i < BD_RESULTS; ++i)
+            if (bd.res_key[i] == key) {
+                kind = bd.res_kind[i], c = bd.res_code[i];
+                break;
+            }
+    }
+    bd_unlock();
+    *code = c;
+    return kind;
+}
+
+unsigned bd_active(void) {
+    bd_view_t v;
+    bd_lock();
+    bd_view_locked(&v, 0);
+    bd_unlock();
+    return v.act;
+}
+
+unsigned bd_gen(void) { return bd.gen + bd.dl.gen; }
+
+int bd_progress(unsigned *part, unsigned *parts, unsigned *got, unsigned *total, int *wait) {
+    bd_view_t v;
+    unsigned p, ps, g, t;
+    int w;
+    bd_lock();
+    bd_view_locked(&v, 0);
+    if (!v.act) {
+        bd_unlock();
+        return 0;
+    }
+    if (bd.key == v.act) {
+        p = bd.part, ps = bd.parts;
+    } else {
+        p = 0, ps = v.act_parts;
+    }
+    g = bd.dl.got, t = bd.dl.total;
+    w = bd.dl.wait;
+    bd_unlock();
+    *part = p, *parts = ps;
+    *got = g, *total = t < g ? 0 : t;
+    *wait = w;
+    return 1;
+}
+
 int bd_state(unsigned key) {
+    bd_view_t v;
     int s;
     if (!key) return BD_S_NONE;
     bd_lock();
-    s = bd.run && bd.key == key ? BD_S_RUN : bd_at(key) >= 0 ? BD_S_WAIT : BD_S_NONE;
+    bd_view_locked(&v, 0);
+    s = v.act == key ? BD_S_RUN : bd_vfind(&v, key) >= 0 ? BD_S_WAIT : BD_S_NONE;
     bd_unlock();
     return s;
-}
-
-void bd_pause(unsigned key) {
-    int i;
-    if (!key) return;
-    bd_lock();
-    if (bd.run && bd.key == key) bd.dl.stop = 1; /* (the transfer ends at once; the thread goes on to the next book) */
-    while ((i = bd_at(key)) >= 0) { /* a book waiting leaves the queue and shows as paused */
-        bd_remove(i);
-        bd_set_result(key, BD_R_PAUSED, 0);
-        ++bd.gen;
-    }
-    bd_unlock();
 }
 
 /* A failure that every book would meet the same way: the link, the clock, the certificates, the card, memory. The queue is not worth going on with. A part whose own path is too long is not one. */
@@ -544,82 +617,149 @@ static int bd_fetch(bd_book_t *b, int *local) {
     return code;
 }
 
-/* With bq.mutex held: the running book is b, key (a new record of the progress: the sum of the generation never goes back). */
+/* With bq.job.lock held: the running book is b, key (a new record of the progress: the sum of the generation never goes back). */
 static void bd_claim(bd_book_t *b, unsigned key) {
     bd_forget(key);
     bd.gen += bd.dl.gen + 1;
     memset((void *)&bd.dl, 0, sizeof bd.dl);
-    bd.book = b, bd.key = key, bd.part = 0, bd.parts = (unsigned)b->n;
+    bd.run = 1, bd.book = b, bd.key = key, bd.part = 0, bd.parts = (unsigned)b->n;
     ++bd.dl.gen;
 }
 
-/* The next waiting book, claimed (its record opened here, off the mutex, and taken only if it is still the head), or NULL with the thread's end made in the same hold that saw the queue empty. */
-static bd_book_t *bd_next(void) {
-    for (;;) {
-        char dir[BK_FILE];
-        unsigned key;
-        bd_book_t *b;
-        bd_lock();
-        if (!bq.n) {
-            bd.run = 0, bd.key = 0;
-            ++bd.dl.gen;
-            bd_unlock();
-            return (bd_book_t *)0;
+static void bd_apply(m1_msg_t *raw, void *ctx) {
+    bd_msg_t *m = (bd_msg_t *)raw;
+    (void)ctx;
+    bd_lock();
+    if (m->m.op == BD_OP_ADD) {
+        if (!bd.key && !bd.book && !bq.n && m->book) {
+            bd_claim(m->book, m->key);
+            if (m->stop) bd.dl.stop = 1;
+            m->book = (bd_book_t *)0;
+        } else if ((bd.key != m->key || bd.dl.stop) && bd_at(m->key) < 0 && bq.n < BD_QMAX) {
+            bd_forget(m->key);
+            bq.key[bq.n] = m->key;
+            memcpy(bq.dir[bq.n], m->dir, BK_FILE);
+            ++bq.n;
         }
-        key = bq.key[0];
-        memcpy(dir, bq.dir[0], BK_FILE);
-        bd_unlock();
-        b = bd_open(dir);
-        bd_lock();
-        if (bq.n &&
-            bq.key[0] == key) { /* (it may have been paused, or the queue emptied, while the manifest was read) */
-            bd_remove(0);
-            if (b) {
-                bd_claim(b, key);
-                bd_unlock();
-                return b;
-            }
-            bd_set_result(key, BD_R_FAILED, PN_NOBOOK);
-            ++bd.gen;
-        }
-        bd_unlock();
-        free(b);
     }
+    bd_unlock();
 }
 
+static void bd_release(m1_msg_t *raw, void *ctx) {
+    bd_msg_t *m = (bd_msg_t *)raw;
+    (void)ctx;
+    free(m->book);
+    free(m);
+}
+
+static void bd_drain(void) { m1_job_drain(&bq.job, bd_apply, bd_release, (void *)0); }
+
 static void *bd_main(void *arg) {
-    bd_book_t *b = bd.book;
     (void)arg;
-    while (b) {
-        int local = 0, code = bd_fetch(b, &local);
+    for (;;) {
+        bd_book_t *b = (bd_book_t *)0;
+        unsigned key = 0;
+        int local = 0, code;
+        bd_drain();
+        bd_lock();
+        if (bd.book) {
+            b = bd.book;
+            key = bd.key;
+            bd_unlock();
+        } else if (bq.n > 0) {
+            char dir[BK_FILE];
+            key = bq.key[0];
+            memcpy(dir, bq.dir[0], BK_FILE);
+            bd_unlock();
+            b = bd_open(dir);
+            bd_drain();
+            bd_lock();
+            if (bq.n > 0 && bq.key[0] == key) {
+                bd_remove(0);
+                if (b) {
+                    bd_claim(b, key);
+                    bd_unlock();
+                } else {
+                    bd_set_result(key, BD_R_FAILED, PN_NOBOOK);
+                    ++bd.gen;
+                    bd_unlock();
+                    continue;
+                }
+            } else {
+                bd_unlock();
+                free(b);
+                continue;
+            }
+        } else {
+            bd.run = 0;
+            bd.key = 0;
+            bd.part = 0;
+            bd.dl.got = bd.dl.total = 0;
+            bd.dl.wait = 0;
+            ++bd.dl.gen;
+            bd_unlock();
+            if (!m1_job_end(&bq.job)) continue;
+            return (void *)0;
+        }
+        code = bd_fetch(b, &local);
         free(b);
+        bd_drain();
         bd_lock();
         bd.book = (bd_book_t *)0;
         if (code == PN_OK)
-            bd_set_result(bd.key, BD_R_DONE, 0);
+            bd_set_result(key, BD_R_DONE, 0);
         else if (code == PN_CANCELLED)
-            bd_set_result(bd.key, BD_R_PAUSED, 0);
+            bd_set_result(key, BD_R_PAUSED, 0);
         else
-            bd_set_result(bd.key, BD_R_FAILED, code);
+            bd_set_result(key, BD_R_FAILED, code);
         bd.key = 0; /* (its files are let go of: a Delete Book that waits for the book goes on) */
+        bd.part = 0;
+        bd.dl.got = bd.dl.total = 0;
+        bd.dl.wait = 0;
         if (code != PN_OK && code != PN_CANCELLED && !local && bd_global(code)) {
-            while (bq.n) { /* every book would fail as this one did: the rest leave the queue as paused */
+            while (bq.n > 0) { /* every book would fail as this one did: the rest leave the queue as paused */
                 bd_set_result(bq.key[bq.n - 1], BD_R_PAUSED, 0);
                 --bq.n;
             }
         }
         ++bd.dl.gen;
         bd_unlock();
-        b = bd_next();
     }
-    return (void *)0;
+}
+
+void bd_pause(unsigned key) {
+    m1_msg_t *p;
+    int i, changed = 0;
+    if (!key) return;
+    bd_lock();
+    if (bd.key == key) {
+        bd.dl.stop = 1; /* (the transfer ends at once; the thread goes on to the next book) */
+        changed = 1;
+    }
+    for (p = bq.job.head; p; p = p->next) {
+        bd_msg_t *m = (bd_msg_t *)p;
+        if (m->m.op != BD_OP_ADD || m->key != key) continue;
+        if (m->book)
+            m->stop = 1;
+        else
+            m->m.op = 0, bd_set_result(key, BD_R_PAUSED, 0);
+        changed = 1;
+    }
+    while ((i = bd_at(key)) >= 0) {
+        bd_remove(i);
+        bd_set_result(key, BD_R_PAUSED, 0);
+        changed = 1;
+    }
+    if (changed) ++bd.gen;
+    bd_unlock();
 }
 
 int bd_start(const char *dir) {
     bd_book_t *b;
+    bd_view_t v;
+    bd_msg_t *m;
     unsigned present, missing, bytes, key;
-    unsigned long th = 0;
-    int g;
+    int g, first;
     b = bd_open(dir);
     if (!b) return PN_NOBOOK;
     key = bd_key(b->dir);
@@ -632,15 +772,10 @@ int bd_start(const char *dir) {
         free(b);
         return PN_OK;
     }
-    g = pn_guard(); /* (asked before the mutex is taken; it counts only for a book that is not in the queue already) */
+    g = pn_guard(); /* (asked before the lock is taken; it counts only for a book that is not in the queue already) */
     bd_lock();
-    if (bd.run && bd.key == key &&
-        !bd.dl.stop) { /* it runs already (one that is being paused is asked again behind the others) */
-        bd_unlock();
-        free(b);
-        return PN_OK;
-    }
-    if (bd_at(key) >= 0) { /* it waits already */
+    bd_view_locked(&v, 0);
+    if ((v.act == key && !v.act_stop) || bd_vfind(&v, key) >= 0) {
         bd_unlock();
         free(b);
         return PN_OK;
@@ -650,32 +785,34 @@ int bd_start(const char *dir) {
         free(b);
         return g;
     }
-    if (bd.run) {
-        if (bq.n >= BD_QMAX) {
-            bd_unlock();
-            free(b);
-            return PN_QFULL;
-        }
-        bd_forget(key);
-        bq.key[bq.n] = key;
-        memcpy(bq.dir[bq.n], b->dir, BK_FILE);
-        ++bq.n;
-        ++bd.gen;
+    if (v.wn >= BD_QMAX) {
         bd_unlock();
         free(b);
-        return PN_OK;
+        return PN_QFULL;
     }
-    bd_claim(b, key);
-    bd.run = 1;
-    net_init();
-    if (pthread_create(&th, (const void *)0, bd_main, (void *)0)) {
-        bd.run = 0, bd.book = (bd_book_t *)0, bd.key = 0;
-        ++bd.dl.gen;
-        bd_unlock();
+    first = !v.act && !v.wn;
+    bd_unlock();
+    m = (bd_msg_t *)calloc(1, sizeof *m);
+    if (!m) {
         free(b);
         return PN_MEM;
     }
-    pthread_detach(th);
+    m->m.op = BD_OP_ADD;
+    m->key = key;
+    m->parts = (unsigned)b->n;
+    memcpy(m->dir, b->dir, BK_FILE);
+    if (first)
+        m->book = b;
+    else
+        free(b);
+    net_init();
+    if (m1_job_post(&bq.job, &m->m, bd_main) != 0) {
+        free(m->book);
+        free(m);
+        return PN_MEM;
+    }
+    bd_lock();
+    ++bd.gen;
     bd_unlock();
     return PN_OK;
 }

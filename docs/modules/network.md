@@ -45,10 +45,11 @@ body.
 
 ## Whose job it is
 
-`pcnet.c`'s job slot (`pn.busy`, `pn.kind`) runs one job at a time for Find Cover & Lyrics / Find Artist Photo,
-Software Update, AutoEq, the Podcasts page and refresh, and the Audiobooks catalog. A page cancels only its own
-kinds: `pn_cancel(kinds)` with the `PN_K_*` masks. Downloads are not jobs: `pn_dl_cancel` (pause) and
-`pn_dl_drop` take an episode's key, `bd_pause` stops a book's download, Subsonic and the radio have their own.
+`pcnet.c`'s job slot (`pn_slot` over `m1_task_t` in `patch/m1job.h`, mirrored in `pn.busy` / `pn.kind`) runs one job
+at a time for Find Cover & Lyrics / Find Artist Photo, Software Update, AutoEq, the Podcasts page and refresh, and
+the Audiobooks catalog. A page cancels only its own kinds: `pn_cancel(kinds)` with the `PN_K_*` masks. Downloads are
+not jobs: `pn_dl_cancel` (pause) and `pn_dl_drop` take an episode's key, `bd_pause` stops a book's download, Subsonic
+and the radio have their own.
 
 Each caller sets its own time-outs, redirect limits, flags and error mapping, and owns its threads, queues and
 Cancel ([podcasts](podcasts.md), [subsonic](subsonic.md), [radio](radio.md), [update](update.md)).
@@ -56,8 +57,9 @@ Cancel ([podcasts](podcasts.md), [subsonic](subsonic.md), [radio](radio.md), [up
 ## Where it stops
 
 - `net.c` is one request; `netfile.c` is a file on the card. Neither holds a queue, thread or page state.
-- The two download queues stay two models: episodes are a state table under one mutex, changed by pages and
-  thread; Subsonic slots are changed only by the worker, fed by ordered messages (`patch/m1job.h`).
+- Download queues use two models: episodes are a state table under one mutex, changed by pages and thread; Subsonic
+  (`patch/sbdl.c`) and Audiobooks (`patch/bkdl.c`) queues are owned by their worker and fed by ordered messages
+  (`patch/m1job.h`).
 - AutoEq's list and the radio's logo write their small files themselves. The radio has no download queue.
 - Pages read status records on their own timers.
 - Bulk downloads run at the same time, each on its own thread, beside one job; there is no limit on them.

@@ -875,6 +875,109 @@ def queue_tests(ctx):
     w2.ident = 'book9_librivox'; w2.preview(); r, E = w2.create('Book 9', 'x')
     m2.wifi = -1
     expect(start(m2, E, run=False)[0] == PN['NOWIFI'] and st(m2, E) == S_NONE, 'no Wi-Fi: a new book is refused, not queued')
+    # regression: bd_start(C) while bd_main is inside bd_open(B) must queue C behind B without leaking or dropping C
+    w = World(); m = w.m; A, B, C = books(w, 3)
+    r, th = start(m, A, run=False); start(m, B, run=False)
+    c_ret, c_ptr, alloc_bal = [], cz(m, C), [0]
+    orig_hook = m._hook
+
+    def on_open_b(u, address, size, data):
+        nm = m.handlers.get(address)
+        if nm == 'calloc': alloc_bal[0] += 1
+        elif nm == 'free' and u.reg_read(UC_MIPS_REG_A0): alloc_bal[0] -= 1
+        if nm == 'open' and not c_ret and m.read_cstr(u.reg_read(UC_MIPS_REG_A0)) == f'{ROOT_DIR}/{B}/.librivox':
+            c_ret.append(m.nested(PSYMS['bd_start'], c_ptr))
+        return orig_hook(u, address, size, data)
+    m._hook = on_open_b
+    PCN.work(m, th)
+    m._hook = orig_hook
+    # (the initial 2 bd_msg_t + 1 pre-opened book A were allocated before PCN.work and freed inside it: balance == -3)
+    expect(c_ret == [0] and order(w) == ['book0_librivox'] * 3 + ['book1_librivox'] * 3 + ['book2_librivox'] * 3 and
+           result(m, C) == (R_DONE, 0) and alloc_bal[0] == -3,
+           f'bd_start(C) during bd_open(B) keeps FIFO order, finishes C and leaks no heap ({c_ret}, {order(w)}, {result(m, C)}, bal={alloc_bal[0]})')
+    # regression: full queue (16 waiting) during bd_open(Q1) still returns PN_QFULL for Q17
+    w = World(); m = w.m
+    parts = [(f'{i} T.mp3', 60, 1000, f'b_0{i + 1}.mp3', 'T') for i in range(2)]
+    for k in range(18): m.put(f'{ROOT_DIR}/Q{k}/.librivox', man_text(parts, ident=f'q{k}_librivox', title=f'Q{k}'))
+    r, th = start(m, 'Q0', run=False)
+    for k in range(1, 17): assert start(m, f'Q{k}', run=False)[0] == 0
+    q17_ret, q17_ptr = [], cz(m, 'Q17')
+    orig_hook = m._hook
+
+    def on_open_q1(u, address, size, data):
+        if m.handlers.get(address) == 'open' and not q17_ret and m.read_cstr(u.reg_read(UC_MIPS_REG_A0)) == f'{ROOT_DIR}/Q1/.librivox':
+            q17_ret.append(m.nested(PSYMS['bd_start'], q17_ptr))
+        return orig_hook(u, address, size, data)
+    m._hook = on_open_q1
+    PCN.work(m, th)
+    m._hook = orig_hook
+    expect(q17_ret == [PN['QFULL']], f'full queue during bd_open(Q1) still returns PN_QFULL ({q17_ret})')
+    # regression: bd_progress after A finishes and before B is claimed shows 0/0/0 bytes, not A's residual bytes
+    w = World(); m = w.m; A, B = books(w, 2)
+    r, th = start(m, A, run=False)
+    b_ptr, gap_prog, drains = cz(m, B), [], [0]
+    m.handlers[PSYMS['bd_drain']] = 'bd_drain'
+    orig_hook = m._hook
+
+    def on_drain(u, address, size, data):
+        if m.handlers.get(address) == 'bd_drain':
+            drains[0] += 1
+            if drains[0] == 3 and not gap_prog:   # top of loop after A ended (bd.key == 0, before worker exits)
+                m.nested(PSYMS['bd_start'], b_ptr)
+                gap_prog.append(progress(m, inside=True))
+            return
+        return orig_hook(u, address, size, data)
+    m._hook = on_drain
+    PCN.work(m, th)
+    m._hook = orig_hook
+    expect(gap_prog == [(0, 3, 0, 0, 0)] and result(m, B) == (R_DONE, 0),
+           f'new book queued right after previous book ended sees zero residual progress ({gap_prog}, {result(m, B)})')
+    # regression: bd_pause(B) right after bd_open(B)'s bd_drain (before bd_claim) must stop B immediately with zero calloc
+    w = World(); m = w.m; A, B = books(w, 2)
+    r, th = start(m, A, run=False); start(m, B, run=False)
+    paused, drains2, pause_allocs = [False], [0], [0]
+    m.handlers[PSYMS['bd_drain']] = 'bd_drain'
+    orig_hook = m._hook
+
+    def on_drain_pause(u, address, size, data):
+        nm = m.handlers.get(address)
+        if nm == 'bd_drain':
+            drains2[0] += 1
+            if drains2[0] == 4 and not paused[0]:   # 1: before A, 2: after A fetch, 3: top before B open, 4: after bd_open(B)
+                # run bd_drain itself first (so it sees an empty box), then bd_pause(B) right before bd_claim(B)
+                paused[0] = True
+                m.handlers.pop(PSYMS['bd_drain'], None)
+                m.nested(PSYMS['bd_drain'])
+                before = len([c for c in m.calls if c[0] == 'calloc'])
+                m.nested(PSYMS['bd_pause'], key_of(B))
+                pause_allocs[0] = len([c for c in m.calls if c[0] == 'calloc']) - before
+                u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                return
+            return
+        return orig_hook(u, address, size, data)
+    m._hook = on_drain_pause
+    PCN.work(m, th)
+    m._hook = orig_hook
+    expect(paused[0] and pause_allocs[0] == 0 and order(w) == ['book0_librivox'] * 3 and result(m, B) == (R_PAUSED, 0),
+           f'bd_pause(B) after bd_open(B) drain cancels B atomically with 0 allocs ({paused[0]}, allocs={pause_allocs[0]}, {order(w)}, {result(m, B)})')
+    # regression: during bd_open(B), bd_start(C) -> bd_pause(B) -> bd_pause(C) must void C (m->book == NULL) instead of downloading it
+    w = World(); m = w.m; A, B, C = books(w, 3)
+    r, th = start(m, A, run=False); start(m, B, run=False)
+    tripped, c_ptr2 = [False], cz(m, C)
+    orig_hook = m._hook
+
+    def on_open_b_triple(u, address, size, data):
+        if m.handlers.get(address) == 'open' and not tripped[0] and m.read_cstr(u.reg_read(UC_MIPS_REG_A0)) == f'{ROOT_DIR}/{B}/.librivox':
+            tripped[0] = True
+            assert m.nested(PSYMS['bd_start'], c_ptr2) == 0
+            m.nested(PSYMS['bd_pause'], key_of(B))
+            m.nested(PSYMS['bd_pause'], key_of(C))
+        return orig_hook(u, address, size, data)
+    m._hook = on_open_b_triple
+    PCN.work(m, th)
+    m._hook = orig_hook
+    expect(tripped[0] and order(w) == ['book0_librivox'] * 3 and result(m, B) == (R_PAUSED, 0) and result(m, C) == (R_PAUSED, 0),
+           f'start(C) -> pause(B) -> pause(C) during bd_open(B) cancels C without downloading ({order(w)}, {result(m, B)}, {result(m, C)})')
 
 
 SECTIONS = [name_tests, create_tests, part_name_tests, manifest_tests, model_tests, job_tests, reboot_tests, interplay_tests, queue_tests]

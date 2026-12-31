@@ -940,16 +940,19 @@ static void sbd_settle(void) {
     }
 }
 
+static void sbd_apply_msg(m1_msg_t *m, void *ctx) {
+    (void)ctx;
+    sbd_apply(m);
+}
+
+static void sbd_release_msg(m1_msg_t *m, void *ctx) {
+    (void)ctx;
+    if (m != &sbd.all) free(m);
+}
+
 /* Every message in the box, in order. A message stays in the box until it is applied, so the UI thread's readers (the box first, then the slots) always see it in one of the two. */
 static void sbd_drain(void) {
-    m1_msg_t *m;
-    int any = 0;
-    while ((m = m1_job_first(&sbd.job))) {
-        sbd_apply(m);
-        m1_job_done(&sbd.job);
-        if (m != &sbd.all) free(m);
-        any = 1;
-    }
+    int any = m1_job_drain(&sbd.job, sbd_apply_msg, sbd_release_msg, (void *)0);
     sbd_settle();
     if (any) sbd_bump();
 }
