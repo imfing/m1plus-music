@@ -87,6 +87,7 @@ Open **Extras → Folders** to browse the microSD card's directory structure dir
 - Tap a song to play the folder from that track in the current [play mode](03-playback-and-queue.md#playback-transitions-continue-playing-and-sleep-timer). Tapping a podcast episode or audiobook chapter starts there in folder order, turns off Shuffle and Repeat Track, and keeps Repeat All if it is on.
 - Touch and hold a song for the usual song menu, or a folder to **Play**, **Shuffle**, **Add to Playlist**, **Play Next**, **Play After** or **Pin Folder**. Folder actions apply to songs directly inside that folder (not subfolders), and **Play** / **Shuffle** also open the folder.
 - **Folder Album Cover:** Enabled by default under **Settings → Library → Folder Album Cover**, showing cached album art on folders (using the first library song inside, including subfolders) and audio files (their album's cover). Rows without a cached cover keep their icon.
+- To see every file on the card, not only music, use [Storage and files](11-settings-and-reference.md#storage-and-files).
 
 ## Search and the on-screen keyboard
 

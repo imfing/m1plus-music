@@ -19,7 +19,7 @@ artist = 歌手 / Künstler ...).
 """
 
 LOCALES = ['en_US', 'zh_CN', 'zh_HK', 'ja_JP', 'ko_KR', 'fr_FR', 'ge_DE', 'sp_ES', 'it_IT', 'th_TH', 'po_PL', 'ru_RU', 'uk_UK']
-COUNT_PREFIXES = ('Imported ', '%d', 'Added %d', 'Downloading %d', 'See All (', 'Remove %d ', 'Scan %d ', 'Disc %d')   # keys whose text holds the count as %d (the checks of tools/mod_strings.py and test/pod/i18n.py)
+COUNT_PREFIXES = ('Imported ', '%d', 'Added %d', 'Downloading %d', 'See All (', 'Remove %d ', 'Scan %d ', 'Disc %d', 'Only the first %d ')   # keys whose text holds the count as %d (the checks of tools/mod_strings.py and test/pod/i18n.py)
 TWINS = {'de_DE': 'ge_DE', 'es_ES': 'sp_ES', 'pl_PL': 'po_PL'}      # unreachable stub tables -> the table that holds their language
 ALL_TABLES = sorted(LOCALES + list(TWINS))
 
@@ -1437,6 +1437,44 @@ TEXT = dict([
     _t('%d.%d GB', '%d.%dGB', '%d.%dGB', '%d.%dGB', '%d.%dGB', '%d,%d GB', '%d,%d GB', '%d,%d GB', '%d,%d GB', '%d.%d GB', '%d,%d GB', '%d,%d GB', '%d,%d GB'),   # a size from a gigabyte on: one decimal, the language's mark (no space in the CJK languages, as %d MB)
     _t('%d GB', '%dGB', '%dGB', '%dGB', '%dGB', *(['%d GB'] * 8)),   # a size from 10 GB on, whole (no space in the CJK languages)
     _t('%s free', '剩余 %s', '剩餘 %s', '空き %s', '%s 사용 가능', '%s libres', '%s frei', '%s libres', '%s liberi', 'ว่าง %s', '%s wolnego', 'Свободно: %s', 'Вільно: %s'),
+    # Storage and Files (patch/lvstorage.c, patch/lvfiles.c; machine translations, unreviewed)
+    _t('microSD Card', '存储卡', '記憶卡', 'microSD カード', 'microSD 카드', 'Carte microSD', 'microSD-Karte', 'Tarjeta microSD', 'Scheda microSD', 'การ์ด microSD', 'Karta microSD', 'Карта microSD', 'Картка microSD'),
+    _t('Calculating…', '正在计算…', '正在計算…', '計算中…', '계산 중…', 'Calcul en cours…', 'Wird berechnet …', 'Calculando…', 'Calcolo in corso…', 'กำลังคำนวณ…', 'Obliczanie…', 'Подсчёт…', 'Обчислення…'),
+    _t('Deleting…', '正在删除…', '正在刪除…', '削除中…', '삭제 중…', 'Suppression…', 'Wird gelöscht …', 'Eliminando…', 'Eliminazione…', 'กำลังลบ…', 'Usuwanie…', 'Удаление…', 'Видалення…'),
+    _t('%s used', '已用 %s', '已用 %s', '使用済み %s', '%s 사용됨', '%s utilisés', '%s belegt', '%s usados', '%s usati', 'ใช้ไป %s', 'Zajęte: %s', 'Занято: %s', 'Зайнято: %s'),
+    _t('%d files', '%d 个文件', '%d 個檔案', '%d 個のファイル', '파일 %d개', '%d fichiers', '%d Dateien', '%d archivos', '%d file', '%d ไฟล์', 'Pliki: %d', 'Файлов: %d', 'Файлів: %d'),
+    _t('%d items', '%d 项', '%d 個項目', '%d 項目', '%d개 항목', '%d éléments', '%d Objekte', '%d elementos', '%d elementi', '%d รายการ', 'Elementy: %d', 'Объектов: %d', "Об'єктів: %d"),
+    _t('1 item', '1 项', '1 個項目', '1 項目', '1개 항목', '1 élément', '1 Objekt', '1 elemento', '1 elemento', '1 รายการ', '1 element', '1 объект', "1 об'єкт"),
+    _t('%d KB', '%dKB', '%dKB', '%dKB', '%dKB', *(['%d KB'] * 8)),
+    _t('%d.%d MB', '%d.%dMB', '%d.%dMB', '%d.%dMB', '%d.%dMB', '%d,%d MB', '%d,%d MB', '%d,%d MB', '%d,%d MB', '%d.%d MB', '%d,%d MB', '%d,%d MB', '%d,%d MB'),
+    _t('Browse Files', '浏览文件', '瀏覽檔案', 'ファイルを表示', '파일 둘러보기', 'Parcourir les fichiers', 'Dateien durchsuchen', 'Explorar archivos', 'Sfoglia file', 'เรียกดูไฟล์', 'Przeglądaj pliki', 'Обзор файлов', 'Огляд файлів'),
+    _t('Files', '文件', '檔案', 'ファイル', '파일', 'Fichiers', 'Dateien', 'Archivos', 'File', 'ไฟล์', 'Pliki', 'Файлы', 'Файли'),
+    _t('Other', '其他', '其他', 'その他', '기타', 'Autre', 'Andere', 'Otros', 'Altro', 'อื่นๆ', 'Inne', 'Другое', 'Інше'),
+    _t('Largest First', '从大到小', '由大到小', '大きい順', '큰 순', 'Plus grands', 'Größte zuerst', 'Más grandes', 'Più grandi', 'ใหญ่สุดก่อน', 'Największe', 'Сначала большие', 'Спочатку великі'),
+    _t('Smallest First', '从小到大', '由小到大', '小さい順', '작은 순', 'Plus petits', 'Kleinste zuerst', 'Más pequeños', 'Più piccoli', 'เล็กสุดก่อน', 'Najmniejsze', 'Сначала маленькие', 'Спочатку малі'),
+    _t('Show Hidden Files', '显示隐藏文件', '顯示隱藏檔案', '隠しファイルを表示', '숨긴 파일 보기', 'Fichiers masqués', 'Versteckte Dateien', 'Archivos ocultos', 'File nascosti', 'แสดงไฟล์ที่ซ่อน', 'Ukryte pliki', 'Скрытые файлы', 'Приховані файли'),
+    _t('View', '查看', '檢視', '表示', '보기', 'Afficher', 'Ansehen', 'Ver', 'Visualizza', 'ดู', 'Pokaż', 'Просмотреть', 'Переглянути'),
+    _t('Modified', '修改时间', '修改時間', '更新日', '수정', 'Modifié', 'Geändert', 'Modificado', 'Modificato', 'แก้ไขเมื่อ', 'Zmieniono', 'Изменён', 'Змінено'),
+    _t('Items', '项目', '項目', '項目数', '항목', 'Éléments', 'Objekte', 'Elementos', 'Elementi', 'รายการ', 'Elementy', 'Объекты', "Об'єкти"),
+    _t('This file is playing', '这个文件正在播放', '這個檔案正在播放', 'このファイルは再生中です', '이 파일을 재생 중입니다', 'Ce fichier est en cours de lecture', 'Diese Datei läuft gerade', 'Este archivo se está reproduciendo', 'Questo file è in riproduzione', 'กำลังเล่นไฟล์นี้อยู่', 'Ten plik jest odtwarzany', 'Этот файл сейчас играет', 'Цей файл зараз грає'),
+    _t('View as Text', '以文本查看', '以文字檢視', 'テキストとして表示', '텍스트로 보기', 'Afficher en texte', 'Als Text ansehen', 'Ver como texto', 'Vedi come testo', 'ดูเป็นข้อความ', 'Pokaż jako tekst', 'Показать как текст', 'Показати як текст'),
+    _t('Not a text file', '不是文本文件', '不是文字檔', 'テキストファイルではありません', '텍스트 파일이 아님', "Ce n'est pas un fichier texte", 'Keine Textdatei', 'No es un archivo de texto', 'Non è un file di testo', 'ไม่ใช่ไฟล์ข้อความ', 'To nie jest plik tekstowy', 'Это не текстовый файл', 'Це не текстовий файл'),
+    _t('Move', '移动', '移動', '移動', '이동', 'Déplacer', 'Bewegen', 'Mover', 'Sposta', 'ย้าย', 'Przenieś', 'Переместить', 'Перемістити'),
+    _t('Move %s', '移动 %s', '移動 %s', '%s を移動', '%s 이동', 'Déplacer %s', '%s bewegen', 'Mover %s', 'Sposta %s', 'ย้าย %s', 'Przenieś: %s', 'Переместить: %s', 'Перемістити: %s'),
+    _t('Move Here', '移到这里', '移到這裡', 'ここへ移動', '여기로 이동', 'Déplacer ici', 'Hierher', 'Mover aquí', 'Sposta qui', 'ย้ายมาที่นี่', 'Przenieś tu', 'Сюда', 'Сюди'),
+    _t('Moving…', '正在移动…', '正在移動…', '移動中…', '이동 중…', 'Déplacement…', 'Wird bewegt …', 'Moviendo…', 'Spostamento…', 'กำลังย้าย…', 'Przenoszenie…', 'Перемещение…', 'Переміщення…'),
+    _t('Moved', '已移动', '已移動', '移動しました', '이동됨', 'Déplacé', 'Bewegt', 'Movido', 'Spostato', 'ย้ายแล้ว', 'Przeniesiono', 'Перемещено', 'Переміщено'),
+    _t("Can't move everything", '有些项目无法移动', '有些項目無法移動', '一部の項目を移動できません', '일부 항목을 이동할 수 없음', 'Déplacement incomplet', 'Nicht alles bewegt', 'No se pudo mover todo', 'Non tutto è stato spostato', 'ย้ายได้ไม่ครบ', 'Nie wszystko przeniesiono', 'Не всё перемещено', 'Не все переміщено'),
+    _t('New Folder', '新建文件夹', '新增資料夾', '新規フォルダ', '새 폴더', 'Nouveau dossier', 'Neuer Ordner', 'Nueva carpeta', 'Nuova cartella', 'โฟลเดอร์ใหม่', 'Nowy folder', 'Новая папка', 'Нова папка'),
+    _t("This name can't be used", '不能使用这个名称', '不能使用這個名稱', 'この名前は使えません', '사용할 수 없는 이름입니다', 'Nom non autorisé', 'Name nicht erlaubt', 'Nombre no válido', 'Nome non valido', 'ใช้ชื่อนี้ไม่ได้', 'Niedozwolona nazwa', 'Недопустимое имя', 'Неприпустима назва'),
+    _t("This folder can't be moved or renamed", '不能移动或重命名这个文件夹', '不能移動或重新命名這個資料夾', 'このフォルダは移動も名前の変更もできません', '이 폴더는 이동하거나 이름을 바꿀 수 없습니다', 'Ce dossier ne peut être ni déplacé ni renommé', 'Dieser Ordner bleibt, wo er ist', 'Esta carpeta no se puede mover ni renombrar', 'Questa cartella non si può spostare o rinominare', 'ย้ายหรือเปลี่ยนชื่อโฟลเดอร์นี้ไม่ได้', 'Tego folderu nie można przenieść ani zmienić', 'Эту папку нельзя переместить или переименовать', 'Цю папку не можна перемістити чи перейменувати'),
+    _t('Update the library to find the songs again', '请更新曲库以重新找到这些歌曲', '請更新音樂庫以重新找到這些歌曲', '曲を見つけるにはライブラリを更新してください', '노래를 다시 찾으려면 보관함을 업데이트하세요', 'Actualisez la bibliothèque pour retrouver les titres', 'Bibliothek aktualisieren, um die Titel zu finden', 'Actualiza la biblioteca para encontrar las canciones', 'Aggiorna la libreria per ritrovare i brani', 'อัปเดตคลังเพลงเพื่อค้นหาเพลงอีกครั้ง', 'Zaktualizuj bibliotekę, aby znaleźć utwory', 'Обновите медиатеку, чтобы найти песни', 'Оновіть медіатеку, щоб знайти пісні'),
+    _t('Update the library to remove the songs', '请更新曲库以移除这些歌曲', '請更新音樂庫以移除這些歌曲', '曲を取り除くにはライブラリを更新してください', '노래를 제거하려면 보관함을 업데이트하세요', 'Actualisez la bibliothèque pour retirer les titres', 'Bibliothek aktualisieren, um die Titel zu entfernen', 'Actualiza la biblioteca para quitar las canciones', 'Aggiorna la libreria per rimuovere i brani', 'อัปเดตคลังเพลงเพื่อนำเพลงออก', 'Zaktualizuj bibliotekę, aby usunąć utwory', 'Обновите медиатеку, чтобы убрать песни', 'Оновіть медіатеку, щоб прибрати пісні'),
+    _t('The card was changed', '存储卡已更换', '記憶卡已更換', 'カードが交換されました', '카드가 교체됨', 'La carte a été changée', 'Karte wurde gewechselt', 'Se cambió la tarjeta', 'La scheda è stata cambiata', 'การ์ดถูกเปลี่ยนแล้ว', 'Karta została zmieniona', 'Карта заменена', 'Картку замінено'),
+    _t("Can't read the card", '无法读取存储卡', '無法讀取記憶卡', 'カードを読み取れません', '카드를 읽을 수 없음', 'Lecture de la carte impossible', 'Karte nicht lesbar', 'No se puede leer la tarjeta', 'Impossibile leggere la scheda', 'อ่านการ์ดไม่ได้', 'Nie można odczytać karty', 'Не удаётся прочитать карту', 'Не вдається прочитати картку'),
+    _t('Empty file', '空文件', '空白檔案', '空のファイル', '빈 파일', 'Fichier vide', 'Leere Datei', 'Archivo vacío', 'File vuoto', 'ไฟล์ว่าง', 'Pusty plik', 'Пустой файл', 'Порожній файл'),
+    _t("This picture can't be shown", '无法显示这张图片', '無法顯示這張圖片', 'この画像は表示できません', '이 사진을 표시할 수 없습니다', "Impossible d'afficher cette image", 'Dieses Bild kann nicht angezeigt werden', 'No se puede mostrar esta imagen', 'Impossibile mostrare questa immagine', 'แสดงรูปนี้ไม่ได้', 'Nie można pokazać tego obrazu', 'Не удаётся показать это изображение', 'Не вдається показати це зображення'),
+    _t('Only the first %d items are shown.', '仅显示前 %d 项。', '僅顯示前 %d 個項目。', '最初の %d 項目のみ表示しています。', '처음 %d개 항목만 표시됩니다.', 'Seuls les %d premiers éléments sont affichés.', 'Nur die ersten %d Objekte werden angezeigt.', 'Solo se muestran los primeros %d elementos.', 'Sono mostrati solo i primi %d elementi.', 'แสดงเฉพาะ %d รายการแรก', 'Pokazano tylko pierwsze elementy: %d.', 'Показаны только первые объекты: %d.', "Показано лише перші об'єкти: %d."),
     _t('In Progress', '进行中', '進行中', '進行中', '진행 중', 'En cours', 'In Bearbeitung', 'En curso', 'In corso', 'กำลังดำเนินการ', 'W toku', 'В процессе', 'У процесі'),
     _t('Downloaded', '已下载', '已下載', 'ダウンロード済み', '다운로드됨', 'Téléchargés', 'Heruntergeladen', 'Descargados', 'Scaricati', 'ดาวน์โหลดแล้ว', 'Pobrane odcinki', 'Загружено', 'Завантажено'),
     _t('Select', '选择', '選擇', '選択', '선택', 'Sélectionner', 'Auswählen', 'Seleccionar', 'Seleziona', 'เลือก', 'Wybierz', 'Выбрать', 'Вибрати'),

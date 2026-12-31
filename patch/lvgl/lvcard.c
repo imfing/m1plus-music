@@ -14,6 +14,8 @@
 #define C_CARD_R LVU_R_CARD
 #define C_ROW_H 52
 #define C_ROW2_H 60
+#define C_DOT_H 44 /* a row with a small dot, as a chart card has them */
+#define C_DOT 10
 #define C_HDR_H 34
 #define C_SLIM_CY 37 /* LVC_SL_SLIM: its bar; its label ends at C_SLIM_TAP */
 #define C_SLIM_TAP 25
@@ -279,6 +281,8 @@ static int vc_item_h(const lvc_item *it) {
     if (it->flags & LVC_F_HIDDEN) return 0;
     switch (it->kind) {
     case LVC_ROW:
+        if ((it->flags & LVC_F_SWATCH) && it->step) return C_DOT_H;
+        /* fall through */
     case LVC_FIELD:
         return it->sub && *it->sub ? C_ROW2_H : C_ROW_H;
     case LVC_HDR:
@@ -778,7 +782,8 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
     switch (it.kind) {
     case LVC_ROW: {
         int has_ic = (it.glyph && *it.glyph) || (it.flags & LVC_F_SWATCH);
-        int lx = C_CARD_X + (has_ic ? 48 : 16);
+        int dot = (it.flags & LVC_F_SWATCH) && it.step;
+        int lx = C_CARD_X + (dot ? 32 : has_ic ? 48 : 16);
         int rx = C_CARD_X + C_CARD_W - 14;
         int tw;
         unsigned tcol = (it.flags & LVC_F_RED)      ? lvu_pal.red
@@ -787,7 +792,9 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
         char fit[96];
 
         /* Leading icon or swatch */
-        if (it.flags & LVC_F_SWATCH) {
+        if (dot) {
+            lvu_put_fill(l, C_CARD_X + 14, y + (h - C_DOT) / 2, C_DOT, C_DOT, it.swatch_rgb, opa, 4);
+        } else if (it.flags & LVC_F_SWATCH) {
             int sy = y + h / 2;
             lvu_put_fill(l, C_CARD_X + 16, sy - 10, 20, 20, it.swatch_rgb, opa, 10);
             lv_draw_arc_dsc_t a;

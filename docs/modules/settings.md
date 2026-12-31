@@ -20,7 +20,7 @@ pointer row.
 | | Now Playing | Display Mode, Idle Display, Lyrics Text Size, Cover Shrink, Status Bar, Center Info | [Page notes](#page-notes) |
 | Playback | EQ | our Equalizer page | [peq](peq.md) |
 | | Playback Settings | hub `m1plus_playset` with sub-pages Volume & Sound and Output | [playset](playset.md), [crossfade](crossfade.md), [nextalbum](nextalbum.md) |
-| (card) | General | About, Software Update; Date & Time, Keyboards, Language | [General](#general) |
+| (card) | General | About, Software Update, Storage; Date & Time, Keyboards, Language | [General](#general), [storage](storage.md) |
 | | Display | our page | [display](display.md) |
 | | Buttons & Power | our page | [keyspower](keyspower.md) |
 | | Appearance | Background, Accent, Tinted, Control Center, Control Labels | [accent](accent.md), [pulldown](pulldown.md) |
@@ -97,7 +97,8 @@ window of that page is still in the stack, which is then brought to the front. B
 
 ## General
 
-`m1plus_general` is two cards: About and Software Update ([update](update.md)); Date & Time
+`m1plus_general` is two cards: About, Software Update ([update](update.md)) and Storage
+([storage](storage.md)), with the free space as its value; Date & Time
 ([datetime](datetime.md)), Keyboards and Language ([language](language.md)). USB Mode (on Playback Settings,
 `systemset/usbset_page`) and SyncLink (on [Network Services](wifi-transfer.md), `systemset/synclink_page`) are
 direct `ACT_STOCK` rows with stock's words.

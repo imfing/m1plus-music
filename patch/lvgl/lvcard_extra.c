@@ -5,6 +5,8 @@
  *   - LVC_CUST_PLCOV  : Playlist Cover 3x2 rounded thumbnail picker
  *   - LVC_CUST_LOCKWP : Lock Screen Wallpaper 3-column portrait thumbnail picker
  *   - LVC_CUST_SONGHEAD : Get Info's cover, title, artist and album
+ *   - LVC_CUST_STORAGE : Storage's room and bar
+ *   - LVC_CUST_PICTURE : a picture of Files
  */
 #include "lvcore.h"
 
@@ -58,12 +60,37 @@ static void vce_put_img_buf(lv_layer_t *l, int x, int y, int w, int h, const uns
     lvu_put_image(l, d, x, y, 256, 255);
 }
 
+/* One rounded bar of n parts, v[k] of total each, `gap` px between them; what they leave is the track. */
+static void vce_put_stack(lv_layer_t *l, int x, int y, int w, int h, unsigned track, const unsigned *v,
+                          const unsigned *rgb, int n, unsigned total, int gap) {
+    lv_area_t old = l->_clip_area, clip;
+    int k, at = 0, shift = 0;
+    unsigned sum = 0;
+    while (total >> shift > 0xFFFFFu) ++shift; /* (its product with w fits) */
+    total >>= shift;
+    lvu_put_fill(l, x, y, w, h, track, 255, h / 2);
+    for (k = 0; k < n && total; ++k) {
+        int end;
+        sum += v[k] >> shift;
+        end = LV_MIN((int)(((unsigned)w * LV_MIN(sum, total) + total / 2) / total), w);
+        if (gap && v[k] && end < at + 2) end = LV_MIN(at + 2, w); /* (the least of a chart: it is there) */
+        if (end <= at) continue;
+        lv_area_set(&clip, x + at, y, x + LV_MAX(end - (end < w ? gap : 0), at + 1) - 1, y + h - 1);
+        if (vce_area_intersect(&clip, &clip, &old)) {
+            l->_clip_area = clip;
+            lvu_put_fill(l, x, y, w, h, rgb[k], 255, h / 2);
+            l->_clip_area = old;
+        }
+        at = end;
+    }
+}
+
 /* 1. LVC_CUST_BHSUM: Battery History "Since Last Charge" summary card */
 static void vce_bhsum_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
     const lvc_bhsum_data *d = (const lvc_bhsum_data *)it->extra;
-    int pad = 14, bw = w - 2 * pad, bx = x + pad, by = y + 76, bh = 10, br = 5;
+    int pad = 14, bw = w - 2 * pad, bx = x + pad, by = y + 76, bh = 10;
     int k, ry0 = y + 98, row_h = 50;
-    unsigned s0, s1, s2, tot;
+    unsigned rgb[3], tot = 0;
     char fit[80];
     (void)h;
     if (!d) return;
@@ -83,32 +110,9 @@ static void vce_bhsum_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_
         lvu_put_text(l, fit, bx + bw - 92, y + 38, 92, 26, 18, lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
     }
 
-    /* Smooth rounded stacked horizontal bar: Screen On | Playing Screen Off | Standby */
-    s0 = d->secs[0], s1 = d->secs[1], s2 = d->secs[2];
-    tot = s0 + s1 + s2;
-    while (tot > 0xFFFFFu) s0 >>= 1, s1 >>= 1, s2 >>= 1, tot = s0 + s1 + s2;
-    lvu_put_fill(l, bx, by, bw, bh, vce_kind_col(2), 255, br);
-    if (tot > 0) {
-        int w0 = (int)(((unsigned)bw * s0 + tot / 2) / tot);
-        int w1 = (int)(((unsigned)bw * (s0 + s1) + tot / 2) / tot);
-        lv_area_t old_clip = l->_clip_area, clip;
-        if (w1 > 0) {
-            lv_area_set(&clip, bx, by, bx + LV_MIN(w1, bw) - 1, by + bh - 1);
-            if (vce_area_intersect(&clip, &clip, &old_clip)) {
-                l->_clip_area = clip;
-                lvu_put_fill(l, bx, by, bw, bh, vce_kind_col(1), 255, br);
-                l->_clip_area = old_clip;
-            }
-        }
-        if (w0 > 0) {
-            lv_area_set(&clip, bx, by, bx + LV_MIN(w0, bw) - 1, by + bh - 1);
-            if (vce_area_intersect(&clip, &clip, &old_clip)) {
-                l->_clip_area = clip;
-                lvu_put_fill(l, bx, by, bw, bh, vce_kind_col(0), 255, br);
-                l->_clip_area = old_clip;
-            }
-        }
-    }
+    /* Screen On | Playing Screen Off | Standby */
+    for (k = 0; k < 3; ++k) rgb[k] = vce_kind_col(k), tot += d->secs[k];
+    vce_put_stack(l, bx, by, bw, bh, rgb[2], d->secs, rgb, 2, tot, 0);
 
     /* Three labeled duration rows with colored rounded dots & hairlines */
     for (k = 0; k < 3; ++k) {
@@ -816,6 +820,40 @@ static void vce_songhead_draw(lv_layer_t *l, int x, int y, int w, int h, const l
     }
 }
 
+/* LVC_CUST_STORAGE: neutral steps from the ink down, the largest contrast to what music takes. */
+unsigned lvc_storage_rgb(int part) {
+    static const unsigned dark[LVC_STORAGE_PARTS] = {0xF2F2F2, 0xB4B4B8, 0x86868B, 0x66666B, 0x4E4E53},
+                          light[LVC_STORAGE_PARTS] = {0x1C1C1E, 0x55555A, 0x85858B, 0xA9A9AF, 0xC7C7CC};
+    return (lvu_host.light ? light : dark)[part];
+}
+
+static void vce_storage_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
+    const lvc_storage_data *d = (const lvc_storage_data *)it->extra;
+    int bx = x + 14, bw = w - 28, k, uw;
+    unsigned rgb[LVC_STORAGE_PARTS];
+    char fit[80];
+    (void)h;
+    if (!d) return;
+    lvu_put_text(l, d->name, bx, y + 9, bw / 2, 20, 15, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
+    lvu_put_text(l, d->total, bx + bw / 2, y + 9, bw / 2, 20, 15, lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
+    uw = lvu_text_w(d->used, 15) + 2;
+    lvu_put_text(l, d->used, bx + bw - uw, y + 39, uw, 20, 15, lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
+    k = lvu_text_w(d->left, 26) > bw - uw - 8 ? 21 : 26;
+    lvu_fit(fit, sizeof fit, d->left, (unsigned)k, bw - uw - 8);
+    lvu_put_text(l, fit, bx, y + 31, bw - uw - 8, 34, (unsigned)k, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+    for (k = 0; k < LVC_STORAGE_PARTS; ++k) rgb[k] = lvc_storage_rgb(k);
+    if (!d->parts) rgb[0] = lvc_storage_rgb(2);
+    vce_put_stack(l, bx, y + 70, bw, 12, lvu_host.light ? 0xEDEDF1 : 0x2A2A2D, d->kb, rgb,
+                  d->parts ? LVC_STORAGE_PARTS : 1, d->total_kb, 2);
+}
+
+/* LVC_CUST_PICTURE: on the canvas, from edge to edge. */
+static void vce_picture_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
+    const lvc_picture_data *d = (const lvc_picture_data *)it->extra;
+    (void)x, (void)w;
+    if (d && d->px) vce_put_img_buf(l, (LVU_W - d->w) / 2, y + (h - d->h) / 2, d->w, d->h, d->px);
+}
+
 /* LVC_CUST_INFOHEAD: centered 96 px photo/cover, title and subtitle (Artist/Album Info) */
 #define VCE_IH_W 280
 #define VCE_IH_TITLE_H 26
@@ -870,5 +908,7 @@ void lvc_extra_init(void) {
     lvc_register_custom(LVC_CUST_LOCKWP, vce_lockwp_draw, vce_lockwp_touch);
     lvc_register_custom(LVC_CUST_UPDATE, vce_update_draw, vce_update_touch);
     lvc_register_custom(LVC_CUST_SONGHEAD, vce_songhead_draw, NULL);
+    lvc_register_custom(LVC_CUST_STORAGE, vce_storage_draw, NULL);
+    lvc_register_custom(LVC_CUST_PICTURE, vce_picture_draw, NULL);
     lvc_register_custom(LVC_CUST_INFOHEAD, vce_infohead_draw, NULL);
 }

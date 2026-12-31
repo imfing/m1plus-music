@@ -807,6 +807,7 @@ class Machine:
         self.destroyed, self.loads = 0, []   # bitmaps destroyed / images loaded, over the machine's life
         self.locked, self.load_into = 0, []  # the bitmap last locked for writing / (url, that bitmap) per image load: which bitmap a decode was for
         self.tm_buf = 0                     # the struct tm localtime answers with (patch/dailymix.c)
+        self.total_mb = 0           # the size of the file systems statfs answers with (free_mb: what is left)
         self.mtimes = None          # path -> mtime seconds answered to statx (set by a test; None: statx is not answered here)
         self.sys = []               # syscalls the payload made itself (the cover worker's setpriority 4097, patch/covercache.c): (number, a0, a1, a2); answered 0
         if self.COUNT: self.count()
@@ -815,7 +816,9 @@ class Machine:
         if u.reg_read(UC_MIPS_REG_V0) == 4366 and self.mtimes is not None:   # statx(AT_FDCWD, path, 0, STATX_MTIME, buf): the mtime of a path in self.mtimes (patch/cardrun.c)
             path, buf = self.read_cstr(u.reg_read(UC_MIPS_REG_A1)), self.word(u.reg_read(UC_MIPS_REG_SP) + 16)
             if path not in self.mtimes: u.reg_write(UC_MIPS_REG_A3, 1); u.reg_write(UC_MIPS_REG_V0, 2); return
-            u.mem_write(buf, bytes(256)); u.mem_write(buf, struct.pack('<I', 0x40)); u.mem_write(buf + 112, struct.pack('<Q', self.mtimes[path]))
+            at = self.mtimes[path]; mtime, size, is_dir = at if isinstance(at, tuple) else (at, 0, 0)   # (the mtime alone, or with the size and whether it is a directory; 32 KB clusters)
+            u.mem_write(buf, bytes(256)); u.mem_write(buf, struct.pack('<I', 0x643)); u.mem_write(buf + 112, struct.pack('<Q', mtime))
+            u.mem_write(buf + 28, struct.pack('<H', 0x4000 if is_dir else 0x8000)); u.mem_write(buf + 40, struct.pack('<QQ', size, -(-size // 32768) * 64))
             u.reg_write(UC_MIPS_REG_A3, 0); u.reg_write(UC_MIPS_REG_V0, 0); return
         if u.reg_read(UC_MIPS_REG_V0) != 4097: return   # (only setpriority: a test with its own syscall, test/pod/filetime.py, answers the rest)
         self.sys.append((4097,) + tuple(u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2)))
@@ -1104,6 +1107,7 @@ class Machine:
             self.calls.append(('atoi', s))
         elif name == 'access':
             p = self.fsname(self.read_cstr(a0)); ret = 0 if p in self.present or p in self.fs else -1
+            if ret: self.set_errno(2)
             self.calls.append(('access', p))
         elif name == '__xstat':   # a file's state, for the callers that keep a signature (the Home cache check: patch/homecover.c hc_dbsig): path -> [mtime, nsec, size] in self.db; anything else is missing
             p = self.read_cstr(a1); self.calls.append(('__xstat', p)); ret = 0xffffffff
@@ -1991,7 +1995,7 @@ class Machine:
             # o32 struct statfs: f_type, f_bsize, .., f_bavail (word 7), f_fsid (words 8, 9). The card is its own file system
             # (type, fsid) unless a test unmounts it; everything else is the root file system.
             p = self.read_cstr(a0); on_card = p.startswith('/mnt/mmc') and self.card_mounted
-            self.u.mem_write(a1, struct.pack('<10I', 0x4d44 if on_card else 0x73717368, 4096, 0, 0, 0, 0, 0,
+            self.u.mem_write(a1, struct.pack('<10I', 0x4d44 if on_card else 0x73717368, 4096, 0, self.total_mb * 256, 0, 0, 0,
                                              self.free_mb * 256, 0x1234 if on_card else 0x5678, 0) + bytes(88))
             self.calls.append(('statfs', p))
             if getattr(self, 'on_statfs', None): self.on_statfs(p)   # a test's way to act between a transfer's end and the worker's handling of it (the download worker asks for the free space there)

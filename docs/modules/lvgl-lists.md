@@ -86,7 +86,8 @@ What every scrolling page drawn by [LVGL](lvgl.md) shares: touch, momentum, cell
   reorder grips. The rows slide right and the bar rises in 200 ms. A tap anywhere on a row asks `LVL_MARK`; swipe,
   hold, "..." and the head's pills do nothing, and the edge pull is refused.
 - The page gives the navbar (`lvs_select`: x or check, "N Selected", the Select All capsule) and up to two bar
-  pills (`lvl_model.bar`, `bar_on` a bit each). The marks are an `m1_sel_t` of [selmode](selmode.md).
+  pills (`lvl_model.bar`, `bar_on` a bit each). `bar_word` puts words in the bar instead, also outside
+  select mode (Files' Cancel and Move Here). The marks are an `m1_sel_t` of [selmode](selmode.md).
 - A grip lifts its row, the others stand aside, the list scrolls at either end; letting it go asks `LVL_DROP`
   (`lvl_drag`).
 - `lvl_model.edit` puts a badge on the head's picture and a pencil by its name; a tap asks `LVL_HEAD`.

@@ -118,6 +118,30 @@ def battery_activity(h):
     return F.rest(m)
 
 
+# ---- Storage and Files
+KB, MB, GB = 1 << 10, 1 << 20, 1 << 30
+ALBUM_FILES = {'Artwork': {f'{i}.jpg': 1600 * KB for i in range(6)}, 'cover.jpg': 1220 * KB, '01 Grenade.flac': 29779558, '02 Just the Way You Are.flac': 27367833, '03 Our First Time.flac': 31142707,
+               '03 Our First Time.lrc': 2 * KB, 'rip.log': 11 * KB}
+
+
+def card(h, top=False):
+    """A 128 GB card."""
+    T = h.sibling('lvfiles')
+    tree = {'Music': {'Bruno Mars': {'Doo-Wops & Hooligans': ALBUM_FILES}, 'More': {f'{i}.flac': 7 * GB for i in range(10)}, 'b.flac': 1300 * MB}, 'Podcasts': {f'{i}.mp3': 592 * MB for i in range(9)},
+            'Audiobooks': {f'{i}.m4b': 673 * MB for i in range(7)}, 'Subsonic': {f'{i}.flac': 281 * MB for i in range(12)}, 'screenshots': {f'{i}.png': 440 * KB for i in range(46)}, 'update.bin': 28 * MB}
+    return T, F.machine(T.Card, tree=tree, total_mb=121958, free_mb=32666)
+
+
+@live
+def storage(h):
+    T, m = card(h); m.page('lvstorage_open'); return F.rest(m)
+
+
+@live
+def files(h):
+    T, m = card(h); m.page('lvfiles_open', T.CARD + '/Music/Bruno Mars/Doo-Wops & Hooligans'); return F.rest(m)
+
+
 # ---- Settings, Listening Stats, Home Screen
 @live
 def settings(h): return F.settings(h, 'm1plus_settings')
@@ -191,4 +215,4 @@ def sections_settings(h): return editor(h, 'lvedit_sections_open')[0]
 SHOTS = {'stats-week': stats_week, 'stats-top': stats_top, 'stats-home': stats_home, 'sections-settings': sections_settings, 'mainmenu-drag': mainmenu_drag, 'radio': radio, 'radio-np': radio_np,
          'subsonic-root': subsonic_root, 'subsonic-folders': subsonic_folders, 'subsonic-signin': subsonic_signin, 'scrobble-settings': scrobble_settings, 'wifi-transfer': wifi_transfer,
          'wifi-settings': wifi_settings, 'bluetooth-settings': bluetooth_settings, 'appearance': appearance, 'accent-picker': accent_picker, 'led-settings': led_settings,
-         'battery-history': battery_history, 'battery-activity': battery_activity, 'settings': settings, 'settings-library': settings_library}
+         'battery-history': battery_history, 'battery-activity': battery_activity, 'settings': settings, 'settings-library': settings_library, 'storage': storage, 'files': files}

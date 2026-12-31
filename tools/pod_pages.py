@@ -228,6 +228,7 @@ ACT_CRSRC = 214       # link row (Card Script): View Script, the card's m1plus-r
 ACT_LUAUTO = 195      # switch row (Update Library): Auto Update, stock's switch (the byte autoscan_flag saved as [SYSSET] AUTOSCAN; patch/libupdate.c lu_auto_toggle)
 ACT_PDLABELS = 209    # switch row (Settings > Appearance): Control Labels, on by default; off hides the Control Center tile captions (patch/pulldown.c pd_labels_toggle, /mnt/data/m1plus/pulldown-labels)
 ACT_TINT = 232        # switch row (Settings > Appearance): Tinted, off by default; washes Dark and Light surfaces with the chosen Accent (patch/palette.c pal_tint_toggle, /mnt/data/m1plus/appearance-tinted)
+ACT_STORAGE = 235     # value row (Settings > General): Storage, the card's free space; opens its page (patch/lvstorage.c)
 _ACTS = [v for k, v in globals().items() if k.startswith('ACT_')]
 assert len(set(_ACTS)) == len(_ACTS), 'two ACT_* share an id (patch/m1plus.c mirrors them)'
 SWITCH_ACTIONS = (ACT_ASPLIT, ACT_GSPLIT) + ASSEP_ACTIONS + GSSEP_ACTIONS + (ACT_STANDBY, ACT_STARTUP, ACT_LANDSCAPE, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH, ACT_PCSEARCH, ACT_PCDEL, ACT_BATTPCT, ACT_PEQ_SWITCH, ACT_AZRAIL, ACT_AZHEAD, ACT_LOCKON, ACT_LOCKTIME, ACT_VOLKEYS, ACT_LEDFOLLOW, ACT_SCROBBLE, ACT_LBAUTO, ACT_GAPLESS, ACT_FOLDERSKIP, ACT_DIGITAL, ACT_FOLDERCOVER, ACT_BOOTMEM, ACT_MONO, ACT_BATTHIST, ACT_NPSHRINK, ACT_NPBAR, ACT_NPAWAKE)
@@ -237,8 +238,9 @@ VALUE_ACTIONS = (ACT_ASPAGE, ACT_GSPAGE, ACT_PCDIR, ACT_CTHEME, ACT_VREC, ACT_VT
 CHECK_ACTIONS = (ACT_PCDIRSET, ACT_THEMESET, ACT_RECSET, ACT_VTHSET, ACT_BGSET, ACT_ACCENTSET, ACT_LOCKSET, ACT_REGIONSET, ACT_CHGLIMSET, ACT_PEQ_PICK, ACT_PEQ_CPICK, ACT_PEQ_PAUTO, ACT_PEQ_PVAL, ACT_IDLESET, ACT_LYRSIZESET, ACT_CFSTARTSET, ACT_NASET, ACT_LIGHTSET, ACT_LEDSET, ACT_KEYLOCKSET, ACT_TAPWAKESET, ACT_SHUTDOWNSET, ACT_RGBTHEME, ACT_PLAYMODESET, ACT_MEMPLAYSET, ACT_GAINSET, ACT_RGSET, ACT_FILTERSET, ACT_DSDSET, ACT_USBVOLSET, ACT_XFEEDSET, ACT_SLEEPSET, ACT_NPPOSSET)   # picker rows: a check at the right of the chosen one (the image pod_check<row>), no icon
 ACTION_ACTIONS = NO_CHEVRON_ACTIONS + (ACT_LUNOW, ACT_SHOT, ACT_REBUILD, ACT_AREBUILD, ACT_CLEARCACHE, ACT_CLEARDUR, ACT_SFDELALL, ACT_RESETALL, ACT_GRID, ACT_NDACT, ACT_SCROBUP)   # rows that act in place on a settings page: no chevron
 VALUE_INIT = {ACT_ASPAGE: 'Off', ACT_GSPAGE: 'Off', ACT_PCDIR: 'Apple Podcasts', ACT_CTHEME: 'Normal', ACT_VREC: 'Black', ACT_VTHEME: 'Graphite', ACT_BG: 'Black', ACT_ACCENT: 'Neutral', ACT_REGION: 'Automatic', ACT_CHGLIM: '100%', ACT_BHPAGE: 'Off', ACT_LOCKSTYLE: 'Large Cover', ACT_IDLE: 'Album Cover', ACT_LYRSIZE: 'Large', ACT_CFSTART: 'Playing Album', ACT_NEXTALBUM: 'Off', ACT_NDVALUE: '', ACT_LIGHT: '30s', ACT_LED: 'Off', ACT_KEYLOCK: 'Off', ACT_TAPWAKE: 'Off', ACT_SHUTDOWN: 'Off', ACT_LB: 'Not Set', ACT_LF: 'Not Set', ACT_SCROBPAGE: 'Off', ACT_PLAYMODE: 'Repeat All', ACT_MEMPLAY: 'Location', ACT_GAIN: 'Low', ACT_REPLAYGAIN: 'Off', ACT_DSD: 'D2P', ACT_USBVOL: 'Variable', ACT_MAXVOL: '100', ACT_BOOTVOL: 'Memory', ACT_BALANCE: '0', ACT_RGBROW: 'Reference', ACT_XFEED: 'Off', ACT_XFADE: 'Off', ACT_NPPOS: 'Off'}   # what the asset's value label says before the payload sets it
-VALUE_ACTIONS += (ACT_LANG,)
+VALUE_ACTIONS += (ACT_LANG, ACT_STORAGE)
 CHECK_ACTIONS += (ACT_LANGSET, ACT_BTCODECSET)
+VALUE_INIT[ACT_STORAGE] = ''
 VALUE_INIT[ACT_LANG] = ''   # the language's own name: the payload sets it as the page opens
 SWITCH_ACTIONS += (ACT_DTAUTO, ACT_DT24, ACT_COVNAME)   # Settings > General > Date & Time (patch/datetime.c, docs/modules/datetime.md)
 VALUE_ACTIONS += (ACT_DTZONE, ACT_DTDATE, ACT_DTTIME, ACT_DTFIELD)
@@ -532,6 +534,7 @@ PAGE_ORDER = [   # every page, in the order of its number: this table alone deci
     'm1plus_dthour',
     'm1plus_dtminute',
     'm1plus_sleeptimer',
+    'm1plus_storage',
     'm1plus_vu',
     'm1plus_general',
     'm1plus_netservice',
@@ -681,6 +684,7 @@ PLCOVER_PAGE_INDEX = page_index('m1plus_plcover')   # a playlist's Cover page (p
 LYRSIZE_PAGE_INDEX = page_index('m1plus_lyrsize')   # the Lyrics Text Size picker
 CFSTART_PAGE_INDEX = page_index('m1plus_cfstart')   # the Cover Flow Start At picker
 NPPOS_PAGE_INDEX = page_index('m1plus_npcentre')   # the Center Info picker
+STORAGE_PAGE_INDEX = page_index('m1plus_storage')   # Settings > General > Storage (patch/lvstorage.c)
 LISTENS_PAGE_INDEX = page_index('m1plus_listens')   # Listening Stats: the Home Listening Stats card and Settings > Library > View Stats open it
 LSRANK_PAGE_INDEX = page_index('m1plus_lsrank')     # its Most Played ranking (a Most Played row's tap; last in PAGE_ORDER: no other page's number moved)
 PCSET_PAGE_INDEX = page_index('m1plus_podcastsettings')   # Settings > Library > Podcasts
@@ -824,16 +828,20 @@ SETTINGS_PAGE = Page('m1plus_settings', 'm1plus_settings_page', 'Settings', layo
     Row('Developer', ACT_PAGE, DEVELOPER_PAGE_INDEX),
 ])
 
-# Settings > General: two cards: About and Software Update (our own pages), then Date & Time, Keyboards and Language (links to their own pages). USB Mode sits on Playback Settings,
+# Settings > General: two cards: About, Software Update and Storage (our own pages), then Date & Time, Keyboards and Language (links to their own pages). USB Mode sits on Playback Settings,
 # SyncLink on Network Services; the other stock pages (Firmware Update, Regulatory, Format Storage, Reset) stay reachable through All System Settings on the Settings root.
 GENERAL_PAGE = Page('m1plus_general', 'm1plus_general_page', 'General', layout=[
     Row('About', ACT_PAGE, ABOUT_PAGE_INDEX),
     Row('Software Update', ACT_UPDATE),
+    Row('Storage', ACT_STORAGE, STORAGE_PAGE_INDEX),
     GAP,
     Row('Date & Time', ACT_PAGE, page_index('m1plus_datetime')),
     Row('Keyboards', ACT_PAGE, KEYBOARDS_PAGE_INDEX),
     Row('Language', ACT_LANG, LANGUAGE_PAGE_INDEX),
 ])
+
+# Settings > General > Storage: drawn by patch/lvstorage.c, which has its rows.
+STORAGE_PAGE = Page('m1plus_storage', 'm1plus_storage_page', 'Storage', layout=[Note('Calculating…')])
 
 # Settings > General > About (our own page: the stock About page's seven values in sections, read the way stock reads them; docs/modules/settings.md "About"). INFO_* say where patch/m1plus.c reads
 # a row's value: the build tag, the stock firmware version literal, the model literal, the serial number, the Wi-Fi MAC, the IP address (while connected), the card's capacity and free space.

@@ -32,6 +32,7 @@
 #include "songops.h"
 #include "tdapi.h"
 #include "lift.h"
+#include "storage.h"
 
 #define RD_NAME_KEEP 120
 
@@ -1189,6 +1190,7 @@ int rd_start_player(void) {
  * counted against the restart allowance. Stock's saved play status is never touched, so nothing of stock's restarts later. The UI-thread tick cannot fall between the two; a stop with no
  * start (Bluetooth pairing, linking) reads as an end in the next tick. With no radio both are one comparison and stock's function. */
 void rd_save_stop(void) {
+    storage_halt(); /* (stock unmounts the card next when it is Standby) */
     if (rd_running())
         mclStop();
     else if (td_save_stop())

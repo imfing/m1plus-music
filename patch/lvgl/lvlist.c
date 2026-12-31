@@ -71,6 +71,7 @@
 #define SLIDE_MS 200 /* select mode comes and goes */
 #define BAR_H 42 /* the bottom bar's capsule, and a pill's width in it */
 #define BAR_W 60
+#define BAR_PAD 20 /* beside a word in it */
 #define CHECK_X (LVU_W - 16 - SG_MARK) /* a row's mark at its end */
 #define SCROLL_EDGE 40 /* a lifted row nearer the top or the bar than this runs the list on */
 #define RM_SPRING 0.03f /* row deletion slide-out and gap-close spring, identical to lvque.c SHIFT_W */
@@ -566,7 +567,7 @@ static void lay_out(void) {
     }
     if (m->count && *m->foot) y += SG_FOOT_H;
     if (m->count || lst.notes) y += m->air;
-    if (m->select) y += SG_BAR_H;
+    if (m->select || m->bar_word[0]) y += SG_BAR_H;
     lst.content = y;
     lst.s.view = VIEW_H, lst.s.end = LV_MAX(y + (m->kb ? lvkb_bar_h() : 0) - VIEW_H, folded());
     lv_memzero(lst.text, sizeof lst.text);
@@ -2505,15 +2506,27 @@ static void on_kb_pad(lv_event_t *e) {
 }
 
 /* Select mode's chrome: the navbar's capsule and the bar at the foot, which rises as the rows move right. */
+static void toolbar_up(void) {
+    int word = lst.m && lst.m->bar_word[0], v = word ? 256 : lst.slide;
+    lv_obj_set_y(lst.toolbar, LVU_H - SG_BAR_H * v / 256 + (SG_BAR_H - BAR_H) / 2);
+    lv_obj_set_hidden(lst.toolbar, !v || !lst.m || (!word && !lst.m->bar[0].up));
+}
+
 static void set_slide(void *o, int32_t v) {
     (void)o;
     lst.slide = v;
-    lv_obj_set_y(lst.toolbar, LVU_H - SG_BAR_H * v / 256 + (SG_BAR_H - BAR_H) / 2);
-    lv_obj_set_hidden(lst.toolbar, !v || !lst.m || !lst.m->bar[0].up);
+    toolbar_up();
     lv_obj_invalidate(lst.view);
 }
 
-static int tools(void) { return lst.m->bar[1].up ? 2 : 1; }
+static int tools(void) { return lst.m->bar_word[0] ? 1 + (lst.m->bar_word[1] != NULL) : lst.m->bar[1].up ? 2 : 1; }
+
+/* Where pill k starts in the bar; tool_x(tools()) is its width. */
+static int tool_x(int k) {
+    int i, x = 0;
+    for (i = 0; i < k; ++i) x += lst.m->bar_word[0] ? lvu_text_w(lst.m->bar_word[i], 17) + 2 * BAR_PAD : BAR_W;
+    return x;
+}
 
 static void on_toolbar(lv_event_t *e) {
     lv_event_code_t c = lv_event_get_code(e);
@@ -2528,9 +2541,17 @@ static void on_toolbar(lv_event_t *e) {
     if (c == LV_EVENT_DRAW_MAIN) {
         lv_layer_t *l = lv_event_get_layer(e);
         int n = tools();
-        lvu_put_glass(l, a.x1, a.y1, n * BAR_W, BAR_H, BAR_H / 2, lvu_host.light ? 236 : 216, 0, 0, 12, 3,
+        lvu_put_glass(l, a.x1, a.y1, tool_x(n), BAR_H, BAR_H / 2, lvu_host.light ? 236 : 216, 0, 0, 12, 3,
                       lvu_host.light ? 26 : 56);
-        for (k = 0; k < n && lst.m->bar[k].up; ++k) {
+        for (k = 0; k < n && lst.m->bar_word[0]; ++k) {
+            int on = lst.m->bar_on >> k & 1, x = a.x1 + tool_x(k), w = tool_x(k + 1) - tool_x(k);
+            if (on && lst.tool == k + 1)
+                lvu_put_fill(l, x + 3, a.y1 + 3, w - 6, BAR_H - 6, lvu_host.light ? 0x000000 : 0xFFFFFF,
+                             lvu_host.light ? 18 : 36, BAR_H / 2 - 3);
+            lvu_put_text(l, lst.m->bar_word[k], x, a.y1, w, BAR_H, 17, on ? lvu_pal.text : lvu_pal.text3,
+                         LV_TEXT_ALIGN_CENTER, 1);
+        }
+        for (k = 0; k < n && !lst.m->bar_word[0] && lst.m->bar[k].up; ++k) {
             const lvl_tool *t = &lst.m->bar[k];
             int on = lst.m->bar_on >> k & 1;
             const lv_image_dsc_t *g = lvu_glyph_of(on ? t->up : t->off);
@@ -2545,7 +2566,7 @@ static void on_toolbar(lv_event_t *e) {
     }
     if (c != LV_EVENT_PRESSED && c != LV_EVENT_RELEASED && c != LV_EVENT_PRESS_LOST) return;
     lv_indev_get_point(lvu_indev, &p);
-    k = LV_CLAMP(0, (p.x - a.x1) / BAR_W, tools() - 1);
+    k = tools() > 1 && p.x - a.x1 >= tool_x(1);
     if (c == LV_EVENT_PRESSED)
         lst.tool = k + 1;
     else {
@@ -2696,8 +2717,9 @@ static void sync_mode(void) {
         lv_obj_set_width(lst.selall, w);
         lv_obj_invalidate(lst.selall);
     }
-    lv_obj_set_size(lst.toolbar, tools() * BAR_W, BAR_H);
-    lv_obj_set_x(lst.toolbar, (LVU_W - tools() * BAR_W) / 2);
+    lv_obj_set_size(lst.toolbar, tool_x(tools()), BAR_H);
+    lv_obj_set_x(lst.toolbar, (LVU_W - tool_x(tools())) / 2);
+    toolbar_up();
     lv_obj_invalidate(lst.toolbar);
     put_title();
     if (on != lst.selecting) {

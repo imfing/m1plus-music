@@ -435,6 +435,9 @@ int lsp_art(void *win, const struct ls_rank *r, int k, const char *path, unsigne
 int lvfolders_open(const char *pin); /* at the root, or walked to the pinned path; -1: not open, nothing changed */
 int lvfolders_play_pin(int shuffle); /* 1: it is in front, at the pin, and has done it */
 void lvfolders_relisted(void); /* the stock folder deque was used: the level is read again */
+/* patch/lvstorage.c, patch/lvfiles.c (docs/modules/storage.md): 0 once the page is up, -1. */
+int lvstorage_open(void);
+int lvfiles_open(const char *path); /* at that folder of the card, which Back leaves */
 /* patch/lvpods.c (docs/modules/lvgl.md). */
 int lvpods_open(unsigned show); /* at the shows, or at the show with that folder hash (a Home pin); -1: not open */
 void *lvpods_up(void); /* its window, NULL: not open */

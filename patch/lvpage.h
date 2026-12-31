@@ -337,6 +337,7 @@ typedef struct {
     unsigned char can_edge_pop; /* 1: left-edge drag right pops an internal sub-level instead of closing window */
     unsigned char folded; /* 1: LVL_TITLE, the page opens (lvl_give at SG_TITLE_H) with its title in the navbar */
     const unsigned *ep_cover; /* LVL_EPISODE: its own cover over the texts, as `pic` (the show row's); NULL none */
+    const char *bar_word[2]; /* the bottom bar with words instead of pictures, up without select mode too; NULL: none */
     /* LVL_TITLE: a row of its own under the title that opens a page; NULL none. A spinner, or link_icon, before it. */
     const char *link, *link_val, *link_icon;
     int link_ask; /* what a tap on it asks */
@@ -955,6 +956,8 @@ enum {
     LVC_CUST_ARTIST, /* an artist: the round photo, the name (title) and two pills */
     LVC_CUST_INFOHEAD, /* Artist/Album Info: centered 96 px photo/cover, title and subtitle */
     LVC_CUST_CHIPS, /* a row of words that scrolls sideways */
+    LVC_CUST_STORAGE, /* Storage: the card's room and what fills it, as one bar */
+    LVC_CUST_PICTURE, /* Files: a picture, across the page */
     LVC_CUST_KINDS
 };
 
@@ -986,7 +989,8 @@ typedef struct lvc_item {
     const char *value;
     const char *glyph; /* optional icon image name */
     unsigned swatch_rgb; /* LVC_F_SWATCH: 0xRRGGBB circle color */
-    int val, min_v, max_v, step; /* switch/check/slider/progress/custom height */
+    int val, min_v, max_v,
+        step; /* switch/check/slider/progress/custom height; LVC_F_SWATCH: step 1 a small dot, low row */
     const unsigned char *qr; /* LVC_HERO: packed QR bits (NULL for icon hero) */
     int qr_size;
     const void *extra; /* LVC_CUSTOM: kind-specific pure-C data struct */
@@ -1134,6 +1138,20 @@ typedef struct {
 } lvc_songhead_data;
 
 int lvc_songhead_h(const lvc_songhead_data *d); /* the card's height (lvc_item.max_v) */
+
+#define LVC_STORAGE_PARTS 5
+#define LVC_STORAGE_H 92
+typedef struct {
+    const char *name, *total, *left, *used;
+    unsigned kb[LVC_STORAGE_PARTS], total_kb; /* part k in lvc_storage_rgb(k); total: the whole bar */
+    int parts; /* 0: only that kb[0] is used, not by what */
+} lvc_storage_data;
+unsigned lvc_storage_rgb(int part);
+
+typedef struct {
+    const unsigned *px; /* w x h RGBA8888, at most LVU_W wide; NULL: none */
+    int w, h;
+} lvc_picture_data;
 
 #define LVC_INFOHEAD_SIDE 96
 

@@ -61,6 +61,9 @@ int pins_pin_folder(const char *path);
 int pins_has_folder(const char *path);
 int pins_unpin_folder(const char *path);
 const char *pins_label_folder(const char *path);
+/* Files of the card have moved (patch/lvfiles.c): to() writes a path's new one and answers 1, 0 for one that stays. The song, folder and album pins under it follow in their places, a renamed
+ * folder's with its new name; a pin whose new path does not fit stays as it is. How many changed. UI thread only. */
+int pins_moved(int (*to)(const char *path, char *out, unsigned size));
 
 /* A podcast show (the Podcasts page): identity = pc_hash of its folder name `dir` (the show's ring key, shows[].hash), name = `title` (the show's title; the folder name when NULL or empty), path = the folder name; no cover key: the Home tile is
  * the show's own picture (the one the Podcasts page shows, none: the shared placeholder). dir: not empty, no slash, no dot name, under PC_FILE bytes (the others answer PINS_FAIL / 0). A tap opens the Podcasts page at the show's page

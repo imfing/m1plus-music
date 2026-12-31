@@ -97,7 +97,7 @@ def run(ctx):
            'both pages are at the end of PAGE_ORDER (before m1plus_psxfade, m1plus_plcover, m1plus_cfstart, m1plus_tapwake, m1plus_dispmode and m1plus_npcentre); the log is a Release Notes page')
     tools = [x.label for x in P.DEVELOPER_PAGE.layout if hasattr(x, 'label')]
     expect(tools[tools.index('Settings Files') + 1] == 'Card Script' and P.DEVELOPER_PAGE.rows[tools.index('Card Script')].arg == P.CARDRUN_PAGE_INDEX
-           and mod_icons.CARD_GLYPHS['Card Script'] == 'memory-stick' and mod_icons.card_name('memory-stick') in mod_icons.CARD_IMAGES, 'Developer > Tools: Card Script follows Settings Files')
+           and mod_icons.CARD_GLYPHS['Card Script'] == '+sd-card' and mod_icons.card_name('+sd-card') in mod_icons.CARD_IMAGES, 'Developer > Tools: Card Script follows Settings Files')
     expect(all(k in pod_i18n.TEXT for k in ('Card Script', 'Card Script Log', 'View Script', 'm1plus-run.sh', 'Run Now', 'Stop', 'View Log', 'No Script', 'Ready', 'Running', 'Done', 'Stopped', 'Failed', 'No log yet', P.CR_NOTE)),
            'the strings are in every language table')
 

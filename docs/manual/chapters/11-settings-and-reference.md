@@ -23,7 +23,7 @@ Open **Extras → Settings**, then follow the path below. Grey text on the right
 | Button Lock, Tap to Wake, Swap Prev / Next, Hold to Seek, Swipe Up for Home, Auto-Shutdown or Car Mode | **Buttons & Power** |
 | Light or dark Background, Accent colour, Tinted or Control Center | **Appearance** |
 | Battery Percentage, Charge Limit or Battery History | **Battery** |
-| About, Software Update, Date & Time, Keyboards or Language | **General** |
+| About, Software Update, Storage, Date & Time, Keyboards or Language | **General** |
 | Startup screen, screenshots, caches, card script or reset | [**Developer**](#developer-settings) |
 
 ## Status bar indicators
@@ -44,9 +44,28 @@ Open **Settings → General**:
 
 - **About:** Displays M1+ Music version, stock firmware version, device, network and storage details.
 - **Software Update:** See [Update M1+ Music](01-getting-started.md#update-m1-music).
+- **Storage:** Free space on the card and what uses it. See [Storage and files](#storage-and-files).
 - **Date & Time:** Enable **Set Automatically** to sync over Wi-Fi, choose your **Time Zone**, set Date/Time manually when automatic sync is off, and toggle **24-Hour Time**.
 - **Keyboards:** See [the on-screen keyboard](04-browse-your-music.md#search-and-the-on-screen-keyboard).
 - **Language:** Lists all **13 supported languages** in their native scripts; selecting one switches the interface and returns to Home.
+
+## Storage and files
+
+Open **Settings → General → Storage** to see how much of the microSD card is used by **Music**, **Podcasts**, **Audiobooks**, **Subsonic** and everything else. The first visit counts every file, which can take a while on a full card; later visits show the numbers at once.
+
+<!-- shots: storage, files | From left: Storage, and Files inside an album's folder. -->
+
+Tap a row to open its folder, or **Browse Files** for the whole card:
+
+- **Open:** Tap a song to play its folder from there in the order shown. Text files and pictures open in a preview (very large pictures cannot be shown). For any other file, **View as Text** tries to show what is in it.
+- **Sort:** Tap **…** for **Name**, **Date Modified** or **Size**; tap the same one again to reverse it. **Show Hidden Files** is there too, and shows M1+ Music's own `.m1plus` folder.
+- **Get Info:** Touch and hold a file or folder for its size, date and location.
+- **Move:** Touch and hold an item, or tap **… → Select** to mark several, then choose a folder and tap **Move Here**. Nothing is replaced: if a name is already there, nothing moves. Songs stay in your library, playlists, Favorites and Home pins.
+- **Rename:** Touch and hold an item. A file keeps its extension.
+- **New Folder:** Tap **…**, or **New Folder** while you choose where to move something.
+- **Delete:** Touch and hold an item, or tap **… → Select** to mark several. A folder is deleted with everything in it, and this cannot be undone. Deleted songs also leave the library.
+
+The file that is playing cannot be changed, and the `.m1plus` folder can only be looked at. The `Podcasts`, `Audiobooks` and `Subsonic` folders cannot be moved or renamed. Moving an episode or audiobook can reset its progress, and a moved song counts as a new one in Listening Stats.
 
 ## Developer settings
 

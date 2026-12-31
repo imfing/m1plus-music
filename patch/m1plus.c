@@ -66,6 +66,7 @@ enum {
     VK_LB, /* the Scrobbling page's ListenBrainz row */
     VK_LF, /* ... and its Last.fm row */
     VK_BATTHIST, /* the Battery page's Battery History row: On or Off, as the switch on its page */
+    VK_STORAGE, /* the General page's Storage row: the card's free space */
     VK_SCROB, /* the Library page's Scrobbling row: On or Off, as the switch on the Scrobbling page */
     VK_PSMODE, /* the Playback Settings value rows, in the order of entries.h PS_CTL_* (value_text asks ps_value_key) */
     VK_PSMEM,
@@ -147,6 +148,7 @@ static const char HOME_NAMES[18][3] = {"0", "1",  "2",  "3",  "4",  "5",  "6",  
 #include "lvpeq.h"
 #include "lvtd.h"
 #include "scrobpage.h"
+#include "storage.h"
 static int pod_off(void) { return home_off(); } /* the SD file and the flash one */
 
 static int open_page(int index, int as_home);
@@ -353,6 +355,7 @@ static const struct pick_def {
     {ACT_LB, VK_LB, 0, (int (*)(void))0, (int (*)(int))0},
     {ACT_LF, VK_LF, 0, (int (*)(void))0, (int (*)(int))0},
     {ACT_BHPAGE, VK_BATTHIST, 0, (int (*)(void))0, (int (*)(int))0},
+    {ACT_STORAGE, VK_STORAGE, 0, (int (*)(void))0, (int (*)(int))0},
     {ACT_SCROBPAGE, VK_SCROB, 0, (int (*)(void))0, (int (*)(int))0},
     {ACT_ASPAGE, VK_ASPLIT, 0, (int (*)(void))0, (int (*)(int))0},
     {ACT_GSPAGE, VK_GSPLIT, 0, (int (*)(void))0, (int (*)(int))0},
@@ -799,6 +802,14 @@ static void value_str_of(int kind, char *out, unsigned size) {
     } else if (kind >= VK_DTF0 && kind <= VK_DTF4) {
         dt_field_text(kind - VK_DTF0, out, size);
         return;
+    } else if (kind == VK_STORAGE) {
+        char left[24];
+        unsigned kb = 0;
+        out[0] = 0;
+        if (!m1_card_mounted() || !m1_free_kb(STORAGE_ROOT, &kb)) return;
+        storage_size(left, sizeof left, kb);
+        snprintf(out, size, TR("%s free"), left);
+        return;
     } else if (kind == VK_BATTHIST)
         key = bh_setting() ? "On" : "Off";
     else if (kind == VK_SCROB)
@@ -914,6 +925,7 @@ static int open_page(int index, int as_home) {
     if (index == POD_EXTRAS_PAGE) return lvextras_open();
     if (index == POD_LISTENS_PAGE) return lvstats_open();
     if (index == POD_BATTHIST_PAGE) return lvbh_open();
+    if (index == POD_STORAGE_PAGE) return lvstorage_open();
     if (index == POD_MENUCFG_PAGE) return lvedit_mainmenu_open();
     if (index == POD_EXTRASCFG_PAGE) return lvedit_extras_open();
     if (index == POD_SECTIONS_PAGE) return lvedit_sections_open();

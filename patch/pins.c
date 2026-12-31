@@ -628,6 +628,35 @@ int pins_unpin_folder(const char *path) {
     return pins_folder_ok(path) && pn_unpin('f', pn_folder_id(path), (const char *)0, 1);
 }
 
+int pins_moved(int (*to)(const char *path, char *out, unsigned size)) {
+    pin_t old[PIN_MAX];
+    char path[PIN_PATH];
+    unsigned i, changed = 0;
+    if (pn_load() < 0 || !pn.n) return 0;
+    memcpy(old, pn.ent, sizeof old);
+    for (i = 0; i < pn.n; ++i) {
+        pin_t *e = &pn.ent[i];
+        unsigned key = e->key;
+        if ((e->kind != 's' && e->kind != 'f' && e->kind != 'a') || !to(e->path, path, sizeof path)) continue;
+        if (e->kind == 's') {
+            if (!pins_song_ok(path, (int)e->start)) continue;
+            key = pn_song_id(path, e->start);
+        } else if (e->kind == 'f') {
+            if (!pins_folder_ok(path)) continue;
+            key = pn_folder_id(path);
+        }
+        if (key != e->key && pn_at(e->kind, key) >= 0) continue; /* (a stale pin of what was there before) */
+        if (e->kind == 'f') pn_copy(e->name, sizeof e->name, strrchr(path, '/') + 1);
+        e->key = key;
+        pn_copy(e->path, sizeof e->path, path);
+        ++changed;
+    }
+    if (!changed || pn_save() == 0) return (int)changed;
+    memcpy(pn.ent, old, sizeof old);
+    pod_toast(TR("Can't update pins"));
+    return 0;
+}
+
 const char *pins_label_folder(const char *path) { return pins_has_folder(path) ? "Unpin Folder" : "Pin Folder"; }
 
 int pins_pin_show(const char *dir, const char *title, const char *feed) {

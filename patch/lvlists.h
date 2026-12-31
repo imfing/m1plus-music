@@ -74,6 +74,7 @@ void lvs_select(lvl_model *m, lvs_head *h, const m1_sel_t *s, int grips, int don
 /* The bars' pills. */
 #define LVS_ADD {"sg_bar_add", "sg_bar_add_down", "sg_bar_add_off"}
 #define LVS_DEL {"sg_bar_del", "sg_bar_del_down", "sg_bar_del_off"}
+#define LVS_MOVE {"sg_bar_move", "sg_bar_move_down", "sg_bar_move_off"}
 #define LVS_ONE {"sg_bar_one", "sg_bar_one_down", "sg_bar_one_off"}
 #define LVS_EDEL {"sg_bar_edel", "sg_bar_edel_down", "sg_bar_edel_off"}
 #define LVS_EPLUS {"sg_bar_eplus", "sg_bar_eplus_down", "sg_bar_eplus_off"}

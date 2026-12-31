@@ -60,6 +60,7 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | [Playlist covers](modules/plcover.md) | Generated cover styles from album tones |
 | [Add to Playlist](modules/picker.md) | Own picker replacing stock |
 | [Folders](modules/folders.md) | Own Folders page over stock state |
+| [Storage and Files](modules/storage.md) | What takes the card's room; file browser with previews, move, rename and delete |
 | [Library rows](modules/rows.md) | Stock row edits, layout, text sizing |
 | [Row menu](modules/rowmenu.md) | Track "..." sheet: Play Next, Favorite |
 | [Get Info](modules/songinfo.md) | Track details sheet |

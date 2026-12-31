@@ -24,6 +24,7 @@ Each page's own behaviour is in its feature doc. `patch/lv<x>.c` is the stock si
 | Songs and playlist contents | `patch/lvsongs.c` | [Songs](songs.md) |
 | Playlists, Add to Playlist | `patch/lvplaylists.c`, `patch/lvpick.c` | [Playlists](playlists.md), [picker](picker.md) |
 | Folders | `patch/lvfolders.c` | [Folders](folders.md) |
+| Storage, Files | `patch/lvstorage.c`, `patch/lvfiles.c` | [Storage and Files](storage.md) |
 | Daily Mix | `patch/lvmix.c` | [Daily Mix](dailymix.md) |
 | Cover Flow | `patch/lvcover.c`, `patch/lvgl/lvcf.c` | [Cover Flow](coverflow.md) |
 | Search | `patch/lvsearch.c`, `patch/lvgl/lvsrch.c` | [Search](search.md) |
