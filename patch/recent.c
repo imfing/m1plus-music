@@ -106,6 +106,18 @@ static int rc_field(const char **pp, const char *stop, char end, char *out, unsi
     return (int)n;
 }
 
+/* 1 for a stream address (Subsonic or TIDAL track's queue path). */
+static int rc_is_stream(const char *p) {
+    static const char *const pre[] = {"http://", "https://", "nd://", "td://"};
+    unsigned k, j;
+    for (k = 0; k < 4; ++k) {
+        for (j = 0; pre[k][j] && p[j] == pre[k][j]; ++j) {
+        }
+        if (!pre[k][j]) return 1;
+    }
+    return 0;
+}
+
 /* RECENT_FILE into rc.ent; anything malformed reads as an empty list. */
 static void rc_load(void) {
     char buf[RC_FILE_MAX + 1];
@@ -144,7 +156,7 @@ static void rc_load(void) {
         e->ckey = ckey;
         ok = ok && rc_field(&p, stop, '\t', e->album, RC_STR) > 0 && rc_field(&p, stop, '\t', e->artist, RC_STR) >= 0 &&
              rc_field(&p, stop, '\n', e->path, RC_PATH) >= 0;
-        if (ok) ++rc.n;
+        if (ok && !rc_is_stream(e->path)) ++rc.n;
     }
     if (!ok) rc.n = 0;
 }
@@ -201,18 +213,6 @@ static void rc_copy(char *out, unsigned size, const char *s) {
 static unsigned rc_id(const char *album) {
     unsigned h = m1_fnv_fold(FNV_SEED, album);
     return h | !h;
-}
-
-/* 1 for a stream address (a Subsonic server track's queue path). */
-static int rc_is_stream(const char *p) {
-    static const char *const pre[] = {"http://", "https://", "nd://"};
-    unsigned k, j;
-    for (k = 0; k < 3; ++k) {
-        for (j = 0; pre[k][j] && p[j] == pre[k][j]; ++j) {
-        }
-        if (!pre[k][j]) return 1;
-    }
-    return 0;
 }
 
 /* The track the player is on: its album to the front of the list. 1 when the list changed (and was written). */

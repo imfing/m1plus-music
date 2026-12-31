@@ -1304,7 +1304,7 @@ def build_artists_page(page):
 
 
 def text_field(x, y, w, h, fill, radius, text_x, text_w, px, hint_rgb, ink_rgb, caret_y, clear_x, clear_w, mag=None, sensitive=False):
-    """The keyboard's text field (kb_field with an optional magnifier (x, size), the hint, text, caret and clear button; patch/keyboard.c keyboard_attach finds them by name) at x, y, w x h; the label and caret
+    """The keyboard's text field (kb_field with an optional magnifier (x, size), the hint, text, caret and clear button) at x, y, w x h; the label and caret
     x are text_x, the labels are text_w wide, the caret_y and the clear button (clear_x, clear_w) are relative to the field. sensitive: the clear button inside needs it, and a tap on the field brings the keyboard back."""
     field = kb_view('kb_field', x, y, w, h, fill, radius)
     if sensitive: field.set('sensitive', 'true')
@@ -3042,9 +3042,7 @@ def lsweek():
     return sec
 
 
-# The keyboard page (patch/keyboard.c, docs/modules/keyboard.md; geometry: tools/pod_keyboard.py): the plain navbar, the search field (magnifier, grey hint, text, caret, clear button),
-# the 180 px pad of buttons at the bottom of the window (26 char keys laid out as the lowercase page, the function keys; the payload moves, relabels and hides them per page), and
-# last the key pop-up (a stem and a balloon with the letter): insensitive, shown by the payload while a key is down. White and grey only.
+# The AWTK pad that the stock-widget pages still carry (geometry: tools/pod_keyboard.py). White and grey only.
 def kb_button(name, x, y, w, fill, down, ink=PK.KB_INK, px=20, text=None, icon=None, dim=None):
     b = Widget('button', x, y, w, PK.KB_KH, [('name', name), ('enable', 'true')] + ([text] if text else []))
     return flat_pill(b, fill, down, PK.KB_RADIUS, None, ink, px, dim, False, icon)
@@ -3060,8 +3058,7 @@ def kb_view(name, x, y, w, h, fill, radius=0):
 
 
 def keyboard_pad_widgets():
-    """The pad, the candidate strip and the key pop-up (patch/keyboard.c), in paint order: [pad, strip, stem, pop]. The keyboard page and the Search page (which embeds the keyboard,
-    keyboard_attach) both end with these, so the payload finds the same widgets by the same names in either."""
+    """The pad, the candidate strip and the key pop-up in paint order: [pad, strip, stem, pop, acc]; every page that carries the pad ends with these."""
     pad = Widget('view', 0, CLIENT_H - PK.KB_H, SCREEN_W, PK.KB_H, [('name', 'kb_pad'), ('enable', 'true')])
     for st in STATES:
         styled(pad, (st,), 'bg_color', PK.KB_BG)
@@ -3115,25 +3112,6 @@ def keyboard_pad_widgets():
         styled(lab, ('normal',), 'text_align_v', 'middle')
     acc.children = [acch] + accl
     return [pad, strip, stem, pop, acc]
-
-
-def build_keyboard_page(page):
-    """The keyboard page (patch/keyboard.c keyboard_open): the search field is kb_capsule (fill and magnifier) under a transparent kb_field; a name entry (KB_DONE) hides it, shows kb_card
-    (Radio's Add by URL row) and moves kb_field onto the row."""
-    root = Widget('window', 0, 0, 0, 0, [('name', page.name)])
-    styled(root, ('normal', 'disable', 'focused'), 'bg_color', '#000000')
-    root.children.append(navbar(page.title))
-    cap = kb_view('kb_capsule', PK.FIELD_X, PK.FIELD_Y, PK.FIELD_W, PK.FIELD_H, PK.KB_BG, PK.FIELD_R)
-    cap.children.append(Widget('image', PK.FIELD_MAG_X, (PK.FIELD_H - PK.FIELD_MAG) // 2, PK.FIELD_MAG, PK.FIELD_MAG, [('name', 'kb_mag'), ('image', 'qk_mag'), ('draw_type', 'center'), ('sensitive', 'false')]))
-    cap.set('sensitive', 'false')   # the field over it takes the touches
-    root.children.append(cap)
-    root.children.append(hidden(kb_view('kb_card', _ST.CM, PK.NAME_Y, _ST.CARD_W, PK.NAME_ROW, _ST.CARD_RGB, _ST.CARD_R)))
-    tw = max(PK.FIELD_TEXT_W, PK.NAME_TW)   # the labels hold either room (the keyboard fits the text to the room it is given)
-    field = text_field(PK.FIELD_X, PK.FIELD_Y, PK.FIELD_W, PK.FIELD_H, '#00000000', 0, PK.FIELD_TEXT_X, tw, PK.FIELD_PX, PK.KB_GREY, PK.KB_INK, PK.CARET_Y,
-                       PK.FIELD_CLEAR_X, PK.FIELD_CLEAR_W, None, True)   # sensitive: stock's hit test does not look into an insensitive parent
-    root.children.append(field)
-    root.children += keyboard_pad_widgets()
-    return root
 
 
 # The Folders page (patch/folders.c, docs/modules/folders.md): the Songs page's structure without its sections, rail, sort card and count. The glass navbar (Back, the small title, "..." | Now Playing as one
@@ -3679,7 +3657,7 @@ def build_btdevice_page(page):
 
 
 # The password page (patch/wifipage.c wk_open, docs/modules/wifi.md "The password page"): the navbar, a grey line naming the network, one Settings card holding the "Password" label, the keyboard's own field
-# (kb_field with its text, hint, caret and clear button, found by keyboard_attach by name; the clear button never shows for a password) and the eye button, an error line under the card, and the keyboard's
+# (kb_field with its text, hint, caret and clear button, the clear button never shows for a password) and the eye button, an error line under the card, and the keyboard's
 # pad, strip and pop-up. Everything above the candidate strip (y 234): the card ends at y 152, the error line at 182. There is no Join button: the keyboard's action key reads Join.
 WK_LINE_Y, WK_LINE_H, WK_LINE_PX = 62, 22, 15      # the grey line under the navbar (centred, UTF-8, cut with an ellipsis by the payload)
 WK_CARD_X, WK_CARD_Y, WK_CARD_W, WK_CARD_H, WK_CARD_R = 10, 100, 300, 52, 12
@@ -3695,7 +3673,7 @@ def trail_field_w(x):
 
 
 def kb_field_widget(x, y, w, h, caret_y):
-    """The keyboard's own field (kb_field with its hint, text, caret and clear button, found by keyboard_attach by name) at x, y, w x h; the caret_y is relative to the field. It has no fill: the card is under it."""
+    """The keyboard's own field (kb_field with its hint, text, caret and clear button) at x, y, w x h; the caret_y is relative to the field. It has no fill: the card is under it."""
     return text_field(x, y, w, h, '#00000000', 0, 0, w, WK_FIELD_PX, PK.KB_GREY, PK.KB_INK, caret_y, w - PK.FIELD_CLEAR_W, PK.FIELD_CLEAR_W,
                       sensitive=True)   # the clear button inside it needs it: stock's hit test does not look into an insensitive parent (a page puts its eye button after the field, so over it)
 
@@ -3856,8 +3834,6 @@ def build_page(page):
         return build_lupick_page(page)
     if page.kind == 'cards':
         return build_cards_page(page)
-    if page.kind == 'keyboard':
-        return build_keyboard_page(page)
     if page.kind in ('menucfg', 'pdcfg', 'sections'):
         return build_menucfg_page(page)
     if page.kind == 'extrascfg':
@@ -4001,35 +3977,6 @@ def add_battery_label(rootfs):
     from modlib import edit_ui
     edit_ui(os.path.join(rootfs, SYSTEM_BAR), lambda root: statusbar.battery_parts(root))
     edit_ui(os.path.join(rootfs, 'release/assets/default/raw/ui/dialog/dropdown_dialog.bin'), lambda root: statusbar.battery_parts(root, '_dd'))
-
-
-TIDAL_SEARCH = f'{UI}/tidal/tidal_serach_page.bin'
-TK = cdefs.defines(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'patch', 'tidalkb.h'))
-TK_HINT_RGB = SUB_RGB   # the stock edit's tips_text_color
-
-
-def tidal_field():
-    """The keyboard's field inside the Tidal search bar (patch/tidalkb.c): kb_field with its hint, text, caret and clear button, transparent so that the stock bar shows, in the stock edit's
-    font size and colours. Sensitive: the clear button inside it needs it, and a view has no on_event of its own, so a tap on it still reaches the bar's list_item as a click."""
-    w, tx = TK['TK_FIELD_W'], TK['TK_TEXT_X']
-    return text_field(TK['TK_FIELD_X'], 0, w, TK['TK_FIELD_H'], '#00000000', 0, tx, w - tx, TK['TK_PX'], TK_HINT_RGB, PK.KB_INK, TK['TK_CARET_Y'], w - TK['TK_CLEAR_W'], TK['TK_CLEAR_W'], sensitive=True)
-
-
-def add_tidal_keyboard(rootfs):
-    """Tidal > Search with our keyboard embedded (patch/tidalkb.c, docs/modules/tidalkb.md): the keyboard's field goes into the search bar (listitem_ssid) over the stock edit, and the pad, the
-    candidate strip and the pop-up (keyboard_pad_widgets) end the window, over the history and the results. The window fills the 450 px client area (0, 0, 0, 0), so the pad's bottom is the
-    screen's. The stock layout this relies on is asserted."""
-    def edit(root):
-        bar = root.find('listitem_ssid')
-        assert root.name == 'tidal_search_page' and (root.x, root.y, root.w, root.h) == (0, 0, 0, 0), 'unexpected Tidal search page layout'
-        assert bar is not None and (bar.x, bar.y, bar.w, bar.h) == (33, 6, 240, 38) and bar.type == 'list_item' and root.children.count(bar) == 1, 'unexpected Tidal search bar'
-        assert [(c.type, c.name, c.x, c.y, c.w, c.h) for c in bar.children] == [('edit', 'search_edit', 15, 0, 210, 38)], 'unexpected Tidal search bar children'
-        assert root.find('kb_pad') is None and root.find('kb_field') is None and all(root.find(n) for n in ('view', 'tab_control')), 'unexpected Tidal search page widgets'
-        assert TK['TK_FIELD_X'] + TK['TK_FIELD_W'] <= bar.w and TK['TK_FIELD_H'] == bar.h
-        bar.children.append(tidal_field())
-        root.children += keyboard_pad_widgets()
-    from modlib import edit_ui
-    edit_ui(os.path.join(rootfs, TIDAL_SEARCH), edit)
 
 
 def asset_rels(pages):

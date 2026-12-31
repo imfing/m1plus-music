@@ -8,7 +8,6 @@ from harness import *   # noqa: F401,F403  (test/patch.py initialises the harnes
 
 PCP = sibling('podcasts')
 PCN = sibling('pcnet')   # the podcast network machine: the card, libcurl and libjpeg mocks the logo worker runs on
-KB = sibling('keyboard')
 CA, RADIO_DIR = '/etc/m1plus-cacert.pem', '/mnt/mmc/Radio'
 KILL, KILL_DATA = '/mnt/mmc/m1plus-off', '/mnt/data/m1plus-off'   # the kill switch on the card and in flash (home_off reads both)
 FAVS, RECENT = RADIO_DIR + '/favourites.m3u', '/mnt/data/m1plus/radio-recent'
@@ -1003,7 +1002,7 @@ def page_machine(window=0x20001000, view=b'1\n', cls=None):
     m.window = window
     m.nav_asset = os.path.join(UI_DIR, 'm1plus_radio.bin')   # every call ends with the navbar's capsule whole (harness capsule_breaks)
     m.load_image = 0
-    KB.keyboard_machine(m)   # the keyboard's pad, strip and field widgets with their geometry (keyboard_attach finds them by name)
+    m.mem_geometry = True
     for w in PAGE_WIDGETS: Machine.widget(m, w)
     m.canvas = m.alloc(0x80); m.oy_canvas = m.canvas
     for n in ICONS: m.images[n] = (24, 24, bytes((0xee, 0xee, 0xee, 255)) * (24 * 24))

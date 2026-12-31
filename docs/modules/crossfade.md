@@ -75,6 +75,10 @@ do not prove concurrent decoding works for every format.
 - **Early preload:** stock preloads only about 5 s before the end, too late for a long fade. `xfade_auto_change()`
   writes the record and calls stock `mcl_gapless_preload` (`0x5d2a9c`, pinned) earlier. It checks often enough
   near the end that a seek into the last seconds is seen before stock's own preload opens without the duration.
+- **TIDAL tracks:** stock's preload sends the next record's path as it is, and `hciplayer` cannot open `td://<id>`.
+  `preload()` sends the track's file on the card instead. Without one it sets `MCL_PRELOAD` to -1, stock's own state for
+  a track it does not preload (DSD), so the track starts through `mclStartPlayer`. With Crossfade off `preload_tidal()`
+  does this just before stock's own window (6 s).
 - **Gapless-off bridge:** with the user's Gapless (`MCL_GAPLESS`, `0xa0f2fc`) off, it is set to 1 only across the
   preload call and restored. Turning Crossfade off while such a preload is open calls `mclSetGaplessMode(0)`.
 - **Handoff:** with a preload open (`MCL_PRELOAD == 1`) `hciplayer` swaps on its own, so when Track A ends

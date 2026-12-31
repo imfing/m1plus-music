@@ -10,6 +10,7 @@
 #include "durations.h"
 #include "songinfo.h"
 #include "sbsrc.h"
+#include "tdsrc.h"
 #include "lvextra_pages.h"
 
 #define GI_SRC 1100
@@ -240,6 +241,8 @@ typedef struct {
     int remote; /* a Navidrome track: t is its row, the page takes its facts from the server's data (and the local file once downloaded) */
     char cover[208]; /* the cover's cache file as an image name, "" when there is none */
     sba_track_t t;
+    int tidal; /* a TIDAL track: td is its row */
+    td_track_t td;
 } gi_rec_t;
 
 static void gi_copy(char *out, unsigned n, const char *s) { snprintf(out, n, "%s", s ? s : ""); }
@@ -258,6 +261,10 @@ static void gi_extract(void *rec, gi_rec_t *r) {
         if (!sba_dl_path(r->t.id, r->path, sizeof r->path)) r->path[0] = 0;
         if (sba_track_cover(r->t.album_id, r->t.cover, file, sizeof file, 0) == 1) /* (the album's file; never asks) */
             snprintf(r->cover, sizeof r->cover, "file://%s", file);
+    } else if (tds_track(rec, &r->td)) { /* (no file: its path means nothing to the user) */
+        r->tidal = 1, r->path[0] = 0;
+        if (tda_cover_get(r->td.cover, file, sizeof file) >= 0) /* (0: asked for, the page waits for the file) */
+            snprintf(r->cover, sizeof r->cover, "file://%s", file);
     } else {
         /* the cover: the file of the track's own artist and album, else the library album record of that name's (a collab shows the album's cover): one targeted query, none when the
          * own file is there or the track has no album tag; a record with no file shows the placeholder like the own key */
@@ -268,6 +275,32 @@ static void gi_extract(void *rec, gi_rec_t *r) {
     }
 }
 
+/* The specs of the file on the card, else of the stream once played at the current quality, else what the chosen
+ * Streaming Quality implies. */
+static void gi_tidal_fields(const td_track_t *t, char fmt[16], char rate[32], char bits[16], char br[24]) {
+    td_stream_info_t info;
+    int q = tda_quality_get();
+    if (tda_stream_info(t->id, &info)) {
+        int aac = !strcmp(info.codec, "AAC") || !strcmp(info.quality, "LOW") || !strcmp(info.quality, "HIGH");
+        gi_copy(fmt, 16, info.codec[0] ? info.codec : (aac ? "AAC" : "FLAC"));
+        if (info.sample_rate) gi_rate_text(rate, info.sample_rate);
+        if (info.bit_depth && info.bit_depth <= 32) *gi_s(gi_u(bits, info.bit_depth, 0), "-bit") = 0;
+        if (aac) {
+            if (!strcmp(info.quality, "LOW"))
+                gi_copy(br, 24, "96 kbps");
+            else if (!strcmp(info.quality, "HIGH"))
+                gi_copy(br, 24, "320 kbps");
+        }
+        if (aac || rate[0] || bits[0]) return;
+    }
+    if (q < TD_Q_LOSSLESS) {
+        gi_copy(fmt, 16, "AAC"), gi_copy(br, 24, q == TD_Q_LOW ? "96 kbps" : "320 kbps");
+        return;
+    }
+    gi_copy(fmt, 16, "FLAC");
+    if (q == TD_Q_LOSSLESS || !t->hires) gi_copy(rate, 32, "44.1 kHz"), gi_copy(bits, 16, "16-bit");
+}
+
 /* Probe format, sample rate, bit depth, bitrate, duration and file size from r into formatted strings. */
 static void gi_probe_fields(const gi_rec_t *r, char fmt[16], char rate[32], char bits[16], char br[24], char dur[16],
                             char size[24]) {
@@ -276,6 +309,11 @@ static void gi_probe_fields(const gi_rec_t *r, char fmt[16], char rate[32], char
     long sz;
     int whole = r->cue_start <= 0 && r->cue_end <= r->cue_start, cue_dur = r->cue_end > r->cue_start;
     fmt[0] = rate[0] = bits[0] = br[0] = dur[0] = size[0] = 0;
+    if (r->tidal) {
+        gi_tidal_fields(&r->td, fmt, rate, bits, br);
+        if (r->td.seconds) gi_time_text(dur, r->td.seconds);
+        return;
+    }
     if (r->remote) { /* the server's data; the file's own bytes only when it is on the card (what the server leaves out) */
         const sba_track_t *t = &r->t;
         unsigned k;

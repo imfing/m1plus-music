@@ -28,6 +28,11 @@ typedef void (*rowmenu_queue_fn)(int row, int act);
 #define RMA_NEXT 4
 #define RMA_AFTER 5
 #define RMA_SELECT 6 /* the album page's Select */
+#define RMA_FAV 7 /* Favorite / Undo Favorite on a source album page */
+#define RMA_ARTIST 8 /* Go to Artist on the album page */
+#define RMA_INFO 9 /* Album Info (review) on a TIDAL album page */
+#define RMA_DELETE_DL 10 /* Remove downloaded album tracks on a TIDAL album page */
+#define RMA_CANCEL_DL 11 /* a row of TIDAL's Downloading page */
 /* A row of a sheet opened with rowmenu_open_rows: its words, its glyph and the act it calls back with; text NULL (RM_GROUP) is a group break: a hairline between two groups, none inside one. */
 typedef struct {
     const char *text, *glyph;
@@ -41,13 +46,20 @@ typedef struct {
  * rowmenu_tap with its act; one closed by a touch beside it rowmenu_close. */
 typedef void (*rowmenu_show_fn)(const rowmenu_row_t *rows, int n, int popup);
 
+#define RM_SLOTS \
+    11 /* internal row slots: 0..6 (RM_ROWS) + Radio (7), Go to Album (8), Go to Artist (9), TIDAL Add to Playlist (10) */
+#define RM_RADIO_ROW 7
+#define RM_ALBUM_ROW 8
+#define RM_ARTIST_ROW 9
+#define RM_TD_ADD_ROW 10
+
 struct rowmenu {
     rowmenu_show_fn show;
-    const char *text[RM_ROWS],
+    const char *text[RM_SLOTS],
         *glyph
-            [RM_ROWS]; /* by row: 0 Play Next, 1 Play After, 2 Add to Playlist, 3 Favorite, 4 Get Info, RM_PIN_ROW, RM_REMOVE_ROW */
+            [RM_SLOTS]; /* by row: 0 Play Next, 1 Play After, 2 Add to Playlist, 3 Favorite, 4 Get Info, RM_PIN_ROW, RM_REMOVE_ROW, RM_RADIO_ROW, RM_ALBUM_ROW, RM_ARTIST_ROW */
     int popup; /* shown as the popup, not as the sheet */
-    signed char act[RM_ROWS]; /* what row i calls back with (rowmenu_open_rows) */
+    signed char act[RM_SLOTS]; /* what row i calls back with (rowmenu_open_rows) */
     void *
         rows; /* a deque of one stSongInfo, the row the open menu is for (a copy: the page's list may be replaced under the menu) */
     int fav; /* the open menu's row is a favourite (stock myfav) */
@@ -63,6 +75,7 @@ struct rowmenu {
     rowmenu_remove_fn remove; /* the page's Remove from Playlist (rowmenu_set_remove), NULL: the page has no such row */
     int rm_row; /* the open menu has the Remove from Playlist row */
     int no_next; /* set by the page before each rowmenu_open_src: the track sheet leaves out Play Next and Play After and the break before them (the Folders page when upnext_add would refuse) */
+    int no_album; /* set by the album page: omit Go to Album on a track sheet inside its own album */
     int dl; /* the third row's action for a source: LS_ACT_DOWNLOAD / LS_ACT_CANCEL_DL / LS_ACT_DELETE_DL */
 };
 

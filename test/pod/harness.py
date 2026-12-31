@@ -617,6 +617,9 @@ class _UcSlot:
         def tracked_hook_add(*args, **kwargs):
             hh = slot._orig_hook_add(*args, **kwargs)
             slot.extra_hooks.append(hh)
+            if slot.dirty_tb and hasattr(u, 'ctl_flush_tb'):   # blocks a machine before this one translated would run without it
+                u.ctl_flush_tb()
+                slot.dirty_tb = False
             return hh
 
         def tracked_emu_start(*args, **kwargs):
@@ -1786,6 +1789,8 @@ class Machine:
         elif name == 'stock_reboot':
             self.calls.append(('stock_reboot',))
             ret = 1
+        elif name == 'mclNextSong':
+            self.calls.append(('mclNextSong', a0)); ret = 1
         elif name == 'mclSetStartSeekTime':
             self.calls.append(('mclSetStartSeekTime', a0))
             self.start_seek = a0
@@ -1813,6 +1818,23 @@ class Machine:
         elif name == 'write_int_config':
             self.calls.append(('write_int_config', a0, self.read_cstr(a1), self.read_cstr(a2)))
             ret = getattr(self, 'config_ret', 0)   # toolsWriteConfig's: 0 done, -1 config.ini could not be opened (a test sets m.config_ret)
+        elif name == 'toolsReadConfig':
+            path, sec, key = self.read_cstr(a0), self.read_cstr(a1), self.read_cstr(a2)
+            val = getattr(self, 'config_vals', {}).get((path, sec, key))
+            if val is not None and a3:
+                cap = self.word(u.reg_read(UC_MIPS_REG_SP) + 16)
+                b = val.encode() + b'\0'
+                self.u.mem_write(a3, b[:max(1, cap)])
+                ret = 0
+            else:
+                ret = -1
+            self.calls.append(('toolsReadConfig', path, sec, key))
+        elif name == 'toolsWriteConfig':
+            path, sec, key, val = self.read_cstr(a0), self.read_cstr(a1), self.read_cstr(a2), self.read_cstr(a3)
+            self.config_vals = getattr(self, 'config_vals', {})
+            self.config_vals[(path, sec, key)] = val
+            self.calls.append(('toolsWriteConfig', path, sec, key, val))
+            ret = getattr(self, 'config_ret', 0)
         elif name == 'toolsRandnum':
             ret = self.seed % a0 if a0 else 0
         elif name == 'time_now_ms':
@@ -1884,6 +1906,12 @@ class Machine:
                 dup = self.alloc(0x58)
                 self.u.mem_write(dup, bytes(self.u.mem_read(a1, 0x58)))
                 a1 = dup
+            if getattr(self, 'own_records', 0):   # as stock's: the deque owns a copy of the record and its strings
+                dup = self.alloc(0x58); self.u.mem_write(dup, bytes(self.u.mem_read(a1, 0x58))); a1 = dup
+                for off in range(4, 0x30, 4):
+                    if self.word(a1 + off):
+                        t = self.read_cstr(self.word(a1 + off)).encode('latin-1') + b'\0'; p = self.alloc(len(t))
+                        self.u.mem_write(p, t); self.setword(a1 + off, p)
             self.deques.setdefault(a0, []).append(a1); self.calls.append(('_deque_push_back', a0, a1))
         elif name == 'strdup':
             s = self.read_cstr(a0); a = self.malloc(len(s) + 1)
@@ -2089,7 +2117,7 @@ class Machine:
         elif name == 'curl_easy_init':
             ret = self.alloc(8); self.curl[ret] = {}; self.calls.append(('curl_easy_init',))
         elif name == 'curl_easy_setopt':
-            self.curl[a0][a1] = (self.read_cstr(a2) if a2 else None) if a1 in (10002, 10007, 10018, 10065, 10102) else a2   # URL, RANGE, USERAGENT, CAINFO, ACCEPT_ENCODING: strings (NULL: None)
+            self.curl[a0][a1] = (self.read_cstr(a2) if a2 else None) if a1 in (10002, 10007, 10018, 10036, 10065, 10102) else a2   # URL, RANGE, USERAGENT, CUSTOMREQUEST, CAINFO, ACCEPT_ENCODING: strings (NULL: None)
         elif name == 'curl_easy_perform':
             ret = self.curl_perform(a0)
         elif name == 'curl_easy_getinfo':

@@ -133,7 +133,7 @@
 #define KBEN_FILE \
     "/mnt/data/m1plus/keyboard-english" /* the English layer: "0" = off, anything else or missing = on (Settings > General > Keyboards; patch/keyboard.c) */
 #define KBLAST_FILE \
-    "/mnt/data/m1plus/keyboard-last" /* the layer the language key last chose: "0" English, "1" Chinese, "2" French; missing = the first one on (patch/keyboard.c) */
+    "/mnt/data/m1plus/keyboard-last" /* the layer the language key last chose: "0" English, "1" Chinese, "2" French; missing = the first one on (patch/lvkb.c) */
 #define PCSEARCH_FILE \
     "/mnt/data/m1plus/podcast-online-search" /* Podcast Discover: "0" = off, anything else or missing = on (Settings > Library > Podcasts; patch/podcasts.c) */
 #define PCDEL_FILE \

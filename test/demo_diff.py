@@ -35,7 +35,6 @@ QUERY = (0x5f29a4, 0x5f2bd4)   # toolsQueryDbTable, toolsQueryDbTableAndSort: th
 SCAN_SITE = (0x5ee4f4, 4)  # the library scan's folder test: the jalr strcmp(name, "."), now jal m1_scan_dir (patch/common.c, docs/modules/payload.md hook 5)
 UPDATE_SITE = (0x4e1990, 4)  # update_firmware: the compare's operand addiu a1 (the literal "V2.3" 0x74babc -> the string "about_version" 0x74baac; docs/modules/version.md)
 IDLE_SITE = (pod.IDLE_SITE, 4)  # the timed open's jalr navigator_to, now jal bc_timed_open (patch/bigcover.c, docs/modules/payload.md hook 24)
-TIDALKB_SITE = (pod.TIDALKB_SITE, 4)  # the stock Tidal search page's edit_set_focus call, now jal tidal_kb_focus (patch/tidalkb.c, docs/modules/payload.md hook 27)
 BTHUB_SITE = (pod.BTHUB_SITE, 4)  # the Bluetooth row of the same hub: its jalr navigator_to, now jal bt_hub_open (patch/btpage.c, docs/modules/payload.md hook 32)
 AUTOCHANGE_SITE = (pod.AUTOCHANGE_SITE, 4)  # on_wm_idle_status's `jalr mclAutoChange`, now jal rd_auto_change (patch/radio.c, docs/modules/payload.md hook 36)
 USBPOLL_SITE = (pod.USBPOLL_SITE, 4)  # on_wm_idle_status's `bal check_usb_status`, now jal pd_usb_poll (patch/pulldown.c, docs/modules/payload.md hook 38)
@@ -44,7 +43,7 @@ MEMTYPE_SITE = (pod.MEMTYPE_SITE, 4)  # save_memoryplay_info's `jalr mclGetPlayT
 VOLUME_SITE = (pod.VOLUME_SITE, 4)  # on_wm_tsup_fun's `bal navigator_to_with_context("dialog/volume_dialog", 2)`, now jal vol_tap_open (patch/volume.c, docs/modules/payload.md hook 33)
 VOLKEY_SITE = (pod.VOLKEY_SITE, 4)  # on_wm_keyup_fun's `bal navigator_to_with_context("dialog/volume_dialog", 1)`, now jal vol_key_open; its three loads of a0 (VOLKEY_NOPS) are nops (patch/volume.c, docs/modules/payload.md hook 46)
 SHUTDOWN_SITE = (pod.SHUTDOWN_SITE, 4)  # poweroff_page_init's `jalr widget_lookup(win, "img_shutdown", 1)`, now jal pwr_shutdown_image (patch/power.c, docs/modules/payload.md hook 48)
-GENRES_SITE = (pod.GENRES_SITE, 4)  # the Tidal Genres timer's `jalr parseTidalGenresJson`, now jal tidal_genres_parse (patch/tidalgen.c, docs/modules/payload.md hook 50)
+GENRES_SITE = (pod.GENRES_SITE, 4)  # stock Tidal Genres timer's `jalr parseTidalGenresJson`, now jal tidal_genres_parse (patch/tidalgen.c, docs/modules/payload.md hook 50)
 LRCOPEN_SITE = (pod.LRCOPEN_SITE, 4)  # the stock local .lrc reader's `jalr fopen`, now jal ly_lrc_open (patch/lyrics.c, docs/modules/payload.md hook 43)
 LRCACCESS_SITE = (pod.LRCACCESS_SITE, 4)  # the same reader's `jalr access` of "<track>.LRC", now jal ly_lrc_access (patch/lyrics.c, docs/modules/payload.md hook 49)
 LIBUPDATE_BATCH_SITE = pod.LIBUPDATE_BATCH_SITE  # toolsInsertDbTable's batch COMMIT call, now jal lu_batch_exec (hook 34)
@@ -142,7 +141,6 @@ def main():
     allow(va_to_off(s, USBPOLL_SITE[0]), USBPOLL_SITE[1], 'USB poll hook (the idle pass)')
     for a, n in NOTICE_SITES: allow(va_to_off(s, a), n, 'radio notice hook (hciplayer failure markers)')
     allow(va_to_off(s, IDLE_SITE[0]), IDLE_SITE[1], 'idle view hook (the timed open)')
-    allow(va_to_off(s, TIDALKB_SITE[0]), TIDALKB_SITE[1], 'Tidal search keyboard hook')
     allow(va_to_off(s, pod.PLAYREC_SITE), 4, 'play history hook')
     allow(va_to_off(s, pod.FORMAT_LAMP_SITE), 4, 'sample rate lamp hook')
     for q in LINEOUT_SITES: allow(va_to_off(s, q), 4, 'Line Out pill hook')
@@ -332,10 +330,6 @@ def main():
     o = va_to_off(s, IDLE_SITE[0]); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
     good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
     print(f'idle view hook {IDLE_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
-    ok = ok and good
-    o = va_to_off(s, TIDALKB_SITE[0]); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
-    good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
-    print(f'Tidal search keyboard hook {TIDALKB_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
     ok = ok and good
     o = va_to_off(s, pod.PLAYREC_SITE); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]   # on_wm_idle_status: jalr add_playrecord, now jal sbs_play_record (patch/sbsrc.c, payload hook 28)
     good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))

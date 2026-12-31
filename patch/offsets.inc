@@ -18,6 +18,7 @@
  * 13 0xf009: recently added        14 playlist_page   15 cdripper_page (sets GPIO PA11 first)
  * 16 playset/playset_page          17 systemset/sysset_page.  The ids tools/pod_pages.py uses are the same. */
 #define HOME_ALBUM 5
+#define HOME_TIDAL 1 /* tidal/tidal_main: TIDAL (our LVGL client opens in its place, patch/m1plus.c home_open) */
 #define HOME_UPDATE 2 /* systemset/updatemusic_page: Update Library (our page opens in its place, patch/m1plus.c home_open and m1plus_home_click) */
 
 /* The Home grid, as the stock page builder 0x535c64 / icon builder 0x53598c lay it out (patch/home.c adds one

@@ -16,6 +16,8 @@
 #include "entries.h"
 #include "rowmenu.h"
 #include "pins.h"
+#include "tdsrc.h"
+#include "lvtd.h"
 
 /* An artist's page of the library (not a composer's, a source's or Unknown Artist's): the "..." card has Find Artist Photo. */
 int albums_can_find(void *artist_row) {
@@ -58,6 +60,7 @@ int albums_recheck(void *albums, void *artist_row) {
 int albums_open(void) { return lvalbums_open() ? pod_home_open(HOME_ALBUM) : 0; }
 
 int albums_open_src(const lib_src_t *src, void *artist) {
+    if (src == &lib_td && artist && !ls_is_feed(artist)) return lvtd_artist_open(artist);
     if (!src || src == &lib_stock) return artist ? lvalbums_artist_open(artist, CLASS_ARTISTS) : albums_open();
     return artist ? lvalbums_artist_open_src(src, artist) : lvalbums_open_src(src);
 }

@@ -387,6 +387,11 @@ int amb_bg_draw_opa(lv_layer_t *l, int opa) {
 int amb_bg_draw(lv_layer_t *l) { return amb_bg_draw_opa(l, 255); }
 
 int amb_bg_ready(void) { return bg.px != NULL; }
+unsigned amb_bg_at(int x, int y) {
+    return bg.px ? ((const unsigned *)bg.dsc.data)[LV_CLAMP(0, y, LVU_H - 1) * LVU_W + LV_CLAMP(0, x, LVU_W - 1)] &
+                       0xffffffu
+                 : 0;
+}
 unsigned amb_bg_top(void) { return bg.px ? bg.top : 0; }
 const unsigned *amb_bg_bar(void) { return bg.px; }
 

@@ -15,7 +15,7 @@ disabled. When LVGL cannot open a local list, Shanling's stock page opens; a ser
 - **Navbar**: Back, Now Playing, and "..." on the library, a playlist and the lists with [two views](#albums-and-songs); other lists have a
   **Select** button instead. An artist's or composer's songs also have a Cover Flow button. A server's list has a
   Search button where it can search.
-- **Search**: pulling down from the top of a non-empty playlist opens in-playlist search with the embedded
+- **Search**: pulling down from the top of a non-empty playlist (or of TIDAL's Tracks and downloaded tracks) opens in-list search with the embedded
   keyboard (`search_filter_*`, [search](search.md)), filtering live by title, artist, album and Pinyin initials.
   Other lists that can search (not a genre's or artist's songs), and Songs' "..." card, open [search](search.md)
   (or stock `search_page` if that fails).
@@ -53,7 +53,9 @@ way. After a restart the memory-playback record resumes in stock order.
 ### Albums and Songs
 
 A genre, Hi-Res and Recently Added (`lsg_view_file`) show their songs or their albums. The rows under the view in
-the card belong to that view alone. Recently Added's own rules: [recent-albums](recent-albums.md).
+the card belong to that view alone. Recently Added's own rules: [recent-albums](recent-albums.md). TIDAL's Downloads
+have both views too: their albums are the source's, not the library's, and their songs have two orders more, Release
+Date and Recently Added (their default).
 
 - **Songs view** (default): `songs_sort` orders a genre and Hi-Res in place in the stock list, so Select, Delete
   and Add to Playlist use the order shown.
@@ -71,9 +73,11 @@ the card belong to that view alone. Recently Added's own rules: [recent-albums](
     while its album stays in the library. A failed read of the library keeps the old albums. An empty view is read
     again each time, as it may have been short of memory.
   - Only the view shown is in memory.
-- **Remembered** in `genre-view` (one for every genre), `hi-res-view` and `recently-added-view` (`lsg_view_read`)
+- **Remembered** in `genre-view` (one for every genre), `hi-res-view`, `recently-added-view` and
+  `tidal-downloads-view` (`lsg_view_read`)
   as five characters: `0` Songs or `1` Albums; `g` grid or `l` list; the columns `2`..`4`; the albums' order as in
-  `albums-sort`; the songs' order `0` Title, `1` Artist, `2` Album, reversed `a`..`c`. A missing or unknown
+  `albums-sort`; the songs' order `0` Title, `1` Artist, `2` Album, in Downloads also `3` Release
+  Date and `4` Recently Added, reversed from `a`. A missing or unknown
   character is its default. A failed save changes no order.
 
 ### Select

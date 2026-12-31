@@ -38,6 +38,9 @@ typedef struct net_req {
     char *err; /* libcurl's words for a failure (160 bytes), or 0 */
     const char *range; /* "from-" of a resumed file, or 0 */
     void *headers; /* extra request headers, a curl_slist ({char *data; next}), or 0 */
+    const char *method; /* custom HTTP method ("POST", "DELETE"), or 0 for GET/HEAD */
+    const char *post_body; /* POST body (not copied; must outlive net_perform), or 0 */
+    unsigned post_len; /* bytes of post_body; 0 with post_body != 0 uses strlen(post_body) */
     char *type; /* the answer's Content-Type goes here (type_size bytes, "" when none), or 0 */
     char *loc; /* with NET_NOFOLLOW: the redirect's address (loc_size bytes, "" when none or too long), or 0 */
     unsigned type_size, loc_size;

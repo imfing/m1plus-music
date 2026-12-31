@@ -30,6 +30,14 @@ An `nd://` record is not a file, so `sbs_track(rec)` supplies the figures from t
 file's head as fallback. Location shows only for a downloaded track (the server's path is not kept). Nothing is
 requested, TagLib is not used and an undownloaded track is not read ([subsonic](subsonic.md)).
 
+## A TIDAL track
+
+A `td://` record (`tds_track`) is no file either: no Location. Once the track has played at the current Streaming
+Quality, `tda_stream_info` supplies the actual format, sample rate and bit depth (or AAC bitrate) returned by
+`playbackinfopostpaywall`; before playback it falls back to what the chosen Streaming Quality implies (for a hi-res
+track at Hi-Res, format only). The cover is TIDAL's; one still on its way is waited for. TIDAL's date of a track is
+when it was added there, not its release, so no year shows ([tidal](tidal.md)).
+
 ## Limits
 
 - Bitrate is the file's average including tags and art; hidden for a CUE track.

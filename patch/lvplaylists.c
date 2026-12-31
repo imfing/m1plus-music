@@ -10,6 +10,7 @@
 #include "entries.h"
 #include "covercache.h"
 #include "grid.h"
+#include "keyboard.h"
 #include "pins.h"
 #include "plcover.h"
 #include "playlists.h"
@@ -19,9 +20,22 @@
 #include "lvlists.h"
 #include "lvsrc.h"
 #include "sbsrc.h"
+#include "tdapi.h"
+#include "tdsrc.h"
 
 /* The cards' rows: a sort row's id is its order (0..3). The sheet's are LVQ_ROW + RMA_*. */
-enum { LVQ_GRID = 4, LVQ_LIST, LVQ_NEW, LVQ_IMPORT, LVQ_EXPORT, LVQ_DELETE, LVQ_SEARCH, LVQ_ROW = 32 };
+enum {
+    LVQ_GRID = 4,
+    LVQ_LIST,
+    LVQ_NEW,
+    LVQ_IMPORT,
+    LVQ_EXPORT,
+    LVQ_DELETE,
+    LVQ_SEARCH,
+    LVQ_TD_REN,
+    LVQ_TD_DEL,
+    LVQ_ROW = 32
+};
 #define LVQ_ACTIONS LVL_OWN /* the navbar's list-plus button */
 #define LVQ_MISS 2 /* read, but an album had no cover file: read again when the page is back */
 
@@ -52,12 +66,14 @@ static struct {
     int held; /* the id of the sheet's playlist */
     int play_id;
     int off; /* where the list stood as another LVGL page came over this one */
-    char sub[48], play_name[0x100];
+    char sub[48], play_name[0x100], td_del_id[TD_ID], td_del_name[TD_TEXT];
     lsrc_t s; /* a server's playlists: pls is our own copy */
+    void *scope; /* a deque of the row whose playlists these are, in the server's order; NULL: all */
     int retry; /* cache slots still to check in this cover poll */
 } lvq __attribute__((section(".scratch")));
 
 static const lib_src_t *lvq_want __attribute__((section(".scratch")));
+static void *lvq_want_scope __attribute__((section(".scratch"))); /* the caller's row */
 
 static int lvq_slot(int item) { return lvq.order ? (int)lvq.order[item] : item; }
 static void *lvq_rec(int item) { return deque_at(lvq.pls, (unsigned)lvq_slot(item)); }
@@ -66,14 +82,23 @@ static int lvq_id(void *rec) { return I(rec, REC_DISC); }
 /* A server's: the count and the mosaic's cover files, some perhaps still on their way. */
 static void lvq_scan_src(lvq_info *in, void *rec) {
     const lib_src_t *src = lvq.s.src;
-    void *list = src == &lib_nd ? sbs_playlist_scan(src, rec) : src->list(src, LS_PLAYLISTS, rec);
     int miss = 0;
-    in->songs = list ? (int)deque_size(list) : src->count ? src->count(src, LS_PLAYLISTS, rec) : 0;
-    in->nk = sbs_mosaic_keys(src, list, in->key, &miss);
-    if (!list && src->state && src->state(src, LS_PLAYLISTS, rec) == LS_ST_LOADING) miss = 1;
-    in->scanned = miss ? LVQ_MISS : 1;
-    if (miss) ls_cover_wait(&lvq.s.covers);
-    if (list) deque_destroy(list);
+    if (src == &lib_td) {
+        in->songs = src->count ? src->count(src, LS_PLAYLISTS, rec) : 0;
+        in->nk = tds_playlist_key(rec, in->key, &miss);
+        in->scanned = miss ? LVQ_MISS : 1;
+        if (miss) ls_cover_wait(&lvq.s.covers);
+        return;
+    }
+    {
+        void *list = src == &lib_nd ? sbs_playlist_scan(src, rec) : src->list(src, LS_PLAYLISTS, rec);
+        in->songs = list ? (int)deque_size(list) : src->count ? src->count(src, LS_PLAYLISTS, rec) : 0;
+        in->nk = sbs_mosaic_keys(src, list, in->key, &miss);
+        if (!list && src->state && src->state(src, LS_PLAYLISTS, rec) == LS_ST_LOADING) miss = 1;
+        in->scanned = miss ? LVQ_MISS : 1;
+        if (miss) ls_cover_wait(&lvq.s.covers);
+        if (list) deque_destroy(list);
+    }
 }
 
 static void lvq_scan(int item) {
@@ -151,9 +176,14 @@ static const unsigned *lvq_cover(int item, int *state) { return lvs_cover(&lvq.a
 
 static void lvq_item(int item, lvl_item *out) {
     const lvq_info *in = &lvq.info[lvq_slot(item)];
-    out->title = cc_str(lvq_rec(item), REC_TITLE);
+    void *rec = lvq_rec(item);
+    out->title = cc_str(rec, REC_TITLE);
     out->named = in->named;
-    if (lvq.s.src) out->flags = LVL_ROW_NOHOLD;
+    if (lvq.s.src && !(lvq.s.src == &lib_td && tds_is_own_playlist(rec))) out->flags = LVL_ROW_NOHOLD;
+    if (lvq.s.src == &lib_td && tds_is_mix_scope(rec)) {
+        out->sub = cc_str(rec, REC_ARTIST);
+        return;
+    }
     if (!in->scanned) return;
     m1_fmt(lvq.sub, sizeof lvq.sub, TR(in->songs == 1 ? "%d track" : "%d tracks"), in->songs);
     out->sub = lvq.sub;
@@ -234,13 +264,13 @@ static int lvq_retry(void) {
 /* The server's playlists again. 0: the same ones, their counts and covers too; 1: others. */
 static int lvq_read_src(void) {
     const lib_src_t *src = lvq.s.src;
-    void *fresh;
+    void *fresh, *scope = lvq.scope ? deque_at(lvq.scope, 0) : (void *)0;
     int st = LS_ST_READY, n, i, same, unplayed;
     lsrc_mark(&lvq.s);
-    fresh = src->list(src, LS_PLAYLISTS, (void *)0);
+    fresh = src->list(src, LS_PLAYLISTS, scope);
     n = fresh ? (int)deque_size(fresh) : 0;
     if (n > PL_MAX) n = PL_MAX;
-    if (!n && src->state) st = src->state(src, LS_PLAYLISTS, (void *)0);
+    if (!n && src->state) st = src->state(src, LS_PLAYLISTS, scope);
     lvq.m.spin = st == LS_ST_LOADING;
     lvq.m.empty = TR(ls_empty_key(st, "No playlists"));
     same = lvq.info && n && n == lvq.m.count && ls_same_list(lvq.pls, (unsigned)n, fresh, (unsigned)n);
@@ -254,7 +284,7 @@ static int lvq_read_src(void) {
     lvq.info = n ? calloc((unsigned)n, sizeof *lvq.info) : (lvq_info *)0;
     lvq.m.count = lvq.art.count = lvq.info ? n : 0;
     lvq.rev = lvq.sort ? 0 : lvq.rev, lvq.sort = 0; /* (Title alone) */
-    lvq_reorder(playlists_order(lvq.pls, (unsigned)lvq.m.count, 0, lvq.rev, &unplayed));
+    lvq_reorder(scope ? (unsigned *)0 : playlists_order(lvq.pls, (unsigned)lvq.m.count, 0, lvq.rev, &unplayed));
     return 1;
 }
 static void lvq_chrome(void);
@@ -331,7 +361,8 @@ static void lvq_chrome(void) {
     } else {
         lvq.m.select = lvq.m.bar_on = 0, lvq.m.seltitle = lvq.m.selall = (const char *)0;
         lvq.m.nav = lvq_nav, lvq.m.nnav = 4, lvq.m.title_end = NAV_CF_X, lvq.m.tail = LVL_CHEVRON;
-        if (lvq.s.src) lvq.m.nav = lvq_src_nav, lvq.m.nnav = 3, lvq.m.title_end = NAV_VIEW_X;
+        if (lvq.s.src && !(lvq.s.src == &lib_td && !lvq.scope))
+            lvq.m.nav = lvq_src_nav, lvq.m.nnav = 3, lvq.m.title_end = NAV_VIEW_X;
     }
 }
 
@@ -386,15 +417,29 @@ static void lvq_card(void) {
         if (i == lvq.sort)
             k->sub = !i ? (lvq.rev ? TR("Z–A") : TR("A–Z")) : (lvq.rev ? TR("Oldest First") : TR("Newest First"));
     }
-    lvm_card(c, lvq.s.src ? 3 : 6, LVL_PICK); /* (a server's: Title alone) */
+    lvm_card(c, lvq.scope ? 2 : lvq.s.src ? 3 : 6, LVL_PICK); /* (a server's: Title alone) */
+}
+
+static void lvq_td_new_done(const char *text) {
+    int r;
+    if (!text || !text[0]) return;
+    r = tda_playlist_create(text, "");
+    if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
 }
 
 static void lvq_actions(void) {
-    lvl_choice c[4] = {LVS_CHOICE("New Playlist", "pl_ic_new", LVQ_NEW, 0, 0),
-                       LVS_CHOICE("Import", "pl_ic_import", LVQ_IMPORT, 0, 0),
-                       LVS_CHOICE("Export", "pl_ic_export", LVQ_EXPORT, 0, 0),
-                       LVS_CHOICE("Delete Playlists", "pl_ic_delete", LVQ_DELETE, 0, 0)};
-    lvm_card(c, 4, LVL_PICK);
+    if (lvq.s.src == &lib_td) {
+        lvl_choice c[1] = {LVS_CHOICE("New Playlist", "pl_ic_new", LVQ_NEW, 0, 0)};
+        lvm_card(c, 1, LVL_PICK);
+        return;
+    }
+    {
+        lvl_choice c[4] = {LVS_CHOICE("New Playlist", "pl_ic_new", LVQ_NEW, 0, 0),
+                           LVS_CHOICE("Import", "pl_ic_import", LVQ_IMPORT, 0, 0),
+                           LVS_CHOICE("Export", "pl_ic_export", LVQ_EXPORT, 0, 0),
+                           LVS_CHOICE("Delete Playlists", "pl_ic_delete", LVQ_DELETE, 0, 0)};
+        lvm_card(c, 4, LVL_PICK);
+    }
 }
 
 static void lvq_sheet(int item) {
@@ -402,7 +447,20 @@ static void lvq_sheet(int item) {
     lvl_choice c[RM_PLAYLIST_ROWS];
     void *rec = lvq_rec(item);
     int n, i, m = 0, hair = 0;
-    if (lvq.s.src) return;
+    if (lvq.s.src) {
+        const char *path;
+        if (lvq.s.src != &lib_td || !tds_is_own_playlist(rec)) return;
+        path = cc_str(rec, REC_PATH);
+        if (!td_is_path(path)) return;
+        td_str_copy(lvq.td_del_id, sizeof lvq.td_del_id, path + 5);
+        td_str_copy(lvq.td_del_name, sizeof lvq.td_del_name, cc_str(rec, REC_TITLE));
+        memset(c, 0, sizeof c[0] * 2);
+        c[0].label = TR("Rename"), c[0].icon = "pod_ic_vsrename", c[0].id = LVQ_TD_REN;
+        c[1].label = TR("Delete Playlist"), c[1].icon = "pl_ic_delete", c[1].id = LVQ_TD_DEL, c[1].red = 1,
+        c[1].hair = 1;
+        lvm_sheet(c, 2, LVL_PICK);
+        return;
+    }
     memset(c, 0, sizeof c);
     lvq.held = lvq_id(rec);
     n = rowmenu_playlist_rows(pins_has_playlist(lvq.held, cc_str(rec, REC_TITLE)), rows);
@@ -469,17 +527,54 @@ static void lvq_dialog(int export) {
     lvq.drop = lvq.stale = 1;
 }
 
+static void lvq_td_ren_done(const char *text) {
+    int r;
+    if (!text || !text[0] || !lvq.td_del_id[0]) return;
+    r = tda_playlist_rename(lvq.td_del_id, text);
+    if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+}
+
 static void lvq_pick(int id) {
     if (id >= LVQ_ROW)
         lvq_sheet_act(id - LVQ_ROW);
     else if (id == LVQ_GRID || id == LVQ_LIST)
         lvq_view(id == LVQ_LIST);
-    else if (id == LVQ_NEW)
-        playlists_new(lvq.win, lvq_stale);
-    else if (id == LVQ_IMPORT || id == LVQ_EXPORT)
+    else if (id == LVQ_NEW) {
+        if (lvq.s.src == &lib_td) {
+            if (get_wifisignal() <= 0)
+                pod_toast(TR("Connect to Wi-Fi first"));
+            else
+                lvkb_prompt_open(TR("New Playlist"), TR("Playlist name"), "", TR("Create"), KB_MAX, lvq_td_new_done);
+        } else {
+            playlists_new(lvq.win, lvq_stale);
+        }
+    } else if (id == LVQ_TD_REN && lvq.td_del_id[0]) {
+        if (get_wifisignal() <= 0)
+            pod_toast(TR("Connect to Wi-Fi first"));
+        else
+            lvkb_prompt_open(TR("Rename Playlist"), TR("msg_newplaylists"), lvq.td_del_name, TR("Done"), KB_MAX,
+                             lvq_td_ren_done);
+    } else if (id == LVQ_TD_DEL && lvq.td_del_id[0]) {
+        if (get_wifisignal() <= 0) {
+            pod_toast(TR("Connect to Wi-Fi first"));
+        } else {
+            char msg[160];
+            wk_subst(msg, sizeof msg, TR("Delete %s?"), lvq.td_del_name);
+            lvq.busy = 1;
+            if (pod_confirm_code(msg) == CONFIRM_YES) {
+                int r = tda_playlist_delete(lvq.td_del_id);
+                if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+            }
+            lvq.busy = 0;
+            lvq.drop = 1;
+        }
+    } else if (id == LVQ_IMPORT || id == LVQ_EXPORT)
         lvq_dialog(id == LVQ_EXPORT);
     else if (id == LVQ_SEARCH) {
-        if (search_open_in(SEARCH_PLAYLISTS) < 0) search_open();
+        if (lvq.s.src)
+            search_open_src_in(lvq.s.src, SEARCH_PLAYLISTS);
+        else if (search_open_in(SEARCH_PLAYLISTS) < 0)
+            search_open();
     } else if (id == LVQ_DELETE) {
         if (lvq.m.count) lvq_select(1);
     } else
@@ -609,6 +704,7 @@ static void lvq_end(void) {
     lvt_end(lvq.win);
     lsrc_end(&lvq.s);
     if (lvq.pls) deque_destroy(lvq.pls);
+    if (lvq.scope) deque_destroy(lvq.scope);
     if (lvq.albums) deque_destroy(lvq.albums);
     free(lvq.info);
     free(lvq.order);
@@ -621,22 +717,27 @@ static int lvq_begin(void *win) {
     memset(&lvq, 0, sizeof lvq);
     lvq.win = lvq.art.win = win, lvq.art.make = lvq_make, lvq.art.nobuild = 1;
     lvq.s.src = lvq_want, lvq.s.which = LS_PLAYLISTS;
+    if (lvq_want_scope && !(lvq.scope = so_row_deque(lvq_want_scope))) return -1;
     if (!lvq_mos_alloc(&lvq.mos)) return -1;
-    if (lvq.s.src) lvq.mos.url = sbs_cover_url;
+    if (lvq.s.src) lvq.mos.url = lvq.s.src == &lib_td ? tds_cover_url : sbs_cover_url;
     lvq.list = !playlists_use_grid();
     lvq.sort = playlists_sort_read(&lvq.rev);
+    if (lvq.s.src == &lib_td && lvq.scope) tds_on_open(LS_PLAYLISTS, deque_at(lvq.scope, 0));
     lvq_read();
     lvq.m.cover = lvq_cover, lvq.m.item = lvq_item;
-    lvq.m.title = TR("Playlists"), lvq.m.foot = "";
-    if (!lvq.s.src) lvq.m.empty = TR("No playlists"), lvq.m.search = TR("Search"), lvq.m.search_id = LVQ_SEARCH;
+    lvq.m.title = lvq.scope ? cc_str(deque_at(lvq.scope, 0), REC_TITLE) : TR("Playlists"), lvq.m.foot = "";
+    if (!lvq.s.src) lvq.m.empty = TR("No playlists");
+    if (!lvq.s.src || (!lvq.scope && (lvq.s.src->caps & LS_CAP_SEARCH_PLAYLISTS)))
+        lvq.m.search = TR("Search"), lvq.m.search_id = LVQ_SEARCH;
     lvq.m.mark = lvq_mark;
     lvq_chrome();
     if (!lvq_shape()) return -1;
-    lvl_give(&lvq.m, 0);
+    lvq.m.folded = lvq.scope && ls_is_feed(deque_at(lvq.scope, 0));
+    lvl_give(&lvq.m, lvq.m.folded ? SG_TITLE_H : 0);
     return 0;
 }
 
-static int lvq_open(const lib_src_t *src) {
+static int lvq_open(const lib_src_t *src, void *scope) {
     static const lvh_page page = {
         .name = "LVGL Playlists",
         .view = &lvl_view,
@@ -655,9 +756,9 @@ static int lvq_open(const lib_src_t *src) {
         .size = sizeof lvq,
         .player = 1,
     };
-    lvq_want = src;
+    lvq_want = src, lvq_want_scope = scope;
     return lvh_open(&page);
 }
 
-int lvplaylists_open(void) { return lvq_open((const lib_src_t *)0); }
-int lvplaylists_open_src(const lib_src_t *src) { return lvq_open(src); }
+int lvplaylists_open(void) { return lvq_open((const lib_src_t *)0, (void *)0); }
+int lvplaylists_open_src(const lib_src_t *src, void *scope) { return lvq_open(src, scope); }

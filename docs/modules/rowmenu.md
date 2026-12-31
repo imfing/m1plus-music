@@ -33,10 +33,13 @@ that registered it (`rowmenu_set_remove`) for a playlist song record (`REC_ID` o
 
 ## A library source's rows
 
-`rowmenu_open_src` with a source shows the same sheet for a Navidrome track ([subsonic](subsonic.md)): Download / Cancel
-Download / Remove Download in place of Add to Playlist, the server's favourite (no stock call), no Pin. Play Next / After
-pass the source's queue record to `upnext_add`, which skips the file test for a known stream address; an undownloaded DSD
-track asks `ls_dsd_confirm`. Get Info reads the source's data for an `nd://` record.
+`rowmenu_open_src` with a source shows the same sheet for a Navidrome or TIDAL track ([subsonic](subsonic.md),
+[tidal](tidal.md)): Download / Cancel Download / Remove Download (for sources with `LS_CAP_DOWNLOAD`),
+TIDAL's own-playlist `Add to Playlist` (and `Remove from Playlist` inside owned TIDAL playlists), the
+server's favourite (no stock call), no Pin, `Go to Track Radio` on TIDAL tracks, and `Go to Album`
+(omitted inside an album page via `no_album`) / `Go to Artist` when known. Play Next / After pass the source's
+queue record to `upnext_add`, which skips the file test for a known stream address; an undownloaded DSD track
+asks `ls_dsd_confirm`. Get Info reads the source's data for a server record.
 
 ## Sheets from a table
 

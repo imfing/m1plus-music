@@ -34,8 +34,7 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | [Icons](modules/icons.md) | Lucide icon set and generated assets |
 | [Languages](modules/i18n.md) | Translation tables, keys, width checks |
 | [List gestures](modules/gestures.md) | Drag cancellation, stopping coasting lists |
-| [Keyboard](modules/keyboard.md) | Own QWERTY page, Pinyin layer |
-| [Tidal keyboard](modules/tidalkb.md) | Keyboard in stock Tidal search; Genres error guard |
+| [Keyboard](modules/keyboard.md) | Own QWERTY keyboard, Pinyin layer |
 
 ### Library and browsing
 
@@ -111,6 +110,7 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | [Radio](modules/radio.md) | Stations, directory, hciplayer playback |
 | [Subsonic](modules/subsonic.md) | Remote library, streaming, downloads |
 | [Subsonic folders](modules/subsonic-folders.md) | Server directory browser and its data |
+| [TIDAL](modules/tidal.md) | LVGL TIDAL client, OAuth2 QR sign-in, JIT streaming |
 | [Wi-Fi](modules/wifi.md) | hostap 2.12, own Wi-Fi page |
 | [Wi-Fi Transfer](modules/wifi-transfer.md) | Web server, api.cgi, thttpd limits |
 | [Update Library](modules/libupdate.md) | Own page, scan time record, scan-finish hook |

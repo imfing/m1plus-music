@@ -170,10 +170,8 @@ ROWS = (
         'DM_SUB_W', 'DM_TITLE_W', 'DM_MAX_NAMES', 'DP_VIEW_H', 'DP_SHUF_W', 'DP_ROWS_Y', 'DP_PILL_INK', 'DP_BOTTOM',
         'DP_V_MIN', 'DP_LUM_MAX'
     )],
-    # tools/pod_keyboard.py: the keyboard's geometry and limits (patch/keyboard.h)
-    *[('pod_keyboard', n, n) for n in (
-        'SCREEN_W', 'KB_H', 'KB_EDGE', 'KB_LANG_W', 'KB_KEYS', 'KB_MAX', 'KB_STEM_UP', 'WIN_H'
-    )],
+    # tools/pod_keyboard.py: the screen (patch/offsets.inc) and the text limit (patch/keyboard.h)
+    *[('pod_keyboard', n, n) for n in ('SCREEN_W', 'KB_MAX', 'WIN_H')],
     # tools/pod_pages.py: stock's Home ids the payload also names
     *[('pod_pages', n, n) for n in (
         'HOME_GENRE', 'HOME_COMPOSER', 'HOME_HIRES', 'HOME_FAV', 'HOME_MOST', 'HOME_RECENT', 'HOME_RECENTADD'

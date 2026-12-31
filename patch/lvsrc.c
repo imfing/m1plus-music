@@ -10,7 +10,9 @@ static int lsrc_busy __attribute__((section(".scratch"))); /* the confirm is up 
 static int lsrc_drop __attribute__((section(".scratch"))); /* the touches it left go */
 
 static unsigned lsrc_dl(const lsrc_t *s) {
-    return s->which == LS_DOWNLOADED && s->src->dl_rows ? s->src->dl_rows(s->src, (int *)0) : 0;
+    return (s->dls || s->which == LS_DOWNLOADED || s->which == LS_DOWNLOADING) && s->src->dl_rows
+               ? s->src->dl_rows(s->src, (int *)0)
+               : 0;
 }
 
 void lsrc_mark(lsrc_t *s) {

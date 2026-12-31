@@ -382,7 +382,7 @@ int pl_new_id(int low, int count) {
     return mx >= PL_STOCK_IDS - 1 && mx < 0x7fffffff ? mx + 1 : -1;
 }
 
-/* Done on our keyboard (patch/keyboard.c; not modal: it calls this after the keyboard page was told to close, the name trimmed, 1 to 63 bytes): the
+/* Done on our keyboard (patch/lvkb.c; not modal: it calls this after the keyboard page was told to close, the name trimmed, 1 to 63 bytes): the
  * stock create handler's tail (@0x5404e4): the stock list is read first, createPlayListItem adds the playlist to the database (-1 full, -2 exists),
  * the stock message box for those two, and this page, which is in front again (or about to be: the other order only reads twice), reads its list again. */
 int playlists_make(const char *name) {
@@ -671,7 +671,9 @@ int playlists_open(void) { return lvplaylists_open() ? pod_home_open(HOME_PLAYLI
 
 /* The page over a library source; NULL or &lib_stock is the stock playlists. */
 int playlists_open_src(const lib_src_t *src) {
-    return src && src != &lib_stock ? lvplaylists_open_src(src) : playlists_open();
+    return src && src != &lib_stock ? lvplaylists_open_src(src, (void *)0) : playlists_open();
 }
+
+int playlists_open_src_in(const lib_src_t *src, void *scope) { return lvplaylists_open_src(src, scope); }
 
 int playlists_pick(void) { return lvpick_open(); }

@@ -13,6 +13,7 @@
 #include "minibar.h"
 #include "radio.h"
 #include "sbapi.h"
+#include "libsrc.h"
 #include "peqpage.h"
 #include "podcasts.h"
 #include "favset.h"
@@ -66,7 +67,7 @@ static struct {
 
 static const char *const LVCC_SPEED_NAME[PC_SPEEDS] = {"1\xc3\x97", "1.25\xc3\x97", "1.5\xc3\x97", "2\xc3\x97"};
 
-static int lvcc_is_server(void *rec) { return rec && sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }
+static int lvcc_is_server(void *rec) { return ls_rec_server(rec); }
 
 static int lvcc_speed(int src) {
     int mode = *(volatile int *)PLAYSPEED_MODE;

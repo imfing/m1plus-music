@@ -30,6 +30,7 @@
 #include "icy.h"
 #include "fnv.h"
 #include "songops.h"
+#include "tdapi.h"
 #include "lift.h"
 
 #define RD_NAME_KEEP 120
@@ -1178,6 +1179,7 @@ int rd_start_player(void) {
     }
     rd.owns = 0; /* local music takes the mini bar back */
     so_started(); /* a new song: a run of missing files that was over lets the idle pass go again (patch/songops.c) */
+    if (td_start_player()) return 1;
     return stock_start_player_trampoline();
 }
 
@@ -1189,6 +1191,8 @@ int rd_start_player(void) {
 void rd_save_stop(void) {
     if (rd_running())
         mclStop();
+    else if (td_save_stop())
+        return;
     else {
         qsave_flush();
         stock_save_stop_trampoline();
@@ -1199,6 +1203,8 @@ void rd_save_start(int paused) {
     peqout_sync(0); /* the output just changed under the track: its EQ is in place before stock restarts it */
     if (rd_running())
         rd_apply(get_wifisignal() <= 0 ? RD_EV_NOWIFI : paused ? RD_EV_REROUTE_PAUSED : RD_EV_REROUTE);
+    else if (td_save_start(paused))
+        return;
     else
         stock_save_start_trampoline(paused);
 }
@@ -1209,6 +1215,7 @@ void rd_save_start(int paused) {
  * itself. Its result is not read by the caller. Otherwise so_auto_hold (one byte and stock's status while a song runs or the player is stopped), then stock. */
 int rd_auto_change(void) {
     if (rd.owns && rd.state != RD_IDLE && !home_off()) return 0;
+    if (td_auto_hold()) return 0;
     if (so_auto_hold())
         return 0; /* a run of missing queue files is over: stock's dialog and stop come next (patch/songops.c) */
     return xfade_auto_change();
@@ -1295,6 +1302,7 @@ int rd_play(const rd_list_t *l, int i) {
         rd_apply(
             RD_EV_NOWIFI); /* no connection: no attempt, no 20 s wait; local music keeps playing, the next tap after Wi-Fi is back starts */
     else {
+        tda_cancel_play();
         if (!rd_running())
             stop_player(); /* stock's own stop (a no-op when nothing plays): local music holds the PCM even paused */
         rd_apply(RD_EV_PLAY);

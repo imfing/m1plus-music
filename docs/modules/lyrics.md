@@ -90,7 +90,8 @@ Stock never reads lyrics from tags: the reader tries `<track>.lrc`, then `<track
     may really be UTF-8 or GBK (`lt_enc0`).
   - FLAC Vorbis comment `LYRICS` or `UNSYNCEDLYRICS`; MP4 `moov.udta.meta.ilst.©lyr`.
 - The Pod lyrics view uses the same text ([iPod](ipod.md)); GBK bytes do not show there.
-- Not read: Ogg / Opus, DSF, APE, WMA, ID3 `SYLT`, ID3 at the end of a file, online and streamed tracks.
+- Not read: Ogg / Opus, DSF, APE, WMA, ID3 `SYLT`, ID3 at the end of a file, online and streamed tracks
+  (TIDAL's come from [its server](tidal.md#playback)).
 
 ## Pins and safety
 

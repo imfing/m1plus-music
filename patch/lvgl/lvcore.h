@@ -61,9 +61,10 @@ void lvu_measure(int set); /* the set the next frames count in */
 /* The contact now, or the last one, by the times of its own samples. */
 float lvu_touch_speed(void); /* px a ms, up is positive: over its last SPEED_MS; 0 when it stood still at the end */
 float lvu_touch_fling(void); /* the same for a list's momentum: none from a rested finger that shifts as it lifts */
+float lvu_touch_fling_x(void); /* ... across: left is positive */
 int lvu_touch_dragged(void); /* reached SC_DRAG_PX on either axis, even if the finger came back */
-int lvu_touch_dy(void), lvu_touch_ms(void),
-    lvu_touch_frames(void); /* the travel (up is positive), the time, the samples */
+int lvu_touch_dy(void), lvu_touch_dx(void), lvu_touch_ms(void),
+    lvu_touch_frames(void); /* the travel (up and left are positive), the time, the samples */
 
 lv_obj_t *lvu_box(lv_obj_t *parent, int x, int y, int w, int h); /* transparent, not clickable, not scrollable */
 lv_obj_t *lvu_label(lv_obj_t *parent, int x, int y, int w, unsigned px, unsigned colour, lv_text_align_t align);
@@ -97,13 +98,34 @@ void lvu_put_text(lv_layer_t *l, const char *t, int x, int y, int w, int h, unsi
                   lv_text_align_t align, int lines); /* one line is centred in h; the colour's top byte: transparency */
 void lvu_put_fill(lv_layer_t *l, int x, int y, int w, int h, unsigned colour, int opa, int radius);
 void lvu_put_top_fade(lv_layer_t *l, int y, int h, unsigned rgb, int off, int max_opa);
+void lvu_put_bar_glass(lv_layer_t *l, int x, int y, int w, int h, int lit); /* the mini player's glass */
 void lvu_put_glass(lv_layer_t *l, int x, int y, int w, int h, int radius, int opa, int pressed, int blur, int shadow_w,
                    int shadow_y, int shadow_opa);
 extern int lvu_alpha; /* 0..255 global opacity multiplier for lvu_put_* during hero morph */
 extern int lvu_morph_accepted, lvu_morph_closed;
+/* A page that comes out of a picture of the one below (lvu_host.morph), p from 0 to 1: its ground is solid at MORPH_SOLID, its
+ * words come from MORPH_TEXT_FROM on, MORPH_RISE px from below. */
+#define MORPH_SOLID 0.55f
+#define MORPH_TEXT_FROM 0.35f
+#define MORPH_RISE 28
+static inline int mix_i(int a, int b, float t) { return a + (int)((float)(b - a) * t + (b > a ? 0.5f : -0.5f)); }
+static inline float clamp01(float x) { return LV_CLAMP(0.0f, x, 1.0f); }
+int lvu_morph_spring(float *p, float *v, float *behind, int want, unsigned dt); /* 1: it is there */
+void lvu_put_morph_bar(lv_layer_t *l, float p); /* the lower page's bar over the picture, as visible as that page */
+int lvu_morph_words(float p); /* the opacity of what the page says */
+int lvu_morph_nav(float p, int want); /* the navbar's opacity: gone early on the way back */
+unsigned lvu_morph_bar(unsigned target, float p); /* the status bar on the way to the page's colour; 0 as at rest */
 void lvu_put_under(lv_layer_t *l, const unsigned *under, int fx, int fy, int fside);
 void lvu_put_under_rect(lv_layer_t *l, const unsigned *under, int fx, int fy, int fw, int fh);
-/* The glass rail of Search's chips and every segmented control: LVU_RAIL_H high, the selected part's pill LVU_RAIL_PAD inside. */
+/* A head's pills, SG_PILL_H high: the ground of a pair (glass: over a picture), and the word with its glyph (g; NULL none,
+ * room: its place is kept), both in the middle; tint: the glyph in ink too. Returns the x of the glyph's place. */
+void lvu_put_pair_fill(lv_layer_t *l, int x, int y, int w, int lit, int glass);
+int lvu_put_pill_word(lv_layer_t *l, const char *word, const lv_image_dsc_t *g, int room, int x, int y, int w,
+                      unsigned ink, int tint);
+/* A pressed row, and the line under a row; over: on a picture or a cover's colour. */
+void lvu_put_press(lv_layer_t *l, int x, int y, int w, int h, int over);
+void lvu_put_hair(lv_layer_t *l, int x, int y, int w, int over);
+/* The glass rail of Search's chips and every segmented control:LVU_RAIL_H high, the selected part's pill LVU_RAIL_PAD inside. */
 #define LVU_RAIL_H 30
 #define LVU_RAIL_PAD 3
 void lvu_put_rail(lv_layer_t *l, int x, int y, int w);
@@ -149,6 +171,7 @@ int lvu_edge_release(lvu_edge *e, unsigned now, int released); /* 1 to pop */
  * and draws the content `off` px up. */
 typedef struct {
     int view, end; /* the px in view, the furthest offset */
+    int across; /* it goes sideways: the finger's x is passed on */
     int off; /* where it stands; below 0 and above end while it gives */
     float pos, v; /* the same, and the speed in px a ms */
     int down, drag, coast, caught,
@@ -184,6 +207,7 @@ void amb_drop(void);
 void amb_bg_give(const unsigned *px, int side);
 int amb_bg_draw(lv_layer_t *l);
 int amb_bg_draw_opa(lv_layer_t *l, int opa);
+unsigned amb_bg_at(int x, int y); /* its colour there, on the screen */
 int amb_bg_ready(void);
 unsigned amb_bg_top(void);
 const unsigned *amb_bg_bar(void);
@@ -248,6 +272,25 @@ int inf_moving(void), inf_at_top(void);
 typedef void (*lvc_cust_draw_fn)(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it);
 typedef int (*lvc_cust_touch_fn)(int kind, int rx, int ry, int w, int h, const lvc_item *it, int *out_sub);
 void lvc_register_custom(int custom_kind, lvc_cust_draw_fn draw, lvc_cust_touch_fn touch);
+unsigned lvc_card_rgb(int lit); /* a card's surface, or a pressed row's */
+int lvc_over_photo(void); /* the page stands on its blurred photo (lvc_model.photo) */
+void lvc_put_qr(lv_layer_t *l, int cx, int cy, const unsigned char *bits, int n, int box); /* modules in box px */
+void lvc_put_wrapped(lv_layer_t *l, const char *text, int x, int y, int w, unsigned px, int line_h, unsigned colour,
+                     lv_text_align_t align, int max_lines);
+int lvc_tiles_step(unsigned dt); /* patch/lvgl/lvcard_tiles.c */
+int lvc_tiles_moving(void);
+/* Picture sub of a card of them: x on the screen, y in the card; card: it lies on a tile, not on the page. 0: none. */
+int lvc_tiles_box(const lvc_item *it, int sub, int *x, int *y, int *side, int *card);
+int lvc_morphing(void); /* the artist's photo is on its way: the page draws it */
+void lvc_tabs_reset(void); /* patch/lvgl/lvcard_tabs.c */
+void lvc_tabs_draw(lv_layer_t *l, const lvc_tabs *t);
+/* A contact's event; 0: not the bar's. LVC_TABS_HIT + k: tab k was tapped. */
+#define LVC_TABS_HIT 2
+int lvc_tabs_touch(int kind, int x, int y, const lvc_tabs *t);
+int lvc_tabs_step(unsigned dt, const lvc_tabs *t, int off, int end); /* 1: draw again */
+int lvc_tabs_moving(void);
+void lvc_tabs_box(const lvc_tabs *t, int *x, int *y, int *w, int *h); /* on the screen; w 0: it has left */
+int lvc_tabs_reach(lv_area_t *a); /* a box to draw again takes the whole bar in when it touches it: it is blurred */
 void lvc_peq_reset(void);
 int lvc_peq_step(unsigned dt);
 int lvc_peq_moving(void);

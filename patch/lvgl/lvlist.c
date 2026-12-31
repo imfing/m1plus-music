@@ -14,6 +14,11 @@
 #define SEG_PILL_H 32
 #define SEG_X 16
 #define SEG_W 288
+#define LINK_H 48 /* the row in the head (lvl_model.link), */
+#define LINK_GAP 8 /* the room under it */
+#define LINK_X 10
+#define LINK_W 300
+#define LINK_R 14
 #define VIEW_Y ((lst.m->head == LVL_ART ? 0 : LVU_NAV_H) + top_bar_h()) /* the view's top on the screen */
 #define VIEW_H (LVU_H - VIEW_Y)
 #define PRESS_MS 70 /* a pressed row lights up after this, so a drag does not flash */
@@ -68,15 +73,11 @@
 #define BAR_W 60
 #define CHECK_X (LVU_W - 16 - SG_MARK) /* a row's mark at its end */
 #define SCROLL_EDGE 40 /* a lifted row nearer the top or the bar than this runs the list on */
-#define MORPH_SPRING 0.028f /* ~200 ms crisp hero cover morph spring */
 #define RM_SPRING 0.03f /* row deletion slide-out and gap-close spring, identical to lvque.c SHIFT_W */
-#define MORPH_SOLID 0.55f
-#define MORPH_TEXT_FROM 0.35f
-#define MORPH_RISE 28
 #define BEAT_MS 80 /* animated playing-row equalizer bars (~12.5 FPS ambient partial redraw) */
 
-/* What a contact began on, below the items: a pill is HIT_PILL - its number; the heading's word; the head's picture and name; a segment is HIT_SEG - i. */
-enum { HIT_NONE = -1, HIT_PILL = -2, HIT_ACT = -9, HIT_COVER = -10, HIT_NAME = -11, HIT_SEG = -12 };
+/* What a contact began on, below the items: a pill is HIT_PILL - its number; the heading's word; the head's picture and name; a segment is HIT_SEG - i; the head's row. */
+enum { HIT_NONE = -1, HIT_PILL = -2, HIT_ACT = -9, HIT_COVER = -10, HIT_NAME = -11, HIT_SEG = -12, HIT_LINK = -16 };
 
 typedef struct {
     int item; /* + 1, 0 none */
@@ -188,6 +189,9 @@ static int has_seg(void) {
     return (lst.m->head == LVL_TITLE || lst.m->head == LVL_COMPACT) && lst.m->seg[0] && lst.m->seg[1];
 }
 static int seg_y(void) { return (lst.m->head == LVL_COMPACT ? 6 : SG_TITLE_H) + (lst.under ? lst.under : 0) + 2; }
+static int has_link(void) { return lst.m->head == LVL_TITLE && lst.m->link; }
+static int link_h(void) { return has_link() ? LINK_H + LINK_GAP : 0; }
+static int link_y(void) { return SG_TITLE_H + lst.under + (has_seg() ? SEG_H : 0); }
 static int sections(void) { return lst.nsec ? lst.nsec : 1; }
 static int sec_first(int s) { return lst.nsec ? (int)lst.start[s] : 0; }
 static int sec_end(int s) { return s + 1 < lst.nsec ? (int)lst.start[s + 1] : lst.count; }
@@ -203,8 +207,6 @@ static int morph_active(void) { return lst.morph.on && lst.morph.p < 1.0f; }
 static int has_pblur(void) {
     return (has_bg() || (has_tint() && !lst.m->tint_fade) || lst.m->head == LVL_ART) && !lst.m->kb;
 }
-static int mix_i(int a, int b, float t) { return a + (int)((float)(b - a) * t + (b > a ? 0.5f : -0.5f)); }
-static float clamp01(float x) { return LV_CLAMP(0.0f, x, 1.0f); }
 static void put_tint(lv_layer_t *l, int h, int opa) {
     lv_draw_rect_dsc_t d;
     int ramp = LV_MIN(h, AH_TINT_ROWS);
@@ -320,6 +322,7 @@ static void on_hero_draw(lv_event_t *e) {
     y = mix_i(lst.morph.y, ty, lst.morph.p);
     lvu_image_dsc(&lst.pic, tside, tside, lst.m->pic, 1);
     if (opa > 0 && y + side > 0) lvu_put_cover(l, &lst.pic, x, y, side, opa);
+    if (!lst.morph.local) lvu_put_morph_bar(l, lst.morph.p);
 }
 static void put_bg_clip(lv_layer_t *l, int x, int y, int w, int h) {
     lv_area_t was = l->_clip_area, a = {x, y, x + w - 1, y + h - 1};
@@ -336,18 +339,7 @@ unsigned lvl_bar(void) {
                       : has_tint()                           ? lst.m->bg_top
                       : lst.m->head == LVL_ART && lst.m->art ? lst.m->art->ground
                                                              : 0;
-    if (morph_active() && lst.morph.p < MORPH_SOLID) {
-        int k;
-        unsigned base;
-        if (!target) return 0;
-        k = (int)(clamp01(lst.morph.p / MORPH_SOLID) * 256.0f);
-        if (k <= 0) return 0;
-        base = lvu_pal.bg;
-        return (((base >> 16 & 255u) * (unsigned)(256 - k) + (target >> 16 & 255u) * (unsigned)k) >> 8) << 16 |
-               (((base >> 8 & 255u) * (unsigned)(256 - k) + (target >> 8 & 255u) * (unsigned)k) >> 8) << 8 |
-               (((base & 255u) * (unsigned)(256 - k) + (target & 255u) * (unsigned)k) >> 8);
-    }
-    return target;
+    return morph_active() && lst.morph.p < MORPH_SOLID ? lvu_morph_bar(target, lst.morph.p) : target;
 }
 const unsigned *lvl_bar_px(void) {
     if (morph_active() && lst.morph.p < MORPH_SOLID) return NULL;
@@ -377,6 +369,11 @@ static int pitch_of(int s) {
            : grid_rows(s)                                ? LIST_ROW_H
                                                          : lst.pitch;
 }
+/* A page that opens with its title in the navbar: how far it stands scrolled then, also while its list is short or
+ * still empty. Its pills keep FOLD_GAP from the navbar there. */
+#define FOLD_GAP 10
+static int folded(void) { return lst.m->folded ? SG_TITLE_H : 0; }
+static int fold_gap(void) { return folded() ? FOLD_GAP : 0; }
 static unsigned line_px(void) { return lst.m->line_px ? (unsigned)lst.m->line_px : 15; } /* of the head's grey line */
 
 /* The pills' y in the content, and where the head ends. */
@@ -388,7 +385,7 @@ static int pill_y(void) {
     return h == LVL_COVER    ? PH_PILL_Y + lst.tall + (lst.desc_lines ? 0 : lst.under)
            : h == LVL_CIRCLE ? AL_HEAD_PILL_Y
            : h == LVL_NAME   ? AL_HEAD_PILL_Y - PH_SHIFT
-                             : SG_PILL_Y;
+                             : SG_PILL_Y + fold_gap() + lst.under + (has_seg() ? SEG_H : 0) + link_h();
 }
 static int ep_top(void) { return lst.m->ep_cover ? PH_COVER_Y + PH_COVER : 0; } /* what the cover moves down */
 static int head_end(void) {
@@ -411,10 +408,10 @@ static int head_end(void) {
     if (h == LVL_CIRCLE || h == LVL_NAME)
         return (h == LVL_NAME ? AL_HEAD_END - PH_SHIFT : AL_HEAD_END) - (lst.m->pill[0] ? 0 : SG_PILL_H + AL_PILL_GAP) -
                (!in_rows() && lst.m->cols == 2 ? GRID_ROW_GAP - LIST_ART_Y : 0);
-    return (lst.m->pill[0]     ? SG_TOP
+    return (lst.m->pill[0]     ? SG_TOP + fold_gap()
             : lst.m->plain_top ? lst.m->plain_top
                                : SG_TITLE_H) +
-           lst.under + (has_seg() ? SEG_H : 0);
+           lst.under + (has_seg() ? SEG_H : 0) + link_h();
 }
 static int collapse_at(void) {
     int h = lst.m->head;
@@ -571,7 +568,7 @@ static void lay_out(void) {
     if (m->count || lst.notes) y += m->air;
     if (m->select) y += SG_BAR_H;
     lst.content = y;
-    lst.s.view = VIEW_H, lst.s.end = LV_MAX(y + (m->kb ? lvkb_bar_h() : 0) - VIEW_H, 0);
+    lst.s.view = VIEW_H, lst.s.end = LV_MAX(y + (m->kb ? lvkb_bar_h() : 0) - VIEW_H, folded());
     lv_memzero(lst.text, sizeof lst.text);
     lst.zoom_item = lst.zoom = lst.bend = 0;
     lv_memzero(lst.ready, sizeof lst.ready);
@@ -664,6 +661,10 @@ static int pill_hit(int x, int y) {
         int sy = y + lst.s.off - seg_y();
         if (sy >= -4 && sy < SEG_PILL_H + 4 && x >= SEG_X && x < SEG_X + SEG_W)
             return HIT_SEG - (x >= SEG_X + SEG_W / 2 ? 1 : 0);
+    }
+    if (has_link()) {
+        int ly = y + lst.s.off - link_y();
+        if (ly >= 0 && ly < LINK_H && x >= LINK_X && x < LINK_X + LINK_W) return HIT_LINK;
     }
     py = y + lst.s.off - pill_y();
     if (py >= 0 && py < SG_PILL_H) {
@@ -993,19 +994,10 @@ static void put_row_data(lv_layer_t *l, int a, const text_t *t, int ox, int y, c
     const lv_image_dsc_t *g;
     int dx = sel_dx(), mark = a >= 0 && lst.slide && m->mark ? m->mark(a) : -1, plain = (t->flags & LVL_ROW_PLAIN) != 0;
     int tx = (plain ? SG_HDR_X : text_x()) + ox + dx, two = m->shape != LVL_NAMES && !plain;
-    int end = rail_w() - ox, dark_tint = (has_bg() || has_tint()) && !lvu_host.light;
-    int lt = tinted_light();
+    int end = rail_w() - ox, over = has_bg() || has_tint() || m->head == LVL_ART;
     int scaled = !in_rows(); /* (a grid's cover, in a row of it) */
     int ty = two && !(m->centre && !*t->sub) ? y + LIST_TITLE_Y : y + (h - 1 - LIST_TITLE_H) / 2;
-    if (a >= 0 && lst.lit && lst.pressed == a)
-        lvu_put_fill(l, ox, y, LVU_W, h,
-                     lt                                               ? 0x000000
-                     : (has_bg() || has_tint() || m->head == LVL_ART) ? 0xFFFFFF
-                                                                      : lvu_pal.press,
-                     lt                                               ? 22
-                     : (has_bg() || has_tint() || m->head == LVL_ART) ? DP_PRESS >> 24
-                                                                      : 255,
-                     0);
+    if (a >= 0 && lst.lit && lst.pressed == a) lvu_put_press(l, ox, y, LVU_W, h, over);
     if (mark >= 0 && m->select) {
         if (mark && (m->select == 1 || m->bar[0].up))
             lvu_put_fill(l, 0, y, LVU_W, h - 1, lvu_pal.text, LIST_SEL_FILL >> 24, 0);
@@ -1089,9 +1081,7 @@ static void put_row_data(lv_layer_t *l, int a, const text_t *t, int ox, int y, c
         else
             put_mark(l, m->mark(a), CHECK_X + ox, y + (h - 1 - SG_MARK) / 2, 255);
     }
-    lvu_put_fill(l, tx, y + h - 1, LIST_HAIR_END - end - tx, 1,
-                 lt ? 0x000000 : (dark_tint || m->head == LVL_ART ? 0xFFFFFF : lvu_pal.hair),
-                 lt ? 24 : (dark_tint || m->head == LVL_ART ? DP_HAIR >> 24 : 255), 0);
+    lvu_put_hair(l, tx, y + h - 1, LIST_HAIR_END - end - tx, over);
 }
 
 /* What a moved row uncovers: the action's picture and word, dim until a release would run it. */
@@ -1266,47 +1256,30 @@ static unsigned solid_fill(int lit) {
 static unsigned solid_ink(void) { return lvu_host.light ? 0xFFFFFF : 0x141414; }
 
 static void put_pill(lv_layer_t *l, int i, int y) {
-    int lit = lst.lit && lst.pressed == HIT_PILL - i, x, w, tw, px = 18;
+    int lit = lst.lit && lst.pressed == HIT_PILL - i, x, w;
     unsigned ink;
     int one = lst.m->pill_icon != NULL, disc = lst.m->head == LVL_COVER && !one, light = one && lst.m->pill_light;
-    int has_g = !one || *lst.m->pill_icon != 0 || (!i && lst.m->pill_ring != 0),
-        gw = has_g ? SG_PILL_GLYPH + SG_PILL_GAP : 0;
-    const char *word = lst.m->pill[i];
+    int ring = !i && lst.m->pill_ring != 0, has_g = !one || *lst.m->pill_icon != 0 || ring;
     const lv_image_dsc_t *g;
     pill_at(i, &x, &w);
     if (disc) { /* the album page's: a picture each */
         g = lvu_pic_of(i ? (lit ? "ah_shuffle_down" : "ah_shuffle") : lit ? "ah_pill_down" : "ah_pill");
         if (g) lvu_put_image(l, g, x + (w - (int)g->header.w) / 2, y + (SG_PILL_H - (int)g->header.h) / 2, 256, 255);
         if (i) return;
-    } else if (has_bg())
-        lvu_put_fill(l, x, y, w, SG_PILL_H, 0xFFFFFF, lvu_host.light ? (lit ? 180 : 230) : (lit ? 96 : 64), SG_PILL_R);
+    } else if (has_bg() || (!light && !one))
+        lvu_put_pair_fill(l, x, y, w, lit, has_bg());
     else
         lvu_put_fill(l, x, y, w, SG_PILL_H,
-                     light  ? solid_fill(lit)
-                     : !one ? (lit ? lvu_pal.pair_down : lvu_pal.pair)
-                     : lit  ? lvu_pal.pill_down
-                            : lvu_pal.surface,
+                     light ? solid_fill(lit)
+                     : lit ? lvu_pal.pill_down
+                           : lvu_pal.surface,
                      255, SG_PILL_R);
     ink = disc || light ? solid_ink() : lvu_pal.text;
-    tw = lvu_text_w(word, 18);
-    if (tw > w - (SG_PILL_H - SG_PILL_GLYPH) / 2 - gw) px = SG_PILL_PX_SMALL;
-    if (px != 18) tw = lvu_text_w(word, (unsigned)px);
-    x += LV_MAX((w - gw - tw) / 2, 8);
-    if (!i && lst.m->pill_ring) {
+    g = has_g && !ring ? lvu_pic_of(one ? lst.m->pill_icon : disc ? "ah_play" : i ? "sg_shuffle" : "sg_play") : NULL;
+    x = lvu_put_pill_word(l, lst.m->pill[i], g, has_g, x, y, w, ink, light);
+    if (ring)
         put_ring(l, x + SG_PILL_GLYPH / 2, y + SG_PILL_H / 2, 7, lst.m->pill_ring,
                  disc || light ? ink : lvu_accent(ink), 255);
-    } else {
-        g = has_g ? lvu_pic_of(one ? lst.m->pill_icon : disc ? "ah_play" : i ? "sg_shuffle" : "sg_play") : NULL;
-        if (g) {
-            int gx = x + (SG_PILL_GLYPH - (int)g->header.w) / 2, gy = y + (SG_PILL_H - (int)g->header.h) / 2;
-            if (light)
-                lvu_put_glyph(l, g, gx, gy, ink);
-            else
-                lvu_put_image(l, g, gx, gy, 256, 255);
-        }
-    }
-    lvu_put_text(l, word, x + gw, y + 1, tw + 4, SG_PILL_H, (unsigned)px, ink, LV_TEXT_ALIGN_LEFT,
-                 1); /* (capitals sit high in the line) */
 }
 
 /* LVL_ART's head. Pulled down past the top, the picture grows into the gap. */
@@ -1379,6 +1352,23 @@ static void put_episode_head(lv_layer_t *l, int oy) {
     }
     if (lst.chev) lvu_put_image(l, lst.chev, PD_CHEV_X, y + (PD_SHOW_H - (int)lst.chev->header.h) / 2, 256, 255);
     if (m->pill[0]) put_pill(l, 0, oy + lst.ep_pill_y);
+}
+
+static void put_link(lv_layer_t *l, int y) {
+    const lvl_model *m = lst.m;
+    const lv_image_dsc_t *g = m->link_icon ? lvu_pic_of(m->link_icon) : NULL;
+    int end = LIST_CHEV_X - 6, vw = m->link_val ? lvu_text_w(m->link_val, 16) + 2 : 0, tx = LINK_X + 40;
+    char fit[96];
+    lvu_put_fill(l, LINK_X, y, LINK_W, LINK_H, lst.lit && lst.pressed == HIT_LINK ? lvu_pal.press : lvu_pal.surface,
+                 255, LINK_R);
+    if (g)
+        lvu_put_image(l, g, LINK_X + 21 - (int)g->header.w / 2, y + (LINK_H - (int)g->header.h) / 2, 256, 255);
+    else
+        lvu_put_spinner(l, LINK_X + 21, y + LINK_H / 2, 7, lvu_host.now_ms(), 255);
+    lvu_fit(fit, sizeof fit, m->link, 18, end - vw - 8 - tx);
+    lvu_put_text(l, fit, tx, y, end - vw - 8 - tx, LINK_H, 18, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
+    if (vw) lvu_put_text(l, m->link_val, end - vw, y, vw, LINK_H, 16, lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
+    if (lst.chev) lvu_put_image(l, lst.chev, LIST_CHEV_X, y + (LINK_H - (int)lst.chev->header.h) / 2, 256, 255);
 }
 
 static void put_head(lv_layer_t *l, int oy) {
@@ -1457,6 +1447,7 @@ static void put_head(lv_layer_t *l, int oy) {
                oy + PH_NAME_Y + lst.tall + PH_NAME_H / 2, 255);
     }
     for (i = 0; i < 2 && m->pill[i]; ++i) put_pill(l, i, oy + pill_y());
+    if (has_link()) put_link(l, oy + link_y());
     if (has_seg()) {
         int sy = oy + seg_y(), at = m->seg_at ? 1 : 0;
         lvu_put_seg(l, SEG_X, sy, SEG_W, SEG_PILL_H, m->seg, 2, at);
@@ -1640,9 +1631,11 @@ static void on_view_draw(lv_event_t *e) {
         return;
     }
     if (morph_active()) {
-        float a = clamp01((lst.morph.p - MORPH_TEXT_FROM) / (1.0f - MORPH_TEXT_FROM));
-        if (a <= 0) return;
-        lvu_alpha = (int)(a * 255);
+        lvu_alpha = lvu_morph_words(lst.morph.p);
+        if (lvu_alpha <= 0) {
+            lvu_alpha = 255;
+            return;
+        }
         rise = (int)((1.0f - clamp01(lst.morph.p)) * MORPH_RISE);
     } else if (lst.shape_opa > 0 && lst.shape_opa < 255) {
         lvu_alpha = lst.shape_opa;
@@ -1705,9 +1698,9 @@ static void on_view_draw(lv_event_t *e) {
         fd.bg_grad.stops[0].frac = 0, fd.bg_grad.stops[1].frac = 255;
         fd.bg_grad.stops[0].opa = (lv_opa_t)top_opa, fd.bg_grad.stops[1].opa = 0;
         lv_draw_rect(l, &fd, &fa);
-    } else if (!has_bg() && !has_tint() && lst.m->head != LVL_ART && !morph_active() && lst.s.off > 0 &&
+    } else if (!has_bg() && !has_tint() && lst.m->head != LVL_ART && !morph_active() && lst.s.off > folded() &&
                pinned(&y) < 0) {
-        lvu_put_top_fade(l, VIEW_Y, 20, lvu_pal.bg, lst.s.off, 255);
+        lvu_put_top_fade(l, VIEW_Y, 20, lvu_pal.bg, lst.s.off - folded(), 255);
     }
     lvu_alpha = 255;
 }
@@ -2132,7 +2125,9 @@ static void on_view(lv_event_t *e) {
             lvu_ask(lst.m->act_ask, 0);
         else if (hit >= 0) {
             if (row_ask(hit, p) == lst.row_ask) lvu_ask(lst.row_ask, hit);
-        } else if (hit <= HIT_SEG)
+        } else if (hit == HIT_LINK)
+            lvu_ask(lst.m->link_ask, 0);
+        else if (hit <= HIT_SEG)
             lvu_ask(LVL_SEG, HIT_SEG - hit);
         else if (hit <= HIT_COVER)
             lvu_ask(LVL_HEAD, HIT_COVER - hit);
@@ -2146,12 +2141,10 @@ static void sync_kb_pad(void);
 
 static void morph_sync(void) {
     int act = morph_active();
-    int na = act ? (int)(clamp01(lst.morph.want ? lst.morph.p / MORPH_SOLID
-                                                : (lst.morph.p - MORPH_TEXT_FROM) / (1.0f - MORPH_TEXT_FROM)) *
-                         255)
-                 : 255;
+    int na = act ? lvu_morph_nav(lst.morph.p, lst.morph.want) : 255;
     if (lst.navbox) lv_obj_set_style_opa(lst.navbox, (lv_opa_t)na, 0), lv_obj_set_hidden(lst.navbox, na == 0);
     if (lst.collapsed && lst.small) set_opa(lst.small, na);
+    if (lst.none) set_opa(lst.none, act ? lvu_morph_words(lst.morph.p) : 255);
     if (lst.hero) lv_obj_set_hidden(lst.hero, !act);
     if (lst.bg) lv_obj_set_hidden(lst.bg, !has_bg() && !has_tint() && !act);
     if (lst.pblur) lv_obj_set_hidden(lst.pblur, !(has_pblur() && lst.s.off > 0 && !act));
@@ -2176,16 +2169,8 @@ static void list_step(void) {
     lvd_step();
     if (dt > 64) dt = 64; /* (the screen was off, or another window was in front) */
     if (lst.morph.on && (lst.morph.p != (float)lst.morph.want || lst.morph.v != 0)) {
-        unsigned go;
         if (!lst.morph.rolling) lst.morph.behind = 1000.0f / 60 - (float)dt;
-        lst.morph.rolling = 1;
-        for (go = lvu_paced(&lst.morph.behind, dt); go; --go) {
-            lst.morph.v -=
-                MORPH_SPRING * MORPH_SPRING * (lst.morph.p - (float)lst.morph.want) + 2 * MORPH_SPRING * lst.morph.v;
-            lst.morph.p += lst.morph.v;
-        }
-        if (LV_ABS(lst.morph.p - (float)lst.morph.want) < 0.004f)
-            lst.morph.p = (float)lst.morph.want, lst.morph.v = 0, lst.morph.rolling = 0;
+        lst.morph.rolling = !lvu_morph_spring(&lst.morph.p, &lst.morph.v, &lst.morph.behind, lst.morph.want, dt);
         morph_sync();
         if (!lst.morph.want && lst.morph.p <= 0) {
             int ask = lst.morph.local ? lst.morph.back_ask : LVU_BACK;
@@ -2213,7 +2198,7 @@ static void list_step(void) {
     }
     if (now - lst.spin_at >= LVU_SPIN_STEP) {
         int full = (lst.m->spin && !lst.m->count) || (lst.m->line_icon && !lv_strcmp(lst.m->line_icon, "@spin")) ||
-                   lst.spin_ring;
+                   (has_link() && !lst.m->link_icon) || lst.spin_ring;
         if (full || lst.pending) {
             lst.spin_at = now;
             if (full)
@@ -2955,7 +2940,7 @@ void lvl_changed(int keep) {
     int old_off = lst.s.off, old_cell_h = lst.cell_h, old_per = lst.per, old_hdr = lst.hdr, old_shape = lst.last_shape;
     int kept = keep && lst.s.off > 0 && lst.s.off >= lst.head_h && lst.count;
     int a = kept ? line_at(lst.s.off + hdr_h()) : 0, x, y = 0, same_geom;
-    int rm_pend = lst.rm.pend;
+    int rm_pend = lst.rm.pend, none = !lst.count;
     if (rm_pend) lst.rm.pend = 0;
     lv_anim_delete(&lst.zoom, NULL);
     lv_anim_delete(&lst.bend, NULL);
@@ -2999,7 +2984,7 @@ void lvl_changed(int keep) {
     }
     lst.s.moved_at = lvu_host.now_ms(); /* (the scroll bar shows) */
     lst.s.down = lst.s.drag = 0;
-    go_to(same_geom || kept ? y : 0);
+    go_to(same_geom || kept ? y : none ? LV_MIN(old_off, folded()) : 0);
     lv_obj_invalidate(lst.view);
 }
 

@@ -27,6 +27,11 @@ int pv_cover_aspect(const char *src, const char *dst, unsigned size);
  * picture this takes, too large, an error): nothing is left at dst. Worker thread only. */
 int pv_square(const char *src, const char *dst, unsigned size);
 
+/* A server's cover just written to path, data its n bytes: a greyscale one is written again in colour, at most size
+ * square. Stock's loader (bitmap_init_from_rgba) takes three or four channels only, so the page would keep the
+ * placeholder. On a failure the file stays as it is. Worker thread only, before the file gets the name pages look for. */
+void pv_colour(const char *path, const void *data, unsigned n, unsigned size);
+
 /* The JPEG at src into dst: fitted inside PV_SIZE x PV_SIZE, aspect kept, never upscaled, written as a baseline JPEG. libjpeg's own 1/2, 1/4 or 1/8 scaling does the first reduction while it
  * decodes, one row at a time, and an area average the rest, so a 3000 x 3000 picture needs a few hundred kB, not the 27 MB its bitmap would. Returns 1; on any failure (not a baseline or
  * progressive JPEG, too large, a decode error, a write error) 0, and dst is not left behind. For the refresh worker thread: demo's libjpeg and libc only, no stock function, no widget. */

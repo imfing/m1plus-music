@@ -20,6 +20,7 @@
 #include "pcjson.h"
 #include "pcnet.h"
 #include "sbapi.h"
+#include "libsrc.h"
 #include "artistphoto.h"
 #include "lvlists.h"
 #include "lvonlineart.h"
@@ -856,7 +857,7 @@ static int lvoa_fill_track(void) {
     const char *path, *slash, *dot;
     unsigned n = 0, k;
     if (!rec) return 0;
-    if (sba_rec_track(I(rec, REC_ID))[0]) return 0;
+    if (ls_rec_server(rec)) return 0;
     path = cc_str(rec, REC_PATH);
     if (!*path) return 0;
     while (path[n] && n + 5 < LVOA_PATH) ++n;

@@ -1,6 +1,6 @@
 /* The LVGL on-screen iOS QWERTY / AZERTY / Pinyin keyboard (docs/modules/lvgl.md).
  *
- * Geometry matches patch/keyboard.h and tools/pod_keyboard.py (iPhone OS 1 proportions on 320 px width):
+ * Geometry matches tools/pod_keyboard.py (iPhone OS 1 proportions on 320 px width):
  *   pad      180 px high at the screen's foot, sliding smoothly on show/hide
  *   keys     26 char keys + shift/sym, delete, 123/ABC, optional language key, space, action key; gap touches resolve to
  *            the nearest key

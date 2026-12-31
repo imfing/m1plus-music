@@ -87,7 +87,7 @@ anything other than the listed values.
 | `pulldown-tiles` | Control Center | [pulldown](pulldown.md#tiles-hide-show-and-reorder) |
 | `radio-recent` | Recent stations | `.m3u` of up to 10, newest first ([radio](radio.md)) |
 | `radio-view` | Radio view | `1` grid; else list |
-| `recently-added-view`, `genre-view`, `hi-res-view` | Recently Added / Genre / Hi-Res view | five characters, such as `1g210` ([songs](songs.md#albums-and-songs)) |
+| `recently-added-view`, `genre-view`, `hi-res-view`, `tidal-downloads-view` | Recently Added / Genre / Hi-Res / TIDAL Downloads view | five characters, such as `1g210` ([songs](songs.md#albums-and-songs)) |
 | `scrobbling` | Scrobbling | `1` on; else off; read once by the first poll ([scrobble](scrobble.md)) |
 | `scrobble-auto` | Auto Upload | `1` on; else off; read once by the first status bar tick |
 | `search-history` | Recent searches | up to 5 UTF-8 lines, newest first; malformed = none ([search](search.md)) |

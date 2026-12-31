@@ -16,6 +16,10 @@
 #include "favset.h"
 #include "grid.h"
 #include "libsrc.h"
+#include "albums.h"
+#include "sbsrc.h"
+#include "tdsrc.h"
+#include "lvtd.h"
 #include "nextalbum.h"
 #include "pins.h"
 #include "rowmenu.h"
@@ -141,11 +145,20 @@ static void lvt_meta(void) {
         year = I(lvt_rec(i), REC_YEAR);
         if (year < 1000 || year > 2999) year = 0;
     }
+    if (!year && lvt.s.src == &lib_td && lvt.row) { /* a TIDAL track list may carry no dates: the album record's */
+        year = I(deque_at(lvt.row, 0), REC_YEAR);
+        if (year < 1000 || year > 2999) year = 0;
+    }
     lvt.meta[0] = 0;
     if (lvt.s.src && !lvt.m.count) return;
     m1_fmt(count, sizeof count, TR(lvt.m.count == 1 ? "%d track" : "%d tracks"), lvt.m.count);
     if (year) o = (unsigned)snprintf(lvt.meta, sizeof lvt.meta, "%d \302\267 ", year);
-    snprintf(lvt.meta + o, sizeof lvt.meta - o, "%s", count);
+    o += (unsigned)snprintf(lvt.meta + o, sizeof lvt.meta - o, "%s", count);
+    if (lvt.s.src == &lib_td) {
+        int hires = lvt.row && tds_album_hires(deque_at(lvt.row, 0));
+        for (i = 0; !hires && i < lvt.m.count; ++i) hires = tds_track_hires(lvt_rec(i));
+        if (hires && o < sizeof lvt.meta) snprintf(lvt.meta + o, sizeof lvt.meta - o, " \302\267 MAX");
+    }
 }
 
 static void lvt_job_end(void) {
@@ -175,7 +188,7 @@ static int lvt_read(int fresh) {
         if (!list && lvt.s.src->state) st = lvt.s.src->state(lvt.s.src, LS_SONGS, scope);
         n = list ? deque_size(list) : 0;
         lvt.m.spin = st == LS_ST_LOADING;
-        lvt.m.empty = TR(ls_empty_key(st, "No songs"));
+        lvt.m.empty = TR(ls_empty_key(st, ls_song_key(lvt.s.src, "No songs")));
         lvt_meta();
         if (!n || n > 0x7fff) return 0; /* (the header stays, with the spinner or why) */
     } else {
@@ -421,7 +434,14 @@ static void lvt_show(const rowmenu_row_t *rows, int n, int popup) {
     }
     if (popup)
         lvm_card(c, k, LVM_ROW);
-    else
+    else if (k > 8) {
+        int split = k / 2, best = 99;
+        for (i = 3; i < k - 1; ++i)
+            if (c[i].hair && (i > k / 2 ? i - k / 2 : k / 2 - i) < best)
+                split = i, best = i > k / 2 ? i - k / 2 : k / 2 - i;
+        c[split].hair = 0;
+        lvm_sheet_pages(c, split, c + split, k - split, LVM_ROW);
+    } else
         lvm_sheet(c, k, LVM_ROW);
 }
 
@@ -443,6 +463,14 @@ static void lvt_menus(void *win) {
 rowmenu_t *lvt_sheet(void *win) {
     lvt_menus(win);
     return &lvt.rm;
+}
+
+static int lvt_has_artist(void) {
+    if (!lvt.on) return 0;
+    if (!lvt.s.src) return *lvt.artist != 0;
+    if (lvt.s.src == &lib_td) return lvt.row && tds_album_has_artist(deque_at(lvt.row, 0));
+    if (lvt.s.src == &lib_nd) return lvt.row && sbs_album_has_artist(deque_at(lvt.row, 0));
+    return 0;
 }
 
 const lvd_model *lvt_load(void *win, unsigned cls, void *row) {
@@ -468,10 +496,12 @@ const lvd_model *lvt_load(void *win, unsigned cls, void *row) {
     }
     if (src) {
         lvt.s.src = src, lvt.s.which = LS_SONGS;
+        lvt.s.dls = src == &lib_td && tds_is_dl_album(deque_at(lvt.row, 0));
         lvt.cls = CLASS_ALBUM_TRACKS; /* (what Now Playing is opened with; a source ignores it) */
         snprintf(lvt.title, sizeof lvt.title, "%s", cc_str(deque_at(lvt.row, 0), REC_ALBUM));
         snprintf(lvt.artist, sizeof lvt.artist, "%s", cc_str(deque_at(lvt.row, 0), REC_ARTIST));
         na_page_open(lvt.key);
+        if (src == &lib_td) tds_on_open(LS_SONGS, deque_at(lvt.row, 0));
         lvt_read(0);
     } else {
         n = loadAlbumdetailList((int)cls, row); /* (from here on the list `row` is in may be gone) */
@@ -491,6 +521,7 @@ const lvd_model *lvt_load(void *win, unsigned cls, void *row) {
     lvt.m.title = lvt.title, lvt.m.artist = lvt.artist, lvt.m.meta = lvt.meta, lvt.m.play = TR("Play");
     lvt.m.cover = lvt.cover;
     lvt.m.swipe = lvt.s.src ? 2 : 3;
+    lvt.m.no_more = lvt.s.src && !(lvt.s.src->caps & (LS_CAP_DOWNLOAD | LS_CAP_FAV_ITEM)) && !lvt_has_artist();
     lvt.m.sw_next = TR("Play Next"), lvt.m.sw_fav = TR("Favorite"), lvt.m.sw_unfav = TR("Undo Favorite");
     if (!lvt_picture() && !lvt.s.src) lvt.need_cover = 1, lvt_cover_job();
     lvt.next = time_now_ms() + LVT_REST_MS, lvt.lengths = 1;
@@ -561,7 +592,10 @@ const unsigned *lvt_cover(void) { return lvt.on && lvt.m.have ? lvt.cover : (con
 int lvt_start(int at, int how, void (*open)(void *queue, int idx, int cls)) {
     int r;
     if (!lvt.on || !lvt.m.count || !lvt_fresh()) return -1;
-    if (lvt.s.src) return lsrc_play(&lvt.s, lvt.cls, lvt.list, at, how, open);
+    if (lvt.s.src) {
+        if (lvt.s.src == &lib_td && lvt.row) tds_recent_next(TD_REC_ALBUM, deque_at(lvt.row, 0));
+        return lsrc_play(&lvt.s, lvt.cls, lvt.list, at, how, open);
+    }
     memcpy((void *)CLASSINFO, lvt.ci, CLASSINFO_SIZE);
     na_arm();
     r = so_play(lvt.cls, lvt.list, at, how, open);
@@ -604,14 +638,66 @@ static void lvt_select(void) {
     }
 }
 
+static void lvt_goto_artist(void) {
+    if (lvt.s.src) {
+        const lib_src_t *src = lvt.s.src;
+        void *rec = lvt.row ? deque_at(lvt.row, 0) : (void *)0;
+        void *d = src == &lib_td ? tds_album_artist(rec) : src == &lib_nd ? sbs_album_artist(rec) : (void *)0;
+        if (!d) {
+            pod_toast(TR("Not found"));
+            return;
+        }
+        albums_open_src(src, deque_at(d, 0));
+        deque_destroy(d);
+        return;
+    }
+    if (*lvt.artist) {
+        char name[sizeof lvt.artist];
+        memcpy(name, lvt.artist, sizeof name);
+        if (!pm_goto_names((const char *)0, name, 1)) pod_toast(TR("Not found"));
+    }
+}
+
 static void lvt_more_act(int row, int act) {
     int r;
     (void)row;
-    if (!lvt.on || !lvt.m.count) return;
-    if (lvt.s.src) { /* Download Album */
-        lvt.s.src->act(lvt.s.src, lvt.list, LS_ACT_DOWNLOAD_ALL);
+    if (!lvt.on) return;
+    if (act == RMA_ARTIST) {
+        lvt_goto_artist();
         return;
     }
+    if (lvt.s.src) {
+        if (act == RMA_INFO && lvt.s.src == &lib_td && lvt.row) {
+            void *rec = deque_at(lvt.row, 0);
+            const char *id = lvt.s.src->rec_id(lvt.s.src, rec), *m = cc_str(rec, REC_META);
+            char cov[TD_COVER];
+            unsigned i = 0;
+            cov[0] = 0;
+            if ((m[0] == 'a' || m[0] == 'D') && m[1] == '\t') {
+                const char *p = m + 2;
+                while (*p && *p != '\t' && i + 1 < sizeof cov) cov[i++] = *p++;
+                cov[i] = 0;
+            }
+            lvtd_info_open(1, id, lvt.title, lvt.artist, cov);
+            return;
+        }
+        if (act == RMA_FAV) {
+            void *rec = deque_at(lvt.row, 0);
+            ls_row_t x;
+            memset(&x, 0, sizeof x);
+            if (lvt.s.src->row) lvt.s.src->row(lvt.s.src, rec, &x);
+            ls_favorite(lvt.s.src, rec, x.fav > 0);
+            return;
+        }
+        if (act == RMA_DELETE_DL && lvt.s.src == &lib_td && lvt.row) {
+            void *rec = deque_at(lvt.row, 0);
+            if (lvt.s.src->act(lvt.s.src, rec, LS_ACT_DELETE_DL) == 0 && tds_is_dl_album(rec)) lvh_back();
+            return;
+        }
+        if (lvt.m.count) lvt.s.src->act(lvt.s.src, lvt.list, LS_ACT_DOWNLOAD_ALL);
+        return;
+    }
+    if (!lvt.m.count) return;
     if (act == RMA_SELECT) {
         lvt_select();
         return;
@@ -633,13 +719,28 @@ static void lvt_more_act(int row, int act) {
 
 static void lvt_more(void) {
     int pinned = *lvt.pname && pins_has_album(lvt.pname), n = 0;
-    rowmenu_row_t rows[RM_POPUP_ROWS + 2];
+    rowmenu_row_t rows[RM_ROWS + 3];
     if (lvt.s.src) {
-        rows[n++] = (rowmenu_row_t){"Download Album", "pod_ic_vsdownload", RMA_SELECT};
-        if (lvt.m.count) rowmenu_open_rows(&lvt.pop, 0, rows, n, lvt_more_act);
+        int td_dl_alb = lvt.s.src == &lib_td && lvt.row && tds_is_dl_album(deque_at(lvt.row, 0));
+        if (lvt_has_artist()) rows[n++] = (rowmenu_row_t){"Go to Artist", "pod_ic_vsartist", RMA_ARTIST};
+        if (td_dl_alb && lvt.m.count)
+            rows[n++] = (rowmenu_row_t){"Remove Download", "pod_ic_sh_trash", RMA_DELETE_DL};
+        else if ((lvt.s.src->caps & LS_CAP_DOWNLOAD) && lvt.m.count)
+            rows[n++] = (rowmenu_row_t){"Download Album", "pod_ic_vsdownload", RMA_SELECT};
+        if (lvt.s.src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", "rm_ic_info", RMA_INFO};
+        if (lvt.s.src->caps & LS_CAP_FAV_ITEM) {
+            ls_row_t x;
+            memset(&x, 0, sizeof x);
+            if (lvt.s.src->row) lvt.s.src->row(lvt.s.src, deque_at(lvt.row, 0), &x);
+            if (x.fav >= 0)
+                rows[n++] = (rowmenu_row_t){x.fav ? "Undo Favorite" : "Favorite",
+                                            x.fav ? "pod_ic_sh_unfav" : "pod_ic_sh_fav", RMA_FAV};
+        }
+        if (n) rowmenu_open_rows(&lvt.pop, 0, rows, n, lvt_more_act);
         return;
     }
     rows[n++] = (rowmenu_row_t){"Select", "pod_ic_vsselect", RMA_SELECT};
+    if (*lvt.artist) rows[n++] = (rowmenu_row_t){"Go to Artist", "pod_ic_vsartist", RMA_ARTIST};
     rows[n++] = (rowmenu_row_t)RM_GROUP;
     if (*lvt.pname)
         rows[n++] =
@@ -664,7 +765,9 @@ void lvt_act(int what, int arg) {
     else if (what == LVD_PLAYER) {
         if (!lvp_now(lvt.win, -1)) m1_open_now_playing();
     } else if (what == LVD_MENU && arg >= 0 && arg < lvt.m.count && lvt_fresh()) {
+        lvt.rm.no_album = 1;
         rowmenu_open_src(&lvt.rm, arg, lvt_rec(arg), lvt_add_one, lvt.s.src);
+        lvt.rm.no_album = 0;
     } else if (what == LVD_SWIPE_R && !lvt.s.src && arg >= 0 && arg < lvt.m.count && lvt_fresh()) {
         rowmenu_song_next(lvt_rec(arg));
     } else if (what == LVD_SWIPE_L && arg >= 0 && arg < lvt.m.count && lvt_fresh()) {
@@ -698,6 +801,7 @@ static int lvo_begin(void *win) {
 }
 
 static int lvo_work(void) {
+    int did;
     if (lvo.gone) {
         lvo.gone = 0;
         lvh_back();
@@ -707,7 +811,9 @@ static int lvo_work(void) {
         lvt_worker_poll();
         return lvp_work();
     }
-    return lvt_work();
+    did = lvt_work();
+    lvo.gone = lvt.s.dls && !lvt.m.count; /* (the last download of the album was removed) */
+    return did;
 }
 
 static void lvo_front(void) {

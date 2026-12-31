@@ -15,6 +15,12 @@ int ly_lead(const char *s);
  * timed pieces into w: t0 is -1 for text before the first tag, t1 is -1 for a last one without an end. Their number. */
 int ly_words(const char *raw, char *out, int cap, lvn_word *w, int max);
 int ly_plain_lines(int n, int (*time)(int i));
+typedef struct {
+    int ms;
+    const char *text;
+} ly_row;
+/* The lines of LRC or plain text (*plain: a line a second), cut in place, at most max. Their number. */
+int ly_lrc_rows(char *text, ly_row *row, int max, int *plain);
 void ly_metrics(int size, int *font, int *pitch, int *gap);
 int ly_split(const char *s, unsigned char *bk, int (*span)(void *ctx, const char *s, int n), void *ctx);
 void ly_join(const char *s, const unsigned char *bk, int rows, char *out);

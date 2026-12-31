@@ -12,6 +12,7 @@
 #define CURLOPT_POSTFIELDS \
     10015 /* the body of a POST (not copied: it must live until the request is over); makes the request a POST */
 #define CURLOPT_POSTFIELDSIZE 60 /* its length, a long */
+#define CURLOPT_CUSTOMREQUEST 10036 /* custom HTTP method (e.g. "DELETE", "POST") */
 #define CURLOPT_ERRORBUFFER 10010
 #define CURLOPT_WRITEFUNCTION 20011
 #define CURLOPT_HEADERFUNCTION 20079

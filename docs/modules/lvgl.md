@@ -2,7 +2,8 @@
 
 **Sources:** `patch/lvhost.c`, `patch/lvhost.h` (stock side), `patch/lvpage.h` (shared),
 `patch/lvgl/lvcore.c`, `patch/lvgl/lvcore.h` (LVGL side), `patch/lvgl/lv_conf.h`, `patch/lvgl/lvrt.c`,
-`tools/lvgl.py`; cards `patch/lvgl/lvcard.c`, `patch/lvgl/lvcard_extra.c`, `patch/lvgl/lvpeq_draw.c`.
+`tools/lvgl.py`; cards `patch/lvgl/lvcard.c`, `patch/lvgl/lvcard_extra.c`,
+`patch/lvgl/lvcard_tiles.c`, `patch/lvgl/lvcard_tabs.c`, `patch/lvgl/lvpeq_draw.c`.
 
 The mod's own pages, drawn by [LVGL](https://github.com/lvgl/lvgl) v9.6.1 (MIT, Copyright (c) LVGL Kft) inside
 one AWTK window (`m1plus_lvgl`; Home in its own). When LVGL cannot open, a page with a stock
@@ -109,6 +110,10 @@ Lists, touch, scrolling, select mode, menus and the server lists: [LVGL lists](l
   labels move by `lvpix_model.oy`, the page's own drawing waits, and where the finger lifts decides. Covered or dark, a held
   page goes back at once, and one on its way out leaves when it is in front again
   with no dialog over it: `navigator_back` would close the dialog and leave the page without its timer.
+- A page can come out of a picture of the one below instead of sliding: `lvh_morph_arm` before the open, `lvh_morph_clear`
+  after it, for an open that failed or was no LVGL page. A page without a head picture slides as ever. The frame of the page
+  below is a still, so the caller says what is left under the picture and which bar lies over it (`lvu_morph`;
+  `lvc_cell_box` for a card page's pictures). On Back the last frame must show that still until the window goes.
 - `lvu_ask` queues actions in order until one leaves the page. Close with `lvh_back` to avoid flashing the page below.
 
 ## Frames
@@ -141,6 +146,10 @@ can update without interrupting a press. Step buttons require release on the sam
   (`lvcovlist_open`).
 - **Edit & Online Art (`patch/lvedit.c`, `patch/lvonlineart.c`)**: Main Menu/Extras/Sections/Control Center editors,
   Folder Picker (`lvlupick_open`) and Cover/Lyrics/Artist Photo search (`lvonlineart_open*`).
+- **TIDAL (`patch/lvtdhome.c`, `patch/lvtdartist.c`, `patch/lvtdauth.c`, `patch/lvgl/lvcard_tiles.c`)**: status line, cover shelf, tiles, chips, sign-in
+  hero. The bar that switches the home's views (`lvc_model.tabs`, `patch/lvgl/lvcard_tabs.c`) is the glass of Home's
+  mini player (`lvu_put_bar_glass`), only as wide as its words need; beside it the page takes the touch. It leaves on the way down and is back on the way up. The shelf is an `lvu_scroll` with `across` set, so it moves as the lists do. An artist's page
+  has its photo blurred behind it (`lvc_model.photo`); another photo needs another buffer or a new page.
 - **Wi-Fi, Bluetooth, Subsonic & EQ (`patch/lvwifi.c`, `patch/lvbt.c`, `patch/lvndsrv.c`, `patch/lvpeq.c`,
   `patch/lvgl/lvpeq_draw.c`)**: single-window suites with scan spinners, `lvkb` forms, live PEQ curve
   (`LVC_CUST_PEQGRAPH`), band faders (`LVC_CUST_FADERS`) and AutoEq.

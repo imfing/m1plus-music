@@ -15,6 +15,7 @@
 #include "covercache.h"
 #include "sbnet.h"
 #include "sbapi.h"
+#include "pccover.h"
 #include "fnv.h"
 
 #define SBA_SLOTS SBA_QMAX
@@ -1092,7 +1093,12 @@ static int sba_run_cover(sba_wk_t *w, const char *cover) {
     if (w->sink->used > SBA_COVER_MAX || !sba_png_or_jpeg((const unsigned char *)w->sink->data, w->sink->used))
         return SBA_PARSE;
     if ((code = sba_stop(w)) != 0) return code;
-    if (!m1_save(path, 0644, w->sink->data, w->sink->used)) return SBA_STORAGE;
+    if (!m1_save(tmp, 0644, w->sink->data, w->sink->used)) return SBA_STORAGE;
+    pv_colour(tmp, w->sink->data, w->sink->used, SBA_COVER_PX);
+    if (rename(tmp, path)) {
+        unlink(tmp);
+        return SBA_STORAGE;
+    }
     sba_cbump();
     return SBA_OK;
 }

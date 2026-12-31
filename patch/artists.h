@@ -9,6 +9,7 @@ int artists_open(int home); /* 0 Artists, HOME_GENRE, HOME_COMPOSER; 0 once up, 
 void *artists_find(const char *name);
 int artists_open_src(
     const lib_src_t *src); /* the Artists page fed by src->list(LS_ARTISTS); NULL or &lib_stock = artists_open(0) */
+int artists_open_src_in(const lib_src_t *src, void *scope, const char *title);
 
 /* What its LVGL form (patch/lvartists.c) shares with it; cls: CLASS_ARTISTS, CLASS_GENRES or CLASS_COMPOSERS. */
 void *artists_rows(unsigned cls, int *split); /* the library's rows, the caller's deque; split: one row per name */

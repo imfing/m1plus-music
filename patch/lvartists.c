@@ -39,10 +39,14 @@ static struct {
     lvs_t art;
     int off; /* where the list stood as another LVGL page came over this one */
     lsrc_t s; /* a server's artists: rows is our own copy */
+    void *scope; /* optional scoped artist list (e.g. TIDAL Similar Artists) */
+    char title[128];
 } lva __attribute__((section(".scratch")));
 
 static unsigned lva_want __attribute__((section(".scratch"))); /* the class the page to be opened lists */
 static const lib_src_t *lva_want_src __attribute__((section(".scratch")));
+static void *lva_want_scope __attribute__((section(".scratch")));
+static const char *lva_want_title __attribute__((section(".scratch")));
 
 static void *lva_rec(int item) { return deque_at(lva.rows, lva.order ? lva.order[item] : (unsigned)item); }
 
@@ -80,6 +84,10 @@ static void lva_placeholder(unsigned *dst) {
 static int lva_album_artists(void) { return !lva.s.src && *(volatile int *)ARTIST_TYPE == 1; }
 
 static void lva_title(void) {
+    if (lva.title[0]) {
+        lva.m.title = lva.title;
+        return;
+    }
     lva.m.title = TR(lva.cls == CLASS_GENRES      ? "Genres"
                      : lva.cls == CLASS_COMPOSERS ? "Composers"
                      : lva_album_artists()        ? "Album Artists"
@@ -87,11 +95,11 @@ static void lva_title(void) {
 }
 
 static void *lva_src_list(void) {
-    void *list;
+    void *list, *scope = lva.scope ? deque_at(lva.scope, 0) : (void *)0;
     int st = LS_ST_READY;
     lsrc_mark(&lva.s);
-    list = lva.s.src->list(lva.s.src, LS_ARTISTS, (void *)0);
-    if (!list && lva.s.src->state) st = lva.s.src->state(lva.s.src, LS_ARTISTS, (void *)0);
+    list = lva.s.src->list(lva.s.src, LS_ARTISTS, scope);
+    if (!list && lva.s.src->state) st = lva.s.src->state(lva.s.src, LS_ARTISTS, scope);
     lva.m.spin = st == LS_ST_LOADING;
     lva.m.empty = TR(ls_empty_key(st, "No artists"));
     return list;
@@ -100,14 +108,14 @@ static void *lva_src_list(void) {
 /* The list, with its order and sections. rows: a server's, read already. */
 static void lva_read(void *rows) {
     static unsigned char every[SG_RAIL_ITEMS + 7] __attribute__((section(".scratch"))); /* a letter is its own entry */
-    int i, tags = lva.cls == CLASS_ARTISTS && !lva.s.src;
+    int i, tags = lva.cls == CLASS_ARTISTS && !lva.s.src, feed = lva.scope && ls_is_feed(deque_at(lva.scope, 0));
     if (lva.rows) deque_destroy(lva.rows);
     free(lva.order);
     lva.rows = lva.s.src ? rows : artists_rows(lva.cls, &lva.split);
     lva.count = lva.rows ? deque_size(lva.rows) : 0;
-    lva.order = artists_order(lva.rows, lva.count, lva.cls, lva.rev, tags);
+    lva.order = feed ? (unsigned *)0 : artists_order(lva.rows, lva.count, lva.cls, lva.rev, tags);
     lva.az.count = (int)lva.count, lva.az.nsec = 0;
-    if (lva.count) artists_sections(&lva.az, lva.rows, lva.order, lva.count, lva.rev, tags);
+    if (lva.count && !feed) artists_sections(&lva.az, lva.rows, lva.order, lva.count, lva.rev, tags);
     for (i = 0; i < SG_RAIL_ITEMS + 7; ++i) every[i] = (unsigned char)i;
     lva.m.count = lva.art.count = (int)lva.count;
     lva.m.nsec = lva.az.nsec, lva.m.start = lva.az.sec_start, lva.m.hdr = lva.az.hdr_h;
@@ -310,6 +318,7 @@ static void lva_end(void) {
     if (lva.rows) deque_destroy(lva.rows);
     if (lva.held) deque_destroy(lva.held);
     if (lva.played) deque_destroy(lva.played);
+    if (lva.scope) deque_destroy(lva.scope);
     free(lva.order);
     memset(&lva, 0, sizeof lva);
 }
@@ -318,31 +327,38 @@ static int lva_begin(void *win) {
     static const lvu_nav nav[3] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
                                    {NAV_VIEW_X, NAV_VIEW_W, LVL_MORE, "pod_nav_more", "pod_nav_more_down"},
                                    {260, 60, LVL_PLAYER, "ah_nav_play", "ah_nav_play_down"}};
+    static const lvu_nav nav_plain[2] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
+                                         {260, 60, LVL_PLAYER, "ah_nav_play", "ah_nav_play_down"}};
+    int feed = 0;
     memset(&lva, 0, sizeof lva);
     lva.win = lva.art.win = win;
     lva.cls = lva_want;
     lva.s.src = lva_want_src, lva.s.which = LS_ARTISTS;
+    if (lva_want_scope) lva.scope = so_row_deque(lva_want_scope);
+    if (lva_want_title && lva_want_title[0]) snprintf(lva.title, sizeof lva.title, "%s", lva_want_title);
+    feed = lva.scope && ls_is_feed(deque_at(lva.scope, 0));
     lva.rev = set_read(artists_sort_file(lva.cls), '0') == 'a';
     lva.epoch = ap_epoch();
     lva.m.shape = LVL_NAMES, lva.m.cols = 1, lva.m.side = lva.cls == CLASS_ARTISTS ? AP_ROW_D : 0;
     lva.m.heading = lva_heading, lva.m.rail_text = lva_rail_text;
     lva.m.cover = lva_cover, lva.m.item = lva_item;
     lva.m.empty = TR("Update Library first"), lva.m.foot = "";
-    if (lva.cls == CLASS_ARTISTS && (ls_caps(lva.s.src) & LS_CAP_SEARCH))
+    if (!feed && lva.cls == CLASS_ARTISTS && (ls_caps(lva.s.src) & LS_CAP_SEARCH))
         lva.m.search = TR("Search"), lva.m.search_id = LVA_SEARCH;
     lva.m.tail = LVL_CHEVRON;
-    lva.m.nav = nav, lva.m.nnav = 3, lva.m.title_end = NAV_VIEW_X;
+    lva.m.nav = feed ? nav_plain : nav, lva.m.nnav = feed ? 2 : 3, lva.m.title_end = feed ? 260 : NAV_VIEW_X;
     az_prefs(&lva.az);
     if (lva.m.side) { /* Genres and Composers have no pictures */
         lva.art.make = lva_photo, lva.art.blank = lva_placeholder, lva.art.nobuild = 1;
         if (!lvs_alloc(&lva.art, LVA_TILES, AP_ROW_D, AP_ROW_D / 2, 1)) return -1;
     }
     lva_read(lva.s.src ? lva_src_list() : (void *)0);
-    lvl_give(&lva.m, 0);
+    lva.m.folded = feed;
+    lvl_give(&lva.m, feed ? SG_TITLE_H : 0);
     return 0;
 }
 
-static int lva_open(const lib_src_t *src, unsigned cls) {
+static int lva_open(const lib_src_t *src, unsigned cls, void *scope, const char *title) {
     static const lvh_page page = {
         .name = "LVGL Artists",
         .view = &lvl_view,
@@ -360,14 +376,23 @@ static int lva_open(const lib_src_t *src, unsigned cls) {
         .size = sizeof lva,
         .player = 1,
     };
-    lva_want = cls, lva_want_src = src;
-    return lvh_open(&page);
+    int r;
+    lva_want = cls, lva_want_src = src, lva_want_scope = scope, lva_want_title = title;
+    r = lvh_open(&page);
+    lva_want_scope = (void *)0, lva_want_title = (const char *)0;
+    return r;
 }
 
 int lvartists_open(int home) {
-    return lva_open((const lib_src_t *)0, home == HOME_GENRE      ? CLASS_GENRES
-                                          : home == HOME_COMPOSER ? CLASS_COMPOSERS
-                                                                  : CLASS_ARTISTS);
+    return lva_open((const lib_src_t *)0,
+                    home == HOME_GENRE      ? CLASS_GENRES
+                    : home == HOME_COMPOSER ? CLASS_COMPOSERS
+                                            : CLASS_ARTISTS,
+                    (void *)0, (const char *)0);
 }
 
-int lvartists_open_src(const lib_src_t *src) { return lva_open(src, CLASS_ARTISTS); }
+int lvartists_open_src(const lib_src_t *src) { return lva_open(src, CLASS_ARTISTS, (void *)0, (const char *)0); }
+
+int lvartists_open_src_in(const lib_src_t *src, void *scope, const char *title) {
+    return lva_open(src, CLASS_ARTISTS, scope, title);
+}

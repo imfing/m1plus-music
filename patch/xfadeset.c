@@ -16,8 +16,10 @@
 #include "common.h"
 #include "xfade.h"
 #include "i18n.h"
+#include "tdapi.h"
 
 #define S(p, off) (*(const char **)((const char *)(p) + (off)))
+#define XF_STOCK_LEFT_S 6 /* stock's own preload opens under this many seconds before the end (0x5d8aa8, 0x5d8ba8) */
 #define XF_CHECK_MS \
     500 /* the preload window is looked at this far apart while a track plays (the idle pass runs far more often) */
 
@@ -162,9 +164,15 @@ static int path_excluded(const char *p) {
     if (!p || !*p) return 1;
     if (has_prefix(p, "http://") || has_prefix(p, "https://")) return 1;
     if (has_prefix(p, "/mnt/mmc/podcasts/") || has_prefix(p, "/mnt/mmc/audiobooks/")) return 1;
+    if (td_is_path(p)) return 1; /* (rec_excluded looks closer) */
     dot = strrchr(p, '.');
     if (dot && (ci_eq(dot, ".dsf") || ci_eq(dot, ".dff") || ci_eq(dot, ".iso"))) return 1;
     return 0;
+}
+
+/* A TIDAL track counts as music when it plays from its file on the card, and is a stream else. */
+static int rec_excluded(void *rec, int playing) {
+    return !td_joinable(rec, playing) && path_excluded(S(rec, REC_PATH));
 }
 
 /* Next queue index matching stock's 0x5d2a9c rules: mode 0 (List) -> pos + 1 if < size; mode 3 (Repeat All) -> wraps
@@ -183,7 +191,7 @@ static int transition_music(void *cur, void *nxt) {
     /* CUE track inside a single file: keep gapless. */
     if (I(cur, REC_CUE_END) > 0 || I(cur, REC_CUE_START) > 0 || I(nxt, REC_CUE_START) > 0 || I(nxt, REC_CUE_END) > 0)
         return 0;
-    return !path_excluded(S(cur, REC_PATH)) && !path_excluded(S(nxt, REC_PATH));
+    return !rec_excluded(cur, 1) && !rec_excluded(nxt, 0);
 }
 
 /* Effective crossfade seconds for the transition cur -> nxt (transition_music), or 0 when this join should stay
@@ -215,47 +223,89 @@ static void clear_play_time(void) {
     pthread_mutex_unlock((void *)MCL_TIME_MUTEX);
 }
 
+/* Stock's preload of nxt, the next record. It sends the record's path as it is and takes the join for granted, but the
+ * player cannot open td://<id>: it gets the track's file on the card. Without one the state is stock's own for a track it
+ * does not preload (-1, as for DSD), so the track starts through mclStartPlayer when this one ends. */
+static void preload(void *nxt) {
+    char file[160];
+    const char *own;
+    int r = td_local_path(nxt, file, sizeof file);
+    if (!r) {
+        *(volatile int *)MCL_PRELOAD = -1;
+        return;
+    }
+    own = S(nxt, REC_PATH);
+    if (r > 0) S(nxt, REC_PATH) = file;
+    mcl_gapless_preload();
+    S(nxt, REC_PATH) = own;
+}
+
+/* Just before stock's own preload into a TIDAL track, on the pass that would open it: ours takes its place. */
+static void preload_tidal(void) {
+    int cur = 0, total = 0, pt, pos, i;
+    void *q, *nxt;
+    if (!td_active() || !*(volatile unsigned char *)MCL_GAPLESS || *(volatile int *)MCL_PRELOAD != 0 ||
+        !*(volatile unsigned char *)HCI_RUNNING)
+        return;
+    if (!mclGetPlayTime(&cur, &total) || total <= 0 || total - cur > XF_STOCK_LEFT_S) return;
+    pt = mclGetPlayType();
+    if (pt == 2 || pt == 0xf0 || pt == 0xf1) return;
+    q = *(void **)PLAY_QUEUE;
+    pos = mclGetPlayPos();
+    i = q ? next_index(q, pos, mclGetPlayMode()) : -1;
+    nxt = i >= 0 ? deque_at(q, (unsigned)i) : (void *)0;
+    if (nxt && td_is_path(S(nxt, REC_PATH)) && !home_off()) preload(nxt);
+}
+
+/* The playing track ended (running == 0) with a preload open (preload == 1). hciplayer swaps to the preloaded
+ * track on its own, so demo has to take mclNextSong(1)'s handoff, whatever the Gapless setting is and whether or
+ * not this file remembers opening the preload: with Gapless off stock would call mclStartPlayer, which mutes the
+ * DAC and sends set-songurl; a playing hciplayer only notes that for later and, with the output kept open, never
+ * reopens it, so nothing unmutes (playback goes on in silence until a pause). MCL_GAPLESS is raised across the
+ * call only. The play time is cleared first, in the cases where stock goes on to the handoff (clear_play_time). */
+static int hand_off(void) {
+    int r, pt = mclGetPlayType();
+    unsigned char saved_gap;
+    if (mclGetPlayStatus() != 1 && pt != 2 && pt != 0xf0 && pt != 0xf1) clear_play_time();
+    saved_gap = *(volatile unsigned char *)MCL_GAPLESS;
+    if (!saved_gap) *(volatile unsigned char *)MCL_GAPLESS = 1;
+    r = mclAutoChange();
+    if (!saved_gap) *(volatile unsigned char *)MCL_GAPLESS = 0;
+    /* Still open (stock did not hand off this pass), or opened again: the next pass comes here too. */
+    xf.forced_gapless = !saved_gap && *(volatile int *)MCL_PRELOAD == 1;
+    if (*(volatile int *)MCL_PRELOAD != 1) td_went_on();
+    return r;
+}
+
 /* Called from rd_auto_change (Hook 36) on every idle pass when Radio does not own the player.
  * Handles early preload (total - cur <= eff + 5), writes /tmp/m1plus-xfade, and bridges MCL_GAPLESS during
  * seamless handoff if the user had Gapless off. Always finishes by calling stock mclAutoChange(). */
 int xfade_auto_change(void) {
-    int sec, pos, mode, pt, cur_s = 0, total_s = 0, next_i, eff, preload, keep = 0;
+    int sec, pos, mode, pt, cur_s = 0, total_s = 0, next_i, eff, preload_st, keep = 0;
     unsigned char running, saved_gap;
     void *q;
     sec = xfade_seconds();
-    if (sec <= 0 && !xf.forced_gapless) return mclAutoChange(); /* Crossfade off: no file checks on the idle pass */
+    if (sec <= 0 && !xf.forced_gapless) { /* Crossfade off: no file checks on the idle pass */
+        if (td_active() && !*(volatile unsigned char *)HCI_RUNNING && *(volatile int *)MCL_PRELOAD == 1 && !home_off())
+            return hand_off();
+        preload_tidal();
+        return mclAutoChange();
+    }
     if (home_off()) return mclAutoChange();
     running = *(volatile unsigned char *)HCI_RUNNING;
-    preload = *(volatile int *)MCL_PRELOAD;
+    preload_st = *(volatile int *)MCL_PRELOAD;
     pos = mclGetPlayPos();
     if (pos != xf.last_pos) {
         xf.last_pos = pos;
-        if (preload == 0) xf.forced_gapless = 0;
+        if (preload_st == 0) xf.forced_gapless = 0;
     }
-    /* Case 1: Track A just ended (running == 0) with a preload open (preload == 1). hciplayer swaps to the preloaded
-     * track on its own, so demo has to take mclNextSong(1)'s handoff, whatever the Gapless setting is and whether or
-     * not this file remembers opening the preload: with Gapless off stock would call mclStartPlayer, which mutes the
-     * DAC and sends set-songurl; a playing hciplayer only notes that for later and, with the output kept open, never
-     * reopens it, so nothing unmutes (playback goes on in silence until a pause). MCL_GAPLESS is raised across the
-     * call only. The play time is cleared first, in the cases where stock goes on to the handoff (clear_play_time). */
-    if (!running && preload == 1) {
-        int r;
-        pt = mclGetPlayType();
-        if (mclGetPlayStatus() != 1 && pt != 2 && pt != 0xf0 && pt != 0xf1) clear_play_time();
-        saved_gap = *(volatile unsigned char *)MCL_GAPLESS;
-        if (!saved_gap) *(volatile unsigned char *)MCL_GAPLESS = 1;
-        r = mclAutoChange();
-        if (!saved_gap) *(volatile unsigned char *)MCL_GAPLESS = 0;
-        /* Still open (stock did not hand off this pass), or opened again: the next pass comes here too. */
-        xf.forced_gapless = !saved_gap && *(volatile int *)MCL_PRELOAD == 1;
-        return r;
-    }
-    /* Case 2: Playing a local track with Crossfade enabled and no preload sent yet (preload == 0). The play time (a locked copy of two words, which
+    if (!running && preload_st == 1) return hand_off();
+    /* Playing a local track with Crossfade enabled and no preload sent yet (preload == 0). The play time (a locked copy of two words, which
      * stock's mclAutoChange reads on every pass too) is read on every pass; the queue records are looked at XF_CHECK_MS apart while the track is
      * further from its end than the longest fade's window (sec + 5 s), and on every pass inside it or on another track. A seek into the last
      * seconds is so seen before stock's own preload (about 5 s before the end) opens without the fade's duration. Between two looks the last keep
      * stands. */
-    if (sec > 0 && running && preload == 0 && mclGetPlayStatus() == 2) {
+    if (sec > 0 && running && preload_st == 0 && mclGetPlayStatus() == 2) {
         unsigned now = (unsigned)time_now_ms();
         int timed = mclGetPlayTime(&cur_s, &total_s) && total_s >= 10 && cur_s >= 0 && cur_s < total_s;
         if (xf.check_pos != pos + 1 || now - xf.check_at >= XF_CHECK_MS || (timed && total_s - cur_s <= sec + 5)) {
@@ -274,7 +324,8 @@ int xfade_auto_change(void) {
                         xf_write_runtime(eff, 1);
                         saved_gap = *(volatile unsigned char *)MCL_GAPLESS;
                         if (!saved_gap) *(volatile unsigned char *)MCL_GAPLESS = 1;
-                        mcl_gapless_preload();
+                        preload(nxt);
+                        if (*(volatile int *)MCL_PRELOAD != 1) xf_write_runtime(0, 0); /* no join: nothing to fade */
                         if (!saved_gap) {
                             *(volatile unsigned char *)MCL_GAPLESS = 0;
                             if (*(volatile int *)MCL_PRELOAD == 1) xf.forced_gapless = 1;
@@ -288,7 +339,8 @@ int xfade_auto_change(void) {
     }
     /* No active preload: clear any stale runtime duration so short, excluded or same-album tracks never inherit one.
      * The record still says whether the coming join is between two music tracks (keep). */
-    if (preload == 0 && (running ? xf.last_rt != 0 || xf.last_keep != keep : xf.last_rt > 0 || xf.last_keep > 0))
+    if (preload_st == 0 && (running ? xf.last_rt != 0 || xf.last_keep != keep : xf.last_rt > 0 || xf.last_keep > 0))
         xf_write_runtime(0, keep);
+    preload_tidal();
     return mclAutoChange();
 }

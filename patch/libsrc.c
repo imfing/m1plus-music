@@ -12,6 +12,9 @@
 #include "songops.h"
 #include "libsrc.h"
 #include "sbapi.h"
+#include "sbsrc.h"
+#include "tdapi.h"
+#include "tdsrc.h"
 #include "palette.h"
 
 /* A stock list copied; NULL when empty or the copy failed. */
@@ -272,13 +275,45 @@ int ls_cover_due(ls_cpoll_t *p) {
     return 1;
 }
 
-int ls_rec_server(void *rec) { return rec && sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }
+const lib_src_t *ls_rec_source(void *rec) {
+    int rid;
+    if (!rec) return (const lib_src_t *)0;
+    if (td_is_path(cc_str(rec, REC_PATH))) return &lib_td;
+    rid = *(int *)((char *)rec + REC_ID);
+    if (tda_rec_track(rid)[0]) return &lib_td;
+    if (sba_rec_track(rid)[0]) return &lib_nd;
+    return (const lib_src_t *)0;
+}
+
+int ls_rec_server(void *rec) { return ls_rec_source(rec) != (const lib_src_t *)0; }
 
 int ls_rec_cover(void *rec, char *url, unsigned cap, int *server) {
-    *server = ls_rec_server(rec);
-    if (!*server) return -1;
+    const lib_src_t *src = ls_rec_source(rec);
+    *server = src != (const lib_src_t *)0;
+    if (!src) return -1;
     memcpy(url, "file://", 8);
+    if (src == &lib_td) return tda_rec_cover(rec, url + 7, cap - 7);
     return sba_rec_cover(rec, url + 7, cap - 7);
+}
+
+const char *ls_now_cover(void *rec) {
+    static char td_path[128] __attribute__((section(".scratch")));
+    if (!rec) return (const char *)0;
+    if (ls_rec_source(rec) == &lib_td)
+        return tda_rec_cover(rec, td_path, sizeof td_path) == 1 ? td_path : (const char *)0;
+    return sba_now_cover(rec);
+}
+
+const char *ls_song_key(const lib_src_t *src, const char *key) {
+    static const char *const word[][2] = {{"Song", "Track"},
+                                          {"Songs", "Tracks"},
+                                          {"No songs", "No tracks"},
+                                          {"%d song", "%d track"},
+                                          {"%d songs", "%d tracks"}};
+    unsigned k;
+    for (k = 0; src == &lib_td && k < sizeof word / sizeof *word; ++k)
+        if (!strcmp(key, word[k][0])) return word[k][1];
+    return key;
 }
 
 const char *ls_empty_key(int st, const char *empty) {

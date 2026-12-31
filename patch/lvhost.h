@@ -81,6 +81,7 @@ void lvh_seed(const unsigned *px); /* seed overlay lvh.bitmap before first paint
 void lvh_relight(void); /* refresh LVGL palette and cached theme images in place after a live theme change */
 void lvh_morph_arm(int x, int y,
                    int side); /* next direct lvh_open morphs cover from (x, y, side) if view supports it */
+void lvh_morph_arm_from(const lvu_morph *from); /* the same with all lvu_morph says of the page that is left */
 void lvh_morph_clear(void); /* cancel an unused morph arm after a failed or non-LVGL open */
 unsigned *lvh_snap(void); /* copy current LVGL frame into a newly allocated LVU_W x LVU_H buffer (caller frees) */
 void lvh_under_bar(unsigned *rgb, const unsigned **bar_px); /* underlying page's status bar rgb or 320x30 strip */

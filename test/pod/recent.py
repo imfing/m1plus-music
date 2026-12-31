@@ -303,6 +303,16 @@ def file_and_layout_tests(ctx):
     m = plain_machine()
     r = m.call(PSYMS['recent_note'], a0=m.record(album='A', artist='B', path='http://nd.example:4533/rest/stream.view?u=x&t=y&s=z', title='t', name='n'), count=3000000)
     expect(r == 0 and RECENT not in m.fs, 'a streamed server track is never recorded (its path holds the credentials)')
+    r = m.call(PSYMS['recent_note'], a0=m.record(album='Gentou', artist='Yorushika', path='td://771', title='Spring Thief', name='Spring Thief'), count=3000000)
+    expect(r == 0 and RECENT not in m.fs, 'a TIDAL track (td://) is never recorded in local Recently Played')
+    m = plain_machine()
+    m.fs[RECENT] = pod_recent.dump([
+        entry('Yorushika', 'Gentou', path='td://771'),
+        entry('Portishead', 'Dummy', path='/mnt/mmc/dummy/01.flac'),
+    ])
+    m.call(PSYMS['recent_note'], a0=m.record(album='Mezzanine', artist='Massive Attack', path='/mnt/mmc/mez/01.flac', title='t', name='n'), count=3000000)
+    got = [e[3] for e in pod_recent.parse(m.fs[RECENT])]
+    expect(got == ['Mezzanine', 'Dummy'], f'pre-existing td:// entries in RECENT_FILE are dropped on load ({got})')
     m = plain_machine(); m.card_mounted = False
     r = m.call(PSYMS['recent_note'], a0=m.record(album='A', artist='B', path='/p', title='t', name='n'), count=3000000)
     card_io = [c for c in m.calls if c[0] in ('open', 'write', 'rename', 'mkdir', 'fsync', 'unlink') and not {SCROBBLE_SET, HISTORY_SET} & set(c[1:2])]   # the scrobble poll's one read of its two flash settings is not the card

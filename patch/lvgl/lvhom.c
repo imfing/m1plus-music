@@ -20,7 +20,6 @@
 #define CARRY_PX 10 /* a held pin follows the finger from here on */
 #define EASE_MS 45 /* the pins move aside: what is left of the way after this is a third */
 #define FOLLOW_MS 18 /* the pin in the hand, the same */
-#define BLUR 10 /* px */
 #define BAR_SLOP 12
 #define BAR_UP 20 /* the pull up on the bar that opens Now Playing */
 #define BAR_SWIPE 56 /* the way across past which a release changes the track */
@@ -349,8 +348,7 @@ static void put_bar(lv_layer_t *l) {
     int gone = LV_MIN(LV_ABS(hom.bar_x) * 255 / MB_TEXT_W, 255);
     sa.x1 -= 16, sa.y1 -= 16, sa.x2 += 16, sa.y2 += 20;
     if (!lv_area_intersect(&in, &was, &sa)) return;
-    lvu_put_glass(l, MB_X, y, MB_W, MB_H, MB_R, lvu_host.light ? 218 : 188, lit == LVE_BAR, BLUR, 16, 4,
-                  lvu_host.light ? 28 : 64);
+    lvu_put_bar_glass(l, MB_X, y, MB_W, MB_H, lit == LVE_BAR);
     px = hom.out == LVE_BAR + 1 ? NULL : m->pic(LVE_BAR);
     if (px) lvu_put_image(l, art_of(px, MB_ART, MB_ART, 1), MB_X + MB_ART_X, y + MB_ART_Y, 256, 255);
     a.x1 = MB_X + MB_TEXT_X, a.x2 = MB_X + MB_PLAY_X - 1; /* only title/artist slide, behind cover and play button */

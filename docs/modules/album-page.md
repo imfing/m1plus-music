@@ -33,9 +33,10 @@ and Play; the tracks (number, title, favourite star, "..."); a footer with the t
   Their redraws do not count as motion (`LVU_AMBIENT`), so the host's timer still rests.
 - A track's "..." or a long press opens the [row menu](rowmenu.md): Pin Song, Add to Playlist, Favorite, Get
   Info | Play Next, Play After.
-- The navbar "..." card: **Select** | **Pin Album** / **Unpin Album** (an album with a title; [pins](pins.md)),
-  **Add to Playlist** (every track) | **Play Next**, **Play After**. A server's album has **Download Album**
-  alone, once its tracks are loaded.
+- The navbar "..." card: **Select**, **Go to Artist** (when the album has an artist) | **Pin Album** /
+  **Unpin Album** (an album with a title; [pins](pins.md)), **Add to Playlist** (every track) | **Play Next**,
+  **Play After**. A server's album has **Go to Artist** (when known), **Download Album** (once tracks are loaded,
+  for sources with downloads), and **Favorite** / **Undo Favorite** (for sources with item favorites).
 - Year is the first track year in 1000..2999. CUE titles use the file name.
 - Numbers are positions in the list (in the disc, for a multi-disc album), not track tags. Discs come from
   `REC_DISC` (`songtable.cd_num`): stock's TagLib packs the disc into the high half of `taglib_tag_track` at

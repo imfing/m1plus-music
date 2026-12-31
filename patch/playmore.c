@@ -9,6 +9,8 @@
 #include "sbapi.h"
 #include "libsrc.h"
 #include "sbsrc.h"
+#include "tdapi.h"
+#include "tdsrc.h"
 #include "albums.h"
 #include "coverflow.h"
 #include "entries.h"
@@ -42,11 +44,11 @@ static void pm_flag_hold(void *below, unsigned char prev) {
         *(unsigned char *)SONGER_FLAG = prev;
 }
 
-static int pm_src_open(void *d, int artist, void *below) {
+static int pm_src_open(const lib_src_t *src, void *d, int artist, void *below) {
     unsigned char prev = *(unsigned char *)SONGER_FLAG;
     int r;
     *(unsigned char *)SONGER_FLAG = pm_flag_set(prev);
-    r = artist ? albums_open_src(&lib_nd, deque_at(d, 0)) : album_open_src(&lib_nd, 0, deque_at(d, 0));
+    r = artist ? albums_open_src(src, deque_at(d, 0)) : album_open_src(src, 0, deque_at(d, 0));
     if (r != 0)
         *(unsigned char *)SONGER_FLAG = prev;
     else
@@ -54,15 +56,16 @@ static int pm_src_open(void *d, int artist, void *below) {
     return r;
 }
 
-static int pm_lookup_src(void *dlg, int artist) {
-    void *d = artist ? sbs_playing_artist() : sbs_playing_album();
+static int pm_lookup_src(void *dlg, int artist, const lib_src_t *src) {
+    void *d = src == &lib_td ? (artist ? tds_playing_artist() : tds_playing_album())
+                             : (artist ? sbs_playing_artist() : sbs_playing_album());
     if (!d) {
         pod_toast(TR("Not found"));
         return RET_STOP;
     }
     if (dlg) window_close(dlg);
     pm_close_albums();
-    pm_src_open(d, artist, window_manager_get_top_window(window_manager()));
+    pm_src_open(src, d, artist, window_manager_get_top_window(window_manager()));
     deque_destroy(d);
     return RET_STOP;
 }
@@ -83,7 +86,10 @@ static int pm_go_album(void *ctx) {
     const char *name;
     int row;
     if (!track) return RET_OK;
-    if (sbs_playing_ours()) return pm_lookup_src(ctx, 0);
+    {
+        const lib_src_t *src = ls_rec_source(track);
+        if (src) return pm_lookup_src(ctx, 0, src);
+    }
     name = cc_str(track, REC_ALBUM);
     row = cc_find_album(name);
     if (row < 0) return RET_OK;
@@ -112,7 +118,10 @@ static int pm_go_artist(void *ctx) {
     const char *name;
     int ret;
     if (!track) return RET_OK;
-    if (sbs_playing_ours()) return pm_lookup_src(ctx, 1);
+    {
+        const lib_src_t *src = ls_rec_source(track);
+        if (src) return pm_lookup_src(ctx, 1, src);
+    }
     name = cc_str(track, REC_ARTIST);
     if (!*name) return RET_OK;
     one = artists_find(name);

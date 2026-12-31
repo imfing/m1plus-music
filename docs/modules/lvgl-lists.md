@@ -110,7 +110,7 @@ The Albums, album, Artists, Songs and Playlists pages take the [library source](
 - Rows are `src->list`'s deque, which the page destroys. With none, `src->state` picks the spinner (`wf_spin0..7`)
   or the empty, failed or offline text.
 - The page's work callback looks at `gen` every `LS_GEN_MS`: the list is read again when `gen_rows` (or the
-  Downloaded list's `dl_rows`) moved and the page is at rest, else the rows are repainted.
+  Downloaded lists' and a downloaded album's `dl_rows`) moved and the page is at rest, else the rows are repainted.
 - `ls_cover_wait` schedules retries every `LS_COVER_MS` up to `LS_COVER_POLLS` per batch.
   Pending covers show a spinner until arrival or timeout. Playlists recheck one cached mosaic per
   idle tick and keep partial artwork until its keys change.

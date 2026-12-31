@@ -179,6 +179,27 @@ def probe_tests(ctx):
            f'remote downloaded track: local path and header fields filled from file ({d})')
 
 
+def tidal_tests(ctx):
+    """A TIDAL track is no file: its own cover, the figures of the chosen Streaming Quality, its length, and no Location."""
+    expect = ctx.expect
+    def track(hires, quality, cached=True):
+        m = machine('td://77', None, title='Nine', artist='The Artist', album='The Album')
+        m.setword(m.rec + 0x28, m.cstr(f't\t185\tab-cd\t5\t6\t{hires}'))  # REC_META
+        m.call(PSYMS['tda_quality_set'], a0=quality, count=4000000)
+        buf = m.alloc(128); m.wifi = 4
+        m.call(PSYMS['tda_cover_get'], a0=m.cstr('ab-cd'), a1=buf, a2=128, count=4000000)
+        path = m.read_cstr(buf)
+        if cached: m.present.add(path); m.fs[path] = b'jpg'
+        return m, 'file://' + path
+    for hires, q, want in ((0, 2, ('FLAC', '44.1 kHz', '16-bit', '')), (0, 3, ('FLAC', '44.1 kHz', '16-bit', '')), (1, 3, ('FLAC', '', '', '')),
+                           (1, 1, ('AAC', '', '', '320 kbps')), (0, 0, ('AAC', '', '', '96 kbps'))):
+        m, cover = track(hires, q)
+        ret, d = probe(m)
+        expect(ret == 0 and tuple(d[k] for k in ('fmt', 'rate', 'bits', 'br')) == want, f'quality {q}, hi-res {hires}: {want} ({d})')
+        expect(d['cover'] == cover and d['dur'] == '3:05' and d['path'] == '' and d['size'] == '', f'its cover and length, no Location ({d})')
+    expect(probe(track(0, 2, cached=False)[0])[1]['cover'] == cover, 'a cover still on its way is named, for the page to wait for')
+
+
 def entry_tests(ctx):
     """2. songinfo_open: NULL rec returns -1; valid rec delegates directly to lvsonginfo_open."""
     expect = ctx.expect
@@ -204,4 +225,4 @@ def entry_tests(ctx):
                f'songinfo_open delegates to lvsonginfo_open (rc={rc}, got={got:#x}, seen={seen})')
 
 
-SECTIONS = [probe_tests, entry_tests]
+SECTIONS = [probe_tests, tidal_tests, entry_tests]

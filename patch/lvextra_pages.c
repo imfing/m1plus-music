@@ -26,6 +26,8 @@
 #include "shot.h"
 #include "radio.h"
 #include "songinfo.h"
+#include "tdapi.h"
+#include "tdsrc.h"
 #include "lvhost.h"
 #include "lvextra_pages.h"
 #include "lvconfirm.h"
@@ -1401,25 +1403,29 @@ static struct {
 } lvtx __attribute__((section(".scratch")));
 
 /* Split arbitrary UTF-8 text into LVC_TEXT chunks (bounded lines & bytes per chunk so C_MAX_LINES never truncates).
- * When tail is set (e.g. Card Script Log opened at the bottom), keep the newest LVTX_MAX_CHUNKS chunks via a ring
- * instead of stopping after the oldest prefix. */
-static void lvtx_split(const char *src, int mono, int tail) {
+ * A log opened at the bottom keeps the newest chunks. When cont is non-NULL (and !tail), cont[i] is 1 when chunk i
+ * continues the preceding paragraph without a blank-line break. mono: 0 normal, 1 mono, 2 editorial body (15 px). */
+int lvtext_split_para(const char *src, int mono, int tail, char **out, const char **chunk, unsigned char *cont,
+                      int limit) {
+    char *buf;
+    int nchunks = 0;
     unsigned len, cap, o = 0;
     const char *p = src ? src : "";
     const char *ring[LVTX_MAX_CHUNKS];
-    int max_bytes = mono ? 240 : 280;
-    int max_lines = mono ? 8 : 6;
-    int total = 0, i, keep, first;
-    lvtx.nchunks = 0;
+    int max_bytes = mono == 2 ? 340 : mono ? 240 : 280;
+    int max_lines = mono == 2 ? 10 : mono ? 8 : 6;
+    int total = 0, i, keep, first, is_para = 1;
+    *out = (char *)0;
+    if (limit <= 0 || limit > LVTX_MAX_CHUNKS) return 0;
     len = (unsigned)strlen(p);
     cap = len * 2 + 16;
-    lvtx.buf = calloc(cap, 1);
-    if (!lvtx.buf) return;
+    *out = buf = calloc(cap, 1);
+    if (!buf) return 0;
 
-    while (*p && (tail || lvtx.nchunks < LVTX_MAX_CHUNKS)) {
+    while (*p && (tail || nchunks < limit)) {
         unsigned start, last_nl = 0, last_sp = 0;
         const char *last_nl_p = (const char *)0, *last_sp_p = (const char *)0;
-        int lines = 0;
+        int lines = 0, next_para = 0;
         /* Skip leading blank lines */
         while (*p == '\r' || *p == '\n') ++p;
         if (!*p) break;
@@ -1431,6 +1437,7 @@ static void lvtx_split(const char *src, int mono, int tail) {
             }
             if (*p == '\n') {
                 if (p[1] == '\n' || (p[1] == '\r' && p[2] == '\n')) {
+                    next_para = 1;
                     ++p;
                     break;
                 }
@@ -1441,13 +1448,13 @@ static void lvtx_split(const char *src, int mono, int tail) {
                 }
                 last_nl = o;
                 last_nl_p = p;
-                lvtx.buf[o++] = *p++;
+                buf[o++] = *p++;
                 continue;
             }
             if (*p == '\t') {
                 last_sp = o;
                 last_sp_p = p;
-                lvtx.buf[o++] = ' ';
+                buf[o++] = ' ';
                 ++p;
             } else {
                 unsigned char c = (unsigned char)*p;
@@ -1463,25 +1470,33 @@ static void lvtx_split(const char *src, int mono, int tail) {
                     break;
                 }
                 if (c == ' ') last_sp = o, last_sp_p = p;
-                while (clen-- > 0 && *p) lvtx.buf[o++] = *p++;
+                while (clen-- > 0 && *p) buf[o++] = *p++;
             }
         }
         /* Trim trailing spaces/newlines of chunk */
-        while (o > start && (lvtx.buf[o - 1] == ' ' || lvtx.buf[o - 1] == '\n')) --o;
-        lvtx.buf[o++] = 0;
-        if (lvtx.buf[start]) {
+        while (o > start && (buf[o - 1] == ' ' || buf[o - 1] == '\n')) --o;
+        buf[o++] = 0;
+        if (buf[start]) {
             if (tail)
-                ring[total++ % LVTX_MAX_CHUNKS] = &lvtx.buf[start];
-            else
-                lvtx.chunk[lvtx.nchunks++] = &lvtx.buf[start];
+                ring[total++ % limit] = &buf[start];
+            else {
+                if (cont) cont[nchunks] = (unsigned char)!is_para;
+                chunk[nchunks++] = &buf[start];
+            }
         }
+        is_para = next_para;
     }
     if (tail) {
-        keep = total < LVTX_MAX_CHUNKS ? total : LVTX_MAX_CHUNKS;
-        first = total > LVTX_MAX_CHUNKS ? total - LVTX_MAX_CHUNKS : 0;
-        for (i = 0; i < keep; ++i) lvtx.chunk[i] = ring[(first + i) % LVTX_MAX_CHUNKS];
-        lvtx.nchunks = keep;
+        keep = total < limit ? total : limit;
+        first = total > limit ? total - limit : 0;
+        for (i = 0; i < keep; ++i) chunk[i] = ring[(first + i) % limit];
+        nchunks = keep;
     }
+    return nchunks;
+}
+
+int lvtext_split(const char *src, int mono, int tail, char **out, const char **chunk, int limit) {
+    return lvtext_split_para(src, mono, tail, out, chunk, (unsigned char *)0, limit);
 }
 
 static void lvtx_item(int i, lvc_item *out) {
@@ -1501,7 +1516,7 @@ static int lvtx_begin(void *win) {
     lvtx.mono = (flags & 1) != 0;
     snprintf(lvtx.title, sizeof lvtx.title, "%s", title);
     snprintf(lvtx.head, sizeof lvtx.head, "%s", head);
-    lvtx_split(text, lvtx.mono, (flags & 2) != 0);
+    lvtx.nchunks = lvtext_split(text, lvtx.mono, (flags & 2) != 0, &lvtx.buf, lvtx.chunk, LVTX_MAX_CHUNKS);
 
     lvtx.m.title = lvtx.title;
     lvtx.m.large_title = 0;
@@ -1800,7 +1815,8 @@ int lvradioinfo_open(void) {
 }
 
 /* 7. Song Info (lvsonginfo_open) */
-#define LVSI_MAX_ROWS 16
+#define LVSI_MAX_ROWS 36
+#define LVSI_LOOK_MS 500
 
 static struct {
     void *rec;
@@ -1815,6 +1831,11 @@ static struct {
     int head_h;
     unsigned *cover;
     int tile;
+    unsigned look; /* a cover still on its way: when to look again */
+    char td_id[TD_ID];
+    unsigned td_gen;
+    int td_cred_loaded;
+    td_credits_t credits;
     lvx_row rows[LVSI_MAX_ROWS];
     int nrows;
 } lvsi __attribute__((section(".scratch")));
@@ -1849,19 +1870,25 @@ static int lvsi_relight(void) {
     return 1;
 }
 
-static int lvsi_begin(void *win) {
-    void *rec = lvsi_want.rec;
-    int n = 0, has_det;
-    lvsi_want.rec = (void *)0;
-    memset(&lvsi, 0, sizeof lvsi);
-    lvsi.win = win;
-    if (!rec || songinfo_probe(rec, &lvsi.meta) < 0) return -1;
+/* A server's cover that was not there as the page opened. */
+static int lvsi_late(void) {
+    enum { SIDE = LVC_SONGHEAD_SIDE };
+    unsigned now = time_now_ms();
+    int ok;
+    if (!lvsi.cover || lvsi.tile == COVER_REAL || !lvsi.meta.cover[0] || (int)(now - lvsi.look) < 0) return 0;
+    lvsi.look = now + LVSI_LOOK_MS;
+    if (cc_file_size(lvsi.meta.cover + 7) <= 0) return 0;
+    ok = cc_decode(lvsi.win, lvsi.meta.cover, 1, SIDE, 1, lvsi.cover);
+    if (ok)
+        lvsi.tile = COVER_REAL;
+    else
+        lvsi.meta.cover[0] = 0, lvx_placeholder(lvsi.win, lvsi.cover, SIDE); /* (no picture: not again) */
+    lvh_round(lvsi.cover, SIDE, cover_radius(SIDE));
+    return 1;
+}
 
-    lvc_extra_init();
-    lvsi_cover();
-    lvsi.head.cover = lvsi.cover;
-    lvsi.head.title = lvsi.meta.title[0] ? lvsi.meta.title : TR("Unknown");
-    lvsi.head.artist = lvsi.meta.artist, lvsi.head.album = lvsi.meta.album;
+static void lvsi_build_rows(void) {
+    int n = 0, has_det, i;
     lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_CUSTOM, LVC_CUST_SONGHEAD, LVC_F_NOTAP, (const char *)0, (const char *)0,
              (const char *)0);
 
@@ -1888,19 +1915,51 @@ static int lvsi_begin(void *win) {
             lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("File Size"),
                      (const char *)0, lvsi.meta.size);
     }
+    if (lvsi.credits.n > 0) {
+        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, TR("Credits"), (const char *)0, (const char *)0);
+        for (i = 0; i < lvsi.credits.n; ++i)
+            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_NONE, LVC_F_NOTAP, lvsi.credits.v[i].role,
+                     lvsi.credits.v[i].names, (const char *)0);
+    }
     if (lvsi.meta.path[0]) {
         lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, TR("player_location"), (const char *)0, (const char *)0);
         lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_TEXT, 0, LVC_F_CARD | LVC_F_NOTAP, (const char *)0, lvsi.meta.path,
                  (const char *)0);
     }
-
     lvsi.nrows = n;
+    lvsi.m.count = n;
+    ++lvsi.m.rev;
+}
+
+static int lvsi_begin(void *win) {
+    void *rec = lvsi_want.rec;
+    td_track_t tr;
+    lvsi_want.rec = (void *)0;
+    memset(&lvsi, 0, sizeof lvsi);
+    lvsi.win = win;
+    if (!rec || songinfo_probe(rec, &lvsi.meta) < 0) return -1;
+
+    lvc_extra_init();
+    lvsi_cover();
+    lvsi.head.cover = lvsi.cover;
+    lvsi.head.title = lvsi.meta.title[0] ? lvsi.meta.title : TR("Unknown");
+    lvsi.head.artist = lvsi.meta.artist, lvsi.head.album = lvsi.meta.album;
+    if (tds_track(rec, &tr) && tr.id[0]) {
+        td_str_copy(lvsi.td_id, sizeof lvsi.td_id, tr.id);
+        tda_reopen(TD_K_TRACK_CREDITS, lvsi.td_id);
+        if (tda_state(TD_K_TRACK_CREDITS, lvsi.td_id, (int *)0) == TD_ST_OK) {
+            tda_track_credits(lvsi.td_id, &lvsi.credits);
+            lvsi.td_cred_loaded = 1;
+        } else if (tda_state(TD_K_TRACK_CREDITS, lvsi.td_id, (int *)0) == TD_ST_NONE) {
+            tda_fetch_track_credits(lvsi.td_id);
+        }
+        lvsi.td_gen = tda_gen();
+    }
     lvsi.m.title = TR("Get Info");
     lvsi.m.large_title = 0;
     lvsi.m.right_kind = 1;
-    lvsi.m.count = n;
     lvsi.m.item = lvsi_item;
-    lvsi.m.rev = 1;
+    lvsi_build_rows();
     lvc_give(&lvsi.m, 0);
     return 0;
 }
@@ -1918,7 +1977,19 @@ static void lvsi_act(int what, int arg) {
 
 static int lvsi_work(void) {
     if (lvp_on()) return lvp_work();
-    if (lvsi_relight()) {
+    if (lvsi.td_id[0] && !lvsi.td_cred_loaded && tda_gen() != lvsi.td_gen) {
+        lvsi.td_gen = tda_gen();
+        if (tda_state(TD_K_TRACK_CREDITS, lvsi.td_id, (int *)0) == TD_ST_OK) {
+            lvsi.td_cred_loaded = 1;
+            tda_free_credits(&lvsi.credits);
+            if (tda_track_credits(lvsi.td_id, &lvsi.credits) > 0) {
+                lvsi_build_rows();
+                lvc_reload(&lvsi.m, lvc_off(), 0);
+                return 1;
+            }
+        }
+    }
+    if (lvsi_relight() || lvsi_late()) {
         lvc_redraw();
         return 1;
     }
@@ -1937,6 +2008,7 @@ static void lvsi_wake(void) {
 
 static void lvsi_end(void) {
     lvp_drop();
+    tda_free_credits(&lvsi.credits);
     free(lvsi.cover), lvsi.cover = (unsigned *)0;
     lvsi.win = (void *)0;
 }

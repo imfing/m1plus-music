@@ -3,16 +3,19 @@
  *
  * As the player starts a track on the device, stock's mclLoadExLyric parses its .lrc (or, by patch/lyrics.c's hooks, its
  * embedded or untimed lyrics) into a deque of (second, text). We copy it once through stock's own readers, which take the
- * deque's lock. A server track's lyrics are in another deque: the stock-drawn page keeps those.
+ * deque's lock. Stock reads nothing for a TIDAL song (its path has no extension): its lines come from tda_lyrics.
  */
 #include "offsets.inc"
 #include "stock.h"
 #include "i18n.h"
 #include "common.h"
 #include "entries.h"
+#include "covercache.h"
 #include "fnv.h"
 #include "lyrics.h"
 #include "lvlyr.h"
+#include "lyrtag.h"
+#include "tdapi.h"
 
 #define LVLY_SEEK_MS 1500 /* a seek takes the player a moment, and until then it reports the old place */
 #define LVLY_NEAR_S 2
@@ -30,15 +33,42 @@ static struct {
     ly_clk ck;
     int to; /* a seek's second, and when */
     unsigned sought;
-    unsigned sig, again; /* stock's lines as last seen; when to read them once more, 0 done */
+    unsigned sig, again; /* the lines as last seen; when to read them once more, 0 done */
+    ly_row *row; /* a TIDAL song's, only while they are read */
+    char *lrc;
+    int nrow, row_plain;
 } lvly __attribute__((section(".scratch")));
+
+static int lvly_count(void) {
+    int n = lvly.row ? lvly.nrow : mclGetLyricSize();
+    return n < 0 ? 0 : n > LY_MAX ? LY_MAX : n;
+}
+
+static int lvly_at(int i) { return lvly.row ? lvly.row[i].ms : mclGetLyricTime(i) * 1000; }
+
+static void lvly_rows_begin(void) {
+    unsigned n = 0;
+    int raw;
+    if (!tda_playing_stream() || !(lvly.lrc = lt_track(cc_playing(), &n, &raw))) return;
+    lvly.row = calloc(LY_MAX, sizeof *lvly.row);
+    if (lvly.row) lvly.nrow = ly_lrc_rows(lvly.lrc, lvly.row, LY_MAX, &lvly.row_plain);
+}
+
+static void lvly_rows_end(void) {
+    free(lvly.row);
+    free(lvly.lrc);
+    lvly.row = (ly_row *)0, lvly.lrc = (char *)0;
+}
 
 /* Line i's text (LY_BUF bytes, whole characters) and its timed pieces (LY_WORDS): the text's length, their number in *nw. */
 static unsigned lvly_line(int i, char *out, lvn_word *w, int *nw) {
     char raw[LY_RAW_BUF];
     unsigned n = 0, k;
     memset(raw, 0, sizeof raw);
-    mclGetLyricBuffer(i, raw, sizeof raw);
+    if (lvly.row)
+        snprintf(raw, sizeof raw, "%s", lvly.row[i].text);
+    else
+        mclGetLyricBuffer(i, raw, sizeof raw);
     while (raw[n]) ++n;
     for (k = n; k > 0 && ((unsigned char)raw[k - 1] & 0xc0) == 0x80; --k) {
     }
@@ -77,15 +107,11 @@ static void lvly_times(lvn_line *line, lvn_word *word, int n) {
     }
 }
 
-static int lvly_count(void) {
-    int n = mclGetLyricSize();
-    return n < 0 ? 0 : n > LY_MAX ? LY_MAX : n;
-}
-
 /* The number of lines and the first and last one's times: another track's lines give another. */
 static unsigned lvly_sig(void) {
     int n = lvly_count();
     unsigned h = (FNV_SEED ^ (unsigned)n) * FNV_PRIME;
+    if (tda_playing_stream()) return (h ^ tda_lyrics_gen()) * FNV_PRIME;
     if (n) h = (h ^ (unsigned)mclGetLyricTime(0)) * FNV_PRIME, h = (h ^ (unsigned)mclGetLyricTime(n - 1)) * FNV_PRIME;
     return h;
 }
@@ -124,12 +150,12 @@ static int lvly_read(lvn_lyrics *y) {
             break; /* (another track's since the sizes were taken) */
         memcpy(text + at, buf, len);
         for (k = 0; k < nw; ++k) word[nword + (unsigned)k] = w[k];
-        line[i].ms = mclGetLyricTime(i) * 1000, line[i].at = at;
+        line[i].ms = lvly_at(i), line[i].at = at;
         line[i].word = nword, line[i].words = (unsigned short)nw;
         at += len + 1, nword += (unsigned)nw;
     }
     n = i;
-    plain = n && ly_plain_lines(n, mclGetLyricTime);
+    plain = n && (lvly.row ? lvly.row_plain : ly_plain_lines(n, mclGetLyricTime));
     if (plain)
         for (i = 0; i < n; ++i) line[i].words = 0;
     lvly_times(line, word, n);
@@ -197,7 +223,11 @@ int lvly_look(lvn_lyrics *y, int again) {
     unsigned sig;
     if (lvly.again && (int)(time_now_ms() - lvly.again) >= 0) lvly.again = 0, again = 1;
     sig = lvly_sig();
-    if (!y->ready || again || sig != lvly.sig) lvly.sig = sig, changed = lvly_read(y);
+    if (!y->ready || again || sig != lvly.sig) {
+        lvly_rows_begin();
+        lvly.sig = sig, changed = lvly_read(y);
+        lvly_rows_end();
+    }
     find = !y->count && get_wifisignal() > 0 && onlineart_can();
     if (find != y->find) y->find = find, changed = 1, ++y->gen;
     return changed;

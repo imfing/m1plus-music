@@ -28,6 +28,49 @@ static int ly_lrc_tag(const char *s, const char *end) {
     return d >= 1 && d <= 3 && s + 1 < end && *s == ':' && s[1] >= '0' && s[1] <= '9';
 }
 
+/* A time tag "[m:ss.f]" at s: its length, the time in *ms; 0 when it is none. */
+static int ly_lrc_time(const char *s, int *ms) {
+    const char *p = s + 1;
+    int m = 0, sec = 0, f = 0, unit = 100;
+    if (!ly_lrc_tag(s, s + strlen(s))) return 0;
+    for (; *p != ':'; ++p) m = m * 10 + *p - '0';
+    for (++p; *p >= '0' && *p <= '9' && sec < 100; ++p) sec = sec * 10 + *p - '0';
+    if (*p == '.' || *p == ':')
+        for (++p; *p >= '0' && *p <= '9'; ++p) f += (*p - '0') * unit, unit /= 10;
+    if (*p != ']') return 0;
+    *ms = (m * 60 + sec) * 1000 + f;
+    return (int)(p + 1 - s);
+}
+
+int ly_lrc_rows(char *text, ly_row *row, int max, int *plain) {
+    int n = 0, timed = 0, blank = 0, i, k;
+    char *p, *next, *end;
+    for (p = text; *p && !timed; ++p) timed = ly_lrc_time(p, &i) != 0;
+    for (p = text; *p && n < max; p = next) {
+        int first = n, len, ms;
+        for (end = p; *end && *end != '\n' && *end != '\r'; ++end) {
+        }
+        next = *end ? end + 1 : end;
+        *end = 0;
+        while (*p == ' ' || *p == '\t') ++p;
+        if (timed) {
+            for (; n < max && (len = ly_lrc_time(p, &ms)) != 0; p += len) row[n++].ms = ms;
+            for (i = first; i < n; ++i) row[i].text = p;
+        } else if (*p) { /* (one blank line is kept between verses) */
+            if (blank && n + 1 < max) row[n].ms = n * 1000, row[n++].text = end;
+            row[n].ms = n * 1000, row[n++].text = p, blank = 0;
+        } else
+            blank = n > 0;
+    }
+    for (i = 1; timed && i < n; ++i) { /* (a line with several times) */
+        ly_row r = row[i];
+        for (k = i; k > 0 && row[k - 1].ms > r.ms; --k) row[k] = row[k - 1];
+        row[k] = r;
+    }
+    *plain = !timed;
+    return n;
+}
+
 static int ly_lrc_stamp(char *out, unsigned k) {
     unsigned m = k / 60, s = k % 60;
     out[0] = '[', out[1] = (char)('0' + m / 10), out[2] = (char)('0' + m % 10), out[3] = ':';

@@ -26,7 +26,7 @@ class Src(L.LVG):
             self.present.add(p); self.files[p] = 4096
             self.images['file://' + p] = (L.ART, L.ART, L.art(i))
         self.src = self.alloc(72); self.u.mem_write(self.src, bytes(72))
-        self.setword(self.src, self.cstr('fake'))
+        self.setword(self.src, self.cstr('fake')); self.setword(self.src + 48, 8)   # (LS_CAP_DOWNLOAD)
         for k, name in enumerate(MEMBERS):
             if not name: continue
             a = self.alloc(8); self.u.mem_write(a, struct.pack('<2I', 0x03e00008, 0)); self.handlers[a] = 'fk_' + name; self.setword(self.src + 4 * (k + 1), a)   # (jr ra: what is translated)
@@ -157,6 +157,14 @@ def pages(ctx):
     expect(not m.plays, 'a horizontal drag on a server album track does not play it')
     m.tap_at(150, 372); m.later(10)
     expect(len(m.plays) == 1 and m.plays[0][0] == 8, f'a track plays through the source ({m.plays})')
+    bars = {}
+    for caps in (8, 0):   # "..." only holds Download Album
+        m = Src(); m.setword(m.src + 48, caps)
+        m.show('album_open_src', m.src, O['CLASS_ALBUMS'], m.rec(1, 4)); m.later(20)
+        x = O['NAV_VIEW_X'] + 23
+        f = m.frame(); px = lambda x, y: f[(y * 320 + x) * 4:][:4]
+        bars[caps] = any(px(x + dx, y) != px(x - 60, y) for dx in range(-8, 9) for y in range(16, 36))
+    expect(bars == {8: True, 0: False}, f'a source without downloads has no "..." on its album page ({bars})')
     m = Src(have=()); m.watch[PSYMS['cc_build_open']] = 'cc_build_open'
     m.show('album_open_src', m.src, O['CLASS_ALBUMS'], m.rec(1, 4))
     expect(not any(c[0] == 'cc_build_open' for c in m.opening), 'a pending server cover skips the local cover worker')

@@ -9,6 +9,7 @@
 #include "home.h"
 #include "i18n.h"
 #include "common.h"
+#include "libsrc.h"
 #include "sbsrc.h"
 #include "entries.h"
 #include "podcasts.h"
@@ -83,7 +84,7 @@ const char *np_cover_resolve(int *busy, const char *server_cover) {
     return *busy ? (const char *)0 : np_book_cover();
 }
 
-const char *np_cover_file(int *busy) { return np_cover_resolve(busy, sba_now_cover(cc_playing())); }
+const char *np_cover_file(int *busy) { return np_cover_resolve(busy, ls_now_cover(cc_playing())); }
 
 /* A server track's cover (the source's file, never the library's album of the same name; none until it lands, np_art_settle looks again), else the album's cached cover
  * (/mnt/mmc/.m1plus/covers), else the playing track's /tmp cover once demo has made it. first: a new track (the /tmp file is looked at again NP_ART_SETTLE times: demo

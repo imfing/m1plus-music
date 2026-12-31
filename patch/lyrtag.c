@@ -9,6 +9,7 @@
 #include "covercache.h"
 #include "common.h"
 #include "lyrtag.h"
+#include "tdapi.h"
 
 #define LT_HEADS 512 /* frame, block, comment and atom headers read in one file */
 #define LT_IN (2 * LT_CAP + 64) /* the bytes of one lyrics text read: UTF-16 takes two a character */
@@ -433,6 +434,10 @@ char *lt_track(void *rec, unsigned *n, int *raw) {
     const char *p;
     if (!rec || I(rec, REC_CUE_START) > 0 || I(rec, REC_CUE_END) > 0) return (char *)0;
     p = cc_str(rec, REC_PATH);
+    if (td_is_path(p)) {
+        *raw = 0;
+        return tda_lyrics(p + 5, n);
+    }
     return p[0] == '/' ? lt_read(p, n, raw) : (char *)0;
 }
 

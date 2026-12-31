@@ -78,7 +78,7 @@ class Sheet:
         for n in ('page_add', 'page_remove', 'page_row', 'page_show'):
             self.fn[n] = m.alloc(16); m.u.mem_write(self.fn[n], bytes(16)); m.handlers[self.fn[n]] = n
         self.recs = SG.src_records(m, LETTERS) if src else m.songs
-        self.src = SG.fake_source(m, {}) if src else 0
+        self.src = SG.fake_source(m, {}, caps=8) if src else 0   # (LS_CAP_DOWNLOAD)
         self.rm = m.alloc(0x400); m.u.mem_write(self.rm, bytes(0x400))
         m.top_main = 0   # (no top window: the confirm dialog's scrim needs a mapped one)
         m.call(PSYMS['rowmenu_bind_view'], a0=self.rm, a1=popup, a2=self.fn['page_show'], count=400000)

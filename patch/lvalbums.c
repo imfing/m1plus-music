@@ -21,6 +21,7 @@
 #include "azlist.h"
 #include "grid.h"
 #include "libsrc.h"
+#include "tdsrc.h"
 #include "nextalbum.h"
 #include "pins.h"
 #include "rowmenu.h"
@@ -31,8 +32,8 @@
 #include "lvsrc.h"
 
 /* The card's rows: a sort row's id is its CC_SORT_*. The sheet's are LVB_ROW + RMA_*. */
-enum { LVB_GRID = LVA_GRID, LVB_LIST = LVA_LIST, LVB_SEARCH, LVB_FIND, LVB_PIN, LVB_ROW = 16 };
-enum { LVB_LIBRARY, LVB_ARTIST }; /* the two pages there can be at once, one over the other */
+enum { LVB_GRID = LVA_GRID, LVB_LIST = LVA_LIST, LVB_SEARCH, LVB_FIND, LVB_PIN, LVB_FAV, LVB_ROW = 16 };
+enum { LVB_LIBRARY, LVB_ARTIST }; /* the two pages there can be at once, one over the other; a feed's is the second */
 
 struct lvb_page {
     void *win, *albums;
@@ -46,6 +47,8 @@ struct lvb_page {
     /* one artist's albums only, else all 0: artist is a deque of our copy of its row, scope its list class, keys and
      * years are by the album's place in the list */
     void *artist;
+    void *
+        feed; /* a deque of a source's feed row (ls_is_feed) whose albums these are, in the source's order; NULL: none */
     unsigned scope, *keys, *years;
     unsigned *pic; /* the photo, AL_PHOTO_D squared */
     int circ, looked; /* there is a photo; it has been decoded, or tried */
@@ -167,11 +170,12 @@ void lva_order(lva_t *v, void *albums, int src, int plain) {
 static void lvb_heading(int s, char out[32]) { lva_heading(&lvb.v, s, out); }
 static void lvb_rail_text(int i, char out[8]) { lva_rail_text(&lvb.v, &lvb.m, i, out); }
 static void lvb_sections(void) {
-    lva_sections(&lvb.v, &lvb.m, lvb.albums, lvb.s.src != (const lib_src_t *)0, lvb.artist != (void *)0);
+    lva_sections(&lvb.v, &lvb.m, lvb.albums, lvb.s.src != (const lib_src_t *)0, lvb.artist || lvb.feed);
 }
 
 static void lvb_sort(void) {
-    lva_order(&lvb.v, lvb.m.count ? lvb.albums : (void *)0, lvb.s.src != (const lib_src_t *)0, lvb.artist != (void *)0);
+    lva_order(&lvb.v, lvb.m.count && !lvb.feed ? lvb.albums : (void *)0, lvb.s.src != (const lib_src_t *)0,
+              lvb.artist != (void *)0);
     lvb.art.list = lvb.albums, lvb.art.order = lvb.v.order, lvb.art.count = lvb.m.count;
     lvb.art.keys = lvb.keys;
     lvs_empty(&lvb.art);
@@ -204,7 +208,7 @@ static void lvb_item(int album, lvl_item *out) {
     }
     if (lvb.s.src) out->flags = LVL_ROW_NOHOLD;
     out->title = cc_str(r, REC_ALBUM);
-    if (!lvb.artist) {
+    if (!lvb.artist && !(lvb.feed && tds_is_releases(deque_at(lvb.feed, 0)))) {
         out->sub = cc_str(r, REC_ARTIST);
         return;
     }
@@ -248,18 +252,32 @@ static int lvb_has_photo(void) {
     return lvb.scope == CLASS_ARTISTS && albums_photo_url(lvb.artist, url);
 }
 
+/* 1 when Play / Shuffle pills can play this scoped album view (always for stock artists; for sources, only when an
+ * ID_ALL_SONGS row is present). */
+static int lvb_can_play(void) {
+    unsigned n;
+    void *last;
+    if (!lvb.m.count) return 0;
+    if (!lvb.s.src) return 1;
+    n = lvb.albums ? deque_size(lvb.albums) : 0;
+    last = n ? deque_at(lvb.albums, n - 1) : (void *)0;
+    return last && *(int *)((char *)last + REC_ID) == ID_ALL_SONGS;
+}
+
 /* The head with the photo or without, and the pills while there is something to play. */
 static void lvb_head_pills(void) {
-    lvb.m.pill[0] = lvb.m.count ? TR("Play") : (const char *)0;
-    lvb.m.pill[1] = lvb.m.count ? TR("Shuffle") : (const char *)0;
+    int play = lvb_can_play();
+    lvb.m.pill[0] = play ? TR("Play") : (const char *)0;
+    lvb.m.pill[1] = play ? TR("Shuffle") : (const char *)0;
 }
 
 static void lvb_head(void) {
+    int play = lvb_can_play();
     lvb.m.head = lvb.circ ? LVL_CIRCLE : LVL_NAME;
     lvb.m.pic = (const unsigned *)0;
     lvb.looked = 0;
-    lvb.m.pill[0] = lvb.m.count ? TR("Play") : (const char *)0;
-    lvb.m.pill[1] = lvb.m.count ? TR("Shuffle") : (const char *)0;
+    lvb.m.pill[0] = play ? TR("Play") : (const char *)0;
+    lvb.m.pill[1] = play ? TR("Shuffle") : (const char *)0;
 }
 
 static void lvb_photo_load(void) {
@@ -322,7 +340,7 @@ static int lvb_artist_work(void) {
 /* The server's albums (an artist's: with All Songs last, when there are two albums). */
 static void *lvb_src_list(int *n) {
     const lib_src_t *src = lvb.s.src;
-    void *scope = lvb.artist ? deque_at(lvb.artist, 0) : (void *)0, *list;
+    void *row = lvb.artist ? lvb.artist : lvb.feed, *scope = row ? deque_at(row, 0) : (void *)0, *list;
     int st = LS_ST_READY;
     lsrc_mark(&lvb.s);
     list = src->list(src, LS_ALBUMS, scope);
@@ -342,6 +360,7 @@ static void lvb_src_again(void) {
     same = n && n == lvb.m.count && ls_same_list(lvb.albums, (unsigned)n, fresh, (unsigned)n);
     if (lvb.albums) deque_destroy(lvb.albums);
     lvb.albums = lvb.art.list = fresh;
+    if (lvb.artist && !lvb.circ) lvb_photo_again();
     if (same || (!n && !lvb.m.count && spin == lvb.m.spin && empty == lvb.m.empty)) return;
     lvb.m.count = lvb.art.count = n;
     if (lvb.artist) lvb_head_pills();
@@ -497,11 +516,11 @@ int lva_choices(lva_t *v, lvl_choice *c, int id, unsigned sorts, int hair) {
 }
 
 static void lvb_card(void) {
-    lvl_choice c[LVA_CHOICES + 2];
+    lvl_choice c[LVA_CHOICES + 5];
     int n = 0;
     memset(c, 0, sizeof c);
     if (!lvb.artist) {
-        if (ls_caps(lvb.s.src) & LS_CAP_SEARCH)
+        if (!lvb.feed && ls_caps(lvb.s.src) & LS_CAP_SEARCH)
             c[n++] = (lvl_choice)LVS_CHOICE("Search Albums", "pod_ic_vssearch", LVB_SEARCH, 0, 0);
     } else if (lvb_can_find()) {
         int pinned = pins_has_artist(cc_str(deque_at(lvb.artist, 0), REC_TITLE));
@@ -509,8 +528,21 @@ static void lvb_card(void) {
         c[n] = (lvl_choice)LVS_CHOICE("Pin Artist", "pod_ic_vspin", LVB_PIN, 0, 0);
         if (pinned) c[n].label = TR("Unpin Artist"), c[n].icon = "pod_ic_vsunpin";
         ++n;
+    } else if (lvb.s.src) {
+        if (lvb.s.src->caps & LS_CAP_FAV_ITEM) {
+            ls_row_t x;
+            memset(&x, 0, sizeof x);
+            if (lvb.s.src->row) lvb.s.src->row(lvb.s.src, deque_at(lvb.artist, 0), &x);
+            if (x.fav >= 0)
+                c[n++] = (lvl_choice)LVS_CHOICE(x.fav ? "Undo Favorite" : "Favorite",
+                                                x.fav ? "pod_ic_sh_unfav" : "pod_ic_sh_fav", LVB_FAV, 0, 0);
+        }
     }
-    n += lva_choices(&lvb.v, c + n, 0, lvb.artist ? LVA_SORTS & ~(1u << CC_SORT_ARTIST) : LVA_SORTS, n != 0);
+    n += lva_choices(&lvb.v, c + n, 0,
+                     lvb.feed     ? 0
+                     : lvb.artist ? LVA_SORTS & ~(1u << CC_SORT_ARTIST)
+                                  : LVA_SORTS,
+                     n != 0);
     lvm_card(c, n, LVL_PICK);
 }
 
@@ -556,6 +588,14 @@ static void lvb_pick(int id) {
             pins_unpin_artist(name);
         else
             pins_pin_artist(name); /* (a full list: its toast) */
+    } else if (id == LVB_FAV) {
+        if (lvb.artist && lvb.s.src) {
+            void *rec = deque_at(lvb.artist, 0);
+            ls_row_t x;
+            memset(&x, 0, sizeof x);
+            if (lvb.s.src->row) lvb.s.src->row(lvb.s.src, rec, &x);
+            ls_favorite(lvb.s.src, rec, x.fav > 0);
+        }
     } else if (id == LVB_GRID || id == LVB_LIST)
         lvb_view(id == LVB_LIST);
     else if (id < VS_SORTS)
@@ -797,6 +837,7 @@ static void lvb_end(int which) {
     if (lvb.songs) deque_destroy(lvb.songs);
     if (lvb.albums) deque_destroy(lvb.albums);
     if (lvb.artist) deque_destroy(lvb.artist);
+    if (lvb.feed) deque_destroy(lvb.feed);
     lva_free(&lvb.v);
     free(lvb.keys);
     free(lvb.years);
@@ -843,7 +884,8 @@ static int lvb_show(void) {
     lvb_sort();
     if (!lvb_shape()) return -1;
     lvb.art.next = time_now_ms() + 50;
-    lvl_give(&lvb.m, 0);
+    lvb.m.folded = lvb.feed != (void *)0;
+    lvl_give(&lvb.m, lvb.m.folded ? SG_TITLE_H : 0);
     return 0;
 }
 
@@ -862,13 +904,26 @@ static int lvb_begin_library(void *win) {
     return lvb_show();
 }
 
+/* The library's page over a source's feed. */
+static int lvb_begin_feed(void) {
+    void *row;
+    if (!(lvb.feed = so_row_deque(lvb_want.row))) return -1;
+    row = deque_at(lvb.feed, 0);
+    if (lvb.s.src == &lib_td) tds_on_open(LS_ALBUMS, row);
+    lvb.albums = lvb_src_list(&lvb.m.count);
+    snprintf(lvb.name, sizeof lvb.name, "%s", cc_str(row, REC_TITLE));
+    lvb.m.title = lvb.name;
+    return lvb_show();
+}
+
 static int lvb_begin_artist(void *win) {
     lvb_setup(win, LVB_ARTIST);
+    if (lvb.s.src && ls_is_feed(lvb_want.row)) return lvb_begin_feed();
     lvb.artist = so_row_deque(lvb_want.row), lvb.scope = lvb_want.scope;
     if (!lvb.artist) return -1;
-    if (lvb.s.src)
+    if (lvb.s.src) {
         lvb.albums = lvb_src_list(&lvb.m.count);
-    else {
+    } else {
         lvb.m.count = lvb_artist_list(&lvb.albums, &lvb.keys, &lvb.years, &lvb.songs);
         lvb.m.empty = TR("No albums");
     }

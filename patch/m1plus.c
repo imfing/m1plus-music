@@ -145,6 +145,7 @@ static const char HOME_NAMES[18][3] = {"0", "1",  "2",  "3",  "4",  "5",  "6",  
 #include "lvextra_pages.h"
 #include "lvedit.h"
 #include "lvpeq.h"
+#include "lvtd.h"
 #include "scrobpage.h"
 static int pod_off(void) { return home_off(); } /* the SD file and the flash one */
 
@@ -155,6 +156,8 @@ static int home_open(int id) {
     int i;
     if (id == HOME_UPDATE && open_page(POD_LIBUPDATE_PAGE, 0) == 0)
         return RET_OK; /* Update Library: our page (patch/libupdate.c); stock's where it will not open */
+    if (id == HOME_TIDAL && lvtd_root_open() == 0)
+        return RET_OK; /* TIDAL: our LVGL client (patch/lvtd.c); stock's untouched original where it will not open */
     for (i = 0; i < W_NAME; i++) icon.pad[i] = 0;
     if (id < 0 || id >= HOME_IDS) return -1;
     icon.name = HOME_NAMES[id];

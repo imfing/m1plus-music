@@ -77,8 +77,7 @@ stock's own behaviour.
 | 24 | timed open in Now Playing's timer | `bc_timed_open` | [bigcover](bigcover.md) | stock `navigator_to` |
 | 25 | `screensaver_page_init` | `m1plus_lockscreen_init` | [lockscreen](lockscreen.md) | stock lock screen |
 | 26 | `mclNextSong` List-play end branch (mid-function) | `pod_na_site` | [nextalbum](nextalbum.md) | stock's end |
-| 27 | Tidal search page focus call | `tidal_kb_focus` | [tidalkb](tidalkb.md) | stock `edit_set_focus` |
-| 28 | play-history call in `on_wm_idle_status` | `sbs_play_record` | [subsonic](subsonic.md) | stock `add_playrecord` |
+| 28 | play-history call in `on_wm_idle_status` | `sbs_play_record` | [subsonic](subsonic.md), [tidal](tidal.md) | stock `add_playrecord` |
 | 29 | `loadLocalClassList` and its tail `deque_assign` | `ll_load`, `ll_assign` | [libload](libload.md) | stock copy (boot) |
 | 30 | `on_wm_tsdown_fun` (every touch down) | `m1plus_tsdown` | [pulldown](pulldown.md) | a few loads, then stock; only clears a stale word or asks again for a lost USB page |
 | 31 | play-status call in `on_wm_idle_status` | `tl_play_status` | [display](display.md) | stock `mclGetPlayStatus` |
@@ -100,7 +99,7 @@ stock's own behaviour.
 | 47 | `set_devicevolume` | `btsync_devicevolume` | [btsync](btsync.md) | stock function (boot) |
 | 48 | power-off page's `img_shutdown` lookup | `pwr_shutdown_image` | [boot](boot.md) | stock lookup and picture |
 | 49 | .lrc reader's `access` of `<track>.LRC` | `ly_lrc_access` | [lyrics](lyrics.md#embedded-lyrics) | stock `access` (boot, as 43); one bounded tag read after it fails |
-| 50 | Tidal Genres timer's `parseTidalGenresJson` | `tidal_genres_parse` | [tidalkb](tidalkb.md#genres-guard) | stock parse |
+| 50 | Tidal Genres timer's `parseTidalGenresJson` | `tidal_genres_parse` | [tidal](tidal.md) | stock parse |
 | 51 | `memeory_startplayer` (boot resume) | `qsave_restore` | [queue restore](queue-restore.md) | stock resume (boot); its bounded boot work is listed there |
 | 52 | `save_memoryplay_info` | `qsave_poweroff` | [queue restore](queue-restore.md) | always continues into stock |
 | 53 | `device_reboot` (also factory reset and update reboots) | `qsave_reboot` | [queue restore](queue-restore.md) | always continues into stock |

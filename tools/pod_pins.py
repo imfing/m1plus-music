@@ -498,51 +498,17 @@ IPOD_PINS = (   # (address, stock word, what it proves)
 )
 WIFIHUB_SITE = 0x4b1ec0   # the Wi-Fi row of the All System Settings hub: its jalr navigator_to("systemset/wifi_page") becomes jal wifi_hub_open (patch/wifipage.c, docs/modules/payload.md hook 21)
 BTHUB_SITE = 0x4b1e88   # the Bluetooth row of the All System Settings hub: its jalr navigator_to("systemset/bluetooth_page") becomes jal bt_hub_open (patch/btpage.c, docs/modules/payload.md hook 32)
-# The stock Tidal > Search page's T9 (patch/tidalkb.c, docs/modules/tidalkb.md, payload hook 27): the bind callback 0x4c24cc of tidal_tidal_serach_page_init calls edit_set_focus(search_edit, 1) at 0x4c2618
-# (lw t9 GOT @0x4c2610, a1 = 1 @0x4c2614, delay slot move a0, s0 @0x4c261c); that jalr becomes jal tidal_kb_focus. Stock's search routine 0x4c4a2c (called by the IM action handler 0x4c4c7c with the window's widget) is
-# called by the payload with the edit. Stock facts the design stands on are pinned too: widget_dispatch running the emitter unless on_event answers RET_STOP (a view has no on_event), the list_item's click, and the history row click writing the keyword into search_edit.
-TIDALKB_SITE = 0x4c2618
-TIDALKB_PINS = (   # (address, stock word, what it proves)
-    (0x4c24cc, 0x3c1c0054, 'Tidal search bind callback prologue'), (0x4c24d0, 0x279c6084, 'Tidal search bind callback prologue'), (0x4c24d4, 0x0399e021, 'Tidal search bind callback prologue'),
-    (0x4c250c, 0x00a08025, 'bind callback: move s0, a1 (the widget)'), (0x4c2600, 0x24a5ae50, 'bind callback: a1 = "search_edit" (strcmp)'), (0x4c2608, 0x14400051, 'bind callback: bnez v0 (not search_edit: next widget)'),
-    (0x4c2610, 0x8f99a8a0, 'bind callback: lw t9, GOT edit_set_focus'), (0x4c2614, 0x24050001, 'bind callback: a1 = 1'), (TIDALKB_SITE, 0x0320f809, 'bind callback: jalr edit_set_focus'),
-    (0x4c261c, 0x02002025, 'its delay slot: move a0, s0 (the edit)'), (0x4c2620, 0x2405013c, 'bind callback: a1 = 0x13c (IM action) for the widget_on that follows'), (0x4c263c, 0x24c64c7c, 'bind callback: a2 = 0x4c4c7c (the action handler)'),
-    (0x4c4a2c, 0x3c1c0054, 'Tidal search routine prologue'), (0x4c4a30, 0x279c3b24, 'Tidal search routine prologue'), (0x4c4a34, 0x0399e021, 'Tidal search routine prologue'),
-    (0x4c4cec, 0x0411ff4f, 'action handler 0x4c4c7c: bal 0x4c4a2c(window widget, event)'), (0x4c4cf0, 0x02202025, 'its delay slot: move a0, s1 (the page, not the event)'),
-    (0x62e3dc, 0x3c1c003e, 'edit_set_focus prologue'), (0x62e3e0, 0x279ca174, 'edit_set_focus prologue'), (0x62e3e4, 0x0399e021, 'edit_set_focus prologue'),
-    # re-search: the tab buttons reset a result struct before 0x4c2910 (tab word 0xa08868, limit 0x32 at +4, deque_clear of *(+0xc), offset 0 at +8, scroll 0xa08860 = 0); 0x4c2910 picks the struct by the tab
-    # (0 tracks 0xa149d4 / thread 0x520d18, 1 artists 0xa149c4 / 0x5221d0, 2 albums 0xa149b4 / 0x520eec, the offset passed as the thread argument); the parse pushes onto *(tracks + 0xc); the timer restores 0xa08860
-    (0x4c2e18, 0xac408868, 'btn_track 0x4c2de4: tab = 0'), (0x4c2e28, 0x8f82b11c, 'btn_track: GOT tracks struct 0xa149d4'), (0x4c2e2c, 0x24030032, 'btn_track: limit 0x32'),
-    (0x4c2e34, 0x8c44000c, 'btn_track: a0 = *(tracks + 0xc)'), (0x4c2e38, 0xac430004, 'btn_track: limit at +4'), (0x4c2e3c, 0x0320f809, 'btn_track: jalr deque_clear'), (0x4c2e40, 0xac400008, 'btn_track: offset 0 at +8'),
-    (0x4c2e58, 0x0411fead, 'btn_track: bal 0x4c2910'), (0x4c2e5c, 0xac408860, 'btn_track: scroll offset 0xa08860 = 0 (delay slot)'),
-    (0x4c2d04, 0x8f82b114, 'btn_album 0x4c2cbc: GOT albums struct 0xa149b4'), (0x4c2d08, 0x24030032, 'btn_album: limit 0x32'), (0x4c2d14, 0xac430004, 'btn_album: limit at +4'),
-    (0x4c2d18, 0x0320f809, 'btn_album: jalr deque_clear'), (0x4c2d1c, 0xac400008, 'btn_album: offset 0'), (0x4c2d34, 0x0411fef6, 'btn_album: bal 0x4c2910'), (0x4c2d38, 0xac408860, 'btn_album: scroll 0'),
-    (0x4c2d98, 0x8f82b124, 'btn_artist 0x4c2d50: GOT artists struct 0xa149c4'), (0x4c2da8, 0xac430004, 'btn_artist: limit at +4'), (0x4c2dac, 0x0320f809, 'btn_artist: jalr deque_clear'),
-    (0x4c2db0, 0xac400008, 'btn_artist: offset 0'), (0x4c2dc8, 0x0411fed1, 'btn_artist: bal 0x4c2910'), (0x4c2dcc, 0xac408860, 'btn_artist: scroll 0'),
-    (0x4c29c4, 0x8c428868, 'search 0x4c2910: lw tab 0xa08868'), (0x4c29c8, 0x14400015, 'search: tab != 0 -> other tabs'), (0x4c29d0, 0x8f82b11c, 'search: tab 0 = tracks struct 0xa149d4'),
-    (0x4c29d4, 0x8f86b120, 'search: tab 0 thread 0x520d18'), (0x4c29d8, 0x8c470008, 'search: thread argument = the struct offset (+8)'),
-    (0x4c2a28, 0x8f82b124, 'search: tab 1 = artists struct 0xa149c4'), (0x4c2a2c, 0x8f86b128, 'search: tab 1 thread 0x5221d0'), (0x4c2a40, 0x8f82b114, 'search: tab 2 = albums struct 0xa149b4'), (0x4c2a44, 0x8f86b118, 'search: tab 2 thread 0x520eec'),
-    (0x521c98, 0x8f82b11c, 'parseTidalSearchTracksJson: GOT tracks struct'), (0x521ca4, 0x0320f809, 'parse: jalr _deque_push_back'), (0x521ca8, 0x8c44000c, 'parse: a0 = *(tracks + 0xc) (delay slot)'),
-    (0x4c4430, 0x8c428868, 'result timer 0x4c43ac: lw tab'), (0x4c4468, 0x8c668860, 'result timer: scroll_view_set_offset with 0xa08860 (delay slot lw a2)'),
-    # the tap: the field is the bar's child and a view has no on_event (vtable slot 0x94 is NULL: widget_dispatch goes on to the emitter), so the touch reaches the list_item holding the bar, which sends
-    # EVT_CLICK (list_item_on_event 0x60fd80, pointer up case: no drag and pressed -> event_init 0x10c, widget_dispatch on itself); widget_on_pointer_down 0x67546c runs the parent's widget_dispatch after the child
-    # unless the child answered RET_STOP
-    (0x60ff58, 0x9222007c, 'list_item pointer up: lbu v0, 0x7c(s1): the dragged flag'), (0x60ff68, 0x1040001a, 'list_item pointer up: beqz pressed (0x7d): no click'),
-    (0x60ff8c, 0x2405010c, 'list_item pointer up: event_init type 0x10c (EVT_CLICK)'), (0x60ffcc, 0x0320f809, 'list_item pointer up: widget_dispatch of the click on the list_item itself'),
-    (0x67553c, 0x1051003b, 'widget_on_pointer_down: a child answering RET_STOP skips the parent'), (0x67554c, 0x0411eede, 'widget_on_pointer_down: bal widget_dispatch (the parent, after its children)'),
-    (0x675b9c, 0x14530014, 'widget_on_pointer_up: a child answering RET_STOP skips the parent'), (0x675bfc, 0x0411f209, 'widget_on_pointer_up: bal 0x672424 (widget_dispatch, then the vtable pointer-up slot; the parent, after its children)'),
-    (0x678a24, 0x8c90004c, 'widget_find_target_default: lw s0, 0x4c(a0): a grabbed child is the target'),
-    (0x67112c, 0x8c590094, 'widget_dispatch: lw t9, 0x94(v0): the vtable on_event'), (0x671130, 0x1320001e, 'widget_dispatch: no on_event (a view) -> straight to the emitter'),
-    (0x4c27e4, 0x3c1c0054, 'Tidal search page state routine (win, 1): hides the history, shows the results, writes the keyword into search_edit'), (0x4c346c, 0x0411fcdd, 'history row click: bal 0x4c27e4 after copying the row into the keyword buffer'),
-    # the navbar's Search button: the page init creates it (button_create(navbar, x 0x111, y 0, w 0x2f, h 0x32), the last child of the navbar when the widget_foreach that runs the hook starts) and binds EVT_CLICK 0x10c -> 0x4c4a2c with the
-    # window as context; the emitter runs the newest handler first and RET_STOP ends the dispatch (payload tk_on_search_btn)
-    (0x4c4d60, 0x8f99ab68, 'page init: lw t9, GOT button_create'), (0x4c4d64, 0x24020032, 'page init: button h = 0x32 (stack arg)'), (0x4c4d68, 0x2407002f, 'page init: button w = 0x2f'), (0x4c4d6c, 0x00003025, 'page init: button y = 0'),
-    (0x4c4d74, 0x0320f809, 'page init: jalr button_create'), (0x4c4d78, 0x24050111, 'page init: button x = 0x111 (delay slot)'), (0x4c4d98, 0x2405010c, 'page init: widget_on(button, EVT_CLICK 0x10c, ...)'),
-    (0x4c4da0, 0x02003825, 'page init: a3 = the window (the context)'), (0x4c4db0, 0x0320f809, 'page init: jalr widget_on'), (0x4c4db4, 0x24c64a2c, 'page init: a2 = 0x4c4a2c (the stock search; delay slot)'),
-    (0x4c4eb4, 0x0320f809, 'page init: jalr widget_foreach (the hook runs inside; nothing is added to the navbar between the button and here)'),
-    (0x6f870c, 0x2402000b, 'emitter_dispatch: RET_STOP (11) ends the dispatch'),
-    (0x6f886c, 0xac430020, 'emitter_on_with_tag: new->next = emitter->items'), (0x6f8870, 0xae020000, 'emitter_on_with_tag: emitter->items = new (a handler goes to the head: the newest runs first)'),
-    (0x671138, 0x0320f809, 'widget_dispatch: jalr the vtable on_event'), (0x671148, 0x2402000b, 'widget_dispatch: v0 = 0xb (RET_STOP)'), (0x67114c, 0x1202000d, 'widget_dispatch: on_event == RET_STOP skips the emitter'),
+# TIDAL OAuth2 credentials in stock demo rodata (patch/tdnet.c, docs/modules/tidal.md): pin the two instructions that load the
+# stock client_id (0x7541d4) and client_secret (0x7542fc) strings plus toolsReadConfig's prologue (0x5e7c74) so we read stock's
+# credentials at runtime without duplicating them in source.
+TIDAL_CRED_PINS = (
+    (0x51526c, 0x8f878020, 'userRequestUriThd: lw a3, GOT page 0x750000'),
+    (0x515278, 0x24e741d4, 'userRequestUriThd: addiu a3, a3, 0x41d4 (TIDAL_CLIENT_ID)'),
+    (0x515b84, 0x8f828020, 'userRefleshTokenThd: lw v0, GOT page 0x750000'),
+    (0x515b90, 0x244242fc, 'userRefleshTokenThd: addiu v0, v0, 0x42fc (TIDAL_CLIENT_SECRET)'),
+    (0x5e7c74, 0x3c1c0042, 'toolsReadConfig prologue (1/3)'),
+    (0x5e7c78, 0x279c08dc, 'toolsReadConfig prologue (2/3)'),
+    (0x5e7c7c, 0x0399e021, 'toolsReadConfig prologue (3/3)'),
 )
 SETTINGS_PINS = (   # (address, stock word, what it proves)
     # the stock pages: each is a plain navigator_to of the name (the string load is the word before the call's delay slot or the shared call), nothing else set first
@@ -1783,19 +1749,6 @@ SHUTDOWN_PINS = (   # (address, stock word, what it proves)
     (0x658b10, 0x3c1c003b, 'image_base_set_image prologue (1/3)'), (0x658b14, 0x279cfa40, 'image_base_set_image prologue (2/3)'), (0x658b18, 0x0399e021, 'image_base_set_image prologue (3/3)'),
     (0x66fa88, 0x3c1c003a, 'widget_unload_image prologue (1/3)'), (0x66fa8c, 0x279c8ac8, 'widget_unload_image prologue (2/3)'), (0x66fa90, 0x0399e021, 'widget_unload_image prologue (3/3)'),
 )
-# Tidal Genres guard (patch/tidalgen.c tidal_genres_parse, payload hook 50, docs/modules/tidalkb.md "Genres guard"): the Genres page's timer (0x4b9224) parses the downloaded answer at 0x4b92e8;
-# that jalr becomes jal tidal_genres_parse. Pinned: the call and what a -1 does (s5 = 0, blez to the "Load Failure" path that goes back), the parser's records ({ name, path, image } on
-# *deqTidalGenre, a field stored only for a string) and its results, and the two NULL dereferences the guard keeps away (the list build's strlen of name, the row tap's strcpy of path).
-GENRES_SITE = 0x4b92e8
-GENRES_PINS = (   # (address, stock word, what it proves)
-    (0x4b929c, 0x0000a825, 'Genres timer: move s5, zero (0: the failure path shows the dialog and goes back)'), (0x4b92e4, 0x8f99b1d4, 'Genres timer: lw t9, GOT parseTidalGenresJson'),
-    (GENRES_SITE, 0x0320f809, 'Genres timer: jalr parseTidalGenresJson'), (0x4b92ec, 0x8fa40468, 'its delay slot: lw a0 (the /tmp/tidal_<thread> path)'),
-    (0x4b92f0, 0x1840004d, 'Genres timer: blez v0 (no list: the failure path 0x4b9428)'), (0x4b94e4, 0x16a00022, 'failure path: bnez s5 (0: navigator_back and "Load Failure")'),
-    (0x4b95fc, 0x8ea40000, 'list build: lw a0, (s5): strlen(record->name), no NULL check'), (0x4b98ec, 0x8e050004, 'row tap: lw a1, 4(s0): strcpy(.., record->path), no NULL check'),
-    (0x51bb64, 0x3c1c004f, 'parseTidalGenresJson prologue (1/3)'), (0x51bb68, 0x279cc9ec, 'parseTidalGenresJson prologue (2/3)'), (0x51bb6c, 0x0399e021, 'parseTidalGenresJson prologue (3/3)'),
-    (0x51bc88, 0x2402ffff, 'parser: -1 when the file or the JSON fails'), (0x51bcbc, 0x8f95b1d8, 'parser: s5 = GOT deqTidalGenre'), (0x51bcd0, 0x8ea40000, 'parser: deque_clear(*deqTidalGenre) first'),
-    (0x51bd34, 0x24020001, 'parser: 1 after the walk'), (0x51bdd4, 0xae020000, 'parser: record->name stored only for a string "name"'), (0x51be64, 0xae020004, 'parser: record->path stored only for a string "path"'),
-)
 # Sample Rate (patch/tracklamp.c, payload hook 31): the hook replaces only the player status query in the existing idle callback. It returns stock's status unchanged and, with the
 # setting on, keeps the lamp's timer alive; nothing else runs on that path.
 FORMAT_LAMP_SITE = 0x4cec70
@@ -1835,6 +1788,19 @@ NOTICE_SITES = (0x4cf8b8, 0x4cfbd8)
 NOTICE_PINS = (
     (0x4cf8b4, 0x8f99f84c, 'on_wm_timer_dialogresponse: lw t9, GOT access'), (0x4cf8b8, 0x0320f809, 'jalr access (the hook replaces it)'), (0x4cf8bc, 0x2604e160, 'delay slot: a0 = "/tmp/notfile"'),
     (0x4cfbd4, 0x8f99f84c, 'on_wm_timer_dialogresponse: lw t9, GOT access'), (0x4cfbd8, 0x0320f809, 'jalr access (the hook replaces it)'), (0x4cfbdc, 0x2604e1a8, 'delay slot: a0 = "/tmp/notsupport"'),
+)
+# Tidal Genres guard (patch/tidalgen.c tidal_genres_parse, payload hook 50, docs/modules/tidal.md): the stock Genres page's timer (0x4b9224, reachable via Shanling Home) parses
+# the downloaded answer at 0x4b92e8; that jalr becomes jal tidal_genres_parse. Pinned: the call and what a -1 does (s5 = 0, blez to the "Load Failure" path that goes back), the parser's
+# records ({ name, path, image } on *deqTidalGenre, a field stored only for a string) and its results, and the two NULL dereferences the guard keeps away.
+GENRES_SITE = 0x4b92e8
+GENRES_PINS = (   # (address, stock word, what it proves)
+    (0x4b929c, 0x0000a825, 'Genres timer: move s5, zero (0: the failure path shows the dialog and goes back)'), (0x4b92e4, 0x8f99b1d4, 'Genres timer: lw t9, GOT parseTidalGenresJson'),
+    (GENRES_SITE, 0x0320f809, 'Genres timer: jalr parseTidalGenresJson'), (0x4b92ec, 0x8fa40468, 'its delay slot: lw a0 (the /tmp/tidal_<thread> path)'),
+    (0x4b92f0, 0x1840004d, 'Genres timer: blez v0 (no list: the failure path 0x4b9428)'), (0x4b94e4, 0x16a00022, 'failure path: bnez s5 (0: navigator_back and "Load Failure")'),
+    (0x4b95fc, 0x8ea40000, 'list build: lw a0, (s5): strlen(record->name), no NULL check'), (0x4b98ec, 0x8e050004, 'row tap: lw a1, 4(s0): strcpy(.., record->path), no NULL check'),
+    (0x51bb64, 0x3c1c004f, 'parseTidalGenresJson prologue (1/3)'), (0x51bb68, 0x279cc9ec, 'parseTidalGenresJson prologue (2/3)'), (0x51bb6c, 0x0399e021, 'parseTidalGenresJson prologue (3/3)'),
+    (0x51bc88, 0x2402ffff, 'parser: -1 when the file or the JSON fails'), (0x51bcbc, 0x8f95b1d8, 'parser: s5 = GOT deqTidalGenre'), (0x51bcd0, 0x8ea40000, 'parser: deque_clear(*deqTidalGenre) first'),
+    (0x51bd34, 0x24020001, 'parser: 1 after the walk'), (0x51bdd4, 0xae020000, 'parser: record->name stored only for a string "name"'), (0x51be64, 0xae020004, 'parser: record->path stored only for a string "path"'),
 )
 # Persisted play queue (patch/qsave.c, docs/modules/queue-restore.md, payload hooks 51..53):
 #   - memeory_startplayer (0x4e390c, boot resume from home_page_init): restores /mnt/mmc/.m1plus/queue (+ queue-pos) into out, sets g_memory_info[0] and mclSetStartSeekTime, arms sh_load_playlist

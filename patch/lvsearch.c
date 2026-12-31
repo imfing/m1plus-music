@@ -19,6 +19,8 @@
 #include "palette.h"
 #include "sbapi.h"
 #include "sbsrc.h"
+#include "tdapi.h"
+#include "tdsrc.h"
 #include "pins.h"
 #include "picker.h"
 #include "rowmenu.h"
@@ -89,6 +91,8 @@ static void lvse_make_blanks(void) {
 static int lvse_pending_scope __attribute__((section(".scratch")));
 static const lib_src_t *lvse_pending_src __attribute__((section(".scratch")));
 
+static unsigned lvse_cgen(void) { return lvse.src == &lib_td ? tda_cover_gen() : sba_cover_gen(); }
+
 static void lvse_sync_model(int top) {
     int i, n = se_eng_nrec(), nrows = se_eng_nrows(), nterms = se_eng_nterms(), srch = se_eng_srch();
     lvse.m.lo = se_eng_lo(), lvse.m.hi = se_eng_hi(), lvse.m.chip = se_eng_chip_now();
@@ -110,7 +114,7 @@ static void lvse_sync_model(int top) {
     if (lvse.src) {
         /* Pending tiles share the generation from before the first lookup. */
         ls_cover_reset(&lvse.covers);
-        lvse.cgen = sba_cover_gen();
+        lvse.cgen = lvse_cgen();
     }
     lvse_art_clear();
     lvsr_changed(top);
@@ -125,7 +129,7 @@ static void lvse_row(int i, lvsr_row *out) {
 
 /* Keep decoded tiles. Only a cover generation change can satisfy a pending lookup. */
 static void lvse_retry(void) {
-    unsigned gen = sba_cover_gen();
+    unsigned gen = lvse_cgen();
     int k, changed = !se_eng_srch() && gen != lvse.cgen;
     if (!changed && ls_cover_wait(&lvse.covers)) return;
     if (changed) lvse.cgen = gen;
@@ -218,6 +222,11 @@ static void lvse_open_row(int i) {
         lvh_morph_clear();
         return;
     }
+    if (lvse.src && kind == 3) {
+        songs_open_src_in(lvse.src, LS_PLAYLISTS, rec, cc_str(rec, REC_TITLE));
+        lvh_morph_clear();
+        return;
+    }
     if (kind == 0) {
         if (albums_open_artist(se_eng_list(0), idx, CLASS_ARTISTS) == -1)
             coverflow_artist(se_eng_list(0), idx, CLASS_ARTISTS);
@@ -270,9 +279,15 @@ static void lvse_hold(int i) {
     unsigned idx = 0;
     void *rec;
     const unsigned *px;
-    if (lvse.src) return;
     rec = se_eng_row(i, &kind, &idx, lvse.sh_title, lvse.sh_sub, (int *)0);
     if (!rec) return;
+    if (lvse.src) {
+        if (kind != 2) return;
+        px = lvse_cover(i, &st);
+        lvm_head(lvse.sh_title, lvse.sh_sub, st == LVL_ART_YES ? px : (const unsigned *)0, SE_ART);
+        rowmenu_open_src(lvt_sheet(lvse.win), (int)idx, rec, (rowmenu_add_fn)0, lvse.src);
+        return;
+    }
     if (kind == 2 && !se_eng_valid()) return;
     lvse.hold_kind = kind, lvse.hold_idx = (int)idx;
     px = lvse_cover(i, &st);
@@ -425,10 +440,10 @@ static int lvse_begin(void *win) {
     }
     lvse_make_blanks();
     lvse.m.lo = se_eng_lo(), lvse.m.hi = se_eng_hi(), lvse.m.chip = se_eng_chip_now();
-    for (i = lvse.m.lo; i < lvse.m.hi; ++i) lvse.m.chip_word[i] = TR(chip_key[i]);
+    for (i = lvse.m.lo; i < lvse.m.hi; ++i) lvse.m.chip_word[i] = TR(ls_song_key(lvse.src, chip_key[i]));
     lvse.m.rec_head = TR("Recently Searched");
     lvse.m.row = lvse_row, lvse.m.cover = lvse_cover;
-    lvkb_config(&lvse.m.kb, TR("Search"), TR("Search"), KB_MAX, 0);
+    lvkb_config(&lvse.m.kb, lvse.src == &lib_td ? TR("Search in Tidal") : TR("Search"), TR("Search"), KB_MAX, 0);
     lvse.m.nrec = se_eng_nrec();
     lvse.m.recent = lvse.m.nrec > 0;
     for (i = 0; i < lvse.m.nrec && i < 5; ++i) lvse.m.rec[i] = se_eng_rec(i);

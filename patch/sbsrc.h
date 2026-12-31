@@ -41,6 +41,12 @@ int sbs_playing_stream(
     void); /* the player is on a stream address in a library queue (a Subsonic stream), told by the path and the play type: it holds without the queue map */
 void *sbs_playing_album(void);
 void *sbs_playing_artist(void);
+int sbs_album_has_artist(void *rec);
+void *sbs_album_artist(void *rec);
+int sbs_track_has_album(void *rec);
+int sbs_track_has_artist(void *rec);
+void *sbs_track_album(void *rec);
+void *sbs_track_artist(void *rec);
 int sbs_playing_server(
     void); /* 1 when the player is on a Navidrome track streaming from the server (a downloaded file does not count) */
 /* The full track a record stands for (Get Info, a download, a star): the record's own data, completed from the album's cache file when that has the track (sizes, bit rate). 1 for a track record, else 0. */
@@ -50,6 +56,9 @@ const char *sbs_cover_url(char *out, unsigned key);
 /* The cover keys of a list of tracks for a mosaic (the Playlists page, a playlist's header): the first four distinct cover files among the first PL_SCAN tracks, as sbs_cover_url keys, into key (4). src->cover is
  * asked for each track's album (the files that are missing are fetched). *miss (NULL ok) is set when a cover was asked for and is not there yet. The number of keys. */
 int sbs_mosaic_keys(const lib_src_t *src, void *list, unsigned *key, int *miss);
+/* A Shuffle's walk over a list of `count` rows, longer than a queue: row (start + k * stride) % count for k = 0, 1, ... The stride is random and coprime with the count, so the walk visits every row once,
+ * spread over the whole list and not one run. When no stride in 2 .. count - 2 is coprime (count 6, say) it is 1: the list in order. */
+unsigned sbs_stride(unsigned count, int shuffle);
 
 /* A Folders level by key (patch/sbapi.h SBA_FOLDER_*; NULL or "" = the root) as records, the list(LS_FOLDERS) rows: directories (type 4, REC_TITLE the name, REC_ALBUM the root index letter, cover in the row's data) and songs (type 8, as every track list);
  * the caller destroys the deque; NULL when the level is not cached or empty. Asks the server for a refresh once a run. sbs_folder_state: LS_ST_* of the level (LOADING, FAILED, OFFLINE, READY). */

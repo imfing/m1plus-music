@@ -645,7 +645,9 @@ int songs_open_src_in(const lib_src_t *src, int which, void *scope, const char *
         if (which == LS_SONGS) return songs_open();
         return which == LS_FAVORITES ? songs_open_list(HOME_FAV) : -1;
     }
-    if (which != LS_SONGS && which != LS_FAVORITES && which != LS_DOWNLOADED && which != LS_PLAYLISTS) return -1;
+    if (which != LS_SONGS && which != LS_FAVORITES && which != LS_DOWNLOADED && which != LS_DOWNLOADING &&
+        which != LS_PLAYLISTS)
+        return -1;
     if (which == LS_PLAYLISTS && !scope) return -1;
     return lvsongs_open_src(src, which, scope, title ? title : "");
 }

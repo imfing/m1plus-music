@@ -9,6 +9,8 @@
 #include "fnv.h"
 #include "podcasts.h"
 #include "sbapi.h"
+#include "libsrc.h"
+#include "tdapi.h"
 #include "sbnet.h"
 #include "songinfo.h"
 #include "xfade.h"
@@ -68,12 +70,22 @@ static const char *lvin_srv_host(void) {
 
 static void lvin_look(lvn_info *i, void *rec, int again, const int *in) {
     const char *id3 = (const char *)PLAYSONG_ID3INFO, *path = cc_str(rec, REC_PATH);
-    int rec_id = I(rec, REC_ID), srv_stream = rec_id <= -2 && sbn_http_url(path) && sba_rec_track(rec_id)[0] != 0;
+    int rec_id = I(rec, REC_ID), td_stream = td_is_path(path) || tda_rec_track(rec_id)[0] != 0,
+        srv_stream = rec_id <= -2 && sbn_http_url(path) && sba_rec_track(rec_id)[0] != 0;
     int rate, bits, kbps, out = xfade_out_rate(), tags = !strcmp(id3, path), k;
     const char *codec = (const char *)in + PLAYINFO_FMT;
     char t[48], full[48], alt[24];
+    td_stream_info_t tdinfo;
     unsigned sig, track = cc_fnv(FNV_SEED, path);
     rate = in[PLAYINFO_RATE / 4], bits = in[PLAYINFO_BITS / 4], kbps = in[PLAYINFO_BITRATE / 4] / 1000;
+    if (td_stream && (rate <= 0 || bits <= 0)) {
+        const char *tid = td_is_path(path) ? path + 5 : tda_rec_track(rec_id);
+        if (tda_stream_info(tid, &tdinfo)) {
+            if (rate <= 0 && tdinfo.sample_rate) rate = (int)tdinfo.sample_rate;
+            if (bits <= 0 && tdinfo.bit_depth) bits = (int)tdinfo.bit_depth;
+            if (!*codec && tdinfo.codec[0]) codec = tdinfo.codec;
+        }
+    }
     sig = cc_fnv(track, codec);
     {
         int part[5] = {rate, bits, kbps, out, tags};
@@ -104,7 +116,9 @@ static void lvin_look(lvn_info *i, void *rec, int again, const int *in) {
         lvin_row(i, TR("Genre"), id3 + ID3_GENRE);
         if (year > 0) snprintf(t, sizeof t, "%d", year), lvin_row(i, TR("Year"), t);
     }
-    if (srv_stream) {
+    if (td_stream) {
+        i->place_key = TR("player_location"), i->place = "TIDAL"; /* (its size is not known) */
+    } else if (srv_stream) {
         unsigned bytes = sba_rec_size(rec_id);
         if (bytes) {
             songinfo_size(t, bytes);

@@ -9,12 +9,14 @@
 #include "podcasts.h"
 #include "books.h"
 #include "sbapi.h"
+#include "libsrc.h"
 #include "entries.h"
 #include "rowmenu.h"
 #include "songops.h"
 #include "upnext.h"
 #include "qhist.h"
 #include "nextalbum.h"
+#include "tdapi.h"
 #include "queueshare.h"
 
 /* The text of a track as the stock drawer shows it (@0x47a83c): the file name for a CUE track, else the title, else the file name. */
@@ -82,7 +84,7 @@ const char *qp_book_url(qp_art_t *a, void *rec) {
     return a->burl_ok ? a->burl : (const char *)0;
 }
 
-int qp_srv(void *rec) { return rec && sba_rec_track(I(rec, REC_ID))[0] != 0; }
+int qp_srv(void *rec) { return ls_rec_server(rec); }
 
 const char *qp_htext(const qh_entry *e) {
     const char *name = strrchr(e->path, '/');
@@ -103,7 +105,7 @@ void qp_next_repeat(void) {
 
 int qp_do_clear(void) {
     int r = pod_clear_upnext(1);
-    if (r == 1) na_drop_source();
+    if (r == 1) na_drop_source(), td_autoplay_stop(1);
     return r;
 }
 
@@ -235,6 +237,6 @@ int qp_row_act(unsigned at, unsigned base, unsigned count, unsigned n, int act) 
             : act == RMQ_AFTER ? pod_queue_move(at, count - 1)
                                : pod_queue_remove(at, 1);
     qp_edit_toast(r);
-    if (act == RMQ_REMOVE && r == POD_EDIT_OK && n == 1) na_drop_source();
+    if (act == RMQ_REMOVE && r == POD_EDIT_OK && n == 1) na_drop_source(), td_autoplay_stop(1);
     return r;
 }

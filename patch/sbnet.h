@@ -103,6 +103,9 @@ int sbn_get(sbn_server_t srv, const char *view, const char *id, const char *extr
 int sbn_download(const char *url, const char *part, const char *final, const char *dir_path, const char *identity,
                  sbn_sink_t *sink, int *resumable_out);
 
+/* libcurl write callback appending response bytes into an in-memory sbn_sink_t (up to SBN_RESPONSE_MAX). */
+unsigned sbn_mem_write(char *ptr, unsigned size, unsigned nmemb, void *ctx);
+
 /* MD5 of n bytes (n <= 247, what its 256-byte block buffer holds; sbn_auth_make passes up to 207), as used by the token. */
 void sbn_md5(const unsigned char *msg, unsigned n, unsigned char out[16]);
 
@@ -125,6 +128,8 @@ const char *sbn_object(const char *obj, const char *end, const char *key); /* th
 /* Member key of the object obj: a string goes to out, a number to *num (out[0] = 0), true/false/null
  * leave both empty. 1 found, 0 absent or odd type, -1 string too long for cap. */
 int sbn_member(const char *obj, const char *end, const char *key, char *out, unsigned cap, unsigned *num);
+/* As sbn_member_truncate, but \n stays a line break; every other call makes it a blank. */
+int sbn_member_lines(const char *obj, const char *end, const char *key, char *out, unsigned cap);
 /* 1 when member key of obj is the JSON literal true (false, null, absent and anything else: 0). */
 int sbn_bool(const char *obj, const char *end, const char *key);
 /* As sbn_member for strings, but a too-long string is cut at a UTF-8 boundary instead of failing. */

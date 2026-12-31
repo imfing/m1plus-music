@@ -20,6 +20,7 @@
 #include "sbapi.h"
 #include "libsrc.h"
 #include "sbsrc.h"
+#include "tdapi.h"
 #include "picker.h"
 #include "rowmenu.h"
 #include "qhist.h"
@@ -143,8 +144,8 @@ static int lvk_picture(void *rec, unsigned side, int radius, unsigned *px) {
     else if (bk_is_path(path))
         file = qp_book_url(&lvk.art, rec);
     else if (qp_srv(rec)) {
-        memcpy(url, "file://", 8);
-        r = sba_rec_cover(rec, url + 7, sizeof url - 7);
+        int srv = 0;
+        r = ls_rec_cover(rec, url, sizeof url, &srv);
         if (r == 0) return LVK_WAIT;
         file = r == 1 ? url : (const char *)0;
     } else if (qp_stream())
@@ -319,6 +320,7 @@ int lvk_on(void) { return lvk.on; }
 
 static void lvk_undo_run(void) {
     int r = pod_queue_undo();
+    if (r == POD_INSERT_OK) td_autoplay_stop(0);
     if (r == POD_INSERT_IDLE) lvh_toast(TR("Queue changed"), 2500);
     if (r == POD_INSERT_DLNA) lvh_toast(TR("Not available while DLNA is on"), 2500);
     if (r == POD_INSERT_MEMORY) lvh_toast(TR("Not enough memory"), 2500);

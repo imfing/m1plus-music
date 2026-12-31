@@ -177,7 +177,7 @@ def lists(ctx):
     expect = ctx.expect
     m = machine()
     expect(m.read_cstr(m.word(LIB)) == 'navidrome', 'lib_nd is named "navidrome"')
-    expect(m.word(LIB + F_CAPS) == 2 and member(m, F_COUNT) != 0, 'lib_nd: caps LS_CAP_SEARCH only (its pages show Search, no Cover Flow or Select yet); a count member')
+    expect(m.word(LIB + F_CAPS) == 10 and member(m, F_COUNT) != 0, 'lib_nd: caps LS_CAP_SEARCH and LS_CAP_DOWNLOAD (no Cover Flow or Select on its pages yet); a count member')
     expect(m.call(PSYMS['lib_navidrome'], count=2000000) == LIB and machine(conf=False).call(PSYMS['lib_navidrome'], count=2000000) == 0, 'lib_navidrome(): the source while a server is saved, NULL otherwise')
     # albums
     seed(m, 'albums.idx', 'album', [alb(1), alb(2, name='Zed', artist='Other')])

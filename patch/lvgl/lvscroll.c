@@ -187,9 +187,9 @@ int lvu_scroll_move(lvu_scroll *s, int y) {
 int lvu_scroll_release(lvu_scroll *s) {
     static const float faster[] = {1, 1.25f, 1.55f, 1.8f, 2.0f}; /* the flicks of a series */
     unsigned now = lvu_host.now_ms();
-    int same = now - s->flick_at < STREAK_MS, out = s->pos < 0 || s->pos > (float)s->end, dy = lvu_touch_dy(),
-        ms = lvu_touch_ms(), tap = 0;
-    float v = lvu_touch_fling(), finger = v;
+    int same = now - s->flick_at < STREAK_MS, out = s->pos < 0 || s->pos > (float)s->end,
+        dy = s->across ? lvu_touch_dx() : lvu_touch_dy(), ms = lvu_touch_ms(), tap = 0;
+    float v = s->across ? lvu_touch_fling_x() : lvu_touch_fling(), finger = v;
     char kind = '.';
     if (!s->drag && ms < QUICK_MS && LV_ABS(dy) >= STROKE) s->drag = 1; /* a flick cut short */
     s->coast = out, s->v = 0;

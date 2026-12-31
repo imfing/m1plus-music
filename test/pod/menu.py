@@ -128,7 +128,7 @@ def entry_tests(ctx):
     for i, (name, hid) in enumerate(want):
         m = Machine()
         m.call(on_row, a0=rows_ex + 12 * (n_items + i), count=5000000)
-        if name in lists or name == 'Composers' or name == 'Update Library':
+        if name in lists or name == 'Composers' or name == 'Update Library' or name == 'Tidal':
             win = 'm1plus_lvgl'
             expect(('window_open', win) in m.calls, f'Extras > {name} opens {win}')
             m = Machine(); m.windows[win] = 0

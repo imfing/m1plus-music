@@ -419,7 +419,47 @@ void lvu_put_under_rect(lv_layer_t *l, const unsigned *under, int fx, int fy, in
     if (!under) return;
     lvu_image_dsc(&d, LVU_W, LVU_H, under, 0);
     lvu_put_image(l, &d, 0, 0, 256, 255);
-    if (fw > 0 && fh > 0) lvu_put_fill(l, fx - 1, fy - 1, fw + 2, fh + 2, lvu_pal.bg, 255, 0);
+    if (fw <= 0 || fh <= 0) return;
+    if (under == lvu_host.morph.under && lvu_host.morph.ground)
+        lvu_put_fill(l, fx, fy, fw, fh, lvu_host.morph.ground, 255, 0);
+    else
+        lvu_put_fill(l, fx - 1, fy - 1, fw + 2, fh + 2, lvu_pal.bg, 255, 0);
+}
+
+#define MORPH_SPRING 0.028f /* about 200 ms */
+
+int lvu_morph_spring(float *p, float *v, float *behind, int want, unsigned dt) {
+    unsigned go;
+    for (go = lvu_paced(behind, dt); go; --go) {
+        *v -= MORPH_SPRING * MORPH_SPRING * (*p - (float)want) + 2 * MORPH_SPRING * *v;
+        *p += *v;
+    }
+    if (LV_ABS(*p - (float)want) >= 0.004f) return 0;
+    *p = (float)want, *v = 0;
+    return 1;
+}
+
+void lvu_put_morph_bar(lv_layer_t *l, float p) {
+    static lv_image_dsc_t d; /* (LVGL may draw after this returns) */
+    const lvu_morph *m = &lvu_host.morph;
+    int opa = 255 - (int)(clamp01(p / MORPH_SOLID) * 255);
+    if (!m->under || m->bar_w <= 0 || opa <= 0) return;
+    lvu_image_dsc(&d, m->bar_w, m->bar_h, m->under + m->bar_y * LVU_W + m->bar_x, 0);
+    d.header.stride = LVU_W * 4, d.data_size = (uint32_t)(m->bar_h * LVU_W * 4);
+    lvu_put_rect_r(l, &d, m->bar_x, m->bar_y, m->bar_w, m->bar_h, m->bar_h / 2, opa);
+}
+
+int lvu_morph_words(float p) { return (int)(clamp01((p - MORPH_TEXT_FROM) / (1.0f - MORPH_TEXT_FROM)) * 255); }
+
+int lvu_morph_nav(float p, int want) { return want ? (int)(clamp01(p / MORPH_SOLID) * 255) : lvu_morph_words(p); }
+
+unsigned lvu_morph_bar(unsigned target, float p) {
+    int k = (int)(clamp01(p / MORPH_SOLID) * 256.0f);
+    unsigned base = lvu_pal.bg;
+    if (!target || k <= 0) return 0;
+    return (((base >> 16 & 255u) * (unsigned)(256 - k) + (target >> 16 & 255u) * (unsigned)k) >> 8) << 16 |
+           (((base >> 8 & 255u) * (unsigned)(256 - k) + (target >> 8 & 255u) * (unsigned)k) >> 8) << 8 |
+           (((base & 255u) * (unsigned)(256 - k) + (target & 255u) * (unsigned)k) >> 8);
 }
 
 void lvu_put_under(lv_layer_t *l, const unsigned *under, int fx, int fy, int fside) {
@@ -630,6 +670,10 @@ void lvu_put_glass(lv_layer_t *l, int x, int y, int w, int h, int radius, int op
     lv_draw_rect(l, &d, &a);
 }
 
+void lvu_put_bar_glass(lv_layer_t *l, int x, int y, int w, int h, int lit) {
+    lvu_put_glass(l, x, y, w, h, h / 2, lvu_host.light ? 218 : 188, lit, 10, 16, 4, lvu_host.light ? 28 : 64);
+}
+
 static int seg_moving(void) {
     int i;
     for (i = 0; i < core.nseg; ++i)
@@ -670,6 +714,53 @@ void lvu_put_rail(lv_layer_t *l, int x, int y, int w) {
 void lvu_put_rail_pill(lv_layer_t *l, int x, int y, int w) {
     int h = LVU_RAIL_H - 2 * LVU_RAIL_PAD;
     lvu_put_fill(l, x, y + LVU_RAIL_PAD, w, h, lvu_host.light ? lvu_pal.surface2 : lvu_ink(0x3C3C40), 255, h / 2);
+}
+
+void lvu_put_pair_fill(lv_layer_t *l, int x, int y, int w, int lit, int glass) {
+    if (glass)
+        lvu_put_fill(l, x, y, w, SG_PILL_H, 0xFFFFFF, lvu_host.light ? (lit ? 180 : 230) : (lit ? 96 : 64), SG_PILL_R);
+    else
+        lvu_put_fill(l, x, y, w, SG_PILL_H, lit ? lvu_pal.pair_down : lvu_pal.pair, 255, SG_PILL_R);
+}
+
+int lvu_put_pill_word(lv_layer_t *l, const char *word, const lv_image_dsc_t *g, int room, int x, int y, int w,
+                      unsigned ink, int tint) {
+    int gw = room ? SG_PILL_GLYPH + SG_PILL_GAP : 0, px = 18, tw = lvu_text_w(word, 18);
+    if (tw > w - (SG_PILL_H - SG_PILL_GLYPH) / 2 - gw) px = SG_PILL_PX_SMALL;
+    if (px != 18) tw = lvu_text_w(word, (unsigned)px);
+    x += LV_MAX((w - gw - tw) / 2, 8);
+    if (g) {
+        int gx = x + (SG_PILL_GLYPH - (int)g->header.w) / 2, gy = y + (SG_PILL_H - (int)g->header.h) / 2;
+        if (tint)
+            lvu_put_glyph(l, g, gx, gy, ink);
+        else
+            lvu_put_image(l, g, gx, gy, 256, 255);
+    }
+    lvu_put_text(l, word, x + gw, y + 1, tw + 4, SG_PILL_H, (unsigned)px, ink, LV_TEXT_ALIGN_LEFT,
+                 1); /* (capitals sit high in the line) */
+    return x;
+}
+
+void lvu_put_press(lv_layer_t *l, int x, int y, int w, int h, int over) {
+    lvu_put_fill(l, x, y, w, h,
+                 !over            ? lvu_pal.press
+                 : lvu_host.light ? 0x000000
+                                  : 0xFFFFFF,
+                 !over            ? 255
+                 : lvu_host.light ? 22
+                                  : DP_PRESS >> 24,
+                 0);
+}
+
+void lvu_put_hair(lv_layer_t *l, int x, int y, int w, int over) {
+    lvu_put_fill(l, x, y, w, 1,
+                 !over            ? lvu_pal.hair
+                 : lvu_host.light ? 0x000000
+                                  : 0xFFFFFF,
+                 !over            ? 255
+                 : lvu_host.light ? 24
+                                  : DP_HAIR >> 24,
+                 0);
 }
 
 void lvu_put_rail_word(lv_layer_t *l, const char *t, int x, int y, int w, int on) {
@@ -1109,8 +1200,11 @@ int lvu_touch_frames(void) { return core.ntrack; }
 int lvu_touch_dragged(void) { return core.dragged; }
 int lvu_touch_ms(void) { return (int)((core.down ? lvu_host.now_ms() : core.t_up) - core.t_down); }
 int lvu_touch_dy(void) { return core.ntrack ? core.y_down - core.track[(core.ntrack - 1) % TRACK].y : 0; }
+int lvu_touch_dx(void) { return core.ntrack ? core.x_down - core.track[(core.ntrack - 1) % TRACK].x : 0; }
 
-float lvu_touch_speed(void) {
+static int along(const touch_t *t, int across) { return across ? t->x : t->y; }
+
+static float touch_speed(int across) {
     const touch_t *last = &core.track[(core.ntrack + TRACK - 1) % TRACK], *old = last;
     int i, dt, still = (int)((core.down ? lvu_host.now_ms() : core.t_up) - last->t);
     if (core.ntrack < 2 || still > STILL_MS) return 0;
@@ -1120,22 +1214,28 @@ float lvu_touch_speed(void) {
         old = k;
     }
     dt = (int)(last->t - old->t) + (still > LIFT_MS ? still - LIFT_MS : 0);
-    return (float)(old->y - last->y) / (float)LV_MAX(dt, 8);
+    return (float)(along(old, across) - along(last, across)) / (float)LV_MAX(dt, 8);
 }
 
+float lvu_touch_speed(void) { return touch_speed(0); }
+
 /* The speed a list goes on with: by how far the finger went that way in the last REST_MS. */
-float lvu_touch_fling(void) {
+static float touch_fling(int across) {
     const touch_t *last = &core.track[(core.ntrack + TRACK - 1) % TRACK];
-    float v = lvu_touch_speed();
+    float v = touch_speed(across);
     int i, far = 0;
     if (v == 0 || last->t - core.t_down < REST_MS) return v;
     for (i = 2; i <= TRACK && i <= core.ntrack; ++i) {
         const touch_t *k = &core.track[(core.ntrack - i) % TRACK];
-        far = LV_MAX(far, v > 0 ? k->y - last->y : last->y - k->y);
+        int went = along(k, across) - along(last, across);
+        far = LV_MAX(far, v > 0 ? went : -went);
         if (last->t - k->t >= REST_MS) break; /* (where it was as they began) */
     }
     return v * (float)LV_CLAMP(0, far - REST_PX, FLICK_PX - REST_PX) / (float)(FLICK_PX - REST_PX);
 }
+
+float lvu_touch_fling(void) { return touch_fling(0); }
+float lvu_touch_fling_x(void) { return touch_fling(1); }
 
 static uint32_t on_clock(void) { return lvu_host.now_ms(); }
 

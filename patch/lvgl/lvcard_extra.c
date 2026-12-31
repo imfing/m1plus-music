@@ -816,6 +816,52 @@ static void vce_songhead_draw(lv_layer_t *l, int x, int y, int w, int h, const l
     }
 }
 
+/* LVC_CUST_INFOHEAD: centered 96 px photo/cover, title and subtitle (Artist/Album Info) */
+#define VCE_IH_W 280
+#define VCE_IH_TITLE_H 26
+
+static int vce_infohead_lines(const char *t, char l0[200], char l1[200]) {
+    l0[0] = l1[0] = 0;
+    if (!t || !*t) return 0;
+    return lvu_wrap2(l0, l1, 200, t, 22, VCE_IH_W) ? 2 : 1;
+}
+
+int lvc_infohead_h(const lvc_infohead_data *d) {
+    char l0[200], l1[200];
+    int n = d ? vce_infohead_lines(d->title, l0, l1) : 1;
+    int sub_h = d && d->sub && *d->sub ? (d->is_album ? 22 : 20) : 0;
+    return 4 + LVC_INFOHEAD_SIDE + 10 + (n ? n * VCE_IH_TITLE_H : VCE_IH_TITLE_H) + sub_h + 14;
+}
+
+static void vce_infohead_draw(lv_layer_t *l, int x, int y, int w, int h, const lvc_item *it) {
+    const lvc_infohead_data *d = (const lvc_infohead_data *)it->extra;
+    char l0[200], l1[200];
+    int cx = (LVU_W - LVC_INFOHEAD_SIDE) / 2, tx = (LVU_W - VCE_IH_W) / 2, cy = y + 4, n;
+    (void)x, (void)w, (void)h;
+    if (!d) return;
+    if (d->cover)
+        vce_put_img_buf(l, cx, cy, LVC_INFOHEAD_SIDE, LVC_INFOHEAD_SIDE, d->cover);
+    else
+        lvu_put_fill(l, cx, cy, LVC_INFOHEAD_SIDE, LVC_INFOHEAD_SIDE, lvu_pal.surface2, 255,
+                     d->is_album ? cover_radius(LVC_INFOHEAD_SIDE) : LVC_INFOHEAD_SIDE / 2);
+    cy += LVC_INFOHEAD_SIDE + 10;
+    n = vce_infohead_lines(d->title, l0, l1);
+    if (n >= 1) {
+        lvu_put_text(l, l0, tx, cy, VCE_IH_W, VCE_IH_TITLE_H, 22, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        cy += VCE_IH_TITLE_H;
+    }
+    if (n >= 2) {
+        lvu_put_text(l, l1, tx, cy, VCE_IH_W, VCE_IH_TITLE_H, 22, lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
+        cy += VCE_IH_TITLE_H;
+    }
+    if (d->sub && *d->sub) {
+        unsigned px = d->is_album ? 15u : 13u;
+        unsigned col = lvc_over_photo() && lvu_host.light ? LVU_NP_SUB : (d->is_album ? lvu_pal.text2 : lvu_pal.text3);
+        lvu_fit(l0, sizeof l0, d->sub, px, VCE_IH_W);
+        lvu_put_text(l, l0, tx, cy + 2, VCE_IH_W, d->is_album ? 20 : 18, px, col, LV_TEXT_ALIGN_CENTER, 1);
+    }
+}
+
 void lvc_extra_init(void) {
     lvc_register_custom(LVC_CUST_BHSUM, vce_bhsum_draw, NULL);
     lvc_register_custom(LVC_CUST_BHLVL, vce_bhlvl_draw, vce_bhlvl_touch);
@@ -824,4 +870,5 @@ void lvc_extra_init(void) {
     lvc_register_custom(LVC_CUST_LOCKWP, vce_lockwp_draw, vce_lockwp_touch);
     lvc_register_custom(LVC_CUST_UPDATE, vce_update_draw, vce_update_touch);
     lvc_register_custom(LVC_CUST_SONGHEAD, vce_songhead_draw, NULL);
+    lvc_register_custom(LVC_CUST_INFOHEAD, vce_infohead_draw, NULL);
 }

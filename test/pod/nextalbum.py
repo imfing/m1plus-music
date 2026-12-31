@@ -370,6 +370,7 @@ class EM(UP.UM):
 
     def __init__(self):
         super().__init__()
+        self.handlers.pop(NEXT_SONG)   # run for real
         self.handlers[PSYMS['stock_start_player_trampoline']] = 'stock_start_player'
         for off, nm, at in ((0xc84, 'deque_size', 0x7478b0), (0xa24, 'deque_at', 0x7478b4), (0x950, 'send', 0x7478b8)):   # mclNextSong's GOT slots of the libcstl / libc calls (the image holds lazy stubs): bound to trapped addresses
             self.setword(pod.GP - off, at); self.handlers[at] = nm

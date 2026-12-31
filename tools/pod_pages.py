@@ -440,7 +440,6 @@ PAGE_ORDER = [   # every page, in the order of its number: this table alone deci
     'm1plus_podcasts',
     'm1plus_tape',
     'm1plus_npset',
-    'm1plus_keyboard',
     'm1plus_keyboards',
     'm1plus_tapetheme',
     'm1plus_about',
@@ -1469,11 +1468,8 @@ PCDIR_PAGE = Page('m1plus_podcastdirectory', 'm1plus_podcastdirectory_page', 'Po
 NEXTALBUM_PAGE = Page('m1plus_nextalbum', 'm1plus_nextalbum_page', 'Continue Playing', layout=[Row('Off', ACT_NASET, 0), Row('Next Albums', ACT_NASET, 1),
                                                                                         Note('Plays the next album in the order of Albums, the artist or Cover Flow', lines=2)])
 
-# The keyboard page (patch/keyboard.c, docs/modules/keyboard.md): the navbar, a search field and our own QWERTY pad; opened by keyboard_open (the Developer row, later podcast search), no menu row.
-KEYBOARD = Page('m1plus_keyboard', 'm1plus_keyboard_page', 'Keyboard', kind='keyboard')
-
 # Settings > General > Keyboards (iOS style): the keyboards the on-screen keyboard offers. English is on by default, French (AZERTY) and Chinese (Pinyin) off, in iOS order; any of them may be
-# turned off but the last one on (its row is dimmed and takes no tap). With two or more on, the keyboard page has a language key (and with Chinese a pinyin layer with a candidate strip, docs/modules/keyboard.md). The choices are saved in /mnt/data/m1plus/keyboard-english, keyboard-french and keyboard-pinyin (patch/keyboard.c).
+# turned off but the last one on (its row is dimmed and takes no tap). With two or more on, the on-screen keyboard has a language key (and with Chinese a pinyin layer with a candidate strip, docs/modules/keyboard.md). The choices are saved in /mnt/data/m1plus/keyboard-english, keyboard-french and keyboard-pinyin (patch/keyboard.c).
 KEYBOARDS_PAGE = Page('m1plus_keyboards', 'm1plus_keyboards_page', 'Keyboards', layout=[
     Row('English', ACT_KB_EN),
     Row('French (AZERTY)', ACT_KB_FR),
@@ -1494,7 +1490,7 @@ QUEUE_PAGE = Page('m1plus_queue', 'm1plus_queue_page', 'Queue', kind='queue')
 WIFI_PAGE = Page('m1plus_wifi', 'm1plus_wifi_page', 'Wi-Fi', kind='wifi')
 # One network's info page (patch/wifipage.c wi_open): opened by a network row's info glyph; the navbar's title is the network's name (the payload sets it).
 WIFIINFO_PAGE = Page('m1plus_wifiinfo', 'm1plus_wifiinfo_page', 'Wi-Fi', kind='wifiinfo')
-# The password page (patch/wifipage.c wk_open): "Enter Password" for a secured network that is joined for the first time, our keyboard embedded (keyboard_attach, KB_PASSWORD).
+# The password page (patch/wifipage.c wk_open): "Enter Password" for a secured network that is joined for the first time, with the AWTK pad.
 WIFIPASS_PAGE = Page('m1plus_wifipass', 'm1plus_wifipass_page', 'Enter Password', kind='wifipass')
 # The Other Network flow (patch/wifipage.c wo_open, ws_open): one page for a hidden network (name, security, password; the keyboard embedded, KB_*) and the Security picker it opens.
 WIFIOTHER_PAGE = Page('m1plus_wifiother', 'm1plus_wifiother_page', 'Join Wi-Fi Network', kind='wifiother')

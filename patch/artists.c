@@ -212,3 +212,7 @@ int artists_open(int home) { return lvartists_open(home) ? pod_home_open(home ? 
 int artists_open_src(const lib_src_t *src) {
     return src && src != &lib_stock ? lvartists_open_src(src) : artists_open(0);
 }
+
+int artists_open_src_in(const lib_src_t *src, void *scope, const char *title) {
+    return src && src != &lib_stock ? lvartists_open_src_in(src, scope, title) : artists_open(0);
+}

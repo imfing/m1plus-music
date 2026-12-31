@@ -1,33 +1,29 @@
 # Keyboard
 
-**Sources:** `patch/lvkb.c` + `patch/lvgl/lvkb.c` (LVGL keyboard), `patch/keyboard.c`, `patch/keyboard.h` (AWTK keyboard
-for Tidal Search, settings, shared constants); `build_keyboard_page` and `keyboard_pad_widgets` in `tools/pod_ui.py`,
-`tools/pod_keyboard.py`.
+**Sources:** `patch/lvkb.c` + `patch/lvgl/lvkb.c` (the keyboard), `patch/keyboard.c`, `patch/keyboard.h` (settings,
+Pinyin engine lifetime, limits and flags).
 
-Our own on-screen keyboard replaces stock's T9 popup (laid out 640 px wide in a 320 px popup) wherever we use it, and
-types English, French (AZERTY) and Chinese. LVGL pages embed the pure-LVGL keyboard (`lvkb_*`): iOS layout,
-Dark/Light, long-press accent strip, spacebar caret trackpad, delete repeat and Pinyin candidates. The AWTK keyboard
-remains only for Tidal Search, whose stock page hosts its pad ([tidalkb](tidalkb.md)). No hook, no new import, no
-thread.
+Our own on-screen keyboard replaces stock's T9 popup (laid out 640 px wide in a 320 px popup) on our LVGL pages, and
+types English, French (AZERTY) and Chinese: iOS layout, Dark/Light, long-press accent strip, spacebar caret trackpad,
+delete repeat and Pinyin candidates. No hook, no new import, no thread.
 
 ## Behaviour
 
-Both keyboards behave alike; geometry and timings are in `patch/keyboard.h` and `patch/lvgl/lvkb.c`.
+Geometry and timings are in `patch/lvgl/lvkb.c`, the text limits in `patch/keyboard.h`.
 
 - **Pages:** lowercase, uppercase, 123 and #+=. Every printable ASCII character is typeable.
 - **Shift** is one-shot: an empty field starts on capitals, the first letter returns to lowercase. Space is ignored at
   the start and after a space (except in password or literal fields).
-- **Caps lock:** a second tap on shift within `KB_CAPS_MS` locks capitals. A tap on shift, the language key, a text the
+- **Caps lock:** a second tap on shift within `K_CAPS_MS` locks capitals. A tap on shift, the language key, a text the
   page sets or a new keyboard ends it.
 - A char key types when the finger lifts on it. Delete acts on touch down and repeats while held.
 - **Gap rule:** a touch on the pad that hits no key goes to the nearest key, as on an iPhone, so every key's touch area
-  fills the gaps and margins (on the device 6% of taps missed, all in 1 to 4 px gaps). `nearest_key` in
-  `tools/pod_keyboard.py` is the model.
+  fills the gaps and margins (on the device 6% of taps missed, all in 1 to 4 px gaps).
 - **Caret:** letters, candidates and delete act at the caret. A tap in the field puts it at the nearest character
-  boundary. Holding space (`KB_ACC_MS`) makes the pad a trackpad until the finger lifts, and types no space. There is
+  boundary. Holding space makes the pad a trackpad until the finger lifts, and types no space. There is
   no magnifier or drag in the field: nothing can be drawn above the finger at the top of the window.
 - **Long-press accents** (English and French letter pages): holding a key with accents shows a strip of variants, French
-  first (`KB_ACCENTS`); slide to pick, lift to type. A quick tap types the letter once.
+  first (`K_ACCENTS`); slide to pick, lift to type. A quick tap types the letter once.
 - A field takes `KB_MAX` (63) bytes unless the caller asks for more (`KB_MAX_LONG` 255 for feed and stream addresses).
   Text is cut only between characters.
 
@@ -61,8 +57,6 @@ is first used and closes with the page.
 
 ## API
 
-### LVGL pages
-
 A page embeds the keyboard by filling an `lvk_cfg` with `lvkb_config` and uses `lvkb_text`, `lvkb_set_text`,
 `lvkb_show`, `lvkb_shown` (`patch/lvhost.h`). `lvkb_prompt_open` (`patch/lvkb.c`) is the one-field page for a name: Done
 with a non-empty trimmed text closes the page, then calls back; Back closes without a call.
@@ -75,23 +69,6 @@ with a non-empty trimmed text closes the page, then calls back; Back closes with
 
 Callers: [search](search.md), [radio](radio.md), [podcasts](podcasts.md), audiobooks, [peq](peq.md),
 [playlists](playlists.md), [wifi](wifi.md), Subsonic sign-in.
-
-### In a stock page
-
-`keyboard_attach` (`patch/keyboard.h`) puts the pad on an AWTK window's own widgets (`keyboard_pad_widgets()`), found by
-name. One keyboard at a time; `keyboard_detach` on the page's destroy. `on_change` runs at every refresh (the caller
-ignores a repeat) and does not include a candidate being composed.
-
-Stock behaviour the AWTK keyboard relies on:
-
-- A button's own `on_event` emits `EVT_CLICK` before `widget_on` handlers see the pointer up, so the accent strip
-  suppresses the click and commits on the lift only.
-- Stock's hit test skips an insensitive parent, so the field must stay sensitive.
-- Space lies on the top of stock's swipe-up-to-Home zone, where a press gets no moves; the trackpad clears
-  `BEFORE_PRESS_Y` so moves arrive and the lift is no Home swipe.
-- Stock queues only a few events per tick and drops the rest, and `widget_measure_text` walks the glyph cache, so a
-  trackpad move must measure no text.
-- A button grabs its touch itself; the pad does not, so a gap touch that opens the accent strip grabs explicitly.
 
 ## Pinyin engine
 
@@ -120,4 +97,4 @@ crashes (Latin and fullwidth letters, rare characters, unassigned code points). 
 
 - No number row, no accents on the Chinese layer or symbol pages, no fullwidth punctuation, no Korean or Japanese
   layers.
-- Stock's T9 popups in other stock windows are unchanged.
+- Stock's T9 popups in stock windows are unchanged.

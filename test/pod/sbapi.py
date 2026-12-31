@@ -1,7 +1,8 @@
 """The Navidrome data layer (patch/sbapi.c, patch/sbapi.h, docs/modules/subsonic.md "Cache and requests"): the conf file, the guard, the cache files on the card, the metadata worker (one detached
 thread, a small request queue, a generation counter, a status record) and every request it makes, against a scripted libcurl. The parsers are patch/sbparse.c's (real), so the fixtures are real Subsonic JSON. Sections: conf, guard, cache, worker, sync, songs, folders, star, cover, play, urls, bg, big (everything, or `sbapi/<section>`)."""
-import hashlib, json, os, re, struct
+import hashlib, io, json, os, re, struct
 from urllib.parse import parse_qs, urlparse
+from PIL import Image
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -824,6 +825,19 @@ def star(ctx):
            'the worker ran both in order: star then unstar, the file is off, the overlay gone')
 
 
+def gray_cover(fmt, side=168):
+    b = io.BytesIO()
+    Image.new('L', (side, side), 90).save(b, fmt)
+    return b.getvalue()
+
+
+def jpeg_of(data):
+    """(mode, size) of a picture's bytes, None if it is none."""
+    try:
+        with Image.open(io.BytesIO(data)) as im: return im.mode, im.size
+    except OSError: return None
+
+
 def cover(ctx):
     expect = ctx.expect
     site = Site(getCoverArt={'body': JPEG})
@@ -857,6 +871,12 @@ def cover(ctx):
     m = machine(site=Site(getCoverArt={'body': b'\x89PNG\r\n\x1a\n' + bytes(30)}))
     run_one(m, 'sba_cover', 'c4')
     expect(call(m, 'sba_cover_have', 'c4') == 1, 'a PNG is accepted')
+    # Stock's loader takes three or four channels only: a black and white cover is saved again in colour
+    for fmt in ('JPEG', 'PNG'):
+        m = machine(site=Site(getCoverArt={'body': gray_cover(fmt)}))
+        run_one(m, 'sba_cover', 'gray')
+        got = m.fs.get(f'{COVERS}/{fnv("gray"):08x}-168.jpg', b'')
+        expect(jpeg_of(got) == ('RGB', (168, 168)) and not [p for p in m.fs if p.endswith('.tmp')], f'a greyscale {fmt} is saved in colour ({jpeg_of(got)})')
     # the server has none: an empty marker
     m = machine(site=Site(getCoverArt={'rc': 22, 'code': 404}))
     run_one(m, 'sba_cover', 'c5')

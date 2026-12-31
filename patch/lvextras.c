@@ -88,6 +88,7 @@ static int lvx_begin(void *win) {
     lvx.m.nav = nav, lvx.m.nnav = 3, lvx.m.title_end = NAV_VIEW_X;
     lvx_read();
     home_extras_opened(win);
+    lvx.m.folded = 1;
     lvl_give(&lvx.m, SG_TITLE_H);
     return 0;
 }

@@ -27,6 +27,9 @@
 #include "radio.h"
 #include "sbapi.h"
 #include "sbsrc.h"
+#include "tdapi.h"
+#include "tdsrc.h"
+#include "lvtd.h"
 #include "songinfo.h"
 #include "songops.h"
 #include "lvhost.h"
@@ -81,7 +84,8 @@ enum {
     MODE_LYRICS,
     MORE_GOEP,
     MORE_RD_FAV,
-    MORE_RD_INFO
+    MORE_RD_INFO,
+    MORE_RADIO
 };
 #define LVP_DEL_FILE 0x14 /* stock confirminfo_dialog answer: delete file too (patch/playmore.c PM_DEL_FILE) */
 #define LVP_DEL_PATH 768
@@ -202,7 +206,8 @@ static int lvp_kind(void *rec) {
     if (bk_is_path(p)) return LVN_BOOK;
     return LVN_MUSIC;
 }
-static int lvp_server(void *rec) { return sba_rec_track(*(int *)((char *)rec + REC_ID))[0] != 0; }
+static int lvp_server(void *rec) { return ls_rec_server(rec); }
+static int lvp_stream(void) { return sbs_playing_stream() || tda_playing_stream(); }
 static int lvp_speed(void) {
     int mode = *(volatile int *)PLAYSPEED_MODE;
     return mode < 0 || mode >= PC_SPEEDS ? 0 : mode;
@@ -211,13 +216,15 @@ static int lvp_speed(void) {
 int lvp_fav(void *rec) {
     ls_row_t x;
     const char *p;
+    const lib_src_t *src;
     if (!rec) return -1;
     p = cc_str(rec, REC_PATH);
     if (bk_is_path(p) || (!pc_is_path(p) && qp_stream())) return -1;
     if (pc_is_path(p)) return checkFavExist(rec) != 0;
-    if (!lvp_server(rec)) return fs_has_rec(rec) != 0;
+    src = ls_rec_source(rec);
+    if (!src) return fs_has_rec(rec) != 0;
     memset(&x, 0, sizeof x);
-    lib_nd.row(&lib_nd, rec, &x);
+    src->row(src, rec, &x);
     return x.fav != 0;
 }
 
@@ -335,7 +342,7 @@ static void lvp_track(void *rec) {
     lvp.m.notes_none = TR("No description");
     lvp_meta_sync(rec);
     lvp.m.fav = lvp_fav(rec);
-    lvp.fav_gen = sba_gen();
+    lvp.fav_gen = sba_gen() + tda_gen();
     lvp.m.home = lvt_on() ? lvt_home(rec) : lvp.m.home && !lvp.since; /* (a list lends the cover it opened from) */
     if (*cc_str(rec, REC_ALBUM) && m1_tone_get(cc_album_key(rec), &tone)) lvp_colour(tone);
     lvp.since = time_now_ms() | 1, lvp.saw = 0, lvp.snap_cover = 0;
@@ -505,7 +512,7 @@ static int lvp_cover(void *rec) {
     /* Until then a tile (or another file) only stands in for it. Asked before the file is looked for: it may land in between. */
     int done = lvp.cover_of == lvp.track || np_cover_ready(rec) ||
                (!remote && (int)(time_now_ms() - lvp.since) >= LVP_STALE_MS);
-    const char *server = remote ? sba_now_cover(rec) : (const char *)0;
+    const char *server = remote ? ls_now_cover(rec) : (const char *)0;
     const char *path = server ? server : np_cover_resolve(&busy, (const char *)0);
     const char *hi = !server ? lvp_hi_file(rec) : (const char *)0;
     unsigned sig, fkey = 0, fit, t, *to, now = time_now_ms();
@@ -639,7 +646,7 @@ static void lvp_look(void) {
     else if (!wait && !lvp.tags && lvp_meta_sync(rec))
         what = info = 1;
     if (!wait && lvp_server(rec)) {
-        unsigned g = sba_gen();
+        unsigned g = sba_gen() + tda_gen();
         if (g != lvp.fav_gen) {
             int fv = lvp_fav(rec);
             lvp.fav_gen = g;
@@ -1202,7 +1209,7 @@ int lvp_front(void) {
         if (lvp.expect && (key == lvp.expect || key != lvp.was)) /* the player has moved since (lvp_look) */
             lvp.expect = lvp.was = 0, lvp.since = time_now_ms() | 1;
         lvp.m.fav = lvp_fav(rec);
-        lvp.fav_gen = sba_gen();
+        lvp.fav_gen = sba_gen() + tda_gen();
         lvp.m.speed = lvp_speed();
         lvp.m.mode = ps_playmode();
         lvp.m.playing = lvp.expect || st == MB_PLAYING;
@@ -1278,10 +1285,11 @@ void lvp_fav_add(void *rec) {
 }
 
 static void lvp_star(void *rec) {
-    if (lvp_server(rec)) {
+    const lib_src_t *src = ls_rec_source(rec);
+    if (src) {
         int was = lvp_fav(rec);
         if (was < 0) return;
-        ls_favorite(&lib_nd, rec, was);
+        ls_favorite(src, rec, was);
     } else { /* stock's manage_myfav */
         if (checkFavExist(rec))
             deleteMusicFromFav(rec);
@@ -1290,7 +1298,7 @@ static void lvp_star(void *rec) {
         fs_dirty();
     }
     lvp.m.fav = lvp_fav(rec);
-    lvp.fav_gen = sba_gen();
+    lvp.fav_gen = sba_gen() + tda_gen();
     lvn_changed(1);
 }
 
@@ -1348,8 +1356,7 @@ static void lvp_delete_song(void *rec) {
     void *cur;
     unsigned i;
     int id, cue, ans;
-    if (!rec || sbs_playing_stream() || lvp_kind(rec) != LVN_MUSIC ||
-        (lvp.sheet_track && lvp_key(rec) != lvp.sheet_track)) {
+    if (!rec || lvp_stream() || lvp_kind(rec) != LVN_MUSIC || (lvp.sheet_track && lvp_key(rec) != lvp.sheet_track)) {
         pod_toast(TR("msg_delsongfailed"));
         return;
     }
@@ -1370,7 +1377,7 @@ static void lvp_delete_song(void *rec) {
     if (ans != CONFIRM_YES && ans != LVP_DEL_FILE) return;
     cur = cc_playing();
     if (!cur || lvp_kind(cur) != LVN_MUSIC || *(int *)((char *)cur + REC_ID) != id ||
-        *(int *)((char *)cur + REC_CUE_START) != cue || strcmp(cc_str(cur, REC_PATH), path) || sbs_playing_stream()) {
+        *(int *)((char *)cur + REC_CUE_START) != cue || strcmp(cc_str(cur, REC_PATH), path) || lvp_stream()) {
         pod_toast(TR("msg_delsongfailed"));
         return;
     }
@@ -1416,14 +1423,19 @@ static void lvp_build_sheet(void *rec, int brief, lvl_choice *p0, int *n0, lvl_c
     }
     /* Music: 2 swipeable pages on Now Playing, or a trimmed single page from Queue header */
     {
-        int st = qp_stream(), sb_st = sbs_playing_stream(), srv = rec && lvp_server(rec);
+        int st = qp_stream(), sb_st = lvp_stream(), srv = rec && lvp_server(rec);
+        int is_td = rec && ls_rec_source(rec) == &lib_td;
         int can_art = get_wifisignal() > 0 && !srv && !st;
         int no_file = st || sb_st;
         /* Page 1: everyday actions */
         if (!st) {
             lvp_add_row(p0, n0, TR("Go to Album"), (const char *)0, "player_albuminfo", MORE_ALBUM, 0, 0, 0);
             lvp_add_row(p0, n0, TR("Go to Artist"), (const char *)0, "player_songerinfo", MORE_ARTIST, 0, 0, 0);
-            lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 1, sb_st ? 2 : 0, 0);
+            if (is_td) {
+                lvp_add_row(p0, n0, TR("Go to Track Radio"), (const char *)0, "pod_ic_sh_radio", MORE_RADIO, 1, 0, 0);
+                lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 0, 0, 0);
+            } else
+                lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 1, sb_st ? 2 : 0, 0);
         }
         if (brief) return;
         lvp_add_row(p0, n0, TR("Display Mode"), (const char *)0, "pod_ic_mode", MORE_MODE, !st, 0, LVM_ROW_CHEV);
@@ -1433,7 +1445,7 @@ static void lvp_build_sheet(void *rec, int brief, lvl_choice *p0, int *n0, lvl_c
                     LVM_ROW_VAL | LVM_ROW_STAY);
         lvp_add_row(p1, n1, TR("player_abrepeat"), lvp.ab_val, "p_abrepeat", MORE_AB, 0, 0, LVM_ROW_VAL | LVM_ROW_STAY);
         lvp_add_row(p1, n1, TR("Cover & Lyrics"), (const char *)0, "pod_ic_art", MORE_ART, 1, can_art ? 0 : 2, 0);
-        lvp_add_row(p1, n1, TR("Get Info"), (const char *)0, "rm_ic_info", MORE_INFO, 0, no_file ? 2 : 0, 0);
+        lvp_add_row(p1, n1, TR("Get Info"), (const char *)0, "rm_ic_info", MORE_INFO, 0, no_file && !is_td ? 2 : 0, 0);
         lvp_add_row(p1, n1, TR("Delete"), (const char *)0, "pod_ic_trash_red", MORE_DELETE, 1, no_file ? 2 : 1, 0);
     }
 }
@@ -1499,8 +1511,16 @@ static void lvp_more_act(int act) {
     else if (act == MORE_ALBUM || act == MORE_ARTIST) {
         if (!pm_goto(act == MORE_ARTIST)) pod_toast(TR("Not found"));
     } else if (act == MORE_ADD) {
-        if (sbs_playing_stream()) return;
+        if (rec && ls_rec_source(rec) == &lib_td) {
+            td_track_t t;
+            if (tds_track(rec, &t) && t.id[0]) lvtd_pl_pick(t.id);
+            return;
+        }
+        if (lvp_stream()) return;
         if (player_addplayList() < 0 || picker_open_rec(CLASS_ALL_SONGS, rec) < 0) pod_toast(TR("msg_addfailed"));
+    } else if (act == MORE_RADIO) {
+        td_track_t t;
+        if (tds_track(rec, &t) && t.id[0]) tds_open_radio(0, t.id, t.title);
     } else if (act == MORE_INFO)
         songinfo_open(rec);
     else if (act == MORE_LYRICS)

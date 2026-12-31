@@ -279,7 +279,6 @@ def rows_tests(expect):
     allowed.add(pod.fileoff(built, pod.BTHUB_SITE))                                                    # the All System Settings Bluetooth row's navigator_to call (patch/btpage.c bt_hub_open)
     allowed.add(pod.fileoff(built, pod.FORMAT_LAMP_SITE))                                                # on_wm_idle_status's mclGetPlayStatus call (patch/tracklamp.c tl_play_status)
     allowed.add(pod.fileoff(built, pod.PLAYREC_SITE))                                                    # on_wm_idle_status's add_playrecord call (patch/sbsrc.c sbs_play_record)
-    allowed.add(pod.fileoff(built, pod.TIDALKB_SITE))                                                    # the stock Tidal search page's edit_set_focus call (patch/tidalkb.c tidal_kb_focus)
     allowed.update(pod.fileoff(built, a) for a in pod.PULLDOWN_OPEN_SITES + (pod.PULLDOWN_DIALOG_SITE,))                               # on_wm_tsmove_fun's two navigator_to calls that open the page a pull-down tile chose (patch/pulldown.c pd_open_settings)
     allowed |= {pod.fileoff(built, pod.LIGHT_ON_SITE), pod.fileoff(built, pod.LIGHT_OFF_SITE)}   # screen_action's two toolSetBackLight calls (patch/battery.c bp_light_on / bp_light_off)
     allowed.add(pod.fileoff(built, pod.BATTERY_SITE))                                                    # show_sysbar_face's get_battery_capacity call (patch/battery.c)

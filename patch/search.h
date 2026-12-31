@@ -109,7 +109,7 @@ int search_filter_query(search_filter_t *f, const char *text);
 int search_filter_song(const search_filter_t *f, void *rec);
 
 /* Shared search engine state for patch/lvsearch.c (no duplicate folding/initials/history logic). */
-static inline int se_chip_count(const lib_src_t *src) { return src ? SEARCH_PLAYLISTS : SE_CHIPS; }
+int se_chip_count(const lib_src_t *src);
 int lvsearch_open(int scope, const lib_src_t *src);
 int se_eng_open(int scope, const lib_src_t *src);
 void se_eng_close(void);

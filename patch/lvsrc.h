@@ -10,7 +10,8 @@ enum { LSRC_SAME, LSRC_PAINT, LSRC_READ };
 
 typedef struct {
     const lib_src_t *src; /* NULL: the library */
-    int which; /* LS_*: LS_DOWNLOADED also watches dl_rows */
+    int which; /* LS_*: LS_DOWNLOADED and LS_DOWNLOADING also watch dl_rows */
+    int dls; /* so does this list: a downloaded album's */
     unsigned gen, rows, dl, look;
     ls_cpoll_t covers;
     void *dsd; /* the list a play answered -2 for, to be asked about; the page keeps it */

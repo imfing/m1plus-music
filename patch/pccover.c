@@ -13,6 +13,7 @@
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
+#include "home.h"
 #include "podcasts.h"
 #include "covercache.h"
 #include "pccover.h"
@@ -469,4 +470,26 @@ done:
 
 int pv_decode_jpeg(const char *path, unsigned size, int box, unsigned *out) {
     return pv_decode_cover_jpeg(path, size, box, out, 0, (cc_picture_t *)0);
+}
+
+static int pv_gray(const unsigned char *d, unsigned n) {
+    unsigned i = 2;
+    if (n > 26 && d[0] == 0x89 && d[1] == 'P') return d[25] == 0 || d[25] == 4; /* IHDR's colour type */
+    if (n < 4 || d[0] != 0xff || d[1] != 0xd8) return 0;
+    while (i + 9 < n && d[i] == 0xff) {
+        unsigned m = d[i + 1];
+        if (m == 0xff) {
+            ++i;
+            continue;
+        }
+        if (m >= 0xc0 && m <= 0xc2) return d[i + 9] == 1; /* the frame header's component count */
+        i += 2 + (d[i + 2] << 8 | d[i + 3]);
+    }
+    return 0;
+}
+
+void pv_colour(const char *path, const void *data, unsigned n, unsigned size) {
+    char tmp[HOME_TMP_MAX];
+    if (!pv_gray(data, n) || home_tmp_path(tmp, path)) return;
+    if (pv_square(path, tmp, size) == 1 && rename(tmp, path)) unlink(tmp);
 }

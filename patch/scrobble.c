@@ -39,6 +39,7 @@
 #include "listens.h"
 #include "qhist.h"
 #include "sbapi.h"
+#include "libsrc.h"
 
 /* The log's lock (scrobble.h): a zeroed pthread mutex (24 bytes on MIPS glibc), as the cover worker's. */
 static unsigned sc_mutex[8] __attribute__((section(".scratch"), aligned(8)));
@@ -547,7 +548,7 @@ void scrobble_note(void *t) {
     if (sc.track < 0) sc.track = I(t, REC_TRACK);
     if (sc.local <
         0) /* a file on the card or the flash: not a stream address, an audiobook or a server track (streamed, or downloaded: under SBA_MUSIC_DIR) */
-        sc.local = *path == '/' && !bk_is_path(path) && !sc_downloaded(path) && !*sba_rec_track(I(t, REC_ID)),
+        sc.local = *path == '/' && !bk_is_path(path) && !sc_downloaded(path) && !ls_rec_server(t),
         sc.ckey = cc_album_key(t);
     if (get_playtimeandlength(&pos, &len) != 1 || len <= 0 || pos < 0) {
         sc_still(); /* the player has no time (stopped) */

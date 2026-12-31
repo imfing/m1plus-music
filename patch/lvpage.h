@@ -83,6 +83,9 @@ typedef struct {
     const unsigned *under; /* 320 x 450 XRGB8888 frame of the lower page, or NULL */
     int start_open; /* 1: waking from sleep (already at p = 1; only morph back on Back) */
     int w, h; /* optional non-square source size (0: square side x side) */
+    unsigned ground; /* 0xRRGGBB left where the picture was; 0: the paper */
+    int tile; /* 1: the square picture of a tile, which an artist's round photo fades into */
+    int bar_x, bar_y, bar_w, bar_h; /* a bar of the lower page the picture goes under; bar_w 0: none */
 } lvu_morph;
 
 /* What the stock side gives. */
@@ -332,7 +335,11 @@ typedef struct {
     const lvl_modal *modal; /* non-NULL: frosted progress modal over the list body (below navbar) */
     unsigned char tint_fade; /* 1: tinted list uses Album Detail's soft navbar fade instead of progressive blur */
     unsigned char can_edge_pop; /* 1: left-edge drag right pops an internal sub-level instead of closing window */
+    unsigned char folded; /* 1: LVL_TITLE, the page opens (lvl_give at SG_TITLE_H) with its title in the navbar */
     const unsigned *ep_cover; /* LVL_EPISODE: its own cover over the texts, as `pic` (the show row's); NULL none */
+    /* LVL_TITLE: a row of its own under the title that opens a page; NULL none. A spinner, or link_icon, before it. */
+    const char *link, *link_val, *link_icon;
+    int link_ask; /* what a tap on it asks */
 } lvl_model;
 
 extern const lvu_view lvl_view;
@@ -416,6 +423,7 @@ struct lvd_model {
     const char *empty; /* the line under the header with no track */
     int spin; /* they are on their way */
     unsigned char swipe; /* bit 0: right (Play Next), bit 1: left (Favorite) */
+    unsigned char no_more; /* its "..." would have nothing: no button */
     const char *sw_next, *sw_fav, *sw_unfav;
 };
 
@@ -874,7 +882,8 @@ enum {
     LVC_BACK_POP, /* left-edge swipe pop when model->can_edge_pop is set */
     LVC_NUMPAD_DONE, /* arg: keypad tag; read result via lvc_numpad_result() */
     LVC_NUMPAD_CANCEL, /* arg: keypad tag */
-    LVC_HOLD /* arg: the row held RM_LONG_MS, when model->hold takes it */
+    LVC_HOLD, /* arg: the row held RM_LONG_MS, when model->hold takes it */
+    LVC_TAB /* arg: another tab of model->tabs (a tap on the one shown scrolls to the top by itself) */
 };
 #define LVC_INFO_BIT 0x4000
 #define LVC_EYE_BIT 0x2000
@@ -882,13 +891,13 @@ enum {
 
 enum {
     LVC_ROW = 0, /* grouped card row (52 px, or 60 px when sub non-empty) */
-    LVC_HDR, /* section header above a card */
+    LVC_HDR, /* section header above a card (min_v: x, 0 the card inset) */
     LVC_NOTE, /* wrapping note (left or centered) */
-    LVC_GAP, /* vertical spacer between cards (max_v: its height, 0 the usual) */
+    LVC_GAP, /* vertical spacer between cards (max_v: its height, 0 the usual); LVC_F_SPIN: a spinner in its middle */
     LVC_SLIDER, /* interactive capsule slider card (tail = LVC_SL_*) */
     LVC_HERO, /* centered rounded icon + title + wrapping text, or QR matrix when qr != NULL */
     LVC_BIGCARD, /* tall 60 px card with large centered bold text */
-    LVC_PILL, /* centered capsule action button */
+    LVC_PILL, /* centered capsule action button (min_v: its least width) */
     LVC_PROGRESS, /* rounded progress bar (val 0..1000, sub = status text) */
     LVC_SEG, /* 2- or 3-option segmented control (val = active index, title/sub/value = labels) */
     LVC_FIELD, /* text input row inside a card (integrates with embedded lvkb) */
@@ -920,6 +929,13 @@ enum {
 };
 
 enum {
+    LVC_TXT_PLAIN = 0, /* default 18 px / 24 px */
+    LVC_TXT_BODY, /* editorial 15 px / 22 px reading text; val bitmask LVC_TXT_FIRST / _PARA / _LAST */
+    LVC_TXT_FOOT /* card footer: thin top hairline + 13 px text3 line (in title) */
+};
+enum { LVC_TXT_FIRST = 1, LVC_TXT_PARA = 2, LVC_TXT_LAST = 4 };
+
+enum {
     LVC_CUST_NONE = 0,
     LVC_CUST_BHSUM, /* Battery History Since Last Charge stacked summary card */
     LVC_CUST_BHLVL, /* Battery History 48-bar level chart */
@@ -929,7 +945,17 @@ enum {
     LVC_CUST_UPDATE, /* Software Update fixed-position hero/pills + download modal popup */
     LVC_CUST_PEQGRAPH, /* Equalizer frequency response curve */
     LVC_CUST_FADERS, /* Equalizer vertical faders, one per band */
-    LVC_CUST_SONGHEAD /* Get Info: the cover with the title, artist and album beside it */
+    LVC_CUST_SONGHEAD, /* Get Info: the cover with the title, artist and album beside it */
+    LVC_CUST_STATUS, /* a grey line under the large title: glyph (or LVC_F_SPIN) and title */
+    LVC_CUST_SHELF, /* a row of covers that scrolls sideways, under a heading that opens all of them */
+    LVC_CUST_TILES, /* two columns of tiles: icon, name, count */
+    LVC_CUST_BIGHERO, /* a tile or a QR code over a title, a text and a status, each at a fixed place */
+    LVC_CUST_WHO, /* an account: its initial in a disc, name (title) and a line (sub) */
+    LVC_CUST_SONGS, /* a few songs as a list's rows, under a heading that opens all of them */
+    LVC_CUST_ARTIST, /* an artist: the round photo, the name (title) and two pills */
+    LVC_CUST_INFOHEAD, /* Artist/Album Info: centered 96 px photo/cover, title and subtitle */
+    LVC_CUST_CHIPS, /* a row of words that scrolls sideways */
+    LVC_CUST_KINDS
 };
 
 enum {
@@ -970,6 +996,14 @@ typedef struct lvc_item {
     unsigned char key_len, key_tag, key_mode;
 } lvc_item;
 
+/* The bar at the bottom that switches between a page's main views (patch/lvgl/lvcard_tabs.c): Home's mini player's glass
+ * at its place. It leaves as the page is scrolled down and comes back with a little scroll up. */
+#define LVC_TABS_MAX 4
+typedef struct {
+    int n, at;
+    const char *glyph[LVC_TABS_MAX]; /* literals */
+} lvc_tabs;
+
 typedef struct {
     const char *title;
     int large_title; /* 1: collapsing large title; 0: compact navbar title */
@@ -984,6 +1018,11 @@ typedef struct {
     int nnav;
     int title_end; /* where navbar title ends when nav is used */
     int (*hold)(int i); /* 1: row i has a menu, asked for with LVC_HOLD (NULL: no row has) */
+    /* An AL_PHOTO_D square, blurred behind the page as behind a list's LVL_CIRCLE head (another picture: another
+     * pointer); the page then hands lvc_bar_px to lvh_bar_px_gen. NULL: the plain canvas. */
+    const unsigned *photo;
+    int title_at; /* > 0: the navbar title stays away until the page has scrolled this far */
+    const lvc_tabs *tabs; /* NULL: no bar */
 } lvc_model;
 
 enum {
@@ -1015,9 +1054,17 @@ extern const lvu_view lvc_view;
 void lvc_give(const lvc_model *m, int off);
 void lvc_reload(const lvc_model *m, int off, int slide_dir); /* slide_dir: 0 the same view, or lvu_host.slide's */
 void lvc_redraw(void);
+void lvc_redraw_box(int x, int y, int w, int h); /* on the screen */
 int lvc_off(void);
 void lvc_scroll_to(int off);
+int lvc_item_near(int i, int margin); /* 1: some of item i is in the view, or no farther than margin from it */
 void lvc_show_item(int i); /* item i in the middle of the view, unless all of it shows already */
+/* Where the picture LVC_CUSTOM_TAP's arg names is; 0: it names none, or it is out of the view. */
+int lvc_cell_box(int arg, lvu_morph *out);
+int lvc_morph_close(void); /* 1: an artist goes back into the picture it came out of; LVU_BACK follows at the end */
+unsigned lvc_bar(void); /* the status bar's colour while lvc_bar_px gives none */
+const unsigned *lvc_bar_px(void); /* a photo page's strip behind the status bar, as lvl_bar_px; NULL: none */
+unsigned lvc_bar_gen(void);
 int lvc_custom_busy(void);
 int lvc_shade(void);
 /* 0..255 opacity of a card-page fullscreen overlay scrim (e.g. Software Update popup) */ /* 1 while dragging a slider or custom control */
@@ -1087,6 +1134,102 @@ typedef struct {
 } lvc_songhead_data;
 
 int lvc_songhead_h(const lvc_songhead_data *d); /* the card's height (lvc_item.max_v) */
+
+#define LVC_INFOHEAD_SIDE 96
+
+typedef struct {
+    const unsigned *cover; /* LVC_INFOHEAD_SIDE square RGBA8888, corners cut; NULL: a plain tile */
+    const char *title, *sub; /* title up to two centered lines, sub one centered line; "" none */
+    int is_album; /* 1: rounded cover + 15 px sub; 0: circular photo + 13 px sub */
+} lvc_infohead_data;
+
+int lvc_infohead_h(const lvc_infohead_data *d); /* the hero's height (lvc_item.max_v) */
+
+/* patch/lvgl/lvcard_tiles.c */
+#define LVC_STATUS_H 16
+#define LVC_WHO_H 72
+#define LVC_SHELF_MAX 15
+#define LVC_SHELVES 32 /* on one page, and its rows of chips */
+#define LVC_SHELF_SIDE 106
+#define LVC_SHELF_H 180
+#define LVC_SHELF_NOTE_H 16 /* more with a line under each artist */
+#define LVC_SHELF_OVER_H 18 /* more with a line over the heading */
+#define LVC_SHELF_OVER 36 /* the picture beside the two */
+#define LVC_SHELF_ALL 0xFE /* LVC_CUSTOM_TAP's sub for the heading, else the cover's number */
+#define LVC_TILE_H 54
+#define LVC_TILE_GAP 6
+#define LVC_TILES_H(n) (((n) + 1) / 2 * (LVC_TILE_H + LVC_TILE_GAP) - LVC_TILE_GAP)
+#define LVC_PIC_H 48
+#define LVC_PIC_R 10
+#define LVC_PICS_H(n) (((n) + 1) / 2 * (LVC_PIC_H + LVC_TILE_GAP) - LVC_TILE_GAP)
+#define LVC_CHIPS_H 34
+#define LVC_BIGHERO_QR 182 /* the box of a QR code, and of what stands in for it */
+
+typedef struct {
+    int at; /* which of the page's shelves: below LVC_SHELVES */
+    const char *head;
+    int n;
+    unsigned char no_all; /* non-zero: heading is static (no chevron or tap-all) */
+    const char *over; /* a small line over the heading, a picture beside both; NULL none */
+    const unsigned *over_px; /* LVC_SHELF_OVER squared; NULL none */
+    struct {
+        const unsigned *px; /* LVC_SHELF_SIDE square RGBA8888, corners cut */
+        const char *title, *sub;
+        const char *note; /* a small line under the artist; NULL none */
+    } cell[LVC_SHELF_MAX];
+} lvc_shelf_data;
+
+#define LVC_SONGS_MAX 5
+#define LVC_SONGS_HEAD_H (28 - LIST_ART_Y) /* the first cover as far under its heading as a shelf's */
+#define LVC_SONGS_H(n) (LVC_SONGS_HEAD_H + (n) * LIST_ROW_H + 10) /* room to what follows */
+#define LVC_SONGS_DOTS 0x40 /* added to LVC_CUSTOM_TAP's row: its "..."; LVC_SHELF_ALL: the heading */
+typedef struct {
+    const char *head;
+    int n, playing; /* playing: a row, or -1 */
+    unsigned char rank, no_all; /* rank: its number before each; no_all: as a shelf's */
+    struct {
+        const unsigned *px; /* LIST_ART square RGBA8888, corners cut */
+        const char *title, *sub;
+        int star;
+    } row[LVC_SONGS_MAX];
+} lvc_songs_data;
+
+/* The head of an artist's list page (LVL_CIRCLE), at its places. */
+#define LVC_ARTIST_H (AL_HEAD_END - AL_PHOTO_Y)
+typedef struct {
+    const unsigned *pic; /* AL_PHOTO_D squared, cut to the circle; NULL none */
+    const char *pill[2], *glyph[2]; /* LVC_CUSTOM_TAP's sub: which */
+} lvc_artist_data;
+
+typedef struct {
+    const char *glyph, *name, *value; /* glyph, value: NULL none */
+    const unsigned *px; /* LVC_PIC_H squared, its left corners cut, in a card of pictures */
+} lvc_tile;
+
+typedef struct {
+    const lvc_tile *tile; /* LVC_CUSTOM_TAP's sub: its number */
+    int n;
+    int pics; /* 1: tiles of LVC_PIC_H, each with its picture, the name on two lines */
+} lvc_tiles_data;
+
+#define LVC_CHIPS_MAX 8
+typedef struct {
+    int at, n; /* at: as a shelf's. LVC_CUSTOM_TAP's sub: which */
+    const char *name[LVC_CHIPS_MAX];
+} lvc_chips_data;
+
+typedef struct {
+    int side; /* the box's */
+    const unsigned char *qr; /* in the box, else the glyph, else a spinner */
+    int qr_size;
+    const char *glyph, *title, *text, *status; /* status: beside a small spinner; NULL none */
+} lvc_bighero_data;
+
+int lvc_bighero_h(const lvc_bighero_data *d);
+void lvc_tiles_init(void); /* registers these cards */
+/* Where a shelf (lvc_shelf_data's `at`) stands. All pages share them: begin sets 0, suspend keeps lvc_shelf_off for wake. */
+void lvc_shelf_to(int shelf, int off);
+int lvc_shelf_off(int shelf);
 
 #define LVC_PEQ_GRAPH_MAX 256
 

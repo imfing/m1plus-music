@@ -246,7 +246,7 @@ void *pwr_shutdown_image(void *win, const char *name,
                          int recursive); /* payload hook 48: poweroff_page_init's widget_lookup of img_shutdown */
 
 /* patch/tidalgen.c */
-int tidal_genres_parse(const char *path); /* payload hook 50: the Tidal Genres timer's parse; -1 for a bad record */
+int tidal_genres_parse(const char *path); /* payload hook 50: stock Tidal Genres timer's parse; -1 for a bad record */
 
 /* patch/qsave.c */
 int qsave_restore(void *out); /* payload hook 51: memeory_startplayer's prologue (boot resume) */
@@ -456,7 +456,8 @@ int lvalbum_open_src(const lib_src_t *src, void *row);
 int lvalbums_open_src(const lib_src_t *src);
 int lvalbums_artist_open_src(const lib_src_t *src, void *artist_row);
 int lvartists_open_src(const lib_src_t *src);
-int lvplaylists_open_src(const lib_src_t *src);
+int lvartists_open_src_in(const lib_src_t *src, void *scope, const char *title);
+int lvplaylists_open_src(const lib_src_t *src, void *scope);
 int lvsongs_open_src(const lib_src_t *src, int which, void *scope, const char *title);
 int lvh_player(void); /* patch/lvhost.c: LVGL Now Playing over the front LVGL page (1 opened, 0 fall back) */
 /* patch/lvcover.c (docs/modules/coverflow.md): LVGL Cover Flow (main and per-artist); -1: fall back to AWTK. */

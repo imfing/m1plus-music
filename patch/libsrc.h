@@ -25,7 +25,9 @@ enum {
     LS_SEARCH_ARTISTS,
     LS_SEARCH_ALBUMS,
     LS_SEARCH_SONGS,
-    LS_FOLDERS
+    LS_SEARCH_PLAYLISTS,
+    LS_FOLDERS,
+    LS_DOWNLOADING /* TIDAL's: the downloads still to come alone, all of them dl_rows' queued */
 }; /* the list a page asks for */
 enum {
     LS_PLAY_KEEP,
@@ -56,7 +58,19 @@ enum {
 
 /* The controls a source's pages offer in their navbar and cards (lib_src_t.caps): a page shows one only when the source has it. The stock library (a NULL source, or &lib_stock) has them
  * all; Navidrome's pages have Search only (Cover Flow needs the stock cache worker, and the source's Select is not finished). */
-enum { LS_CAP_COVERFLOW = 1u << 0, LS_CAP_SEARCH = 1u << 1, LS_CAP_SELECT = 1u << 2 };
+/* The REC_ID of a scope that is one of the source's feeds (New, a genre) and not an artist or a playlist. Its pages are a
+ * level below the feed's own: they open with the title in the navbar. */
+#define LS_ID_FEED (-3)
+#define ls_is_feed(scope) ((scope) && I(scope, REC_ID) == LS_ID_FEED)
+
+enum {
+    LS_CAP_COVERFLOW = 1u << 0,
+    LS_CAP_SEARCH = 1u << 1,
+    LS_CAP_SELECT = 1u << 2,
+    LS_CAP_DOWNLOAD = 1u << 3,
+    LS_CAP_FAV_ITEM = 1u << 4, /* Favorite / Undo Favorite on album, artist and playlist pages */
+    LS_CAP_SEARCH_PLAYLISTS = 1u << 5 /* server search returns playlists too (LS_SEARCH_PLAYLISTS) */
+}; /* DOWNLOAD: act takes a server's songs to the card */
 #define LS_CAP_ALL (LS_CAP_COVERFLOW | LS_CAP_SEARCH | LS_CAP_SELECT)
 
 typedef struct lib_src lib_src_t;
@@ -144,6 +158,8 @@ static inline int ls_cover_idle(const ls_cpoll_t *p) { return !p->pending && !p-
 int ls_same_list(void *old, unsigned oldn, void *fresh, unsigned n);
 /* The key of the status line of a page with no rows: LOADING "Loading…" (a page without a spinner), OFFLINE "Connect to Wi-Fi first", FAILED "Can't connect to the server", else `empty` (the page's "No albums"). */
 const char *ls_empty_key(int st, const char *empty);
+const char *ls_song_key(const lib_src_t *src,
+                        const char *key); /* "Songs" and the like as src calls them: TIDAL says tracks */
 
 /* A server track's cover for the playback-side pages (Now Playing, the mini bar, Vinyl Mode's label, the Pod cover pane, the queue, the timed cover page): "file://<path>" is written to url when the file is
  * there. *server is 1 when the record is a server track at all (its REC_ID is in the queue map, sba_rec_track), so its cover is never looked for under the library's album key; for a local track the result is -1
@@ -180,3 +196,8 @@ int ls_marks_px(void *win, const ls_row_t *r, unsigned *out);
 extern const lib_src_t lib_stock;
 /* The Navidrome source (patch/sbsrc.c); NULL when no server is saved. */
 const lib_src_t *lib_navidrome(void);
+/* The source owning a queue/page record (&lib_nd, &lib_td, or NULL for local). */
+const lib_src_t *ls_rec_source(void *rec);
+/* Cover URL by hash key for a source's mosaic (Navidrome or TIDAL). */
+/* Cover file path for the currently playing server track (TIDAL or Navidrome); NULL when absent/pending. */
+const char *ls_now_cover(void *rec);

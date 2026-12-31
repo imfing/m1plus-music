@@ -46,8 +46,6 @@ def width(t, px=18): return StbText(FONT, px).layout(t)[1]
 
 def search_widgets(m, window=0x20003000, asset=ASSET, key='m1plus_search', list_y=None):
     """The Search-shaped page's widgets on machine m (shared by test/pod/autoeq.py for m1plus_autoeq)."""
-    kb = sibling('keyboard')
-    kb.keyboard_machine(m)
     px = {}
     page = next(p for p in pod_pages.PAGES if p.key == key)
     for w in (awtk_ui.parse(open(asset, 'rb').read()) if os.path.exists(asset) else pod_ui.build_page(page)).walk():

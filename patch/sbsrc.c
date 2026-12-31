@@ -19,6 +19,7 @@
 #include "sbnet.h"
 #include "sbapi.h"
 #include "sbsrc.h"
+#include "tdapi.h"
 #include "shot.h"
 #include "fnv.h"
 
@@ -620,21 +621,25 @@ int sbs_playing_ours(void) {
  * the path alone, so it holds without the queue map; a downloaded file is a file and is written as any other. With the kill switch it is stock's call. */
 int sbs_play_record(void) {
     void *rec;
-    if (access(KILL_SD, F_OK) != 0 && (rec = cc_playing()) && sbn_http_url(P(rec, REC_PATH))) return 0;
+    if (access(KILL_SD, F_OK) != 0 && (rec = cc_playing()) &&
+        (sbn_http_url(P(rec, REC_PATH)) || td_is_path(P(rec, REC_PATH))))
+        return 0;
     return add_playrecord();
 }
 
-/* The album of the track the player is on, as a list of one album record: the cached album row (albums.idx) when the sync has it, else a row made of what the queue and the player's record know (the id,
- * the name, the artist, the cover), which is all the album page needs to read the tracks. *artist_id (NULL: not asked; SBA_ID bytes) is the cached row's artist id, "" unknown. */
-static void *nl_playing_album(char *artist_id) {
-    void *rec = cc_playing(), *q;
+/* The album of a Navidrome track (playing queue record when from_qmap, else list row), as a list of one album record:
+ * the cached album row (albums.idx) when the sync has it, else a row made from the track's fields. *artist_id (NULL ok;
+ * SBA_ID bytes) receives the cached row's artist id, "" unknown. */
+static void *nl_album_of(void *rec, char *artist_id, int from_qmap) {
+    void *q;
     sba_track_t *t;
     sba_album_t *one;
     sba_albums_t a;
-    int i, found = -1;
+    int i, found = -1, ok;
     if (artist_id) artist_id[0] = 0;
     if (!rec || !(t = (sba_track_t *)calloc(1, sizeof *t))) return (void *)0;
-    if (!sba_rec_row(I(rec, REC_ID), t) || !t->album_id[0]) {
+    ok = from_qmap ? sba_rec_row(I(rec, REC_ID), t) : sbs_track(rec, t);
+    if (!ok || !t->album_id[0]) {
         free(t);
         return (void *)0;
     }
@@ -658,35 +663,85 @@ static void *nl_playing_album(char *artist_id) {
     return nl_done(q);
 }
 
-void *sbs_playing_album(void) { return nl_playing_album((char *)0); }
+void *sbs_playing_album(void) { return nl_album_of(cc_playing(), (char *)0, 1); }
 
-/* Its artist, as a list of one artist record: the artist of the cached album row (by id; the Artists list's row when it has one, else a row of the id and the album's artist name), or, for an album the
- * sync does not have, the Artists list's row of the track's artist name (ASCII case-insensitive). NULL when neither is known. */
-void *sbs_playing_artist(void) {
-    void *rec = cc_playing(), *al, *q = (void *)0;
-    char aid[SBA_ID];
+static void *nl_artist_one(const char *aid, const char *name) {
+    void *q = (void *)0;
     sba_artists_t r;
     sba_artist_t *one;
-    const char *name;
     int i, found = -1;
-    if (!rec || !sbs_playing_ours()) return (void *)0;
-    al = nl_playing_album(aid);
-    name = aid[0] && al ? cc_str(deque_at(al, 0), REC_ARTIST) : cc_str(rec, REC_ARTIST);
+    if ((!aid || !aid[0]) && (!name || !name[0])) return (void *)0;
     sba_artists(&r);
     for (i = 0; i < r.n && found < 0; ++i)
-        if (aid[0] ? !strcmp(r.v[i].id, aid) : (name[0] && !cc_nocase(r.v[i].name, name))) found = i;
-    if (found >= 0 || aid[0]) q = nl_new();
+        if (aid && aid[0] ? !strcmp(r.v[i].id, aid) : (name && name[0] && !cc_nocase(r.v[i].name, name))) found = i;
+    if (found >= 0 || (aid && aid[0])) q = nl_new();
     if (q && found >= 0)
         nl_push_artist(q, &r.v[found]);
     else if (q && (one = (sba_artist_t *)calloc(1, sizeof *one)) != 0) {
         snprintf(one->id, sizeof one->id, "%s", aid);
-        snprintf(one->name, sizeof one->name, "%s", name);
+        snprintf(one->name, sizeof one->name, "%s", name ? name : "");
         nl_push_artist(q, one);
         free(one);
     }
     sba_free_artists(&r);
-    if (al) deque_destroy(al);
     return nl_done(q);
+}
+
+/* Its artist, as a list of one artist record: the artist of the cached album row (by id; the Artists list's row when it has one, else a row of the id and the album's artist name), or, for an album the
+ * sync does not have, the Artists list's row of the track's artist name (ASCII case-insensitive). NULL when neither is known. */
+void *sbs_playing_artist(void) {
+    void *rec = cc_playing(), *al, *q;
+    char aid[SBA_ID];
+    const char *name;
+    if (!rec || !sbs_playing_ours()) return (void *)0;
+    al = nl_album_of(rec, aid, 1);
+    name = aid[0] && al ? cc_str(deque_at(al, 0), REC_ARTIST) : cc_str(rec, REC_ARTIST);
+    q = nl_artist_one(aid, name);
+    if (al) deque_destroy(al);
+    return q;
+}
+
+int sbs_track_has_album(void *rec) {
+    const char *m = rec ? nl_meta(rec) : "";
+    char id[SBA_ID];
+    if (!rec || m[0] != 't') return 0;
+    nl_field(m, 5, id, sizeof id);
+    return id[0] != 0;
+}
+
+int sbs_track_has_artist(void *rec) {
+    const char *m = rec ? nl_meta(rec) : "";
+    return rec && m[0] == 't' && (cc_str(rec, REC_ARTIST)[0] != 0 || sbs_track_has_album(rec));
+}
+
+void *sbs_track_album(void *rec) { return nl_album_of(rec, (char *)0, 0); }
+
+void *sbs_track_artist(void *rec) {
+    void *al, *q;
+    char aid[SBA_ID];
+    const char *name;
+    if (!rec) return (void *)0;
+    al = nl_album_of(rec, aid, 0);
+    name = aid[0] && al ? cc_str(deque_at(al, 0), REC_ARTIST) : cc_str(rec, REC_ARTIST);
+    q = nl_artist_one(aid, name);
+    if (al) deque_destroy(al);
+    return q;
+}
+
+int sbs_album_has_artist(void *rec) {
+    const char *m = rec ? nl_meta(rec) : "";
+    char aid[SBA_ID];
+    if (!rec || m[0] != 'a') return 0;
+    nl_field(m, 2, aid, sizeof aid);
+    return aid[0] != 0 || cc_str(rec, REC_ARTIST)[0] != 0;
+}
+
+void *sbs_album_artist(void *rec) {
+    const char *m = rec ? nl_meta(rec) : "";
+    char aid[SBA_ID];
+    if (!rec || m[0] != 'a') return (void *)0;
+    nl_field(m, 2, aid, sizeof aid);
+    return nl_artist_one(aid, cc_str(rec, REC_ARTIST));
 }
 
 int sbs_playing(const char *id) {
@@ -1228,9 +1283,7 @@ static unsigned nl_gcd(unsigned a, unsigned b) {
     return a;
 }
 
-/* A Shuffle's walk over a list of `count` rows: row (start + k * stride) % count for k = 0, 1, ... The stride is random and coprime with the count, so the walk visits every row once, spread over
- * the whole list and not one run. The search is bounded (at most count tries); when no stride in 2 .. count - 2 is coprime (count 6, say) the walk is the list in order: stride 1. */
-static unsigned nl_stride(unsigned count, int shuffle) {
+unsigned sbs_stride(unsigned count, int shuffle) {
     unsigned st, tries;
     if (!shuffle || count < 5) return 1;
     st = 2 + pod_rand(count - 3); /* 2 .. count - 2 */
@@ -1299,7 +1352,7 @@ static int nd_play(const lib_src_t *s, void *list, int at, int how, void (*open)
         pod_toast(TR("Connect to Wi-Fi first"));
         return -1;
     }
-    stride = nl_stride(count, shuffle);
+    stride = sbs_stride(count, shuffle);
     if (!shuffle) {
         first = count > SBA_QUEUE_MAX && (unsigned)at > count - SBA_QUEUE_MAX ? count - SBA_QUEUE_MAX : (unsigned)at;
         if (count <= SBA_QUEUE_MAX) first = 0;
@@ -1425,9 +1478,22 @@ int ls_dsd_confirm(const lib_src_t *src, void *list, int at) {
     return (int)n;
 }
 
-const lib_src_t
-    lib_nd = {"navidrome",   nd_list,  nd_rec_id, nd_play,     nd_cover,   nd_seconds,
-              nd_row,        nd_act,   nd_gen,    nd_complete, nd_playing, nd_queue_row,
-              LS_CAP_SEARCH, nd_count, nd_state,  nd_gen_rows, nd_dl_rows}; /* caps: Search only (no Cover Flow or Select on its pages yet) */
+const lib_src_t lib_nd = {"navidrome",
+                          nd_list,
+                          nd_rec_id,
+                          nd_play,
+                          nd_cover,
+                          nd_seconds,
+                          nd_row,
+                          nd_act,
+                          nd_gen,
+                          nd_complete,
+                          nd_playing,
+                          nd_queue_row,
+                          LS_CAP_SEARCH | LS_CAP_DOWNLOAD,
+                          nd_count,
+                          nd_state,
+                          nd_gen_rows,
+                          nd_dl_rows}; /* caps: no Cover Flow or Select on its pages yet */
 
 const lib_src_t *lib_navidrome(void) { return sba_configured() ? &lib_nd : (const lib_src_t *)0; }

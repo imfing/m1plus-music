@@ -1,111 +1,24 @@
-/* M1+ Music's own on-screen QWERTY keyboard (patch/keyboard.c, docs/modules/keyboard.md): the API, and the geometry that tools/pod_keyboard.py repeats.
- * test/pod/keyboard.py parses the #defines in this file, so the asset, the payload and the preview cannot drift apart.
+/* Limits and flags of the LVGL keyboard (patch/lvkb.c) and the Pinyin engine it shares with patch/keyboard.c
+ * (docs/modules/keyboard.md).
  */
 #pragma once
 
 /* The text of lvkb_prompt_open's field, spaces at both ends removed; called on the UI thread with the page closing. */
 typedef void (*kb_done_fn)(const char *text);
-typedef void (*kb_cancel_fn)(void);
-#define KB_DONE 2 /* the action key reads "Done" (a name, not a search) */
-#define KB_LONG 4 /* the text may be KB_MAX_LONG bytes, not KB_MAX (the podcast search field takes a feed address) */
-#define KB_LITERAL \
-    16 /* keyboard_attach: spaces are typed as pressed (leading, doubled, trailing; an SSID has them); everything else as a plain field */
+#define KB_LITERAL 16 /* spaces are typed as pressed (leading, doubled, trailing; an SSID has them) */
 #define KB_PASSWORD \
-    8 /* keyboard_attach: a password field: English layer only (no language key, no pinyin whatever the setting), a lowercase page that no empty field turns to capitals, spaces anywhere
-                       * (leading, doubled), the text as typed (untrimmed), shown as one dot a character, no clear button,
-                       * up to KB_PASS_MAX bytes */
-typedef void (*kb_change_fn)(const char *text);
-typedef void (*kb_go_fn)(void);
-/* The same pad embedded in another page (patch/search.c): the page's window holds the widgets kb_pad, kb_strip, kb_stem, kb_pop and a field (kb_text, kb_hint, kb_caret, kb_clear) of the
- * names of the keyboard page's; on_change gets the field's text whenever it may have changed, on_go the action key. flags: KB_PASSWORD (0 for none). -1 when a keyboard exists already or the
- * widgets are not there. */
-int keyboard_attach(void *win, const char *placeholder, int text_x, int text_w, int caret_y, unsigned flags,
-                    kb_change_fn on_change, kb_go_fn on_go);
-void keyboard_set_max(
-    unsigned
-        bytes); /* after keyboard_attach: the embedded field takes this many bytes instead of KB_MAX (at most KB_MAX_LONG) */
-void keyboard_go(
-    void); /* the action key as if pressed (a page's own Search button): what is pending is committed, then on_go; nothing while the key is dimmed */
-void keyboard_detach(void); /* the page's destroy event */
-void keyboard_show(int on); /* show or hide the embedded pad (hidden: no touch, no caret) */
-int keyboard_shown(void);
+    8 /* a password field: one letter layer (no language key, no pinyin whatever the setting), starts lowercase, spaces
+       * anywhere, the text untrimmed, shown masked, up to KB_PASS_MAX bytes */
+
 int pinyin_hold(void); /* Pair each successful hold (0) with one release. */
 void pinyin_release(void); /* The last holder closes only a decoder we opened. */
-const char *keyboard_text(void); /* the field's committed text (UTF-8) */
-void keyboard_set_text(const char *s); /* the field's text replaced (a recent search tapped); on_change gets it */
-int keyboard_busy(void); /* a keyboard is attached */
 int lvkb_prompt_open(const char *title, const char *hint, const char *initial, const char *done_word, int max_len,
                      kb_done_fn done);
 
-#define KB_W 320
-#define KB_H 180 /* the pad's height; its top is at 450 - KB_H in the window */
-#define KB_WIN_H 450
-#define KB_PAD 6 /* the padding above and under the four rows */
-#define KB_PITCH 44 /* the rows' pitch */
-#define KB_KH 36 /* every key's height */
-#define KB_KW 29 /* a char key's width: ten across with KB_GAP between */
-#define KB_GAP 3
-#define KB_NUM_KW 41 /* the third row's keys on the 123 and #+= pages */
-#define KB_FN_W 40 /* shift, #+= and delete */
-#define KB_MODE_W 74 /* 123 / ABC and Search */
-#define KB_EDGE 2 /* the left margin of a full row (the right one is 1) */
-#define KB_LANG_W 40 /* the language key of row four (more than one keyboard on); space gives it room */
-#define KB_KEYS 26 /* char key widgets */
 #define KB_MAX 63 /* bytes of text */
-#define KB_MAX_LONG 255 /* ... with KB_LONG (a feed address) */
+#define KB_MAX_LONG 255 /* ... where a caller asks for more (a feed or stream address) */
 #define KB_PASS_MAX 127 /* ... in a KB_PASSWORD field (a WPA3 password; a WPA2 one is 63 bytes or 64 hex digits) */
-#define KB_POP_W 46 /* the key pop-up: the balloon */
-#define KB_POP_H 50
-#define KB_POP_GAP 10 /* above the key */
-#define KB_STEM_UP 12 /* the stem rises to this far under the balloon's bottom edge */
-#define KB_ACC_MS \
-    500 /* a char key held this long shows its accent strip; space held this long makes the pad a trackpad */
-#define KB_CAPS_MS 400 /* two taps on shift this close lock capitals */
-#define KB_TRK_STEP \
-    8 /* ... on which the caret floats a px for a px of the finger's way; this many px past an end where text is cut bring one more character in */
-#define KB_ACC_CELL 28 /* the strip: a variant's width, its height, its padding, the gap over the key */
-#define KB_ACC_H 44
-#define KB_ACC_PAD 4
-#define KB_ACC_GAP 8
-#define KB_ACC_MAX 7 /* variant labels (the longest list) */
-#define KB_TEXT_X 30 /* the field's text and caret start (field coordinates) */
-#define KB_TEXT_W 228 /* the room for the text */
-#define KB_CARET_Y 7
-#define KB_CARET_W \
-    2 /* the caret at the text's end and on the trackpad; between two letters it is 1 px (kb_caret_draw) */
-#define KB_CARET_H 22
-#define KB_CARET_GAP \
-    2 /* px between the measured end of the text and the caret after it (a glyph's ink may end there) */
-#define KB_FLOAT_UP 3 /* the trackpad's floating caret is this much higher and lower */
-#define KB_FIELD_H 36
-#define KB_CLEAR_W 36 /* the clear button's touch area at the field's right end */
-/* A name entry (KB_DONE) has no search field: the field sits on the one row of a card, the Sign In page's row (tools/pod_keyboard.py NAME_*; the card is kb_card, the search fill kb_capsule) */
-#define KB_NAME_Y 56 /* the card's top (the row is 48 px) */
-#define KB_NAME_ROW 48
-#define KB_NAME_X 24 /* the text's left edge on screen: the field is that far left of the text origin KB_TEXT_X */
-#define KB_NAME_DY 6 /* the 36 px field centred in the row */
-#define KB_NAME_FIELD_W 281 /* from the text origin to the clear button's right end, its centre on x 287 */
-#define KB_NAME_TW 232 /* the text room of the row */
-#define KB_HOLD_MS 80 /* delete repeats on this tick ... */
-#define KB_HOLD_TICKS 6 /* ... after this many ticks of holding */
 
-/* The Chinese (Pinyin) layer: the candidate strip above the pad and the engine it asks (docs/modules/keyboard.md) */
-#define KB_STRIP_Y 234 /* the strip's top in the window (the pad's top minus its height) */
-#define KB_STRIP_H 36
-#define KB_POOL 12 /* candidate item widgets; at most this many items are on screen */
-#define KB_PY_X 8 /* the pinyin label: its left margin, the room it may take */
-#define KB_PY_MAX 120
-#define KB_CAND_PAD 12 /* the padding either side of a candidate's text, the narrowest and the widest item */
-#define KB_CAND_MIN 36
-#define KB_CAND_MAXW 230
-#define KB_CHL_Y 4 /* the pressed item's highlight */
-#define KB_CHL_H 28
-#define KB_SEP_Y 8 /* the divider between the pinyin and the candidates */
-#define KB_SEP_H 20
-#define KB_DRAG 6 /* px a finger moves before a press on the strip is a scroll */
-#define KB_MAX_CAND 100 /* candidates taken from the engine for one input */
-#define KB_CHUNK 12 /* ... this many at a time, more as the strip scrolls towards its end */
-#define KB_POOL_BYTES 4096 /* the UTF-8 of the candidates read */
 #define KB_PRED 10 /* predictions asked for after a commit */
 #define KB_RAW_MAX 39 /* letters of pinyin the engine takes */
 #define KB_CAND_U16 48 /* char16 units given to im_get_candidate, the terminator included */

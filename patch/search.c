@@ -12,6 +12,8 @@
 #include "i18n.h"
 #include "libsrc.h"
 #include "sbsrc.h"
+#include "tdapi.h"
+#include "tdsrc.h"
 #include "songops.h"
 #include "artsplit.h"
 #include "entries.h"
@@ -616,6 +618,7 @@ static void se_load(void) {
         se.lists[SE_ARTIST] = se.src->list(se.src, LS_SEARCH_ARTISTS, (void *)0);
         se.lists[SE_ALBUM] = se.src->list(se.src, LS_SEARCH_ALBUMS, (void *)0);
         se.lists[SE_SONG] = se.src->list(se.src, LS_SEARCH_SONGS, (void *)0);
+        if (se.src == &lib_td) se.lists[SE_PLAYLIST] = se.src->list(se.src, LS_SEARCH_PLAYLISTS, (void *)0);
         goto sized;
     }
     se_py_hold();
@@ -748,13 +751,17 @@ static int se_rec_find(const char *t) {
     return -1;
 }
 
-/* The history file: the settings folder's for the library, the server's own in the Navidrome cache (SBA_DIR; it goes with the cache and is not mixed with the library's) for a source. */
-static const char *se_rec_file(void) { return se.src ? SBA_DIR "/search-history" : SEARCH_RECENT_FILE; }
+/* The history file: the settings folder's for the library, each remote source's own card folder so histories don't mix. */
+static const char *se_rec_file(void) {
+    if (se.src == &lib_td) return TD_SEARCH_HIST_FILE;
+    return se.src ? SBA_DIR "/search-history" : SEARCH_RECENT_FILE;
+}
 
 static void se_rec_save(void) {
     char buf[SE_REC_MAX * SE_QMAX + 1];
     unsigned k = 0, n;
     int i;
+    if (se.src == &lib_td) tda_ensure_dir();
     for (i = 0; i < se.nrec; ++i) {
         for (n = 0; se.rec[i][n]; ++n) {
         }
@@ -847,6 +854,8 @@ static int se_artist_pinnable(void *rec) {
     return I(rec, REC_ID) != -1 && *name && ap_key(name) && strlen(name) < PIN_STR;
 }
 
+int se_chip_count(const lib_src_t *src) { return !src || src == &lib_td ? SE_CHIPS : SEARCH_PLAYLISTS; }
+
 /* Entry points: delegate directly to LVGL Search (patch/lvsearch.c). */
 static int se_open(int scope, const lib_src_t *src) {
     if (se.titles || se.lv || scope < SEARCH_ALL || scope >= se_chip_count(src)) return -1;
@@ -893,9 +902,16 @@ void se_eng_apply(const char *typed) {
     if (se.src) {
         se_set_query(se.typed);
         se_free_data();
-        se.rc = se.nterms ? sba_search(se.query) : SBA_OK;
-        se.srch = se.nterms && se.rc == SBA_OK;
-        se.sgen = sba_gen() + sba_cover_gen();
+        if (se.src == &lib_td) {
+            int r = se.nterms ? tda_search(se.query) : TD_OK;
+            se.rc = r == TD_OK ? SBA_OK : r == TD_NOWIFI ? SBA_NOWIFI : SBA_NOTFOUND;
+            se.srch = se.nterms && r == TD_OK;
+            se.sgen = tda_gen() + tda_cover_gen();
+        } else {
+            se.rc = se.nterms ? sba_search(se.query) : SBA_OK;
+            se.srch = se.nterms && se.rc == SBA_OK;
+            se.sgen = sba_gen() + sba_cover_gen();
+        }
         se.nrows = 0;
         return;
     }
@@ -908,6 +924,23 @@ void se_eng_apply(const char *typed) {
 int se_eng_poll(void) {
     int st;
     if (!se.lv || !se.src || !se.srch) return 0;
+    if (se.src == &lib_td) {
+        int code = TD_OK;
+        if (tda_gen() + tda_cover_gen() == se.sgen) return 0;
+        se.sgen = tda_gen() + tda_cover_gen();
+        st = tda_state(TD_K_SEARCH, "", &code);
+        se.rc = code == TD_OK ? SBA_OK : code == TD_NOWIFI ? SBA_NOWIFI : SBA_NOTFOUND;
+        if (st != TD_ST_LOAD && st != TD_ST_NONE && !tda_search_is(se.query)) st = TD_ST_LOAD;
+        if (st == TD_ST_LOAD) return 0;
+        se.srch = 0;
+        if (st != TD_ST_OK)
+            se_free_data();
+        else
+            se_load();
+        se_search();
+        se_build();
+        return 1;
+    }
     if (sba_gen() + sba_cover_gen() == se.sgen) return 0;
     se.sgen = sba_gen() + sba_cover_gen();
     st = sba_state(SBA_K_SEARCH, "", &se.rc);
@@ -972,11 +1005,11 @@ void *se_eng_row(int r, int *kind, unsigned *idx, char title[160], char sub[160]
             if (sub) snprintf(sub, 160, *a ? "%s \xc2\xb7 %s" : "%s", TR("album"), a);
             break;
         case SE_PLAYLIST:
-            if (sub) snprintf(sub, 160, "%s", TR("Playlist"));
+            if (sub) snprintf(sub, 160, se.src && *a ? "%s \xc2\xb7 %s" : "%s", TR("Playlist"), a);
             break;
         default:
             if (!*t) t = cc_str(rec, REC_NAME);
-            if (sub) snprintf(sub, 160, *a ? "%s \xc2\xb7 %s" : "%s", TR("Song"), a);
+            if (sub) snprintf(sub, 160, *a ? "%s \xc2\xb7 %s" : "%s", TR(ls_song_key(se.src, "Song")), a);
             break;
         }
         if (title) snprintf(title, 160, "%s", t);

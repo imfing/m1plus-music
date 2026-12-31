@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The geometry of M1+ Music's own QWERTY keyboard (patch/keyboard.c, docs/modules/keyboard.md), in one place.
 
-tools/pod_ui.py builds ui/m1plus_keyboard.bin from it (the lowercase page), the tests check every page's widget moves in the payload against it,
+The tests check every page's widget moves in the payload against it,
 and tools/preview/preview_keyboard.py draws all pages from it. patch/keyboard.c repeats the arithmetic (x0 = (320 - n w - (n - 1) 3 + 1) / 2) and the strings;
 test/pod/keyboard.py compares the two.
 
@@ -53,8 +53,6 @@ FIELD_CLEAR_X, FIELD_CLEAR_W, FIELD_CLEAR = 264, 36, 16      # the clear button'
 CARET_Y, CARET_W, CARET_H = 7, 2, 22
 CARET_GAP = 2      # the caret at the text's end stands this far right of the measured width (patch/keyboard.h KB_CARET_GAP)
 FLOAT_UP = 3       # the trackpad's floating caret is this much higher and lower (KB_FLOAT_UP)
-# A name entry (KB_DONE): the field on one card row (patch/keyboard.h KB_NAME_*), like Radio's Add by URL rows; kb_capsule (the search fill and magnifier) is hidden then
-NAME_Y, NAME_ROW, NAME_X, NAME_DY, NAME_FIELD_W, NAME_TW = 56, 48, 24, 6, 281, 232
 
 PAGES = ('abc', 'ABC', '123', '#+=')
 ROWS = {
@@ -149,10 +147,3 @@ def acc_rect(x, w, y, n):
     sx = x + w + ACC_PAD - sw if rev else x - ACC_PAD
     sx = min(max(sx, 1), SCREEN_W - 1 - sw)
     return sx, WIN_H - KB_H + y - ACC_GAP - ACC_H, sw, ACC_H, rev
-
-
-def acc_pick(rect, n, fx):
-    """The variant index a finger at window x fx selects on the strip rect (acc_rect's): the slot under it (clamped to the ends), reversed on a reversed strip."""
-    sx, _, _, _, rev = rect
-    slot = min(max((fx - sx - ACC_PAD) // ACC_CELL, 0), n - 1)
-    return n - 1 - slot if rev else slot
