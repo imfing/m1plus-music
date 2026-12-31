@@ -121,8 +121,9 @@ Stock shows every song list in `allmusic_page`, with the class as context. Ours 
 - **Order** is the query's own (Recently Played newest first, Most Played by plays, a playlist in insertion
   order by default), except a genre's and Hi-Res's ([Albums and Songs](#albums-and-songs)). A playlist's **Sort**
   sub-card offers Playlist Order (tap again to reverse), Title, Artist, Album and Release Date (`songs_sort`,
-  `SONGS_BY_YEAR`; in-memory view order, played as shown, without altering the header mosaic; Edit temporarily
-  restores Playlist Order for drag-to-reorder). No sections or rail.
+  `songs_sort_playlist`, `SONGS_BY_YEAR`; local playlists read real disc numbers from `songtable` since
+  `playlist.cd_num` holds the playlist id; in-memory view order, played as shown, without altering the header
+  mosaic; Edit temporarily restores Playlist Order for drag-to-reorder). No sections or rail.
 - **Most Played**: the grey line is `N plays · Artist` (N = `REC_TRACK` + 1), count first so a long artist is
   what is cut.
 - **Read again when back in front**: Recently Played, Most Played and Favorites always; others only after Search

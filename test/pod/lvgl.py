@@ -3603,6 +3603,79 @@ def songs_playlist_sort_tests(ctx):
         expect(want_keys in pins, f'Pin Playlist picks up lazily built local covers (reverse={reverse}, {pins!r})')
         m.destroy()
 
+    # Regression: multi-disc albums in a local playlist keep disc then track order when sorted by Album or Artist
+    # (playlist rows store the playlist id in REC_DISC, so real disc numbers come from songtable)
+    for pl_id in (7, 0):
+        m = LVG()
+        m.fresh_rows = True
+        # Interleaved disc 1 & disc 2 tracks of "Epic" (plus a CUE pair sharing one path, and a second album "Air")
+        md_spec = [
+            # (title, artist, album, disc, track, path, cue_start, cue_end)
+            ('D2T1', 'Band', 'Epic', 2, 1, '/mnt/mmc/m/epic_d2t1.flac', 0, 0),
+            ('D1T2', 'Band', 'Epic', 1, 2, '/mnt/mmc/m/epic_cue.flac', 200, 400),
+            ('D2T2', 'Band', 'Epic', 2, 2, '/mnt/mmc/m/epic_cue.flac', 400, 600),
+            ('D1T1', 'Band', 'Epic', 1, 1, '/mnt/mmc/m/epic_d1t1.flac', 0, 0),
+            ('Solo', 'Act', 'Air', 1, 1, '/mnt/mmc/m/air.flac', 0, 0),
+        ]
+        lib_rows, pl_rows = [], []
+        for j, (t, ar, al, ds, tr, path, cs, ce) in enumerate(md_spec):
+            lr = m.SG.make_song(m, t, ar, al, rid=500 + j)
+            m.setword(lr + O['REC_PATH'], m.cstr(path))
+            m.setword(lr + O['REC_DISC'], ds); m.setword(lr + O['REC_TRACK'], tr)
+            m.setword(lr + O['REC_CUE_START'], cs); m.setword(lr + O['REC_CUE_END'], ce)
+            lib_rows.append(lr)
+            pr = m.SG.make_song(m, t, ar, al, rid=1000 + j)
+            m.setword(pr + O['REC_PATH'], m.cstr(path))
+            m.setword(pr + O['REC_DISC'], pl_id); m.setword(pr + O['REC_TRACK'], tr)
+            m.setword(pr + O['REC_CUE_START'], cs); m.setword(pr + O['REC_CUE_END'], ce)
+            m.present.add(path)
+            pl_rows.append(pr)
+        m.class_lists[O['CLASS_ALL_SONGS']] = lib_rows
+        m.playlist_songs[pl_id] = pl_rows
+        m.show('songs_open_playlist', pl_id, m.cstr('Multi'))
+        # Title / Release Date do NOT run the disc join query
+        m.queries = []
+        open_sort(m); pick(m, 'Title'); m.settle()
+        open_sort(m); pick(m, 'Release Date'); m.settle()
+        expect(not any('cross join playlist' in q for q in m.queries),
+               f'pl {pl_id}: Title/Release Date skip disc lookup ({m.queries})')
+        # Album A-Z and Z-A: Epic stays D1T1, D1T2, D2T1, D2T2 (not interleaved D2T1, D1T1, D1T2, D2T2)
+        open_sort(m); pick(m, 'Album'); m.settle()
+        want_az = ['Solo', 'D1T1', 'D1T2', 'D2T1', 'D2T2']
+        expect(titles(m) == want_az, f'pl {pl_id}: Album A-Z keeps multi-disc order ({titles(m)})')
+        open_sort(m); pick(m, 'Album'); m.settle()
+        want_za = ['D1T1', 'D1T2', 'D2T1', 'D2T2', 'Solo']
+        expect(titles(m) == want_za, f'pl {pl_id}: Album Z-A keeps multi-disc order within album ({titles(m)})')
+        # Artist A-Z and Z-A: Epic stays D1T1, D1T2, D2T1, D2T2
+        open_sort(m); pick(m, 'Artist'); m.settle()
+        expect(titles(m) == want_az, f'pl {pl_id}: Artist A-Z keeps multi-disc order ({titles(m)})')
+        open_sort(m); pick(m, 'Artist'); m.settle()
+        expect(titles(m) == want_za, f'pl {pl_id}: Artist Z-A keeps multi-disc order within album ({titles(m)})')
+        # Playback order follows the non-interleaved sorted list
+        m.played = None
+        m.tap_row(0, head=head)
+        q_titles = [m.read_cstr(m.word(r + O['REC_TITLE'])) for r in m.played[0]] if m.played else []
+        expect(m.played and m.played[1] == 0 and q_titles == want_za,
+               f'pl {pl_id}: playback queues non-interleaved multi-disc order ({q_titles})')
+        m.call(PSYMS['lvn_close'], count=BIG); m.settle(); m.tick(10)
+        # REC_DISC of playlist rows stays pl_id so Remove from Playlist still works while sorted
+        shown_recs = m.deques[m.word(AP.SHOWLIST)]
+        expect(all(m.s32(r + O['REC_DISC']) == pl_id for r in shown_recs),
+               f'pl {pl_id}: playlist rows keep REC_DISC == pl_id after sort')
+        if pl_id == 7:
+            # Query failure falls back gracefully to Album + track order (without disc numbers)
+            m.pl_discs_fail = True
+            open_sort(m); pick(m, 'Album'); m.settle()
+            expect(titles(m) == ['Solo', 'D2T1', 'D1T1', 'D1T2', 'D2T2'],
+                   f'pl {pl_id}: disc query failure falls back to Album+track order ({titles(m)})')
+            m.pl_discs_fail = False
+            open_sort(m); pick(m, 'Artist'); m.settle()
+            m.call(PSYMS['lsg_act'], a0=6, a1=0, count=BIG); m.settle()  # row 0 = Solo
+            pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
+            expect(titles(m) == ['D1T1', 'D1T2', 'D2T1', 'D2T2'],
+                   f'pl {pl_id}: Remove from Playlist works while sorted by Artist ({titles(m)})')
+        m.destroy()
+
 GENRE_VIEW, HIRES_VIEW = '/mnt/data/m1plus/genre-view', '/mnt/data/m1plus/hi-res-view'
 # A genre's songs as the scan has them: title, artist, the album's number, disc, track. Album 1 is by two artists; album 9 is not of the genre.
 GENRE = [('Delta', 'Cee', 3, 1, 2), ('Alpha', 'Cee', 3, 1, 1), ('Echo', 'Bee', 1, 2, 1), ('Bravo', 'Dee', 1, 1, 2), ('Charlie', 'Bee', 1, 1, 1), ('The Beta', 'Ann', 5, 1, 1), ('Zulu', '', 5, 1, 2)]

@@ -267,6 +267,24 @@ def pages(ctx):
     quads = [m.px(x, 50 + O['PH_COVER_Y'] + y) for x, y in ((100, 60), (220, 60), (100, 140), (220, 140))]
     expect(quads == [L.colour(i) for i in range(4)],
            f'sorted server playlist deferred mosaic stays in Playlist Order [0,1,2,3] ({[hex(c) for c in quads]})')
+    # Server playlist Album sort uses REC_DISC directly (multi-disc stays ordered) without touching local SQLite
+    m = Src(n=4)
+    m.fresh_rows = True
+    for i, (t, d, tr) in enumerate((('D2T1', 2, 1), ('D1T2', 1, 2), ('D2T2', 2, 2), ('D1T1', 1, 1))):
+        r = m.rec(i, 4)
+        m.setword(r + O['REC_TITLE'], m.cstr(t)); m.setword(r + O['REC_ALBUM'], m.cstr('Epic'))
+        m.setword(r + O['REC_ARTIST'], m.cstr('Band'))
+        m.setword(r + O['REC_DISC'], d); m.setword(r + O['REC_TRACK'], tr)
+    assert m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=m.cstr('Road'), count=L.BIG) == 0
+    m.later(); m.queries = []
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    L.pick(m, 'Sort'); m.settle(); L.pick(m, 'Album'); m.settle()
+    got, buf = [], m.alloc(44)
+    for i in range(4):
+        m.u.mem_write(buf, bytes(44)); m.call(L.model(m, 18), a0=i, a1=buf, count=L.BIG)
+        got.append(m.read_cstr(m.word(buf)))
+    expect(got == ['D1T1', 'D1T2', 'D2T1', 'D2T2'] and not any('cross join playlist' in q for q in m.queries),
+           f'server playlist Album sort keeps REC_DISC order without local DB query ({got}, {m.queries})')
 
 
 SECTIONS = [songs, dsd, pages]

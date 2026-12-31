@@ -310,6 +310,25 @@ def query_tests(ctx):
         try: qq.query(sql)
         except Exception: pass
         expect(qq.sql == sql, f'{sql[:50]!r}: stock SQL, untouched')
+    # local playlist sort's real disc-number join (patch/songs.c sg_load_discs): passes pq_filter untouched and matches by (fileurl, time, time_end)
+    qp = QueryMachine([])
+    qp.db.execute('drop table songtable')
+    qp.db.execute('create table songtable(id INTEGER PRIMARY KEY,fileurl VARCHAR(1024),cd_num INTEGER,time INTEGER,time_end INTEGER)')
+    qp.db.execute('create table playlist(id INTEGER PRIMARY KEY,fileurl VARCHAR(1024),cd_num INTEGER,time INTEGER,time_end INTEGER)')
+    qp.db.executemany('insert into songtable values(?,?,?,?,?)', [
+        (1, '/mnt/mmc/m/d1t1.flac', 1, 0, 0), (2, '/mnt/mmc/m/d2t1.flac', 2, 0, 0),
+        (3, '/mnt/mmc/m/cue.flac', 1, 200, 400), (4, '/mnt/mmc/m/cue.flac', 2, 400, 600),
+        (5, '/mnt/mmc/m/nodisc.flac', 0, 0, 0),
+    ])
+    qp.db.executemany('insert into playlist values(?,?,?,?,?)', [
+        (0, '', 0, 0, 0), (101, '/mnt/mmc/m/d2t1.flac', 0, 0, 0), (102, '/mnt/mmc/m/cue.flac', 0, 200, 400),
+        (103, '/mnt/mmc/m/cue.flac', 0, 400, 600), (104, '/mnt/mmc/m/nodisc.flac', 0, 0, 0),
+        (105, '/mnt/mmc/m/gone.flac', 0, 0, 0), (7, '', 7, 0, 0), (106, '/mnt/mmc/m/d1t1.flac', 7, 0, 0),
+    ])
+    disc_sql = 'select p.id,s.cd_num from main.songtable s cross join playlist p on s.fileurl=p.fileurl and s.time=p.time and s.time_end=p.time_end where p.cd_num=0 and p.id<>p.cd_num and s.cd_num>0'
+    n, got = qp.query(disc_sql, 'pc_library_query')
+    expect(got == disc_sql and sorted(qp.results) == [(101, 2), (102, 1), (103, 2)],
+           f'playlist disc join passes pq_filter untouched and matches exact disc numbers ({sorted(qp.results)})')
     first_track_tests(expect, stock_demo)
     # the persisted queue's boot lookup (patch/qsave.c qs_query_batch): `select * from songtable where fileurl in (...)` through the real filter
     qrows = rows + [(13, 'Quote', 'Q', 'Q', 'Q', 'Pop', "/mnt/mmc/Music/O'Brien/03 Song.mp3")]

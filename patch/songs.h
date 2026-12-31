@@ -26,6 +26,8 @@ void songs_reverse(void *list); /* Z-A */
  * SONGS_BY_YEAR is used by playlist sort too. */
 enum { SONGS_BY_TITLE, SONGS_BY_ARTIST, SONGS_BY_ALBUM, SONGS_ORDERS, SONGS_BY_YEAR = SONGS_ORDERS };
 void songs_sort(void *list, int by, int rev); /* the stock list in place; as it was without memory */
+/* Local playlist sort: resolves real disc numbers from songtable (playlist rows store pl_id in REC_DISC). */
+void songs_sort_playlist(void *list, int by, int rev, int pl_id);
 /* Song `at` (-1: a random one) and the list as the queue, then `open`; 0 when it started. */
 int songs_play(const songs_list_t *l, void *list, int at, int how, void (*open)(void *queue, int idx, int cls),
                int flipped);

@@ -743,14 +743,14 @@ static int lsg_read(void) {
             if (list && !lsg.editing) {
                 if (lsg.pl_sort == PL_SORT_ORDER) {
                     if (lsg.pl_rev) songs_reverse(list);
-                } else if (lsg.pl_sort == PL_SORT_TITLE)
-                    songs_sort(list, SONGS_BY_TITLE, lsg.pl_rev);
-                else if (lsg.pl_sort == PL_SORT_ARTIST)
-                    songs_sort(list, SONGS_BY_ARTIST, lsg.pl_rev);
-                else if (lsg.pl_sort == PL_SORT_ALBUM)
-                    songs_sort(list, SONGS_BY_ALBUM, lsg.pl_rev);
-                else if (lsg.pl_sort == PL_SORT_YEAR)
-                    songs_sort(list, SONGS_BY_YEAR, lsg.pl_rev);
+                } else if (lsg.pl_sort > PL_SORT_ORDER && lsg.pl_sort < PL_SORT_COUNT) {
+                    static const int pl_by[PL_SORT_COUNT] = {0, SONGS_BY_TITLE, SONGS_BY_ARTIST, SONGS_BY_ALBUM,
+                                                             SONGS_BY_YEAR};
+                    if (lsg.s.src)
+                        songs_sort(list, pl_by[lsg.pl_sort], lsg.pl_rev);
+                    else
+                        songs_sort_playlist(list, pl_by[lsg.pl_sort], lsg.pl_rev, lsg.l.pl_id);
+                }
             }
         }
         lsg.l.own = lsg_sorts() ||

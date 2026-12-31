@@ -56,10 +56,70 @@ void songs_reverse(void *list) {
     }
 }
 
-/* The songs being sorted, their name keys (Title: one a song; else the artist's, then the album's) and the order. */
+/* The songs being sorted, their name keys (Title: one a song; else the artist's, then the album's), optional per-row
+ * disc numbers (local playlists store the playlist id in REC_DISC), and the order. */
 static void **sg_rec __attribute__((section(".scratch")));
 static const char **sg_key __attribute__((section(".scratch")));
+static int *sg_disc __attribute__((section(".scratch")));
+static unsigned sg_n __attribute__((section(".scratch")));
+static int sg_asc __attribute__((section(".scratch")));
 static int sg_by __attribute__((section(".scratch"))), sg_rev __attribute__((section(".scratch")));
+
+static int sg_disc_row(void *arg, int argc, char **argv, char **names) {
+    int id, disc;
+    (void)arg, (void)names;
+    if (argc != 2 || !sg_disc || !sg_rec || !argv[0] || !argv[1]) return 0;
+    id = atoi(argv[0]), disc = atoi(argv[1]);
+    if (disc <= 0) return 0;
+    if (sg_asc) {
+        unsigned lo = 0, hi = sg_n;
+        while (lo < hi) {
+            unsigned mid = lo + (hi - lo) / 2;
+            int mid_id = I(sg_rec[mid], REC_ID);
+            if (mid_id < id)
+                lo = mid + 1;
+            else if (mid_id > id)
+                hi = mid;
+            else {
+                sg_disc[mid] = disc;
+                break;
+            }
+        }
+    } else {
+        unsigned i;
+        for (i = 0; i < sg_n; ++i)
+            if (I(sg_rec[i], REC_ID) == id) {
+                sg_disc[i] = disc;
+                break;
+            }
+    }
+    return 0;
+}
+
+/* Real disc numbers for a local playlist's rows: stock stores the playlist id in playlist.cd_num (REC_DISC), so read
+ * songtable.cd_num in one join without touching *pdeq_showlist or mutating REC_DISC. CROSS JOIN puts songtable on the
+ * outer loop so SQLite builds the transient index over this playlist's rows instead of all of songtable; qualifying
+ * main.songtable keeps pq_filter from adding per-row LIKE checks across the whole library. */
+static void sg_load_discs(int pl_id, unsigned n) {
+    char sql[224];
+    unsigned i;
+    sg_disc = calloc(n, sizeof *sg_disc);
+    if (!sg_disc) return;
+    sg_n = n, sg_asc = 1;
+    for (i = 1; i < n; ++i)
+        if (I(sg_rec[i], REC_ID) <= I(sg_rec[i - 1], REC_ID)) {
+            sg_asc = 0;
+            break;
+        }
+    snprintf(sql, sizeof sql,
+             "select p.id,s.cd_num from main.songtable s cross join playlist p on s.fileurl=p.fileurl and "
+             "s.time=p.time and s.time_end=p.time_end where p.cd_num=%d and p.id<>p.cd_num and s.cd_num>0",
+             pl_id);
+    if (toolsQueryDbTable(STOCK_DB_PATH, sql, (void *)sg_disc_row, 0) < 0) {
+        free(sg_disc);
+        sg_disc = (int *)0;
+    }
+}
 
 static const char *sg_text(const void *ctx, unsigned i) {
     void *const *rec = (void *const *)ctx;
@@ -95,20 +155,25 @@ static int sg_cmp(unsigned a, unsigned b) {
         d = sg_by == SONGS_BY_ARTIST ? sg_names(sg_key[2 * a], sg_key[2 * b], sg_rev) : 0;
         if (!d) d = sg_names(sg_key[2 * a + 1], sg_key[2 * b + 1], sg_by == SONGS_BY_ALBUM && sg_rev);
         if (!d) d = cc_nocase(cc_str(ra, REC_ALBUM), cc_str(rb, REC_ALBUM)); /* ("Wall" and "The Wall") */
-        if (!d) d = I(ra, REC_DISC) - I(rb, REC_DISC);
+        if (!d) {
+            int da = sg_disc ? sg_disc[a] : I(ra, REC_DISC), db = sg_disc ? sg_disc[b] : I(rb, REC_DISC);
+            d = (da > db) - (da < db);
+        }
         if (!d) d = I(ra, REC_TRACK) - I(rb, REC_TRACK);
     }
     return d ? d : a < b ? -1 : a > b;
 }
 
-void songs_sort(void *list, int by, int rev) {
+static void sg_sort(void *list, int by, int rev, int pl_id) {
     unsigned n = list ? deque_size(list) : 0, i, *v;
     char tmp[REC_SIZE];
     int need_keys = by != SONGS_BY_YEAR;
+    int need_discs = pl_id >= 0 && (by == SONGS_BY_ARTIST || by == SONGS_BY_ALBUM);
     if (n < 2) return;
     v = calloc(n, sizeof *v);
     sg_rec = calloc(n, sizeof *sg_rec);
     sg_key = (const char **)0;
+    sg_disc = (int *)0;
     sg_by = by, sg_rev = rev;
     if (v && sg_rec) {
         for (i = 0; i < n; ++i) v[i] = i, sg_rec[i] = deque_at(list, i);
@@ -116,6 +181,7 @@ void songs_sort(void *list, int by, int rev) {
             if (by != SONGS_BY_TITLE) st_begin();
             sg_key = cc_name_keys(by == SONGS_BY_TITLE ? n : 2 * n, sg_text, sg_rec);
         }
+        if (need_discs && (!need_keys || sg_key)) sg_load_discs(pl_id, n);
     }
     if (v && sg_rec && (!need_keys || sg_key)) {
         cc_heapsort(v, n, sg_cmp);
@@ -135,8 +201,12 @@ void songs_sort(void *list, int by, int rev) {
     free(v);
     free(sg_rec);
     free((void *)sg_key);
-    sg_rec = (void **)0, sg_key = (const char **)0;
+    free(sg_disc);
+    sg_rec = (void **)0, sg_key = (const char **)0, sg_disc = (int *)0, sg_n = 0;
 }
+
+void songs_sort(void *list, int by, int rev) { sg_sort(list, by, rev, -1); }
+void songs_sort_playlist(void *list, int by, int rev, int pl_id) { sg_sort(list, by, rev, pl_id); }
 
 /* What a genre's stock row tap leaves in the browsing record (@0x53784c): classinfo[0] = 0xff09, the name (0x80 bytes, cut as snprintf cuts it) at + 0x30d, the byte + 0xc. */
 static void sg_genre_info(const char *name, int unknown) { songs_genre_record(name, unknown); }

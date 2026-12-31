@@ -1516,6 +1516,7 @@ class Machine:
             g_ = re.fullmatch(r"select \* from songtable where (?:style like '((?:[^']|'')*)'|(ifnull\(style,''\)='')) group by (songer|album) COLLATE NOCASE", sql)   # a Pod genre row's artists or albums (patch/ipod.c ip_genre_count): the genre's songs (self.genre_songs), one row per group, ASCII case folded   # the library's rows with those file names (Clean Up Playlist's repair, patch/songops.c so_relink_chunk)
             u_ = sql == pod.UNTAGGED_SQL and a2 == 0x4e9698   # patch/covercache.c cc_drop_unknown_album: the library's (class_lists[0xf001], else the shown list) first track without an album tag
             pk_ = sql == "select cd_num,min(id),max(id) from playlist where id<>cd_num group by cd_num" and a2 not in (0x4e9698, 0x4e9a08) and a3 == 0   # the Playlists page's date-order keys (payload pl_keys): our own row callback, one row per playlist that has songs: (cd_num, lowest, highest song row id) from self.pl_rowids
+            pd_ = re.fullmatch(r"select p\.id,s\.cd_num from main\.songtable s cross join playlist p on s\.fileurl=p\.fileurl and s\.time=p\.time and s\.time_end=p\.time_end where p\.cd_num=(\d+) and p\.id<>p\.cd_num and s\.cd_num>0", sql) if a2 not in (0x4e9698, 0x4e9a08) and a3 == 0 else None   # local playlist sort's real disc numbers from songtable (payload songs.c sg_disc_row)
             fav_ = sql == 'select * from myfav' and a2 not in (0x4e9698, 0x4e9a08) and a3 == 0   # the favourites set (payload favset.c fs_load): stock's getAllFav text with our own row callback, 18 columns a row from self.fav_rows (music only, as the Library filter: the Podcasts and Audiobooks rows are not sent)
             if fav_:
                 ret = -1 if self.__dict__.get('fav_fail') else 0
@@ -1530,6 +1531,27 @@ class Machine:
                     for r2, v2 in ((UC_MIPS_REG_SP, sp - 0x400), (UC_MIPS_REG_RA, RET), (UC_MIPS_REG_T9, a2), (UC_MIPS_REG_A0, 0), (UC_MIPS_REG_A1, len(cols)), (UC_MIPS_REG_A2, arr), (UC_MIPS_REG_A3, 0)): self.u.reg_write(r2, v2)
                     self.u.emu_start(a2, RET)
                     for r2, v2 in saved.items(): self.u.reg_write(r2, v2)
+            elif pd_:
+                ret = -1 if self.__dict__.get('pl_discs_fail') else 0
+                pid_ = int(pd_.group(1))
+                key_of = lambda r_: (self.read_cstr(self.word(r_ + O['REC_PATH'])), self.s32(r_ + O['REC_CUE_START']), self.s32(r_ + O['REC_CUE_END']))
+                discs = {}
+                for lr in self.class_lists.get(0xf001, self.showlist):
+                    dc = self.s32(lr + O['REC_DISC'])
+                    if dc > 0: discs[key_of(lr)] = dc
+                for pr in self.playlist_songs.get(pid_, []):
+                    if ret: break
+                    rid_ = self.s32(pr + O['REC_ID'])
+                    if rid_ == pid_: continue
+                    dc = discs.get(key_of(pr), 0)
+                    if dc <= 0: continue
+                    cols = [self.cstr(str(rid_)), self.cstr(str(dc))]
+                    arr = self.alloc(8)
+                    for k, c_ in enumerate(cols): self.setword(arr + 4 * k, c_)
+                    saved = {r_: self.u.reg_read(r_) for r_ in (UC_MIPS_REG_SP, UC_MIPS_REG_RA, UC_MIPS_REG_T9, UC_MIPS_REG_GP, UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3)}
+                    for r_, v_ in ((UC_MIPS_REG_SP, sp - 0x400), (UC_MIPS_REG_RA, RET), (UC_MIPS_REG_T9, a2), (UC_MIPS_REG_A0, 0), (UC_MIPS_REG_A1, 2), (UC_MIPS_REG_A2, arr), (UC_MIPS_REG_A3, 0)): self.u.reg_write(r_, v_)
+                    self.u.emu_start(a2, RET)
+                    for r_, v_ in saved.items(): self.u.reg_write(r_, v_)
             elif pk_:
                 ret = -1 if self.__dict__.get('pl_keys_fail') else 0
                 self.__dict__.setdefault('pl_key_cbs', []).append(a2)
