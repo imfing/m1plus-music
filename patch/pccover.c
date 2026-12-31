@@ -272,3 +272,201 @@ int pv_square(const char *src, const char *dst, unsigned size) {
     int kind = pc_pic_info(src, &w, &h, &sof);
     return kind == 1 ? pv_jpeg(src, dst, size, 0, 1) : kind == 2 ? pv_png(src, dst, size, 0, 1) : 0;
 }
+
+typedef struct {
+    unsigned *out, size;
+} pv_dec_out_t;
+
+static void pv_dec_emit(void *user, const unsigned char *rgb) {
+    pv_dec_out_t *o = user;
+    unsigned x;
+    for (x = 0; x < o->size; ++x, rgb += 3) *o->out++ = 0xff000000u | rgb[0] | rgb[1] << 8 | rgb[2] << 16;
+}
+
+static void pv_row_rgba(const unsigned char *src, unsigned n, unsigned count, unsigned *dst) {
+    unsigned x;
+    if (n == 3) {
+        for (x = 0; x < count; ++x, src += 3) dst[x] = 0xff000000u | src[0] | src[1] << 8 | src[2] << 16;
+    } else {
+        for (x = 0; x < count; ++x) {
+            unsigned v = src[x];
+            dst[x] = 0xff000000u | v | v << 8 | v << 16;
+        }
+    }
+}
+
+int pv_decode_cover_jpeg(const char *path, unsigned size, int box, unsigned *out, unsigned fit, cc_picture_t *pic) {
+    static const unsigned char rgba[4] = {0, 1, 2, 3};
+    unsigned char dec[PV_DEC_SIZE] __attribute__((aligned(8)));
+    pv_err_t err;
+    void *volatile fin = (void *)0;
+    unsigned char *volatile row = (unsigned char *)0;
+    unsigned *volatile tmp = (unsigned *)0;
+    ar_t *volatile ar = (ar_t *)0;
+    volatile int dec_up = 0, ok = 0;
+    unsigned w, h, sof, sh, lg, d, ow, oh, n, side, sx0, sy0, y;
+    int want_pic, want_fit;
+    unsigned char *line[1];
+    if (!path || box == 3) return 0;
+    if (out && (!size || size > AR_MAX)) return 0;
+    if (!out && (!pic || !fit || fit > AR_MAX)) return 0;
+    if (pc_pic_info(path, &w, &h, &sof) != 1 || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h || w > 4096 ||
+        h > 4096)
+        return 0;
+    if (sof == 0xc2 && w * h > PC_COVER_MAX_PX) return 0;
+    want_pic = pic && (w != h || w > size);
+    want_fit = want_pic && fit && fit <= AR_MAX;
+    fin = fopen(path, "rb");
+    if (!fin) return 0;
+    jpeg_std_error(&err);
+    *(void **)err.pub = (void *)PV_ERR_EXIT;
+    *(void **)dec = &err;
+    if (_setjmp(err.jb)) goto done;
+    jpeg_CreateDecompress(dec, PV_VERSION, PV_DEC_SIZE);
+    dec_up = 1;
+    jpeg_stdio_src(dec, fin);
+    if (jpeg_read_header(dec, 1) != 1) goto done;
+    n = *pv_w(dec, JF_COMPONENTS);
+    if (n != 1 && n != 3) goto done;
+    sh = w < h ? w : h;
+    lg = w > h ? w : h;
+    for (d = 8; d > 1; d >>= 1) {
+        if (out && (sh + d - 1) / d < size) continue;
+        if (want_fit && (lg + d - 1) / d < fit) continue;
+        break;
+    }
+    *pv_w(dec, JF_SCALE_NUM) = 1;
+    *pv_w(dec, JF_SCALE_DEN) = d;
+    if (!jpeg_start_decompress(dec)) goto done;
+    ow = *pv_w(dec, JF_OUT_WIDTH), oh = *pv_w(dec, JF_OUT_HEIGHT);
+    if (!ow || !oh || ow > 4096 || oh > 4096) goto done;
+    side = ow < oh ? ow : oh;
+    sx0 = (ow - side) / 2;
+    sy0 = (oh - side) / (box == 2 ? 3u : 2u);
+    row = calloc(ow * n, 1);
+    if (!row) goto done;
+    if (want_fit) {
+        if (!out) {
+            unsigned long_s = ow > oh ? ow : oh;
+            unsigned tw = (ow * fit + long_s / 2) / long_s, th = (oh * fit + long_s / 2) / long_s;
+            if (!tw) tw = 1;
+            if (!th) th = 1;
+            pic->w = tw, pic->h = th;
+            if (tw == ow && th == oh) {
+                pic->pixels = calloc(ow * oh, 4);
+                if (!pic->pixels) goto done;
+                for (y = 0; y < oh; ++y) {
+                    line[0] = (unsigned char *)row;
+                    if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                    pv_row_rgba((unsigned char *)row, n, ow, pic->pixels + y * ow);
+                }
+                ok = 1;
+            } else if ((tw > ow || th > oh) && ow >= 2 && oh >= 2 && tw <= AR_MAX && th <= AR_MAX) {
+                tmp = calloc(ow * oh, 4);
+                pic->pixels = calloc(tw * th, 4);
+                if (!tmp || !pic->pixels) goto done;
+                for (y = 0; y < oh; ++y) {
+                    line[0] = (unsigned char *)row;
+                    if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                    pv_row_rgba((unsigned char *)row, n, ow, (unsigned *)tmp + y * ow);
+                }
+                cc_smooth_rect((const unsigned char *)tmp, ow, oh, ow * 4, rgba, tw, th, pic->pixels);
+                ok = 1;
+            } else {
+                pv_dec_out_t o;
+                ar = calloc(1, sizeof *ar);
+                pic->pixels = calloc(tw * th, 4);
+                if (!ar || !pic->pixels || !ar_init((ar_t *)ar, ow, oh, tw, th)) goto done;
+                o.out = pic->pixels, o.size = tw;
+                for (y = 0; y < oh; ++y) {
+                    line[0] = (unsigned char *)row;
+                    if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                    ar_push((ar_t *)ar, (unsigned char *)row, n, 0, n == 3 ? 1 : 0, n == 3 ? 2 : 0, n, pv_dec_emit, &o);
+                }
+                ok = ((ar_t *)ar)->ty == th;
+            }
+        } else {
+            if (ow * oh > 512u * 512u) goto done;
+            tmp = calloc(ow * oh, 4);
+            if (!tmp) goto done;
+            for (y = 0; y < oh; ++y) {
+                line[0] = (unsigned char *)row;
+                if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                pv_row_rgba((unsigned char *)row, n, ow, (unsigned *)tmp + y * ow);
+            }
+            (box == 4 ? cc_smooth
+             : box    ? cc_box
+                      : cc_sample)((const unsigned char *)tmp, ow, oh, ow * 4, rgba, size, out);
+            pic->w = w, pic->h = h;
+            cc_fit_rgba((const unsigned char *)tmp, ow, oh, ow * 4, rgba, fit, pic);
+            ok = 1;
+        }
+    } else if (out) {
+        if (side == size) {
+            for (y = 0; y < sy0 + side; ++y) {
+                line[0] = (unsigned char *)row;
+                if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                if (y >= sy0) pv_row_rgba((unsigned char *)row + sx0 * n, n, size, out + (y - sy0) * size);
+            }
+            ok = 1;
+        } else if (box == 4 && size > side) {
+            tmp = calloc(side * side, 4);
+            if (!tmp) goto done;
+            for (y = 0; y < sy0 + side; ++y) {
+                line[0] = (unsigned char *)row;
+                if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                if (y >= sy0) pv_row_rgba((unsigned char *)row + sx0 * n, n, side, (unsigned *)tmp + (y - sy0) * side);
+            }
+            cc_smooth((const unsigned char *)tmp, side, side, side * 4, rgba, size, out);
+            ok = 1;
+        } else if (box == 0) {
+            unsigned ty = 0, x;
+            for (y = 0; y < sy0 + side && ty < size; ++y) {
+                line[0] = (unsigned char *)row;
+                if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                while (ty < size && sy0 + ty * side / size == y) {
+                    const unsigned char *base = (unsigned char *)row + sx0 * n;
+                    unsigned *dst = out + ty * size;
+                    for (x = 0; x < size; ++x) {
+                        const unsigned char *p = base + (x * side / size) * n;
+                        dst[x] = n == 3 ? (0xff000000u | p[0] | p[1] << 8 | p[2] << 16)
+                                        : (0xff000000u | p[0] | p[0] << 8 | p[0] << 16);
+                    }
+                    ++ty;
+                }
+            }
+            ok = ty == size;
+        } else {
+            pv_dec_out_t o;
+            ar = calloc(1, sizeof *ar);
+            if (!ar || !ar_init((ar_t *)ar, side, side, size, size)) goto done;
+            o.out = out, o.size = size;
+            for (y = 0; y < sy0 + side; ++y) {
+                line[0] = (unsigned char *)row;
+                if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+                if (y >= sy0)
+                    ar_push((ar_t *)ar, (unsigned char *)row + sx0 * n, n, 0, n == 3 ? 1 : 0, n == 3 ? 2 : 0, n,
+                            pv_dec_emit, &o);
+            }
+            ok = ((ar_t *)ar)->ty == size;
+        }
+        if (ok && want_pic) pic->w = w, pic->h = h;
+    } else {
+        ok = 1;
+    }
+done:
+    if (dec_up) jpeg_destroy_decompress(dec);
+    free((void *)ar);
+    free((void *)tmp);
+    free((void *)row);
+    if (fin) fclose((void *)fin);
+    if (!ok && pic) {
+        free(pic->pixels);
+        memset(pic, 0, sizeof *pic);
+    }
+    return ok;
+}
+
+int pv_decode_jpeg(const char *path, unsigned size, int box, unsigned *out) {
+    return pv_decode_cover_jpeg(path, size, box, out, 0, (cc_picture_t *)0);
+}

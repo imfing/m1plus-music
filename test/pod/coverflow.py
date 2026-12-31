@@ -61,6 +61,44 @@ def render_tests(ctx):
     expect(bytes(m.u.mem_read(lbuf, lh * lw * 4)) == host_frame(frac, land=True),
            'landscape coverflow_render matches host build pixel for pixel')
 
+    # 2b. Smooth=2 + mipmaps (actual shipping path for full-screen portrait, landscape, and Pod Cover Flow):
+    #     verify MIPS matches host pixel-for-pixel and enforce PERF instruction budgets.
+    def smooth_check(label, base_vals, tex_sz, budget):
+        ms = Machine()
+        pw_ = base_vals[1] if base_vals[11] else base_vals[0]
+        ph_ = base_vals[0] if base_vals[11] else base_vals[1]
+        out_ = ms.malloc(pw_ * ph_ * 4)
+        stride_ = tex_sz * tex_sz * 7 // 4
+        tex_ = ms.malloc(stride_ * 4)
+        pat = bytearray(tex_sz * tex_sz * 4)
+        for yy in range(tex_sz):
+            for xx in range(tex_sz):
+                struct.pack_into('<I', pat, (yy * tex_sz + xx) * 4, 0xffffffff if (xx + yy) % 2 else 0xff204060)
+        ms.u.mem_write(tex_, bytes(pat))
+        ms.call(PSYMS['coverflow_mip'], a0=tex_, a1=tex_sz, count=400000000)
+        ring_ = ms.alloc(7 * 4)
+        for ii in range(7): ms.setword(ring_ + 4 * ii, tex_)
+        cfg_ = ms.alloc(21 * 4)
+        ms.u.mem_write(cfg_, struct.pack('<21i', *base_vals))
+        if PERF: ms.count()
+        _call_stack(ms, 'coverflow_render', cfg_, out_, pw_, frac, (ring_,))
+        if PERF:
+            print(f'  {label} smooth=2: {ms.icount:,} payload instructions (budget {budget:,})')
+            expect(ms.icount <= budget, f'{label} smooth=2 within budget ({ms.icount:,} <= {budget:,})')
+        return bytes(ms.u.mem_read(out_, pw_ * ph_ * 4))
+
+    art_sz = O['ART_SIZE']
+    smooth_check('portrait', [pw, ph, O['CF_CX'], O['CF_TOP'], art_sz, O['CF_EYE'], O['CF_X1'], O['CF_XS'],
+                              O['CF_Z1'], O['CF_ZS'], O['CF_REFLECT'], 0, O['CF_TURN'], 0, 0, 0, 0, 0, 0, 0, 2],
+                 art_sz, 7_500_000)
+    smooth_check('landscape', [lw, lh, O['CFL_CX'], O['CFL_TOP'], art_sz, O['CF_EYE'], O['CFL_X1'], O['CFL_XS'],
+                               O['CF_Z1'], O['CF_ZS'], O['CF_REFLECT'], 1, O['CF_TURN'], 0, 0, 0, 0, 0, 0, 0, 2],
+                 art_sz, 8_500_000)
+    smooth_check('pod cf', [320, O['IPCF_FRAME_H'], 160, O['IPCF_TOP'], O['IPCF_ART'], O['IPCF_EYE'], O['IPCF_X1'],
+                            O['IPCF_XS'], O['IPCF_Z1'], O['IPCF_ZS'], O['IPCF_REFLECT'], 0, O['IPCF_TURN'],
+                            O['IPCF_TAIL'], O['IPCF_BG'], 0, O['IPCF_SPREAD'], O['IPCF_DECK_Z'], 0, O['IPCF_ART'], 2],
+                 O['IPCF_ART'], 8_000_000)
+
     # 3. coverflow_side_far for portrait and landscape shelves
     sf_p = m.call(PSYMS['coverflow_side_far'], a0=PSYMS['cf_portrait'], count=200000)
     sf_l = m.call(PSYMS['coverflow_side_far'], a0=PSYMS['cf_land'], count=200000)

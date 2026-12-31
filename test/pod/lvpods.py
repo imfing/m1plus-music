@@ -1106,6 +1106,7 @@ def regression_tests(ctx):
     m.act(BACK)
     expect(m.title() == 'Downloaded', f'Back from Show returns directly to Downloaded ({m.title()!r})')
     m.act(BACK)
+    if m.call(PSYMS['pn_ep_cover_busy'], count=10000): m.call(PSYMS['pnw_end'], count=10000)
     # 11. Refresh progress banner: shows non-blocking bar under navbar without dimming scrim; Cancel via "..." cancels it
     open_show(m, 'Bravo')
     m.act(MORE); m.pick('Refresh Feed')

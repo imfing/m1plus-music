@@ -12,6 +12,8 @@
 
 #define LVS_BUILD_MS 500
 #define LVS_SCAN 64 /* files stat'ed a tick */
+#define LVS_BURST_MS 12u /* stationary visible-tile decode budget per tick */
+#define LVS_BURST_MAX 6 /* cap per tick when stationary */
 
 enum { LVS_IDLE, LVS_SCANNING, LVS_BUILDING, LVS_DONE };
 
@@ -132,9 +134,9 @@ static int lvs_load(lvs_t *t, int first, int last, int keep, int keep_to) {
         lvl_cover_ready(a);
         return 1;
     }
-    if (made < 0) { /* not finished: still missing */
+    if (made < 0) { /* not finished: still missing (progressive multi-tick tile) */
         t->slot[slot] = 0;
-        return 1;
+        return 2;
     }
     if (t->make ? made : file && cc_decode(t->win, file, 1, (unsigned)t->side, 1, px)) {
         lvs_round(t, px);
@@ -194,21 +196,28 @@ int lvs_work(lvs_t *t) {
     if (t->light != pal_light() && !lvs_alloc(t, t->n, t->side, t->radius, t->rows)) return 0;
     speed = lvl_window(&first, &last);
     lvs_build(t, first, speed != 0);
-    if (t->still) return speed || lvl_landing(&to, &to_last) ? 0 : lvs_load(t, first, last, 0, -1);
+    if (t->still) return speed || lvl_landing(&to, &to_last) ? 0 : lvs_load(t, first, last, 0, -1) != 0;
     if (lvl_landing(&to, &to_last)) { /* where a flick ends comes first, then what passes */
-        did = lvs_load(t, to, to_last, 0, -1);
-        return did || speed > LVL_FAST ? did : lvs_load(t, first, last, to, to_last);
+        did = lvs_load(t, to, to_last, 0, -1) != 0;
+        return did || speed > LVL_FAST ? did : lvs_load(t, first, last, to, to_last) != 0;
     }
     if (speed > LVL_FAST) return 0;
-    did = lvs_load(t, first, last, 0, -1);
-    if (speed) return did; /* only what is in view while the list moves */
-    if (did && t->side < 100 && !t->rows) lvs_load(t, first, last, 0, -1); /* (a wall's small covers are cheap) */
-    if (did) return 1;
+    {
+        unsigned t0 = speed ? 0 : time_now_ms();
+        int n = 0;
+        did = lvs_load(t, first, last, 0, -1);
+        if (speed) return did != 0; /* only what is in view while the list moves */
+        while (did == 1 && ++n < LVS_BURST_MAX && time_now_ms() - t0 < LVS_BURST_MS) {
+            int r = lvs_load(t, first, last, 0, -1);
+            if (r != 1) break;
+        }
+        if (did) return 1;
+    }
     room = (t->n - (last - first + 1)) / 2; /* a screen's worth around the view */
     if (room <= 0) return 0;
     first = first > room ? first - room : 0;
     last = last + room < t->count ? last + room : t->count - 1;
-    return lvs_load(t, first, last, 0, -1);
+    return lvs_load(t, first, last, 0, -1) != 0;
 }
 
 void lvs_free(lvs_t *t) {

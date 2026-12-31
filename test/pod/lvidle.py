@@ -165,7 +165,8 @@ def cover_tests(ctx):
     m.tick(40); m.settle()
     f = m.frame()
     edges, centre = L.box(f, red), L.box(f, green)
-    expect(idle_mode(m) == 1 and edges == (0, 86, 319, 298) and centre == (54, 86, 265, 298),
+    # Catmull-Rom 4-tap upscaling (300x200 -> 320x213) blends 1 px on each side of the red/green seam
+    expect(idle_mode(m) == 1 and edges == (0, 86, 319, 298) and centre == (55, 86, 264, 298),
            f'idle track change fits the whole 3:2 cover ({edges}, {centre})')
     tx2 = text_xs(f, 371, 395, bright)
     ax2 = text_xs(f, 395, 417, bright)
@@ -599,6 +600,42 @@ def hires_cover_tests(ctx):
            f'different cover bytes drop old 320 px file, switch cover, and queue new job (jobs={len(m.w_jobs)})')
     m.destroy()
     expect(list(m.owned.values()) == [65536] and not m.bitmaps, 'clean destroy after same-album track change checks')
+
+    # 6. P2 regression: a mid-stream JPEG failure in lvp_hi_apply (with stock fallback also failing) must never
+    #    partially overwrite the live displayed 280 px cover buffer.
+    import io
+    from PIL import Image
+    m = open_np_w(choice=1, bare=True)
+    snap_before = (m.px(80, 90), m.px(160, 140), m.px(240, 200))
+    # Build a real 320x320 bright-red JPEG, then fail jpeg_read_scanlines at row 140 and fail widget_load_image
+    buf_jpg = io.BytesIO()
+    Image.new('RGB', (320, 320), (230, 20, 20)).save(buf_jpg, 'JPEG')
+    jpg_bytes = buf_jpg.getvalue()
+    m.present.add(HI_TMP); m.fs[HI_TMP] = jpg_bytes; m.files[HI_TMP] = len(jpg_bytes)
+    m.contents = {HI_TMP: jpg_bytes}
+    orig_hook = m._hook
+    scan_rows = [0]
+    def fail_mid(u, addr, sz, d):
+        nm = m.handlers.get(addr, '')
+        if nm == 'jpeg_read_scanlines':
+            scan_rows[0] += 1
+            if scan_rows[0] >= 140:
+                u.reg_write(UC_MIPS_REG_V0, 0)
+                u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                return
+        if nm == 'widget_load_image' and m.read_cstr(u.reg_read(UC_MIPS_REG_A1)) == 'file://' + HI_TMP:
+            u.reg_write(UC_MIPS_REG_V0, 1)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
+        return orig_hook(u, addr, sz, d)
+    m._hook = fail_mid
+    m.w_done = 1
+    m.tick(10); m.settle()
+    snap_after = (m.px(80, 90), m.px(160, 140), m.px(240, 200))
+    expect(scan_rows[0] >= 140 and snap_after == snap_before and HI_TMP not in m.present,
+           f'failed mid-stream hi-res upgrade preserves live 280 px cover intact (rows={scan_rows[0]}, before={snap_before}, after={snap_after})')
+    m.destroy()
+    expect(list(m.owned.values()) == [65536] and not m.bitmaps, 'clean destroy after failed hi-res upgrade')
 
 
 def same_cover(m, i):

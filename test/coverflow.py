@@ -41,6 +41,8 @@ def build(tmp):
     lib.coverflow_flip.restype = None
     lib.coverflow_flip.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint), ctypes.c_int, ctypes.c_int,
                                    ctypes.POINTER(ctypes.c_void_p)] + [ctypes.c_int] * 8 + [ctypes.c_void_p]   # face: NULL sketches the card
+    lib.coverflow_mip.restype = None
+    lib.coverflow_mip.argtypes = [ctypes.POINTER(ctypes.c_uint), ctypes.c_int]
     lib.portrait = ctypes.addressof(ctypes.c_int.in_dll(lib, 'cf_portrait'))   # the shelves' geometry (cfg_t)
     lib.land = ctypes.addressof(ctypes.c_int.in_dll(lib, 'cf_land'))
     lib.cc_fnv.restype = ctypes.c_uint
@@ -53,10 +55,13 @@ def build(tmp):
     lib.cc_stock_fit.argtypes = [ctypes.c_uint] * 3 + [ctypes.POINTER(ctypes.c_uint)] * 2
     lib.cc_stock_dims.restype = None
     lib.cc_stock_dims.argtypes = [ctypes.c_uint] * 3 + [ctypes.POINTER(ctypes.c_uint)] * 2
-    for f in (lib.cc_sample, lib.cc_box):
+    for f in (lib.cc_sample, lib.cc_box, lib.cc_smooth):
         f.restype = None
         f.argtypes = [ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
                       ctypes.c_char_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
+    lib.cc_smooth_rect.restype = None
+    lib.cc_smooth_rect.argtypes = [ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
+                                   ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
     return lib
 
 
@@ -85,7 +90,7 @@ def render(lib, frac, texs, cfg=None, pw=W, ph=H):
 
 class CFG(ctypes.Structure):
     """patch/coverflow.c cfg_t."""
-    _fields_ = [(n, ctypes.c_int) for n in ('w', 'h', 'cx', 'top', 'art', 'eye', 'x1', 'xs', 'z1', 'zs', 'reflect', 'rot', 'turn', 'tail', 'bg', 'fold', 'spread', 'deck', 'dir')]
+    _fields_ = [(n, ctypes.c_int) for n in ('w', 'h', 'cx', 'top', 'art', 'eye', 'x1', 'xs', 'z1', 'zs', 'reflect', 'rot', 'turn', 'tail', 'bg', 'fold', 'spread', 'deck', 'dir', 'tex', 'smooth')]
 
 
 def land_cfg(lib, rot=1):
@@ -599,6 +604,112 @@ def main():
         mid_y = C['IPCF_TOP'] + C['IPCF_ART'] // 2
         sides_vis = (fl_b[mid_y * 320 + 12] & 0xffffff) != 0xffffff and (fl_b[mid_y * 320 + 308] & 0xffffff) != 0xffffff
         expect(has_blue and sides_vis, 'the flipped floating card shows the blue selection strip over visible side covers')
+
+        # 16. Pod Cover Flow smooth mode (tex=128, smooth=2 with 1/2 and 1/4 horizontal mipmaps):
+        #     1:1 centre cover, and mipmapped bilinear side covers eliminate high-frequency checkerboard aliasing.
+        ip_sz = C['IPCF_ART']
+        ip_stride = ip_sz * ip_sz * 7 // 4
+        chk = (ctypes.c_uint * ip_stride)()
+        grad = (ctypes.c_uint * ip_stride)()
+        for y in range(ip_sz):
+            for x in range(ip_sz):
+                chk[y * ip_sz + x] = 0xffffffff if (x + y) % 2 else 0xff000000
+                grad[y * ip_sz + x] = 0xff000000 | (x * 2) | ((y * 2) << 8) | (128 << 16)
+        lib.coverflow_mip(chk, ip_sz)
+        lib.coverflow_mip(grad, ip_sz)
+        sm_cfg = CFG(320, C['IPCF_FRAME_H'], 160, C['IPCF_TOP'], ip_sz, C['IPCF_EYE'], C['IPCF_X1'],
+                     C['IPCF_XS'], C['IPCF_Z1'], C['IPCF_ZS'], C['IPCF_REFLECT'], 0, C['IPCF_TURN'],
+                     C['IPCF_TAIL'], C['IPCF_BG'], 0, C['IPCF_SPREAD'], C['IPCF_DECK_Z'], 0, ip_sz, 2)
+        nn_cfg = CFG(320, C['IPCF_FRAME_H'], 160, C['IPCF_TOP'], ip_sz, C['IPCF_EYE'], C['IPCF_X1'],
+                     C['IPCF_XS'], C['IPCF_Z1'], C['IPCF_ZS'], C['IPCF_REFLECT'], 0, C['IPCF_TURN'],
+                     C['IPCF_TAIL'], C['IPCF_BG'], 0, C['IPCF_SPREAD'], C['IPCF_DECK_Z'], 0, ip_sz, 0)
+        sm_rest = render(lib, 0, [chk] * REACH + [grad] + [chk] * REACH, sm_cfg, 320, C['IPCF_FRAME_H'])
+        nn_rest = render(lib, 0, [chk] * REACH + [grad] + [chk] * REACH, nn_cfg, 320, C['IPCF_FRAME_H'])
+        cx0, cy0 = 160 - ip_sz // 2, C['IPCF_TOP']
+        expect(all(sm_rest[(cy0 + y) * 320 + cx0 + x] == grad[y * ip_sz + x] for y in range(ip_sz) for x in range(0, ip_sz, 7)),
+               'Pod Cover Flow smooth mode keeps the 128 x 128 centre cover pixel-exact at rest')
+        side_cols = range(cx0 + ip_sz + 8, cx0 + ip_sz + 32)
+        sm_side = [sm_rest[mid_y * 320 + x] & 255 for x in side_cols]
+        nn_side = [nn_rest[mid_y * 320 + x] & 255 for x in side_cols]
+        expect(max(sm_side) - min(sm_side) < 25 and max(nn_side) - min(nn_side) > 150,
+               f'75-degree side cover mipmap + bilinear suppresses checkerboard aliasing (smooth spread {max(sm_side) - min(sm_side)}, nearest spread {max(nn_side) - min(nn_side)})')
+
+        # 17. cc_smooth: exact area average when shrinking / 1:1, Catmull-Rom bicubic when enlarging (168 -> 264)
+        #     without box-filter stair-step plateaus.
+        up_src = bytearray()
+        for y in range(168):
+            for x in range(168):
+                v = x * 255 // 167
+                up_src += bytes((v, 255 - v, 128, 255))
+        up_box = (ctypes.c_uint * (264 * 264))()
+        up_sm = (ctypes.c_uint * (264 * 264))()
+        lib.cc_box(bytes(up_src), 168, 168, 168 * 4, rgba, 264, up_box)
+        lib.cc_smooth(bytes(up_src), 168, 168, 168 * 4, rgba, 264, up_sm)
+        box_row = [up_box[132 * 264 + x] & 255 for x in range(10, 254)]
+        sm_row = [up_sm[132 * 264 + x] & 255 for x in range(10, 254)]
+        box_jumps = [abs(b - a) for a, b in zip(box_row, box_row[1:])]
+        sm_jumps = [abs(b - a) for a, b in zip(sm_row, sm_row[1:])]
+        expect(max(sm_jumps) <= 2 and sm_row == sorted(sm_row) and box_jumps.count(0) > sm_jumps.count(0),
+               f'cc_smooth upscales 168 -> 264 smoothly with fewer flat plateaus than box ({sm_jumps.count(0)} vs {box_jumps.count(0)}, max step {max(sm_jumps)})')
+        sm_flat = (ctypes.c_uint * (264 * 264))()
+        lib.cc_smooth(flat_img, ART, ART, ART * 4, rgba, 264, sm_flat)
+        expect(all(sm_flat[i] == (0xff000000 | 10 | 200 << 8 | 90 << 16) for i in range(0, 264 * 264, 17)),
+               'cc_smooth preserves flat colours exactly when upscaling')
+        ref_down = (ctypes.c_uint * (tile * tile))()
+        sm_down = (ctypes.c_uint * (tile * tile))()
+        lib.cc_box(bytes(src), src_w, src_h, src_w * 4, rgba, tile, ref_down)
+        lib.cc_smooth(bytes(src), src_w, src_h, src_w * 4, rgba, tile, sm_down)
+        expect(list(sm_down) == list(ref_down), 'cc_smooth matches cc_box when downscaling')
+
+        # 18. Full-screen Cover Flow smooth=2 (168 px portrait & landscape with 1/2 and 1/4 horizontal mipmaps):
+        #     suppresses high-frequency checkerboard aliasing on tilted side covers while keeping the 168 x 168
+        #     centre cover pixel-exact at rest.
+        cf_stride = ART * ART * 7 // 4
+        cf_chk = (ctypes.c_uint * cf_stride)()
+        cf_grad = (ctypes.c_uint * cf_stride)()
+        for y in range(ART):
+            for x in range(ART):
+                cf_chk[y * ART + x] = 0xffffffff if (x + y) % 2 else 0xff000000
+                cf_grad[y * ART + x] = 0xff000000 | (x * 255 // (ART - 1)) | ((y * 255 // (ART - 1)) << 8) | (96 << 16)
+        lib.coverflow_mip(cf_chk, ART)
+        lib.coverflow_mip(cf_grad, ART)
+        p_sm = with_bg(lib.portrait, 0); p_sm.smooth = 2
+        p_nn = with_bg(lib.portrait, 0); p_nn.smooth = 0
+        fp_sm = render(lib, 0, [cf_chk] * REACH + [cf_grad] + [cf_chk] * REACH, p_sm)
+        fp_nn = render(lib, 0, [cf_chk] * REACH + [cf_grad] + [cf_chk] * REACH, p_nn)
+        cx_p = CX - ART // 2
+        expect(all(fp_sm[(TOP + y) * W + cx_p + x] == cf_grad[y * ART + x] for y in range(0, ART, 5) for x in range(0, ART, 5)),
+               'full-screen portrait smooth=2 keeps 168 x 168 centre cover pixel-exact at rest')
+        p_mid = (TOP + ART // 2) * W
+        p_sm_s = [fp_sm[p_mid + x] & 255 for x in range(cx_p + ART + 10, cx_p + ART + 30)]
+        p_nn_s = [fp_nn[p_mid + x] & 255 for x in range(cx_p + ART + 10, cx_p + ART + 30)]
+        expect(max(p_sm_s) - min(p_sm_s) < 25 and max(p_nn_s) - min(p_nn_s) > 150,
+               f'full-screen portrait smooth=2 suppresses side-cover checkerboard aliasing (smooth {max(p_sm_s) - min(p_sm_s)}, nearest {max(p_nn_s) - min(p_nn_s)})')
+        l_sm = land_cfg(lib, rot=0); l_sm.smooth = 2
+        l_nn = land_cfg(lib, rot=0); l_nn.smooth = 0
+        fl_sm = render(lib, 0, [cf_chk] * REACH + [cf_grad] + [cf_chk] * REACH, l_sm, LW, LH)
+        fl_nn = render(lib, 0, [cf_chk] * REACH + [cf_grad] + [cf_chk] * REACH, l_nn, LW, LH)
+        l_mid = (C['CFL_TOP'] + ART // 2) * LW
+        l_sm_s = [fl_sm[l_mid + x] & 255 for x in range(LCX + ART // 2 + 12, LCX + ART // 2 + 44)]
+        l_nn_s = [fl_nn[l_mid + x] & 255 for x in range(LCX + ART // 2 + 12, LCX + ART // 2 + 44)]
+        expect(max(l_sm_s) - min(l_sm_s) < 25 and max(l_nn_s) - min(l_nn_s) > 150,
+               f'full-screen landscape smooth=2 suppresses side-cover checkerboard aliasing (smooth {max(l_sm_s) - min(l_sm_s)}, nearest {max(l_nn_s) - min(l_nn_s)})')
+
+        # 19. cc_smooth_rect: non-square Catmull-Rom bicubic upscale (300 x 200 -> 320 x 213) preserves flat colours
+        #     and upscales ramps monotonically without large step jumps.
+        rect_flat = bytes((40, 120, 210, 255)) * (300 * 200)
+        rect_out = (ctypes.c_uint * (320 * 213))()
+        lib.cc_smooth_rect(rect_flat, 300, 200, 300 * 4, rgba, 320, 213, rect_out)
+        expect(all(rect_out[i] == (0xff000000 | 40 | 120 << 8 | 210 << 16) for i in range(0, 320 * 213, 19)),
+               'cc_smooth_rect preserves flat colours across non-square upscaling')
+        rect_ramp = bytearray()
+        for y in range(200):
+            for x in range(300):
+                rect_ramp += bytes((x * 255 // 299, y * 255 // 199, 64, 255))
+        lib.cc_smooth_rect(bytes(rect_ramp), 300, 200, 300 * 4, rgba, 320, 213, rect_out)
+        r_row = [rect_out[106 * 320 + x] & 255 for x in range(10, 310)]
+        expect(r_row == sorted(r_row) and max(b - a for a, b in zip(r_row, r_row[1:])) <= 2,
+               'cc_smooth_rect upscales non-square gradients smoothly')
 
         if a.captures:
             os.makedirs(a.captures, exist_ok=True)

@@ -19,8 +19,10 @@
 #include "lvlists.h"
 
 #define LCF_WANTED (CF_RING + 1)
-#define LCF_SLOTS (LCF_WANTED + 1)
-#define LCF_TEXELS (ART_SIZE * ART_SIZE)
+#define LCF_SLOTS 12
+#define LCF_TEXELS (ART_SIZE * ART_SIZE * 7 / 4) /* 168x168 base + 84x168 and 42x168 horizontal mipmaps */
+#define LCF_BURST 3
+#define LCF_DECODE_BUDGET_MS 12u
 #define LCF_PLACEHOLDER "p_default"
 #define LCF_MAX_ALBUMS 4000
 #define LCF_POLL_MS 250
@@ -87,6 +89,7 @@ static const cfg_t *lcf_cfg(void) {
     static cfg_t g __attribute__((section(".scratch")));
     g = lcf.land ? cf_land : cf_portrait;
     g.bg = pal_light() ? 0xffffffu : (pal_map(0xff000000u) & 0xffffffu);
+    g.smooth = 2;
     return &g;
 }
 
@@ -189,7 +192,8 @@ static int lcf_wanted(int c, int k) {
 static void lcf_place(void) {
     int i;
     lcf.light = pal_light();
-    cc_decode(lcf.win, LCF_PLACEHOLDER, 0, ART_SIZE, 0, lcf_place_px());
+    cc_decode(lcf.win, LCF_PLACEHOLDER, 0, ART_SIZE, 1, lcf_place_px());
+    coverflow_mip(lcf_place_px(), ART_SIZE);
     for (i = 0; i < LCF_SLOTS; ++i)
         if (lcf.slot_album[i] && lcf.slot_blank[i]) memcpy(lcf_slot_px(i), lcf_place_px(), LCF_TEXELS * 4);
 }
@@ -217,8 +221,11 @@ static void lcf_decode_slot(int a, int c) {
         if (m1_abs(lcf.slot_album[i] - 1 - c) > far) far = m1_abs(lcf.slot_album[i] - 1 - c), slot = i;
     }
     if (slot < 0) return;
-    lcf.slot_blank[slot] = !file || !cc_decode(lcf.win, file, 1, ART_SIZE, 0, lcf_slot_px(slot));
-    if (lcf.slot_blank[slot]) memcpy(lcf_slot_px(slot), lcf_place_px(), LCF_TEXELS * 4);
+    lcf.slot_blank[slot] = !file || !cc_decode(lcf.win, file, 1, ART_SIZE, 1, lcf_slot_px(slot));
+    if (lcf.slot_blank[slot])
+        memcpy(lcf_slot_px(slot), lcf_place_px(), LCF_TEXELS * 4);
+    else
+        coverflow_mip(lcf_slot_px(slot), ART_SIZE);
     lcf.slot_album[slot] = a + 1;
     lcf.drawn = 0;
 }
@@ -235,13 +242,14 @@ static int lcf_ring_fill(int c, const unsigned *ring[CF_RING]) {
 }
 
 static int lcf_tex_step(int c, int budget) {
+    unsigned t0 = budget > 1 ? time_now_ms() : 0;
     int k, done = 0;
     if (!lcf.tex || !lcf.count) return 0;
     for (k = 0; k < LCF_WANTED; ++k) {
         int a = lcf_wanted(c, k);
         if (a < 0 || lcf_resident(a) >= 0) continue;
         lcf_decode_slot(a, c);
-        if (++done >= budget) return 1;
+        if (++done >= budget || (budget > 1 && time_now_ms() - t0 >= LCF_DECODE_BUDGET_MS)) return 1;
     }
     return done > 0;
 }
@@ -581,7 +589,7 @@ static int lcf_on_volkey(void *ctx, void *e) {
 
 /* Host lifecycle. */
 static int lcf_work(void) {
-    int did, c = 0;
+    int did, c = 0, frac = 0;
     if (lvs_layers(&did)) return did;
     if (lcf.m.screen == LVCF_SCR_PREP) {
         unsigned now = time_now_ms();
@@ -604,8 +612,8 @@ static int lcf_work(void) {
     }
     if (lcf.m.screen != LVCF_SCR_COVERS || !lcf.count) return 0;
     if (lcf.scrubbing && time_now_ms() - lcf.scrub_at < CF_SCRUB_SETTLE_MS) return 0;
-    lvcf_pos(&c, (int *)0);
-    if (lcf_tex_step(c, 1)) {
+    lvcf_pos(&c, &frac);
+    if (lcf_tex_step(c, lvcf_busy() || frac ? 1 : LCF_BURST)) {
         lvcf_redraw();
         return 1;
     }

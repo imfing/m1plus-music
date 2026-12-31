@@ -33,10 +33,13 @@ Apple's does. A press during the snap stops it. Thresholds and times are in `pat
 ## Textures
 
 - Paint never touches a file: it renders from resident textures, with a placeholder for a cover not decoded yet.
-- `lcf_work` decodes one wanted cover per host turn (`lcf_tex_step`) on the UI thread (`widget_load_image` is
-  not known to be thread-safe, so the worker never decodes). A decode blocks the UI for its length.
+- Each slot stores the `ART_SIZE` base texture plus 1/2 and 1/4 horizontal mipmaps (`coverflow_mip`), sampled with
+  bilinear interpolation (`smooth = 2`) for smooth tilted side covers while keeping the centred cover 1:1 at rest.
+- `lcf_work` decodes one wanted cover per turn while moving and bursts up to `LCF_BURST` within
+  `LCF_DECODE_BUDGET_MS` when stationary (`lcf_tex_step`) on the UI thread (`widget_load_image` is not known to be
+  thread-safe, so the worker never decodes).
 - Nearest first, then alternately ahead of and behind the travel. A slot is reused from the farthest unwanted
-  cover, so the one just left survives a reversal.
+  cover, so recent neighbours survive reversals across the `LCF_SLOTS` pool.
 
 ## Landscape
 

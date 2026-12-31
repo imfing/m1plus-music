@@ -24,11 +24,15 @@ typedef struct {
     unsigned bg;
     int fold, spread, deck,
         dir; /* fold 0 .. 256 towards the glide's flat deck: covers spread px apart at depth deck, dir's side on top */
+    int tex; /* texture side in px (0 = ART_SIZE) */
+    int smooth; /* 0 nearest, 1 2D bilinear, 2 2D bilinear + 1/2 and 1/4 horizontal mipmaps after tex * tex */
 } cfg_t;
 
 extern const cfg_t cf_portrait; /* the Cover Flow page's shelf */
 extern const cfg_t cf_land; /* the landscape shelf */
 int coverflow_side_far(const cfg_t *g); /* 16 * |dx| threshold beyond the first side cover's outer edge */
+/* Build 1/2 and 1/4 horizontal box-averaged mipmaps right after tex[0 .. size * size - 1] (total size * size * 7 / 4 words; size must be a multiple of 4). */
+void coverflow_mip(unsigned *tex, int size);
 
 void coverflow_render(const cfg_t *g, unsigned *d, int pitch, int frac, const unsigned *const ring[CF_RING]);
 /* The centre cover going to Now Playing's turned cover (u 0 the shelf .. 256: near edge at column xl hl px tall, far edge

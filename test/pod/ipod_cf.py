@@ -126,8 +126,10 @@ def enter_tests(ctx):
     m = machine()
     enter(m)
     c = m.calls
-    expect(('loadLocalClassList', O['CLASS_ALBUMS']) in c, 'the Cover Flow row: the stock albums query')
-    expect(('bitmap_create_ex', 320, FH) in c and any(x[0] == 'calloc' and x[1] == (9 * ART * ART + O['IPCF_CARD_W'] * O['IPCF_CARD_H']) * 4 and x[2] for x in c), f'a 320 x {FH} frame, the nine textures (eight slots and the placeholder) and the card\'s face are made')
+    cf_tex = O['IPCF_ART'] * O['IPCF_ART'] * 7 // 4
+    expect([x for x in c if x == ('loadLocalClassList', O['CLASS_ALBUMS'])] == [('loadLocalClassList', O['CLASS_ALBUMS'])],
+           'entering Cover Flow under default sort queries the stock albums list once, not twice')
+    expect(('bitmap_create_ex', 320, FH) in c and any(x[0] == 'calloc' and x[1] == (13 * cf_tex + O['IPCF_CARD_W'] * O['IPCF_CARD_H']) * 4 and x[2] for x in c), f'a 320 x {FH} frame, 13 mipmapped textures (12 slots and the placeholder) and the card\'s face are made')
     expect(not m.opened and 'coverflow_open' not in m.names() and 'window_open' not in m.names(), 'the old full-screen Cover Flow page does not open: the screen is the iPod\'s')
     # something playing: the shelf opens on its album at once, no slide; the wheel goes on from there
     p = machine()
@@ -157,11 +159,14 @@ def enter_tests(ctx):
     bad = [n for n in names if n in ('loadLocalClassList', 'loadAlbumdetailList', 'loadAlbumList', 'widget_load_image', 'timer_add', 'timer_remove', 'timer_modify', 'bitmap_create_ex', 'calloc', 'fopen', 'open', 'stat')]
     expect(not bad, f'paint never queries, decodes, allocates or touches the timer ({bad})')
     expect(px(m, 160, MID) != colour(0), 'the cover is not decoded yet when the first frame paints: the placeholder stands in')
-    # the timer decodes one wanted cover a tick, nearest first, and repaints
-    loads, swaps, rets = [], [], []
+    # the timer bursts up to IPCF_BURST covers on stationary entry, nearest first, then rests
+    loads, swaps, rets, first_burst = [], [], [], None
     for i in range(14):   # (the title bar waits IP_BAR_WAIT_MS and drops meanwhile)
-        rets.append(tick(m)); loads += [x[1] for x in m.calls if x[0] == 'widget_load_image']; swaps += MODS(m.calls) + SWAPS(m.calls)
-    expect(len(loads) == 4 and all(l.endswith('-168.jpg') for l in loads), f'one cover decoded a tick, the centre and three ahead (album 0 has no covers behind it): four in all ({len(loads)})')
+        rets.append(tick(m))
+        step_loads = [x[1] for x in m.calls if x[0] == 'widget_load_image']
+        if first_burst is None: first_burst = len(step_loads)
+        loads += step_loads; swaps += MODS(m.calls) + SWAPS(m.calls)
+    expect(first_burst == O['IPCF_BURST'] and len(loads) == 4 and all(l.endswith('-168.jpg') for l in loads), f'stationary entry bursts {O["IPCF_BURST"]} covers on the first tick, finishing all four in two ticks (first tick {first_burst}, total {len(loads)})')
     expect(loads[0].endswith(f'{album_key("Artist 0", "Album 0"):08x}-168.jpg') and loads[1].endswith(f'{album_key("Artist 1", "Album 1"):08x}-168.jpg'), 'the centre album first, then the next ahead')
     expect(rets == [RET_REPEAT] * 14 and swaps == [TICK], f'nothing wanted any more: the tick that decoded the last cover sets the one timer back to 500 ms in place, and it repeats ({rets}, {swaps})')
     paint(m)
@@ -368,7 +373,7 @@ def track_tests(ctx):
     expect(m.played is not None and m.played[1] == 1, 'the queue is the album, at the track')
     texts = paint(m)[0]
     # the card turns away as one turn with the cover turning in: its right (near) edge first, its axis going left
-    while m.s32(PSYMS['ipcf'] + 360) < 80: tick(m)
+    while m.s32(PSYMS['ipcf'] + 408) < 80: tick(m)
     paint(m); d, w, h = frame(m); raw = m.u.mem_read(d, w * h * 4)
     hdr = [(x, y) for y in range(h) for x in range(w) if raw[(y * w + x) * 4 + 2] > 200 and raw[(y * w + x) * 4 + 2] > raw[(y * w + x) * 4] + 60]
     xs = [x for x, _ in hdr]; lo, hi = min(xs), max(xs)
@@ -591,6 +596,25 @@ def order_tests(ctx):
     m.turn(0, STEP_DEG + 3); settle(m)
     m.tap(*m.polar(0, 85))
     expect(m.fs.get(POS) == b'%08x\n' % key_of(7), f'MENU leaves Cover Flow: its centre album is the saved position ({m.fs.get(POS)})')
+    # P2 regression: sort file read once via cc_sort_both (a transient failure on the first read cannot make a
+    # second read switch to Year/Recently Added and clobber the active *PDEQ_SHOWLIST album deque).
+    m = machine(); m.fresh_rows = True
+    m.fs[SORT_FILE] = b'2\n'   # Recently Added
+    orig_hook = m._hook
+    sort_reads = [0]
+    def flaky_sort(u, addr, sz, d):
+        if m.handlers.get(addr) == 'open' and m.read_cstr(u.reg_read(UC_MIPS_REG_A0)) == SORT_FILE:
+            sort_reads[0] += 1
+            if sort_reads[0] == 1:
+                u.reg_write(UC_MIPS_REG_V0, 0xffffffff)
+                u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                return
+        return orig_hook(u, addr, sz, d)
+    m._hook = flaky_sort
+    enter(m)
+    for _ in range(12): tick(m)
+    expect(sort_reads[0] == 1 and centre_album(m) == 'Album 0',
+           f'ipcf_order_load reads albums-sort once and keeps all albums intact ({sort_reads[0]} reads, {centre_album(m)!r})')
 
 
 def missing_tests(ctx):

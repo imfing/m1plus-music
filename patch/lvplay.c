@@ -396,7 +396,7 @@ static void lvp_hi_apply(void *rec) {
     int want_sq = lvp.m.art > NP_ART && lvp.m.cover && lvp.tile == COVER_REAL &&
                   (lvp.m.cover == lvp.art[0] || lvp.m.cover == lvp.art[1]);
     unsigned fit = lvn_idle_mode() == LVN_IDLE_COVER ? LVU_W : 0;
-    unsigned *sq = want_sq ? (unsigned *)lvp.m.cover : (unsigned *)0;
+    unsigned *tmp = (unsigned *)0;
     if (!want_sq && !fit) {
         if (lvp.fit) lvp_fit(pic);
         lvp.need_fit = 1;
@@ -404,15 +404,26 @@ static void lvp_hi_apply(void *rec) {
         lvn_changed(1); /* (the page lets go of the fitted picture before it is freed) */
         return;
     }
-    if (!cc_decode_cover(lvp.win, "file://" LVP_HI_TMP, want_sq ? (unsigned)lvp.m.art : 0, sq, fit, &pic) ||
+    if (want_sq) {
+        tmp = calloc((unsigned)(lvp.m.art * lvp.m.art), 4);
+        if (!tmp) {
+            lvp_hi_unlink();
+            lvp.hi_st = LVP_HI_DONE;
+            return;
+        }
+    }
+    if (!cc_decode_cover(lvp.win, "file://" LVP_HI_TMP, want_sq ? (unsigned)lvp.m.art : 0, tmp, fit, &pic) ||
         (!want_sq && !pic.pixels)) {
+        free(tmp);
         lvp_hi_unlink();
         lvp.hi_st = LVP_HI_DONE;
         return;
     }
     if (want_sq) {
+        memcpy((unsigned *)lvp.m.cover, tmp, (unsigned)(lvp.m.art * lvp.m.art) * 4);
         lvp.need_fit = pic.w && !fit;
-        lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, sq, lvp.m.art * lvp.m.art));
+        lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, tmp, lvp.m.art * lvp.m.art));
+        free(tmp);
     }
     if (fit) {
         lvp.need_fit = 0;
@@ -719,7 +730,7 @@ static int lvp_rd_logo_card(unsigned *to, int side, const char *path) {
     unsigned *lg = calloc((unsigned)(gs * gs), 4);
     char url[80];
     snprintf(url, sizeof url, "file://%s", path);
-    if (!lg || !cc_decode(lvp.win, url, 1, (unsigned)gs, 1, lg)) {
+    if (!lg || !cc_decode(lvp.win, url, 1, (unsigned)gs, 4, lg)) {
         free(lg);
         return 0;
     }

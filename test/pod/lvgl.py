@@ -452,7 +452,18 @@ def albums_shape_tests(ctx):
     m = LVA(26); m.open()
     n = [len(m.loads)]
     for _ in range(6): m.tick(); n.append(len(m.loads))
-    expect(max(b - a for a, b in zip(n, n[1:])) <= 1, f'at most one cover a tick in the grid ({n})')
+    deltas = [b - a for a, b in zip(n, n[1:])]
+    expect(n[0] >= 2 and max(deltas) <= 6 and deltas[-1] <= 1,
+           f'stationary grid bursts visible tiles then prefetches at most one a tick ({n})')
+    # While actively scrolling, decoding stays capped at one cover a tick
+    m.point('down', 150, 380); m.tick()
+    drag_deltas = []
+    for y in (330, 280, 230, 180):
+        b0 = len(m.loads)
+        m.point('move', 150, y); m.tick()
+        drag_deltas.append(len(m.loads) - b0)
+    m.point('up', 150, 180); m.settle()
+    expect(max(drag_deltas) <= 1, f'while scrolling, at most one cover a tick ({drag_deltas})')
     # Switching Grid -> List starts a 150 ms crossfade and preserves scrolled position; tapping navbar title scrolls to top
     m = album_page(files={VIEW: b'1\n', COLS: b'2\n'})
     m.drag(400, 120, 6); m.settle()

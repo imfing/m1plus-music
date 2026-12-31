@@ -148,6 +148,27 @@ def shelf_tests(ctx):
     me.open_cf()
     expect(me.cur_album() == 0, 'empty library opens safely')
     me.destroy(); expect(not me.bitmaps, 'empty destroy frees bitmaps')
+    # Stationary burst decode & 12-slot cache pool: first stationary tick decodes multiple covers (LCF_BURST=3),
+    # and stepping forward 5 albums and back 5 albums (exceeding old 9-slot capacity) reuses cached slots.
+    mb = LVCF(albums=14)
+    mb.calls = []
+    assert mb.call(PSYMS['coverflow_open'], count=BIG) == 0
+    loads_open = [c[1] for c in mb.calls if c[0] == 'widget_load_image' and str(c[1]).startswith('file://')]
+    mb.calls = []
+    mb.tick(1)
+    loads_t1 = [c[1] for c in mb.calls if c[0] == 'widget_load_image' and str(c[1]).startswith('file://')]
+    expect(len(loads_open) == 1 and len(loads_t1) == 3,
+           f'Cover Flow decodes centre on open (1) and bursts 3 neighbours on first stationary tick ({len(loads_open)}, {len(loads_t1)})')
+    mb.settle()
+    for _ in range(5):
+        mb.tap_at(270, 200); mb.settle()
+    before_back = len([u for u in mb.loads if str(u).startswith('file://')])
+    for _ in range(5):
+        mb.tap_at(50, 200); mb.settle()
+    after_back = len([u for u in mb.loads if str(u).startswith('file://')])
+    expect(after_back == before_back,
+           f'12-slot texture ring retains albums 0..9 across 5-step round trip ({after_back - before_back} reloads)')
+    mb.destroy(); expect(not mb.bitmaps, 'burst test frees bitmaps')
 
 
 def menu_scrubber_volkey_tests(ctx):

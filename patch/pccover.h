@@ -1,6 +1,7 @@
 /* Podcast cover art: shrink a downloaded JPEG once to the size the Podcasts pages draw (patch/pccover.c; docs/modules/podcasts-data.md "Network and feeds").
  */
 #pragma once
+#include "covercache.h"
 
 #define PV_SIZE \
     192 /* the longer side of the saved cover: twice the largest the pages draw (the Show header's 96 px cover), so the grid's area average has pixels to average */
@@ -33,3 +34,10 @@ int pv_shrink(const char *src, const char *dst);
 /* The same for the PNG at src, through the streaming decoder of patch/pcpng.c: any 8 / 16 bit or palette PNG up to PP_MAX_SIDE and PP_MAX_PX, transparency over white. Returns 1; -1 for an interlaced
  * PNG (not decodable in one pass over its rows: the caller may keep a small one as it is); 0 for any other failure (nothing left at dst). */
 int pv_shrink_png(const char *src, const char *dst);
+
+/* Fast direct libjpeg decode of a local JPEG into size x size RGBA8888 (out) and/or fitted Idle Cover picture (pic),
+ * bypassing AWTK's image_manager. Uses libjpeg DCT 1/2, 1/4, 1/8 scaling when dimensions permit, and streams scanlines
+ * into ar_push / 1:1 copy / cc_smooth. Returns 1 on success, 0 on any unsupported input or error (caller falls back to
+ * widget_load_image). */
+int pv_decode_cover_jpeg(const char *path, unsigned size, int box, unsigned *out, unsigned fit, cc_picture_t *pic);
+int pv_decode_jpeg(const char *path, unsigned size, int box, unsigned *out);

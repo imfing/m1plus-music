@@ -136,6 +136,8 @@
 #define IPCF_CAP_Y 192
 #define IPCF_CAP_H 22
 #define IPCF_FRAME_MS 33
+#define IPCF_BURST 3 /* covers decoded per stationary tick (bounded by IP_DECODE_BUDGET_MS) */
+#define IP_DECODE_BUDGET_MS 12 /* UI-thread time budget for a stationary batch of cover decodes */
 #define IPCF_STALL_MS 66 /* a longer gap between Cover Flow's animation ticks is a stall, not taken out of the animation */
 #define IPCF_TAU_MS 85 /* critically damped spring time constant: smooth, slightly slower iPod spring */
 #define IPCF_DONE 512 /* 1/128 album */
@@ -1244,7 +1246,7 @@
 #define IP_ROW_H 30               /* a cover row title box and the bar title box height (text rows are 24 / 25 px, see IP_ROWS) */
 #define IP_ROWS 9                 /* the text rows share the 220 px under the title bar: row i's top is IP_BAR_H + i x 220 / 9 (ip_row_y), 24 / 25 px each, 17 px text, no spare strip */
 #define IP_TALL_H 55              /* a cover row (Albums, Songs, Playlists): its cover fills it, 18 px bold title over a 16 px subtitle */
-#define IP_ROW_SLOTS 12           /* the cover rows' bitmap pool: the 4 visible rows and the rows just beyond them */
+#define IP_ROW_SLOTS 36           /* the cover rows' bitmap pool: 4 visible rows plus ~8 screens of history */
 #define IP_ROW_AHEAD 3            /* rows prefetched beyond the visible ones, each way */
 #define IP_SONG_ROWS 5            /* Music > Songs: 5 rows of 44 px under the title bar, the bold title (its 30 px box 2 px down) over the artist (IP_SONG_SUB_Y down), a hairline under each */
 #define IP_SONG_SUB_Y 25
@@ -1276,9 +1278,9 @@
 #define IP_SCAN_FAST_S 3          /* ... then 3 s a tick (30x) */
 #define IP_SCAN_SEEK_MS 300       /* while scanning, the player is sought (mclSetSeek) this often when the target moved */
 #define IP_SCAN_HOLD_MS 3000      /* after the last seek the target stays on the bar until the player's time reaches it, at most this long */
-#define IP_ART 150                /* the Now Playing screen's picture */
+#define IP_ART 168                /* the Now Playing screen's picture (matches ART_SIZE: 1:1 from cache) */
 #define IP_TICK_MS 500
-#define IP_FIRST_MS 50
+#define IP_FIRST_MS 20
 #define IP_DEPTH 7
 #define IP_TEXT_X 6
 #define IP_SEL_TOP 0xf7b15fu      /* the classic blue selection: #5FB1F7 to #0C62D2, top to bottom (as r | g << 8 | b << 16) */

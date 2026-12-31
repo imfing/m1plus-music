@@ -38,10 +38,11 @@ static const int cf_sin[25] = {0,     4286,  8554,  12785, 16962, 21066, 25080, 
 #define CF_TURN_IN_NEAR 150 /* coverflow_turn_in: the near edge starts this % of its height, close to the eye */
 
 /* cfg_t (a shelf's geometry) is in coverflow.h. */
-const cfg_t cf_portrait = {CF_VIEW_W,  CF_VIEW_H, CF_CX,   CF_TOP, ART_SIZE, CF_EYE, CF_X1, CF_XS, CF_Z1, CF_ZS,
-                           CF_REFLECT, 0,         CF_TURN, 0,      0,        0,      0,     0,     0};
-const cfg_t cf_land = {CFL_W,      CFL_H, CFL_CX,  CFL_TOP, ART_SIZE, CF_EYE, CFL_X1, CFL_XS, CF_Z1, CF_ZS,
-                       CF_REFLECT, 1,     CF_TURN, 0,       0,        0,      0,      0,      0};
+const cfg_t cf_portrait = {CF_VIEW_W, CF_VIEW_H, CF_CX, CF_TOP,     ART_SIZE, CF_EYE,  CF_X1,
+                           CF_XS,     CF_Z1,     CF_ZS, CF_REFLECT, 0,        CF_TURN, 0,
+                           0,         0,         0,     0,          0,        0,       0};
+const cfg_t cf_land = {CFL_W, CFL_H,   CFL_CX, CFL_TOP, ART_SIZE, CF_EYE, CFL_X1, CFL_XS, CF_Z1, CF_ZS, CF_REFLECT,
+                       1,     CF_TURN, 0,      0,       0,        0,      0,      0,      0,     0};
 
 /* A right-hand cover t (16.16, >= 0) from the visual position: centre xc and depth zc (1/16 px),
  * rotation c, s (16.16) and brightness (of 256). Left covers mirror it. */
@@ -113,6 +114,55 @@ HOT unsigned shade(unsigned p, unsigned b) {
     return ((p & 0xff00ffu) * b >> 8 & 0xff00ffu) | ((p & 0xff00u) * b >> 8 & 0xff00u);
 }
 
+/* u + (v - u) * f / 256 per colour channel (f 0 .. 255), rounded; flat colours stay exact. */
+HOT unsigned cf_lerp8(unsigned u, unsigned v, unsigned f) {
+    return ((((u & 0xff00ffu) * (256u - f) + (v & 0xff00ffu) * f + 0x00800080u) >> 8) & 0xff00ffu) |
+           ((((u & 0xff00u) * (256u - f) + (v & 0xff00u) * f + 0x00008000u) >> 8) & 0xff00u);
+}
+
+HOT int tex_side(const cfg_t *g) { return g->tex > 0 ? g->tex : ART_SIZE; }
+
+HOT unsigned mip_avg2(unsigned a, unsigned b) {
+    unsigned r = ((a & 0xffu) + (b & 0xffu) + 1u) >> 1;
+    unsigned g = ((a >> 8 & 0xffu) + (b >> 8 & 0xffu) + 1u) >> 1;
+    unsigned bl = ((a >> 16 & 0xffu) + (b >> 16 & 0xffu) + 1u) >> 1;
+    return 0xff000000u | r | g << 8 | bl << 16;
+}
+
+void coverflow_mip(unsigned *tex, int size) {
+    int w1 = size >> 1, w2 = size >> 2, y, x;
+    unsigned *m1, *m2;
+    if (!tex || size < 4 || (size & 3)) return;
+    m1 = tex + size * size;
+    m2 = m1 + w1 * size;
+    for (y = 0; y < size; ++y) {
+        const unsigned *s = tex + y * size;
+        unsigned *d1 = m1 + y * w1, *d2 = m2 + y * w2;
+        for (x = 0; x < w1; ++x) d1[x] = mip_avg2(s[2 * x], s[2 * x + 1]);
+        for (x = 0; x < w2; ++x) d2[x] = mip_avg2(d1[2 * x], d1[2 * x + 1]);
+    }
+}
+
+HOT const unsigned *pick_mip(const cfg_t *g, const unsigned *tex, int ts, int span, int *mw) {
+    if (g->smooth >= 2 && (ts & 3) == 0) {
+        if (span <= ts / 3) {
+            *mw = ts >> 2;
+            return tex + ts * ts + (ts >> 1) * ts;
+        }
+        if (span <= ts * 2 / 3) {
+            *mw = ts >> 1;
+            return tex + ts * ts;
+        }
+    }
+    *mw = ts;
+    return tex;
+}
+
+HOT unsigned sample_at(const unsigned *c0, const unsigned *c1, int off, unsigned fx) {
+    unsigned a = c0[off];
+    return fx ? cf_lerp8(a, c1[off], fx) : a;
+}
+
 /* The frame being drawn, nearest cover first: each pixel's alpha byte holds the coverage so far
  * (255 opaque), and a layer only fills what is left, which composites as drawing back to front
  * would. Per column, rows solid_top to solid_bottom are known opaque and skipped outright. */
@@ -125,68 +175,155 @@ typedef struct {
 
 /* colour (alpha ignored) under what is already at px, covering cov (of 256) of the pixel */
 HOT void put(unsigned *px, unsigned colour, unsigned cov) {
-    unsigned a = *px >> 24, have = a + (a >> 7), w = cov * (256 - have) >> 8;
+    unsigned a = *px >> 24, have, w;
     if (!a && cov == 256) {
         *px = colour | 0xff000000u;
         return;
     }
+    have = a + (a >> 7), w = cov * (256 - have) >> 8;
     if (!w) return;
     have += w;
     *px = ((*px & 0xffffffu) + shade(colour, w)) | (have > 255 ? 255u : have) << 24;
 }
 
-/* One texture column (texels ART_SIZE apart) h high (1/256 px) on the horizon at frame column col,
+/* One texture column (rows `stride` apart, `ts` rows tall) h high (1/256 px) on the horizon at frame column col,
  * its partial end rows by coverage, then its reflection fading out below. */
-static void column(shelf_t *f, int col, const unsigned *tex, int h, int bright) {
+static void column(shelf_t *f, int col, const unsigned *tex, int stride, int k0, int k1, unsigned fx, int h,
+                   int bright) {
     if (h < 16) return;
     const cfg_t *g = f->g;
+    int ts = tex_side(g), smooth = g->smooth != 0;
+    const unsigned *c0 = tex + k0, *c1 = tex + k1;
     unsigned *d = f->d + col * f->cs;
-    int top = 256 * (g->top + g->art / 2) - h / 2, bottom = top + h, step = (ART_SIZE << 20) / (h >> 4);
+    int top = 256 * (g->top + g->art / 2) - h / 2, bottom = top + h, step = (ts << 20) / (h >> 4);
     int solid_top = f->solid_top[col], solid_bottom = f->solid_bottom[col];
     int y = top >> 8, end = (bottom + 255) >> 8, last = end < g->h ? end : g->h;
     int first = y, final = end - 1; /* the rows the edges cross */
     int v = (((y << 8) + 128 - top) >> 4) * step >> 4, pitch = f->rs; /* v: 16.16 texel row */
-    unsigned *px,
-        haze = shade(g->bg, 256 - (unsigned)bright); /* the fade: towards black, or towards bg (still opaque) */
+    unsigned *px, b = (unsigned)bright,
+                  haze = shade(g->bg, 256 - b); /* the fade: towards black, or towards bg (still opaque) */
+    if (smooth && !fx && step == 65536 && ((v - 32768) & 65535) == 0) smooth = 0; /* exact 1:1 texel centres */
     if (y < 0) v -= y * step, y = 0;
     px = d + y * pitch;
-    while (y < last) {
-        int run;
-        if (y >= solid_top && y < solid_bottom) {
-            int skip = solid_bottom - y;
-            v += skip * step, px += skip * pitch, y = solid_bottom;
-            continue;
-        }
-        run = y < solid_top && solid_top < last ? solid_top : last; /* up to the opaque span */
-        for (; y < run; ++y, v += step, px += pitch) {
-            int row = v < 0 ? 0 : v >> 16 >= ART_SIZE ? ART_SIZE - 1 : v >> 16;
-            unsigned cov = 256;
-            if (y == first || y == final) {
-                int from = y << 8 > top ? y << 8 : top, to = (y + 1) << 8 < bottom ? (y + 1) << 8 : bottom;
-                cov = (unsigned)(to - from);
+    if (smooth) {
+        int vs = v - 32768, vmax = (ts - 1) << 16, last_r0 = -2, off = 0;
+        unsigned p0 = 0, p1 = 0;
+        while (y < last) {
+            int run;
+            if (y >= solid_top && y < solid_bottom) {
+                int skip = solid_bottom - y;
+                vs += skip * step, px += skip * pitch, y = solid_bottom;
+                continue;
             }
-            put(px, shade(tex[row * ART_SIZE], (unsigned)bright) + haze, cov);
+            run = y < solid_top && solid_top < last ? solid_top : last; /* up to the opaque span */
+            for (; y < run; ++y, vs += step, px += pitch) {
+                unsigned sample, cov = 256;
+                if (vs <= 0) {
+                    sample = sample_at(c0, c1, 0, fx);
+                } else if (vs >= vmax) {
+                    sample = sample_at(c0, c1, (ts - 1) * stride, fx);
+                } else {
+                    int r0 = vs >> 16;
+                    unsigned fy = (unsigned)(vs >> 8) & 255u;
+                    if (r0 != last_r0) {
+                        if (r0 == last_r0 + 1) {
+                            off += stride;
+                            p0 = p1;
+                        } else {
+                            off = r0 * stride;
+                            p0 = sample_at(c0, c1, off, fx);
+                        }
+                        p1 = sample_at(c0, c1, off + stride, fx);
+                        last_r0 = r0;
+                    }
+                    sample = fy ? cf_lerp8(p0, p1, fy) : p0;
+                }
+                if (y == first || y == final) {
+                    int from = y << 8 > top ? y << 8 : top, to = (y + 1) << 8 < bottom ? (y + 1) << 8 : bottom;
+                    cov = (unsigned)(to - from);
+                }
+                put(px, shade(sample, b) + haze, cov);
+            }
+        }
+    } else {
+        while (y < last) {
+            int run;
+            if (y >= solid_top && y < solid_bottom) {
+                int skip = solid_bottom - y;
+                v += skip * step, px += skip * pitch, y = solid_bottom;
+                continue;
+            }
+            run = y < solid_top && solid_top < last ? solid_top : last; /* up to the opaque span */
+            for (; y < run; ++y, v += step, px += pitch) {
+                int row = v < 0 ? 0 : v >> 16 >= ts ? ts - 1 : v >> 16;
+                unsigned sample = c0[row * stride], cov = 256;
+                if (y == first || y == final) {
+                    int from = y << 8 > top ? y << 8 : top, to = (y + 1) << 8 < bottom ? (y + 1) << 8 : bottom;
+                    cov = (unsigned)(to - from);
+                }
+                put(px, shade(sample, b) + haze, cov);
+            }
         }
     }
     /* The reflection starts where the body ends, sharing the row the body only partly covers. */
     {
         int reflect = h * g->reflect / g->art, stop = (bottom + reflect + 255) >> 8;
         int fade = reflect > 0 ? (256 << 16) / reflect : 0; /* fading per 1/256 px, 16.16 */
-        unsigned dim = (unsigned)bright * CF_REFLECT_TOP >> 8;
+        unsigned dim = b * CF_REFLECT_TOP >> 8;
         int s0, s1;
         if (stop > g->h) stop = g->h;
-        for (y = bottom >> 8, px = d + y * pitch; reflect && y < stop; ++y, px += pitch) {
-            int from = y << 8 > bottom ? y << 8 : bottom, dist = ((from + ((y + 1) << 8)) >> 1) - bottom, mirrored, row;
-            unsigned cov;
-            if (dist >= reflect) break;
-            if (y < 0 || (y >= solid_top && y < solid_bottom)) continue;
-            mirrored = dist * step >> 8 >> 16; /* texel rows up from the bottom edge */
-            row = ART_SIZE - 1 - (mirrored >= ART_SIZE ? ART_SIZE - 1 : mirrored);
-            cov = (unsigned)(((y + 1) << 8) - from) * (256u - (unsigned)(dist * fade >> 16)) >> 8;
-            if (g->bg)
-                put(px, tex[row * ART_SIZE], cov * dim >> 8);
-            else
-                put(px, shade(tex[row * ART_SIZE], dim), cov);
+        if (smooth && reflect) {
+            int vmax = (ts - 1) << 16, last_r0 = -2, off = 0;
+            unsigned p0 = 0, p1 = 0;
+            for (y = bottom >> 8, px = d + y * pitch; y < stop; ++y, px += pitch) {
+                int from = y << 8 > bottom ? y << 8 : bottom, dist = ((from + ((y + 1) << 8)) >> 1) - bottom;
+                int vs;
+                unsigned cov, sample;
+                if (dist >= reflect) break;
+                if (y < 0 || (y >= solid_top && y < solid_bottom)) continue;
+                vs = (ts << 16) - 32768 - dist * (step >> 8);
+                if (vs <= 0) {
+                    sample = sample_at(c0, c1, 0, fx);
+                } else if (vs >= vmax) {
+                    sample = sample_at(c0, c1, (ts - 1) * stride, fx);
+                } else {
+                    int r0 = vs >> 16;
+                    unsigned fy = (unsigned)(vs >> 8) & 255u;
+                    if (r0 != last_r0) {
+                        if (r0 == last_r0 - 1) {
+                            off -= stride;
+                            p1 = p0;
+                        } else {
+                            off = r0 * stride;
+                            p1 = sample_at(c0, c1, off + stride, fx);
+                        }
+                        p0 = sample_at(c0, c1, off, fx);
+                        last_r0 = r0;
+                    }
+                    sample = fy ? cf_lerp8(p0, p1, fy) : p0;
+                }
+                cov = (unsigned)(((y + 1) << 8) - from) * (256u - (unsigned)(dist * fade >> 16)) >> 8;
+                if (g->bg)
+                    put(px, sample, cov * dim >> 8);
+                else
+                    put(px, shade(sample, dim), cov);
+            }
+        } else {
+            for (y = bottom >> 8, px = d + y * pitch; reflect && y < stop; ++y, px += pitch) {
+                int from = y << 8 > bottom ? y << 8 : bottom, dist = ((from + ((y + 1) << 8)) >> 1) - bottom;
+                int mirrored, row;
+                unsigned cov, sample;
+                if (dist >= reflect) break;
+                if (y < 0 || (y >= solid_top && y < solid_bottom)) continue;
+                mirrored = dist * step >> 8 >> 16; /* texel rows up from the bottom edge */
+                row = ts - 1 - (mirrored >= ts ? ts - 1 : mirrored);
+                sample = c0[row * stride];
+                cov = (unsigned)(((y + 1) << 8) - from) * (256u - (unsigned)(dist * fade >> 16)) >> 8;
+                if (g->bg)
+                    put(px, sample, cov * dim >> 8);
+                else
+                    put(px, shade(sample, dim), cov);
+            }
         }
         /* The rows this body covers whole are opaque now: join them to the known span, or keep
          * the longer of the two. */
@@ -205,21 +342,39 @@ static void column(shelf_t *f, int col, const unsigned *tex, int h, int bright) 
 /* The cover t (16.16, signed) turns from the visual position, under what is drawn. dim (0 .. 256) scales brightness. */
 static void draw_cover(shelf_t *f, int t, const unsigned *tex, int dim) {
     pose_t p;
-    int side = t < 0 ? -1 : 1, a, b, lo, hi, v, bright;
+    int side = t < 0 ? -1 : 1, a, b, lo, hi, v, bright, ts, mw, span;
     const cfg_t *g = f->g;
+    const unsigned *src;
     int half = 8 * g->art;
     pose(g, t * side, &p);
     bright = p.bright * dim >> 8;
     if (bright <= 0 || !tex) return;
     a = project(g, &p, -half), b = project(g, &p, half);
     lo = (16 * g->cx + (a < b ? a : b)) >> 4, hi = (16 * g->cx + (a < b ? b : a)) >> 4;
+    span = (a < b ? b - a : a - b) >> 4;
+    ts = tex_side(g);
+    src = pick_mip(g, tex, ts, span, &mw);
     for (v = lo; v <= hi; ++v) { /* v: the column as if the cover were on the right */
-        int col = side > 0 ? v : 2 * g->cx - 1 - v, u, h, k;
+        int col = side > 0 ? v : 2 * g->cx - 1 - v, u, h;
         if (col < 0 || col >= g->w || !unproject(g, &p, (2 * v + 1 - 2 * g->cx) * 8, &u, &h)) continue;
-        k = (u + half) * ART_SIZE / (16 * g->art); /* the texture column under that point */
-        if (k < 0) k = 0;
-        if (k >= ART_SIZE) k = ART_SIZE - 1;
-        column(f, col, tex + (side > 0 ? k : ART_SIZE - 1 - k), h, bright);
+        if (g->smooth) {
+            int kx = (((u + half) * mw) << 8) / (16 * g->art) - 128, k0, k1;
+            unsigned fx;
+            if (side < 0) kx = ((mw - 1) << 8) - kx;
+            if (kx <= 0)
+                k0 = k1 = 0, fx = 0;
+            else if (kx >= (mw - 1) << 8)
+                k0 = k1 = mw - 1, fx = 0;
+            else
+                k0 = kx >> 8, k1 = k0 + 1, fx = (unsigned)kx & 255u;
+            column(f, col, src, mw, k0, k1, fx, h, bright);
+        } else {
+            int k = (u + half) * mw / (16 * g->art); /* the texture column under that point */
+            if (k < 0) k = 0;
+            if (k >= mw) k = mw - 1;
+            k = side > 0 ? k : mw - 1 - k;
+            column(f, col, src, mw, k, k, 0, h, bright);
+        }
     }
 }
 
@@ -275,15 +430,32 @@ void coverflow_render(const cfg_t *g, unsigned *d, int pitch, int frac, const un
  * row cy, every column's height linear in x and its texture column the perspective one, its reflection reflect px under
  * a cover of the shelf's art size. */
 static void tilted(shelf_t *f, cfg_t *fg, const unsigned *tex, int l, int r, int h0, int h1, int cy, int reflect) {
-    int x, k;
+    int x, ts, mw;
+    const unsigned *src;
     fg->top = cy - fg->art / 2; /* column() centres on top + art / 2 */
     fg->reflect = reflect;
     if (!tex || r <= l) return;
+    ts = tex_side(fg);
+    src = pick_mip(fg, tex, ts, r - l, &mw);
     for (x = l < 0 ? 0 : l; x < r && x < fg->w; ++x) {
         int t = ((2 * (x - l) + 1) << 11) / (r - l);
         int q = (int)(((unsigned)t * (unsigned)h1 << 12) / (unsigned)(h0 * 4096 - (h0 - h1) * t));
-        k = q * ART_SIZE >> 12;
-        column(f, x, tex + (k < ART_SIZE ? k : ART_SIZE - 1), (h0 << 8) - (((h0 - h1) << 8) * t >> 12), 256);
+        int h = (h0 << 8) - (((h0 - h1) << 8) * t >> 12);
+        if (fg->smooth) {
+            int kx = (q * mw >> 4) - 128, k0, k1;
+            unsigned fx;
+            if (kx <= 0)
+                k0 = k1 = 0, fx = 0;
+            else if (kx >= (mw - 1) << 8)
+                k0 = k1 = mw - 1, fx = 0;
+            else
+                k0 = kx >> 8, k1 = k0 + 1, fx = (unsigned)kx & 255u;
+            column(f, x, src, mw, k0, k1, fx, h, 256);
+        } else {
+            int k = q * mw >> 12;
+            if (k >= mw) k = mw - 1;
+            column(f, x, src, mw, k, k, 0, h, 256);
+        }
     }
 }
 
@@ -463,10 +635,26 @@ void coverflow_flip(const cfg_t *g, unsigned *d, int pitch, int u, const unsigne
                 if (upt < -half_w || upt >= half_w) continue;
                 ph_col = h * 256 * eye / (eye + z_flip - (upt * s >> 16));
                 if (u < 128) {
-                    int tc = (upt + half_w) * ART_SIZE / (16 * w);
-                    if (tc < 0) tc = 0;
-                    if (tc >= ART_SIZE) tc = ART_SIZE - 1;
-                    if (ring[CF_REACH]) column(&f, col, ring[CF_REACH] + tc, ph_col, bright);
+                    if (ring[CF_REACH]) {
+                        int ts = tex_side(&fg), mw;
+                        const unsigned *src = pick_mip(&fg, ring[CF_REACH], ts, hi - lo + 1, &mw);
+                        if (fg.smooth) {
+                            int kx = (((upt + half_w) * mw) << 8) / (16 * w) - 128, k0, k1;
+                            unsigned fx;
+                            if (kx <= 0)
+                                k0 = k1 = 0, fx = 0;
+                            else if (kx >= (mw - 1) << 8)
+                                k0 = k1 = mw - 1, fx = 0;
+                            else
+                                k0 = kx >> 8, k1 = k0 + 1, fx = (unsigned)kx & 255u;
+                            column(&f, col, src, mw, k0, k1, fx, ph_col, bright);
+                        } else {
+                            int tc = (upt + half_w) * mw / (16 * w);
+                            if (tc < 0) tc = 0;
+                            if (tc >= mw) tc = mw - 1;
+                            column(&f, col, src, mw, tc, tc, 0, ph_col, bright);
+                        }
+                    }
                 } else {
                     int rx = (upt + half_w) * card_w / (16 * w);
                     if (rx < 0) rx = 0;

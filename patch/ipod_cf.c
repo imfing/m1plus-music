@@ -30,15 +30,16 @@
 #define canvas_draw_image ip_render_image
 #define canvas_measure_text ip_render_measure
 
-#define IPCF_SLOTS (CF_RING + 1)
-#define TEXELS (ART_SIZE * ART_SIZE)
+#define IPCF_SLOTS 12
+#define IPCF_TEX IPCF_ART
+#define TEXELS (IPCF_TEX * IPCF_TEX * 7 / 4) /* 128x128 base + 64x128 and 32x128 horizontal mipmaps */
 #define PLACE (ipcf.tex + IPCF_SLOTS * TEXELS)
 #define FACE (PLACE + TEXELS) /* the card's picture, IPCF_CARD_W x IPCF_CARD_H, that the flip turns (ipcf_face) */
 
 static const cfg_t shelf = {IP_W,      IPCF_FRAME_H, IP_W / 2, IPCF_TOP, IPCF_ART,     IPCF_EYE,
                             IPCF_X1,   IPCF_XS,      IPCF_Z1,  IPCF_ZS,  IPCF_REFLECT, 0,
                             IPCF_TURN, IPCF_TAIL,    IPCF_BG,  0,        IPCF_SPREAD,  IPCF_DECK_Z,
-                            0};
+                            0,         IPCF_TEX,     2};
 
 static struct {
     int pos, target; /* the slide's position and where it goes, 16.16 albums (first: test/pod/ipod_cf.py reads them) */
@@ -101,8 +102,9 @@ int ipcf_open(void *win) {
     }
     *(unsigned short *)((char *)ipcf.frame + BITMAP_FLAGS) |= 1; /* OPAQUE: every pixel is */
     p = PLACE;
-    for (i = 0; i < TEXELS; ++i) p[i] = 0xff2b2b2bu; /* until the theme's disc loads */
-    cc_decode(win, "ipod_placeholder", 0, ART_SIZE, 1, p);
+    for (i = 0; i < IPCF_TEX * IPCF_TEX; ++i) p[i] = 0xff2b2b2bu; /* until the theme's disc loads */
+    cc_decode(win, "ipod_placeholder", 0, IPCF_TEX, 1, p);
+    coverflow_mip(p, IPCF_TEX);
     ipcf.dir = 1, ipcf.more = 1;
     return 1;
 }
@@ -141,17 +143,19 @@ static int wanted(int c, int n, int k) {
     return a >= 0 && a < n ? a : -1;
 }
 
-/* The nearest wanted cover that is not decoded yet goes into a free slot, else the farthest one's. Returns whether one was decoded; ipcf.more says whether any is left. */
-static int fill(void *list, unsigned count, int c) {
+/* Up to `budget` wanted covers (within IP_DECODE_BUDGET_MS) that are not decoded yet go into free slots, else the farthest ones'.
+ * Returns whether any was decoded; ipcf.more says whether any is left. */
+static int fill(void *list, unsigned count, int c, int budget) {
     char url[80];
     const char *file;
+    unsigned t0 = time_now_ms();
     int k, done = 0, slot, dist, i;
     ipcf.more = 0;
     for (k = 0; k < CF_RING; ++k) {
         int a = wanted(c, (int)count, k);
         unsigned key = a < 0 ? 0 : key_of(deque_at(list, (unsigned)a));
         if (!key || resident(key) >= 0) continue;
-        if (done) {
+        if (done >= budget || (done > 0 && time_now_ms() - t0 >= IP_DECODE_BUDGET_MS)) {
             ipcf.more = 1;
             break;
         }
@@ -165,13 +169,16 @@ static int fill(void *list, unsigned count, int c) {
             }
         ipcf.key[slot] = key, ipcf.idx[slot] = a;
         file = cc_url(url, key);
-        ipcf.art[slot] = file && cc_decode(ipcf.win, file, 1, ART_SIZE, 0, ipcf.tex + slot * TEXELS)
-                             ? ipcf.tex + slot * TEXELS
-                             : PLACE; /* no art, or no cache file yet */
-        done = 1;
+        if (file && cc_decode(ipcf.win, file, 1, IPCF_TEX, 1, ipcf.tex + slot * TEXELS)) {
+            coverflow_mip(ipcf.tex + slot * TEXELS, IPCF_TEX);
+            ipcf.art[slot] = ipcf.tex + slot * TEXELS;
+        } else {
+            ipcf.art[slot] = PLACE; /* no art, or no cache file yet */
+        }
+        ++done;
     }
     if (done) ipcf.drawn = 0;
-    return done;
+    return done > 0;
 }
 
 /* The slide and the 3D flip */
@@ -179,18 +186,26 @@ static int fill(void *list, unsigned count, int c) {
 /* The wheel moved the cursor to album sel: the slide goes there via a critically damped spring (no harsh kick from rest:
  * smooth spring ease-in and ease-out, gliding evenly on steady turns). A gap over IPCF_NEAR albums is closed by whole
  * albums at once (keeping fraction and velocity). Turning the wheel cancels any closing flip immediately. */
-/* The shared order (Settings' Albums sort, cc_sort_mode, which the Cover Flow page's "..." card changes too), looked up once a visit, before the
- * level's list is read: the albums copied and sorted as the Cover Flow page does (cc_albums, cc_album_order; Recently Added and Year read the
- * song list once). The copy takes the stock rows, so the caller reads the list again after this. */
-void ipcf_order_load(void) {
-    void *albums;
-    if (!ipcf.frame || ipcf.ordered) return;
+/* The shared order (Settings' Albums sort, cc_sort_mode, which the Cover Flow page's "..." card changes too), looked up once a visit.
+ * Title and Artist sort read `albums` in place (leaving *PDEQ_SHOWLIST untouched: returns 0); Recently Added and Year also query the song
+ * list, so `albums` is copied first and the caller reloads *PDEQ_SHOWLIST (returns 1). */
+int ipcf_order_load(void *albums) {
+    int rev = 0, mode;
+    void *copy;
+    if (!ipcf.frame || ipcf.ordered) return 0;
     ipcf.ordered = 1;
-    albums = cc_albums();
-    if (!albums) return;
+    if (!albums || !deque_size(albums)) return 0;
     ipcf.order_n = deque_size(albums);
-    ipcf.order = cc_album_order(albums);
-    deque_destroy(albums);
+    mode = cc_sort_both(&rev);
+    if (mode == CC_SORT_RECENT || mode == CC_SORT_YEAR) {
+        copy = cc_copy_list(albums);
+        if (!copy) return 0;
+        ipcf.order = cc_album_order_mode(copy, mode, rev);
+        deque_destroy(copy);
+        return 1;
+    }
+    ipcf.order = cc_album_order_mode(albums, mode, rev);
+    return 0;
 }
 
 /* Cover Flow's list (the stock album rows just read, Unknown Album dropped as cc_albums does) put in that order in place: row i becomes the order's
@@ -492,10 +507,11 @@ int ipcf_tick(void *list, unsigned count) {
     }
     ipcf.t0 = now;
     if (count && !ipcf.flip) {
+        int moving = ipcf.pos != ipcf.target || ipcf.vel != 0 || ipcf.fold;
         c = (ipcf.pos + CF_ONE / 2) >> 16;
         if (c < 0) c = 0;
         if (c >= (int)count) c = (int)count - 1;
-        if (fill(list, count, c)) changed = 1;
+        if (fill(list, count, c, moving ? 1 : IPCF_BURST)) changed = 1;
     } else if (!count)
         ipcf.more = 0;
     return changed;

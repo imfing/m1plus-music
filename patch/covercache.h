@@ -16,6 +16,11 @@ void cc_sample(const unsigned char *data, unsigned w, unsigned h, unsigned strid
                unsigned size, unsigned *out);
 void cc_box(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at, unsigned size,
             unsigned *out);
+/* Exact area average when shrinking or 1:1 (cc_box), separable Catmull-Rom bicubic when enlarging (size > min(w, h)). */
+void cc_smooth(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+               unsigned size, unsigned *out);
+void cc_smooth_rect(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+                    unsigned tw, unsigned th, unsigned *out);
 
 /* An exact area average, one source row at a time (cc_box and the cover extraction, patch/pccover.c, share it). A target pixel is the mean of the source
  * area it covers, a source pixel counting for the fraction of it inside: integer weights (the source and target sizes scaled by each other, so a target
@@ -90,13 +95,16 @@ void cc_cmap_free(cc_cmap_t *map);
 /* The album tag of the library's track at path (dir: of the first track under the folder path), copied to out (n bytes) by one targeted query (patch/folders.c); 0 when none. Never from a paint. */
 int fo_album_of(const char *path, int dir, char *out, unsigned n);
 /* box 0 nearest sampling, 1 the area average of the centred square, 2 the same square cut as an artist picture is (pv_square: landscape centred, portrait a third of the extra height from the top),
- * 3 the area average of the alpha alone, as a grey (a white glyph's coverage whatever colour Light Mode or the accent gave it). */
+ * 3 the area average of the alpha alone, as a grey (a white glyph's coverage whatever colour Light Mode or the accent gave it),
+ * 4 smooth resize of the centred square (area average down / 1:1, Catmull-Rom bicubic up). */
 int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsigned *out);
 /* Now Playing: also report non-square art or art larger than size. With fit > 0, return the whole picture inside fit x fit
  * (caller frees pixels). A NULL square skips the centre crop on entry to Idle Display. */
 typedef struct {
     unsigned *pixels, w, h;
 } cc_picture_t;
+void cc_fit_rgba(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+                 unsigned size, cc_picture_t *pic);
 int cc_decode_cover(void *w, const char *url, unsigned size, unsigned *square, unsigned fit, cc_picture_t *pic);
 void *cc_copy_list(void *list); /* a stock list copied into a deque of our own */
 void cc_drop_unknown_album(

@@ -1876,14 +1876,19 @@ class Machine:
         elif name == 'fclose':
             self.calls.append(('fclose',))
         elif name == 'fseek':
-            self.calls.append(('fseek',)); self.fread_at = 0
+            self.calls.append(('fseek',))
+            if a2 == 0: self.fread_at = a1
+            elif a2 == 1: self.fread_at = self.__dict__.get('fread_at', 0) + (a1 if a1 < 0x80000000 else a1 - 0x100000000)
+            else: self.fread_at = 0
         elif name == 'ftell':
             ret = self.files.get(self.fh[1], len(self.fs.get(self.fh[1], b'')))
         elif name == 'fread':
             data = getattr(self, 'contents', {}).get(self.fh[1])
-            if data is not None:   # a file with real bytes (a test's JPEG header): size * count of them, from the start
-                chunk = data[:a1 * a2]; self.u.mem_write(a0, chunk) if chunk else None
+            if data is not None:   # a file with real bytes (a test's JPEG header): sequential read from fread_at
+                at = self.__dict__.get('fread_at', 0)
+                chunk = data[at:at + a1 * a2]; self.u.mem_write(a0, chunk) if chunk else None
                 ret = len(chunk) // a1 if a1 else 0
+                self.fread_at = at + a1 * ret
             else:
                 self.u.mem_write(a0, b'\0' * 4)   # a file with a size only: one zero item a call, until the size is read (a read loop ends as it does at the end of a real file)
                 at = self.__dict__.get('fread_at', 0); ret = 1 if at < self.files.get(self.fh[1], 0) else 0
@@ -2132,6 +2137,58 @@ class Machine:
             if num:
                 self.u.mem_write(a2, struct.pack('<d', float(num.group(0)))); self.setword(a3, num.end()); ret = 1
             else: ret = 0xffffffff if not s.strip() else 0
+        elif name == 'jpeg_std_error':
+            self.setword(a0, 0x11111111); ret = a0
+        elif name == '_setjmp':
+            self.__dict__.setdefault('_jjb', {})[a0] = {
+                r: u.reg_read(r) for r in [UC_MIPS_REG_0 + i for i in (16, 17, 18, 19, 20, 21, 22, 23, 28, 29, 30, 31)]
+            }
+            ret = 0
+        elif name == 'jpeg_CreateDecompress':
+            assert (a1, a2) == (70, 0x1d8), 'libjpeg 7 and its decompress struct size'
+            self.__dict__.setdefault('_jdec', {})[a0] = {}; ret = 0
+        elif name == 'jpeg_stdio_src':
+            fp = getattr(self, 'fp', None)
+            path = fp[a1][0] if fp and a1 in fp else getattr(self, 'fh', (0, ''))[1]
+            self._jdec[a0]['path'] = path; ret = 0
+        elif name == 'jpeg_read_header':
+            import io
+            from PIL import Image
+            st = self._jdec[a0]; path = st.get('path', '')
+            raw = self.fs.get(path)
+            if raw is None: raw = getattr(self, 'contents', {}).get(path)
+            im = None
+            if raw:
+                try:
+                    cand = Image.open(io.BytesIO(raw))
+                    if cand.format == 'JPEG': cand.load(); im = cand
+                except Exception: im = None
+            if im is None or im.mode not in ('L', 'RGB', 'CMYK'):
+                err = self.word(a0)
+                assert self.word(err) == 0x5de7d0
+                regs = self._jjb[err + 0x88]
+                for r, v in regs.items(): u.reg_write(r, v)
+                u.reg_write(UC_MIPS_REG_V0, 1); u.reg_write(UC_MIPS_REG_PC, regs[UC_MIPS_REG_RA])
+                return
+            st['im'] = im; n = {'L': 1, 'RGB': 3, 'CMYK': 4}[im.mode]
+            self.setword(a0 + 0x1c, im.size[0]); self.setword(a0 + 0x20, im.size[1]); self.setword(a0 + 0x24, n)
+            ret = 1
+        elif name == 'jpeg_start_decompress':
+            st = self._jdec[a0]; im = st['im']
+            num, den = self.word(a0 + 0x30), self.word(a0 + 0x34)
+            assert num == 1 and den in (1, 2, 4, 8), f'scale {num}/{den}'
+            if den > 1: im = im.reduce(den)
+            st['y'], st['data'], st['row'] = 0, im.tobytes(), im.size[0] * self.word(a0 + 0x24)
+            self.setword(a0 + 0x70, im.size[0]); self.setword(a0 + 0x74, im.size[1])
+            ret = 1
+        elif name == 'jpeg_read_scanlines':
+            st = self._jdec[a0]
+            if (st['y'] + 1) * st['row'] > len(st['data']): ret = 0
+            else:
+                u.mem_write(self.word(a1), st['data'][st['y'] * st['row']:(st['y'] + 1) * st['row']]); st['y'] += 1
+                ret = 1
+        elif name == 'jpeg_destroy_decompress':
+            self._jdec.pop(a0, None); ret = 0
         else:
             raise AssertionError(f'unmocked call {name} at {address:#x}')
         if fuc:

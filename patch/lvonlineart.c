@@ -508,7 +508,7 @@ static void lvoa_start(void) {
         lvs_empty(&lvoa.art);
     }
     if (part & PN_PART_LYRICS) lvoa.fail[1] = rc;
-    lvoa.gen = pn_art_gen() - 1;
+    lvoa.gen = rc == PN_OK ? pn_art_gen() - 1 : pn_art_gen();
 }
 
 static void lvoa_fetch_start(void) {

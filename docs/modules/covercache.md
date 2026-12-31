@@ -79,6 +79,9 @@ Both steps are exact area averages: stock's four-tap bilinear skips pixels on a 
   JPEG over 4.2 MP, CMYK, any decode or write error, an unreadable candidate.
 - **Cache name:** the leading letter of `r<key>-168.jpg` changes whenever the way a cover is made changes, so
   old files are never read again and every cover is rebuilt once.
-- `cc_box` (grid tiles, mini player, album page) averages the centred square. `cc_sample` is Cover Flow's
-  nearest sampler.
+- `cc_box` (grid tiles, mini player, album page) averages the centred square. `cc_smooth` / `cc_smooth_rect` use
+  area averaging when shrinking or 1:1 and Catmull-Rom bicubic when enlarging (Pod cover pane, Now Playing, Idle
+  Cover, radio logos). `cc_sample` is the nearest sampler. `cc_decode` and `cc_decode_cover` decode cached JPEGs
+  across album, artist, Subsonic, radio, podcast, audiobook and `/tmp` cover paths directly through libjpeg with
+  DCT scaling (`pv_decode_cover_jpeg`), falling back to `widget_load_image` for PNGs or unsupported inputs.
 - `tools/preview/preview_cover_resample.py` compares stock's output with ours.

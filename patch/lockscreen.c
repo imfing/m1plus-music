@@ -344,7 +344,7 @@ static void lk_large_radio_cover(void) {
             b = bitmap_create_ex(LK_RADIO_LOGO, LK_RADIO_LOGO, LK_RADIO_LOGO * 4, BITMAP_RGBA8888);
             px = b ? (unsigned *)bitmap_lock_buffer_for_write(b) : (unsigned *)0;
             if (px && bitmap_get_line_length(b) == LK_RADIO_LOGO * 4 &&
-                cc_decode(lk.win, url, 1, LK_RADIO_LOGO, 1, px)) {
+                cc_decode(lk.win, url, 1, LK_RADIO_LOGO, 4, px)) {
                 bitmap_unlock_buffer(b);
                 lk.rart = b;
                 lk.rart_logo = 1;

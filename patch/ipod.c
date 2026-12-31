@@ -169,8 +169,8 @@ static struct {
     int speed, fast; /* smoothed angular speed (sixteenths a second); whether it has been above IP_FAST since fast_t0 */
     unsigned lt, fast_t0; /* the time of the last move; the time the speed went above IP_FAST (event times, ms) */
     /* what the screen shows besides the lists, and the signature of it */
-    void *art,
-        *np_pic; /* the decoded square cover, and the Now Playing picture made from it (ip_tilt: the turned cover and its reflection) */
+    void *art, *np_pic,
+        *ly_art; /* the decoded square cover, Now Playing's tilted picture, and the lyrics view's 56 px thumbnail */
     void *shadow; /* the menu half's shadow on the pane (IP_SHADOW_W x IP_PANE_H, straight-alpha black), made at open */
     int no_shadow; /* a pass of the split close that must not draw it (the right half moves apart from the menu) */
     int np_valid; /* np_pic holds the current cover's picture */
@@ -524,11 +524,13 @@ static int ip_run(int d) {
     if (ip_is_pc(l->kind)) return ip_pc_run(d);
     switch (l->kind) {
     case K_ALBUMS:
-    case K_CF:
-        if (l->kind == K_CF) ipcf_order_load(); /* once a visit, before the list: it reads the albums itself */
         if (loadLocalClassList(CLASS_ALBUMS) > 0) cc_drop_unknown_album(*(void **)PDEQ_SHOWLIST);
-        if (l->kind == K_CF)
-            ipcf_arrange(*(void **)PDEQ_SHOWLIST); /* the shelf in the shared order (patch/ipod_cf.c) */
+        break;
+    case K_CF:
+        if (loadLocalClassList(CLASS_ALBUMS) > 0) cc_drop_unknown_album(*(void **)PDEQ_SHOWLIST);
+        if (ipcf_order_load(*(void **)PDEQ_SHOWLIST) && loadLocalClassList(CLASS_ALBUMS) > 0)
+            cc_drop_unknown_album(*(void **)PDEQ_SHOWLIST);
+        ipcf_arrange(*(void **)PDEQ_SHOWLIST); /* the shelf in the shared order (patch/ipod_cf.c) */
         break;
     case K_ARTISTS:
         loadLocalClassList(CLASS_ARTISTS);
@@ -808,6 +810,19 @@ static void ip_np_tilt(const unsigned *px) {
     if (d) bitmap_unlock_buffer(ip.np_pic);
 }
 
+/* The lyrics view's 56 px thumbnail (exact area average from ip.art, drawn 1:1 so fb_image never nearest-scales it). */
+static void ip_ly_art_update(const unsigned *px) {
+    static const unsigned char rgba[4] = {0, 1, 2, 3};
+    unsigned *d;
+    if (!px) return;
+    if (!ip.ly_art) ip.ly_art = bitmap_create_ex(IP_LY_ART, IP_LY_ART, IP_LY_ART * 4, BITMAP_RGBA8888);
+    if (!ip.ly_art) return;
+    d = (unsigned *)bitmap_lock_buffer_for_write(ip.ly_art);
+    if (d && bitmap_get_line_length(ip.ly_art) == IP_LY_ART * 4)
+        cc_box((const unsigned char *)px, IP_ART, IP_ART, IP_ART * 4, rgba, IP_LY_ART, d);
+    if (d) bitmap_unlock_buffer(ip.ly_art);
+}
+
 /* The Now Playing cover: a server track's own file (never the library's album of the same name; the placeholder until it lands, the settle ticks look again), else the album's cached cover, else the /tmp one. */
 static void ip_cover(void *t, int first) {
     char url[80], tmp[NP_COVER_URL], srv[120];
@@ -843,6 +858,7 @@ static void ip_cover(void *t, int first) {
         cc_decode(ip.win, "ipod_placeholder", 0, IP_ART, 1, px);
     }
     ip_np_tilt(px);
+    if (ip.ly_art) ip_ly_art_update(px);
     bitmap_unlock_buffer(ip.art);
 }
 
@@ -939,10 +955,16 @@ static void ip_row_prepare(struct row_art *a, int kind, int index, unsigned id, 
 
 /* Decode one visible part per tick. Paint only copies these bounded, page-owned bitmaps. */
 static int ip_row_decode(struct row_art *a, unsigned part) {
-    char url[80], path[80];
-    const char *file = a->key[part] ? cc_url(url, a->key[part]) : (const char *)0;
+    char url[80];
+    long sz = -1;
     unsigned *px, j;
-    int missing = a->key[part] && cc_file_size(cc_path(path, sizeof path, a->key[part], "")) < 0;
+    int missing = 0, ok = 0;
+    if (a->key[part]) {
+        memcpy(url, "file://", 8);
+        cc_path(url + 7, 73, a->key[part], "");
+        sz = cc_file_size(url + 7);
+        missing = sz < 0;
+    }
     if (!a->bmp) a->bmp = bitmap_create_ex(IP_ROW_ART, IP_ROW_ART, IP_ROW_ART * 4, BITMAP_RGBA8888);
     if (!a->bmp) {
         a->drawn |= 1u << part;
@@ -953,10 +975,17 @@ static int ip_row_decode(struct row_art *a, unsigned part) {
         a->drawn |= 1u << part;
         return 0;
     }
-    /* no cached cover (not made yet, or the album has no art): the placeholder, as Cover Flow's, never a grey block */
-    if (!(file && cc_decode(ip.win, file, 1, IP_ROW_ART, 1, px)) &&
-        !cc_decode(ip.win, "ipod_placeholder", 0, IP_ROW_ART, 1, px))
-        for (j = 0; j < IP_ROW_ART * IP_ROW_ART; ++j) px[j] = 0xff4a4a4au;
+    /* no cached cover (not made yet, or the album has no art): copy the pre-decoded placeholder, never re-decode it */
+    if (sz > 0) ok = cc_decode(ip.win, url, 1, IP_ROW_ART, 1, px);
+    if (!ok) {
+        const unsigned *ph = ip.row_ph ? (const unsigned *)bitmap_lock_buffer_for_read(ip.row_ph) : (const unsigned *)0;
+        if (ph) {
+            memcpy(px, ph, IP_ROW_ART * IP_ROW_ART * 4);
+            bitmap_unlock_buffer(ip.row_ph);
+        } else if (!cc_decode(ip.win, "ipod_placeholder", 0, IP_ROW_ART, 1, px)) {
+            for (j = 0; j < IP_ROW_ART * IP_ROW_ART; ++j) px[j] = 0xff4a4a4au;
+        }
+    }
     bitmap_unlock_buffer(a->bmp);
     a->drawn |= 1u << part;
     if (missing && a->path[part])
@@ -1075,24 +1104,30 @@ static int ip_rows_tick(void) {
         }
         return 1;
     }
-    if (top != ip.row_top) ip.row_dir = top > ip.row_top ? 1 : -1;
-    ip.row_top = top;
-    ++ip.row_clock;
-    for (k = 0; k < IP_ROW_WANTED; ++k) { /* the rows wanted now keep their slots */
-        int idx = ip_row_wanted(k);
-        struct row_art *a = idx < 0 ? (struct row_art *)0 : ip_row_find(kind, idx, ip_row_id(kind, idx));
-        if (a) a->last = ip.row_clock;
-    }
-    for (k = 0; k < IP_ROW_WANTED; ++k) {
-        int idx = ip_row_wanted(k);
-        if (idx >= 0 && ip_row_step(kind, idx)) {
-            changed = k < IP_TALL_ROWS;
-            ip_rows_build();
-            return changed;
+    {
+        int moving = top != ip.row_top || (ip.touch == R_RING && ip.turned);
+        unsigned t0 = moving ? 0 : time_now_ms();
+        int done = 0;
+        if (top != ip.row_top) ip.row_dir = top > ip.row_top ? 1 : -1;
+        ip.row_top = top;
+        ++ip.row_clock;
+        for (k = 0; k < IP_ROW_WANTED; ++k) { /* the rows wanted now keep their slots */
+            int idx = ip_row_wanted(k);
+            struct row_art *a = idx < 0 ? (struct row_art *)0 : ip_row_find(kind, idx, ip_row_id(kind, idx));
+            if (a) a->last = ip.row_clock;
         }
+        for (k = 0; k < IP_ROW_WANTED; ++k) {
+            int idx;
+            if (done && (moving || k >= IP_TALL_ROWS || time_now_ms() - t0 >= IP_DECODE_BUDGET_MS)) break;
+            idx = ip_row_wanted(k);
+            if (idx >= 0 && ip_row_step(kind, idx)) {
+                ++done;
+                if (k < IP_TALL_ROWS) changed = 1;
+            }
+        }
+        ip_rows_build();
+        return done ? changed : 0;
     }
-    ip_rows_build();
-    return 0;
 }
 
 static void ip_rows_free(void) {
@@ -1142,9 +1177,10 @@ static unsigned ip_pane_want(void) {
                      ? cc_album_key(t)
                      : 0; /* (a server track never takes the library's album of its name: the rotation shows) */
     if (k != ip.pane.pk) ip.pane.pk = k, ip.pane.pk_art = k && cc_url(url, k);
+    if (ip.pane.pk_art && ip.pane.pk != ip.pane.bad) return ip.pane.pk;
     if (!ip.pane.picked)
         ip.pane.rot_n = ip_pane_pick(ip.pane.rot, ip.pane.rot_trk), ip.pane.rot_i = 0, ip.pane.picked = 1;
-    return ip.pane.pk_art && ip.pane.pk != ip.pane.bad ? ip.pane.pk : 0;
+    return 0;
 }
 
 /* The pan of slot s in 1/256 px: a linear sweep of IP_PANE_R px across the cover's margin in IP_PANE_PAN_MS, every other cover the other way; the
@@ -1177,12 +1213,16 @@ static int ip_pane_pos(int s) {
 
 static int ip_pane_sharp_ready(void) {
     int busy;
-    const char *path = np_cover_file(&busy);
+    void *pt;
+    const char *tp, *path = np_cover_file(&busy);
     if (busy) {
         ip.pane.busy_seen = 1;
         return 0;
     }
     if (!path || cc_file_size(path) <= 0) return 0;
+    pt = cc_playing();
+    tp = pt ? cc_str(pt, REC_PATH) : "";
+    if (*tp == '/' && !strcmp((const char *)COVER_PARSED, tp)) return 1;
     return ip.pane.busy_seen || time_now_ms() - ip.pane.trk_ms >= IP_PANE_SHARP_MS;
 }
 
@@ -1219,18 +1259,18 @@ static int ip_pane_decode(int s, unsigned key, int transient) {
     px = (unsigned *)bitmap_lock_buffer_for_write(ip.pane.bmp[s]);
     if (!px) return 0;
     if (key && transient && !access(IP_PANE_TMP, F_OK)) {
-        ok = cc_decode(ip.win, "file://" IP_PANE_TMP, 1, IP_PANE_ART, 1, px), lvl = 2;
+        ok = cc_decode(ip.win, "file://" IP_PANE_TMP, 1, IP_PANE_ART, 4, px), lvl = 2;
     }
     if (transient) unlink(IP_PANE_TMP);
     if (!ok && key && key == ip.pane.pk && ip.pane.pk_art && ip_pane_sharp_ready()) {
         snprintf(url, sizeof url, "file://%s", np_cover_file(&busy));
-        ok = cc_decode(ip.win, url, 1, IP_PANE_ART, 1, px), lvl = 1;
+        ok = cc_decode(ip.win, url, 1, IP_PANE_ART, 4, px), lvl = 1;
     }
     if (!ok && key && (file = cc_url(url, key)) != (const char *)0)
-        ok = cc_decode(ip.win, file, 1, IP_PANE_ART, 1, px), lvl = 0;
+        ok = cc_decode(ip.win, file, 1, IP_PANE_ART, 4, px), lvl = 0;
     if (!ok) { /* the placeholder, else flat grey */
         for (i = 0; i < IP_PANE_ART * IP_PANE_ART; ++i) px[i] = ART_GREY;
-        cc_decode(ip.win, "ipod_placeholder", 0, IP_PANE_ART, 1, px);
+        cc_decode(ip.win, "ipod_placeholder", 0, IP_PANE_ART, 4, px);
         if (key) ip.pane.bad = key;
         key = 0;
     }
@@ -1363,7 +1403,7 @@ static int ip_pane_advance(void) {
         if (ip.pane.up_wait > step)
             ip.pane.up_wait -= step;
         else {
-            ip.pane.up_wait = 500;
+            ip.pane.up_wait = 200;
             if (ip_pane_sharp_ready()) {
                 ip.pane.next_ready = ip_pane_decode(o, want, 0), ip.pane.upgrade = ip.pane.next_ready;
                 return 1;
@@ -2097,6 +2137,10 @@ static int ip_lyr_parse(struct ip_lyr *L, int n) {
     }
     while (L->n_src && !L->text[L->src[L->n_src - 1]]) --L->n_src; /* no blank at the end */
     L->laid = 0, L->n_rows = 0;
+    if (any && !ip.ly_art && ip.art) {
+        const unsigned *px = (const unsigned *)bitmap_lock_buffer_for_read(ip.art);
+        if (px) ip_ly_art_update(px), bitmap_unlock_buffer(ip.art);
+    }
     return any;
 }
 
@@ -2232,7 +2276,11 @@ static void ip_lyr_paint(void *canvas, int dx) {
     if (ip.ly_top > max) ip.ly_top = max;
     if (ip.ly_top < 0) ip.ly_top = 0;
     y0 = IP_LY_ART_Y - ip.ly_top * IP_LY_LINE;
-    if (ip.art) {
+    if (ip.ly_art) {
+        src[0] = 0, src[1] = 0, src[2] = IP_LY_ART, src[3] = IP_LY_ART;
+        dst[0] = IP_LY_ART_X + dx, dst[1] = y0, dst[2] = IP_LY_ART, dst[3] = IP_LY_ART;
+        canvas_draw_image(canvas, ip.ly_art, src, dst);
+    } else if (ip.art) {
         src[0] = 0, src[1] = 0, src[2] = IP_ART, src[3] = IP_ART;
         dst[0] = IP_LY_ART_X + dx, dst[1] = y0, dst[2] = IP_LY_ART, dst[3] = IP_LY_ART;
         canvas_draw_image(canvas, ip.art, src, dst);
@@ -3643,6 +3691,7 @@ static void ip_end(void) {
     if (ip.frame) free(ip.frame), ip.frame = (unsigned *)0;
     if (ip.art) bitmap_destroy(ip.art);
     if (ip.np_pic) bitmap_destroy(ip.np_pic);
+    if (ip.ly_art) bitmap_destroy(ip.ly_art);
     if (ip.pane.bmp[0]) bitmap_destroy(ip.pane.bmp[0]);
     if (ip.pane.bmp[1]) bitmap_destroy(ip.pane.bmp[1]);
     if (ip.pane.mix) bitmap_destroy(ip.pane.mix);

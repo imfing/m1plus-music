@@ -90,9 +90,10 @@ Album art edge to edge under the menu's shadow. All pane work is on the page's t
 
 - Up to 8 random albums with a cached cover rotate, panning and cross-fading; the playing album's cover
   replaces them and stays still. No cached covers: the placeholder.
-- **Sharp sources:** the playing album uses stock's `/tmp/coverpic.jpg` or `externpic.jpg` when ready; the next
-  rotation album is extracted into one RAM file `/tmp/m1plus-pane.jpg` by the shared builder's worker, never
-  onto the card. Otherwise the cache file ([covercache](covercache.md)).
+- **Sharp sources:** the playing album uses stock's `/tmp/coverpic.jpg` or `externpic.jpg` as soon as
+  `COVER_PARSED` matches (or after the busy/timeout guard); the next rotation album is extracted into one RAM
+  file `/tmp/m1plus-pane.jpg` by the shared builder's worker, never onto the card. Smaller cache files are
+  enlarged with `cc_smooth` ([covercache](covercache.md)).
 - On the main menu's Podcasts row the pane shows `ipod_podcasts` (`No Podcasts` when no show has an episode
   file), after the selection rests there, so a fast turn past does not flash it.
 
@@ -156,10 +157,11 @@ Light, the default, is a white screen in a silver case; Dark is white text on bl
 ## Library artwork
 
 Cover rows use a pool of `IP_ROW_SLOTS` page-owned bitmaps keyed by the record's identity, so a row that stays
-on screen or comes back is not decoded again and never shows another row's cover. At most one decode per tick;
-visible rows come before prefetch; paint only copies. Missing covers go to the shared builder for visible rows
-only and only when it is idle; the Pod stops only its own worker ([covercache](covercache.md)). Without card,
-art or memory the placeholder stays and navigation works.
+on screen or comes back is not decoded again and never shows another row's cover. Visible rows burst within a
+tick budget (`IP_DECODE_BUDGET_MS`) before one-per-tick prefetch; paint only copies. Missing covers copy the
+pre-decoded placeholder and go to the shared builder for visible rows only when it is idle; the Pod stops only
+its own worker ([covercache](covercache.md)). Without card, art or memory the placeholder stays and navigation
+works.
 
 The placeholder (`ipod_placeholder`, from `assets/icons/ipod-placeholder-256.png`, supplied by the user: the
 classic iTunes Cover Flow note) serves everything without art.

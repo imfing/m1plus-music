@@ -671,3 +671,95 @@ def run(ctx):
     try: ok = len(line) == 1 and len(line[0]) - 7 <= 255 and line[0][7:].decode('utf-8').startswith(DIR)
     except UnicodeDecodeError: ok = False
     expect(ok and m.fs[bad_file(KEY)].endswith(b'end\n'), f'a long track is cut at 255 bytes on a character boundary ({line})')
+
+    # Fast direct libjpeg cache decode (pv_decode_jpeg through cc_decode): bypasses widget_load_image,
+    # uses DCT 1/2 scaling for 55 px rows, 1:1 copy at 168 px, and Catmull-Rom smooth upscale for 264 px.
+    jpg168, ref168 = picture(168, 168)
+    cpath = art_file(KEY)
+    def fast_dec(size, box, data_bytes=jpg168):
+        m = machine(); m.fs[cpath] = data_bytes; m.jlog = []
+        out = m.alloc(size * size * 4)
+        m.setword(STACK + 16, box); m.setword(STACK + 20, out)
+        ok_ = m.call(PSYMS['cc_decode'], a0=0, a1=m.cstr('file://' + cpath), a2=1, a3=size, count=1 << 40)
+        raw = bytes(m.u.mem_read(out, size * size * 4))
+        return ok_, raw, m.calls, m.jlog
+    from PIL import Image
+    ok55, raw55, calls55, jlog55 = fast_dec(55, 1)
+    im55 = Image.frombytes('RGBA', (55, 55), raw55).convert('RGB')
+    good55, msg55 = close_to(im55, ref168, tol=4.0)
+    expect(ok55 == 1 and not any(c[0] == 'widget_load_image' for c in calls55) and ('scale', 2, (84, 84)) in jlog55 and good55,
+           f'168 -> 55 fast JPEG decode uses DCT 1/2, bypasses widget_load_image, matches box ({msg55}, {jlog55})')
+    ok128, raw128, calls128, jlog128 = fast_dec(128, 1)
+    im128 = Image.frombytes('RGBA', (128, 128), raw128).convert('RGB')
+    good128, msg128 = close_to(im128, ref168, tol=3.0)
+    expect(ok128 == 1 and not any(c[0] == 'widget_load_image' for c in calls128) and ('scale', 1, (168, 168)) in jlog128 and good128,
+           f'168 -> 128 fast JPEG decode bypasses widget_load_image and matches box ({msg128})')
+    ok168, raw168, calls168, _ = fast_dec(168, 1)
+    im168 = Image.frombytes('RGBA', (168, 168), raw168).convert('RGB')
+    expect(ok168 == 1 and not any(c[0] == 'widget_load_image' for c in calls168) and im168.tobytes() == ref168.tobytes(),
+           '168 -> 168 fast JPEG decode copies 1:1 pixel-for-pixel')
+    ok264, raw264, calls264, _ = fast_dec(264, 4)
+    im264 = Image.frombytes('RGBA', (264, 264), raw264).convert('RGB')
+    good264, msg264 = close_to(im264, ref168, tol=4.0)
+    expect(ok264 == 1 and not any(c[0] == 'widget_load_image' for c in calls264) and good264,
+           f'168 -> 264 fast JPEG decode with box=4 uses cc_smooth ({msg264})')
+    # non-JPEG file falls back cleanly to widget_load_image
+    m = machine(); m.fs[cpath] = b'not a jpeg'; out = m.alloc(55 * 55 * 4)
+    m.setword(STACK + 16, 1); m.setword(STACK + 20, out)
+    m.call(PSYMS['cc_decode'], a0=0, a1=m.cstr('file://' + cpath), a2=1, a3=55, count=1 << 40)
+    expect(any(c[0] == 'widget_load_image' for c in m.calls), 'non-JPEG falls back cleanly to widget_load_image')
+
+    # Fast direct libjpeg decode across all local media cover caches (artists, subsonic, radio, podcasts, audiobooks)
+    for label, mpath in (
+        ('artist photo', '/mnt/mmc/.m1plus/artists/a1234abcd-168.jpg'),
+        ('subsonic cover', '/mnt/mmc/.m1plus/subsonic/covers/1234abcd-168.jpg'),
+        ('radio logo', '/mnt/mmc/Radio/.logos/1234abcd.jpg'),
+        ('podcast cover', '/mnt/mmc/Podcasts/Show/cover.jpg'),
+        ('audiobook cover', '/mnt/mmc/Audiobooks/Book/cover.jpg'),
+    ):
+        mm = machine(); mm.fs[mpath] = jpg168; mm.jlog = []
+        out = mm.alloc(64 * 64 * 4)
+        mm.setword(STACK + 16, 1); mm.setword(STACK + 20, out)
+        ok_m = mm.call(PSYMS['cc_decode'], a0=0, a1=mm.cstr('file://' + mpath), a2=1, a3=64, count=1 << 40)
+        expect(ok_m == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and ('scale', 2, (84, 84)) in mm.jlog,
+               f'{label} uses fast direct libjpeg decode with DCT 1/2 ({mm.jlog})')
+
+    # cc_decode_cover fast direct libjpeg decode on /tmp/m1plus-npcover.jpg (square + Idle Cover fit, and smooth upscale)
+    jpg320w, ref320w = picture(320, 240)
+    hi_path = '/tmp/m1plus-npcover.jpg'
+    # 1. Normal Now Playing (square=280, fit=0): decodes square directly and reports original non-square dims in pic
+    mm = machine(); mm.fs[hi_path] = jpg320w; mm.jlog = []
+    sq = mm.alloc(280 * 280 * 4); pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
+    mm.setword(STACK + 16, 0); mm.setword(STACK + 20, pic_st)
+    ok_c1 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + hi_path), a2=280, a3=sq, count=1 << 40)
+    p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
+    expect(ok_c1 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and p_px == 0 and (p_w, p_h) == (320, 240),
+           f'cc_decode_cover (fit=0) bypasses widget_load_image and reports non-square dims ({p_px:#x}, {p_w}x{p_h})')
+    # 2. Entering Idle Cover (square=NULL, fit=320): decodes 320x240 1:1 into pic->pixels
+    mm = machine(); mm.fs[hi_path] = jpg320w; mm.jlog = []
+    pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
+    mm.setword(STACK + 16, 320); mm.setword(STACK + 20, pic_st)
+    ok_c2 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + hi_path), a2=0, a3=0, count=1 << 40)
+    p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
+    im_fit = Image.frombytes('RGBA', (p_w, p_h), bytes(mm.u.mem_read(p_px, p_w * p_h * 4))).convert('RGB') if p_px else None
+    expect(ok_c2 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and (p_w, p_h) == (320, 240)
+           and im_fit is not None and im_fit.tobytes() == ref320w.tobytes(),
+           f'cc_decode_cover (square=NULL, fit=320) decodes 1:1 pixel-exact directly ({p_w}x{p_h})')
+    # 3. Active Idle Cover track change (both square=264 and fit=320) on 168x168 cover: upscales both smoothly via libjpeg
+    mm = machine(); mm.fs[cpath] = jpg168; mm.jlog = []
+    sq = mm.alloc(264 * 264 * 4); pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
+    mm.setword(STACK + 16, 320); mm.setword(STACK + 20, pic_st)
+    ok_c3 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + cpath), a2=264, a3=sq, count=1 << 40)
+    p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
+    expect(ok_c3 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and p_px == 0,
+           f'cc_decode_cover on square 168 <= 264 skips redundant fit ({p_px:#x}, {p_w}x{p_h})')
+    # With square=NULL, fit=320 on 168x168 cover: upscales 168 -> 320 smoothly
+    mm = machine(); mm.fs[cpath] = jpg168; mm.jlog = []
+    pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
+    mm.setword(STACK + 16, 320); mm.setword(STACK + 20, pic_st)
+    ok_c4 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + cpath), a2=0, a3=0, count=1 << 40)
+    p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
+    im_up = Image.frombytes('RGBA', (p_w, p_h), bytes(mm.u.mem_read(p_px, p_w * p_h * 4))).convert('RGB') if p_px else None
+    good_up, msg_up = close_to(im_up, ref168, tol=4.0) if im_up else (False, 'none')
+    expect(ok_c4 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and (p_w, p_h) == (320, 320) and good_up,
+           f'cc_decode_cover upscales 168 -> 320 via direct libjpeg + cc_smooth_rect ({p_w}x{p_h}, {msg_up})')

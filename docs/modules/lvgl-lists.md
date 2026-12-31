@@ -58,10 +58,11 @@ What every scrolling page drawn by [LVGL](lvgl.md) shares: touch, momentum, cell
 - A page is one file on the stock side: `begin` fills the model and calls `lvl_give`, `act` answers what the list asks
   (`LVL_*`), `work` calls `lvs_work`. The "..." button asks `LVL_MORE`, a held item `LVL_HOLD`: the page answers with
   `lvm_card` or `lvm_sheet` and gets the row taken as `LVL_PICK`. `patch/lvalbums.c` is the example.
-- `lvs_t` holds the pictures: one is decoded a tick (two small ones at rest in a wall), nearest to the middle
-  first. While the list coasts, those where it will stop come first (`lvl_landing`), then the passing ones below
-  400 px a second; at rest also a screen's worth around the view. The shared worker builds missing covers, for a
-  long list only those within `reach` of the view.
+- `lvs_t` holds the pictures: nearest to the middle first, bursting visible tiles up to `LVS_BURST_MAX` within
+  `LVS_BURST_MS` when stationary (progressive multi-tick tiles like playlist mosaics still advance one step per
+  tick). While the list coasts, those where it will stop come first (`lvl_landing`), then the passing ones at one
+  a tick below 400 px a second; at rest also one offscreen cover a tick around the view. The shared worker builds
+  missing covers, for a long list only those within `reach` of the view.
 - An album or Now Playing opens from an item's picture in the same window (`lvs_album`, `lvs_player`, `lvp_play` with
   the page's own way to start the player); `lvs_layers` does their work.
 - A press lights a row or shrinks a grid cover to 96%. Dragging cancels taps and holds.

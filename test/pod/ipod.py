@@ -1070,8 +1070,11 @@ def row_art_tests(ctx):
         m.present.add(f); m.files[f] = 4096
         m.images['file://' + f] = (48, 48, bytes((10 * i, 100, 150, 255)) * (48 * 48))
     m.open(); m.timers = []; music(m); m.turn(0, STEP_DEG * 3 + 5); m.tap(CX, CY)
-    for _ in range(20): tick(m)
     loads = lambda cs: [c[1] for c in cs if c[0] == 'widget_load_image' and str(c[1]).startswith('file://')]
+    tick(m, 300)   # ends slide and creates row_ph
+    c_burst = tick(m)   # bursts all 4 visible album covers in one tick
+    expect(len(loads(c_burst)) == O['IP_TALL_ROWS'], f'visible row covers burst in one tick ({len(loads(c_burst))} of {O["IP_TALL_ROWS"]})')
+    for _ in range(20): tick(m)
     seen = []
     for _ in range(4): m.turn(0, STEP_DEG + 5)
     for _ in range(30): tick(m)
@@ -1090,6 +1093,17 @@ def row_art_tests(ctx):
     for _ in range(3): m.turn(0, -STEP_DEG - 5)  # back up: every row is cached
     for _ in range(20): seen += loads(tick(m))
     expect(not seen, f'scrolling back over decoded rows reuses their slots ({len(seen)} loads)')
+    # P2 regression: while scrolling rapidly (top changing on every tick), decode at most 1 cover per tick
+    m2 = machine(albums=albums)
+    for i in range(14):
+        f = art_file(album_key('Artist', f'Album {i}'))
+        m2.present.add(f); m2.files[f] = 4096
+        m2.images['file://' + f] = (48, 48, bytes((10 * i, 100, 150, 255)) * (48 * 48))
+    m2.open(); m2.timers = []; music(m2); m2.turn(0, STEP_DEG * 3 + 5); m2.tap(CX, CY)
+    tick(m2, 300)   # ends slide and creates row_ph
+    m2.turn(0, STEP_DEG * 6 + 5)   # scroll down so top shifts into uncached rows
+    c_move = tick(m2)
+    expect(len(loads(c_move)) == 1, f'scrolling list decodes at most one row cover per tick ({len(loads(c_move))})')
 
 
 def playlist_rows_tests(ctx):
@@ -1763,6 +1777,13 @@ def pane_tests(ctx):
     m.first()
     c = tick(m) + tick(m) + tick(m)
     expect(len(pane_frame(m)[0]) == 1 and pane_loads(c, m).count('disc') == 1, f'a cache file that does not decode: the stock disc, once ({pane_loads(c, m)})')
+    # a track with a cached album already playing on open: skips the random rotation's full-library query
+    m = with_covers()
+    m.play([m.song('Playing', artist='Artist 2', album='Album 2')], 0)
+    m.first()
+    c = tick(m, FAST)
+    expect(('loadLocalClassList', O['CLASS_ALBUMS']) not in c and pane_loads(c, m) == [2],
+           f'playing album already cached: skips full-library rotation query ({pane_loads(c, m)})')
     # destroy frees the bitmaps
     m = with_covers()
     m.first()
@@ -2098,6 +2119,19 @@ def pane_sharp_tests(ctx):
     expect('file:///tmp/coverpic.jpg' not in seen, 'no busy state seen after the track change: the file may be the last track\'s, it is not used yet')
     for _ in range(50): seen += [x[1] for x in tick(m) if x[0] == 'widget_load_image']
     expect(seen.count('file:///tmp/coverpic.jpg') == 1, f'after IP_PANE_SHARP_MS it is ({O["IP_PANE_SHARP_MS"]} ms)')
+    # COVER_PARSED matching the playing track path upgrades immediately without waiting IP_PANE_SHARP_MS
+    COVER_PARSED = pod.DATA['COVER_PARSED'][0]
+    m = with_covers(); m.clock = 100000
+    m.images['file:///tmp/coverpic.jpg'] = solid((10, 10, 220)); m.present.add('/tmp/coverpic.jpg'); m.files['/tmp/coverpic.jpg'] = 5000
+    m.setword(COVER_SRC, 2)
+    m.first()
+    for _ in range(4): tick(m)
+    trk_path = '/mnt/mmc/m/Album 3.flac'
+    m.u.mem_write(COVER_PARSED, trk_path.encode() + b'\0')
+    m.play([m.song('T', artist='Artist 3', album='Album 3', path=trk_path)], 0)
+    seen = []
+    for _ in range(6): seen += [x[1] for x in tick(m) if x[0] == 'widget_load_image']
+    expect('file:///tmp/coverpic.jpg' in seen, f'COVER_PARSED match upgrades the cover pane immediately without 4 s wait ({seen})')
 
 
 def row_px(m, blits, row=0, x=10, y=10):
@@ -2908,7 +2942,10 @@ def np_lyrics_tests(ctx):
     lrc = ('\ufeff[ar:Someone]\r\n[ti:Alpha]\r\n[00:01.00]First line\r\n[00:02.50][00:40.00] Second line\r\n[00:03.00]\r\n\r\n[00:04.00]Third line\r\n'
            '[00:05.00]' + ' '.join(['<00:%02d.50>word%02d' % (i, i) for i in range(16)]) + '\r\n').encode()   # (the last with word tags)
     m = now(lrc)
-    texts = m.paint()[0]
+    texts, _, ly_blits = m.paint()
+    ly_art_b = [b for b in ly_blits if b[2][:2] == (O['IP_LY_ART_X'], O['IP_LY_ART_Y'])]
+    expect(len(ly_art_b) == 1 and ly_art_b[0][1] == (0, 0, O['IP_LY_ART'], O['IP_LY_ART']) and ly_art_b[0][2][2:] == (O['IP_LY_ART'], O['IP_LY_ART']),
+           f'lyrics cover is blitted 1:1 from its pre-downscaled {O["IP_LY_ART"]} px bitmap ({ly_art_b})')
     rows = [(t, r) for t, r in texts if r[0] == LX]
     names = [t for t, _ in texts]
     expect([t for t, _ in rows][:3] == ['First line', 'Second line', 'Third line'], f'the lines without their time tags, the tag lines dropped ({names})')

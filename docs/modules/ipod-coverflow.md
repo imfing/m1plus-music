@@ -14,9 +14,11 @@ The Pod's screen colour ([theme](ipod.md#appearance)) under its own title bar, w
 covers either side with reflections, and the album and artist below. Geometry is `IPCF_*`. Unlike the
 full-screen page it shows seven covers.
 
-Textures are the cache files shared with Cover Flow and the Albums grid ([covercache](covercache.md)). An album
-without a cached cover shows the Pod placeholder; this screen never builds the cache. The frame and textures
-are one allocation made at entry and freed on leaving; if it fails, the full-screen Cover Flow page opens.
+Textures are decoded from the cache files shared with Cover Flow and the Albums grid
+([covercache](covercache.md)) at `IPCF_ART` with exact area averaging and horizontal 1/2 and 1/4 mipmaps
+(`coverflow_mip`), rendered with bilinear filtering (`cfg_t.smooth`). An album without a cached cover shows
+the Pod placeholder; this screen never builds the cache. The frame and textures are one allocation made at
+entry and freed on leaving; if it fails, the full-screen Cover Flow page opens.
 
 ## Albums, wheel and flip
 
@@ -45,9 +47,9 @@ into a flat deck (`IPCF_FOLD_*`, `IPCF_DECK_Z`); a single step or steady turn st
 leaves the wheel the rest closes quicker (`ipcf_rush`). A gap over `IPCF_NEAR` albums is closed by skipping
 whole albums, so decoding stays near the visible shelf.
 
-Decoding is at most one cover per tick on the UI thread, nearest the centre first, then towards the travel;
-none while flipped or during a page transition. Paint renders only from resident textures and never decodes,
-queries or allocates.
+Decoding is at most one cover per tick while sliding, and bursts up to `IPCF_BURST` within
+`IP_DECODE_BUDGET_MS` when stationary, nearest the centre first, then towards the travel; none while flipped
+or during a page transition. Paint renders only from resident textures and never decodes, queries or allocates.
 
 ## Limits
 
