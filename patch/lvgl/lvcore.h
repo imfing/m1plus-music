@@ -233,6 +233,10 @@ int lvu_freeze_capture(lv_layer_t *l, const void *owner, int y0, int h);
 void lvu_freeze_draw_crisp(lv_layer_t *l);
 int lvu_freeze_draw_glass_bg(lv_layer_t *l, int x, int y, int w, int h, int radius, int blur_opa);
 void lvu_freeze_drop(const void *owner);
+/* Fast 2x2 downsampled 3-pass separable box blur of framebuffer rect (x, y, w, h) into dst (w x h); a, b are (w/2)*(h/2) scratch. */
+void lvu_blur_2x(unsigned *dst, const unsigned *fb, int pitch, int fb_w, int fb_h, int x, int y, int w, int h,
+                 unsigned *a, unsigned *b);
+void lve_reset(void);
 void lvc_update_sync(const lvc_update_data *d, lv_obj_t *after);
 
 /* For the rows above Now Playing: the Queue drawn there too, and hero cover morph between them. */

@@ -40,6 +40,7 @@
 #include "qhist.h"
 #include "sbapi.h"
 #include "libsrc.h"
+#include "lvhost.h"
 
 /* The log's lock (scrobble.h): a zeroed pthread mutex (24 bytes on MIPS glibc), as the cover worker's. */
 static unsigned sc_mutex[8] __attribute__((section(".scratch"), aligned(8)));
@@ -78,9 +79,14 @@ static struct {
     int qkeep; /* SC_DONE_QH of the play a switch started over at its first look (sc.live 0): that play is in Queue History already */
     int qfail; /* Queue History's line could not be written: not tried again before qfail_ms + LS_RETRY seconds */
     unsigned qfail_ms;
+    int flush_pend; /* paused track "+" line deferred while UI animation/gesture was active */
+    int judge_pend; /* live play crossed qhist/scrobble/listens threshold while UI was busy */
+    unsigned defer_ms; /* first tick a card write was deferred while lvh_busy() was true */
     char artist[SC_STR], album[SC_STR], title[SC_TITLE];
     char path[LS_PATH]; /* the track's path for the history; "" when it was too long or had a control byte */
 } sc __attribute__((section(".scratch")));
+
+#define SC_DEFER_MS 5000u
 
 /* A play's judged bits. The two listens (the scrobble log, the listening history) are judged together at the listen; Queue History (patch/qhist.c) has its own rule, QH_MIN_S seconds heard. */
 #define SC_DONE_LOG 1
@@ -88,14 +94,36 @@ static struct {
 #define SC_DONE_QH 4
 #define SC_DONE_LISTEN 3
 
+/* One parked Queue History entry: shared layout for the hook's SPSC slot (qhp) and the UI-thread deferral queue (qhd). */
+typedef struct {
+    unsigned ckey;
+    int cue;
+    int has_cid;
+    unsigned cid[3]; /* card identity when deferred into qhd (m1_card_id) */
+    char artist[SC_STR], album[SC_STR], title[SC_TITLE], path[LS_PATH];
+} qh_park_t;
+
 /* The Queue History line the tag reader's hook parks for the next poll, a copy of what the poll would have written (the next play's fields replace sc.* as soon as the hook begins it). Filled by the
  * hook only while set is 0, read and cleared by the poll only: the hook sets it last, the poll clears it after the write, so neither touches the fields while the other may. */
 static struct {
     int set;
-    unsigned ckey;
-    int cue;
-    char artist[SC_STR], album[SC_STR], title[SC_TITLE], path[LS_PATH];
+    qh_park_t e;
 } qhp __attribute__((section(".scratch")));
+
+/* UI-thread-only queue for Queue History lines deferred while animations/gestures are active: keeps qhp free for the hook. */
+#define QHD_CAP 4
+static struct {
+    int n;
+    qh_park_t e[QHD_CAP];
+} qhd __attribute__((section(".scratch")));
+
+/* A listen (scrobble log and/or listening history) parked when a track ended during an active UI gesture/animation. */
+static struct {
+    int log, ls;
+    unsigned start, heard;
+    int len, track, cue;
+    char artist[SC_STR], album[SC_STR], title[SC_TITLE], path[LS_PATH];
+} scp __attribute__((section(".scratch")));
 
 /* The setting */
 /* Both settings at once (the hook judges with both and reads neither): Scrobbling off unless "1", the listening history on unless "0". */
@@ -116,8 +144,9 @@ static int ls_on(void) {
 
 int scrobble_setting(void) { return sc_on(); }
 
-static void sc_flush(void);
+static void sc_flush(int force, int leaving);
 static void sc_unpark(void);
+static void sc_unpark_listen(void);
 static void sc_catch(unsigned now);
 
 /* A switch changed during a play leaves that play out of its record (its seconds heard count time from before the change), whatever the other switch is: the play
@@ -142,8 +171,9 @@ int listens_toggle(void) {
     if (home_write_atomic(LISTENS_FILE, next ? "1\n" : "0\n") != 0) return -1;
     if (!next) {
         sc_unpark();
+        sc_unpark_listen();
         sc_catch(time_now_ms()); /* the time since the last look */
-        sc_flush(); /* the seconds heard while it was on (one that cannot be written is not tried again) */
+        sc_flush(1, 0); /* the seconds heard while it was on (one that cannot be written is not tried again) */
     }
     if (next && !sc.live)
         sc.qkeep = sc.done & SC_DONE_QH, sc.pos = -1; /* as scrobble_toggle */
@@ -291,9 +321,22 @@ static void sc_name(char *out, unsigned size, const char *path) {
     sc_copy(out, n + 1, b);
 }
 
-/* Appends the listen; 0 when it is on the card (or cannot be finished: a short write is not repeated, which would leave the half line twice), -1 to try again
+static int sc_ui_busy(unsigned now) {
+    if (sc.hook || !m1_screen_lit() || !lvh_busy()) {
+        if (!sc.hook) sc.defer_ms = 0;
+        return 0;
+    }
+    if (!sc.defer_ms) {
+        sc.defer_ms = now ? now : 1u;
+        return 1;
+    }
+    return (unsigned)(now - sc.defer_ms) < SC_DEFER_MS;
+}
+
+/* Appends a listen; 0 when it is on the card (or cannot be finished: a short write is not repeated, which would leave the half line twice), -1 to try again
  * at the next look (no clock yet, no card, the kill switch, the log not opened or nothing written). */
-static int sc_line(unsigned now_ms) {
+static int sc_line_fields(const char *artist, const char *album, const char *title, int track, int len,
+                          unsigned stamp) {
     char buf[SC_LINE], num[12];
     unsigned now = (unsigned)time((long *)0), n;
     int fd, w;
@@ -305,16 +348,21 @@ static int sc_line(unsigned now_ms) {
         return -1;
     }
     num[0] = 0;
-    if (sc.track > 0) snprintf(num, sizeof num, "%d", sc.track);
+    if (track > 0) snprintf(num, sizeof num, "%d", track);
     n = (unsigned)snprintf(buf, sizeof buf, "%s%s\t%s\t%s\t%s\t%d\tL\t%u\t\n", lseek(fd, 0, 2) == 0 ? SC_HEADER : "",
-                           sc.artist, sc.album, sc.title, num, sc.len,
-                           sc.start ? sc.start : now - (now_ms - sc.start_ms) / 1000);
+                           artist, album, title, num, len, stamp);
     w = n < sizeof buf ? write(fd, buf, n) : (int)n; /* (the fields are bounded: never too long) */
     fsync(fd);
     close(fd);
     scrobble_unlock();
     if (w > 0) ++sau.pending; /* the automatic upload's count */
     return w > 0 ? 0 : -1;
+}
+
+static int sc_line(unsigned now_ms) {
+    unsigned now = (unsigned)time((long *)0);
+    unsigned stamp = sc.start ? sc.start : now - (now_ms - sc.start_ms) / 1000;
+    return sc_line_fields(sc.artist, sc.album, sc.title, sc.track, sc.len, stamp);
 }
 
 /* The listen into the listening history (patch/listens.c); 0 when it is there, -1 to try again later (LS_RETRY). */
@@ -327,12 +375,49 @@ static int sc_history(unsigned now_ms) {
     return 0;
 }
 
+static void sc_unpark_listen(void) {
+    int dummy = 0;
+    if (!scp.log && !scp.ls) return;
+    if (scp.log) sc_line_fields(scp.artist, scp.album, scp.title, scp.track, scp.len, scp.start);
+    if (scp.ls && ls_on())
+        listens_add(scp.start, scp.heard, scp.len, scp.artist, scp.album, scp.title, scp.path,
+                    scp.track > 0 ? scp.track : 0, scp.cue, &dummy);
+    scp.log = scp.ls = 0;
+}
+
+static int sc_cid_match(const qh_park_t *e, const unsigned cur[3], int mounted) {
+    if (!mounted) return 0;
+    if (!e->has_cid) return 1;
+    return cur[0] == e->cid[0] && cur[1] == e->cid[1] && cur[2] == e->cid[2];
+}
+
+static void sc_qhd_push(qh_park_t *e) {
+    e->has_cid = m1_card_id(e->cid);
+    if (!e->has_cid) return;
+    if (qhd.n >= QHD_CAP) {
+        unsigned cur[3];
+        int i, mounted = m1_card_id(cur);
+        if (sc_cid_match(&qhd.e[0], cur, mounted))
+            qhist_add(qhd.e[0].ckey, qhd.e[0].cue, qhd.e[0].title, qhd.e[0].artist, qhd.e[0].album, qhd.e[0].path);
+        for (i = 1; i < qhd.n; ++i) memcpy(&qhd.e[i - 1], &qhd.e[i], sizeof qhd.e[0]);
+        --qhd.n;
+    }
+    memcpy(&qhd.e[qhd.n++], e, sizeof *e);
+}
+
+static void sc_qhist_fill(qh_park_t *dst) {
+    dst->ckey = sc.ckey, dst->cue = sc.cue, dst->has_cid = 0;
+    dst->cid[0] = dst->cid[1] = dst->cid[2] = 0;
+    memcpy(dst->artist, sc.artist, sizeof dst->artist), memcpy(dst->album, sc.album, sizeof dst->album);
+    memcpy(dst->title, sc.title, sizeof dst->title), memcpy(dst->path, sc.path, sizeof dst->path);
+}
+
 /* Queue History: a local song heard QH_MIN_S seconds, skipped or not, is one line in the play log, once per play (a repeat is a new play; the reader keeps the newest of a song). No setting and
  * no clock. The poll writes it (a failed line waits LS_RETRY seconds between tries, and has a last one when the play is over); the tag reader's hook writes no file, so a play that it ends
  * before a poll wrote the line is parked, copied whole, for the next poll. That happens: a poll sees the play playing (sc.run, the only way a hook-ended play has seconds heard), then none
  * runs for a while (a page with no timer, the screen off) and the hook's start of the next track extrapolates the rest of the track (sc_catch), crossing QH_MIN_S. A second park cannot
- * find the first still there: the next play needs a poll to be heard at all, and a poll unparks first. */
-static void sc_qhist(unsigned now) {
+ * find the first still there: the next play needs a poll to be heard at all, and a poll unparks first (moving into qhd in RAM when the UI is busy). */
+static void sc_qhist(unsigned now, int leaving) {
     if ((sc.done & SC_DONE_QH) || sc.heard < QH_MIN_S) return;
     if (sc.local != 1 || !sc.path[0]) { /* a stream, an audiobook, a server track, a path that is too long: no entry */
         sc.done |= SC_DONE_QH;
@@ -340,15 +425,21 @@ static void sc_qhist(unsigned now) {
     }
     if (sc.hook) {
         if (!qhp.set) {
-            qhp.ckey = sc.ckey, qhp.cue = sc.cue;
-            memcpy(qhp.artist, sc.artist, sizeof qhp.artist), memcpy(qhp.album, sc.album, sizeof qhp.album);
-            memcpy(qhp.title, sc.title, sizeof qhp.title), memcpy(qhp.path, sc.path, sizeof qhp.path);
+            sc_qhist_fill(&qhp.e);
             __asm__ volatile(
                 "" ::
                     : "memory"); /* set last: a poll on another thread never finds it set before the fields */
             qhp.set = 1;
         }
         sc.done |= SC_DONE_QH;
+    } else if (leaving && sc_ui_busy(now)) {
+        qh_park_t tmp;
+        sc_qhist_fill(&tmp);
+        sc_qhd_push(&tmp);
+        sc.done |= SC_DONE_QH;
+    } else if (!leaving && sc_ui_busy(now)) {
+        sc.judge_pend = 1;
+        return; /* defer until animation/gesture settles */
     } else if (!sc.qfail || now - sc.qfail_ms >= LS_RETRY * 1000u) {
         if (qhist_add(sc.ckey, sc.cue, sc.title, sc.artist, sc.album, sc.path) == 0)
             sc.done |= SC_DONE_QH, sc.qfail = 0;
@@ -357,22 +448,68 @@ static void sc_qhist(unsigned now) {
     }
 }
 
-/* The parked Queue History line: written now (once, not tried again), before anything the poll writes for the play after it. */
-static void sc_unpark_qh(void) {
-    if (!qhp.set) return;
-    __asm__ volatile("" ::: "memory"); /* the fields read after set, which the hook sets last */
-    qhist_add(qhp.ckey, qhp.cue, qhp.title, qhp.artist, qhp.album, qhp.path);
-    __asm__ volatile("" ::: "memory");
-    qhp.set = 0; /* after the write: the hook never fills the fields while this reads them */
+/* Drains the hook's parked Queue History line (into qhd in RAM while busy, so the hook's slot stays empty), and flushes qhd when idle. */
+static void sc_unpark_qh(int busy) {
+    if (qhp.set) {
+        qh_park_t tmp;
+        __asm__ volatile("" ::: "memory"); /* the fields read after set, which the hook sets last */
+        memcpy(&tmp, &qhp.e, sizeof tmp);
+        __asm__ volatile("" ::: "memory");
+        qhp.set = 0; /* after the copy: the hook never fills the fields while this reads them */
+        if (busy)
+            sc_qhd_push(&tmp);
+        else {
+            unsigned cur[3];
+            int i, mounted = m1_card_id(cur);
+            for (i = 0; i < qhd.n; ++i)
+                if (sc_cid_match(&qhd.e[i], cur, mounted))
+                    qhist_add(qhd.e[i].ckey, qhd.e[i].cue, qhd.e[i].title, qhd.e[i].artist, qhd.e[i].album,
+                              qhd.e[i].path);
+            qhd.n = 0;
+            qhist_add(tmp.ckey, tmp.cue, tmp.title, tmp.artist, tmp.album, tmp.path);
+            return;
+        }
+    }
+    if (!busy && qhd.n) {
+        unsigned cur[3];
+        int i, mounted = m1_card_id(cur);
+        for (i = 0; i < qhd.n; ++i)
+            if (sc_cid_match(&qhd.e[i], cur, mounted))
+                qhist_add(qhd.e[i].ckey, qhd.e[i].cue, qhd.e[i].title, qhd.e[i].artist, qhd.e[i].album, qhd.e[i].path);
+        qhd.n = 0;
+    }
 }
 
 /* Heard enough: logged once per play, into each of the scrobble log and the listening history that is on (a local song only for the history); a scrobble line not
  * written is tried again at the next look, a history line LS_RETRY seconds later. */
-static void sc_judge(unsigned now) {
+static void sc_judge(unsigned now, int leaving) {
     if (!sc.key) return;
-    sc_qhist(now);
+    sc_qhist(now, leaving);
     if ((sc.done & SC_DONE_LISTEN) == SC_DONE_LISTEN || sc.len <= SC_MIN_S) return;
     if (sc.heard < SC_MAX_S && sc.heard * 2 < (unsigned)sc.len) return;
+    if (sc_ui_busy(now)) {
+        if (leaving) {
+            int want_log = !(sc.done & SC_DONE_LOG) && sc_on() && sc.artist[0] && !sc_eq(sc.artist, "Unknown");
+            int want_ls = !(sc.done & SC_DONE_LS) && ls_on() && sc.local == 1;
+            if (want_log || want_ls) {
+                unsigned wall = (unsigned)time((long *)0);
+                if (wall >= SC_CLOCK_MIN) {
+                    if (scp.log || scp.ls) sc_unpark_listen();
+                    scp.log = want_log, scp.ls = want_ls;
+                    scp.start = sc.start ? sc.start : wall - (now - sc.start_ms) / 1000;
+                    scp.heard = sc.heard, scp.len = sc.len, scp.track = sc.track, scp.cue = sc.cue;
+                    memcpy(scp.artist, sc.artist, sizeof scp.artist);
+                    memcpy(scp.album, sc.album, sizeof scp.album);
+                    memcpy(scp.title, sc.title, sizeof scp.title);
+                    memcpy(scp.path, sc.path, sizeof scp.path);
+                }
+            }
+            sc.done |= SC_DONE_LISTEN;
+        } else {
+            sc.judge_pend = 1;
+        }
+        return;
+    }
     if (!(sc.done & SC_DONE_LOG) && (!sc_on() || !sc.artist[0] || sc_eq(sc.artist, "Unknown") || sc_line(now) == 0))
         sc.done |= SC_DONE_LOG;
     if (sc.done & SC_DONE_LS) return;
@@ -399,10 +536,11 @@ static void sc_unpark(void) {
 }
 
 /* The seconds heard since the play's history line (or its last "+" line), as one more line; one not written is tried again at the next of these. Under the tag
- * reader's hook it is left for the next poll (a second one of the same play before that poll is added to it, one of another play replaces it). */
-static void sc_flush(void) {
+ * reader's hook (or while leaving during an active UI animation) it is left for the next idle poll (a second one of the same play before that poll is added to it). */
+static void sc_flush(int force, int leaving) {
     if (!sc.lw || sc.heard <= sc.lheard || !ls_on()) return;
-    if (sc.hook) { /* (the hook never writes, nor unparks: the poll runs on another thread) */
+    if (sc.hook || (!force && leaving && sc_ui_busy(time_now_ms()))) {
+        if (!sc.hook && sc.pend && sc.pstart != sc.lstart) sc_unpark();
         if (sc.pend && sc.pstart == sc.lstart)
             sc.pextra += sc.heard - sc.lheard; /* the same play: one line */
         else {
@@ -414,8 +552,13 @@ static void sc_flush(void) {
             sc.pend = 1;
         }
         sc.lheard = sc.heard;
-    } else if (listens_more(sc.lstart, sc.heard - sc.lheard, sc.lmonth) == 0)
+        sc.flush_pend = 0;
+    } else if (!force && sc_ui_busy(time_now_ms())) {
+        sc.flush_pend = 1;
+    } else if (listens_more(sc.lstart, sc.heard - sc.lheard, sc.lmonth) == 0) {
         sc.lheard = sc.heard;
+        sc.flush_pend = 0;
+    }
 }
 
 /* A look now at a track the last look saw playing: the time since it, as far as the track's end, is heard. */
@@ -429,8 +572,9 @@ static void sc_catch(unsigned now) {
 
 /* The play is over: what was heard since goes to the card, a last time. */
 static void sc_more(void) {
-    sc_flush();
+    sc_flush(0, 1);
     sc.lw = 0;
+    sc.flush_pend = 0;
 }
 
 /* A look that does not see the player playing (paused, stopped, no track: the queue's end). The first one after a playing look puts the seconds heard so far
@@ -438,7 +582,7 @@ static void sc_more(void) {
 static void sc_still(void) {
     if (!sc.run) return;
     sc.run = 0;
-    sc_flush();
+    sc_flush(0, 0);
 }
 
 static void sc_forget(void) {
@@ -452,7 +596,7 @@ static void sc_leave(unsigned now) {
     if (sc.key && sc.len > 0 && sc.pos >= 0) {
         sc_catch(now); /* (only when the last look saw it playing) */
         sc.lfail = sc.qfail = 0; /* the last look at this play: its history lines are tried whatever the wait */
-        sc_judge(now);
+        sc_judge(now, 1);
     }
     sc_forget();
 }
@@ -461,7 +605,7 @@ static void sc_leave(unsigned now) {
 static void sc_play(int pos, unsigned now) {
     sc_more();
     sc.live = sc.set == 2 || sc.lset == 2;
-    sc.lfail = sc.qfail = 0, sc.heard = 0, sc.done = sc.qkeep, sc.qkeep = 0, sc.start = 0,
+    sc.lfail = sc.qfail = 0, sc.heard = 0, sc.done = sc.qkeep, sc.qkeep = 0, sc.judge_pend = 0, sc.start = 0,
     sc.start_ms = now - (unsigned)(pos > 0 ? pos : 0) * 1000u;
 }
 
@@ -523,8 +667,22 @@ void scrobble_note(void *t) {
     int pos = 0, len = 0, cue;
     if (sau.job || sau.pending)
         sa_tick(); /* the automatic upload: nothing but these two compares while no listen waits (the log of earlier boots is the status bar tick's to look at) */
-    sc_unpark();
-    sc_unpark_qh();
+    if (sc.defer_ms && (!m1_screen_lit() || !lvh_busy())) sc.defer_ms = 0;
+    if (qhp.set || qhd.n || sc.pend || scp.log || scp.ls || sc.flush_pend || sc.judge_pend) {
+        unsigned now0 = time_now_ms();
+        int busy = m1_screen_lit() && lvh_busy() && sc_ui_busy(now0);
+        if ((qhd.n || scp.log || scp.ls) && !m1_card_mounted()) qhd.n = 0, scp.log = scp.ls = 0;
+        if (qhp.set || (!busy && qhd.n)) sc_unpark_qh(busy);
+        if (!busy) {
+            sc_unpark();
+            sc_unpark_listen();
+            if (sc.judge_pend) {
+                sc.judge_pend = 0;
+                sc_judge(now0, 0);
+            }
+            if (sc.flush_pend) sc_flush(1, 0);
+        }
+    }
     if (!t) { /* (for a moment between two tracks the player has none) */
         sc_still(); /* nothing is playing as far as this look can tell */
         return;
@@ -568,7 +726,9 @@ void scrobble_note(void *t) {
                 sc.heard +=
                     left; /* the time since the last look less the new play's reached the end: the play before was heard to it (repeat one) */
                 sc.lfail = sc.qfail = 0; /* (its last look, as sc_leave) */
-                sc_judge(now);
+                sc_judge(now, 1);
+            } else if (sc.judge_pend) {
+                sc_judge(now, 1); /* park/flush deferred play before restarting from 0 */
             }
             sc_play(pos, now);
         }
@@ -579,7 +739,7 @@ void scrobble_note(void *t) {
     }
     sc.pos = pos, sc.seen_ms = now;
     if (sc.set == 2 || sc.lset == 2) sc.live = 1;
-    sc_judge(now);
+    sc_judge(now, 0);
     if (mclGetPlayStatus() == MB_PLAYING)
         sc.run = 1;
     else

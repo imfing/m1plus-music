@@ -59,6 +59,9 @@ struct lvb_page {
     lsrc_t s; /* a server's albums */
     void *splay; /* the artist's songs last asked to play: the confirm reads them */
     void *songs; /* local artist's songs cached at page load: reused by Play / Shuffle without re-querying */
+    unsigned db[LIB_DB_SIG]; /* database signature at last local read */
+    int db_ok, sort_tags;
+    unsigned split_mask;
 };
 
 /* A state each: the library's page keeps its own while an artist's is over it. begin and wake choose the front page's,
@@ -733,14 +736,40 @@ static int lvb_same(const unsigned *a, const unsigned *b, int n) {
     return 1;
 }
 
+static void lvb_commit_db(const unsigned db[LIB_DB_SIG], int ok, int tags, unsigned smask) {
+    if (ok) memcpy(lvb.db, db, sizeof lvb.db);
+    lvb.db_ok = ok;
+    lvb.sort_tags = tags;
+    lvb.split_mask = smask;
+}
+
 /* The artist's page in front again: its list and its photo may have changed. */
 static void lvb_artist_front(void) {
     void *fresh, *songs;
-    unsigned *keys, *years, *order;
-    int n, rev, sort, same, kept;
-    n = lvb_artist_list(&fresh, &keys, &years, &songs);
+    unsigned *keys, *years, *order, db[LIB_DB_SIG];
+    int n, rev, sort, same, kept, ok, tags;
+    unsigned smask;
     sort = cc_scoped_sort(), rev = cc_sort_rev();
-    kept = sort == lvb.v.sort && rev == lvb.v.rev;
+    ok = lib_db_sig(db), tags = st_setting(), smask = as_mask();
+    if (lvb.db_ok && ok && lib_db_same(db, lvb.db) && smask == lvb.split_mask) {
+        if (sort != lvb.v.sort || rev != lvb.v.rev || tags != lvb.sort_tags) {
+            lvs_build_stop(&lvb.art);
+            lvb.v.sort = sort, lvb.v.rev = rev, lvb.sort_tags = tags;
+            lvb_sort();
+            lvl_changed(0);
+        }
+        if (lvb.finding) {
+            lvb.finding = 0;
+            if (ap_epoch() != lvb.epoch) lvb_photo_again();
+        }
+        return;
+    }
+    {
+        int old_tags = lvb.sort_tags;
+        n = lvb_artist_list(&fresh, &keys, &years, &songs);
+        lvb_commit_db(db, ok && n > 0 && fresh != (void *)0 && years != (void *)0 && songs != (void *)0, tags, smask);
+        kept = sort == lvb.v.sort && rev == lvb.v.rev && tags == old_tags;
+    }
     same = n == lvb.m.count && (!n || (ls_same_list(lvb.albums, (unsigned)n, fresh, (unsigned)n) &&
                                        lvb_same(lvb.keys, keys, n) && lvb_same(lvb.years, years, n)));
     if (same && kept && n) { /* (a deleted song can move an album by date with the rows the same) */
@@ -770,7 +799,8 @@ static void lvb_artist_front(void) {
 
 /* In front again: the list is read again (an album page can delete songs, Cover Flow's card sets the same order). */
 static void lvb_front(void) {
-    int rev, sort, n, same;
+    int rev, sort, n, same, ok, tags;
+    unsigned db[LIB_DB_SIG];
     void *fresh;
     fs_dirty(); /* (Now Playing's own star changes the favourites without calling us) */
     if (lvs_layers_front()) {
@@ -786,16 +816,32 @@ static void lvb_front(void) {
         return;
     }
     sort = cc_sort_both(&rev);
-    fresh = cc_albums();
-    if (!fresh) return; /* a failed read keeps the page */
-    n = (int)deque_size(fresh);
-    same = lvb.albums && n == lvb.m.count && ls_same_list(lvb.albums, (unsigned)n, fresh, (unsigned)n);
-    if (!same) lvs_build_stop(&lvb.art);
-    if (lvb.albums) deque_destroy(lvb.albums);
-    lvb.albums = lvb.art.list = fresh, lvb.m.count = lvb.art.count = n;
-    if (same && sort == lvb.v.sort && rev == lvb.v.rev) return;
-    if (same) lvs_build_stop(&lvb.art);
-    same = sort == lvb.v.sort && rev == lvb.v.rev;
+    ok = lib_db_sig(db), tags = st_setting();
+    if (lvb.db_ok && ok && lib_db_same(db, lvb.db)) {
+        if (sort == lvb.v.sort && rev == lvb.v.rev && tags == lvb.sort_tags) return;
+        lvs_build_stop(&lvb.art);
+        lvb.v.sort = sort, lvb.v.rev = rev, lvb.sort_tags = tags;
+        lvb_sort();
+        lvl_changed(0);
+        return;
+    }
+    {
+        int old_tags = lvb.sort_tags;
+        fresh = cc_albums();
+        if (!fresh) {
+            lvb.db_ok = 0;
+            return; /* a failed read keeps the page and retries on next return */
+        }
+        lvb_commit_db(db, ok, tags, as_mask());
+        n = (int)deque_size(fresh);
+        same = lvb.albums && n == lvb.m.count && ls_same_list(lvb.albums, (unsigned)n, fresh, (unsigned)n);
+        if (!same) lvs_build_stop(&lvb.art);
+        if (lvb.albums) deque_destroy(lvb.albums);
+        lvb.albums = lvb.art.list = fresh, lvb.m.count = lvb.art.count = n;
+        if (same && sort == lvb.v.sort && rev == lvb.v.rev && tags == old_tags) return;
+        if (same) lvs_build_stop(&lvb.art);
+        same = sort == lvb.v.sort && rev == lvb.v.rev && tags == old_tags;
+    }
     lvb.v.sort = sort, lvb.v.rev = rev;
     lvb_sort();
     lvl_changed(same);
@@ -894,8 +940,12 @@ static int lvb_begin_library(void *win) {
     if (lvb.s.src)
         lvb.albums = lvb_src_list(&lvb.m.count);
     else {
+        unsigned db[LIB_DB_SIG];
+        int ok = lib_db_sig(db), tags = st_setting();
+        unsigned smask = as_mask();
         lvb.albums = cc_albums();
         lvb.m.count = lvb.albums ? (int)deque_size(lvb.albums) : 0;
+        lvb_commit_db(db, ok && lvb.albums != (void *)0, tags, smask);
         lvb.m.empty = TR("Update Library first");
     }
     lvb.v.sort = cc_sort_both(&lvb.v.rev);
@@ -924,7 +974,13 @@ static int lvb_begin_artist(void *win) {
     if (lvb.s.src) {
         lvb.albums = lvb_src_list(&lvb.m.count);
     } else {
+        unsigned db[LIB_DB_SIG];
+        int ok = lib_db_sig(db), tags = st_setting();
+        unsigned smask = as_mask();
         lvb.m.count = lvb_artist_list(&lvb.albums, &lvb.keys, &lvb.years, &lvb.songs);
+        lvb_commit_db(
+            db, ok && lvb.m.count > 0 && lvb.albums != (void *)0 && lvb.years != (void *)0 && lvb.songs != (void *)0,
+            tags, smask);
         lvb.m.empty = TR("No albums");
     }
     lvb.v.sort = cc_scoped_sort(), lvb.v.rev = cc_sort_rev();

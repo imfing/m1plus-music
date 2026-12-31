@@ -176,21 +176,36 @@ qh_entry *qhist_load(int *count) {
 
 void qhist_free(qh_entry *e) { free(e); }
 
+/* Cached line count and file size so qhist_add avoids re-reading the whole file on every append. */
+static struct {
+    int known;
+    unsigned lines;
+    long size;
+} qh_st __attribute__((section(".scratch")));
+
 /* The file rewritten with its newest QH_MAX entries, a song once, the oldest first (the lines as they are: nothing cut). Done in the one block the file was read into: the lines move down. */
 static void qh_compact(void) {
     qh_sel sel[QH_MAX];
     char *buf;
-    unsigned len, k, out = 0;
+    unsigned len, k, kept, out = 0;
     int whole;
     buf = qh_read(&len, &whole);
-    if (!buf) return;
-    k = qh_pick(buf, len, whole, sel);
+    if (!buf) {
+        qh_st.known = 0;
+        return;
+    }
+    kept = k = qh_pick(buf, len, whole, sel);
     while (k--) {
         memmove(buf + out, buf + sel[k].off, sel[k].len);
         out += sel[k].len;
         buf[out++] = '\n';
     }
-    m1_card_write(CARD_DIR, QH_FILE, QH_MAGIC, sizeof QH_MAGIC - 1, buf, out);
+    if (m1_card_write(CARD_DIR, QH_FILE, QH_MAGIC, sizeof QH_MAGIC - 1, buf, out) >= 0) {
+        qh_st.known = 1;
+        qh_st.lines = kept + 1;
+        qh_st.size = (long)(sizeof QH_MAGIC - 1 + out);
+    } else
+        qh_st.known = 0;
     free(buf);
 }
 
@@ -198,7 +213,7 @@ int qhist_add(unsigned ckey, int cue, const char *title, const char *artist, con
     char buf[8 + QH_LINE], chunk[512], last = '\n';
     unsigned head = 0, n, i, lines = 0;
     long size;
-    int fd, w, r;
+    int fd, w, r, hit;
     if (!m1_card_mounted() || home_off()) return -1;
     n = (unsigned)snprintf(buf + 8, QH_LINE, "%08x\t%d\t%s\t%s\t%s\t%s\n", ckey, cue, title, artist, album, path);
     if (n >= QH_LINE) return -1; /* (the fields are bounded: never too long) */
@@ -206,18 +221,32 @@ int qhist_add(unsigned ckey, int cue, const char *title, const char *artist, con
     fd = open(QH_FILE, O_RDWR | O_CREAT | O_APPEND, 0644);
     if (fd < 0) return -1;
     size = lseek(fd, 0, 2);
+    hit = qh_st.known && size > 0 && size == qh_st.size;
     if (size == 0) {
         head = sizeof QH_MAGIC - 1;
         memcpy(buf + 8 - head, QH_MAGIC, head);
-    } else if (size > 0 && lseek(fd, size - 1, 0) == size - 1 && read(fd, &last, 1) == 1 && last != '\n')
+    } else if (size > 0 && lseek(fd, size - 1, 0) == size - 1 && read(fd, &last, 1) == 1 && last != '\n') {
         buf[6] = '\x18', buf[7] = '\n',
         head =
             2; /* a cut line before: closed with a control byte no field holds (a reader drops it), so this one is not lost with it */
+        hit = 0; /* file was truncated/replaced externally: recount lines */
+    }
     w = write(fd, buf + 8 - head, head + n);
     fsync(fd);
-    if (w > 0 && lseek(fd, 0, 0) == 0) /* the lines the file holds now (the magic line is one) */
-        while ((r = read(fd, chunk, sizeof chunk)) > 0)
-            for (i = 0; i < (unsigned)r; ++i) lines += chunk[i] == '\n';
+    if (w > 0) {
+        if (size == 0)
+            lines = 2;
+        else if (hit)
+            lines = qh_st.lines + 1;
+        else if (lseek(fd, 0, 0) == 0) /* unknown size (first write or card swap): count once */
+            while ((r = read(fd, chunk, sizeof chunk)) > 0)
+                for (i = 0; i < (unsigned)r; ++i) lines += chunk[i] == '\n';
+        qh_st.known = 1;
+        qh_st.lines = lines;
+        qh_st.size = size + (long)(head + n);
+    } else {
+        qh_st.known = 0;
+    }
     close(fd);
     if (w <= 0) return -1; /* a short write is not repeated: it would leave the half line twice */
     if (lines > QH_COMPACT + 1) qh_compact();
@@ -226,7 +255,14 @@ int qhist_add(unsigned ckey, int cue, const char *title, const char *artist, con
 
 int qhist_clear(void) {
     if (!m1_card_mounted() || home_off()) return -1;
-    return m1_card_write(CARD_DIR, QH_FILE, QH_MAGIC, sizeof QH_MAGIC - 1, "", 0) >= 0 ? 0 : -1;
+    if (m1_card_write(CARD_DIR, QH_FILE, QH_MAGIC, sizeof QH_MAGIC - 1, "", 0) >= 0) {
+        qh_st.known = 1;
+        qh_st.lines = 1;
+        qh_st.size = (long)(sizeof QH_MAGIC - 1);
+        return 0;
+    }
+    qh_st.known = 0;
+    return -1;
 }
 
 char *qhist_raw(unsigned *len) {
@@ -278,6 +314,7 @@ int qhist_restore(const char *raw, unsigned len) {
     cur = qh_read(&clen, &whole);
     if (cur && whole && clen > m && qh_same(cur, QH_MAGIC, m)) tail_off = m, tail_len = clen - m;
     r = m1_card_write(CARD_DIR, QH_FILE, raw, len, tail_len ? cur + tail_off : "", tail_len);
+    qh_st.known = 0;
     free(cur);
     return r >= 0 ? 0 : -1;
 }

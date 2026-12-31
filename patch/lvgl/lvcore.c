@@ -45,9 +45,13 @@ typedef struct {
 } store_t;
 
 static struct {
-    void *pool;
-    store_t store[2]; /* the glyphs: new ones go to store[newer] */
+    store_t store[2]; /* persistent across LVGL page switches: new glyphs go to store[newer] */
     int newer;
+    void (*release)(void *);
+} gcache;
+
+static struct {
+    void *pool;
     unsigned *scaled; /* lvu_put_cover's picture, from its first use */
     lv_display_t *disp;
     lv_font_t font[FONTS];
@@ -163,13 +167,13 @@ static glyph_t *slot_of(const store_t *s, unsigned key) { /* its own, or the emp
 
 static const lvu_glyph *glyph_of(unsigned ch, unsigned px) {
     unsigned key = ch | px << 24, n;
-    store_t *s = &core.store[core.newer];
+    store_t *s = &gcache.store[gcache.newer];
     glyph_t *t;
     lvu_glyph g;
-    if (!ch || ch >= 1u << 24) return NULL;
+    if (!ch || ch >= 1u << 24 || !s->slot) return NULL;
     t = slot_of(s, key);
     if (t->key) return &t->g;
-    t = slot_of(&core.store[!core.newer], key);
+    t = slot_of(&gcache.store[!gcache.newer], key);
     if (t->key)
         g = t->g;
     else if (px & LVU_BOLD ? (!core.bold || core.bold(ch, px & ~LVU_BOLD, &g)) && lvu_host.glyph(ch, px & ~LVU_BOLD, &g)
@@ -179,7 +183,7 @@ static const lvu_glyph *glyph_of(unsigned ch, unsigned px) {
     if (n > GLYPH_BYTES / 4) return NULL;
     if (s->n >= GLYPHS / 2 || s->used + n > GLYPH_BYTES) {
         if (t->key) return &t->g; /* (it is in the store that would go; the next new glyph makes the room) */
-        core.newer = !core.newer, s = &core.store[core.newer];
+        gcache.newer = !gcache.newer, s = &gcache.store[gcache.newer];
         lv_memzero(s->slot, GLYPHS * sizeof *s->slot);
         s->n = s->used = 0;
     }
@@ -1687,11 +1691,22 @@ void lvu_heap(unsigned *used, unsigned *peak) {
 
 void lvu_glyph_clear(void) {
     int i;
-    if (!core.disp) return;
     for (i = 0; i < 2; ++i) {
-        if (core.store[i].slot) lv_memzero(core.store[i].slot, GLYPHS * sizeof *core.store[i].slot);
-        core.store[i].n = core.store[i].used = 0;
+        if (gcache.store[i].slot) lv_memzero(gcache.store[i].slot, GLYPHS * sizeof *gcache.store[i].slot);
+        gcache.store[i].n = gcache.store[i].used = 0;
     }
+}
+
+void lvu_cache_drop(void) {
+    void (*release)(void *) = gcache.release;
+    int i;
+    if (release) {
+        for (i = 0; i < 2; ++i) {
+            if (gcache.store[i].slot) release(gcache.store[i].slot);
+            if (gcache.store[i].bits) release(gcache.store[i].bits);
+        }
+    }
+    lv_memzero(&gcache, sizeof gcache);
 }
 
 void lvu_relight(int light, int tinted, int accent_id, unsigned accent) {
@@ -1726,12 +1741,14 @@ int lvu_open(const lvu_page *page) {
     lvu_host = *page;
     pal_init();
     core.pool = page->alloc(LV_MEM_SIZE);
+    gcache.release = page->release;
     for (i = 0; i < 2; ++i) {
-        core.store[i].slot = page->alloc(GLYPHS * sizeof *core.store[i].slot);
-        core.store[i].bits = page->alloc(GLYPH_BYTES);
-        ok = ok && core.store[i].slot && core.store[i].bits;
+        if (!gcache.store[i].slot) gcache.store[i].slot = page->alloc(GLYPHS * sizeof *gcache.store[i].slot);
+        if (!gcache.store[i].bits) gcache.store[i].bits = page->alloc(GLYPH_BYTES);
+        ok = ok && gcache.store[i].slot && gcache.store[i].bits;
     }
     if (!core.pool || !ok) {
+        if (!ok) lvu_cache_drop();
         lvu_close();
         return -1;
     }
@@ -1758,7 +1775,6 @@ int lvu_open(const lvu_page *page) {
 
 void lvu_close(void) {
     void (*release)(void *) = lvu_host.release;
-    int i;
     if (core.disp) lv_deinit();
     core.disp = NULL, lvu_indev = NULL;
     lv_memzero(&tst, sizeof tst);
@@ -1766,14 +1782,10 @@ void lvu_close(void) {
     lvm_reset();
     lvn_reset();
     lyq_reset();
+    lve_reset();
     lvc_numpad_reset();
     lvpix_reset();
     if (core.pool) release(core.pool);
-    for (i = 0; i < 2; ++i) {
-        if (core.store[i].slot) release(core.store[i].slot);
-        if (core.store[i].bits) release(core.store[i].bits);
-        lv_memzero(&core.store[i], sizeof core.store[i]);
-    }
     if (core.scaled) release(core.scaled);
     amb_drop();
     amb_bg_drop();

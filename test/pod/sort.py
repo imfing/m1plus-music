@@ -349,3 +349,40 @@ def run(ctx):
     m = artist_page(0, lambda m: [m.record(album='Bitches Brew', artist='Miles Davis', path='/mnt/mmc/p/1.flac')])
     m.destroy()
     expect(LAST not in m.fs, 'and the artist page still writes no last album')
+
+    # 7. DB-signature-cached album stats for Recently Added / Year (patch/covercache.c so_stats)
+    m = Machine()
+    db = '/mnt/data/database.db'
+    m.db = {db: [100, 0, 4096]}
+    albs = [m.record(album=nm, artist=ar, path=f'/mnt/mmc/s/{i}/1.flac', rid=i + 1)
+            for i, (nm, ar) in enumerate([('Older', 'A'), ('Newer', 'B'), ('Mid', 'C')])]
+    songs = [m.record(album='Newer', artist='B', path='/mnt/mmc/s/1/1.flac', rid=10),
+             m.record(album='Mid', artist='C', path='/mnt/mmc/s/2/1.flac', rid=11),
+             m.record(album='Older', artist='A', path='/mnt/mmc/s/0/1.flac', rid=12)]
+    for r, yr in zip(songs, (2020, 1995, 2005)): m.setword(r + O['REC_YEAR'], yr)
+    m.class_lists[O['CLASS_ALL_SONGS']] = songs
+    deq = m.new_deque(albs)
+    m.calls.clear()
+    o1 = m.call(PSYMS['cc_album_order_mode'], a0=deq, a1=2, a2=0, count=20000000)   # CC_SORT_RECENT = 2
+    r1 = [m.word(o1 + 4 * i) for i in range(3)]
+    expect(r1 == [1, 2, 0] and m.calls.count(('loadLocalClassList', O['CLASS_ALL_SONGS'])) == 1,
+           f'first Recently Added query scans songs once ({r1})')
+    m.calls.clear()
+    yp = m.alloc(4)
+    o2 = m.call(PSYMS['cc_album_order_years'], a0=deq, a1=0, a2=yp, count=20000000)
+    r2 = [m.word(o2 + 4 * i) for i in range(3)]
+    ys = [m.word(m.word(yp) + 4 * i) for i in range(3)]
+    expect(r2 == [1, 0, 2] and ys == [2005, 2020, 1995] and ('loadLocalClassList', O['CLASS_ALL_SONGS']) not in m.calls,
+           f'subsequent Year sort hits so_cache with zero SQLite queries ({r2}, {ys})')
+    m.calls.clear()
+    o3 = m.call(PSYMS['cc_album_order_mode'], a0=deq, a1=2, a2=1, count=20000000)
+    r3 = [m.word(o3 + 4 * i) for i in range(3)]
+    expect(r3 == [0, 2, 1] and ('loadLocalClassList', O['CLASS_ALL_SONGS']) not in m.calls,
+           f'reversed Recently Added also hits so_cache ({r3})')
+    m.setword(songs[2] + O['REC_YEAR'], 2024)
+    m.db[db][0] += 1
+    m.calls.clear()
+    o4 = m.call(PSYMS['cc_album_order_years'], a0=deq, a1=0, a2=yp, count=20000000)
+    r4 = [m.word(o4 + 4 * i) for i in range(3)]
+    expect(r4 == [0, 1, 2] and m.calls.count(('loadLocalClassList', O['CLASS_ALL_SONGS'])) == 1,
+           f'DB mtime change invalidates so_cache and re-queries ({r4})')

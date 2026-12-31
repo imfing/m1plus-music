@@ -784,3 +784,41 @@ void amb_pblur_drop(void) {
     if (pb.tmp) lvu_host.release(pb.tmp);
     lv_memzero(&pb, sizeof pb);
 }
+
+void lvu_blur_2x(unsigned *dst, const unsigned *fb, int pitch, int fb_w, int fb_h, int x, int y, int w, int h,
+                 unsigned *a, unsigned *b) {
+    int hw = w >> 1, hh = h >> 1, dx, dy;
+    if (hw < 4 || hh < 4) return;
+    for (dy = 0; dy < hh; ++dy) {
+        int sy0 = LV_CLAMP(0, y + dy * 2, fb_h - 1);
+        int sy1 = LV_CLAMP(0, y + dy * 2 + 1, fb_h - 1);
+        const unsigned *r0 = fb + sy0 * pitch;
+        const unsigned *r1 = fb + sy1 * pitch;
+        unsigned *o = a + dy * hw;
+        for (dx = 0; dx < hw; ++dx) {
+            int sx0 = LV_CLAMP(0, x + dx * 2, fb_w - 1);
+            int sx1 = LV_CLAMP(0, x + dx * 2 + 1, fb_w - 1);
+            o[dx] = pb_avg_lo(pb_avg_hi(r0[sx0], r0[sx1]), pb_avg_hi(r1[sx0], r1[sx1]));
+        }
+    }
+    pb_box_r2(a, b, hw, hh);
+    pb_box_r2(a, b, hw, hh);
+    pb_box_r2(a, b, hw, hh);
+    for (dy = 0; dy < hh; ++dy) {
+        const unsigned *s = a + dy * hw;
+        unsigned *o = dst + (dy * 2) * w;
+        o[0] = s[0];
+        for (dx = 0; dx < hw - 1; ++dx) {
+            unsigned p0 = s[dx], p1 = s[dx + 1], m = pb_avg_hi(p0, p1);
+            o[2 * dx + 1] = pb_avg_lo(p0, m);
+            o[2 * dx + 2] = pb_avg_lo(p1, m);
+        }
+        o[w - 1] = s[hw - 1];
+    }
+    for (dy = 0; dy < hh - 1; ++dy) {
+        const unsigned *r0 = dst + (dy * 2) * w, *r2 = dst + (dy * 2 + 2) * w;
+        unsigned *o = dst + (dy * 2 + 1) * w;
+        for (dx = 0; dx < w; ++dx) o[dx] = pb_avg_lo(r0[dx], r2[dx]);
+    }
+    lv_memcpy(dst + (h - 1) * w, dst + (h - 2) * w, (size_t)w * 4u);
+}

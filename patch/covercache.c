@@ -1231,25 +1231,169 @@ static void so_scan(void *songs, const unsigned *idx, unsigned m) {
     }
 }
 
+/* Compact per-DB cache of (album folded 64-bit hash -> newest song rank, earliest valid year) so switching to or
+ * reopening Year / Recently Added skips re-scanning the entire songtable while database.db is unchanged. */
+#define SO_CACHE_CAP_MAX 32768u
+
+typedef struct {
+    unsigned h1, h2;
+    unsigned rank;
+    unsigned short year, pad;
+} so_stat_e;
+
+static struct {
+    unsigned db[LIB_DB_SIG];
+    unsigned n;
+    int valid;
+    so_stat_e *e;
+} so_cache __attribute__((section(".scratch")));
+
+static void so_album_hash(const char *s, unsigned *h1, unsigned *h2) {
+    unsigned a = FNV_SEED, b = 0x9e3779b9u, len = 0;
+    for (; *s; ++s, ++len) {
+        unsigned c = (unsigned)fold((unsigned char)*s);
+        a = (a ^ c) * FNV_PRIME;
+        b = (b ^ c) * 2246822519u;
+    }
+    b ^= len * 3266489917u;
+    *h1 = a | !a;
+    *h2 = b;
+}
+
+static int so_stat_less(const so_stat_e *a, const so_stat_e *b) {
+    return a->h1 != b->h1 ? a->h1 < b->h1 : a->h2 < b->h2;
+}
+
+static void so_cache_drop(void) {
+    free(so_cache.e);
+    so_cache.e = (so_stat_e *)0;
+    so_cache.n = 0;
+    so_cache.valid = 0;
+}
+
+static int so_cache_build(void *songs, const unsigned db[LIB_DB_SIG]) {
+    static const unsigned gap[] = {1750, 701, 301, 132, 57, 23, 10, 4, 1};
+    unsigned cap = 1024, used = 0, i, j, g, total = deque_size(songs);
+    so_stat_e *tab = calloc(cap, sizeof *tab), *arr;
+    if (!tab) return 0;
+    for (i = 0; i < total; ++i) {
+        void *r = deque_at(songs, i);
+        const char *album = cc_str(r, REC_ALBUM);
+        int y = I(r, REC_YEAR);
+        unsigned h1, h2, mask, slot;
+        if (!*album) continue;
+        so_album_hash(album, &h1, &h2);
+        mask = cap - 1;
+        slot = h1 & mask;
+        while (tab[slot].h1 && (tab[slot].h1 != h1 || tab[slot].h2 != h2)) slot = (slot + 1) & mask;
+        if (!tab[slot].h1) {
+            if (used * 2 >= cap) {
+                if (cap >= SO_CACHE_CAP_MAX) {
+                    free(tab);
+                    return 0;
+                }
+                {
+                    unsigned ncap = cap * 2, nmask = ncap - 1, k;
+                    so_stat_e *ntab = calloc(ncap, sizeof *ntab);
+                    if (!ntab) {
+                        free(tab);
+                        return 0;
+                    }
+                    for (k = 0; k < cap; ++k) {
+                        if (!tab[k].h1) continue;
+                        j = tab[k].h1 & nmask;
+                        while (ntab[j].h1) j = (j + 1) & nmask;
+                        ntab[j] = tab[k];
+                    }
+                    free(tab);
+                    tab = ntab, cap = ncap, mask = nmask;
+                    slot = h1 & mask;
+                    while (tab[slot].h1) slot = (slot + 1) & mask;
+                }
+            }
+            tab[slot].h1 = h1, tab[slot].h2 = h2, tab[slot].rank = i;
+            tab[slot].year = y >= 1000 && y <= 2999 ? (unsigned short)y : 0;
+            ++used;
+        } else if (y >= 1000 && y <= 2999 && (!tab[slot].year || (unsigned)y < tab[slot].year)) {
+            tab[slot].year = (unsigned short)y;
+        }
+    }
+    arr = used ? calloc(used, sizeof *arr) : (so_stat_e *)0;
+    if (used && !arr) {
+        free(tab);
+        return 0;
+    }
+    for (i = 0, j = 0; i < cap; ++i)
+        if (tab[i].h1) arr[j++] = tab[i];
+    free(tab);
+    for (g = 0; g < sizeof gap / sizeof gap[0]; ++g)
+        for (i = gap[g]; i < used; ++i) {
+            so_stat_e x = arr[i];
+            for (j = i; j >= gap[g] && so_stat_less(&x, &arr[j - gap[g]]); j -= gap[g]) arr[j] = arr[j - gap[g]];
+            arr[j] = x;
+        }
+    so_cache_drop();
+    so_cache.e = arr, so_cache.n = used, so_cache.valid = 1;
+    memcpy(so_cache.db, db, sizeof so_cache.db);
+    return 1;
+}
+
+static void so_cache_fill(unsigned n) {
+    unsigned i;
+    for (i = 0; i < n; ++i) {
+        const char *album;
+        unsigned h1, h2, lo = 0, hi = so_cache.n;
+        so_rank[i] = SO_NONE, so_year[i] = 0;
+        if (I(so_rec[i], REC_ID) < 0) continue;
+        album = cc_str(so_rec[i], REC_ALBUM);
+        if (!*album || !so_cache.n) continue;
+        so_album_hash(album, &h1, &h2);
+        while (lo < hi) {
+            unsigned mid = (lo + hi) / 2;
+            const so_stat_e *e = &so_cache.e[mid];
+            if (e->h1 < h1 || (e->h1 == h1 && e->h2 < h2))
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo < so_cache.n && so_cache.e[lo].h1 == h1 && so_cache.e[lo].h2 == h2)
+            so_rank[i] = so_cache.e[lo].rank, so_year[i] = so_cache.e[lo].year;
+    }
+}
+
 /* rank / year of the n rows in so_rec; 0 when the query or the memory failed (nothing is changed then) */
 static int so_stats(unsigned n) {
-    unsigned *idx = calloc(n, sizeof *idx), m = 0, i;
-    int flag = *(int *)SORT_FLAG, cls = *(int *)G_CLASS_TYPE;
+    unsigned db[LIB_DB_SIG];
+    int have_db = lib_db_sig(db);
+    unsigned *idx, m = 0, i;
+    int flag, cls;
     void *songs;
-    if (!idx) return 0;
+    if (have_db && so_cache.valid && lib_db_same(db, so_cache.db)) {
+        so_cache_fill(n);
+        return 1;
+    }
+    if (so_cache.valid) so_cache_drop();
+    flag = *(int *)SORT_FLAG, cls = *(int *)G_CLASS_TYPE;
+    *(int *)SORT_FLAG = SO_SORT_TIME_DESC;
+    songs = loadLocalClassList(CLASS_ALL_SONGS) > 0 ? *(void **)PDEQ_SHOWLIST : (void *)0;
+    *(int *)SORT_FLAG = flag;
+    *(int *)G_CLASS_TYPE = cls;
+    if (!songs) return 0;
+    if (have_db && so_cache_build(songs, db)) {
+        so_cache_fill(n);
+        deque_clear(songs);
+        return 1;
+    }
+    idx = calloc(n, sizeof *idx);
+    if (!idx) {
+        deque_clear(songs);
+        return 0;
+    }
     for (i = 0; i < n; ++i) {
         so_rank[i] = SO_NONE, so_year[i] = 0;
         if (I(so_rec[i], REC_ID) >= 0) idx[m++] = i;
     }
     cc_heapsort(idx, m, so_name_cmp);
-    *(int *)SORT_FLAG = SO_SORT_TIME_DESC;
-    songs = loadLocalClassList(CLASS_ALL_SONGS) > 0 ? *(void **)PDEQ_SHOWLIST : (void *)0;
-    *(int *)SORT_FLAG = flag;
-    *(int *)G_CLASS_TYPE = cls;
-    if (!songs) {
-        free(idx);
-        return 0;
-    }
     so_scan(songs, idx, m);
     deque_clear(songs); /* (the whole song table, read for this scan alone: not left in *pdeq_showlist) */
     free(idx);

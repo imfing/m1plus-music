@@ -57,6 +57,11 @@ static struct {
     ent_t ent[RC_MAX];
     unsigned n; /* albums held, most recent first */
     int loaded; /* ent holds the file's content (the first note reads it) */
+    int dirty; /* ent[] has an unsaved update deferred while UI animations/gestures were active */
+    unsigned dirty_ms;
+    unsigned card_id[3]; /* statfs(SHOT_CARD) f_blocks, f_fsid[0..1] when rc.ent was loaded/saved */
+    int file_len; /* RECENT_FILE byte length at last load/save (-1 if missing) */
+    unsigned file_hash; /* FNV-1a of RECENT_FILE bytes at last load/save */
     void *win;
     unsigned timer; /* the one-shot or the decode tick, 0 none */
     int fg; /* the window is in front */
@@ -118,6 +123,34 @@ static int rc_is_stream(const char *p) {
     return 0;
 }
 
+static unsigned rc_fnv_bytes(const char *buf, int n) {
+    unsigned h = FNV_SEED;
+    int i;
+    for (i = 0; i < n; ++i) h = (h ^ (unsigned char)buf[i]) * FNV_PRIME;
+    return h;
+}
+
+static void rc_card_stat(unsigned out[3]) { m1_card_id(out); }
+
+static int rc_card_matches(void) {
+    char buf[RC_FILE_MAX + 1];
+    unsigned cid[3];
+    int fd, n = -1;
+    unsigned h = 0;
+    rc_card_stat(cid);
+    if (cid[0] != rc.card_id[0] || cid[1] != rc.card_id[1] || cid[2] != rc.card_id[2]) return 0;
+    fd = open(RECENT_FILE, O_RDONLY, 0);
+    if (fd >= 0) {
+        n = read(fd, buf, sizeof buf);
+        close(fd);
+        if (n < 0)
+            n = -1;
+        else
+            h = rc_fnv_bytes(buf, n);
+    }
+    return n == rc.file_len && h == rc.file_hash;
+}
+
 /* RECENT_FILE into rc.ent; anything malformed reads as an empty list. */
 static void rc_load(void) {
     char buf[RC_FILE_MAX + 1];
@@ -126,11 +159,15 @@ static void rc_load(void) {
     unsigned i, j, key, ckey;
     rc.n = 0;
     rc.loaded = 1;
+    rc.file_len = -1, rc.file_hash = 0;
+    rc.card_id[0] = rc.card_id[1] = rc.card_id[2] = 0;
     if (!m1_card_mounted()) return; /* the list belongs to the card: no card, no list */
+    rc_card_stat(rc.card_id);
     fd = open(RECENT_FILE, O_RDONLY, 0);
     if (fd < 0) return;
     n = read(fd, buf, sizeof buf);
     close(fd);
+    if (n >= 0) rc.file_len = n, rc.file_hash = rc_fnv_bytes(buf, n);
     if (n < RC_MAGIC_LEN || n > RC_FILE_MAX) return;
     stop = buf + n;
     for (i = 0; i < RC_MAGIC_LEN; ++i)
@@ -192,7 +229,16 @@ static int rc_save(void) {
         rc_put(&o, end, "\n");
     }
     *o = 0;
-    return m1_card_write(CARD_DIR, RECENT_FILE, buf, (unsigned)(o - buf), (const void *)0, 0);
+    {
+        unsigned len = (unsigned)(o - buf);
+        int r = m1_card_write(CARD_DIR, RECENT_FILE, buf, len, (const void *)0, 0);
+        if (r >= 0) {
+            rc_card_stat(rc.card_id);
+            rc.file_len = (int)len;
+            rc.file_hash = rc_fnv_bytes(buf, (int)len);
+        }
+        return r;
+    }
 }
 
 /* s into out (size bytes with the NUL), control bytes as spaces, cut before a UTF-8 continuation byte that would be split. */
@@ -215,7 +261,27 @@ static unsigned rc_id(const char *album) {
     return h | !h;
 }
 
-/* The track the player is on: its album to the front of the list. 1 when the list changed (and was written). */
+#define RC_DEFER_MS 5000u
+
+static int rc_ui_busy(void) { return m1_screen_lit() && lvh_busy(); }
+
+static void rc_flush_dirty(int force) {
+    if (!rc.dirty) return;
+    if (!force && rc_ui_busy() && (unsigned)(time_now_ms() - rc.dirty_ms) < RC_DEFER_MS) return;
+    rc.dirty = 0;
+    if (!m1_card_mounted()) {
+        rc.loaded = 0;
+        return;
+    }
+    if (!rc_card_matches()) {
+        /* A different card (or external edit) is in the slot: never overwrite it with the old card's list. */
+        rc_load();
+        return;
+    }
+    rc_save();
+}
+
+/* The track the player is on: its album to the front of the list. 1 when the list changed (and was written or queued). */
 int recent_note(void *t) {
     const char *album;
     unsigned key, i, at;
@@ -223,6 +289,7 @@ int recent_note(void *t) {
     pc_note(
         t); /* Podcasts: the place, the played mark, the speed (patch/pcmodel.c); every page that sees the playing track on a timer calls this */
     scrobble_note(t); /* the seconds heard, a listen to the scrobble log (patch/scrobble.c) */
+    rc_flush_dirty(0);
     if (!t) return 0;
     if (pc_spoken_path(cc_str(t, REC_PATH))) return 0; /* an episode or a book part is not an album of the shelf */
     if (rc_is_stream(cc_str(t, REC_PATH)))
@@ -231,8 +298,14 @@ int recent_note(void *t) {
     if (!*album) return 0; /* an untagged album is not recorded */
     key = rc_id(album);
     if (rc.loaded && rc.n && rc.ent[0].key == key) return 0; /* the common case: nothing changed, nothing read */
-    if (!m1_card_mounted()) return 0; /* the list lives on the card: no card, nothing recorded */
-    rc_load(); /* a change is rare: start from what the card in the slot holds now, never from a list kept from another card */
+    if (!m1_card_mounted()) {
+        rc.dirty = 0;
+        return 0; /* the list lives on the card: no card, nothing recorded */
+    }
+    if (!rc.dirty || !rc_card_matches()) {
+        rc.dirty = 0;
+        rc_load(); /* a change is rare: start from what the card in the slot holds now, never from a list kept from another card */
+    }
     if (rc.n && rc.ent[0].key == key) return 0;
     for (at = 0; at < rc.n && rc.ent[at].key != key; ++at) {
     }
@@ -255,7 +328,13 @@ int recent_note(void *t) {
         memcpy(&rc.ent[i], &rc.ent[i - 1],
                sizeof e); /* (an explicit call: the payload links no compiler-made memcpy) */
     memcpy(&rc.ent[0], &e, sizeof e);
-    rc_save(); /* a failed write loses nothing but this entry: the list in RAM is current until the next read */
+    if (rc_ui_busy()) {
+        if (!rc.dirty) rc.dirty_ms = time_now_ms();
+        rc.dirty = 1;
+    } else {
+        rc.dirty = 0;
+        rc_save(); /* a failed write loses nothing but this entry: the list in RAM is current until the next read */
+    }
     return 1;
 }
 
@@ -474,7 +553,14 @@ int recent_rekey(void *albums, unsigned *rows) {
     unsigned i, changed = 0;
     int n = 0;
     if (!albums) return 0;
-    if (!rc.loaded) rc_load();
+    if (!m1_card_mounted()) {
+        rc.dirty = 0, rc.loaded = 0, rc.n = 0;
+        return 0;
+    }
+    if (!rc.loaded || !rc_card_matches()) {
+        rc.dirty = 0;
+        rc_load();
+    }
     for (i = 0; i < rc.n; ++i) {
         ent_t *e = &rc.ent[i];
         int at = rc_find(albums, e, 0);
@@ -487,7 +573,8 @@ int recent_rekey(void *albums, unsigned *rows) {
         rc_copy(e->artist, sizeof e->artist, cc_str(row, REC_ARTIST));
         changed = 1;
     }
-    if (changed) {
+    if (changed || rc.dirty) {
+        rc.dirty = 0;
         rc_save();
         recent_refresh();
     }
@@ -496,6 +583,7 @@ int recent_rekey(void *albums, unsigned *rows) {
 
 /* The window's events */
 static void rc_stop(void) {
+    rc_flush_dirty(1);
     rc_unarm();
     grid_free(&rc.g);
     memset(&rc, 0, sizeof rc);
@@ -511,6 +599,7 @@ static int rc_on_background(void *ctx, void *e) {
     (void)e;
     if (!rc.win || ctx != rc.win) return RET_OK;
     rc.fg = 0;
+    rc_flush_dirty(1);
     rc_unarm();
     return RET_OK;
 }
@@ -520,6 +609,7 @@ static int rc_on_foreground(void *ctx, void *e) {
     (void)e;
     if (!rc.win || ctx != rc.win) return RET_OK;
     rc.fg = 1;
+    rc_flush_dirty(1);
     rc_load();
     rc.on = recent_setting();
     rc_apply();

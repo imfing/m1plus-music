@@ -176,6 +176,199 @@ def coast_tests(ctx):
            f'dm_tick defers while lvh_busy() is true ({m.calls[:4]})')
     m.settle()
     expect(m.call(PSYMS['lvh_busy'], count=10000) == 0, 'lvh_busy returns to 0 once coast settles')
+    # Playback card writers (recent_note, qhist, scrobble, listens) defer fsync while Home is busy, then flush once settled
+    mb = shown(idle=True, pins=8, files={'/mnt/data/m1plus/scrobbling': b'1\n'})
+    mb.handlers.pop(PSYMS['recent_note'], None)
+    mb.wall = 1800000000
+    tr = mb.record(album='BusyAlbum', artist='BusyArtist', path='/mnt/mmc/Music/busy.flac', title='BusyTrack', name='busy.flac')
+    mb.setword(tr + O['REC_TRACK'], 1)
+    mb.play([tr], 0); mb.status = 2; mb.pt = (0, 100, 1)
+    # Advance to 49 s while at rest so crossing 50 % + pause happens during a single short gesture (< 5 s defer cap)
+    mb.call(PSYMS['scrobble_note'], a0=tr, count=4000000)
+    for sec in range(1, 50):
+        mb.us += 1000000; mb.wall += 1; mb.pt = (sec, 100, 1)
+        mb.call(PSYMS['scrobble_note'], a0=tr, count=4000000)
+    # Start a flick so Home is coasting (lvh_busy() == 1)
+    mb.point('down', 160, 300); mb.tick(2); mb.point('move', 160, 180); mb.tick(2); mb.point('up', 160, 180); mb.tick(2)
+    expect(mb.call(PSYMS['lvh_busy'], count=10000) == 1, 'Home is coasting before deferred playback notes')
+    busy_fsyncs = []
+    mb.us += 1000000; mb.wall += 1; mb.pt = (50, 100, 1)
+    mb.call(PSYMS['recent_note'], a0=tr, count=4000000)
+    busy_fsyncs += [c for c in mb.calls if c[0] == 'fsync']
+    mb.status = 3; mb.us += 1000000; mb.wall += 1
+    mb.call(PSYMS['recent_note'], a0=tr, count=4000000)
+    busy_fsyncs += [c for c in mb.calls if c[0] == 'fsync']
+    expect(not busy_fsyncs and '/mnt/mmc/.scrobbler.log' not in mb.fs and b'BusyAlbum' not in mb.fs.get('/mnt/mmc/.m1plus/recently-played', b''),
+           f'recent/qhist/scrobble/listens defer fsync while Home is coasting ({busy_fsyncs})')
+    mb.settle()
+    expect(mb.call(PSYMS['lvh_busy'], count=10000) == 0, 'Home settles before flushing deferred playback notes')
+    mb.us += 1000000; mb.wall += 1; mb.call(PSYMS['recent_note'], a0=tr, count=4000000)
+    expect(b'BusyAlbum' in mb.fs.get('/mnt/mmc/.m1plus/recently-played', b'')
+           and '/mnt/mmc/.m1plus/queue-history' in mb.fs
+           and '/mnt/mmc/.scrobbler.log' in mb.fs
+           and any(k.startswith('/mnt/mmc/.m1plus/listens/') for k in mb.fs),
+           f'all deferred playback records flush cleanly to the card once Home settles ({sorted(mb.fs)})')
+    # Card swap during deferred recent_note must never overwrite the new card's recently-played list
+    mb2 = shown(idle=True, pins=8)
+    mb2.handlers.pop(PSYMS['recent_note'], None)
+    mb2.wall = 1800000000
+    tr_old = mb2.record(album='OldCardAlbum', artist='OldArt', path='/mnt/mmc/Music/old.flac', title='OldT', name='old.flac')
+    mb2.play([tr_old], 0); mb2.status = 2; mb2.pt = (0, 100, 1)
+    mb2.point('down', 160, 300); mb2.tick(2); mb2.point('move', 160, 180); mb2.tick(2); mb2.point('up', 160, 180); mb2.tick(2)
+    mb2.call(PSYMS['recent_note'], a0=tr_old, count=4000000)
+    other_card = RP.dump([(RP.identity('OtherCardAlbum'), album_key('OtherArt', 'OtherCardAlbum'), 1, 'OtherCardAlbum', 'OtherArt', '/mnt/mmc/other.flac')])
+    mb2.fs['/mnt/mmc/.m1plus/recently-played'] = other_card
+    mb2.settle()
+    mb2.us += 1000000; mb2.wall += 1; mb2.call(PSYMS['recent_note'], a0=0, count=4000000)
+    expect(mb2.fs['/mnt/mmc/.m1plus/recently-played'] == other_card,
+           'swapping cards while a recent_note write is deferred never clobbers the new card')
+    # recent_rekey() during a deferred write + card swap must also check card identity before saving
+    mb2b = shown(idle=True, pins=8)
+    mb2b.handlers.pop(PSYMS['recent_note'], None)
+    mb2b.wall = 1800000000
+    tr_rk = mb2b.record(album='OldRekeyAlbum', artist='OldArt', path='/mnt/mmc/Music/oldrk.flac', title='OldT', name='oldrk.flac')
+    mb2b.play([tr_rk], 0); mb2b.status = 2; mb2b.pt = (0, 100, 1)
+    mb2b.point('down', 160, 300); mb2b.tick(2); mb2b.point('move', 160, 180); mb2b.tick(2); mb2b.point('up', 160, 180); mb2b.tick(2)
+    mb2b.call(PSYMS['recent_note'], a0=tr_rk, count=4000000)
+    mb2b.fs['/mnt/mmc/.m1plus/recently-played'] = other_card
+    deq = mb2b.new_deque([mb2b.record(album='OtherCardAlbum', artist='OtherArt', path='/mnt/mmc/other.flac', rid=1)])
+    mb2b.call(PSYMS['recent_rekey'], a0=deq, a1=0, count=4000000)
+    expect(b'OldRekeyAlbum' not in mb2b.fs['/mnt/mmc/.m1plus/recently-played'] and b'OtherCardAlbum' in mb2b.fs['/mnt/mmc/.m1plus/recently-played'],
+           'recent_rekey after a card swap during deferred recent_note preserves the new card')
+    # Crossing threshold while UI is busy then stopping/clearing queue (scrobble_note(NULL)) still flushes all 3 logs once idle
+    mb2c = shown(idle=True, pins=8, files={'/mnt/data/m1plus/scrobbling': b'1\n'})
+    mb2c.handlers.pop(PSYMS['recent_note'], None)
+    mb2c.wall = 1800000000
+    tr_null = mb2c.record(album='StopAlbum', artist='StopArt', path='/mnt/mmc/Music/stop.flac', title='StopTrack', name='stop.flac')
+    mb2c.setword(tr_null + O['REC_TRACK'], 1)
+    mb2c.play([tr_null], 0); mb2c.status = 2; mb2c.pt = (0, 100, 1)
+    mb2c.call(PSYMS['scrobble_note'], a0=tr_null, count=4000000)
+    for sec in range(1, 50):
+        mb2c.us += 1000000; mb2c.wall += 1; mb2c.pt = (sec, 100, 1)
+        mb2c.call(PSYMS['scrobble_note'], a0=tr_null, count=4000000)
+    mb2c.fs.pop('/mnt/mmc/.m1plus/queue-history', None)
+    mb2c.point('down', 160, 300); mb2c.tick(2); mb2c.point('move', 160, 180); mb2c.tick(2); mb2c.point('up', 160, 180); mb2c.tick(2)
+    mb2c.us += 1000000; mb2c.wall += 1; mb2c.pt = (50, 100, 1)
+    mb2c.call(PSYMS['scrobble_note'], a0=tr_null, count=4000000)
+    mb2c.status = 1; mb2c.us += 1000000; mb2c.wall += 1
+    mb2c.call(PSYMS['scrobble_note'], a0=0, count=4000000)
+    expect('/mnt/mmc/.scrobbler.log' not in mb2c.fs, 'threshold crossed + stopped while busy defers scrobble until idle')
+    mb2c.settle()
+    mb2c.us += 1000000; mb2c.wall += 1; mb2c.call(PSYMS['scrobble_note'], a0=0, count=4000000)
+    expect('/mnt/mmc/.scrobbler.log' in mb2c.fs and any(k.startswith('/mnt/mmc/.m1plus/listens/') for k in mb2c.fs),
+           f'scrobble_note(NULL) flushes deferred scrobble and listen records once UI settles ({sorted(mb2c.fs)})')
+    # Skipping two 3 s tracks back-to-back within one 5 s busy window defers fsync and preserves both in Queue History
+    mb3 = shown(idle=True, pins=8)
+    mb3.handlers.pop(PSYMS['recent_note'], None)
+    mb3.wall = 1800000000
+    t1 = mb3.record(album='SkipA', artist='Art', path='/mnt/mmc/Music/s1.flac', title='Skip1', name='s1.flac')
+    t2 = mb3.record(album='SkipB', artist='Art', path='/mnt/mmc/Music/s2.flac', title='Skip2', name='s2.flac')
+    t3 = mb3.record(album='SkipC', artist='Art', path='/mnt/mmc/Music/s3.flac', title='Skip3', name='s3.flac')
+    mb3.play([t1, t2, t3], 0); mb3.status = 2
+    # Reach 2 s of t1 at rest so crossing 3 s on t1 + full 3 s on t2 both fit inside the 5 s deferral cap
+    mb3.pt = (0, 100, 1); mb3.call(PSYMS['scrobble_note'], a0=t1, count=4000000)
+    for s in (1, 2):
+        mb3.pt = (s, 100, 1); mb3.us += 1000000; mb3.wall += 1
+        mb3.call(PSYMS['scrobble_note'], a0=t1, count=4000000)
+    mb3.point('down', 160, 300); mb3.tick(2); mb3.point('move', 160, 180); mb3.tick(2); mb3.point('up', 160, 180); mb3.tick(2)
+    qh_fsyncs = []
+    mb3.pt = (3, 100, 1); mb3.us += 1000000; mb3.wall += 1
+    mb3.call(PSYMS['scrobble_note'], a0=t1, count=4000000)
+    qh_fsyncs += [c for c in mb3.calls if c[0] == 'fsync']
+    mb3.pt = (0, 100, 1); mb3.us += 600000; mb3.wall += 1
+    mb3.call(PSYMS['scrobble_note'], a0=t2, count=4000000)
+    qh_fsyncs += [c for c in mb3.calls if c[0] == 'fsync']
+    for s in (1, 2, 3):
+        mb3.pt = (s, 100, 1); mb3.us += 1000000; mb3.wall += 1
+        mb3.call(PSYMS['scrobble_note'], a0=t2, count=4000000)
+        qh_fsyncs += [c for c in mb3.calls if c[0] == 'fsync']
+    mb3.pt = (0, 100, 1); mb3.us += 200000; mb3.wall += 1
+    mb3.call(PSYMS['scrobble_note'], a0=t3, count=4000000)
+    qh_fsyncs += [c for c in mb3.calls if c[0] == 'fsync']
+    expect(not qh_fsyncs and '/mnt/mmc/.m1plus/queue-history' not in mb3.fs,
+           f'consecutive 3 s skips defer Queue History fsync while coasting ({qh_fsyncs})')
+    mb3.settle()
+    mb3.us += 1000000; mb3.wall += 1; mb3.call(PSYMS['scrobble_note'], a0=t3, count=4000000)
+    qh_text = mb3.fs.get('/mnt/mmc/.m1plus/queue-history', b'')
+    expect(b'Skip1' in qh_text and b'Skip2' in qh_text,
+           f'consecutive 3 s skips during active UI coast preserve both Queue History entries ({qh_text!r})')
+    # Deferred qhd entries are dropped on card unmount/swap so old card plays never append to the new card
+    mb4 = shown(idle=True, pins=8)
+    mb4.handlers.pop(PSYMS['recent_note'], None)
+    mb4.wall = 1800000000
+    s1 = mb4.record(album='CardA', artist='Art', path='/mnt/mmc/Music/a.flac', title='FromCardA', name='a.flac')
+    s2 = mb4.record(album='CardA2', artist='Art', path='/mnt/mmc/Music/b.flac', title='NextA', name='b.flac')
+    mb4.play([s1, s2], 0); mb4.status = 2
+    mb4.pt = (0, 100, 1); mb4.call(PSYMS['scrobble_note'], a0=s1, count=4000000)
+    for s in (1, 2):
+        mb4.pt = (s, 100, 1); mb4.us += 1000000; mb4.wall += 1
+        mb4.call(PSYMS['scrobble_note'], a0=s1, count=4000000)
+    mb4.point('down', 160, 300); mb4.tick(2); mb4.point('move', 160, 180); mb4.tick(2); mb4.point('up', 160, 180); mb4.tick(2)
+    mb4.pt = (3, 100, 1); mb4.us += 1000000; mb4.wall += 1
+    mb4.call(PSYMS['scrobble_note'], a0=s1, count=4000000)
+    mb4.pt = (0, 100, 1); mb4.us += 600000; mb4.wall += 1
+    mb4.call(PSYMS['scrobble_note'], a0=s2, count=4000000)
+    mb4.card_mounted = False; mb4.us += 1000000; mb4.wall += 1
+    mb4.call(PSYMS['scrobble_note'], a0=0, count=4000000)
+    mb4.card_mounted = True; mb4.fs['/mnt/mmc/.m1plus/queue-history'] = b'M1H1\n'
+    mb4.settle(); mb4.us += 1000000; mb4.wall += 1
+    mb4.call(PSYMS['scrobble_note'], a0=0, count=4000000)
+    expect(mb4.fs['/mnt/mmc/.m1plus/queue-history'] == b'M1H1\n',
+           'unmounting/swapping cards drops deferred qhd entries instead of writing them to the new card')
+    # Holding the screen past the 5 s deferral cap must force-flush pending records instead of restarting a new 5 s window
+    mb5 = shown(idle=True, pins=8, files={'/mnt/data/m1plus/scrobbling': b'1\n'})
+    mb5.handlers.pop(PSYMS['recent_note'], None)
+    mb5.wall = 1800000000
+    tr_cap = mb5.record(album='CapAlbum', artist='CapArt', path='/mnt/mmc/Music/cap.flac', title='CapTrack', name='cap.flac')
+    mb5.setword(tr_cap + O['REC_TRACK'], 1)
+    mb5.play([tr_cap], 0); mb5.status = 2; mb5.pt = (0, 100, 1)
+    mb5.call(PSYMS['scrobble_note'], a0=tr_cap, count=4000000)
+    for sec in range(1, 50):
+        mb5.us += 1000000; mb5.wall += 1; mb5.pt = (sec, 100, 1)
+        mb5.call(PSYMS['scrobble_note'], a0=tr_cap, count=4000000)
+    mb5.point('down', 160, 300); mb5.tick(2)
+    expect(mb5.call(PSYMS['lvh_busy'], count=10000) == 1, 'finger held down keeps lvh_busy active')
+    mb5.pt = (50, 100, 1); mb5.us += 1000000; mb5.wall += 1
+    mb5.call(PSYMS['scrobble_note'], a0=tr_cap, count=4000000)
+    expect('/mnt/mmc/.scrobbler.log' not in mb5.fs, 'initially deferred while finger is held')
+    for sec in range(51, 57):
+        mb5.pt = (sec, 100, 1); mb5.us += 1000000; mb5.wall += 1
+        mb5.call(PSYMS['scrobble_note'], a0=tr_cap, count=4000000)
+    expect('/mnt/mmc/.scrobbler.log' in mb5.fs and any(k.startswith('/mnt/mmc/.m1plus/listens/') for k in mb5.fs),
+           '5 s deferral cap force-flushes scrobble and listen even while finger remains held')
+    mb5.point('up', 160, 300); mb5.settle()
+    # After releasing and settling, a subsequent gesture gets a fresh deferral window
+    tr_cap2 = mb5.record(album='CapAlbum2', artist='CapArt', path='/mnt/mmc/Music/cap2.flac', title='CapTrack2', name='cap2.flac')
+    mb5.play([tr_cap2], 0); mb5.pt = (0, 100, 1); mb5.us += 1000000; mb5.wall += 1
+    mb5.call(PSYMS['scrobble_note'], a0=tr_cap2, count=4000000)
+    for sec in (1, 2):
+        mb5.pt = (sec, 100, 1); mb5.us += 1000000; mb5.wall += 1
+        mb5.call(PSYMS['scrobble_note'], a0=tr_cap2, count=4000000)
+    mb5.point('down', 160, 300); mb5.tick(2)
+    mb5.pt = (3, 100, 1); mb5.us += 1000000; mb5.wall += 1
+    mb5.call(PSYMS['scrobble_note'], a0=tr_cap2, count=4000000)
+    expect(not any(c[0] == 'fsync' for c in mb5.calls), 'subsequent gesture after settling still defers fsync')
+    mb5.point('up', 160, 300); mb5.settle()
+    # Seeking back to 0 on the same track after crossing threshold while busy parks the completed listen before restarting
+    mb6 = shown(idle=True, pins=8, files={'/mnt/data/m1plus/scrobbling': b'1\n'})
+    mb6.handlers.pop(PSYMS['recent_note'], None)
+    mb6.wall = 1800000000
+    tr_rep = mb6.record(album='RepAlbum', artist='RepArt', path='/mnt/mmc/Music/rep.flac', title='RepTrack', name='rep.flac')
+    mb6.setword(tr_rep + O['REC_TRACK'], 1)
+    mb6.play([tr_rep], 0); mb6.status = 2; mb6.pt = (0, 100, 1)
+    mb6.call(PSYMS['scrobble_note'], a0=tr_rep, count=4000000)
+    for sec in range(1, 50):
+        mb6.us += 1000000; mb6.wall += 1; mb6.pt = (sec, 100, 1)
+        mb6.call(PSYMS['scrobble_note'], a0=tr_rep, count=4000000)
+    mb6.point('down', 160, 300); mb6.tick(2)
+    mb6.pt = (50, 100, 1); mb6.us += 1000000; mb6.wall += 1
+    mb6.call(PSYMS['scrobble_note'], a0=tr_rep, count=4000000)
+    mb6.pt = (0, 100, 1); mb6.us += 1000000; mb6.wall += 1
+    mb6.call(PSYMS['scrobble_note'], a0=tr_rep, count=4000000)
+    mb6.point('up', 160, 300); mb6.settle()
+    mb6.us += 1000000; mb6.wall += 1; mb6.call(PSYMS['scrobble_note'], a0=tr_rep, count=4000000)
+    expect('/mnt/mmc/.scrobbler.log' in mb6.fs and any(k.startswith('/mnt/mmc/.m1plus/listens/') for k in mb6.fs),
+           'restarting the same track from 0 while busy parks and flushes the deferred listen')
 
 
 def bar_tests(ctx):
@@ -217,7 +410,18 @@ def bar_tests(ctx):
     m.reports(0); m.modules()
     first = bar_strip(m)
     m.tick(90, us=16667); expect(bar_strip(m) == first, 'long mini bar title rests before rolling')
-    m.tick(120, us=16667); expect(bar_strip(m) != first, 'long mini bar title rolls smoothly while playing')
+    m.watch[PSYMS['lvu_blur_2x']] = 'lvu_blur_2x'
+    roll_areas = []; roll_blurs = 0
+    for _ in range(120):
+        m.tick(1, us=16667)
+        roll_areas.extend(a for a in m.areas if a is not None)
+        roll_blurs += sum(1 for c in m.calls if c[0] == 'lvu_blur_2x')
+    expect(bar_strip(m) != first, 'long mini bar title rolls smoothly while playing')
+    expect(roll_areas and all(a[2] <= 140 and a[1] >= O['MB_Y'] for a in roll_areas) and roll_blurs == 0,
+           f'stationary mini bar marquee blits cached glass with narrow text dirty rects and zero blur ({roll_areas[:3]}, blurs={roll_blurs})')
+    # Scrolling Home invalidates the cache and uses the 2x2 downsampled blur
+    seen = m.contact([150] * 3, [291, 270, 240]); m.settle()
+    expect(any(c[0] == 'lvu_blur_2x' for c in seen), 'scrolling Home runs 2x2 downsampled mini bar blur')
     for _ in range(40): m.tick(50, us=60000)   # finish 2 rounds (~30 s) and settle back at off=0
     done = bar_strip(m)
     m.tick(240, us=16667); expect(bar_strip(m) == done, 'long mini bar title stops rolling after 2 rounds')

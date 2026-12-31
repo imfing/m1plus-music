@@ -134,6 +134,7 @@ int lvu_moving(void);
 const lvu_stats *lvu_stats_of(int set);
 void lvu_heap(unsigned *used, unsigned *peak);
 void lvu_glyph_clear(void); /* empty the cached glyph masks (e.g. after a coverage gamma switch) */
+void lvu_cache_drop(void); /* free the persistent glyph cache when the last LVGL window closes */
 void lvu_relight(int light, int tinted, int accent_id,
                  unsigned accent); /* live theme/palette update without tearing down the active view */
 void lvu_bold_font(int (*glyph)(unsigned ch, unsigned size, lvu_glyph *g));

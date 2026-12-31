@@ -204,8 +204,21 @@ def compact_tests(ctx):
     expect(len(lines(m)) == MAX and data(m) == QM.compact(before) and lines(m)[-1].split('\t')[2] == 'Next' and lines(m)[0].split('\t')[2] == f'Title {COMPACT - MAX + 1}',
            f'the {COMPACT + 1}st entry: the file is rewritten with the newest {MAX}, the oldest first, the lines as they were ({len(lines(m))} lines, first {lines(m)[0][:30]!r})')
     expect(('rename', FILE + '.tmp', FILE) in m.calls or any(c[0] == 'rename' and c[2] == FILE for c in m.calls), 'rewritten atomically (a temporary file renamed over it)')
-    r3 = song(m, path='/mnt/mmc/Music/c.flac', title='Third'); heard(m, r3, 200, 5)
-    expect(len(lines(m)) == MAX + 1, 'after the rewrite: appended again')
+    expect(add(m, 0x111, 0, 'Third', 'Miles Davis', 'Kind of Blue', '/mnt/mmc/Music/c.flac') == 0
+           and len(lines(m)) == MAX + 1 and m.calls.count(('read', FILE)) == 1,
+           f'after the rewrite: appended with only the 1-byte tail check, no full-file scan ({[c for c in m.calls if c[0] == "read"]})')
+    expect(add(m, 0x222, 0, 'Fourth', 'Miles Davis', 'Kind of Blue', '/mnt/mmc/Music/d.flac') == 0
+           and len(lines(m)) == MAX + 2 and m.calls.count(('read', FILE)) == 1,
+           'subsequent appends use the in-memory line counter without re-reading the file')
+    # Same-size externally truncated file (missing trailing newline) still gets \x18\n before the new entry
+    same_len = len(m.fs[FILE])
+    prefix = b'M1H1\n0000000a\t0\tCut\tArt\tAlb\t'
+    cut = prefix + b'x' * (same_len - len(prefix))
+    assert len(cut) == same_len and not cut.endswith(b'\n')
+    m.fs[FILE] = cut
+    expect(add(m, 0x123, 0, 'AfterCut', 'Art', 'Alb', '/mnt/mmc/Music/after.flac') == 0, 'append after same-size cut file succeeds')
+    expect(data(m).endswith(b'\x18\n00000123\t0\tAfterCut\tArt\tAlb\t/mnt/mmc/Music/after.flac\n') and load(m)[1][0][3] == 'AfterCut',
+           'same-size truncated history file closes the cut line cleanly without corrupting the new entry')
     # duplicates dropped, newest kept
     m = machine(); paths = [f'/mnt/mmc/Music/dup{i}.flac' for i in range(7)]; m.fs[FILE] = seed(COMPACT, paths); m.dirs.add('/mnt/mmc/.m1plus')
     r = song(m); heard(m, r)

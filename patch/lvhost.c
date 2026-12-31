@@ -26,6 +26,8 @@
 #define LVH_REST_AFTER 30 /* ticks */
 #define LVH_DARK_IDLE_MS 4000u /* screen off, idle (not playing, no A-B Repeat): wake runs lvh_on_wake */
 #define LVH_PICS 128
+#define LVH_PIC_NAME 48
+#define LVH_PIC_KEEP 96 /* trim oldest cached UI icons between pages above this count */
 #define LVH_LOG_FRAMES 60 /* fewer new ones are not worth a block of Home's log */
 #define LVH_UNDER 8 /* the pages that can wait under the one in front */
 #define LVH_LSTACK 3 /* parent snapshots kept for interactive internal left-edge swipe back */
@@ -72,8 +74,7 @@ static struct {
     const lvh_page *page;
     void *win, *view, *bitmap;
     unsigned timer, period, opened, open_us;
-    int quiet, down, away, dark, covered, npics;
-    lvu_pic pic[LVH_PICS];
+    int quiet, down, away, dark, covered;
     int panel, contact, x, y, pressed, seen, drop; /* the descriptor + 1; LVH_UP ..; frame; skipping SYN_DROPPED tail */
     unsigned contacts, others; /* since the page opened; those that began on the status bar */
     unsigned skew; /* ms: CLOCK_MONOTONIC less time_now_ms, which counts from the UI's start */
@@ -159,6 +160,44 @@ static struct {
         lvu_morph from;
     } morph_req;
 } lvhs __attribute__((section(".scratch")));
+
+/* UI icon cache persisted across LVGL window stack switches; flushed on theme/language change or full exit. */
+static struct {
+    unsigned look;
+    int n, have_look;
+    struct {
+        char name[LVH_PIC_NAME];
+        unsigned turn;
+        lvu_pic pic;
+    } ent[LVH_PICS];
+} lvh_pics __attribute__((section(".scratch")));
+
+static void lvh_pics_clear(void) {
+    int i;
+    for (i = 0; i < lvh_pics.n; ++i) free((void *)lvh_pics.ent[i].pic.px);
+    lvh_pics.n = 0;
+}
+
+static void lvh_pics_trim(void) {
+    int i, w = 0;
+    unsigned keep;
+    if (lvh_pics.n <= LVH_PIC_KEEP) return;
+    keep = (unsigned)lvhs.turn > 1u ? (unsigned)lvhs.turn - 1u : 0u;
+    for (i = 0; i < lvh_pics.n; ++i) {
+        if (lvh_pics.ent[i].turn >= keep)
+            lvh_pics.ent[w++] = lvh_pics.ent[i];
+        else
+            free((void *)lvh_pics.ent[i].pic.px);
+    }
+    lvh_pics.n = w;
+    if (lvh_pics.n > LVH_PIC_KEEP) lvh_pics_clear();
+}
+
+static void lvh_caches_drop(void) {
+    lvh_pics_clear();
+    lvh_pics.have_look = 0;
+    lvu_cache_drop();
+}
 
 static void lvh_slide(int on, int from);
 static int lvh_can_pull(void);
@@ -284,11 +323,18 @@ static const lvu_pic *lvh_pic(const char *name) {
     unsigned bitmap[32]; /* bitmap_t is 0x48 bytes */
     unsigned w, h, x, y, line, format, *px = (unsigned *)0;
     const unsigned char *data, *p, *o;
-    lvu_pic *out = &lvh.pic[lvh.npics];
+    const char *raw = name;
+    lvu_pic *out;
     void *made = (void *)0, *bmp = bitmap;
-    int dark = *name == '!', glyph = *name == '%', premul;
+    int dark = *name == '!', glyph = *name == '%', premul, i;
+    for (i = 0; i < lvh_pics.n; ++i)
+        if (!strcmp(lvh_pics.ent[i].name, raw)) {
+            lvh_pics.ent[i].turn = (unsigned)lvhs.turn;
+            return &lvh_pics.ent[i].pic;
+        }
     if (dark || glyph) ++name;
-    if (lvh.npics == LVH_PICS) return (const lvu_pic *)0;
+    if (lvh_pics.n == LVH_PICS || strlen(raw) >= LVH_PIC_NAME) return (const lvu_pic *)0;
+    out = &lvh_pics.ent[lvh_pics.n].pic;
     memset(bitmap, 0, sizeof bitmap);
     if (*name == '@') { /* one the stock side draws */
         made = bmp = lvh_made(name + 1);
@@ -355,8 +401,10 @@ static const lvu_pic *lvh_pic(const char *name) {
     }
     if (made) bitmap_destroy(made);
     if (!px) return (const lvu_pic *)0;
+    snprintf(lvh_pics.ent[lvh_pics.n].name, LVH_PIC_NAME, "%s", raw);
+    lvh_pics.ent[lvh_pics.n].turn = (unsigned)lvhs.turn;
     out->w = (int)w, out->h = (int)h, out->px = px;
-    ++lvh.npics;
+    ++lvh_pics.n;
     return out;
 }
 
@@ -1466,6 +1514,12 @@ static int lvh_draw(void) {
         }
     }
     lvh.look = lvh_look();
+    if (!lvh_pics.have_look || lvh_pics.look != lvh.look) {
+        lvh_pics_clear();
+        lvu_glyph_clear();
+        lvh_pics.look = lvh.look;
+        lvh_pics.have_look = 1;
+    }
     lvh.bar_rgb = lvh_bar_eff(lvh.said);
     r = p.fb ? lvu_open(&p) : -1;
     if (!r) lvu_bold_font(lvh_bold_glyph), lvh_toast_sync(), lvh_volhud_sync();
@@ -1477,13 +1531,11 @@ static int lvh_draw(void) {
 /* Release only the view when lending LVGL to the page underneath for a frame.
  * The foreground timer stays live and the panel keeps queuing input. */
 static void lvh_drop_view(void) {
-    int i;
     lvh_async(0);
     lvh_lstack_clear();
     lvu_close();
     lvkb_release();
-    for (i = 0; i < lvh.npics; ++i) free((void *)lvh.pic[i].px);
-    lvh.npics = 0;
+    lvh_pics_trim();
 }
 
 static void lvh_undraw(void) {
@@ -1612,12 +1664,13 @@ static void lvh_wake(void *ghost, int at, int from_overlay, int from_sheet, int 
 }
 
 void lvh_relight(void) {
-    int i;
     if (!lvh.win || lvh.asleep) return;
     lvh_lstack_clear();
-    for (i = 0; i < lvh.npics; ++i) free((void *)lvh.pic[i].px);
-    lvh.npics = 0;
+    lvh_pics_clear();
+    lvu_glyph_clear();
     lvh.look = lvh_look();
+    lvh_pics.look = lvh.look;
+    lvh_pics.have_look = 1;
     lvu_relight(pal_light(), pal_tinted(), pal_accent(), pal_accent() ? lvh_rgb(pal_fill()) & 0xffffff : 0);
     widget_invalidate_force(lvh.view, (void *)0);
 }
@@ -2004,6 +2057,7 @@ static void lvh_free(void **frame, int keep_bar) {
     lvh_fade_end();
     if (lvh.win && !keep_bar) lvh_bar_off();
     lvh_undraw();
+    if (!lvhs.n) lvh_caches_drop();
     if (lvh.bar_bmp) bitmap_destroy(lvh.bar_bmp);
     if (frame)
         *frame = lvh.bitmap;

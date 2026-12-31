@@ -244,6 +244,18 @@ int m1_card_mounted(void) {
              a[9] == b[9]); /* f_type, f_fsid (MIPS o32 statfs words 0, 8, 9): the same, nothing mounted */
 }
 
+int m1_card_id(unsigned out[3]) {
+    unsigned a[32], b[32];
+    memset(a, 0, sizeof a);
+    memset(b, 0, sizeof b);
+    if (statfs(SHOT_CARD, a) || statfs(SHOT_PARENT, b) || (a[0] == b[0] && a[8] == b[8] && a[9] == b[9])) {
+        out[0] = out[1] = out[2] = 0;
+        return 0;
+    }
+    out[0] = a[2], out[1] = a[8], out[2] = a[9];
+    return 1;
+}
+
 int m1_write_all(int fd, const void *data, unsigned n) {
     unsigned at = 0;
     while (at < n) {
@@ -934,4 +946,28 @@ void *m1_asset_rgba(void *win, const char *name, unsigned w, unsigned h, int pm)
     widget_unload_image(win, bitmap);
     if (!ok && bmp) bitmap_destroy(bmp), bmp = (void *)0;
     return bmp;
+}
+
+#define LIB_DB_PATH "/mnt/data/database.db"
+
+int lib_db_sig(unsigned sig[LIB_DB_SIG]) {
+    static const char *const path[3] = {LIB_DB_PATH, LIB_DB_PATH "-wal", LIB_DB_PATH "-journal"};
+    unsigned st[40];
+    int i;
+    for (i = 0; i < 3; ++i) {
+        memset(st, 0, sizeof st);
+        if (__xstat(3, path[i], st) != 0)
+            sig[3 * i] = sig[3 * i + 1] = sig[3 * i + 2] = 0xffffffffu;
+        else
+            sig[3 * i] = st[0x40 / 4], sig[3 * i + 1] = st[0x44 / 4], sig[3 * i + 2] = st[0x30 / 4];
+        if (i == 0 && sig[0] == 0xffffffffu) return 0;
+    }
+    return 1;
+}
+
+int lib_db_same(const unsigned a[LIB_DB_SIG], const unsigned b[LIB_DB_SIG]) {
+    int i;
+    for (i = 0; i < LIB_DB_SIG; ++i)
+        if (a[i] != b[i]) return 0;
+    return 1;
 }

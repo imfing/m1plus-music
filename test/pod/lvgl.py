@@ -934,6 +934,31 @@ def glyph_store_tests(ctx):
         note()
     cjk = {g: n for g, n in asked.items() if g[0] >= 0x4e00}
     expect(len(cjk) > 1100 and max(cjk.values()) == 1, f'each of {len(cjk)} characters is rasterized once while the list goes by (most: {max(cjk.values())})')
+    # Cross-page persistence: switching between LVGL pages keeps cached glyphs and UI icons until theme/language change or full exit
+    m = LVS()
+    for extra in ('pod_chev', 'pod_nav_more', 'pod_nav_more_down'):
+        with Image.open(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', extra + '.png')) as im:
+            m.images[extra] = (*im.size, im.convert('RGBA').tobytes())
+    m.settle(); m.tick(10)
+    m.glyphs = []; seen = []
+    m.above()
+    for _ in range(30): m.tick(); seen += m.calls
+    m.settle()
+    m.glyphs = []; seen = []
+    m.leave()
+    for _ in range(40): m.tick(); seen += m.calls
+    m.settle()
+    woke_icons = [c[1] for c in seen if c[0] == 'widget_load_image' and not str(c[1]).startswith('file://')]
+    expect(not m.glyphs and not woke_icons,
+           f'returning to a parked LVGL page reuses cached glyphs and UI icons (glyphs={len(m.glyphs)}, icons={woke_icons})')
+    # Live relight flushes both caches so icons and glyphs re-render for the new theme
+    m.glyphs = []; seen = []
+    m.call(PSYMS['lvh_relight'], count=BIG); m.tick(); seen += m.calls
+    relight_icons = [c[1] for c in seen if c[0] == 'widget_load_image' and not str(c[1]).startswith('file://')]
+    expect(bool(m.glyphs) and bool(relight_icons),
+           f'lvh_relight invalidates persistent glyph and icon caches (glyphs={len(m.glyphs)}, icons={len(relight_icons)})')
+    m.destroy()
+    expect(not m.owned and not m.bitmaps, f'closing the last LVGL window frees persistent caches ({list(m.owned.values())})')
 
 def album_tracks_tests(ctx):
     """The album page's tracks: discs, the length, a list read again (patch/lvalbum.c)."""
@@ -2734,6 +2759,56 @@ def artists_list_tests(ctx):
     expect(('window_open', 'm1plus_lvgl') in calls and m.call(PSYMS['se_eng_lo'], count=1000) == 0
            and m.call(PSYMS['se_eng_hi'], count=1000) == 5 and m.call(PSYMS['se_eng_chip_now'], count=1000) == 1,
            'Search Artists opens unified LVGL Search with Artists pre-selected')
+    # DB signature gating: returning to Albums, Artist Albums, or Artists with database.db unchanged skips SQLite queries
+    def bounce(mm):
+        seen = []
+        mm.top_main = 0x20001000
+        for _ in range(2): mm.tick()
+        mm.top_main = WIN
+        for _ in range(4): mm.tick(); seen += mm.calls
+        return seen
+    db = '/mnt/data/database.db'
+    m = LVA(6, files=LIST); m.db = {db: [100, 0, 4096]}; assert m.open() == 0; m.settle()
+    expect(('loadLocalClassList', O['CLASS_ALBUMS']) not in bounce(m), 'Albums return with unchanged DB skips loadLocalClassList')
+    m.showlist = m.showlist[:-1]; m.db[db][0] += 1
+    expect(('loadLocalClassList', O['CLASS_ALBUMS']) in bounce(m), 'Albums return after DB mtime bump reloads')
+    m = LVR(); m.db = {db: [100, 0, 4096]}; m.show(); m.settle()
+    expect(('loadLocalClassList', O['CLASS_ARTISTS']) not in bounce(m), 'Artists return with unchanged DB skips loadLocalClassList')
+    m.db[db][0] += 1
+    expect(('loadLocalClassList', O['CLASS_ARTISTS']) in bounce(m), 'Artists return after DB mtime bump reloads')
+    m = LVR(); m.db = {db: [100, 0, 4096]}; m.artist('A00'); m.settle()
+    seen = bounce(m)
+    expect(not any(c[0] in ('loadAlbumList', 'loadLocalClassList') for c in seen),
+           f'Artist Albums return with unchanged DB skips SQLite queries ({[c[0] for c in seen]})')
+    m.db[db][0] += 1
+    expect(any(c[0] == 'loadAlbumList' for c in bounce(m)), 'Artist Albums return after DB mtime bump reloads')
+    # Failed/empty initial DB read must not cache db_ok, so returning retries even with identical DB stat
+    m = LVA(0, files=LIST); m.db = {db: [100, 0, 4096]}; assert m.open() == 0; m.settle()
+    m.showlist = [m.record(album='Recovered', artist='Art', path='/mnt/mmc/m/r.flac', rid=1)]
+    expect(('loadLocalClassList', O['CLASS_ALBUMS']) in bounce(m),
+           'Albums retries loadLocalClassList on return after an empty/failed initial read')
+    m = LVR(); saved_artists = list(m.class_lists[O['CLASS_ARTISTS']]); m.class_lists[O['CLASS_ARTISTS']] = []
+    m.db = {db: [100, 0, 4096]}; m.show(); m.settle()
+    m.class_lists[O['CLASS_ARTISTS']] = saved_artists
+    expect(('loadLocalClassList', O['CLASS_ARTISTS']) in bounce(m),
+           'Artists retries loadLocalClassList on return after an empty/failed initial read')
+    # Artist Albums: if albums load but artist songs fail (years missing), db_ok is not cached so return retries
+    m = LVR(); saved_songs = list(m.artist_songs['A00']); m.artist_songs['A00'] = []
+    m.db = {db: [100, 0, 4096]}; m.artist('A00'); m.settle()
+    m.artist_songs['A00'] = saved_songs
+    expect(any(c[0] == 'loadAlbumList' for c in bounce(m)),
+           'Artist Albums retries on return when songs/years query previously failed')
+    # Artists: simultaneous DB mtime bump + Use Sort Tags toggle with identical artist rows still re-sorts
+    ST = sibling('sorttags')
+    m = LVR(files={ST.SETTING: b'0\n', ST.ST: ST.table({(ST.PERSON, 'Coldplay'): 'AAA'})})
+    m.class_lists[O['CLASS_ARTISTS']] = [artist_rec(m, 'Adele', 1), artist_rec(m, 'Coldplay', 2), artist_rec(m, 'Daft Punk', 3)]
+    m.db = {db: [100, 0, 4096]}; m.show(); m.settle()
+    order_before = [m.read_cstr(m.word(m.call(PSYMS['lva_rec'], a0=i, count=10000) + O['REC_TITLE'])) for i in range(3)]
+    m.db[db][0] += 1; m.fs[ST.SETTING] = b'1\n'
+    bounce(m)
+    order_after = [m.read_cstr(m.word(m.call(PSYMS['lva_rec'], a0=i, count=10000) + O['REC_TITLE'])) for i in range(3)]
+    expect(order_before == ['Adele', 'Coldplay', 'Daft Punk'] and order_after == ['Coldplay', 'Adele', 'Daft Punk'],
+           f'Artists re-sorts when DB mtime and Use Sort Tags change together ({order_before} -> {order_after})')
 
 def artists_row_tests(ctx):
     """LVGL Artists: the hold sheet and the taps."""

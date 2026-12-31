@@ -11,6 +11,9 @@
 #include "albums.h"
 #include "entries.h"
 #include "covercache.h"
+#include "sorttags.h"
+#include "artsplit.h"
+#include "genresplit.h"
 #include "artistphoto.h"
 #include "artists.h"
 #include "azlist.h"
@@ -41,6 +44,9 @@ static struct {
     lsrc_t s; /* a server's artists: rows is our own copy */
     void *scope; /* optional scoped artist list (e.g. TIDAL Similar Artists) */
     char title[128];
+    unsigned db[LIB_DB_SIG]; /* database signature at last local read */
+    int db_ok, sort_tags, artist_type;
+    unsigned split_mask;
 } lva __attribute__((section(".scratch")));
 
 static unsigned lva_want __attribute__((section(".scratch"))); /* the class the page to be opened lists */
@@ -105,13 +111,35 @@ static void *lva_src_list(void) {
     return list;
 }
 
+static unsigned lva_split_mask(void) {
+    return lva.cls == CLASS_GENRES ? gs_mask() : lva.cls == CLASS_ARTISTS ? as_mask() : 0u;
+}
+
+static void lva_commit_db(const unsigned db[LIB_DB_SIG], int ok, int tags, int atype, unsigned smask) {
+    if (ok) memcpy(lva.db, db, sizeof lva.db);
+    lva.db_ok = ok;
+    lva.sort_tags = tags;
+    lva.artist_type = atype;
+    lva.split_mask = smask;
+}
+
 /* The list, with its order and sections. rows: a server's, read already. */
 static void lva_read(void *rows) {
     static unsigned char every[SG_RAIL_ITEMS + 7] __attribute__((section(".scratch"))); /* a letter is its own entry */
+    unsigned db[LIB_DB_SIG];
     int i, tags = lva.cls == CLASS_ARTISTS && !lva.s.src, feed = lva.scope && ls_is_feed(deque_at(lva.scope, 0));
+    int db_ok = 0, st = 0, atype = 0;
+    unsigned smask = 0;
+    if (!lva.s.src) {
+        db_ok = lib_db_sig(db);
+        st = st_setting();
+        atype = *(volatile int *)ARTIST_TYPE;
+        smask = lva_split_mask();
+    }
     if (lva.rows) deque_destroy(lva.rows);
     free(lva.order);
     lva.rows = lva.s.src ? rows : artists_rows(lva.cls, &lva.split);
+    if (!lva.s.src) lva_commit_db(db, db_ok && lva.rows != (void *)0, st, atype, smask);
     lva.count = lva.rows ? deque_size(lva.rows) : 0;
     lva.order = feed ? (unsigned *)0 : artists_order(lva.rows, lva.count, lva.cls, lva.rev, tags);
     lva.az.count = (int)lva.count, lva.az.nsec = 0;
@@ -290,14 +318,34 @@ static void lva_front(void) {
     }
     if (lva.s.src) {
         lva.s.look = time_now_ms(); /* (the next tick looks at gen) */
-    } else if (artists_changed(lva.cls, lva.split, lva.rows, lva.count)) {
-        lva.epoch = ap_epoch();
-        lva_read((void *)0);
-        lvl_changed(1);
-    } else if (lva.art.side && lva.epoch != ap_epoch()) {
-        lva.epoch = ap_epoch();
-        lvs_empty(&lva.art);
-        lvl_redraw();
+        return;
+    }
+    {
+        unsigned db[LIB_DB_SIG];
+        int ok = lib_db_sig(db), tags = st_setting(), atype = *(volatile int *)ARTIST_TYPE;
+        int old_tags = lva.sort_tags;
+        unsigned smask = lva_split_mask();
+        int same_src =
+            lva.db_ok && ok && lib_db_same(db, lva.db) && atype == lva.artist_type && smask == lva.split_mask;
+        if (!same_src) {
+            if (atype != lva.artist_type || smask != lva.split_mask ||
+                artists_changed(lva.cls, lva.split, lva.rows, lva.count)) {
+                lva.epoch = ap_epoch();
+                lva_read((void *)0);
+                lvl_changed(1);
+                return;
+            }
+            lva_commit_db(db, ok && lva.rows != (void *)0, old_tags, atype, smask);
+        }
+        if (lva.cls == CLASS_ARTISTS && tags != old_tags) {
+            lva.epoch = ap_epoch();
+            lva_read((void *)0);
+            lvl_changed(1);
+        } else if (lva.art.side && lva.epoch != ap_epoch()) {
+            lva.epoch = ap_epoch();
+            lvs_empty(&lva.art);
+            lvl_redraw();
+        }
     }
 }
 

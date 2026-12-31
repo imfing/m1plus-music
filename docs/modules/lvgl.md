@@ -60,7 +60,8 @@ Lists, touch, scrolling, select mode, menus and the server lists: [LVGL lists](l
 - LVGL's pixels are B, G, R. The pages give it colours and covers with red in the low byte (`lvu_rgb`), so
   the frame needs no swap.
 - Stock glyphs (`font_get_glyph`) use two 1024-glyph, 128 KB caches. When one fills the older clears.
-  `LVU_BOLD` selects the lyrics face (`lvu_bold_font`). `lvu_icon` uses theme images.
+  `LVU_BOLD` selects the lyrics face (`lvu_bold_font`). `lvu_icon` uses theme images. Both caches persist across
+  stacked LVGL pages and flush on theme/language changes (`lvh_relight`, `lvh_look`) or when the last LVGL window closes.
   Language changes free all fonts, so `lvh_font` keeps no pointers and `fr_changes` restarts LVGL.
   Stock reports a glyph without ink as missing, except U+0020; `lvh_glyph` passes U+00A0, U+2000-200A and
   U+3000 on as blanks with their advance, or LVGL draws its missing-glyph box.
@@ -82,7 +83,7 @@ Lists, touch, scrolling, select mode, menus and the server lists: [LVGL lists](l
 - LVGL's own image scaling costs about 100 instructions a pixel. `lvu_put_cover` scales a square cover along
   its lines and then between them into one buffer, for under half of that, and draws it unscaled.
 - LVGL's heap is one 64 KB block. With the bitmap, Albums holds 1.1 to 2.1 MB of heap by its shape while it is
-  open. Closing frees all of it.
+  open. Closing the last LVGL window frees all of it.
 
 ## One page over another
 

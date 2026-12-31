@@ -162,3 +162,10 @@ unsigned m1_isqrt(unsigned v);
 int m1_cat(char *out, unsigned size, const char *s);
 /* A bitmap of ours from the asset `name` of win, w x h as the image is stored, as RGBA8888 whatever order the decoder gave (premultiplied when pm). NULL when it cannot be loaded or has another size. */
 void *m1_asset_rgba(void *win, const char *name, unsigned w, unsigned h, int pm);
+/* Stock SQLite database signature: mtime (sec, nsec) and size of database.db, -wal and -journal (3 words each).
+ * Returns 1 when database.db was stat'd, 0 when unreadable (nothing cached/skipped). */
+#define LIB_DB_SIG 9
+int lib_db_sig(unsigned sig[LIB_DB_SIG]);
+int lib_db_same(const unsigned a[LIB_DB_SIG], const unsigned b[LIB_DB_SIG]);
+/* Mounted card identity: statfs("/mnt/mmc") f_blocks and f_fsid[0..1]. Returns 1 when mounted, 0 otherwise. */
+int m1_card_id(unsigned out[3]);
