@@ -774,6 +774,16 @@ unsigned cc_cmap_key(cc_cmap_t *map, const char *album) {
     return s == CMAP_ART ? map->e[i].key : 0;
 }
 
+unsigned cc_cmap_raw(const cc_cmap_t *map, const char *album) {
+    unsigned i, h, s;
+    if (!map || !album || !*album) return 0;
+    h = cmap_hash(album);
+    i = cmap_lower(map->e, map->n, h);
+    if (i >= map->n || map->e[i].hash != h) return 0;
+    s = (map->state[i >> 2] >> ((i & 3) * 2)) & 3;
+    return s == CMAP_NONE ? 0 : map->e[i].key;
+}
+
 void cc_cmap_free(cc_cmap_t *map) { free(map); }
 
 /* The bytes of the punctuation character at s that so_name skips in front of a name, else 0: ASCII punctuation (everything printable that is not a

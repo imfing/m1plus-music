@@ -323,15 +323,29 @@ def unlock_snap_tests(ctx):
            'second coverless track decodes full-res placeholder once BUSY ends instead of staying on blurry small cover')
     m6.destroy()
 
-    # 6. Direct screen wake (lvh_on_dark / lvh_on_wake) on a non-Now-Playing list does NOT run page->front()
-    #    and immediately retimes the timer from 250 ms dark cadence back to LVH_TICK_MS (8 ms).
+    # 6. Direct screen wake (lvh_on_dark / lvh_on_wake) on a non-Now-Playing list does NOT run page->front(),
+    #    backs off to 4000 ms idle dark period without reading the touch panel, uses 1000 ms while playing,
+    #    and immediately retimes back to LVH_TICK_MS (8 ms) on wake.
     m7 = L.LVG()
+    m7.fs[L.PANEL] = b''
     m7.playlist()
+    m7.play_status = 3  # paused / not playing
     m7.call(PSYMS['lvh_on_dark'], count=10_000)
     m7.screen(False)
+    m7.calls = []
     m7.tick(1)
-    expect(m7._lvh_period == 250,
-           f'screen-off tick slows lvh timer to 250 ms dark period ({m7._lvh_period})')
+    expect(m7._lvh_period == 4000,
+           f'idle screen-off tick backs off lvh timer to 4000 ms ({m7._lvh_period})')
+    expect(not any(c[0] == 'read' for c in m7.calls),
+           f'idle screen-off tick does not read touch panel ({m7.calls})')
+    m7.play_status = O['MB_PLAYING']
+    m7.tick(1)
+    expect(m7._lvh_period == 1000,
+           f'playing screen-off tick uses 1000 ms dark period ({m7._lvh_period})')
+    m7.play_status = 3
+    m7.tick(1)
+    expect(m7._lvh_period == 4000,
+           f'paused screen-off tick returns to 4000 ms idle dark period ({m7._lvh_period})')
     m7.calls = []
     m7.call(PSYMS['lvh_on_wake'], count=BIG)
     wake_calls = list(m7.calls)
@@ -342,7 +356,43 @@ def unlock_snap_tests(ctx):
            f'direct screen wake on non-Now-Playing page retimes timer to 8 ms ({wake_period})')
     m7.screen(True)
     m7.tick(2)
+    # Covered LVGL page (e.g. fullscreen Vinyl under Lock Screen): lvh_on_wake restores timer even while !m1_is_top
+    win7 = m7.top_main
+    m7.top_main = m7.alloc(0x80)
+    m7.call(PSYMS['lvh_on_dark'], count=10_000)
+    m7.screen(False)
+    m7.tick(1)
+    expect(m7._lvh_period == 4000, f'covered screen-off LVGL page enters 4000 ms dark period ({m7._lvh_period})')
+    m7.call(PSYMS['lvh_on_wake'], count=BIG)
+    expect(m7._lvh_period == 8, f'lvh_on_wake restores LVGL timer even while lock screen still covers it ({m7._lvh_period})')
+    m7.top_main = win7
+    m7.screen(True)
     m7.destroy()
+
+    # 6b. Late (> 6 s) cover arrival with same COVER_SRC & transient BUSY both refresh cover instead of staying stale
+    m8 = L.playing(lines=())
+    L.change(m8, 0, (220, 20, 20))
+    m8.tick(40); m8.settle()
+    expect(m8.px(160, cy) == red, f'track 0 starts red ({m8.px(160, cy):#x})')
+    # Switch to track 2 while COVER_PARSED stays on track 0 and COVER_SRC stays COVER_SRC_FOLDER for > 6 s
+    L.alone(m8, 2)
+    m8.play(m8.songs, 2)
+    m8.tick(2, us=250_000)
+    m8.us += 7_000_000
+    m8.tick(2, us=250_000)
+    # Stock finally finishes track 2 cover (> 6 s later) with the same COVER_SRC_FOLDER
+    m8.reports(2, (30, 200, 20))
+    m8.tick(4, us=250_000); m8.settle()
+    expect(m8.px(160, cy) == green,
+           f'late (> 6 s) track cover arrival with same COVER_SRC replaces old cover (px={m8.px(160, cy):#x})')
+    # Transient COVER_SRC_BUSY -> same COVER_SRC_FOLDER invalidates settled cover cache
+    m8.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
+    m8.tick(2, us=250_000)
+    m8.reports(2, (20, 20, 230))
+    m8.tick(4, us=250_000); m8.settle()
+    expect(m8.px(160, cy) == blue,
+           f'COVER_SRC_BUSY invalidates cover cache so same-source reload shows new blue cover (px={m8.px(160, cy):#x})')
+    m8.destroy()
 
     # 7. Server track with cached cover decodes immediately without waiting LVP_NONE_MS (2 s)
     m5 = L.playing(lines=())

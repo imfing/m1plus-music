@@ -514,9 +514,10 @@ def hires_cover_tests(ctx):
     m.finish_hi(320, 320, pat320)
     m.tick(10); m.settle()
     expect(HI_TMP in m.present, 'hi-res file present after finish')
-    # Simulate Find Cover & Lyrics replacing stock's /tmp/externpic.jpg (same track, different file size)
+    # Simulate returning from Find Cover & Lyrics after stock's /tmp/externpic.jpg was replaced (same track, different size)
     m.files[m.COVER] = 9999
     m.images['file://' + m.COVER] = (264, 264, bytes((10, 30, 220, 255)) * (264 * 264))
+    m.call(PSYMS['lvp_front'], count=L.BIG)
     m.tick(30); m.settle()
     expect(len(m.w_jobs) == 2 and HI_TMP not in m.present,
            f'same-track cover replacement drops stale 320 px file and re-extracts ({len(m.w_jobs)})')

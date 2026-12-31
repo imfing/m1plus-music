@@ -449,6 +449,44 @@ def search_flow_tests(ctx):
     expect('== LVGL Search,' in ms.fs.get(L.LOG, b'').decode(), 'Search closes and logs cleanly with NULL page->log')
     expect(not ms.bitmaps, f'Search close frees bitmaps ({ms.bitmaps})')
 
+    # Stationary burst cover decode + round mask cache (m1_corner_tab): interleaved artist (r=22) and album/song (r=5)
+    # decode multiple visible tiles in a single stationary tick and compute m1_corner_fill at most once per radius.
+    mb = open_search(
+        artists=['BurstOne', 'BurstTwo'],
+        albums=[('BurstAlb1', 'BurstOne'), ('BurstAlb2', 'BurstTwo')],
+        songs=[('BurstSong1', 'BurstOne', 'BurstAlb1'), ('BurstSong2', 'BurstTwo', 'BurstAlb2')],
+    )
+    for nm in ('BurstOne', 'BurstTwo'):
+        ak = mb.call(PSYMS['ap_key'], a0=mb.cstr(nm), count=10000)
+        ap = f'/mnt/mmc/.m1plus/artists/a{ak:08x}-44.jpg'
+        mb.present.add(ap); mb.files[ap] = 1024; mb.fs[ap] = b'\xff\xd8' * 64
+        mb.images['file://' + ap] = (44, 44, L.art(1))
+    for i, rec in enumerate(list(mb.class_lists[O['CLASS_ALBUMS']]) + list(mb.songs)):
+        k = mb.call(PSYMS['cc_album_key'], a0=rec, count=100000)
+        cp = art_file(k)
+        mb.present.add(cp); mb.files[cp] = 1024; mb.images['file://' + cp] = (44, 44, L.art(i + 2))
+    fills = []
+    orig_b = mb._hook
+    cf_addr = PSYMS['m1_corner_fill']
+    def cf_hook(u, address, size, data):
+        if address == cf_addr: fills.append(u.reg_read(MC.UC_MIPS_REG_A1))
+        return orig_b(u, address, size, data)
+    mb._hook = cf_hook
+    mb.watch[cf_addr] = 'cf'
+    mb.call(PSYMS['lvkb_set_text'], a0=mb.cstr('Burst'), count=BIG)
+    mb.call(PSYMS['lvse_act'], a0=160, a1=0, count=BIG)
+    mb.wait_debounce()
+    mb.tap_key('go', page='abc'); mb.settle()
+    # Reset slots via lvse_sync_model and run one stationary lvse_work() tick to verify burst decoding + zero extra m1_corner_fill
+    mb.call(PSYMS['lvse_sync_model'], a0=0, count=BIG)
+    fills.clear(); mb.calls = []
+    mb.call(PSYMS['lvse_work'], count=BIG)
+    burst_loads = [c for c in mb.calls if c[0] == 'widget_load_image']
+    expect(len(burst_loads) >= 4, f'stationary Search bursts multiple visible covers in one tick ({len(burst_loads)})')
+    expect(not fills, f'm1_corner_tab caches interleaved r=22 and r=5 masks with zero recomputes ({fills})')
+    mb._hook = orig_b
+    mb.destroy()
+
 
 def spoken_np_tests(ctx):
     """LVGL Now Playing for podcasts: bookmark, speed button, skip -15/+30, show notes on side 1, spoken sheet."""

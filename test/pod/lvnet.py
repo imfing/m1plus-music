@@ -512,6 +512,24 @@ def wifi_files_and_join_tests(ctx):
            and 'SAVE_CONFIG' not in m.supp.log and 1 not in m.supp.nets
            and "Couldn't connect" in m.toasts(),
            f'refused SET_NETWORK removes partial network without saving ({m.supp.log}, {m.toasts()})')
+    # 5g. Screen-off connect timeout still fires at ~20 s (elapsed time), not 80 s under 1 s dark ticks
+    m = open_track(supp=WF.Supp(ours=True, scan=SCAN[:2], known=KNOWN))
+    m.tap_at(120, _lvwi_row_y(m, 'Other…'))
+    _rest(m)
+    _type_str(m, 'hid')
+    m.tap_at(120, 162); _rest(m)
+    m.tap_at(120, 86); _rest(m)
+    m.tap_at(*KB_GO_XY); _rest(m)
+    m.supp.state = 'DISCONNECTED'
+    m.supp.log.clear()
+    m.hist.clear()
+    m.screen(False)
+    for _ in range(22):
+        m.tick(1, us=1_000_000)
+    expect('REMOVE_NETWORK 1' in m.supp.log and 'SAVE_CONFIG' in m.supp.log
+           and 1 not in m.supp.nets and "Couldn't connect" in m.toasts(),
+           f'screen-off Wi-Fi connect times out in ~20 s under 1 s dark ticks ({m.supp.log[-4:]}, {m.toasts()})')
+    m.screen(True)
     m.destroy()
     expect(not m.bitmaps, f'wifi_files_and_join_tests frees all bitmaps ({m.bitmaps})')
 

@@ -220,19 +220,31 @@ static void lks_take(void *win) {
     lks_bat_snap();
 }
 
+static void lk_work(void);
+
 void lk_on_dark(void) {
-    if (!lks.win) return;
-    lks.dirty = 1;
-    if (*(volatile int *)LOCK_DELAY <= 0 && lks.tid && lks.interval != POD_DARK_MS &&
-        timer_modify(lks.tid, POD_DARK_MS) == RET_OK)
-        lks.interval = POD_DARK_MS;
+    if (lks.win) {
+        lks.dirty = 1;
+        if (*(volatile int *)LOCK_DELAY <= 0 && lks.tid && lks.interval != POD_DARK_MS &&
+            timer_modify(lks.tid, POD_DARK_MS) == RET_OK)
+            lks.interval = POD_DARK_MS;
+    }
+    if (lk.win && lk.fg && lk.timer && lk.interval && lk.interval != POD_DARK_MS &&
+        timer_modify(lk.timer, POD_DARK_MS) == RET_OK)
+        lk.interval = POD_DARK_MS;
 }
 
 void lk_on_wake(void) {
-    if (!lks.win || *(volatile int *)LOCK_DELAY > 0) return;
-    if (lks.tid && lks.interval != LK_STOCK_LIT_MS && timer_modify(lks.tid, LK_STOCK_LIT_MS) == RET_OK)
-        lks.interval = LK_STOCK_LIT_MS;
-    lks_refresh(1);
+    if (lks.win && *(volatile int *)LOCK_DELAY <= 0) {
+        if (lks.tid && lks.interval != LK_STOCK_LIT_MS && timer_modify(lks.tid, LK_STOCK_LIT_MS) == RET_OK)
+            lks.interval = LK_STOCK_LIT_MS;
+        lks_refresh(1);
+    }
+    if (lk.win && lk.fg) {
+        if (lk.timer && lk.interval && lk.interval != LK_TICK_MS && timer_modify(lk.timer, LK_TICK_MS) == RET_OK)
+            lk.interval = LK_TICK_MS;
+        lk_work();
+    }
 }
 
 /* Radio owns the lock screen card whenever the Home mini bar shows radio, except while stock hides the card for BT receiver, USB DAC or AirPlay. */
@@ -482,27 +494,30 @@ static void lk_work(void) {
 }
 
 static int lk_tick(const void *timer) {
-    unsigned want;
     (void)timer;
     if (!lk.win || !lk.fg) {
         lk.timer = 0;
         return RET_OK;
     }
-    want = m1_screen_lit()
-               ? LK_TICK_MS
-               : POD_DARK_MS; /* dark: a key compare a second, so the cover is right when the screen wakes */
-    if (lk.timer && lk.interval != want && timer_modify(lk.timer, want) == RET_OK) lk.interval = want;
+    if (!m1_screen_lit()) {
+        if (lk.timer && lk.interval != POD_DARK_MS && timer_modify(lk.timer, POD_DARK_MS) == RET_OK)
+            lk.interval = POD_DARK_MS;
+        return RET_REPEAT;
+    }
+    if (lk.timer && lk.interval != LK_TICK_MS && timer_modify(lk.timer, LK_TICK_MS) == RET_OK) lk.interval = LK_TICK_MS;
     lk_work();
     return RET_REPEAT;
 }
 
 static int lk_first(const void *timer) {
+    unsigned want;
     (void)timer;
     lk.timer = 0; /* this one ends with the return */
     if (!lk.win || !lk.fg) return RET_OK;
-    lk.timer = timer_add(lk_tick, (void *)0, LK_TICK_MS);
-    lk.interval = LK_TICK_MS;
-    if (lk.timer) lk_work();
+    want = m1_screen_lit() ? LK_TICK_MS : POD_DARK_MS;
+    lk.timer = timer_add(lk_tick, (void *)0, want);
+    lk.interval = want;
+    if (lk.timer && m1_screen_lit()) lk_work();
     return RET_OK;
 }
 

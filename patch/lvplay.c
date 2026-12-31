@@ -115,6 +115,7 @@ static struct {
     int light;
     int saw; /* stock was seen at work on this track's cover */
     int snap_cover; /* next decoded cover snaps in place (track changed out of sight while locked/dark) */
+    int cover_src; /* COVER_SRC (-2 remote) when cover_of settled, -1 to force a re-check */
     unsigned cover_of, cover_at; /* the track m.cover is known to be of, and since when */
     int tags; /* 1 once PLAYSONG_ID3INFO matched the current track */
     int tipw; /* 1 while the first-use close hint (NPTIP_FILE) is still to be shown */
@@ -143,6 +144,7 @@ static struct {
 } lvp_ab __attribute__((section(".scratch")));
 
 int lvp_on(void) { return lvp.on; }
+int lvp_ab_active(void) { return lvp_ab.state == 2 && lvp_ab.b > lvp_ab.a; }
 
 static unsigned lvp_key(void *rec) {
     unsigned h[2];
@@ -345,7 +347,7 @@ static void lvp_track(void *rec) {
     lvp.fav_gen = sba_gen() + tda_gen();
     lvp.m.home = lvt_on() ? lvt_home(rec) : lvp.m.home && !lvp.since; /* (a list lends the cover it opened from) */
     if (*cc_str(rec, REC_ALBUM) && m1_tone_get(cc_album_key(rec), &tone)) lvp_colour(tone);
-    lvp.since = time_now_ms() | 1, lvp.saw = 0, lvp.snap_cover = 0;
+    lvp.since = time_now_ms() | 1, lvp.saw = 0, lvp.snap_cover = 0, lvp.cover_src = -1;
     lvp.m.back = lvp.back && time_now_ms() - lvp.back < LVP_BACK_MS, lvp.back = 0;
     lvp_notes_load(rec);
     lvly_track(&lvp.m.ly);
@@ -366,8 +368,10 @@ static void lvp_fit(cc_picture_t pic) {
     lvp.m.fit_w = pic.w, lvp.m.fit_h = pic.h;
 }
 
-static void lvp_cover_known(int done) {
-    if (done && lvp.cover_of != lvp.track) lvp.cover_of = lvp.track, lvp.cover_at = time_now_ms();
+static void lvp_cover_known(int done, int src) {
+    if (!done) return;
+    if (lvp.cover_of != lvp.track) lvp.cover_of = lvp.track, lvp.cover_at = time_now_ms();
+    lvp.cover_src = src;
 }
 
 int lvp_shows(void *rec) {
@@ -509,12 +513,19 @@ static int lvp_cover(void *rec) {
     char url[NP_COVER_URL];
     int busy = 0, k, side = lvp.m.art, same_file;
     int remote = lvp_server(rec);
+    int cur_src = remote ? -2 : *(volatile int *)COVER_SRC;
+    if (cur_src == COVER_SRC_BUSY) lvp.cover_src = -1;
+    /* Settled with a confirmed real cover for this track and source: skip fopen/fseek/ftell on the 200 ms poll. */
+    if (lvp.cover_of == lvp.track && lvp.m.cover && lvp.tile == COVER_REAL && lvp.sig && lvp.cover_src == cur_src &&
+        cur_src != COVER_SRC_BUSY && !(lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER))
+        return 1;
     /* Until then a tile (or another file) only stands in for it. Asked before the file is looked for: it may land in between. */
-    int done = lvp.cover_of == lvp.track || np_cover_ready(rec) ||
-               (!remote && (int)(time_now_ms() - lvp.since) >= LVP_STALE_MS);
+    int ready = np_cover_ready(rec);
+    int done = lvp.cover_of == lvp.track || ready || (!remote && (int)(time_now_ms() - lvp.since) >= LVP_STALE_MS);
     const char *server = remote ? ls_now_cover(rec) : (const char *)0;
     const char *path = server ? server : np_cover_resolve(&busy, (const char *)0);
     const char *hi = !server ? lvp_hi_file(rec) : (const char *)0;
+    int confirmed = remote ? server != (const char *)0 : ready;
     unsigned sig, fkey = 0, fit, t, *to, now = time_now_ms();
     if (busy) lvp.saw = 1;
     if (busy) return 0;
@@ -542,7 +553,7 @@ static int lvp_cover(void *rec) {
             }
             hi = !server ? lvp_hi_file(rec) : (const char *)0;
         }
-        lvp_cover_known(done);
+        lvp_cover_known(done, confirmed ? cur_src : -1);
         if ((hi || path) && lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER) {
             lvp.need_fit = 0;
             snprintf(url, sizeof url, "file://%s", hi ? hi : path);
@@ -577,7 +588,7 @@ static int lvp_cover(void *rec) {
     lvp.need_fit = pic.w && !fit;
     if (!lvp.m.cover || !lvp_same(to, lvp.m.cover) || (fit && (pic.pixels || lvp.fit))) lvp.m.cover = to;
     lvp_fit(pic);
-    lvp_cover_known(done);
+    lvp_cover_known(done, confirmed ? cur_src : -1);
     lvn_changed(1);
     if (lvp.snap_cover) {
         lvp.snap_cover = 0;
@@ -1191,6 +1202,7 @@ int lvp_front(void) {
     void *rec;
     if (!lvp.on) return 0;
     lvp.shown = 0; /* (the window in front took it off) */
+    lvp.cover_src = -1; /* re-verify once on return (e.g. after Cover & Lyrics) */
     if (lvp.hi_st != LVP_HI_RUN) lvp_hi_stop_run(); /* (a job goes on with the screen off, and may be done by now) */
     lvp.shrink = np_shrink_setting();
     lvp_shape();

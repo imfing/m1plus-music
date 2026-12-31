@@ -2,6 +2,7 @@
  * A pinned folder is its full path (under PIN_PATH bytes, no trailing slash). The calls take the path alone: the Folders page need not be open.
  */
 #pragma once
+#include "covercache.h"
 #include "rowmenu.h"
 
 enum { T_LIST = 1, T_SD = 2, T_OTG = 3, T_DIR = 4, T_FILE = 8 }; /* a record's type (+0x34) */
@@ -40,6 +41,9 @@ void *fol_listed_files(const char *url, unsigned *n);
 #define FOL_DIR_ROWS 8
 int fol_dir_rows(const char *url, int no_next, rowmenu_row_t *rows);
 int fol_delete(const fo_level_t *l, const unsigned char *bits, unsigned nsel); /* 1: the mode ends, read again */
+/* Batch-fills keys[0..l->count-1] with each row's album cover key from one songtable prefix scan. 1 on success, 0 to
+ * fall back to per-row fo_album_of (e.g. M3U playlist tracks or path over FO_SQL_PATH). */
+int fol_dir_covers(const fo_level_t *l, cc_cmap_t *cmap, unsigned *keys);
 
 /* Opens the Folders page at `path` (the folder's own listing): the stock state walked from the root by the stock enter. Back at that level leaves to Home. 0 once the page opened (a level the walk could not enter says why
  * and the page stays on the deepest one reached); -1 with no window when the folder is not there (gone, or the card is out): the caller says "Not found" and the pin stays. */

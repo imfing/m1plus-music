@@ -21,10 +21,9 @@ enum { LVS_IDLE, LVS_SCANNING, LVS_BUILDING, LVS_DONE };
 static unsigned *lvs_tile(const lvs_t *t, int i) { return t->tex + i * t->side * t->side; }
 
 void lvs_round(const lvs_t *t, unsigned *px) {
-    unsigned char tab[64 * 64]; /* (the largest: a circle 128 px across) */
+    const unsigned char *tab;
     int k, x, y, s = t->side, r = t->radius;
-    if (r <= 0 || r > 64) return;
-    m1_corner_fill(tab, (unsigned)r);
+    if (r <= 0 || !(tab = m1_corner_tab((unsigned)r))) return;
     for (k = 0; k < 4; ++k)
         for (y = 0; y < r; ++y)
             for (x = 0; x < r; ++x) {

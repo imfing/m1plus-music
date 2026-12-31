@@ -118,6 +118,8 @@ unsigned m1_alpha(unsigned y, unsigned a_top, unsigned a_bot, unsigned rows);
 unsigned m1_shade(unsigned color, unsigned y, unsigned a_top, unsigned a_bot, unsigned rows);
 /* The top left corner's coverage (0..255) outside a quarter circle of radius r, r * r bytes. */
 void m1_corner_fill(unsigned char *tab, unsigned r);
+/* Cached read-only corner table (1..64 px) in .scratch; UI thread only. NULL when r is out of range. */
+const unsigned char *m1_corner_tab(unsigned r);
 /* The status bar in a page's top-edge colour (Now Playing, the album page). color is 0x..BBGGRR as the page shows it on row 0;
  * m1_bar_color darkens it until the bar's white glyphs keep 4.5:1 (luminance cap NP_BAR_LUM_MAX) and returns a color_t word.
  * m1_bar_tint: the bar takes it and win owns the bar; 1 on success, 0 (nothing owed) when there is no bar or the style call fails.

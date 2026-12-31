@@ -36,6 +36,9 @@ static struct {
     int chg; /* the charging look may be showing: the same */
     int white; /* bitmask (1 bar, 2 pull-down, 4 lock): that face's label was painted white and has not been reset to black yet */
     int dark; /* the backlight went off (bp_light_off) and has not come on since: the wake repaint is due */
+    int drawn; /* 1 while the faces match last_pct / last_chg / last_cap / last_bar */
+    int last_pct, last_chg, last_cap;
+    void *last_bar;
 } bp __attribute__((section(".scratch")));
 
 static int bp_read_setting(void) { return set_read(BP_FILE, 0) == '1'; }
@@ -147,6 +150,7 @@ static void bp_init_face(void *win, const char *name, const char *bg, const char
     bp_face(win, name, bg, lvl, bolt, bolt_s, mask, pct, chg);
     if (pct >= 0) bp.shown = 1;
     if (chg) bp.chg = 1;
+    bp.drawn = 0;
 }
 
 /* The lock screen's battery (patch/lockscreen.c). */
@@ -183,17 +187,29 @@ int bp_capacity(void) {
         /* stock picks bar_lowpower only for power_capacity <= 0, and only when it reaches that test (not on the charging / full pictures: show_sysbar_face 0x546d0c..0x546d4c) */
         *(int *)POWER_CAPACITY = cap = !bp_external() && (pct <= BP_LOW || cap <= 0) ? 0 : pct;
     }
-    if (bp.dark && !*(volatile unsigned char *)BACKLIGHT_STATUS)
+    if (bp.dark && !*(volatile unsigned char *)BACKLIGHT_STATUS) {
+        bp.drawn = 0;
         return cap; /* the screen is off: no lookups, no labels (the wake repaint's call below shows them before the backlight comes on) */
-    bar = *(void **)SYSTEM_BAR;
-    if (bar) bp_face(bar, BP_NAMES(), 1, pct, chg);
-    wm = window_manager();
-    if (wm) {
-        bp_face(wm, BP_NAMES(_DD), 2, pct, chg);
-        bp_face(wm, BP_NAMES(_LK), 4, pct, chg);
     }
-    bp.shown = pct >= 0;
-    bp.chg = chg;
+    bar = *(void **)SYSTEM_BAR;
+    {
+        int pcap = *(int *)POWER_CAPACITY;
+        if (bp.drawn && pct == bp.last_pct && chg == bp.last_chg && (!chg || pcap == bp.last_cap) && bar == bp.last_bar)
+            return cap;
+        if (bar) bp_face(bar, BP_NAMES(), 1, pct, chg);
+        wm = window_manager();
+        if (wm) {
+            bp_face(wm, BP_NAMES(_DD), 2, pct, chg);
+            bp_face(wm, BP_NAMES(_LK), 4, pct, chg);
+        }
+        bp.shown = pct >= 0;
+        bp.chg = chg;
+        bp.drawn = 1;
+        bp.last_pct = pct;
+        bp.last_chg = chg;
+        bp.last_cap = pcap;
+        bp.last_bar = bar;
+    }
     return cap;
 }
 
@@ -218,6 +234,7 @@ int bp_light_on(int level) {
 
 int bp_light_off(int level) {
     bp.dark = 1;
+    bp.drawn = 0;
     lk_on_dark();
     lvh_on_dark();
     return toolSetBackLight(level);

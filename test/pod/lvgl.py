@@ -137,7 +137,7 @@ def page_tests(ctx):
     expect(m.open() == 0 and ('window_open', 'm1plus_lvgl') in m.calls and ('timer_add', PSYMS['lvh_tick'], 8) in m.calls, 'opening the page starts its one timer')
     m.settle()
     m.screen(False); m.point('move', 10, 10); m.point('down', 150, 200); m.point('move', 150, 100); m.tick()
-    expect(not m.areas and m.timers[-1][1] == 250, 'screen off: nothing is drawn, the timer is slow')
+    expect(not m.areas and m.timers[-1][1] == 4000, 'screen off: nothing is drawn, the timer is slow')
     m.screen(True); m.top_main = 0x20001000; m.tick()
     expect(not m.areas, 'nor with another window on top')
     m.top_main = WIN; m.tick()
@@ -1509,12 +1509,12 @@ def np_blur_tests(ctx):
     for yy in range(n // 2 - 6, n // 2 + 6):
         for xx in range(n // 2, n):
             dark_cover[(yy * n + xx) * 4:(yy * n + xx) * 4 + 4] = bytes((240, 120, 20, 255))
-    m.reports(2, (4, 4, 6)); m.images['file://' + m.COVER] = (n, n, bytes(dark_cover)); m.tick(80); m.settle(); f = m.frame()
+    m.reports(2, (4, 4, 6)); m.images['file://' + m.COVER] = (n, n, bytes(dark_cover)); m.call(PSYMS['lvp_front'], count=BIG); m.tick(80); m.settle(); f = m.frame()
     right_glow, left_dark = at(f, 305, 340), at(f, 15, 340)
     expect(right_glow[0] >= 24 and right_glow[0] - right_glow[2] >= 12 and max(left_dark) < right_glow[0], f'dark cover radiates vivid accent while black stays dark ({right_glow}, {left_dark})')
     expect(max(max(at(f, x, y)) for x, y in grounds) <= 84, 'dark cover still obeys text legibility cap')
     # pitch-black cover: subtle studio sheen floor so it is not flat zero
-    m.reports(2, (2, 2, 2)); m.images['file://' + m.COVER] = (n, n, bytes((2, 2, 2, 255)) * n * n); m.tick(80); m.settle(); f = m.frame()
+    m.reports(2, (2, 2, 2)); m.images['file://' + m.COVER] = (n, n, bytes((2, 2, 2, 255)) * n * n); m.call(PSYMS['lvp_front'], count=BIG); m.tick(80); m.settle(); f = m.frame()
     expect(8 <= max(at(f, 160, 10)) <= 32, f'pitch-black cover gets a subtle top sheen ({at(f, 160, 10)})')
     m.calls = []; m.tap_at(160, 20); m.settle(); m.tick(10); expect(not m.up() and size not in m.owned.values(), f'its pixels go with the page ({list(m.owned.values())})')
     m = LVN(); m.calloc_fail_size = size; m.album(); m.tap_at(120, NP_ROW); m.settle(); m.reports(1); m.tick(80); f = m.frame()
@@ -1525,11 +1525,11 @@ def np_blur_tests(ctx):
     contrast = lambda c: (rel_lum(c) + 0.05) / (sub_lum + 0.05)
     m = LVN(); m.lines = list(LINES); m.fs[S + 'background'] = b'2\n'; named(m); m.album(); m.tap_at(120, NP_ROW); m.settle()
     for tag, col in (('red', (200, 30, 25)), ('black', (2, 2, 2)), ('white', (255, 255, 255))):
-        m.reports(1, col); m.images['file://' + m.COVER] = (n, n, bytes((*col, 255)) * n * n); m.tick(80); m.settle(); f = m.frame()
+        m.reports(1, col); m.images['file://' + m.COVER] = (n, n, bytes((*col, 255)) * n * n); m.call(PSYMS['lvp_front'], count=BIG); m.tick(80); m.settle(); f = m.frame()
         worst = min(contrast(at(f, x, y)) for x, y in grounds)
         expect(worst >= 4.5, f'Light Now Playing {tag} cover keeps >= 4.5:1 contrast for #424246 ({worst:.2f})')
     # Light Mode lyrics dim brightens toward white
-    m.reports(1, (200, 30, 25)); m.images['file://' + m.COVER] = (n, n, bytes((200, 30, 25, 255)) * n * n); m.tick(80); m.settle(); f = m.frame()
+    m.reports(1, (200, 30, 25)); m.images['file://' + m.COVER] = (n, n, bytes((200, 30, 25, 255)) * n * n); m.call(PSYMS['lvp_front'], count=BIG); m.tick(80); m.settle(); f = m.frame()
     m.swipe(250, 90, 6, y=200); m.settle(); g = m.frame()
     expect(all(sum(at(g, x, 10)) > sum(at(f, x, 10)) for x in (20, 300)), f'Light lyrics brightens ground toward white ({at(g, 20, 10)}, {at(f, 20, 10)})')
     # Light Mode OOM fallback stays pale (never dark-on-dark)
@@ -1789,12 +1789,18 @@ def np_bar_tests(ctx):
     part = over_page(m); expect(part and 20 < part[3] < 240, f'pulled down, the bar comes back through it ({part and part[3]})')
     m.point('up', 160, 440); m.settle(); m.tick(5); expect(m.up() == 0 and over_page(m) is None, 'closed: the bar is there')
     m = playing(bare=True); front = m.top_main; m.top_main = m.alloc(0x80); expect(over_page(m) is None, 'not over another window'); m.tick(3)
-    m.fs[NPBAR] = b'1\n'; m.art = O['NP_ART']; m.reports(1); m.top_main = front; m.tick(80); old = playing(); old.settle(); m.settle()
+    m.call(PSYMS['np_bar_toggle'], count=4000000); m.art = O['NP_ART']; m.reports(1); m.top_main = front; m.tick(80); old = playing(); old.settle(); m.settle()
     expect(over_page(m) is None and m.frame() == old.frame(), 'the setting turned on meanwhile: the bar, and the page under it')
     m.destroy(); expect(kept(m) == [65536] and not m.bitmaps, f'closed with the window: nothing stays ({kept(m)})')
     m = playing(); expect(m.up() and over_page(m) is None and m.call(PSYMS['lvh_own_top'], count=2000) == 0, 'with the setting on the bar shows, and its tap is the volume\'s')
     # Center Info: Audio Quality (Hi-Res gold) and Track Position crossfade with the page dots
-    m = playing(); m.fs['/mnt/data/m1plus/nowplaying-position'] = b'2\n'; m.info = {'fmt': 'FLAC', 'rate': 96000, 'bits': 24, 'br': 2800000}; m.tick(40); m.settle()
+    m = playing(); m.call(PSYMS['np_pos_set'], a0=2, count=4000000); m.info = {'fmt': 'FLAC', 'rate': 96000, 'bits': 24, 'br': 2800000}; m.tick(40); m.settle()
+    # Steady 200 ms poll does no flash read (np_pos_setting cached) and no /tmp cover fopen once cover is settled
+    m.calls = []
+    m.tick(4, us=250_000)
+    steady_fs = [c for c in m.calls if (c[0] == 'open' and c[1] == '/mnt/data/m1plus/nowplaying-position')
+                 or (c[0] == 'fopen' and c[1] in ('/tmp/coverpic.jpg', '/tmp/externpic.jpg'))]
+    expect(not steady_fs, f'steady Now Playing poll does zero setting/cover FS reads ({steady_fs})')
     mid = lambda f: [(f[(y * W + x) * 4 + 0], f[(y * W + x) * 4 + 1], f[(y * W + x) * 4 + 2]) for y in range(O['NP_IDX_Y'], O['NP_IDX_Y'] + O['NP_IDX_H']) for x in range(100, 220)]
     qpx = mid(m.frame())
     expect(any(r > b + 20 and g > b + 10 for r, g, b in qpx), 'Audio Quality shows Hi-Res spec in gold between the times')
@@ -4012,8 +4018,9 @@ class LVFO(LVM):
 
     def words(self): return menu(self)
 
-def lv_folders(flag=None, fs=None, open_it=True, panel=False):
-    m = FOL.folder_machine() if flag is None else FOL.cover_machine(flag)
+def lv_folders(flag=None, fs=None, open_it=True, panel=False, lib=None, covered=None):
+    m = FOL.folder_machine() if flag is None else FOL.cover_machine(
+        flag, lib=FOL.LIB if lib is None else lib, covered=FOL.COVERED if covered is None else covered)
     RM.with_menu(m); m.pk_ret = 1
     m.__class__ = type('LV' + type(m).__name__, (LVFO, type(m)), {})
     m.windows = {'m1plus_lvgl': WIN}
@@ -4300,7 +4307,91 @@ def folders_cover_tests(ctx):
     pix = FOL.PIX['Kind of Blue']
     expect(m.px(28, y + 26) == pix and m.px(8, y + 6) != pix, f'a folder shows a 40 px cover at x 8, corners cut ({m.px(28, y + 26):x})')
     q = [s for s in m.queries if 'where fileurl' in s]
-    expect(len(q) == len(set(q)) and len(q) == len(m.rows()), f'one lookup a row in view ({len(q)}, {len(m.rows())})')
+    expect(len(q) == 1, f'one batch prefix query for the whole directory ({len(q)}, {q})')
+    # Enter Music (mix of subfolder + files): one batch query covers both subfolder and files, re-sort adds zero queries
+    m.queries = []
+    m.tap_row('Music'); m.tick(60); m.settle()
+    q2 = [s for s in m.queries if 'where fileurl' in s]
+    yf = m.row_y('01 So What.flac') - 26
+    yd = m.row_y('Kind of Blue') - 26
+    expect(len(q2) == 1 and m.px(28, yf + 26) == pix and m.px(28, yd + 26) == pix,
+           f'subfolder and files both get covers from one batch query ({len(q2)}, file={m.px(28, yf + 26):x}, dir={m.px(28, yd + 26):x})')
+    m.queries = []
+    m.card(2); m.tick(20); m.settle()   # reverse Name sort in same directory
+    expect(not [s for s in m.queries if 'where fileurl' in s], 're-sorting the same directory reuses the batch cover map')
+    m.destroy()
+    left = [n for n in m.owned.values() if n != 65536]
+    expect(not left, f'folders cover teardown frees every block ({left})')
+    # Regression P1 (folders.c): 64-album folder must not fopen cover files for off-screen rows during batch query
+    many_dirs = [(T_DIR, f'Alb{i:03d}') for i in range(64)]
+    many_lib = [(f'/mnt/mmc/Many/Alb{i:03d}/01.flac', 'Art', f'ManyAlb{i:03d}') for i in range(64)]
+    old_sd = FOL.TREE['/mnt/mmc']
+    FOL.TREE['/mnt/mmc'] = old_sd + [(T_DIR, 'Many')]
+    FOL.TREE['/mnt/mmc/Many'] = many_dirs
+    for i in range(64):
+        FOL.PIX[f'ManyAlb{i:03d}'] = 0xff200000 | (i * 3)
+    try:
+        mm = lv_folders(flag=1, lib=FOL.LIB + many_lib, covered={**FOL.COVERED, **{f'ManyAlb{i:03d}': 'Art' for i in range(64)}})
+        mm.tap_row('SD'); mm.tick(5)
+        mm.queries = []
+        mm.fopens = []
+        mm.tap_row('Many')
+        q_many = [s for s in mm.queries if 'where fileurl' in s]
+        cov_opens = {p for p in mm.fopens if '/.m1plus/covers/' in p}
+        expect(len(q_many) == 1 and 1 <= len(cov_opens) <= 18,
+               f'64-album folder runs 1 SQL query and defers cover fopens to visible/lookahead rows (q={len(q_many)}, distinct_fopens={len(cov_opens)})')
+        mm.destroy()
+    finally:
+        FOL.TREE['/mnt/mmc'] = old_sd
+        FOL.TREE.pop('/mnt/mmc/Many', None)
+        for i in range(64):
+            FOL.PIX.pop(f'ManyAlb{i:03d}', None)
+    # Regression P2 (lvfolders.c): entering a child dir that reuses deque handle, count & first-record address drops parent cache
+    old_sd2 = FOL.TREE['/mnt/mmc']
+    FOL.TREE['/mnt/mmc'] = old_sd2 + [(T_DIR, 'Parent')]
+    FOL.TREE['/mnt/mmc/Parent'] = [(T_DIR, 'Alpha'), (T_DIR, 'DirA')]
+    FOL.TREE['/mnt/mmc/Parent/Alpha'] = [(T_FILE, 'x.flac')]
+    FOL.TREE['/mnt/mmc/Parent/DirA'] = [(T_FILE, 'a.flac'), (T_FILE, 'b.flac')]
+    alias_lib = [
+        ('/mnt/mmc/Parent/Alpha/x.flac', 'Art', 'ParentAlb'),
+        ('/mnt/mmc/Parent/DirA/a.flac', 'Art', 'ChildAlb'),
+    ]
+    FOL.PIX['ParentAlb'], FOL.PIX['ChildAlb'] = 0xffaa1122, 0xff22bb44
+    try:
+        ma = lv_folders(flag=1, lib=FOL.LIB + alias_lib, covered={**FOL.COVERED, 'ParentAlb': 'Art', 'ChildAlb': 'Art'})
+        ma.tap_row('SD'); ma.tick(5)
+        ma.tap_row('Parent'); ma.tick(5)
+        parent_rec0 = ma.shown[0]
+        orig_flist = ma.f_list
+        def alias_flist():
+            if ma.path == '/mnt/mmc/Parent/DirA':
+                # Reuse exact same deque handle, count=2, and first record address parent_rec0
+                ma.setword(parent_rec0 + O['REC_TYPE'], T_FILE)
+                ma.setword(parent_rec0 + O['REC_NAME'], ma.cstr('a.flac'))
+                ma.setword(parent_rec0 + O['REC_PATH'], ma.cstr('/mnt/mmc/Parent/DirA/a.flac'))
+                rec1 = ma.record(path='/mnt/mmc/Parent/DirA/b.flac', name='b.flac')
+                ma.setword(rec1 + O['REC_TYPE'], T_FILE)
+                ma.shown = [parent_rec0, rec1]
+                ma.deques[ma.shown_h] = ma.shown
+                ma.setword(FOL.SHOWLIST, ma.shown_h)
+                ma.setword(FOL.LAYER, ma.layer)
+                return
+            orig_flist()
+        ma.f_list = alias_flist
+        ma.queries = []
+        ma.tap_row('DirA'); ma.tick(10)
+        q_child = [s for s in ma.queries if 'where fileurl' in s]
+        yc = ma.row_y('a.flac') - 26
+        expect(len(q_child) == 1 and ma.px(28, yc + 26) == FOL.PIX['ChildAlb'],
+               f'entering child dir with aliased deque/first/count resets cover cache (q={len(q_child)}, px={ma.px(28, yc + 26):x})')
+        ma.destroy()
+    finally:
+        FOL.TREE['/mnt/mmc'] = old_sd2
+        FOL.TREE.pop('/mnt/mmc/Parent', None)
+        FOL.TREE.pop('/mnt/mmc/Parent/Alpha', None)
+        FOL.TREE.pop('/mnt/mmc/Parent/DirA', None)
+        FOL.PIX.pop('ParentAlb', None)
+        FOL.PIX.pop('ChildAlb', None)
     m = lv_folders(flag=0); m.tap_row('SD'); m.tick(20)
     expect(not [s for s in m.__dict__.get('queries', []) if 'where fileurl' in s], 'the switch off: the library is never asked')
 
@@ -4410,6 +4501,25 @@ def queue_open_tests(ctx):
     m.tap_at(290, 45); m.settle(); m.tick(10)
     expect(qn(m) == 0, 'its Clear works there')
     m.destroy()
+    # Stationary burst cover decode: Queue loads multiple distinct visible album covers in one tick
+    mb = playing(tracks=16)
+    for idx, rec in enumerate(mb.songs):
+        al = f'BurstAlb{idx}'; ar = f'BurstArt{idx}'
+        mb.setword(rec + O['REC_ALBUM'], mb.cstr(al))
+        mb.setword(rec + O['REC_ARTIST'], mb.cstr(ar))
+        k = mb.call(PSYMS['cc_album_key'], a0=rec, count=100000)
+        p = art_file(k)
+        mb.present.add(p); mb.files[p] = 1024
+        mb.images['file://' + p] = (ART, ART, art(idx + 1))
+    mb.play(mb.songs, 1)
+    mb.tap_at(288, 420); mb.settle(); mb.tick(10)
+    # Advance to track 7 while Queue is open & stationary -> 6 new visible Up Next rows burst-decode in one tick
+    mb.play_pos = 7; mb.us += 600000
+    mb.calls = []
+    mb.call(PSYMS['lvk_work'], count=BIG)
+    decoded = [c for c in mb.calls if c[0] == 'widget_load_image']
+    expect(len(decoded) >= 4, f'stationary Queue bursts multiple visible covers in one tick ({len(decoded)})')
+    mb.destroy()
     # The Queue line travels with the list until it reaches the grabber at offset 122.
     for off in (90, 122):
         m = queued()

@@ -493,3 +493,55 @@ void pv_colour(const char *path, const void *data, unsigned n, unsigned size) {
     if (!pv_gray(data, n) || home_tmp_path(tmp, path)) return;
     if (pv_square(path, tmp, size) == 1 && rename(tmp, path)) unlink(tmp);
 }
+
+int pv_decode_rect_jpeg(const char *path, unsigned tw, unsigned th, unsigned *out) {
+    unsigned char dec[PV_DEC_SIZE] __attribute__((aligned(8)));
+    pv_err_t err;
+    void *volatile fin = (void *)0;
+    unsigned char *volatile row = (unsigned char *)0;
+    ar_t *volatile ar = (ar_t *)0;
+    volatile int dec_up = 0, ok = 0;
+    unsigned w, h, sof, d, ow, oh, n, y;
+    unsigned char *line[1];
+    pv_dec_out_t o;
+    if (!path || !out || !tw || !th || tw > AR_MAX || th > AR_MAX) return 0;
+    if (pc_pic_info(path, &w, &h, &sof) != 1 || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h || w > 4096 ||
+        h > 4096)
+        return 0;
+    if (sof == 0xc2 && w * h > PC_COVER_MAX_PX) return 0;
+    fin = fopen(path, "rb");
+    if (!fin) return 0;
+    jpeg_std_error(&err);
+    *(void **)err.pub = (void *)PV_ERR_EXIT;
+    *(void **)dec = &err;
+    if (_setjmp(err.jb)) goto done;
+    jpeg_CreateDecompress(dec, PV_VERSION, PV_DEC_SIZE);
+    dec_up = 1;
+    jpeg_stdio_src(dec, fin);
+    if (jpeg_read_header(dec, 1) != 1) goto done;
+    n = *pv_w(dec, JF_COMPONENTS);
+    if (n != 1 && n != 3) goto done;
+    for (d = 8; d > 1 && ((w + d - 1) / d < tw || (h + d - 1) / d < th); d >>= 1) {
+    }
+    *pv_w(dec, JF_SCALE_NUM) = 1;
+    *pv_w(dec, JF_SCALE_DEN) = d;
+    if (!jpeg_start_decompress(dec)) goto done;
+    ow = *pv_w(dec, JF_OUT_WIDTH), oh = *pv_w(dec, JF_OUT_HEIGHT);
+    if (!ow || !oh || ow > 4096 || oh > 4096) goto done;
+    row = calloc(ow * n, 1);
+    ar = calloc(1, sizeof *ar);
+    if (!row || !ar || !ar_init((ar_t *)ar, ow, oh, tw, th)) goto done;
+    o.out = out, o.size = tw;
+    for (y = 0; y < oh; ++y) {
+        line[0] = (unsigned char *)row;
+        if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
+        ar_push((ar_t *)ar, (unsigned char *)row, n, 0, n == 3 ? 1 : 0, n == 3 ? 2 : 0, n, pv_dec_emit, &o);
+    }
+    ok = ((ar_t *)ar)->ty == th;
+done:
+    if (dec_up) jpeg_destroy_decompress(dec);
+    free((void *)ar);
+    free((void *)row);
+    if (fin) fclose((void *)fin);
+    return ok;
+}

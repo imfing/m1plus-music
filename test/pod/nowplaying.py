@@ -691,6 +691,9 @@ def spoken_and_settings_tests(ctx):
            and m.call(PSYMS['np_shrink_setting']) == 0
            and m.call(PSYMS['np_shrink_toggle'], count=4000000) == 1 and m.fs[NPSHRINK] == b'1\n',
            'np_shrink_setting / toggle: on by default, toggles 0 then 1 atomically')
+    m.calls = []
+    expect(m.call(PSYMS['np_shrink_setting']) == 1 and not any(c[0] == 'open' for c in m.calls),
+           'np_shrink_setting serves steady reads from memory cache with zero open() calls')
 
     m = NowMachine()
     expect(m.call(PSYMS['np_bar_setting']) == 0
@@ -698,14 +701,20 @@ def spoken_and_settings_tests(ctx):
            and m.call(PSYMS['np_bar_setting']) == 1
            and m.call(PSYMS['np_bar_toggle'], count=4000000) == 0 and m.fs[NPBAR] == b'0\n',
            'np_bar_setting / toggle: off by default, toggles 1 then 0 atomically')
+    m.calls = []
+    expect(m.call(PSYMS['np_bar_setting']) == 0 and not any(c[0] == 'open' for c in m.calls),
+           'np_bar_setting serves steady reads from memory cache with zero open() calls')
 
     m = NowMachine()
     got = [m.call(PSYMS['np_pos_setting'])]
     for v in (2, 1, 0):
         r = m.call(PSYMS['np_pos_set'], a0=v, count=4000000)
+        m.calls = []
         got.append((r, m.fs[NPPOS], m.call(PSYMS['np_pos_setting'])))
-    m.fs[NPPOS] = b'9\n'
-    got.append(m.call(PSYMS['np_pos_setting']))
+        expect(not any(c[0] == 'open' for c in m.calls), f'np_pos_setting ({v}) reads cache without open()')
+    m2 = NowMachine()
+    m2.fs[NPPOS] = b'9\n'
+    got.append(m2.call(PSYMS['np_pos_setting']))
     expect(got == [0, (2, b'2\n', 2), (1, b'1\n', 1), (0, b'0\n', 0), 0],
            f'np_pos_setting / set: Off by default, saves digit atomically, unknown reads as 0 ({got})')
 

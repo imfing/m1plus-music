@@ -32,6 +32,8 @@
 
 #define LVK_LOOK_MS 500
 #define LVK_TILES 16 /* more than the rows that can be in view */
+#define LVK_BURST_MS 12u /* stationary visible-tile decode budget per tick */
+#define LVK_BURST_MAX 6 /* cap per tick when stationary */
 enum { LVK_NONE, LVK_HAS, LVK_WAIT }; /* a tile without a picture, with one, with a server's on its way */
 enum { LVK_FAV = 10, LVK_ADD, LVK_ALBUM, LVK_ARTIST }; /* extra Queue / History sheet action ids */
 
@@ -174,12 +176,11 @@ static int lvk_hist_picture(const qh_entry *e, unsigned *px) {
 }
 
 /* One picture, the first row in view without one, into the tile drawn longest ago. 1 when it did something. */
-static int lvk_load(void) {
-    int first, last, a, i, old;
+static int lvk_load_one(int first, int last) {
+    int a, i, old;
     const qh_entry *e;
     unsigned key;
     void *rec;
-    if (!lyq_window(&first, &last)) return 0;
     for (a = first; a <= last; ++a) {
         e = lvk_hent(a), rec = lvk_rec(a);
         if (!e && !rec) return 0;
@@ -189,10 +190,24 @@ static int lvk_load(void) {
             if (lvk.tile[i].used < lvk.tile[old].used) old = i;
         lvk.tile[old].key = key, lvk.tile[old].used = ++lvk.clock;
         lvk.tile[old].state = e ? lvk_hist_picture(e, lvk_px(old)) : lvk_picture(rec, LIST_ART, LIST_R, lvk_px(old));
-        lyq_redraw();
         return 1;
     }
     return 0;
+}
+
+/* Visible covers: one per tick while moving, or a bounded burst within LVK_BURST_MS when stationary. */
+static int lvk_load(void) {
+    int first, last, moving, n = 0;
+    unsigned t0;
+    if (!lyq_window(&first, &last)) return 0;
+    moving = lyq_moving();
+    t0 = moving ? 0 : time_now_ms();
+    if (!lvk_load_one(first, last)) return 0;
+    if (!moving)
+        while (++n < LVK_BURST_MAX && time_now_ms() - t0 < LVK_BURST_MS && lvk_load_one(first, last)) {
+        }
+    lyq_redraw();
+    return 1;
 }
 
 /* The playing track's cover. */

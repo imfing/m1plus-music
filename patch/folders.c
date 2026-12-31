@@ -365,6 +365,148 @@ int fo_album_of(const char *path, int dir, char *out, unsigned n) {
     return len != 0;
 }
 
+static struct {
+    const fo_level_t *l;
+    cc_cmap_t *cmap;
+    unsigned *keys, *idx, m, dir_len, last_len;
+    unsigned char *seen;
+    int last_dir;
+    char dir[FO_SQL_PATH + 1];
+    char last_name[256];
+} fo_cov __attribute__((section(".scratch")));
+
+static int fo_eq(const char *a, const char *b, unsigned n) {
+    unsigned k;
+    for (k = 0; k < n; ++k)
+        if (a[k] != b[k]) return 0;
+    return 1;
+}
+
+static int fo_has_dir(const char *path, const char *dir, unsigned dlen) {
+    return fo_eq(path, dir, dlen) && path[dlen] == '/';
+}
+
+static int fo_cov_cmp(unsigned a, unsigned b) {
+    int ta = fol_type(fo_cov.l, (int)a) == T_DIR, tb = fol_type(fo_cov.l, (int)b) == T_DIR;
+    const char *na = fol_url(fo_cov.l, (int)a) + fo_cov.dir_len + 1;
+    const char *nb = fol_url(fo_cov.l, (int)b) + fo_cov.dir_len + 1;
+    int c = strcmp(na, nb);
+    if (c) return c;
+    if (ta != tb) return ta - tb;
+    return a < b ? -1 : a > b;
+}
+
+static int fo_cov_match(unsigned pos, const char *name, unsigned len, int is_dir) {
+    int rec = (int)fo_cov.idx[pos];
+    int td = fol_type(fo_cov.l, rec) == T_DIR;
+    const char *s = fol_url(fo_cov.l, rec) + fo_cov.dir_len + 1;
+    unsigned k = 0;
+    while (k < len && s[k] && s[k] == name[k]) ++k;
+    if (k < len) return (unsigned char)s[k] < (unsigned char)name[k] ? -1 : 1;
+    if (s[len]) return 1;
+    return td != is_dir ? (td < is_dir ? -1 : 1) : 0;
+}
+
+/* Rows arrive ordered by fileurl: the first row under each direct child matches fo_album_of's order-by-fileurl limit 1. */
+static int fo_cov_row(void *arg, int argc, char **argv, char **names) {
+    const char *url, *album, *rest;
+    unsigned clen = 0, lo, hi, key;
+    int is_dir;
+    (void)arg, (void)names;
+    if (argc < 2 || !argv[0]) return 0;
+    url = argv[0], album = argv[1];
+    if (!fo_has_dir(url, fo_cov.dir, fo_cov.dir_len)) return 0;
+    rest = url + fo_cov.dir_len + 1;
+    while (rest[clen] && rest[clen] != '/') ++clen;
+    if (!clen) return 0;
+    is_dir = rest[clen] == '/';
+    if (clen == fo_cov.last_len && is_dir == fo_cov.last_dir && clen < sizeof fo_cov.last_name &&
+        fo_eq(rest, fo_cov.last_name, clen))
+        return 0;
+    if (clen < sizeof fo_cov.last_name) {
+        memcpy(fo_cov.last_name, rest, clen);
+        fo_cov.last_len = clen;
+        fo_cov.last_dir = is_dir;
+    } else {
+        fo_cov.last_len = 0;
+    }
+    lo = 0, hi = fo_cov.m;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (fo_cov_match(mid, rest, clen, is_dir) < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo >= fo_cov.m || fo_cov_match(lo, rest, clen, is_dir) != 0 || fo_cov.seen[lo]) return 0;
+    key = album && *album ? cc_cmap_raw(fo_cov.cmap, album) : 0;
+    while (lo < fo_cov.m && fo_cov_match(lo, rest, clen, is_dir) == 0) {
+        fo_cov.seen[lo] = 1;
+        fo_cov.keys[fo_cov.idx[lo]] = key;
+        ++lo;
+    }
+    return 0;
+}
+
+int fol_dir_covers(const fo_level_t *l, cc_cmap_t *cmap, unsigned *keys) {
+    static const char head[] = "select fileurl,album from songtable where fileurl>='";
+    char sql[4 * FO_SQL_PATH + 128], *o = sql;
+    const char *u = (const char *)0, *cut, *p;
+    unsigned i, dlen, m = 0;
+    int ok = 0;
+    if (!l || !cmap || !keys || !l->list || !l->nvis || fol_root() || fol_m3u()) return 0;
+    for (i = 0; i < l->nvis; ++i) {
+        int t = fol_type(l, l->vis[i]);
+        if (t == T_FILE || t == T_DIR) {
+            u = fol_url(l, l->vis[i]);
+            break;
+        }
+    }
+    if (!u) return 1;
+    cut = strrchr(u, '/');
+    if (!cut || cut == u) return 0;
+    dlen = (unsigned)(cut - u);
+    if (dlen >= FO_SQL_PATH) return 0;
+    memset(&fo_cov, 0, sizeof fo_cov);
+    fo_cov.l = l, fo_cov.cmap = cmap, fo_cov.keys = keys, fo_cov.dir_len = dlen;
+    memcpy(fo_cov.dir, u, dlen);
+    fo_cov.dir[dlen] = 0;
+    fo_cov.idx = calloc(l->nvis, sizeof(unsigned));
+    fo_cov.seen = calloc(l->nvis, 1);
+    if (!fo_cov.idx || !fo_cov.seen) goto out;
+    for (i = 0; i < l->nvis; ++i) {
+        int rec = l->vis[i], t = fol_type(l, rec);
+        const char *path;
+        if (t != T_FILE && t != T_DIR) continue;
+        path = fol_url(l, rec);
+        if (!fo_has_dir(path, fo_cov.dir, dlen) || !path[dlen + 1]) continue;
+        fo_cov.idx[m++] = (unsigned)rec;
+    }
+    if (!m) {
+        ok = 1;
+        goto out;
+    }
+    fo_cov.m = m;
+    if (m > 1) cc_heapsort(fo_cov.idx, m, fo_cov_cmp);
+    memcpy(o, head, sizeof head - 1), o += sizeof head - 1;
+    for (p = fo_cov.dir; *p; ++p) {
+        if (*p == '\'') *o++ = '\'';
+        *o++ = *p;
+    }
+    memcpy(o, "/' and fileurl<'", 16), o += 16;
+    for (p = fo_cov.dir; *p; ++p) {
+        if (*p == '\'') *o++ = '\'';
+        *o++ = *p;
+    }
+    memcpy(o, "0' order by fileurl", 20);
+    ok = toolsQueryDbTable(STOCK_DB_PATH, sql, (void *)fo_cov_row, 0) >= 0;
+out:
+    free(fo_cov.idx);
+    free(fo_cov.seen);
+    memset(&fo_cov, 0, sizeof fo_cov);
+    return ok;
+}
+
 /* Levels: the stock functions on the stock state */
 /* Into record rec (a folder, a storage, a playlist file): folder_enter says what happened; the stock messages for a card that is not there. -1 for a folder or a storage is
  * toolsLoadDirectory returning 0 (nothing in it to list; folder_enter strips the path again and leaves the layer and the shown list as they were; stock says "File Not Found"):

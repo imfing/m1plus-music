@@ -1520,6 +1520,7 @@ class Machine:
             u_ = sql == pod.UNTAGGED_SQL and a2 == 0x4e9698   # patch/covercache.c cc_drop_unknown_album: the library's (class_lists[0xf001], else the shown list) first track without an album tag
             pk_ = sql == "select cd_num,min(id),max(id) from playlist where id<>cd_num group by cd_num" and a2 not in (0x4e9698, 0x4e9a08) and a3 == 0   # the Playlists page's date-order keys (payload pl_keys): our own row callback, one row per playlist that has songs: (cd_num, lowest, highest song row id) from self.pl_rowids
             pd_ = re.fullmatch(r"select p\.id,s\.cd_num from main\.songtable s cross join playlist p on s\.fileurl=p\.fileurl and s\.time=p\.time and s\.time_end=p\.time_end where p\.cd_num=(\d+) and p\.id<>p\.cd_num and s\.cd_num>0", sql) if a2 not in (0x4e9698, 0x4e9a08) and a3 == 0 else None   # local playlist sort's real disc numbers from songtable (payload songs.c sg_disc_row)
+            fb_ = re.fullmatch(r"select fileurl,album from songtable where fileurl>='((?:[^']|'')*)/' and fileurl<'((?:[^']|'')*)0' order by fileurl", sql) if a2 not in (0x4e9698, 0x4e9a08) and a3 == 0 else None   # Folders batch cover query (patch/folders.c fol_dir_covers): one prefix scan per directory level
             fav_ = sql == 'select * from myfav' and a2 not in (0x4e9698, 0x4e9a08) and a3 == 0   # the favourites set (payload favset.c fs_load): stock's getAllFav text with our own row callback, 18 columns a row from self.fav_rows (music only, as the Library filter: the Podcasts and Audiobooks rows are not sent)
             if fav_:
                 ret = -1 if self.__dict__.get('fav_fail') else 0
@@ -1567,6 +1568,23 @@ class Machine:
                     for r_, v_ in ((UC_MIPS_REG_SP, sp - 0x400), (UC_MIPS_REG_RA, RET), (UC_MIPS_REG_T9, a2), (UC_MIPS_REG_A0, 0), (UC_MIPS_REG_A1, 3), (UC_MIPS_REG_A2, arr), (UC_MIPS_REG_A3, 0)): self.u.reg_write(r_, v_)
                     self.u.emu_start(a2, RET)
                     for r_, v_ in saved.items(): self.u.reg_write(r_, v_)
+            elif fb_:
+                if fb_.group(1) != fb_.group(2):
+                    ret = -1
+                else:
+                    base = fb_.group(1).replace("''", "'")
+                    lib = self.class_lists.get(0xf001, self.showlist)
+                    path_of = lambda r: self.read_cstr(self.word(r + O['REC_PATH']))
+                    rows = sorted((r for r in lib if (base + '/').encode() <= path_of(r).encode() < (base + '0').encode()), key=lambda r: path_of(r).encode())
+                    ret = 0
+                    for r_ in rows:
+                        cols = [self.word(r_ + O['REC_PATH']), self.word(r_ + O['REC_ALBUM'])]
+                        arr = self.alloc(8)
+                        for k, c_ in enumerate(cols): self.setword(arr + 4 * k, c_)
+                        saved = {r2: self.u.reg_read(r2) for r2 in (UC_MIPS_REG_SP, UC_MIPS_REG_RA, UC_MIPS_REG_T9, UC_MIPS_REG_GP, UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3)}
+                        for r2, v2 in ((UC_MIPS_REG_SP, sp - 0x400), (UC_MIPS_REG_RA, RET), (UC_MIPS_REG_T9, a2), (UC_MIPS_REG_A0, 0), (UC_MIPS_REG_A1, 2), (UC_MIPS_REG_A2, arr), (UC_MIPS_REG_A3, 0)): self.u.reg_write(r2, v2)
+                        self.u.emu_start(a2, RET)
+                        for r2, v2 in saved.items(): self.u.reg_write(r2, v2)
             elif (album_sql or a_ or ag_) and self.__dict__.get('album_query_fails') or u_ and self.__dict__.get('untagged_fails'):
                 ret = -1
             elif not m_ and not a_ and not ag_ and not album_sql and not f_ and not d_ and not n_ and not u_ and not g_:

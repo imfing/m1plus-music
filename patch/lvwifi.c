@@ -26,6 +26,8 @@
 #define LVWI_SCAN_IDLE 48 /* ticks between idle scans (12 s) */
 #define LVWI_SCAN_LEN 16 /* ticks a scan's spinner runs (4 s) */
 #define LVWI_WANT 80 /* ticks a connect may take (20 s) */
+#define LVWI_WANT_MS ((unsigned)(LVWI_WANT * LVWI_TICK_MS))
+#define LVWI_POLL_MS ((unsigned)(LVWI_POLL * LVWI_TICK_MS))
 #define LVWI_KNOWN 16
 #define LVWI_NETS (WF_MAX + LVWI_KNOWN)
 #define LVWI_CONF_MAX 12288
@@ -85,10 +87,10 @@ static struct {
     int snapped;
     int nscan, nknown, n, nsec;
     wf_status st;
-    unsigned tick, sig, next_tick;
+    unsigned tick, sig, next_tick, dark_poll, want_at;
     int on, alive, caps, cap_sae, cap_owe;
     int scan_t, idle_t;
-    int want_id, want_t, cur;
+    int want_id, cur;
     int modal;
     int want_pw, want_hid, pwhid;
     wf_net pwnet;
@@ -276,7 +278,8 @@ static int lvwi_join(const unsigned char *ssid, unsigned len, int sec, const cha
         return -1;
     }
     lvwi_reenable(id);
-    lvwi_s.want_id = id, lvwi_s.want_t = (int)lvwi_s.tick, lvwi_s.want_pw = 0, lvwi_s.want_hid = 0;
+    lvwi_s.want_id = id, lvwi_s.want_at = time_now_ms(), lvwi_s.dark_poll = lvwi_s.want_at + LVWI_POLL_MS;
+    lvwi_s.want_pw = 0, lvwi_s.want_hid = 0;
     return 0;
 }
 
@@ -291,7 +294,8 @@ static int lvwi_join_known(int id) {
     snprintf(c, sizeof c, "SELECT_NETWORK %d", id);
     if (!wf_ok(c)) return -1;
     lvwi_reenable(id);
-    lvwi_s.want_id = id, lvwi_s.want_t = (int)lvwi_s.tick, lvwi_s.want_pw = 0, lvwi_s.want_hid = 0;
+    lvwi_s.want_id = id, lvwi_s.want_at = time_now_ms(), lvwi_s.dark_poll = lvwi_s.want_at + LVWI_POLL_MS;
+    lvwi_s.want_pw = 0, lvwi_s.want_hid = 0;
     return 0;
 }
 
@@ -416,7 +420,7 @@ static void lvwi_poll(void) {
             lvwi_s.want_id = -1;
             lvwi_s.want_pw = 0;
             lvwi_s.want_hid = 0;
-        } else if (bad || lvwi_s.tick - (unsigned)lvwi_s.want_t > LVWI_WANT) {
+        } else if (bad || time_now_ms() - lvwi_s.want_at > LVWI_WANT_MS) {
             int id = lvwi_s.want_id, pw = lvwi_s.want_pw, hid = lvwi_s.want_hid;
             lvwi_s.want_id = -1;
             lvwi_s.want_pw = 0;
@@ -1207,8 +1211,11 @@ static void lvwi_dark(void) {
     lvp_dark();
     if (!lvwi_s.on || lvwi_s.modal) return;
     if (lvwi_s.want_id >= 0 || lvwi_joining()) {
-        ++lvwi_s.tick;
-        if (lvwi_s.tick % LVWI_POLL == 0) lvwi_poll();
+        unsigned now = time_now_ms();
+        if ((int)(now - lvwi_s.dark_poll) >= 0) {
+            lvwi_s.dark_poll = now + LVWI_POLL_MS;
+            lvwi_poll();
+        }
     }
 }
 

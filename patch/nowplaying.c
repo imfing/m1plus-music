@@ -18,20 +18,47 @@
 #include "fnv.h"
 #include "lvhost.h"
 
+/* Cached in .scratch: read once from flash on first use and updated by the setters below so Now Playing's 200 ms poll
+ * does no flash I/O. Zero means unread; nonzero holds value + 1. */
+static struct {
+    int shrink, bar, pos;
+} np_cfg __attribute__((section(".scratch")));
+
 /* Settings > Now Playing > Shrink on Pause (NPSHRINK_FILE): on by default; "0" keeps the cover full size. */
-int np_shrink_setting(void) { return set_read(NPSHRINK_FILE, '1') != '0'; }
-int np_shrink_toggle(void) { return home_set_digit(NPSHRINK_FILE, !np_shrink_setting(), 1); }
+int np_shrink_setting(void) {
+    if (!np_cfg.shrink) np_cfg.shrink = (set_read(NPSHRINK_FILE, '1') != '0') + 1;
+    return np_cfg.shrink - 1;
+}
+int np_shrink_toggle(void) {
+    int r = home_set_digit(NPSHRINK_FILE, !np_shrink_setting(), 1);
+    if (r >= 0) np_cfg.shrink = r + 1;
+    return r;
+}
 
 /* Settings > Now Playing > Status Bar (NPBAR_FILE): off by default. */
-int np_bar_setting(void) { return set_read(NPBAR_FILE, 0) == '1'; }
-int np_bar_toggle(void) { return home_set_digit(NPBAR_FILE, !np_bar_setting(), 1); }
+int np_bar_setting(void) {
+    if (!np_cfg.bar) np_cfg.bar = (set_read(NPBAR_FILE, 0) == '1') + 1;
+    return np_cfg.bar - 1;
+}
+int np_bar_toggle(void) {
+    int r = home_set_digit(NPBAR_FILE, !np_bar_setting(), 1);
+    if (r >= 0) np_cfg.bar = r + 1;
+    return r;
+}
 
 /* Settings > Now Playing > Center Info (NPPOS_FILE): 0 Off, 1 Track Position, 2 Audio Quality. */
 int np_pos_setting(void) {
-    int c = set_read(NPPOS_FILE, 0);
-    return c == '1' ? 1 : c == '2' ? 2 : 0;
+    if (!np_cfg.pos) {
+        int c = set_read(NPPOS_FILE, 0);
+        np_cfg.pos = (c == '1' ? 1 : c == '2' ? 2 : 0) + 1;
+    }
+    return np_cfg.pos - 1;
 }
-int np_pos_set(int v) { return home_set_digit(NPPOS_FILE, v, 2); }
+int np_pos_set(int v) {
+    int r = home_set_digit(NPPOS_FILE, v, 2);
+    if (r >= 0) np_cfg.pos = r + 1;
+    return r;
+}
 
 __attribute__((noinline)) unsigned np_file_key(const char *path) {
     unsigned char buf[512];

@@ -14,7 +14,7 @@ class CM(Machine):
     COUNT = PERF
 
 
-STEADY = ['get_battery_capacity', 'access', 'widget_lookup', 'widget_lookup']   # the tick on external power with nothing to do: stock's call, the kill switch test and the charging look's two lookups (patch/battery.c bp_face: the pull-down's and the lock screen's battery, not open here; the bar is null)
+STEADY = ['get_battery_capacity', 'access']   # the tick on external power with nothing to do: stock's call and the kill switch test (patch/battery.c skips bp_face lookups when battery UI state is unchanged)
 
 
 def machine(limit=b'0\n', gauge=b'80\n', ext=1, switch=b'1\n', battpct=None):

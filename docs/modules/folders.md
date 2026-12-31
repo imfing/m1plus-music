@@ -56,8 +56,10 @@ file's is its library album's cache file, a folder's the album of the first libr
 Only our [cache](covercache.md) is used and nothing is built: a `cover.jpg` or embedded art the library's covers
 lack, and files the library does not hold, show the glyph.
 
-One lookup a tick, rows in view only, never while the list moves; each is one `toolsQueryDbTable` range query on
-`fileurl` (a path over 300 bytes is not asked), so no library list is copied.
+Each directory level runs one `toolsQueryDbTable` prefix query (`fol_dir_covers`) on `fileurl` to map its direct
+files and folders to their album cover keys in memory without touching cover files (cache-file checks are deferred
+to visible rows; paths over 300 bytes and `.m3u8` levels fall back to per-row `fo_album_of`), so no library list
+is copied and scrolling triggers no further SQLite scans.
 
 ### Levels and play
 

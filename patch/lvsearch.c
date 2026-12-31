@@ -30,6 +30,8 @@
 #include "lvlists.h"
 
 #define LVSE_TILES 16
+#define LVSE_BURST_MS 12u /* stationary visible-tile decode budget per tick */
+#define LVSE_BURST_MAX 6 /* cap per tick when stationary */
 
 int lvsr_off(void);
 void lvsr_scroll(int off);
@@ -388,7 +390,15 @@ static int lvse_work(void) {
     if (speed > LVL_FAST) {
         if (!lvsr_landing(&first, &last)) return 0;
     }
-    if (lvse_cover_step(first, last)) return 1;
+    {
+        unsigned t0 = speed ? 0 : time_now_ms();
+        int n = 0, got = lvse_cover_step(first, last);
+        if (!speed)
+            while (got && ++n < LVSE_BURST_MAX && time_now_ms() - t0 < LVSE_BURST_MS) {
+                if (!lvse_cover_step(first, last)) break;
+            }
+        if (got) return 1;
+    }
     if (lvse.src && ls_cover_due(&lvse.covers)) lvse_retry();
     return 0;
 }

@@ -760,6 +760,36 @@ __attribute__((noinline)) void m1_corner_fill(unsigned char *tab, unsigned r) {
         }
 }
 
+#define M1_CORNER_MAX 64u
+#define M1_CORNER_SM 24u
+
+/* Two small slots (<= 24 px, so Search's interleaved artist circle and square corners never thrash) plus one large
+ * slot (<= 64 px, Artists grid). UI thread only. */
+static struct {
+    unsigned sm_r[2], sm_lru, lg_r;
+    unsigned char sm[2][M1_CORNER_SM * M1_CORNER_SM];
+    unsigned char lg[M1_CORNER_MAX * M1_CORNER_MAX];
+} m1_cc __attribute__((section(".scratch")));
+
+const unsigned char *m1_corner_tab(unsigned r) {
+    if (!r || r > M1_CORNER_MAX) return (const unsigned char *)0;
+    if (r <= M1_CORNER_SM) {
+        int slot;
+        if (m1_cc.sm_r[0] == r) return m1_cc.sm_lru = 1, m1_cc.sm[0];
+        if (m1_cc.sm_r[1] == r) return m1_cc.sm_lru = 0, m1_cc.sm[1];
+        slot = (int)(m1_cc.sm_lru & 1u);
+        m1_cc.sm_lru = (unsigned)(slot ^ 1);
+        m1_corner_fill(m1_cc.sm[slot], r);
+        m1_cc.sm_r[slot] = r;
+        return m1_cc.sm[slot];
+    }
+    if (m1_cc.lg_r != r) {
+        m1_corner_fill(m1_cc.lg, r);
+        m1_cc.lg_r = r;
+    }
+    return m1_cc.lg;
+}
+
 int m1_text_w(void *w, const unsigned *t) { return (int)(widget_measure_text(w, t) + 0.999f); }
 
 /* A select mark: the stock image (26 px) as a bitmap, cut to its circle. cc_decode flattens the image over black, so the square

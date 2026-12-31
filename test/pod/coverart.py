@@ -763,3 +763,15 @@ def run(ctx):
     good_up, msg_up = close_to(im_up, ref168, tol=4.0) if im_up else (False, 'none')
     expect(ok_c4 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and (p_w, p_h) == (320, 320) and good_up,
            f'cc_decode_cover upscales 168 -> 320 via direct libjpeg + cc_smooth_rect ({p_w}x{p_h}, {msg_up})')
+
+    # pv_decode_rect_jpeg: portrait wallpaper thumbnails use libjpeg DCT 1/2 (320x480) and 1/4 (640x960) + area average
+    for (sw, sh), want_d in (((320, 480), 2), ((640, 960), 4)):
+        jpg_wp, ref_wp = picture(sw, sh)
+        wpath = f'/mnt/mmc/lockscreenimage/wp-{sw}x{sh}.jpg'
+        mw = machine(); mw.fs[wpath] = jpg_wp; mw.jlog = []
+        out = mw.alloc(86 * 129 * 4)
+        ok_w = mw.call(PSYMS['pv_decode_rect_jpeg'], a0=mw.cstr(wpath), a1=86, a2=129, a3=out, count=1 << 40)
+        im_w = Image.frombytes('RGBA', (86, 129), bytes(mw.u.mem_read(out, 86 * 129 * 4))).convert('RGB')
+        good_w, msg_w = close_to(im_w, ref_wp, tol=5.0)
+        expect(ok_w == 1 and ('scale', want_d, (sw // want_d, sh // want_d)) in mw.jlog and good_w,
+               f'pv_decode_rect_jpeg {sw}x{sh} -> 86x129 uses DCT 1/{want_d} ({mw.jlog}, {msg_w})')

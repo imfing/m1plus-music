@@ -24,6 +24,7 @@
     8 /* the main loop sleeps in steps of up to 8 ms: a longer period misses its step and drops frames */
 #define LVH_REST_MS 20 /* nothing moves and no finger is down */
 #define LVH_REST_AFTER 30 /* ticks */
+#define LVH_DARK_IDLE_MS 4000u /* screen off, idle (not playing, no A-B Repeat): wake runs lvh_on_wake */
 #define LVH_PICS 128
 #define LVH_LOG_FRAMES 60 /* fewer new ones are not worth a block of Home's log */
 #define LVH_UNDER 8 /* the pages that can wait under the one in front */
@@ -780,22 +781,25 @@ static void lvh_bar_off(void) { /* another window is in front: never let a closi
 }
 
 void lvh_round(unsigned *px, int side, int r) {
-    unsigned char small[24 * 24], *tab = small; /* r <= 24 on stack; larger radii (e.g. circles) heap-allocated */
+    const unsigned char *tab;
+    unsigned char *heap = (unsigned char *)0;
     int k, x, y;
     if (!px || side <= 0 || r <= 0) return;
     if (r > side / 2) r = side / 2;
-    if (r > 24) {
-        tab = (unsigned char *)calloc((unsigned)(r * r), 1);
-        if (!tab) return;
+    tab = m1_corner_tab((unsigned)r);
+    if (!tab) {
+        heap = (unsigned char *)calloc((unsigned)(r * r), 1);
+        if (!heap) return;
+        m1_corner_fill(heap, (unsigned)r);
+        tab = heap;
     }
-    m1_corner_fill(tab, (unsigned)r);
     for (k = 0; k < 4; ++k)
         for (y = 0; y < r; ++y)
             for (x = 0; x < r; ++x) {
                 unsigned *p = px + (k & 2 ? side - 1 - y : y) * side + (k & 1 ? side - 1 - x : x);
                 *p = (*p & 0xffffff) | (255u - tab[y * r + x]) << 24;
             }
-    if (tab != small) free(tab);
+    free(heap);
 }
 
 unsigned lvh_tone(unsigned key, const unsigned *px, int n) {
@@ -1741,7 +1745,10 @@ void lvh_on_dark(void) {
     if (lvh.win) lvh.dark = 1;
 }
 
-void lvh_on_wake(void) { lvh_front_now(1); }
+void lvh_on_wake(void) {
+    lvh_front_now(1);
+    if (lvh.win && lvh.period > LVH_REST_MS) lvh_retime(LVH_TICK_MS);
+}
 
 static int lvh_on_fg(void *ctx, void *e) {
     (void)e;
@@ -1755,6 +1762,7 @@ static int lvh_tick(const void *unused) {
     (void)unused;
     if (!lvh.win) return RET_REMOVE;
     if (!m1_screen_lit() || !m1_is_top(lvh.win)) {
+        unsigned dark_ms = POD_DARK_MS / 4;
         if (lvh_vhud.on) lvh_volhud_clear();
         if (m1_screen_lit()) {
             if (!lvh.away && !lvh.asleep) {
@@ -1768,6 +1776,7 @@ static int lvh_tick(const void *unused) {
             lvh.away = 1;
             lvh_fade_end();
             if (!lvh_top_is_lock()) lvh_bar_off();
+            lvh_panel(0);
         } else {
             lvh.dark = 1;
             if (m1_is_top(lvh.win)) {
@@ -1775,13 +1784,19 @@ static int lvh_tick(const void *unused) {
                     lvh.page->dark();
                 else if (lvh.page->player)
                     lvp_dark();
+                if (!lvp_ab_active())
+                    dark_ms = lvh_playing() || (lvh.page->dark && lvh.page->dark != lvp_dark) ? POD_DARK_MS
+                                                                                              : LVH_DARK_IDLE_MS;
+            } else {
+                dark_ms = LVH_DARK_IDLE_MS;
             }
+            if (lvh.contact == LVH_FIRST || lvh.contact == LVH_ON || lvh.nap.on)
+                lvh_panel_abort(lvh.pressed ? LVH_OTHER : LVH_UP);
         }
         lvh_async(0);
         lvh.nap.tap = 0;
-        lvh_panel(0);
         lvh.part.paint_end = 0;
-        lvh_retime(POD_DARK_MS / 4);
+        lvh_retime(dark_ms);
         return RET_REPEAT;
     }
     lvh_check_look(1);

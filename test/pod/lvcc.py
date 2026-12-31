@@ -678,14 +678,23 @@ def regression_tests(ctx):
     mi.swipe(260, 40, 8, y=160); mi.settle()
     # Two ticks per poll: tick 1 runs lvcc_work() after lvu_tick(), tick 2 renders any invalidation
     mi.us += 600_000
-    mi.tick(1); a1 = list(mi.areas)
-    mi.tick(1); a2 = list(mi.areas)
-    expect(not a1 and not a2, f'idle 500 ms Control Center poll draws nothing when unchanged ({a1}, {a2})')
+    mi.calls = []
+    mi.tick(1); a1 = list(mi.areas); c1 = list(mi.calls)
+    mi.tick(1); a2 = list(mi.areas); c2 = list(mi.calls)
+    poll_opens = [c[1] for c in c1 + c2 if c[0] == 'open' and c[1] in (PD_FILE, LABELS_FILE)]
+    expect(not a1 and not a2 and not poll_opens,
+           f'idle 500 ms Control Center poll draws nothing and reads no tile/label config ({a1}, {a2}, {poll_opens})')
     mi.u.mem_write(WIFI_FLAG, b'\x01')
     mi.us += 600_000
     mi.tick(1); mi.tick(1)
     expect(bool(mi.areas), 'Control Center poll redraws when Wi-Fi state changes')
     mi.settle()
+    # Returning to front re-reads Control Center config once
+    mi.fs[LABELS_FILE] = b'0\n'
+    mi.calls = []
+    mi.call(PSYMS['lvcc_front'], count=BIG)
+    front_opens = [c[1] for c in mi.calls if c[0] == 'open' and c[1] in (PD_FILE, LABELS_FILE)]
+    expect(LABELS_FILE in front_opens, f'lvcc_front re-reads Control Center config ({front_opens})')
     # Late cover arrives in-place into the same lvcc.art.bmp while paused -> art_gen bumps and poll redraws
     mi.files['/tmp/coverpic.jpg'] = 1024
     mi.setword(D['COVER_SRC'][0], O['COVER_SRC_EMBEDDED'])

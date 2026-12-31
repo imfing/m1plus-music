@@ -184,10 +184,40 @@ def lockwp_tests(ctx):
     expect = ctx.expect
     wps = [LW_DIR + 'one.jpg', LW_DIR + 'two.png']
     m = LVEX(wallpapers=wps, chosen=LW_DEFAULT)
+    import io
+    buf = io.BytesIO()
+    Image.new('RGB', (320, 480), (40, 120, 200)).save(buf, 'JPEG', quality=90)
+    raw_jpg = buf.getvalue()
+    m.fs[wps[0]] = raw_jpg
+    m.contents = {wps[0]: raw_jpg}
+    # Observe libjpeg DCT scale directly on jpeg_start_decompress
+    jscales = []
+    orig_lw = m._hook
+    def lw_hook(u, address, size, data):
+        if m.handlers.get(address) == 'jpeg_start_decompress':
+            c = u.reg_read(L.UC_MIPS_REG_A0)
+            jscales.append((m.word(c + 0x30), m.word(c + 0x34)))
+        return orig_lw(u, address, size, data)
+    m._hook = lw_hook
+    m.calls = []
     r = m.call(PSYMS['lvlockwp_open'], count=BIG)
-    m.settle()
-    m.tick(8)  # finish decoding portrait thumbnails
-    expect(r == 0 and ('get_screensaver_image',) in m.ops, f'lvlockwp_open calls get_screensaver_image ({r}, {m.ops[:4]})')
+    # Non-blocking first frame: lvlw_begin must not decode any thumbnail before lvlw_work() runs
+    open_loads = [c for c in m.calls if c[0] == 'widget_load_image' and c[1] in (LW_DEFAULT, 'file://' + wps[0])]
+    expect(r == 0 and ('get_screensaver_image',) in m.ops and not open_loads and not jscales,
+           f'lvlockwp_open is non-blocking on frame 0 ({r}, loads={open_loads}, jscales={jscales})')
+    all_calls = []
+    for _ in range(12):
+        m.tick(1)
+        all_calls += m.calls
+    jpg_widget_loads = [c for c in all_calls if c[0] == 'widget_load_image' and c[1] == 'file://' + wps[0]]
+    expect((1, 2) in jscales and not jpg_widget_loads,
+           f'320x480 JPEG wallpaper uses libjpeg DCT 1/2 scaling without widget_load_image ({jscales}, {jpg_widget_loads})')
+    expect(any(c[0] == 'widget_load_image' and c[1] == 'file://' + wps[1] for c in all_calls),
+           'PNG wallpaper falls back cleanly to widget_load_image')
+    px1 = m.px(160, 136)
+    expect(abs((px1 & 0xff) - 40) <= 6 and abs(((px1 >> 8) & 0xff) - 120) <= 6 and abs(((px1 >> 16) & 0xff) - 200) <= 6,
+           f'DCT-decoded JPEG wallpaper thumbnail renders accurately ({px1:#x})')
+    m._hook = orig_lw
     # Tap cell 1 (second wallpaper: row 0, col 1 -> x=160, y=136)
     m.ops = []
     m.tap_at(160, 136); m.settle()

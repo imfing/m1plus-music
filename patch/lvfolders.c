@@ -41,6 +41,9 @@ static struct {
     lvu_nav nav[3];
     cc_cmap_t *cmap;
     int cmap_tried;
+    unsigned *cov_keys; /* per-record cover key map built once per directory level */
+    unsigned cov_count;
+    int cov_state; /* 0 unread, 1 batch map ready, -1 fall back to per-row fo_album_of */
     int cov; /* stock's Folder cover switch as the level was read */
     int nomem;
     int pin_layer; /* the stock layer a Home pin opened the page at: Back there leaves to Home */
@@ -74,16 +77,42 @@ static const unsigned *lvo_cover(int row, int *state) {
     return *state == LVL_ART_YES ? px : (const unsigned *)0; /* (else the row's glyph) */
 }
 
-/* A file's cover is its album's, a folder's the album of the first library track under it (patch/folders.c fo_album_of):
- * one query. */
+static void lvo_cov_reset(void) {
+    free(lvo.cov_keys);
+    lvo.cov_keys = (unsigned *)0;
+    lvo.cov_count = 0;
+    lvo.cov_state = 0;
+}
+
+/* A file's cover is its album's, a folder's the album of the first library track under it: one batch prefix query per
+ * directory level (fol_dir_covers) maps records to album keys in memory, deferring cache-file checks to visible rows;
+ * M3U levels and overly long paths fall back to per-row fo_album_of. */
 static const char *lvo_file(int row, char url[80]) {
     int rec = lvo_rec(row), type;
     char album[256];
     unsigned key;
     if (rec < 0 || !lvo_sheet_type(type = lvo_type(rec))) return (const char *)0;
     if (!lvo.cmap_tried) lvo.cmap = cc_cmap_build((cc_cmap_stat_t *)0), lvo.cmap_tried = 1;
-    if (!lvo.cmap || !fo_album_of(cc_str(lvo_record(rec), REC_PATH), type == T_DIR, album, sizeof album))
+    if (!lvo.cmap) return (const char *)0;
+    if (!lvo.cov_state) {
+        lvo.cov_count = lvo.l.count;
+        lvo.cov_keys = lvo.l.count ? calloc(lvo.l.count, sizeof(unsigned)) : (unsigned *)0;
+        if (lvo.cov_keys && fol_dir_covers(&lvo.l, lvo.cmap, lvo.cov_keys))
+            lvo.cov_state = 1;
+        else {
+            free(lvo.cov_keys);
+            lvo.cov_keys = (unsigned *)0;
+            lvo.cov_state = -1;
+        }
+    }
+    if (lvo.cov_state == 1) {
+        key = lvo.cov_keys[(unsigned)rec];
+        if (!key) return (const char *)0;
+        if (cc_url(url, key)) return url;
+        lvo.cov_keys[(unsigned)rec] = 0;
         return (const char *)0;
+    }
+    if (!fo_album_of(cc_str(lvo_record(rec), REC_PATH), type == T_DIR, album, sizeof album)) return (const char *)0;
     key = cc_cmap_key(lvo.cmap, album);
     return key ? cc_url(url, key) : (const char *)0;
 }
@@ -151,10 +180,12 @@ static void lvo_shut(void) {
     if (rm->open) rowmenu_close(rm);
 }
 
-/* The stock list as it is now. Nothing of LVGL's: the page may be asleep. */
-static void lvo_index(void) {
+/* The stock list as it is now. Nothing of LVGL's: the page may be asleep. keep_cov is 1 only on an in-directory re-sort. */
+static void lvo_index(int keep_cov) {
     lvo.nomem = !fol_index(&lvo.l);
+    if (!keep_cov || lvo.cov_count != lvo.l.count) lvo_cov_reset();
     lvo.cov = *(unsigned char *)FOLDER_COVER != 0; /* stock's Folder cover switch, read as each level is read */
+    lvo.art.still = fol_m3u();
     if (lvo.cov && !lvo.art.tex && !lvs_alloc(&lvo.art, LVO_TILES, LVO_ART, LIST_R, 1)) lvo.cov = 0;
     lvo.art.count = (int)lvo.l.nvis;
     if (lvo.selecting && lvo.sel.count != lvo.l.count) lvo.selecting = 0, m1_sel_reset(&lvo.sel, 0);
@@ -168,7 +199,7 @@ static void lvo_redo_slide(int off, int dir) {
     m1_sel_reset(&lvo.sel, 0);
     lvo_shut();
     lvs_empty(&lvo.art);
-    lvo_index();
+    lvo_index(0);
     lvl_again_slide(&lvo.m, off, dir);
 }
 
@@ -179,7 +210,7 @@ static void lvo_reload(void) {
     int off = lvl_off(), files = lvo.l.nfile;
     unsigned n = lvo.l.nvis;
     folder_reload();
-    lvo_index();
+    lvo_index(0);
     if (n != lvo.l.nvis || files != lvo.l.nfile)
         lvo_redo(off);
     else
@@ -235,7 +266,7 @@ static int lvo_enter(int rec) {
 static int lvo_step(int rec) {
     int r = fol_enter(&lvo.l, rec, 0);
     if (r == -1) folder_reload();
-    if (r) lvo_index();
+    if (r) lvo_index(0);
     return r == 1;
 }
 
@@ -377,7 +408,7 @@ static void lvo_pick(int id) {
         if (lvo_fresh() && fol_level_path(&lvo.l, path, sizeof path)) fol_pin_toggle(path);
     } else if (lvo_fresh() && !fol_root() && fol_sort_pick(&lvo.l, id)) { /* from the top; the card closes as it does */
         lvs_empty(&lvo.art);
-        lvo_index();
+        lvo_index(1);
         lvl_changed(0);
     }
 }
@@ -500,7 +531,7 @@ static void lvo_wake(void) {
     if (!lvo_valid()) {
         folder_reload();
         lvs_empty(&lvo.art);
-        lvo_index();
+        lvo_index(0);
     }
     lvl_give(&lvo.m, lvo.off);
 }
@@ -515,6 +546,7 @@ static void lvo_end(void) {
     lvs_free(&lvo.art);
     m1_sel_free(&lvo.sel);
     lvt_end(lvo.win);
+    lvo_cov_reset();
     fol_free(&lvo.l);
     cc_cmap_free(lvo.cmap);
     memset(&lvo, 0, sizeof lvo);
@@ -525,13 +557,13 @@ static int lvo_begin(void *win) {
     lvo_began = 1, lvo_want = (const char *)0;
     memset(&lvo, 0, sizeof lvo);
     lvo.win = lvo.art.win = win, lvo.art.file = lvo_file;
-    lvo.art.nobuild = lvo.art.still = 1;
+    lvo.art.nobuild = 1;
     lvo.l.first_file = -1, lvo.sel.can = lvo_can;
     fol_sort_load(&lvo.l);
     fs_dirty();
     folder_enter(-1, 0); /* as the stock folder_page_init: the root list of storages */
     *(int *)G_CLASS_TYPE = LVO_CLASS;
-    lvo_index();
+    lvo_index(0);
     if (want && fol_walk(&lvo.l, want, lvo_step)) lvo.pin_layer = *(int *)FOLDER_LAYER;
     lvl_give(&lvo.m, 0);
     return 0;
@@ -574,6 +606,6 @@ int lvfolders_play_pin(int shuffle) {
 void lvfolders_relisted(void) {
     if (!lvo.win || lvo.gone) return;
     folder_reload();
-    lvo_index();
+    lvo_index(0);
     lvo.stale = 1;
 }

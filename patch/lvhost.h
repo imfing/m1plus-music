@@ -131,6 +131,7 @@ void lvp_morph_clear(void);
 /* The next opening takes its first cover from this file ("file://...", "" none), as the row shows it. */
 void lvp_lend(const char *url);
 int lvp_on(void), lvp_work(void);
+int lvp_ab_active(void); /* 1 while A-B Repeat loop is armed and active */
 int lvp_fav(void *rec); /* playing track favorite/saved state (-1 hidden, 0 off, 1 on) */
 void lvp_fav_add(void *rec); /* addMyFav with PLAYSONG_ID3INFO tag fill for Folder tracks */
 int lvp_has_now(void); /* 1 when a track or radio station is active */

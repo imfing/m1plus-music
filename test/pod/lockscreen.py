@@ -423,10 +423,14 @@ def bar_tests(ctx):
     expect(m.timers == [(TICK, 100)], 'the one-shot arms a 100 ms tick (a stock glyph swap and a partial frame are repaired within it)')
     m.screen(False); m.calls = []; m.tick()
     expect(('timer_modify', 0x777, 1000) in m.calls, 'screen off: the tick slows to a second')
-    m.track(artist='Z', album='Zed', title='Dark', path='/mnt/mmc/z/9.flac', name='9.flac'); m.cover(artist='Z', album='Zed', rgb=(5, 5, 250)); before = m.pixels()[3]; m.tick()
-    expect(m.pixels()[3] != before, 'a track change while dark is made at once, so the cover is right when the screen wakes')
+    m.track(artist='Z', album='Zed', title='Dark', path='/mnt/mmc/z/9.flac', name='9.flac'); m.cover(artist='Z', album='Zed', rgb=(5, 5, 250)); before = m.pixels()[3]; m.calls = []; m.tick()
+    expect(m.pixels()[3] == before and not [c for c in m.calls if c[0] == 'widget_load_image'],
+           'a track change while dark skips cover decoding until wake')
+    m.calls = []; m.call(PSYMS['lk_on_wake'], count=400000)
+    expect(m.pixels()[3] != before and ('timer_modify', 0x777, 100) in m.calls,
+           'lk_on_wake refreshes the cover synchronously and restores 100 ms cadence')
     m.screen(True); m.calls = []; m.tick()
-    expect(('timer_modify', 0x777, 100) in m.calls, 'screen on: back to 100 ms')
+    expect(('timer_modify', 0x777, 100) not in m.calls, 'already back at 100 ms after wake')
     m.calls = []; m.handler(WIN, 'EVT_WINDOW_TO_BG')
     expect(('timer_remove', 0x777) in m.calls, 'to background: the timer goes')
     m.sweep(lambda: m.handler(WIN, 'EVT_WINDOW_TO_FG'), lambda: m.handler(WIN, 'EVT_WINDOW_TO_FG'))

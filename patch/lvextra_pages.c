@@ -19,6 +19,7 @@
 #include "batthist.h"
 #include "plcover.h"
 #include "covercache.h"
+#include "pccover.h"
 #include "grid.h"
 #include "pcjson.h"
 #include "pcnet.h"
@@ -54,10 +55,9 @@ static void lvx_subst(char *out, unsigned size, const char *tpl, const char *val
 }
 
 static void lvx_round_rect(unsigned *px, int w, int h, int r) {
-    unsigned char tab[24 * 24];
+    const unsigned char *tab;
     int k, x, y;
-    if (r <= 0 || r > 24 || w < 2 * r || h < 2 * r) return;
-    m1_corner_fill(tab, (unsigned)r);
+    if (r <= 0 || w < 2 * r || h < 2 * r || !(tab = m1_corner_tab((unsigned)r))) return;
     for (k = 0; k < 4; ++k)
         for (y = 0; y < r; ++y)
             for (x = 0; x < r; ++x) {
@@ -98,6 +98,11 @@ static int lvx_decode_rect(void *win, const char *url, unsigned tw, unsigned th,
     lvx_ar_ctx ctx;
     int ok = 0;
     if (!win || !url || !*url || !out) return 0;
+    if (url[0] == 'f' && url[1] == 'i' && url[2] == 'l' && url[3] == 'e' && url[4] == ':' && url[5] == '/' &&
+        url[6] == '/' && pv_decode_rect_jpeg(url + 7, tw, th, out)) {
+        lvx_round_rect(out, (int)tw, (int)th, r);
+        return 1;
+    }
     memset(bitmap, 0, sizeof bitmap);
     if (widget_load_image(win, url, bitmap)) return 0;
     iw = bitmap[0], ih = bitmap[1];
@@ -872,7 +877,6 @@ static int lvlw_begin(void *win) {
     lvlw.m.rev = 1;
 
     lvc_extra_init();
-    lvlw_decode_one(lvlw.next++);
     lvc_give(&lvlw.m, 0);
     return 0;
 }

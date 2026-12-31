@@ -41,6 +41,9 @@ static struct {
     int defer_tries;
     unsigned poll_at;
     unsigned last_sig;
+    unsigned char ord[PD_N]; /* tile layout cached on open/front (never polled from flash) */
+    unsigned ntiles;
+    int labels;
     lvcc_model m;
     unsigned *bg_px; /* captured /dev/fb0 backdrop when opened over a stock AWTK page */
     unsigned *blur_px; /* pre-blurred 320 x 450 backdrop (~12 px Gaussian), freed on close */
@@ -378,15 +381,18 @@ static void lvcc_refresh_media(void) {
     }
 }
 
+static void lvcc_load_cfg(void) {
+    unsigned n = pd_load_order(lvcc.ord);
+    lvcc.ntiles = n > LVCC_MAX_TILES ? LVCC_MAX_TILES : n;
+    lvcc.labels = pd_labels_setting();
+}
+
 static void lvcc_refresh(void) {
-    unsigned char ord[PD_N];
-    unsigned n, i;
+    unsigned i;
     int br = *(volatile int *)LIGHTNESS;
-    n = pd_load_order(ord);
-    if (n > LVCC_MAX_TILES) n = LVCC_MAX_TILES;
-    lvcc.m.ntiles = (int)n;
-    for (i = 0; i < n; ++i) lvcc_fill_tile(&lvcc.m.tiles[i], ord[i]);
-    lvcc.m.labels = pd_labels_setting();
+    lvcc.m.ntiles = (int)lvcc.ntiles;
+    for (i = 0; i < lvcc.ntiles; ++i) lvcc_fill_tile(&lvcc.m.tiles[i], lvcc.ord[i]);
+    lvcc.m.labels = lvcc.labels;
     lvcc.m.blocked = pd_is_blocked();
     lvcc.m.brightness = br < 0 ? 0 : br > 100 ? 100 : br;
     lvcc.m.start_page = lvcc.last_page;
@@ -910,6 +916,7 @@ static int lvcc_begin(void *win) {
     lvcc.bar_opa = -1;
     lvcc.under_light = lvcc.light = pal_light();
     mb_art_size(&lvcc.art, LVCC_COVER_PX, LVCC_COVER_R);
+    lvcc_load_cfg();
     lvcc_refresh();
     lvcc.last_sig = lvcc_sig();
     ++lvcc.m.rev;
@@ -1010,6 +1017,7 @@ static int lvcc_work(void) {
 }
 
 static void lvcc_front(void) {
+    lvcc_load_cfg();
     lvcc_refresh();
     lvcc_push();
 }
