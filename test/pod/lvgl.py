@@ -893,6 +893,39 @@ def album_way_tests(ctx):
     m.open(); m.settle(); m.tap_at(230, 330); m.settle(); m.destroy(); expect(m.owned == kept, 'every time')
     m = shown(); m.tick(2); half = cover(m, 3); m.point('down', 30, 25); m.tick(1); m.point('up', 30, 25); m.settle()
     expect(half != m.start and cover(m, 3) == m.start, 'Back on the way turns it round')
+    # Scrolling past the header cover skips the reverse cover morph and slides out cleanly
+    m = shown(); m.settle()
+    for _ in range(3): m.drag(380, 120, 10, hold=8); m.settle()
+    off = m.call(PSYMS['lvd_off'], count=1000)
+    back_calls = []
+    m.point('down', 30, 25)
+    for _ in range(3): m.tick(1); back_calls += names(m)
+    m.point('up', 30, 25)
+    for _ in range(2): m.tick(1); back_calls += names(m)
+    shown_now = m.call(PSYMS['lvd_shown'], count=1000)
+    busy_now = m.call(PSYMS['lvh_busy'], count=10000)
+    moving_now = m.moving()
+    for _ in range(60): m.tick(1); back_calls += names(m)
+    expect(off >= O['AH_ART'] and shown_now == 0 and moving_now == 0 and busy_now == 1 and cover(m, 3) == m.start and 'navigator_back' not in back_calls,
+           f'scrolled album over Albums grid skips reverse morph and slides out ({off}, {shown_now}, {moving_now}, {busy_now}, {cover(m, 3)})')
+    expect(m.bar_styles()[-1] & 0xffffff == O['NP_BAR_STOCK'] & 0xffffff, 'and the status bar is black again after slide-out')
+    # A track tap queued in the same tick right after Back on a scrolled album must not start playback
+    mp = LVDP()
+    for _ in range(3): mp.play([(0, 400), (16, 320), (32, 220), (48, 120)], 64, x=160, wait=200); mp.settle()
+    off2 = mp.call(PSYMS['lvd_off'], count=1000)
+    mp.played = None
+    t0 = mp.us // 1000 + 4
+    mp.report(t0, (3, 0, 30), (3, 1, 55), (3, 24, 1))
+    mp.report(t0 + 20, (3, 24, 0))
+    mp.report(t0 + 100, (3, 0, 120), (3, 1, 380), (3, 24, 1))
+    mp.report(t0 + 160, (3, 24, 0))
+    mp.us = (t0 + 170) * 1000; mp.tick(1)
+    lvp1 = mp.call(PSYMS['lvp_on'], count=1000)
+    mp.settle(); mp.tick(20)
+    expect(off2 >= O['AH_ART'] and mp.played is None and lvp1 == 0 and mp.call(PSYMS['lvd_shown'], count=1000) == 0,
+           f'track tap queued in the same tick after Back does not play (off={off2}, played={mp.played}, lvp1={lvp1})')
+    mp.destroy()
+    m.destroy()
 
 def album_page_tests(ctx):
     """What the album page does (patch/lvalbum.c)."""
@@ -2336,6 +2369,28 @@ def deep_tests(ctx):
     pop(m, wins[0], WIN); expect(m.up() == 1 and m.frame() == np, 'Back: it is there as it was')
     m.tap_at(160, 20); m.settle(); expect(m.up() == 0 and m.call(PSYMS['lvd_shown'], count=1000), 'it closes to the album under it')
     m.tap_at(30, 25); m.settle(); m.tick(30); m.destroy(); expect(not m.bitmaps and list(m.owned.values()) == [65536], f'and all of it is freed ({list(m.owned.values())})')
+    # Back-to-back Back from a stacked artist's scrolled album must not reuse the in-window slide's progress
+    m = LVR()
+    for k in range(2, 13):
+        m.artist_songs['A00'].append(
+            m.record(album='A00 Two', artist='A00', path=f'/mnt/mmc/A00/Two/{k}.flac', title=f'Song {k}', rid=1200 + k))
+    m.artist('A00')
+    expect(push(m, wins[0], 'lvalbums_artist_open', m.rec('A00'), scope) == 0, 'stacked artist opens over artist')
+    m.tap_at(150, 330); m.settle()
+    for _ in range(3): m.drag(380, 120, 10, hold=8); m.settle()
+    off3 = m.call(PSYMS['lvd_off'], count=1000)
+    m.point('down', 30, 25); m.tick(1); m.point('up', 30, 25); m.tick(2)
+    m.us += 80_000; m.tick(1)
+    busy_mid = m.call(PSYMS['lvh_busy'], count=10000)
+    back2 = []
+    m.point('down', 30, 25); m.tick(1); back2 += [c[0] for c in m.calls]
+    m.point('up', 30, 25); m.tick(1); back2 += [c[0] for c in m.calls]
+    expect('navigator_back' in back2, f'second Back during in-window pop slide closes the stacked artist window ({back2})')
+    ends(m, wins[0]); m.top_main = WIN
+    p = m.painted(WIN)
+    expect(off3 >= O['AH_ART'] and busy_mid == 1 and len(p) == 1 and p[0][2] == 0 and p[0][3] == W,
+           f'cross-window Back during in-window pop slide starts from full screen, not mid-slide (off={off3}, busy={busy_mid}, {p})')
+    m.destroy()
 
 PL_VIEW, PL_SORT, PINS = '/mnt/data/m1plus/playlists-view', '/mnt/data/m1plus/playlists-sort', '/mnt/mmc/.m1plus/home-pins'
 PL_WIN = 0x24320000

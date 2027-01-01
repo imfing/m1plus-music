@@ -137,6 +137,28 @@ def tap_tests(ctx):
     while m.moving(): m.tick(us=16667); way.append(cover_box(m, 1))
     expect(not windows(seen) and way[-1][2] - way[-1][0] > 150 and all(a[1] <= b[1] + 40 for a, b in zip(way, way[1:])), f"a pinned album's cover flies into the header ({box}, {way[-1]})")
     seen = m.back(); expect(cover_box(m, 1) == box and 'navigator_back' not in [c[0] for c in seen], f'Back brings it home ({cover_box(m, 1)})')
+    # scrolling past the album header cover skips the reverse cover morph and slides out cleanly (Dark & Light)
+    for label, extra in (('Dark', {}), ('Light', {BACK: b'2\n'})):
+        ms = shown(files=extra); sb = cover_box(ms, 1)
+        ms.tap_at(*PIN_B); ms.settle()
+        for _ in range(3): ms.drag(380, 120, 10, hold=8); ms.settle()
+        off = ms.call(PSYMS['lvd_off'], count=1000)
+        ms.point('down', 30, 25); ms.tick(3); ms.point('up', 30, 25); ms.tick(2)
+        shown_now = ms.call(PSYMS['lvd_shown'], count=1000)
+        busy_now = ms.call(PSYMS['lvh_busy'], count=10000)
+        moving_now = ms.moving()
+        ms.settle(); ms.tick(40)
+        expect(off >= O['AH_ART'] and shown_now == 0 and moving_now == 0 and busy_now == 1 and cover_box(ms, 1) == sb,
+               f'{label} pinned album scrolled past cover skips reverse morph and slides out ({off}, {shown_now}, {moving_now}, {busy_now}, {cover_box(ms, 1)})')
+        # scrolling back to the top restores the reverse cover morph
+        ms.tap_at(*PIN_B); ms.settle()
+        for _ in range(3): ms.drag(380, 120, 10, hold=8); ms.settle()
+        for _ in range(3): ms.drag(120, 380, 10, hold=8); ms.settle()
+        ms.point('down', 30, 25); ms.tick(3); ms.point('up', 30, 25); ms.tick(3, us=16667)
+        still_morph = ms.call(PSYMS['lvd_shown'], count=1000)
+        ms.settle()
+        expect(still_morph > 0 and cover_box(ms, 1) == sb,
+               f'{label} pinned album scrolled back to top still reverse-morphs ({still_morph}, {cover_box(ms, 1)})')
     m.modules(); expect(cover_box(m, 1) == box and m.on(), 'the modules run on under it')
     for i in (2, 0, 2):
         x, y = cover_box(m, i)[:2]; seen = m.tap_at(x + 40, y + 40); m.settle(); expect('navigator_to_with_context' not in [c[0] for c in seen] and m.px(160, 150) == colour(i), f'then another album, {i}'); m.back(); m.tick(40)
@@ -145,6 +167,12 @@ def tap_tests(ctx):
     for _ in range(2): m.drag(330, 90, 12, hold=10); m.settle(); m.tick(80)
     box = cover_box(m, 6); expect(box and box[2] - box[0] > 130, f'Recently Played is under the menu ({box})')
     m.tap_at(box[0] + 40, box[1] + 60); m.settle(); expect(m.px(160, 150) == colour(6), 'its tap opens the album'); m.back(); expect(cover_box(m, 6) == box, 'and Back returns to it')
+    m.tap_at(box[0] + 40, box[1] + 60); m.settle()
+    for _ in range(3): m.drag(380, 120, 10, hold=8); m.settle()
+    m.point('down', 30, 25); m.tick(3); m.point('up', 30, 25); m.tick(2)
+    expect(m.call(PSYMS['lvd_shown'], count=1000) == 0 and m.call(PSYMS['lvh_busy'], count=10000) == 1,
+           'scrolled Recently Played album skips reverse morph and slides out')
+    m.settle(); m.tick(40); expect(cover_box(m, 6) == box, 'Recently Played album returns cleanly after slide-out')
     m = shown(); m.drag(330, 60, 12, hold=10); m.settle(); m.tick(80); m.drag(330, 80, 12, hold=10); m.settle(); m.tick(80)
     seen = m.tap_at(100, 200); expect([c for c in seen if c[0] == 'toolsQueryDbTable' and '/p00.flac' in c[2]], 'the mix card opens the mix')
 
